@@ -31,14 +31,11 @@ pub mod rollup_markers;
 pub mod rules;
 pub mod rules_cte;
 pub mod scope;
-
 use crate::plan::host::pg;
 use ::core::ffi::{CStr, c_char, c_void};
 use ::core::ptr;
-
 use sift_abi::{HostMemCtx, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
 pub const TAG_OTHER: u64 = 0;
 pub const PB_TAG_SAOP: u64 = 6;
 pub const PB_TAG_BOOLEXPR: u64 = 8;
@@ -103,11 +100,6 @@ pub const TAG_GATHER_MERGE: u64 = 76;
 pub const TAG_MEMOIZE: u64 = 77;
 pub const PB_TAG_HASH: u64 = 78;
 pub const PB_TAG_SEQ_SCAN: u64 = 79;
-
-// ============================================================================
-// Typed Helper Wrappers
-// ============================================================================
-
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 use crate::plan::host::client;
 pub use backend::query::map_pb_tag as node_tag;
@@ -144,10 +136,9 @@ pub fn bms_membership(bms: *const PgBitmapset) -> u64 {
 pub fn bms_is_member(x: i32, bms: *const PgBitmapset) -> bool {
     client::bitmap(bms).member(x)
 }
-pub(crate) use crate::plan::host::pg::append as pg_lappend;
-pub(crate) use crate::plan::host::pg::list1 as pg_list_make1;
-pub(crate) use crate::plan::host::pg::list2 as pg_list_make2;
-pub(crate) use crate::plan::host::pg::list3 as pg_list_make3;
+pub(crate) use crate::plan::host::pg::{
+    append as pg_lappend, list1 as pg_list_make1, list2 as pg_list_make2, list3 as pg_list_make3,
+};
 pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     if !list.is_null() {
         pg::free_list(list.cast())?;
@@ -168,26 +159,21 @@ pub fn pg_pstrdup_c(p: *const c_char) -> Result<*mut c_char, SiftError> {
     if p.is_null() {
         return Ok(ptr::null_mut());
     }
-    // SAFETY: caller passes valid NUL-terminated C string.
     let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("");
     pg_pstrdup(s)
 }
-
 #[inline]
 pub fn pg_mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
     Ok(pg::switch(cx.cast()).cast())
 }
-
 #[inline]
 pub fn pg_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     pg::reset_context(cx.cast()).map(|_| ())
 }
-
 #[inline]
 pub fn pg_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     pg::delete_context(cx.cast()).map(|_| ())
 }
-
 #[inline]
 pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     if zero {
@@ -196,7 +182,6 @@ pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
         pg::alloc(sz as u64)
     }
 }
-
 #[inline]
 pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
     if !p.is_null() {
@@ -204,34 +189,24 @@ pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[inline]
 pub fn pg_check_interrupts() -> Result<(), SiftError> {
     crate::plan::host::pg::ast_check_stack().map(|_| ())
 }
-
 #[inline]
 pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() {
         None
     } else {
-        // SAFETY: caller guarantees `p` points to a valid NUL-terminated string.
         unsafe { CStr::from_ptr(p) }.to_str().ok()
     }
 }
-
-// ============================================================================
-// Re-entrant AST Walker & Mutator Trampolines
-// ============================================================================
-
 struct PlannerWalkContext<'a> {
     f: &'a mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 }
-
 struct MutCtx<'a> {
     f: &'a mut dyn FnMut(*mut c_void) -> Result<*mut c_void, SiftError>,
 }
-
 fn walk_query_tree(
     node: *mut c_void,
     flags: i32,
@@ -256,7 +231,6 @@ fn walk_query_tree(
     }
     walk_expr(node as u64, false, &mut |child| step(child, flags, visit))
 }
-
 pub fn pg_expr_walk(
     node: *mut c_void,
     f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
@@ -268,7 +242,6 @@ pub fn pg_expr_walk(
         (&raw mut ctx).cast(),
     )? != 0)
 }
-
 pub fn pg_query_walk(
     q: *mut c_void,
     flags: i32,
@@ -282,7 +255,6 @@ pub fn pg_query_walk(
         flags,
     )? != 0)
 }
-
 pub fn pg_expr_mut(
     node: *mut c_void,
     f: &mut dyn FnMut(*mut c_void) -> Result<*mut c_void, SiftError>,
@@ -294,36 +266,25 @@ pub fn pg_expr_mut(
         (&raw mut ctx).cast(),
     )
 }
-
-/// Re-entrant walker step invoked by `pb_walk_cb` in `plan_bridge_pg.c`.
-///
-/// # Safety
-/// `ctx` must point to a live `PlannerWalkContext`; `stop_out` and `err` must be valid.
 pub unsafe fn sift_rs_pb_walk_step(
     ctx: *mut c_void,
     node: *mut c_void,
     stop_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ctx` is a live `PlannerWalkContext` on the stack of `pg_expr_walk`/`pg_query_walk`.
     let w = unsafe { &mut *ctx.cast::<PlannerWalkContext<'_>>() };
     let stop = (w.f)(node)?;
     *stop_out = stop;
     Ok(())
 }
-
-/// Re-entrant mutator step invoked by `pb_mut_cb` in `plan_bridge_pg.c`.
-///
-/// # Safety
-/// `ctx` must point to a live `MutCtx`; `out` and `err` must be valid.
 pub unsafe fn sift_rs_pb_mut_step(
     ctx: *mut c_void,
     node: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ctx` is a live `MutCtx` on the stack of `pg_expr_mut`.
-    let m = unsafe { &mut *ctx.cast::<MutCtx<'_>>() };
-    let res = (m.f)(node)?;
-    // SAFETY: `out` is a valid stack pointer in `pb_mut_cb`.
-    unsafe { *out = res };
-    Ok(())
+    unsafe {
+        let m = &mut *ctx.cast::<MutCtx<'_>>();
+        let res = (m.f)(node)?;
+        *out = res;
+        Ok(())
+    }
 }

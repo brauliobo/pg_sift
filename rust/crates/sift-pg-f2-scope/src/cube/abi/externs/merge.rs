@@ -1,13 +1,8 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-
-use core::ptr;
-
 use crate::cube::abi::*;
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::host::sift_mem_delete_release;
-use crate::host::sift_mem_reset_release;
-use crate::host::sift_progress_build_count;
-
+use crate::host::{sift_mem_delete_release, sift_mem_reset_release, sift_progress_build_count};
+use core::ptr;
 #[inline]
 pub unsafe fn sift_f2a_scope_write_borrow(
     out: *mut SiftScopeWriteC,
@@ -17,15 +12,16 @@ pub unsafe fn sift_f2a_scope_write_borrow(
     borrowed_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a =
-        SiftF2aPgArgs::new(&[12], &[out.cast(), sec.cast_mut().cast()]).unsigned(&[off, len]);
-    let st = unsafe { f2a_op(15, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *borrowed_out = a.b[0] };
+    unsafe {
+        let mut a =
+            SiftF2aPgArgs::new(&[12], &[out.cast(), sec.cast_mut().cast()]).unsigned(&[off, len]);
+        let st = f2a_op(15, &mut a, err);
+        if st == SiftStatus::Ok {
+            *borrowed_out = a.b[0];
+        }
+        st
     }
-    st
 }
-
 #[inline]
 pub unsafe fn sift_f2a_l0_dir_debug_log(
     em: *const SiftEmitC,
@@ -55,7 +51,6 @@ pub unsafe fn sift_f2a_l0_dir_debug_log(
     #[cfg(not(feature = "testing"))]
     let _ = (em, visited, memberships, entry_hash);
 }
-
 #[inline]
 pub unsafe fn sift_f2a_part_source_info(
     source: *const SiftScopePartSourceC,
@@ -70,7 +65,6 @@ pub unsafe fn sift_f2a_part_source_info(
         *has_owners_out = !s.write_owners.is_null();
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_part_source_write(
     source: *const c_void,
@@ -80,7 +74,6 @@ pub unsafe fn sift_f2a_part_source_write(
     let mut a = SiftF2aPgArgs::new(&[13], &[source.cast_mut(), out.cast()]);
     unsafe { f2a_op(15, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_map_meas_write(
     buf: *mut StringInfoDataC,
@@ -88,14 +81,15 @@ pub unsafe fn sift_f2a_map_meas_write(
     wrote_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[3], &[buf.cast(), map_meas.cast_mut()]);
-    let st = unsafe { f2a_op(16, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *wrote_out = a.b[0] };
+    unsafe {
+        let mut a = SiftF2aPgArgs::new(&[3], &[buf.cast(), map_meas.cast_mut()]);
+        let st = f2a_op(16, &mut a, err);
+        if st == SiftStatus::Ok {
+            *wrote_out = a.b[0];
+        }
+        st
     }
-    st
 }
-
 #[inline]
 pub unsafe fn sift_f2a_base_bins_write(
     buf: *mut StringInfoDataC,
@@ -103,14 +97,15 @@ pub unsafe fn sift_f2a_base_bins_write(
     wrote_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[4], &[buf.cast(), base_bins.cast_mut()]);
-    let st = unsafe { f2a_op(16, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *wrote_out = a.b[0] };
+    unsafe {
+        let mut a = SiftF2aPgArgs::new(&[4], &[buf.cast(), base_bins.cast_mut()]);
+        let st = f2a_op(16, &mut a, err);
+        if st == SiftStatus::Ok {
+            *wrote_out = a.b[0];
+        }
+        st
     }
-    st
 }
-
 #[inline]
 pub unsafe fn sift_f2a_list_meas_write(
     buf: *mut StringInfoDataC,
@@ -118,14 +113,15 @@ pub unsafe fn sift_f2a_list_meas_write(
     wrote_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[5], &[buf.cast(), list_meas.cast_mut()]);
-    let st = unsafe { f2a_op(16, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *wrote_out = a.b[0] };
+    unsafe {
+        let mut a = SiftF2aPgArgs::new(&[5], &[buf.cast(), list_meas.cast_mut()]);
+        let st = f2a_op(16, &mut a, err);
+        if st == SiftStatus::Ok {
+            *wrote_out = a.b[0];
+        }
+        st
     }
-    st
 }
-
 #[inline]
 pub unsafe fn sift_f2a_opt_writers_emit_v2(
     opt: *mut SiftOptWritersC,
@@ -137,7 +133,6 @@ pub unsafe fn sift_f2a_opt_writers_emit_v2(
     let mut a = SiftF2aPgArgs::new(&[6], &[opt.cast(), out.cast(), dir.cast(), nsec.cast()]);
     unsafe { f2a_op(16, &mut a, err) }
 }
-
 pub unsafe fn sift_f2a_spill_stream_to_write(
     out: *mut SiftScopeWriteC,
     spill: *mut SiftScopeSpillC,
@@ -156,7 +151,7 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
             return set_err(err, SiftStatus::ErrOom, "spill stream palloc failed");
         }
         let mut compressed: *mut c_char = ptr::null_mut();
-        let mut capacity: usize = 0;
+        let mut capacity = 0usize;
         let mut res = SiftStatus::Ok;
         if nblks > 0 {
             res = sift_f2a_spill_seek(spill, 0, err);
@@ -194,7 +189,6 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
         res
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_emit_stream_register_reset(
     mcxt: *mut HostMemCtx,
@@ -210,7 +204,6 @@ pub unsafe fn sift_f2a_emit_stream_register_reset(
         )
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_join_call_ref_fn(
     fn_ptr: *const c_void,
@@ -230,7 +223,6 @@ pub unsafe fn sift_f2a_join_call_ref_fn(
     );
     unsafe { f2a_op(15, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_src_map_gidx(
     part_gidx_map: *const u32,
@@ -238,18 +230,19 @@ pub unsafe fn sift_f2a_src_map_gidx(
     gidx_shift: u32,
     gidx: u32,
 ) -> u32 {
-    if part_gidx_map.is_null() {
-        return gidx.wrapping_add(gidx_shift);
+    unsafe {
+        if part_gidx_map.is_null() {
+            return gidx.wrapping_add(gidx_shift);
+        }
+        let map = part_gidx_map.cast::<SiftPartGidxMapC>();
+        let lo = f2a_lower_bound(npart_gidx_map, gidx, |m| {
+            let e = *map.add(m as usize);
+            e.local_base + e.ngranules
+        });
+        let e = *map.add(lo as usize);
+        e.global_base + (gidx - e.local_base)
     }
-    let map = part_gidx_map.cast::<SiftPartGidxMapC>();
-    let lo = f2a_lower_bound(npart_gidx_map, gidx, |m| {
-        let e = unsafe { *map.add(m as usize) };
-        e.local_base + e.ngranules
-    });
-    let e = unsafe { *map.add(lo as usize) };
-    e.global_base + (gidx - e.local_base)
 }
-
 #[inline]
 pub unsafe fn sift_f2a_spec_join_full_info(
     spec: *const SiftScopeBuildSpecC,
@@ -268,22 +261,18 @@ pub unsafe fn sift_f2a_spec_join_full_info(
         *legacy_f2_out = sp.legacy_f2;
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_mcxt_delete_release(cx: *mut HostMemCtx) {
     unsafe { sift_mem_delete_release(cx) };
 }
-
 #[inline]
 pub unsafe fn sift_f2a_mcxt_reset_release(cx: *mut HostMemCtx) {
     unsafe { sift_mem_reset_release(cx) };
 }
-
 #[inline]
 pub fn sift_f2a_progress_build_count(done: u32, total: u32) {
     sift_progress_build_count(u64::from(done), u64::from(total));
 }
-
 #[inline]
 pub unsafe fn sift_f2a_scope_merge_granules(job: *const SiftScopeMergeJobC) -> u32 {
     unsafe {
@@ -299,7 +288,6 @@ pub unsafe fn sift_f2a_scope_merge_granules(job: *const SiftScopeMergeJobC) -> u
         last.base_granule_idx + last.ngranules
     }
 }
-
 pub unsafe fn sift_f2a_merge_spec_info(
     job: *const SiftScopeMergeJobC,
     total_out: &mut u32,
@@ -339,7 +327,6 @@ pub unsafe fn sift_f2a_merge_spec_info(
         *opt_v2_out = sp.opt_stream_v2;
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_merge_call_keys_fn(
     keys_fn: *const c_void,
@@ -365,7 +352,6 @@ pub unsafe fn sift_f2a_merge_call_keys_fn(
     .flags(&[wide]);
     unsafe { f2a_op(15, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_merge_call_months_fn(
     months_fn: *const c_void,
@@ -376,7 +362,6 @@ pub unsafe fn sift_f2a_merge_call_months_fn(
     let mut a = SiftF2aPgArgs::new(&[9], &[months_fn.cast_mut(), out.cast(), arg]);
     unsafe { f2a_op(15, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_slc_merge(
     srcs: *const *const SiftScopeMetaC,
@@ -392,7 +377,6 @@ pub unsafe fn sift_f2a_slc_merge(
     }
     st
 }
-
 #[inline]
 pub unsafe fn sift_f2a_par_plan_next_order_init(plan: *mut SiftScopeParMergePlanC) {
     unsafe {
@@ -400,7 +384,6 @@ pub unsafe fn sift_f2a_par_plan_next_order_init(plan: *mut SiftScopeParMergePlan
             .store(0, core::sync::atomic::Ordering::Relaxed);
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_par_plan_next_order_add(plan: *mut SiftScopeParMergePlanC) -> u32 {
     unsafe {
@@ -408,12 +391,10 @@ pub unsafe fn sift_f2a_par_plan_next_order_add(plan: *mut SiftScopeParMergePlanC
             .fetch_add(1, core::sync::atomic::Ordering::SeqCst)
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_par_plan_spin_init(plan: *mut SiftScopeParMergePlanC) {
     unsafe { sift_cf2_rt_spin_init((&raw mut (*plan).pool_lock).cast()) };
 }
-
 #[inline]
 pub unsafe fn sift_f2a_par_plan_slot_acquire(plan: *mut SiftScopeParMergePlanC) -> i32 {
     unsafe {
@@ -436,7 +417,6 @@ pub unsafe fn sift_f2a_par_plan_slot_acquire(plan: *mut SiftScopeParMergePlanC) 
         slot
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_par_plan_slot_release(plan: *mut SiftScopeParMergePlanC, slot: i32) {
     unsafe {
@@ -450,7 +430,6 @@ pub unsafe fn sift_f2a_par_plan_slot_release(plan: *mut SiftScopeParMergePlanC, 
         sift_cf2_rt_spin_release((&raw mut pl.pool_lock).cast());
     }
 }
-
 pub unsafe fn sift_f2a_par_worker_budgets(
     job: *const SiftScopeMergeJobC,
     part_budget_out: &mut usize,
@@ -468,17 +447,14 @@ pub unsafe fn sift_f2a_par_worker_budgets(
         *pb_out = sp.pool_budget;
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_handoff_write_cb() -> *const c_void {
     f2a_cb_ptr(4)
 }
-
 #[inline]
 pub unsafe fn sift_f2a_handoff_read_cb() -> *const c_void {
     f2a_cb_ptr(5)
 }
-
 #[inline]
 pub unsafe fn sift_f2a_handoff_writer_init(
     hw: *mut c_void,
@@ -501,7 +477,6 @@ pub unsafe fn sift_f2a_handoff_writer_init(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn sift_f2a_handoff_finish(
     hw: *mut c_void,
@@ -511,7 +486,6 @@ pub unsafe fn sift_f2a_handoff_finish(
     let mut a = SiftF2aPgArgs::new(&[12], &[hw, len_out.cast()]);
     unsafe { f2a_op(16, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_handoff_writer_abort(hw: *mut c_void) {
     unsafe {
@@ -519,7 +493,6 @@ pub unsafe fn sift_f2a_handoff_writer_abort(hw: *mut c_void) {
         sift_buffile_close_unwind((&raw mut (*w).file).cast());
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_handoff_reader_open(
     hr: *mut c_void,
@@ -541,7 +514,6 @@ pub unsafe fn sift_f2a_handoff_reader_open(
     );
     unsafe { f2a_op(16, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_handoff_read(
     hr: *mut c_void,
@@ -553,12 +525,10 @@ pub unsafe fn sift_f2a_handoff_read(
     let mut a = SiftF2aPgArgs::new(&[14], &[hr, dst]).unsigned(&[off, len]);
     unsafe { f2a_op(16, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_handoff_reader_close(hr: *mut c_void) {
     unsafe { crate::f2::scope::store::cow::api::sift_handoff_reader_close(hr.cast()) };
 }
-
 #[inline]
 pub unsafe fn sift_f2a_handoff_delete_file(
     fs: *mut c_void,
@@ -568,7 +538,6 @@ pub unsafe fn sift_f2a_handoff_delete_file(
     let mut a = SiftF2aPgArgs::new(&[15], &[fs, name.cast_mut().cast()]);
     unsafe { f2a_op(16, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_merge_job_range_done(
     job: *const SiftScopeMergeJobC,
@@ -577,7 +546,6 @@ pub unsafe fn sift_f2a_merge_job_range_done(
     let mut a = SiftF2aPgArgs::new(&[10], &[job.cast_mut().cast()]);
     unsafe { f2a_op(15, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_merge_job_await_ranges(
     job: *const SiftScopeMergeJobC,
@@ -586,7 +554,6 @@ pub unsafe fn sift_f2a_merge_job_await_ranges(
     let mut a = SiftF2aPgArgs::new(&[11], &[job.cast_mut().cast()]);
     unsafe { f2a_op(15, &mut a, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_par_stitch_hook(
     idx: u32,

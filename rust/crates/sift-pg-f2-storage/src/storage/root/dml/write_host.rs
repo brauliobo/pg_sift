@@ -1,15 +1,4 @@
-//! Rust-owned bulk-delete, validation heap-probe orchestration, and CIC validation
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_part::probe_write::{GranuleScanRunC, PendDelRecC, ProbeDeadHitC};
-use sift_host::SiftError;
-
+use crate::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
 use crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner;
 use crate::f2::manifest::mf::rt_read::read_range_guarded;
 use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
@@ -25,13 +14,16 @@ use crate::f2::storage::root::dml::write::{
     sift_f2s3_vac_stat_bump_rs, sift_f2s3_write_apply_probe_hits_rs,
     sift_f2s3_write_plan_gran_runs_rs, sift_f2s3_write_should_probe_part_rs,
 };
-
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_switch;
-
-use crate::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
-
 pub(super) use crate::host::CIndexBulkDeleteResult;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_part::probe_write::{GranuleScanRunC, PendDelRecC, ProbeDeadHitC};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[repr(C)]
 struct WrApplyCtx {
     rel: *mut HostRel,
@@ -39,7 +31,6 @@ struct WrApplyCtx {
     stats: *mut c_void,
     slots: Vec<CSiftPartitionEntry>,
 }
-
 unsafe extern "C" fn wr_apply_probe_cb(arg: *mut c_void, hits: *const ProbeDeadHitC, nhits: c_int) {
     unsafe {
         let ctx = &*arg.cast::<WrApplyCtx>();
@@ -59,7 +50,6 @@ unsafe extern "C" fn wr_apply_probe_cb(arg: *mut c_void, hits: *const ProbeDeadH
         }
     }
 }
-
 struct WrDeadBuf {
     recs: Vec<PendDelRecC>,
     probe_tids: Vec<u64>,
@@ -72,7 +62,6 @@ struct WrDeadBuf {
     part_slot: u16,
     folded: bool,
 }
-
 impl WrDeadBuf {
     unsafe fn drain_pending(
         &mut self,
@@ -90,9 +79,7 @@ impl WrDeadBuf {
         }
         Ok(())
     }
-
     unsafe fn flush(&mut self) -> Result<(), SiftError> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if self.recs.is_empty() {
                 return Ok(());
@@ -101,7 +88,6 @@ impl WrDeadBuf {
             let fold = !self.use_probe;
             if fold {
                 let mut out_n = 0;
-
                 crate::f2::storage::l0::del::sift_r3_del_bulk_try(
                     self.rel,
                     (*self.entry).part_id,
@@ -113,10 +99,8 @@ impl WrDeadBuf {
                     self.spec,
                     &mut out_n,
                 )?;
-
                 (*self.stats).tuples_removed += f64::from(n);
                 (*self.stats).num_index_tuples -= f64::from(n);
-
                 self.folded = true;
             } else {
                 host_result!(sift_f2s3_wr_apply_del_bulk_try(
@@ -133,14 +117,12 @@ impl WrDeadBuf {
         }
     }
 }
-
 unsafe extern "C" fn wr_record_dead_cb(arg: *mut c_void, rec: PendDelRecC) {
     unsafe {
         let d = &mut *arg.cast::<WrDeadBuf>();
         d.recs.push(rec);
     }
 }
-
 unsafe fn wr_check_tids_cb(
     cb: *const c_void,
     cb_state: *mut c_void,
@@ -158,7 +140,6 @@ unsafe fn wr_check_tids_cb(
         return Ok(());
     }
     let mut is_dead = vec![0u8; tids.len()];
-
     unsafe {
         host_result!(f2e_vac_dead(
             cb.cast_mut(),
@@ -181,7 +162,6 @@ unsafe fn wr_check_tids_cb(
     }
     Ok(())
 }
-
 struct ProbeEnvGuard {
     part_cx: *mut sift_abi::HostMemCtx,
     p_cx: *mut sift_abi::HostMemCtx,
@@ -191,7 +171,6 @@ struct ProbeEnvGuard {
     probe: Option<HeapVisibilityProbe>,
     old_cx: *mut sift_abi::HostMemCtx,
 }
-
 impl Drop for ProbeEnvGuard {
     fn drop(&mut self) {
         unsafe {
@@ -201,7 +180,6 @@ impl Drop for ProbeEnvGuard {
             if let Some(p) = self.probe.take() {
                 p.end();
             }
-
             f2e_vac_release(
                 self.part_cx.cast(),
                 self.p_cx,
@@ -212,7 +190,6 @@ impl Drop for ProbeEnvGuard {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn wr_probe_index_parts_rs(
     rel: *mut HostRel,
@@ -254,12 +231,10 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 eb,
             )
         })?;
-
         let bg = batch_granules;
         let use_sparse = sparse_out;
         let sparse_tids = tids_out;
         let sparse_ntids = ntids;
-
         let mut env = ProbeEnvGuard {
             part_cx,
             p_cx,
@@ -288,7 +263,6 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
         } else {
             env.probe.as_ref().map_or(ptr::null(), |p| p.vm_ptr_const())
         };
-
         let mr = read_range_guarded(
             rel,
             ptr::null(),
@@ -304,16 +278,13 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             let e = mr.entries.add(i);
             let prev_cx = sift_f2s3_chk_mcxt_switch(p_cx);
             env.old_cx = prev_cx;
-
             let mut rm = ptr::null_mut();
             host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try())?;
             host_result!(f2e_vac_remap(rel, e.cast(), mr.version, &mut rm))?;
-
             let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
             crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
             let l0_head = tv.l0_head;
             let pd_head = tv.pd_head;
-
             let mut part_slot = 0u16;
             if use_probe {
                 if apply_ctx.slots.len() >= usize::from(u16::MAX) {
@@ -328,7 +299,6 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 part_slot = apply_ctx.slots.len() as u16;
                 apply_ctx.slots.push(*e);
             }
-
             let mut dead = WrDeadBuf {
                 recs: Vec::new(),
                 probe_tids: Vec::new(),
@@ -341,7 +311,6 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 part_slot,
                 folded: false,
             };
-
             if l0_head != INVALID_BLOCK_NUMBER {
                 let probe_l0 = use_probe && probe_all;
                 let n = if cb.is_null() && !probe_l0 {
@@ -429,12 +398,10 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 }
                 if validate {
                     scanned += n;
-
                     f2e_vac_progress(scanned);
                 }
                 (*stats).num_index_tuples += n as f64;
             }
-
             let mut np: c_int = 0;
             let parts =
                 read_parts_bounded_inner(rel, e.cast(), &mut np, ptr::null_mut(), ptr::null_mut())?;
@@ -459,14 +426,12 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 )?;
                 if validate {
                     scanned += live;
-
                     f2e_vac_progress(scanned);
                 }
                 (*stats).num_index_tuples += live as f64;
                 sift_f2s3_chk_mcxt_switch(p_cx);
                 pg_mcxt_reset(part_cx);
             }
-
             dead.flush()?;
             if !dead.folded && !use_probe && pd_head != INVALID_BLOCK_NUMBER {
                 let mut out_n = 0;
@@ -497,7 +462,6 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn wr_offer_part_rs(
     rel: *mut HostRel,
@@ -542,8 +506,7 @@ unsafe fn wr_offer_part_rs(
         let (mut c0, mut c1) = (0, 0);
         if use_sparse {
             if !rm.is_null() {
-                let mut part_out = ptr::null_mut();
-                let mut dir_out = ptr::null_mut();
+                let (mut part_out, mut dir_out) = (ptr::null_mut(), ptr::null_mut());
                 let masks_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     f2e_vac_sparse(
                         rel,
@@ -629,7 +592,6 @@ unsafe fn wr_offer_part_rs(
             return Ok((*d).nrows.saturating_sub((*d).ndead));
         }
         sift_f2s3_vac_stat_bump_rs(2, 1);
-
         let mut tix = ptr::null_mut();
         if !vm_all_dirty {
             sift_pg_base::guard::host_out(0u64, |output, eb| {
@@ -682,7 +644,6 @@ unsafe fn wr_offer_part_rs(
                 live += u64::from((*dir.add(g)).nrows).saturating_sub(nd);
             }
         }
-
         let mut runs = vec![GranuleScanRunC { g0: 0, count: 0 }; ng.max(1)];
         let mut skipped = 0u32;
         let nruns = sift_f2s3_write_plan_gran_runs_rs(
@@ -774,9 +735,7 @@ unsafe fn wr_offer_part_rs(
         Ok(live)
     }
 }
-
 pub(super) use crate::storage::root::dml::bulkdel::wr_ambulkdelete_rs;
-
 unsafe extern "C" {
     fn f2e_vac_hash(
         rel: *mut HostRel,

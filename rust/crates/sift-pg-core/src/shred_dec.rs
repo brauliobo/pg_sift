@@ -1,12 +1,6 @@
-//! C-ABI FFI exports for JSON decimal parsing (`src/col/shred/dec.c`),
-//! backed by `sift_shred::dec::ShredDec`.
-
 use core::ffi::{c_char, c_int, c_long};
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_shred::dec::ShredDec;
-
 /// C-ABI mirror of `SiftShredDec` in `src/col/shred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -18,47 +12,37 @@ pub struct SiftShredDec {
     pub nfrac: c_int,
     pub ex: c_long,
 }
-
 #[inline]
 unsafe fn c_digits<'a>(p: *const c_char, n: c_int) -> &'a [u8] {
     if n > 0 && !p.is_null() {
-        // SAFETY: caller guarantees `p` holds `n` readable bytes.
         unsafe { slice::from_raw_parts(p.cast::<u8>(), n as usize) }
     } else {
         &[]
     }
 }
-
 #[inline]
 fn to_shred_dec<'a>(d: &SiftShredDec) -> ShredDec<'a> {
-    #[allow(clippy::useless_conversion)]
-    let exp = i64::from(d.ex);
-    ShredDec {
-        neg: d.neg,
-        // SAFETY: caller guarantees `d.ip` holds `d.nint` readable bytes.
-        int_digits: unsafe { c_digits(d.ip, d.nint) },
-        // SAFETY: caller guarantees `d.fp` holds `d.nfrac` readable bytes.
-        frac_digits: unsafe { c_digits(d.fp, d.nfrac) },
-        exp,
+    unsafe {
+        #[allow(clippy::useless_conversion)]
+        let exp = i64::from(d.ex);
+        ShredDec {
+            neg: d.neg,
+            int_digits: c_digits(d.ip, d.nint),
+            frac_digits: c_digits(d.fp, d.nfrac),
+            exp,
+        }
     }
 }
-
-/// Parses `[+-]digits[.digits][(e|E)[+-]digits]` covering `s[..len]`.
-///
-/// # Safety
-/// `s` must point to `len` readable bytes when `len > 0`; `d` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_dec_parse(
     s: *const c_char,
     len: c_int,
     d: *mut SiftShredDec,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return false;
         }
-
         ptr::write(
             d,
             SiftShredDec {
@@ -70,7 +54,6 @@ pub unsafe extern "C" fn sift_shred_dec_parse(
                 ex: 0,
             },
         );
-
         if s.is_null() || len <= 0 {
             return false;
         }
@@ -95,13 +78,7 @@ pub unsafe extern "C" fn sift_shred_dec_parse(
         true
     }
 }
-
-/// Extracts the unsigned integer magnitude when `d` is an integer below `10^19`.
-///
-/// # Safety
-/// `d` must be a parsed `SiftShredDec` whose slices are still live; `mag` must be writable.
 pub unsafe extern "C" fn sift_shred_dec_integral(d: *const SiftShredDec, mag: *mut u64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || mag.is_null() {
             return false;
@@ -119,11 +96,6 @@ pub unsafe extern "C" fn sift_shred_dec_integral(d: *const SiftShredDec, mag: *m
         }
     }
 }
-
-/// Converts a parsed decimal literal to `f32` (promoted) or `f64`.
-///
-/// # Safety
-/// `d` must be valid, `text` must hold `len` readable bytes, and `out` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_dec_float(
     d: *const SiftShredDec,
@@ -132,7 +104,6 @@ pub unsafe extern "C" fn sift_shred_dec_float(
     is4: bool,
     out: *mut f64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || text.is_null() || len <= 0 || out.is_null() {
             return false;

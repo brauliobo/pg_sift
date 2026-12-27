@@ -1,32 +1,23 @@
-//! Live C-ABI cutover for Format-2 `SiftQSet` orchestration from `src/core/quarantine/quarantine.c`.
-
-use core::ffi::c_void;
-use core::ptr;
-use core::sync::atomic::Ordering;
-pub use sift_pg_agg_abi::sys::shm_quar_qset::CQSetView;
-
-use sift_shm::RelFileLocator;
-
 use crate::runtime::qset::{
     sift_rs_qset_hash_add, sift_rs_qset_hash_rebuild, sift_rs_qset_hash_remove,
     sift_rs_qset_inline_find, sift_rs_qset_mirror_count, sift_rs_qset_mirror_gen,
     sift_rs_qset_mirror_has, sift_rs_qset_mirror_replace,
 };
-
+use core::ffi::c_void;
+use core::ptr;
+use core::sync::atomic::Ordering;
+pub use sift_pg_agg_abi::sys::shm_quar_qset::CQSetView;
+use sift_shm::RelFileLocator;
 const QSET_INLINE: usize = 256;
 pub(crate) use crate::abi::consts::INVALID_DSA_POINTER;
-
 fn qset_view() -> CQSetView {
     let mut v = core::mem::MaybeUninit::<CQSetView>::zeroed();
-    // SAFETY: `sift_quar_host_qset_view` initializes all pointer fields.
     unsafe {
         sift_quar_host_qset_view(v.as_mut_ptr());
         v.assume_init()
     }
 }
-
 unsafe fn dsa_grow(v: &CQSetView, a: *mut c_void, need: u32) -> bool {
-    // SAFETY: caller holds `dsa_lock` exclusively.
     unsafe {
         let mut new_cap = if *v.cap != 0 {
             *v.cap
@@ -79,13 +70,7 @@ unsafe fn dsa_grow(v: &CQSetView, a: *mut c_void, need: u32) -> bool {
         true
     }
 }
-
-/// Returns `false` only on DSA OOM (caller raises OOM error on C side, zero longjmp across Rust).
-///
-/// # Safety
-/// `loc` must point to a valid `RelFileLocator`.
 pub unsafe fn sift_rs_qset_add(loc: *const RelFileLocator) -> bool {
-    // SAFETY: inline spinlock fast path, else DSA LWLock path.
     unsafe {
         let v = qset_view();
         if (*v.dsa_state).load(Ordering::Relaxed) == 0 {
@@ -119,11 +104,7 @@ pub unsafe fn sift_rs_qset_add(loc: *const RelFileLocator) -> bool {
         true
     }
 }
-
-/// # Safety
-/// `loc` must point to a valid `RelFileLocator`.
 pub unsafe fn sift_qset_remove(loc: *const RelFileLocator) {
-    // SAFETY: inline spinlock fast path, else DSA LWLock path.
     unsafe {
         let v = qset_view();
         if (*v.dsa_state).load(Ordering::Relaxed) == 0 {
@@ -160,15 +141,11 @@ pub unsafe fn sift_qset_remove(loc: *const RelFileLocator) {
         sift_shm_host_lwlock_rel(v.dsa_lock);
     }
 }
-
 fn qset_refresh(v: &CQSetView) {
-    // SAFETY: copies current quarantine set into process-local mirror.
     unsafe {
         if (*v.dsa_state).load(Ordering::Relaxed) == 0 {
             let mut tmp = [RelFileLocator::default(); QSET_INLINE];
-            let mut generation = 0u64;
-            let mut n = 0u32;
-            let mut was_inline = false;
+            let (mut generation, mut n, mut was_inline) = (0u64, 0u32, false);
             sift_shm_host_spin_lock(v.spin_lock);
             if (*v.dsa_state).load(Ordering::Relaxed) == 0 {
                 generation = (*v.generation).load(Ordering::Relaxed);
@@ -198,11 +175,7 @@ fn qset_refresh(v: &CQSetView) {
         sift_shm_host_lwlock_rel(v.dsa_lock);
     }
 }
-
-/// # Safety
-/// `loc` must point to a valid `RelFileLocator`.
 pub unsafe fn sift_qset_has(loc: *const RelFileLocator) -> bool {
-    // SAFETY: refreshes mirror if generation changed, then queries mirror.
     unsafe {
         let v = qset_view();
         if (*v.generation).load(Ordering::Relaxed) != sift_rs_qset_mirror_gen() {
@@ -211,12 +184,9 @@ pub unsafe fn sift_qset_has(loc: *const RelFileLocator) -> bool {
         sift_rs_qset_mirror_has(loc)
     }
 }
-
 pub fn sift_qset_generation() -> u64 {
-    // SAFETY: reads shared generation atomic.
     unsafe { (*qset_view().generation).load(Ordering::Relaxed) }
 }
-
 pub fn sift_qset_count() -> i32 {
     {
         let v = qset_view();
@@ -224,7 +194,6 @@ pub fn sift_qset_count() -> i32 {
         sift_rs_qset_mirror_count()
     }
 }
-
 use crate::pg::externs::{
     sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_nooom, sift_shm_host_dsa_alloc_zero_nooom,
     sift_shm_host_dsa_free, sift_shm_host_lwlock_rel, sift_shm_host_spin_lock,

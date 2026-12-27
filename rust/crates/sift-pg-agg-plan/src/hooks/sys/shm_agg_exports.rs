@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: sys shm agg exports.
-
 crate::agg_plan_hooks! {
     sys_shm_agg_exports: SysShmAggExportsHooks;
     [] safe fn batch_path_rows(path: u64) -> Result<f64, sift_host::SiftError>;

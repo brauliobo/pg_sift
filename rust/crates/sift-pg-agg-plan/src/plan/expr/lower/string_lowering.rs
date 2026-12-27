@@ -1,67 +1,45 @@
-//! Extended string/JSONB/LIKE/regex AST lowering, `SiftInSet` building, and
-//! `SiftAggVexpr` finalization in Rust (replaces `ext_node.c` and cases 18/20
-//! of the C host switch).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_agg_abi::host_rt::VexprHostOp;
-use sift_pg_base::host_result;
-
-use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
-use sift_abi::{HostMemCtx, SiftStatus};
-use sift_col_am::vexpr_eval::ExtFuncKind;
-use sift_col_am::vexpr_eval::ExtOpKind;
-use sift_col_am::vexpr_eval::classify_ext_func;
-use sift_col_am::vexpr_eval::classify_ext_op;
-use sift_host::SiftError;
-
+use super::conv::ConvCtx;
+use super::{PG_JSONBOID, PG_TEXTOID, PG_VARCHAROID, cstr_opt, sift_vexpr_const_set};
 use crate::c::{sift_host_alloc, sift_host_limit_get};
 use crate::guard::call_host;
-use crate::hooks::sift_in_set_build;
-use crate::hooks::sift_vx_strview;
+use crate::hooks::{sift_in_set_build, sift_vx_strview};
 use crate::hooks::{
     sift_like_fold_ascii, sift_like_has_high, sift_like_needle_borrow, sift_like_parse,
 };
 use crate::hooks::{sift_vexpr_compile, sift_vexpr_value_type};
 use crate::plan::expr::vector_runtime::CSiftVexprPat;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
+use sift_abi::pg::INT4OID as PG_INT4OID;
+use sift_abi::{HostMemCtx, SiftStatus};
+use sift_col_am::vexpr_eval::{ExtFuncKind, ExtOpKind, classify_ext_func, classify_ext_op};
+use sift_host::SiftError;
 use sift_pg_agg_abi::core_filter_eval::{CSiftInSet, CSiftPredValue};
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, CSiftVexprProg};
 use sift_pg_agg_abi::externs::vector_leaf;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
 use sift_pg_agg_abi::host_rt::CTgvIo;
+use sift_pg_agg_abi::host_rt::VexprHostOp;
 use sift_pg_agg_abi::vector::CSiftStrView;
+use sift_pg_base::host_result;
 use sift_pg_core::shred::SiftLikeNeedle;
-
-use super::conv::ConvCtx;
-use super::{PG_JSONBOID, PG_TEXTOID, PG_VARCHAROID, cstr_opt, sift_vexpr_const_set};
-
-use sift_abi::pg::INT4OID as PG_INT4OID;
 const PG_UNKNOWNOID: u32 = 705;
-
-use crate::plan::consts::SVX_CONST;
-use crate::plan::consts::SVX_NULL;
-use sift_pg_agg_exec::vexpr::types::SVX_JSONB_TEXT;
-use sift_pg_agg_exec::vexpr::types::SVX_STR_CONCAT;
-use sift_pg_agg_exec::vexpr::types::SVX_STR_MATCH;
-use sift_pg_agg_exec::vexpr::types::SVX_STR_SUBSTR;
-use sift_pg_agg_exec::vexpr::types::SVX_STR_UNARY;
-
-use crate::plan::consts::VEXPR_FLAG_NEGATE;
+use crate::plan::consts::{SVX_CONST, SVX_NULL, VEXPR_FLAG_NEGATE};
+use sift_pg_agg_exec::vexpr::types::{
+    SVX_JSONB_TEXT, SVX_STR_CONCAT, SVX_STR_MATCH, SVX_STR_SUBSTR, SVX_STR_UNARY,
+};
 const VEXPR_FLAG_ICASE: u16 = 128;
 const VEXPR_FLAG_REGEX: u16 = 256;
-
 use crate::plan::consts::SIFT_LIKE_OTHER;
 use sift_agg_vexpr::vexpr_plan::SPK_NUM;
 const SIFT_VEXPR_MAX_IN_ELEMS: i64 = 4096;
 use crate::abi::consts::MAX_ALLOC_SIZE;
-
 #[inline]
 fn pg_vx_op(op: u32, io: &mut CTgvIo) -> Result<(), SiftError> {
-    // SAFETY: `vector_leaf` wraps all PG calls in `SIFT_HOST_TRY`.
     unsafe { host_result!(vector_leaf(op, io)) }
 }
-
 pub fn host_alloc_in(
     cx: *mut HostMemCtx,
     bytes: usize,
@@ -70,7 +48,6 @@ pub fn host_alloc_in(
 ) -> Result<*mut c_void, SiftError> {
     let mut out: *mut c_void = ptr::null_mut();
     call_host(|eb| {
-        // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY`.
         let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, eb) };
         if p.is_null() {
             SiftStatus::ErrOom
@@ -81,38 +58,34 @@ pub fn host_alloc_in(
     })?;
     Ok(out)
 }
-
 pub fn str_const_raw(
     keep: *mut HostMemCtx,
     p: *const u8,
     len: u32,
 ) -> Result<*const CSiftStrView, SiftError> {
-    let sv = host_alloc_in(keep, size_of::<CSiftStrView>(), 16, true)?.cast::<CSiftStrView>();
-    let bytes_ptr = if len > 12 {
-        let c = host_alloc_in(keep, len as usize, 0, false)?.cast::<u8>();
-        // SAFETY: `p` has `len` readable bytes and `c` has `len` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(p, c, len as usize) };
-        c.cast_const()
-    } else {
-        p
-    };
-    // SAFETY: writes initialized `CSiftStrView` into `sv`.
-    unsafe { *sv = sift_vx_strview(bytes_ptr, len) };
-    Ok(sv.cast_const())
+    unsafe {
+        let sv = host_alloc_in(keep, size_of::<CSiftStrView>(), 16, true)?.cast::<CSiftStrView>();
+        let bytes_ptr = if len > 12 {
+            let c = host_alloc_in(keep, len as usize, 0, false)?.cast::<u8>();
+            ptr::copy_nonoverlapping(p, c, len as usize);
+            c.cast_const()
+        } else {
+            p
+        };
+        *sv = sift_vx_strview(bytes_ptr, len);
+        Ok(sv.cast_const())
+    }
 }
-
 pub fn str_const_datum(keep: *mut HostMemCtx, val: u64) -> Result<*const CSiftStrView, SiftError> {
     let mut io = CTgvIo::default();
     io.u[0] = val;
     pg_vx_op(VexprHostOp::TextParts as u32, &mut io)?;
     str_const_raw(keep, io.p[0].cast::<u8>().cast_const(), io.u[1] as u32)
 }
-
 #[inline]
 fn is_txt_oid(t: u32) -> bool {
     t == PG_TEXTOID || t == PG_VARCHAROID
 }
-
 impl ConvCtx {
     fn node_base_type(&self, e: *const c_void) -> Result<u32, SiftError> {
         let mut io = CTgvIo::default();
@@ -121,7 +94,6 @@ impl ConvCtx {
         pg_vx_op(VexprHostOp::ExtNodeInfo as u32, &mut io)?;
         Ok(io.u[0] as u32)
     }
-
     fn pair_n(
         &mut self,
         args: *const c_void,
@@ -136,12 +108,10 @@ impl ConvCtx {
             return Ok(ptr::null_mut());
         }
         let b = self.conv(r)?;
-        // SAFETY: `a` and `b` are checked non-null before dereference.
         if b.is_null() || unsafe { (*a).r#type != lt || (*b).r#type != rt } {
             return Ok(ptr::null_mut());
         }
         let n = self.alloc_node(kind, SVEC_STRVIEW)?;
-        // SAFETY: `n` is freshly allocated.
         unsafe {
             (*n).args[0] = a.cast_const();
             (*n).args[1] = b.cast_const();
@@ -149,7 +119,6 @@ impl ConvCtx {
         }
         Ok(n)
     }
-
     fn tcat_n(&mut self, args: *const c_void) -> Result<*mut CSiftVexprNode, SiftError> {
         let l = self.list_nth(args, 0)?;
         let r = self.list_nth(args, 1)?;
@@ -158,12 +127,10 @@ impl ConvCtx {
         }
         let n = self.pair_n(args, SVX_STR_CONCAT, SVEC_STRVIEW, SVEC_STRVIEW)?;
         if !n.is_null() {
-            // SAFETY: `n` is freshly allocated.
             unsafe { (*n).flag = true };
         }
         Ok(n)
     }
-
     fn match_node(
         &mut self,
         args: *const c_void,
@@ -172,7 +139,6 @@ impl ConvCtx {
         ic: bool,
         neg: bool,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let l = self.list_nth(args, 0)?;
             let r = self.list_nth(args, 1)?;
@@ -232,7 +198,6 @@ impl ConvCtx {
                         if ic {
                             sift_like_fold_ascii(lit.cast_const(), lit, ll as usize);
                         }
-
                         sift_like_needle_borrow(
                             (&raw mut pr.nd).cast::<SiftLikeNeedle>(),
                             lit.cast_const(),
@@ -243,7 +208,6 @@ impl ConvCtx {
                 }
             }
             let n = self.alloc_node(SVX_STR_MATCH, SVEC_BOOL)?;
-
             (*n).args[0] = a.cast_const();
             (*n).nargs = 1;
             (*n).collid = collid;
@@ -251,11 +215,9 @@ impl ConvCtx {
                 | (if ic { VEXPR_FLAG_ICASE } else { 0 })
                 | (if neg { VEXPR_FLAG_NEGATE } else { 0 });
             (*n).ext = pat.cast();
-
             Ok(n)
         }
     }
-
     pub fn ext_op_node(
         &mut self,
         args: *const c_void,
@@ -266,7 +228,6 @@ impl ConvCtx {
         if nargs != 2 {
             return Ok(ptr::null_mut());
         }
-        // SAFETY: `name_c` is null or a valid C string.
         let Some(name) = (unsafe { cstr_opt(name_c) }) else {
             return Ok(ptr::null_mut());
         };
@@ -285,7 +246,6 @@ impl ConvCtx {
             ExtOpKind::Match { rx, ic, neg } => self.match_node(args, collid, rx, ic, neg),
         }
     }
-
     pub fn ext_func_node(
         &mut self,
         func_expr: *const c_void,
@@ -293,7 +253,6 @@ impl ConvCtx {
         nargs: c_int,
         name_c: *const c_char,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut fi = CTgvIo::default();
             fi.i[0] = 2; // FuncExpr: inputcollid + funcvariadic
@@ -315,12 +274,10 @@ impl ConvCtx {
                     return Ok(ptr::null_mut());
                 }
                 let n = self.alloc_node(SVX_STR_UNARY, SVEC_STRVIEW)?;
-
                 (*n).args[0] = a.cast_const();
                 (*n).nargs = 1;
                 (*n).aux = i32::from(kind == ExtFuncKind::Upper);
                 (*n).collid = collid;
-
                 return Ok(n);
             }
             if kind == ExtFuncKind::Substr {
@@ -353,7 +310,6 @@ impl ConvCtx {
                     return Ok(ptr::null_mut());
                 }
                 let n = self.alloc_node(SVX_STR_SUBSTR, SVEC_STRVIEW)?;
-
                 (*n).args[0] = a.cast_const();
                 (*n).args[1] = b.cast_const();
                 (*n).nargs = 2;
@@ -361,7 +317,6 @@ impl ConvCtx {
                     (*n).args[2] = c.cast_const();
                     (*n).nargs = 3;
                 }
-
                 return Ok(n);
             }
             if kind == ExtFuncKind::Concat {
@@ -414,23 +369,19 @@ impl ConvCtx {
                         acc = x;
                     } else {
                         let n = self.alloc_node(SVX_STR_CONCAT, SVEC_STRVIEW)?;
-
                         (*n).args[0] = acc.cast_const();
                         (*n).args[1] = x.cast_const();
                         (*n).nargs = 2;
-
                         acc = n;
                     }
                 }
                 if nel == 1 {
                     let em = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
                     let n = self.alloc_node(SVX_STR_CONCAT, SVEC_STRVIEW)?;
-
                     (*em).ext = str_const_raw(self.keep, c"".as_ptr().cast::<u8>(), 0)?.cast();
                     (*n).args[0] = acc.cast_const();
                     (*n).args[1] = em.cast_const();
                     (*n).nargs = 2;
-
                     acc = n;
                 }
                 return Ok(acc);
@@ -441,7 +392,6 @@ impl ConvCtx {
             Ok(ptr::null_mut())
         }
     }
-
     pub fn build_in_set(
         &mut self,
         sa_expr: *const c_void,
@@ -450,7 +400,6 @@ impl ConvCtx {
         is_num: bool,
         is_f64: bool,
     ) -> Result<*mut c_void, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let max_elems =
                 sift_host_limit_get(c"vexpr_in_elems".as_ptr(), SIFT_VEXPR_MAX_IN_ELEMS);
@@ -494,7 +443,6 @@ impl ConvCtx {
                     sr.has_nan |= ci.b[0];
                     let idx = sr.n as usize;
                     sr.n += 1;
-
                     *vals.add(idx) = CSiftPredValue {
                         num: ci.u[1] as usize,
                     };
@@ -516,18 +464,14 @@ impl ConvCtx {
         }
     }
 }
-
 pub fn value_type_of(node: *const CSiftVexprNode) -> Option<(u32, c_int)> {
-    let mut xt = 0u32;
-    let mut xs = 0;
-    // SAFETY: delegates to Rust `sift_vexpr_value_type`.
+    let (mut xt, mut xs) = (0u32, 0);
     if unsafe { sift_vexpr_value_type(node, &mut xt, &mut xs) } {
         Some((xt, xs))
     } else {
         None
     }
 }
-
 /// C-ABI mirror of `SiftAggVexpr` (`src/agg/vexpr.h`, size 41616).
 #[repr(C)]
 #[derive(Debug)]
@@ -544,9 +488,7 @@ pub struct CSiftAggVexprFull {
     pub _pad_s: u32,
     pub _sets: [u8; 96],
 }
-
 const _: () = assert!(size_of::<CSiftAggVexprFull>() == 41616);
-
 pub fn finish_vexpr_out(
     out_raw: *mut c_void,
     root: *const CSiftVexprNode,
@@ -554,19 +496,19 @@ pub fn finish_vexpr_out(
     has_insets: bool,
     require_bool: bool,
 ) -> bool {
-    // SAFETY: `out_raw` points to a valid `SiftAggVexpr`.
-    let out = unsafe { &mut *out_raw.cast::<CSiftAggVexprFull>() };
-    out.zone = zone;
-    if !has_insets {
-        out.ninsets = 0;
+    unsafe {
+        let out = &mut *out_raw.cast::<CSiftAggVexprFull>();
+        out.zone = zone;
+        if !has_insets {
+            out.ninsets = 0;
+        }
+        if root.is_null() && out.ninsets <= 0 {
+            return false;
+        }
+        if root.is_null() {
+            return true;
+        }
+        let compiled = sift_vexpr_compile(root, &mut out.prog);
+        compiled && (!require_bool || out.prog.out_is_bool)
     }
-    if root.is_null() && out.ninsets <= 0 {
-        return false;
-    }
-    if root.is_null() {
-        return true;
-    }
-    // SAFETY: compiles AST into `out.prog` directly in Rust.
-    let compiled = unsafe { sift_vexpr_compile(root, &mut out.prog) };
-    compiled && (!require_bool || out.prog.out_is_bool)
 }

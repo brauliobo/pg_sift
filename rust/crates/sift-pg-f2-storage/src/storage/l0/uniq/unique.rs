@@ -1,11 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/uniq/unique.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::common::{err_from_buf, scope_alloc};
 use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::uniq::shm::{sift_uniq_shm_release, uniq_shm_reserve_impl};
@@ -22,12 +14,13 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_stage_row_try, sift_r3_uniq_unlock_page, sift_r3_uniq_wait_conflict_try,
     sift_r3_uniq_warm_probe_try,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const FOUND_NONE: c_int = 0;
 const FOUND_LIVE: c_int = 1;
 const FOUND_RUNNING: c_int = 2;
-
-/// Rust-managed state for ordered unique check during build (`SiftF2UniqueOrdered`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CUniqueOrdered {
@@ -43,7 +36,6 @@ pub struct CUniqueOrdered {
     cur_len: usize,
     cur_cap: usize,
 }
-
 fn buf_ensure(ptr_p: &mut *mut u8, cap: &mut usize, need: usize) -> Result<(), SiftError> {
     if need <= *cap {
         return Ok(());
@@ -54,14 +46,12 @@ fn buf_ensure(ptr_p: &mut *mut u8, cap: &mut usize, need: usize) -> Result<(), S
     }
     let nb = scope_alloc(ncap, false)?.cast::<u8>();
     if !ptr_p.is_null() && *cap > 0 {
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
         unsafe { ptr::copy_nonoverlapping(*ptr_p, nb, *cap) };
     }
     *ptr_p = nb;
     *cap = ncap;
     Ok(())
 }
-
 fn buf_push(
     ptr_p: &mut *mut u8,
     len: &mut usize,
@@ -69,14 +59,11 @@ fn buf_push(
     data: &[u8],
 ) -> Result<(), SiftError> {
     buf_ensure(ptr_p, cap, *len + data.len())?;
-    // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
     unsafe { sift_pg_base::guard::write_slice(ptr_p.add(*len), data.as_ref()) };
     *len += data.len();
     Ok(())
 }
-
 fn spill(index: *mut HostRel) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let rc = sift_r3_uniq_stage_flush_try(index, &mut eb);
@@ -88,34 +75,21 @@ fn spill(index: *mut HostRel) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
-// ---- Exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_f2_unique_key_exact(typid: u32, collation: u32) -> bool {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_uniq_key_exact(typid, collation) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_unique_order_matches(
     index: *mut HostRel,
     f: *const c_void,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_uniq_order_matches_try(index, f, out, &mut eb) };
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_unique_order_begin(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -123,7 +97,6 @@ pub unsafe fn sift_r3_f2_unique_order_begin(
     out: *mut *mut CUniqueOrdered,
 ) -> Result<(), SiftError> {
     let u = scope_alloc(core::mem::size_of::<CUniqueOrdered>(), true)?.cast::<CUniqueOrdered>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         (*u).heap = heap;
         (*u).index = index;
@@ -134,19 +107,12 @@ pub unsafe fn sift_r3_f2_unique_order_begin(
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_unique_order_visit(
     u_ptr: *mut CUniqueOrdered,
     cur: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let u = &mut *u_ptr;
-        // Verified StageSliceCursor offsets: row@196 (u32), ndels@240 (u32), del_at@244 (u32),
-        // dels@248 (*const {row_idx: u32, ...}, sz=12), cols@232 (*const StageColView, sz=80),
-        // spec@8 (*const SiftPartSpec, kinds@8 (*const i32)).
         let cp = cur.cast::<u8>();
         let (row, ndels) = (*cp.add(196).cast::<u32>(), *cp.add(240).cast::<u32>());
         let del_at_ptr = cp.add(244).cast::<u32>();
@@ -164,10 +130,8 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
             *cp.add(8).cast::<*const u8>(),
         );
         let kinds = { *spec.add(8).cast::<*const c_int>() };
-
         u.cur_len = 0;
         for k in 0..u.n as usize {
-            // StageColView (80B): all_null@0 (bool), isnull@8 (*const bool), i@24 (*const i64), s@40 (*const *const u8), slen@48 (*const u32)
             let v = cols.add(k * 80);
             let all_null = *v != 0;
             let isnull_p = { *v.add(8).cast::<*const bool>() };
@@ -220,9 +184,6 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_f2_unique_lookup(
     scan: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
@@ -230,16 +191,12 @@ pub(crate) unsafe fn sift_r3_f2_unique_lookup(
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_uniq_lookup_try(scan, cx, out, ok_out, &mut eb) };
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_f2_unique_insert(
     index: *mut HostRel,
@@ -251,7 +208,6 @@ pub unsafe fn sift_r3_f2_unique_insert(
     info: *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut u = ptr::null_mut();
@@ -290,7 +246,6 @@ pub unsafe fn sift_r3_f2_unique_insert(
         let mut spilled = false;
         let mut published = false;
         let mut warm_buf = [0u64; 24];
-
         use crate::f2::storage::root::stor::sift_r3_retry_tries;
         let tries = (sift_r3_retry_tries()).max(0) as usize;
         for _ in 0..tries {
@@ -311,7 +266,6 @@ pub unsafe fn sift_r3_f2_unique_insert(
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-
             let mut c = CUniqConflict::default();
             let find_rc = sift_r3_uniq_find_conflict_try(
                 u,
@@ -397,9 +351,6 @@ pub unsafe fn sift_r3_f2_unique_insert(
         })
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_unique_build_begin(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -408,34 +359,25 @@ pub unsafe fn sift_r3_f2_unique_build_begin(
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_uniq_build_begin_try(heap, index, npart, sort, out, &mut eb) };
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_unique_build_add(
     u: *mut c_void,
     values: *const usize,
     isnull: *const bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_uniq_build_add_try(u, values, isnull, &mut eb) };
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_unique_build_end(u: *mut c_void, partial: bool) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_uniq_build_end_try(u, partial) }?;
     Ok(())
 }

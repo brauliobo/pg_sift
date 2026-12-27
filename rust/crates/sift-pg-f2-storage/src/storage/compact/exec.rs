@@ -1,16 +1,10 @@
-//! FFI bridge for `sift-f2-compact::compact_exec` backing
-//! `src/col/f2/compact/{adopt,par,compact}.c`.
-
-use core::ffi::c_int;
-
-use sift_f2_compact::compact_exec::{FilterRowOutcome, classify_filter_row};
-
 use crate::f2::storage::abi::base::{CDvXmaxEntry, CPendDelRec};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::xform::ops::pg_dup_array;
 use crate::guard::opt_slice;
-
+use core::ffi::c_int;
+use sift_f2_compact::compact_exec::{FilterRowOutcome, classify_filter_row};
 /// C-ABI mirror of `SiftCompactDeletes` (`adopt.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -19,9 +13,7 @@ pub struct CSiftCompactDeletes {
     pub n: c_int,
     pub _pad: u32,
 }
-
 pub use sift_pg_table::types::CSiftCompactResult;
-
 /// Full C-ABI mirror of `SiftDvGran` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -35,7 +27,6 @@ pub struct CSiftDvGran {
     pub xmax: *mut CDvXmaxEntry,
     pub xid_max: u64,
 }
-
 /// Full C-ABI mirror of `SiftDv` (`src/col/f2/f2.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -49,17 +40,10 @@ pub struct CSiftDv {
     pub stream_xid_max: u64,
     pub gran: *mut CSiftDvGran,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftDvGran>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftDv>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftCompactDeletes>() == 16);
-
 /* ---- 2. compact/par.c ---- */
-
-/// Accumulates `r` into `to` (`res_add` in `par.c`).
-///
-/// # Safety
-/// `to` and `r` must be non-null.
 pub(crate) unsafe fn sift_rs_par_res_add(
     to: *mut CSiftCompactResult,
     r: *const CSiftCompactResult,
@@ -67,7 +51,6 @@ pub(crate) unsafe fn sift_rs_par_res_add(
     if to.is_null() || r.is_null() {
         return Err(invalid_err("null par_res_add arg"));
     }
-    // SAFETY: `to` and `r` non-null.
     let (dst, src) = unsafe { (&mut *to, &*r) };
     if dst.new_gen == 0 {
         dst.new_gen = src.new_gen;
@@ -90,12 +73,7 @@ pub(crate) unsafe fn sift_rs_par_res_add(
     dst.writer_bytes = dst.writer_bytes.max(src.writer_bytes);
     Ok(())
 }
-
 /* ---- 3. compact/compact.c ---- */
-
-/// Classifies one row in `sift_compact_filter_row` (`compact.c`).
-/// Returns packed bits: low 2 bits = outcome (0=keep, 1=freeze, 2=drop dead, 3=drop aborted),
-/// bit 2 = mark_settled, bit 3 = strip_xid.
 pub fn sift_rs_compact_filter_row_cls(
     keep_dead: bool,
     is_dead: bool,
@@ -112,11 +90,6 @@ pub fn sift_rs_compact_filter_row_cls(
         FilterRowOutcome::Drop { .. } => 3,
     }
 }
-
-/// Allocates a `CPartDesc` copy of all outputs across parallel slots (`slot_outputs` in `par.c`).
-///
-/// # Safety
-/// `slots_base` holds `nshares` slots of stride `slot_stride`, with `nout` at `nout_off` and `out` at `out_off`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
     slots_base: *const u8,
@@ -127,7 +100,6 @@ pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
     out_ptr: *mut *mut CSiftPartDesc,
     nout_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_ptr.is_null() || nout_out.is_null() {
             return Err(invalid_err("null collect_slot_outputs arg"));
@@ -141,10 +113,8 @@ pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
                 all.extend_from_slice(parts);
             }
         }
-
         *out_ptr = pg_dup_array(&all)?;
         *nout_out = all.len() as c_int;
-
         Ok(())
     }
 }

@@ -1,22 +1,17 @@
 use crate::leaf::dispatch::*;
-
 pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match op {
             1 => {
                 pg_call(101, io)?;
                 let s = io.p1.cast::<u8>();
-
                 io.p2 = *s.add(pg_layout().slot_values).cast::<*mut c_void>();
                 io.p3 = *s.add(pg_layout().slot_isnull).cast::<*mut c_void>();
-
                 Ok(())
             }
             2 => {
                 slot_unpack_tid(io.p1.cast(), io.u0);
                 *io.p1.byte_add(pg_layout().slot_table_oid).cast::<u32>() = io.a;
-
                 Ok(())
             }
             3 => {
@@ -69,11 +64,9 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             11 => {
                 let blk = (io.u0 >> 16) as u32;
                 let dst = io.p1.cast::<u16>();
-
                 *dst = (blk >> 16) as u16;
                 *dst.add(1) = blk as u16;
                 *dst.add(2) = io.u0 as u16;
-
                 Ok(())
             }
             12 => {
@@ -129,12 +122,10 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             }
             14 if io.a >= 4 => {
                 let p = io.p1.cast::<u8>();
-
                 io.p2 = *p.add(pg_layout().scan_rel).cast::<*mut c_void>();
                 io.p3 = *p.add(pg_layout().scan_snapshot).cast::<*mut c_void>();
                 io.a = *p.add(pg_layout().scan_rs_flags).cast::<u32>();
                 io.p4 = *p.add(pg_layout().scan_rs_parallel).cast::<*mut c_void>();
-
                 Ok(())
             }
             15 if io.a == 0 => {
@@ -260,17 +251,13 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         }
     }
 }
-
-/// `rel`, then room for the rest of C's `SiftTblFetchHeader`, which the table dispatch fills.
 #[repr(C)]
 struct F2FetchShell {
     rel: *mut sift_abi::HostRel,
     header_room: [usize; 2],
     rs: *mut c_void,
 }
-
 pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match op {
             1 => {
@@ -303,7 +290,6 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             2 if io.a == 0 => {
                 *io.p1.byte_add(pg_layout().slot_f2_rs).cast::<*mut c_void>() = io.p2;
-
                 Ok(())
             }
             2 if io.a == 3 => {
@@ -312,11 +298,9 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             2 if io.a == 4 => {
                 let s = io.p1.cast::<u8>();
-
                 let fl = s.add(pg_layout().slot_flags).cast::<u16>();
                 *fl &= !(pg_layout().tts_flag_empty as u16);
                 *s.add(pg_layout().slot_nvalid).cast::<i16>() = 0;
-
                 Ok(())
             }
             3 if io.b == 0 => {
@@ -409,7 +393,6 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             6 => {
                 let p = io.p1.cast::<u8>();
-
                 let ty = *p.add(pg_layout().snap_type).cast::<u32>();
                 let mv = io.b1 || ty == pg_layout().snapshot_mvcc as u32;
                 let subovf = *p.add(pg_layout().snap_overflow).cast::<bool>();
@@ -458,7 +441,6 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 } else {
                     ptr::null_mut()
                 };
-
                 Ok(())
             }
             8 if io.a == 0 => {
@@ -469,10 +451,8 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
                 let shell = raw.cast::<F2FetchShell>();
-
                 (*shell).rel = io.p0.cast();
                 (*shell).rs = io.p3;
-
                 io.p1 = raw;
                 Ok(())
             }

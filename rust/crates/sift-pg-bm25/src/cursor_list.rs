@@ -1,11 +1,3 @@
-//! C-ABI FFI replacement for LIST/tids cursors, blob cursor initialization,
-//! OR min-heap helpers, and GROUPED peek helpers (`src/bm25/bitmap/bitmap.c`).
-
-use core::ffi::{c_char, c_int};
-use core::ptr;
-
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use super::blob::{sift_blob_kind, sift_w_for};
 use super::cursor::{GroupBuilder, cur_ended, cur_found, gallop_tid, gr_poff, set_err};
 use super::{
@@ -15,7 +7,9 @@ use super::{
     tid_blk, tid_gid, tid_off,
 };
 use crate::guard::{opt_slice, opt_slice_mut};
-
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use sift_pg_core::bm25::simd::SiftGrp;
 unsafe fn ef_hdr(
     p: *const u8,
     end: *const u8,
@@ -25,7 +19,6 @@ unsafe fn ef_hdr(
     chk: bool,
     b: &mut EfBlk,
 ) -> Result<(), *const c_char> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (d, p1) = get_varint_padded(p)?;
         let (u1, p2) = get_varint_padded(p1)?;
@@ -45,14 +38,11 @@ unsafe fn ef_hdr(
             }
         }
         b.lows = p2;
-
         b.highs = p2.add(lows);
         b.end = b.highs.add(highs);
-
         Ok(())
     }
 }
-
 unsafe fn ef_slice(
     b: &EfBlk,
     ob: u32,
@@ -62,7 +52,6 @@ unsafe fn ef_slice(
     out: *mut u64,
     next: &mut u64,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = b.l;
         let mask = (1u64 << l) - 1;
@@ -94,36 +83,29 @@ unsafe fn ef_slice(
         n
     }
 }
-
 unsafe fn ef_decode(b: &EfBlk, ob: u32, out: *mut u64) -> Result<(), *const c_char> {
     let mut next = 0u64;
-    // SAFETY: `out` has room for `b.cnt` tids.
     if unsafe { ef_slice(b, ob, 0, 0, b.cnt, out, &mut next) } != b.cnt {
         return Err(c"LIST block high bits do not count its postings".as_ptr());
     }
     Ok(())
 }
-
 unsafe fn ef_rank(b: &EfBlk, h: u64) -> (u32, u64) {
-    let mut pos = 0u64;
-    // SAFETY: `b.highs..b.end` is readable.
-    let ones = unsafe { (active_kernels().ef_rank)(b.highs, b.end, h, &mut pos) };
-    // SAFETY: `b.highs <= b.end`.
-    let nbits_total = 64 * ((unsafe { b.end.offset_from(b.highs) } as u64).div_ceil(8));
-    let k = if pos == nbits_total || ones > u64::from(b.cnt) {
-        b.cnt
-    } else {
-        ones as u32
-    };
-    (k, pos)
-}
-
-fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), *const c_char> {
-    // SAFETY: The LIST block and cursor buffers are valid.
     unsafe {
-        let b = ls.cb;
-        let mut k = ls.ck;
-        let mut pos = ls.cpos;
+        let mut pos = 0u64;
+        let ones = (active_kernels().ef_rank)(b.highs, b.end, h, &mut pos);
+        let nbits_total = 64 * ((b.end.offset_from(b.highs) as u64).div_ceil(8));
+        let k = if pos == nbits_total || ones > u64::from(b.cnt) {
+            b.cnt
+        } else {
+            ones as u32
+        };
+        (k, pos)
+    }
+}
+fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), *const c_char> {
+    unsafe {
+        let (b, mut k, mut pos) = (ls.cb, ls.ck, ls.cpos);
         let tk = (u64::from(target) << SIFT_GROUP_SHIFT) << ls.ob;
         if tk > b.x0 + (1u64 << b.l) && (k == 0 || tid_gid(ls.blk[(ls.bn - 1) as usize]) < target) {
             let (rk, rp) = ef_rank(&b, (tk - b.x0) >> b.l);
@@ -145,14 +127,12 @@ fn ls_slice(ls: &mut super::SiftCurLs, target: u32) -> Result<(), *const c_char>
     }
     Ok(())
 }
-
 fn ls_at(
     ls: &mut super::SiftCurLs,
     no_tf: bool,
     i: &mut u32,
     target: u32,
 ) -> Result<u64, *const c_char> {
-    // SAFETY: The LIST block and cursor buffers are valid.
     unsafe {
         if !ls.t.is_null() {
             return Ok(*ls.t.add(*i as usize));
@@ -201,17 +181,11 @@ fn ls_at(
         Ok(ls.blk[(*i - ls.bi) as usize])
     }
 }
-
-/// Seeks a LIST or raw-tid cursor to the first group with `gid >= target`.
-///
-/// # Safety
-/// `c` must be a valid LIST/tids cursor; `err_out` must be writable.
 pub unsafe extern "C" fn sift_rs_ls_seek(
     c: *mut SiftCur,
     target: u32,
     err_out: *mut *const c_char,
 ) -> *const SiftGrp {
-    // SAFETY: `err_out` and `c` are valid.
     unsafe {
         set_err(err_out, ptr::null());
         if (*c).state == 2 {
@@ -222,8 +196,7 @@ pub unsafe extern "C" fn sift_rs_ls_seek(
         }
         let no_tf = (*c).tf.is_null();
         let ls = &mut (*c).u.ls;
-        let mut i = ls.i;
-        let n = ls.n;
+        let (mut i, n) = (ls.i, ls.n);
         if !ls.t.is_null() {
             i = gallop_tid(ls.t, n, i, target);
         }
@@ -292,25 +265,17 @@ pub unsafe extern "C" fn sift_rs_ls_seek(
         cur_found(c, gid, b.w, b.pages, (*c).buf, base, i - base)
     }
 }
-
-/// Collects ascending distinct gids of an unpositioned LIST cursor.
-///
-/// # Safety
-/// `c` must be an unpositioned LIST cursor; `out` must hold `n` entries; `err_out` writable.
 pub unsafe extern "C" fn sift_rs_cur_gids(
     c: *mut SiftCur,
     out: *mut u32,
     err_out: *mut *const c_char,
 ) -> u32 {
-    // SAFETY: `err_out` and `c` are valid.
     unsafe {
         set_err(err_out, ptr::null());
-        let mut ng = 0u32;
-        let n = (*c).u.ls.n;
+        let (mut ng, n) = (0u32, (*c).u.ls.n);
         let mut last = u32::MAX;
         let mut blk = [0u64; SIFT_LIST_BLOCK];
-        let t = (*c).u.ls.t;
-        let mut i = 0u32;
+        let (t, mut i) = ((*c).u.ls.t, 0u32);
         while i < n {
             let cnt = blk_cnt(n, i);
             let src = if t.is_null() {
@@ -348,7 +313,6 @@ pub unsafe extern "C" fn sift_rs_cur_gids(
         ng
     }
 }
-
 unsafe fn read_ef_blk(
     p: *const u8,
     end: *const u8,
@@ -358,36 +322,30 @@ unsafe fn read_ef_blk(
     no_tf: bool,
     err_out: *mut *const c_char,
 ) -> Option<EfBlk> {
-    let mut b = EfBlk {
-        x0: 0,
-        u: 0,
-        cnt: 0,
-        l: 0,
-        lows: ptr::null(),
-        highs: ptr::null(),
-        end: ptr::null(),
-    };
-    // SAFETY: caller validates `[p, end)` slice bounds.
-    if let Err(msg) = unsafe { ef_hdr(p, end, lim, prev, cnt, no_tf, &mut b) } {
-        // SAFETY: `err_out` is writable.
-        unsafe { set_err(err_out, msg) };
-        None
-    } else {
-        Some(b)
+    unsafe {
+        let mut b = EfBlk {
+            x0: 0,
+            u: 0,
+            cnt: 0,
+            l: 0,
+            lows: ptr::null(),
+            highs: ptr::null(),
+            end: ptr::null(),
+        };
+        if let Err(msg) = ef_hdr(p, end, lim, prev, cnt, no_tf, &mut b) {
+            set_err(err_out, msg);
+            None
+        } else {
+            Some(b)
+        }
     }
 }
-
-/// Computes the first and last gid of an unpositioned non-empty LIST cursor.
-///
-/// # Safety
-/// `c` must be an unpositioned non-empty LIST cursor; `lo`, `hi`, `err_out` writable.
 pub unsafe extern "C" fn sift_rs_cur_gid_span(
     c: *const SiftCur,
     lo: *mut u32,
     hi: *mut u32,
     err_out: *mut *const c_char,
 ) {
-    // SAFETY: `err_out`, `c`, `lo`, `hi` are valid.
     unsafe {
         set_err(err_out, ptr::null());
         let n = (*c).u.ls.n;
@@ -396,10 +354,8 @@ pub unsafe extern "C" fn sift_rs_cur_gid_span(
             *hi = tid_gid(*(*c).u.ls.t.add((n - 1) as usize));
             return;
         }
-        let mut p = (*c).u.ls.p;
-        let mut prev = (*c).u.ls.prev;
-        let mut first = 0u64;
-        let mut i = 0u32;
+        let (mut p, mut prev) = ((*c).u.ls.p, (*c).u.ls.prev);
+        let (mut first, mut i) = (0u64, 0u32);
         while i < n {
             let Some(b) = read_ef_blk(
                 p,
@@ -423,11 +379,6 @@ pub unsafe extern "C" fn sift_rs_cur_gid_span(
         *hi = ((prev >> (*c).u.ls.ob) >> SIFT_GROUP_SHIFT) as u32;
     }
 }
-
-/// Initializes a GROUPED cursor header & tables in `c`, validating all header invariants.
-///
-/// # Safety
-/// `c` must be writable; `blob[..len]` must be readable; `err_out` writable.
 pub unsafe fn sift_rs_cur_grouped_init(
     c: *mut SiftCur,
     blob: *const u8,
@@ -437,7 +388,6 @@ pub unsafe fn sift_rs_cur_grouped_init(
     gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
     err_out: *mut *const c_char,
 ) {
-    // SAFETY: `err_out` and `c` are valid.
     unsafe {
         set_err(err_out, ptr::null());
         let b0 = *blob;
@@ -507,11 +457,6 @@ pub unsafe fn sift_rs_cur_grouped_init(
         }
     }
 }
-
-/// Initializes a blob cursor (`LIST` or `GROUPED`), validating headers.
-///
-/// # Safety
-/// `c` must be writable; `blob[..len]` readable; `err_out` writable.
 pub unsafe extern "C" fn sift_rs_cur_blob_init(
     c: *mut SiftCur,
     blob: *const u8,
@@ -521,7 +466,6 @@ pub unsafe extern "C" fn sift_rs_cur_blob_init(
     gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
     err_out: *mut *const c_char,
 ) {
-    // SAFETY: `err_out` and `c` are valid.
     unsafe {
         set_err(err_out, ptr::null());
         if len < 3 {
@@ -574,8 +518,7 @@ pub unsafe extern "C" fn sift_rs_cur_blob_init(
             (*c).u.ls.w = sift_w_for(1u32 << ob);
             (*c).u.ls.prev = 0;
             if wtf {
-                let mut prev = 0u64;
-                let mut i = 0u32;
+                let (mut prev, mut i) = (0u64, 0u32);
                 while i < n {
                     let Some(b) =
                         read_ef_blk(p, end, (*c).u.ls.lim, prev, blk_cnt(n, i), true, err_out)
@@ -605,14 +548,12 @@ pub unsafe extern "C" fn sift_rs_cur_blob_init(
         sift_rs_cur_grouped_init(c, blob, len, buf, None, gr_seek_fn, err_out);
     }
 }
-
 #[inline]
 unsafe fn cur_zero_head(
     c: *mut SiftCur,
     seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
     buf: *mut u8,
 ) {
-    // SAFETY: zeros only the common header prefix before union `u`.
     unsafe {
         let head_len = core::mem::offset_of!(SiftCur, u);
         ptr::write_bytes(c.cast::<u8>(), 0, head_len);
@@ -621,11 +562,6 @@ unsafe fn cur_zero_head(
         (*c).ub1 = 255;
     }
 }
-
-/// Initializes a raw-tids cursor.
-///
-/// # Safety
-/// `c` must be writable; `t[..n]` readable.
 pub unsafe extern "C" fn sift_rs_cur_tids_init(
     c: *mut SiftCur,
     t: *const u64,
@@ -634,7 +570,6 @@ pub unsafe extern "C" fn sift_rs_cur_tids_init(
     ls_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
 ) {
     let mut maxoff = 1u32;
-    // SAFETY: `t[..n]` is readable.
     unsafe {
         for i in 0..n as usize {
             let off = tid_off(*t.add(i));
@@ -653,14 +588,8 @@ pub unsafe extern "C" fn sift_rs_cur_tids_init(
         (*c).u.ls.w = sift_w_for(maxoff);
     }
 }
-
-/// Sorts `kid[..k]` ascending by `est[..k]` (insertion sort with binary search, matching `bitmap.c`).
-///
-/// # Safety
-/// `kid` and `est` must have `k` elements.
 pub unsafe extern "C" fn sift_rs_sort_and_kids(kid: *mut *mut SiftCur, est: *mut u64, k: c_int) {
     let ku = k.max(0) as usize;
-    // SAFETY: `kid` and `est` have `ku` elements.
     let (kids, estimates) = unsafe { (opt_slice_mut(kid, ku), opt_slice_mut(est, ku)) };
     for i in 1..ku {
         let pos = estimates[..i].partition_point(|&e| e <= estimates[i]);
@@ -670,7 +599,6 @@ pub unsafe extern "C" fn sift_rs_sort_and_kids(kid: *mut *mut SiftCur, est: *mut
         }
     }
 }
-
 #[inline]
 fn or_cur_gid(k: &SiftCur) -> i64 {
     match k.state {
@@ -679,9 +607,7 @@ fn or_cur_gid(k: &SiftCur) -> i64 {
         _ => i64::MAX,
     }
 }
-
 unsafe fn sift_down(heap: &mut [*mut SiftCur], mut idx: usize) {
-    // SAFETY: each occupied heap slot points to a live cursor.
     let gid = |p: *mut SiftCur| or_cur_gid(unsafe { &*p });
     let mut child = idx * 2 + 1;
     while child < heap.len() {
@@ -696,27 +622,15 @@ unsafe fn sift_down(heap: &mut [*mut SiftCur], mut idx: usize) {
         child = idx * 2 + 1;
     }
 }
-
-/// Sifts down `hp[i]` in a min-heap of `n` cursors ordered by `or_cur_gid`.
-///
-/// # Safety
-/// `hp[..n]` must hold valid `SiftCur` pointers and `i < n`.
 pub unsafe extern "C" fn sift_rs_or_sift_down(hp: *mut *mut SiftCur, n: c_int, i: c_int) {
-    // SAFETY: the first n heap entries are initialized cursor pointers.
     unsafe { sift_down(opt_slice_mut(hp, n.max(0) as usize), i.max(0) as usize) }
 }
-
-/// Builds a min-heap in `hp` of all non-exhausted cursors in `kid[..k]`, returning heap length.
-///
-/// # Safety
-/// `hp` and `kid` must hold `k` cursor pointers.
 pub unsafe extern "C" fn sift_rs_or_heap_build(
     hp: *mut *mut SiftCur,
     kid: *const *mut SiftCur,
     k: c_int,
 ) -> c_int {
     let mut n = 0usize;
-    // SAFETY: `kid[..k]` and `hp[..k]` are valid.
     unsafe {
         for &c in opt_slice(kid, k.max(0) as usize) {
             if (*c).state != 2 {
@@ -731,21 +645,14 @@ pub unsafe extern "C" fn sift_rs_or_heap_build(
     }
     n as c_int
 }
-
-/// Merges all heap children at `mg` into `c->g` using `sift_k->or2`.
-///
-/// # Safety
-/// `c` must be a valid OR cursor with `hp[..hlen]` valid.
 pub unsafe extern "C" fn sift_rs_or_merge_at(c: *mut SiftCur, mg: u32, hlen: c_int) {
-    // SAFETY: `c` is a valid OR cursor.
     unsafe {
         let kid = (*c).u.op.hp;
         let hlen_u = hlen.max(0) as usize;
         let mut acc: *const SiftGrp = ptr::null();
         let mut nb = 0usize;
         let mut stk = [0usize; 40];
-        let mut nstk = 0usize;
-        let mut i = 0usize;
+        let (mut nstk, mut i) = (0usize, 0usize);
         let or2 = active_kernels().or2;
         loop {
             if i < hlen_u && (**kid.add(i)).state == 1 && (**kid.add(i)).g.gid == mg {
@@ -776,13 +683,7 @@ pub unsafe extern "C" fn sift_rs_or_merge_at(c: *mut SiftCur, mg: u32, hlen: c_i
         (*c).state = 1;
     }
 }
-
-/// Checks if a GROUPED cursor has a peekable page mask at `c->gr.pi` and outputs `(lo + skip)` if so.
-///
-/// # Safety
-/// `c` must be a valid GROUPED cursor; `off_out` writable.
 pub unsafe extern "C" fn sift_rs_gr_peek_off(c: *const SiftCur, off_out: *mut u64) -> c_int {
-    // SAFETY: `c` is a valid GROUPED cursor.
     unsafe {
         let cr = &*c;
         let i = cr.u.gr.pi - cr.u.gr.first;

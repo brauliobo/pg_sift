@@ -1,14 +1,7 @@
-//! INCLUDE attribute directory/block loading, zone pruning, and page masks.
-
+use super::docmap::{docmap_rs, docref_rs};
+use super::rows::{indexed_rs, sb_search_rs};
+use super::{ATTR_POINT_MIN, ATTR_POINT_READS, seg_corrupt, seg_read_rs, window_grow};
 use crate::guard::opt_slice;
-use crate::status::status_ok;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::seg_abi::{
     CDocMap, CSiftAttrBlock, CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftAttrTest,
     CSiftDocChunk, CSiftDocSBRef, CSiftSegment, SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_IN,
@@ -17,11 +10,12 @@ use crate::seg_abi::{
     SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEGCACHE_ATTRDIR,
     SIFT_SEGFMT_ATTR, attr_row_bytes, segcache_get, segcache_has, segcache_ready,
 };
-
-use super::docmap::{docmap_rs, docref_rs};
-use super::rows::{indexed_rs, sb_search_rs};
-use super::{ATTR_POINT_MIN, ATTR_POINT_READS, seg_corrupt, seg_read_rs, window_grow};
-
+use crate::status::status_ok;
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn attr_dir_ref(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
@@ -37,7 +31,6 @@ unsafe fn attr_dir_ref(
     let bytes = (dm.nsb as usize) * (dm.ncols as usize) * stride;
     let pos = ((i as usize) * (dm.ncols as usize) + col) * stride;
     let off = dm.dir_off + u64::from(dm.nsb) * (size_of::<CSiftDocSBRef>() as u64);
-    // SAFETY: `dm.adir` or `dm.atmp` is valid.
     unsafe {
         if !dm.adir.is_null() {
             return Ok(dm.adir.add(pos));
@@ -57,9 +50,7 @@ unsafe fn attr_dir_ref(
             )?;
             return Ok((&raw const dm.atmp).cast());
         }
-        let mut dir = ptr::null_mut();
-        let mut handle = ptr::null_mut();
-        let mut hit = false;
+        let (mut dir, mut handle, mut hit) = (ptr::null_mut(), ptr::null_mut(), false);
         status_ok(segcache_get(
             seg,
             SIFT_SEGCACHE_ATTRDIR,
@@ -80,7 +71,6 @@ unsafe fn attr_dir_ref(
         Ok(dm.adir.add(pos))
     }
 }
-
 unsafe fn attr_ref(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
@@ -88,7 +78,6 @@ unsafe fn attr_ref(
     col: usize,
     err: *mut SiftErrBuf,
 ) -> Result<CSiftAttrRef, SiftStatus> {
-    // SAFETY: `attr_dir_ref` returns at least `sizeof(CSiftAttrRef)` bytes.
     unsafe {
         let p = attr_dir_ref(seg, dm, i, col, err)?;
         let a = ptr::read_unaligned(p.cast::<CSiftAttrRef>());
@@ -102,7 +91,6 @@ unsafe fn attr_ref(
         Ok(a)
     }
 }
-
 unsafe fn attr_load(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
@@ -114,7 +102,6 @@ unsafe fn attr_load(
         return Ok(dm.ahdr[col]);
     }
     dm.acur[col] = -1;
-    // SAFETY: `dm.ix` is valid.
     unsafe {
         let a = attr_ref(seg, dm, i, col, err)?;
         if (a.len as usize) > dm.arecap[col] {
@@ -168,7 +155,6 @@ unsafe fn attr_load(
         Ok(h)
     }
 }
-
 fn set_meets_i64(set: &[i64], lo: i64, hi: i64) -> bool {
     if set.is_empty() || lo > hi {
         return false;
@@ -176,7 +162,6 @@ fn set_meets_i64(set: &[i64], lo: i64, hi: i64) -> bool {
     let idx = set.partition_point(|&x| x < lo);
     idx < set.len() && set[idx] <= hi
 }
-
 fn attr_test_pass(t: &CSiftAttrTest, state: u8, v: i64) -> bool {
     if state == SIFT_AV_UNKNOWN {
         return true;
@@ -187,7 +172,6 @@ fn attr_test_pass(t: &CSiftAttrTest, state: u8, v: i64) -> bool {
     if state == SIFT_AV_NULL {
         return false;
     }
-    // SAFETY: `t.set` holds `t.nset` sorted i64s when op is IN/NOT_IN.
     let set: &[i64] = unsafe { opt_slice(t.set, t.nset.max(0) as usize) };
     match t.op {
         SIFT_AT_EQ => v == t.v,
@@ -201,10 +185,8 @@ fn attr_test_pass(t: &CSiftAttrTest, state: u8, v: i64) -> bool {
         _ => true,
     }
 }
-
 fn zone_fails(t: &CSiftAttrTest, lo: i64, hi: i64) -> bool {
     let empty = hi < lo;
-    // SAFETY: `t.set` holds `t.nset` sorted i64s when op is IN/NOT_IN.
     let set: &[i64] = unsafe { opt_slice(t.set, t.nset.max(0) as usize) };
     match t.op {
         SIFT_AT_EQ => empty || t.v < lo || t.v > hi,
@@ -219,11 +201,6 @@ fn zone_fails(t: &CSiftAttrTest, lo: i64, hi: i64) -> bool {
         _ => false,
     }
 }
-
-/// Decodes a single INCLUDE attribute value `(state, value)` from `CSiftAttrBlock`.
-///
-/// # Safety
-/// `a.row[pg]` must be valid for `a.nslots[pg]` entries.
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 pub(crate) fn attr_block_get(a: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
@@ -232,7 +209,6 @@ pub(crate) fn attr_block_get(a: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8,
     if row.is_null() || slot < 0 || slot >= nslots || a.norows {
         return (SIFT_AV_UNKNOWN, 0);
     }
-    // SAFETY: caller guarantees `row` has valid encoded data for `nslots` entries.
     unsafe {
         if a.width == c_int::from(SIFT_ATTR_RAW) {
             let s = slot as usize;
@@ -252,13 +228,7 @@ pub(crate) fn attr_block_get(a: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8,
         }
     }
 }
-
 /* ---- Direct infallible exports ---- */
-
-/// Exported directly as `sift_seg_attr_page_mask`.
-///
-/// # Safety
-/// Caller guarantees valid `ab`, `test`, `mask[SIFT_OFFMASK_WORDS]`, and optional `unknown`.
 pub unsafe extern "C" fn sift_seg_attr_page_mask(
     ab: *const CSiftAttrBlock,
     pg: c_int,
@@ -266,7 +236,6 @@ pub unsafe extern "C" fn sift_seg_attr_page_mask(
     mask: *mut u64,
     unknown: *mut u64,
 ) {
-    // SAFETY: caller guarantees valid pointers.
     unsafe {
         if ab.is_null() || (*ab).row[pg as usize].is_null() {
             if !unknown.is_null() {
@@ -276,8 +245,7 @@ pub unsafe extern "C" fn sift_seg_attr_page_mask(
             }
             return;
         }
-        let a = &*ab;
-        let t = &*test;
+        let (a, t) = (&*ab, &*test);
         let row = a.row[pg as usize];
         let nslots = a.nslots[pg as usize];
         for k in 0..SIFT_OFFMASK_WORDS {
@@ -316,15 +284,11 @@ pub unsafe extern "C" fn sift_seg_attr_page_mask(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_attr_ncols(
     seg: *mut CSiftSegment,
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `seg` is valid.
     unsafe {
         let s = &mut *seg;
         if s.fmt < SIFT_SEGFMT_ATTR {
@@ -340,9 +304,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_attr_ncols(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_attr_excludes(
     seg: *mut CSiftSegment,
     sb: u32,
@@ -351,7 +312,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_attr_excludes(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         if s.fmt < SIFT_SEGFMT_ATTR {
@@ -424,9 +384,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_attr_excludes(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_block_attr(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
@@ -436,7 +393,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_block_attr(
     out: *mut CSiftAttrBlock,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         let dm = match indexed_rs(s, &*dc, err) {

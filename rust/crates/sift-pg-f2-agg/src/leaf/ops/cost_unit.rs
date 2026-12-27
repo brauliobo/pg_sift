@@ -1,43 +1,30 @@
-//! Rust leaf wrappers & migrated orchestration for `preagg_filter`, `preagg_cells`,
-//! `preagg_soa`, `preagg_map`, `preagg_cost_hdr`, `unit_zones`, `card_mstats`, `proj_merge`,
-//! `scan_zones`, `scan_chunk_filter`, `preagg_elem*`, and `preagg_count`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::common::sift_host_pg_mcxt_delete;
+use crate::consts::{
+    SIFT_DERIVED_READY, SIFT_PAR_PART_L0_SLAB, SIFT_PSYN_HAS_CUBE_STATS, SIFT_PSYN_HAS_FAMILY_META,
+};
 use crate::preagg::cost_hdr::CPreaggCubeStatsCache;
 use crate::scan::unit_zones::{
     CSiftUnitZone, sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule,
 };
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLedger;
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLinkHeader;
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
-use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_b;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
-use sift_pg_table::col::api::SiftColSchema;
-
-use crate::consts::{
-    SIFT_DERIVED_READY, SIFT_PAR_PART_L0_SLAB, SIFT_PSYN_HAS_CUBE_STATS, SIFT_PSYN_HAS_FAMILY_META,
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::col::SIFT_COLS_INT;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_f2_scope::preagg::derived::abi::{
+    SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
 };
 use sift_pg_f2_storage::consts::SIFT_DERIVED_GLOBAL_GEN;
+use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap;
 use sift_pg_f2_storage::storage::abi::consts::{
     SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PREAGG_MAX_CUBES,
 };
-
-// ---- preagg_cost_hdr (migrated loops from f2_agg_pg_f2e_tot.c) ----
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{F2AggLeafArgs, call_b, pg_mcxt_current, pg_mcxt_switch};
+use sift_pg_table::col::api::SiftColSchema;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
     index: *mut HostRel,
@@ -87,7 +74,6 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
         }
         return SiftStatus::Ok;
     }
-
     let mut ledger: SiftDerivedLedger = unsafe { zeroed() };
     let mut la = leaf::preaggregate::DerivedLedgerRead {
         flag0: true,
@@ -129,7 +115,6 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
     let mut l2: SiftDerivedLedger = unsafe { zeroed() };
     let mut sample: SiftDerivedRecord = unsafe { zeroed() };
     let mut have_sample = false;
-
     let mut hd =
         F2AggLeafArgs::ws(2, 1).ptrs((ptr::null_mut::<core::ffi::c_void>(), meta.cast_mut()));
     let mut st = unsafe { call_b(103, &mut hd, err) };
@@ -237,7 +222,6 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
     }
     st
 }
-
 unsafe fn accum_part_family_meta(
     index: *mut HostRel,
     rec: *const SiftDerivedRecord,
@@ -284,7 +268,6 @@ unsafe fn accum_part_family_meta(
     unsafe { ac.call(err) };
     Ok(true)
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
     index: *mut HostRel,
     meta: *const c_void,
@@ -439,16 +422,12 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
     }
     st
 }
-
-// ---- unit_zones (migrated 4 nested loops from f2_agg_pg_f2e_tot.c) ----
-
 #[repr(C)]
 struct CSiftParPlanPrefix {
     refs: *const u8,
     ref_bytes: usize,
     nrefs: u32,
 }
-
 pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
     s_p: *mut c_void,
     plan_p: *const c_void,
@@ -456,7 +435,6 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
     out: *mut CSiftUnitZone,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut av = leaf::preaggregate::Scan::new(s_p);
         av.call(err);
@@ -493,7 +471,6 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
         let plan = &*plan_p.cast::<CSiftParPlanPrefix>();
         let mut cur = out;
         for i in 0..plan.nrefs as usize {
-            // `SiftParPartRef` (456 bytes): hdr(ngranules@0:u32, flags@4:u16), desc@16, part_id@328:u64, g_base@392:u32, entry_flags@396:u32, l0_head@404:u32.
             let rptr = plan.refs.add(i * 456);
             let (ngrans, hdr_flags, part_id, g_base, entry_flags) = (
                 *rptr.cast::<u32>(),
@@ -508,7 +485,6 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                 if l0.call(err) != SiftStatus::Ok {
                     return false;
                 }
-
                 *cur = CSiftUnitZone {
                     rows: l0.value0.min(u64::from(u32::MAX)) as u32,
                     ..Default::default()
@@ -549,7 +525,6 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                         z.add(g as usize)
                     };
                     let nrows = u32::from((*gdir.add(g as usize)).nrows);
-
                     *cur.add(j as usize) = sift_rs_unit_zone_from_granule(zp, nrows, ex.flag0);
                 }
                 if !z.is_null() && (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {

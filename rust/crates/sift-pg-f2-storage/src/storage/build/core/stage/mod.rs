@@ -1,13 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/stage.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
-use sift_pg_base::host_result;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{
     sift_host_buffile_create_temp, sift_host_check_interrupts, sift_host_realloc,
     sift_host_stringinfo_reset,
@@ -15,6 +5,7 @@ use crate::c::{
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stage_abi::{
     BLCKSZ, CF2Stage, CStageClaims, CStageHead, CStageNode, CStagePosition, CStageSlice,
     CStageSliceIter, CStageWorkerSlot, INDEX_MAX_KEYS, SIFT_EPOCH_NONE, SIFT_STAGE_CHUNK_ROWS,
@@ -46,11 +37,12 @@ use crate::f2::storage::codec::p1::{
 use crate::f2::storage::common::{err_from_buf, scope_alloc, scope_free, status_from_eb};
 use crate::f2::storage::granule::enc::sb_init;
 use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, SIFT_BOUND_COMPS, sift_r3_rb_ctx_delete};
-
-use crate::f2::storage::build::core::build::run_status;
-
-use crate::f2::storage::build::core::build::check_host;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 fn work_cap_mode(budget: usize, direct_spill: bool) -> usize {
     if direct_spill {
         (budget - budget / 8).clamp(128 * 1024, 512 << 20)
@@ -60,7 +52,6 @@ fn work_cap_mode(budget: usize, direct_spill: bool) -> usize {
         a.min(b)
     }
 }
-
 pub fn stage_pool_cap_impl(budget: usize) -> usize {
     let work = work_cap_mode(budget, false);
     if budget > work {
@@ -69,14 +60,11 @@ pub fn stage_pool_cap_impl(budget: usize) -> usize {
         budget / 2
     }
 }
-
 pub fn stage_direct_spill_impl(est_comp_bytes: f64, pool_cap: usize) -> bool {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let tfl = unsafe { sift_r3_st_temp_file_limit() };
     est_comp_bytes > (pool_cap as f64) * 0.8
         && (tfl < 0 || est_comp_bytes * 1.25 <= (tfl as f64) * 1024.0)
 }
-
 pub fn format_bucket_name(bucket_id: c_int, worker_id: c_int) -> [u8; 32] {
     let mut buf = [0u8; 32];
     let s = format!("f2_b{:02}_w{:02}", bucket_id, worker_id);
@@ -84,7 +72,6 @@ pub fn format_bucket_name(bucket_id: c_int, worker_id: c_int) -> [u8; 32] {
     buf[..n].copy_from_slice(&s.as_bytes()[..n]);
     buf
 }
-
 fn epoch_window_rows(spec: &CPartSpec, budget: usize) -> c_int {
     let target = SIFT_STREAM_STAGE_BYTES.min(budget / 4);
     let available = budget.saturating_sub(target).saturating_sub(budget / 4);
@@ -99,9 +86,7 @@ fn epoch_window_rows(spec: &CPartSpec, budget: usize) -> c_int {
     }
     rows
 }
-
 fn worker_heads(st: &CF2Stage, worker: c_int) -> *const CStageHead {
-    // SAFETY: `st` and `st.slots` are valid for `nparticipants`.
     unsafe {
         if worker == st.worker_id {
             st.heads
@@ -115,9 +100,7 @@ fn worker_heads(st: &CF2Stage, worker: c_int) -> *const CStageHead {
         }
     }
 }
-
 fn ram_node(st: &CF2Stage, link: u64) -> *mut CStageNode {
-    // SAFETY: `link` is a valid DSA pointer or local pointer.
     unsafe {
         if st.parallel {
             sift_r3_bs_dsa_get_address(st.dsa, link).cast::<CStageNode>()
@@ -126,12 +109,10 @@ fn ram_node(st: &CF2Stage, link: u64) -> *mut CStageNode {
         }
     }
 }
-
 fn ensure_spill_bucket(
     st: &mut CF2Stage,
     bucket_id: usize,
 ) -> Result<*mut sift_abi::HostBufFile, SiftError> {
-    // SAFETY: `bucket_id < st.nbuckets`.
     unsafe {
         let slot = st.spill_buckets.add(bucket_id);
         if (*slot).is_null() {
@@ -158,13 +139,11 @@ fn ensure_spill_bucket(
         Ok(*slot)
     }
 }
-
 unsafe fn write_to_spill(
     st: &mut CF2Stage,
     mut s: CStageSlice,
     data: *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: `st` and `s.part_idx < st.nparts`, `data` has `comp_len + key_comp_len` bytes.
     unsafe {
         sift_r3_st_phase_visit(5);
         let len = (s.comp_len + s.key_comp_len) as usize;
@@ -172,12 +151,10 @@ unsafe fn write_to_spill(
         let f = ensure_spill_bucket(st, b)?;
         let head = &mut *st.heads.add(s.part_idx as usize);
         let prev = head.disk;
-
         s.bucket_id = b as u16;
         s.dp = INVALID_DSA_POINTER;
         s.local_ptr = ptr::null_mut();
         s.in_spill = true;
-
         host_result!(sift_r3_stage_buffile_tell(f, &mut s.fileno, &mut s.offset))?;
         sift_r3_stage_progress_spill(true);
         let wres = (|| -> Result<(), SiftError> {
@@ -201,7 +178,6 @@ unsafe fn write_to_spill(
         })();
         sift_r3_stage_progress_spill(false);
         wres?;
-
         head.spilled += 1;
         let total_b = (len
             + core::mem::size_of::<CStagePosition>()
@@ -213,9 +189,7 @@ unsafe fn write_to_spill(
         Ok(())
     }
 }
-
 fn reserve_pool(st: &mut CF2Stage, bytes: usize) -> bool {
-    // SAFETY: `shared_pool_used` (if non-null) points to a valid `pg_atomic_uint64`.
     unsafe {
         sift_r3_st_phase_visit(1);
         if !st.shared_pool_used.is_null() {
@@ -243,9 +217,7 @@ fn reserve_pool(st: &mut CF2Stage, bytes: usize) -> bool {
         true
     }
 }
-
 fn release_pool(st: &mut CF2Stage, bytes: usize) {
-    // SAFETY: `shared_pool_used` (if non-null) points to a valid `pg_atomic_uint64`.
     unsafe {
         sift_r3_st_stats_add_pool(st, -(bytes as i64));
         st.pool_used = st.pool_used.saturating_sub(bytes);
@@ -254,12 +226,10 @@ fn release_pool(st: &mut CF2Stage, bytes: usize) {
         }
     }
 }
-
 pub(crate) fn stage_free_slice_impl(
     st: &mut CF2Stage,
     slice: &CStageSlice,
 ) -> Result<(), SiftError> {
-    // SAFETY: `slice` was allocated by `store_slice` in `st`.
     unsafe {
         let bytes = core::mem::size_of::<CStageNode>()
             + (slice.comp_len as usize)
@@ -273,9 +243,7 @@ pub(crate) fn stage_free_slice_impl(
         Ok(())
     }
 }
-
 fn evict_largest_partition(st: &mut CF2Stage, need: usize) -> Result<bool, SiftError> {
-    // SAFETY: `st.heads` has `st.nparts` entries.
     unsafe {
         let mut victim_idx: Option<usize> = None;
         let mut best_res = 0usize;
@@ -294,8 +262,7 @@ fn evict_largest_partition(st: &mut CF2Stage, need: usize) -> Result<bool, SiftE
         while (*st.heads.add(vp)).resident > 0 && freed < need {
             let ram = (*st.heads.add(vp)).ram;
             let node = ram_node(st, ram);
-            let slice = (*node).slice;
-            let next = (*node).next;
+            let (slice, next) = ((*node).slice, (*node).next);
             let data = node.cast::<u8>().add(core::mem::size_of::<CStageNode>());
             let bytes = core::mem::size_of::<CStageNode>()
                 + (slice.comp_len as usize)
@@ -310,9 +277,7 @@ fn evict_largest_partition(st: &mut CF2Stage, need: usize) -> Result<bool, SiftE
         Ok(true)
     }
 }
-
 fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftError> {
-    // SAFETY: `st` is valid and `st.slice_buf` holds the encoded slice bytes.
     unsafe {
         sift_r3_st_phase_visit(4);
         let sb_len = st.slice_buf.len as usize;
@@ -357,7 +322,6 @@ fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftError> {
         write_to_spill(st, s, st.slice_buf.data.cast::<u8>())
     }
 }
-
 fn append_keys(
     st: &mut CF2Stage,
     rb: &CRowBuf,
@@ -365,7 +329,6 @@ fn append_keys(
     hi: c_int,
     slice: &mut CStageSlice,
 ) -> Result<(), SiftError> {
-    // SAFETY: `st.key_spec.ncols <= INDEX_MAX_KEYS` and `rb` has all columns.
     unsafe {
         let mut ints = [ptr::null_mut(); INDEX_MAX_KEYS];
         let mut strs = [ptr::null_mut(); INDEX_MAX_KEYS];
@@ -374,7 +337,6 @@ fn append_keys(
         let mut tags = [ptr::null_mut(); INDEX_MAX_KEYS];
         let mut xpay = [ptr::null_mut(); INDEX_MAX_KEYS];
         let mut xplen = [ptr::null_mut(); INDEX_MAX_KEYS];
-
         let key_cols = st.f.byte_add(32).cast::<u16>();
         let ncols = st.key_spec.ncols as usize;
         for k in 0..ncols {
@@ -400,7 +362,6 @@ fn append_keys(
         key.tag = tags.as_mut_ptr();
         key.xpay = xpay.as_mut_ptr();
         key.xplen = xplen.as_mut_ptr();
-
         let mut raw_len = 0usize;
         sift_r3_stage_append_slice_perm(
             &key,
@@ -417,7 +378,6 @@ fn append_keys(
         Ok(())
     }
 }
-
 unsafe fn run_deletes(
     st: &mut CF2Stage,
     rb: &CRowBuf,
@@ -425,7 +385,6 @@ unsafe fn run_deletes(
     perm: *const c_int,
     n: c_int,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `perm` has `n` valid row indices into `rb`.
     unsafe {
         let mut ndels: c_int = 0;
         if !dh.slots.is_null() {
@@ -457,7 +416,6 @@ unsafe fn run_deletes(
         Ok(ndels)
     }
 }
-
 unsafe fn store_run(
     st: &mut CF2Stage,
     rb: &CRowBuf,
@@ -467,7 +425,6 @@ unsafe fn store_run(
     n: c_int,
     epochs: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `st`, `rb`, `st.perm` are valid for `lo..lo+n`.
     unsafe {
         let keys = st.perm.add(lo as usize);
         let payload = if !epochs.is_null() {
@@ -485,7 +442,6 @@ unsafe fn store_run(
         } else {
             keys as *const c_int
         };
-
         let mut slice = CStageSlice {
             part_idx: part as u32,
             worker_id: st.worker_id as u32,
@@ -516,12 +472,10 @@ unsafe fn store_run(
         store_slice(st, slice)
     }
 }
-
 pub(crate) fn stage_next_impl(
     st: &CF2Stage,
     it: &mut CStageSliceIter,
 ) -> Result<*const CStageSlice, SiftError> {
-    // SAFETY: `st` and `it` are valid.
     unsafe {
         sift_r3_st_phase_visit(6);
         let max_w = if st.parallel { st.nparticipants } else { 1 };
@@ -578,9 +532,7 @@ pub(crate) fn stage_next_impl(
         Ok(&it.slice as *const CStageSlice)
     }
 }
-
 pub(crate) fn stage_spilled_impl(st: &CF2Stage, part: c_int) -> bool {
-    // SAFETY: `st` is valid and `part < st.nparts`.
     unsafe {
         sift_r3_st_phase_visit(3);
         let max_w = if st.parallel { st.nparticipants } else { 1 };
@@ -593,13 +545,10 @@ pub(crate) fn stage_spilled_impl(st: &CF2Stage, part: c_int) -> bool {
         false
     }
 }
-
 pub(crate) unsafe fn stage_claim_order_impl(st: &CF2Stage, order: *mut u32, rem: *mut u32) {
-    // SAFETY: `order` has `st.nparts` entries and `rem` has `SIFT_STAGE_DIRECT_BUCKETS`.
     unsafe {
         sift_r3_st_phase_visit(0);
-        let nparts = st.nparts as usize;
-        let nb = st.nbuckets as usize;
+        let (nparts, nb) = (st.nparts as usize, st.nbuckets as usize);
         let mut weight = vec![0u64; nparts];
         let max_w = if st.parallel { st.nparticipants } else { 1 };
         for w in 0..max_w {
@@ -634,9 +583,7 @@ pub(crate) unsafe fn stage_claim_order_impl(st: &CF2Stage, order: *mut u32, rem:
         }
     }
 }
-
 pub(crate) fn stage_drop_bucket_impl(st: &mut CF2Stage, bucket_id: c_int) -> Result<(), SiftError> {
-    // SAFETY: `st` is valid and `bucket_id < st.nbuckets`.
     unsafe {
         if !st.parallel {
             sift_r3_st_buffile_close_slot(st.spill_buckets.add(bucket_id as usize), false);
@@ -652,7 +599,6 @@ pub(crate) fn stage_drop_bucket_impl(st: &mut CF2Stage, bucket_id: c_int) -> Res
         Ok(())
     }
 }
-
 pub(crate) unsafe fn stage_collect_slices_impl(
     st: &CF2Stage,
     part_idx: c_int,
@@ -660,7 +606,6 @@ pub(crate) unsafe fn stage_collect_slices_impl(
     total_rows_out: &mut u64,
     est_bytes_out: &mut u64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `st` and output pointers are valid.
     unsafe {
         let mut it = CStageSliceIter {
             part: part_idx,
@@ -692,6 +637,5 @@ pub(crate) unsafe fn stage_collect_slices_impl(
         Ok(n)
     }
 }
-
 pub mod exports;
 pub use crate::storage::build::core::stage::exports::*;

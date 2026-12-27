@@ -1,30 +1,3 @@
-//! Extended window glue (`SiftAggWinx` spec, filters, datum conversion, and runner)
-//! (replaces Part 2 of `src/host_pg/agg_exec_win_par.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-use sift_vec::VEC_WORDS;
-
-use crate::abi::vec::{SVEC_F64, SVEC_NUM64, SVEC_NUM128};
-use crate::c::sift_host_limit_get;
-use crate::host::sift_shape_winx;
-use crate::unnest::leaf::CSiftAggWinx;
-use crate::win::datebin::{CSiftWinxFunc, CSiftWinxVal};
-use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
-use crate::win::plan_exports::{
-    sift_rs_winx_arg_oid_ok, sift_rs_winx_kind_by_name, sift_rs_winx_pow10,
-    sift_rs_winx_result_oid, sift_rs_winx_value_oid_ok,
-};
-use crate::win::stream_abi::{CSiftWinStats, CWinI128};
-use crate::win::winx::{sift_winx_lead_fits, sift_winx_max_pending};
-use sift_abi::pg::{
-    DATEOID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
-
 use crate::abi::handles::{sift_winx_create, sift_winx_free, sift_winx_stats, sift_winx_step};
 use crate::abi::host_shims::sift_agg_scaled_numeric;
 use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_VAR};
@@ -34,33 +7,44 @@ use crate::abi::pg_leaves::{
     node_tag, numeric_abs, numeric_div, numeric_int8, numeric_is_inf, numeric_is_nan, numeric_lt,
     numeric_mul, numeric_round, numeric_scale, numeric_sqrt, palloc, palloc0, pwt_pg_entry, u64_p,
 };
+use crate::abi::vec::{SVEC_F64, SVEC_NUM64, SVEC_NUM128};
 use crate::abi::win_topn::{CSiftWinShape, CSiftWinShapeFunc};
+use crate::c::sift_host_limit_get;
+use crate::host::sift_shape_winx;
 use crate::host::{
     sift_agg_input_add_var, sift_agg_numeric_from_words, sift_agg_numeric_nan,
     sift_agg_vexpr_filter, sift_agg_vexpr_quals, sift_numavg_datum,
 };
 use crate::pg::externs::{pfree, work_mem};
 use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::unnest::leaf::CSiftAggWinx;
 use crate::vexpr::dkey::{sift_vexpr_ctx_free, sift_vexpr_ctx_new};
+use crate::win::datebin::{CSiftWinxFunc, CSiftWinxVal};
 use crate::win::func::win_pg_catalog_name;
-
+use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
+use crate::win::plan_exports::{
+    sift_rs_winx_arg_oid_ok, sift_rs_winx_kind_by_name, sift_rs_winx_pow10,
+    sift_rs_winx_result_oid, sift_rs_winx_value_oid_ok,
+};
+use crate::win::stream_abi::{CSiftWinStats, CWinI128};
+use crate::win::winx::{sift_winx_lead_fits, sift_winx_max_pending};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::pg::{
+    DATEOID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
+};
+use sift_host::SiftError;
+use sift_vec::VEC_WORDS;
 const SIFT_WINX_MAX_OFFSET: i64 = 4096;
 const SSV_OK: u32 = 0;
-
-use crate::consts::SWX_AVG;
-use crate::consts::SWX_COUNT;
-use crate::consts::SWX_COUNT_STAR;
-use crate::consts::SWX_MIN;
-use crate::consts::SWX_SUM;
+use crate::consts::{SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_MIN, SWX_SUM};
 const SWX_MAX: u32 = 8;
-use crate::consts::SWX_FIRST_VALUE;
-use crate::consts::SWX_LAG;
-use crate::consts::SWX_LEAD;
-use crate::consts::SWX_VAR_POP;
+use crate::consts::{SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_VAR_POP};
 const SWX_VAR_SAMP: u32 = 13;
 const SWX_STDDEV_POP: u32 = 14;
 const SWX_STDDEV_SAMP: u32 = 15;
-
 #[inline]
 fn winx_is_var(kind: u32) -> bool {
     matches!(
@@ -68,14 +52,11 @@ fn winx_is_var(kind: u32) -> bool {
         SWX_VAR_POP | SWX_VAR_SAMP | SWX_STDDEV_POP | SWX_STDDEV_SAMP
     )
 }
-
 #[inline]
 fn winx_is_stddev(kind: u32) -> bool {
     matches!(kind, SWX_STDDEV_POP | SWX_STDDEV_SAMP)
 }
-
 unsafe fn kind_of(wf: *const c_void) -> Result<Option<u32>, SiftError> {
-    // SAFETY: queries `pg_proc` namespace & name via shared `win_pg_catalog_name`.
     unsafe {
         let name = win_pg_catalog_name(wf)?;
         let mut k = 0u32;
@@ -85,12 +66,10 @@ unsafe fn kind_of(wf: *const c_void) -> Result<Option<u32>, SiftError> {
         Ok(Some(k))
     }
 }
-
 pub unsafe fn sift_agg_winx_wanted(funcs: *const sift_abi::PgList, custom_frame: bool) -> bool {
     if custom_frame {
         return false;
     }
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let mut want = false;
@@ -116,7 +95,6 @@ pub unsafe fn sift_agg_winx_wanted(funcs: *const sift_abi::PgList, custom_frame:
         })
     }
 }
-
 unsafe fn const_int4(n: *const c_void) -> Result<Option<i32>, SiftError> {
     if node_tag(n.cast()) != PWT_TAG_CONST {
         return Ok(None);
@@ -127,9 +105,7 @@ unsafe fn const_int4(n: *const c_void) -> Result<Option<i32>, SiftError> {
     }
     Ok(Some(cf[2] as i32))
 }
-
 pub(crate) fn numeric_scaled(d: u64, scale: i32) -> Result<Option<i64>, SiftError> {
-    // SAFETY: invokes PostgreSQL numeric builtin functions via `DirectFunctionCall*Coll` under `c_try`.
     unsafe {
         let p10 = sift_rs_winx_pow10(scale);
         c_try(|| {
@@ -152,7 +128,6 @@ pub(crate) fn numeric_scaled(d: u64, scale: i32) -> Result<Option<i64>, SiftErro
         })
     }
 }
-
 unsafe fn default_of(
     n: *const c_void,
     typid: u32,
@@ -169,7 +144,6 @@ unsafe fn default_of(
     if cf[1] != 0 {
         return Ok(true);
     }
-    // SAFETY: `fs` is valid.
     unsafe {
         (*fs).has_default = true;
         match typid {
@@ -199,7 +173,6 @@ unsafe fn default_of(
         }
     }
 }
-
 unsafe fn winx_bind_var_arg(
     inp: *mut CSiftAggInput,
     a: *const c_void,
@@ -211,7 +184,6 @@ unsafe fn winx_bind_var_arg(
     if node_tag(a.cast()) != PWT_TAG_VAR {
         return Ok(None);
     }
-    // SAFETY: validates `a`'s OID and binds its input column slot into `w`/`fs`.
     unsafe {
         let atype = c_try(|| exprType(a.cast()))?;
         if !oid_ok(atype) {
@@ -229,7 +201,6 @@ unsafe fn winx_bind_var_arg(
         Ok(Some(atype))
     }
 }
-
 unsafe fn cell_func_of(
     inp: *mut CSiftAggInput,
     wf: *const c_void,
@@ -240,7 +211,6 @@ unsafe fn cell_func_of(
     let wff = node_fields(9, wf)?;
     let args: *mut sift_abi::PgList = u64_p(wff[4]);
     let nargs = list_len(args);
-    // SAFETY: validates LAG/LEAD/FIRST_VALUE arguments and populates `fs`.
     unsafe {
         let max_args = if (*fs).kind == SWX_FIRST_VALUE { 1 } else { 3 };
         if nargs < 1 || nargs > max_args {
@@ -276,7 +246,6 @@ unsafe fn cell_func_of(
         }
     }
 }
-
 unsafe fn func_of(
     inp: *mut CSiftAggInput,
     wf: *const c_void,
@@ -284,7 +253,6 @@ unsafe fn func_of(
     f: usize,
     shape: *mut CSiftWinShapeFunc,
 ) -> Result<bool, SiftError> {
-    // SAFETY: compiles one `WindowFunc` into `w->spec.func[f]` and `shape`.
     unsafe {
         let fs = (*w).spec.func.add(f) as *mut CSiftWinxFunc;
         *fs = core::mem::zeroed();
@@ -346,14 +314,12 @@ unsafe fn func_of(
         Ok(wintype == res_oid)
     }
 }
-
 pub unsafe fn sift_agg_winx_spec(
     funcs: *const sift_abi::PgList,
     range: bool,
     inp: *mut CSiftAggInput,
     out: *mut CSiftAggWinx,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let nf = list_len(funcs) as usize;
@@ -391,7 +357,6 @@ pub unsafe fn sift_agg_winx_spec(
         })
     }
 }
-
 pub unsafe fn sift_agg_winx_filters(
     cx: *mut HostMemCtx,
     funcs: *const sift_abi::PgList,
@@ -400,7 +365,6 @@ pub unsafe fn sift_agg_winx_filters(
     inp: *mut CSiftAggInput,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let n = list_len(funcs);
@@ -421,9 +385,7 @@ pub unsafe fn sift_agg_winx_filters(
         })
     }
 }
-
 fn var_numeric(fs: &CSiftWinxFunc, v: &CSiftWinxVal) -> Result<u64, SiftError> {
-    // SAFETY: computes exact PostgreSQL numeric variance / stddev.
     unsafe {
         if (v.var.num.w[0] | v.var.num.w[1] | v.var.num.w[2] | v.var.num.w[3]) == 0 {
             return c_try(|| int64_to_numeric(0) as usize as u64);
@@ -445,9 +407,7 @@ fn var_numeric(fs: &CSiftWinxFunc, v: &CSiftWinxVal) -> Result<u64, SiftError> {
         })
     }
 }
-
 pub unsafe fn sift_agg_winx_datum(w: *const CSiftAggWinx, f: c_int, v: *const CSiftWinxVal) -> u64 {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let fu = f as usize;
@@ -528,11 +488,8 @@ pub unsafe fn sift_agg_winx_datum(w: *const CSiftAggWinx, f: c_int, v: *const CS
         })
     }
 }
-
 /* ---- SiftAggWinxRun ---- */
-
 use crate::win::datebin::CSiftWinxBatch;
-
 #[repr(C)]
 pub struct CSiftAggWinxRun {
     engine: *mut c_void,
@@ -545,9 +502,7 @@ pub struct CSiftAggWinxRun {
     b: CSiftAggBatch,
     bits: *mut [u64; VEC_WORDS],
 }
-
 unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatch) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let fd = p.cast::<CSiftAggWinxRun>();
@@ -590,7 +545,6 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_winx_open(
     cx: *mut HostMemCtx,
@@ -602,7 +556,6 @@ pub unsafe fn sift_agg_winx_open(
     emit: unsafe extern "C" fn(*mut c_void, u64, *const CSiftWinxVal),
     emit_arg: *mut c_void,
 ) -> *mut CSiftAggWinxRun {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let fd = mcxt_alloc_zeroed::<CSiftAggWinxRun>(cx)?;
@@ -629,9 +582,7 @@ pub unsafe fn sift_agg_winx_open(
         })
     }
 }
-
 pub unsafe fn sift_agg_winx_step(fd: *mut CSiftAggWinxRun, stats: *mut CSiftWinStats) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let eng = (*fd).engine;
@@ -650,9 +601,7 @@ pub unsafe fn sift_agg_winx_step(fd: *mut CSiftAggWinxRun, stats: *mut CSiftWinS
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_winx_close(fd: *mut CSiftAggWinxRun) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {

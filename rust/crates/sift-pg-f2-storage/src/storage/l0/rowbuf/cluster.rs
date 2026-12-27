@@ -1,12 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/rowbuf/cluster.c`.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_hash_bytes, sift_host_hash_u32_ext};
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
@@ -21,7 +12,11 @@ use crate::f2::storage::l0::rowbuf::{
 };
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_cmp_val;
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(super) const SIFT_CLUSTER_MIN_ROWS: c_int = 256;
 pub(super) const SIFT_CLUSTER_SAMPLE: usize = 1024;
 pub(super) const SIFT_CLUSTER_MORTON_SAMPLE: usize = 2048;
@@ -36,14 +31,12 @@ pub(super) const SIFT_CLUSTER_PRUNE_WEIGHT: f64 = 16.0;
 pub(super) const SIFT_CLUSTER_MIN_SCORE: f64 = 0.5;
 pub(super) const SIFT_CLUSTER_PROBES: u32 = 2;
 pub(super) const SIFT_CLUSTER_REPROBE: u32 = 128;
-
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub(super) enum ClusterKind {
     Snake,
     Hilbert,
     Morton,
 }
-
 pub(super) struct ClusterPlan<'a> {
     pub(super) rb: &'a CRowBuf,
     pub(super) spec: &'a CPartSpec,
@@ -54,13 +47,10 @@ pub(super) struct ClusterPlan<'a> {
     pub(super) hilbert: &'a [u32],
     pub(super) morton: &'a [u64],
 }
-
 #[inline]
 fn cmp_val(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> c_int {
-    // SAFETY: `sift_rowbuf_cmp_val` is a pure Rust FFI function.
     unsafe { sift_rowbuf_cmp_val(core::ptr::from_ref(rb).cast(), c as c_int, r1, r2) }
 }
-
 #[inline]
 fn same_cell(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> bool {
     let (n1, n2) = unsafe {
@@ -74,7 +64,6 @@ fn same_cell(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> bool {
     }
     cmp_val(rb, c, r1, r2) == 0
 }
-
 #[inline]
 fn cell_cmp(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> Ordering {
     let (n1, n2) = unsafe {
@@ -94,10 +83,8 @@ fn cell_cmp(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> Ordering {
     }
     cmp_val(rb, c, r1, r2).cmp(&0)
 }
-
 fn same_group(rb: &CRowBuf, spec: &CPartSpec, r1: c_int, r2: c_int) -> bool {
     for k in 0..spec.nsort as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let col = unsafe { *spec.sort_cols.add(k) } as usize;
         if !same_cell(rb, col, r1, r2) {
             return false;
@@ -105,13 +92,11 @@ fn same_group(rb: &CRowBuf, spec: &CPartSpec, r1: c_int, r2: c_int) -> bool {
     }
     true
 }
-
 #[inline]
 fn tid_cmp(rb: &CRowBuf, r1: c_int, r2: c_int) -> Ordering {
     let (t1, t2) = unsafe { (*rb.tid.add(r1 as usize), *rb.tid.add(r2 as usize)) };
     t1.cmp(&t2)
 }
-
 fn snake_cmp(p: &ClusterPlan<'_>, r1: c_int, r2: c_int) -> Ordering {
     for k in 0..p.ncols {
         let ord = cell_cmp(p.rb, p.cols[k], r1, r2);
@@ -121,19 +106,16 @@ fn snake_cmp(p: &ClusterPlan<'_>, r1: c_int, r2: c_int) -> Ordering {
     }
     tid_cmp(p.rb, r1, r2)
 }
-
 fn hilbert_cmp(p: &ClusterPlan<'_>, r1: c_int, r2: c_int) -> Ordering {
     p.hilbert[r1 as usize]
         .cmp(&p.hilbert[r2 as usize])
         .then_with(|| tid_cmp(p.rb, r1, r2))
 }
-
 fn morton_cmp(p: &ClusterPlan<'_>, r1: c_int, r2: c_int) -> Ordering {
     p.morton[r1 as usize]
         .cmp(&p.morton[r2 as usize])
         .then_with(|| tid_cmp(p.rb, r1, r2))
 }
-
 fn reverse_runs(p: &ClusterPlan<'_>, perm: &mut [c_int], lo: usize, hi: usize, c: usize) {
     perm[lo..hi].reverse();
     let mut a = lo;
@@ -146,7 +128,6 @@ fn reverse_runs(p: &ClusterPlan<'_>, perm: &mut [c_int], lo: usize, hi: usize, c
         a = b;
     }
 }
-
 fn snake(
     p: &ClusterPlan<'_>,
     perm: &mut [c_int],
@@ -161,8 +142,7 @@ fn snake(
     if level + 1 >= p.ncols {
         return;
     }
-    let mut a = lo;
-    let mut j = 0usize;
+    let (mut a, mut j) = (lo, 0usize);
     while a < hi {
         let mut b = a + 1;
         while b < hi && same_cell(p.rb, p.cols[level], perm[a], perm[b]) {
@@ -173,11 +153,9 @@ fn snake(
         j += 1;
     }
 }
-
 fn morton_axis_cmp(p: &ClusterPlan<'_>, axis: usize, r1: c_int, r2: c_int) -> Ordering {
     cell_cmp(p.rb, p.cols[axis], r1, r2).then_with(|| morton_cmp(p, r1, r2))
 }
-
 fn morton_nth(
     p: &ClusterPlan<'_>,
     perm: &mut [c_int],
@@ -198,8 +176,7 @@ fn morton_nth(
             perm.swap(mid, hi - 1);
         }
         let piv = perm[mid];
-        let mut lt = lo;
-        let mut i = lo;
+        let (mut lt, mut i) = (lo, lo);
         let mut gt = hi - 1;
         while i <= gt {
             match morton_axis_cmp(p, axis, perm[i], piv) {
@@ -227,7 +204,6 @@ fn morton_nth(
         }
     }
 }
-
 fn morton_order_run(p: &ClusterPlan<'_>, perm: &mut [c_int], lo: usize, hi: usize, depth: usize) {
     let g_lo = (lo / p.g0) + 1;
     let g_hi = (hi - 1) / p.g0;
@@ -242,10 +218,8 @@ fn morton_order_run(p: &ClusterPlan<'_>, perm: &mut [c_int], lo: usize, hi: usiz
     morton_order_run(p, perm, lo, mid, depth + 1);
     morton_order_run(p, perm, mid, hi, depth + 1);
 }
-
 pub(super) fn order_rows(p: &ClusterPlan<'_>, perm: &mut [c_int], limit: usize) {
-    let mut lo = 0;
-    let mut g = 0usize;
+    let (mut lo, mut g) = (0, 0usize);
     while lo < limit {
         let mut hi = lo + 1;
         while hi < limit && same_group(p.rb, p.spec, lo as c_int, hi as c_int) {
@@ -265,9 +239,7 @@ pub(super) fn order_rows(p: &ClusterPlan<'_>, perm: &mut [c_int], limit: usize) 
         g += 1;
     }
 }
-
 fn cell_hash(rb: &CRowBuf, c: usize, r: usize) -> u64 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if *(*rb.isnull.add(c)).add(r) {
             return 0x9E37_79B9_7F4A_7C15u64;
@@ -287,7 +259,6 @@ fn cell_hash(rb: &CRowBuf, c: usize, r: usize) -> u64 {
         ((sift_host_hash_bytes(s.cast::<u8>(), sl) as u64) << 1) | 1
     }
 }
-
 fn sample_ndv(rb: &CRowBuf, c: usize) -> c_int {
     let mut seen = [0u64; SIFT_CLUSTER_HASH_SLOTS];
     let sn = (rb.n as usize).min(SIFT_CLUSTER_SAMPLE);
@@ -309,25 +280,23 @@ fn sample_ndv(rb: &CRowBuf, c: usize) -> c_int {
     }
     ndv
 }
-
 fn clusterable(rb: &CRowBuf, spec: &CPartSpec, c: usize) -> bool {
-    if rowbuf_is_child(rb, c)
-        || rowbuf_is_group(rb, c)
-        || (!spec.hints.is_null()
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            && (unsafe { *spec.hints.add(c) } & !SIFT_CHINT_ASTEXT) == SIFT_CHINT_UUID)
-    {
-        return false;
-    }
-    for k in 0..spec.nsort as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { *spec.sort_cols.add(k) } as usize == c {
+    unsafe {
+        if rowbuf_is_child(rb, c)
+            || rowbuf_is_group(rb, c)
+            || (!spec.hints.is_null()
+                && (*spec.hints.add(c) & !SIFT_CHINT_ASTEXT) == SIFT_CHINT_UUID)
+        {
             return false;
         }
+        for k in 0..spec.nsort as usize {
+            if (*spec.sort_cols.add(k)) as usize == c {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
-
 pub(super) fn low_cardinality_cols(
     rb: &CRowBuf,
     spec: &CPartSpec,
@@ -361,10 +330,8 @@ pub(super) fn low_cardinality_cols(
     }
     k
 }
-
 #[inline]
 fn cell_rank_key(rb: &CRowBuf, c: usize, r: usize) -> i64 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if *rb.kinds.add(c) == SIFT_CELL_INT as c_int {
             *(*rb.i.add(c)).add(r)
@@ -373,12 +340,10 @@ fn cell_rank_key(rb: &CRowBuf, c: usize, r: usize) -> i64 {
         }
     }
 }
-
 fn sample_column(rb: &CRowBuf, c: usize, sn: usize) -> Vec<i64> {
     let mut sample = Vec::with_capacity(sn);
     for i in 0..sn {
         let r = ((i as u64) * (rb.n as u64) / (sn as u64)) as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if !unsafe { *(*rb.isnull.add(c)).add(r) } {
             sample.push(cell_rank_key(rb, c, r));
         }
@@ -386,9 +351,7 @@ fn sample_column(rb: &CRowBuf, c: usize, sn: usize) -> Vec<i64> {
     sample.sort_unstable();
     sample
 }
-
 fn sample_rank_scaled(rb: &CRowBuf, c: usize, r: usize, sample: &[i64], max_rank: u32) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     if unsafe { *(*rb.isnull.add(c)).add(r) } || sample.is_empty() {
         return max_rank;
     }
@@ -415,10 +378,8 @@ fn sample_rank_scaled(rb: &CRowBuf, c: usize, r: usize, sample: &[i64], max_rank
     }
     base.min(max_rank as u64) as u32
 }
-
 fn hilbert_pos(mut x: u32, mut y: u32) -> u32 {
-    let mut d: u64 = 0;
-    let mut s = SIFT_CLUSTER_RANKS / 2;
+    let (mut d, mut s) = (0u64, SIFT_CLUSTER_RANKS / 2);
     while s > 0 {
         let rx = u32::from((x & s) != 0);
         let ry = u32::from((y & s) != 0);
@@ -434,7 +395,6 @@ fn hilbert_pos(mut x: u32, mut y: u32) -> u32 {
     }
     d as u32
 }
-
 pub(super) fn curve_cols(
     rb: &CRowBuf,
     spec: &CPartSpec,
@@ -447,7 +407,6 @@ pub(super) fn curve_cols(
                 break;
             }
             let first = spec.time_col > 0 && c == (spec.time_col - 1) as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let kind = unsafe { *rb.kinds.add(c) };
             if (kind != SIFT_CELL_INT as c_int && kind != SIFT_CELL_F8 as c_int)
                 || !clusterable(rb, spec, c)
@@ -463,7 +422,6 @@ pub(super) fn curve_cols(
     }
     k == 2
 }
-
 pub(super) fn curve_positions(rb: &CRowBuf, cols: &[usize]) -> Vec<u32> {
     let n = rb.n as usize;
     let sn = n.min(SIFT_CLUSTER_SAMPLE);
@@ -482,7 +440,6 @@ pub(super) fn curve_positions(rb: &CRowBuf, cols: &[usize]) -> Vec<u32> {
     }
     pos
 }
-
 #[inline]
 fn morton_split2(v: u32) -> u64 {
     let mut x = v as u64;
@@ -493,7 +450,6 @@ fn morton_split2(v: u32) -> u64 {
     x = (x | (x << 1)) & 0x5555_5555_5555_5555u64;
     x
 }
-
 #[inline]
 fn morton_split3(v: u32) -> u64 {
     let mut x = (v & SIFT_CLUSTER_MORTON3_MAX) as u64;
@@ -504,14 +460,12 @@ fn morton_split3(v: u32) -> u64 {
     x = (x | (x << 2)) & 0x1249_2492_4924_9249u64;
     x
 }
-
 pub(super) fn morton_cols(
     rb: &CRowBuf,
     spec: &CPartSpec,
     orig_kinds: *const c_int,
     cols: &mut [usize; SIFT_CLUSTER_MAX_COLS],
 ) -> usize {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut ndv = [0i32; SIFT_CLUSTER_MAX_COLS];
         let mut is_time = [false; SIFT_CLUSTER_MAX_COLS];
@@ -565,7 +519,6 @@ pub(super) fn morton_cols(
         k
     }
 }
-
 pub(super) fn morton_positions(
     rb: &CRowBuf,
     cols: &[usize],
@@ -596,7 +549,6 @@ pub(super) fn morton_positions(
     }
     (pos, ranks)
 }
-
 pub(super) fn measure_pruning(
     rb: &CRowBuf,
     cols: &[usize],
@@ -618,14 +570,12 @@ pub(super) fn measure_pruning(
         for (k, &c) in cols.iter().enumerate() {
             let rk = &ranks[k * n..(k + 1) * n];
             let mut rmin = max_rank;
-            let mut rmax = 0u32;
-            let mut any = false;
+            let (mut rmax, mut any) = (0u32, false);
             for i in lo..hi {
                 let r = match perm {
                     Some(pm) => pm[i] as usize,
                     None => i,
                 };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 if unsafe { *(*rb.isnull.add(c)).add(r) } {
                     continue;
                 }
@@ -645,7 +595,6 @@ pub(super) fn measure_pruning(
     }
     sum / ((ng * ncols) as f64)
 }
-
 pub(super) fn measure_cols(
     rb: &CRowBuf,
     spec: &CPartSpec,
@@ -654,7 +603,6 @@ pub(super) fn measure_cols(
     off: usize,
     n: usize,
 ) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let opt = CChunkOpts {
             tier: SIFT_TIER_WARM_L1,
@@ -760,12 +708,8 @@ pub(super) fn measure_cols(
         res
     }
 }
-
 pub(super) fn group_stats(rb: &CRowBuf, spec: &CPartSpec) -> (usize, usize, usize, usize) {
-    let mut groups = 1usize;
-    let mut run_lo = 0usize;
-    let mut best_lo = 0usize;
-    let mut best_hi = 1usize;
+    let (mut groups, mut run_lo, mut best_lo, mut best_hi) = (1usize, 0usize, 0usize, 1usize);
     for r in 1..rb.n as usize {
         if !same_group(rb, spec, (r - 1) as c_int, r as c_int) {
             if r - run_lo > best_hi - best_lo {
@@ -783,28 +727,26 @@ pub(super) fn group_stats(rb: &CRowBuf, spec: &CPartSpec) -> (usize, usize, usiz
     }
     (groups, best_hi - best_lo, best_lo, best_hi)
 }
-
 pub(super) fn perm_apply(
     rb: &mut CRowBuf,
     perm: &[c_int],
     g0: usize,
     cross_out: *mut bool,
 ) -> bool {
-    let mut any_moved = false;
-    let mut cross = false;
-    for (r, &p) in perm.iter().enumerate() {
-        if p as usize != r {
-            any_moved = true;
+    unsafe {
+        let (mut any_moved, mut cross) = (false, false);
+        for (r, &p) in perm.iter().enumerate() {
+            if p as usize != r {
+                any_moved = true;
+            }
+            if (p as usize) / g0 != r / g0 {
+                cross = true;
+            }
         }
-        if (p as usize) / g0 != r / g0 {
-            cross = true;
+        if any_moved {
+            sift_rowbuf_permute(core::ptr::from_mut(rb).cast(), perm.as_ptr());
         }
+        sift_pg_base::guard::write_opt(cross_out, cross);
+        any_moved
     }
-    if any_moved {
-        // SAFETY: `sift_rowbuf_permute` is a pure Rust FFI function.
-        unsafe { sift_rowbuf_permute(core::ptr::from_mut(rb).cast(), perm.as_ptr()) };
-    }
-    // SAFETY: caller guarantees `cross_out` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(cross_out, cross) };
-    any_moved
 }

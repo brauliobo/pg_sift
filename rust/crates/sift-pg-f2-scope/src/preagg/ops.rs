@@ -1,24 +1,14 @@
-//! Operations for stateful preagg relink/merge,
-//! cube/range builder, dictionary sort/merge, and contrib-patch logic in
-//! `src/col/f2/preagg/*.c` via `#![forbid(unsafe_code)]` `sift-f2-preagg::merge_plan`.
-
+use super::distinct::SiftDictEnc;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::host::host_alloc_bytes;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-
 use sift_f2_preagg::merge_plan::{
     RangeMeta, compose_dict_remap, filter_selected_rows, kway_merge_dict_order, plan_write_ranges,
     validate_col_lineage_granules,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::host_alloc_bytes;
-
-use super::distinct::SiftDictEnc;
-
 pub use sift_pg_f2_storage::host::SiftPartDictC;
-
 const _: () = assert!(size_of::<SiftPartDictC>() == 40);
-
 /// C-ABI mirror of `SiftCompactLineageGran` in `src/col/f2/f2.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -28,10 +18,7 @@ pub struct SiftCompactLineageGranC {
     pub flags: u32,
     pub reserved: u32,
 }
-
 const _: () = assert!(size_of::<SiftCompactLineageGranC>() == 16);
-
-/// C-ABI layout of `SiftPreaggRange` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggRangeC {
@@ -45,10 +32,7 @@ pub struct SiftPreaggRangeC {
     pub len: u64,
     pub buffer_offset: u64,
 }
-
 const _: () = assert!(size_of::<SiftPreaggRangeC>() == 48);
-
-/// C-ABI output for `sift_rs_preagg_plan_write_ranges`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftWriteRangesPlanC {
@@ -58,14 +42,12 @@ pub struct SiftWriteRangesPlanC {
     pub part_partials: bool,
     pub should_merge: bool,
 }
-
 #[inline]
 fn part_dict_entries(d: &SiftPartDictC) -> Vec<&[u8]> {
     let n = d.n as usize;
     if n == 0 || d.off.is_null() {
         return Vec::new();
     }
-    // SAFETY: `d.off` holds `n + 1` offsets and `d.bytes` covers `d.off[n]` bytes.
     unsafe {
         let offs = opt_slice(d.off.cast_const(), n + 1);
         let total = offs[n] as usize;
@@ -79,11 +61,6 @@ fn part_dict_entries(d: &SiftPartDictC) -> Vec<&[u8]> {
         out
     }
 }
-
-/// Validates column-lineage carry granules (`sift_merge_try_col_lineage_carry`).
-///
-/// # Safety
-/// `grans` and `gran_att_bloom` cover `ng` elements; `out_ok`, `out_src_idx` valid.
 pub(crate) unsafe fn sift_rs_preagg_validate_col_lineage_grans(
     grans: *const SiftCompactLineageGranC,
     gran_att_bloom: *const u64,
@@ -94,7 +71,6 @@ pub(crate) unsafe fn sift_rs_preagg_validate_col_lineage_grans(
     out_src_idx: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let n = ng as usize;
-    // SAFETY: slices cover `n` elements; outputs writable.
     let (g_sl, b_sl, ok_p, si_p) = unsafe {
         (
             opt_slice(grans, n),
@@ -125,11 +101,6 @@ pub(crate) unsafe fn sift_rs_preagg_validate_col_lineage_grans(
     }
     Ok(())
 }
-
-/// Safely composes two dictionary remap arrays (`out[k] = outer[inner[k]]`).
-///
-/// # Safety
-/// `inner` covers `n_inner`, `outer` covers `n_outer`, `out` covers `n_inner`; `out_ok` valid.
 pub(crate) unsafe fn sift_rs_preagg_compose_dict_remap(
     inner: *const u32,
     n_inner: u32,
@@ -138,7 +109,6 @@ pub(crate) unsafe fn sift_rs_preagg_compose_dict_remap(
     out: *mut u32,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: slices match caller-provided lengths; `out_ok` writable.
     let (in_sl, out_sl, dst, ok_p) = unsafe {
         (
             opt_slice(inner, n_inner as usize),
@@ -158,11 +128,6 @@ pub(crate) unsafe fn sift_rs_preagg_compose_dict_remap(
     }
     Ok(())
 }
-
-/// Computes the aggregate write/merge plan for `sift_preagg_write_ranges` (`build_write_ranges.c`).
-///
-/// # Safety
-/// `ranges` covers `n` elements; `out_plan` must be valid.
 pub(crate) unsafe fn sift_rs_preagg_plan_write_ranges(
     granularity: u8,
     link_mode: u8,
@@ -171,7 +136,6 @@ pub(crate) unsafe fn sift_rs_preagg_plan_write_ranges(
     n: c_int,
     out_plan: &mut SiftWriteRangesPlanC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ranges` covers `n` elements; `out_plan` is writable.
     let (r_sl, op) = unsafe { (opt_slice(ranges, n.max(0) as usize), &mut *out_plan) };
     let metas: Vec<RangeMeta> = r_sl
         .iter()
@@ -190,11 +154,6 @@ pub(crate) unsafe fn sift_rs_preagg_plan_write_ranges(
     };
     Ok(())
 }
-
-/// Filters `diff_buf[..ndiff]` against optional `selected[..max_row]` (`build_index_cd.c`).
-///
-/// # Safety
-/// `diff_buf` and `out_rows` cover `ndiff` elements; `selected` null or covers `sel_len`; `out_n` valid.
 pub(crate) unsafe fn sift_rs_preagg_filter_selected_rows(
     selected: *const bool,
     sel_len: u32,
@@ -204,7 +163,6 @@ pub(crate) unsafe fn sift_rs_preagg_filter_selected_rows(
     out_n: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     let nd = usize::from(ndiff);
-    // SAFETY: slices match caller-provided counts.
     let (sel, diff, dst, on) = unsafe {
         let s = (!selected.is_null()).then(|| opt_slice(selected, sel_len as usize));
         (
@@ -220,15 +178,8 @@ pub(crate) unsafe fn sift_rs_preagg_filter_selected_rows(
     *on = n as u16;
     Ok(())
 }
-
-/// Allocates and populates a PG-owned `SiftDictEnc` from unique byte slices and a code remap.
-///
-/// # Safety
-/// Must be called on a PG thread with an active memory context; returned pointers borrow `unique`.
 fn alloc_dict_enc(unique: &[&[u8]], remap: &[u32]) -> *mut SiftDictEnc {
-    let n_uniq = unique.len();
-    let n_tot = remap.len();
-    // SAFETY: allocating `SiftDictEnc` and its pointer/len/remap arrays in active PG context.
+    let (n_uniq, n_tot) = (unique.len(), remap.len());
     unsafe {
         let enc = host_alloc_bytes(size_of::<SiftDictEnc>(), true).cast::<SiftDictEnc>();
         let p_arr = host_alloc_bytes(n_uniq.max(1) * size_of::<*const c_char>(), false)
@@ -253,12 +204,6 @@ fn alloc_dict_enc(unique: &[&[u8]], remap: &[u32]) -> *mut SiftDictEnc {
         enc
     }
 }
-
-/// K-way merges `n` sorted `SiftPartDict`s into a PG-allocated `SiftDictEnc`
-/// (`sift_preagg_merge_dictionary` in `merge.c`).
-///
-/// # Safety
-/// `sources` covers `n` valid pointers; `out`, `out_ok` valid; active PG memory context.
 pub(crate) unsafe fn sift_rs_preagg_merge_dictionary(
     sources: *const *const SiftPartDictC,
     n: c_int,
@@ -266,7 +211,6 @@ pub(crate) unsafe fn sift_rs_preagg_merge_dictionary(
     out: *mut *mut SiftDictEnc,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (src_ptrs, out_slot, ok_p) = (
             opt_slice(sources, n.max(0) as usize),

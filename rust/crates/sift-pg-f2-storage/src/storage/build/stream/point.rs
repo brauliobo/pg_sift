@@ -1,14 +1,10 @@
-//! Submodule `point` of `stream_aux_ffi`.
-
 use crate::storage::build::stream::*;
 use sift_pg_base::host_result;
-
 fn stream_skip_finish_impl(
     w: &CStreamWriterPtr,
     aux: *const c_void,
     out: &mut CPartBuf,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let budget = sift_r3_saux_skip_budget(aux);
         let nstreams = *w.nskip_streams();
@@ -116,7 +112,6 @@ fn stream_skip_finish_impl(
             sift_r3_saux_part_buf_free(&mut body);
             return Ok(false);
         }
-
         host_result!(sift_r3_saux_skip_write_section(
             out,
             &h,
@@ -128,12 +123,10 @@ fn stream_skip_finish_impl(
         Ok(true)
     }
 }
-
 fn point_stream_free_col(w: &CStreamWriterPtr, pc: &mut CPointStreamCol) {
     if pc.cap == 0 {
         return;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         scope_free(pc.hashes);
         scope_free(pc.refs);
@@ -144,9 +137,7 @@ fn point_stream_free_col(w: &CStreamWriterPtr, pc: &mut CPointStreamCol) {
     pc.n = 0;
     pc.cap = 0;
 }
-
 fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let max_pt_cols =
             sift_host_limit_get(c"point_cols".as_ptr(), SIFT_POINT_MAX_COLS as i64) as c_int;
@@ -201,7 +192,6 @@ fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
                 SIFT_PK_TEXT
             };
             let idx = (*w.npt_cols()) as usize;
-
             *w.pt_cols().add(idx) = CPointStreamCol {
                 col: c as u16,
                 key_kind: kk,
@@ -216,14 +206,12 @@ fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
         }
     }
 }
-
 fn stream_point_add_impl(
     w: &CStreamWriterPtr,
     g: u32,
     gcols: *const CColIn,
     cnt: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !*w.point_inited() {
             point_stream_init(w, gcols);
@@ -269,25 +257,26 @@ fn stream_point_add_impl(
                         slot: &mut *mut T,
                         nc: usize,
                     ) -> Result<(), SiftError> {
-                        let mut eb = SiftErrBuf::zeroed();
-                        let bytes = nc * core::mem::size_of::<T>();
-                        let p = if !slot.is_null() {
-                            // SAFETY: reallocates existing huge buffer.
-                            unsafe { sift_r3_rb_repalloc_huge((*slot).cast(), bytes, &mut eb) }
-                        } else {
-                            // SAFETY: allocates initial huge buffer in `cx`.
-                            unsafe { sift_r3_rb_alloc(cx, bytes, false, true, &mut eb) }
-                        };
-                        if p.is_null() {
-                            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+                        unsafe {
+                            let mut eb = SiftErrBuf::zeroed();
+                            let bytes = nc * core::mem::size_of::<T>();
+                            let p = if !slot.is_null() {
+                                sift_r3_rb_repalloc_huge((*slot).cast(), bytes, &mut eb)
+                            } else {
+                                sift_r3_rb_alloc(cx, bytes, false, true, &mut eb)
+                            };
+                            if p.is_null() {
+                                return Err(err_from_buf(
+                                    status_from_eb(&eb, SiftStatus::ErrOom),
+                                    &eb,
+                                ));
+                            }
+                            *slot = p.cast();
+                            Ok(())
                         }
-                        *slot = p.cast();
-                        Ok(())
                     }
-
                     grow_point_buf(cx, &mut pc.hashes, nc as usize)?;
                     grow_point_buf(cx, &mut pc.refs, nc as usize)?;
-
                     pc.cap = nc;
                     *w.pt_mem_used() += add_bytes;
                 }
@@ -296,23 +285,19 @@ fn stream_point_add_impl(
                 } else {
                     sift_sbbf_hash_bytes((*c.s.add(r)).cast(), *c.slen.add(r))
                 };
-
                 *pc.hashes.add(pc.n as usize) = h;
                 *pc.refs.add(pc.n as usize) = (g << SIFT_POINT_ROW_BITS) | (r as u32);
-
                 pc.n += 1;
             }
         }
         Ok(())
     }
 }
-
 fn stream_point_finish_impl(
     w: &CStreamWriterPtr,
     part_bytes: u64,
     out: &mut CStringInfoData,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ng = w.ngranules();
         if !w.want_point()
@@ -365,35 +350,23 @@ fn stream_point_finish_impl(
             cols[k].leaves[0] = pc.col;
             sift_r3_saux_point_col_put(pc.hashes, pc.refs, pc.n, out, &mut cols[k])?;
         }
-
         ptr::copy_nonoverlapping(
             cols.as_ptr().cast::<u8>(),
             out.data.cast::<u8>().add(hsz),
             nkeep * csz,
         );
-
         Ok(true)
     }
 }
-
-// ---- Non-throwing direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_stream_point_free(w: *mut c_void) {
-    let wp = CStreamWriterPtr(w.cast::<u8>());
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let npt = unsafe { *wp.npt_cols() };
-    for k in 0..npt as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        point_stream_free_col(&wp, unsafe { &mut *wp.pt_cols().add(k) });
+    unsafe {
+        let wp = CStreamWriterPtr(w.cast::<u8>());
+        let npt = *wp.npt_cols();
+        for k in 0..npt as usize {
+            point_stream_free_col(&wp, &mut *wp.pt_cols().add(k));
+        }
     }
 }
-
-// ---- Throwing entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stream_km_add(
     w: *mut c_void,
     gcols: *const CColIn,
@@ -401,9 +374,6 @@ pub unsafe fn sift_r3_stream_km_add(
 ) -> Result<(), sift_host::SiftError> {
     stream_km_add_impl(&CStreamWriterPtr(w.cast::<u8>()), gcols, cnt)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stream_skip_add(
     w: *mut c_void,
     g: u32,
@@ -412,25 +382,18 @@ pub unsafe fn sift_r3_stream_skip_add(
 ) -> Result<(), SiftError> {
     stream_skip_add_impl(&CStreamWriterPtr(w.cast::<u8>()), g, gcols, cnt)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stream_skip_finish(
     w: *mut c_void,
     aux: *const c_void,
     out: *mut CPartBuf,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ok = stream_skip_finish_impl(&CStreamWriterPtr(w.cast::<u8>()), aux, &mut *out)?;
         *ok_out = ok;
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stream_point_add(
     w: *mut c_void,
     g: u32,
@@ -439,9 +402,6 @@ pub unsafe fn sift_r3_stream_point_add(
 ) -> Result<(), sift_host::SiftError> {
     stream_point_add_impl(&CStreamWriterPtr(w.cast::<u8>()), g, gcols, cnt)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stream_point_finish(
     w: *mut c_void,
     part_bytes: u64,

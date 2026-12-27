@@ -1,19 +1,11 @@
-//! Format 1 small-set / presence / runs decoding & querying (`src/col/f1/ffi.h`).
-
 use crate::col::setsum::{
     RUNS_AUX, RUNS_OFF_CAP, SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX,
     SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_PROBES, SIFT_CSET_RUNS, SiftCSetC, bloom_add,
     bloom_has, exact_at, pres_word, runs_last, runs_nr, runs_start, runs_wl, runs_ws,
 };
 use crate::host_helpers::host_limit;
-
-/// Parses a stored small-set / presence / runs summary (`sift_cset_open`).
-///
-/// # Safety
-/// `blob` must be readable for `len` bytes; `s` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftCSetC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if blob.is_null() || s.is_null() || (len as usize) < SIFT_CSET_HDR {
             return false;
@@ -43,7 +35,6 @@ pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftC
             return false;
         }
         let body_len = (len as usize) - SIFT_CSET_HDR;
-
         match kind {
             SIFT_CSET_RUNS => {
                 let ws = usize::from(runs_ws(sr));
@@ -60,8 +51,7 @@ pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftC
                 sr.base = vi;
                 sr.dlen = body_len as u32;
                 let nr = runs_nr(sr);
-                let mut keys = 0u64;
-                let mut prev = 0u64;
+                let (mut keys, mut prev) = (0u64, 0u64);
                 for i in 0..nr {
                     let st = runs_start(sr, i);
                     let last = runs_last(sr, i);
@@ -135,7 +125,6 @@ pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftC
         }
     }
 }
-
 fn pres_any(s: &SiftCSetC, lo: i64, hi: i64) -> bool {
     if hi < s.base || lo > hi {
         return false;
@@ -151,7 +140,6 @@ fn pres_any(s: &SiftCSetC, lo: i64, hi: i64) -> bool {
     }
     b = b.min(s.nbits - 1);
     for w in (a / 64)..=(b / 64) {
-        // SAFETY: `w < s.nbits / 64`.
         let mut m = unsafe { pres_word(s, w) };
         if w == a / 64 {
             m &= !0u64 << (a % 64);
@@ -165,11 +153,7 @@ fn pres_any(s: &SiftCSetC, lo: i64, hi: i64) -> bool {
     }
     false
 }
-
-/// # Safety
-/// `s` must have been opened by `sift_cset_open`.
 pub unsafe extern "C" fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() {
             return true;
@@ -188,8 +172,7 @@ pub unsafe extern "C" fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i6
                 };
                 let dhi = (hi as u64).wrapping_sub(sr.base as u64);
                 let nr = runs_nr(sr);
-                let mut a = 0u32;
-                let mut b = nr;
+                let (mut a, mut b) = (0u32, nr);
                 while a < b {
                     let m = a + (b - a) / 2;
                     if runs_last(sr, m) < dlo {
@@ -210,8 +193,7 @@ pub unsafe extern "C" fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i6
                     (lo as u64).wrapping_sub(sr.base as u64)
                 };
                 let dhi = (hi as u64).wrapping_sub(sr.base as u64);
-                let mut a = 0u32;
-                let mut b = sr.n;
+                let (mut a, mut b) = (0u32, sr.n);
                 while a < b {
                     let m = a + (b - a) / 2;
                     if exact_at(sr, m) < dlo {
@@ -240,11 +222,7 @@ pub unsafe extern "C" fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i6
         }
     }
 }
-
-/// # Safety
-/// `s` must be opened by `sift_cset_open`; `lo` and `hi` must be valid writable pointers.
 pub unsafe extern "C" fn sift_cset_span(s: *const SiftCSetC, lo: *mut i64, hi: *mut i64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || lo.is_null() || hi.is_null() {
             return false;
@@ -268,18 +246,12 @@ pub unsafe extern "C" fn sift_cset_span(s: *const SiftCSetC, lo: *mut i64, hi: *
             }
             _ => return false,
         };
-
         *lo = l;
         *hi = h;
-
         true
     }
 }
-
-/// # Safety
-/// `s` must be an opened EXACT/PLIST/RUNS summary; `out` must have room for `s.n` i64s.
 pub unsafe extern "C" fn sift_cset_members(s: *const SiftCSetC, out: *mut i64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || out.is_null() {
             return;
@@ -308,12 +280,8 @@ pub unsafe extern "C" fn sift_cset_members(s: *const SiftCSetC, out: *mut i64) {
         }
     }
 }
-
-/// # Safety
-/// `s` must be opened by `sift_cset_open`; `keys` must have `nd` readable ascending i64s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cset_matches(s: *const SiftCSetC, keys: *const i64, nd: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || (nd > 0 && keys.is_null()) {
             return false;

@@ -1,19 +1,11 @@
 //! `sift-pg-agg-abi`: `#[repr(C)]` data shared by the `sift-pg-agg-*` crates and `sift-ffi`.
-
-pub use sift_pg_base::abi;
-pub use sift_pg_base::c;
-pub use sift_pg_base::ffi_catch_or;
-pub use sift_pg_base::ffi_guard;
-pub use sift_pg_base::guard;
-pub use sift_pg_base::pg;
-pub use sift_pg_base::try_status;
-
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::agg as acc;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::group::fast as acc_group_fast;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::par::derive as acc_par_derive;
+pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard, pg, try_status};
 #[cfg(feature = "host-pg")]
 pub mod acc_par_wordsink;
 #[cfg(feature = "host-pg")]
@@ -47,10 +39,9 @@ pub use sift_pg_agg_exec::unnest::leaf as exec_unnest_leaf;
 pub use sift_pg_agg_exec::unnest::plan as exec_unnest_plan;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::unnest::test as exec_unnest_test;
-pub use sift_pg_agg_exec::vexpr::expr_str as core_expr_str;
-pub use sift_pg_agg_exec::vexpr::kern as core_vexpr_kern;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::vexpr::types as core_vexpr;
+pub use sift_pg_agg_exec::vexpr::{expr_str as core_expr_str, kern as core_vexpr_kern};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::win::carry as acc_win_carry;
 #[cfg(feature = "host-pg")]
@@ -108,7 +99,6 @@ pub use sift_pg_col::host::types as table_col_api;
 pub use sift_pg_core::sys::common as sys_common;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::types as sys_shm_shm_dhash;
-
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -119,7 +109,6 @@ pub struct CSiftAggScanArm {
     pub gate: *const core::ffi::c_void,
     pub star: *mut core::ffi::c_void,
 }
-
 #[cfg(feature = "host-pg")]
 const _: () = {
     use core::mem::{align_of, offset_of, size_of};
@@ -127,7 +116,6 @@ const _: () = {
         distinct::dict_seen, group::dist, shared::exec_vexpr_expr_str, win::partsort,
     };
     use sift_pg_col::host::types;
-
     macro_rules! check_view {
         ($view:ty, $layout:ty, [$($field:ident),+]) => {
             assert!(size_of::<$view>() == size_of::<$layout>());
@@ -135,7 +123,6 @@ const _: () = {
             $(assert!(offset_of!($view, $field) == offset_of!($layout, $field));)+
         };
     }
-
     check_view!(
         acc::ScopeKey,
         exec_vexpr_expr_str::CSiftAggCol,

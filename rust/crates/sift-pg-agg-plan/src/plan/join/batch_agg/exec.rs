@@ -1,52 +1,31 @@
-//! CustomScan executor for Sift Batch Aggregate.
-
-use crate::plan::host::join as join_host;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::agg::{SAGG_COUNT_STAR, SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_host::SiftError;
-use sift_planner::join::batch_agg::BAGG_EVAL_DONE_VEC;
-use sift_planner::join::batch_agg::BAGG_EVAL_USE_SRC;
-use sift_planner::join::batch_agg::bagg_compile_col;
-use sift_planner::join::batch_agg::bagg_extract_active_rows;
-use sift_planner::join::batch_agg::bagg_fill_count_filt;
-use sift_planner::join::batch_agg::bagg_mask_direct_valid;
-
+use super::{BAGG_MAX_AGGS, BAGG_MAX_KEYS};
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::plan::host::join as join_host;
 use crate::plan::join::batch_pipe::{
     CSiftBatchEmitter, CSiftBatchPuller, CSiftPipeBatch, batch_emitter_free, batch_emitter_reset,
     batch_outer_cols, batch_pull, batch_puller_free, batch_puller_init, batch_puller_reset,
     batch_put_value, batch_register, pipe_batch_eval_filters, pipe_batch_free, pipe_batch_init,
     pipe_batch_slot_cols, sift_batch_unregister,
 };
-use crate::plan::join::pg::CSiftBatchFilter;
-use crate::plan::join::pg::cscan_end_owned;
-use crate::plan::join::pg::list_append;
-use crate::plan::join::pg::list_len;
-use crate::plan::join::pg::list_make_ptrs;
-use crate::plan::join::pg::list_nth;
-use crate::plan::join::pg::list_nth_int;
-use crate::plan::join::pg::mcxt_delete;
-use crate::plan::join::pg::mcxt_reset;
-use crate::plan::join::pg::p_u64;
-use crate::plan::join::pg::pc_u64;
-use crate::plan::join::pg::pg_cfi;
-use crate::plan::join::pg::pg_equal;
-use crate::plan::join::pg::pg_expr_type;
-use crate::plan::join::pg::pg_own_box;
-use crate::plan::join::pg::pump_pipe_batch;
-use crate::plan::join::pg::u64_p;
-use crate::plan::join::pg::u64_pm;
+use crate::plan::join::pg::{
+    CSiftBatchFilter, cscan_end_owned, list_append, list_len, list_make_ptrs, list_nth,
+    list_nth_int, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_cfi, pg_equal, pg_expr_type,
+    pg_own_box, pump_pipe_batch, u64_p, u64_pm,
+};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::agg::SVEC_DATUM;
+use sift_abi::agg::{SAGG_COUNT_STAR, SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f1_abi_ws::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_agg_abi::vector::CSiftVec;
-
-use super::{BAGG_MAX_AGGS, BAGG_MAX_KEYS};
-
+use sift_planner::join::batch_agg::{
+    BAGG_EVAL_DONE_VEC, BAGG_EVAL_USE_SRC, bagg_compile_col, bagg_extract_active_rows,
+    bagg_fill_count_filt, bagg_mask_direct_valid,
+};
 #[derive(Copy, Clone)]
 struct BaggColEval {
     direct_resno: i32,
@@ -62,7 +41,6 @@ struct BaggColEval {
     data: *mut c_void,
     valid: *mut u64,
 }
-
 struct BaggState {
     own_slot: *mut c_void,
     node: u64,
@@ -89,7 +67,6 @@ struct BaggState {
     rows_in: u64,
     groups_out: u64,
 }
-
 #[allow(clippy::too_many_arguments)]
 fn setup_col(
     st: &mut BaggState,
@@ -185,13 +162,11 @@ fn setup_col(
     }
     Ok((pl.scale, pl.attno))
 }
-
 fn eval_batch_col(
     st: &mut BaggState,
     is_agg: bool,
     idx: usize,
 ) -> Result<*mut CSiftVec, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ecxt = join_host::structs::tail::plan_state(st.node)?[3];
         let ce = if is_agg {
@@ -295,65 +270,64 @@ fn eval_batch_col(
         Ok(&raw mut ce.vec)
     }
 }
-
 fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
-    let estate = join_host::structs::tail::plan_state(st.node)?[2];
-    let qcx = join_host::structs::tail::executor(estate, 0)?[0];
-    let scan_slot = join_host::structs::tail::update_state(st.node, 0, 0)?[0];
-    let desc = join_host::complex::tail::execute(scan_slot, 0, 3, &[])?[2];
-    let old = join_host::memory(qcx, 0, 2, &[])?[0];
-    st.run_cx = join_host::memory(qcx, u64_p(c"sift batch agg run".as_ptr()), 3, &[0])?[0];
-    st.eval_cx = join_host::memory(st.run_cx, u64_p(c"sift batch agg eval".as_ptr()), 3, &[0])?[0];
-    st.group = join_host::ext::group(u64_p(&st.spec), st.run_cx, 0, &[0, desc, 0])?[0];
-    join_host::memory(old, 0, 2, &[])?[0];
-    while batch_pull(&mut st.puller, &mut st.in_batch)? {
-        pg_cfi(false)?;
-        // SAFETY: `st.in_batch.sel` is valid.
-        let n_active = unsafe { (*st.in_batch.sel).n_active };
-        if n_active == 0 {
-            continue;
-        }
-        mcxt_reset(st.eval_cx)?;
-        st.rows_in += u64::from(n_active);
-        if st.nfilters > 0 {
-            let ecxt = join_host::structs::tail::plan_state(st.node)?[3];
-            pipe_batch_eval_filters(
-                &st.in_batch,
-                ecxt,
-                st.in_slot,
-                st.filter_cols,
-                &mut st.filters[..st.nfilters],
-            )?;
-        }
-        for k in 0..st.nkeys {
-            st.keyvec[k] = eval_batch_col(st, false, k)?;
-        }
-        for j in 0..st.naggs {
-            // SAFETY: `j < naggs`.
-            let kind = unsafe { (*st.spec.agg.add(j)).kind };
-            st.argvec[j] = if kind == SAGG_COUNT_STAR {
-                ptr::null_mut()
-            } else {
-                eval_batch_col(st, true, j)?
-            };
-            st.argvec[st.naggs + j] = ptr::null_mut();
+    unsafe {
+        let estate = join_host::structs::tail::plan_state(st.node)?[2];
+        let qcx = join_host::structs::tail::executor(estate, 0)?[0];
+        let scan_slot = join_host::structs::tail::update_state(st.node, 0, 0)?[0];
+        let desc = join_host::complex::tail::execute(scan_slot, 0, 3, &[])?[2];
+        let old = join_host::memory(qcx, 0, 2, &[])?[0];
+        st.run_cx = join_host::memory(qcx, u64_p(c"sift batch agg run".as_ptr()), 3, &[0])?[0];
+        st.eval_cx =
+            join_host::memory(st.run_cx, u64_p(c"sift batch agg eval".as_ptr()), 3, &[0])?[0];
+        st.group = join_host::ext::group(u64_p(&st.spec), st.run_cx, 0, &[0, desc, 0])?[0];
+        join_host::memory(old, 0, 2, &[])?[0];
+        while batch_pull(&mut st.puller, &mut st.in_batch)? {
+            pg_cfi(false)?;
+            let n_active = (*st.in_batch.sel).n_active;
+            if n_active == 0 {
+                continue;
+            }
+            mcxt_reset(st.eval_cx)?;
+            st.rows_in += u64::from(n_active);
+            if st.nfilters > 0 {
+                let ecxt = join_host::structs::tail::plan_state(st.node)?[3];
+                pipe_batch_eval_filters(
+                    &st.in_batch,
+                    ecxt,
+                    st.in_slot,
+                    st.filter_cols,
+                    &mut st.filters[..st.nfilters],
+                )?;
+            }
+            for k in 0..st.nkeys {
+                st.keyvec[k] = eval_batch_col(st, false, k)?;
+            }
+            for j in 0..st.naggs {
+                let kind = (*st.spec.agg.add(j)).kind;
+                st.argvec[j] = if kind == SAGG_COUNT_STAR {
+                    ptr::null_mut()
+                } else {
+                    eval_batch_col(st, true, j)?
+                };
+                st.argvec[st.naggs + j] = ptr::null_mut();
+            }
+            join_host::memory(st.run_cx, 0, 2, &[])?[0];
+            join_host::ext::tail::result(
+                st.group,
+                u64_pm(st.in_batch.sel),
+                1,
+                &[u64_p(st.keyvec.as_ptr()), u64_p(st.argvec.as_ptr())],
+            )?[0];
+            join_host::memory(old, 0, 2, &[])?[0];
         }
         join_host::memory(st.run_cx, 0, 2, &[])?[0];
-        join_host::ext::tail::result(
-            st.group,
-            u64_pm(st.in_batch.sel),
-            1,
-            &[u64_p(st.keyvec.as_ptr()), u64_p(st.argvec.as_ptr())],
-        )?[0];
+        join_host::ext::tail::result(st.group, 0, 2, &[])?[0];
+        st.ran = true;
         join_host::memory(old, 0, 2, &[])?[0];
+        Ok(())
     }
-    join_host::memory(st.run_cx, 0, 2, &[])?[0];
-    join_host::ext::tail::result(st.group, 0, 2, &[])?[0];
-    st.ran = true;
-    join_host::memory(old, 0, 2, &[])?[0];
-    Ok(())
 }
-
 fn bagg_next_group(st: &mut BaggState) -> Result<u64, SiftError> {
     let slot = join_host::structs::tail::update_state(st.node, 0, 0)?[0];
     if !st.ran {
@@ -367,41 +341,38 @@ fn bagg_next_group(st: &mut BaggState) -> Result<u64, SiftError> {
     st.groups_out += 1;
     join_host::slot(slot, 0, 1).map(|v| v[0])
 }
-
 pub fn cb_bagg_batch_next(ctx: *mut c_void, out_ptr: u64) -> Result<u64, SiftError> {
-    // SAFETY: `ctx` is a valid `*mut BaggState`, `out_ptr` is `CSiftPipeBatch*`.
-    let st = unsafe { &mut *ctx.cast::<BaggState>() };
-    let out = unsafe { &mut *p_u64::<CSiftPipeBatch>(out_ptr) };
-    pump_pipe_batch(st.node, out, |ecxt| {
-        pg_cfi(false)?;
-        join_host::finish_node(ecxt, 0, 2, &[])?[0];
-        bagg_next_group(st)
-    })
+    unsafe {
+        let st = &mut *ctx.cast::<BaggState>();
+        let out = &mut *p_u64::<CSiftPipeBatch>(out_ptr);
+        pump_pipe_batch(st.node, out, |ecxt| {
+            pg_cfi(false)?;
+            join_host::finish_node(ecxt, 0, 2, &[])?[0];
+            bagg_next_group(st)
+        })
+    }
 }
-
 pub fn cb_bagg_batch_reset(ctx: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `ctx` is a valid `*mut BaggState`.
-    let st = unsafe { &mut *ctx.cast::<BaggState>() };
-    if st.group != 0 {
-        join_host::ext::tail::result(st.group, 0, 3, &[])?[0];
-        st.group = 0;
+    unsafe {
+        let st = &mut *ctx.cast::<BaggState>();
+        if st.group != 0 {
+            join_host::ext::tail::result(st.group, 0, 3, &[])?[0];
+            st.group = 0;
+        }
+        if st.run_cx != 0 {
+            mcxt_delete(st.run_cx)?;
+            st.run_cx = 0;
+            st.eval_cx = 0;
+        }
+        st.ran = false;
+        batch_puller_reset(&mut st.puller)?;
+        batch_emitter_reset(&mut st.emitter);
+        Ok(())
     }
-    if st.run_cx != 0 {
-        mcxt_delete(st.run_cx)?;
-        st.run_cx = 0;
-        st.eval_cx = 0;
-    }
-    st.ran = false;
-    batch_puller_reset(&mut st.puller)?;
-    // SAFETY: `st.emitter` is valid.
-    unsafe { batch_emitter_reset(&mut st.emitter) };
-    Ok(())
 }
-
 pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Result<u64, SiftError> {
     match op {
         1 => {
-            // bagg_begin
             let plan = join_host::structs::tail::plan_state(node)?[1];
             let p2 = join_host::structs::tail::scan(plan)?;
             let priv_l = p2[3];
@@ -418,9 +389,7 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             let qcx = join_host::structs::tail::executor(a, 0)?[0];
             let nkeys = list_len(keys_in)?;
             let naggs = list_len(aggs_in)?;
-            // SAFETY: zero-initialized `BaggState` is valid.
             let (raw, own_slot) = pg_own_box(qcx, unsafe { core::mem::zeroed::<BaggState>() })?;
-            // SAFETY: `raw` is freshly created by `pg_own_box`.
             let st = unsafe { &mut *raw };
             st.own_slot = own_slot;
             st.node = node;
@@ -446,7 +415,6 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 let dres = join_host::make_value(list_nth(item, 0)?, 0, 3, &[])?[0] as i64 as i32;
                 let coll = join_host::make_value(list_nth(item, 1)?, 0, 3, &[])?[0] as u32;
                 let (scale, attno) = setup_col(st, false, k, qcx, 0, typid, dres, expr, 0, false)?;
-                // SAFETY: `k < nkeys`.
                 unsafe {
                     *st.spec.key.add(k) = CSiftAggCol {
                         attno: i32::from(attno),
@@ -469,7 +437,6 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 let filt = list_nth(item, 3)?;
                 let (scale, attno) =
                     setup_col(st, true, j, qcx, kind, atyp, dres, arg, filt, is_gen)?;
-                // SAFETY: `j < naggs`.
                 unsafe {
                     *st.spec.agg.add(j) = CSiftAggCall {
                         kind,
@@ -494,9 +461,7 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             Ok(0)
         }
         2 => {
-            // bagg_next
             let cs = join_host::structs::tail::update_state(node, 0, 0)?;
-            // SAFETY: `cs[2]` is our live `BaggState*`.
             bagg_next_group(unsafe { &mut *p_u64::<BaggState>(cs[2]) })
         }
         3 => {
@@ -504,9 +469,7 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             sift_batch_unregister(p_u64(estate), p_u64(node));
             cscan_end_owned::<BaggState, _>(node, |_, raw| {
                 cb_bagg_batch_reset(raw.cast())?;
-                // SAFETY: `raw` is our live `BaggState*`.
                 let st = unsafe { &mut *raw };
-                // SAFETY: all owned sub-structures are valid.
                 unsafe {
                     batch_puller_free(&mut st.puller);
                     pipe_batch_free(&mut st.in_batch)?;
@@ -518,21 +481,16 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             })
         }
         4 => {
-            // bagg_rescan
             let cs = join_host::structs::tail::update_state(node, 0, 0)?;
-            // SAFETY: `cs[2]` is our live `BaggState*`.
             let child = unsafe { (&*pc_u64::<BaggState>(cs[2])).child };
             join_host::ext::tail::result(node, child, 7, &[])?[0];
             cb_bagg_batch_reset(p_u64(cs[2]))?;
             Ok(0)
         }
         5 => {
-            // bagg_explain
             let cs = join_host::structs::tail::update_state(node, 0, 0)?;
-            // SAFETY: `cs[2]` is our live `BaggState*`.
             let st = unsafe { &*pc_u64::<BaggState>(cs[2]) };
             let kind_ptr = if !st.puller.prod.is_null() {
-                // SAFETY: `prod` is valid.
                 unsafe { (*st.puller.prod).kind }
             } else if !st.puller.arm_pullers.is_null() {
                 c"SiftUnion".as_ptr()

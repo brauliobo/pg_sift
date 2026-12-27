@@ -1,19 +1,10 @@
-//! Thin C-ABI shims for Format 1 pre-aggregate evaluation, rollup mapping,
-//! presence chunking, cube histogram binding, dict-count/range-count logic,
-//! and segment fast-path tracking (`src/col/f1_engine/pg_preagg_{a,b,b_ext}.c`)
-//! backed by `#![forbid(unsafe_code)]` `sift_f1_col::engine::preagg_eval`.
-
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_int, c_void};
-
 use sift_f1_col::engine::preagg_eval::{
     CubeAggMeta, IntRangeBound, cube_bind_hist_slots, cube_seg_leaf_select, dict_count_implies,
     eval_cube_unit_verdict, eval_zone_tests_net, expand_presence_chunks, leaf_pred_passes_int,
     leaf_pred_passes_str_eq, leaf_pred_verdict, rollup_collect_dims, rollup_map_dims,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-/// C-ABI descriptor matching `CubeAggMeta`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCubeAggMetaC {
@@ -23,11 +14,6 @@ pub struct SiftCubeAggMetaC {
     pub linear: bool,
     pub sketch: bool,
 }
-
-/// Evaluates `leaf_pred_verdict`.
-///
-/// # Safety
-/// `set[..n]` must be readable when `n > 0`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_verdict(
     kind: c_int,
@@ -43,17 +29,11 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_verdict(
     zmax: i64,
     overflow: bool,
 ) -> c_int {
-    // SAFETY: `set[..n]` is readable when non-null.
     let s = unsafe { opt_slice(set, n.max(0) as usize) };
     leaf_pred_verdict(
         kind, op, val, s, has_str, nvals, nnull, has_minmax, zmin, zmax, overflow,
     )
 }
-
-/// Evaluates `leaf_pred_passes_int`.
-///
-/// # Safety
-/// `set[..n]` must be readable when `n > 0`.
 pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_int(
     kind: c_int,
     op: c_int,
@@ -63,15 +43,9 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_int(
     is_null: bool,
     key: i64,
 ) -> bool {
-    // SAFETY: `set[..n]` is readable when non-null.
     let s = unsafe { opt_slice(set, n.max(0) as usize) };
     leaf_pred_passes_int(kind, op, val, s, is_null, key)
 }
-
-/// Evaluates string equality / ANY predicate against `val_bytes[..val_len]`.
-///
-/// # Safety
-/// `ptrs[..n]`, `lens[..n]`, and `val_bytes[..val_len]` must be readable.
 pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_str_eq(
     kind: c_int,
     op: c_int,
@@ -81,7 +55,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_str_eq(
     val_bytes: *const u8,
     val_len: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n.max(0) as usize;
         let (ps, ls, val) = (
@@ -96,11 +69,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_leaf_passes_str_eq(
         leaf_pred_passes_str_eq(kind, op, &needles, val)
     }
 }
-
-/// Evaluates `sift_f1_zone_tests_net`.
-///
-/// # Safety
-/// `kinds[..n]`, `leaves[..n]`, and `verdict_cb` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_eng_zone_tests_net(
     kinds: *const c_int,
     leaves: *const c_int,
@@ -108,22 +76,17 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_zone_tests_net(
     verdict_cb: Option<unsafe extern "C" fn(*mut c_void, c_int) -> c_int>,
     arg: *mut c_void,
 ) -> c_int {
-    let nu = n.max(0) as usize;
-    // SAFETY: `kinds[..n]` and `leaves[..n]` are readable.
-    let (ks, ls) = unsafe { (opt_slice(kinds, nu), opt_slice(leaves, nu)) };
-    let pairs: Vec<(i32, i32)> = ks.iter().copied().zip(ls.iter().copied()).collect();
-    eval_zone_tests_net(&pairs, |i| {
-        let cb = verdict_cb?;
-        // SAFETY: `cb` returns `-1` for unavailable zone or `0..=2` verdict.
-        let v = unsafe { cb(arg, i as c_int) };
-        if v < 0 { None } else { Some(v) }
-    })
+    unsafe {
+        let nu = n.max(0) as usize;
+        let (ks, ls) = (opt_slice(kinds, nu), opt_slice(leaves, nu));
+        let pairs: Vec<(i32, i32)> = ks.iter().copied().zip(ls.iter().copied()).collect();
+        eval_zone_tests_net(&pairs, |i| {
+            let cb = verdict_cb?;
+            let v = cb(arg, i as c_int);
+            if v < 0 { None } else { Some(v) }
+        })
+    }
 }
-
-/// Evaluates `cube_unit_verdict`.
-///
-/// # Safety
-/// `kinds[..n]`, `leaves[..n]`, output pointers, and `verdict_cb` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_eng_cube_unit_verdict(
     kinds: *const c_int,
@@ -136,7 +99,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_unit_verdict(
     alone_out: *mut bool,
     by_group_out: *mut bool,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n.max(0) as usize;
         let (ks, ls) = (opt_slice(kinds, nu), opt_slice(leaves, nu));
@@ -146,15 +108,12 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_unit_verdict(
             let r = cb(arg, i as c_int);
             if r < 0 { None } else { Some(r) }
         });
-
         *except_out = exc;
         *alone_out = alone;
         *by_group_out = by_grp;
-
         v
     }
 }
-
 impl From<&SiftCubeAggMetaC> for CubeAggMeta {
     fn from(a: &SiftCubeAggMetaC) -> Self {
         Self {
@@ -166,11 +125,6 @@ impl From<&SiftCubeAggMetaC> for CubeAggMeta {
         }
     }
 }
-
-/// Evaluates `cube_bind_hist`, writing bound measure slots to `slots_out[..naggs]`.
-///
-/// # Safety
-/// All slices must have valid lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_eng_cube_bind_hist(
     aggs: *const SiftCubeAggMetaC,
@@ -184,7 +138,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_bind_hist(
     nmeas: c_int,
     slots_out: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let na = naggs.max(0) as usize;
         let nm = nmeas.max(0) as usize;
@@ -206,11 +159,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_bind_hist(
         true
     }
 }
-
-/// Evaluates `sift_f1_cube_seg_leaf`.
-///
-/// # Safety
-/// `pred_leaves[..npred]` must be readable when `npred > 0`.
 pub(crate) unsafe extern "C" fn sift_rs_eng_cube_seg_leaf(
     hist_leaf: c_int,
     hist_text: bool,
@@ -220,15 +168,9 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_cube_seg_leaf(
     pred_leaves: *const c_int,
     npred: c_int,
 ) -> c_int {
-    // SAFETY: `pred_leaves[..npred]` is readable when non-null.
     let pl = unsafe { opt_slice(pred_leaves, npred.max(0) as usize) };
     cube_seg_leaf_select(hist_leaf, hist_text, nkeys, has_cal_key, dist_leaf, pl)
 }
-
-/// Deduplicates rollup dimension leaves into `dims_out[..max_rdims]`, returning count or `0` if invalid.
-///
-/// # Safety
-/// All slices must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_collect_dims(
     key_leaves: *const c_int,
     nkeys: c_int,
@@ -238,7 +180,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_collect_dims(
     dims_out: *mut c_int,
 ) -> c_int {
     let mr = max_rdims.max(0) as usize;
-    // SAFETY: input/output slices are valid.
     let (ks, ps, out) = unsafe {
         (
             opt_slice(key_leaves, nkeys.max(0) as usize),
@@ -254,11 +195,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_collect_dims(
         None => 0,
     }
 }
-
-/// Maps key & predicate leaves into loaded rollup dim indices (`sift_f1_rollup_read`).
-///
-/// # Safety
-/// All slices must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_map_dims(
     rdims: *const c_int,
@@ -272,7 +208,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_map_dims(
     kdim_out: *mut c_int,
     pdim_out: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (nr, nk, np) = (
             nrdims.max(0) as usize,
@@ -289,18 +224,11 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_rollup_map_dims(
         let Some((kd, pd)) = mapped else {
             return false;
         };
-
         opt_slice_mut(kdim_out, nk).copy_from_slice(&kd);
         opt_slice_mut(pdim_out, np).copy_from_slice(&pd);
-
         true
     }
 }
-
-/// Expands `SiftSrcPresence` keys/bitmap in chunks of `chunk_max`, invoking `flush_cb`.
-///
-/// # Safety
-/// `keys[..nkeys]`, `words[..nwords*8]`, and `flush_cb` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_eng_presence_chunks(
     keys: *const i64,
@@ -312,7 +240,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_presence_chunks(
     flush_cb: Option<unsafe extern "C" fn(*mut c_void, *const i64, u32)>,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ks, ws) = (
             opt_slice(keys, nkeys as usize),
@@ -325,9 +252,6 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_presence_chunks(
         }
     }
 }
-
-/// Applies B-tree strategy `strat` with `x` to `[lo, hi]` with overflow protection (`rc_bind`).
-///
 pub(crate) fn sift_rs_eng_range_narrow_int(strat: c_int, x: i64, lo_io: &mut i64, hi_io: &mut i64) {
     let mut b = IntRangeBound {
         lo: *lo_io,
@@ -337,11 +261,6 @@ pub(crate) fn sift_rs_eng_range_narrow_int(strat: c_int, x: i64, lo_io: &mut i64
     *lo_io = b.lo;
     *hi_io = b.hi;
 }
-
-/// Checks whether secondary dict-count clause is implied by primary (`dc_bind`).
-///
-/// # Safety
-/// `d_val[..d_len]` and `o_val[..o_len]` must be readable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_eng_dc_implies(
     d_leaf: c_int,
@@ -353,7 +272,6 @@ pub(crate) unsafe fn sift_rs_eng_dc_implies(
     o_val: *const u8,
     o_len: u32,
 ) -> bool {
-    // SAFETY: byte slices are valid.
     let (dv, ov) = unsafe {
         (
             opt_slice(d_val, d_len as usize),

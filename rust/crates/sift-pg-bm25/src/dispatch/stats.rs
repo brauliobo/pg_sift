@@ -1,11 +1,6 @@
-//! Thread-local BM25 testing stat counters (migrated from C globals in
-//! `bm25_host.c`, `bm25_host_spool.c`, `bm25_host_eval.c`, `bm25_step.c`).
-
 use core::ffi::c_int;
 #[cfg(feature = "testing")]
 use std::cell::RefCell;
-
-/// Snapshot of BM25 dictionary, posting, prefix, and rank testing counters.
 #[cfg(feature = "testing")]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25ReadStats {
@@ -48,8 +43,6 @@ pub(crate) struct Bm25ReadStats {
     pub bmw_unit_skips: u64,
     pub bmw_kid_skips: u64,
 }
-
-/// Snapshot of BM25 merge-work testing counters (`bm25_step.c:sift_merge_work`).
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25MergeWorkStats {
@@ -65,7 +58,6 @@ pub(crate) struct Bm25MergeWorkStats {
     pub max_inputs: i64,
     pub workspace: i64,
 }
-
 #[cfg(feature = "testing")]
 #[derive(Copy, Clone, Debug, Default)]
 struct StatsStore {
@@ -74,12 +66,10 @@ struct StatsStore {
     #[cfg(feature = "host-pg")]
     merge: Bm25MergeWorkStats,
 }
-
 #[cfg(feature = "testing")]
 thread_local! {
     static STATS: RefCell<StatsStore> = RefCell::new(StatsStore::default());
 }
-
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 pub(crate) fn snapshot_read_stats(reset: bool) -> Bm25ReadStats {
     STATS.with(|s| {
@@ -91,7 +81,6 @@ pub(crate) fn snapshot_read_stats(reset: bool) -> Bm25ReadStats {
         out
     })
 }
-
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 pub(crate) fn snapshot_merge_work(reset: bool) -> Bm25MergeWorkStats {
     STATS.with(|s| {
@@ -103,12 +92,10 @@ pub(crate) fn snapshot_merge_work(reset: bool) -> Bm25MergeWorkStats {
         out
     })
 }
-
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 pub(crate) fn update_merge_work(f: impl FnOnce(&mut Bm25MergeWorkStats)) {
     STATS.with(|s| f(&mut s.borrow_mut().merge));
 }
-
 #[inline]
 pub(crate) fn pg_dict_stat(kind: c_int, val: u64) {
     #[cfg(feature = "testing")]
@@ -125,7 +112,6 @@ pub(crate) fn pg_dict_stat(kind: c_int, val: u64) {
     #[cfg(not(feature = "testing"))]
     let _ = (kind, val);
 }
-
 #[inline]
 pub(crate) fn pg_post_stat(kind: c_int, val: u64) {
     #[cfg(feature = "testing")]
@@ -154,7 +140,6 @@ pub(crate) fn pg_post_stat(kind: c_int, val: u64) {
     #[cfg(not(feature = "testing"))]
     let _ = (kind, val);
 }
-
 #[inline]
 pub(crate) fn pg_post_stats_push() {
     #[cfg(feature = "testing")]
@@ -163,7 +148,6 @@ pub(crate) fn pg_post_stats_push() {
         st.saved_post = st.cur;
     });
 }
-
 #[inline]
 pub(crate) fn pg_post_stats_pop() {
     #[cfg(feature = "testing")]
@@ -189,7 +173,6 @@ pub(crate) fn pg_post_stats_pop() {
         st.cur.rank_streams = sv.rank_streams;
     });
 }
-
 #[inline]
 pub(crate) unsafe extern "C" fn pos_on_ckpt_bytes(n: u64) {
     #[cfg(feature = "testing")]
@@ -197,7 +180,6 @@ pub(crate) unsafe extern "C" fn pos_on_ckpt_bytes(n: u64) {
     #[cfg(not(feature = "testing"))]
     let _ = n;
 }
-
 #[inline]
 pub(crate) fn seg_note_stream_docs(ndocs: u32) {
     #[cfg(feature = "testing")]
@@ -205,7 +187,6 @@ pub(crate) fn seg_note_stream_docs(ndocs: u32) {
     #[cfg(not(feature = "testing"))]
     let _ = ndocs;
 }
-
 #[inline]
 pub(crate) fn eval_prefix_stat(kind: c_int, val: u64) {
     #[cfg(feature = "testing")]
@@ -223,7 +204,6 @@ pub(crate) fn eval_prefix_stat(kind: c_int, val: u64) {
     #[cfg(not(feature = "testing"))]
     let _ = (kind, val);
 }
-
 #[inline]
 pub(crate) fn eval_tail_stat(kind: c_int) {
     #[cfg(feature = "testing")]
@@ -239,7 +219,6 @@ pub(crate) fn eval_tail_stat(kind: c_int) {
     #[cfg(not(feature = "testing"))]
     let _ = kind;
 }
-
 #[inline]
 pub(crate) fn rank_stat_inc(kind: c_int, delta: u64) {
     #[cfg(feature = "testing")]
@@ -264,7 +243,6 @@ pub(crate) fn rank_stat_inc(kind: c_int, delta: u64) {
     #[cfg(not(feature = "testing"))]
     let _ = (kind, delta);
 }
-
 #[inline]
 pub(crate) fn rank_note_stream() {
     #[cfg(feature = "testing")]

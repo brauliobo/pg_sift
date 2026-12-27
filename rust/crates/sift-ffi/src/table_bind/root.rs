@@ -1,5 +1,4 @@
 use sift_pg_table::host::RootHost;
-
 pub(super) static TABLE: RootHost = RootHost {
     #[cfg(feature = "host-pg")]
     locate_checked_packed_res: crate::f2::storage::root::scan::locate::locate_checked_packed_res,
@@ -76,53 +75,37 @@ pub(super) static TABLE: RootHost = RootHost {
     #[cfg(feature = "host-pg")]
     sift_plan_cache_get: crate::f2::storage::root::cache::sift_plan_cache_get,
     #[cfg(feature = "host-pg")]
-    sift_skip_open: |rel, part| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::storage::root::trampolines::sift_skip_open(rel, part).cast() }
+    sift_skip_open: |rel, part| unsafe {
+        crate::f2::storage::root::trampolines::sift_skip_open(rel, part).cast()
     },
     #[cfg(feature = "host-pg")]
-    sift_skip_probe: |rel, part, r, q, g, no_nulls| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::root::trampolines::sift_skip_probe(
-                rel,
-                part,
-                r.cast(),
-                q.cast(),
-                g,
-                no_nulls,
-            )
-        }
+    sift_skip_probe: |rel, part, r, q, g, no_nulls| unsafe {
+        crate::f2::storage::root::trampolines::sift_skip_probe(
+            rel,
+            part,
+            r.cast(),
+            q.cast(),
+            g,
+            no_nulls,
+        )
     },
     #[cfg(feature = "host-pg")]
-    sift_skip_query: |r, def, p, dict, ps| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::root::trampolines::sift_skip_query(
-                r.cast(),
-                def,
-                p,
-                dict.cast(),
-                ps,
-            )
+    sift_skip_query: |r, def, p, dict, ps| unsafe {
+        crate::f2::storage::root::trampolines::sift_skip_query(r.cast(), def, p, dict.cast(), ps)
             .cast()
-        }
     },
     #[cfg(feature = "host-pg")]
-    sift_tid_hash_probe: |rel, part, dir, nrows, tid, probe, match_fn, arg| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::root::trampolines::sift_tid_hash_probe(
-                rel,
-                part,
-                dir,
-                nrows,
-                tid,
-                probe.cast(),
-                match_fn,
-                arg,
-            )
-        }
+    sift_tid_hash_probe: |rel, part, dir, nrows, tid, probe, match_fn, arg| unsafe {
+        crate::f2::storage::root::trampolines::sift_tid_hash_probe(
+            rel,
+            part,
+            dir,
+            nrows,
+            tid,
+            probe.cast(),
+            match_fn,
+            arg,
+        )
     },
     #[cfg(feature = "host-pg")]
     tid_scan_open_res: crate::f2::storage::root::scan::locate_ops::tid_scan_open_res,

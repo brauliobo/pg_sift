@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/cube.c`.
-//!
-//! Scope cube accumulators (`SiftScopeCubeAcc`), month tables
-//! (`SiftScopeMonthTable`), UTC calendar math, exact merge & subtraction.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::cube::abi::{
     SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSET_CAP, SIFT_SCOPE_DSETS_CAP,
     SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SLA_SKIP,
@@ -18,6 +6,7 @@ use crate::f2::cube::abi::{
     SiftScopeMonthEntryC, SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeRowsC,
     SiftScopeShapeC, SiftScopeSubLossC,
 };
+use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
 use crate::f2::cube::dim::{
     dim_limit_of, sdim_sub_checked, sift_idix_search, sift_scube_drop_dim_bins,
     sift_scube_shape_dim_note, sift_sdim_group_for, sift_sdim_merge, sift_sdim_overflow,
@@ -32,22 +21,22 @@ use crate::f2::cube::extrema::{
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
 use crate::host::sift_dset_filter_cube_row;
-
-use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
 use sift_abi::calendar::DAYS_1970_TO_2000;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SMONTH_SORTED_MAX: u32 = 16;
-
 #[inline]
 pub(crate) const fn floor_div(a: i64, b: i64) -> i64 {
-    let q = a / b;
-    let r = a % b;
+    let (q, r) = (a / b, a % b);
     if r != 0 && ((a < 0) != (b < 0)) {
         q - 1
     } else {
         q
     }
 }
-
 const fn civil_from_days(mut z: i64) -> (i64, i32) {
     z += 719_468;
     let era = floor_div(z, 146_097);
@@ -59,7 +48,6 @@ const fn civil_from_days(mut z: i64) -> (i64, i32) {
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
     (y, m)
 }
-
 const fn days_from_civil(mut y: i64, m: i32) -> i64 {
     if m <= 2 {
         y -= 1;
@@ -71,17 +59,14 @@ const fn days_from_civil(mut y: i64, m: i32) -> i64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
 }
-
 #[inline]
 pub(crate) const fn scope_month_of(ts: i64) -> i32 {
     let (y, m) = civil_from_days(floor_div(ts, SIFT_AGG_USECS_PER_DAY) + DAYS_1970_TO_2000);
     ((y - 2000) * 12 + ((m - 1) as i64)) as i32
 }
-
 pub fn sift_scope_month_of(ts: i64) -> i32 {
     scope_month_of(ts)
 }
-
 pub fn sift_scope_month_first(month_id: i32) -> i64 {
     let mid = i64::from(month_id);
     let y = 2000 + floor_div(mid, 12);
@@ -91,11 +76,9 @@ pub fn sift_scope_month_first(month_id: i32) -> i64 {
     }
     (days_from_civil(y, m) - DAYS_1970_TO_2000) * SIFT_AGG_USECS_PER_DAY
 }
-
 pub(crate) fn sift_scope_monthmap_tz_safe(zoned: bool, tz_is_utc: bool) -> bool {
     !zoned || tz_is_utc
 }
-
 pub(crate) fn shape_equal_ref(a: &SiftScopeShapeC, b: &SiftScopeShapeC) -> bool {
     if a.nmeas != b.nmeas
         || a.ndims != b.ndims
@@ -117,13 +100,11 @@ pub(crate) fn shape_equal_ref(a: &SiftScopeShapeC, b: &SiftScopeShapeC) -> bool 
     }
     true
 }
-
 pub fn sift_scope_shape_compatible(a: &SiftScopeShapeC, b: &SiftScopeShapeC) -> bool {
     let (ar, br) = (&*a, &*b);
     let n = ar.nmeas.min(br.nmeas);
     let mask = mm_low_bits(u32::from(n));
-    let mut x = *ar;
-    let mut y = *br;
+    let (mut x, mut y) = (*ar, *br);
     x.nmeas = n;
     y.nmeas = n;
     x.float_meas = mm_and(x.float_meas, mask);
@@ -132,15 +113,12 @@ pub fn sift_scope_shape_compatible(a: &SiftScopeShapeC, b: &SiftScopeShapeC) -> 
     y.bin_meas = mm_and(y.bin_meas, mask);
     shape_equal_ref(&x, &y)
 }
-
 #[inline]
 fn ndim_all(a: &SiftScopeCubeAccC) -> u32 {
     u32::from(a.shape.ndims) + u32::from(a.shape.nrollups)
 }
-
 #[inline]
 fn dim_at_ptr(a: *mut SiftScopeCubeAccC, i: u32) -> *mut SiftScopeDimC {
-    // SAFETY: `a` is valid and `i < ndims + nrollups`.
     unsafe {
         let ndims = u32::from((*a).shape.ndims);
         if i < ndims {
@@ -150,7 +128,6 @@ fn dim_at_ptr(a: *mut SiftScopeCubeAccC, i: u32) -> *mut SiftScopeDimC {
         }
     }
 }
-
 #[inline]
 fn comp_dim(a: &SiftScopeCubeAccC, i: u32, j: u32) -> u32 {
     let ndims = u32::from(a.shape.ndims);
@@ -160,99 +137,90 @@ fn comp_dim(a: &SiftScopeCubeAccC, i: u32, j: u32) -> u32 {
         u32::from(a.shape.rollup[(i - ndims) as usize].dim[j as usize])
     }
 }
-
-/// # Safety
-/// `a` must be valid.
 pub(crate) unsafe fn sift_scube_sort(a: *const SiftScopeCubeAccC) {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &*a };
-    let sh = &ar.shape as *const SiftScopeShapeC;
-    for i in 0..ndim_all(ar) {
-        // SAFETY: sorts dim `i` in place.
-        unsafe { sift_sdim_sort(sh, dim_at_ptr(a.cast_mut(), i)) };
+    unsafe {
+        let ar = &*a;
+        let sh = &ar.shape as *const SiftScopeShapeC;
+        for i in 0..ndim_all(ar) {
+            sift_sdim_sort(sh, dim_at_ptr(a.cast_mut(), i));
+        }
     }
 }
-
-/// # Safety
-/// `d` must be valid.
 pub unsafe fn sift_dim_limit(d: *const SiftScopeDimC) -> u32 {
-    // SAFETY: `d` is valid.
     dim_limit_of(unsafe { &*d })
 }
-
-/// # Safety
-/// `a` and `d` must be valid.
 pub unsafe fn sift_dim_size(a: *mut SiftScopeCubeAccC, d: *mut SiftScopeDimC, ngroups: u32) {
-    // SAFETY: `a` and `d` are valid.
-    let (ar, dr) = unsafe { (&*a, &mut *d) };
-    let bytes = (ngroups as usize) * rec_size(&ar.shape, u32::from(dr.nk));
-    // SAFETY: allocates zeroed groups array.
-    dr.groups = unsafe { palloc(bytes, true) }.cast::<c_char>();
-    dr.cap = ngroups;
-    dr.ngroups = ngroups;
+    unsafe {
+        let (ar, dr) = (&*a, &mut *d);
+        let bytes = (ngroups as usize) * rec_size(&ar.shape, u32::from(dr.nk));
+        dr.groups = palloc(bytes, true).cast::<c_char>();
+        dr.cap = ngroups;
+        dr.ngroups = ngroups;
+    }
 }
-
 unsafe fn init_group(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
-    let nrollups = usize::from(shape.nrollups);
-    if u32::from(shape.nmeas) > SIFT_SCOPE_MEAS_CAP
-        || usize::from(shape.ndims) > SIFT_SCOPE_DIMS_CAP
-        || nrollups > SIFT_SCOPE_ROLLUPS_CAP
-        || usize::from(shape.ndsets) > SIFT_SCOPE_DSETS_CAP
-    {
-        return Err(SiftError::invariant("scope cube shape out of range"));
-    }
-    let rollups = &shape.rollup[..nrollups];
-    for rollup in rollups {
-        let nd = usize::from(rollup.nd);
-        if !(1..=SIFT_SCOPE_RDIMS_CAP).contains(&nd) {
-            return Err(SiftError::invariant(
-                "scope cube: invalid rollup dimension count",
-            ));
-        }
-        if rollup.dim[..nd]
-            .iter()
-            .any(|&dim| u16::from(dim) >= shape.ndims)
+    unsafe {
+        let nrollups = usize::from(shape.nrollups);
+        if u32::from(shape.nmeas) > SIFT_SCOPE_MEAS_CAP
+            || usize::from(shape.ndims) > SIFT_SCOPE_DIMS_CAP
+            || nrollups > SIFT_SCOPE_ROLLUPS_CAP
+            || usize::from(shape.ndsets) > SIFT_SCOPE_DSETS_CAP
         {
-            return Err(SiftError::invariant(
-                "scope cube: a rollup of a dim that is not there",
-            ));
+            return Err(SiftError::invariant("scope cube shape out of range"));
         }
+        let rollups = &shape.rollup[..nrollups];
+        for rollup in rollups {
+            let nd = usize::from(rollup.nd);
+            if !(1..=SIFT_SCOPE_RDIMS_CAP).contains(&nd) {
+                return Err(SiftError::invariant(
+                    "scope cube: invalid rollup dimension count",
+                ));
+            }
+            if rollup.dim[..nd]
+                .iter()
+                .any(|&dim| u16::from(dim) >= shape.ndims)
+            {
+                return Err(SiftError::invariant(
+                    "scope cube: a rollup of a dim that is not there",
+                ));
+            }
+        }
+        ptr::write_bytes(a, 0, 1);
+        let cube = &mut *a;
+        cube.shape = shape;
+        cube.null_leaves = mm_low_bits(u32::from(shape.nmeas));
+        for dim in &mut cube.dim[..usize::from(shape.ndims)] {
+            dim.nk = 1;
+        }
+        for (dest, src) in cube.rollup.iter_mut().zip(rollups) {
+            dest.nk = src.nd;
+        }
+        Ok(())
     }
-    unsafe { ptr::write_bytes(a, 0, 1) };
-    let cube = unsafe { &mut *a };
-    cube.shape = shape;
-    cube.null_leaves = mm_low_bits(u32::from(shape.nmeas));
-    for dim in &mut cube.dim[..usize::from(shape.ndims)] {
-        dim.nk = 1;
-    }
-    for (dest, src) in cube.rollup.iter_mut().zip(rollups) {
-        dest.nk = src.nd;
-    }
-    Ok(())
 }
-
 unsafe fn init_view(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     leaf: *mut SiftScopeLeafAggC,
 ) -> Result<(), SiftError> {
-    unsafe { init_group(a, shape) }?;
-    let cube = unsafe { &mut *a };
-    cube.null_leaves = SiftMeasMaskC::default();
-    cube.leaf = leaf;
-    let count = usize::from(shape.nmeas);
-    if count > 0 {
-        unsafe { ptr::write_bytes(leaf, 0, count) };
-        for (m, value) in unsafe { slice::from_raw_parts_mut(leaf, count) }
-            .iter_mut()
-            .enumerate()
-        {
-            value.zflags = leaf_flags(&shape, m as u32);
+    unsafe {
+        init_group(a, shape)?;
+        let cube = &mut *a;
+        cube.null_leaves = SiftMeasMaskC::default();
+        cube.leaf = leaf;
+        let count = usize::from(shape.nmeas);
+        if count > 0 {
+            ptr::write_bytes(leaf, 0, count);
+            for (m, value) in slice::from_raw_parts_mut(leaf, count)
+                .iter_mut()
+                .enumerate()
+            {
+                value.zflags = leaf_flags(&shape, m as u32);
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
 pub(crate) unsafe fn init_cube(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
@@ -260,16 +228,12 @@ pub(crate) unsafe fn init_cube(
     let bytes = usize::from(shape.nmeas) * size_of::<SiftScopeLeafAggC>();
     unsafe { init_view(a, shape, palloc(bytes, false).cast()) }
 }
-
 unsafe fn init_status(result: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
     match result {
         Ok(()) => SiftStatus::Ok,
         Err(e) => unsafe { crate::guard::write_error(err, &e) },
     }
 }
-
-/// # Safety
-/// `a` must be writable.
 pub unsafe fn sift_rs_f2a_scube_init_group(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
@@ -277,9 +241,6 @@ pub unsafe fn sift_rs_f2a_scube_init_group(
 ) -> SiftStatus {
     unsafe { init_status(init_group(a, shape), err) }
 }
-
-/// # Safety
-/// `a` and the `shape.nmeas` elements of `leaf` must be writable.
 pub unsafe fn sift_rs_f2a_scube_view(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
@@ -288,9 +249,6 @@ pub unsafe fn sift_rs_f2a_scube_view(
 ) -> SiftStatus {
     unsafe { init_status(init_view(a, shape, leaf), err) }
 }
-
-/// # Safety
-/// `a` must be writable in an active PG memory context.
 pub unsafe fn sift_rs_f2a_scube_init(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
@@ -298,15 +256,12 @@ pub unsafe fn sift_rs_f2a_scube_init(
 ) -> SiftStatus {
     unsafe { init_status(init_cube(a, shape), err) }
 }
-
 pub(crate) use self::{
     sift_rs_f2a_scube_init as scube_init_inner,
     sift_rs_f2a_scube_init_group as scube_init_group_inner,
     sift_rs_f2a_scube_view as scube_view_inner,
 };
-
 fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let add = mm_and(a.null_leaves, need);
         if !mm_any(add) {
@@ -321,7 +276,6 @@ fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) {
             let mu = m as u32;
             if mm_test(add, mu) {
                 to -= 1;
-
                 *a.leaf.add(to as usize) = SiftScopeLeafAggC {
                     zflags: leaf_flags(&a.shape, mu),
                     nnull: a.row_count,
@@ -337,14 +291,12 @@ fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) {
         a.null_leaves = mm_andnot(a.null_leaves, add);
     }
 }
-
 fn row_leaves(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32) {
     let mut need = SiftMeasMaskC::default();
     for m in 0..u32::from(a.shape.nmeas) {
         let mi = m as usize;
         let is_null_1 = !r.meas[mi].is_null()
             && !r.meas_null[mi].is_null()
-            // SAFETY: `row < r.n`.
             && unsafe { *r.meas_null[mi].add(row as usize) } == 1;
         if !is_null_1 {
             mm_set(&mut need, m);
@@ -352,11 +304,7 @@ fn row_leaves(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32) {
     }
     grow_leaves(a, need);
 }
-
-/// # Safety
-/// `dst` and `src` must be valid pointers.
 pub unsafe fn sift_scube_fold_leaves(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dr, sr) = (&mut *dst, &*src);
         if !mm_any(sr.null_leaves) && !mm_any(dr.null_leaves) {
@@ -387,17 +335,12 @@ pub unsafe fn sift_scube_fold_leaves(dst: *mut SiftScopeCubeAccC, src: *const Si
         }
     }
 }
-
 #[repr(transparent)]
 struct SyncCube(SiftScopeCubeAccC);
-// SAFETY: read-only static empty cube returned by `sift_scube_none()`.
 unsafe impl Sync for SyncCube {}
-
 #[repr(transparent)]
 struct SyncLeaves([SiftScopeLeafAggC; SIFT_SCOPE_MEAS_CAP as usize]);
-// SAFETY: zero-initialized read-only static leaf array for `sift_scube_none()`.
 unsafe impl Sync for SyncLeaves {}
-
 const ZERO_LEAF: SiftScopeLeafAggC = SiftScopeLeafAggC {
     sum: crate::f2::cube::abi::SiftCI128A8 { lo: 0, hi: 0 },
     sumsq: crate::f2::cube::abi::SiftCI128A8 { lo: 0, hi: 0 },
@@ -412,7 +355,6 @@ const ZERO_LEAF: SiftScopeLeafAggC = SiftScopeLeafAggC {
     max2_pack: 0,
     zflags: 0,
 };
-
 const ZERO_DIM: SiftScopeDimC = SiftScopeDimC {
     ngroups: 0,
     cap: 0,
@@ -423,7 +365,6 @@ const ZERO_DIM: SiftScopeDimC = SiftScopeDimC {
     ht_cap: 0,
     groups: ptr::null_mut(),
 };
-
 static NONE_LEAVES: SyncLeaves = SyncLeaves([ZERO_LEAF; SIFT_SCOPE_MEAS_CAP as usize]);
 static NONE_CUBE: SyncCube = SyncCube(SiftScopeCubeAccC {
     shape: SiftScopeShapeC {
@@ -452,15 +393,10 @@ static NONE_CUBE: SyncCube = SyncCube(SiftScopeCubeAccC {
     rollup: [ZERO_DIM; SIFT_SCOPE_ROLLUPS_CAP],
     dset: [ptr::null_mut(); SIFT_SCOPE_DSETS_CAP],
 });
-
 pub(crate) fn sift_scube_none() -> *const SiftScopeCubeAccC {
     &NONE_CUBE.0
 }
-
-/// # Safety
-/// `a` must be valid.
 pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         let ndall = ndim_all(ar) as usize;
@@ -477,8 +413,7 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
             d.ht_cap = 0;
             *slot = d;
         }
-        let sets = ar.dset;
-        let shape = ar.shape;
+        let (sets, shape) = (ar.dset, ar.shape);
         let mut eb = SiftErrBuf::zeroed();
         if mm_any(ar.null_leaves) || ar.leaf.is_null() {
             if !ar.leaf.is_null() {
@@ -506,11 +441,7 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
         }
     }
 }
-
-/// # Safety
-/// `a` must be valid.
 pub(crate) unsafe fn sift_scube_free_tables(a: *mut SiftScopeCubeAccC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         for i in 0..ndim_all(ar) {
@@ -528,26 +459,18 @@ pub(crate) unsafe fn sift_scube_free_tables(a: *mut SiftScopeCubeAccC) {
         ar.dset = [ptr::null_mut(); SIFT_SCOPE_DSETS_CAP];
     }
 }
-
-/// # Safety
-/// `a` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scube_free(a: *mut SiftScopeCubeAccC) {
-    // SAFETY: releases tables and leaf array.
     unsafe {
         sift_scube_free_tables(a);
         pfree((*a).leaf);
         (*a).leaf = ptr::null_mut();
     }
 }
-
 pub mod ops;
 pub(crate) mod sub_month;
-
-pub use ops::*;
-pub use sub_month::*;
-
-pub(crate) use ops::{scube_add_row_inner, scube_group_merge_inner, scube_merge_inner};
-pub(crate) use sub_month::{scube_group_sub_inner, smonth_get_inner};
-
 use ops::scube_align;
+pub use ops::*;
+pub(crate) use ops::{scube_add_row_inner, scube_group_merge_inner, scube_merge_inner};
+pub use sub_month::*;
+pub(crate) use sub_month::{scube_group_sub_inner, smonth_get_inner};

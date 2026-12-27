@@ -1,10 +1,14 @@
-//! Thin C-ABI FFI adapter for overlay rowset SoA management, slab/DV cache
-//! column transfers, and member-route probing (`over.c`, `over_delta.c`, `route.c`).
-
+use crate::c::sift_host_realloc;
+use crate::f2::consts::{SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART};
+use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
+use crate::guard::{err_from_uninit, opt_slice, opt_slice_mut};
+use crate::scope::store::caches::CSiftScopeSpan;
+use crate::scope::store::state::alloc_copy_host;
+use crate::scope::store::{host_out, host_palloc, host_pfree};
+use crate::shared::{SiftMeasMaskC, SiftScopeNeedMaskC, SiftScopeShapeC};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_plan::SpanBounds;
 use sift_f2_scope_store::over_exec::{
@@ -13,23 +17,7 @@ use sift_f2_scope_store::over_exec::{
     span_meets_entry_bounds,
 };
 use sift_host::SiftError;
-
-use crate::c::sift_host_realloc;
-use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
-use crate::guard::{err_from_uninit, opt_slice, opt_slice_mut};
-use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::host_out;
-use crate::scope::store::host_palloc;
-use crate::scope::store::host_pfree;
-use crate::scope::store::state::alloc_copy_host;
-use crate::shared::SiftMeasMaskC;
-use crate::shared::SiftScopeNeedMaskC;
-use crate::shared::SiftScopeShapeC;
-
-use crate::f2::consts::{SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART};
 const SIFT_SCOPE_TOPK_EXTRA: usize = 3;
-
-/// Exact C ABI layout of `SiftSlabExact` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftSlabExact {
@@ -38,8 +26,6 @@ pub struct CSiftSlabExact {
     pub pad0: u32,
     pub map: SiftMeasMaskC,
 }
-
-/// Exact C ABI layout of `SiftDvDeltaEntry`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDvDeltaEntry {
@@ -57,8 +43,6 @@ pub struct CSiftDvDeltaEntry {
     pub meas: [*mut i64; SIFT_SCOPE_MEAS_CAP as usize],
     pub meas_null: [*mut u8; SIFT_SCOPE_MEAS_CAP as usize],
 }
-
-/// Exact C ABI layout of `SiftSlabCacheEntry`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSlabCacheEntry {
@@ -75,8 +59,6 @@ pub struct CSiftSlabCacheEntry {
     pub ring: [*mut i64; SIFT_SCOPE_TOPK_EXTRA],
     pub ring_null: [*mut u8; SIFT_SCOPE_TOPK_EXTRA],
 }
-
-/// Exact C ABI layout of `struct SiftF2ScopeRowSet`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2ScopeRowSet {
@@ -118,18 +100,16 @@ pub struct CSiftF2ScopeRowSet {
     pub pad4: u32,
     pub only_keys: *mut c_void,
 }
-
 unsafe fn host_repalloc(p: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: guarded PG `repalloc` inside `SIFT_HOST_TRY`.
-    let next = unsafe { sift_host_realloc(p, ptr::null_mut(), bytes.max(1), eb.as_mut_ptr()) };
-    if next.is_null() {
-        // SAFETY: `sift_host_realloc` initialized the written prefixes of `eb` (or left lengths 0).
-        return Err(unsafe { err_from_uninit(SiftStatus::ErrOom, &eb) });
+    unsafe {
+        let mut eb = SiftErrBuf::uninit_header();
+        let next = sift_host_realloc(p, ptr::null_mut(), bytes.max(1), eb.as_mut_ptr());
+        if next.is_null() {
+            return Err(err_from_uninit(SiftStatus::ErrOom, &eb));
+        }
+        Ok(next)
     }
-    Ok(next)
 }
-
 fn regrow_col<T>(slot: &mut *mut T, cap: usize) -> Result<(), SiftError> {
     let bytes = cap
         .checked_mul(size_of::<T>())
@@ -137,13 +117,11 @@ fn regrow_col<T>(slot: &mut *mut T, cap: usize) -> Result<(), SiftError> {
     let next = if slot.is_null() {
         host_palloc(bytes, false)?
     } else {
-        // SAFETY: `*slot` was allocated in the current PG memory context.
         unsafe { host_repalloc((*slot).cast(), bytes)? }
     };
     *slot = next.cast::<T>();
     Ok(())
 }
-
 fn grow_rowset_inner(
     a: &mut CSiftF2ScopeRowSet,
     extra: u32,
@@ -188,11 +166,6 @@ fn grow_rowset_inner(
     a.cap = new_cap_u32;
     Ok(())
 }
-
-/// Grows all active columns of `SiftF2ScopeRowSet` to hold at least `a->n + extra` rows.
-///
-/// # Safety
-/// `a` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_rowset_room(
     a: *mut CSiftF2ScopeRowSet,
     extra: u32,
@@ -201,7 +174,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_room(
     ndims: u16,
     nmeas: u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `a` is a valid mutable pointer to `SiftF2ScopeRowSet`.
     let rs = unsafe { &mut *a };
     grow_rowset_inner(
         rs,
@@ -212,13 +184,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_room(
         usize::from(nmeas),
     )
 }
-
-/// Appends one or a batch of decoded granule rows from `r` into `a`.
-/// When `rows_arr` is non-null, appends `n` rows (`i = 0..n`, raw row = `rows_arr[i]`);
-/// when `rows_arr` is null, appends a single row at source index `single_i` with raw row `single_row`.
-///
-/// # Safety
-/// `a` must have room for all appended rows; `r` and `rows_arr` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
     a: *mut CSiftF2ScopeRowSet,
@@ -231,7 +196,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
     ndims: u16,
     nmeas: u16,
 ) {
-    // SAFETY: caller guarantees `a` has room and `r`/`rows_arr` are valid.
     unsafe {
         let rs = &mut *a;
         let src_r = &*r;
@@ -281,12 +245,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
         }
     }
 }
-
-/// Permutes all active columns of `a` by member order, computes `run_first`/`nruns`,
-/// shrinks allocations to exact size `n`, and fills `a->rows`.
-///
-/// # Safety
-/// `a` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
     a: *mut CSiftF2ScopeRowSet,
     nrings: u32,
@@ -294,7 +252,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
     nmeas: u16,
     dset_filter_meas_p1: u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `a` is a valid mutable `SiftF2ScopeRowSet` allocated in PG context.
     unsafe {
         let rs = &mut *a;
         let n = rs.n as usize;
@@ -303,7 +260,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
         let nm = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
         let members = opt_slice(rs.member, n);
         let perm = rowset_sort_perm(members);
-
         let mut cols: Vec<(*mut *mut u8, usize)> = Vec::with_capacity(64);
         cols.push(((&mut rs.member as *mut *mut i64).cast(), size_of::<i64>()));
         cols.push(((&mut rs.src as *mut *mut u32).cast(), size_of::<u32>()));
@@ -351,7 +307,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
         opt_slice_mut(rf_ptr, rf.len()).copy_from_slice(&rf);
         rs.run_first = rf_ptr;
         rs.nruns = rf.len().saturating_sub(1) as u32;
-
         let shrink_n = n.max(1);
         for &(ptr_slot, width) in &cols {
             let p = host_repalloc((*ptr_slot).cast(), shrink_n * width)?;
@@ -374,11 +329,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
         Ok(())
     }
 }
-
-/// Copies a cached added-part entry `c` into rowset `a` (`sift_f2s_added_part_cached`).
-///
-/// # Safety
-/// `a`, `c` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
     a: *mut CSiftF2ScopeRowSet,
@@ -389,7 +339,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
     ndims: u16,
     nmeas: u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `a` and `c` are valid pointers.
     unsafe {
         let rs = &mut *a;
         let ce = &*c;
@@ -470,21 +419,14 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
         Ok(())
     }
 }
-
-/// Builds a `SiftSlabCacheEntry` slice view over `a[at..a->n]` (`sift_f2s_cache_added_part`).
-///
-/// # Safety
-/// `a` and `out` must be valid pointers; `at <= a->n`.
 pub(crate) unsafe fn sift_rs_f2b_rowset_to_cache_entry(
     a: *const CSiftF2ScopeRowSet,
     at: u32,
     nrings: u8,
     out: *mut CSiftSlabCacheEntry,
 ) {
-    // SAFETY: `a` and `out` are valid pointers; all non-null columns cover `a->n`.
     unsafe {
-        let rs = &*a;
-        let off = at as usize;
+        let (rs, off) = (&*a, at as usize);
         ptr::write_bytes(out, 0, 1);
         let v = &mut *out;
         v.columns.nrows = rs.n - at;
@@ -525,18 +467,12 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_to_cache_entry(
         }
     }
 }
-
 pub type SlabOwnsAnyFn = unsafe extern "C" fn(
     arg: *mut c_void,
     member: i64,
     owns_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
-/// Appends span- and key-filtered rows from cached slab `c` into rowset `a` (`append_cached_slab`).
-///
-/// # Safety
-/// `a`, `c` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
     a: *mut CSiftF2ScopeRowSet,
@@ -551,7 +487,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
     ndims: u16,
     nmeas: u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `a` and `c` are valid pointers; `owns_cb` is SIFT_HOST_TRY-guarded.
     unsafe {
         let rs = &mut *a;
         let ce = &*c;
@@ -577,7 +512,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
         let nm_c = usize::from(ce.columns.nmeas);
         let check_keys = !rs.only_keys.is_null();
         let mut eb = SiftErrBuf::uninit_header();
-
         for i in 0..(ce.columns.nrows as usize) {
             if !sb.all && ce.columns.has_time {
                 let tn = *ce.columns.time_null.add(i);
@@ -591,7 +525,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
                 let mut owned = false;
                 let st = cb(owns_arg, mem, &mut owned, eb.as_mut_ptr());
                 if st != SiftStatus::Ok {
-                    // SAFETY: `cb` returned a non-Ok status and populated initialized prefixes in `eb`.
                     return Err(err_from_uninit(st, &eb));
                 }
                 if !owned {
@@ -632,11 +565,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
         Ok(())
     }
 }
-
-/// Allocates all columnar buffers for `SiftSlabCacheEntry` (`cache_slab_entry`).
-///
-/// # Safety
-/// `val` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_slab_entry_alloc(
     val: *mut CSiftSlabCacheEntry,
     cap: u32,
@@ -649,7 +577,6 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_alloc(
         return Ok(());
     }
     let n = cap as usize;
-    // SAFETY: `val` is a valid mutable `SiftSlabCacheEntry`.
     let v = unsafe { &mut *val };
     v.columns.member = host_palloc(n * size_of::<i64>(), false)?.cast();
     v.tid = host_palloc(n * size_of::<u64>(), false)?.cast();
@@ -671,18 +598,12 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_alloc(
     }
     Ok(())
 }
-
-/// Frees all columnar buffers allocated by `sift_rs_f2b_slab_entry_alloc`.
-///
-/// # Safety
-/// `val` must point to a valid `SiftSlabCacheEntry`.
 pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(
     val: *mut CSiftSlabCacheEntry,
     nrings: u32,
     ndims: u16,
     nbase: u16,
 ) {
-    // SAFETY: frees PG-allocated buffers owned by `val`.
     unsafe {
         let v = &*val;
         let maybe_free = |p: *mut c_void| {
@@ -714,11 +635,6 @@ pub(crate) unsafe fn sift_rs_f2b_slab_entry_free(
         }
     }
 }
-
-/// Allocates columnar buffers for `SiftDvDeltaEntry` (`build_part_dv_entry`).
-///
-/// # Safety
-/// `out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_dv_entry_alloc(
     out: *mut CSiftDvDeltaEntry,
     total: u32,
@@ -729,7 +645,6 @@ pub(crate) unsafe fn sift_rs_f2b_dv_entry_alloc(
         return Ok(());
     }
     let n = total as usize;
-    // SAFETY: `out` is a valid mutable `SiftDvDeltaEntry`.
     let e = unsafe { &mut *out };
     if retain_selection {
         e.selected = host_palloc(n * size_of::<u64>(), false)?.cast();
@@ -753,12 +668,6 @@ pub(crate) unsafe fn sift_rs_f2b_dv_entry_alloc(
     }
     Ok(())
 }
-
-/// Matches wanted TIDs against `rb_tids`, writing matched row indices into `at_out`.
-/// Returns `true` if all TIDs matched, or `false` with `*missing_tid_out` set.
-///
-/// # Safety
-/// All non-null pointers must be valid for their declared lengths.
 pub(crate) unsafe fn sift_rs_f2b_match_slab_tids(
     want_tids: *const u64,
     nwant: u32,
@@ -767,7 +676,6 @@ pub(crate) unsafe fn sift_rs_f2b_match_slab_tids(
     at_out: *mut u32,
     missing_tid_out: &mut u64,
 ) -> bool {
-    // SAFETY: caller provides valid slices.
     let (want, rb, out) = unsafe {
         (
             opt_slice(want_tids, nwant as usize),
@@ -786,8 +694,6 @@ pub(crate) unsafe fn sift_rs_f2b_match_slab_tids(
         }
     }
 }
-
-/// Checks whether a manifest partition entry's time bounds overlap `span` (`entry_meets_span`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) extern "C" fn sift_rs_f2b_entry_meets_span(
     span: CSiftScopeSpan,
@@ -827,7 +733,6 @@ pub(crate) extern "C" fn sift_rs_f2b_entry_meets_span(
         cd_flags,
     )
 }
-
 pub type RouteEditedOwnsFn = unsafe extern "C" fn(
     ctx: *mut c_void,
     member: i64,
@@ -836,7 +741,6 @@ pub type RouteEditedOwnsFn = unsafe extern "C" fn(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 pub type RouteCkptLookupFn = unsafe extern "C" fn(
     ctx: *mut c_void,
     member: i64,
@@ -845,11 +749,6 @@ pub type RouteCkptLookupFn = unsafe extern "C" fn(
     got_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
-/// Executes the inner member-probing loop of `probe_members_with_meta` (`route.c`) in safe Rust.
-///
-/// # Safety
-/// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
     keys: *const i64,
@@ -863,7 +762,6 @@ pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
     ckpt_cb: RouteCkptLookupFn,
     keep_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ks, ch, ms, keep) = (
             opt_slice(keys, nkeys as usize),
@@ -899,12 +797,6 @@ pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
         Ok(())
     }
 }
-
-/// Filters non-null IN-list values, sorts and deduplicates them, and allocates
-/// the result in the current PG memory context (`member_list_router` in `route.c`).
-///
-/// # Safety
-/// `vals` and `nulls` cover `n` entries; `out_ptr`, `out_n`, must be valid.
 pub(crate) unsafe fn sift_rs_f2b_route_collect_members(
     vals: *const i64,
     nulls: *const bool,
@@ -912,7 +804,6 @@ pub(crate) unsafe fn sift_rs_f2b_route_collect_members(
     out_ptr: &mut *mut i64,
     out_n: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid input slices.
     let (vs, nls) = unsafe { (opt_slice(vals, n as usize), opt_slice(nulls, n as usize)) };
     let uniq = collect_unique_sorted_nonnull_i64(vs, nls);
     let ptr = alloc_copy_host(&uniq)?;

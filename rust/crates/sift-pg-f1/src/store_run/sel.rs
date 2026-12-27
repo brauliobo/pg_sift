@@ -1,16 +1,3 @@
-//! Live C-ABI cutover for `src/col/f1/src_sel.c`.
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
-use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
-
 use crate::abi::ws::{
     SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD, SIFT_COLL_CODE,
     SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD, SiftColLaneInfoC,
@@ -21,15 +8,20 @@ use crate::abi::ws::{
     sift_rs_col_sel_all, sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible,
     sift_rs_cwbuf_invalidate_plans,
 };
-use crate::common::err_from_buf;
-use crate::common::pg_alloc_aligned as pg_alloc;
+use crate::common::host_out;
+use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
 use crate::table::col::dict::SiftColDictC;
-
+use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
+use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
 const SEL_SPARSE: u64 = 8;
-
-/// Direct C-ABI export of `sift_src_vtype_size[]` (`src/col/f1/ffi.h`).
 #[unsafe(no_mangle)]
 pub static sift_src_vtype_size: [usize; 4] = [
     size_of::<i32>(),
@@ -37,14 +29,11 @@ pub static sift_src_vtype_size: [usize; 4] = [
     size_of::<f64>(),
     size_of::<u32>(),
 ];
-
 const VTYPE_LANE: [c_int; 4] = [SIFT_COLL_I32, SIFT_COLL_I64, SIFT_COLL_F64, SIFT_COLL_CODE];
-
 #[inline]
 fn src_nan_leaf(l: &SiftSrcLeafC) -> bool {
     l.typid == NUMERICOID && l.kind == SCL_SCALAR
 }
-
 #[inline]
 fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
     if d.off.is_null() {
@@ -73,34 +62,27 @@ fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
         }
     }
 }
-
 unsafe fn nan_values(l: &SiftSrcLeafC, data: *mut c_void, isnull: *mut u8, vec: &SiftSrcVecC) {
-    if vec.ovf.is_null() || !src_nan_leaf(l) {
-        return;
-    }
-    let n = vec.n as usize;
-    let i64_data = data as *mut i64;
-    let mut w = 0usize;
-    while w * 64 < n {
-        // SAFETY: `vec.ovf` has at least `n.div_ceil(64)` words.
-        let mut b = unsafe { *vec.ovf.add(w) };
-        while b != 0 {
-            let tz = b.trailing_zeros() as usize;
-            let i = w * 64 + tz;
-            // SAFETY: `i < n` and `data`/`isnull` hold `n` elements.
-            unsafe {
+    unsafe {
+        if vec.ovf.is_null() || !src_nan_leaf(l) {
+            return;
+        }
+        let (n, i64_data, mut w) = (vec.n as usize, data as *mut i64, 0usize);
+        while w * 64 < n {
+            let mut b = *vec.ovf.add(w);
+            while b != 0 {
+                let tz = b.trailing_zeros() as usize;
+                let i = w * 64 + tz;
                 *i64_data.add(i) = i64::MAX;
                 *isnull.add(i) = 0;
+                b &= b - 1;
             }
-            b &= b - 1;
+            w += 1;
         }
-        w += 1;
     }
 }
-
 fn overflow_error(heapoid: u32) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_cwbuf_invalidate_plans` wraps invalidation in `SIFT_HOST_TRY`.
     let st = unsafe { sift_rs_cwbuf_invalidate_plans(heapoid, &mut eb) };
     if !st.is_ok() {
         return err_from_buf(st, &eb);
@@ -110,31 +92,18 @@ fn overflow_error(heapoid: u32) -> SiftError {
         "The plan was made before the value was written: run the statement again, it is planned afresh. Or set sift.enable_agg to off for this query.",
     )
 }
-
-/// Direct infallible C-ABI export of `sift_srcsel_init`.
-///
-/// # Safety
-/// `a` must be a valid writable pointer to `SiftSrcSel`.
 pub unsafe fn sift_srcsel_init(a: *mut SiftSrcSelC, mcxt: *mut HostMemCtx, heapoid: u32) {
-    // SAFETY: `a` is valid writable memory for `SiftSrcSelC`.
     unsafe {
         ptr::write_bytes(a, 0, 1);
         (*a).mcxt = mcxt;
         (*a).heapoid = heapoid;
     }
 }
-
-/// Direct infallible C-ABI export of `sift_srcsel_rows_left`.
-///
-/// # Safety
-/// `bits` must be valid for `(nrow + 63) / 64` `u64` words.
 pub unsafe fn sift_srcsel_rows_left(bits: *const u64, nrow: u32) -> bool {
     let nw = (nrow as usize).div_ceil(64);
     unsafe { opt_slice(bits, nw) }.iter().any(|&word| word != 0)
 }
-
 fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let need = a.sel.count + (SIFT_COL_IDXPAD as u32);
         if a.idxcap < need {
@@ -146,13 +115,11 @@ fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 pub(crate) unsafe fn srcsel_unit_impl(
     a: &mut SiftSrcSelC,
     cu: *const SiftColUnitC,
     nrow: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut a.sel))?;
         a.nrow = a.sel.n;
@@ -171,60 +138,50 @@ pub(crate) unsafe fn srcsel_unit_impl(
         Ok(true)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_unit(
     a: *mut SiftSrcSelC,
     cu: *const SiftColUnitC,
     nrow: *mut u32,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let r = unsafe { srcsel_unit_impl(&mut *a, cu, nrow)? };
-    // SAFETY: `out` is a valid output pointer.
-    unsafe { *out = r };
-    Ok(())
+    unsafe {
+        let r = srcsel_unit_impl(&mut *a, cu, nrow)?;
+        *out = r;
+        Ok(())
+    }
 }
-
 pub(crate) unsafe fn srcsel_read_impl(
     a: &SiftSrcSelC,
     cu: *const SiftColUnitC,
     col: c_int,
     vec: *mut SiftColVecC,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = if a.compact {
-        // SAFETY: `a.idx` holds `a.sel.count` ordinals.
-        unsafe { sift_rs_col_read_idx(cu, col, a.idx, a.sel.count, vec, &mut eb) }
-    } else {
-        // SAFETY: `cu`, `vec` are valid.
-        unsafe { sift_rs_col_read(cu, col, ptr::null(), vec, &mut eb) }
-    };
-    if !st.is_ok() {
-        return Err(err_from_buf(st, &eb));
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = if a.compact {
+            sift_rs_col_read_idx(cu, col, a.idx, a.sel.count, vec, &mut eb)
+        } else {
+            sift_rs_col_read(cu, col, ptr::null(), vec, &mut eb)
+        };
+        if !st.is_ok() {
+            return Err(err_from_buf(st, &eb));
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_read(
     a: *mut SiftSrcSelC,
     cu: *const SiftColUnitC,
     col: c_int,
     vec: *mut SiftColVecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { srcsel_read_impl(&*a, cu, col, vec) }
 }
-
 pub(crate) unsafe fn srcsel_live_impl(
     a: &SiftSrcSelC,
     cu: *const SiftColUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.compact {
             let count = a.sel.count as usize;
@@ -251,18 +208,13 @@ pub(crate) unsafe fn srcsel_live_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_live(
     a: *mut SiftSrcSelC,
     cu: *const SiftColUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { srcsel_live_impl(&*a, cu, bits) }
 }
-
 unsafe fn srcsel_stored<F>(
     a: &SiftSrcSelC,
     src: *mut crate::abi::src::SiftColSourceC,
@@ -273,7 +225,6 @@ unsafe fn srcsel_stored<F>(
 where
     F: FnMut(*const SiftColUnitC, &mut SiftColSelC) -> Result<(), SiftError>,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut vs = SiftColSelC {
             n: 0,
@@ -314,35 +265,28 @@ where
         Ok(())
     }
 }
-
 pub(crate) unsafe fn srcsel_vet_needed_impl(cu: *const SiftColUnitC) -> Result<bool, SiftError> {
-    // SAFETY: `cu`, `av` are valid.
     let av = host_out(false, |output, err| unsafe {
         sift_rs_col_unit_allvisible(cu, output, err)
     })?;
     Ok(!av)
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_srcsel_vet_needed(
     cu: *const SiftColUnitC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let r = unsafe { srcsel_vet_needed_impl(cu)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = r };
-    Ok(())
+    unsafe {
+        let r = srcsel_vet_needed_impl(cu)?;
+        *out = r;
+        Ok(())
+    }
 }
-
 pub(crate) unsafe fn srcsel_vet_impl(
     a: &SiftSrcSelC,
     src: *mut crate::abi::src::SiftColSourceC,
     cu: *const SiftColUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if srcsel_vet_needed_impl(cu)? {
             srcsel_stored(a, src, cu, bits, |u, vs| {
@@ -352,35 +296,27 @@ pub(crate) unsafe fn srcsel_vet_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_vet(
     a: *mut SiftSrcSelC,
     src: *mut crate::abi::src::SiftColSourceC,
     cu: *const SiftColUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { srcsel_vet_impl(&*a, src, cu, bits) }
 }
-
 pub(crate) unsafe fn srcsel_leaf_buf_impl(
     cxt: *mut HostMemCtx,
     b: &mut SiftSrcLeafBufC,
     n: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let need = n + SIFT_SRC_PAD;
         if b.cap >= need {
             return Ok(());
         }
-
         pg_free(b.data);
         pg_free(b.isnull);
         pg_free(b.ovf);
-
         b.cap = need.max(4096);
         b.data = pg_alloc(cxt, b.cap * 8, 8, false)?;
         b.isnull = pg_alloc(cxt, b.cap, 8, false)?.cast();
@@ -388,18 +324,13 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_leaf_buf(
     cxt: *mut HostMemCtx,
     b: *mut SiftSrcLeafBufC,
     n: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { srcsel_leaf_buf_impl(cxt, &mut *b, n) }
 }
-
 pub(crate) unsafe fn srcsel_fill_impl(
     a: &SiftSrcSelC,
     l: &SiftSrcLeafC,
@@ -408,7 +339,6 @@ pub(crate) unsafe fn srcsel_fill_impl(
     dict: *mut SiftSrcDictC,
     vec: &mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = v.n as usize;
         vec.ovf = ptr::null();
@@ -469,9 +399,6 @@ pub(crate) unsafe fn srcsel_fill_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_fill(
     a: *mut SiftSrcSelC,
     l: *const SiftSrcLeafC,
@@ -480,19 +407,14 @@ pub(crate) unsafe fn sift_rs_srcsel_fill(
     dict: *mut SiftSrcDictC,
     vec: *mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { srcsel_fill_impl(&*a, &*l, &*v, &*buf, dict, &mut *vec) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_ords(
     a: *const SiftSrcSelC,
     rows: *const u32,
     n: c_int,
     out: *mut *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a_ref = &*a;
         let count = n.max(0) as usize;
@@ -515,7 +437,6 @@ pub(crate) unsafe fn sift_rs_srcsel_ords(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn srcsel_read_lane_impl(
     a: &SiftSrcSelC,
     cu: *const SiftColUnitC,
@@ -525,7 +446,6 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
     dict: *mut SiftSrcDictC,
     vec: &mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = SiftColLaneInfoC {
             n: 0,
@@ -542,7 +462,6 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
                 gctx: ptr::null(),
             },
         };
-
         sift_pg_base::host_result!(sift_rs_col_read_lane(
             cu,
             col,
@@ -585,9 +504,6 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_read_lane(
     a: *mut SiftSrcSelC,
     cu: *const SiftColUnitC,
@@ -597,10 +513,8 @@ pub(crate) unsafe fn sift_rs_srcsel_read_lane(
     dict: *mut SiftSrcDictC,
     vec: *mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { srcsel_read_lane_impl(&*a, cu, col, &*l, &*buf, dict, &mut *vec) }
 }
-
 #[inline]
 const fn stored_tag(typid: u32) -> u8 {
     if typid == BOOLOID {
@@ -611,7 +525,6 @@ const fn stored_tag(typid: u32) -> u8 {
         SIFT_COLTAG_NUMBER
     }
 }
-
 pub(crate) unsafe fn srcsel_filter_types_impl(
     a: &SiftSrcSelC,
     cs: *mut crate::abi::src::SiftColSourceC,
@@ -625,7 +538,6 @@ pub(crate) unsafe fn srcsel_filter_types_impl(
     let mask = (types & SIFT_SRC_JT_ALL) << 1;
     let deftag = stored_tag(typid);
     let mut known = true;
-    // SAFETY: `a`, `cs`, `cu`, `bits` are valid.
     unsafe {
         srcsel_stored(a, cs, cu, bits, |u, vs| {
             sift_pg_base::host_result!(col_filter_types_try(
@@ -635,9 +547,6 @@ pub(crate) unsafe fn srcsel_filter_types_impl(
     }
     Ok(known)
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_filter_types(
     a: *mut SiftSrcSelC,
     cs: *mut crate::abi::src::SiftColSourceC,
@@ -649,9 +558,9 @@ pub(crate) unsafe fn sift_rs_srcsel_filter_types(
     bits: *mut u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let known = unsafe { srcsel_filter_types_impl(&*a, cs, cu, col, typid, astext, types, bits)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = known };
-    Ok(())
+    unsafe {
+        let known = srcsel_filter_types_impl(&*a, cs, cu, col, typid, astext, types, bits)?;
+        *out = known;
+        Ok(())
+    }
 }

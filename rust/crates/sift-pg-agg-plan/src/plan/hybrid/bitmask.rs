@@ -1,23 +1,15 @@
-//! Live Rust engine for hybrid bitmask processing, visibility batch grouping,
-//! atomic DSM stats, and string/qual classification.
-
+use crate::plan::s1::host::s1_exec_6;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering};
-
+use core::{ptr, slice};
+pub use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_planner::hybrid_scan::{
     HybridStringVerdict, SIFT_OFFMASK_WORDS, hybrid_array_output_type, hybrid_ascii_lower,
     hybrid_classify_string_lit, hybrid_has_non_ascii, hybrid_has_upper_or_high,
     hybrid_match_page_next, hybrid_point_type, hybrid_table_output_type, hybrid_type_usable,
 };
-
-use crate::plan::s1::host::s1_exec_6;
-pub use sift_abi::ffi::CItemPointerData;
-
-pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftMatchKeys {
@@ -25,7 +17,6 @@ pub struct CSiftMatchKeys {
     pub pm: CSiftPageMatch,
     pub word: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CHybridRow {
@@ -34,7 +25,6 @@ pub struct CHybridRow {
     pub value_at: usize,
     pub need_heap: bool,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CHybridParHdr {
@@ -52,7 +42,6 @@ pub struct CHybridParHdr {
     pub heap_vet_rows: AtomicU64,
     pub workers_ran: AtomicU64,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CHybridParTotals {
     pub chunks: u64,
@@ -63,12 +52,9 @@ pub struct CHybridParTotals {
     pub heap_vet_rows: u64,
     pub workers_ran: u64,
 }
-
-/// Direct C export for `sift_hybrid_point_type`.
 pub extern "C" fn sift_hybrid_point_type(typid: u32) -> bool {
     hybrid_point_type(typid)
 }
-
 #[inline]
 pub const fn sift_hybrid_tid_of_core(key: u64) -> CItemPointerData {
     let blk = (key >> 16) as u32;
@@ -79,18 +65,12 @@ pub const fn sift_hybrid_tid_of_core(key: u64) -> CItemPointerData {
         ip_posid: off,
     }
 }
-
-/// Direct C export for `sift_match_page_next` (called by `src/agg/inset/util_host.c`).
-///
-/// # Safety
-/// `pm`, `word`, and `key` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_match_page_next(
     pm: *mut CSiftPageMatch,
     word: *mut c_int,
     key: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pm_ref, w_ref) = (&mut *pm, &mut *word);
         if let Some(k) = hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, w_ref) {
@@ -101,7 +81,6 @@ pub unsafe extern "C" fn sift_match_page_next(
         }
     }
 }
-
 fn iter_next_page(it: *mut c_void, pm: &mut CSiftPageMatch) -> Result<bool, SiftError> {
     Ok(s1_exec_6(
         50,
@@ -118,17 +97,11 @@ fn iter_next_page(it: *mut c_void, pm: &mut CSiftPageMatch) -> Result<bool, Sift
     )?[0]
         != 0)
 }
-
-/// Advances unscored `SiftMatchKeys` iterator by one TID.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn match_keys_next_impl(
     mk: *mut CSiftMatchKeys,
     key: *mut u64,
     score: *mut f32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *score = 0.0;
         let mk_ref = &mut *mk;
@@ -146,29 +119,21 @@ pub unsafe fn match_keys_next_impl(
         }
     }
 }
-
-/// Advances unscored `SiftMatchKeys` iterator by one whole page.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn match_pages_next_impl(
     mk: *mut CSiftMatchKeys,
     blk: *mut u32,
     offmask: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `mk` is valid.
-    let mk_ref = unsafe { &mut *mk };
-    if !iter_next_page(mk_ref.it, &mut mk_ref.pm)? {
-        return Ok(false);
-    }
-    // SAFETY: output pointers are writable for `SIFT_OFFMASK_WORDS` u64s.
     unsafe {
+        let mk_ref = &mut *mk;
+        if !iter_next_page(mk_ref.it, &mut mk_ref.pm)? {
+            return Ok(false);
+        }
         *blk = mk_ref.pm.blk;
         ptr::copy_nonoverlapping(mk_ref.pm.offmask.as_ptr(), offmask, SIFT_OFFMASK_WORDS);
+        Ok(true)
     }
-    Ok(true)
 }
-
 pub fn hybrid_usable_output_core(
     is_table: bool,
     typid: u32,
@@ -183,11 +148,6 @@ pub fn hybrid_usable_output_core(
     }
     hybrid_type_usable(typid) || hybrid_array_output_type(typid)
 }
-
-/// Filters `live` bitmap of a hybrid batch against PG visibility map and per-page heap visibility.
-///
-/// # Safety
-/// `tid` and `live` must be valid for `n` rows.
 pub unsafe fn hybrid_visible_batch_impl(
     vis: u64,
     tid: *const u64,
@@ -201,15 +161,12 @@ pub unsafe fn hybrid_visible_batch_impl(
         return Ok(());
     }
     let nwords = n_u.div_ceil(64);
-    // SAFETY: caller guarantees `tid` has `n_u` elements and `live` has `nwords` words.
-    // SAFETY: caller guarantees `live` is writable for `nwords` words.
     let (tids, live_s) = unsafe {
         (
             slice::from_raw_parts(tid, n_u),
             slice::from_raw_parts_mut(live, nwords),
         )
     };
-
     let mut blocks: Vec<u32> = Vec::with_capacity(n_u);
     let mut rows: Vec<usize> = Vec::with_capacity(n_u);
     for (i, &t) in tids.iter().enumerate() {
@@ -297,11 +254,7 @@ pub unsafe fn hybrid_visible_batch_impl(
     }
     Ok(())
 }
-
-/// # Safety
-/// `hdr` must be a valid aligned `CHybridParHdr *`.
 pub unsafe fn hybrid_par_hdr_init_core(hdr: *mut CHybridParHdr) {
-    // SAFETY: `hdr` is valid.
     let h = unsafe { &*hdr };
     h.chunks.store(0, Ordering::Relaxed);
     h.bridge_tids.store(0, Ordering::Relaxed);
@@ -311,9 +264,6 @@ pub unsafe fn hybrid_par_hdr_init_core(hdr: *mut CHybridParHdr) {
     h.heap_vet_rows.store(0, Ordering::Relaxed);
     h.workers_ran.store(0, Ordering::Relaxed);
 }
-
-/// # Safety
-/// `hdr` must be a valid aligned `CHybridParHdr *`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn hybrid_par_hdr_publish_core(
     hdr: *mut CHybridParHdr,
@@ -325,7 +275,6 @@ pub unsafe fn hybrid_par_hdr_publish_core(
     heap_vet_rows: u64,
     is_worker: bool,
 ) {
-    // SAFETY: `hdr` is valid.
     let h = unsafe { &*hdr };
     h.chunks.fetch_add(chunks, Ordering::Relaxed);
     h.bridge_tids.fetch_add(bridge_tids, Ordering::Relaxed);
@@ -337,11 +286,7 @@ pub unsafe fn hybrid_par_hdr_publish_core(
         h.workers_ran.fetch_add(1, Ordering::Relaxed);
     }
 }
-
-/// # Safety
-/// `hdr` and `out` must be valid.
 pub unsafe fn hybrid_par_hdr_totals_core(hdr: *const CHybridParHdr, out: &mut CHybridParTotals) {
-    // SAFETY: `hdr` is valid.
     let h = unsafe { &*hdr };
     let totals = CHybridParTotals {
         chunks: h.chunks.load(Ordering::Relaxed),
@@ -354,11 +299,6 @@ pub unsafe fn hybrid_par_hdr_totals_core(hdr: *const CHybridParHdr, out: &mut CH
     };
     *out = totals;
 }
-
-/// Evaluates case-folded string literal for `SHQ_IEQ` / `SHQ_IPREFIX`.
-///
-/// # Safety
-/// `src` readable for `len` bytes; `dst` writable for `len.max(1)` bytes; outputs writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn hybrid_eval_string_core(
     is_ieq: bool,
@@ -370,7 +310,6 @@ pub unsafe fn hybrid_eval_string_core(
     col_op_out: &mut u32,
     nvals_out: &mut c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = len as usize;
         let src_s = if n == 0 || src.is_null() {
@@ -412,16 +351,10 @@ pub unsafe fn hybrid_eval_string_core(
         }
     }
 }
-
-/// Checks an `SHQ_IIN` array element: returns 0 = keep, 1 = to_heap (non-ASCII), 2 = skip (uppercase).
-///
-/// # Safety
-/// `s` must be readable for `len` bytes.
 pub unsafe fn hybrid_iin_elem_class_core(s: *const c_char, len: u32) -> c_int {
     let bytes = if len == 0 || s.is_null() {
         &[]
     } else {
-        // SAFETY: caller guarantees `s` is valid for `len` bytes.
         unsafe { slice::from_raw_parts(s.cast::<u8>(), len as usize) }
     };
     if hybrid_has_non_ascii(bytes) {

@@ -1,54 +1,29 @@
-//! Live C-ABI cutover for `src/core/sql/{api,maintain,parts,space}.c` (deleted).
-//!
-//! Handles unified SQL API relation opening, access-method resolution,
-//! TupleDesc validation, half-up hundredths percent/ratio formatting,
-//! `sift.index_format`, `sift.parts`, `sift.space`, and `sift.maintain`.
-
-pub(crate) use crate::crt::host::sql::sift_sql_host_api_close;
-pub(crate) use crate::crt::host::sql::sift_sql_host_api_open;
-pub(crate) use crate::crt::host::sql::sift_sql_host_derived_maintain;
-pub(crate) use crate::crt::host::sql::sift_sql_host_get_am_name;
-pub(crate) use crate::crt::host::sql::sift_sql_host_inspect_long_words;
-pub(crate) use crate::crt::host::sql::sift_sql_host_inspect_maintain;
-pub(crate) use crate::crt::host::sql::sift_sql_host_inspect_space;
-pub(crate) use crate::crt::host::sql::sift_sql_host_maintain_f2_probe;
-pub(crate) use crate::crt::host::sql::sift_sql_host_maintain_fg_pace_enter;
-pub(crate) use crate::crt::host::sql::sift_sql_host_maintain_fg_pace_leave;
-pub(crate) use crate::crt::host::sql::sift_sql_host_maintain_fg_pace_pay;
-pub(crate) use crate::crt::host::sql::sift_sql_host_note_maintain_obs;
-pub(crate) use crate::crt::host::sql::sift_sql_host_now_and_wal;
-pub(crate) use crate::crt::host::sql::sift_sql_host_parts_run;
-pub(crate) use crate::crt::host::sql::sift_sql_host_prevent_ro_or_recovery;
-pub(crate) use crate::crt::host::sql::sift_sql_host_raise_bm25_no_parts;
-pub(crate) use crate::crt::host::sql::sift_sql_host_recovery_in_progress;
-pub(crate) use crate::crt::host::sql::sift_sql_host_rel_am;
-pub(crate) use crate::crt::host::sql::sift_sql_host_rel_nblocks;
-pub(crate) use crate::crt::host::sql::sift_sql_host_relid_is_derived;
-pub(crate) use crate::crt::host::sql::sift_sql_host_resolve_format;
-pub(crate) use crate::crt::host::sql::sift_sql_host_shrink_block_name;
-pub(crate) use crate::crt::host::sql::sift_sql_host_text_datum;
-use crate::try_status;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
 pub use crate::abi::consts::{
     ACCESS_SHARE_LOCK, SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_KNOWN, SIFT_FMT_OTHER,
     SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE,
     SIFT_MSTEP_MORE,
 };
+pub use crate::abi::consts::{
+    MAX_BLOCK_NUMBER, SIFT_API_COL, SIFT_API_PROJ, SIFT_API_SCOPE, SIFT_API_TABLE,
+};
+pub use crate::abi::consts_shared::{
+    SIFT_API_BM25, SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ, SIFT_SHRINK_OPEN,
+};
+pub(crate) use crate::crt::host::sql::{
+    sift_sql_host_api_close, sift_sql_host_api_open, sift_sql_host_derived_maintain,
+    sift_sql_host_get_am_name, sift_sql_host_inspect_long_words, sift_sql_host_inspect_maintain,
+    sift_sql_host_inspect_space, sift_sql_host_maintain_f2_probe,
+    sift_sql_host_maintain_fg_pace_enter, sift_sql_host_maintain_fg_pace_leave,
+    sift_sql_host_maintain_fg_pace_pay, sift_sql_host_note_maintain_obs, sift_sql_host_now_and_wal,
+    sift_sql_host_parts_run, sift_sql_host_prevent_ro_or_recovery,
+    sift_sql_host_raise_bm25_no_parts, sift_sql_host_recovery_in_progress, sift_sql_host_rel_am,
+    sift_sql_host_rel_nblocks, sift_sql_host_relid_is_derived, sift_sql_host_resolve_format,
+    sift_sql_host_shrink_block_name, sift_sql_host_text_datum,
+};
+use crate::try_status;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-pub use crate::abi::consts::SIFT_API_COL;
-pub use crate::abi::consts::SIFT_API_PROJ;
-pub use crate::abi::consts::SIFT_API_SCOPE;
-pub use crate::abi::consts::SIFT_API_TABLE;
-pub use crate::abi::consts_shared::SIFT_API_BM25;
-
-pub use crate::abi::consts::MAX_BLOCK_NUMBER;
-pub use crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ;
-pub use crate::abi::consts_shared::SIFT_COL_FORMAT_MIN_READ;
-pub use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
-
 pub const SPC_AM: usize = 0;
 pub const SPC_RELATION_BLOCKS: usize = 1;
 pub const SPC_HIGH_WATER: usize = 2;
@@ -68,7 +43,6 @@ pub const SPC_SHRINK_BLOCKED_BY: usize = 15;
 pub const SPC_VBLOCKS_LEFT: usize = 16;
 pub const SPC_TAIL_BLOCKS: usize = 17;
 pub const SPC_NCOLS: usize = 18;
-
 static AM_NAMES: [&[u8]; 6] = [
     b"sift\0",
     b"sift_col\0",
@@ -77,10 +51,8 @@ static AM_NAMES: [&[u8]; 6] = [
     b"sift_preagg\0",
     b"sift_scope\0",
 ];
-
 pub use crate::crt::meta_peek::CMetaPeek;
 pub use sift_pg_f2_storage::manifest::rt::inspect::CMaintainResult;
-
 /// Exact C-ABI mirror of `SiftApiRel` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -90,7 +62,6 @@ pub struct CApiRel {
     pub peek: CMetaPeek,
     pub inspect: *const c_void,
 }
-
 impl Default for CApiRel {
     fn default() -> Self {
         Self {
@@ -101,33 +72,22 @@ impl Default for CApiRel {
         }
     }
 }
-
 pub use sift_pg_base::abi::engine::CApiSpace;
-
 #[inline]
 fn zero_maintain_result() -> CMaintainResult {
-    // SAFETY: `CMaintainResult` is a plain `#[repr(C)]` POD struct.
     unsafe { core::mem::zeroed() }
 }
-
 #[inline]
 pub const fn api_am_is_derived(am: u32) -> bool {
     am >= SIFT_API_PROJ && am <= SIFT_API_SCOPE
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_api_am_name(am: u32) -> *const c_char {
     let idx = (am as usize).min(AM_NAMES.len() - 1);
     AM_NAMES[idx].as_ptr() as *const c_char
 }
-
-/// Resolves a PostgreSQL `pg_am` OID to `SiftApiAm`.
-///
-/// # Safety
-/// `am_out` must point to a writable `u32`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_api_am_by_oid(amoid: u32, am_out: *mut u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if amoid == 0 || am_out.is_null() {
             return false;
@@ -146,26 +106,16 @@ pub unsafe extern "C" fn sift_api_am_by_oid(amoid: u32, am_out: *mut u32) -> boo
         false
     }
 }
-
-/// Resolves the `SiftApiAm` of an already-open `Relation`.
-///
-/// # Safety
-/// `rel` and `am_out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_api_am_of(rel: *mut HostRel, am_out: *mut u32) -> bool {
-    if rel.is_null() {
-        return false;
+    unsafe {
+        if rel.is_null() {
+            return false;
+        }
+        let amoid = sift_sql_host_rel_am(rel);
+        sift_api_am_by_oid(amoid, am_out)
     }
-    // SAFETY: reads `rel->rd_rel->relam`.
-    let amoid = unsafe { sift_sql_host_rel_am(rel) };
-    // SAFETY: forwarded to `sift_api_am_by_oid`.
-    unsafe { sift_api_am_by_oid(amoid, am_out) }
 }
-
-/// Validates a SQL function's `TupleDesc` column count and OIDs.
-///
-/// # Safety
-/// `actual_types` has `natts` elements; `expected_types` has `ncols` elements.
 pub(crate) unsafe extern "C" fn sift_rs_api_check_desc(
     natts: c_int,
     actual_types: *const u32,
@@ -173,23 +123,22 @@ pub(crate) unsafe extern "C" fn sift_rs_api_check_desc(
     nmin: c_int,
     ncols: c_int,
 ) -> bool {
-    if natts < nmin || natts > ncols {
-        return false;
-    }
-    for (i, &a) in unsafe { sift_pg_base::guard::opt_slice(actual_types, natts as usize) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let b = unsafe { *expected_types.add(i) };
-        if a != b {
+    unsafe {
+        if natts < nmin || natts > ncols {
             return false;
         }
+        for (i, &a) in (sift_pg_base::guard::opt_slice(actual_types, natts as usize))
+            .iter()
+            .enumerate()
+        {
+            let b = *expected_types.add(i);
+            if a != b {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
-
-/// Formats signed hundredths as `"[-]int.frac\0"` into `buf`.
 pub fn format_hundredths(hundredths: i64, buf: &mut [u8]) {
     let neg = hundredths < 0;
     let abs: u64 = if neg {
@@ -197,8 +146,7 @@ pub fn format_hundredths(hundredths: i64, buf: &mut [u8]) {
     } else {
         hundredths as u64
     };
-    let whole = abs / 100;
-    let frac = abs % 100;
+    let (whole, frac) = (abs / 100, abs % 100);
     let s = if neg {
         format!("-{whole}.{frac:02}")
     } else {
@@ -211,11 +159,6 @@ pub fn format_hundredths(hundredths: i64, buf: &mut [u8]) {
         buf[copy_len] = 0;
     }
 }
-
-/// Formats rounded percentage `(part * 10000 + whole/2) / whole` hundredths.
-///
-/// # Safety
-/// `buf` must have `cap` writable bytes; `whole` must be non-zero.
 pub(crate) unsafe extern "C" fn sift_rs_api_percent_str(
     part: u64,
     whole: u64,
@@ -223,15 +166,9 @@ pub(crate) unsafe extern "C" fn sift_rs_api_percent_str(
     cap: usize,
 ) {
     let h = (((part as i128) * 10000 + (whole / 2) as i128) / (whole as i128)) as i64;
-    // SAFETY: caller provides writable `buf[..cap]`.
     let out = unsafe { core::slice::from_raw_parts_mut(buf as *mut u8, cap) };
     format_hundredths(h, out);
 }
-
-/// Formats rounded ratio `(num * 100 + den/2) / den` hundredths.
-///
-/// # Safety
-/// `buf` must have `cap` writable bytes; `den` must be non-zero.
 pub(crate) unsafe extern "C" fn sift_rs_api_ratio_str(
     num: u64,
     den: u64,
@@ -239,11 +176,9 @@ pub(crate) unsafe extern "C" fn sift_rs_api_ratio_str(
     cap: usize,
 ) {
     let h = (((num as i128) * 100 + (den / 2) as i128) / (den as i128)) as i64;
-    // SAFETY: caller provides writable `buf[..cap]`.
     let out = unsafe { core::slice::from_raw_parts_mut(buf as *mut u8, cap) };
     format_hundredths(h, out);
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_char {
     if shrink_blocked == SIFT_SHRINK_OPEN {
@@ -252,37 +187,23 @@ pub extern "C" fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_ch
         sift_sql_host_shrink_block_name(shrink_blocked as c_int)
     }
 }
-
-/// Sets `busy_known` and `busy` on `SiftApiSpace` accounting for recovery mode.
-///
-/// # Safety
-/// `space` must point to a valid writable `SiftApiSpace`.
 pub unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool) {
     if space.is_null() {
         return;
     }
-    // SAFETY: reads `RecoveryInProgress()` and updates `space`.
     unsafe {
         let known = !sift_sql_host_recovery_in_progress();
         (*space).busy_known = known;
         (*space).busy = known && busy;
     }
 }
-
-/// Populates `SiftApiSpace` for an already-open `SiftApiRel`.
-///
-/// # Safety
-/// `r`, `out_space`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_api_space(
     r: *const CApiRel,
     out_space: *mut CApiSpace,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let rel_ref = &*r;
-        let mut sp = CApiSpace::default();
-        let mut nblocks = 0i64;
+        let (rel_ref, mut sp, mut nblocks) = (&*r, CApiSpace::default(), 0i64);
         try_status!(sift_sql_host_rel_nblocks(rel_ref.rel, &mut nblocks, err));
         sp.relation_blocks = nblocks;
         if rel_ref.peek.status == SIFT_FMT_EMPTY {
@@ -299,7 +220,6 @@ pub unsafe extern "C" fn sift_rs_api_space(
         st
     }
 }
-
 pub(crate) extern "C" fn sift_rs_maintain_status_name(step: u32, busy: bool) -> *const c_char {
     let s: &[u8] = if busy && step == SIFT_MSTEP_DONE {
         b"busy\0"
@@ -315,18 +235,12 @@ pub(crate) extern "C" fn sift_rs_maintain_status_name(step: u32, busy: bool) -> 
     };
     s.as_ptr() as *const c_char
 }
-
-/// Computes the 4-column result row of `sift.index_format(rel)`.
-///
-/// # Safety
-/// `values` and `nulls` must hold 4 elements; `err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_index_format(
     relid: u32,
     values: *mut usize,
     nulls: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut r = CApiRel::default();
         try_status!(sift_sql_host_api_open(
@@ -338,8 +252,7 @@ pub(crate) unsafe extern "C" fn sift_rs_index_format(
         let bm25 = r.am == SIFT_API_BM25;
         let empty = r.peek.status == SIFT_FMT_EMPTY;
         let (major, minor) = if empty {
-            let mut maj = 0u16;
-            let mut min = 0u16;
+            let (mut maj, mut min) = (0u16, 0u16);
             let st = sift_sql_host_resolve_format(r.rel, &mut maj, &mut min, err);
             if st != SiftStatus::Ok {
                 sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
@@ -349,9 +262,7 @@ pub(crate) unsafe extern "C" fn sift_rs_index_format(
         } else {
             (r.peek.major, r.peek.minor)
         };
-
-        let mut lw = true;
-        let mut reads_datum = 0usize;
+        let (mut lw, mut reads_datum) = (true, 0usize);
         let st = if bm25 {
             sift_sql_host_inspect_long_words(&r, &mut lw, err)
         } else {
@@ -360,7 +271,6 @@ pub(crate) unsafe extern "C" fn sift_rs_index_format(
         };
         sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
         sift_pg_base::try_status!(st);
-
         *values.add(0) = (major as i32) as usize;
         *values.add(1) = (minor as i32) as usize;
         *values.add(2) = if bm25 { lw as usize } else { 0 };
@@ -369,48 +279,38 @@ pub(crate) unsafe extern "C" fn sift_rs_index_format(
         *nulls.add(1) = false;
         *nulls.add(2) = !bm25;
         *nulls.add(3) = bm25;
-
         SiftStatus::Ok
     }
 }
-
-/// Drives `sift.parts(rel)` via `r.inspect->parts`.
-///
-/// # Safety
-/// `row` and `err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_parts_exec(
     relid: u32,
     row: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = CApiRel::default();
-    // SAFETY: opens relation inside `SIFT_HOST_TRY`.
-    try_status!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
-    if r.am == SIFT_API_BM25 {
-        // SAFETY: raises wrong-object-type error for BM25 inside `SIFT_HOST_TRY`.
-        let est = unsafe { sift_sql_host_raise_bm25_no_parts(r.rel, err) };
-        // SAFETY: closes relation before returning error.
-        unsafe { sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK) };
-        return est;
+    unsafe {
+        let mut r = CApiRel::default();
+        try_status!(sift_sql_host_api_open(
+            relid,
+            ACCESS_SHARE_LOCK,
+            &mut r,
+            err
+        ));
+        if r.am == SIFT_API_BM25 {
+            let est = sift_sql_host_raise_bm25_no_parts(r.rel, err);
+            sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
+            return est;
+        }
+        let st = sift_sql_host_parts_run(&r, row, err);
+        sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
+        st
     }
-    // SAFETY: registers transaction snapshot and calls `r.inspect->parts` inside `SIFT_HOST_TRY`.
-    let st = unsafe { sift_sql_host_parts_run(&r, row, err) };
-    // SAFETY: always closes relation.
-    unsafe { sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK) };
-    st
 }
-
-/// Populates the 18-column result row of `sift.space(rel)`.
-///
-/// # Safety
-/// `values` and `nulls` must hold `SPC_NCOLS` elements; `err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_space_exec(
     relid: u32,
     values: *mut usize,
     nulls: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut r = CApiRel::default();
         try_status!(sift_sql_host_api_open(
@@ -425,7 +325,6 @@ pub(crate) unsafe extern "C" fn sift_rs_space_exec(
             sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
             return st;
         }
-
         let mut am_datum = 0usize;
         let st = sift_sql_host_text_datum(sift_api_am_name(r.am), &mut am_datum, err);
         if st != SiftStatus::Ok {
@@ -440,9 +339,7 @@ pub(crate) unsafe extern "C" fn sift_rs_space_exec(
                 return st;
             }
         }
-
         sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
-
         for i in 0..SPC_NCOLS {
             *values.add(i) = 0;
             *nulls.add(i) = false;
@@ -470,15 +367,9 @@ pub(crate) unsafe extern "C" fn sift_rs_space_exec(
         *nulls.add(SPC_VBLOCKS_LEFT) = !s.has_vblocks;
         *values.add(SPC_VBLOCKS_LEFT) = s.vblocks_left as usize;
         *values.add(SPC_TAIL_BLOCKS) = s.tail_blocks as usize;
-
         SiftStatus::Ok
     }
 }
-
-/// Core FFI entry for `sift_maintain_f2`.
-///
-/// # Safety
-/// All output pointers and `what`/`err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_maintain_f2(
     relid: u32,
     what: *const c_char,
@@ -488,44 +379,36 @@ pub(crate) unsafe extern "C" fn sift_rs_maintain_f2(
     out_handled: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides writable `out_handled`.
-    unsafe { *out_handled = false };
-    let mut can_promote = false;
-    // SAFETY: probes relation ACL, AM, and `ops->maintain_with_promote` inside `SIFT_HOST_TRY`.
-    let st = unsafe { sift_sql_host_maintain_f2_probe(relid, &mut can_promote, err) };
-    if st != SiftStatus::Ok || !can_promote {
-        return st;
-    }
-    // SAFETY: enforces read-only and recovery checks inside `SIFT_HOST_TRY`.
-    try_status!(unsafe { sift_sql_host_prevent_ro_or_recovery(what, err) });
-    let mut r = CApiRel::default();
-    // SAFETY: opens relation inside `SIFT_HOST_TRY`.
-    try_status!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
-    let mut res = zero_maintain_result();
-    // SAFETY: runs `r.inspect->maintain` inside `SIFT_HOST_TRY`.
-    let st = unsafe { sift_sql_host_inspect_maintain(&r, &mut res, force, err) };
-    // SAFETY: always closes relation.
-    unsafe { sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK) };
-    sift_pg_base::try_status!(st);
-    // SAFETY: caller provides valid writable out pointers.
     unsafe {
+        *out_handled = false;
+        let mut can_promote = false;
+        let st = sift_sql_host_maintain_f2_probe(relid, &mut can_promote, err);
+        if st != SiftStatus::Ok || !can_promote {
+            return st;
+        }
+        try_status!(sift_sql_host_prevent_ro_or_recovery(what, err));
+        let mut r = CApiRel::default();
+        try_status!(sift_sql_host_api_open(
+            relid,
+            ACCESS_SHARE_LOCK,
+            &mut r,
+            err
+        ));
+        let mut res = zero_maintain_result();
+        let st = sift_sql_host_inspect_maintain(&r, &mut res, force, err);
+        sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
+        sift_pg_base::try_status!(st);
         *promoted = res.promoted;
         *merged = res.merged;
         *out_handled = true;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
-/// Core FFI entry for `sift.maintain(rel)` execution & WAL/history accounting.
-///
-/// # Safety
-/// `res_out` and `err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_maintain_exec(
     relid: u32,
     res_out: *mut CMaintainResult,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut res = zero_maintain_result();
         let mut fg_paced = false;
@@ -534,7 +417,6 @@ pub(crate) unsafe extern "C" fn sift_rs_maintain_exec(
             &mut fg_paced,
             err
         ));
-
         let mut is_derived = false;
         let mut st = sift_sql_host_relid_is_derived(relid, &mut is_derived, err);
         if st == SiftStatus::Ok {
@@ -544,16 +426,14 @@ pub(crate) unsafe extern "C" fn sift_rs_maintain_exec(
                 let mut r = CApiRel::default();
                 st = sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err);
                 if st == SiftStatus::Ok {
-                    let mut start_ts = 0i64;
-                    let mut wal_before = 0u64;
+                    let (mut start_ts, mut wal_before) = (0i64, 0u64);
                     sift_sql_host_now_and_wal(&mut start_ts, &mut wal_before);
                     if !r.inspect.is_null() {
                         st = sift_sql_host_inspect_maintain(&r, &mut res, false, err);
                     }
                     sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
                     if st == SiftStatus::Ok {
-                        let mut end_ts = 0i64;
-                        let mut wal_after = 0u64;
+                        let (mut end_ts, mut wal_after) = (0i64, 0u64);
                         sift_sql_host_now_and_wal(&mut end_ts, &mut wal_after);
                         let wal_delta = wal_after.saturating_sub(wal_before);
                         let dur_ms = (end_ts.saturating_sub(start_ts) / 1000).max(0) as u64;
@@ -562,7 +442,6 @@ pub(crate) unsafe extern "C" fn sift_rs_maintain_exec(
                         } else {
                             res.step
                         };
-
                         sift_sql_host_note_maintain_obs(
                             relid, start_ts, wal_delta, dur_ms, &res, eff_step,
                         );
@@ -570,7 +449,6 @@ pub(crate) unsafe extern "C" fn sift_rs_maintain_exec(
                 }
             }
         }
-
         if st == SiftStatus::Ok && fg_paced {
             st = sift_sql_host_maintain_fg_pace_pay(err);
         }

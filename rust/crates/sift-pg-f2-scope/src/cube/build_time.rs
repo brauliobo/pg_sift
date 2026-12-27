@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/build_time.c` and
-//! `src/col/f2/cube/build_end_close.c`.
-//!
-//! Spilled month/day time runs for huge keys, streaming time-cell merge and
-//! year/dayblock emission, and build/run/key BufFile close/abort callbacks.
-
-use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_L2_HAS_MONTHS, SIFT_SCOPE_SPILL_BLK, SiftEmitStreamStitchC, SiftKeyRecC,
@@ -39,7 +27,10 @@ use crate::f2::cube::dayblock::{
 };
 use crate::f2::cube::{pfree, set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::c_void;
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TimeCellC {
@@ -51,7 +42,6 @@ pub struct TimeCellC {
     pub excl: bool,
     pub pad: [u8; 2],
 }
-
 struct SbldTimeInfo {
     shape: SiftScopeShapeC,
     budget: usize,
@@ -61,7 +51,6 @@ struct SbldTimeInfo {
     directory: *mut crate::cube::abi::SiftScopePoolC,
     block: *mut crate::cube::abi::SiftScopePoolC,
 }
-
 unsafe fn sbld_time_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldTimeInfo {
     let mut shape = SiftScopeShapeC::default();
     let (mut budget, mut pool_budget) = (0usize, ptr::null_mut());
@@ -71,7 +60,6 @@ unsafe fn sbld_time_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldTimeIn
         ptr::null_mut(),
         ptr::null_mut(),
     );
-    // SAFETY: reads `b->end_work.time` and budget fields.
     unsafe {
         sift_f2a_sbld_time_info(
             b,
@@ -94,13 +82,7 @@ unsafe fn sbld_time_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldTimeIn
         block,
     }
 }
-
-/// Comparator for `SiftScopeSort` over `TimeCellC`.
-///
-/// # Safety
-/// `a` and `b` must point to valid `TimeCellC`.
 pub unsafe extern "C" fn sift_f2a_time_cell_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    // SAFETY: valid pointers.
     let (x, y) = unsafe { (&*a.cast::<TimeCellC>(), &*b.cast::<TimeCellC>()) };
     crate::f2::cube::ord_i32(
         x.excl
@@ -109,7 +91,6 @@ pub unsafe extern "C" fn sift_f2a_time_cell_cmp(a: *const c_void, b: *const c_vo
             .then_with(|| x.off.cmp(&y.off)),
     )
 }
-
 unsafe fn save_time(
     order: *mut c_void,
     cubes: *mut crate::cube::abi::SiftScopePoolC,
@@ -118,7 +99,6 @@ unsafe fn save_time(
     excl: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_build_time(0);
         let (mn, dn) = ((*months).n, (*days).n);
@@ -174,26 +154,18 @@ unsafe fn save_time(
                 break;
             }
         }
-
         pfree(buf.data);
         sift_smonth_free(months);
         sift_sday_free(days);
-
         status
     }
 }
-
-/// FFI entrypoint for `sift_sbld_time_cut`.
-///
-/// # Safety
-/// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_time_cut(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     finish: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let SbldTimeInfo {
             shape: _,
@@ -255,14 +227,12 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
         SiftStatus::Ok
     }
 }
-
 unsafe fn write_cube(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     cube: *const SiftScopeCubeAccC,
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut buf = crate::f2::cube::stringinfo_new(1024);
         let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut buf).cast::<c_void>(), cube, err);
@@ -278,7 +248,6 @@ unsafe fn write_cube(
         SiftStatus::Ok
     }
 }
-
 struct TimeOutput {
     st: SiftEmitStreamStitchC,
     block_wr: [u64; 11],
@@ -288,9 +257,7 @@ struct TimeOutput {
     year: SiftScopeYearEntryC,
     have_year: bool,
 }
-
 unsafe fn end_year(out: &mut TimeOutput, excl: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !out.have_year {
             return SiftStatus::Ok;
@@ -336,7 +303,6 @@ unsafe fn end_year(out: &mut TimeOutput, excl: bool, err: *mut SiftErrBuf) -> Si
         status
     }
 }
-
 unsafe fn end_month(
     out: &mut TimeOutput,
     excl: bool,
@@ -345,7 +311,6 @@ unsafe fn end_month(
     days: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cr, dr) = (&*cube, &*days);
         if cr.row_count > 0 {
@@ -440,7 +405,6 @@ unsafe fn end_month(
         SiftStatus::Ok
     }
 }
-
 unsafe fn merge_time(
     out: &mut TimeOutput,
     shape: SiftScopeShapeC,
@@ -448,7 +412,6 @@ unsafe fn merge_time(
     cubes: &SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_build_time(1);
         if order.len == 0 {
@@ -461,8 +424,7 @@ unsafe fn merge_time(
         };
         let mut pos = 0u64;
         while pos < order.len {
-            let excl = cell.excl;
-            let month = cell.month;
+            let (excl, month) = (cell.excl, cell.month);
             let mut days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
             let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
             sift_sday_init(days.as_mut_ptr());
@@ -478,8 +440,7 @@ unsafe fn merge_time(
                 if !status.is_ok() {
                     break;
                 }
-                let mut owned = ptr::null_mut();
-                let mut bytes = ptr::null();
+                let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
                 status = sift_f2a_bytes_view(
                     ptr::from_ref(cubes),
                     cell.off,
@@ -556,20 +517,13 @@ unsafe fn merge_time(
             if status.is_ok() && (pos == order.len || cell.excl != excl) {
                 status = end_year(out, excl, err);
             }
-
             sift_scube_free(cube);
             sift_sday_free(days);
-
             crate::try_status!(status);
         }
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_time_emit`.
-///
-/// # Safety
-/// `b`, `st_stream`, `k`, and `rec` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_time_emit(
     b: *mut crate::cube::abi::RustScopeBuild,
     st_stream: *mut c_void,
@@ -577,7 +531,6 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
     rec: *mut SiftKeyRecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let SbldTimeInfo {
             shape,
@@ -588,10 +541,8 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             directory: dir_pool,
             block: blk_pool,
         } = sbld_time_info(b);
-
         let mut order_sec = crate::f2::cube::empty_section();
         crate::try_status!(sift_f2a_scsort_finish(order_sort, &mut order_sec, err));
-
         let mut out = TimeOutput {
             st: core::mem::zeroed(),
             block_wr: [0u64; 11],
@@ -601,10 +552,8 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             year: core::mem::zeroed(),
             have_year: false,
         };
-
         sift_f2a_emit_stream_stitch_info(st_stream, &mut out.st);
         sift_f2a_scpool_write_init((out.block_wr.as_mut_ptr()).cast(), blk_pool);
-
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_f2a_scpool_init_entries(dir_pool, mcxt, err));
         if sift_f2a_temp_file_limit() == 0 {
@@ -619,11 +568,8 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             1,
             err
         ));
-
         sift_f2a_scpool_attach_budget(blk_pool, pool_budget);
-
         crate::try_status!(sift_f2a_scpool_seal(cubes_pool, err));
-
         let (kr, recr) = (&mut *k, &mut *rec);
         let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<c_void>();
         crate::try_status!(write_cube(
@@ -642,13 +588,10 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
                 &mut out.excl.all_len,
                 err
             ));
-
             out.excl.year_dir_off = *out.st.nexcl_years;
             out.excl.month_dir_off = *out.st.nexcl_months;
-
             out.excl.ring_excl_mask = ex.ring_excl_mask;
         }
-
         let mut cubes_sec = crate::f2::cube::empty_section();
         sift_f2a_scpool_section(cubes_pool, &mut cubes_sec);
         let st = merge_time(&mut out, shape, &order_sec, &cubes_sec, err);
@@ -668,7 +611,6 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             *out.st.nexcl_keys += 1;
             recr.excl = ptr::null_mut();
         }
-
         let mut dir_sec = crate::f2::cube::empty_section();
         sift_f2a_scpool_section(dir_pool, &mut dir_sec);
         let blk_len0 = sift_f2a_write_len(block_wr_ptr.cast());
@@ -693,60 +635,33 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         }
         crate::try_status!(sift_f2a_scpool_seal(blk_pool, err));
         let mut blk_sec = crate::f2::cube::empty_section();
-
         sift_f2a_scpool_section(blk_pool, &mut blk_sec);
         let final_len = sift_f2a_write_len(block_wr_ptr.cast()) as u32;
         sift_f2a_sbld_key_rec_set_l2(rec, &blk_sec, final_len);
-
         crate::try_status!(sift_f2a_scpool_close(dir_pool, false, err));
         crate::try_status!(sift_f2a_scpool_close(cubes_pool, false, err));
         sift_f2a_scsort_close(order_sort, err)
     }
 }
-
 /* ---- build_end_close.c + sift_sbld_end_close / sift_sbld_key_reset_cb ---- */
-
-/// C-ABI export for `sift_sbld_key_reset_cb`.
-///
-/// # Safety
-/// `arg` must point to a valid `SiftScopeBuild`.
 pub(crate) unsafe extern "C" fn sift_sbld_key_reset_cb(arg: *mut c_void) {
-    // SAFETY: records phase visit and unwind-closes `end_work` files.
     unsafe {
         sift_f2a_phase_visit_build_time(2);
         sift_f2a_sbld_end_close_files(arg, ptr::null_mut(), ptr::null());
     }
 }
-
-/// C-ABI export for `sift_scope_build_abort`.
-///
-/// # Safety
-/// `b` must be null or a valid `SiftScopeBuild`.
 pub(crate) unsafe extern "C" fn sift_scope_build_abort(b: *mut crate::cube::abi::RustScopeBuild) {
     if b.is_null() {
         return;
     }
-    // SAFETY: aborts pcw and unwind-closes build files if not already closed.
     unsafe {
         sift_f2a_sbld_pcw_abort(b);
         sift_f2a_sbld_build_close_files(b);
     }
 }
-
-/// C-ABI export for `sift_scope_build_reset_cb`.
-///
-/// # Safety
-/// `arg` must point to a valid `SiftScopeBuild`.
 pub(crate) unsafe extern "C" fn sift_scope_build_reset_cb(arg: *mut c_void) {
-    // SAFETY: unwind-closes build files.
     unsafe { sift_f2a_sbld_build_close_files(arg.cast()) };
 }
-
-/// C-ABI export for `sift_scope_build_run_reset_cb`.
-///
-/// # Safety
-/// `arg` must point to a valid `SiftScopeBuild`.
 pub(crate) unsafe extern "C" fn sift_scope_build_run_reset_cb(arg: *mut c_void) {
-    // SAFETY: unwind-closes run files if build is open.
     unsafe { sift_f2a_sbld_run_close_files(arg.cast()) };
 }

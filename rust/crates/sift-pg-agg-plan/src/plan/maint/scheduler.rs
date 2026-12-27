@@ -1,16 +1,3 @@
-//! Extended maintenance orchestration FFI exports (`f1_step`, `vacuum_merge`, and `sched_pg.c` cfg/launcher).
-use crate::plan::maint::orch::SIFT_JOB_MERGE;
-use crate::plan::maint::orch::SIFT_JOB_PROMOTE;
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use sift_pg_base::host_result;
-
-use sift_maint::orch::{
-    LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds,
-    eval_launcher_round, eval_vacuum_merge_step, f1_step_should_defer, room_segments_threshold,
-};
-use sift_maint::types::MaintMode;
-
 use crate::guard::opt_slice;
 use crate::hooks::{
     host_check_interrupts_try as sift_maint_host_check_interrupts_try,
@@ -22,29 +9,33 @@ use crate::hooks::{
     host_vac_say_deferred_try as sift_maint_host_vac_say_deferred_try,
     host_worker_ok_try as sift_maint_host_worker_ok_try,
 };
+use crate::plan::consts::{
+    SIFT_MSTEP_DEFERRED_INT as SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE_INT as SIFT_MSTEP_DONE,
+    SIFT_MSTEP_MORE_INT as SIFT_MSTEP_MORE,
+};
+use crate::plan::maint::orch::{SIFT_JOB_MERGE, SIFT_JOB_PROMOTE};
 use crate::plan::maint::orch::{
     maint_written_bytes, read_dir_snap_info, sift_rs_mops_merge_step, sift_rs_mops_promote,
 };
-use sift_pg_base::abi::engine::CSiftSegEntry;
-
-use crate::plan::consts::SIFT_MSTEP_DEFERRED_INT as SIFT_MSTEP_DEFERRED;
-use crate::plan::consts::SIFT_MSTEP_DONE_INT as SIFT_MSTEP_DONE;
-use crate::plan::consts::SIFT_MSTEP_MORE_INT as SIFT_MSTEP_MORE;
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
 use sift_abi::engine::SIFT_GOAL_VACUUM;
-
+use sift_maint::orch::{
+    LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds,
+    eval_launcher_round, eval_vacuum_merge_step, f1_step_should_defer, room_segments_threshold,
+};
+use sift_maint::types::MaintMode;
+use sift_pg_base::abi::engine::CSiftSegEntry;
+use sift_pg_base::host_result;
 thread_local! {
     static SERVER_CFG: RefCell<MaintServerCfg> = const { RefCell::new(MaintServerCfg::new()) };
 }
-
-/// # Safety
-/// `ops`, `index`, `errctx_buf`, `out` must be valid.
 pub unsafe fn sift_rs_mops_f1_step(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     errctx_buf: *mut c_void,
     out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let began = sift_maint_host_now_us();
         let snap = read_dir_snap_info(index)?;
@@ -88,16 +79,12 @@ pub unsafe fn sift_rs_mops_f1_step(
         Ok(())
     }
 }
-
-/// # Safety
-/// `ops`, `index`, `deferred_out` must be valid.
 pub unsafe fn sift_rs_maint_vacuum_merge(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     message_level: c_int,
     deferred_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let start = maint_written_bytes();
         let limit = sift_pg_base::guard::host_out(0u64, |output, eb| {
@@ -141,24 +128,14 @@ pub unsafe fn sift_rs_maint_vacuum_merge(
         Ok(())
     }
 }
-
-/// Counts sealed segments and computes room threshold for C snapshot readers.
-///
-/// # Safety
-/// `segs` must hold `nsegs` readable `CSiftSegEntry` elements.
 pub unsafe fn sift_rs_maint_count_sealed(segs: *const CSiftSegEntry, nsegs: c_int) -> c_int {
-    // SAFETY: `segs` holds `nsegs` readable entries.
     let sl = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
     count_sealed_kinds(sl.iter().map(|s| s.kind))
 }
-
-/// Computes `room_segments` threshold from `dir_cap` and optional `sift_test_room_segments`.
 pub fn sift_rs_maint_room_segments(dir_cap: c_int, test_room: c_int) -> c_int {
     room_segments_threshold(dir_cap, test_room)
 }
-
 /* ---- Server scheduler configuration & launcher policy (`sched_pg.c`) ---- */
-
 pub fn sift_rs_sched_cfg_set(async_on: bool, max_workers: c_int, naptime_ms: c_int) {
     SERVER_CFG.with(|c| {
         let mut cfg = c.borrow_mut();
@@ -167,11 +144,9 @@ pub fn sift_rs_sched_cfg_set(async_on: bool, max_workers: c_int, naptime_ms: c_i
         cfg.naptime_ms = naptime_ms;
     });
 }
-
 pub fn sift_rs_sched_cfg_set_launcher(registered: bool) {
     SERVER_CFG.with(|c| c.borrow_mut().launcher_registered = registered);
 }
-
 pub fn sift_rs_sched_cfg_set_worker(db: u32, session_launched: bool) {
     SERVER_CFG.with(|c| {
         let mut cfg = c.borrow_mut();
@@ -179,21 +154,17 @@ pub fn sift_rs_sched_cfg_set_worker(db: u32, session_launched: bool) {
         cfg.session_launched = session_launched;
     });
 }
-
 pub fn sift_maint_launcher_preloaded() -> bool {
     SERVER_CFG.with(|c| c.borrow().launcher_registered)
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_workers_disabled() -> bool {
     SERVER_CFG.with(|c| c.borrow().workers_disabled())
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_async_enabled() -> bool {
     SERVER_CFG.with(|c| c.borrow().async_enabled())
 }
-
 pub fn sift_rs_sched_effective_cap(
     configured: c_int,
     max_worker_processes: c_int,
@@ -204,7 +175,6 @@ pub fn sift_rs_sched_effective_cap(
         crate::hooks::sift_maint_effective_max(configured, max_worker_processes, other_bgworkers);
     MaintServerCfg::clamp_legacy_cap(cap, configured, legacy_workers)
 }
-
 pub fn sift_rs_sched_should_yield_early(
     has_table: bool,
     active_workers: u32,
@@ -224,11 +194,6 @@ pub fn sift_rs_sched_should_yield_early(
         )
     })
 }
-
-/// Evaluates launcher round action: returns `0` = sleep_until_woken, `1` = nap(`*nap_ms`), `2` = kick+nap(`*nap_ms`).
-///
-/// # Safety
-/// `nap_ms_out` must be writable when non-null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_sched_launcher_action(
     starts_blocked: bool,
@@ -242,36 +207,34 @@ pub unsafe fn sift_rs_sched_launcher_action(
     naptime_ms: i64,
     nap_ms_out: *mut i64,
 ) -> c_int {
-    match eval_launcher_round(
-        starts_blocked,
-        async_on,
-        sgen,
-        cleared_gen,
-        table_idle,
-        tail_deferred,
-        horizon_streaming,
-        horizon_watchable,
-        naptime_ms,
-    ) {
-        LauncherAction::SleepUntilWoken => 0,
-        LauncherAction::NapMs(ms) => {
-            // SAFETY: `nap_ms_out` is writable when non-null.
-            if let Some(o) = unsafe { nap_ms_out.as_mut() } {
-                *o = ms;
+    unsafe {
+        match eval_launcher_round(
+            starts_blocked,
+            async_on,
+            sgen,
+            cleared_gen,
+            table_idle,
+            tail_deferred,
+            horizon_streaming,
+            horizon_watchable,
+            naptime_ms,
+        ) {
+            LauncherAction::SleepUntilWoken => 0,
+            LauncherAction::NapMs(ms) => {
+                if let Some(o) = nap_ms_out.as_mut() {
+                    *o = ms;
+                }
+                1
             }
-            1
-        }
-        LauncherAction::KickAndNapMs(ms) => {
-            // SAFETY: `nap_ms_out` is writable when non-null.
-            if let Some(o) = unsafe { nap_ms_out.as_mut() } {
-                *o = ms;
+            LauncherAction::KickAndNapMs(ms) => {
+                if let Some(o) = nap_ms_out.as_mut() {
+                    *o = ms;
+                }
+                2
             }
-            2
         }
     }
 }
-
-/// Evaluates whether a dynamic enqueue should dispatch.
 pub fn sift_rs_sched_should_dispatch_enq(
     mode: c_int,
     coalesced: bool,

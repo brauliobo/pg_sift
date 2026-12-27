@@ -1,14 +1,3 @@
-//! C-ABI FFI exports for Format 1 unit-to-batch decoding (`src/col/f1/portable.h`),
-//! replacing `src/col/f1/batch/unit.c`.
-
-use core::ffi::c_char;
-use core::{ptr, slice};
-use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
-use sift_host::SiftError;
-
 use crate::core::batch::{
     batch_check_keys_inner, batch_group_end_inner, batch_reserve_rows_inner,
     batch_resize_rows_inner, batch_row_begin_inner, bitmap_set_inner, leaf_fits_inner, leaf_is_str,
@@ -22,7 +11,12 @@ use crate::core::{SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftColBatchC, 
 use crate::table::col::dict::{SiftCDictC, cdict_len, sift_rs_cdict_intern};
 use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::host_helpers::host_alloc;
-
+use core::ffi::c_char;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
+use sift_host::SiftError;
 struct UnitLeaf {
     present: bool,
     c: SiftCChunkC,
@@ -34,7 +28,6 @@ struct UnitLeaf {
     tag: Vec<u8>,
     inl: bool,
 }
-
 impl Default for UnitLeaf {
     fn default() -> Self {
         Self {
@@ -50,13 +43,7 @@ impl Default for UnitLeaf {
         }
     }
 }
-
-/// Reserves capacity for `rows` additional rows in `b` (`sift_cbatch_reserve`).
-///
-/// # Safety
-/// `b` must be a valid `SiftColBatchC`.
 pub unsafe fn sift_cbatch_reserve(b: *mut SiftColBatchC, rows: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return;
@@ -78,7 +65,6 @@ pub unsafe fn sift_cbatch_reserve(b: *mut SiftColBatchC, rows: u32) {
         }
     }
 }
-
 fn unit_emit(
     dst: &mut SiftColBatchC,
     dicts: *const *mut SiftCDictC,
@@ -86,7 +72,6 @@ fn unit_emit(
     col: usize,
     slot: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mcxt = dst.mcxt;
         let mut isnull = !lf.present || bit_test(lf.c.nulls, slot);
@@ -97,7 +82,6 @@ fn unit_emit(
             SIFT_COLTAG_UNKNOWN
         };
         let mut key = if isnull { 0 } else { lf.key[slot as usize] };
-
         if lf.inl || !lf.voff.is_empty() {
             let s0 = if !lf.voff.is_empty() {
                 lf.voff[slot as usize] as usize
@@ -140,7 +124,6 @@ fn unit_emit(
             }
             return Ok(());
         }
-
         if !isnull && !lf.remap.is_empty() {
             let sdict = *dicts.add(col);
             let sn = (*sdict).n;
@@ -222,11 +205,6 @@ fn unit_emit(
         Ok(())
     }
 }
-
-/// Rust backend for `sift_cunit_decode` and `sift_cunit_decode_rows`.
-///
-/// # Safety
-/// `v` (with `kbody` present), `dst`, and optional `dicts`, `live`, `rows`, `want` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_decode(
     v: *const SiftCUnitViewC,
@@ -239,7 +217,6 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
     dst: *mut SiftColBatchC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if v.is_null() || dst.is_null() {
@@ -277,7 +254,6 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             }
             let cols = slice::from_raw_parts(sr.cols, ncols);
             let mut lf: Vec<UnitLeaf> = (0..ncols).map(|_| UnitLeaf::default()).collect();
-
             for (col, cdef) in cols.iter().enumerate() {
                 if !want.is_null() && !*want.add(col) {
                     continue;
@@ -347,7 +323,6 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     }
                 }
             }
-
             for (col, cdef) in cols.iter().enumerate() {
                 if cdef.parent >= 0 && lf[col].present {
                     let peoff = &lf[cdef.parent as usize].eoff;
@@ -367,7 +342,6 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     }
                 }
             }
-
             let plain_cols = !rows.is_null()
                 && cols.iter().enumerate().all(|(col, cdef)| {
                     let skip = !want.is_null() && !*want.add(col);
@@ -376,7 +350,6 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                         && !lf[col].inl
                         && lf[col].voff.is_empty())
                 });
-
             if plain_cols {
                 let rslice = slice::from_raw_parts(rows, m as usize);
                 let mcxt = dr.mcxt;
@@ -436,7 +409,6 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                 dr.nrows += m;
                 return Ok(());
             }
-
             let total = if !rows.is_null() { m } else { vr.nrows };
             for i in 0..total {
                 let r = if !rows.is_null() {

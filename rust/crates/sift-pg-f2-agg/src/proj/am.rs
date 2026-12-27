@@ -1,10 +1,10 @@
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use std::ffi::CString;
-
-use sift_abi::{HostRel, PgBitmapset, SiftErrBuf, SiftStatus};
-
+use crate::common::{
+    bms_is_subset, bms_next_member, get_rel_relam, sift_agg_arms_noted, sift_derived_proj_orderable,
+};
+use crate::consts::{
+    FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_INDEX, SIFT_DERIVED_HAS_WHERE_EXC,
+    SIFT_PROJLINK_HAS_WHERE_EXC,
+};
 use crate::leaf::pg_context::{sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, f2_cat_name, f2_ext1, f2_op_err, f2_op_strat, f2_palloc_in,
@@ -18,31 +18,24 @@ use crate::leaf::pg_req::{
 };
 use crate::leaf::trampolines::sift_agg_proj_plan_rest_rows;
 use crate::preagg::core::abi::CSiftAggProjHost;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{HostRel, PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::misc::sift_enable_agg;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
 use sift_pg_f2_storage::storage::root::ops::sift_col_v2_ops;
-
-use crate::common::{
-    bms_is_subset, bms_next_member, get_rel_relam, sift_agg_arms_noted, sift_derived_proj_orderable,
-};
-use crate::consts::{
-    FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_INDEX, SIFT_DERIVED_HAS_WHERE_EXC,
-    SIFT_PROJLINK_HAS_WHERE_EXC,
-};
-
+use std::ffi::CString;
 unsafe extern "C" {
     static sift_enable_scan: bool;
 }
-
 #[inline]
 fn sift_cd_att_bit(att: i16) -> u64 {
     1u64 << ((att as u32) & 63)
 }
-
 /* ---- proj/plan_am.c & preagg_probe_first_granule ---- */
-
 #[repr(C)]
 struct F2AsProjPickCtx {
     index: *mut HostRel,
@@ -53,7 +46,6 @@ struct F2AsProjPickCtx {
     rest: *mut f64,
     matched: bool,
 }
-
 #[repr(C)]
 struct F2AsProjSrcCtx {
     index: *mut HostRel,
@@ -61,14 +53,13 @@ struct F2AsProjSrcCtx {
     ledger: *mut c_void,
     ready: bool,
 }
-
 pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
-    let ctx = unsafe { &mut *arg.cast::<F2AsProjPickCtx>() };
-    let base_rel: *mut c_void = unsafe { rd_off(ctx.base, 0) };
-    let base_store: *mut sift_pg_table::types::CSiftF2Store = unsafe { rd_off(ctx.base, 8) };
-    let mut h = MaybeUninit::<CSiftAggProjHost>::zeroed();
-    let hp = h.as_mut_ptr();
     unsafe {
+        let ctx = &mut *arg.cast::<F2AsProjPickCtx>();
+        let base_rel: *mut c_void = rd_off(ctx.base, 0);
+        let base_store: *mut sift_pg_table::types::CSiftF2Store = rd_off(ctx.base, 8);
+        let mut h = MaybeUninit::<CSiftAggProjHost>::zeroed();
+        let hp = h.as_mut_ptr();
         (*hp).rel = base_rel.cast();
         (*hp).store = base_store;
         (*hp).derived = ctx.index.cast();
@@ -122,19 +113,19 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
         });
     }
 }
-
 pub(crate) unsafe fn f2as_proj_src_cb_rs(arg: *mut c_void) {
-    let c = unsafe { &mut *arg.cast::<F2AsProjSrcCtx>() };
-    let mut lr = SiftF2AsPgReq::default()
-        .b(1, false)
-        .b(2, false)
-        .p(0, c.index)
-        .p(1, c.base.cast_mut())
-        .p(2, c.ledger);
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_f2as_derived_ready(&mut lr, eb)) };
-    c.ready = lr.b[0];
+    unsafe {
+        let c = &mut *arg.cast::<F2AsProjSrcCtx>();
+        let mut lr = SiftF2AsPgReq::default()
+            .b(1, false)
+            .b(2, false)
+            .p(0, c.index)
+            .p(1, c.base.cast_mut())
+            .p(2, c.ledger);
+        pg_rs_call(ptr::null_mut(), |eb| sift_f2as_derived_ready(&mut lr, eb));
+        c.ready = lr.b[0];
+    }
 }
-
 unsafe fn f2_rel_index_list(rel: *const c_void, err: *mut SiftErrBuf) -> *mut sift_abi::PgList {
     let (st, rr) = unsafe { f2_ext1(sift_f2as_rel_info, rel.cast_mut(), err) };
     if st == SiftStatus::Ok {
@@ -143,84 +134,83 @@ unsafe fn f2_rel_index_list(rel: *const c_void, err: *mut SiftErrBuf) -> *mut si
         ptr::null_mut()
     }
 }
-
 pub unsafe fn sift_r3_pg_proj_am_indexes(rel: *const c_void, err: *mut SiftErrBuf) -> *mut c_void {
-    let mut idxs = ptr::null_mut();
-    let am = unsafe { (*(crate::host().sift_catalog)()).proj_am };
-    if !(sift_enable_agg.load(core::sync::atomic::Ordering::Relaxed)
-        && unsafe { sift_enable_scan }
-        && am != 0)
-    {
-        return idxs;
-    }
-    let list = unsafe { f2_rel_index_list(rel, err) };
-    for i in 0..unsafe { sift_r3_pg_list_len(list) } {
-        let ix = unsafe { sift_r3_pg_list_nth(list, i) };
-        let (st, ir) = unsafe { f2_ext1(sift_f2as_index_info, ix, err) };
-        if st != SiftStatus::Ok {
-            return ptr::null_mut();
+    unsafe {
+        let mut idxs = ptr::null_mut();
+        let am = (*(crate::host().sift_catalog)()).proj_am;
+        if !(sift_enable_agg.load(core::sync::atomic::Ordering::Relaxed)
+            && sift_enable_scan
+            && am != 0)
+        {
+            return idxs;
         }
-        if ir.u32s[1] != am || ir.b[0] {
-            continue;
-        }
-        if ir.b[1] {
-            let mut ar = SiftF2AsPgReq::sub(0).ptrs((idxs, ix));
-            if unsafe { f2_op_err(1, &mut ar, err) } != SiftStatus::Ok {
+        let list = f2_rel_index_list(rel, err);
+        for i in 0..sift_r3_pg_list_len(list) {
+            let ix = sift_r3_pg_list_nth(list, i);
+            let (st, ir) = f2_ext1(sift_f2as_index_info, ix, err);
+            if st != SiftStatus::Ok {
                 return ptr::null_mut();
             }
-            idxs = ar.p[0];
-        } else if sift_agg_arms_noted() {
-            let mut cand = [0u8; 32];
-            unsafe {
+            if ir.u32s[1] != am || ir.b[0] {
+                continue;
+            }
+            if ir.b[1] {
+                let mut ar = SiftF2AsPgReq::sub(0).ptrs((idxs, ix));
+                if f2_op_err(1, &mut ar, err) != SiftStatus::Ok {
+                    return ptr::null_mut();
+                }
+                idxs = ar.p[0];
+            } else if sift_agg_arms_noted() {
+                let mut cand = [0u8; 32];
                 wr_off(cand.as_mut_ptr(), 0, ir.u32s[0]);
                 wr_off(cand.as_mut_ptr(), 4, ir.u32s[1]);
                 wr_off(cand.as_mut_ptr(), 8, -1);
                 wr_off(cand.as_mut_ptr(), 16, -1.0f64);
                 wr_off(cand.as_mut_ptr(), 24, -1.0f64);
+                let mut nr = SiftF2AsPgReq::default().i(1, 0).u(0, ir.u32s[0]);
+                let _ = sift_f2as_catalog_name(&mut nr, err);
+                let mut rf = SiftF2AsPgReq::default()
+                    .p(0, cand.as_mut_ptr())
+                    .p(1, nr.p[1]);
+                let _ = sift_f2as_refuse_candidate(&mut rf, err);
             }
-            let mut nr = SiftF2AsPgReq::default().i(1, 0).u(0, ir.u32s[0]);
-            let _ = unsafe { sift_f2as_catalog_name(&mut nr, err) };
-            let mut rf = SiftF2AsPgReq::default()
-                .p(0, cand.as_mut_ptr())
-                .p(1, nr.p[1]);
-            let _ = unsafe { sift_f2as_refuse_candidate(&mut rf, err) };
         }
+        idxs
     }
-    idxs
 }
-
 pub unsafe fn sift_r3_pg_proj_am_base_index(
     rel: *const c_void,
     heap: *mut HostRel,
     base: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    if base.is_null() || base == heap.cast() {
-        return ptr::null_mut();
-    }
-    let mut br = SiftF2AsPgReq::sub(3).p(0, base);
-    let mut rr = SiftF2AsPgReq::default().p(0, rel.cast_mut());
-    if unsafe { f2_op_err(2, &mut br, err) } != SiftStatus::Ok
-        || unsafe { sift_f2as_rel_info(&mut rr, err) } != SiftStatus::Ok
-    {
-        return ptr::null_mut();
-    }
-    let want_oid = br.u32s[0];
-    let list = rr.p[1];
-    let n = unsafe { sift_r3_pg_list_len(list.cast()) };
-    for i in 0..n {
-        let ix = unsafe { sift_r3_pg_list_nth(list.cast(), i) };
-        let mut ir = SiftF2AsPgReq::default().p(0, ix);
-        if unsafe { sift_f2as_index_info(&mut ir, err) } != SiftStatus::Ok {
+    unsafe {
+        if base.is_null() || base == heap.cast() {
             return ptr::null_mut();
         }
-        if ir.u32s[0] == want_oid && ir.b[1] {
-            return ix;
+        let mut br = SiftF2AsPgReq::sub(3).p(0, base);
+        let mut rr = SiftF2AsPgReq::default().p(0, rel.cast_mut());
+        if f2_op_err(2, &mut br, err) != SiftStatus::Ok || { sift_f2as_rel_info(&mut rr, err) }
+            != SiftStatus::Ok
+        {
+            return ptr::null_mut();
         }
+        let want_oid = br.u32s[0];
+        let list = rr.p[1];
+        let n = sift_r3_pg_list_len(list.cast());
+        for i in 0..n {
+            let ix = sift_r3_pg_list_nth(list.cast(), i);
+            let mut ir = SiftF2AsPgReq::default().p(0, ix);
+            if sift_f2as_index_info(&mut ir, err) != SiftStatus::Ok {
+                return ptr::null_mut();
+            }
+            if ir.u32s[0] == want_oid && ir.b[1] {
+                return ix;
+            }
+        }
+        ptr::null_mut()
     }
-    ptr::null_mut()
 }
-
 unsafe fn proj_quar_guard(
     idx: *mut HostRel,
     cb_slot: usize,
@@ -232,7 +222,6 @@ unsafe fn proj_quar_guard(
         SiftF2AsPgReq::default().ptrs((idx, cbs_ext().p[cb_slot], ctx, why.as_ptr().cast_mut()));
     unsafe { sift_f2as_quarantine_guard(&mut gr, err) == SiftStatus::Ok && gr.b[0] }
 }
-
 pub unsafe fn sift_r3_pg_proj_am_pick(
     idx: *mut HostRel,
     base: *const c_void,
@@ -242,33 +231,33 @@ pub unsafe fn sift_r3_pg_proj_am_pick(
     rest: *mut f64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut qr = SiftF2AsPgReq::default().p(0, idx);
-    if unsafe { sift_f2as_quarantined(&mut qr, err) } != SiftStatus::Ok {
-        return false;
-    }
-    if qr.b[0] {
-        let mut pr = SiftF2AsPgReq::default().p(0, idx);
-        let _ = unsafe { sift_f2as_quarantine_planned(&mut pr, err) };
-        return false;
-    }
-    let mut psr = SiftF2AsPgReq::default()
-        .p(0, idx)
-        .p(1, base.cast_mut())
-        .p(2, cols.cast_mut())
-        .p(3, spec);
-    if unsafe { sift_f2as_derived_spec(&mut psr, err) } != SiftStatus::Ok || !psr.b[0] {
-        return false;
-    }
-    let mut ctx = F2AsProjPickCtx {
-        index: idx,
-        base,
-        cols,
-        spec,
-        all,
-        rest,
-        matched: false,
-    };
     unsafe {
+        let mut qr = SiftF2AsPgReq::default().p(0, idx);
+        if sift_f2as_quarantined(&mut qr, err) != SiftStatus::Ok {
+            return false;
+        }
+        if qr.b[0] {
+            let mut pr = SiftF2AsPgReq::default().p(0, idx);
+            let _ = sift_f2as_quarantine_planned(&mut pr, err);
+            return false;
+        }
+        let mut psr = SiftF2AsPgReq::default()
+            .p(0, idx)
+            .p(1, base.cast_mut())
+            .p(2, cols.cast_mut())
+            .p(3, spec);
+        if sift_f2as_derived_spec(&mut psr, err) != SiftStatus::Ok || !psr.b[0] {
+            return false;
+        }
+        let mut ctx = F2AsProjPickCtx {
+            index: idx,
+            base,
+            cols,
+            spec,
+            all,
+            rest,
+            matched: false,
+        };
         proj_quar_guard(
             idx,
             2,
@@ -278,13 +267,11 @@ pub unsafe fn sift_r3_pg_proj_am_pick(
         ) && ctx.matched
     }
 }
-
 pub(crate) unsafe fn f2_proj_am_source_err(
     ctx: *mut c_void,
     src: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h: *const CSiftAggProjHost = rd_off(ctx, 0);
         let idx = (*h).derived;
@@ -332,12 +319,10 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         if crate::common::err_failed(err) {
             return false;
         }
-
         ptr::write_bytes(src.cast::<u8>(), 0, 408);
         wr_off(src, 0, idx);
         wr_off(src, 344, parts_arr);
         wr_off(src, 344 + 16, links_arr);
-
         let mut psr = SiftF2AsPgReq::default()
             .p(0, idx)
             .p(1, base.as_mut_ptr())
@@ -349,13 +334,10 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         let (_, rfr) = f2_rel_fields(idx.cast(), false, err);
         let name_bytes = CStr::from_ptr(rfr.p[3].cast::<c_char>()).to_bytes();
         let copy_n = name_bytes.len().min(63);
-
         ptr::copy_nonoverlapping(name_bytes.as_ptr(), src.cast::<u8>().add(8), copy_n);
         *src.cast::<u8>().add(8 + copy_n) = 0;
-
         let recs: *const u8 = rd_off(ledger.as_ptr(), 48);
-        let mut nlinks = 0;
-        let mut nparts = 0;
+        let (mut nlinks, mut nparts) = (0, 0);
         for i in 0..ln.max(0) as usize {
             let r = recs.add(i * 384).cast::<c_void>();
             let src_gen: u64 = rd_off(r, 0);
@@ -364,7 +346,6 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             let ndead: u32 = rd_off(r, 24);
             let rflags: u32 = rd_off(r, 28);
             let ldst = ptr_off_mut(links_arr, nlinks as usize * 32);
-
             wr_off(ldst, 0, src_gen);
             wr_off(ldst, 8, der_gen);
             wr_off(ldst, 16, dv_gen);
@@ -378,21 +359,17 @@ pub(crate) unsafe fn f2_proj_am_source_err(
                     0u32
                 },
             );
-
             nlinks += 1;
             if der_gen != 0 {
                 *parts_arr.add(nparts as usize) = rd_off(r, 32);
-
                 nparts += 1;
             }
         }
-
         wr_off(src, 344 + 8, nparts);
         wr_off(src, 344 + 24, nlinks);
         if nparts > 1 {
             core::slice::from_raw_parts_mut(parts_arr, nparts as usize).sort_by_key(|d| d.part_gen);
         }
-
         let cols_n: c_int = rd_off(ctx, 8);
         let used = f2_palloc_in(ptr::null_mut(), cols_n.max(1) as usize, false, err).cast::<bool>();
         if crate::common::err_failed(err) {
@@ -404,8 +381,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         let base_store: *const c_void = rd_off(base.as_ptr(), 8);
         let base_leaf: *const i16 = rd_off(base.as_ptr(), 16);
         let leaf_attno: *const i16 = rd_off(base_store, 200);
-        let mut pbl = 0u64;
-        let mut bit = -1;
+        let (mut pbl, mut bit) = (0u64, -1);
         loop {
             bit = bms_next_member(pr, bit);
             if bit < 0 {
@@ -416,7 +392,6 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             pbl |= sift_cd_att_bit(*leaf_attno.add(lf));
         }
         let mut abl = pbl;
-
         sift_proj_spec_uses(
             ptr_off_mut(src, 72).cast(),
             ptr_off_mut(ctx, 8).cast(),
@@ -433,14 +408,11 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             let kl: i16 = rd_off(src, 72 + 4 + k * 6);
             kbl |= sift_cd_att_bit(*leaf_attno.add(kl as usize));
         }
-
         wr_off(src, 376, abl);
         wr_off(src, 384, kbl);
-
         true
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_proj_am_explain(
     idx: *mut HostRel,
@@ -486,54 +458,51 @@ pub unsafe extern "C" fn sift_agg_proj_am_explain(
         });
     }
 }
-
 unsafe fn f2as_cov_proj_base(
     rel: *mut HostRel,
     req: *mut PgBitmapset,
     err: *mut SiftErrBuf,
 ) -> *const c_char {
-    let col_am = unsafe { (*(crate::host().sift_catalog)()).col_am };
-    let v2_major = sift_col_v2_ops.major;
-    let list = unsafe { f2_rel_index_list(rel.cast(), err) };
-    for i in 0..unsafe { sift_r3_pg_list_len(list) } {
-        let ix = unsafe { sift_r3_pg_list_nth(list, i) };
-        let (st, ir) = unsafe { f2_ext1(sift_f2as_index_info, ix, err) };
-        if st != SiftStatus::Ok {
-            return ptr::null();
-        }
-        if ir.u32s[1] != col_am || !ir.b[2] || ir.b[0] {
-            continue;
-        }
-        let mut er = SiftF2AsPgReq::sub(8).u(0, ir.u32s[0]);
-        if unsafe { f2_op_err(3, &mut er, err) } != SiftStatus::Ok
-            || er.i32s[1] != i32::from(v2_major)
-        {
-            continue;
-        }
-        let mut at = ptr::null_mut();
-        let keys = ir.p[1].cast::<i16>();
-        for k in 0..ir.i32s[1].max(0) as usize {
-            let kv = i32::from(unsafe { *keys.add(k) });
-            if kv > 0 {
-                at = unsafe { sift_r3_pg_bms_add(ptr::null_mut(), at, kv, err) };
+    unsafe {
+        let col_am = (*(crate::host().sift_catalog)()).col_am;
+        let v2_major = sift_col_v2_ops.major;
+        let list = f2_rel_index_list(rel.cast(), err);
+        for i in 0..sift_r3_pg_list_len(list) {
+            let ix = sift_r3_pg_list_nth(list, i);
+            let (st, ir) = f2_ext1(sift_f2as_index_info, ix, err);
+            if st != SiftStatus::Ok {
+                return ptr::null();
+            }
+            if ir.u32s[1] != col_am || !ir.b[2] || ir.b[0] {
+                continue;
+            }
+            let mut er = SiftF2AsPgReq::sub(8).u(0, ir.u32s[0]);
+            if f2_op_err(3, &mut er, err) != SiftStatus::Ok || er.i32s[1] != i32::from(v2_major) {
+                continue;
+            }
+            let mut at = ptr::null_mut();
+            let keys = ir.p[1].cast::<i16>();
+            for k in 0..ir.i32s[1].max(0) as usize {
+                let kv = i32::from(*keys.add(k));
+                if kv > 0 {
+                    at = sift_r3_pg_bms_add(ptr::null_mut(), at, kv, err);
+                }
+            }
+            if bms_is_subset(req, at) {
+                let mut nr = SiftF2AsPgReq::default().i(1, 0).u(0, ir.u32s[0]);
+                let _ = sift_f2as_catalog_name(&mut nr, err);
+                return nr.p[1].cast();
             }
         }
-        if unsafe { bms_is_subset(req, at) } {
-            let mut nr = SiftF2AsPgReq::default().i(1, 0).u(0, ir.u32s[0]);
-            let _ = unsafe { sift_f2as_catalog_name(&mut nr, err) };
-            return nr.p[1].cast();
-        }
+        ptr::null()
     }
-    ptr::null()
 }
-
 pub unsafe fn sift_r3_pg_proj_index_advice(
     root: *mut c_void,
     rel: *mut HostRel,
     table: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rtr = SiftF2AsPgReq::default().p(0, root);
         let mut relr = SiftF2AsPgReq::default().p(0, rel);

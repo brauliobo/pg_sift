@@ -1,30 +1,13 @@
-//! Lifecycle (new/finish/overflow/emit/free) C-ABI drivers for `group::driver`.
-
 use super::GroupDriverOp;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::HostMemCtx;
-use sift_agg_vexpr::group::all_keys_mask;
-use sift_agg_vexpr::group::is_text_oid;
-use sift_agg_vexpr::group::merge_may_raise;
-use sift_host::SiftError;
-
+use super::batch::{pack_plan_set, presize_set_inner};
+use super::{CGrpArgs, exact_float, host_op};
 use crate::c::sift_host_free;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::hooks::group_bulk_free;
-use crate::hooks::group_call_may_overflow;
-use crate::hooks::group_compact_eligible;
-use crate::hooks::group_compact_free;
-use crate::hooks::group_filter_free;
-use crate::hooks::group_note_peak;
-use crate::hooks::sift_agg_spec_fold_set;
-use crate::hooks::sift_ht_ext_ptr;
-use crate::hooks::sift_mem_end;
-use crate::hooks::sift_tlht_destroy;
-use crate::hooks::sift_wide_batch_free;
+use crate::hooks::{
+    group_bulk_free, group_call_may_overflow, group_compact_eligible, group_compact_free,
+    group_filter_free, group_note_peak, sift_agg_spec_fold_set, sift_ht_ext_ptr, sift_mem_end,
+    sift_tlht_destroy, sift_wide_batch_free,
+};
 use crate::hooks::{group_dist_free, sift_rs_group_dist_finish};
 use crate::hooks::{
     group_spill_own as sift_rs_group_spill_own, sift_rs_group_mem_begin, sift_rs_group_mem_check,
@@ -35,16 +18,18 @@ use crate::hooks::{
     sift_rs_group_rows_drain, sift_rs_group_rows_free, sift_rs_group_rows_held_next,
     sift_rs_group_rows_hold, sift_rs_group_rows_replay,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_agg_vexpr::group::{all_keys_mask, is_text_oid, merge_may_raise};
+use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftSaltedHT, CSiftTwoLevelHT};
-
-use super::batch::{pack_plan_set, presize_set_inner};
-use super::{CGrpArgs, exact_float, host_op};
-
-/// `sift_agg_group_new_within` / `sift_agg_group_new` driver.
+use sift_pg_base::host_result;
 pub unsafe fn group_new_run(
     spec: *const CSiftAggSpec,
     cx: *mut HostMemCtx,
@@ -52,7 +37,6 @@ pub unsafe fn group_new_run(
     mut budget: u64,
     use_default_budget: bool,
 ) -> Result<*mut CSiftAggGroup, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if use_default_budget {
             let mut ba = CGrpArgs::default();
@@ -136,10 +120,7 @@ pub unsafe fn group_new_run(
         Ok(g)
     }
 }
-
-/// `sift_agg_group_finish` driver.
 pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let grp = &mut *g;
         let old_cx = sift_r3_mcxt_switch(grp.cx);
@@ -188,10 +169,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         res
     }
 }
-
-/// `sift_agg_group_may_overflow` driver.
 pub unsafe fn group_may_overflow_run(g: *const CSiftAggGroup) -> Result<bool, SiftError> {
-    // SAFETY: `g` is checked.
     let Some(grp) = (unsafe { g.as_ref() }) else {
         return Ok(false);
     };
@@ -211,14 +189,12 @@ pub unsafe fn group_may_overflow_run(g: *const CSiftAggGroup) -> Result<bool, Si
     host_op(GroupDriverOp::HeldAnyOverflow as u32, &mut ha)?;
     Ok(ha.flag_a)
 }
-
 #[inline]
 fn ht_next_occupied(ht: &CSiftSaltedHT, mut pos: u32) -> u32 {
     let cap = ht.capacity;
     if pos >= cap || ht.ctrl.is_null() {
         return cap;
     }
-    // SAFETY: `ht.ctrl` covers `cap` bytes.
     let ctrl = unsafe { opt_slice(ht.ctrl, cap as usize) };
     while pos < cap {
         if (ctrl[pos as usize] & 0x80) != 0 {
@@ -228,13 +204,11 @@ fn ht_next_occupied(ht: &CSiftSaltedHT, mut pos: u32) -> u32 {
     }
     cap
 }
-
 unsafe fn tables_next_inner(
     g: *mut CSiftAggGroup,
     values: *mut u64,
     isnull: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let grp = &mut *g;
         let spec = &*grp.spec;
@@ -243,10 +217,8 @@ unsafe fn tables_next_inner(
             while grp.cur < grp.nsets {
                 let set_ptr = grp.set.add(grp.cur as usize);
                 let st = &mut *set_ptr;
-
                 opt_slice_mut(isnull, nkeys).fill(true);
                 opt_slice_mut(values, nkeys).fill(0);
-
                 let acc_ptr: *const CAggAcc = if !st.cmp.is_null() || !st.tlht.is_null() {
                     let mut ha = CGrpArgs {
                         g,
@@ -332,24 +304,18 @@ unsafe fn tables_next_inner(
         }
     }
 }
-
-/// `group_tables_next` driver.
 pub unsafe fn group_tables_next_run(
     g: *mut CSiftAggGroup,
     values: *mut usize,
     isnull: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer and bounds invariants.
     unsafe { tables_next_inner(g, values.cast::<u64>(), isnull) }
 }
-
-/// `sift_agg_group_next` driver.
 pub unsafe fn group_next_run(
     g: *mut CSiftAggGroup,
     values: *mut usize,
     isnull: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let grp = &*g;
         if !grp.bulk.is_null() {
@@ -375,21 +341,16 @@ pub unsafe fn group_next_run(
         }
     }
 }
-
-/// `sift_agg_group_free` driver.
 pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let grp = &mut *g;
         host_result!(sift_rs_group_rows_free(g.cast()))?;
         for s in 0..(grp.nsets.max(0) as usize) {
             group_compact_free(grp.set.add(s).cast());
         }
-
         group_dist_free(g);
         group_filter_free(g.cast());
         group_bulk_free(g.cast());
-
         if !grp.wb.buf.is_null() {
             sift_wide_batch_free(&mut grp.wb);
         }
@@ -398,7 +359,6 @@ pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
             if !st.tlht.is_null() {
                 sift_tlht_destroy(st.tlht.cast::<CSiftTwoLevelHT>());
                 sift_host_free(st.tlht);
-
                 st.tlht = ptr::null_mut();
             }
         }

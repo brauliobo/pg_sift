@@ -1,49 +1,31 @@
-//! Row vetting, pre-vet, star filter, batch quals, scope filter, WHERE clause, and Rust-owned `XTestEngine`.
-
+use crate::abi::consts::{SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL};
+use crate::f2::consts::SPO_EQ;
+use crate::f2::scope::unnest::run::abi::*;
+use crate::f2::scope::unnest::run::cols::col_index;
+use crate::host::{
+    sift_agg_unnest_cardinality, sift_agg_vis_part, sift_agg_vis_part_visible, sift_clause_eval,
+    sift_in_set_build, sift_rs_agg_tid_mask, sift_rs_agg_vet_mask, sift_rs_col_key_preds,
+    sift_rs_star_probe, sift_star_apply,
+};
+use crate::shared::{
+    CSiftF2ElemStream, CSiftF2ExtBatch, CSiftPred, CSiftPredStr, CSiftPredValue, CSiftVec,
+    SiftColPred,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
+use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::run::cols::col_index;
-use crate::host::sift_agg_unnest_cardinality;
-use crate::host::sift_agg_vis_part;
-use crate::host::sift_agg_vis_part_visible;
-use crate::host::sift_clause_eval;
-use crate::host::sift_in_set_build;
-use crate::host::sift_rs_agg_tid_mask;
-use crate::host::sift_rs_agg_vet_mask;
-use crate::host::sift_rs_col_key_preds;
-use crate::host::sift_rs_star_probe;
-use crate::host::sift_star_apply;
-use crate::shared::CSiftF2ElemStream;
-use crate::shared::CSiftF2ExtBatch;
-use crate::shared::CSiftPred;
-use crate::shared::CSiftPredStr;
-use crate::shared::CSiftPredValue;
-use crate::shared::CSiftVec;
-use crate::shared::SiftColPred;
 use sift_f2_agg::unnest::exec::{
     count_active_bits, drop_failed_mask, mask_and_any, merge_heap_mask, split_heap_mask,
 };
-
-use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN};
-
-use crate::abi::consts::{SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL};
-use crate::f2::consts::SPO_EQ;
-
-/// # Safety
-/// `u` and `b` must be valid.
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn vet_rows(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     active_out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut visible = b.visible;
         sift_agg_vis_part(u.vis.as_mut_ptr().cast(), b.part.cast());
@@ -80,7 +62,6 @@ pub(crate) unsafe fn vet_rows(
             }
         }
         let why = sift_pg_agg_exec::scan::vet::vet_why(visible, !b.part.is_null());
-
         sift_rs_agg_vet_mask(
             &raw mut u.vet,
             b.tid,
@@ -93,7 +74,6 @@ pub(crate) unsafe fn vet_rows(
         )
     }
 }
-
 fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {
     for (i, c) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
         .iter()
@@ -105,7 +85,6 @@ fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {
     }
     -1
 }
-
 fn pre_vet_vec_slot(u: &mut CUnRun, ci: c_int) -> c_int {
     for i in 0..(u.npv_cols as usize) {
         if u.pv_col[i] == ci {
@@ -120,33 +99,29 @@ fn pre_vet_vec_slot(u: &mut CUnRun, ci: c_int) -> c_int {
     u.npv_cols += 1;
     idx
 }
-
 fn pre_vet_add_isnull(u: &mut CUnRun, r: &CUnLeaves, leaf: c_int) {
-    // SAFETY: `r.schema` is valid.
-    let ncols = unsafe { (*r.schema).ncols };
-    if leaf < 0 || leaf >= ncols || u.pre_vet.npred + 1 > UN_CLAUSE_MAX_PREDS as c_int {
-        return;
+    unsafe {
+        let ncols = (*r.schema).ncols;
+        if leaf < 0 || leaf >= ncols || u.pre_vet.npred + 1 > UN_CLAUSE_MAX_PREDS as c_int {
+            return;
+        }
+        let ci = pre_vet_plain_col(u, leaf);
+        if ci < 0 {
+            return;
+        }
+        let vec = pre_vet_vec_slot(u, ci);
+        if vec < 0 {
+            return;
+        }
+        let mut p: CSiftPred = core::mem::zeroed();
+        p.op = SPO_IS_NULL;
+        p.kind = SPK_INT;
+        p.group = 0;
+        p.vec = vec;
+        u.pre_vet.pred[u.pre_vet.npred as usize] = p;
+        u.pre_vet.npred += 1;
     }
-    let ci = pre_vet_plain_col(u, leaf);
-    if ci < 0 {
-        return;
-    }
-    let vec = pre_vet_vec_slot(u, ci);
-    if vec < 0 {
-        return;
-    }
-    // SAFETY: zero-init `CSiftPred`.
-    let mut p: CSiftPred = unsafe { core::mem::zeroed() };
-    p.op = SPO_IS_NULL;
-    p.kind = SPK_INT;
-    p.group = 0;
-    p.vec = vec;
-    u.pre_vet.pred[u.pre_vet.npred as usize] = p;
-    u.pre_vet.npred += 1;
 }
-
-/// # Safety
-/// `u`, `r`, `key`, `next_group`, and `err` must be valid.
 pub(crate) unsafe fn pre_vet_add(
     u: &mut CUnRun,
     r: &CUnLeaves,
@@ -155,7 +130,6 @@ pub(crate) unsafe fn pre_vet_add(
     next_group: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let first_leaf = *r.first.add(key.sk_attno as usize);
         if (key.sk_flags & UN_SK_SEARCHNULL) != 0 {
@@ -298,18 +272,13 @@ pub(crate) unsafe fn pre_vet_add(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u` and `b` must be valid.
 pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
-    let mut vecs: [*mut CSiftVec; UN_CLAUSE_MAX_PREDS] = [ptr::null_mut(); UN_CLAUSE_MAX_PREDS];
-    for i in 0..(u.npv_cols as usize) {
-        // SAFETY: `u.pv_col[i] < u.ncols`.
-        vecs[i] = unsafe { b.col.add(u.pv_col[i] as usize).cast_mut() };
-    }
-    let mut keep = [0u64; VEC_WORDS];
-    // SAFETY: direct Rust `sift_clause_eval`.
     unsafe {
+        let mut vecs: [*mut CSiftVec; UN_CLAUSE_MAX_PREDS] = [ptr::null_mut(); UN_CLAUSE_MAX_PREDS];
+        for i in 0..(u.npv_cols as usize) {
+            vecs[i] = b.col.add(u.pv_col[i] as usize).cast_mut();
+        }
+        let mut keep = [0u64; VEC_WORDS];
         sift_clause_eval(
             &u.pre_vet,
             vecs.as_ptr(),
@@ -317,34 +286,32 @@ pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
             u.bs.mask.as_ptr(),
             keep.as_mut_ptr(),
         );
+        mask_and_any(&mut u.bs.mask, &keep, usize::from(b.n).div_ceil(64))
     }
-    mask_and_any(&mut u.bs.mask, &keep, usize::from(b.n).div_ceil(64))
 }
-
 unsafe fn ensure_parent_match(
     u: &mut CUnRun,
     d: usize,
     err: *mut SiftErrBuf,
 ) -> Result<*mut u32, SiftStatus> {
-    if u.parent_match[d].is_null() {
-        // SAFETY: gets parent mcxt of `u.bcx`.
-        let parent = unsafe { u_pg_mcxt_ctx(u.bcx, 0) };
-        let sz = VEC_LEN * size_of::<u32>();
-        // SAFETY: allocates match buffers in `bcx->parent`.
-        let p1 = unsafe { u_pg_alloc(parent, ptr::null_mut(), 0, sz, 0, false, err) };
-        if p1.is_null() {
-            return Err(status_from_err(err));
+    unsafe {
+        if u.parent_match[d].is_null() {
+            let parent = u_pg_mcxt_ctx(u.bcx, 0);
+            let sz = VEC_LEN * size_of::<u32>();
+            let p1 = u_pg_alloc(parent, ptr::null_mut(), 0, sz, 0, false, err);
+            if p1.is_null() {
+                return Err(status_from_err(err));
+            }
+            let p2 = u_pg_alloc(parent, ptr::null_mut(), 0, sz, 0, false, err);
+            if p2.is_null() {
+                return Err(status_from_err(err));
+            }
+            u.parent_match[d] = p1.cast();
+            u.parent_match_out[d] = p2.cast();
         }
-        let p2 = unsafe { u_pg_alloc(parent, ptr::null_mut(), 0, sz, 0, false, err) };
-        if p2.is_null() {
-            return Err(status_from_err(err));
-        }
-        u.parent_match[d] = p1.cast();
-        u.parent_match_out[d] = p2.cast();
+        Ok(u.parent_match[d])
     }
-    Ok(u.parent_match[d])
 }
-
 fn fact_keys(
     u: &CUnRun,
     d: usize,
@@ -352,7 +319,6 @@ fn fact_keys(
     allow_left: bool,
     pr: &mut crate::shared::CSiftStarProbe,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (p, x) = (&*u.pipe, &*u.x);
         let xd = &x.dim[d];
@@ -401,20 +367,15 @@ fn fact_keys(
         true
     }
 }
-
-/// # Safety
-/// `u`, `b`, and `err` must be valid.
 pub(crate) unsafe fn star_filter(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     keep_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (nd, p_ndims) = {
-            let p = &*u.pipe;
-            let x = &*u.x;
+            let (p, x) = (&*u.pipe, &*u.x);
             let nd = if x.elem.semi { p.ndims } else { x.td_after };
             (nd.max(0) as usize, p.ndims)
         };
@@ -451,10 +412,8 @@ pub(crate) unsafe fn star_filter(
                 } else {
                     (*u.pipe).r#match
                 };
-
                 sift_rs_star_probe(dim_p, &pr, dst);
                 sift_star_apply(dim_p, dst, ptr::null(), b.n, u.bs.mask.as_mut_ptr());
-
                 if retain {
                     u.parent_match_mask |= 1u32 << d;
                 }
@@ -464,15 +423,11 @@ pub(crate) unsafe fn star_filter(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u`, `b`, and `err` must be valid.
 pub(crate) unsafe fn star_parent_left(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if u.bs.n_active == 0 {
             return SiftStatus::Ok;
@@ -505,16 +460,12 @@ pub(crate) unsafe fn star_parent_left(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u`, `b`, and `err` must be valid.
 pub(crate) unsafe fn restrict_quals(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     active_out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut heap = [0u64; VEC_WORDS];
         let mut cardinality = [0i64; VEC_LEN + UN_VEC_PAD / size_of::<i64>()];
@@ -545,7 +496,6 @@ pub(crate) unsafe fn restrict_quals(
         SiftStatus::Ok
     }
 }
-
 pub(crate) fn drop_failed(u: &mut CUnRun, n: usize) -> bool {
     let active = drop_failed_mask(
         &mut u.held,
@@ -560,16 +510,13 @@ pub(crate) fn drop_failed(u: &mut CUnRun, n: usize) -> bool {
     u.bs.has_sel = false;
     active > 0
 }
-
 struct BqCbArg<'a> {
     u: *mut CUnRun,
     r: &'a CUnLeaves,
     err: *mut SiftErrBuf,
     st: SiftStatus,
 }
-
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ba = &mut *arg.cast::<BqCbArg<'_>>();
         let (u, ic) = (&mut *ba.u, &*c);
@@ -600,34 +547,27 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
         &u.bqv[idx]
     }
 }
-
-/// # Safety
-/// `u`, `r`, and `err` must be valid.
 pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `u.spec` is valid.
-    if unsafe { (*u.spec).vqual }.is_null() {
-        return SiftStatus::Ok;
+    unsafe {
+        if ((*u.spec).vqual).is_null() {
+            return SiftStatus::Ok;
+        }
+        let mut cb = BqCbArg {
+            u: u as *mut CUnRun,
+            r,
+            err,
+            st: SiftStatus::Ok,
+        };
+        crate::try_status!(u_pg_bq_open(u, bq_col_cb, (&raw mut cb).cast(), err));
+        cb.st
     }
-    let mut cb = BqCbArg {
-        u: u as *mut CUnRun,
-        r,
-        err,
-        st: SiftStatus::Ok,
-    };
-    // SAFETY: opens `SiftAggBq` under `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe { u_pg_bq_open(u, bq_col_cb, (&raw mut cb).cast(), err) });
-    cb.st
 }
-
-/// # Safety
-/// `u`, `b`, and `err` must be valid.
 pub(crate) unsafe fn scope_filter(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     any_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (w, member) = ((*u.spec).scope_weights, b.col.add(u.scope_col as usize));
         let words = (b.n as usize).div_ceil(64);
@@ -653,11 +593,7 @@ pub(crate) unsafe fn scope_filter(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u` and `b` must be valid.
 pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nf = (*u.spec).nfcols.max(0) as usize;
         for (i, &wc) in sift_pg_base::guard::opt_slice(u.wcol, nf)
@@ -669,7 +605,6 @@ pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
             }
         }
         let mut keep = [0u64; VEC_WORDS];
-
         sift_clause_eval(
             &u.r#where,
             u.wvecs,
@@ -677,7 +612,6 @@ pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
             ptr::null(),
             keep.as_mut_ptr(),
         );
-
         let words = (b.n as usize).div_ceil(64);
         for w in 0..words {
             let extra = if u.where_flags { !u.held[w] } else { 0 };
@@ -685,7 +619,5 @@ pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
         }
     }
 }
-
 /* ---- Rust-owned XTest engine (`xtest.c`) ---- */
-
 pub(crate) use super::xtest::{decide_tests, xtest_close_inner, xtest_open_inner};

@@ -1,30 +1,13 @@
-//! Live C-ABI cutover for `src/table/f2/lock/fast_intent.c` (deleted).
-
+use crate::abi::consts::{SIFT_ESC_STRIPES, SIFT_FAST_SHARDS, SIFT_LOCK_PART_ESC_SLOTS};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
-
+pub use sift_pg_table::types::{
+    CEscModes, CFastBitmap, CFastIntent, CFastLayoutView, CFastProc, CPartEscEntry,
+};
+pub(crate) use sift_pg_table::types::{FAST_PER_PROC, FAST_WORDS};
 use sift_shm::RelFileLocator;
-
-use crate::abi::consts::SIFT_ESC_STRIPES;
-use crate::abi::consts::SIFT_FAST_SHARDS;
-use crate::abi::consts::SIFT_LOCK_PART_ESC_SLOTS;
-pub(crate) use sift_pg_table::types::FAST_PER_PROC;
-pub(crate) use sift_pg_table::types::FAST_WORDS;
-
-pub use sift_pg_table::types::CFastIntent;
-
-pub use sift_pg_table::types::CFastProc;
-
-pub use sift_pg_table::types::CFastBitmap;
-
-pub use sift_pg_table::types::CPartEscEntry;
-
-pub use sift_pg_table::types::CEscModes;
-
-pub use sift_pg_table::types::CFastLayoutView;
-
 #[inline]
 const fn lock_key(part_id: u64) -> u64 {
     if part_id == SIFT_ESC_PART_ALL {
@@ -33,15 +16,12 @@ const fn lock_key(part_id: u64) -> u64 {
         1 + (part_id % SIFT_LOCK_PART_ESC_SLOTS)
     }
 }
-
 #[inline]
 fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-
 #[inline]
 unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {
-    // SAFETY: `RelFileLocator` is 3 aligned `u32`s.
     unsafe {
         let a = p.cast::<AtomicU32>();
         RelFileLocator {
@@ -51,10 +31,8 @@ unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {
         }
     }
 }
-
 #[inline]
 unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
-    // SAFETY: `RelFileLocator` is 3 aligned `u32`s.
     unsafe {
         let a = p.cast::<AtomicU32>();
         (*a).store(loc.spc_oid, Ordering::Relaxed);
@@ -62,30 +40,22 @@ unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
         (*a.add(2)).store(loc.rel_number, Ordering::Relaxed);
     }
 }
-
 unsafe fn layout_view(s: *mut c_void) -> CFastLayoutView {
     let mut v = core::mem::MaybeUninit::<CFastLayoutView>::zeroed();
-    // SAFETY: `sift_fi_host_view` populates all pointer fields.
     unsafe {
         sift_fi_host_view(s, v.as_mut_ptr());
         v.assume_init()
     }
 }
-
 #[inline]
 unsafe fn stripe_of(loc: *const RelFileLocator, part_id: u64) -> usize {
-    // SAFETY: calls `sift_esc_stripe_of` (pure hash).
     (unsafe { sift_fi_host_stripe_of(loc, lock_key(part_id)) } as usize) & (SIFT_ESC_STRIPES - 1)
 }
-
 #[inline]
 fn proc_active(p: &CFastProc) -> bool {
-    // SAFETY: `p` points to a valid `CFastProc`.
     p.used.iter().any(|u| u.load(Ordering::Relaxed) != 0)
 }
-
 unsafe fn slot_write(v: &CFastLayoutView, p: *mut CFastProc, j: usize, mode: u32) {
-    // SAFETY: `j < FAST_PER_PROC`, `v.my_procno` is current backend's procno.
     unsafe {
         let i = &(*p).slot[j];
         let used = &(*p).used[j / 64];
@@ -99,7 +69,6 @@ unsafe fn slot_write(v: &CFastLayoutView, p: *mut CFastProc, j: usize, mode: u32
         let loc = load_loc_relaxed(&i.locator);
         let pid = i.part_id.load(Ordering::Relaxed);
         let st = stripe_of(&loc, pid);
-
         if before == 0 && mode != 0 {
             if !proc_active(&*(p)) {
                 active.fetch_or(proc_bit, Ordering::AcqRel);
@@ -117,18 +86,14 @@ unsafe fn slot_write(v: &CFastLayoutView, p: *mut CFastProc, j: usize, mode: u32
         }
     }
 }
-
 fn mine_proc(v: &CFastLayoutView) -> *mut CFastProc {
     if v.my_procno >= 0 && v.my_procno < v.nprocs {
-        // SAFETY: `my_procno < nprocs`.
         unsafe { v.procs.add(v.my_procno as usize) }
     } else {
         ptr::null_mut()
     }
 }
-
 fn free_slot(p: &CFastProc) -> i32 {
-    // SAFETY: `p` is valid.
     {
         for (w, u) in p.used.iter().enumerate() {
             let free = !u.load(Ordering::Relaxed);
@@ -139,11 +104,7 @@ fn free_slot(p: &CFastProc) -> i32 {
     }
     -1
 }
-
-/// # Safety
-/// `s` must point to a valid `SiftRowLockShmLayout`.
 pub unsafe fn sift_fast_intent_init(s: *mut c_void) {
-    // SAFETY: initializes all fast intent atomics during DSM init.
     unsafe {
         let v = layout_view(s);
         for sh in 0..SIFT_FAST_SHARDS {
@@ -166,11 +127,6 @@ pub unsafe fn sift_fast_intent_init(s: *mut c_void) {
         }
     }
 }
-
-/// Sets fast intent slot (caller passes `top_xid` obtained on C side before calling Rust).
-///
-/// # Safety
-/// `s` and `loc` must be valid.
 pub(crate) unsafe fn sift_rs_fast_intent_set(
     s: *mut c_void,
     loc: *const RelFileLocator,
@@ -180,7 +136,6 @@ pub(crate) unsafe fn sift_rs_fast_intent_set(
     epoch: u32,
     top_xid: u32,
 ) -> i32 {
-    // SAFETY: writes only current backend's own `CFastProc` slot.
     unsafe {
         let v = layout_view(s);
         let p = mine_proc(&v);
@@ -215,11 +170,7 @@ pub(crate) unsafe fn sift_rs_fast_intent_set(
         -1
     }
 }
-
-/// # Safety
-/// `s` must point to a valid `SiftRowLockShmLayout`.
 pub unsafe extern "C" fn sift_fast_intent_restore(s: *mut c_void, slot: i32, mode: i32) {
-    // SAFETY: restores current backend's own slot mode.
     unsafe {
         let v = layout_view(s);
         let p = mine_proc(&v);
@@ -229,11 +180,7 @@ pub unsafe extern "C" fn sift_fast_intent_restore(s: *mut c_void, slot: i32, mod
         }
     }
 }
-
-/// # Safety
-/// `s` must point to a valid `SiftRowLockShmLayout`.
 pub unsafe extern "C" fn sift_fast_intent_release_all(s: *mut c_void) {
-    // SAFETY: clears all used slots of current backend.
     unsafe {
         let v = layout_view(s);
         let p = mine_proc(&v);
@@ -250,40 +197,30 @@ pub unsafe extern "C" fn sift_fast_intent_release_all(s: *mut c_void) {
         }
     }
 }
-
-/// # Safety
-/// `s` and `loc` must be valid.
 pub unsafe extern "C" fn sift_esc_coarse_enter(
     s: *mut c_void,
     loc: *const RelFileLocator,
     part_id: u64,
 ) {
-    // SAFETY: increments `coarse_active` on stripe.
     unsafe {
         let v = layout_view(s);
         let st = stripe_of(loc, part_id);
         (*v.esc_coarse_active[st]).fetch_add(1, Ordering::AcqRel);
     }
 }
-
-/// # Safety
-/// `s` and `loc` must be valid.
 pub unsafe extern "C" fn sift_esc_coarse_leave(
     s: *mut c_void,
     loc: *const RelFileLocator,
     part_id: u64,
 ) {
-    // SAFETY: decrements `coarse_active` on stripe.
     unsafe {
         let v = layout_view(s);
         let st = stripe_of(loc, part_id);
         (*v.esc_coarse_active[st]).fetch_sub(1, Ordering::AcqRel);
     }
 }
-
 unsafe fn slot_read(i: *const CFastIntent) -> (RelFileLocator, u32, u64, u32) {
     let mut spins = 0u32;
-    // SAFETY: seqlock read with non-CFI backoff (zero longjmp across Rust).
     unsafe {
         let sl = &*i;
         loop {
@@ -304,18 +241,12 @@ unsafe fn slot_read(i: *const CFastIntent) -> (RelFileLocator, u32, u64, u32) {
         }
     }
 }
-
-/// Scans fast intentions for a conflict; returns conflicting XID (`0` if none).
-///
-/// # Safety
-/// `s` and `loc` must be valid.
 pub unsafe extern "C" fn sift_fast_intent_conflict(
     s: *mut c_void,
     loc: *const RelFileLocator,
     part_id: u64,
     want: CEscModes,
 ) -> u32 {
-    // SAFETY: scans active procs bitmap after full memory barrier.
     unsafe {
         let v = layout_view(s);
         let st = stripe_of(loc, part_id);
@@ -362,14 +293,12 @@ pub unsafe extern "C" fn sift_fast_intent_conflict(
         0
     }
 }
-
 unsafe fn holder_in_the_way(
     v: &CFastLayoutView,
     loc: *const RelFileLocator,
     part_id: u64,
     want: CEscModes,
 ) -> u32 {
-    // SAFETY: copies coarse entries under shared stripe lock, then checks XID liveness unlocked.
     unsafe {
         let si = (sift_fi_host_stripe_of(loc, part_id) as usize) & (SIFT_ESC_STRIPES - 1);
         let cap = v.esc_buckets as usize;
@@ -395,16 +324,12 @@ unsafe fn holder_in_the_way(
         0
     }
 }
-
-/// # Safety
-/// `s` and `loc` must be valid.
 pub unsafe extern "C" fn sift_esc_in_the_way(
     s: *mut c_void,
     loc: *const RelFileLocator,
     part_id: u64,
     want: CEscModes,
 ) -> u32 {
-    // SAFETY: checks coarse holders, fast intentions, and relation-level coarse holders.
     unsafe {
         let v = layout_view(s);
         let mut xid = holder_in_the_way(&v, loc, part_id, want);
@@ -418,12 +343,8 @@ pub unsafe extern "C" fn sift_esc_in_the_way(
         }
     }
 }
-
-/// # Safety
-/// `s` must point to a valid `SiftRowLockShmLayout` and `si < SIFT_ESC_STRIPES`.
 pub unsafe extern "C" fn sift_esc_dir_reap(s: *mut c_void, si: u32) {
     let siu = (si as usize) & (SIFT_ESC_STRIPES - 1);
-    // SAFETY: copies stripe XIDs under shared lock, filters ended XIDs unlocked, compacts under exclusive lock.
     unsafe {
         let v = layout_view(s);
         let cap = v.esc_buckets as usize;
@@ -458,14 +379,10 @@ pub unsafe extern "C" fn sift_esc_dir_reap(s: *mut c_void, si: u32) {
         sift_shm_host_lwlock_rel(v.esc_lock[siu]);
     }
 }
-
-/// # Safety
-/// `s` may be null or a valid `SiftRowLockShmLayout`; `loc` may be null (matches `db`).
 pub unsafe extern "C" fn sift_esc_dir_drop(s: *mut c_void, loc: *const RelFileLocator, db: u32) {
     if s.is_null() {
         return;
     }
-    // SAFETY: compacts matching entries out of all 16 stripes under exclusive stripe locks.
     unsafe {
         let v = layout_view(s);
         let target = if loc.is_null() { None } else { Some(*loc) };
@@ -491,28 +408,14 @@ pub unsafe extern "C" fn sift_esc_dir_drop(s: *mut c_void, loc: *const RelFileLo
         }
     }
 }
-
-/// Returns escalation stripe capacity for `s` (or configured default when `s` is null).
-///
-/// # Safety
-/// `s` may be null or point to a valid `SiftRowLockShmLayout`.
 pub unsafe fn sift_esc_buckets(s: *const c_void) -> u32 {
     if !s.is_null() {
-        // SAFETY: `s` is non-null and valid.
         return unsafe { sift_fi_host_layout_buckets(s) };
     }
-    // SAFETY: reads configured default escalation bucket count.
     sift_fi_host_esc_buckets_default()
 }
-
-/// Returns effective directory stripe capacity honoring testing caps (`sift_esc_dir_cap`).
-///
-/// # Safety
-/// `s` may be null or point to a valid `SiftRowLockShmLayout`.
 pub unsafe extern "C" fn sift_esc_dir_cap(s: *const c_void) -> u32 {
-    // SAFETY: `s` is null or valid.
     let cap = unsafe { sift_esc_buckets(s) };
-    // SAFETY: reads testing bucket cap (0 when unset/non-testing).
     let test_cap = sift_fi_host_test_esc_buckets();
     if test_cap > 0 {
         cap.min(test_cap as u32)
@@ -520,21 +423,12 @@ pub unsafe extern "C" fn sift_esc_dir_cap(s: *const c_void) -> u32 {
         cap
     }
 }
-
-/// Returns shared-memory bytes required for fast-intent slots and active bitmaps (`sift_fast_intent_bytes`).
 pub fn sift_fast_intent_bytes() -> usize {
-    // SAFETY: reads `MaxBackends + NUM_AUXILIARY_PROCS`.
     let nprocs = sift_fi_host_nprocs().max(0) as usize;
     let active_words = nprocs.div_ceil(64 * SIFT_FAST_SHARDS) * SIFT_FAST_SHARDS;
     nprocs * size_of::<CFastProc>() + active_words * size_of::<CFastBitmap>()
 }
-
-/// Returns pointer to coarse escalation entries of stripe `si` (`sift_esc_entries`).
-///
-/// # Safety
-/// `s` must point to a valid `SiftRowLockShmLayout`.
 pub unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry {
-    // SAFETY: computes pointer past `SiftRowLockShmLayout` and fast-intent region.
     unsafe {
         let base = s
             .byte_add(sift_fi_host_layout_size() + sift_fast_intent_bytes())
@@ -543,9 +437,6 @@ pub unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry {
         base.add((si as usize) * buckets)
     }
 }
-
-/// # Safety
-/// `s` and `loc` must be valid.
 pub unsafe extern "C" fn sift_fast_intent_set(
     s: *mut c_void,
     loc: *const RelFileLocator,
@@ -555,10 +446,8 @@ pub unsafe extern "C" fn sift_fast_intent_set(
     epoch: u32,
     xid: u32,
 ) -> i32 {
-    // SAFETY: `s` and `loc` are valid.
     unsafe { sift_rs_fast_intent_set(s, loc, part_id, slot, mode as u32, epoch, xid) }
 }
-
 use crate::abi::consts::SIFT_ESC_PART_ALL;
 use crate::pg::externs::{
     sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,

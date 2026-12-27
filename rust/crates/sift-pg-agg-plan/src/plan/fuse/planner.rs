@@ -1,11 +1,6 @@
-//! Shared-pass cohort `fuse` eligibility & planning FFI (`sift-planner::fuse`).
-
 use core::slice;
-
 use sift_plan_ir::TimeWindow;
 use sift_planner::{FuseArm, KeySpan, SIFT_FUSE_MAX_TIME_GAP_FRAC, arms_may_fuse, union_key_spans};
-
-/// C-ABI descriptor for one candidate aggregate fuse arm.
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct SiftRsFuseArmDesc {
@@ -26,7 +21,6 @@ pub struct SiftRsFuseArmDesc {
     pub route_sig: u64,
     pub jsonqual_sig: u64,
 }
-
 impl From<&SiftRsFuseArmDesc> for FuseArm {
     fn from(d: &SiftRsFuseArmDesc) -> Self {
         Self {
@@ -51,14 +45,6 @@ impl From<&SiftRsFuseArmDesc> for FuseArm {
         }
     }
 }
-
-/// Unions two sorted lead-key span lists via `sift_planner::union_key_spans`,
-/// enforcing the caller's `max_spans` capacity (`SIFT_FUSE_MAX_SPANS`).
-///
-/// # Safety
-/// `a_lo`/`a_hi` must be valid for `na` items (or null when `na == 0`),
-/// `b_lo`/`b_hi` for `nb` items (or null when `nb == 0`),
-/// `out_lo`/`out_hi` for `max_spans` items, and `out_n` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fuse_union_keys(
     a_lo: *const i64,
@@ -72,7 +58,6 @@ pub unsafe fn sift_rs_fuse_union_keys(
     out_hi: *mut i64,
     out_n: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(out_n_ref) = out_n.as_mut() else {
             return false;
@@ -90,7 +75,6 @@ pub unsafe fn sift_rs_fuse_union_keys(
             slice::from_raw_parts(b_lo, nb as usize),
             slice::from_raw_parts(b_hi, nb as usize),
         );
-
         let a_spans: Vec<KeySpan> = alo
             .iter()
             .zip(ahi.iter())
@@ -101,7 +85,6 @@ pub unsafe fn sift_rs_fuse_union_keys(
             .zip(bhi.iter())
             .map(|(&lo, &hi)| KeySpan { lo, hi })
             .collect();
-
         let Some(merged) = union_key_spans(&a_spans, &b_spans) else {
             return false;
         };
@@ -125,11 +108,6 @@ pub unsafe fn sift_rs_fuse_union_keys(
         true
     }
 }
-
-/// Unions two per-slot time windows using `TimeWindow::union_within_gap` (`<= 25%` gap).
-///
-/// # Safety
-/// All 9 pointer arrays must be valid for `ncols` entries.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fuse_union_time(
     a_use: *const bool,
@@ -143,7 +121,6 @@ pub unsafe fn sift_rs_fuse_union_time(
     out_lo: *mut i64,
     out_hi: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ncols == 0 {
             return true;
@@ -174,7 +151,6 @@ pub unsafe fn sift_rs_fuse_union_time(
             slice::from_raw_parts_mut(out_lo, n),
         );
         let ohi = slice::from_raw_parts_mut(out_hi, n);
-
         for s in 0..n {
             ou[s] = false;
             olo[s] = 0;
@@ -194,8 +170,6 @@ pub unsafe fn sift_rs_fuse_union_time(
         true
     }
 }
-
-/// Checks whether a fuse arm is excluded from cohort sharing (`FuseArm::is_excluded`).
 pub fn sift_rs_fuse_arm_excluded(
     param_exec: bool,
     cube_served: bool,
@@ -226,21 +200,17 @@ pub fn sift_rs_fuse_arm_excluded(
     };
     arm.is_excluded(cursor_exec)
 }
-
-/// Checks whether `cand` is structurally & safety-wise eligible to join `lead`'s cohort.
-///
-/// # Safety
-/// `lead` and `cand` must be valid pointers.
 pub unsafe fn sift_rs_fuse_arms_may_fuse(
     lead: *const SiftRsFuseArmDesc,
     cand: *const SiftRsFuseArmDesc,
     cursor_exec: bool,
 ) -> bool {
-    // SAFETY: caller provides valid pointers for `lead` and `cand`.
-    let (Some(l), Some(c)) = (unsafe { lead.as_ref() }, unsafe { cand.as_ref() }) else {
-        return false;
-    };
-    let lead_arm = FuseArm::from(l);
-    let cand_arm = FuseArm::from(c);
-    arms_may_fuse(&lead_arm, &cand_arm, cursor_exec)
+    unsafe {
+        let (Some(l), Some(c)) = (lead.as_ref(), cand.as_ref()) else {
+            return false;
+        };
+        let lead_arm = FuseArm::from(l);
+        let cand_arm = FuseArm::from(c);
+        arms_may_fuse(&lead_arm, &cand_arm, cursor_exec)
+    }
 }

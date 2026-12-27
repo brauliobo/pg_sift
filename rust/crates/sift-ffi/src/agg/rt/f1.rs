@@ -1,12 +1,8 @@
-//! `sift-ffi` targets of the aggregate planner's host table: f1.
-
 use sift_pg_agg_plan::hooks::F1Hooks;
-
 pub const PLAN_F1: F1Hooks = F1Hooks {
     pg_alloc_u8: crate::f1::common::pg_alloc_u8,
     sift_conn_keys_free: {
         unsafe extern "C" fn sift_conn_keys_free(a0: *mut core::ffi::c_void) {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::f1::conn::sift_conn_keys_free(a0.cast()) }
         }
         sift_conn_keys_free
@@ -20,7 +16,6 @@ pub const PLAN_F1: F1Hooks = F1Hooks {
             a3: u32,
             a4: *mut bool,
         ) {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::f1::conn::pg::fill::sift_conn_probe_batch(a0.cast(), a1, a2, a3, a4) }
         }
         sift_conn_probe_batch
@@ -32,7 +27,6 @@ pub const PLAN_F1: F1Hooks = F1Hooks {
             a2: i16,
             a3: *mut sift_abi::HostSnap,
         ) -> *mut core::ffi::c_void {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::f1::conn::pg::fill::sift_conn_probe_begin(a0, a1, a2, a3).cast() }
         }
         sift_conn_probe_begin

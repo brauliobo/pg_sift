@@ -1,15 +1,8 @@
-//! Liveness query C-ABI entrypoints (`live2`, `seg_live_*`, `seg_lookup`, `seg_term_*`).
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::core::{
+    live2_key, live2_mask, live2_rows_rs, live2_rs, seg_live_count_rs, seg_live_rows_rs,
+    seg_live_totals_rs, seg_page_live_rs, seg_page_mask_live_rs, seg_term_stats_rs,
+};
 use crate::SiftTermInfo;
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use crate::host::{pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete};
 use crate::seg_abi::{
     CLive2, CSiftDocChunk, CSiftLive2HeaderData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
@@ -17,22 +10,18 @@ use crate::seg_abi::{
     seg_post_open, seg_sr_release, sift_block_sb, sift_key_block,
 };
 use crate::segment::{docmap_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
-
-use super::core::{
-    live2_key, live2_mask, live2_rows_rs, live2_rs, seg_live_count_rs, seg_live_rows_rs,
-    seg_live_totals_rs, seg_page_live_rs, seg_page_mask_live_rs, seg_term_stats_rs,
-};
-
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- C-ABI entrypoints ---- */
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_live2(
     seg: *mut CSiftSegment,
     out: *mut *mut CLive2,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `live2_rs`.
     unsafe {
         match live2_rs(&mut *seg, err) {
             Ok(p) => {
@@ -43,16 +32,12 @@ pub unsafe extern "C" fn sift_rs_r3_live2(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_live2_rows(
     seg: *mut CSiftSegment,
     sb: u32,
     out: *mut *const SiftGrp,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `live2_rows_rs`.
     unsafe {
         match live2_rows_rs(&mut *seg, sb, err) {
             Ok(p) => {
@@ -63,9 +48,6 @@ pub unsafe extern "C" fn sift_rs_r3_live2_rows(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_page_mask_live(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
@@ -74,7 +56,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_page_mask_live(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `seg_page_mask_live_rs`.
     unsafe {
         match seg_page_mask_live_rs(&mut *seg, &*dc, page as usize, mask, err) {
             Ok(v) => {
@@ -85,9 +66,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_page_mask_live(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_rows(
     seg: *mut CSiftSegment,
     sb: u32,
@@ -95,7 +73,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_rows(
     out: *mut *const SiftGrp,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `seg_live_rows_rs`.
     unsafe {
         match seg_live_rows_rs(&mut *seg, sb, legacy, err) {
             Ok(p) => {
@@ -106,21 +83,14 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_rows(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_cursor(
     seg: *mut CSiftSegment,
     cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates cursor struct creation to `seg_live_cursor_new`.
     unsafe { crate::seg_live_api::seg_live_cursor_new_rs(seg, cx, out, err) }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_count(
     seg: *mut CSiftSegment,
     g: *const SiftGrp,
@@ -128,7 +98,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_count(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `seg_live_count_rs`.
     unsafe {
         match seg_live_count_rs(&mut *seg, &*g, pages, err) {
             Ok(v) => {
@@ -139,9 +108,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_count(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_mask(
     seg: *mut CSiftSegment,
     sb: u32,
@@ -150,7 +116,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_mask(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `seg` and `mask` are valid.
     unsafe {
         let s = &mut *seg;
         if s.fmt >= SIFT_SEGFMT_LIVEROWS {
@@ -179,9 +144,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_mask(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_page_live(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
@@ -189,16 +151,12 @@ pub unsafe extern "C" fn sift_rs_r3_seg_page_live(
     live: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `seg_page_live_rs`.
     unsafe {
         seg_page_live_rs(&mut *seg, &*dc, page as usize, live, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_lookup(
     seg: *mut CSiftSegment,
     term: *const u8,
@@ -207,7 +165,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_lookup(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         let mut found = false;
@@ -233,31 +190,23 @@ pub unsafe extern "C" fn sift_rs_r3_seg_lookup(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_totals(
     seg: *mut CSiftSegment,
     ndocs: *mut u64,
     sum_dl: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `seg_live_totals_rs`.
     unsafe {
         seg_live_totals_rs(&mut *seg, ndocs, sum_dl, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_stable(
     seg: *mut CSiftSegment,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
@@ -280,16 +229,12 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_stable(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_key_live(
     seg: *mut CSiftSegment,
     key: u64,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
@@ -341,31 +286,23 @@ pub unsafe extern "C" fn sift_rs_r3_seg_key_live(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_term_stats(
     seg: *mut CSiftSegment,
     info: *mut SiftTermInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `seg_term_stats_rs`.
     unsafe {
         seg_term_stats_rs(&mut *seg, &mut *info, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
@@ -440,16 +377,12 @@ pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_rank(
     seg: *mut CSiftSegment,
     key: u64,
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         let blk = sift_key_block(key);
@@ -458,8 +391,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_rank(
         let mut dc = core::mem::zeroed::<CSiftDocChunk>();
         let mut present = [0u64; SIFT_OFFMASK_WORDS];
         let mut live = [0u64; SIFT_OFFMASK_WORDS];
-        let mut rank = 0u64;
-        let mut found = false;
+        let (mut rank, mut found) = (0u64, false);
         let res = (|| -> Result<(), SiftStatus> {
             if off >= 0
                 && (off as usize) < SIFT_OFFMASK_WORDS * 64

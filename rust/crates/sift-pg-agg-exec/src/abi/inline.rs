@@ -1,76 +1,52 @@
-//! Pure-Rust replacements for `static inline` C header helpers and PG compatibility
-//! macros previously declared in `sift_externs.rs` (`agg_pwt_ffi`).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::HostMemCtx;
-use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_agg_vexpr::group::Acc;
-use sift_agg_vexpr::group::AccOp;
-use sift_agg_vexpr::group::FoldErr;
-use sift_agg_vexpr::group::acc_combine;
-use sift_agg_vexpr::group::agg_nan_op_index;
-use sift_agg_vexpr::group::classify_acc_op;
-
 use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
-use crate::abi::spec::{CSiftAggCall, CSiftAggExt, CSiftAggSpec};
-use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
-use crate::c::sift_host_limit_get;
-use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes, CSiftRadixShape};
-use crate::host::nan_mask;
-use crate::win::partsort::CSiftAggSource;
-
 use crate::abi::par::{PWT_TAG_RELABEL, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
 use crate::abi::pg_leaves::{
     MemoryContextAlloc, PG_MAX_ALLOC_SIZE, ereport_err, fast, float_overflow_error, node_fields,
     node_tag, p_u64, pg_op, pwt_pg_entry, repalloc, repalloc_huge, u64_p,
 };
+use crate::abi::spec::{CSiftAggCall, CSiftAggExt, CSiftAggSpec};
+use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
 use crate::abi::win_topn::{CSiftCardStatsView, CSiftColCardStats, CSiftTextSlot};
+use crate::c::sift_host_limit_get;
+use crate::consts::{DIST_PHASE_FAST, DIST_TIER_MOVED, SIFT_AGG_ORD_LEAF, SIFT_DIST_CACHE_BYTES};
+use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes, CSiftRadixShape};
+use crate::host::nan_mask;
 use crate::pg::externs::{MemoryContextAllocExtended, pfree, work_mem};
 use crate::pipe::pg_exec::sift_agg_wide_overflow;
 use crate::vexpr::host::sift_ht_init_ex;
-use sift_pg_base::abi::externs::MemoryContextDelete;
-
-use crate::consts::DIST_PHASE_FAST;
-use crate::consts::DIST_TIER_MOVED;
-use crate::consts::SIFT_AGG_ORD_LEAF;
-use crate::consts::SIFT_DIST_CACHE_BYTES;
+use crate::win::partsort::CSiftAggSource;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::HostMemCtx;
+use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_agg_vexpr::group::{Acc, AccOp, FoldErr, acc_combine, agg_nan_op_index, classify_acc_op};
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
-
+use sift_pg_base::abi::externs::MemoryContextDelete;
 #[inline]
 pub fn agg_enabled() -> bool {
     crate::abi::misc::sift_enable_agg.load(Ordering::Relaxed)
 }
-
 #[inline]
 pub fn agg_exact_float() -> bool {
     crate::abi::misc::sift_agg_exact_float.load(Ordering::Relaxed)
 }
-
 #[inline]
 pub fn sift_f2_granule_rows() -> u32 {
-    // SAFETY: `sift_host_limit_get` reads immutable limit override.
     unsafe { sift_host_limit_get(c"f2_granule_rows".as_ptr(), SIFT_GRANULE_ROWS as i64) as u32 }
 }
-
 #[inline]
 pub fn sift_mem_fits(budget: usize, held: usize, growth: usize) -> bool {
     held <= budget && growth <= budget - held
 }
-
 #[inline]
 pub unsafe fn sift_work_budget() -> u64 {
-    // SAFETY: reads PG GUC `work_mem`.
     let wm = unsafe { work_mem };
     (wm.max(1) as u64) * 1024
 }
-
 #[inline]
 pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if need > PG_MAX_ALLOC_SIZE {
             let label = CStr::from_ptr(what).to_str().unwrap_or("allocation");
@@ -80,7 +56,6 @@ pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> u
                 need / 1024,
                 PG_MAX_ALLOC_SIZE / 1024
             );
-
             pwt_pg_entry::<()>(|| {
                 Err(ereport_err(
                     0,
@@ -98,30 +73,24 @@ pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> u
         need.max(doubled).min(PG_MAX_ALLOC_SIZE)
     }
 }
-
 #[inline]
 pub fn sift_par_budget_join(b: *mut c_void, gen_v: u32) -> bool {
     fast(20, p_u64(b), 1, u64::from(gen_v)) != 0
 }
-
 #[inline]
 pub fn sift_par_budget_leave(b: *mut c_void, gen_v: u32) -> bool {
     fast(20, p_u64(b), 2, u64::from(gen_v)) != 0
 }
-
 #[inline]
 pub fn sift_par_budget_close(b: *mut c_void, consumers: u32) -> bool {
     fast(20, p_u64(b), 3, u64::from(consumers)) != 0
 }
-
 #[inline]
 pub fn sift_path_disabled(p: *const c_void) -> bool {
     fast(11, p_u64(p), 1, 0) != 0
 }
-
 #[inline]
 pub unsafe fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
-    // SAFETY: runs PG op 13 sub-op 0 via `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let _ = pg_op(13, &[0, p_u64(td)])?;
@@ -129,10 +98,8 @@ pub unsafe fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
         });
     }
 }
-
 #[inline]
 pub unsafe fn sift_collate_is_c(collid: u32) -> bool {
-    // SAFETY: calls `f2_agg_pg_primitives.c`'s `sift_f2e_pg_collate_is_c` under `c_try`.
     unsafe {
         pwt_pg_entry(|| {
             crate::abi::pg_leaves::c_try(|| {
@@ -141,10 +108,8 @@ pub unsafe fn sift_collate_is_c(collid: u32) -> bool {
         })
     }
 }
-
 #[inline]
 pub unsafe fn sift_collation_deterministic(collid: u32) -> bool {
-    // SAFETY: calls `f2_agg_pg_primitives.c`'s `sift_f2e_pg_collation_deterministic` under `call_host`.
     unsafe {
         pwt_pg_entry(|| {
             let mut ok = false;
@@ -161,11 +126,9 @@ pub unsafe fn sift_collation_deterministic(collid: u32) -> bool {
         })
     }
 }
-
 #[inline]
 pub unsafe fn sift_strip_relabel(mut n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     while !n.is_null() && node_tag(n) == PWT_TAG_RELABEL {
-        // SAFETY: `node_fields(22, n)` reads `RelabelType.arg`.
         let Ok(f) = node_fields(22, n.cast()) else {
             break;
         };
@@ -173,7 +136,6 @@ pub unsafe fn sift_strip_relabel(mut n: *mut sift_abi::PgNode) -> *mut sift_abi:
     }
     n
 }
-
 #[inline]
 pub fn sift_radix_parts(participants: c_int) -> u32 {
     let mut p = 16u32;
@@ -183,19 +145,15 @@ pub fn sift_radix_parts(participants: c_int) -> u32 {
     }
     p
 }
-
 #[inline]
 pub unsafe fn sift_hbytes_init(b: *mut CSiftHugeBytes, cx: *mut HostMemCtx) {
-    // SAFETY: `b` is writable.
     unsafe {
         ptr::write_bytes(b.cast::<u8>(), 0, size_of::<CSiftHugeBytes>());
         (*b).cx = cx;
     }
 }
-
 #[inline]
 pub unsafe fn sift_hbytes_free(b: *mut CSiftHugeBytes) {
-    // SAFETY: `b` is writable; frees PG allocation if non-null.
     unsafe {
         if !(*b).buf.is_null() {
             pfree((*b).buf.cast());
@@ -203,16 +161,12 @@ pub unsafe fn sift_hbytes_free(b: *mut CSiftHugeBytes) {
         ptr::write_bytes(b.cast::<u8>(), 0, size_of::<CSiftHugeBytes>());
     }
 }
-
 #[inline]
 pub unsafe fn sift_hbytes_reset(b: *mut CSiftHugeBytes) {
-    // SAFETY: `b` is writable.
     unsafe { (*b).len = 0 };
 }
-
 #[inline]
 pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
-    // SAFETY: grows `b->buf` with `MCXT_ALLOC_HUGE` to hold `len + more` bytes and returns `&buf[len]`.
     unsafe {
         let need = (*b).len.wrapping_add(more);
         if need < (*b).len {
@@ -249,10 +203,8 @@ pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
         at
     }
 }
-
 #[inline]
 pub unsafe fn sift_hbytes_put(b: *mut CSiftHugeBytes, p: *const c_void, n: usize) {
-    // SAFETY: reserves `n` bytes and copies `p[..n]`.
     unsafe {
         if n > 0 {
             let dst = sift_hbytes_room(b, n);
@@ -261,25 +213,19 @@ pub unsafe fn sift_hbytes_put(b: *mut CSiftHugeBytes, p: *const c_void, n: usize
         (*b).len += n;
     }
 }
-
 #[inline]
 pub unsafe fn sift_bytes_init(b: *mut CSiftBytes, cx: *mut HostMemCtx) {
-    // SAFETY: `b` is writable.
     unsafe {
         ptr::write_bytes(b.cast::<u8>(), 0, size_of::<CSiftBytes>());
         (*b).cx = cx;
     }
 }
-
 #[inline]
 pub unsafe fn sift_bytes_reset(b: *mut CSiftBytes) {
-    // SAFETY: `b` is writable.
     unsafe { (*b).len = 0 };
 }
-
 #[inline]
 pub unsafe fn sift_bytes_room(b: *mut CSiftBytes, more: u32) -> *mut u8 {
-    // SAFETY: grows `b->buf` up to `MaxAllocSize`.
     unsafe {
         let need = u64::from((*b).len) + u64::from(more);
         if need > u64::from((*b).cap) {
@@ -308,10 +254,8 @@ pub unsafe fn sift_bytes_room(b: *mut CSiftBytes, more: u32) -> *mut u8 {
         (*b).buf.add((*b).len as usize)
     }
 }
-
 #[inline]
 pub unsafe fn sift_bytes_put(b: *mut CSiftBytes, p: *const c_void, n: u32) {
-    // SAFETY: ensures room and appends `n` bytes.
     unsafe {
         if n > 0 {
             let dst = sift_bytes_room(b, n);
@@ -320,10 +264,8 @@ pub unsafe fn sift_bytes_put(b: *mut CSiftBytes, p: *const c_void, n: u32) {
         (*b).len += n;
     }
 }
-
 #[inline]
 pub unsafe fn sift_tslot_bytes(ts: *const c_void, len: *mut u32) -> *const c_char {
-    // SAFETY: `ts` points to a valid `SiftTextSlot`.
     unsafe {
         let s = &*ts.cast::<CSiftTextSlot>();
         *len = s.v1 as u32;
@@ -334,7 +276,6 @@ pub unsafe fn sift_tslot_bytes(ts: *const c_void, len: *mut u32) -> *const c_cha
         }
     }
 }
-
 #[repr(C)]
 struct DistCacheEntry {
     hash: u64,
@@ -342,7 +283,6 @@ struct DistCacheEntry {
     len1: u32,
     bytes: [u8; SIFT_DIST_CACHE_BYTES],
 }
-
 #[inline]
 pub unsafe fn sift_dist_cache_seen(
     cache: *mut c_void,
@@ -355,7 +295,6 @@ pub unsafe fn sift_dist_cache_seen(
     if n > SIFT_DIST_CACHE_BYTES {
         return false;
     }
-    // SAFETY: `cache` covers `SIFT_DIST_CACHE_SLOTS` entries.
     unsafe {
         let idx = (hash as usize) & (SIFT_DIST_CACHE_SLOTS - 1);
         let e = &mut *cache.cast::<DistCacheEntry>().add(idx);
@@ -376,10 +315,8 @@ pub unsafe fn sift_dist_cache_seen(
         false
     }
 }
-
 #[inline]
 pub unsafe fn sift_rec_table_init(ht: *mut CSiftSaltedHT, slots: u32, sh: *const CSiftRadixShape) {
-    // SAFETY: `sh` and `ht` are valid; checks invariant and calls `sift_ht_init_ex`.
     unsafe {
         let s = &*sh;
         if !(s.ext_dist_off == SIFT_HT_NO_EXT || (!s.inline_ext && s.flush.is_null())) {
@@ -394,10 +331,8 @@ pub unsafe fn sift_rec_table_init(ht: *mut CSiftSaltedHT, slots: u32, sh: *const
         (*ht).inline_ext = s.inline_ext;
     }
 }
-
 #[inline]
 pub unsafe fn sift_ht_bytes(ht: *const CSiftSaltedHT) -> usize {
-    // SAFETY: `ht` is valid.
     unsafe {
         let h = &*ht;
         (h.capacity as usize) * (size_of::<CSiftAggSlot64>() + 1)
@@ -405,13 +340,10 @@ pub unsafe fn sift_ht_bytes(ht: *const CSiftSaltedHT) -> usize {
             + (h.arena_cap as usize)
     }
 }
-
 #[inline]
 pub unsafe fn sift_ht_ext(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64) -> *mut u8 {
-    // SAFETY: `ht` and `slot` are valid.
     unsafe {
-        let h = &*ht;
-        let s = &*slot;
+        let (h, s) = (&*ht, &*slot);
         if h.inline_ext {
             s.agg_raw.as_ptr().cast_mut()
         } else {
@@ -420,30 +352,25 @@ pub unsafe fn sift_ht_ext(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64)
         }
     }
 }
-
 #[repr(C)]
 pub(crate) struct WideKeyHdr {
     pub(crate) len: u32,
     bytes: [u8; 0],
 }
-
 #[inline]
 pub unsafe fn sift_ht_wide_key(
     _ht: *const CSiftSaltedHT,
     slot: *const CSiftAggSlot64,
     len: *mut u32,
 ) -> *const u8 {
-    // SAFETY: `slot->key[0]` stores `SiftWideKey *` in wide-key HTs.
     unsafe {
         let r = (*slot).key[0] as usize as *const WideKeyHdr;
         *len = (*r).len;
         (*r).bytes.as_ptr()
     }
 }
-
 #[inline]
 pub unsafe fn group_acc_op(a: *const CSiftAggCall) -> u32 {
-    // SAFETY: `a` is valid.
     let c = unsafe { &*a };
     match classify_acc_op(c.kind, c.arg.typid, c.arg.derive, agg_exact_float()) {
         AccOp::None => 0,
@@ -461,7 +388,6 @@ pub unsafe fn group_acc_op(a: *const CSiftAggCall) -> u32 {
         AccOp::ArgMin => 12,
     }
 }
-
 #[inline]
 const fn acc_op_from_u32(v: u32) -> AccOp {
     match v {
@@ -480,14 +406,11 @@ const fn acc_op_from_u32(v: u32) -> AccOp {
         _ => AccOp::None,
     }
 }
-
 #[inline]
 pub unsafe fn sift_agg_nan_op(a: *const CSiftAggCall) -> u32 {
-    // SAFETY: `a` is valid.
     let c = unsafe { &*a };
     agg_nan_op_index(c.kind, c.arg.typid) as u32
 }
-
 #[inline]
 const fn acc_from_c(a: &CAggAcc) -> Acc {
     Acc {
@@ -497,10 +420,8 @@ const fn acc_from_c(a: &CAggAcc) -> Acc {
         aux: a.aux,
     }
 }
-
 #[inline]
 pub unsafe fn sift_agg_acc_combine(op: u32, nan: u32, dst: *mut CAggAcc, src: *const CAggAcc) {
-    // SAFETY: `dst` and `src` are valid `CAggAcc` pointers; zero `Drop` locals across overflow raise.
     unsafe {
         let d = &mut *dst;
         let mut dv = acc_from_c(d);
@@ -517,35 +438,27 @@ pub unsafe fn sift_agg_acc_combine(op: u32, nan: u32, dst: *mut CAggAcc, src: *c
         d.aux = dv.aux;
     }
 }
-
 #[inline]
 pub unsafe fn group_dist_live_bytes(g: *const CSiftAggGroup) -> u64 {
-    // SAFETY: delegates to crate-local Rust `group_dist_live_bytes`.
     unsafe { crate::group::dist_tiered::group_dist_live_bytes(g.cast()) }
 }
-
 #[inline]
 pub unsafe fn group_dist_valued(g: *const CSiftAggGroup, slot: u32) -> bool {
-    // SAFETY: `g` is valid.
     unsafe {
         let w = (slot >> 6) as usize;
         w < ((*g).dvalued_words as usize) && ((*(*g).dvalued.add(w) >> (slot & 63)) & 1) != 0
     }
 }
-
 #[inline]
 pub unsafe fn group_dist_fast(set: *const CAggSet, k: u32) -> bool {
-    // SAFETY: `set` is valid.
     unsafe {
         let ds = &(*set).dstate;
         ds.phase == DIST_PHASE_FAST
             && (ds.tier.is_null() || *ds.tier.add(k as usize) != DIST_TIER_MOVED)
     }
 }
-
 #[inline]
 pub unsafe fn sift_agg_elem_ord_slot(el: *const c_void) -> c_int {
-    // SAFETY: `el` points to `CSiftAggXElem`.
     unsafe {
         let e = &*el.cast::<crate::abi::spec::CSiftAggXElem>();
         for c in 0..(e.ncols.max(0) as usize) {
@@ -556,10 +469,8 @@ pub unsafe fn sift_agg_elem_ord_slot(el: *const c_void) -> c_int {
         -1
     }
 }
-
 #[inline]
 pub unsafe fn sift_agg_spec_part_oid(sp: *const CSiftAggSpec, k: c_int) -> u32 {
-    // SAFETY: `sp` is valid.
     unsafe {
         let s = &*sp;
         if s.nparts > 0 {
@@ -569,10 +480,8 @@ pub unsafe fn sift_agg_spec_part_oid(sp: *const CSiftAggSpec, k: c_int) -> u32 {
         }
     }
 }
-
 #[inline]
 pub unsafe fn sift_agg_spec_part_is_table(sp: *const CSiftAggSpec, k: c_int) -> bool {
-    // SAFETY: `sp` is valid.
     unsafe {
         let s = &*sp;
         if s.nparts > 0 {
@@ -582,14 +491,12 @@ pub unsafe fn sift_agg_spec_part_is_table(sp: *const CSiftAggSpec, k: c_int) -> 
         }
     }
 }
-
 #[inline]
 pub unsafe fn sift_agg_spec_source_attno(
     sp: *const CSiftAggSpec,
     source: c_int,
     attno: i16,
 ) -> i16 {
-    // SAFETY: `sp` is valid.
     unsafe {
         let s = &*sp;
         if s.nparts > 0 && attno > 0 && i32::from(attno) <= s.part_ncols {
@@ -600,10 +507,8 @@ pub unsafe fn sift_agg_spec_source_attno(
         }
     }
 }
-
 #[inline]
 pub unsafe fn sift_card_col(v: *const CSiftCardStatsView, col: u32) -> *const CSiftColCardStats {
-    // SAFETY: `v` is null-checked before reading.
     unsafe {
         let Some(s) = v.as_ref() else {
             return ptr::null();
@@ -617,10 +522,8 @@ pub unsafe fn sift_card_col(v: *const CSiftCardStatsView, col: u32) -> *const CS
         s.cols.add(col as usize)
     }
 }
-
 #[inline]
 pub unsafe fn sift_agg_ext_piped(ext: *const c_void) -> bool {
-    // SAFETY: `ext` is null-checked before reading.
     unsafe {
         let Some(x) = ext.cast::<CSiftAggExt>().as_ref() else {
             return false;
@@ -628,10 +531,8 @@ pub unsafe fn sift_agg_ext_piped(ext: *const c_void) -> bool {
         x.ndims > 0 || x.series.lo > 0
     }
 }
-
 #[inline]
 pub unsafe fn sift_agg_release_src_cx(src: *mut *mut CSiftAggSource, cx: *mut *mut HostMemCtx) {
-    // SAFETY: closes non-null source and deletes non-null MemoryContext.
     unsafe {
         if !(*src).is_null() {
             let s = *src;

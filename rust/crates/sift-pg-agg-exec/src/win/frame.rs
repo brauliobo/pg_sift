@@ -1,17 +1,3 @@
-//! Live C-ABI replacement for `src/agg/win/frame.c` (956 LOC) — buffer, push, and spill.
-//!
-//! Opaque PG-context-allocated `SiftWinFrameBuf` handling partition buffering,
-//! peer-group tracking, string dictionary interning, and BufFile spill/restore.
-
-use crate::win::dict::{sift_win_dict_extra_bytes, sift_win_dict_reset};
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::pg::VARHDRSZ;
-
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_agg_exec::win::frame_math::needs_frame_buf as safe_needs_frame_buf;
-
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
@@ -23,14 +9,17 @@ use crate::c::{
 };
 use crate::common::{alloc_pg_bytes, realloc_pg_bytes, set_err};
 use crate::shared::exec_abi_vec::CSiftVec;
-
+use crate::win::dict::{sift_win_dict_extra_bytes, sift_win_dict_reset};
 use crate::win::stream_abi::{
     CSiftWinBatch, CSiftWinFuncSpec, CSiftWinVal, CSiftWindowSpec, SWIN_NTH_VALUE,
 };
-
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::pg::VARHDRSZ;
+use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_agg_exec::win::frame_math::needs_frame_buf as safe_needs_frame_buf;
 pub const FRAME_ERR_NTILE: u32 = 1;
 pub const FRAME_ERR_NTH_VALUE: u32 = 2;
-
 /// C-ABI mirror of `SiftWinVarLoc` (`src/agg/win/dict.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -38,9 +27,7 @@ pub struct CSiftWinVarLoc {
     pub off: i64,
     pub len: u32,
 }
-
 pub use crate::win::dict::CSiftWinDict;
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct FrameCell {
@@ -50,7 +37,6 @@ pub struct FrameCell {
     pub nan: bool,
     pub nth_null: bool,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct FrameFunc {
@@ -65,15 +51,12 @@ pub struct FrameFunc {
     pub full_val: CSiftWinVal,
     pub dict: CSiftWinDict,
 }
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct PeerSpan {
     pub start: u64,
     pub end: u64,
 }
-
-/// Opaque PG-context-allocated `SiftWinFrameBuf`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftWinFrameBuf {
@@ -82,7 +65,6 @@ pub struct CSiftWinFrameBuf {
     pub part_cx: *mut HostMemCtx,
     pub emit_cx: *mut HostMemCtx,
     pub max_bytes: u64,
-
     pub func: *mut FrameFunc,
     pub row_size: usize,
     pub rows: *mut u8,
@@ -93,17 +75,14 @@ pub struct CSiftWinFrameBuf {
     pub peers: *mut PeerSpan,
     pub npeers: u64,
     pub peer_cap: u64,
-
     pub row_spill: *mut HostBufFile,
     pub var_spill: *mut HostBufFile,
     pub var_off: i64,
     pub mem_bytes: u64,
     pub spilled: bool,
-
     pub finished: bool,
     pub emit_pos: u64,
 }
-
 pub use crate::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 pub use crate::leaf::sift_r3_win_var_read;
 use crate::leaf::{
@@ -111,79 +90,58 @@ use crate::leaf::{
     sift_r3_get_typlenbyval, sift_r3_win_dict_intern, sift_r3_win_dict_spill,
     sift_r3_win_var_write,
 };
-
 #[inline]
 pub unsafe fn frame_row_tag(row: *const u8) -> u64 {
-    // SAFETY: `tag` is at offset 0 of `FrameRow`.
     unsafe { *row.cast::<u64>() }
 }
-
 #[inline]
 pub unsafe fn frame_row_set_tag(row: *mut u8, tag: u64) {
-    // SAFETY: `tag` is at offset 0 of `FrameRow`.
     unsafe { *row.cast::<u64>() = tag };
 }
-
 #[inline]
 pub unsafe fn frame_row_peer_grp(row: *const u8) -> u64 {
-    // SAFETY: `peer_grp` is at offset 8 of `FrameRow`.
     unsafe { *row.add(8).cast::<u64>() }
 }
-
 #[inline]
 pub unsafe fn frame_row_set_peer_grp(row: *mut u8, g: u64) {
-    // SAFETY: `peer_grp` is at offset 8 of `FrameRow`.
     unsafe { *row.add(8).cast::<u64>() = g };
 }
-
 #[inline]
 pub unsafe fn frame_row_cell_ptr(row: *const u8, f: usize) -> *const FrameCell {
-    // SAFETY: `cell[f]` starts at offset 16 (aligned to 16).
     unsafe { row.add(16).cast::<FrameCell>().add(f) }
 }
-
 #[inline]
 pub unsafe fn frame_row_cell_ptr_mut(row: *mut u8, f: usize) -> *mut FrameCell {
-    // SAFETY: `cell[f]` starts at offset 16 (aligned to 16).
     unsafe { row.add(16).cast::<FrameCell>().add(f) }
 }
-
 #[inline]
 unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
     if v.all_valid {
         true
     } else {
-        // SAFETY: `v.valid` covers `r >> 6`.
         ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
 }
-
 #[inline]
 unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
     if v.nan.is_null() {
         false
     } else {
-        // SAFETY: `v.nan` covers `r >> 6`.
         ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
 }
-
 #[inline]
 unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
-    // SAFETY: delegates to shared `agg1_exec_ffi::vec_int_at`.
     unsafe { crate::common::vec_int_at(v, r) }
 }
-
 #[inline]
 fn strview_ptr(sv: &CSiftStrView) -> *const u8 {
     if sv.len > 12 {
-        // SAFETY: `len > 12` selects pointer representation.
         unsafe { sv.u.ptr.cast() }
     } else {
         sv.prefix.as_ptr()
     }
 }
-
 pub unsafe fn with_win_func_flags<R>(
     spec: *const CSiftWindowSpec,
     flag_of: impl Fn(&CSiftWinFuncSpec) -> bool,
@@ -192,7 +150,6 @@ pub unsafe fn with_win_func_flags<R>(
     if spec.is_null() {
         return None;
     }
-    // SAFETY: `spec` is valid and `spec.funcs` has `spec.n_funcs` entries.
     let (sp, funcs) = unsafe {
         let sp = &*spec;
         let funcs = if sp.n_funcs <= 0 || sp.funcs.is_null() {
@@ -215,13 +172,7 @@ pub unsafe fn with_win_func_flags<R>(
     let fvec: Vec<bool> = funcs.iter().map(flag_of).collect();
     Some(f(sp, &kvec, &fvec))
 }
-
-/// Returns whether a window spec requires the partition-buffered frame evaluator.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftWindowSpec`.
 pub unsafe fn sift_win_needs_frame_buf(spec: *const CSiftWindowSpec) -> bool {
-    // SAFETY: `spec` and `spec.funcs` are valid per caller contract.
     unsafe {
         with_win_func_flags(
             spec,
@@ -231,11 +182,6 @@ pub unsafe fn sift_win_needs_frame_buf(spec: *const CSiftWindowSpec) -> bool {
     }
     .unwrap_or(false)
 }
-
-/// Rust entrypoint for `sift_win_frame_create`.
-///
-/// # Safety
-/// `spec`, `out`, `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_win_frame_create(
     cxt: *mut HostMemCtx,
     spec: *const CSiftWindowSpec,
@@ -243,7 +189,6 @@ pub unsafe extern "C" fn sift_rs_win_frame_create(
     out: *mut *mut CSiftWinFrameBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates `CSiftWinFrameBuf` and child contexts in `cxt`.
     unsafe {
         let sp = &*spec;
         let fb_ptr = alloc_pg_bytes(cxt, size_of::<CSiftWinFrameBuf>(), 16, true, err)
@@ -295,13 +240,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_create(
     }
     SiftStatus::Ok
 }
-
-/// Resets per-partition state while preserving cumulative dictionary stats.
-///
-/// # Safety
-/// `fb_ptr` must point to a valid `CSiftWinFrameBuf`.
 pub unsafe extern "C" fn sift_win_frame_reset(fb_ptr: *mut CSiftWinFrameBuf) {
-    // SAFETY: closes spill files, frees peers, resets dicts and partition contexts.
     unsafe {
         let fb = &mut *fb_ptr;
         if !fb.row_spill.is_null() {
@@ -333,21 +272,14 @@ pub unsafe extern "C" fn sift_win_frame_reset(fb_ptr: *mut CSiftWinFrameBuf) {
         sift_r3_mcxt_reset(fb.part_cx);
     }
 }
-
-/// Sums cumulative string dictionary stats across functions.
-///
-/// # Safety
-/// `fb_ptr`, `hits`, `entries` must be valid pointers.
 pub unsafe extern "C" fn sift_win_frame_dict_stats(
     fb_ptr: *const CSiftWinFrameBuf,
     hits: *mut u64,
     entries: *mut u64,
 ) {
-    // SAFETY: reads `dict.hits` and `dict.entries` across functions.
     unsafe {
         let fb = &*fb_ptr;
-        let mut h = 0u64;
-        let mut e = 0u64;
+        let (mut h, mut e) = (0u64, 0u64);
         for f in 0..(fb.spec.n_funcs as usize) {
             let d = &(*fb.func.add(f)).dict;
             h += d.hits;
@@ -357,16 +289,10 @@ pub unsafe extern "C" fn sift_win_frame_dict_stats(
         *entries = e;
     }
 }
-
-/// Frees `SiftWinFrameBuf` and its child memory contexts.
-///
-/// # Safety
-/// `fb_ptr` may be null or a live `CSiftWinFrameBuf`.
 pub unsafe extern "C" fn sift_win_frame_free(fb_ptr: *mut CSiftWinFrameBuf) {
     if fb_ptr.is_null() {
         return;
     }
-    // SAFETY: resets and frees all allocations owned by `fb_ptr`.
     unsafe {
         sift_win_frame_reset(fb_ptr);
         let fb = &*fb_ptr;
@@ -378,23 +304,15 @@ pub unsafe extern "C" fn sift_win_frame_free(fb_ptr: *mut CSiftWinFrameBuf) {
         sift_host_free(fb_ptr);
     }
 }
-
-/// Returns whether the frame buffer has finished buffering and still has rows to emit.
-///
-/// # Safety
-/// `fb_ptr` may be null or a valid `CSiftWinFrameBuf`.
 pub unsafe extern "C" fn sift_win_frame_draining(fb_ptr: *const CSiftWinFrameBuf) -> bool {
     if fb_ptr.is_null() {
         return false;
     }
-    // SAFETY: `fb_ptr` is valid.
     let fb = unsafe { &*fb_ptr };
     fb.finished && fb.emit_pos < fb.nrows
 }
-
 unsafe fn spill_start(fb: &mut CSiftWinFrameBuf, err: *mut SiftErrBuf) -> SiftStatus {
     let nf = fb.spec.n_funcs as usize;
-    // SAFETY: spills buffered rows and varlena values to temporary BufFiles.
     unsafe {
         let dlocs = alloc_pg_bytes(fb.cxt, nf * size_of::<*mut CSiftWinVarLoc>(), 8, true, err)
             .cast::<*mut CSiftWinVarLoc>();
@@ -487,7 +405,6 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf, err: *mut SiftErrBuf) -> SiftSt
     }
     SiftStatus::Ok
 }
-
 unsafe fn read_arg_cell(
     fb: &mut CSiftWinFrameBuf,
     f: usize,
@@ -496,7 +413,6 @@ unsafe fn read_arg_cell(
     fr: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads column `f` at row `r` into `fr.cell[f]`.
     unsafe {
         let vp = *b.arg.add(f);
         if vp.is_null() {
@@ -532,8 +448,7 @@ unsafe fn read_arg_cell(
                 let p = strview_ptr(sv);
                 let ff = &mut *fb.func.add(f);
                 if !fb.spilled && ff.use_dict {
-                    let mut added = 0u64;
-                    let mut code = 0u32;
+                    let (mut added, mut code) = (0u64, 0u32);
                     crate::try_status!(sift_r3_win_dict_intern(
                         &mut ff.dict,
                         fb.part_cx,
@@ -580,7 +495,6 @@ unsafe fn read_arg_cell(
     }
     SiftStatus::Ok
 }
-
 unsafe fn arg_cell_bytes(
     fb: &CSiftWinFrameBuf,
     f: usize,
@@ -588,7 +502,6 @@ unsafe fn arg_cell_bytes(
     r: usize,
     err: *mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
-    // SAFETY: estimates allocation bytes for row `r` in column `f`.
     unsafe {
         let vp = *b.arg.add(f);
         if vp.is_null() {
@@ -620,11 +533,6 @@ unsafe fn arg_cell_bytes(
         Ok(0)
     }
 }
-
-/// Rust entrypoint for `sift_win_frame_push`.
-///
-/// # Safety
-/// `fb_ptr`, `b_ptr`, `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_win_frame_push(
     fb_ptr: *mut CSiftWinFrameBuf,
     b_ptr: *const CSiftWinBatch,
@@ -633,14 +541,11 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
     peer_start: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: buffers row `orig_r` into memory or spill BufFile.
     unsafe {
         let fb = &mut *fb_ptr;
-        let b = &*b_ptr;
-        let fr = fb.cur;
+        let (b, fr) = (&*b_ptr, fb.cur);
         ptr::write_bytes(fr, 0, fb.row_size);
         frame_row_set_tag(fr, tag);
-
         if fb.npeers == 0 || peer_start {
             if fb.npeers == fb.peer_cap {
                 let cap = (fb.peer_cap * 2).max(64);
@@ -665,9 +570,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
             (*fb.peers.add((fb.npeers - 1) as usize)).end = fb.nrows;
         }
         frame_row_set_peer_grp(fr, fb.npeers - 1);
-
-        let nf = fb.spec.n_funcs as usize;
-        let r = orig_r as usize;
+        let (nf, r) = (fb.spec.n_funcs as usize, orig_r as usize);
         if !fb.spilled {
             let mut row_bytes = 0u64;
             for f in 0..nf {
@@ -707,7 +610,6 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
                 }
             }
         }
-
         for (f, fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
             .iter()
             .enumerate()
@@ -725,7 +627,6 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
                 }
             }
         }
-
         if fb.spilled {
             for (f, ff) in sift_pg_base::guard::opt_slice(fb.func, nf)
                 .iter()
@@ -773,14 +674,12 @@ pub unsafe extern "C" fn sift_rs_win_frame_push(
     }
     SiftStatus::Ok
 }
-
 pub unsafe fn load_row_meta(
     fb: &mut CSiftWinFrameBuf,
     idx: u64,
     out: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: copies row `idx` from memory or reads it from `row_spill`.
     unsafe {
         if !fb.spilled {
             ptr::copy_nonoverlapping(fb.rows.add((idx as usize) * fb.row_size), out, fb.row_size);
@@ -799,7 +698,6 @@ pub unsafe fn load_row_meta(
         sift_host_buffile_read_exact(fb.row_spill, out, fb.row_size, err)
     }
 }
-
 pub unsafe fn load_row(
     fb: &mut CSiftWinFrameBuf,
     idx: u64,
@@ -807,7 +705,6 @@ pub unsafe fn load_row(
     tmp_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: loads metadata and resolves dict codes or spilled varlena values.
     unsafe {
         crate::try_status!(load_row_meta(fb, idx, out, err));
         let nf = fb.spec.n_funcs as usize;

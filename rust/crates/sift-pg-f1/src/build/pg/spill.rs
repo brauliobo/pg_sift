@@ -1,22 +1,6 @@
-//! Spill pricing, key sampling, open-unit spillover, and scope reporting for
-//! Format 1 index build.
-
-use crate::abi::pg_req::RootDescriptor;
-use crate::leaf::pg;
-use core::ffi::{CStr, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-#[cfg(feature = "testing")]
-use core::sync::atomic::Ordering;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::ERRCODE_PROGRAM_LIMIT_EXCEEDED;
-
+use crate::abi::pg_req::RootDescriptor;
 use crate::bm25::SiftSegEntry;
 use crate::build::open_orch::{
     sift_rs_colb_key_leaf, sift_rs_colb_key_of, sift_rs_colb_make_room, sift_rs_colb_open_allowed,
@@ -25,28 +9,13 @@ use crate::build::open_orch::{
 use crate::build::orch::{
     sift_rs_colb_spill_batch, sift_rs_colb_spill_finish_drain, sift_rs_colb_spill_row_bytes,
 };
-use crate::build::pg::choices_par::col_final_name_impl;
-use crate::build::pg::choices_par::sift_colb_peak_note;
-use crate::build::pg::ops::ColBuild;
-use crate::build::pg::ops::ColSpill;
-use crate::build::pg::ops::F1_ROWFILE_BLOCK_MAX;
-use crate::build::pg::ops::F1_ROWFILE_BLOCK_MIN;
-use crate::build::pg::ops::SCOPE_ROWS_FACTOR;
-use crate::build::pg::ops::SIFT_DIR_WIDE_MAX_I32;
-use crate::build::pg::ops::SIFT_MEM_MIN_MAINT_BYTES;
-use crate::build::pg::ops::SIFT_SB_PAGES;
-use crate::build::pg::ops::SIFT_SB_SHIFT;
-use crate::build::pg::ops::StringInfoDataC;
-use crate::build::pg::ops::build_env_info;
-use crate::build::pg::ops::col_rel_info;
-use crate::build::pg::ops::colb_spill_fits_cb;
-use crate::build::pg::ops::colb_spill_run_cb;
-use crate::build::pg::ops::colb_switch_mcxt_cb;
-use crate::build::pg::ops::pg_cbatch_add;
-use crate::build::pg::ops::pg_make_row;
-use crate::build::pg::ops::pg_mem_assert_within;
-use crate::build::pg::ops::pg_mem_init_sub;
-use crate::build::pg::ops::pg_rel_nblocks;
+use crate::build::pg::choices_par::{col_final_name_impl, sift_colb_peak_note};
+use crate::build::pg::ops::{
+    ColBuild, ColSpill, F1_ROWFILE_BLOCK_MAX, F1_ROWFILE_BLOCK_MIN, SCOPE_ROWS_FACTOR,
+    SIFT_DIR_WIDE_MAX_I32, SIFT_MEM_MIN_MAINT_BYTES, SIFT_SB_PAGES, SIFT_SB_SHIFT, StringInfoDataC,
+    build_env_info, col_rel_info, colb_spill_fits_cb, colb_spill_run_cb, colb_switch_mcxt_cb,
+    pg_cbatch_add, pg_make_row, pg_mem_assert_within, pg_mem_init_sub, pg_rel_nblocks,
+};
 use crate::build::pg::run::colb_write_run;
 use crate::build::run::sift_rs_colb_budget;
 use crate::build::spill_orch::{
@@ -57,6 +26,7 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::{
     SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_cbatch_reset, sift_cbatch_trim,
 };
+use crate::leaf::pg;
 use crate::root::chunk_spool::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
 use crate::root::pg_callbacks::{
     cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, mcxt_switch,
@@ -72,7 +42,15 @@ use crate::seg_write::{sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_co
 use crate::store::eng::sift_colk_run_rows;
 use crate::store::store::sift_rs_f1_store_new_gen;
 use crate::table::col::dict::SiftColValueC;
-
+use core::ffi::{CStr, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::Ordering;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg_leaf;
 fn temp_room() -> (f64, i32) {
     let r = unsafe { pg::prepare_temp_tablespaces() }.unwrap_or_default();
     let room = r.0;
@@ -93,7 +71,6 @@ fn temp_room() -> (f64, i32) {
     };
     (scaled, r.2)
 }
-
 pub(crate) fn spill_fits_raw(need: f64, limit: &mut f64, room: &mut f64) -> bool {
     let (rm, tfl) = temp_room();
     *room = rm;
@@ -104,7 +81,6 @@ pub(crate) fn spill_fits_raw(need: f64, limit: &mut f64, room: &mut f64) -> bool
     };
     (*limit < 0.0 || need <= *limit) && (*room < 0.0 || need <= *room)
 }
-
 pub(crate) fn colb_spill_fits(need: f64, allowed: &mut f64) -> bool {
     let mut l = 0.0;
     let mut r = 0.0;
@@ -118,7 +94,6 @@ pub(crate) fn colb_spill_fits(need: f64, allowed: &mut f64) -> bool {
     };
     f
 }
-
 fn spill_run_cap(run_cap: usize) -> usize {
     #[cfg(feature = "testing")]
     {
@@ -132,7 +107,6 @@ fn spill_run_cap(run_cap: usize) -> usize {
         .max(SIFT_MEM_MIN_MAINT_BYTES)
         .min(env.max_alloc_size / 4 * 3)
 }
-
 struct PriceState {
     cr: *mut c_void,
     batch: *mut SiftColBatchC,
@@ -143,14 +117,12 @@ struct PriceState {
     seen: u32,
     n: u32,
 }
-
 pub(crate) unsafe fn price_cb_impl(
     state: *mut c_void,
     tid: *const CItemPointerData,
     values: *const usize,
     isnull: *const bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *state.cast::<PriceState>();
         p.seen += 1;
@@ -165,16 +137,13 @@ pub(crate) unsafe fn price_cb_impl(
         }
         p.last = *t;
         let mut row: SiftColRowC = core::mem::zeroed();
-
         pg_make_row(p.cr, tid, values, isnull, &mut row, p.tmpcx)?;
         pg_cbatch_add(p.batch, &row)?;
         p.n += 1;
         mcxt_reset(p.tmpcx);
-
         Ok(())
     }
 }
-
 pub(crate) unsafe fn colb_spill_price(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -293,7 +262,6 @@ pub(crate) unsafe fn colb_spill_price(
     }
     res
 }
-
 fn colb_open_take_held(b: &mut ColBuild) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
     let env = b.writer_env();
@@ -309,19 +277,16 @@ fn colb_open_take_held(b: &mut ColBuild) -> Result<(), SiftError> {
     b.held_rows = 0;
     Ok(())
 }
-
 pub(crate) fn colb_open_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let env = b.writer_env();
     unsafe { sift_rs_colb_open_finish(&env, b.open.cast()) }?;
     b.open = ptr::null_mut();
     Ok(())
 }
-
 pub(crate) fn colb_make_room(b: &mut ColBuild) -> Result<(), SiftError> {
     let env = b.writer_env();
     sift_rs_colb_make_room(&env)
 }
-
 pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
     let leaf = if b.shared {
         -1
@@ -414,7 +379,6 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
     b.trimmed = 0;
     Ok(true)
 }
-
 pub(crate) fn spill_run(b: &mut ColBuild) -> Result<(), SiftError> {
     if unsafe { (*b.batch).nrows } == 0 {
         return Ok(());
@@ -431,7 +395,6 @@ pub(crate) fn spill_run(b: &mut ColBuild) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub(crate) unsafe fn colb_spill_batch(
     b: &mut ColBuild,
     batch: *const SiftColBatchC,
@@ -445,7 +408,6 @@ pub(crate) unsafe fn colb_spill_batch(
     }
     Ok(())
 }
-
 pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let s = b.spill.take().expect("colb_spill_finish without spill");
     let ncols = unsafe { (*b.r.schema).ncols } as usize;
@@ -496,7 +458,6 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     }
     check_host_st(st, &eb)
 }
-
 #[inline]
 fn fmix64(mut k: u64) -> u64 {
     k ^= k >> 33;
@@ -505,12 +466,10 @@ fn fmix64(mut k: u64) -> u64 {
     k = k.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     k ^ (k >> 33)
 }
-
 #[inline]
 fn sample_next(at: u64, stride: u32) -> u64 {
     at + 1 + fmix64(at) % (2 * u64::from(stride) - 1)
 }
-
 struct SampleKeys {
     b: *mut ColBuild,
     leaf: c_int,
@@ -523,7 +482,6 @@ struct SampleKeys {
     rows: u64,
     entries: u64,
 }
-
 struct SampleState {
     b: *mut ColBuild,
     stride: u32,
@@ -535,14 +493,12 @@ struct SampleState {
     rowcap: u32,
     cx: *mut HostMemCtx,
 }
-
 pub(crate) unsafe fn sample_cb_impl(
     state: *mut c_void,
     tid: *const CItemPointerData,
     values: *const usize,
     isnull: *const bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sm = &mut *state.cast::<SampleState>();
         let s = sm.seen;
@@ -611,50 +567,47 @@ pub(crate) unsafe fn sample_cb_impl(
         Ok(())
     }
 }
-
 unsafe fn sample_add(
     sm: &mut SampleState,
     b: *mut ColBuild,
     scope: c_int,
 ) -> Result<(), SiftError> {
-    let br = unsafe { &*b };
-    let leaf = unsafe { sift_rs_colb_key_leaf(br.r.schema, br.r.cut, br.r.ncut) };
-    let (att, typid, cap) = if scope >= 0 {
-        let root_b = unsafe { &*sm.b };
-        let sl = unsafe { *root_b.r.scope_leaf.add(scope as usize) };
-        let attno = unsafe { (*(*root_b.r.schema).cols.add(sl as usize)).attno };
-        // SAFETY: caller upholds PG leaf call invariants.
-        let rtd = unsafe {
-            pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: root_b.index).try_run()?
+    unsafe {
+        let br = &*b;
+        let leaf = sift_rs_colb_key_leaf(br.r.schema, br.r.cut, br.r.ncut);
+        let (att, typid, cap) = if scope >= 0 {
+            let root_b = &*sm.b;
+            let sl = *root_b.r.scope_leaf.add(scope as usize);
+            let attno = (*(*root_b.r.schema).cols.add(sl as usize)).attno;
+            let rtd =
+                pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: root_b.index).try_run()?;
+            (attno, rtd.u32s_0, (100_000 * SCOPE_ROWS_FACTOR) as u32)
+        } else {
+            (0, 0, 200_000)
         };
-        (attno, rtd.u32s_0, (100_000 * SCOPE_ROWS_FACTOR) as u32)
-    } else {
-        (0, 0, 200_000)
-    };
-    let old = unsafe { mcxt_switch(br.cxt) };
-    let keys_res = unsafe { palloc_cur(cap as usize * size_of::<i64>(), false) };
-    unsafe { mcxt_switch(old) };
-    sm.of.push(SampleKeys {
-        b,
-        leaf,
-        scope,
-        att,
-        typid,
-        keys: keys_res?.cast(),
-        n: 0,
-        cap,
-        rows: 0,
-        entries: 0,
-    });
-    Ok(())
+        let old = mcxt_switch(br.cxt);
+        let keys_res = palloc_cur(cap as usize * size_of::<i64>(), false);
+        mcxt_switch(old);
+        sm.of.push(SampleKeys {
+            b,
+            leaf,
+            scope,
+            att,
+            typid,
+            keys: keys_res?.cast(),
+            n: 0,
+            cap,
+            rows: 0,
+            entries: 0,
+        });
+        Ok(())
+    }
 }
-
 pub(crate) unsafe fn colb_spill_sample(
     b: &mut ColBuild,
     heap: *mut HostRel,
     info: *mut sift_abi::PgIndexInfo,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nb = pg_rel_nblocks(heap)?;
         let nsb = nb.div_ceil(SIFT_SB_PAGES);
@@ -745,7 +698,6 @@ pub(crate) unsafe fn colb_spill_sample(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn sift_r3_ch_scope_report(
     index: *mut HostRel,
     r_p: *const c_void,
@@ -755,21 +707,22 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
     before: u64,
     added: u64,
 ) -> Result<(), SiftError> {
-    let cr = if r_p.is_null() {
-        unsafe { col_rel_info(index, ptr::null_mut())? }
-    } else {
-        unsafe { col_rel_info(index, ptr::null_mut())? }
-    };
-    let sl = unsafe { *cr.scope_leaf.add(s as usize) };
-    let path_c = unsafe { CStr::from_ptr((*(*cr.schema).cols.add(sl as usize)).path) };
-    let path_s = path_c.to_str().unwrap_or("");
-    let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
-    let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
-    let rsp = unsafe { pg::scope_multiplicity(index.cast(), s) }?;
-    let limit = rsp.1;
-    unsafe { sift_rs_colb_scope_report_msg(cwhat.as_ptr(), limit, rows, entries, before, added) }
+    unsafe {
+        let cr = if r_p.is_null() {
+            col_rel_info(index, ptr::null_mut())?
+        } else {
+            col_rel_info(index, ptr::null_mut())?
+        };
+        let sl = *cr.scope_leaf.add(s as usize);
+        let path_c = CStr::from_ptr((*(*cr.schema).cols.add(sl as usize)).path);
+        let path_s = path_c.to_str().unwrap_or("");
+        let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
+        let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
+        let rsp = pg::scope_multiplicity(index.cast(), s)?;
+        let limit = rsp.1;
+        sift_rs_colb_scope_report_msg(cwhat.as_ptr(), limit, rows, entries, before, added)
+    }
 }
-
 pub(crate) unsafe fn segs_sum(segs: *const SiftSegEntry, n: c_int, bytes: bool) -> u64 {
     let mut sum = 0u64;
     for e in unsafe { sift_pg_base::guard::opt_slice(segs, n as usize) } {
@@ -777,7 +730,6 @@ pub(crate) unsafe fn segs_sum(segs: *const SiftSegEntry, n: c_int, bytes: bool) 
     }
     sum
 }
-
 pub(crate) unsafe fn colb_scope_say_rollup(index: *mut HostRel) -> Result<(), SiftError> {
     let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
     let res = (|| -> Result<(), SiftError> {
@@ -801,7 +753,6 @@ pub(crate) unsafe fn colb_scope_say_rollup(index: *mut HostRel) -> Result<(), Si
     }
     res
 }
-
 pub(crate) fn colb_segs_room(b: &mut ColBuild, n: c_int) -> Result<(), SiftError> {
     if b.nsegs + n <= b.segcap {
         return Ok(());
@@ -823,7 +774,6 @@ pub(crate) fn colb_segs_room(b: &mut ColBuild, n: c_int) -> Result<(), SiftError
     b.segcap = ncap;
     Ok(())
 }
-
 pub(crate) unsafe fn next_gen(b: &ColBuild) -> Result<u64, SiftError> {
     if b.shared || !b.lvl.is_null() || b.metagen {
         let mut g = 0u64;
@@ -835,7 +785,6 @@ pub(crate) unsafe fn next_gen(b: &ColBuild) -> Result<u64, SiftError> {
         Ok((b.nsegs + 1) as u64)
     }
 }
-
 pub(crate) fn colb_writer_begin(
     b: &mut ColBuild,
     budget: usize,
@@ -864,7 +813,6 @@ pub(crate) fn colb_writer_begin(
     unsafe { sift_rs_colw_set_keyed(w, b.aim, b.r.cut, b.r.ncut) }?;
     Ok(w)
 }
-
 pub(crate) fn end_segment(b: &mut ColBuild) -> Result<(), SiftError> {
     if !b.w.is_null() {
         unsafe {

@@ -1,5 +1,4 @@
 use sift_pg_table::host::EngineHost;
-
 pub(super) static TABLE: EngineHost = EngineHost {
     #[cfg(feature = "host-pg")]
     #[allow(non_snake_case)]
@@ -23,20 +22,15 @@ pub(super) static TABLE: EngineHost = EngineHost {
     #[cfg(feature = "host-pg")]
     quar_host_view: crate::agg::plan::quarantine::pg_entry::quar_host_view,
     #[cfg(feature = "host-pg")]
-    sift_col_wbuf_lookup_ok: |def, p| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f1::scan::point_scope::sift_col_wbuf_lookup_ok(def, p.cast()) }
+    sift_col_wbuf_lookup_ok: |def, p| unsafe {
+        crate::f1::scan::point_scope::sift_col_wbuf_lookup_ok(def, p.cast())
     },
     #[cfg(feature = "host-pg")]
-    sift_conn_parse: |text, err| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f1::conn::decl::sift_conn_parse(text, err).cast() }
+    sift_conn_parse: |text, err| unsafe {
+        crate::f1::conn::decl::sift_conn_parse(text, err).cast()
     },
     #[cfg(feature = "host-pg")]
-    sift_conn_specs_free: |all| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f1::conn::decl::sift_conn_specs_free(all.cast()) }
-    },
+    sift_conn_specs_free: |all| unsafe { crate::f1::conn::decl::sift_conn_specs_free(all.cast()) },
     #[cfg(feature = "host-pg")]
     sift_maint_standby_streams: crate::f1::store::space_ops::sift_maint_standby_streams,
     #[cfg(feature = "host-pg")]

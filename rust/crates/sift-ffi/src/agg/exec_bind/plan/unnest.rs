@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanUnnestHooks;
-
 pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_two_dead_left_dim:

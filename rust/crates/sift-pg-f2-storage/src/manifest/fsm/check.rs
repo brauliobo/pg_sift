@@ -1,6 +1,5 @@
-//! Live C-ABI FFI exports backed by `sift-f2-fsm` + `CAbiHost` (`sift_host_buf_*`),
-//! replacing `src/core/f2/fsm/check.c` and quarantine backpressure reads.
-
+use crate::c::CAbiHost;
+use crate::manifest::{CSiftFsmStats, CSiftTailCoarse, require_rel};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::pages::FsmRootPage;
 use sift_f2_fsm::quarantine::{FsmHorizons, TailCoarse, quarantine_backpressure_eval};
@@ -14,12 +13,6 @@ use sift_f2_fsm::slab_reclaim::{
 use sift_f2_fsm::wire::{SIFT_FSM_KEEP_SLABS, SIFT_FSM_SLAB_FIRST, SIFT_TAIL_SHRINK_MIN_BLOCKS};
 use sift_f2_fsm::{FsmEngine, NoopLifecycle};
 use sift_host::{BlockNo, SiftError};
-
-use crate::c::CAbiHost;
-use crate::manifest::CSiftFsmStats;
-use crate::manifest::CSiftTailCoarse;
-use crate::manifest::require_rel;
-
 fn fsm_engine_for(
     rel: *mut HostRel,
     fn_name: &str,
@@ -27,7 +20,6 @@ fn fsm_engine_for(
     let rel_h = require_rel(rel, fn_name)?;
     Ok(FsmEngine::new(&CAbiHost, rel_h))
 }
-
 unsafe fn query_fsm_engine<T, F>(
     rel: *mut HostRel,
     out: *mut T,
@@ -38,23 +30,23 @@ unsafe fn query_fsm_engine<T, F>(
 where
     F: FnOnce(&FsmEngine<'static, CAbiHost, NoopLifecycle>) -> Result<T, SiftError>,
 {
-    {
-        let _f = || {
-            if out.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("{fn_name}: out pointer must not be null"),
-                });
-            }
-            let eng = fsm_engine_for(rel, fn_name)?;
-            let val = f(&eng)?;
-            // SAFETY: `out` is non-null and writable per caller contract.
-            unsafe { *out = val };
-            Ok(())
-        };
-        unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        {
+            let _f = || {
+                if out.is_null() {
+                    return Err(SiftError::InvalidParam {
+                        msg: format!("{fn_name}: out pointer must not be null"),
+                    });
+                }
+                let eng = fsm_engine_for(rel, fn_name)?;
+                let val = f(&eng)?;
+                *out = val;
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
+        }
     }
 }
-
 unsafe fn query_slab_dir<T, F>(
     rel: *mut HostRel,
     out: *mut T,
@@ -65,7 +57,6 @@ unsafe fn query_slab_dir<T, F>(
 where
     F: FnOnce(&SlabDirectory, &FsmRootPage) -> T,
 {
-    // SAFETY: forwards validated caller contract to `query_fsm_engine`.
     unsafe {
         query_fsm_engine(rel, out, err, fn_name, |eng| {
             let root = eng.read_root()?;
@@ -74,36 +65,24 @@ where
         })
     }
 }
-
-/// Live `sift_fsm_is_meta_block` backed by `FsmEngine::load_slab_dir`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_is_meta_block(
     rel: *mut HostRel,
     blk: u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_slab_dir`.
     unsafe {
         query_slab_dir(rel, out, err, "sift_rs_fsm_is_meta_block", |dir, root| {
             dir.find(root, BlockNo::new(blk)).is_some()
         })
     }
 }
-
-/// Live `sift_fsm_slab_rehome_start` backed by `sift_f2_fsm::slab_reclaim::slab_rehome_start`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_slab_rehome_start(
     rel: *mut HostRel,
     end: u32,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_slab_dir`.
     unsafe {
         query_slab_dir(
             rel,
@@ -117,11 +96,6 @@ pub unsafe extern "C" fn sift_rs_fsm_slab_rehome_start(
         )
     }
 }
-
-/// Live `sift_fsm_rehome_cut` backed by `sift_f2_fsm::slab_reclaim::rehome_cut`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_rehome_cut(
     rel: *mut HostRel,
     top: u32,
@@ -129,18 +103,12 @@ pub unsafe extern "C" fn sift_rs_fsm_rehome_cut(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_slab_dir`.
     unsafe {
         query_slab_dir(rel, out, err, "sift_rs_fsm_rehome_cut", |dir, root| {
             rehome_cut(dir, root, BlockNo::new(top), BlockNo::new(end)).as_u32()
         })
     }
 }
-
-/// Live `sift_fsm_rehome_ready` backed by `sift_f2_fsm::slab_reclaim::split_slabs`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_rehome_ready(
     rel: *mut HostRel,
     top: u32,
@@ -148,7 +116,6 @@ pub unsafe extern "C" fn sift_rs_fsm_rehome_ready(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_slab_dir`.
     unsafe {
         query_slab_dir(rel, out, err, "sift_rs_fsm_rehome_ready", |dir, root| {
             let s = split_slabs(dir, root, BlockNo::new(cut));
@@ -156,29 +123,18 @@ pub unsafe extern "C" fn sift_rs_fsm_rehome_ready(
         })
     }
 }
-
-/// Live `sift_fsm_meta_used_from` backed by `sift_f2_fsm::slab_reclaim::split_slabs`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_meta_used_from(
     rel: *mut HostRel,
     from: u32,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_slab_dir`.
     unsafe {
         query_slab_dir(rel, out, err, "sift_rs_fsm_meta_used_from", |dir, root| {
             split_slabs(dir, root, BlockNo::new(from)).used
         })
     }
 }
-
-/// Live `sift_fsm_meta_short_below` backed by `sift_f2_fsm::slab_reclaim::meta_short_below`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_meta_short_below(
     rel: *mut HostRel,
     from: u32,
@@ -186,7 +142,6 @@ pub unsafe extern "C" fn sift_rs_fsm_meta_short_below(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_slab_dir`.
     unsafe {
         query_slab_dir(
             rel,
@@ -197,11 +152,6 @@ pub unsafe extern "C" fn sift_rs_fsm_meta_short_below(
         )
     }
 }
-
-/// Live `sift_fsm_meta_move_short_below` backed by `meta_move_short_below`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
 pub(crate) unsafe extern "C" fn sift_rs_fsm_meta_move_short_below(
     rel: *mut HostRel,
     cut: u32,
@@ -210,7 +160,6 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_meta_move_short_below(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_slab_dir`.
     unsafe {
         query_slab_dir(
             rel,
@@ -221,11 +170,6 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_meta_move_short_below(
         )
     }
 }
-
-/// Live `sift_fsm_check` backed by `FsmEngine::check()`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable.
 pub unsafe fn sift_rs_fsm_check(
     rel: *mut HostRel,
     is_index: bool,
@@ -251,15 +195,9 @@ pub unsafe fn sift_rs_fsm_check(
         .map(|idle| u64::from(idle.nblocks))
         .sum();
     }
-    // SAFETY: `out` is non-null and writable per caller contract.
     unsafe { *out = CSiftFsmStats::from(st) };
     Ok(())
 }
-
-/// Live `sift_fsm_stats_fast` backed by `FsmEngine::stats_fast()`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
 pub unsafe fn sift_rs_fsm_stats_fast(
     rel: *mut HostRel,
     out: *mut CSiftFsmStats,
@@ -271,15 +209,9 @@ pub unsafe fn sift_rs_fsm_stats_fast(
     }
     let eng = fsm_engine_for(rel, "sift_rs_fsm_stats_fast")?;
     let st = eng.stats_fast()?;
-    // SAFETY: `out` is non-null and writable per caller contract.
     unsafe { *out = CSiftFsmStats::from(st) };
     Ok(())
 }
-
-/// Live `sift_fsm_tail_blocks_and_slab` backed by `sift-f2-fsm`.
-///
-/// # Safety
-/// `rel` must be valid; `has_end_slab` may be null; `out` must be writable.
 pub unsafe fn sift_rs_fsm_tail_blocks_and_slab(
     rel: *mut HostRel,
     hw: u32,
@@ -287,45 +219,40 @@ pub unsafe fn sift_rs_fsm_tail_blocks_and_slab(
     has_end_slab: *mut bool,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    if out.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_tail_blocks_and_slab: out pointer must not be null".to_owned(),
-        });
-    }
-    let mut tail = u64::from(nblocks.saturating_sub(hw));
-    let eng = fsm_engine_for(rel, "sift_rs_fsm_tail_blocks_and_slab")?;
-    let root = eng.read_root()?;
-    let end_slab = slab_ending_at(&root.slabs, BlockNo::new(hw));
-    // SAFETY: `has_end_slab` is optional; checked for non-null before write.
-    if let Some(flag_out) = unsafe { has_end_slab.as_mut() } {
-        *flag_out = end_slab.is_some();
-    }
-    if let Some(s) = end_slab {
-        let used = slab_used_count(s);
-        let nslabs = root.slabs.len() as u32;
-        if used == 0
-            && nslabs > SIFT_FSM_KEEP_SLABS
-            && root.meta.meta_free_count >= s.nblocks + meta_reserve(nslabs - 1)
-        {
-            tail += u64::from(s.nblocks);
-        } else if used > 0 {
-            let keep = slab_used_prefix(s).max(SIFT_FSM_SLAB_FIRST);
-            if u64::from(s.nblocks) >= u64::from(keep) + SIFT_TAIL_SHRINK_MIN_BLOCKS
-                && root.meta.meta_free_count >= (s.nblocks - keep) + meta_reserve(nslabs)
+    unsafe {
+        if out.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_fsm_tail_blocks_and_slab: out pointer must not be null".to_owned(),
+            });
+        }
+        let mut tail = u64::from(nblocks.saturating_sub(hw));
+        let eng = fsm_engine_for(rel, "sift_rs_fsm_tail_blocks_and_slab")?;
+        let root = eng.read_root()?;
+        let end_slab = slab_ending_at(&root.slabs, BlockNo::new(hw));
+        if let Some(flag_out) = has_end_slab.as_mut() {
+            *flag_out = end_slab.is_some();
+        }
+        if let Some(s) = end_slab {
+            let used = slab_used_count(s);
+            let nslabs = root.slabs.len() as u32;
+            if used == 0
+                && nslabs > SIFT_FSM_KEEP_SLABS
+                && root.meta.meta_free_count >= s.nblocks + meta_reserve(nslabs - 1)
             {
-                tail += u64::from(s.nblocks - keep);
+                tail += u64::from(s.nblocks);
+            } else if used > 0 {
+                let keep = slab_used_prefix(s).max(SIFT_FSM_SLAB_FIRST);
+                if u64::from(s.nblocks) >= u64::from(keep) + SIFT_TAIL_SHRINK_MIN_BLOCKS
+                    && root.meta.meta_free_count >= (s.nblocks - keep) + meta_reserve(nslabs)
+                {
+                    tail += u64::from(s.nblocks - keep);
+                }
             }
         }
+        *out = tail;
+        Ok(())
     }
-    // SAFETY: `out` is non-null and writable per caller contract.
-    unsafe { *out = tail };
-    Ok(())
 }
-
-/// Live `sift_fsm_effective_high_water` backed by `sift_f2_fsm::slab_reclaim::effective_high_water`.
-///
-/// # Safety
-/// `rel` must be valid; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_effective_high_water(
     rel: *mut HostRel,
     hw: u32,
@@ -333,13 +260,11 @@ pub unsafe extern "C" fn sift_rs_fsm_effective_high_water(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if hw <= nblocks && !out.is_null() {
             *out = hw;
             return SiftStatus::Ok;
         }
-
         query_slab_dir(
             rel,
             out,
@@ -349,28 +274,17 @@ pub unsafe extern "C" fn sift_rs_fsm_effective_high_water(
         )
     }
 }
-
-/// Live `sift_fsm_reusable_blocks` backed by `FsmEngine::read_root`.
-///
-/// # Safety
-/// `rel` must be valid; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_reusable_blocks(
     rel: *mut HostRel,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_fsm_engine`.
     unsafe {
         query_fsm_engine(rel, out, err, "sift_rs_fsm_reusable_blocks", |eng| {
             Ok(eng.read_root()?.meta.reusable_blocks())
         })
     }
 }
-
-/// Live `sift_fsm_tail_coarse` backed by `TailCoarse::from_root`.
-///
-/// # Safety
-/// `rel` must be valid; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_tail_coarse(
     rel: *mut HostRel,
     hw: u32,
@@ -378,7 +292,6 @@ pub unsafe extern "C" fn sift_rs_fsm_tail_coarse(
     out: *mut CSiftTailCoarse,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_fsm_engine`.
     unsafe {
         query_fsm_engine(rel, out, err, "sift_rs_fsm_tail_coarse", |eng| {
             let root = eng.read_root()?;
@@ -394,11 +307,6 @@ pub unsafe extern "C" fn sift_rs_fsm_tail_coarse(
         })
     }
 }
-
-/// Live quarantine backpressure read + evaluation backed by `sift-f2-fsm`.
-///
-/// # Safety
-/// `rel` must be valid; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_fsm_quarantine_backpressure_eval(
     rel: *mut HostRel,
     nblocks: u32,
@@ -408,7 +316,6 @@ pub unsafe extern "C" fn sift_rs_fsm_quarantine_backpressure_eval(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `query_fsm_engine`.
     unsafe {
         query_fsm_engine(
             rel,

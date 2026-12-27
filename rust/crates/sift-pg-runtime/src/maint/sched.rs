@@ -1,13 +1,12 @@
-//! Rust replacement for `maint_sched_host_pg.c` and `maint_sched_pg.c`:
-//! Direct Rust host hooks for `tbc_rest_ffi::maint_*`, 4-heap index, 4-tier picker,
-//! admission, worker lifecycle, dead-PID reaper, heat decay, tail cursors, and clean stamps.
-
+use super::runtime::sift_maint_table;
+use super::{
+    SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_REAPED, SIFT_MAINT_REL_HOLDS,
+    SIFT_MAINT_SLOTS, SIFT_MAINT_YIELD_CHECK_US, SIFT_SKIP_ERROR, fetch_shmem_ptrs, leaf_q,
+    my_db_id, pg_call,
+};
+use crate::abi::consts::{PICK_STARVED, PICK_UNSERVED, SIFT_UNCONNECTED_DB_GONE};
 use crate::maint::pg;
 use crate::maint::pg::Request;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
-
 use crate::runtime::maint::pick::sift_rs_maint_pick;
 use crate::runtime::maint::pick_admit::{
     sift_rs_maint_admission, sift_rs_maint_admission_blocker, sift_rs_maint_due_soon_idx,
@@ -26,47 +25,33 @@ use crate::runtime::maint::sched::{
     sift_rs_maint_idx_init, sift_rs_maint_idx_insert, sift_rs_maint_idx_remove,
     sift_rs_maint_tail_get, sift_rs_maint_tail_set,
 };
-use crate::shm::maint::claim::sift_maint_complete;
-use crate::shm::maint::claim::sift_maint_db_purge;
-use crate::shm::maint::claim::sift_rs_maint_claim_next;
-use crate::shm::maint::claim::sift_rs_maint_other_db_waits;
-use crate::shm::maint::db::sift_maint_db_connect_failed;
-use crate::shm::maint::db::sift_maint_db_dir_acquire;
-use crate::shm::maint::db::sift_maint_db_dir_release;
-use crate::shm::maint::db::sift_maint_rel_hold_wakes;
-use crate::shm::maint::kick::sift_maint_dispatch;
-use crate::shm::maint::sched::sift_maint_requeue;
-use crate::shm::maint::sched::sift_maint_unclaim;
-use crate::shm::maint::snapshot::sift_maint_tally_end;
-use crate::shm::maint::types::CMaintAdmission;
-use crate::shm::maint::types::CMaintClaim;
-use crate::shm::maint::types::CMaintDeferDbs;
-use crate::shm::maint::types::CMaintFullView;
-use crate::shm::maint::types::CMaintHost;
-use crate::shm::maint::types::CMaintTicket;
-use crate::shm::maint::types::SIFT_MAINT_COALESCED_SHARDS;
-use crate::shm::maint::types::SIFT_TIER_P0;
-
-use super::runtime::sift_maint_table;
-use super::{
-    SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_REAPED, SIFT_MAINT_REL_HOLDS,
-    SIFT_MAINT_SLOTS, SIFT_MAINT_YIELD_CHECK_US, SIFT_SKIP_ERROR, fetch_shmem_ptrs, leaf_q,
-    my_db_id, pg_call,
+use crate::shm::maint::claim::{
+    sift_maint_complete, sift_maint_db_purge, sift_rs_maint_claim_next,
+    sift_rs_maint_other_db_waits,
 };
-use crate::abi::consts::{PICK_STARVED, PICK_UNSERVED, SIFT_UNCONNECTED_DB_GONE};
-
+use crate::shm::maint::db::{
+    sift_maint_db_connect_failed, sift_maint_db_dir_acquire, sift_maint_db_dir_release,
+    sift_maint_rel_hold_wakes,
+};
+use crate::shm::maint::kick::sift_maint_dispatch;
+use crate::shm::maint::sched::{sift_maint_requeue, sift_maint_unclaim};
+use crate::shm::maint::snapshot::sift_maint_tally_end;
+use crate::shm::maint::types::{
+    CMaintAdmission, CMaintClaim, CMaintDeferDbs, CMaintFullView, CMaintHost, CMaintTicket,
+    SIFT_MAINT_COALESCED_SHARDS, SIFT_TIER_P0,
+};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 const SIFT_UNCONNECTED_TERMINATED: u32 = 0;
 const SIFT_UNCONNECTED_FAILED: u32 = 1;
-
 /* ---- Direct Rust host hooks for `tbc_rest_ffi::maint_types` ---- */
-
 pub(crate) unsafe fn host_view(m: *mut sift_abi::HostMaintTable, out: *mut CMaintFullView) {
     let p = fetch_shmem_ptrs(m);
     let mut coalesced = [ptr::null_mut(); SIFT_MAINT_COALESCED_SHARDS];
     for (i, dst) in coalesced.iter_mut().enumerate() {
         *dst = p[87 + i].cast();
     }
-    // SAFETY: `out` is writable and `p` holds exact pointers from `sift_maint_shmem_ptrs`.
     unsafe {
         *out = CMaintFullView {
             raw: p[0],
@@ -123,10 +108,8 @@ pub(crate) unsafe fn host_view(m: *mut sift_abi::HostMaintTable, out: *mut CMain
         };
     }
 }
-
 fn sched_view(m: *const sift_abi::HostMaintTable) -> CMaintShmemView {
     let p = fetch_shmem_ptrs(m.cast_mut());
-    // SAFETY: `p` holds exact pointers into `SiftMaintShmem`.
     let (naptime_ms, max_workers) = unsafe {
         (
             *p[6].cast::<u32>(),
@@ -170,7 +153,6 @@ fn sched_view(m: *const sift_abi::HostMaintTable) -> CMaintShmemView {
         max_derived_workers: host_max_derived_workers(),
     }
 }
-
 pub unsafe fn host_lock(m: *mut sift_abi::HostMaintTable) {
     let _ = leaf_q(4, m.cast(), ptr::null(), 2);
 }
@@ -214,9 +196,7 @@ pub(crate) unsafe fn host_watch_wakes(
     ];
     let _ = leaf_q(4, m.cast(), args.as_ptr().cast(), 10);
 }
-
 /* ---- Core scheduler lock / limits / run loop ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_set_limits(
     m: *mut sift_abi::HostMaintTable,
@@ -225,16 +205,13 @@ pub unsafe extern "C" fn sift_maint_set_limits(
 ) {
     let p = fetch_shmem_ptrs(m);
     let cap = (host_workers_limit().max(0)) as u32;
-    // SAFETY: `p[4]` is `&m->max_workers` and `p[6]` is `&m->naptime_ms`.
     unsafe {
         (*p[4].cast::<AtomicU32>()).store(max_workers.min(cap), Ordering::Relaxed);
         *p[6].cast::<u32>() = naptime_ms;
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_begin(m: *mut sift_abi::HostMaintTable) {
-    // SAFETY: acquires maint lock and bumps seqlock.
     unsafe {
         host_lock(m);
         let seq = &*fetch_shmem_ptrs(m)[2].cast::<AtomicU32>();
@@ -245,10 +222,8 @@ pub unsafe extern "C" fn sift_maint_begin(m: *mut sift_abi::HostMaintTable) {
         fence(Ordering::Release);
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_end(m: *mut sift_abi::HostMaintTable) {
-    // SAFETY: bumps seqlock and releases maint lock.
     unsafe {
         fence(Ordering::Release);
         let seq = &*fetch_shmem_ptrs(m)[2].cast::<AtomicU32>();
@@ -259,7 +234,6 @@ pub unsafe extern "C" fn sift_maint_end(m: *mut sift_abi::HostMaintTable) {
         host_unlock(m);
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_run(
     m: *mut sift_abi::HostMaintTable,
@@ -270,7 +244,6 @@ pub unsafe extern "C" fn sift_maint_run(
     arg: *mut c_void,
     yielded: *mut bool,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n: c_int = 0;
         *yielded = false;
@@ -314,18 +287,13 @@ pub unsafe extern "C" fn sift_maint_run(
         n
     }
 }
-
 /* ---- 1. Index / 4-Heap Bridge ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_idx_init(m: *mut sift_abi::HostMaintTable) {
     let v = sched_view(m);
-    // SAFETY: `v` points to valid shmem arrays.
     unsafe { sift_rs_maint_idx_init(&v) };
 }
-
 pub unsafe fn sift_maint_idx_insert(m: *mut sift_abi::HostMaintTable, i: c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = sched_view(m);
         let db = (*v.slot.add(i as usize)).db;
@@ -333,25 +301,18 @@ pub unsafe fn sift_maint_idx_insert(m: *mut sift_abi::HostMaintTable, i: c_int) 
         sift_rs_maint_idx_insert(&v, i, d);
     }
 }
-
 pub unsafe fn sift_maint_idx_remove(m: *mut sift_abi::HostMaintTable, i: c_int) {
     let v = sched_view(m);
-    // SAFETY: `v` is valid.
     let rel_dir = unsafe { sift_rs_maint_idx_remove(&v, i) };
     if rel_dir >= 0 {
-        // SAFETY: `m` is locked by caller.
         unsafe { sift_maint_db_dir_release(m, rel_dir) };
     }
 }
-
 pub unsafe fn sift_maint_evict_victim(m: *const sift_abi::HostMaintTable, score: u32) -> c_int {
     let v = sched_view(m);
-    // SAFETY: `v` is valid.
     unsafe { sift_rs_maint_evict_victim(&v, score) }
 }
-
 /* ---- 2. Picker & Admission Bridge ---- */
-
 pub unsafe fn sift_maint_pick(
     m: *const sift_abi::HostMaintTable,
     db: u32,
@@ -362,26 +323,20 @@ pub unsafe fn sift_maint_pick(
     defer: *const CMaintDeferDbs,
 ) -> c_int {
     let v = sched_view(m);
-    // SAFETY: `v` and `defer` are valid.
     unsafe { sift_rs_maint_pick(&v, db, allow_cold, borrow_incr, now, mode, defer.cast()) }
 }
-
 pub unsafe fn sift_maint_has_due_p0(m: *const sift_abi::HostMaintTable, db: u32, now: i64) -> bool {
     let v = sched_view(m);
-    // SAFETY: `v` is valid.
     unsafe { sift_rs_maint_has_due_p0(&v, db, now) }
 }
-
 pub unsafe fn sift_maint_due_soon_idx(
     m: *const sift_abi::HostMaintTable,
     db: u32,
     horizon: i64,
 ) -> bool {
     let v = sched_view(m);
-    // SAFETY: `v` is valid.
     unsafe { sift_rs_maint_due_soon_idx(&v, db, horizon) }
 }
-
 pub unsafe fn sift_maint_needs_worker(
     m: *const sift_abi::HostMaintTable,
     db: u32,
@@ -389,30 +344,24 @@ pub unsafe fn sift_maint_needs_worker(
     now: i64,
 ) -> bool {
     let v = sched_view(m);
-    // SAFETY: `v` is valid.
     unsafe { sift_rs_maint_needs_worker(&v, db, allow_cold, now) }
 }
-
 pub unsafe fn sift_maint_pick_derived_incr(
     m: *const sift_abi::HostMaintTable,
     now: i64,
     defer: *const CMaintDeferDbs,
 ) -> c_int {
     let v = sched_view(m);
-    // SAFETY: `v` and `defer` are valid.
     unsafe { sift_rs_maint_pick_derived_incr(&v, now, defer.cast()) }
 }
-
 pub(crate) fn maint_p0_starving(m: *const sift_abi::HostMaintTable, now: i64) -> bool {
     let p = fetch_shmem_ptrs(m.cast_mut());
-    // SAFETY: `p[4]` is `max_workers` (`AtomicU32`), `p[8]` is `nclaimed` (`u32`).
     unsafe {
         let maxw = (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32;
         let nclaimed = *p[8].cast::<u32>();
         maxw > 0 && nclaimed >= maxw as u32 && sift_maint_has_due_p0(m, 0, now)
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_step_interrupted(
     m: *const sift_abi::HostMaintTable,
@@ -422,36 +371,28 @@ pub unsafe extern "C" fn sift_maint_step_interrupted(
 ) -> bool {
     progressed && tier > SIFT_TIER_P0 && maint_p0_starving(m, now)
 }
-
 pub unsafe fn sift_maint_admission(
     m: *const sift_abi::HostMaintTable,
     now: i64,
     a: *mut CMaintAdmission,
 ) {
     let v = sched_view(m);
-    // SAFETY: `v` and `a` are valid.
     unsafe { sift_rs_maint_admission(&v, now, a.cast()) };
 }
-
 pub unsafe fn sift_maint_admission_blocker(
     m: *const sift_abi::HostMaintTable,
     a: *const CMaintAdmission,
     i: c_int,
 ) -> u32 {
     let v = sched_view(m);
-    // SAFETY: `v` and `a` are valid.
     unsafe { sift_rs_maint_admission_blocker(&v, a.cast(), i) }
 }
-
 /* ---- 3. Worker Lifecycle, Reaper & Heat ---- */
-
 pub unsafe fn sift_maint_worker_starts_blocked(m: *mut sift_abi::HostMaintTable) -> bool {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[1]` is `&m->incompatible`.
     if unsafe { (*p[1].cast::<AtomicU32>()).load(Ordering::Relaxed) } == 0 {
         return false;
     }
-    // SAFETY: `m` is valid.
     unsafe {
         sift_maint_begin(m);
         sift_rs_maint_worker_clear_starting(p[14].cast(), p[3].cast());
@@ -459,13 +400,10 @@ pub unsafe fn sift_maint_worker_starts_blocked(m: *mut sift_abi::HostMaintTable)
     }
     true
 }
-
 pub unsafe fn sift_maint_worker_free(m: *mut sift_abi::HostMaintTable, w: c_int) {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[14]` is `m->worker`, `p[3]` is `&m->active_workers`.
     unsafe { sift_rs_maint_worker_free(p[14].cast(), p[3].cast(), w) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_started(
     m: *mut sift_abi::HostMaintTable,
@@ -475,7 +413,6 @@ pub unsafe extern "C" fn sift_maint_worker_started(
     procno: c_int,
 ) -> bool {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: acquires maint lock and updates worker table.
     unsafe {
         sift_maint_begin(m);
         let ok = sift_rs_maint_worker_started(
@@ -497,7 +434,6 @@ pub unsafe extern "C" fn sift_maint_worker_started(
         ok
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_has_earlier(
     m: *mut sift_abi::HostMaintTable,
@@ -508,7 +444,6 @@ pub unsafe extern "C" fn sift_maint_worker_has_earlier(
         return false;
     }
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: acquires maint lock.
     unsafe {
         host_lock(m);
         let earlier = sift_rs_maint_worker_has_earlier(p[14].cast(), worker, db);
@@ -516,7 +451,6 @@ pub unsafe extern "C" fn sift_maint_worker_has_earlier(
         earlier
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_retire_throttled(
     m: *mut sift_abi::HostMaintTable,
@@ -527,7 +461,6 @@ pub unsafe extern "C" fn sift_maint_worker_retire_throttled(
         return false;
     }
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: acquires maint lock.
     unsafe {
         sift_maint_begin(m);
         let r = sift_rs_maint_worker_retire_throttled(p[14].cast(), p[3].cast(), worker, pid);
@@ -535,14 +468,12 @@ pub unsafe extern "C" fn sift_maint_worker_retire_throttled(
         r
     }
 }
-
 pub unsafe fn sift_maint_worker_retire_excess(
     m: *mut sift_abi::HostMaintTable,
     worker: c_int,
     pid: c_int,
 ) -> bool {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: acquires maint lock.
     unsafe {
         sift_maint_begin(m);
         let maxw = (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) as i32;
@@ -551,7 +482,6 @@ pub unsafe fn sift_maint_worker_retire_excess(
         r
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_exit(
     m: *mut sift_abi::HostMaintTable,
@@ -559,7 +489,6 @@ pub unsafe extern "C" fn sift_maint_worker_exit(
     pid: c_int,
 ) {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: acquires maint lock and releases any claims held by `pid`.
     unsafe {
         sift_maint_begin(m);
         let ws = &*p[14].cast::<CMaintWorkerSlot>().add(worker as usize);
@@ -583,7 +512,6 @@ pub unsafe extern "C" fn sift_maint_worker_exit(
         sift_maint_end(m);
     }
 }
-
 pub unsafe fn sift_maint_worker_unconnected(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -591,7 +519,6 @@ pub unsafe fn sift_maint_worker_unconnected(
     db: u32,
     why: u32,
 ) {
-    // SAFETY: `m` and `host` are valid.
     unsafe {
         if why == SIFT_UNCONNECTED_DB_GONE {
             sift_maint_db_purge(m, db);
@@ -618,11 +545,9 @@ pub unsafe fn sift_maint_worker_unconnected(
         );
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_request_seq(m: *mut sift_abi::HostMaintTable) -> u64 {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: shared lock read of `m->req_seq`.
     unsafe {
         host_lock_shared(m);
         let seq = *p[12].cast::<u64>();
@@ -630,9 +555,7 @@ pub unsafe extern "C" fn sift_maint_request_seq(m: *mut sift_abi::HostMaintTable
         seq
     }
 }
-
 unsafe fn finish_reap_wakes(m: *mut sift_abi::HostMaintTable, host: &CMaintHost, n: c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut wakes = [0i32; SIFT_MAINT_REL_HOLDS];
         let nwake = if n > 0 {
@@ -648,7 +571,6 @@ unsafe fn finish_reap_wakes(m: *mut sift_abi::HostMaintTable, host: &CMaintHost,
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_release_pid(
     m: *mut sift_abi::HostMaintTable,
@@ -656,11 +578,9 @@ pub unsafe extern "C" fn sift_maint_release_pid(
     pid: c_int,
     failed: bool,
 ) -> c_int {
-    // SAFETY: `host` is valid.
     let now = unsafe { (*host).now.map_or(0, |f| f()) };
     let p = fetch_shmem_ptrs(m);
     let mut n: c_int = 0;
-    // SAFETY: acquires maint lock and releases claims for `pid`.
     unsafe {
         sift_maint_begin(m);
         let nap = *p[6].cast::<u32>();
@@ -693,13 +613,11 @@ pub unsafe extern "C" fn sift_maint_release_pid(
     }
     n
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_reap(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = fetch_shmem_ptrs(m);
         if sift_maint_idle(m) && *p[47].cast::<u32>() == 0 {
@@ -748,7 +666,6 @@ pub unsafe extern "C" fn sift_maint_reap(
                 };
                 cap_r
             ];
-
             sift_maint_begin(m);
             let nreaped = sift_rs_maint_reap_dead(
                 p[14].cast(),
@@ -781,14 +698,12 @@ pub unsafe extern "C" fn sift_maint_reap(
         n
     }
 }
-
 pub unsafe fn sift_maint_reap_due(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     now: i64,
 ) {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[78]` is `&m->last_reap_us`.
     let lr = unsafe { &*p[78].cast::<AtomicU64>() };
     let last = lr.load(Ordering::Relaxed);
     if (last == 0 || now - (last as i64) >= SIFT_MAINT_YIELD_CHECK_US)
@@ -796,33 +711,24 @@ pub unsafe fn sift_maint_reap_due(
             .compare_exchange(last, now as u64, Ordering::AcqRel, Ordering::Relaxed)
             .is_ok()
     {
-        // SAFETY: `m` and `host` are valid.
         let _ = unsafe { sift_maint_reap(m, host) };
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_heat_note(m: *mut sift_abi::HostMaintTable, rel: u32) {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[76]` is `m->heat`.
     unsafe { sift_rs_maint_heat_note(p[76].cast(), rel) };
 }
-
 pub unsafe fn sift_maint_heat(m: *mut sift_abi::HostMaintTable, rel: u32) -> u32 {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[76]` is `m->heat`.
     unsafe { sift_rs_maint_heat(p[76].cast(), rel) }
 }
-
 pub unsafe fn sift_maint_heat_decay_due(m: *mut sift_abi::HostMaintTable, now: i64) {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[76]` is `m->heat`, `p[77]` is `&m->heat_decayed_us`, `p[6]` is `&m->naptime_ms`.
     unsafe { sift_rs_maint_heat_decay_due(p[76].cast(), p[77].cast(), *p[6].cast::<u32>(), now) };
 }
-
 pub unsafe fn sift_maint_idle(m: *mut sift_abi::HostMaintTable) -> bool {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: reads `nqueued`, `nclaimed`, `active_workers`, `rescan_needed`.
     unsafe {
         *p[7].cast::<u32>() == 0
             && *p[8].cast::<u32>() == 0
@@ -830,9 +736,7 @@ pub unsafe fn sift_maint_idle(m: *mut sift_abi::HostMaintTable) -> bool {
             && !*p[33].cast::<bool>()
     }
 }
-
 /* ---- 4. Tail Cursors & Clean-Relation Stamps ---- */
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_tail_cursor(rel: u32) -> CTailCursor {
     let m = sift_maint_table();
@@ -841,7 +745,6 @@ pub extern "C" fn sift_maint_tail_cursor(rel: u32) -> CTailCursor {
         return cursor;
     }
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[81]` is `m->tail`.
     unsafe {
         sift_maint_begin(m);
         sift_rs_maint_tail_get(p[81].cast::<CMaintTailSlot>(), my_db_id(), rel, &mut cursor);
@@ -849,7 +752,6 @@ pub extern "C" fn sift_maint_tail_cursor(rel: u32) -> CTailCursor {
     }
     cursor
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_tail_cursor_set(rel: u32, cursor: *const CTailCursor) {
     let m = sift_maint_table();
@@ -857,21 +759,18 @@ pub unsafe extern "C" fn sift_maint_tail_cursor_set(rel: u32, cursor: *const CTa
         return;
     }
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: `p[81]` is `m->tail`, `p[82]` is `&m->tail_next`.
     unsafe {
         sift_maint_begin(m);
         sift_rs_maint_tail_set(p[81].cast(), p[82].cast(), my_db_id(), rel, cursor);
         sift_maint_end(m);
     }
 }
-
 pub unsafe fn sift_maint_clean_get(
     db: u32,
     spc: u32,
     relnum: u32,
     out: *mut CMaintCleanStamp,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if relnum == 0 {
             return false;
@@ -881,16 +780,13 @@ pub unsafe fn sift_maint_clean_get(
             return sift_rs_maint_clean_get(ptr::null(), db, spc, relnum, out);
         }
         let p = fetch_shmem_ptrs(m);
-
         sift_maint_begin(m);
         let found = sift_rs_maint_clean_get(p[83].cast(), db, spc, relnum, out);
         sift_maint_end(m);
         found
     }
 }
-
 pub unsafe fn sift_maint_clean_set(stamp: *const CMaintCleanStamp) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (*stamp).relnum == 0 {
             return;
@@ -901,7 +797,6 @@ pub unsafe fn sift_maint_clean_set(stamp: *const CMaintCleanStamp) {
             return;
         }
         let p = fetch_shmem_ptrs(m);
-
         sift_maint_begin(m);
         sift_rs_maint_clean_set(p[83].cast(), p[84].cast(), stamp);
         sift_maint_end(m);

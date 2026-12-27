@@ -1,73 +1,27 @@
-//! Shared C-ABI struct definitions for root `src/col/` FFI modules.
-//! Layout parity with `src/col/api/leaf.h` and `src/col/api/source.h` is asserted at compile time.
-
+pub use crate::abi::consts::{SIFT_COL_MAX_LANES, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
 pub use crate::abi::sift_types::SiftColDef;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-pub use sift_abi::col::SIFT_COL_CMP_EQ;
-pub use sift_abi::col::SIFT_COL_CMP_GE;
-pub use sift_abi::col::SIFT_COL_CMP_GT;
-pub use sift_abi::col::SIFT_COL_CMP_IN;
-pub use sift_abi::col::SIFT_COL_CMP_LE;
-pub use sift_abi::col::SIFT_COL_CMP_LT;
-pub use sift_abi::col::SIFT_COL_CMP_NE;
-pub use sift_abi::col::SIFT_COL_CMP_NOTNULL;
-pub use sift_abi::col::SIFT_COLD_ASTEXT;
-pub use sift_abi::col::SIFT_COLD_DERIVED;
-pub use sift_abi::col::SIFT_COLD_FOUND;
-pub use sift_abi::col::SIFT_COLD_LOSSY;
-pub use sift_abi::col::SIFT_COLD_NET;
-pub use sift_abi::col::SIFT_COLD_NOIMAGE;
-pub use sift_abi::col::SIFT_COLD_SCOPE;
-pub use sift_abi::col::SIFT_COLD_SHAPE;
-pub use sift_abi::col::SIFT_COLK_GROUP;
-pub use sift_abi::col::SIFT_COLK_SCALAR;
-pub use sift_abi::col::SIFT_COLS_F4;
-pub use sift_abi::col::SIFT_COLS_F8;
-pub use sift_abi::col::SIFT_COLS_INT;
-pub use sift_abi::col::SIFT_COLS_STR;
-pub use sift_abi::col::SIFT_COLT_BOOL;
-pub use sift_abi::col::SIFT_COLT_BYTEA;
-pub use sift_abi::col::SIFT_COLT_DATE;
-pub use sift_abi::col::SIFT_COLT_ENUM;
-pub use sift_abi::col::SIFT_COLT_FLOAT4;
-pub use sift_abi::col::SIFT_COLT_FLOAT8;
-pub use sift_abi::col::SIFT_COLT_INT2;
-pub use sift_abi::col::SIFT_COLT_INT4;
-pub use sift_abi::col::SIFT_COLT_INT8;
-pub use sift_abi::col::SIFT_COLT_INTERVAL;
-pub use sift_abi::col::SIFT_COLT_JSONB;
-pub use sift_abi::col::SIFT_COLT_MACADDR;
-pub use sift_abi::col::SIFT_COLT_MACADDR8;
-pub use sift_abi::col::SIFT_COLT_MONEY;
-pub use sift_abi::col::SIFT_COLT_NUMERIC;
-pub use sift_abi::col::SIFT_COLT_OTHER;
-pub use sift_abi::col::SIFT_COLT_TEXT;
-pub use sift_abi::col::SIFT_COLT_TIME;
-pub use sift_abi::col::SIFT_COLT_TIMESTAMP;
-pub use sift_abi::col::SIFT_COLT_TIMESTAMPTZ;
-pub use sift_abi::col::SIFT_COLT_TIMETZ;
-pub use sift_abi::col::SIFT_COLT_UUID;
-pub use sift_abi::col::SIFT_COLT_VARLENA;
-pub use sift_abi::col::SIFT_COLTAG_NUMBER;
-pub use sift_abi::col::SIFT_COLTAG_UNKNOWN;
-
-pub use crate::abi::consts::SIFT_COL_MAX_LANES;
-pub use crate::abi::consts::SIFT_COL_SHAPE_INET;
-pub use crate::abi::consts::SIFT_COL_SHAPE_RANGE;
+pub use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL, SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED,
+    SIFT_COLD_FOUND, SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_NOIMAGE, SIFT_COLD_SCOPE,
+    SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
+    SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_BYTEA, SIFT_COLT_DATE, SIFT_COLT_ENUM,
+    SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
+    SIFT_COLT_INTERVAL, SIFT_COLT_JSONB, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY,
+    SIFT_COLT_NUMERIC, SIFT_COLT_OTHER, SIFT_COLT_TEXT, SIFT_COLT_TIME, SIFT_COLT_TIMESTAMP,
+    SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_TIMETZ, SIFT_COLT_UUID, SIFT_COLT_VARLENA, SIFT_COLTAG_NUMBER,
+    SIFT_COLTAG_UNKNOWN,
+};
 pub const SIFT_COL_ARRLEN_LANES: usize = 3;
 pub const SIFT_COL_ARR_NOIMAGE: c_int = 2;
-
 pub const SIFT_COLW_NONE: c_int = 0;
 pub const SIFT_COLW_NONNULL: c_int = 2;
 pub const SIFT_COLW_SHAPE: c_int = 6;
-
 pub use crate::abi::consts::SIFT_COL_SHAPE_PREDS;
-
 const _: () = assert!(size_of::<SiftColDef>() == 40);
-
-/// Payload union of `SiftColValue`.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub union SiftColValUnion {
@@ -75,14 +29,11 @@ pub union SiftColValUnion {
     pub f: f64,
     pub s: *const c_char,
 }
-
 impl core::fmt::Debug for SiftColValUnion {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        // SAFETY: reading `i` as raw 64-bit representation is always valid for this union.
         write!(f, "SiftColValUnion({:#x})", unsafe { self.i })
     }
 }
-
 /// C-ABI `SiftColValue` (`src/col/api/leaf.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -96,9 +47,7 @@ pub struct SiftColValue {
     pub xplen: u32,
     pub tag: u8,
 }
-
 const _: () = assert!(size_of::<SiftColValue>() == 48);
-
 impl SiftColValue {
     #[inline]
     pub const fn zeroed() -> Self {
@@ -113,7 +62,6 @@ impl SiftColValue {
             tag: 0,
         }
     }
-
     #[inline]
     pub const fn from_i64(val: i64) -> Self {
         Self {
@@ -122,7 +70,6 @@ impl SiftColValue {
         }
     }
 }
-
 /// C-ABI `SiftColPred` (`src/col/api/source.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -134,9 +81,7 @@ pub struct SiftColPred<Op = c_int> {
     pub collid: u32,
     pub exc_pass: bool,
 }
-
 const _: () = assert!(size_of::<SiftColPred>() == 32);
-
 /// C-ABI `SiftColSel` (`src/col/api/source.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -146,7 +91,6 @@ pub struct SiftColSel {
     pub count: u32,
     pub bits: *mut u64,
 }
-
 /// C-ABI `SiftColVec` (`src/col/api/source.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -164,7 +108,6 @@ pub struct SiftColVec {
     pub offsets: *const u32,
     pub nrows: u32,
 }
-
 /// C-ABI `SiftColWTest` (`src/col/api/source.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -174,10 +117,7 @@ pub struct SiftColWTest {
     pub nan_passes: bool,
     pub shape: *mut c_void,
 }
-
 const _: () = assert!(size_of::<SiftColWTest>() == 56);
-
-/// C-ABI `ItemPointerData` (6 bytes, 2-byte aligned).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ItemPointerData {
@@ -185,7 +125,6 @@ pub struct ItemPointerData {
     pub blk_lo: u16,
     pub off: u16,
 }
-
 /// C-ABI `SiftColRow` (`src/col/api/leaf.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -195,7 +134,6 @@ pub struct SiftColRow {
     pub val: *mut SiftColValue,
     pub elem: *mut *mut SiftColValue,
 }
-
 /// C-ABI `Interval` (`datatype/timestamp.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -204,7 +142,6 @@ pub struct PgInterval {
     pub day: i32,
     pub month: i32,
 }
-
 #[inline]
 pub fn def_shape(d: &SiftColDef) -> c_int {
     if d.lane != 0 || d.col_type != SIFT_COLT_VARLENA || (d.flags & SIFT_COLD_SHAPE) == 0 {
@@ -218,7 +155,6 @@ pub fn def_shape(d: &SiftColDef) -> c_int {
         0
     }
 }
-
 #[inline]
 pub fn def_is_image(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA
@@ -228,14 +164,12 @@ pub fn def_is_image(d: &SiftColDef) -> bool {
         || (d.store == SIFT_COLS_STR
             && (d.col_type == SIFT_COLT_UUID || d.col_type == SIFT_COLT_BYTEA))
 }
-
 #[inline]
 pub fn def_arrlen_head(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA
         && (d.lanes as usize) == SIFT_COL_ARRLEN_LANES
         && (d.flags & SIFT_COLD_SHAPE) == 0
 }
-
 #[inline]
 pub fn def_arrlen_lane(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA && d.lane > 0 && (d.flags & SIFT_COLD_SHAPE) == 0

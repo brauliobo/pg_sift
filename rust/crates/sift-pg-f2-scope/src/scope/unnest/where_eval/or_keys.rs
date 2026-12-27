@@ -1,21 +1,13 @@
-//! OR-disjunction key extraction and zone emptiness (`where_key`, `where_or_keys`, `or_empty_zone`).
-
+pub(super) use crate::abi::consts::INDEX_MAX_KEYS;
+pub(super) use crate::f2::consts::SIFT_POINT_MAX_VALUES;
+use crate::f2::scope::unnest::run::abi::*;
+use crate::shared::{CSiftColSchema, SiftColPred};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::f2::scope::unnest::run::abi::*;
-use crate::shared::CSiftColSchema;
-use crate::shared::SiftColPred;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
-
-pub(super) use crate::abi::consts::INDEX_MAX_KEYS;
-
-pub(super) use crate::f2::consts::SIFT_POINT_MAX_VALUES;
-
 pub(super) unsafe fn eval_rhs_node(
     es: *mut c_void,
     rhs: *const c_void,
@@ -25,22 +17,23 @@ pub(super) unsafe fn eval_rhs_node(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *ok_out = false;
-    let mut ni = CUNodeInfo::default();
-    unsafe { u_pg_node_unpack(rhs, true, &mut ni) };
-    if ni.kind == UN_NODE_CONST {
-        *typid = ni.oid;
-        *val = ni.val;
-        *isnull = ni.b1;
-        *ok_out = true;
-        return SiftStatus::Ok;
+    unsafe {
+        *ok_out = false;
+        let mut ni = CUNodeInfo::default();
+        u_pg_node_unpack(rhs, true, &mut ni);
+        if ni.kind == UN_NODE_CONST {
+            *typid = ni.oid;
+            *val = ni.val;
+            *isnull = ni.b1;
+            *ok_out = true;
+            return SiftStatus::Ok;
+        }
+        if ni.kind == UN_NODE_PARAM && !es.is_null() {
+            return u_pg_eval_param(es, rhs, typid, val, isnull, ok_out, err);
+        }
+        SiftStatus::Ok
     }
-    if ni.kind == UN_NODE_PARAM && !es.is_null() {
-        return unsafe { u_pg_eval_param(es, rhs, typid, val, isnull, ok_out, err) };
-    }
-    SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn where_key(
     host: *mut c_void,
@@ -198,28 +191,28 @@ pub(super) unsafe fn where_key(
     *ok_out = true;
     SiftStatus::Ok
 }
-
 unsafe fn flatten_bool(
     n: *const c_void,
     want_op: c_int,
     out: &mut Vec<*const c_void>,
     lim: usize,
 ) -> bool {
-    let mut ni = CUNodeInfo::default();
-    unsafe { u_pg_node_unpack(n, true, &mut ni) };
-    if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == want_op {
-        for i in 0..ni.i2 {
-            let a = unsafe { sift_r3_pg_list_nth(ni.p1.cast(), i) };
-            if !unsafe { flatten_bool(a, want_op, out, lim) } {
-                return false;
+    unsafe {
+        let mut ni = CUNodeInfo::default();
+        u_pg_node_unpack(n, true, &mut ni);
+        if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == want_op {
+            for i in 0..ni.i2 {
+                let a = sift_r3_pg_list_nth(ni.p1.cast(), i);
+                if !flatten_bool(a, want_op, out, lim) {
+                    return false;
+                }
             }
+            return true;
         }
-        return true;
+        out.push(n);
+        out.len() <= lim
     }
-    out.push(n);
-    out.len() <= lim
 }
-
 #[derive(Default, Clone)]
 struct OrAttr {
     elemtype: u32,
@@ -228,7 +221,6 @@ struct OrAttr {
     active: bool,
     allow_null: bool,
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn where_or_keys(
     host: *mut c_void,
@@ -243,7 +235,6 @@ pub(super) unsafe fn where_or_keys(
     nout_out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *empty_out = false;
         *nout_out = 0;
@@ -521,7 +512,6 @@ pub(super) unsafe fn where_or_keys(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn or_empty_zone(
     sch: &CSiftColSchema,
     out: *mut CSiftColPrune,

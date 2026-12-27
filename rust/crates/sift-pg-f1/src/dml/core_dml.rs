@@ -1,28 +1,13 @@
-//! Pure Rust replacement for `sift_pg_f1_core_op` (`table_f1_core_pg.c`).
-
 use crate::abi::consts::EXCLUSIVE_LOCK;
-use crate::dml::common::REL_TGT_BLK;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_host::SiftError;
-
 use crate::dml::c_prims::{
     CSiftColVerSum, col_off, dir_off, mcxt_create_small, mcxt_delete, mcxt_reg_cb, ptr_at, rd_at,
     rel_off, scan_off, sift_key_from_tid, sift_key_to_tid, wr_at,
 };
-use crate::dml::core::append_rs;
-use crate::dml::core::fetch_lazy_rs;
-use crate::dml::core::fetch_row_impl;
-use crate::dml::core::fetch_tuple_rs;
-use crate::dml::core::free_row_rs;
-use crate::dml::core::rec_flag_rs;
-use crate::dml::core::refresh_rs;
-use crate::dml::core::st_opts;
-use crate::dml::core::store_tuple_free_rs;
+use crate::dml::common::REL_TGT_BLK;
+use crate::dml::core::{
+    append_rs, fetch_lazy_rs, fetch_row_impl, fetch_tuple_rs, free_row_rs, rec_flag_rs, refresh_rs,
+    st_opts, store_tuple_free_rs,
+};
 use crate::dml::core_orch::{CF1CoreOp, sift_f1_tbl_cache_exit_cb, sift_f1_tbl_cache_xact_cb};
 use crate::dml::gcache::sift_rs_f1_gcache_drop;
 use crate::dml::gscan_exec::fetch_trim_rs;
@@ -30,9 +15,7 @@ use crate::dml::leaf::{SIFT_TBL_OPT_HOT_UPDATE, key_tid};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::seg_layout::seg_is_unfrozen;
 use crate::dml::vac_exec::auto_defrag_tick_rs;
-use crate::host::sift_cache_register;
-use crate::host::sift_shm_register_before_exit;
-use crate::host::sift_xact_callback;
+use crate::host::{sift_cache_register, sift_shm_register_before_exit, sift_xact_callback};
 use crate::pg::externs::heap_free_minimal_tuple;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::leaf::detoast_slot_tuple_rs;
@@ -43,17 +26,19 @@ use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use crate::tomb::entry::sift_tomb_sync;
 use crate::tomb::runtime::sift_tomb_xact_end;
 use crate::tomb::tomb::CSiftTomb;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_host::SiftError;
 const XLTW_DELETE: i64 = 3;
 const XLTW_LOCK: i64 = 4;
 const XLTW_INSERT_INDEX_UNIQUE: i64 = 1;
 const REL_TOMB_SPILL: usize = 72;
-
 unsafe extern "C" {
     static sift_f1_tbl_cache_kind: c_void;
 }
-
-/// Direct Rust implementation replacing `sift_pg_f1_core_op` (`table_f1_core_pg.c`).
 pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftError> {
     match op {
         1 => mcxt_delete(io.p0.cast())?,

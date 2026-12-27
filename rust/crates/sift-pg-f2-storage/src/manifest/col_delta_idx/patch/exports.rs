@@ -1,7 +1,4 @@
-//! Split submodule of `patch`.
-
 use super::*;
-
 pub(super) unsafe fn walk_group_collect_leaves(
     patch: &CSiftColDeltaPatch,
     parent: *const i16,
@@ -35,12 +32,10 @@ pub(super) unsafe fn walk_group_collect_leaves(
         Ok(())
     })
 }
-
 unsafe fn for_each_gran_patch(
     gm: *const CSiftColDeltaGranMap,
     mut f: impl FnMut(&CSiftColDeltaPatch) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut it = CSiftColDeltaPatchIter {
             n: 0,
@@ -58,11 +53,6 @@ unsafe fn for_each_gran_patch(
         Ok(())
     }
 }
-
-/// Direct C-ABI export replacing `sift_cdi_gran_group_leaves`.
-///
-/// # Safety
-/// `out` must have `max_out` writable entries; `gm` and `parent` valid or null.
 pub(crate) unsafe extern "C" fn sift_cdi_gran_group_leaves(
     gm: *const CSiftColDeltaGranMap,
     parent: *const i16,
@@ -70,7 +60,6 @@ pub(crate) unsafe extern "C" fn sift_cdi_gran_group_leaves(
     out: *mut c_int,
     max_out: c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if gm.is_null() || ncols <= 0 || max_out <= 0 {
             return 0;
@@ -91,15 +80,11 @@ pub(crate) unsafe extern "C" fn sift_cdi_gran_group_leaves(
         n as c_int
     }
 }
-
-/// # Safety
-/// `schema`, `cx`, `out` must be valid.
 pub unsafe fn sift_rs_cdi_schema_parent(
     schema: *const CSiftColSchema,
     cx: *mut HostMemCtx,
     out: &mut *mut i16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sc = &*schema;
         let n = sc.ncols.max(0) as usize;
@@ -111,23 +96,18 @@ pub unsafe fn sift_rs_cdi_schema_parent(
         Ok(())
     }
 }
-
 #[inline]
 pub(super) unsafe fn patch_leaf(attnum: i16, ncols: c_int, leaf_attno: *const i16) -> c_int {
     if leaf_attno.is_null() {
         return c_int::from(attnum) - 1;
     }
     for c in 0..ncols {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if unsafe { *leaf_attno.add(c as usize) } == attnum {
             return c;
         }
     }
     -1
 }
-
-/// # Safety
-/// All pointers must be valid or null as allowed by the C API.
 pub unsafe fn sift_rs_cdi_patch_granule_att(
     gm: *const CSiftColDeltaGranMap,
     ncols: c_int,
@@ -140,7 +120,6 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
     load_leaves: *const c_void,
     load_ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = ncols.max(0) as usize;
         let mut copied = vec![false; nc.max(1)];
@@ -153,7 +132,6 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
             }
         }
         remap_tids_inner(gm, tids, n)?;
-
         for_each_gran_patch(gm, |pr| {
             let leaf = patch_leaf(pr.attnum, ncols, leaf_attno);
             patch_check(pr, n)?;
@@ -216,13 +194,10 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
             }
             Ok(())
         })?;
-
         Ok(())
     }
 }
-
 /* ---- idx_exc.c: exception merging ---- */
-
 pub(super) fn pruned_leaf_excs(
     gm: &CSiftColDeltaGranMap,
     pruned_leaf: &[bool],
@@ -230,7 +205,6 @@ pub(super) fn pruned_leaf_excs(
 ) {
     let ncols = pruned_leaf.len();
     let mut seen = vec![false; ncols];
-    // SAFETY: iterates all patches in `gm`.
     let _ = unsafe {
         for_each_gran_patch(gm, |pr| {
             if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
@@ -265,16 +239,10 @@ pub(super) fn pruned_leaf_excs(
         }
     }
 }
-
 #[inline]
 pub(super) fn exc_cmp(a: &CSiftVariantExcSummary, b: &CSiftVariantExcSummary) -> Ordering {
     a.granule.cmp(&b.granule).then_with(|| a.col.cmp(&b.col))
 }
-
-/// FFI entrypoint for `sift_cdi_exceptions` (`idx_exc.c`).
-///
-/// # Safety
-/// `pruned_leaf`, `nout`, `out` must be valid; `map`, `exc`, `err` valid or null.
 pub unsafe fn sift_rs_cdi_exceptions(
     map: *const CSiftColDeltaPartMap,
     exc: *const CSiftVariantExcSummary,
@@ -284,7 +252,6 @@ pub unsafe fn sift_rs_cdi_exceptions(
     nout: *mut c_int,
     out_ptr: *mut *const CSiftVariantExcSummary,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *nout = nexc;
         if map.is_null() {
@@ -316,8 +283,7 @@ pub unsafe fn sift_rs_cdi_exceptions(
             false,
         )?
         .cast();
-        let mut n = 0usize;
-        let mut i = 0usize;
+        let (mut n, mut i) = (0usize, 0usize);
         for gi in 0..m.ndirty_granules as usize {
             pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds);
             for cd in &cds {
@@ -345,10 +311,8 @@ pub unsafe fn sift_rs_cdi_exceptions(
             n += 1;
             i += 1;
         }
-
         *nout = n as c_int;
         *out_ptr = out;
-
         Ok(())
     }
 }

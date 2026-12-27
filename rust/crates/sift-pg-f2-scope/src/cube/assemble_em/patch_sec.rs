@@ -1,5 +1,4 @@
 use super::*;
-
 pub(super) unsafe fn read_sec_footer(
     sec: *const SiftScopeSectionC,
     rec_size: u32,
@@ -10,44 +9,44 @@ pub(super) unsafe fn read_sec_footer(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *ok_out = false;
-    // SAFETY: `sec` is valid.
-    let slen = unsafe { (*sec).len };
-    if slen < 16 {
-        return SiftStatus::Ok;
-    }
-    let mut f = [0u32; 2];
-    let mut pool = 0u64;
-    // SAFETY: reads footer fields.
-    crate::try_status!(unsafe {
-        sift_f2a_bytes_read(sec, slen - 16, 8, f.as_mut_ptr().cast::<c_void>(), err)
-    });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe {
-        sift_f2a_bytes_read(
+    unsafe {
+        *ok_out = false;
+        let slen = (*sec).len;
+        if slen < 16 {
+            return SiftStatus::Ok;
+        }
+        let mut f = [0u32; 2];
+        let mut pool = 0u64;
+        crate::try_status!(sift_f2a_bytes_read(
+            sec,
+            slen - 16,
+            8,
+            f.as_mut_ptr().cast::<c_void>(),
+            err
+        ));
+        crate::try_status!(sift_f2a_bytes_read(
             sec,
             slen - 8,
             8,
             ptr::from_mut(&mut pool).cast::<c_void>(),
             err,
-        )
-    });
-    let is_off64 = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
-    let extra = if is_off64 { u64::from(f[0]) * 4 } else { 0 };
-    let rbytes = u64::from(f[0]) * u64::from(rec_size);
-    if rbytes > slen - 16 || extra > slen - 16 - rbytes || pool > slen - 16 - extra - rbytes {
-        return SiftStatus::Ok;
+        ));
+        let is_off64 = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
+        let extra = if is_off64 { u64::from(f[0]) * 4 } else { 0 };
+        let rbytes = u64::from(f[0]) * u64::from(rec_size);
+        if rbytes > slen - 16 || extra > slen - 16 - rbytes || pool > slen - 16 - extra - rbytes {
+            return SiftStatus::Ok;
+        }
+        *nrec_out = f[0];
+        *recs_off_out = slen - 16 - extra - rbytes;
+        *pool_out = pool;
+        if let Some(o64) = off64_out {
+            *o64 = is_off64;
+        }
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    *nrec_out = f[0];
-    *recs_off_out = slen - 16 - extra - rbytes;
-    *pool_out = pool;
-    if let Some(o64) = off64_out {
-        *o64 = is_off64;
-    }
-    *ok_out = true;
-    SiftStatus::Ok
 }
-
 unsafe fn sec_key_bound(
     sec: *const SiftScopeSectionC,
     recs_off: u64,
@@ -59,10 +58,8 @@ unsafe fn sec_key_bound(
     pos_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut hi = nrec;
-    let rsz = u64::from(rec_size);
+    let (mut hi, rsz) = (nrec, u64::from(rec_size));
     let read_ko = |idx: u32| -> Result<u32, SiftStatus> {
-        // SAFETY: reads leading key_ord u32 at `idx`.
         unsafe { crate::f2::cube::read_pod(sec, recs_off + u64::from(idx) * rsz, err) }
     };
     if lo < nrec {
@@ -105,7 +102,6 @@ unsafe fn sec_key_bound(
     *pos_out = lo;
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn patch_desc_section(
     out: *mut SiftScopeWriteC,
@@ -119,16 +115,9 @@ pub(super) unsafe fn patch_desc_section(
     is_year: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut old_nrec = 0u32;
-        let mut pat_nrec = 0u32;
-        let mut old_roff = 0u64;
-        let mut old_pool = 0u64;
-        let mut pat_roff = 0u64;
-        let mut pat_pool = 0u64;
-        let mut ok1 = false;
-        let mut ok2 = false;
+        let (mut old_nrec, mut pat_nrec, mut old_roff, mut old_pool) = (0u32, 0u32, 0u64, 0u64);
+        let (mut pat_roff, mut pat_pool, mut ok1, mut ok2) = (0u64, 0u64, false, false);
         crate::try_status!(read_sec_footer(
             old_sec,
             rec_size,
@@ -160,15 +149,12 @@ pub(super) unsafe fn patch_desc_section(
         crate::try_status!(sift_rs_f2a_emit_begin_section(
             out, dir, nsec, tag, &mut s, err
         ));
-        let mut delta = 0u64;
-        let mut pool = 0u64;
+        let (mut delta, mut pool) = (0u64, 0u64);
         crate::try_status!(emit_concat_pool(
             out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool, err,
         ));
         let rsz = u64::from(rec_size);
-        let mut new_nrec = 0u32;
-        let mut cur = 0u32;
-        let mut pi = 0u32;
+        let (mut new_nrec, mut cur, mut pi) = (0u32, 0u32, 0u32);
         let stream_old_recs = |from: u32, count: u32, out_n: &mut u32| -> SiftStatus {
             if count == 0 {
                 return SiftStatus::Ok;
@@ -187,8 +173,7 @@ pub(super) unsafe fn patch_desc_section(
         };
         for ip in 0..snap.nplans {
             let ord = (*snap.plans.add(ip as usize)).old_ord;
-            let mut lo = 0u32;
-            let mut hi = 0u32;
+            let (mut lo, mut hi) = (0u32, 0u32);
             crate::try_status!(sec_key_bound(
                 old_sec, old_roff, cur, old_nrec, rec_size, ord, false, &mut lo, err,
             ));
@@ -252,7 +237,6 @@ pub(super) unsafe fn patch_desc_section(
         SiftStatus::Ok
     }
 }
-
 unsafe fn patch_copy_rec<T: Default>(
     pat_sec: *const SiftScopeSectionC,
     pat_roff: u64,
@@ -261,17 +245,19 @@ unsafe fn patch_copy_rec<T: Default>(
     patch: impl FnOnce(&mut T),
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sz = size_of::<T>() as u64;
-    let mut rec = T::default();
-    // SAFETY: reads descriptor `pi`.
-    crate::try_status!(unsafe {
-        crate::f2::cube::read_pod_into(pat_sec, pat_roff + u64::from(pi) * sz, &mut rec, err)
-    });
-    patch(&mut rec);
-    // SAFETY: writes patched descriptor.
-    unsafe { crate::f2::cube::write_pod_st(out, &rec, err) }
+    unsafe {
+        let sz = size_of::<T>() as u64;
+        let mut rec = T::default();
+        crate::try_status!(crate::f2::cube::read_pod_into(
+            pat_sec,
+            pat_roff + u64::from(pi) * sz,
+            &mut rec,
+            err
+        ));
+        patch(&mut rec);
+        crate::f2::cube::write_pod_st(out, &rec, err)
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn begin_concat_sec(
     out: *mut SiftScopeWriteC,
@@ -287,18 +273,15 @@ pub(super) unsafe fn begin_concat_sec(
     pool_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::try_status!(sift_rs_f2a_emit_begin_section(
             out, dir, nsec, tag, start_out, err
         ));
-
         emit_concat_pool(
             out, *start_out, a, a_len, b, b_len, delta_out, pool_out, err,
         )
     }
 }
-
 pub(super) unsafe fn emit_concat_pool(
     out: *mut SiftScopeWriteC,
     sec_start: u64,
@@ -310,7 +293,6 @@ pub(super) unsafe fn emit_concat_pool(
     pool_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a_len > 0 {
             crate::try_status!(sift_rs_f2a_scope_stream_range(out, a, 0, a_len, err));

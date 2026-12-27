@@ -1,67 +1,24 @@
-use crate::abi::pg_req::ParallelWorker;
-use crate::leaf::pg;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-#[cfg(feature = "testing")]
-use core::sync::atomic::Ordering;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::abi::bm::SiftMemTrackerC;
-
+use crate::abi::pg_req::ParallelWorker;
 use crate::bm25::SiftSegEntry;
 use crate::build::choices::sift_rs_scope_report;
 use crate::build::orch::sift_rs_colb_copy_row;
-use crate::build::pg::btree::BtPlan;
-use crate::build::pg::btree::colb_btree_scan;
+use crate::build::pg::btree::{BtPlan, colb_btree_scan};
 use crate::build::pg::choices_par::sift_colb_peak_note;
-use crate::build::pg::ops::ColBuild;
-use crate::build::pg::ops::F1_PROGRESS_SUBPHASE;
-use crate::build::pg::ops::F1_PROGRESS_TUPLES_DONE;
-use crate::build::pg::ops::INVALID_BLOCK_NUMBER;
-use crate::build::pg::ops::PROGRESS_SCAN_BLOCKS_DONE;
-use crate::build::pg::ops::SCOPE_ROWS_FACTOR;
-use crate::build::pg::ops::SIFT_COL_BUILD_RUNS;
-use crate::build::pg::ops::SIFT_COL_PHASE_SCAN;
-use crate::build::pg::ops::SIFT_COL_PHASE_WRITE;
-use crate::build::pg::ops::SIFT_SB_PAGES;
-use crate::build::pg::ops::SIFT_SB_SHIFT;
-use crate::build::pg::ops::SIFT_SEG_SCOPE;
-use crate::build::pg::ops::SIFT_TEST_PHASE_COL_BUILD_SCAN;
-use crate::build::pg::ops::SIFT_TEST_PHASE_COL_BUILD_WRITE;
-use crate::build::pg::ops::SIFT_WRITE_BULK;
-use crate::build::pg::ops::SIFT_WRITE_SHARED;
-use crate::build::pg::ops::build_env_info;
-use crate::build::pg::ops::col_rel_info;
-use crate::build::pg::ops::colb_flush_batch_cb;
-use crate::build::pg::ops::colb_scan_report;
-use crate::build::pg::ops::colb_scan_watch;
-use crate::build::pg::ops::pg_build_heap_total;
-use crate::build::pg::ops::pg_make_row;
-use crate::build::pg::ops::pg_mem_assert_within;
-use crate::build::pg::ops::pg_mem_budget;
-use crate::build::pg::ops::pg_mem_init_sub;
-use crate::build::pg::ops::pg_progress_incr;
-use crate::build::pg::ops::pg_progress_update;
-use crate::build::pg::ops::pg_rel_nblocks;
-use crate::build::pg::ops::pg_test_phase_wait;
-use crate::build::pg::ops::pg_wt_begin;
-use crate::build::pg::ops::pg_wt_finish;
-use crate::build::pg::spill::colb_make_room;
-use crate::build::pg::spill::colb_open_finish;
-use crate::build::pg::spill::colb_segs_room;
-use crate::build::pg::spill::colb_spill_batch;
-use crate::build::pg::spill::colb_spill_finish;
-use crate::build::pg::spill::colb_spill_sample;
-use crate::build::pg::spill::colb_spill_start;
-use crate::build::pg::spill::colb_writer_begin;
-use crate::build::pg::spill::end_segment;
-use crate::build::pg::spill::next_gen;
-use crate::build::pg::spill::segs_sum;
+use crate::build::pg::ops::{
+    ColBuild, F1_PROGRESS_SUBPHASE, F1_PROGRESS_TUPLES_DONE, INVALID_BLOCK_NUMBER,
+    PROGRESS_SCAN_BLOCKS_DONE, SCOPE_ROWS_FACTOR, SIFT_COL_BUILD_RUNS, SIFT_COL_PHASE_SCAN,
+    SIFT_COL_PHASE_WRITE, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_SCOPE,
+    SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE, SIFT_WRITE_BULK,
+    SIFT_WRITE_SHARED, build_env_info, col_rel_info, colb_flush_batch_cb, colb_scan_report,
+    colb_scan_watch, pg_build_heap_total, pg_make_row, pg_mem_assert_within, pg_mem_budget,
+    pg_mem_init_sub, pg_progress_incr, pg_progress_update, pg_rel_nblocks, pg_test_phase_wait,
+    pg_wt_begin, pg_wt_finish,
+};
+use crate::build::pg::spill::{
+    colb_make_room, colb_open_finish, colb_segs_room, colb_spill_batch, colb_spill_finish,
+    colb_spill_sample, colb_spill_start, colb_writer_begin, end_segment, next_gen, segs_sum,
+};
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::run::sift_rs_colb_budget;
 use crate::build::spill_orch::sift_rs_colb_flush_page;
@@ -69,6 +26,7 @@ use crate::common::check_host_st;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, sift_cbatch_create, sift_cbatch_reset, sift_cbatch_trim};
 use crate::core::order_bound::sift_colk_unit_rows;
+use crate::leaf::pg;
 use crate::order::sift_rs_colk_write;
 use crate::pagg::build::sift_cpagg_spec_keep;
 use crate::root::pg_callbacks::{
@@ -85,7 +43,15 @@ use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::types::{sift_colw_full, sift_colw_set_index_rows};
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_preagg};
 use crate::store::eng::sift_colk_run_rows;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::Ordering;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_host::SiftError;
+use sift_pg_base::pg_leaf;
 pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
     let n = arr.len() as c_int;
@@ -133,9 +99,7 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
     }
     Ok(())
 }
-
 unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for s in 0..b.scopes.len() {
             let fk_leaf = sift_scope_fill_fk_leaf(b.sfill, s as c_int) as usize;
@@ -160,10 +124,8 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
             });
             check_host_st(st2, &eb)?;
             let sb = &mut *b.scopes[s];
-
             (*sb.batch).keyed = true;
             (*sb.batch).unsorted = true;
-
             let scols =
                 sb.r.scope_cols
                     .add(s * crate::pagg::types::SIFT_COL_MAX_COLS);
@@ -182,7 +144,6 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
         Ok(())
     }
 }
-
 pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
     if b.batch.is_null() || unsafe { (*b.batch).nrows } == 0 {
         return Ok(());
@@ -249,7 +210,6 @@ pub(crate) fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError> {
     unsafe { sift_cbatch_reset(b.batch, 0) };
     Ok(())
 }
-
 fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
     if b.nrows == 0 {
         return Ok(());
@@ -272,13 +232,11 @@ fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
     b.nrows = 0;
     Ok(())
 }
-
 pub(crate) fn colb_report_rows(b: &mut ColBuild) {
     let delta = (b.indexed - b.reported) as i64;
     pg_progress_incr(F1_PROGRESS_TUPLES_DONE, delta);
     b.reported = b.indexed;
 }
-
 pub(crate) unsafe fn build_cb_impl(
     state: *mut c_void,
     tid: *const CItemPointerData,
@@ -312,7 +270,6 @@ pub(crate) unsafe fn build_cb_impl(
     }
     Ok(())
 }
-
 unsafe fn heap_tuples_est(heap: *mut HostRel, pages: u32) -> Result<f64, SiftError> {
     let take = pages.min(64);
     let mut rows = 0u64;
@@ -327,7 +284,6 @@ unsafe fn heap_tuples_est(heap: *mut HostRel, pages: u32) -> Result<f64, SiftErr
         0.0
     })
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn colb_alloc(
     index: *mut HostRel,
@@ -340,163 +296,160 @@ unsafe fn colb_alloc(
     scope: c_int,
     nscope: c_int,
 ) -> Result<Box<ColBuild>, SiftError> {
-    let cxt = unsafe { mcxt_create(cur_mcxt(), c"sift_col build", false)? };
-    let parts = nslots * (1 + nscope);
-    let mut r = unsafe { col_rel_info(index, cxt)? };
-    let mut scope_leaf = -1;
-    if scope >= 0 {
-        let nc = unsafe { sift_scope_cut(r.cr, scope, r.cut) };
-        unsafe { *r.ncut_ptr = nc };
-        r.ncut = nc;
-        r.key_cut = nc > 0;
-        let scols = unsafe {
-            r.scope_cols
-                .add(scope as usize * crate::pagg::types::SIFT_COL_MAX_COLS)
-        };
-        unsafe { sift_cpagg_spec_keep(r.pagg, r.schema, scols) };
-        scope_leaf = unsafe { *r.scope_leaf.add(scope as usize) };
-    }
-    let pagecxt = unsafe { mcxt_create(cxt, c"sift_col build page", false)? };
-    let tmpcxt = unsafe { mcxt_create(cxt, c"sift_col build tuple", false)? };
-    let env = unsafe { build_env_info() };
-    let budget = if r.key_cut {
-        budget_in
-    } else {
-        unsafe { sift_rs_colb_budget(parts) }
-    };
-    let run_cap =
-        budget_in.max((env.maintenance_work_mem as usize) * 1024 * 11 / 16 / parts as usize);
-    #[cfg(feature = "testing")]
-    let (budget, run_cap) = {
-        let skb = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
-        if skb > 0 {
-            let bytes = skb as usize * 1024;
-            (bytes, bytes)
-        } else {
-            (budget, run_cap)
+    unsafe {
+        let cxt = mcxt_create(cur_mcxt(), c"sift_col build", false)?;
+        let parts = nslots * (1 + nscope);
+        let mut r = col_rel_info(index, cxt)?;
+        let mut scope_leaf = -1;
+        if scope >= 0 {
+            let nc = sift_scope_cut(r.cr, scope, r.cut);
+            *r.ncut_ptr = nc;
+            r.ncut = nc;
+            r.key_cut = nc > 0;
+            let scols = r
+                .scope_cols
+                .add(scope as usize * crate::pagg::types::SIFT_COL_MAX_COLS);
+            sift_cpagg_spec_keep(r.pagg, r.schema, scols);
+            scope_leaf = *r.scope_leaf.add(scope as usize);
         }
-    };
-    let mut maxruns = 0;
-    let mut heldcxt = ptr::null_mut();
-    let mut lvl = ptr::null_mut();
-    let old = unsafe { mcxt_switch(cxt) };
-    let alloc_res = (|| -> Result<(*mut SiftColRowC, *mut SiftSegEntry, c_int), SiftError> {
-        if r.key_cut {
-            maxruns = ((SIFT_COL_BUILD_RUNS as c_int) / parts).max(3);
-            #[cfg(feature = "testing")]
-            {
-                let br = crate::build::sift_test_col_build_runs.load(Ordering::Relaxed);
-                if br > 0 {
-                    maxruns = (br / (1 + nscope)).max(3);
-                }
+        let pagecxt = mcxt_create(cxt, c"sift_col build page", false)?;
+        let tmpcxt = mcxt_create(cxt, c"sift_col build tuple", false)?;
+        let env = build_env_info();
+        let budget = if r.key_cut {
+            budget_in
+        } else {
+            sift_rs_colb_budget(parts)
+        };
+        let run_cap =
+            budget_in.max((env.maintenance_work_mem as usize) * 1024 * 11 / 16 / parts as usize);
+        #[cfg(feature = "testing")]
+        let (budget, run_cap) = {
+            let skb = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
+            if skb > 0 {
+                let bytes = skb as usize * 1024;
+                (bytes, bytes)
+            } else {
+                (budget, run_cap)
             }
-            heldcxt = unsafe { mcxt_create(cxt, c"sift_col build rows", false)? };
-            lvl = unsafe { palloc_cur(maxruns as usize, true)? };
-        }
-        let rows = unsafe { palloc_cur(512 * size_of::<SiftColRowC>(), false)? }.cast();
-        let (segs, segcap) = if !segs_in.is_null() {
-            (segs_in, segcap_in)
-        } else {
-            (
-                unsafe { palloc_cur(16 * size_of::<SiftSegEntry>(), false)? }.cast(),
-                16,
-            )
         };
-        Ok((rows, segs, segcap))
-    })();
-    unsafe { mcxt_switch(old) };
-    let (rows, segs, segcap) = match alloc_res {
-        Ok(v) => v,
-        Err(e) => {
-            unsafe { mcxt_delete(cxt) };
-            return Err(e);
-        }
-    };
-    let batch =
-        unsafe { sift_cbatch_create(if !heldcxt.is_null() { heldcxt } else { cxt }, r.schema) };
-    let im = unsafe { rel_meta_info(index)? };
-    let heap = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
-    let hm = unsafe { rel_meta_info(heap) };
-    let est = hm.and_then(|m| {
-        if m.is_heap_am {
-            let pages = unsafe { pg_rel_nblocks(heap)? };
-            let tuples = unsafe { heap_tuples_est(heap, pages)? };
-            Ok((pages, tuples))
+        let (mut maxruns, mut heldcxt, mut lvl) = (0, ptr::null_mut(), ptr::null_mut());
+        let old = mcxt_switch(cxt);
+        let alloc_res = (|| -> Result<(*mut SiftColRowC, *mut SiftSegEntry, c_int), SiftError> {
+            if r.key_cut {
+                maxruns = ((SIFT_COL_BUILD_RUNS as c_int) / parts).max(3);
+                #[cfg(feature = "testing")]
+                {
+                    let br = crate::build::sift_test_col_build_runs.load(Ordering::Relaxed);
+                    if br > 0 {
+                        maxruns = (br / (1 + nscope)).max(3);
+                    }
+                }
+                heldcxt = mcxt_create(cxt, c"sift_col build rows", false)?;
+                lvl = palloc_cur(maxruns as usize, true)?;
+            }
+            let rows = (palloc_cur(512 * size_of::<SiftColRowC>(), false)?).cast();
+            let (segs, segcap) = if !segs_in.is_null() {
+                (segs_in, segcap_in)
+            } else {
+                (
+                    (palloc_cur(16 * size_of::<SiftSegEntry>(), false)?).cast(),
+                    16,
+                )
+            };
+            Ok((rows, segs, segcap))
+        })();
+        mcxt_switch(old);
+        let (rows, segs, segcap) = match alloc_res {
+            Ok(v) => v,
+            Err(e) => {
+                mcxt_delete(cxt);
+                return Err(e);
+            }
+        };
+        let batch = sift_cbatch_create(if !heldcxt.is_null() { heldcxt } else { cxt }, r.schema);
+        let im = rel_meta_info(index)?;
+        let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
+        let hm = rel_meta_info(heap);
+        let est = hm.and_then(|m| {
+            if m.is_heap_am {
+                let pages = pg_rel_nblocks(heap)?;
+                let tuples = heap_tuples_est(heap, pages)?;
+                Ok((pages, tuples))
+            } else {
+                let re = pg::scan_table_relation_estimate_size(heap)?;
+                Ok((re.0, re.1))
+            }
+        });
+        let _ = table_close(heap, NO_LOCK);
+        let (pages, tuples) = match est {
+            Ok(v) => v,
+            Err(e) => {
+                mcxt_delete(cxt);
+                return Err(e);
+            }
+        };
+        let total_rows = if tuples >= u64::MAX as f64 {
+            u64::MAX
         } else {
-            let re = unsafe { pg::scan_table_relation_estimate_size(heap) }?;
-            Ok((re.0, re.1))
-        }
-    });
-    let _ = unsafe { table_close(heap, NO_LOCK) };
-    let (pages, tuples) = match est {
-        Ok(v) => v,
-        Err(e) => {
-            unsafe { mcxt_delete(cxt) };
-            return Err(e);
-        }
-    };
-    let total_rows = if tuples >= u64::MAX as f64 {
-        u64::MAX
-    } else {
-        tuples.max(0.0) as u64
-    };
-    Ok(Box::new(ColBuild {
-        index,
-        r,
-        cxt,
-        pagecxt,
-        tmpcxt,
-        heldcxt,
-        wcxt: ptr::null_mut(),
-        wt,
-        w: ptr::null_mut(),
-        fill: ptr::null_mut(),
-        sfill: ptr::null_mut(),
-        batch,
-        held: Vec::new(),
-        held_rows: 0,
-        trimmed: 0,
-        rows,
-        nrows: 0,
-        maxrows: 512,
-        page: INVALID_BLOCK_NUMBER,
-        pages_seen: 0,
-        indexed: 0.0,
-        reported: 0.0,
-        segs,
-        nsegs: 0,
-        segcap,
-        segs_fixed: !segs_in.is_null(),
-        shared,
-        metagen: false,
-        budget,
-        run_cap,
-        maxruns,
-        lvl,
-        total_rows,
-        entries: total_rows,
-        share: total_rows / nslots as u64,
-        heap_pages: pages,
-        aim: 0,
-        unit_base: 0,
-        spill_aim: 0,
-        spill_run_rows: 0,
-        spill_tried: false,
-        spill_final: false,
-        open: ptr::null_mut(),
-        spill: None,
-        ksample: ptr::null_mut(),
-        nksample: 0,
-        btree: 0,
-        scope_leaf,
-        nscope: 0,
-        scopes: Vec::new(),
-        srow: ptr::null_mut(),
-        skey: ptr::null_mut(),
-        scap: 0,
-    }))
+            tuples.max(0.0) as u64
+        };
+        Ok(Box::new(ColBuild {
+            index,
+            r,
+            cxt,
+            pagecxt,
+            tmpcxt,
+            heldcxt,
+            wcxt: ptr::null_mut(),
+            wt,
+            w: ptr::null_mut(),
+            fill: ptr::null_mut(),
+            sfill: ptr::null_mut(),
+            batch,
+            held: Vec::new(),
+            held_rows: 0,
+            trimmed: 0,
+            rows,
+            nrows: 0,
+            maxrows: 512,
+            page: INVALID_BLOCK_NUMBER,
+            pages_seen: 0,
+            indexed: 0.0,
+            reported: 0.0,
+            segs,
+            nsegs: 0,
+            segcap,
+            segs_fixed: !segs_in.is_null(),
+            shared,
+            metagen: false,
+            budget,
+            run_cap,
+            maxruns,
+            lvl,
+            total_rows,
+            entries: total_rows,
+            share: total_rows / nslots as u64,
+            heap_pages: pages,
+            aim: 0,
+            unit_base: 0,
+            spill_aim: 0,
+            spill_run_rows: 0,
+            spill_tried: false,
+            spill_final: false,
+            open: ptr::null_mut(),
+            spill: None,
+            ksample: ptr::null_mut(),
+            nksample: 0,
+            btree: 0,
+            scope_leaf,
+            nscope: 0,
+            scopes: Vec::new(),
+            srow: ptr::null_mut(),
+            skey: ptr::null_mut(),
+            scap: 0,
+        }))
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn colb_begin(
     index: *mut HostRel,
@@ -508,7 +461,6 @@ pub(crate) unsafe fn colb_begin(
     nslots: c_int,
     scopes: bool,
 ) -> Result<Box<ColBuild>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nscope = if scopes {
             col_rel_info(index, ptr::null_mut())?.nscope
@@ -555,7 +507,6 @@ pub(crate) unsafe fn colb_begin(
         Ok(b)
     }
 }
-
 pub(crate) unsafe fn colb_scan(
     b: &mut ColBuild,
     heap: *mut HostRel,
@@ -587,7 +538,6 @@ pub(crate) unsafe fn colb_scan(
     colb_report_rows(b);
     Ok(tuples)
 }
-
 pub(crate) unsafe fn colb_scan_sb(
     b: &mut ColBuild,
     heap: *mut HostRel,
@@ -616,13 +566,10 @@ pub(crate) unsafe fn colb_scan_sb(
     })();
     unsafe { mcxt_switch(old) };
     let tuples = res?;
-
     pg_progress_incr(PROGRESS_SCAN_BLOCKS_DONE, i64::from(cnt));
     colb_report_rows(b);
-
     Ok(tuples)
 }
-
 fn finish_runs(b: &mut ColBuild) -> Result<(), SiftError> {
     if !b.open.is_null() {
         colb_open_finish(b)?;
@@ -635,7 +582,6 @@ fn finish_runs(b: &mut ColBuild) -> Result<(), SiftError> {
     }
     end_segment(b)
 }
-
 pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
     unsafe {
         flush_page(b)?;
@@ -644,7 +590,6 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
         for sb in &mut b.scopes {
             finish_runs(sb)?;
         }
-
         pg::conn_fill_end(b.fill)?;
         for s in 0..b.scopes.len() {
             let rows = segs_sum(b.segs, b.nsegs, false);
@@ -669,21 +614,18 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
     }
     Ok(b.nsegs)
 }
-
 pub(crate) fn colb_free(mut b: Box<ColBuild>) {
     for sb in b.scopes.drain(..) {
         unsafe { mcxt_delete(sb.cxt) };
     }
     unsafe { mcxt_delete(b.cxt) };
 }
-
 pub(crate) unsafe fn serial_build(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut sift_abi::PgIndexInfo,
     plan: *const BtPlan,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cr = col_rel_info(index, ptr::null_mut())?;
         let key_cut = cr.key_cut || cr.nscope > 0;
@@ -716,7 +658,6 @@ pub(crate) unsafe fn serial_build(
         let _rsl = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 3, p0: acc).try_run()?;
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(1))?;
-
         let env = build_env_info();
         let run_res = (|| -> Result<(f64, c_int), SiftError> {
             {
@@ -742,7 +683,6 @@ pub(crate) unsafe fn serial_build(
         let index_tuples = b.indexed;
         if !key_cut {
             let hash = (*b.r.schema).hash;
-
             pg::store_init_meta_ex(wt, hash)?;
         }
         pg_wt_finish(wt)?;

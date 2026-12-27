@@ -1,9 +1,5 @@
-//! Submodule `cover` split from `scope_periods_cover`.
-
 use super::*;
-
 /* ---- Cover engine (`agg_plan_scope_cover.c`) ---- */
-
 pub fn table_col_is_unique(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let rel = cat(3, u64::from(relid), 0, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
     let ixlist = cat(3, rel, 0, 2, &[])?[0];
@@ -19,7 +15,6 @@ pub fn table_col_is_unique(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let _ = cat(3, rel, 6, 0, &[PG_LOCK_NO_LOCK])?;
     Ok(found)
 }
-
 pub fn rel_has_scope_pairs_index(root: u64, rels: u64, cand_varno: i32) -> Result<bool, SiftError> {
     let scope_am = cat(3, 0, 100, 4, &[])?[0] as u32;
     if scope_am == 0 {
@@ -72,7 +67,6 @@ pub fn rel_has_scope_pairs_index(root: u64, rels: u64, cand_varno: i32) -> Resul
     }
     Ok(false)
 }
-
 pub fn cover_semi_rel_ok(root: u64, rel: u64) -> Result<bool, SiftError> {
     if plain_relation(u2p(root), u2p(rel))? {
         return Ok(pg(6, root, rel, 37)?[0] != 0);
@@ -108,7 +102,6 @@ pub fn cover_semi_rel_ok(root: u64, rel: u64) -> Result<bool, SiftError> {
         && pg(6, root, rel, 37)?[0] != 0
         && pg(6, r0_info[1], 0, 7)?[0] == 0)
 }
-
 pub fn exec_scope_key_op(
     p: &CScopePlan,
     op_b: u64,
@@ -130,7 +123,6 @@ pub fn exec_scope_key_op(
     }
     exec(5, p2u(p.scope), op_b, 1, &args[..5 + extra.len().min(2)])
 }
-
 pub fn cover_ext(
     op: u32,
     a: u64,
@@ -140,7 +132,6 @@ pub fn cover_ext(
     in_i32: &[i32],
     _: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -362,7 +353,6 @@ pub fn cover_ext(
         Ok(out)
     }
 }
-
 pub fn nested_arm(
     b: *const c_void,
     leg: *const CSiftScopeLeg,
@@ -371,7 +361,6 @@ pub fn nested_arm(
 ) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&cover_ext);
     if let Some(k) = run_nested_arm(&h, p2u(b), p2u(leg))? {
-        // SAFETY: caller passes valid out pointers.
         unsafe {
             *key = u2p(k);
             if !why.is_null() {
@@ -382,7 +371,6 @@ pub fn nested_arm(
     }
     Ok(false)
 }
-
 pub fn match_mat_cte(
     p: *mut CScopePlan,
     legs: *const CSiftScopeLeg,
@@ -391,30 +379,25 @@ pub fn match_mat_cte(
 ) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&cover_ext);
     if let Some(m) = run_match_mat_cte(&h, p2u(p), p2u(legs), nlegs)? {
-        // SAFETY: caller passes valid out pointer.
         unsafe { *matched_out = u2p(m) };
         return Ok(true);
     }
     Ok(false)
 }
-
 pub fn compile_member_cover(p: *mut CScopePlan, clause: *mut c_void) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&cover_ext);
     run_compile_member_cover(&h, p2u(p), p2u(clause))
 }
-
 pub fn topk_in_reach(p: *const CScopePlan) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&cover_ext);
     run_topk_in_reach(&h, p2u(p))
 }
-
 pub fn key_state(
     p: *const CScopePlan,
     published: &mut bool,
     dirty_members: &mut i32,
     dirty_lookup_pages: &mut f64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     if pl.summary_index.is_null() || !pl.spec.key_given || pl.key_expr.is_null() {
         return Ok(false);
@@ -442,7 +425,6 @@ pub fn key_state(
     }
     Ok(r[0] != 0)
 }
-
 pub fn resolve_semi(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
@@ -463,7 +445,6 @@ pub fn resolve_semi(
         folded_att = att;
     }
     let rels = bms_del(bms_copy(base)?, folded as i32)?;
-    // SAFETY: `out` is valid writable `CSiftScopeSemi`.
     unsafe {
         (*out).base = u2p(base);
         (*out).rels = u2p(rels);
@@ -472,101 +453,99 @@ pub fn resolve_semi(
     }
     Ok(())
 }
-
 pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    if pl.folded == 0 || pl.folded_member_att == 0 {
-        return Ok(true);
-    }
-    let crel = rel_at(p2u(pl.root), pl.folded as i32)?;
-    if pl.spec.has_member_rel || pl.spec.has_cover_probe || crel == 0 || pg(10, crel, 0, 3)?[3] == 0
-    {
-        return Ok(false);
-    }
-    let crte = rte_fetch(p2u(pl.root), pl.folded)?;
-    let r0 = pg(9, crte, 0, 0)?;
-    let (mt, mtm, mco) = if (r0[0] & 0xF) == 2 {
-        let subroot = pg(10, crel, 0, 4)?[3];
-        let sub = if subroot != 0 {
-            pg(10, subroot, 0, 6)?[0]
-        } else {
-            r0[1]
-        };
-        let te = if sub != 0 {
-            let tl = pg(8, sub, 0, 0)?[3];
-            cat(
-                2,
-                tl,
-                pl.folded_member_att as u64,
-                0,
-                &[0, 0, 0, 0, 0, 0, 0, 6],
-            )?[0]
-        } else {
-            0
-        };
-        if te == 0 {
+    unsafe {
+        let pl = &mut *p;
+        if pl.folded == 0 || pl.folded_member_att == 0 {
+            return Ok(true);
+        }
+        let crel = rel_at(p2u(pl.root), pl.folded as i32)?;
+        if pl.spec.has_member_rel
+            || pl.spec.has_cover_probe
+            || crel == 0
+            || pg(10, crel, 0, 3)?[3] == 0
+        {
             return Ok(false);
         }
-        let br = pg(10, crel, 0, 0)?[1];
-        if br == 0 && pl.folded_member_att == 1 {
-            let (mut cix, mut ckt) = (0u32, 0u32);
-            let (mut cord, mut ckey) = (0i32, 0i64);
-            if unsafe {
-                sift_agg_scope_match_union_probe(
+        let crte = rte_fetch(p2u(pl.root), pl.folded)?;
+        let r0 = pg(9, crte, 0, 0)?;
+        let (mt, mtm, mco) = if (r0[0] & 0xF) == 2 {
+            let subroot = pg(10, crel, 0, 4)?[3];
+            let sub = if subroot != 0 {
+                pg(10, subroot, 0, 6)?[0]
+            } else {
+                r0[1]
+            };
+            let te = if sub != 0 {
+                let tl = pg(8, sub, 0, 0)?[3];
+                cat(
+                    2,
+                    tl,
+                    pl.folded_member_att as u64,
+                    0,
+                    &[0, 0, 0, 0, 0, 0, 0, 6],
+                )?[0]
+            } else {
+                0
+            };
+            if te == 0 {
+                return Ok(false);
+            }
+            let br = pg(10, crel, 0, 0)?[1];
+            if br == 0 && pl.folded_member_att == 1 {
+                let (mut cix, mut ckt) = (0u32, 0u32);
+                let (mut cord, mut ckey) = (0i32, 0i64);
+                if sift_agg_scope_match_union_probe(
                     u2p(sub),
                     &mut cix,
                     &mut cord,
                     &mut ckey,
                     &mut ckt,
                     ptr::null_mut(),
-                )
-            } {
-                pl.spec.has_cover_probe = true;
-                pl.spec.has_member_subset = true;
-                pl.spec.cover_scope_ix = cix;
-                pl.spec.cover_scope_ord = cord;
-                pl.spec.cover_key = ckey;
-                return Ok(true);
+                ) {
+                    pl.spec.has_cover_probe = true;
+                    pl.spec.has_member_subset = true;
+                    pl.spec.cover_scope_ix = cix;
+                    pl.spec.cover_scope_ord = cord;
+                    pl.spec.cover_key = ckey;
+                    return Ok(true);
+                }
             }
-        }
-        let te_expr = pg(7, te, 0, 11)?[0];
-        expr_type_mod_coll(te_expr)?
-    } else {
-        let cr_oid = pg(9, crte, 0, 1)?[0];
-        let r = cat(3, cr_oid, 0, 1, &[pl.folded_member_att as u64])?;
-        (r[0] as u32, r[1] as i64 as i32, r[2] as u32)
-    };
-    let pt = cat(1, 0, 0, 1, &[])?[0];
-    let mv = cat(
-        1,
-        u64::from(pl.folded),
-        0,
-        0,
-        &[
-            u64::from(mt),
-            mtm as i64 as u64,
-            u64::from(mco),
+            let te_expr = pg(7, te, 0, 11)?[0];
+            expr_type_mod_coll(te_expr)?
+        } else {
+            let cr_oid = pg(9, crte, 0, 1)?[0];
+            let r = cat(3, cr_oid, 0, 1, &[pl.folded_member_att as u64])?;
+            (r[0] as u32, r[1] as i64 as i32, r[2] as u32)
+        };
+        let pt = cat(1, 0, 0, 1, &[])?[0];
+        let mv = cat(
+            1,
+            u64::from(pl.folded),
             0,
-            pl.folded_member_att as u64,
-        ],
-    )?[0];
-    let _ = cat(1, pt, 20, 1, &[mv])?;
-    let _ = cat(1, p2u(pl.root), 21, 1, &[pt])?;
-    let c_ch = pg(10, crel, 0, 3)?[3];
-    pl.member_cover_path = u2p(cat(1, p2u(pl.root), 4, 1, &[crel, c_ch, pt])?[0]);
-    pl.spec.has_member_rel = true;
-    pl.spec.has_member_subset = true;
-    Ok(true)
+            0,
+            &[
+                u64::from(mt),
+                mtm as i64 as u64,
+                u64::from(mco),
+                0,
+                pl.folded_member_att as u64,
+            ],
+        )?[0];
+        let _ = cat(1, pt, 20, 1, &[mv])?;
+        let _ = cat(1, p2u(pl.root), 21, 1, &[pt])?;
+        let c_ch = pg(10, crel, 0, 3)?[3];
+        pl.member_cover_path = u2p(cat(1, p2u(pl.root), 4, 1, &[crel, c_ch, pt])?[0]);
+        pl.spec.has_member_rel = true;
+        pl.spec.has_member_subset = true;
+        Ok(true)
+    }
 }
-
 pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
     let jinfo = pg(10, p2u(root), 0, 1)?[1];
     run_outer_join(&pg_only_host(), jinfo)
 }
-
 pub fn semi_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &*p };
     let kb = if pl.semi || pl.once {
         key_bound(p)?
@@ -583,7 +562,6 @@ pub fn semi_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
         pl.spec.by_key,
     ))
 }
-
 pub fn reads_rel(n: *mut c_void, rel: u32) -> Result<bool, SiftError> {
     Ok(cat(2, p2u(n), u64::from(rel), 0, &[0, 0, 0, 0, 0, 0, 0, 3])?[0] != 0)
 }

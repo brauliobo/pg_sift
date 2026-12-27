@@ -1,14 +1,7 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan expr lower).
-
-use crate::shared::plan::abi_unnest::CSiftAggInCol;
-use core::ffi::c_char;
-use core::ffi::c_int;
-use core::ffi::c_void;
-use sift_pg_base::abi::consts::INDEX_MAX_KEYS;
-use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
-
 pub use crate::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
-
+use crate::shared::plan::abi_unnest::CSiftAggInCol;
+use core::ffi::{c_char, c_int, c_void};
+use sift_pg_base::abi::consts::{INDEX_MAX_KEYS, SIFT_AGG_MAX_COLS};
 /// C-ABI mirror of `SiftAggInMask` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -16,7 +9,6 @@ pub struct CSiftAggInMask {
     pub attno: i16,
     pub key: *mut c_char,
 }
-
 /// C-ABI mirror of `SiftAggInput` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

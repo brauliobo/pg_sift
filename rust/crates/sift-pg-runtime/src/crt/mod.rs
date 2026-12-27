@@ -1,8 +1,3 @@
-//! Core root runtime FFI cutover (`sys::crt`, `src/core/*.c` -> Rust).
-//!
-//! All fallible PostgreSQL host calls go through `SIFT_HOST_TRY`/`SIFT_HOST_CATCH`
-//! C host hooks returning `SiftStatus` so `siglongjmp` never unwinds through Rust frames.
-
 pub use crate::common::{
     BLCKSZ, CFullTransactionId, CLockRelId, CRelFileLocator, FIRST_NORMAL_TXID,
     INVALID_BLOCK_NUMBER, INVALID_OID, INVALID_TXID, MAX_BLOCK_NUMBER, copy_cstr, copy_cstr_u8,
@@ -12,7 +7,6 @@ pub(crate) use crate::pg::externs::{
     sift_r3_host_check_interrupts, sift_r3_host_now_us, sift_r3_host_rel_name, sift_r3_host_rel_oid,
 };
 pub(crate) use sift_pg_f2_storage::storage::common::pg_rs_call;
-
 pub mod cachebudget;
 pub mod cachebudget_evict;
 pub mod cachebudget_ops;
@@ -47,8 +41,7 @@ pub mod part_lock;
 pub mod progress;
 pub mod progress_ops;
 pub mod progress_sql;
-pub use sift_pg_core::sys::crt::qual_contains;
-pub use sift_pg_core::sys::crt::qual_pipeline;
+pub use sift_pg_core::sys::crt::{qual_contains, qual_pipeline};
 pub mod reader;
 pub mod reads;
 pub use sift_pg_core::sys::crt::shred;
@@ -61,8 +54,6 @@ pub use vector_strings as vexpr_ext;
 pub mod worker;
 pub mod writer;
 pub mod xid_cache;
-
-/// Phase visit IDs forwarded to C `sift_phase_visit(...)` under `SIFT_TESTING`.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug)]
 pub enum PhaseVisit {
@@ -96,6 +87,5 @@ pub enum PhaseVisit {
     ProgressSqlRows = 27,
     OpsObjectAccess = 28,
 }
-
 pub(crate) use host::cache_prog::sift_r3_host_phase_visit;
 pub(crate) use host::runtime::sift_r3_host_xact_touch;

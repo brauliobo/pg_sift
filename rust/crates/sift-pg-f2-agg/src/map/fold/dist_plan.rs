@@ -1,13 +1,3 @@
-//! Cell-plan building, distinct folding, and cell-fold entry points (`map_preagg.c`).
-
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
-use sift_f2_agg::map_preagg::fold_cover::map_group_dist_aggs;
-use sift_vec::VEC_LEN;
-
 use super::{
     DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SAGG_C_I32,
     SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PAG_NBINS, SIFT_PDIST_EMPTY,
@@ -23,13 +13,14 @@ use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::SiftErrBuf;
+use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
+use sift_f2_agg::map_preagg::fold_cover::map_group_dist_aggs;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
-/// Rust implementation of `sift_agg_map_build_cell_plan`.
-///
-/// # Safety
-/// All pointers match `sift_agg_map_build_cell_plan`.
+use sift_vec::VEC_LEN;
 pub(crate) unsafe fn map_build_cell_plan_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -37,7 +28,6 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
     gran: *const CLiveGran,
     plan: *mut CMapCellPlan,
 ) -> bool {
-    // SAFETY: the caller owns the granule and plan for the duration of the fold.
     unsafe {
         let mr = &mut *m;
         let gr = &*gran;
@@ -84,8 +74,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
         pl.mrows = ptr::null_mut();
         let scalable =
             !has_weights || sift_agg_scope_spec_scalable((*mr.spec).scope_weights.cast());
-        let mut mcap = 0u32;
-        let mut mlen = 0u32;
+        let (mut mcap, mut mlen) = (0u32, 0u32);
         let csize = pag_cell_size(&*cd);
         let ps = &(*mr.u).ps;
         let dims = if !o.is_null() && (*o).rows_pass {
@@ -176,16 +165,13 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
         true
     }
 }
-
 #[derive(Clone, Copy)]
 struct CellRows {
     ldim: u32,
     kdim: u32,
     periods: u32,
 }
-
 unsafe fn cell_rows(m: *mut CMapPreagg, pl: &CMapCellPlan, ncells: u32, ci: usize) -> CellRows {
-    // SAFETY: the optional key column immediately follows the ncells cell indices.
     unsafe {
         let ldim = if pl.ldim_first.is_null() {
             0
@@ -216,7 +202,6 @@ unsafe fn cell_rows(m: *mut CMapPreagg, pl: &CMapCellPlan, ncells: u32, ci: usiz
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn push_dist_bin(
     m: *mut CMapPreagg,
@@ -230,7 +215,6 @@ unsafe fn push_dist_bin(
     mut n: u32,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: `m`, `cd`, `grp` are live.
     unsafe {
         let mut dr = rows.ldim;
         loop {
@@ -289,11 +273,6 @@ unsafe fn push_dist_bin(
         n
     }
 }
-
-/// Rust implementation of `sift_agg_map_fold_dist_cells`.
-///
-/// # Safety
-/// All pointers match `sift_agg_map_fold_dist_cells`.
 pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -305,7 +284,6 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
     if m.is_null() || cd.is_null() || gran.is_null() || plan.is_null() {
         return;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let pl = &*plan;
         if pl.ncells == 0 {
@@ -333,9 +311,7 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
         }
         let seen = opt_slice_mut(mr.dist_seen, naggs);
         seen.fill(false);
-
-        let mut refs = Vec::new();
-        let mut bufs = Vec::new();
+        let (mut refs, mut bufs) = (Vec::new(), Vec::new());
         let push_bin =
             |grp: *const CSiftPreaggGroupHdr,
              dict: *const CSiftKeyDict,
@@ -345,7 +321,6 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
              cm: CellRows,
              n: u32|
              -> u32 { push_dist_bin(m, cd, grp, dict, vals, bin, nd, cm, n, err) };
-
         for j in 0..naggs {
             let mode = *mr.pb.dist_mode.add(j);
             if mode == DIST_SRC_NONE || *mr.dist_seen.add(j) {
@@ -623,11 +598,6 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
         (*m).has_period_row = false;
     }
 }
-
-/// Callback invoked by `sift_agg_map_kmap_fold_cell` from C (`MapFoldCellFn`).
-///
-/// # Safety
-/// Called synchronously from inside `sift_rs_map_fold_cells` where PG errors rethrow via C wrapper.
 unsafe fn kmap_fold_cell_rs(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
@@ -636,7 +606,6 @@ unsafe fn kmap_fold_cell_rs(
     mut n: u32,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: `m`, `cd`, `grp` are valid.
     unsafe {
         if (*m).dim_ctx.kdim < 0 {
             return fold_cell_one_impl(m, cd, grp, rows.periods, n, err);
@@ -660,11 +629,6 @@ unsafe fn kmap_fold_cell_rs(
         n
     }
 }
-
-/// Rust implementation of `sift_agg_map_fold_cells` (called directly from `map_bound_ffi`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_fold_cells_rs(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
@@ -675,7 +639,6 @@ pub(crate) unsafe fn map_fold_cells_rs(
     if m.is_null() || cd.is_null() || gran.is_null() || plan.is_null() {
         return;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let pl = &*plan;
         if pl.ncells == 0 {

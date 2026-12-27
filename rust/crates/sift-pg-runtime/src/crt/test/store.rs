@@ -1,14 +1,4 @@
-//! Core store_ops SQL tests (`sift_test_alloc` .. `sift_test_relcache_burn`),
-//! replacing `src/host_pg/core_test_store_ops_pg.c`.
-
 pub(super) mod prelude {
-    pub(crate) use core::ffi::c_void;
-    pub(crate) use core::mem::size_of;
-    pub(crate) use core::ptr;
-
-    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
-
     pub(crate) use crate::crt::test::CtResult;
     pub(crate) use crate::crt::test::ct_err;
     pub(crate) use crate::crt::test::ct_err_code;
@@ -63,36 +53,33 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::store::sift_rs_f1_store_new_gen;
     pub(crate) use crate::f1::store::types::CSiftExtent;
     pub(crate) use crate::table::col::live::SiftLive2HeaderDataC;
+    pub(crate) use core::ffi::c_void;
+    pub(crate) use core::mem::size_of;
+    pub(crate) use core::ptr;
+    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
 }
 pub(super) use crate::abi::consts::{
     ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS,
 };
-use crate::crt::test::TestRelation;
-use crate::crt::test::TestRoot;
-use crate::crt::test::store::prelude::*;
-pub(super) use crate::crt::test::store_ops_live::run_live_clear;
-pub(super) use crate::crt::test::store_ops_live::run_test_churn;
-pub(super) use crate::crt::test::store_ops_live::run_test_seghdr;
-pub(super) use crate::crt::test::store_ops_live::run_test_write;
-use crate::f1::store::host::{StoreBitmap, StoreWal};
-use sift_pg_base::pg_leaf;
-
 pub(super) use crate::abi::engine::SIFT_META_SIZE;
+use crate::crt::test::store::prelude::*;
+pub(super) use crate::crt::test::store_ops_live::{
+    run_live_clear, run_test_churn, run_test_seghdr, run_test_write,
+};
+use crate::crt::test::{TestRelation, TestRoot};
+use crate::f1::store::host::{StoreBitmap, StoreWal};
 pub(super) use sift_f1_store::wire::SIFT_META_BASE_SIZE;
 pub(super) use sift_pg_base::abi::consts::PG_NOTICE as PG_ELEVEL_NOTICE;
+use sift_pg_base::pg_leaf;
 pub(super) const ERRCODE_DISK_FULL: u32 = make_sqlstate(*b"53100");
 pub(super) use crate::abi::consts::SIFT_WRITE_SHARED;
 pub(super) const SIFT_EDIT_HEAD: usize = 96;
-
 use crate::maint::vacuum::sift_vacuum_rewrite_cap;
-
 pub(super) unsafe extern "C" fn put_floor_xmin_cb(meta: *mut c_void, _arg: *mut c_void) -> bool {
-    // `SiftMetaPageData.scope_floor[0].xmin`: scope_floor is at 400 (after maint_errmsg+analyzer_config), xmin at +8.
-    // Let's double-check exact offset: 76 + 256 (maint_errmsg) + 64 (analyzer_config) = 396 -> aligned 8 = 400; SiftMetaStamp { u64 lineage; u32 xmin; u32 res } -> 408.
     unsafe { ptr::write_unaligned(meta.byte_add(408).cast::<u32>(), 7u32) };
     true
 }
-
 pub(super) fn truncate_tail_rs(
     index: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
@@ -117,7 +104,6 @@ pub(super) fn truncate_tail_rs(
     }
     Ok(i64::from(before) - i64::from(after))
 }
-
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         96 => {
@@ -529,7 +515,6 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         _ => Err(ct_err("unknown store_ops test id", err)),
     }
 }
-
 pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
     let mode = fc_text(fc.cast(), 1, err)?;
@@ -614,11 +599,9 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
     close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
-
 pub(super) fn xlog_abort_safe(xs: &mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus {
     crate::f1::store::host::xlog_abort(xs, err)
 }
-
 pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
     let kind = fc_text(fc.cast(), 1, err)?;

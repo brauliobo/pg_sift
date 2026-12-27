@@ -1,21 +1,12 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/stream_finish.c`.
-
 mod exports;
 pub use self::exports::{
     sift_r3_part_stream_abort, sift_r3_part_stream_finish, sift_r3_part_stream_release_parts,
 };
-use sift_pg_base::host_result;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stream_write::stream_flush_granule_impl;
 use crate::f2::storage::build::core::{
     CStreamPtr, INVALID_BLOCK_NUMBER, SIFT_AUX_BUDGET_SIZE, SIFT_F2_FMT_2_4,
@@ -63,11 +54,11 @@ use crate::f2::storage::l0::rowbuf::{
 };
 use crate::f2::storage::part::base::CSecDirEntry;
 use crate::f2::storage::part::base::format_abi::payload_pages;
-
-use crate::f2::storage::build::core::build::run_status;
-
-use crate::f2::storage::build::core::build::check_host;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(crate) unsafe fn stream_emit_page_impl(
     w: CStreamPtr,
     payload: *const u8,
@@ -75,7 +66,6 @@ pub(crate) unsafe fn stream_emit_page_impl(
     finishing: bool,
     remaining_pages: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `w` is a valid `SiftPartStreamWriter` and `payload` has `used` readable bytes.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         if *w.cur_ext_blk() == (*w.cur_ext()).nblocks {
@@ -140,7 +130,6 @@ pub(crate) unsafe fn stream_emit_page_impl(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn stream_write_bytes_impl(
     w: CStreamPtr,
     data: *const u8,
@@ -148,7 +137,6 @@ pub(crate) unsafe fn stream_write_bytes_impl(
     finishing: bool,
     tail_pages: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `w` is a valid `SiftPartStreamWriter` and `data` has `len` readable bytes.
     unsafe {
         let target = if *w.split_epochs() {
             SIFT_STREAM_STAGE_BYTES.min(*w.budget() / 4)
@@ -189,9 +177,7 @@ pub(crate) unsafe fn stream_write_bytes_impl(
         Ok(())
     }
 }
-
 unsafe fn stream_pad8(w: CStreamPtr, finishing: bool, tail_pages: u64) -> Result<(), SiftError> {
-    // SAFETY: `w` is a valid `SiftPartStreamWriter`.
     unsafe {
         let zeros = [0u8; 8];
         let pad = (8 - ((*w.stream_off() & 7) as u32)) & 7;
@@ -201,9 +187,7 @@ unsafe fn stream_pad8(w: CStreamPtr, finishing: bool, tail_pages: u64) -> Result
         Ok(())
     }
 }
-
 unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `p` is null or a valid huge allocation of at least `old` bytes.
     unsafe {
         let q = if !p.is_null() {
             let mut eb = SiftErrBuf::zeroed();
@@ -221,9 +205,7 @@ unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_voi
         Ok(q)
     }
 }
-
 pub(crate) unsafe fn ensure_gran_arrays_impl(w: CStreamPtr, g: u32) -> Result<(), SiftError> {
-    // SAFETY: `w` is a valid `SiftPartStreamWriter`.
     unsafe {
         if g < *w.gcap() {
             return Ok(());
@@ -270,9 +252,7 @@ pub(crate) unsafe fn ensure_gran_arrays_impl(w: CStreamPtr, g: u32) -> Result<()
         Ok(())
     }
 }
-
 unsafe fn zones_by_column(w: CStreamPtr, nc: usize) -> Result<*mut CZone, SiftError> {
-    // SAFETY: `w.zones` has `ngranules * nc` initialized `CZone` entries.
     unsafe {
         let ng = *w.ngranules() as usize;
         let out = scope_alloc_huge(nc * ng * core::mem::size_of::<CZone>())?.cast::<CZone>();
@@ -285,14 +265,12 @@ unsafe fn zones_by_column(w: CStreamPtr, nc: usize) -> Result<*mut CZone, SiftEr
         Ok(out)
     }
 }
-
 pub(crate) unsafe fn part_stream_release_parts_impl(
     rel: *mut HostRel,
     part_id: u64,
     descs: *const CPartDesc,
     nparts: c_int,
 ) {
-    // SAFETY: `descs` has `nparts` valid `CPartDesc` entries.
     unsafe {
         for d in sift_pg_base::guard::opt_slice(descs, nparts as usize) {
             if d.header_blk != INVALID_BLOCK_NUMBER {

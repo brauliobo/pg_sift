@@ -3,7 +3,6 @@ use super::stitch::{
     stitch_excl, stitch_l1_nodes, stitch_roots_and_topk,
 };
 use super::*;
-
 struct StitchTarget {
     pay: (u64, u64),
     dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
@@ -12,7 +11,6 @@ struct StitchTarget {
     dst_count: *mut u32,
     byte_base: u64,
 }
-
 impl StitchTarget {
     fn new(
         pay: (u64, u64),
@@ -32,7 +30,6 @@ impl StitchTarget {
         }
     }
 }
-
 unsafe fn copy_and_stitch_descs<T>(
     hr: *mut c_void,
     io_buf: &mut [u8],
@@ -40,9 +37,7 @@ unsafe fn copy_and_stitch_descs<T>(
     t: StitchTarget,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: copies payload bytes to `t.dst_wr`.
     crate::try_status!(unsafe { shard_copy_to_write(hr, t.pay.0, t.pay.1, t.dst_wr, io_buf, err) });
-    // SAFETY: stitches descriptors into `t.dst_pool`.
     unsafe {
         stitch_descs::<T>(
             hr,
@@ -57,14 +52,12 @@ unsafe fn copy_and_stitch_descs<T>(
         )
     }
 }
-
 unsafe fn append_pod_and_inc<T>(
     pool: *mut SiftScopePoolC,
     val: &T,
     count: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = sift_rs_f2a_scpool_append(
             pool,
@@ -78,7 +71,6 @@ unsafe fn append_pod_and_inc<T>(
         res
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn stitch_opt_shard(
     hr: *mut c_void,
@@ -94,7 +86,6 @@ unsafe fn stitch_opt_shard(
     io_buf: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hr_sec = SiftScopeSectionC {
             p: ptr::null(),
@@ -142,7 +133,6 @@ unsafe fn stitch_opt_shard(
         let mut topk_pos = 0u64;
         let mut ek_pos = 0u32;
         let mut em_pos = 0u32;
-
         for k in 0..ft.nkeys {
             crate::try_status!(sift_host_check_interrupts(err));
             let mut r: SiftScopeL2RootC =
@@ -228,10 +218,8 @@ unsafe fn stitch_opt_shard(
                         opt,
                         err,
                     ));
-
                     ek.year_dir_off = *info.nexcl_years;
                     ek.month_dir_off = *info.nexcl_months;
-
                     crate::try_status!(opt_drain_year_cells(
                         &mut ey_cur,
                         key_ord_base,
@@ -339,18 +327,12 @@ unsafe fn stitch_opt_shard(
         SiftStatus::Ok
     }
 }
-
 pub(crate) struct ParStitchCtx {
     plan: *mut SiftScopeParMergePlanC,
     fs: *mut c_void,
     prefix: *const c_char,
     shm: *mut c_char,
 }
-
-/// Leader `keys_fn` callback invoked by `sift_scope_par_merge_finish`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
     job: *const SiftScopeMergeJobC,
@@ -361,7 +343,6 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
     arg: *mut ParStitchCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ctx, jr) = (&*arg, &*job);
         let plan = &mut *ctx.plan;
@@ -390,7 +371,6 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
         let mut io_buf = vec![0u8; SHARD_IO_BUF];
         let mut topk_buf = Vec::new();
         let ftsz = size_of::<SiftParShardFooterC>() as u64;
-
         for idx in 0..plan.nitems {
             crate::try_status!(sift_host_check_interrupts(err));
             let slen = plan.shard_len[idx as usize];
@@ -560,7 +540,6 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                     }
                 }
             }
-
             sift_f2a_handoff_reader_close(hr.as_mut_ptr().cast::<c_void>());
             if sres.is_ok() && slen.disk_len > 0 {
                 let _ = sift_f2a_handoff_delete_file(ctx.fs, name.as_ptr().cast::<c_char>(), err);
@@ -570,7 +549,6 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                 sift_f2a_par_plan_slot_release(ctx.plan, slot);
                 slot = -1;
             }
-
             let _ = slot;
             crate::try_status!(sres);
             if !jr.range_done.is_null() {
@@ -578,7 +556,6 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
             }
             if !jr.peak_bytes.is_null() && (idx.is_multiple_of(8) || idx + 1 == plan.nitems) {
                 let cur = sift_f2a_mcxt_mem_allocated(root_cx, true) as u64;
-
                 if cur > *jr.peak_bytes {
                     *jr.peak_bytes = cur;
                 }
@@ -587,30 +564,20 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
         SiftStatus::Ok
     }
 }
-
-/// Leader `months_fn` callback invoked by `sift_scope_par_merge_finish`.
-///
-/// # Safety
-/// `out` and `arg` must be valid.
 pub unsafe fn sift_rs_f2a_par_stitch_members(
     out: *mut SiftScopeWriteC,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `ctx` / `plan`.
     let (ctx, plan) = unsafe {
         sift_f2a_phase_visit_merge_par(1);
         let c = &*arg.cast::<ParStitchCtx>();
         (c, &mut *c.plan)
     };
     let mut eo = MaybeUninit::<EmOutC>::zeroed();
-    // SAFETY: initializes `EmOutC`.
     crate::try_status!(unsafe { sift_rs_f2a_em_out_init(eo.as_mut_ptr(), out, err) });
-    // SAFETY: `eo` was initialized.
     let eo = unsafe { eo.assume_init_mut() };
-    // SAFETY: gets handoff read callback.
     let read_cb = unsafe { sift_f2a_handoff_read_cb() };
-
     let mut status = SiftStatus::Ok;
     for i in 0..plan.em_ranges {
         let idx = plan.nitems + i;
@@ -619,20 +586,17 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
         if slen.raw_len == 0 {
             if slot >= 0 {
                 plan.shard_slot[idx as usize] = 0;
-                // SAFETY: releases unused SHM handoff slot.
                 unsafe { sift_f2a_par_plan_slot_release(ctx.plan, slot) };
             }
             continue;
         }
         let slot_shm = if slot >= 0 && !ctx.shm.is_null() {
-            // SAFETY: computes slot offset inside `ctx.shm`.
             unsafe { ctx.shm.add((slot as usize) * (plan.pool_slot_cap as usize)) }
         } else {
             ptr::null_mut()
         };
         let name = format_shard_name(ctx.prefix, idx);
         let mut hr = [0u64; 182];
-        // SAFETY: opens handoff reader.
         status = unsafe {
             sift_f2a_handoff_reader_open(
                 hr.as_mut_ptr().cast::<c_void>(),
@@ -651,10 +615,8 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
                 read: read_cb,
                 arg: hr.as_mut_ptr().cast::<c_void>(),
             };
-            // SAFETY: stitches entity-month shard.
             status = unsafe { sift_rs_f2a_em_stitch(eo, &sec, err) };
         }
-        // SAFETY: closes handoff reader, deletes file, and releases slot.
         unsafe {
             sift_f2a_handoff_reader_close(hr.as_mut_ptr().cast::<c_void>());
             if status.is_ok() && slen.disk_len > 0 {
@@ -670,20 +632,13 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
         }
     }
     if status.is_ok() {
-        // SAFETY: finishes entity-month output.
         status = unsafe { sift_rs_f2a_em_out_finish(eo, err) };
     }
     let mut eb_f = SiftErrBuf::zeroed();
-    // SAFETY: frees `EmOutC`.
     let st_f = unsafe { sift_rs_f2a_em_out_free(eo, if status.is_ok() { err } else { &mut eb_f }) };
     crate::try_status!(status);
     st_f
 }
-
-/// FFI entrypoint for `sift_scope_par_merge_finish`.
-///
-/// # Safety
-/// `job`, `plan`, `fs`, and `prefix` must be valid; `shm` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
     job: *const SiftScopeMergeJobC,
@@ -693,7 +648,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
     shm: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ctx = ParStitchCtx {
             plan,
@@ -706,7 +660,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
             sift_f2a_par_stitch_shards_cb(),
             sift_f2a_par_stitch_members_cb(),
         );
-
         sift_rs_f2a_scope_merge_with(
             job,
             ptr::null_mut(),
@@ -717,7 +670,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
         )
     }
 }
-
 unsafe fn rebind_exclusion(
     section: &SiftScopeSectionC,
     base: u64,

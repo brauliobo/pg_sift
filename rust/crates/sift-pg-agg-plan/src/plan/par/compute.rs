@@ -1,60 +1,26 @@
-//! Thin C-ABI shim for compute-thread helpers in `src/agg/par/*.c`,
-//! backed by safe `sift_vec::par_compute`.
-
+use crate::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::pg::externs::get_hash_memory_limit;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::agg::SVEC_I64;
+use sift_pg_agg_abi::core_group_cmp::CSiftArena;
+use sift_pg_agg_abi::core_par_tseries::CSiftErr;
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 pub use sift_pg_agg_exec::shared::plan::par_compute::CParSizes;
-
 use sift_vec::par_compute::{
     ParArenaSizes, pack_valid_from_isnull, par_affine_holds, par_arenas_state_size,
     par_cmp_commute, par_distinct_sizes, par_group_sizes, par_rows_sizes, pin_arenas_fit,
     pin_fit_threads, slice_active_mask,
 };
 use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use sift_abi::agg::SVEC_I64;
-use sift_pg_agg_abi::core_group_cmp::CSiftArena;
-use sift_pg_agg_abi::core_par_tseries::CSiftErr;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-
-use crate::abi::consts::SIFT_ERR_ARENA_FULL;
-use crate::abi::consts::SIFT_ERR_SERIAL;
-
 #[inline]
 fn par_thread_hash_bytes(nthreads: c_int) -> u64 {
-    // SAFETY: PostgreSQL server exports `get_hash_memory_limit()`.
     let lim = unsafe { get_hash_memory_limit() } as u64;
     (lim / 4) * 3 / (nthreads as u64)
 }
-
-#[inline]
-unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut c_void {
-    // SAFETY: caller guarantees `a` is a valid `CSiftArena`.
-    let ar = unsafe { &mut *a };
-    let addr = (ar.base as usize).wrapping_add(ar.used);
-    let pad = addr.wrapping_neg() & (align - 1);
-    let rem = ar.cap.saturating_sub(ar.used);
-    if pad > rem || n > rem - pad {
-        return ptr::null_mut();
-    }
-    let off = ar.used + pad;
-    ar.used = off + n;
-    if ar.used > ar.high_water {
-        ar.high_water = ar.used;
-    }
-    // SAFETY: `off + n <= ar.cap`.
-    unsafe { ar.base.add(off) }.cast::<c_void>()
-}
-
 pub use sift_pg_agg_exec::par::tseries::CSiftParCol;
-
-/// Slices integer columns `fact[0..nfact]` over `[at, at + cnt)` into `SiftVec`s (`sift_rs_par_star_slice`).
-///
-/// # Safety
-/// All arrays must be valid for `nfact` columns and `at + cnt` rows (`cnt <= VEC_LEN`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_star_slice(
     nfact: c_int,
@@ -65,7 +31,6 @@ pub unsafe fn sift_rs_par_star_slice(
     at: c_int,
     cnt: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nf = nfact.max(0) as usize;
         let a = at.max(0) as usize;
@@ -107,12 +72,6 @@ pub unsafe fn sift_rs_par_star_slice(
         }
     }
 }
-
-/// Prepares `SiftBatchSel` for a slice `[at, at + cnt)` of `active` bitmap (`sift_rs_par_star_sel`).
-/// Returns `n_active`.
-///
-/// # Safety
-/// `bs` and `active` must be valid for `at + cnt` rows (`at % 64 == 0`, `cnt <= VEC_LEN`).
 pub unsafe fn sift_rs_par_star_sel(
     bs: *mut CSiftBatchSel,
     active: *const u64,
@@ -122,7 +81,6 @@ pub unsafe fn sift_rs_par_star_sel(
     let a = at.max(0) as usize;
     let c = (cnt.max(0) as usize).min(VEC_LEN);
     let total_words = (a / 64) + c.div_ceil(64);
-    // SAFETY: `bs` is valid and `active` covers `(at / 64) + ceil(cnt / 64)` words.
     let (b, act_s) = unsafe { (&mut *bs, opt_slice(active, total_words)) };
     let na = slice_active_mask(act_s, a, c, &mut b.mask);
     b.n_raw = c as u16;
@@ -131,18 +89,10 @@ pub unsafe fn sift_rs_par_star_sel(
     b.has_sel = false;
     na
 }
-
-/// Commutes a `SiftCmpOp` (`sift_rs_par_cmp_commute`).
 pub fn sift_rs_par_cmp_commute(op: u32) -> u32 {
     par_cmp_commute(op)
 }
-
-/// Records `SIFT_ERR_ARENA_FULL` (`par_arena_full`).
-///
-/// # Safety
-/// `a` and `err` must be valid pointers.
 pub unsafe fn par_arena_full(a: *mut CSiftArena, err: *mut CSiftErr) -> bool {
-    // SAFETY: `a` and `err` are valid pointers; message is a NUL-terminated static literal.
     unsafe {
         let rem = (*a).cap.saturating_sub((*a).used) as u32;
         crate::hooks::sift_err_fill(
@@ -155,49 +105,30 @@ pub unsafe fn par_arena_full(a: *mut CSiftArena, err: *mut CSiftErr) -> bool {
     }
     false
 }
-
-/// Allocates `n * size` bytes (8-byte aligned) in `scratch`, recording `par_arena_full` on failure.
-///
-/// # Safety
-/// `scratch` and `err` must be valid pointers.
 pub unsafe fn par_rows_array(
     scratch: *mut CSiftArena,
     n: u32,
     size: usize,
     err: *mut CSiftErr,
 ) -> *mut c_void {
-    // SAFETY: `scratch` and `err` are valid.
     unsafe {
-        let p = arena_alloc(scratch, (n as usize) * size, 8);
+        let p = (*scratch).alloc((n as usize) * size, 8, false);
         if p.is_null() {
             par_arena_full(scratch, err);
         }
         p
     }
 }
-
-/// Records `SIFT_ERR_SERIAL` with reason `why` (`par_serial`).
-///
-/// # Safety
-/// `err` and `why` must be valid pointers.
 pub unsafe fn par_serial(err: *mut CSiftErr, why: *const c_char) -> bool {
-    // SAFETY: `err` and `why` are valid.
     unsafe { crate::hooks::sift_err_fill(err.cast(), SIFT_ERR_SERIAL, 0, 0, why) };
     false
 }
-
-/// Computes largest thread count in `[2, max_threads]` for `pinrun` (`sift_rs_pin_fit_threads`).
 pub fn sift_rs_pin_fit_threads(scratch_bytes: usize, max_threads: c_int) -> c_int {
     if max_threads < 2 {
         return 0;
     }
     pin_fit_threads(par_thread_hash_bytes(1), scratch_bytes, max_threads)
 }
-
-/// Computes per-thread `(state, sink)` arena sizes for `pinrun` (`sift_rs_pin_arenas_fit`).
-///
-/// # Safety
-/// `state_out` and `sink_out` must be writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pin_arenas_fit(
     has_strs: bool,
@@ -220,45 +151,34 @@ pub unsafe fn sift_rs_pin_arenas_fit(
     ) else {
         return false;
     };
-    // SAFETY: output pointers are valid.
     unsafe {
         *state_out = state;
         *sink_out = sink;
     }
     true
 }
-
-/// Computes `arenas_size` check for `run.c` (`sift_rs_par_arenas_size`).
-///
-/// # Safety
-/// `sz` and `state_out` must be valid pointers.
 pub unsafe fn sift_rs_par_arenas_size(
     nthreads: c_int,
     sz: *const CParSizes,
     state_out: *mut usize,
 ) -> bool {
-    // SAFETY: `sz` is valid.
-    let s = unsafe { &*sz };
-    let Some(state) = par_arenas_state_size(
-        par_thread_hash_bytes(nthreads),
-        ParArenaSizes {
-            scratch: s.scratch,
-            work: s.work,
-            state_min: s.state_min,
-            state_want: s.state_want,
-        },
-    ) else {
-        return false;
-    };
-    // SAFETY: `state_out` is valid.
-    unsafe { *state_out = state };
-    true
+    unsafe {
+        let s = &*sz;
+        let Some(state) = par_arenas_state_size(
+            par_thread_hash_bytes(nthreads),
+            ParArenaSizes {
+                scratch: s.scratch,
+                work: s.work,
+                state_min: s.state_min,
+                state_want: s.state_want,
+            },
+        ) else {
+            return false;
+        };
+        *state_out = state;
+        true
+    }
 }
-
-/// Computes `group_sizes` (`sift_rs_par_group_sizes`).
-///
-/// # Safety
-/// `sz` must be a valid writable `CParSizes`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_group_sizes(
     nk: u32,
@@ -286,14 +206,8 @@ pub unsafe fn sift_rs_par_group_sizes(
         rows,
         nthreads,
     );
-    // SAFETY: `sz` is valid.
     unsafe { *sz = res.into() };
 }
-
-/// Computes `distinct_sizes` (`sift_rs_par_distinct_sizes`).
-///
-/// # Safety
-/// `sz` must be a valid writable `CParSizes`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_distinct_sizes(
     kw_raw: u32,
@@ -317,14 +231,8 @@ pub unsafe fn sift_rs_par_distinct_sizes(
         rows,
         nthreads,
     );
-    // SAFETY: `sz` is valid.
     unsafe { *sz = res.into() };
 }
-
-/// Computes `rows_sizes` (`sift_rs_par_rows_sizes`).
-///
-/// # Safety
-/// `sz` must be a valid writable `CParSizes`.
 pub unsafe fn sift_rs_par_rows_sizes(
     k: u32,
     work_mem_kb: u64,
@@ -332,14 +240,8 @@ pub unsafe fn sift_rs_par_rows_sizes(
     sz: *mut CParSizes,
 ) {
     let res = par_rows_sizes(k, work_mem_kb, nthreads, size_of::<*const c_void>());
-    // SAFETY: `sz` is valid.
     unsafe { *sz = res.into() };
 }
-
-/// Checks affine range across `n` keys (`sift_rs_par_affine_holds`).
-///
-/// # Safety
-/// `key` (and `knulls` if non-null) must have `n` readable entries.
 pub unsafe fn sift_rs_par_affine_holds(
     aff_lo: i64,
     aff_hi: i64,
@@ -348,7 +250,6 @@ pub unsafe fn sift_rs_par_affine_holds(
     n: u32,
 ) -> bool {
     let len = n as usize;
-    // SAFETY: `key` (and `knulls` when non-null) cover `len` readable `u64` entries.
     let (ks, kn) = unsafe {
         (
             opt_slice(key, len),

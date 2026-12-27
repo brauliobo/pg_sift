@@ -1,14 +1,11 @@
 use super::*;
-
 /* ---- Leader Shard Stitching ---- */
-
 pub(super) unsafe fn handoff_read_pod<T: Default>(
     hr: *mut c_void,
     off: u64,
     err: *mut SiftErrBuf,
 ) -> Result<T, SiftStatus> {
     let mut v = T::default();
-    // SAFETY: reads one POD `T` from handoff reader.
     let st = unsafe {
         sift_f2a_handoff_read(
             hr,
@@ -20,7 +17,6 @@ pub(super) unsafe fn handoff_read_pod<T: Default>(
     };
     if st.is_ok() { Ok(v) } else { Err(st) }
 }
-
 pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
     hr: *mut c_void,
     base_off: u64,
@@ -29,11 +25,9 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
     err: *mut SiftErrBuf,
     mut on_batch: impl FnMut(u32, &mut [T]) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let esz = size_of::<T>() as u64;
-        let max_b = buf.len() as u32;
-        let mut done = 0u32;
+        let (max_b, mut done) = (buf.len() as u32, 0u32);
         while done < total {
             let take = (total - done).min(max_b);
             crate::try_status!(sift_host_check_interrupts(err));
@@ -50,7 +44,6 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn stitch_l1_nodes(
     hr: *mut c_void,
     ft: &SiftParShardFooterC,
@@ -61,7 +54,6 @@ pub(super) unsafe fn stitch_l1_nodes(
     io_buf: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ft.nnodes == 0 {
             return SiftStatus::Ok;
@@ -69,13 +61,11 @@ pub(super) unsafe fn stitch_l1_nodes(
         let shard_off64 = (ft.flags & SIFT_PAR_SHARD_L1_OFF64) != 0;
         crate::try_status!(sift_f2a_scope_write_pad(info.out, err));
         let l1_byte_base = (*info.out).len - info.l1_start;
-
         crate::try_status!(shard_copy_to_write(
             hr, ft.l1_off, ft.l1_len, info.out, io_buf, err
         ));
         let mut nodes = [SiftScopeL1NodeC::default(); SHARD_DESC_BATCH];
         let mut his = [0u32; SHARD_DESC_BATCH];
-
         for_each_handoff_batch(
             hr,
             ft.l1_desc_off,
@@ -119,7 +109,6 @@ pub(super) unsafe fn stitch_l1_nodes(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn stitch_roots_and_topk(
     hr: *mut c_void,
@@ -136,11 +125,9 @@ pub(super) unsafe fn stitch_roots_and_topk(
     let mut topk_pos = 0u64;
     let mut roots = [SiftScopeL2RootC::default(); SHARD_ROOT_BATCH];
     let mut tlens = [0u32; SHARD_ROOT_BATCH];
-    // SAFETY: streams and stitches root descriptors in batches.
     let res = unsafe {
         for_each_handoff_batch(hr, ft.root_off, ft.nkeys, &mut roots, err, |_, batch| {
-            let take = batch.len();
-            let mut batch_topk = 0u32;
+            let (take, mut batch_topk) = (batch.len(), 0u32);
             for (i, r) in batch.iter().enumerate() {
                 tlens[i] = if (r.flags & SIFT_L2_HAS_TOPK) != 0 {
                     sift_rings_bytes(r, info.nrings, info.wide)
@@ -164,8 +151,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
             }
             let mut toff = 0usize;
             for (i, r_in) in batch.iter().enumerate().take(take) {
-                let mut r = *r_in;
-                let mut need_off64 = false;
+                let (mut r, mut need_off64) = (*r_in, false);
                 r.l1_first += l1_node_base;
                 if (r.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
                     let local_mm =
@@ -231,7 +217,6 @@ pub(super) unsafe fn stitch_roots_and_topk(
     }
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn stitch_descs<T>(
     hr: *mut c_void,
@@ -244,7 +229,6 @@ pub(super) unsafe fn stitch_descs<T>(
     byte_base: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let elem = size_of::<T>();
         let mut buf = vec![0u8; SHARD_DESC_BATCH * elem];
@@ -285,7 +269,6 @@ pub(super) unsafe fn stitch_descs<T>(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn stitch_excl(
     hr: *mut c_void,
     ft: &SiftParShardFooterC,
@@ -294,7 +277,6 @@ pub(super) unsafe fn stitch_excl(
     io_buf: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (excl_base, year_base, month_base) =
             ((*info.excl_wr).len, *info.nexcl_years, *info.nexcl_months);
@@ -371,7 +353,6 @@ pub(super) unsafe fn stitch_excl(
             }
             *info.nexcl_months += ft.nexcl_months;
         }
-
         stitch_descs::<SiftScopeDayBlockEntryC>(
             hr,
             ft.excl_db_off,
@@ -385,7 +366,6 @@ pub(super) unsafe fn stitch_excl(
         )
     }
 }
-
 pub(super) unsafe fn rebind_one_cube(
     lr_sec: *const SiftScopeSectionC,
     off: u64,
@@ -395,7 +375,6 @@ pub(super) unsafe fn rebind_one_cube(
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *len_out = 0;
         if len == 0 {
@@ -428,7 +407,6 @@ pub(super) unsafe fn rebind_one_cube(
         st
     }
 }
-
 pub(super) unsafe fn rebind_l2_root(
     lr_sec: *const SiftScopeSectionC,
     l2_sec_off: u64,
@@ -438,7 +416,6 @@ pub(super) unsafe fn rebind_l2_root(
     need_off64: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let src_lo = l2_sec_off + scope_l2_base(r);
         let base = if (r.flags & SIFT_L2_REL_OFF) != 0 {
@@ -524,7 +501,6 @@ pub(super) unsafe fn rebind_l2_root(
         st
     }
 }
-
 pub(super) struct OptCellCursor {
     pub(super) hr: *mut c_void,
     pub(super) hr_sec: *const SiftScopeSectionC,
@@ -537,7 +513,6 @@ pub(super) struct OptCellCursor {
     pub(super) dst_cnt: *mut u32,
     pub(super) opt: *mut SiftOptWritersC,
 }
-
 pub(super) unsafe fn opt_drain_year_cells(
     c: &mut OptCellCursor,
     key_ord_base: u32,
@@ -546,7 +521,6 @@ pub(super) unsafe fn opt_drain_year_cells(
     by_key: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ysz = size_of::<SiftScopeYearCellC>() as u64;
         while c.pos < c.total && (by_key || c.pos < end_pos) {

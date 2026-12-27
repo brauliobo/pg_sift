@@ -1,16 +1,3 @@
-//! Paired null-substitution rollup verification and cell predicate matching.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::format::{SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT};
-use sift_f2_agg::two_preagg::cohort::{RollupCellIndex, match_pair_rollup_dims};
-use sift_f2_agg::two_preagg::comp_exec::{
-    STWO_AGG_BIN_COUNT, STWO_AGG_FACT_COUNT, two_bin_count_sum,
-};
-use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
-
 use crate::common::err_failed;
 use crate::preagg::core::CSiftPreaggReads;
 use crate::preagg::dist::sift_agg_preagg_cell_month;
@@ -28,13 +15,20 @@ use crate::two::core::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc};
 use crate::two::fill::derived::two_preagg_read_rel;
 use crate::two::shared::cache::two_preagg_shared_read_gran;
 use crate::two::star_read::CSiftPreaggReadSpec;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::format::{SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT};
+use sift_f2_agg::two_preagg::cohort::{RollupCellIndex, match_pair_rollup_dims};
+use sift_f2_agg::two_preagg::comp_exec::{
+    STWO_AGG_BIN_COUNT, STWO_AGG_FACT_COUNT, two_bin_count_sum,
+};
+use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-
 #[inline]
 unsafe fn alloc_zmask(ncells: u32, err: *mut SiftErrBuf) -> Option<*mut u64> {
-    // SAFETY: delegates to `F2AGG_TRY`-guarded PG allocation wrapper.
     let zmask = unsafe {
         crate::two::core::abi::alloc_typed_mcxt::<u64>(
             ptr::null_mut(),
@@ -50,7 +44,6 @@ unsafe fn alloc_zmask(ncells: u32, err: *mut SiftErrBuf) -> Option<*mut u64> {
         Some(zmask)
     }
 }
-
 fn find_pair_rollup_cube(
     pb: &CTwoPartBind,
     cd: &CSiftPreaggCubeDesc,
@@ -61,7 +54,6 @@ fn find_pair_rollup_cube(
 ) -> c_int {
     let kind_mask = SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT;
     let cn = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
-    // SAFETY: `pb.pp` is valid.
     unsafe {
         let pp = &*pb.pp;
         for k in 0..(pp.hdr.ncubes as usize) {
@@ -100,8 +92,6 @@ fn find_pair_rollup_cube(
         -1
     }
 }
-
-/// Preserves `w26-opt-preagg-soa-and-rollup`'s open-addressing `RollupCellIndex` directly in Rust.
 #[allow(clippy::too_many_arguments)]
 unsafe fn verify_null_sub_with_bins(
     ctx: &mut CTwoPreaggCtx,
@@ -115,7 +105,6 @@ unsafe fn verify_null_sub_with_bins(
     star: *const CSiftPreaggReadSpec,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `ctx`, `o`, `cd`, `gran`, `sel` are valid.
     unsafe {
         if !star.is_null() && (((*star).bound_mask >> (sub_dim as u32)) & 1) != 0 {
             ctx.gran_data_rejected = true;
@@ -267,8 +256,7 @@ unsafe fn verify_null_sub_with_bins(
             let fcnt0 = two_preagg_cell_fcnt(cdr, &ctx.pb, grp_p);
             let bins0 = &*pag_fact_bins(cdr, grp_p);
             let bins1 = &*pag_fact_bins(rcd, rgrp_p);
-            let mut cell_zm = 0u64;
-            let mut m = (*ctx.plan).rewrite_dist_id;
+            let (mut cell_zm, mut m) = (0u64, (*ctx.plan).rewrite_dist_id);
             while m != 0 {
                 let j = m.trailing_zeros() as usize;
                 m &= m - 1;
@@ -302,7 +290,6 @@ unsafe fn verify_null_sub_with_bins(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
     ctx: &mut CTwoPreaggCtx,
@@ -316,7 +303,6 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
     star: *const CSiftPreaggReadSpec,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `ctx`, `cd`, `gran`, `sel` are valid.
     unsafe {
         if ctx.ext.is_null()
             || !(*ctx.ext).pair_rollup_ok
@@ -326,8 +312,7 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
             ctx.gran_data_rejected = true;
             return false;
         }
-        let mut has_bin = false;
-        let mut m = (*ctx.plan).rewrite_dist_id;
+        let (mut has_bin, mut m) = (false, (*ctx.plan).rewrite_dist_id);
         while m != 0 {
             let j = m.trailing_zeros() as usize;
             m &= m - 1;
@@ -348,8 +333,7 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
         let Some(zmask) = alloc_zmask(gr.ncells, err) else {
             return false;
         };
-        let cdr = &*cd;
-        let rw = (*ctx.plan).rewrite_dist_id;
+        let (cdr, rw) = (&*cd, (*ctx.plan).rewrite_dist_id);
         for &c in opt_slice(sel, nsel as usize) {
             let grp = &*pag_group(cdr, gr.cells, c);
             if ((grp.dim_null_mask >> (sub_dim as u32)) & 1) != 0 {
@@ -360,7 +344,6 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
         true
     }
 }
-
 #[inline]
 unsafe fn two_preagg_cell_passes(
     ctx: &mut CTwoPreaggCtx,
@@ -369,7 +352,6 @@ unsafe fn two_preagg_cell_passes(
     grp: *const CSiftPreaggGroupHdr,
     npred: c_int,
 ) -> bool {
-    // SAFETY: `ctx`, `o`, `cd`, `grp` are valid.
     unsafe {
         let grpr = &*grp;
         if ctx.mplan.partial {
@@ -432,12 +414,6 @@ unsafe fn two_preagg_cell_passes(
             )
     }
 }
-
-/// Evaluates all cell predicates for a granule, writing `pass[0..ncells]` and `sel[0..nsel]`,
-/// and returns `nsel` (`two_preagg_filter_cells`).
-///
-/// # Safety
-/// `ctx`, `o`, `cd`, `cells`, `pass`, and `sel` must be valid for `ncells` entries.
 pub(crate) unsafe fn two_preagg_filter_cells(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -447,7 +423,6 @@ pub(crate) unsafe fn two_preagg_filter_cells(
     pass: *mut bool,
     sel: *mut u32,
 ) -> u32 {
-    // SAFETY: caller guarantees valid granule pointers and output buffers of length `ncells`.
     unsafe {
         let cdr = &*cd;
         let ps = &(*ctx.u).ps;

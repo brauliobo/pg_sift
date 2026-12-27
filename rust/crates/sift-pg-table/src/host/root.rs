@@ -1,12 +1,9 @@
-//! Calls from the table code into the root layer.
-
 use crate::types::{
     CColPred, CGranuleDesc, CPartDesc, CShmIndexMeta, CSiftF2Loc, CSiftPartitionEntry,
     CSiftPlanSnapshot, CTidHashMatchFn, CVariantExcSummary, TidScan,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 host_table! {
 root RootHost;
 rs_unsafe fn locate_checked_packed_res(

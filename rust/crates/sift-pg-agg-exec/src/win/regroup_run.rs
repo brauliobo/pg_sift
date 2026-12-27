@@ -1,36 +1,4 @@
-//! Window partition regroup source (`sift_win_regroup_fits`, `sift_win_regroup_over`)
-//! (replaces Part 1 of `src/host_pg/agg_exec_win_par.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_abi::pg::NUMERICOID;
-use sift_agg_exec::win::regroup::WinRegroup;
-use sift_host::SiftError;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
-use crate::abi::vec::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
-};
-use crate::c::sift_host_limit_get;
-use crate::consts::{FLOAT8OID, INT8OID, TEXTOID};
-use crate::host::sift_genkey_bytes;
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-use crate::unnest::leaf::CSiftAggWindowSpec;
-use crate::win::partsort::{
-    CSiftAggBatch, CSiftAggSource, CSiftWinPsKey, CSiftWinPsSpec, CSiftWinSpillOut,
-    SIFT_CELL_STATE_NAN, SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE,
-};
-use crate::win::regroup::{
-    CRegroupOrdKey, drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_fits,
-    sift_rs_win_rg_memory_batch, sift_rs_win_rg_new, sift_rs_win_rg_push_row,
-    sift_rs_win_rg_seal_vec, sift_rs_win_rg_spill_peers, sift_rs_win_rg_type_ok,
-};
-
 use crate::abi::par::PG_TC_CMP_PROC_FINFO;
 use crate::abi::pg_leaves::{
     FunctionCall2Coll, PG_MAX_ALLOC_SIZE, c_try, check_interrupts, datumCopy, datumGetSize,
@@ -38,24 +6,48 @@ use crate::abi::pg_leaves::{
     mcxt_alloc0, mcxt_create_small, mcxt_switch, p_u64, pg_op, pg_type_len_byval, pwt_pg_entry,
     sift_collate_is_c, sift_rs_own, varstr_cmp,
 };
+use crate::abi::vec::{
+    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
+};
+use crate::c::sift_host_limit_get;
+use crate::consts::{FLOAT8OID, INT8OID, TEXTOID};
+use crate::host::sift_genkey_bytes;
 use crate::host::{
     sift_agg_input_add_var, sift_agg_native_datum, sift_agg_numeric_nan, sift_genkey_free,
     sift_genkey_intern, sift_genkey_new, sift_mem_allocset_create,
 };
 use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop};
+use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use crate::unnest::leaf::CSiftAggWindowSpec;
+use crate::win::partsort::{
+    CSiftAggBatch, CSiftAggSource, CSiftWinPsKey, CSiftWinPsSpec, CSiftWinSpillOut,
+    SIFT_CELL_STATE_NAN, SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE,
+};
 use crate::win::plan_node::window_keep;
+use crate::win::regroup::{
+    CRegroupOrdKey, drain_to_spill, sift_rs_win_rg_drop, sift_rs_win_rg_fits,
+    sift_rs_win_rg_memory_batch, sift_rs_win_rg_new, sift_rs_win_rg_push_row,
+    sift_rs_win_rg_seal_vec, sift_rs_win_rg_spill_peers, sift_rs_win_rg_type_ok,
+};
 use crate::win::spill_run::{
     CSiftWinSpill, sift_win_spill_begin, sift_win_spill_end, sift_win_spill_put,
     sift_win_spill_read, sift_win_spill_sort,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::pg::NUMERICOID;
+use sift_agg_exec::win::regroup::WinRegroup;
+use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const RG_MAX_ROWS: i64 = (PG_MAX_ALLOC_SIZE / 16) as i64;
 const RG_MAX_GROUPS: i64 = 33_554_431;
 use crate::consts::FMGR_INFO_SIZE;
-
 #[inline]
 const fn vec_cell_size(vt: u32) -> usize {
     match vt {
@@ -65,22 +57,16 @@ const fn vec_cell_size(vt: u32) -> usize {
         _ => 8,
     }
 }
-
 #[inline]
 unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
-    // SAFETY: reads validity bitmap at `r`.
     v.all_valid || ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) != 0
 }
-
 #[inline]
 unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
-    // SAFETY: reads NaN bitmap at `r`.
     !v.nan.is_null() && ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
 }
-
 #[inline]
 unsafe fn vec_state_at(v: &CSiftVec, r: usize) -> u8 {
-    // SAFETY: checks NaN then valid bitmaps.
     unsafe {
         if vec_nan_at(v, r) {
             SIFT_CELL_STATE_NAN
@@ -91,10 +77,8 @@ unsafe fn vec_state_at(v: &CSiftVec, r: usize) -> u8 {
         }
     }
 }
-
 #[inline]
 unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
-    // SAFETY: reads integer lane according to `v.r#type`.
     unsafe {
         if v.r#type == SVEC_BOOL {
             i64::from(*v.data.cast::<u8>().add(r))
@@ -105,7 +89,6 @@ unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
         }
     }
 }
-
 #[derive(Copy, Clone)]
 struct RegroupSpec {
     ncols: c_int,
@@ -121,7 +104,6 @@ struct RegroupSpec {
     keep: u64,
     max_bytes: u64,
 }
-
 #[repr(C)]
 struct Regroup {
     src: CSiftAggSource,
@@ -152,7 +134,6 @@ struct Regroup {
     ovec: *mut CSiftVec,
     otag: *mut u64,
 }
-
 pub unsafe fn sift_win_regroup_fits(
     input: *const CSiftAggInput,
     vars: *const sift_abi::PgList,
@@ -162,7 +143,6 @@ pub unsafe fn sift_win_regroup_fits(
     keep: u64,
     max_bytes: u64,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let mut inp = *input;
@@ -190,7 +170,6 @@ pub unsafe fn sift_win_regroup_fits(
         })
     }
 }
-
 fn genkey_type(vt: u32, typid: u32) -> Result<u32, SiftError> {
     if vt == SVEC_F64 {
         Ok(FLOAT8OID)
@@ -199,11 +178,9 @@ fn genkey_type(vt: u32, typid: u32) -> Result<u32, SiftError> {
     } else if vt == SVEC_STRVIEW {
         Ok(TEXTOID)
     } else {
-        // SAFETY: `getBaseType` runs under `c_try`.
         unsafe { c_try(|| getBaseType(typid)) }
     }
 }
-
 unsafe fn part_key_value(
     g: &mut Regroup,
     k: usize,
@@ -211,7 +188,6 @@ unsafe fn part_key_value(
     r: usize,
     is_null: *mut bool,
 ) -> Result<i64, SiftError> {
-    // SAFETY: extracts integer or genkey-interned partition key value at `r`.
     unsafe {
         let gk = *g.genkeys.add(k);
         if gk.is_null() {
@@ -254,9 +230,7 @@ unsafe fn part_key_value(
         res
     }
 }
-
 fn genkey_total_bytes(g: &Regroup) -> u64 {
-    // SAFETY: sums bytes of active `SiftGenKey` tables.
     unsafe {
         let mut b = 0u64;
         for k in 0..(g.spec.n_part as usize) {
@@ -268,9 +242,7 @@ fn genkey_total_bytes(g: &Regroup) -> u64 {
         b
     }
 }
-
 fn ensure_room(g: &Regroup, bytes: u64) -> Result<bool, SiftError> {
-    // SAFETY: Ordering metadata and column types match the live regroup buffer.
     unsafe {
         let rg = &mut *g.rs;
         if rg.has_row_room(bytes) {
@@ -306,9 +278,7 @@ fn ensure_room(g: &Regroup, bytes: u64) -> Result<bool, SiftError> {
         )
     }
 }
-
 fn free_genkeys(g: &mut Regroup) -> Result<(), SiftError> {
-    // SAFETY: frees all `SiftGenKey` handles.
     unsafe {
         for k in 0..(g.spec.n_part as usize) {
             let gkp = g.genkeys.add(k);
@@ -321,9 +291,7 @@ fn free_genkeys(g: &mut Regroup) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 unsafe fn start_spill(g: *mut Regroup) -> Result<(), SiftError> {
-    // SAFETY: switches `Regroup` to external `SiftWinSpill` and drains in-memory rows.
     unsafe {
         let mut ps: CSiftWinPsSpec = core::mem::zeroed();
         ps.ncols = (*g).spec.ncols;
@@ -352,8 +320,7 @@ unsafe fn start_spill(g: *mut Regroup) -> Result<(), SiftError> {
             *ord_arr.add(np + k) = ok;
         }
         ps.ord = ord_arr;
-        let cx = (*g).cx;
-        let max_b = (*g).spec.max_bytes;
+        let (cx, max_b) = ((*g).cx, (*g).spec.max_bytes);
         (*g).sp = c_try(|| sift_win_spill_begin(cx, &raw const ps, max_b))?;
         let sp = (*g).sp;
         drain_to_spill(&mut *(*g).rs, |tag, states, cells| {
@@ -366,9 +333,7 @@ unsafe fn start_spill(g: *mut Regroup) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
-    // SAFETY: extracts row `r` cells and writes to `g->sp`.
     unsafe {
         let mut state = [0u8; SIFT_AGG_MAX_COLS];
         let mut cell = [ptr::null::<c_char>(); SIFT_AGG_MAX_COLS];
@@ -382,9 +347,7 @@ fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftErr
         sift_win_spill_put(sp, tag, state.as_ptr(), cell.as_ptr())
     }
 }
-
 unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftError> {
-    // SAFETY: appends row `r` to in-memory regroup or spills when over budget.
     unsafe {
         let gkb = genkey_total_bytes(&*(g));
         if (*g).sp.is_null() {
@@ -439,9 +402,7 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
     }
     Ok(())
 }
-
 unsafe fn drain_regroup(g: *mut Regroup) -> Result<(), SiftError> {
-    // SAFETY: drains all batches from `g->inp` and sorts in-memory or spill.
     unsafe {
         let mut b: CSiftAggBatch = core::mem::zeroed();
         let next_fn = (*(*g).inp).next.unwrap_or_else(|| unreachable!());
@@ -466,9 +427,7 @@ unsafe fn drain_regroup(g: *mut Regroup) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 fn spill_batch(g: &mut Regroup) -> Result<u32, SiftError> {
-    // SAFETY: reads next batch from spill and computes partition peer numbers.
     unsafe {
         c_try(|| MemoryContextReset(g.spill_cx))?;
         let mut o = CSiftWinSpillOut {
@@ -490,9 +449,7 @@ fn spill_batch(g: &mut Regroup) -> Result<u32, SiftError> {
         Ok(m)
     }
 }
-
 unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let g = s.cast::<Regroup>();
@@ -556,7 +513,6 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
         })
     }
 }
-
 unsafe extern "C" fn rg_fetch_cb(
     s: *mut CSiftAggSource,
     tag: u64,
@@ -565,15 +521,12 @@ unsafe extern "C" fn rg_fetch_cb(
     values: *mut u64,
     isnull: *mut bool,
 ) -> bool {
-    // SAFETY: delegates to wrapped source `fetch`.
     unsafe {
         let inp = (*s.cast::<Regroup>()).inp;
         ((*inp).fetch.unwrap_or_else(|| unreachable!()))(inp, tag, attnos, n, values, isnull)
     }
 }
-
 unsafe extern "C" fn rg_close_cb(s: *mut CSiftAggSource) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let g = s.cast::<Regroup>();
@@ -594,7 +547,6 @@ unsafe extern "C" fn rg_close_cb(s: *mut CSiftAggSource) {
         });
     }
 }
-
 pub unsafe fn sift_win_regroup_over(
     cx: *mut HostMemCtx,
     src: *mut CSiftAggSource,
@@ -602,12 +554,9 @@ pub unsafe fn sift_win_regroup_over(
     spec: *mut CSiftAggWindowSpec,
     max_bytes: u64,
 ) -> *mut CSiftAggSource {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
-            let nc = (*inp).ncols;
-            let np = (*spec).win.n_part;
-            let no = (*spec).win.n_ord;
+            let (nc, np, no) = ((*inp).ncols, (*spec).win.n_part, (*spec).win.n_ord);
             invariant_check(
                 (nc as usize) < SIFT_AGG_MAX_COLS && np >= 1,
                 "window: too many columns or keys to put together",

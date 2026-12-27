@@ -1,18 +1,11 @@
-//! Thin C-ABI FFI shims for `src/agg/osa/{mode,ship,round}.c` and `src/agg/group/order.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift_col_am::osa`.
-
+use super::host_cb::{PgHost, PgOpCb};
 use core::ffi::{c_int, c_void};
-
 use sift_col_am::osa::{
     ModeHost, ModeTable, OsaShipState, mode_canonical_f8, mode_type_countable,
     osa_lerp as osa_lerp_impl, osa_prop as osa_prop_impl,
 };
 use sift_host::SiftError;
-
-use super::host_cb::{PgHost, PgOpCb};
-
 /* ---- 1. agg/osa/mode.c ---- */
-
 const OSA_MODE_HASH: u32 = 1;
 const OSA_MODE_EQ: u32 = 2;
 const OSA_MODE_COPY: u32 = 3;
@@ -21,9 +14,7 @@ const OSA_MODE_CMP: u32 = 5;
 const OSA_MODE_INTR: u32 = 6;
 const OSA_MODE_SPILL: u32 = 7;
 const OSA_MODE_KEEP: u32 = 8;
-
 struct CModeHost(PgHost);
-
 impl ModeHost for CModeHost {
     fn pair_hash(&mut self, sid: u32, value: u64) -> Result<u32, SiftError> {
         Ok(self.0.call(OSA_MODE_HASH, u64::from(sid), value, 0)? as u32)
@@ -53,7 +44,6 @@ impl ModeHost for CModeHost {
         Ok(())
     }
 }
-
 pub fn osa_mode_countable(
     typid: u32,
     collid: u32,
@@ -64,26 +54,17 @@ pub fn osa_mode_countable(
 ) -> bool {
     mode_type_countable(typid, collid, coll_deterministic, sortop, lt_opr, gt_opr)
 }
-
 pub fn osa_mode_canonical_f8(bits: u64) -> u64 {
     mode_canonical_f8(bits)
 }
-
 pub fn osa_mode_new_inner(mem_kb: c_int) -> *mut c_void {
     Box::into_raw(Box::new(ModeTable::new(mem_kb))).cast::<c_void>()
 }
-
-/// # Safety
-/// `ptr` must be null or a pointer returned by [`osa_mode_new_inner`], freed at most once.
 pub unsafe fn osa_mode_drop_inner(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated by `Box::into_raw` in `osa_mode_new_inner`.
         let _ = unsafe { Box::from_raw(ptr.cast::<ModeTable>()) };
     }
 }
-
-/// # Safety
-/// `tbl` must be a valid [`ModeTable`] handle; `cb` and `ctx` valid; `kept_out` writable.
 pub unsafe fn osa_mode_count_run(
     tbl: *mut c_void,
     ctx: *mut c_void,
@@ -93,67 +74,52 @@ pub unsafe fn osa_mode_count_run(
     count: i64,
     kept_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `ModeTable` handle and writable `kept_out`.
-    let t = unsafe { tbl.cast::<ModeTable>().as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "null ModeTable".into(),
-    })?;
-    let mut host = CModeHost(PgHost::new(ctx, cb));
-    let kept = t.count_pair(&mut host, sid, value, count)?;
-    // SAFETY: `kept_out` is a valid stack pointer when non-null.
-    if let Some(p) = unsafe { kept_out.as_mut() } {
-        *p = kept;
+    unsafe {
+        let t = (tbl.cast::<ModeTable>().as_mut()).ok_or_else(|| SiftError::InvalidParam {
+            msg: "null ModeTable".into(),
+        })?;
+        let mut host = CModeHost(PgHost::new(ctx, cb));
+        let kept = t.count_pair(&mut host, sid, value, count)?;
+        if let Some(p) = kept_out.as_mut() {
+            *p = kept;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// `tbl` must be a valid [`ModeTable`] handle; `cb` and `ctx` valid.
 pub unsafe fn osa_mode_spill_run(
     tbl: *mut c_void,
     ctx: *mut c_void,
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `ModeTable` handle.
     let t = unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "null ModeTable".into(),
     })?;
     let mut host = CModeHost(PgHost::new(ctx, cb));
     t.spill(&mut host)
 }
-
-/// # Safety
-/// `tbl` must be a valid [`ModeTable`] handle; `cb` and `ctx` valid.
 pub unsafe fn osa_mode_finish_run(
     tbl: *mut c_void,
     ctx: *mut c_void,
     cb: PgOpCb,
     nsid: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `ModeTable` handle.
     let t = unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "null ModeTable".into(),
     })?;
     let mut host = CModeHost(PgHost::new(ctx, cb));
     t.finish(&mut host, nsid)
 }
-
 /* ---- 2. agg/osa/ship.c ---- */
-
-/// # Safety
-/// `st` must be valid; `need_tell_out` writable.
 pub unsafe fn osa_ship_note_pair_inner(st: *mut c_void, sid: u32, need_tell_out: *mut bool) {
-    // SAFETY: caller passes valid handle and writable out pointer.
-    if let Some(s) = unsafe { st.cast::<OsaShipState>().as_mut() } {
-        let need = s.note_pair_start(sid);
-        // SAFETY: `need_tell_out` is a valid stack pointer.
-        if let Some(p) = unsafe { need_tell_out.as_mut() } {
-            *p = need;
+    unsafe {
+        if let Some(s) = st.cast::<OsaShipState>().as_mut() {
+            let need = s.note_pair_start(sid);
+            if let Some(p) = need_tell_out.as_mut() {
+                *p = need;
+            }
         }
     }
 }
-
-/// # Safety
-/// `st` must be valid; out pointers writable.
 pub unsafe fn osa_ship_pos_get_inner(
     st: *const c_void,
     sid: u32,
@@ -161,28 +127,25 @@ pub unsafe fn osa_ship_pos_get_inner(
     off_out: *mut i64,
     left_out: *mut u64,
 ) -> bool {
-    // SAFETY: caller passes valid handle.
-    let Some(s) = (unsafe { st.cast::<OsaShipState>().as_ref() }) else {
-        return false;
-    };
-    let (file, off, left) = s.get_pos(sid);
-    // SAFETY: output pointers are valid stack pointers.
     unsafe {
-        if let Some(p) = file_out.as_mut() {
-            *p = file;
+        let Some(s) = st.cast::<OsaShipState>().as_ref() else {
+            return false;
+        };
+        let (file, off, left) = s.get_pos(sid);
+        {
+            if let Some(p) = file_out.as_mut() {
+                *p = file;
+            }
+            if let Some(p) = off_out.as_mut() {
+                *p = off;
+            }
+            if let Some(p) = left_out.as_mut() {
+                *p = left;
+            }
         }
-        if let Some(p) = off_out.as_mut() {
-            *p = off;
-        }
-        if let Some(p) = left_out.as_mut() {
-            *p = left;
-        }
+        left > 0
     }
-    left > 0
 }
-
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn osa_ship_pos_set_inner(
     st: *mut c_void,
     sid: u32,
@@ -191,65 +154,52 @@ pub unsafe fn osa_ship_pos_set_inner(
     left: u64,
     update_left: bool,
 ) {
-    // SAFETY: caller passes valid handle.
     if let Some(s) = unsafe { st.cast::<OsaShipState>().as_mut() } {
         s.set_pos(sid, file, off, update_left.then_some(left));
     }
 }
-
 pub fn osa_ship_new_inner(nsid: u32) -> *mut c_void {
     Box::into_raw(Box::new(OsaShipState::new(nsid))).cast::<c_void>()
 }
-
-/// # Safety
-/// `ptr` must be null or allocated by [`osa_ship_new_inner`], freed at most once.
 pub unsafe fn osa_ship_drop_inner(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated by `Box::into_raw` in `osa_ship_new_inner`.
         let _ = unsafe { Box::from_raw(ptr.cast::<OsaShipState>()) };
     }
 }
-
-/// # Safety
-/// `tail` must point to at least 4 readable bytes; out pointers writable.
 pub unsafe fn osa_ship_take_hdr_inner(
     tail: *const u8,
     dst_v1_io: *mut u64,
     nsid_io: *mut u32,
     sid_out: *mut u32,
 ) -> u32 {
-    // SAFETY: `tail` holds the 4-byte `npairs` header.
-    let hdr = unsafe { core::slice::from_raw_parts(tail, 4) };
-    let npairs = u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
-    // SAFETY: caller provides valid stack pointers.
     unsafe {
-        let mut v1 = dst_v1_io.as_ref().copied().unwrap_or(0);
-        let mut nsid = nsid_io.as_ref().copied().unwrap_or(0);
-        if npairs > 0 && v1 == 0 {
-            nsid = nsid.wrapping_add(1);
-            v1 = u64::from(nsid);
+        let hdr = core::slice::from_raw_parts(tail, 4);
+        let npairs = u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
+        {
+            let mut v1 = dst_v1_io.as_ref().copied().unwrap_or(0);
+            let mut nsid = nsid_io.as_ref().copied().unwrap_or(0);
+            if npairs > 0 && v1 == 0 {
+                nsid = nsid.wrapping_add(1);
+                v1 = u64::from(nsid);
+            }
+            if let Some(p) = dst_v1_io.as_mut() {
+                *p = v1;
+            }
+            if let Some(p) = nsid_io.as_mut() {
+                *p = nsid;
+            }
+            if let Some(p) = sid_out.as_mut() {
+                *p = v1.saturating_sub(1) as u32;
+            }
         }
-        if let Some(p) = dst_v1_io.as_mut() {
-            *p = v1;
-        }
-        if let Some(p) = nsid_io.as_mut() {
-            *p = nsid;
-        }
-        if let Some(p) = sid_out.as_mut() {
-            *p = v1.saturating_sub(1) as u32;
-        }
+        npairs
     }
-    npairs
 }
-
 /* ---- 3. agg/osa/round.h ---- */
-
 pub extern "C" fn osa_prop(frac: f64, n: i64, first: i64, fused: bool) -> f64 {
     osa_prop_impl(frac, n, first, fused)
 }
-
 pub extern "C" fn osa_lerp(lo: f64, hi: f64, prop: f64, fused: bool) -> f64 {
     osa_lerp_impl(lo, hi, prop, fused)
 }
-
 /* ---- 4. agg/group/order.c ---- */

@@ -1,14 +1,8 @@
 use super::*;
-
 #[inline]
 const fn id_hash(id: i32) -> u32 {
     (id as u32).wrapping_mul(2_654_435_761)
 }
-
-/// FFI entrypoint for `sift_idix_rebuild`.
-///
-/// # Safety
-/// `ht`, `cap`, and `base` (when `n > 0`) must be valid pointers.
 pub unsafe fn sift_rs_f2a_idix_rebuild(
     ht: *mut *mut u32,
     cap: *mut u32,
@@ -17,7 +11,6 @@ pub unsafe fn sift_rs_f2a_idix_rebuild(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = u64::from(SDIM_HT_MIN);
         while c < u64::from(n) * 2 {
@@ -33,19 +26,14 @@ pub unsafe fn sift_rs_f2a_idix_rebuild(
         }
         pfree(*ht);
         let new_ht = palloc((c as usize) * size_of::<u32>(), true).cast::<u32>();
-
         *ht = new_ht;
         *cap = c as u32;
-
         for i in 0..n {
             sift_idix_note(new_ht, c as u32, base, stride, i);
         }
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `ht` and `base` must be valid; `cap` must be a power of two.
 pub unsafe fn sift_idix_note(
     ht: *mut u32,
     cap: u32,
@@ -53,7 +41,6 @@ pub unsafe fn sift_idix_note(
     stride: usize,
     slot: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let id = *base.byte_add((slot as usize) * stride).cast::<i32>();
         let mask = cap - 1;
@@ -64,9 +51,6 @@ pub unsafe fn sift_idix_note(
         *ht.add(at as usize) = slot + 1;
     }
 }
-
-/// # Safety
-/// `ht` and `base` must be valid; `cap` must be a power of two.
 pub unsafe fn sift_idix_find(
     ht: *const u32,
     cap: u32,
@@ -77,12 +61,10 @@ pub unsafe fn sift_idix_find(
     let mask = cap - 1;
     let mut at = id_hash(id) & mask;
     loop {
-        // SAFETY: `at < cap`.
         let slot = unsafe { *ht.add(at as usize) };
         if slot == 0 {
             return -1;
         }
-        // SAFETY: reads leading `i32` id at `(slot - 1) * stride`.
         let cand = unsafe { *base.byte_add(((slot - 1) as usize) * stride).cast::<i32>() };
         if cand == id {
             return (slot - 1) as i32;
@@ -90,9 +72,6 @@ pub unsafe fn sift_idix_find(
         at = (at + 1) & mask;
     }
 }
-
-/// # Safety
-/// `base` (when `n > 0`) and `found` must be valid pointers.
 pub unsafe fn sift_idix_search(
     base: *const c_void,
     stride: usize,
@@ -100,7 +79,6 @@ pub unsafe fn sift_idix_search(
     id: i32,
     found: &mut bool,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut lo = 0u32;
         let mut hi = n;
@@ -118,9 +96,6 @@ pub unsafe fn sift_idix_search(
         lo
     }
 }
-
-/// # Safety
-/// `s`, `rec`, `r`, and `valid` must be valid; `bin_cut` may be null.
 pub unsafe fn sift_scube_shape_dim_note(
     s: *const SiftScopeShapeC,
     rec: *mut c_char,
@@ -130,7 +105,6 @@ pub unsafe fn sift_scube_shape_dim_note(
     valid: *const bool,
     bin_cut: *const [f64; 2],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sr, rr) = (&*s, &*r);
         let gm = rec_m_mut(rec, nk);
@@ -144,10 +118,8 @@ pub unsafe fn sift_scube_shape_dim_note(
         } else {
             ptr::null_mut()
         };
-
         let cnt = rec_cnt_mut(rec, nk);
         *cnt = (*cnt).wrapping_add(1);
-
         for m in 0..u32::from(sr.nmeas) {
             let mi = m as usize;
             if !*valid.add(mi) {
@@ -187,30 +159,19 @@ pub unsafe fn sift_scube_shape_dim_note(
         }
     }
 }
-
-/// # Safety
-/// `s` and `dims` (length `ndims + nrollups`) must be valid.
 pub unsafe fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: *mut SiftScopeDimC) {
     let nd = usize::from(sr.ndims);
     for d in 0..nd {
-        // SAFETY: `d < ndims`.
         unsafe { (*dims.add(d)).nk = 1 };
     }
     for r in 0..usize::from(sr.nrollups) {
-        // SAFETY: `nd + r < ndims + nrollups`.
         unsafe { (*dims.add(nd + r)).nk = sr.rollup[r].nd };
     }
 }
-
 #[inline]
 fn dim_bytes_of(s: &SiftScopeShapeC, d: &SiftScopeDimC) -> usize {
     (d.cap as usize) * rec_size(s, u32::from(d.nk)) + (d.ht_cap as usize) * size_of::<u16>()
 }
-
-/// FFI entrypoint for `sift_scube_dim_add_row`.
-///
-/// # Safety
-/// `s`, `dims`, `r`, `valid` must be valid; `map`, `bin_cut`, `bytes_io` may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     s: &SiftScopeShapeC,
@@ -223,29 +184,23 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     bytes_io: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `s` and `r` are valid.
     let (sr, _rr) = unsafe { (&*s, &*r) };
     let ndims = u32::from(sr.ndims);
     let ndall = ndims + u32::from(sr.nrollups);
     for i in 0..ndall {
-        // SAFETY: `i < ndall`.
         let d_ptr = unsafe { dims.add(i as usize) };
         let before = if !bytes_io.is_null() {
-            // SAFETY: `d_ptr` is valid.
             dim_bytes_of(sr, unsafe { &*d_ptr })
         } else {
             0
         };
-        // SAFETY: folds row into dimension `i`.
         crate::try_status!(unsafe {
             crate::f2::cube::cube::ops::dim_note_row_checked(
                 s, d_ptr, i, r, row, map, valid, bin_cut, err,
             )
         });
         if !bytes_io.is_null() {
-            // SAFETY: `d_ptr` and `bytes_io` are valid.
             let after = dim_bytes_of(sr, unsafe { &*d_ptr });
-            // SAFETY: `bytes_io` is valid.
             let bio = unsafe { &mut *bytes_io };
             if after >= before {
                 *bio += after - before;
@@ -256,11 +211,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_scube_drop_dim_bins(a: *mut SiftScopeCubeAccC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         let old_sh = ar.shape;
@@ -296,7 +247,6 @@ pub unsafe fn sift_scube_drop_dim_bins(a: *mut SiftScopeCubeAccC) {
         ar.shape.dim_bins = false;
     }
 }
-
 unsafe fn widen_record(
     from: &SiftScopeShapeC,
     to: &SiftScopeShapeC,
@@ -304,18 +254,15 @@ unsafe fn widen_record(
     dst: *mut c_char,
     nk: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let head = (nk as usize + 1) * size_of::<i64>();
         let to_sz = rec_size(to, nk);
-
         ptr::write_bytes(dst.cast::<u8>(), 0, to_sz);
         ptr::copy_nonoverlapping(
             src.cast::<u8>(),
             dst.cast::<u8>(),
             head + usize::from(from.nmeas) * size_of::<SiftScopeGroupMC>(),
         );
-
         if from.minmax {
             ptr::copy_nonoverlapping(
                 rec_ext_mut(from, src.cast_mut(), nk).cast::<u8>(),
@@ -333,13 +280,11 @@ unsafe fn widen_record(
         }
     }
 }
-
 pub(crate) unsafe fn scube_widen_inner(
     a: &mut SiftScopeCubeAccC,
     to: &SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let from = a.shape;
         if from.nmeas >= to.nmeas || u32::from(to.nmeas) > SIFT_SCOPE_MEAS_CAP {
@@ -401,24 +346,13 @@ pub(crate) unsafe fn scube_widen_inner(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scube_widen`.
-///
-/// # Safety
-/// `a` and `to` must be valid pointers.
 pub unsafe fn sift_rs_f2a_scube_widen(
     a: *mut SiftScopeCubeAccC,
     to: *const SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` and `to` are valid.
     unsafe { scube_widen_inner(&mut *a, &*to, err) }
 }
-
-/// FFI entrypoint for `sift_scube_dim_merge_dims`.
-///
-/// # Safety
-/// `s`, `dst_dims`, and `src` must be valid; `map` and `bytes_io` may be null.
 pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     s: &SiftScopeShapeC,
     dst_dims: *mut SiftScopeDimC,
@@ -427,7 +361,6 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     bytes_io: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `s` and `src` are valid.
     let (sr, srcr) = unsafe { (&*s, &*src) };
     if sr.dim_bins && !srcr.shape.dim_bins {
         return set_err(
@@ -473,14 +406,12 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
     let ndims = u32::from(sr.ndims);
     let ndall = ndims + u32::from(sr.nrollups);
     for i in 0..ndall {
-        // SAFETY: `i < ndall`.
         let dd = unsafe { dst_dims.add(i as usize) };
         let sd_ptr: *const SiftScopeDimC = if i < ndims {
             &srcr.dim[i as usize]
         } else {
             &srcr.rollup[(i - ndims) as usize]
         };
-        // SAFETY: `dd` and `sd_ptr` are valid.
         let (ddr, sdr) = unsafe { (&*dd, &*sd_ptr) };
         let before = if !bytes_io.is_null() {
             dim_bytes_of(sr, ddr)
@@ -489,7 +420,6 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
         };
         let mut remapped = false;
         if !map.is_null() {
-            // SAFETY: `map` is valid.
             let mref = unsafe { &*map };
             for j in 0..u32::from(sdr.nk) {
                 let comp = if i < ndims {
@@ -503,11 +433,9 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
             }
         }
         if sdr.overflow {
-            // SAFETY: marks `dd` overflow.
             unsafe { sift_sdim_overflow(dd) };
         } else if !remapped && sr.dim_bins == srcr.shape.dim_bins {
             if !ddr.overflow {
-                // SAFETY: linear merge of sorted dims.
                 unsafe {
                     sift_sdim_merge(
                         &tmp,
@@ -521,7 +449,6 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
             let merge_bins = sr.dim_bins && srcr.shape.dim_bins;
             let nk = u32::from(sdr.nk);
             for g in 0..sdr.ngroups {
-                // SAFETY: `g < sdr.ngroups`.
                 let srec = unsafe { dim_rec(&srcr.shape, sdr, g) };
                 let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
                 for j in 0..nk {
@@ -530,33 +457,27 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
                     } else {
                         u32::from(sr.rollup[(i - ndims) as usize].dim[j as usize])
                     };
-                    // SAFETY: `j < nk`.
                     let raw = unsafe { *rec_key(srec).add(j as usize) };
                     match dim_key_checked(map, comp, raw, err) {
                         Ok(v) => key[j as usize] = v,
                         Err(st) => return st,
                     }
                 }
-                // SAFETY: looks up or creates destination group record.
                 let drec = unsafe { sift_sdim_group_for(s, dd, key.as_ptr()) };
                 if drec.is_null() {
                     break;
                 }
                 if merge_bins {
-                    // SAFETY: merges full record including bins.
                     unsafe { scube_group_merge_inner(&tmp, drec, srec, nk) };
                 } else {
                     tmp.shape.dim_bins = false;
-                    // SAFETY: merges record without bins.
                     unsafe { scube_group_merge_inner(&tmp, drec, srec, nk) };
                     tmp.shape.dim_bins = sr.dim_bins;
                 }
             }
         }
         if !bytes_io.is_null() {
-            // SAFETY: `dd` and `bytes_io` are valid.
             let after = dim_bytes_of(sr, unsafe { &*dd });
-            // SAFETY: `bytes_io` is valid.
             let bio = unsafe { &mut *bytes_io };
             if after >= before {
                 *bio += after - before;

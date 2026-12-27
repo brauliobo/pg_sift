@@ -1,17 +1,12 @@
-//! C-ABI FFI exports for Format 1 directory partition lineage & layout
-//! (`src/core/f1/lane.h`), replacing the core logic of `src/core/f1/dirpart.c`.
-
+use crate::dml::store_ks::{CSiftChainRef, CSiftDirPart};
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::table::col::live::SiftSegEntryC;
+use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 use core::cell::Cell;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
-
-use crate::dml::store_ks::{CSiftChainRef, CSiftDirPart};
-use crate::table::col::live::SiftSegEntryC;
-use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
-
 /// C-ABI mirror of `SiftPartOf` in `src/core/f1/lane.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -20,7 +15,6 @@ pub struct SiftPartOfC {
     pub lineage: u64,
     pub lo: [u8; SIFT_BOUND_BYTES],
 }
-
 /// C-ABI mirror of `SiftDirParts` in `src/core/f1/lane.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -29,7 +23,6 @@ pub struct SiftDirPartsC {
     pub n: c_int,
     pub max: c_int,
 }
-
 /// C-ABI mirror of `SiftDirChain` in `src/core/f1/dirchain/dirchain.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -44,33 +37,23 @@ pub struct SiftDirChainC {
     pub nblocks: c_int,
     pub maxblocks: c_int,
 }
-
 thread_local! {
     static CUR_PARTS: Cell<*mut SiftDirPartsC> = const { Cell::new(ptr::null_mut()) };
 }
-
-/// Sets the active `SiftDirParts` pointer for `sift_dirpart_mutate` (called from `f1_pg.c`).
-///
-/// # Safety
-/// `e` must be null or valid for the duration of the mutator call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_dirpart_set_cur(e: *mut SiftDirPartsC) {
     CUR_PARTS.with(|c| c.set(e));
 }
-
-/// Returns the active `SiftDirParts` pointer (used by unit tests verifying `PG_FINALLY` cleanup).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_dirpart_get_cur() -> *mut SiftDirPartsC {
     CUR_PARTS.with(Cell::get)
 }
-
 fn part_add(
     e: &mut SiftDirPartsC,
     generation: u64,
     lineage: u64,
     lo: Option<&[u8; SIFT_BOUND_BYTES]>,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if e.n == e.max {
             e.max = (e.max * 2).max(16);
@@ -94,36 +77,26 @@ fn part_add(
         e.n += 1;
     }
 }
-
 fn part_sort(e: &mut SiftDirPartsC) {
     let n = e.n.max(0) as usize;
     if n > 1 && !e.of.is_null() {
-        // SAFETY: `e.of` holds `n` entries.
         let s = unsafe { slice::from_raw_parts_mut(e.of, n) };
         s.sort_unstable_by_key(|p| p.r#gen);
     }
 }
-
 fn part_find_idx(e: &SiftDirPartsC, generation: u64) -> Option<usize> {
     let n = e.n.max(0) as usize;
     if n == 0 || e.of.is_null() {
         return None;
     }
-    // SAFETY: `e.of` holds `n` entries sorted by `gen`.
     let s = unsafe { slice::from_raw_parts(e.of, n) };
     s.binary_search_by_key(&generation, |p| p.r#gen).ok()
 }
-
-/// Opens partition lineage table from a chained directory (`sift_dirpart_open`).
-///
-/// # Safety
-/// `e`, `chain`, and `old` must be valid.
 pub unsafe fn sift_dirpart_open(
     e: *mut SiftDirPartsC,
     chain: *const SiftDirChainC,
     old: *const SiftSegEntryC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if e.is_null() || chain.is_null() || old.is_null() {
             return;
@@ -148,11 +121,6 @@ pub unsafe fn sift_dirpart_open(
         part_sort(er);
     }
 }
-
-/// Replaces old partition entries with new ones in the active mutator (`sift_dir_part_replace`).
-///
-/// # Safety
-/// `old[0..nold]`, `neu[0..nneu]`, and optional `lo[0..nneu]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_part_replace(
     old: *const u64,
@@ -161,7 +129,6 @@ pub unsafe extern "C" fn sift_dir_part_replace(
     nneu: c_int,
     lo: *const [u8; SIFT_BOUND_BYTES],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let e_ptr = CUR_PARTS.with(Cell::get);
         if e_ptr.is_null() {
@@ -172,7 +139,6 @@ pub unsafe extern "C" fn sift_dir_part_replace(
             opt_slice(old, nold.max(0) as usize),
             opt_slice(neu, nneu.max(0) as usize),
         );
-
         let mut lin: Vec<u64> = Vec::with_capacity(old_s.len());
         for &g in old_s {
             if let Some(idx) = part_find_idx(e, g) {
@@ -195,8 +161,7 @@ pub unsafe extern "C" fn sift_dir_part_replace(
                 break;
             }
         }
-        let m = lin.len();
-        let nn = neu_s.len();
+        let (m, nn) = (lin.len(), neu_s.len());
         for (j, ne) in neu_s.iter().enumerate() {
             let mut id = ne.r#gen;
             if m > 0 && nn == 1 {
@@ -221,11 +186,6 @@ pub unsafe extern "C" fn sift_dir_part_replace(
         part_sort(e);
     }
 }
-
-/// Inherits the shared partition lineage of `old[0..nold]` onto `neu[0..nneu]` (`sift_dir_part_inherit`).
-///
-/// # Safety
-/// `old[0..nold]` and `neu[0..nneu]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_part_inherit(
     old: *const u64,
@@ -233,7 +193,6 @@ pub unsafe extern "C" fn sift_dir_part_inherit(
     neu: *const SiftSegEntryC,
     nneu: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let e_ptr = CUR_PARTS.with(Cell::get);
         if e_ptr.is_null() || nold <= 0 || old.is_null() || nneu <= 0 || neu.is_null() {
@@ -266,13 +225,6 @@ pub unsafe extern "C" fn sift_dir_part_inherit(
         part_sort(e);
     }
 }
-
-/// Arranges `segs[0..n]` by partition and builds `parts` (`sift_dirpart_arrange` backend).
-///
-/// Returns `ng >= 0` on success, or `-overflow_count` when a partition exceeds `leaf_cap`.
-///
-/// # Safety
-/// `e`, `segs[0..n]`, and `parts` must be valid.
 pub unsafe extern "C" fn sift_rs_dirpart_arrange(
     e: *const SiftDirPartsC,
     segs: *mut SiftSegEntryC,
@@ -280,15 +232,12 @@ pub unsafe extern "C" fn sift_rs_dirpart_arrange(
     leaf_cap: u32,
     parts: *mut *mut CSiftDirPart,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if e.is_null() || parts.is_null() || n < 0 {
             return 0;
         }
-        let er = &*e;
-        let nu = n as usize;
+        let (er, nu) = (&*e, n as usize);
         let seg_slice = opt_slice_mut(segs, nu);
-
         let mut refs: Vec<(u64, [u8; SIFT_BOUND_BYTES], usize)> = Vec::new();
         for (i, s) in seg_slice.iter().enumerate() {
             if let Some(idx) = part_find_idx(er, s.r#gen) {
@@ -297,7 +246,6 @@ pub unsafe extern "C" fn sift_rs_dirpart_arrange(
             }
         }
         refs.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
-
         struct Group {
             lineage: u64,
             lo: [u8; SIFT_BOUND_BYTES],
@@ -325,7 +273,6 @@ pub unsafe extern "C" fn sift_rs_dirpart_arrange(
             }
         }
         groups.sort_unstable_by(|a, b| a.lo.cmp(&b.lo).then_with(|| a.first.cmp(&b.first)));
-
         let mut out = Vec::with_capacity(nu);
         for s in seg_slice.iter() {
             if part_find_idx(er, s.r#gen).is_none() {
@@ -347,7 +294,6 @@ pub unsafe extern "C" fn sift_rs_dirpart_arrange(
                 n: g.len as u32,
                 lo: g.lo,
             };
-
             for &(_, _, at) in &refs[g.from..g.from + g.len] {
                 out.push(seg_slice[at]);
             }
@@ -357,19 +303,14 @@ pub unsafe extern "C" fn sift_rs_dirpart_arrange(
         ng as c_int
     }
 }
-
-/// Frees `e->of` (`sift_dirpart_leave`).
-///
-/// # Safety
-/// `e` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dirpart_leave(e: *mut SiftDirPartsC) {
-    if !e.is_null() {
-        // SAFETY: `e` is valid.
-        let of = unsafe { (*e).of };
-        if !of.is_null() {
-            // SAFETY: `of` was allocated by host allocator.
-            unsafe { host_free(of) };
+    unsafe {
+        if !e.is_null() {
+            let of = (*e).of;
+            if !of.is_null() {
+                host_free(of);
+            }
         }
     }
 }

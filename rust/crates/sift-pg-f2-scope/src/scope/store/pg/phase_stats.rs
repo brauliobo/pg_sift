@@ -1,24 +1,16 @@
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-
-use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
-
-use crate::host::p_bms_add;
-use crate::host::p_list_nth_int;
-
+use crate::host::{p_bms_add, p_list_nth_int};
 use crate::scope::store::abi::with_refreshes;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CScopeKeyDecl;
+use crate::scope::store::cfg::structs::{CF2Store, CScopeKeyDecl};
 #[cfg(feature = "testing")]
 use crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats;
 use crate::scope::store::structs::CScopeParts;
-use crate::scope::store::unnamed::sift_scope_xs;
-use crate::scope::store::unnamed::xs_on;
-
+use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
+use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::wire::SiftColMetaPageData;
 /* ---- Direct Rust Stats / XS / Telemetry Helpers ---- */
-
 pub(crate) fn sift_pg_chunk_stats_add(kind: u32, val: u64) {
     #[cfg(feature = "testing")]
     unsafe {
@@ -48,7 +40,6 @@ pub(crate) fn sift_pg_chunk_stats_add(kind: u32, val: u64) {
         let _ = (kind, val);
     }
 }
-
 pub(crate) fn sift_pg_opt_stats_set(dset_bytes: i64, lazy_bytes: i64) {
     #[cfg(feature = "testing")]
     unsafe {
@@ -61,14 +52,12 @@ pub(crate) fn sift_pg_opt_stats_set(dset_bytes: i64, lazy_bytes: i64) {
         let _ = (dset_bytes, lazy_bytes);
     }
 }
-
 pub(crate) fn sift_pg_meta_probe_step() {
     #[cfg(feature = "testing")]
     unsafe {
         *crate::scope::store::slot_rt::SIFT_F2S_META_PROBE_STEPS.as_ptr() += 1
     };
 }
-
 pub(crate) fn sift_pg_refreshes_inc(kind: i32) {
     with_refreshes(|r| match kind {
         1 => r.prebuilt_flipped += 1,
@@ -77,7 +66,6 @@ pub(crate) fn sift_pg_refreshes_inc(kind: i32) {
         _ => {}
     });
 }
-
 pub(crate) fn sift_pg_xs_add_gone(rows: u64, grans: u64) {
     if xs_on() {
         let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
@@ -85,7 +73,6 @@ pub(crate) fn sift_pg_xs_add_gone(rows: u64, grans: u64) {
         xs.gone_grans += grans;
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_xs_fallback(reason: *const c_char) {
     if xs_on() {
         let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
@@ -94,13 +81,11 @@ pub(crate) unsafe fn sift_pg_w4_xs_fallback(reason: *const c_char) {
         }
     }
 }
-
 pub(crate) fn sift_pg_w5a_xs_add(kind: i32, v: u64) {
     if kind == 1 && xs_on() {
         unsafe { (*sift_scope_xs.as_ptr()).added_parts += v };
     }
 }
-
 pub(crate) unsafe fn sift_pg_w5a_xs_bypass(why: *const c_char) {
     if xs_on() {
         let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
@@ -109,7 +94,6 @@ pub(crate) unsafe fn sift_pg_w5a_xs_bypass(why: *const c_char) {
         }
     }
 }
-
 pub(crate) fn sift_pg_w5b_xs_mask(kept: u64) {
     if xs_on() {
         let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
@@ -117,7 +101,6 @@ pub(crate) fn sift_pg_w5b_xs_mask(kept: u64) {
         xs.l1_mask_granules += kept;
     }
 }
-
 pub(crate) fn sift_pg_w5b_xs_add_added(rows: u64, slabs: u64) {
     if xs_on() {
         let xs = unsafe { &mut *sift_scope_xs.as_ptr() };
@@ -125,7 +108,6 @@ pub(crate) fn sift_pg_w5b_xs_add_added(rows: u64, slabs: u64) {
         xs.added_slabs += slabs;
     }
 }
-
 pub(crate) unsafe fn sift_pg_replace_xs_fb(
     kind: i32,
     val: u64,
@@ -157,7 +139,6 @@ pub(crate) unsafe fn sift_pg_replace_xs_fb(
         _ => {}
     }
 }
-
 pub(crate) fn sift_pg_w5a_note_decoded(part_id: u64, n: u32) {
     #[cfg(feature = "testing")]
     crate::scope::store::stats_test::sift_f2_scope_note_decoded(part_id, u64::from(n));
@@ -166,16 +147,13 @@ pub(crate) fn sift_pg_w5a_note_decoded(part_id: u64, n: u32) {
         let _ = (part_id, n);
     }
 }
-
 pub(crate) unsafe fn sift_pg_w5a_note_window(scan: *mut c_void) {
     let _ = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_f2s_note_window(scan) };
 }
-
 #[cfg(feature = "testing")]
 pub(crate) fn sift_pg_w5a_inc_gdir_loads() {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_note_dir_load() }
 }
-
 pub(crate) fn sift_pg_w5a_proj_em_inc(kind: i32) {
     #[cfg(feature = "testing")]
     unsafe {
@@ -192,14 +170,12 @@ pub(crate) fn sift_pg_w5a_proj_em_inc(kind: i32) {
         let _ = kind;
     }
 }
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_pg_scan_pair_fold(pm: *const c_void, begin: bool) {
     let _ = unsafe {
         crate::scope::store::pg::reads::sift_f2s_pg_f2s_pair_fold(pm.cast_mut(), u64::from(begin))
     };
 }
-
 pub(crate) unsafe fn sift_pg_w6b_note_stat(kind: i32, a_val: u64, b_val: u64, s: *const c_char) {
     #[cfg(feature = "testing")]
     unsafe {
@@ -234,7 +210,6 @@ pub(crate) unsafe fn sift_pg_w6b_note_stat(kind: i32, a_val: u64, b_val: u64, s:
         let _ = (kind, a_val, b_val, s);
     }
 }
-
 pub(crate) fn sift_pg_w6b_build_stats_ptr() -> *mut sift_abi::HostScopeBuildStats {
     #[cfg(feature = "testing")]
     {
@@ -247,9 +222,7 @@ pub(crate) fn sift_pg_w6b_build_stats_ptr() -> *mut sift_abi::HostScopeBuildStat
         ptr::null_mut()
     }
 }
-
 /* ---- Pure Rust CRC32C / UTF8 / List / BMS Helpers ---- */
-
 pub(crate) unsafe fn sift_pg_w6b_crc32c_step(
     crc: u32,
     data: *const c_void,
@@ -264,7 +237,6 @@ pub(crate) unsafe fn sift_pg_w6b_crc32c_step(
     }
     if fin { c ^ !0u32 } else { c }
 }
-
 pub(crate) unsafe fn sift_pg_utf8_valid(s: *const c_char, len: u32) -> bool {
     if len == 0 {
         return true;
@@ -275,26 +247,21 @@ pub(crate) unsafe fn sift_pg_utf8_valid(s: *const c_char, len: u32) -> bool {
     let bytes = unsafe { core::slice::from_raw_parts(s.cast::<u8>(), len as usize) };
     !bytes.contains(&0) && core::str::from_utf8(bytes).is_ok()
 }
-
 pub(crate) unsafe fn sift_pg_list_len(list: *const sift_abi::PgList) -> i32 {
     unsafe { sift_pg_sys::pg_list_len(list.cast()) as i32 }
 }
-
 pub(crate) unsafe fn sift_pg_list_nth_int(list: *const sift_abi::PgList, idx: i32) -> i32 {
     p_list_nth_int(list as usize as u64, idx as usize)
 }
-
 pub(crate) unsafe fn sift_pg_list_nth_ptr(list: *const sift_abi::PgList, idx: i32) -> *mut c_void {
     unsafe { sift_pg_sys::pg_list_nth_ptr(list.cast(), idx as usize).unwrap_or(ptr::null_mut()) }
 }
-
 pub(crate) unsafe fn sift_pg_list_has_int(list: *const c_void, val: i32) -> bool {
     unsafe {
         crate::scope::store::pg::reads::sift_f2s_pg_list_member_int(i64::from(val), list.cast_mut())
             != 0
     }
 }
-
 pub(crate) unsafe fn sift_pg_bms_add_member(
     bms: *mut c_void,
     x: i32,
@@ -309,9 +276,7 @@ pub(crate) unsafe fn sift_pg_bms_add_member(
         })
     }
 }
-
 /* ---- Fast Non-Throwing Query Leaves ---- */
-
 pub(crate) unsafe fn sift_pg_debug1(msg: *const c_char) {
     let _ = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_debug1(msg.cast_mut().cast()) };
 }
@@ -531,9 +496,7 @@ pub(crate) unsafe fn sift_pg_dsa_get_addr(dsa: *mut sift_abi::PgDsaArea, dp: u64
         a_p0
     }
 }
-
 /* ---- Relation / Meta / Store / Part Non-Throwing Queries ---- */
-
 pub(crate) unsafe fn sift_pg_rel_is_index(rel: *mut HostRel) -> bool {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_rel_is_index(rel.cast()) != 0 }
 }
@@ -773,7 +736,6 @@ pub(crate) unsafe fn sift_pg_part_set_read_page_if_unset(
         )
     };
 }
-
 pub(crate) use crate::scope::store::pg::memory_context::*;
 pub(crate) use crate::scope::store::pg::reference_header::*;
 pub(crate) use crate::scope::store::pg::store_metadata::*;

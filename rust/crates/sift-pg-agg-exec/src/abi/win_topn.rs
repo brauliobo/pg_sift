@@ -1,12 +1,4 @@
-//! Exact C-ABI struct mirrors for parallel, window, and Top-N execution (`agg_pwt_ffi`).
-//!
-//! Layouts are verified automatically against C headers by `scripts/check/rust-abi.py`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::AtomicU64;
-
-use sift_abi::{HostMemCtx, HostRel, PgList};
-
+use crate::abi::par::{CSiftParPartHdr, CSiftParPlan, SIFT_TOURN_MAX_KEYS, SIFT_WIN_BATCH_CAP};
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
 use crate::group::abi::CSiftAggGroup;
@@ -15,9 +7,9 @@ use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec};
 use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-
-use crate::abi::par::{CSiftParPartHdr, CSiftParPlan, SIFT_TOURN_MAX_KEYS, SIFT_WIN_BATCH_CAP};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::sync::atomic::AtomicU64;
+use sift_abi::{HostMemCtx, HostRel, PgList};
 /// C-ABI mirror of `SiftAggScanSrc` (`src/agg/ffi.h`, size 112).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -39,7 +31,6 @@ pub struct CSiftAggScanSrc {
     pub keep_cx: *mut HostMemCtx,
     pub keep_state: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftStoreSchema` (`src/core/store/ops.h`, size 64).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -56,7 +47,6 @@ pub struct CSiftStoreSchema {
     pub leaf_kinds: *const u32,
     pub leaf_hints: *const u8,
 }
-
 /// C-ABI mirror of `SiftOrderOps` (`src/core/store/ops.h`, size 56).
 #[repr(C)]
 pub struct CSiftOrderOps {
@@ -96,7 +86,6 @@ pub struct CSiftOrderOps {
         ) -> bool,
     >,
 }
-
 /// C-ABI mirror of `SiftPreaggOps` (`src/core/store/ops.h`, size 40).
 #[repr(C)]
 pub struct CSiftPreaggOps {
@@ -107,7 +96,6 @@ pub struct CSiftPreaggOps {
     pub cohort_worth_stored:
         Option<unsafe extern "C" fn(*const *const CSiftAggSpec, c_int, f64, f64) -> bool>,
 }
-
 /// C-ABI mirror of `SiftZoneOps` (`src/core/store/ops.h`, size 64).
 #[repr(C)]
 pub struct CSiftZoneOps {
@@ -127,7 +115,6 @@ pub struct CSiftZoneOps {
     pub scan_run: *const c_void,
     pub scan_arms: *const c_void,
 }
-
 /// C-ABI mirror of `SiftStoreParOps` (`src/core/store/ops.h`, size 96).
 #[repr(C)]
 pub struct CSiftStoreParOps {
@@ -189,7 +176,6 @@ pub struct CSiftStoreParOps {
         ),
     >,
 }
-
 /// C-ABI mirror of `SiftJsonbOps` (`src/core/store/ops.h`, size 160).
 #[repr(C)]
 pub struct CSiftJsonbOps {
@@ -213,7 +199,6 @@ pub struct CSiftJsonbOps {
     pub two_scope_level: *const c_void,
     pub unnest_par: *const CSiftStoreParOps,
 }
-
 /// C-ABI mirror of `SiftStoreOps` (`src/core/store/ops.h`, size 176).
 #[repr(C)]
 pub struct CSiftStoreOps {
@@ -241,7 +226,6 @@ pub struct CSiftStoreOps {
     pub jsonb: *const CSiftJsonbOps,
     pub conn: *const c_void,
 }
-
 /// C-ABI mirror of `SiftSpoolArena` (`src/core/spool.h`, size 40).
 #[repr(C)]
 pub struct CSiftSpoolArena {
@@ -252,13 +236,9 @@ pub struct CSiftSpoolArena {
     pub live: AtomicU64,
     pub nblocks: usize,
 }
-
-pub use sift_pg_base::abi::engine::CSiftSpoolRef;
-
-pub use sift_pg_table::types::CSiftF2Bound;
-
 pub use super::cost::CSiftAggAggPrice;
-
+pub use sift_pg_base::abi::engine::CSiftSpoolRef;
+pub use sift_pg_table::types::CSiftF2Bound;
 /// C-ABI mirror of `SiftColCardStats` (`src/agg/ext.h`, size 512).
 #[repr(C)]
 pub struct CSiftColCardStats {
@@ -269,7 +249,6 @@ pub struct CSiftColCardStats {
     pub unheld_rows: u64,
     _tail: [u8; 472],
 }
-
 /// C-ABI mirror of `SiftCardStatsView` (`src/agg/ext.h`, size 136).
 #[repr(C)]
 pub struct CSiftCardStatsView {
@@ -281,7 +260,6 @@ pub struct CSiftCardStatsView {
     pub ensure_col: Option<unsafe extern "C" fn(*const CSiftCardStatsView, u32)>,
     _tail: [u8; 40],
 }
-
 /// C-ABI mirror of `SiftScopeMemberWeight` (`src/agg/star/ffi.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -290,7 +268,6 @@ pub struct CSiftScopeMemberWeight {
     pub count: u32,
     pub _pad: u32,
 }
-
 /// C-ABI mirror of `SiftScopeWeights` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -305,13 +282,9 @@ pub struct CSiftScopeWeights<Col = CSiftAggCol> {
     pub sorted: *const i64,
     pub nsorted: u32,
 }
-
-pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
-
-pub use crate::shared::plan::expr_lower::CSiftAggInput;
-
 pub use crate::shared::ile_keys_src::CSiftAggRelSource;
-
+pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
+pub use crate::shared::plan::expr_lower::CSiftAggInput;
 /// C-ABI mirror of `SiftTournKey` (`src/agg/two/ffi.h`, size 2).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -319,7 +292,6 @@ pub struct CSiftTournKey {
     pub desc: bool,
     pub nulls_first: bool,
 }
-
 /// C-ABI mirror of `SiftTournSpec` (`src/agg/two/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -332,9 +304,7 @@ pub struct CSiftTournSpec {
     pub with_ties: bool,
     pub _pad1: [u8; 7],
 }
-
 pub use crate::win::plan_exports::CSiftTopNWinRow;
-
 /// C-ABI mirror of `SiftTournOps` (`src/agg/two/ffi.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -343,7 +313,6 @@ pub struct CSiftTournOps {
     pub frontier_next: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void)>,
     pub scan: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void)>,
 }
-
 /// C-ABI mirror of `SiftTournStats` (`src/agg/two/ffi.h`, size 144).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -369,7 +338,6 @@ pub struct CSiftTournStats {
     pub early_terminated: bool,
     _pad: [u8; 7],
 }
-
 /// C-ABI mirror of `SiftAggSkipStats` (`src/agg/two/ffi.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -378,9 +346,7 @@ pub struct CSiftAggSkipStats {
     pub parts: u64,
     pub granules: u64,
 }
-
 pub use crate::gpu::scan_api::CSiftAggTopNDevice;
-
 /// C-ABI mirror of `SiftAggTopNSpec` (`src/agg/two/ffi.h`, size 320).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -405,7 +371,6 @@ pub struct CSiftAggTopNSpec {
     pub desc: *mut c_void,
     pub serial_because: *const c_char,
 }
-
 /// C-ABI mirror of `SiftAggTopNSource` (`src/agg/two/ffi.h`, size 96).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -432,7 +397,6 @@ pub struct CSiftAggTopNSource {
     pub global_order: bool,
     pub _pad: [u8; 6],
 }
-
 /// C-ABI mirror of `SiftTopNWinBatch` (`src/agg/two/ffi.h`, size 2080).
 #[repr(C)]
 pub struct CSiftTopNWinBatch {
@@ -444,9 +408,7 @@ pub struct CSiftTopNWinBatch {
     pub eof: bool,
     _pad: [u8; 7],
 }
-
 pub use crate::gpu::scan_api::CSiftAggGpu;
-
 /// C-ABI mirror of `SiftAggSplitQuals` (`src/agg/ffi.h`, size 41632).
 #[repr(C)]
 pub struct CSiftAggSplitQuals {
@@ -455,7 +417,6 @@ pub struct CSiftAggSplitQuals {
     _pad: [u8; 7],
     pub text: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftAggPinCol` (`src/agg/par/ffi.h`, size 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -464,7 +425,6 @@ pub struct CSiftAggPinCol {
     pub plain_int: bool,
     _pad: [u8; 3],
 }
-
 /// C-ABI mirror of `SiftAggPinDesc` (`src/agg/par/ffi.h`, size 152).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -490,7 +450,6 @@ pub struct CSiftAggPinDesc {
     pub arg: *mut c_void,
     pub bulk: *mut CSiftAggGroup,
 }
-
 /// C-ABI mirror of `ParQual` (`src/agg/par/ffi.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -502,8 +461,6 @@ pub struct CParQual {
     pub ival: i64,
     pub text: [u8; 56],
 }
-
-/// C-ABI layout of `SiftWinFrameSpec` (size 12).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinFrameSpec {
@@ -513,7 +470,6 @@ pub struct CSiftWinFrameSpec {
     pub frame_start: i32,
     pub frame_end: i32,
 }
-
 /// C-ABI mirror of `SiftWinShapeFunc` (`src/agg/expr/pg.h`, size 12).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -524,7 +480,6 @@ pub struct CSiftWinShapeFunc {
     pub known: bool,
     pub _pad: [u8; 2],
 }
-
 /// C-ABI mirror of `SiftWinShape` (`src/agg/expr/pg.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -537,7 +492,6 @@ pub struct CSiftWinShape {
     pub topk: bool,
     pub _pad1: [u8; 5],
 }
-
 /// C-ABI mirror of `TwoArm` (`src/agg/two/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -548,11 +502,7 @@ pub struct CTwoArm {
     pub id: *mut c_void,
     pub path: *mut c_void,
 }
-
-pub use crate::two::abi::CTwoDim;
-
-pub use crate::two::abi::CTwoPlan;
-
+pub use crate::two::abi::{CTwoDim, CTwoPlan};
 /// C-ABI mirror of `SiftTextSlot` (`src/agg/gen/gen.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -562,9 +512,7 @@ pub struct CSiftTextSlot {
     pub v1: i64,
     pub pad: u64,
 }
-
 pub use crate::generic::eval::CAggGen;
-
 /// C-ABI mirror of `SiftParCfg` (`src/core/scan_types.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -574,5 +522,4 @@ pub struct CSiftParCfg {
     pub items: u32,
     pub ring_slots: u32,
 }
-
 pub use crate::abi::vec::CSiftRecBuf;

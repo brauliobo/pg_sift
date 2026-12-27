@@ -1,31 +1,22 @@
-//! Live C-ABI cutover for `src/table/f2/col_delta/compact.c`.
-
+use crate::common::{SIFT_H_ABORTED, err_from_buf};
 use crate::host::sift_col_delta_batch_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_base::host_result;
-use std::collections::{HashMap, HashSet, VecDeque};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::common::err_from_buf;
-
-use crate::common::SIFT_H_ABORTED;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_H_COMMITTED_OLD;
-
+use sift_pg_base::host_result;
+use std::collections::{HashMap, HashSet, VecDeque};
 const SIFT_CDC_DROP: c_int = 0;
 use crate::common::SIFT_CDC_FOLD;
 const SIFT_CDC_CARRY_REMAP: c_int = 2;
 const SIFT_CDC_CARRY_KEEP: c_int = 3;
-
 const FATE_GONE: u8 = 0;
 const FATE_STAYS: u8 = 1;
 const FATE_MOVES: u8 = 2;
 const FATE_MASK: u8 = 3;
 const FATE_SETTLED: u8 = 4;
 const FATE_FREEZE: u8 = 8;
-
 use crate::common::{
     SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_PAGE_ROOM, SIFT_COL_DELTA_RUN_OUT_BYTES,
 };
@@ -37,7 +28,6 @@ use sift_pg_base::abi::consts_shared::FROZEN_TRANSACTION_ID;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDENT_FLAG_SUBXID;
 const FIRST_COMMAND_ID: u32 = 0;
-
 /// C-ABI mirror of `SiftColDeltaEntryHdr` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -53,16 +43,13 @@ pub struct CSiftColDeltaEntryHdr {
     pub xmin: u32,
     pub cid: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftColDeltaEntryHdr>() == 32);
-
 impl CSiftColDeltaEntryHdr {
     #[inline]
     pub const fn tid(&self) -> u64 {
         ((self.tid_blk as u64) << 16) | (self.tid_off as u64)
     }
 }
-
 /// C-ABI mirror of `SiftColDeltaHorizon`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -70,7 +57,6 @@ pub struct CSiftColDeltaHorizon {
     pub ctx: *mut c_void,
     pub status: unsafe extern "C" fn(*mut c_void, u32, *mut u64) -> c_int,
 }
-
 /// C-ABI mirror of `SiftColDeltaCompactPlan`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -84,7 +70,6 @@ pub struct CSiftColDeltaCompactPlan {
     pub nrecords: c_int,
     pub stripped: u64,
 }
-
 /// C-ABI mirror of `SiftColDeltaPageSource`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -94,7 +79,6 @@ pub struct CSiftColDeltaPageSource {
     pub page: unsafe extern "C" fn(*mut c_void, c_int, *mut u32) -> *const c_char,
     pub skip: u32,
 }
-
 /// C-ABI mirror of `SiftColDeltaRemap`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -102,16 +86,12 @@ pub struct CSiftColDeltaRemap {
     pub ctx: *mut c_void,
     pub locate: unsafe extern "C" fn(*mut c_void, u64, *mut u64, *mut u32, *mut u16) -> bool,
 }
-
 /// C-ABI mirror of `SiftColDeltaBatch`.
 #[allow(unused_imports)]
 pub use crate::types::CSiftColDeltaBatch;
-
 /// C-ABI mirror of `SiftColDeltaChain`.
 #[allow(unused_imports)]
 pub use crate::types::CSiftColDeltaChain;
-
-/// Rust-owned state for `SiftColDeltaPass`.
 #[derive(Debug)]
 pub struct SiftColDeltaPassRs {
     gens: Vec<u64>,
@@ -120,8 +100,6 @@ pub struct SiftColDeltaPassRs {
     fold_limit: u32,
     blocked: HashMap<(u64, u64), u64>,
 }
-
-/// Rust-owned state for `SiftColDeltaCarry`.
 pub struct SiftColDeltaCarryRs {
     mm: HashMap<u64, (u64, u32, u16)>,
     page: CSiftColDeltaBatch,
@@ -130,7 +108,6 @@ pub struct SiftColDeltaCarryRs {
     emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
     emit_ctx: *mut c_void,
 }
-
 impl core::fmt::Debug for SiftColDeltaCarryRs {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SiftColDeltaCarryRs")
@@ -138,7 +115,6 @@ impl core::fmt::Debug for SiftColDeltaCarryRs {
             .finish()
     }
 }
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 struct SeenPatchKey {
     tid: u64,
@@ -147,13 +123,11 @@ struct SeenPatchKey {
     row_ordinal: u16,
     attnum: i16,
 }
-
 struct SeenPatchesRs {
     set: HashSet<SeenPatchKey>,
     fifo: VecDeque<SeenPatchKey>,
     cap: usize,
 }
-
 impl SeenPatchesRs {
     fn new(cap: usize) -> Self {
         Self {
@@ -162,7 +136,6 @@ impl SeenPatchesRs {
             cap,
         }
     }
-
     fn insert_was_seen(&mut self, key: SeenPatchKey) -> bool {
         if self.set.contains(&key) {
             return true;
@@ -177,25 +150,15 @@ impl SeenPatchesRs {
         false
     }
 }
-
-use crate::leaf::cd_disk::cdc_batch_add_try;
-use crate::leaf::cd_disk::cdc_decode_col_attnums;
-use crate::leaf::cd_disk::cdc_decode_move_tid;
-use crate::leaf::cd_disk::cdc_emit_try;
-use crate::leaf::cd_disk::cdc_fate_free;
-use crate::leaf::cd_disk::cdc_page_recs_begin_try;
-use crate::leaf::cd_disk::cdc_page_room;
-use crate::leaf::cd_disk::cdc_run_feed;
-use crate::leaf::cd_disk::cdc_run_free;
-use crate::leaf::cd_disk::cdc_run_new;
-use crate::leaf::cd_disk::cdc_seen_cap;
-use crate::leaf::cd_disk::cdc_want_add;
-
+use crate::leaf::cd_disk::{
+    cdc_batch_add_try, cdc_decode_col_attnums, cdc_decode_move_tid, cdc_emit_try, cdc_fate_free,
+    cdc_page_recs_begin_try, cdc_page_room, cdc_run_feed, cdc_run_free, cdc_run_new, cdc_seen_cap,
+    cdc_want_add,
+};
 #[inline]
 fn in_sorted(v: &[u64], x: u64) -> bool {
     v.binary_search(&x).is_ok()
 }
-
 #[inline]
 fn class_of(eligible: bool, st: c_int, rewritten: bool) -> c_int {
     if st == SIFT_H_ABORTED {
@@ -210,11 +173,6 @@ fn class_of(eligible: bool, st: c_int, rewritten: bool) -> c_int {
         SIFT_CDC_CARRY_REMAP
     }
 }
-
-/// Allocates a new `SiftColDeltaPass` handle.
-///
-/// # Safety
-/// `gens`, `live`, and `hz` must be valid pointers for their lengths.
 pub unsafe fn sift_col_delta_pass_begin(
     gens: *const u64,
     ngens: c_int,
@@ -223,7 +181,6 @@ pub unsafe fn sift_col_delta_pass_begin(
     hz: *const CSiftColDeltaHorizon,
     fold_limit: u32,
 ) -> *mut SiftColDeltaPassRs {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = if !gens.is_null() && ngens > 0 {
             core::slice::from_raw_parts(gens, ngens as usize).to_vec()
@@ -245,22 +202,11 @@ pub unsafe fn sift_col_delta_pass_begin(
         }))
     }
 }
-
-/// Frees a `SiftColDeltaPass` handle.
-///
-/// # Safety
-/// `p` must have been returned by `sift_col_delta_pass_begin`.
 pub unsafe fn sift_col_delta_pass_end(p: *mut SiftColDeltaPassRs) {
     if !p.is_null() {
-        // SAFETY: reclaims Box allocated in `sift_col_delta_pass_begin`.
         drop(unsafe { Box::from_raw(p) });
     }
 }
-
-/// Classifies one delta record `rec` at sequence `seq`.
-///
-/// # Safety
-/// `p`, `rec`, `settled`, and `fxid` must be valid pointers.
 pub unsafe fn sift_col_delta_pass_class(
     p: *mut SiftColDeltaPassRs,
     rec: *const u8,
@@ -268,7 +214,6 @@ pub unsafe fn sift_col_delta_pass_class(
     settled: &mut bool,
     fxid: &mut u64,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pass, h) = (
             &mut *p,
@@ -299,7 +244,6 @@ pub unsafe fn sift_col_delta_pass_class(
         cls
     }
 }
-
 #[inline]
 fn fate_of(fates: &[u8], seq: usize) -> u8 {
     let idx = seq / 2;
@@ -312,7 +256,6 @@ fn fate_of(fates: &[u8], seq: usize) -> u8 {
         (fates[idx] >> 4) & 0x0F
     }
 }
-
 #[inline]
 fn fate_set(fates: &mut Vec<u8>, seq: usize, fate: u8) {
     let idx = seq / 2;
@@ -325,7 +268,6 @@ fn fate_set(fates: &mut Vec<u8>, seq: usize, fate: u8) {
         fates[idx] = (fates[idx] & 0x0F) | ((fate & 0x0F) << 4);
     }
 }
-
 fn stream_records_impl(
     src: &CSiftColDeltaPageSource,
     gens: *const u64,
@@ -337,18 +279,15 @@ fn stream_records_impl(
     freeze: bool,
     plan: &mut CSiftColDeltaCompactPlan,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let pass = sift_col_delta_pass_begin(gens, ngens, live, nlive, hz, fold_limit);
         struct PassGuard(*mut SiftColDeltaPassRs);
         impl Drop for PassGuard {
             fn drop(&mut self) {
-                // SAFETY: frees `pass`.
                 unsafe { sift_col_delta_pass_end(self.0) };
             }
         }
         let _pg = PassGuard(pass);
-
         *plan = CSiftColDeltaCompactPlan {
             fate: ptr::null_mut(),
             want: ptr::null_mut(),
@@ -361,7 +300,6 @@ fn stream_records_impl(
         };
         let mut fates: Vec<u8> = Vec::new();
         let mut seq = 0u32;
-
         for i in 0..src.npages {
             sift_pg_base::pg::check_interrupts()?;
             let mut recs = ptr::null_mut();
@@ -402,18 +340,14 @@ fn stream_records_impl(
                 }
                 seq += 1;
             }
-
             crate::c::sift_host_free(recs);
             crate::c::sift_host_free(offs);
         }
         plan.nrecords = seq as c_int;
-
-        // Walk backward to drop overwritten settled patches and collect `want` TIDs
         let seen_cap = cdc_seen_cap() as usize;
         let mut seen = SeenPatchesRs::new(seen_cap);
         let mut end_seq = seq;
         let mut attnums = [0i16; 64];
-
         for i in (0..src.npages).rev() {
             sift_pg_base::pg::check_interrupts()?;
             let mut recs = ptr::null_mut();
@@ -457,20 +391,13 @@ fn stream_records_impl(
                     cdc_want_add(plan, h.tid());
                 }
             }
-
             crate::c::sift_host_free(recs);
             crate::c::sift_host_free(offs);
         }
-
         plan.fate = Box::into_raw(Box::new(fates)).cast::<c_void>();
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_col_delta_compact_stream`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_compact_stream(
     src: *const CSiftColDeltaPageSource,
@@ -483,20 +410,13 @@ pub unsafe fn sift_rs_col_delta_compact_stream(
     freeze: bool,
     plan: *mut CSiftColDeltaCompactPlan,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         stream_records_impl(
             &*src, gens, ngens, live, nlive, hz, fold_limit, freeze, &mut *plan,
         )
     }
 }
-
-/// Frees a `SiftColDeltaCompactPlan`.
-///
-/// # Safety
-/// `plan` must be a valid pointer.
 pub unsafe fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPlan) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if plan.is_null() {
             return;
@@ -510,16 +430,10 @@ pub unsafe fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPl
         ptr::write_bytes(plan, 0, 1);
     }
 }
-
-/// Allocates a new `SiftColDeltaCarry`.
-///
-/// # Safety
-/// `emit` must be a valid C callback.
 pub unsafe fn sift_col_delta_carry_begin(
     emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
     emit_ctx: *mut c_void,
 ) -> *mut SiftColDeltaCarryRs {
-    // SAFETY: allocates run encoder struct in C.
     let run_opaque = unsafe { cdc_run_new() };
     Box::into_raw(Box::new(SiftColDeltaCarryRs {
         mm: HashMap::new(),
@@ -530,34 +444,24 @@ pub unsafe fn sift_col_delta_carry_begin(
         emit_ctx,
     }))
 }
-
-/// Frees a `SiftColDeltaCarry`.
-///
-/// # Safety
-/// `c` must have been returned by `sift_col_delta_carry_begin`.
 pub unsafe fn sift_col_delta_carry_free(c: *mut SiftColDeltaCarryRs) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() {
             return;
         }
         let mut b = Box::from_raw(c);
-
         sift_col_delta_batch_free((&raw mut b.page));
         cdc_run_free(b.run_opaque);
     }
 }
-
 fn carry_put(
     c: &mut SiftColDeltaCarryRs,
     next: u64,
     recs: &[u8],
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let room = cdc_page_room();
-        let _ = SIFT_COL_DELTA_PAGE_ROOM;
-        let mut off = 0usize;
+        let (_, mut off) = (SIFT_COL_DELTA_PAGE_ROOM, 0usize);
         while off < recs.len() {
             let h = ptr::read_unaligned(recs.as_ptr().add(off).cast::<CSiftColDeltaEntryHdr>());
             if c.page.nentries > 0 && c.page.nbytes + u32::from(h.rec_bytes) > room {
@@ -570,11 +474,6 @@ fn carry_put(
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_col_delta_carry_feed`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_carry_feed(
     c_ptr: *mut SiftColDeltaCarryRs,
     plan_ptr: *const CSiftColDeltaCompactPlan,
@@ -582,7 +481,6 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
     next: u64,
     remap: *const CSiftColDeltaRemap,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (c, plan, src) = (&mut *c_ptr, &*plan_ptr, &*src_ptr);
         let fates: &[u8] = if plan.fate.is_null() {
@@ -594,7 +492,6 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
         let mut seq = 0usize;
         let mut buf = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
         let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
-
         for i in 0..src.npages {
             sift_pg_base::pg::check_interrupts()?;
             let mut recs = ptr::null_mut();
@@ -616,7 +513,6 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
                     h.xmin = FROZEN_TRANSACTION_ID;
                     h.cid = FIRST_COMMAND_ID;
                     h.flags &= !SIFT_CDENT_FLAG_SUBXID;
-
                     ptr::write_unaligned(buf.as_mut_ptr().cast::<CSiftColDeltaEntryHdr>(), h);
                 }
                 if (f & FATE_MASK) == FATE_MOVES {
@@ -645,28 +541,20 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
                     if new_tid != 0 {
                         c.mm.insert(new_tid, (h.part_gen, h.granule_id, h.row_ordinal));
                     }
-
                     ptr::write_unaligned(buf.as_mut_ptr().cast::<CSiftColDeltaEntryHdr>(), h);
                 }
                 let produced = cdc_run_feed(c.run_opaque, buf.as_ptr(), out.as_mut_ptr()) as usize;
                 carry_put(c, next, &out[..produced])?;
             }
-
             crate::c::sift_host_free(recs);
             crate::c::sift_host_free(offs);
         }
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_col_delta_carry_end`.
-///
-/// # Safety
-/// `c_ptr` must have been returned by `sift_col_delta_carry_begin`.
 pub unsafe fn sift_rs_col_delta_carry_end(
     c_ptr: *mut SiftColDeltaCarryRs,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &mut *c_ptr;
         let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];

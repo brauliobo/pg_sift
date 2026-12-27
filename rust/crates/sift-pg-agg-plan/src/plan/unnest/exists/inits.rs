@@ -1,5 +1,3 @@
-//! Submodule split from `exists_lookup.rs`.
-
 use crate::plan::abi::unnest::{
     ANY_SUBLINK, ARRAY_SUBLINK, CMD_SELECT, CSiftAggKey, EXISTS_SUBLINK, F_JSONB_ARRAY_ELEMENTS,
     JOIN_LEFT, PARAM_EXEC, PARAM_EXTERN, PARAM_SUBLINK, PVC_RECURSE_PLACEHOLDERS,
@@ -30,7 +28,6 @@ use sift_abi::pg::INT8OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
-
 fn rewrite_in_sublink(
     sub: *mut c_void,
     sl_ptr: *mut c_void,
@@ -99,7 +96,6 @@ fn rewrite_in_sublink(
     }
     make_array_saop(e_var, opno, op.u32s[3], pg_copy(sl.ptrs[1])?, sl.i32s[1])
 }
-
 fn try_rewrite_in(sub: *mut c_void) -> Result<bool, SiftError> {
     let qn = node_inspect(sub)?;
     let jt = node_inspect(qn.ptrs[0])?;
@@ -116,8 +112,7 @@ fn try_rewrite_in(sub: *mut c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let quals = make_ands_implicit(jt.ptrs[1])?;
-    let mut out = ptr::null_mut();
-    let mut changed = false;
+    let (mut out, mut changed) = (ptr::null_mut(), false);
     for i in 0..list_len(quals)? {
         let c = list_nth(quals, i)?;
         let saop = if node_inspect(c)?.tag == TAG_SUBLINK {
@@ -143,41 +138,39 @@ fn try_rewrite_in(sub: *mut c_void) -> Result<bool, SiftError> {
     }
     Ok(changed)
 }
-
 unsafe extern "C" fn lookup_probe_qual_cb(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut c_void, SiftError> {
-        if n.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let ni = node_inspect(n)?;
-        if ni.tag == TAG_VAR {
-            let v = pg_copy(n)?;
-            // SAFETY: `ctx` points to stack `u32` lookup index.
-            let lookup = unsafe { *ctx.cast::<u32>() };
-            let mut mr = requests::EditNode::default();
-            mr.i32s[0] = 1;
-            if ni.i32s[2] == 0 && ni.i32s[0] as u32 == lookup {
-                mr.u32s[1] = 1 | 2;
-                mr.i32s[1] = 1;
-                mr.i32s[2] = 1;
-            } else {
-                mr.i32s[3] = 1;
+    unsafe {
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            if n.is_null() {
+                return Ok(ptr::null_mut());
             }
-            mr.arg0 = v;
-            mr.execute(36)?;
-            return Ok(v);
-        }
-        mutator_recurse(n, lookup_probe_qual_cb as *mut c_void, ctx)
-    })();
-    // SAFETY: `st` and `err` are valid C callback error slots.
-    unsafe { cb_finish(res, n, st, err) }
+            let ni = node_inspect(n)?;
+            if ni.tag == TAG_VAR {
+                let v = pg_copy(n)?;
+                let lookup = *ctx.cast::<u32>();
+                let mut mr = requests::EditNode::default();
+                mr.i32s[0] = 1;
+                if ni.i32s[2] == 0 && ni.i32s[0] as u32 == lookup {
+                    mr.u32s[1] = 1 | 2;
+                    mr.i32s[1] = 1;
+                    mr.i32s[2] = 1;
+                } else {
+                    mr.i32s[3] = 1;
+                }
+                mr.arg0 = v;
+                mr.execute(36)?;
+                return Ok(v);
+            }
+            mutator_recurse(n, lookup_probe_qual_cb as *mut c_void, ctx)
+        })();
+        cb_finish(res, n, st, err)
+    }
 }
-
 fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
     let qn = node_inspect(q)?;
     let jt = node_inspect(qn.ptrs[0])?;
@@ -251,7 +244,6 @@ fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
         let Some(kv) = key_opt else {
             return Ok(false);
         };
-        // Strip RelabelType on key_ptr if needed so `key_ptr` matches Var
         let kn_raw = node_inspect(key_ptr)?;
         let key_var_ptr = if kn_raw.tag == TAG_RELABELTYPE {
             kn_raw.ptrs[0]
@@ -332,7 +324,6 @@ fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
     }
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `lookup_probe_qual_cb` uses `SIFT_HOST_TRY` leaves.
     let probe_q =
         unsafe { lookup_probe_qual_cb(join.ptrs[2], (&raw mut lookup).cast(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
@@ -364,7 +355,6 @@ fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
     jqr.execute(36)?;
     Ok(true)
 }
-
 fn rewrite_exists_sublink(sub: *mut c_void) -> Result<bool, SiftError> {
     let qn = node_inspect(sub)?;
     let fl = qn.u32s[0];
@@ -389,7 +379,6 @@ fn rewrite_exists_sublink(sub: *mut c_void) -> Result<bool, SiftError> {
     }
     try_rewrite_in(sub)
 }
-
 fn rewrite_walk(n: *mut c_void, changed: &mut bool) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
@@ -416,7 +405,6 @@ fn rewrite_walk(n: *mut c_void, changed: &mut bool) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 fn rewrite_query(q: *mut c_void, changed: &mut bool) -> Result<(), SiftError> {
     if q.is_null() {
         return Ok(());
@@ -442,11 +430,6 @@ fn rewrite_query(q: *mut c_void, changed: &mut bool) -> Result<(), SiftError> {
     rewrite_walk(qn.ptrs[3], changed)?;
     Ok(())
 }
-
-/// Exported C-ABI replacement for `sift_agg_exists_lookup_rewrite`.
-///
-/// # Safety
-/// `q` must be a valid PG `Query` or null.
 pub unsafe extern "C" fn sift_agg_exists_lookup_rewrite(q: *mut c_void) -> bool {
     pg_call_ret(false, || {
         if q.is_null() {
@@ -461,7 +444,6 @@ pub unsafe extern "C" fn sift_agg_exists_lookup_rewrite(q: *mut c_void) -> bool 
         Ok(changed)
     })
 }
-
 pub fn exists_has_subplan_param_inner(
     n: *const c_void,
     sp: *const c_void,
@@ -486,11 +468,6 @@ pub fn exists_has_subplan_param_inner(
     }
     walk(n, par_param)
 }
-
-/// Exported C-ABI replacement for `sift_agg_exists_has_subplan_param`.
-///
-/// # Safety
-/// `n` and `sp` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_has_subplan_param(
     n: *const c_void,
@@ -498,7 +475,6 @@ pub unsafe extern "C" fn sift_agg_exists_has_subplan_param(
 ) -> bool {
     pg_call_ret(false, || exists_has_subplan_param_inner(n, sp))
 }
-
 fn outer_exec_param(root: *mut sift_abi::HostPlannerInfo, paramid: i32) -> Result<bool, SiftError> {
     let mut pr = requests::PlannerInfo::default();
     pr.arg0 = root.cast();
@@ -516,7 +492,6 @@ fn outer_exec_param(root: *mut sift_abi::HostPlannerInfo, paramid: i32) -> Resul
     }
     Ok(false)
 }
-
 fn append_init_unique(inits: &mut *mut c_void, isp: *mut c_void) -> Result<(), SiftError> {
     let pid = node_inspect(isp)?.i32s[2];
     for i in 0..list_len(*inits)? {
@@ -527,7 +502,6 @@ fn append_init_unique(inits: &mut *mut c_void, isp: *mut c_void) -> Result<(), S
     *inits = lappend(*inits, isp)?;
     Ok(())
 }
-
 fn adopt_initplan_ok(
     root: *mut sift_abi::HostPlannerInfo,
     pr: *mut c_void,
@@ -551,7 +525,6 @@ fn adopt_initplan_ok(
         && !safety_flag(12, parse, ptr::null(), 0)?
         && !query_has_tablesample(parse, isp_sub, subroots)?)
 }
-
 pub unsafe fn exists_collect_inits_inner(
     p: *const c_void,
     sub: *const c_void,
@@ -560,7 +533,6 @@ pub unsafe fn exists_collect_inits_inner(
     inits: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p.cast_mut())?;
-    // SAFETY: `pv.root` is valid.
     let root = unsafe { *pv.root };
     let par_param = node_inspect(sp)?.ptrs[1];
     fn walk(
@@ -611,7 +583,6 @@ pub unsafe fn exists_collect_inits_inner(
     }
     walk(clause, root, sub.cast_mut(), par_param, inits)
 }
-
 pub fn exists_inits_cost_inner(
     root: *const sift_abi::HostPlannerInfo,
     inits: *const c_void,
@@ -630,11 +601,6 @@ pub fn exists_inits_cost_inner(
     }
     Ok(cost)
 }
-
-/// Exported C-ABI replacement for `sift_agg_exists_adopt_inits`.
-///
-/// # Safety
-/// `root` and `ext` must be valid.
 pub unsafe extern "C" fn sift_agg_exists_adopt_inits(
     root: *mut sift_abi::HostPlannerInfo,
     ext: *mut CSiftAggExt,
@@ -643,7 +609,6 @@ pub unsafe extern "C" fn sift_agg_exists_adopt_inits(
         if ext.is_null() {
             return Ok(());
         }
-        // SAFETY: `ext` is valid.
         unsafe {
             if !(*ext).test_inits.is_null() {
                 let mut pr = requests::PlannerInfo::default();

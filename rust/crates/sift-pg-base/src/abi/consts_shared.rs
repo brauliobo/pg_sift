@@ -1,12 +1,6 @@
-//! Shared cross-domain PostgreSQL and Sift C-ABI constants.
-//!
-//! Re-exported from `crate::abi::consts`.
-
 #![allow(dead_code)]
-
 #[allow(unused_imports)]
 use core::ffi::c_char;
-
 pub const AGG_REFUSE_AGGREGATE: u32 = 4;
 pub const AGG_REFUSE_GROUP_MEMORY: u32 = 25;
 pub const AGG_REFUSE_KEY: u32 = 5;
@@ -30,7 +24,6 @@ pub const TAG_NULLTEST_WORD: u64 = 7;
 pub const TAG_OPEXPR_WORD: u64 = 4;
 pub const TAG_PARAM_WORD: u64 = 3;
 pub const TAG_VAR_WORD: u64 = 1;
-
 pub const ACCESS_SHARE: i64 = 1;
 pub const ACL_MAINTAIN: u64 = 0x4000;
 pub const AGGGEN_INIT: i64 = 1;
@@ -312,17 +305,10 @@ pub const TM_BEING_MODIFIED: i32 = 5;
 pub const TM_OK: i32 = 0;
 pub const TM_SELF_MODIFIED: i32 = 2;
 pub const TM_UPDATED: i32 = 3;
-
 pub const SIFT_API_BM25: u32 = 0;
-
 pub const SIFT_SHRINK_OPEN: u16 = 0;
-
 pub const SIFT_COL_FORMAT_MAX_READ: i32 = 55;
-
 pub const SIFT_COL_FORMAT_MIN_READ: i32 = 3;
-
 pub const ST_NCOLS: usize = 47;
-
 pub const ERRCODE_UNDEFINED_COLUMN: i32 = 0x0407_0382;
-
 pub const ERRCODE_UNDEFINED_OBJECT: i32 = super::consts::pg_sqlstate(b"42704") as i32;

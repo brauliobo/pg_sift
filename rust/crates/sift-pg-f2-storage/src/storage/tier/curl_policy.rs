@@ -1,19 +1,13 @@
-//! Thin C-ABI shims bridging `src/col/f2/tier/{curl.c, policy.c}` to
-//! `#![forbid(unsafe_code)]` `sift-f2-tier::{curl_state, fc_shm}`.
-
+use crate::f2::storage::tier::core::{SIFT_TIER_E_IO, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
+use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::curl_state::{
     CurlMultiState, SC_ABORTED_BY_CALLBACK, SC_OK, curl_is_transient_error,
 };
 use sift_f2_tier::fc_shm::curl_is_transient_status;
-
-use crate::f2::storage::tier::core::{SIFT_TIER_E_IO, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
-use crate::guard::opt_slice;
-
 /// C-ABI mirror of `SiftCurlReq` (`src/col/f2/tier/ffi.h`, 200 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -41,9 +35,7 @@ pub struct CSiftCurlReq {
     pub cr_total: u64,
     pub etag: [c_char; 64],
 }
-
 const _: () = assert!(size_of::<CSiftCurlReq>() == 200);
-
 /// C-ABI mirror of `Xfer` (`src/col/f2/tier/curl.c`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -57,9 +49,7 @@ pub struct CCurlXferData {
     pub overflow: bool,
     pub _pad: [u8; 7],
 }
-
 const _: () = assert!(size_of::<CCurlXferData>() == 56);
-
 /// C-ABI mirror of `CurlMessage` (`src/col/f2/tier/curl.c`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -70,9 +60,7 @@ struct CCurlMessage {
     result: c_int,
     _pad2: u32,
 }
-
 const _: () = assert!(size_of::<CCurlMessage>() == 24);
-
 /// C-ABI mirror of `SiftCurl` vtable + handles (`src/col/f2/tier/curl.c`).
 #[repr(C)]
 #[derive(Debug)]
@@ -100,35 +88,25 @@ pub struct CSiftCurl {
     pub multi_info: unsafe extern "C" fn(*mut c_void, *mut c_int) -> *const c_void,
     pub slist_free_all: unsafe extern "C" fn(*mut c_void),
 }
-
 pub(crate) use crate::f2::storage::tier::curl_cb::{
     curl_response_code, curl_set_options, sift_curl_c_free_err, sift_curl_c_interrupt_pending,
     sift_curl_c_rethrow,
 };
-
 use crate::host::sift_wait;
-
 unsafe extern "C" {
     #[allow(clashing_extern_declarations)]
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 use crate::abi::externs::{dlclose, dlopen};
-
 #[inline]
 pub(crate) fn sift_curl_c_wait_nap(ms: c_long) {
     unsafe { sift_wait(0, ms) }
 }
-
-/// Opens libcurl via `dlopen` and initializes `CSiftCurl` (replaces C `sift_curl_open`).
-///
-/// # Safety
-/// `out` and `err` must be valid pointers.
 pub(crate) unsafe fn sift_curl_open(
     soname: *const c_char,
     out: *mut *mut c_void,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         use crate::f2::storage::tier::core::SIFT_TIER_E_NO_CURL;
         const DEFAULT_LIB: &CStr = if cfg!(target_os = "macos") {
@@ -141,7 +119,6 @@ pub(crate) unsafe fn sift_curl_open(
         } else {
             0x2
         };
-
         let name_p = if soname.is_null() {
             DEFAULT_LIB.as_ptr()
         } else {
@@ -192,7 +169,6 @@ pub(crate) unsafe fn sift_curl_open(
             if p.is_null() {
                 dlclose(lib);
                 crate::c::sift_host_free(c);
-
                 return write_tier_err(
                     err,
                     SIFT_TIER_E_NO_CURL,
@@ -239,11 +215,6 @@ pub(crate) unsafe fn sift_curl_open(
         SIFT_TIER_OK
     }
 }
-
-/// Closes `CSiftCurl`, releasing libcurl handles and `dlclose`ing the library.
-///
-/// # Safety
-/// `c` must be a valid `CSiftCurl` opened by `sift_curl_open`.
 pub(crate) unsafe fn sift_curl_close(c: *mut c_void) {
     if c.is_null() {
         return;
@@ -263,30 +234,27 @@ pub(crate) unsafe fn sift_curl_close(c: *mut c_void) {
         crate::c::sift_host_free(c);
     }
 }
-
 fn req_reset_reply(r: &mut CSiftCurlReq) {
-    r.status = 0;
-    r.received = 0;
-    r.grow_len = 0;
-    if !r.grow.is_null() {
-        // SAFETY: `r.grow` points to caller's `char *` slot.
-        let p = unsafe { *r.grow };
-        if !p.is_null() {
-            // SAFETY: `*r.grow` holds at least 1 writable byte.
-            unsafe { p.write(0) };
+    unsafe {
+        r.status = 0;
+        r.received = 0;
+        r.grow_len = 0;
+        if !r.grow.is_null() {
+            let p = *r.grow;
+            if !p.is_null() {
+                p.write(0);
+            }
         }
+        r.content_length = u64::MAX;
+        r.has_content_range = false;
+        r.bad_content_range = false;
+        r.cr_start = 0;
+        r.cr_end = 0;
+        r.cr_total = u64::MAX;
+        r.etag[0] = 0;
     }
-    r.content_length = u64::MAX;
-    r.has_content_range = false;
-    r.bad_content_range = false;
-    r.cr_start = 0;
-    r.cr_end = 0;
-    r.cr_total = u64::MAX;
-    r.etag[0] = 0;
 }
-
 fn push_headers(c: &CSiftCurl, r: &CSiftCurlReq) -> Result<*mut c_void, *mut c_void> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut list: *mut c_void = ptr::null_mut();
         let hdrs = opt_slice(r.headers, r.nheaders.max(0) as usize);
@@ -307,33 +275,29 @@ fn push_headers(c: &CSiftCurl, r: &CSiftCurlReq) -> Result<*mut c_void, *mut c_v
         Ok(list)
     }
 }
-
 fn easy_acquire(c: &CSiftCurl, st: &mut CurlMultiState) -> *mut c_void {
-    if let Some(h) = st.pop_pooled_easy() {
-        let p = h as *mut c_void;
-        // SAFETY: calls loaded libcurl `curl_easy_reset`.
-        unsafe { (c.easy_reset)(p) };
-        return p;
+    unsafe {
+        if let Some(h) = st.pop_pooled_easy() {
+            let p = h as *mut c_void;
+            (c.easy_reset)(p);
+            return p;
+        }
+        (c.easy_init)()
     }
-    // SAFETY: calls loaded libcurl `curl_easy_init`.
-    unsafe { (c.easy_init)() }
 }
-
 unsafe fn easy_release(c: &CSiftCurl, st: &mut CurlMultiState, h: *mut c_void, reuse: bool) {
-    if h.is_null() {
-        return;
-    }
-    if st.release_easy(h as usize, reuse) {
-        // SAFETY: calls loaded libcurl `curl_easy_reset`.
-        unsafe { (c.easy_reset)(h) };
-    } else {
-        // SAFETY: calls loaded libcurl `curl_easy_cleanup`.
-        unsafe { (c.easy_cleanup)(h) };
+    unsafe {
+        if h.is_null() {
+            return;
+        }
+        if st.release_easy(h as usize, reuse) {
+            (c.easy_reset)(h);
+        } else {
+            (c.easy_cleanup)(h);
+        }
     }
 }
-
 unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlMultiState) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cr = &*c;
         let mut left: c_int = 0;
@@ -363,18 +327,13 @@ unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlMultiState) {
         }
     }
 }
-
 unsafe fn curl_st<'a>(c: *mut CSiftCurl) -> &'a mut CurlMultiState {
-    // SAFETY: `c.rs` is an owned `Box<CurlMultiState>`.
     unsafe { &mut *(*c).rs.cast::<CurlMultiState>() }
 }
-
-/// Cancels all active transfers, cleans up pooled easy handles, and drops `CurlMultiState`.
 unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
     if c.is_null() {
         return;
     }
-    // SAFETY: `c` is valid; `c.rs` is null or a `Box<CurlMultiState>`.
     unsafe {
         let raw = (*c).rs;
         if raw.is_null() {
@@ -405,11 +364,6 @@ unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
         }
     }
 }
-
-/// Submits one async transfer onto `SiftCurl`'s persistent `CURLM` (`sift_curl_multi_submit`).
-///
-/// # Safety
-/// All pointers must be valid per `sift_curl_multi_submit` contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_multi_submit(
     c: *mut CSiftCurl,
@@ -420,11 +374,9 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         out.write(ptr::null_mut());
         req_reset_reply(&mut *r);
-
         let (cr, st, req) = (&*c, curl_st(c), &mut *r);
         let easy = easy_acquire(cr, st);
         if easy.is_null() {
@@ -491,18 +443,11 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
             easy as usize,
             hdrs as usize,
         );
-
         out.write(id as usize as *mut c_void);
         rc_out.write(SIFT_TIER_OK);
-
         Ok(())
     }
 }
-
-/// Advances the persistent `CURLM` handle (`sift_curl_multi_step`).
-///
-/// # Safety
-/// `c`, `tier_err`, and `rc_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_multi_step(
     c: *mut CSiftCurl,
@@ -513,7 +458,6 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let (cr, st) = (&*c, curl_st(c));
@@ -521,7 +465,6 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
             let (owner_done, any_active) = st.step_scan(owner as usize);
             let mut crc: c_int = 0;
             let mut running: c_int = 0;
-
             if wait_ms > 0 && !owner_done && any_active && !sift_curl_c_interrupt_pending() {
                 crc = (cr.multi_poll)(
                     cr.multi,
@@ -535,9 +478,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
                 crc = (cr.multi_perform)(cr.multi, &mut running);
             }
             drain_multi_info(c, st);
-
             let inflight = st.count_owner_inflight(owner as usize) as c_int;
-
             if !owner_inflight.is_null() {
                 owner_inflight.write(inflight);
             }
@@ -551,18 +492,11 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
             } else {
                 rc_out.write(SIFT_TIER_OK);
             }
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Pops one completed transfer for `owner` (`sift_curl_multi_pop`).
-/// Returns any held `ErrorData *` in `held_out` so C rethrows outside Rust frames.
-///
-/// # Safety
-/// All out pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_multi_pop(
     c: *mut CSiftCurl,
@@ -574,11 +508,9 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
     found_out: *mut bool,
     tier_err: *mut SiftTierErrC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         held_out.write(ptr::null_mut());
         found_out.write(false);
-
         let (cr, st) = (&*c, curl_st(c));
         drain_multi_info(c, st);
         let Some(xf) = st.pop_done(owner as usize) else {
@@ -588,7 +520,6 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
         if !bx.held.is_null() {
             held_out.write(bx.held);
             found_out.write(true);
-
             return Ok(());
         }
         let tst = if xf.result == SC_OK {
@@ -606,41 +537,31 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
                     CStr::from_ptr(sp).to_string_lossy().into_owned()
                 }
             };
-
             write_tier_err(
                 tier_err,
                 SIFT_TIER_E_IO,
                 &format!("the transfer failed: {reason}"),
             )
         };
-
         req_out.write(bx.r);
         ud_out.write(xf.ud as *mut c_void);
         status_out.write(tst);
         found_out.write(true);
-
         Ok(())
     }
 }
-
-/// Cancels an active or completed transfer handle (`sift_curl_multi_cancel`).
-///
-/// # Safety
-/// `c` must be valid; `target` is null or an opaque transfer ID from `submit`.
 pub(crate) unsafe fn sift_rs_curl_multi_cancel(
     c: *mut CSiftCurl,
     target: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    if c.is_null() || target.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `c` and `c.rs` are valid.
-    let (cr, st) = unsafe { (&*c, curl_st(c)) };
-    let Some(xf) = st.remove_by_id(target as usize as u64) else {
-        return Ok(());
-    };
-    // SAFETY: cleans up curl easy handle, headers, and xfer data.
     unsafe {
+        if c.is_null() || target.is_null() {
+            return Ok(());
+        }
+        let (cr, st) = (&*c, curl_st(c));
+        let Some(xf) = st.remove_by_id(target as usize as u64) else {
+            return Ok(());
+        };
         if xf.added && xf.easy != 0 {
             (cr.multi_remove)(cr.multi, xf.easy as *mut c_void);
         }
@@ -654,10 +575,9 @@ pub(crate) unsafe fn sift_rs_curl_multi_cancel(
                 sift_curl_c_free_err(bx.held);
             }
         }
+        Ok(())
     }
-    Ok(())
 }
-
 unsafe fn drain_completed_xfers(
     c: *mut CSiftCurl,
     owner: *mut c_void,
@@ -666,11 +586,9 @@ unsafe fn drain_completed_xfers(
     eb: &mut SiftErrBuf,
 ) {
     loop {
-        let mut done_req = ptr::null_mut();
-        let mut ud = ptr::null_mut();
+        let (mut done_req, mut ud) = (ptr::null_mut(), ptr::null_mut());
         let mut item_st: c_int = SIFT_TIER_OK;
         let mut found = false;
-        // SAFETY: delegates to `sift_rs_curl_multi_pop`.
         unsafe {
             let _ = crate::guard::run_ffi(eb, || {
                 sift_rs_curl_multi_pop(
@@ -694,11 +612,6 @@ unsafe fn drain_completed_xfers(
         }
     }
 }
-
-/// Runs a synchronous batch of transfers over the persistent `CURLM` (`sift_curl_perform_batch`).
-///
-/// # Safety
-/// `c` and `requests[0..n)` must be valid; out pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_perform_batch(
     c: *mut CSiftCurl,
@@ -708,11 +621,9 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
     held_out: *mut *mut c_void,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         held_out.write(ptr::null_mut());
         rc_out.write(SIFT_TIER_OK);
-
         let count = n.max(0) as usize;
         let owner = requests.cast::<c_void>();
         let mut xfers: Vec<*mut c_void> = vec![ptr::null_mut(); count];
@@ -764,18 +675,11 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
                 }
             }
         }
-
         held_out.write(held);
         rc_out.write(st);
-
         Ok(())
     }
 }
-
-/// Runs one synchronous libcurl attempt (`perform_once` in `curl.c`).
-///
-/// # Safety
-/// All pointers must be valid per contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_curl_perform_once(
     c: *mut CSiftCurl,
@@ -787,17 +691,14 @@ pub(crate) unsafe fn sift_rs_curl_perform_once(
     held_out: *mut *mut c_void,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cr, req) = (&*c, &mut *r);
         req_reset_reply(req);
-
         (cr.easy_reset)(cr.easy);
         again_out.write(false);
         retry_after_out.write(0);
         aborted_out.write(false);
         held_out.write(ptr::null_mut());
-
         let hdrs = match push_headers(cr, req) {
             Ok(h) => h,
             Err(partial) => {
@@ -842,7 +743,6 @@ pub(crate) unsafe fn sift_rs_curl_perform_once(
         req.status = status;
         let again =
             (crc == SC_OK && curl_is_transient_status(status)) || curl_is_transient_error(crc);
-
         retry_after_out.write(x.retry_after_s);
         again_out.write(again);
         if !x.held.is_null() {
@@ -876,7 +776,6 @@ pub(crate) unsafe fn sift_rs_curl_perform_once(
             return Ok(());
         }
         rc_out.write(SIFT_TIER_OK);
-
         Ok(())
     }
 }

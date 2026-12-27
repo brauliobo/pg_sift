@@ -1,38 +1,27 @@
-//! Core `s1_ast` leaf ops (`1..=26`, `100..=106`) over `ap_host`.
-
-use crate::plan::host::inlines::{copy_string, new_node, pack, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{op_d, p2u, u2p};
+use crate::hooks::sift_agg_osa_eligible;
+use crate::ile::safety_pred::{initplan_ok, lut_subplan_ok};
+use crate::plan::cte::exports::sift_agg_plan_read_column;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
     SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
-use crate::plan::s1::host::S1Io;
-
-use crate::hooks::sift_agg_osa_eligible;
-use crate::ile::safety_pred::initplan_ok;
-use crate::ile::safety_pred::lut_subplan_ok;
-use crate::plan::cte::exports::sift_agg_plan_read_column;
-use crate::plan::node::datum::sift_agg_key_generic;
-use crate::plan::node::datum::sift_agg_result_vec_type;
+use crate::plan::host::inlines::{copy_string, new_node, pack, read_fields};
+use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::node::datum::{sift_agg_key_generic, sift_agg_result_vec_type};
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::sift_agg_float_factor_sum;
 use crate::plan::rewrites::offset_sums::sift_agg_collapse_offset_sums;
+use crate::plan::s1::host::S1Io;
 use crate::plan::tail::rows_out::sift_agg_placeholder_strip_strict;
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
 unsafe extern "C" {
     fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
     fn psprintf(fmt: *const core::ffi::c_char, ...) -> *mut c_void;
 }
-
 fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
     let k = io.i[0];
     let [a0, a1, a2, a3, a4, _] = io.a;
@@ -159,7 +148,6 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
         _ => Ok(p2u(pg::make_func(a0, a1, u2p(a2), a3, a4, io.i[1])?)),
     }
 }
-
 pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;
     let [i0, i1, _, _] = io.i;
@@ -180,7 +168,6 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             let len = ap.len as u32;
             let dst = pg::context_alloc(u2p(a1), u64::from(len.max(1)))?;
             if len > 0 {
-                // SAFETY: `ap.data` holds `len` bytes of detoasted varlena data; `dst` is freshly allocated.
                 unsafe {
                     ptr::copy_nonoverlapping(ap.data.cast::<u8>(), dst.cast::<u8>(), len as usize)
                 };
@@ -435,7 +422,6 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         25 => {
             if i0 == 1 {
                 let dep = invoke::call!(sift_agg_deparse_planning, ptr_ptr_ptr_bool, a0, a1, 1)?;
-                // Format "%s: %s" in Rust and pstrdup via mem_op(4)
                 let s1 = if dep == 0 {
                     ""
                 } else {

@@ -1,14 +1,7 @@
-//! C-ABI FFI exports for Vulkan GPU cost model (`src/agg/ext.h`) and
-//! Format 2 dead-row bitmask counting (`src/col/f2/gpu/dead.h`), replacing
-//! `src/agg/gpu/cost.c` and `src/col/f2/gpu/dead.c` and backed by `sift-gpu`.
-
 use core::ffi::c_int;
 use core::slice;
-
 use sift_gpu::{DeadRowMask, GpuCostInput, VkFinish, VkMode, gpu_cost_cpu_ms, gpu_cost_gpu_ms};
-
 const DV_MASK_WORDS: usize = 128;
-
 /// C-ABI mirror of `SiftGpuCostIn` in `src/agg/ext.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -31,7 +24,6 @@ pub struct CSiftGpuCostIn {
     pub njobs: c_int,
     pub parallel_workers: c_int,
 }
-
 #[inline]
 const fn vk_mode_from_c(mode: u32) -> VkMode {
     match mode {
@@ -41,7 +33,6 @@ const fn vk_mode_from_c(mode: u32) -> VkMode {
         _ => VkMode::TopN,
     }
 }
-
 #[inline]
 const fn vk_finish_from_c(finish: u32) -> VkFinish {
     match finish {
@@ -51,7 +42,6 @@ const fn vk_finish_from_c(finish: u32) -> VkFinish {
         _ => VkFinish::TopK,
     }
 }
-
 #[inline]
 fn to_rust_cost_input(c: &CSiftGpuCostIn) -> GpuCostInput {
     GpuCostInput {
@@ -74,44 +64,26 @@ fn to_rust_cost_input(c: &CSiftGpuCostIn) -> GpuCostInput {
         parallel_workers: c.parallel_workers.max(0) as u32,
     }
 }
-
-/// Estimated CPU scan wall time in milliseconds (`sift_gpu_cost_cpu_ms`).
-///
-/// # Safety
-/// `input` must be a valid readable pointer to `CSiftGpuCostIn`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_cost_cpu_ms(input: *const CSiftGpuCostIn) -> f64 {
     if input.is_null() {
         return 0.0;
     }
-    // SAFETY: caller guarantees `input` points to a valid `CSiftGpuCostIn`.
     let rs = to_rust_cost_input(unsafe { &*input });
     gpu_cost_cpu_ms(&rs)
 }
-
-/// Estimated Vulkan GPU scan wall time in milliseconds (`sift_gpu_cost_gpu_ms`).
-///
-/// # Safety
-/// `input` must be a valid readable pointer to `CSiftGpuCostIn`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_cost_gpu_ms(input: *const CSiftGpuCostIn) -> f64 {
     if input.is_null() {
         return 0.0;
     }
-    // SAFETY: caller guarantees `input` points to a valid `CSiftGpuCostIn`.
     let rs = to_rust_cost_input(unsafe { &*input });
     gpu_cost_gpu_ms(&rs)
 }
-
-/// Counts set dead-row bits in a 128-word (`8192`-row) granule mask (`sift_gpu_dead_count`).
-///
-/// # Safety
-/// `mask` must point to at least `128` readable `u64` words.
 pub unsafe extern "C" fn sift_gpu_dead_count(mask: *const u64) -> u32 {
     if mask.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees `mask` points to `DV_MASK_WORDS` readable `u64`s.
     let words = unsafe { slice::from_raw_parts(mask, DV_MASK_WORDS) };
     let mut dm = DeadRowMask::default();
     dm.words.copy_from_slice(words);

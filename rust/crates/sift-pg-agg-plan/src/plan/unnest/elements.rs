@@ -1,19 +1,4 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_a.c`.
-//!
-//! Array test predicates, `jsonb_array_elements` members (`SAGG_E_MEMBERS`),
-//! element column vectors, null-cast-raises checks, and element WHERE quals.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::agg::{SCMP_EQ, SVEC_DATUM};
-use sift_abi::pg::{FIRST_NORMAL_OID, JSONBOID, TEXTOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::hooks::sift_agg_elem_late;
-use crate::hooks::sift_rs_un_array_elem_type_ok;
+use crate::hooks::{sift_agg_elem_late, sift_rs_un_array_elem_type_ok};
 use crate::hooks::{
     sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf,
 };
@@ -26,6 +11,10 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{F_COUNT_ANY, F_JSONB_OBJECT_FIELD_TEXT};
+pub use crate::plan::unnest::elements_quals::{
+    elem_qual_inner, unnest_elem_clause_exec_inner, unnest_elem_quals_inner,
+};
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
@@ -40,22 +29,21 @@ use crate::plan::unnest::jsonb::unnest_array_rte_inner;
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
 use crate::plan::unnest::path_filter::unnest_cmp_pred_inner;
 use crate::plan::unnest::rules::sift_agg_table_elem_type;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SCMP_EQ, SVEC_DATUM};
+use sift_abi::pg::{FIRST_NORMAL_OID, JSONBOID, TEXTOID};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggLeaves;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
-
-pub use crate::plan::unnest::elements_quals::{
-    elem_qual_inner, unnest_elem_clause_exec_inner, unnest_elem_quals_inner,
-};
 const ARRAY_DEFAULT_ELEMS: f64 = 10.0;
-
 fn call_sides(e: *const c_void) -> Result<Option<(*mut c_void, *mut c_void, bool)>, SiftError> {
     let en = node_inspect(e)?;
-    if en.tag != TAG_OPEXPR && en.tag != TAG_SAOP {
-        return Ok(None);
-    }
-    if list_len(en.ptrs[0])? != 2 {
+    if (en.tag != TAG_OPEXPR && en.tag != TAG_SAOP) || list_len(en.ptrs[0])? != 2 {
         return Ok(None);
     }
     let l = strip_relabel(list_nth(en.ptrs[0], 0)?)?;
@@ -95,7 +83,6 @@ fn call_sides(e: *const c_void) -> Result<Option<(*mut c_void, *mut c_void, bool
         Ok(None)
     }
 }
-
 fn collation_ok(e: *const c_void) -> Result<bool, SiftError> {
     let coll = expr_input_collation(e)?;
     if coll == 0 {
@@ -105,7 +92,6 @@ fn collation_ok(e: *const c_void) -> Result<bool, SiftError> {
     r.u32s[0] = coll;
     Ok(r.execute()?.u64s[0] != 0)
 }
-
 fn const_values(c_ptr: *mut c_void, scalar: bool, elem: u32) -> Result<*mut c_void, SiftError> {
     let c = node_inspect(c_ptr)?;
     if c.i32s[2] != 0 {
@@ -134,7 +120,6 @@ fn const_values(c_ptr: *mut c_void, scalar: bool, elem: u32) -> Result<*mut c_vo
     let nl = dec.arg1.cast::<bool>();
     let mut out = ptr::null_mut();
     for i in 0..n as usize {
-        // SAFETY: `deconstruct_array` populated `n` elements.
         let (is_null, val) = unsafe { (*nl.add(i), *el.add(i)) };
         if is_null {
             return Ok(ptr::null_mut());
@@ -144,7 +129,6 @@ fn const_values(c_ptr: *mut c_void, scalar: bool, elem: u32) -> Result<*mut c_vo
     }
     Ok(out)
 }
-
 fn call_values(e: *const c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let Some((c, arr, scalar)) = call_sides(e)? else {
         return Ok((ptr::null_mut(), ptr::null_mut()));
@@ -155,16 +139,13 @@ fn call_values(e: *const c_void) -> Result<(*mut c_void, *mut c_void), SiftError
     }
     Ok((const_values(c, scalar, elem)?, arr))
 }
-
 pub fn array_test_call_inner(e: *const c_void) -> Result<bool, SiftError> {
     Ok(!call_values(e)?.0.is_null())
 }
-
 pub fn array_test_array_inner(e: *const c_void) -> Result<*const c_void, SiftError> {
     let (vals, arr) = call_values(e)?;
     Ok(if vals.is_null() { ptr::null() } else { arr })
 }
-
 pub fn array_test_parts_inner(e: *const c_void) -> Result<*mut c_void, SiftError> {
     let (vals, _) = call_values(e)?;
     let mut preds = ptr::null_mut();
@@ -189,7 +170,6 @@ pub fn array_test_parts_inner(e: *const c_void) -> Result<*mut c_void, SiftError
     }
     Ok(parts)
 }
-
 pub fn array_test_ops_inner(
     root: *mut sift_abi::HostPlannerInfo,
     e: *const c_void,
@@ -202,7 +182,6 @@ pub fn array_test_ops_inner(
     let n = sr.execute()?.f64s[0];
     Ok(1.0 + n * f64::from(list_len(vals)?))
 }
-
 pub fn members_rte_inner(
     rtf: *const c_void,
     v: *const c_void,
@@ -213,14 +192,12 @@ pub fn members_rte_inner(
     let rt = node_inspect(rtf)?;
     Ok(expr_type(v)? == JSONBOID && rt.i32s[0] == 1)
 }
-
 pub unsafe fn members_seed_inner(
     r: *const CSiftAggLeaves,
     e: &mut CSiftAggXElem,
     key: *const c_char,
     att: c_int,
 ) -> bool {
-    // SAFETY: `r` is valid.
     unsafe {
         if !*(*r).json.add(att as usize) {
             return false;
@@ -233,7 +210,6 @@ pub unsafe fn members_seed_inner(
         true
     }
 }
-
 fn member_name(p: *mut c_void, n: *const c_void) -> Result<*mut c_char, SiftError> {
     let ni = node_inspect(n)?;
     if ni.tag != TAG_OPEXPR
@@ -247,7 +223,6 @@ fn member_name(p: *mut c_void, n: *const c_void) -> Result<*mut c_char, SiftErro
         node_inspect(list_nth(ni.ptrs[0], 1)?)?,
     );
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.elem_rel` is valid.
     let elem_relid = unsafe { rel_info(*pv.elem_rel)?.i32s[0] };
     if v.tag != TAG_VAR
         || k.tag != TAG_CONST
@@ -261,7 +236,6 @@ fn member_name(p: *mut c_void, n: *const c_void) -> Result<*mut c_char, SiftErro
     }
     text_datum_to_cstr(k.u64s[0])
 }
-
 fn counts_nulls(n: *const c_void, e: *const c_void) -> Result<bool, SiftError> {
     let ni = node_inspect(n)?;
     if ni.tag != TAG_AGGREF
@@ -274,7 +248,6 @@ fn counts_nulls(n: *const c_void, e: *const c_void) -> Result<bool, SiftError> {
     let te = node_inspect(list_nth(ni.ptrs[0], 0)?)?;
     pg_equal(te.ptrs[0], e)
 }
-
 fn null_reads_walk(
     n: *const c_void,
     e: *const c_void,
@@ -315,7 +288,6 @@ fn null_reads_walk(
     }
     Ok(false)
 }
-
 fn reads_nulls_only(
     root: *mut sift_abi::HostPlannerInfo,
     e: *const c_void,
@@ -324,21 +296,18 @@ fn reads_nulls_only(
     pr.arg0 = root.cast();
     let parse = pr.execute()?.arg0;
     let qn = node_inspect(parse)?;
-    let mut nulls = 0;
-    let mut values = 0;
+    let (mut nulls, mut values) = (0, 0);
     let _ = null_reads_walk(qn.ptrs[2], e, &mut nulls, &mut values)?;
     let _ = null_reads_walk(qn.ptrs[3], e, &mut nulls, &mut values)?;
     let _ = null_reads_walk(qn.ptrs[0], e, &mut nulls, &mut values)?;
     Ok(nulls > 0 && values == 0)
 }
-
 pub unsafe fn members_column_inner(
     p: *mut c_void,
     e: *const c_void,
     out: *mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let x = &mut *(*pv.xseed);
         let stream = *pv.elem_stream;
@@ -422,11 +391,6 @@ pub unsafe fn members_column_inner(
         Ok(true)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_col_vec`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_col_vec(
     e_ptr: *const CSiftAggXElem,
@@ -443,30 +407,25 @@ pub unsafe extern "C" fn sift_agg_elem_col_vec(
         r#type: vtype,
         ..crate::plan::group::genkeys::EMPTY_KEY_VECTOR
     };
-    pg_call_ret(empty, || {
-        // SAFETY: `e_ptr` is valid.
-        unsafe {
-            let e = &*e_ptr;
-            let mut v = empty;
-            if e.col_valid_type[c as usize] != 0 {
-                v.data = mcxt_alloc_aligned(
-                    cx,
-                    (n.max(1) as usize) * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
-                    SIFT_VEC_ALIGN,
-                    MCXT_ALLOC_ZERO,
-                )?;
-            }
-            if vtype == SVEC_DATUM {
-                v.typid = e.col_type[c as usize];
-                let (len, byval, _) = get_typlenbyvalalign(v.typid)?;
-                v.typlen = len;
-                v.typbyval = byval;
-            }
-            Ok(v)
+    pg_call_ret(empty, || unsafe {
+        let (e, mut v) = (&*e_ptr, empty);
+        if e.col_valid_type[c as usize] != 0 {
+            v.data = mcxt_alloc_aligned(
+                cx,
+                (n.max(1) as usize) * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
+                SIFT_VEC_ALIGN,
+                MCXT_ALLOC_ZERO,
+            )?;
         }
+        if vtype == SVEC_DATUM {
+            v.typid = e.col_type[c as usize];
+            let (len, byval, _) = get_typlenbyvalalign(v.typid)?;
+            v.typlen = len;
+            v.typbyval = byval;
+        }
+        Ok(v)
     })
 }
-
 pub fn elem_null_cast_raises_inner(e: &CSiftAggXElem, c: c_int) -> Result<bool, SiftError> {
     let (_, _, _, _, null_cast_raises) = pg_globals()?;
     Ok(sift_rs_un_elem_null_cast_raises(
@@ -476,27 +435,16 @@ pub fn elem_null_cast_raises_inner(e: &CSiftAggXElem, c: c_int) -> Result<bool, 
         e.vread,
     ))
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_null_cast_raises`.
-///
-/// # Safety
-/// `e` must be valid.
 pub unsafe fn sift_agg_elem_null_cast_raises(e: *const CSiftAggXElem, c: c_int) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `e` is valid.
-        unsafe { elem_null_cast_raises_inner(&*e, c) }
-    })
+    pg_call_ret(false, || unsafe { elem_null_cast_raises_inner(&*e, c) })
 }
-
 pub unsafe fn col_late(p: *mut c_void, slot: c_int) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let el = ext_stream(&*(*pv.xseed), *pv.elem_stream);
         Ok(sift_agg_elem_late(el, slot))
     }
 }
-
 pub unsafe fn elem_var(
     p: *mut c_void,
     n: *const c_void,
@@ -506,7 +454,6 @@ pub unsafe fn elem_var(
         return Ok(ptr::null_mut());
     }
     let mut col = CSiftAggCol::zeroed();
-    // SAFETY: `p` is valid `AggPlan`.
     unsafe {
         if !unnest_column_inner(p, n, &mut col)?
             || col.src != SAGG_SRC_ELEM
@@ -524,26 +471,22 @@ pub unsafe fn elem_var(
         0,
     )
 }
-
 #[repr(C)]
 struct ElemReadsCtx {
     p: *mut c_void,
     in_short: c_int,
 }
-
 unsafe extern "C" fn elem_reads_mut_cb(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<*mut c_void, SiftError> {
             if n.is_null() || node_inspect(n)?.tag == TAG_VAR {
                 return Ok(n);
             }
-
             let c = &mut *ctx.cast::<ElemReadsCtx>();
             let pv = agg_plan_view(c.p)?;
             let skip = c.in_short > 0 && !*pv.in_filter_case && agg_node_may_raise(n)?;
@@ -573,29 +516,24 @@ unsafe extern "C" fn elem_reads_mut_cb(
         cb_finish(res, n, st, err)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_reads_as_vars`.
-///
-/// # Safety
-/// `p` and `e` must be valid.
 pub unsafe extern "C" fn sift_agg_elem_reads_as_vars(
     p: *mut c_void,
     e: *mut c_void,
 ) -> *mut c_void {
-    pg_call_ret(e, || {
-        let pv = agg_plan_view(p)?;
-        // SAFETY: `pv.elem_rel` is valid.
-        if unsafe { (*pv.elem_rel).is_null() } {
-            return Ok(e);
-        }
-        let mut ctx = ElemReadsCtx { p, in_short: 0 };
-        let mut st = SiftStatus::Ok;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `elem_reads_mut_cb` uses `SIFT_HOST_TRY` leaves.
-        let out = unsafe { elem_reads_mut_cb(e, (&raw mut ctx).cast(), &mut st, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(crate::guard::err_from_buf(st, &eb));
-        }
-        Ok(out)
-    })
+    unsafe {
+        pg_call_ret(e, || {
+            let pv = agg_plan_view(p)?;
+            if (*pv.elem_rel).is_null() {
+                return Ok(e);
+            }
+            let mut ctx = ElemReadsCtx { p, in_short: 0 };
+            let mut st = SiftStatus::Ok;
+            let mut eb = SiftErrBuf::zeroed();
+            let out = elem_reads_mut_cb(e, (&raw mut ctx).cast(), &mut st, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(crate::guard::err_from_buf(st, &eb));
+            }
+            Ok(out)
+        })
+    }
 }

@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: sys root.
-
 crate::agg_plan_hooks! {
     sys_root: SysRootHooks;
     [unsafe extern "C" ] unsafe fn sift_cache_lru_clear(ctx: *mut core::ffi::c_void);

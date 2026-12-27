@@ -1,46 +1,33 @@
-//! C-ABI FFI exports for `SiftRowBuf` row drop and permutation (`src/col/f2/preagg/v2.h`),
-//! replacing `src/col/f2/rowbuf/reorder.c`.
-
+use crate::c::sift_host_free;
+use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
+use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT, SiftRowBuf};
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::slice;
-
 use sift_f2_l0::rowbuf_algo::{
     apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart, trailing_sub_run_start,
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
-
-use crate::c::sift_host_free;
-use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
-use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT, SiftRowBuf};
-
 pub type SiftRowDrop =
     unsafe extern "C" fn(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool;
-
 #[inline]
 fn is_child(rb: &SiftRowBuf, c: usize) -> bool {
     if rb.parent.is_null() {
         return false;
     }
-    // SAFETY: `c < rb.ncols` inside `rb.parent`.
     unsafe { *rb.parent.add(c) >= 0 }
 }
-
 #[inline]
 unsafe fn release_ptr<T>(p: *mut T) {
     if !p.is_null() {
-        // SAFETY: `p` was allocated via host memory context (`palloc` / `sift_host_alloc`).
         unsafe { sift_host_free(p) };
     }
 }
-
 fn alloc_array_in<T>(rb: &SiftRowBuf, count: usize, zero: bool) -> *mut T {
     let bytes = count.max(1) * core::mem::size_of::<T>();
     let align = core::mem::align_of::<T>().max(8);
-    // SAFETY: allocates inside `rb.cx` via `sift_host_alloc` without longjmp.
     unsafe { host_alloc_raw(rb.cx, bytes, align, zero).cast::<T>() }
 }
-
 unsafe fn gather_array_in<T: Copy>(
     rb: &SiftRowBuf,
     slot: *mut *mut T,
@@ -49,7 +36,6 @@ unsafe fn gather_array_in<T: Copy>(
     total: usize,
 ) {
     let cap = total.max(1);
-    // SAFETY: allocates `cap` zeroed `T`s, gathers spans from `*slot`, and frees old buffer.
     unsafe {
         let dst_ptr = alloc_array_in::<T>(rb, cap, true);
         let old = *slot;
@@ -63,11 +49,9 @@ unsafe fn gather_array_in<T: Copy>(
         *slot = dst_ptr;
     }
 }
-
 fn gather_column(rb: &mut SiftRowBuf, c: usize, src_start: &[u32], cnt: &[u32], total: u32) {
     let cap = total.max(1);
     let tot = total as usize;
-    // SAFETY: `c < rb.ncols`; gathers all element arrays of child column `c` and updates `ecap[c]`.
     unsafe {
         gather_array_in(rb, rb.isnull.add(c), src_start, cnt, tot);
         gather_array_in(rb, rb.tag.add(c), src_start, cnt, tot);
@@ -87,12 +71,10 @@ fn gather_column(rb: &mut SiftRowBuf, c: usize, src_start: &[u32], cnt: &[u32], 
         *rb.ecap.add(c) = cap;
     }
 }
-
 fn reorder_elements(rb: &mut SiftRowBuf, perm: &[c_int]) {
     let n = rb.n as usize;
     let ngroups = rb.ngroups.max(0) as usize;
     for gi in 0..ngroups {
-        // SAFETY: `gi < rb.ngroups`; rewrites `estart[g]` via safe helper and gathers child cols.
         unsafe {
             let g = *rb.groups.add(gi) as usize;
             let c0 = *rb.child_off.add(gi) as usize;
@@ -107,20 +89,16 @@ fn reorder_elements(rb: &mut SiftRowBuf, perm: &[c_int]) {
         }
     }
 }
-
 unsafe fn shift<T: Copy>(p: *mut T, src: usize, dst: usize, count: usize) {
     if p.is_null() {
         return;
     }
-    // SAFETY: compaction moves toward the front. Null rows may have uninitialized payloads.
     unsafe { raw_slice_mut(p.cast::<MaybeUninit<T>>(), src + count) }
         .copy_within(src..src + count, dst);
 }
-
 #[inline]
 fn move_column(rb: &SiftRowBuf, c: usize, src: usize, dst: usize, count: usize) {
     let n = rb.ncols as usize;
-    // SAFETY: each active column spans the source range.
     unsafe {
         shift(raw_slice(rb.isnull, n)[c], src, dst, count);
         shift(raw_slice(rb.tag, n)[c], src, dst, count);
@@ -139,16 +117,13 @@ fn move_column(rb: &SiftRowBuf, c: usize, src: usize, dst: usize, count: usize) 
         }
     }
 }
-
 fn move_row(rb: &mut SiftRowBuf, dst: usize, src: usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         shift(rb.tid, src, dst, 1);
         shift(rb.xmin, src, dst, 1);
         shift(rb.cmin, src, dst, 1);
         shift(rb.subxid, src, dst, 1);
         shift(rb.keys, src, dst, 1);
-
         for c in 0..rb.ncols.max(0) as usize {
             if !is_child(rb, c) {
                 move_column(rb, c, src, dst, 1);
@@ -156,32 +131,26 @@ fn move_row(rb: &mut SiftRowBuf, dst: usize, src: usize) {
         }
     }
 }
-
 #[repr(C)]
 struct SubMove {
     sub: u32,
     to: u32,
 }
-
 unsafe extern "C" fn sub_drops(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
-    // SAFETY: `rb` and `arg` are valid for the duration of `sift_rowbuf_drop_sub`.
-    let (buf, m) = unsafe { (&mut *rb, &*arg.cast::<SubMove>()) };
-    // SAFETY: `r` is in `0..buf.n`.
-    let slot = unsafe { &mut *buf.subxid.add(r as usize) };
-    if *slot != m.sub {
-        return false;
+    unsafe {
+        let (buf, m) = (&mut *rb, &*arg.cast::<SubMove>());
+        let slot = &mut *buf.subxid.add(r as usize);
+        if *slot != m.sub {
+            return false;
+        }
+        if m.to == 0 {
+            return true;
+        }
+        *slot = m.to;
+        false
     }
-    if m.to == 0 {
-        return true;
-    }
-    *slot = m.to;
-    false
 }
-
-/// # Safety
-/// `rb` must point to a valid `SiftRowBuf`.
 pub unsafe fn sift_rowbuf_drop_sub(rb: *mut SiftRowBuf, sub: u32, to: u32, ordered: bool) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rb.is_null() {
             return 0;
@@ -210,15 +179,11 @@ pub unsafe fn sift_rowbuf_drop_sub(rb: *mut SiftRowBuf, sub: u32, to: u32, order
         dropped
     }
 }
-
-/// # Safety
-/// `rb` must point to a valid `SiftRowBuf`; `drop` must be a valid non-longjmping callback.
 pub(crate) unsafe fn sift_rowbuf_drop_if(
     rb: *mut SiftRowBuf,
     drop: Option<SiftRowDrop>,
     arg: *mut c_void,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(drop_fn) = drop else {
             return 0;
@@ -237,7 +202,6 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(
         };
         let mut keep = 0usize;
         let mut dropped: c_int = 0;
-
         for r in 0..n {
             if drop_fn(buf as *mut SiftRowBuf, r as c_int, arg) {
                 dropped += 1;
@@ -278,14 +242,10 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(
         dropped
     }
 }
-
-/// # Safety
-/// `rb` must be valid with `0 <= row < rb.n` and no element groups.
 pub unsafe fn sift_rowbuf_drop_at(rb: *mut SiftRowBuf, row: c_int) {
     if rb.is_null() || row < 0 {
         return;
     }
-    // SAFETY: caller guarantees valid `rb`.
     let buf = unsafe { &mut *rb };
     if row >= buf.n {
         return;
@@ -296,7 +256,6 @@ pub unsafe fn sift_rowbuf_drop_at(rb: *mut SiftRowBuf, row: c_int) {
     }
     buf.n -= 1;
 }
-
 unsafe fn permute_slice<T: Copy>(
     cx: *mut sift_abi::HostMemCtx,
     cap: usize,
@@ -306,7 +265,6 @@ unsafe fn permute_slice<T: Copy>(
 ) {
     let bytes = cap.max(1) * core::mem::size_of::<T>();
     let align = core::mem::align_of::<T>().max(8);
-    // SAFETY: allocates `cap` `T`s, copies permuted `n` entries via safe helper, frees old buffer.
     unsafe {
         let to = host_alloc_raw(cx, bytes, align, false).cast::<T>();
         let old = *slot;
@@ -315,11 +273,7 @@ unsafe fn permute_slice<T: Copy>(
         *slot = to;
     }
 }
-
-/// # Safety
-/// `rb` must be valid; `perm` must hold a valid permutation of `0..rb.n`.
 pub unsafe fn sift_rowbuf_permute(rb: *mut SiftRowBuf, perm: *const c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rb.is_null() || perm.is_null() {
             return;
@@ -329,22 +283,18 @@ pub unsafe fn sift_rowbuf_permute(rb: *mut SiftRowBuf, perm: *const c_int) {
         let cap = buf.max.max(1) as usize;
         let cx = buf.cx;
         let perm_slice = slice::from_raw_parts(perm, n);
-
         if !buf.estart.is_null() {
             reorder_elements(buf, perm_slice);
         }
-
         permute_slice(cx, cap, n, &mut buf.tid, perm_slice);
         permute_slice(cx, cap, n, &mut buf.xmin, perm_slice);
         permute_slice(cx, cap, n, &mut buf.cmin, perm_slice);
         permute_slice(cx, cap, n, &mut buf.subxid, perm_slice);
         permute_slice::<[u8; SIFT_BOUND_BYTES]>(cx, cap, n, &mut buf.keys, perm_slice);
-
         for c in 0..buf.ncols.max(0) as usize {
             if is_child(buf, c) {
                 continue;
             }
-
             permute_slice(cx, cap, n, buf.isnull.add(c), perm_slice);
             permute_slice(cx, cap, n, buf.tag.add(c), perm_slice);
             let kind = *buf.kinds.add(c);

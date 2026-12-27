@@ -1,22 +1,9 @@
-//! Pure Rust Format 1 CLUSTER/VACUUM FULL rewrite copy and concurrent index validation
-//! — zero legacy `OP_F1_CLUSTER_IO` / `OP_F1_VALIDATE_IO` / `OP_F1_COLW_IO`.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_host::SiftError;
-
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::dml::aux_bulk::{
     bulk_begin_rs, bulk_copy_rs, bulk_finish_rs, bulk_tuple_rs, key_order_rs,
 };
 use crate::dml::c_prims::{ptr_at, rd_at, rel_off, wr_at};
-use crate::dml::core::ensure_init_rs;
-use crate::dml::core::fetch_row_rs;
-use crate::dml::core::free_row_rs;
-use crate::dml::core::refresh_rs;
+use crate::dml::core::{ensure_init_rs, fetch_row_rs, free_row_rs, refresh_rs};
 use crate::dml::core_orch::{tbl_rel_impl, zero_row_ver};
 use crate::dml::leaf::{Q_F1_VAC_FIELDS, SIFT_TBL_KEY_MAX, key_tid};
 use crate::dml::scan::exec::scan_next_stored_rs;
@@ -30,16 +17,18 @@ use crate::host::sift_mem_budget_bytes;
 use crate::table::common::tbl_pg_void;
 use crate::table::f2::leaf::{heap_freetuple, tbl_q};
 use crate::tomb::entry::sift_tomb_sync_all;
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
 #[inline]
 fn encode_tid_key(k: u64) -> i64 {
     let blk = k >> 16;
     let off = k & 0xFFFF;
     ((blk << 16) | off) as i64
 }
-
 /* ---- CLUSTER / VACUUM FULL rewrite copy ---- */
-
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
@@ -183,9 +172,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
         });
     }
 }
-
 /* ---- Concurrent index validation scan ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_index_validate_scan(
     table_rel: *mut c_void,

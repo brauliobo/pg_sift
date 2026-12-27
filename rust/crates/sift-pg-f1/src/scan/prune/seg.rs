@@ -5,7 +5,6 @@ pub(crate) unsafe fn scan_keep_cached_impl(
     npreds: c_int,
     zones: *const SiftColPruneC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = src as *mut SiftColSourceC;
         let (cols, flags, sig_gen, sigzone, mut sigcx, mcxt) = (
@@ -60,7 +59,6 @@ pub(crate) unsafe fn scan_keep_cached_impl(
                     }
                 }
             }
-
             *sig.add(i) = SiftColPredC {
                 col: pi.col,
                 op: pi.op,
@@ -73,22 +71,15 @@ pub(crate) unsafe fn scan_keep_cached_impl(
         }
         let sigtest = pg_alloc(sigcx, n.max(1) * size_of::<*mut SiftCTestC>(), 8, true)?
             as *mut *mut SiftCTestC;
-
         (*sp).sig = sig;
         (*sp).sigsrc = sigsrc;
         (*sp).nsig = npreds;
         (*sp).sigtest = sigtest;
         (*sp).sigzone = zones;
         (*sp).sig_gen = sig_gen + 1;
-
         Ok(true)
     }
 }
-
-/// C-ABI FFI entrypoint for `scan_keep_cached`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_scan_keep_cached(
     src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
@@ -96,12 +87,10 @@ pub unsafe fn sift_rs_scan_keep_cached(
     zones: *const SiftColPruneC,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
     let r = unsafe { scan_keep_cached_impl(src, preds, npreds, zones)? };
     *out = r;
     Ok(())
 }
-
 unsafe fn prune_points_once(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -109,7 +98,6 @@ unsafe fn prune_points_once(
     preds: *const SiftColPredC,
     npreds: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sigcx = (*(src as *const SiftColSourceC)).sigcx;
         let old = sift_r3_mcxt_switch(sigcx);
@@ -150,7 +138,6 @@ unsafe fn prune_points_once(
                     lo[i] = t.lo;
                     hi[i] = t.hi;
                 }
-
                 prune_groups(
                     src, seg, c, preds, npreds, &lo, &hi, &range, c.ckeep, &mut gdone,
                 )?;
@@ -161,7 +148,6 @@ unsafe fn prune_points_once(
         res
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_new_words(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -173,7 +159,6 @@ unsafe fn prune_new_words(
     w0: u32,
     w1: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let seg = c.seg;
         let nsb = (*(seg as *const SiftColSegmentC)).nsb;
@@ -203,7 +188,6 @@ unsafe fn prune_new_words(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_segment_impl(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -216,7 +200,6 @@ pub(crate) unsafe fn scan_prune_segment_impl(
     sb_hi: u32,
     cached: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let seg = c.seg;
         let sp = src as *mut SiftColSourceC;
@@ -241,7 +224,6 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         c.cur = ulo;
         c.end = uhi;
         c.ps = ptr::null_mut();
-
         let cache_miss = !cached || c.cgen != sig_gen || c.cseg != seg || c.cseg_gen != seg_gen;
         if cache_miss {
             c.prow = ptr::null_mut();
@@ -263,7 +245,6 @@ pub(crate) unsafe fn scan_prune_segment_impl(
                 c.cgen = sig_gen;
                 c.cseg = seg;
                 c.cseg_gen = seg_gen;
-
                 if (flags & SIFT_COLO_POINT_ROWS) != 0 {
                     let mut listed = false;
                     for i in 0..np {
@@ -283,12 +264,10 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         }
         let setcut = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, true)? as *mut u64;
         let keep = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, true)? as *mut u64;
-
         ptr::write_bytes(keep, 0xFF, nw);
         if (nsb % 64) != 0 {
             *keep.add((nsb / 64) as usize) = (1u64 << (nsb % 64)) - 1;
         }
-
         c.keep = keep;
         let pr = PruneRangeC {
             ulo,
@@ -314,11 +293,6 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `scan_prune_segment`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scan_prune_segment(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -331,18 +305,12 @@ pub unsafe fn sift_rs_scan_prune_segment(
     sb_hi: u32,
     cached: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         scan_prune_segment_impl(
             src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
         )
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_col_zone_rows`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_zone_rows(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -353,7 +321,6 @@ pub unsafe fn sift_rs_col_zone_rows(
     want: u64,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cols, nseg, seg_arr, nmem, mem_arr) = {
             let sp = &*(src as *const SiftColSourceC);
@@ -368,7 +335,7 @@ pub unsafe fn sift_rs_col_zone_rows(
         let ranked = (*cols.add(col as usize)).store == SIFT_COLS_INT;
         let nt = ntests.max(0) as usize;
         let mut zu = Vec::<(i64, i64, u32)>::new();
-        let mut rows: u64 = 0;
+        let mut rows = 0u64;
         for i in 0..nseg {
             let seg = (*seg_arr.add(i)).seg;
             let (nsb, sbdir) = {
@@ -415,7 +382,7 @@ pub unsafe fn sift_rs_col_zone_rows(
             }
         }
         zu.sort_by_key(|&(_, hi_v, _)| hi_v);
-        let mut before: u64 = 0;
+        let mut before = 0u64;
         let mut cut = i64::MAX;
         for &(_, hi_v, urows) in &zu {
             if before >= want {

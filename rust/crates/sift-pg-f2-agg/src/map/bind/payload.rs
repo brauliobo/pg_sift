@@ -1,18 +1,10 @@
-//! Cube binding and payload binding (`map_preagg_bind.c`).
-
+use super::{bind_aggs_rs, bind_bins_rs, bind_dims_rs};
+use crate::common::{err_failed, host_alloc_in};
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cube_skipped_grans, sift_pg_map_derived_list_bind_part, sift_pg_map_granule_rows,
     sift_pg_map_injective, sift_pg_map_part_cube_stats, sift_pg_map_record_open,
     sift_pg_map_vqual_bind,
 };
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
-use sift_abi::{HostMemCtx, SiftErrBuf};
-
-use super::{bind_aggs_rs, bind_bins_rs, bind_dims_rs};
-use crate::common::{err_failed, host_alloc_in};
 use crate::map::abi::{
     CMapBind, CMapDerivedListPart, CMapElemBind, CMapPreagg, CMapPreaggCubeStats, CMapPreaggPart,
     CMapPreaggStored,
@@ -35,33 +27,31 @@ use crate::preagg::elem::dicts::{sift_agg_preagg_dim_dicts, sift_agg_preagg_rebi
 use crate::preagg::elem::range::sift_agg_preagg_range_month_aligned;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::scope::sift_agg_preagg_scope_bind;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 #[inline]
 unsafe fn sift_preagg_stored_residual(
     stored: *const c_void,
     spec: *const CSiftAggSpec,
 ) -> *const CSiftAggSpec {
-    // SAFETY: forwards to `preagg_core_ffi::source_ledger::sift_preagg_stored_residual`.
     unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_residual(stored.cast(), spec) }
 }
-
 #[inline]
 unsafe fn sift_preagg_record_section(
     stored: *const c_void,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
 ) -> u16 {
-    // SAFETY: forwards to `preagg_core_ffi::source_live::sift_preagg_record_section`.
     unsafe {
         crate::preagg::core::source_live::sift_preagg_record_section(stored.cast(), record, o)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn bind_cubes_rs(
     m: *mut CMapPreagg,
@@ -77,7 +67,6 @@ unsafe fn bind_cubes_rs(
     if cubes.is_null() {
         return false;
     }
-    // SAFETY: pointers validated by caller.
     unsafe {
         let mr = &mut *m;
         let u = &*mr.u;
@@ -129,7 +118,6 @@ unsafe fn bind_cubes_rs(
         let ncubes = usize::from((*cubes).ncubes).min(48);
         let naggs = (*mr.spec).naggs.max(1) as usize;
         let npred_alloc = u.ps.npred.max(1) as usize;
-
         for k in 0..ncubes {
             let cd = ptr::addr_of!((*cubes).cube[k]);
             let mut st: CMapPreaggCubeStats = core::mem::zeroed();
@@ -155,7 +143,6 @@ unsafe fn bind_cubes_rs(
             try_pb.pbind.nexc = mr.pb.pbind.nexc;
             try_pb.eb = eb;
             try_pb.db = mr.pb.db;
-
             let cur_cx = ptr::null_mut::<HostMemCtx>();
             try_pb.meas = crate::common::host_alloc_typed::<c_int>(cur_cx, naggs, 4, false);
             try_pb.dist_mode = crate::common::host_alloc_typed::<u8>(cur_cx, naggs, 1, false);
@@ -170,8 +157,7 @@ unsafe fn bind_cubes_rs(
             try_pb.eb.pred_dim =
                 host_alloc_in(ptr::null_mut::<HostMemCtx>(), npred_alloc * 4, 4, false)
                     .cast::<c_int>();
-            let mut nf_covered = 0;
-            let mut fb = 0;
+            let (mut nf_covered, mut fb) = (0, 0);
             if !bind_dims_rs(m, o, cd, &mut try_pb, &mut nf_covered, &mut fb, err)
                 || err_failed(err)
             {
@@ -278,7 +264,6 @@ unsafe fn bind_cubes_rs(
         schema_ok
     }
 }
-
 pub(crate) unsafe fn map_bind_payload_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -288,7 +273,6 @@ pub(crate) unsafe fn map_bind_payload_rs(
     schema_incompat: *mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `m` and `o` valid; optional pointers checked.
     unsafe {
         let mr = &mut *m;
         let or = &*o;
@@ -328,7 +312,6 @@ pub(crate) unsafe fn map_bind_payload_rs(
         } else {
             mr.bcx.cast()
         };
-
         sift_pg_base::guard::write_opt(schema_incompat, false);
         if !ce.is_null()
             && (*ce).derived_gen == dgen
@@ -428,7 +411,6 @@ pub(crate) unsafe fn map_bind_payload_rs(
             dict.desc = ptr::addr_of!((*record).part).cast();
         }
         sift_r3_pg_mcxt_switch(old);
-
         let need_rebind = !ce.is_null()
             || !mr.bound
             || mr.pb.stored != stored
@@ -436,7 +418,6 @@ pub(crate) unsafe fn map_bind_payload_rs(
             || mr.layout_mapped != !derived.is_null()
             || (!derived.is_null() && mr.layout_outputs != (*derived).out_attnum)
             || !map_bind_same_layout(&mr.layout, pp);
-
         if need_rebind {
             if ce.is_null() {
                 sift_pg_map_mcxt_reset(mr.bcx, false);

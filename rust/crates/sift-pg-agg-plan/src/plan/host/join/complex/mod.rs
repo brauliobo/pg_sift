@@ -1,25 +1,19 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use crate::plan::host::inlines::new_node;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{ext, join_cb, p2u, u2p};
 use crate::plan::host::client::{
     SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
-
+use crate::plan::host::inlines::new_node;
+use crate::plan::host::{operations, pg};
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
 pub fn jpg_scan_path_tag(p: *const c_void, pt: u8) -> bool {
     matches!(pt, 1 | 2 | 3 | 6 | 7 | 8 | 9 | 16 | 30)
         || (pt == 10 && fd_get(p, FD_CUSTOMPATH_CUSTOM_PATHS) == 0)
 }
-
 pub fn jpg_path_tag_and_sub(p: *const c_void) -> (u64, u64, bool) {
     let pt = node_tags(p, false).3;
     let scan = jpg_scan_path_tag(p, pt);
@@ -67,7 +61,6 @@ pub fn jpg_path_tag_and_sub(p: *const c_void) -> (u64, u64, bool) {
     };
     (code, sub, scan)
 }
-
 pub fn bitmap(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     if c == 3 {
@@ -199,7 +192,6 @@ pub fn build_expr(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftE
                 } else {
                     g6.distinct_expr as u32
                 };
-                // SAFETY: `e` is a valid newly allocated PG `OpExpr *`.
                 unsafe { *e.cast::<u32>() = tag };
                 if g(3) == 1 {
                     fd_set(e, FD_OPEXPR_OPRESULTTYPE, g(4));
@@ -330,7 +322,6 @@ pub fn type_info(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftEr
     };
     Ok(out)
 }
-
 const JOIN_AGG_PROPERTIES_FIELDS: [u16; 8] = [
     FD_AGGREF_AGGKIND,
     FD_AGGREF_AGGORDER,

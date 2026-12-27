@@ -1,18 +1,10 @@
-//! C-ABI FFI exports for `col/like` substring SIMD search (`src/col/like/simd.h`),
-//! replacing `src/col/like/{simd.c,x86.c,neon.c}` together with `shred_simd.rs`
-//! and backed by `sift_shred::like` + `sift_simd`.
-
-use core::ptr;
-use core::slice;
-
-use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_NEON, SIFT_SIMD_AVX2, SIFT_SIMD_NEON};
-use sift_shred::like::{LikeNeedle, LikeShape, has_high_byte, parse_like_shape};
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use crate::shred_simd::{sift_like_find_avx2, sift_like_fold_ascii_avx2, sift_like_has_high_avx2};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use crate::shred_simd::{sift_like_find_neon, sift_like_fold_ascii_neon, sift_like_has_high_neon};
-
+use core::{ptr, slice};
+use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_NEON, SIFT_SIMD_AVX2, SIFT_SIMD_NEON};
+use sift_shred::like::{LikeNeedle, LikeShape, has_high_byte, parse_like_shape};
 /// C-ABI mirror of `SiftLikeVerdict` in `src/col/like/simd.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -21,7 +13,6 @@ pub enum SiftLikeVerdict {
     Yes = 1,
     Maybe = 2,
 }
-
 /// C-ABI mirror of `SiftLikeShape` in `src/col/like/simd.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -32,7 +23,6 @@ pub enum SiftLikeShape {
     Suffix = 3,
     Equal = 4,
 }
-
 /// C-ABI mirror of `SiftLikeNeedle` in `src/col/like/simd.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -49,7 +39,6 @@ pub struct SiftLikeNeedle {
     pub tw_ell: i32,
     pub tw_per: u32,
 }
-
 /// C-ABI mirror of `SiftLikeSimdOps` in `src/col/like/simd.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -58,23 +47,19 @@ pub struct SiftLikeSimdOps {
     pub has_high: unsafe extern "C" fn(p: *const u8, len: usize) -> bool,
     pub fold_ascii: unsafe extern "C" fn(src: *const u8, dst: *mut u8, len: usize) -> bool,
 }
-
 #[inline]
 pub const fn ascii_lower(c: u8) -> u8 {
     if c >= b'A' && c <= b'Z' { c + 32 } else { c }
 }
-
 #[inline]
 const fn fold_or(c: u8) -> u8 {
     if c >= b'a' && c <= b'z' { 0x20 } else { 0x00 }
 }
-
 #[derive(Debug)]
 pub(crate) enum FindPreflight {
     Done(i64),
     Search(SiftLikeNeedle),
 }
-
 #[inline(always)]
 pub(crate) unsafe fn like_find_preflight(
     nd: *const SiftLikeNeedle,
@@ -84,7 +69,6 @@ pub(crate) unsafe fn like_find_preflight(
     if nd.is_null() {
         return FindPreflight::Done(-1);
     }
-    // SAFETY: caller guarantees valid `nd`.
     let n = unsafe { *nd };
     if n.len == 0 {
         return FindPreflight::Done(0);
@@ -94,7 +78,6 @@ pub(crate) unsafe fn like_find_preflight(
     }
     FindPreflight::Search(n)
 }
-
 #[inline(always)]
 pub(crate) unsafe fn verify_or_fallback(
     nd: *const SiftLikeNeedle,
@@ -105,21 +88,18 @@ pub(crate) unsafe fn verify_or_fallback(
     m: usize,
     spent: &mut usize,
 ) -> Option<i64> {
-    // SAFETY: caller guarantees `hay.add(pos)` holds at least `m` readable bytes.
-    if unsafe { sift_like_verify(nd, hay.add(pos)) } {
-        return Some(pos as i64);
+    unsafe {
+        if sift_like_verify(nd, hay.add(pos)) {
+            return Some(pos as i64);
+        }
+        *spent += m;
+        if *spent > 4 * base + 1024 {
+            let r = sift_like_find_twoway(nd, hay.add(base), hlen - base);
+            return Some(if r < 0 { -1 } else { base as i64 + r });
+        }
+        None
     }
-    *spent += m;
-    if *spent > 4 * base + 1024 {
-        // SAFETY: `base <= hlen`, remaining haystack slice has `hlen - base` bytes.
-        let r = unsafe { sift_like_find_twoway(nd, hay.add(base), hlen - base) };
-        return Some(if r < 0 { -1 } else { base as i64 + r });
-    }
-    None
 }
-
-/// # Safety
-/// `nd` must point to writable `SiftLikeNeedle`; `folded` must be valid for `len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_needle_borrow(
     nd: *mut SiftLikeNeedle,
@@ -127,47 +107,43 @@ pub unsafe extern "C" fn sift_like_needle_borrow(
     len: u32,
     fold: bool,
 ) {
-    if nd.is_null() {
-        return;
+    unsafe {
+        if nd.is_null() {
+            return;
+        }
+        let slice = if len == 0 || folded.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(folded, len as usize)
+        };
+        let has_ik = fold && slice.iter().any(|&b| b == b'i' || b == b'k');
+        let first = slice.first().copied().unwrap_or(0);
+        let last = slice.last().copied().unwrap_or(0);
+        let out = SiftLikeNeedle {
+            bytes: folded.cast_mut(),
+            len,
+            fold,
+            has_ik,
+            first,
+            last,
+            first_or: if fold && !slice.is_empty() {
+                fold_or(first)
+            } else {
+                0
+            },
+            last_or: if fold && !slice.is_empty() {
+                fold_or(last)
+            } else {
+                0
+            },
+            tw_periodic: false,
+            tw_ell: 0,
+            tw_per: 1,
+        };
+        ptr::write(nd, out);
     }
-    let slice = if len == 0 || folded.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `folded` holds `len` readable bytes.
-        unsafe { slice::from_raw_parts(folded, len as usize) }
-    };
-    let has_ik = fold && slice.iter().any(|&b| b == b'i' || b == b'k');
-    let first = slice.first().copied().unwrap_or(0);
-    let last = slice.last().copied().unwrap_or(0);
-    let out = SiftLikeNeedle {
-        bytes: folded.cast_mut(),
-        len,
-        fold,
-        has_ik,
-        first,
-        last,
-        first_or: if fold && !slice.is_empty() {
-            fold_or(first)
-        } else {
-            0
-        },
-        last_or: if fold && !slice.is_empty() {
-            fold_or(last)
-        } else {
-            0
-        },
-        tw_periodic: false,
-        tw_ell: 0,
-        tw_per: 1,
-    };
-    // SAFETY: `nd` is valid writable `SiftLikeNeedle` storage.
-    unsafe { ptr::write(nd, out) };
 }
-
-/// # Safety
-/// `nd` must be initialized; `at` must be readable for at least `nd->len` bytes.
 pub unsafe extern "C" fn sift_like_verify(nd: *const SiftLikeNeedle, at: *const u8) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nd.is_null() || at.is_null() {
             return false;
@@ -187,15 +163,11 @@ pub unsafe extern "C" fn sift_like_verify(nd: *const SiftLikeNeedle, at: *const 
         a.iter().zip(b.iter()).all(|(&x, &y)| ascii_lower(x) == y)
     }
 }
-
-/// # Safety
-/// `nd` must be initialized; `hay` must hold `hlen` readable bytes when `hlen > 0`.
 pub unsafe extern "C" fn sift_like_find_twoway(
     nd: *const SiftLikeNeedle,
     hay: *const u8,
     hlen: usize,
 ) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nd.is_null() {
             return -1;
@@ -216,15 +188,11 @@ pub unsafe extern "C" fn sift_like_find_twoway(
         needle.find_twoway(h).map_or(-1, |pos| pos as i64)
     }
 }
-
-/// # Safety
-/// `nd` must be initialized; `hay` must hold `hlen` readable bytes when `hlen > 0`.
 pub unsafe extern "C" fn sift_like_find_scalar(
     nd: *const SiftLikeNeedle,
     hay: *const u8,
     hlen: usize,
 ) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = match like_find_preflight(nd, hay, hlen) {
             FindPreflight::Done(r) => return r,
@@ -255,15 +223,12 @@ pub unsafe extern "C" fn sift_like_find_scalar(
         -1
     }
 }
-
 pub(crate) unsafe extern "C" fn like_has_high_scalar(p: *const u8, len: usize) -> bool {
     if len == 0 || p.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `p` holds `len` readable bytes.
     has_high_byte(unsafe { slice::from_raw_parts(p, len) })
 }
-
 pub(crate) unsafe extern "C" fn like_fold_ascii_scalar(
     src: *const u8,
     dst: *mut u8,
@@ -274,7 +239,6 @@ pub(crate) unsafe extern "C" fn like_fold_ascii_scalar(
     }
     let mut hi = false;
     for i in 0..len {
-        // SAFETY: raw pointers allow aliasing (`src == dst` in-place fold) within `0..len`.
         unsafe {
             let b = *src.add(i);
             hi |= (b & 0x80) != 0;
@@ -283,32 +247,26 @@ pub(crate) unsafe extern "C" fn like_fold_ascii_scalar(
     }
     hi
 }
-
 static LIKE_SIMD_SCALAR: SiftLikeSimdOps = SiftLikeSimdOps {
     find: sift_like_find_scalar,
     has_high: like_has_high_scalar,
     fold_ascii: like_fold_ascii_scalar,
 };
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 static LIKE_SIMD_AVX2: SiftLikeSimdOps = SiftLikeSimdOps {
     find: sift_like_find_avx2,
     has_high: sift_like_has_high_avx2,
     fold_ascii: sift_like_fold_ascii_avx2,
 };
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 static LIKE_SIMD_NEON: SiftLikeSimdOps = SiftLikeSimdOps {
     find: sift_like_find_neon,
     has_high: sift_like_has_high_neon,
     fold_ascii: sift_like_fold_ascii_neon,
 };
-
-/// Active LIKE SIMD ops pointer exported for C callers (`extern const SiftLikeSimdOps *sift_like_simd`).
 #[unsafe(no_mangle)]
 pub static sift_like_simd: core::sync::atomic::AtomicPtr<SiftLikeSimdOps> =
     core::sync::atomic::AtomicPtr::new((&raw const LIKE_SIMD_SCALAR).cast_mut());
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_like_simd_for(level: u32) -> *const SiftLikeSimdOps {
     let snap = sift_simd::cpu_state().snapshot();
@@ -331,68 +289,48 @@ pub extern "C" fn sift_like_simd_for(level: u32) -> *const SiftLikeSimdOps {
     );
     &LIKE_SIMD_SCALAR
 }
-
-/// Refreshes the exported `sift_like_simd` pointer from `sift_simd::cpu_state()`.
 pub fn rebind_like_simd() {
     let ops = sift_like_simd_for(sift_simd::cpu_state().active_level());
     sift_like_simd.store(ops.cast_mut(), core::sync::atomic::Ordering::Release);
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_like_simd_init() {
     rebind_like_simd();
 }
-
 #[inline]
 fn like_active_ops() -> &'static SiftLikeSimdOps {
     let ptr = sift_like_simd_for(sift_simd::cpu_state().active_level());
-    // SAFETY: `sift_like_simd_for` always returns a valid `'static` ops table pointer.
     unsafe { &*ptr }
 }
-
-/// # Safety
-/// `nd` must be initialized; `hay` valid for `hlen` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_find(
     nd: *const SiftLikeNeedle,
     hay: *const u8,
     hlen: usize,
 ) -> i64 {
-    if nd.is_null() {
-        return -1;
+    unsafe {
+        if nd.is_null() {
+            return -1;
+        }
+        let m = (*nd).len as usize;
+        if m == 0 {
+            return 0;
+        }
+        if hlen < m {
+            return -1;
+        }
+        (like_active_ops().find)(nd, hay, hlen)
     }
-    // SAFETY: caller guarantees valid `nd`.
-    let m = unsafe { (*nd).len as usize };
-    if m == 0 {
-        return 0;
-    }
-    if hlen < m {
-        return -1;
-    }
-    // SAFETY: caller guarantees valid `nd` and `hay[..hlen]`.
-    unsafe { (like_active_ops().find)(nd, hay, hlen) }
 }
-
-/// # Safety
-/// `p` must hold `len` readable bytes when `len > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_has_high(p: *const u8, len: usize) -> bool {
-    // SAFETY: forwards valid pointer/length to active ops table.
     unsafe { (like_active_ops().has_high)(p, len) }
 }
-
-/// # Safety
-/// `src` and `dst` must hold `len` bytes (may alias).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_fold_ascii(src: *const u8, dst: *mut u8, len: usize) -> bool {
-    // SAFETY: forwards valid pointers/length to active ops table.
     unsafe { (like_active_ops().fold_ascii)(src, dst, len) }
 }
-
-/// # Safety
-/// `nd` must be initialized; `s` valid for `len` bytes when `len > 0`.
 pub unsafe fn sift_like_test(nd: *const SiftLikeNeedle, s: *const u8, len: u32) -> SiftLikeVerdict {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nd.is_null() {
             return SiftLikeVerdict::No;
@@ -411,7 +349,6 @@ pub unsafe fn sift_like_test(nd: *const SiftLikeNeedle, s: *const u8, len: u32) 
         }
     }
 }
-
 #[inline]
 unsafe fn eq_raw_bytes(a: *const u8, b: *const u8, m: usize) -> bool {
     if m == 0 {
@@ -420,26 +357,20 @@ unsafe fn eq_raw_bytes(a: *const u8, b: *const u8, m: usize) -> bool {
     if a.is_null() || b.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `a` and `b` hold `m` readable bytes.
     unsafe { slice::from_raw_parts(a, m) == slice::from_raw_parts(b, m) }
 }
-
-/// # Safety
-/// `lit` must be initialized; `s` valid for `len` bytes when `len > 0`.
 pub unsafe fn sift_like_shape_holds(
     shape: SiftLikeShape,
     lit: *const SiftLikeNeedle,
     s: *const u8,
     len: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if lit.is_null() {
             return false;
         }
         let l = &*lit;
-        let m = l.len as usize;
-        let slen = len as usize;
+        let (m, slen) = (l.len as usize, len as usize);
         match shape {
             SiftLikeShape::Contains => sift_like_find(lit, s, slen) >= 0,
             SiftLikeShape::Prefix => slen >= m && eq_raw_bytes(s, l.bytes, m),
@@ -448,10 +379,6 @@ pub unsafe fn sift_like_shape_holds(
         }
     }
 }
-
-/// # Safety
-/// `nd` initialized; `off` holds `n + 1` entries; `bytes` holds `off[n]` bytes;
-/// `match_bits` (and non-null `maybe_bits`) hold `ceil(n / 64)` writable u64s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_dict(
     nd: *const SiftLikeNeedle,
@@ -461,7 +388,6 @@ pub unsafe extern "C" fn sift_like_dict(
     match_bits: *mut u64,
     maybe_bits: *mut u64,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nd.is_null() || match_bits.is_null() {
             return 0;
@@ -491,10 +417,7 @@ pub unsafe extern "C" fn sift_like_dict(
         let total = offs[count] as usize;
         let find_fn = like_active_ops().find;
         let mut tw_cached: Option<LikeNeedle> = None;
-        let mut boundary_hits = 0u32;
-        let mut found = 0u32;
-        let mut e = 0usize;
-        let mut start = 0usize;
+        let (mut boundary_hits, mut found, mut e, mut start) = (0u32, 0u32, 0usize, 0usize);
         while start + m <= total {
             let at = if let Some(ref tw) = tw_cached {
                 let hay = slice::from_raw_parts(bytes.add(start), total - start);
@@ -516,8 +439,6 @@ pub unsafe extern "C" fn sift_like_dict(
                 matches[e >> 6] |= 1u64 << (e & 63);
                 found += 1;
             } else if tw_cached.is_none() {
-                // Repeated boundary-crossing matches (e.g. `a^150|a^150` vs `a^180`) would
-                // re-trigger Two-Way factorization on every entry; build `LikeNeedle` once.
                 boundary_hits += 1;
                 if boundary_hits >= 2 && !needle.bytes.is_null() {
                     let x = slice::from_raw_parts(needle.bytes, m);
@@ -543,9 +464,6 @@ pub unsafe extern "C" fn sift_like_dict(
         found
     }
 }
-
-/// # Safety
-/// `pat` valid for `len` bytes; `lit` holds `len` writable bytes; `litlen` valid writable `u32`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_parse(
     pat: *const u8,
@@ -553,7 +471,6 @@ pub unsafe extern "C" fn sift_like_parse(
     lit: *mut u8,
     litlen: *mut u32,
 ) -> SiftLikeShape {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pat_slice = if len == 0 || pat.is_null() {
             &[][..]

@@ -1,7 +1,4 @@
-//! C-ABI data shared by the aggregate planner and `sift-ffi` (f2 agg scan batch bridge).
-
 use core::ffi::c_void;
-
 /// C-ABI mirror of `SiftSourceParState` (`src/agg/planning.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,10 +1,6 @@
-//! Live C-ABI cutover for `src/col/am/preds.c`, backed by `sift-col-am::preds`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_base::host_result;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::preds::{
     BT_EQ_STRATEGY, BT_GT_STRATEGY, BT_LE_STRATEGY, BT_LT_STRATEGY, COL_STRAT_LIKE, COL_STRAT_NE,
@@ -12,11 +8,9 @@ use sift_col_am::preds::{
     COL_STRAT_RANGE_LAST, COL_STRAT_STARTS_WITH, SIFT_LIKE_INFIX_MIN, is_int_pair, is_xtime_pair,
     like_escape,
 };
-
 use sift_pg_base::abi::consts_shared::SK_ISNULL;
+use sift_pg_base::host_result;
 const SK_SEARCHNULL: u32 = 0x0040;
-use sift_abi::pg::SK_SEARCHNOTNULL;
-
 use crate::col_am::preds_core::{
     BYTEAOID, CColKeys, JSONBOID, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
     SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_SHAPE,
@@ -29,41 +23,31 @@ use crate::col_am::preds_core::{
 use crate::common::SK_SEARCHARRAY;
 use crate::common::{pg_alloc_in, pg_strdup_in};
 use crate::types::SiftColPred;
+use sift_abi::pg::SK_SEARCHNOTNULL;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
-
 pub const COL_STRAT_JSONB_EXISTS: u16 = 30;
 pub const COL_STRAT_JSONB_TYPE: u16 = 32;
 const COL_STRAT_JSONB_LENGTH: u16 = 33;
-
 const SIFT_COLW_R_EQ: c_int = 30;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_COLW_R_CONTAINS;
 const SIFT_COLW_N_EQ: c_int = 31;
 const SIFT_COLW_N_SUB: c_int = 25;
-
 use sift_pg_col::am::predicate_values::{
     sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try,
     sift_r3_pred_key_leaf_try, sift_r3_pred_key_value_try, sift_r3_pred_or_consts_try,
     sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try,
 };
-
-/// Pure-Rust `xtime_pair`.
 #[unsafe(no_mangle)]
 pub extern "C" fn xtime_pair(coltype: u32, argtype: u32) -> bool {
     is_xtime_pair(oid_to_col_type(coltype), oid_to_col_type(argtype))
 }
-
-/// Pure-Rust `sift_col_shape_op`.
-///
-/// # Safety
-/// `def` must be a valid `SiftColDef` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shape_op(def: *const SiftColDef, s: u16) -> c_int {
     if def.is_null() {
         return 0;
     }
-    // SAFETY: `def` is checked non-null.
     let d = unsafe { &*def };
     if s == BT_EQ_STRATEGY {
         return if def_shape(d) == 1 {
@@ -80,14 +64,8 @@ pub unsafe extern "C" fn sift_col_shape_op(def: *const SiftColDef, s: u16) -> c_
     }
     0
 }
-
-/// Pure-Rust `sift_like_longest_run`.
-///
-/// # Safety
-/// `pat` and `best` must be valid buffers of length `len` (and `len + 1` for `best`).
 pub unsafe fn sift_like_longest_run(pat: *const c_char, len: c_int, best: *mut c_char) -> c_int {
     let mut n = 0u32;
-    // SAFETY: delegates to pure `sift_like_parse` with caller buffers.
     unsafe {
         sift_like_parse(
             pat.cast::<u8>(),
@@ -98,17 +76,11 @@ pub unsafe fn sift_like_longest_run(pat: *const c_char, len: c_int, best: *mut c
     }
     n as c_int
 }
-
-/// Pure-Rust `sift_col_preds_keep`.
-///
-/// # Safety
-/// `preds` must point to at least `n` elements when `n > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) -> c_int {
     if preds.is_null() || n <= 0 {
         return 0;
     }
-    // SAFETY: `preds` has `n` valid elements.
     let slice = unsafe { core::slice::from_raw_parts_mut(preds, n as usize) };
     let mut kept = 0usize;
     for i in 0..slice.len() {
@@ -119,11 +91,6 @@ pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) 
     }
     kept as c_int
 }
-
-/// Entrypoint for `xtime_bound`.
-///
-/// # Safety
-/// `strat`, `v`, `out_rc` must be valid writable pointers.
 pub unsafe fn sift_rs_col_xtime_bound(
     coltype: u32,
     argtype: u32,
@@ -132,24 +99,15 @@ pub unsafe fn sift_rs_col_xtime_bound(
     v: *mut i64,
     out_rc: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut s = *strat;
-        let mut val = *v;
+        let (mut s, mut val) = (*strat, *v);
         let rc = xtime_bound_impl(coltype, argtype, d, &mut s, &mut val)?;
-
         *strat = s;
         *v = val;
         *out_rc = rc;
-
         Ok(())
     }
 }
-
-/// Entrypoint for `key_value`.
-///
-/// # Safety
-/// `v` and `err` must be valid writable pointers.
 pub unsafe fn sift_rs_col_key_value(
     argtype: u32,
     typmod: i32,
@@ -157,18 +115,12 @@ pub unsafe fn sift_rs_col_key_value(
     v: *mut SiftColValue,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_host_try(err, |eb| {
             sift_r3_pred_key_value_try(argtype, typmod, d, v, eb)
         })
     }
 }
-
-/// Entrypoint for `sift_col_or_consts`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_or_consts(
     q: *const c_void,
     opno: *mut u32,
@@ -177,18 +129,12 @@ pub unsafe fn sift_rs_col_or_consts(
     out_var: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_host_try(err, |eb| {
             sift_r3_pred_or_consts_try(q, opno, vals, nvals, out_var, eb)
         })
     }
 }
-
-/// Entrypoint for `sift_col_handed_sel`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_handed_sel(
     root: *mut c_void,
     path: *const c_void,
@@ -196,19 +142,12 @@ pub unsafe fn sift_rs_col_handed_sel(
     out_sel: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_host_try(err, |eb| {
             sift_r3_pred_handed_sel_try(root, path, infix, out_sel, eb)
         })
     }
 }
-
-/// Computes LIKE-handed pattern string for `like_handed` in `sift_col_handed_sel`.
-/// Returns: 0 = exact (NULL), 1 = escaped pattern in `out_pat`, 2 = IS NOT NULL.
-///
-/// # Safety
-/// `pat`, `out_pat`, `out_kind`, and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
     pat: *const c_char,
@@ -218,7 +157,6 @@ pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
     out_kind: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let pat_bytes = if pat.is_null() || len <= 0 {
@@ -232,16 +170,13 @@ pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
             if n > 0 && like_prefix_exact(pat_bytes, rest) {
                 *out_kind = 0;
                 *out_pat = ptr::null_mut();
-
                 return Ok(());
             }
             if n > 0 {
                 let escaped = like_escape(&buf[..n as usize], "", "%");
                 let c_str = pg_strdup_in(ptr::null_mut(), escaped.as_bytes())?;
-
                 *out_kind = 1;
                 *out_pat = c_str;
-
                 return Ok(());
             }
             if n == 0 && infix {
@@ -256,32 +191,22 @@ pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
                     if (shape as u32) == SIFT_LIKE_CONTAINS {
                         *out_kind = 0;
                         *out_pat = ptr::null_mut();
-
                         return Ok(());
                     }
                     let escaped = like_escape(&buf[..run as usize], "%", "%");
                     let c_str = pg_strdup_in(ptr::null_mut(), escaped.as_bytes())?;
-
                     *out_kind = 1;
                     *out_pat = c_str;
-
                     return Ok(());
                 }
             }
-
             *out_kind = 2;
             *out_pat = ptr::null_mut();
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Entrypoint for `sift_col_eq_pred`.
-///
-/// # Safety
-/// `eq`, `p`, `v`, `out_ok` must be valid pointers.
 pub unsafe fn sift_rs_col_eq_pred(
     leaf: c_int,
     eq: *const c_void,
@@ -289,7 +214,6 @@ pub unsafe fn sift_rs_col_eq_pred(
     v: *mut SiftColValue,
     out_ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut collid = 0u32;
         let mut basetype = 0u32;
@@ -307,7 +231,6 @@ pub unsafe fn sift_rs_col_eq_pred(
             }
         }
         host_result!(sift_r3_pred_key_value_try(basetype, typmod, val, v))?;
-
         *p = SiftColPred {
             col: leaf,
             op: SIFT_COL_CMP_EQ,
@@ -317,15 +240,9 @@ pub unsafe fn sift_rs_col_eq_pred(
             exc_pass: false,
         };
         *out_ok = true;
-
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_col_key_preds`.
-///
-/// # Safety
-/// `keys`, `k_ptr`, `preds_ptr`, `out_ok`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_col_key_preds(
     keys: *const c_void,
     nkeys: c_int,
@@ -334,7 +251,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if nkeys <= 0 {
@@ -345,7 +261,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                 &mut *k_ptr,
                 core::slice::from_raw_parts_mut(preds_ptr, nkeys as usize),
             );
-
             for (i, p) in preds.iter_mut().enumerate() {
                 let kv = sift_pg_base::guard::host_out(
                     crate::col_am::preds_core::CScanKeyView::default(),
@@ -368,7 +283,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     },
                     exc_pass: false,
                 };
-
                 if kv.sk_strategy == COL_STRAT_JSONB_EXISTS {
                     if (flags & SK_ISNULL as u32) != 0 {
                         *out_ok = false;
@@ -406,7 +320,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     k.recheck |= p.col < 0;
                     continue;
                 }
-
                 if kv.sk_strategy == COL_STRAT_JSONB_TYPE {
                     let arg = kv.sk_argument as i64;
                     let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), true)?
@@ -422,7 +335,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     };
                     continue;
                 }
-
                 if kv.sk_strategy == COL_STRAT_JSONB_LENGTH {
                     let arg = kv.sk_argument as i64;
                     let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), true)?
@@ -438,7 +350,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     };
                     continue;
                 }
-
                 let def_has_path = !def.path.is_null() && *def.path != 0;
                 if kv.coltype == JSONBOID
                     && !k.whole_jsonb
@@ -473,7 +384,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     k.recheck |= found_leaf < 0;
                     continue;
                 }
-
                 if (def.flags & SIFT_COLD_NOIMAGE) != 0 {
                     p.col = leaf + 1;
                     if (flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)) == 0 {
@@ -481,7 +391,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                         continue;
                     }
                 }
-
                 if (flags & SK_SEARCHNULL) != 0 {
                     p.op = SIFT_COL_CMP_ISNULL;
                 } else if (flags & SK_SEARCHNOTNULL) != 0 {
@@ -554,7 +463,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                             continue;
                         }
                         let el = *elems.add(j);
-
                         sift_pg_base::host_result!(sift_r3_pred_key_value_try(
                             elemtype,
                             kv.typmod,
@@ -627,7 +535,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                         p.vals = v.cast_const();
                         continue;
                     }
-
                     sift_pg_base::host_result!(sift_r3_pred_key_value_try(
                         kv.argtype,
                         kv.typmod,
@@ -647,7 +554,6 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     p.vals = v.cast_const();
                 }
             }
-
             let ok = narrow_lists(k, preds)?;
             *out_ok = ok;
             Ok(())

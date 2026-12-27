@@ -1,19 +1,12 @@
-//! Pure-Rust build range cutting, segment sorting, and string formatters
-//! (`src/col/f1/build/{ranges,publish,scope,choices}.c` pure core).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-
 use crate::bm25::SiftSegEntry;
 use crate::build::{ColRangesC, sift_r3_bld_init_meta, sift_r3_bld_publish_dir};
 use crate::common::alloc_huge_in;
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
 #[inline]
 pub fn range_of_key(bounds: &[i64], key: i64) -> usize {
-    let mut lo = 0usize;
-    let mut hi = bounds.len();
+    let (mut lo, mut hi) = (0usize, bounds.len());
     while lo < hi {
         let mid = (lo + hi) / 2;
         if key <= bounds[mid] {
@@ -24,22 +17,16 @@ pub fn range_of_key(bounds: &[i64], key: i64) -> usize {
     }
     lo
 }
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_rs_colb_range_of_key(g: *const ColRangesC, key: i64) -> c_int {
-    // SAFETY: `g` is valid and `g.bound` has `(g.n - 1).max(0)` elements.
-    let gr = unsafe { &*g };
-    if gr.n <= 1 || gr.bound.is_null() {
-        return 0;
+    unsafe {
+        let gr = &*g;
+        if gr.n <= 1 || gr.bound.is_null() {
+            return 0;
+        }
+        let bounds = core::slice::from_raw_parts(gr.bound, (gr.n - 1) as usize);
+        range_of_key(bounds, key) as c_int
     }
-    // SAFETY: `gr.bound` has `gr.n - 1` initialized bounds.
-    let bounds = unsafe { core::slice::from_raw_parts(gr.bound, (gr.n - 1) as usize) };
-    range_of_key(bounds, key) as c_int
 }
-
-/// # Safety
-/// `cx`, `g`, `def`, `sample`, `out_ok`, `eb` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_rs_colb_ranges_cut(
     cx: *mut HostMemCtx,
     g: *mut ColRangesC,
@@ -50,7 +37,6 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
     nsample: u32,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nr_u = nr.max(1) as usize;
         let (bp, sp) = alloc_range_arrays(cx, nr_u)?;
@@ -68,7 +54,6 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
             }
         }
         n += 1;
-
         *g = ColRangesC {
             n: n as c_int,
             leaf,
@@ -77,30 +62,24 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
             single: sp,
         };
         *out_ok = n >= 3;
-
         Ok(())
     }
 }
-
 unsafe fn alloc_range_arrays(
     cx: *mut HostMemCtx,
     cap: usize,
 ) -> Result<(*mut i64, *mut bool), sift_host::SiftError> {
-    // SAFETY: allocates bound and single-key arrays in `cx`.
-    let bound_p = unsafe { alloc_huge_in(cx, cap * core::mem::size_of::<i64>(), false)? };
-    // SAFETY: allocates zeroed single-key flags in `cx`.
-    let single_p = unsafe { alloc_huge_in(cx, cap, true)? };
-    Ok((bound_p.cast::<i64>(), single_p.cast::<bool>()))
+    unsafe {
+        let bound_p = alloc_huge_in(cx, cap * core::mem::size_of::<i64>(), false)?;
+        let single_p = alloc_huge_in(cx, cap, true)?;
+        Ok((bound_p.cast::<i64>(), single_p.cast::<bool>()))
+    }
 }
-
 #[derive(Copy, Clone)]
 struct KeyRun {
     key: i64,
     count: u32,
 }
-
-/// # Safety
-/// `cx`, `g`, `def`, `ksample`, `out_nsingle`, `eb` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
     cx: *mut HostMemCtx,
     g: &mut ColRangesC,
@@ -114,12 +93,10 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
     max_single: c_int,
     out_nsingle: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let samples = crate::guard::opt_slice(ksample, nksample as usize);
         let per_key = (entries as f64) / f64::from(nksample.max(1));
         let min_count = ((heavy_rows as f64) / per_key.max(1e-9)).ceil().max(3.0) as u32;
-
         let mut runs: Vec<KeyRun> = Vec::new();
         let mut i = 0usize;
         while i < samples.len() {
@@ -134,7 +111,6 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
             });
             i = j;
         }
-
         runs.sort_unstable_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
         let max_s = max_single.max(0) as usize;
         let mut nsingle = 0usize;
@@ -145,33 +121,26 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
         {
             nsingle += 1;
         }
-        let mut tail: u64 = 0;
+        let mut tail = 0u64;
         for r in &runs[nsingle..] {
             tail += u64::from(r.count);
         }
         runs[..nsingle].sort_unstable_by_key(|r| r.key);
         runs[nsingle..].sort_unstable_by_key(|r| r.key);
-
         let cap = (nr.max(1) as usize) + 2 * nsingle + 2;
         let (bp, sp) = alloc_range_arrays(cx, cap)?;
         let mut n = 0usize;
-
         let mut bound_add = |val: i64, is_single: bool| {
             if n > 0 && val <= *bp.add(n - 1) {
                 return;
             }
-
             *bp.add(n) = val;
             *sp.add(n) = is_single;
-
             n += 1;
         };
-
         let denom = (nr - 2 * (nsingle as c_int)).max(1) as f64;
         let target = (tail as f64) / denom;
-        let mut h = 0usize;
-        let mut taken = 0u64;
-        let mut emitted = 0usize;
+        let (mut h, mut taken, mut emitted) = (0usize, 0u64, 0usize);
         let nrun = runs.len();
         for idx in nsingle..=nrun {
             while h < nsingle && (idx == nrun || runs[h].key < runs[idx].key) {
@@ -189,7 +158,6 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
             }
         }
         n += 1;
-
         *g = ColRangesC {
             n: n as c_int,
             leaf,
@@ -201,45 +169,31 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
         Ok(())
     }
 }
-
-/// Sorts segments by `(sb_lo, seg_gen)` and publishes them to the directory.
-///
-/// # Safety
-/// `index`, `segs` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_colb_publish(
     index: *mut sift_abi::HostRel,
     segs: *mut SiftSegEntry,
     nsegs: c_int,
     stamped: bool,
 ) -> Result<(), sift_host::SiftError> {
-    if nsegs <= 0 || segs.is_null() {
-        return Ok(());
+    unsafe {
+        if nsegs <= 0 || segs.is_null() {
+            return Ok(());
+        }
+        let slice = core::slice::from_raw_parts_mut(segs, nsegs as usize);
+        slice.sort_unstable_by(|a, b| {
+            a.sb_lo
+                .cmp(&b.sb_lo)
+                .then_with(|| a.seg_gen.cmp(&b.seg_gen))
+        });
+        sift_r3_bld_publish_dir(index, segs, nsegs, stamped)
     }
-    // SAFETY: `segs` has `nsegs` valid `SiftSegEntry` elements.
-    let slice = unsafe { core::slice::from_raw_parts_mut(segs, nsegs as usize) };
-    slice.sort_unstable_by(|a, b| {
-        a.sb_lo
-            .cmp(&b.sb_lo)
-            .then_with(|| a.seg_gen.cmp(&b.seg_gen))
-    });
-    // SAFETY: sets `SIFT_SEG_ROOTS_NOW`, optional xstamp, and updates directory.
-    unsafe { sift_r3_bld_publish_dir(index, segs, nsegs, stamped) }
 }
-
-/// # Safety
-/// `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_colb_init_meta(
     index: *mut sift_abi::HostRel,
     is_empty: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: initializes metapage on `index`.
     unsafe { sift_r3_bld_init_meta(index, is_empty) }
 }
-
-/// Pure helper: formats `2291000` as `"2,291,000"` into caller buffer.
-///
-/// # Safety
-/// `buf` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_rs_bld_count_text(n: u64, buf: *mut c_char, cap: usize) {
     let s = n.to_string();
     let bytes = s.as_bytes();
@@ -252,23 +206,16 @@ pub(crate) unsafe fn sift_rs_bld_count_text(n: u64, buf: *mut c_char, cap: usize
     }
     let copy_n = out.len().min(cap.saturating_sub(1));
     if !buf.is_null() && cap > 0 {
-        // SAFETY: `buf` has capacity `cap`.
         unsafe {
             ptr::copy_nonoverlapping(out.as_ptr(), buf.cast::<u8>(), copy_n);
             *buf.add(copy_n) = 0;
         }
     }
 }
-
-/// Pure helper: whether a column name looks frequently updated (inhibits HOT updates).
-///
-/// # Safety
-/// `name` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_rs_col_volatile_name(name: *const c_char) -> bool {
     if name.is_null() {
         return false;
     }
-    // SAFETY: `name` is a NUL-terminated C string.
     let lower = unsafe { CStr::from_ptr(name) }
         .to_string_lossy()
         .to_ascii_lowercase();

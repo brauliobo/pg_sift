@@ -1,28 +1,19 @@
-//! Live C-ABI cutover for `src/core/maint/inspect.c` (rel_obs, RSS trim policy,
-//! maintenance history ring/sorting, queue tally math, and worker blocker formatting).
-
+use crate::hooks::{host_lock as sift_maint_host_lock, host_unlock as sift_maint_host_unlock};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
 use sift_maint::step_policy::{
     RssTrimAction, capacity_blocker_message, decide_rss_trim, derived_trigger_name,
     format_rebuild_reasons, maint_pool_name, pacer_mode_name, worker_blocker_message,
 };
 use sift_maint::types::MaintMode;
-
-use crate::hooks::{host_lock as sift_maint_host_lock, host_unlock as sift_maint_host_unlock};
-use sift_pg_agg_abi::sys::shm_maint::SIFT_MAINT_OUTCOMES;
-use sift_pg_agg_abi::sys::shm_maint::SIFT_SLOT_QUEUED;
-use sift_pg_core::sys::runtime::maint::sched::CMaintSlot;
-use sift_pg_core::sys::runtime::maint::sched::SIFT_MAINT_REL_BUCKETS;
-
+use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED};
+use sift_pg_core::sys::runtime::maint::sched::{CMaintSlot, SIFT_MAINT_REL_BUCKETS};
 pub const SIFT_MAINT_REL_OBS: usize = 512;
 pub const SIFT_MAINT_HISTORY_SLOTS: usize = 256;
 pub use crate::plan::consts::SIFT_MK_DERIVED_REFRESH_BYTE as SIFT_MK_DERIVED_REFRESH;
 pub use sift_pg_base::abi::consts::SIFT_MEM_SOFT_PCT;
-
 /// C-ABI mirror of `SiftMaintRelObs` (`src/core/maint/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -44,9 +35,7 @@ pub struct CMaintRelObs {
     pub last_trigger: u8,
     pub pad: [u8; 31],
 }
-
 const _: () = assert!(size_of::<CMaintRelObs>() == 128);
-
 /// C-ABI mirror of `SiftMaintHistoryEntry` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -76,9 +65,7 @@ pub struct CMaintHistoryEntry {
     pub flags: u8,
     pub pad: [u8; 10],
 }
-
 const _: () = assert!(size_of::<CMaintHistoryEntry>() == 128);
-
 /// C-ABI mirror of `SiftRssReleaseReport` (`src/core/memtrack.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -90,10 +77,7 @@ pub struct CRssReleaseReport {
     pub trimmed: bool,
     pub _pad: [u8; 7],
 }
-
 pub use sift_pg_f2_storage::host::CMaintDiag;
-
-/// Pointers into `SiftMaintShmem` observability & history sections provided by C host.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintObsView {
@@ -112,7 +96,6 @@ pub struct CMaintObsView {
     pub rss_last_rss_after: *mut u64,
     pub rss_last_budget_bytes: *mut u64,
 }
-
 use crate::hooks::sift_maint_table;
 use crate::hooks::{
     host_fill_progress as sift_maint_host_fill_progress, host_now as sift_maint_host_now,
@@ -121,7 +104,6 @@ use crate::hooks::{
     host_rel_am_id as sift_maint_host_rel_am_id, host_rss_log as sift_maint_host_rss_log,
     host_rss_sample as sift_maint_host_rss_sample, host_rss_trim as sift_maint_host_rss_trim,
 };
-
 #[inline]
 fn rel_bucket(db: u32, rel: u32) -> usize {
     let mut h = db.wrapping_mul(0x9e37_79b9) ^ rel;
@@ -132,7 +114,6 @@ fn rel_bucket(db: u32, rel: u32) -> usize {
     h ^= h >> 16;
     (h as usize) & (SIFT_MAINT_REL_BUCKETS - 1)
 }
-
 #[inline]
 unsafe fn obs_view(m: *mut sift_abi::HostMaintTable) -> CMaintObsView {
     let mut v = CMaintObsView {
@@ -151,23 +132,18 @@ unsafe fn obs_view(m: *mut sift_abi::HostMaintTable) -> CMaintObsView {
         rss_last_rss_after: ptr::null_mut(),
         rss_last_budget_bytes: ptr::null_mut(),
     };
-    // SAFETY: `m` is a valid `SiftMaintShmem*` and `v` is writable.
     unsafe { sift_maint_host_obs_view(m, &mut v) };
     v
 }
-
 #[inline]
 unsafe fn ring_slot(counter: *mut u32, n: usize) -> usize {
-    // SAFETY: `counter` points to `SiftRing` (32-bit atomic counter in shared memory).
     let atomic = unsafe { &*counter.cast::<AtomicU32>() };
     (atomic.fetch_add(1, Ordering::Relaxed) as usize) % n
 }
-
 fn rel_obs_find_locked(v: &CMaintObsView, db: u32, rel: u32, create: bool) -> *mut CMaintRelObs {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_maint_host_phase_visit_obs(0);
-        let mut empty: isize = -1;
+        let mut empty = -1isize;
         for i in 0..SIFT_MAINT_REL_OBS {
             let e = &*v.rel_obs.add(i);
             if e.db == db && e.rel == rel {
@@ -186,19 +162,12 @@ fn rel_obs_find_locked(v: &CMaintObsView, db: u32, rel: u32, create: bool) -> *m
             ring_slot(v.rel_obs_next, SIFT_MAINT_REL_OBS)
         };
         let dst = v.rel_obs.add(idx);
-
         ptr::write_bytes(dst, 0, 1);
         (*dst).db = db;
         (*dst).rel = rel;
-
         dst
     }
 }
-
-/// Reads observability counters and earliest delayed `not_before` (`sift_maint_obs_read`).
-///
-/// # Safety
-/// `m` and `out` must be valid pointers; `next_run_at` may be null.
 pub unsafe fn sift_maint_obs_read(
     m: *mut sift_abi::HostMaintTable,
     db: u32,
@@ -206,7 +175,6 @@ pub unsafe fn sift_maint_obs_read(
     out: *mut CMaintRelObs,
     next_run_at: &mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_maint_host_phase_visit_obs(1);
         ptr::write_bytes(out, 0, 1);
@@ -217,7 +185,7 @@ pub unsafe fn sift_maint_obs_read(
         if found {
             ptr::copy_nonoverlapping(e, out, 1);
         }
-        let mut next: i64 = 0;
+        let mut next = 0i64;
         let mut i = *v.rel_head.add(rel_bucket(db, rel));
         while i >= 0 {
             let s = &*v.slot.add(i as usize);
@@ -236,8 +204,6 @@ pub unsafe fn sift_maint_obs_read(
         found
     }
 }
-
-/// Records a derived refresh run (`sift_maint_rel_obs_note_run`).
 pub fn sift_maint_rel_obs_note_run(
     db: u32,
     rel: u32,
@@ -247,14 +213,12 @@ pub fn sift_maint_rel_obs_note_run(
     rebuilt_batches: u64,
     trigger: u32,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let m = sift_maint_table();
         if m.is_null() || db == 0 || rel == 0 {
             return;
         }
         let v = obs_view(m);
-
         sift_maint_host_lock(m);
         let e = rel_obs_find_locked(&v, db, rel, true);
         (*e).runs = (*e).runs.wrapping_add(1);
@@ -269,7 +233,6 @@ pub fn sift_maint_rel_obs_note_run(
         sift_maint_host_unlock(m);
     }
 }
-
 fn with_rel_obs_entry(db: u32, rel: u32, f: impl FnOnce(&mut CMaintRelObs)) {
     if db == 0 || rel == 0 {
         return;
@@ -278,7 +241,6 @@ fn with_rel_obs_entry(db: u32, rel: u32, f: impl FnOnce(&mut CMaintRelObs)) {
     if m.is_null() {
         return;
     }
-    // SAFETY: `m` is valid; lock protects `rel_obs`.
     unsafe {
         let v = obs_view(m);
         sift_maint_host_lock(m);
@@ -287,8 +249,6 @@ fn with_rel_obs_entry(db: u32, rel: u32, f: impl FnOnce(&mut CMaintRelObs)) {
         sift_maint_host_unlock(m);
     }
 }
-
-/// Records the latest derived refresh trigger (`sift_maint_rel_obs_note_trigger`).
 pub fn sift_maint_rel_obs_note_trigger(db: u32, rel: u32, trigger: u32) {
     if trigger == 0 {
         return;
@@ -297,8 +257,6 @@ pub fn sift_maint_rel_obs_note_trigger(db: u32, rel: u32, trigger: u32) {
         e.last_trigger = trigger as u8;
     });
 }
-
-/// Records preagg scan observability counters (`sift_maint_rel_obs_note_preagg`).
 pub fn sift_maint_rel_obs_note_preagg(
     db: u32,
     rel: u32,
@@ -312,8 +270,6 @@ pub fn sift_maint_rel_obs_note_preagg(
         e.base_fallbacks = e.base_fallbacks.wrapping_add(fallbacks);
     });
 }
-
-/// Records latest synced base version (`sift_maint_rel_obs_note_synced`).
 pub fn sift_maint_rel_obs_note_synced(
     db: u32,
     rel: u32,
@@ -335,8 +291,6 @@ pub fn sift_maint_rel_obs_note_synced(
         }
     });
 }
-
-/// Reads latest synced base version (`sift_maint_rel_obs_synced_ver`).
 pub fn sift_maint_rel_obs_synced_ver(
     db: u32,
     rel: u32,
@@ -350,7 +304,6 @@ pub fn sift_maint_rel_obs_synced_ver(
     if m.is_null() {
         return 0;
     }
-    // SAFETY: `m` is valid; lock protects `rel_obs`.
     unsafe {
         let v = obs_view(m);
         sift_maint_host_lock(m);
@@ -367,10 +320,8 @@ pub fn sift_maint_rel_obs_synced_ver(
         ver
     }
 }
-
 #[inline]
 unsafe fn atomic_max_u64(dst: *mut u64, val: u64) {
-    // SAFETY: `dst` points to a `pg_atomic_uint64` in shared memory.
     let a = unsafe { &*dst.cast::<AtomicU64>() };
     let mut cur = a.load(Ordering::Relaxed);
     while val > cur {
@@ -380,24 +331,14 @@ unsafe fn atomic_max_u64(dst: *mut u64, val: u64) {
         }
     }
 }
-
-/// Evaluates maintenance worker RSS pressure, triggers cache/OS trim, and updates shmem telemetry.
-///
-/// # Safety
-/// `m` and `report_out` may be null; if non-null they must point to valid `SiftMaintShmem`
-/// and `SiftRssReleaseReport` respectively.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_rss_check(
     m: *mut sift_abi::HostMaintTable,
     report_out: *mut CRssReleaseReport,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut budget: u64 = 0;
-        let mut rss_before: u64 = 0;
-        let mut cache_bytes: u64 = 0;
-        let mut heap_free: u64 = 0;
-
+        let (mut budget, mut rss_before, mut cache_bytes) = (0u64, 0u64, 0u64);
+        let mut heap_free = 0u64;
         sift_maint_host_rss_sample(
             &mut budget,
             &mut rss_before,
@@ -454,8 +395,6 @@ pub unsafe extern "C" fn sift_maint_worker_rss_check(
         trimmed
     }
 }
-
-/// Appends one completed maintenance step into the shared history ring (`sift_maint_history_note_step`).
 #[allow(clippy::too_many_arguments)]
 pub fn sift_maint_history_note_step(
     db: u32,
@@ -473,7 +412,6 @@ pub fn sift_maint_history_note_step(
     shrink_blocked: u16,
     sqlstate: u32,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let m = sift_maint_table();
         if m.is_null() || db == 0 || rel == 0 {
@@ -519,7 +457,6 @@ pub fn sift_maint_history_note_step(
             pad: [0; 10],
         };
         sift_maint_host_fill_progress(rel, &mut e);
-
         let v = obs_view(m);
         sift_maint_host_lock(m);
         if e.kind == SIFT_MK_DERIVED_REFRESH && (e.trigger == 0 || e.bytes_written == 0) {
@@ -540,25 +477,18 @@ pub fn sift_maint_history_note_step(
         sift_maint_host_unlock(m);
     }
 }
-
-/// Snapshots and descending-seq sorts history rows for `db` (and optional `filter_rel`).
-///
-/// # Safety
-/// `m` and `out_rows` (capacity `SIFT_MAINT_HISTORY_SLOTS`) must be valid pointers.
 pub unsafe fn sift_rs_maint_history_collect(
     m: *mut sift_abi::HostMaintTable,
     db: u32,
     filter_rel: u32,
     out_rows: *mut CMaintHistoryEntry,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() || out_rows.is_null() {
             return 0;
         }
         let v = obs_view(m);
         let mut n = 0usize;
-
         sift_maint_host_lock(m);
         for &e in sift_pg_base::guard::opt_slice(v.history, SIFT_MAINT_HISTORY_SLOTS) {
             if e.seq != 0 && e.db == db && (filter_rel == 0 || e.rel == filter_rel) {
@@ -567,7 +497,6 @@ pub unsafe fn sift_rs_maint_history_collect(
             }
         }
         sift_maint_host_unlock(m);
-
         if n > 1 {
             let slice = core::slice::from_raw_parts_mut(out_rows, n);
             slice.sort_unstable_by_key(|b| core::cmp::Reverse(b.seq));
@@ -575,21 +504,14 @@ pub unsafe fn sift_rs_maint_history_collect(
         n as c_int
     }
 }
-
-/// Computes `(committed_steps, idle_steps, ended_steps)` from a `SiftMaintTally.outcome` array.
-///
-/// # Safety
-/// `outcomes` must point to `SIFT_MAINT_OUTCOMES` `u32` elements; out pointers must be valid.
 pub unsafe fn sift_rs_maint_tally_summary(
     outcomes: *const u32,
     committed_out: &mut u64,
     idle_out: &mut u64,
     ended_out: &mut u64,
 ) {
-    // SAFETY: caller provides `SIFT_MAINT_OUTCOMES` entries.
     let s = unsafe { core::slice::from_raw_parts(outcomes, SIFT_MAINT_OUTCOMES) };
-    let committed = u64::from(s[0]) + u64::from(s[1]);
-    let mut ended = 0u64;
+    let (committed, mut ended) = (u64::from(s[0]) + u64::from(s[1]), 0u64);
     for &c in s {
         ended += u64::from(c);
     }
@@ -597,8 +519,6 @@ pub unsafe fn sift_rs_maint_tally_summary(
     *idle_out = ended.saturating_sub(committed);
     *ended_out = ended;
 }
-
-/// Returns the static C string for `SiftDerivedTrigger`, or null for `NONE`.
 pub fn sift_rs_maint_derived_trigger_name(trigger: u32) -> *const c_char {
     const BASE_DV: &CStr = c"base_dv";
     const BASE_L0: &CStr = c"base_l0";
@@ -614,8 +534,6 @@ pub fn sift_rs_maint_derived_trigger_name(trigger: u32) -> *const c_char {
         _ => ptr::null(),
     }
 }
-
-/// Returns the static C string for `SiftPacerMode`.
 pub fn sift_rs_maint_pacer_mode_name(mode: u32) -> *const c_char {
     const FULL: &CStr = c"full";
     const MODERATE: &CStr = c"moderate";
@@ -628,8 +546,6 @@ pub fn sift_rs_maint_pacer_mode_name(mode: u32) -> *const c_char {
         _ => FULL.as_ptr(),
     }
 }
-
-/// Returns `"fast"` or `"heavy"` for queue pool display.
 pub fn sift_rs_maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> *const c_char {
     const FAST: &CStr = c"fast";
     const HEAVY: &CStr = c"heavy";
@@ -639,15 +555,9 @@ pub fn sift_rs_maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> *const c_c
         HEAVY.as_ptr()
     }
 }
-
-/// Writes formatted rebuild reasons into `buf[0..buf_len]` (NUL-terminated). Returns length written (0 if empty).
-///
-/// # Safety
-/// `buf` must be writable for `buf_len` bytes when `buf_len > 0`.
 pub unsafe fn sift_rs_maint_rebuild_reasons(mask: u16, buf: *mut c_char, buf_len: usize) -> usize {
     write_opt_cstr(format_rebuild_reasons(mask), buf, buf_len)
 }
-
 fn mode_from_u32(v: u32) -> MaintMode {
     match v {
         1 => MaintMode::Local,
@@ -656,7 +566,6 @@ fn mode_from_u32(v: u32) -> MaintMode {
         _ => MaintMode::Off,
     }
 }
-
 fn write_opt_cstr(msg: Option<String>, buf: *mut c_char, buf_len: usize) -> usize {
     let Some(s) = msg else {
         return 0;
@@ -666,16 +575,13 @@ fn write_opt_cstr(msg: Option<String>, buf: *mut c_char, buf_len: usize) -> usiz
     }
     let bytes = s.as_bytes();
     let copy_len = bytes.len().min(buf_len - 1);
-    // SAFETY: caller guarantees `buf` is writable for `buf_len` bytes.
     unsafe {
         ptr::copy_nonoverlapping(bytes.as_ptr().cast::<c_char>(), buf, copy_len);
         *buf.add(copy_len) = 0;
     }
     copy_len
 }
-
 type BlockerFmtFn = fn(c_int, c_int, MaintMode, bool, bool, c_int, c_int, c_int) -> Option<String>;
-
 unsafe fn format_diag_blocker(
     diag: *const CMaintDiag,
     in_recovery: bool,
@@ -684,7 +590,6 @@ unsafe fn format_diag_blocker(
     buf_len: usize,
     fmt: BlockerFmtFn,
 ) -> usize {
-    // SAFETY: `diag` is valid.
     let d = unsafe { &*diag };
     let msg = fmt(
         d.configured_max,
@@ -698,11 +603,6 @@ unsafe fn format_diag_blocker(
     );
     write_opt_cstr(msg, buf, buf_len)
 }
-
-/// Formats `capacity_blocker(diag)` into `buf[0..buf_len]`. Returns length (> 0 if blocked).
-///
-/// # Safety
-/// `diag` must be valid; `buf` must be writable for `buf_len` bytes.
 pub unsafe fn sift_rs_maint_capacity_blocker(
     diag: *const CMaintDiag,
     in_recovery: bool,
@@ -710,7 +610,6 @@ pub unsafe fn sift_rs_maint_capacity_blocker(
     buf: *mut c_char,
     buf_len: usize,
 ) -> usize {
-    // SAFETY: `diag` and `buf` satisfy caller invariants.
     unsafe {
         format_diag_blocker(
             diag,
@@ -722,11 +621,6 @@ pub unsafe fn sift_rs_maint_capacity_blocker(
         )
     }
 }
-
-/// Formats `sift_maint_worker_blocker(diag)` into `buf[0..buf_len]`. Returns length (> 0 if blocked).
-///
-/// # Safety
-/// `diag` must be valid; `buf` must be writable for `buf_len` bytes.
 pub unsafe fn sift_rs_maint_worker_blocker_fmt(
     diag: *const CMaintDiag,
     in_recovery: bool,
@@ -734,7 +628,6 @@ pub unsafe fn sift_rs_maint_worker_blocker_fmt(
     buf: *mut c_char,
     buf_len: usize,
 ) -> usize {
-    // SAFETY: `diag` and `buf` satisfy caller invariants.
     unsafe {
         format_diag_blocker(
             diag,

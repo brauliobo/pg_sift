@@ -1,21 +1,13 @@
-//! Shared BM25 engine C-ABI mirrors and host allocation helpers.
-
+use crate::c::sift_host_alloc;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 use sift_bm25::query::QueryLimits;
 use sift_host::SiftError;
-
-use crate::c::sift_host_alloc;
-
-/// `SIFT_TSCONFIG_BYTES` (128) matching `src/core/sift.h`.
 pub const SIFT_TSCONFIG_BYTES: usize = 128;
-/// `SIFT_POS_EVERY` (32) matching `src/bm25/posting/posting.h`.
 pub const SIFT_POS_EVERY: usize = 32;
-
 /// C-ABI mirror of `SiftAnalyzerConfig` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -30,7 +22,6 @@ pub struct SiftAnalyzerConfig {
     pub keyword: bool,
     pub hash: u32,
 }
-
 impl SiftAnalyzerConfig {
     #[inline]
     pub const fn zeroed() -> Self {
@@ -47,7 +38,6 @@ impl SiftAnalyzerConfig {
         }
     }
 }
-
 /// C-ABI mirror of `SiftToken` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -58,7 +48,6 @@ pub struct SiftToken {
     pub start: u32,
     pub end: u32,
 }
-
 /// C-ABI mirror of `SiftTermFreq` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -71,7 +60,6 @@ pub struct SiftTermFreq {
     pub poslen: u32,
     pub r#ref: u32,
 }
-
 /// C-ABI mirror of `SiftTokenStream` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -81,7 +69,6 @@ pub struct SiftTokenStream {
     pub off: c_int,
     pub pos: u32,
 }
-
 /// C-ABI mirror of `SiftQNode` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -107,7 +94,6 @@ pub struct SiftQNode {
     pub tail: *mut u32,
     pub ntail: c_int,
 }
-
 /// C-ABI mirror of `SiftQuery` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -117,7 +103,6 @@ pub struct SiftQuery {
     pub analyzed: bool,
     pub needs_recheck: bool,
 }
-
 /// C-ABI mirror of `SiftFst` (opaque to callers, allocated in `mcxt`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -126,7 +111,6 @@ pub struct SiftFst {
     pub len: u64,
     pub root_off: u64,
 }
-
 /// C-ABI mirror of `SiftBmw128` in `src/bm25/posting/posting.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -135,7 +119,6 @@ pub struct SiftBmw128 {
     pub flags: u8,
     pub min_dl: u16,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPosBlk {
@@ -157,7 +140,6 @@ pub struct SiftPosBlk {
     pub cnt: [u32; SIFT_POS_EVERY],
     pub gofs: [u64; SIFT_POS_EVERY + 1],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPosBytes {
@@ -166,7 +148,6 @@ pub struct SiftPosBytes {
     pub cap: usize,
     pub mcxt: *mut HostMemCtx,
 }
-
 /// C-ABI mirror of `SiftPosBuf` in `src/bm25/posting/posting.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -176,8 +157,6 @@ pub struct SiftPosBuf {
     pub cap: u32,
     pub mcxt: *mut HostMemCtx,
 }
-
-/// Runtime limits passed from C (`sift_limit` macros, honoring `SIFT_TESTING` overrides).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftBm25Limits {
@@ -195,12 +174,10 @@ pub struct SiftBm25Limits {
     pub regex_bytes: i32,
     pub boost: f64,
 }
-
 const FOLD_MAX_LEN: i32 = 715_827_882;
 const _: () = assert!(
     FOLD_MAX_LEN == (i32::MAX - 1) / sift_bm25::analyze::tables::SIFT_FOLD_MAX_EXPAND as i32
 );
-
 impl Default for SiftBm25Limits {
     fn default() -> Self {
         Self {
@@ -220,7 +197,6 @@ impl Default for SiftBm25Limits {
         }
     }
 }
-
 impl SiftBm25Limits {
     pub fn to_query_limits(self) -> QueryLimits {
         QueryLimits {
@@ -234,16 +210,11 @@ impl SiftBm25Limits {
         }
     }
 }
-
-/// Reads a NUL-terminated C string from a fixed-size `c_char` buffer.
 pub(crate) fn c_array_bytes(buf: &[c_char]) -> &[u8] {
-    // SAFETY: `c_char` and `u8` have identical size and alignment (1 byte).
     let raw = unsafe { slice::from_raw_parts(buf.as_ptr().cast::<u8>(), buf.len()) };
     let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
     &raw[..end]
 }
-
-/// Copies `src` into a fixed-size NUL-terminated `c_char` buffer (like `strlcpy`).
 pub(crate) fn write_c_array(dst: &mut [c_char], src: &[u8]) {
     dst.fill(0);
     if dst.is_empty() {
@@ -254,24 +225,13 @@ pub(crate) fn write_c_array(dst: &mut [c_char], src: &[u8]) {
         *d = b as c_char;
     }
 }
-
-/// Reads a C string pointer into a byte slice (empty if null).
-///
-/// # Safety
-/// If `p` is non-null, it must point to a valid NUL-terminated C string.
 pub(crate) unsafe fn c_str_bytes<'a>(p: *const c_char) -> &'a [u8] {
     if p.is_null() {
         &[]
     } else {
-        // SAFETY: caller guarantees `p` is a valid NUL-terminated C string.
         unsafe { CStr::from_ptr(p) }.to_bytes()
     }
 }
-
-/// Allocates `bytes` (zeroed when `zero` is true) in `CurrentMemoryContext` (or `cx` if non-null).
-///
-/// # Safety
-/// `cx` must be null or a valid host `MemoryContext`.
 pub(crate) unsafe fn host_alloc_checked(
     cx: *mut HostMemCtx,
     bytes: usize,
@@ -279,7 +239,6 @@ pub(crate) unsafe fn host_alloc_checked(
 ) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let req = bytes.max(1);
-    // SAFETY: `sift_host_alloc` wraps PG/SQLite allocation safely without longjmp.
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), req, 8, zero, &mut eb) };
     if ptr.is_null() {
         let st = if eb.status == 0 {
@@ -291,22 +250,14 @@ pub(crate) unsafe fn host_alloc_checked(
     }
     Ok(ptr)
 }
-
-/// Duplicates `bytes` as a NUL-terminated C string in `CurrentMemoryContext`.
-///
-/// # Safety
-/// Must be called with a valid active host `CurrentMemoryContext`.
 pub(crate) fn host_pnstrdup(bytes: &[u8]) -> Result<*mut c_char, SiftError> {
-    // SAFETY: allocates `bytes.len() + 1` bytes in `CurrentMemoryContext`.
-    let dst = unsafe { host_alloc_checked(ptr::null_mut(), bytes.len() + 1, false)? }.cast::<u8>();
     unsafe {
+        let dst = (host_alloc_checked(ptr::null_mut(), bytes.len() + 1, false)?).cast::<u8>();
         sift_pg_base::guard::write_slice(dst, bytes.as_ref());
         *dst.add(bytes.len()) = 0;
+        Ok(dst.cast::<c_char>())
     }
-    Ok(dst.cast::<c_char>())
 }
-
-/// Rebinds BM25 engine SIMD dispatch pointers when `sift.simd` changes.
 pub fn rebind_bm25_simd() {
     super::bmw128::rebind_bmw128_simd();
 }

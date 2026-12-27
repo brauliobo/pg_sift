@@ -1,23 +1,4 @@
-//! Live C-ABI cutover for `src/core/f1/relocate.c` (deleted), backed by `sift-f1-store`.
-
 use crate::common::host_out;
-pub(crate) use crate::store::shims::{
-    sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_imm_extents_try,
-    sift_f1s_new_gen_try, sift_f1s_read_checked_page_try, sift_f1s_remap_page_try,
-    sift_f1s_test_shrink_gate_try, sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try,
-    sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try, sift_f1s_wt_reserve_try,
-};
-use crate::store::store::rel_name;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_pg_base::host_result;
-
-use sift_abi::HostRel;
-use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType, SiftSegKind};
-use sift_host::SiftError;
-
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{corrupt_index_err, invariant_err};
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
@@ -25,11 +6,24 @@ use crate::store::freelist::{
     BUFFER_LOCK_SHARE, add_space_written, is_space_exclusive, read_chain_rs, set_space_limit,
     sift_f1c_rel_nblocks_try,
 };
+pub(crate) use crate::store::shims::{
+    sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_imm_extents_try,
+    sift_f1s_new_gen_try, sift_f1s_read_checked_page_try, sift_f1s_remap_page_try,
+    sift_f1s_test_shrink_gate_try, sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try,
+    sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try, sift_f1s_wt_reserve_try,
+};
+use crate::store::store::rel_name;
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType, SiftSegKind};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(crate) const SPACE_MIN_RUN_BLOCKS: u32 = 16;
 use crate::consts::SIFT_TBL_SEG_WBUF;
-
 /// C-ABI `SiftRelocMap` matching `src/core/f1/page.h` (opaque to external callers).
 #[repr(C)]
 #[derive(Debug)]
@@ -38,7 +32,6 @@ pub struct CSiftRelocMap {
     pub fresh: Vec<CSiftExtent>,
     pub by_start: Vec<usize>,
 }
-
 impl CSiftRelocMap {
     fn new(old: Vec<CSiftExtent>, fresh: Vec<CSiftExtent>) -> Self {
         let mut by_start: Vec<usize> = (0..old.len()).collect();
@@ -49,7 +42,6 @@ impl CSiftRelocMap {
             by_start,
         }
     }
-
     fn remap(&self, blk: u32) -> Result<u32, SiftError> {
         if blk == INVALID_BLOCK_NUMBER {
             return Ok(blk);
@@ -75,37 +67,26 @@ impl CSiftRelocMap {
         ))
     }
 }
-
-/// Direct C export: `sift_store_relocated_block`.
-///
-/// # Safety
-/// `m` must point to a live `CSiftRelocMap`.
 pub unsafe fn sift_store_relocated_block(blk: u32, m: *const c_void) -> u32 {
-    // SAFETY: `m` is passed by `relocate_page` callback while `CSiftRelocMap` is live on stack.
     let map = unsafe { &*m.cast::<CSiftRelocMap>() };
     map.remap(blk).unwrap_or(INVALID_BLOCK_NUMBER)
 }
-
 #[derive(Clone, Debug)]
 pub(crate) struct ShrinkSeg {
     pub ext: Vec<CSiftExtent>,
     pub ndata: usize,
     pub end: u32,
 }
-
-/// Opaque Rust-owned `SiftShrinkLayout`.
 #[derive(Debug)]
 pub struct RsShrinkLayout {
     pub(crate) segs: Vec<ShrinkSeg>,
     pub(crate) chain: Vec<u32>,
     pub(crate) free: Vec<CSiftFreeExtent>,
 }
-
 #[inline]
 fn space_fits(e: &CSiftFreeExtent, min: u32, limit: u32) -> bool {
     e.nblocks >= min && e.start < limit && min <= limit - e.start
 }
-
 pub(crate) fn relocation_pick(free: &[CSiftFreeExtent], min: u32, limit: u32) -> Option<usize> {
     let mut best: Option<usize> = None;
     for (k, e) in free.iter().enumerate() {
@@ -115,25 +96,21 @@ pub(crate) fn relocation_pick(free: &[CSiftFreeExtent], min: u32, limit: u32) ->
     }
     best
 }
-
 pub(crate) fn relocation_leaves_spare(free: &[CSiftFreeExtent], n: usize, given_back: u32) -> bool {
     let spare: u64 = u64::from(given_back) + free.iter().map(|e| u64::from(e.nblocks)).sum::<u64>();
     spare >= n.div_ceil(SIFT_FREELIST_CAP) as u64
 }
-
 pub(crate) fn load_free_extents(rel: *mut HostRel) -> Result<Vec<CSiftFreeExtent>, SiftError> {
     crate::store::freelist_ops::with_locked_meta(rel, BUFFER_LOCK_SHARE, |metabuf, _, _| {
         Ok(read_chain_rs(rel, metabuf, 0)?.ext)
     })
 }
-
 struct RelocPlan {
     source: Vec<CSiftExtent>,
     fresh: Vec<CSiftExtent>,
     data_at: usize,
     map: CSiftRelocMap,
 }
-
 fn relocation_plan(
     rel: *mut HostRel,
     entry: &CSiftSegEntry,
@@ -214,7 +191,6 @@ fn relocation_plan(
         map,
     }))
 }
-
 fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
     if blk == entry.header_blk {
         return if entry.kind == SiftSegKind::Immutable as u8 {
@@ -232,9 +208,6 @@ fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
         SiftPageType::Live as u16
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_store_relocate`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_relocate(
     rel: *mut HostRel,
@@ -248,7 +221,6 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
     relocate_page: *const c_void,
     written_out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             debug_assert!(is_space_exclusive());
@@ -278,7 +250,6 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             })();
             set_space_limit(INVALID_BLOCK_NUMBER);
             reserve_res?;
-
             let mut page = [0u8; SIFT_BLCKSZ];
             let data_ext = &plan.fresh[plan.data_at..];
             let call_cb = !relocate_page.is_null() && (entry.flags & SIFT_TBL_SEG_WBUF) != 0;
@@ -286,7 +257,6 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
                 for j in 0..plan.source[i].nblocks {
                     let blk = plan.source[i].start + j;
                     let ptype = relocation_page_type(entry, blk, i >= plan.data_at);
-
                     host_result!(sift_f1s_read_checked_page_try(
                         rel,
                         blk,
@@ -294,7 +264,6 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
                         entry.generation,
                         page.as_mut_ptr()
                     ))?;
-
                     host_result!(sift_f1s_remap_page_try(
                         page.as_mut_ptr(),
                         ptype,
@@ -318,35 +287,29 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             fresh_entry.generation = generation;
             fresh_entry.header_blk = plan.map.remap(entry.header_blk)?;
             add_space_written(blocks);
-
             *entry_new_out = fresh_entry;
             *written_out = blocks * (SIFT_BLCKSZ as u64);
-
             Ok(())
         }
     }
 }
-
 #[derive(Copy, Clone)]
 pub(crate) struct ShiftPart {
     pub src: CSiftExtent,
     pub dst: u32,
     pub ext: i32,
 }
-
 #[derive(Copy, Clone)]
 pub(crate) struct ShiftPiece {
     pub run: CSiftExtent,
     pub ext: i32,
 }
-
 pub(crate) fn load_shift_pieces(
     rel: *mut HostRel,
     entry: &CSiftSegEntry,
     min_end_excl: u32,
     hdrcopy: &mut [u8; SIFT_BLCKSZ],
 ) -> Result<(u32, Vec<CSiftExtent>, Vec<ShiftPiece>), SiftError> {
-    // SAFETY: reads and checks SEGHEADER page under SIFT_HOST_TRY.
     unsafe {
         host_result!(sift_f1s_read_checked_page_try(
             rel,
@@ -400,7 +363,6 @@ pub(crate) fn load_shift_pieces(
     });
     Ok((nextents, ext_vec, pieces))
 }
-
 pub(crate) fn pack_shift_pieces<F>(
     nextents: u32,
     pieces: &[ShiftPiece],
@@ -411,9 +373,7 @@ pub(crate) fn pack_shift_pieces<F>(
 where
     F: FnMut(u32, u32, u32) -> Result<Option<(u32, u32)>, SiftError>,
 {
-    let mut moved = 0u64;
-    let mut parts = Vec::new();
-    let mut ndata = 0usize;
+    let (mut moved, mut parts, mut ndata) = (0u64, Vec::new(), 0usize);
     for p in pieces {
         if moved >= maxblocks {
             break;
@@ -468,7 +428,6 @@ where
     }
     Ok((parts, ndata))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn shift_finish(
     rel: *mut HostRel,
@@ -482,7 +441,6 @@ pub(crate) fn shift_finish(
     release_out: *mut *mut CSiftExtent,
     nrelease_out: *mut i32,
 ) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut copy = [0u8; SIFT_BLCKSZ];
         let mut moved = 0u64;
@@ -505,7 +463,6 @@ pub(crate) fn shift_finish(
             }
             moved += u64::from(p.src.nblocks);
         }
-
         parts.sort_unstable_by_key(|p| p.src.start);
         let mut list: Vec<CSiftExtent> = Vec::with_capacity(orig_extents.len() + parts.len());
         let mut by_ext: Vec<Vec<usize>> = vec![Vec::new(); orig_extents.len()];
@@ -549,11 +506,9 @@ pub(crate) fn shift_finish(
         sift_maint::tomb::seghdr_rewrite_extents(hdrcopy, &new_pairs, set_live, new_live_first);
         sift_f1s_wt_put_page_try(wt, newhdr, hdrcopy.as_ptr())?;
         sift_f1s_wt_finish_try(wt)?;
-
         let nrel = parts.len() + 1;
         let rel_ext = pg_alloc(ptr::null_mut(), nrel * size_of::<CSiftExtent>(), false)?
             .cast::<CSiftExtent>();
-
         for (i, p) in parts.iter().enumerate() {
             *rel_ext.add(i) = p.src;
         }
@@ -566,14 +521,10 @@ pub(crate) fn shift_finish(
         let mut fresh = *entry;
         fresh.header_blk = newhdr;
         *entry_new_out = fresh;
-
         add_space_written(moved + 1);
         Ok((moved + 1) * (SIFT_BLCKSZ as u64))
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_store_shift`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_shift(
     rel: *mut HostRel,
@@ -585,7 +536,6 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
     nrelease_out: *mut i32,
     written_out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         debug_assert!(is_space_exclusive());
         let entry = &*entry_ptr;
@@ -593,8 +543,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
         let (nextents, orig_ext, pieces) = load_shift_pieces(rel, entry, 0, &mut hdrcopy)?;
         let mut free = load_free_extents(rel)?;
         let maxblocks = (budget / (SIFT_BLCKSZ as u64)).saturating_sub(1);
-        let mut newhdr = INVALID_BLOCK_NUMBER;
-        let mut hdrfirst = false;
+        let (mut newhdr, mut hdrfirst) = (INVALID_BLOCK_NUMBER, false);
         if let Some(hb) = relocation_pick(&free, 1, entry.header_blk) {
             newhdr = free[hb].start;
             free[hb].start += 1;
@@ -626,8 +575,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
                 newhdr = free[hb].start;
             }
         }
-        let mut given_back = 0u32;
-        let parts_plus_one = parts.len() + 1;
+        let (mut given_back, parts_plus_one) = (0u32, parts.len() + 1);
         if let Some(last) = parts.last_mut()
             && last.ext >= 0
             && last.src.nblocks > SPACE_MIN_RUN_BLOCKS
@@ -643,7 +591,6 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
             *written_out = 0;
             return Ok(());
         }
-
         let res: Result<(), SiftError> = (|| {
             if hdrfirst {
                 set_space_limit(entry.header_blk);
@@ -699,6 +646,4 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
         Ok(())
     }
 }
-
-/// Suppress unused constant warning.
 const _: usize = SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_PAYLOAD;

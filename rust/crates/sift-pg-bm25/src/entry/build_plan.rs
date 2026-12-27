@@ -1,13 +1,6 @@
-//! Thin PG-only C-ABI shims for merge range sizing and index field-name derivation
-//! (`src/host_pg/bm25_maint.c`, `pg_misc_api.rs`, `index_access::build`).
-
-use core::ffi::{CStr, c_char, c_int};
-
-use sift_bm25::build_plan::{ParallelBuildLayout, count_explicit_fields, derive_key_field_names};
-
 use crate::guard::{opt_slice, opt_slice_mut};
-
-/// C-ABI layout struct passed from `index_access::build` to `build_par_enter_setup_rs`.
+use core::ffi::{CStr, c_char, c_int};
+use sift_bm25::build_plan::{ParallelBuildLayout, count_explicit_fields, derive_key_field_names};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftBuildParLayoutC {
@@ -22,7 +15,6 @@ pub struct SiftBuildParLayoutC {
     pub budget: usize,
     pub resident_budget: usize,
 }
-
 impl From<ParallelBuildLayout> for SiftBuildParLayoutC {
     fn from(r: ParallelBuildLayout) -> Self {
         Self {
@@ -39,27 +31,19 @@ impl From<ParallelBuildLayout> for SiftBuildParLayoutC {
         }
     }
 }
-
-/// # Safety
-/// `explicit` must be null or a valid NUL-terminated C string.
 pub unsafe extern "C" fn sift_rs_bm25_count_fields(explicit: *const c_char) -> c_int {
     if explicit.is_null() {
         return 0;
     }
-    // SAFETY: `explicit` is a valid NUL-terminated string.
     let bytes = unsafe { CStr::from_ptr(explicit).to_bytes() };
     count_explicit_fields(bytes) as c_int
 }
-
-/// # Safety
-/// `attnames[..nkey]` must be valid NUL-terminated C strings; `out[..cap]` writable.
 pub unsafe extern "C" fn sift_rs_bm25_derive_key_fields(
     attnames: *const *const c_char,
     nkey: c_int,
     out: *mut c_char,
     cap: usize,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() || cap == 0 {
             return 0;

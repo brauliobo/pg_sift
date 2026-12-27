@@ -1,6 +1,5 @@
 use crate::crt::errctx_extlock::CCheckStepFn;
 use core::ffi::{c_char, c_void};
-
 unsafe extern "C" {
     pub(super) fn sift_crt_pg_error_context(
         what: *const c_char,
@@ -24,31 +23,26 @@ use sift_abi::{
     HostMemCtx, HostRel, HostWriteTarget, PgErrorData, PgExplainState, PgNode, SiftErrBuf,
     SiftStatus,
 };
-
 macro_rules! pg_actions {
     ($($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),*);)*) => {
         unsafe extern "C" {
             $(
                 $(#[$attr])*
-
                 pub(super) fn $name($($arg: $ty,)* err: *mut SiftErrBuf) -> SiftStatus;
             )*
         }
     };
 }
-
 macro_rules! pg_queries {
     ($($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),*);)*) => {
         unsafe extern "C" {
             $(
                 $(#[$attr])*
-
                 pub(super) fn $name($($arg: $ty),*) -> u64;
             )*
         }
     };
 }
-
 pg_actions! {
     sift_crt_pg_alloc(p0: *mut c_void, u0: u64, out_ret: *mut u64);
     sift_crt_pg_alloc_zero(p0: *mut HostMemCtx, u0: u64, out_ret: *mut u64);
@@ -298,7 +292,6 @@ pg_actions! {
     sift_crt_pg_hybrid_page(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_hybrid_sink(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void);
 }
-
 pg_queries! {
     sift_crt_pg_parent(p0: *const HostMemCtx);
     sift_crt_pg_first_child(p0: *const HostMemCtx);

@@ -1,17 +1,3 @@
-//! Rust orchestration for scope declaration validation, btree selection/memoization,
-//! dependency edge reconciliation, leaf construction, and leg discovery (`col_scope_decl.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-use std::collections::HashSet;
-
-use sift_abi::col::{
-    SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
-};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::host::f2::{
     sift_rs_f2b_btree_memo_get, sift_rs_f2b_btree_memo_put, sift_rs_f2b_find_dup_hop,
     sift_rs_f2b_select_pair_btree,
@@ -23,14 +9,21 @@ use crate::scope::make::{
     sift_rs_scope_hop_journal, sift_rs_scope_journal_drop_unused, sift_rs_scope_journal_index,
     sift_rs_scope_journal_make,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::col::{
+    SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use std::collections::HashSet;
 const BTREE_MEMO_N: u32 = 8;
 pub use crate::abi::consts::SIFT_COL_MAX_COLS;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_JOURNAL_DEFER;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_JOURNAL_PLAIN;
-
 /// C-ABI mirror of `SiftScopeLeg` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -48,18 +41,15 @@ pub struct SiftScopeLegC {
     pub _pad1: u32,
     pub via_pred: *mut c_void,
 }
-
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, sift_cpg_table_close, sift_cpg_table_open,
 };
 use sift_pg_core::abi::SiftColDef;
-
 fn leg_predicate(btree: u32) -> Result<*mut c_void, SiftError> {
     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         super::ffi::sift_sc_predicate(btree, output, eb)
     })
 }
-
 fn time_leaf(defs: &[SiftColDef]) -> c_int {
     defs.iter()
         .position(|d| {
@@ -73,7 +63,6 @@ fn time_leaf(defs: &[SiftColDef]) -> c_int {
         })
         .map_or(-1, |id| id as c_int)
 }
-
 fn btree_memo_slot() -> u32 {
     use core::cell::Cell;
     thread_local! {
@@ -85,7 +74,6 @@ fn btree_memo_slot() -> u32 {
         crate::datum_cache::ring_index(v, c"btree_memo_ring") % BTREE_MEMO_N
     })
 }
-
 fn recorded_btree(
     index_oid: u32,
     rel: *mut HostRel,
@@ -129,7 +117,6 @@ fn recorded_btree(
     );
     Ok(btree)
 }
-
 fn pair_index(
     rel: *mut HostRel,
     spec: *const c_void,
@@ -172,7 +159,6 @@ fn pair_index(
     }?;
     Ok(0)
 }
-
 fn open_path(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -195,7 +181,6 @@ fn open_path(
     })?;
     Ok((rel.cast(), [a, b]))
 }
-
 fn path_index(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -205,7 +190,6 @@ fn path_index(
     a_out: &mut i16,
     b_out: &mut i16,
 ) -> Result<u32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mc_has_heap = crate::am::relation_access::cm_rel_info(index).heap_oid != 0;
         if !mc_has_heap {
@@ -248,11 +232,6 @@ fn path_index(
         Ok(bt)
     }
 }
-
-/// `sift_scope_relation_index` and `sift_scope_hop_index` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_path_index(
     heap: *mut HostRel,
@@ -264,9 +243,7 @@ pub unsafe fn sift_rs_scope_path_index(
     b_out: *mut i16,
     bt_out: *mut u32,
 ) -> Result<(), SiftError> {
-    let mut rel = ptr::null_mut();
-    let mut a = 0i16;
-    let mut b = 0i16;
+    let (mut rel, mut a, mut b) = (ptr::null_mut(), 0i16, 0i16);
     let bt = path_index(heap, index, spec, path, &mut rel, &mut a, &mut b)?;
     unsafe {
         *rel_out = rel.cast();
@@ -276,7 +253,6 @@ pub unsafe fn sift_rs_scope_path_index(
     }
     Ok(())
 }
-
 struct JournalNeed {
     spec: *const c_void,
     rel: *mut HostRel,
@@ -286,24 +262,17 @@ struct JournalNeed {
     key: i16,
     btree: u32,
 }
-
 fn push_unique(v: &mut Vec<u32>, oid: u32) {
     if oid != 0 && !v.contains(&oid) {
         v.push(oid);
     }
 }
-
-/// `sift_scope_resolve` in Rust.
-///
-/// # Safety
-/// `heap`, `index` must be valid.
 pub unsafe fn sift_rs_scope_resolve(
     heap: *mut HostRel,
     index: *mut HostRel,
     sticky: bool,
     make: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pc_count: i64 = Default::default();
         let mut pc_owner: u64 = Default::default();
@@ -410,7 +379,6 @@ pub unsafe fn sift_rs_scope_resolve(
                     }
                     push_unique(&mut keep, bt);
                 }
-
                 host_result!(super::ffi::sift_sc_needs(
                     ks_list,
                     rels[0].cast(),
@@ -463,7 +431,6 @@ pub unsafe fn sift_rs_scope_resolve(
                 needs.sort_by_key(|n| n.rel_oid);
                 for n in &needs {
                     let mut joid = 0u32;
-
                     sift_rs_scope_journal_make(
                         n.spec, n.rel, n.hop, n.member, n.key, n.btree, make, &mut joid,
                     )?;
@@ -476,7 +443,6 @@ pub unsafe fn sift_rs_scope_resolve(
             sift_cpg_table_close(r.cast(), NO_LOCK);
         }
         work_res?;
-
         host_result!(super::host_a3::sync_edges(
             index,
             keep.as_ptr().cast_mut().cast(),
@@ -488,11 +454,6 @@ pub unsafe fn sift_rs_scope_resolve(
         Ok(())
     }
 }
-
-/// `sift_scope_alter` in Rust.
-///
-/// # Safety
-/// `heap`, `index`, and `eb` must be valid.
 pub unsafe fn sift_rs_scope_alter(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -510,39 +471,31 @@ pub unsafe fn sift_rs_scope_alter(
     };
     unsafe { crate::guard::run_ffi(eb, _f) }
 }
-
-/// `sift_scope_time_leaf` in Rust.
-///
-/// # Safety
-/// `defs` must have `n` elements.
 pub unsafe fn sift_rs_scope_time_leaf(
     defs: *const c_void,
     n: c_int,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n.max(0) as usize) };
-    unsafe { *out = time_leaf(cols) };
-    Ok(())
+    unsafe {
+        let cols = crate::guard::opt_slice(defs.cast::<SiftColDef>(), n.max(0) as usize);
+        *out = time_leaf(cols);
+        Ok(())
+    }
 }
-
 pub(super) fn specs_count(index: *mut HostRel) -> Result<c_int, SiftError> {
     sift_pg_base::guard::host_out(0, |output, eb| unsafe {
         super::ffi::sift_sc_spec(index, -1, output, &mut ptr::null_mut(), eb)
     })
 }
-
 fn spec_at(index: *mut HostRel, scope: i32) -> Result<(*mut c_void, bool), SiftError> {
-    let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        super::ffi::sift_sc_spec(index, scope, &mut 0, output, eb)
-    })?;
-    let joined = !spec.is_null() && unsafe { super::declaration::read_spec(spec, 0) }.has_joined;
-    Ok((spec, joined))
+    unsafe {
+        let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            super::ffi::sift_sc_spec(index, scope, &mut 0, output, eb)
+        })?;
+        let joined = !spec.is_null() && super::declaration::read_spec(spec, 0).has_joined;
+        Ok((spec, joined))
+    }
 }
-
-/// `sift_scope_coded` in Rust.
-///
-/// # Safety
-/// `index`, `out` must be valid.
 pub unsafe fn sift_rs_scope_coded(index: *mut HostRel, out: &mut bool) -> Result<(), SiftError> {
     let n = specs_count(index)? as usize;
     let mut coded = false;
@@ -560,11 +513,6 @@ pub unsafe fn sift_rs_scope_coded(index: *mut HostRel, out: &mut bool) -> Result
     *out = coded;
     Ok(())
 }
-
-/// `sift_scope_stamp_key_of` in Rust.
-///
-/// # Safety
-/// `index`, `out` must be valid.
 pub unsafe fn sift_rs_scope_stamp_key_of(
     index: *mut HostRel,
     ord: c_int,
@@ -576,11 +524,6 @@ pub unsafe fn sift_rs_scope_stamp_key_of(
     unsafe { *out = c_stamp };
     Ok(())
 }
-
-/// `sift_scope_stamp_key` in Rust.
-///
-/// # Safety
-/// `index`, `out` must be valid.
 pub unsafe fn sift_rs_scope_stamp_key(
     index: *mut HostRel,
     out: *mut bool,
@@ -600,11 +543,6 @@ pub unsafe fn sift_rs_scope_stamp_key(
     unsafe { *out = any };
     Ok(())
 }
-
-/// `sift_scope_leaves` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_leaves(
     index: *mut HostRel,
@@ -685,11 +623,6 @@ pub unsafe fn sift_rs_scope_leaves(
     };
     unsafe { crate::guard::run_ffi(eb, _f) }
 }
-
-/// `sift_scope_pairs_multiset` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_pairs_multiset(
     index: *mut HostRel,
     spec: *const c_void,
@@ -750,70 +683,63 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
     unsafe { *out = bt == 0 || !uniq };
     Ok(())
 }
-
-/// `sift_scope_legs_find` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_legs_find(
     index: *mut HostRel,
     scope: c_int,
     legs: *mut SiftScopeLegC,
     out_n: *mut c_int,
 ) -> Result<(), SiftError> {
-    let (spec, joined) = spec_at(index, scope)?;
-    let is_idx = unsafe { crate::am::relation_access::cm_rel_info(index) }.heap_oid != 0;
-    let fact_oid = unsafe { super::tramps::sift_scope_fact_oid(index.cast()) };
-    let heap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, output, err)
-    })?;
-    let work = (|| -> Result<c_int, SiftError> {
-        if !is_idx && joined {
-            return Ok(0);
-        }
-        let l0 = unsafe { &mut *legs };
-        let mut rel = ptr::null_mut();
-        let bt0 = path_index(heap, index, spec, 0, &mut rel, &mut l0.member, &mut l0.key)?;
-        l0.btree = bt0;
-        if bt0 == 0 {
-            return Ok(0);
-        }
-        l0.rel = unsafe { sift_cpg_rel_oid(rel.cast()) };
-        l0.pred = leg_predicate(bt0)?;
-        l0.via_rel = 0;
-        unsafe { sift_cpg_table_close(rel.cast(), NO_LOCK) };
-        if !joined {
-            return Ok(1);
-        }
-        let l1 = unsafe { &mut *legs.add(1) };
-        let mut rel1 = ptr::null_mut();
-        let mut via = ptr::null_mut();
-        let bt1 = path_index(heap, index, spec, 1, &mut rel1, &mut l1.member, &mut l1.key)?;
-        l1.btree = bt1;
-        l1.rel = unsafe { sift_cpg_rel_oid(rel1.cast()) };
-        l1.pred = leg_predicate(bt1)?;
-        let bt2 = path_index(
-            heap,
-            index,
-            spec,
-            2,
-            &mut via,
-            &mut l1.via_join,
-            &mut l1.via_member,
-        )?;
-        l1.via_btree = bt2;
-        l1.via_rel = unsafe { sift_cpg_rel_oid(via.cast()) };
-        l1.via_pred = leg_predicate(bt2)?;
-        unsafe {
+    unsafe {
+        let (spec, joined) = spec_at(index, scope)?;
+        let is_idx = crate::am::relation_access::cm_rel_info(index).heap_oid != 0;
+        let fact_oid = super::tramps::sift_scope_fact_oid(index.cast());
+        let heap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, err| {
+            sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, output, err)
+        })?;
+        let work = (|| -> Result<c_int, SiftError> {
+            if !is_idx && joined {
+                return Ok(0);
+            }
+            let l0 = &mut *legs;
+            let mut rel = ptr::null_mut();
+            let bt0 = path_index(heap, index, spec, 0, &mut rel, &mut l0.member, &mut l0.key)?;
+            l0.btree = bt0;
+            if bt0 == 0 {
+                return Ok(0);
+            }
+            l0.rel = sift_cpg_rel_oid(rel.cast());
+            l0.pred = leg_predicate(bt0)?;
+            l0.via_rel = 0;
+            sift_cpg_table_close(rel.cast(), NO_LOCK);
+            if !joined {
+                return Ok(1);
+            }
+            let l1 = &mut *legs.add(1);
+            let (mut rel1, mut via) = (ptr::null_mut(), ptr::null_mut());
+            let bt1 = path_index(heap, index, spec, 1, &mut rel1, &mut l1.member, &mut l1.key)?;
+            l1.btree = bt1;
+            l1.rel = sift_cpg_rel_oid(rel1.cast());
+            l1.pred = leg_predicate(bt1)?;
+            let bt2 = path_index(
+                heap,
+                index,
+                spec,
+                2,
+                &mut via,
+                &mut l1.via_join,
+                &mut l1.via_member,
+            )?;
+            l1.via_btree = bt2;
+            l1.via_rel = sift_cpg_rel_oid(via.cast());
+            l1.via_pred = leg_predicate(bt2)?;
             sift_cpg_table_close(rel1.cast(), NO_LOCK);
             sift_cpg_table_close(via.cast(), NO_LOCK);
-        }
-        Ok(2)
-    })();
-    unsafe { sift_cpg_table_close(heap, NO_LOCK) };
-    let n = work?;
-    unsafe { *out_n = n };
-    Ok(())
+            Ok(2)
+        })();
+        sift_cpg_table_close(heap, NO_LOCK);
+        let n = work?;
+        *out_n = n;
+        Ok(())
+    }
 }
-
 const _: usize = core::mem::size_of::<*const c_char>();

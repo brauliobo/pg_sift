@@ -1,12 +1,9 @@
 #![allow(unused_imports)]
-
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::*;
 use crate::plan::host::inlines::read_fields;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{invoke, pg};
 #[derive(Default)]
 pub(crate) struct RangeDimension {
     pub(crate) root: *mut c_void,
@@ -17,7 +14,6 @@ pub(crate) struct RangeDimension {
 impl RangeDimension {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [dm, rn] = [a.dimension, a.variable];
         read_fields!(
             dm,
@@ -109,7 +105,6 @@ impl RangeDimension {
                         };
                         let oa = pg::operator_info(on)?;
                         let eq = oa.restriction == 101; // F_EQSEL == 101
-                        // F_RANGE_CONTAINED_BY == 3861, F_RANGE_CONTAINS == 3859
                         let mut sb = fnid == 3861;
                         if (vt != 6 || read::var_levelsup(v as u64) != 0)
                             && node_tags(na, false).1 == 7
@@ -186,11 +181,9 @@ impl RangeDimension {
             }
         }
         a.found = 0;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct RangeVar {
     pub(crate) root: *mut c_void,
@@ -200,7 +193,6 @@ pub(crate) struct RangeVar {
 impl RangeVar {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [rn_no, rn_att] = fd_batch(a.variable, [FD_VAR_VARNO, FD_VAR_VARATTNO]);
         let ecs = u2p(fd_get(a.root, FD_PLANNERINFO_EQ_CLASSES));
         for i in 0..list_length(ecs.cast()) as i64 {
@@ -246,11 +238,9 @@ impl RangeVar {
             }
         }
         a.matches = 0;
-
         Ok(())
     }
 }
-
 fn constant_list(value: *mut c_void) -> Result<*mut c_void, SiftError> {
     if read::const_isnull(value as u64) != 0 {
         Ok(ptr::null_mut())

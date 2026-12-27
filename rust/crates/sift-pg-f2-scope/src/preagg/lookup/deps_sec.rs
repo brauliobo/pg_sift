@@ -1,34 +1,24 @@
-//! Live C-ABI FFI exports for `SEC_LOOKUP_DEPS` validation and serialization
-//! (split from `lookup_deps.rs`).
-
+use crate::host::{
+    sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_rdep_validate,
+    sift_rdep_validate_header,
+};
+use crate::preagg::lookup::deps::{
+    SiftDerivedListPart, SiftLookupDepsHdr, SiftLookupDepsSlot, align8, deps_slot_validate,
+    deps_spec_valid,
+};
+#[cfg(feature = "testing")]
+use crate::preagg::sift_preagg_refresh_stats;
+use crate::preagg::{
+    F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_V2_POOLED_VAL, F2C_PV_LDEP_V2_VALIDATE, f2c_phase_visit,
+};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_f2_derived::lookup::{
     SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_HAS_REFS,
     SIFT_LDEP_HDR_REFS_POOLED, SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION,
     SIFT_LOOKUP_DEPS_VERSION_V2,
 };
-
-use crate::host::sift_deps_pool_parse;
-use crate::host::sift_deps_pooled_refs_validate;
-use crate::host::sift_rdep_validate;
-use crate::host::sift_rdep_validate_header;
-
-use crate::preagg::F2C_PV_LDEP_V2_POOL_PARSE;
-use crate::preagg::F2C_PV_LDEP_V2_POOLED_VAL;
-use crate::preagg::F2C_PV_LDEP_V2_VALIDATE;
-use crate::preagg::f2c_phase_visit;
-use crate::preagg::lookup::deps::SiftDerivedListPart;
-use crate::preagg::lookup::deps::SiftLookupDepsHdr;
-use crate::preagg::lookup::deps::SiftLookupDepsSlot;
-use crate::preagg::lookup::deps::align8;
-use crate::preagg::lookup::deps::deps_slot_validate;
-use crate::preagg::lookup::deps::deps_spec_valid;
-#[cfg(feature = "testing")]
-use crate::preagg::sift_preagg_refresh_stats;
-
 pub(crate) unsafe fn validate_hdr_impl(
     sec: *const c_void,
     len: u64,
@@ -36,7 +26,6 @@ pub(crate) unsafe fn validate_hdr_impl(
     expected_spec: u64,
     check_pool_monotonic: bool,
 ) -> Result<(SiftLookupDepsHdr, u64, u64, u32, bool), *const c_char> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(h) = crate::preagg::read_sec_pod::<SiftLookupDepsHdr>(sec, len) else {
             return Err(c"the lookup dependencies header is truncated".as_ptr());
@@ -109,7 +98,6 @@ pub(crate) unsafe fn validate_hdr_impl(
         Ok((h, dir_end, payload_end, pool_nstrings, false))
     }
 }
-
 unsafe fn validate_rdep_tail(
     sec: *const c_void,
     len: u64,
@@ -117,7 +105,6 @@ unsafe fn validate_rdep_tail(
     dir_end: u64,
     header_only: bool,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (h.flags & SIFT_LDEP_HDR_HAS_RDEP) == 0 {
             return ptr::null();
@@ -134,103 +121,79 @@ unsafe fn validate_rdep_tail(
         }
     }
 }
-
-/// Validates only the header (and optional RDEP header) of a `SEC_LOOKUP_DEPS` section.
-///
-/// # Safety
-/// `sec` must hold `len` readable bytes when non-null.
 pub unsafe extern "C" fn sift_deps_sec_validate_header(
     sec: *const c_void,
     len: u64,
     ngranules: u32,
     expected_spec: u64,
 ) -> *const c_char {
-    #[cfg(feature = "testing")]
-    {
-        // SAFETY: single-threaded PG backend stats struct.
-        unsafe { sift_preagg_refresh_stats.deps_sec_validations += 1 };
+    unsafe {
+        #[cfg(feature = "testing")]
+        {
+            sift_preagg_refresh_stats.deps_sec_validations += 1;
+        }
+        let (h, dir_end, _, _, bypass_only) =
+            match validate_hdr_impl(sec, len, ngranules, expected_spec, false) {
+                Ok(v) => v,
+                Err(e) => return e,
+            };
+        if bypass_only {
+            return ptr::null();
+        }
+        validate_rdep_tail(sec, len, &h, dir_end, true)
     }
-    // SAFETY: `sec` holds `len` readable bytes.
-    let (h, dir_end, _, _, bypass_only) =
-        match unsafe { validate_hdr_impl(sec, len, ngranules, expected_spec, false) } {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
-    if bypass_only {
-        return ptr::null();
-    }
-    // SAFETY: `sec` holds `len` readable bytes.
-    unsafe { validate_rdep_tail(sec, len, &h, dir_end, true) }
 }
-
-/// Fully validates a `SEC_LOOKUP_DEPS` section including every slot and optional pool/RDEP.
-///
-/// # Safety
-/// `sec` must hold `len` readable bytes when non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_deps_sec_validate(
     sec: *const c_void,
     len: u64,
     ngranules: u32,
 ) -> *const c_char {
-    f2c_phase_visit(F2C_PV_LDEP_V2_VALIDATE);
-    #[cfg(feature = "testing")]
-    {
-        // SAFETY: single-threaded PG backend stats struct.
-        unsafe { sift_preagg_refresh_stats.deps_sec_validations += 1 };
-    }
-    // SAFETY: `sec` holds `len` readable bytes.
-    let (h, dir_end, payload_end, pool_nstrings, bypass_only) =
-        match unsafe { validate_hdr_impl(sec, len, ngranules, 0, true) } {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
-    if bypass_only {
-        return ptr::null();
-    }
-    // SAFETY: `sec` holds `len` readable bytes.
-    let rerr = unsafe { validate_rdep_tail(sec, len, &h, dir_end, false) };
-    if !rerr.is_null() {
-        return rerr;
-    }
-    // SAFETY: `sec` holds `len` readable bytes.
-    let sec_slice = unsafe { slice::from_raw_parts(sec.cast::<u8>(), len as usize) };
-    // SAFETY: `h.directory_off + ngranules * 64 <= len`.
-    let slots = unsafe {
-        slice::from_raw_parts(
+    unsafe {
+        f2c_phase_visit(F2C_PV_LDEP_V2_VALIDATE);
+        #[cfg(feature = "testing")]
+        {
+            sift_preagg_refresh_stats.deps_sec_validations += 1;
+        }
+        let (h, dir_end, payload_end, pool_nstrings, bypass_only) =
+            match validate_hdr_impl(sec, len, ngranules, 0, true) {
+                Ok(v) => v,
+                Err(e) => return e,
+            };
+        if bypass_only {
+            return ptr::null();
+        }
+        let rerr = validate_rdep_tail(sec, len, &h, dir_end, false);
+        if !rerr.is_null() {
+            return rerr;
+        }
+        let sec_slice = slice::from_raw_parts(sec.cast::<u8>(), len as usize);
+        let slots = slice::from_raw_parts(
             sec.byte_add(h.directory_off as usize)
                 .cast::<SiftLookupDepsSlot>(),
             ngranules as usize,
-        )
-    };
-    for s in slots {
-        if let Some(err) =
-            deps_slot_validate(sec_slice, s, h.version, h.flags, dir_end, payload_end)
-        {
-            return err.as_ptr();
-        }
-        if (h.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 && s.refs_len > 0 {
-            f2c_phase_visit(F2C_PV_LDEP_V2_POOLED_VAL);
-            // SAFETY: `s.refs_off + s.refs_len <= payload_end <= len`.
-            let perr = unsafe {
-                sift_deps_pooled_refs_validate(
+        );
+        for s in slots {
+            if let Some(err) =
+                deps_slot_validate(sec_slice, s, h.version, h.flags, dir_end, payload_end)
+            {
+                return err.as_ptr();
+            }
+            if (h.flags & SIFT_LDEP_HDR_REFS_POOLED) != 0 && s.refs_len > 0 {
+                f2c_phase_visit(F2C_PV_LDEP_V2_POOLED_VAL);
+                let perr = sift_deps_pooled_refs_validate(
                     sec.byte_add(s.refs_off as usize).cast::<c_char>(),
                     s.refs_len,
                     pool_nstrings,
-                )
-            };
-            if !perr.is_null() {
-                return perr;
+                );
+                if !perr.is_null() {
+                    return perr;
+                }
             }
         }
+        ptr::null()
     }
-    ptr::null()
 }
-
-/// Fully validates a `SEC_LOOKUP_DEPS` section and verifies its `spec` field.
-///
-/// # Safety
-/// `sec` must hold `len` readable bytes when non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_deps_sec_validate_spec(
     sec: *const c_void,
@@ -238,34 +201,26 @@ pub unsafe extern "C" fn sift_deps_sec_validate_spec(
     ngranules: u32,
     expected_spec: u64,
 ) -> *const c_char {
-    // SAFETY: delegates to `sift_deps_sec_validate`.
-    let err = unsafe { sift_deps_sec_validate(sec, len, ngranules) };
-    if !err.is_null() {
-        return err;
-    }
-    if expected_spec != 0 {
-        let mut h = SiftLookupDepsHdr::default();
-        // SAFETY: `sift_deps_sec_validate` already confirmed `len >= 32`.
-        unsafe {
+    unsafe {
+        let err = sift_deps_sec_validate(sec, len, ngranules);
+        if !err.is_null() {
+            return err;
+        }
+        if expected_spec != 0 {
+            let mut h = SiftLookupDepsHdr::default();
             ptr::copy_nonoverlapping(
                 sec.cast::<u8>(),
                 (&raw mut h).cast::<u8>(),
                 size_of::<SiftLookupDepsHdr>(),
             );
+            if h.spec != expected_spec {
+                return c"the lookup dependencies spec does not match the derived list".as_ptr();
+            }
         }
-        if h.spec != expected_spec {
-            return c"the lookup dependencies spec does not match the derived list".as_ptr();
-        }
+        ptr::null()
     }
-    ptr::null()
 }
-
-/// Returns true iff granule `g` of `dlp` stores exact lookup ref records.
-///
-/// # Safety
-/// `dlp` must be valid.
 pub unsafe fn sift_lookup_deps_has_slot_refs(dlp: *const SiftDerivedListPart, g: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*dlp;
         if !p.deps_v2_slots.is_null() {

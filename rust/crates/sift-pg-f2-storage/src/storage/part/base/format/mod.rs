@@ -1,12 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/part/format.c`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
@@ -18,13 +9,16 @@ use crate::f2::storage::part::base::{
     part_extents, part_extlist_pages, part_header_blk, part_nextlist_pages, part_part_gen,
     part_part_id, part_total_extents, sift_r3_part_crc32c,
 };
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(crate) unsafe fn bulk_finish_with_point(
     bw: *mut c_void,
     run: *mut c_void,
     point_name: &CStr,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sift_r3_pf_bulk_n(bw) > 0 {
             host_result!(sift_r3_pf_point_hit_try(point_name.as_ptr()))?;
@@ -43,22 +37,20 @@ use crate::f2::storage::granule::part::write_abi::{
     SEC_SKIP_INDEX, SEC_TID_INDEX, SEC_TID_OFFSETS, SEC_UNIQUE_FILTER, SEC_VARIANT_EXC,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
-
 #[inline]
 fn relname_str(rel: *mut HostRel) -> String {
-    if rel.is_null() {
-        return String::new();
-    }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let p = unsafe { sift_r3_pf_relname(rel) };
-    if p.is_null() {
-        String::new()
-    } else {
-        // SAFETY: caller guarantees a valid NUL-terminated C string pointer.
-        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    unsafe {
+        if rel.is_null() {
+            return String::new();
+        }
+        let p = sift_r3_pf_relname(rel);
+        if p.is_null() {
+            String::new()
+        } else {
+            CStr::from_ptr(p).to_string_lossy().into_owned()
+        }
     }
 }
-
 fn fits_header_page(secs: &[CSecInput]) -> bool {
     let mut bytes = core::mem::size_of::<CPartHeaderData>() as u64
         + (secs.len() as u64) * core::mem::size_of::<CSecDirEntry>() as u64;
@@ -67,7 +59,6 @@ fn fits_header_page(secs: &[CSecInput]) -> bool {
     }
     bytes <= (SIFT_PAGE_PAYLOAD as u64)
 }
-
 fn section_inlinable(tag: u16) -> bool {
     matches!(
         tag,
@@ -100,7 +91,6 @@ fn section_inlinable(tag: u16) -> bool {
             | SEC_TIME_DAYMASK
     )
 }
-
 fn extent_reserve(secs: &[CSecInput]) -> u64 {
     let mut stream = 0u64;
     for s in secs {
@@ -111,7 +101,6 @@ fn extent_reserve(secs: &[CSecInput]) -> u64 {
     u64::from(SIFT_INLINE_EXTENT_RESERVE)
         .min(payload_pages(stream) * core::mem::size_of::<CExtent>() as u64)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn init_part_hdr(
     h: &mut CPartHeaderData,
@@ -160,28 +149,25 @@ fn init_part_hdr(
     h.extents_off = extents_off;
     h.fmt21_flags = pin.fmt21_flags;
 }
-
 fn tid_envelope(pin: &CPartIn, d: &mut CPartDesc) {
-    let mut tmin = u64::MAX;
-    let mut tmax = 0u64;
-    for s in unsafe { sift_pg_base::guard::opt_slice(pin.sections, pin.nsections as usize) } {
-        if s.tag != SEC_TID_INDEX {
-            continue;
-        }
-        let tix = s.data.cast::<CTidIndexEntry>();
-        let cnt = (s.len / core::mem::size_of::<CTidIndexEntry>() as u64) as usize;
-        for e in unsafe { sift_pg_base::guard::opt_slice(tix, cnt) } {
-            tmin = tmin.min(e.tid_min);
-            tmax = tmax.max(e.tid_max);
-        }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
+        let mut tmin = u64::MAX;
+        let mut tmax = 0u64;
+        for s in sift_pg_base::guard::opt_slice(pin.sections, pin.nsections as usize) {
+            if s.tag != SEC_TID_INDEX {
+                continue;
+            }
+            let tix = s.data.cast::<CTidIndexEntry>();
+            let cnt = (s.len / core::mem::size_of::<CTidIndexEntry>() as u64) as usize;
+            for e in sift_pg_base::guard::opt_slice(tix, cnt) {
+                tmin = tmin.min(e.tid_min);
+                tmax = tmax.max(e.tid_max);
+            }
+        }
         *pd_tid_min_mut(d) = tmin;
         *pd_tid_max_mut(d) = tmax;
     }
 }
-
 fn write_stream_impl(
     rel: *mut HostRel,
     pin: &CPartIn,
@@ -192,7 +178,6 @@ fn write_stream_impl(
     next: c_int,
     pre_extended: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nsec = secs.len();
         let npages = payload_pages(stream_bytes);
@@ -231,7 +216,6 @@ fn write_stream_impl(
                     }
                     let from = payload_bytes(g);
                     let n = (stream_bytes - from).min(SIFT_PAGE_PAYLOAD as u64);
-
                     sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, pin.part_gen, pin.part_id);
                     let pdata = sift_r3_pf_page_data(pg);
                     ptr::write_bytes(pdata.cast::<u8>(), 0, n as usize);
@@ -264,7 +248,6 @@ fn write_stream_impl(
                         }
                     }
                     sift_r3_pf_page_set_used(pg, n as u32);
-
                     if fresh {
                         let rc = sift_r3_pf_bulk_run_write_try(run, blk, pg, &mut eb);
                         if rc != SiftStatus::Ok {
@@ -283,7 +266,6 @@ fn write_stream_impl(
         if let Err(e) = res {
             sift_r3_mcxt_switch(cx);
             sift_r3_pf_bulk_abort(bw, run, holdoff);
-
             return Err(e);
         }
         crate::c::sift_host_free(bw);
@@ -300,7 +282,6 @@ fn write_stream_impl(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn part_write_header_page_impl(
     rel: *mut HostRel,
@@ -323,7 +304,6 @@ pub(crate) fn part_write_header_page_impl(
     let fixed = core::mem::size_of::<CPartHeaderData>() as u32
         + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_r3_pf_page_init_part(page, SIFT_PT_PARTHDR as u16, pin.part_gen, pin.part_id);
         let pdata = sift_r3_pf_page_data(page);
@@ -386,7 +366,6 @@ pub(crate) fn part_write_header_page_impl(
     }
     Ok(())
 }
-
 pub(crate) fn part_write_version_impl(
     rel: *mut HostRel,
     fmt21_flags: u32,
@@ -394,7 +373,6 @@ pub(crate) fn part_write_version_impl(
     if !rel.is_null() {
         let mut minor = 0u16;
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let rc = unsafe { sift_r3_pf_meta_minor_try(rel, &mut minor, &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
@@ -415,14 +393,12 @@ pub(crate) fn part_write_version_impl(
         SIFT_PARTHDR_VERSION_2_0
     })
 }
-
 pub(crate) fn part_admit_impl(
     rel: *mut HostRel,
     pin: &mut CPartIn,
     pages: u64,
     ninline: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if pin.admission.is_null() {
             return Ok(true);
@@ -448,7 +424,6 @@ pub(crate) fn part_admit_impl(
         Ok(true)
     }
 }
-
 fn parse_part_impl(
     rel: *mut HostRel,
     payload: *mut c_char,
@@ -458,7 +433,6 @@ fn parse_part_impl(
     part_id: u32,
     remote: bool,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h = &*payload.cast::<CPartHeaderData>();
         if (used as usize) < core::mem::size_of::<CPartHeaderData>()
@@ -520,13 +494,11 @@ fn parse_part_impl(
         }
         let p = scope_alloc(SIZEOF_SIFT_PART, true)?;
         let secdir = payload.add(h.secdir_off as usize).cast::<CSecDirEntry>();
-
         *part_hdr_mut(p) = *h;
         *part_header_blk_mut(p) = header_blk;
         *part_inline_payload_mut(p) = payload;
         *part_inline_len_mut(p) = used;
         *part_secdir_mut(p) = secdir;
-
         for i in 0..h.nsec as usize {
             let s = &*secdir.add(i);
             let inl = (s.flags & SIFT_SEC_FLAG_INLINE) != 0;
@@ -591,7 +563,6 @@ fn parse_part_impl(
             false,
         )?
         .cast::<CExtent>();
-
         *part_extents_mut(p) = exts;
         if h.ninline_extents > 0 {
             ptr::copy_nonoverlapping(
@@ -600,7 +571,6 @@ fn parse_part_impl(
                 (h.ninline_extents as usize) * core::mem::size_of::<CExtent>(),
             );
         }
-
         let mut eb = SiftErrBuf::zeroed();
         if h.total_extents > h.ninline_extents {
             let mut rest = ptr::null_mut();
@@ -618,7 +588,6 @@ fn parse_part_impl(
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-
             ptr::copy_nonoverlapping(
                 rest,
                 exts.add(h.ninline_extents as usize),
@@ -648,7 +617,6 @@ fn parse_part_impl(
         Ok(p.cast())
     }
 }
-
 fn open_packed_impl(
     rel: *mut HostRel,
     page: *const c_char,
@@ -656,7 +624,6 @@ fn open_packed_impl(
     part_gen: u64,
     hint: c_int,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let rc = sift_r3_pf_page_expect_try(rel, page, blk, SIFT_PT_PACKED_PART, 0, 0, &mut eb);
@@ -699,8 +666,7 @@ fn open_packed_impl(
                 "Block {blk}: slot {at} of the packed page lies outside its bytes."
             )));
         }
-        let mut len = 0u32;
-        let mut payload = ptr::null_mut();
+        let (mut len, mut payload) = (0u32, ptr::null_mut());
         let rc = sift_r3_pf_pack_read_try(
             rel.cast(),
             s,
@@ -718,21 +684,17 @@ fn open_packed_impl(
                 "Block {blk}: slot {at} of the packed page holds a part with a data page."
             )));
         }
-
         *part_is_packed_mut(p) = true;
         *part_pack_slot_mut(p) = at as u8;
-
         Ok(p)
     }
 }
-
 fn open_at_impl(
     rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
     slot_hint: c_int,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut img = [0u64; BLCKSZ / 8];
         let page = img.as_mut_ptr().cast::<c_char>();
@@ -770,13 +732,11 @@ fn open_at_impl(
         }
         let used = sift_r3_pf_page_get_used(page);
         let payload = scope_alloc((used as usize).max(1), false)?.cast::<c_char>();
-
         ptr::copy_nonoverlapping(
             sift_r3_pf_page_data(page).cast::<u8>(),
             payload.cast::<u8>(),
             used as usize,
         );
-
         parse_part_impl(
             rel,
             payload,
@@ -788,20 +748,18 @@ fn open_at_impl(
         )
     }
 }
-
 fn add_piece(ext: *mut CExtent, next: &mut c_int, start: u32, nblocks: u32) {
-    if *next > 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let prev = unsafe { &mut *ext.add((*next - 1) as usize) };
-        if prev.start + prev.nblocks == start {
-            prev.nblocks += nblocks;
-            return;
+    unsafe {
+        if *next > 0 {
+            let prev = &mut *ext.add((*next - 1) as usize);
+            if prev.start + prev.nblocks == start {
+                prev.nblocks += nblocks;
+                return;
+            }
         }
+        *ext.add(*next as usize) = CExtent { start, nblocks };
+        *next += 1;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *ext.add(*next as usize) = CExtent { start, nblocks } };
-    *next += 1;
 }
-
 pub mod format_exports;
 pub use format_exports::*;

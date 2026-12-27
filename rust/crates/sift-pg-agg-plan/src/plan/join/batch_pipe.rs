@@ -1,40 +1,22 @@
-//! Live C-ABI cutover for `src/agg/join/batch_pipe.c` and batch-pipe host adapter
-//! in `agg_plan_join_host.c`: query-scoped batch producer registry, columnar batch
-//! init/append/slot/filter/reset/finalize/free, and puller/emitter lifecycle.
-
+use crate::plan::bridge::support::host_free_ptr;
+use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
+use crate::plan::join::pg::{
+    CSiftBatchFilter, ExprCbHeader, bms_add, bms_members, mcxt_delete, mcxt_reset, p_u64, pc_u64,
+    pg_call, pg_cfi, pg_node_tag, pg_var_info, u64_p, u64_pm,
+};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
 use sift_col_api::agg_join::host_ops::batch_active_word;
 use sift_host::SiftError;
-
-use crate::plan::bridge::support::host_free_ptr;
-use crate::plan::consts::OUTER_VAR;
-use crate::plan::join::pg::CSiftBatchFilter;
-use crate::plan::join::pg::ExprCbHeader;
-use crate::plan::join::pg::bms_add;
-use crate::plan::join::pg::bms_members;
-use crate::plan::join::pg::mcxt_delete;
-use crate::plan::join::pg::mcxt_reset;
-use crate::plan::join::pg::p_u64;
-use crate::plan::join::pg::pc_u64;
-use crate::plan::join::pg::pg_call;
-use crate::plan::join::pg::pg_cfi;
-use crate::plan::join::pg::pg_node_tag;
-use crate::plan::join::pg::pg_var_info;
-use crate::plan::join::pg::u64_p;
-use crate::plan::join::pg::u64_pm;
-use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
 use sift_pg_agg_abi::f1_abi_ws::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
-
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
-
 /// C-ABI mirror of `SiftBatchProducer` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -45,7 +27,6 @@ pub struct CSiftBatchProducer {
     pub reset: *const c_void,
     pub ctx: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftPipeBatch` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -63,7 +44,6 @@ pub struct CSiftPipeBatch {
     pub desc: *mut c_void,
     pub batch_cx: *mut HostMemCtx,
 }
-
 /// C-ABI mirror of `SiftBatchPuller` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -80,7 +60,6 @@ pub struct CSiftBatchPuller {
     pub batches_direct: u64,
     pub batches_adapted: u64,
 }
-
 /// C-ABI mirror of `SiftBatchEmitter` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -91,18 +70,14 @@ pub struct CSiftBatchEmitter {
     pub initialized: bool,
     pub _pad: [u8; 4],
 }
-
 struct EstateReg {
     estate: usize,
-    // Heap-pinned per entry so `batch_lookup` pointers stay stable across `prods.push`.
     #[allow(clippy::vec_box)]
     prods: Vec<Box<CSiftBatchProducer>>,
 }
-
 thread_local! {
     static BATCH_REGS: RefCell<Vec<EstateReg>> = const { RefCell::new(Vec::new()) };
 }
-
 fn batch_reg_insert(
     estate: *mut sift_abi::PgExecutorState,
     ps: *mut c_void,
@@ -140,14 +115,12 @@ fn batch_reg_insert(
         }
     })
 }
-
 pub fn batch_reg_forget(estate: *mut sift_abi::PgExecutorState) {
     let key = estate as usize;
     BATCH_REGS.with(|regs| {
         regs.borrow_mut().retain(|e| e.estate != key);
     });
 }
-
 fn batch_reg_lookup(
     estate: *mut sift_abi::PgExecutorState,
     target_ps: *mut c_void,
@@ -169,7 +142,6 @@ fn batch_reg_lookup(
         ptr::null()
     })
 }
-
 pub fn batch_register(
     estate: u64,
     ps: u64,
@@ -191,8 +163,6 @@ pub fn batch_register(
     }
     Ok(())
 }
-
-/// Registers a batch producer for `(estate, ps)` (`sift_batch_register`, called by `src/agg/exec.c`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_batch_register(
     estate: *mut sift_abi::PgExecutorState,
@@ -213,8 +183,6 @@ pub extern "C" fn sift_batch_register(
         )
     });
 }
-
-/// Unregisters producer `ps` from `estate` (`sift_batch_unregister`, called by `src/agg/exec.c`).
 pub fn sift_batch_unregister(estate: *mut sift_abi::PgExecutorState, ps: *mut c_void) {
     if estate.is_null() || ps.is_null() {
         return;
@@ -227,7 +195,6 @@ pub fn sift_batch_unregister(estate: *mut sift_abi::PgExecutorState, ps: *mut c_
         }
     });
 }
-
 fn unwrap_passthrough(mut ps: u64) -> Result<u64, SiftError> {
     while ps != 0 {
         let ps0 = join_host::structs::tail::plan_state(ps)?;
@@ -244,27 +211,17 @@ fn unwrap_passthrough(mut ps: u64) -> Result<u64, SiftError> {
     }
     Ok(ps)
 }
-
 pub fn batch_lookup(estate: u64, ps: u64) -> Result<*const CSiftBatchProducer, SiftError> {
     let target = unwrap_passthrough(ps)?;
     Ok(batch_reg_lookup(p_u64(estate), p_u64(target)))
 }
-
 pub fn pipe_batch_init(b: &mut CSiftPipeBatch, cx: u64, desc: u64) -> Result<(), SiftError> {
-    // SAFETY: `b` is a valid mutable `CSiftPipeBatch`.
     unsafe { ptr::write_bytes(b as *mut CSiftPipeBatch, 0, 1) };
     let natts = if desc != 0 {
         (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize
     } else {
         0
     };
-    // Wait: `TupleDescAttr(desc, 0)` is only valid if `natts > 0`!
-    // Check `natts` safely via a guard: if `desc != 0` we only call op 93 after checking natts?
-    // Actually in PG, `desc->natts` is valid even when reading `TupleDescAttr(desc, 0)` only if natts > 0.
-    // Let's handle natts == 0 safely via `slot` or op 93 only when needed — wait:
-    // `TupleDescAttr` is `&desc->attrs[0]` which only reads memory if dereferenced!
-    // Wait: in `agg_plan_pg_join.c` op 93 dereferences `TupleDescAttr(desc, 0)->atttypid`!
-    // If `natts == 0` that would read out of bounds! Good catch — let's check `natts` properly in op 93!
     b.desc = p_u64(desc);
     b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as c_int;
     b.sel = p_u64(join_host::memory(cx, size_of::<CSiftBatchSel>() as u64, 4, &[64])?[0]);
@@ -303,7 +260,6 @@ pub fn pipe_batch_init(b: &mut CSiftPipeBatch, cx: u64, desc: u64) -> Result<(),
                 &[SIFT_VEC_ALIGN as u64],
             )?[0],
         );
-        // SAFETY: `b.valid` has `ncols * SIFT_VEC_WORDS` entries.
         let vptr = unsafe { b.valid.add(c * SIFT_VEC_WORDS) };
         b.col[c] = CSiftVec {
             data: b.data[c],
@@ -320,7 +276,6 @@ pub fn pipe_batch_init(b: &mut CSiftPipeBatch, cx: u64, desc: u64) -> Result<(),
     }
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn batch_put_value(
     vtype: u32,
@@ -332,7 +287,6 @@ pub fn batch_put_value(
     typlen: i16,
     cx: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let idx = usize::from(r);
         if vtype == SVEC_DATUM {
@@ -365,10 +319,8 @@ pub fn batch_put_value(
                 }
             } else {
                 let copy = p_u64::<u8>(join_host::memory(0, u64::from(len), 5, &[])?[0]);
-
                 ptr::copy_nonoverlapping(src, copy, len as usize);
                 ptr::copy_nonoverlapping(copy, sv.prefix.as_mut_ptr(), 4);
-
                 sv.u = CSiftStrViewTail {
                     ptr: copy.cast::<c_char>(),
                 };
@@ -381,9 +333,7 @@ pub fn batch_put_value(
         Ok(())
     }
 }
-
 pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: u64) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let r = b.nrows;
         if usize::from(r) >= SIFT_VEC_LEN {
@@ -414,22 +364,13 @@ pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: u64) -> Result<(), S
         Ok(())
     }
 }
-
-/// Appends `slot` to `b` (`sift_pipe_batch_append_slot`, called by `src/agg/exec.c`).
-///
-/// # Safety
-/// `b` and `slot` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pipe_batch_append_slot(
     b: *mut CSiftPipeBatch,
     slot: *mut sift_abi::HostSlot,
 ) {
-    pg_call(|| {
-        // SAFETY: caller guarantees `b` is valid.
-        pipe_batch_append_slot(unsafe { &mut *b }, u64_pm(slot))
-    });
+    pg_call(|| pipe_batch_append_slot(unsafe { &mut *b }, u64_pm(slot)));
 }
-
 fn fill_slot_col(
     b: &CSiftPipeBatch,
     row: u16,
@@ -443,14 +384,12 @@ fn fill_slot_col(
         5,
         &[u64::from(b.typid[c]), 0],
     )?;
-    // SAFETY: `c < b.ncols`.
     unsafe {
         *vals.add(c) = d[0] as usize;
         *nulls.add(c) = d[1] != 0;
     }
     Ok(())
 }
-
 pub fn pipe_batch_slot_at(b: &CSiftPipeBatch, row: u16, slot: u64) -> Result<(), SiftError> {
     join_host::finish_slot(slot, 0, 1, &[])?[0];
     let sl = join_host::complex::tail::execute(slot, 0, 3, &[])?;
@@ -461,7 +400,6 @@ pub fn pipe_batch_slot_at(b: &CSiftPipeBatch, row: u16, slot: u64) -> Result<(),
     join_host::slot(slot, 0, 1)?[0];
     Ok(())
 }
-
 pub fn pipe_batch_slot_cols(
     b: &CSiftPipeBatch,
     row: u16,
@@ -472,7 +410,6 @@ pub fn pipe_batch_slot_cols(
     let sl = join_host::complex::tail::execute(slot, 0, 3, &[])?;
     let (vals, nulls) = (p_u64::<usize>(sl[0]), p_u64::<bool>(sl[1]));
     if b.ncols > 0 {
-        // SAFETY: `tts_isnull` covers `b.ncols` booleans.
         unsafe { ptr::write_bytes(nulls, 1, b.ncols as usize) };
     }
     for ci in bms_members(cols)? {
@@ -481,18 +418,15 @@ pub fn pipe_batch_slot_cols(
     join_host::slot(slot, 0, 1)?[0];
     Ok(())
 }
-
 #[repr(C)]
 struct OuterColsCtx {
     hdr: ExprCbHeader,
     cols: u64,
 }
-
 pub fn cb_walk_outer_cols(ctx: *mut c_void, node: u64) -> Result<bool, SiftError> {
     if node == 0 {
         return Ok(false);
     }
-    // SAFETY: `ctx` is a valid `*mut OuterColsCtx`.
     let c = unsafe { &mut *ctx.cast::<OuterColsCtx>() };
     if pg_node_tag(node)? == 1 {
         let (varno, varattno, _, _, _, _, _) = pg_var_info(node)?;
@@ -503,7 +437,6 @@ pub fn cb_walk_outer_cols(ctx: *mut c_void, node: u64) -> Result<bool, SiftError
     }
     Ok(join_host::mutate(node, u64_pm(c), 1, &[])?[0] != 0)
 }
-
 pub fn batch_outer_cols(expr: u64) -> Result<u64, SiftError> {
     let mut ctx = OuterColsCtx {
         hdr: ExprCbHeader { kind: 2 },
@@ -512,7 +445,6 @@ pub fn batch_outer_cols(expr: u64) -> Result<u64, SiftError> {
     cb_walk_outer_cols((&raw mut ctx).cast::<c_void>(), expr)?;
     Ok(ctx.cols)
 }
-
 pub fn pipe_batch_eval_filters(
     b: &CSiftPipeBatch,
     ecxt: u64,
@@ -527,7 +459,6 @@ pub fn pipe_batch_eval_filters(
             f.mask[w] = 0;
         }
     }
-    // SAFETY: `b.sel` is valid.
     let sel = unsafe { &*b.sel };
     let per_tuple = join_host::executor_state(ecxt, 0, 2)?[0];
     for w in 0..nwords {
@@ -551,131 +482,126 @@ pub fn pipe_batch_eval_filters(
     }
     Ok(())
 }
-
 pub fn batch_puller_init(
     p: &mut CSiftBatchPuller,
     estate: u64,
     ps: u64,
     cx: u64,
 ) -> Result<(), SiftError> {
-    let unwrapped = unwrap_passthrough(ps)?;
-    // SAFETY: `p` is a valid mutable `CSiftBatchPuller`.
-    unsafe { ptr::write_bytes(p as *mut CSiftBatchPuller, 0, 1) };
-    p.estate = p_u64(estate);
-    p.ps = p_u64(ps);
-    p.prod = batch_lookup(estate, ps)?;
-    if !p.prod.is_null() {
-        return Ok(());
-    }
-    if unwrapped != 0 && ((join_host::structs::tail::plan_state(unwrapped)?[0] >> 19) & 1) != 0 {
-        let a = join_host::structs::tail::append_state(unwrapped)?;
-        let qual = join_host::structs::tail::state_exprs(unwrapped, 0)?[1];
-        let nplans = a[0] as usize;
-        if nplans > 0 && a[1] == 0 && a[2] == 0 && qual == 0 {
-            p.narms = nplans as c_int;
-            p.union_arms = p_u64(a[3]);
-            p.arm_pullers = p_u64(
-                join_host::memory(
-                    cx,
-                    (nplans * size_of::<*mut CSiftBatchPuller>()) as u64,
-                    5,
-                    &[],
-                )?[0],
-            );
-            for i in 0..nplans {
-                let ap: *mut CSiftBatchPuller =
-                    p_u64(join_host::memory(cx, size_of::<CSiftBatchPuller>() as u64, 5, &[])?[0]);
-                // SAFETY: `i < nplans` in both `arm_pullers` and `union_arms`.
-                let arm_ps = unsafe {
-                    *p.arm_pullers.add(i) = ap;
-                    *p.union_arms.add(i)
-                };
-                // SAFETY: `ap` is freshly allocated and valid.
-                batch_puller_init(unsafe { &mut *ap }, estate, u64_pm(arm_ps), cx)?;
+    unsafe {
+        let unwrapped = unwrap_passthrough(ps)?;
+        ptr::write_bytes(p as *mut CSiftBatchPuller, 0, 1);
+        p.estate = p_u64(estate);
+        p.ps = p_u64(ps);
+        p.prod = batch_lookup(estate, ps)?;
+        if !p.prod.is_null() {
+            return Ok(());
+        }
+        if unwrapped != 0 && ((join_host::structs::tail::plan_state(unwrapped)?[0] >> 19) & 1) != 0
+        {
+            let a = join_host::structs::tail::append_state(unwrapped)?;
+            let qual = join_host::structs::tail::state_exprs(unwrapped, 0)?[1];
+            let nplans = a[0] as usize;
+            if nplans > 0 && a[1] == 0 && a[2] == 0 && qual == 0 {
+                p.narms = nplans as c_int;
+                p.union_arms = p_u64(a[3]);
+                p.arm_pullers = p_u64(
+                    join_host::memory(
+                        cx,
+                        (nplans * size_of::<*mut CSiftBatchPuller>()) as u64,
+                        5,
+                        &[],
+                    )?[0],
+                );
+                for i in 0..nplans {
+                    let ap: *mut CSiftBatchPuller = p_u64(
+                        join_host::memory(cx, size_of::<CSiftBatchPuller>() as u64, 5, &[])?[0],
+                    );
+                    let arm_ps = {
+                        *p.arm_pullers.add(i) = ap;
+                        *p.union_arms.add(i)
+                    };
+                    batch_puller_init(&mut *ap, estate, u64_pm(arm_ps), cx)?;
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
-
 pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<bool, SiftError> {
-    if p.eof {
-        return Ok(false);
-    }
-    if !p.prod.is_null() {
-        // SAFETY: `p.prod` is a valid registered `CSiftBatchProducer`.
-        let prod = unsafe { &*p.prod };
-        if join_host::ext::tail::callback(u64_p(prod.next), u64_pm(prod.ctx), 1, &[u64_pm(out)])?[0]
-            != 0
-        {
-            p.batches_direct += 1;
-            return Ok(true);
+    unsafe {
+        if p.eof {
+            return Ok(false);
         }
-        p.eof = true;
-        return Ok(false);
-    }
-    if !p.arm_pullers.is_null() {
-        while p.cur_arm < p.narms {
-            // SAFETY: `p.cur_arm < p.narms`.
-            let arm = unsafe { &mut **p.arm_pullers.add(p.cur_arm as usize) };
-            if batch_pull(arm, out)? {
-                if !arm.prod.is_null() {
-                    p.batches_direct += 1;
-                } else {
-                    p.batches_adapted += 1;
-                }
+        if !p.prod.is_null() {
+            let prod = &*p.prod;
+            if join_host::ext::tail::callback(
+                u64_p(prod.next),
+                u64_pm(prod.ctx),
+                1,
+                &[u64_pm(out)],
+            )?[0]
+                != 0
+            {
+                p.batches_direct += 1;
                 return Ok(true);
             }
-            p.cur_arm += 1;
-        }
-        p.eof = true;
-        return Ok(false);
-    }
-    // SAFETY: `out` is a valid initialized `CSiftPipeBatch`.
-    unsafe { sift_pipe_batch_reset(out) };
-    while usize::from(out.nrows) < SIFT_VEC_LEN {
-        pg_cfi(false)?;
-        let s = join_host::complex::tail::execute(u64_pm(p.ps), 0, 0, &[])?;
-        if s[1] != 0 {
             p.eof = true;
-            break;
+            return Ok(false);
         }
-        pipe_batch_append_slot(out, s[0])?;
+        if !p.arm_pullers.is_null() {
+            while p.cur_arm < p.narms {
+                let arm = &mut **p.arm_pullers.add(p.cur_arm as usize);
+                if batch_pull(arm, out)? {
+                    if !arm.prod.is_null() {
+                        p.batches_direct += 1;
+                    } else {
+                        p.batches_adapted += 1;
+                    }
+                    return Ok(true);
+                }
+                p.cur_arm += 1;
+            }
+            p.eof = true;
+            return Ok(false);
+        }
+        sift_pipe_batch_reset(out);
+        while usize::from(out.nrows) < SIFT_VEC_LEN {
+            pg_cfi(false)?;
+            let s = join_host::complex::tail::execute(u64_pm(p.ps), 0, 0, &[])?;
+            if s[1] != 0 {
+                p.eof = true;
+                break;
+            }
+            pipe_batch_append_slot(out, s[0])?;
+        }
+        if out.nrows == 0 {
+            return Ok(false);
+        }
+        sift_pipe_batch_finalize(out);
+        p.batches_adapted += 1;
+        Ok(true)
     }
-    if out.nrows == 0 {
-        return Ok(false);
-    }
-    // SAFETY: `out` is valid.
-    unsafe { sift_pipe_batch_finalize(out) };
-    p.batches_adapted += 1;
-    Ok(true)
 }
-
 pub fn batch_puller_reset(p: &mut CSiftBatchPuller) -> Result<(), SiftError> {
-    p.eof = false;
-    p.cur_arm = 0;
-    if !p.prod.is_null() {
-        // SAFETY: `p.prod` is valid.
-        let prod = unsafe { &*p.prod };
-        if !prod.reset.is_null() {
-            join_host::ext::tail::explain_join(u64_p(prod.reset), u64_pm(prod.ctx), 9, &[])?[0];
+    unsafe {
+        p.eof = false;
+        p.cur_arm = 0;
+        if !p.prod.is_null() {
+            let prod = &*p.prod;
+            if !prod.reset.is_null() {
+                join_host::ext::tail::explain_join(u64_p(prod.reset), u64_pm(prod.ctx), 9, &[])?[0];
+            }
         }
-    }
-    if !p.arm_pullers.is_null() {
-        for i in 0..p.narms.max(0) as usize {
-            // SAFETY: `i < narms`.
-            batch_puller_reset(unsafe { &mut **p.arm_pullers.add(i) })?;
+        if !p.arm_pullers.is_null() {
+            for i in 0..p.narms.max(0) as usize {
+                batch_puller_reset(&mut **p.arm_pullers.add(i))?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Resets `SiftPipeBatch` for the next batch (`sift_pipe_batch_reset`, called by `src/agg/exec.c`).
-///
-/// # Safety
-/// `b` must be a valid initialized `SiftPipeBatch*`.
 pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pg_call(|| {
             let batch = &mut *b;
@@ -700,34 +626,20 @@ pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
         });
     }
 }
-
-/// Frees buffers owned by `SiftPipeBatch` (`pub` — zero external C callers).
-///
-/// # Safety
-/// `b` must be a valid `SiftPipeBatch*`.
 pub unsafe fn pipe_batch_free(b: *mut CSiftPipeBatch) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let batch = &mut *b;
         mcxt_delete(u64_pm(batch.batch_cx))?;
         for c in 0..batch.ncols as usize {
             host_free_ptr(batch.data[c]);
         }
-
         host_free_ptr(batch.valid);
         host_free_ptr(batch.sel);
         ptr::write_bytes(b, 0, 1);
-
         Ok(())
     }
 }
-
-/// Finalizes active mask counts and column vector lengths (`sift_pipe_batch_finalize`, called by `src/agg/exec.c`).
-///
-/// # Safety
-/// `b` must be a valid initialized `SiftPipeBatch*`.
 pub unsafe fn sift_pipe_batch_finalize(b: *mut CSiftPipeBatch) {
-    // SAFETY: `b` is valid.
     unsafe {
         let batch = &mut *b;
         let n = batch.nrows;
@@ -749,13 +661,7 @@ pub unsafe fn sift_pipe_batch_finalize(b: *mut CSiftPipeBatch) {
         }
     }
 }
-
-/// Frees a `SiftBatchPuller` tree (`pub` — zero external C callers).
-///
-/// # Safety
-/// `p` must be a valid `SiftBatchPuller*`.
 pub unsafe fn batch_puller_free(p: *mut CSiftBatchPuller) {
-    // SAFETY: `p` is valid.
     unsafe {
         let puller = &mut *p;
         if !puller.arm_pullers.is_null() {
@@ -770,13 +676,7 @@ pub unsafe fn batch_puller_free(p: *mut CSiftBatchPuller) {
         ptr::write_bytes(p, 0, 1);
     }
 }
-
-/// Resets a `SiftBatchEmitter` (`pub` — zero external C callers).
-///
-/// # Safety
-/// `e` must be a valid `SiftBatchEmitter*`.
 pub unsafe fn batch_emitter_reset(e: &mut CSiftBatchEmitter) {
-    // SAFETY: `e` is valid.
     unsafe {
         e.pos = 0;
         e.have_batch = false;
@@ -785,13 +685,7 @@ pub unsafe fn batch_emitter_reset(e: &mut CSiftBatchEmitter) {
         }
     }
 }
-
-/// Frees a `SiftBatchEmitter` (`pub` — zero external C callers).
-///
-/// # Safety
-/// `e` must be a valid `SiftBatchEmitter*`.
 pub unsafe fn batch_emitter_free(e: *mut CSiftBatchEmitter) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (*e).initialized {
             pipe_batch_free(&mut (*e).batch)?;

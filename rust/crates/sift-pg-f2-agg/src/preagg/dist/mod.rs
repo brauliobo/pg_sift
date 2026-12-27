@@ -1,24 +1,12 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_dist.c` (`col/f2/agg/preagg_dist.h`,
-//! `col/f2/agg/preagg_elem.h`):
-//! 3-tier `COUNT(DISTINCT)` resolution, calendar dimension matching, `SiftPreaggElemBind`
-//! binding/verification, star filter-dim probing, and month vector output.
-
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_bms_is_member, sift_f2e_pg_part_read_zones_cached,
     sift_f2e_pg_star_push_exact_exceeds_point,
 };
 pub mod bind;
 pub(crate) mod verify;
-
-pub use bind::*;
-pub use verify::*;
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::HostMemCtx;
-
+pub use crate::consts::{DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST};
+use crate::consts::{SIFT_PDIM_TS_DAY, SIFT_PDIM_TS_MONTH};
+use crate::consts::{SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_STAR_MAX_DIMS};
 use crate::preagg::elem::{
     CSiftPreaggGranPrefix, CSiftPreaggPredBind, sift_agg_preagg_dist_cells_ok,
     sift_agg_preagg_dist_dict, sift_agg_preagg_find_dist,
@@ -30,6 +18,11 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::pred::CSiftPredSet;
+pub use bind::*;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
@@ -45,18 +38,7 @@ use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-
-// DistSrc
-pub use crate::consts::{DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST};
-
-use crate::consts::{SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_STAR_MAX_DIMS};
-
-// PG OIDs
-
-// SiftColKind / Store / Type / Flags / Op
-
-// SiftPreaggDimKind extras
-use crate::consts::{SIFT_PDIM_TS_DAY, SIFT_PDIM_TS_MONTH};
+pub use verify::*;
 const SIFT_PDIM_TS_MINUTE: u8 = 7;
 const SIFT_PDIM_TS_HOUR: u8 = 8;
 const SIFT_PDIM_TS_WEEK: u8 = 9;
@@ -66,7 +48,6 @@ const SIFT_PDIM_DATE_MINUTE: u8 = 14;
 const SIFT_PDIM_DATE_HOUR: u8 = 15;
 const SIFT_PDIM_DATE_WEEK: u8 = 16;
 const SIFT_PDIM_DATE_QUARTER: u8 = 17;
-
 /// C-ABI mirror of `SiftPreaggFilterDim` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -74,9 +55,7 @@ pub struct CSiftPreaggFilterDim {
     pub dim: *const c_void,
     pub raw_leaf: c_int,
 }
-
 pub use crate::leaf::ops::preagg_metadata::CSiftPreaggDictPred;
-
 /// C-ABI mirror of `SiftPreaggDictMask` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -86,9 +65,7 @@ pub struct CSiftPreaggDictMask {
     pub null_pass: bool,
     pub bits: *mut u64,
 }
-
 pub use sift_pg_f2_scope::shared::CSiftPreaggVqual;
-
 /// C-ABI mirror of `SiftPreaggElemBind` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -115,70 +92,53 @@ pub struct CSiftPreaggElemBind {
     pub nfdims: c_int,
     pub fdim_cube: [c_int; SIFT_STAR_MAX_DIMS],
 }
-
 const _: () = {
     assert!(size_of::<CSiftPreaggFilterDim>() == 16);
     assert!(size_of::<CSiftPreaggDictPred>() == 32);
     assert!(size_of::<CSiftPreaggDictMask>() == 24);
 };
-
 use crate::preagg::core::pred::{
     sift_agg_preagg_vqual_compile, sift_agg_preagg_vqual_implied, sift_agg_preagg_vqual_month,
     sift_agg_preagg_vqual_zone,
 };
-
 use crate::proj::qual::sift_agg_preagg_dpred_eval_mask;
-
-unsafe extern "C" {
-    // Thin PG_TRY-guarded / non-throwing C helpers in `f2e_preagg_hooks.c` / `f2e_pg_hooks.c`.
-
-}
-
+unsafe extern "C" {}
 #[inline]
 pub(crate) const fn is_date_day_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_INT64 || kind == SIFT_PDIM_DATE_DAY
 }
-
 #[inline]
 pub(crate) const fn trunc_is_date(kind: u8) -> bool {
     kind >= SIFT_PDIM_DATE_DAY && kind <= SIFT_PDIM_DATE_YEAR
 }
-
 #[inline]
 pub(crate) const fn trunc_stride(kind: u8) -> i64 {
     crate::common::preagg_trunc_stride(kind)
 }
-
 #[inline]
 const fn trunc_refines(source: i64, target: i64) -> bool {
     sift_f2_preagg::spec::trunc_refines(source, target)
 }
-
 #[inline]
 const fn ts_finite(t: i64) -> bool {
     sift_f2_preagg::spec::ts_finite(t)
 }
-
 #[inline]
 pub(crate) const fn calendar_date_ts(day: i64) -> Option<i64> {
     sift_f2_preagg::spec::date_to_timestamp(day)
 }
-
 #[inline]
 pub(crate) const fn calendar_trunc(ts: i64, stride: i64) -> Option<i64> {
     sift_f2_preagg::spec::calendar_trunc(ts, stride)
 }
-
 #[inline]
 pub(crate) const fn zone_has_int_range(z: &SiftZone) -> bool {
     (z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
 }
-
 #[inline]
 const fn pag_bins_size(c: &CSiftPreaggCubeDesc) -> usize {
     if c.bin_meas != 0 { 24 } else { 0 }
 }
-
 #[inline]
 const fn pag_enum_size(c: &CSiftPreaggCubeDesc) -> usize {
     let a = if (c.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
@@ -193,7 +153,6 @@ const fn pag_enum_size(c: &CSiftPreaggCubeDesc) -> usize {
     };
     a + b
 }
-
 #[inline]
 const fn pag_fact_size(c: &CSiftPreaggCubeDesc) -> usize {
     if (c.flags & SIFT_PCUBE_PER_FACT) != 0 {
@@ -202,7 +161,6 @@ const fn pag_fact_size(c: &CSiftPreaggCubeDesc) -> usize {
         0
     }
 }
-
 #[inline]
 const fn pag_cell_size(c: &CSiftPreaggCubeDesc) -> usize {
     let ndist = (c.ndistinct as usize) * if c.bin_meas != 0 { 6 } else { 1 };
@@ -212,12 +170,10 @@ const fn pag_cell_size(c: &CSiftPreaggCubeDesc) -> usize {
         + ndist * 8
         + (c.nsketches as usize) * 8
 }
-
 #[inline]
 const fn pag_fact_count_offset(c: &CSiftPreaggCubeDesc) -> usize {
     144 + (c.nmeasures as usize) * 48 + pag_bins_size(c)
 }
-
 #[inline]
 const fn cal_dim_rank(kind: u8) -> i32 {
     match kind {
@@ -232,7 +188,6 @@ const fn cal_dim_rank(kind: u8) -> i32 {
         _ => 99,
     }
 }
-
 #[inline]
 const fn cell_day(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, dim: usize) -> i32 {
     let key = grp.keys[dim];
@@ -244,11 +199,6 @@ const fn cell_day(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, dim: usiz
         pag_floor_div(key, SIFT_DATEBIN_DAY) as i32
     }
 }
-
-/// Finds dimension matching `(leaf, kind)` in `cd`, or `-1` (`sift_agg_preagg_find_dim_kind`).
-///
-/// # Safety
-/// `cd` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_find_dim_kind(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,
@@ -257,7 +207,6 @@ pub unsafe extern "C" fn sift_agg_preagg_find_dim_kind(
     if cd.is_null() {
         return -1;
     }
-    // SAFETY: `cd` is non-null.
     let cdr = unsafe { &*cd };
     for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
         if c_int::from(cdr.dim_leaf[d]) == leaf && u32::from(cdr.dim_kind[d]) == kind {
@@ -266,17 +215,10 @@ pub unsafe extern "C" fn sift_agg_preagg_find_dim_kind(
     }
     -1
 }
-
-/// Returns whether physical leaf `part_leaf` corresponds to a top-level scalar row dimension
-/// (`sift_agg_preagg_row_dim_leaf`).
-///
-/// # Safety
-/// `o` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_row_dim_leaf(
     o: *const CSiftF2GranOffer,
     part_leaf: u16,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() {
             return false;
@@ -299,18 +241,11 @@ pub unsafe extern "C" fn sift_agg_preagg_row_dim_leaf(
         false
     }
 }
-
-/// Checks whether a leaf is eligible for granule-zone constant distinct optimization
-/// (`sift_agg_preagg_zone_const_col_ok`).
-///
-/// # Safety
-/// `o` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_zone_const_col_ok(
     o: *const CSiftF2GranOffer,
     raw_leaf: c_int,
     phys_leaf: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() || raw_leaf < 0 || phys_leaf < 0 {
             return false;
@@ -333,18 +268,11 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_col_ok(
             && d.store == SIFT_COLS_INT
     }
 }
-
-/// Checks whether at least one granule of `o->part` has a constant/empty zone on `phys_leaf`
-/// (`sift_agg_preagg_zone_const_part_ok`).
-///
-/// # Safety
-/// `o` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_zone_const_part_ok(
     o: *const CSiftF2GranOffer,
     raw_leaf: c_int,
     phys_leaf: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() {
             return false;
@@ -354,10 +282,7 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_part_ok(
             return false;
         }
         let (_ncols, ng) = crate::abi_readers::part_hdr_dims(or.part.cast());
-        if ng == 0 {
-            return false;
-        }
-        if !sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
+        if ng == 0 || !sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
             return false;
         }
         let zones = sift_agg_preagg_read_zones(o, ptr::null_mut(), phys_leaf);
@@ -375,12 +300,6 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_part_ok(
         false
     }
 }
-
-/// Binds a `COUNT(DISTINCT)` attribute across the 3 tiers: cube dim -> stored distinct list -> zone const
-/// (`sift_agg_preagg_bind_dist_attr`).
-///
-/// # Safety
-/// `o`, `cd`, `ddict`, `mode_out`, and `idx_out` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_bind_dist_attr(
     o: *const CSiftF2GranOffer,
@@ -394,7 +313,6 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_dist_attr(
     mode_out: *mut u8,
     idx_out: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let want_kind = if is_str {
             SIFT_PDIM_DICT32
@@ -405,7 +323,6 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_dist_attr(
         if dim >= 0 {
             *mode_out = DIST_SRC_DIM;
             *idx_out = dim;
-
             return true;
         }
         if allow_list {
@@ -420,7 +337,6 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_dist_attr(
                 if dict_ok {
                     *mode_out = DIST_SRC_LIST;
                     *idx_out = d;
-
                     return true;
                 }
             }
@@ -429,24 +345,16 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_dist_attr(
             if sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
                 *mode_out = DIST_SRC_ZONE_CONST;
                 *idx_out = phys_leaf;
-
                 return true;
             }
         }
         false
     }
 }
-
-/// Scores a cube's distinct-tier binding (lower is better: dim=0, list=+10, zone_const=+20)
-/// (`sift_agg_preagg_dist_score`).
-///
-/// # Safety
-/// `dist_mode` must hold `naggs` readable entries when `naggs > 0`.
 pub unsafe fn sift_agg_preagg_dist_score(dist_mode: *const u8, naggs: c_int) -> c_int {
     if dist_mode.is_null() || naggs <= 0 {
         return 0;
     }
-    // SAFETY: `dist_mode` holds `naggs` entries.
     let modes = unsafe { slice::from_raw_parts(dist_mode, naggs as usize) };
     let mut score = 0i32;
     for &m in modes {
@@ -458,12 +366,6 @@ pub unsafe fn sift_agg_preagg_dist_score(dist_mode: *const u8, naggs: c_int) -> 
     }
     score
 }
-
-/// Reads and caches `SEC_ZONES` for physical leaf `phys` on `o->part`
-/// (`sift_agg_preagg_read_zones`).
-///
-/// # Safety
-/// `o` must be valid.
 pub unsafe fn sift_agg_preagg_read_zones(
     o: *const CSiftF2GranOffer,
     _pcx: *mut HostMemCtx,
@@ -472,15 +374,8 @@ pub unsafe fn sift_agg_preagg_read_zones(
     if o.is_null() {
         return ptr::null();
     }
-    // SAFETY: PG_TRY-guarded C hook reads/caches `part->zone_cache[phys]`.
     unsafe { sift_f2e_pg_part_read_zones_cached(o, phys, SiftErrBuf::uninit_header().as_mut_ptr()) }
 }
-
-/// Validates all 3 distinct tiers for an offered granule's selected cells
-/// (`sift_agg_preagg_dist3_cells_ok`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_dist3_cells_ok`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_dist3_cells_ok(
     o: *const CSiftF2GranOffer,
@@ -498,7 +393,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist3_cells_ok(
     dist_zones: *mut *const SiftZone,
     dist_zones_done: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() || naggs <= 0 {
             return true;
@@ -507,7 +401,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist3_cells_ok(
         let mut ld: Vec<c_int> = Vec::new();
         let mut ls: Vec<bool> = Vec::new();
         let mut lb: Vec<u8> = Vec::new();
-
         for (j, &mode) in sift_pg_base::guard::opt_slice(dist_mode, naggs as usize)
             .iter()
             .enumerate()
@@ -522,15 +415,11 @@ pub unsafe extern "C" fn sift_agg_preagg_dist3_cells_ok(
                 }
                 if !*dist_zones_done.add(j) {
                     let zs = sift_agg_preagg_read_zones(o, pcx, dj);
-
                     *dist_zones.add(j) = zs;
                     *dist_zones_done.add(j) = true;
                 }
                 let (dz, pbr) = (*dist_zones.add(j), &*pbind);
-                if dz.is_null() {
-                    return false;
-                }
-                if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, dj) {
+                if dz.is_null() || sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, dj) {
                     return false;
                 }
                 let z = &*dz.add(or.g as usize);

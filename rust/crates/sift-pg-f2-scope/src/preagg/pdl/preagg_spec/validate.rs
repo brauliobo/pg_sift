@@ -1,14 +1,10 @@
-//! Split submodule of `pdl_pg::preagg_spec`.
-
 use crate::preagg::pdl::preagg_spec::*;
-
 pub(super) fn preagg_spec(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     s: *mut CPreaggIndexSpec,
 ) -> Result<Option<String>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
         let measures = pa_opt_str(opt, |o| o.measures);
@@ -40,13 +36,11 @@ pub(super) fn preagg_spec(
         if !why_p.is_null() {
             return Ok(Some(cstr_to_str(why_p).to_owned()));
         }
-        // add_key_dims
         let keys = sift_pdl_index_nkeys(index.cast()) as usize;
         let ex = sift_pdl_pg_relation_get_index_expressions(index.cast())?;
         let exprs = ex as *const c_void;
         let indkey = sift_pdl_indkey(index.cast());
-        let base_leaf = (*base).leaf;
-        let mut expr_i = 0i32;
+        let (base_leaf, mut expr_i) = ((*base).leaf, 0i32);
         for i in 0..keys {
             let mut att = *indkey.add(i);
             let kind = if att > 0 {
@@ -126,7 +120,6 @@ pub(super) fn preagg_spec(
                 );
                 if found < 0 && (cur_n as usize) < SIFT_PREAGG_COND_MAX_STREAMS {
                     let mut desc = [0u8; 344];
-
                     ptr::copy_nonoverlapping(
                         (&raw const cp).cast::<u8>(),
                         desc.as_mut_ptr(),
@@ -136,7 +129,6 @@ pub(super) fn preagg_spec(
                     desc[338] = mkind;
                     (*s).cond_streams[cur_n as usize] = desc;
                     (*s).ncond_streams += 1;
-
                     for t in 0..(cp.nterms as usize) {
                         let nb = bms_add_pg((*s).input_leaves, i32::from(cp.terms[t].leaf))?;
                         (*s).input_leaves = nb;
@@ -175,7 +167,6 @@ pub(super) fn preagg_spec(
                 ));
             }
         }
-        // add_sketches
         if !sketches.is_null() {
             let items = option_items(sketches)?;
             for i in 0..list_len(items.cast()) {
@@ -198,7 +189,6 @@ pub(super) fn preagg_spec(
                 if !why_sk.is_null() {
                     return Ok(Some(cstr_to_str(why_sk).to_owned()));
                 }
-
                 (*s).plan.cube[0].nsketches += 1;
                 (*s).stream_caps.sketch_flags |= SIFT_PSTREAM_MERGE_ONLY;
                 (*s).stream_caps.summary_flags |= SIFT_PSTREAM_MERGE_ONLY;
@@ -249,9 +239,7 @@ pub(super) fn preagg_spec(
                 [ptr::null::<c_char>(); SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS];
             let mut set_ndims = [0; SIFT_PREAGG_MAX_CUBES];
             let mut set_idx = [0; SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS];
-            let mut nsets = 0;
-            let mut why_gs = ptr::null();
-
+            let (mut nsets, mut why_gs) = (0, ptr::null());
             sift_rs_preagg_parse_grouping_sets(
                 grouping_sets,
                 dim_names.as_mut_ptr(),
@@ -308,43 +296,42 @@ pub(super) fn preagg_spec(
         Ok(None)
     }
 }
-
 pub(crate) fn preagg_index_uses_part_partials_rs(
     base: *const CDerivedBase,
     index: *mut sift_abi::HostRel,
 ) -> Result<bool, SiftError> {
-    if preagg_index_granularity_rs(index.cast()) != PDL_PREAGG_PART {
-        return Ok(false);
-    }
-    if !base.is_null()
-        && !unsafe { (*base).rel }.is_null()
-        && rel_kind(unsafe { (*base).rel.cast() }) == PDL_RELKIND_RELATION
-    {
-        return Ok(true);
-    }
-    let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
-    if opt.is_null() {
-        return Ok(false);
-    }
-    let mut d = PreaggDecl::default();
-    if read_decl(opt, &mut d)?.is_some() {
-        return Ok(false);
-    }
-    if !d.paths.list_lookup.is_null()
-        || (!d.paths.unnest.is_null() && (!d.paths.element_enum.is_null() || d.paths.per_fact))
-    {
-        return Ok(true);
-    }
-    for m in 0..(d.paths.nmeasures as usize) {
-        if d.measures[m].func == SPM_MIN || d.measures[m].func == SPM_MAX {
+    unsafe {
+        if preagg_index_granularity_rs(index.cast()) != PDL_PREAGG_PART {
+            return Ok(false);
+        }
+        if !base.is_null()
+            && !((*base).rel).is_null()
+            && rel_kind((*base).rel.cast()) == PDL_RELKIND_RELATION
+        {
             return Ok(true);
         }
+        let opt = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
+        if opt.is_null() {
+            return Ok(false);
+        }
+        let mut d = PreaggDecl::default();
+        if read_decl(opt, &mut d)?.is_some() {
+            return Ok(false);
+        }
+        if !d.paths.list_lookup.is_null()
+            || (!d.paths.unnest.is_null() && (!d.paths.element_enum.is_null() || d.paths.per_fact))
+        {
+            return Ok(true);
+        }
+        for m in 0..(d.paths.nmeasures as usize) {
+            if d.measures[m].func == SPM_MIN || d.measures[m].func == SPM_MAX {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
-    Ok(false)
 }
-
 /* ---- C-ABI Exports ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_measures(value: *const c_char) {
     pg_call(|| {
@@ -362,7 +349,6 @@ pub unsafe extern "C" fn sift_preagg_validate_measures(value: *const c_char) {
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_dims(value: *const c_char) {
     pg_call(|| {
@@ -370,7 +356,6 @@ pub unsafe extern "C" fn sift_preagg_validate_dims(value: *const c_char) {
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_unnest(value: *const c_char) {
     if !value.is_null() && unsafe { cstr_to_str(value) }.trim().is_empty() {
@@ -384,35 +369,33 @@ pub unsafe extern "C" fn sift_preagg_validate_unnest(value: *const c_char) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char) {
-    if value.is_null() {
-        return;
-    }
-    pg_call(|| {
-        let mut why = ptr::null();
-        unsafe {
-            sift_rs_preagg_parse_grouping_sets(
+    unsafe {
+        if value.is_null() {
+            return;
+        }
+        pg_call(|| {
+            let mut why = ptr::null();
+            (sift_rs_preagg_parse_grouping_sets(
                 value,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut why,
-            )
-        }?;
-        if !why.is_null() {
-            ereport_err(
-                PDL_ERR_INVALID_PARAM,
-                "invalid preaggregate grouping_sets",
-                Some(unsafe { cstr_to_str(why) }),
-                None,
-            )?;
-        }
-        Ok(())
-    });
+            ))?;
+            if !why.is_null() {
+                ereport_err(
+                    PDL_ERR_INVALID_PARAM,
+                    "invalid preaggregate grouping_sets",
+                    Some(cstr_to_str(why)),
+                    None,
+                )?;
+            }
+            Ok(())
+        });
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
     pg_call(|| {
@@ -434,7 +417,6 @@ pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
         Ok(())
     });
 }
-
 pub unsafe extern "C" fn sift_preagg_index_base_error(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -448,7 +430,6 @@ pub unsafe extern "C" fn sift_preagg_index_base_error(
         }
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_prepare(
     heap: *mut sift_abi::HostRel,
@@ -456,31 +437,31 @@ pub unsafe extern "C" fn sift_preagg_index_prepare(
     base: *const CDerivedBase,
     creating: bool,
 ) -> *mut c_void {
-    pg_call_val(|| {
-        let s = palloc_pg(size_of::<CPreaggIndexSpec>(), true)?.cast::<CPreaggIndexSpec>();
-        if let Some(why) = preagg_spec(heap, index, base, s)? {
-            if creating {
-                ereport_err(
-                    PDL_ERR_INVALID_OBJ_DEF,
-                    "unsupported sift_preagg index definition",
-                    Some(&why),
-                    None,
-                )?;
+    unsafe {
+        pg_call_val(|| {
+            let s = palloc_pg(size_of::<CPreaggIndexSpec>(), true)?.cast::<CPreaggIndexSpec>();
+            if let Some(why) = preagg_spec(heap, index, base, s)? {
+                if creating {
+                    ereport_err(
+                        PDL_ERR_INVALID_OBJ_DEF,
+                        "unsupported sift_preagg index definition",
+                        Some(&why),
+                        None,
+                    )?;
+                }
+                return Ok(ptr::null_mut());
             }
-            return Ok(ptr::null_mut());
-        }
-        if creating && sift_pdl_parallel_mode() == 0 {
-            unsafe { sift_list_lookup_ddl(&(*s).lookup) };
-        }
-        let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
-        unsafe {
+            if creating && sift_pdl_parallel_mode() == 0 {
+                sift_list_lookup_ddl(&(*s).lookup);
+            }
+            let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
             sift_rs_preagg_spec_prepare_finish(
                 s,
                 base,
                 preagg_index_granularity_rs(index.cast()),
                 pr,
             );
-        }
-        Ok(s.cast())
-    })
+            Ok(s.cast())
+        })
+    }
 }

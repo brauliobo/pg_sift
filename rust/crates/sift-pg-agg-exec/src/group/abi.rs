@@ -1,37 +1,23 @@
-//! C-ABI struct mirrors for `src/agg/gen/gen.h` (`SiftAggGroup`, `AggSet`,
-//! `AggDistState`, `AggDictSlot`, `AggFusedGroup`, `AggDistBatch`) and their
-//! embedded C structs.
-//!
-//! All layouts are automatically verified against C headers by
-//! `scripts/check/rust-abi.py`.
-
-use crate::consts::SIFT_AGG_MAX_DERIVE;
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::HostMemCtx;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::common::agg_col_class;
+use crate::consts::SIFT_AGG_MAX_DERIVE;
 use crate::consts::{SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT_DISTINCT};
 use crate::filter::pivot::CSiftFilterMasks;
 use crate::group::fast::{CSiftInlineKey16, CSiftWideBatch};
 use crate::group::lock::{CSiftLockSet, CSiftPackSpec};
 use crate::shared::exec::CSiftAggBudget;
-
-use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::HostMemCtx;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const SIFT_FUSED_MAX_ARMS: usize = 64;
 pub const SIFT_AGG_MAX_FILTERS: usize = 64;
 pub const SIFT_SEL_SLACK: usize = 8;
-
 pub type SiftAggDistPutFn = unsafe extern "C" fn(*mut c_void, u32, u32, *const c_void, u32);
 pub type SiftAggDistFusedPutFn =
     unsafe extern "C" fn(*mut c_void, u32, u32, *const CSiftAggSlot64, u64, u64);
-
 pub use crate::abi::vec::CSiftRadixShape;
-
 /// C-ABI mirror of `SiftMemTracker` (`src/core/memtrack.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -53,11 +39,8 @@ pub struct CSiftMemTracker {
     pub parent: *mut CSiftMemTracker,
     pub base: usize,
 }
-
-pub use crate::abi::vec::CSiftBytes;
-
 pub use crate::abi::agg::CSiftTextArena;
-
+pub use crate::abi::vec::CSiftBytes;
 /// C-ABI mirror of `AggDictSlot` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -70,7 +53,6 @@ pub struct CAggDictSlot {
     pub direct: bool,
     pub direct_n: u64,
 }
-
 /// C-ABI mirror of `AggCodeSlot` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,7 +60,6 @@ pub struct CAggCodeSlot {
     pub slot: *mut CSiftAggSlot64,
     pub hash: u64,
 }
-
 /// C-ABI mirror of `AggDistState` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,7 +77,6 @@ pub struct CAggDistState {
     pub fused_spill: *mut *mut c_void,
     pub fused_moved: *mut bool,
 }
-
 /// C-ABI mirror of `AggSet` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -128,7 +108,6 @@ pub struct CAggSet {
     pub last_n: u16,
     pub gid_skip: u8,
 }
-
 /// C-ABI mirror of `AggDistBatch` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -137,7 +116,6 @@ pub struct CAggDistBatch {
     pub val: [u64; VEC_LEN],
     pub row: [u16; VEC_LEN],
 }
-
 /// C-ABI mirror of `AggFusedGroup` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -150,7 +128,6 @@ pub struct CAggFusedGroup {
     pub clause_arms: [u64; SIFT_AGG_MAX_FILTERS],
     pub multi_vec: bool,
 }
-
 /// C-ABI mirror of `SiftAggGroup` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -234,12 +211,10 @@ pub struct CSiftAggGroup {
     pub row_prepare: *const c_void,
     pub row_prepare_arg: *mut c_void,
 }
-
 #[inline]
 pub const fn group_dist_tiers(g: &CSiftAggGroup) -> bool {
     !g.dist_done && g.dist_count_pieces == 0
 }
-
 #[inline]
 pub fn call_fusable(a: &CSiftAggCall) -> bool {
     let cls = agg_col_class(a.arg.typid, a.arg.scale);

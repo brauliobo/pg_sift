@@ -1,71 +1,47 @@
-//! `PBO_CTE_PG` (1021) and `PBO_GSETS_PG` (1022) over `ap_host`.
-
 #[cfg(feature = "host-pg")]
 pub mod cte_dependencies;
 #[cfg(feature = "host-pg")]
 pub mod gsets;
-
-use crate::plan::host::inlines::{read_fields, set_pointers};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use super::{bridge, op_d, p2u, pb_cb, u2p};
+use crate::hooks::{
+    sift_derived_predicate_ok, sift_is_score_expr, sift_stats_index_advice, sift_store_ops_for_oid,
+};
+use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_source_close, sift_agg_source_open};
+use crate::ile::periodic_text::sift_agg_text_match;
+use crate::ile::safety::agg_aggref_raises;
+use crate::plan::cte::exports::{
+    sift_cte_collect_deferred_fences, sift_cte_dimension_candidate,
+    sift_cte_fact_has_competing_index, sift_cte_hit_deferred_fences,
+    sift_cte_hoist_in_body_and_deps, sift_cte_inlined, sift_cte_move_readers,
+    sift_cte_needs_materialization, sift_cte_prepare_filters, sift_cte_prepare_safe_queries,
+    sift_cte_quiet_dimension, sift_cte_readers_raise_alike, sift_cte_resolve_rte_values_rows,
+    sift_cte_restore_deferred_fences, sift_cte_same_join_order, sift_cte_scope_key,
+    sift_cte_swapped_join_order, sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs,
+    sift_cte_tuplestore_cost, sift_cte_union_all, sift_cte_wrap_deferred_fences,
+    sift_cte_wrap_rte_offset_zero,
+};
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
     node_tags, struct_size,
 };
+use crate::plan::host::externs::deparse_expression;
 use crate::plan::host::fields::*;
-
-use crate::hooks::sift_derived_predicate_ok;
-use crate::hooks::sift_is_score_expr;
-use crate::hooks::sift_stats_index_advice;
-use crate::hooks::sift_store_ops_for_oid;
-use crate::ile::keys_src::sift_agg_plan_bind;
-use crate::ile::keys_src::sift_agg_source_close;
-use crate::ile::keys_src::sift_agg_source_open;
-use crate::ile::periodic_text::sift_agg_text_match;
-use crate::ile::safety::agg_aggref_raises;
-use crate::plan::cte::exports::sift_cte_collect_deferred_fences;
-use crate::plan::cte::exports::sift_cte_dimension_candidate;
-use crate::plan::cte::exports::sift_cte_fact_has_competing_index;
-use crate::plan::cte::exports::sift_cte_hit_deferred_fences;
-use crate::plan::cte::exports::sift_cte_hoist_in_body_and_deps;
-use crate::plan::cte::exports::sift_cte_inlined;
-use crate::plan::cte::exports::sift_cte_move_readers;
-use crate::plan::cte::exports::sift_cte_needs_materialization;
-use crate::plan::cte::exports::sift_cte_prepare_filters;
-use crate::plan::cte::exports::sift_cte_prepare_safe_queries;
-use crate::plan::cte::exports::sift_cte_quiet_dimension;
-use crate::plan::cte::exports::sift_cte_readers_raise_alike;
-use crate::plan::cte::exports::sift_cte_resolve_rte_values_rows;
-use crate::plan::cte::exports::sift_cte_restore_deferred_fences;
-use crate::plan::cte::exports::sift_cte_same_join_order;
-use crate::plan::cte::exports::sift_cte_scope_key;
-use crate::plan::cte::exports::sift_cte_swapped_join_order;
-use crate::plan::cte::exports::sift_cte_tag_deferred_fences;
-use crate::plan::cte::exports::sift_cte_tag_join_inputs;
-use crate::plan::cte::exports::sift_cte_tuplestore_cost;
-use crate::plan::cte::exports::sift_cte_union_all;
-use crate::plan::cte::exports::sift_cte_wrap_deferred_fences;
-use crate::plan::cte::exports::sift_cte_wrap_rte_offset_zero;
-use crate::plan::rewrites::plan::sift_agg_add_group_path;
-use crate::plan::rewrites::plan::sift_agg_compile_head;
-use crate::plan::rewrites::plan::sift_agg_outputs_as_written;
-use crate::plan::rewrites::union_collapse::sift_agg_union_cte_collapse;
-use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
+use crate::plan::host::inlines::{read_fields, set_pointers};
+use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::rewrites::plan::{
+    sift_agg_add_group_path, sift_agg_compile_head, sift_agg_outputs_as_written,
+};
+use crate::plan::rewrites::union_collapse::{
+    sift_agg_union_cte_collapse, sift_agg_union_scans_safe,
+};
 use crate::plan::scope::col_keys::sift_scope_word_type;
 use crate::plan::scope::keymap::sift_keymap_column_refusal;
 use crate::plan::scope::route_plan::sift_agg_scope_planned;
 use crate::plan::tail::key_push::sift_agg_union_buckets_rewrite;
-
-use crate::plan::host::externs::deparse_expression;
-
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 unsafe extern "C" {
     pub fn sift_cte_keep_shared_non_scope_dim(
         c: *const c_void,
@@ -80,7 +56,6 @@ unsafe extern "C" {
     ) -> bool;
     pub fn deparse_context_for(alias: *const core::ffi::c_char, relid: u32) -> *mut c_void;
 }
-
 #[derive(Debug)]
 pub struct AdviceCtx {
     base: *mut c_void,
@@ -89,14 +64,12 @@ pub struct AdviceCtx {
     remap: bool,
     valid: bool,
 }
-
 pub unsafe extern "C" fn advice_qual_mut(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n.is_null() {
             return ptr::null_mut();
@@ -140,7 +113,6 @@ pub unsafe extern "C" fn advice_qual_mut(
         out
     }
 }
-
 pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {
     let sp = fd_addr(p, FD_AGGPLAN_SPEC);
     read_fields!(
@@ -170,7 +142,6 @@ pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {
         | (u64::from(rz) << 5)
         | (u64::from(vq != 0 || (nf as i64) > 0 || ext != 0 || txt != 0) << 6))
 }
-
 #[derive(Default)]
 pub(crate) struct WalkStatement {
     pub(crate) statement: *mut c_void,
@@ -179,18 +150,15 @@ pub(crate) struct WalkStatement {
 impl WalkStatement {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         a.found = u64::from(crate::plan::bridge::ast_helpers::stmt_walk_impl(
             p2u(a.statement),
             p2u(pb_cb(13)),
             0,
             true,
         )?);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct StatementFlags {
     pub(crate) statement: *mut c_void,
@@ -199,7 +167,6 @@ pub(crate) struct StatementFlags {
 impl StatementFlags {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let p = p2u(a.statement);
         let b0 = u64::from(crate::plan::bridge::ast_helpers::stmt_walk_impl(
             p,
@@ -221,11 +188,9 @@ impl StatementFlags {
             true,
         )?);
         a.flags = b0 | (b1 << 1) | (b2 << 2) | (b3 << 3);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct CopyReader {
     pub(crate) cursor_options: i64,
@@ -238,15 +203,12 @@ impl CopyReader {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let mut ap = SiftApArgs::default();
-
         ap.p[..3].copy_from_slice(&[a.query, a.query_string, a.params]);
         ap.i[0] = a.cursor_options;
         a.query = op_d(3, 0, ap)?.p[0];
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct MoveReaders {
     pub(crate) query: *mut c_void,
@@ -254,13 +216,10 @@ pub(crate) struct MoveReaders {
 impl MoveReaders {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         invoke::call!(sift_cte_move_readers, void_ptr, p2u(a.query))?;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct NamedContext {
     pub(crate) parent: *mut sift_abi::HostMemCtx,
@@ -270,14 +229,11 @@ pub(crate) struct NamedContext {
 impl NamedContext {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let nm = pg::duplicate_n(a.name, a.length)?;
         a.parent = pg::create_context(a.parent.cast(), nm)?.cast();
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct InitWalk {
     pub(crate) query: *mut c_void,
@@ -289,7 +245,6 @@ impl InitWalk {
         let a = self;
         let w = a.walk;
         let mut ap = SiftApArgs::default();
-
         fd_set_batch(
             w,
             [
@@ -311,11 +266,9 @@ impl InitWalk {
         ap.p[0] = a.query;
         ap.p[1] = w;
         a.query = op_d(3, 1, ap)?.p[0];
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct ReadCte {
     pub(crate) index: i64,
@@ -329,7 +282,6 @@ pub(crate) struct ReadCte {
 impl ReadCte {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [cte, rd, wk] = [a.cte, a.reader, a.walk];
         if crate::plan::host::client::contains_ptr(
             u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)).cast(),
@@ -372,11 +324,9 @@ impl ReadCte {
             count: n as i64,
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct InlineCte {
     pub(crate) matches: i64,
@@ -390,7 +340,6 @@ pub(crate) struct InlineCte {
 impl InlineCte {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [q, cte, rd, wk] = [a.query, a.cte, a.reader, a.walk];
         let mc = a.matches;
         let pagg = (a.flags & 1) != 0;
@@ -620,11 +569,9 @@ impl InlineCte {
         let _ = pg::free_list(fn_)?;
         let _ = pg::free_list(df)?;
         a.accepted = u64::from(rf);
-
         Ok(())
     }
 }
-
 const QUERY_SHAPE_FIELDS: [u16; 7] = [
     FD_QUERY_COMMANDTYPE,
     FD_QUERY_ROWMARKS,

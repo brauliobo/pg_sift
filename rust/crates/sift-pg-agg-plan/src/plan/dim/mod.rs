@@ -1,5 +1,3 @@
-//! `agg/plan/dim` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod cache;
 #[cfg(feature = "host-pg")]

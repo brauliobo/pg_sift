@@ -1,33 +1,15 @@
-//! Direct-struct FFI bridge for `lineage.c`, `transform_draft.c`, and `transform_log.c`
-//! reading `CSiftHybridIn`, `CSiftHybridDictPlan`, `CDictMerge`, and `CSiftHybridOutGran` directly.
-
-use crate::f2::storage::common::compact_visit;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_f2_compact::visit::CompactVisit;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_compact::dict::is_code_map_identity;
-use sift_f2_compact::lineage_codec::HybridRunGran;
-use sift_f2_compact::skip_splice::{
-    LineageDictInput, LineageGranInput, LineageSrcInput, build_lineage_section_wire,
-};
-use sift_f2_compact::xform_draft::DraftColLineageInput;
-use sift_f2_compact::xform_draft::DraftDictInput;
-use sift_f2_compact::xform_draft::DraftGranFoldInput;
-use sift_f2_compact::xform_draft::DraftSrcInput;
-use sift_f2_compact::xform_draft::build_draft_core;
-use sift_f2_compact::xform_wire::OutIdxEntry;
-use sift_f2_wire::transform_log::SiftTransformColDigest;
-use sift_host::SiftError;
-
+use crate::f2::consts::SIFT_GSTATE_DV_SETTLED;
+use crate::f2::consts::{SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_NO_DV_SLICE};
+use crate::f2::consts::{SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV};
 use crate::f2::storage::abi::base::{
     INVALID_BLOCK_NUMBER, SIFT_CELL_STR, SIFT_PART_FLAG_DV_SETTLED, pg_free,
     sift_f2d_ensure_gstate_compat_try,
 };
+use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
 use crate::f2::storage::abi::structs::{
     CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec, CSiftTransformEventView,
 };
+use crate::f2::storage::common::compact_visit;
 use crate::f2::storage::common::{err_from_buf, invalid_err};
 use crate::f2::storage::compact::dict::{CCodeMap, CDictMerge};
 use crate::f2::storage::compact::digest::CTransformColDigest;
@@ -45,14 +27,21 @@ use crate::f2::storage::compact::xform::ops::{c_out_to_rust, pg_dup_slice};
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformOutEntry;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 use crate::guard::opt_slice;
-
-use crate::f2::consts::{SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV};
-
-use crate::f2::consts::SIFT_GSTATE_DV_SETTLED;
-
-use crate::f2::consts::{SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_NO_DV_SLICE};
-use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_compact::dict::is_code_map_identity;
+use sift_f2_compact::lineage_codec::HybridRunGran;
+use sift_f2_compact::skip_splice::{
+    LineageDictInput, LineageGranInput, LineageSrcInput, build_lineage_section_wire,
+};
+use sift_f2_compact::visit::CompactVisit;
+use sift_f2_compact::xform_draft::{
+    DraftColLineageInput, DraftDictInput, DraftGranFoldInput, DraftSrcInput, build_draft_core,
+};
+use sift_f2_compact::xform_wire::OutIdxEntry;
+use sift_f2_wire::transform_log::SiftTransformColDigest;
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct CGranuleStateRec {
@@ -67,15 +56,10 @@ struct CGranuleStateRec {
     col_off: u32,
     col_count: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CGranuleStateRec>() == 56);
-
 use crate::f2::storage::build::delta_hooks::sift_f2d_cd_att_bit;
-
 use crate::f2::storage::compact::digest::sift_f2d_granule_state_serialize_cols_try;
-
 use crate::f2::storage::compact::runner::pg_leaves::sift_f2c_fold_vtable;
-
 fn fold_query(
     rel: *mut HostRel,
     fold: *mut c_void,
@@ -86,7 +70,6 @@ fn fold_query(
     if fold.is_null() {
         return Ok((false, 0, 0, 0, ptr::null_mut(), 0));
     }
-    // SAFETY: dispatches `sift_compact_fold` vtable call under `pg_try`.
     unsafe {
         let vt = sift_f2c_fold_vtable();
         if vt.is_null() {
@@ -124,14 +107,12 @@ fn fold_query(
         })
     }
 }
-
 unsafe fn source_desc_and_ng<'a>(
     hx_in: *const CSiftHybridIn,
     at: *const *const CSiftPartDesc,
     src_ng: *const u32,
     i: usize,
 ) -> (&'a CSiftPartDesc, u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !hx_in.is_null() {
             let hin = &*hx_in.add(i);
@@ -142,7 +123,6 @@ unsafe fn source_desc_and_ng<'a>(
         }
     }
 }
-
 unsafe fn collect_src_dicts<'a>(
     hx_dp: *const CSiftHybridDictPlan,
     dm: *const CDictMerge,
@@ -150,7 +130,6 @@ unsafe fn collect_src_dicts<'a>(
     i: usize,
     nc: usize,
 ) -> Vec<(u16, bool, bool, Option<&'a [u32]>)> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut out = Vec::new();
         for (c, &k) in kinds.iter().enumerate().take(nc) {
@@ -158,8 +137,7 @@ unsafe fn collect_src_dicts<'a>(
                 if k != (SIFT_CELL_STR as i32) {
                     continue;
                 }
-                let dp = &*hx_dp;
-                let idx = i * nc + c;
+                let (dp, idx) = (&*hx_dp, i * nc + c);
                 let (id, cp, cn) = (
                     *dp.map_identity.add(idx),
                     *dp.code_map.add(idx),
@@ -181,11 +159,6 @@ unsafe fn collect_src_dicts<'a>(
         out
     }
 }
-
-/// Complete `build_lineage_core` (`lineage.c`) reading `CSiftHybridIn` / `CDictMerge` directly.
-///
-/// # Safety
-/// Pointers match `lineage.c` caller invariants; `out_ptr` and `len_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
     rel: *mut HostRel,
@@ -205,15 +178,12 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
     out_ptr: *mut *mut u8,
     len_out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if spec.is_null() || out_ptr.is_null() || len_out.is_null() {
             return Err(invalid_err("null lineage_build_from_inputs arg"));
         }
-
         *out_ptr = ptr::null_mut();
         *len_out = 0;
-
         let n = ngens.max(0) as usize;
         if n == 0 {
             return Ok(());
@@ -224,7 +194,6 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         let mut srcs = Vec::with_capacity(n);
         let mut dicts: Vec<LineageDictInput<'_>> = Vec::new();
         let mut any_fold = false;
-
         for i in 0..n {
             let (sd, sng) = source_desc_and_ng(hx_in, at, src_ngranules, i);
             let folded = if !fold.is_null() {
@@ -295,18 +264,11 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
             f_bloom,
             f_dgen,
         );
-
         *out_ptr = pg_dup_slice(&wire)?;
         *len_out = wire.len() as u64;
-
         Ok(())
     }
 }
-
-/// Complete `sift_compact_granule_state_build` + `_hybrid` (`lineage.c`).
-///
-/// # Safety
-/// Input arrays match `ngens`; `out_ptr` and `len_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_granule_state_build_full(
     rel: *mut HostRel,
@@ -318,7 +280,6 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
     out_ptr: *mut *mut c_void,
     len_out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(op), Some(lo)) = (out_ptr.as_mut(), len_out.as_mut()) else {
             return Err(invalid_err("null granule_state_build_full arg"));
@@ -332,7 +293,6 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         let mut entries: Vec<CGranuleStateRec> = Vec::new();
         let mut cols_buf: Vec<CTransformColDigest> = Vec::new();
         let mut slot_base = 0u32;
-
         for i in 0..n {
             compact_visit(CompactVisit::AppendSource);
             let (sd, sng) = source_desc_and_ng(hx_in, at, src_ngranules, i);
@@ -393,20 +353,12 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full(
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
-        // Header (16B) + entries (56B * n) + cols (24B * m).
         let sec_len = 16u64 + (entries.len() as u64) * 56 + (cols_buf.len() as u64) * 24;
-
         *out_ptr = sec;
         *len_out = sec_len;
-
         Ok(())
     }
 }
-
-/// Complete `capture_draft_core` (`transform_draft.c`) reading C structs directly!
-///
-/// # Safety
-/// All pointers match `transform_draft.c` invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
     d: *mut CSiftTransformDraft,
@@ -430,7 +382,6 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
     out_desc: *const CSiftPartDesc,
     out_nrows: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || spec.is_null() {
             return Err(invalid_err("null capture_draft_direct arg"));
@@ -446,7 +397,6 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         let mut dicts_in: Vec<DraftDictInput<'_>> = Vec::new();
         let mut gran_folds: Vec<DraftGranFoldInput> = Vec::new();
         let mut any_fold = false;
-
         for i in 0..n {
             let (sd, sng) = source_desc_and_ng(hx_in, at, src_ngranules, i);
             let (folded, delta_digest) = if !fold.is_null() {
@@ -581,11 +531,6 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         Ok(())
     }
 }
-
-/// Complete `sift_transform_collect_inline_inputs` (`transform_draft.c`).
-///
-/// # Safety
-/// `inputs` holds `nold` strided `CSiftPartDesc` entries; `out_drafts` and `nout_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
     rel: *mut HostRel,
@@ -597,15 +542,12 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
     out_drafts: *mut *mut CSiftTransformDraft,
     nout_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_drafts.is_null() || nout_out.is_null() {
             return Err(invalid_err("null collect_inline_inputs arg"));
         }
-
         *out_drafts = ptr::null_mut();
         *nout_out = 0;
-
         let n = nold.max(0) as usize;
         if n == 0 || inputs.is_null() {
             return Ok(());
@@ -627,8 +569,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
             if !oi.is_empty() && logged(d.part_gen) {
                 continue;
             }
-            let mut part = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
+            let (mut part, mut eb) = (ptr::null_mut(), SiftErrBuf::default());
             let st = sift_r3_part_open(rel, d.header_blk, d.part_gen, 0, &mut part, &mut eb);
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));
@@ -668,10 +609,8 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
                 list.push(dr);
             }
         }
-
         *out_drafts = pg_dup_slice(&list)?;
         *nout_out = list.len() as c_int;
-
         Ok(())
     }
 }

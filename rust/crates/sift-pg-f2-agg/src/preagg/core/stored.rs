@@ -1,13 +1,3 @@
-//! Complete Rust cutover of `src/col/f2/agg/preagg_stored.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_precheck_reason};
-
 use super::abi::{
     CLivePart, CSiftAggPreagg, CSiftPlanSnapshot, CSiftPreaggMonthDaySplit, CSiftPreaggStored,
     CSiftStoreQuals, RELKIND_INDEX, RELKIND_RELATION, SIFT_DERIVED_GLOBAL_GEN,
@@ -43,7 +33,13 @@ use crate::preagg::source_preds::{CSiftPreaggPlanPredQuery, sift_rs_preagg_layou
 use crate::preagg::time::CSiftPreaggQual;
 use crate::source::pred::set::sift_f2_pred_sets_new;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_precheck_reason};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_plan::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
@@ -56,14 +52,12 @@ use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_d
 use sift_pg_f2_storage::storage::part::vis::{
     sift_rs_part_inserts_visible, sift_vis_part_class, sift_vis_snap_xmin,
 };
-
 #[inline]
 pub(super) unsafe fn note_preagg_fallback(pa: *mut CSiftAggPreagg, why: u32) {
     let slug = sift_preagg_fallback_slug(why);
     if pa.is_null() || slug.is_null() {
         return;
     }
-    // SAFETY: `pa` is valid.
     unsafe {
         let st = (*pa).stats;
         if !st.is_null() && (*st).coverage.reason[0] == 0 {
@@ -72,14 +66,12 @@ pub(super) unsafe fn note_preagg_fallback(pa: *mut CSiftAggPreagg, why: u32) {
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_attach(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
     base: *mut c_void,
 ) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             if pa.is_null() || (*(*pa).spec).derived_preagg == 0 {
@@ -142,12 +134,10 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
         });
     }
 }
-
 pub(crate) unsafe fn close_stored_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErrBuf) {
     if pa.is_null() {
         return;
     }
-    // SAFETY: `pa` is valid.
     unsafe {
         let par = &mut *pa;
         if !par.stored.index.is_null() {
@@ -168,7 +158,6 @@ pub(crate) unsafe fn close_stored_inner(pa: *mut CSiftAggPreagg, err: *mut SiftE
         stored_close_inner(&mut par.month_stored, err);
     }
 }
-
 pub(super) fn merge_delta_stats(dst: &mut CSiftDeltaStats, src: &CSiftDeltaStats) {
     dst.direct += src.direct;
     dst.parts += src.parts;
@@ -185,13 +174,11 @@ pub(super) fn merge_delta_stats(dst: &mut CSiftDeltaStats, src: &CSiftDeltaStats
         dst.reason = src.reason;
     }
 }
-
 unsafe fn tracked_part_visible(
     pa: *mut CSiftAggPreagg,
     desc: *const SiftPartDesc,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         let par = &mut *pa;
         if (*par.vet).heard_xmin == 0 {
@@ -223,7 +210,6 @@ unsafe fn tracked_part_visible(
         !has_err(err) && vis
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_try_part(
     pa: *mut CSiftAggPreagg,
@@ -231,7 +217,6 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
     schema: *const c_void,
     visible: bool,
 ) -> bool {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
             if pa.is_null()
@@ -261,16 +246,13 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
         })
     }
 }
-
 unsafe fn stored_plan_preds_ok(
     pa: *const CSiftAggPreagg,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
-        let par = &*pa;
-        let or = &*o;
+        let (par, or) = (&*pa, &*o);
         if (*par.spec).derived_quals_implied || or.npreds == 0 || or.rows_pass {
             return true;
         }
@@ -314,14 +296,12 @@ unsafe fn stored_plan_preds_ok(
         ok
     }
 }
-
 unsafe fn row_open_month_partner(
     pa: *mut CSiftAggPreagg,
     o: &CSiftF2GranOffer,
     date_leaf: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         let par = &mut *pa;
         if par.month_stored_tried {
@@ -409,13 +389,11 @@ unsafe fn row_open_month_partner(
         found && !has_err(err)
     }
 }
-
 unsafe fn row_try_combine_month_day(
     pa: *mut CSiftAggPreagg,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         let par = &mut *pa;
         let or = &*o;
@@ -551,9 +529,7 @@ unsafe fn row_try_combine_month_day(
         ok && !has_err(err)
     }
 }
-
 unsafe fn stored_fallback_residual(pa: *mut CSiftAggPreagg, why: u32) -> bool {
-    // SAFETY: `pa` is valid.
     unsafe {
         note_preagg_fallback(pa, why);
         if !(*pa).stats.is_null() {
@@ -562,13 +538,11 @@ unsafe fn stored_fallback_residual(pa: *mut CSiftAggPreagg, why: u32) -> bool {
     }
     false
 }
-
 pub(crate) unsafe fn try_stored_inner(
     pa: *mut CSiftAggPreagg,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `pa` and `o` are valid.
     unsafe {
         let par = &mut *pa;
         let or = &*o;
@@ -662,7 +636,6 @@ pub(crate) unsafe fn try_stored_inner(
         true
     }
 }
-
 unsafe fn fold_global(
     pa: *mut CSiftAggPreagg,
     parts: *const CLivePart,
@@ -673,7 +646,6 @@ unsafe fn fold_global(
     nskip: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         let par = &mut *pa;
         if !stored_ensure_ledger_inner(&mut par.stored, err) || has_err(err) {
@@ -713,7 +685,6 @@ unsafe fn fold_global(
         true
     }
 }
-
 pub(crate) unsafe fn preagg_cover_inner(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
@@ -726,7 +697,6 @@ pub(crate) unsafe fn preagg_cover_inner(
     nskip: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> *const CSiftPlanSnapshot {
-    // SAFETY: pointers valid.
     unsafe {
         if pa.is_null()
             || (*pa).stored.index.is_null()
@@ -771,8 +741,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         if npreds > 0 {
             filter.psets = sift_f2_pred_sets_new(sift_host_current_mcxt(), npreds).cast();
         }
-        let mut total = 0;
-        let mut n = 0;
+        let (mut total, mut n) = (0, 0);
         let units = live_parts_inner(
             &mut par.stored,
             heap,
@@ -834,7 +803,6 @@ pub(crate) unsafe fn preagg_cover_inner(
         plan
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_cover(
     pa: *mut CSiftAggPreagg,
@@ -847,14 +815,12 @@ pub unsafe extern "C" fn sift_agg_preagg_cover(
     skip: *mut *const u64,
     nskip: *mut c_int,
 ) -> *const CSiftPlanSnapshot {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null(), |eb| {
             preagg_cover_inner(pa, heap, base, snap, router, preds, npreds, skip, nskip, eb)
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_index_cover(
     pa: *mut CSiftAggPreagg,
@@ -867,7 +833,6 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
     skip: *mut *const u64,
     nskip: *mut c_int,
 ) -> *const CSiftPlanSnapshot {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null(), |err| {
             if pa.is_null()

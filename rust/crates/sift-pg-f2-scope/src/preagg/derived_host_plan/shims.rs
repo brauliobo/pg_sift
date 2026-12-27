@@ -1,7 +1,4 @@
-//! Inline self-FFI cast adapters for `derived_host_plan`.
-
 use super::*;
-
 pub(super) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_host_preagg_stamp_part(
@@ -23,7 +20,6 @@ pub(super) unsafe fn sift_host_preagg_stamp_part(
         )
     }
 }
-
 #[inline]
 pub(super) unsafe fn sift_plan_cache_get(
     rel: *mut sift_abi::HostRel,
@@ -31,7 +27,6 @@ pub(super) unsafe fn sift_plan_cache_get(
 ) -> *const CPlanSnapshot {
     unsafe { (crate::host::sift_plan_cache_get(rel, cx)).cast() }
 }
-
 #[inline]
 pub(super) unsafe fn sift_plan_ensure_hydrated(
     rel: *mut sift_abi::HostRel,
@@ -40,7 +35,6 @@ pub(super) unsafe fn sift_plan_ensure_hydrated(
 ) {
     unsafe { crate::host::sift_plan_ensure_hydrated(rel, plan.cast(), cx) }
 }
-
 #[inline]
 pub(super) unsafe fn sift_plan_ensure_inputs(
     rel: *mut sift_abi::HostRel,
@@ -50,7 +44,6 @@ pub(super) unsafe fn sift_plan_ensure_inputs(
 ) {
     unsafe { crate::host::sift_plan_ensure_inputs(rel, plan.cast(), cx.cast(), flags) }
 }
-
 #[inline]
 pub(super) unsafe fn sift_col_delta_part_att_bloom(
     base: *mut c_void,
@@ -73,7 +66,6 @@ pub(super) unsafe fn sift_col_delta_part_att_bloom(
         )
     }
 }
-
 #[inline]
 pub(super) unsafe fn sift_scope_am_pairs_changed_nowait(
     index: *mut sift_abi::HostRel,
@@ -83,7 +75,6 @@ pub(super) unsafe fn sift_scope_am_pairs_changed_nowait(
         crate::f2::scope::store::am_rt::sift_scope_am_pairs_changed_nowait(index, ledger.cast())
     }
 }
-
 #[inline]
 pub(super) unsafe fn sift_scope_am_plan_impact(
     heap: *mut sift_abi::HostRel,
@@ -104,7 +95,6 @@ pub(super) unsafe fn sift_scope_am_plan_impact(
         )
     }
 }
-
 #[inline]
 pub(super) unsafe fn sift_bsort_begin_raw(
     cx: *mut c_void,
@@ -120,17 +110,14 @@ pub(super) unsafe fn sift_bsort_begin_raw(
             .cast()
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_bsort_put_raw(bs: *mut c_void, key: u64, data: *const c_void, len: u32) {
     unsafe { crate::host::sift_bsort_put_raw(bs.cast(), key, data, len) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_bsort_finish(bs: *mut c_void) {
     unsafe { crate::host::sift_bsort_finish(bs.cast()) }
 }
-
 #[inline]
 pub(super) unsafe fn sift_scope_am_delta_only(
     base_rel: *mut c_void,
@@ -147,7 +134,6 @@ pub(super) unsafe fn sift_scope_am_delta_only(
         )
     }
 }
-
 #[inline]
 pub(super) unsafe fn sift_scope_am_replay_lineage(
     heap: *mut sift_abi::HostRel,
@@ -166,7 +152,6 @@ pub(super) unsafe fn sift_scope_am_replay_lineage(
         )
     }
 }
-
 #[inline]
 pub(super) unsafe fn sift_scope_cow_needs_repack(
     index: *mut sift_abi::HostRel,
@@ -174,12 +159,10 @@ pub(super) unsafe fn sift_scope_cow_needs_repack(
 ) -> bool {
     unsafe { crate::f2::scope::store::cow::api::sift_scope_cow_needs_repack(index, part.cast()) }
 }
-
 #[inline]
 pub(super) fn sift_maint_skip(reason: c_int) {
     crate::host::sift_maint_skip(reason as _)
 }
-
 #[inline]
 pub(super) unsafe fn sift_fsm_tail_shrink(
     index: *mut sift_abi::HostRel,
@@ -189,7 +172,6 @@ pub(super) unsafe fn sift_fsm_tail_shrink(
         crate::f2::preagg::common::pod_cast(crate::host::sift_fsm_tail_shrink(index, aggressive))
     }
 }
-
 #[inline]
 pub(super) unsafe fn sift_f2_maint_request(
     index: *mut sift_abi::HostRel,

@@ -1,5 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/stage_cursor.c`.
-
 mod io;
 use sift_pg_base::host_result;
 pub mod exports;
@@ -7,20 +5,13 @@ use self::io::{cursor_cmp_col, load_chunk};
 pub(crate) use self::io::{
     stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl,
 };
-pub use crate::storage::build::core::stage_cursor::exports::*;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_buffile_seek, sift_host_realloc, sift_host_stringinfo_reset};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress, sift_r3_mcxt_current,
     sift_r3_mcxt_switch,
 };
+use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stage_abi::{
     CStageScratchSlab, CStageSlice, CStageSliceCursorExt, CStageSliceHdr, SIFT_KEY_DESC,
     SIFT_KEY_NULLS_FIRST, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID,
@@ -40,24 +31,22 @@ use crate::f2::storage::l0::rowbuf::{
     CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS,
     sift_r3_rb_repalloc_huge,
 };
+pub use crate::storage::build::core::stage_cursor::exports::*;
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64,
     sift_bound_push_key_null, sift_bound_push_tid,
 };
-
-use crate::f2::storage::build::core::build::run_status;
-
-use crate::f2::storage::build::core::build::check_host;
-
 pub(crate) fn stage_chunk_scratch_impl(
     spec: &CPartSpec,
     nrows: u32,
     ndels: u32,
     raw_len: u32,
 ) -> usize {
-    let nc = spec.ncols as usize;
-    let nr = nrows as usize;
-    let nd = ndels as usize;
+    let (nc, nr, nd) = (spec.ncols as usize, nrows as usize, ndels as usize);
     maxalign(nc * core::mem::size_of::<CStageColView>())
         + maxalign(nr * SIFT_BOUND_BYTES)
         + maxalign(nr * 8)
@@ -71,12 +60,10 @@ pub(crate) fn stage_chunk_scratch_impl(
         }
         + 512
 }
-
 pub(crate) unsafe fn stage_group_parents_impl(
     cx: *mut sift_abi::HostMemCtx,
     spec: &CPartSpec,
 ) -> Result<*mut bool, SiftError> {
-    // SAFETY: `cx` is a valid MemoryContext and `spec` is valid.
     unsafe {
         let p = crate::f2::storage::common::mcxt_alloc(cx, spec.ncols.max(1) as usize, true)?;
         let is_grp = p.cast::<bool>();
@@ -90,9 +77,7 @@ pub(crate) unsafe fn stage_group_parents_impl(
         Ok(is_grp)
     }
 }
-
 fn cursor_free_ovf(cur: &mut CStageSliceCursor) {
-    // SAFETY: `cur.scratch_ovf` is null or a valid chain of `CStageScratchSlab`.
     unsafe {
         let mut slab = cur.scratch_ovf.cast::<CStageScratchSlab>();
         while !slab.is_null() {
@@ -104,9 +89,7 @@ fn cursor_free_ovf(cur: &mut CStageSliceCursor) {
         cur.scratch_ovf_bytes = 0;
     }
 }
-
 fn cursor_arena_alloc(cur: &mut CStageSliceCursor, bytes: usize) -> Result<*mut u8, SiftError> {
-    // SAFETY: `cur` is a valid `StageSliceCursor`.
     unsafe {
         let need = maxalign(bytes);
         if cur.scratch_used + need <= cur.scratch_cap {
@@ -136,9 +119,7 @@ fn cursor_arena_alloc(cur: &mut CStageSliceCursor, bytes: usize) -> Result<*mut 
         Ok(p)
     }
 }
-
 fn cursor_seek(cur: &mut CStageSliceCursor) -> Result<(), SiftError> {
-    // SAFETY: `cur.spill_file` is a valid `BufFile`.
     unsafe {
         if cur.owns_file {
             return Ok(());
@@ -152,7 +133,6 @@ fn cursor_seek(cur: &mut CStageSliceCursor) -> Result<(), SiftError> {
         )
     }
 }
-
 pub(crate) unsafe fn buffile_seek_checked(
     file: *mut sift_abi::HostBufFile,
     fileno: c_int,
@@ -162,13 +142,11 @@ pub(crate) unsafe fn buffile_seek_checked(
     unsafe { sift_pg_base::c::buffile_seek(file, fileno, offset, 0) }?;
     Ok(())
 }
-
 unsafe fn cursor_read_spill(
     cur: &mut CStageSliceCursor,
     dst: *mut u8,
     mut n: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: `dst` has `n` writable bytes.
     unsafe {
         let mut out = dst;
         while n > 0 {
@@ -220,10 +198,8 @@ unsafe fn cursor_read_spill(
         Ok(())
     }
 }
-
 #[inline]
 unsafe fn take_bytes(p: &mut *const u8, end: *const u8, n: usize) -> Result<*const u8, SiftError> {
-    // SAFETY: `*p <= end` within the same decoded chunk buffer.
     unsafe {
         let rem = end.offset_from(*p);
         if rem < 0 || (rem as usize) < n {
@@ -234,7 +210,6 @@ unsafe fn take_bytes(p: &mut *const u8, end: *const u8, n: usize) -> Result<*con
         Ok(res)
     }
 }
-
 #[inline]
 unsafe fn read_bytes(
     p: &mut *const u8,
@@ -242,17 +217,14 @@ unsafe fn read_bytes(
     dst: *mut u8,
     n: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: `dst` has `n` writable bytes.
     unsafe {
         let src = take_bytes(p, end, n)?;
         ptr::copy_nonoverlapping(src, dst, n);
         Ok(())
     }
 }
-
 #[inline]
 fn cursor_set_key_prefix(cur: &mut CStageSliceCursor) {
-    // SAFETY: `cur.keys` has `cur.row` in bounds.
     unsafe {
         let k = (*cur.keys.add(cur.row as usize)).as_ptr();
         let hi = u64::from_be_bytes(*k.cast::<[u8; 8]>());
@@ -261,14 +233,12 @@ fn cursor_set_key_prefix(cur: &mut CStageSliceCursor) {
         cur.key_lo = lo;
     }
 }
-
 unsafe fn decode_compact_ints(
     cur: &mut CStageSliceCursor,
     nvals: u32,
     p: &mut *const u8,
     end: *const u8,
 ) -> Result<*mut i64, SiftError> {
-    // SAFETY: `p..end` is a valid encoded chunk range.
     unsafe {
         let nv = nvals as usize;
         let iv = cursor_arena_alloc(cur, nv * 8)?.cast::<i64>();
@@ -305,17 +275,14 @@ unsafe fn decode_compact_ints(
         Ok(iv)
     }
 }
-
 unsafe fn decode_compact_u32s(
     dst: *mut u32,
     nvals: u32,
     p: &mut *const u8,
     end: *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: `dst` has `nvals` writable `u32` slots.
     unsafe {
-        let nv = nvals as usize;
-        let mut enc = 0u8;
+        let (nv, mut enc) = (nvals as usize, 0u8);
         read_bytes(p, end, &mut enc, 1)?;
         if enc == STAGE_ENC_CONST {
             let mut v = 0u32;
@@ -340,7 +307,6 @@ unsafe fn decode_compact_u32s(
         Ok(())
     }
 }
-
 unsafe fn decode_col_view(
     cur: &mut CStageSliceCursor,
     c: usize,
@@ -349,7 +315,6 @@ unsafe fn decode_col_view(
     end: *const u8,
     empty_group: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `cur.cols` has `c` in bounds.
     unsafe {
         let mut flags = 0u8;
         read_bytes(p, end, &mut flags, 1)?;
@@ -412,14 +377,12 @@ unsafe fn decode_col_view(
         Ok(())
     }
 }
-
 unsafe fn ensure_chunk_buf(
     cur_ptr: *const CStageSliceCursor,
     buf: &mut *mut c_char,
     cap: &mut u32,
     need: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: switches into cursor chunk context, grows buffer, and restores old context.
     unsafe {
         if need > *cap {
             let old = sift_r3_mcxt_current();
@@ -444,15 +407,11 @@ unsafe fn ensure_chunk_buf(
         Ok(())
     }
 }
-
 fn cursor_ensure_raw(cur: &mut CStageSliceCursor, need: u32) -> Result<(), SiftError> {
     let cur_ptr: *const CStageSliceCursor = cur;
-    // SAFETY: `cur` is valid.
     unsafe { ensure_chunk_buf(cur_ptr, &mut cur.raw_buf, &mut cur.raw_cap, need) }
 }
-
 fn cursor_ensure_comp(cur: &mut CStageSliceCursor, need: u32) -> Result<*mut c_char, SiftError> {
-    // SAFETY: `cur` is valid.
     unsafe {
         if !cur.comp_scratch.is_null() {
             sift_host_stringinfo_reset(cur.comp_scratch.cast());

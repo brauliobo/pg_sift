@@ -1,7 +1,3 @@
-//! Format 2 column-delta API, bridge, compaction, directory coverage, disk, EPQ, execution,
-//! flush, folding, foreign eviction, GC, I/O, maintenance, mapcache, orchestration, point lookup,
-//! scan, trail, watch, and WAL replay FFI bindings.
-
 pub mod api;
 pub mod api_io;
 pub mod bridge;
@@ -32,5 +28,4 @@ pub mod scan;
 pub mod trail;
 pub mod watch;
 pub mod xlog;
-
 pub use delta_events as api_ext;

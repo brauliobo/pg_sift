@@ -1,63 +1,46 @@
-//! Direct C-ABI exports and thin worker-thread runners for `src/agg/par/pin_pg.c`
-//! (`star`, `unnest`, `tseries_run`, `pinrun`, `qual`), backed by `#![forbid(unsafe_code)]`
-//! `sift_agg_exec::par::exec_helpers`.
-
-use crate::host::sift_par_pool_threads;
-use crate::host::{par_arena_full, par_rows_array, sift_rs_pin_fit_threads};
-use crate::par::group::SIFT_ARENA_ALIGN;
-use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
-use crate::par::winpart::SIFT_ERR_SERIAL;
-use crate::par::wordsink::SAGG_SRC_ATTR;
-use crate::par::wordsink::SIFT_ERR_ARENA_FULL;
-use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
-use crate::spill::rows_abi::SIFT_VEC_PAD;
-use crate::sweep::state::SDB_OK;
-use core::ffi::{c_int, c_void};
-use core::mem::{align_of, size_of};
-use core::ptr;
-use core::slice;
-use sift_pg_base::abi::consts::SAGG_J_INNER_EQUI;
-use sift_pg_base::abi::consts::SAGG_J_LEFT_EQUI;
-use sift_pg_base::abi::consts::SAGG_SRC_DIM;
-use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
-use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
-
-use sift_agg_exec::par::exec::extract_active_u16;
-use sift_agg_exec::par::threads_pack::prep_ts_bin_slice;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::abi::spec::{CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
 use crate::c::sift_host_limit_get;
-use crate::common::agg_class_of_oid;
-use crate::common::opt_slice;
+use crate::common::{agg_class_of_oid, opt_slice};
 use crate::consts::{
     INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM,
 };
+use crate::consts::{SIFT_PAR_WORD_AGGS, SIFT_TS_LEAVES_MAX};
 use crate::group::cmp::CSiftArena;
+use crate::host::sift_par_pool_threads;
+use crate::host::{par_arena_full, par_rows_array, sift_rs_pin_fit_threads};
 use crate::host::{sift_unnest_done, sift_unnest_expand};
 use crate::par::derive::CColView;
+use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_PAR_GROUP_MAX_KEYS};
 use crate::par::group_key::CSiftParGroupSpec;
 use crate::par::tseries::{
     CSiftErr, CSiftParCol, CSiftParGroupBatch, CSiftTsKey, sift_tseries_batch,
 };
+use crate::par::winpart::SIFT_ERR_SERIAL;
 use crate::par::wordsink::{CSiftParWordShape, sift_par_word_shape};
+use crate::par::wordsink::{SAGG_SRC_ATTR, SIFT_ERR_ARENA_FULL, SIFT_PAR_GROUP_MAX_SUM};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::unnest_cursor::CSiftUnnestIn;
+use crate::spill::rows_abi::SIFT_VEC_PAD;
+use crate::sweep::state::SDB_OK;
 use crate::win::datebin::sift_datebin_batch;
 use crate::win::tseries::CSiftDateBin;
+use core::ffi::{c_int, c_void};
+use core::mem::{align_of, size_of};
+use core::{ptr, slice};
 use sift_abi::ffi::CSiftArrayLayout;
+use sift_agg_exec::par::exec::extract_active_u16;
+use sift_agg_exec::par::threads_pack::prep_ts_bin_slice;
+use sift_pg_base::abi::consts::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM};
+use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
-
-use crate::consts::SIFT_PAR_WORD_AGGS;
-use crate::consts::SIFT_TS_LEAVES_MAX;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const SIFT_PIN_ACTIVE_WORDS: usize = 130;
 pub const SIFT_PIN_POINT_ROWS_MAX: u32 = 2048;
 const SIFT_UN_COLS_MAX: usize = 16;
 const SIFT_UN_ELEMS_MAX: usize = 16;
 const SIFT_UN_BATCH_UINT: u32 = sift_abi::agg::UNNEST_BATCH_SIZE as u32;
-
 /// Full C-ABI mirror of `SiftTsShape` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -71,7 +54,6 @@ pub struct CSiftTsShapeFull {
     pub ncols: c_int,
     pub gs: CSiftParGroupSpec,
 }
-
 /// C-ABI mirror of `SiftUnSlot` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -95,47 +77,22 @@ pub struct CSiftUnSlot {
     pub ebits: *mut u64,
     pub strings: *mut c_void,
 }
-
 use crate::host::{
     sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a,
 };
-
 #[inline]
 unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
     unsafe { crate::host::sift_agg_key_generic(spec, c) }
 }
-
 #[inline]
 unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
     unsafe { crate::abi::handles::sift_par_words_halted(w.cast()) }
 }
-
 #[inline]
 pub unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut u8 {
-    // SAFETY: mirrors `sift_arena_alloc` in `src/core/sift.h`.
-    unsafe {
-        let ar = &mut *a;
-        let addr = (ar.base as usize).wrapping_add(ar.used);
-        let pad = addr.wrapping_neg() & (align - 1);
-        let rem = ar.cap.saturating_sub(ar.used);
-        if pad > rem || n > rem - pad {
-            return ptr::null_mut();
-        }
-        let off = ar.used + pad;
-        ar.used = off + n;
-        if ar.used > ar.high_water {
-            ar.high_water = ar.used;
-        }
-        ar.base.add(off)
-    }
+    unsafe { (*a).alloc(n, align, false).cast() }
 }
-
 /* ---- 1. Direct exports for star & unnest shapes / pair expansion ---- */
-
-/// Direct C-ABI export of `sift_par_star_shape` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `sp` and `sh` must point to valid structs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_star_shape(
     sp: *const CSiftAggSpec,
@@ -144,7 +101,6 @@ pub unsafe extern "C" fn sift_par_star_shape(
     if sp.is_null() || sh.is_null() {
         return false;
     }
-    // SAFETY: `sp` and `sh` are valid; zeros `sh` and checks star-shape preconditions.
     unsafe {
         ptr::write_bytes(sh, 0, 1);
         let s = &*sp;
@@ -166,11 +122,6 @@ pub unsafe extern "C" fn sift_par_star_shape(
         sift_par_word_shape(sp.cast(), SAGG_SRC_DIM, false, sh.cast())
     }
 }
-
-/// Direct C-ABI export of `sift_par_unnest_shape` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `spec` and `sh` must point to valid structs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_unnest_shape(
     spec: *const CSiftAggSpec,
@@ -179,7 +130,6 @@ pub unsafe extern "C" fn sift_par_unnest_shape(
     if spec.is_null() || sh.is_null() {
         return false;
     }
-    // SAFETY: `spec` and `sh` are valid.
     unsafe {
         ptr::write_bytes(sh, 0, 1);
         let s = &*spec;
@@ -190,11 +140,6 @@ pub unsafe extern "C" fn sift_par_unnest_shape(
         x.unnest && x.ndims == 0 && sift_par_word_shape(spec.cast(), SAGG_SRC_ELEM, true, sh.cast())
     }
 }
-
-/// Direct C-ABI export of `sift_un_slot_pairs` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `p` and `sl` must be valid; `halt` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_slot_pairs(
     p: *mut c_void,
@@ -205,7 +150,6 @@ pub unsafe extern "C" fn sift_un_slot_pairs(
     if p.is_null() || sl.is_null() {
         return;
     }
-    // SAFETY: runs pure unnest expand + emit loop on worker thread (`sift_un_pairs_emit` uses word sink).
     unsafe {
         let s = &*sl;
         let lay = CSiftArrayLayout {
@@ -242,14 +186,11 @@ pub unsafe extern "C" fn sift_un_slot_pairs(
         }
     }
 }
-
 /* ---- 2. Direct exports for tseries shape, fill, and pin_slot_cols ---- */
-
 #[inline]
 const fn ts_plain(c: &CSiftAggCol) -> bool {
     c.src == SAGG_SRC_ATTR && c.derive == 0 && c.jleaf == 0 && c.scale == 0 && c.attno > 0
 }
-
 #[inline]
 fn ts_add_leaf(leaves: &mut [c_int], nleaves: &mut c_int, lf: c_int) -> c_int {
     let n = (*nleaves).max(0) as usize;
@@ -265,11 +206,6 @@ fn ts_add_leaf(leaves: &mut [c_int], nleaves: &mut c_int, lf: c_int) -> c_int {
     *nleaves += 1;
     n as c_int
 }
-
-/// Validates and builds `SiftTsShape` and `leaf[..nleaves]` from `sp` (`ts_shape` in `pin_pg.c`).
-///
-/// # Safety
-/// `sp`, `sh_out`, `leaves_out`, `nleaves_out` must be valid; `first` may be null.
 pub unsafe fn sift_rs_par_ts_shape(
     sp: *const CSiftAggSpec,
     first: *const c_int,
@@ -280,7 +216,6 @@ pub unsafe fn sift_rs_par_ts_shape(
     if sp.is_null() || sh_out.is_null() || leaves_out.is_null() || nleaves_out.is_null() {
         return false;
     }
-    // SAFETY: `sp` is valid; output buffers cover `SIFT_TS_LEAVES_MAX`.
     unsafe {
         ptr::write_bytes(sh_out, 0, 1);
         *nleaves_out = 0;
@@ -392,16 +327,10 @@ pub unsafe fn sift_rs_par_ts_shape(
         true
     }
 }
-
-/// Direct C-ABI export of `sift_agg_tseries_wanted` (`src/agg/par/tseries_run.h`).
-///
-/// # Safety
-/// `sp` must be valid.
 pub unsafe fn sift_agg_tseries_wanted(sp: *const CSiftAggSpec) -> bool {
     let mut sh = core::mem::MaybeUninit::<CSiftTsShapeFull>::zeroed();
     let mut leaves = [0; SIFT_TS_LEAVES_MAX];
     let mut nl: c_int = 0;
-    // SAFETY: passes valid stack outputs to `sift_rs_par_ts_shape`.
     unsafe {
         sift_rs_par_ts_shape(
             sp,
@@ -412,16 +341,10 @@ pub unsafe fn sift_agg_tseries_wanted(sp: *const CSiftAggSpec) -> bool {
         )
     }
 }
-
-/// Direct C-ABI export of `sift_agg_pin_wanted` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `sp` must be valid.
 pub unsafe fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
     if sp.is_null() {
         return false;
     }
-    // SAFETY: `sp` is valid; `sift_par_pool_threads` and `sift_rs_pin_fit_threads` are pure.
     unsafe {
         let s = &*sp;
         s.jmembers.is_null()
@@ -430,11 +353,6 @@ pub unsafe fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
             && sift_rs_pin_fit_threads(2usize << 20, sift_par_pool_threads()) >= 2
     }
 }
-
-/// Direct C-ABI export of `sift_agg_pin_slot_cols` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// All pointers must be valid for `nleaves` columns.
 pub unsafe fn sift_agg_pin_slot_cols(
     sl: *const c_void,
     a: *mut CSiftArena,
@@ -445,7 +363,6 @@ pub unsafe fn sift_agg_pin_slot_cols(
     active_out: *mut *mut u64,
     nact_out: *mut u32,
 ) -> bool {
-    // SAFETY: worker-thread bump arena + pin-slot decode; zero PG calls.
     unsafe {
         let memo = sift_pin_memo_new(a.cast());
         let n = sift_pin_slot_nrows(sl);
@@ -496,11 +413,6 @@ pub unsafe fn sift_agg_pin_slot_cols(
         true
     }
 }
-
-/// Worker-thread `ts_fill` implementation (`src/agg/par/pin_pg.c`).
-///
-/// # Safety
-/// All pointers must be valid for the granule slot.
 pub unsafe fn sift_rs_par_ts_fill(
     base_sh: *const CSiftTsShapeFull,
     leaves: *const c_int,
@@ -510,14 +422,12 @@ pub unsafe fn sift_rs_par_ts_fill(
     out: *mut CSiftParGroupBatch,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: runs purely on bump arena `sc`; zero PG calls.
     unsafe {
         let mut col = [CSiftParCol {
             v: ptr::null(),
             isnull: ptr::null(),
         }; SIFT_TS_LEAVES_MAX + SIFT_PAR_GROUP_MAX_KEYS];
-        let mut act = ptr::null_mut();
-        let mut na: u32 = 0;
+        let (mut act, mut na) = (ptr::null_mut(), 0u32);
         if !sift_agg_pin_slot_cols(
             sl,
             sc,
@@ -624,8 +534,6 @@ pub unsafe fn sift_rs_par_ts_fill(
         )
     }
 }
-
-/// Ensures `align_of::<CColView>()` matches C `_Alignof(ColView)` (used by `par_load`).
 #[inline]
 pub const fn colview_align() -> usize {
     align_of::<CColView>()

@@ -1,23 +1,13 @@
-//! Format 1 global-order chunk & compact decoding (`gorder/read.c`).
-
+use crate::col::gorder::read::{
+    SIFT_CGORD_GAPS, SiftCGOrdSeekC, sift_cgord_seek_decode, sift_cgord_seek_open,
+};
+use crate::col::gorder::seek::{SIFT_CGORD_SEEK, SIFT_CGORD_SUB};
+use crate::col::gquant::sift_gq_decode;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::align::align8_u64;
 use sift_codec::CcChunk;
-
-use crate::col::gorder::read::SIFT_CGORD_GAPS;
-use crate::col::gorder::read::SiftCGOrdSeekC;
-use crate::col::gorder::read::sift_cgord_seek_decode;
-use crate::col::gorder::read::sift_cgord_seek_open;
-use crate::col::gorder::seek::SIFT_CGORD_SEEK;
-use crate::col::gorder::seek::SIFT_CGORD_SUB;
-use crate::col::gquant::sift_gq_decode;
 use sift_pg_base::c::CAbiHost;
-
-/// Decodes the first `w` keys of a global-order chunk (`sift_cgord_decode_keys`).
-///
-/// # Safety
-/// `kb` (`klen` bytes) and `key` (`SIFT_CGORD_CAP` slots) must be valid.
 pub unsafe extern "C" fn sift_cgord_decode_keys(
     _mcxt: *mut HostMemCtx,
     kb: *const u8,
@@ -26,29 +16,25 @@ pub unsafe extern "C" fn sift_cgord_decode_keys(
     w: u32,
     key: *mut i64,
 ) {
-    if kb.is_null() || key.is_null() || m == 0 {
-        return;
-    }
-    // SAFETY: caller guarantees `kb` has `klen` readable bytes.
-    let blob = unsafe { core::slice::from_raw_parts(kb, klen as usize) };
-    let Ok(chunk) = CcChunk::open_rows(blob, false, m, &CAbiHost) else {
-        return;
-    };
-    let take = w.min(m) as usize;
-    let mut tmp = vec![0i64; m as usize];
-    if chunk.decode_head(take as u32, &mut tmp).is_ok() {
-        // SAFETY: `key` has room for at least `take` elements.
-        unsafe { ptr::copy_nonoverlapping(tmp.as_ptr(), key, take) };
+    unsafe {
+        if kb.is_null() || key.is_null() || m == 0 {
+            return;
+        }
+        let blob = core::slice::from_raw_parts(kb, klen as usize);
+        let Ok(chunk) = CcChunk::open_rows(blob, false, m, &CAbiHost) else {
+            return;
+        };
+        let take = w.min(m) as usize;
+        let mut tmp = vec![0i64; m as usize];
+        if chunk.decode_head(take as u32, &mut tmp).is_ok() {
+            ptr::copy_nonoverlapping(tmp.as_ptr(), key, take);
+        }
     }
 }
-
 fn decode_cc_run(chunk: &CcChunk<'_>, start: u32, cnt: u32, dst: &mut [i64]) -> bool {
     let idx: Vec<u32> = (start..start + cnt).collect();
     chunk.decode_sel(&idx, dst).is_ok()
 }
-
-/// # Safety
-/// `ab`, `key`, `a0`, `addr` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cgord_decode_addrs(
     _mcxt: *mut HostMemCtx,
@@ -61,7 +47,6 @@ pub unsafe extern "C" fn sift_cgord_decode_addrs(
     a1: u32,
     addr: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a0.is_null() {
             return false;
@@ -76,7 +61,6 @@ pub unsafe extern "C" fn sift_cgord_decode_addrs(
         let ob = if pad != 0 { (pad >> 8) & 0xF } else { 9 };
         let mask = (1u64 << ob) - 1;
         let ablob = core::slice::from_raw_parts(ab, alen as usize);
-
         if (pad & SIFT_CGORD_GAPS) != 0 {
             if key.is_null() || ablob.len() < 8 {
                 return false;
@@ -122,9 +106,7 @@ pub unsafe extern "C" fn sift_cgord_decode_addrs(
             if ng > 0 && !decode_cc_run(&gc, s - before, ng as u32, &mut gv) {
                 return false;
             }
-            let mut fi = 0usize;
-            let mut gi = 0usize;
-            let mut prev = 0u64;
+            let (mut fi, mut gi, mut prev) = (0usize, 0usize, 0u64);
             for i in (s as usize)..(a1 as usize) {
                 if i == 0 || ks[i] != ks[i - 1] {
                     prev = fv[fi] as u64;
@@ -138,7 +120,6 @@ pub unsafe extern "C" fn sift_cgord_decode_addrs(
             *a0 = s;
             return true;
         }
-
         let Ok(ac) = CcChunk::open_rows(ablob, false, m, &CAbiHost) else {
             return false;
         };
@@ -154,9 +135,6 @@ pub unsafe extern "C" fn sift_cgord_decode_addrs(
         true
     }
 }
-
-/// # Safety
-/// `kb`, `ab`, `key`, `addr` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cgord_decode(
     mcxt: *mut HostMemCtx,
@@ -171,7 +149,6 @@ pub unsafe fn sift_cgord_decode(
     key: *mut i64,
     addr: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let take = w.min(m);
         if (pad & SIFT_CGORD_SEEK) != 0 {
@@ -190,14 +167,10 @@ pub unsafe fn sift_cgord_decode(
             return true;
         }
         let mut a0 = 0u32;
-
         sift_cgord_decode_keys(mcxt, kb, klen, m, take, key);
         sift_cgord_decode_addrs(mcxt, ab, alen, pad, m, key, &mut a0, take, addr)
     }
 }
-
-/// # Safety
-/// `kb`, `ab`, `kmin` (optional), `sh`, `addr` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cgord_decode_compact(
     _mcxt: *mut HostMemCtx,
@@ -213,7 +186,6 @@ pub unsafe extern "C" fn sift_cgord_decode_compact(
     sh: *mut u32,
     addr: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !kmin.is_null() {
             if !sift_gq_decode(kb, klen, m, first, kmin, sh) {
@@ -241,9 +213,6 @@ pub unsafe extern "C" fn sift_cgord_decode_compact(
         true
     }
 }
-
-/// # Safety
-/// `kmin`, `key`, `exact`, and `anch` must be valid.
 pub unsafe extern "C" fn sift_cgord_group_bounds(
     kmin: *mut i64,
     key: *mut i64,
@@ -253,15 +222,13 @@ pub unsafe extern "C" fn sift_cgord_group_bounds(
     anch: *const u8,
     n: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if kmin.is_null() || key.is_null() || exact.is_null() || (n > 0 && anch.is_null()) {
             return false;
         }
         let pk_off = align8_u64(u64::from(n) * 2) as usize;
         let km = core::slice::from_raw_parts_mut(kmin, m as usize);
-        let mut i = 1usize;
-        let mut base = first;
+        let (mut i, mut base) = (1usize, first);
         let mut qa = km[0];
         for next in 0..=(n as usize) {
             let p = if next < (n as usize) {
@@ -283,10 +250,8 @@ pub unsafe extern "C" fn sift_cgord_group_bounds(
             let kb = core::slice::from_raw_parts(anch.add(pk_off + next * 8), 8);
             base = i64::from_le_bytes([kb[0], kb[1], kb[2], kb[3], kb[4], kb[5], kb[6], kb[7]]);
             qa = km[p];
-
             *key.add(p) = base;
             *exact.add(p / 64) |= 1u64 << (p % 64);
-
             km[p] = base;
             i = p + 1;
         }

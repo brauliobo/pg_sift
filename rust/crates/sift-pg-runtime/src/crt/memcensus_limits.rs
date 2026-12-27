@@ -1,17 +1,12 @@
-//! Rust cutover of `src/core/memcensus.c` and `src/core/limits.c` (`sift.test_limits` parser).
-
-pub(crate) use crate::crt::host::misc::sift_r3_host_census_collect_sift_ctxs;
-pub(crate) use crate::crt::host::misc::sift_r3_host_census_kb;
-pub(crate) use crate::crt::host::misc::sift_r3_host_census_log;
-pub(crate) use crate::crt::host::misc::sift_r3_host_census_sample;
-use core::cell::RefCell;
-use core::ffi::c_char;
-
 use super::{copy_cstr, cstr_or_empty, sift_r3_host_now_us};
 pub use crate::abi::pg_types::CCtxSum;
-
+pub(crate) use crate::crt::host::misc::{
+    sift_r3_host_census_collect_sift_ctxs, sift_r3_host_census_kb, sift_r3_host_census_log,
+    sift_r3_host_census_sample,
+};
+use core::cell::RefCell;
+use core::ffi::c_char;
 /* ---- limits.c parser (under SIFT_TESTING) ---- */
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CLimitRow {
@@ -19,7 +14,6 @@ pub struct CLimitRow {
     pub macro_name: *const c_char,
     pub hooked: bool,
 }
-
 const MUST_BE_POSITIVE: [&str; 37] = [
     "f2_granule_rows",
     "owner_run",
@@ -59,12 +53,6 @@ const MUST_BE_POSITIVE: [&str; 37] = [
     "shred_groups",
     "drop_events",
 ];
-
-/// Parses `sift.test_limits` string `'id=value,...'` into `ov[0..count)` (`-1` = unset).
-/// Returns `true` on success; on failure populates `err_msg` and optional `err_hint`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_limits_parse(
     newval: *const c_char,
     rows: *const CLimitRow,
@@ -76,12 +64,10 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_limits_parse(
     err_hint: *mut c_char,
     err_hint_cap: usize,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for i in 0..count {
             *ov.add(i) = -1;
         }
-
         let set_fail = |msg: &str, hint: Option<&str>| {
             if !err_msg.is_null() && err_msg_cap > 0 {
                 copy_cstr(core::slice::from_raw_parts_mut(err_msg, err_msg_cap), msg);
@@ -99,7 +85,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_limits_parse(
             }
             false
         };
-
         let input = cstr_or_empty(newval);
         for raw_item in input.split(',') {
             if raw_item.is_empty() {
@@ -167,11 +152,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_limits_parse(
         true
     }
 }
-
-/// Applies parsed limit overrides into `eff[0..count)`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_limits_assign(
     ov: *const i64,
     defaults: *const i64,
@@ -179,19 +159,15 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_limits_assign(
     count: usize,
 ) {
     for i in 0..count {
-        // SAFETY: all arrays have length `count`.
         unsafe {
             let v = *ov.add(i);
             *eff.add(i) = if v >= 0 { v } else { *defaults.add(i) };
         }
     }
 }
-
 /* ---- memcensus.c (under SIFT_TESTING) ---- */
-
 const CENSUS_CTX: usize = 8;
 const CENSUS_QUERY: usize = 96;
-
 #[derive(Clone, Copy, Default)]
 struct CensusMark {
     anon_kb: i64,
@@ -201,7 +177,6 @@ struct CensusMark {
     cache: usize,
     at: i64,
 }
-
 struct CensusState {
     depth: i32,
     start: CensusMark,
@@ -212,7 +187,6 @@ struct CensusState {
     statements: i64,
     dbname: String,
 }
-
 impl CensusState {
     const fn new() -> Self {
         Self {
@@ -241,11 +215,9 @@ impl CensusState {
         }
     }
 }
-
 thread_local! {
     static CENSUS: RefCell<CensusState> = const { RefCell::new(CensusState::new()) };
 }
-
 fn read_anon_kb() -> i64 {
     #[cfg(target_os = "linux")]
     {
@@ -263,17 +235,10 @@ fn read_anon_kb() -> i64 {
         0
     }
 }
-
 fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut hwm = 0i64;
-        let mut top = 0usize;
-        let mut kept = 0usize;
-        let mut cache = 0usize;
-        let mut pid = 0i32;
-        let mut db_ptr = core::ptr::null();
-
+        let (mut hwm, mut top, mut kept, mut cache) = (0i64, 0usize, 0usize, 0usize);
+        let (mut pid, mut db_ptr) = (0i32, core::ptr::null());
         sift_r3_host_census_sample(
             &mut hwm,
             &mut top,
@@ -286,7 +251,6 @@ fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
                 core::ptr::null_mut()
             },
         );
-
         let db = if !db_ptr.is_null() {
             Some(cstr_or_empty(db_ptr).to_owned())
         } else {
@@ -303,7 +267,6 @@ fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
         (mark, pid, db)
     }
 }
-
 fn emit_census_line(
     kind: &str,
     pid: i32,
@@ -312,26 +275,21 @@ fn emit_census_line(
     now: CensusMark,
     query: Option<&str>,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut sums = [CCtxSum {
             name: core::ptr::null(),
             n: 0,
             bytes: 0,
         }; CENSUS_CTX * 8];
-        let mut nsums = 0i32;
-        let mut sift_bytes = 0usize;
-
+        let (mut nsums, mut sift_bytes) = (0i32, 0usize);
         sift_r3_host_census_collect_sift_ctxs(
             sums.as_mut_ptr(),
             (CENSUS_CTX * 8) as i32,
             &mut nsums,
             &mut sift_bytes,
         );
-
         let count = (nsums.max(0) as usize).min(sums.len());
         sums[..count].sort_by_key(|a| core::cmp::Reverse(a.bytes));
-
         let d_top = (now.top as isize - from.top as isize) / 1024;
         let d_kept = (now.kept as isize - from.kept as isize) / 1024;
         let d_cache = (now.cache as isize - from.cache as isize) / 1024;
@@ -387,8 +345,6 @@ fn emit_census_line(
         sift_r3_host_census_log(cbuf.as_ptr());
     }
 }
-
-/// Called from C ExecutorRun / ProcessUtility hooks before statement.
 pub(crate) extern "C" fn sift_rs_r3_census_stmt_begin() {
     let threshold = sift_r3_host_census_kb();
     let need_start = CENSUS.with(|c| {
@@ -420,16 +376,9 @@ pub(crate) extern "C" fn sift_rs_r3_census_stmt_begin() {
         s.start.at = mark.at;
     });
 }
-
-/// Called from C ExecutorRun / ProcessUtility catch path.
 pub(crate) extern "C" fn sift_rs_r3_census_stmt_abort() {
     CENSUS.with(|c| c.borrow_mut().depth -= 1);
 }
-
-/// Called from C ExecutorRun / ProcessUtility hooks after statement.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_census_stmt_end(query: *const c_char) {
     let threshold = sift_r3_host_census_kb();
     let do_end = CENSUS.with(|c| {
@@ -460,14 +409,11 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_census_stmt_end(query: *const c_char)
         let q = if query.is_null() {
             None
         } else {
-            // SAFETY: `query` is NUL-terminated.
             Some(unsafe { cstr_or_empty(query) })
         };
         emit_census_line("stmt", pid, &dbname, start, now, q);
     }
 }
-
-/// Called from C `on_proc_exit` callback.
 pub(crate) extern "C" fn sift_rs_r3_census_at_exit(has_top_mcxt: bool) {
     if sift_r3_host_census_kb() < 0 || !has_top_mcxt {
         return;
@@ -483,6 +429,5 @@ pub(crate) extern "C" fn sift_rs_r3_census_at_exit(has_top_mcxt: bool) {
     );
     let mut cbuf: [c_char; 512] = [0; 512];
     copy_cstr(&mut cbuf, &peak_line);
-    // SAFETY: logs peak line to server log only.
     unsafe { sift_r3_host_census_log(cbuf.as_ptr()) };
 }

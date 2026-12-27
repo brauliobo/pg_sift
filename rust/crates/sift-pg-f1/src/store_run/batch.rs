@@ -1,16 +1,3 @@
-//! Live C-ABI cutover for batch execution in `src/col/f1/store_ops.c`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, NAMEDATALEN, NAMEOID, NUMERICOID,
-};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
     PG_ENUM_TYPE_KIND, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SIFT_F1_JSON_NUM_MATCH,
@@ -24,44 +11,41 @@ use crate::abi::ws::{
     src_filter_types_try, src_put_f8_int_try, src_put_num_match_try, src_read_presence_try,
     src_read_types_try, src_text_pass_try, src_tid_narrow_try, srcdict_get_try, vexpr_filter_try,
 };
-use crate::common::err_from_buf;
-use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::unsupported_err;
+use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
-use crate::store_run::elem::SiftF1ElemsC;
-use crate::store_run::elem::f1_elems_unit_impl;
-use crate::store_run::elem::f1_src_fill_elems_impl;
-use crate::store_run::member::f1_member_put_impl;
-use crate::store_run::member::f1_member_unit_impl;
-use crate::store_run::member::sift_f1_member_batch;
-
+use crate::store_run::elem::{SiftF1ElemsC, f1_elems_unit_impl, f1_src_fill_elems_impl};
+use crate::store_run::member::{f1_member_put_impl, f1_member_unit_impl, sift_f1_member_batch};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::pg::{
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, NAMEDATALEN, NAMEOID, NUMERICOID,
+};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[inline]
 unsafe fn src_bit(bits: *const u64, r: u32) -> bool {
-    // SAFETY: `bits` covers `r`.
     unsafe { (((*bits.add((r >> 6) as usize)) >> (r & 63)) & 1) != 0 }
 }
-
 #[inline]
 unsafe fn src_int(data: *const c_void, vtype: c_int, r: u32) -> i64 {
-    if vtype == SCV_I32 {
-        // SAFETY: `data` holds `i32` entries.
-        i64::from(unsafe { *(data as *const i32).add(r as usize) })
-    } else {
-        // SAFETY: `data` holds `i64` entries.
-        unsafe { *(data as *const i64).add(r as usize) }
+    unsafe {
+        if vtype == SCV_I32 {
+            i64::from(*(data as *const i32).add(r as usize))
+        } else {
+            *(data as *const i64).add(r as usize)
+        }
     }
 }
-
 unsafe fn types_pass(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = sp.cast::<c_void>();
         let (ntypes, lay, bits) = ((*sp).ntypes as usize, (*sp).lay, (*sp).bits);
         let mut eb = SiftErrBuf::zeroed();
         for t in 0..ntypes {
             let tt = ptr::addr_of!((*sp).types[t]);
-            let is_key = (*tt).key;
-            let mut ok = false;
+            let (is_key, mut ok) = ((*tt).key, false);
             let st = if is_key {
                 src_filter_key_try(s, tt, bits, &mut ok, &mut eb)
             } else {
@@ -84,9 +68,7 @@ unsafe fn types_pass(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-
 unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = sp.cast::<c_void>();
         let (unit_cx, cube, rd, src, ncols, nread, nelem, unit_ptr, read_vec) = (
@@ -100,7 +82,6 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
             ptr::addr_of_mut!((*sp).unit),
             ptr::addr_of_mut!((*sp).read_vec).cast::<SiftSrcVecC>(),
         );
-
         loop {
             sift_r3_mcxt_reset(unit_cx);
             let has_next = delta_next_try(s)?;
@@ -125,10 +106,8 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
             let nw = (unit.nrow as usize).div_ceil(64);
             let bits = delta_changes_try(s, unit.sb)?;
             let vet_unit = rd_vet_needed_try(rd, src, unit_ptr)?;
-
             (*sp).bits = bits;
             (*sp).vet_unit = vet_unit;
-
             if !types_pass(sp)? {
                 continue;
             }
@@ -154,10 +133,8 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
                     src_read_presence_try(s, i as c_int)?;
                 }
             }
-
             (*sp).units_read += 1;
             (*sp).rows_read += unit.nrow as u64;
-
             for k in 0..nread {
                 sift_pg_base::host_result!(rd_read_try(
                     rd,
@@ -182,9 +159,7 @@ unsafe fn unit_next(sp: *mut SiftF1SrcC) -> Result<bool, SiftError> {
         }
     }
 }
-
 fn unit_take(sp: &mut SiftF1SrcC, cap: usize) -> usize {
-    // SAFETY: `sp` points to a valid `SiftF1Src`.
     let (nrow, pos, bits) = (sp.unit.nrow as usize, sp.pos as usize, sp.bits);
     let nw = nrow.div_ceil(64);
     let mut k = 0usize;
@@ -193,36 +168,30 @@ fn unit_take(sp: &mut SiftF1SrcC, cap: usize) -> usize {
         if k >= cap {
             break;
         }
-        // SAFETY: `w < nw`.
         let mut word = unsafe { *bits.add(w) };
         if w == start_w {
             word &= u64::MAX << (pos & 63);
         }
         while word != 0 && k < cap {
             let bit = word.trailing_zeros() as usize;
-            // SAFETY: `k < cap <= SIFT_VEC_LEN`.
             sp.ords[k] = (w * 64 + bit) as u32;
             k += 1;
             word &= word - 1;
         }
     }
     let next_pos = if k == cap {
-        // SAFETY: `k > 0`.
         (sp.ords[k - 1] as usize) + 1
     } else {
         nrow
     };
-    // SAFETY: writes `s->pos`.
     sp.pos = next_pos as c_int;
     k
 }
-
 pub(crate) fn srcdict_lookup(
     dict: &SiftSrcDictC,
     code: u32,
     buf: &mut [c_char; SIFT_SRC_DICT_ENTRY],
 ) -> Result<(*const c_char, u32), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !dict.off.is_null() {
             let o0 = *dict.off.add(code as usize) as usize;
@@ -234,13 +203,11 @@ pub(crate) fn srcdict_lookup(
         Ok((ptr_out, l))
     }
 }
-
 unsafe fn src_vet_batch(base: *mut c_void, out: &mut SiftAggBatchC) -> Result<bool, SiftError> {
-    let sp = base.cast::<SiftF1SrcC>();
-    let mut ok = false;
-    // SAFETY: calls `sift_rs_f1_src_vet` directly in Rust (zero C roundtrip).
     unsafe {
-        crate::engine::misc_driver::sift_rs_f1_src_vet(
+        let sp = base.cast::<SiftF1SrcC>();
+        let mut ok = false;
+        (crate::engine::misc_driver::sift_rs_f1_src_vet(
             base,
             c_int::from(out.n),
             (*sp).unit.nrow,
@@ -249,12 +216,11 @@ unsafe fn src_vet_batch(base: *mut c_void, out: &mut SiftAggBatchC) -> Result<bo
             out.mask,
             (*sp).mask.as_mut_ptr(),
             &mut ok,
-        )
-    }?;
-    unsafe { out.mask = (*sp).mask.as_ptr() };
-    Ok(ok)
+        ))?;
+        out.mask = (*sp).mask.as_ptr();
+        Ok(ok)
+    }
 }
-
 unsafe fn code_datum(
     batch_cx: *mut HostMemCtx,
     typid: u32,
@@ -262,7 +228,6 @@ unsafe fn code_datum(
     r: u32,
     image: bool,
 ) -> Result<usize, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (code, dict) = (*(v.data as *const u32).add(r as usize), &*v.dict);
         let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
@@ -288,7 +253,6 @@ unsafe fn code_datum(
         Ok(name as usize)
     }
 }
-
 fn datum_of(
     sp: &mut SiftF1SrcC,
     i: usize,
@@ -296,7 +260,6 @@ fn datum_of(
     v: &SiftSrcVecC,
     r: u32,
 ) -> Result<usize, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (typid, is_table, batch_cx) = (sp.r#in.col[i].typid, sp.r#in.is_table, sp.batch_cx);
         if l.vtype == SCV_CODE {
@@ -344,9 +307,7 @@ fn datum_of(
         }
     }
 }
-
 unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = sp.cast::<c_void>();
         let (read_slot, l_ptr, col_type, jkind, is_table, indexoid) = (
@@ -371,7 +332,6 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
         let nan = ovf && !keyed && !is_datum && !float_nan;
         let valid =
             (v.isnull.is_null() || *v.isnull.add(r as usize) == 0 || float_nan) && !keyed && !nan;
-
         if nan && !(l.typid == NUMERICOID && l.kind == SCL_SCALAR) {
             let attname = get_attname_try(indexoid, l.attno as i16)?;
             let nm = CStr::from_ptr(attname).to_string_lossy();
@@ -395,7 +355,6 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
             *(*sp).unheld[i].add(w) |= bit;
             (*sp).has_unheld[i] = true;
         }
-
         if valid {
             *(*sp).valid[i].add(w) |= bit;
         }
@@ -460,11 +419,9 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
                 };
             }
         }
-
         Ok(())
     }
 }
-
 #[inline]
 fn strview_inline(bytes: &[u8]) -> SiftStrViewC {
     let mut prefix = [0u8; 4];
@@ -480,9 +437,7 @@ fn strview_inline(bytes: &[u8]) -> SiftStrViewC {
         u,
     }
 }
-
 fn batch_start(sp: &mut SiftF1SrcC) {
-    // SAFETY: `sp` points to a valid `SiftF1Src`.
     unsafe {
         let (batch_cx, ncols, nmasks) =
             (sp.batch_cx, sp.r#in.ncols as usize, sp.r#in.nmasks as usize);
@@ -512,9 +467,7 @@ fn batch_start(sp: &mut SiftF1SrcC) {
         }
     }
 }
-
 unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = sp.cast::<c_void>();
         batch_start(&mut *(sp));
@@ -535,7 +488,6 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
             )
         };
         let mut n = 0usize;
-
         while n < SIFT_VEC_LEN {
             let mut in_unit = (*sp).in_unit;
             if !in_unit {
@@ -608,7 +560,6 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
                         }
                     }
                 }
-
                 let tid = (*sp).tids[j];
                 let blk = (u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo);
                 (*sp).tag[dst_n] = (blk << 16) | u64::from(tid.ip_posid);
@@ -632,11 +583,6 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
         Ok(n)
     }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_next(
     base: *mut c_void,
@@ -644,7 +590,6 @@ pub unsafe extern "C" fn sift_rs_f1_next(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -659,7 +604,6 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                     ptr::addr_of!((*sp).mask).cast::<u64>(),
                     ptr::addr_of!((*sp).tag).cast::<u64>(),
                 );
-
                 loop {
                     let n = batch_fill(sp)?;
                     if n == 0 {
@@ -667,7 +611,6 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                         return Ok(());
                     }
                     let docs_before_quals = ndocs > 0 && !quals.is_null();
-
                     *out = SiftAggBatchC {
                         n: n as u16,
                         col: vec_ptr,
@@ -676,7 +619,6 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                         tag: tag_ptr,
                         pad_40: 0,
                     };
-
                     if !bridge.is_null() {
                         let kept: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                             let sc = (*sp).score_col;
@@ -728,7 +670,6 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                     if !docs_before_quals && vet_from >= 0 && !src_vet_batch(base, &mut *(out))? {
                         continue;
                     }
-
                     crate::engine::misc_driver::sift_rs_f1_src_fill_heap(
                         base,
                         out.cast(),
@@ -743,9 +684,6 @@ pub unsafe extern "C" fn sift_rs_f1_next(
         }
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_src_fetch(
     base: *mut c_void,
@@ -756,28 +694,23 @@ pub(crate) unsafe fn sift_rs_f1_src_fetch(
     isnull: *mut bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: fetches row and extracts requested attributes via `SIFT_HOST_TRY`.
-    // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
     unsafe { host_result!(src_fetch_row_try(base, tag, attnos, n, values, isnull, out)) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_granules(
     base: *mut c_void,
     out: *mut SiftAggGranCountsC,
 ) -> Result<(), SiftError> {
-    let sp = base as *const SiftF1SrcC;
-    // SAFETY: reads counters from `SiftF1Src` and adds to `out`.
-    let (rd, src) = unsafe {
-        let o = &mut *out;
-        o.read += (*sp).units_read;
-        o.pruned_search += (*sp).units_search;
-        o.bridge_rows += (*sp).rows_bridge;
-        o.rows += (*sp).rows_read;
-        o.reread += (*sp).rows_reread;
-        ((*sp).rd, (*sp).src)
-    };
-    // SAFETY: calls `rd->pruned` via `SIFT_HOST_TRY`.
-    unsafe { rd_pruned_try(rd, src, out) }
+    unsafe {
+        let sp = base as *const SiftF1SrcC;
+        let (rd, src) = {
+            let o = &mut *out;
+            o.read += (*sp).units_read;
+            o.pruned_search += (*sp).units_search;
+            o.bridge_rows += (*sp).rows_bridge;
+            o.rows += (*sp).rows_read;
+            o.reread += (*sp).rows_reread;
+            ((*sp).rd, (*sp).src)
+        };
+        rd_pruned_try(rd, src, out)
+    }
 }

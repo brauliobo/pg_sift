@@ -1,27 +1,21 @@
-//! Output and overflow-drain iterators for `SiftParDistinct` (`src/agg/par/ffi.h`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_core::sys::runtime::shm_par::sift_radix_scan;
-
-use crate::par::distinct_p2::CSiftDuPair;
-use crate::par::keytab::CSiftTabKey;
-
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct::{
     CSiftParDistinct, CSiftParDistinctRow, DistWorker, EachRowFn, EachValueFn, SIFT_KEY_HEAD,
     SIFT_PAR_DISTINCT_MM_MAX, dist_mm_offer, dist_pay_last, dist_pay_mm, keytab_at, keytab_key,
     keytab_pay, rec_bytes,
 };
+use crate::par::distinct_p2::CSiftDuPair;
 use crate::par::group::SIFT_RADIX_PARTS;
-
+use crate::par::keytab::CSiftTabKey;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_pg_core::sys::runtime::shm_par::sift_radix_scan;
 unsafe fn row_add(
     d: &CSiftParDistinct,
     row: &mut CSiftParDistinctRow,
     mm: &mut [u64; 3 * SIFT_PAR_DISTINCT_MM_MAX],
     pay: *const u64,
 ) {
-    // SAFETY: `pay` covers `dist_pay_last(d) + 1` words.
     unsafe {
         row.rows = row.rows.wrapping_add(*pay);
         for m in 0..usize::from(d.sp.nsum) {
@@ -42,7 +36,6 @@ unsafe fn row_add(
         }
     }
 }
-
 unsafe fn row_emit(
     d: &CSiftParDistinct,
     row: &mut CSiftParDistinctRow,
@@ -58,21 +51,14 @@ unsafe fn row_emit(
             };
         }
     }
-    // SAFETY: invokes caller emit callback.
     unsafe { fn_cb(arg, row) };
 }
-
-/// Visits every final group row (`sift_par_distinct_each`).
-///
-/// # Safety
-/// `d_raw` and `fn_cb` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_distinct_each(
     d_raw: *const c_void,
     fn_cb: EachRowFn,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &*d_raw.cast::<CSiftParDistinct>();
         if !d.grouped {
@@ -118,11 +104,9 @@ pub unsafe extern "C" fn sift_par_distinct_each(
         for t in 0..(d.nw as usize) {
             {
                 let wt = &*d.w.add(t);
-                let ew = wt.keys.ew as usize;
-                let mut o = wt.out;
+                let (ew, mut o) = (wt.keys.ew as usize, wt.out);
                 while !o.is_null() {
-                    let on = (*o).n as usize;
-                    let base = (*o).ent.as_ptr();
+                    let (on, base) = ((*o).n as usize, (*o).ent.as_ptr());
                     for i in 0..on {
                         let e = base.add(i * ew);
                         let k = keytab_key(e);
@@ -145,14 +129,12 @@ pub unsafe extern "C" fn sift_par_distinct_each(
         }
     }
 }
-
 struct DistInputCtx {
     d: *const CSiftParDistinct,
     w: *const DistWorker,
     fn_val: EachValueFn,
     arg: *mut c_void,
 }
-
 fn input_key(d: &CSiftParDistinct, w: &DistWorker, id: u32, direct: &mut u64) -> CSiftTabKey {
     if d.direct {
         *direct = (d.sp.direct_lo as u64).wrapping_add(u64::from(id));
@@ -163,13 +145,10 @@ fn input_key(d: &CSiftParDistinct, w: &DistWorker, id: u32, direct: &mut u64) ->
             len: 0,
         }
     } else {
-        // SAFETY: reads key `id` from `w.keys`.
         unsafe { keytab_key(keytab_at(&w.keys, id)) }
     }
 }
-
 unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ctx = &*arg.cast::<DistInputCtx>();
         let (d, w) = (&*ctx.d, &*ctx.w);
@@ -177,9 +156,7 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
         let mut at = 0usize;
         while at < (len as usize) {
             let mut pair = CSiftDuPair::default();
-
             ptr::copy_nonoverlapping(bytes.add(at), ptr::from_mut(&mut pair).cast::<u8>(), rb);
-
             let mut direct = 0u64;
             let id = if d.grouped { pair.gid1 - 1 } else { 0 };
             let key = input_key(d, w, id, &mut direct);
@@ -195,7 +172,6 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
                     len: 0,
                 }
             };
-
             (ctx.fn_val)(
                 ctx.arg,
                 key.w,
@@ -206,24 +182,17 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
                 pair.val,
                 str_val,
             );
-
             at += rb;
         }
         true
     }
 }
-
-/// Drains raw phase-1 inputs after overflow (`sift_par_distinct_each_input`).
-///
-/// # Safety
-/// `d_raw`, `row_cb`, and `val_cb` must be valid.
 pub unsafe extern "C" fn sift_par_distinct_each_input(
     d_raw: *const c_void,
     row_cb: EachRowFn,
     val_cb: EachValueFn,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &*d_raw.cast::<CSiftParDistinct>();
         for w in sift_pg_base::guard::opt_slice(d.w, d.nw as usize) {
@@ -244,7 +213,6 @@ pub unsafe extern "C" fn sift_par_distinct_each_input(
                 let mut r: CSiftParDistinctRow = core::mem::zeroed();
                 r.str_p = k.p;
                 r.len = k.len;
-
                 ptr::copy_nonoverlapping(k.w, r.key.as_mut_ptr(), usize::from(d.sp.kw));
                 row_add(d, &mut r, &mut mm, pay);
                 row_emit(d, &mut r, &mm, row_cb, arg);
@@ -260,11 +228,6 @@ pub unsafe extern "C" fn sift_par_distinct_each_input(
         }
     }
 }
-
-/// Bitwise-ORs `nbits` bitmaps over thread `t`'s slice of `nwords` (`sift_par_distinct_bits_or`).
-///
-/// # Safety
-/// `bits` must cover `nbits` pointers each covering `nwords`; `out` (if non-null) covers `nwords`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_distinct_bits_or(
     bits: *const *const u64,
@@ -274,20 +237,20 @@ pub unsafe extern "C" fn sift_par_distinct_bits_or(
     nthreads: c_int,
     out: *mut u64,
 ) -> u64 {
-    let lo = (u64::from(nwords) * (t as u64) / (nthreads as u64)) as usize;
-    let hi = (u64::from(nwords) * ((t + 1) as u64) / (nthreads as u64)) as usize;
-    let mut set = 0u64;
-    for i in lo..hi {
-        let mut x = 0u64;
-        for b in 0..(nbits as usize) {
-            // SAFETY: `bits[b]` covers `i`.
-            x |= unsafe { *(*bits.add(b)).add(i) };
+    unsafe {
+        let lo = (u64::from(nwords) * (t as u64) / (nthreads as u64)) as usize;
+        let hi = (u64::from(nwords) * ((t + 1) as u64) / (nthreads as u64)) as usize;
+        let mut set = 0u64;
+        for i in lo..hi {
+            let mut x = 0u64;
+            for b in 0..(nbits as usize) {
+                x |= *(*bits.add(b)).add(i);
+            }
+            if !out.is_null() {
+                *out.add(i) = x;
+            }
+            set += u64::from(x.count_ones());
         }
-        if !out.is_null() {
-            // SAFETY: `out` covers `i`.
-            unsafe { *out.add(i) = x };
-        }
-        set += u64::from(x.count_ones());
+        set
     }
-    set
 }

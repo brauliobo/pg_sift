@@ -1,15 +1,9 @@
-//! Portable C-ABI FFI exports for `src/agg/planning.h`, replacing the
-//! cost-chooser & naming logic of `src/agg/hybrid/hybrid.c` and backed by
-//! `sift_cost::hybrid_cost`.
-
 use core::ffi::{c_char, c_int};
 use core::ptr;
-
 use sift_cost::hybrid_cost::{
     HybridCosts, HybridDir, HybridEst, HybridHost, hybrid_beats, hybrid_both_apply, hybrid_choose,
     hybrid_granule_hit, hybrid_or_agg_cost, hybrid_or_cost, hybrid_pick,
 };
-
 /// C-ABI mirror of `SiftHybridEst` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -39,7 +33,6 @@ pub struct SiftHybridEst {
     pub heap_blocks: f64,
     pub wide_scan: bool,
 }
-
 /// C-ABI mirror of `SiftHybridCosts` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -48,7 +41,6 @@ pub struct SiftHybridCosts {
     pub bm25_to_col: f64,
     pub standard: f64,
 }
-
 impl From<SiftHybridEst> for HybridEst {
     fn from(e: SiftHybridEst) -> Self {
         Self {
@@ -83,7 +75,6 @@ impl From<SiftHybridEst> for HybridEst {
         }
     }
 }
-
 #[inline]
 const fn dir_to_c(dir: HybridDir) -> c_int {
     match dir {
@@ -94,18 +85,10 @@ const fn dir_to_c(dir: HybridDir) -> c_int {
         HybridDir::Or => 4,
     }
 }
-
-/// Fraction of granules hit at random (`sift_hybrid_granule_hit`).
 pub fn sift_hybrid_granule_hit(sel: f64, rows_per_granule: f64) -> f64 {
     hybrid_granule_hit(sel, rows_per_granule)
 }
-
-/// Returns true when `cost < costs->standard * SIFT_HYB_WIN` (`sift_hybrid_beats`).
-///
-/// # Safety
-/// `costs` must point to a valid readable `SiftHybridCosts`.
 pub unsafe fn sift_hybrid_beats(cost: f64, costs: *const SiftHybridCosts) -> bool {
-    // SAFETY: caller passes valid `costs`.
     let Some(c) = (unsafe { costs.as_ref() }) else {
         return false;
     };
@@ -118,50 +101,31 @@ pub unsafe fn sift_hybrid_beats(cost: f64, costs: *const SiftHybridCosts) -> boo
         },
     )
 }
-
-/// Chooses the winning hybrid direction vs standard plan (`sift_hybrid_choose`).
-///
-/// # Safety
-/// `est` must be valid; `costs` may be null or writable.
 pub unsafe fn sift_hybrid_choose(est: *const SiftHybridEst, costs: *mut SiftHybridCosts) -> c_int {
-    // SAFETY: caller passes valid `est`.
-    let Some(e) = (unsafe { est.as_ref() }) else {
-        return 0;
-    };
-    let d = hybrid_choose(&HybridEst::from(*e));
-    // SAFETY: `costs` is null or valid writable.
-    if let Some(out) = unsafe { costs.as_mut() } {
-        *out = SiftHybridCosts {
-            col_to_bm25: d.costs.col_to_bm25,
-            bm25_to_col: d.costs.bm25_to_col,
-            standard: d.costs.standard,
+    unsafe {
+        let Some(e) = est.as_ref() else {
+            return 0;
         };
+        let d = hybrid_choose(&HybridEst::from(*e));
+        if let Some(out) = costs.as_mut() {
+            *out = SiftHybridCosts {
+                col_to_bm25: d.costs.col_to_bm25,
+                bm25_to_col: d.costs.bm25_to_col,
+                standard: d.costs.standard,
+            };
+        }
+        dir_to_c(d.dir)
     }
-    dir_to_c(d.dir)
 }
-
-/// Returns true when both directions apply (`sift_hybrid_both_apply`).
-///
-/// # Safety
-/// `est` must point to a valid readable `SiftHybridEst`.
 pub unsafe fn sift_hybrid_both_apply(est: *const SiftHybridEst) -> bool {
-    // SAFETY: caller passes valid `est`.
     unsafe { est.as_ref() }.is_some_and(|e| hybrid_both_apply(&HybridEst::from(*e)))
 }
-
-/// Resolves `SIFT_HYB_ADAPTIVE` once selectivities are bound (`sift_hybrid_pick`).
-///
-/// # Safety
-/// `est` must point to a valid readable `SiftHybridEst`.
 pub unsafe fn sift_hybrid_pick(est: *const SiftHybridEst) -> c_int {
-    // SAFETY: caller passes valid `est`.
     let Some(e) = (unsafe { est.as_ref() }) else {
         return 0;
     };
     dir_to_c(hybrid_pick(&HybridEst::from(*e)))
 }
-
-/// Human-readable EXPLAIN name for a `SiftHybridDir` (`sift_hybrid_dir_name`).
 pub fn sift_hybrid_dir_name(dir: c_int) -> *const c_char {
     match dir {
         1 => c"Columnar filter first".as_ptr(),
@@ -170,21 +134,9 @@ pub fn sift_hybrid_dir_name(dir: c_int) -> *const c_char {
         _ => ptr::null(),
     }
 }
-
-/// Cost of `SIFT_HYB_OR` (`sift_hybrid_or_cost`).
-///
-/// # Safety
-/// `est` must point to a valid readable `SiftHybridEst`.
 pub unsafe fn sift_hybrid_or_cost(est: *const SiftHybridEst) -> f64 {
-    // SAFETY: caller passes valid `est`.
     unsafe { est.as_ref() }.map_or(f64::MAX, |e| hybrid_or_cost(&HybridEst::from(*e)))
 }
-
-/// Cost of `SIFT_HYB_OR` folded into groups (`sift_hybrid_or_agg_cost`).
-///
-/// # Safety
-/// `est` must point to a valid readable `SiftHybridEst`.
 pub unsafe fn sift_hybrid_or_agg_cost(est: *const SiftHybridEst) -> f64 {
-    // SAFETY: caller passes valid `est`.
     unsafe { est.as_ref() }.map_or(f64::MAX, |e| hybrid_or_agg_cost(&HybridEst::from(*e)))
 }

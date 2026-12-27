@@ -1,45 +1,36 @@
-//! Live C-ABI cutover for the write/plan paths of `src/core/f1/dirchain/dirchain.c` (deleted),
-//! backed by `sift-f1-store`.
-
+use crate::common::{err_from_buf, limit_err};
+use crate::consts::MAX_GENERIC_XLOG_PAGES;
+use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+use crate::store::dirchain::{leaf_cap, root_cap};
+use crate::store::freelist::{alloc_blocks_below_rs, alloc_blocks_rs, free_blocks_below_rs};
 use crate::store::shims::{
     sift_f1c_err_no_free_below_try, sift_f1c_init_page_image, sift_f1c_set_page_used,
     sift_f1c_write_new_pages_try,
 };
 use crate::store::store::rel_name;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use std::collections::HashMap;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f1_store::dir_substrate::wire::SiftPageType;
-use sift_host::SiftError;
-
-use crate::common::{err_from_buf, limit_err};
-use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
-use crate::store::dirchain::{leaf_cap, root_cap};
-use crate::store::freelist::{alloc_blocks_below_rs, alloc_blocks_rs, free_blocks_below_rs};
 use crate::store::types::{
     CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftDirPart, CSiftExtent, CSiftSegEntry,
 };
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
-
-use crate::consts::MAX_GENERIC_XLOG_PAGES;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f1_store::dir_substrate::wire::SiftPageType;
+use sift_host::SiftError;
+use std::collections::HashMap;
 const BELOW_STRICT: i32 = 0;
 const BELOW_DEFER: i32 = 2;
-
 fn no_free_below_err(index: *mut HostRel, below: u32) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
     let st = sift_f1c_err_no_free_below_try(index, below, &mut eb);
     err_from_buf(st, &eb)
 }
-
 #[derive(Copy, Clone)]
 struct GenPos {
     generation: u64,
     pos: usize,
 }
-
 struct ChainOut {
     index: *mut HostRel,
     metabuf: i32,
@@ -51,7 +42,6 @@ struct ChainOut {
     pending_imgs: Box<[[u8; SIFT_BLCKSZ]; MAX_GENERIC_XLOG_PAGES]>,
     npending: usize,
 }
-
 impl ChainOut {
     fn new(index: *mut HostRel, metabuf: i32, version: u64, below: u32) -> Self {
         Self {
@@ -66,13 +56,11 @@ impl ChainOut {
             npending: 0,
         }
     }
-
     fn flush(&mut self) -> Result<(), SiftError> {
         if self.npending == 0 {
             return Ok(());
         }
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: logs `npending` full page images into new buffers under SIFT_HOST_TRY.
         let st = unsafe {
             sift_f1c_write_new_pages_try(
                 self.index,
@@ -88,7 +76,6 @@ impl ChainOut {
         }
         Ok(())
     }
-
     fn alloc_page(&mut self, ptype: SiftPageType) -> Result<(u32, usize), SiftError> {
         if self.npending == MAX_GENERIC_XLOG_PAGES {
             self.flush()?;
@@ -120,7 +107,6 @@ impl ChainOut {
         self.npending += 1;
         Ok((blk, slot))
     }
-
     fn put_leaf(
         &mut self,
         segs: &[CSiftSegEntry],
@@ -138,7 +124,6 @@ impl ChainOut {
             .copy_from_slice(&0u32.to_le_bytes());
         let dst_off = SIFT_PAGE_DATA_OFFSET + 8;
         let byte_len = (leaf_n as usize) * size_of::<CSiftSegEntry>();
-        // SAFETY: copies `leaf_n` segment entries into page payload.
         unsafe {
             ptr::copy_nonoverlapping(
                 segs.as_ptr().add(first as usize).cast::<u8>(),
@@ -159,7 +144,6 @@ impl ChainOut {
         }
         Ok(())
     }
-
     fn put_leaves(
         &mut self,
         segs: &[CSiftSegEntry],
@@ -180,7 +164,6 @@ impl ChainOut {
         }
         Ok(())
     }
-
     fn put_refs(
         &mut self,
         refs: &[CSiftChainRef],
@@ -201,7 +184,6 @@ impl ChainOut {
             .copy_from_slice(&0u32.to_le_bytes());
         let dst_off = SIFT_PAGE_DATA_OFFSET + 16;
         let byte_len = (nrefs as usize) * size_of::<CSiftChainRef>();
-        // SAFETY: copies `nrefs` references into page payload.
         unsafe {
             ptr::copy_nonoverlapping(
                 refs.as_ptr().add(from).cast::<u8>(),
@@ -212,7 +194,6 @@ impl ChainOut {
         }
         Ok(blk)
     }
-
     fn put_interiors(
         &mut self,
         inner: &mut Vec<CSiftChainRef>,
@@ -240,12 +221,10 @@ impl ChainOut {
         Ok(())
     }
 }
-
 #[inline]
 fn interiors_for(from: usize, to: usize) -> usize {
     (to - from).div_ceil(root_cap() as usize)
 }
-
 fn fresh_groups(g: &mut Vec<CSiftDirPart>, a: usize, b: usize) {
     let lcap = leaf_cap() as usize;
     let pieces = (b - a).div_ceil(lcap);
@@ -260,14 +239,12 @@ fn fresh_groups(g: &mut Vec<CSiftDirPart>, a: usize, b: usize) {
         });
     }
 }
-
 fn find_gen(by_gen: &[GenPos], generation: u64) -> Option<usize> {
     by_gen
         .binary_search_by_key(&generation, |gp| gp.generation)
         .ok()
         .map(|idx| by_gen[idx].pos)
 }
-
 fn dir_groups(
     old_leaves: &[CSiftChainRef],
     oldsegs: &[CSiftSegEntry],
@@ -278,8 +255,7 @@ fn dir_groups(
 ) -> Vec<CSiftDirPart> {
     let lcap = leaf_cap() as usize;
     let mut g = Vec::with_capacity(head / lcap.max(1) + 2 * old_leaves.len() + parts.len() + 3);
-    let mut pos = 0usize;
-    let mut off = 0usize;
+    let (mut pos, mut off) = (0usize, 0usize);
     for r in old_leaves {
         if r.lineage != 0 {
             break;
@@ -306,7 +282,6 @@ fn dir_groups(
     g.extend_from_slice(parts);
     g
 }
-
 fn group_of(
     g: &[CSiftDirPart],
     by_gen: &[GenPos],
@@ -326,7 +301,6 @@ fn group_of(
     }
     Some(at)
 }
-
 struct OldLeaf {
     ref0: usize,
     nref: usize,
@@ -334,7 +308,6 @@ struct OldLeaf {
     size: u32,
     keep: bool,
 }
-
 fn open_entries(g: &[CSiftDirPart], keep_ref: &[i32], mut at: isize, dir: isize) -> u32 {
     let mut n = 0u32;
     while at >= 0 && (at as usize) < g.len() && keep_ref[at as usize] < 0 {
@@ -343,7 +316,6 @@ fn open_entries(g: &[CSiftDirPart], keep_ref: &[i32], mut at: isize, dir: isize)
     }
     n
 }
-
 fn plan_keep(
     old_leaves: &[CSiftChainRef],
     oldsegs: &[CSiftSegEntry],
@@ -354,8 +326,7 @@ fn plan_keep(
     keep_ref: &mut [i32],
 ) {
     let mut leaves: Vec<OldLeaf> = Vec::with_capacity(old_leaves.len());
-    let mut off = 0usize;
-    let mut k = 0usize;
+    let (mut off, mut k) = (0usize, 0usize);
     while k < old_leaves.len() {
         let ref0 = k;
         let blk0 = old_leaves[ref0].blk;
@@ -415,7 +386,6 @@ fn plan_keep(
         }
     }
 }
-
 fn chain_pages_needed(
     old_leaves: &[CSiftChainRef],
     old_inner: &[CSiftDirInner],
@@ -426,8 +396,7 @@ fn chain_pages_needed(
     let lcap = leaf_cap();
     let rcap = root_cap() as usize;
     let ng = g.len();
-    let mut pages = 0u64;
-    let mut i = 0usize;
+    let (mut pages, mut i) = (0u64, 0usize);
     while i < ng {
         if keep_ref[i] >= 0 {
             i += 1;
@@ -449,9 +418,7 @@ fn chain_pages_needed(
             leaf_to_g[kr as usize] = k as isize;
         }
     }
-    let mut pos = 0usize;
-    let mut npages = 0usize;
-    let mut nkept = 0usize;
+    let (mut pos, mut npages, mut nkept) = (0usize, 0usize, 0usize);
     for (j, oi) in old_inner.iter().enumerate() {
         let next_leaf0 = if j + 1 < old_inner.len() {
             old_inner[j + 1].leaf0
@@ -483,7 +450,6 @@ fn chain_pages_needed(
     }
     pages + (npages - nkept) as u64 + 1
 }
-
 fn put_top(
     o: &mut ChainOut,
     n: usize,
@@ -503,8 +469,7 @@ fn put_top(
         places.entry(key).or_insert(i);
     }
     let mut at = vec![-1isize; old_inner.len()];
-    let mut pos = 0usize;
-    let mut npages = 0usize;
+    let (mut pos, mut npages) = (0usize, 0usize);
     for (j, oi) in old_inner.iter().enumerate() {
         let next_leaf0 = if j + 1 < old_inner.len() {
             old_inner[j + 1].leaf0
@@ -562,9 +527,6 @@ fn put_top(
     o.put_interiors(&mut inner, pos, nref)?;
     o.put_refs(&inner, 0, inner.len(), 2)
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_dirchain_write`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_dirchain_write(
     index: *mut HostRel,
@@ -582,7 +544,6 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
     nrelease: *mut i32,
     root_out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (seg_slice, part_slice) = (
             crate::guard::opt_slice(segs, n as usize),
@@ -601,7 +562,6 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
         } else {
             (None, &[][..], &[][..], &[][..], &[][..])
         };
-
         let mut by_gen: Vec<GenPos> = seg_slice
             .iter()
             .enumerate()
@@ -611,7 +571,6 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
             })
             .collect();
         by_gen.sort_unstable_by_key(|gp| gp.generation);
-
         let head = if !part_slice.is_empty() {
             part_slice[0].first as usize
         } else {
@@ -631,7 +590,6 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
                 &mut keep_ref,
             );
         }
-
         let mut o = ChainOut::new(index, metabuf, version, below);
         if below != INVALID_BLOCK_NUMBER {
             let any_above = old_blocks.iter().any(|&b| b >= below);
@@ -661,7 +619,6 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
                 }
             }
         }
-
         let mut kept = vec![false; old_leaves.len()];
         let mut kept_inner = vec![false; old_inner.len()];
         let mut i = 0usize;
@@ -689,7 +646,6 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
             &mut kept_inner,
         )?;
         o.flush()?;
-
         if let Some(oc) = old_ref {
             {
                 let push = |blk: u32| {

@@ -1,27 +1,16 @@
-//! Shared host allocation, POD I/O, and builder helpers for `f2::cube`.
-
 use super::{abi, cube, dayblock, object, pool, wire};
-
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::host::{sift_host_alloc_huge, sift_host_realloc_huge};
 use core::ffi::c_void;
 use core::ptr;
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::host::sift_host_alloc_huge;
-use crate::host::sift_host_realloc_huge;
-
-/// Writes an error status and message into `err` if non-null.
 #[inline]
 pub(crate) fn set_err(err: *mut SiftErrBuf, status: SiftStatus, msg: &str) -> SiftStatus {
-    // SAFETY: `err` is null or points to a writable `SiftErrBuf`.
     if let Some(eb) = unsafe { err.as_mut() } {
         eb.set(status, msg, "", "");
     }
     status
 }
-
-/// Writes an error status, message, and hint into `err` if non-null.
 #[inline]
 pub(crate) fn set_err_hint(
     err: *mut SiftErrBuf,
@@ -29,134 +18,83 @@ pub(crate) fn set_err_hint(
     msg: &str,
     hint: &str,
 ) -> SiftStatus {
-    // SAFETY: `err` is null or points to a writable `SiftErrBuf`.
     if let Some(eb) = unsafe { err.as_mut() } {
         eb.set(status, msg, "", hint);
     }
     status
 }
-
-/// Allocates `bytes` (at least 1) in `cx` (or `CurrentMemoryContext` when null).
-///
-/// # Safety
-/// `cx` must be null or a valid host `MemoryContext`.
 #[inline]
 pub(crate) unsafe fn palloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: `sift_host_alloc` wraps PG allocation in `SIFT_HOST_TRY`.
     unsafe {
         sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, eb.as_mut_ptr()).cast::<u8>()
     }
 }
-
-/// Allocates `bytes` (at least 1) in `CurrentMemoryContext`.
 #[inline]
 pub(crate) unsafe fn palloc(bytes: usize, zero: bool) -> *mut u8 {
-    // SAFETY: null `cx` selects `CurrentMemoryContext`.
     unsafe { palloc_in(ptr::null_mut(), bytes, zero) }
 }
-
-/// Reallocates `p` (or allocates if null) to `new_bytes` (at least 1).
-///
-/// # Safety
-/// `p` must be null or a pointer previously allocated in PG `MemoryContext`.
 #[inline]
 pub(crate) unsafe fn repalloc_or_alloc(p: *mut c_void, new_bytes: usize) -> *mut u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() {
             palloc(new_bytes, false)
         } else {
             let mut eb = SiftErrBuf::uninit_header();
-
             sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), eb.as_mut_ptr()).cast::<u8>()
         }
     }
 }
-
-/// Reallocates `p` in `cx` (or allocates in `cx` when null).
-///
-/// # Safety
-/// `cx` must be null or a valid `MemoryContext`; `p` must be null or a PG allocation.
 #[inline]
 pub(crate) unsafe fn regrow_in(cx: *mut HostMemCtx, p: *mut c_void, new_bytes: usize) -> *mut u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() {
             palloc_in(cx, new_bytes, false)
         } else {
             let mut eb = SiftErrBuf::uninit_header();
-
             sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), eb.as_mut_ptr()).cast::<u8>()
         }
     }
 }
-
-/// Frees a PG `MemoryContext` pointer (no-op when null).
-///
-/// # Safety
-/// `p` must be null or a valid PG `palloc` pointer.
 #[inline]
 pub(crate) unsafe fn pfree<T>(p: *mut T) {
     if !p.is_null() {
-        // SAFETY: `p` is non-null and owned by PG `MemoryContext`.
         unsafe { sift_host_free(p) };
     }
 }
-
-/// Allocates `bytes` (huge-capable) in `CurrentMemoryContext`.
 #[inline]
 pub(crate) fn palloc_huge(bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: `sift_host_alloc_huge` wraps PG huge allocation in `SIFT_HOST_TRY`.
     unsafe {
         sift_host_alloc_huge(ptr::null_mut(), bytes.max(1), 8, zero, eb.as_mut_ptr()).cast::<u8>()
     }
 }
-
-/// Reallocates `p` (huge-capable) to `new_bytes`.
-///
-/// # Safety
-/// `p` must be a valid PG `MemoryContext` allocation.
 #[inline]
 pub(crate) unsafe fn repalloc_huge(p: *mut c_void, new_bytes: usize) -> *mut u8 {
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: `sift_host_realloc_huge` wraps PG `repalloc_huge` in `SIFT_HOST_TRY`.
     unsafe { sift_host_realloc_huge(p, new_bytes.max(1), eb.as_mut_ptr()).cast::<u8>() }
 }
-
-/// Aligns `v` up to a multiple of 8 (PostgreSQL `TYPEALIGN(8, v)`).
 #[inline]
 pub(crate) const fn align8_u64(v: u64) -> u64 {
     (v + 7) & !7
 }
-
-/// Allocates a NUL-terminated `StringInfoDataC` with `cap` bytes in `CurrentMemoryContext`.
-///
-/// # Safety
-/// Must be called with a valid PG `CurrentMemoryContext`.
 #[inline]
 pub(crate) fn stringinfo_new(cap: usize) -> abi::StringInfoDataC {
-    // SAFETY: allocates StringInfo buffer.
-    let data = unsafe { palloc(cap, false) }.cast::<core::ffi::c_char>();
-    // SAFETY: caller guarantees `data` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(data, 0) };
-    abi::StringInfoDataC {
-        data,
-        len: 0,
-        maxlen: cap as i32,
-        cursor: 0,
+    unsafe {
+        let data = palloc(cap, false).cast::<core::ffi::c_char>();
+        sift_pg_base::guard::write_opt(data, 0);
+        abi::StringInfoDataC {
+            data,
+            len: 0,
+            maxlen: cap as i32,
+            cursor: 0,
+        }
     }
 }
-
-/// Returns a zeroed empty `SiftScopeWriteC`.
 #[inline]
 pub(crate) fn empty_write() -> abi::SiftScopeWriteC {
-    // SAFETY: `SiftScopeWriteC` is C-ABI POD and all-zero is valid.
     unsafe { core::mem::zeroed() }
 }
-
-/// Returns a `SiftScopeWriteC` with `append`, `arg`, and initial `len`.
 #[inline]
 pub(crate) fn writer_with_append(
     append: *const c_void,
@@ -169,14 +107,10 @@ pub(crate) fn writer_with_append(
     wr.len = len;
     wr
 }
-
-/// Returns an append-only `SiftScopeWriteC` wired to `pool`.
 #[inline]
 pub(crate) fn pool_append_writer(pool: *mut abi::SiftScopePoolC) -> abi::SiftScopeWriteC {
     writer_with_append(abi::sift_f2a_scpool_write_cb_fn(), pool.cast::<c_void>(), 0)
 }
-
-/// Returns a `SiftScopeWriteC` wired to `pool` (optionally with borrow callback).
 #[inline]
 pub(crate) fn pool_writer(
     pool: *mut abi::SiftScopePoolC,
@@ -189,11 +123,6 @@ pub(crate) fn pool_writer(
     }
     wr
 }
-
-/// Invokes an FFI initializer writing `(out: *mut T, ok: *mut bool) -> SiftStatus`.
-///
-/// # Safety
-/// `init_fn` must initialize `*out` whenever it returns `SiftStatus::Ok` with `*ok == true`.
 #[inline]
 pub(crate) unsafe fn read_init_opt<T>(
     init_fn: impl FnOnce(*mut T, *mut bool) -> SiftStatus,
@@ -204,11 +133,8 @@ pub(crate) unsafe fn read_init_opt<T>(
     if !ok {
         return Ok(None);
     }
-    // SAFETY: `init_fn` initialized `val` when `ok` is true.
     Ok(Some(unsafe { val.assume_init() }))
 }
-
-/// Constructs a fresh `SiftScopePoolBudgetC` for `live_cx` and `limit`.
 #[inline]
 pub(crate) fn new_pool_budget(limit: usize, live_cx: *mut HostMemCtx) -> abi::SiftScopePoolBudgetC {
     abi::SiftScopePoolBudgetC {
@@ -218,11 +144,6 @@ pub(crate) fn new_pool_budget(limit: usize, live_cx: *mut HostMemCtx) -> abi::Si
         live_cx,
     }
 }
-
-/// Lazily sorts `ptr[..n]` by `key` when `*unsorted` is true, clearing `*unsorted` and `*last`.
-///
-/// # Safety
-/// `ptr` must be valid for `n` elements when `n > 1`.
 #[inline]
 pub(crate) unsafe fn sort_lazy_table<T, K: Ord>(
     ptr: *mut T,
@@ -235,14 +156,11 @@ pub(crate) unsafe fn sort_lazy_table<T, K: Ord>(
         return;
     }
     if n > 1 {
-        // SAFETY: caller guarantees `ptr` spans `n` initialized entries.
         unsafe { core::slice::from_raw_parts_mut(ptr, n as usize) }.sort_unstable_by_key(key);
     }
     *unsorted = false;
     *last = 0;
 }
-
-/// Fallible lower-bound binary search over `0..hi`, returning the first `idx` where `!is_lt(idx)`.
 #[inline]
 pub(crate) fn lower_bound_u32(
     mut hi: u32,
@@ -259,11 +177,6 @@ pub(crate) fn lower_bound_u32(
     }
     Ok(lo)
 }
-
-/// Reads L1 node `idx` from `m` via `sift_f2a_scope_node_at`.
-///
-/// # Safety
-/// `m` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn scope_node_at_val(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -271,15 +184,9 @@ pub(crate) unsafe fn scope_node_at_val(
     err: *mut SiftErrBuf,
 ) -> Result<abi::SiftScopeL1NodeC, SiftStatus> {
     let mut nd = abi::SiftScopeL1NodeC::default();
-    // SAFETY: reads L1 node `idx`.
     let st = unsafe { abi::sift_f2a_scope_node_at(m, idx, &mut nd, err) };
     if st.is_ok() { Ok(nd) } else { Err(st) }
 }
-
-/// Returns `cached_ord` if not `u32::MAX`, otherwise resolves `root`'s ordinal in `m`.
-///
-/// # Safety
-/// `m`, `root`, and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn resolve_root_ord(
     m: *const abi::SiftScopeMetaC,
@@ -291,21 +198,14 @@ pub(crate) unsafe fn resolve_root_ord(
         return Ok(cached_ord);
     }
     let mut ord = u32::MAX;
-    // SAFETY: resolves ordinal of `root` in `m`.
     let st = unsafe { object::sift_rs_f2a_scope_root_ordinal(m, root, &mut ord, err) };
     if st.is_ok() { Ok(ord) } else { Err(st) }
 }
-
-/// Allocates and initializes `*ex` (`SiftKeyExclC`) if it is currently null.
-///
-/// # Safety
-/// `ex` and `err` must be valid.
 pub(crate) unsafe fn ensure_key_excl(
     ex: *mut *mut abi::SiftKeyExclC,
     shape: abi::SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !(*ex).is_null() {
             return SiftStatus::Ok;
@@ -316,19 +216,12 @@ pub(crate) unsafe fn ensure_key_excl(
             pfree(p);
             return st;
         }
-
         cube::sift_smonth_init(&mut (*p).months);
         dayblock::sift_sday_init(&mut (*p).days);
         *ex = p;
-
         SiftStatus::Ok
     }
 }
-
-/// Frees cube/year/month/day sub-tables and the owning allocation.
-///
-/// # Safety
-/// All non-null pointers must be valid PG-allocated structures.
 #[inline]
 pub(crate) unsafe fn free_excl_tables(
     all: &mut abi::SiftScopeCubeAccC,
@@ -337,7 +230,6 @@ pub(crate) unsafe fn free_excl_tables(
     days: &mut abi::SiftScopeDayTableC,
     owner: *mut c_void,
 ) {
-    // SAFETY: frees cube/time tables and owning struct.
     unsafe {
         cube::sift_scube_free(all);
         if let Some(y) = years {
@@ -348,11 +240,6 @@ pub(crate) unsafe fn free_excl_tables(
         pfree(owner);
     }
 }
-
-/// Creates a child exact-size `AllocSet` under `CurrentMemoryContext`.
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated string and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn create_temp_mcxt(
     name: *const core::ffi::c_char,
@@ -360,38 +247,27 @@ pub(crate) unsafe fn create_temp_mcxt(
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     let caller_cx = crate::host::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    // SAFETY: creates temporary child context.
     let st = unsafe { abi::sift_f2a_allocset_exact_create(caller_cx, name, &mut cx, err) };
     if st.is_ok() { Ok(cx) } else { Err(st) }
 }
-
-/// Reads a trailing POD `T` from the end of `sec`, returning `Ok(None)` if `sec` is null or too short.
-///
-/// # Safety
-/// `sec` (when non-null) and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn read_sec_tail_pod<T: Default>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(u64, T)>, SiftStatus> {
-    if sec.is_null() {
-        return Ok(None);
+    unsafe {
+        if sec.is_null() {
+            return Ok(None);
+        }
+        let slen = abi::sift_f2a_section_len(sec);
+        let sz = core::mem::size_of::<T>() as u64;
+        if slen < sz {
+            return Ok(None);
+        }
+        let val: T = read_pod(sec, slen - sz, err)?;
+        Ok(Some((slen, val)))
     }
-    // SAFETY: `sec` is valid.
-    let slen = unsafe { abi::sift_f2a_section_len(sec) };
-    let sz = core::mem::size_of::<T>() as u64;
-    if slen < sz {
-        return Ok(None);
-    }
-    // SAFETY: reads trailing POD struct from `sec`.
-    let val: T = unsafe { read_pod(sec, slen - sz, err)? };
-    Ok(Some((slen, val)))
 }
-
-/// Iterates selected rows of `r` with non-null timestamps, calling `on_row(row, ts)`.
-///
-/// # Safety
-/// `r` must be valid and `sel` (when non-null) must hold at least `nsel` row indices `< r.n`.
 #[inline]
 pub(crate) unsafe fn for_each_timed_row(
     r: *const abi::SiftScopeRowsC,
@@ -399,7 +275,6 @@ pub(crate) unsafe fn for_each_timed_row(
     nsel: u32,
     mut on_row: impl FnMut(u32, i64) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rr = &*r;
         if rr.time.is_null() {
@@ -420,11 +295,6 @@ pub(crate) unsafe fn for_each_timed_row(
         SiftStatus::Ok
     }
 }
-
-/// Returns `st` on error, or copies `cb_err` into `*err` and returns `cb_st` when `!cb_st.is_ok()`.
-///
-/// # Safety
-/// `err` must be null or valid for writes.
 #[inline]
 pub(crate) unsafe fn finish_cb_status(
     st: SiftStatus,
@@ -435,18 +305,12 @@ pub(crate) unsafe fn finish_cb_status(
     crate::try_status!(st);
     if !cb_st.is_ok() {
         if !err.is_null() {
-            // SAFETY: caller guarantees `err` is valid when non-null.
             unsafe { *err = *cb_err };
         }
         return cb_st;
     }
     SiftStatus::Ok
 }
-
-/// Stores `Ok(v)` into `*ok_out` and returns `SiftStatus::Ok`, or returns `Err(st)`.
-///
-/// # Safety
-/// `ok_out` must be valid for writes when `res` is `Ok`.
 #[inline]
 pub(crate) unsafe fn write_ok_status(
     res: Result<bool, SiftStatus>,
@@ -454,18 +318,12 @@ pub(crate) unsafe fn write_ok_status(
 ) -> SiftStatus {
     match res {
         Ok(ok) => {
-            // SAFETY: caller guarantees `ok_out` is valid.
             unsafe { *ok_out = ok };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
-/// Decodes `nrefs` delta-encoded `SiftScopeGranRefC` entries from `p[..len]`.
-///
-/// # Safety
-/// `p` must be valid for `len` bytes when `len > 0`; `err` must be valid.
 pub(crate) unsafe fn decode_gran_refs(
     p: *const core::ffi::c_char,
     len: u32,
@@ -494,11 +352,6 @@ pub(crate) unsafe fn decode_gran_refs(
     }
     SiftStatus::Ok
 }
-
-/// Reads element `idx` of a fixed-size POD array starting at `base` in `sec`.
-///
-/// # Safety
-/// `sec` and `err` must be valid, and `T` must be safe to overwrite from raw bytes.
 #[inline]
 pub(crate) unsafe fn read_pod_at<T: Default>(
     sec: &abi::SiftScopeSectionC,
@@ -506,7 +359,6 @@ pub(crate) unsafe fn read_pod_at<T: Default>(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> Result<T, SiftStatus> {
-    // SAFETY: reads `idx`-th `T` from `sec`.
     unsafe {
         read_pod(
             ptr::from_ref(sec),
@@ -515,31 +367,18 @@ pub(crate) unsafe fn read_pod_at<T: Default>(
         )
     }
 }
-
-/// Compares two C-ABI `const void *` pointers to `T` using `cmp_fn`, returning `-1 / 0 / 1`.
-///
-/// # Safety
-/// `a` and `b` must point to valid `T`.
 #[inline]
 pub(crate) unsafe fn cmp_c_ptrs<T>(
     a: *const c_void,
     b: *const c_void,
     cmp_fn: impl FnOnce(&T, &T) -> core::cmp::Ordering,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { ord_i32(cmp_fn(&*a.cast::<T>(), &*b.cast::<T>())) }
 }
-
-/// Converts a Rust `Ordering` to the `-1 / 0 / 1` C comparator convention.
 #[inline]
 pub(crate) const fn ord_i32(o: core::cmp::Ordering) -> i32 {
     o as i32
 }
-
-/// Appends `val` to a `regrow_in`-backed `(ptr, len, cap)` array in `mcxt`.
-///
-/// # Safety
-/// `mcxt` must be valid, and `*ptr` must be null (when `*cap == 0`) or allocated in `mcxt`.
 #[inline]
 pub(crate) unsafe fn pg_vec_push_in<T>(
     mcxt: *mut HostMemCtx,
@@ -549,7 +388,6 @@ pub(crate) unsafe fn pg_vec_push_in<T>(
     init_cap: u32,
     val: T,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if *len == *cap {
             let ncap = if *cap == 0 { init_cap } else { *cap * 2 };
@@ -565,11 +403,6 @@ pub(crate) unsafe fn pg_vec_push_in<T>(
         *len += 1;
     }
 }
-
-/// Appends `val` to a `repalloc_or_alloc`-backed `(ptr, len, cap)` array.
-///
-/// # Safety
-/// `*ptr` must be null (when `*cap == 0`) or a valid allocation of `*cap` `T`s.
 #[inline]
 pub(crate) unsafe fn pg_vec_push<T>(
     ptr: &mut *mut T,
@@ -578,7 +411,6 @@ pub(crate) unsafe fn pg_vec_push<T>(
     init_cap: u32,
     val: T,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if *len == *cap {
             let ncap = if *cap == 0 { init_cap } else { *cap * 2 };
@@ -593,18 +425,12 @@ pub(crate) unsafe fn pg_vec_push<T>(
         *len += 1;
     }
 }
-
-/// Reorders `n` fixed-size records of `rec_size` bytes in `buf` according to `order`.
-///
-/// # Safety
-/// `buf` must be valid for `n * rec_size` bytes and `order` must be a permutation of `0..n`.
 pub(crate) unsafe fn permute_fixed_records(
     buf: *mut u8,
     n: usize,
     rec_size: usize,
     order: &[usize],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut tmp = vec![0u8; n * rec_size];
         for (dst_i, &src_i) in order.iter().enumerate() {
@@ -617,17 +443,11 @@ pub(crate) unsafe fn permute_fixed_records(
         ptr::copy_nonoverlapping(tmp.as_ptr(), buf, n * rec_size);
     }
 }
-
-/// Sorts and deduplicates `ptr[..n]` in place, returning the new unique length.
-///
-/// # Safety
-/// `ptr` must be valid for `n` `i64` elements when `n > 0`.
 #[inline]
 pub(crate) unsafe fn sort_dedup_i64(ptr: *mut i64, n: u32) -> u32 {
     if n <= 1 {
         return n;
     }
-    // SAFETY: `ptr` is valid for `n` elements.
     let s = unsafe { core::slice::from_raw_parts_mut(ptr, n as usize) };
     s.sort_unstable();
     let mut dst = 1usize;
@@ -639,11 +459,6 @@ pub(crate) unsafe fn sort_dedup_i64(ptr: *mut i64, n: u32) -> u32 {
     }
     dst as u32
 }
-
-/// Writes a standard 16-byte section footer `[count, flags]` + `pool_len`.
-///
-/// # Safety
-/// `out` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn write_sec_footer_st(
     out: *mut abi::SiftScopeWriteC,
@@ -652,14 +467,12 @@ pub(crate) unsafe fn write_sec_footer_st(
     pool_len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let f: [u32; 2] = [cnt, flags];
-    // SAFETY: writes footer count & flags.
-    crate::try_status!(unsafe { write_pod_st(out, &f, err) });
-    // SAFETY: writes pool byte length.
-    unsafe { write_pod_st(out, &pool_len, err) }
+    unsafe {
+        let f: [u32; 2] = [cnt, flags];
+        crate::try_status!(write_pod_st(out, &f, err));
+        write_pod_st(out, &pool_len, err)
+    }
 }
-
-/// Returns a zeroed empty `SiftScopeOwnersC`.
 #[inline]
 pub(crate) const fn empty_owners() -> abi::SiftScopeOwnersC {
     abi::SiftScopeOwnersC {
@@ -668,11 +481,6 @@ pub(crate) const fn empty_owners() -> abi::SiftScopeOwnersC {
         end: 0,
     }
 }
-
-/// Reads one POD `T` into `out` from a section via `sift_f2a_bytes_read`.
-///
-/// # Safety
-/// `sec` and `err` must be valid, and `T` must be safe to overwrite from raw bytes.
 #[inline]
 pub(crate) unsafe fn read_pod_into<T>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -680,7 +488,6 @@ pub(crate) unsafe fn read_pod_into<T>(
     out: &mut T,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `out` is writable for `size_of::<T>()` bytes.
     unsafe {
         abi::sift_f2a_bytes_read(
             sec,
@@ -691,18 +498,12 @@ pub(crate) unsafe fn read_pod_into<T>(
         )
     }
 }
-
-/// Writes one POD `T` to a scope writer via `sift_f2a_scope_write`.
-///
-/// # Safety
-/// `out` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn write_pod_st<T>(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     val: &T,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `val` is readable for `size_of::<T>()` bytes.
     unsafe {
         abi::sift_f2a_scope_write(
             out,
@@ -712,18 +513,12 @@ pub(crate) unsafe fn write_pod_st<T>(
         )
     }
 }
-
-/// Writes a byte slice to a scope writer via `sift_f2a_scope_write`.
-///
-/// # Safety
-/// `out` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn write_bytes_st(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     bytes: &[u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `bytes` is readable for `bytes.len()` bytes.
     unsafe {
         abi::sift_f2a_scope_write(
             out,
@@ -733,11 +528,6 @@ pub(crate) unsafe fn write_bytes_st(
         )
     }
 }
-
-/// Reads one POD `T` from a `SiftScopePool` into `out`.
-///
-/// # Safety
-/// `pool_ptr` and `err` must be valid, and `T` must be safe to overwrite from raw bytes.
 #[inline]
 pub(crate) unsafe fn pool_read_into<T>(
     pool_ptr: *mut c_void,
@@ -745,7 +535,6 @@ pub(crate) unsafe fn pool_read_into<T>(
     out: &mut T,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `out` is writable for `size_of::<T>()` bytes.
     unsafe {
         pool::sift_rs_f2a_scpool_read(
             pool_ptr.cast(),
@@ -756,8 +545,6 @@ pub(crate) unsafe fn pool_read_into<T>(
         )
     }
 }
-
-/// Returns a zeroed empty `SiftScopeSectionC`.
 #[inline]
 pub(crate) const fn empty_section() -> abi::SiftScopeSectionC {
     abi::SiftScopeSectionC {
@@ -768,11 +555,6 @@ pub(crate) const fn empty_section() -> abi::SiftScopeSectionC {
         arg: ptr::null_mut(),
     }
 }
-
-/// Reads `len` bytes from a section via `sift_f2a_bytes_read`.
-///
-/// # Safety
-/// `sec`, `dst`, and `err` must be valid for `len` bytes.
 #[inline]
 pub(crate) unsafe fn read_bytes(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -781,15 +563,9 @@ pub(crate) unsafe fn read_bytes(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: guarded section byte read.
     let st = unsafe { abi::sift_f2a_bytes_read(sec, off, len, dst, err) };
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
-
-/// Reads one POD `T` from a section via `sift_f2a_bytes_read`.
-///
-/// # Safety
-/// `sec` and `err` must be valid, and `T` must be safe to overwrite from raw bytes.
 #[inline]
 pub(crate) unsafe fn read_pod<T: Default>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -797,7 +573,6 @@ pub(crate) unsafe fn read_pod<T: Default>(
     err: *mut SiftErrBuf,
 ) -> Result<T, SiftStatus> {
     let mut val = T::default();
-    // SAFETY: `val` is writable for `size_of::<T>()` bytes.
     unsafe {
         read_bytes(
             sec,
@@ -809,11 +584,6 @@ pub(crate) unsafe fn read_pod<T: Default>(
     }
     Ok(val)
 }
-
-/// Opens a borrowed/allocated view over `sec[off..off+len]` via `sift_f2a_bytes_view`.
-///
-/// # Safety
-/// `sec` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn bytes_view(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -821,9 +591,7 @@ pub(crate) unsafe fn bytes_view(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut core::ffi::c_char, *const core::ffi::c_char), SiftStatus> {
-    let mut owned = ptr::null_mut();
-    let mut bytes = ptr::null();
-    // SAFETY: guarded section byte view.
+    let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
     let st = unsafe { abi::sift_f2a_bytes_view(sec, off, len, &mut owned, &mut bytes, err) };
     if st.is_ok() {
         Ok((owned, bytes))
@@ -831,8 +599,6 @@ pub(crate) unsafe fn bytes_view(
         Err(st)
     }
 }
-
-// Deduplicated domain constants.
 pub use crate::f2::consts::EM_HLL_M;
 pub const SIFT_AGG_USECS_PER_DAY: i64 = 86_400_000_000;
 pub const SIFT_COAL_MEM_BLOOM: u32 = 1;

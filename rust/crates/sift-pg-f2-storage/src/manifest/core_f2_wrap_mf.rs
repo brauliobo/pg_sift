@@ -1,59 +1,30 @@
-//! Unified `pub(crate)` PG leaf wrappers for `mf_io` (`sift_mf_pg_*`).
-
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-
+use super::pg_io::CSiftXlog;
+use super::{CSiftPartTailView, core_f2_dsm_rt};
+use crate::f2::manifest::common::{
+    EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDLA_INDEXED_DIR, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE,
+};
+use crate::guard::write_err_buf;
 use crate::manifest::core_f2::Cf2Alloc;
-use crate::manifest::core_f2::Cf2Allocset;
-use crate::manifest::core_f2::Cf2Gate;
-use crate::manifest::core_f2::Cf2Lease;
-use crate::manifest::core_f2::Cf2ManifestMatch;
-use crate::manifest::core_f2::Cf2ManifestWrite;
-use crate::manifest::core_f2::Cf2MetaCopy;
-use crate::manifest::core_f2::Cf2MetaRead;
-use crate::manifest::core_f2::Cf2MetaVersion;
-use crate::manifest::core_f2::Cf2Own;
-use crate::manifest::core_f2::Cf2PartLock;
-use crate::manifest::core_f2::Cf2PartMatch;
-use crate::manifest::core_f2::Cf2PlanCache;
-use crate::manifest::core_f2::Cf2PreferredPage;
-use crate::manifest::core_f2::Cf2Publish;
-use crate::manifest::core_f2::Cf2SplitLock;
-use crate::manifest::core_f2::Cf2StreamLength;
-use crate::manifest::core_f2::Cf2TailView;
-use crate::manifest::core_f2::Cf2TestPoint;
-use crate::manifest::core_f2::Cf2Transaction;
-use crate::manifest::core_f2::Cf2VisitBlock;
-use crate::manifest::core_f2::Cf2VisitPart;
-use crate::manifest::core_f2::PeekAppendCount;
-use crate::manifest::core_f2::PeekLimit;
-use crate::manifest::core_f2::PeekPhase;
-use crate::manifest::core_f2::PeekPhaseLog;
-use crate::manifest::core_f2::PeekRuntime;
-use crate::manifest::core_f2::PeekSwitchContext;
-use crate::manifest::core_f2::PeekUsage;
+use crate::manifest::core_f2::*;
+use crate::manifest::core_f2::{
+    Cf2Allocset, Cf2Gate, Cf2Lease, Cf2ManifestMatch, Cf2ManifestWrite, Cf2MetaCopy, Cf2MetaRead,
+    Cf2MetaVersion, Cf2Own, Cf2PartLock, Cf2PartMatch, Cf2PlanCache, Cf2PreferredPage, Cf2Publish,
+    Cf2SplitLock, Cf2StreamLength, Cf2TailView, Cf2TestPoint, Cf2Transaction, Cf2VisitBlock,
+    Cf2VisitPart, PeekAppendCount, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime,
+    PeekSwitchContext, PeekUsage,
+};
+use crate::manifest::core_f2_wrap::*;
+use crate::manifest::mf::io::{
+    CSiftManifestEntryDelta, CSiftManifestPublish, CSiftPlanTailStats, SiftMcPublishFn,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_base::pg_leaf;
-
 use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartitionEntry};
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
-
-use super::pg_io::CSiftXlog;
-use super::{CSiftPartTailView, core_f2_dsm_rt};
-use crate::guard::write_err_buf;
-use crate::manifest::core_f2::*;
-use crate::manifest::core_f2_wrap::*;
-use crate::manifest::mf::io::CSiftManifestEntryDelta;
-use crate::manifest::mf::io::CSiftManifestPublish;
-use crate::manifest::mf::io::CSiftPlanTailStats;
-use crate::manifest::mf::io::SiftMcPublishFn;
-
-use crate::f2::manifest::common::{
-    EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDLA_INDEXED_DIR, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE,
-};
-
+use sift_pg_base::pg_leaf;
 #[inline]
 pub(crate) fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
     match res {
@@ -61,9 +32,7 @@ pub(crate) fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) ->
         Err(e) => write_err_buf(err, &e),
     }
 }
-
 /* ---- `mf_io` wrappers (`sift_mf_pg_*`) ---- */
-
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_part_lock_try(
     rel: *mut HostRel,
@@ -132,12 +101,14 @@ pub(crate) fn sift_mf_pg_usage(out_pages: &mut u64, out_wal: &mut u64) {
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_bump_appends(rel: *mut HostRel, parts: *const u64, n: c_int) {
-    for i in 0..n.max(0) as usize {
-        let mut a = PeekAppendCount {
-            p0: rel.cast(),
-            n0: unsafe { *parts.add(i) } as u32,
-        };
-        unsafe { a.read() };
+    unsafe {
+        for i in 0..n.max(0) as usize {
+            let mut a = PeekAppendCount {
+                p0: rel.cast(),
+                n0: (*parts.add(i)) as u32,
+            };
+            a.read();
+        }
     }
 }
 #[inline]
@@ -191,7 +162,6 @@ unsafe fn mf_stream_file_op(
         write(handle.cast(), buf, len as u64, op as u32, err)
     }
 }
-
 pub(crate) unsafe fn sift_mf_pg_spool_op_try(
     op: c_int,
     sp: &mut *mut c_void,
@@ -347,9 +317,7 @@ pub(crate) unsafe fn sift_mf_pg_col_meta_recheck_ver_try(
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2MetaVersion; p0: rel);
     unsafe { a.try_call() }?;
-
     *out_ver = a.u0;
-
     Ok(())
 }
 #[inline]
@@ -392,9 +360,7 @@ pub(crate) unsafe fn sift_mf_pg_waits_own_xid(rel: *mut HostRel, nrel: c_int) ->
 pub(crate) fn sift_mf_pg_get_top_xid_try(out_xid: &mut u64) -> Result<(), SiftError> {
     let mut a = Cf2Transaction::default();
     unsafe { a.try_call() }?;
-
     *out_xid = a.u0;
-
     Ok(())
 }
 #[inline]
@@ -697,16 +663,18 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
     out_copy: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(Cf2Alloc; p0: mcxt, u0: 608);
-    let st = unsafe { a.call(err) };
-    sift_pg_base::try_status!(st);
     unsafe {
-        let dst = a.p1.cast::<u8>();
-        ptr::copy_nonoverlapping(src.cast::<u8>(), dst, 608);
-        *dst.add(104).cast::<*mut CSiftPartTailView>() = tails;
-        *out_copy = dst.cast();
+        let mut a = pg_leaf!(Cf2Alloc; p0: mcxt, u0: 608);
+        let st = a.call(err);
+        sift_pg_base::try_status!(st);
+        {
+            let dst = a.p1.cast::<u8>();
+            ptr::copy_nonoverlapping(src.cast::<u8>(), dst, 608);
+            *dst.add(104).cast::<*mut CSiftPartTailView>() = tails;
+            *out_copy = dst.cast();
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_match_cb_try(
@@ -718,9 +686,7 @@ pub(crate) unsafe fn sift_mf_pg_match_cb_try(
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2ManifestMatch; p3: arg, p2: cb.cast_mut(), p1: e.cast_mut(), p0: rel);
     unsafe { a.try_call() }?;
-
     *out = a.b0;
-
     Ok(())
 }
 #[inline]
@@ -732,9 +698,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_match_cb_try(
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2PartMatch; p2: arg, p1: cb.cast_mut(), p0: e.cast_mut());
     unsafe { a.try_call() }?;
-
     *out = a.b0;
-
     Ok(())
 }
 #[inline]

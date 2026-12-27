@@ -1,24 +1,14 @@
-//! Sans-IO `CteTrialDriver`, CTE policy, plan cost comparisons, adaptive
-//! break-even, partition pruning, and rank-sort eligibility FFI.
-
-use core::slice;
-
-use sift_cost::{PlanCostSummary, plan_equiv_cost, plan_no_costlier, plan_no_costlier_plain};
-use sift_plan_ir::PathCost;
-use sift_planner::{CteTrialDriver, CteVariantId, DriverStep, PlannedStmtSummary, PlannerConfig};
-
 use crate::plan::abi::ir::{
     SiftRsCatalog, SiftRsCteDriver, SiftRsPathCost, SiftRsPlannerConfig, SiftRsQueryIr, drop_boxed,
 };
-
-/// C-ABI step output from `CteTrialDriver::begin` / `CteTrialDriver::feed`.
+use core::slice;
+use sift_cost::{PlanCostSummary, plan_equiv_cost, plan_no_costlier, plan_no_costlier_plain};
+use sift_plan_ir::PathCost;
+use sift_planner::{CteTrialDriver, CteVariantId, DriverStep, PlannedStmtSummary, PlannerConfig};
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct SiftRsCteStep {
-    /// `0` = PlanVariant, `1` = Done.
     pub done: bool,
-    /// `0`=Original, `1`=DimInlined, `2`=KeptDimensions, `3`=CteInlined,
-    /// `4`=LateralShared, `5`=UnionBuckets.
     pub variant: u8,
     pub pin_join_origins: bool,
     pub drop_redundant_lineage_quals: bool,
@@ -29,8 +19,6 @@ pub struct SiftRsCteStep {
     pub variants_evaluated: u32,
     pub cost: SiftRsPathCost,
 }
-
-/// C-ABI planned statement summary fed back into `CteTrialDriver::feed`.
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct SiftRsPlannedStmtSummary {
@@ -44,7 +32,6 @@ pub struct SiftRsPlannedStmtSummary {
     pub union_scans_safe: bool,
     pub full_join_order_needed: bool,
 }
-
 fn variant_to_u8(v: CteVariantId) -> u8 {
     match v {
         CteVariantId::Original => 0,
@@ -55,7 +42,6 @@ fn variant_to_u8(v: CteVariantId) -> u8 {
         CteVariantId::UnionBuckets => 5,
     }
 }
-
 fn step_to_ffi(step: DriverStep) -> SiftRsCteStep {
     match step {
         DriverStep::PlanVariant(op) => SiftRsCteStep {
@@ -78,13 +64,7 @@ fn step_to_ffi(step: DriverStep) -> SiftRsCteStep {
         },
     }
 }
-
-/// Allocates a new sans-IO [`CteTrialDriver`].
-///
-/// # Safety
-/// `cfg` may be null (defaults apply) or a valid pointer.
 pub unsafe fn sift_rs_cte_driver_new(cfg: *const SiftRsPlannerConfig) -> *mut SiftRsCteDriver {
-    // SAFETY: caller provides null or valid `SiftRsPlannerConfig`.
     let pcfg = unsafe { cfg.as_ref() }
         .copied()
         .map_or_else(PlannerConfig::default, PlannerConfig::from);
@@ -92,27 +72,15 @@ pub unsafe fn sift_rs_cte_driver_new(cfg: *const SiftRsPlannerConfig) -> *mut Si
         inner: CteTrialDriver::new(pcfg),
     }))
 }
-
-/// Drops a [`SiftRsCteDriver`] handle.
-///
-/// # Safety
-/// `driver` must be null or returned by `sift_rs_cte_driver_new`.
 pub unsafe fn sift_rs_cte_driver_drop(driver: *mut SiftRsCteDriver) {
-    // SAFETY: caller returns ownership of a `sift_rs_cte_driver_new` handle.
     unsafe { drop_boxed(driver) };
 }
-
-/// Begins a CTE trial sequence on `ir` + `catalog`.
-///
-/// # Safety
-/// `driver`, `ir`, `catalog`, and `out` must be valid pointers.
 pub unsafe fn sift_rs_cte_driver_begin(
     driver: *mut SiftRsCteDriver,
     ir: *const SiftRsQueryIr,
     catalog: *const SiftRsCatalog,
     out: *mut SiftRsCteStep,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(drv), Some(ir_ref), Some(cat_ref), Some(o)) =
             (driver.as_mut(), ir.as_ref(), catalog.as_ref(), out.as_mut())
@@ -123,17 +91,11 @@ pub unsafe fn sift_rs_cte_driver_begin(
         true
     }
 }
-
-/// Feeds one planned variant summary into `driver` and returns the next step.
-///
-/// # Safety
-/// `driver`, `summary`, and `out` must be valid pointers.
 pub unsafe fn sift_rs_cte_driver_feed(
     driver: *mut SiftRsCteDriver,
     summary: *const SiftRsPlannedStmtSummary,
     out: *mut SiftRsCteStep,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(drv), Some(s), Some(o)) = (driver.as_mut(), summary.as_ref(), out.as_mut())
         else {
@@ -154,8 +116,6 @@ pub unsafe fn sift_rs_cte_driver_feed(
         true
     }
 }
-
-/// `sift_cost::plan_no_costlier`: compares `(disabled_nodes, total)` with `fuzz`.
 pub extern "C" fn sift_rs_plan_no_costlier(
     a_disabled: i32,
     a_total: f64,
@@ -175,11 +135,6 @@ pub extern "C" fn sift_rs_plan_no_costlier(
     };
     plan_no_costlier(a, b, fuzz)
 }
-
-/// `sift_cost::plan_no_costlier_plain`: compares rewritten vs plain (with optional equivalent cost).
-///
-/// # Safety
-/// `eff_plain_out` may be null or a valid writable `*mut f64`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_plan_no_costlier_plain(
     rew_disabled: i32,
@@ -205,14 +160,11 @@ pub unsafe extern "C" fn sift_rs_plan_no_costlier_plain(
         equiv_total: has_equiv.then_some(equiv_plain),
     };
     let (wins, eff) = plan_no_costlier_plain(rew, plain, fuzz);
-    // SAFETY: caller passes null or a valid writable `f64` pointer.
     if let Some(slot) = unsafe { eff_plain_out.as_mut() } {
         *slot = eff;
     }
     wins
 }
-
-/// `sift_cost::plan_equiv_cost`.
 pub extern "C" fn sift_rs_plan_equiv_cost(
     plain_total: f64,
     plain_own: f64,
@@ -221,8 +173,6 @@ pub extern "C" fn sift_rs_plan_equiv_cost(
 ) -> f64 {
     plan_equiv_cost(plain_total, plain_own, child_scaled, row_scale)
 }
-
-/// Pure rank-sort rewrite eligibility decision (replaces `agg/order/rank_plan.c` predicate).
 pub fn sift_rs_rank_sort_eligible(
     bound: bool,
     parallel: bool,
@@ -241,11 +191,6 @@ pub fn sift_rs_rank_sort_eligible(
     }
     num_cols > 1 || !single_int_cmp
 }
-
-/// Pure CTE copy cap calculation (`cte_copy_cap` in `agg/plan/cte/inline.c`).
-///
-/// # Safety
-/// If `n_body > 0`, `body_copies` and `body_expanded` must each point to `n_body` readable `i32`s.
 pub unsafe extern "C" fn sift_rs_cte_copy_cap(
     copies: i32,
     body_copies: *const i32,
@@ -257,8 +202,6 @@ pub unsafe extern "C" fn sift_rs_cte_copy_cap(
     let cap = if copies > 1 { max_nested } else { max_copies };
     let mut limit = (cap / copies.max(1)).max(1);
     if !body_copies.is_null() && !body_expanded.is_null() && n_body > 0 {
-        // SAFETY: caller guarantees `body_copies` and `body_expanded` have `n_body` elements.
-        // SAFETY: caller guarantees `body_expanded` has `n_body` elements.
         let (bc, be) = unsafe {
             (
                 slice::from_raw_parts(body_copies, n_body as usize),

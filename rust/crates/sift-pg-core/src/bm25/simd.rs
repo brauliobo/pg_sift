@@ -1,30 +1,17 @@
-//! C-ABI FFI exports for BM25 bitmap SIMD kernel tables (`sift_kern_avx2`,
-//! `sift_kern_avx512`, `sift_kern_neon`), replacing `src/bm25/bitmap/{avx2.c,avx512.c,neon.c}`.
-//!
-//! Under `feature = "simd-none"`, all three tables dispatch to pure baseline
-//! scalar functions with zero POPCNT/BMI/AVX2/AVX-512 instructions.
-
-use core::ffi::c_int;
-use core::ptr;
-
-pub(crate) use crate::bm25::tails::bmw_minmax_tail;
-pub(crate) use crate::bm25::tails::ef_pack_tail;
-pub(crate) use crate::bm25::tails::finish_postw_stats;
-pub(crate) use crate::bm25::tails::grp_scan_tail;
-pub(crate) use crate::bm25::tails::max_off_tail;
-pub(crate) use crate::bm25::tails::om_scan_tail;
-pub(crate) use crate::bm25::tails::vop_tail_inline;
-pub use sift_bm25::bitmap::nbits64;
-
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_GROUP_SHIFT;
+pub(crate) use crate::bm25::tails::{
+    bmw_minmax_tail, ef_pack_tail, finish_postw_stats, grp_scan_tail, max_off_tail, om_scan_tail,
+    vop_tail_inline,
+};
+use core::ffi::c_int;
+use core::ptr;
+pub use sift_bm25::bitmap::nbits64;
 pub const SIFT_GROUP_PAGES: u64 = 256;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_LIST_BLOCK;
-
 pub const SIFT_VEC_PRED_AND: c_int = 0;
 pub const SIFT_VEC_PRED_OR: c_int = 1;
-
 /// C-ABI mirror of `sift_grp` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -36,7 +23,6 @@ pub struct SiftGrp {
     pub pages: [u64; 4],
     pub off: *const u8,
 }
-
 /// C-ABI mirror of `sift_kernels` in `src/bm25/bitmap/kern.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -100,14 +86,12 @@ pub struct SiftKernels {
         min_dl: *mut u16,
     ),
 }
-
 #[derive(Debug)]
 pub(crate) struct GrpScanOut {
     pub cnt: *mut u32,
     pub npages: *mut u32,
     pub maxoff: *mut u32,
 }
-
 #[cfg(not(feature = "simd-none"))]
 impl GrpScanOut {
     #[inline(always)]
@@ -119,7 +103,6 @@ impl GrpScanOut {
         }
     }
 }
-
 #[derive(Debug)]
 pub(crate) struct EfPackArgs {
     pub t: *const u64,
@@ -130,7 +113,6 @@ pub(crate) struct EfPackArgs {
     pub lows: *mut u8,
     pub highs: *mut u8,
 }
-
 #[cfg(not(feature = "simd-none"))]
 impl EfPackArgs {
     #[inline(always)]
@@ -154,39 +136,27 @@ impl EfPackArgs {
         }
     }
 }
-
 #[derive(Debug)]
 pub(crate) struct PostwOut {
     pub max_bound: *mut u8,
     pub nnib: *mut u32,
     pub nesc: *mut u32,
 }
-
 #[derive(Debug)]
 pub(crate) struct BmwMinMaxOut {
     pub max_tf: *mut u8,
     pub min_dl: *mut u16,
 }
-
-// ============================================================================
-// Shared `#[inline(always)]` bitmap primitives (monomorphized per ISA caller)
-// ============================================================================
-
 #[inline(always)]
 pub(crate) unsafe fn ld8(p: *const u8) -> u64 {
-    // SAFETY: caller guarantees `p` is readable for 8 bytes.
     unsafe { ptr::read_unaligned(p.cast::<u64>()) }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn st8(p: *mut u8, x: u64) {
-    // SAFETY: caller guarantees `p` is writable for 8 bytes.
     unsafe { ptr::write_unaligned(p.cast::<u64>(), x) };
 }
-
 #[inline(always)]
 pub(crate) unsafe fn ld_upto8(p: *const u8, end: *const u8) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let avail = end.offset_from(p);
         if avail >= 8 {
@@ -199,10 +169,8 @@ pub(crate) unsafe fn ld_upto8(p: *const u8, end: *const u8) -> u64 {
         u64::from_le_bytes(buf)
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn ldn(p: *const u8, w: u32) -> u64 {
-    // SAFETY: caller guarantees `p` is readable for `w` bytes (`w in {1, 2, 4, 8}`).
     unsafe {
         match w {
             1 => u64::from(*p),
@@ -212,10 +180,8 @@ pub(crate) unsafe fn ldn(p: *const u8, w: u32) -> u64 {
         }
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn stn(p: *mut u8, w: u32, x: u64) {
-    // SAFETY: caller guarantees `p` is writable for `w` bytes (`w in {1, 2, 4, 8}`).
     unsafe {
         match w {
             1 => *p = x as u8,
@@ -225,46 +191,38 @@ pub(crate) unsafe fn stn(p: *mut u8, w: u32, x: u64) {
         }
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn ldq(p: *const u8, w: u32, q: u32) -> u64 {
-    if p.is_null() || q >= w {
-        0
-    } else if w < 8 {
-        // SAFETY: `q == 0 < w < 8`, `p` readable for `w` bytes.
-        unsafe { ldn(p, w) }
-    } else {
-        // SAFETY: `q + 8 <= w`, `p.add(q)` readable for 8 bytes.
-        unsafe { ld8(p.add(q as usize)) }
+    unsafe {
+        if p.is_null() || q >= w {
+            0
+        } else if w < 8 {
+            ldn(p, w)
+        } else {
+            ld8(p.add(q as usize))
+        }
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn load_mask4(m: *const u64) -> [u64; 4] {
     if m.is_null() {
         [u64::MAX; 4]
     } else {
-        // SAFETY: caller guarantees non-null `m` holds 4 readable u64s.
         unsafe { [*m, *m.add(1), *m.add(2), *m.add(3)] }
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_pair_meta(
     a: *const SiftGrp,
     b: *const SiftGrp,
 ) -> (u32, u32, u32, [u64; 4], [u64; 4], *const u8, *const u8) {
-    // SAFETY: caller guarantees valid `a` and `b`.
     unsafe {
-        let ga = &*a;
-        let gb = &*b;
+        let (ga, gb) = (&*a, &*b);
         (ga.gid, ga.w, gb.w, ga.pages, gb.pages, ga.off, gb.off)
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_set(o: *mut SiftGrp, gid: u32, w: u32, pages: [u64; 4], off: *const u8) {
-    // SAFETY: caller guarantees `o` is valid writable `SiftGrp`.
     unsafe {
         ptr::write(
             o,
@@ -279,31 +237,26 @@ pub(crate) unsafe fn grp_set(o: *mut SiftGrp, gid: u32, w: u32, pages: [u64; 4],
         );
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn popcount_words_inline(p: *const u8, n: usize) -> u64 {
-    let mut c = 0u64;
-    let mut i = 0usize;
-    while i + 8 <= n {
-        // SAFETY: `i + 8 <= n`.
-        c += u64::from(unsafe { ld8(p.add(i)) }.count_ones());
-        i += 8;
+    unsafe {
+        let (mut c, mut i) = (0u64, 0usize);
+        while i + 8 <= n {
+            c += u64::from(ld8(p.add(i)).count_ones());
+            i += 8;
+        }
+        while i < n {
+            c += u64::from((*p.add(i)).count_ones());
+            i += 1;
+        }
+        c
     }
-    while i < n {
-        // SAFETY: `i < n`.
-        c += u64::from(unsafe { *p.add(i) }.count_ones());
-        i += 1;
-    }
-    c
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(always)]
 pub(crate) unsafe fn and_wide_gen(d: *mut u8, a: *const u8, b: *const u8, w: u32) -> bool {
-    let mut acc = 0u64;
-    let mut q = 0u32;
+    let (mut acc, mut q) = (0u64, 0u32);
     while q < w {
-        // SAFETY: `w` is a multiple of 8; `d, a, b` cover `w` bytes.
         unsafe {
             let x = ld8(a.add(q as usize)) & ld8(b.add(q as usize));
             st8(d.add(q as usize), x);
@@ -313,17 +266,14 @@ pub(crate) unsafe fn and_wide_gen(d: *mut u8, a: *const u8, b: *const u8, w: u32
     }
     acc != 0
 }
-
 #[inline(always)]
 pub(crate) unsafe fn or_wide_gen(d: *mut u8, a: *const u8, wa: u32, b: *const u8, wb: u32, w: u32) {
     let mut q = 0u32;
     while q < w {
-        // SAFETY: `d` covers `w` bytes; `ldq` bounds-checks `wa`/`wb`.
         unsafe { st8(d.add(q as usize), ldq(a, wa, q) | ldq(b, wb, q)) };
         q += 8;
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn andnot_wide_gen(
     d: *mut u8,
@@ -332,10 +282,8 @@ pub(crate) unsafe fn andnot_wide_gen(
     wb: u32,
     w: u32,
 ) -> bool {
-    let mut acc = 0u64;
-    let mut q = 0u32;
+    let (mut acc, mut q) = (0u64, 0u32);
     while q < w {
-        // SAFETY: `d` and `a` cover `w` bytes; `ldq` bounds-checks `wb`.
         unsafe {
             let x = ld8(a.add(q as usize)) & !ldq(b, wb, q);
             st8(d.add(q as usize), x);
@@ -345,19 +293,15 @@ pub(crate) unsafe fn andnot_wide_gen(
     }
     acc != 0
 }
-
 #[inline(always)]
 pub(crate) unsafe fn cnt_wide_gen(a: *const u8, b: *const u8, w: u32) -> u64 {
-    let mut c = 0u64;
-    let mut q = 0u32;
+    let (mut c, mut q) = (0u64, 0u32);
     while q < w {
-        // SAFETY: `a` and `b` cover `w` bytes (multiple of 8).
         c += u64::from((unsafe { ld8(a.add(q as usize)) & ld8(b.add(q as usize)) }).count_ones());
         q += 8;
     }
     c
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_and2_inline<F>(
     a: *const SiftGrp,
@@ -369,7 +313,6 @@ pub(crate) unsafe fn grp_and2_inline<F>(
 ) where
     F: FnMut(*mut u8, *const u8, *const u8, u32) -> bool,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
         let mask_words = load_mask4(m);
@@ -383,7 +326,6 @@ pub(crate) unsafe fn grp_and2_inline<F>(
                 let bit = mm & mm.wrapping_neg();
                 let ia = ra + (pa & (bit - 1)).count_ones();
                 let ib = rb + (pb & (bit - 1)).count_ones();
-
                 let xa = a_off.add((ia as usize) * (wa as usize));
                 let xb = b_off.add((ib as usize) * (wb as usize));
                 let dst = buf.add((k as usize) * (w as usize));
@@ -400,7 +342,6 @@ pub(crate) unsafe fn grp_and2_inline<F>(
                     k += 1;
                     pages[j] |= bit;
                 }
-
                 mm &= mm - 1;
             }
             ra += pa.count_ones();
@@ -409,7 +350,6 @@ pub(crate) unsafe fn grp_and2_inline<F>(
         grp_set(o, gid, w, pages, buf);
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_or2_inline<F>(
     a: *const SiftGrp,
@@ -420,7 +360,6 @@ pub(crate) unsafe fn grp_or2_inline<F>(
 ) where
     F: FnMut(*mut u8, *const u8, u32, *const u8, u32, u32),
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (gid, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
         let w = wa.max(wb);
@@ -432,7 +371,6 @@ pub(crate) unsafe fn grp_or2_inline<F>(
             let mut mm = pa | pb;
             while mm != 0 {
                 let bit = mm & mm.wrapping_neg();
-
                 let xa = if (pa & bit) != 0 {
                     let p = a_off.add((ia as usize) * (wa as usize));
                     ia += 1;
@@ -455,7 +393,6 @@ pub(crate) unsafe fn grp_or2_inline<F>(
                 } else {
                     or_wide(dst, xa, wa, xb, wb, w);
                 }
-
                 k += 1;
                 mm &= mm - 1;
             }
@@ -463,7 +400,6 @@ pub(crate) unsafe fn grp_or2_inline<F>(
         grp_set(o, gid, w, pages, buf);
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_andnot_inline<F>(
     a: *const SiftGrp,
@@ -474,7 +410,6 @@ pub(crate) unsafe fn grp_andnot_inline<F>(
 ) where
     F: FnMut(*mut u8, *const u8, *const u8, u32, u32) -> bool,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (gid, w, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
         let wm = w.min(wb);
@@ -485,7 +420,6 @@ pub(crate) unsafe fn grp_andnot_inline<F>(
             let mut mm = pa;
             while mm != 0 {
                 let bit = mm & mm.wrapping_neg();
-
                 let xa = a_off.add((ia as usize) * (w as usize));
                 let xb = if (pb & bit) != 0 {
                     let ib = rb + (pb & (bit - 1)).count_ones();
@@ -508,7 +442,6 @@ pub(crate) unsafe fn grp_andnot_inline<F>(
                     k += 1;
                     pages[j] |= bit;
                 }
-
                 ia += 1;
                 mm &= mm - 1;
             }
@@ -517,39 +450,37 @@ pub(crate) unsafe fn grp_andnot_inline<F>(
         grp_set(o, gid, w, pages, buf);
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_and_count_inline(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
-    // SAFETY: caller guarantees valid `a` and `b`.
-    let (_, wa, wb, a_pages, b_pages, a_off, b_off) = unsafe { grp_pair_meta(a, b) };
-    let w = wa.min(wb);
-    let mut c = 0u64;
-    let (mut ra, mut rb) = (0u32, 0u32);
-    for j in 0..4usize {
-        let (pa, pb) = (a_pages[j], b_pages[j]);
-        let mut mm = pa & pb;
-        while mm != 0 {
-            let below = (mm & mm.wrapping_neg()) - 1;
-            let ia = ra + (pa & below).count_ones();
-            let ib = rb + (pb & below).count_ones();
-            // SAFETY: `ia`/`ib` are valid page indices in `a_off`/`b_off`.
-            unsafe {
-                let xa = a_off.add((ia as usize) * (wa as usize));
-                let xb = b_off.add((ib as usize) * (wb as usize));
-                c += if w <= 8 {
-                    u64::from((ldn(xa, w) & ldn(xb, w)).count_ones())
-                } else {
-                    cnt_wide_gen(xa, xb, w)
-                };
+    unsafe {
+        let (_, wa, wb, a_pages, b_pages, a_off, b_off) = grp_pair_meta(a, b);
+        let w = wa.min(wb);
+        let mut c = 0u64;
+        let (mut ra, mut rb) = (0u32, 0u32);
+        for j in 0..4usize {
+            let (pa, pb) = (a_pages[j], b_pages[j]);
+            let mut mm = pa & pb;
+            while mm != 0 {
+                let below = (mm & mm.wrapping_neg()) - 1;
+                let ia = ra + (pa & below).count_ones();
+                let ib = rb + (pb & below).count_ones();
+                {
+                    let xa = a_off.add((ia as usize) * (wa as usize));
+                    let xb = b_off.add((ib as usize) * (wb as usize));
+                    c += if w <= 8 {
+                        u64::from((ldn(xa, w) & ldn(xb, w)).count_ones())
+                    } else {
+                        cnt_wide_gen(xa, xb, w)
+                    };
+                }
+                mm &= mm - 1;
             }
-            mm &= mm - 1;
+            ra += pa.count_ones();
+            rb += pb.count_ones();
         }
-        ra += pa.count_ones();
-        rb += pb.count_ones();
+        c
     }
-    c
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_count_mask_inline<P>(
     g: *const SiftGrp,
@@ -559,7 +490,6 @@ pub(crate) unsafe fn grp_count_mask_inline<P>(
 where
     P: FnMut(*const u8, usize) -> u64,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let grp = &*g;
         let mw = load_mask4(m);
@@ -592,13 +522,10 @@ where
         c
     }
 }
-
 #[inline(always)]
 unsafe fn emit_tids_inline(x: *const u8, w: u32, blk: u64, out: *mut u64) -> u32 {
-    let mut n = 0u32;
-    let mut q = 0u32;
+    let (mut n, mut q) = (0u32, 0u32);
     while q < w {
-        // SAFETY: `x` readable for `w` bytes; `out` has room for all set bits.
         unsafe {
             let mut v = if w < 8 {
                 ldn(x, w)
@@ -615,10 +542,8 @@ unsafe fn emit_tids_inline(x: *const u8, w: u32, blk: u64, out: *mut u64) -> u32
     }
     n
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_tids_inline(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let grp = &*g;
         let mw = load_mask4(m);
@@ -660,72 +585,70 @@ pub(crate) unsafe fn grp_tids_inline(g: *const SiftGrp, m: *const u64, out: *mut
         n
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_ranks_inline(
     src: *const SiftGrp,
     sub: *const SiftGrp,
     rank: *mut u32,
 ) -> u32 {
-    // SAFETY: caller guarantees valid `src`, `sub`, and writable `rank`.
-    let (gs, gu) = unsafe { (&*src, &*sub) };
-    let (w, ws) = (gs.w, gu.w);
-    let (mut rs, mut done, mut n, mut ks) = (0u32, 0u32, 0u32, 0u32);
-    let mut cnt = u64::from(gs.base);
-    for j in 0..4usize {
-        let p = gs.pages[j];
-        let mut mm = gu.pages[j];
-        while mm != 0 {
-            let is = rs + (p & ((mm & mm.wrapping_neg()) - 1)).count_ones();
-            // SAFETY: `is` and `ks` are valid page indices in `gs.off`/`gu.off`.
-            unsafe {
-                let xs = gs.off.add((is as usize) * (w as usize));
-                let xu = gu.off.add((ks as usize) * (ws as usize));
-                if w <= 8 {
-                    for r in done..is {
-                        cnt +=
-                            u64::from(ldn(gs.off.add((r as usize) * (w as usize)), w).count_ones());
-                    }
-                } else {
-                    cnt += popcount_words_inline(
-                        gs.off.add((done as usize) * (w as usize)),
-                        ((is - done) as usize) * (w as usize),
-                    );
-                }
-                done = is;
-                let mut before = 0u32;
-                let mut q = 0u32;
-                while q < ws {
-                    let vs = if ws < 8 {
-                        ldn(xs, ws)
+    unsafe {
+        let (gs, gu) = (&*src, &*sub);
+        let (w, ws) = (gs.w, gu.w);
+        let (mut rs, mut done, mut n, mut ks) = (0u32, 0u32, 0u32, 0u32);
+        let mut cnt = u64::from(gs.base);
+        for j in 0..4usize {
+            let p = gs.pages[j];
+            let mut mm = gu.pages[j];
+            while mm != 0 {
+                let is = rs + (p & ((mm & mm.wrapping_neg()) - 1)).count_ones();
+                {
+                    let xs = gs.off.add((is as usize) * (w as usize));
+                    let xu = gu.off.add((ks as usize) * (ws as usize));
+                    if w <= 8 {
+                        for r in done..is {
+                            cnt += u64::from(
+                                ldn(gs.off.add((r as usize) * (w as usize)), w).count_ones(),
+                            );
+                        }
                     } else {
-                        ld8(xs.add(q as usize))
-                    };
-                    let mut v = if ws < 8 {
-                        ldn(xu, ws)
-                    } else {
-                        ld8(xu.add(q as usize))
-                    };
-                    while v != 0 {
-                        let bit_mask = (v & v.wrapping_neg()) - 1;
-                        *rank.add(n as usize) =
-                            (cnt + u64::from(before) + u64::from((vs & bit_mask).count_ones()))
-                                as u32;
-                        n += 1;
-                        v &= v - 1;
+                        cnt += popcount_words_inline(
+                            gs.off.add((done as usize) * (w as usize)),
+                            ((is - done) as usize) * (w as usize),
+                        );
                     }
-                    before += vs.count_ones();
-                    q += 8;
+                    done = is;
+                    let (mut before, mut q) = (0u32, 0u32);
+                    while q < ws {
+                        let vs = if ws < 8 {
+                            ldn(xs, ws)
+                        } else {
+                            ld8(xs.add(q as usize))
+                        };
+                        let mut v = if ws < 8 {
+                            ldn(xu, ws)
+                        } else {
+                            ld8(xu.add(q as usize))
+                        };
+                        while v != 0 {
+                            let bit_mask = (v & v.wrapping_neg()) - 1;
+                            *rank.add(n as usize) =
+                                (cnt + u64::from(before) + u64::from((vs & bit_mask).count_ones()))
+                                    as u32;
+                            n += 1;
+                            v &= v - 1;
+                        }
+                        before += vs.count_ones();
+                        q += 8;
+                    }
                 }
+                ks += 1;
+                mm &= mm - 1;
             }
-            ks += 1;
-            mm &= mm - 1;
+            rs += p.count_ones();
         }
-        rs += p.count_ones();
+        n
     }
-    n
 }
-
 #[inline(always)]
 pub(crate) unsafe fn ef_rank_inline(
     highs: *const u8,
@@ -733,7 +656,6 @@ pub(crate) unsafe fn ef_rank_inline(
     h: u64,
     pos: *mut u64,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bytes = end.offset_from(highs) as usize;
         let nw = bytes.div_ceil(8);
@@ -759,7 +681,6 @@ pub(crate) unsafe fn ef_rank_inline(
         ones
     }
 }
-
 #[macro_export]
 #[doc(hidden)]
 macro_rules! bm25_vop_vec_body {
@@ -779,7 +700,6 @@ macro_rules! bm25_vop_vec_body {
         $crate::bm25::simd::vop_tail_inline($o, $a, $b, i, $n, $op);
     }};
 }
-
 #[macro_export]
 #[doc(hidden)]
 macro_rules! bm25_ef_pack_vec_body {
@@ -811,7 +731,6 @@ macro_rules! bm25_ef_pack_vec_body {
         $crate::bm25::simd::ef_pack_tail(&$args, k, &mut lo_buf, &mut hi_buf);
     }};
 }
-
 #[macro_export]
 #[doc(hidden)]
 macro_rules! bm25_bmw_minmax_vec_body {
@@ -844,34 +763,23 @@ macro_rules! bm25_bmw_minmax_vec_body {
         );
     }};
 }
-
-// ============================================================================
-// Exported C-ABI dispatch tables (`sift_kern_scalar`, `sift_kern_avx2`, `sift_kern_avx512`, `sift_kern_neon`)
-// ============================================================================
-
 #[unsafe(no_mangle)]
 pub static sift_kern_scalar: SiftKernels = crate::bm25::scalar::SCALAR_TABLE;
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[unsafe(no_mangle)]
 pub static sift_kern_avx2: SiftKernels = crate::bm25::avx2::AVX2_TABLE;
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 #[unsafe(no_mangle)]
 pub static sift_kern_avx2: SiftKernels = crate::bm25::scalar::SCALAR_TABLE;
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[unsafe(no_mangle)]
 pub static sift_kern_avx512: SiftKernels = crate::bm25::avx512::AVX512_TABLE;
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 #[unsafe(no_mangle)]
 pub static sift_kern_avx512: SiftKernels = crate::bm25::scalar::SCALAR_TABLE;
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[unsafe(no_mangle)]
 pub static sift_kern_neon: SiftKernels = crate::bm25::neon::NEON_TABLE;
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "aarch64")))]
 #[unsafe(no_mangle)]
 pub static sift_kern_neon: SiftKernels = crate::bm25::scalar::SCALAR_TABLE;

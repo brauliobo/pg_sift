@@ -1,16 +1,8 @@
-//! Thin C-ABI FFI shims exposing `#![forbid(unsafe_code)]` column-delta
-//! chain, directory, trail, placement, fold-digest, watch, and flush helpers
-//! from `sift_table_f2::col_delta::{chain_ops, watch, fold_idx}` to the thin
-//! PostgreSQL hooks in `src/table/f2/col_delta/*.c`.
-
-use core::ffi::{c_int, c_void};
-
 pub use crate::cd::xlog::CSiftColDeltaAnchor;
+use core::ffi::{c_int, c_void};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f2::col_delta::chain;
 use sift_table_f2::col_delta::chain::McGenTracker;
-
-/// C-ABI layout matching `Placed` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPlaced {
@@ -20,13 +12,7 @@ pub struct CPlaced {
     pub row: u16,
     pub pad: u16,
 }
-
 const _: () = assert!(core::mem::size_of::<CPlaced>() == 24);
-
-/// Updates `anchor` in place for a CDDIR append to a PartTail page.
-///
-/// # Safety
-/// `anchor` must be valid when non-null.
 pub unsafe fn sift_rs_cddir_apply_tail_anchor(
     anchor: *mut CSiftColDeltaAnchor,
     dblk: u32,
@@ -35,7 +21,6 @@ pub unsafe fn sift_rs_cddir_apply_tail_anchor(
     rec_min_xid: u64,
     rec_max_xid: u64,
 ) {
-    // SAFETY: caller guarantees `anchor` is valid when non-null.
     let Some(a) = (unsafe { anchor.as_mut() }) else {
         return;
     };
@@ -55,13 +40,9 @@ pub unsafe fn sift_rs_cddir_apply_tail_anchor(
     a.min_xid = upd.min_xid;
     a.max_xid = upd.max_xid;
 }
-
-/// Returns writable byte room remaining on a column-delta data page.
 pub fn sift_rs_cd_page_append_room(page_flags: u16, page_used: u32) -> u32 {
     chain::cd_page_append_room(page_flags, page_used)
 }
-
-/// Decides whether `disk_new_page` allocates from data FSM rather than meta FSM.
 pub fn sift_rs_disk_new_page_data_alloc(
     is_index: bool,
     total_bytes: u64,
@@ -70,8 +51,6 @@ pub fn sift_rs_disk_new_page_data_alloc(
 ) -> bool {
     chain::disk_new_page_use_data_alloc(is_index, total_bytes, depth, meta_has_spare)
 }
-
-/// Validates directory replacement bounds during `replace_segment`.
 pub fn sift_rs_replace_segment_release_valid(
     nstruct_release: c_int,
     t_ndir: c_int,
@@ -87,18 +66,12 @@ pub fn sift_rs_replace_segment_release_valid(
         dir_blk_at_ndir,
     )
 }
-
-/// Checks whether every `pre_live` generation is present in sorted `live`.
-///
-/// # Safety
-/// Slices must be valid for their counts when non-null.
 pub unsafe fn sift_rs_all_gens_present_sorted(
     pre_live: *const u64,
     npre: c_int,
     live: *const u64,
     nlive: c_int,
 ) -> bool {
-    // SAFETY: caller guarantees slices are readable for their counts.
     let (pre, lv) = unsafe {
         (
             opt_slice(pre_live, npre.max(0) as usize),
@@ -107,28 +80,17 @@ pub unsafe fn sift_rs_all_gens_present_sorted(
     };
     chain::all_gens_present_sorted(pre, lv)
 }
-
-/// Computes stage plan record flags (`SIFT_CDENT_FLAG_SUBXID | SIFT_CDENT_FLAG_NOOP`).
 pub fn sift_rs_stage_plan_record_flags(plan_flags: u8, nest_level: c_int, nchanged: c_int) -> u8 {
     chain::stage_plan_record_flags(plan_flags, nest_level, nchanged)
 }
-
-/// Opaque per-gen collector tracker for `sift_r3_mc_build_slot_try`.
 pub fn sift_rs_mc_gens_new() -> *mut c_void {
     Box::into_raw(Box::new(McGenTracker::<*mut c_void>::new())).cast::<c_void>()
 }
-
-/// Looks up an existing collector for `part_gen` and updates its max `granule_id`.
-/// Returns null if `part_gen` has not been inserted yet (non-throwing).
-///
-/// # Safety
-/// `ptr` must be null or a valid tracker handle.
 pub unsafe fn sift_rs_mc_gens_find(
     ptr: *mut c_void,
     part_gen: u64,
     granule_id: u32,
 ) -> *mut c_void {
-    // SAFETY: caller guarantees `ptr` is valid when non-null.
     let Some(tr) = (unsafe { ptr.cast::<McGenTracker<*mut c_void>>().as_mut() }) else {
         return core::ptr::null_mut();
     };
@@ -136,28 +98,16 @@ pub unsafe fn sift_rs_mc_gens_find(
         .copied()
         .unwrap_or(core::ptr::null_mut())
 }
-
-/// Inserts a newly allocated collector for `(part_gen, granule_id)` (non-throwing).
-///
-/// # Safety
-/// `ptr` must be a valid tracker handle.
 pub unsafe fn sift_rs_mc_gens_insert(
     ptr: *mut c_void,
     part_gen: u64,
     collector: *mut c_void,
     granule_id: u32,
 ) {
-    // SAFETY: caller guarantees `ptr` is valid when non-null.
     if let Some(tr) = unsafe { ptr.cast::<McGenTracker<*mut c_void>>().as_mut() } {
         let _ = tr.get_or_insert(part_gen, granule_id, || collector);
     }
 }
-
-/// Copies tracked `(part_gen, collector, max_granule)` entries into caller arrays (up to `cap`)
-/// without dropping the tracker.
-///
-/// # Safety
-/// `ptr` and non-null output arrays must be valid for `cap` elements.
 pub unsafe fn sift_rs_mc_gens_snapshot(
     ptr: *const c_void,
     pg_out: *mut u64,
@@ -166,7 +116,6 @@ pub unsafe fn sift_rs_mc_gens_snapshot(
     cap: c_int,
 ) -> c_int {
     let cap_n = cap.max(0) as usize;
-    // SAFETY: caller guarantees `ptr` is valid when non-null and output slices have length `cap_n`.
     let (Some(tr), pgs, cols, mgs) = (unsafe {
         (
             ptr.cast::<McGenTracker<*mut c_void>>().as_ref(),
@@ -186,23 +135,11 @@ pub unsafe fn sift_rs_mc_gens_snapshot(
     }
     n as c_int
 }
-
-/// Frees a `McGenTracker` handle (callers release individual collectors in C).
-///
-/// # Safety
-/// `ptr` must be null or returned by `sift_rs_mc_gens_new` and not yet freed.
 pub unsafe fn sift_rs_mc_gens_free(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated by `sift_rs_mc_gens_new`.
         let _ = unsafe { Box::from_raw(ptr.cast::<McGenTracker<*mut c_void>>()) };
     }
 }
-
-/// Returns the number of tracked generations in `ptr`.
-///
-/// # Safety
-/// `ptr` must be null or a valid tracker handle.
 pub unsafe fn sift_rs_mc_gens_len(ptr: *const c_void) -> c_int {
-    // SAFETY: caller guarantees `ptr` is valid when non-null.
     unsafe { ptr.cast::<McGenTracker<*mut c_void>>().as_ref() }.map_or(0, |t| t.len() as c_int)
 }

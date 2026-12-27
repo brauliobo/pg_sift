@@ -1,20 +1,13 @@
-//! Live C-ABI cutover for `src/col/f2/build/{loser,stage_validate}.c`,
-//! `src/col/f2/tier/{check,host}.c`, and `src/core/f2/manifest/anchor.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, pg_alloc};
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry, CStageSliceCursor,
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const SIFT_EPOCH_NULL: i64 = i64::MIN;
 use crate::f2::consts::{
     SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
@@ -22,27 +15,20 @@ use crate::f2::consts::{
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 const TIER_REF_SIZE: usize = 96;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
-
-pub use crate::f2::storage::build::core::stage_abi::CLoserNode;
-
-pub use crate::f2::storage::build::core::stage_abi::CLoserTree;
-
+pub use crate::f2::storage::build::core::stage_abi::{CLoserNode, CLoserTree};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CColDeltaAnchor {
     pub raw: [u8; 32],
 }
-
 const _: () = assert!(core::mem::size_of::<CLoserNode>() == 32);
 const _: () = assert!(core::mem::size_of::<CLoserTree>() == 40);
 const _: () = assert!(core::mem::size_of::<CColDeltaAnchor>() == 32);
-
 use crate::f2::storage::build::hooks::{
     sift_f2d_epoch_of, sift_f2d_mf_read_parts_try, sift_f2d_part_lock_release,
     sift_f2d_stage_cursor_advance_try, sift_f2d_stage_cursor_cmp_tail, sift_f2d_tier_refs_find,
 };
 use crate::f2::storage::build::metadata_hooks::sift_f2d_mf_read_all_entries_try;
-
 use crate::f2::storage::root::stor::{
     sift_f2d_anchor_lru_evict, sift_f2d_anchor_lru_get, sift_f2d_anchor_lru_put,
     sift_f2d_part_lock_acquire, sift_f2d_stage_check_unique_try, sift_f2d_tier_check_one_try,
@@ -50,11 +36,8 @@ use crate::f2::storage::root::stor::{
     sift_f2d_tier_host_read_ranges_try, sift_f2d_tier_host_read_try, sift_f2d_tier_raise_try,
     sift_f2d_tier_refs_try, sift_f2d_tier_release_one_try,
 };
-
 /* ---- 1. build/loser.c ---- */
-
 fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.cursor_idx < 0 {
             return c_int::from(b.cursor_idx >= 0);
@@ -78,13 +61,11 @@ fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_int {
         sift_f2d_stage_cursor_cmp_tail(ca.cast(), cb.cast(), lt.keys_cover_order)
     }
 }
-
 unsafe fn cursor_epoch_id(
     cut: *const c_void,
     spec: &CSiftPartSpec,
     cur: &CStageSliceCursor,
 ) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let slot = (*cut.cast::<CSiftCompactCut>()).slot as usize;
         let tc = spec.time_cols[slot] - 1;
@@ -100,9 +81,7 @@ unsafe fn cursor_epoch_id(
         sift_f2d_epoch_of(cut, ts)
     }
 }
-
 fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if idx < 0 {
             return CLoserNode {
@@ -138,9 +117,7 @@ fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
         }
     }
 }
-
 fn replay_from_leaf(lt: &mut CLoserTree, mut cand: CLoserNode, leaf_idx: i32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut p = ((lt.k_pow2 + leaf_idx) >> 1) as usize;
         while p >= 1 {
@@ -154,9 +131,6 @@ fn replay_from_leaf(lt: &mut CLoserTree, mut cand: CLoserNode, leaf_idx: i32) {
         *lt.tree = cand;
     }
 }
-
-/// # Safety
-/// `cx`, `cursors`, and `cut` are valid pointers.
 pub unsafe fn sift_loser_tree_create(
     cx: *mut HostMemCtx,
     cursors: *mut *mut c_void,
@@ -164,7 +138,6 @@ pub unsafe fn sift_loser_tree_create(
     keys_cover_order: bool,
     cut: *const c_void,
 ) -> *mut CLoserTree {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lt = pg_alloc(cx, core::mem::size_of::<CLoserTree>(), true).cast::<CLoserTree>();
         let kp2 = (k.max(1) as u32).next_power_of_two() as usize;
@@ -196,11 +169,7 @@ pub unsafe fn sift_loser_tree_create(
         lt
     }
 }
-
-/// # Safety
-/// `lt` is valid.
 pub unsafe fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ltr = &*lt;
         let idx = (*ltr.tree).cursor_idx;
@@ -211,25 +180,17 @@ pub unsafe fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
         }
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_loser_tree_advance`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_loser_tree_advance`.
 pub unsafe fn sift_loser_tree_advance(p_0: *mut CLoserTree, p_1: *mut c_int) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(core::ptr::null_mut(), || {
             sift_rs_loser_tree_advance(p_0, p_1)
         })
     };
 }
-
 pub unsafe fn sift_rs_loser_tree_advance(
     lt: *mut CLoserTree,
     exhausted_idx: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ltr = &mut *lt;
         let idx = (*ltr.tree).cursor_idx;
@@ -257,25 +218,20 @@ pub unsafe fn sift_rs_loser_tree_advance(
         Ok(())
     }
 }
-
 /* ---- 2. build/stage_validate.c ---- */
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_stage_check_unique`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_check_unique(
     st_ptr: *mut c_void,
     bs: *mut sift_abi::HostF2Build,
     next: *mut c_void,
 ) -> bool {
-    let idx = unsafe { *bs.cast::<*mut c_void>().add(1) };
     unsafe {
+        let idx = *bs.cast::<*mut c_void>().add(1);
         pg_result_out(idx.cast(), false, |r| {
             sift_rs_f2_stage_check_unique(st_ptr, bs, next, r)
         })
     }
 }
-
 pub unsafe fn sift_rs_f2_stage_check_unique(
     st_ptr: *mut c_void,
     bs: *mut sift_abi::HostF2Build,
@@ -283,33 +239,22 @@ pub unsafe fn sift_rs_f2_stage_check_unique(
     ran_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: runs staged unique validation under SIFT_HOST_TRY.
     let st = unsafe { sift_f2d_stage_check_unique_try(st_ptr, bs, next, ran_out, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(())
 }
-
 /* ---- 3. tier/check.c + tier/host.c ---- */
-
 #[inline]
 fn tier_is_damage(st: c_int) -> bool {
     st == SIFT_TIER_E_NOT_FOUND || st == SIFT_TIER_E_MISMATCH || st == SIFT_TIER_E_CORRUPT
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_check_remote`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_check_remote`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut HostRel) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_rs_tier_check_remote(p_0)) };
 }
-
 pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nents: c_int = 0;
         let mut ents = ptr::null_mut();
@@ -348,7 +293,6 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
                     )));
                 }
                 let mut tst: c_int = 0;
-
                 sift_f2d_tier_check_one_try(
                     rel,
                     pgen,
@@ -381,11 +325,6 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_host_open`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_host_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_open(
     p_0: *mut HostRel,
@@ -394,10 +333,8 @@ pub unsafe extern "C" fn sift_tier_host_open(
     p_3: *mut u32,
     p_4: *mut *mut c_void,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_rs_tier_host_open(p_0, p_1, p_2, p_3, p_4)) };
 }
-
 pub unsafe fn sift_rs_tier_host_open(
     rel: *mut HostRel,
     d: *const c_void,
@@ -405,73 +342,53 @@ pub unsafe fn sift_rs_tier_host_open(
     image_len: *mut u32,
     remote: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `d` points to a valid `SiftPartDesc`.
-    let pgen = unsafe { (*d.cast::<CSiftPartDesc>()).part_gen };
-    // SAFETY: opens remote tiered part under SIFT_HOST_TRY.
-    unsafe { sift_f2d_tier_host_open_try(rel, pgen, image, image_len, remote) }?;
-    Ok(())
+    unsafe {
+        let pgen = (*d.cast::<CSiftPartDesc>()).part_gen;
+        sift_f2d_tier_host_open_try(rel, pgen, image, image_len, remote)?;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_host_prime`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_host_prime`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_prime(
     p_0: *mut HostRel,
     p_1: *const *const c_void,
     p_2: c_int,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_rs_tier_host_prime(p_0, p_1, p_2)) };
 }
-
 pub unsafe fn sift_rs_tier_host_prime(
     rel: *mut HostRel,
     parts: *const *const c_void,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: primes batch of remote parts under SIFT_HOST_TRY.
     unsafe { sift_f2d_tier_host_prime_try(rel, parts, n) }?;
     Ok(())
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_host_pf_open`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_host_pf_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_pf_open(
     p_0: *mut HostRel,
     p_1: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_tier_host_pf_open(p_0, p_1, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_tier_host_pf_open(
     rel: *mut HostRel,
     remote: *mut c_void,
     pf_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    if remote.is_null() {
-        // SAFETY: `pf_out` is writable.
-        unsafe { *pf_out = ptr::null_mut() };
-        return Ok(());
+    unsafe {
+        if remote.is_null() {
+            *pf_out = ptr::null_mut();
+            return Ok(());
+        }
+        sift_f2d_tier_host_pf_open_try(rel, remote, pf_out)?;
+        Ok(())
     }
-    // SAFETY: opens tier prefetcher under SIFT_HOST_TRY.
-    unsafe { sift_f2d_tier_host_pf_open_try(rel, remote, pf_out) }?;
-    Ok(())
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_host_read`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_host_read`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_read(
     p_0: *mut HostRel,
@@ -480,12 +397,10 @@ pub unsafe extern "C" fn sift_tier_host_read(
     p_3: u64,
     p_4: *mut c_void,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_tier_host_read(p_0, p_1, p_2, p_3, p_4))
     };
 }
-
 pub(crate) unsafe fn sift_rs_tier_host_read(
     rel: *mut HostRel,
     remote: *mut c_void,
@@ -494,14 +409,12 @@ pub(crate) unsafe fn sift_rs_tier_host_read(
     dst: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads remote bytes under SIFT_HOST_TRY.
     let st = unsafe { sift_f2d_tier_host_read_try(rel, remote, off, len, dst, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(())
 }
-
 pub unsafe fn sift_rs_tier_host_read_ranges(
     rel: *mut HostRel,
     remote: *mut c_void,
@@ -512,44 +425,22 @@ pub unsafe fn sift_rs_tier_host_read_ranges(
     if n <= 0 {
         return Ok(());
     }
-    // SAFETY: reads remote ranges under SIFT_HOST_TRY.
     unsafe { sift_f2d_tier_host_read_ranges_try(rel, remote, ranges, n, dst_base) }?;
     Ok(())
 }
-
-/// # Safety
-/// `rel` is a valid PG `Relation`.
 pub unsafe fn sift_tier_lock_compaction(rel: *mut HostRel, part_id: u64) -> bool {
-    // SAFETY: acquires conditional partition compaction lock (`kind=0`).
     unsafe { sift_f2d_part_lock_acquire(rel, part_id, 0, true) }
 }
-
-/// # Safety
-/// `rel` is a valid PG `Relation`.
 pub unsafe fn sift_tier_unlock_compaction(rel: *mut HostRel, part_id: u64) {
-    // SAFETY: releases partition compaction lock (`kind=0`).
     unsafe { sift_f2d_part_lock_release(rel, part_id, 0) };
 }
-
-/// # Safety
-/// `rel` is a valid PG `Relation`.
 pub unsafe fn sift_tier_lock_part(rel: *mut HostRel, part_id: u64) {
-    // SAFETY: acquires blocking partition change lock (`kind=1`).
     let _ = unsafe { sift_f2d_part_lock_acquire(rel, part_id, 1, false) };
 }
-
-/// # Safety
-/// `rel` is a valid PG `Relation`.
 pub unsafe fn sift_tier_unlock_part(rel: *mut HostRel, part_id: u64) {
-    // SAFETY: releases partition change lock (`kind=1`).
     unsafe { sift_f2d_part_lock_release(rel, part_id, 1) };
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_release_extents`.
 #[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_release_extents`.
 pub unsafe fn sift_tier_release_extents(
     p_0: *mut HostRel,
     p_1: u64,
@@ -560,14 +451,12 @@ pub unsafe fn sift_tier_release_extents(
     p_6: bool,
     p_7: &mut *mut CExtent,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, 0, |out| {
             sift_rs_tier_release_extents(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_tier_release_extents(
     rel: *mut HostRel,
     part_id: u64,
@@ -579,7 +468,6 @@ pub unsafe fn sift_rs_tier_release_extents(
     out_ptr: *mut *mut CExtent,
     n_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut by_gen: Vec<(u64, usize)> = Vec::with_capacity(nparts.max(0) as usize);
         let parts_p = parts.cast::<CSiftPartDesc>();
@@ -588,7 +476,6 @@ pub unsafe fn sift_rs_tier_release_extents(
             by_gen.push((pgen, i));
         }
         by_gen.sort_unstable_by_key(|&(g, _)| g);
-
         let gslice = if ngens <= 0 || gens.is_null() {
             &[]
         } else {
@@ -610,7 +497,6 @@ pub unsafe fn sift_rs_tier_release_extents(
             {
                 continue;
             }
-
             sift_f2d_tier_release_one_try(
                 rel,
                 part_id as u32,
@@ -621,46 +507,35 @@ pub unsafe fn sift_rs_tier_release_extents(
                 &mut n,
             )?;
         }
-
         *out_ptr = v;
         *n_out = n;
-
         Ok(())
     }
 }
-
 /* ---- 4. core/f2/manifest/anchor.c ---- */
-
 pub fn sift_mf_anchor_evict() -> bool {
-    // SAFETY: evicts one entry from PG-managed LRU.
     unsafe { sift_f2d_anchor_lru_evict() }
 }
-
-/// # Safety
-/// `loc`, `entry`, and `out` are valid pointers.
 pub unsafe fn sift_mf_anchor_get(
     loc: *const CRelFileLocator,
     entry: *const c_void,
     out: *mut CColDeltaAnchor,
 ) -> bool {
-    // SAFETY: `entry` points to a valid `SiftPartitionEntry`.
-    let ent = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-    // SAFETY: queries anchor LRU.
-    unsafe { sift_f2d_anchor_lru_get(loc, ent.part_id, ent.manifest_gen, ent.manifest_blk, out) }
+    unsafe {
+        let ent = &*entry.cast::<CSiftPartitionEntry>();
+        sift_f2d_anchor_lru_get(loc, ent.part_id, ent.manifest_gen, ent.manifest_blk, out)
+    }
 }
-
-/// # Safety
-/// `loc` and `entry` are valid pointers.
 pub unsafe fn sift_mf_anchor_put(
     loc: *const CRelFileLocator,
     entry: *const c_void,
     a: CColDeltaAnchor,
 ) {
-    // SAFETY: `entry` points to a valid `SiftPartitionEntry`.
-    let ent = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-    if ent.manifest_gen == 0 {
-        return;
+    unsafe {
+        let ent = &*entry.cast::<CSiftPartitionEntry>();
+        if ent.manifest_gen == 0 {
+            return;
+        }
+        sift_f2d_anchor_lru_put(loc, ent.part_id, ent.manifest_gen, ent.manifest_blk, &a);
     }
-    // SAFETY: inserts into anchor LRU.
-    unsafe { sift_f2d_anchor_lru_put(loc, ent.part_id, ent.manifest_gen, ent.manifest_blk, &a) };
 }

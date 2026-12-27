@@ -1,16 +1,8 @@
-//! Live C-ABI exports for `src/agg/planning.h`, replacing `src/agg/batch_source.c` (45 LOC).
-
 use crate::abi::agg::CSiftAggVexpr;
 use crate::consts::{TIMESTAMPOID, TIMESTAMPTZOID};
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::win::carry::CSiftAggBatch;
 use core::ffi::c_void;
-
-/// Computes the `[lo, hi]` timestamp range of a batch for `zone_cover`
-/// (`sift_rs_agg_vexpr_ts_bounds`). Returns `true` when `quals->zone != NULL` and `lo <= hi`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_agg_vexpr_ts_bounds(
     quals_raw: *const c_void,
     in_raw: *const c_void,
@@ -19,7 +11,6 @@ pub unsafe fn sift_rs_agg_vexpr_ts_bounds(
     lo_out: *mut i64,
     hi_out: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (quals, inp, b) = (
             &*quals_raw.cast::<CSiftAggVexpr>(),
@@ -30,8 +21,7 @@ pub unsafe fn sift_rs_agg_vexpr_ts_bounds(
         if zone.is_null() {
             return false;
         }
-        let ncols = inp.ncols as usize;
-        let n = usize::from(b.n);
+        let (ncols, n) = (inp.ncols as usize, usize::from(b.n));
         let mut lo = i64::MAX;
         let mut hi = i64::MIN;
         for i in 0..ncols {
@@ -62,7 +52,6 @@ pub unsafe fn sift_rs_agg_vexpr_ts_bounds(
             *zone_out = zone;
             *lo_out = lo;
             *hi_out = hi;
-
             true
         } else {
             false

@@ -1,55 +1,38 @@
-//! Live C-ABI exports for `src/agg/planning.h` (core spill set & write path).
-//!
-//! Paired with `ht_spill_iter.rs` (pull iterator, recursive re-partitioning, and bsort fallback).
-//! Replaces `src/agg/ht/spill.c` (876 LOC).
-
+use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
+use crate::guard::opt_slice;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_ht::spill_plan::{
     SPILL_DEPTH_MAX, SPILL_FILE_BYTES, SPILL_PARTS_MAX, spill_part_of, spill_rec_hash,
     spill_rec_len, spill_root_partitions, spill_stage_cap_bytes,
 };
-
-use crate::guard::opt_slice;
-
-use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
 #[cfg(not(feature = "host-pg"))]
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRecMerge};
 use sift_pg_agg_abi::vector::{CSiftRadixShape, CSiftRecBuf, CSiftSaltedHT};
 use sift_pg_core::st_try;
-
 pub const SIFT_SPILL_PARTS: usize = SPILL_PARTS_MAX;
 pub const SIFT_SPILL_MAX_DEPTH: usize = SPILL_DEPTH_MAX;
 pub use sift_abi::pg::BLCKSZ;
 pub use sift_pg_agg_exec::consts::SIFT_HT_MIN_SLOTS;
-
 pub type SiftRecPutFn = unsafe extern "C" fn(*mut c_void, u64, *const u8, u32);
 pub type BsortCmpFn =
     unsafe extern "C" fn(*const u8, u32, u64, *const u8, u32, u64, *mut c_void) -> i32;
-
 #[cfg(feature = "host-pg")]
 pub use crate::plan::order::bsort::sift_bsort_end as sift_r3_bsort_end;
 #[cfg(feature = "host-pg")]
 pub use crate::plan::spill::ht::bsort_begin_raw as sift_r3_bsort_begin_raw;
-pub use crate::plan::spill::ht::bsort_finish as sift_r3_bsort_finish;
-pub use crate::plan::spill::ht::bsort_next_raw as sift_r3_bsort_next_raw;
-pub use crate::plan::spill::ht::bsort_put_raw as sift_r3_bsort_put_raw;
-pub use crate::plan::spill::ht::buffile_read_maybe_eof as sift_r3_buffile_read_maybe_eof;
-pub use crate::plan::spill::ht::buffile_seek_block as sift_r3_buffile_seek_block;
-pub use crate::plan::spill::ht::buffile_tell as sift_r3_buffile_tell;
-pub use crate::plan::spill::ht::rec_distinct_count as sift_r3_rec_distinct_count;
-pub use crate::plan::spill::ht::rec_flush_ht as sift_r3_rec_flush_ht;
-pub use crate::plan::spill::ht::rec_merge as sift_r3_rec_merge;
-pub use crate::plan::spill::ht::rec_merge_state as sift_r3_rec_merge_state;
-pub use crate::plan::spill::ht::rec_table_init as sift_r3_rec_table_init;
-pub use crate::plan::spill::ht::shape_held as sift_r3_shape_held;
-pub use crate::plan::spill::ht::shape_part_begin as sift_r3_shape_part_begin;
-pub use crate::plan::spill::ht::spill_phase_visit as sift_r3_spill_phase_visit;
-
+pub use crate::plan::spill::ht::{
+    bsort_finish as sift_r3_bsort_finish, bsort_next_raw as sift_r3_bsort_next_raw,
+    bsort_put_raw as sift_r3_bsort_put_raw,
+    buffile_read_maybe_eof as sift_r3_buffile_read_maybe_eof,
+    buffile_seek_block as sift_r3_buffile_seek_block, buffile_tell as sift_r3_buffile_tell,
+    rec_distinct_count as sift_r3_rec_distinct_count, rec_flush_ht as sift_r3_rec_flush_ht,
+    rec_merge as sift_r3_rec_merge, rec_merge_state as sift_r3_rec_merge_state,
+    rec_table_init as sift_r3_rec_table_init, shape_held as sift_r3_shape_held,
+    shape_part_begin as sift_r3_shape_part_begin, spill_phase_visit as sift_r3_spill_phase_visit,
+};
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     pub fn sift_r3_buffile_tell(f: *mut HostBufFile, fn_out: *mut i32, off_out: *mut i64);
@@ -130,34 +113,26 @@ unsafe extern "C" {
     pub fn sift_r3_bsort_end(bs: *mut c_void);
     pub fn sift_r3_spill_phase_visit(is_read: bool);
 }
-
 #[inline]
 const fn spill_partitions(budget: u64) -> u32 {
     spill_root_partitions(budget)
 }
-
 #[inline]
 const fn spill_stage_cap(budget: u64, nparts: u32) -> u32 {
     spill_stage_cap_bytes(budget, nparts)
 }
-
 #[inline]
 fn part_of(hash: u64, depth: u8, nparts: u32) -> usize {
     spill_part_of(hash, depth, nparts)
 }
-
 #[inline]
 pub unsafe fn rec_hash(rec: *const u8) -> u64 {
-    // SAFETY: record header is at least 16 bytes with hash at offset 8.
     spill_rec_hash(unsafe { opt_slice(rec, 16) })
 }
-
 #[inline]
 pub unsafe fn rec_len(rec: *const u8) -> u32 {
-    // SAFETY: record header starts with 4-byte native-endian length.
     spill_rec_len(unsafe { opt_slice(rec, 4) })
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SpillChunk {
@@ -165,7 +140,6 @@ pub struct SpillChunk {
     pub len: u32,
     pub off: i64,
 }
-
 #[derive(Debug)]
 pub struct SpillSet {
     pub depth: u8,
@@ -181,7 +155,6 @@ pub struct SpillSet {
     pub stage: Vec<Vec<u8>>,
     pub sealed: bool,
 }
-
 impl SpillSet {
     pub fn new(depth: u32, nparts: u32, stage_cap: u32) -> Self {
         let per_part = nparts <= 32;
@@ -208,7 +181,6 @@ impl SpillSet {
             sealed: false,
         }
     }
-
     pub fn write_chunk(
         &mut self,
         p: usize,
@@ -221,19 +193,16 @@ impl SpillSet {
             return SiftStatus::Ok;
         }
         if self.file.is_null() {
-            // SAFETY: `sift_host_buffile_create_temp` is `SIFT_HOST_TRY`-wrapped.
             st_try!(unsafe { sift_host_buffile_create_temp(false, &mut self.file, err) });
             *open_files += 1;
         }
         let (mut fn_, mut off) = (0i32, 0i64);
-        // SAFETY: `self.file` is valid.
         unsafe { sift_r3_buffile_tell(self.file, &mut fn_, &mut off) };
         let prev = SpillChunk {
             fn_: self.tail_fn[p],
             len: data.len() as u32,
             off: self.tail_off[p],
         };
-        // SAFETY: `self.file` and `prev` are valid.
         st_try!(unsafe {
             sift_host_buffile_write(
                 self.file,
@@ -242,14 +211,12 @@ impl SpillSet {
                 err,
             )
         });
-        // SAFETY: `self.file` and `data` are valid.
         st_try!(unsafe { sift_host_buffile_write(self.file, data.as_ptr(), data.len(), err) });
         self.tail_fn[p] = fn_;
         self.tail_off[p] = off;
         *bytes += size_of::<SpillChunk>() as u64 + data.len() as u64;
         SiftStatus::Ok
     }
-
     pub fn stage_flush(
         &mut self,
         p: usize,
@@ -266,7 +233,6 @@ impl SpillSet {
         self.stage[p] = buf;
         st
     }
-
     pub fn put_part(
         &mut self,
         p: usize,
@@ -278,11 +244,9 @@ impl SpillSet {
         self.records[p] += 1;
         if self.per_part {
             if self.files[p].is_null() {
-                // SAFETY: `sift_host_buffile_create_temp` is `SIFT_HOST_TRY`-wrapped.
                 st_try!(unsafe { sift_host_buffile_create_temp(false, &mut self.files[p], err) });
                 *open_files += 1;
             }
-            // SAFETY: `self.files[p]` and `rec` are valid.
             st_try!(unsafe {
                 sift_host_buffile_write(self.files[p], rec.as_ptr(), rec.len(), err)
             });
@@ -303,7 +267,6 @@ impl SpillSet {
         self.stage[p].extend_from_slice(rec);
         SiftStatus::Ok
     }
-
     pub fn put(
         &mut self,
         hash: u64,
@@ -315,7 +278,6 @@ impl SpillSet {
         let p = part_of(hash, self.depth, self.nparts);
         self.put_part(p, rec, open_files, bytes, err)
     }
-
     pub fn flush(
         &mut self,
         open_files: &mut u32,
@@ -330,7 +292,6 @@ impl SpillSet {
         }
         SiftStatus::Ok
     }
-
     pub fn seal(
         &mut self,
         open_files: &mut u32,
@@ -343,12 +304,10 @@ impl SpillSet {
         }
         st
     }
-
     pub fn close_files(&mut self, open_files: &mut u32) {
         if self.per_part {
             for f in &mut self.files {
                 if !f.is_null() {
-                    // SAFETY: closes owned temporary `HostBufFile`.
                     unsafe { sift_host_buffile_close(*f) };
                     *f = ptr::null_mut();
                     *open_files = open_files.saturating_sub(1);
@@ -358,14 +317,12 @@ impl SpillSet {
         }
         self.stage.clear();
         if !self.file.is_null() {
-            // SAFETY: closes owned temporary `HostBufFile`.
             unsafe { sift_host_buffile_close(self.file) };
             self.file = ptr::null_mut();
             *open_files = open_files.saturating_sub(1);
         }
     }
 }
-
 #[derive(Debug)]
 pub struct SortRun {
     pub sort: *mut c_void,
@@ -373,8 +330,6 @@ pub struct SortRun {
     pub dist: bool,
     pub pending: bool,
 }
-
-/// Rust implementation of `struct SiftGroupSpill`.
 #[derive(Debug)]
 pub struct RsGroupSpill {
     pub shape: *const CSiftRadixShape,
@@ -388,7 +343,6 @@ pub struct RsGroupSpill {
     pub puts: u32,
     pub open_files: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct PutArg {
@@ -399,9 +353,7 @@ pub struct PutArg {
     pub err: *mut SiftErrBuf,
     pub status: SiftStatus,
 }
-
 pub unsafe extern "C" fn put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = &mut *arg.cast::<PutArg>();
         if a.status != SiftStatus::Ok {
@@ -416,8 +368,6 @@ pub unsafe extern "C" fn put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len
         };
     }
 }
-
-/// Pure buffer-size estimate (`sift_gspill_buffer_bytes`).
 pub extern "C" fn sift_gspill_buffer_bytes(budget: u64) -> u64 {
     let nparts = spill_partitions(budget);
     if nparts <= 32 {
@@ -426,11 +376,6 @@ pub extern "C" fn sift_gspill_buffer_bytes(budget: u64) -> u64 {
         u64::from(nparts) * u64::from(spill_stage_cap(budget, nparts)) + SPILL_FILE_BYTES
     }
 }
-
-/// Allocates a new `RsGroupSpill` handle (`sift_rs_gspill_new`).
-///
-/// # Safety
-/// `shape` and `cxt` must be valid pointers.
 pub unsafe fn gspill_new_inner(
     shape: *const CSiftRadixShape,
     cxt: *mut HostMemCtx,
@@ -455,51 +400,37 @@ pub unsafe fn gspill_new_inner(
     });
     Box::into_raw(sp).cast::<c_void>()
 }
-
-/// Stores the `SiftRsOwned` slot on `sp`.
-///
-/// # Safety
-/// `sp` must be a valid `RsGroupSpill` pointer.
 pub unsafe fn gspill_set_owned_inner(sp: *mut c_void, slot: *mut c_void) {
-    // SAFETY: `sp` is valid.
     unsafe { (*sp.cast::<RsGroupSpill>()).owned_slot = slot };
 }
-
 pub unsafe fn gspill_cxt_inner(sp: *const c_void) -> *mut HostMemCtx {
-    // SAFETY: `sp` is valid.
     unsafe { (*sp.cast::<RsGroupSpill>()).cxt }
 }
-
 pub unsafe fn gspill_owned_inner(sp: *const c_void) -> *mut c_void {
-    // SAFETY: `sp` is valid.
     unsafe { (*sp.cast::<RsGroupSpill>()).owned_slot }
 }
-
 pub unsafe fn gspill_drop_mem_inner(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was allocated via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RsGroupSpill>()) });
     }
 }
-
 pub unsafe fn gspill_close_inner(sp: *mut c_void) {
-    // SAFETY: `sp` is valid.
-    let s = unsafe { &mut *sp.cast::<RsGroupSpill>() };
-    if let Some(run) = s.run.take()
-        && !run.sort.is_null()
-    {
-        // SAFETY: `run.sort` is valid.
-        unsafe { sift_r3_bsort_end(run.sort.cast()) };
-    }
-    for sub in &mut s.open {
-        if let Some(ss) = sub.as_mut() {
-            ss.close_files(&mut s.open_files);
+    unsafe {
+        let s = &mut *sp.cast::<RsGroupSpill>();
+        if let Some(run) = s.run.take()
+            && !run.sort.is_null()
+        {
+            sift_r3_bsort_end(run.sort.cast());
         }
-        *sub = None;
+        for sub in &mut s.open {
+            if let Some(ss) = sub.as_mut() {
+                ss.close_files(&mut s.open_files);
+            }
+            *sub = None;
+        }
+        s.top.close_files(&mut s.open_files);
     }
-    s.top.close_files(&mut s.open_files);
 }
-
 unsafe fn flush_ht_into_spill(
     s: &mut RsGroupSpill,
     ht: *const CSiftSaltedHT,
@@ -514,82 +445,55 @@ unsafe fn flush_ht_into_spill(
         err,
         status: SiftStatus::Ok,
     };
-    // SAFETY: helper is `SIFT_HOST_TRY`-wrapped.
     st_try!(unsafe {
         sift_r3_rec_flush_ht(ht, s.shape, &mut s.rec, put_cb, (&raw mut pa).cast(), err)
     });
     pa.status
 }
-
-/// Flushes every group of `ht` into `sp` (`sift_rs_gspill_put_ht`).
-///
-/// # Safety
-/// `sp`, `ht`, and `err` must be valid pointers.
 pub unsafe fn gspill_put_ht_inner(
     sp: *mut c_void,
     ht: *const CSiftSaltedHT,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `sp` is valid.
-    let s = unsafe { &mut *sp.cast::<RsGroupSpill>() };
-    // SAFETY: `ht` and `err` are valid.
-    st_try!(unsafe { flush_ht_into_spill(s, ht, -1, err) });
-    s.puts += 1;
-    SiftStatus::Ok
+    unsafe {
+        let s = &mut *sp.cast::<RsGroupSpill>();
+        st_try!(flush_ht_into_spill(s, ht, -1, err));
+        s.puts += 1;
+        SiftStatus::Ok
+    }
 }
-
 pub unsafe fn gspill_put_bucket_ht_inner(
     sp: *mut c_void,
     bucket: u32,
     ht: *const CSiftSaltedHT,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `sp` is valid.
-    let s = unsafe { &mut *sp.cast::<RsGroupSpill>() };
-    let part = (bucket & (s.top.nparts - 1)) as usize;
-    // SAFETY: `ht` and `err` are valid.
-    st_try!(unsafe { flush_ht_into_spill(s, ht, part as i32, err) });
-    st_try!(
-        s.top
-            .stage_flush(part, &mut s.open_files, &mut s.bytes, err)
-    );
-    if !s.top.per_part {
-        s.top.stage[part] = Vec::new();
+    unsafe {
+        let s = &mut *sp.cast::<RsGroupSpill>();
+        let part = (bucket & (s.top.nparts - 1)) as usize;
+        st_try!(flush_ht_into_spill(s, ht, part as i32, err));
+        st_try!(
+            s.top
+                .stage_flush(part, &mut s.open_files, &mut s.bytes, err)
+        );
+        if !s.top.per_part {
+            s.top.stage[part] = Vec::new();
+        }
+        s.puts += 1;
+        SiftStatus::Ok
     }
-    s.puts += 1;
-    SiftStatus::Ok
 }
-
 pub unsafe fn gspill_flush_inner(sp: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `sp` is valid.
     let s = unsafe { &mut *sp.cast::<RsGroupSpill>() };
     s.top.flush(&mut s.open_files, &mut s.bytes, err)
 }
-
-/// Returns partition count (`sift_gspill_nparts`).
-///
-/// # Safety
-/// `sp` must be a valid `RsGroupSpill` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const c_void) -> u32 {
-    // SAFETY: `sp` is valid.
     unsafe { (*sp.cast::<RsGroupSpill>()).top.nparts }
 }
-
-/// Returns spilled bytes (`sift_gspill_bytes`).
-///
-/// # Safety
-/// `sp` must be a valid `RsGroupSpill` pointer.
 pub unsafe extern "C" fn sift_gspill_bytes(sp: *const c_void) -> u64 {
-    // SAFETY: `sp` is valid.
     unsafe { (*sp.cast::<RsGroupSpill>()).bytes }
 }
-
-/// Returns spill flush count (`sift_gspill_puts`).
-///
-/// # Safety
-/// `sp` must be a valid `RsGroupSpill` pointer.
 pub unsafe extern "C" fn sift_gspill_puts(sp: *const c_void) -> u32 {
-    // SAFETY: `sp` is valid.
     unsafe { (*sp.cast::<RsGroupSpill>()).puts }
 }

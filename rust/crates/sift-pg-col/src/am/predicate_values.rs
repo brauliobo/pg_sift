@@ -1,10 +1,5 @@
-use crate::am::relation_access::attribute_info;
-use crate::leaves::access;
-use crate::leaves::values;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
 use crate::am::index_options::{CSiftColRel, SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
+use crate::am::relation_access::attribute_info;
 use crate::am::relation_access::{
     sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc, sift_r3_raise_err_try,
 };
@@ -12,7 +7,9 @@ use crate::am::relation_schema::build_rel_with_inner;
 use crate::host::agg::{sift_rs_col_bpchar_pad_spaces, sift_rs_col_bpchar_trimmed_len};
 use crate::host::sys::sift_col_present_attrs;
 use crate::host::types::CScanKeyView;
-
+use crate::leaves::{access, values};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
@@ -20,9 +17,6 @@ use sift_abi::pg::{
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColValue, SiftColWTest};
-
-// ---- col_am_preds.rs + col_am_preds_core.rs host helpers ----
-
 pub unsafe fn sift_r3_pred_key_value_try(
     argtype: u32,
     typmod: i32,
@@ -30,7 +24,6 @@ pub unsafe fn sift_r3_pred_key_value_try(
     out_v: *mut SiftColValue,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(out_v, 0, 1);
         let v = &mut *out_v;
@@ -42,19 +35,17 @@ pub unsafe fn sift_r3_pred_key_value_try(
             FLOAT4OID => v.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32)),
             FLOAT8OID => v.v.f = f64::from_bits(d as u64),
             TEXTOID | VARCHAROID | BYTEAOID => {
-                let mut c_i1: i64 = 0;
-                let mut c_p0 = ptr::null_mut();
+                let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
                 crate::try_status!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err));
                 v.v.s = c_p0.cast();
                 v.len = c_i1 as u32;
             }
             BPCHAROID => {
-                let mut c_i1: i64 = 0;
-                let mut c_p0 = ptr::null_mut();
+                let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
                 crate::try_status!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err));
                 let mut s: *const c_char = c_p0.cast();
                 let mut len = sift_rs_col_bpchar_trimmed_len(s, c_i1 as c_int);
-                let mut mc_res: i64 = 0;
+                let mut mc_res = 0i64;
                 crate::try_status!(access::sift_cm_text_length(
                     s as *mut c_void,
                     len as i64,
@@ -71,10 +62,8 @@ pub unsafe fn sift_r3_pred_key_value_try(
                         &mut buf,
                         err,
                     ));
-
                     ptr::copy_nonoverlapping(s.cast::<u8>(), buf.cast::<u8>(), len as usize);
                     ptr::write_bytes(buf.cast::<u8>().add(len as usize), b' ', pad as usize);
-
                     s = buf.cast();
                     len += pad;
                 }
@@ -96,7 +85,6 @@ pub unsafe fn sift_r3_pred_key_value_try(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_r3_pred_numeric_fits_try(
     scale: c_int,
     val: usize,
@@ -111,7 +99,6 @@ pub unsafe fn sift_r3_pred_numeric_fits_try(
     }
     st
 }
-
 pub unsafe fn sift_r3_pred_numeric_key_try(
     scale: c_int,
     val: usize,
@@ -119,27 +106,26 @@ pub unsafe fn sift_r3_pred_numeric_key_try(
     out_key: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut key = 0i64;
-    if round == 0 && unsafe { crate::host::sys::sift_col_numeric_key_exact(scale, val, &mut key) } {
-        *out_key = key;
-        return SiftStatus::Ok;
-    }
-    let mut c_res: i64 = 0;
-    let st = unsafe {
-        values::sift_cm_types_numeric_key_slow(
+    unsafe {
+        let mut key = 0i64;
+        if round == 0 && crate::host::sys::sift_col_numeric_key_exact(scale, val, &mut key) {
+            *out_key = key;
+            return SiftStatus::Ok;
+        }
+        let mut c_res = 0i64;
+        let st = values::sift_cm_types_numeric_key_slow(
             val as u64,
             scale as i64,
             round as i64,
             &mut c_res,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        *out_key = c_res;
+        );
+        if st == SiftStatus::Ok {
+            *out_key = c_res;
+        }
+        st
     }
-    st
 }
-
 pub unsafe fn sift_r3_pred_shape_test_try(
     def: *const SiftColDef,
     coltype: u32,
@@ -148,7 +134,6 @@ pub unsafe fn sift_r3_pred_shape_test_try(
     out_test: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut buf = ptr::null_mut();
         crate::try_status!(sift_cpg_palloc(
@@ -177,25 +162,22 @@ pub unsafe fn sift_r3_pred_shape_test_try(
         st
     }
 }
-
 pub unsafe fn sift_r3_pred_text_datum_bytes_try(
     d: usize,
     out_ptr: *mut *const c_char,
     out_len: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c_i1: i64 = 0;
-    let mut c_p0 = ptr::null_mut();
-    let st = unsafe { access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
+    unsafe {
+        let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
+        let st = access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err);
+        if st == SiftStatus::Ok {
             *out_ptr = c_p0.cast();
             *out_len = c_i1 as c_int;
         }
+        st
     }
-    st
 }
-
 pub unsafe fn sift_r3_pred_or_consts_try(
     q: *const c_void,
     opno: *mut u32,
@@ -204,12 +186,9 @@ pub unsafe fn sift_r3_pred_or_consts_try(
     out_var: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c_b0: bool = false;
-        let mut c_p2 = ptr::null_mut();
-        let mut c_u0: u64 = 0;
-        let mut c_u1: u64 = 0;
+        let (mut c_p2, mut c_u0, mut c_u1) = (ptr::null_mut(), 0u64, 0u64);
         crate::try_status!(access::sift_cm_or_constant(
             q as *mut c_void,
             &mut c_p2,
@@ -222,10 +201,8 @@ pub unsafe fn sift_r3_pred_or_consts_try(
             *out_var = ptr::null();
             return SiftStatus::Ok;
         }
-
         *opno = c_u0 as u32;
         *out_var = c_p2;
-
         if c_b0 {
             let mut p = ptr::null_mut();
             crate::try_status!(sift_cpg_palloc(
@@ -235,17 +212,12 @@ pub unsafe fn sift_r3_pred_or_consts_try(
                 &mut p,
                 err,
             ));
-
             *p.cast::<usize>() = c_u1 as usize;
             *vals = p.cast();
             *nvals = 1;
-
             return SiftStatus::Ok;
         }
-        let mut elemtype = 0u32;
-        let mut el = ptr::null_mut();
-        let mut nl = ptr::null_mut();
-        let mut n = 0;
+        let (mut elemtype, mut el, mut nl, mut n) = (0u32, ptr::null_mut(), ptr::null_mut(), 0);
         crate::try_status!(sift_r3_pred_deconstruct_array_try(
             c_u1 as usize,
             &mut elemtype,
@@ -261,14 +233,11 @@ pub unsafe fn sift_r3_pred_or_consts_try(
                 out_n += 1;
             }
         }
-
         *vals = el;
         *nvals = out_n as c_int;
-
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_r3_pred_key_leaf_try(
     func: unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int,
     arg: *const c_void,
@@ -278,9 +247,9 @@ pub unsafe fn sift_r3_pred_key_leaf_try(
     out_leaf: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c_res: i64 = 0;
-    let st = unsafe {
-        access::sift_cm_compare_key(
+    unsafe {
+        let mut c_res = 0i64;
+        let st = access::sift_cm_compare_key(
             func as *mut c_void,
             arg as *mut c_void,
             attno as i64,
@@ -288,21 +257,17 @@ pub unsafe fn sift_r3_pred_key_leaf_try(
             len as i64,
             &mut c_res,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out_leaf = c_res as c_int };
+        );
+        if st == SiftStatus::Ok {
+            *out_leaf = c_res as c_int;
+        }
+        st
     }
-    st
 }
-
-// ---- col_am_rel.rs host helpers (including build_rel_with_rs) ----
-
 pub unsafe fn sift_r3_rel_desc_attname(desc: *mut c_void, attno: c_int) -> *const c_char {
     let aq = unsafe { attribute_info(desc, attno as i16) };
     aq.name
 }
-
 pub unsafe fn sift_r3_rel_present_layouts_try(index: *mut HostRel, layouts_out: *mut u32) {
     unsafe {
         *layouts_out = sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE);
@@ -310,7 +275,6 @@ pub unsafe fn sift_r3_rel_present_layouts_try(index: *mut HostRel, layouts_out: 
         *layouts_out.add(2) = sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL);
     }
 }
-
 pub(super) unsafe fn alloc_arr<T>(
     cx: *mut c_void,
     count: usize,
@@ -325,19 +289,19 @@ pub(super) unsafe fn alloc_arr<T>(
         Ok(p.cast())
     }
 }
-
 pub unsafe fn build_rel_with_rs(
     index: *mut HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
     present: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSiftColRel, SiftStatus> {
-    let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
-    let res = unsafe { build_rel_with_inner(index, mcxt, present, err) };
-    unsafe { sift_cpg_mcxt_switch(old) };
-    res
+    unsafe {
+        let old = sift_cpg_mcxt_switch(mcxt);
+        let res = build_rel_with_inner(index, mcxt, present, err);
+        sift_cpg_mcxt_switch(old);
+        res
+    }
 }
-
 unsafe extern "C" {
     pub fn sift_r3_pred_coll_deterministic_try(
         collid: u32,
@@ -352,7 +316,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe extern "C" {
     pub fn sift_r3_pred_date_midnight_try(
         totype: u32,
@@ -361,7 +324,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe extern "C" {
     pub fn sift_r3_pred_ts_to_tz_try(
         d: usize,
@@ -370,7 +332,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe extern "C" {
     pub fn sift_r3_pred_tz_to_date_try(
         d: usize,

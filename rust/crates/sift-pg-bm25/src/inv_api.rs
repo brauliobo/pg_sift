@@ -1,12 +1,3 @@
-//! Direct C-ABI entrypoints for `SiftInvBuf` (replaces `src/bm25/bridge/inv.c`).
-
-use crate::query_api::checked_call;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
-
 #[cfg(feature = "host-pg")]
 use crate::host::pg_pfree;
 use crate::host::{
@@ -27,6 +18,7 @@ use crate::inv_driver::{
     sift_rs_ib_after, sift_rs_ib_attrs, sift_rs_ib_lifecycle, sift_rs_ib_write_fits,
 };
 use crate::query_api::check_r3;
+use crate::query_api::checked_call;
 use crate::runs::entry::run_new;
 #[cfg(feature = "host-pg")]
 use crate::runs::entry::run_new_home;
@@ -41,12 +33,13 @@ use crate::writer::{
     sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish, sift_segw_track,
 };
 use crate::{SiftSegEntry, SiftTermFreq};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
 const POOL_MAX_BLOCKS: u32 = 60_000;
 #[cfg(not(feature = "host-embed"))]
 const ALLOCSET_SMALL_MAXSIZE: usize = 8 * 1024;
-
-/// Opaque `SiftInvBuf` allocated in parent `MemoryContext`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftInvBuf {
@@ -57,39 +50,30 @@ pub struct CSiftInvBuf {
     pub bt: *mut CBatch,
     pub io: *mut CRunIO,
 }
-
-use crate::dispatch::io::pg_attr_src_try;
-use crate::dispatch::io::pg_blob_max;
-use crate::dispatch::io::pg_dict_max;
-use crate::dispatch::io::pg_inv_pool_max;
-use crate::dispatch::io::pg_inv_run_docs_limit;
-use crate::dispatch::io::pg_seg_postings_knob;
+use crate::dispatch::io::{
+    pg_attr_src_try, pg_blob_max, pg_dict_max, pg_inv_pool_max, pg_inv_run_docs_limit,
+    pg_seg_postings_knob,
+};
 use crate::dispatch::pg_inv_check_reserve;
 #[cfg(feature = "host-pg")]
 use crate::dispatch::rs_drop_handle_now;
 use crate::dispatch::rs_register_drop_handle;
-
 #[inline]
 fn tid_to_key(tid: *const CItemPointerData) -> u64 {
-    // SAFETY: `tid` is a valid PG `ItemPointerData`.
     unsafe {
         let t = &*tid;
         let blk = t.block();
         (u64::from(blk) << 16) | u64::from(t.ip_posid)
     }
 }
-
 #[inline]
 fn seg_postings_for(budget: usize) -> u64 {
     let knob = pg_seg_postings_knob();
     sift_pg_core::sys::shm::bm25_runs::sift_rs_seg_postings(budget, knob)
 }
-
 unsafe extern "C" fn ib_drop_void(p: *mut c_void) {
-    // SAFETY: `p` was created by `sift_rs_ib_new`.
     unsafe { sift_rs_ib_drop(p.cast::<RsInvBuf>()) };
 }
-
 unsafe extern "C" fn inv_check_reserve_cb(
     ctx: *mut c_void,
     build_limit: usize,
@@ -98,10 +82,8 @@ unsafe extern "C" fn inv_check_reserve_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    // SAFETY: delegates to host PG reserve check (no-op on embedded hosts).
     unsafe { pg_inv_check_reserve((*b).parent, build_limit, bytes, rs_live, eb) }
 }
-
 unsafe extern "C" fn inv_segw_add_docs_cb(
     ctx: *mut c_void,
     keys: *const u64,
@@ -113,10 +95,8 @@ unsafe extern "C" fn inv_segw_add_docs_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    // SAFETY: direct Rust-to-Rust call into segment writer.
     unsafe { sift_rs_r3_segw_add_docs_attrs((*b).sw, keys, dl, fdl, attrs, nulls, n, eb) }
 }
-
 unsafe extern "C" fn inv_segw_begin_term_cb(
     ctx: *mut c_void,
     term: *const c_char,
@@ -126,7 +106,6 @@ unsafe extern "C" fn inv_segw_begin_term_cb(
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
     let mut pw = ptr::null_mut();
-    // SAFETY: direct Rust-to-Rust call into segment writer.
     unsafe {
         crate::try_status!(sift_rs_r3_segw_begin_term(
             (*b).sw,
@@ -141,7 +120,6 @@ unsafe extern "C" fn inv_segw_begin_term_cb(
     }
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn inv_segw_put_postings_cb(
     ctx: *mut c_void,
     keys: *const u64,
@@ -154,9 +132,8 @@ unsafe extern "C" fn inv_segw_put_postings_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    let mut off: usize = 0;
+    let mut off = 0usize;
     for i in 0..(n.max(0) as usize) {
-        // SAFETY: direct Rust-to-Rust call into `batch_put`.
         crate::try_status!(unsafe {
             let rec = if pos.is_null() {
                 ptr::null()
@@ -174,16 +151,13 @@ unsafe extern "C" fn inv_segw_put_postings_cb(
     }
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn inv_segw_end_term_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    // SAFETY: flushes batch and ends term directly in Rust.
     unsafe {
         crate::try_status!(sift_rs_r3_batch_flush((*b).bt, eb));
         sift_rs_r3_segw_end_term((*b).sw, eb)
     }
 }
-
 unsafe extern "C" fn inv_run_sample_cb(
     ctx: *mut c_void,
     term: *const c_char,
@@ -191,10 +165,8 @@ unsafe extern "C" fn inv_run_sample_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    // SAFETY: direct Rust-to-Rust call into `run_sample`.
     unsafe { sift_rs_r3_run_sample((*b).io, term.cast::<u8>(), len, eb) }
 }
-
 unsafe extern "C" fn inv_run_put_cb(
     ctx: *mut c_void,
     data: *const u8,
@@ -202,13 +174,11 @@ unsafe extern "C" fn inv_run_put_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    // SAFETY: direct Rust-to-Rust call into `io_put_rs`.
     match unsafe { io_put_rs(&mut *(*b).io, data, len.max(0) as usize, eb) } {
         Ok(()) => SiftStatus::Ok,
         Err(st) => st,
     }
 }
-
 static INV_HOST_OPS: SiftInvHostOps = SiftInvHostOps {
     check_reserve: Some(inv_check_reserve_cb),
     check_interrupts: Some(pg_check_interrupts),
@@ -219,27 +189,19 @@ static INV_HOST_OPS: SiftInvHostOps = SiftInvHostOps {
     run_sample: Some(inv_run_sample_cb),
     run_put: Some(inv_run_put_cb),
 };
-
 #[inline]
 fn pool_max() -> u32 {
     let k = pg_inv_pool_max();
     if k > 0 { k } else { POOL_MAX_BLOCKS }
 }
-
-/// Creates a `SiftInvBuf` in `mcxt` (`sift_inv_create`).
-///
-/// # Safety
-/// `mcxt` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_create(
     budget: usize,
     mcxt: *mut HostMemCtx,
     positions: bool,
 ) -> *mut CSiftInvBuf {
-    // SAFETY: allocates zeroed `CSiftInvBuf` in `mcxt`.
-    let b = unsafe { host_alloc_zero_checked::<CSiftInvBuf>(mcxt) };
-    // SAFETY: initializes `b` and registers drop callback on `mcxt`.
     unsafe {
+        let b = host_alloc_zero_checked::<CSiftInvBuf>(mcxt);
         (*b).parent = mcxt;
         (*b).rs = sift_rs_ib_new(
             budget,
@@ -249,92 +211,44 @@ pub unsafe extern "C" fn sift_inv_create(
             pool_max(),
         );
         (*b).drop_handle = rs_register_drop_handle(mcxt, (*b).rs.cast(), ib_drop_void);
+        b
     }
-    b
 }
-
-/// Frees `b` immediately (`sift_inv_free`).
-///
-/// # Safety
-/// `b` must be valid and not reused after this call.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_free(b: *mut CSiftInvBuf) {
-    // SAFETY: drops Rust buffer and frees `b`.
     unsafe {
         rs_drop_handle_now((*b).drop_handle);
         (*b).rs = ptr::null_mut();
         pg_pfree(b);
     }
 }
-
-/// Switches `b` to Format 2.1 sizing (`sift_inv_f21`).
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
-    // SAFETY: delegates to Rust inv driver.
     unsafe {
         let budget = sift_rs_ib_stat((*b).rs, 2);
         sift_rs_ib_f21((*b).rs, f21, seg_postings_for(budget), pg_blob_max(f21));
     }
 }
-
-/// Sets per-document field count on `b` (`sift_inv_fields`).
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
-    // SAFETY: delegates to Rust inv driver.
     unsafe { crate::query_api::checked_result(|| sift_rs_ib_fields((*b).rs, nfields)) };
 }
-
-/// Sets captured INCLUDE attribute layout on `b` (`sift_inv_attrs`).
-///
-/// # Safety
-/// `b` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_attrs(b: *mut CSiftInvBuf, layout: u16) {
-    // SAFETY: delegates to Rust inv driver.
     unsafe { crate::query_api::checked_result(|| sift_rs_ib_attrs((*b).rs, layout)) };
 }
-
-/// Parks `b` (`sift_inv_park`).
-///
-/// # Safety
-/// `b` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_park(b: *mut CSiftInvBuf) {
-    // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_lifecycle((*b).rs, 0, 0, 0) };
 }
-
-/// Unparks `b` (`sift_inv_unpark`).
-///
-/// # Safety
-/// `b` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_unpark(b: *mut CSiftInvBuf) {
-    // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_lifecycle((*b).rs, 1, 0, 0) };
 }
-
-/// Sets build memory limit on `b` (`sift_inv_set_build_limit`).
-///
-/// # Safety
-/// `b` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_set_build_limit(b: *mut CSiftInvBuf, bytes: usize, fill: usize) {
-    // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_lifecycle((*b).rs, 2, bytes, fill) };
 }
-
-/// Returns whether `b` is full (`sift_inv_full`).
-///
-/// # Safety
-/// `b` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
-    // SAFETY: `b` is valid.
     unsafe {
         let f21 = sift_rs_ib_stat((*b).rs, 6) != 0;
         sift_rs_ib_full(
@@ -345,85 +259,36 @@ pub unsafe extern "C" fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
         )
     }
 }
-
-/// Returns whether a document with `(nterms, textlen)` fits `b` (`sift_inv_fits`).
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_inv_fits(b: *const CSiftInvBuf, nterms: c_int, textlen: usize) -> bool {
-    // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_fits((*b).rs, nterms, textlen, pool_max()) }
 }
-
-/// Returns small-doc threshold of `b` (`sift_inv_small_doc`).
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_inv_small_doc(b: *const CSiftInvBuf) -> usize {
-    // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_stat((*b).rs, 0) }
 }
-
-/// Returns whether `tid` sorts after the last buffered doc in `b` (`sift_inv_after`).
-///
-/// # Safety
-/// `b` and `tid` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_after(b: *const CSiftInvBuf, tid: *const CItemPointerData) -> bool {
-    // SAFETY: `b` and `tid` are valid.
     unsafe { sift_rs_ib_after((*b).rs, tid_to_key(tid)) }
 }
-
-/// Returns whether `b` holds zero documents (`sift_inv_empty`).
-///
-/// # Safety
-/// `b` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_empty(b: *const CSiftInvBuf) -> bool {
-    // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_stat((*b).rs, 7) != 0 }
 }
-
-/// Returns live memory bytes held by `b` (`sift_inv_mem_bytes`).
-///
-/// # Safety
-/// `b` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_mem_bytes(b: *const CSiftInvBuf) -> usize {
-    // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_stat((*b).rs, 8) }
 }
-
-/// Returns whether writing `b` directly fits `available` bytes (`sift_inv_write_fits`).
-///
-/// # Safety
-/// `b` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_write_fits(b: *const CSiftInvBuf, available: usize) -> bool {
-    // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_write_fits((*b).rs, available) }
 }
-
-/// Returns minimum build space for `(fields, attrs)` (`sift_inv_build_space`).
 #[cfg(not(feature = "host-embed"))]
 pub(crate) fn sift_inv_build_space(fields: c_int, attrs: u16) -> usize {
     sift_rs_inv_build_space(fields, c_int::from(attrs & 0xff))
 }
-
-/// Returns spill space needed by `b` (`sift_inv_spill_space`).
-///
-/// # Safety
-/// `b` must be valid.
 #[cfg(not(feature = "host-embed"))]
 pub(crate) unsafe fn sift_inv_spill_space(b: *const CSiftInvBuf) -> usize {
-    // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_stat((*b).rs, 1) }
 }
-
-/// Checks if `terms[..nterms]` can be admitted into `b` within `available` bytes (`sift_inv_admit`).
-///
-/// # Safety
-/// `b` and `terms` must be valid.
 #[cfg(not(feature = "host-embed"))]
 pub(crate) unsafe fn sift_inv_admit(
     b: *const CSiftInvBuf,
@@ -431,7 +296,6 @@ pub(crate) unsafe fn sift_inv_admit(
     nterms: c_int,
     available: usize,
 ) -> bool {
-    // SAFETY: `b` and `terms` are valid.
     unsafe {
         sift_rs_ib_admit(
             (*b).rs,
@@ -443,7 +307,6 @@ pub(crate) unsafe fn sift_inv_admit(
         )
     }
 }
-
 unsafe fn inv_add_common(
     b: *mut CSiftInvBuf,
     tid: *const CItemPointerData,
@@ -456,7 +319,6 @@ unsafe fn inv_add_common(
 ) -> bool {
     let mut full = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust inv driver.
     let st = unsafe {
         let f21 = sift_rs_ib_stat((*b).rs, 6) != 0;
         crate::guard::run_ffi(&mut eb, || {
@@ -481,11 +343,6 @@ unsafe fn inv_add_common(
     check_r3(st, &eb);
     full
 }
-
-/// Adds a document with captured INCLUDE attributes to `b` (`sift_inv_add_attrs`).
-///
-/// # Safety
-/// `b`, `tid`, `terms`, and `attrs` (when layout != 0) must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_add_attrs(
     b: *mut CSiftInvBuf,
@@ -496,14 +353,8 @@ pub(crate) unsafe fn sift_inv_add_attrs(
     attrs: *const i64,
     nulls: u8,
 ) -> bool {
-    // SAFETY: delegates to `inv_add_common`.
     unsafe { inv_add_common(b, tid, terms, nterms, dl, attrs, nulls, false) }
 }
-
-/// Adds a document without attributes to `b` (`sift_inv_add`).
-///
-/// # Safety
-/// `b`, `tid`, and `terms` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_add(
     b: *mut CSiftInvBuf,
@@ -512,10 +363,8 @@ pub unsafe extern "C" fn sift_inv_add(
     nterms: c_int,
     dl: u32,
 ) -> bool {
-    // SAFETY: delegates to `inv_add_common`.
     unsafe { inv_add_common(b, tid, terms, nterms, dl, ptr::null(), 0, true) }
 }
-
 unsafe fn inv_write_tracked_inner(
     b: *mut CSiftInvBuf,
     wt: *mut HostWriteTarget,
@@ -526,7 +375,6 @@ unsafe fn inv_write_tracked_inner(
     arg: *mut c_void,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cxt = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
@@ -598,18 +446,11 @@ unsafe fn inv_write_tracked_inner(
                 }
             }
         };
-
         pg_mcxt_switch(old);
         pg_mcxt_delete(cxt);
-
         res
     }
 }
-
-/// Writes buffered inverted data directly to a segment with progress tracking (`sift_inv_write_tracked`).
-///
-/// # Safety
-/// `b`, `wt`, `ref_p`, and `entry` must be valid.
 pub(crate) unsafe fn sift_inv_write_tracked(
     b: *mut CSiftInvBuf,
     wt: *mut HostWriteTarget,
@@ -619,18 +460,12 @@ pub(crate) unsafe fn sift_inv_write_tracked(
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let st = inv_write_tracked_inner(b, wt, seg_gen, ref_p, entry, progress, arg, &mut eb);
         check_r3(st, &eb);
     }
 }
-
-/// Writes buffered inverted data directly to a segment (`sift_inv_write`).
-///
-/// # Safety
-/// `b`, `wt`, `ref_p`, and `entry` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_write(
     b: *mut CSiftInvBuf,
@@ -639,16 +474,13 @@ pub unsafe extern "C" fn sift_inv_write(
     ref_p: *const CSiftScoreRef,
     entry: *mut SiftSegEntry,
 ) {
-    // SAFETY: delegates to `sift_inv_write_tracked`.
     unsafe { sift_inv_write_tracked(b, wt, seg_gen, ref_p, entry, None, ptr::null_mut()) };
 }
-
 unsafe fn spill_to_inner(
     b: *mut CSiftInvBuf,
     run: *mut CSiftRun,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cx = ptr::null_mut();
         let st = pg_mcxt_create((*b).parent, c"sift inv spill".as_ptr(), false, &mut cx, eb);
@@ -690,45 +522,33 @@ unsafe fn spill_to_inner(
                 }
             }
         };
-
         pg_mcxt_switch(old);
         pg_mcxt_delete(cx);
-
         res
     }
 }
-
-/// Spills `b` to a new sorted run (`sift_inv_spill`).
-///
-/// # Safety
-/// `b` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
-    // SAFETY: allocates run header and spills into it.
-    let run = unsafe {
-        let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
-        run_new((*b).parent, ptr::null_mut(), ptr::null_mut(), 0, 0, nf)
-    };
-    // SAFETY: delegates to zero-Drop-on-exit helper.
-    unsafe { checked_call(|eb| spill_to_inner(b, run, eb)) };
-    run
+    unsafe {
+        let run = {
+            let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
+            run_new((*b).parent, ptr::null_mut(), ptr::null_mut(), 0, 0, nf)
+        };
+        checked_call(|eb| spill_to_inner(b, run, eb));
+        run
+    }
 }
-
-/// Spills `b` to a new sorted run in `home` (`sift_inv_spill_fileset`).
-///
-/// # Safety
-/// `b` and `home` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_spill_fileset(
     b: *mut CSiftInvBuf,
     home: *mut c_void,
 ) -> *mut CSiftRun {
-    // SAFETY: allocates run header in `home` and spills into it.
-    let run = unsafe {
-        let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
-        run_new_home((*b).parent, home.cast(), nf)
-    };
-    // SAFETY: delegates to zero-Drop-on-exit helper.
-    unsafe { checked_call(|eb| spill_to_inner(b, run, eb)) };
-    run
+    unsafe {
+        let run = {
+            let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
+            run_new_home((*b).parent, home.cast(), nf)
+        };
+        checked_call(|eb| spill_to_inner(b, run, eb));
+        run
+    }
 }

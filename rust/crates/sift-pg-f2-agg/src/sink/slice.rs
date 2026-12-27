@@ -1,38 +1,27 @@
-//! C-ABI FFI cutover for `src/col/f2/sink/ext_slice.c` + shared `SiftF2Pull` ABI helpers
-//! (`src/col/f2/ffi.h`, `ext.h`).
-
+use crate::common::host_alloc_in;
+use crate::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::HostMemCtx;
 use sift_f2_agg::scan::{
     SIFT_COLTAG_ARRAY, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
     fill_jtype_slice, jtype_name, pull_holds_payload, pull_vec_cell_size,
 };
-use sift_vec::{VEC_PAD, VEC_WORDS};
-
-use crate::common::host_alloc_in;
-use crate::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 use sift_pg_agg_exec::f2_bridge_stream::{sift_f2_pull_nan_reset, sift_f2_pull_put_nan};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_pg_agg_exec::{
     CSiftGranuleDict, CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_BOOL, SVEC_F64, SVEC_I32,
     SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
-
 pub use sift_pg_f2_storage::consts::SIFT_F2_PULL_MAX_CHILD;
+use sift_vec::{VEC_PAD, VEC_WORDS};
 pub const SIFT_F2_PULL_SIZE: usize = 6048;
 pub const SIFT_GRAN_VEC_CURSOR_SIZE: usize = 272;
 pub use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 pub(crate) use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
+pub use sift_pg_f2_storage::consts::{SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
 pub use sift_pg_f2_storage::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
-
-pub use sift_pg_f2_storage::consts::SIFT_MASK_BITS;
-
-pub use sift_pg_f2_storage::consts::SIFT_MASK_ALL_ONE;
-
-// Exact measured byte offsets in `struct SiftF2Pull` (`ext_int.h`, verified by StaticAssertDecl).
 pub const OFF_INDEX: usize = 0;
 pub const OFF_HOST: usize = 8;
 pub const OFF_TBL: usize = 16;
@@ -96,8 +85,6 @@ pub const OFF_OUT: usize = 5952;
 pub const OFF_SLICE_OFF: usize = 6024;
 pub const OFF_XTAG: usize = 6032;
 pub const OFF_CHUNKS: usize = 6040;
-
-// Offsets inside `SiftF2PullStats` (224 bytes).
 pub const STAT_PARTITIONS_SKIPPED: usize = 0;
 pub const STAT_PARTS_SKIPPED: usize = 8;
 pub const STAT_ELEM_SKIPPED: usize = 128;
@@ -112,11 +99,9 @@ pub const STAT_CHILD_STR_GRANULES: usize = 192;
 pub const STAT_DIRTY_ROWS: usize = 200;
 pub const STAT_AIO_BATCHES: usize = 208;
 pub const STAT_AIO_BLOCKS: usize = 216;
-
 use crate::common::err_failed;
 use sift_abi::SiftErrBuf;
 pub use sift_abi::ffi::CSiftArrayLayout;
-
 /// C-ABI mirror of `PullGroup` (`ext_int.h`, 520 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -133,13 +118,8 @@ pub struct CPullGroup {
     pub nruns: c_int,
     pub every_elem: bool,
 }
-
-pub use sift_pg_f2_storage::host::CSiftF2PullGroup;
-
+pub use sift_pg_f2_storage::host::{CSiftF2ElemStream, CSiftF2PullGroup};
 pub use sift_pg_f2_storage::storage::part::pull_prune::abi::CSiftF2PullSpec;
-
-pub use sift_pg_f2_storage::host::CSiftF2ElemStream;
-
 /// C-ABI mirror of `SiftF2PullHost` (`ext_int.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -150,7 +130,6 @@ pub struct CSiftF2PullHost {
     pub end: Option<unsafe extern "C" fn(*mut c_void)>,
     pub visible: bool,
 }
-
 /// C-ABI mirror of `SiftColDeltaPatch` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -159,15 +138,12 @@ pub union CDPatchVal {
     pub f: f64,
     pub s: *const c_char,
 }
-
 impl core::fmt::Debug for CDPatchVal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CDPatchVal").finish_non_exhaustive()
     }
 }
-
 pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
-
 const _: () = {
     assert!(size_of::<CSiftArrayLayout>() == 32);
     assert!(size_of::<CPullGroup>() == 520);
@@ -178,49 +154,36 @@ const _: () = {
     assert!(size_of::<CSiftColDeltaPatch>() == 16);
     assert!(size_of::<CSiftF2ExtBatch>() == 72);
 };
-
 #[inline]
 pub(crate) unsafe fn pull_field<T: Copy>(p: *const c_void, off: usize) -> T {
-    // SAFETY: caller ensures `p` points to a valid `SiftF2Pull` and `off` matches C layout.
     unsafe { ptr::read(p.byte_add(off).cast::<T>()) }
 }
-
 #[inline]
 pub(crate) unsafe fn pull_field_mut<T>(p: *mut c_void, off: usize) -> *mut T {
-    // SAFETY: caller ensures `p` points to a valid `SiftF2Pull` and `off` matches C layout.
     unsafe { p.byte_add(off).cast::<T>() }
 }
-
 #[inline]
 pub(crate) unsafe fn pull_spec<'a>(p: *const c_void) -> &'a CSiftF2PullSpec {
-    // SAFETY: `p` is a valid `SiftF2Pull` outliving `'a`; `spec` sits at `OFF_SPEC`.
     unsafe { &*p.byte_add(OFF_SPEC).cast::<CSiftF2PullSpec>() }
 }
-
 #[inline]
 pub(crate) unsafe fn pull_spec_mut_ptr(p: *mut c_void) -> *mut CSiftF2PullSpec {
-    // SAFETY: `p` is a valid `SiftF2Pull`; `spec` sits at `OFF_SPEC`.
     unsafe { p.byte_add(OFF_SPEC).cast::<CSiftF2PullSpec>() }
 }
-
 #[inline]
 pub(crate) unsafe fn pull_stat_add(p: *mut c_void, stat_off: usize, delta: i64) {
-    // SAFETY: `OFF_STATS + stat_off` is an `int64` field in `SiftF2PullStats`.
     unsafe {
         let slot = pull_field_mut::<i64>(p, OFF_STATS + stat_off);
         *slot += delta;
     }
 }
-
 pub(crate) const fn vec_cell_size(t: u32) -> usize {
     pull_vec_cell_size(t)
 }
-
 #[inline]
 pub(crate) fn make_strview(ptr_bytes: *const c_char, len: u32) -> CSiftStrView {
     sift_pg_f2_scope::shared::make_str_view(ptr_bytes.cast(), len)
 }
-
 #[inline]
 fn bool_text(b: i64) -> CSiftStrView {
     if b != 0 {
@@ -229,103 +192,86 @@ fn bool_text(b: i64) -> CSiftStrView {
         make_strview(c"false".as_ptr(), 5)
     }
 }
-
-use crate::leaf::pg::sift_f2as_pg_gran_exc_payload;
-use crate::leaf::pg::sift_f2as_pg_gran_read;
-use crate::leaf::pg::sift_f2as_pg_vec_cursor_decode;
-use crate::leaf::pg::sift_f2as_pg_vec_cursor_key_present;
-use crate::leaf::pg::sift_f2as_pg_vec_cursor_open;
+use crate::leaf::pg::{
+    sift_f2as_pg_gran_exc_payload, sift_f2as_pg_gran_read, sift_f2as_pg_vec_cursor_decode,
+    sift_f2as_pg_vec_cursor_key_present, sift_f2as_pg_vec_cursor_open,
+};
 use crate::sink::core::pull_unholdable_impl;
 use crate::sink::patch::{pull_patch_col, pull_patch_mask, rowbuf_key_present, rowbuf_payload};
 use sift_pg_f2_storage::storage::abi::structs::CSiftRowBuf;
-
 const OFF_CUR_DICT_GCX_GEN: usize = 160;
-
 #[inline]
 unsafe fn rowbuf_cell_direct(rb: *const CSiftRowBuf, c: c_int, r: u32) -> CSiftCell {
-    let b = unsafe { &*rb };
-    let cu = c as usize;
-    let ru = r as usize;
-    let isnull = unsafe { *(*b.isnull.add(cu)).add(ru) };
-    let tag = if !b.tag.is_null() && !unsafe { (*b.tag.add(cu)).is_null() } {
-        unsafe { *(*b.tag.add(cu)).add(ru) }
-    } else {
-        0
-    };
-    let mut out = CSiftCell {
-        isnull,
-        tag,
-        i: 0,
-        f: 0.0,
-        s: ptr::null(),
-        slen: 0,
-        xp: ptr::null(),
-        xplen: 0,
-    };
-    if !isnull {
-        let kind = unsafe { *b.kinds.add(cu) as u32 };
-        if kind == SIFT_CELL_INT {
-            out.i = unsafe { *(*b.i.add(cu)).add(ru) };
-        } else if kind == SIFT_CELL_F8 {
-            out.f = unsafe { *(*b.f.add(cu)).add(ru) };
+    unsafe {
+        let b = &*rb;
+        let (cu, ru) = (c as usize, r as usize);
+        let isnull = *(*b.isnull.add(cu)).add(ru);
+        let tag = if !b.tag.is_null() && !((*b.tag.add(cu)).is_null()) {
+            *(*b.tag.add(cu)).add(ru)
         } else {
-            out.s = unsafe { *(*b.s.add(cu)).add(ru) };
-            out.slen = unsafe { *(*b.slen.add(cu)).add(ru) };
+            0
+        };
+        let mut out = CSiftCell {
+            isnull,
+            tag,
+            i: 0,
+            f: 0.0,
+            s: ptr::null(),
+            slen: 0,
+            xp: ptr::null(),
+            xplen: 0,
+        };
+        if !isnull {
+            let kind = *b.kinds.add(cu) as u32;
+            if kind == SIFT_CELL_INT {
+                out.i = *(*b.i.add(cu)).add(ru);
+            } else if kind == SIFT_CELL_F8 {
+                out.f = *(*b.f.add(cu)).add(ru);
+            } else {
+                out.s = *(*b.s.add(cu)).add(ru);
+                out.slen = *(*b.slen.add(cu)).add(ru);
+            }
         }
+        out
     }
-    out
 }
-
-/// Direct export of `sift_f2_pull_jtype_view` (`ext_table.c`).
-///
-/// # Safety
-/// `ok` must be a valid writable pointer.
 pub unsafe extern "C" fn sift_f2_pull_jtype_view(
     tag: u8,
     isnull: bool,
     jbase: u8,
     ok: *mut bool,
 ) -> CSiftStrView {
-    if let Some(name) = jtype_name(tag, isnull, jbase, SIFT_COLTAG_NUMBER, SIFT_COLTAG_BOOLEAN) {
-        // SAFETY: caller guarantees `ok` is writable when non-null.
-        unsafe { sift_pg_base::guard::write_opt(ok, true) };
-        make_strview(name.as_ptr().cast::<c_char>(), name.len() as u32)
-    } else {
-        // SAFETY: caller guarantees `ok` is writable when non-null.
-        unsafe { sift_pg_base::guard::write_opt(ok, false) };
-        CSiftStrView {
-            len: 0,
-            prefix: [0; 4],
-            u: CSiftStrViewTail { offset: 0 },
+    unsafe {
+        if let Some(name) = jtype_name(tag, isnull, jbase, SIFT_COLTAG_NUMBER, SIFT_COLTAG_BOOLEAN)
+        {
+            sift_pg_base::guard::write_opt(ok, true);
+            make_strview(name.as_ptr().cast::<c_char>(), name.len() as u32)
+        } else {
+            sift_pg_base::guard::write_opt(ok, false);
+            CSiftStrView {
+                len: 0,
+                prefix: [0; 4],
+                u: CSiftStrViewTail { offset: 0 },
+            }
         }
     }
 }
-
-/// Direct export of `sift_f2_pull_jtype_raw` (`ext_table.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub unsafe fn sift_f2_pull_jtype_raw(p: *const c_void, leaf: c_int) -> u32 {
-    if p.is_null() || leaf < 0 {
-        return SVEC_STRVIEW;
-    }
-    // SAFETY: reads `p->kinds[leaf]`.
-    let kinds = unsafe { pull_field::<*const u32>(p, OFF_KINDS) };
-    // SAFETY: `leaf` indexes `kinds`.
-    let k = unsafe { *kinds.add(leaf as usize) };
-    if k == SIFT_CELL_F8 {
-        SVEC_F64
-    } else if k == SIFT_CELL_INT {
-        SVEC_I64
-    } else {
-        SVEC_STRVIEW
+    unsafe {
+        if p.is_null() || leaf < 0 {
+            return SVEC_STRVIEW;
+        }
+        let kinds = { pull_field::<*const u32>(p, OFF_KINDS) };
+        let k = *kinds.add(leaf as usize);
+        if k == SIFT_CELL_F8 {
+            SVEC_F64
+        } else if k == SIFT_CELL_INT {
+            SVEC_I64
+        } else {
+            SVEC_STRVIEW
+        }
     }
 }
-
-/// Direct export of `sift_f2_pull_fill_jtype` (`ext_table.c`).
-///
-/// # Safety
-/// `p` and `tags` must be valid pointers.
 pub unsafe fn sift_f2_pull_fill_jtype(
     p: *mut c_void,
     i: c_int,
@@ -333,7 +279,6 @@ pub unsafe fn sift_f2_pull_fill_jtype(
     off: u16,
     cnt: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() || tags.is_null() {
             return;
@@ -347,9 +292,7 @@ pub unsafe fn sift_f2_pull_fill_jtype(
         let p_valid = *valid_arr.add(idx);
         let spec = pull_spec(p);
         let jbase = (*spec.col.add(idx)).jbase;
-
         let mut valid = [0u64; VEC_WORDS];
-        // and `v.data` covers `cnt` writable `CSiftStrView` entries.
         let (tags_sl, src_valid_sl, dst_sl) = (
             crate::common::slice_from_raw_opt(tags, usize::from(off) + usize::from(cnt)),
             if v.all_valid {
@@ -388,11 +331,6 @@ pub unsafe fn sift_f2_pull_fill_jtype(
         v.sel = ptr::null_mut();
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_put_cell` (`ext_slice.c`).
-///
-/// # Safety
-/// `p`, `data`, and `c` must be valid pointers.
 pub(crate) unsafe fn pull_put_cell_impl(
     p: *mut c_void,
     vtype: u32,
@@ -402,45 +340,44 @@ pub(crate) unsafe fn pull_put_cell_impl(
     bools: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `c` is valid.
-    let cell = unsafe { &*c };
-    let iv = if cell.isnull { 0 } else { cell.i };
-    let idx = j as usize;
-    match vtype {
-        SVEC_BOOL => {
-            unsafe { *data.cast::<u8>().add(idx) = u8::from(iv != 0) };
-        }
-        SVEC_I32 => {
-            unsafe { *data.cast::<i32>().add(idx) = iv as i32 };
-        }
-        SVEC_I64 | SVEC_NUM64 => {
-            unsafe { *data.cast::<i64>().add(idx) = iv };
-        }
-        SVEC_F64 => {
-            unsafe { *data.cast::<f64>().add(idx) = if cell.isnull { 0.0 } else { cell.f } };
-        }
-        SVEC_STRVIEW => {
-            let sv = if cell.isnull {
-                CSiftStrView {
-                    len: 0,
-                    prefix: [0; 4],
-                    u: CSiftStrViewTail { offset: 0 },
-                }
-            } else if bools {
-                bool_text(iv)
-            } else {
-                make_strview(cell.s, cell.slen)
-            };
-            unsafe { *data.cast::<CSiftStrView>().add(idx) = sv };
-        }
-        _ => {
-            unsafe { pull_unholdable_impl(p, err) };
+    unsafe {
+        let cell = &*c;
+        let iv = if cell.isnull { 0 } else { cell.i };
+        let idx = j as usize;
+        match vtype {
+            SVEC_BOOL => {
+                *data.cast::<u8>().add(idx) = u8::from(iv != 0);
+            }
+            SVEC_I32 => {
+                *data.cast::<i32>().add(idx) = iv as i32;
+            }
+            SVEC_I64 | SVEC_NUM64 => {
+                *data.cast::<i64>().add(idx) = iv;
+            }
+            SVEC_F64 => {
+                *data.cast::<f64>().add(idx) = if cell.isnull { 0.0 } else { cell.f };
+            }
+            SVEC_STRVIEW => {
+                let sv = if cell.isnull {
+                    CSiftStrView {
+                        len: 0,
+                        prefix: [0; 4],
+                        u: CSiftStrViewTail { offset: 0 },
+                    }
+                } else if bools {
+                    bool_text(iv)
+                } else {
+                    make_strview(cell.s, cell.slen)
+                };
+                *data.cast::<CSiftStrView>().add(idx) = sv;
+            }
+            _ => {
+                pull_unholdable_impl(p, err);
+            }
         }
     }
 }
-
 pub(crate) unsafe fn granule_tags(p: *mut c_void, i: c_int, err: *mut SiftErrBuf) -> *const u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = i as usize;
         let xtag_arr = pull_field::<*mut *mut u8>(p, OFF_XTAG);
@@ -461,9 +398,7 @@ pub(crate) unsafe fn granule_tags(p: *mut c_void, i: c_int, err: *mut SiftErrBuf
         *slot
     }
 }
-
 unsafe fn granule_nans(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = i as usize;
         sift_f2_pull_nan_reset(p, i);
@@ -488,9 +423,7 @@ unsafe fn granule_nans(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut S
         }
     }
 }
-
 unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = i as usize;
         let spec = pull_spec(p);
@@ -505,10 +438,8 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
         );
         let is_bools = !(*bools_arr.add(idx)).is_null();
         let rb = { pull_field::<*const CSiftRowBuf>(p, OFF_RB) };
-
         ptr::write_bytes(p_valid, 0, VEC_WORDS);
         sift_f2_pull_nan_reset(p, i);
-
         let mut nulls = false;
         for j in 0..u32::from(cnt) {
             let cell = rowbuf_cell_direct(rb, col_spec.leaf, u32::from(off) + j);
@@ -540,18 +471,12 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
         v.sel = ptr::null_mut();
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_index_fill_slice` (`ext_slice.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_index_fill_slice_impl(
     p: *mut c_void,
     off: u16,
     cnt: u16,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = pull_spec(p);
         let (is_slab, vec_arr, valid_arr, cur_arr) = (
@@ -576,7 +501,6 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
             pull_field::<*mut HostMemCtx>(p, OFF_GCX),
             pull_field::<u64>(p, OFF_GCX_GEN),
         );
-
         for i in 0..spec.ncols.max(0) {
             if is_slab {
                 fill_slab_col(p, i, off, cnt, err);
@@ -598,9 +522,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                 } else {
                     v.r#type
                 };
-
                 sift_f2as_pg_vec_cursor_open(gv, gcx, col_spec.leaf, ct, cur_ptr, false, err);
-
                 return_on_error!(err);
                 *cur_on.add(idx) = true;
             }
@@ -616,7 +538,6 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                     err,
                 );
                 *cur_ptr.byte_add(OFF_CUR_DICT_GCX_GEN).cast::<u64>() = gcx_gen;
-
                 !err_failed(err)
             };
             if col_spec.jtype {
@@ -677,7 +598,6 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                 sift_f2_pull_fill_jtype(p, i, tags, off, cnt);
             }
         }
-
         for m in 0..spec.nmasks.max(0) {
             let midx = m as usize;
             let (mb, leaf) = (*mbits_arr.add(midx), (*spec.mask.add(midx)).leaf);
@@ -695,17 +615,14 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                     .cast::<c_void>();
                 if !*mcur_on.add(midx) {
                     sift_f2as_pg_vec_cursor_open(gv, gcx, leaf, 0, mcur_ptr, true, err);
-
                     return_on_error!(err);
                     *mcur_on.add(midx) = true;
                 }
-
                 sift_f2as_pg_vec_cursor_key_present(mcur_ptr, off, cnt, mb, err);
                 return_on_error!(err);
                 pull_patch_mask(p, m, off, cnt, err);
                 return_on_error!(err);
             }
-
             *masks_arr.add(midx) = CSiftVexprMaskIn {
                 bits: mb,
                 valid: ptr::null(),
@@ -713,11 +630,6 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
         }
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_index_payload` (`ext_slice.c`).
-///
-/// # Safety
-/// `p` and `len` must be valid pointers.
 pub(crate) unsafe fn pull_index_payload_impl(
     p: *mut c_void,
     i: c_int,
@@ -725,23 +637,25 @@ pub(crate) unsafe fn pull_index_payload_impl(
     len: *mut u32,
     err: *mut SiftErrBuf,
 ) -> *const c_char {
-    let idx = i as usize;
-    let spec = unsafe { pull_spec(p) };
-    let leaf = unsafe { (*spec.col.add(idx)).leaf };
-    let is_slab = unsafe { pull_field::<bool>(p, OFF_IS_SLAB) };
-    if is_slab {
-        let rb = unsafe { pull_field::<*const CSiftRowBuf>(p, OFF_RB) };
-        return unsafe { rowbuf_payload(rb, leaf, at, len) };
+    unsafe {
+        let idx = i as usize;
+        let spec = pull_spec(p);
+        let leaf = (*spec.col.add(idx)).leaf;
+        let is_slab = pull_field::<bool>(p, OFF_IS_SLAB);
+        if is_slab {
+            let rb = { pull_field::<*const CSiftRowBuf>(p, OFF_RB) };
+            return rowbuf_payload(rb, leaf, at, len);
+        }
+        let tags = granule_tags(p, i, err);
+        if err_failed(err) || tags.is_null() {
+            return ptr::null();
+        }
+        let tag = *tags.add(at as usize);
+        if !pull_holds_payload(tag, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
+            return ptr::null();
+        }
+        let gv = p.byte_add(OFF_GV);
+        let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
+        sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as c_int, len, err)
     }
-    let tags = unsafe { granule_tags(p, i, err) };
-    if err_failed(err) || tags.is_null() {
-        return ptr::null();
-    }
-    let tag = unsafe { *tags.add(at as usize) };
-    if !pull_holds_payload(tag, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
-        return ptr::null();
-    }
-    let gv = unsafe { p.byte_add(OFF_GV) };
-    let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
-    unsafe { sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as c_int, len, err) }
 }

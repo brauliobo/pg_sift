@@ -1,5 +1,3 @@
-//! `agg/plan/ir` modules.
-
 pub mod builder;
 pub mod decision;
 #[cfg(feature = "host-pg")]

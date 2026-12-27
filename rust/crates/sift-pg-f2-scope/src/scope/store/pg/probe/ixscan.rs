@@ -1,25 +1,17 @@
-//! Rust orchestration replacing ALL probing, caching, batching, two-hop
-//! spooling, table/index conditional locking, covering-index search, and
-//! journal probing loops from `f2_scope_pg_w5b_leaf.c` & `f2_scope_pg_v3_leaf.c`.
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-
 use crate::c::{sift_host_check_interrupts, sift_host_free};
 use crate::host::sift_pin_cache_unpin;
-use crate::shared::SiftCachePin;
-
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share;
-use crate::scope::store::pg::phase_stats::sift_pg_w4_index_close_nolock;
-use crate::scope::store::pg::phase_stats::sift_pg_w5a_snap_is_mvcc;
+use crate::scope::store::pg::phase_stats::{
+    sift_pg_w4_index_close_nolock, sift_pg_w5a_snap_is_mvcc,
+};
+use crate::scope::store::pg::probe::*;
 use crate::scope::store::spool::ScopeSpool;
 use crate::scope::store::twohop_rt::CMemberRead;
-
-use crate::scope::store::pg::probe::*;
-
+use crate::shared::SiftCachePin;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn ixscan_key_code(
     typid: u32,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
@@ -38,7 +30,6 @@ pub(crate) unsafe fn ixscan_key_code(
     })?;
     Ok(a_i0)
 }
-
 pub(crate) unsafe fn ixscan_next_checked(
     scan: *mut c_void,
     err: *mut SiftErrBuf,
@@ -49,7 +40,6 @@ pub(crate) unsafe fn ixscan_next_checked(
     }
     Ok(row)
 }
-
 pub(crate) unsafe fn ixscan_next_row(
     scan: *mut c_void,
     err: *mut SiftErrBuf,
@@ -74,7 +64,6 @@ pub(crate) unsafe fn ixscan_next_row(
         Ok(Some((a_u2, (a_u4 & 1) != 0, a_u3, (a_u4 & 2) != 0)))
     }
 }
-
 pub(crate) unsafe fn keymap_hold_opt(
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     hold: bool,
@@ -93,7 +82,6 @@ pub(crate) unsafe fn keymap_hold_opt(
         })
     }
 }
-
 impl ProberState {
     pub(crate) unsafe fn init(
         rel: *mut HostRel,
@@ -105,7 +93,6 @@ impl ProberState {
         snap: *mut HostSnap,
         err: *mut SiftErrBuf,
     ) -> Result<Self, SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let a = rel_attr_meta(rel, a_att);
             let b = rel_attr_meta(rel, b_att);
@@ -118,7 +105,6 @@ impl ProberState {
             let mut inv = 0u64;
             let mut cid = 0u32;
             let mut scid = 0u32;
-
             crate::scope::store::pg::phase_stats::sift_pg_readiness_env(
                 rel.cast(),
                 ptr::null_mut(),
@@ -133,7 +119,6 @@ impl ProberState {
                 &mut cid,
                 &mut scid,
             );
-
             let mut pr = Self {
                 scan: [0u64; 10],
                 rel,
@@ -148,7 +133,6 @@ impl ProberState {
                 collected: Vec::new(),
                 visits: 0,
             };
-
             crate::check_status(crate::scope::store::pg::storage::sift_f2s_pg_ixscan_init2(
                 1,
                 i64::from(a.attnum),
@@ -159,7 +143,6 @@ impl ProberState {
                 snap,
                 err,
             ))?;
-
             let st2 = crate::scope::store::pg::storage::sift_f2s_pg_scope_key_eq_init(
                 1,
                 pr.sk.as_mut_ptr().cast(),
@@ -184,11 +167,9 @@ impl ProberState {
             Ok(pr)
         }
     }
-
     pub(crate) unsafe fn end(&mut self, err: *mut SiftErrBuf) {
         let _ = unsafe { keymap_hold_opt(self.ma, false, err) };
         let _ = unsafe { keymap_hold_opt(self.mb, false, err) };
-
         let _ = unsafe {
             crate::scope::store::pg::storage::sift_f2s_pg_ixscan_end(
                 self.scan.as_mut_ptr().cast(),
@@ -196,7 +177,6 @@ impl ProberState {
             )
         };
     }
-
     pub(crate) unsafe fn probe_key<F>(
         &mut self,
         key: i64,
@@ -206,7 +186,6 @@ impl ProberState {
     where
         F: FnMut(i64, i64, *mut SiftErrBuf) -> SiftStatus,
     {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if self.cacheable {
                 let mut hit = ptr::null();
@@ -243,13 +222,11 @@ impl ProberState {
                 Ok(d) => d,
                 Err(st) => return st,
             };
-
             let _ = crate::scope::store::pg::storage::sift_f2s_pg_probe_key(
                 self.sk.as_mut_ptr().cast(),
                 arg_d,
                 err,
             );
-
             let st_r = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_rescan(
                 self.scan.as_mut_ptr().cast(),
                 self.sk.as_mut_ptr().cast(),
@@ -348,7 +325,6 @@ impl ProberState {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn filter_allows(filter: *const i64, nfilter: u32, code: i64) -> bool {
     if filter.is_null() {
@@ -357,9 +333,7 @@ pub(crate) unsafe fn filter_allows(filter: *const i64, nfilter: u32, code: i64) 
     let slice = unsafe { core::slice::from_raw_parts(filter, nfilter as usize) };
     slice.binary_search(&code).is_ok()
 }
-
 /* ---- Scan Pairs / Probe Keys / Probe Via / Journal Probe / Ed One Hop ---- */
-
 pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     btree: u32,
     rel: *mut HostRel,
@@ -373,7 +347,6 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     out_io: &mut *mut ScopeSpool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ix = ptr::null_mut();
         let st = sift_pg_w6b_index_open_share(btree, &mut ix, err);
@@ -385,7 +358,6 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
             crate::scope::store::pg::reads::sift_f2s_pg_rel_indkey_find(ix.cast(), &raw mut ka_p1);
         let ind0 = *ka_p1.cast::<i16>();
         let indopt0 = crate::scope::store::pg::reads::sift_f2s_pg_w5b_scan_pairs(0, ix.cast());
-        // INDOPTION_DESC = 0x0001
         if out.is_null() && (ind0 != a_att || (indopt0 & 1) != 0) {
             let st_sp = host_try_copy(err, || {
                 out = crate::scope::store::cow::api::sift_scope_spool_new(
@@ -410,7 +382,6 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
             return st_h2;
         }
         let mut scan = [0u64; 10];
-
         let mut ret_st = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_init2(
             0,
             i64::from(a_att),
@@ -497,19 +468,15 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
                 err,
             );
         }
-
         let _ =
             crate::scope::store::pg::storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err);
-
         sift_pg_w4_index_close_nolock(ix);
         #[cfg(feature = "testing")]
         crate::scope::store::pg_leaf::debug1_str(&format!("scope pair source: visits={visits}"));
         *out_io = out;
-
         ret_st
     }
 }
-
 pub(crate) unsafe fn sift_pg_w5b_probe_keys(
     rel: *mut HostRel,
     ix: *mut c_void,
@@ -529,7 +496,6 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
     visits_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pr = match ProberState::init(rel, ix, a_att, b_att, ma, mb, snap, err) {
             Ok(p) => p,
@@ -655,10 +621,8 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
                 err,
             );
         }
-
         pr.end(err);
         *visits_out = pr.visits;
-
         st
     }
 }

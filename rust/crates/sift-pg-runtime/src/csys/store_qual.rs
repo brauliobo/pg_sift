@@ -1,57 +1,27 @@
-//! Live C-ABI cutover for `src/core/store/table_qual.c` (deleted).
-//!
-//! Decides which `sift_table` quals (column comparisons, IN lists, NULL tests,
-//! bare boolean Vars/NOT) the columnar store evaluates exactly without heap
-//! recheck.
-
 use crate::abi::consts::BT_EQUAL_STRATEGY;
-pub(crate) use crate::crt::host::store::sift_qual_host_bool_qual;
-pub(crate) use crate::crt::host::store::sift_qual_host_clause_kind;
-pub(crate) use crate::crt::host::store::sift_qual_host_col_info;
-pub(crate) use crate::crt::host::store::sift_qual_host_commute_opexpr;
-pub(crate) use crate::crt::host::store::sift_qual_host_const_info;
-pub(crate) use crate::crt::host::store::sift_qual_host_copy_nulltest_strip;
-pub(crate) use crate::crt::host::store::sift_qual_host_copy_opexpr;
-pub(crate) use crate::crt::host::store::sift_qual_host_copy_saop_strip_lhs;
-pub(crate) use crate::crt::host::store::sift_qual_host_deconstruct_datum_array;
-pub(crate) use crate::crt::host::store::sift_qual_host_elem_type;
-pub(crate) use crate::crt::host::store::sift_qual_host_f4_is_nan;
-pub(crate) use crate::crt::host::store::sift_qual_host_f8_is_nan;
-pub(crate) use crate::crt::host::store::sift_qual_host_node_expr_type;
-pub(crate) use crate::crt::host::store::sift_qual_host_nulltest_inspect;
-pub(crate) use crate::crt::host::store::sift_qual_host_numeric_exact;
-pub(crate) use crate::crt::host::store::sift_qual_host_op_strategy;
-pub(crate) use crate::crt::host::store::sift_qual_host_opexpr_opno;
-pub(crate) use crate::crt::host::store::sift_qual_host_opexpr_strip_lhs;
-pub(crate) use crate::crt::host::store::sift_qual_host_saop_inspect;
-pub(crate) use crate::crt::host::store::sift_qual_host_strip_var;
+use crate::abi::consts::{BT_GREATER_STRATEGY, BT_LESS_STRATEGY};
+pub(crate) use crate::crt::host::store::{
+    sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info,
+    sift_qual_host_commute_opexpr, sift_qual_host_const_info, sift_qual_host_copy_nulltest_strip,
+    sift_qual_host_copy_opexpr, sift_qual_host_copy_saop_strip_lhs,
+    sift_qual_host_deconstruct_datum_array, sift_qual_host_elem_type, sift_qual_host_f4_is_nan,
+    sift_qual_host_f8_is_nan, sift_qual_host_node_expr_type, sift_qual_host_nulltest_inspect,
+    sift_qual_host_numeric_exact, sift_qual_host_op_strategy, sift_qual_host_opexpr_opno,
+    sift_qual_host_opexpr_strip_lhs, sift_qual_host_saop_inspect, sift_qual_host_strip_var,
+};
 use crate::try_status;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLD_LOSSY;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::pg::BOOLOID;
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::FLOAT4OID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
-
+use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_STR};
+use sift_abi::pg::{
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
+    TIMESTAMPTZOID,
+};
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::abi::consts::BT_GREATER_STRATEGY;
-use crate::abi::consts::BT_LESS_STRATEGY;
-
 const QUAL_KIND_VAR_OR_BOOL: u32 = 1;
 const QUAL_KIND_OPEXPR: u32 = 2;
 const QUAL_KIND_SCALAR_ARRAY_OP: u32 = 3;
 const QUAL_KIND_NULL_TEST: u32 = 4;
-
-/// Flattened leaf metadata extracted from `SiftStoreSchema` by the C host shim.
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTableColInfo {
@@ -64,7 +34,6 @@ pub struct CTableColInfo {
     pub opfamily: u32,
     pub is_varlena_timetz_other: bool,
 }
-
 #[inline]
 const fn table_const_type(typid: u32) -> bool {
     matches!(
@@ -72,27 +41,19 @@ const fn table_const_type(typid: u32) -> bool {
         BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
     )
 }
-
 #[inline]
 const fn table_key_type(typid: u32) -> bool {
     table_const_type(typid) || matches!(typid, FLOAT4OID | FLOAT8OID | NUMERICOID)
 }
-
 #[inline]
 const fn table_time_exact(coltype: u32, typid: u32) -> bool {
     typid == coltype || typid == DATEOID || (coltype == DATEOID && typid == TIMESTAMPOID)
 }
-
-/// Checks whether `attno` of `SiftStoreSchema` is decided exactly by the store.
-///
-/// # Safety
-/// `schema` must be a valid `SiftStoreSchema` pointer.
 pub unsafe extern "C" fn sift_store_table_col_exact(schema: *const c_void, attno: i16) -> bool {
     if schema.is_null() {
         return false;
     }
     let mut info = CTableColInfo::default();
-    // SAFETY: reads leaf descriptor from `SiftStoreSchema`.
     unsafe { sift_qual_host_col_info(schema, attno, &mut info) };
     info.holds
         && (info.flags & SIFT_COLD_LOSSY) == 0
@@ -100,7 +61,6 @@ pub unsafe extern "C" fn sift_store_table_col_exact(schema: *const c_void, attno
         && info.store != SIFT_COLS_STR
         && !info.is_varlena_timetz_other
 }
-
 fn table_value_exact(
     coltype: u32,
     scale: c_int,
@@ -119,10 +79,7 @@ fn table_value_exact(
             *out = !sift_qual_host_f8_is_nan(datum);
             SiftStatus::Ok
         }
-        NUMERICOID => {
-            // SAFETY: checks `sift_col_numeric_key_fits` & round-down == round-up inside `SIFT_HOST_TRY`.
-            unsafe { sift_qual_host_numeric_exact(scale, datum, eq, out, err) }
-        }
+        NUMERICOID => unsafe { sift_qual_host_numeric_exact(scale, datum, eq, out, err) },
         TIMESTAMPOID | TIMESTAMPTZOID => {
             *out = table_time_exact(coltype, typid);
             SiftStatus::Ok
@@ -133,11 +90,6 @@ fn table_value_exact(
         }
     }
 }
-
-/// Core FFI entry for `sift_store_table_operand_exact`.
-///
-/// # Safety
-/// `operand`, `out`, and `err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_store_table_operand_exact(
     coltype: u32,
     scale: c_int,
@@ -146,17 +98,11 @@ pub(crate) unsafe extern "C" fn sift_rs_store_table_operand_exact(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut typid = 0u32;
         try_status!(sift_qual_host_node_expr_type(operand, &mut typid, err));
-        let mut is_const = false;
-        let mut is_null = false;
-        let mut ctype = 0u32;
-        let mut datum = 0usize;
-
+        let (mut is_const, mut is_null, mut ctype, mut datum) = (false, false, 0u32, 0usize);
         sift_qual_host_const_info(operand, &mut is_const, &mut is_null, &mut ctype, &mut datum);
-
         if is_const {
             if is_null {
                 *out = true;
@@ -178,33 +124,26 @@ pub(crate) unsafe extern "C" fn sift_rs_store_table_operand_exact(
         SiftStatus::Ok
     }
 }
-
 fn table_column(schema: *const c_void, node: *mut sift_abi::PgNode) -> i16 {
-    let mut is_var = false;
-    let mut levelsup = 0u32;
-    let mut attno = 0i16;
-    // SAFETY: strips relabel and inspects `Var` fields.
-    unsafe { sift_qual_host_strip_var(node, &mut is_var, &mut levelsup, &mut attno) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if !is_var || levelsup != 0 || !unsafe { sift_store_table_col_exact(schema, attno) } {
-        return 0;
+    unsafe {
+        let (mut is_var, mut levelsup, mut attno) = (false, 0u32, 0i16);
+        sift_qual_host_strip_var(node, &mut is_var, &mut levelsup, &mut attno);
+        if !is_var || levelsup != 0 || !sift_store_table_col_exact(schema, attno) {
+            return 0;
+        }
+        attno
     }
-    attno
 }
-
 fn table_compare(
     schema: *const c_void,
     op: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         *out = ptr::null_mut();
-        let mut q = ptr::null_mut();
-        let mut l = ptr::null_mut();
-        let mut r = ptr::null_mut();
-        let mut _opno = 0u32;
+        let (mut q, mut l, mut r, mut _opno) =
+            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0u32);
         let mut nargs = 0;
         let st =
             sift_qual_host_copy_opexpr(op, &mut q, &mut l, &mut r, &mut _opno, &mut nargs, err);
@@ -220,13 +159,8 @@ fn table_compare(
         if att == 0 {
             return SiftStatus::Ok;
         }
-        let mut is_const = false;
-        let mut is_null = false;
-        let mut rtype = 0u32;
-        let mut _rdatum = 0usize;
-
+        let (mut is_const, mut is_null, mut rtype, mut _rdatum) = (false, false, 0u32, 0usize);
         sift_qual_host_const_info(r, &mut is_const, &mut is_null, &mut rtype, &mut _rdatum);
-
         if !is_const || is_null || !table_key_type(rtype) {
             return SiftStatus::Ok;
         }
@@ -235,7 +169,6 @@ fn table_compare(
         if !(rtype == ltype || (table_const_type(rtype) && table_const_type(ltype))) {
             return SiftStatus::Ok;
         }
-
         let mut info = CTableColInfo::default();
         sift_qual_host_col_info(schema, att, &mut info);
         let opno = sift_qual_host_opexpr_opno(q);
@@ -255,36 +188,26 @@ fn table_compare(
         if st != SiftStatus::Ok || !exact {
             return st;
         }
-
         sift_qual_host_opexpr_strip_lhs(q, l);
         *out = q;
-
         SiftStatus::Ok
     }
 }
-
 fn table_in_list(
     schema: *const c_void,
     sa: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         *out = ptr::null_mut();
-        let mut use_or = false;
-        let mut opno = 0u32;
-        let mut l = ptr::null_mut();
-        let mut r = ptr::null_mut();
+        let (mut use_or, mut opno, mut l, mut r) = (false, 0u32, ptr::null_mut(), ptr::null_mut());
         sift_qual_host_saop_inspect(sa, &mut use_or, &mut opno, &mut l, &mut r);
         let att = table_column(schema, l);
         if !use_or || att == 0 {
             return SiftStatus::Ok;
         }
-        let mut is_const = false;
-        let mut is_null = false;
-        let mut rtype = 0u32;
-        let mut rdatum = 0usize;
+        let (mut is_const, mut is_null, mut rtype, mut rdatum) = (false, false, 0u32, 0usize);
         sift_qual_host_const_info(r, &mut is_const, &mut is_null, &mut rtype, &mut rdatum);
         if !is_const || is_null {
             return SiftStatus::Ok;
@@ -299,9 +222,7 @@ fn table_in_list(
         if sift_qual_host_op_strategy(opno, info.opfamily) != BT_EQUAL_STRATEGY as c_int {
             return SiftStatus::Ok;
         }
-
-        let mut el = ptr::null_mut();
-        let mut nl = ptr::null_mut();
+        let (mut el, mut nl) = (ptr::null_mut(), ptr::null_mut());
         let mut n: c_int = 0;
         try_status!(sift_qual_host_deconstruct_datum_array(
             rdatum, ltype, &mut el, &mut nl, &mut n, err
@@ -323,18 +244,15 @@ fn table_in_list(
         sift_qual_host_copy_saop_strip_lhs(sa, l, out, err)
     }
 }
-
 fn table_null_test(
     schema: *const c_void,
     nt: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         *out = ptr::null_mut();
-        let mut argisrow = false;
-        let mut arg = ptr::null_mut();
+        let (mut argisrow, mut arg) = (false, ptr::null_mut());
         sift_qual_host_nulltest_inspect(nt, &mut argisrow, &mut arg);
         if argisrow || table_column(schema, arg) == 0 {
             return SiftStatus::Ok;
@@ -342,18 +260,12 @@ fn table_null_test(
         sift_qual_host_copy_nulltest_strip(nt, out, err)
     }
 }
-
-/// Core FFI entry for `sift_store_table_qual`.
-///
-/// # Safety
-/// `schema`, `clause`, `out`, and `err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_store_table_qual(
     schema: *const c_void,
     clause: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
         if schema.is_null() || clause.is_null() {

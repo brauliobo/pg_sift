@@ -1,30 +1,4 @@
-//! Parallel group-fold engine (`ParEnv`, `ParLocal`, `sift_agg_par_engine_make`,
-//! `sift_agg_par_local_cap`, `sift_agg_par_local_group`, `sift_agg_par_merge_group`,
-//! `sift_agg_par_engine_end`) (replaces `src/host_pg/agg_exec_par_exec_b.c`).
-
-use core::ffi::{CStr, c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
-use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::abi::vec::CSiftAggSlot64;
-use crate::abi::vec::CSiftBatchSel;
-use crate::common::{agg_is_ext, agg_is_gen, agg_is_text_mm};
-use crate::group::abi::CSiftAggGroup;
-use crate::group::compact_emit::group_compact_bytes;
-use crate::group::dist::{group_dist_dict_load, group_dist_key_hash};
-use crate::group::fast::CSiftInlineKey16;
-use crate::host::group_group_hash;
-use crate::host::{sift_mem_release_os, sift_mem_used};
-use crate::host::{sift_rs_par_ht_growth, sift_rs_par_plain_set_hash};
-use crate::par::exec_bridges::sift_rs_par_split_batch_half;
-use crate::scan::stats::{CSiftAggParWorkerStats, sift_agg_par_fold_stats};
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
-
 use crate::abi::par::{
     AGGGEN_INIT, AGGGEN_NULL, AGGREC_DIST, CParEnv, CParLocal, CSiftAggRecHdr, CSiftMorsel, PG_LOG,
     SAGG_P_RADIX_UNGROUPED_DIST, SIFT_DIST_CACHE_ENTRY_BYTES, SIFT_DIST_CACHE_SLOTS,
@@ -37,71 +11,78 @@ use crate::abi::pg_leaves::{
     sift_dist_cache_seen, sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes,
     sift_mem_fits, sift_tslot_bytes, test_phase_gate,
 };
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
 use crate::abi::win_topn::{CAggGen, CSiftTextSlot};
+use crate::common::{agg_is_ext, agg_is_gen, agg_is_text_mm};
 use crate::generic::exports::{
     agg_gen_bytes, agg_gen_state_put, agg_gen_state_stream, agg_gen_state_take,
 };
+use crate::group::abi::CSiftAggGroup;
+use crate::group::compact_emit::group_compact_bytes;
+use crate::group::dist::{group_dist_dict_load, group_dist_key_hash};
+use crate::group::fast::CSiftInlineKey16;
+use crate::host::group_group_hash;
 use crate::host::{
     sift_agg_genkeys_bytes, sift_agg_group_free, sift_agg_group_new_within,
     sift_agg_group_scan_sink, sift_agg_group_update, sift_mem_allocset_exact_create,
 };
+use crate::host::{sift_mem_release_os, sift_mem_used};
+use crate::host::{sift_rs_par_ht_growth, sift_rs_par_plain_set_hash};
 use crate::par::dist::{
     check_record_size, sift_agg_par_dist_load, sift_agg_par_dist_out_new, sift_aggk_hash1,
 };
 use crate::par::exec::sift_agg_par_share;
+use crate::par::exec_bridges::sift_rs_par_split_batch_half;
 use crate::par::node::sift_agg_src_par;
 use crate::par::units::{sift_agg_par_begin_unit, sift_agg_par_read_unit};
 use crate::pg::externs::{MemoryContextMemAllocated, pfree};
+use crate::scan::stats::{CSiftAggParWorkerStats, sift_agg_par_fold_stats};
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
+use core::ffi::{CStr, c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-
 pub const FOLD_SEEN_ENTRY_BYTES: u64 = 64;
 pub const PAR_TAIL_CHUNK: usize = 64 << 20;
-
 #[inline]
 pub const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
-
 #[inline]
 pub fn group_is_gen(a: &CSiftAggCall) -> bool {
     agg_is_gen(a.kind)
 }
-
 #[inline]
 pub fn group_is_text_slot(a: &CSiftAggCall) -> bool {
     a.kind == sift_abi::agg::SAGG_STRING_AGG || agg_is_text_mm(a.kind, a.arg.typid)
 }
-
 #[inline]
 pub fn group_is_ext(a: &CSiftAggCall) -> bool {
     agg_is_ext(a.kind, a.arg.typid)
 }
-
 #[inline]
 pub fn agg_has_record_tail(a: &CSiftAggCall) -> bool {
     group_is_gen(a) || group_is_text_slot(a)
 }
-
 #[inline]
 pub fn scan_group_bytes(sp: &CSiftAggSpec) -> u64 {
     (2 * (size_of::<CSiftAggSlot64>() + 1) + (sp.naggs.max(1) as usize) * size_of::<CAggAcc>())
         as u64
 }
-
 pub struct TailCur {
     pub j: i32,
     pub first: bool,
 }
-
 fn gen_is_sorted(g: &CSiftAggGroup, k: usize) -> bool {
-    // SAFETY: reads `g->gen->agg[k]->sorted`.
     unsafe {
         let g_gen = g.r#gen.cast::<CAggGen>();
         let one = *(*g_gen).agg.add(k);
         (*one).sorted
     }
 }
-
 pub unsafe fn tail_build(
     l: *const CParLocal,
     acc: *const CAggAcc,
@@ -109,7 +90,6 @@ pub unsafe fn tail_build(
     buf: *mut CSiftHugeBytes,
     tc: &mut TailCur,
 ) -> Result<bool, SiftError> {
-    // SAFETY: serializes variable-length generic/text accumulator tails into `buf`.
     unsafe {
         let sp = &*(*(*l).env).spec;
         let naggs = sp.naggs;
@@ -189,14 +169,12 @@ pub unsafe fn tail_build(
     }
     Ok(false)
 }
-
 pub unsafe fn combine_accs(
     l: *mut CParLocal,
     dst: *mut CAggAcc,
     src: *const CAggAcc,
     mut tail: *const c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: merges all `naggs` accumulators from `src` + `tail` into `dst`.
     unsafe {
         let e = (*l).env;
         let sp = &*(*e).spec;
@@ -233,17 +211,14 @@ pub unsafe fn combine_accs(
     }
     Ok(())
 }
-
 pub unsafe fn rec_room(l: *mut CParLocal, len: usize) -> Result<*mut u8, SiftError> {
-    // SAFETY: grows `l->rec` buffer in `l->cx`.
     unsafe {
         if len > (*l).rec_cap {
             let cur_cap = (*l).rec_cap;
             let nc = c_try(|| {
                 sift_alloc_grow(cur_cap, len, c"a record of a parallel aggregate".as_ptr())
             })?;
-            let old_p = (*l).rec;
-            let cx = (*l).cx;
+            let (old_p, cx) = ((*l).rec, (*l).cx);
             (*l).rec = if !old_p.is_null() {
                 c_try(|| repalloc(old_p.cast(), nc))?.cast()
             } else {
@@ -254,9 +229,7 @@ pub unsafe fn rec_room(l: *mut CParLocal, len: usize) -> Result<*mut u8, SiftErr
         Ok((*l).rec)
     }
 }
-
 unsafe extern "C" fn dist_flush_put_cb(arg: *mut c_void, rec: *const u8, len: u32) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = arg.cast::<CParLocal>();
@@ -270,7 +243,6 @@ unsafe extern "C" fn dist_flush_put_cb(arg: *mut c_void, rec: *const u8, len: u3
         });
     }
 }
-
 pub unsafe extern "C" fn park_dist_cb(
     arg: *mut c_void,
     si: u32,
@@ -278,7 +250,6 @@ pub unsafe extern "C" fn park_dist_cb(
     bytes: *const c_void,
     len: u32,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = arg.cast::<CParLocal>();
@@ -297,8 +268,7 @@ pub unsafe extern "C" fn park_dist_cb(
             } else if !(*(*l).g).gkeys.is_null() {
                 group_dist_key_hash(bytes.cast())
             } else {
-                let mut pl = 0u32;
-                let mut nl = 0u64;
+                let (mut pl, mut nl) = (0u32, 0u64);
                 let b = bytes.cast::<u8>();
                 ptr::copy_nonoverlapping(b, (&raw mut pl).cast(), 4);
                 ptr::copy_nonoverlapping(b.add(4), (&raw mut nl).cast(), 8);
@@ -340,10 +310,8 @@ pub unsafe extern "C" fn park_dist_cb(
         });
     }
 }
-
 fn batch_growth(g: &CSiftAggGroup, rows: u32) -> u64 {
     phase_visit(0);
-    // SAFETY: reads `g->set[i].ht` dimensions.
     unsafe {
         let mut gr = 0u64;
         for i in 0..(g.nsets as usize) {
@@ -365,7 +333,6 @@ fn batch_growth(g: &CSiftAggGroup, rows: u32) -> u64 {
         gr
     }
 }
-
 unsafe fn batch_to_local_inner(
     e: *mut CParEnv,
     bs: *const CSiftBatchSel,
@@ -373,7 +340,6 @@ unsafe fn batch_to_local_inner(
     av: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
     phase_visit(1);
-    // SAFETY: checks memory fit, triggers relief / binary-split batch if needed, updates group.
     unsafe {
         let l = (*e).cur;
         let g = (*l).g;
@@ -438,19 +404,15 @@ unsafe fn batch_to_local_inner(
     }
     Ok(())
 }
-
 unsafe extern "C" fn batch_to_local_cb(
     arg: *mut c_void,
     bs: *const CSiftBatchSel,
     kv: *const *mut CSiftVec,
     av: *const *mut CSiftVec,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe { pwt_pg_entry(|| batch_to_local_inner(arg.cast(), bs, kv, av)) };
 }
-
 unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut c_void, SiftError> {
-    // SAFETY: opens parallel scan source `ch` inside `e->scan_cx`.
     unsafe {
         let src = (*e).sources.add(ch as usize);
         let ops = sift_agg_src_par(src);
@@ -474,8 +436,7 @@ unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut c_void, SiftError> 
                 )
             })?;
             *(*e).scan.add(ch as usize) = sc;
-            let hdr = (*e).hdr;
-            let rdr = (*e).reader;
+            let (hdr, rdr) = ((*e).hdr, (*e).reader);
             c_try(|| sift_agg_par_begin_unit(hdr, rdr.cast(), ops, sc, ch))?;
             Ok(sc)
         })();
@@ -486,10 +447,8 @@ unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut c_void, SiftError> 
         Ok(sc)
     }
 }
-
 pub unsafe fn scan_into_inner(l: *mut CParLocal) -> Result<(), SiftError> {
     phase_visit(2);
-    // SAFETY: configures distinct sink for `l` on first scan call.
     unsafe {
         let e = (*l).env;
         if !(*l).scanning {
@@ -519,14 +478,12 @@ pub unsafe fn scan_into_inner(l: *mut CParLocal) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 unsafe fn local_make(
     e: *mut CParEnv,
     sp: *const CSiftAggSpec,
     whole: bool,
     scan: bool,
 ) -> Result<*mut CParLocal, SiftError> {
-    // SAFETY: allocates `CParLocal` and its `SiftAggGroup` inside `e->cx`.
     unsafe {
         let l = mcxt_alloc0((*e).cx, size_of::<CParLocal>())?.cast::<CParLocal>();
         let old = mcxt_cur();
@@ -588,9 +545,7 @@ unsafe fn local_make(
         Ok(l)
     }
 }
-
 pub unsafe extern "C" fn par_lnew(env: *mut c_void, whole: bool) -> *mut c_void {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let e = env.cast::<CParEnv>();
@@ -603,9 +558,7 @@ pub unsafe extern "C" fn par_lnew(env: *mut c_void, whole: bool) -> *mut c_void 
         })
     }
 }
-
 pub unsafe extern "C" fn par_snew(env: *mut c_void) -> *mut c_void {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let e = env.cast::<CParEnv>();
@@ -613,15 +566,12 @@ pub unsafe extern "C" fn par_snew(env: *mut c_void) -> *mut c_void {
         })
     }
 }
-
 pub unsafe extern "C" fn par_lfree(loc: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
             let pk = MemoryContextMemAllocated((*l).cx, true);
-            let g = (*l).g;
-            let cx = (*l).cx;
+            let (g, cx) = ((*l).g, (*l).cx);
             c_try(|| {
                 sift_agg_group_free(g);
                 MemoryContextDelete(cx);
@@ -644,14 +594,12 @@ pub unsafe extern "C" fn par_lfree(loc: *mut c_void) {
         });
     }
 }
-
 pub unsafe extern "C" fn par_shook(
     env: *mut c_void,
     f: Option<unsafe extern "C" fn(*mut c_void)>,
     put: Option<SiftAggRecPutFn>,
     arg: *mut c_void,
 ) {
-    // SAFETY: `env` is valid `CParEnv`.
     unsafe {
         let e = env.cast::<CParEnv>();
         (*e).relief = f;
@@ -659,9 +607,7 @@ pub unsafe extern "C" fn par_shook(
         (*e).relief_arg = arg;
     }
 }
-
 pub unsafe extern "C" fn par_sunmatched(loc: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -679,24 +625,20 @@ pub unsafe extern "C" fn par_sunmatched(loc: *mut c_void) {
         });
     }
 }
-
 pub unsafe extern "C" fn par_smorsel(
     loc: *mut c_void,
     m: *const CSiftMorsel,
     st: *mut CSiftAggParWorkerStats,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(3);
             let l = loc.cast::<CParLocal>();
-            let e = (*l).env;
-            let mut rng = *m;
+            let (e, mut rng) = ((*l).env, *m);
             scan_into_inner(l)?;
             while rng.n != 0 {
                 let mut u = CSiftMorsel::default();
-                let hdr = (*e).hdr;
-                let rdr = (*e).reader;
+                let (hdr, rdr) = ((*e).hdr, (*e).reader);
                 let rf =
                     c_try(|| sift_agg_par_read_unit(hdr, rdr.cast(), &raw mut rng, &raw mut u))?;
                 let k = u32::from((*rf).child_idx);
@@ -719,9 +661,7 @@ pub unsafe extern "C" fn par_smorsel(
         });
     }
 }
-
 pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
-    // SAFETY: sums memory tracked by `ParLocal`.
     unsafe {
         let l = &*loc.cast::<CParLocal>();
         let g = &*l.g;
@@ -758,9 +698,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
         b.max(MemoryContextMemAllocated(l.cx, true) as u64) + l.growth
     }
 }
-
 pub unsafe extern "C" fn par_lgroups(loc: *const c_void) -> u64 {
-    // SAFETY: sums `ht.count` across grouping sets.
     unsafe {
         let g = &*(*loc.cast::<CParLocal>()).g;
         let mut n = 0u64;
@@ -770,5 +708,4 @@ pub unsafe extern "C" fn par_lgroups(loc: *const c_void) -> u64 {
         n
     }
 }
-
 pub use crate::par::fold_merge::*;

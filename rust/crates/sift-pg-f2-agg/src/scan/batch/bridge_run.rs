@@ -1,15 +1,3 @@
-//! Rust migration of `src/col/f2/agg/bridge.c` (part 2):
-//! partition/run opening, granule reading, sorted heap merge, parallel morsels, and source callbacks.
-
-use core::ffi::{c_char, c_int};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
-use sift_abi::pg::{NUMERICOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use super::bridge::{
     CF2AggGran, CF2Src, CSiftVexprMaskIn, F2Run, SIFT_PAR_PART_L0_SLAB, SIFT_VET_VM, agg_in_vec,
     eval_entry_meets_keys, eval_part_meets_keys, eval_slab_wanted, granule_skipped, load_run_zones,
@@ -17,14 +5,10 @@ use super::bridge::{
 };
 use super::{source_cmp_rows_rust, source_cover_rust, source_fill_col_rust, source_fill_mask_rust};
 use crate::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
-use crate::scan::fill::pg_scan::CF2ScanRelMeta;
-use crate::scan::fill::pg_scan::mcxt_switch;
-use crate::scan::fill::pg_scan::set_inv_err;
-use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
-use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
-use crate::scan::fill::pg_scan::sift_pg_src_store_op;
+use crate::scan::fill::pg_scan::{
+    CF2ScanRelMeta, mcxt_switch, set_inv_err, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
+    sift_host_pg_mcxt_reset, sift_pg_scan_rel_meta, sift_pg_src_store_op,
+};
 use crate::source::datum_sink::sift_r3_rs_f2_index_datum;
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,
@@ -32,13 +16,17 @@ use crate::source::table_arms::{
     sift_r3_rs_f2agg_part_meets_time, sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending,
     sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
 };
+use core::ffi::{c_char, c_int};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
+use sift_abi::pg::{NUMERICOID, TIMESTAMPTZOID};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
-
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-
 use sift_pg_f2_storage::storage::part::prune::sift_rs_f2_granule_spans;
-
+use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe fn read_run_granule(
     s: &mut CF2Src,
     r: &mut F2Run,
@@ -46,7 +34,6 @@ unsafe fn read_run_granule(
     g: u32,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `s`, `r.part`, `cx` are valid.
     unsafe {
         let old = mcxt_switch(cx);
         let _ = sift_r3_rs_f2agg_granule(
@@ -62,9 +49,7 @@ unsafe fn read_run_granule(
         !err_failed(err)
     }
 }
-
 unsafe fn run_next_granule(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `s` and `r` are valid.
     unsafe {
         let _ = sift_host_pg_mcxt_reset((*r).cx, err);
         return_on_error!(err, false);
@@ -113,9 +98,7 @@ unsafe fn run_next_granule(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) 
         false
     }
 }
-
 pub(super) unsafe fn run_close(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) {
-    // SAFETY: `s` and `r` are valid.
     unsafe {
         if !(*r).part.is_null() {
             let _ = sift_r3_rs_f2agg_part_close((*r).part.cast(), err);
@@ -147,7 +130,6 @@ pub(super) unsafe fn run_close(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrB
         (*r).opened = false;
     }
 }
-
 unsafe fn run_open(
     s: *mut CF2Src,
     r: *mut F2Run,
@@ -155,7 +137,6 @@ unsafe fn run_open(
     gran_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s`, `r`, `owner`, `gran_cx` are valid.
     unsafe {
         let old = mcxt_switch(owner);
         if !(*r).d.is_null() {
@@ -193,9 +174,7 @@ unsafe fn run_open(
         mcxt_switch(old);
     }
 }
-
 unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `s.c.plan` is valid.
     unsafe {
         let plan = &*(*(*s).c).plan;
         while (*s).pi < plan.npartitions {
@@ -298,9 +277,7 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
         false
     }
 }
-
 unsafe fn own_strings(cx: *mut HostMemCtx, views: &mut [CSiftStrView]) {
-    // SAFETY: long strings point to len readable bytes and cx owns the new storage.
     unsafe {
         for v in views {
             if v.len > 12 {
@@ -313,7 +290,6 @@ unsafe fn own_strings(cx: *mut HostMemCtx, views: &mut [CSiftStrView]) {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn fill_rows(
     s: *mut CF2Src,
@@ -324,7 +300,6 @@ pub(super) unsafe fn fill_rows(
     own_strs: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s`, `g` are valid.
     unsafe {
         let defs = (*(*(*s).c).schema).cols;
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
@@ -404,9 +379,7 @@ pub(super) unsafe fn fill_rows(
         }
     }
 }
-
 pub(super) unsafe fn batch_reset(s: *mut CF2Src, err: *mut SiftErrBuf) {
-    // SAFETY: `s` is valid.
     unsafe {
         let _ = sift_host_pg_mcxt_reset((*s).batch_cx, err);
         (*s).batch_why = SIFT_VET_VM;
@@ -422,14 +395,12 @@ pub(super) unsafe fn batch_reset(s: *mut CF2Src, err: *mut SiftErrBuf) {
         }
     }
 }
-
 pub(super) unsafe fn batch_finish(
     s: *mut CF2Src,
     n: c_int,
     out: *mut CSiftAggBatch,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `s` and `out` are valid.
     unsafe {
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
             (*s).vec[i] = agg_in_vec(
@@ -504,9 +475,7 @@ pub(super) unsafe fn batch_finish(
         left > 0
     }
 }
-
 unsafe fn slice_granule(s: *mut CF2Src, r: &mut F2Run, err: *mut SiftErrBuf) -> c_int {
-    // SAFETY: `s` and `r` are valid.
     unsafe {
         let n = (VEC_LEN as c_int).min(r.cur.n - r.pos);
         batch_reset(s, err);
@@ -529,14 +498,12 @@ unsafe fn slice_granule(s: *mut CF2Src, r: &mut F2Run, err: *mut SiftErrBuf) -> 
         n
     }
 }
-
 unsafe fn ensure_run_gran_cx(
     s: &mut CF2Src,
     run_name: *const c_char,
     gran_name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `s` is valid.
     unsafe {
         if s.run_cx.is_null() {
             s.run_cx = sift_f2agg_mcxt_create(s.cx, run_name, err);
@@ -549,9 +516,7 @@ unsafe fn ensure_run_gran_cx(
         true
     }
 }
-
 unsafe fn slice_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
-    // SAFETY: `s` is valid.
     unsafe {
         loop {
             if (*s).cur_run >= (*s).nruns {
@@ -588,9 +553,7 @@ unsafe fn slice_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
         }
     }
 }
-
 unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `s` and `s.par` are valid.
     unsafe {
         let r = ptr::addr_of_mut!((*s).par_run);
         if !ensure_run_gran_cx(
@@ -692,9 +655,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
         }
     }
 }
-
 fn cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool {
-    // SAFETY: `a` and `b` index `s.runs`.
     unsafe {
         let ra = &*s.runs.add(a as usize);
         let rb = &*s.runs.add(b as usize);
@@ -715,9 +676,7 @@ fn cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool {
         c < 0 || (c == 0 && a < b)
     }
 }
-
 unsafe fn run_live_row(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `s` and `r` are valid.
     unsafe {
         loop {
             while (*r).live && (*r).pos < (*r).cur.n {
@@ -733,10 +692,8 @@ unsafe fn run_live_row(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) -> b
         }
     }
 }
-
 fn heap_sift_down(s: &CF2Src, heap: &mut [c_int], mut idx: usize) {
     let len = heap.len();
-
     loop {
         let l = 2 * idx + 1;
         if l >= len {
@@ -756,9 +713,7 @@ fn heap_sift_down(s: &CF2Src, heap: &mut [c_int], mut idx: usize) {
         }
     }
 }
-
 unsafe fn merge_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
-    // SAFETY: `s` is valid.
     unsafe {
         let mut n: c_int = 0;
         batch_reset(s, err);
@@ -815,9 +770,7 @@ unsafe fn merge_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
         n
     }
 }
-
 unsafe fn src_batch(s: *mut CF2Src, out: *mut CSiftAggBatch, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `s` and `out` are valid.
     unsafe {
         if !(*s).par.is_null() {
             loop {
@@ -852,13 +805,11 @@ unsafe fn src_batch(s: *mut CF2Src, out: *mut CSiftAggBatch, err: *mut SiftErrBu
         }
     }
 }
-
 pub(super) unsafe extern "C" fn bridge_next_cb(
     base: *mut CSiftAggSource,
     out: *mut CSiftAggBatch,
 ) -> bool {
     let mut got = false;
-    // SAFETY: `base` is `CF2Src*`; pushes error context and `SiftFfiFrame`.
     unsafe {
         let s = base.cast::<CF2Src>();
         let mut ctx = [0u64; 25];
@@ -874,7 +825,6 @@ pub(super) unsafe extern "C" fn bridge_next_cb(
     }
     got
 }
-
 pub(super) unsafe extern "C" fn bridge_fetch_cb(
     base: *mut CSiftAggSource,
     tag: u64,
@@ -884,7 +834,6 @@ pub(super) unsafe extern "C" fn bridge_fetch_cb(
     isnull: *mut bool,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: `base` is `CF2Src*`.
     unsafe {
         let s = base.cast::<CF2Src>();
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -895,9 +844,7 @@ pub(super) unsafe extern "C" fn bridge_fetch_cb(
     }
     ok
 }
-
 pub(super) unsafe extern "C" fn bridge_close_cb(base: *mut CSiftAggSource) {
-    // SAFETY: `base` is `CF2Src*`.
     unsafe {
         let s = base.cast::<CF2Src>();
         pg_rs_call(ptr::null_mut(), |eb| {

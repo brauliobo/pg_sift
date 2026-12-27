@@ -1,81 +1,52 @@
-//! Core `PBO_*` throwing leaf ops (`1..10`, `1001..1020`) over `ap_host`.
-
 #[cfg(feature = "host-pg")]
 pub mod path_properties;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use crate::plan::host::inlines::{copy_string, read_fields};
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{PgBitmapset, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::consts::{PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS};
+use crate::hooks::{
+    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, rel_secured,
+    score_exprs, sift_cache_register, sift_stats_refusal, sift_table_scope_option, sift_xact_touch,
+};
+use crate::ile::bounds::agg_append_and_quals;
+use crate::ile::bounds_exists::agg_date_in_range;
+use crate::pg::externs::{appendBinaryStringInfo, get_am_name, get_rel_name};
+use crate::plan::cte::exports::{
+    sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests,
+    sift_cte_folded_query_cached, sift_cte_inlined, sift_cte_planner_replaces,
+    sift_cte_prune_materialized_outputs, sift_cte_quals_ec_safe,
+};
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
     pull_vars, read, struct_size,
 };
+use crate::plan::host::externs::tuplestore_tuple_count;
 use crate::plan::host::fields::*;
-use crate::plan::pb::backend::op_d;
-use crate::plan::pb::backend::p2u;
-use crate::plan::pb::backend::pb_cb;
-use crate::plan::pb::backend::u2p;
-use sift_pg_col::scope_options::{SiftRsScopeRelView, SiftRsScopeSpecView};
-
-use crate::hooks::cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context;
-use crate::hooks::rel_secured;
-use crate::hooks::score_exprs;
-use crate::hooks::sift_cache_register;
-use crate::hooks::sift_stats_refusal;
-use crate::hooks::sift_table_scope_option;
-use crate::hooks::sift_xact_touch;
-use crate::ile::bounds::agg_append_and_quals;
-use crate::ile::bounds_exists::agg_date_in_range;
-use crate::plan::cte::exports::sift_agg_inline_laterals;
-use crate::plan::cte::exports::sift_agg_inline_mappings;
-use crate::plan::cte::exports::sift_agg_place_dimension_unnests;
-use crate::plan::cte::exports::sift_cte_folded_query_cached;
-use crate::plan::cte::exports::sift_cte_inlined;
-use crate::plan::cte::exports::sift_cte_planner_replaces;
-use crate::plan::cte::exports::sift_cte_prune_materialized_outputs;
-use crate::plan::cte::exports::sift_cte_quals_ec_safe;
+use crate::plan::host::inlines::{copy_string, read_fields};
+use crate::plan::host::{invoke, pg};
 use crate::plan::ir::extract_grain::sift_agg_distinct_semi_scope;
-use crate::plan::order::latest::sift_agg_first_value_distinct;
-use crate::plan::order::latest::sift_agg_window_cut;
-use crate::plan::pb::sift_rs_pb_mut_step;
-use crate::plan::pb::sift_rs_pb_walk_step;
+use crate::plan::order::latest::{sift_agg_first_value_distinct, sift_agg_window_cut};
+use crate::plan::pb::backend::{op_d, p2u, pb_cb, u2p};
+use crate::plan::pb::{sift_rs_pb_mut_step, sift_rs_pb_walk_step};
 use crate::plan::rewrites::flat::sift_agg_flat_decorrelate;
 use crate::plan::rewrites::pk_strip::sift_agg_pk_strip;
-use crate::plan::scope::route_plan::sift_agg_scope_placed;
-use crate::plan::scope::route_plan::sift_agg_scope_planned;
-use crate::plan::scope::route_plan::sift_agg_scope_scan_planned;
-use crate::plan::scope::route_plan::sift_agg_scope_unread;
-use crate::plan::scope::route_plan::sift_plan_extra_children;
+use crate::plan::scope::route_plan::{
+    sift_agg_scope_placed, sift_agg_scope_planned, sift_agg_scope_scan_planned,
+    sift_agg_scope_unread, sift_plan_extra_children,
+};
 use crate::plan::tail::key_push::sift_agg_mark_join_unnest;
 use crate::plan::tail::key_push_filter::sift_agg_key_push;
 use crate::plan::tail::lateral_arms::sift_agg_lateral_union;
 use crate::plan::tail::lateral_union::sift_agg_left_join_partials;
-
-use crate::plan::tail::placeholder::sift_agg_cte_lineage_rewrite;
-use crate::plan::tail::placeholder::sift_agg_union_partials;
+use crate::plan::tail::placeholder::{sift_agg_cte_lineage_rewrite, sift_agg_union_partials};
 use crate::plan::tail::rows_out::sift_agg_having_filter_push;
-use crate::plan::tail::topk_hooks::sift_agg_distinct_key_presence;
-use crate::plan::tail::topk_hooks::sift_agg_invert_parents;
+use crate::plan::tail::topk_hooks::{sift_agg_distinct_key_presence, sift_agg_invert_parents};
 use crate::plan::unnest::exists::inits::sift_agg_exists_lookup_rewrite;
-
-use crate::plan::host::externs::tuplestore_tuple_count;
-use sift_pg_agg_abi::externs::compute_parallel_worker;
-use sift_pg_agg_abi::externs::pnstrdup;
-
-use crate::pg::externs::appendBinaryStringInfo;
-use crate::pg::externs::get_am_name;
-use crate::pg::externs::get_rel_name;
-use sift_pg_agg_abi::externs::sift_scope_am_pairs;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{PgBitmapset, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_agg_abi::externs::{compute_parallel_worker, pnstrdup, sift_scope_am_pairs};
+use sift_pg_col::scope_options::{SiftRsScopeRelView, SiftRsScopeSpecView};
 unsafe extern "C" {
     pub fn sift_col_options_scope(rel: *mut c_void) -> *const core::ffi::c_char;
     pub fn pg_analyze_and_rewrite_fixedparams(
@@ -93,7 +64,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn ExecCheckPermissions(rt: *mut c_void, pi: *mut c_void, erep: bool) -> bool;
 }
-
 pub fn fill_scope_rel(dst: *mut c_void, v: &SiftRsScopeRelView) -> Result<(), SiftError> {
     let dup = |p: *const core::ffi::c_char| -> Result<u64, SiftError> {
         if p.is_null() {
@@ -114,47 +84,44 @@ pub fn fill_scope_rel(dst: *mut c_void, v: &SiftRsScopeRelView) -> Result<(), Si
     fd_set(dst, FD_SIFTSCOPEREL_INDEX_NAME, dup(v.index_name)?);
     Ok(())
 }
-
 pub unsafe extern "C" fn ap_pb_walk_tramp(
     node: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut stop = false;
-    // SAFETY: forwarded from `ap_walk_mut_op` with valid `ctx`, `st`, `err`.
-    let rc = unsafe { crate::guard::run_ffi(err, || sift_rs_pb_walk_step(ctx, node, &mut stop)) };
-    if rc != SiftStatus::Ok {
-        unsafe { *st = rc };
-        return true;
+    unsafe {
+        let mut stop = false;
+        let rc = crate::guard::run_ffi(err, || sift_rs_pb_walk_step(ctx, node, &mut stop));
+        if rc != SiftStatus::Ok {
+            *st = rc;
+            return true;
+        }
+        stop
     }
-    stop
 }
-
 pub unsafe extern "C" fn ap_pb_mut_tramp(
     node: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
-    // SAFETY: forwarded from `ap_walk_mut_op` with valid `ctx`, `st`, `err`.
-    let rc = unsafe { crate::guard::run_ffi(err, || sift_rs_pb_mut_step(ctx, node, &mut out)) };
-    if rc != SiftStatus::Ok {
-        unsafe { *st = rc };
-        return node;
+    unsafe {
+        let mut out = ptr::null_mut();
+        let rc = crate::guard::run_ffi(err, || sift_rs_pb_mut_step(ctx, node, &mut out));
+        if rc != SiftStatus::Ok {
+            *st = rc;
+            return node;
+        }
+        out
     }
-    out
 }
-
 pub fn expression_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     pull_vars(expr, PVC_RECURSE_PLACEHOLDERS)
 }
-
 pub fn window_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     pull_vars(expr, PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)
 }
-
 pub fn vars_within(
     root: *mut c_void,
     expr: *mut c_void,
@@ -163,7 +130,6 @@ pub fn vars_within(
     use crate::plan::host::client::bitmap;
     Ok(bitmap(pg::ast_varnos(expr, root)?.cast()).subset(bitmap(relids)))
 }
-
 pub fn param_ids(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(u2p(invoke::call!(
         crate::plan::pb::backend::sift_range::pull_paramids,
@@ -171,14 +137,12 @@ pub fn param_ids(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
         p2u(expr)
     )?))
 }
-
 pub fn clause_vars(
     clauses: *mut sift_abi::PgList,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let actual = pg::ast_actual_clauses(clauses.cast(), 0)?;
     Ok((expression_vars(actual)?, actual))
 }
-
 pub fn unique_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     let vars = expression_vars(expr)?;
     let mut unique = ptr::null_mut();
@@ -187,7 +151,6 @@ pub fn unique_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(unique)
 }
-
 pub fn array_column_count(expr: *mut c_void) -> Result<u64, SiftError> {
     let vars = pull_vars(expr, 0)?;
     let mut columns = ptr::null_mut();
@@ -200,7 +163,6 @@ pub fn array_column_count(expr: *mut c_void) -> Result<u64, SiftError> {
     }
     Ok(crate::plan::host::client::bitmap(columns.cast()).count())
 }
-
 pub fn remap_columns(
     expr: *mut c_void,
     columns: *mut PgBitmapset,
@@ -215,7 +177,6 @@ pub fn remap_columns(
     pg::ast_change_vars(expr, 1, relid, 0)?;
     Ok(result)
 }
-
 pub fn sort_group_ref(target: *mut c_void, index: i64) -> u64 {
     let refs = fd_get(target, FD_PATHTARGET_SORTGROUPREFS);
     if refs == 0 {
@@ -224,7 +185,6 @@ pub fn sort_group_ref(target: *mut c_void, index: i64) -> u64 {
         arr_rw(u2p(refs), 4, index as u64, false, 0)
     }
 }
-
 pub(crate) fn grouping_func(expr: *mut c_void, reference: u32) -> Result<*mut c_void, SiftError> {
     Ok({
         let gf = pg::make_or_copy(38, core::ptr::null_mut())?;
@@ -285,7 +245,6 @@ pub(crate) fn parameter_value(param: *mut c_void) -> Result<*mut c_void, SiftErr
         pg::make_const(pt, pm as i64, pc, len, val, 0, u64::from(bv))?
     })
 }
-
 pub(crate) fn append_bytes(buf: *mut c_void, bytes: &[u8]) -> Result<(), SiftError> {
     invoke::call!(
         appendBinaryStringInfo,
@@ -296,7 +255,6 @@ pub(crate) fn append_bytes(buf: *mut c_void, bytes: &[u8]) -> Result<(), SiftErr
     )?;
     Ok(())
 }
-
 pub(crate) fn scope_error(text: *mut c_void, err: *mut c_void) -> Result<(), SiftError> {
     let ap = SiftApArgs::default().ptrs((text, err));
     op_d(1, 9, ap)?;

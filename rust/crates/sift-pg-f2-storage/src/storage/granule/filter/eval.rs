@@ -1,11 +1,7 @@
-//! Submodule `eval` of `granule_filter_ffi`.
-
 use super::*;
-
 use crate::f2::storage::codec::cfilt::types::{SiftCfTest, test_to_rust};
 use crate::f2::storage::codec::core::RsCcHandle;
 use sift_granule::cfilt::{CfResult, CfStats, filter_cc_live};
-
 pub(super) fn eval_cf_cc_live_stats(
     cc_rs: *const c_void,
     cft: &CCfTest,
@@ -14,7 +10,6 @@ pub(super) fn eval_cf_cc_live_stats(
     tag_out: &mut u8,
     handled_out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         *handled_out = false;
         if cc_rs.is_null() {
@@ -64,8 +59,7 @@ pub(super) fn eval_cf_cc_live_stats(
             } else if st.packed_passes > 0
                 && let Some(lv) = live_s
             {
-                let mut touched = 0u64;
-                let mut skipped = 0u64;
+                let (mut touched, mut skipped) = (0u64, 0u64);
                 let nblks = (n as usize).div_ceil(1024);
                 for b in 0..nblks {
                     let w0 = b * 16;
@@ -118,7 +112,6 @@ pub(super) fn eval_cf_cc_live_stats(
         Ok(())
     }
 }
-
 pub(super) fn numeric_dense(
     cp: &CCfiltPred,
     c: &CChunk,
@@ -126,10 +119,8 @@ pub(super) fn numeric_dense(
     live_nn: u32,
     dense: *mut u64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let nn = c.nnonnull as u32;
-        let store = (*cp.def).store as c_int;
+        let (nn, store) = (c.nnonnull as u32, (*cp.def).store as c_int);
         let cc = match c.enc {
             SIFT_CENC_INT_CONST => {
                 if c.body_len < 8 {
@@ -168,7 +159,6 @@ pub(super) fn numeric_dense(
                 }
                 if chunk_framed(c) {
                     let mut ok = false;
-
                     sift_rs_frames_int_filter(
                         c,
                         live,
@@ -234,7 +224,6 @@ pub(super) fn numeric_dense(
         res
     }
 }
-
 fn dict_probe_bits(
     cc_rs: *const c_void,
     bits: *const u64,
@@ -242,7 +231,6 @@ fn dict_probe_bits(
     live: *const u64,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cft = CCfTest {
             kind: SIFT_CFT_MEMBER,
@@ -256,8 +244,7 @@ fn dict_probe_bits(
             nmember: dict_n,
             _pad2: 0,
         };
-        let mut tag = 0u8;
-        let mut handled = false;
+        let (mut tag, mut handled) = (0u8, false);
         eval_cf_cc_live_stats(cc_rs, &cft, live, out, &mut tag, &mut handled)?;
         crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled);
         if !handled {
@@ -266,7 +253,6 @@ fn dict_probe_bits(
         Ok(())
     }
 }
-
 fn dict_eval_matches(
     cc_rs: *const c_void,
     dc: &CR3DictPredCache,
@@ -283,7 +269,6 @@ fn dict_eval_matches(
     }
     if dc.is_contiguous {
         {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_rs_cc_filter_live(cc_rs, dc.min_match as i64, dc.max_match as i64, live, dense)
             }
@@ -293,7 +278,6 @@ fn dict_eval_matches(
     }
     Ok(dense_result_live(dense, live, nn, live_nn))
 }
-
 pub(super) fn dict_dense(
     cp: &CCfiltPred,
     c: &CChunk,
@@ -303,11 +287,9 @@ pub(super) fn dict_dense(
     recheck_dense: *mut u64,
     has_recheck: *mut bool,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut d = granule_dict_zeroed();
-        let mut codes = ptr::null();
-        let mut codes_len = 0u32;
+        let (mut codes, mut codes_len) = (ptr::null(), 0u32);
         chunk_dict_impl(c, &mut d, &mut codes, &mut codes_len)?;
         let is_part = ((*c.ref_).enc & SIFT_ENC_PART_DICT) != 0;
         let use_part = is_part && !cp.part.is_null() && (*cp.part).dict_n == d.n;

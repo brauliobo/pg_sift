@@ -1,16 +1,6 @@
-//! Live C-ABI cutover replacing `src/col/f2/del/{pend_ready,route,slab}.c`.
-
-use core::ffi::c_int;
-use core::ptr;
-use sift_abi::pg::BLCKSZ;
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_limit_get;
 use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::abi::consts::WALK_MAX;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::del::slab_flush::{del_slab_flush_impl, l0_slab_due_impl};
 use crate::f2::storage::l0::del::{
@@ -29,16 +19,18 @@ use crate::f2::storage::l0::del::{
     sift_r3_del_xid_in_progress,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
-
-use crate::f2::storage::abi::consts::WALK_MAX;
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::pg_result;
 #[inline]
 fn fxid_is_normal(fx: u64) -> bool {
     fx >= 3
 }
-
 fn xid_resolved(page: *const u8) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let used = sift_r3_del_page_get_used(page) as usize;
         let hdr_sz = core::mem::size_of::<CPendDelPageData>();
@@ -55,7 +47,6 @@ fn xid_resolved(page: *const u8) -> bool {
         false
     }
 }
-
 fn chain_ready_impl(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
@@ -67,7 +58,6 @@ fn chain_ready_impl(
     urgent: bool,
     blocked_slab: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut local_tv = CPartTailViewBuf([0; 264]);
         let tv = if tv_in.is_null() {
@@ -85,7 +75,6 @@ fn chain_ready_impl(
         let part_id = (*e).part_id() as u32;
         let mut page_buf = [0u8; BLCKSZ];
         let mut steps = 0u32;
-
         while blk != INVALID_BLOCK_NUMBER {
             let first = blk == tv.pd_head();
             let (pd, page) = if first && !head_page.is_null() {
@@ -111,7 +100,6 @@ fn chain_ready_impl(
             let resolved =
                 (flags & SIFT_PEND_DEL_WAIT_MASK) == SIFT_PEND_DEL_WAITING && xid_resolved(page);
             blk = pd.next_or_prev_blk;
-
             if (flags & SIFT_PEND_DEL_SETTLED) != 0 {
                 return Ok(ready || (first && min_normal == 0));
             }
@@ -145,52 +133,46 @@ fn chain_ready_impl(
         Ok(ready)
     }
 }
-
 fn find_entry(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     out: &mut CPartitionEntryBuf,
 ) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_r3_del_manifest_find_entry_try(rel, part_id, key_lo, out, output, eb) }
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_r3_del_manifest_find_entry_try(rel, part_id, key_lo, out, output, eb)
     })
 }
-
 fn note_dead(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
     let mut e = CPartitionEntryBuf([0; 192]);
     if find_entry(rel, part_id, key_lo, &mut e)? {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_del_maint_note_parts_try(rel, &e) }?;
     }
     Ok(())
 }
-
 fn forced_fold_at(
     rel: *mut HostRel,
     part_id: u64,
     e: &CPartitionEntryBuf,
     blocked_slab: &mut u32,
 ) -> Result<bool, SiftError> {
-    *blocked_slab = INVALID_BLOCK_NUMBER;
-
-    let tv = sift_pg_base::guard::host_out(CPartTailViewBuf([0; 264]), |tv, eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_del_part_tail_read_try(rel, e, tv, eb) }
-    })?;
-    let mut foldable = false;
-    if tv.pd_head() != INVALID_BLOCK_NUMBER {
-        let mut stamp = CChainStamp::default();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_r3_del_pd_stamp_unsettled_try(rel, part_id, tv.pd_head(), &mut stamp) }?;
-        if stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
-            foldable = pend_del_foldable_impl(rel, part_id, e.key_lo(), 0, false, blocked_slab)?;
+    unsafe {
+        *blocked_slab = INVALID_BLOCK_NUMBER;
+        let tv = sift_pg_base::guard::host_out(CPartTailViewBuf([0; 264]), |tv, eb| {
+            sift_r3_del_part_tail_read_try(rel, e, tv, eb)
+        })?;
+        let mut foldable = false;
+        if tv.pd_head() != INVALID_BLOCK_NUMBER {
+            let mut stamp = CChainStamp::default();
+            (sift_r3_del_pd_stamp_unsettled_try(rel, part_id, tv.pd_head(), &mut stamp))?;
+            if stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
+                foldable =
+                    pend_del_foldable_impl(rel, part_id, e.key_lo(), 0, false, blocked_slab)?;
+            }
         }
+        Ok(*blocked_slab != INVALID_BLOCK_NUMBER || foldable)
     }
-    Ok(*blocked_slab != INVALID_BLOCK_NUMBER || foldable)
 }
-
 fn blocked_forced_slab(
     rel: *mut HostRel,
     part_id: u64,
@@ -203,32 +185,29 @@ fn blocked_forced_slab(
     }
     Ok(blocked)
 }
-
 fn fills_last_page(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     n: c_int,
 ) -> Result<bool, SiftError> {
-    let mut e = CPartitionEntryBuf([0; 192]);
-    if !find_entry(rel, part_id, key_lo, &mut e)? {
-        return Ok(false);
+    unsafe {
+        let mut e = CPartitionEntryBuf([0; 192]);
+        if !find_entry(rel, part_id, key_lo, &mut e)? {
+            return Ok(false);
+        }
+        let tv = sift_pg_base::guard::host_out(CPartTailViewBuf([0; 264]), |tv, eb| {
+            sift_r3_del_part_tail_read_try(rel, &e, tv, eb)
+        })?;
+        if tv.pd_head() == INVALID_BLOCK_NUMBER {
+            return Ok(false);
+        }
+        let mut stamp = CChainStamp::default();
+        (sift_r3_del_pd_stamp_unsettled_try(rel, part_id, tv.pd_head(), &mut stamp))?;
+        Ok((stamp.pages + 1) >= SIFT_PEND_DEL_FOLD_PAGES as u32
+            && stamp.count + (n as u64) > (stamp.pages as u64) * (SIFT_PEND_DEL_CAP as u64))
     }
-
-    let tv = sift_pg_base::guard::host_out(CPartTailViewBuf([0; 264]), |tv, eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_del_part_tail_read_try(rel, &e, tv, eb) }
-    })?;
-    if tv.pd_head() == INVALID_BLOCK_NUMBER {
-        return Ok(false);
-    }
-    let mut stamp = CChainStamp::default();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { sift_r3_del_pd_stamp_unsettled_try(rel, part_id, tv.pd_head(), &mut stamp) }?;
-    Ok((stamp.pages + 1) >= SIFT_PEND_DEL_FOLD_PAGES as u32
-        && stamp.count + (n as u64) > (stamp.pages as u64) * (SIFT_PEND_DEL_CAP as u64))
 }
-
 fn pend_del_foldable_impl(
     rel: *mut HostRel,
     part_id: u64,
@@ -253,7 +232,6 @@ fn pend_del_foldable_impl(
         blocked_slab,
     )
 }
-
 fn route_finish_impl(
     rel: *mut HostRel,
     mut part_id: u64,
@@ -261,7 +239,6 @@ fn route_finish_impl(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     mut blocked_slab: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut more = blocked_slab != INVALID_BLOCK_NUMBER;
         if !more {
@@ -284,7 +261,6 @@ fn route_finish_impl(
                 ))?;
             }
             let mut resolved = 0;
-
             sift_r3_del_bulk_try(
                 rel,
                 part_id,
@@ -297,7 +273,6 @@ fn route_finish_impl(
                 &mut resolved,
             )?;
             sift_r3_del_gate_finish_try()?;
-
             host_result!(sift_r3_del_next_forced_blocker_try(
                 rel,
                 &mut part_id,
@@ -306,7 +281,6 @@ fn route_finish_impl(
                 &mut more
             ))?;
         }
-
         let e = sift_pg_base::guard::host_out(CPartitionEntryBuf([0; 192]), |e, eb| {
             sift_r3_del_manifest_find_key_try(rel, cur_key.as_ptr(), e, eb)
         })?;
@@ -314,15 +288,9 @@ fn route_finish_impl(
         Ok(())
     }
 }
-
-// ---- Non-throwing direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_wait_reason(rel: *mut HostRel, slab_busy: bool) -> u16 {
     let mut flags = SIFT_PEND_DEL_WAITING;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if unsafe { sift_r3_del_rel_index_invalid(rel) } {
         flags |= SIFT_PEND_DEL_WAIT_INDEX;
     }
@@ -331,19 +299,10 @@ pub unsafe extern "C" fn sift_pend_del_wait_reason(rel: *mut HostRel, slab_busy:
     }
     flags
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) fn sift_l0_grace_due(rows: u32, pages: u32, inserters_settled: bool) -> bool {
-    // SAFETY: reads `l0_slab_flush_rows` limit via `sift_host_limit_get`.
     let lim = unsafe { sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), 4096) } as u32;
     rows >= lim / 2 || pages >= SIFT_L0_GRACE_PAGES || inserters_settled
 }
-
-// ---- Throwing C entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_pend_del_chain_ready_at(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
@@ -367,15 +326,9 @@ pub unsafe fn sift_r3_pend_del_chain_ready_at(
         urgent,
         blocked_slab,
     )?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = r };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_foldable`.
 pub unsafe fn sift_pend_del_foldable(
     p_0: *mut HostRel,
     p_1: u64,
@@ -384,14 +337,12 @@ pub unsafe fn sift_pend_del_foldable(
     p_4: bool,
     p_5: *mut u32,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, false, |out| {
             sift_r3_pend_del_foldable(p_0, p_1, p_2, p_3, p_4, p_5, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_pend_del_foldable(
     rel: *mut HostRel,
     part_id: u64,
@@ -402,21 +353,13 @@ pub unsafe fn sift_r3_pend_del_foldable(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     let r = pend_del_foldable_impl(rel, part_id, key_lo, growing, may_flush_slab, blocked_slab)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = r };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_request_ready`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_request_ready(p_0: *mut HostRel, p_1: u64, p_2: *const u8) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready(p_0, p_1, p_2)) };
 }
-
 pub unsafe fn sift_r3_pend_del_request_ready(
     rel: *mut HostRel,
     part_id: u64,
@@ -427,7 +370,6 @@ pub unsafe fn sift_r3_pend_del_request_ready(
     }
     request_fold_if_chain_ready(rel, part_id, key_lo)
 }
-
 fn request_fold_if_chain_ready(
     rel: *mut HostRel,
     part_id: u64,
@@ -448,16 +390,10 @@ fn request_fold_if_chain_ready(
         )?
     {
         let mut ok = false;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { sift_r3_del_maint_request_fold_try(rel, part_id, key_lo, false, &mut ok) }?;
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_request_ready_at`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_request_ready_at(
     p_0: *mut HostRel,
@@ -465,14 +401,12 @@ pub unsafe extern "C" fn sift_pend_del_request_ready_at(
     p_2: *const CPartTailViewBuf,
     p_3: bool,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(p_0, || {
             sift_r3_pend_del_request_ready_at(p_0, p_1, p_2, p_3)
         })
     };
 }
-
 pub unsafe fn sift_r3_pend_del_request_ready_at(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
@@ -496,18 +430,12 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
         )?;
     if do_req {
         let mut ok = false;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_r3_del_maint_request_fold_try(rel, (*e).part_id(), (*e).key_lo(), false, &mut ok)
         }?;
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_del_route`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_del_route(
     p_0: *mut HostRel,
@@ -517,14 +445,12 @@ pub unsafe extern "C" fn sift_del_route(
     p_4: c_int,
     p_5: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> u32 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, sift_abi::pg::INVALID_BLOCK_NUMBER, |out| {
             sift_r3_del_route(p_0, p_1, p_2, p_3, p_4, p_5, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_del_route(
     rel: *mut HostRel,
     part_id: u64,
@@ -534,7 +460,6 @@ pub unsafe fn sift_r3_del_route(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     out_blk: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let maint = sift_r3_del_maint_here_available();
         let may_flush_slab = !sift_r3_del_part_lock_held(rel, part_id);
@@ -552,7 +477,6 @@ pub unsafe fn sift_r3_del_route(
                 )?);
         if bulk_now {
             let mut resolved = 0;
-
             sift_r3_del_bulk_try(
                 rel,
                 part_id,
@@ -601,7 +525,6 @@ pub unsafe fn sift_r3_del_route(
                     }
                     if forced || !requested {
                         let mut resolved = 0;
-
                         sift_r3_del_bulk_try(
                             rel,
                             part_id,
@@ -625,9 +548,6 @@ pub unsafe fn sift_r3_del_route(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_del_route_range(
     rel: *mut HostRel,
     part_id: u64,
@@ -639,11 +559,10 @@ pub unsafe fn sift_r3_del_route_range(
     out_ok: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut resolved = 0;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_del_bulk_try(
+    unsafe {
+        let _f = || {
+            let mut resolved = 0;
+            (sift_r3_del_bulk_try(
                 rel,
                 part_id,
                 key_lo,
@@ -653,25 +572,20 @@ pub unsafe fn sift_r3_del_route_range(
                 true,
                 spec,
                 &mut resolved,
-            )
-        }?;
-        if resolved < 0 {
-            *out_ok = false;
-            return Ok(());
-        }
-        let blocked = blocked_forced_slab(rel, part_id, key_lo)?;
-        note_dead(rel, part_id, key_lo)?;
-        route_finish_impl(rel, part_id, key_lo, spec, blocked)?;
-        *out_ok = true;
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            ))?;
+            if resolved < 0 {
+                *out_ok = false;
+                return Ok(());
+            }
+            let blocked = blocked_forced_slab(rel, part_id, key_lo)?;
+            note_dead(rel, part_id, key_lo)?;
+            route_finish_impl(rel, part_id, key_lo, spec, blocked)?;
+            *out_ok = true;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_del_route_finish`.
 pub unsafe extern "C" fn sift_del_route_finish(
     p_0: *mut HostRel,
     p_1: u64,
@@ -679,10 +593,8 @@ pub unsafe extern "C" fn sift_del_route_finish(
     p_3: *const sift_pg_base::abi::CSiftPartSpec,
     p_4: u32,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_r3_del_route_finish(p_0, p_1, p_2, p_3, p_4)) };
 }
-
 pub unsafe fn sift_r3_del_route_finish(
     rel: *mut HostRel,
     part_id: u64,
@@ -692,7 +604,6 @@ pub unsafe fn sift_r3_del_route_finish(
 ) -> Result<(), SiftError> {
     route_finish_impl(rel, part_id, key_lo, spec, blocked_slab)
 }
-
 pub unsafe fn sift_r3_del_slab_flush(
     rel: *mut HostRel,
     part_id: u64,
@@ -708,23 +619,19 @@ pub unsafe fn sift_r3_del_slab_flush(
         *out = -1;
         return Ok(());
     }
-    // SAFETY: delegates slab flush orchestration to Rust `del_slab_flush_impl`.
     let r = unsafe { del_slab_flush_impl(rel, part_id, key_lo, spec, tail, recs, n, done)? };
     *out = r;
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_due(
     rel: *mut HostRel,
     entry: *const CPartitionEntryBuf,
     horizon: u64,
     out: *mut CSlabDue,
 ) -> Result<(), SiftError> {
-    // SAFETY: computes slab grace status in Rust `l0_slab_due_impl`.
-    let d = unsafe { l0_slab_due_impl(rel, entry, horizon)? };
-    // SAFETY: `out` is writable.
-    unsafe { *out = d };
-    Ok(())
+    unsafe {
+        let d = l0_slab_due_impl(rel, entry, horizon)?;
+        *out = d;
+        Ok(())
+    }
 }

@@ -1,14 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/del/delvec_write.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -30,9 +19,13 @@ use crate::f2::storage::l0::delvec::{
     sift_r3_dv_write_fn_try,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const PAY_LEAD: usize = 8;
-
 #[inline]
 unsafe fn make_dv_qpage(
     blk: u32,
@@ -45,7 +38,6 @@ unsafe fn make_dv_qpage(
     CDvQPage {
         blk,
         _pad0: 0,
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         bytes: unsafe { bytes.add(from) },
         n: chunk,
         _pad1: 0,
@@ -54,7 +46,6 @@ unsafe fn make_dv_qpage(
         _pad2: 0,
     }
 }
-
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum XmaxForm {
     None,
@@ -62,8 +53,6 @@ enum XmaxForm {
     Rle,
     Rows,
 }
-
-/// Rust-backed `SiftDvBuilder` (opaque to C).
 #[derive(Debug)]
 pub struct CDvBuilder {
     ops: *const CDvOps,
@@ -77,7 +66,6 @@ pub struct CDvBuilder {
     xmax: u64,
     flags: u16,
 }
-
 fn check_stream_limit(total: u64) -> Result<(), SiftError> {
     if total > u32::MAX as u64 {
         return Err(limit_err(
@@ -90,12 +78,10 @@ fn check_stream_limit(total: u64) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 fn kind_of(g: &CDvGran) -> u16 {
     if g.ndead == g.granule_rows as c_int {
         return SIFT_DV_ALL_DEAD;
     }
-    // SAFETY: reads `dv_array_max` limit via `sift_host_limit_get`.
     let max_arr = unsafe { crate::c::sift_host_limit_get(c"dv_array_max".as_ptr(), 512) } as u32;
     if (g.ndead as u32) > max_arr {
         SIFT_DV_BITMAP
@@ -103,7 +89,6 @@ fn kind_of(g: &CDvGran) -> u16 {
         SIFT_DV_ARRAY16
     }
 }
-
 fn palette_of(g: &CDvGran, uniq: &mut [CDvXmaxEntry; SIFT_DVG_RLE_MAX_UNIQ + 2]) -> usize {
     let mut u = 0usize;
     for &xr in unsafe { sift_pg_base::guard::opt_slice(g.xmax, g.ndead as usize) } {
@@ -121,12 +106,9 @@ fn palette_of(g: &CDvGran, uniq: &mut [CDvXmaxEntry; SIFT_DVG_RLE_MAX_UNIQ + 2])
     }
     u
 }
-
 fn form_of(g: &CDvGran) -> (XmaxForm, usize) {
-    let mut any = false;
-    let mut all = true;
+    let (mut any, mut all) = (false, true);
     for r in 0..g.ndead as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let valid = unsafe { (*g.xmax.add(r)).xmax } != 0;
         any |= valid;
         all &= valid;
@@ -146,7 +128,6 @@ fn form_of(g: &CDvGran) -> (XmaxForm, usize) {
     }
     (XmaxForm::Rows, 0)
 }
-
 fn xmax_bytes(f: XmaxForm, ndead: usize, nuniq: usize) -> usize {
     match f {
         XmaxForm::Single => 8,
@@ -155,14 +136,12 @@ fn xmax_bytes(f: XmaxForm, ndead: usize, nuniq: usize) -> usize {
         XmaxForm::None => 0,
     }
 }
-
 fn pay_take(b: &mut CDvBuilder, n: usize) -> Result<u32, SiftError> {
     let at = b.pay.len() as u64;
     check_stream_limit(at + n as u64)?;
     b.pay.resize(at as usize + n, 0);
     Ok(at as u32)
 }
-
 fn ent_take(b: &mut CDvBuilder, gid: u32, kind: u16, ndead: u16) -> Result<usize, SiftError> {
     let hdr_sz = core::mem::size_of::<CDvHeaderData>() as u64;
     let ent_sz = core::mem::size_of::<CDvGranuleEntry>() as u64;
@@ -178,21 +157,17 @@ fn ent_take(b: &mut CDvBuilder, gid: u32, kind: u16, ndead: u16) -> Result<usize
     b.ndead += ndead as u64;
     Ok(b.ent.len() - 1)
 }
-
 fn note_deleters(
     b: &mut CDvBuilder,
     ent_idx: usize,
     recs: *const u8,
     n: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut lo = 0u64;
         for i in 0..n {
             let mut x = CDvXmaxEntry::default();
-
             ptr::copy_nonoverlapping(recs.add(i * 8), (&raw mut x).cast::<u8>(), 8);
-
             if x.xmax == 0 {
                 continue;
             }
@@ -232,9 +207,7 @@ fn note_deleters(
         Ok(())
     }
 }
-
 pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let kind = kind_of(g);
         let (form, nuniq) = form_of(g);
@@ -263,7 +236,6 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
         match form {
             XmaxForm::Single => {
                 ptr::copy_nonoverlapping(g.xmax.cast::<u8>(), b.pay.as_mut_ptr().add(xoff), 8);
-
                 b.ent[idx].kind |= SIFT_DVG_SINGLE_XMAX;
             }
             XmaxForm::Rows => {
@@ -280,13 +252,11 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
                 let _ = palette_of(g, &mut uniq);
                 let n16 = nuniq as u16;
                 b.pay[xoff..xoff + 2].copy_from_slice(&n16.to_ne_bytes());
-
                 ptr::copy_nonoverlapping(
                     uniq.as_ptr().cast::<u8>(),
                     b.pay.as_mut_ptr().add(xoff + 4),
                     nuniq * 8,
                 );
-
                 let idx_base = xoff + 4 + nuniq * 8;
                 for (r, &xr) in sift_pg_base::guard::opt_slice(g.xmax, nd)
                     .iter()
@@ -305,17 +275,14 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
         note_deleters(b, idx, g.xmax.cast::<u8>(), nd)
     }
 }
-
 pub(crate) fn dvb_raw_impl(
     b: &mut CDvBuilder,
     src: &CDvGranuleEntry,
     bytes: *const c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let idx = ent_take(b, src.granule_id, src.kind, src.ndead)?;
-        let kind = src.kind & SIFT_DVG_KIND_MASK;
-        let nd = src.ndead as usize;
+        let (kind, nd) = (src.kind & SIFT_DVG_KIND_MASK, src.ndead as usize);
         let npay = if kind == SIFT_DV_ARRAY16 {
             maxalign(nd * 2)
         } else if kind == SIFT_DV_BITMAP {
@@ -326,7 +293,6 @@ pub(crate) fn dvb_raw_impl(
         if npay > 0 {
             let off = pay_take(b, npay)? as usize;
             b.ent[idx].payload_off = off as u32;
-
             ptr::copy_nonoverlapping(
                 bytes.cast::<u8>().add(src.payload_off as usize),
                 b.pay.as_mut_ptr().add(off),
@@ -365,12 +331,10 @@ pub(crate) fn dvb_raw_impl(
         note_deleters(b, idx, x, nrec)
     }
 }
-
 pub(crate) fn dvb_finish_impl(
     b: &mut CDvBuilder,
     dir: *const CGranuleDesc,
 ) -> Result<(*mut c_char, u32), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nwords = (b.ngranules as u64).div_ceil(64) as u32;
         let hdr_sz = core::mem::size_of::<CDvHeaderData>() as u64;
@@ -421,13 +385,11 @@ pub(crate) fn dvb_finish_impl(
             entries_off: entries_off as u32,
             coverage_flags: 0,
         };
-
         ptr::copy_nonoverlapping(
             (&raw const cov).cast::<u8>(),
             buf.add(hdr_sz as usize),
             cov_sz as usize,
         );
-
         let mut h = CDvHeaderData {
             magic: SIFT_DV_MAGIC,
             version: SIFT_DV_VERSION_V2,
@@ -444,7 +406,6 @@ pub(crate) fn dvb_finish_impl(
             nextents: 1,
             pad: 0,
         };
-
         ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), buf, hdr_sz as usize);
         if !b.ent.is_empty() {
             ptr::copy_nonoverlapping(
@@ -472,11 +433,9 @@ pub(crate) fn dvb_finish_impl(
                 );
             }
         }
-
         Ok((buf.cast::<c_char>(), size as u32))
     }
 }
-
 pub(crate) fn serialize_dv(
     dv: &CDv,
     dir: *const CGranuleDesc,
@@ -495,12 +454,10 @@ pub(crate) fn serialize_dv(
         flags: SIFT_DV_FLAG_ALL_SETTLED,
     });
     for i in 0..dv.ndirty as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         dvb_gran_impl(&mut b, unsafe { &*dv.gran.add(i) })?;
     }
     dvb_finish_impl(&mut b, dir)
 }
-
 fn dv_write_streams_body_impl(
     rel: *mut HostRel,
     part_id: u32,
@@ -510,7 +467,6 @@ fn dv_write_streams_body_impl(
     g: *mut c_void,
     write_fn: CDvWriteFn,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if n > 0 {
             sift_r3_dv_meta_upgrade_v2(rel)?;
@@ -579,14 +535,12 @@ fn dv_write_streams_body_impl(
                 let hsz = core::mem::size_of::<CDvHeaderData>();
                 let esz = (next as usize) * core::mem::size_of::<CExtent>();
                 let mut dir_pay = vec![0u8; hsz + esz];
-
                 ptr::copy_nonoverlapping((&raw const hdir).cast::<u8>(), dir_pay.as_mut_ptr(), hsz);
                 ptr::copy_nonoverlapping(
                     exts.as_ptr().cast::<u8>(),
                     dir_pay.as_mut_ptr().add(hsz),
                     esz,
                 );
-
                 q[0] = CDvQPage {
                     blk: dir_blk,
                     _pad0: 0,
@@ -617,7 +571,6 @@ fn dv_write_streams_body_impl(
                         from += chunk as u64;
                     }
                 }
-
                 *desc_u32_mut(desc, DESC_DV_BLK_OFF) = dir_blk;
                 *desc_u32_mut(desc, DESC_DV_NBLOCKS_OFF) = total_blocks;
             } else {
@@ -643,11 +596,9 @@ fn dv_write_streams_body_impl(
                     q[nq] = page(ext.start + p, from as usize, chunk);
                     nq += 1;
                 }
-
                 *desc_u32_mut(desc, DESC_DV_BLK_OFF) = ext.start;
                 *desc_u32_mut(desc, DESC_DV_NBLOCKS_OFF) = ext.nblocks;
             }
-
             *desc_u64_mut(desc, DESC_DV_GEN_OFF) = s.dv_gen;
             *desc_u64_mut(desc, DESC_DV_MAX_XID_OFF) = h.xid_max;
             *desc_u64_mut(desc, DESC_NDEAD_OFF) = h.ndead_total;
@@ -661,7 +612,6 @@ fn dv_write_streams_body_impl(
             let sfl = desc_u32_mut(desc, DESC_SEC_FLAGS_OFF);
             *sfl = (*sfl & !SIFT_PART_DESC_HAS_DELTA_TAIL as u32)
                 | SIFT_PART_DESC_DV_TAIL_KNOWN as u32;
-
             sift_r3_dv_set_meta_try(rel, part_id, h, desc)?;
             if fail {
                 use crate::f2::storage::root::stor::sift_r3_raise_disk_full_try;
@@ -677,7 +627,6 @@ fn dv_write_streams_body_impl(
         flush_q(&q, &mut nq)
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_dvb_new(
     ops: *const CDvOps,
@@ -698,67 +647,43 @@ pub extern "C" fn sift_dvb_new(
         flags: SIFT_DV_FLAG_ALL_SETTLED,
     }))
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dvb_gran`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder, p_1: *const CDvGran) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || sift_r3_dvb_gran(p_0, p_1))
     };
 }
-
 pub unsafe fn sift_r3_dvb_gran(b: *mut CDvBuilder, g: *const CDvGran) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { dvb_gran_impl(&mut *b, &*g) }
 }
-
 pub unsafe fn sift_r3_dvb_raw(
     b: *mut CDvBuilder,
     src: *const CDvGranuleEntry,
     bytes: *const c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { dvb_raw_impl(&mut *b, &*src, bytes) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dvb_finish`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder, p_1: *mut u32) -> *mut c_char {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
             sift_r3_dvb_finish(p_0, p_1, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_dvb_finish(
     b: *mut CDvBuilder,
     len_out: *mut u32,
     out: *mut *mut c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer was previously allocated via Box::into_raw and is uniquely owned.
-    let mut bx = unsafe { Box::from_raw(b) };
-    let (p, l) = dvb_finish_impl(&mut bx, ptr::null())?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
+        let mut bx = Box::from_raw(b);
+        let (p, l) = dvb_finish_impl(&mut bx, ptr::null())?;
         *len_out = l;
         *out = p;
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dvd_serialize_packed`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dvd_serialize_packed(
     p_0: *const CDv,
@@ -766,14 +691,12 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
     p_2: *const CDvOps,
     p_3: *mut u64,
 ) -> *mut c_char {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
             sift_r3_dvd_serialize(p_0, p_1, p_2, p_3, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_dvd_serialize(
     dv: *const CDv,
     dir: *const CGranuleDesc,
@@ -781,20 +704,13 @@ pub unsafe fn sift_r3_dvd_serialize(
     len_out: *mut u64,
     out: *mut *mut c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let (p, l) = serialize_dv(unsafe { &*dv }, dir, ops)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
+        let (p, l) = serialize_dv(&*dv, dir, ops)?;
         *len_out = l as u64;
         *out = p;
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dv_write_streams_body`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_write_streams_body(
     p_0: *mut sift_abi::HostRel,
@@ -805,14 +721,12 @@ pub unsafe extern "C" fn sift_dv_write_streams_body(
     p_5: *mut c_void,
     p_6: CDvWriteFn,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(p_0, || {
             sift_r3_dv_write_streams_body(p_0, p_1, p_2, p_3, p_4, p_5, p_6)
         })
     };
 }
-
 pub unsafe fn sift_r3_dv_write_streams_body(
     rel: *mut HostRel,
     part_id: u32,

@@ -1,36 +1,24 @@
-//! Live C-ABI cutover for `src/table/f1/{mvcc,vers,verify,keyorder}.c` (all 4 deleted),
-//! backed by `sift-table-f1`.
-
 use crate::tomb::tomb::CSiftTomb;
+use crate::tomb::tomb::{SIFT_TOMB_HOT, SIFT_TOMB_LOCK, SIFT_TOMB_UPDATE};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
-use std::collections::HashMap;
-
 use sift_table_f1::mvcc::{DelState, VerState};
-
-use crate::tomb::tomb::{SIFT_TOMB_HOT, SIFT_TOMB_LOCK, SIFT_TOMB_UPDATE};
-
+use std::collections::HashMap;
 const SIFT_TBL_HOPS_MAX: usize = 65536;
 const SIFT_CHAIN_TRIES: usize = 1_048_576;
 use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
-
 use crate::abi::consts_shared::SNAPSHOT_MVCC;
 const SNAPSHOT_SELF: i32 = 1;
 use crate::abi::consts_shared::{SNAPSHOT_ANY, SNAPSHOT_DIRTY};
 const SNAPSHOT_NON_VACUUMABLE: i32 = 6;
-
 const DIRTY_XID_ABORTED: i32 = 3;
 const DIRTY_XID_RUNNING: i32 = 5;
-use crate::table::leaf::SIFT_XSTAT_SELF;
-
 pub use crate::abi::sift_types::CSiftColVerSum;
-
+use crate::table::leaf::SIFT_XSTAT_SELF;
 const _: () = assert!(size_of::<CSiftColVerSum>() == 16);
-
-/// C-ABI `SiftTblRowVer` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblRowVer {
@@ -45,10 +33,7 @@ pub struct CSiftTblRowVer {
     pub _pad2: u32,
     pub tuple: *mut c_void,
 }
-
 const _: () = assert!(size_of::<CSiftTblRowVer>() == 40);
-
-/// C-ABI `SiftTblDel` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblDel {
@@ -63,9 +48,7 @@ pub struct CSiftTblDel {
     pub self_locked: bool,
     pub _pad2: [u8; 7],
 }
-
 const _: () = assert!(size_of::<CSiftTblDel>() == 40);
-
 #[derive(Default)]
 struct HopEntry {
     relid: u32,
@@ -73,18 +56,14 @@ struct HopEntry {
     generation: u64,
     map: HashMap<u64, u64>,
 }
-
 thread_local! {
     static CHAIN_HOPS: RefCell<HashMap<usize, HopEntry>> = RefCell::new(HashMap::new());
 }
-
-/// Drops cached HOT-chain hops for a retired or evicted `SiftTblRel` handle.
 pub(crate) fn clear_chain_hops_for_st(st_key: usize) {
     CHAIN_HOPS.with(|cell| {
         cell.borrow_mut().remove(&st_key);
     });
 }
-
 use crate::dml::leaf::{
     Q_F1_REL_FIELDS, t1_invariant_fail as sift_t1_invariant_fail,
     t1_rel_id_tomb_gen as sift_t1_rel_id_tomb_gen,
@@ -96,7 +75,6 @@ use crate::dml::leaf::{
     t1_xid_self_visible as sift_t1_xid_self_visible,
 };
 use crate::tomb::entry::{sift_tomb_deletes as sift_t1_tomb_deletes, sift_tomb_find};
-
 #[inline]
 unsafe fn sift_t1_tomb_find(
     st: *const sift_abi::HostTableState,
@@ -104,36 +82,22 @@ unsafe fn sift_t1_tomb_find(
     n_out: &mut i32,
 ) -> *const CSiftTomb {
     let tomb_ptr = crate::table::f2::leaf::tbl_q_ptr(Q_F1_REL_FIELDS, st.cast(), ptr::null(), 4);
-    // SAFETY: `tomb_ptr` is `&st->tomb`.
     unsafe { sift_tomb_find(tomb_ptr.cast(), key, n_out) }
 }
-
-/// Direct C export: `sift_tbl_xid_aborted`.
 pub extern "C" fn sift_tbl_xid_aborted(xid: u32) -> bool {
     sift_t1_xid_dirty_status(xid) == DIRTY_XID_ABORTED
 }
-
-/// Direct C export: `sift_tbl_xid_removable`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_tbl_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> bool {
     if xid < FIRST_NORMAL_XID {
         return true;
     }
     sift_t1_xid_removable(rel, xid)
 }
-
-/// Direct C export: `sift_tbl_del_state`.
-///
-/// # Safety
-/// `st` and `del_out` must be valid pointers.
 pub unsafe fn sift_tbl_del_state(
     st: *const sift_abi::HostTableState,
     key: u64,
     del_out: *mut CSiftTblDel,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut del = CSiftTblDel {
             state: DelState::None as i32,
@@ -174,91 +138,73 @@ pub unsafe fn sift_tbl_del_state(
         *del_out = del;
     }
 }
-
-/// Direct C export: `sift_tbl_hot_next`.
-///
-/// # Safety
-/// `st` and `succ_out` must be valid pointers.
 pub unsafe fn sift_tbl_hot_next(
     st: *const sift_abi::HostTableState,
     key: u64,
     succ_out: &mut u64,
 ) -> bool {
     let mut del = CSiftTblDel::default();
-    // SAFETY: `st` is valid.
     unsafe { sift_tbl_del_state(st, key, &mut del) };
     *succ_out = del.succ;
     del.hot
 }
-
-/// Direct C export: `sift_tbl_inserted_visible`.
-///
-/// # Safety
-/// `snapshot`, `rv`, and `dead_out` must be valid pointers.
 pub unsafe fn sift_tbl_inserted_visible(
     snapshot: *mut sift_abi::HostSnap,
     rv_ptr: *const CSiftTblRowVer,
     dead_out: &mut bool,
 ) -> bool {
-    // SAFETY: `rv_ptr` and `dead_out` are valid.
-    let rv = unsafe { &*rv_ptr };
-    *dead_out = false;
-    let mut stype = 0i32;
-    let mut curcid = 0u32;
-    // SAFETY: reads `snapshot->snapshot_type` and `curcid`.
-    unsafe { sift_t1_snap_info(snapshot, &mut stype, &mut curcid) };
-    if stype == SNAPSHOT_DIRTY {
-        sift_t1_snap_set_dirty(snapshot.cast(), 0, 0, 0);
-    }
-    if rv.xmin == 0 {
-        return true;
-    }
-    if (rv.flags & SIFT_TBL_REC_DEAD) != 0 {
-        *dead_out = true;
-        return stype == SNAPSHOT_ANY;
-    }
-    match stype {
-        SNAPSHOT_ANY => true,
-        SNAPSHOT_MVCC => {
-            let status = sift_t1_xid_mvcc_status(rv.xmin, snapshot, true);
-            *dead_out = status == DIRTY_XID_ABORTED;
-            sift_t1_xid_mvcc_visible(status, rv.cmin, snapshot)
+    unsafe {
+        let rv = &*rv_ptr;
+        *dead_out = false;
+        let (mut stype, mut curcid) = (0i32, 0u32);
+        sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
+        if stype == SNAPSHOT_DIRTY {
+            sift_t1_snap_set_dirty(snapshot.cast(), 0, 0, 0);
         }
-        SNAPSHOT_SELF => {
-            if sift_t1_xid_self_visible(rv.xmin) {
-                return true;
+        if rv.xmin == 0 {
+            return true;
+        }
+        if (rv.flags & SIFT_TBL_REC_DEAD) != 0 {
+            *dead_out = true;
+            return stype == SNAPSHOT_ANY;
+        }
+        match stype {
+            SNAPSHOT_ANY => true,
+            SNAPSHOT_MVCC => {
+                let status = sift_t1_xid_mvcc_status(rv.xmin, snapshot, true);
+                *dead_out = status == DIRTY_XID_ABORTED;
+                sift_t1_xid_mvcc_visible(status, rv.cmin, snapshot)
             }
-            *dead_out = !sift_t1_xid_in_progress(rv.xmin);
-            false
-        }
-        SNAPSHOT_DIRTY | SNAPSHOT_NON_VACUUMABLE => {
-            let status = sift_t1_xid_dirty_status(rv.xmin);
-            if status == DIRTY_XID_RUNNING && stype == SNAPSHOT_DIRTY {
-                let tok = if (rv.flags & SIFT_TBL_REC_SPEC) != 0 {
-                    rv.token
-                } else {
-                    0
-                };
-                sift_t1_snap_set_dirty(snapshot.cast(), rv.xmin, 0, tok);
+            SNAPSHOT_SELF => {
+                if sift_t1_xid_self_visible(rv.xmin) {
+                    return true;
+                }
+                *dead_out = !sift_t1_xid_in_progress(rv.xmin);
+                false
             }
-            let aborted = status == DIRTY_XID_ABORTED;
-            *dead_out = aborted;
-            !aborted
+            SNAPSHOT_DIRTY | SNAPSHOT_NON_VACUUMABLE => {
+                let status = sift_t1_xid_dirty_status(rv.xmin);
+                if status == DIRTY_XID_RUNNING && stype == SNAPSHOT_DIRTY {
+                    let tok = if (rv.flags & SIFT_TBL_REC_SPEC) != 0 {
+                        rv.token
+                    } else {
+                        0
+                    };
+                    sift_t1_snap_set_dirty(snapshot.cast(), rv.xmin, 0, tok);
+                }
+                let aborted = status == DIRTY_XID_ABORTED;
+                *dead_out = aborted;
+                !aborted
+            }
+            _ => sift_t1_invariant_fail(c"sift_table: unsupported snapshot type".as_ptr()),
         }
-        _ => sift_t1_invariant_fail(c"sift_table: unsupported snapshot type".as_ptr()),
     }
 }
-
-/// Direct C export: `sift_tbl_ver_state`.
-///
-/// # Safety
-/// `rel`, `snapshot` (nullable), and `sum_ptr` must be valid.
 pub unsafe fn sift_tbl_ver_state(
     rel: *mut sift_abi::HostRel,
     snapshot: *mut sift_abi::HostSnap,
     sum_ptr: *const CSiftColVerSum,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sum = &*sum_ptr;
         if !sum.any {
@@ -267,8 +213,7 @@ pub unsafe fn sift_tbl_ver_state(
         if snapshot.is_null() || sum.frozen_rows || sum.xmin_lo != sum.xmin_hi {
             return VerState::Rows as i32;
         }
-        let mut stype = 0i32;
-        let mut curcid = 0u32;
+        let (mut stype, mut curcid) = (0i32, 0u32);
         sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
         if stype != SNAPSHOT_MVCC {
             return VerState::Rows as i32;
@@ -302,22 +247,19 @@ pub unsafe fn sift_tbl_ver_state(
         VerState::None as i32
     }
 }
-
 unsafe fn ended_by(
     rel: *mut sift_abi::HostRel,
     st: *const sift_abi::HostTableState,
     snapshot: *mut sift_abi::HostSnap,
     key: u64,
 ) -> Option<CSiftTomb> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n = 0i32;
         let e_ptr = sift_t1_tomb_find(st, key, &mut n);
         if e_ptr.is_null() || n <= 0 {
             return None;
         }
-        let mut stype = 0i32;
-        let mut curcid = 0u32;
+        let (mut stype, mut curcid) = (0i32, 0u32);
         sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
         let ents = slice::from_raw_parts(e_ptr, n as usize);
         let mut end: Option<CSiftTomb> = None;
@@ -334,24 +276,16 @@ unsafe fn ended_by(
         end
     }
 }
-
-/// Direct C export: `sift_tbl_visible`.
-///
-/// # Safety
-/// `rel`, `st`, `snapshot`, and `rv_ptr` must be valid pointers.
 pub unsafe fn sift_tbl_visible(
     rel: *mut sift_abi::HostRel,
     st: *const sift_abi::HostTableState,
     snapshot: *mut sift_abi::HostSnap,
     rv_ptr: *const CSiftTblRowVer,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut dead = false;
-        let rv = &*rv_ptr;
+        let (mut dead, rv) = (false, &*rv_ptr);
         if !sift_tbl_inserted_visible(snapshot, rv_ptr, &mut dead) {
-            let mut stype = 0i32;
-            let mut curcid = 0u32;
+            let (mut stype, mut curcid) = (0i32, 0u32);
             sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
             if !dead && stype == SNAPSHOT_MVCC {
                 sift_t1_serial_conflict_out(rel, rv.xmin, snapshot);
@@ -361,17 +295,11 @@ pub unsafe fn sift_tbl_visible(
         ended_by(rel, st, snapshot, rv.key).is_none()
     }
 }
-
-/// Direct C export: `sift_tbl_deleted_by_self`.
-///
-/// # Safety
-/// `st` and `snapshot` must be valid pointers.
 pub unsafe fn sift_tbl_deleted_by_self(
     st: *const sift_abi::HostTableState,
     snapshot: *mut sift_abi::HostSnap,
     key: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n = 0i32;
         let e_ptr = sift_t1_tomb_find(st, key, &mut n);
@@ -390,11 +318,6 @@ pub unsafe fn sift_tbl_deleted_by_self(
         false
     }
 }
-
-/// Direct C export: `sift_tbl_chain_skip`.
-///
-/// # Safety
-/// `rel`, `st`, `snapshot`, and `dead` (nullable) must be valid pointers.
 pub unsafe fn sift_tbl_chain_skip(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -402,18 +325,12 @@ pub unsafe fn sift_tbl_chain_skip(
     mut key: u64,
     dead: *mut bool,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut stype = 0i32;
-        let mut curcid = 0u32;
+        let (mut stype, mut curcid) = (0i32, 0u32);
         sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
         let use_hops = stype == SNAPSHOT_MVCC || stype == SNAPSHOT_DIRTY || stype == SNAPSHOT_SELF;
-        let from = key;
-        let st_key = st as usize;
-        let mut relid = 0u32;
-        let mut relnumber = 0u32;
-        let mut tomb_gen = 0u64;
-        let mut had_hop = false;
+        let (from, st_key) = (key, st as usize);
+        let (mut relid, mut relnumber, mut tomb_gen, mut had_hop) = (0u32, 0u32, 0u64, false);
         let mut settled = from;
         if use_hops {
             sift_t1_rel_id_tomb_gen(st, &mut relid, &mut relnumber, &mut tomb_gen);
@@ -468,8 +385,6 @@ pub unsafe fn sift_tbl_chain_skip(
         key
     }
 }
-
-/// Computes `out_of_order_pct` for `sift_tbl_key_state` (`keyorder.c`).
 pub(crate) fn sift_rs_f1_tbl_key_ooo_pct(units: i64, point: f64) -> f64 {
     if units > 1 {
         let raw = 100.0 * (point - 1.0) / ((units - 1) as f64);
@@ -478,11 +393,6 @@ pub(crate) fn sift_rs_f1_tbl_key_ooo_pct(units: i64, point: f64) -> f64 {
         0.0
     }
 }
-
-/// Binary searches sorted `sbs[0..nsb]` for `sb` (`vers_find` in `vers.c`).
-///
-/// # Safety
-/// `sbs` must hold `nsb` ascending `u32` values.
 pub(crate) unsafe fn sift_rs_f1_tbl_vers_bsearch(
     sbs: *const u32,
     nsb: u32,
@@ -492,7 +402,6 @@ pub(crate) unsafe fn sift_rs_f1_tbl_vers_bsearch(
     if nsb == 0 || sbs.is_null() {
         return false;
     }
-    // SAFETY: `sbs` holds `nsb` elements.
     let slice = unsafe { slice::from_raw_parts(sbs, nsb as usize) };
     if sb < slice[0] || sb > slice[slice.len() - 1] {
         return false;
@@ -504,6 +413,4 @@ pub(crate) unsafe fn sift_rs_f1_tbl_vers_bsearch(
         false
     }
 }
-
-/// Suppress unused constant warning.
 const _: u32 = FROZEN_XID;

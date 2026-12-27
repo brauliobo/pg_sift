@@ -1,15 +1,3 @@
-//! Derived refresh check, restart check, step, and maintain orchestration (`refresh.c`).
-
-use core::ffi::c_int;
-use core::mem::MaybeUninit;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
-use crate::c::sift_host_free;
-use crate::host::sift_horizon_read_unguard;
-
 use super::super::derived_ledger_api::dir::{sift_derived_ledger_read, sift_derived_previous};
 use super::super::derived_plan_api::derived_epochs_sufficient;
 use super::refresh::{
@@ -42,22 +30,25 @@ use super::tail::{
     CDerivedPreReclaim, derived_fresh_tail, derived_reclaim_after, derived_reclaim_due,
     derived_reclaim_pre,
 };
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedLinkHeader;
+use crate::c::sift_host_free;
+use crate::host::sift_horizon_read_unguard;
+use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader};
 use crate::preagg::derived::demand::sift_derived_same_base;
-use crate::preagg::derived::refresh::sift_derived_needs_by_state;
-use crate::preagg::derived::refresh::sift_derived_reclaim_floor;
-use crate::preagg::derived::refresh::sift_derived_reclaim_owed;
-use crate::preagg::derived::refresh::sift_derived_reclaim_retry_unfiltered;
-use crate::preagg::derived::refresh::sift_derived_should_note_ok;
-use crate::preagg::derived::refresh::sift_derived_step_post_refresh;
-
+use crate::preagg::derived::refresh::{
+    sift_derived_needs_by_state, sift_derived_reclaim_floor, sift_derived_reclaim_owed,
+    sift_derived_reclaim_retry_unfiltered, sift_derived_should_note_ok,
+    sift_derived_step_post_refresh,
+};
+use core::ffi::c_int;
+use core::mem::MaybeUninit;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 unsafe fn derived_needs_refresh_impl(
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,
     check_refresh_mode: bool,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let ops = sift_derived_ops(index);
         if ops.is_null() {
@@ -87,8 +78,7 @@ unsafe fn derived_needs_refresh_impl(
         let mut base_buf = [0u8; 64];
         let base_rel = sift_host_derived_bind_open(heap, index, base_buf.as_mut_ptr().cast());
         let bound = !base_rel.is_null();
-        let mut same = false;
-        let mut identity_ok = false;
+        let (mut same, mut identity_ok) = (false, false);
         if bound {
             let mut identity = SiftDerivedLinkHeader::default();
             sift_host_derived_identity(base_buf.as_ptr().cast(), index, &mut identity);
@@ -107,8 +97,7 @@ unsafe fn derived_needs_refresh_impl(
         let kind = sift_host_derived_ops_kind(ops.cast());
         if identity_ok && !has_build_op {
             let base_guarded = sift_horizon_read_guard(base_rel.cast());
-            let mut mver = 0u64;
-            let mut trows = 0u64;
+            let (mut mver, mut trows) = (0u64, 0u64);
             let mut plan = sift_host_derived_plan_get(base_rel, false, true, &mut mver, &mut trows);
             guarded = sift_horizon_read_guard(index);
             sift_host_derived_read_meta_snap(index, meta_buf.as_mut_ptr().cast(), &mut meta_snap);
@@ -161,8 +150,7 @@ unsafe fn derived_needs_refresh_impl(
             guarded = sift_horizon_read_guard(index);
             sift_host_derived_read_meta_snap(index, meta_buf.as_mut_ptr().cast(), &mut meta_snap);
             sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut ledger, false);
-            let mut mver = 0u64;
-            let mut trows = 0u64;
+            let (mut mver, mut trows) = (0u64, 0u64);
             let plan = sift_host_derived_plan_get(base_rel, false, false, &mut mver, &mut trows);
             same = (same || sift_host_derived_scope_delta_only(base_rel, index, &ledger, plan))
                 && !sift_host_derived_ops_refresh_needed(
@@ -179,18 +167,10 @@ unsafe fn derived_needs_refresh_impl(
         !same && (bound || ledger.header.derived_state == SIFT_DERIVED_READY)
     }
 }
-
-/// Checks if derived index wants restart (`sift_derived_wants_restart`).
-///
-/// # Safety
-/// `index` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: acquires conditional heap+input locks via PG leaf and checks refresh need.
     unsafe {
-        let mut heap = ptr::null_mut();
-        let mut locks = ptr::null_mut();
-        let mut heapoid = 0u32;
+        let (mut heap, mut locks, mut heapoid) = (ptr::null_mut(), ptr::null_mut(), 0u32);
         if !sift_host_derived_wants_restart_open(index, &mut heap, &mut locks, &mut heapoid) {
             return false;
         }
@@ -199,21 +179,13 @@ pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut sift_abi::HostRe
         needed
     }
 }
-
-/// Checks if derived index needs refresh (`sift_derived_needs_refresh`).
-///
-/// # Safety
-/// `heap` and `index` must be valid.
 pub(crate) unsafe fn sift_derived_needs_refresh(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
 ) -> bool {
-    // SAFETY: delegates to `derived_needs_refresh_impl`.
     unsafe { derived_needs_refresh_impl(index, heap, false) }
 }
-
 unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) -> c_int {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let start = sift_host_derived_now_and_io(ptr::null_mut());
         let wal_before = sift_host_derived_wal_bytes();
@@ -235,8 +207,7 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
             sift_host_derived_step_watch_rel(sift_host_derived_rel_oid(base_rel.cast()));
         }
         let mut step = SIFT_MSTEP_DONE;
-        let mut have_meta_after = false;
-        let mut fresh_tail = false;
+        let (mut have_meta_after, mut fresh_tail) = (false, false);
         let mut meta_after = [0u8; 512];
         if base_rel.is_null() && sift_derived_base_quarantined(open.heap, open.index) {
             sift_host_derived_skip_dep_quarantined();
@@ -266,8 +237,7 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
             );
             sift_host_derived_progress_end_more(began, step == SIFT_MSTEP_MORE);
             let spent = sift_host_derived_step_budget_spent();
-            let mut carry_tail = false;
-            let mut check_fresh = false;
+            let (mut carry_tail, mut check_fresh) = (false, false);
             let unch = LAST_REFRESH_PAYLOAD_UNCHANGED.load(Ordering::Relaxed);
             sift_derived_step_post_refresh(
                 !res.is_null(),
@@ -371,21 +341,12 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
         step
     }
 }
-
-/// Runs one maintenance step on a derived index (`sift_derived_step`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_derived_step(indexoid: u32) -> c_int {
-    // SAFETY: delegates to `derived_step_impl`.
     unsafe { derived_step_impl(indexoid, ptr::null_mut()) }
 }
-
-/// Runs full synchronous maintenance on a derived index (`sift_derived_maintain`).
-///
-/// # Safety
-/// `res` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CManifestMaintainResult) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let heap = sift_host_derived_maintain_open(indexoid);
         let mut blocks_before = i64::from(INVALID_BLOCK_NUMBER);

@@ -1,32 +1,12 @@
-//! Rust implementation of core aggregate planning (`plan_core`), replacing
-//! `src/host_pg/agg_plan_pl_plan.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::client::fd_get;
-use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS};
-use crate::plan::host::invoke;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_planner::analytical_plan::{
-    single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm,
-};
-use sift_vec::cte_plan::plan::join_path_finalize_costs;
-use sift_vec::cte_plan::plan::join_path_group_counts;
-use sift_vec::cte_plan::plan::scale_preagg_extra_total;
-
-use crate::hooks::sift_agg_forced;
-use crate::hooks::sift_agg_two_dim_deferred;
-use crate::hooks::{sift_agg_open_scan_ok, sift_agg_spec_batch_fits};
-use crate::hooks::{sift_store_ops_at, sift_store_ops_count};
-
 use super::path_build::{make_path_impl, postgres_path_for, price_distinct_sorts_impl};
+use crate::hooks::{sift_agg_forced, sift_agg_two_dim_deferred};
 use crate::hooks::{
     sift_agg_gen_fits, sift_agg_join_parallel_safe, sift_agg_par_add_path, sift_agg_price_preagg,
     sift_agg_rels_have_index, sift_agg_spec_path_avgs, sift_agg_threads_price,
 };
+use crate::hooks::{sift_agg_open_scan_ok, sift_agg_spec_batch_fits};
+use crate::hooks::{sift_store_ops_at, sift_store_ops_count};
 use crate::ile::keys_src::sift_agg_rel_sources_alloc;
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::ile::util::sift_agg_force_price;
@@ -34,17 +14,16 @@ use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL,
     RELOPT_OTHER_MEMBER_REL, SIFT_AGG_ARM_SEARCH, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
 };
-use crate::plan::bridge::pg::bms_membership;
-use crate::plan::bridge::pg::bms_singleton_member;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_concat_copy;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make3;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::pg::{
+    bms_membership, bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3,
+    list_to_vec,
+};
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
 use crate::plan::fuse::api::sift_agg_fuse_plan_ok;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS};
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -53,18 +32,17 @@ use crate::plan::ir::extract_grain::sift_agg_distinct_paths;
 use crate::plan::join::plan::lookup::sift_agg_lookup_paths;
 use crate::plan::join::push::sift_agg_join_push_paths;
 use crate::plan::node::misc::sift_agg_numeric_paths;
-use crate::plan::pb::exports::card::sift_agg_aggs_row_cost;
-use crate::plan::pb::exports::card::sift_agg_open_cost;
-use crate::plan::pb::exports::card::sift_agg_quals_sel;
-use crate::plan::pb::exports::card::sift_agg_reported_groups;
-use crate::plan::pb::exports::card::sift_agg_sets_groups;
-use crate::plan::pb::exports::card::sift_agg_source_group_path;
+use crate::plan::pb::exports::card::{
+    sift_agg_aggs_row_cost, sift_agg_open_cost, sift_agg_quals_sel, sift_agg_reported_groups,
+    sift_agg_sets_groups, sift_agg_source_group_path,
+};
 use crate::plan::pb::exports::{
     sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows,
     sift_agg_group_exprs_of, sift_agg_group_spill_cost, sift_agg_normal_cost, sift_agg_note_normal,
     sift_agg_plan_shape, sift_agg_refuse,
 };
 use crate::plan::rewrites::partition::partition_paths_impl;
+use crate::plan::rewrites::plan::outputs_as_written_impl;
 use crate::plan::scope::plan_path::emit::{
     sift_agg_scope_detach_summary_paths, sift_agg_scope_out_has_summary_path,
     sift_agg_scope_reattach_summary_paths, sift_agg_scope_restore_skip_preagg,
@@ -78,9 +56,15 @@ use crate::plan::unnest::plan_cost::{
     sift_agg_unnest_floor_groups, sift_agg_unnest_native_wins, sift_agg_unnest_rows,
     sift_agg_unnest_upper_paths,
 };
-
-use crate::plan::rewrites::plan::outputs_as_written_impl;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_planner::analytical_plan::{
+    single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm,
+};
+use sift_vec::cte_plan::plan::{
+    join_path_finalize_costs, join_path_group_counts, scale_preagg_extra_total,
+};
 fn refuse_single_rows(why: u32, msg: &[u8], tuples: f64) -> Result<(), SiftError> {
     let _ = invoke::call!(
         sift_agg_arm_refused_rows,
@@ -92,42 +76,42 @@ fn refuse_single_rows(why: u32, msg: &[u8], tuples: f64) -> Result<(), SiftError
     )?;
     Ok(())
 }
-
 fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
-    let ho = !p.ops.is_null();
-    let (hz, ho_ord, hj, zbits, obits, jbits, pbits) = if ho {
-        let o0 = node_get(54, p2u(p.ops), 0);
-        let o1 = node_get(54, p2u(p.ops), 1);
-        (
-            o0[0] != 0,
-            o0[1] != 0,
-            o0[2] != 0,
-            o1[0],
-            o1[1],
-            o1[2],
-            o1[3],
-        )
-    } else {
-        (false, false, false, 0, 0, 0, 0)
-    };
-    let iu = !p.spec.ext.is_null() && unsafe { (*p.spec.ext).unnest };
-    let open_ok = if ho && !hz {
-        unsafe { sift_agg_open_scan_ok(&raw const p.spec) }
-    } else {
-        true
-    };
-    let bcols = (zbits >> 32) as i32;
-    let batch_fits =
-        !hz || bcols == 0 || unsafe { sift_agg_spec_batch_fits(&raw const p.spec, bcols) };
-    let scan_rows_ok = ho_ord && ((obits >> 8) & 1) != 0;
-    let par_ok = ho
-        && if iu {
-            hj && ((jbits >> 4) & 1) != 0
+    unsafe {
+        let ho = !p.ops.is_null();
+        let (hz, ho_ord, hj, zbits, obits, jbits, pbits) = if ho {
+            let o0 = node_get(54, p2u(p.ops), 0);
+            let o1 = node_get(54, p2u(p.ops), 1);
+            (
+                o0[0] != 0,
+                o0[1] != 0,
+                o0[2] != 0,
+                o1[0],
+                o1[1],
+                o1[2],
+                o1[3],
+            )
         } else {
-            (pbits & 1) != 0
+            (false, false, false, 0, 0, 0, 0)
         };
-    use sift_planner::analytical_plan::FormatLackCode;
-    match single_format_lacks(
+        let iu = !p.spec.ext.is_null() && (*p.spec.ext).unnest;
+        let open_ok = if ho && !hz {
+            sift_agg_open_scan_ok(&raw const p.spec)
+        } else {
+            true
+        };
+        let bcols = (zbits >> 32) as i32;
+        let batch_fits =
+            !hz || bcols == 0 || { sift_agg_spec_batch_fits(&raw const p.spec, bcols) };
+        let scan_rows_ok = ho_ord && ((obits >> 8) & 1) != 0;
+        let par_ok = ho
+            && if iu {
+                hj && ((jbits >> 4) & 1) != 0
+            } else {
+                (pbits & 1) != 0
+            };
+        use sift_planner::analytical_plan::FormatLackCode;
+        match single_format_lacks(
         ho,
         hz,
         open_ok,
@@ -156,8 +140,8 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
         FormatLackCode::JsonbUnnest => Some(b"an unnest of a jsonb array\0"),
         FormatLackCode::ParallelScan => Some(b"a parallel scan\0"),
     }
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn add_join_path_impl(
     p: *mut CAggPlan,
@@ -168,420 +152,419 @@ pub fn add_join_path_impl(
     mut extra_total: f64,
     pg_rows: f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &mut *p };
-    let root = p2u(ap.root);
-    let rel = p2u(ap.rel);
-    let out_rel = p2u(ap.out);
-    let parse = node_get(47, root, 0)[0];
-    let tuples = f64::from_bits(node_get(48, rel, 3)[1]);
-    let input_rows = if !ap.xseed.is_null() && unsafe { (*ap.xseed).elem.semi } {
-        pg_rows
-    } else {
-        f64::from_bits(invoke::call!(
-            sift_agg_unnest_rows,
+    unsafe {
+        let ap = &mut *p;
+        let root = p2u(ap.root);
+        let rel = p2u(ap.rel);
+        let out_rel = p2u(ap.out);
+        let parse = node_get(47, root, 0)[0];
+        let tuples = f64::from_bits(node_get(48, rel, 3)[1]);
+        let input_rows = if !ap.xseed.is_null() && (*ap.xseed).elem.semi {
+            pg_rows
+        } else {
+            f64::from_bits(invoke::call!(
+                sift_agg_unnest_rows,
+                f64_ptr_f64,
+                p2u(p),
+                pg_rows.to_bits()
+            )?)
+        };
+        let num_paths = invoke::call!(sift_agg_numeric_paths, ptr_ptr, p2u(&raw const ap.spec))?;
+        let path_avgs = sift_agg_spec_path_avgs(&ap.spec);
+        let postgres = path_avgs > 0 || num_paths != 0;
+        ap.spec.lock_k = if child_paths == 0 && ap.spec.ext.is_null() && ap.spec.nparts == 0 {
+            limit_of_impl(parse)?
+        } else {
+            0
+        };
+        if let Some(lack) = format_lacks(ap) {
+            refuse_single_rows(AGG_REFUSE_FORMAT, lack, tuples)?;
+            return Ok(());
+        }
+        let floor_g = f64::from_bits(invoke::call!(
+            sift_agg_unnest_floor_groups,
             f64_ptr_f64,
             p2u(p),
             pg_rows.to_bits()
-        )?)
-    };
-    let num_paths = invoke::call!(sift_agg_numeric_paths, ptr_ptr, p2u(&raw const ap.spec))?;
-    // SAFETY: the planner spec and aggregate calls are live.
-    let path_avgs = unsafe { sift_agg_spec_path_avgs(&ap.spec) };
-    let postgres = path_avgs > 0 || num_paths != 0;
-    ap.spec.lock_k = if child_paths == 0 && ap.spec.ext.is_null() && ap.spec.nparts == 0 {
-        limit_of_impl(parse)?
-    } else {
-        0
-    };
-    if let Some(lack) = format_lacks(ap) {
-        refuse_single_rows(AGG_REFUSE_FORMAT, lack, tuples)?;
-        return Ok(());
-    }
-    let floor_g = f64::from_bits(invoke::call!(
-        sift_agg_unnest_floor_groups,
-        f64_ptr_f64,
-        p2u(p),
-        pg_rows.to_bits()
-    )?);
-    let sg_est = f64::from_bits(invoke::call!(
-        sift_agg_sets_groups,
-        f64_ptr_ptr_f64_bool,
-        p2u(p),
-        group_exprs,
-        input_rows.to_bits(),
-        1
-    )?);
-    let sg_raw = f64::from_bits(invoke::call!(
-        sift_agg_sets_groups,
-        f64_ptr_ptr_f64_bool,
-        p2u(p),
-        group_exprs,
-        input_rows.to_bits(),
-        0
-    )?);
-    let (g_ok, groups, held) = join_path_group_counts(
-        ap.spec.nkeys,
-        ap.spec.nsets,
-        floor_g,
-        sg_est,
-        sg_raw,
-        postgres,
-        ap.spec.nparts,
-        !ap.text.is_null(),
-    );
-    if !g_ok {
-        return Ok(());
-    }
-    if invoke::call!(
-        sift_agg_gen_fits,
-        bool_ptr_f64,
-        p2u(&raw const ap.spec),
-        held.to_bits()
-    )? == 0
-    {
-        let msg = b"the states of a generic aggregate for the groups pass the hash memory limit\0";
-        refuse_single_rows(AGG_REFUSE_AGGREGATE, msg, tuples)?;
-        return Ok(());
-    }
-    if !ap.text.is_null() {
-        let relid = node_get(48, rel, 0)[0] & 0xFFFF;
-        let tsel = f64::from_bits(invoke::call!(
-            sift_agg_quals_sel,
-            f64_ptr_ptr_int,
-            root,
-            p2u(ap.text_quals),
-            relid
         )?);
-        if invoke::call!(
-            sift_agg_search_key_first,
-            bool_ptr_ptr_f64,
-            root,
-            rel,
-            (tuples * tsel).to_bits()
-        )? != 0
-        {
-            let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
-            let _ = invoke::call!(
-                sift_agg_refuse,
-                void_ptr_u32_ptr_f64_f64,
-                p2u(SIFT_AGG_ARM_SEARCH.as_ptr()),
-                u64::from(AGG_REFUSE_COST),
-                p2u(msg.as_ptr()),
-                0.0f64.to_bits(),
-                (-1.0f64).to_bits()
-            )?;
+        let sg_est = f64::from_bits(invoke::call!(
+            sift_agg_sets_groups,
+            f64_ptr_ptr_f64_bool,
+            p2u(p),
+            group_exprs,
+            input_rows.to_bits(),
+            1
+        )?);
+        let sg_raw = f64::from_bits(invoke::call!(
+            sift_agg_sets_groups,
+            f64_ptr_ptr_f64_bool,
+            p2u(p),
+            group_exprs,
+            input_rows.to_bits(),
+            0
+        )?);
+        let (g_ok, groups, held) = join_path_group_counts(
+            ap.spec.nkeys,
+            ap.spec.nsets,
+            floor_g,
+            sg_est,
+            sg_raw,
+            postgres,
+            ap.spec.nparts,
+            !ap.text.is_null(),
+        );
+        if !g_ok {
             return Ok(());
         }
-    }
-    let pg_path = if !ap.numeric_fallback.is_null() {
-        p2u(ap.numeric_fallback)
-    } else if postgres {
-        let inp = if !ap.pg_input.is_null() {
-            p2u(ap.pg_input)
-        } else {
-            rel
-        };
-        let tgt = node_get(48, out_rel, 2)[0];
-        postgres_path_for(root, inp, out_rel, tgt, having, groups, false)?
-    } else {
-        0
-    };
-    if postgres && pg_path == 0 {
-        return Ok(());
-    }
-    let rep_g = f64::from_bits(invoke::call!(
-        sift_agg_reported_groups,
-        f64_ptr_ptr_f64,
-        p2u(p),
-        group_exprs,
-        groups.to_bits()
-    )?);
-    let h_sel = if having == 0 {
-        1.0
-    } else {
-        f64::from_bits(invoke::call!(
-            sift_agg_quals_sel,
-            f64_ptr_ptr_int,
-            root,
-            having,
-            0
-        )?)
-    };
-    let cpaths = if pg_path != 0 {
-        if child_paths != 0 {
-            list_concat_copy(child_paths, list_make1(pg_path)?)?
-        } else {
-            list_make1(pg_path)?
+        if invoke::call!(
+            sift_agg_gen_fits,
+            bool_ptr_f64,
+            p2u(&raw const ap.spec),
+            held.to_bits()
+        )? == 0
+        {
+            let msg =
+                b"the states of a generic aggregate for the groups pass the hash memory limit\0";
+            refuse_single_rows(AGG_REFUSE_AGGREGATE, msg, tuples)?;
+            return Ok(());
         }
-    } else {
-        child_paths
-    };
-    let gm = node_get(55, 0, 4)[0];
-    let cp = make_path_impl(out_rel, gm, 0.0, 0.0, rep_g * h_sel, 0, 0, cpaths)?;
-    let _ = invoke::call!(sift_agg_scope_route_attach, void_ptr, p2u(p))?;
-    let mut agg_rows = input_rows;
-    let (mut cp_st, mut cp_tot) = (0.0f64, 0.0f64);
-    let _ = invoke::call!(
-        sift_agg_plan_scan_cost,
-        void_ptr_f64_ptr_ptr,
-        p2u(p),
-        groups.to_bits(),
-        p2u(&raw mut cp_st),
-        p2u(&raw mut cp_tot)
-    )?;
-    node_set(23, cp, 6, cp_st.to_bits(), cp_tot.to_bits());
-    ap.spec.prune_share_ppm = if !ap.scan.is_null() {
-        single_prune_share_ppm(f64::from_bits(node_get(54, p2u(ap.scan), 4)[0]))
-    } else {
-        0
-    };
-    let mut preagg_scale = 1.0f64;
-    let arms_noted = crate::plan::pb::refuse::arms_noted();
-    if invoke::call!(sift_agg_scope_out_has_summary_path, bool_ptr, out_rel)? == 0 || arms_noted {
-        agg_rows = f64::from_bits(invoke::call!(
-            sift_agg_price_preagg,
-            f64_ptr_ptr_u32_ptr_ptr_f64_f64_ptr_ptr,
-            root,
-            rel,
-            u64::from(ap.relid),
-            p2u(&raw mut ap.spec),
-            p2u(ap.scan),
-            groups.to_bits(),
-            agg_rows.to_bits(),
-            cp,
-            p2u(&raw mut preagg_scale)
-        )?);
-    }
-    extra_total = scale_preagg_extra_total(
-        ap.spec.derived_preagg != 0,
-        !ap.elem_rel.is_null(),
-        extra_startup,
-        extra_total,
-        preagg_scale,
-    );
-    let cp1 = node_get(51, cp, 1);
-    let force = node_get(55, 0, 1)[1] != 0;
-    if !ap.elem_rel.is_null()
-        && !force
-        && invoke::call!(sift_agg_unnest_native_wins, bool_ptr_f64, p2u(p), cp1[1])? != 0
-    {
-        return Ok(());
-    }
-    if ap.spec.derived_list_uncovered_share < 1.0 && ap.spec.topk == 0 && ap.dead_dim_idx >= 0 {
-        let rkind = ((node_get(48, rel, 0)[0] >> 16) & 0xFF) as u32;
-        let mode = if ap.is_table || rkind == crate::plan::abi::rewrite::RELOPT_BASEREL {
-            1
-        } else {
-            0
-        };
-        if unsafe { sift_agg_two_dim_deferred(&raw const ap.spec, mode) } == ap.dead_dim_idx {
-            let (ns, nt) = single_adjust_dead_dim_cost(
-                ap.spec.derived_list_uncovered_share,
-                ap.dead_dim_startup,
-                ap.dead_dim_total,
-                extra_startup,
-                extra_total,
-            );
-            extra_startup = ns;
-            extra_total = nt;
+        if !ap.text.is_null() {
+            let relid = node_get(48, rel, 0)[0] & 0xFFFF;
+            let tsel = f64::from_bits(invoke::call!(
+                sift_agg_quals_sel,
+                f64_ptr_ptr_int,
+                root,
+                p2u(ap.text_quals),
+                relid
+            )?);
+            if invoke::call!(
+                sift_agg_search_key_first,
+                bool_ptr_ptr_f64,
+                root,
+                rel,
+                (tuples * tsel).to_bits()
+            )? != 0
+            {
+                let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
+                let _ = invoke::call!(
+                    sift_agg_refuse,
+                    void_ptr_u32_ptr_f64_f64,
+                    p2u(SIFT_AGG_ARM_SEARCH.as_ptr()),
+                    u64::from(AGG_REFUSE_COST),
+                    p2u(msg.as_ptr()),
+                    0.0f64.to_bits(),
+                    (-1.0f64).to_bits()
+                )?;
+                return Ok(());
+            }
         }
-    }
-    let aggs_rc = f64::from_bits(invoke::call!(
-        sift_agg_aggs_row_cost,
-        f64_ptr_ptr,
-        root,
-        p2u(&raw const ap.spec)
-    )?);
-    let mut passes = 1.0f64;
-    let passes_extra = f64::from_bits(invoke::call!(
-        sift_agg_star_pass_cost,
-        f64_ptr_ptr_f64_ptr,
-        p2u(ap.spec.ext),
-        child_paths,
-        (f64::from_bits(cp1[2]) + aggs_rc * agg_rows).to_bits(),
-        p2u(&raw mut passes)
-    )?);
-    if passes_extra < 0.0 {
-        return Ok(());
-    }
-    let mut need = 0.0f64;
-    let spill = f64::from_bits(invoke::call!(
-        sift_agg_group_spill_cost,
-        f64_ptr_f64_f64_ptr,
-        p2u(&raw const ap.spec),
-        held.to_bits(),
-        agg_rows.to_bits(),
-        p2u(&raw mut need)
-    )?);
-    let max_par = node_get(55, 0, 0)[3] as i64 as i32;
-    let (fin_st, fin_tot, groups_est, try_par, par_safe_base) = join_path_finalize_costs(
-        f64::from_bits(cp1[1]),
-        f64::from_bits(cp1[2]),
-        aggs_rc,
-        agg_rows,
-        extra_startup,
-        extra_total,
-        passes_extra,
-        spill,
-        groups,
-        num_paths != 0,
-        !ap.spec.ext.is_null(),
-        path_avgs,
-        postgres,
-        max_par,
-        node_get(47, root, 0)[1] != 0,
-    );
-    ap.spec.groups_est = groups_est;
-    node_set(23, cp, 6, fin_st.to_bits(), fin_tot.to_bits());
-    let serial_total = sift_agg_forced(fin_tot);
-    let open_c = f64::from_bits(invoke::call!(
-        sift_agg_open_cost,
-        f64_ptr_ptr_ptr_u32_bool,
-        root,
-        rel,
-        p2u(&raw const ap.spec),
-        u64::from(ap.relid),
-        u64::from(ap.is_table)
-    )?);
-    let _ = invoke::call!(
-        sift_agg_threads_price,
-        void_ptr_ptr_ptr_ptr_f64_f64_ptr,
-        root,
-        rel,
-        p2u(&raw const ap.spec),
-        p2u(ap.scan),
-        groups.to_bits(),
-        (open_c + extra_startup + passes_extra + spill).to_bits(),
-        cp
-    )?;
-    ap.spec.serial_because = if try_par {
-        let as_w = outputs_as_written_impl(p, having)?;
-        u2p(invoke::call!(
-            sift_agg_par_add_path,
-            ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64_f64_ptr_f64_bool,
-            root,
-            rel,
-            out_rel,
-            p2u(&raw const ap.spec),
-            p2u(ap.scan),
-            gm,
-            p2u(ap.scan_tlist),
-            having,
-            groups.to_bits(),
-            serial_total.to_bits(),
-            sift_agg_forced(extra_startup).to_bits(),
-            child_paths,
-            passes.to_bits(),
-            u64::from(as_w)
-        )?)
-    } else {
-        ptr::null()
-    };
-    if ap.par_only {
-        return Ok(());
-    }
-    let psafe = par_safe_base
-        && !(max_par > 0 && ap.spec.serial_because.is_null())
-        && invoke::call!(
-            sift_agg_join_parallel_safe,
-            bool_ptr_ptr_ptr_ptr_ptr_ptr,
-            root,
-            rel,
-            out_rel,
-            p2u(&raw const ap.spec),
-            having,
-            child_paths
-        )? != 0;
-    let old_pa = (node_get(51, cp, 0)[0] >> 16) & 1;
-    node_set(23, cp, 7, old_pa | (u64::from(psafe) << 1), 0);
-    ap.spec.date_range_raises = false;
-    ap.spec.fuse_paths_flags = 0;
-    let p0 = node_get(47, root, 0);
-    let p1 = node_get(47, root, 1);
-    let p4 = node_get(47, root, 4);
-    let q0 = node_get(1, parse, 0);
-    let q1 = node_get(1, parse, 1);
-    let q3 = node_get(1, parse, 3);
-    if p0[1] == 0
-        && q1[3] == 0
-        && q3[0] == 0
-        && p4[2] == 0
-        && ((q0[0] >> 2) & 1) == 0
-        && bms_membership(p1[1]) == 1
-    {
-        ap.spec.may_raise = false;
-    } else {
-        ap.spec.may_raise = invoke::call!(
-            sift_agg_fuse_plan_ok,
-            bool_ptr_ptr_ptr,
-            root,
-            p2u(&raw const ap.spec),
-            p2u(&raw mut ap.spec.date_range_raises)
-        )? == 0;
-    }
-    let pk = crate::ile::host_spec::spec_pack_impl(&raw const ap.spec)? as u64;
-    node_set(23, cp, 8, list_make3(pk, p2u(ap.scan_tlist), having)?, 0);
-    ap.spec.serial_because = ptr::null();
-    ap.spec.lock_k = 0;
-    ap.spec.derived_preagg = 0;
-    ap.spec.derived_preagg_cube1 = 0;
-    ap.spec.derived_list_preagg = 0;
-    ap.spec.derived_list_uncovered_share = 0.0;
-    ap.spec.derived_list_veto = ptr::null_mut();
-    ap.spec.derived_quals_implied = false;
-    ap.spec.prune_share_ppm = 0;
-    let cp_tot_fin = f64::from_bits(node_get(51, cp, 1)[2]);
-    if arms_noted {
-        let norm_c = f64::from_bits(invoke::call!(
-            sift_agg_normal_cost,
-            f64_ptr_f64,
-            out_rel,
-            (-1.0f64).to_bits()
-        )?);
-        let detail = if spill > 0.0 {
-            pg_try(126, &[held.to_bits(), (need / 1024.0).to_bits(), 0, 9])?[0]
+        let pg_path = if !ap.numeric_fallback.is_null() {
+            p2u(ap.numeric_fallback)
+        } else if postgres {
+            let inp = if !ap.pg_input.is_null() {
+                p2u(ap.pg_input)
+            } else {
+                rel
+            };
+            let tgt = node_get(48, out_rel, 2)[0];
+            postgres_path_for(root, inp, out_rel, tgt, having, groups, false)?
         } else {
             0
         };
-        let _ = invoke::call!(
-            sift_agg_arm_priced_spill,
-            void_ptr_f64_f64_f64_f64_ptr,
-            p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
-            tuples.to_bits(),
-            cp_tot_fin.to_bits(),
-            norm_c.to_bits(),
-            spill.to_bits(),
-            detail
-        )?;
-        let _ = invoke::call!(
-            sift_agg_arm_plan_note,
-            void_ptr_ptr_f64_f64,
-            p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
+        if postgres && pg_path == 0 {
+            return Ok(());
+        }
+        let rep_g = f64::from_bits(invoke::call!(
+            sift_agg_reported_groups,
+            f64_ptr_ptr_f64,
             p2u(p),
-            cp_tot_fin.to_bits(),
-            input_rows.to_bits()
+            group_exprs,
+            groups.to_bits()
+        )?);
+        let h_sel = if having == 0 {
+            1.0
+        } else {
+            f64::from_bits(invoke::call!(
+                sift_agg_quals_sel,
+                f64_ptr_ptr_int,
+                root,
+                having,
+                0
+            )?)
+        };
+        let cpaths = if pg_path != 0 {
+            if child_paths != 0 {
+                list_concat_copy(child_paths, list_make1(pg_path)?)?
+            } else {
+                list_make1(pg_path)?
+            }
+        } else {
+            child_paths
+        };
+        let gm = node_get(55, 0, 4)[0];
+        let cp = make_path_impl(out_rel, gm, 0.0, 0.0, rep_g * h_sel, 0, 0, cpaths)?;
+        let _ = invoke::call!(sift_agg_scope_route_attach, void_ptr, p2u(p))?;
+        let mut agg_rows = input_rows;
+        let (mut cp_st, mut cp_tot) = (0.0f64, 0.0f64);
+        let _ = invoke::call!(
+            sift_agg_plan_scan_cost,
+            void_ptr_f64_ptr_ptr,
+            p2u(p),
+            groups.to_bits(),
+            p2u(&raw mut cp_st),
+            p2u(&raw mut cp_tot)
         )?;
+        node_set(23, cp, 6, cp_st.to_bits(), cp_tot.to_bits());
+        ap.spec.prune_share_ppm = if !ap.scan.is_null() {
+            single_prune_share_ppm(f64::from_bits(node_get(54, p2u(ap.scan), 4)[0]))
+        } else {
+            0
+        };
+        let mut preagg_scale = 1.0f64;
+        let arms_noted = crate::plan::pb::refuse::arms_noted();
+        if invoke::call!(sift_agg_scope_out_has_summary_path, bool_ptr, out_rel)? == 0 || arms_noted
+        {
+            agg_rows = f64::from_bits(invoke::call!(
+                sift_agg_price_preagg,
+                f64_ptr_ptr_u32_ptr_ptr_f64_f64_ptr_ptr,
+                root,
+                rel,
+                u64::from(ap.relid),
+                p2u(&raw mut ap.spec),
+                p2u(ap.scan),
+                groups.to_bits(),
+                agg_rows.to_bits(),
+                cp,
+                p2u(&raw mut preagg_scale)
+            )?);
+        }
+        extra_total = scale_preagg_extra_total(
+            ap.spec.derived_preagg != 0,
+            !ap.elem_rel.is_null(),
+            extra_startup,
+            extra_total,
+            preagg_scale,
+        );
+        let cp1 = node_get(51, cp, 1);
+        let force = node_get(55, 0, 1)[1] != 0;
+        if !ap.elem_rel.is_null()
+            && !force
+            && invoke::call!(sift_agg_unnest_native_wins, bool_ptr_f64, p2u(p), cp1[1])? != 0
+        {
+            return Ok(());
+        }
+        if ap.spec.derived_list_uncovered_share < 1.0 && ap.spec.topk == 0 && ap.dead_dim_idx >= 0 {
+            let rkind = ((node_get(48, rel, 0)[0] >> 16) & 0xFF) as u32;
+            let mode = if ap.is_table || rkind == crate::plan::abi::rewrite::RELOPT_BASEREL {
+                1
+            } else {
+                0
+            };
+            if sift_agg_two_dim_deferred(&raw const ap.spec, mode) == ap.dead_dim_idx {
+                let (ns, nt) = single_adjust_dead_dim_cost(
+                    ap.spec.derived_list_uncovered_share,
+                    ap.dead_dim_startup,
+                    ap.dead_dim_total,
+                    extra_startup,
+                    extra_total,
+                );
+                extra_startup = ns;
+                extra_total = nt;
+            }
+        }
+        let aggs_rc = f64::from_bits(invoke::call!(
+            sift_agg_aggs_row_cost,
+            f64_ptr_ptr,
+            root,
+            p2u(&raw const ap.spec)
+        )?);
+        let mut passes = 1.0f64;
+        let passes_extra = f64::from_bits(invoke::call!(
+            sift_agg_star_pass_cost,
+            f64_ptr_ptr_f64_ptr,
+            p2u(ap.spec.ext),
+            child_paths,
+            (f64::from_bits(cp1[2]) + aggs_rc * agg_rows).to_bits(),
+            p2u(&raw mut passes)
+        )?);
+        if passes_extra < 0.0 {
+            return Ok(());
+        }
+        let mut need = 0.0f64;
+        let spill = f64::from_bits(invoke::call!(
+            sift_agg_group_spill_cost,
+            f64_ptr_f64_f64_ptr,
+            p2u(&raw const ap.spec),
+            held.to_bits(),
+            agg_rows.to_bits(),
+            p2u(&raw mut need)
+        )?);
+        let max_par = node_get(55, 0, 0)[3] as i64 as i32;
+        let (fin_st, fin_tot, groups_est, try_par, par_safe_base) = join_path_finalize_costs(
+            f64::from_bits(cp1[1]),
+            f64::from_bits(cp1[2]),
+            aggs_rc,
+            agg_rows,
+            extra_startup,
+            extra_total,
+            passes_extra,
+            spill,
+            groups,
+            num_paths != 0,
+            !ap.spec.ext.is_null(),
+            path_avgs,
+            postgres,
+            max_par,
+            node_get(47, root, 0)[1] != 0,
+        );
+        ap.spec.groups_est = groups_est;
+        node_set(23, cp, 6, fin_st.to_bits(), fin_tot.to_bits());
+        let serial_total = sift_agg_forced(fin_tot);
+        let open_c = f64::from_bits(invoke::call!(
+            sift_agg_open_cost,
+            f64_ptr_ptr_ptr_u32_bool,
+            root,
+            rel,
+            p2u(&raw const ap.spec),
+            u64::from(ap.relid),
+            u64::from(ap.is_table)
+        )?);
+        let _ = invoke::call!(
+            sift_agg_threads_price,
+            void_ptr_ptr_ptr_ptr_f64_f64_ptr,
+            root,
+            rel,
+            p2u(&raw const ap.spec),
+            p2u(ap.scan),
+            groups.to_bits(),
+            (open_c + extra_startup + passes_extra + spill).to_bits(),
+            cp
+        )?;
+        ap.spec.serial_because = if try_par {
+            let as_w = outputs_as_written_impl(p, having)?;
+            u2p(invoke::call!(
+                sift_agg_par_add_path,
+                ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64_f64_ptr_f64_bool,
+                root,
+                rel,
+                out_rel,
+                p2u(&raw const ap.spec),
+                p2u(ap.scan),
+                gm,
+                p2u(ap.scan_tlist),
+                having,
+                groups.to_bits(),
+                serial_total.to_bits(),
+                sift_agg_forced(extra_startup).to_bits(),
+                child_paths,
+                passes.to_bits(),
+                u64::from(as_w)
+            )?)
+        } else {
+            ptr::null()
+        };
+        if ap.par_only {
+            return Ok(());
+        }
+        let psafe = par_safe_base
+            && !(max_par > 0 && ap.spec.serial_because.is_null())
+            && invoke::call!(
+                sift_agg_join_parallel_safe,
+                bool_ptr_ptr_ptr_ptr_ptr_ptr,
+                root,
+                rel,
+                out_rel,
+                p2u(&raw const ap.spec),
+                having,
+                child_paths
+            )? != 0;
+        let old_pa = (node_get(51, cp, 0)[0] >> 16) & 1;
+        node_set(23, cp, 7, old_pa | (u64::from(psafe) << 1), 0);
+        ap.spec.date_range_raises = false;
+        ap.spec.fuse_paths_flags = 0;
+        let p0 = node_get(47, root, 0);
+        let p1 = node_get(47, root, 1);
+        let p4 = node_get(47, root, 4);
+        let q0 = node_get(1, parse, 0);
+        let q1 = node_get(1, parse, 1);
+        let q3 = node_get(1, parse, 3);
+        if p0[1] == 0
+            && q1[3] == 0
+            && q3[0] == 0
+            && p4[2] == 0
+            && ((q0[0] >> 2) & 1) == 0
+            && bms_membership(p1[1]) == 1
+        {
+            ap.spec.may_raise = false;
+        } else {
+            ap.spec.may_raise = invoke::call!(
+                sift_agg_fuse_plan_ok,
+                bool_ptr_ptr_ptr,
+                root,
+                p2u(&raw const ap.spec),
+                p2u(&raw mut ap.spec.date_range_raises)
+            )? == 0;
+        }
+        let pk = crate::ile::host_spec::spec_pack_impl(&raw const ap.spec)? as u64;
+        node_set(23, cp, 8, list_make3(pk, p2u(ap.scan_tlist), having)?, 0);
+        ap.spec.serial_because = ptr::null();
+        ap.spec.lock_k = 0;
+        ap.spec.derived_preagg = 0;
+        ap.spec.derived_preagg_cube1 = 0;
+        ap.spec.derived_list_preagg = 0;
+        ap.spec.derived_list_uncovered_share = 0.0;
+        ap.spec.derived_list_veto = ptr::null_mut();
+        ap.spec.derived_quals_implied = false;
+        ap.spec.prune_share_ppm = 0;
+        let cp_tot_fin = f64::from_bits(node_get(51, cp, 1)[2]);
+        if arms_noted {
+            let norm_c = f64::from_bits(invoke::call!(
+                sift_agg_normal_cost,
+                f64_ptr_f64,
+                out_rel,
+                (-1.0f64).to_bits()
+            )?);
+            let detail = if spill > 0.0 {
+                pg_try(126, &[held.to_bits(), (need / 1024.0).to_bits(), 0, 9])?[0]
+            } else {
+                0
+            };
+            let _ = invoke::call!(
+                sift_agg_arm_priced_spill,
+                void_ptr_f64_f64_f64_f64_ptr,
+                p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
+                tuples.to_bits(),
+                cp_tot_fin.to_bits(),
+                norm_c.to_bits(),
+                spill.to_bits(),
+                detail
+            )?;
+            let _ = invoke::call!(
+                sift_agg_arm_plan_note,
+                void_ptr_ptr_f64_f64,
+                p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
+                p2u(p),
+                cp_tot_fin.to_bits(),
+                input_rows.to_bits()
+            )?;
+        }
+        let _ = invoke::call!(sift_agg_force_price, void_ptr, cp)?;
+        let _ = pg_try(103, &[out_rel, cp, 0, 0])?;
+        Ok(())
     }
-    let _ = invoke::call!(sift_agg_force_price, void_ptr, cp)?;
-    let _ = pg_try(103, &[out_rel, cp, 0, 0])?;
-    Ok(())
 }
-
 pub fn add_group_path_impl(
     p: *mut CAggPlan,
     output_rel: u64,
     group_exprs: u64,
     having: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `p` is valid.
     let rows = unsafe {
         (*p).out = u2p(output_rel);
         f64::from_bits(node_get(48, p2u((*p).rel), 3)[0])
     };
     add_join_path_impl(p, group_exprs, having, 0, 0.0, 0.0, rows)
 }
-
 pub fn scan_paths_impl(
     root: u64,
     input_rel: u64,
@@ -625,7 +608,6 @@ pub fn scan_paths_impl(
     }
     Ok(())
 }
-
 pub fn upper_paths_impl(
     root: u64,
     stage: u32,

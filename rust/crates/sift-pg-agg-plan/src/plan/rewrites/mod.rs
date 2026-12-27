@@ -1,5 +1,3 @@
-//! `agg/plan/rewrites` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod flat;
 #[cfg(feature = "host-pg")]

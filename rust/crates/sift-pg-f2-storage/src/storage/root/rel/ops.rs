@@ -1,24 +1,17 @@
-//! Format 2 schema-hash deferral and relation-option operations
-//! (replaces `src/host_pg/f2_root_pg_rel_ops.c`).
-
-use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::f2::storage::common::{
-    check_eb, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
-};
-use crate::guard::run_ffi;
-
 use crate::abi::{
     SIFT_META_QUARANTINED, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
     XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
 };
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
-
+use crate::f2::storage::common::{
+    check_eb, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
+};
+use crate::guard::run_ffi;
+use core::cell::RefCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 #[derive(Copy, Clone)]
 struct PendingHash {
     index: u32,
@@ -26,47 +19,32 @@ struct PendingHash {
     subid: u32,
     superseded_by: u32,
 }
-
 thread_local! {
     static PENDING_HASHES: RefCell<Vec<PendingHash>> = const { RefCell::new(Vec::new()) };
 }
-
-use crate::storage::root::rel::prims::sift_f2s3_relops_alter_check_try;
-use crate::storage::root::rel::prims::sift_f2s3_relops_cur_ids;
-use crate::storage::root::rel::prims::sift_f2s3_relops_hook_try;
-use crate::storage::root::rel::prims::sift_f2s3_relops_init_rel_try;
-use crate::storage::root::rel::prims::sift_f2s3_relops_inval_try;
-use crate::storage::root::rel::prims::sift_f2s3_relops_max_leaves;
-use crate::storage::root::rel::prims::sift_f2s3_relops_rekey_hash_try;
-use crate::storage::root::rel::prims::sift_f2s3_relops_stored_meta_try;
-use crate::storage::root::rel::prims::sift_f2s3_relops_take_leaves_try;
-use crate::storage::root::rel::prims::sift_f2s3_relops_write_hash_try;
-
+use crate::storage::root::rel::prims::{
+    sift_f2s3_relops_alter_check_try, sift_f2s3_relops_cur_ids, sift_f2s3_relops_hook_try,
+    sift_f2s3_relops_init_rel_try, sift_f2s3_relops_inval_try, sift_f2s3_relops_max_leaves,
+    sift_f2s3_relops_rekey_hash_try, sift_f2s3_relops_stored_meta_try,
+    sift_f2s3_relops_take_leaves_try, sift_f2s3_relops_write_hash_try,
+};
 pub extern "C" fn sift_f2_max_leaves() -> c_int {
     sift_f2s3_relops_max_leaves()
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_init_rel`.
 pub unsafe extern "C" fn sift_f2_init_rel(
     index: *mut HostRel,
     r: *mut c_void,
     _defs: *const c_void,
     names: *mut *mut c_char,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(index, |eb| {
             sift_f2s3_relops_init_rel_try(index, r, names, eb)
         })
     };
 }
-
-/// # Safety
-/// Called by PostgreSQL XactCallback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let items = PENDING_HASHES.with(|c| {
             let mut v = c.borrow_mut();
@@ -83,7 +61,6 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
         };
         if event == XACT_EVENT_PRE_PREPARE {
             PENDING_HASHES.with(|c| c.borrow_mut().clear());
-
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
                     Err(unsupported_err(
@@ -92,7 +69,6 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
                     ))
                 })
             });
-
             return;
         }
         if event == XACT_EVENT_PRE_COMMIT {
@@ -112,9 +88,6 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
         }
     }
 }
-
-/// # Safety
-/// Called by PostgreSQL SubXactCallback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(
     event: c_int,
@@ -145,14 +118,9 @@ pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(
         });
     });
 }
-
-/// # Safety
-/// `index` must be a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
-    let mut relid = 0u32;
-    let mut subid = 0u32;
-    // SAFETY: reads relation OID and current subxid.
+    let (mut relid, mut subid) = (0u32, 0u32);
     unsafe { sift_f2s3_relops_cur_ids(index, &mut relid, &mut subid) };
     PENDING_HASHES.with(|c| {
         for p in c.borrow_mut().iter_mut() {
@@ -162,10 +130,8 @@ pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
         }
     });
 }
-
 unsafe fn defer_schema_hash(index: *mut HostRel, hash: u32) -> Result<(), SiftError> {
-    let mut relid = 0u32;
-    let mut subid = 0u32;
+    let (mut relid, mut subid) = (0u32, 0u32);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { sift_f2s3_relops_hook_try(index, &mut relid, &mut subid, &mut eb) };
     if st != SiftStatus::Ok {
@@ -181,21 +147,15 @@ unsafe fn defer_schema_hash(index: *mut HostRel, hash: u32) -> Result<(), SiftEr
     });
     Ok(())
 }
-
-/// # Safety
-/// `index`, `hash`, and `flags` must be valid.
 pub unsafe extern "C" fn sift_f2_stored_layout(
     index: *mut HostRel,
     hash: *mut u32,
     flags: *mut u32,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let mut has = false;
-                let mut relid = 0u32;
-                let mut meta_hash = 0u32;
+                let (mut has, mut relid, mut meta_hash) = (false, 0u32, 0u32);
                 let mut state_flags = 0u32;
                 let mut ceb = SiftErrBuf::zeroed();
                 let st = sift_f2s3_relops_stored_meta_try(
@@ -230,9 +190,6 @@ pub unsafe extern "C" fn sift_f2_stored_layout(
         })
     }
 }
-
-/// # Safety
-/// `index`, `schema`, `from`, and `to` must be valid.
 pub unsafe extern "C" fn sift_f2_rekey_layout(
     index: *mut HostRel,
     schema: *const c_void,
@@ -241,12 +198,10 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
     from: *const c_char,
     to: *const c_char,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let mut before_hash = 0u32;
-                let mut schema_hash = 0u32;
+                let (mut before_hash, mut schema_hash) = (0u32, 0u32);
                 let mut ceb = SiftErrBuf::zeroed();
                 let st = sift_f2s3_relops_rekey_hash_try(
                     schema,
@@ -271,16 +226,11 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
         })
     }
 }
-
-/// # Safety
-/// `index` must be a valid open PostgreSQL `Relation`.
 pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut HostRel) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let mut holds = false;
-                let mut schema_hash = 0u32;
+                let (mut holds, mut schema_hash) = (false, 0u32);
                 let mut ceb = SiftErrBuf::zeroed();
                 let st =
                     sift_f2s3_relops_take_leaves_try(index, &mut holds, &mut schema_hash, &mut ceb);
@@ -302,11 +252,7 @@ pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut HostRel) -> bool {
         })
     }
 }
-
-/// # Safety
-/// `index` must be a valid open PostgreSQL `Relation`.
 pub unsafe extern "C" fn sift_f2_alter_check(index: *mut HostRel, before: usize) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(index, |eb| {
             sift_f2s3_relops_alter_check_try(index, before, eb)

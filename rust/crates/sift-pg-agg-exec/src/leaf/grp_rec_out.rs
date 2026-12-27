@@ -1,18 +1,10 @@
-//! Rust orchestration for `group_key_datums`, `group_agg_datum`, `group_tlht_next`,
-//! `group_bulk_*`, `sift_agg_group_fold_rec`, `group_raise_overflow`, and `group_ht_any`.
-
-use crate::leaf::LeafOp;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::abi::agg::CAggAcc;
+use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::common::acc_count;
 use crate::common::{agg_is_ext, set_err};
+use crate::consts::AGG_KEYS_ALL;
 use crate::consts::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING,
     SAGG_MIN,
@@ -31,15 +23,15 @@ use crate::group::rec::{
 };
 use crate::group::summary::sift_rs_group_tlht_next_slot;
 use crate::host::sift_rs_group_merge_acc;
+use crate::leaf::LeafOp;
+use crate::leaf::SiftAggLeafArgs;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
-
-use crate::abi::pg_leaves::c_try;
-use crate::leaf::SiftAggLeafArgs;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::consts::AGG_KEYS_ALL;
-
 pub unsafe fn group_key_datums_rs(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
@@ -49,7 +41,6 @@ pub unsafe fn group_key_datums_rs(
     isnull: *mut bool,
     want: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: The decoder writes no more than SIFT_AGG_MAX_KEYS and valid key indexes.
     unsafe {
         let mut cols = [CGroupKeyCol::default(); SIFT_AGG_MAX_KEYS];
         let nc = sift_rs_group_decode_keys(g.cast(), set.cast(), ht, s, want, cols.as_mut_ptr());
@@ -67,9 +58,7 @@ pub unsafe fn group_key_datums_rs(
         crate::leaf::resolve_genkeys_if_any((*g).gkeys, values, isnull, want)
     }
 }
-
 pub(super) unsafe fn text_datum(bytes: *const u8, len: u32) -> Result<u64, SiftError> {
-    // SAFETY: PostgreSQL copies len bytes into the current result context.
     unsafe {
         c_try(|| {
             crate::abi::pg_sys::cstring_to_text_with_len(bytes.cast_mut().cast(), len as i32)
@@ -77,25 +66,21 @@ pub(super) unsafe fn text_datum(bytes: *const u8, len: u32) -> Result<u64, SiftE
         })
     }
 }
-
 pub(super) fn int_datum(typid: u32, x: i64) -> Result<u64, SiftError> {
     Ok(match typid {
         INT2OID => x as u16 as u64,
         INT4OID | DATEOID => x as u32 as u64,
         BOOLOID => u64::from(x != 0),
-        // SAFETY: The input is a by-value integer.
         NUMERICOID => unsafe { c_try(|| crate::abi::pg_sys::int64_to_numeric(x) as usize as u64)? },
         _ => x as u64,
     })
 }
-
 pub(crate) unsafe fn agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
     acc: *const CAggAcc,
     mask: u32,
 ) -> Result<(u64, bool), SiftError> {
-    // SAFETY: The accumulator and grouping mask match this call in the live group.
     unsafe {
         let kind = (*a).kind;
         let datum = match kind {
@@ -137,7 +122,6 @@ pub(crate) unsafe fn agg_datum(
         Ok((datum, false))
     }
 }
-
 pub unsafe fn sift_rs_group_tlht_next(
     g: *const CSiftAggGroup,
     set: *mut CAggSet,
@@ -147,8 +131,7 @@ pub unsafe fn sift_rs_group_tlht_next(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut bht = ptr::null();
-        let mut s = ptr::null();
+        let (mut bht, mut s) = (ptr::null(), ptr::null());
         if !sift_rs_group_tlht_next_slot(set.cast(), &mut bht, &mut s) {
             *acc_out = ptr::null();
             return SiftStatus::Ok;
@@ -167,7 +150,6 @@ pub unsafe fn sift_rs_group_tlht_next(
         SiftStatus::Ok
     }
 }
-
 unsafe fn rec_state_rs(
     g: *mut CSiftAggGroup,
     key: *const i64,
@@ -186,7 +168,6 @@ unsafe fn rec_state_rs(
         )
     }
 }
-
 pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if !sift_rs_group_bulk_needs_flush(g.cast()) {
@@ -238,7 +219,6 @@ pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: *mut SiftErr
         res
     }
 }
-
 pub unsafe fn sift_rs_group_bulk_next(
     g: *mut CSiftAggGroup,
     values: *mut u64,
@@ -283,7 +263,6 @@ pub unsafe fn sift_rs_group_bulk_next(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_rs_group_bulk_any(
     g: *const CSiftAggGroup,
     fn_cb: *mut c_void,
@@ -314,7 +293,6 @@ pub unsafe fn sift_rs_group_bulk_any(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_rs_group_fold_rec(
     g: *mut CSiftAggGroup,
     key: *const i64,
@@ -406,7 +384,6 @@ pub unsafe fn sift_rs_group_fold_rec(
         st
     }
 }
-
 pub unsafe fn sift_rs_group_key_datums(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
@@ -424,7 +401,6 @@ pub unsafe fn sift_rs_group_key_datums(
         )
     }
 }
-
 pub unsafe fn sift_rs_group_agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -441,7 +417,6 @@ pub unsafe fn sift_rs_group_agg_datum(
         )
     }
 }
-
 pub unsafe fn sift_rs_group_raise_overflow(
     g: *const CSiftAggGroup,
     mask: u32,
@@ -462,7 +437,6 @@ pub unsafe fn sift_rs_group_raise_overflow(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_rs_group_ht_any(
     g: *const CSiftAggGroup,
     mask: u32,
@@ -473,7 +447,6 @@ pub unsafe fn sift_rs_group_ht_any(
 ) -> SiftStatus {
     unsafe { crate::common::status(native_group_ht_any(g, mask, ht, fn_cb, found_out), err) }
 }
-
 pub(crate) unsafe fn native_group_ht_any(
     g: *const CSiftAggGroup,
     mask: u32,

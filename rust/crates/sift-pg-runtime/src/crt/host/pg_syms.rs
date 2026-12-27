@@ -1,9 +1,5 @@
-//! Direct PostgreSQL-exported symbols, untouched C-module symbols, and
-//! C-compatible layout definitions used by the `crt` leaf dispatchers.
-
 use super::pg;
-use core::ffi::{c_char, c_int, c_long, c_void};
-
+pub(crate) use crate::abi::consts::SIFT_MAINT_MAX_WORKERS;
 pub(crate) use crate::abi::consts::{
     ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, B_AUTOVAC_WORKER, B_BACKEND, BTREE_AM_OID,
     BUFFER_LOCK_UNLOCK, DEPENDENCY_NORMAL, EXCLUSIVE_LOCK, GUC_DISALLOW_IN_AUTO_FILE,
@@ -53,15 +49,12 @@ pub(crate) use crate::pg::externs::{
 };
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) use crate::pg::externs::{mallinfo2, malloc_trim};
+use core::ffi::{c_char, c_int, c_long, c_void};
 pub(crate) use sift_abi::ffi::CSiftExtent;
 pub(crate) use sift_abi::pg::INVALID_BUFFER;
-
-pub(crate) use crate::abi::consts::SIFT_MAINT_MAX_WORKERS;
-
 pub(crate) type ExecStartHook = unsafe extern "C" fn(*mut c_void, c_int);
 pub(crate) type ExecFinishHook = unsafe extern "C" fn(*mut c_void);
 pub(crate) type ObjectAccessHook = unsafe extern "C" fn(c_int, u32, u32, c_int, *mut c_void);
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CR3Hooks {
@@ -74,7 +67,6 @@ pub(crate) struct CR3Hooks {
     pub run: *mut c_void,
     pub finish: Option<ExecFinishHook>,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CSiftAnalyzerConfig {
@@ -88,7 +80,6 @@ pub(crate) struct CSiftAnalyzerConfig {
     pub keyword: bool,
     pub hash: u32,
 }
-
 #[repr(C)]
 pub(crate) struct CSiftWriteTarget {
     pub index: *mut sift_abi::HostRel,
@@ -112,11 +103,8 @@ pub(crate) struct CSiftWriteTarget {
     #[cfg(feature = "testing")]
     pub npages: c_int,
 }
-
 pub(crate) use sift_pg_bm25::seg_abi::CSiftStreamReader;
-
 pub use sift_pg_f2_storage::host::CSiftParLeader;
-
 #[repr(C)]
 pub(crate) struct CSiftParWorker {
     pub toc: *mut c_void,
@@ -130,7 +118,6 @@ pub(crate) struct CSiftParWorker {
     pub indexlock: c_int,
     pub restored: bool,
 }
-
 #[repr(C)]
 pub(crate) struct CSiftCheck {
     pub relid: u32,
@@ -139,7 +126,6 @@ pub(crate) struct CSiftCheck {
     pub max_problems: c_int,
     pub cx: *mut sift_abi::HostMemCtx,
 }
-
 #[repr(C)]
 pub(crate) struct CSiftOwnerSql {
     pub sql: *const c_char,
@@ -153,7 +139,6 @@ pub(crate) struct CSiftOwnerSql {
     pub rows: Option<unsafe extern "C" fn(*mut c_void)>,
     pub out: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct CSiftPlanWork {
@@ -164,7 +149,6 @@ pub(crate) struct CSiftPlanWork {
     pub lateral_copies: u64,
     pub plan_passes: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CArgMeta {
@@ -176,7 +160,6 @@ pub(crate) struct CArgMeta {
     pub cmp_byval: bool,
     pub val_byval: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CArgState {
@@ -186,7 +169,6 @@ pub(crate) struct CArgState {
     pub cmp: usize,
     pub val: usize,
 }
-
 #[repr(C)]
 pub(crate) struct CParCommonHead {
     pub heaprelid: u32,
@@ -197,7 +179,6 @@ pub(crate) struct CParCommonHead {
     pub indexlock: c_int,
     pub pace: [u8; 24],
 }
-
 #[derive(Copy, Clone, Default)]
 pub(crate) struct ShmLayouts {
     pub lwlock_sz: usize,
@@ -225,10 +206,8 @@ pub(crate) struct ShmLayouts {
     pub cache_line: usize,
     pub claim_shard_sz: usize,
 }
-
 pub(crate) fn shm_layouts() -> ShmLayouts {
     let mut raw = [0usize; 24];
-
     unsafe { pg::sift_crt_pg_shm_layout(raw.as_mut_ptr().cast()) };
     ShmLayouts {
         lwlock_sz: raw[0],
@@ -257,11 +236,8 @@ pub(crate) fn shm_layouts() -> ShmLayouts {
         claim_shard_sz: raw[23],
     }
 }
-
 pub(crate) type SiftDsmInitFn = crate::csys::shm_dsmreg::SiftDsmInitFn;
-
 unsafe extern "C" {
-    // ---- Direct PG hook globals (not in crate::pg::externs) ----
     pub(crate) static mut planner_hook: *mut c_void;
     pub(crate) static mut set_rel_pathlist_hook: *mut c_void;
     pub(crate) static mut set_join_pathlist_hook: *mut c_void;
@@ -271,15 +247,11 @@ unsafe extern "C" {
     pub(crate) static mut ExecutorFinish_hook: Option<ExecFinishHook>;
     pub(crate) static mut ProcessUtility_hook: *mut c_void;
     pub(crate) static mut object_access_hook: Option<ObjectAccessHook>;
-
-    // ---- PG-version-guarded C leaves for Explain (PG 18+) and rel_info/simple_rel (PG 19) ----
     pub(crate) fn sift_r3_pg_explain_init(
         per_plan: unsafe extern "C" fn(*mut sift_abi::PgExplainState),
         per_node: unsafe extern "C" fn(*mut c_void, *mut sift_abi::PgExplainState),
     );
     pub(crate) fn sift_r3_pg_rel_info_hook_sync(end: bool);
-
-    // ---- Globals owned in `core_rt_pg.c` / `core_rt_pg_sql.c` ----
     pub(crate) static mut sift_backend_cache_kb: c_int;
     pub(crate) static mut sift_new_format_journal: bool;
     pub(crate) static mut sift_log_min_duration: c_int;
@@ -318,8 +290,6 @@ unsafe extern "C" {
     pub(crate) static mut sift_enable_shared_cache_val: bool;
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_r3_test_limits_val: *mut c_char;
-
-    // ---- Untouched C-module functions & globals ----
     pub(crate) static mut sift_catalog_state: c_int;
     pub(crate) static sift_f2_inspect_ops: u8;
     pub(crate) static sift_f1_table_inspect_ops: u8;
@@ -335,15 +305,11 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_segfmt: c_int;
 }
-pub(crate) use crate::pg::externs::sift_tbl_is_table;
-
-pub(crate) use crate::f1::track::b2_drop_worker::{sift_col_track_dropping, sift_col_track_init};
-
 pub(crate) use crate::crt::catalog_callbacks::{sift_catalog, sift_catalog_absent};
-pub(crate) use crate::crt::vis_dsm::sift_dsm_code_id;
-pub(crate) use crate::crt::vis_dsm::sift_tranche_shared;
+pub(crate) use crate::crt::vis_dsm::{sift_dsm_code_id, sift_tranche_shared};
 pub(crate) use crate::csys::dsmreg_entry::sift_dsm_try;
 pub(crate) use crate::f1::lane::write::sift_lane_alter_refuse;
+pub(crate) use crate::f1::track::b2_drop_worker::{sift_col_track_dropping, sift_col_track_init};
 pub(crate) use crate::maint::pace_crash::{
     sift_f2_pace_advance_wal, sift_f2_pace_attach_parallel, sift_f2_pace_begin,
     sift_f2_pace_capture, sift_f2_pace_detach_parallel, sift_f2_pace_fg_leave, sift_f2_pace_pages,
@@ -355,16 +321,15 @@ pub(crate) use crate::maint::sift_dir_free;
 pub(crate) use crate::maint::step_drain_ops::{
     sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
 };
-
-pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_allows_async_refresh;
-pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_options_async_refresh;
+pub(crate) use crate::pg::externs::sift_tbl_is_table;
+pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::{
+    sift_derived_allows_async_refresh, sift_derived_options_async_refresh,
+};
 pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 pub(crate) use sift_pg_f2_scope::preagg::pdl::lookup::sift_list_lookup_reset;
-
 /// Rust mirror of `static inline bool sift_db_has_extension(void)` (`src/core/runtime.h`).
 #[inline]
 pub unsafe fn sift_db_has_extension() -> bool {
-    // SAFETY: reads/primes `sift_catalog_state` on the PostgreSQL backend thread.
     unsafe {
         if sift_catalog_state == 0 {
             let _ = sift_catalog();
@@ -372,11 +337,9 @@ pub unsafe fn sift_db_has_extension() -> bool {
         sift_catalog_state == 2
     }
 }
-
 /// Rust mirror of `static inline void sift_page_init(Page, SiftPageType, uint64)` (`src/core/sift.h`).
 #[inline]
 pub(crate) unsafe fn sift_page_init_data(page: *mut c_void, ptype: u16, gen_id: u64) {
-    // SAFETY: `page` points to an 8192-byte PostgreSQL page buffer.
     unsafe {
         let b = page.cast::<u8>();
         core::ptr::write_bytes(b, 0, 8192);
@@ -388,14 +351,11 @@ pub(crate) unsafe fn sift_page_init_data(page: *mut c_void, ptype: u16, gen_id: 
         *b.add(8184).cast::<u64>() = gen_id;
     }
 }
-
 /// Rust mirror of `SiftPageSetUsed(page, n)` (`src/core/sift.h`).
 #[inline]
 pub(crate) unsafe fn sift_page_set_used(page: *mut c_void, used: u16) {
-    // SAFETY: sets `PageHeaderData.pd_lower = 24 + used`.
     unsafe { *page.byte_add(12).cast::<u16>() = 24u16.wrapping_add(used) };
 }
-
 pub(crate) use crate::col::am::tramps::sift_col_is_scope_journal;
 pub use crate::col::am::tramps_b::sift_col_is_index;
 pub(crate) use crate::col::am::tramps_b::sift_col_is_index_oid;

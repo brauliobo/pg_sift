@@ -1,13 +1,3 @@
-//! `src/col/f1/amscan/ordered.c` live Rust implementation.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::abi::ws::{
     allocset_create, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
 };
@@ -36,10 +26,14 @@ use crate::scan::{
     GOrdPairC, SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, alloc_zero_in_try,
     bit_test, check_status, pfree_try,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::{sift_host_alloc_huge, sift_host_realloc_huge};
-
 const ORD_ROWS: c_int = 1 << 28;
-
 #[repr(C)]
 #[derive(Copy, Clone, Eq, PartialEq)]
 struct OrdRow {
@@ -48,7 +42,6 @@ struct OrdRow {
     tid: u64,
     knull: bool,
 }
-
 impl Ord for OrdRow {
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         self.g
@@ -58,13 +51,11 @@ impl Ord for OrdRow {
             .then_with(|| self.tid.cmp(&other.tid))
     }
 }
-
 impl PartialOrd for OrdRow {
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct OrdMark {
@@ -73,7 +64,6 @@ struct OrdMark {
     isnull: bool,
     tid: CItemPointerData,
 }
-
 #[repr(C)]
 struct ColOrd {
     cxt: *mut HostMemCtx,
@@ -126,21 +116,17 @@ struct ColOrd {
     rcap: u32,
     bad: bool,
 }
-
 #[inline]
 fn ord_budget() -> usize {
     ord_work_mem_kb().saturating_mul(1024).min(4usize << 30)
 }
-
 #[inline]
 fn ord_held(o: &ColOrd) -> usize {
     o.pcap as usize * size_of::<GOrdPairC>()
         + o.ncap as usize * size_of::<u64>()
         + o.rcap as usize * size_of::<OrdRow>()
 }
-
 unsafe fn ord_spill(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `o` is valid.
     unsafe {
         ord_spill_visit();
         let mem_kb = ord_work_mem_kb().saturating_sub(ord_held(&*o) / 1024);
@@ -210,7 +196,6 @@ unsafe fn ord_spill(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<(), SiftStat
         Ok(())
     }
 }
-
 unsafe fn ord_room(
     o: *mut ColOrd,
     arr: *mut *mut c_void,
@@ -218,7 +203,6 @@ unsafe fn ord_room(
     esize: usize,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         let ncap = (*cap * 2).max(1024);
         let budget = ord_budget();
@@ -241,7 +225,6 @@ unsafe fn ord_room(
         Ok(true)
     }
 }
-
 unsafe fn ord_add(
     o: *mut ColOrd,
     g: i64,
@@ -258,7 +241,6 @@ unsafe fn ord_add(
         val: T,
         err: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
-        // SAFETY: caller guarantees `o`, `arr`, `len`, `cap` point to valid `SiftOrderedC` fields.
         unsafe {
             if *len < *cap
                 || ord_room(o, arr.cast::<*mut c_void>(), &mut *cap, size_of::<T>(), err)?
@@ -270,7 +252,6 @@ unsafe fn ord_add(
             Ok(false)
         }
     }
-    // SAFETY: `o` is valid.
     unsafe {
         if (*o).sort.is_null() {
             let pushed = if (*o).pair {
@@ -316,20 +297,14 @@ unsafe fn ord_add(
         ))
     }
 }
-
 unsafe fn ord_sort(
     scan: *mut sift_abi::HostIndexScan,
     o: *mut ColOrd,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `scan` and `o` are valid.
     unsafe {
-        let mut n = 0u32;
-        let mut tids = ptr::null();
-        let mut vals = ptr::null();
-        let mut isnull = ptr::null();
-        let mut vals2 = ptr::null();
-        let mut isnull2 = ptr::null();
+        let (mut n, mut tids, mut vals, mut isnull) = (0u32, ptr::null(), ptr::null(), ptr::null());
+        let (mut vals2, mut isnull2) = (ptr::null(), ptr::null());
         while unordered_batch_impl(
             scan,
             &mut n,
@@ -381,9 +356,7 @@ unsafe fn ord_sort(
         Ok(())
     }
 }
-
 unsafe fn ord_next_group(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    // SAFETY: `o` is valid.
     unsafe {
         let prev = (*o).g;
         (*o).g = ptr::null_mut();
@@ -431,13 +404,11 @@ unsafe fn ord_next_group(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<bool, S
         Ok(true)
     }
 }
-
 unsafe fn ord_pair_open(
     scan: *mut sift_abi::HostIndexScan,
     so: &mut ColScanOpaqueC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `scan` and `so` are valid.
     unsafe {
         let o = so.ord as *mut ColOrd;
         check_status(allocset_create(
@@ -452,9 +423,7 @@ unsafe fn ord_pair_open(
             &mut (*o).gcxt[1],
             err,
         ))?;
-        let mut has_key = false;
-        let mut is_null = false;
-        let mut only = 0i64;
+        let (mut has_key, mut is_null, mut only) = (false, false, 0i64);
         check_status(ord_pair_key_pg_try(
             scan,
             (*o).gtype,
@@ -495,14 +464,12 @@ unsafe fn ord_pair_open(
         ord_sort(scan, o, err)
     }
 }
-
 unsafe fn ord_open(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     desc: bool,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `scan` and `so` are valid.
     unsafe {
         check_status(ord_open_heap_first_pg_try(scan, so, err))?;
         let mut op = ptr::null_mut();
@@ -573,7 +540,6 @@ unsafe fn ord_open(
         body
     }
 }
-
 unsafe fn ord_remember(
     o: *mut ColOrd,
     key: i64,
@@ -581,7 +547,6 @@ unsafe fn ord_remember(
     tid: &CItemPointerData,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `o` is valid.
     unsafe {
         let m = OrdMark {
             g: (*o).gcur,
@@ -648,7 +613,6 @@ unsafe fn ord_remember(
         Ok(())
     }
 }
-
 unsafe fn ord_give(
     scan: *mut sift_abi::HostIndexScan,
     o: *mut ColOrd,
@@ -657,7 +621,6 @@ unsafe fn ord_give(
     tid: &CItemPointerData,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `scan` and `o` are valid.
     unsafe {
         if (*o).marked {
             ord_remember(o, key, isnull, tid, err)?;
@@ -680,14 +643,12 @@ unsafe fn ord_give(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn ordered_next_impl(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     dir: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `scan` and `so` are valid.
     unsafe {
         let mut o = (*so).ord as *mut ColOrd;
         if !o.is_null() && (*o).marked && (*o).replay < (*o).nmark {
@@ -733,9 +694,7 @@ pub(crate) unsafe fn ordered_next_impl(
             }
         }
         if !(*o).sort.is_null() {
-            let mut g = 0i64;
-            let mut key = 0i64;
-            let mut isnull = false;
+            let (mut g, mut key, mut isnull) = (0i64, 0i64, false);
             let mut tid = core::mem::zeroed::<CItemPointerData>();
             let mut has = false;
             check_status(ord_sort_next_pg_try(
@@ -799,8 +758,7 @@ pub(crate) unsafe fn ordered_next_impl(
         }
         let want_itup = ord_want_itup(scan);
         loop {
-            let mut key = 0i64;
-            let mut isnull = false;
+            let (mut key, mut isnull) = (0i64, false);
             let mut tid = core::mem::zeroed::<CItemPointerData>();
             let mut st;
             if (*o).ahead {
@@ -838,9 +796,7 @@ pub(crate) unsafe fn ordered_next_impl(
                 }
             }
             if st == SIFT_GORD_UNKNOWN || (want_itup && st == SIFT_GORD_CHECK) {
-                let mut hkey = 0i64;
-                let mut hnull = false;
-                let mut vis = false;
+                let (mut hkey, mut hnull, mut vis) = (0i64, false, false);
                 check_status(ord_heap_key_pg_try(
                     scan,
                     so,
@@ -863,12 +819,10 @@ pub(crate) unsafe fn ordered_next_impl(
         }
     }
 }
-
 pub(crate) unsafe fn ordered_end_impl(
     so: *mut ColScanOpaqueC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `so` is valid.
     unsafe {
         let o = (*so).ord as *mut ColOrd;
         if o.is_null() {
@@ -889,18 +843,13 @@ pub(crate) unsafe fn ordered_end_impl(
         Ok(())
     }
 }
-
 pub fn sift_col_ordered_type(oid: u32) -> bool {
     matches!(
         oid,
         INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
     )
 }
-
-/// # Safety
-/// `so` must be a valid `ColScanOpaque` with non-null `ord`.
 pub unsafe extern "C" fn sift_col_ordered_mark(so: *mut ColScanOpaqueC) {
-    // SAFETY: `so` and `(*so).ord` are valid.
     unsafe {
         let o = (*so).ord as *mut ColOrd;
         if !(*o).mfile.is_null() {
@@ -920,10 +869,6 @@ pub unsafe extern "C" fn sift_col_ordered_mark(so: *mut ColScanOpaqueC) {
         (*o).marked = true;
     }
 }
-
-/// # Safety
-/// `so` must be a valid `ColScanOpaque` with non-null `ord`.
 pub unsafe extern "C" fn sift_col_ordered_restore(so: *mut ColScanOpaqueC) {
-    // SAFETY: `so` and `(*so).ord` are valid.
     unsafe { (*((*so).ord as *mut ColOrd)).replay = 0 };
 }

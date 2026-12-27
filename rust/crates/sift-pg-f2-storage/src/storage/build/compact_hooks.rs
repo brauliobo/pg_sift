@@ -1,17 +1,11 @@
-//! Direct Rust replacements for compact dv_walk/ranges/open/adopt/release hooks
-//! formerly in `f2_storage_pg_compact.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::format::SIFT_PART_EXT_KEY_MARKS;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
+use crate::f2::consts::SIFT_IOS_MAINT_SEQ;
 use crate::f2::storage::abi::base::{
     pg_alloc, sift_f2d_fsm_release_try, sift_f2d_part_read_sec_try, sift_f2d_xid_fxid_at,
     sift_f2d_xid_horizon_status,
+};
+use crate::f2::storage::abi::consts::{
+    SEC_KEY_MARKS, SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD,
 };
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
 use crate::f2::storage::build::metadata_hooks::sift_f2d_xid_horizon_next;
@@ -25,26 +19,22 @@ use crate::f2::storage::meta::key_marks::{
 };
 use crate::f2::storage::part::marks::{CKeySpec, sift_f2_part_key_spec};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
-
-use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-use crate::f2::consts::SIFT_IOS_MAINT_SEQ;
-use crate::f2::storage::abi::consts::{
-    SEC_KEY_MARKS, SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD,
-};
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::format::SIFT_PART_EXT_KEY_MARKS;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 const ROWBUF_MAX_ROWS: i64 = 26_843_545;
-
 #[repr(C)]
 struct CMemTrackerPrefix {
     _cx: *mut sift_abi::HostMemCtx,
     budget: usize,
 }
-
 #[inline]
 unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::abi::base::CRelFileLocator) {
-    // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
     unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc) };
 }
-
 use crate::f2::storage::root::stor::sift_f2d_phase_compact_marks_overlap;
 #[inline]
 unsafe fn sift_r3_host_alloc_exact_cx(
@@ -55,7 +45,6 @@ unsafe fn sift_r3_host_alloc_exact_cx(
 ) -> SiftStatus {
     unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name, out_cx, err) }
 }
-
 pub(crate) struct ScratchCx {
     pub old: *mut sift_abi::HostMemCtx,
     pub cx: *mut sift_abi::HostMemCtx,
@@ -82,23 +71,22 @@ impl Drop for ScratchCx {
         }
     }
 }
-
 /* ---- Dead bits walk ---- */
-
 unsafe fn w4b_without_row(mut bits: *mut u64, all: *const u64, rows: u16, row: u16) -> *mut u64 {
-    if bits as *const u64 == all {
-        let bytes = (usize::from(rows).div_ceil(64)) * 8;
-        let cp = unsafe { pg_alloc(ptr::null_mut(), bytes, false) }.cast::<u64>();
-        if cp.is_null() {
-            return bits;
+    unsafe {
+        if bits as *const u64 == all {
+            let bytes = (usize::from(rows).div_ceil(64)) * 8;
+            let cp = pg_alloc(ptr::null_mut(), bytes, false).cast::<u64>();
+            if cp.is_null() {
+                return bits;
+            }
+            ptr::copy_nonoverlapping(all, cp, bytes / 8);
+            bits = cp;
         }
-        unsafe { ptr::copy_nonoverlapping(all, cp, bytes / 8) };
-        bits = cp;
+        *bits.add(usize::from(row >> 6)) &= !(1u64 << (row & 63));
+        bits
     }
-    unsafe { *bits.add(usize::from(row >> 6)) &= !(1u64 << (row & 63)) };
-    bits
 }
-
 pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
     rel: *mut HostRel,
     d: *const c_void,
@@ -109,7 +97,6 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
     dead: *mut CCompactDead,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let caller_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         let walk = match ScratchCx::enter(c"sift compact dv walk".as_ptr(), err) {
@@ -141,13 +128,11 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
                 crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(walk.cx);
                 sift_dv_gran_free(&mut g);
                 sift_dv_walk_end(&mut w);
-
                 return st;
             }
             *dr.all.add(id) = all;
             if !sealed {
-                let mut settled = all;
-                let mut committed = all;
+                let (mut settled, mut committed) = (all, all);
                 let grow_id = *grows.add(id);
                 for i in 0..g.ndead as usize {
                     let x = (*g.xmax.add(i)).xmax;
@@ -171,11 +156,9 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
                         committed = w4b_without_row(committed, all, grow_id, row);
                     }
                 }
-
                 *dr.settled.add(id) = settled;
                 *dr.committed.add(id) = committed;
             }
-
             crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(walk.cx);
             sift_dv_gran_free(&mut g);
         }
@@ -183,14 +166,11 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         SiftStatus::Ok
     }
 }
-
 /* ---- Compact key ranges ---- */
-
 struct PartRangeEntry {
     marks: SiftKeyMarksC,
     loaded: bool,
 }
-
 struct CompactRanges {
     rel: *mut HostRel,
     part_id: u32,
@@ -200,7 +180,6 @@ struct CompactRanges {
     range: Vec<PartRangeEntry>,
     cx: *mut sift_abi::HostMemCtx,
 }
-
 pub unsafe fn sift_f2d_compact_ranges_begin_try(
     rel: *mut HostRel,
     part_id: u32,
@@ -210,63 +189,61 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out_ptr = ptr::null_mut() };
-    let mut keys = CKeySpec::default();
-    if n < 2 || !unsafe { sift_f2_part_key_spec(spec, &mut keys) } {
-        return SiftStatus::Ok;
-    }
-    let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
-    let cx = unsafe {
-        crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create(
+    unsafe {
+        *out_ptr = ptr::null_mut();
+        let mut keys = CKeySpec::default();
+        if n < 2 || !(sift_f2_part_key_spec(spec, &mut keys)) {
+            return SiftStatus::Ok;
+        }
+        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
+        let cx = crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create(
             old,
             c"sift compact key ranges".as_ptr(),
             err,
-        )
-    };
-    if cx.is_null() {
-        return SiftStatus::ErrOom;
+        );
+        if cx.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        let mut range = Vec::with_capacity(n as usize);
+        for _ in 0..n as usize {
+            range.push(PartRangeEntry {
+                marks: zeroed(),
+                loaded: false,
+            });
+        }
+        let boxed = Box::into_raw(Box::new(CompactRanges {
+            rel,
+            part_id,
+            key_sig: sift_f2_spec_key_sig(spec),
+            keys,
+            parts: parts.cast(),
+            range,
+            cx,
+        }));
+        *out_ptr = boxed.cast();
+        SiftStatus::Ok
     }
-    let mut range = Vec::with_capacity(n as usize);
-    for _ in 0..n as usize {
-        range.push(PartRangeEntry {
-            marks: unsafe { zeroed() },
-            loaded: false,
-        });
-    }
-    let boxed = Box::into_raw(Box::new(CompactRanges {
-        rel,
-        part_id,
-        key_sig: unsafe { sift_f2_spec_key_sig(spec) },
-        keys,
-        parts: parts.cast(),
-        range,
-        cx,
-    }));
-    unsafe { *out_ptr = boxed.cast() };
-    SiftStatus::Ok
 }
-
 pub unsafe fn sift_f2d_compact_ranges_end(ranges: *mut c_void) {
-    if ranges.is_null() {
-        return;
+    unsafe {
+        if ranges.is_null() {
+            return;
+        }
+        let r = Box::from_raw(ranges.cast::<CompactRanges>());
+        crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(r.cx);
     }
-    let r = unsafe { Box::from_raw(ranges.cast::<CompactRanges>()) };
-    unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(r.cx) };
 }
-
 unsafe fn range_part_marks<'a>(
     r: &'a mut CompactRanges,
     d: *const CSiftPartDesc,
     err: *mut SiftErrBuf,
 ) -> Result<Option<&'a SiftKeyMarksC>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = d.offset_from(r.parts) as usize;
         if !r.range[idx].loaded {
             let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
             crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(r.cx);
-            let mut part_cx = ptr::null_mut();
-            let mut part = ptr::null_mut();
+            let (mut part_cx, mut part) = (ptr::null_mut(), ptr::null_mut());
             let st = sift_f2d_compact_open_input_raw_try(
                 r.rel,
                 d.cast(),
@@ -281,8 +258,7 @@ unsafe fn range_part_marks<'a>(
             }
             let mut sig = 0u32;
             let st = sift_rs_f2_part_key_sig(r.rel, part, &mut sig, err);
-            let mut blob = ptr::null_mut();
-            let mut len = 0u64;
+            let (mut blob, mut len) = (ptr::null_mut(), 0u64);
             let st = if st == SiftStatus::Ok && sig == r.key_sig {
                 sift_f2d_part_read_sec_try(r.rel, part, SEC_KEY_MARKS, &mut len, &mut blob, err)
             } else {
@@ -301,10 +277,8 @@ unsafe fn range_part_marks<'a>(
                     r.range[idx].marks = zeroed();
                 }
             }
-
             crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(part_cx);
-
             if st != SiftStatus::Ok {
                 return Err(st);
             }
@@ -318,14 +292,12 @@ unsafe fn range_part_marks<'a>(
         }
     }
 }
-
 #[inline]
 unsafe fn km_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
     let kb = usize::from(km.key_bytes);
     let stride = kb * if km.has_hi { 2 } else { 1 };
     unsafe { core::slice::from_raw_parts(km.base.add((g as usize) * stride), kb) }
 }
-
 #[inline]
 unsafe fn km_hi(km: &SiftKeyMarksC, g: u32) -> Option<&[u8]> {
     if !km.has_hi {
@@ -335,7 +307,6 @@ unsafe fn km_hi(km: &SiftKeyMarksC, g: u32) -> Option<&[u8]> {
     let stride = kb * 2;
     Some(unsafe { core::slice::from_raw_parts(km.base.add((g as usize) * stride + kb), kb) })
 }
-
 pub unsafe fn sift_f2d_compact_ranges_overlap_try(
     ranges: *mut c_void,
     a: *const c_void,
@@ -347,55 +318,50 @@ pub unsafe fn sift_f2d_compact_ranges_overlap_try(
     unsafe {
         *out_ov = !pruning;
         sift_f2d_phase_compact_marks_overlap();
-    }
-    let (ar, br) = unsafe { (&*a.cast::<CSiftPartDesc>(), &*b.cast::<CSiftPartDesc>()) };
-    if ranges.is_null() || (ar.ext_flags & br.ext_flags & SIFT_PART_EXT_KEY_MARKS) == 0 {
-        return SiftStatus::Ok;
-    }
-    let rr = unsafe { &mut *ranges.cast::<CompactRanges>() };
-    let x_copy = match unsafe { range_part_marks(rr, a.cast(), err) } {
-        Ok(Some(km)) => *km,
-        Ok(None) => return SiftStatus::Ok,
-        Err(st) => return st,
-    };
-    let y_copy = match unsafe { range_part_marks(rr, b.cast(), err) } {
-        Ok(Some(km)) => *km,
-        Ok(None) => return SiftStatus::Ok,
-        Err(st) => return st,
-    };
-    if !x_copy.has_hi || !y_copy.has_hi {
-        return SiftStatus::Ok;
-    }
-    let mut i = 0u32;
-    let mut j = 0u32;
-    let mut found = false;
-    while i < x_copy.ngranules && j < y_copy.ngranules {
-        let (Some(xhi), Some(yhi)) = (unsafe { km_hi(&x_copy, i) }, unsafe { km_hi(&y_copy, j) })
-        else {
-            found = !pruning;
-            break;
-        };
-        let xlo = unsafe { km_lo(&x_copy, i) };
-        let ylo = unsafe { km_lo(&y_copy, j) };
-        if xhi < ylo {
-            i += 1;
-        } else if yhi < xlo {
-            j += 1;
-        } else if !pruning || (xhi > ylo && yhi > xlo) {
-            found = true;
-            break;
-        } else if xhi <= yhi {
-            i += 1;
-        } else {
-            j += 1;
+        let (ar, br) = (&*a.cast::<CSiftPartDesc>(), &*b.cast::<CSiftPartDesc>());
+        if ranges.is_null() || (ar.ext_flags & br.ext_flags & SIFT_PART_EXT_KEY_MARKS) == 0 {
+            return SiftStatus::Ok;
         }
+        let rr = &mut *ranges.cast::<CompactRanges>();
+        let x_copy = match range_part_marks(rr, a.cast(), err) {
+            Ok(Some(km)) => *km,
+            Ok(None) => return SiftStatus::Ok,
+            Err(st) => return st,
+        };
+        let y_copy = match range_part_marks(rr, b.cast(), err) {
+            Ok(Some(km)) => *km,
+            Ok(None) => return SiftStatus::Ok,
+            Err(st) => return st,
+        };
+        if !x_copy.has_hi || !y_copy.has_hi {
+            return SiftStatus::Ok;
+        }
+        let (mut i, mut j, mut found) = (0u32, 0u32, false);
+        while i < x_copy.ngranules && j < y_copy.ngranules {
+            let (Some(xhi), Some(yhi)) = (km_hi(&x_copy, i), km_hi(&y_copy, j)) else {
+                found = !pruning;
+                break;
+            };
+            let xlo = km_lo(&x_copy, i);
+            let ylo = km_lo(&y_copy, j);
+            if xhi < ylo {
+                i += 1;
+            } else if yhi < xlo {
+                j += 1;
+            } else if !pruning || (xhi > ylo && yhi > xlo) {
+                found = true;
+                break;
+            } else if xhi <= yhi {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        *out_ov = found;
+        SiftStatus::Ok
     }
-    unsafe { *out_ov = found };
-    SiftStatus::Ok
 }
-
 /* ---- Output cap / open / adopt / release ---- */
-
 pub unsafe fn sift_f2d_compact_output_row_cap(mem: *const c_void) -> c_int {
     let budget = if !mem.is_null() {
         unsafe { (*mem.cast::<CMemTrackerPrefix>()).budget }
@@ -407,7 +373,6 @@ pub unsafe fn sift_f2d_compact_output_row_cap(mem: *const c_void) -> c_int {
         unsafe { crate::c::sift_host_limit_get(c"rowbuf_rows".as_ptr(), ROWBUF_MAX_ROWS) as c_int };
     row_cap.min(by_batch)
 }
-
 pub(crate) unsafe fn open_maint_part(
     rel: *mut HostRel,
     d: &CSiftPartDesc,
@@ -415,22 +380,21 @@ pub(crate) unsafe fn open_maint_part(
     part_out: &mut *mut CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = unsafe {
-        crate::f2::storage::part::base::sift_r3_part_open(
+    unsafe {
+        let st = crate::f2::storage::part::base::sift_r3_part_open(
             rel,
             d.header_blk,
             d.part_gen,
             part_id,
             part_out,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { (*(*part_out)).io_mode = SIFT_IOS_MAINT_SEQ };
+        );
+        if st == SiftStatus::Ok {
+            (*(*part_out)).io_mode = SIFT_IOS_MAINT_SEQ;
+        }
+        st
     }
-    st
 }
-
 pub unsafe fn sift_f2d_compact_open_input_raw_try(
     rel: *mut HostRel,
     d: *const c_void,
@@ -439,24 +403,22 @@ pub unsafe fn sift_f2d_compact_open_input_raw_try(
     part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
-    let mut cx = ptr::null_mut();
-    let st =
-        unsafe { sift_r3_host_alloc_exact_cx(old, c"sift compact input".as_ptr(), &mut cx, err) };
-    sift_pg_base::try_status!(st);
     unsafe {
+        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
+        let mut cx = ptr::null_mut();
+        let st = sift_r3_host_alloc_exact_cx(old, c"sift compact input".as_ptr(), &mut cx, err);
+        sift_pg_base::try_status!(st);
         *cx_out = cx;
         crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx);
+        let dr = &*d.cast::<CSiftPartDesc>();
+        let mut part = ptr::null_mut();
+        let st = open_maint_part(rel, dr, part_id, &mut part, err);
+        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
+        sift_pg_base::try_status!(st);
+        *part_out = part;
+        SiftStatus::Ok
     }
-    let dr = unsafe { &*d.cast::<CSiftPartDesc>() };
-    let mut part = ptr::null_mut();
-    let st = unsafe { open_maint_part(rel, dr, part_id, &mut part, err) };
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old) };
-    sift_pg_base::try_status!(st);
-    unsafe { *part_out = part };
-    SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn sift_f2d_compact_open_input_try(
     rel: *mut HostRel,
@@ -468,7 +430,6 @@ pub unsafe fn sift_f2d_compact_open_input_try(
 ) -> SiftStatus {
     unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx_out, part_out, err) }
 }
-
 pub unsafe fn sift_f2d_compact_adopt_dicts_try(
     rel: *mut HostRel,
     d: *const c_void,
@@ -478,7 +439,6 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
     out_ds: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(parent);
@@ -499,7 +459,6 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
         st
     }
 }
-
 pub unsafe fn sift_f2d_compact_release_outputs_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -507,7 +466,6 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
     nout: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out_p = out.cast::<CSiftPartDesc>();
         for k in 0..nout.max(0) as usize {
@@ -521,8 +479,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
             let mut part = ptr::null_mut();
             let st = open_maint_part(rel, &d, part_id as u32, &mut part, err);
             sift_pg_base::try_status!(st);
-            let mut nb = 0;
-            let mut blocks = ptr::null_mut();
+            let (mut nb, mut blocks) = (0, ptr::null_mut());
             let st = crate::guard::run_ffi(err, || {
                 crate::f2::storage::part::base::read::sift_r3_part_blocks(
                     part,
@@ -539,18 +496,17 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_f2d_compact_release_outputs_quiet(
     rel: *mut HostRel,
     part_id: u64,
     out: *mut u8,
     nout: c_int,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_f2d_compact_release_outputs_try(rel, part_id, out, nout, &mut eb) };
-    if st != SiftStatus::Ok {
-        let mut loc = crate::f2::storage::abi::base::CRelFileLocator::default();
-        unsafe {
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2d_compact_release_outputs_try(rel, part_id, out, nout, &mut eb);
+        if st != SiftStatus::Ok {
+            let mut loc = crate::f2::storage::abi::base::CRelFileLocator::default();
             crate::f2::storage::abi::base::sift_f2d_rel_locator(rel, &mut loc);
             sift_fsm_note_orphans(&loc);
         }

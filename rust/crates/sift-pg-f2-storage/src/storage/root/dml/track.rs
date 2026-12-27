@@ -1,43 +1,27 @@
-//! Format 2 `track_changes` trigger, unchanged notes, witness/seal state machine,
-//! readiness, and reconcile (replaces `src/host_pg/f2_root_pg_track.c`).
-
+use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_STALE};
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::guard::run_ffi;
 use crate::host::pg_hash::PgHash;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::f2::storage::abi::base::CRelFileLocator;
-use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call, pg_rs_call_out};
-use crate::guard::run_ffi;
-
-use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_STALE};
 const SIFT_SCOPE_TRACKING_UNSEALED: c_int = 3;
 use crate::f2::consts::SIFT_SCOPE_SNAPSHOT;
 const SIFT_SCOPE_STAGED: c_int = 5;
-
-use crate::f2::consts::SIFT_MSTEP_DONE;
-
-use crate::f2::consts::SIFT_MSTEP_MORE;
-
-use crate::f2::consts::SIFT_MSTEP_BUSY;
-
-use crate::f2::consts::MAINT_STEP_GONE;
-
+use crate::f2::consts::{MAINT_STEP_GONE, SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 use crate::f2::storage::abi::consts::{
     SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_QUARANTINED, SIFT_META_FLAG_TRACK_PROBED,
 };
 const UNCHANGED_NOTES_PER_KB: usize = 4;
 const TRIGGER_MEMO_N: usize = 4;
-
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTrackWitness {
     pub id: u32,
     pub xmin: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct UnchangedKey {
@@ -46,14 +30,12 @@ struct UnchangedKey {
     rel_number: u32,
     tid: [u32; 2],
 }
-
 #[repr(C)]
 struct UnchangedNote {
     key: UnchangedKey,
     subid: u32,
     cid: u32,
 }
-
 #[derive(Copy, Clone, Default)]
 struct TriggerMemo {
     heap: u32,
@@ -62,7 +44,6 @@ struct TriggerMemo {
     whole: bool,
     witness: CTrackWitness,
 }
-
 struct DmlTrackState {
     unchanged: PgHash,
     unchanged_reg: bool,
@@ -71,7 +52,6 @@ struct DmlTrackState {
     asked_oid: u32,
     asked_at: i64,
 }
-
 impl DmlTrackState {
     fn new() -> Self {
         Self {
@@ -84,11 +64,9 @@ impl DmlTrackState {
         }
     }
 }
-
 thread_local! {
     static TRACK: RefCell<DmlTrackState> = RefCell::new(DmlTrackState::new());
 }
-
 #[derive(Copy, Clone, Default, Debug)]
 pub(super) struct CTrackReadinessInfo {
     pub(super) serializable: bool,
@@ -105,7 +83,6 @@ pub(super) struct CTrackReadinessInfo {
     pub(super) xid_ended_before: bool,
     pub(super) after_trig_pending: bool,
 }
-
 use super::track_prims::{
     sift_f2s3_trk_catmemo_begin, sift_f2s3_trk_catmemo_valid, sift_f2s3_trk_close_heap,
     sift_f2s3_trk_inline_seal_try, sift_f2s3_trk_install_try, sift_f2s3_trk_note_info,
@@ -114,11 +91,9 @@ use super::track_prims::{
     sift_f2s3_trk_state_try, sift_f2s3_trk_swap_witness_try, sift_f2s3_trk_take_info,
     sift_f2s3_trk_trigger_try, sift_f2s3_trk_trigger_whole_try,
 };
-
 unsafe extern "C" fn unchanged_xact_end_cb() {
     TRACK.with(|c| c.borrow_mut().unchanged = PgHash::default());
 }
-
 unsafe extern "C" fn unchanged_subxact_abort_cb(subid: u32) {
     let table = TRACK.with(|c| c.borrow().unchanged);
     if table.initialized() {
@@ -132,48 +107,40 @@ unsafe extern "C" fn unchanged_subxact_abort_cb(subid: u32) {
         }
     }
 }
-
-/// Called from C trigger delta staging to consume an unchanged note.
 pub(crate) unsafe fn sift_f2s3_trk_unchanged_take_rs(
     index: *mut HostRel,
     new_tid: *const c_void,
 ) -> bool {
-    let mut loc = CRelFileLocator::default();
-    let mut tid = 0u64;
-    let mut cid = 0u32;
-    unsafe { sift_f2s3_trk_take_info(index, new_tid, &mut loc, &mut tid, &mut cid) };
-    let key = UnchangedKey {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-        tid: [tid as u32, (tid >> 32) as u32],
-    };
-    let table = TRACK.with(|c| c.borrow().unchanged);
-    if !table.initialized() {
-        return false;
-    }
     unsafe {
-        let note = table.find(&key).cast::<UnchangedNote>();
-        if note.is_null() {
+        let mut loc = CRelFileLocator::default();
+        let (mut tid, mut cid) = (0u64, 0u32);
+        sift_f2s3_trk_take_info(index, new_tid, &mut loc, &mut tid, &mut cid);
+        let key = UnchangedKey {
+            spc_oid: loc.spc_oid,
+            db_oid: loc.db_oid,
+            rel_number: loc.rel_number,
+            tid: [tid as u32, (tid >> 32) as u32],
+        };
+        let table = TRACK.with(|c| c.borrow().unchanged);
+        if !table.initialized() {
             return false;
         }
-        let matches = (*note).cid == cid;
-        table.remove(&key);
-        matches
+        {
+            let note = table.find(&key).cast::<UnchangedNote>();
+            if note.is_null() {
+                return false;
+            }
+            let matches = (*note).cid == cid;
+            table.remove(&key);
+            matches
+        }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_tid: *const c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut on = false;
-        let mut loc = CRelFileLocator::default();
-        let mut tid = 0u64;
-        let mut subid = 0u32;
-        let mut cid = 0u32;
-        let mut work_mem_kb = 0usize;
-
+        let (mut on, mut loc) = (false, CRelFileLocator::default());
+        let (mut tid, mut subid, mut cid, mut work_mem_kb) = (0u64, 0u32, 0u32, 0usize);
         sift_f2s3_trk_note_info(
             index,
             new_tid,
@@ -184,7 +151,6 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_t
             &mut cid,
             &mut work_mem_kb,
         );
-
         if !on {
             return;
         }
@@ -212,13 +178,11 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_t
             rel_number: loc.rel_number,
             tid: [tid as u32, (tid >> 32) as u32],
         };
-
         let note = table.enter(&key).cast::<UnchangedNote>();
         (*note).cid = cid;
         (*note).subid = subid;
     }
 }
-
 pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
@@ -226,7 +190,6 @@ pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut sift_abi::HostCallIn
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_install(
     heap: *mut HostRel,
@@ -239,7 +202,6 @@ pub unsafe extern "C" fn sift_f2_track_install(
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_swap_witness(
     heap: *mut HostRel,
@@ -249,8 +211,7 @@ pub unsafe extern "C" fn sift_f2_track_swap_witness(
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let mut w0 = 0u32;
-                let mut w1 = 0u32;
+                let (mut w0, mut w1) = (0u32, 0u32);
                 let mut ceb = SiftErrBuf::zeroed();
                 let st =
                     sift_f2s3_trk_swap_witness_try(heap, index, &mut w0, &mut w1, out, &mut ceb);
@@ -266,12 +227,10 @@ pub unsafe extern "C" fn sift_f2_track_swap_witness(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_seal(heap: *mut HostRel, index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_f2s3_trk_seal_try(heap, index, eb)) };
 }
-
 pub unsafe fn sift_f2_track_seal_step(
     index: *mut HostRel,
     allow_rearm: bool,
@@ -290,60 +249,53 @@ pub unsafe fn sift_f2_track_seal_step(
         })
     }
 }
-
 unsafe fn trigger_state(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(bool, CTrackWitness), SiftError> {
-    let mut heap_oid = 0u32;
-    let mut index_oid = 0u32;
-    let g = unsafe { sift_f2s3_trk_catmemo_begin(heap, index, &mut heap_oid, &mut index_oid) };
-    let hit = TRACK.with(|c| {
-        let st = c.borrow();
-        st.memo
-            .iter()
-            .find(|m| m.heap == heap_oid && m.index == index_oid && m.r#gen == g)
-            .map(|m| (m.whole, m.witness))
-    });
-    if let Some(res) = hit {
-        return Ok(res);
-    }
-    let mut witness = CTrackWitness::default();
-    let mut whole = false;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_f2s3_trk_trigger_whole_try(heap, index, true, &mut witness, &mut whole, &mut eb)
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    if sift_f2s3_trk_catmemo_valid(g) {
-        TRACK.with(|c| {
-            let mut st = c.borrow_mut();
-            let slot = sift_pg_col::datum_cache::memo_slot(
-                &mut st.memo_next,
-                TRIGGER_MEMO_N,
-                c"trigger_memo_ring",
-            );
-            st.memo[slot] = TriggerMemo {
-                heap: heap_oid,
-                index: index_oid,
-                r#gen: g,
-                whole,
-                witness,
-            };
-        });
-    }
-    Ok((whole, witness))
-}
-
-unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut idx_oid = 0u32;
-        let mut now = 0i64;
-        let mut nap_us = 0i64;
-        let mut eligible = false;
+        let (mut heap_oid, mut index_oid) = (0u32, 0u32);
+        let g = sift_f2s3_trk_catmemo_begin(heap, index, &mut heap_oid, &mut index_oid);
+        let hit = TRACK.with(|c| {
+            let st = c.borrow();
+            st.memo
+                .iter()
+                .find(|m| m.heap == heap_oid && m.index == index_oid && m.r#gen == g)
+                .map(|m| (m.whole, m.witness))
+        });
+        if let Some(res) = hit {
+            return Ok(res);
+        }
+        let (mut witness, mut whole) = (CTrackWitness::default(), false);
+        let mut eb = SiftErrBuf::zeroed();
+        let st =
+            sift_f2s3_trk_trigger_whole_try(heap, index, true, &mut witness, &mut whole, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        if sift_f2s3_trk_catmemo_valid(g) {
+            TRACK.with(|c| {
+                let mut st = c.borrow_mut();
+                let slot = sift_pg_col::datum_cache::memo_slot(
+                    &mut st.memo_next,
+                    TRIGGER_MEMO_N,
+                    c"trigger_memo_ring",
+                );
+                st.memo[slot] = TriggerMemo {
+                    heap: heap_oid,
+                    index: index_oid,
+                    r#gen: g,
+                    whole,
+                    witness,
+                };
+            });
+        }
+        Ok((whole, witness))
+    }
+}
+unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
+    unsafe {
+        let (mut idx_oid, mut now, mut nap_us, mut eligible) = (0u32, 0i64, 0i64, false);
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_f2s3_trk_seal_ask_try(
             index,
@@ -390,7 +342,6 @@ unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), 
         Ok(())
     }
 }
-
 pub(crate) unsafe fn track_readiness_ver(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -398,7 +349,6 @@ pub(crate) unsafe fn track_readiness_ver(
     manifest_ver: *mut u64,
     have_ver: *mut bool,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = CTrackReadinessInfo::default();
         sift_f2s3_trk_readiness_info_try(index, heap, snap, &mut info)?;
@@ -434,7 +384,6 @@ pub(crate) unsafe fn track_readiness_ver(
                 && !info.index_out
             {
                 let mut ok = false;
-
                 sift_f2s3_trk_inline_seal_try(index, heap, witness, info.track_xid, &mut ok)?;
                 return Ok(if ok {
                     SIFT_SCOPE_READY
@@ -458,7 +407,6 @@ pub(crate) unsafe fn track_readiness_ver(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_readiness(
     index: *mut HostRel,
@@ -474,7 +422,6 @@ pub unsafe extern "C" fn sift_f2_track_readiness(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_deletes_heard_ver(
     index: *mut HostRel,
@@ -493,7 +440,6 @@ pub unsafe extern "C" fn sift_f2_deletes_heard_ver(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_deletes_heard(
     index: *mut HostRel,
@@ -502,13 +448,10 @@ pub unsafe extern "C" fn sift_f2_deletes_heard(
 ) -> bool {
     unsafe { sift_f2_track_readiness(index, heap, snap) == SIFT_SCOPE_READY }
 }
-
 unsafe fn read_track_state(
     index: *mut HostRel,
 ) -> Result<(*mut c_void, bool, u32, u32), SiftError> {
-    let mut heap = ptr::null_mut();
-    let mut valid = false;
-    let mut state_flags = 0u32;
+    let (mut heap, mut valid, mut state_flags) = (ptr::null_mut(), false, 0u32);
     let mut track_witness = 0u32;
     let mut ceb = SiftErrBuf::zeroed();
     let st = unsafe {
@@ -524,7 +467,6 @@ unsafe fn read_track_state(
     check_eb(st, &ceb)?;
     Ok((heap.cast(), valid, state_flags, track_witness))
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_state(
     index: *mut HostRel,
@@ -548,7 +490,6 @@ pub unsafe extern "C" fn sift_f2_track_state(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_f2_track_reconcile(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| sift_f2s3_trk_reconcile_try(index, eb)) };
 }

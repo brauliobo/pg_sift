@@ -1,7 +1,4 @@
 use super::*;
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_skip_query`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_skip_query(
     r: *const CSkipReader,
@@ -11,7 +8,6 @@ pub unsafe fn sift_rs_skip_query(
     ps: *mut c_void,
     out_q: *mut *mut CSkipQuery,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_q = ptr::null_mut();
         if r.is_null() || def.is_null() || p.is_null() {
@@ -41,7 +37,6 @@ pub unsafe fn sift_rs_skip_query(
         qr.ent = [-1; SKIP_NKINDS + 1];
         let point = pr.op == (SIFT_COL_CMP_EQ as i32) || pr.op == (SIFT_COL_CMP_IN as i32);
         let store = sift_f2d_col_def_store(def);
-
         if store == (SIFT_COLS_INT as i32) {
             if pr.op < (SIFT_COL_CMP_EQ as i32) || pr.op > (SIFT_COL_CMP_NOTIN as i32) {
                 return Ok(());
@@ -156,9 +151,6 @@ pub unsafe fn sift_rs_skip_query(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_skip_probe_kind`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_skip_probe_kind(
     rel: *mut sift_abi::HostRel,
@@ -170,12 +162,10 @@ pub unsafe fn sift_rs_skip_probe_kind(
     kind_out: *mut c_int,
     verdict_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(kind_out, 0);
         let (rr, qr) = (&mut *r, &*q);
-        let mut out = SIFT_SKIP_MAY_MATCH;
-        let ng = rr.h.ngranules;
+        let (mut out, ng) = (SIFT_SKIP_MAY_MATCH, rr.h.ngranules);
         for k in 1..=SKIP_NKINDS {
             let e = qr.ent[k];
             if e < 0 {
@@ -189,7 +179,6 @@ pub unsafe fn sift_rs_skip_probe_kind(
                 if mem.is_null() {
                     return Err(oom_err());
                 }
-
                 crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                     rel,
                     part,
@@ -240,7 +229,6 @@ pub unsafe fn sift_rs_skip_probe_kind(
                     }
                     rr.buf_cap = len;
                 }
-
                 crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                     rel,
                     part,
@@ -271,7 +259,6 @@ pub unsafe fn sift_rs_skip_probe_kind(
                         }
                         end = next;
                     }
-
                     crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                         rel,
                         part,

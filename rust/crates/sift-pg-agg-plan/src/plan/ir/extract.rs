@@ -1,40 +1,13 @@
-//! Rust replacement for `plan_extract.c`:
-//! PG path disabled comparisons, single-pass `QueryIr` + `StoreCatalogSnapshot`
-//! extraction, calendar grain & `date_trunc` extraction, fact compilation, and
-//! DISTINCT / semi-scope rewrite helpers.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
-use sift_host::SiftError;
-
 use crate::c::sift_host_free;
-use crate::plan::abi::ir::{SiftRsCatalog, SiftRsPathCost, SiftRsQueryIr};
-use crate::plan::ir::builder::{
-    SiftRsRelDesc, sift_rs_catalog_add_store, sift_rs_catalog_drop, sift_rs_catalog_new,
-    sift_rs_query_ir_add_const_expr, sift_rs_query_ir_add_cte, sift_rs_query_ir_add_existing_path,
-    sift_rs_query_ir_add_node_expr, sift_rs_query_ir_add_qual, sift_rs_query_ir_add_rel,
-    sift_rs_query_ir_add_sort_group, sift_rs_query_ir_add_target, sift_rs_query_ir_add_var_expr,
-    sift_rs_query_ir_drop, sift_rs_query_ir_new,
-};
-
 use crate::ile::keys_src::sift_agg_rel_scannable;
+use crate::plan::abi::ir::{SiftRsCatalog, SiftRsPathCost, SiftRsQueryIr};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
-use crate::plan::bridge::support::leaf_q;
-use crate::plan::bridge::support::list_len;
-use crate::plan::bridge::support::list_nth;
-use crate::plan::bridge::support::node_kind;
-use crate::plan::bridge::support::sift_pg_cost_params;
-use crate::plan::bridge::support::sift_pg_path_disabled_nodes;
-use crate::plan::bridge::support::sift_pg_plan_caps;
-use crate::plan::bridge::support::strip_relabel_node;
-
-pub use crate::plan::consts::AGG_REFUSE_WHERE_WORD as AGG_REFUSE_WHERE;
-pub use crate::plan::consts::F_JSONB_TYPEOF;
+use crate::plan::bridge::support::{
+    leaf_q, list_len, list_nth, node_kind, sift_pg_cost_params, sift_pg_path_disabled_nodes,
+    sift_pg_plan_caps, strip_relabel_node,
+};
+pub use crate::plan::consts::{AGG_REFUSE_WHERE_WORD as AGG_REFUSE_WHERE, F_JSONB_TYPEOF};
 pub use crate::plan::consts::{
     CMD_SELECT, CMD_UTILITY, F_DATE_PART_TEXT_DATE, F_DATE_PART_TEXT_TIMESTAMP,
     F_DATE_PART_TEXT_TIMESTAMPTZ, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ,
@@ -44,7 +17,19 @@ pub use crate::plan::consts::{
     F_TIMESTAMP_DATE, RELOPT_JOINREL, RTE_RELATION_WORD as RTE_RELATION,
     RTE_SUBQUERY_WORD as RTE_SUBQUERY,
 };
-
+use crate::plan::ir::builder::{
+    SiftRsRelDesc, sift_rs_catalog_add_store, sift_rs_catalog_drop, sift_rs_catalog_new,
+    sift_rs_query_ir_add_const_expr, sift_rs_query_ir_add_cte, sift_rs_query_ir_add_existing_path,
+    sift_rs_query_ir_add_node_expr, sift_rs_query_ir_add_qual, sift_rs_query_ir_add_rel,
+    sift_rs_query_ir_add_sort_group, sift_rs_query_ir_add_target, sift_rs_query_ir_add_var_expr,
+    sift_rs_query_ir_drop, sift_rs_query_ir_new,
+};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{
+    BOOLOID, DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
+};
+use sift_host::SiftError;
 pub const SIFT_QFLAG_HAS_AGGS: u32 = 1 << 0;
 pub const SIFT_QFLAG_HAS_WINDOWS: u32 = 1 << 1;
 pub const SIFT_QFLAG_HAS_SRFS: u32 = 1 << 2;
@@ -56,36 +41,28 @@ pub const SIFT_QFLAG_HAS_SUBLINKS: u32 = 1 << 7;
 pub const SIFT_QFLAG_SERIALIZABLE: u32 = 1 << 8;
 pub const SIFT_QFLAG_FORCE_AGG: u32 = 1 << 9;
 pub const SIFT_QFLAG_IS_UTILITY: u32 = 1 << 12;
-
 pub const PG_CK_NUMBER: u8 = 0;
 pub const PG_CK_PLAIN: u8 = 1;
 pub const PG_CK_LOCAL: u8 = 2;
 pub const PG_CK_UTC: u8 = 3;
 pub use crate::plan::qual::normalize::CELL_ALL as ALL_CELLS;
-pub use sift_abi::agg::CELL_DAY as SIFT_AGG_CELL_DAY;
-pub use sift_abi::agg::CELL_MONTH as SIFT_AGG_CELL_MONTH;
-pub use sift_abi::agg::CELL_YEAR as SIFT_AGG_CELL_YEAR;
-
+pub use sift_abi::agg::{
+    CELL_DAY as SIFT_AGG_CELL_DAY, CELL_MONTH as SIFT_AGG_CELL_MONTH,
+    CELL_YEAR as SIFT_AGG_CELL_YEAR,
+};
 pub const F_TIMEZONE_TEXT_TIMESTAMPTZ: u32 = 1159;
 #[allow(unused_imports)]
 pub use crate::abi::consts::F_TIMESTAMPTZ_DATE;
-
 /* ---- 1. PG path disabled comparators ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pg_path_more_disabled(a: *const c_void, b: *const c_void) -> bool {
-    // SAFETY: `sift_pg_path_disabled_nodes` is infallible and accepts null.
     unsafe { sift_pg_path_disabled_nodes(a) > sift_pg_path_disabled_nodes(b) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pg_path_less_disabled(a: *const c_void, b: *const c_void) -> bool {
-    // SAFETY: `sift_pg_path_disabled_nodes` is infallible and accepts null.
     unsafe { sift_pg_path_disabled_nodes(a) < sift_pg_path_disabled_nodes(b) }
 }
-
 /* ---- 2. Single-Pass QueryIr + Catalog Extractor ---- */
-
 fn extract_list_node_expr(
     ir: *mut SiftRsQueryIr,
     nid: u32,
@@ -100,7 +77,6 @@ fn extract_list_node_expr(
     for (i, slot) in args.iter_mut().enumerate().take(n) {
         *slot = extract_expr_ir(ir, list_nth(al.cast(), i as c_int), next_pg_id, depth + 1)?;
     }
-    // SAFETY: `ir` is valid.
     Ok(unsafe {
         sift_rs_query_ir_add_node_expr(
             ir,
@@ -117,14 +93,12 @@ fn extract_list_node_expr(
         )
     })
 }
-
 pub fn extract_expr_ir(
     ir: *mut SiftRsQueryIr,
     node: *const c_void,
     next_pg_id: &mut u32,
     depth: i32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nid = *next_pg_id;
         *next_pg_id += 1;
@@ -214,7 +188,6 @@ pub fn extract_expr_ir(
                 }
                 if typ == TEXTOID {
                     let mut a = planner::TextDatumGetCstring::default();
-
                     a.value0 = c[2];
                     a.execute()?;
                     let sp = a.value0 as usize as *mut c_char;
@@ -368,7 +341,6 @@ pub fn extract_expr_ir(
             }
             _ => {
                 let mut et = planner::ExprType::default();
-
                 et.arg0 = node.cast_mut();
                 et.execute()?;
                 Ok(sift_rs_query_ir_add_node_expr(
@@ -388,16 +360,13 @@ pub fn extract_expr_ir(
         }
     }
 }
-
 pub fn cstr_len(p: *const c_char) -> usize {
     if p.is_null() {
         0
     } else {
-        // SAFETY: `p` is a valid NUL-terminated C string.
         unsafe { CStr::from_ptr(p) }.to_bytes().len()
     }
 }
-
 pub fn extract_query_ir_impl(
     root: *const sift_abi::HostPlannerInfo,
     parse: *const c_void,
@@ -406,7 +375,6 @@ pub fn extract_query_ir_impl(
     upper_kind: u8,
     catalog_out: *mut *mut SiftRsCatalog,
 ) -> Result<*mut SiftRsQueryIr, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let caps = sift_pg_plan_caps();
         let cost_params = sift_pg_cost_params();
@@ -462,7 +430,6 @@ pub fn extract_query_ir_impl(
         let ir = sift_rs_query_ir_new(hook_stage, upper_kind, qlevel, qflags, &caps, &cost_params);
         let cat = sift_rs_catalog_new();
         let mut next_pg_id = 1u32;
-
         let res = (|| -> Result<(), SiftError> {
             if !q.is_null() {
                 let rtable = qi[2] as usize as *const sift_abi::PgList;
@@ -570,7 +537,6 @@ pub fn extract_query_ir_impl(
                         }
                     }
                     let cname = ci[0] as usize as *const c_char;
-
                     sift_rs_query_ir_add_cte(
                         ir,
                         cname,
@@ -593,7 +559,6 @@ pub fn extract_query_ir_impl(
                     let eid =
                         extract_expr_ir(ir, te[0] as usize as *const c_void, &mut next_pg_id, 0)?;
                     let tname = te[4] as usize as *const c_char;
-
                     sift_rs_query_ir_add_target(
                         ir,
                         te[1] as i64 as i16,
@@ -608,7 +573,6 @@ pub fn extract_query_ir_impl(
                 for i in 0..list_len(gcl.cast()) {
                     let mut sg = [0u64; 5];
                     let _ = leaf_q(4, list_nth(gcl.cast(), i), sg.as_mut_ptr().cast(), 6);
-
                     sift_rs_query_ir_add_sort_group(
                         ir,
                         0,
@@ -652,7 +616,6 @@ pub fn extract_query_ir_impl(
                     let pk = node_kind(path);
                     let pid = next_pg_id;
                     next_pg_id += 1;
-
                     sift_rs_query_ir_add_existing_path(
                         ir,
                         pid,
@@ -670,11 +633,9 @@ pub fn extract_query_ir_impl(
             }
             Ok(())
         })();
-
         if let Err(e) = res {
             sift_rs_query_ir_drop(ir);
             sift_rs_catalog_drop(cat);
-
             return Err(e);
         }
         if !catalog_out.is_null() {
@@ -685,7 +646,6 @@ pub fn extract_query_ir_impl(
         Ok(ir)
     }
 }
-
 pub unsafe fn sift_pg_extract_query_ir(
     root: *const sift_abi::HostPlannerInfo,
     parse: *const c_void,
@@ -701,5 +661,4 @@ pub unsafe fn sift_pg_extract_query_ir(
     });
     out
 }
-
 pub use crate::plan::ir::extract_grain::*;

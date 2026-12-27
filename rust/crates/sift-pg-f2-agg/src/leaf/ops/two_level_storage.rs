@@ -1,40 +1,25 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
-use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf, SiftStatus};
-
 use crate::preagg::cells::CSiftPreaggDistRef;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CMemoryContextCallback, CSiftPartDict, CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPreaggCtx,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggCall, CSiftAggScanStats, CSiftAggSpec,
 };
 use sift_pg_f2_scope::preagg::decl::SiftColDef;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
-use sift_pg_f2_storage::storage::leaf::A_ERR_OP;
-use sift_pg_f2_storage::storage::leaf::A_LIST_OP;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::call_b;
-use sift_pg_f2_storage::storage::leaf::call_c;
-use sift_pg_f2_storage::storage::leaf::pg_chunk_cx;
-use sift_pg_f2_storage::storage::leaf::pg_list_free;
-use sift_pg_f2_storage::storage::leaf::pg_list_len;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth_oid;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
-use sift_pg_f2_storage::storage::leaf::pg_pfree;
-use sift_pg_f2_storage::storage::leaf::pg_register_reset;
-use sift_pg_f2_storage::storage::leaf::pg_repalloc;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{
+    A_ERR_OP, A_LIST_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_chunk_cx, pg_list_free,
+    pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
+    pg_pfree, pg_register_reset, pg_repalloc,
+};
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
-
 pub(crate) fn sift_f2pg_two_mcxt_current() -> *mut HostMemCtx {
     unsafe { pg_mcxt_current() }
 }
@@ -79,16 +64,18 @@ pub(crate) unsafe fn sift_f2pg_two_list_copy(
     out: *mut c_void,
     max_n: c_int,
 ) -> c_int {
-    let n = unsafe { pg_list_len(list) };
-    let take = n.min(max_n);
-    for i in 0..take {
-        if is_oid {
-            unsafe { *out.cast::<u32>().add(i as usize) = pg_list_nth_oid(list, i) };
-        } else {
-            unsafe { *out.cast::<*mut c_void>().add(i as usize) = pg_list_nth(list, i) };
+    unsafe {
+        let n = pg_list_len(list);
+        let take = n.min(max_n);
+        for i in 0..take {
+            if is_oid {
+                *out.cast::<u32>().add(i as usize) = pg_list_nth_oid(list, i);
+            } else {
+                *out.cast::<*mut c_void>().add(i as usize) = pg_list_nth(list, i);
+            }
         }
+        n
     }
-    n
 }
 pub(crate) unsafe fn sift_f2pg_two_list_lappend(
     cx: *mut HostMemCtx,
@@ -97,20 +84,22 @@ pub(crate) unsafe fn sift_f2pg_two_list_lappend(
     uniq: bool,
     err: *mut SiftErrBuf,
 ) -> *mut PgList {
-    let old = if !cx.is_null() {
-        unsafe { pg_mcxt_switch(cx) }
-    } else {
-        ptr::null_mut()
-    };
-    let mut a = F2AggLeafArgs::ws(if uniq { 8 } else { 5 }, 0).ptrs((list, elem));
-    let st = unsafe { call_a(A_LIST_OP, &mut a, err) };
-    if !cx.is_null() {
-        unsafe { pg_mcxt_switch(old) };
-    }
-    if st != SiftStatus::Ok {
-        list
-    } else {
-        a.p[0].cast()
+    unsafe {
+        let old = if !cx.is_null() {
+            pg_mcxt_switch(cx)
+        } else {
+            ptr::null_mut()
+        };
+        let mut a = F2AggLeafArgs::ws(if uniq { 8 } else { 5 }, 0).ptrs((list, elem));
+        let st = call_a(A_LIST_OP, &mut a, err);
+        if !cx.is_null() {
+            pg_mcxt_switch(old);
+        }
+        if st != SiftStatus::Ok {
+            list
+        } else {
+            a.p[0].cast()
+        }
     }
 }
 pub(crate) unsafe fn sift_f2pg_two_list_free(list: *mut PgList) {
@@ -498,35 +487,37 @@ pub(crate) unsafe fn sift_f2pg_two_gran_read(
     o: *mut CPreaggGran,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = F2AggLeafArgs::default();
-    if !b {
-        a.s[0] = 21;
-        a.s[1] = c;
-        a.w[1] = s;
-        a.p[0] = r;
-        a.p[1] = pp.cast_mut().cast();
-        a.p[2] = sp.cast_mut().cast();
-        a.p[3] = o.cast();
-        unsafe { call_c(202, &mut a, err) };
-    } else if !sp.is_null() {
-        a.w[0] = 5;
-        a.s[0] = 12;
-        a.s[1] = c;
-        a.w[1] = s;
-        a.p[0] = r;
-        a.p[1] = pp.cast_mut().cast();
-        a.p[2] = sp.cast_mut().cast();
-        a.p[3] = o.cast();
-        unsafe { call_b(103, &mut a, err) };
-    } else {
-        a.w[0] = 5;
-        a.s[0] = 11;
-        a.s[1] = c;
-        a.w[1] = s;
-        a.p[0] = r;
-        a.p[1] = pp.cast_mut().cast();
-        a.p[2] = o.cast();
-        unsafe { call_b(103, &mut a, err) };
+    unsafe {
+        let mut a = F2AggLeafArgs::default();
+        if !b {
+            a.s[0] = 21;
+            a.s[1] = c;
+            a.w[1] = s;
+            a.p[0] = r;
+            a.p[1] = pp.cast_mut().cast();
+            a.p[2] = sp.cast_mut().cast();
+            a.p[3] = o.cast();
+            call_c(202, &mut a, err);
+        } else if !sp.is_null() {
+            a.w[0] = 5;
+            a.s[0] = 12;
+            a.s[1] = c;
+            a.w[1] = s;
+            a.p[0] = r;
+            a.p[1] = pp.cast_mut().cast();
+            a.p[2] = sp.cast_mut().cast();
+            a.p[3] = o.cast();
+            call_b(103, &mut a, err);
+        } else {
+            a.w[0] = 5;
+            a.s[0] = 11;
+            a.s[1] = c;
+            a.w[1] = s;
+            a.p[0] = r;
+            a.p[1] = pp.cast_mut().cast();
+            a.p[2] = o.cast();
+            call_b(103, &mut a, err);
+        }
     }
 }
 pub(crate) unsafe fn sift_f2pg_two_misc_op(

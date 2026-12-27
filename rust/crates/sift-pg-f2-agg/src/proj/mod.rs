@@ -1,5 +1,3 @@
-//! Format 2 projection scans, ordered/qual operations, sorting, and host stores.
-
 pub mod am;
 pub mod ctx;
 pub mod ctx_key;

@@ -1,18 +1,9 @@
-//! Live C-ABI cutover replacing `src/col/f2/part/wide.c`.
-
 mod read;
 pub(crate) use self::read::wide_read_ranges_impl;
 pub use self::read::{
     sift_r3_wide_check, sift_r3_wide_open, sift_r3_wide_prefetch_pages, sift_r3_wide_read_bytes,
     sift_r3_wide_read_ranges, sift_wide_disk_bytes,
 };
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_check_interrupts, sift_host_colz_available};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, sift_colz_decompress, sift_r3_mcxt_current,
@@ -30,15 +21,16 @@ use crate::f2::storage::part::base::{
     part_wide, sift_r3_part_crc32c, sift_r3_part_crc32c_pair, sift_r3_wide_colz_require_try,
     sift_r3_wide_note_disk, sift_r3_wide_note_stream, sift_r3_wide_read_block_try,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 #[repr(C)]
 struct WideStreamDir {
     loaded: bool,
     hdr: CWideStreamHdr,
     blocks: *mut CWideBlockDesc,
 }
-
-/// Opaque-to-C `SiftWidePart` allocated in `CurrentMemoryContext`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CWidePart {
@@ -55,7 +47,6 @@ pub struct CWidePart {
     marks: *mut u8,
     n_marks: u32,
 }
-
 #[inline]
 fn stream_slot_of(stream_id: u32) -> usize {
     if stream_id == SIFT_WIDE_STREAM_HDR {
@@ -64,24 +55,20 @@ fn stream_slot_of(stream_id: u32) -> usize {
         stream_id as usize + 1
     }
 }
-
 fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false, &mut eb) };
     if p.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
     }
     Ok(p)
 }
-
 fn wide_load_stream_dir(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     wp: &mut CWidePart,
     stream_id: u32,
 ) -> Result<*const WideStreamDir, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let slot = stream_slot_of(stream_id);
         if slot > wp.meta.nstreams as usize {
@@ -146,7 +133,6 @@ fn wide_load_stream_dir(
         Ok(sd)
     }
 }
-
 struct WideBlockLoadCtx {
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -155,13 +141,11 @@ struct WideBlockLoadCtx {
     block_idx: u32,
     err: Option<SiftError>,
 }
-
 fn wide_block_load_inner(
     c: &mut WideBlockLoadCtx,
     out_buf: *mut c_char,
     out_cap: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let sd = &*c.sd;
         if c.block_idx >= sd.hdr.nblocks {
@@ -234,13 +218,11 @@ fn wide_block_load_inner(
         Ok(bd.raw_len)
     }
 }
-
 unsafe extern "C" fn wide_block_loader_cb(
     arg: *mut c_void,
     out_buf: *mut c_char,
     out_cap: u32,
 ) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let c = unsafe { &mut *arg.cast::<WideBlockLoadCtx>() };
     match wide_block_load_inner(c, out_buf, out_cap) {
         Ok(n) => n,
@@ -250,13 +232,11 @@ unsafe extern "C" fn wide_block_loader_cb(
         }
     }
 }
-
 fn first_chunk(cs: *const CWideChunkLoc, n: u32, rel_lo: u32) -> u32 {
     let mut lo = 0u32;
     let mut hi = n;
     while lo < hi {
         let mid = lo + ((hi - lo) >> 1);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let c = unsafe { &*cs.add(mid as usize) };
         if c.virt_off + c.len <= rel_lo {
             lo = mid + 1;
@@ -266,7 +246,6 @@ fn first_chunk(cs: *const CWideChunkLoc, n: u32, rel_lo: u32) -> u32 {
     }
     lo
 }
-
 fn read_stream_span(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -276,7 +255,6 @@ fn read_stream_span(
     mut dst: *mut c_char,
     cache_put: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if len == 0 {
             return Ok(());
@@ -335,7 +313,6 @@ fn read_stream_span(
         Ok(())
     }
 }
-
 fn wide_read_one(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -347,10 +324,8 @@ fn wide_read_one(
     if len == 0 {
         return Ok(());
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let wp = unsafe { &*part_wide(part).cast::<CWidePart>() };
     let end = off + len;
-    // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
     unsafe { ptr::write_bytes(dst, 0, len as usize) };
     for ng in unsafe { sift_pg_base::guard::opt_slice(wp.nongran, wp.n_nongran as usize) } {
         let s_lo = off.max(ng.virt_off);
@@ -362,7 +337,6 @@ fn wide_read_one(
                 SIFT_WIDE_STREAM_HDR,
                 ng.hdr_raw_off + (s_lo - ng.virt_off),
                 s_hi - s_lo,
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { dst.add((s_lo - off) as usize) },
                 cache_put,
             )?;
@@ -378,7 +352,6 @@ fn wide_read_one(
     let mut hi = wp.ngranules;
     while lo < hi {
         let mid = lo + ((hi - lo) >> 1);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let g = unsafe { &*wp.granules.add(mid as usize) };
         if g.virt_off + g.data_len as u64 <= off {
             lo = mid + 1;
@@ -387,13 +360,11 @@ fn wide_read_one(
         }
     }
     for g in lo..wp.ngranules {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let gi = unsafe { &*wp.granules.add(g as usize) };
         if gi.virt_off >= end {
             break;
         }
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
         if st_i != SiftStatus::Ok {
             return Err(err_from_buf(st_i, &eb));
@@ -413,7 +384,6 @@ fn wide_read_one(
                 SIFT_WIDE_STREAM_HDR,
                 gi.hdr_raw_off + rel_lo as u64,
                 (h_hi - rel_lo) as u64,
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { dst.add((g_lo - off) as usize) },
                 cache_put,
             )?;
@@ -421,11 +391,9 @@ fn wide_read_one(
         if rel_hi <= gi.hdr_len || gi.nchunks_stored == 0 {
             continue;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let cs = unsafe { wp.chunks.add(gi.chunk_base as usize) };
         let mut ci = first_chunk(cs, gi.nchunks_stored, rel_lo);
         while ci < gi.nchunks_stored {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let c = unsafe { &*cs.add(ci as usize) };
             if c.virt_off >= rel_hi {
                 break;
@@ -439,7 +407,6 @@ fn wide_read_one(
                     c.stream_id as u32,
                     c.raw_off + (c_lo - c.virt_off) as u64,
                     (c_hi - c_lo) as u64,
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     unsafe { dst.add(((gi.virt_off + c_lo as u64) - off) as usize) },
                     cache_put,
                 )?;
@@ -449,7 +416,6 @@ fn wide_read_one(
     }
     Ok(())
 }
-
 pub(crate) fn wide_read_bytes_impl(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,

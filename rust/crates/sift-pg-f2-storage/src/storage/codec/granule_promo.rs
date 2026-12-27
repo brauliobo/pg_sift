@@ -1,14 +1,10 @@
 //! C-ABI FFI exports for `SIFT_PROMO_PREFIX_INT` prefix-integer text promotion
-//! (`src/col/granule/promo_prefix.c`), backed by `sift_codec` + `CAbiHost`.
-
-use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_codec::{CcAlg, CcKind, CcMode, CcPolicy, encode_chunk, encode_strs};
-
 use crate::c::CAbiHost;
 use crate::f2::storage::common::corrupt_data;
+use core::ffi::{c_char, c_int};
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_codec::{CcAlg, CcKind, CcMode, CcPolicy, encode_chunk, encode_strs};
 const PREFIX_MAX: usize = 31;
 const PREFIX_DIGITS: usize = 18;
 const PREFIX_SAMPLE: usize = 64;
@@ -20,7 +16,6 @@ const PREFIX_CONFORM_PCT: usize = 95;
 const PREFIX_GAIN_PCT: usize = 90;
 const COLTAG_UNKNOWN: u8 = 0;
 const COLTAG_STRING: u8 = 1;
-
 /// C-ABI mirror of `SiftPromoPrefix` in `src/col/granule/filter.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -29,12 +24,10 @@ pub struct CSiftPromoPrefix {
     pub min_digits: u8,
     pub prefix: [u8; PREFIX_MAX + 1],
 }
-
 #[inline]
 fn text_tag(tag: u8) -> bool {
     tag == COLTAG_UNKNOWN || tag == COLTAG_STRING
 }
-
 fn derive_prefix(s: &[u8]) -> Option<CSiftPromoPrefix> {
     let len = s.len();
     let mut d = 0usize;
@@ -54,7 +47,6 @@ fn derive_prefix(s: &[u8]) -> Option<CSiftPromoPrefix> {
         prefix,
     })
 }
-
 fn format_prefix(cx: &CSiftPromoPrefix, mut v: i64, out: &mut [u8]) -> usize {
     let plen = usize::from(cx.plen);
     out[..plen].copy_from_slice(&cx.prefix[..plen]);
@@ -79,7 +71,6 @@ fn format_prefix(cx: &CSiftPromoPrefix, mut v: i64, out: &mut [u8]) -> usize {
     }
     n
 }
-
 fn typed_prefix(cx: &CSiftPromoPrefix, s: &[u8], tag: u8) -> Option<i64> {
     let plen = usize::from(cx.plen);
     if !text_tag(tag)
@@ -100,17 +91,11 @@ fn typed_prefix(cx: &CSiftPromoPrefix, s: &[u8], tag: u8) -> Option<i64> {
     let blen = format_prefix(cx, x, &mut back);
     (blen == s.len() && &back[..blen] == s).then_some(x)
 }
-
-/// Formats `cx.prefix + digits(v)` into `out` (`sift_prefix_format`).
-///
-/// # Safety
-/// `cx` is valid; `out` holds at least `PREFIX_MAX + PREFIX_DIGITS + 1` writable bytes.
 pub(crate) unsafe fn sift_prefix_format(
     cx: *const CSiftPromoPrefix,
     v: i64,
     out: *mut c_char,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cx.is_null() || out.is_null() {
             return 0;
@@ -120,11 +105,6 @@ pub(crate) unsafe fn sift_prefix_format(
         format_prefix(pfx, v, dst) as u32
     }
 }
-
-/// Tests whether `s[0..len)` conforms to `cx` and extracts its integer (`sift_prefix_typed`).
-///
-/// # Safety
-/// `cx` is valid; `s` holds `len` bytes; `v` is writable.
 pub(crate) unsafe fn sift_prefix_typed(
     cx: *const CSiftPromoPrefix,
     s: *const c_char,
@@ -132,7 +112,6 @@ pub(crate) unsafe fn sift_prefix_typed(
     tag: u8,
     v: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cx.is_null() || v.is_null() || (len > 0 && s.is_null()) {
             return false;
@@ -151,11 +130,6 @@ pub(crate) unsafe fn sift_prefix_typed(
         }
     }
 }
-
-/// Derives a common prefix from sampled strings (`sift_rs_prefix_derive`).
-///
-/// # Safety
-/// `s`, `slen` hold `n` entries; `isnull` and `tag` are null or hold `n` entries; `cx` is writable.
 pub(crate) unsafe fn sift_rs_prefix_derive(
     s: *const *const c_char,
     slen: *const u32,
@@ -164,14 +138,12 @@ pub(crate) unsafe fn sift_rs_prefix_derive(
     n: c_int,
     cx: *mut CSiftPromoPrefix,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n <= 0 || s.is_null() || slen.is_null() || cx.is_null() {
             return false;
         }
         let nrows = n as usize;
         let (s_ptrs, s_lens, nulls, tags) = promo_row_slices(s, slen, isnull, tag, nrows);
-
         let nn = match nulls {
             Some(ns) => ns.iter().filter(|&&b| !b).count(),
             None => nrows,
@@ -226,7 +198,6 @@ pub(crate) unsafe fn sift_rs_prefix_derive(
         false
     }
 }
-
 #[allow(clippy::type_complexity)]
 unsafe fn promo_row_slices<'a>(
     s: *const *const c_char,
@@ -240,7 +211,6 @@ unsafe fn promo_row_slices<'a>(
     Option<&'a [bool]>,
     Option<&'a [u8]>,
 ) {
-    // SAFETY: caller guarantees non-null arrays hold `nrows` elements.
     unsafe {
         (
             slice::from_raw_parts(s, nrows),
@@ -250,12 +220,6 @@ unsafe fn promo_row_slices<'a>(
         )
     }
 }
-
-/// Decides whether `SIFT_PROMO_PREFIX_INT` saves >= 10% over text or part dictionary
-/// (`sift_rs_promo_prefix_infer`).
-///
-/// # Safety
-/// All non-null slices must have lengths matching `n` / `dict_n`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_promo_prefix_infer(
     s: *const *const c_char,
@@ -267,7 +231,6 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
     dict_len: *const u32,
     dict_n: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cx = CSiftPromoPrefix {
             plen: 0,
@@ -279,13 +242,11 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
         }
         let nrows = n as usize;
         let (s_ptrs, s_lens, nulls, tags) = promo_row_slices(s, slen, isnull, tag, nrows);
-
         let mut vals: Vec<i64> = Vec::with_capacity(PREFIX_TRIAL_ROWS.min(nrows));
         let mut offs: Vec<u32> = Vec::with_capacity(PREFIX_TRIAL_ROWS.min(nrows) + 1);
         let mut bytes: Vec<u8> = Vec::new();
         let mut xbytes = 0usize;
         offs.push(0);
-
         for i in 0..nrows {
             if offs.len() > PREFIX_TRIAL_ROWS || bytes.len() >= PREFIX_TRIAL_BYTES {
                 break;
@@ -305,13 +266,11 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
             bytes.extend_from_slice(&full[..capped]);
             offs.push(bytes.len() as u32);
         }
-
         let ns = offs.len() - 1;
         let nv = vals.len();
         if nv * 100 < ns * PREFIX_CONFORM_PCT {
             return false;
         }
-
         let cold_pol = CcPolicy {
             mode: CcMode::Layer,
             alg: CcAlg::Zstd,
@@ -329,12 +288,10 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
             8 + ((buf.len() + 7) & !7)
         };
         let typed = if nv > 0 { ints_size(&vals) + xbytes } else { 0 };
-
         let total = match nulls {
             Some(ns_arr) => ns_arr.iter().filter(|&&b| !b).count(),
             None => nrows,
         };
-
         let alt = if dict_n > 0 && !dict_p.is_null() && !dict_len.is_null() {
             let dn = dict_n as usize;
             let (dp, dl) = (
@@ -371,15 +328,9 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
             let _ = encode_strs(&mut sbuf, &offs, &bytes, &cold_pol, None, &CAbiHost);
             sbuf.len()
         };
-
         typed * 100 <= alt * PREFIX_GAIN_PCT
     }
 }
-
-/// Validates and reads a prefix header from `[b, end)` (`sift_rs_prefix_get_head`).
-///
-/// # Safety
-/// `b` holds `avail` readable bytes; `cx` and `consumed_out` are writable.
 pub(crate) unsafe fn sift_rs_prefix_get_head(
     b: *const u8,
     avail: usize,
@@ -393,7 +344,6 @@ pub(crate) unsafe fn sift_rs_prefix_get_head(
                 "sift: a prefixed chunk is shorter than its prefix",
             ));
         }
-        // SAFETY: caller guarantees `b` holds `avail` readable bytes.
         let raw = unsafe { slice::from_raw_parts(b, avail) };
         let plen = usize::from(raw[0]);
         let min_digits = raw[1];
@@ -407,7 +357,6 @@ pub(crate) unsafe fn sift_rs_prefix_get_head(
             prefix: [0; PREFIX_MAX + 1],
         };
         pfx.prefix[..plen].copy_from_slice(&raw[8..8 + plen]);
-        // SAFETY: `cx` checked non-null.
         unsafe { ptr::write(cx, pfx) };
         *consumed_out = need;
         Ok(())

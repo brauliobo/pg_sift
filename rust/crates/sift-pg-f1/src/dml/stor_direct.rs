@@ -1,15 +1,4 @@
 use crate::common::host_out;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_live_impl;
-use crate::seg::core::cseg_open_impl;
-use crate::seg::pagg::cseg_cube_impl;
-use crate::seg::zone_prune::cseg_kinds_exact_impl;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_host::SiftError;
-
 use crate::core::batch::sift_cbatch_reset;
 use crate::core::batch_copy::sift_cbatch_row;
 use crate::dml::c_prims::ptr_at;
@@ -33,33 +22,30 @@ use crate::scan::source::ops::{
     sift_col_drop_batches, sift_rs_col_add_batches, sift_rs_col_begin_zones, sift_rs_col_close,
     sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
 };
-use crate::seg::core_exports::sift_rs_cseg_page_rows;
-use crate::seg::core_exports::sift_rs_cseg_unit_keys;
+use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
+use crate::seg::core_exports::{sift_rs_cseg_page_rows, sift_rs_cseg_unit_keys};
 use crate::seg::maint_exports::{sift_rs_cseg_bulkdelete, sift_rs_cseg_decode_unit};
 use crate::seg::maint_verify::sift_rs_cseg_verify;
+use crate::seg::pagg::cseg_cube_impl;
 use crate::seg::pagg::sift_rs_cseg_preagg_bytes;
 use crate::seg::vers_live::{sift_rs_cseg_ver_range, sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
+use crate::seg::zone_prune::cseg_kinds_exact_impl;
 use crate::seg::zone_prune::sift_rs_cseg_leaf_stats;
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_preagg};
 use crate::store::types::CSiftSegEntry;
-use crate::store_run::sel::sift_rs_srcsel_fill;
-use crate::store_run::sel::sift_rs_srcsel_filter_types;
-use crate::store_run::sel::sift_rs_srcsel_leaf_buf;
-use crate::store_run::sel::sift_rs_srcsel_live;
-use crate::store_run::sel::sift_rs_srcsel_ords;
-use crate::store_run::sel::sift_rs_srcsel_read;
-use crate::store_run::sel::sift_rs_srcsel_read_lane;
-use crate::store_run::sel::sift_rs_srcsel_unit;
-use crate::store_run::sel::sift_rs_srcsel_vet;
-use crate::store_run::sel::sift_rs_srcsel_vet_needed;
-use crate::store_run::sel::sift_srcsel_init;
-
+use crate::store_run::sel::{
+    sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_leaf_buf, sift_rs_srcsel_live,
+    sift_rs_srcsel_ords, sift_rs_srcsel_read, sift_rs_srcsel_read_lane, sift_rs_srcsel_unit,
+    sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed, sift_srcsel_init,
+};
 use crate::table::common::pg_alloc_in;
-
 use crate::track::track::sift_rs_col_track_rechain;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub fn direct_stor_op(rel: *mut sift_abi::HostRel) -> Result<u16, SiftError> {
     host_out(0, |out, err| unsafe {
         sift_rs_r3_meta_resolve_major(rel, out, err)
@@ -76,7 +62,6 @@ pub fn reset_segment(relation: *mut c_void, segment: *mut c_void) -> Result<(), 
         wbuf_page_rs(relation.cast(), seg, 0).map(|_| {})
     }
 }
-
 pub fn check_step(
     check: *mut c_void,
     callback: *mut c_void,
@@ -91,11 +76,9 @@ pub fn check_step(
         .map(u64::from)
     }
 }
-
 pub fn extension_lock(relation: *mut c_void) -> Result<(), SiftError> {
     unsafe { host_result!(sift_rs_r3_extension_lock(relation.cast())) }
 }
-
 pub fn colw_begin(
     format: i64,
     wt: *mut c_void,
@@ -122,19 +105,15 @@ pub fn colw_begin(
         Ok(out as usize as u64)
     }
 }
-
 pub fn colw_add(w: *mut c_void, b: *mut c_void) -> Result<(), SiftError> {
     unsafe { sift_rs_colw_add(w.cast(), b.cast()) }
 }
-
 pub fn colw_finish(w: *mut c_void, entry: *mut c_void) -> Result<(), SiftError> {
     unsafe { sift_rs_colw_finish(w.cast(), entry.cast()) }
 }
-
 pub fn colw_set_preagg(w: *mut c_void, spec: *mut c_void) -> Result<(), SiftError> {
     unsafe { sift_rs_colw_set_preagg(w.cast(), spec.cast()) }
 }
-
 pub fn cseg_open(
     relation: *mut c_void,
     entry: *mut c_void,
@@ -149,11 +128,9 @@ pub fn cseg_open(
         cseg_open_impl(relation.cast(), entry.cast(), cx).map(|segment| segment)
     }
 }
-
 pub fn cseg_close(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> Result<(), SiftError> {
     unsafe { cseg_close_impl(seg) }
 }
-
 pub fn cseg_ver_sum(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     sum: *mut c_void,
@@ -161,7 +138,6 @@ pub fn cseg_ver_sum(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_cseg_ver_sum(seg, u as u32, sum.cast()) }
 }
-
 pub fn cseg_ver_unit(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     xmin: *mut c_void,
@@ -170,7 +146,6 @@ pub fn cseg_ver_unit(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_cseg_ver_unit(seg, u as u32, xmin.cast(), cmin.cast()) }
 }
-
 pub fn cseg_verify(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> Result<u64, SiftError> {
     unsafe {
         let mut out = 0u64;
@@ -178,7 +153,6 @@ pub fn cseg_verify(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> Resul
         Ok(out)
     }
 }
-
 pub fn col_open_table(
     rel: *mut sift_abi::HostRel,
     schema: *mut c_void,
@@ -205,11 +179,9 @@ pub fn col_open_table(
         Ok(out as usize as u64)
     }
 }
-
 pub fn col_close(src: *mut crate::abi::src::SiftColSourceC) -> Result<(), SiftError> {
     unsafe { host_result!(sift_rs_col_close(src.cast())) }
 }
-
 pub fn col_begin_zones(
     npreds: i64,
     src: *mut crate::abi::src::SiftColSourceC,
@@ -229,7 +201,6 @@ pub fn col_begin_zones(
         ))
     }
 }
-
 pub fn col_next(
     src: *mut crate::abi::src::SiftColSourceC,
     unit: *mut c_void,
@@ -241,15 +212,12 @@ pub fn col_next(
         Ok(u64::from(ok))
     }
 }
-
 pub fn col_sel_all(unit: *mut c_void, sel: *mut c_void) -> Result<(), SiftError> {
     unsafe { host_result!(sift_rs_col_sel_all(unit.cast(), sel.cast())) }
 }
-
 pub fn col_tids(unit: *mut c_void, sel: *mut c_void, tids: *mut c_void) -> Result<(), SiftError> {
     unsafe { host_result!(sift_rs_col_tids(unit.cast(), sel.cast(), tids.cast())) }
 }
-
 pub fn col_unit_index(unit: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(ptr::null_mut(), |output, err| {
@@ -258,7 +226,6 @@ pub fn col_unit_index(unit: *mut c_void) -> Result<u64, SiftError> {
         Ok(out as usize as u64)
     }
 }
-
 pub fn col_unit_index_find(ix: *mut c_void, sb: u64, key: u64) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(u32::MAX, |output, eb| {
@@ -267,7 +234,6 @@ pub fn col_unit_index_find(ix: *mut c_void, sb: u64, key: u64) -> Result<u64, Si
         Ok(u64::from(out))
     }
 }
-
 pub fn col_leaf_windowed(col: i64, unit: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(false, |output, err| {
@@ -276,7 +242,6 @@ pub fn col_leaf_windowed(col: i64, unit: *mut c_void) -> Result<u64, SiftError> 
         Ok(u64::from(out))
     }
 }
-
 pub fn col_read(
     col: i64,
     unit: *mut c_void,
@@ -292,7 +257,6 @@ pub fn col_read(
         ))
     }
 }
-
 pub fn col_read_rows(
     col: i64,
     unit: *mut c_void,
@@ -312,7 +276,6 @@ pub fn col_read_rows(
         ))
     }
 }
-
 pub fn col_unit_dict_match(
     col: i64,
     unit: *mut c_void,
@@ -335,7 +298,6 @@ pub fn col_unit_dict_match(
         Ok(u64::from(out))
     }
 }
-
 pub fn col_unit_filter_inline_text(
     col: i64,
     unit: *mut c_void,
@@ -360,7 +322,6 @@ pub fn col_unit_filter_inline_text(
         Ok(u64::from(out))
     }
 }
-
 pub fn begin_filtered_zones(
     npreds: i64,
     nzones: i64,
@@ -382,7 +343,6 @@ pub fn begin_filtered_zones(
         ))
     }
 }
-
 pub fn col_add_batches(
     nbatches: i64,
     src: *mut crate::abi::src::SiftColSourceC,
@@ -396,7 +356,6 @@ pub fn col_add_batches(
         ))
     }
 }
-
 pub fn col_row_tids(
     n: i64,
     unit: *mut c_void,
@@ -412,7 +371,6 @@ pub fn col_row_tids(
         ))
     }
 }
-
 pub fn srcsel_leaf_buf(
     cxt: *mut sift_abi::HostMemCtx,
     b: *mut c_void,
@@ -420,11 +378,9 @@ pub fn srcsel_leaf_buf(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_srcsel_leaf_buf(cxt, b.cast(), n as usize) }
 }
-
 pub fn srcsel_live(a: *mut c_void, cu: *mut c_void, bits: *mut c_void) -> Result<(), SiftError> {
     unsafe { sift_rs_srcsel_live(a.cast(), cu.cast(), bits.cast()) }
 }
-
 pub fn srcsel_vet(
     a: *mut c_void,
     src: *mut crate::abi::src::SiftColSourceC,
@@ -433,7 +389,6 @@ pub fn srcsel_vet(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_srcsel_vet(a.cast(), src, cu.cast(), bits.cast()) }
 }
-
 pub fn srcsel_filter_types(
     col: i64,
     a: *mut c_void,
@@ -462,7 +417,6 @@ pub fn srcsel_filter_types(
         Ok(u64::from(out))
     }
 }
-
 pub fn srcsel_read(
     col: i64,
     a: *mut c_void,
@@ -471,7 +425,6 @@ pub fn srcsel_read(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_srcsel_read(a.cast(), cu.cast(), col as c_int, vec.cast()) }
 }
-
 pub fn f1_unit_head(
     col: i64,
     unit: *mut c_void,
@@ -494,7 +447,6 @@ pub fn f1_unit_head(
         Ok(u64::from(out))
     }
 }
-
 pub(crate) fn unit_hist(
     part: &mut crate::dml::reader_exec::TblPartRs,
     dim: c_int,
@@ -519,7 +471,6 @@ pub(crate) fn unit_hist(
         )
     })
 }
-
 pub(crate) fn unit_rollup(
     part: &mut crate::dml::reader_exec::TblPartRs,
     col: c_int,
@@ -542,7 +493,6 @@ pub(crate) fn unit_rollup(
         )
     })
 }
-
 pub fn cseg_live_rows(
     input_seg: *mut sift_pg_col::host::types::SiftColSegmentC,
 ) -> Result<u64, SiftError> {
@@ -551,7 +501,6 @@ pub fn cseg_live_rows(
         Ok(out)
     }
 }
-
 pub fn cseg_bulkdelete(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     cb: *mut c_void,
@@ -565,7 +514,6 @@ pub fn cseg_bulkdelete(
         Ok(out as u64)
     }
 }
-
 #[derive(Debug, Default)]
 pub struct VersionRange {
     pub low: u64,
@@ -580,11 +528,9 @@ pub fn version_range(
         sift_rs_cseg_ver_range(seg, &mut lo, &mut hi)?;
         output.low = u64::from(lo);
         output.high = u64::from(hi);
-
         Ok(output)
     }
 }
-
 pub fn cseg_live(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     bits: *mut c_void,
@@ -592,7 +538,6 @@ pub fn cseg_live(
 ) -> Result<(), SiftError> {
     unsafe { cseg_live_impl(seg, u as u32, bits.cast()) }
 }
-
 pub fn cseg_unit_keys(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     keys: *mut c_void,
@@ -600,11 +545,9 @@ pub fn cseg_unit_keys(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_cseg_unit_keys(seg, u as u32, keys.cast()) }
 }
-
 pub fn col_track_rechain(relid: u64) -> Result<(), SiftError> {
     unsafe { sift_rs_col_track_rechain(relid as u32) }
 }
-
 pub fn col_key_attr(
     heap: *mut sift_abi::HostRel,
     attno: i16,
@@ -615,7 +558,6 @@ pub fn col_key_attr(
         sift_rs_col_key_attr(heap, attno, schema.cast(), column.cast(), output)
     })
 }
-
 #[derive(Debug, Default)]
 pub struct Cube {
     pub data: *mut c_void,
@@ -631,11 +573,9 @@ pub fn cube(
         let out = cseg_cube_impl(seg, u as u32, &mut len)?;
         output.data = out.cast_mut().cast();
         output.length = u64::from(len);
-
         Ok(output)
     }
 }
-
 pub fn cseg_preagg_bytes(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
 ) -> Result<u64, SiftError> {
@@ -645,7 +585,6 @@ pub fn cseg_preagg_bytes(
         Ok(out)
     }
 }
-
 pub fn cseg_page_rows(
     seg: *mut c_void,
     page: *mut c_void,
@@ -660,7 +599,6 @@ pub fn cseg_page_rows(
         })
     }
 }
-
 pub fn cseg_kinds_exact(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
 ) -> Result<u64, SiftError> {
@@ -669,7 +607,6 @@ pub fn cseg_kinds_exact(
         Ok(u64::from(out))
     }
 }
-
 pub fn cseg_decode_unit(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     dst: *mut c_void,
@@ -686,7 +623,6 @@ pub fn cseg_decode_unit(
         )
     }
 }
-
 pub fn cseg_leaf_stats(
     col: i64,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -694,7 +630,6 @@ pub fn cseg_leaf_stats(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_cseg_leaf_stats(seg, col as c_int, acc.cast()) }
 }
-
 #[derive(Debug, Default)]
 pub struct ZonePoint {
     pub found: u64,
@@ -719,11 +654,9 @@ pub fn zone_point(
         )?;
         output.found = u64::from(ok);
         output.bits = pt.to_bits();
-
         Ok(output)
     }
 }
-
 pub fn src_def_leaf(
     i: i64,
     cols: *mut c_void,
@@ -732,7 +665,6 @@ pub fn src_def_leaf(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_src_def_leaf(cols.cast(), i as c_int, desc, l.cast()) }
 }
-
 pub fn leaf_stats(
     count: i64,
     columns: *mut c_void,
@@ -750,11 +682,9 @@ pub fn leaf_stats(
             nulls.cast(),
             result.cast(),
         );
-
         Ok(())
     }
 }
-
 pub fn init_selection(
     selection: *mut c_void,
     context: *mut sift_abi::HostMemCtx,
@@ -762,11 +692,9 @@ pub fn init_selection(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_srcsel_init(selection.cast(), context, relid as u32);
-
         Ok(())
     }
 }
-
 #[derive(Debug, Default)]
 pub struct SelectionUnit {
     pub found: u64,
@@ -779,11 +707,9 @@ pub fn selection_unit(a: *mut c_void, cu: *mut c_void) -> Result<SelectionUnit, 
         sift_rs_srcsel_unit(a.cast(), cu.cast(), &mut nrow, &mut ok)?;
         output.found = u64::from(ok);
         output.rows = u64::from(nrow);
-
         Ok(output)
     }
 }
-
 pub fn srcsel_read_lane(
     col: i64,
     a: *mut c_void,
@@ -805,7 +731,6 @@ pub fn srcsel_read_lane(
         )
     }
 }
-
 pub fn srcsel_fill(
     a: *mut c_void,
     l: *mut c_void,
@@ -825,7 +750,6 @@ pub fn srcsel_fill(
         )
     }
 }
-
 pub fn srcsel_ords(n: i64, a: *mut c_void, rows: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let mut out = ptr::null_mut();
@@ -833,7 +757,6 @@ pub fn srcsel_ords(n: i64, a: *mut c_void, rows: *mut c_void) -> Result<u64, Sif
         Ok(out as usize as u64)
     }
 }
-
 pub fn col_lane_n(col: i64, unit: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(0u32, |output, err| {
@@ -842,7 +765,6 @@ pub fn col_lane_n(col: i64, unit: *mut c_void) -> Result<u64, SiftError> {
         Ok(u64::from(out))
     }
 }
-
 pub fn srcsel_vet_needed(cu: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let mut out = false;
@@ -850,23 +772,18 @@ pub fn srcsel_vet_needed(cu: *mut c_void) -> Result<u64, SiftError> {
         Ok(u64::from(out))
     }
 }
-
 pub fn cbatch_reset(b: *mut c_void, sb: u64) -> Result<(), SiftError> {
     unsafe {
         sift_cbatch_reset(b.cast(), sb as u32);
-
         Ok(())
     }
 }
-
 pub fn cbatch_row(b: *mut c_void, row: *mut c_void, r: u64) -> Result<(), SiftError> {
     unsafe {
         sift_cbatch_row(b.cast(), r as u32, row.cast());
-
         Ok(())
     }
 }
-
 pub fn col_drop_batches(
     src: *mut crate::abi::src::SiftColSourceC,
     sb_lo: u64,
@@ -874,11 +791,9 @@ pub fn col_drop_batches(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_col_drop_batches(src, sb_lo as u32, sb_hi as u32);
-
         Ok(())
     }
 }
-
 pub fn f1_unit_rows(unit: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let mut out = -1i32;

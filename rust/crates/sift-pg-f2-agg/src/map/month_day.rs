@@ -1,31 +1,18 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/map_preagg_month_day.c` (`col/f2/agg/ffi.h`):
-//! - `sift_agg_map_month_day_split_ok`
-//! - `sift_agg_map_split_range_dim`
-//! - `sift_agg_map_build_sub_rdim`
-//! - `sift_agg_map_classify_range_zone`
-//! - `sift_agg_map_narrow_range_preds`
-//!
-//! (`sift_agg_map_month_day_pair` is a thin PG catalog/planner function kept in `f2e_pg_hooks.c`.)
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::HostMemCtx;
-
 use crate::common::host_alloc_in;
 use crate::preagg::elem::range::sift_agg_preagg_range_month_aligned;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggMonthDaySplit, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
     sift_agg_preagg_split_month_day,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT};
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue, SiftZone};
-
 pub const MAP_RANGE_MD_PERIODS: usize = 16;
 pub const MAP_RANGE_MD_BOUNDARY: usize = 32;
-
 /// C-ABI mirror of `MapRangeSubSpan` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -34,7 +21,6 @@ pub struct CMapRangeSubSpan {
     pub hi: i32,
     pub row: u32,
 }
-
 /// C-ABI mirror of `MapRangeMonthDaySplit` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -44,7 +30,6 @@ pub struct CMapRangeMonthDaySplit {
     pub boundary: [CMapRangeSubSpan; MAP_RANGE_MD_BOUNDARY],
     pub nboundary: c_int,
 }
-
 impl Default for CMapRangeMonthDaySplit {
     fn default() -> Self {
         Self {
@@ -55,9 +40,7 @@ impl Default for CMapRangeMonthDaySplit {
         }
     }
 }
-
 unsafe extern "C" {}
-
 #[inline]
 pub(crate) const fn pred_is_bound(op: u32) -> bool {
     matches!(
@@ -65,10 +48,6 @@ pub(crate) const fn pred_is_bound(op: u32) -> bool {
         SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE
     )
 }
-
-/// Checks whether a month/day split has strictly more interior days than boundary days
-/// (`sift_agg_map_month_day_split_ok`).
-///
 pub fn sift_agg_map_month_day_split_ok(sp: &CSiftPreaggMonthDaySplit) -> bool {
     if sp.nboundary > 0 {
         let interior_days = i64::from(sp.interior_hi) - i64::from(sp.interior_lo) + 1;
@@ -82,17 +61,10 @@ pub fn sift_agg_map_month_day_split_ok(sp: &CSiftPreaggMonthDaySplit) -> bool {
     }
     true
 }
-
-/// Splits a disjoint non-month-aligned `rdim` into interior month spans + boundary day spans
-/// (`sift_agg_map_split_range_dim`).
-///
-/// # Safety
-/// `out` must be valid; `rdim` may be null or a valid `SiftStarDim`.
 pub(crate) unsafe fn sift_agg_map_split_range_dim(
     rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     out: &mut CMapRangeMonthDaySplit,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut res = CMapRangeMonthDaySplit::default();
         if rdim.is_null() {
@@ -109,12 +81,9 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
             *out = res;
             return false;
         }
-
-        let mut interior_days = 0i64;
-        let mut boundary_days = 0i64;
+        let (mut interior_days, mut boundary_days) = (0i64, 0i64);
         for r in 0..nrng {
-            let mut lo = 0i64;
-            let mut hi = 0i64;
+            let (mut lo, mut hi) = (0i64, 0i64);
             if !sift_star_dim_range(rdim, r, &mut lo, &mut hi)
                 || lo < SIFT_PAG_MONTH_DAY_MIN
                 || hi > SIFT_PAG_MONTH_DAY_MAX
@@ -157,12 +126,6 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
         res.ninterior > 0 && res.nboundary > 0 && interior_days > boundary_days
     }
 }
-
-/// Builds a shallow `SiftStarDim` view over `spans[0..nspans]` using caller-owned buffers
-/// (`sift_agg_map_build_sub_rdim`).
-///
-/// # Safety
-/// All buffer pointers must have sufficient capacity for `nspans` and segment-tree size `2 * sz`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
     orig: *const c_void,
@@ -174,7 +137,6 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
     hi_buf: *mut i64,
     max_buf: *mut i64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nrng = nspans.max(0) as u32;
         let mut sz = 1u32;
@@ -199,7 +161,6 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
             *ord_buf.add(i) = sp.row;
             *lo_buf.add(i) = i64::from(sp.lo);
             *hi_buf.add(i) = i64::from(sp.hi);
-
             if i > 0 && i64::from(sp.lo) <= i64::from(span_slice[i - 1].hi) {
                 disjoint = false;
             }
@@ -213,17 +174,11 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
             i64::from(span_slice[0].lo)
         };
         let hull_max = if span_slice.is_empty() { -1 } else { mb[1] };
-
         crate::abi_readers::rdim_init_sub(
             orig, sub_out, nrng, sz, ord_buf, lo_buf, hi_buf, max_buf, disjoint, hull_min, hull_max,
         );
     }
 }
-
-/// Classifies a granule's date zone against `rdim` and `rsplit` (`sift_agg_map_classify_range_zone`).
-///
-/// # Safety
-/// `rdim`, `rsplit`, and the 3 boolean output pointers must be valid; `rz` may be null.
 pub(crate) unsafe fn sift_agg_map_classify_range_zone(
     rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     sp: &CMapRangeMonthDaySplit,
@@ -232,7 +187,6 @@ pub(crate) unsafe fn sift_agg_map_classify_range_zone(
     prefer_month: &mut bool,
     try_combine: &mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rz.is_null() {
             *skip_month = true;
@@ -241,16 +195,12 @@ pub(crate) unsafe fn sift_agg_map_classify_range_zone(
             return;
         }
         let zr = &*rz;
-        let zmin = zr.min_bits as i64;
-        let zmax = zr.max_bits as i64;
-
+        let (zmin, zmax) = (zr.min_bits as i64, zr.max_bits as i64);
         if zr.nnull == 0 {
-            let mut any_ov = false;
-            let mut straddle = false;
+            let (mut any_ov, mut straddle) = (false, false);
             let nrng = crate::abi_readers::rdim_nrng(rdim);
             for r in 0..nrng {
-                let mut lo = 0i64;
-                let mut hi = 0i64;
+                let (mut lo, mut hi) = (0i64, 0i64);
                 if !sift_star_dim_range(rdim, r, &mut lo, &mut hi) || zmax < lo || zmin > hi {
                     continue;
                 }
@@ -267,9 +217,7 @@ pub(crate) unsafe fn sift_agg_map_classify_range_zone(
                 return;
             }
         }
-
-        let mut ov_interior = false;
-        let mut ov_boundary = false;
+        let (mut ov_interior, mut ov_boundary) = (false, false);
         for item in &sp.interior[..sp.ninterior.clamp(0, MAP_RANGE_MD_PERIODS as c_int) as usize] {
             if zmax >= i64::from(item.lo) && zmin <= i64::from(item.hi) {
                 ov_interior = true;
@@ -287,12 +235,6 @@ pub(crate) unsafe fn sift_agg_map_classify_range_zone(
         *try_combine = ov_interior && ov_boundary;
     }
 }
-
-/// Rewrites outer hull date bounds on `range_leaf` implied by `[hull_lo, hull_hi]`
-/// (`sift_agg_map_narrow_range_preds`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_map_narrow_range_preds`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
     cx: *mut HostMemCtx,
@@ -307,7 +249,6 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
     sub_o: &mut CSiftF2GranOffer,
     orig_preds_out: &mut *mut SiftColPred,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *orig_preds_out = ptr::null_mut();
         if preds.is_null() || npred <= 0 || o.is_null() {
@@ -319,7 +260,6 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
         let mut orig_preds: *mut SiftColPred = ptr::null_mut();
         let mut sub_decided: *mut bool = ptr::null_mut();
         let mut rewrote = false;
-
         for k in 0..npred as usize {
             let p = &mut *preds.add(k);
             if p.col != range_leaf || p.nvals != 1 || p.vals.is_null() || !pred_is_bound(p.op) {
@@ -339,7 +279,6 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
             } else {
                 continue;
             };
-
             if !rewrote {
                 let pbytes = (npred as usize) * size_of::<SiftColPred>();
                 orig_preds = host_alloc_in(cx, pbytes, 8, false).cast::<SiftColPred>();

@@ -1,7 +1,6 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
 use sift_pg_core::sys::root::col::abi::SiftColDef;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCacheKind {
@@ -13,7 +12,6 @@ pub struct CCacheKind {
     pub bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
     pub ctx: *mut c_void,
 }
-
 /// Output clustering summary (`src/col/ffi.h` `SiftLeafClust`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -29,7 +27,6 @@ pub struct SiftLeafClust {
     pub has_corr: bool,
     pub verdict: *const c_char,
 }
-
 /// Opaque JSONB/array shredding adapter (`src/col/pg.h` `SiftColShredAdapter`).
 #[repr(C)]
 #[derive(Debug)]
@@ -41,7 +38,6 @@ pub struct SiftColShredAdapter {
     pub natts: c_int,
     pub attr: *mut ShredAttr,
 }
-
 #[derive(Default, Debug)]
 pub struct SlotData {
     pub state: u8,
@@ -51,14 +47,12 @@ pub struct SlotData {
     pub str_off: u32,
     pub str_len: u32,
 }
-
 #[derive(Default, Debug)]
 pub struct SpecColInfo {
     pub name: *const c_char,
     pub shred_type: c_int,
     pub group: c_int,
 }
-
 #[derive(Default, Debug)]
 pub struct SpecGroupInfo {
     pub name: *const c_char,
@@ -66,7 +60,6 @@ pub struct SpecGroupInfo {
     pub ncols: c_int,
     pub cols: *const c_int,
 }
-
 /// Name change event (`src/col/ffi.h` `SiftNameChange`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -78,8 +71,6 @@ pub struct SiftNameChange {
     pub to_schema: *const c_char,
     pub to: *const c_char,
 }
-
-/// Name change kind (`src/col/ffi.h` `SiftNameKind`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiftNameKind {
@@ -88,15 +79,11 @@ pub enum SiftNameKind {
     Index = 2,
     Schema = 3,
 }
-
 pub use sift_pg_base::abi::consts::EXCLUSIVE_LOCK;
-
 pub const HOST_ROW_EXCLUSIVE_LOCK: i64 = sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK as i64;
 pub use HOST_ROW_EXCLUSIVE_LOCK as ROW_EXCLUSIVE_LOCK;
-
 pub const HOST_FORMAT_MAJOR: u32 = sift_pg_base::abi::consts::SIFT_FORMAT_MAJOR as u32;
 pub use HOST_FORMAT_MAJOR as SIFT_FORMAT_MAJOR;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct ShredAttr {
@@ -108,7 +95,6 @@ pub struct ShredAttr {
     pub base: c_int,
     pub image: bool,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ShredLeaf {
@@ -117,7 +103,6 @@ pub struct ShredLeaf {
     pub col: c_int,
     pub group: c_int,
 }
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum LeafKind {

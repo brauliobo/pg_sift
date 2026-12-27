@@ -1,48 +1,28 @@
-//! C-ABI FFI replacement for `sift_cur` source cursors, operator helpers,
-//! heap management, and blob cursor initialization previously in `src/bm25/bitmap/bitmap.c`.
-//!
-//! Zero `longjmp` through Rust frames: any potentially-longjmping host callback
-//! (`c->gr.locate`, `c->group_read`, `c->group_peek`, custom `c->seek`, or
-//! `sift_codec_corrupt`) is executed strictly on the C stack by `src/bm25/bridge/bitmap.c`.
-
-use core::ffi::c_char;
-use core::ptr;
-
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use super::{
     PACKED_TYPE, SIFT_GROUP_PAGES, SiftCur, active_kernels, group_width_ok, ld64u, packed_bytes,
     packed_w_of, sift_stn,
 };
-
 use crate::guard::opt_slice;
+use core::ffi::c_char;
+use core::ptr;
 use sift_bm25::bitmap;
-
+use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
 pub(crate) unsafe fn set_err(err_out: *mut *const c_char, msg: *const c_char) {
-    // SAFETY: caller guarantees `err_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(err_out, msg) };
 }
-
-/// Galloping binary search over sorted `u32` keys (`key[..n]`) starting at `i`.
-///
-/// # Safety
-/// `key` must point to `n` readable `u32` entries.
 pub unsafe extern "C" fn sift_rs_gallop32(key: *const u32, n: u32, i: u32, v: u64) -> u32 {
-    // SAFETY: the caller supplies n readable keys.
     let keys = unsafe { opt_slice(key, n as usize) };
     bitmap::gallop32(keys, i as usize, v) as u32
 }
-
 pub(crate) unsafe fn gallop_tid(t: *const u64, n: u32, i: u32, gid: u32) -> u32 {
-    // SAFETY: the caller supplies n readable TIDs.
-    let tids = unsafe { opt_slice(t, n as usize) };
-    bitmap::gallop_tid(tids, i as usize, gid, |span, limit| {
-        // SAFETY: span is a subslice of the input and its length fits in u32.
-        unsafe { (active_kernels().tids_below)(span.as_ptr(), span.len() as u32, limit) as usize }
-    }) as u32
+    unsafe {
+        let tids = opt_slice(t, n as usize);
+        bitmap::gallop_tid(tids, i as usize, gid, |span, limit| {
+            (active_kernels().tids_below)(span.as_ptr(), span.len() as u32, limit) as usize
+        }) as u32
+    }
 }
-
 pub(crate) struct GroupBuilder {
     pub(crate) pages: [u64; 4],
     cur: u64,
@@ -51,7 +31,6 @@ pub(crate) struct GroupBuilder {
     pub(crate) w: u32,
     off: *mut u8,
 }
-
 impl GroupBuilder {
     pub(crate) fn new(w: u32, off: *mut u8) -> Self {
         Self {
@@ -63,11 +42,9 @@ impl GroupBuilder {
             off,
         }
     }
-
     #[inline]
     pub(crate) unsafe fn flush(&mut self) {
         if self.w <= 8 && self.last != u32::MAX {
-            // SAFETY: `self.off` has `SIFT_GRP_BYTES` writable bytes.
             unsafe {
                 sift_stn(
                     self.off.add(((self.r - 1) * self.w) as usize),
@@ -77,10 +54,8 @@ impl GroupBuilder {
             }
         }
     }
-
     #[inline]
     pub(crate) unsafe fn add(&mut self, pg: u32, o: u32) -> Result<(), *const c_char> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if pg != self.last {
                 if self.last != u32::MAX && pg < self.last {
@@ -109,7 +84,6 @@ impl GroupBuilder {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn cur_found(
     c: *mut SiftCur,
@@ -120,7 +94,6 @@ pub(crate) unsafe fn cur_found(
     base: u32,
     n: u32,
 ) -> *const SiftGrp {
-    // SAFETY: `c` is valid and writable.
     unsafe {
         (*c).g = SiftGrp {
             gid,
@@ -134,18 +107,14 @@ pub(crate) unsafe fn cur_found(
         &(*c).g
     }
 }
-
 #[inline]
 pub(crate) unsafe fn cur_ended(c: *mut SiftCur) -> *const SiftGrp {
-    // SAFETY: `c` is valid and writable.
     unsafe { (*c).state = 2 };
     ptr::null()
 }
-
 #[inline]
 unsafe fn next_set(bits: *const u8, mut from: u32, n: u32) -> u32 {
     while from < n {
-        // SAFETY: blob is followed by SIFT_KERN_PAD zero bytes.
         let x = unsafe { ld64u(bits.add((from >> 3) as usize)) } >> (from & 7);
         if x != 0 {
             let pos = from + x.trailing_zeros();
@@ -155,10 +124,8 @@ unsafe fn next_set(bits: *const u8, mut from: u32, n: u32) -> u32 {
     }
     n
 }
-
 #[inline]
 pub(crate) fn gr_poff(c: &SiftCur, i: u32) -> u64 {
-    // SAFETY: caller guarantees `c` is a GROUPED cursor and `i <= ng`.
     unsafe {
         if c.u.gr.poff_is_64 != 0 {
             ld64u(c.u.gr.poff64.add((i as usize) * 8))
@@ -167,7 +134,6 @@ pub(crate) fn gr_poff(c: &SiftCur, i: u32) -> u64 {
         }
     }
 }
-
 unsafe fn packed_decode(
     c: *mut SiftCur,
     gid: u32,
@@ -178,7 +144,6 @@ unsafe fn packed_decode(
     n: u32,
     err_out: *mut *const c_char,
 ) -> *const SiftGrp {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ob = if len != 0 { u32::from(*p) } else { 0 };
         if len < 33 || ob == 0 || ob > 8 * w || ob > 16 || (len as usize) != packed_bytes(n, ob) {
@@ -195,9 +160,7 @@ unsafe fn packed_decode(
             (offs, last)
         };
         let mut row = (*c).buf;
-        let mut k = 0u32;
-        let mut bit = 0u64;
-        let mut bad = false;
+        let (mut k, mut bit, mut bad) = (0u32, 0u64, false);
         for &pword in &pages {
             let mut m = pword;
             while m != 0 {
@@ -207,7 +170,6 @@ unsafe fn packed_decode(
                         err_out,
                         c"GROUPED packed group has more pages than postings".as_ptr(),
                     );
-
                     return ptr::null();
                 }
                 if w <= 8 {
@@ -244,25 +206,17 @@ unsafe fn packed_decode(
                 err_out,
                 c"GROUPED packed group does not match its page mask".as_ptr(),
             );
-
             return ptr::null();
         }
         cur_found(c, gid, w, pages, (*c).buf, base, n)
     }
 }
-
-/// Validates the located GROUPED group at `c->gr.i` and returns its payload `(lo, len)`.
-/// Returns `true` on success; on corruption sets `*err_out` and returns `false`.
-///
-/// # Safety
-/// `c` must be a valid GROUPED cursor with `c->gr.i < c->gr.ng`; output pointers must be writable.
 pub unsafe extern "C" fn sift_rs_gr_prep_read(
     c: *const SiftCur,
     lo_out: *mut u64,
     len_out: *mut u32,
     err_out: *mut *const c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         set_err(err_out, ptr::null());
         let cr = &*c;
@@ -288,25 +242,17 @@ pub unsafe extern "C" fn sift_rs_gr_prep_read(
             set_err(err_out, c"GROUPED group extents are out of order".as_ptr());
             return false;
         }
-
         *lo_out = lo;
         *len_out = (hi - lo) as u32;
-
         true
     }
 }
-
-/// Decodes a GROUPED group payload `p[..len]` at `c->gr.i` into `c->g`.
-///
-/// # Safety
-/// `c` must be a valid GROUPED cursor with validated `c->gr.i`; `p` must have `len` readable bytes (+ padding).
 pub unsafe extern "C" fn sift_rs_gr_decode(
     c: *mut SiftCur,
     p: *const u8,
     len: u32,
     err_out: *mut *const c_char,
 ) -> *const SiftGrp {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         set_err(err_out, ptr::null());
         let (key, base, n) = {
@@ -327,7 +273,6 @@ pub unsafe extern "C" fn sift_rs_gr_decode(
                     err_out,
                     c"GROUPED bitmap group is shorter than its page mask".as_ptr(),
                 );
-
                 return ptr::null();
             }
             let mut pages = [0u64; 4];
@@ -338,7 +283,6 @@ pub unsafe extern "C" fn sift_rs_gr_decode(
                     err_out,
                     c"GROUPED bitmap group does not match its page mask".as_ptr(),
                 );
-
                 return ptr::null();
             }
             return cur_found(c, key >> 8, w, pages, p.add(32), base, n);
@@ -349,8 +293,7 @@ pub unsafe extern "C" fn sift_rs_gr_decode(
             return ptr::null();
         }
         let mut b = GroupBuilder::new(w, (*c).buf);
-        let mut bad = false;
-        let olim = 8 * w;
+        let (mut bad, olim) = (false, 8 * w);
         let omask = if w <= 8 { 63u32 } else { 511u32 };
         for k in 0..n {
             let (pg, o) = super::chunk::read_array_entry(p, w, k);
@@ -365,25 +308,17 @@ pub unsafe extern "C" fn sift_rs_gr_decode(
                 err_out,
                 c"GROUPED array entry lies outside its page bitmap".as_ptr(),
             );
-
             return ptr::null();
         }
-
         b.flush();
         cur_found(c, key >> 8, w, b.pages, (*c).buf, base, n)
     }
 }
-
-/// Fast-path in-memory GROUPED seek when `c->gr.locate == NULL && c->group_read == NULL`.
-///
-/// # Safety
-/// `c` must be a valid in-memory GROUPED cursor; `err_out` must be writable.
 pub unsafe extern "C" fn sift_rs_gr_seek_mem(
     c: *mut SiftCur,
     target: u32,
     err_out: *mut *const c_char,
 ) -> *const SiftGrp {
-    // SAFETY: `err_out` and `c` are valid.
     unsafe {
         set_err(err_out, ptr::null());
         if (*c).state == 2 {
@@ -398,8 +333,7 @@ pub unsafe extern "C" fn sift_rs_gr_seek_mem(
         if idx == (*c).u.gr.ng {
             return cur_ended(c);
         }
-        let mut lo = 0u64;
-        let mut len = 0u32;
+        let (mut lo, mut len) = (0u64, 0u32);
         if !sift_rs_gr_prep_read(c, &mut lo, &mut len, err_out) {
             return ptr::null();
         }

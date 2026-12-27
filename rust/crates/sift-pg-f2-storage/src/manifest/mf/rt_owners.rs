@@ -1,14 +1,47 @@
-//! Format 2 Manifest PackOwners tree rewrite/walk, CommitCombiner batch publisher,
-//! and ManifestBatch public entrypoints (split from `mf_rt_write.rs`).
+use crate::c::CAbiHost;
+use crate::f2::manifest::core_ext_vis::{sift_rs_extlist_read, sift_rs_extlist_write_guarded};
+use crate::f2::manifest::fsm::rehome_coalesce::sift_rs_fsm_move_meta_below;
+use crate::f2::manifest::fsm::release_guard::{
+    CSiftUncommittedGuard, sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_init,
+};
+use crate::manifest::CSiftExtent;
+use crate::manifest::batch::{
+    sift_manifest_batch_retire, sift_rs_mf_batch_entry_current, sift_rs_mf_batch_flush_final,
+    sift_rs_mf_batch_free, sift_rs_mf_batch_meta, sift_rs_mf_batch_new, sift_rs_mf_batch_put,
+    sift_rs_mf_batch_set_owner, sift_rs_mf_batch_state, sift_rs_mf_batch_vector_at,
+};
+use crate::manifest::fsm::rt_release::sift_fsm_release_unpublished_blocks_quiet;
+use crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
+use crate::manifest::mf::io::{
+    CSiftManifestEdit, CSiftManifestEntryDelta, CSiftManifestExtent, MfChange, MfCreated, MfTree,
+    OWNER_LEAVES, OWNER_RUN, SIFT_COMPAT_PACK_OWNERS, SIFT_MC_MAX_RELEASE, SIFT_OWNER_HEIGHT,
+    SIFT_PARTENTRY_HAS_COL_DELTA, ZERO_BOUND, free_opt, is_tail_backed, older_active,
+    owner_root_ref, rel_name_str, sift_mf_pg_combine_available, sift_mf_pg_combine_submit_try,
+    sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_limit,
+    sift_mf_pg_owner_spill_op_try, sift_mf_pg_owner_visit_cb_try, sift_mf_pg_phase_visit,
+    sift_mf_pg_rs_own_try, sift_mf_pg_rs_owned_drop, sift_mf_pg_usage, sift_owner_stats,
+    write_image_inner,
+};
+use crate::manifest::mf::rt_parts::{new_gen_inner, read_col_delta_inner};
+use crate::manifest::mf::rt_read::{StructReadGuard, read_tree_paths_inner};
+use crate::manifest::mf::rt_write::{
+    build_scopes_inner, find_entry_idx, find_leaf, read_leaves, retire_one, retry_publish_loop,
+    run_change_inner,
+};
+use crate::manifest::ops::{
+    sift_mf_refresh_hot_active, sift_rs_mf_dedup_leaves, sift_rs_mf_leaf_search,
+};
+use crate::manifest::pg_io::{
+    BUFFER_LOCK_SHARE, PgBuf, pg_call_res, pg_check_interrupts, rel_nblocks, sift_f2_pg_buf_page,
+    sift_f2_pg_col_meta_read_try, sift_f2_pg_log, sift_f2_pg_rel_is_index, sift_f2_pg_rel_locator,
+    sift_f2_pg_struct_epoch_attach,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_base::host_result;
-
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_manifest::edit::apply_combined_entry_delta;
-use sift_f2_manifest::edit::combine_is_entry_only;
+use sift_f2_manifest::edit::{apply_combined_entry_delta, combine_is_entry_only};
 use sift_f2_manifest::owners_ops::{
     OwnerRewriteHost, OwnerSpillHost, rewrite_owner_tree_spilled, walk_owner_tree_ops,
 };
@@ -18,91 +51,13 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::{Host, SiftError};
-
-use crate::c::CAbiHost;
-use crate::f2::manifest::core_ext_vis::{sift_rs_extlist_read, sift_rs_extlist_write_guarded};
-use crate::f2::manifest::fsm::rehome_coalesce::sift_rs_fsm_move_meta_below;
-use crate::f2::manifest::fsm::release_guard::{
-    CSiftUncommittedGuard, sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_init,
-};
-use crate::manifest::CSiftExtent;
-use crate::manifest::batch::sift_manifest_batch_retire;
-use crate::manifest::batch::sift_rs_mf_batch_entry_current;
-use crate::manifest::batch::sift_rs_mf_batch_flush_final;
-use crate::manifest::batch::sift_rs_mf_batch_free;
-use crate::manifest::batch::sift_rs_mf_batch_meta;
-use crate::manifest::batch::sift_rs_mf_batch_new;
-use crate::manifest::batch::sift_rs_mf_batch_put;
-use crate::manifest::batch::sift_rs_mf_batch_set_owner;
-use crate::manifest::batch::sift_rs_mf_batch_state;
-use crate::manifest::batch::sift_rs_mf_batch_vector_at;
-use crate::manifest::fsm::rt_release::sift_fsm_release_unpublished_blocks_quiet;
-use crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
-use crate::manifest::mf::io::CSiftManifestEdit;
-use crate::manifest::mf::io::CSiftManifestEntryDelta;
-use crate::manifest::mf::io::CSiftManifestExtent;
-use crate::manifest::mf::io::MfChange;
-use crate::manifest::mf::io::MfCreated;
-use crate::manifest::mf::io::MfTree;
-use crate::manifest::mf::io::OWNER_LEAVES;
-use crate::manifest::mf::io::OWNER_RUN;
-use crate::manifest::mf::io::SIFT_COMPAT_PACK_OWNERS;
-use crate::manifest::mf::io::SIFT_MC_MAX_RELEASE;
-use crate::manifest::mf::io::SIFT_OWNER_HEIGHT;
-use crate::manifest::mf::io::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::manifest::mf::io::ZERO_BOUND;
-use crate::manifest::mf::io::free_opt;
-use crate::manifest::mf::io::is_tail_backed;
-use crate::manifest::mf::io::older_active;
-use crate::manifest::mf::io::owner_root_ref;
-use crate::manifest::mf::io::rel_name_str;
-use crate::manifest::mf::io::sift_mf_pg_combine_available;
-use crate::manifest::mf::io::sift_mf_pg_combine_submit_try;
-use crate::manifest::mf::io::sift_mf_pg_dv_stream_len_try;
-use crate::manifest::mf::io::sift_mf_pg_gate_try;
-use crate::manifest::mf::io::sift_mf_pg_limit;
-use crate::manifest::mf::io::sift_mf_pg_owner_spill_op_try;
-use crate::manifest::mf::io::sift_mf_pg_owner_visit_cb_try;
-use crate::manifest::mf::io::sift_mf_pg_phase_visit;
-use crate::manifest::mf::io::sift_mf_pg_rs_own_try;
-use crate::manifest::mf::io::sift_mf_pg_rs_owned_drop;
-use crate::manifest::mf::io::sift_mf_pg_usage;
-use crate::manifest::mf::io::sift_owner_stats;
-use crate::manifest::mf::io::write_image_inner;
-use crate::manifest::mf::rt_parts::new_gen_inner;
-use crate::manifest::mf::rt_parts::read_col_delta_inner;
-use crate::manifest::mf::rt_read::StructReadGuard;
-use crate::manifest::mf::rt_read::read_tree_paths_inner;
-use crate::manifest::mf::rt_write::build_scopes_inner;
-use crate::manifest::mf::rt_write::find_entry_idx;
-use crate::manifest::mf::rt_write::find_leaf;
-use crate::manifest::mf::rt_write::read_leaves;
-use crate::manifest::mf::rt_write::retire_one;
-use crate::manifest::mf::rt_write::retry_publish_loop;
-use crate::manifest::mf::rt_write::run_change_inner;
-use crate::manifest::ops::sift_mf_refresh_hot_active;
-use crate::manifest::ops::sift_rs_mf_dedup_leaves;
-use crate::manifest::ops::sift_rs_mf_leaf_search;
-use crate::manifest::pg_io::BUFFER_LOCK_SHARE;
-use crate::manifest::pg_io::PgBuf;
-use crate::manifest::pg_io::pg_call_res;
-use crate::manifest::pg_io::pg_check_interrupts;
-use crate::manifest::pg_io::rel_nblocks;
-use crate::manifest::pg_io::sift_f2_pg_buf_page;
-use crate::manifest::pg_io::sift_f2_pg_col_meta_read_try;
-use crate::manifest::pg_io::sift_f2_pg_log;
-use crate::manifest::pg_io::sift_f2_pg_rel_is_index;
-use crate::manifest::pg_io::sift_f2_pg_rel_locator;
-use crate::manifest::pg_io::sift_f2_pg_struct_epoch_attach;
-
+use sift_pg_base::host_result;
 /* ---- PackOwners host adapters ---- */
-
 struct RsOwnerRewriteHost<'a> {
     rel: *mut HostRel,
     ch: core::cell::RefCell<&'a mut MfChange>,
     created: core::cell::RefCell<&'a mut MfCreated>,
 }
-
 fn read_checked_owner_page(
     rel: *mut HostRel,
     blk: u32,
@@ -129,7 +84,6 @@ fn read_checked_owner_page(
     }
     Ok(buf)
 }
-
 impl OwnerRewriteHost for RsOwnerRewriteHost<'_> {
     fn read_owner_page(&self, blk: u32, generation: u64) -> Result<[u8; BLCKSZ], SiftError> {
         read_checked_owner_page(
@@ -171,7 +125,6 @@ impl OwnerRewriteHost for RsOwnerRewriteHost<'_> {
         )
     }
 }
-
 struct RsOwnerSpill;
 impl OwnerSpillHost for RsOwnerSpill {
     type Run = *mut c_void;
@@ -210,83 +163,79 @@ impl OwnerSpillHost for RsOwnerSpill {
         }
     }
 }
-
 pub(crate) fn require_owners_inner(rel: *mut HostRel) -> Result<(), SiftError> {
-    let meta =
-        sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
+    unsafe {
+        let meta = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| {
             sift_f2_pg_col_meta_read_try(rel, output, eb)
         })?;
-    if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
-        let is_idx = unsafe { sift_f2_pg_rel_is_index(rel) };
-        return Err(SiftError::Unsupported {
-            msg: format!(
-                "sift relation \"{}\" has no packed ownership directory",
-                rel_name_str(rel)
-            ),
-            detail: String::new(),
-            hint: if is_idx {
-                "Rebuild the index with REINDEX before replacing packed parts.".to_owned()
-            } else {
-                "Rewrite the table with VACUUM FULL before replacing packed parts.".to_owned()
-            },
-        });
+        if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
+            let is_idx = sift_f2_pg_rel_is_index(rel);
+            return Err(SiftError::Unsupported {
+                msg: format!(
+                    "sift relation \"{}\" has no packed ownership directory",
+                    rel_name_str(rel)
+                ),
+                detail: String::new(),
+                hint: if is_idx {
+                    "Rebuild the index with REINDEX before replacing packed parts.".to_owned()
+                } else {
+                    "Rewrite the table with VACUUM FULL before replacing packed parts.".to_owned()
+                },
+            });
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_require_owners(rel: *mut HostRel) {
     pg_call_res(rel, || require_owners_inner(rel));
 }
-
 pub(crate) fn prepare_owners_inner(
     rel: *mut HostRel,
     t: &MfTree,
     ch: &mut MfChange,
     created: &mut MfCreated,
 ) -> Result<bool, SiftError> {
-    let _guard = if sift_f2_pg_struct_epoch_attach() {
-        Some(StructReadGuard::begin(rel)?)
-    } else {
-        None
-    };
-    sift_mf_pg_phase_visit(21);
-    let run_size = sift_mf_pg_limit(1, OWNER_RUN) as usize;
-    {
-        let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
-        let meta = unsafe {
-            &*buf
+    unsafe {
+        let _guard = if sift_f2_pg_struct_epoch_attach() {
+            Some(StructReadGuard::begin(rel)?)
+        } else {
+            None
+        };
+        sift_mf_pg_phase_visit(21);
+        let run_size = sift_mf_pg_limit(1, OWNER_RUN) as usize;
+        {
+            let buf = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
+            let meta = &*buf
                 .page
                 .add(SIFT_PAGE_DATA_OFFSET)
-                .cast::<SiftColMetaPageData>()
+                .cast::<SiftColMetaPageData>();
+            if meta.manifest_version != t.meta.manifest_version
+                || meta.partdir_root_blk != t.meta.partdir_root_blk
+            {
+                return Ok(false);
+            }
+            if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
+                drop(buf);
+                require_owners_inner(rel)?;
+                return Ok(false);
+            }
+            ch.old_owners = *owner_root_ref(buf.page);
+        }
+        sift_mf_pg_phase_visit(22);
+        let old_root = ch.old_owners;
+        let mut edits = ch.owners.take().unwrap_or_default();
+        let host = RsOwnerRewriteHost {
+            rel,
+            ch: core::cell::RefCell::new(ch),
+            created: core::cell::RefCell::new(created),
         };
-        if meta.manifest_version != t.meta.manifest_version
-            || meta.partdir_root_blk != t.meta.partdir_root_blk
-        {
-            return Ok(false);
-        }
-        if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
-            drop(buf);
-            require_owners_inner(rel)?;
-            return Ok(false);
-        }
-        ch.old_owners = unsafe { *owner_root_ref(buf.page) };
-    }
-    sift_mf_pg_phase_visit(22);
-    let old_root = ch.old_owners;
-    let mut edits = ch.owners.take().unwrap_or_default();
-    let host = RsOwnerRewriteHost {
-        rel,
-        ch: core::cell::RefCell::new(ch),
-        created: core::cell::RefCell::new(created),
-    };
-    let mut spill = RsOwnerSpill;
-    let (new_root, st) =
-        rewrite_owner_tree_spilled(&host, &mut spill, old_root, &mut edits, run_size)?;
-    let ch = host.ch.into_inner();
-    ch.owners = Some(edits);
-    ch.new_owners = new_root;
-    unsafe {
+        let mut spill = RsOwnerSpill;
+        let (new_root, st) =
+            rewrite_owner_tree_spilled(&host, &mut spill, old_root, &mut edits, run_size)?;
+        let ch = host.ch.into_inner();
+        ch.owners = Some(edits);
+        ch.new_owners = new_root;
         sift_owner_stats.probes += st.probes;
         sift_owner_stats.checks += st.checks;
         sift_owner_stats.reads += st.reads;
@@ -302,13 +251,12 @@ pub(crate) fn prepare_owners_inner(
         for _ in 0..st.visit_rewrite_node {
             sift_mf_pg_phase_visit(24);
         }
+        if let Some(r) = ch.retire.as_deref_mut() {
+            r.packed += st.packed_retired;
+        }
+        Ok(true)
     }
-    if let Some(r) = ch.retire.as_deref_mut() {
-        r.packed += st.packed_retired;
-    }
-    Ok(true)
 }
-
 fn walk_owners_root(
     rel: *mut HostRel,
     seek: u64,
@@ -357,7 +305,6 @@ fn walk_owners_root(
     }
     Ok((target.found, target.leaf_prefix, target.moved_nodes))
 }
-
 pub(crate) fn walk_owners_inner(
     rel: *mut HostRel,
     visit_cb: *const c_void,
@@ -366,7 +313,6 @@ pub(crate) fn walk_owners_inner(
     let _ = walk_owners_root(rel, 0, 0, true, visit_cb, arg)?;
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_walk_owners(
     rel: *mut HostRel,
@@ -375,37 +321,38 @@ pub unsafe extern "C" fn sift_mf_walk_owners(
 ) {
     pg_call_res(rel, || walk_owners_inner(rel, visit_cb, arg));
 }
-
 pub(crate) fn rehome_owners_inner(
     rel: *mut HostRel,
     cut: u32,
     cursor: *mut u64,
     moved: *mut c_int,
 ) -> Result<bool, SiftError> {
-    let seek = unsafe { *cursor };
-    let (found, leaf_prefix, moved_nodes) = {
-        let _guard = StructReadGuard::lock(rel)?;
-        walk_owners_root(rel, seek, cut, false, ptr::null(), ptr::null_mut())?
-    };
-    unsafe { *moved = moved_nodes };
-    if found {
-        if moved_nodes > 0 {
-            let pages = SIFT_OWNER_HEIGHT + 1 - (moved_nodes as u32);
-            let mut _moved_meta = false;
-            unsafe { sift_rs_fsm_move_meta_below(rel, cut, pages, &mut _moved_meta) }?;
-            let _ = run_change_inner(rel, &[], Some(&ZERO_BOUND), false, |_rel, t, ch, _cr| {
-                read_leaves(t, 0, 1, ch)?;
-                let o = ch.ensure_owners();
-                o.push(leaf_prefix, 0, false, 0);
-                o.rehome = true;
-                Ok(())
-            })?;
+    unsafe {
+        let seek = *cursor;
+        let (found, leaf_prefix, moved_nodes) = {
+            let _guard = StructReadGuard::lock(rel)?;
+            walk_owners_root(rel, seek, cut, false, ptr::null(), ptr::null_mut())?
+        };
+        *moved = moved_nodes;
+        if found {
+            if moved_nodes > 0 {
+                let pages = SIFT_OWNER_HEIGHT + 1 - (moved_nodes as u32);
+                let mut _moved_meta = false;
+                (sift_rs_fsm_move_meta_below(rel, cut, pages, &mut _moved_meta))?;
+                let _ =
+                    run_change_inner(rel, &[], Some(&ZERO_BOUND), false, |_rel, t, ch, _cr| {
+                        read_leaves(t, 0, 1, ch)?;
+                        let o = ch.ensure_owners();
+                        o.push(leaf_prefix, 0, false, 0);
+                        o.rehome = true;
+                        Ok(())
+                    })?;
+            }
+            *cursor = u64::from(leaf_prefix) + u64::from(OWNER_LEAVES);
         }
-        unsafe { *cursor = u64::from(leaf_prefix) + u64::from(OWNER_LEAVES) };
+        Ok(!found)
     }
-    Ok(!found)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_rehome_owners(
     rel: *mut HostRel,
@@ -415,9 +362,7 @@ pub unsafe extern "C" fn sift_manifest_rehome_owners(
 ) -> bool {
     pg_call_res(rel, || rehome_owners_inner(rel, cut, cursor, moved))
 }
-
 /* ---- Commit Combiner (`combine.c`) ---- */
-
 struct CombineCtx<'a> {
     tries: usize,
     rel: *mut HostRel,
@@ -425,7 +370,6 @@ struct CombineCtx<'a> {
     caller_created: &'a mut MfCreated,
     combined_committed: &'a mut bool,
 }
-
 unsafe extern "C" fn publish_batch_cb(
     ctx: *mut c_void,
     deltas: *const *const CSiftManifestEntryDelta,
@@ -554,7 +498,6 @@ unsafe extern "C" fn publish_batch_cb(
         version
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn commit_combined_inner(
     rel: *mut HostRel,
@@ -566,77 +509,75 @@ pub(crate) fn commit_combined_inner(
     version: &mut u64,
     tries: usize,
 ) -> Result<bool, SiftError> {
-    let entry_only = combine_is_entry_only(
-        ch.owners.is_some(),
-        ch.set_scopes,
-        ch.set_tier,
-        ch.set_cd_dir,
-        ch.set_part_tail,
-        ch.set_ptal_v2,
-        ch.d_partitions,
-        ch.struct_release.len() as i32,
-    );
-    if !entry_only || !sift_mf_pg_combine_available() {
-        return Ok(false);
-    }
-    let idx = find_entry_idx(ch, part_id, key_lo)?;
-    let mut d = CSiftManifestEntryDelta {
-        part_id,
-        min_xid: ch.new_min_xid,
-        key_least_gen: if ch.key_lists > 0 {
-            ch.key_least_gen
-        } else {
-            0
-        },
-        nrelease: (ch.old.len() + ch.release.len()) as u32,
-        key_sig: ch.key_sig,
-        entry: [0u8; 192],
-        release: [CSiftManifestExtent::default(); SIFT_MC_MAX_RELEASE],
-        release_blk: INVALID_BLOCK_NUMBER,
-        pad: 0,
-    };
     unsafe {
+        let entry_only = combine_is_entry_only(
+            ch.owners.is_some(),
+            ch.set_scopes,
+            ch.set_tier,
+            ch.set_cd_dir,
+            ch.set_part_tail,
+            ch.set_ptal_v2,
+            ch.d_partitions,
+            ch.struct_release.len() as i32,
+        );
+        if !entry_only || !sift_mf_pg_combine_available() {
+            return Ok(false);
+        }
+        let idx = find_entry_idx(ch, part_id, key_lo)?;
+        let mut d = CSiftManifestEntryDelta {
+            part_id,
+            min_xid: ch.new_min_xid,
+            key_least_gen: if ch.key_lists > 0 {
+                ch.key_least_gen
+            } else {
+                0
+            },
+            nrelease: (ch.old.len() + ch.release.len()) as u32,
+            key_sig: ch.key_sig,
+            entry: [0u8; 192],
+            release: [CSiftManifestExtent::default(); SIFT_MC_MAX_RELEASE],
+            release_blk: INVALID_BLOCK_NUMBER,
+            pad: 0,
+        };
         ptr::copy_nonoverlapping(
             (&raw const ch.ents[idx]).cast::<u8>(),
             d.entry.as_mut_ptr(),
             size_of::<SiftPartitionEntry>(),
         );
-    }
-    if (d.nrelease as usize) <= SIFT_MC_MAX_RELEASE {
-        for (i, &b) in ch.old.iter().enumerate() {
-            d.release[i] = CSiftManifestExtent {
-                start: b,
-                nblocks: 1,
-            };
+        if (d.nrelease as usize) <= SIFT_MC_MAX_RELEASE {
+            for (i, &b) in ch.old.iter().enumerate() {
+                d.release[i] = CSiftManifestExtent {
+                    start: b,
+                    nblocks: 1,
+                };
+            }
+            for (i, e) in ch.release.iter().enumerate() {
+                d.release[ch.old.len() + i] = CSiftManifestExtent {
+                    start: e.start,
+                    nblocks: e.nblocks,
+                };
+            }
         }
-        for (i, e) in ch.release.iter().enumerate() {
-            d.release[ch.old.len() + i] = CSiftManifestExtent {
-                start: e.start,
-                nblocks: e.nblocks,
-            };
+        let mut guard = Box::new(core::mem::zeroed::<CSiftUncommittedGuard>());
+        sift_uncommitted_guard_init(&mut *guard, rel);
+        struct GuardAbort(*mut CSiftUncommittedGuard);
+        impl Drop for GuardAbort {
+            fn drop(&mut self) {
+                unsafe { sift_uncommitted_guard_abort_quiet(self.0) };
+            }
         }
-    }
-    let mut guard = Box::new(unsafe { core::mem::zeroed::<CSiftUncommittedGuard>() });
-    unsafe { sift_uncommitted_guard_init(&mut *guard, rel) };
-    struct GuardAbort(*mut CSiftUncommittedGuard);
-    impl Drop for GuardAbort {
-        fn drop(&mut self) {
-            unsafe { sift_uncommitted_guard_abort_quiet(self.0) };
-        }
-    }
-    let _ga = GuardAbort(&raw mut *guard);
-    if (d.nrelease as usize) > SIFT_MC_MAX_RELEASE {
-        let mut ext = Vec::with_capacity(d.nrelease as usize);
-        for &b in &ch.old {
-            ext.push(CSiftExtent {
-                start: b,
-                nblocks: 1,
-            });
-        }
-        ext.extend_from_slice(&ch.release);
-        let mut rel_blk = INVALID_BLOCK_NUMBER;
-        unsafe {
-            sift_rs_extlist_write_guarded(
+        let _ga = GuardAbort(&raw mut *guard);
+        if (d.nrelease as usize) > SIFT_MC_MAX_RELEASE {
+            let mut ext = Vec::with_capacity(d.nrelease as usize);
+            for &b in &ch.old {
+                ext.push(CSiftExtent {
+                    start: b,
+                    nblocks: 1,
+                });
+            }
+            ext.extend_from_slice(&ch.release);
+            let mut rel_blk = INVALID_BLOCK_NUMBER;
+            (sift_rs_extlist_write_guarded(
                 rel,
                 0,
                 part_id as u32,
@@ -644,58 +585,55 @@ pub(crate) fn commit_combined_inner(
                 ext.len() as c_int,
                 (&raw mut *guard).cast(),
                 &mut rel_blk,
-            )
-        }?;
-        d.release_blk = rel_blk;
-    }
-    let mut cctx = CombineCtx {
-        tries,
-        rel,
-        committed: ch.committed,
-        caller_created: created,
-        combined_committed,
-    };
-    unsafe {
-        host_result!(sift_mf_pg_combine_submit_try(
+            ))?;
+            d.release_blk = rel_blk;
+        }
+        let mut cctx = CombineCtx {
+            tries,
+            rel,
+            committed: ch.committed,
+            caller_created: created,
+            combined_committed,
+        };
+        (host_result!(sift_mf_pg_combine_submit_try(
             rel,
             &d,
             publish_batch_cb,
             (&raw mut cctx).cast(),
             version
-        ))
-    }?;
-    *cctx.combined_committed = true;
-    drop(_ga);
-    if !ch.committed.is_null() {
-        unsafe { ptr::write_volatile(ch.committed, true) };
+        )))?;
+        *cctx.combined_committed = true;
+        drop(_ga);
+        if !ch.committed.is_null() {
+            ptr::write_volatile(ch.committed, true);
+        }
+        created.blks.clear();
+        Ok(true)
     }
-    created.blks.clear();
-    Ok(true)
 }
-
 /* ---- ManifestBatch public entrypoints ---- */
-
 pub(crate) fn batch_begin_inner(
     rel: *mut HostRel,
     before: *const SiftPartitionEntry,
     version: u64,
     key_sig: u32,
 ) -> Result<*mut c_void, SiftError> {
-    let b = unsafe { &*before };
-    let anchor = if !is_tail_backed(b) {
-        read_col_delta_inner(rel, b)?
-    } else {
-        SiftColDeltaAnchor::none()
-    };
-    sift_mf_pg_phase_visit(8);
-    let gen_v = new_gen_inner(rel, 1)?;
-    let rs = unsafe { sift_rs_mf_batch_new(rel, before, version, key_sig, gen_v, &anchor) };
-    let mut owned = ptr::null_mut();
-    unsafe { sift_mf_pg_rs_own_try(rs, sift_rs_mf_batch_free, &mut owned) }?;
-    unsafe { sift_rs_mf_batch_set_owner(rs, owned) };
-    Ok(rs)
+    unsafe {
+        let b = &*before;
+        let anchor = if !is_tail_backed(b) {
+            read_col_delta_inner(rel, b)?
+        } else {
+            SiftColDeltaAnchor::none()
+        };
+        sift_mf_pg_phase_visit(8);
+        let gen_v = new_gen_inner(rel, 1)?;
+        let rs = sift_rs_mf_batch_new(rel, before, version, key_sig, gen_v, &anchor);
+        let mut owned = ptr::null_mut();
+        (sift_mf_pg_rs_own_try(rs, sift_rs_mf_batch_free, &mut owned))?;
+        sift_rs_mf_batch_set_owner(rs, owned);
+        Ok(rs)
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_begin(
     rel: *mut HostRel,
@@ -705,7 +643,6 @@ pub unsafe extern "C" fn sift_manifest_batch_begin(
 ) -> *mut c_void {
     pg_call_res(rel, || batch_begin_inner(rel, before, version, key_sig))
 }
-
 fn batch_rel(b: *mut c_void) -> *mut c_void {
     let mut rel = ptr::null_mut();
     unsafe {
@@ -720,21 +657,17 @@ fn batch_rel(b: *mut c_void) -> *mut c_void {
     }
     rel.cast()
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_put(b: *mut c_void, part: *const SiftPartDesc) {
     pg_call_res(batch_rel(b).cast(), || unsafe {
         sift_rs_mf_batch_put(b, part)
     });
 }
-
 pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = batch_rel(b);
         let mut before = SiftPartitionEntry::default();
         let mut nvectors = 0usize;
-
         sift_rs_mf_batch_meta(
             b,
             &mut before,
@@ -746,7 +679,6 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
             ptr::null_mut(),
             &mut nvectors,
         );
-
         let mut flushed = false;
         sift_rs_mf_batch_flush_final(b, committed, &mut flushed)?;
         if !flushed && (before.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
@@ -771,10 +703,8 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
             )
         };
         let (blks, descs) = collect_partlist_blocks_with(&before, nb as usize, &mut reader)?;
-
         sift_owner_stats.list_pages += blks.len() as u64;
         sift_owner_stats.descriptors += descs;
-
         for blk in &blks {
             let e = CSiftExtent {
                 start: blk.as_u32(),
@@ -887,44 +817,40 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         Ok(comm)
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_publish(b: *mut c_void, committed: *mut bool) -> bool {
     let rel = batch_rel(b);
     pg_call_res(rel.cast(), || batch_publish_inner(b, committed))
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut c_void) {
-    sift_mf_pg_phase_visit(11);
-    let mut rel = ptr::null_mut();
-    let mut owned = ptr::null_mut();
-    let mut pending = INVALID_BLOCK_NUMBER;
-    let mut committed = ptr::null_mut();
-    let mut n = 0usize;
-    let created = unsafe {
-        sift_rs_mf_batch_state(
+    unsafe {
+        sift_mf_pg_phase_visit(11);
+        let (mut rel, mut owned, mut pending) =
+            (ptr::null_mut(), ptr::null_mut(), INVALID_BLOCK_NUMBER);
+        let (mut committed, mut n) = (ptr::null_mut(), 0usize);
+        let created = sift_rs_mf_batch_state(
             b,
             &mut rel,
             &mut pending,
             &mut committed,
             &mut owned,
             &mut n,
-        )
-    };
-    if committed.is_null() || !unsafe { ptr::read_volatile(committed) } {
-        if pending != INVALID_BLOCK_NUMBER {
-            let mut one = 1i32;
-            unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, &pending, &mut one) };
+        );
+        if committed.is_null() || !ptr::read_volatile(committed) {
+            if pending != INVALID_BLOCK_NUMBER {
+                let mut one = 1i32;
+                sift_fsm_release_unpublished_blocks_quiet(rel, &pending, &mut one);
+            }
+            for &blk in sift_pg_base::guard::opt_slice(created, n) {
+                let mut one = 1i32;
+                sift_fsm_release_unpublished_blocks_quiet(rel, &blk, &mut one);
+            }
         }
-        for &blk in unsafe { sift_pg_base::guard::opt_slice(created, n) } {
-            let mut one = 1i32;
-            unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, &blk, &mut one) };
+        if !owned.is_null() {
+            sift_mf_pg_rs_owned_drop(owned);
+        } else {
+            sift_rs_mf_batch_free(b);
         }
-    }
-    if !owned.is_null() {
-        unsafe { sift_mf_pg_rs_owned_drop(owned) };
-    } else {
-        unsafe { sift_rs_mf_batch_free(b) };
     }
 }

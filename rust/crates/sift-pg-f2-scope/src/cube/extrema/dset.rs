@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ext_merge2(
     s: &SiftScopeShapeC,
@@ -37,7 +36,6 @@ pub(crate) fn ext_merge2(
         smax2_p,
     );
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ext_add_one2(
     s: &SiftScopeShapeC,
@@ -55,7 +53,6 @@ pub(crate) fn ext_add_one2(
         s, m, !first, true, minp, maxp, min_c, max_c, min2_p, max2_p, v, v, 1, 1, 0, 0,
     );
 }
-
 #[allow(clippy::too_many_arguments)]
 fn ext_sub_side2(
     s: &SiftScopeShapeC,
@@ -103,7 +100,6 @@ fn ext_sub_side2(
     } else {
         0
     };
-
     if c != 0 {
         if dc2 > 0 {
             let c2 = dir * cmp3_i64(s1, d2v);
@@ -181,7 +177,6 @@ fn ext_sub_side2(
     *dp2 = 0;
     true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ext_sub2(
     s: &SiftScopeShapeC,
@@ -217,7 +212,6 @@ pub(crate) fn ext_sub2(
     let l2 = ext_sub_side2(s, m, 1, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p, smin);
     l1 || l2
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn time_merge(
     has_time: &mut bool,
@@ -237,7 +231,6 @@ pub(crate) fn time_merge(
         has_time, tmin, tmax, tnn, tmin_c, tmax_c, shas, smin, smax, snn, smin_c, smax_c,
     );
 }
-
 pub(crate) fn time_add_one(
     has_time: &mut bool,
     tmin: &mut i64,
@@ -251,7 +244,6 @@ pub(crate) fn time_add_one(
         has_time, tmin, tmax, tnn, tmin_c, tmax_c, true, t, t, 1, 1, 1,
     );
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn time_sub(
     has_time: &mut bool,
@@ -285,7 +277,6 @@ pub(crate) fn time_sub(
     let l2 = ext_sub_bound(smax == *tmax, tmax_c, smax_c);
     l1 || l2
 }
-
 pub(crate) fn leaf_add_val(
     sh: &SiftScopeShapeC,
     bin_cut: *const [f64; 2],
@@ -321,7 +312,6 @@ pub(crate) fn leaf_add_val(
     );
     shape_bin_add(sh, bin_cut, l, m, v);
 }
-
 pub(crate) fn leaf_merge(
     s: &SiftScopeShapeC,
     m: u32,
@@ -368,54 +358,49 @@ pub(crate) fn leaf_merge(
     }
     leaf_bin_merge(l, o);
 }
-
 pub(crate) fn leaf_at(a: &SiftScopeCubeAccC, m: u32) -> SiftScopeLeafAggC {
-    if !mm_any(a.null_leaves) {
-        // SAFETY: when `null_leaves` is zero, `a.leaf` holds all `shape.nmeas` leaves.
-        return unsafe { *a.leaf.add(m as usize) };
-    }
-    if !mm_test(a.null_leaves, m) {
-        let slot = m - mm_popcount_below(a.null_leaves, m);
-        // SAFETY: `a.leaf` holds all non-null leaves packed in measure order.
-        return unsafe { *a.leaf.add(slot as usize) };
-    }
-    SiftScopeLeafAggC {
-        zflags: leaf_flags(&a.shape, m),
-        nnull: a.row_count,
-        ..SiftScopeLeafAggC::default()
+    unsafe {
+        if !mm_any(a.null_leaves) {
+            return *a.leaf.add(m as usize);
+        }
+        if !mm_test(a.null_leaves, m) {
+            let slot = m - mm_popcount_below(a.null_leaves, m);
+            return *a.leaf.add(slot as usize);
+        }
+        SiftScopeLeafAggC {
+            zflags: leaf_flags(&a.shape, m),
+            nnull: a.row_count,
+            ..SiftScopeLeafAggC::default()
+        }
     }
 }
-
-/// Maps a part dictionary code via `map`, returning `Err` on out-of-range code.
 pub(crate) fn dim_key_checked(
     map: *const SiftScopeDictMapC,
     d: u32,
     v: i64,
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
-    if map.is_null() || v < 0 {
-        return Ok(v);
+    unsafe {
+        if map.is_null() || v < 0 {
+            return Ok(v);
+        }
+        let mref = &*map;
+        let dm = mref.map[d as usize];
+        if dm.is_null() {
+            return Ok(v);
+        }
+        if (v as u64) >= u64::from(mref.nmap[d as usize]) {
+            return Err(set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope cube: dictionary code outside its part dictionary",
+            ));
+        }
+        Ok(i64::from(*dm.add(v as usize)))
     }
-    // SAFETY: `map` is valid and `d < SIFT_SCOPE_DIMS_CAP`.
-    let mref = unsafe { &*map };
-    let dm = mref.map[d as usize];
-    if dm.is_null() {
-        return Ok(v);
-    }
-    if (v as u64) >= u64::from(mref.nmap[d as usize]) {
-        return Err(set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope cube: dictionary code outside its part dictionary",
-        ));
-    }
-    // SAFETY: `v < nmap[d]` so `dm.add(v)` is in bounds.
-    Ok(i64::from(unsafe { *dm.add(v as usize) }))
 }
-
 pub(crate) fn dset_mark_overflow(s: &mut SiftScopeDSetC) {
     if !s.ids.is_null() {
-        // SAFETY: `s.ids` was allocated in PG `MemoryContext`.
         unsafe { pfree(s.ids) };
     }
     s.ids = ptr::null_mut();
@@ -424,21 +409,17 @@ pub(crate) fn dset_mark_overflow(s: &mut SiftScopeDSetC) {
     s.cap = 0;
     s.overflow = true;
 }
-
 pub(crate) fn dset_has_one(s: &SiftScopeDSetC, id: i64) -> bool {
     if s.n == 0 || s.ids.is_null() {
         return false;
     }
-    // SAFETY: `s.ids` is valid for `s.n` sorted `i64` elements.
     let sl = unsafe { slice::from_raw_parts(s.ids, s.n as usize) };
     sl.binary_search(&id).is_ok()
 }
-
 pub(crate) fn dset_full_has(s: &SiftScopeDSetC, ids: &[i64]) -> bool {
     if ids.len() == 1 {
         return dset_has_one(s, ids[0]);
     }
-    // SAFETY: `s.ids` is valid for `s.n` sorted `i64` elements.
     let dst = unsafe { slice::from_raw_parts(s.ids, s.n as usize) };
     let mut j = 0usize;
     for (i, &id) in ids.iter().enumerate() {
@@ -459,15 +440,12 @@ pub(crate) fn dset_full_has(s: &SiftScopeDSetC, ids: &[i64]) -> bool {
     }
     true
 }
-
 pub(crate) fn dset_norm(s: &mut SiftScopeDSetC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.overflow || s.sorted == s.n || s.ids.is_null() {
             return;
         }
-        let sorted = s.sorted as usize;
-        let total = s.n as usize;
+        let (sorted, total) = (s.sorted as usize, s.n as usize);
         let ids = slice::from_raw_parts_mut(s.ids, total);
         ids[sorted..total].sort_unstable();
         if sorted == 0 {
@@ -492,9 +470,7 @@ pub(crate) fn dset_norm(s: &mut SiftScopeDSetC) {
             return;
         }
         let merged = slice::from_raw_parts_mut(merged_ptr, mcap);
-        let mut i = 0usize;
-        let mut j = sorted;
-        let mut u = 0usize;
+        let (mut i, mut j, mut u) = (0usize, sorted, 0usize);
         while i < sorted || j < total {
             let v = if j == total || (i < sorted && ids[i] <= ids[j]) {
                 let val = ids[i];
@@ -509,7 +485,6 @@ pub(crate) fn dset_norm(s: &mut SiftScopeDSetC) {
                 if u == SIFT_SCOPE_DSET_CAP as usize {
                     pfree(merged_ptr);
                     dset_mark_overflow(s);
-
                     return;
                 }
                 merged[u] = v;

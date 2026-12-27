@@ -1,23 +1,16 @@
-//! Live Rust C-ABI cutover for `src/agg/group/rows.c` (replay, tuplesort, hold, free).
-
-use crate::group::abi::CSiftAggGroup;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::agg::SIFT_VEC_LEN;
-use sift_abi::agg::SIFT_VEC_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::abi::vec::{sift_host_alloc_huge, sift_host_realloc_huge, write_err_buf};
 use crate::c::{
     sift_host_buffile_close, sift_host_buffile_seek, sift_host_check_interrupts, sift_host_free,
 };
+use crate::group::abi::CSiftAggGroup;
 use crate::spill::group::sift_rs_group_reset_state;
 use crate::spill::rows::{rows_unlock, stage_flush};
 use crate::spill::rows_abi::*;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn head_read(mut p: *const u8, h: &mut RowHead) -> *const u8 {
-    // SAFETY: p points into a valid serialized row record.
     unsafe {
         let header = *p;
         p = p.add(1);
@@ -45,9 +38,7 @@ unsafe fn head_read(mut p: *const u8, h: &mut RowHead) -> *const u8 {
         p
     }
 }
-
 unsafe fn row_input(mut p: *const u8, inp: &mut RowInput) -> *const u8 {
-    // SAFETY: p points into a valid serialized row record.
     unsafe {
         p = head_read(p, &mut inp.head);
         inp.len = 0;
@@ -64,7 +55,6 @@ unsafe fn row_input(mut p: *const u8, inp: &mut RowInput) -> *const u8 {
         p.add(inp.len as usize)
     }
 }
-
 fn slot_is(sl: &RowSlot, h: &RowHead) -> bool {
     h.tag == sl.tag
         && (h.tag == 0
@@ -73,7 +63,6 @@ fn slot_is(sl: &RowSlot, h: &RowHead) -> bool {
                 && h.typlen == sl.typlen
                 && h.typbyval == sl.typbyval))
 }
-
 fn slot_begin(sl: &mut RowSlot, h: &RowHead) {
     sl.tag = h.tag;
     sl.typid = h.typid;
@@ -95,13 +84,9 @@ fn slot_begin(sl: &mut RowSlot, h: &RowHead) {
     sl.all_valid = true;
     sl.any_nan = false;
 }
-
 unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: sl.data and inp.payload are valid.
     unsafe {
-        let flags = inp.head.flags;
-        let p = inp.payload;
-        let len = inp.len;
+        let (flags, p, len) = (inp.head.flags, inp.payload, inp.len);
         let t = (sl.tag as i32) - 1;
         let width = vec_cell_size(t);
         if (flags & ROW_VALID) != 0 {
@@ -154,9 +139,7 @@ unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput, err: *mut SiftErrBu
         SiftStatus::Ok
     }
 }
-
 fn slot_end(sl: &mut RowSlot, n: u16) {
-    // SAFETY: sl buffers are valid for n rows.
     unsafe {
         sl.vec.len = n;
         sl.vec.all_valid = sl.all_valid;
@@ -186,9 +169,7 @@ fn slot_end(sl: &mut RowSlot, n: u16) {
         }
     }
 }
-
 unsafe fn batch_run(g: *mut CSiftAggGroup, rs: &mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: g and rs are valid.
     unsafe {
         if rs.n == 0 {
             return SiftStatus::Ok;
@@ -221,7 +202,6 @@ unsafe fn batch_run(g: *mut CSiftAggGroup, rs: &mut AggRows, err: *mut SiftErrBu
         SiftStatus::Ok
     }
 }
-
 unsafe fn batch_add(
     g: *mut CSiftAggGroup,
     rs: *mut AggRows,
@@ -229,10 +209,9 @@ unsafe fn batch_add(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: g, rs, and row are valid.
     unsafe {
         let mut p = row.add(ROW_FIXED);
-        let mut set: u16 = 0;
+        let mut set = 0u16;
         ptr::copy_nonoverlapping(row.add(4), (&raw mut set).cast::<u8>(), 2);
         let mut same = (set as i32) == (*rs).set;
         for i in 0..(*rs).nslots {
@@ -279,14 +258,12 @@ unsafe fn batch_add(
         SiftStatus::Ok
     }
 }
-
 unsafe fn rewind_and_walk_recs(
     rs: *mut AggRows,
     f: *mut c_void,
     err: *mut SiftErrBuf,
     mut on_rec: impl FnMut(*mut u8, u32) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `rs`, `f`, and `err` are valid.
     unsafe {
         crate::try_status!(sift_host_buffile_seek(f.cast(), 0, 0, 0, err));
         loop {
@@ -306,14 +283,12 @@ unsafe fn rewind_and_walk_recs(
     }
     SiftStatus::Ok
 }
-
 unsafe fn file_replay(
     g: *mut CSiftAggGroup,
     rs: *mut AggRows,
     f: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: g, rs, and f are valid.
     unsafe {
         crate::try_status!(rewind_and_walk_recs(rs, f, err, |buf, len| {
             let st = batch_add(g, rs, buf, len, err);
@@ -325,22 +300,20 @@ unsafe fn file_replay(
         SiftStatus::Ok
     }
 }
-
 unsafe fn row_sort_begin(
     g: &mut CSiftAggGroup,
     rs: *mut AggRows,
     f: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: g, rs, and f are valid.
     unsafe {
         let work_kb = (g.budget / 1024).max(64) as c_int;
         let mut sort = ptr::null_mut();
         crate::try_status!(sift_r3_rw_sort_begin((*rs).cx, work_kb, &mut sort, err));
         (*rs).sort = sort;
-        let mut ord: u64 = 0;
+        let mut ord = 0u64;
         crate::try_status!(rewind_and_walk_recs(rs, f, err, |buf, len| {
-            let mut hash: u64 = 0;
+            let mut hash = 0u64;
             ptr::copy_nonoverlapping(buf.add(ROW_HASH), (&raw mut hash).cast::<u8>(), 8);
             let header = [hash.to_be(), ord.to_be()];
             ord += 1;
@@ -371,13 +344,11 @@ unsafe fn row_sort_begin(
         sift_r3_rw_sort_perform((*rs).sort, err)
     }
 }
-
 unsafe fn row_sort_replay(
     g: *mut CSiftAggGroup,
     rs: *mut AggRows,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: g and rs are valid.
     unsafe {
         let mut row = (*rs).next_sorted;
         if row.is_null() {
@@ -386,10 +357,10 @@ unsafe fn row_sort_replay(
         if row.is_null() {
             return SiftStatus::Ok;
         }
-        let mut hash: u64 = 0;
+        let mut hash = 0u64;
         ptr::copy_nonoverlapping(row, (&raw mut hash).cast::<u8>(), 8);
         loop {
-            let mut len: u32 = 0;
+            let mut len = 0u32;
             ptr::copy_nonoverlapping(row.add(SORT_HEAD), (&raw mut len).cast::<u8>(), 4);
             crate::try_status!(batch_add(g, rs, row.add(SORT_HEAD), len, err));
             crate::try_status!(sift_host_check_interrupts(err));
@@ -397,7 +368,7 @@ unsafe fn row_sort_replay(
             if row.is_null() {
                 break;
             }
-            let mut nh: u64 = 0;
+            let mut nh = 0u64;
             ptr::copy_nonoverlapping(row, (&raw mut nh).cast::<u8>(), 8);
             if nh != hash {
                 break;
@@ -409,20 +380,14 @@ unsafe fn row_sort_replay(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
 pub unsafe fn group_rows_sorting(g: *const c_void) -> bool {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let rs: *const AggRows = (*g).rows.cast();
         !rs.is_null() && !(*rs).sort.is_null()
     }
 }
-
 unsafe fn pending_push(rs: &mut AggRows, file: RowFile, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: rs is valid.
     unsafe {
         if rs.npending == rs.cap {
             let new_cap = (rs.cap * 2).max(32);
@@ -443,9 +408,7 @@ unsafe fn pending_push(rs: &mut AggRows, file: RowFile, err: *mut SiftErrBuf) ->
         SiftStatus::Ok
     }
 }
-
 unsafe fn out_seal(rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: rs is valid.
     unsafe {
         let mut input_rows = (*rs).input_rows;
         if input_rows == 0 {
@@ -468,15 +431,11 @@ unsafe fn out_seal(rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_rows_drain(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
         if !(*g).spilled || rs.is_null() {
@@ -492,16 +451,12 @@ pub unsafe extern "C" fn sift_rs_group_rows_drain(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `g`, `out_more`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_rows_replay(
     g: *mut c_void,
     out_more: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
         if rs.is_null() {
@@ -547,9 +502,7 @@ pub unsafe fn sift_rs_group_rows_replay(
         SiftStatus::Ok
     }
 }
-
 fn rows_deferred(rs: &AggRows) -> bool {
-    // SAFETY: rs is valid.
     {
         for p in 0..rs.nparts as usize {
             if !rs.out[p].file.is_null() {
@@ -559,9 +512,6 @@ fn rows_deferred(rs: &AggRows) -> bool {
         rs.npending > 0 || !rs.sort.is_null()
     }
 }
-
-/// # Safety
-/// `g`, `values`, `isnull`, `out_held`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_rows_hold(
     g: *mut c_void,
     values: *mut usize,
@@ -570,7 +520,6 @@ pub unsafe extern "C" fn sift_rs_group_rows_hold(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
         if rs.is_null() {
@@ -599,9 +548,6 @@ pub unsafe extern "C" fn sift_rs_group_rows_hold(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `g`, `values`, `isnull`, `out_got`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_rows_held_next(
     g: *mut c_void,
     values: *mut usize,
@@ -610,7 +556,6 @@ pub unsafe extern "C" fn sift_rs_group_rows_held_next(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
         sift_r3_rw_held_next(
@@ -623,15 +568,11 @@ pub unsafe extern "C" fn sift_rs_group_rows_held_next(
         )
     }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_rows_free(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
         if rs.is_null() {

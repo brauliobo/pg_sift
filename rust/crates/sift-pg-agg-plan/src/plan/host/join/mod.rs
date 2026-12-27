@@ -4,34 +4,24 @@ pub mod complex;
 pub mod ext;
 #[cfg(feature = "host-pg")]
 pub mod structs;
-
-use crate::plan::host::inlines::{copy_string, host_op, pointer_op, scalar_op};
-use crate::plan::host::inspect;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-
-use sift_host::SiftError;
-
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
-use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
     SiftApArgs, fd_get, fd_set, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
-
+use crate::plan::host::inlines::{copy_string, host_op, pointer_op, scalar_op};
+use crate::plan::host::{client as ap_host, inspect, operations, pg};
+use core::ffi::c_void;
+use sift_host::SiftError;
 #[inline]
 pub fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
-
 pub use crate::pg::p2u;
-
 pub fn join_cb(idx: u64) -> Result<*mut c_void, SiftError> {
     let ap = pg::join_callback(idx)?;
     Ok(ap)
 }
-
 pub fn jpg_node_tag(n: *const c_void) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
@@ -90,7 +80,6 @@ pub fn jpg_node_tag(n: *const c_void) -> Result<u64, SiftError> {
         _ => 27,
     })
 }
-
 pub fn list_item(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     out[0] = match c {
@@ -305,7 +294,6 @@ pub fn mutate(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
     } else if c == 2 {
         out[0] = pg::raw_walk_query(u2p(a), join_cb(15)?, u2p(b))?;
     } else {
-        // sift_agg_short_mutator(n, jpg_expr_mutate_cb, b, in[0], in[1])
         let cb = join_cb(14)?;
         let mut a5 = [a, p2u(cb), b, g(0), g(1)];
         out[0] = ext::call_short_mutator(&mut a5)?;
@@ -328,7 +316,6 @@ pub fn operator_family(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], 
         3 => out[0] = pg::range_empty(a)?,
         4 => out[0] = pg::call_binary_bool(a, b, g(0), g(1))?,
         5 => {
-            // DatumGetRangeTypeP: detoast packed? Wait: range datum is varlena, detoast via op 108 or direct!
             out[0] = ext::detoast_range_datum(a)?;
         }
         6 => {

@@ -1,11 +1,8 @@
-//! Calls from the table code into the sys layer.
-
 use crate::types::{CCacheKind, CEscModes, CPartEscEntry, SiftDsmInitFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 host_table! {
 sys SysHost;
 rs_unsafe fn dsm_host_code_id() -> *const c_char;

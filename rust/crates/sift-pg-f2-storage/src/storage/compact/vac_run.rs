@@ -1,32 +1,19 @@
-//! FFI bridge for `sift-f2-compact::{vac_orch,vac_run_exec}` backing
-//! `src/col/f2/vacuum/run.c` via a single-switch `SIFT_HOST_TRY` dispatcher.
-
-use core::ffi::{c_int, c_void};
-
-use sift_f2_compact::vac::orch::CleanStampCheck;
-use sift_f2_compact::vac::orch::VacCompactPartCtx;
-use sift_f2_compact::vac::orch::VacCompactPartHost;
-use sift_f2_compact::vac::orch::VacGroupSummary;
-use sift_f2_compact::vac::orch::VacPartInfo;
-use sift_f2_compact::vac::orch::clean_stamp_matches;
-use sift_f2_compact::vac::orch::run_vac_compact_partition;
-use sift_f2_compact::vac::run_exec::VacRunMainHost;
-use sift_f2_compact::vac::run_exec::run_fold_high_cd;
-use sift_f2_compact::vac::run_exec::run_hand_off;
-use sift_f2_compact::vac::run_exec::run_vacuum_step_body;
-use sift_f2_compact::vac::run_exec::scan_clean_maint_entries;
-use sift_f2_compact::vac::sweep::SweepInputs;
-use sift_f2_compact::vac::sweep::VacSweepHost;
-use sift_f2_compact::vac::tail::RelocInputs;
-use sift_f2_compact::vac::tail::VacTailHost;
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::INVALID_BLOCK_NUMBER;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::vac_orch::{CW14VacOp, entry_to_info};
 use crate::guard::opt_slice;
-
+use core::ffi::{c_int, c_void};
+use sift_f2_compact::vac::orch::{
+    CleanStampCheck, VacCompactPartCtx, VacCompactPartHost, VacGroupSummary, VacPartInfo,
+    clean_stamp_matches, run_vac_compact_partition,
+};
+use sift_f2_compact::vac::run_exec::{
+    VacRunMainHost, run_fold_high_cd, run_hand_off, run_vacuum_step_body, scan_clean_maint_entries,
+};
+use sift_f2_compact::vac::sweep::{SweepInputs, VacSweepHost};
+use sift_f2_compact::vac::tail::{RelocInputs, VacTailHost};
+use sift_host::SiftError;
 /// C-ABI mirror of `SiftMaintCleanStamp` (`src/core/maint/ffi.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -47,8 +34,6 @@ pub struct CSiftMaintCleanStamp {
     pub has_hot_parts: bool,
     pub _pad: [u8; 3],
 }
-
-/// C-ABI group summary passed to `sift_rs_vac_run_compact_part`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CW14VacGroupIn {
@@ -61,8 +46,6 @@ pub struct CW14VacGroupIn {
     pub is_l0_group: bool,
     pub _pad: [u8; 3],
 }
-
-/// C-ABI context for `sift_rs_vac_run_compact_part`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CW14VacPartCtx {
@@ -82,7 +65,6 @@ pub struct CW14VacPartCtx {
     pub is_autovac: bool,
     pub _pad: [u8; 2],
 }
-
 /// Mirror of `SiftVacSweepInputs` (`vacuum/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -101,7 +83,6 @@ pub struct CSiftVacSweepInputs {
     pub maintenance_workers: c_int,
     pub nentries: c_int,
 }
-
 /// Mirror of `SiftVacRelocInputs` (`vacuum/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -113,13 +94,10 @@ pub struct CSiftVacRelocInputs {
     pub high_water: u32,
     pub has_l0_count: bool,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftMaintCleanStamp>() == 80);
 const _: () = assert!(core::mem::size_of::<CSiftVacSweepInputs>() == 28);
 const _: () = assert!(core::mem::size_of::<CSiftVacRelocInputs>() == 40);
-
 use crate::f2::storage::compact::runner::vac::run_api::vac_run_op_try;
-
 fn call_run_idx(ctx: *mut c_void, op: c_int, idx: usize) -> Result<CW14VacOp, SiftError> {
     call_run(
         ctx,
@@ -130,17 +108,13 @@ fn call_run_idx(ctx: *mut c_void, op: c_int, idx: usize) -> Result<CW14VacOp, Si
         },
     )
 }
-
 fn call_run(ctx: *mut c_void, op: c_int, mut m: CW14VacOp) -> Result<CW14VacOp, SiftError> {
-    // SAFETY: dispatches directly to Rust `vac_run_op_try`.
     unsafe { vac_run_op_try(ctx, op, &mut m)? };
     Ok(m)
 }
-
 struct PgVcpHost {
     ctx: *mut c_void,
 }
-
 impl VacCompactPartHost for PgVcpHost {
     fn quarantine_bp_for(&mut self, blocks: u64) -> Result<bool, SiftError> {
         Ok(call_run(
@@ -261,11 +235,6 @@ impl VacCompactPartHost for PgVcpHost {
         Ok(())
     }
 }
-
-/// Runs `sift_f2_vac_compact_partition` group loop (`run.c`).
-///
-/// # Safety
-/// `groups` holds `ngroups` entries; output/inout pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_run_compact_part(
     host_ctx: *mut c_void,
@@ -276,7 +245,6 @@ pub(crate) unsafe fn sift_rs_vac_run_compact_part(
     progress_inout: *mut bool,
     step_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pc = pctx.as_ref().ok_or_else(|| invalid_err("null pctx"))?;
         if written_inout.is_null() || progress_inout.is_null() || step_out.is_null() {
@@ -316,19 +284,12 @@ pub(crate) unsafe fn sift_rs_vac_run_compact_part(
         let (mut written, mut progress) = (*written_inout, *progress_inout);
         let mut host = PgVcpHost { ctx: host_ctx };
         let step = run_vac_compact_partition(&mut host, &ctx, &gs, &mut written, &mut progress)?;
-
         *written_inout = written;
         *progress_inout = progress;
         *step_out = step;
-
         Ok(())
     }
 }
-
-/// Runs `sift_f2_vac_fold_high_cd` (`run.c`).
-///
-/// # Safety
-/// Output/inout pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_fold_high_cd(
     host_ctx: *mut c_void,
@@ -339,60 +300,53 @@ pub(crate) unsafe fn sift_rs_vac_fold_high_cd(
     progress_inout: *mut bool,
     step_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    if written_inout.is_null() || progress_inout.is_null() || step_out.is_null() {
-        return Err(invalid_err("null fold_high_cd arg"));
-    }
-    // SAFETY: non-null inout pointers.
-    let (mut written, mut progress) = unsafe { (*written_inout, *progress_inout) };
-    let step = run_fold_high_cd(
-        ngens.max(0) as usize,
-        budget,
-        worker_paced,
-        &mut written,
-        &mut progress,
-        || {
-            Ok(call_run(
-                host_ctx,
-                2,
-                CW14VacOp {
-                    i0: 1,
-                    ..Default::default()
-                },
-            )?
-            .b0)
-        },
-        |i, prog| {
-            let r = call_run(
-                host_ctx,
-                10,
-                CW14VacOp {
-                    i0: i as i32,
-                    b1: *prog,
-                    ..Default::default()
-                },
-            )?;
-            *prog = r.b1;
-            Ok((r.b0, r.u0))
-        },
-        || {
-            let r = call_run(host_ctx, 11, CW14VacOp::default())?;
-            Ok((r.u0, r.b0))
-        },
-        || Ok(call_run(host_ctx, 12, CW14VacOp::default())?.b0),
-    )?;
-    // SAFETY: non-null output pointers.
     unsafe {
+        if written_inout.is_null() || progress_inout.is_null() || step_out.is_null() {
+            return Err(invalid_err("null fold_high_cd arg"));
+        }
+        let (mut written, mut progress) = (*written_inout, *progress_inout);
+        let step = run_fold_high_cd(
+            ngens.max(0) as usize,
+            budget,
+            worker_paced,
+            &mut written,
+            &mut progress,
+            || {
+                Ok(call_run(
+                    host_ctx,
+                    2,
+                    CW14VacOp {
+                        i0: 1,
+                        ..Default::default()
+                    },
+                )?
+                .b0)
+            },
+            |i, prog| {
+                let r = call_run(
+                    host_ctx,
+                    10,
+                    CW14VacOp {
+                        i0: i as i32,
+                        b1: *prog,
+                        ..Default::default()
+                    },
+                )?;
+                *prog = r.b1;
+                Ok((r.b0, r.u0))
+            },
+            || {
+                let r = call_run(host_ctx, 11, CW14VacOp::default())?;
+                Ok((r.u0, r.b0))
+            },
+            || Ok(call_run(host_ctx, 12, CW14VacOp::default())?.b0),
+        )?;
         *written_inout = written;
         *progress_inout = progress;
         *step_out = step;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Runs `hand_off` (`run.c`).
-///
-/// # Safety
-/// `entries` holds `n` entries; `ok_out` writable.
 pub(crate) unsafe fn sift_rs_vac_hand_off(
     host_ctx: *mut c_void,
     entries: *const CSiftPartitionEntry,
@@ -400,60 +354,55 @@ pub(crate) unsafe fn sift_rs_vac_hand_off(
     backpressure: bool,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    if ok_out.is_null() {
-        return Err(invalid_err("null ok_out"));
+    unsafe {
+        if ok_out.is_null() {
+            return Err(invalid_err("null ok_out"));
+        }
+        let es = opt_slice(entries, n.max(0) as usize);
+        let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
+        let ok = run_hand_off(
+            &infos,
+            backpressure,
+            |i, bg| {
+                let r = call_run(
+                    host_ctx,
+                    20,
+                    CW14VacOp {
+                        i0: i as i32,
+                        b0: bg,
+                        ..Default::default()
+                    },
+                )?;
+                Ok((r.i0, r.b0))
+            },
+            |i| Ok(call_run_idx(host_ctx, 21, i)?.i0),
+            |i| Ok(call_run_idx(host_ctx, 22, i)?.b0),
+            |i| Ok(call_run_idx(host_ctx, 23, i)?.b0),
+            |i| Ok(call_run_idx(host_ctx, 24, i)?.b0),
+            |i| {
+                call_run_idx(host_ctx, 25, i)?;
+                Ok(())
+            },
+            || Ok(call_run(host_ctx, 26, CW14VacOp::default())?.b0),
+        )?;
+        *ok_out = ok;
+        Ok(())
     }
-    // SAFETY: `entries` holds `n` entries.
-    let es = unsafe { opt_slice(entries, n.max(0) as usize) };
-    let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
-    let ok = run_hand_off(
-        &infos,
-        backpressure,
-        |i, bg| {
-            let r = call_run(
-                host_ctx,
-                20,
-                CW14VacOp {
-                    i0: i as i32,
-                    b0: bg,
-                    ..Default::default()
-                },
-            )?;
-            Ok((r.i0, r.b0))
-        },
-        |i| Ok(call_run_idx(host_ctx, 21, i)?.i0),
-        |i| Ok(call_run_idx(host_ctx, 22, i)?.b0),
-        |i| Ok(call_run_idx(host_ctx, 23, i)?.b0),
-        |i| Ok(call_run_idx(host_ctx, 24, i)?.b0),
-        |i| {
-            call_run_idx(host_ctx, 25, i)?;
-            Ok(())
-        },
-        || Ok(call_run(host_ctx, 26, CW14VacOp::default())?.b0),
-    )?;
-    // SAFETY: `ok_out` non-null.
-    unsafe { *ok_out = ok };
-    Ok(())
 }
-
 struct PgVacMainHost {
     ctx: *mut c_void,
 }
-
 impl PgVacMainHost {
     fn run(&self, op: c_int, m: CW14VacOp) -> Result<CW14VacOp, SiftError> {
         call_run(self.ctx, op, m)
     }
-
     fn act(&self, op: c_int) -> Result<(), SiftError> {
         self.run(op, CW14VacOp::default())?;
         Ok(())
     }
-
     fn ask(&self, op: c_int) -> Result<bool, SiftError> {
         Ok(self.run(op, CW14VacOp::default())?.b0)
     }
-
     fn flag(&self, op: c_int, b0: bool) -> Result<CW14VacOp, SiftError> {
         self.run(
             op,
@@ -463,11 +412,9 @@ impl PgVacMainHost {
             },
         )
     }
-
     fn at(&self, op: c_int, entry: usize) -> Result<CW14VacOp, SiftError> {
         call_run_idx(self.ctx, op, entry)
     }
-
     fn fill<T>(&self, op: c_int, out: &mut T) -> Result<(), SiftError> {
         self.run(
             op,
@@ -479,7 +426,6 @@ impl PgVacMainHost {
         Ok(())
     }
 }
-
 impl VacRunMainHost for PgVacMainHost {
     fn fast_path_clean(&mut self, changed: bool) -> Result<bool, SiftError> {
         Ok(self.flag(30, changed)?.b0)
@@ -506,7 +452,6 @@ impl VacRunMainHost for PgVacMainHost {
         Ok((r.u0, r.i0, r.b0))
     }
 }
-
 impl VacSweepHost for PgVacMainHost {
     fn sweep_inputs(&mut self) -> Result<SweepInputs, SiftError> {
         let mut c = CSiftVacSweepInputs::default();
@@ -603,7 +548,6 @@ impl VacSweepHost for PgVacMainHost {
         Ok(())
     }
 }
-
 impl VacTailHost for PgVacMainHost {
     fn fsm_reclaim(&mut self) -> Result<u64, SiftError> {
         Ok(self.run(31, CW14VacOp::default())?.u0)
@@ -701,11 +645,6 @@ impl VacTailHost for PgVacMainHost {
         Ok(())
     }
 }
-
-/// Runs the phase state machine of `sift_f2_vacuum_run_step` (`run.c`).
-///
-/// # Safety
-/// Output pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_run_step_body(
     host_ctx: *mut c_void,
@@ -721,7 +660,6 @@ pub(crate) unsafe fn sift_rs_vac_run_step_body(
     }
     let mut host = PgVacMainHost { ctx: host_ctx };
     let (rstep, vdone, vowed) = run_vacuum_step_body(&mut host, mode, changed, budget)?;
-    // SAFETY: output pointers non-null.
     unsafe {
         *step_out = rstep;
         *vac_done_out = vdone;
@@ -729,11 +667,6 @@ pub(crate) unsafe fn sift_rs_vac_run_step_body(
     }
     Ok(())
 }
-
-/// Evaluates `clean_maint_fast_path` and the `clean_maint_record` entry scan (`run.c`).
-///
-/// # Safety
-/// `clean` / `entries` pointers match counts; output pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_clean_and_reloc(
     clean: *const CSiftMaintCleanStamp,
@@ -746,7 +679,6 @@ pub(crate) unsafe fn sift_rs_vac_clean_and_reloc(
     out_b0: *mut bool,
     out_b1: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_b0.is_null() {
             return Err(invalid_err("null out_b0"));

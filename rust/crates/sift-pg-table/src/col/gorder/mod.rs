@@ -1,55 +1,35 @@
-//! C-ABI FFI exports for Format 1 global-order block construction (`gorder/gorder.c`).
-
 pub mod chunks;
 pub mod dec;
 pub mod meta;
 pub mod read;
 pub mod seek;
-pub use sift_pg_col::host::types::StringInfoDataC;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::varint::put_varint;
-use sift_pg_base::guard::opt_slice;
-
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf};
-use sift_codec::CcPolicy;
-
 use crate::col::dict::SiftCDictC;
 use crate::col::dict_order::sift_cdict_str;
 use crate::col::dict_ser::{pack_u32_bits, perm_bits};
-use crate::col::gorder::chunks::OrdEnt;
-use crate::col::gorder::chunks::SIFT_CGORD_POS_MAX_GAP;
-use crate::col::gorder::chunks::compact_smaller;
-use crate::col::gorder::chunks::cpoint_tid_code;
-use crate::col::gorder::chunks::encode_plain_chunk;
-use crate::col::gorder::chunks::pad8;
-use crate::col::gorder::chunks::pos_smaller;
-use crate::col::gorder::chunks::seek_upgrade;
-use crate::col::gorder::meta::SIFT_CGORD_L_COMPACT;
-use crate::col::gorder::meta::SIFT_CGORD_L_WHOLE;
-use crate::col::gorder::meta::sift_cgord_ends;
-use crate::col::gorder::meta::sift_cgord_rows;
-use crate::col::gorder::read::SIFT_CGORD_DIRENT;
-use crate::col::gorder::read::SIFT_CGORD_HDR;
-use crate::col::gorder::read::SIFT_CGORD_MAGIC;
-use crate::col::gorder::read::SIFT_CGORD_ROWS_FINE;
-use crate::col::gorder::read::SIFT_CGORD_STR_BLK;
-use crate::col::gorder::read::SIFT_CGORD_VERSION;
-use crate::col::gorder::read::SIFT_CGORD_VERSION_COMPACT;
-use crate::col::gorder::read::SIFT_CGORD_VERSION_GROUP;
-use crate::col::gorder::read::SIFT_CGORD_VERSION_GROUPQ;
-use crate::col::gorder::read::SIFT_CGORD_VERSION_TEXT;
-use crate::col::gorder::read::SIFT_CGORD_VERSION_TEXTPERM;
-use crate::col::gorder::seek::SiftCGOrdGrpC;
-use crate::col::gorder::seek::encode_grp_pack_vec;
+use crate::col::gorder::chunks::{
+    OrdEnt, SIFT_CGORD_POS_MAX_GAP, compact_smaller, cpoint_tid_code, encode_plain_chunk, pad8,
+    pos_smaller, seek_upgrade,
+};
+use crate::col::gorder::meta::{
+    SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, sift_cgord_ends, sift_cgord_rows,
+};
+use crate::col::gorder::read::{
+    SIFT_CGORD_DIRENT, SIFT_CGORD_HDR, SIFT_CGORD_MAGIC, SIFT_CGORD_ROWS_FINE, SIFT_CGORD_STR_BLK,
+    SIFT_CGORD_VERSION, SIFT_CGORD_VERSION_COMPACT, SIFT_CGORD_VERSION_GROUP,
+    SIFT_CGORD_VERSION_GROUPQ, SIFT_CGORD_VERSION_TEXT, SIFT_CGORD_VERSION_TEXTPERM,
+};
+use crate::col::gorder::seek::{SiftCGOrdGrpC, encode_grp_pack_vec};
 use crate::host_helpers::{host_limit, si_append};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::varint::put_varint;
+use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf};
+use sift_codec::CcPolicy;
 use sift_pg_base::abi::consts::SIFT_GQ_Q;
-use sift_pg_base::c::sift_host_buffile_create_temp;
-use sift_pg_base::c::sift_host_buffile_write;
-
+use sift_pg_base::c::{sift_host_buffile_create_temp, sift_host_buffile_write};
+use sift_pg_base::guard::opt_slice;
+pub use sift_pg_col::host::types::StringInfoDataC;
 pub const SIFT_ESET_BLOCK: usize = 512;
-
 /// C-ABI mirror of `SiftEnt` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -57,11 +37,8 @@ pub struct SiftEntC {
     pub key: i64,
     pub code: u64,
 }
-
-/// Callback reading up to `m` sorted entries from `SiftEntSrc` (`sift_esrc_read`).
 pub type SiftEntSrcReadFn =
     unsafe extern "C" fn(src: *mut c_void, out: *mut SiftEntC, m: u32) -> u32;
-
 /// C-ABI mirror of `SiftBlob` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -73,7 +50,6 @@ pub struct SiftBlobC {
     pub flen: u64,
     pub tail: StringInfoDataC,
 }
-
 /// C-ABI mirror of `SiftCGOrdPlain` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -84,7 +60,6 @@ pub struct SiftCGOrdPlainC {
     pub ntid: *const u64,
     pub nnull: u32,
 }
-
 fn group_runs(ent: &[OrdEnt], from: usize, n: usize, nulls: bool) -> Vec<SiftCGOrdGrpC> {
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -109,12 +84,9 @@ fn group_runs(ent: &[OrdEnt], from: usize, n: usize, nulls: bool) -> Vec<SiftCGO
     }
     out
 }
-
 fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let nvals = plain.nvals as usize;
-        let nnull = plain.nnull as usize;
+        let (nvals, nnull) = (plain.nvals as usize, plain.nnull as usize);
         let mut pe = Vec::with_capacity(nvals + nnull);
         for i in 0..nvals {
             pe.push(OrdEnt {
@@ -147,7 +119,6 @@ fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
         pv
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_block(
     mut ent: Option<Vec<OrdEnt>>,
@@ -167,7 +138,6 @@ unsafe fn build_block(
     layout: c_int,
     plain: *const SiftCGOrdPlainC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return;
@@ -205,7 +175,6 @@ unsafe fn build_block(
             ev[..nvals as usize].sort_unstable();
             ev[nvals as usize..].sort_unstable();
         }
-
         let mut gs: Vec<SiftCGOrdGrpC> = Vec::new();
         let mut gtab: Vec<u8> = Vec::new();
         let mut pv: Option<Vec<i64>> = None;
@@ -253,7 +222,6 @@ unsafe fn build_block(
                 pv = Some(entry_positions(&*plain, ev));
             }
         }
-
         let pol = CcPolicy::default();
         let out_ref = &mut *out;
         let mem_limit = out_ref.mem;
@@ -265,7 +233,6 @@ unsafe fn build_block(
         let mut av = vec![0i64; crows as usize];
         let mut es = vec![SiftEntC::default(); crows as usize];
         let mut cb = Vec::new();
-
         for c in 0..nchunks {
             let at = u64::from(c) * u64::from(crows);
             let m = u64::from(crows).min(n - at) as usize;
@@ -344,7 +311,6 @@ unsafe fn build_block(
                 }
             }
         }
-
         if grouped && anycompact {
             hdr[1] = SIFT_CGORD_VERSION_GROUPQ;
         }
@@ -353,7 +319,6 @@ unsafe fn build_block(
             hdr[6] = head;
             hdr[7] = vtotal;
         }
-
         let mut head_bytes =
             Vec::with_capacity((SIFT_CGORD_HDR + u64::from(nchunks) * SIFT_CGORD_DIRENT) as usize);
         for &w in &hdr {
@@ -368,7 +333,6 @@ unsafe fn build_block(
             head_bytes.extend_from_slice(&d.alen.to_le_bytes());
             head_bytes.extend_from_slice(&d.pad.to_le_bytes());
         }
-
         let head_si = (&raw mut out_ref.head).cast::<c_void>();
         let tail_si = (&raw mut out_ref.tail).cast::<c_void>();
         let _ = si_append(head_si, &head_bytes);
@@ -385,7 +349,6 @@ unsafe fn build_block(
             let _ = si_append(head_si, &sink_mem);
             head_si
         };
-
         let total_so_far = (out_ref.head.len as u64) + out_ref.flen + (out_ref.tail.len as u64);
         let rem = (total_so_far % 8) as usize;
         if rem != 0 {
@@ -412,7 +375,6 @@ unsafe fn build_block(
         }
     }
 }
-
 unsafe fn ends_collect(
     src: *mut c_void,
     read_fn: SiftEntSrcReadFn,
@@ -421,75 +383,68 @@ unsafe fn ends_collect(
     head: &mut u32,
     vtotal: &mut u32,
 ) -> Vec<OrdEnt> {
-    let k = sift_cgord_ends() as usize;
-    let nv = *nvals as usize;
-    let l0 = nv - k - 1;
-    let nn = (*nnull as usize).min(k);
-    let mut first = vec![SiftEntC::default(); k + 1];
-    let mut last = vec![SiftEntC::default(); k + 1];
-    let mut nulls = vec![SiftEntC::default(); nn.max(1)];
-    let mut blk = vec![SiftEntC::default(); SIFT_ESET_BLOCK];
-
-    let mut at = 0usize;
-    while at < nv {
-        let m = SIFT_ESET_BLOCK.min(nv - at);
-        // SAFETY: reads `m` entries from caller's `SiftEntSrc`.
-        let _ = unsafe { read_fn(src, blk.as_mut_ptr(), m as u32) };
-        for i in 0..m {
-            if at + i <= k {
-                first[at + i] = blk[i];
+    unsafe {
+        let k = sift_cgord_ends() as usize;
+        let nv = *nvals as usize;
+        let l0 = nv - k - 1;
+        let nn = (*nnull as usize).min(k);
+        let mut first = vec![SiftEntC::default(); k + 1];
+        let mut last = vec![SiftEntC::default(); k + 1];
+        let mut nulls = vec![SiftEntC::default(); nn.max(1)];
+        let mut blk = vec![SiftEntC::default(); SIFT_ESET_BLOCK];
+        let mut at = 0usize;
+        while at < nv {
+            let m = SIFT_ESET_BLOCK.min(nv - at);
+            let _ = read_fn(src, blk.as_mut_ptr(), m as u32);
+            for i in 0..m {
+                if at + i <= k {
+                    first[at + i] = blk[i];
+                }
+                if at + i >= l0 {
+                    last[at + i - l0] = blk[i];
+                }
             }
-            if at + i >= l0 {
-                last[at + i - l0] = blk[i];
-            }
+            at += m;
         }
-        at += m;
+        if nn > 0 {
+            let _ = read_fn(src, nulls.as_mut_ptr(), nn as u32);
+        }
+        let (mut h, mut s) = (k, nv - k);
+        while h > 0 && first[h - 1].key == first[h].key {
+            h -= 1;
+        }
+        while s < nv && last[s - 1 - l0].key == last[s - l0].key {
+            s += 1;
+        }
+        let mut ent = Vec::with_capacity(h + (nv - s) + nn);
+        for item in &first[..h] {
+            ent.push(OrdEnt {
+                group: 0,
+                key: item.key,
+                code: item.code,
+            });
+        }
+        for i in s..nv {
+            ent.push(OrdEnt {
+                group: 0,
+                key: last[i - l0].key,
+                code: last[i - l0].code,
+            });
+        }
+        for item in &nulls[..nn] {
+            ent.push(OrdEnt {
+                group: 0,
+                key: 0,
+                code: item.code,
+            });
+        }
+        *vtotal = nv as u32;
+        *head = h as u32;
+        *nvals = (h + (nv - s)) as u32;
+        *nnull = nn as u32;
+        ent
     }
-    if nn > 0 {
-        // SAFETY: reads `nn` null entries.
-        let _ = unsafe { read_fn(src, nulls.as_mut_ptr(), nn as u32) };
-    }
-    let mut h = k;
-    let mut s = nv - k;
-    while h > 0 && first[h - 1].key == first[h].key {
-        h -= 1;
-    }
-    while s < nv && last[s - 1 - l0].key == last[s - l0].key {
-        s += 1;
-    }
-    let mut ent = Vec::with_capacity(h + (nv - s) + nn);
-    for item in &first[..h] {
-        ent.push(OrdEnt {
-            group: 0,
-            key: item.key,
-            code: item.code,
-        });
-    }
-    for i in s..nv {
-        ent.push(OrdEnt {
-            group: 0,
-            key: last[i - l0].key,
-            code: last[i - l0].code,
-        });
-    }
-    for item in &nulls[..nn] {
-        ent.push(OrdEnt {
-            group: 0,
-            key: 0,
-            code: item.code,
-        });
-    }
-    *vtotal = nv as u32;
-    *head = h as u32;
-    *nvals = (h + (nv - s)) as u32;
-    *nnull = nn as u32;
-    ent
 }
-
-/// Rust backing for `sift_cgord_build` (`src/col/f1/gorder/gorder.h`).
-///
-/// # Safety
-/// `src`, `read_fn`, and `out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_cgord_build(
     src: *mut c_void,
@@ -501,25 +456,29 @@ pub unsafe extern "C" fn sift_rs_cgord_build(
     layout: c_int,
     out: *mut SiftBlobC,
 ) {
-    let mut head = 0u32;
-    let mut vtotal = 0u32;
-    let ent = if ends && nvals > 2 * sift_cgord_ends() {
-        // SAFETY: `src` and `read_fn` are valid.
-        Some(unsafe { ends_collect(src, read_fn, &mut nvals, &mut nnull, &mut head, &mut vtotal) })
-    } else {
-        None
-    };
-    let eff_layout = if dense
-        && vtotal == 0
-        && nvals > 8 * sift_cgord_ends()
-        && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
-    {
-        layout
-    } else {
-        SIFT_CGORD_L_WHOLE
-    };
-    // SAFETY: caller upholds preconditions.
     unsafe {
+        let (mut head, mut vtotal) = (0u32, 0u32);
+        let ent = if ends && nvals > 2 * sift_cgord_ends() {
+            Some(ends_collect(
+                src,
+                read_fn,
+                &mut nvals,
+                &mut nnull,
+                &mut head,
+                &mut vtotal,
+            ))
+        } else {
+            None
+        };
+        let eff_layout = if dense
+            && vtotal == 0
+            && nvals > 8 * sift_cgord_ends()
+            && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
+        {
+            layout
+        } else {
+            SIFT_CGORD_L_WHOLE
+        };
         build_block(
             ent,
             src,
@@ -540,9 +499,6 @@ pub unsafe extern "C" fn sift_rs_cgord_build(
         );
     }
 }
-
-/// # Safety
-/// All input slices must match their documented lengths; `out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cgord_build_grouped(
     key: *const i64,
@@ -562,7 +518,6 @@ pub unsafe extern "C" fn sift_cgord_build_grouped(
     plain: *const SiftCGOrdPlainC,
     out: *mut SiftBlobC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ent = Vec::with_capacity((nvals + nnull) as usize);
         for i in 0..(n as usize) {
@@ -591,7 +546,6 @@ pub unsafe extern "C" fn sift_cgord_build_grouped(
         } else {
             SIFT_CGORD_L_WHOLE
         };
-
         build_block(
             Some(ent),
             ptr::null_mut(),
@@ -612,11 +566,6 @@ pub unsafe extern "C" fn sift_cgord_build_grouped(
         );
     }
 }
-
-/// Rust backing for `sift_cgord_build_text` (`src/col/f1/gorder/gorder.h`).
-///
-/// # Safety
-/// `src`, `read_fn`, `d`, `order` (`d.n` entries), and `out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_cgord_build_text(
     src: *mut c_void,
@@ -630,7 +579,6 @@ pub unsafe extern "C" fn sift_rs_cgord_build_text(
     perm: bool,
     out: *mut SiftBlobC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || order.is_null() || out.is_null() {
             return;
@@ -681,7 +629,6 @@ pub unsafe extern "C" fn sift_rs_cgord_build_text(
             strs.extend_from_slice(&body);
         }
         pad8(&mut strs);
-
         build_block(
             None,
             src,

@@ -1,5 +1,3 @@
-//! `agg/plan/bridge` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod ast;
 #[cfg(feature = "host-pg")]

@@ -1,21 +1,8 @@
-//! Rust orchestration for BM25 facets: eval chunk, wbuf scan, F2 chunk run,
-//! `FctSeg` segment/dict/posting handles, spool handoff, and TidBridge helpers.
-
-use crate::index_access::guarded_call;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::SiftTermInfo;
 use crate::bm25::sift_facet_recheck_verify;
 use crate::dict_read_api::{sift_dict_iter, sift_dict_iter_next};
 use crate::dispatch::live::pg_dir_segs;
-use crate::dispatch::seg::seg_read_header;
-use crate::dispatch::seg::seg_sr_release;
+use crate::dispatch::seg::{seg_read_header, seg_sr_release};
 use crate::eval::sift_state_close;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftWbufDoc};
 use crate::eval_api::{
@@ -26,6 +13,7 @@ use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_mcxt_switch, pg_pfree,
     pg_spool_budget, pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write,
 };
+use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aHybridBatch;
 use crate::index_access::host::facet::bm25a_facet_stat_inc;
@@ -40,12 +28,17 @@ use crate::seg_abi::{
 use crate::seg_api::{sift_seg_docs, sift_seg_open};
 use crate::seg_live_api::sift_seg_page_live;
 use crate::segment::sift_seg_close;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::{SIFT_TBR_COMPACT, SiftTidBridge};
 use sift_pg_core::sys::root::tidbridge::{
     sift_tidbridge_add_page_mask, sift_tidbridge_bytes, sift_tidbridge_create,
 };
 use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_finalize, sift_tidbridge_probe_vec};
-
 #[repr(C)]
 struct FctSeg {
     seg: *mut CSiftSegment,
@@ -55,9 +48,7 @@ struct FctSeg {
     info: SiftTermInfo,
     dc: CSiftDocChunk,
 }
-
 unsafe extern "C" fn fct_next_range(arg: *mut c_void, lo: *mut u32, hi: *mut u32) -> bool {
-    // SAFETY: `arg` points to a local `u32` cursor.
     unsafe {
         let f = &mut *arg.cast::<u32>();
         if *f == u32::MAX {
@@ -69,28 +60,23 @@ unsafe extern "C" fn fct_next_range(arg: *mut c_void, lo: *mut u32, hi: *mut u32
         true
     }
 }
-
 unsafe extern "C" fn fct_recheck_verify_tramp(
     arg: *mut c_void,
     tid: *mut CItemPointerData,
     want_doc: bool,
     doc: *mut *mut c_void,
 ) -> bool {
-    // SAFETY: delegates to `sift_facet_recheck_verify`.
     unsafe { sift_facet_recheck_verify(arg, tid.cast(), want_doc, doc) }
 }
-
 #[inline]
 fn fct_op9(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
     let mut a = Bm25aCall::new(()).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `bm25a_leaf_facet(9, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
     let st = unsafe { bm25a_leaf_facet(9, &mut a, &mut eb) };
     check_st(st, &eb);
     a
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_eval_chunk_rs(
     heap: *mut HostRel,
@@ -103,7 +89,6 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
     total_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs chunk evaluation inside `SIFT_HOST_TRY` with zero live `Drop` locals.
     unsafe {
         guarded_status(err, || {
             let old = pg_mcxt_switch(collectcx);
@@ -130,14 +115,12 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_wbuf_scan_rs(
     fst: *mut c_void,
     cb: unsafe extern "C" fn(*mut c_void, u32, u16, *const u8, c_int) -> SiftStatus,
     ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: iterates wbuf segments in `fst->dir` inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_status(err, || {
             let st = &*fst.cast::<CSiftIndexState>();
@@ -175,7 +158,6 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_f2_chunk_run_rs(
     heap: *mut HostRel,
@@ -199,7 +181,6 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
     ntids_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: orchestrates F2 facet chunk inside `SIFT_HOST_TRY` with zero `Drop` locals.
     unsafe {
         guarded_status(err, || {
             let ist = sift_state_open(index, chunkcx);
@@ -252,7 +233,6 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_state_bind_rs(
     index: *mut HostRel,
@@ -264,7 +244,6 @@ pub(crate) unsafe fn facet_state_bind_rs(
     plan_out: &mut *mut c_void,
     snap_out: &mut *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    // SAFETY: binds query plan and predicate-locks `heap` inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let ist = sift_state_open(index, mcxt);
@@ -276,14 +255,12 @@ pub(crate) unsafe fn facet_state_bind_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_state_open_rs(
     findex: *mut c_void,
     mcxt: *mut sift_abi::HostMemCtx,
     st_out: &mut *mut c_void,
     nsegs_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: opens index state inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let ist = sift_state_open(findex.cast(), mcxt);
@@ -294,14 +271,12 @@ pub(crate) unsafe fn facet_state_open_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_dict_terms_rs(
     findex: *mut c_void,
     fst: *mut c_void,
     cap: u64,
     terms_out: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: sums `nterms` across immutable segment headers inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let st = &*fst.cast::<CSiftIndexState>();
@@ -325,7 +300,6 @@ pub(crate) unsafe fn facet_dict_terms_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_fseg_open_all_rs(
     findex: *mut c_void,
@@ -336,7 +310,6 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
     cap: c_int,
     nseg_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: allocates `FctSeg` array in `chunkcx` and opens immutable segments.
     unsafe {
         guarded_call(|| {
             let st = &*fst.cast::<CSiftIndexState>();
@@ -373,9 +346,7 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_fseg_close_all_rs(fsegs: *mut c_void, nseg: c_int) {
-    // SAFETY: closes each opened `CSiftSegment`.
     unsafe {
         let fs = fsegs.cast::<FctSeg>();
         for i in 0..(nseg.max(0) as usize) {
@@ -383,14 +354,12 @@ pub(crate) unsafe fn facet_fseg_close_all_rs(fsegs: *mut c_void, nseg: c_int) {
         }
     }
 }
-
 pub(crate) unsafe fn facet_fseg_probe_sb_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
     sb: u32,
     rc_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: probes segment doc chunk for `sb` inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
@@ -406,14 +375,12 @@ pub(crate) unsafe fn facet_fseg_probe_sb_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_fseg_page_live_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
     page: c_int,
     live_out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads page live bitmap inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
@@ -421,21 +388,17 @@ pub(crate) unsafe fn facet_fseg_page_live_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_fseg_probe_end_rs(fsegs: *mut c_void, seg_idx: c_int) {
-    // SAFETY: releases segment stream reader pins.
     unsafe {
         let fs = &*fsegs.cast::<FctSeg>().add(seg_idx as usize);
         seg_sr_release(&raw mut (*fs.seg).sr);
     }
 }
-
 pub(crate) unsafe fn facet_fseg_dict_begin_rs(
     fsegs: *mut c_void,
     nseg: c_int,
     chunkcx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: opens dictionary iterators for all segments inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let fs = fsegs.cast::<FctSeg>();
@@ -446,7 +409,6 @@ pub(crate) unsafe fn facet_fseg_dict_begin_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_fseg_dict_next_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
@@ -454,7 +416,6 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
     len_out: &mut c_int,
     more_out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: advances segment dict iterator inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
@@ -471,7 +432,6 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_fseg_term_info_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
@@ -479,7 +439,6 @@ pub(crate) unsafe fn facet_fseg_term_info_rs(
     keys_out: &mut *const u64,
     df_out: &mut u32,
 ) {
-    // SAFETY: reads cached `SiftTermInfo` from `FctSeg`.
     unsafe {
         let fs = &*fsegs.cast::<FctSeg>().add(seg_idx as usize);
         *is_inline_out = (fs.info.flags & SIFT_TERM_INLINE) != 0;
@@ -487,14 +446,12 @@ pub(crate) unsafe fn facet_fseg_term_info_rs(
         *df_out = fs.info.df;
     }
 }
-
 pub(crate) unsafe fn facet_fseg_post_open_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
     tmpcx: *mut sift_abi::HostMemCtx,
     cur_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: opens posting cursor for current dict term inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
@@ -503,20 +460,17 @@ pub(crate) unsafe fn facet_fseg_post_open_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_fseg_post_close_rs(
     fsegs: *mut c_void,
     seg_idx: c_int,
     tmpcx: *mut sift_abi::HostMemCtx,
 ) {
-    // SAFETY: releases segment reader and resets scratch context.
     unsafe {
         let fs = &*fsegs.cast::<FctSeg>().add(seg_idx as usize);
         seg_sr_release(&raw mut (*fs.seg).sr);
         pg_mcxt_reset(tmpcx);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_reduce_spool_op_rs(
     op: c_int,
@@ -530,7 +484,6 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
     out_count: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: dispatches reduce handoff spool ops directly via `pg_spool_*`.
     unsafe {
         if op == 6 {
             return pg_spool_budget(kb as usize, state_slot, err);
@@ -581,14 +534,12 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn facet_f2_tidbridge_add_rs(
     br: *mut c_void,
     blk: u32,
     offmask: *const u64,
     bytes_out: &mut usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: updates `SiftTidBridge` page mask directly in Rust inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let b = br.cast::<SiftTidBridge>();
@@ -599,7 +550,6 @@ pub(crate) unsafe fn facet_f2_tidbridge_add_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_f2_tidbridge_probe_rs(
     br: *mut c_void,
     tid: *const u64,
@@ -607,7 +557,6 @@ pub(crate) unsafe fn facet_f2_tidbridge_probe_rs(
     n: c_int,
     probed_out: *mut u64,
 ) -> c_int {
-    // SAFETY: probes `SiftTidBridge` directly in Rust.
     unsafe {
         sift_tidbridge_probe_vec(
             br.cast::<SiftTidBridge>(),

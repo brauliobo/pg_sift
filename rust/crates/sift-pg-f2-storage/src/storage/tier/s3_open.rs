@@ -1,21 +1,10 @@
-//! S3 async transfer ops, backend open, and close split from `tier_s3.rs`.
-
-use crate::f2::storage::tier::s3_api::sift_r3_s3_ops;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
-use sift_f2_tier::s3::{parse_list_v2_xml, retryable_http_status};
-use sift_f2_tier::sigv4::uri_encode;
-use sift_f2_tier::wire::key_ok;
-
 use crate::c::sift_host_interrupt_pending;
+use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP};
+use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_URI, SIFT_TIER_OK, SiftTierErrC, map_tier_status,
     write_tier_err,
 };
-
-use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::tier::io::{
     CTierBackend, CTierListing, CTierOpen, CTierRangeGet, sift_tier_list_close,
 };
@@ -25,10 +14,14 @@ use crate::f2::storage::tier::s3::{
     parse_endpoint, reload_credentials, s3_get_impl, s3_prepare, s3_request,
     validate_range_response,
 };
+use crate::f2::storage::tier::s3_api::sift_r3_s3_ops;
 use crate::f2::storage::tier::upload::cstr_str;
-
-use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
+use sift_f2_tier::s3::{parse_list_v2_xml, retryable_http_status};
+use sift_f2_tier::sigv4::uri_encode;
+use sift_f2_tier::wire::key_ok;
 struct S3AsyncReq {
     curl_req: CCurlReq,
     _prep: PreparedReq,
@@ -39,15 +32,10 @@ struct S3AsyncReq {
     len: u64,
     dst: *mut c_void,
 }
-
+use crate::f2::storage::tier::curl_policy::{sift_curl_close, sift_curl_open};
 use crate::f2::storage::tier::remote_api::{
     sift_curl_multi_cancel, sift_curl_multi_pop, sift_curl_multi_step, sift_curl_multi_submit,
 };
-
-use crate::f2::storage::tier::curl_policy::{sift_curl_close, sift_curl_open};
-
-/// # Safety
-/// Caller upholds the pointer contract of `s3_ops.list`.
 pub(crate) unsafe fn sift_rs_s3_list(
     be: *mut CTierBackend,
     prefix: *const c_char,
@@ -55,7 +43,6 @@ pub(crate) unsafe fn sift_rs_s3_list(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (b, pg) = (&mut *be.cast::<CS3Be>(), &mut *page);
         let pref_s = cstr_str(prefix);
@@ -108,10 +95,8 @@ pub(crate) unsafe fn sift_rs_s3_list(
                     if let Some(next_tok) = parsed.next_cursor {
                         let bytes = next_tok.as_bytes();
                         let dst = pg_alloc_cur(bytes.len() + 1, false)?;
-
                         sift_pg_base::guard::write_slice(dst, bytes.as_ref());
                         dst.add(bytes.len()).write(0);
-
                         pg.cursor = dst.cast();
                     }
                     for rel_k in &parsed.keys {
@@ -143,10 +128,6 @@ pub(crate) unsafe fn sift_rs_s3_list(
         Ok(())
     }
 }
-
-///
-/// # Safety
-/// Pointers must satisfy `SiftTierBackendOps.async_submit`.
 pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
     be: *mut CTierBackend,
     owner: *mut c_void,
@@ -155,7 +136,6 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
     out: *mut *mut c_void,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (b, g) = {
             out.write(ptr::null_mut());
@@ -201,18 +181,11 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
             return rc;
         }
         let mut inflight: c_int = 0;
-
         let _ = sift_curl_multi_step(b.curl, owner, 0, &mut inflight, err);
         out.write(raw.cast());
-
         SIFT_TIER_OK
     }
 }
-
-/// Async step for S3 multi handle.
-///
-/// # Safety
-/// Pointers must satisfy `SiftTierBackendOps.async_step`.
 pub(crate) unsafe extern "C" fn sift_r3_s3_async_step(
     be: *mut CTierBackend,
     owner: *mut c_void,
@@ -220,26 +193,21 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_step(
     inflight: *mut c_int,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: `be` points to a `CS3Be`.
-    let b = unsafe { &*be.cast::<CS3Be>() };
-    // SAFETY: forwards to non-throwing `sift_curl_multi_step`.
-    unsafe { sift_curl_multi_step(b.curl, owner, wait_ms, inflight, err) }
+    unsafe {
+        let b = &*be.cast::<CS3Be>();
+        sift_curl_multi_step(b.curl, owner, wait_ms, inflight, err)
+    }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `s3_ops.async_pop`.
 pub(crate) unsafe fn sift_rs_s3_async_pop(
     be: *mut CTierBackend,
     owner: *mut c_void,
     done: *mut CTierAsyncDone,
     popped_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = &mut *be.cast::<CS3Be>();
         let mut creq: *mut CCurlReq = ptr::null_mut();
-        let mut ud = ptr::null_mut();
-        let mut st_tier = SIFT_TIER_OK;
+        let (mut ud, mut st_tier) = (ptr::null_mut(), SIFT_TIER_OK);
         let mut terr = SiftTierErrC::default();
         if !sift_curl_multi_pop(
             b.curl,
@@ -268,24 +236,16 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
             terr = SiftTierErrC::default();
             st_tier = s3_get_impl(b, &req.key, req.off, req.len, req.dst, &mut terr)?;
         }
-
         done.write(CTierAsyncDone {
             ud: req.user_ud,
             status: st_tier,
             err: terr,
         });
         popped_out.write(true);
-
         Ok(())
     }
 }
-
-/// Cancels an in-flight S3 async request.
-///
-/// # Safety
-/// `be` and optional `req` must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_s3_async_cancel(be: *mut CTierBackend, req: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if req.is_null() {
             return;
@@ -297,27 +257,14 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_cancel(be: *mut CTierBackend, r
         sift_curl_multi_cancel(b.curl, r.xfer);
     }
 }
-
-/// Closes an S3 backend and zeroes secrets.
-///
-/// # Safety
-/// `be` was allocated by `sift_tier_s3_open`.
 pub(crate) unsafe extern "C" fn sift_r3_s3_close(be: *mut CTierBackend) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut b = Box::from_raw(be.cast::<CS3Be>());
         sift_curl_close(b.curl);
-        // Zero sensitive strings before drop.
-
         b.secret.as_bytes_mut().fill(0);
         b.token.as_bytes_mut().fill(0);
     }
 }
-
-/// Opens an `s3://` or `r2://` storage backend.
-///
-/// # Safety
-/// `o`, `bucket`, `prefix`, and `err` must be valid.
 pub(crate) unsafe fn sift_tier_s3_open(
     o: *const CTierOpen,
     r2: bool,
@@ -325,7 +272,6 @@ pub(crate) unsafe fn sift_tier_s3_open(
     prefix: *const c_char,
     err: *mut SiftTierErrC,
 ) -> *mut CTierBackend {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let open = &*o;
         let bucket_s = cstr_str(bucket).to_owned();

@@ -1,16 +1,8 @@
-//! C-ABI FFI exports for `GROUP BY ... LIMIT K` lock-set pruning
-//! (`src/agg/gen/gen.h`), replacing `src/agg/group/lock.c` and backed by
-//! `sift_agg_group::lock_k::LockSet`.
-
-use core::ptr;
-use core::slice;
-
-use sift_agg_group::{LOCK_SET_MAX, LockSet};
-use sift_vec::VEC_LEN;
-
 pub use crate::abi::vec::{CSiftAggSlot64, CSiftPackSpec, CSiftSaltedHT as CSiftSaltedHt};
 use crate::shared::exec_abi_vec::CSiftVec;
-
+use core::{ptr, slice};
+use sift_agg_group::{LOCK_SET_MAX, LockSet};
+use sift_vec::VEC_LEN;
 /// C-ABI mirror of `SiftLockSet` in `src/agg/gen/gen.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -20,7 +12,6 @@ pub struct CSiftLockSet {
     pub n: u8,
     pub v: [i64; LOCK_SET_MAX],
 }
-
 #[inline]
 fn unpack_key0(ps: &CSiftPackSpec, key: [u64; 2]) -> Option<i64> {
     if ((key[1] >> 32) & 1) != 0 {
@@ -38,7 +29,6 @@ fn unpack_key0(ps: &CSiftPackSpec, key: [u64; 2]) -> Option<i64> {
     }
     Some(u as i64)
 }
-
 #[inline]
 fn slot_key0(
     ht: &CSiftSaltedHt,
@@ -54,7 +44,6 @@ fn slot_key0(
         if wide_ref.is_null() {
             return None;
         }
-        // SAFETY: `SiftWideKey` is `{ uint32 len; uint8 bytes[]; }`, so `bytes` starts at offset 4.
         let val = unsafe { ptr::read_unaligned(wide_ref.add(4).cast::<i64>()) };
         return Some(val);
     }
@@ -67,11 +56,6 @@ fn slot_key0(
         None
     }
 }
-
-/// Builds a `SiftLockSet` from the occupied first keys of `ht` (`sift_lock_set_build`).
-///
-/// # Safety
-/// `ls` and `ht` must be valid pointers; `ps` must be valid when `packed` is true.
 pub unsafe extern "C" fn sift_lock_set_build(
     ls: *mut CSiftLockSet,
     ht: *const CSiftSaltedHt,
@@ -79,16 +63,13 @@ pub unsafe extern "C" fn sift_lock_set_build(
     ps: *const CSiftPackSpec,
     int_key0: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ls.is_null() || ht.is_null() {
             return;
         }
         let (dst, table, pack_ref) = (&mut *ls, &*ht, ps.as_ref());
-
         let mut lock_set = LockSet::new();
-        let mut keys = Vec::new();
-        let mut ok = int_key0;
+        let (mut keys, mut ok) = (Vec::new(), int_key0);
         if ok && !table.ctrl.is_null() && !table.slots.is_null() {
             let cap = table.capacity as usize;
             let (ctrl, slots) = (
@@ -113,7 +94,6 @@ pub unsafe extern "C" fn sift_lock_set_build(
         } else {
             lock_set.build_from_values(&[]);
         }
-
         dst.built = lock_set.is_built();
         dst.usable = lock_set.is_usable();
         let vals = lock_set.values();
@@ -121,11 +101,6 @@ pub unsafe extern "C" fn sift_lock_set_build(
         dst.v[..vals.len()].copy_from_slice(vals);
     }
 }
-
-/// Filters active rows in `mask` whose `k0` value belongs to `ls` (`sift_lock_set_rows`).
-///
-/// # Safety
-/// `ls`, `k0`, `mask`, and `out` must be valid pointers covering `n_raw` rows.
 pub unsafe extern "C" fn sift_lock_set_rows(
     ls: *const CSiftLockSet,
     k0: *const CSiftVec,
@@ -133,7 +108,6 @@ pub unsafe extern "C" fn sift_lock_set_rows(
     n_raw: u16,
     out: *mut u64,
 ) -> u16 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ls.is_null() || k0.is_null() || mask.is_null() || out.is_null() || n_raw == 0 {
             return 0;
@@ -151,7 +125,6 @@ pub unsafe extern "C" fn sift_lock_set_rows(
         } else {
             None
         };
-
         let set_vals = &set.v[..usize::from(set.n).min(LOCK_SET_MAX)];
         let mut kept = 0u16;
         for w in 0..nw {
@@ -174,11 +147,6 @@ pub unsafe extern "C" fn sift_lock_set_rows(
         kept
     }
 }
-
-/// Compacts `(sel[k], slots[k])` to the front for all non-null slots (`sift_lock_compact`).
-///
-/// # Safety
-/// `sel` and `slots` must be valid writable buffers of length `n`.
 pub unsafe extern "C" fn sift_lock_compact(
     sel: *mut u16,
     slots: *mut *mut CSiftAggSlot64,
@@ -188,8 +156,6 @@ pub unsafe extern "C" fn sift_lock_compact(
         return 0;
     }
     let len = usize::from(n);
-    // SAFETY: caller guarantees `sel` has `len` writable elements.
-    // SAFETY: caller guarantees `slots` has `len` writable elements.
     let (sel_slice, slot_slice) = unsafe {
         (
             slice::from_raw_parts_mut(sel, len),

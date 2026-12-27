@@ -1,21 +1,12 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan order tournament).
-
 use core::mem::size_of;
-use core::ops::Deref;
-use core::ops::DerefMut;
+use core::ops::{Deref, DerefMut};
 use core::ptr;
 use sift_abi::HostBufFile;
 use sift_host::SiftError;
-use sift_pg_base::c::sift_host_buffile_close;
-use sift_pg_base::c::sift_host_buffile_create_temp;
-use sift_pg_base::c::sift_host_buffile_write;
-use sift_planner::tourn_sched::SiftTopNSchedTok;
-use sift_planner::tourn_sched::SiftTopNWinRow;
-use sift_planner::tourn_sched::SiftTournSpec;
-use sift_planner::tourn_sched::TournamentCore;
-
-/// Rust backing state for opaque `SiftTournament`, pairing pure `TournamentCore`
-/// with the optional PostgreSQL `HostBufFile` tie-spill handle.
+use sift_pg_base::c::{
+    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write,
+};
+use sift_planner::tourn_sched::{SiftTopNSchedTok, SiftTopNWinRow, SiftTournSpec, TournamentCore};
 #[derive(Debug)]
 pub struct SiftRsTournament {
     pub core: TournamentCore,
@@ -23,7 +14,6 @@ pub struct SiftRsTournament {
     pub tie_spilled: u64,
     pub result_at: u64,
 }
-
 impl Deref for SiftRsTournament {
     type Target = TournamentCore;
     #[inline]
@@ -31,24 +21,20 @@ impl Deref for SiftRsTournament {
         &self.core
     }
 }
-
 impl DerefMut for SiftRsTournament {
     #[inline]
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.core
     }
 }
-
 impl Drop for SiftRsTournament {
     fn drop(&mut self) {
         if !self.tie_spill.is_null() {
-            // SAFETY: `self.tie_spill` was created via `sift_host_buffile_create_temp`.
             unsafe { sift_host_buffile_close(self.tie_spill) };
             self.tie_spill = ptr::null_mut();
         }
     }
 }
-
 impl SiftRsTournament {
     pub fn new(spec: SiftTournSpec, k: u64, max_tie_rows: u64) -> Self {
         Self {
@@ -58,7 +44,6 @@ impl SiftRsTournament {
             result_at: 0,
         }
     }
-
     pub fn sched_add(&mut self, tok: SiftTopNSchedTok) -> Result<(), SiftError> {
         if self.core.sched_add(tok) {
             Ok(())
@@ -68,9 +53,7 @@ impl SiftRsTournament {
             })
         }
     }
-
     pub fn spill_tie_row(&mut self, row: SiftTopNWinRow) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if self.tie_spill.is_null() {
                 let mut eb = sift_abi::SiftErrBuf::zeroed();
@@ -94,16 +77,13 @@ impl SiftRsTournament {
             Ok(())
         }
     }
-
     pub fn reset_tie_spill(&mut self) {
         self.tie_spilled = 0;
         if !self.tie_spill.is_null() {
-            // SAFETY: `self.tie_spill` is a valid `HostBufFile`.
             unsafe { sift_host_buffile_close(self.tie_spill) };
             self.tie_spill = ptr::null_mut();
         }
     }
-
     pub fn offer(&mut self, row: SiftTopNWinRow) -> Result<(bool, Option<u64>), SiftError> {
         let (acc, pub_th, eff) = self.core.offer(row);
         match eff {

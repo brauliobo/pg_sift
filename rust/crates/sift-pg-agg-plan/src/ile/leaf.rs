@@ -1,7 +1,6 @@
 use super::native;
 use core::ffi::c_void;
 use sift_host::SiftError;
-
 #[inline]
 pub(super) fn pull_vars(node: u64) -> Result<u64, SiftError> {
     native::vars(node as *mut _)

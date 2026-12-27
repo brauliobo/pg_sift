@@ -1,46 +1,29 @@
-//! C-ABI FFI cutover for:
-//! - `src/col/f2/store/prefetch.c` (`col/f2/store/scan_int.h`)
-//! - `src/col/f2/store/ops_proj.c` (`core/store/ops.h`)
-//! - `src/col/f2/store/ops_gpu.c` (`core/store/ops.h`)
-//! - `src/col/f2/store/ops_zone.c` (`core/store/ops.h`)
-
+use crate::common::{err_failed, err_status};
+use crate::consts::{OFF_GRANS_AIO_BATCHES, OFF_GRANS_AIO_BLOCKS, SIFT_PF_WINDOW_GRANULES};
+use crate::leaf::pg::{
+    rd_off, sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
+    sift_f2as_pg_store_pf_granule_wanted, sift_f2as_pg_store_pf_remote_emit,
+    sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info,
+    sift_f2as_pg_zone_bind_quals_tramp, sift_f2as_pg_zone_compile_quals_tramp, wr_off,
+};
+use crate::scan::unit_zones::sift_agg_scan_zones;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-pub use sift_pg_agg_exec::shared::f2::prefetch::CSiftGpuOps;
-
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::PrefetchSpans;
-
-use crate::common::{err_failed, err_status};
-use crate::leaf::pg::rd_off;
-use crate::leaf::pg::sift_f2as_pg_prefetch_cols;
-use crate::leaf::pg::sift_f2as_pg_proj_sort_offered;
-use crate::leaf::pg::sift_f2as_pg_store_pf_granule_wanted;
-use crate::leaf::pg::sift_f2as_pg_store_pf_remote_emit;
-use crate::leaf::pg::sift_f2as_pg_store_pf_remote_op;
-use crate::leaf::pg::sift_f2as_pg_store_pf_sel_info;
-use crate::leaf::pg::sift_f2as_pg_zone_bind_quals_tramp;
-use crate::leaf::pg::sift_f2as_pg_zone_compile_quals_tramp;
-use crate::leaf::pg::wr_off;
-use crate::scan::unit_zones::sift_agg_scan_zones;
+pub use sift_pg_agg_exec::shared::f2::prefetch::CSiftGpuOps;
 use sift_pg_col::f2::gpu_plan_ops::{
     sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate,
     sift_gpu_f2_part, sift_gpu_f2_tab_key, sift_gpu_f2_unload,
 };
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc};
-
-use crate::consts::{OFF_GRANS_AIO_BATCHES, OFF_GRANS_AIO_BLOCKS, SIFT_PF_WINDOW_GRANULES};
 const SIFT_TIER_PF_WINDOW_GRANULES: usize = 32;
-
 use sift_pg_f2_storage::consts::SIFT_POINT_MAX_VALUES;
-
-// Verified byte offsets in `SiftStorePart`, `SiftPartRead`, `SiftStoreScan`, `SiftStoreScanOpts`, `SiftPart`, `SiftStoreQuals`.
 const OFF_SP_S: usize = 0;
 const OFF_SP_PIN: usize = 48;
 const OFF_SP_REMOTE_PF: usize = 88;
 const OFF_SP_R: usize = 104;
-
 const OFF_PR_ORDER: usize = 3616;
 const OFF_PR_HAS_CANDS: usize = 472;
 const OFF_PR_SPANS_ITEMS: usize = 16; // SiftF2Spans.items at offset 0 of spans (offset 16 of SiftPartRead)
@@ -56,23 +39,18 @@ const OFF_PR_PF_CHECK_CUR: usize = 337;
 const OFF_PR_PHYS_WANT: usize = 352;
 const OFF_PR_PHYS_PRED_WANT: usize = 360;
 const OFF_PR_ALL_PHYS_WANT: usize = 368;
-
 const OFF_SS_O: usize = 0;
 const OFF_SS_REPLAYING: usize = 4464;
-
 const OFF_SO_REL: usize = 0;
 const OFF_SO_NPREDS: usize = 40;
 const OFF_SO_TIDS_UNNEEDED: usize = 160;
 const OFF_SO_PINWIN: usize = 168;
 const OFF_SO_GRANS: usize = 240;
-
 const OFF_PART_HDR_FLAGS: usize = 12;
 use sift_pg_f2_storage::storage::abi::consts::OFF_PART_REMOTE;
-
 const OFF_SQ_KEYS: usize = 0;
 const OFF_SQ_NKEYS: usize = 8;
 const OFF_SQ_POSSIBLE: usize = 28;
-
 /// C-ABI mirror of `SiftZoneOps` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -129,7 +107,6 @@ pub struct F2ZoneOps {
         *mut sift_abi::HostSnap,
     ),
 }
-
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::abi::{
     par::CSiftParPartHdr,
@@ -138,13 +115,9 @@ use sift_pg_agg_exec::abi::{
     win_topn::CSiftStoreParOps,
 };
 use sift_pg_agg_exec::group::abi::CSiftAggGroup;
-
 #[repr(transparent)]
 struct F2ParallelOps(CSiftStoreParOps);
-
-// SAFETY: source_plan is an immutable function address, like the other callbacks.
 unsafe impl Sync for F2ParallelOps {}
-
 unsafe extern "C" fn zone_quals_keys(
     q: *const c_void,
     keys: *mut *mut c_void,
@@ -159,14 +132,10 @@ unsafe extern "C" fn zone_quals_keys(
         true
     }
 }
-
 use sift_pg_f2_storage::storage::root::scan::par::sift_f2_plan_window;
-
 unsafe extern "C" fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut c_void {
-    // SAFETY: direct Rust call to `sift_gpu_f2_plan`.
     unsafe { sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_plan(q, mcxt).cast() }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn sift_gpu_f2_load(
     p: *mut c_void,
@@ -177,7 +146,6 @@ unsafe extern "C" fn sift_gpu_f2_load(
     g1: *mut u32,
     why: *mut *const core::ffi::c_char,
 ) -> bool {
-    // SAFETY: direct Rust call to `sift_gpu_f2_load`.
     unsafe {
         sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_load(
             p.cast(),
@@ -190,12 +158,10 @@ unsafe extern "C" fn sift_gpu_f2_load(
         )
     }
 }
-
 use crate::leaf::trampolines::{
     sift_agg_scan_morsel_begin, sift_agg_scan_morsel_set_cdview, sift_agg_scan_morsel_stream,
     sift_agg_scan_plan, sift_agg_scan_plan_stream, sift_agg_scan_run_arms, sift_agg_scan_table,
 };
-
 unsafe extern "C" {
     fn sift_agg_scan_run_ext(
         spec: *const c_void,
@@ -249,8 +215,6 @@ unsafe extern "C" {
         out: *mut c_void,
     );
 }
-
-/// Exported `SiftGpuOps` vtable (`ops_gpu.c`).
 #[unsafe(no_mangle)]
 pub static sift_f2_gpu_ops: CSiftGpuOps = CSiftGpuOps {
     plan: sift_gpu_f2_plan,
@@ -264,8 +228,6 @@ pub static sift_f2_gpu_ops: CSiftGpuOps = CSiftGpuOps {
     locate: sift_gpu_f2_locate,
     covers: sift_gpu_f2_covers,
 };
-
-/// Exported `SiftZoneOps` vtable (`ops_zone.c`).
 #[unsafe(no_mangle)]
 pub static sift_f2_zone_ops: F2ZoneOps = F2ZoneOps {
     table_text: true,
@@ -280,8 +242,6 @@ pub static sift_f2_zone_ops: F2ZoneOps = F2ZoneOps {
     scan_run: sift_agg_scan_run_ext,
     scan_arms: sift_agg_scan_run_arms,
 };
-
-/// Exported `SiftStoreParOps` vtable (`ops_zone.c`).
 #[unsafe(no_mangle)]
 static sift_f2_par_ops: F2ParallelOps = F2ParallelOps(CSiftStoreParOps {
     begin: Some(sift_agg_scan_begin),
@@ -297,11 +257,6 @@ static sift_f2_par_ops: F2ParallelOps = F2ParallelOps(CSiftStoreParOps {
     morsel_begin_stream: Some(sift_agg_scan_morsel_stream),
     morsel_set_cdview: Some(sift_agg_scan_morsel_set_cdview),
 });
-
-/// Pure-Rust check if granule `g` was already offered during prefetch (`sift_store_prefetch_was_offered`).
-///
-/// # Safety
-/// `r` and `answered` must be valid pointers.
 pub unsafe fn sift_store_prefetch_was_offered(r: *mut c_void, g: u32, answered: *mut bool) -> bool {
     if r.is_null() || answered.is_null() {
         return false;
@@ -323,7 +278,6 @@ pub unsafe fn sift_store_prefetch_was_offered(r: *mut c_void, g: u32, answered: 
         false
     }
 }
-
 unsafe fn emit_prefetch_spans(
     p: *mut c_void,
     spans: *const [u32; 2],
@@ -335,8 +289,7 @@ unsafe fn emit_prefetch_spans(
         let o: *const c_void = rd_off(s, OFF_SS_O);
         let r: *mut c_void = rd_off(p, OFF_SP_R);
         let pin: *const CSiftF2PartPin = rd_off(p, OFF_SP_PIN);
-        let part = (*pin).part;
-        let dir = (*pin).gdir;
+        let (part, dir) = ((*pin).part, (*pin).gdir);
         let flags: u32 = rd_off(part, OFF_PART_HDR_FLAGS);
         let has_cands: bool = rd_off(r, OFF_PR_HAS_CANDS);
         let pinwin: *const c_void = rd_off(o, OFF_SO_PINWIN);
@@ -356,8 +309,7 @@ unsafe fn emit_prefetch_spans(
                 }
             } else {
                 let pf_win: u32 = rd_off(r, OFF_PR_PF_WIN);
-                let mut dense = false;
-                let mut selective = false;
+                let (mut dense, mut selective) = (false, false);
                 sift_f2as_pg_store_pf_sel_info(p, &mut dense, &mut selective);
                 if pf_win == 0 || dense {
                     let npreds: c_int = rd_off(o, OFF_SO_NPREDS);
@@ -395,11 +347,6 @@ unsafe fn emit_prefetch_spans(
         let _ = core::mem::size_of::<CSiftPartDesc>();
     }
 }
-
-/// Rust worker behind `sift_store_prefetch_window`.
-///
-/// # Safety
-/// `p` must be null or a valid `SiftStorePart`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_window(
     p: *mut c_void,
     cur_g: u32,
@@ -478,11 +425,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_window(
     })();
     err_status(err)
 }
-
-/// Rust worker behind `sift_store_prefetch_morsel`.
-///
-/// # Safety
-/// `p` must be null or a valid `SiftStorePart`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_morsel(
     p: *mut c_void,
     g_lo: u32,
@@ -512,8 +454,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_morsel(
         wr_off(r, OFF_PR_PF_NCHECKED, 0u8);
         wr_off(r, OFF_PR_PF_CHECK_CUR, 0u8);
         let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();
-        let mut taken = 0usize;
-        let mut g = g_lo;
+        let (mut taken, mut g) = (0usize, g_lo);
         while g < g_hi && taken < win {
             let want = sift_f2as_pg_store_pf_granule_wanted(p, g, err);
             return_on_error!(err);
@@ -527,11 +468,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_morsel(
     })();
     err_status(err)
 }
-
-/// Rust worker behind `sift_store_prefetch_advance`.
-///
-/// # Safety
-/// `p` must be null or a valid `SiftStorePart`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_advance(
     p: *mut c_void,
     cur_g: u32,
@@ -547,11 +483,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_advance(
     }
     err_status(err)
 }
-
-/// Rust worker behind `sift_store_prefetch_close`.
-///
-/// # Safety
-/// `p` must be null or a valid `SiftStorePart`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_close(
     p: *mut c_void,
     err: *mut SiftErrBuf,
@@ -563,11 +494,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_close(
     }
     err_status(err)
 }
-
-/// Direct export of `sift_agg_proj_sort_offered` (`src/col/f2/store/ops_proj.c`).
-///
-/// # Safety
-/// `rel` must be a valid `RelOptInfo *`.
 pub unsafe fn sift_agg_proj_sort_offered(rel: *const c_void) -> bool {
     if rel.is_null() {
         return false;

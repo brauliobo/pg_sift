@@ -1,5 +1,3 @@
-//! Format 2 analytical scan execution, batching, fill, frontiers, ordered cursors, and zones.
-
 pub mod am_exec;
 pub mod batch;
 pub mod bridge;

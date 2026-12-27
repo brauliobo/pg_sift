@@ -1,8 +1,5 @@
-//! Inline self-FFI cast adapters for `derived_host_ops`.
-
-use crate::preagg::derived_run::*;
-
 pub(super) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::preagg::derived_run::*;
 #[inline]
 pub(super) unsafe fn sift_derived_identity(
     base: *const c_void,

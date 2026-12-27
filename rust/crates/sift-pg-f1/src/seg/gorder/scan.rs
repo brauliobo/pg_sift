@@ -1,29 +1,16 @@
-//! Format 1 segment global-order seeks, counts, TID extraction, and `before` bounds
-//! (`src/col/f1/seg/gorder.c` part 2).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::abi::bm::sift_r3_mcxt_current;
 use crate::common::align8;
+use crate::leaf::segment_callbacks::sift_r3_call_tid_cb;
 use crate::seg::core::seg_read_impl;
-use crate::seg::gorder::core::GOrdProbeGuard;
-use crate::seg::gorder::core::compact_load;
-use crate::seg::gorder::core::compact_probe;
-use crate::seg::gorder::core::cseg_gorder_range_impl;
-use crate::seg::gorder::core::gord_decoded;
-use crate::seg::gorder::core::gord_fill_impl;
-use crate::seg::gorder::core::gord_leaf;
-use crate::seg::gorder::core::seg_gord_probe_ok_impl;
-use crate::seg::gorder::exports::sift_rs_cseg_gorder_strrank;
-use crate::seg::gorder::exports::sift_rs_seg_gord_plain_addrs;
-use crate::seg::gorder::exports::sift_rs_seg_gord_seek_before;
-use crate::seg::gorder::exports::sift_rs_seg_gord_seek_seek;
-use crate::seg::gorder::sub::seg_gord_dir_read_impl;
-use crate::seg::gorder::sub::seg_gord_dirent_impl;
+use crate::seg::gorder::core::{
+    GOrdProbeGuard, compact_load, compact_probe, cseg_gorder_range_impl, gord_decoded,
+    gord_fill_impl, gord_leaf, seg_gord_probe_ok_impl,
+};
+use crate::seg::gorder::exports::{
+    sift_rs_cseg_gorder_strrank, sift_rs_seg_gord_plain_addrs, sift_rs_seg_gord_seek_before,
+    sift_rs_seg_gord_seek_seek,
+};
+use crate::seg::gorder::sub::{seg_gord_dir_read_impl, seg_gord_dirent_impl};
 use crate::seg::{
     GOrdLeafC, SIFT_CGORD_COMPACT, SIFT_CGORD_DIRENT, SIFT_CGORD_POS, SIFT_CGORD_SEEK,
     SIFT_COL_PAD, SiftCGOrdBufC, SiftColSegmentC, cgord_chunk_rows, seg_corrupt,
@@ -31,12 +18,12 @@ use crate::seg::{
 use crate::table::col::gorder::dec::sift_cgord_decode_keys;
 use crate::table::col::gquant::sift_gq_kmax;
 use crate::table::host_helpers::host_alloc;
-
-use crate::leaf::segment_callbacks::sift_r3_call_tid_cb;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
 #[inline]
 fn seg_gord_dir_first(g: &GOrdLeafC, c: u32) -> i64 {
-    // SAFETY: `g.ents` has `chunks` 24-byte `SiftCGOrdDir` entries with `first: i64` at offset 0.
     unsafe {
         ptr::read_unaligned(
             g.ents
@@ -45,14 +32,12 @@ fn seg_gord_dir_first(g: &GOrdLeafC, c: u32) -> i64 {
         )
     }
 }
-
 unsafe fn gord_chunk_memo(
     seg: *mut SiftColSegmentC,
     col: c_int,
     c: u32,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = gord_leaf(seg, col)?;
         let at = c * (*g).hdr.crows;
@@ -62,7 +47,6 @@ unsafe fn gord_chunk_memo(
         Ok(memo.cm)
     }
 }
-
 unsafe fn gord_keys(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
@@ -70,7 +54,6 @@ unsafe fn gord_keys(
     c: u32,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gr = &*g;
         let at = c * gr.hdr.crows;
@@ -80,7 +63,6 @@ unsafe fn gord_keys(
             let klen8 = align8(d.klen as usize);
             let mut raw = vec![0u8; klen8 + SIFT_COL_PAD];
             seg_read_impl(seg, gr.at + u64::from(d.off), klen8, raw.as_mut_ptr())?;
-
             sift_cgord_decode_keys(
                 (*seg).mcxt,
                 raw.as_ptr(),
@@ -89,7 +71,6 @@ unsafe fn gord_keys(
                 m,
                 memo.key.as_mut_ptr(),
             );
-
             gord_decoded(m);
             memo.at = at;
             memo.rows = m;
@@ -103,10 +84,8 @@ unsafe fn gord_keys(
         Ok(memo.cm)
     }
 }
-
 fn compact_bounds(buf: &SiftCGOrdBufC, from: u32, to: u32, key: i64, after: bool) -> (u32, u32) {
-    let mut lo = from;
-    let mut hi = to;
+    let (mut lo, mut hi) = (from, to);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         let kmax = if mid == 0 {
@@ -133,7 +112,6 @@ fn compact_bounds(buf: &SiftCGOrdBufC, from: u32, to: u32, key: i64, after: bool
     }
     (i0, lo)
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn compact_seek(
     seg: *mut SiftColSegmentC,
@@ -146,7 +124,6 @@ unsafe fn compact_seek(
     after: bool,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gr = &*g;
         let at = c * gr.hdr.crows;
@@ -158,8 +135,7 @@ unsafe fn compact_seek(
         let pr = GOrdProbeGuard::open(seg, g, col)?;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let mut j = mid;
-            let mut k = 0i64;
+            let (mut j, mut k) = (mid, 0i64);
             while j < hi && !compact_probe(&pr, memo, j, &mut k)? {
                 j += 1;
             }
@@ -173,7 +149,6 @@ unsafe fn compact_seek(
         Ok((at + lo).max(from).min(to))
     }
 }
-
 pub(crate) unsafe fn seg_gord_seek_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -183,7 +158,6 @@ pub(crate) unsafe fn seg_gord_seek_impl(
     after: bool,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = gord_leaf(seg, col)?;
         if g.is_null() {
@@ -218,7 +192,6 @@ pub(crate) unsafe fn seg_gord_seek_impl(
         }
         if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
             let mut out_pos = 0u32;
-
             sift_rs_seg_gord_seek_seek(
                 seg,
                 g,
@@ -245,7 +218,6 @@ pub(crate) unsafe fn seg_gord_seek_impl(
         Ok(to)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn gorder_span(
     seg: *mut SiftColSegmentC,
@@ -258,15 +230,13 @@ unsafe fn gorder_span(
     b: &mut u32,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = gord_leaf(seg, col)?;
         if group {
             if g.is_null() || (*g).hdr.gcol < 0 || is_str || (*g).hdr.vtotal != 0 {
                 return Ok(false);
             }
-            let mut ns = 0u32;
-            let mut ne = 0u32;
+            let (mut ns, mut ne) = (0u32, 0u32);
             cseg_gorder_range_impl(seg, col, lo, a, b, &mut ns, &mut ne)?;
             return Ok(ns == ne);
         }
@@ -289,7 +259,6 @@ unsafe fn gorder_span(
         Ok(true)
     }
 }
-
 pub(crate) unsafe fn seg_gord_addrs_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -299,7 +268,6 @@ pub(crate) unsafe fn seg_gord_addrs_impl(
     t: *mut u64,
     n: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a >= b {
             return Ok(());
@@ -311,7 +279,6 @@ pub(crate) unsafe fn seg_gord_addrs_impl(
             let from = a.max(c * crows);
             let to = b.min((c + 1) * crows);
             let mut plain_ok = false;
-
             sift_rs_seg_gord_plain_addrs(
                 seg,
                 g,
@@ -335,7 +302,6 @@ pub(crate) unsafe fn seg_gord_addrs_impl(
         Ok(())
     }
 }
-
 unsafe fn gord_chunk_keys(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
@@ -343,7 +309,6 @@ unsafe fn gord_chunk_keys(
     c: u32,
     memo: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = seg_gord_dirent_impl(seg, g, col, c)?;
         let at = c * (*g).hdr.crows;
@@ -357,11 +322,7 @@ unsafe fn gord_chunk_keys(
         Ok(())
     }
 }
-
 /* ---------- FFI entrypoints ---------- */
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_seg_gord_seek(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -372,17 +333,12 @@ pub unsafe fn sift_rs_seg_gord_seek(
     memo: *mut SiftCGOrdBufC,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_seek_impl`.
-    let p = unsafe { seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut *memo)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = p };
-    Ok(())
+    unsafe {
+        let p = seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut *memo)?;
+        *out = p;
+        Ok(())
+    }
 }
-
-/// FFI entrypoint for `sift_cseg_gorder_seek`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_gorder_seek(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -393,7 +349,6 @@ pub unsafe fn sift_rs_cseg_gorder_seek(
     keep: *mut SiftCGOrdBufC,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = if !keep.is_null() {
             seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut *keep)?
@@ -406,11 +361,6 @@ pub unsafe fn sift_rs_cseg_gorder_seek(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_gorder_strkeys`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_gorder_strkeys(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -425,7 +375,6 @@ pub unsafe fn sift_rs_cseg_gorder_strkeys(
     khi: *mut i64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = gord_leaf(seg, col)?;
         if g.is_null() || (*g).hdr.strbytes == 0 || (*g).hdr.collid != collid {
@@ -448,19 +397,12 @@ pub unsafe fn sift_rs_cseg_gorder_strkeys(
             })?;
             i64::from(r) - 1
         };
-
         *klo = rlo;
         *khi = rhi;
         *out = true;
-
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_gorder_count`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_gorder_count(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -470,20 +412,15 @@ pub unsafe fn sift_rs_cseg_gorder_count(
     hi: i64,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
         memo.at = u32::MAX;
-        let mut a = 0u32;
-        let mut b = 0u32;
+        let (mut a, mut b) = (0u32, 0u32);
         let ok = gorder_span(seg, col, is_str, group, lo, hi, &mut a, &mut b, &mut memo)?;
         *out = if ok { b - a } else { u32::MAX };
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_seg_gord_addrs(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -493,14 +430,8 @@ pub unsafe fn sift_rs_seg_gord_addrs(
     t: *mut u64,
     n: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_addrs_impl`.
     unsafe { seg_gord_addrs_impl(seg, col, a, b, &mut *memo, t, n) }
 }
-
-/// FFI entrypoint for `sift_cseg_gorder_tids`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_gorder_tids(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -512,12 +443,10 @@ pub unsafe fn sift_rs_cseg_gorder_tids(
     ntids: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
         memo.at = u32::MAX;
-        let mut a = 0u32;
-        let mut b = 0u32;
+        let (mut a, mut b) = (0u32, 0u32);
         if !gorder_span(seg, col, is_str, false, lo, hi, &mut a, &mut b, &mut memo)?
             || b - a > limit
         {
@@ -532,19 +461,12 @@ pub unsafe fn sift_rs_cseg_gorder_tids(
         if n > 1 {
             core::slice::from_raw_parts_mut(t, n as usize).sort_unstable();
         }
-
         *tids = t;
         *ntids = n;
         *out = true;
-
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_gorder_tids_keys`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_gorder_tids_keys(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -555,7 +477,6 @@ pub unsafe fn sift_rs_cseg_gorder_tids_keys(
     ntids: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
         memo.at = u32::MAX;
@@ -572,7 +493,6 @@ pub unsafe fn sift_rs_cseg_gorder_tids_keys(
             let start = acc.len();
             acc.resize(start + ((b - a) as usize), 0);
             let mut n = 0u32;
-
             seg_gord_addrs_impl(seg, col, a, b, &mut memo, acc[start..].as_mut_ptr(), &mut n)?;
             acc.truncate(start + (n as usize));
         }
@@ -583,11 +503,6 @@ pub unsafe fn sift_rs_cseg_gorder_tids_keys(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_gorder_each`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_gorder_each(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -600,12 +515,10 @@ pub unsafe fn sift_rs_cseg_gorder_each(
     arg: *mut c_void,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
         memo.at = u32::MAX;
-        let mut a = 0u32;
-        let mut b = 0u32;
+        let (mut a, mut b) = (0u32, 0u32);
         if !gorder_span(seg, col, is_str, group, lo, hi, &mut a, &mut b, &mut memo)?
             || b - a > limit
         {
@@ -628,11 +541,6 @@ pub unsafe fn sift_rs_cseg_gorder_each(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_gorder_before`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_gorder_before(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -645,7 +553,6 @@ pub unsafe fn sift_rs_cseg_gorder_before(
     memo: *mut SiftCGOrdBufC,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = gord_leaf(seg, col)?;
         if g.is_null()
@@ -658,10 +565,8 @@ pub unsafe fn sift_rs_cseg_gorder_before(
             *out = false;
             return Ok(());
         }
-
         *clo = 0;
         *chi = 0;
-
         if vs >= ve {
             *out = true;
             return Ok(());
@@ -700,7 +605,6 @@ pub unsafe fn sift_rs_cseg_gorder_before(
                 *clo = ve - vs;
                 *chi = ve - vs;
                 *out = true;
-
                 return Ok(());
             }
             cs
@@ -718,8 +622,7 @@ pub unsafe fn sift_rs_cseg_gorder_before(
             gord_chunk_keys(seg, g, col, cs, mr)?;
             let m = mr.rows.min(gr.hdr.values - base);
             if !mr.compact {
-                let mut l = 0u32;
-                let mut h = m;
+                let (mut l, mut h) = (0u32, m);
                 while l < h {
                     let mid = l + (h - l) / 2;
                     let km = mr.key[mid as usize];
@@ -738,7 +641,6 @@ pub unsafe fn sift_rs_cseg_gorder_before(
                 (base + i1, base + i0)
             }
         };
-
         if !desc {
             *clo = pc.max(vs).min(ve) - vs;
             *chi = pp.max(vs).min(ve) - vs;
@@ -747,7 +649,6 @@ pub unsafe fn sift_rs_cseg_gorder_before(
             *chi = ve - pp.max(vs).min(ve);
         }
         *out = true;
-
         Ok(())
     }
 }

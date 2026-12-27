@@ -1,36 +1,13 @@
-//! Rust driver for `maint_merge_next`, `sift_col_merge_switch`, and `maint_scope_merge_step`,
-//! split from `merge_driver.rs` to stay cleanly under the 1,000 LOC module limit.
-
-use crate::pg::mcxt::host_mcxt_delete;
-use core::ffi::c_int;
-use core::mem::MaybeUninit;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mcxt_switch;
 use crate::maint::merge::dispatch as merge;
-use crate::maint::merge::driver::MERGE_GOAL_REWRITE;
-use crate::maint::merge::driver::ROLL_PIECES;
-use crate::maint::merge::driver::SIFT_DIR_WIDE_MAX;
-use crate::maint::merge::driver::SIFT_STEP_DONE;
-use crate::maint::merge::driver::SIFT_STEP_IDLE;
-use crate::maint::merge::driver::dir_free;
-use crate::maint::merge::driver::dir_read;
-use crate::maint::merge::driver::merge_switch_impl;
-use crate::maint::merge::driver::par_bytes;
-use crate::maint::merge::driver::pass_limit;
-use crate::maint::merge::driver::pick_merge_impl;
-use crate::maint::merge::driver::pick_rewrite_impl;
-use crate::maint::merge::driver::read_env;
-use crate::maint::merge::driver::scope_merge_step_impl;
-use crate::maint::merge::exec::merge_segments_simple;
-use crate::maint::merge::exec::roll_write_rs_cb;
+use crate::maint::merge::driver::{
+    MERGE_GOAL_REWRITE, ROLL_PIECES, SIFT_DIR_WIDE_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, dir_free,
+    dir_read, merge_switch_impl, par_bytes, pass_limit, pick_merge_impl, pick_rewrite_impl,
+    read_env, scope_merge_step_impl,
+};
+use crate::maint::merge::exec::{merge_segments_simple, roll_write_rs_cb};
 use crate::maint::merge::orch::sift_rs_maint_roll_merge;
 use crate::maint::ops::sift_rs_col_adopt_partitions;
 use crate::maint::orch::{sift_rs_maint_merge_filter_snap, sift_rs_maint_merge_par_plan};
@@ -40,12 +17,15 @@ use crate::maint::{
     maint_after_build, maint_force_bounded, maint_merge_workers, maint_part_kb, maint_pass_bytes,
     maint_redecided,
 };
+use crate::pg::mcxt::host_mcxt_delete;
+use core::ffi::c_int;
+use core::mem::MaybeUninit;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_core::sys::root::range::SiftBound;
-
-/// Rust driver for `sift_col_merge_switch`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_merge_switch_idx(
     index: *mut HostRel,
@@ -61,11 +41,6 @@ pub unsafe fn sift_rs_col_merge_switch_idx(
 ) -> Result<(), sift_host::SiftError> {
     merge_switch_impl(index, in_segs, n, out_segs, nout, start, pf, pn, lo0, known)
 }
-
-/// Rust driver for `maint_merge_next`.
-///
-/// # Safety
-/// `index`, `out_res` must be valid.
 pub unsafe fn sift_rs_maint_merge_next(
     index: *mut HostRel,
     force: bool,
@@ -144,7 +119,6 @@ pub unsafe fn sift_rs_maint_merge_next(
                     skip_busy = true;
                 } else {
                     maint_redecided.store(true, Ordering::Relaxed);
-
                     merge::redecide(index, false)?;
                 }
             }
@@ -313,11 +287,6 @@ pub unsafe fn sift_rs_maint_merge_next(
         }
     }
 }
-
-/// Rust driver for `maint_scope_merge_step`.
-///
-/// # Safety
-/// `index`, `out_prog`, `eb` must be valid.
 pub unsafe fn sift_rs_maint_scope_merge_step(
     index: *mut HostRel,
     force: bool,

@@ -1,11 +1,3 @@
-//! `src/col/f1/scan/scan.c` live Rust implementation.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::abi::ws::{
     SiftColSelC, SiftColUnitC, cseg_zone_try, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
 };
@@ -38,12 +30,14 @@ use crate::scan::{
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
 const AHEAD_GAP: u64 = 192 * 1024;
 const AHEAD_CLUSTER: u64 = 512 * 1024;
 use crate::consts::SIFT_COLZ_OVERFLOW;
-
 /// C-ABI mirror of `SiftF2Bound`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,33 +49,25 @@ pub struct SiftF2BoundC {
     pub worst_null: bool,
     pub value: i64,
 }
-
 use crate::leaf::scan_visibility::{invariant_fail_try, vis_reset_pages};
-
 #[inline]
 pub(crate) unsafe fn src_field<T: Copy>(
     src: *const crate::abi::src::SiftColSourceC,
     off: usize,
 ) -> T {
-    // SAFETY: Caller guarantees `src` is valid.
     unsafe { ptr::read((src as *const u8).add(off) as *const T) }
 }
-
 #[inline]
 pub(crate) unsafe fn src_field_mut<T>(
     src: *mut crate::abi::src::SiftColSourceC,
     off: usize,
 ) -> *mut T {
-    // SAFETY: Caller guarantees `src` is valid.
     unsafe { (src as *mut u8).add(off) as *mut T }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_nsb(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> u32 {
-    // SAFETY: `seg` is valid.
     unsafe { (*seg).nsb }
 }
-
 pub(crate) unsafe fn scan_add_mem_status(
     src: *mut crate::abi::src::SiftColSourceC,
     b: *mut SiftColBatchC,
@@ -90,7 +76,6 @@ pub(crate) unsafe fn scan_add_mem_status(
     roots: bool,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `src` and `b` are valid.
     unsafe {
         let nmem = *src_field_mut::<c_int>(src, CS_OFF_NMEM);
         let capmem = *src_field_mut::<c_int>(src, CS_OFF_CAPMEM);
@@ -125,7 +110,6 @@ pub(crate) unsafe fn scan_add_mem_status(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn scan_add_mem_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     b: *mut SiftColBatchC,
@@ -134,13 +118,10 @@ pub(crate) unsafe fn scan_add_mem_impl(
     roots: bool,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: Delegates to `scan_add_mem_status`.
     unsafe { scan_add_mem_status(src, b, lane, xstamp, roots, &mut eb) }
         .map_err(|st| err_from_buf(st, &eb))
 }
-
 unsafe fn same_pred(a: *const SiftColPredC, b: *const SiftColPredC) -> bool {
-    // SAFETY: `a` and `b` are valid predicates.
     unsafe {
         if (*a).col != (*b).col || (*a).op != (*b).op || (*a).nvals != (*b).nvals {
             return false;
@@ -161,9 +142,7 @@ unsafe fn same_pred(a: *const SiftColPredC, b: *const SiftColPredC) -> bool {
         true
     }
 }
-
 unsafe fn test_drop(e: *mut ColTestC, err: *mut SiftErrBuf) {
-    // SAFETY: `e` is a valid cache slot.
     unsafe {
         if (*e).seg.is_null() {
             return;
@@ -180,14 +159,12 @@ unsafe fn test_drop(e: *mut ColTestC, err: *mut SiftErrBuf) {
         }
     }
 }
-
 unsafe fn test_copy(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *const sift_pg_col::host::types::SiftColSegmentC,
     p: *const SiftColPredC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut ColTestC, SiftStatus> {
-    // SAFETY: `src`, `seg`, `p` are valid.
     unsafe {
         let ring = src_field_mut::<u32>(src, CS_OFF_TEST_RING);
         let slot = (*ring as usize) % COL_TEST_CACHE;
@@ -226,7 +203,6 @@ unsafe fn test_copy(
         Ok(e)
     }
 }
-
 pub(crate) unsafe fn seg_test_status(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -235,7 +211,6 @@ pub(crate) unsafe fn seg_test_status(
     t: *mut SiftCTestC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `src`, `seg`, `def`, `p`, `t` are valid.
     unsafe {
         if (*p).nvals < 1 {
             let mut d = ptr::null_mut();
@@ -269,7 +244,6 @@ pub(crate) unsafe fn seg_test_status(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn seg_test_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -278,12 +252,9 @@ pub(crate) unsafe fn seg_test_impl(
     t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: Delegates to `seg_test_status`.
     unsafe { seg_test_status(src, seg, def, p, t, &mut eb) }.map_err(|st| err_from_buf(st, &eb))
 }
-
 unsafe fn next_ahead_unit(c: *const ColCursorC, mut u: u32) -> u32 {
-    // SAFETY: `c` and `ahead_kept` are valid.
     unsafe {
         let nsb = seg_nsb((*c).seg);
         let sbdir = (*(*c).seg).sbdir;
@@ -294,16 +265,12 @@ unsafe fn next_ahead_unit(c: *const ColCursorC, mut u: u32) -> u32 {
         u
     }
 }
-
-/// # Safety
-/// Called by `sift_sr_ahead` with a valid `ColCursorC`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cursor_ahead(
     arg: *mut c_void,
     off: *mut u64,
     len: *mut u64,
 ) -> bool {
-    // SAFETY: `arg` is a valid `ColCursorC`.
     unsafe {
         let c = arg as *mut ColCursorC;
         let seg = (*c).seg;
@@ -343,17 +310,14 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(
         false
     }
 }
-
 #[inline]
 fn zone_better(b: &SiftF2BoundC, x: &SiftCZoneC, y: &SiftCZoneC) -> bool {
     if b.desc { x.max > y.max } else { x.min < y.min }
 }
-
 unsafe fn best_at_end(
     src: *mut crate::abi::src::SiftColSourceC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         let nseg: c_int = src_field(src, CS_OFF_NSEG);
         let segs: *mut ColCursorC = src_field(src, CS_OFF_SEG);
@@ -366,8 +330,7 @@ unsafe fn best_at_end(
             if nsb < 2 {
                 continue;
             }
-            let mut first = SiftCZoneC::default();
-            let mut last = SiftCZoneC::default();
+            let (mut first, mut last) = (SiftCZoneC::default(), SiftCZoneC::default());
             check_status(cseg_zone_try(seg, bcol, 0, &mut first, err))?;
             check_status(cseg_zone_try(seg, bcol, nsb - 1, &mut last, err))?;
             votes += i32::from(zone_better(bound, &last, &first))
@@ -376,14 +339,12 @@ unsafe fn best_at_end(
         Ok(votes > 0)
     }
 }
-
 unsafe fn bound_excludes(
     src: *const crate::abi::src::SiftColSourceC,
     c: *mut ColCursorC,
     u: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `src` and `c` are valid.
     unsafe {
         let bp: *const SiftF2BoundC = src_field(src, CS_OFF_BOUND);
         if bp.is_null() || !(*bp).active {
@@ -414,9 +375,7 @@ unsafe fn bound_excludes(
         }
     }
 }
-
 unsafe fn cursor_fwd(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCursorC) -> bool {
-    // SAFETY: `src` and `c` are valid.
     unsafe {
         let counted: u32 = src_field(src, CS_OFF_COUNTED);
         let sig_gen: u32 = src_field(src, CS_OFF_SIG_GEN);
@@ -449,9 +408,7 @@ unsafe fn cursor_fwd(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCurso
         (*c).cur < (*c).end
     }
 }
-
 unsafe fn cursor_prev(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCursorC) -> bool {
-    // SAFETY: `src` and `c` are valid.
     unsafe {
         let counted: u32 = src_field(src, CS_OFF_COUNTED);
         let sig_gen: u32 = src_field(src, CS_OFF_SIG_GEN);
@@ -471,10 +428,8 @@ unsafe fn cursor_prev(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCurs
         (*c).end > (*c).cur
     }
 }
-
 #[inline]
 unsafe fn cursor_unit(src: *const crate::abi::src::SiftColSourceC, c: *const ColCursorC) -> u32 {
-    // SAFETY: `src` and `c` are valid.
     unsafe {
         if src_field::<bool>(src, CS_OFF_BACK) {
             (*c).end - 1
@@ -483,10 +438,8 @@ unsafe fn cursor_unit(src: *const crate::abi::src::SiftColSourceC, c: *const Col
         }
     }
 }
-
 #[inline]
 unsafe fn cursor_step(src: *const crate::abi::src::SiftColSourceC, c: *mut ColCursorC) {
-    // SAFETY: `src` and `c` are valid.
     unsafe {
         if src_field::<bool>(src, CS_OFF_BACK) {
             (*c).end -= 1;
@@ -495,10 +448,8 @@ unsafe fn cursor_step(src: *const crate::abi::src::SiftColSourceC, c: *mut ColCu
         }
     }
 }
-
 #[inline]
 unsafe fn walk_rank(src: *const crate::abi::src::SiftColSourceC, sb: u32) -> u32 {
-    // SAFETY: `src` is valid.
     unsafe {
         if src_field::<bool>(src, CS_OFF_BACK) {
             u32::MAX - 1 - sb
@@ -507,13 +458,11 @@ unsafe fn walk_rank(src: *const crate::abi::src::SiftColSourceC, sb: u32) -> u32
         }
     }
 }
-
 unsafe fn cursor_head(
     src: *mut crate::abi::src::SiftColSourceC,
     c: *mut ColCursorC,
     rank: &mut u32,
 ) -> bool {
-    // SAFETY: `src` and `c` are valid.
     unsafe {
         let ok = if src_field::<bool>(src, CS_OFF_BACK) {
             cursor_prev(src, c)
@@ -528,7 +477,6 @@ unsafe fn cursor_head(
         true
     }
 }
-
 fn heap_sift_down(a: &mut [u64], mut i: usize) {
     let n = a.len();
     loop {
@@ -546,12 +494,10 @@ fn heap_sift_down(a: &mut [u64], mut i: usize) {
         }
     }
 }
-
 unsafe fn cursor_heap_top(
     src: *mut crate::abi::src::SiftColSourceC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         let chead_p = src_field_mut::<*mut u64>(src, CS_OFF_CHEAD);
         let nseg: c_int = src_field(src, CS_OFF_NSEG);
@@ -600,12 +546,10 @@ unsafe fn cursor_heap_top(
         Ok(())
     }
 }
-
 unsafe fn cursor_best(
     src: *mut crate::abi::src::SiftColSourceC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut ColCursorC, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         let segs: *mut ColCursorC = src_field(src, CS_OFF_SEG);
         loop {
@@ -625,9 +569,7 @@ unsafe fn cursor_best(
         }
     }
 }
-
 unsafe fn cursor_next_kept(c: *const ColCursorC, mut u: u32) -> u32 {
-    // SAFETY: `c` is valid.
     unsafe {
         if src_field::<bool>((*c).src, CS_OFF_BACK) {
             while u > (*c).cur {
@@ -654,20 +596,16 @@ unsafe fn cursor_next_kept(c: *const ColCursorC, mut u: u32) -> u32 {
         u32::MAX
     }
 }
-
 pub(crate) unsafe fn sel_alloc_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     n: u32,
     sel: *mut SiftColSelC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `src` and `sel` are valid.
     unsafe {
         (*sel).n = n;
         (*sel).nwords = col_nwords(n) as u32;
         let mut p = ptr::null_mut();
-        // +1 guard word because `f1::ctest::col_nwords` writes `ceil(n/64)+1` words
-        // when `n % 512 > 448` (exceeding `SIFT_COL_NWORDS(n)` by 1 word).
         check_status(alloc_zero_in_try(
             src_field(src, CS_OFF_ARENA),
             ((*sel).nwords as usize + 1) * size_of::<u64>(),
@@ -679,6 +617,5 @@ pub(crate) unsafe fn sel_alloc_impl(
         Ok(())
     }
 }
-
 pub mod ops;
 pub use ops::*;

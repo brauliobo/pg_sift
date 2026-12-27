@@ -1,10 +1,3 @@
-//! Per-unit batch accumulation for Format 1 segment writer (`seg_write/add.c` cutover).
-
-use core::mem::size_of;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_PRESENCE,
     SIFT_CPOINT_SEG_ROWS, SIFT_CPOINT_TID_MAXOFF, SIFT_CRUN_ORD, SIFT_CSET_EXACT,
@@ -29,54 +22,50 @@ use crate::table::col::setsum::{
     sift_cset_build, sift_cset_build_filter, sift_cset_build_pres, sift_cset_keys,
 };
 use crate::table::host_helpers::{host_alloc, host_realloc, si_append};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_core::sys::hll::sift_hll_build_buf;
-
 #[inline]
 fn xid_precedes(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) < 0
 }
-
 #[inline]
 fn track_order(a: &mut PointAcc, key: i64, tid: u64) {
     a.unordered |= a.n > 0 && (key < a.last_key || tid < a.last_tid);
     a.last_key = key;
     a.last_tid = tid;
 }
-
 #[inline]
 fn grow_cap(cap: u32, need: u32) -> u32 {
     (cap + cap / 4).max(4096).max(need)
 }
-
 #[inline]
 fn grow_ncap(ncap: u32, need: u32) -> u32 {
     (ncap * 2).max(1024).max(need)
 }
-
 #[inline]
 unsafe fn bits_any(bits: *const u64, n: u32) -> bool {
-    if bits.is_null() || n == 0 {
-        return false;
-    }
-    let words = (n as usize) / 64;
-    for w in 0..words {
-        // SAFETY: `bits` covers `n` bits.
-        if unsafe { *bits.add(w) } != 0 {
-            return true;
+    unsafe {
+        if bits.is_null() || n == 0 {
+            return false;
         }
+        let words = (n as usize) / 64;
+        for w in 0..words {
+            if *bits.add(w) != 0 {
+                return true;
+            }
+        }
+        let rem = (n as usize) % 64;
+        if rem != 0 {
+            let last = *bits.add(words);
+            return (last & ((1u64 << rem) - 1)) != 0;
+        }
+        false
     }
-    let rem = (n as usize) % 64;
-    if rem != 0 {
-        // SAFETY: final partial word is within `bits`.
-        let last = unsafe { *bits.add(words) };
-        return (last & ((1u64 << rem) - 1)) != 0;
-    }
-    false
 }
-
 unsafe fn regrow_in<T>(cx: *mut sift_abi::HostMemCtx, ptr_ref: &mut *mut T, count: usize) {
     let bytes = count * size_of::<T>();
-    // SAFETY: allocates or reallocates in `cx`.
     unsafe {
         if ptr_ref.is_null() {
             *ptr_ref = host_alloc(cx, bytes, align_of::<T>(), false).cast();
@@ -85,9 +74,7 @@ unsafe fn regrow_in<T>(cx: *mut sift_abi::HostMemCtx, ptr_ref: &mut *mut T, coun
         }
     }
 }
-
 unsafe fn add_spooled(a: &mut PointAcc, v: &SiftCPaggColC, rowkeys: *const u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.n + v.n > a.cap {
             a.cap = grow_cap(a.cap, a.n + v.n);
@@ -114,33 +101,25 @@ unsafe fn add_spooled(a: &mut PointAcc, v: &SiftCPaggColC, rowkeys: *const u64) 
         }
     }
 }
-
 pub(super) fn init_writer_sub_tracker(
     w: &ColSegWriter,
     name: &'static core::ffi::CStr,
 ) -> Result<SiftMemTrackerC, SiftError> {
-    sift_pg_base::guard::host_out(SiftMemTrackerC::default(), |output, eb| {
-        // SAFETY: initializes sub-tracker over `w.scxt`.
-        unsafe { sift_r3_mem_init_sub(output, name.as_ptr(), w.scxt, w.tracker.budget, eb) }
+    sift_pg_base::guard::host_out(SiftMemTrackerC::default(), |output, eb| unsafe {
+        sift_r3_mem_init_sub(output, name.as_ptr(), w.scxt, w.tracker.budget, eb)
     })
 }
-
 fn add_points(
     w: &mut ColSegWriter,
     b: &SiftColBatchC,
     cols: &[SiftCPaggColC],
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut mt = init_writer_sub_tracker(w, c"col_writer_spool")?;
-
         if !w.pt.is_null() {
-            let ncols = (*w.schema).ncols as usize;
-            let rowkeys = b.keys;
+            let (ncols, rowkeys) = ((*w.schema).ncols as usize, b.keys);
             let set_rows = segw_set_rows(w);
-            let scxt = w.scxt;
-            let pcxt = w.pcxt;
-
+            let (scxt, pcxt) = (w.scxt, w.pcxt);
             for (c, v) in cols.iter().enumerate().take(ncols) {
                 let a = &mut *w.pt.add(c);
                 if !(a.want || a.ord) || a.bad {
@@ -156,7 +135,6 @@ fn add_points(
                 a.spool = a.ord && !a.want && gv.is_none();
                 if a.spool && a.vals.cxt.is_null() {
                     let is_text = sift_cgord_leaf_text((*w.schema).cols.add(c));
-
                     sift_eset_init(&mut a.vals, scxt, !is_text, set_rows);
                     sift_eset_init(&mut a.nulls, scxt, true, set_rows);
                 }
@@ -186,7 +164,6 @@ fn add_points(
                 if a.n + v.n > a.cap {
                     a.cap = grow_cap(a.cap, a.n + v.n);
                     let cap = a.cap as usize;
-
                     regrow_in(pcxt, &mut a.key, cap);
                     if (a.want && !a.tids) || is_elem {
                         regrow_in(pcxt, &mut a.row, cap);
@@ -198,7 +175,6 @@ fn add_points(
                 if a.ord && !v.nulls.is_null() && a.nn + v.n > a.ncap {
                     a.ncap = grow_ncap(a.ncap, a.nn + v.n);
                     let ncap = a.ncap as usize;
-
                     regrow_in(pcxt, &mut a.ntid, ncap);
                     if gv.is_some() {
                         regrow_in(pcxt, &mut a.ngk, ncap);
@@ -208,7 +184,6 @@ fn add_points(
                 if gv.is_some() && a.n + v.n > a.gcap {
                     a.gcap = a.cap;
                     let gcap = a.gcap as usize;
-
                     regrow_in(pcxt, &mut a.gk, gcap);
                     regrow_in(pcxt, &mut a.gok, gcap);
                 }
@@ -221,10 +196,8 @@ fn add_points(
                             if bit_test(v.nulls, j) {
                                 continue;
                             }
-
                             *a.key.add(a.n as usize) = *v.key.add(j as usize);
                             *a.row.add(a.n as usize) = (w.rows as u32) + r;
-
                             a.n += 1;
                         }
                     }
@@ -240,7 +213,6 @@ fn add_points(
                         if a.ord {
                             if let Some(g) = gv {
                                 let gnull = bit_test(g.nulls, i);
-
                                 *a.ngok.add(a.nn as usize) = u8::from(!gnull);
                                 *a.ngk.add(a.nn as usize) =
                                     if gnull { 0 } else { *g.key.add(i as usize) };
@@ -252,7 +224,6 @@ fn add_points(
                     }
                     if let Some(g) = gv {
                         let gnull = bit_test(g.nulls, i);
-
                         *a.gok.add(a.n as usize) = u8::from(!gnull);
                         *a.gk.add(a.n as usize) = if gnull { 0 } else { *g.key.add(i as usize) };
                     }
@@ -260,7 +231,6 @@ fn add_points(
                     if a.ord {
                         track_order(a, k, rk);
                     }
-
                     *a.key.add(a.n as usize) = k;
                     if wt {
                         *a.tid.add(a.n as usize) = rk;
@@ -268,7 +238,6 @@ fn add_points(
                     if !a.row.is_null() {
                         *a.row.add(a.n as usize) = (w.rows as u32) + i;
                     }
-
                     a.n += 1;
                 }
             }
@@ -277,9 +246,7 @@ fn add_points(
         Ok(())
     }
 }
-
 fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.set.is_null() {
             return;
@@ -290,7 +257,6 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) {
         let mut keys: Vec<i64> = Vec::new();
         let mut filter: Vec<bool> = Vec::new();
         let nsb = w.nsb as usize;
-
         for (c, col) in cols.iter().enumerate().take(ncols) {
             let a = &mut *w.set.add(c);
             if a.blobs.data.is_null() {
@@ -355,14 +321,12 @@ fn add_sets(w: &mut ColSegWriter, cols: &[SiftCPaggColC], unit_bytes: usize) {
         }
     }
 }
-
 unsafe fn add_runs(
     w: &mut ColSegWriter,
     cols: &[SiftCPaggColC],
     addr: *const u64,
     unit_bytes: usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.run.is_null() {
             return;
@@ -372,7 +336,6 @@ unsafe fn add_runs(
         let mut left = (unit_bytes / 100) * pres_pct;
         let nsb = w.nsb as usize;
         let heads = !w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
-
         for (c, col) in cols.iter().enumerate().take(ncols) {
             let a = &mut *w.run.add(c);
             if a.blobs.data.is_null() {
@@ -407,17 +370,13 @@ unsafe fn add_runs(
         }
     }
 }
-
 fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.hll.is_null() {
             return;
         }
-        let ncols = (*w.schema).ncols as usize;
-        let nsb = w.nsb as usize;
+        let (ncols, nsb) = ((*w.schema).ncols as usize, w.nsb as usize);
         let mut tmp = vec![0u8; SIFT_HLL_MAX_BYTES];
-
         for (c, col) in cols.iter().enumerate().take(ncols) {
             let a = &mut *w.hll.add(c);
             if a.blobs.data.is_null() {
@@ -434,7 +393,6 @@ fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) {
             );
             if n > 0 {
                 let _ = si_append((&raw mut a.blobs).cast(), &tmp[..(n as usize)]);
-
                 a.any = true;
                 w.anyhll = true;
                 a.kinds |= u32::from(tmp[0]);
@@ -443,7 +401,6 @@ fn add_hll(w: &mut ColSegWriter, cols: &[SiftCPaggColC]) {
         }
     }
 }
-
 fn add_excepts(
     w: &mut ColSegWriter,
     b: &SiftColBatchC,
@@ -451,15 +408,11 @@ fn add_excepts(
     cubeat: usize,
     ecubeat: usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let ncols = (*w.schema).ncols as usize;
-        let nsb = w.nsb as usize;
+        let (ncols, nsb) = ((*w.schema).ncols as usize, w.nsb as usize);
         let mut eoff = vec![ptr::null::<u32>(); ncols];
-
         *w.xcubeoff.add(nsb) = w.xcube.len as u64;
         *w.xecubeoff.add(nsb) = w.xecube.len as u64;
-
         for (c, slot) in eoff.iter_mut().enumerate().take(ncols) {
             let parent = (*(*w.schema).cols.add(c)).parent;
             if parent >= 0 {
@@ -485,18 +438,15 @@ fn add_excepts(
                 w.anyexc = true;
             }
         }
-
         *w.xcubeoff.add(nsb + 1) = w.xcube.len as u64;
         *w.xecubeoff.add(nsb + 1) = w.xecube.len as u64;
     }
 }
-
 pub(crate) fn segw_add_preagg(
     w: &mut ColSegWriter,
     b: &SiftColBatchC,
     unit_bytes: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncols = (*w.schema).ncols as usize;
         let nsb = w.nsb as usize;
@@ -550,18 +500,14 @@ pub(crate) fn segw_add_preagg(
                 col.ranged = z.nvals > z.nnull;
                 col.lo = z.min;
                 col.hi = z.max;
-
                 sift_cpagg_leaf_in(&col, z.min, z.max, w.lagg.add(nsb * ncols + c));
             }
             cols.push(col);
         }
-
         let cubeat = w.cube.len as usize;
         let ecubeat = w.ecube.len as usize;
-
         *w.cubeoff.add(nsb) = cubeat as u64;
         *w.ecubeoff.add(nsb) = ecubeat as u64;
-
         let scaled_bytes = if w.keyed && b.nrows < w.aim_rows {
             ((unit_bytes as u64) * u64::from(w.aim_rows) / u64::from(b.nrows)) as usize
         } else {
@@ -572,7 +518,6 @@ pub(crate) fn segw_add_preagg(
         } else {
             ptr::null_mut()
         };
-
         sift_cpagg_cube(
             w.schema,
             &w.pagg,
@@ -584,9 +529,7 @@ pub(crate) fn segw_add_preagg(
         );
         *w.cubeoff.add(nsb + 1) = w.cube.len as u64;
         *w.ecubeoff.add(nsb + 1) = w.ecube.len as u64;
-
         w.anymeaslen |= w.pagg.measlen && (w.ecube.len as usize) > ecubeat;
-
         add_excepts(w, b, &cols, cubeat, ecubeat);
         add_sets(w, &cols, unit_bytes);
         add_runs(w, &cols, b.keys, unit_bytes);
@@ -596,14 +539,11 @@ pub(crate) fn segw_add_preagg(
         }
         add_points(w, b, &cols)?;
         segw_kg_add(w, &cols, b.nrows)?;
-
         drop(tk);
         Ok(())
     }
 }
-
 pub(crate) fn segw_add_vers(w: &mut ColSegWriter, b: &SiftColBatchC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !b.hasver {
             return;
@@ -635,12 +575,10 @@ pub(crate) fn segw_add_vers(w: &mut ColSegWriter, b: &SiftColBatchC) {
         }
         vu.flags |= VU_VEC;
         vu.off = w.vblob.len as u64;
-
         sift_cver_encode(b.xmin, b.nrows, (&raw mut w.vblob).cast());
         vu.xlen = ((w.vblob.len as u64) - vu.off) as u32;
         sift_cver_encode(b.cmin, b.nrows, (&raw mut w.vblob).cast());
         vu.clen = ((w.vblob.len as u64) - vu.off - u64::from(vu.xlen)) as u32;
-
         if !w.anyver || xid_precedes(vu.xmin_lo, w.vmin) {
             w.vmin = vu.xmin_lo;
         }

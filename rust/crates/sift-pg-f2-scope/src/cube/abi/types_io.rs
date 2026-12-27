@@ -1,7 +1,5 @@
 use super::*;
-
 pub use sift_pg_f2_storage::host::SiftScopeMetaC;
-
 /// C-ABI mirror of `SiftScopeSpan`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -11,9 +9,7 @@ pub struct SiftScopeSpanC {
     pub lo: i64,
     pub hi: i64,
 }
-
 pub use sift_pg_f2_storage::host::SiftScopeReadMaskC;
-
 /// C-ABI mirror of `SiftScopeTopKBlock`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -21,7 +17,6 @@ pub struct SiftScopeTopKBlockC {
     pub raw_off: u32,
     pub stored_off: u32,
 }
-
 /// C-ABI mirror of `SiftScopeTopKBlock64`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -29,7 +24,6 @@ pub struct SiftScopeTopKBlock64C {
     pub raw_off: u64,
     pub stored_off: u64,
 }
-
 /// C-ABI mirror of `SiftKeyExcl` (888 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,7 +34,6 @@ pub struct SiftKeyExclC {
     pub days: SiftScopeDayTableC,
     pub ring_excl_mask: [u64; SIFT_SCOPE_TOPK_RINGS_CAP],
 }
-
 /// C-ABI mirror of `SiftKeyRec` (240 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -64,12 +57,9 @@ pub struct SiftKeyRecC {
     pub l2_days: *mut SiftScopeDayTableC,
     pub excl: *mut SiftKeyExclC,
 }
-
 /// C-ABI mirror of PostgreSQL `StringInfoData`.
 pub use crate::shared::StringInfoDataC;
-
 pub use sift_pg_f2_storage::host::SiftScopeSectionC;
-
 /// C-ABI mirror of `SiftScopeCubeHeader`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -82,7 +72,6 @@ pub struct SiftScopeCubeHeaderC {
     pub comp_len: u32,
     pub row_count: u64,
 }
-
 /// C-ABI mirror of `SiftScopeDayBlockEntry`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -96,7 +85,6 @@ pub struct SiftScopeDayBlockEntryC {
     pub flags: u8,
     pub pad: [u8; 3],
 }
-
 /// C-ABI mirror of `SiftScopeYearEntry`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -104,7 +92,6 @@ pub struct SiftScopeYearEntryC {
     pub year: i32,
     pub cube: SiftScopeCubeAccC,
 }
-
 /// C-ABI mirror of `SiftScopeYearTable`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -113,7 +100,6 @@ pub struct SiftScopeYearTableC {
     pub cap: u32,
     pub e: *mut SiftScopeYearEntryC,
 }
-
 /// C-ABI mirror of `EmKey`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -124,7 +110,6 @@ pub struct EmKeyC {
     pub is_excl: u8,
     pub pad: [u8; 3],
 }
-
 /// C-ABI mirror of `EmSlotHdr`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -144,13 +129,11 @@ pub struct EmSlotHdrC {
     pub pad_dm: u32,
     pub pad_end: u32,
 }
-
 impl EmSlotHdrC {
     #[inline]
     pub fn day_unknown(&self) -> bool {
         (self.bitfield & (1u32 << 31)) != 0
     }
-
     #[inline]
     pub fn set_day_unknown(&mut self, v: bool) {
         if v {
@@ -160,7 +143,6 @@ impl EmSlotHdrC {
         }
     }
 }
-
 /// C-ABI mirror of `SiftEmDayMasks`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -170,7 +152,6 @@ pub struct SiftEmDayMasksC {
     pub skip_mask: SiftMeasMaskC,
     pub meas_day_mask: [u32; SIFT_SCOPE_MEAS_CAP as usize],
 }
-
 /// C-ABI mirror of `SiftEmDayMaskHdr`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -180,7 +161,6 @@ pub struct SiftEmDayMaskHdrC {
     pub part_meas_mask: u32,
     pub skip_mask: u32,
 }
-
 /// C-ABI mirror of `SiftScopeEntityMonthHeader`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -193,7 +173,6 @@ pub struct SiftScopeEntityMonthHeaderC {
     pub entries_off: u64,
     pub cubes_off: u64,
 }
-
 /// C-ABI mirror of `SiftScopeEntityMonthEntry`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -207,7 +186,6 @@ pub struct SiftScopeEntityMonthEntryC {
     pub pad: [u8; 2],
     pub part_slot: u32,
 }
-
 /// C-ABI mirror of `SiftPairCkptV2Hdr`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -221,7 +199,6 @@ pub struct SiftPairCkptV2HdrC {
     pub blocks_off: u64,
     pub data_off: u64,
 }
-
 /// C-ABI mirror of `SiftPairBlockV2`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -232,7 +209,6 @@ pub struct SiftPairBlockV2C {
     pub nmembers: u16,
     pub flags: u16,
 }
-
 /// C-ABI mirror of `SiftPairRun`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -241,7 +217,6 @@ pub struct SiftPairRunC {
     pub key: i64,
     pub mult: u64,
 }
-
 /// C-ABI mirror of `SiftPairIter`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -250,7 +225,6 @@ pub struct SiftPairIterC {
     pub close: *const c_void,
     pub arg: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftPck2Stage`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -265,7 +239,6 @@ pub struct SiftPck2StageC {
     pub nruns: u32,
     pub rcap: u32,
 }
-
 impl SiftPck2StageC {
     pub const fn default_empty() -> Self {
         Self {
@@ -281,7 +254,6 @@ impl SiftPck2StageC {
         }
     }
 }
-
 /// C-ABI mirror of `EmOut`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -300,7 +272,6 @@ pub struct EmOutC {
     pub npart_ids: u32,
     pub cap_part_ids: u32,
 }
-
 /// C-ABI mirror of `EmSpillRun`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -308,7 +279,6 @@ pub struct EmSpillRunC {
     pub f: *mut c_void,
     pub n: u64,
 }
-
 /// C-ABI mirror of `EmPartFile`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -319,7 +289,6 @@ pub struct EmPartFileC {
     pub used: u32,
     pub pad: u32,
 }
-
 /// C-ABI mirror of `EmFrameIn`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -329,7 +298,6 @@ pub struct EmFrameInC {
     pub len: u32,
     pub cap: u32,
 }
-
 /// C-ABI mirror of `EmLeaf` (48 bytes; `sum_f` overlays `sum.lo`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -341,7 +309,6 @@ pub struct EmLeafC {
     pub max_cnt: u32,
     pub sum: SiftCI128A8,
 }
-
 /// C-ABI mirror of `SiftScopePoolRef` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -351,7 +318,6 @@ pub struct SiftScopePoolRefC {
     pub owned_off: u64,
     pub source: SiftScopeSectionC,
 }
-
 /// C-ABI mirror of `SiftScopeSpill` (1376 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -368,7 +334,6 @@ pub struct SiftScopeSpillC {
     pub owns_prefix: bool,
     pub rest: [u8; 1311],
 }
-
 /// C-ABI mirror of `SiftScopePool` (1472 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -386,10 +351,7 @@ pub struct SiftScopePoolC {
     pub cap_refs: u32,
     pub spill: SiftScopeSpillC,
 }
-
-/// Comparator callback signature for `SiftScopeSort` (`int (*)(const void *, const void *)`).
 pub type SiftSortCmpFn = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
-
 /// C-ABI mirror of `SiftScopeSort` (3008 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -407,9 +369,7 @@ pub struct SiftScopeSortC {
     pub active: u32,
     pub unique: bool,
 }
-
 pub use sift_pg_f2_storage::host::SiftScopeWriteC;
-
 /// C-ABI mirror of `SiftParShardFooter` (296 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -457,7 +417,6 @@ pub struct SiftParShardFooterC {
     pub excl_db_off: u64,
     pub excl_db_len: u64,
 }
-
 /// C-ABI mirror of `SiftEmit` (792 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

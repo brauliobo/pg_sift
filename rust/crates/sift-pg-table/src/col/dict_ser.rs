@@ -1,25 +1,16 @@
-//! C-ABI FFI exports for Format 1 string dictionary serialization, block/tsig/hash
-//! encoding, and wire parsing (`src/col/f1/portable.h`), replacing
-//! `src/col/f1/dict/{serialize.c,parse.c}`. Backed by `sift-codec` and `sift-f1-store`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-use sift_pg_base::guard::opt_slice;
-
-use sift_abi::SiftErrBuf;
-use sift_codec::{CcAlg, CcMode, CcPolicy, CcScan, encode_strs, scan_lz4};
-
 use crate::col::dict::{SiftCDictC, cdict_len};
 use crate::col::dict_order::cdict_sort;
 use crate::host_helpers::si_append;
-use sift_pg_base::c::CAbiHost;
-use sift_pg_base::c::sift_host_colz_available;
-use sift_pg_base::c::sift_host_colz_bound;
-use sift_pg_base::c::sift_host_hash_bytes_ext;
-use sift_pg_base::c::sift_host_lz4_compress;
-use sift_pg_base::c::sift_host_zstd_compress;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+use sift_codec::{CcAlg, CcMode, CcPolicy, CcScan, encode_strs, scan_lz4};
+use sift_pg_base::c::{
+    CAbiHost, sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes_ext,
+    sift_host_lz4_compress, sift_host_zstd_compress,
+};
+use sift_pg_base::guard::opt_slice;
 pub const DICT_PLAIN: u32 = 0;
 pub const DICT_STRS: u32 = 1;
 pub const DICT_LOOKUP: u32 = 2;
@@ -39,7 +30,6 @@ const COMPACT_SAMPLE: usize = 1 << 20;
 const SIFT_CC_MIN_WRAP: usize = 128;
 const SIFT_CC_MAXROWS: u32 = 1 << 24;
 const SIFT_SCAN_DICT: c_int = 1;
-
 /// C-ABI mirror of `SiftCcPolicy` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -51,7 +41,6 @@ pub struct SiftCcPolicyC {
     pub encs: u16,
     pub fast_decode: u8,
 }
-
 /// C-ABI mirror of `SiftCcScanSum` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -61,27 +50,19 @@ pub struct SiftCcScanSumC {
     pub z: f64,
     pub l: f64,
 }
-
-/// Scan-choice telemetry callback type (`sift_cenc_scan_hook` in `src/col/f1/portable.h`).
 pub type SiftCencScanHook = unsafe extern "C" fn(
     leaf: c_int,
     kind: c_int,
     chosen: *const SiftCcScanSumC,
     kept: *const SiftCcScanSumC,
 );
-
-/// Global scan-choice telemetry hook shared with `src/col/f1/enc/enc.c` & `build/publish.c`.
 #[unsafe(no_mangle)]
 pub static sift_cenc_scan_hook: core::sync::atomic::AtomicPtr<core::ffi::c_void> =
     core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
-
-/// Loads `sift_cenc_scan_hook` atomically as a typed C callback.
 #[inline]
 pub fn load_cenc_scan_hook() -> Option<SiftCencScanHook> {
-    // SAFETY: `sift_cenc_scan_hook` is written only by C `pg_build_ext.c` with NULL or a valid `SiftCencScanHook`.
     unsafe { crate::common::load_atomic_fn_ptr(&sift_cenc_scan_hook) }
 }
-
 pub fn policy_from_c(pol: *const SiftCcPolicyC) -> CcPolicy {
     if pol.is_null() {
         return CcPolicy {
@@ -89,7 +70,6 @@ pub fn policy_from_c(pol: *const SiftCcPolicyC) -> CcPolicy {
             ..CcPolicy::default()
         };
     }
-    // SAFETY: caller guarantees valid `pol`.
     let p = unsafe { *pol };
     let mode = match p.mode {
         1 => CcMode::None,
@@ -111,7 +91,6 @@ pub fn policy_from_c(pol: *const SiftCcPolicyC) -> CcPolicy {
         fast_decode: p.fast_decode != 0,
     }
 }
-
 #[inline]
 pub const fn perm_bits(n: u32) -> u32 {
     let mut b = 1u32;
@@ -120,7 +99,6 @@ pub const fn perm_bits(n: u32) -> u32 {
     }
     b
 }
-
 #[inline]
 pub fn perm_bytes(n: u32, bits: u32) -> u64 {
     if bits == 0 {
@@ -129,23 +107,19 @@ pub fn perm_bytes(n: u32, bits: u32) -> u64 {
         (u64::from(n) * u64::from(bits)).div_ceil(8).div_ceil(4) * 4
     }
 }
-
 #[inline]
 pub fn count_nb(n: u32) -> u32 {
     n.div_ceil(DICT_BLOCK as u32)
 }
-
 #[inline]
 pub fn count_head(n: u32) -> u64 {
     let nb = count_nb(n) as u64;
     8 * (nb + 1) + nb.div_ceil(4) * 4
 }
-
 #[inline]
 pub fn hash_slots(n: u32) -> u32 {
     n + n / 4 + 8
 }
-
 #[inline]
 fn hash_cb(n: u32) -> u32 {
     let mut b = 1u32;
@@ -154,26 +128,21 @@ fn hash_cb(n: u32) -> u32 {
     }
     b
 }
-
 #[inline]
 fn hash_pos(h: u64, nslots: u32) -> u32 {
     (((h >> 32) * (nslots as u64)) >> 32) as u32
 }
-
 #[inline]
 fn hash_slot(h: u64, cb: u32, code: u32) -> u32 {
     (((h as u32) & (u32::MAX >> cb)) << cb) | (code + 1)
 }
-
 #[inline]
 fn tsig_bit(p0: u8, p1: u8, p2: u8, lg: u32) -> u32 {
     let tri = u32::from(p0) | (u32::from(p1) << 8) | (u32::from(p2) << 16);
     tri.wrapping_mul(0x9E37_79B1) >> (32 - lg)
 }
-
 pub fn pack_u32_bits(out: &mut Vec<u8>, vals: &[u32], bits: u32) {
-    let mut acc = 0u64;
-    let mut have = 0u32;
+    let (mut acc, mut have) = (0u64, 0u32);
     for &v in vals {
         acc |= u64::from(v) << have;
         have += bits;
@@ -187,7 +156,6 @@ pub fn pack_u32_bits(out: &mut Vec<u8>, vals: &[u32], bits: u32) {
         out.push(acc as u8);
     }
 }
-
 pub fn unpack_u32_bit(buf: &[u8], bit_pos: u64, bits: u32) -> u32 {
     let byte_off = (bit_pos >> 3) as usize;
     let shift = (bit_pos & 7) as u32;
@@ -203,22 +171,15 @@ pub fn unpack_u32_bit(buf: &[u8], bit_pos: u64, bits: u32) -> u32 {
     };
     ((word >> shift) & mask) as u32
 }
-
-/// # Safety
-/// `s` must be readable for `len` bytes.
 pub unsafe extern "C" fn sift_cdict_hash(s: *const c_char, len: u32) -> u64 {
-    if len == 0 || s.is_null() {
-        // SAFETY: empty slice hash is infallible.
-        return unsafe { sift_host_hash_bytes_ext(ptr::null(), 0, 0) };
+    unsafe {
+        if len == 0 || s.is_null() {
+            return sift_host_hash_bytes_ext(ptr::null(), 0, 0);
+        }
+        sift_host_hash_bytes_ext(s.cast::<u8>(), len as usize, 0)
     }
-    // SAFETY: caller guarantees `s` is readable for `len` bytes.
-    unsafe { sift_host_hash_bytes_ext(s.cast::<u8>(), len as usize, 0) }
 }
-
-/// # Safety
-/// `d` must be valid; `sig` must have `ceil(d.n / 64) * ((1 << lg) / 8)` writable bytes.
 pub unsafe extern "C" fn sift_cdict_tsig_fill(d: *const SiftCDictC, lg: u32, sig: *mut u8) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || sig.is_null() {
             return;
@@ -246,58 +207,55 @@ pub unsafe extern "C" fn sift_cdict_tsig_fill(d: *const SiftCDictC, lg: u32, sig
         }
     }
 }
-
 fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
-    let ns = nblk.min(16);
-    if ns == 0 {
-        return DICT_TSIG_LO_LG;
-    }
-    let mut seen = vec![0u8; 1 << 21];
-    let mut distinct = 0u64;
-    for k in 0..ns {
-        let lo = (k * nblk / ns) * DICT_BLOCK;
-        let hi = (lo + DICT_BLOCK).min(d.n as usize);
-        for pass in 0..2 {
-            for c in lo..hi {
-                // SAFETY: `c < d.n`.
-                let (o0, o1) = unsafe { (*d.off.add(c) as usize, *d.off.add(c + 1) as usize) };
-                if o1 - o0 < 3 {
-                    continue;
-                }
-                // SAFETY: `d.bytes[o0..o1]` is readable.
-                let s = unsafe { core::slice::from_raw_parts(d.bytes.add(o0), o1 - o0) };
-                for w in s.windows(3) {
-                    let t =
-                        usize::from(w[0]) | (usize::from(w[1]) << 8) | (usize::from(w[2]) << 16);
-                    if pass == 0 {
-                        if ((seen[t >> 3] >> (t & 7)) & 1) == 0 {
-                            distinct += 1;
-                            seen[t >> 3] |= 1u8 << (t & 7);
+    unsafe {
+        let ns = nblk.min(16);
+        if ns == 0 {
+            return DICT_TSIG_LO_LG;
+        }
+        let mut seen = vec![0u8; 1 << 21];
+        let mut distinct = 0u64;
+        for k in 0..ns {
+            let lo = (k * nblk / ns) * DICT_BLOCK;
+            let hi = (lo + DICT_BLOCK).min(d.n as usize);
+            for pass in 0..2 {
+                for c in lo..hi {
+                    let (o0, o1) = (*d.off.add(c) as usize, *d.off.add(c + 1) as usize);
+                    if o1 - o0 < 3 {
+                        continue;
+                    }
+                    let s = core::slice::from_raw_parts(d.bytes.add(o0), o1 - o0);
+                    for w in s.windows(3) {
+                        let t = usize::from(w[0])
+                            | (usize::from(w[1]) << 8)
+                            | (usize::from(w[2]) << 16);
+                        if pass == 0 {
+                            if ((seen[t >> 3] >> (t & 7)) & 1) == 0 {
+                                distinct += 1;
+                                seen[t >> 3] |= 1u8 << (t & 7);
+                            }
+                        } else {
+                            seen[t >> 3] = 0;
                         }
-                    } else {
-                        seen[t >> 3] = 0;
                     }
                 }
             }
         }
+        distinct /= ns as u64;
+        let mut lg = DICT_TSIG_LO_LG;
+        while lg < DICT_TSIG_HI_LG && (1u64 << lg) < distinct {
+            lg += 1;
+        }
+        lg
     }
-    distinct /= ns as u64;
-    let mut lg = DICT_TSIG_LO_LG;
-    while lg < DICT_TSIG_HI_LG && (1u64 << lg) < distinct {
-        lg += 1;
-    }
-    lg
 }
-
 fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nb = count_nb(d.n) as usize;
         let mut rec = vec![0u32; (nb + 1) * 2];
         let mut cmin = vec![0u8; nb.div_ceil(4) * 4];
         let mut data: Vec<u8> = Vec::new();
         let mut cum = 0u32;
-
         for b in 0..nb {
             let lo = b * DICT_BLOCK;
             let cnt = DICT_BLOCK.min(d.n as usize - lo);
@@ -341,45 +299,42 @@ fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
         out.extend_from_slice(&data);
     }
 }
-
 fn append_hash(d: &SiftCDictC, out: &mut Vec<u8>) {
-    let ns = hash_slots(d.n);
-    let cb = hash_cb(d.n);
-    let mut slot = vec![0u32; ns as usize];
-    for c in 0..d.n {
-        // SAFETY: `c < d.n`.
-        let (o0, slen) = unsafe { (*d.off.add(c as usize) as usize, cdict_len(d, c)) };
-        // SAFETY: `d.bytes[o0..o0 + slen]` is readable.
-        let h = unsafe { sift_cdict_hash(d.bytes.add(o0).cast::<c_char>(), slen) };
-        let mut i = hash_pos(h, ns);
-        while slot[i as usize] != 0 {
-            i = if i + 1 == ns { 0 } else { i + 1 };
+    unsafe {
+        let ns = hash_slots(d.n);
+        let cb = hash_cb(d.n);
+        let mut slot = vec![0u32; ns as usize];
+        for c in 0..d.n {
+            let (o0, slen) = (*d.off.add(c as usize) as usize, cdict_len(d, c));
+            let h = sift_cdict_hash(d.bytes.add(o0).cast::<c_char>(), slen);
+            let mut i = hash_pos(h, ns);
+            while slot[i as usize] != 0 {
+                i = if i + 1 == ns { 0 } else { i + 1 };
+            }
+            slot[i as usize] = hash_slot(h, cb, c);
         }
-        slot[i as usize] = hash_slot(h, cb, c);
-    }
-    for &s in &slot {
-        out.extend_from_slice(&s.to_le_bytes());
+        for &s in &slot {
+            out.extend_from_slice(&s.to_le_bytes());
+        }
     }
 }
-
 fn detect_fixed_len(d: &SiftCDictC) -> u32 {
-    if d.n == 0 {
-        return 0;
-    }
-    // SAFETY: `0 < d.n`.
-    let mut fixed = unsafe { cdict_len(d, 0) };
-    for c in 1..d.n {
-        if fixed == 0 {
-            break;
+    unsafe {
+        if d.n == 0 {
+            return 0;
         }
-        // SAFETY: `c < d.n`.
-        if unsafe { cdict_len(d, c) } != fixed {
-            fixed = 0;
+        let mut fixed = cdict_len(d, 0);
+        for c in 1..d.n {
+            if fixed == 0 {
+                break;
+            }
+            if cdict_len(d, c) != fixed {
+                fixed = 0;
+            }
         }
+        fixed
     }
-    fixed
 }
-
 fn pack_dict_block(
     d: &SiftCDictC,
     fixed: u32,
@@ -389,7 +344,6 @@ fn pack_dict_block(
     zip: bool,
     zbuf: &mut [u8],
 ) -> (usize, usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rawlen = 0usize;
         if fixed == 0 {
@@ -423,14 +377,12 @@ fn pack_dict_block(
         (rawlen, clen)
     }
 }
-
 unsafe fn serialize_blocks(
     d: &mut SiftCDictC,
     pol: *const SiftCcPolicyC,
     mut form: u32,
     out: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = d.n as usize;
         let fixed = detect_fixed_len(d);
@@ -443,7 +395,6 @@ unsafe fn serialize_blocks(
         let zip = !pol.is_null() && rust_pol.mode != CcMode::None && zstd_ok;
         let fast =
             zip && d.scan && rust_pol.mode == CcMode::Auto && rust_pol.alg == CcAlg::Auto && lz4_ok;
-
         if form == DICT_LOOKUP && !d.rows.is_null() {
             form = DICT_LOOKUP_COUNT;
         }
@@ -453,7 +404,6 @@ unsafe fn serialize_blocks(
         if d.packperm && matches!(form & !DICT_FLAGS, DICT_LOOKUP | DICT_LOOKUP_COUNT) {
             form |= DICT_PERM_PACKED;
         }
-
         let nblk = n.div_ceil(DICT_BLOCK);
         let mut buf = Vec::new();
         buf.extend_from_slice(&form.to_le_bytes());
@@ -462,7 +412,6 @@ unsafe fn serialize_blocks(
         buf.extend_from_slice(&(d.nbytes as u32).to_le_bytes());
         let tab_off = buf.len();
         buf.resize(tab_off + (nblk + 1) * 4, 0);
-
         let mut boff = vec![0u32; nblk + 1];
         let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
         let zcap = if zip {
@@ -477,9 +426,7 @@ unsafe fn serialize_blocks(
         };
         let mut zbuf = vec![0u8; zcap];
         let mut lbuf = vec![0u8; lcap];
-        let mut chosen = SiftCcScanSumC::default();
-        let mut kept = SiftCcScanSumC::default();
-
+        let (mut chosen, mut kept) = (SiftCcScanSumC::default(), SiftCcScanSumC::default());
         for b in 0..nblk {
             let lo = b * DICT_BLOCK;
             let cnt = DICT_BLOCK.min(n - lo);
@@ -533,7 +480,6 @@ unsafe fn serialize_blocks(
             let p = tab_off + i * 4;
             buf[p..p + 4].copy_from_slice(&o.to_le_bytes());
         }
-
         let base_form = form & !DICT_FLAGS;
         if base_form == DICT_LOOKUP || base_form == DICT_LOOKUP_COUNT {
             while buf.len() % 4 != 0 {
@@ -562,7 +508,6 @@ unsafe fn serialize_blocks(
             }
             append_hash(d, &mut buf);
         }
-
         if fast
             && d.leaf1 > 0
             && let Some(hook) = load_cenc_scan_hook()
@@ -581,19 +526,14 @@ unsafe fn serialize_blocks(
             buf.extend_from_slice(&lg.to_le_bytes());
             buf.extend_from_slice(&sig);
         }
-
         let _ = si_append(out, &buf);
     }
 }
-
-/// # Safety
-/// `d`, `pol` (optional), and `compact_bytes` must be valid pointers.
 pub unsafe extern "C" fn sift_cdict_blocks_extra(
     d: *mut SiftCDictC,
     pol: *const SiftCcPolicyC,
     compact_bytes: *mut usize,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || compact_bytes.is_null() {
             return 0;
@@ -614,7 +554,6 @@ pub unsafe extern "C" fn sift_cdict_blocks_extra(
         let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
         let mut zbuf = vec![0u8; zcap];
         let mut blocks = 0usize;
-
         for k in 0..ns {
             let lo = (k * nblk / ns) * DICT_BLOCK;
             let cnt = DICT_BLOCK.min(n - lo);
@@ -627,7 +566,6 @@ pub unsafe extern "C" fn sift_cdict_blocks_extra(
                     rawlen
                 };
         }
-
         let mut pn = 0usize;
         let offs = core::slice::from_raw_parts(dr.off, n + 1);
         while pn < n && (offs[pn] as usize) < COMPACT_SAMPLE {
@@ -653,9 +591,6 @@ pub unsafe extern "C" fn sift_cdict_blocks_extra(
         blocks_est.saturating_sub(compact_est)
     }
 }
-
-/// # Safety
-/// `d`, `pol` (optional), and `out` (`StringInfo`) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_serialize(
     d: *mut SiftCDictC,
@@ -663,7 +598,6 @@ pub unsafe extern "C" fn sift_cdict_serialize(
     blocks: u32,
     out: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || out.is_null() {
             return;
@@ -709,7 +643,6 @@ pub unsafe extern "C" fn sift_cdict_serialize(
                 }
             }
         }
-
         let mut hdr = [0u8; 8];
         hdr[0..4].copy_from_slice(&form.to_le_bytes());
         hdr[4..8].copy_from_slice(&dr.n.to_le_bytes());

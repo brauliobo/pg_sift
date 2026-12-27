@@ -1,16 +1,19 @@
-//! Parallel planner path construction & thread-pool pricing
-//! (replaces `src/host_pg/agg_exec_par_path.c`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
+use crate::abi::par::{SIFT_PAR_ITEMS_MIN, SIFT_PAR_WORD_AGGS, SIFT_ROWS_MORSELS};
+use crate::abi::pg_leaves::{
+    agg_exact_float, bms_add_member, c_try, debug_parallel_query, list_concat_copy, list_len,
+    list_nth_ptr, node_fields, p_u64, parallel_setup_cost, parallel_tuple_cost, pg_op, plan_op,
+    pull_var_clause, pwt_pg_entry, sift_agg_elem_ord_slot, sift_card_col, sift_f2_granule_rows,
+    u64_p,
+};
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_DIMS};
+use crate::abi::win_topn::CSiftAggAggPrice;
 use crate::c::sift_host_limit_get;
 use crate::consts::{SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
-use crate::host::sift_card_mean;
-use crate::host::sift_par_pool_threads;
+use crate::host::{
+    sift_agg_clause_prune, sift_agg_key_generic, sift_agg_rel_card_view, sift_agg_table_lead,
+    sift_agg_table_prune, sift_store_ops_for_oid,
+};
+use crate::host::{sift_card_mean, sift_par_pool_threads};
 use crate::host::{
     sift_rs_par_granule_worker_budget, sift_rs_par_pick_workers, sift_rs_par_threads_share,
 };
@@ -19,28 +22,16 @@ use crate::par::exec_bridges::{
     sift_rs_par_threads_take, sift_rs_par_unnest_rows, sift_rs_par_unnest_threads_ok,
 };
 use crate::par::pin_workers::sift_agg_pin_wanted;
-use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-
-use crate::abi::par::{SIFT_PAR_ITEMS_MIN, SIFT_PAR_WORD_AGGS, SIFT_ROWS_MORSELS};
-use crate::abi::pg_leaves::{
-    agg_exact_float, bms_add_member, c_try, debug_parallel_query, list_concat_copy, list_len,
-    list_nth_ptr, node_fields, p_u64, parallel_setup_cost, parallel_tuple_cost, pg_op, plan_op,
-    pull_var_clause, pwt_pg_entry, sift_agg_elem_ord_slot, sift_card_col, sift_f2_granule_rows,
-    u64_p,
-};
-use crate::abi::win_topn::CSiftAggAggPrice;
-use crate::host::{
-    sift_agg_clause_prune, sift_agg_key_generic, sift_agg_rel_card_view, sift_agg_table_lead,
-    sift_agg_table_prune, sift_store_ops_for_oid,
-};
 use crate::par::threads_run::sift_agg_par_wanted;
 use crate::pg::externs::{
     bms_is_member, max_parallel_workers_per_gather, parallel_leader_participation,
 };
-
+use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 const DICT_MAX: f64 = 65_536.0;
 pub const COLD_GROUPS: f64 = 400_000.0;
-
 #[inline]
 pub fn clamp_row_est(nrows: f64) -> f64 {
     if nrows <= 1.0 {
@@ -51,7 +42,6 @@ pub fn clamp_row_est(nrows: f64) -> f64 {
         nrows.round()
     }
 }
-
 #[inline]
 pub fn is_distinct_kind(kind: u32) -> bool {
     matches!(
@@ -61,7 +51,6 @@ pub fn is_distinct_kind(kind: u32) -> bool {
             | sift_abi::agg::SAGG_AVG_DISTINCT
     )
 }
-
 pub struct CostPick {
     pub serial_total: f64,
     pub once_total: f64,
@@ -74,9 +63,7 @@ pub struct CostPick {
     pub values: bool,
     pub nkeys: i32,
 }
-
 fn col_ns(sp: &CSiftAggSpec, c: &CSiftAggCol, tns: f64, nns: f64) -> f64 {
-    // SAFETY: `sp` and `c` are valid.
     {
         let d = c.derive;
         let t = if d > 0 {
@@ -92,12 +79,10 @@ fn col_ns(sp: &CSiftAggSpec, c: &CSiftAggCol, tns: f64, nns: f64) -> f64 {
         )
     }
 }
-
 fn spec_hatt(sp: &CSiftAggSpec, attno: i32) -> Result<i16, SiftError> {
     if attno <= 0 {
         return Ok(0);
     }
-    // SAFETY: `sp` is valid.
     {
         if sp.is_table {
             return Ok(attno as i16);
@@ -106,12 +91,10 @@ fn spec_hatt(sp: &CSiftAggSpec, attno: i32) -> Result<i16, SiftError> {
         Ok(r[0] as i64 as i16)
     }
 }
-
 unsafe fn is_key_col(sp: *const CSiftAggSpec, ha: i16) -> Result<bool, SiftError> {
     if ha <= 0 {
         return Ok(false);
     }
-    // SAFETY: `sp` is valid.
     unsafe {
         for i in 0..((*sp).nkeys as usize) {
             let k = &*(*sp).key.add(i);
@@ -122,7 +105,6 @@ unsafe fn is_key_col(sp: *const CSiftAggSpec, ha: i16) -> Result<bool, SiftError
     }
     Ok(false)
 }
-
 pub unsafe fn read_rows(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -131,7 +113,6 @@ pub unsafe fn read_rows(
     pg_out: &mut f64,
     fb: bool,
 ) -> Result<f64, SiftError> {
-    // SAFETY: reads `rel` fields and calls prune helpers under `c_try`.
     unsafe {
         let rf = node_fields(17, rel)?;
         let relid = rf[0] as u32;
@@ -173,7 +154,6 @@ pub unsafe fn read_rows(
         ))
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_granule_rows(
     r: *mut sift_abi::HostPlannerInfo,
@@ -181,7 +161,6 @@ pub unsafe extern "C" fn sift_agg_granule_rows(
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
 ) -> f64 {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let mut pg = 0.0;
@@ -189,7 +168,6 @@ pub unsafe extern "C" fn sift_agg_granule_rows(
         })
     }
 }
-
 pub unsafe fn gran_wb(
     r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
@@ -197,7 +175,6 @@ pub unsafe fn gran_wb(
     sc: *const CSiftAggAggPrice,
 ) -> Result<f64, SiftError> {
     let mut pg = 0.0;
-    // SAFETY: reads `rel` fields and computes worker budget.
     unsafe {
         let rows = read_rows(r, rel.cast(), sp, sc, &mut pg, true)?;
         let rf = node_fields(17, rel.cast())?;
@@ -214,14 +191,12 @@ pub unsafe fn gran_wb(
         ))
     }
 }
-
 pub unsafe fn key_dist(
     r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
     c: *const CSiftAggCol,
 ) -> Result<f64, SiftError> {
-    // SAFETY: looks up `pg_statistic.stadistinct` via `pg_op(8, ...)`.
     unsafe {
         let a = spec_hatt(&*(sp), i32::from((*c).attno))?;
         if a <= 0 {
@@ -238,13 +213,11 @@ pub unsafe fn key_dist(
         Ok(if nd > 0.0 { nd } else { -nd * rel_tups })
     }
 }
-
 pub unsafe fn cold_ns(
     r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
 ) -> Result<f64, SiftError> {
-    // SAFETY: inspects key columns for non-dictionary text cost.
     unsafe {
         for i in 0..((*sp).nkeys as usize) {
             let k = (*sp).key.add(i);
@@ -264,9 +237,7 @@ pub unsafe fn cold_ns(
     }
     Ok(25.0)
 }
-
 pub unsafe fn unnest_rows(sp: *const CSiftAggSpec, fr: f64) -> f64 {
-    // SAFETY: reads cardinality stats for unnest expansion estimate.
     unsafe {
         let x = (*sp).ext;
         let has_un = !x.is_null() && (*x).unnest;
@@ -298,7 +269,6 @@ pub unsafe fn unnest_rows(sp: *const CSiftAggSpec, fr: f64) -> f64 {
         )
     }
 }
-
 pub unsafe fn scan_ms_of(
     sp: *const CSiftAggSpec,
     tups: f64,
@@ -306,14 +276,10 @@ pub unsafe fn scan_ms_of(
     groups: f64,
     rscale: f64,
 ) -> Result<f64, SiftError> {
-    // SAFETY: estimates serial scan milliseconds from spec quals, keys, aggs, and ext.
     unsafe {
         let tk = sift_rs_par_text_key_ns(groups);
         let pr = unnest_rows(sp, fr);
-        let mut ns = 0.0f64;
-        let mut tq = 0.0f64;
-        let mut ens = 0.0f64;
-        let mut rr = 0.0f64;
+        let (mut ns, mut tq, mut ens, mut rr) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         let mut cols: *mut c_void = ptr::null_mut();
         let combined = c_try(|| list_concat_copy((*sp).indexqual.cast(), (*sp).vqual.cast()))?;
         let vars = c_try(|| pull_var_clause(combined.cast(), 0))?;
@@ -409,9 +375,7 @@ pub unsafe fn scan_ms_of(
         ))
     }
 }
-
 pub unsafe extern "C" fn pick_workers_cb(arg: *mut c_void, mg: c_int) -> c_int {
-    // SAFETY: `arg` points to stack `CostPick`.
     unsafe {
         let c = &*arg.cast::<CostPick>();
         sift_rs_par_pick_workers(
@@ -428,9 +392,7 @@ pub unsafe extern "C" fn pick_workers_cb(arg: *mut c_void, mg: c_int) -> c_int {
         )
     }
 }
-
 unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
-    // SAFETY: inspects `sp` and `sp->ext` arrays.
     unsafe {
         let x_ptr = (*sp).ext;
         if x_ptr.is_null() {
@@ -514,9 +476,7 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
         )
     }
 }
-
 pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
-    // SAFETY: checks whether backend compute threads should execute `sp`.
     unsafe {
         let ops = if (*sp).nparts == 0 {
             sift_store_ops_for_oid((*sp).relid, (*sp).is_table)
@@ -538,7 +498,6 @@ pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
         )
     }
 }
-
 pub unsafe extern "C" fn sift_agg_threads_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -548,7 +507,6 @@ pub unsafe extern "C" fn sift_agg_threads_price(
     once: f64,
     path: *mut c_void,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if sift_par_pool_threads() <= 1
@@ -589,5 +547,4 @@ pub unsafe extern "C" fn sift_agg_threads_price(
         });
     }
 }
-
 pub use crate::par::path_add::*;

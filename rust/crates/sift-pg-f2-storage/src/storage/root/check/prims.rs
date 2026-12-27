@@ -1,25 +1,19 @@
-//! PostgreSQL primitives for index and heap validation.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::{CChunk, CFsstChunk, CGranuleView};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::meta::key_enc::SiftKeyValC;
 use crate::f2::storage::root::check::{CDynStats, CKllSec};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
+use sift_abi::ffi::CSiftArrayLayout;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
 pub(crate) unsafe fn sift_f2s3_chk_mcxt_switch(
     cx: *mut sift_abi::HostMemCtx,
 ) -> *mut sift_abi::HostMemCtx {
     unsafe { crate::f2::storage::build::metadata_hooks::sift_f2d_mcxt_switch(cx) }
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
     rel: *mut HostRel,
     d: *const CSiftPartDesc,
@@ -40,7 +34,6 @@ pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
     *out = p;
     st
 }
-
 pub(crate) unsafe fn read_open_granule_inner(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -64,7 +57,6 @@ pub(crate) unsafe fn read_open_granule_inner(
         )
     }
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_read_gran_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -92,7 +84,6 @@ pub(crate) unsafe fn sift_f2s3_chk_read_gran_try(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_gran_ints_try(
     v: &CGranuleView,
     col: c_int,
@@ -112,25 +103,20 @@ pub(crate) unsafe fn sift_f2s3_chk_gran_ints_try(
         Ok(())
     }
 }
-
 pub(crate) use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open as sift_f2s3_chk_chunk_open_try;
-
 #[derive(Default)]
 pub(super) struct DecodedChunk {
     pub ints: *mut i64,
     pub floats: *mut f64,
     pub lengths: *mut u32,
 }
-
 pub(super) fn decode_chunk(
     ck: &CChunk,
     vclass: c_int,
 ) -> Result<DecodedChunk, sift_host::SiftError> {
     use crate::f2::storage::common::pg_alloc_cur;
     use crate::f2::storage::granule::dec::exports;
-
-    let nn = ck.nnonnull;
-    let mut decoded = DecodedChunk::default();
+    let (nn, mut decoded) = (ck.nnonnull, DecodedChunk::default());
     unsafe {
         match vclass {
             1 | 2 => {
@@ -163,14 +149,12 @@ pub(super) fn decode_chunk(
     }
     Ok(decoded)
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
     ck: *const CChunk,
     f: &mut CFsstChunk,
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ok = false;
         let st = crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open(ck, f, &mut ok, err);
@@ -184,7 +168,6 @@ pub(crate) unsafe fn sift_f2s3_chk_fsst_open_try(
         st
     }
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
     v: *const CGranuleView,
     col: c_int,
@@ -204,7 +187,6 @@ pub(crate) unsafe fn sift_f2s3_chk_array_layout_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
     v: *const CGranuleView,
     col: c_int,
@@ -239,8 +221,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
                 )
             })
         } else {
-            let mut p = ptr::null();
-            let mut valid = false;
+            let (mut p, mut valid) = (ptr::null(), false);
             let st = crate::guard::run_ffi(err, || {
                 crate::f2::storage::granule::codes::sift_rs_granule_point_str(
                     v,
@@ -257,7 +238,6 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -284,7 +264,6 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -298,7 +277,6 @@ pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_row_pack_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -306,7 +284,6 @@ pub(crate) unsafe fn sift_f2s3_chk_row_pack_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::host::row_pack_check_rs(rel, part.cast(), nrows) }
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(
     buf: *const c_char,
     len: u64,
@@ -329,7 +306,6 @@ pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
     rel: *mut HostRel,
     ro_out: &mut bool,
@@ -363,10 +339,8 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
         })
     }
 }
-
 pub(super) type ReadWideBlob =
     unsafe extern "C" fn(*mut c_void, *const c_char, u32, u32, i16, *mut c_void) -> usize;
-
 unsafe extern "C" {
     pub(crate) fn sift_f2s3_chk_test_bump(tag: c_int, delta: c_int);
     pub fn sift_f2s3_chk_mcxt_create_try(

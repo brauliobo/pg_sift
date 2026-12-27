@@ -1,25 +1,5 @@
-//! Safe Rust adapter for `sift-plan-ir::cte_props_driver` and `cte_props_series`,
-//! backed by `pl_cte_leaf`, `pl_cte_tree`, and direct Rust calls (zero C props dispatcher).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::pg;
-use sift_abi::pg::{INT4OID, INT8OID, INTERVALOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_host::SiftError;
-use sift_plan_ir::cte::body_driver::run_calendar_endpoint;
-use sift_plan_ir::cte::fold_driver::run_fold_consts;
-use sift_plan_ir::cte::props_driver::CtePropsHost;
-use sift_plan_ir::cte::props_driver::SeriesSafeStep;
-use sift_plan_ir::cte::props_driver::is_trunc_unit_year_or_finer;
-use sift_plan_ir::cte::props_series::CtePropsSeriesHost;
-use sift_plan_ir::cte::props_series::DateTruncArg;
-use sift_plan_ir::cte::props_series::SeriesConstInfo;
-use sift_plan_ir::cte::props_series::SeriesFnArgs;
-use sift_plan_ir::pg_ast::PgPtr;
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::pg_contain_volatile;
-use crate::plan::bridge::pg_ast::pg_equal;
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_equal};
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_INTERVAL_PL_DATE};
 use crate::plan::cte::engines::{
     resolve_values_rtes_rs, run_series_column_ref_rs, run_series_multi_ok_rs,
@@ -43,7 +23,16 @@ use crate::plan::cte::tree::{
     series_subst_mutator, unwrap_relabel, walk_expr,
 };
 use crate::plan::host::client::read;
-
+use crate::plan::host::pg;
+use sift_abi::pg::{INT4OID, INT8OID, INTERVALOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_host::SiftError;
+use sift_plan_ir::cte::body_driver::run_calendar_endpoint;
+use sift_plan_ir::cte::fold_driver::run_fold_consts;
+use sift_plan_ir::cte::props_driver::{CtePropsHost, SeriesSafeStep, is_trunc_unit_year_or_finer};
+use sift_plan_ir::cte::props_series::{
+    CtePropsSeriesHost, DateTruncArg, SeriesConstInfo, SeriesFnArgs,
+};
+use sift_plan_ir::pg_ast::PgPtr;
 pub fn trunc_unit_year_or_finer_rs(n: u64) -> Result<bool, SiftError> {
     if n == 0 || node_tags(n).1 != NK_CONST {
         return Ok(false);
@@ -56,7 +45,6 @@ pub fn trunc_unit_year_or_finer_rs(n: u64) -> Result<bool, SiftError> {
     pg::free(ci.value as *mut _)?;
     Ok(is_trunc_unit_year_or_finer(&s))
 }
-
 impl CtePropsSeriesHost for PgCteHost {
     fn fold_gs_fn_args(&mut self, fexpr: PgPtr) -> Result<Option<SeriesFnArgs>, SiftError> {
         let (ok, fe) = run_fold_consts(self, fexpr, 2, 0)?;
@@ -99,7 +87,6 @@ impl CtePropsSeriesHost for PgCteHost {
             step: PgPtr(a2),
         }))
     }
-
     fn const_series_info(&mut self, n: PgPtr) -> Result<SeriesConstInfo, SiftError> {
         let mut out = SeriesConstInfo::default();
         if n.is_null() || node_tags(n.0).1 != NK_CONST {
@@ -137,7 +124,6 @@ impl CtePropsSeriesHost for PgCteHost {
         }
         Ok(out)
     }
-
     fn make_series_const(&mut self, kind: u8, val: i64) -> Result<PgPtr, SiftError> {
         let (ty, is_i32) = match kind {
             2 => (INT4OID, true),
@@ -147,7 +133,6 @@ impl CtePropsSeriesHost for PgCteHost {
         };
         Ok(PgPtr(make_int_const(ty, is_i32, val)?))
     }
-
     fn ts_pl_interval_safe(
         &mut self,
         is_tstz: bool,
@@ -164,7 +149,6 @@ impl CtePropsSeriesHost for PgCteHost {
         )?;
         Ok((o.ok != 0).then_some(o.next as i64))
     }
-
     fn unwrap_date_trunc_arg(&mut self, n: PgPtr) -> Result<DateTruncArg, SiftError> {
         let p = n.0;
         if p == 0 || node_tags(p).1 != NK_FUNC {
@@ -205,7 +189,6 @@ impl CtePropsSeriesHost for PgCteHost {
             date_adt: ci.value as i32,
         })
     }
-
     fn eval_date_trunc_step(
         &mut self,
         fn_kind: u8,
@@ -223,25 +206,20 @@ impl CtePropsSeriesHost for PgCteHost {
         )?;
         Ok((o.lo as i64, o.hi as i64, o.next as i64))
     }
-
     fn calendar_endpoint(&mut self, n: PgPtr) -> Result<Option<(i64, i64)>, SiftError> {
         run_calendar_endpoint(self, n)
     }
 }
-
 impl CtePropsHost for PgCteHost {
     fn resolve_values_rtes(&mut self, q: PgPtr, outer: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(PgPtr(resolve_values_rtes_rs(q.0, outer.0)?))
     }
-
     fn rte_values_lists(&self, rte: PgPtr) -> PgPtr {
         PgPtr(fd_get(rte.0, FD_RTE_VALUES))
     }
-
     fn rtf_funcexpr(&self, rtf: PgPtr) -> PgPtr {
         PgPtr(fd_get(rtf.0, FD_RTF_EXPR))
     }
-
     fn subst_series_expr(
         &mut self,
         expr: PgPtr,
@@ -257,20 +235,16 @@ impl CtePropsHost for PgCteHost {
         )?
         .map(PgPtr))
     }
-
     fn fold_spine_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
         let (ok, res) = run_fold_consts(self, expr, 2, 0)?;
         Ok(ok.then_some(res))
     }
-
     fn fold_values_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
         Ok(fold_values_expr(expr.0)?.map(PgPtr))
     }
-
     fn contain_var_clause(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
         Ok(pred(109, expr.0, 0, 0)? != 0)
     }
-
     fn unwrap_series_tracked_col(&self, tlist: PgPtr, att: i16) -> PgPtr {
         let te = pred(105, tlist.0, att as i64 as u64, 0).unwrap_or(0);
         let mut ex = if te != 0 && read::tle_resjunk(te) == 0 {
@@ -307,7 +281,6 @@ impl CtePropsHost for PgCteHost {
         }
         PgPtr(ex)
     }
-
     fn series_column_ref(
         &mut self,
         rq: PgPtr,
@@ -318,7 +291,6 @@ impl CtePropsHost for PgCteHost {
     ) -> Result<bool, SiftError> {
         run_series_column_ref_rs(rq.0, r1, r2, values_lists.0, tracked.0)
     }
-
     fn series_multi_ok(
         &mut self,
         rq: PgPtr,
@@ -330,7 +302,6 @@ impl CtePropsHost for PgCteHost {
     ) -> Result<bool, SiftError> {
         run_series_multi_ok_rs(rq.0, values_lists.0, r1, r2, 0, rtf.0, tracked.0)
     }
-
     fn series_safe_step(&mut self, expr: PgPtr) -> Result<SeriesSafeStep, SiftError> {
         let p = expr.0;
         let (_, k, _) = node_tags(p);
@@ -386,7 +357,6 @@ impl CtePropsHost for PgCteHost {
         }
         Ok(out)
     }
-
     fn expr_const_free_quiet(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
         let p = expr.0;
         Ok(pred(109, p, 0, 0)? == 0
@@ -394,11 +364,9 @@ impl CtePropsHost for PgCteHost {
             && !pg_contain_volatile(expr)?
             && pred(108, p, 0, 0)? == 0)
     }
-
     fn tle_expr(&self, te: PgPtr) -> PgPtr {
         PgPtr(read::tle_expr(te.0))
     }
-
     fn exists_sublink_query(&self, c: PgPtr) -> PgPtr {
         if fd_get(c.0, FD_SL_TYPE) == PG_SL_EXISTS && fd_get(c.0, FD_SL_TESTEXPR) == 0 {
             PgPtr(fd_get(c.0, FD_SL_SUBSELECT))
@@ -406,7 +374,6 @@ impl CtePropsHost for PgCteHost {
             PgPtr::default()
         }
     }
-
     fn quals_ec_safe_seen(
         &mut self,
         quals: PgPtr,
@@ -420,21 +387,17 @@ impl CtePropsHost for PgCteHost {
         p_list_free(new_l);
         Ok(ok)
     }
-
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = pred(102, quals.0, 0, 0)?;
         Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
     }
-
     fn qual_is_strict_or_nulltest(&mut self, qual: PgPtr) -> Result<bool, SiftError> {
         Ok(node_tags(qual.0).1 == NK_NULLTEST || pred(112, qual.0, 0, 0)? == 0)
     }
-
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = pred(103, expr.0, 0, 0)?;
         Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
     }
-
     fn remap_seen_lhs_step(
         &mut self,
         prev: PgPtr,
@@ -484,7 +447,6 @@ impl CtePropsHost for PgCteHost {
         }
         Ok(Some((PgPtr(unwrap_relabel(folded.0)), other)))
     }
-
     fn match_srf_rte(
         &mut self,
         body: PgPtr,
@@ -592,7 +554,6 @@ impl CtePropsHost for PgCteHost {
         let (eok, er_f) = run_fold_consts(self, PgPtr(er_args), 2, 0)?;
         Ok(eok && pg_equal(er_f, rem_f)?)
     }
-
     fn exists_body_quiet_without_srf(
         &mut self,
         parents_tf: PgPtr,

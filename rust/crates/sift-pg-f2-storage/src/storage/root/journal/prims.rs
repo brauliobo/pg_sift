@@ -1,12 +1,4 @@
 //! Shared C-ABI structs and thin PG leaf imports for `f2_journal_ffi`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-
-pub use sift_abi::format::SIFT_F2_FMT_2_1;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::journal::SiftKeyJrnlHeader;
-use sift_f2_wire::key_journal::Edit;
-
 use crate::f2::storage::abi::base::CRelFileLocator;
 pub use crate::f2::storage::root::journal::host::{
     sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_check_drop_nn_try,
@@ -15,14 +7,17 @@ pub use crate::f2::storage::root::journal::host::{
     sift_f2s3_jrnl_shm_publish, sift_f2s3_jrnl_sole_unique_cands_try,
     sift_f2s3_jrnl_tuple_map_hash_try,
 };
+use core::ffi::{CStr, c_char, c_int, c_void};
+pub use sift_abi::format::SIFT_F2_FMT_2_1;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::journal::SiftKeyJrnlHeader;
+use sift_f2_wire::key_journal::Edit;
 use sift_host::SiftError;
-
 pub const SIFT_KJ_SLOTS: usize = 16;
 pub const SIFT_KJ_HDR_EMPTY: u32 = 1 << 0;
 pub const SIFT_KJ_AGE_MAX: u32 = 1 << 30;
 pub const SIFT_KJ_VERSION_LEGACY: u16 = 1;
 pub const SIFT_KJ_VERSION_V2: u16 = 2;
-
 pub use crate::abi::consts::{SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK};
 pub const JOURNAL_INCOMPLETE: c_int = 2;
 pub const JOURNAL_LINEAGE: c_int = 3;
@@ -30,32 +25,26 @@ pub const JOURNAL_TRIMMED: c_int = 4;
 pub const JOURNAL_SNAPSHOT: c_int = 5;
 pub const JOURNAL_AGED: c_int = 7;
 pub use crate::abi::consts::SIFT_CONN_OVERFLOW;
-
 pub const SIFT_JID_OK: c_int = 0;
 pub const SIFT_JID_NONE: c_int = 1;
 pub const SIFT_JID_NOT_INTEGER: c_int = 2;
 pub const SIFT_JID_AMBIGUOUS: c_int = 3;
 pub const SIFT_JID_CONFLICT: c_int = 4;
-
 pub const SIFT_KJ_CHG: u32 = 1;
 pub const SIFT_KJ_ADD: u32 = 2;
 pub const SIFT_KJ_INS: u32 = 3;
 pub const SIFT_KJ_MAP: u32 = 4;
 pub const SIFT_KJ_MAP_COV: u32 = 5;
 pub use crate::f2::consts::SIFT_KJ_MULTI_SPEC;
-
 pub const SIFT_KJ_ACT_INSERT: u8 = 1;
 pub const SIFT_KJ_ACT_UPDATE: u8 = 2;
 pub const SIFT_KJ_ACT_DELETE: u8 = 3;
-
 pub const SIFT_KJ_DOM_ENTITY: u8 = 1;
 pub const SIFT_KJ_DOM_MAPPING: u8 = 2;
 pub const SIFT_KJ_DOM_UNKEYED: u8 = 3;
-
 pub const SIFT_KJ_FL_BEFORE: u16 = 1 << 0;
 pub const SIFT_KJ_FL_AFTER: u16 = 1 << 1;
 pub const SIFT_KJ_FL_COMPLETE: u16 = 1 << 2;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CConnStamp {
@@ -63,7 +52,6 @@ pub struct CConnStamp {
     pub xmin: u32,
     pub reserved: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CConnKeys {
@@ -74,7 +62,6 @@ pub struct CConnKeys {
     pub cap: u32,
     pub nkept: u64,
 }
-
 impl Default for CConnKeys {
     fn default() -> Self {
         Self {
@@ -87,7 +74,6 @@ impl Default for CConnKeys {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CJournalDirty {
@@ -98,9 +84,7 @@ pub struct CJournalDirty {
     pub keys: CConnKeys,
     pub map_hashes: CConnKeys,
 }
-
 pub use sift_pg_col::host::types::CJournalIdentity;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CJrnlXactInfo {
@@ -113,7 +97,6 @@ pub struct CJrnlXactInfo {
     pub is_serializable: bool,
     pub is_par_worker: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CJrnlSnapInfo {
@@ -121,7 +104,6 @@ pub struct CJrnlSnapInfo {
     pub is_mvcc: bool,
     pub baseline_in_snap: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CJrnlRelMeta {
@@ -134,7 +116,6 @@ pub struct CJrnlRelMeta {
     pub after_trig_pending: bool,
     pub minor: u16,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CJrnlColRelCache {
@@ -144,19 +125,15 @@ pub struct CJrnlColRelCache {
     pub hint_lineage: u64,
     pub full_mask: u16,
 }
-
 pub(crate) use crate::f2::storage::part::vis::xid_is_normal;
-
 #[inline]
 pub const fn xid_precedes(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) < 0
 }
-
 #[inline]
 pub const fn kj_hdr_key_att(flags: u32) -> i16 {
     ((flags >> 16) & 0x7FFF) as i16
 }
-
 #[inline]
 pub const fn kj_hdr_key_flags(att: i16) -> u32 {
     if att > 0 {
@@ -165,7 +142,6 @@ pub const fn kj_hdr_key_flags(att: i16) -> u32 {
         0
     }
 }
-
 #[inline]
 pub const fn journal_attr_bit(att: i16) -> u64 {
     if att > 0 && att <= 64 {
@@ -174,13 +150,11 @@ pub const fn journal_attr_bit(att: i16) -> u64 {
         u64::MAX
     }
 }
-
 #[inline]
 pub const fn age_horizon_from(next_xid: u32) -> u32 {
     let h = next_xid.wrapping_sub(SIFT_KJ_AGE_MAX);
     if xid_is_normal(h) { h } else { u32::MAX }
 }
-
 pub unsafe fn rel_or_att_name(rel: *mut HostRel, att: i16) -> Result<String, SiftError> {
     let mut buf = [0u8; 128];
     unsafe { sift_jrnl_attname(rel, att, buf.as_mut_ptr().cast(), buf.len()) };
@@ -189,13 +163,10 @@ pub unsafe fn rel_or_att_name(rel: *mut HostRel, att: i16) -> Result<String, Sif
         .to_string_lossy()
         .into_owned())
 }
-
 pub type EditFn = unsafe extern "C" fn(*mut c_void, *const Edit);
-
 pub fn sift_f2s3_jrnl_test_add(tag: c_int, delta: u64) {
     crate::f2::storage::root::journal::host::jrnl_test_add_rs(tag, delta);
 }
-
 fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool {
     use sift_f2_manifest::journal::{
         SIFT_KJ_CLEAN, SIFT_KJ_EDIT_SIZE, SIFT_KJ_PAGE_HDR_SIZE, SIFT_KJ_REC_SIZE, SIFT_KJ_SUMMARY,
@@ -219,7 +190,6 @@ fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool
         && end == used
         && (has || (jp.version & SIFT_KJ_CLEAN) == 0)
 }
-
 pub unsafe fn sift_f2s3_jrnl_lock_page_try(
     index: *mut HostRel,
     blk: u32,
@@ -282,11 +252,9 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
         })
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_unlock_buf(buf: c_int) {
     unsafe { crate::f2::manifest::pg_io::sift_f2_pg_buf_unlock_release(buf) };
 }
-
 #[inline]
 const fn later_xid(a: u32, b: u32) -> u32 {
     if !xid_is_normal(a) {
@@ -299,7 +267,6 @@ const fn later_xid(a: u32, b: u32) -> u32 {
         a
     }
 }
-
 unsafe fn jrnl_write_page_inner(
     index: *mut HostRel,
     buf: c_int,
@@ -340,7 +307,6 @@ unsafe fn jrnl_write_page_inner(
     }
     Ok(())
 }
-
 pub unsafe fn sift_f2s3_jrnl_store_page_try(
     index: *mut HostRel,
     buf: c_int,
@@ -354,7 +320,6 @@ pub unsafe fn sift_f2s3_jrnl_store_page_try(
         })
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_create_pages_try(
     index: *mut HostRel,
     h: &mut SiftKeyJrnlHeader,
@@ -417,7 +382,6 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(
         })
     }
 }
-
 unsafe fn jrnl_meta_blk(index: *mut HostRel, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
     let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe {
@@ -428,7 +392,6 @@ unsafe fn jrnl_meta_blk(index: *mut HostRel, err: *mut SiftErrBuf) -> Result<u32
     }
     Ok(m.jrnl_blk)
 }
-
 pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
     index: *mut HostRel,
     h: *const SiftKeyJrnlHeader,
@@ -457,7 +420,6 @@ pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
         })
     }
 }
-
 unsafe fn jrnl_edit_hdr_try(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
@@ -491,7 +453,6 @@ unsafe fn jrnl_edit_hdr_try(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_raise_trim_try(
     index: *mut HostRel,
     trim: u32,
@@ -508,7 +469,6 @@ pub unsafe fn sift_f2s3_jrnl_raise_trim_try(
         })
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_restore_empty_try(
     index: *mut HostRel,
     lineage: u64,
@@ -535,7 +495,6 @@ pub unsafe fn sift_f2s3_jrnl_restore_empty_try(
     }
     st
 }
-
 pub unsafe fn sift_f2s3_jrnl_peek_pages_try(
     index: *mut HostRel,
     blk: u32,
@@ -552,7 +511,6 @@ pub unsafe fn sift_f2s3_jrnl_peek_pages_try(
         })
     }
 }
-
 unsafe extern "C" {
     pub fn sift_f2s3_jrnl_visit(tag: c_int, count: u32);
     #[cfg(feature = "testing")]

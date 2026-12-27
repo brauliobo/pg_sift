@@ -1,14 +1,9 @@
-//! Raw Vulkan C-ABI structs and function pointer types (`agg/vk/min.h`).
-
-use core::ffi::{c_char, c_void};
-
 use crate::gpu::vk::abi::{
     VK_MAX_MEMORY_HEAPS, VK_MAX_MEMORY_TYPES, VK_STYPE_PHYSICAL_DEVICE_FEATURES_2,
     VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, VK_STYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
     VK_TRUE, VkHandle, VkResult,
 };
-
-// ---- Vulkan C-ABI structs (`agg/vk/min.h`) ----
+use core::ffi::{c_char, c_void};
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkCommandBufferAllocateInfo {
@@ -18,7 +13,6 @@ pub struct VkCommandBufferAllocateInfo {
     pub level: u32,
     pub command_buffer_count: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkDescriptorSetAllocateInfo {
@@ -28,7 +22,6 @@ pub struct VkDescriptorSetAllocateInfo {
     pub descriptor_set_count: u32,
     pub p_set_layouts: *const VkHandle,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkMemoryAllocateInfo {
@@ -37,7 +30,6 @@ pub struct VkMemoryAllocateInfo {
     pub allocation_size: u64,
     pub memory_type_index: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkCommandBufferBeginInfo {
@@ -46,7 +38,6 @@ pub struct VkCommandBufferBeginInfo {
     pub flags: u32,
     pub p_inheritance_info: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct VkBufferCopy {
@@ -54,7 +45,6 @@ pub struct VkBufferCopy {
     pub dst_offset: u64,
     pub size: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkMemoryBarrier {
@@ -63,7 +53,6 @@ pub struct VkMemoryBarrier {
     pub src_access_mask: u32,
     pub dst_access_mask: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkBufferCreateInfo {
@@ -76,7 +65,6 @@ pub struct VkBufferCreateInfo {
     pub queue_family_index_count: u32,
     pub p_queue_family_indices: *const u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkCommandPoolCreateInfo {
@@ -85,7 +73,6 @@ pub struct VkCommandPoolCreateInfo {
     pub flags: u32,
     pub queue_family_index: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct VkSpecializationMapEntry {
@@ -93,7 +80,6 @@ pub struct VkSpecializationMapEntry {
     pub offset: u32,
     pub size: usize,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkSpecializationInfo {
@@ -102,7 +88,6 @@ pub struct VkSpecializationInfo {
     pub data_size: usize,
     pub p_data: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPipelineShaderStageCreateInfo {
@@ -114,7 +99,6 @@ pub struct VkPipelineShaderStageCreateInfo {
     pub p_name: *const c_char,
     pub p_specialization_info: *const VkSpecializationInfo,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkComputePipelineCreateInfo {
@@ -126,14 +110,12 @@ pub struct VkComputePipelineCreateInfo {
     pub base_pipeline_handle: VkHandle,
     pub base_pipeline_index: i32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkDescriptorPoolSize {
     pub r#type: u32,
     pub descriptor_count: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkDescriptorPoolCreateInfo {
@@ -144,7 +126,6 @@ pub struct VkDescriptorPoolCreateInfo {
     pub pool_size_count: u32,
     pub p_pool_sizes: *const VkDescriptorPoolSize,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkDescriptorSetLayoutBinding {
@@ -154,7 +135,6 @@ pub struct VkDescriptorSetLayoutBinding {
     pub stage_flags: u32,
     pub p_immutable_samplers: *const VkHandle,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkDescriptorSetLayoutCreateInfo {
@@ -164,7 +144,6 @@ pub struct VkDescriptorSetLayoutCreateInfo {
     pub binding_count: u32,
     pub p_bindings: *const VkDescriptorSetLayoutBinding,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkDeviceQueueCreateInfo {
@@ -175,7 +154,6 @@ pub struct VkDeviceQueueCreateInfo {
     pub queue_count: u32,
     pub p_queue_priorities: *const f32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkDeviceCreateInfo {
@@ -190,7 +168,6 @@ pub struct VkDeviceCreateInfo {
     pub pp_enabled_extension_names: *const *const c_char,
     pub p_enabled_features: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkFenceCreateInfo {
@@ -198,7 +175,6 @@ pub struct VkFenceCreateInfo {
     pub p_next: *const c_void,
     pub flags: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkApplicationInfo {
@@ -210,7 +186,6 @@ pub struct VkApplicationInfo {
     pub engine_version: u32,
     pub api_version: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkInstanceCreateInfo {
@@ -223,7 +198,6 @@ pub struct VkInstanceCreateInfo {
     pub enabled_extension_count: u32,
     pub pp_enabled_extension_names: *const *const c_char,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPipelineCacheCreateInfo {
@@ -233,7 +207,6 @@ pub struct VkPipelineCacheCreateInfo {
     pub initial_data_size: usize,
     pub p_initial_data: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPushConstantRange {
@@ -241,7 +214,6 @@ pub struct VkPushConstantRange {
     pub offset: u32,
     pub size: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPipelineLayoutCreateInfo {
@@ -253,7 +225,6 @@ pub struct VkPipelineLayoutCreateInfo {
     pub push_constant_range_count: u32,
     pub p_push_constant_ranges: *const VkPushConstantRange,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkQueryPoolCreateInfo {
@@ -264,7 +235,6 @@ pub struct VkQueryPoolCreateInfo {
     pub query_count: u32,
     pub pipeline_statistics: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkSemaphoreCreateInfo {
@@ -272,7 +242,6 @@ pub struct VkSemaphoreCreateInfo {
     pub p_next: *const c_void,
     pub flags: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkShaderModuleCreateInfo {
@@ -282,14 +251,12 @@ pub struct VkShaderModuleCreateInfo {
     pub code_size: usize,
     pub p_code: *const u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkExtensionProperties {
     pub extension_name: [c_char; 256],
     pub spec_version: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct VkMemoryRequirements {
@@ -297,21 +264,18 @@ pub struct VkMemoryRequirements {
     pub alignment: u64,
     pub memory_type_bits: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct VkMemoryType {
     pub property_flags: u32,
     pub heap_index: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct VkMemoryHeap {
     pub size: u64,
     pub flags: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDeviceMemoryProperties {
@@ -320,7 +284,6 @@ pub struct VkPhysicalDeviceMemoryProperties {
     pub memory_heap_count: u32,
     pub memory_heaps: [VkMemoryHeap; VK_MAX_MEMORY_HEAPS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDeviceMemoryProperties2 {
@@ -328,7 +291,6 @@ pub struct VkPhysicalDeviceMemoryProperties2 {
     pub p_next: *mut c_void,
     pub memory_properties: VkPhysicalDeviceMemoryProperties,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDeviceMemoryBudgetPropertiesEXT {
@@ -337,7 +299,6 @@ pub struct VkPhysicalDeviceMemoryBudgetPropertiesEXT {
     pub heap_budget: [u64; VK_MAX_MEMORY_HEAPS],
     pub heap_usage: [u64; VK_MAX_MEMORY_HEAPS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDevicePCIBusInfoPropertiesEXT {
@@ -348,7 +309,6 @@ pub struct VkPhysicalDevicePCIBusInfoPropertiesEXT {
     pub pci_device: u32,
     pub pci_function: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDeviceSubgroupProperties {
@@ -359,7 +319,6 @@ pub struct VkPhysicalDeviceSubgroupProperties {
     pub supported_operations: u32,
     pub quad_operations_in_all_stages: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkExtent3D {
@@ -367,7 +326,6 @@ pub struct VkExtent3D {
     pub height: u32,
     pub depth: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkQueueFamilyProperties {
@@ -376,7 +334,6 @@ pub struct VkQueueFamilyProperties {
     pub timestamp_valid_bits: u32,
     pub min_image_transfer_granularity: VkExtent3D,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkSubmitInfo {
@@ -390,7 +347,6 @@ pub struct VkSubmitInfo {
     pub signal_semaphore_count: u32,
     pub p_signal_semaphores: *const VkHandle,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkDescriptorBufferInfo {
@@ -398,7 +354,6 @@ pub struct VkDescriptorBufferInfo {
     pub offset: u64,
     pub range: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkWriteDescriptorSet {
@@ -413,14 +368,11 @@ pub struct VkWriteDescriptorSet {
     pub p_buffer_info: *const VkDescriptorBufferInfo,
     pub p_texel_buffer_view: *const VkHandle,
 }
-
-/// Raw byte-exact layout for `VkPhysicalDeviceProperties` (824 bytes, align 8).
 #[repr(C, align(8))]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDevicePropertiesRaw {
     pub bytes: [u8; 824],
 }
-
 impl VkPhysicalDevicePropertiesRaw {
     pub const fn zeroed() -> Self {
         Self { bytes: [0u8; 824] }
@@ -480,7 +432,6 @@ impl VkPhysicalDevicePropertiesRaw {
         self.bytes[296 + 424..296 + 428].copy_from_slice(&v.to_ne_bytes());
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDeviceProperties2Raw {
@@ -488,7 +439,6 @@ pub struct VkPhysicalDeviceProperties2Raw {
     pub p_next: *mut c_void,
     pub properties: VkPhysicalDevicePropertiesRaw,
 }
-
 #[repr(C, align(8))]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDeviceFeatures2Raw {
@@ -496,7 +446,6 @@ pub struct VkPhysicalDeviceFeatures2Raw {
     pub p_next: *mut c_void,
     pub features: [u32; 55], // 220 bytes + 4 pad -> 240 total
 }
-
 impl VkPhysicalDeviceFeatures2Raw {
     pub const fn zeroed(p_next: *mut c_void) -> Self {
         Self {
@@ -520,7 +469,6 @@ impl VkPhysicalDeviceFeatures2Raw {
         self.features[164 / 4] = VK_TRUE;
     }
 }
-
 #[repr(C, align(8))]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDeviceVulkan11FeaturesRaw {
@@ -528,7 +476,6 @@ pub struct VkPhysicalDeviceVulkan11FeaturesRaw {
     pub p_next: *mut c_void,
     pub fields: [u32; 12],
 }
-
 impl VkPhysicalDeviceVulkan11FeaturesRaw {
     pub const fn zeroed(p_next: *mut c_void) -> Self {
         Self {
@@ -544,7 +491,6 @@ impl VkPhysicalDeviceVulkan11FeaturesRaw {
         self.fields[0] = VK_TRUE;
     }
 }
-
 #[repr(C, align(8))]
 #[derive(Copy, Clone)]
 pub struct VkPhysicalDeviceVulkan12FeaturesRaw {
@@ -552,7 +498,6 @@ pub struct VkPhysicalDeviceVulkan12FeaturesRaw {
     pub p_next: *mut c_void,
     pub fields: [u32; 47],
 }
-
 impl VkPhysicalDeviceVulkan12FeaturesRaw {
     pub const fn zeroed(p_next: *mut c_void) -> Self {
         Self {
@@ -584,7 +529,6 @@ impl VkPhysicalDeviceVulkan12FeaturesRaw {
         self.fields[(152 - 16) / 4] = VK_TRUE;
     }
 }
-
 const _: () = {
     assert!(core::mem::size_of::<VkPhysicalDeviceProperties2Raw>() == 840);
     assert!(core::mem::size_of::<VkPhysicalDeviceFeatures2Raw>() == 240);
@@ -595,27 +539,18 @@ const _: () = {
     assert!(core::mem::size_of::<VkPhysicalDevicePCIBusInfoPropertiesEXT>() == 32);
     assert!(core::mem::size_of::<VkPhysicalDeviceSubgroupProperties>() == 32);
 };
-
-// ---- Vulkan function pointer types ----
 pub type PfnVkVoid = unsafe extern "C" fn();
-
 #[repr(C)]
 union VkFnCast<F: Copy> {
     void_fn: PfnVkVoid,
     typed: F,
 }
-
-/// Reinterprets a non-null `PFN_vkVoidFunction` returned by Vulkan proc lookup as `F`.
-///
-/// # Safety
-/// `p` must point to a Vulkan entry point whose C ABI signature matches `F`.
 #[inline]
 pub unsafe fn cast_vk_fn<F: Copy>(p: PfnVkVoid) -> F {
     const {
         assert!(core::mem::size_of::<PfnVkVoid>() == core::mem::size_of::<F>());
         assert!(core::mem::align_of::<PfnVkVoid>() == core::mem::align_of::<F>());
     }
-    // SAFETY: caller guarantees `p` matches `F`; size and alignment verified above.
     unsafe { VkFnCast { void_fn: p }.typed }
 }
 pub type PfnGetInstanceProcAddr =
@@ -639,7 +574,6 @@ pub type PfnCreateDevice = unsafe extern "C" fn(
     *mut VkHandle,
 ) -> VkResult;
 pub type PfnGetDevProcAddr = unsafe extern "C" fn(VkHandle, *const c_char) -> Option<PfnVkVoid>;
-
 pub type PfnDestroyDevice = unsafe extern "C" fn(VkHandle, *const c_void);
 pub type PfnGetDevQueue = unsafe extern "C" fn(VkHandle, u32, u32, *mut VkHandle);
 pub type PfnCreateBuffer = unsafe extern "C" fn(

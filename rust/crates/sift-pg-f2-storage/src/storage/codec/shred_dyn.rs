@@ -1,23 +1,15 @@
-//! C-ABI FFI exports for Format 2.1/2.5 dynamic JSONB shredding
-//! (`src/col/shred/{dyn.c,dyn_io.c}`), backed by `sift_shred::dyn_jsonb` +
-//! `sift_shred::dyn_wire` + `CAbiHost`.
-
+use crate::c::CAbiHost;
+pub use crate::f2::storage::abi::{CSiftDynStats, CSiftDynZone};
+use crate::f2::storage::codec::core::export_vec_buf;
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
-
 use sift_host::SiftError;
+pub use sift_pg_col::host::types::CSiftDynConfig;
 use sift_shred::dyn_jsonb::{
     DynBuilder, DynConfig, DynPart, DynTypeTag, DynValue, SIFT_DYN_Z_HAS_INT, SIFT_DYN_Z_HAS_STR,
     dyn_bloom_i64, dyn_bloom_str,
 };
 use sift_shred::jsonb::JsonbContainer;
-
-use crate::c::CAbiHost;
-pub use crate::f2::storage::abi::{CSiftDynStats, CSiftDynZone};
-use crate::f2::storage::codec::core::export_vec_buf;
-
-pub use sift_pg_col::host::types::CSiftDynConfig;
-
 /// C-ABI mirror of `SiftDynValue` in `src/col/shred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -29,16 +21,13 @@ pub struct CSiftDynValue {
     pub s: *const c_char,
     pub slen: u32,
 }
-
 struct RsDynBuilder {
     inner: Option<DynBuilder>,
 }
-
 struct RsDynPart {
     inner: DynPart,
     c_zones: Vec<Vec<CSiftDynZone>>,
 }
-
 impl RsDynPart {
     fn from_part(part: DynPart) -> Self {
         let stats = part.stats();
@@ -60,141 +49,101 @@ impl RsDynPart {
         }
     }
 }
-
-/// Creates a new Rust `DynBuilder` handle (`sift_dyn_builder_create`).
-///
-/// # Safety
-/// `cfg` may be null or point to a valid `SiftDynConfig`.
 pub unsafe fn sift_rs_dyn_builder_create(cfg: *const CSiftDynConfig) -> *mut c_void {
-    let rust_cfg = if cfg.is_null() {
-        DynConfig::default()
-    } else {
-        // SAFETY: caller guarantees `cfg` points to a valid `CSiftDynConfig`.
-        let c = unsafe { *cfg };
-        let granule_ends = if c.ngranule_ends > 0 && !c.granule_ends.is_null() {
-            // SAFETY: caller guarantees `granule_ends` holds `ngranule_ends` u32s.
-            unsafe { slice::from_raw_parts(c.granule_ends, c.ngranule_ends as usize) }.to_vec()
+    unsafe {
+        let rust_cfg = if cfg.is_null() {
+            DynConfig::default()
         } else {
-            Vec::new()
+            let c = *cfg;
+            let granule_ends = if c.ngranule_ends > 0 && !c.granule_ends.is_null() {
+                (slice::from_raw_parts(c.granule_ends, c.ngranule_ends as usize)).to_vec()
+            } else {
+                Vec::new()
+            };
+            DynConfig {
+                max_subcols: c.max_subcols,
+                min_rows_promote: c.min_rows_promote,
+                granule_rows: c.granule_rows,
+                blob_threshold: c.blob_threshold,
+                jsonb_att: c.jsonb_att,
+                granule_ends,
+            }
         };
-        DynConfig {
-            max_subcols: c.max_subcols,
-            min_rows_promote: c.min_rows_promote,
-            granule_rows: c.granule_rows,
-            blob_threshold: c.blob_threshold,
-            jsonb_att: c.jsonb_att,
-            granule_ends,
-        }
-    };
-    Box::into_raw(Box::new(RsDynBuilder {
-        inner: Some(DynBuilder::new(rust_cfg)),
-    }))
-    .cast::<c_void>()
+        Box::into_raw(Box::new(RsDynBuilder {
+            inner: Some(DynBuilder::new(rust_cfg)),
+        }))
+        .cast::<c_void>()
+    }
 }
-
-/// Drops a `RsDynBuilder` handle.
-///
-/// # Safety
-/// `b` must be null or a live handle returned by `sift_rs_dyn_builder_create`.
 pub unsafe fn sift_rs_dyn_builder_drop(b: *mut c_void) {
     if !b.is_null() {
-        // SAFETY: reconstructs Box allocated in `sift_rs_dyn_builder_create`.
         drop(unsafe { Box::from_raw(b.cast::<RsDynBuilder>()) });
     }
 }
-
 #[inline]
 unsafe fn builder_mut<'a>(b: *mut c_void) -> Option<&'a mut DynBuilder> {
     if b.is_null() {
         return None;
     }
-    // SAFETY: caller guarantees `b` is a live `RsDynBuilder`.
     unsafe { (*b.cast::<RsDynBuilder>()).inner.as_mut() }
 }
-
-/// # Safety
-/// `b` must be a live `RsDynBuilder`.
 pub unsafe fn sift_rs_dyn_builder_begin_row(b: *mut c_void) {
-    // SAFETY: `b` validated inside helper.
     if let Some(bld) = unsafe { builder_mut(b) } {
         bld.begin_row();
     }
 }
-
-/// # Safety
-/// `b` must be a live `RsDynBuilder`.
 pub unsafe fn sift_rs_dyn_builder_end_row(b: *mut c_void) {
-    // SAFETY: `b` validated inside helper.
     if let Some(bld) = unsafe { builder_mut(b) } {
         bld.end_row();
     }
 }
-
 #[inline]
 unsafe fn slice_bytes<'a>(p: *const c_char, len: u32) -> &'a [u8] {
-    {
-        // SAFETY: caller guarantees `p` holds `len` readable bytes.
-        unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) }
-    }
+    unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) }
 }
-
-/// # Safety
-/// `b` is a live `RsDynBuilder`; `key` holds `klen` bytes.
 pub(crate) unsafe fn sift_rs_dyn_builder_put_null(b: *mut c_void, key: *const c_char, klen: u32) {
-    // SAFETY: validated pointers.
-    if let Some(bld) = unsafe { builder_mut(b) } {
-        // SAFETY: `key` holds `klen` bytes.
-        bld.put_null(unsafe { slice_bytes(key, klen) });
+    unsafe {
+        if let Some(bld) = builder_mut(b) {
+            bld.put_null(slice_bytes(key, klen));
+        }
     }
 }
-
-/// # Safety
-/// `b` is a live `RsDynBuilder`; `key` holds `klen` bytes.
 pub(crate) unsafe fn sift_rs_dyn_builder_put_bool(
     b: *mut c_void,
     key: *const c_char,
     klen: u32,
     v: bool,
 ) {
-    // SAFETY: validated pointers.
-    if let Some(bld) = unsafe { builder_mut(b) } {
-        // SAFETY: `key` holds `klen` bytes.
-        bld.put_bool(unsafe { slice_bytes(key, klen) }, v);
+    unsafe {
+        if let Some(bld) = builder_mut(b) {
+            bld.put_bool(slice_bytes(key, klen), v);
+        }
     }
 }
-
-/// # Safety
-/// `b` is a live `RsDynBuilder`; `key` holds `klen` bytes.
 pub(crate) unsafe fn sift_rs_dyn_builder_put_i64(
     b: *mut c_void,
     key: *const c_char,
     klen: u32,
     v: i64,
 ) {
-    // SAFETY: validated pointers.
-    if let Some(bld) = unsafe { builder_mut(b) } {
-        // SAFETY: `key` holds `klen` bytes.
-        bld.put_i64(unsafe { slice_bytes(key, klen) }, v);
+    unsafe {
+        if let Some(bld) = builder_mut(b) {
+            bld.put_i64(slice_bytes(key, klen), v);
+        }
     }
 }
-
-/// # Safety
-/// `b` is a live `RsDynBuilder`; `key` holds `klen` bytes.
 pub(crate) unsafe fn sift_rs_dyn_builder_put_f64(
     b: *mut c_void,
     key: *const c_char,
     klen: u32,
     v: f64,
 ) {
-    // SAFETY: validated pointers.
-    if let Some(bld) = unsafe { builder_mut(b) } {
-        // SAFETY: `key` holds `klen` bytes.
-        bld.put_f64(unsafe { slice_bytes(key, klen) }, v);
+    unsafe {
+        if let Some(bld) = builder_mut(b) {
+            bld.put_f64(slice_bytes(key, klen), v);
+        }
     }
 }
-
-/// # Safety
-/// `b` is a live `RsDynBuilder`; `key` holds `klen` bytes; `s` holds `slen` bytes.
 pub(crate) unsafe fn sift_rs_dyn_builder_put_str(
     b: *mut c_void,
     key: *const c_char,
@@ -202,16 +151,12 @@ pub(crate) unsafe fn sift_rs_dyn_builder_put_str(
     s: *const c_char,
     slen: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if let Some(bld) = builder_mut(b) {
             bld.put_str(slice_bytes(key, klen), slice_bytes(s, slen));
         }
     }
 }
-
-/// # Safety
-/// `b` is a live `RsDynBuilder`; `key` holds `klen` bytes; `raw` holds `rlen` bytes.
 pub(crate) unsafe fn sift_rs_dyn_builder_put_raw_json(
     b: *mut c_void,
     key: *const c_char,
@@ -220,7 +165,6 @@ pub(crate) unsafe fn sift_rs_dyn_builder_put_raw_json(
     raw: *const c_char,
     rlen: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(t) = u8::try_from(tag).ok().and_then(DynTypeTag::from_u8) else {
             return;
@@ -230,40 +174,29 @@ pub(crate) unsafe fn sift_rs_dyn_builder_put_raw_json(
         }
     }
 }
-
-/// Ingests a raw PostgreSQL `JsonbContainer` byte slice as one row.
-///
-/// # Safety
-/// `b` is a live `RsDynBuilder`; `jb_bytes` is null or holds `jb_len` readable bytes.
 pub unsafe fn sift_rs_dyn_builder_add_jsonb_bytes(
     b: *mut c_void,
     jb_bytes: *const u8,
     jb_len: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: validated inside helper.
-    let bld = unsafe { builder_mut(b) }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_dyn_builder_add_jsonb: null or finished builder".to_owned(),
-    })?;
-    if jb_bytes.is_null() || jb_len == 0 {
-        bld.add_jsonb(None)?;
-    } else {
-        // SAFETY: caller guarantees `jb_bytes` holds `jb_len` readable bytes.
-        let raw = unsafe { slice::from_raw_parts(jb_bytes, jb_len) };
-        let container = JsonbContainer::parse(raw)?;
-        bld.add_jsonb(Some(&container))?;
+    unsafe {
+        let bld = builder_mut(b).ok_or_else(|| SiftError::InvalidParam {
+            msg: "sift_dyn_builder_add_jsonb: null or finished builder".to_owned(),
+        })?;
+        if jb_bytes.is_null() || jb_len == 0 {
+            bld.add_jsonb(None)?;
+        } else {
+            let raw = slice::from_raw_parts(jb_bytes, jb_len);
+            let container = JsonbContainer::parse(raw)?;
+            bld.add_jsonb(Some(&container))?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Finalizes a `RsDynBuilder` into an opaque `RsDynPart` handle.
-///
-/// # Safety
-/// `b` must be a live `RsDynBuilder`.
 pub unsafe fn sift_rs_dyn_builder_finish(b: *mut c_void) -> *mut c_void {
     if b.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: caller guarantees `b` is a live `RsDynBuilder`.
     let bld_opt = unsafe { &mut (*b.cast::<RsDynBuilder>()).inner };
     let Some(bld) = bld_opt.take() else {
         return ptr::null_mut();
@@ -271,65 +204,41 @@ pub unsafe fn sift_rs_dyn_builder_finish(b: *mut c_void) -> *mut c_void {
     let part = bld.finish();
     Box::into_raw(Box::new(RsDynPart::from_part(part))).cast::<c_void>()
 }
-
-/// Drops a `RsDynPart` handle.
-///
-/// # Safety
-/// `p` must be null or a live `RsDynPart` handle.
 pub unsafe fn sift_rs_dyn_part_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: reconstructs Box allocated in `finish` / `deserialize`.
         drop(unsafe { Box::from_raw(p.cast::<RsDynPart>()) });
     }
 }
-
-/// # Safety
-/// `p` must be a live `RsDynPart` handle.
 pub unsafe fn sift_rs_dyn_part_stats(p: *const c_void) -> CSiftDynStats {
     if p.is_null() {
         return CSiftDynStats::default();
     }
-    // SAFETY: caller passes a valid `RsDynPart`.
     CSiftDynStats::from(unsafe { &*p.cast::<RsDynPart>() }.inner.stats())
 }
-
-/// # Safety
-/// `p` must be a live `RsDynPart` handle.
 pub(crate) unsafe fn sift_rs_dyn_part_attno(p: *const c_void) -> i16 {
     if p.is_null() {
         return 0;
     }
-    // SAFETY: caller passes a valid `RsDynPart`.
     unsafe { &*p.cast::<RsDynPart>() }.inner.attno()
 }
-
-/// # Safety
-/// `p` is a live `RsDynPart`; `key` holds `klen` readable bytes.
 pub unsafe fn sift_rs_dyn_find_subcol(p: *const c_void, key: *const c_char, klen: u32) -> c_int {
-    if p.is_null() {
-        return -1;
+    unsafe {
+        if p.is_null() {
+            return -1;
+        }
+        let part = &*p.cast::<RsDynPart>();
+        let k = slice_bytes(key, klen);
+        part.inner.find_subcol(k).map_or(-1, |idx| idx as c_int)
     }
-    // SAFETY: caller guarantees `p` and `key` are valid.
-    let part = unsafe { &*p.cast::<RsDynPart>() };
-    // SAFETY: `key` holds `klen` readable bytes.
-    let k = unsafe { slice_bytes(key, klen) };
-    part.inner.find_subcol(k).map_or(-1, |idx| idx as c_int)
 }
-
-/// # Safety
-/// `p` is a live `RsDynPart`.
 pub(crate) unsafe fn sift_rs_dyn_subcol_type_mask(p: *const c_void, subcol: c_int) -> u16 {
     if p.is_null() || subcol < 0 {
         return 0;
     }
-    // SAFETY: caller passes a valid `RsDynPart`.
     unsafe { &*p.cast::<RsDynPart>() }
         .inner
         .subcol_type_mask(subcol as usize)
 }
-
-/// # Safety
-/// `p` is a live `RsDynPart`.
 pub unsafe fn sift_rs_dyn_subcol_zone(
     p: *const c_void,
     subcol: c_int,
@@ -338,16 +247,12 @@ pub unsafe fn sift_rs_dyn_subcol_zone(
     if p.is_null() || subcol < 0 {
         return ptr::null();
     }
-    // SAFETY: caller passes a valid `RsDynPart`.
     let part = unsafe { &*p.cast::<RsDynPart>() };
     part.c_zones
         .get(subcol as usize)
         .and_then(|gv| gv.get(g as usize))
         .map_or(ptr::null(), ptr::from_ref)
 }
-
-/// # Safety
-/// `z` is null or points to a valid `SiftDynZone`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_zone_may_match_i64(
     z: *const CSiftDynZone,
@@ -357,49 +262,39 @@ pub unsafe extern "C" fn sift_dyn_zone_may_match_i64(
     if z.is_null() {
         return false;
     }
-    // SAFETY: `z` validated non-null.
     let zone = unsafe { &*z };
     (zone.flags & SIFT_DYN_Z_HAS_INT) != 0 && zone.imax >= lo && zone.imin <= hi
 }
-
-/// # Safety
-/// `z` is null or points to a valid `SiftDynZone`.
 pub unsafe fn sift_dyn_skip_may_match_i64(z: *const CSiftDynZone, val: i64) -> bool {
-    // SAFETY: forwarded to `sift_dyn_zone_may_match_i64`.
-    if !unsafe { sift_dyn_zone_may_match_i64(z, val, val) } {
-        return false;
+    unsafe {
+        if !sift_dyn_zone_may_match_i64(z, val, val) {
+            return false;
+        }
+        let bits = dyn_bloom_i64(val);
+        ((*z).bloom & bits) == bits
     }
-    let bits = dyn_bloom_i64(val);
-    // SAFETY: `z` validated non-null above.
-    (unsafe { (*z).bloom } & bits) == bits
 }
-
-/// # Safety
-/// `z` is null or points to a valid `SiftDynZone`; `s` holds `slen` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_skip_may_match_str(
     z: *const CSiftDynZone,
     s: *const c_char,
     slen: u32,
 ) -> bool {
-    if z.is_null() {
-        return false;
+    unsafe {
+        if z.is_null() {
+            return false;
+        }
+        let zone = &*z;
+        if (zone.flags & SIFT_DYN_Z_HAS_STR) == 0 {
+            return false;
+        }
+        if slen < zone.str_min_len || slen > zone.str_max_len {
+            return false;
+        }
+        let bits = dyn_bloom_str(slice_bytes(s, slen));
+        (zone.bloom & bits) == bits
     }
-    // SAFETY: `z` validated non-null.
-    let zone = unsafe { &*z };
-    if (zone.flags & SIFT_DYN_Z_HAS_STR) == 0 {
-        return false;
-    }
-    if slen < zone.str_min_len || slen > zone.str_max_len {
-        return false;
-    }
-    // SAFETY: `s` holds `slen` readable bytes.
-    let bits = dyn_bloom_str(unsafe { slice_bytes(s, slen) });
-    (zone.bloom & bits) == bits
 }
-
-/// # Safety
-/// `p` is a live `RsDynPart`; `key` holds `klen` bytes; `out` is writable.
 pub(crate) unsafe fn sift_rs_dyn_get_value(
     p: *const c_void,
     row: u32,
@@ -407,7 +302,6 @@ pub(crate) unsafe fn sift_rs_dyn_get_value(
     klen: u32,
     out: *mut CSiftDynValue,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() || out.is_null() {
             return false;
@@ -456,11 +350,6 @@ pub(crate) unsafe fn sift_rs_dyn_get_value(
         true
     }
 }
-
-/// Reconstructs one row into PostgreSQL `JsonbContainer` bytes.
-///
-/// # Safety
-/// `p` is a live `RsDynPart`; `out_*` are writable.
 pub unsafe fn sift_rs_dyn_reconstruct_jsonb(
     p: *const c_void,
     row: u32,
@@ -469,7 +358,6 @@ pub unsafe fn sift_rs_dyn_reconstruct_jsonb(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(found_out, false);
         if p.is_null() {
@@ -483,11 +371,6 @@ pub unsafe fn sift_rs_dyn_reconstruct_jsonb(
         Ok(())
     }
 }
-
-/// Serializes a `RsDynPart` (full or zones-only) using `CAbiHost` compression.
-///
-/// # Safety
-/// `p` is a live `RsDynPart`; `out_*` are writable.
 pub unsafe fn sift_rs_dyn_serialize(
     p: *const c_void,
     zones_only: bool,
@@ -495,7 +378,6 @@ pub unsafe fn sift_rs_dyn_serialize(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() {
             export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
@@ -510,16 +392,10 @@ pub unsafe fn sift_rs_dyn_serialize(
         export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
 }
-
-/// Deserializes a `SEC_DYN_JSONB` wire buffer into an opaque `RsDynPart` handle (null on corrupt).
-///
-/// # Safety
-/// `buf` holds `len` readable bytes.
 pub unsafe fn sift_rs_dyn_deserialize(buf: *const u8, len: u64) -> *mut c_void {
     if buf.is_null() || len == 0 {
         return ptr::null_mut();
     }
-    // SAFETY: caller guarantees `buf` holds `len` readable bytes.
     let raw = unsafe { slice::from_raw_parts(buf, len as usize) };
     match DynPart::deserialize_with_host(raw, &CAbiHost) {
         Ok(part) => Box::into_raw(Box::new(RsDynPart::from_part(part))).cast::<c_void>(),

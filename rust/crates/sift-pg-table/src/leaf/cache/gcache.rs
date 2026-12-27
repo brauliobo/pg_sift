@@ -1,6 +1,5 @@
 use crate::host::{sift_f2_gbuf_track_xact, sift_f2_gbuf_untrack_xact};
 use crate::leaf::cache::*;
-
 pub unsafe fn cc_cd_create_try(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
@@ -8,11 +7,9 @@ pub unsafe fn cc_cd_create_try(
     cx_out: &mut *mut sift_abi::HostMemCtx,
     log_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
         sift_f2_pg_point(c"sift-col-delta-log-load".as_ptr());
-
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), output, eb)
         })?;
@@ -56,19 +53,16 @@ pub unsafe fn cc_cd_create_try(
         if let Some(err_cb) = (*raw).err.take() {
             drop(Box::from_raw(raw));
             pg_mcxt_delete(cx);
-
             return Err(err_cb);
         }
         if let Err(err_run) = run_res {
             drop(Box::from_raw(raw));
             pg_mcxt_delete(cx);
-
             return Err(err_run);
         }
         if !ok {
             drop(Box::from_raw(raw));
             pg_mcxt_delete(cx);
-
             let msg = std::ffi::CString::new(format!(
                 "the column delta chain of partition {} cannot be read.",
                 e.part_id
@@ -76,10 +70,8 @@ pub unsafe fn cc_cd_create_try(
             .unwrap_or_default();
             report_chain_corruption(rel, &msg)?;
         }
-
         sift_rs_col_delta_watch_set(&mut (*raw).watch, c_int::from(a.npages), &r);
         sift_col_delta_watch_release(&mut r);
-
         let raw = match crate::leaf::register_mcxt_drop_box(cx, drop_cd_log_cb, Box::from_raw(raw))
         {
             Ok(p) => p,
@@ -93,7 +85,6 @@ pub unsafe fn cc_cd_create_try(
         Ok(())
     }
 }
-
 unsafe extern "C" fn cc_cnt_rows_cb(arg: *mut c_void, page: *const c_char, _d: c_int) {
     let mut b = CSiftColDeltaBatch::default();
     let mut eb = SiftErrBuf::zeroed();
@@ -105,7 +96,6 @@ unsafe extern "C" fn cc_cnt_rows_cb(arg: *mut c_void, page: *const c_char, _d: c
         }
     }
 }
-
 pub unsafe fn cc_cd_fits_read_try(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
@@ -113,21 +103,20 @@ pub unsafe fn cc_cd_fits_read_try(
     rows_out: &mut u64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (e, a) = unsafe { (&*entry.cast::<CSiftPartitionEntry>(), &*a_p) };
-    *ok_out = false;
-    *rows_out = 0;
-    if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
-        let mut d = CSiftColDeltaDiskReader {
-            rel,
-            part_id: e.part_id as u32,
-            snap_manifest_ver: 0,
-            head_mask: ptr::null_mut(),
-        };
-        let r = unsafe { sift_col_delta_disk_reader(&mut d) };
-        let mut rows = 0u64;
-        let mut why = ptr::null();
-        unsafe {
-            sift_rs_walk_reverse_run(
+    unsafe {
+        let (e, a) = (&*entry.cast::<CSiftPartitionEntry>(), &*a_p);
+        *ok_out = false;
+        *rows_out = 0;
+        if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
+            let mut d = CSiftColDeltaDiskReader {
+                rel,
+                part_id: e.part_id as u32,
+                snap_manifest_ver: 0,
+                head_mask: ptr::null_mut(),
+            };
+            let r = sift_col_delta_disk_reader(&mut d);
+            let (mut rows, mut why) = (0u64, ptr::null());
+            (sift_rs_walk_reverse_run(
                 a_p,
                 ptr::from_ref(&r),
                 sift_pg_cd_walk_rev_read_try,
@@ -135,46 +124,42 @@ pub unsafe fn cc_cd_fits_read_try(
                 cc_cnt_rows_cb as *mut c_void,
                 ptr::from_mut(&mut rows).cast(),
                 &mut why,
-            )
-        }?;
-        if why.is_null() {
-            *rows_out = rows;
-            *ok_out = true;
+            ))?;
+            if why.is_null() {
+                *rows_out = rows;
+                *ok_out = true;
+            }
+        } else {
+            let (mut ent, mut db) = (ptr::null_mut(), ptr::null_mut());
+            let mut nd: c_int = 0;
+            let why = sift_col_delta_safe_cddir_entries(
+                rel, e.part_id, 0, a_p, &mut ent, &mut db, &mut nd,
+            );
+            if why.is_null() {
+                let mut rows = 0u64;
+                for i in 0..usize::from(a.npages) {
+                    rows += u64::from((*ent.add(i)).nrecs);
+                }
+                if !ent.is_null() {
+                    crate::host::pg_free(ent.cast());
+                }
+                if !db.is_null() {
+                    crate::host::pg_free(db.cast());
+                }
+                *rows_out = rows;
+                *ok_out = true;
+            }
         }
-    } else {
-        let mut ent = ptr::null_mut();
-        let mut db = ptr::null_mut();
-        let mut nd: c_int = 0;
-        let why = unsafe {
-            sift_col_delta_safe_cddir_entries(rel, e.part_id, 0, a_p, &mut ent, &mut db, &mut nd)
-        };
-        if why.is_null() {
-            let mut rows = 0u64;
-            for i in 0..usize::from(a.npages) {
-                rows += u64::from(unsafe { (*ent.add(i)).nrecs });
-            }
-            if !ent.is_null() {
-                unsafe { crate::host::pg_free(ent.cast()) };
-            }
-            if !db.is_null() {
-                unsafe { crate::host::pg_free(db.cast()) };
-            }
-            *rows_out = rows;
-            *ok_out = true;
-        }
+        Ok(())
     }
-    Ok(())
 }
-
 /* ---- GCache (Granule / Frame / Row-Pack) host hooks ---- */
-
 pub unsafe fn gc_g_init() {
     let cx = init_cache_kind(c"sift cache f2 table granules", &GC_G_KIND.0, true);
     let mut s = CACHE_CX.get();
     s.gc_g_cx = cx.cast();
     CACHE_CX.set(s);
 }
-
 pub unsafe fn gc_g_key(
     rel: *mut sift_abi::HostRel,
     store: *mut crate::types::CSiftF2Store,
@@ -184,26 +169,25 @@ pub unsafe fn gc_g_key(
     rh: &mut u32,
     k: &mut GKey,
 ) {
-    let (locator, part_gen, header_blk) = unsafe { pin_key_base(rel, pin, uc, rh) };
-    let s = unsafe { &*store };
-    *k = GKey {
-        locator,
-        part_gen,
-        header_blk,
-        granule_id: g,
-        schema_hash: s.schema_hash,
-    };
+    unsafe {
+        let (locator, part_gen, header_blk) = pin_key_base(rel, pin, uc, rh);
+        let s = &*store;
+        *k = GKey {
+            locator,
+            part_gen,
+            header_blk,
+            granule_id: g,
+            schema_hash: s.schema_hash,
+        };
+    }
 }
-
 #[allow(unused_imports)]
 use sift_pg_base::abi::sift_types::CDlistNode;
-
 #[repr(C)]
 struct CSiftPinLru {
     eligible: CDlistNode,
     held: CDlistNode,
 }
-
 #[repr(C)]
 struct CSiftLruHold {
     queue: *mut CSiftPinLru,
@@ -212,16 +196,13 @@ struct CSiftLruHold {
     refs: u32,
     _pad: u32,
 }
-
 #[repr(C)]
 struct CF2GcEntry {
     key: GKey,
     hold: CSiftLruHold,
 }
-
 struct SyncPinLru(core::cell::UnsafeCell<CSiftPinLru>);
 unsafe impl Sync for SyncPinLru {}
-
 static F2_GC_EVICTION: SyncPinLru = SyncPinLru(core::cell::UnsafeCell::new(CSiftPinLru {
     eligible: CDlistNode {
         prev: ptr::null_mut(),
@@ -232,16 +213,14 @@ static F2_GC_EVICTION: SyncPinLru = SyncPinLru(core::cell::UnsafeCell::new(CSift
         next: ptr::null_mut(),
     },
 }));
-
 unsafe fn dlist_init_if_needed(head: *mut CDlistNode) {
-    if unsafe { (*head).next.is_null() } {
-        unsafe {
+    unsafe {
+        if (*head).next.is_null() {
             (*head).prev = head;
             (*head).next = head;
         }
     }
 }
-
 unsafe fn dlist_push_tail(head: *mut CDlistNode, node: *mut CDlistNode) {
     unsafe {
         dlist_init_if_needed(head);
@@ -252,17 +231,15 @@ unsafe fn dlist_push_tail(head: *mut CDlistNode, node: *mut CDlistNode) {
         (*head).prev = node;
     }
 }
-
 fn dlist_delete(node: &mut CDlistNode) {
     unsafe {
         (*node.prev).next = node.next;
         (*node.next).prev = node.prev;
     }
 }
-
 fn lru_first_entry() -> *mut CF2GcEntry {
-    let head = unsafe { &raw mut (*F2_GC_EVICTION.0.get()).eligible };
     unsafe {
+        let head = &raw mut (*F2_GC_EVICTION.0.get()).eligible;
         if (*head).next.is_null() || (*head).next == head {
             return ptr::null_mut();
         }
@@ -274,12 +251,12 @@ fn lru_first_entry() -> *mut CF2GcEntry {
             .cast()
     }
 }
-
 unsafe extern "C" fn f2_gc_idle_cb(ent: *mut c_void, idle: bool) {
-    let e = unsafe { &*ent.cast::<CF2GcEntry>() };
-    unsafe { crate::f2::gcache::sift_rs_gc_granule_idle(&e.key, idle) };
+    unsafe {
+        let e = &*ent.cast::<CF2GcEntry>();
+        crate::f2::gcache::sift_rs_gc_granule_idle(&e.key, idle);
+    }
 }
-
 pub unsafe fn gc_g_victim(k: &mut GKey) -> bool {
     let e = lru_first_entry();
     if !e.is_null() {
@@ -289,7 +266,6 @@ pub unsafe fn gc_g_victim(k: &mut GKey) -> bool {
         false
     }
 }
-
 pub unsafe fn gc_g_oldest_tick() -> u64 {
     let e = lru_first_entry();
     if e.is_null() {
@@ -298,10 +274,9 @@ pub unsafe fn gc_g_oldest_tick() -> u64 {
         unsafe { (*e).hold.tick }
     }
 }
-
 pub unsafe fn gc_g_drop_entry(e_raw: *mut c_void, gb: *mut c_void) {
-    let e = unsafe { &mut *e_raw.cast::<CF2GcEntry>() };
     unsafe {
+        let e = &mut *e_raw.cast::<CF2GcEntry>();
         dlist_delete(&mut e.hold.node);
         *gb.cast::<*mut c_void>() = ptr::null_mut();
         *gb.byte_add(376).cast::<*mut c_void>() = ptr::null_mut();
@@ -312,35 +287,34 @@ pub unsafe fn gc_g_drop_entry(e_raw: *mut c_void, gb: *mut c_void) {
         sift_mem_trim_if_free(256 * 1024);
     }
 }
-
 pub unsafe fn gc_g_bytes(gb_p: *const c_void) -> usize {
-    let g = unsafe { &*gb_p.cast::<CSiftF2GranuleBuf>() };
-    let cx = unsafe { *gb_p.byte_add(16).cast::<*mut c_void>() };
-    if !cx.is_null() {
-        return unsafe { sift_f2_gbuf_bytes(gb_p) };
-    }
-    let data_len = unsafe { *g._gdesc_pad.as_ptr().add(32).cast::<u32>() } as usize;
-    let ncols = unsafe { *gb_p.byte_add(78).cast::<u16>() } as usize;
-    let nrows = usize::from(g.nrows);
-    let mut n = size_of::<CSiftF2GranuleBuf>()
-        + data_len
-        + if !g.tids.is_null() { nrows * 8 } else { 0 }
-        + if !g.vers.is_null() { nrows * 8 } else { 0 };
-    for c in 0..ncols {
-        if unsafe { *g.col_decoded.add(c) } {
-            let elem =
-                if !unsafe { *g.col_i.add(c) }.is_null() || !unsafe { *g.col_f.add(c) }.is_null() {
+    unsafe {
+        let g = &*gb_p.cast::<CSiftF2GranuleBuf>();
+        let cx = *gb_p.byte_add(16).cast::<*mut c_void>();
+        if !cx.is_null() {
+            return sift_f2_gbuf_bytes(gb_p);
+        }
+        let data_len = (*g._gdesc_pad.as_ptr().add(32).cast::<u32>()) as usize;
+        let ncols = (*gb_p.byte_add(78).cast::<u16>()) as usize;
+        let nrows = usize::from(g.nrows);
+        let mut n = size_of::<CSiftF2GranuleBuf>()
+            + data_len
+            + if !g.tids.is_null() { nrows * 8 } else { 0 }
+            + if !g.vers.is_null() { nrows * 8 } else { 0 };
+        for c in 0..ncols {
+            if *g.col_decoded.add(c) {
+                let elem = if !(*g.col_i.add(c)).is_null() || !(*g.col_f.add(c)).is_null() {
                     8
                 } else {
                     16
                 };
-            let tag = usize::from(!unsafe { *g.col_tag.add(c) }.is_null());
-            n += nrows * (1 + elem + tag);
+                let tag = usize::from(!(*g.col_tag.add(c)).is_null());
+                n += nrows * (1 + elem + tag);
+            }
         }
+        n
     }
-    n
 }
-
 pub unsafe fn gc_g_load_lazy_try(
     rel: *mut sift_abi::HostRel,
     s: *mut c_void,
@@ -358,94 +332,87 @@ pub unsafe fn gc_g_load_lazy_try(
     crate::leaf::dispatch::pg_call(129, &mut io)?;
     Ok((io.p3, unsafe { gc_g_bytes(io.p3) }))
 }
-
 pub unsafe fn gc_g_track_uncached_try(gb: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let gcx = unsafe { *gb.byte_add(16).cast::<*mut c_void>() };
     unsafe {
+        let gcx = *gb.byte_add(16).cast::<*mut c_void>();
         sift_cache_adopt_in_raw(gcx.cast(), sift_f2_pg_top_xact_cx().cast());
         sift_f2_gbuf_track_xact(gb);
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn gc_g_adopt_and_attach_try(
     k: *const GKey,
     gb: *mut c_void,
     eo: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let gcx = CACHE_CX.get().gc_g_cx;
-    let mut eb = SiftErrBuf::zeroed();
-    let raw = unsafe {
-        sift_host_alloc(
+    unsafe {
+        let gcx = CACHE_CX.get().gc_g_cx;
+        let mut eb = SiftErrBuf::zeroed();
+        let raw = sift_host_alloc(
             gcx,
             ptr::null_mut(),
             size_of::<CF2GcEntry>(),
             8,
             true,
             &mut eb,
-        )
-    };
-    if raw.is_null() {
-        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    let e = unsafe { &mut *raw.cast::<CF2GcEntry>() };
-    e.key = unsafe { *k };
-    let buf_cx = unsafe { *gb.byte_add(16).cast::<*mut c_void>() };
-    unsafe {
-        sift_cache_adopt_in_raw(buf_cx.cast(), gcx);
-        sift_f2_gbuf_untrack_xact(gb);
-        *gb.byte_add(364).cast::<bool>() = true;
-        let _ = sift_f2_gbuf_ref(gb);
-        e.hold = CSiftLruHold {
-            queue: F2_GC_EVICTION.0.get(),
-            node: CDlistNode {
-                prev: ptr::null_mut(),
-                next: ptr::null_mut(),
-            },
-            tick: 0,
-            refs: 1,
-            _pad: 0,
-        };
-        *gb.cast::<*mut CSiftLruHold>() = &raw mut e.hold;
-        dlist_push_tail(
-            &raw mut (*F2_GC_EVICTION.0.get()).held,
-            &raw mut e.hold.node,
         );
-        *eo = raw;
+        if raw.is_null() {
+            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+        }
+        let e = &mut *raw.cast::<CF2GcEntry>();
+        e.key = *k;
+        let buf_cx = *gb.byte_add(16).cast::<*mut c_void>();
+        {
+            sift_cache_adopt_in_raw(buf_cx.cast(), gcx);
+            sift_f2_gbuf_untrack_xact(gb);
+            *gb.byte_add(364).cast::<bool>() = true;
+            let _ = sift_f2_gbuf_ref(gb);
+            e.hold = CSiftLruHold {
+                queue: F2_GC_EVICTION.0.get(),
+                node: CDlistNode {
+                    prev: ptr::null_mut(),
+                    next: ptr::null_mut(),
+                },
+                tick: 0,
+                refs: 1,
+                _pad: 0,
+            };
+            *gb.cast::<*mut CSiftLruHold>() = &raw mut e.hold;
+            dlist_push_tail(
+                &raw mut (*F2_GC_EVICTION.0.get()).held,
+                &raw mut e.hold.node,
+            );
+            *eo = raw;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn gc_g_set_idle_cb(e: *mut c_void, gb: *mut c_void) {
     unsafe {
         *gb.byte_add(368).cast::<*mut c_void>() = e;
         *gb.byte_add(376).cast::<*const c_void>() = f2_gc_idle_cb as *const c_void;
     }
 }
-
 pub unsafe fn gc_g_release_hold(e_raw: *mut c_void) {
-    let h = unsafe { &mut (*e_raw.cast::<CF2GcEntry>()).hold };
-    h.refs -= 1;
-    if h.refs == 0 {
-        h.tick = sift_cache_tick();
-        unsafe {
+    unsafe {
+        let h = &mut (*e_raw.cast::<CF2GcEntry>()).hold;
+        h.refs -= 1;
+        if h.refs == 0 {
+            h.tick = sift_cache_tick();
             dlist_delete(&mut h.node);
             dlist_push_tail(&raw mut (*h.queue).eligible, &raw mut h.node);
         }
     }
 }
-
 pub unsafe fn gc_g_refcnt(gb: *const c_void) -> i64 {
     i64::from(unsafe { *gb.byte_add(8).cast::<u32>() })
 }
-
 pub unsafe fn gc_f_init() {
     let cx = init_cache_kind(c"sift cache f2 table frames", &GC_F_KIND.0, true);
     let mut s = CACHE_CX.get();
     s.gc_f_cx = cx.cast();
     CACHE_CX.set(s);
 }
-
 pub unsafe fn gc_f_key(
     rel: *mut sift_abi::HostRel,
     gb: *const c_void,
@@ -455,27 +422,25 @@ pub unsafe fn gc_f_key(
     wi: *mut u16,
     rh: *mut u32,
 ) -> bool {
-    if sift_cache_limit_bytes() == 0 {
-        return false;
-    }
-    let mut ok = false;
-    let mut fref = [0u32; 2];
-    let mut eb = SiftErrBuf::zeroed();
-    let view = unsafe { gb.byte_add(112).cast() };
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
-            sift_rs_granule_frame_ref(view, ph, row, fref.as_mut_ptr().cast(), &mut ok)
-        })
-    };
-    if st != SiftStatus::Ok || !ok {
-        return false;
-    }
-    let packed = (u64::from(fref[0]) << 16) | u64::from(fref[1] as u16);
-    let mut cloc = CRelFileLocator::default();
-    unsafe { sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh, ptr::null_mut()) };
-    let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
-    let pin = unsafe { &*g.pin };
     unsafe {
+        if sift_cache_limit_bytes() == 0 {
+            return false;
+        }
+        let mut ok = false;
+        let mut fref = [0u32; 2];
+        let mut eb = SiftErrBuf::zeroed();
+        let view = gb.byte_add(112).cast();
+        let st = crate::guard::run_ffi(&mut eb, || {
+            sift_rs_granule_frame_ref(view, ph, row, fref.as_mut_ptr().cast(), &mut ok)
+        });
+        if st != SiftStatus::Ok || !ok {
+            return false;
+        }
+        let packed = (u64::from(fref[0]) << 16) | u64::from(fref[1] as u16);
+        let mut cloc = CRelFileLocator::default();
+        sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh, ptr::null_mut());
+        let g = &*gb.cast::<CSiftF2GranuleBuf>();
+        let pin = &*g.pin;
         *k = FKey {
             granule: GKey {
                 locator: RelFileLocator {
@@ -492,10 +457,9 @@ pub unsafe fn gc_f_key(
             frame: (packed >> 16) as u32,
         };
         *wi = packed as u16;
+        true
     }
-    true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn gc_f_inflate_try(
     gb: *const c_void,
@@ -508,44 +472,40 @@ pub unsafe fn gc_f_inflate_try(
     fo: *mut *mut f64,
     eb_out: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let fcx = CACHE_CX.get().gc_f_cx;
-    let old = unsafe { sift_r3_mcxt_switch(fcx) };
     unsafe {
+        let fcx = CACHE_CX.get().gc_f_cx;
+        let old = sift_r3_mcxt_switch(fcx);
         *oo = ptr::null_mut();
         *bo = ptr::null_mut();
         *ns = 0;
         *fo = ptr::null_mut();
-    }
-    let res = (|| -> Result<(), SiftError> {
-        if kind == SIFT_CELL_F8 as c_int {
-            let mut eb = SiftErrBuf::zeroed();
-            let ptr_f = unsafe {
-                sift_host_alloc(fcx, ptr::null_mut(), SIFT_FRAME_ROWS * 8, 8, false, &mut eb)
-            };
-            if ptr_f.is_null() {
-                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-            }
-            unsafe { *fo = ptr_f.cast() };
-            let view = unsafe { gb.byte_add(112).cast() };
-            unsafe { sift_rs_granule_frame_f8(view, col as c_int, fr, ptr_f.cast()) }?;
-            unsafe { *eb_out = 96 + SIFT_FRAME_ROWS * 8 };
-        } else {
-            let mut nstr = 0i32;
-            let view = unsafe { gb.byte_add(112).cast() };
-            unsafe { sift_rs_granule_frame_str(view, col as c_int, fr, oo, bo, &mut nstr) }?;
-            let n = nstr as u32;
-            let total_bytes = unsafe { *(*oo).add(n as usize) } as usize;
-            unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            if kind == SIFT_CELL_F8 as c_int {
+                let mut eb = SiftErrBuf::zeroed();
+                let ptr_f =
+                    sift_host_alloc(fcx, ptr::null_mut(), SIFT_FRAME_ROWS * 8, 8, false, &mut eb);
+                if ptr_f.is_null() {
+                    return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+                }
+                *fo = ptr_f.cast();
+                let view = gb.byte_add(112).cast();
+                (sift_rs_granule_frame_f8(view, col as c_int, fr, ptr_f.cast()))?;
+                *eb_out = 96 + SIFT_FRAME_ROWS * 8;
+            } else {
+                let mut nstr = 0i32;
+                let view = gb.byte_add(112).cast();
+                (sift_rs_granule_frame_str(view, col as c_int, fr, oo, bo, &mut nstr))?;
+                let n = nstr as u32;
+                let total_bytes = (*(*oo).add(n as usize)) as usize;
                 *ns = n;
                 *eb_out = 96 + (n as usize + 1) * 4 + total_bytes;
             }
-        }
-        Ok(())
-    })();
-    unsafe { sift_r3_mcxt_switch(old) };
-    res
+            Ok(())
+        })();
+        sift_r3_mcxt_switch(old);
+        res
+    }
 }
-
 pub unsafe fn gc_f_free_bufs(off: *mut u32, bb: *mut c_char, f8: *mut f64) {
     unsafe {
         if !bb.is_null() {
@@ -557,7 +517,6 @@ pub unsafe fn gc_f_free_bufs(off: *mut u32, bb: *mut c_char, f8: *mut f64) {
         }
     }
 }
-
 pub unsafe fn gc_f_drop_unkept() {
     let mut s = CACHE_CX.get();
     if !s.gc_fu_cx.is_null() {
@@ -567,23 +526,23 @@ pub unsafe fn gc_f_drop_unkept() {
         unsafe { pg_mcxt_delete(cx) };
     }
 }
-
 unsafe fn alloc_copy_in(
     cx: *mut sift_abi::HostMemCtx,
     src: *const u8,
     len: usize,
 ) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let dst = unsafe { sift_host_alloc(cx, ptr::null_mut(), len.max(1), 8, false, &mut eb) };
-    if dst.is_null() {
-        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let dst = sift_host_alloc(cx, ptr::null_mut(), len.max(1), 8, false, &mut eb);
+        if dst.is_null() {
+            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+        }
+        if len > 0 && !src.is_null() {
+            ptr::copy_nonoverlapping(src, dst.cast(), len);
+        }
+        Ok(dst.cast())
     }
-    if len > 0 && !src.is_null() {
-        unsafe { ptr::copy_nonoverlapping(src, dst.cast(), len) };
-    }
-    Ok(dst.cast())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn gc_f_install_unkept_try(
     off: *const u32,
@@ -594,35 +553,32 @@ pub unsafe fn gc_f_install_unkept_try(
     bo: *mut *mut c_char,
     fo: *mut *mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { gc_f_drop_unkept() };
-    let cx = unsafe { make_unkept_cx(c"sift f2 unkept frame", gc_fu_gone)? };
-    let mut s = CACHE_CX.get();
-    s.gc_fu_cx = cx.cast();
-    CACHE_CX.set(s);
     unsafe {
+        gc_f_drop_unkept();
+        let cx = make_unkept_cx(c"sift f2 unkept frame", gc_fu_gone)?;
+        let mut s = CACHE_CX.get();
+        s.gc_fu_cx = cx.cast();
+        CACHE_CX.set(s);
         *oo = ptr::null_mut();
         *bo = ptr::null_mut();
         *fo = ptr::null_mut();
-    }
-    if !f8.is_null() {
-        let p = unsafe { alloc_copy_in(cx.cast(), f8.cast(), SIFT_FRAME_ROWS * 8)? };
-        unsafe { *fo = p.cast() };
-    } else if !off.is_null() {
-        let po = unsafe { alloc_copy_in(cx.cast(), off.cast(), (ns as usize + 1) * 4)? };
-        let blen = unsafe { *off.add(ns as usize) } as usize;
-        let pb = if blen > 0 {
-            unsafe { alloc_copy_in(cx.cast(), bb.cast(), blen)? }
-        } else {
-            ptr::null_mut()
-        };
-        unsafe {
+        if !f8.is_null() {
+            let p = alloc_copy_in(cx.cast(), f8.cast(), SIFT_FRAME_ROWS * 8)?;
+            *fo = p.cast();
+        } else if !off.is_null() {
+            let po = alloc_copy_in(cx.cast(), off.cast(), (ns as usize + 1) * 4)?;
+            let blen = (*off.add(ns as usize)) as usize;
+            let pb = if blen > 0 {
+                alloc_copy_in(cx.cast(), bb.cast(), blen)?
+            } else {
+                ptr::null_mut()
+            };
             *oo = po.cast();
             *bo = pb.cast();
         }
+        Ok(())
     }
-    Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn gc_f_copy_keep_try(
     cx: *mut sift_abi::HostMemCtx,
@@ -634,28 +590,26 @@ pub unsafe fn gc_f_copy_keep_try(
     db: *mut *mut c_char,
     df: *mut *mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    if !sf.is_null() {
-        let p = unsafe { alloc_copy_in(cx, sf.cast(), SIFT_FRAME_ROWS * 8)? };
-        unsafe { *df = p.cast() };
-    } else {
-        let po = unsafe { alloc_copy_in(cx, so.cast(), (ns as usize + 1) * 4)? };
-        let blen = unsafe { *so.add(ns as usize) } as usize;
-        let pb = unsafe { alloc_copy_in(cx, sb.cast(), blen)? };
-        unsafe {
+    unsafe {
+        if !sf.is_null() {
+            let p = alloc_copy_in(cx, sf.cast(), SIFT_FRAME_ROWS * 8)?;
+            *df = p.cast();
+        } else {
+            let po = alloc_copy_in(cx, so.cast(), (ns as usize + 1) * 4)?;
+            let blen = (*so.add(ns as usize)) as usize;
+            let pb = alloc_copy_in(cx, sb.cast(), blen)?;
             *do_ = po.cast();
             *db = pb.cast();
         }
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn gc_b_init() {
     let cx = init_cache_kind(c"sift cache f2 table row pack blocks", &GC_B_KIND.0, true);
     let mut s = CACHE_CX.get();
     s.gc_b_cx = cx.cast();
     CACHE_CX.set(s);
 }
-
 pub unsafe fn gc_b_key(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
@@ -664,8 +618,8 @@ pub unsafe fn gc_b_key(
     rh: *mut u32,
     k: *mut BKey,
 ) {
-    let (locator, part_gen, header_blk) = unsafe { pin_key_base(rel, pin, uc, rh) };
     unsafe {
+        let (locator, part_gen, header_blk) = pin_key_base(rel, pin, uc, rh);
         *k = BKey {
             locator,
             part_gen,
@@ -674,64 +628,64 @@ pub unsafe fn gc_b_key(
         };
     }
 }
-
 pub unsafe fn gc_b_drop_unkept() {
-    let mut s = CACHE_CX.get();
-    let o = s.gc_bu_blk;
-    s.gc_bu_blk = ptr::null_mut();
-    if !s.gc_bu_cx.is_null() {
-        let cx = s.gc_bu_cx;
-        s.gc_bu_cx = ptr::null_mut();
-        CACHE_CX.set(s);
-        unsafe { pg_mcxt_delete(cx) };
-    } else {
-        CACHE_CX.set(s);
-        if !o.is_null() {
-            unsafe { sift_cache_free(o) };
+    unsafe {
+        let mut s = CACHE_CX.get();
+        let o = s.gc_bu_blk;
+        s.gc_bu_blk = ptr::null_mut();
+        if !s.gc_bu_cx.is_null() {
+            let cx = s.gc_bu_cx;
+            s.gc_bu_cx = ptr::null_mut();
+            CACHE_CX.set(s);
+            pg_mcxt_delete(cx);
+        } else {
+            CACHE_CX.set(s);
+            if !o.is_null() {
+                sift_cache_free(o);
+            }
         }
     }
 }
-
 pub unsafe fn gc_b_read_unkept_try(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     blk: u32,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { gc_b_drop_unkept() };
-    let cx = unsafe { make_unkept_cx(c"sift f2 unkept block", gc_bu_gone)? };
-    let mut s = CACHE_CX.get();
-    s.gc_bu_cx = cx.cast();
-    CACHE_CX.set(s);
-    let part = unsafe { (*pin.cast::<CSiftF2PartPin>()).part };
-    let old = unsafe { sift_r3_mcxt_switch(cx.cast()) };
-    let res = row_pack_read_block_rs(rel, part.cast(), blk);
-    unsafe { sift_r3_mcxt_switch(old) };
-    let blk_ptr = res?.cast::<c_void>();
-    let mut s2 = CACHE_CX.get();
-    s2.gc_bu_blk = blk_ptr;
-    CACHE_CX.set(s2);
-    unsafe { *out = blk_ptr };
-    Ok(())
+    unsafe {
+        gc_b_drop_unkept();
+        let cx = make_unkept_cx(c"sift f2 unkept block", gc_bu_gone)?;
+        let mut s = CACHE_CX.get();
+        s.gc_bu_cx = cx.cast();
+        CACHE_CX.set(s);
+        let part = (*pin.cast::<CSiftF2PartPin>()).part;
+        let old = sift_r3_mcxt_switch(cx.cast());
+        let res = row_pack_read_block_rs(rel, part.cast(), blk);
+        sift_r3_mcxt_switch(old);
+        let blk_ptr = res?.cast::<c_void>();
+        let mut s2 = CACHE_CX.get();
+        s2.gc_bu_blk = blk_ptr;
+        CACHE_CX.set(s2);
+        *out = blk_ptr;
+        Ok(())
+    }
 }
-
 pub unsafe fn gc_b_read_cached_try(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     blk: u32,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let bcx = CACHE_CX.get().gc_b_cx;
-    let part = unsafe { (*pin.cast::<CSiftF2PartPin>()).part };
-    let old = unsafe { sift_r3_mcxt_switch(bcx) };
-    let res = row_pack_read_block_rs(rel, part.cast(), blk);
     unsafe {
+        let bcx = CACHE_CX.get().gc_b_cx;
+        let part = (*pin.cast::<CSiftF2PartPin>()).part;
+        let old = sift_r3_mcxt_switch(bcx);
+        let res = row_pack_read_block_rs(rel, part.cast(), blk);
         sift_r3_mcxt_switch(old);
         *out = res?.cast();
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn gc_locate_checked_try(
     rel: *mut sift_abi::HostRel,
     s: *mut c_void,
@@ -739,8 +693,8 @@ pub unsafe fn gc_locate_checked_try(
     loc: *mut c_void,
     ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let found = unsafe {
-        locate_checked_packed_res(
+    unsafe {
+        let found = locate_checked_packed_res(
             rel,
             s.cast(),
             tid,
@@ -749,9 +703,9 @@ pub unsafe fn gc_locate_checked_try(
             ptr::null_mut(),
             loc.cast::<CSiftF2Loc>(),
             ptr::null_mut(),
-        )?
-    };
-    unsafe { *ok = found };
-    let _ = (BLCKSZ, SIFT_PAGE_OPAQUE_SIZE, RefCell::new(()));
-    Ok(())
+        )?;
+        *ok = found;
+        let _ = (BLCKSZ, SIFT_PAGE_OPAQUE_SIZE, RefCell::new(()));
+        Ok(())
+    }
 }

@@ -1,15 +1,3 @@
-//! Rust SRF orchestration for `sift.col_unit_agg` and `sift.col_unit_hist` (`f1_pg_pagg.c`).
-
-use crate::common::host_out;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::ws::SiftColUnitC;
 use crate::col::pg_prim::{
     sift_cpg_active_snap, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid,
@@ -17,6 +5,8 @@ use crate::col::pg_prim::{
     sift_cpg_mcxt_current, sift_cpg_rel_indrelid, sift_cpg_rel_name, sift_cpg_srf_init,
     sift_cpg_table_close, sift_cpg_table_open,
 };
+use crate::common::host_out;
+use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC};
 use crate::pagg::unit::{sift_rs_pagg_seg_hist, sift_rs_pagg_unit_preagg_ok};
@@ -29,14 +19,15 @@ use crate::seg::SiftColSegmentC;
 use crate::seg::dict_exports::sift_rs_cseg_dict;
 use crate::seg::pagg::sift_rs_cseg_agg;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
-
-use crate::consts::SIFT_CAGG_SUMSQ_OVF;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
-
-use crate::engine::pg::pagg_rc::sift_cpg_pagg_attname;
-use crate::engine::pg::pagg_rc::sift_cpg_pagg_index_info;
-
-/// Host callbacks for PG type formatting (`key_text`, `w128_numeric`).
+use crate::engine::pg::pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info};
 #[derive(Copy, Clone, Debug)]
 pub struct PaggSqlCbs {
     pub key_text: unsafe extern "C" fn(
@@ -54,9 +45,7 @@ pub struct PaggSqlCbs {
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
 }
-
 use crate::common::put_row;
-
 fn next_unit(
     src: *mut crate::abi::src::SiftColSourceC,
     unit: &mut SiftColUnitC,
@@ -65,21 +54,14 @@ fn next_unit(
         sift_rs_col_next(src.cast(), unit, output, err)
     })
 }
-
 fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
-    let mut seg_p = ptr::null_mut();
-    let mut u: u32 = 0;
+    let (mut seg_p, mut u) = (ptr::null_mut(), 0u32);
     if unsafe { sift_col_unit_stored(unit, &mut seg_p, &mut u) } {
         Some((seg_p, u))
     } else {
         None
     }
 }
-
-/// Rust implementation of `sift_col_unit_aggs_sql` scan loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_unit_aggs_sql(
     rsi: *mut c_void,
@@ -89,73 +71,68 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
     leaf: c_int,
     cbs: *const PaggSqlCbs,
 ) -> Result<(), SiftError> {
-    let (cb, def) = unsafe { (&*cbs, &*(*sc).cols.add(leaf as usize)) };
-    let is_float = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
-    let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
-    while next_unit(src, &mut unit)? {
-        let Some((seg, u)) = unit_stored_seg(&unit) else {
+    unsafe {
+        let (cb, def) = (&*cbs, &*(*sc).cols.add(leaf as usize));
+        let is_float = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
+        let mut unit: SiftColUnitC = MaybeUninit::zeroed().assume_init();
+        while next_unit(src, &mut unit)? {
+            let Some((seg, u)) = unit_stored_seg(&unit) else {
+                let mut v = [0usize; 11];
+                let mut nl = [true; 11];
+                nl[1] = false;
+                nl[2] = false;
+                nl[3] = false;
+                v[1] = unit.sb as usize;
+                v[2] = unit.nrows as usize;
+                v[3] = 0;
+                put_row(rsi, v, nl)?;
+                continue;
+            };
+            let mut a: SiftCAggC = MaybeUninit::zeroed().assume_init();
+            (sift_rs_cseg_agg(seg, leaf, u, &mut a))?;
+            let mut exact = false;
+            (sift_rs_pagg_unit_preagg_ok(&unit, &mut exact))?;
+            let minmax = def.store != SIFT_COLS_STR && a.nnull < a.nvals;
             let mut v = [0usize; 11];
-            let mut nl = [true; 11];
-            nl[1] = false;
-            nl[2] = false;
-            nl[3] = false;
+            let mut nl = [false; 11];
+            v[0] = ((*seg).entry.seg_gen) as usize;
             v[1] = unit.sb as usize;
             v[2] = unit.nrows as usize;
-            v[3] = 0;
-            put_row(rsi, v, nl)?;
-            continue;
-        };
-        let mut a: SiftCAggC = unsafe { MaybeUninit::zeroed().assume_init() };
-        unsafe { sift_rs_cseg_agg(seg, leaf, u, &mut a) }?;
-        let mut exact = false;
-        unsafe { sift_rs_pagg_unit_preagg_ok(&unit, &mut exact) }?;
-        let minmax = def.store != SIFT_COLS_STR && a.nnull < a.nvals;
-        let mut v = [0usize; 11];
-        let mut nl = [false; 11];
-        v[0] = unsafe { (*seg).entry.seg_gen } as usize;
-        v[1] = unit.sb as usize;
-        v[2] = unit.nrows as usize;
-        v[3] = usize::from(exact);
-        v[4] = a.nvals as usize;
-        v[5] = a.nnull as usize;
-        nl[6] = !minmax;
-        nl[7] = !minmax;
-        if minmax {
-            unsafe { sift_pg_base::host_result!((cb.key_text)(index, def, a.min, &mut v[6])) }?;
-            unsafe { sift_pg_base::host_result!((cb.key_text)(index, def, a.max, &mut v[7])) }?;
-        }
-        nl[8] = !a.has_sums;
-        nl[9] = !a.has_sums;
-        if a.has_sums {
-            let scale = if def.lane > 0 || def.lanes > 1 {
-                0
-            } else {
-                c_int::from(def.scale)
-            };
-            unsafe {
-                sift_pg_base::host_result!((cb.w128_numeric)(a.sum.lo, a.sum.hi, scale, &mut v[8]))
-            }?;
-            unsafe {
-                sift_pg_base::host_result!((cb.w128_numeric)(
+            v[3] = usize::from(exact);
+            v[4] = a.nvals as usize;
+            v[5] = a.nnull as usize;
+            nl[6] = !minmax;
+            nl[7] = !minmax;
+            if minmax {
+                (sift_pg_base::host_result!((cb.key_text)(index, def, a.min, &mut v[6])))?;
+                (sift_pg_base::host_result!((cb.key_text)(index, def, a.max, &mut v[7])))?;
+            }
+            nl[8] = !a.has_sums;
+            nl[9] = !a.has_sums;
+            if a.has_sums {
+                let scale = if def.lane > 0 || def.lanes > 1 {
+                    0
+                } else {
+                    c_int::from(def.scale)
+                };
+                (sift_pg_base::host_result!((cb.w128_numeric)(
+                    a.sum.lo, a.sum.hi, scale, &mut v[8]
+                )))?;
+                (sift_pg_base::host_result!((cb.w128_numeric)(
                     a.sumsq.lo,
                     a.sumsq.hi,
                     2 * scale,
                     &mut v[9]
-                ))
-            }?;
-            nl[9] = (a.flags & SIFT_CAGG_SUMSQ_OVF) != 0;
+                )))?;
+                nl[9] = (a.flags & SIFT_CAGG_SUMSQ_OVF) != 0;
+            }
+            nl[10] = !is_float;
+            v[10] = sift_cpg_f8_datum(a.sum_f);
+            put_row(rsi, v, nl)?;
         }
-        nl[10] = !is_float;
-        v[10] = unsafe { sift_cpg_f8_datum(a.sum_f) };
-        put_row(rsi, v, nl)?;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Rust implementation of `sift_col_unit_hists_sql` scan loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_unit_hists_sql(
     rsi: *mut c_void,
@@ -249,7 +226,6 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
     }
     Ok(())
 }
-
 fn find_leaf_rs(
     index: *mut HostRel,
     sc: &SiftColSchema,
@@ -257,7 +233,6 @@ fn find_leaf_rs(
     name_p: *const c_char,
     scalar: bool,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let want = core::ffi::CStr::from_ptr(name_p).to_bytes();
         let ncols = sc.ncols.max(0) as usize;
@@ -282,18 +257,11 @@ fn find_leaf_rs(
         )));
     }
 }
-
-/// Full Rust driver for `sift.col_unit_agg` (`is_hist == false`) and `sift.col_unit_hist`
-/// (`is_hist == true`), replacing `pagg_open`/`pagg_close`/`find_leaf` in `f1_pg_pagg.c`.
-///
-/// # Safety
-/// `fcinfo`, `cbs` must be valid.
 pub unsafe fn sift_rs_col_unit_pagg_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     is_hist: bool,
     cbs: &PaggSqlCbs,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rsi = host_out(ptr::null_mut(), |output, err| {
             sift_cpg_srf_init(fcinfo, output, err)
@@ -357,17 +325,14 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
                     } else {
                         -1
                     };
-
                     sift_rs_col_unit_hists_sql(rsi, index, src.cast(), mcxt, sc, dim, meas, cbs)
                 }
             })();
             let cr = host_result!(sift_rs_col_close(src));
             run.and(cr)
         })();
-
         sift_cpg_table_close(heap, ACCESS_SHARE_I);
         sift_cpg_index_close(index, ACCESS_SHARE_I);
-
         work
     }
 }

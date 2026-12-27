@@ -1,16 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/ent_month_read.c`.
-//!
-//! Reader, streaming output builder (`EmOut`), binary search lookup, presence
-//! checks, parallel range splitting, shard stitching, and k-way min-heap
-//! streaming section merger for `SEC_SCOPE_ENTITY_MONTH`.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     EM_FENCE, EmKeyC, EmOutC, SIFT_EM_DM_WIDE_LEN, SIFT_ENT_MONTH_MAGIC, SIFT_SCOPE_MEAS_CAP,
@@ -37,10 +24,13 @@ use crate::f2::cube::ent_month_part::em_key_cmp;
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_eq, mm_or, mm_set, mm_test};
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod cursor;
 pub(crate) mod merge_sec;
-
 pub(crate) use cursor::{
     sift_rs_f2a_scope_entity_month_cube, sift_rs_f2a_scope_entity_month_presence,
     sift_rs_f2a_scope_entity_months,
@@ -50,20 +40,12 @@ pub(crate) use merge_sec::{
     sift_rs_f2a_em_merge_range_budget, sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_split,
     sift_rs_f2a_em_stitch,
 };
-
 const EM_SEC_BATCH: usize = 64;
-
 #[inline]
 fn mm_clear(m: &mut SiftMeasMaskC, bit: u32) {
     m.w[(bit / 64) as usize] &= !(1u64 << (bit % 64));
 }
-
 use crate::f2::cube::emit::bytes_fit;
-
-/// FFI entrypoint for `sift_em_out_init_budget`.
-///
-/// # Safety
-/// `eo` and `out` must be valid; `budget` may be null.
 pub unsafe fn sift_rs_f2a_em_out_init_budget(
     eo: *mut EmOutC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -71,7 +53,6 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pool_limit == 0 {
             pool_limit = sift_f2a_em_default_pool_limit();
@@ -122,32 +103,18 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_out_init`.
-///
-/// # Safety
-/// `eo` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_em_out_init(
     eo: *mut EmOutC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_f2a_em_out_init_budget`.
     unsafe { sift_rs_f2a_em_out_init_budget(eo, out, 0, ptr::null_mut(), err) }
 }
-
-/// FFI entrypoint for `sift_em_out_free`.
-///
-/// # Safety
-/// `eo` must be valid.
 pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let eor = &mut *eo;
-
         pfree(eor.scratch.data);
         pfree(eor.part_ids);
-
         eor.scratch = StringInfoDataC::default();
         eor.part_ids = ptr::null_mut();
         eor.npart_ids = 0;
@@ -167,9 +134,7 @@ pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC, err: *mut SiftErrBuf) -> 
         SiftStatus::Ok
     }
 }
-
 fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if part_id == 0 {
             return 0;
@@ -184,7 +149,6 @@ fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
                 return i + 1;
             }
         }
-
         crate::f2::cube::pg_vec_push(
             &mut eo.part_ids,
             &mut eo.npart_ids,
@@ -192,15 +156,9 @@ fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
             16,
             part_id,
         );
-
         eo.npart_ids
     }
 }
-
-/// FFI entrypoint for `sift_em_out_push`.
-///
-/// # Safety
-/// `eo` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_em_out_push(
     eo: *mut EmOutC,
     k: *const EmKeyC,
@@ -209,7 +167,6 @@ pub unsafe fn sift_rs_f2a_em_out_push(
     day_mask_len: u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (eor, kr) = (&mut *eo, &*k);
         let part_slot = em_out_part_slot(eor, kr.part_id);
@@ -242,11 +199,6 @@ pub unsafe fn sift_rs_f2a_em_out_push(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_out_emit_cube`.
-///
-/// # Safety
-/// `eo`, `k`, and `cube` must be valid; `dm` may be null.
 pub unsafe fn sift_rs_f2a_em_out_emit_cube(
     eo: *mut EmOutC,
     k: &EmKeyC,
@@ -254,7 +206,6 @@ pub unsafe fn sift_rs_f2a_em_out_emit_cube(
     dm: *const SiftEmDayMasksC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (eor, cr) = (&mut *eo, &*cube);
         let off = sift_f2a_write_len(eor.out) - eor.base;
@@ -268,8 +219,7 @@ pub unsafe fn sift_rs_f2a_em_out_emit_cube(
             cube,
             err
         ));
-        let clen = eor.scratch.len as u32;
-        let mut dmlen = 0u8;
+        let (clen, mut dmlen) = (eor.scratch.len as u32, 0u8);
         if !dm.is_null() {
             crate::try_status!(sift_rs_f2a_em_dm_encode(
                 dm,
@@ -288,13 +238,7 @@ pub unsafe fn sift_rs_f2a_em_out_emit_cube(
         sift_rs_f2a_em_out_push(eo, k, off, clen, dmlen, err)
     }
 }
-
-/// FFI entrypoint for `sift_em_out_finish`.
-///
-/// # Safety
-/// `eo` must be valid.
 pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let eor = &mut *eo;
         crate::try_status!(sift_f2a_scope_write_pad(eor.out, err));
@@ -332,78 +276,63 @@ pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC, err: *mut SiftErrBuf) -
         crate::f2::cube::write_pod_st(eor.out, &hdr, err)
     }
 }
-
-/// FFI entrypoint for `sift_em_open_sec_hdr`.
-///
-/// # Safety
-/// `sec`, `hdr`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
     sec: *const SiftScopeSectionC,
     hdr: *mut SiftScopeEntityMonthHeaderC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `sec`, `hdr`, `ok_out` are valid.
-    let (sr, hr) = unsafe {
-        *ok_out = false;
-        (&*sec, &mut *hdr)
-    };
-    let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
-    if sr.len < hsz {
-        return SiftStatus::Ok;
+    unsafe {
+        let (sr, hr) = {
+            *ok_out = false;
+            (&*sec, &mut *hdr)
+        };
+        let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
+        if sr.len < hsz {
+            return SiftStatus::Ok;
+        }
+        let body_end = sr.len - hsz;
+        crate::try_status!(sift_f2a_bytes_read(
+            sec,
+            body_end,
+            hsz,
+            hdr.cast::<c_void>(),
+            err
+        ));
+        let ent_bytes = u64::from(hr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
+        let ok = hr.magic == SIFT_ENT_MONTH_MAGIC
+            && hr.nfences == hr.nentries.div_ceil(EM_FENCE)
+            && hr.cubes_off <= body_end
+            && hr.fences_off <= body_end
+            && hr.entries_off <= body_end
+            && u64::from(hr.nfences) * (size_of::<i64>() as u64) <= body_end - hr.fences_off
+            && ent_bytes <= body_end - hr.entries_off
+            && u64::from(hr.npart_ids) * (size_of::<u64>() as u64)
+                <= body_end - hr.entries_off - ent_bytes;
+        *ok_out = ok;
+        SiftStatus::Ok
     }
-    let body_end = sr.len - hsz;
-    // SAFETY: reads footer header.
-    crate::try_status!(unsafe {
-        sift_f2a_bytes_read(sec, body_end, hsz, hdr.cast::<c_void>(), err)
-    });
-    let ent_bytes = u64::from(hr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
-    let ok = hr.magic == SIFT_ENT_MONTH_MAGIC
-        && hr.nfences == hr.nentries.div_ceil(EM_FENCE)
-        && hr.cubes_off <= body_end
-        && hr.fences_off <= body_end
-        && hr.entries_off <= body_end
-        && u64::from(hr.nfences) * (size_of::<i64>() as u64) <= body_end - hr.fences_off
-        && ent_bytes <= body_end - hr.entries_off
-        && u64::from(hr.npart_ids) * (size_of::<u64>() as u64)
-            <= body_end - hr.entries_off - ent_bytes;
-    // SAFETY: `ok_out` is valid.
-    unsafe { *ok_out = ok };
-    SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_em_has_parts`.
-///
-/// # Safety
-/// `sec` and `has_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_has_parts(
     sec: *const SiftScopeSectionC,
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut hdr = SiftScopeEntityMonthHeaderC::default();
-    let mut ok = false;
-    // SAFETY: reads section header.
-    crate::try_status!(unsafe { sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok, err) });
-    // SAFETY: `has_out` is valid.
-    unsafe { *has_out = ok && hdr.npart_ids > 0 };
-    SiftStatus::Ok
+    unsafe {
+        let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
+        crate::try_status!(sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok, err));
+        *has_out = ok && hdr.npart_ids > 0;
+        SiftStatus::Ok
+    }
 }
-
-/// FFI entrypoint for `sift_em_has_unowned`.
-///
-/// # Safety
-/// `sec` and `has_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_has_unowned(
     sec: *const SiftScopeSectionC,
     has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *has_out = false;
-        let mut hdr = SiftScopeEntityMonthHeaderC::default();
-        let mut ok = false;
+        let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
         let st = sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok, err);
         if !st.is_ok() || !ok || hdr.npart_ids == 0 {
             return st;
@@ -430,29 +359,18 @@ pub unsafe fn sift_rs_f2a_em_has_unowned(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_nentries`.
-///
-/// # Safety
-/// `sec` and `n_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_nentries(
     sec: *const SiftScopeSectionC,
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut hdr = SiftScopeEntityMonthHeaderC::default();
-    let mut ok = false;
-    // SAFETY: reads section header.
-    crate::try_status!(unsafe { sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok, err) });
-    // SAFETY: `n_out` is valid.
-    unsafe { *n_out = if ok { hdr.nentries } else { 0 } };
-    SiftStatus::Ok
+    unsafe {
+        let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
+        crate::try_status!(sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok, err));
+        *n_out = if ok { hdr.nentries } else { 0 };
+        SiftStatus::Ok
+    }
 }
-
-/// FFI entrypoint for `sift_em_find_entity`.
-///
-/// # Safety
-/// `sec`, `hdr`, and `pos_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_find_entity(
     sec: *const SiftScopeSectionC,
     hdr: *const SiftScopeEntityMonthHeaderC,
@@ -460,7 +378,6 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
     pos_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hr = {
             *pos_out = 0;
@@ -469,8 +386,7 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
         if hr.nentries == 0 {
             return SiftStatus::Ok;
         }
-        let mut lo = 0u32;
-        let mut hi = hr.nfences;
+        let (mut lo, mut hi) = (0u32, hr.nfences);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let mut fv = 0i64;
@@ -508,13 +424,11 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
         SiftStatus::Ok
     }
 }
-
 unsafe fn em_merge_cube(
     acc: *mut SiftScopeCubeAccC,
     c: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let compat = sift_scope_shape_compatible(&(*acc).shape, &(*c).shape);
         if !compat {

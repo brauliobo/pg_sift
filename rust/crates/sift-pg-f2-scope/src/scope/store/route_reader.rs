@@ -1,26 +1,16 @@
-//! Thin FFI shim bridging `src/col/f2/scope/route.c` (`RouteScopeReader`,
-//! `part_by_gen`, `route_time_safe`, `mask_worth`, `i64_in_sorted`) to
-//! `#![forbid(unsafe_code)]` `sift_f2_scope_store::route_reader`.
-
+use super::state::opt_slice;
 use core::ffi::c_void;
 use core::{ptr, slice};
-use sift_pg_base::host_result;
-use std::cell::RefCell;
-use std::collections::HashSet;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::route_reader::{
     RouteReaderErr, SafeRouteReader, i64_in_sorted, route_mask_worth, route_time_bounds_safe,
     sort_route_parts,
 };
-
-use super::state::opt_slice;
-
+use sift_pg_base::host_result;
 pub use sift_pg_f2_storage::host::CSiftScopeRoutePart;
-
+use std::cell::RefCell;
+use std::collections::HashSet;
 const _: () = assert!(core::mem::size_of::<CSiftScopeRoutePart>() == 24);
-
-/// Host I/O callbacks supplied by `route.c` (all wrapped in `SIFT_HOST_TRY`).
 pub type RouteReadSecFn = unsafe extern "C" fn(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -30,7 +20,6 @@ pub type RouteReadSecFn = unsafe extern "C" fn(
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 pub type RouteZstdDecompFn = unsafe extern "C" fn(
     src: *const u8,
     clen: usize,
@@ -39,10 +28,7 @@ pub type RouteZstdDecompFn = unsafe extern "C" fn(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 pub type RouteCrc32cFn = unsafe extern "C" fn(data: *const u8, len: usize) -> u32;
-
-/// Heap-allocated safe route reader handle owned by `RouteMetaSlot`.
 #[derive(Debug)]
 struct RouteReaderHandle {
     rel: *mut HostRel,
@@ -53,27 +39,17 @@ struct RouteReaderHandle {
     crc32c: RouteCrc32cFn,
     inner: SafeRouteReader,
 }
-
-/// Drops any still-cached `RouteReaderHandle`s on backend exit so LSan sees zero leaks.
 struct RouteReaderRegistry(HashSet<usize>);
-
 impl Drop for RouteReaderRegistry {
     fn drop(&mut self) {
         for addr in self.0.drain() {
-            // SAFETY: every address in the registry was created by `Box::into_raw` and not yet freed.
             let _ = unsafe { Box::from_raw(addr as *mut RouteReaderHandle) };
         }
     }
 }
-
 thread_local! {
     static ROUTE_READERS: RefCell<RouteReaderRegistry> = RefCell::new(RouteReaderRegistry(HashSet::new()));
 }
-
-/// Opens a chunked `RouteScopeReader` backed by `#![forbid(unsafe_code)]` `SafeRouteReader`.
-///
-/// # Safety
-/// All callback pointers and `ok_out`/`rawlen_out`/`handle_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     rel: *mut HostRel,
@@ -87,18 +63,15 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     rawlen_out: &mut u64,
     handle_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let opened = SafeRouteReader::open(sec_len, |off, dst| {
-        unsafe {
-            // SAFETY: `read_sec` wraps PG `sift_part_read_section_bytes` in `SIFT_HOST_TRY`.
-            sift_pg_base::host_result!(read_sec(
-                rel,
-                part,
-                sec,
-                off,
-                dst.len() as u64,
-                dst.as_mut_ptr()
-            ))
-        }
+    let opened = SafeRouteReader::open(sec_len, |off, dst| unsafe {
+        sift_pg_base::host_result!(read_sec(
+            rel,
+            part,
+            sec,
+            off,
+            dst.len() as u64,
+            dst.as_mut_ptr()
+        ))
     })?;
     match opened {
         Some(inner) => {
@@ -127,45 +100,27 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     }
     Ok(())
 }
-
-/// Rebinds `rel` on an open `RouteReaderHandle` (may be null to detach).
-///
-/// # Safety
-/// `handle` must be null or returned by `sift_rs_f2b_route_reader_open`.
 pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(handle: *mut c_void, rel: *mut HostRel) {
     if !handle.is_null() {
-        // SAFETY: `handle` points to a live `RouteReaderHandle`.
         unsafe { (*handle.cast::<RouteReaderHandle>()).rel = rel };
     }
 }
-
-/// Frees a `RouteReaderHandle` previously returned by `sift_rs_f2b_route_reader_open`.
-///
-/// # Safety
-/// `handle` must be null or a live pointer returned by `sift_rs_f2b_route_reader_open`.
 pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut c_void) {
     if !handle.is_null() {
         let removed = ROUTE_READERS
             .try_with(|reg| reg.borrow_mut().0.remove(&(handle as usize)))
             .unwrap_or(false);
         if removed {
-            // SAFETY: `handle` was present in `ROUTE_READERS` and has not been freed yet.
             let _ = unsafe { Box::from_raw(handle.cast::<RouteReaderHandle>()) };
         }
     }
 }
-
-/// Reads `len` logical bytes at `off` through `SafeRouteReader`.
-///
-/// # Safety
-/// `handle` must be live; `out` must span `len` writable bytes.
 pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
     handle: *mut c_void,
     off: u64,
     len: u64,
     out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if len == 0 {
             return Ok(());
@@ -212,29 +167,16 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
         }
     }
 }
-
-/// Sorts `SiftScopeRoutePart` entries by `(part_gen, phys_first)`.
-///
-/// # Safety
-/// `parts` must span `n` writable entries.
 pub(crate) unsafe fn sift_rs_f2b_route_sort_parts(parts: *mut CSiftScopeRoutePart, n: u32) {
     if parts.is_null() || n <= 1 {
         return;
     }
-    // SAFETY: `parts` spans `n` writable entries.
     let sl = unsafe { slice::from_raw_parts_mut(parts, n as usize) };
     sort_route_parts(sl, |p| (p.part_gen, p.phys_first));
 }
-
-/// Returns whether router mask selectivity meets the 60% threshold.
 pub(crate) fn sift_rs_f2b_route_mask_worth(kept: u64, n: u32) -> bool {
     route_mask_worth(kept, n)
 }
-
-/// Checks whether date/time partition bounds scale safely without overflow.
-///
-/// # Safety
-/// Slices must span `n` elements when `n > 0`.
 pub(crate) unsafe fn sift_rs_f2b_route_time_safe(
     unit: i64,
     has_time: *const bool,
@@ -242,7 +184,6 @@ pub(crate) unsafe fn sift_rs_f2b_route_time_safe(
     maxs: *const i64,
     n: u32,
 ) -> bool {
-    // SAFETY: borrows partition bound slices.
     unsafe {
         let nu = n as usize;
         route_time_bounds_safe(
@@ -253,12 +194,6 @@ pub(crate) unsafe fn sift_rs_f2b_route_time_safe(
         )
     }
 }
-
-/// Binary-searches sorted `arr[0..n]` for `val`.
-///
-/// # Safety
-/// `arr` must span `n` sorted i64 values when `n > 0`.
 pub(crate) unsafe fn sift_rs_f2b_i64_in_sorted(arr: *const i64, n: u32, val: i64) -> bool {
-    // SAFETY: borrows `arr`.
     i64_in_sorted(unsafe { opt_slice(arr, n as usize) }, val)
 }

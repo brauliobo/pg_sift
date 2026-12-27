@@ -1,12 +1,5 @@
-//! C-ABI FFI exports for Format 1 superunit summaries (`src/col/f1/portable.h`),
-//! replacing `src/col/f1/preagg/super.c`.
-
-use crate::guard::opt_slice;
-use core::ffi::c_void;
-use core::{ptr, slice};
-use sift_abi::varint::put_varint;
-
 use crate::core::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW};
+use crate::guard::opt_slice;
 use crate::pagg::read::decode_cube_owned;
 use crate::pagg::types::{
     PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAGG_SUMSQ_OVF, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS,
@@ -14,34 +7,24 @@ use crate::pagg::types::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::si_append;
-
-/// Merges `n` unit `SiftCAgg` summaries into one `SiftCSuperLeaf` (`sift_cpagg_super_leaf`).
-///
-/// # Safety
-/// `u` must hold `n` readable entries; `out` must be writable.
+use core::ffi::c_void;
+use core::{ptr, slice};
+use sift_abi::varint::put_varint;
 pub unsafe extern "C" fn sift_cpagg_super_leaf(
     u: *const SiftCAggC,
     n: u32,
     sums: bool,
     out: *mut SiftCSuperLeafC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return false;
         }
         ptr::write_bytes(out, 0, 1);
         let units = opt_slice(u, n as usize);
-        let mut sum = 0i128;
-        let mut sumsq = 0i128;
-        let mut nvals = 0u64;
-        let mut nnull = 0u64;
-        let mut mn = 0i64;
-        let mut mx = 0i64;
-        let mut any = false;
-        let mut cst = true;
+        let (mut sum, mut sumsq, mut nvals, mut nnull) = (0i128, 0i128, 0u64, 0u64);
+        let (mut mn, mut mx, mut any, mut cst) = (0i64, 0i64, false, true);
         let mut sq_ovf = false;
-
         for a in units {
             if (sums && !a.has_sums) || (a.zflags & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE)) != 0 {
                 return false;
@@ -92,11 +75,6 @@ pub unsafe extern "C" fn sift_cpagg_super_leaf(
         true
     }
 }
-
-/// Merges `n` unit cube blobs into one superunit cube appended to `out` (`sift_cpagg_super_cube`).
-///
-/// # Safety
-/// `s`, `blob[0..n]`, `len[0..n]`, and `out` (`StringInfo`) must be valid.
 pub unsafe extern "C" fn sift_cpagg_super_cube(
     s: *const SiftColSchema,
     blob: *const *const u8,
@@ -104,7 +82,6 @@ pub unsafe extern "C" fn sift_cpagg_super_cube(
     n: u32,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || blob.is_null() || len.is_null() || out.is_null() || n == 0 {
             return false;
@@ -114,7 +91,6 @@ pub unsafe extern "C" fn sift_cpagg_super_cube(
             slice::from_raw_parts(blob, n as usize),
             slice::from_raw_parts(len, n as usize),
         );
-
         let mut units = Vec::with_capacity(n as usize);
         for i in 0..(n as usize) {
             if lens[i] == 0 {
@@ -126,17 +102,14 @@ pub unsafe extern "C" fn sift_cpagg_super_cube(
             };
             units.push(h);
         }
-
         let mut kept_leaves = Vec::new();
         let mut kept_bodies: Vec<Vec<u8>> = Vec::new();
-
         for first in &units[0] {
             if first.leaf >= SIFT_PAGG_CAL {
                 continue;
             }
             let mut dd = Vec::with_capacity(units.len());
-            let mut ok = true;
-            let mut total = 0u64;
+            let (mut ok, mut total) = (true, 0u64);
             for u in &units {
                 let Some(d) = u.iter().find(|x| x.leaf == first.leaf) else {
                     ok = false;
@@ -170,7 +143,6 @@ pub unsafe extern "C" fn sift_cpagg_super_cube(
                 .filter_map(|(idx, m)| (!m.is_float).then_some(idx))
                 .collect();
             let nm = mslots.len();
-
             let mut all: Vec<(bool, i64, usize, usize)> = Vec::with_capacity(total as usize);
             for (ui, d) in dd.iter().enumerate() {
                 let ng = d.key.len();
@@ -180,15 +152,12 @@ pub unsafe extern "C" fn sift_cpagg_super_cube(
                 }
             }
             all.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-
-            let mut keys = Vec::new();
-            let mut cnts = Vec::new();
+            let (mut keys, mut cnts) = (Vec::new(), Vec::new());
             let mut nns: [Vec<u32>; SIFT_PAGG_MAX_MEAS] = core::array::from_fn(|_| Vec::new());
             let mut sums: [Vec<i128>; SIFT_PAGG_MAX_MEAS] = core::array::from_fn(|_| Vec::new());
             let mut mins: [Vec<i64>; SIFT_PAGG_MAX_MEAS] = core::array::from_fn(|_| Vec::new());
             let mut maxs: [Vec<i64>; SIFT_PAGG_MAX_MEAS] = core::array::from_fn(|_| Vec::new());
             let mut has_null = false;
-
             for (idx, &(is_null, k, ui, g)) in all.iter().enumerate() {
                 let same = idx > 0 && is_null == all[idx - 1].0 && (is_null || k == all[idx - 1].1);
                 if !same {
@@ -247,8 +216,7 @@ pub unsafe extern "C" fn sift_cpagg_super_cube(
             for &ms in &mslots {
                 put_varint(&mut body, first.meas[ms].leaf as u64);
             }
-            let nk = ng - usize::from(has_null);
-            let mut prev = 0i64;
+            let (nk, mut prev) = (ng - usize::from(has_null), 0i64);
             for (i, &kv) in keys[..nk].iter().enumerate() {
                 if i == 0 {
                     put_zz(&mut body, kv);
@@ -280,7 +248,6 @@ pub unsafe extern "C" fn sift_cpagg_super_cube(
             kept_leaves.push(first.leaf);
             kept_bodies.push(body);
         }
-
         if !kept_leaves.is_empty() {
             let mut encoded = Vec::new();
             encoded.push(kept_leaves.len() as u8);

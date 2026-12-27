@@ -1,15 +1,4 @@
-//! Rust-owned pack batch commit, page/granule census, and maint SQL helpers
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
-use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType};
-use sift_host::SiftError;
-
+use crate::f2::consts::{SIFT_PACKED_MAX_SLOTS, SIFT_PART_PACK_SLOT_SHIFT};
 use crate::f2::manifest::common::CSiftExtent;
 use crate::f2::manifest::mf::io::{CSiftManifestEdit, sift_owner_stats};
 use crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner;
@@ -17,18 +6,19 @@ use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_many_inner;
 use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
 use crate::f2::storage::abi::base::pg_free;
-
 use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_page_cat_rs;
 use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, sift_f2s3_pack_match_swap_rs};
 use crate::guard::run_ffi;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
-
-use crate::f2::consts::SIFT_PACKED_MAX_SLOTS;
-
-use crate::f2::consts::SIFT_PART_PACK_SLOT_SHIFT;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
+use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const SIFT_PART_PACK_SLOT_MASK: u16 = 0xF << SIFT_PART_PACK_SLOT_SHIFT;
-
 struct PackLocksGuard {
     rel: *mut HostRel,
     groups: Vec<u64>,
@@ -38,7 +28,6 @@ struct PackLocksGuard {
     guard: *mut c_void,
     comm: bool,
 }
-
 impl Drop for PackLocksGuard {
     fn drop(&mut self) {
         for g in (0..self.groups.len()).rev() {
@@ -57,7 +46,6 @@ impl Drop for PackLocksGuard {
         }
     }
 }
-
 pub(super) unsafe fn pack_commit_batch_rs(
     rel: *mut HostRel,
     cands: *const PackCand,
@@ -78,7 +66,6 @@ pub(super) unsafe fn pack_commit_batch_rs(
                     fp = true;
                 }
             }
-            // Collect pack items and require owners in Rust, then init guard + optional split lock
             let mut items: Vec<crate::f2::storage::abi::base::CPackItem> = Vec::with_capacity(nu);
             for i in 0..nu {
                 let mut it: crate::f2::storage::abi::base::CPackItem = core::mem::zeroed();
@@ -96,7 +83,6 @@ pub(super) unsafe fn pack_commit_batch_rs(
             let sl = sift_pg_base::guard::host_out(false, |output, eb| {
                 f2e_pack_begin(rel, fp, &mut guard_ptr, output, eb)
             })?;
-
             let mut lg = PackLocksGuard {
                 rel,
                 groups: (0..ngu).map(|g| (*groups.add(g)).part_id).collect(),
@@ -106,12 +92,9 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 guard: guard_ptr,
                 comm: false,
             };
-
             if fp && !sl {
                 return Ok(());
             }
-
-            // Acquire compact then change locks in group order
             for g in 0..ngu {
                 let acquired_out = sift_pg_base::guard::host_out(false, |output, eb| {
                     f2e_pack_lock(rel, lg.groups[g], false, output, eb)
@@ -126,7 +109,6 @@ pub(super) unsafe fn pack_commit_batch_rs(
                     lg.pl[g] = true;
                 }
             }
-
             let mut ents = [SiftPartitionEntry::default(); SIFT_PACKED_MAX_SLOTS];
             let mut upd = [SiftPartDesc::default(); SIFT_PACKED_MAX_SLOTS];
             let mut exp = [SiftPartDesc::default(); SIFT_PACKED_MAX_SLOTS];
@@ -138,7 +120,6 @@ pub(super) unsafe fn pack_commit_batch_rs(
             let mut eds_meta: Vec<(u64, usize, usize, usize, usize, usize)> = Vec::new();
             let mut nupd = 0usize;
             let mut nrel = 0usize;
-
             for g in 0..ngu {
                 if !lg.pl[g] {
                     continue;
@@ -194,7 +175,6 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 }
                 nupd += k;
             }
-
             if !eds_meta.is_empty() {
                 let before_ret = sift_owner_stats.retired;
                 let mut i = 0usize;
@@ -216,7 +196,6 @@ pub(super) unsafe fn pack_commit_batch_rs(
                             (end - i) as c_int,
                             &mut blk,
                         )?;
-
                         host_result!(f2e_pack_track(guard_ptr, blk))?;
                         for k in i..end {
                             if let Some(ui) = tgts[k] {
@@ -248,7 +227,6 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 }
                 manifest_commit_many_inner(rel, eds.as_ptr(), eds.len() as c_int)?;
                 lg.comm = true;
-
                 host_result!(f2e_pack_publish(
                     rel,
                     nupd as u64,
@@ -260,7 +238,6 @@ pub(super) unsafe fn pack_commit_batch_rs(
         })
     }
 }
-
 pub(super) unsafe fn insp_pages_exact_rs(
     rel: *mut HostRel,
     nblocks: u32,
@@ -305,7 +282,6 @@ pub(super) unsafe fn insp_pages_exact_rs(
         })
     }
 }
-
 unsafe fn load_col_stats(
     rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
@@ -326,7 +302,6 @@ unsafe fn load_col_stats(
     }?;
     Ok(has.then_some(cs))
 }
-
 pub(super) unsafe fn maint_leaves_part_stats_rs(
     rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
@@ -367,7 +342,6 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
         })
     }
 }
-
 pub(super) unsafe fn insp_gran_exact_rs(
     rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
@@ -424,7 +398,6 @@ pub(super) unsafe fn insp_gran_exact_rs(
         })
     }
 }
-
 pub(super) unsafe fn insp_col_stats_rs(
     rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
@@ -449,7 +422,6 @@ pub(super) unsafe fn insp_col_stats_rs(
         })
     }
 }
-
 unsafe extern "C" {
     fn f2e_pack_publish(
         rel: *mut HostRel,

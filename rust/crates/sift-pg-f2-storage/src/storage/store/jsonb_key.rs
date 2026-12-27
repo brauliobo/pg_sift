@@ -1,37 +1,29 @@
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{Ordering, fence};
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_f2_part::store::scan::jpath_hash_words;
-use sift_host::SiftError;
-
-use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store};
-use crate::f2::storage::col_delta::cd_anchor_of;
-
 use super::types::{
     CPlanSnapshot, JPATH_CACHE_SLOTS, JPATH_MAX_LEAF, JpathKey, JpathShm, PG_INVALID_BLOCK,
     partentry_disk_tail_blk,
 };
-
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store};
+use crate::f2::storage::col_delta::cd_anchor_of;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{Ordering, fence};
+use sift_abi::ffi::CRelFileLocator;
+use sift_f2_part::store::scan::jpath_hash_words;
+use sift_host::SiftError;
 pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
-    // SAFETY: `JpathKey` is `#[repr(C)]` POD with explicit zeroed padding fields.
     unsafe {
         core::slice::from_raw_parts(core::ptr::from_ref(key).cast::<u8>(), size_of::<JpathKey>())
     }
 }
-
 fn jpath_shm_get(rel: *mut sift_abi::HostRel) -> Result<*mut JpathShm, SiftError> {
     let op_shm = super::op_spec::jpath_shm(rel, size_of::<JpathShm>())?;
     Ok(op_shm.cast())
 }
-
 pub(crate) fn jpath_shm_lookup(
     rel: *mut sift_abi::HostRel,
     key: &JpathKey,
 ) -> Result<Option<bool>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let shm = jpath_shm_get(rel)?;
         if shm.is_null() {
@@ -56,13 +48,11 @@ pub(crate) fn jpath_shm_lookup(
         Ok(None)
     }
 }
-
 pub(crate) fn jpath_shm_store(
     rel: *mut sift_abi::HostRel,
     key: &JpathKey,
     covered: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let shm = jpath_shm_get(rel)?;
         if shm.is_null() {
@@ -98,11 +88,9 @@ pub(crate) fn jpath_shm_store(
             return Ok(());
         }
         fence(Ordering::Release);
-
         let mut_sl = (&raw const *sl).cast_mut();
         ptr::write_volatile(&raw mut (*mut_sl).key, *key);
         ptr::write_volatile(&raw mut (*mut_sl).covered, covered);
-
         fence(Ordering::Release);
         let next = s.wrapping_add(2);
         sl.seq
@@ -110,63 +98,60 @@ pub(crate) fn jpath_shm_store(
         Ok(())
     }
 }
-
 pub(crate) fn plan_unhydrated_tail_hash(
     rel: *mut sift_abi::HostRel,
     plan: &CPlanSnapshot,
 ) -> Result<Option<(u64, bool)>, SiftError> {
-    let info_recovery = unsafe { super::types::sift_store_recovery() };
-    let in_recovery = info_recovery;
-    // SAFETY: `plan.partitions` holds `plan.npartitions` entries.
-    let parts =
-        unsafe { crate::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize) };
-    let mut h = 0u64;
-    let mut has_l0 = false;
-    for e in parts {
-        let tail_blk = partentry_disk_tail_blk(e);
-        if tail_blk != PG_INVALID_BLOCK && in_recovery {
-            return Ok(None);
+    unsafe {
+        let info_recovery = super::types::sift_store_recovery();
+        let in_recovery = info_recovery;
+        let parts = crate::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize);
+        let (mut h, mut has_l0) = (0u64, false);
+        for e in parts {
+            let tail_blk = partentry_disk_tail_blk(e);
+            if tail_blk != PG_INVALID_BLOCK && in_recovery {
+                return Ok(None);
+            }
+            let (ap_appends, ap_delta) = super::op_dispatch::part_appends(rel, e.part_id)?;
+            let (appends, cd) = (ap_appends, ap_delta);
+            if tail_blk != PG_INVALID_BLOCK || cd != 0 {
+                let w = [e.part_id, u64::from(tail_blk), appends, cd];
+                has_l0 = true;
+                h = jpath_hash_words(h, &w);
+            }
         }
-        let (ap_appends, ap_delta) = super::op_dispatch::part_appends(rel, e.part_id)?;
-        let appends = ap_appends;
-        let cd = ap_delta;
-        if tail_blk != PG_INVALID_BLOCK || cd != 0 {
-            let w = [e.part_id, u64::from(tail_blk), appends, cd];
-            has_l0 = true;
-            h = jpath_hash_words(h, &w);
-        }
+        Ok(Some((h, has_l0)))
     }
-    Ok(Some((h, has_l0)))
 }
-
 pub(crate) fn extract_bms(bms: *const c_void) -> Result<(Vec<i32>, bool), SiftError> {
-    let (c_count, c_overflow) = unsafe {
-        let mut overflow = false;
-        let count = super::types::sift_store_bitmap(
-            bms.cast_mut(),
-            core::ptr::null_mut(),
-            JPATH_MAX_LEAF as c_int,
-            &mut overflow,
-        );
-        (count, overflow)
-    };
-    let cnt = c_count.max(0) as usize;
-    let mut out = vec![0i32; cnt];
-    if cnt > 0 {
-        unsafe {
+    unsafe {
+        let (c_count, c_overflow) = {
             let mut overflow = false;
             let count = super::types::sift_store_bitmap(
                 bms.cast_mut(),
-                out.as_mut_ptr(),
+                core::ptr::null_mut(),
                 JPATH_MAX_LEAF as c_int,
                 &mut overflow,
             );
             (count, overflow)
         };
+        let cnt = c_count.max(0) as usize;
+        let mut out = vec![0i32; cnt];
+        if cnt > 0 {
+            {
+                let mut overflow = false;
+                let count = super::types::sift_store_bitmap(
+                    bms.cast_mut(),
+                    out.as_mut_ptr(),
+                    JPATH_MAX_LEAF as c_int,
+                    &mut overflow,
+                );
+                (count, overflow)
+            };
+        }
+        Ok((out, c_overflow))
     }
-    Ok((out, c_overflow))
 }
-
 pub(crate) fn jpath_make_key(
     rel: *mut sift_abi::HostRel,
     is_table: bool,
@@ -177,7 +162,6 @@ pub(crate) fn jpath_make_key(
     limit: Option<f64>,
     strict_leaf: c_int,
 ) -> Result<Option<JpathKey>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if plan.slabs_in_memory || overflow {
             return Ok(None);
@@ -190,8 +174,7 @@ pub(crate) fn jpath_make_key(
             }
             out.mask[l >> 6] |= 1u64 << (l & 63);
         }
-        let mut l0_hash = 0u64;
-        let mut has_l0 = false;
+        let (mut l0_hash, mut has_l0) = (0u64, false);
         if !plan.tails.is_null() {
             let np = plan.npartitions.max(0) as usize;
             let (parts, tails) = (

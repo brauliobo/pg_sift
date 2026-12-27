@@ -117,9 +117,7 @@ unsafe extern "C" {
         out_count: *mut i32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-
 }
-
 pg_call!(drop_slot(in_slot: *mut c_void) => sift_table_pg_drop_slot);
 pg_call!(result_row(
     in_fc: *mut sift_abi::HostCallInfo,

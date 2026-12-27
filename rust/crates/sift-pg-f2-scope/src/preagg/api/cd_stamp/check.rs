@@ -1,7 +1,4 @@
-//! Split submodule of `cd_stamp`.
-
 use super::*;
-
 unsafe fn cd_check_record_granules(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -13,7 +10,6 @@ unsafe fn cd_check_record_granules(
     dirty_bits: *mut u64,
     stop_first: bool,
 ) -> u32 {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cspec = spec;
         let att_bloom = (*cspec).att_bloom;
@@ -63,11 +59,6 @@ unsafe fn cd_check_record_granules(
         dirty
     }
 }
-
-/// Checks if a single derived record is current with `cd_map` (`sift_preagg_cd_record_current`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_cd_record_current(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -78,7 +69,6 @@ pub(crate) unsafe fn sift_preagg_cd_record_current(
     ng: u32,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_RECORD_CURRENT);
-    // SAFETY: delegates to `cd_check_record_granules`.
     unsafe {
         cd_check_record_granules(
             index,
@@ -93,7 +83,6 @@ pub(crate) unsafe fn sift_preagg_cd_record_current(
         ) == 0
     }
 }
-
 unsafe fn cd_walk_source(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -105,7 +94,6 @@ unsafe fn cd_walk_source(
     stop_first: bool,
     ok_out: *mut bool,
 ) -> u32 {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let att_bloom = (*spec).att_bloom;
         let base_rel = (*base.cast::<super::super::abi::CDerivedBase>()).rel;
@@ -152,11 +140,6 @@ unsafe fn cd_walk_source(
         dirty
     }
 }
-
-/// Checks if a source part is current with respect to column deltas (`sift_preagg_cd_source_current`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_cd_source_current(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -170,7 +153,6 @@ pub(crate) unsafe fn sift_preagg_cd_source_current(
         return false;
     }
     let mut ok = false;
-    // SAFETY: delegates to `cd_walk_source`.
     unsafe {
         let _ = cd_walk_source(
             index,
@@ -186,11 +168,6 @@ pub(crate) unsafe fn sift_preagg_cd_source_current(
     }
     ok
 }
-
-/// Marks granules dirty due to column deltas (`sift_preagg_cd_dirty_granules`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
@@ -200,13 +177,11 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
     source: *const SiftDerivedSourcePart,
     dirty_bits: *mut u64,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_DIRTY_GRANULES);
         if base.is_null() || spec.is_null() || plan.is_null() {
             return (*source).part.ngranules.max(1);
         }
-
         cd_walk_source(
             index,
             base,
@@ -220,11 +195,6 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
         )
     }
 }
-
-/// Rolls up a granule-partials section into a part-level section (`sift_preagg_rollup_partials`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_rollup_partials(
     index: *mut sift_abi::HostRel,
@@ -237,7 +207,6 @@ pub(crate) unsafe fn sift_preagg_rollup_partials(
     partials: CSecInput,
     out_len: &mut u64,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         *out_len = 0;
         if partials.data.is_null() || partials.len == 0 {
@@ -277,11 +246,6 @@ pub(crate) unsafe fn sift_preagg_rollup_partials(
         sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_PART as i32, &dictionaries, out_len)
     }
 }
-
-/// Loads part-level deletion vector stored on `old` (`sift_preagg_cd_part_dv`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_cd_part_dv(
     index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
@@ -289,7 +253,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_cd_part_dv(
     ng: u32,
 ) -> *const c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_PART_DV);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if old.is_null()
             || (*old).link.derived_gen == 0
@@ -318,11 +281,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_cd_part_dv(
         )
     }
 }
-
-/// Checks if stored dictionaries in `part` match `dicts` (`sift_preagg_dicts_match`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_dicts_match(
     index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
@@ -332,7 +290,6 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
     dicts: *const *const SiftDictEnc,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_DICTS_MATCH);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if !local.is_null() && ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
             return false;
@@ -341,8 +298,7 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
             return true;
         }
         let dict_leaves = (*spec).dict_leaves;
-        let mut all_same = true;
-        let mut leaf = -1;
+        let (mut all_same, mut leaf) = (true, -1);
         loop {
             leaf = bms_next_member(dict_leaves.cast(), leaf);
             if leaf < 0 {
@@ -365,11 +321,6 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
         all_same
     }
 }
-
-/// Checks if prior image dictionaries remain valid after deletes/CDs (`sift_preagg_image_deletes_preserved`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_preagg_image_deletes_preserved(
     index: *mut sift_abi::HostRel,
@@ -387,7 +338,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_image_deletes_preserved(
     stop: u32,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_IMAGE_DELETES);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if !old.is_null() {
             let odv = old.cast::<super::super::abi::CDv>();

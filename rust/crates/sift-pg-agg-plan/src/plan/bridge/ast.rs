@@ -1,31 +1,9 @@
-//! Shared PostgreSQL AST/List/Bitmapset/Planner FFI bridge for root aggregate
-//! planner modules (`lateral_keys`, `jsonb_check`, `jsonb_order`, `jsonb_exact`,
-//! `lateral_memo`).
-//!
-//! All PostgreSQL-throwing calls go through `sift_agg_root_pg_cb` (`SIFT_HOST_TRY`
-//! in `src/agg/lateral_keys.c`), guaranteeing zero `siglongjmp` across Rust frames.
-
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_ADD_MEMBER;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_ADD_MEMBERS;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_COPY;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_DIFFERENCE;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_FREE;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_IS_MEMBER;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_IS_SUBSET;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_NUM_MEMBERS;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_OVERLAP;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::BMS_SINGLETON;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_HAS_PARAM;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_MAY_RAISE;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_RINFOS_RAISE;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_SUBPLANS;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_VAR_CLAUSE;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_VARS_LVL1;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::NF_VOLATILE;
-pub use sift_pg_agg_exec::shared::plan::bridge_ast::PgAstBridge;
-
 use sift_host::SiftError;
-
+pub use sift_pg_agg_exec::shared::plan::bridge_ast::{
+    BMS_ADD_MEMBER, BMS_ADD_MEMBERS, BMS_COPY, BMS_DIFFERENCE, BMS_FREE, BMS_IS_MEMBER,
+    BMS_IS_SUBSET, BMS_NUM_MEMBERS, BMS_OVERLAP, BMS_SINGLETON, NF_HAS_PARAM, NF_MAY_RAISE,
+    NF_RINFOS_RAISE, NF_SUBPLANS, NF_VAR_CLAUSE, NF_VARS_LVL1, NF_VOLATILE, PgAstBridge,
+};
 pub fn root_pg_call(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftError> {
     #[cfg(feature = "host-pg")]
     return crate::ile::lat_keys::ile_root_pg_cb(op, a, b, c);
@@ -35,11 +13,6 @@ pub fn root_pg_call(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftErr
         Ok([0u64; 8])
     }
 }
-
-/// Direct Rust compatibility adapter for callers invoking `sift_agg_root_pg_cb`.
-///
-/// # Safety
-/// `out` must point to 8 writable `u64`s and `err` must be a valid `SiftErrBuf`.
 pub unsafe fn sift_agg_root_pg_cb(
     op: u32,
     a: u64,
@@ -48,21 +21,19 @@ pub unsafe fn sift_agg_root_pg_cb(
     out: *mut u64,
     err: *mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    let _f = || {
-        let v = root_pg_call(op, a, b, c)?;
-        // SAFETY: caller provides 8 writable `u64` slots in `out`.
-        unsafe { core::ptr::copy_nonoverlapping(v.as_ptr(), out, 8) };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let v = root_pg_call(op, a, b, c)?;
+            core::ptr::copy_nonoverlapping(v.as_ptr(), out, 8);
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Forwards `PgAstHost` methods from a newtype wrapper `$ty(PgAstBridge)` to `self.0`.
 macro_rules! impl_pg_ast_host_forward {
     ($ty:ty) => {
         impl sift_agg_vexpr::ast::PgAstHost for $ty {
             type Err = sift_host::SiftError;
-
             fn expr_kind(&mut self, n: u64) -> Result<u32, Self::Err> {
                 self.0.expr_kind(n)
             }
@@ -191,8 +162,6 @@ macro_rules! impl_pg_ast_host_forward {
     };
 }
 pub(crate) use impl_pg_ast_host_forward;
-
-/// Forwards `LateralKeysHost` methods from a newtype wrapper `$ty(PgAstBridge)` to `self.0`.
 macro_rules! impl_lateral_keys_host_forward {
     ($ty:ty) => {
         impl sift_agg_vexpr::lateral_keys::LateralKeysHost for $ty {

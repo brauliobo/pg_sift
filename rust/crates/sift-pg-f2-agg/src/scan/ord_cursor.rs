@@ -1,23 +1,14 @@
-//! C-ABI FFI cutover for `src/col/f2/scan/ord_cursor.c` (`col/f2/scan/ord_int.h`):
-//! Ordered scan cursor comparisons, progressive row-window state machine,
-//! cursor init/head/unstep/restore/sort, and slab-sort orchestration.
-
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-
 use crate::common::{err_failed, err_status};
-use crate::leaf::pg::CF2Batch;
-use crate::leaf::pg::sift_f2as_pg_phase;
+use crate::leaf::pg::{CF2Batch, sift_f2as_pg_phase};
 use crate::scan::ord_exec::{
     ord_cur_load_impl, ord_sink_impl, ord_slab_restore_impl, ord_slab_seek_impl,
 };
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{OrdWin, ord_cur_granule_lookup, ord_req_keep, ord_row_cmp_keys};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
-
 const OFF_C_CDMAP_CX: usize = 600;
-
-// Verified byte offsets in `SiftOrdStream` (`ord_int.h`).
 use crate::consts::{
     OFF_C_CACHED, OFF_C_D, OFF_C_E, OFF_C_LOADED, OFF_C_NGRAN, OFF_C_NROWS, OFF_C_OS, OFF_C_PIN,
     OFF_C_POS, OFF_C_PX, OFF_C_SLAB_CURSOR, OFF_C_SLAB_FWD, OFF_C_SLAB_NROWS, OFF_C_SLAB_POS,
@@ -25,11 +16,8 @@ use crate::consts::{
     OFF_OS_FWD, OFF_OS_NKEY, OFF_OS_NULLS_FIRST, OFF_OS_PCX, OFF_OS_STRIDE, OFF_OS_WINDOW_ROWS,
     ORD_CURSOR_SIZE,
 };
-
-// Verified byte offsets in `OrdCursor` (`ord_int.h`).
 const OFF_C_NSPANS: usize = 464;
 const OFF_C_NWIN: usize = 484;
-
 /// C-ABI mirror of `OrdRow` header (`ord_int.h`, 48 bytes before flexible `ret[]`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -41,7 +29,6 @@ pub struct COrdRow {
     pub knull: u8,
     pub maybe: u8,
 }
-
 /// C-ABI mirror of `OrdPos` (`ord_int.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -53,32 +40,22 @@ pub struct COrdPos {
     pub slab_cursor: i64,
     pub slab_marked: bool,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 struct OrdReq {
     w: OrdWin,
     keep: c_int,
 }
-
 use crate::leaf::pg::rd_off as rd;
-
 #[inline]
 unsafe fn wr<T>(base: *mut c_void, off: usize, v: T) {
-    // SAFETY: caller guarantees `base` is valid and `off` matches C layout.
     unsafe { ptr::write(base.byte_add(off).cast::<T>(), v) };
 }
-
-/// Direct export of `ord_row_cmp` (`ord_cursor.c`).
-///
-/// # Safety
-/// `os`, `a`, and `b` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ord_row_cmp(
     os: *const c_void,
     a: *const COrdRow,
     b: *const COrdRow,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nkey = (rd::<c_int>(os, OFF_OS_NKEY)).max(0) as usize;
         let desc = rd::<[bool; 3]>(os, OFF_OS_DESC);
@@ -97,13 +74,7 @@ pub unsafe extern "C" fn ord_row_cmp(
         )
     }
 }
-
-/// Direct export of `ord_cur_granule` (`ord_cursor.c`).
-///
-/// # Safety
-/// `c` must be a valid `OrdCursor *`.
 pub(crate) unsafe fn ord_cur_granule(c: *const c_void, gi: u32) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let items = { rd::<*const [u32; 2]>(c, OFF_C_SPANS) };
         let nspans = (rd::<c_int>(c, OFF_C_NSPANS)).max(0) as usize;
@@ -119,19 +90,18 @@ pub(crate) unsafe fn ord_cur_granule(c: *const c_void, gi: u32) -> u32 {
         ord_cur_granule_lookup(spans, ends, gi)
     }
 }
-
 unsafe fn req_all(c: *const c_void, gi: u32) -> OrdReq {
-    let g = unsafe { ord_cur_granule(c, gi) };
-    let pin = unsafe { &*rd::<*const CSiftF2PartPin>(c, OFF_C_PIN) };
-    let hi = unsafe { (*pin.gdir.add(g as usize)).nrows };
-    OrdReq {
-        w: OrdWin { gi, lo: 0, hi },
-        keep: 0,
+    unsafe {
+        let g = ord_cur_granule(c, gi);
+        let pin = { &*rd::<*const CSiftF2PartPin>(c, OFF_C_PIN) };
+        let hi = (*pin.gdir.add(g as usize)).nrows;
+        OrdReq {
+            w: OrdWin { gi, lo: 0, hi },
+            keep: 0,
+        }
     }
 }
-
 unsafe fn req_keep(c: *const c_void, mut r: OrdReq) -> OrdReq {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cached, nwin, os) = (
             rd::<bool>(c, OFF_C_CACHED),
@@ -143,9 +113,7 @@ unsafe fn req_keep(c: *const c_void, mut r: OrdReq) -> OrdReq {
         r
     }
 }
-
 unsafe fn win_first(c: *const c_void, fwd: bool) -> OrdReq {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if { rd::<*const c_void>(c, OFF_C_PIN) }.is_null() {
             return OrdReq::default();
@@ -155,9 +123,7 @@ unsafe fn win_first(c: *const c_void, fwd: bool) -> OrdReq {
         req_keep(c, req_all(c, gi))
     }
 }
-
 unsafe fn win_next(c: *const c_void, fwd: bool) -> Option<OrdReq> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if { rd::<*const c_void>(c, OFF_C_PIN) }.is_null() {
             return None;
@@ -193,9 +159,7 @@ unsafe fn win_next(c: *const c_void, fwd: bool) -> Option<OrdReq> {
         Some(req_keep(c, base))
     }
 }
-
 unsafe fn win_before(c: *const c_void, fwd: bool) -> OrdReq {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = rd::<OrdWin>(c, OFF_C_WIN);
         let here = req_all(c, p.gi);
@@ -225,11 +189,6 @@ unsafe fn win_before(c: *const c_void, fwd: bool) -> OrdReq {
         }
     }
 }
-
-/// Direct export of `ord_cur_init` (`ord_cursor.c`).
-///
-/// # Safety
-/// `os` and `c` must be valid pointers.
 pub(crate) unsafe fn ord_cur_init(
     os: *mut c_void,
     c: *mut c_void,
@@ -248,128 +207,113 @@ pub(crate) unsafe fn ord_cur_init(
         wr(c, OFF_C_NGRAN, 1u32);
     }
 }
-
-/// Internal Rust helper replacing `ord_cur_sort` (`ord_cursor.c`).
-///
-/// # Safety
-/// `os` and `c` must be valid pointers.
 pub(crate) unsafe fn ord_cur_sort_impl(os: *mut c_void, c: *mut c_void, err: *mut SiftErrBuf) {
-    unsafe { sift_f2as_pg_phase(6) };
-    let ngran = unsafe { rd::<u32>(c, OFF_C_NGRAN) };
-    let has_pin = !unsafe { rd::<*const c_void>(c, OFF_C_PIN) }.is_null();
-    for i in 0..ngran {
-        let q = if has_pin {
-            unsafe { req_all(c, i) }
-        } else {
-            OrdReq::default()
-        };
-        unsafe { ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, true, err) };
-        return_on_error!(err);
-    }
-}
-
-unsafe fn cur_enter(os: *mut c_void, c: *mut c_void, q: OrdReq, fwd: bool, err: *mut SiftErrBuf) {
-    unsafe { ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, fwd, err) };
-    return_on_error!(err);
     unsafe {
-        let nwin = rd::<c_int>(c, OFF_C_NWIN);
-        wr(c, OFF_C_NWIN, nwin + 1);
-        let nrows = rd::<c_int>(c, OFF_C_NROWS);
-        wr(c, OFF_C_POS, if fwd { 0 } else { nrows });
+        sift_f2as_pg_phase(6);
+        let ngran = rd::<u32>(c, OFF_C_NGRAN);
+        let has_pin = !{ rd::<*const c_void>(c, OFF_C_PIN) }.is_null();
+        for i in 0..ngran {
+            let q = if has_pin {
+                req_all(c, i)
+            } else {
+                OrdReq::default()
+            };
+            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, true, err);
+            return_on_error!(err);
+        }
     }
 }
-
-/// Internal Rust helper replacing `ord_cur_head` (`ord_cursor.c`).
-///
-/// # Safety
-/// `os` and `c` must be valid pointers.
+unsafe fn cur_enter(os: *mut c_void, c: *mut c_void, q: OrdReq, fwd: bool, err: *mut SiftErrBuf) {
+    unsafe {
+        ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, fwd, err);
+        return_on_error!(err);
+        {
+            let nwin = rd::<c_int>(c, OFF_C_NWIN);
+            wr(c, OFF_C_NWIN, nwin + 1);
+            let nrows = rd::<c_int>(c, OFF_C_NROWS);
+            wr(c, OFF_C_POS, if fwd { 0 } else { nrows });
+        }
+    }
+}
 pub(crate) unsafe fn ord_cur_head_impl(
     os: *mut c_void,
     c: *mut c_void,
     fwd: bool,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    if unsafe { !rd::<bool>(c, OFF_C_LOADED) } {
-        if unsafe { rd::<u32>(c, OFF_C_NGRAN) } == 0 {
-            return -1;
+    unsafe {
+        if !rd::<bool>(c, OFF_C_LOADED) {
+            if rd::<u32>(c, OFF_C_NGRAN) == 0 {
+                return -1;
+            }
+            let q = win_first(c, fwd);
+            cur_enter(os, c, q, fwd, err);
+            return_on_error!(err, -1);
         }
-        let q = unsafe { win_first(c, fwd) };
-        unsafe { cur_enter(os, c, q, fwd, err) };
-        return_on_error!(err, -1);
-    }
-    if !unsafe { rd::<*const c_void>(c, OFF_C_SLAB_SORT) }.is_null() {
-        let (slab_fwd, slab_pos, slab_nrows) = unsafe {
-            (
+        if !{ rd::<*const c_void>(c, OFF_C_SLAB_SORT) }.is_null() {
+            let (slab_fwd, slab_pos, slab_nrows) = (
                 rd::<bool>(c, OFF_C_SLAB_FWD),
                 rd::<i64>(c, OFF_C_SLAB_POS),
                 rd::<i64>(c, OFF_C_SLAB_NROWS),
-            )
-        };
-        let want = if fwd == slab_fwd {
-            slab_pos
-        } else {
-            slab_pos - 1
-        };
-        if want < 0 || want >= slab_nrows {
-            return -1;
+            );
+            let want = if fwd == slab_fwd {
+                slab_pos
+            } else {
+                slab_pos - 1
+            };
+            if want < 0 || want >= slab_nrows {
+                return -1;
+            }
+            ord_slab_seek_impl(os, c, want, err);
+            return if err_failed(err) { -1 } else { 0 };
         }
-        unsafe { ord_slab_seek_impl(os, c, want, err) };
-        return if err_failed(err) { -1 } else { 0 };
-    }
-    loop {
-        let (pos, nrows) = unsafe { (rd::<c_int>(c, OFF_C_POS), rd::<c_int>(c, OFF_C_NROWS)) };
-        if if fwd { pos < nrows } else { pos > 0 } {
-            return if fwd { pos } else { pos - 1 };
+        loop {
+            let (pos, nrows) = (rd::<c_int>(c, OFF_C_POS), rd::<c_int>(c, OFF_C_NROWS));
+            if if fwd { pos < nrows } else { pos > 0 } {
+                return if fwd { pos } else { pos - 1 };
+            }
+            let Some(q) = win_next(c, fwd) else {
+                return -1;
+            };
+            cur_enter(os, c, q, fwd, err);
+            return_on_error!(err, -1);
         }
-        let Some(q) = (unsafe { win_next(c, fwd) }) else {
-            return -1;
-        };
-        unsafe { cur_enter(os, c, q, fwd, err) };
-        return_on_error!(err, -1);
     }
 }
-
-/// Internal Rust helper replacing `ord_cur_unstep` (`ord_cursor.c`).
-///
-/// # Safety
-/// `os` and `c` must be valid pointers.
 pub(crate) unsafe fn ord_cur_unstep_impl(
     os: *mut c_void,
     c: *mut c_void,
     fwd: bool,
     err: *mut SiftErrBuf,
 ) {
-    if !unsafe { rd::<*const c_void>(c, OFF_C_SLAB_SORT) }.is_null() {
-        unsafe {
-            let sf = rd::<bool>(c, OFF_C_SLAB_FWD);
-            let sp = rd::<i64>(c, OFF_C_SLAB_POS);
-            wr(c, OFF_C_SLAB_POS, sp + if fwd == sf { -1 } else { 1 });
-        }
-        return;
-    }
-    loop {
-        let (pos, nrows) = unsafe { (rd::<c_int>(c, OFF_C_POS), rd::<c_int>(c, OFF_C_NROWS)) };
-        if !(if fwd { pos == 0 } else { pos == nrows }) {
-            break;
-        }
-        let q = unsafe { req_keep(c, win_before(c, fwd)) };
-        unsafe { ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, !fwd, err) };
-        return_on_error!(err);
-        unsafe {
-            let nr = rd::<c_int>(c, OFF_C_NROWS);
-            wr(c, OFF_C_POS, if fwd { nr } else { 0 });
-        }
-    }
     unsafe {
-        let pos = rd::<c_int>(c, OFF_C_POS);
-        wr(c, OFF_C_POS, pos + if fwd { -1 } else { 1 });
+        if !{ rd::<*const c_void>(c, OFF_C_SLAB_SORT) }.is_null() {
+            {
+                let sf = rd::<bool>(c, OFF_C_SLAB_FWD);
+                let sp = rd::<i64>(c, OFF_C_SLAB_POS);
+                wr(c, OFF_C_SLAB_POS, sp + if fwd == sf { -1 } else { 1 });
+            }
+            return;
+        }
+        loop {
+            let (pos, nrows) = (rd::<c_int>(c, OFF_C_POS), rd::<c_int>(c, OFF_C_NROWS));
+            if !(if fwd { pos == 0 } else { pos == nrows }) {
+                break;
+            }
+            let q = req_keep(c, win_before(c, fwd));
+            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, !fwd, err);
+            return_on_error!(err);
+            {
+                let nr = rd::<c_int>(c, OFF_C_NROWS);
+                wr(c, OFF_C_POS, if fwd { nr } else { 0 });
+            }
+        }
+        {
+            let pos = rd::<c_int>(c, OFF_C_POS);
+            wr(c, OFF_C_POS, pos + if fwd { -1 } else { 1 });
+        }
     }
 }
-
-/// Internal Rust helper replacing `ord_cur_restore` (`ord_cursor.c`).
-///
-/// # Safety
-/// `os`, `c`, and `p_pos` must be valid pointers.
 pub(crate) unsafe fn ord_cur_restore_impl(
     os: *mut c_void,
     c: *mut c_void,
@@ -377,50 +321,41 @@ pub(crate) unsafe fn ord_cur_restore_impl(
     same_part: bool,
     err: *mut SiftErrBuf,
 ) {
-    let p = unsafe { &*p_pos };
-    if unsafe { rd::<*const c_void>(c, OFF_C_PIN) }.is_null() {
-        if p.loaded {
-            if unsafe { !rd::<bool>(c, OFF_C_LOADED) } {
-                let os_fwd = unsafe { rd::<bool>(os, OFF_OS_FWD) };
-                unsafe { ord_cur_load_impl(os, c, 0, 0, 0, 0, os_fwd, err) };
-                return_on_error!(err);
-            }
-            if !unsafe { rd::<*const c_void>(c, OFF_C_SLAB_SORT) }.is_null() {
-                if same_part && p.slab_marked {
-                    unsafe { ord_slab_restore_impl(c, p.slab_cursor, err) };
+    unsafe {
+        let p = &*p_pos;
+        if { rd::<*const c_void>(c, OFF_C_PIN) }.is_null() {
+            if p.loaded {
+                if !rd::<bool>(c, OFF_C_LOADED) {
+                    let os_fwd = rd::<bool>(os, OFF_OS_FWD);
+                    ord_cur_load_impl(os, c, 0, 0, 0, 0, os_fwd, err);
                     return_on_error!(err);
-                    unsafe { wr(c, OFF_C_SLAB_SLOT_VALID, false) };
                 }
-                unsafe {
+                if !{ rd::<*const c_void>(c, OFF_C_SLAB_SORT) }.is_null() {
+                    if same_part && p.slab_marked {
+                        ord_slab_restore_impl(c, p.slab_cursor, err);
+                        return_on_error!(err);
+                        wr(c, OFF_C_SLAB_SLOT_VALID, false);
+                    }
                     wr(c, OFF_C_SLAB_POS, p.slab_pos);
                     wr(c, OFF_C_LOADED, true);
+                    return;
                 }
-                return;
             }
-        }
-        unsafe {
             wr(c, OFF_C_LOADED, p.loaded);
             wr(c, OFF_C_POS, p.pos);
+            return;
         }
-        return;
-    }
-    let (loaded, cur_win) = unsafe { (rd::<bool>(c, OFF_C_LOADED), rd::<OrdWin>(c, OFF_C_WIN)) };
-    let same = loaded && cur_win == p.win;
-    if p.loaded && !same {
-        unsafe { ord_cur_load_impl(os, c, p.win.gi, p.win.lo, p.win.hi, 0, true, err) };
-        return_on_error!(err);
-    }
-    unsafe {
+        let (loaded, cur_win) = (rd::<bool>(c, OFF_C_LOADED), rd::<OrdWin>(c, OFF_C_WIN));
+        let same = loaded && cur_win == p.win;
+        if p.loaded && !same {
+            ord_cur_load_impl(os, c, p.win.gi, p.win.lo, p.win.hi, 0, true, err);
+            return_on_error!(err);
+        }
         wr(c, OFF_C_LOADED, p.loaded);
         wr(c, OFF_C_POS, p.pos);
+        let _ = (OFF_OS_STRIDE, OFF_C_SLAB_CURSOR);
     }
-    let _ = (OFF_OS_STRIDE, OFF_C_SLAB_CURSOR);
 }
-
-/// Rust worker behind `f2as_ord_sink_cb` (`ord_cursor.c`).
-///
-/// # Safety
-/// `arg` and `b` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_ord_sink(
     arg: *mut c_void,

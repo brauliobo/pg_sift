@@ -33,10 +33,8 @@ pub use sift_pg_agg_exec::shared::f2::preagg::CSiftAggPgItem;
 pub use sift_pg_agg_exec::shared::f2::two::CSiftAggPgIn;
 pub use sift_pg_agg_exec::shared::plan::abi_star::CSiftStarDim;
 pub use sift_pg_agg_exec::shared::plan::consts::SSC_INT;
-pub use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseArm;
-pub use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort;
-pub use sift_pg_agg_exec::shared::plan::order_bsort::CSiftBlockSort;
-pub use sift_pg_agg_exec::shared::plan::order_bsort::SiftBsRawCmp;
+pub use sift_pg_agg_exec::shared::plan::fuse_scope::{CSiftAggFuseArm, CSiftAggFuseCohort};
+pub use sift_pg_agg_exec::shared::plan::order_bsort::{CSiftBlockSort, SiftBsRawCmp};
 pub use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 pub use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
@@ -65,7 +63,6 @@ pub use sift_pg_table::types::{
     CSiftSourceCursor, CSiftSourcePage, CSiftTailShrinkResult, CSiftTransformDraft,
     CSiftTransformPrepared, CSiftXlog, CSiftZone, CXidCache, CXidHorizonCache, SiftCdGroupCellFn,
 };
-
 #[inline]
 pub fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
     let mut sv = CSiftStrView::empty();
@@ -73,7 +70,6 @@ pub fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
     if len == 0 || (len <= 12 && p.is_null()) {
         return sv;
     }
-    // Derive the destination from the entire view so the 12 inline bytes span both fields.
     unsafe {
         let dst = (&raw mut sv)
             .cast::<u8>()

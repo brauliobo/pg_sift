@@ -1,15 +1,3 @@
-//! Zones, pre-aggregates, superunits, and version sections for Format 1
-//! segment writer (`seg_write/summary.c` cutover).
-
-use crate::common::host_out;
-use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     HLL_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, PAGG_MAGIC, RUNS_MAGIC, SETS_MAGIC,
     SIFT_COL_FORMAT_KEYGROUPS, SIFT_COL_FORMAT_KINDS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC,
@@ -18,6 +6,7 @@ use crate::abi::bm::{
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
     sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
+use crate::common::host_out;
 use crate::common::{align8, zero_si};
 use crate::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SiftCZoneC,
@@ -25,6 +14,7 @@ use crate::core::{
 };
 use crate::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC, SiftCSuperLeafC};
+use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg_write::groups::segw_kg_close;
 use crate::seg_write::{
     ColSegWriter, LST_MIN_UNITS, MirrorPrio, SetAcc, segw_sw_pad8, segw_write_mirrored,
@@ -34,12 +24,15 @@ use crate::table::col::api::{
 };
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::{host_alloc, host_free};
-
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
 #[inline]
 fn super_leaf_ok(def: &SiftColDef) -> bool {
     def.store == SIFT_COLS_INT || def.store == SIFT_COLS_STR
 }
-
 #[inline]
 fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
     let n = nsb as usize;
@@ -50,22 +43,18 @@ fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
             0
         }
 }
-
 #[inline]
 fn lagg_block_size(nsb: u32) -> usize {
     align8((nsb as usize) * (4 * size_of::<u64>() + size_of::<u32>()))
 }
-
 #[inline]
 fn pagg_version(minor: u8) -> u32 {
     sift_f1_store::f1_preagg::pagg_version_for_minor(minor)
 }
-
 #[inline]
 fn pagg_hdr_size(ver: u32, ncols: usize) -> usize {
     sift_f1_store::f1_preagg::pagg_hdr_size(ver, ncols)
 }
-
 fn unit_agg_of(z: &SiftCZoneC, la: Option<&SiftCLeafAggC>) -> SiftCAggC {
     let mut a = SiftCAggC {
         nvals: z.nvals,
@@ -83,14 +72,11 @@ fn unit_agg_of(z: &SiftCZoneC, la: Option<&SiftCLeafAggC>) -> SiftCAggC {
     }
     a
 }
-
 unsafe fn extend_pod_raw<T>(out: &mut Vec<u8>, p: *const T, count: usize) {
-    // SAFETY: caller guarantees `p` covers `count` readable `T` elements.
     out.extend_from_slice(unsafe {
         core::slice::from_raw_parts(p.cast::<u8>(), count * size_of::<T>())
     });
 }
-
 #[allow(clippy::too_many_arguments)]
 fn append_super_leaf_aggs(
     w: &ColSegWriter,
@@ -101,7 +87,6 @@ fn append_super_leaf_aggs(
     out: &mut Vec<u8>,
     mut group_span: impl FnMut(usize) -> (usize, usize),
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for c in 0..ncols {
             let def = &*(*w.schema).cols.add(c);
@@ -131,7 +116,6 @@ fn append_super_leaf_aggs(
         }
     }
 }
-
 unsafe fn write_dir_and_si(
     sw: *mut core::ffi::c_void,
     dir: *const u64,
@@ -140,19 +124,18 @@ unsafe fn write_dir_and_si(
     pad: bool,
     write_empty_data: bool,
 ) -> Result<(), SiftError> {
-    if pad {
-        // SAFETY: aligns stream to 8 bytes.
-        unsafe { segw_sw_pad8(sw)? };
+    unsafe {
+        if pad {
+            segw_sw_pad8(sw)?;
+        }
+        sift_r3_sw_write(sw, dir.cast(), dir_bytes)?;
+        if write_empty_data || si.len > 0 {
+            (sift_r3_sw_write(sw, si.data.cast(), si.len as usize))?;
+        }
+        Ok(())
     }
-    unsafe { sift_r3_sw_write(sw, dir.cast(), dir_bytes) }?;
-    if write_empty_data || si.len > 0 {
-        unsafe { sift_r3_sw_write(sw, si.data.cast(), si.len as usize) }?;
-    }
-    Ok(())
 }
-
 fn build_key_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         segw_kg_close(w)?;
         let Some(ref g) = w.kg else {
@@ -161,15 +144,13 @@ fn build_key_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, Sift
         if g.ng == 0 || w.nsb < 2 {
             return Ok(false);
         }
-        let ncols = (*w.schema).ncols as usize;
-        let mut nleaf = 0u32;
+        let (ncols, mut nleaf) = ((*w.schema).ncols as usize, 0u32);
         for c in 0..ncols {
             if super_leaf_ok(&*(*w.schema).cols.add(c)) {
                 nleaf += 1;
             }
         }
-        let nsu = g.ng;
-        let fan = u32::from(w.pagg.super_fan);
+        let (nsu, fan) = (g.ng, u32::from(w.pagg.super_fan));
         let cubedir_off = if g.cube.len > 0 {
             (size_of::<SuperHeaderC>()
                 + (nsu as usize) * 2 * size_of::<u64>()
@@ -188,20 +169,16 @@ fn build_key_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, Sift
             cubedir_off,
             cube_bytes: g.cube.len as u64,
         };
-
         extend_pod_raw(out, &h, 1);
         extend_pod_raw(out, g.gfirst, nsu as usize);
         extend_pod_raw(out, g.gn, nsu as usize);
         out.extend_from_slice(&u64::from(fan).to_ne_bytes());
         extend_pod_raw(out, g.xsplit, nsu as usize);
         extend_pod_raw(out, w.pmask, (w.nsb as usize) * SIFT_PAGEMASK_WORDS);
-
         let mut ua = vec![SiftCAggC::default(); SIFT_SUPER_MAX_FAN];
-
         append_super_leaf_aggs(w, ncols, nsu as usize, &mut ua, false, out, |k| {
             (*g.gfirst.add(k) as usize, *g.gn.add(k) as usize)
         });
-
         if cubedir_off != 0 {
             extend_pod_raw(out, g.cubeoff, (nsu as usize) + 1);
             extend_pod_raw(out, g.cube.data.cast::<u8>(), g.cube.len as usize);
@@ -214,9 +191,7 @@ fn build_key_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, Sift
         Ok(true)
     }
 }
-
 fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.kg.is_some() {
             return build_key_super(w, out);
@@ -227,8 +202,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             return Ok(false);
         }
         let nsu = nsb.div_ceil(fan);
-        let ncols = (*w.schema).ncols as usize;
-        let mut nleaf = 0u32;
+        let (ncols, mut nleaf) = ((*w.schema).ncols as usize, 0u32);
         for c in 0..ncols {
             if super_leaf_ok(&*(*w.schema).cols.add(c)) {
                 nleaf += 1;
@@ -237,7 +211,6 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
         let cx = host_out(ptr::null_mut(), |output, err| {
             sift_r3_mcxt_create(w.mcxt, c"sift col superunits".as_ptr(), false, output, err)
         })?;
-
         let mut cdir = vec![0u64; (nsu as usize) + 1];
         let mut cubes = zero_si();
         let cur = sift_r3_mcxt_current();
@@ -246,15 +219,13 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             sift_r3_mcxt_delete(cx, &mut eb2);
             return Err(error);
         }
-
         let old = sift_r3_mcxt_switch(cx);
         let mut blobs = vec![ptr::null::<u8>(); fan as usize];
         let mut lens = vec![0u32; fan as usize];
         let merge_res = (|| -> Result<(), SiftError> {
             for k in 0..nsu {
                 let n = fan.min(nsb - k * fan);
-                let mut anycube = false;
-                let before = cubes.len;
+                let (mut anycube, before) = (false, cubes.len);
                 cdir[k as usize] = before as u64;
                 for i in 0..(n as usize) {
                     let u = (k * fan) as usize + i;
@@ -287,7 +258,6 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             host_free(cubes.data);
             return Err(e);
         }
-
         cdir[nsu as usize] = cubes.len as u64;
         let cubedir_off = if cubes.len > 0 {
             align8(
@@ -306,17 +276,13 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             cubedir_off,
             cube_bytes: cubes.len as u64,
         };
-
         extend_pod_raw(out, &h, 1);
         extend_pod_raw(out, w.pmask, (nsb as usize) * SIFT_PAGEMASK_WORDS);
-
         let mut ua = vec![SiftCAggC::default(); fan as usize];
-
         append_super_leaf_aggs(w, ncols, nsu as usize, &mut ua, true, out, |k| {
             let ku = k as u32;
             ((ku * fan) as usize, fan.min(nsb - ku * fan) as usize)
         });
-
         if cubedir_off != 0 {
             extend_pod_raw(out, cdir.as_ptr(), (nsu as usize) + 1);
             extend_pod_raw(out, cubes.data.cast::<u8>(), cubes.len as usize);
@@ -325,52 +291,47 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
         Ok(true)
     }
 }
-
 unsafe fn layout_blobs(
     w: &ColSegWriter,
     acc: *const SetAcc,
     at_io: &mut usize,
 ) -> (Vec<SetsLeafC>, u64, u64) {
-    // SAFETY: `w.schema` is valid.
-    let ncols = unsafe { (*w.schema).ncols as usize };
-    let mut at = *at_io;
-    let start = at as u64;
-    let mut count = 0usize;
-    for c in 0..ncols {
-        // SAFETY: `acc` has `ncols` entries.
-        if unsafe { (*acc.add(c)).any } {
-            count += 1;
+    unsafe {
+        let (ncols, mut at) = ((*w.schema).ncols as usize, *at_io);
+        let (start, mut count) = (at as u64, 0usize);
+        for c in 0..ncols {
+            if (*acc.add(c)).any {
+                count += 1;
+            }
         }
-    }
-    at += size_of::<SetsHeaderC>() + count * size_of::<SetsLeafC>();
-    let mut sl = Vec::with_capacity(count);
-    for (c, a) in unsafe { sift_pg_base::guard::opt_slice(acc, ncols) }
-        .iter()
-        .enumerate()
-    {
-        if a.any {
-            at = align8(at);
-            sl.push(SetsLeafC {
-                leaf: c as u32,
-                flags: a.kinds,
-                dir_off: at as u64,
-                bytes: a.blobs.len as u64,
-            });
-            at += ((w.nsb as usize) + 1) * size_of::<u64>() + (a.blobs.len as usize);
+        at += size_of::<SetsHeaderC>() + count * size_of::<SetsLeafC>();
+        let mut sl = Vec::with_capacity(count);
+        for (c, a) in sift_pg_base::guard::opt_slice(acc, ncols)
+            .iter()
+            .enumerate()
+        {
+            if a.any {
+                at = align8(at);
+                sl.push(SetsLeafC {
+                    leaf: c as u32,
+                    flags: a.kinds,
+                    dir_off: at as u64,
+                    bytes: a.blobs.len as u64,
+                });
+                at += ((w.nsb as usize) + 1) * size_of::<u64>() + (a.blobs.len as usize);
+            }
         }
+        let aligned = align8(at);
+        *at_io = aligned;
+        (sl, start, (aligned as u64) - start)
     }
-    let aligned = align8(at);
-    *at_io = aligned;
-    (sl, start, (aligned as u64) - start)
 }
-
 unsafe fn write_blobs(
     w: &mut ColSegWriter,
     acc: *const SetAcc,
     magic: u32,
     sl: &[SetsLeafC],
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sh = SetsHeaderC {
             magic,
@@ -378,7 +339,6 @@ unsafe fn write_blobs(
             nleaves: sl.len() as u32,
             nsb: w.nsb,
         };
-
         segw_sw_pad8(w.sw)?;
         segw_write_mirrored(
             w,
@@ -390,11 +350,9 @@ unsafe fn write_blobs(
             MirrorPrio::Sets,
             core::slice::from_raw_parts(sl.as_ptr().cast::<u8>(), size_of_val(sl)),
         )?;
-
         for rec in sl {
             let a = &*acc.add(rec.leaf as usize);
             segw_sw_pad8(w.sw)?;
-
             sift_r3_sw_write(
                 w.sw,
                 a.off.cast(),
@@ -407,20 +365,15 @@ unsafe fn write_blobs(
         segw_sw_pad8(w.sw)
     }
 }
-
 fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let ncols = (*w.schema).ncols as usize;
-        let nsb = w.nsb;
+        let (ncols, nsb) = ((*w.schema).ncols as usize, w.nsb);
         let ver = pagg_version(w.format);
         let hsz = pagg_hdr_size(ver, ncols);
         let mut at = hsz;
         let mut hbuf = vec![0u8; hsz];
-
         let mut super_buf: Vec<u8> = Vec::new();
         let has_super = ver > 3 && build_super(w, &mut super_buf)?;
-
         let put_u32 = |buf: &mut [u8], off: usize, v: u32| {
             buf[off..off + 4].copy_from_slice(&v.to_ne_bytes());
         };
@@ -428,12 +381,10 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
             buf[off..off + 8].copy_from_slice(&v.to_ne_bytes());
         };
         let lagg_slot = |idx: usize| 32 + idx * 8;
-
         put_u32(&mut hbuf, 0, PAGG_MAGIC);
         put_u32(&mut hbuf, 4, ver);
         put_u32(&mut hbuf, 8, ncols as u32);
         put_u32(&mut hbuf, 12, nsb);
-
         let mut lagg_offs = vec![0u64; ncols];
         for (c, slot) in lagg_offs.iter_mut().enumerate().take(ncols) {
             if (*(*w.schema).cols.add(c)).store == SIFT_COLS_INT {
@@ -496,7 +447,6 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
             put_u64(&mut hbuf, lagg_slot(ncols + 14), align8(at) as u64);
             put_u64(&mut hbuf, lagg_slot(ncols + 15), w.ktab.len as u64);
         }
-
         segw_write_mirrored(w, MirrorPrio::Pagg, &hbuf)?;
         let lb_sz = lagg_block_size(nsb);
         let mut blk = vec![0u8; lb_sz];
@@ -521,7 +471,6 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
             }
             sift_r3_sw_write(w.sw, blk.as_ptr().cast(), lb_sz)?;
         }
-
         let dir_bytes = ((nsb as usize) + 1) * size_of::<u64>();
         if w.cube.len > 0 {
             write_dir_and_si(w.sw, w.cubeoff, dir_bytes, &w.cube, false, true)?;
@@ -555,12 +504,10 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 pub(crate) fn segw_write_zones(
     w: &mut ColSegWriter,
     sec: &mut SiftSectionRefC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncols = (*w.schema).ncols as usize;
         let dirsz = 2 * size_of::<u32>() + ncols * size_of::<u64>();
@@ -569,7 +516,6 @@ pub(crate) fn segw_write_zones(
         let mut dir = vec![0u8; dir_aligned];
         dir[0..4].copy_from_slice(&ZONES_MAGIC.to_ne_bytes());
         dir[4..8].copy_from_slice(&(ncols as u32).to_ne_bytes());
-
         let min_units = f1_limit(c"lst_min_units", LST_MIN_UNITS) as u32;
         if w.nsb >= min_units {
             let ns = sift_lst_nsample(w.nsb);
@@ -595,11 +541,9 @@ pub(crate) fn segw_write_zones(
             dir[pos..pos + 8].copy_from_slice(&(at as u64).to_ne_bytes());
             at += zone_block_size(&*(*w.schema).cols.add(c), w.nsb);
         }
-
         segw_sw_pad8(w.sw)?;
         sec.off = sift_sw_tell(w.sw);
         segw_write_mirrored(w, MirrorPrio::Zones, &dir)?;
-
         let nsb = w.nsb as usize;
         for c in 0..ncols {
             let def = &*(*w.schema).cols.add(c);
@@ -614,10 +558,8 @@ pub(crate) fn segw_write_zones(
             let flags = nvals.add(nsb);
             let set_byte_off = align8(nsb * (3 * size_of::<u64>() + 3 * size_of::<u32>()));
             let set_ptr = (blk_ptr.cast::<u8>().add(set_byte_off)).cast::<u64>();
-
             for u in 0..nsb {
                 let z = &*w.zones.add(u * ncols + c);
-
                 *mn.add(u) = z.min as u64;
                 *mx.add(u) = z.max as u64;
                 *sum.add(u) = if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
@@ -640,8 +582,7 @@ pub(crate) fn segw_write_zones(
                 {
                     let lh = &*w.lst.cast::<LstHeaderC>();
                     let rec = w.lst.add(size_of::<LstHeaderC>()).cast::<LstLeafC>().add(c);
-                    let mut any_ovf = false;
-                    let mut any_inl = false;
+                    let (mut any_ovf, mut any_inl) = (false, false);
                     for &f in sift_pg_base::guard::opt_slice(flags, nsb) {
                         any_ovf |= (f & SIFT_COLZ_OVERFLOW) != 0;
                         any_inl |= (f & SIFT_COLZ_INLINE) != 0;
@@ -685,37 +626,33 @@ pub(crate) fn segw_write_zones(
             let blk_bytes = core::slice::from_raw_parts(blk_ptr.cast::<u8>(), sz);
             segw_write_mirrored(w, MirrorPrio::ZoneArr, blk_bytes)?;
         }
-
         segw_sw_pad8(w.sw)?;
         write_pagg(w)?;
         segw_sw_pad8(w.sw)?;
         sec.len = sift_sw_tell(w.sw) - sec.off;
-
         Ok(())
     }
 }
-
 pub(crate) fn segw_write_vers(w: &ColSegWriter) -> Result<(), SiftError> {
-    let h = VersHeaderC {
-        magic: VERS_MAGIC,
-        version: 1,
-        nsb: w.nsb,
-        flags: 0,
-        min_xid: w.vmin,
-        max_xid: w.vmax,
-        blob_bytes: w.vblob.len as u64,
-    };
-    unsafe { sift_r3_sw_write(w.sw, (&raw const h).cast(), size_of::<VersHeaderC>()) }?;
     unsafe {
-        sift_r3_sw_write(
+        let h = VersHeaderC {
+            magic: VERS_MAGIC,
+            version: 1,
+            nsb: w.nsb,
+            flags: 0,
+            min_xid: w.vmin,
+            max_xid: w.vmax,
+            blob_bytes: w.vblob.len as u64,
+        };
+        (sift_r3_sw_write(w.sw, (&raw const h).cast(), size_of::<VersHeaderC>()))?;
+        (sift_r3_sw_write(
             w.sw,
             w.vunit.cast(),
             (w.nsb as usize) * size_of::<VersUnitC>(),
-        )
-    }?;
-    if w.vblob.len > 0 {
-        unsafe { sift_r3_sw_write(w.sw, w.vblob.data.cast(), w.vblob.len as usize) }?;
+        ))?;
+        if w.vblob.len > 0 {
+            (sift_r3_sw_write(w.sw, w.vblob.data.cast(), w.vblob.len as usize))?;
+        }
+        segw_sw_pad8(w.sw)
     }
-    // SAFETY: pads stream to 8 bytes.
-    unsafe { segw_sw_pad8(w.sw) }
 }

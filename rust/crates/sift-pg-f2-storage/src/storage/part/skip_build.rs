@@ -1,9 +1,13 @@
-//! Live C-ABI cutover for `src/col/skip/build.c`, backed by `sift_granule::skip`
-//! and `sift_simd::sbbf`.
-
+use crate::f2::storage::abi::base::{
+    CColIn, CColPromo, CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
+    SIFT_CHINT_BOOL, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_bloom_ok,
+    sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps, sift_f2d_aux_trigram_ok, sift_f2d_dict_code,
+    sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try,
+};
+use crate::f2::storage::abi::structs::CSiftRows;
+use crate::f2::storage::common::err_from_buf;
 use core::ffi::{c_char, c_int, c_void};
 use core::slice;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::skip::{
     SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX, SKIP_EXACT_HASHES,
@@ -14,28 +18,15 @@ use sift_granule::skip::{
 };
 use sift_sketches::sbbf::nblocks as sbbf_nblocks;
 use sift_sketches::{SBBF_BPK, SBBF_BPK_LEAN, Sbbf};
-
-use crate::f2::storage::abi::base::{
-    CColIn, CColPromo, CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
-    SIFT_CHINT_BOOL, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_bloom_ok,
-    sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps, sift_f2d_aux_trigram_ok, sift_f2d_dict_code,
-    sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try,
-};
-use crate::f2::storage::abi::structs::CSiftRows;
-use crate::f2::storage::common::err_from_buf;
-
 const TAB_N: usize = 16384;
 const TRI_TAB_N: usize = 32768;
 const TRI_CANCEL_BYTES: usize = 65536;
-
 use crate::f2::storage::abi::granule::maxalign64;
-
 pub(crate) unsafe fn needs_dict_bitset(decl: *const u8, col: usize, nd: u32) -> bool {
     nd as usize <= SKIP_DICT_MAX
         && !decl.is_null()
         && unsafe { *decl.add(col) & SKIP_DECL_BLOOM != 0 }
 }
-
 struct Stream {
     col: u16,
     kind: u8,
@@ -45,7 +36,6 @@ struct Stream {
     plen: Vec<u32>,
     flags: Vec<u8>,
 }
-
 impl Stream {
     fn new(ng: usize, col: u16, kind: u8, param: u16) -> Self {
         Self {
@@ -58,14 +48,12 @@ impl Stream {
             flags: vec![SKIP_GRAN_NONE; ng],
         }
     }
-
     fn put(&mut self, g: usize, payload: &[u8]) {
         self.flags[g] = SKIP_GRAN_PRESENT;
         self.plen[g] = payload.len() as u32;
         self.data.extend_from_slice(payload);
     }
 }
-
 struct Builder {
     ng: usize,
     streams: Vec<Stream>,
@@ -76,7 +64,6 @@ struct Builder {
     tri_tab: Vec<u32>,
     sidx: Vec<i32>,
 }
-
 impl Builder {
     fn stream_of(&mut self, col: usize, kind: SkipKind, param: u16) -> usize {
         let slot = col * (SKIP_NKINDS + 1) + (kind as usize);
@@ -89,7 +76,6 @@ impl Builder {
         self.sidx[slot] as usize
     }
 }
-
 struct Candidate {
     col: usize,
     kind: SkipKind,
@@ -97,7 +83,6 @@ struct Candidate {
     weight: u32,
     is_explicit: bool,
 }
-
 #[inline]
 fn col_eligible(c: &CColIn) -> bool {
     if c.group1 > 0 || !c.eoff.is_null() {
@@ -110,16 +95,12 @@ fn col_eligible(c: &CColIn) -> bool {
             && matches!(c.hint, SIFT_CHINT_AUTO | SIFT_CHINT_VIEW | SIFT_CHINT_UUID)
     }
 }
-
 #[inline]
 fn is_null(c: &CColIn, r: usize) -> bool {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     !c.isnull.is_null() && unsafe { *c.isnull.add(r) }
 }
-
 #[inline]
 fn str_at(c: &CColIn, r: usize) -> &[u8] {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !c.s.is_null() {
             let p = *c.s.add(r);
@@ -142,19 +123,15 @@ fn str_at(c: &CColIn, r: usize) -> &[u8] {
         }
     }
 }
-
 #[inline]
 unsafe fn row_hash(c: &CColIn, r: usize) -> u64 {
     if c.kind == (SIFT_CELL_INT as i32) {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         skip_hash_i64(unsafe { *c.i.add(r) })
     } else {
         skip_hash_bytes(str_at(c, r))
     }
 }
-
 fn colin_slice(c: &CColIn, from: usize) -> CColIn {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut s = *c;
         if !s.i.is_null() {
@@ -181,7 +158,6 @@ fn colin_slice(c: &CColIn, from: usize) -> CColIn {
         s
     }
 }
-
 fn distinct_hashes(b: &mut Builder, c: &CColIn, n: usize, cap: usize) -> usize {
     b.tab.fill(0);
     let mut nd = 0usize;
@@ -189,7 +165,6 @@ fn distinct_hashes(b: &mut Builder, c: &CColIn, n: usize, cap: usize) -> usize {
         if is_null(c, r) {
             continue;
         }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let h = unsafe { row_hash(c, r) };
         let mut at = ((h >> 40) as usize) & (TAB_N - 1);
         while b.tab[at] != 0 && b.tab[at] != h {
@@ -205,7 +180,6 @@ fn distinct_hashes(b: &mut Builder, c: &CColIn, n: usize, cap: usize) -> usize {
     }
     nd
 }
-
 fn table_sorted(b: &Builder, out: &mut [u64]) -> usize {
     let mut m = 0usize;
     for &v in &b.tab {
@@ -217,9 +191,7 @@ fn table_sorted(b: &Builder, out: &mut [u64]) -> usize {
     out[..m].sort_unstable();
     m
 }
-
 fn int_granule(b: &mut Builder, col: usize, g: usize, c: &CColIn, n: usize) -> (bool, bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut min = i64::MAX;
         let mut max = i64::MIN;
@@ -251,8 +223,7 @@ fn int_granule(b: &mut Builder, col: usize, g: usize, c: &CColIn, n: usize) -> (
             return (false, false);
         }
         let mut vals = [0i64; SKIP_EXACT_MAX + 1];
-        let mut nd = 0usize;
-        let mut few = true;
+        let (mut nd, mut few) = (0usize, true);
         for r in 0..n {
             if !few {
                 break;
@@ -283,7 +254,6 @@ fn int_granule(b: &mut Builder, col: usize, g: usize, c: &CColIn, n: usize) -> (
         (!few, false)
     }
 }
-
 unsafe fn str_granule(
     b: &mut Builder,
     col: usize,
@@ -292,7 +262,6 @@ unsafe fn str_granule(
     n: usize,
     dict: *const CDictEnc,
 ) -> (bool, bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nn = 0usize;
         for r in 0..n {
@@ -316,7 +285,6 @@ unsafe fn str_granule(
                         *c.dcode.add(r) as usize
                     } else {
                         let s = str_at(c, r);
-
                         sift_f2d_dict_code(dict, s.as_ptr().cast::<c_char>(), s.len() as u32)
                             as usize
                     };
@@ -348,7 +316,6 @@ unsafe fn str_granule(
         (false, false)
     }
 }
-
 fn put_unsaturated(s: &mut Stream, g: usize, blocks: &[u8]) {
     let mut set = 0u64;
     for chunk in blocks.chunks_exact(8) {
@@ -361,7 +328,6 @@ fn put_unsaturated(s: &mut Stream, g: usize, blocks: &[u8]) {
         s.put(g, blocks);
     }
 }
-
 fn bloom_granule(
     b: &mut Builder,
     s: &mut Stream,
@@ -388,13 +354,11 @@ fn bloom_granule(
         put_unsaturated(s, g, &sbbf.encode());
     }
 }
-
 fn distinct_trigrams(
     b: &mut Builder,
     c: &CColIn,
     n: usize,
 ) -> Result<Option<usize>, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         b.tri_tab.fill(0);
         let (mut nt, mut bytes_since_check) = (0usize, 0usize);
@@ -445,7 +409,6 @@ fn distinct_trigrams(
         Ok(Some(nt))
     }
 }
-
 fn trigram_granule(
     b: &mut Builder,
     s: &mut Stream,
@@ -473,7 +436,6 @@ fn trigram_granule(
     }
     Ok(())
 }
-
 fn filter_build(
     b: &mut Builder,
     cols: &[CColIn],
@@ -500,7 +462,6 @@ fn filter_build(
         Ok(s)
     }
 }
-
 fn filter_stream(
     b: &mut Builder,
     cols: &[CColIn],
@@ -528,44 +489,35 @@ fn filter_stream(
     }
     Ok(())
 }
-
 fn avg_len(col: &CColIn, nrows: usize) -> u64 {
     if col.slen.is_null() {
         return 0;
     }
-    let mut bytes = 0u64;
-    let mut cnt = 0u64;
+    let (mut bytes, mut cnt) = (0u64, 0u64);
     for i in 0..nrows.min(4096) {
         if cnt >= 1024 {
             break;
         }
         if !is_null(col, i) {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             bytes += u64::from(unsafe { *col.slen.add(i) });
             cnt += 1;
         }
     }
     bytes.checked_div(cnt).unwrap_or(0)
 }
-
 fn granule_all_null(c: &CColIn, n: usize) -> bool {
     if c.isnull.is_null() {
         return n == 0;
     }
     for r in 0..n {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         if !unsafe { *c.isnull.add(r) } {
             return false;
         }
     }
     true
 }
-
-/// # Safety
-/// `pp` points to a non-null C string pointer; advances `*pp` past the item.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pp.is_null() {
             return 0;
@@ -605,9 +557,6 @@ pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
         flag
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_skip_build`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_skip_build(
     rows: *const c_void,
@@ -619,27 +568,20 @@ pub unsafe fn sift_rs_skip_build(
     out: *mut CPartBuf,
     built_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *built_out = false;
         if rows.is_null() || gstart.is_null() || ng_in <= 0 {
             return Ok(());
         }
         let r = &*rows.cast::<CSiftRows>();
-        let nrows = r.nrows as usize;
-        let ncols = r.ncols as usize;
+        let (nrows, ncols) = (r.nrows as usize, r.ncols as usize);
         let cols_ptr = r.cols.cast::<CColIn>();
-        let sort_cols = r.sort_cols;
-        let nsort = r.nsort;
-        let skip_decl = r.skip_decl;
-
+        let (sort_cols, nsort, skip_decl) = (r.sort_cols, r.nsort, r.skip_decl);
         let ng = ng_in as usize;
         let budget = sift_f2d_aux_skip_budget(aux);
         let off_max = sift_f2d_limit_skip_off_max();
-        let mut auto_cap = 0u64;
-        let mut exp_cap = 0u64;
+        let (mut auto_cap, mut exp_cap) = (0u64, 0u64);
         sift_f2d_aux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap);
-
         let mut has_explicit = false;
         if !skip_decl.is_null() {
             for c in 0..ncols {
@@ -651,7 +593,6 @@ pub unsafe fn sift_rs_skip_build(
         if budget == 0 && !has_explicit {
             return Ok(());
         }
-
         let cols = if ncols == 0 {
             &[]
         } else {
@@ -665,7 +606,6 @@ pub unsafe fn sift_rs_skip_build(
         };
         let meta = maxalign64(((ng as u64) + 1) * 4 + (ng as u64));
         let mut exact_used = core::mem::size_of::<SkipIndexHeader>() as u64;
-
         let mut b = Builder {
             ng,
             streams: Vec::new(),
@@ -678,7 +618,6 @@ pub unsafe fn sift_rs_skip_build(
         };
         let mut empty: Vec<Option<Vec<bool>>> = vec![None; ncols];
         let mut cands: Vec<Candidate> = Vec::new();
-
         for c in 0..ncols {
             let col = &cols[c];
             let decl = if skip_decl.is_null() {
@@ -782,7 +721,6 @@ pub unsafe fn sift_rs_skip_build(
                 });
             }
         }
-
         let mut total_weight = 0u64;
         for cd in &mut cands {
             if cd.is_explicit {
@@ -803,7 +741,6 @@ pub unsafe fn sift_rs_skip_build(
             b.bytes += (core::mem::size_of::<SkipColDesc>() as u64) + meta + (s.data.len() as u64);
         }
         b.explicit_bytes = core::mem::size_of::<SkipIndexHeader>() as u64;
-
         for cd in &cands {
             if cd.is_explicit && cd.weight > 0 && b.explicit_bytes < exp_cap {
                 let rem = exp_cap - b.explicit_bytes;
@@ -833,7 +770,6 @@ pub unsafe fn sift_rs_skip_build(
                 }
             }
         }
-
         if b.streams.is_empty() {
             return Ok(());
         }
@@ -841,11 +777,9 @@ pub unsafe fn sift_rs_skip_build(
         let nslots = b.streams.len();
         let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
         let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
-        let at = hdr_sz + (nslots as u64) * desc_sz;
-        let mut auto_used = 0u64;
+        let (at, mut auto_used) = (hdr_sz + (nslots as u64) * desc_sz, 0u64);
         let mut descs: Vec<SkipColDesc> = Vec::with_capacity(nslots);
         let mut body: Vec<u8> = Vec::new();
-
         for s in &mut b.streams {
             let stream_bytes = meta + (s.data.len() as u64);
             let body_len = body.len() as u64;
@@ -889,7 +823,6 @@ pub unsafe fn sift_rs_skip_build(
             body.resize(body.len() + pad, 0);
             body.extend_from_slice(&s.data);
         }
-
         if descs.is_empty() {
             return Ok(());
         }

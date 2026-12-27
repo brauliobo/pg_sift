@@ -1,20 +1,14 @@
-//! Live C-ABI cutover replacing `src/col/f2/derived/dirty_apply.c`, backed by
-//! `sift-f2-derived`.
-
-use crate::host::sift_derived_progress_carried;
-use core::ffi::{c_int, c_void};
-use sift_pg_base::host_result;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use crate::f2::consts::SIFT_AM_PREAGG;
 use crate::f2::storage::abi::{
     OFF_LEDGER_N, OFF_REC_FLAGS, OFF_REC_SRC_DV_GEN, OFF_REC_SRC_NDEAD, SIFT_DERIVED_UNSETTLED_DV,
     SIZEOF_DERIVED_REC, SiftPartDesc,
 };
+use crate::host::sift_derived_progress_carried;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
-
-use crate::f2::consts::SIFT_AM_PREAGG;
+use core::ffi::{c_int, c_void};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
 const SIFT_DPART_CLEAN_CARRY: c_int = 0;
 use crate::f2::consts::SIFT_DPART_UNSETTLED_CARRY;
 const SIFT_DPART_DEFERRED_CARRY: c_int = 2;
@@ -27,15 +21,12 @@ const OFF_OPS_MERGE_PART: usize = 104;
 const OFF_BUILD_BUDGET: usize = 336;
 const OFF_BUILD_REUSED_BATCHES: usize = 392;
 const OFF_BUILD_GLOBAL_INVALIDATED: usize = 512;
-
 use crate::host::host_try_unit;
 use crate::host::{
     sift_derived_append_carried, sift_derived_carry_records, sift_derived_lower,
     sift_derived_next_record,
 };
-
 use sift_pg_core::sys::runtime::spool::{sift_spool_budget, sift_spool_write};
-
 #[inline]
 unsafe fn sift_r3_derived_lower_try(
     previous: *const c_void,
@@ -43,7 +34,6 @@ unsafe fn sift_r3_derived_lower_try(
     out_pos: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zero-Drop closure inside `SIFT_HOST_TRY`.
     unsafe {
         *out_pos = 0;
         host_try_unit(err, || {
@@ -51,7 +41,6 @@ unsafe fn sift_r3_derived_lower_try(
         })
     }
 }
-
 #[inline]
 unsafe fn sift_r3_derived_next_record_try(
     previous: *const c_void,
@@ -61,7 +50,6 @@ unsafe fn sift_r3_derived_next_record_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zero-Drop closure inside `SIFT_HOST_TRY`.
     unsafe {
         *ok_out = false;
         host_try_unit(err, || {
@@ -69,21 +57,18 @@ unsafe fn sift_r3_derived_next_record_try(
         })
     }
 }
-
 #[inline]
 unsafe fn sift_r3_derived_append_carried_try(
     build: *mut c_void,
     rec: *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zero-Drop closure inside `SIFT_HOST_TRY`.
     unsafe {
         host_try_unit(err, || {
             sift_derived_append_carried(build, rec.cast());
         })
     }
 }
-
 #[inline]
 unsafe fn sift_r3_derived_carry_records_try(
     previous: *const c_void,
@@ -92,14 +77,12 @@ unsafe fn sift_r3_derived_carry_records_try(
     build: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zero-Drop closure inside `SIFT_HOST_TRY`.
     unsafe {
         host_try_unit(err, || {
             sift_derived_carry_records(previous.cast(), s.cast(), pos, build);
         })
     }
 }
-
 #[inline]
 unsafe fn sift_r3_derived_spool_write_try(
     pending: *mut *mut c_void,
@@ -108,7 +91,6 @@ unsafe fn sift_r3_derived_spool_write_try(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zero-Drop closure inside `SIFT_HOST_TRY`.
     unsafe {
         host_try_unit(err, || {
             if (*pending).is_null() {
@@ -118,9 +100,6 @@ unsafe fn sift_r3_derived_spool_write_try(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_derived_apply_carried_disp`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_apply_carried_disp(
     disp: c_int,
@@ -133,7 +112,6 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
     build: *mut c_void,
     pending: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = *s.cast::<SiftPartDesc>();
         if disp == SIFT_DPART_UNSETTLED_CARRY {
@@ -164,13 +142,11 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 if !ok {
                     break;
                 }
-
                 let kp = kept.as_mut_ptr();
                 kp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().write(sp.dv_gen);
                 kp.add(OFF_REC_SRC_NDEAD).cast::<u32>().write(0);
                 let fp = kp.add(OFF_REC_FLAGS).cast::<u32>();
                 fp.write(SIFT_DERIVED_UNSETTLED_DV | (fp.read() & !SIFT_DERIVED_GLOBAL_MEMBER));
-
                 host_result!(sift_r3_derived_append_carried_try(build, kept.as_ptr()))?;
                 if !by_granule {
                     break;
@@ -213,7 +189,6 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                     }
                 }
             }
-
             sift_pg_base::host_result!(sift_r3_derived_carry_records_try(
                 previous, s, pos_ptr, build
             ))?;
@@ -229,7 +204,6 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
             );
             if has_merge && prev_n > 0 {
                 let budget = build.byte_add(OFF_BUILD_BUDGET).cast::<u64>().read();
-
                 sift_pg_base::host_result!(sift_r3_derived_spool_write_try(
                     pending,
                     budget / 16,

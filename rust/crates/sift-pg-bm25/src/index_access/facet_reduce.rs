@@ -1,23 +1,15 @@
-//! Facet write-buffer ordering (`FacetBufferState`) and two-stage top-K
-//! reduction (`FacetReduceState`).
-
+use crate::guard::opt_slice;
 use crate::index_access::facet_access::{facet_buf_tsort_op_rs, facet_sort_kb_rs};
 use crate::index_access::facet_exec::facet_wbuf_scan_rs;
+use crate::index_access::host::build::{bm25a_facet_reduce_op_try, bm25a_facet_stat_inc};
+use crate::index_access::host::system::{bm25a_limit, bm25a_phase_visit, bm25a_work_mem_kb};
+use crate::index_access::{check_interrupts, with_mcxt};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::facet_buf::{facet_buf_decode_rec, facet_buf_encode_rec, facet_buf_sort_kb};
 use sift_host::SiftError;
-
-use crate::guard::opt_slice;
-use crate::index_access::host::build::bm25a_facet_reduce_op_try;
-use crate::index_access::host::build::bm25a_facet_stat_inc;
-use crate::index_access::host::system::bm25a_limit;
-use crate::index_access::host::system::bm25a_phase_visit;
-use crate::index_access::host::system::bm25a_work_mem_kb;
-use crate::index_access::{check_interrupts, with_mcxt};
-
 const LIMIT_FACET_SORT_KB: c_int = 10;
 const STAT_WBUF_OPENS: c_int = 10;
 const STAT_WBUF_DOCS: c_int = 11;
@@ -29,7 +21,6 @@ const STAT_VISITS: c_int = 16;
 const STAT_COMPARISONS: c_int = 17;
 const STAT_NULLS: c_int = 18;
 const STAT_SORT_KB: c_int = 19;
-
 const VISIT_READ_BUFFER: c_int = 9;
 const VISIT_BUFFER_COUNT: c_int = 10;
 const VISIT_LOAD_PENDING: c_int = 11;
@@ -37,13 +28,11 @@ const VISIT_BEGIN_SORT: c_int = 12;
 const VISIT_FACET_BEGIN: c_int = 13;
 const VISIT_FOLD: c_int = 14;
 const VISIT_FACET_FINISH: c_int = 15;
-
 #[derive(Default)]
 pub(crate) struct FacetBufferState {
     tsort_handle: *mut c_void,
     pending_rec: Option<Vec<u8>>,
 }
-
 impl FacetBufferState {
     pub(crate) fn count(
         &mut self,
@@ -52,14 +41,12 @@ impl FacetBufferState {
         kb: c_int,
         mut visit: impl FnMut(u64, &[u8]) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             bm25a_phase_visit(VISIT_BUFFER_COUNT);
             if self.tsort_handle.is_null() {
                 if cutoff != u32::MAX {
                     let (mut _ol, mut _ok) = (0, false);
                     let skb = facet_buf_sort_kb(kb);
-
                     facet_buf_tsort_op_rs(
                         0,
                         skb,
@@ -123,17 +110,14 @@ impl FacetBufferState {
                     }
                     SiftStatus::Ok
                 }
-
                 bm25a_phase_visit(VISIT_READ_BUFFER);
                 bm25a_facet_stat_inc(STAT_WBUF_OPENS, 1);
-
                 let mut wctx = WbufCtx {
                     tsort_handle: self.tsort_handle,
                     cutoff,
                     visit: &mut visit,
                     err: None,
                 };
-
                 sift_pg_base::host_result!(facet_wbuf_scan_rs(
                     fst,
                     wbuf_doc_cb,
@@ -144,7 +128,6 @@ impl FacetBufferState {
                 }
                 if !self.tsort_handle.is_null() {
                     let (mut _ol, mut _ok) = (0, false);
-
                     facet_buf_tsort_op_rs(
                         2,
                         0,
@@ -159,13 +142,11 @@ impl FacetBufferState {
                 }
                 return Ok(());
             }
-
             let mut buf = [0u8; 8 + SIFT_MAX_TERM_BYTES];
             loop {
                 check_interrupts()?;
                 if self.pending_rec.is_none() {
                     let (mut len, mut ok) = (0, false);
-
                     facet_buf_tsort_op_rs(
                         3,
                         0,
@@ -196,7 +177,6 @@ impl FacetBufferState {
             Ok(())
         }
     }
-
     pub(crate) fn close(&mut self) {
         if !self.tsort_handle.is_null() {
             let (mut _ol, mut _ok) = (0, false);
@@ -217,13 +197,11 @@ impl FacetBufferState {
         }
     }
 }
-
 impl Drop for FacetBufferState {
     fn drop(&mut self) {
         self.close();
     }
 }
-
 pub(crate) struct FacetReduceState {
     rsinfo: *mut c_void,
     lim: i64,
@@ -232,7 +210,6 @@ pub(crate) struct FacetReduceState {
     sort_handle: *mut c_void,
     pending_spool: *mut c_void,
 }
-
 impl FacetReduceState {
     fn red_op(
         rsinfo: *mut c_void,
@@ -250,7 +227,6 @@ impl FacetReduceState {
             Some(b) => (b.as_ptr(), b.len() as c_int),
             None => (ptr::null(), -1),
         };
-
         let (ol, oc, ok) =
             sift_pg_base::guard::host_out((0, 0i64, false), |(ol, oc, ok), eb| unsafe {
                 bm25a_facet_reduce_op_try(
@@ -260,7 +236,6 @@ impl FacetReduceState {
             })?;
         Ok((ol, oc, ok))
     }
-
     pub(crate) fn begin(
         owner: *mut sift_abi::HostMemCtx,
         rsinfo: *mut c_void,
@@ -286,7 +261,6 @@ impl FacetReduceState {
             Ok(r)
         })
     }
-
     fn begin_sort(&mut self, partial: bool, other_kb: c_int) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_BEGIN_SORT);
         let wm = bm25a_work_mem_kb();
@@ -323,7 +297,6 @@ impl FacetReduceState {
         bm25a_facet_stat_inc(STAT_SORT_KB, (self.kb + other_kb).max(0) as u64);
         Ok(())
     }
-
     fn load_pending(&mut self) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_LOAD_PENDING);
         let mut sp = self.pending_spool;
@@ -374,7 +347,6 @@ impl FacetReduceState {
         )?;
         Ok(())
     }
-
     fn put_into_sort(&mut self, term: Option<&[u8]>, count: i64) -> Result<(), SiftError> {
         if !self.pending_spool.is_null() {
             Self::red_op(
@@ -405,7 +377,6 @@ impl FacetReduceState {
         }
         Ok(())
     }
-
     pub(crate) fn put(&mut self, term: &[u8], count: i64) -> Result<(), SiftError> {
         bm25a_facet_stat_inc(
             if self.partial {
@@ -417,7 +388,6 @@ impl FacetReduceState {
         );
         self.put_into_sort(Some(term), count)
     }
-
     fn fold(&mut self) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_FOLD);
         Self::red_op(
@@ -522,7 +492,6 @@ impl FacetReduceState {
         self.pending_spool = next_spool;
         self.begin_sort(false, 0)
     }
-
     pub(crate) fn finish(mut self, missing: i64) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_FACET_FINISH);
         if !self.pending_spool.is_null() {
@@ -563,7 +532,6 @@ impl FacetReduceState {
         Ok(())
     }
 }
-
 impl Drop for FacetReduceState {
     fn drop(&mut self) {
         let rsinfo = self.rsinfo;

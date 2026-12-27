@@ -1,31 +1,19 @@
-//! Rust leaf wrappers & migrated CustomScanMethods (`sift_rs_scope_*`) for `f2_agg_pg_scope.c`.
-
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
+use crate::f2::scope::common::Datum;
+use crate::f2::scope::exec::run::abi::CScopeStateTail;
+use crate::host::{
+    call_a, call_c, pg_mcxt_alloc, pg_mcxt_switch, pg_pfree, sift_host_pg_mcxt_delete,
+};
+use crate::shared::{
+    A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, F2AggLeafArgs, INT4_LESS_OP, SiftScopeShapeC,
+};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
 use sift_abi::pg::{BYTEAOID, INT4OID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::f2::scope::common::Datum;
-use crate::f2::scope::exec::run::abi::CScopeStateTail;
-use crate::host::call_a;
-use crate::host::call_c;
-use crate::host::pg_mcxt_alloc;
-use crate::host::pg_mcxt_switch;
-use crate::host::pg_pfree;
-use crate::host::sift_host_pg_mcxt_delete;
-use crate::shared::A_DATUM_OP;
-use crate::shared::A_ERR_OP;
-use crate::shared::A_FUNC_TZ_OP;
-use crate::shared::F2AggLeafArgs;
-use crate::shared::SiftScopeShapeC;
-
-use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
-use crate::shared::INT4_LESS_OP;
 use sift_pg_base::abi::consts_shared::C_COLLATION_OID;
-
+use sift_pg_f2_storage::storage::leaf;
 #[repr(C)]
 pub struct F2sMergePgCtx {
     pub cx: *mut HostMemCtx,
@@ -38,14 +26,12 @@ pub struct F2sMergePgCtx {
     pub put: *mut c_void,
     pub get: *mut c_void,
 }
-
 pub(crate) unsafe fn f2s_pg_state_tail(
     st: *mut sift_abi::PgCustomScanState,
 ) -> *mut CScopeStateTail {
     let a = unsafe { leaf::custom_scan::Spec::new(st.cast()).query() };
     a.arg0.cast()
 }
-
 pub(crate) unsafe fn f2s_pg_scope_view(
     sc: *const sift_abi::HostScope,
     ptrs: *mut *const c_void,
@@ -57,13 +43,11 @@ pub(crate) unsafe fn f2s_pg_scope_view(
             .query()
     };
 }
-
 pub(crate) fn f2s_pg_phase_visit(id: u32) {
     if id < 10 {
         let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(50 + (id as i32)).query() };
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_state_op(
     st: *mut sift_abi::PgCustomScanState,
@@ -151,7 +135,6 @@ pub(crate) unsafe fn f2s_pg_state_op(
     }
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_merge_op(
     ptr_io: *mut *mut c_void,
@@ -312,7 +295,6 @@ pub(crate) unsafe fn f2s_pg_merge_op(
     let mut pf = leaf::custom_scan::TuplesortPerformsort::new(r.sort);
     unsafe { pf.call(err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_merge_sort_io(
     ptr_in: *mut F2sMergePgCtx,
@@ -332,7 +314,6 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
         if b.is_null() {
             return SiftStatus::ErrOom;
         }
-        // `SET_VARSIZE(b, VARHDRSZ + plen)` (little-endian PG 4-byte varlena header: `(len << 2)`).
         unsafe {
             *b.cast::<u32>() = ((4 + plen) as u32) << 2;
             if plen > 0 {
@@ -399,7 +380,6 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
     }
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_datum_op(
     op: i32,
@@ -413,36 +393,37 @@ pub(crate) unsafe fn f2s_pg_datum_op(
     out: &mut Datum,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2AggLeafArgs::default();
-    if op == 6 {
-        a.w[0] = 5;
-        return unsafe { call_a(A_ERR_OP, &mut a, err) };
-    }
-    if op == 7 {
-        a.w[0] = 2;
-        a.p[0] = s.cast_mut().cast();
-        a.s[0] = i0;
-        let st = unsafe { call_a(A_DATUM_OP, &mut a, err) };
+    unsafe {
+        let mut a = F2AggLeafArgs::default();
+        if op == 6 {
+            a.w[0] = 5;
+            return call_a(A_ERR_OP, &mut a, err);
+        }
+        if op == 7 {
+            a.w[0] = 2;
+            a.p[0] = s.cast_mut().cast();
+            a.s[0] = i0;
+            let st = call_a(A_DATUM_OP, &mut a, err);
+            if st == SiftStatus::Ok {
+                *out = a.u[0] as usize;
+            }
+            return st;
+        }
+        a.w[0] = 4;
+        a.s[0] = op;
+        a.s[1] = i0;
+        a.s[2] = i1;
+        a.f[0] = fval;
+        a.u[0] = lo;
+        a.i[0] = hi;
+        a.i[1] = k0;
+        let st = call_a(A_FUNC_TZ_OP, &mut a, err);
         if st == SiftStatus::Ok {
             *out = a.u[0] as usize;
         }
-        return st;
+        st
     }
-    a.w[0] = 4;
-    a.s[0] = op;
-    a.s[1] = i0;
-    a.s[2] = i1;
-    a.f[0] = fval;
-    a.u[0] = lo;
-    a.i[0] = hi;
-    a.i[1] = k0;
-    let st = unsafe { call_a(A_FUNC_TZ_OP, &mut a, err) };
-    if st == SiftStatus::Ok {
-        *out = a.u[0] as usize;
-    }
-    st
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_tz_op(
     op: i32,
@@ -455,24 +436,24 @@ pub(crate) unsafe fn f2s_pg_tz_op(
     oi: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2AggLeafArgs::default();
-    if op == -1 {
-        a.w[0] = 1;
-        unsafe { call_a(23, &mut a, ptr::null_mut()) };
-        *oi = i32::from(a.b[0]);
-        return SiftStatus::Ok;
-    }
-    a.w[0] = 5;
-    a.s[0] = op;
-    a.s[1] = b_in;
-    a.s[2] = c_in;
-    a.i[0] = a_in;
-    if op == 4 && !o0.is_null() {
-        a.i[1] = unsafe { *o0 };
-    }
-    let st = unsafe { call_a(A_FUNC_TZ_OP, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
+    unsafe {
+        let mut a = F2AggLeafArgs::default();
+        if op == -1 {
+            a.w[0] = 1;
+            call_a(23, &mut a, ptr::null_mut());
+            *oi = i32::from(a.b[0]);
+            return SiftStatus::Ok;
+        }
+        a.w[0] = 5;
+        a.s[0] = op;
+        a.s[1] = b_in;
+        a.s[2] = c_in;
+        a.i[0] = a_in;
+        if op == 4 && !o0.is_null() {
+            a.i[1] = *o0;
+        }
+        let st = call_a(A_FUNC_TZ_OP, &mut a, err);
+        if st == SiftStatus::Ok {
             if op == 4 {
                 *o1 = a.i[2];
             } else if op == 5 {
@@ -484,6 +465,6 @@ pub(crate) unsafe fn f2s_pg_tz_op(
             }
             *oi = a.s[0];
         }
+        st
     }
-    st
 }

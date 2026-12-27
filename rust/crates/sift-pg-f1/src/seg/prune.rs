@@ -1,12 +1,3 @@
-//! Format 1 segment zone sampling and zone-based unit pruning (`seg/prune.c` + tail of `seg/zone.c`).
-
-use crate::seg::pagg::cseg_cube_impl;
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     LstHeaderC, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS, SIFT_COL_MAX_COLS, ZoneArraysC,
 };
@@ -20,8 +11,8 @@ use crate::core::store_card::SiftColZonesC;
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::pagg::read::sift_cpagg_census;
 use crate::pagg::types::{SIFT_PAGG_ROLLUP_TUPLES, SiftCPaggCensusC, SiftCPaggSpecC};
-use crate::seg::gorder::sub::seg_gord_dirent_impl;
-use crate::seg::gorder::sub::seg_gord_leaf_impl;
+use crate::seg::gorder::sub::{seg_gord_dirent_impl, seg_gord_leaf_impl};
+use crate::seg::pagg::cseg_cube_impl;
 use crate::seg::sets::cseg_prune_sets_impl;
 use crate::seg::zone_prune::{
     cseg_kinds_exact_impl, cseg_leaf_stats_impl, lst_block, lst_sample, sample_zone,
@@ -32,13 +23,11 @@ use crate::seg::{
     sift_r3_colk_zone_range, sift_r3_colk_zone_set, sift_r3_cseg_ecube,
 };
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) const PAGG_ECUBE_MINOR: i32 = 4;
-
-/// FFI entrypoint for `sift_cseg_gorder_chunks`.
-///
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_gorder_chunks(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -47,7 +36,6 @@ pub unsafe fn sift_rs_cseg_gorder_chunks(
     out: &mut f64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let ncols = (*(*seg).schema).ncols;
@@ -74,9 +62,7 @@ pub unsafe fn sift_rs_cseg_gorder_chunks(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 fn sample_offer(zs: &mut SiftColZonesC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let at = zs.seen;
         zs.seen += 1;
@@ -105,14 +91,10 @@ fn sample_offer(zs: &mut SiftColZonesC) -> bool {
         true
     }
 }
-
-/// # Safety
-/// `seg`, `zs`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_zone_sample(
     seg: *mut SiftColSegmentC,
     zs: *mut SiftColZonesC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, zsr) = (&*seg, &mut *zs);
         let ncols = ((*s.schema).ncols as usize).min(zsr.ncols as usize);
@@ -159,7 +141,6 @@ pub unsafe fn sift_rs_cseg_zone_sample(
             for (c, &zp) in z.iter().enumerate().take(ncols) {
                 if !zp.is_null() {
                     let (lo, hi) = sample_zone(&*zp, u);
-
                     *(*zsr.lo.add(c)).add(dst) = lo;
                     *(*zsr.hi.add(c)).add(dst) = hi;
                 }
@@ -170,19 +151,13 @@ pub unsafe fn sift_rs_cseg_zone_sample(
         Ok(())
     }
 }
-
 /* ---------- prune.c ---------- */
-
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_preagg_units(
     seg: *mut SiftColSegmentC,
     out: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let nsb = (*seg).nsb;
-        let mut n = 0u32;
+        let (nsb, mut n) = ((*seg).nsb, 0u32);
         for u in 0..nsb {
             let mut len = 0u32;
             let c = cseg_cube_impl(seg, u, &mut len)?;
@@ -200,9 +175,6 @@ pub(crate) unsafe fn sift_rs_cseg_preagg_units(
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `spec`, `c`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_pre_census(
     seg: *mut SiftColSegmentC,
     spec: *const SiftCPaggSpecC,
@@ -210,7 +182,6 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
     sample: u32,
     c: *mut SiftCPaggCensusC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, sp) = (&*seg, &*spec);
         let exact = cseg_kinds_exact_impl(seg)?;
@@ -220,12 +191,9 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
         ptr::write_bytes(c, 0, 1);
         for k in 0..n {
             let u = (u64::from(k) * u64::from(s.nsb) / u64::from(n)) as u32;
-            let mut len = 0u32;
-            let mut elen = 0u32;
-            let mut ecube = ptr::null();
+            let (mut len, mut elen, mut ecube) = (0u32, 0u32, ptr::null());
             let cube = cseg_cube_impl(seg, u, &mut len)?;
             sift_r3_cseg_ecube(seg, u, &mut elen, &mut ecube)?;
-
             sift_cpagg_census(
                 s.schema,
                 spec,
@@ -240,9 +208,7 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
         Ok(())
     }
 }
-
 unsafe fn leaf_fits(seg: *mut SiftColSegmentC, leaf: c_int, cap: u32) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let def = &*(*(*seg).schema).cols.add(leaf as usize);
         let mut ls = SiftColLeafStatsC::default();
@@ -259,9 +225,6 @@ unsafe fn leaf_fits(seg: *mut SiftColSegmentC, leaf: c_int, cap: u32) -> Result<
             && (ls.max as f64) - (ls.min as f64) + 1.0 <= f64::from(cap))
     }
 }
-
-/// # Safety
-/// `seg`, `spec`, `c`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_pre_stale(
     seg: *mut SiftColSegmentC,
     spec: *const SiftCPaggSpecC,
@@ -269,7 +232,6 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
     c: *const SiftCPaggCensusC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, sp, cr) = (&*seg, &*spec, &*c);
         if cr.odd > 0 {
@@ -320,12 +282,10 @@ pub(crate) unsafe fn sift_rs_cseg_pre_stale(
         Ok(())
     }
 }
-
 fn set_meets_i64(set: &[i64], lo: i64, hi: i64) -> bool {
     let idx = set.partition_point(|&v| v < lo);
     idx < set.len() && set[idx] <= hi
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_notnull_and_sets(
     seg: *mut SiftColSegmentC,
@@ -342,20 +302,17 @@ unsafe fn prune_notnull_and_sets(
     setcut: *mut u64,
     kw: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_colk_zone_notnull(z.nnull.add(lo as usize), z.nvals.add(lo as usize), n, kw);
         if t.fold_valid && !z.set.is_null() {
             sift_r3_colk_zone_set(z.set.add(lo as usize), n, t.fold.as_ptr(), kw);
         }
-
         if sets {
             cseg_prune_sets_impl(seg, col, t, keep, ulo.max(lo), uhi.min(hi), setcut)?;
         }
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_words(
     seg: *mut SiftColSegmentC,
@@ -370,7 +327,6 @@ unsafe fn prune_words(
     hi: u32,
     sets: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = hi - lo;
         let nw = (n as usize).div_ceil(64);
@@ -381,7 +337,6 @@ unsafe fn prune_words(
         } else {
             None
         };
-
         match t.kind {
             COL_TEST_NONE => {
                 ptr::write_bytes(kw, 0, nw);
@@ -398,13 +353,11 @@ unsafe fn prune_words(
                 for (w, &tw) in tmp.iter().enumerate().take(nw) {
                     *kw.add(w) &= tw;
                 }
-
                 if t.kind == COL_TEST_SET {
                     let set_slice = core::slice::from_raw_parts(t.set, t.nset as usize);
                     for u in lo..hi {
                         let wi = (u as usize) / 64;
                         let bit = 1u64 << (u % 64);
-
                         if (*keep.add(wi) & bit) != 0
                             && *z.nnull.add(u as usize) < *z.nvals.add(u as usize)
                             && !set_meets_i64(
@@ -417,7 +370,6 @@ unsafe fn prune_words(
                         }
                     }
                 }
-
                 prune_notnull_and_sets(
                     seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut, kw,
                 )?;
@@ -455,7 +407,6 @@ unsafe fn prune_words(
             }
             _ => {}
         }
-
         if let Some(save) = save {
             if z.any_inl {
                 for u in lo..hi {
@@ -492,11 +443,6 @@ unsafe fn prune_words(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_prune`.
-///
-/// # Safety
-/// `seg`, `t`, `keep`, optional `setcut`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_prune(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -507,7 +453,6 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
     setcut: *mut u64,
     sets: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let z = &*zone_arrays_impl(seg, col)?;
         let (nsb, tr) = ((*seg).nsb, &*t);
@@ -539,7 +484,6 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
             while e < w1 && (*keep.add(e) != 0 || tr.kind == COL_TEST_NONE) {
                 e += 1;
             }
-
             prune_words(
                 seg,
                 col,
@@ -553,7 +497,6 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
                 nsb.min((e as u32) * 64),
                 sets,
             )?;
-
             w = e;
         }
         Ok(())

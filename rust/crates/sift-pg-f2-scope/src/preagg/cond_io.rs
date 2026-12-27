@@ -1,36 +1,24 @@
-//! Live C-ABI FFI exports replacing pure builder/serializer/lookup logic in
-//! `src/col/f2/preagg/cond_stream_io.c`, backed by `sift-f2-preagg`.
-
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_f2_preagg::spec::{date_month, trunc_stride, trunc_value};
-use sift_f2_preagg::wire::{DimKind, PreaggMeasure, SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS};
-
-use crate::c::sift_host_alloc;
-use crate::host::host_alloc_bytes;
-use crate::host::host_free_ptr;
-use crate::shared::SiftPreaggCubeDesc;
-use crate::shared::SiftPreaggGroupHdr;
-use crate::shared::SiftPreaggMeasure;
-
 use super::cond::{SiftPreaggCondPred, sift_preagg_cond_eval_batch, sift_preagg_cond_pred_equal};
 use super::distinct::SiftDictEnc;
 use super::plan::{
     SIFT_CELL_STR, SIFT_PDIM_MONTH, SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PMEAS_F8,
     SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SiftColIn, SiftPreaggPlan, fmix64,
 };
-
-use crate::f2::consts::{SIFT_PAG_COND_MAGIC, SIFT_PREAGG_COND_MAX_STREAMS};
-use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
-
 use crate::abi::consts::MAX_ALLOC_SIZE;
+use crate::c::sift_host_alloc;
 use crate::f2::consts::SIFT_PREAGG_COND_COUNT_STAR;
-
+use crate::f2::consts::{SIFT_PAG_COND_MAGIC, SIFT_PREAGG_COND_MAX_STREAMS};
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
+use crate::host::{host_alloc_bytes, host_free_ptr};
+use crate::shared::{SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggMeasure};
+use core::cmp::Ordering;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_f2_preagg::spec::{date_month, trunc_stride, trunc_value};
+use sift_f2_preagg::wire::{DimKind, PreaggMeasure, SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS};
 /// C-ABI mirror of `SiftPreaggCondStreamDesc` (344 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,9 +28,7 @@ pub struct SiftPreaggCondStreamDesc {
     pub meas_kind: u8,
     pub pad: [u8; 5],
 }
-
 const _: () = assert!(size_of::<SiftPreaggCondStreamDesc>() == 344);
-
 /// C-ABI mirror of `SiftPreaggCondSecHdr` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -56,9 +42,7 @@ pub struct SiftPreaggCondSecHdr {
     pub nentries: u32,
     pub flags: u32,
 }
-
 const _: () = assert!(size_of::<SiftPreaggCondSecHdr>() == 24);
-
 /// C-ABI mirror of `SiftPreaggCondEntry` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -71,9 +55,7 @@ pub struct SiftPreaggCondEntry {
     pub row_count: u64,
     pub meas: SiftPreaggMeasure,
 }
-
 const _: () = assert!(size_of::<SiftPreaggCondEntry>() == 72);
-
 /// C-ABI mirror of `SiftPreaggCondPart` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -82,10 +64,7 @@ pub struct SiftPreaggCondPart {
     pub streams: *mut SiftPreaggCondStreamDesc,
     pub entries: *mut SiftPreaggCondEntry,
 }
-
 const _: () = assert!(size_of::<SiftPreaggCondPart>() == 40);
-
-/// Builder handle allocated in host memory context (matches C opaque `SiftPreaggCondBuild`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftPreaggCondBuild {
@@ -98,12 +77,10 @@ pub struct SiftPreaggCondBuild {
     nentries: u32,
     cap: u32,
 }
-
 #[inline]
 const fn fold64(h: u64, v: u64) -> u64 {
     fmix64(h ^ v.wrapping_add(0x9e37_79b9_7f4a_7c15))
 }
-
 #[inline]
 fn cell_key_hash(nullmask: u16, keys: &[i64], ndims: usize) -> u64 {
     let mut h = fmix64(u64::from(nullmask).wrapping_add(0x517C_C1B7_2722_0A95));
@@ -112,7 +89,6 @@ fn cell_key_hash(nullmask: u16, keys: &[i64], ndims: usize) -> u64 {
     }
     fmix64(h)
 }
-
 #[inline]
 fn cmp_cond_entry(a: &SiftPreaggCondEntry, b: &SiftPreaggCondEntry) -> Ordering {
     (a.cube_idx, a.granule, a.cell_idx, a.stream_idx).cmp(&(
@@ -122,9 +98,7 @@ fn cmp_cond_entry(a: &SiftPreaggCondEntry, b: &SiftPreaggCondEntry) -> Ordering 
         b.stream_idx,
     ))
 }
-
 fn row_dim_key(c: &SiftColIn, kind: u8, r: usize) -> Option<i64> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if kind == SIFT_PDIM_NULLFLAG {
             let nonnull = c.isnull.is_null() || !*c.isnull.add(r);
@@ -150,14 +124,12 @@ fn row_dim_key(c: &SiftColIn, kind: u8, r: usize) -> Option<i64> {
         Some(raw)
     }
 }
-
 unsafe fn cond_entry_add_row(
     e: &mut SiftPreaggCondEntry,
     sd: &SiftPreaggCondStreamDesc,
     cols: *const SiftColIn,
     row: usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         e.row_count += 1;
         if sd.meas_leaf == SIFT_PREAGG_COND_COUNT_STAR {
@@ -182,7 +154,6 @@ unsafe fn cond_entry_add_row(
         e.meas = SiftPreaggMeasure::from(pm);
     }
 }
-
 fn cond_entry_merge(
     dst: &mut SiftPreaggCondEntry,
     src: &SiftPreaggCondEntry,
@@ -201,9 +172,7 @@ fn cond_entry_merge(
     let _ = dm.merge(&sm);
     dst.meas = SiftPreaggMeasure::from(dm);
 }
-
 fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cb.nentries == cb.cap {
             let max_cap = (MAX_ALLOC_SIZE / size_of::<SiftPreaggCondEntry>()) as u32;
@@ -230,18 +199,12 @@ fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) {
         cb.nentries += 1;
     }
 }
-
-/// Allocates and initializes a sparse conditional stream builder in the current memory context.
-///
-/// # Safety
-/// `plan` must be valid; `streams` must hold `nstreams` entries when `nstreams > 0`.
 pub(crate) unsafe fn sift_preagg_cond_build_begin(
     plan: *const SiftPreaggPlan,
     streams: *const SiftPreaggCondStreamDesc,
     nstreams: c_int,
     ngranules: u32,
 ) -> *mut SiftPreaggCondBuild {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cb =
             host_alloc_bytes(size_of::<SiftPreaggCondBuild>(), true).cast::<SiftPreaggCondBuild>();
@@ -252,9 +215,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_begin(
         b.ncubes = (*plan).ncubes as u16;
         b.nstreams = nstreams.max(0) as u16;
         b.ngranules = ngranules;
-        // `cx = null` tells `sift_host_alloc` to use `CurrentMemoryContext` (which matches outer cx when `begin`/`finish` run).
-        // Note: `cond_build_push` may be called while `gran_cx` is active, so `sift_preagg_cond_build_from_sec` sets `cb->cx` or we capture it via `sift_f2c_current_mem_ctx`!
-
         b.cx = sift_f2c_current_mem_ctx();
         let ns = (nstreams.max(0) as usize).min(SIFT_PREAGG_COND_MAX_STREAMS);
         if ns > 0 && !streams.is_null() {
@@ -264,11 +224,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_begin(
         cb
     }
 }
-
-/// Evaluates all conditional streams across one granule and appends non-empty cell entries to `cb`.
-///
-/// # Safety
-/// All array pointers must satisfy the C `sift_preagg_cond_build_add_granule` contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     cb: *mut SiftPreaggCondBuild,
@@ -282,7 +237,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     gran_cells: *const *const c_void,
     gran_ncells: *const u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cb.is_null() || nrows <= 0 {
             return;
@@ -298,7 +252,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
         let mut any_bits = vec![0u64; nwords];
         for s in 0..ns {
             let sb = &mut stream_bits[s * nwords..(s + 1) * nwords];
-
             sift_preagg_cond_eval_batch(
                 &b.streams[s].pred,
                 cols,
@@ -307,7 +260,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
                 selected,
                 sb.as_mut_ptr(),
             );
-
             for (a, &v) in any_bits.iter_mut().zip(sb.iter()) {
                 *a |= v;
             }
@@ -327,7 +279,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
         if match_rows.is_empty() {
             return;
         }
-
         let nc_total = ncubes.max(0) as usize;
         for (k, cd) in sift_pg_base::guard::opt_slice(cubes, nc_total)
             .iter()
@@ -401,16 +352,10 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
         }
     }
 }
-
-/// Finalizes, sorts/merges duplicate entries, and serializes `SEC_PREAGG_COND_STREAMS`.
-///
-/// # Safety
-/// `cb` null or valid; `len_out` writable.
 pub(crate) unsafe fn sift_preagg_cond_build_finish(
     cb: *mut SiftPreaggCondBuild,
     len_out: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *len_out = 0;
         if cb.is_null() {
@@ -453,7 +398,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
         if buf.is_null() {
             return ptr::null_mut();
         }
-
         ptr::copy_nonoverlapping(
             (&raw const hdr).cast::<u8>(),
             buf,
@@ -466,15 +410,9 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
             ptr::copy_nonoverlapping(b.entries.cast::<u8>(), buf.add(off), ebytes);
         }
         *len_out = total as u64;
-
         buf.cast::<c_void>()
     }
 }
-
-/// Finds the stream index matching `(pred, meas_leaf, is_count_star)`, or -1 if absent.
-///
-/// # Safety
-/// `streams` must hold `nstreams` entries; `pred` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cond_find_stream(
     streams: *const SiftPreaggCondStreamDesc,
@@ -483,30 +421,25 @@ pub unsafe extern "C" fn sift_preagg_cond_find_stream(
     meas_leaf: c_int,
     is_count_star: bool,
 ) -> c_int {
-    let want_leaf = if is_count_star {
-        SIFT_PREAGG_COND_COUNT_STAR
-    } else {
-        meas_leaf as u16
-    };
-    let ns = nstreams.max(0) as usize;
-    if ns == 0 || streams.is_null() || pred.is_null() {
-        return -1;
-    }
-    // SAFETY: `streams` holds `ns` readable entries.
-    let sslice = unsafe { slice::from_raw_parts(streams, ns) };
-    for (s, sd) in sslice.iter().enumerate() {
-        // SAFETY: `&sd.pred` and `pred` are valid.
-        if sd.meas_leaf == want_leaf && unsafe { sift_preagg_cond_pred_equal(&sd.pred, pred) } {
-            return s as c_int;
+    unsafe {
+        let want_leaf = if is_count_star {
+            SIFT_PREAGG_COND_COUNT_STAR
+        } else {
+            meas_leaf as u16
+        };
+        let ns = nstreams.max(0) as usize;
+        if ns == 0 || streams.is_null() || pred.is_null() {
+            return -1;
         }
+        let sslice = slice::from_raw_parts(streams, ns);
+        for (s, sd) in sslice.iter().enumerate() {
+            if sd.meas_leaf == want_leaf && sift_preagg_cond_pred_equal(&sd.pred, pred) {
+                return s as c_int;
+            }
+        }
+        -1
     }
-    -1
 }
-
-/// Binary-searches `cp->entries` for `(cube_idx, granule, cell_idx, stream_idx)`.
-///
-/// # Safety
-/// `cp` may be null or a valid `SiftPreaggCondPart`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cond_lookup(
     cp: *const SiftPreaggCondPart,
@@ -515,7 +448,6 @@ pub unsafe extern "C" fn sift_preagg_cond_lookup(
     cell_idx: u32,
     stream_idx: u16,
 ) -> *const SiftPreaggCondEntry {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(part) = cp.as_ref() else {
             return ptr::null();

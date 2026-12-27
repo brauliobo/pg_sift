@@ -1,16 +1,10 @@
-//! C-ABI FFI exports for `src/agg/expr/pg.h` and `src/agg/planning.h`
-//! (`src/agg/plan/shape.c`, `src/agg/refuse/emit.c`), backed by
-//! `sift_plan_ir::{shape, refusal}`.
-
-use core::slice;
-pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::SiftDateBin;
-pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::SiftDateBinShape;
-pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::SiftInterval16;
-
 use crate::plan::common::write_opt;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-
+use core::slice;
+pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::{
+    SiftDateBin, SiftDateBinShape, SiftInterval16,
+};
 use sift_plan_ir::expr::Interval16;
 use sift_plan_ir::refusal::RefusalSlug;
 use sift_plan_ir::shape::{
@@ -19,79 +13,43 @@ use sift_plan_ir::shape::{
     check_join_shape, check_winx_shape, shape_build_bytes,
 };
 use sift_plan_ir::types::JoinType;
-
-// ============================================================================
-// 1. FILTER clause deduplicating registry (`SiftFilterReg`)
-// ============================================================================
-
-/// Rust backing state for opaque `SiftFilterReg`.
 #[derive(Debug)]
 pub struct SiftRsFilterReg {
     inner: FilterReg,
 }
-
-/// Creates a `SiftRsFilterReg` with upper bound `max_filters`.
 pub fn sift_rs_freg_create(max_filters: u32) -> *mut SiftRsFilterReg {
     Box::into_raw(Box::new(SiftRsFilterReg {
         inner: FilterReg::with_limit(max_filters as usize),
     }))
 }
-
-/// Drops a `SiftRsFilterReg`.
-///
-/// # Safety
-/// `r` must be null or returned by `sift_rs_freg_create` and not yet dropped.
 pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut c_void) {
     if !r.is_null() {
-        // SAFETY: `r` was allocated via `Box::into_raw`.
         unsafe { drop(Box::from_raw(r.cast::<SiftRsFilterReg>())) };
     }
 }
-
-/// Registers canonical clause bytes, returning its bit index or `-1` on overflow.
-///
-/// # Safety
-/// `r` must be valid; `canon` must hold `len` readable bytes when `len > 0`.
 pub unsafe fn sift_rs_freg_add(r: *mut SiftRsFilterReg, canon: *const c_void, len: u32) -> c_int {
-    // SAFETY: caller passes valid handle.
-    let Some(reg) = (unsafe { r.as_mut() }) else {
-        return -1;
-    };
-    let bytes = if len == 0 || canon.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `canon` holds `len` readable bytes.
-        unsafe { slice::from_raw_parts(canon.cast::<u8>(), len as usize) }
-    };
-    reg.inner.add(bytes).map_or(-1, |idx| idx as c_int)
+    unsafe {
+        let Some(reg) = r.as_mut() else {
+            return -1;
+        };
+        let bytes = if len == 0 || canon.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(canon.cast::<u8>(), len as usize)
+        };
+        reg.inner.add(bytes).map_or(-1, |idx| idx as c_int)
+    }
 }
-
-/// Returns count of registered clauses (`sift_freg_count`).
-///
-/// # Safety
-/// `r` must be null or a valid readable `SiftRsFilterReg`.
 pub unsafe fn sift_rs_freg_count(r: *const SiftRsFilterReg) -> c_int {
-    // SAFETY: caller passes valid handle.
     unsafe { r.as_ref() }.map_or(0, |reg| reg.inner.count() as c_int)
 }
-
-/// Truncates registered clauses to `n` (`sift_freg_truncate`).
-///
-/// # Safety
-/// `r` must be null or a valid mutable `SiftRsFilterReg`.
 pub unsafe fn sift_rs_freg_truncate(r: *mut SiftRsFilterReg, n: c_int) {
-    // SAFETY: caller passes valid handle.
     if let Some(reg) = unsafe { r.as_mut() }
         && n >= 0
     {
         reg.inner.truncate(n as usize);
     }
 }
-
-// ============================================================================
-// 2. Pure Operator Shape Validators (`src/agg/expr/pg.h`)
-// ============================================================================
-
 /// C-ABI mirror of `SiftJoinShape`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -104,7 +62,6 @@ pub struct SiftJoinShape {
     pub build_width: f64,
     pub hash_mem_bytes: u64,
 }
-
 /// C-ABI mirror of `SiftAsofShape`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -123,7 +80,6 @@ pub struct SiftAsofShape {
     pub nother: c_int,
     pub types_ok: bool,
 }
-
 /// C-ABI mirror of `SiftAsofSpec` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -131,7 +87,6 @@ pub struct SiftAsofSpec {
     pub dir: c_int,
     pub strict: bool,
 }
-
 /// C-ABI mirror of `SiftWinShapeFunc`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -141,7 +96,6 @@ pub struct SiftWinShapeFunc {
     pub has_filter: bool,
     pub known: bool,
 }
-
 /// C-ABI mirror of `SiftWinShape`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -152,7 +106,6 @@ pub struct SiftWinShape {
     pub window_mode: bool,
     pub topk: bool,
 }
-
 #[inline]
 const fn verdict_to_c(v: ShapeVerdict) -> c_int {
     match v {
@@ -185,7 +138,6 @@ const fn verdict_to_c(v: ShapeVerdict) -> c_int {
         ShapeVerdict::WinNoNeed => 26,
     }
 }
-
 #[inline]
 const fn ssj_to_ir(t: c_int) -> JoinType {
     match t {
@@ -198,111 +150,91 @@ const fn ssj_to_ir(t: c_int) -> JoinType {
         _ => JoinType::Other,
     }
 }
-
-/// Estimated build-side hash table bytes (`sift_shape_build_bytes`).
 pub fn sift_shape_build_bytes(rows: f64, width: f64) -> u64 {
     shape_build_bytes(rows, width)
 }
-
-/// Validates Grace hash join shape (`sift_shape_join`).
-///
-/// # Safety
-/// `s` and `join_type_out` must be valid pointers.
 pub unsafe extern "C" fn sift_shape_join(
     s: *const SiftJoinShape,
     join_type_out: *mut c_int,
 ) -> c_int {
-    // SAFETY: caller passes valid `s`.
-    let Some(sh) = (unsafe { s.as_ref() }) else {
-        return verdict_to_c(ShapeVerdict::JoinType);
-    };
-    let ir = JoinShape {
-        join_type: ssj_to_ir(sh.join_type),
-        nequi: sh.nequi.max(0) as u32,
-        nother: sh.nother.max(0) as u32,
-        nunhashable: sh.nunhashable.max(0) as u32,
-        build_rows: sh.build_rows,
-        build_width: sh.build_width,
-        hash_mem_bytes: 0, // C `sift_shape_join` leaves budget comparison to caller
-    };
-    match check_join_shape(&ir) {
-        Ok(jt) => {
-            // C `SiftJoinType` order in `agg/join/ffi.h`:
-            // SGJ_INNER=0, SGJ_LEFT=1, SGJ_SEMI=2, SGJ_ANTI=3, SGJ_RIGHT=4, SGJ_FULL=5
-            let c_jt = match jt {
-                GraceJoinType::Inner => 0,
-                GraceJoinType::Left => 1,
-                GraceJoinType::Semi => 2,
-                GraceJoinType::Anti => 3,
-                GraceJoinType::Right => 4,
-                GraceJoinType::Full => 5,
-            };
-            // SAFETY: caller passes valid writable `join_type_out`.
-            if let Some(out) = unsafe { join_type_out.as_mut() } {
-                *out = c_jt;
-            }
-            verdict_to_c(ShapeVerdict::Ok)
-        }
-        Err(v) => verdict_to_c(v),
-    }
-}
-
-/// Validates lateral ASOF join shape (`sift_shape_asof`).
-///
-/// # Safety
-/// `s` and `spec_out` must be valid pointers.
-pub unsafe fn sift_shape_asof(s: *const SiftAsofShape, spec_out: *mut SiftAsofSpec) -> c_int {
-    // SAFETY: caller passes valid `s`.
-    let Some(sh) = (unsafe { s.as_ref() }) else {
-        return verdict_to_c(ShapeVerdict::AsofJoinType);
-    };
-    let ir = AsofShape {
-        join_type: ssj_to_ir(sh.join_type),
-        on_true: sh.on_true,
-        single_table: sh.single_table,
-        limit_one: sh.limit_one,
-        has_offset: sh.has_offset,
-        nsort: sh.nsort.max(0) as u32,
-        sort_on_ts: sh.sort_on_ts,
-        sort_desc: sh.sort_desc,
-        nkey_eq: sh.nkey_eq.max(0) as u32,
-        nts_cmp: sh.nts_cmp.max(0) as u32,
-        ts_cmp: match sh.ts_cmp {
-            0 => AsofCmp::Le,
-            1 => AsofCmp::Lt,
-            2 => AsofCmp::Ge,
-            _ => AsofCmp::Gt,
-        },
-        nother: sh.nother.max(0) as u32,
-        types_ok: sh.types_ok,
-    };
-    match check_asof_shape(&ir) {
-        Ok(sp) => {
-            // SAFETY: caller passes valid writable `spec_out`.
-            if let Some(out) = unsafe { spec_out.as_mut() } {
-                *out = SiftAsofSpec {
-                    dir: match sp.dir {
-                        AsofDir::Backward => 0,
-                        AsofDir::Forward => 1,
-                    },
-                    strict: sp.strict,
+    unsafe {
+        let Some(sh) = s.as_ref() else {
+            return verdict_to_c(ShapeVerdict::JoinType);
+        };
+        let ir = JoinShape {
+            join_type: ssj_to_ir(sh.join_type),
+            nequi: sh.nequi.max(0) as u32,
+            nother: sh.nother.max(0) as u32,
+            nunhashable: sh.nunhashable.max(0) as u32,
+            build_rows: sh.build_rows,
+            build_width: sh.build_width,
+            hash_mem_bytes: 0, // C `sift_shape_join` leaves budget comparison to caller
+        };
+        match check_join_shape(&ir) {
+            Ok(jt) => {
+                let c_jt = match jt {
+                    GraceJoinType::Inner => 0,
+                    GraceJoinType::Left => 1,
+                    GraceJoinType::Semi => 2,
+                    GraceJoinType::Anti => 3,
+                    GraceJoinType::Right => 4,
+                    GraceJoinType::Full => 5,
                 };
+                if let Some(out) = join_type_out.as_mut() {
+                    *out = c_jt;
+                }
+                verdict_to_c(ShapeVerdict::Ok)
             }
-            verdict_to_c(ShapeVerdict::Ok)
+            Err(v) => verdict_to_c(v),
         }
-        Err(v) => verdict_to_c(v),
     }
 }
-
-/// Validates `date_bin` shape and initializes `out` (`sift_shape_datebin`).
-///
-/// # Safety
-/// `s` and `out` must be valid pointers.
+pub unsafe fn sift_shape_asof(s: *const SiftAsofShape, spec_out: *mut SiftAsofSpec) -> c_int {
+    unsafe {
+        let Some(sh) = s.as_ref() else {
+            return verdict_to_c(ShapeVerdict::AsofJoinType);
+        };
+        let ir = AsofShape {
+            join_type: ssj_to_ir(sh.join_type),
+            on_true: sh.on_true,
+            single_table: sh.single_table,
+            limit_one: sh.limit_one,
+            has_offset: sh.has_offset,
+            nsort: sh.nsort.max(0) as u32,
+            sort_on_ts: sh.sort_on_ts,
+            sort_desc: sh.sort_desc,
+            nkey_eq: sh.nkey_eq.max(0) as u32,
+            nts_cmp: sh.nts_cmp.max(0) as u32,
+            ts_cmp: match sh.ts_cmp {
+                0 => AsofCmp::Le,
+                1 => AsofCmp::Lt,
+                2 => AsofCmp::Ge,
+                _ => AsofCmp::Gt,
+            },
+            nother: sh.nother.max(0) as u32,
+            types_ok: sh.types_ok,
+        };
+        match check_asof_shape(&ir) {
+            Ok(sp) => {
+                if let Some(out) = spec_out.as_mut() {
+                    *out = SiftAsofSpec {
+                        dir: match sp.dir {
+                            AsofDir::Backward => 0,
+                            AsofDir::Forward => 1,
+                        },
+                        strict: sp.strict,
+                    };
+                }
+                verdict_to_c(ShapeVerdict::Ok)
+            }
+            Err(v) => verdict_to_c(v),
+        }
+    }
+}
 pub unsafe extern "C" fn sift_shape_datebin(
     s: *const SiftDateBinShape,
     out: *mut SiftDateBin,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(sh) = s.as_ref() else {
             return verdict_to_c(ShapeVerdict::DateBinArgs);
@@ -353,79 +285,65 @@ pub unsafe extern "C" fn sift_shape_datebin(
         }
     }
 }
-
-/// Checks `SiftWinx` eligibility (`sift_shape_winx`).
-///
-/// # Safety
-/// `s` must be valid; `s.func` must hold `s.nfuncs` items when `s.nfuncs > 0`.
 pub unsafe extern "C" fn sift_shape_winx(s: *const SiftWinShape) -> c_int {
-    // SAFETY: caller passes valid `s`.
-    let Some(sh) = (unsafe { s.as_ref() }) else {
-        return verdict_to_c(ShapeVerdict::WinFrame);
-    };
-    let n = sh.nfuncs.max(0) as usize;
-    let c_funcs = if n > 0 && !sh.func.is_null() {
-        // SAFETY: caller guarantees `sh.func` holds `n` readable elements.
-        unsafe { slice::from_raw_parts(sh.func, n) }
-    } else {
-        &[][..]
-    };
-    let funcs: Vec<WinShapeFunc> = c_funcs
-        .iter()
-        .map(|f| {
-            // Map all 16 `SiftWinxKind` values (`agg/win/datebin.h`) to `sift_plan_ir::shape::WinxKind`.
-            // `SWX_COUNT_STAR` (3) takes no arg (like `RowNumber`); `SWX_LAG..FIRST_VALUE` (9..=11) take an arg (like `Min`).
-            let kind = match f.kind {
-                0 | 3 => WinxKind::RowNumber,
-                1 => WinxKind::Rank,
-                2 => WinxKind::DenseRank,
-                4 => WinxKind::Count,
-                5 => WinxKind::Sum,
-                6 => WinxKind::Avg,
-                7 | 9..=11 => WinxKind::Min,
-                8 => WinxKind::Max,
-                12 => WinxKind::VarPop,
-                13 => WinxKind::VarSamp,
-                14 => WinxKind::StddevPop,
-                _ => WinxKind::StddevSamp,
-            };
-            // `SiftVecType`: SVEC_I32=1, SVEC_I64=2, SVEC_F64=3, SVEC_NUM64=4, SVEC_NUM128=5
-            let arg_type = match f.arg_type {
-                1 => WinArgType::I32,
-                2 => WinArgType::I64,
-                3 => WinArgType::F64,
-                4 => WinArgType::Num64,
-                5 => WinArgType::Num128,
-                _ => WinArgType::Other,
-            };
-            WinShapeFunc {
-                kind,
-                arg_type,
-                has_filter: f.has_filter,
-                known: f.known,
-            }
-        })
-        .collect();
-    let ir = WinShape {
-        funcs,
-        frame_from_start: sh.frame_from_start,
-        window_mode: sh.window_mode,
-        topk: sh.topk,
-    };
-    verdict_to_c(check_winx_shape(&ir))
+    unsafe {
+        let Some(sh) = s.as_ref() else {
+            return verdict_to_c(ShapeVerdict::WinFrame);
+        };
+        let n = sh.nfuncs.max(0) as usize;
+        let c_funcs = if n > 0 && !sh.func.is_null() {
+            slice::from_raw_parts(sh.func, n)
+        } else {
+            &[][..]
+        };
+        let funcs: Vec<WinShapeFunc> = c_funcs
+            .iter()
+            .map(|f| {
+                let kind = match f.kind {
+                    0 | 3 => WinxKind::RowNumber,
+                    1 => WinxKind::Rank,
+                    2 => WinxKind::DenseRank,
+                    4 => WinxKind::Count,
+                    5 => WinxKind::Sum,
+                    6 => WinxKind::Avg,
+                    7 | 9..=11 => WinxKind::Min,
+                    8 => WinxKind::Max,
+                    12 => WinxKind::VarPop,
+                    13 => WinxKind::VarSamp,
+                    14 => WinxKind::StddevPop,
+                    _ => WinxKind::StddevSamp,
+                };
+                let arg_type = match f.arg_type {
+                    1 => WinArgType::I32,
+                    2 => WinArgType::I64,
+                    3 => WinArgType::F64,
+                    4 => WinArgType::Num64,
+                    5 => WinArgType::Num128,
+                    _ => WinArgType::Other,
+                };
+                WinShapeFunc {
+                    kind,
+                    arg_type,
+                    has_filter: f.has_filter,
+                    known: f.known,
+                }
+            })
+            .collect();
+        let ir = WinShape {
+            funcs,
+            frame_from_start: sh.frame_from_start,
+            window_mode: sh.window_mode,
+            topk: sh.topk,
+        };
+        verdict_to_c(check_winx_shape(&ir))
+    }
 }
-
-// ============================================================================
-// 3. Refusal Registry & Labels (`src/agg/refuse/emit.c`)
-// ============================================================================
-
 struct RefusalCRow {
     slug: &'static CStr,
     text: &'static CStr,
     action: &'static CStr,
     limit: bool,
 }
-
 const REFUSAL_ROWS: [RefusalCRow; 25] = [
     RefusalCRow {
         slug: c"other",
@@ -578,13 +496,7 @@ const REFUSAL_ROWS: [RefusalCRow; 25] = [
         limit: false,
     },
 ];
-
 const _: () = assert!(REFUSAL_ROWS.len() == RefusalSlug::ALL.len());
-
-/// Looks up the 1-based refusal registry row (`sift_agg_refusal_row`).
-///
-/// # Safety
-/// `slug`, `text`, `action`, `limit` must be valid writable pointers (or null).
 pub unsafe extern "C" fn sift_agg_refusal_row(
     i: c_int,
     slug: *mut *const c_char,
@@ -599,7 +511,6 @@ pub unsafe extern "C" fn sift_agg_refusal_row(
     let meta = RefusalSlug::ALL[idx].meta();
     let row = &REFUSAL_ROWS[idx];
     debug_assert_eq!(row.slug.to_str().ok(), Some(meta.slug));
-    // SAFETY: each output pointer is null or valid writable per caller contract.
     unsafe {
         write_opt(slug, row.slug.as_ptr());
         write_opt(text, row.text.as_ptr());
@@ -608,16 +519,10 @@ pub unsafe extern "C" fn sift_agg_refusal_row(
     }
     true
 }
-
-/// Maps an arm identifier to its user-facing EXPLAIN label (`candidate_label`).
-///
-/// # Safety
-/// `arm` must be null or a valid NUL-terminated UTF-8 C string.
 pub unsafe fn sift_rs_refuse_candidate_label(arm: *const c_char) -> *const c_char {
     if arm.is_null() {
         return ptr::null();
     }
-    // SAFETY: caller passes a valid NUL-terminated C string.
     let Ok(name) = (unsafe { CStr::from_ptr(arm) }).to_str() else {
         return arm;
     };

@@ -1,52 +1,24 @@
-//! Extension callbacks for `agg_plan_join_b.c`: join paths (260..269) and pairs (180..191).
-
+use crate::shm::agg_join::{call_join, run_join};
 use core::ffi::c_void;
-
-use sift_col_api::agg_join::join_path::JoinPathCostIn;
-use sift_col_api::agg_join::join_path::compute_join_path_costs;
+use sift_col_api::agg_join::join_path::{JoinPathCostIn, compute_join_path_costs};
 use sift_host::SiftError;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::SIFT_AGG_RESID_COLS;
-use sift_planner::join::pair_period::pair_flag_attno_valid;
-use sift_planner::join::pair_period::pair_need_block;
-use sift_planner::join::pair_period::pair_resid_slot_plan;
-
 use sift_pg_agg_exec::compat::agg1_exec_ffi::spill_set::sift_spill_nparts;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, SIFT_AGG_RESID_COLS};
 use sift_pg_agg_exec::distinct_key::sift_distinct_type_ok;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
 use sift_pg_agg_plan::plan::ir::shape_refuse::{
     SiftJoinShape, sift_shape_build_bytes, sift_shape_join,
 };
-use sift_pg_agg_plan::plan::join::pg::CSiftAggExistsSplit;
-use sift_pg_agg_plan::plan::join::pg::ExprCbHeader;
-use sift_pg_agg_plan::plan::join::pg::INDEX_VAR;
-use sift_pg_agg_plan::plan::join::pg::OID_BOOL;
-use sift_pg_agg_plan::plan::join::pg::SIFT_AGG_XFLAG_VATT;
-use sift_pg_agg_plan::plan::join::pg::bms_equal;
-use sift_pg_agg_plan::plan::join::pg::jpg;
-use sift_pg_agg_plan::plan::join::pg::jpg_in;
-use sift_pg_agg_plan::plan::join::pg::jpg4;
-use sift_pg_agg_plan::plan::join::pg::list_append;
-use sift_pg_agg_plan::plan::join::pg::list_len;
-use sift_pg_agg_plan::plan::join::pg::list_make_ints;
-use sift_pg_agg_plan::plan::join::pg::list_make_ptrs;
-use sift_pg_agg_plan::plan::join::pg::list_nth;
-use sift_pg_agg_plan::plan::join::pg::p_u64;
-use sift_pg_agg_plan::plan::join::pg::pc_u64;
-use sift_pg_agg_plan::plan::join::pg::pg_copy_object;
-use sift_pg_agg_plan::plan::join::pg::pg_cost_gucs;
-use sift_pg_agg_plan::plan::join::pg::pg_equal;
-use sift_pg_agg_plan::plan::join::pg::pg_expr_type_mod_coll;
-use sift_pg_agg_plan::plan::join::pg::pg_node_tag;
-use sift_pg_agg_plan::plan::join::pg::pg_pull_varnos;
-use sift_pg_agg_plan::plan::join::pg::pg_var_info;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::u64_pm;
-
-use crate::shm::agg_join::call_join;
-use crate::shm::agg_join::run_join;
-
+use sift_pg_agg_plan::plan::join::pg::{
+    CSiftAggExistsSplit, ExprCbHeader, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal, jpg,
+    jpg_in, jpg4, list_append, list_len, list_make_ints, list_make_ptrs, list_nth, p_u64, pc_u64,
+    pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll, pg_node_tag, pg_pull_varnos,
+    pg_var_info, u64_p, u64_pm,
+};
+use sift_planner::join::pair_period::{
+    pair_flag_attno_valid, pair_need_block, pair_resid_slot_plan,
+};
 #[repr(C)]
 struct PairCtx {
     hdr: ExprCbHeader,
@@ -56,7 +28,6 @@ struct PairCtx {
     in_short: i32,
     ok: bool,
 }
-
 fn pair_source(p: u64, n: u64, out: &mut CSiftAggCol) -> Result<bool, SiftError> {
     if jpg4(125, 0, 0, n, &[])?[3] != 0 {
         return Ok(jpg_in(138, p, n, 3, &[u64_pm(out)])? != 0);
@@ -72,7 +43,6 @@ fn pair_source(p: u64, n: u64, out: &mut CSiftAggCol) -> Result<bool, SiftError>
                 typid: OID_BOOL,
                 ..unsafe { core::mem::zeroed() }
             };
-            // SAFETY: `p0[3]` is `p->xseed` (`CSiftAggExt*`).
             let ntests = unsafe { (&*pc_u64::<CSiftAggExt>(p0[3])).ntests };
             return Ok(pair_flag_attno_valid(i32::from(varattno), ntests));
         }
@@ -99,7 +69,6 @@ fn pair_source(p: u64, n: u64, out: &mut CSiftAggCol) -> Result<bool, SiftError>
     }
     Ok(jpg_in(138, p, n, 0, &[1, u64_pm(out)])? != 0 || jpg_in(138, p, n, 1, &[u64_pm(out)])? != 0)
 }
-
 pub fn cb_mutate_unnulled(n: u64) -> Result<u64, SiftError> {
     if n != 0 && pg_node_tag(n)? == 1 {
         return jpg(501, n, 0, 5);
@@ -107,10 +76,8 @@ pub fn cb_mutate_unnulled(n: u64) -> Result<u64, SiftError> {
     let mut hdr = ExprCbHeader { kind: 2 };
     jpg(17, n, u64_pm(&mut hdr), 0)
 }
-
 fn pair_make_var(p: u64, n: u64, src: u64) -> Result<u64, SiftError> {
     let x_ptr = jpg4(89, p, 0, 0, &[])?[3];
-    // SAFETY: `x_ptr` is a valid `CSiftAggExt*`.
     let x = unsafe { &mut *p_u64::<CSiftAggExt>(x_ptr) };
     let mut found = -1i32;
     for j in 0..x.nrcol {
@@ -153,9 +120,7 @@ fn pair_make_var(p: u64, n: u64, src: u64) -> Result<u64, SiftError> {
         ],
     )
 }
-
 pub fn cb_mutate_pair_var(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> {
-    // SAFETY: `ctx` is a valid `*mut PairCtx` from `pair_expr`.
     let c = unsafe { &mut *ctx.cast::<PairCtx>() };
     if n == 0 || !c.ok {
         return Ok(n);
@@ -187,7 +152,6 @@ pub fn cb_mutate_pair_var(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> {
         _ => jpg(17, n, u64_pm(c), 0),
     }
 }
-
 pub(crate) fn pair_expr(p: u64, e: u64) -> Result<u64, SiftError> {
     let root = jpg4(89, p, 0, 0, &[])?[0];
     let mut ctx = PairCtx {
@@ -206,7 +170,6 @@ pub(crate) fn pair_expr(p: u64, e: u64) -> Result<u64, SiftError> {
     let out = cb_mutate_pair_var((&raw mut ctx).cast::<c_void>(), start)?;
     Ok(if ctx.ok { out } else { 0 })
 }
-
 pub(crate) fn handle_pairs_ext(
     op: u32,
     a: u64,
@@ -214,7 +177,6 @@ pub(crate) fn handle_pairs_ext(
     c: i32,
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -446,7 +408,6 @@ pub(crate) fn handle_pairs_ext(
         Ok(out)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn make_join_path(
     joinrel: u64,
@@ -531,7 +492,6 @@ fn make_join_path(
         ],
     )
 }
-
 pub(crate) fn handle_jp_ext(
     op: u32,
     a: u64,
@@ -637,7 +597,6 @@ pub(crate) fn handle_jp_ext(
                 nunhashable: 0,
             };
             let mut jtype = 0i32;
-            // SAFETY: `shape` and `jtype` are valid stack locals.
             let sv = unsafe { sift_shape_join(&shape, &mut jtype) };
             let jr0 = jpg4(58, b, 0, 0, &[])?;
             if sv != 0
@@ -673,7 +632,6 @@ pub(crate) fn handle_jp_ext(
                 if is_par { pg_copy_object(p) } else { Ok(p) }
             };
             let jt_raw = c & 0xff;
-            // `jointype` passed to make_join_path is `JoinType` code stored in custom_private.
             let cp = make_join_path(
                 b,
                 op_p,

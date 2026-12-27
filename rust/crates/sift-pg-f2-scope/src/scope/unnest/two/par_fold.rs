@@ -1,36 +1,23 @@
-//! Live C-ABI FFI cutover for `src/col/f2/agg/unnest/{two_stream_par_fold,two_stream_par}.c`.
-//!
-//! Owns `StreamPar` completely in Rust (`Box<StreamParState>`), replacing `pthread_mutex_t`/
-//! `pthread_cond_t` with `std::sync::{Mutex, Condvar}` and running all worker-thread cell
-//! hashing, root folding, child rollup, continuation folding, and outer batching in Rust.
-
-use core::ffi::c_void;
-use core::ptr;
-use std::collections::VecDeque;
-use std::sync::{Condvar, Mutex};
-
-use sift_f2_agg::unnest::parallel_streams::{hash_words_key, two_stream_mix64, words_equal_mask};
-
+use crate::f2::scope::common::STREAM_HASH_MIN;
+pub(crate) use crate::f2::scope::common::STREAM_INIT_CELLS;
 use crate::f2::scope::unnest::two::outer::{
     CStreamParContResult, CStreamParResult, CStreamParValue, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
     sift_two_stream_outer_add, sift_two_stream_outer_add_words, sift_two_stream_outer_begin_fact,
     sift_two_stream_outer_reset,
 };
 use crate::shared::CSiftVec;
-use sift_abi::agg::SVEC_BOOL;
-use sift_abi::agg::SVEC_F64;
-use sift_abi::agg::SVEC_I32;
-use sift_abi::agg::SVEC_I64;
-use sift_pg_base::abi::sift_types::CAggAcc;
-
-use crate::f2::scope::common::STREAM_HASH_MIN;
-pub(crate) use crate::f2::scope::common::STREAM_INIT_CELLS;
+use core::ffi::c_void;
+use core::ptr;
 pub(crate) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64};
+use sift_f2_agg::unnest::parallel_streams::{hash_words_key, two_stream_mix64, words_equal_mask};
+use sift_pg_base::abi::sift_types::CAggAcc;
+use std::collections::VecDeque;
+use std::sync::{Condvar, Mutex};
 pub(crate) const STREAM_PAR_OVERFLOW: u32 = u32::MAX;
 pub(crate) const STREAM_PAR_TARGET_ROWS: u16 = 1024;
 pub(crate) const STREAM_PAR_FLUSH_MIN_ROWS: u16 = 128;
 pub(crate) const STREAM_PAR_MAX_SLOTS: i32 = 8;
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum SlotState {
     Free,
@@ -38,7 +25,6 @@ pub(crate) enum SlotState {
     Running,
     Done,
 }
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ContKind {
     None,
@@ -46,7 +32,6 @@ pub(crate) enum ContKind {
     Mid,
     Last,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStreamParPlanInfo {
     pub narms: i32,
@@ -70,14 +55,12 @@ pub struct CStreamParPlanInfo {
     pub arm_notnull: [u32; 32],
     pub arm_key_mask: [u32; 32],
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ParCell {
     pub(crate) acc: [CAggAcc; STREAM_MAX_AGGS],
     pub(crate) valid: u32,
     pub(crate) row: u16,
 }
-
 #[derive(Debug)]
 pub(crate) struct ParArmCells {
     pub(crate) cells: Vec<ParCell>,
@@ -85,7 +68,6 @@ pub(crate) struct ParArmCells {
     pub(crate) ht: Vec<u32>,
     pub(crate) ht_dirty: bool,
 }
-
 impl ParArmCells {
     pub(crate) fn new(cap: usize) -> Self {
         Self {
@@ -95,7 +77,6 @@ impl ParArmCells {
             ht_dirty: false,
         }
     }
-
     fn reset(&mut self) {
         self.cells.clear();
         if self.ht_dirty {
@@ -104,19 +85,16 @@ impl ParArmCells {
         }
     }
 }
-
 #[derive(Debug)]
 pub(crate) struct ParWorker {
     pub(crate) arms: Vec<ParArmCells>,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ParContCell {
     pub(crate) key: [i64; SIFT_AGG_MAX_KEYS],
     pub(crate) acc: [CAggAcc; STREAM_MAX_AGGS],
     pub(crate) valid: u32,
 }
-
 #[derive(Debug)]
 pub(crate) struct ParContArm {
     pub(crate) cells: Vec<ParContCell>,
@@ -124,7 +102,6 @@ pub(crate) struct ParContArm {
     pub(crate) ht: Vec<u32>,
     pub(crate) ht_dirty: bool,
 }
-
 impl ParContArm {
     pub(crate) fn new(cap: usize) -> Self {
         Self {
@@ -134,7 +111,6 @@ impl ParContArm {
             ht_dirty: false,
         }
     }
-
     fn reset(&mut self) {
         self.cells.clear();
         if self.ht_dirty {
@@ -143,14 +119,12 @@ impl ParContArm {
         }
     }
 }
-
 #[derive(Debug)]
 pub(crate) struct ContInner {
     pub(crate) done_seq: u64,
     pub(crate) arms: Vec<ParContArm>,
     pub(crate) failed: bool,
 }
-
 pub(crate) struct ParBatch {
     pub(crate) key_data: Vec<Vec<i64>>,
     pub(crate) key_valid: Vec<[u64; SIFT_VEC_WORDS]>,
@@ -180,10 +154,7 @@ pub(crate) struct ParBatch {
     pub(crate) cont_cap: usize,
     pub(crate) outer: *mut c_void,
 }
-
-// SAFETY: Slots are transferred cleanly between leader and workers via mutex synchronization.
 unsafe impl Send for ParBatch {}
-
 impl ParBatch {
     pub(crate) fn new(
         nkeys: usize,
@@ -210,9 +181,7 @@ impl ParBatch {
             arg_valid.push([0u64; SIFT_VEC_WORDS]);
         }
         let rows: Vec<u16> = (0..SIFT_VEC_LEN as u16).collect();
-        // SAFETY: `CSiftVec` zeroed and wired in `bind_ptrs`.
         let keyvec = [unsafe { core::mem::zeroed() }; SIFT_AGG_MAX_KEYS];
-        // SAFETY: `CSiftVec` zeroed and wired in `bind_ptrs`.
         let argvec = [unsafe { core::mem::zeroed() }; STREAM_MAX_AGGS];
         let mut b = Box::new(Self {
             key_data,
@@ -255,10 +224,8 @@ impl ParBatch {
         b.bind_ptrs(nkeys, naggs, averages);
         b
     }
-
     fn bind_ptrs(&mut self, nkeys: usize, naggs: usize, averages: u32) {
         let make_vec = |data: *mut c_void, valid: *mut u64, ty: u32| {
-            // SAFETY: `CSiftVec` is POD and all pointer/scalar fields are zero-valid.
             let mut v: CSiftVec = unsafe { core::mem::zeroed() };
             v.data = data;
             v.valid = valid;
@@ -284,7 +251,6 @@ impl ParBatch {
             self.args[j] = ptr::null_mut();
         }
     }
-
     pub(crate) fn reset_stage(&mut self, nkeys: usize, naggs: usize) {
         self.nrows = 0;
         self.nraw = 0;
@@ -311,15 +277,12 @@ impl ParBatch {
         }
     }
 }
-
 pub(crate) struct QueueState {
     pub(crate) q: VecDeque<usize>,
     pub(crate) inflight: usize,
     pub(crate) stopped: bool,
     pub(crate) slot_states: Vec<SlotState>,
 }
-
-/// Rust-owned state behind opaque `StreamPar *`.
 pub(crate) struct StreamParState {
     pub(crate) plan: *const c_void,
     pub(crate) info: CStreamParPlanInfo,
@@ -357,34 +320,25 @@ pub(crate) struct StreamParState {
     pub(crate) arg: *mut c_void,
     pub(crate) rejected_ptr: *mut bool,
 }
-
-// SAFETY: `StreamParState` synchronizes all cross-thread state via `Mutex`/`Condvar`;
-// worker threads only touch their own `workers[worker]`, the dequeued `pool[slot]`, and `cont_mu`.
 unsafe impl Sync for StreamParState {}
-// SAFETY: Owned exclusively by leader thread (worker threads are drained before drop).
 unsafe impl Send for StreamParState {}
-
 pub(crate) use crate::f2::scope::unnest::two_plan::helpers::{
     pg_two_par_call_serial, pg_two_par_clone_outer_plan, pg_two_par_emit_result,
     pg_two_par_eval_filters, pg_two_par_finalize, pg_two_par_fold_partials, pg_two_par_pool_start,
     two_par_plan_info,
 };
-
 #[inline]
 pub(crate) fn word_type(t: u32) -> bool {
     t == SVEC_I64 || t == SVEC_I32 || t == SVEC_BOOL
 }
-
 #[inline]
 pub(crate) fn vec_valid_at(v: &CSiftVec, r: u16) -> bool {
     if v.all_valid || v.valid.is_null() {
         return true;
     }
     let idx = usize::from(r);
-    // SAFETY: `idx >> 6` is within `v.valid`.
     (unsafe { *v.valid.add(idx >> 6) } >> (idx & 63)) & 1 != 0
 }
-
 #[inline]
 fn batch_key_word(info: &CStreamParPlanInfo, coded: u32, b: &ParBatch, k: usize, row: u16) -> i64 {
     let typid = if ((coded >> k) & 1) != 0 {
@@ -394,7 +348,6 @@ fn batch_key_word(info: &CStreamParPlanInfo, coded: u32, b: &ParBatch, k: usize,
     };
     crate::scope::unnest::two_plan::spine::two_stream_word(&b.keyvec[k], typid, row)
 }
-
 fn hash_row_key(
     info: &CStreamParPlanInfo,
     coded: u32,
@@ -415,7 +368,6 @@ fn hash_row_key(
     }
     h
 }
-
 fn row_keys_eq(
     info: &CStreamParPlanInfo,
     coded: u32,
@@ -434,15 +386,13 @@ fn row_keys_eq(
     }
     true
 }
-
 fn extract_row_take(
     info: &CStreamParPlanInfo,
     b: &ParBatch,
     row: u16,
     score: &mut [f64; STREAM_MAX_AGGS],
 ) -> u32 {
-    let mut take = 0u32;
-    let r = usize::from(row);
+    let (mut take, r) = (0u32, usize::from(row));
     for (j, sc) in score.iter_mut().enumerate().take(info.naggs as usize) {
         let keep_bit = (b.keep[j][r >> 6] >> (r & 63)) & 1 != 0;
         let arg_ok = b.args[j].is_null() || vec_valid_at(&b.argvec[j], row);
@@ -455,7 +405,6 @@ fn extract_row_take(
     }
     take
 }
-
 fn find_worker_cell<'a>(
     info: &CStreamParPlanInfo,
     coded: u32,
@@ -465,9 +414,7 @@ fn find_worker_cell<'a>(
     valid: u32,
 ) -> Option<&'a mut [CAggAcc; STREAM_MAX_AGGS]> {
     let id_mask = !(1u32 << (info.base_id as u32));
-    let compare = valid & id_mask;
-    let mask = ac.ht.len() - 1;
-    let mut slot = 0usize;
+    let (compare, mask, mut slot) = (valid & id_mask, ac.ht.len() - 1, 0usize);
     if ac.cells.len() < STREAM_HASH_MIN && !ac.ht_dirty {
         for (j, c) in ac.cells.iter().enumerate() {
             if c.valid == valid && row_keys_eq(info, coded, b, compare, row, c.row) {
@@ -510,7 +457,6 @@ fn find_worker_cell<'a>(
     }
     Some(&mut ac.cells[idx].acc)
 }
-
 fn find_cont_cell<'a>(
     info: &CStreamParPlanInfo,
     ac: &'a mut ParContArm,
@@ -518,9 +464,7 @@ fn find_cont_cell<'a>(
     valid: u32,
 ) -> Option<&'a mut [CAggAcc; STREAM_MAX_AGGS]> {
     let id_mask = !(1u32 << (info.base_id as u32));
-    let compare = valid & id_mask;
-    let mask = ac.ht.len() - 1;
-    let mut slot = 0usize;
+    let (compare, mask, mut slot) = (valid & id_mask, ac.ht.len() - 1, 0usize);
     if ac.cells.len() < STREAM_HASH_MIN && !ac.ht_dirty {
         for (j, c) in ac.cells.iter().enumerate() {
             if c.valid == valid && words_equal_mask(&c.key, key, compare) {
@@ -573,7 +517,6 @@ fn find_cont_cell<'a>(
     }
     Some(&mut ac.cells[idx].acc)
 }
-
 fn accumulate_take(
     info: &CStreamParPlanInfo,
     acc: &mut [CAggAcc; STREAM_MAX_AGGS],
@@ -596,7 +539,6 @@ fn accumulate_take(
     }
     true
 }
-
 fn combine_all(
     info: &CStreamParPlanInfo,
     dst: &mut [CAggAcc; STREAM_MAX_AGGS],
@@ -615,14 +557,12 @@ fn combine_all(
     }
     true
 }
-
 fn finalize_cell_acc(
     info: &CStreamParPlanInfo,
     acc: &[CAggAcc; STREAM_MAX_AGGS],
     agg_out: &mut [CStreamParValue; STREAM_MAX_AGGS],
     valid_out: &mut u32,
 ) {
-    // SAFETY: pure thread-safe `finalize_acc`.
     unsafe {
         pg_two_par_finalize(
             acc.as_ptr(),
@@ -633,16 +573,11 @@ fn finalize_cell_acc(
         );
     }
 }
-
 fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) -> i32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let info = &p.info;
-        let narms = info.narms as usize;
-        let first = usize::from(b.fact[f]);
-        let end = usize::from(b.fact[f + 1]);
-        let mut rc = 1i32;
-
+        let (narms, first) = (info.narms as usize, usize::from(b.fact[f]));
+        let (end, mut rc) = (usize::from(b.fact[f + 1]), 1i32);
         'outer: for i in first..end {
             let row = b.rows[i];
             let mut valid = 0u32;
@@ -675,7 +610,6 @@ fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) 
                 }
             }
         }
-
         if rc > 0 {
             'child: for ci in 0..(info.nchildren as usize) {
                 let a = usize::from(info.children[ci]);
@@ -704,7 +638,6 @@ fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) 
                 }
             }
         }
-
         if rc > 0 {
             let total_cells: u32 = w.arms.iter().map(|a| a.cells.len() as u32).sum();
             if !b.outer.is_null() {
@@ -731,16 +664,13 @@ fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) 
             }
             b.nresult[f] = nres as u32;
         }
-
         for ac in &mut w.arms {
             ac.reset();
         }
         rc
     }
 }
-
 fn fold_cont_batch(p: &StreamParState, b: &mut ParBatch) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let info = &p.info;
         let mut cont = p.cont_mu.lock().unwrap_or_else(|e| e.into_inner());
@@ -861,7 +791,6 @@ fn fold_cont_batch(p: &StreamParState, b: &mut ParBatch) {
         p.cont_cv.notify_all();
     }
 }
-
 pub(crate) fn fold_batch(p: &StreamParState, b: &mut ParBatch, worker: usize) {
     if b.cont_kind != ContKind::None {
         fold_cont_batch(p, b);
@@ -869,7 +798,6 @@ pub(crate) fn fold_batch(p: &StreamParState, b: &mut ParBatch, worker: usize) {
     }
     let mut w = p.workers[worker].lock().unwrap_or_else(|e| e.into_inner());
     if !b.outer.is_null() {
-        // SAFETY: `b.outer` belongs exclusively to this batch.
         unsafe { sift_two_stream_outer_reset(b.outer.cast()) };
     }
     for f in 0..usize::from(b.nfacts) {

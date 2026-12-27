@@ -1,13 +1,3 @@
-//! Direct Rust orchestration and C-ABI entrypoints for Format 1 and Format 2
-//! per-table options (`table_opts_bridge.c`).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::am::opts::opts_op_impl;
 use crate::common::{
     TABLE_ERR_INVALID_PARAM, TABLE_ERR_UNDEFINED_OBJECT, cstr_str, raise_pg_err, tbl_pg_val,
@@ -18,7 +8,11 @@ use crate::row::cost_opts::{
     sift_rs_tbl_f1_opt_name, sift_rs_tbl_f2_check_compression, sift_rs_tbl_f2_option_default,
     sift_rs_tbl_f2_option_kind,
 };
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const F2_OPT_TEXT: u8 = 0;
 const F2_OPT_BOOL: u8 = 1;
 const F2_OPT_PCT: u8 = 2;
@@ -26,7 +20,6 @@ const F2_OPT_KB: u8 = 3;
 const F2_OPT_MB: u8 = 4;
 const F2_OPT_L0: u8 = 5;
 const F2_OPT_SCALE: u8 = 6;
-
 const F2_DOC_KINDS: [u8; 13] = [
     F2_OPT_TEXT,
     F2_OPT_TEXT,
@@ -60,7 +53,6 @@ const F2_HID_KINDS: [u8; 13] = [
 use crate::am::opts::SIFT_TBLOPT_N;
 const SIFT_TBLOPT_COMPRESSION: c_int = 9;
 const SIFT_TBLOPT_KEY_ORDER: c_int = 16;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct COptsOp {
@@ -77,7 +69,6 @@ pub struct COptsOp {
     pub b1: bool,
     pub _pad: [u8; 2],
 }
-
 impl Default for COptsOp {
     fn default() -> Self {
         Self {
@@ -96,18 +87,15 @@ impl Default for COptsOp {
         }
     }
 }
-
 #[inline]
 fn opts_op(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
     opts_op_impl(op, io)
 }
-
 fn f2_option_check_rs(
     name: *const c_char,
     value: *const c_char,
     why: *mut *const c_char,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `name` and `value` are valid NUL-terminated C strings.
     unsafe {
         let k = sift_rs_tbl_f2_option_kind(name);
         if k < 0 {
@@ -155,18 +143,12 @@ fn f2_option_check_rs(
         Ok(true)
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_option_check_set`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
     rel: *mut HostRel,
     name: *const c_char,
     value: *const c_char,
     why: *mut *const c_char,
 ) -> bool {
-    // SAFETY: validates option in Rust and delegates PG catalog/schema checks via leaf ops.
     unsafe {
         tbl_pg_val(rel, || {
             if !f2_option_check_rs(name, value, why)? {
@@ -207,16 +189,10 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_option_default`.
-///
-/// # Safety
-/// `name` and `setting` must be valid pointers.
 pub unsafe extern "C" fn sift_tbl_f2_option_default(
     name: *const c_char,
     setting: *mut *const c_char,
 ) -> *mut c_char {
-    // SAFETY: reads cluster GUCs via leaf op and returns Rust-formatted default.
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let mut gio = COptsOp::default();
@@ -225,9 +201,7 @@ pub unsafe extern "C" fn sift_tbl_f2_option_default(
         })
     }
 }
-
 pub fn f1_opt_require_rs(name: *const c_char) -> Result<c_int, SiftError> {
-    // SAFETY: looks up F1 option id and formats full list on error.
     unsafe {
         let id = sift_rs_tbl_f1_opt_find(name);
         if id >= 0 {
@@ -249,9 +223,7 @@ pub fn f1_opt_require_rs(name: *const c_char) -> Result<c_int, SiftError> {
         ))
     }
 }
-
 fn f1_opt_invalid_err(id: c_int, value: *const c_char, detail: Option<&str>) -> SiftError {
-    // SAFETY: reads static F1 option name and valid `value`.
     let (nm, val) = unsafe { (cstr_str(sift_rs_tbl_f1_opt_name(id)), cstr_str(value)) };
     raise_pg_err(
         TABLE_ERR_INVALID_PARAM,
@@ -260,9 +232,7 @@ fn f1_opt_invalid_err(id: c_int, value: *const c_char, detail: Option<&str>) -> 
         None,
     )
 }
-
 fn f1_opt_check_rs(id: c_int, value: *const c_char) -> Result<*mut c_char, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut io = COptsOp {
             cp0: value,
@@ -295,9 +265,7 @@ fn f1_opt_check_rs(id: c_int, value: *const c_char) -> Result<*mut c_char, SiftE
                 };
                 return Err(f1_opt_invalid_err(id, value, d));
             }
-            let v = io.i1;
-            let min_v = io.i2;
-            let max_v = io.u32_0 as c_int;
+            let (v, min_v, max_v) = (io.i1, io.i2, io.u32_0 as c_int);
             let unit_kind = io.p1 as usize as c_int;
             let mut eb = SiftErrBuf::zeroed();
             if sift_rs_tbl_f1_opt_check_int(id, v, min_v, max_v, &mut eb) != SiftStatus::Ok {
@@ -324,16 +292,10 @@ fn f1_opt_check_rs(id: c_int, value: *const c_char) -> Result<*mut c_char, SiftE
         Ok(dio.p0.cast())
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f1_option_default`.
-///
-/// # Safety
-/// `name` and `setting` must be valid pointers.
 pub unsafe extern "C" fn sift_tbl_f1_option_default(
     name: *const c_char,
     setting: *mut *const c_char,
 ) -> *mut c_char {
-    // SAFETY: validates option name and formats default text.
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             *setting = ptr::null();
@@ -351,18 +313,12 @@ pub unsafe extern "C" fn sift_tbl_f1_option_default(
         })
     }
 }
-
-/// Direct Rust implementation for `sift_table_set_option`.
-///
-/// # Safety
-/// `name` and `val` must be valid C strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_set_option_rs(
     relid: u32,
     name: *const c_char,
     val: *const c_char,
 ) {
-    // SAFETY: validates option and writes catalog entry via leaf ops.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let nstr = cstr_str(name);
@@ -373,8 +329,7 @@ pub unsafe extern "C" fn sift_tbl_set_option_rs(
                 ..Default::default()
             };
             opts_op(11, &mut oio)?;
-            let rel = oio.p0;
-            let has_check_set = oio.b1;
+            let (rel, has_check_set) = (oio.p0, oio.b1);
             let mut id: c_int = -1;
             let mut eff_name = name;
             let canon: *mut c_char = if has_check_set {
@@ -426,14 +381,8 @@ pub unsafe extern "C" fn sift_tbl_set_option_rs(
         });
     }
 }
-
-/// Direct Rust implementation for `sift_table_reset_option`.
-///
-/// # Safety
-/// `name` may be null or a valid C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: *const c_char) {
-    // SAFETY: validates option name, triggers paths_changed if needed, and deletes catalog row.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let is_paths = name.is_null() || cstr_str(name) == "paths";
@@ -478,18 +427,12 @@ pub unsafe extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: *const c_cha
         });
     }
 }
-
-/// Direct Rust implementation for `sift_table_get_option` / `sift_table_option_stored`.
-///
-/// # Safety
-/// `name` must be a valid C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_opt_stored_rs(
     relid: u32,
     name: *const c_char,
     effective: bool,
 ) -> *mut c_void {
-    // SAFETY: validates option name, checks privilege, reads stored or default value.
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let mut io = COptsOp {

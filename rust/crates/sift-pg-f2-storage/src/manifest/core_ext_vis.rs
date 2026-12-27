@@ -1,32 +1,23 @@
-//! Live C-ABI cutover replacing `src/core/f2/extent.c` and `src/core/f2/vis.c`.
-//!
-//! Format 2 indirect extent list chain read/write (`SIFT_PT_EXTLIST`) and
-//! Format 2 heap visibility map guard & granule row filtering.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{Ordering, fence};
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_pg_base::host_result;
-
-use sift_abi::HostRel;
-use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
-use sift_f2_manifest::io::{SIFT_EXTLIST_CAP, decode_extlist_page, format_extlist_page};
-use sift_f2_wire::page::BLCKSZ;
-use sift_host::SiftError;
-
+use super::{
+    INVALID_BLOCK_NUMBER, corrupt_err, sift_r3_alloc_size_valid, sift_r3_current_mcxt, try_alloc,
+};
 use crate::f2::manifest::CSiftExtent;
 use crate::host::{
     sift_rs_vis_blocks_allvisible, sift_rs_vis_filter_page, sift_rs_vis_range_allvisible,
     sift_rs_vis_stream_begin, sift_vis_stream_end,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{Ordering, fence};
+use sift_abi::HostRel;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
+use sift_f2_manifest::io::{SIFT_EXTLIST_CAP, decode_extlist_page, format_extlist_page};
+use sift_f2_wire::page::BLCKSZ;
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
-
-use super::{
-    INVALID_BLOCK_NUMBER, corrupt_err, sift_r3_alloc_size_valid, sift_r3_current_mcxt, try_alloc,
-};
-
+use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVisF2Guard {
@@ -42,7 +33,6 @@ pub struct CSiftVisF2Guard {
     pub moved: bool,
     pub remapped: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct DirtyBlocks {
@@ -50,21 +40,12 @@ struct DirtyBlocks {
     n: c_int,
     i: c_int,
 }
-
-use crate::manifest::fm::sift_r3_extlist_chain_read_try;
-use crate::manifest::fm::sift_r3_extlist_chain_write_try;
-use crate::manifest::fm::sift_r3_vis_dv_stream_len_try;
-use crate::manifest::fm::sift_r3_vis_f2_desc_try;
-use crate::manifest::fm::sift_r3_vis_f2_manifest_now_try;
-use crate::manifest::fm::sift_r3_vis_f2_part_try;
-use crate::manifest::fm::sift_r3_vis_part_unchanged_try;
-
+use crate::manifest::fm::{
+    sift_r3_extlist_chain_read_try, sift_r3_extlist_chain_write_try, sift_r3_vis_dv_stream_len_try,
+    sift_r3_vis_f2_desc_try, sift_r3_vis_f2_manifest_now_try, sift_r3_vis_f2_part_try,
+    sift_r3_vis_part_unchanged_try,
+};
 /* ---- extent.c ---- */
-
-/// Direct Rust page filler called by `sift_f2_chain_write` for `SIFT_PT_EXTLIST`.
-///
-/// # Safety
-/// `img` must point to a writable `BLCKSZ` buffer; `ext` valid for `from + cnt`.
 pub(crate) unsafe fn sift_rs_extlist_fill_page(
     img: *mut u8,
     part_gen: u64,
@@ -74,22 +55,17 @@ pub(crate) unsafe fn sift_rs_extlist_fill_page(
     cnt: c_int,
     next: u32,
 ) {
-    // SAFETY: caller provides a writable `BLCKSZ` buffer and `cnt` readable extents starting at `from`.
-    let buf = unsafe { &mut *img.cast::<[u8; BLCKSZ]>() };
-    let pairs: Vec<(u32, u32)> = if cnt > 0 && !ext.is_null() {
-        // SAFETY: `ext.add(from)` holds `cnt` readable `CSiftExtent`s.
-        let slice = unsafe { core::slice::from_raw_parts(ext.add(from as usize), cnt as usize) };
-        slice.iter().map(|e| (e.start, e.nblocks)).collect()
-    } else {
-        Vec::new()
-    };
-    let _ = format_extlist_page(buf, part_gen, part_id, &pairs, next);
+    unsafe {
+        let buf = &mut *img.cast::<[u8; BLCKSZ]>();
+        let pairs: Vec<(u32, u32)> = if cnt > 0 && !ext.is_null() {
+            let slice = core::slice::from_raw_parts(ext.add(from as usize), cnt as usize);
+            slice.iter().map(|e| (e.start, e.nblocks)).collect()
+        } else {
+            Vec::new()
+        };
+        let _ = format_extlist_page(buf, part_gen, part_id, &pairs, next);
+    }
 }
-
-/// Validates and copies one `SIFT_PT_EXTLIST` page during `sift_f2_chain_read`.
-///
-/// # Safety
-/// `page`, `out_ext`, `got`, `np`, `next_out` must be valid; `out_pages` valid or null.
 pub(crate) unsafe fn sift_rs_extlist_decode_page(
     blk: u32,
     page: *const u8,
@@ -101,31 +77,26 @@ pub(crate) unsafe fn sift_rs_extlist_decode_page(
     np: &mut c_int,
     next_out: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `page` is a readable `BLCKSZ` buffer and `got` is valid.
-    let (buf, cur_got) = unsafe { (&*page.cast::<[u8; BLCKSZ]>(), *got) };
-    let remaining = (n - cur_got).max(0) as usize;
-    let (next_blk, exts) = decode_extlist_page(blk, buf, part_gen, remaining)?;
-    // SAFETY: caller allocated `out_ext` for `n >= cur_got + exts.len()` and valid output pointers.
     unsafe {
-        let dst = core::slice::from_raw_parts_mut(out_ext.add(cur_got as usize), exts.len());
-        for (d, (start, nblocks)) in dst.iter_mut().zip(exts.iter().copied()) {
-            *d = CSiftExtent { start, nblocks };
+        let (buf, cur_got) = (&*page.cast::<[u8; BLCKSZ]>(), *got);
+        let remaining = (n - cur_got).max(0) as usize;
+        let (next_blk, exts) = decode_extlist_page(blk, buf, part_gen, remaining)?;
+        {
+            let dst = core::slice::from_raw_parts_mut(out_ext.add(cur_got as usize), exts.len());
+            for (d, (start, nblocks)) in dst.iter_mut().zip(exts.iter().copied()) {
+                *d = CSiftExtent { start, nblocks };
+            }
+            *got = cur_got + exts.len() as c_int;
+            let cur_np = *np;
+            if !out_pages.is_null() {
+                *out_pages.add(cur_np as usize) = blk;
+            }
+            *np = cur_np + 1;
+            *next_out = next_blk;
         }
-        *got = cur_got + exts.len() as c_int;
-        let cur_np = *np;
-        if !out_pages.is_null() {
-            *out_pages.add(cur_np as usize) = blk;
-        }
-        *np = cur_np + 1;
-        *next_out = next_blk;
+        Ok(())
     }
-    Ok(())
 }
-
-/// FFI entrypoint for `sift_extlist_write_guarded`.
-///
-/// # Safety
-/// `rel`, `ext`, `out_head` must be valid; `guard` valid or null.
 pub unsafe fn sift_rs_extlist_write_guarded(
     rel: *mut HostRel,
     part_gen: u64,
@@ -135,7 +106,6 @@ pub unsafe fn sift_rs_extlist_write_guarded(
     guard: *mut sift_abi::HostBuildGuard,
     out_head: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
             sift_r3_extlist_chain_write_try(
@@ -154,11 +124,6 @@ pub unsafe fn sift_rs_extlist_write_guarded(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_extlist_read`.
-///
-/// # Safety
-/// `rel` and `out_ext` must be valid; `pages`, `npages` valid or null.
 pub unsafe fn sift_rs_extlist_read(
     rel: *mut HostRel,
     head: u32,
@@ -169,7 +134,6 @@ pub unsafe fn sift_rs_extlist_read(
     npages: *mut c_int,
     out_ext: *mut *mut CSiftExtent,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let count = n.max(1) as usize;
         if n < 0 || !sift_r3_alloc_size_valid(count * size_of::<CSiftExtent>()) {
@@ -203,20 +167,13 @@ pub unsafe fn sift_rs_extlist_read(
         Ok(())
     }
 }
-
 /* ---- vis.c ---- */
-
-/// Direct C-ABI export replacing `sift_vis_f2_begin`.
-///
-/// # Safety
-/// `g` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_f2_begin(
     g: *mut CSiftVisF2Guard,
     index: *mut HostRel,
     manifest_ver: u64,
 ) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *g = CSiftVisF2Guard {
             index,
@@ -233,18 +190,13 @@ pub unsafe extern "C" fn sift_vis_f2_begin(
         };
     }
 }
-
-/// # Safety
-/// `g`, `e`, `d` must be valid.
 pub unsafe fn sift_rs_vis_f2_part(
     g: *mut CSiftVisF2Guard,
     e: *const c_void,
     d: *const c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let guard = &mut *g;
-
         host_result!(sift_r3_vis_f2_part_try(
             guard.index,
             e,
@@ -262,42 +214,34 @@ pub unsafe fn sift_rs_vis_f2_part(
         Ok(())
     }
 }
-
-/// # Safety
-/// `index` and `out_ver` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_vis_f2_manifest_now(
     index: *mut HostRel,
     out_ver: *mut u64,
 ) -> Result<(), SiftError> {
-    let ver = sift_pg_base::guard::host_out(0u64, |output, eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_vis_f2_manifest_now_try(index, output, eb) }
-    })?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out_ver = ver };
-    Ok(())
+    unsafe {
+        let ver = sift_pg_base::guard::host_out(0u64, |output, eb| {
+            sift_r3_vis_f2_manifest_now_try(index, output, eb)
+        })?;
+        *out_ver = ver;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `g` must be valid; `d` and `err` valid or null.
 pub unsafe fn sift_rs_vis_f2_desc(
     g: *mut CSiftVisF2Guard,
     d: *const c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let guard = unsafe { &mut *g };
-    if d.is_null() {
-        guard.part_gen = 0;
-        guard.moved = true;
-        return Ok(());
+    unsafe {
+        let guard = &mut *g;
+        if d.is_null() {
+            guard.part_gen = 0;
+            guard.moved = true;
+            return Ok(());
+        }
+        host_result!(sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d, g))?;
+        Ok(())
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { host_result!(sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d, g)) }?;
-    Ok(())
 }
-
 fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if g.moved {
             return Ok(false);
@@ -329,39 +273,32 @@ fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
         Ok(!g.moved)
     }
 }
-
-/// # Safety
-/// `g` and `out_cur` must be valid.
 pub unsafe fn sift_rs_vis_f2_current(
     g: *mut CSiftVisF2Guard,
     out_cur: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let cur = unsafe { vis_f2_current_inner(&mut *g)? };
     *out_cur = cur;
     Ok(())
 }
-
 unsafe extern "C" fn dirty_next(arg: *mut c_void) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let d = unsafe { &mut *arg.cast::<DirtyBlocks>() };
-    if d.i < d.n {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let blk = unsafe { *d.blks.add(d.i as usize) };
-        d.i += 1;
-        blk
-    } else {
-        INVALID_BLOCK_NUMBER
+    unsafe {
+        let d = &mut *arg.cast::<DirtyBlocks>();
+        if d.i < d.n {
+            let blk = *d.blks.add(d.i as usize);
+            d.i += 1;
+            blk
+        } else {
+            INVALID_BLOCK_NUMBER
+        }
     }
 }
-
 unsafe fn filter_run(
     v: *mut c_void,
     tids: *const u64,
     cand: &[(u32, u16)],
     sel: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
         let blk = cand[0].0;
@@ -387,9 +324,6 @@ unsafe fn filter_run(
         Ok(())
     }
 }
-
-/// # Safety
-/// `v`, `g`, `tids`, `sel`, `out_left` must be valid.
 pub unsafe fn sift_rs_vis_f2_granule_filter(
     v: *mut c_void,
     g: *mut CSiftVisF2Guard,
@@ -400,7 +334,6 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
     sel: *mut u64,
     out_left: &mut u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vis_ptr = v.cast::<CSiftVis>();
         let guard = &mut *g;
@@ -434,7 +367,6 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             cand.sort_unstable();
             let blks: Vec<u32> = cand.iter().map(|c| c.0).collect();
             let mut bits = vec![0u64; cand.len().div_ceil(64) + 1];
-
             host_result!(sift_rs_vis_blocks_allvisible(
                 vis_ptr,
                 blks.as_ptr(),

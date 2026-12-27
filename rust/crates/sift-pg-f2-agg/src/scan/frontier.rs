@@ -1,41 +1,30 @@
-//! C-ABI FFI cutover for:
-//! - `src/col/f2/scan/survey.c`
-//! - `src/col/f2/scan/stride.c`
-//! - `src/col/f2/scan/frontier.c`
-
+use crate::common::host_free_ptr;
+use crate::consts::{
+    OFF_GRANS_PRUNED_ZONE, OFF_PP_EXC, OFF_PP_NEXC, OFF_PP_NPATCH, OFF_PP_PATCH, OFF_S_GRANS,
+    OFF_S_NPRED, OFF_S_PREDS, OFF_S_ROUTER,
+};
+use crate::consts::{OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_SINK_LEAVES};
+use crate::leaf::pg::{
+    CSiftPlanPartList, OFF_PLAN_MVER, OFF_PLAN_PARTITIONS, OFF_PLAN_PARTLISTS, OFF_PLAN_TAILS,
+    rd_off, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_partition_step,
+    sift_f2as_pg_frontier_unit_call, sift_f2as_pg_frontier_walk_begin, sift_f2as_pg_part_key_marks,
+    sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open,
+    sift_f2as_pg_pin_unhold, sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey,
+    sift_f2as_pg_stat_add, sift_f2as_pg_stride_read_tstride, sift_f2as_pg_stride_sub_count,
+    sift_f2as_pg_stride_sub_overlaps, sift_f2as_pg_stride_sub_time, wr_off,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
+use sift_abi::format::{SIFT_KEY_DESC, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 use sift_f2_agg::scan::{FrontierBound, FrontierPart, sort_frontier_parts};
-
-use crate::common::host_free_ptr;
-use crate::leaf::pg::CSiftPlanPartList;
-use crate::leaf::pg::OFF_PLAN_MVER;
-use crate::leaf::pg::OFF_PLAN_PARTITIONS;
-use crate::leaf::pg::OFF_PLAN_PARTLISTS;
-use crate::leaf::pg::OFF_PLAN_TAILS;
-use crate::leaf::pg::rd_off;
-use crate::leaf::pg::sift_f2as_pg_f2_rel;
-use crate::leaf::pg::sift_f2as_pg_frontier_partition_step;
-use crate::leaf::pg::sift_f2as_pg_frontier_unit_call;
-use crate::leaf::pg::sift_f2as_pg_frontier_walk_begin;
-use crate::leaf::pg::sift_f2as_pg_part_key_marks;
-use crate::leaf::pg::sift_f2as_pg_pending_head;
-use crate::leaf::pg::sift_f2as_pg_pin_aux;
-use crate::leaf::pg::sift_f2as_pg_pin_exc;
-use crate::leaf::pg::sift_f2as_pg_pin_open;
-use crate::leaf::pg::sift_f2as_pg_pin_unhold;
-use crate::leaf::pg::sift_f2as_pg_point_dir_cands;
-use crate::leaf::pg::sift_f2as_pg_scan_survey;
-use crate::leaf::pg::sift_f2as_pg_stat_add;
-use crate::leaf::pg::sift_f2as_pg_stride_read_tstride;
-use crate::leaf::pg::sift_f2as_pg_stride_sub_count;
-use crate::leaf::pg::sift_f2as_pg_stride_sub_overlaps;
-use crate::leaf::pg::sift_f2as_pg_stride_sub_time;
-use crate::leaf::pg::wr_off;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
+use sift_pg_base::abi::consts_shared::SIFT_KEY_PLAN_RANGES;
 use sift_pg_core::sys::root::range::{SiftBound, SiftComp, sift_bound_comp, sift_bound_unpack};
+use sift_pg_f2_storage::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_TSTRIDE_ROWS};
 use sift_pg_f2_storage::storage::abi::base::CVariantExcSummary;
+use sift_pg_f2_storage::storage::abi::consts::{
+    SEC_GRANULE_TSTRIDE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1,
+};
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -45,21 +34,6 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 use sift_pg_f2_storage::storage::part::prune::sift_f2_time_window_leaf;
 use sift_pg_table::col::api::SiftColSchema;
-
-use sift_abi::format::{SIFT_KEY_DESC, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
-use sift_pg_f2_storage::storage::abi::consts::{
-    SEC_GRANULE_TSTRIDE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1,
-};
-
-use sift_pg_base::abi::consts_shared::SIFT_KEY_PLAN_RANGES;
-use sift_pg_f2_storage::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_TSTRIDE_ROWS};
-
-use crate::consts::{
-    OFF_GRANS_PRUNED_ZONE, OFF_PP_EXC, OFF_PP_NEXC, OFF_PP_NPATCH, OFF_PP_PATCH, OFF_S_GRANS,
-    OFF_S_NPRED, OFF_S_PREDS, OFF_S_ROUTER,
-};
-use crate::consts::{OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_SINK_LEAVES};
-
 pub(crate) unsafe fn frontier_bound(s: *mut c_void) -> (*const CSiftF2Bound, c_int) {
     unsafe {
         let bound = rd_off(s, OFF_S_BOUND);
@@ -74,7 +48,6 @@ pub(crate) unsafe fn frontier_bound(s: *mut c_void) -> (*const CSiftF2Bound, c_i
     }
 }
 const OFF_S_KEYPLAN: usize = 2576;
-
 const OFF_PP_STRIDE_LEAF: usize = 60;
 const OFF_PP_STRIDE_LO: usize = 64;
 const OFF_PP_STRIDE_HI: usize = 72;
@@ -93,10 +66,7 @@ const OFF_KM_KEY_BYTES: usize = 13;
 const OFF_KM_HAS_SUB: usize = 16;
 const OFF_KM_SUB_TIME_COL: usize = 20;
 const OFF_DM_COL: usize = 24;
-
 pub use sift_pg_table::types::CSiftF2F2Bound as CSiftF2Bound;
-
-/// Extracted view for `sift_f2_walk_units_frontier`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CFrontierWalkView {
@@ -112,8 +82,6 @@ struct CFrontierWalkView {
     tails: *const c_void,
     plan_hydrated: *const c_void,
 }
-
-/// Extracted view for one partition's parts in `sift_f2_walk_units_frontier`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CFrontierPartInfo {
@@ -123,8 +91,6 @@ struct CFrontierPartInfo {
     wanted: bool,
     in_time: bool,
 }
-
-/// Extracted view for `sift_f2_scan_stride_mask`.
 #[derive(Copy, Clone, Debug)]
 struct CStrideMaskView {
     sub_km: *const c_void,
@@ -144,15 +110,12 @@ struct CStrideMaskView {
     patch: *const c_void,
     npatch: c_int,
 }
-
 use crate::common::{err_failed, err_status, finish_out};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::prune::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_ZONE_PROMO};
 use sift_pg_base::c::sift_host_check_interrupts;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-
 use sift_pg_f2_storage::storage::store::op_dispatch::f64_order_i64;
-
 #[inline]
 pub(crate) fn zone_ordered_range(z: &SiftZone, nulls_first: bool) -> Option<(i64, i64)> {
     if (nulls_first && z.nnull > 0) || (z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_PROMO)) != 0 {
@@ -169,72 +132,65 @@ pub(crate) fn zone_ordered_range(z: &SiftZone, nulls_first: bool) -> Option<(i64
     }
     Some((z.min_bits as i64, z.max_bits as i64))
 }
-
 #[inline]
 const fn time_meets(tmin: i64, tmax: i64, lo: i64, hi: i64) -> bool {
     tmin <= tmax && lo <= tmax && hi >= tmin
 }
-
 #[inline]
 fn clear_active(words: &mut [u64]) -> u64 {
     let any = words.iter().any(|&word| word != 0);
     words.fill(0);
     u64::from(any)
 }
-
 #[inline]
 fn bound_lead_int(packed: *const u8, flags: u32) -> Option<i64> {
-    let mut b: SiftBound = unsafe { core::mem::zeroed() };
-    let mut stored = 0i64;
-    if !unsafe { sift_bound_unpack(packed, &mut b) } {
-        return None;
+    unsafe {
+        let mut b: SiftBound = core::mem::zeroed();
+        let mut stored = 0i64;
+        if !(sift_bound_unpack(packed, &mut b)) {
+            return None;
+        }
+        if sift_bound_comp(&b, 0, &mut stored) != SiftComp::Value {
+            return None;
+        }
+        Some(if (flags & SIFT_KEY_DESC) != 0 {
+            !stored
+        } else {
+            stored
+        })
     }
-    if unsafe { sift_bound_comp(&b, 0, &mut stored) } != SiftComp::Value {
-        return None;
-    }
-    Some(if (flags & SIFT_KEY_DESC) != 0 {
-        !stored
-    } else {
-        stored
-    })
 }
-
 #[inline]
 pub(crate) unsafe fn frontier_note_pruned(s: *mut c_void, n: u32) {
-    unsafe { sift_f2as_pg_stat_add(0, u64::from(n)) };
-    let grans = unsafe { rd_off::<*mut u8>(s, OFF_S_GRANS) };
-    if !grans.is_null() {
-        unsafe { *grans.add(OFF_GRANS_PRUNED_ZONE).cast::<u64>() += u64::from(n) };
+    unsafe {
+        sift_f2as_pg_stat_add(0, u64::from(n));
+        let grans = rd_off::<*mut u8>(s, OFF_S_GRANS);
+        if !grans.is_null() {
+            *grans.add(OFF_GRANS_PRUNED_ZONE).cast::<u64>() += u64::from(n);
+        }
     }
 }
-
 #[inline]
 unsafe fn frontier_part_ngranules(plan: *const c_void, pi: c_int, pj: c_int) -> u32 {
-    let lists = unsafe { rd_off::<*const CSiftPlanPartList>(plan, OFF_PLAN_PARTLISTS) };
-    unsafe { (*(*lists.add(pi as usize)).parts.add(pj as usize)).ngranules }
+    unsafe {
+        let lists = { rd_off::<*const CSiftPlanPartList>(plan, OFF_PLAN_PARTLISTS) };
+        (*(*lists.add(pi as usize)).parts.add(pj as usize)).ngranules
+    }
 }
-
-/// Rust worker behind `sift_f2_scan_survey` (`survey.c`).
-///
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_survey(
     scan: *mut sift_abi::HostF2Scan,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: u64 = if scan.is_null() {
-        0
-    } else {
-        unsafe { sift_f2as_pg_scan_survey(scan, err) }
-    };
-    unsafe { finish_out(out, err, _res) }
+    unsafe {
+        let _res: u64 = if scan.is_null() {
+            0
+        } else {
+            sift_f2as_pg_scan_survey(scan, err)
+        };
+        finish_out(out, err, _res)
+    }
 }
-
-/// Rust worker behind `sift_f2_scan_stride_begin` (`stride.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,
@@ -242,88 +198,82 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
     pp: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| {
-        unsafe {
+    unsafe {
+        (|| {
             wr_off(pp, OFF_PP_STRIDE_ZONES, ptr::null::<SiftZone>());
             wr_off(pp, OFF_PP_DAYMASK, ptr::null::<c_void>());
             wr_off(pp, OFF_PP_DM_USE, false);
             wr_off(pp, OFF_PP_SUB_KM, ptr::null::<c_void>());
             wr_off(pp, OFF_PP_SUB_PLAN, ptr::null::<c_void>());
             wr_off(pp, OFF_PP_SUB_TIME_USE, false);
-        }
-        let npreds = unsafe { rd_off::<c_int>(s, OFF_S_NPRED) };
-        if npreds <= 0 {
-            return;
-        }
-        let preds = unsafe { rd_off::<*const c_void>(s, OFF_S_PREDS) };
-        let f = unsafe { sift_f2as_pg_f2_rel(rel, err) };
-        if err_failed(err) || f.is_null() {
-            return;
-        }
-        let pin_p = pin.cast::<CSiftF2PartPin>();
-        let dm = unsafe { sift_f2as_pg_pin_aux(rel, pin_p, 4, 0, err) };
-        return_on_error!(err);
-        let query_tw = |col: c_int| -> (bool, i64, i64) {
-            let (mut use_w, mut lo, mut hi) = (false, 0i64, 0i64);
-            let ok = unsafe {
-                sift_f2_time_window_leaf(col, preds.cast(), npreds, &mut use_w, &mut lo, &mut hi)
+            let npreds = rd_off::<c_int>(s, OFF_S_NPRED);
+            if npreds <= 0 {
+                return;
+            }
+            let preds = { rd_off::<*const c_void>(s, OFF_S_PREDS) };
+            let f = sift_f2as_pg_f2_rel(rel, err);
+            if err_failed(err) || f.is_null() {
+                return;
+            }
+            let pin_p = pin.cast::<CSiftF2PartPin>();
+            let dm = sift_f2as_pg_pin_aux(rel, pin_p, 4, 0, err);
+            return_on_error!(err);
+            let query_tw = |col: c_int| -> (bool, i64, i64) {
+                let (mut use_w, mut lo, mut hi) = (false, 0i64, 0i64);
+                let ok = sift_f2_time_window_leaf(
+                    col,
+                    preds.cast(),
+                    npreds,
+                    &mut use_w,
+                    &mut lo,
+                    &mut hi,
+                );
+                (ok && use_w, lo, hi)
             };
-            (ok && use_w, lo, hi)
-        };
-        unsafe { wr_off(pp, OFF_PP_DAYMASK, dm) };
-        if !dm.is_null() {
-            let dm_col = c_int::from(unsafe { rd_off::<u16>(dm, OFF_DM_COL) });
-            let (dm_use, dm_lo, dm_hi) = query_tw(dm_col);
-            unsafe {
+            wr_off(pp, OFF_PP_DAYMASK, dm);
+            if !dm.is_null() {
+                let dm_col = c_int::from(rd_off::<u16>(dm, OFF_DM_COL));
+                let (dm_use, dm_lo, dm_hi) = query_tw(dm_col);
                 wr_off(pp, OFF_PP_DM_USE, dm_use);
                 wr_off(pp, OFF_PP_DM_LO, dm_lo);
                 wr_off(pp, OFF_PP_DM_HI, dm_hi);
             }
-        }
-        let part = unsafe { (*pin_p).part };
-        let km = unsafe { sift_f2as_pg_part_key_marks(rel, part, f, err) };
-        return_on_error!(err);
-        if !km.is_null() && unsafe { rd_off::<bool>(km, OFF_KM_HAS_SUB) } {
-            unsafe { wr_off(pp, OFF_PP_SUB_KM, km) };
-            let kp_ptr = unsafe { s.cast::<u8>().add(OFF_S_KEYPLAN) };
-            if unsafe { rd_off::<u32>(kp_ptr, 0) } == SIFT_KEY_PLAN_RANGES as u32 {
-                unsafe { wr_off(pp, OFF_PP_SUB_PLAN, kp_ptr.cast::<c_void>()) };
-            }
-            let stc = unsafe { rd_off::<u16>(km, OFF_KM_SUB_TIME_COL) };
-            if stc > 0 {
-                let (su, slo, shi) = query_tw(c_int::from(stc) - 1);
-                unsafe {
+            let part = (*pin_p).part;
+            let km = sift_f2as_pg_part_key_marks(rel, part, f, err);
+            return_on_error!(err);
+            if !km.is_null() && rd_off::<bool>(km, OFF_KM_HAS_SUB) {
+                wr_off(pp, OFF_PP_SUB_KM, km);
+                let kp_ptr = s.cast::<u8>().add(OFF_S_KEYPLAN);
+                if rd_off::<u32>(kp_ptr, 0) == SIFT_KEY_PLAN_RANGES as u32 {
+                    wr_off(pp, OFF_PP_SUB_PLAN, kp_ptr.cast::<c_void>());
+                }
+                let stc = rd_off::<u16>(km, OFF_KM_SUB_TIME_COL);
+                if stc > 0 {
+                    let (su, slo, shi) = query_tw(c_int::from(stc) - 1);
                     wr_off(pp, OFF_PP_SUB_TIME_USE, su);
                     wr_off(pp, OFF_PP_SUB_TIME_LO, slo);
                     wr_off(pp, OFF_PP_SUB_TIME_HI, shi);
                 }
             }
-        }
-        if !unsafe { sift_part_section(part, SEC_GRANULE_TSTRIDE) }.is_null() {
-            let sl = c_int::from(unsafe { (*f).spec.time_col }) - 1;
-            unsafe { wr_off(pp, OFF_PP_STRIDE_LEAF, sl) };
-            if sl >= 0 {
-                let (use_s, slo, shi) = query_tw(sl);
-                unsafe {
+            if !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null() {
+                let sl = c_int::from((*f).spec.time_col) - 1;
+                wr_off(pp, OFF_PP_STRIDE_LEAF, sl);
+                if sl >= 0 {
+                    let (use_s, slo, shi) = query_tw(sl);
                     wr_off(pp, OFF_PP_STRIDE_LO, slo);
                     wr_off(pp, OFF_PP_STRIDE_HI, shi);
-                }
-                if use_s {
-                    let sz = unsafe { sift_f2as_pg_pin_aux(rel, pin_p, 3, sl as u32, err) };
-                    if !err_failed(err) {
-                        unsafe { wr_off(pp, OFF_PP_STRIDE_ZONES, sz) };
+                    if use_s {
+                        let sz = sift_f2as_pg_pin_aux(rel, pin_p, 3, sl as u32, err);
+                        if !err_failed(err) {
+                            wr_off(pp, OFF_PP_STRIDE_ZONES, sz);
+                        }
                     }
                 }
             }
-        }
-    })();
-    err_status(err)
+        })();
+        err_status(err)
+    }
 }
-
-/// Rust worker behind `sift_f2_scan_stride_mask` (`stride.c`).
-///
-/// # Safety
-/// Pointers must be valid; `active` covers `nrows` bits.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
     rel: *mut HostRel,
     part: *const c_void,
@@ -333,7 +283,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
     active: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         'body: {
             let active =
@@ -391,12 +340,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
                 patch,
                 npatch,
             };
-
             if !mv.sub_km.is_null() && (!mv.sub_plan.is_null() || mv.sub_time_use) {
                 let key_ok = mv.key_ok_init;
                 let time_ok = mv.sub_time_use && mv.sub_time_col > 0 && {
                     let tc = i32::from(mv.sub_time_col) - 1;
-
                     !sift_f2_exc_has(mv.patch.cast(), mv.npatch, g, tc)
                         && !sift_f2_exc_has(mv.exc.cast(), mv.nexc, g, tc)
                 };
@@ -407,8 +354,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
                         .chunks_mut(SIFT_KEY_SUBGRAN_ROWS as usize / 64)
                         .enumerate()
                     {
-                        let i = i as u32;
-                        let mut keep = true;
+                        let (i, mut keep) = (i as u32, true);
                         if key_ok {
                             keep = sift_f2as_pg_stride_sub_overlaps(
                                 mv.sub_plan,
@@ -419,8 +365,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
                             );
                         }
                         if keep && time_ok {
-                            let mut tmin = 0i64;
-                            let mut tmax = 0i64;
+                            let (mut tmin, mut tmax) = (0i64, 0i64);
                             let has_t =
                                 sift_f2as_pg_stride_sub_time(mv.sub_km, g, i, &mut tmin, &mut tmax);
                             let meets = time_meets(tmin, tmax, mv.sub_time_lo, mv.sub_time_hi);
@@ -434,7 +379,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
                     }
                 }
             }
-
             let stride_exc = sift_f2_exc_has(mv.exc.cast(), mv.nexc, g, mv.stride_leaf);
             if mv.stride_zones.is_null() || stride_exc {
                 break 'body;
@@ -461,11 +405,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
         err_status(err)
     }
 }
-
-/// Rust worker behind `sift_f2_scan_point` (`stride.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_point(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,
@@ -476,7 +415,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_point(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: *mut c_void = (|| -> *mut c_void {
             let npreds = rd_off::<c_int>(s, OFF_S_NPRED);
@@ -509,7 +447,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_point(
         finish_out(out, err, _res)
     }
 }
-
 fn part_desc_bound(
     lead_key: bool,
     sort_flag0: u32,
@@ -517,7 +454,6 @@ fn part_desc_bound(
     info: &CFrontierPartInfo,
     b: FrontierBound,
 ) -> Option<i64> {
-    // SAFETY: `info.desc` is valid.
     let d = unsafe { &*info.desc };
     if lead_key && !info.has_col_delta {
         if let (Some(lo), Some(hi)) = (
@@ -554,11 +490,6 @@ fn part_desc_bound(
     }
     None
 }
-
-/// Rust worker behind `sift_f2_walk_units_frontier` (`frontier.c`).
-///
-/// # Safety
-/// Pointers must be valid for the call duration.
 pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
     rel: *mut HostRel,
     s: *mut c_void,
@@ -570,7 +501,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         'body: {
             let mut wv = CFrontierWalkView {
@@ -600,7 +530,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
             }
             let read_bound = || (*wv.bound).to_frontier();
             let mut cands: Vec<FrontierPart> = Vec::with_capacity(total_parts.max(0) as usize);
-
             for pi in wv.first..wv.npartitions {
                 sift_host_check_interrupts(err);
                 if err_failed(err) {
@@ -669,7 +598,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
                     host_free_ptr(pinfo);
                 }
             }
-
             if cands.len() > 1 {
                 for cand in &mut cands {
                     if !cand.known {
@@ -749,7 +677,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
                 }
                 sort_frontier_parts(&mut cands);
             }
-
             for k in 0..cands.len() {
                 sift_host_check_interrupts(err);
                 if err_failed(err) {
@@ -786,12 +713,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
                 if err_failed(err) {
                     break 'body;
                 }
-
                 sift_f2as_pg_frontier_unit_call(fn_cb, s, rel, e, d, px, tv, mver, arg, err);
                 if !px.is_null() {
                     sift_pdel_idx_release(px.cast(), wv.staged_px.cast());
                 }
-
                 if err_failed(err) {
                     break 'body;
                 }

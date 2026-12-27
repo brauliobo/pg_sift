@@ -3,7 +3,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
-
 #[cfg(feature = "host-pg")]
 mod agg_plan;
 #[cfg(feature = "host-pg")]
@@ -55,7 +54,6 @@ pub use sys_csys::*;
 mod sys_root;
 #[cfg(feature = "host-pg")]
 pub use sys_root::*;
-
 #[cfg(feature = "host-pg")]
 mod f2_source;
 #[cfg(feature = "host-pg")]

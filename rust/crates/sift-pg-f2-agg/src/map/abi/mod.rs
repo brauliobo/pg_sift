@@ -1,50 +1,21 @@
-//! Shared verified C-ABI mirrors for `src/col/f2/agg/map_preagg*.c` (`map_preagg_int.h`).
-//!
-//! All struct sizes and key field offsets are checked at compile time and by `scripts/check/rust-abi.py`.
-
 pub mod ext;
-pub use ext::*;
-
-use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
-
-use sift_f2_agg::map_preagg::contract_emit::PlanCubeInfo;
-
+pub use crate::consts::{SIFT_AGG_XELEM_COLS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_VQUAL_MAX_SPANS};
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::live::CLiveGran;
+use core::ffi::c_void;
+use core::mem::{offset_of, size_of};
+pub use ext::*;
+use sift_f2_agg::map_preagg::contract_emit::PlanCubeInfo;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::CSiftAggBudget;
-
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-
-pub use crate::consts::{SIFT_AGG_XELEM_COLS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_VQUAL_MAX_SPANS};
 pub use sift_pg_base::abi::consts::SIFT_STAR_MAX_PAY;
-pub use sift_pg_f2_scope::shared::MAP_REQ_CAP;
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
+pub use sift_pg_f2_scope::shared::{
+    CMapAttrKey, CMapBind, CMapDimBind, CMapDimCtx, CMapElemBind, CMapJExpr, CMapPreaggVqual,
+    CMapPredBind, CMapReqBind, CMapReqLeaf, CMapStoredPartCache, MAP_REQ_CAP,
+};
 pub use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
-
-pub use sift_pg_f2_scope::shared::CMapReqLeaf;
-
-pub use sift_pg_f2_scope::shared::CMapReqBind;
-
-pub use sift_pg_f2_scope::shared::CMapAttrKey;
-
-pub use sift_pg_f2_scope::shared::CMapDimBind;
-
-pub use sift_pg_f2_scope::shared::CMapPreaggVqual;
-
-pub use sift_pg_f2_scope::shared::CMapElemBind;
-
-pub use sift_pg_f2_scope::shared::CMapPredBind;
-
-pub use sift_pg_f2_scope::shared::CMapBind;
-
-pub use sift_pg_f2_scope::shared::CMapStoredPartCache;
-
-pub use sift_pg_f2_scope::shared::CMapJExpr;
-
-pub use sift_pg_f2_scope::shared::CMapDimCtx;
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapCellPlan {
@@ -56,17 +27,7 @@ pub struct CMapCellPlan {
     pub ncells: u32,
     pub reserved: u64,
 }
-
-pub use sift_pg_f2_scope::shared::CMapUnEmit;
-
-pub use sift_pg_f2_scope::shared::CMapAggPipe;
-
-pub use sift_pg_f2_scope::shared::CMapPullSpec;
-
-pub use sift_pg_f2_scope::shared::CMapUnRun;
-
-pub use sift_pg_f2_scope::shared::CMapPreagg;
-
+pub use sift_pg_f2_scope::shared::{CMapAggPipe, CMapPreagg, CMapPullSpec, CMapUnEmit, CMapUnRun};
 /// C-ABI mirror of `MapCombineSpan` (`src/col/f2/agg/scan_int.h`, size 3320).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -89,7 +50,6 @@ pub struct CMapCombineSpan {
     pub _pad0: [u8; 3],
     pub const_month: i64,
 }
-
 const _: () = {
     assert!(size_of::<CMapReqLeaf>() == 8);
     assert!(size_of::<CMapReqBind>() == 12);
@@ -210,7 +170,6 @@ const _: () = {
     assert!(offset_of!(CMapCombineSpan, match_rows) == 3288);
     assert!(offset_of!(CMapCombineSpan, const_month) == 3312);
 };
-
 #[inline]
 pub(crate) fn cube_info(cd: &CSiftPreaggCubeDesc) -> PlanCubeInfo<'_> {
     PlanCubeInfo {
@@ -226,12 +185,6 @@ pub(crate) fn cube_info(cd: &CSiftPreaggCubeDesc) -> PlanCubeInfo<'_> {
         dist_leaf: &cd.dist_leaf,
     }
 }
-
-/// Builds a `CSiftStrView` referencing `p[..len]` (inline when `len <= 12`).
-///
-/// # Safety
-/// When `len > 0` and `!p.is_null()`, `p` must point to at least `len` readable bytes
-/// that outlive the returned view if `len > 12`.
 #[inline]
 pub(crate) unsafe fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
     if p.is_null() {
@@ -239,17 +192,11 @@ pub(crate) unsafe fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
     }
     sift_pg_f2_scope::shared::make_str_view(p, len)
 }
-
-/// Pure Rust equivalent of `sift_agg_budget_try_reserve` (`src/agg/ffi.h`).
-///
-/// # Safety
-/// `b` is null or points to a valid mutable `CSiftAggBudget`.
 #[inline]
 pub(crate) unsafe fn budget_try_reserve(b: *mut c_void, comp: usize, bytes: u64) -> bool {
     if b.is_null() || bytes == 0 {
         return true;
     }
-    // SAFETY: `b` checked non-null; caller guarantees valid `CSiftAggBudget`.
     let br = unsafe { &mut *b.cast::<CSiftAggBudget>() };
     if br.total != u64::MAX && (bytes > br.total || br.reserved > br.total - bytes) {
         return false;
@@ -264,24 +211,16 @@ pub(crate) unsafe fn budget_try_reserve(b: *mut c_void, comp: usize, bytes: u64)
     }
     true
 }
-
-/// Pure Rust equivalent of `sift_agg_budget_release` (`src/agg/ffi.h`).
-///
-/// # Safety
-/// `b` is null or points to a valid mutable `CSiftAggBudget`.
 #[inline]
 pub(crate) unsafe fn budget_release(b: *mut c_void, comp: usize, bytes: u64) {
     if b.is_null() || bytes == 0 {
         return;
     }
-    // SAFETY: `b` checked non-null; caller guarantees valid `CSiftAggBudget`.
     let br = unsafe { &mut *b.cast::<CSiftAggBudget>() };
     let drop = bytes.min(br.comp_cur[comp]);
     br.comp_cur[comp] -= drop;
     br.reserved = br.reserved.saturating_sub(drop);
 }
-
-/// Pure Rust equivalent of `sift_agg_preagg_zone_const`.
 #[inline]
 pub(crate) const fn zone_const(z: &SiftZone, nrows: u32) -> Option<i64> {
     if z.nnull == nrows {

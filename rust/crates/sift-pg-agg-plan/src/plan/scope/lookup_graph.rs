@@ -1,8 +1,3 @@
-//! Rust helpers for deferred unique lookup joins, backed by
-//! `#![forbid(unsafe_code)]` `sift_scope_plan::lookup_core` and `scope_lookup_map_rt`.
-
-use core::ffi::{c_int, c_void};
-
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{CScopeLookupGroup, CScopePlan, pg_regrow_array};
 use crate::plan::scope::dim_map::layout_dims_vec;
@@ -15,13 +10,11 @@ use crate::plan::scope::pg_leaf::{
     cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, p2u, u2p,
 };
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
-use sift_scope_plan::lookup::LookupKeyCompileIn;
-use sift_scope_plan::lookup::LookupKeyCompileOut;
-use sift_scope_plan::lookup::compile_lookup_keys;
-use sift_scope_plan::lookup::finalize_lookups;
-use sift_scope_plan::lookup::lookup_group_rows_clamp;
-use sift_scope_plan::lookup::lookup_total_cost;
-
+use core::ffi::{c_int, c_void};
+use sift_scope_plan::lookup::{
+    LookupKeyCompileIn, LookupKeyCompileOut, compile_lookup_keys, finalize_lookups,
+    lookup_group_rows_clamp, lookup_total_cost,
+};
 pub unsafe fn sift_agg_scope_lookup_out_col(p: *const CScopePlan, n: *const c_void) -> c_int {
     let mut col = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -40,7 +33,6 @@ pub unsafe fn sift_agg_scope_lookup_out_col(p: *const CScopePlan, n: *const c_vo
     })();
     col
 }
-
 pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -97,7 +89,6 @@ pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
     })();
     ok
 }
-
 pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -149,7 +140,6 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
     })();
     ok
 }
-
 pub unsafe fn sift_agg_scope_lookup_cost(p: *const CScopePlan, out_rows: f64) -> f64 {
     let mut total = 0.0;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -176,7 +166,6 @@ pub unsafe fn sift_agg_scope_lookup_cost(p: *const CScopePlan, out_rows: f64) ->
     })();
     total
 }
-
 pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
     p: *mut CScopePlan,
     out: *mut c_void,
@@ -192,7 +181,6 @@ pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
         )
     }
 }
-
 pub unsafe fn sift_agg_scope_lookup_group_rows(
     p: *const CScopePlan,
     expr: *mut c_void,
@@ -217,7 +205,6 @@ pub unsafe fn sift_agg_scope_lookup_group_rows(
     })();
     found
 }
-
 pub unsafe fn sift_rs_scope_lookup_register_out(
     p: *mut CScopePlan,
     k: c_int,
@@ -274,7 +261,6 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
     })();
     slot
 }
-
 pub unsafe fn sift_agg_scope_lookup_paths(p: *mut CScopePlan) -> *mut c_void {
     let mut paths = 0u64;
     let _: Result<(), sift_host::SiftError> = (|| {

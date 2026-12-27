@@ -1,20 +1,3 @@
-//! Parallel radix coordinator, local staging/spill, spill reader, and shm_mq sink/drain
-//! (replaces Part 1 of `src/host_pg/agg_exec_par_radix.c`).
-
-use core::ffi::{CStr, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
-
-use sift_host::SiftError;
-
-use crate::host::sift_morsel_size;
-use crate::host::{
-    sift_rs_par_budget_chunks, sift_rs_par_coord_size, sift_rs_par_coord_size_custom,
-    sift_rs_par_mq_size_for, sift_rs_par_stage_cap,
-};
-use sift_pg_core::sys::runtime::shm_morsel::sift_morsel_claim;
-
 use crate::abi::par::{
     CSiftMorsel, CSiftMorselQueue, CSiftParCoord, CSiftRadixChunk, SIFT_MAX_RADIX_PARTS,
     SIFT_MIN_RADIX_PARTS, SIFT_PAR_SHM_ALIGN, SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_MAX_WORKERS,
@@ -26,50 +9,50 @@ use crate::abi::pg_leaves::{
     shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, sift_radix_parts, u64_p,
 };
 use crate::host::sift_morsel_init;
+use crate::host::sift_morsel_size;
+use crate::host::{
+    sift_rs_par_budget_chunks, sift_rs_par_coord_size, sift_rs_par_coord_size_custom,
+    sift_rs_par_mq_size_for, sift_rs_par_stage_cap,
+};
 use crate::pg::externs::{
     BarrierAttach, BarrierDetach, BarrierInit, WaitEventExtensionNew, get_hash_memory_limit,
 };
-
+use core::ffi::{CStr, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
+use sift_host::SiftError;
+use sift_pg_core::sys::runtime::shm_morsel::sift_morsel_claim;
 static RADIX_BARRIER_EV: AtomicU32 = AtomicU32::new(0);
 pub static RADIX_DRAIN_EV: AtomicU32 = AtomicU32::new(0);
-
 #[inline]
 const fn typealign(align: usize, v: usize) -> usize {
     (v + (align - 1)) & !(align - 1)
 }
-
 #[inline]
 pub unsafe fn chunk_at(c: *mut CSiftParCoord, idx: u32) -> *mut CSiftRadixChunk {
-    // SAFETY: `chunk_pool_off` and `idx` point into the shared chunk pool.
     unsafe {
         c.byte_add((*c).chunk_pool_off + (idx as usize) * SIFT_RADIX_CHUNK_SIZE)
             .cast()
     }
 }
-
 #[inline]
 unsafe fn morsel_of(c: *mut CSiftParCoord) -> *mut CSiftMorselQueue {
-    // SAFETY: `morsel_off` points to the embedded `SiftMorselQueue`.
     unsafe { c.byte_add((*c).morsel_off).cast() }
 }
-
 #[inline]
 pub unsafe fn queue_at(c: *mut CSiftParCoord, w: i32) -> *mut c_void {
-    // SAFETY: `mq_off` and `mq_size` point to worker `w`'s `shm_mq`.
     unsafe { c.byte_add((*c).mq_off + (w as usize) * (*c).mq_size).cast() }
 }
-
 pub fn cached_wait_event(slot: &AtomicU32, name: &CStr) -> Result<u32, SiftError> {
     let ev = slot.load(Ordering::Relaxed);
     if ev != 0 {
         return Ok(ev);
     }
-    // SAFETY: `WaitEventExtensionNew` runs under `c_try`.
     let created = unsafe { c_try(|| WaitEventExtensionNew(name.as_ptr())) }?;
     slot.store(created, Ordering::Relaxed);
     Ok(created)
 }
-
 pub fn sift_par_coord_size_custom(mc: u32) -> usize {
     sift_rs_par_coord_size_custom(
         size_of::<CSiftParCoord>(),
@@ -78,7 +61,6 @@ pub fn sift_par_coord_size_custom(mc: u32) -> usize {
         mc,
     )
 }
-
 pub fn sift_par_coord_size(mc: u32, nw: c_int) -> usize {
     sift_rs_par_coord_size(
         size_of::<CSiftParCoord>(),
@@ -88,15 +70,11 @@ pub fn sift_par_coord_size(mc: u32, nw: c_int) -> usize {
         nw,
     )
 }
-
 pub fn sift_par_budget_chunks() -> u32 {
-    // SAFETY: `get_hash_memory_limit` is pure GUC arithmetic.
     let lim = unsafe { get_hash_memory_limit() } as u64;
     sift_rs_par_budget_chunks(lim)
 }
-
 fn coord_reset_parts(c: &mut CSiftParCoord) -> Result<(), SiftError> {
-    // SAFETY: `c` is a valid aligned `CSiftParCoord`.
     unsafe {
         c.next_part.store(0, Ordering::Relaxed);
         c.next_free_chunk.store(0, Ordering::Relaxed);
@@ -117,7 +95,6 @@ fn coord_reset_parts(c: &mut CSiftParCoord) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 unsafe fn coord_init(
     raw: *mut c_void,
     seg: *mut c_void,
@@ -130,8 +107,7 @@ unsafe fn coord_init(
     let aligned = typealign(SIFT_PAR_SHM_ALIGN, raw as usize) as *mut CSiftParCoord;
     let coord_hdr = typealign(SIFT_PAR_SHM_ALIGN, size_of::<CSiftParCoord>());
     let morsel_span = typealign(SIFT_PAR_SHM_ALIGN, sift_morsel_size(1));
-    let one: u32 = 1;
-    // SAFETY: `aligned` is valid writable DSM memory of size `sift_par_coord_size*`.
+    let one = 1u32;
     unsafe {
         ptr::write_bytes(aligned, 0, 1);
         let c = &mut *aligned;
@@ -161,7 +137,6 @@ unsafe fn coord_init(
     }
     Ok(aligned)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_coord_init(
     raw: *mut c_void,
@@ -171,7 +146,6 @@ pub unsafe extern "C" fn sift_par_coord_init(
     tg: u32,
     lcap: u32,
 ) -> *mut CSiftParCoord {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let nparts = c_try(|| sift_radix_parts(nw + 1))?;
@@ -188,7 +162,6 @@ pub unsafe extern "C" fn sift_par_coord_init(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_coord_init_custom(
     raw: *mut c_void,
@@ -198,7 +171,6 @@ pub unsafe extern "C" fn sift_par_coord_init_custom(
     nw: c_int,
     lcap: u32,
 ) -> *mut CSiftParCoord {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             invariant_check(
@@ -211,13 +183,11 @@ pub unsafe extern "C" fn sift_par_coord_init_custom(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
-            let one: u32 = 1;
+            let one = 1u32;
             let sfs = (*c).spill_files.as_mut_ptr().cast::<c_void>();
             c_try(|| SharedFileSetDeleteAll(sfs))?;
             (*c).rescan_gen = (*c).rescan_gen.wrapping_add(1);
@@ -229,9 +199,7 @@ pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
         });
     }
 }
-
 pub unsafe fn sift_par_coord_parts_spilled(c: *mut CSiftParCoord) -> u32 {
-    // SAFETY: `c` is a valid `CSiftParCoord`.
     unsafe {
         let mut n = 0u32;
         for p in 0..((*c).n_parts as usize) {
@@ -242,14 +210,10 @@ pub unsafe fn sift_par_coord_parts_spilled(c: *mut CSiftParCoord) -> u32 {
         n
     }
 }
-
 pub unsafe fn sift_par_coord_spilled(c: *mut CSiftParCoord) -> bool {
-    // SAFETY: delegates to `sift_par_coord_parts_spilled`.
     unsafe { sift_par_coord_parts_spilled(c) > 0 }
 }
-
 pub unsafe extern "C" fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, seg: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let sfs = (*c).spill_files.as_mut_ptr().cast::<c_void>();
@@ -257,13 +221,11 @@ pub unsafe extern "C" fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, se
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_worker_attach(
     c: *mut CSiftParCoord,
     seg: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let wn = par_worker_num();
@@ -281,14 +243,12 @@ pub unsafe extern "C" fn sift_par_worker_attach(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_leader_queues(
     c: *mut CSiftParCoord,
     seg: *mut c_void,
     pcxt: *mut c_void,
 ) -> *mut *mut c_void {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let mut info = [0u64; 4];
@@ -305,9 +265,7 @@ pub unsafe extern "C" fn sift_par_leader_queues(
         })
     }
 }
-
 pub unsafe fn sift_par_next_morsel(c: *mut CSiftParCoord, first: *mut u32, n: *mut u32) -> bool {
-    // SAFETY: `c`, `first`, and `n` are valid.
     unsafe {
         let mut m = CSiftMorsel::default();
         let pid = (par_worker_num() + 1) as u32;
@@ -319,9 +277,7 @@ pub unsafe fn sift_par_next_morsel(c: *mut CSiftParCoord, first: *mut u32, n: *m
         true
     }
 }
-
 pub unsafe fn sift_radix_join(c: *mut CSiftParCoord) -> c_int {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let bar = (*c).phase_barrier.as_mut_ptr().cast::<c_void>();
@@ -329,9 +285,7 @@ pub unsafe fn sift_radix_join(c: *mut CSiftParCoord) -> c_int {
         })
     }
 }
-
 pub unsafe fn sift_radix_scan_done(c: *mut CSiftParCoord) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let ev = cached_wait_event(&RADIX_BARRIER_EV, c"SiftRadixBarrier")?;
@@ -342,9 +296,7 @@ pub unsafe fn sift_radix_scan_done(c: *mut CSiftParCoord) {
         });
     }
 }
-
 pub unsafe fn sift_radix_leave(c: *mut CSiftParCoord) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let bar = (*c).phase_barrier.as_mut_ptr().cast::<c_void>();
@@ -354,14 +306,11 @@ pub unsafe fn sift_radix_leave(c: *mut CSiftParCoord) {
         });
     }
 }
-
 pub unsafe fn sift_par_next_part(c: *mut CSiftParCoord, part: *mut u32) -> bool {
-    // SAFETY: `c` and `part` are valid.
     unsafe {
         let p = (*c).next_part.fetch_add(1, Ordering::AcqRel);
         *part = p;
         p < (*c).n_parts
     }
 }
-
 pub use crate::par::radix_io::*;

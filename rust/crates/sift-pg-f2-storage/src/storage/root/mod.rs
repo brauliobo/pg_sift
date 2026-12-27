@@ -1,5 +1,3 @@
-//! Format 2 root storage orchestration, caching, checks, journal, DML, maintenance, and scans.
-
 pub mod api;
 pub mod cache;
 pub mod check;

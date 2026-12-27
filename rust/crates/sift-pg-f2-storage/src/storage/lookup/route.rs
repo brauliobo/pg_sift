@@ -1,14 +1,23 @@
-//! Direct Rust orchestration replacing `src/col/f2/lookup/route.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift-f2-part::lookup_route_engine`.
-//!
-//! Zero `#[unsafe(no_mangle)]` exports — all callers are in Rust.
-
-use crate::host::pg_memctx_switch;
-use crate::host::sift_lookup_deps_note_written;
+use crate::f2::consts::SEC_LOOKUP_ROUTE;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::abi::granule::maxalign64 as align8;
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
+use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, route_view_fields_of};
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::guard::opt_slice;
+use crate::host::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
+use crate::host::{SiftLookupDepsHdr, SiftLookupDepsSlot, SiftLookupDirtyView};
+use crate::host::{
+    format_24_ext_write_allowed, sift_deps_sec_validate_header, sift_lookup_route_validate_header,
+};
+use crate::host::{pg_memctx_switch, sift_lookup_deps_note_written};
+use crate::host::{
+    sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower,
+};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_derived::lookup::{
     SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, make_lookup_spec,
@@ -18,32 +27,10 @@ use sift_f2_derived::record::{
     SIFT_LOOKUP_ROUTE_SRC_GEN, is_lookup_route_gen, is_synthetic_gen,
 };
 use sift_f2_part::lookup::compute_route_view_hash;
-use sift_f2_part::lookup::route_engine::RouteHdrIdentity;
-use sift_f2_part::lookup::route_engine::RouteLeafData;
-use sift_f2_part::lookup::route_engine::RouteViewEngine;
-use sift_f2_part::lookup::route_engine::build_route_leaf_section;
-use sift_f2_part::lookup::route_engine::collect_unique_live_payloads;
-use sift_f2_part::lookup::route_engine::plan_route_finish;
-
-use crate::f2::storage::abi::SiftPartDesc;
-use crate::f2::storage::abi::granule::maxalign64 as align8;
-use crate::f2::storage::abi::structs::CSiftPart;
-use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
-use crate::f2::storage::part::base::read::sift_part_section;
-use crate::guard::opt_slice;
-use crate::host::format_24_ext_write_allowed;
-use crate::host::sift_deps_sec_validate_header;
-use crate::host::sift_lookup_route_validate_header;
-use crate::host::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
-use crate::host::{SiftLookupDepsHdr, SiftLookupDepsSlot, SiftLookupDirtyView};
-use crate::host::{
-    sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower,
+use sift_f2_part::lookup::route_engine::{
+    RouteHdrIdentity, RouteLeafData, RouteViewEngine, build_route_leaf_section,
+    collect_unique_live_payloads, plan_route_finish,
 };
-
-use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, route_view_fields_of};
-
-use crate::f2::consts::SEC_LOOKUP_ROUTE;
-
 /// C-ABI mirror of `SiftDerivedListBuildView` (`src/col/f2/journal.h`, 280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -62,9 +49,7 @@ pub struct CDerivedListBuildView {
     pub cache_failed: bool,
     pub _pad1: [u8; 6],
 }
-
 const _: () = assert!(size_of::<CDerivedListBuildView>() == 280);
-
 use crate::f2::storage::abi::{
     PgMcxtCallback, SEC_LOOKUP_DEPS, mcxt_delete_raw as MemoryContextDelete,
     mcxt_register_cb as MemoryContextRegisterResetCallback,
@@ -72,13 +57,9 @@ use crate::f2::storage::abi::{
 use crate::f2::storage::common::{
     part_section_length, part_view_section, part_write, sift_f2c_current_mem_ctx,
 };
-use crate::host::sift_mem_allocset_create;
-use crate::host::sift_meta_resolve_minor;
-
 /// C-ABI prefix of `SiftDerivedOutput` (`src/col/f2/preagg/ffi.h`).
 use crate::host::DerivedOutputPrefix;
-
-/// Opaque PG-context-owned route view handle (`struct SiftLookupRouteView`).
+use crate::host::{sift_mem_allocset_create, sift_meta_resolve_minor};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftLookupRouteView {
@@ -86,9 +67,7 @@ pub struct SiftLookupRouteView {
     cb: PgMcxtCallback,
     rs: *mut RouteViewEngine,
 }
-
 use crate::f2::storage::lookup::impact::sift_part_open_desc;
-
 #[inline]
 unsafe fn sift_part_section_length(
     rel: *mut sift_abi::HostRel,
@@ -97,7 +76,6 @@ unsafe fn sift_part_section_length(
 ) -> u64 {
     unsafe { part_section_length(rel, part, sec) }
 }
-
 #[inline]
 unsafe fn sift_part_view_section(
     rel: *mut sift_abi::HostRel,
@@ -106,41 +84,34 @@ unsafe fn sift_part_view_section(
 ) -> *const c_void {
     unsafe { part_view_section(rel, part, sec) }
 }
-
 #[inline]
 unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
     unsafe { part_write(rel, part_in.cast()) }
 }
-
 unsafe extern "C" {}
-
 #[inline]
 unsafe fn sift_manifest_new_gen(rel: *mut sift_abi::HostRel, level: u32) -> u64 {
     unsafe { crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen(rel, level) }
 }
-
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled,
 };
-
 unsafe extern "C" fn route_view_reset_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    // SAFETY: `arg` is a `SiftLookupRouteView` registered in `lookup_route_open`.
-    let rv = unsafe { &mut *arg.cast::<SiftLookupRouteView>() };
-    if !rv.rs.is_null() {
-        // SAFETY: `rv.rs` was created via `Box::into_raw`.
-        unsafe { drop(Box::from_raw(rv.rs)) };
-        rv.rs = ptr::null_mut();
+    unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let rv = &mut *arg.cast::<SiftLookupRouteView>();
+        if !rv.rs.is_null() {
+            drop(Box::from_raw(rv.rs));
+            rv.rs = ptr::null_mut();
+        }
     }
 }
-
 fn hdr_identity(h: &CDerivedListHdr, where_str: *const c_char) -> RouteHdrIdentity {
     let wbytes = if where_str.is_null() {
         None
     } else {
-        // SAFETY: `where_str` is a valid NUL-terminated C string.
         Some(unsafe { CStr::from_ptr(where_str) }.to_bytes())
     };
     let vf = route_view_fields_of(h);
@@ -158,39 +129,33 @@ fn hdr_identity(h: &CDerivedListHdr, where_str: *const c_char) -> RouteHdrIdenti
         view_hash: vh,
     }
 }
-
 unsafe fn route_first(ledger: *const SiftDerivedLedger) -> c_int {
-    // SAFETY: `ledger` is valid.
     unsafe { sift_derived_lower(ledger, SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN) }
 }
-
 unsafe fn route_count(ledger: *const SiftDerivedLedger, first: c_int) -> c_int {
-    let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
-    let mut n = 0;
-    // SAFETY: `ledger` is valid; reads records within `ledger.n`.
-    let total = unsafe { (*ledger).n };
-    while first + n < total {
-        // SAFETY: `first + n < total`.
-        let r = unsafe { &*sift_derived_get(ledger, first + n, item.as_mut_ptr()) };
-        if !is_lookup_route_gen(r.link.src_gen) {
-            break;
+    unsafe {
+        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+        let mut n = 0;
+        let total = (*ledger).n;
+        while first + n < total {
+            let r = &*sift_derived_get(ledger, first + n, item.as_mut_ptr());
+            if !is_lookup_route_gen(r.link.src_gen) {
+                break;
+            }
+            n += 1;
         }
-        n += 1;
+        n
     }
-    n
 }
-
 unsafe fn open_route_sec(
     index: *mut sift_abi::HostRel,
     rec: *const SiftDerivedRecord,
 ) -> Option<(*const u8, u64)> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rr = &*rec;
         if rr.link.derived_gen == 0 {
             return None;
         }
-
         let part = sift_part_open_desc(index, &rr.part, SIFT_DERIVED_PART_ID);
         let sec = sift_part_section(part, SEC_LOOKUP_ROUTE);
         if sec.is_null() {
@@ -204,98 +169,81 @@ unsafe fn open_route_sec(
         Some((data.cast::<u8>(), len))
     }
 }
-
-/// Opens the index-wide `SEC_LOOKUP_ROUTE` view (`sift_lookup_route_open`).
-///
-/// # Safety
-/// All pointers must be valid per caller contract.
 pub(crate) unsafe fn lookup_route_open(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     view: *const CDerivedListBuildView,
     parent_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut SiftLookupRouteView {
-    if ledger.is_null() || view.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `view` is non-null.
-    let vr = unsafe { &*view };
-    if vr.snapshot.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `ledger` is valid.
-    let first = unsafe { route_first(ledger) };
-    // SAFETY: `ledger` is valid.
-    let n = unsafe { route_count(ledger, first) };
-    if n == 0 {
-        return ptr::null_mut();
-    }
-    // SAFETY: zero live `Drop` locals while setting up PG context and reading sections.
     unsafe {
-        let cx = sift_mem_allocset_create(parent_cx, c"sift lookup route view".as_ptr());
-        let saved = pg_memctx_switch(cx.cast());
-        let rv =
-            crate::f2::storage::common::host_alloc_bytes(size_of::<SiftLookupRouteView>(), true)
-                .cast::<SiftLookupRouteView>();
-        (*rv).cx = cx.cast();
-        (*rv).rs = Box::into_raw(Box::new(RouteViewEngine::default()));
-        (*rv).cb = PgMcxtCallback {
-            func: Some(route_view_reset_cb),
-            arg: rv.cast(),
-            next: ptr::null_mut(),
-        };
-        MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*rv).cb);
-        let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
-        for i in 0..n {
-            let rec = sift_derived_get(ledger, first + i, item.as_mut_ptr());
-            let Some((data, len)) = open_route_sec(index, rec) else {
-                pg_memctx_switch(saved);
-                MemoryContextDelete(cx.cast());
-                return ptr::null_mut();
-            };
-            let ok = {
-                let bytes = opt_slice(data, len as usize);
-                let id = hdr_identity(&vr.header, vr.where_str);
-                match RouteLeafData::from_section(bytes, &id) {
-                    Some(leaf) => {
-                        (*(*rv).rs).push_leaf(leaf);
-                        true
-                    }
-                    None => false,
-                }
-            };
-            if !ok {
-                pg_memctx_switch(saved);
-                MemoryContextDelete(cx.cast());
-                return ptr::null_mut();
-            }
+        if ledger.is_null() || view.is_null() {
+            return ptr::null_mut();
         }
-        pg_memctx_switch(saved);
-        rv
+        let vr = &*view;
+        if vr.snapshot.is_null() {
+            return ptr::null_mut();
+        }
+        let first = route_first(ledger);
+        let n = route_count(ledger, first);
+        if n == 0 {
+            return ptr::null_mut();
+        }
+        {
+            let cx = sift_mem_allocset_create(parent_cx, c"sift lookup route view".as_ptr());
+            let saved = pg_memctx_switch(cx.cast());
+            let rv = crate::f2::storage::common::host_alloc_bytes(
+                size_of::<SiftLookupRouteView>(),
+                true,
+            )
+            .cast::<SiftLookupRouteView>();
+            (*rv).cx = cx.cast();
+            (*rv).rs = Box::into_raw(Box::new(RouteViewEngine::default()));
+            (*rv).cb = PgMcxtCallback {
+                func: Some(route_view_reset_cb),
+                arg: rv.cast(),
+                next: ptr::null_mut(),
+            };
+            MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*rv).cb);
+            let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
+            for i in 0..n {
+                let rec = sift_derived_get(ledger, first + i, item.as_mut_ptr());
+                let Some((data, len)) = open_route_sec(index, rec) else {
+                    pg_memctx_switch(saved);
+                    MemoryContextDelete(cx.cast());
+                    return ptr::null_mut();
+                };
+                let ok = {
+                    let bytes = opt_slice(data, len as usize);
+                    let id = hdr_identity(&vr.header, vr.where_str);
+                    match RouteLeafData::from_section(bytes, &id) {
+                        Some(leaf) => {
+                            (*(*rv).rs).push_leaf(leaf);
+                            true
+                        }
+                        None => false,
+                    }
+                };
+                if !ok {
+                    pg_memctx_switch(saved);
+                    MemoryContextDelete(cx.cast());
+                    return ptr::null_mut();
+                }
+            }
+            pg_memctx_switch(saved);
+            rv
+        }
     }
 }
-
-/// Closes a `SiftLookupRouteView` (`sift_lookup_route_close`).
-///
-/// # Safety
-/// `rv` must be null or returned by `lookup_route_open`.
 pub(crate) unsafe fn lookup_route_close(rv: *mut SiftLookupRouteView) {
     if !rv.is_null() {
-        // SAFETY: `rv.cx` owns `rv` and triggers `route_view_reset_cb`.
         unsafe { MemoryContextDelete((*rv).cx) };
     }
 }
-
-/// Computes or fetches cached affected-payload bitmap (`sift_lookup_route_affected`).
-///
-/// # Safety
-/// `rv`, `dirty`, and `exact_out` must be valid.
 pub(crate) unsafe fn lookup_route_affected(
     rv: *mut SiftLookupRouteView,
     dirty: *const SiftLookupDirtyView,
     exact_out: *mut bool,
 ) -> *const u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         exact_out.write(false);
         if rv.is_null() || dirty.is_null() {
@@ -324,17 +272,11 @@ pub(crate) unsafe fn lookup_route_affected(
         bm.map_or(ptr::null(), |s| s.as_ptr())
     }
 }
-
-/// Checks whether `payload_id` is provably unaffected in `affected_bm`.
-///
-/// # Safety
-/// `rv` and `affected_bm` must be valid when non-null.
 pub(crate) unsafe fn lookup_route_payload_clean(
     rv: *const SiftLookupRouteView,
     affected_bm: *const u8,
     payload_id: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rv.is_null() || affected_bm.is_null() || payload_id == 0 {
             return false;
@@ -349,13 +291,11 @@ pub(crate) unsafe fn lookup_route_payload_clean(
         eng.payload_clean(bm, payload_id)
     }
 }
-
 unsafe fn append_route_record(
     build: *mut SiftDerivedBuildPrefix,
     rec: *const SiftDerivedRecord,
     carried: bool,
 ) {
-    // SAFETY: `build` and `rec` are valid; zero live `Drop` locals.
     unsafe {
         let out_p = (*build).ledger.output.cast::<DerivedOutputPrefix>();
         let sp = if out_p.is_null() {
@@ -376,9 +316,7 @@ unsafe fn append_route_record(
         }
     }
 }
-
 unsafe fn carry_route(previous: *const SiftDerivedLedger, build: *mut SiftDerivedBuildPrefix) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if previous.is_null() {
             return;
@@ -392,7 +330,6 @@ unsafe fn carry_route(previous: *const SiftDerivedLedger, build: *mut SiftDerive
         }
     }
 }
-
 #[derive(Copy, Clone)]
 struct FreshRdepDesc {
     ordinal: u32,
@@ -400,7 +337,6 @@ struct FreshRdepDesc {
     data: *const u8,
     len: u64,
 }
-
 unsafe fn load_fresh_rdep(
     index: *mut sift_abi::HostRel,
     part_desc: &SiftPartDesc,
@@ -413,7 +349,6 @@ unsafe fn load_fresh_rdep(
         data: ptr::null(),
         len: 0,
     };
-    // SAFETY: zero live `Drop` locals; opens part and validates `SEC_LOOKUP_DEPS` header.
     unsafe {
         let part = sift_part_open_desc(index, part_desc, SIFT_DERIVED_PART_ID);
         let deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
@@ -451,7 +386,6 @@ unsafe fn load_fresh_rdep(
     }
     out
 }
-
 unsafe fn publish_leaves(
     build: *mut SiftDerivedBuildPrefix,
     prior_recs: *mut SiftDerivedRecord,
@@ -460,7 +394,6 @@ unsafe fn publish_leaves(
     nprior: usize,
     fresh: *const SiftDerivedRecord,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut total: u64 = u64::from(!fresh.is_null());
         for i in 0..nprior {
@@ -472,7 +405,6 @@ unsafe fn publish_leaves(
         for i in 0..nprior {
             if *prior_valid.add(i) && !*prior_fold.add(i) {
                 src_gen += 1;
-
                 (*prior_recs.add(i)).link.src_gen = src_gen;
                 append_route_record(build, prior_recs.add(i), true);
             }
@@ -485,11 +417,6 @@ unsafe fn publish_leaves(
         }
     }
 }
-
-/// Builds/maintains `SEC_LOOKUP_ROUTE` leaves at the end of a lookup preagg refresh.
-///
-/// # Safety
-/// All pointers must be valid per caller contract.
 pub unsafe fn lookup_route_finish(
     index: *mut sift_abi::HostRel,
     spec: *const c_void,
@@ -500,7 +427,6 @@ pub unsafe fn lookup_route_finish(
         return;
     }
     let build = build_raw.cast::<SiftDerivedBuildPrefix>();
-    // SAFETY: reads `build` fields with zero live `Drop` locals.
     unsafe {
         let current = &raw mut (*build).ledger;
         if (*current).n == 0
@@ -535,7 +461,6 @@ pub unsafe fn lookup_route_finish(
         if !sp.is_null() {
             sift_spool_rewind(sp);
         }
-        // Collect live pairs into a PG-allocated buffer so no Rust Vec lives across PG calls.
         let pairs_pg = crate::f2::storage::common::host_alloc_bytes(
             (cur_n as usize) * size_of::<(u64, u32)>(),
             false,
@@ -587,7 +512,6 @@ pub unsafe fn lookup_route_finish(
                 prior_secs.add(i).write((d, l));
             }
         }
-        // Phase 1: Pure Rust planning (drops all Rust Vecs before any PG call).
         let (unowned_recs_pg, unowned_ords_pg, nunowned, new_size) = {
             let vr = &*view_ptr;
             let id = hdr_identity(&vr.header, vr.where_str);
@@ -623,8 +547,7 @@ pub unsafe fn lookup_route_finish(
                     }
                 }
             }
-            let mut unowned_recs = Vec::new();
-            let mut unowned_ords = Vec::new();
+            let (mut unowned_recs, mut unowned_ords) = (Vec::new(), Vec::new());
             for i in 0..plan.live_gens.len() {
                 if plan.owner[i] < 0 {
                     unowned_recs.push(plan.live_rec_idx[i]);
@@ -667,7 +590,6 @@ pub unsafe fn lookup_route_finish(
             if !sp.is_null() {
                 sift_spool_rewind(sp);
             }
-            // Phase 2: Pure Rust section assembly (drops all Rust Vecs before `sift_part_write`).
             let built_sec: Option<(*mut u8, u64)> = {
                 let id = hdr_identity(&vr.header, vr.where_str);
                 let live_pairs = collect_unique_live_payloads(opt_slice(pairs_pg, npairs));
@@ -724,7 +646,6 @@ pub unsafe fn lookup_route_finish(
                 part_in.sections = &sec_in;
                 part_in.nsections = 1;
                 part_in.inline_extent_cap = -1;
-                // `_pad3` byte 0 is `bool compress_sections` in `SiftPartIn`.
                 part_in._pad3 = 1;
                 let mut fresh = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
                 let new_gen = sift_manifest_new_gen(index, 1);
@@ -754,7 +675,6 @@ pub unsafe fn lookup_route_finish(
         MemoryContextDelete(cx.cast());
     }
 }
-
 #[inline]
 unsafe fn sift_uncommitted_guard_track_part(
     guard: *mut sift_abi::HostBuildGuard,

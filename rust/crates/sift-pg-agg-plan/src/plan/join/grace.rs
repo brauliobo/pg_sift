@@ -1,17 +1,5 @@
-//! Live Rust engine for `src/agg/expr/pg.h` (part 1: hash table, build, probe, eviction,
-//! and lifecycle). Partitioned spill/chunking/next-step state machine lives in `join_grace_spill.rs`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_ht::hash::hash_bytes;
-
 use crate::c::{sift_host_check_interrupts, sift_host_free, sift_host_interrupt_pending};
 use crate::hooks::{sift_host_alloc_huge, sift_host_realloc_huge};
-
 use crate::plan::bridge::shells::{
     gj_bits_close as sift_agg2_gj_bits_close, gj_bits_set as sift_agg2_gj_bits_set,
     spill_create as sift_agg2_spill_create, spill_drop as sift_agg2_spill_drop,
@@ -22,7 +10,11 @@ use crate::plan::spill::host::{
     SIFT_SPILL_MAX_PARTS, SIFT_SPILL_MIN_PARTS, next_pow2_u64, set_err, sift_spill_nparts_of,
     spill_part_of,
 };
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_ht::hash::hash_bytes;
 pub const SIFT_GJOIN_MAX_LEVEL: u32 = 4;
 pub const GJ_NO_PART: u32 = u32::MAX;
 const GJ_MIN_BUDGET: u64 = 32 * 1024;
@@ -30,20 +22,16 @@ const GJ_MAX_CHUNK: u64 = 64 * 1024;
 const GJ_MIN_CHUNK: u64 = 1024;
 const GJ_ROW_OVERHEAD: u64 = 40;
 use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
-
 pub const SGJ_INNER: u32 = 0;
 pub const SGJ_LEFT: u32 = 1;
 pub const SGJ_SEMI: u32 = 2;
 pub const SGJ_ANTI: u32 = 3;
 pub const SGJ_RIGHT: u32 = 4;
 pub const SGJ_FULL: u32 = 5;
-
-/// Action codes returned by step functions to `plan_agg2_spill_shells.c`.
 pub const GJ_ACT_NONE: c_int = 0;
 pub const GJ_ACT_EMIT: c_int = 1;
 pub const GJ_ACT_EVAL_MATCH: c_int = 2;
 pub const GJ_ACT_ERR: c_int = -1;
-
 /// C-ABI mirror of `SiftGraceStats` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -56,7 +44,6 @@ pub struct CSiftGraceStats {
     pub chunk_passes: u32,
     pub peak_bytes: u64,
 }
-
 /// C-ABI mirror of `SiftJoinPair` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -66,7 +53,6 @@ pub struct CSiftJoinPair {
     pub build: *const u8,
     pub blen: u32,
 }
-
 impl Default for CSiftJoinPair {
     fn default() -> Self {
         Self {
@@ -77,7 +63,6 @@ impl Default for CSiftJoinPair {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct GjRow {
@@ -88,7 +73,6 @@ pub struct GjRow {
     pub plen: u32,
     pub matched: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct GjChunkHdr {
@@ -96,7 +80,6 @@ pub struct GjChunkHdr {
     pub size: u32,
     pub used: u32,
 }
-
 #[derive(Debug)]
 pub struct GjTab {
     pub rows: *mut GjRow,
@@ -108,7 +91,6 @@ pub struct GjTab {
     pub arena_bytes: u64,
     pub chunk_size: u32,
 }
-
 impl Default for GjTab {
     fn default() -> Self {
         Self {
@@ -123,19 +105,16 @@ impl Default for GjTab {
         }
     }
 }
-
 #[derive(Copy, Clone, Default, Debug)]
 pub struct GjRecHdr {
     pub klen: u32,
     pub plen: u32,
 }
-
 #[derive(Debug)]
 pub struct GjScan {
     pub buf: *mut u8,
     pub cap: u32,
 }
-
 impl Default for GjScan {
     fn default() -> Self {
         Self {
@@ -144,7 +123,6 @@ impl Default for GjScan {
         }
     }
 }
-
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum GjStep {
     Parts,
@@ -156,7 +134,6 @@ pub enum GjStep {
     ChunkBuildTail,
     Tail,
 }
-
 #[derive(Debug)]
 pub struct GjFrame {
     pub level: u32,
@@ -179,7 +156,6 @@ pub struct GjFrame {
     pub pending: bool,
     pub beof: bool,
 }
-
 impl Default for GjFrame {
     fn default() -> Self {
         Self {
@@ -205,7 +181,6 @@ impl Default for GjFrame {
         }
     }
 }
-
 #[derive(Debug)]
 pub struct GjCursor {
     pub tab: *mut GjTab,
@@ -220,7 +195,6 @@ pub struct GjCursor {
     pub pending_row: *mut GjRow,
     pub pending_cand: CSiftJoinPair,
 }
-
 impl Default for GjCursor {
     fn default() -> Self {
         Self {
@@ -238,13 +212,10 @@ impl Default for GjCursor {
         }
     }
 }
-
-/// Rust-owned state behind opaque `SiftGraceJoin` handle.
 #[derive(Debug)]
 pub struct GraceJoinHandle {
     pub inner: Box<GraceJoin>,
 }
-
 pub struct GraceJoin {
     pub cx: *mut HostMemCtx,
     pub jtype: u32,
@@ -268,7 +239,6 @@ pub struct GraceJoin {
     pub rec: Vec<u8>,
     pub st: CSiftGraceStats,
 }
-
 impl core::fmt::Debug for GraceJoin {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("GraceJoin")
@@ -278,25 +248,20 @@ impl core::fmt::Debug for GraceJoin {
             .finish()
     }
 }
-
 #[inline]
 pub const fn gj_preserves_probe(t: u32) -> bool {
     t == SGJ_LEFT || t == SGJ_FULL || t == SGJ_ANTI
 }
-
 #[inline]
 pub const fn gj_preserves_build(t: u32) -> bool {
     t == SGJ_RIGHT || t == SGJ_FULL
 }
-
 #[inline]
 pub fn gj_tab_bytes(t: &GjTab) -> u64 {
     u64::from(t.rcap) * (size_of::<GjRow>() as u64) + u64::from(t.hcap) * 4 + t.arena_bytes
 }
-
 #[inline]
 pub fn gj_hash(level: u32, key: *const u8, klen: u32) -> u64 {
-    // SAFETY: caller guarantees `key` holds `klen as usize` readable elements when non-null.
     let bytes = unsafe { crate::guard::opt_slice(key, klen as usize) };
     let seed = (u64::from(level) + 1000).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let mut h = (hash_bytes(bytes) ^ seed).wrapping_mul(0xD6E8_FEB8_6659_FD93);
@@ -304,18 +269,16 @@ pub fn gj_hash(level: u32, key: *const u8, klen: u32) -> u64 {
     h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
     h ^ (h >> 31)
 }
-
 #[inline]
 pub fn check_interrupt(err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: reads PG volatile interrupt flag, then handles interrupts via `SIFT_HOST_TRY`.
-    if unsafe { sift_host_interrupt_pending() } {
-        // SAFETY: `sift_host_check_interrupts` runs `CHECK_FOR_INTERRUPTS()` inside `SIFT_HOST_TRY`.
-        unsafe { sift_host_check_interrupts(err) }
-    } else {
-        SiftStatus::Ok
+    unsafe {
+        if sift_host_interrupt_pending() {
+            sift_host_check_interrupts(err)
+        } else {
+            SiftStatus::Ok
+        }
     }
 }
-
 fn gj_check_row(klen: u32, plen: u32, err: *mut SiftErrBuf) -> SiftStatus {
     let hdr_max = size_of::<GjChunkHdr>().max(size_of::<GjRecHdr>()) as u64;
     let need = u64::from(klen) + u64::from(plen) + hdr_max;
@@ -329,15 +292,12 @@ fn gj_check_row(klen: u32, plen: u32, err: *mut SiftErrBuf) -> SiftStatus {
     }
     SiftStatus::Ok
 }
-
 impl GjTab {
     pub fn init(&mut self, budget: u64) {
         *self = Self::default();
         self.chunk_size = (budget / 8).clamp(GJ_MIN_CHUNK, GJ_MAX_CHUNK) as u32;
     }
-
     pub unsafe fn free_all(&mut self) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut c = self.chunks;
             while !c.is_null() {
@@ -354,7 +314,6 @@ impl GjTab {
             *self = Self::default();
         }
     }
-
     pub fn row_cost(&self, klen: u32, plen: u32) -> u64 {
         let mut c = u64::from(klen) + u64::from(plen) + GJ_ROW_OVERHEAD;
         if self.nrows + 1 > self.rcap {
@@ -363,14 +322,12 @@ impl GjTab {
         }
         c
     }
-
     pub unsafe fn rehash(
         &mut self,
         cx: *mut HostMemCtx,
         hcap: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if !self.head.is_null() {
                 sift_host_free(self.head);
@@ -402,7 +359,6 @@ impl GjTab {
             SiftStatus::Ok
         }
     }
-
     pub unsafe fn insert(
         &mut self,
         cx: *mut HostMemCtx,
@@ -413,7 +369,6 @@ impl GjTab {
         plen: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let len = (klen as usize) + (plen as usize);
             if self.nrows == self.rcap {
@@ -442,11 +397,9 @@ impl GjTab {
                 if nc.is_null() {
                     return SiftStatus::ErrOom;
                 }
-
                 (*nc).size = (sz - size_of::<GjChunkHdr>()) as u32;
                 (*nc).used = 0;
                 (*nc).next = self.chunks;
-
                 self.chunks = nc;
                 self.arena_bytes += sz as u64;
                 c = nc;
@@ -463,7 +416,6 @@ impl GjTab {
                 base
             };
             let b = ((hash as u32) & (self.hcap - 1)) as usize;
-
             let r = &mut *self.rows.add(self.nrows as usize);
             r.hash = hash;
             r.data = dst;
@@ -473,26 +425,21 @@ impl GjTab {
             r.next = *self.head.add(b);
             self.nrows += 1;
             *self.head.add(b) = self.nrows;
-
             SiftStatus::Ok
         }
     }
 }
-
 impl GjScan {
     pub unsafe fn free(&mut self) {
         if !self.buf.is_null() {
-            // SAFETY: frees scan buffer.
             unsafe { sift_host_free(self.buf) };
             self.buf = ptr::null_mut();
         }
         self.cap = 0;
     }
 }
-
 impl GjFrame {
     pub unsafe fn free_part(&mut self) {
-        // SAFETY: frees partition hash table, scan buffers, and chunk bitset.
         unsafe {
             self.t.free_all();
             self.bsc.free();
@@ -503,9 +450,7 @@ impl GjFrame {
             }
         }
     }
-
     pub unsafe fn part_done(&mut self) {
-        // SAFETY: releases buffers and drops partition spill files.
         unsafe {
             self.free_part();
             sift_agg2_spill_drop(self.bset, self.part);
@@ -514,12 +459,10 @@ impl GjFrame {
         self.step = GjStep::Parts;
     }
 }
-
 impl GraceJoin {
     pub fn note_peak(&mut self) {
         self.st.peak_bytes = self.st.peak_bytes.max(gj_tab_bytes(&self.tab));
     }
-
     pub fn nparts_for(&self, expect: u64) -> u32 {
         let want = expect
             .checked_div(self.budget)
@@ -531,7 +474,6 @@ impl GraceJoin {
         let cap = (self.budget / (2 * 8192)).max(u64::from(SIFT_SPILL_MIN_PARTS)) as u32;
         n.min(cap)
     }
-
     pub unsafe fn put_rec(
         &mut self,
         s: *mut c_void,
@@ -543,7 +485,6 @@ impl GraceJoin {
         plen: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             self.rec.clear();
             self.rec.reserve(8 + klen as usize + plen as usize);
@@ -560,14 +501,12 @@ impl GraceJoin {
             sift_agg2_spill_put(s, part, hash, self.rec.as_ptr(), self.rec.len() as u32, err)
         }
     }
-
     pub unsafe fn next_rec(
         s: *mut c_void,
         part: u32,
         sc: &mut GjScan,
         err: *mut SiftErrBuf,
     ) -> Result<Option<(u64, GjRecHdr, *const u8, *const u8)>, SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let st = check_interrupt(err);
             if st != SiftStatus::Ok {
@@ -592,13 +531,11 @@ impl GraceJoin {
             Ok(Some((hash, h, key, pay)))
         }
     }
-
     pub unsafe fn probe_step(
         &mut self,
         pair_out: *mut CSiftJoinPair,
         err: *mut SiftErrBuf,
     ) -> c_int {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             while self.cursor.next != 0 {
                 if check_interrupt(err) != SiftStatus::Ok {
@@ -623,9 +560,7 @@ impl GraceJoin {
                 if self.has_filter {
                     self.cursor.pending_row = r_ptr;
                     self.cursor.pending_cand = cand;
-
                     *pair_out = cand;
-
                     return GJ_ACT_EVAL_MATCH;
                 }
                 return self.record_match(r_ptr, cand, pair_out, err);
@@ -634,13 +569,10 @@ impl GraceJoin {
                 return GJ_ACT_NONE;
             }
             self.cursor.unmatched = false;
-
             *pair_out = self.cursor.pair;
-
             GJ_ACT_EMIT
         }
     }
-
     pub unsafe fn record_match(
         &mut self,
         r_ptr: *mut GjRow,
@@ -648,10 +580,8 @@ impl GraceJoin {
         pair_out: *mut CSiftJoinPair,
         err: *mut SiftErrBuf,
     ) -> c_int {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             (*r_ptr).matched = 1;
-
             self.cursor.unmatched = false;
             if !self.cursor.bits.is_null() {
                 crate::try_status!( sift_agg2_gj_bits_set(self.cursor.bits, self.cursor.ord, err)  => GJ_ACT_ERR);
@@ -668,15 +598,11 @@ impl GraceJoin {
                 out.build = cand.build;
                 out.blen = cand.blen;
             }
-
             *pair_out = out;
-
             GJ_ACT_EMIT
         }
     }
-
     unsafe fn cleanup(&mut self) {
-        // SAFETY: frees all PG-context buffers and spill sets owned by `self`.
         unsafe {
             self.tab.free_all();
             for f in &mut self.frames {
@@ -703,17 +629,12 @@ impl GraceJoin {
         }
     }
 }
-
 impl Drop for GraceJoin {
     fn drop(&mut self) {
-        // SAFETY: idempotent cleanup of all PG-context allocations and spill sets.
         unsafe { self.cleanup() };
     }
 }
-
 /* ---- C-ABI exports ---- */
-
-/// Allocates a new Rust-backed `GraceJoinHandle`.
 pub fn sift_rs_gjoin_create(
     cx: *mut HostMemCtx,
     jtype: u32,
@@ -748,31 +669,14 @@ pub fn sift_rs_gjoin_create(
     });
     Box::into_raw(Box::new(GraceJoinHandle { inner }))
 }
-
-/// Drops a `GraceJoinHandle` (registered with `sift_rs_own`).
-///
-/// # Safety
-/// `p` must be a live pointer returned by `sift_rs_gjoin_create` (called once).
 pub unsafe extern "C" fn sift_rs_gjoin_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: reclaims Box allocated by `sift_rs_gjoin_create`.
         drop(unsafe { Box::from_raw(p.cast::<GraceJoinHandle>()) });
     }
 }
-
-/// Marks whether the join has an external residual filter predicate.
-///
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_rs_gjoin_set_has_filter(h: *mut GraceJoinHandle, has_filter: bool) {
-    // SAFETY: `h` is valid.
     unsafe { (*h).inner.has_filter = has_filter };
 }
-
-/// Inserts one build-side row into the Grace hash join.
-///
-/// # Safety
-/// `h`, `key`, `payload`, and `err` must be valid.
 pub unsafe fn sift_rs_gjoin_build(
     h: *mut GraceJoinHandle,
     key: *const u8,
@@ -782,7 +686,6 @@ pub unsafe fn sift_rs_gjoin_build(
     plen: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let j = &mut *(*h).inner;
         if j.probing {
@@ -830,16 +733,10 @@ pub unsafe fn sift_rs_gjoin_build(
         st
     }
 }
-
-/// Completes build phase and creates probe spill set if build spilled.
-///
-/// # Safety
-/// `h` and `err` must be valid.
 pub unsafe fn sift_rs_gjoin_build_done(
     h: *mut GraceJoinHandle,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let j = &mut *(*h).inner;
         j.probing = true;
@@ -850,11 +747,6 @@ pub unsafe fn sift_rs_gjoin_build_done(
         SiftStatus::Ok
     }
 }
-
-/// Feeds one probe-side row.
-///
-/// # Safety
-/// `h`, `key`, `payload`, and `err` must be valid.
 pub unsafe fn sift_rs_gjoin_probe(
     h: *mut GraceJoinHandle,
     key: *const u8,
@@ -864,7 +756,6 @@ pub unsafe fn sift_rs_gjoin_probe(
     plen: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let j = &mut *(*h).inner;
         if !j.probing {
@@ -898,7 +789,6 @@ pub unsafe fn sift_rs_gjoin_probe(
             }
         }
         let tab_ptr = ptr::addr_of_mut!(j.tab);
-
         j.cursor_start(
             tab_ptr,
             hash,
@@ -912,7 +802,6 @@ pub unsafe fn sift_rs_gjoin_probe(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn spill_get_next(
     set: *mut c_void,
@@ -921,10 +810,7 @@ pub unsafe fn spill_get_next(
     cap: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(u64, u32)>, SiftStatus> {
-    let mut hash = 0u64;
-    let mut len = 0u32;
-    let mut got = false;
-    // SAFETY: PG_TRY-wrapped spill get.
+    let (mut hash, mut len, mut got) = (0u64, 0u32, false);
     let st =
         unsafe { sift_agg2_spill_get(set, part, &mut hash, buf, cap, &mut len, &mut got, err) };
     if st != SiftStatus::Ok {

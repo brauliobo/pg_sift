@@ -1,13 +1,4 @@
-//! Ranker initialization, walk mode selection, adaptive widening, and parallel attachment.
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use std::collections::HashMap;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::units::{cand_sb_count_rs, rank_materialize_units_rs, unit_cmp_rs};
 use crate::eval_abi::{
     CIterCurs, CSegCurs, CSiftPlan, EN_AND, EN_LEAF, eval_leaf_ub_weight, eval_posctx_create,
 };
@@ -20,18 +11,19 @@ use crate::rank_abi::{
     rank_work_mem_kb,
 };
 use crate::seg_abi::{SIFT_SEGFMT_F21, SIFT_TERM_INLINE, seg_sr_release};
+use crate::status::status_ok;
 use crate::tail::{
     sift_plan_tail_doomed, sift_rs_r3_plan_tail_settled, sift_rs_r3_plan_warm_begin,
     sift_rs_r3_plan_widen,
 };
-
-use super::units::{cand_sb_count_rs, rank_materialize_units_rs, unit_cmp_rs};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use std::collections::HashMap;
 const RANK_SKEW: f32 = 2.5;
 const STAT_INVERTED_SEGS: c_int = 0;
-
 unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `r.plan` and `r.seg[s]` are valid.
     unsafe {
         let p = &mut *r.plan;
         let nl = p.nleaves.max(0) as usize;
@@ -183,7 +175,6 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Resul
                 }
             }
         }
-        // cand_drives check
         if !p.filter.is_null() || !p.bridge.is_null() {
             let h = &*(*seg).hdr;
             let seg_sbs = if h.sb_hi >= h.sb_lo {
@@ -269,9 +260,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Resul
     }
     Ok(())
 }
-
 fn choose_mode_fast(r: &Ranker) -> c_int {
-    // SAFETY: `r.plan` is valid.
     unsafe {
         let forced = rank_test_mode();
         if forced >= 0 {
@@ -348,9 +337,7 @@ fn choose_mode_fast(r: &Ranker) -> c_int {
         SIFT_RM_BATCH_BMW
     }
 }
-
 pub(crate) unsafe fn rank_open_rs(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `r.plan` is valid.
     unsafe {
         let p = &*r.plan;
         let ns = p.nsegs.max(0) as usize;
@@ -371,13 +358,11 @@ pub(crate) unsafe fn rank_open_rs(r: &mut Ranker, err: *mut SiftErrBuf) -> Resul
     }
     Ok(())
 }
-
 pub(crate) unsafe fn rank_widen_rs(
     r: &mut Ranker,
     theta: f32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `r.plan` is valid.
     unsafe {
         status_ok(sift_rs_r3_plan_widen(r.plan, theta, err))?;
         let mut settled = false;
@@ -391,9 +376,6 @@ pub(crate) unsafe fn rank_widen_rs(
         rank_open_rs(r, err)
     }
 }
-
-/// # Safety
-/// Caller provides valid `plan`, `verify`, `arg`, `out_r`.
 pub unsafe extern "C" fn sift_rs_r3_rank_begin(
     plan: *mut CSiftPlan,
     k: i64,
@@ -402,10 +384,8 @@ pub unsafe extern "C" fn sift_rs_r3_rank_begin(
     out_r: *mut *mut Ranker,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates `Ranker` on Rust heap; caller binds lifetime to `plan.mcxt`.
     unsafe {
-        let p = &*plan;
-        let mut tmpcx = ptr::null_mut();
+        let (p, mut tmpcx) = (&*plan, ptr::null_mut());
         crate::try_status!(pg_mcxt_create(
             p.mcxt,
             c"sift candidate".as_ptr(),
@@ -496,15 +476,11 @@ pub unsafe extern "C" fn sift_rs_r3_rank_begin(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `r` and `par` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_rank_parallel(
     r: *mut Ranker,
     par: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r` and `par` are valid.
     unsafe {
         let r = &mut *r;
         let p = &*r.plan;

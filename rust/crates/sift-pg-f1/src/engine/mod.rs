@@ -1,5 +1,3 @@
-//! Format 1 aggregate/order/unnest engine cutover (`src/col/f1_engine/*.c`).
-
 pub mod cube_abi;
 pub mod cube_orch;
 pub mod cube_sinks;
@@ -18,38 +16,23 @@ pub mod unnest;
 pub mod unnest_driver;
 pub mod unnest_exec;
 pub mod unnest_orch;
-
 use core::ffi::c_int;
-
 pub const SF1V_NONE: c_int = 0;
 pub use crate::consts::SF1V_SOME;
 pub const SF1V_ALL: c_int = 2;
-
 pub const SF1O_LT: c_int = 1;
 pub const SF1O_LE: c_int = 2;
 pub const SF1O_EQ: c_int = 3;
 pub const SF1O_GE: c_int = 4;
 pub const SF1O_GT: c_int = 5;
 pub const SF1O_NE: c_int = 6;
-
+pub use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
 pub use crate::consts::{SIFT_CAL_DAY, SIFT_CAL_MONTH};
-pub use sift_f1_col::engine_logic::SIFT_AGG_CELL_DAY;
-pub use sift_f1_col::engine_logic::SIFT_AGG_CELL_MONTH;
-pub use sift_f1_col::engine_logic::SIFT_AGG_CELL_YEAR;
-
-pub use crate::consts::BT_EQUAL;
-pub use crate::consts::BT_GREATER;
-pub use crate::consts::BT_GREATER_EQUAL;
-pub use crate::consts::BT_LESS;
-pub use crate::consts::BT_LESS_EQUAL;
-
+pub use sift_f1_col::engine_logic::{SIFT_AGG_CELL_DAY, SIFT_AGG_CELL_MONTH, SIFT_AGG_CELL_YEAR};
 const GORD_UNIT_FETCH: f64 = 16.0;
 const GORD_VET_PAGE: f64 = 4.0;
 const GORD_NEXT_FETCH: f64 = 0.25;
 const GORD_PLAN_COVER: f64 = 0.9;
-
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
 pub unsafe extern "C" fn sift_rs_eng_cmp_holds(op: c_int, c: c_int) -> bool {
     match op {
         SF1O_LT => c < 0,
@@ -61,7 +44,6 @@ pub unsafe extern "C" fn sift_rs_eng_cmp_holds(op: c_int, c: c_int) -> bool {
         _ => false,
     }
 }
-
 pub(crate) fn sift_rs_eng_grain_in(cells: c_int, grain: c_int) -> bool {
     match grain {
         SIFT_CAL_DAY => (cells & SIFT_AGG_CELL_DAY) != 0,
@@ -69,7 +51,6 @@ pub(crate) fn sift_rs_eng_grain_in(cells: c_int, grain: c_int) -> bool {
         _ => (cells & SIFT_AGG_CELL_YEAR) != 0,
     }
 }
-
 pub(crate) fn sift_rs_eng_int_bound_narrow(
     strat: c_int,
     v: i64,
@@ -120,7 +101,6 @@ pub(crate) fn sift_rs_eng_int_bound_narrow(
         apply_end(false, strat == BT_GREATER, hlo, rlo, hhi, rhi);
     }
 }
-
 pub(crate) fn sift_rs_eng_strat_range(strat: c_int, v: i64, lo: &mut i64, hi: &mut i64) -> bool {
     let mut rlo = i64::MIN;
     let mut rhi = i64::MAX;
@@ -146,9 +126,6 @@ pub(crate) fn sift_rs_eng_strat_range(strat: c_int, v: i64, lo: &mut i64, hi: &m
     *hi = rhi;
     true
 }
-
-/// # Safety
-/// `out_budget` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_eng_walk_budget_calc(
     rows: f64,
     relpages: f64,
@@ -168,11 +145,9 @@ pub unsafe extern "C" fn sift_rs_eng_walk_budget_calc(
     if fetches < winners {
         return false;
     }
-    // SAFETY: `out_budget` is non-null.
     unsafe { *out_budget = (fetches - winners) as u64 };
     true
 }
-
 pub(crate) fn sift_rs_eng_walk_rows_est(
     pinned: bool,
     gord_cover: f64,
@@ -196,7 +171,6 @@ pub(crate) fn sift_rs_eng_walk_rows_est(
         -1.0
     }
 }
-
 pub(crate) use crate::abi::ws::{
     JSON_LEAF_ATTR_BASE, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64,
 };
@@ -221,11 +195,9 @@ pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT,
     SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
 };
-
 pub(crate) const F1_AGG_JTYPE_VATT: c_int = SIFT_AGG_JVIRT_VATT;
 pub(crate) const F1_AGG_JF8_VATT: c_int = SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN;
 pub(crate) const F1_LIKE_PREFIX: u32 = 2;
-
 pub(crate) const F1P_NULL: c_int = 0;
 pub(crate) const F1P_NOTNULL: c_int = 1;
 pub(crate) const SF1P_CMP: c_int = 2;
@@ -233,47 +205,38 @@ pub(crate) const F1P_ANY: c_int = 3;
 pub(crate) const F1P_AND: c_int = 4;
 pub(crate) const F1P_OR: c_int = 5;
 pub(crate) const F1P_CAL: c_int = 6;
-
 #[inline]
 pub(crate) fn sift_agg_vatt_is_json(attno: c_int) -> bool {
     attno >= SIFT_AGG_JVIRT_VATT
 }
-
 #[inline]
 pub(crate) fn sift_agg_vatt_is_member(attno: c_int) -> bool {
     attno >= SIFT_AGG_JMEMBER_VATT
 }
-
 #[inline]
 pub(crate) fn sift_agg_vatt_leaf(attno: c_int) -> c_int {
     (attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN
 }
-
 #[inline]
 pub(crate) fn sift_agg_vatt_is_presence(attno: c_int) -> bool {
     (SIFT_AGG_JPRES_VATT..SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN).contains(&attno)
 }
-
 #[inline]
 pub(crate) fn sift_agg_vatt_is_held(attno: c_int) -> bool {
     (SIFT_AGG_JHELD_VATT..SIFT_AGG_JHELD_VATT + SIFT_AGG_JVIRT_SPAN).contains(&attno)
 }
-
 #[inline]
 pub(crate) fn sift_agg_vatt_is_type(attno: c_int) -> bool {
     (F1_AGG_JTYPE_VATT..SIFT_AGG_JTEXT_VATT).contains(&attno) || sift_agg_vatt_is_presence(attno)
 }
-
 #[inline]
 pub(crate) fn sift_agg_vatt_is_int_cast(attno: c_int) -> bool {
     (SIFT_AGG_JINT_VATT..SIFT_AGG_JINT_VATT + SIFT_AGG_JVIRT_SPAN).contains(&attno)
 }
-
 #[inline]
 pub(crate) fn sift_agg_member_vatt(jmember: c_int, jsonb_cast: bool) -> c_int {
     SIFT_AGG_JMEMBER_VATT + 2 * (jmember - 1) + c_int::from(jsonb_cast)
 }
-
 #[inline]
 pub(crate) fn sift_agg_jvatt_base(jtype: bool, jint: bool, typid: u32) -> c_int {
     use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT8OID};
@@ -295,7 +258,6 @@ pub(crate) fn sift_agg_jvatt_base(jtype: bool, jint: bool, typid: u32) -> c_int 
         SIFT_AGG_JTEXT_VATT
     }
 }
-
 #[inline]
 pub(crate) fn sift_agg_col_is_flag(c: &sift_pg_agg_exec::expr_str::CSiftAggCol) -> bool {
     c.src == SAGG_SRC_ATTR
@@ -303,7 +265,6 @@ pub(crate) fn sift_agg_col_is_flag(c: &sift_pg_agg_exec::expr_str::CSiftAggCol) 
         && c.jleaf == 0
         && (SIFT_AGG_XFLAG_VATT..SIFT_AGG_XFLAG_VATT + 16).contains(&c.attno)
 }
-
 #[inline]
 pub(crate) fn sift_agg_col_input_attno(c: &sift_pg_agg_exec::expr_str::CSiftAggCol) -> c_int {
     if c.jmember > 0 {
@@ -314,7 +275,6 @@ pub(crate) fn sift_agg_col_input_attno(c: &sift_pg_agg_exec::expr_str::CSiftAggC
     }
     sift_agg_jvatt_base(c.jtype, c.jint, c.typid) + c.jleaf - 1
 }
-
 #[inline]
 pub(crate) fn sift_agg_vatt_col(
     attno: c_int,
@@ -338,66 +298,65 @@ pub(crate) fn sift_agg_vatt_col(
         collid: 0,
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_spec_fvec(
     s: *const crate::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> c_int {
-    let sr = unsafe { &*s };
-    let mut at = 2 * sr.naggs;
-    for i in 0..sr.naggs as usize {
-        at += unsafe { (*sr.agg.add(i)).nxcols };
+    unsafe {
+        let sr = &*s;
+        let mut at = 2 * sr.naggs;
+        for i in 0..sr.naggs as usize {
+            at += (*sr.agg.add(i)).nxcols;
+        }
+        at
     }
-    at
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_spec_nvec(
     s: *const crate::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> c_int {
     unsafe { sift_agg_spec_fvec(s) + (*s).nfcols }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_vec_takes_nan(
     spec: *const crate::execution_kernels::agg_abi::CSiftAggSpec,
     v: c_int,
 ) -> bool {
-    use sift_abi::pg::NUMERICOID;
-    let sr = unsafe { &*spec };
-    let f = v - unsafe { sift_agg_spec_fvec(spec) };
-    if f >= 0 && f < sr.nfcols {
-        let fc = &sr.fcol[f as usize];
-        return fc.typid == NUMERICOID && fc.derive == 0;
-    }
-    if v >= 2 * sr.naggs {
-        return true;
-    }
-    if v < sr.naggs {
-        let a = unsafe { &*sr.agg.add(v as usize) };
-        let reads = a.kind != SAGG_COUNT_STAR && a.kind != SAGG_GROUPING;
-        let takes = matches!(
-            a.kind,
-            SAGG_COUNT
-                | SAGG_SUM
-                | SAGG_AVG
-                | SAGG_MIN
-                | SAGG_MAX
-                | SAGG_SUM_DISTINCT
-                | SAGG_AVG_DISTINCT
-        ) || (a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0);
-        if reads && (takes || a.nxcols > 0) {
+    unsafe {
+        use sift_abi::pg::NUMERICOID;
+        let sr = &*spec;
+        let f = v - sift_agg_spec_fvec(spec);
+        if f >= 0 && f < sr.nfcols {
+            let fc = &sr.fcol[f as usize];
+            return fc.typid == NUMERICOID && fc.derive == 0;
+        }
+        if v >= 2 * sr.naggs {
             return true;
         }
+        if v < sr.naggs {
+            let a = &*sr.agg.add(v as usize);
+            let reads = a.kind != SAGG_COUNT_STAR && a.kind != SAGG_GROUPING;
+            let takes = matches!(
+                a.kind,
+                SAGG_COUNT
+                    | SAGG_SUM
+                    | SAGG_AVG
+                    | SAGG_MIN
+                    | SAGG_MAX
+                    | SAGG_SUM_DISTINCT
+                    | SAGG_AVG_DISTINCT
+            ) || (a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0);
+            if reads && (takes || a.nxcols > 0) {
+                return true;
+            }
+        }
+        sift_pg_agg_exec::s1_gen_exports::sift_agg_vec_of_gen(spec.cast(), v)
     }
-    unsafe { sift_pg_agg_exec::s1_gen_exports::sift_agg_vec_of_gen(spec.cast(), v) }
 }
-
 #[inline]
 pub(crate) fn sift_agg_elem_fn_tests_only(fn_kind: u32) -> bool {
     fn_kind == ELEM_PATH || fn_kind == ELEM_INT_ARRAY
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_stream_joined(
     x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
@@ -415,7 +374,6 @@ pub(crate) unsafe fn sift_agg_stream_joined(
     }
     any
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_ext_stream(
     x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
@@ -428,37 +386,38 @@ pub(crate) unsafe fn sift_agg_ext_stream(
         core::ptr::addr_of!(xr.streams[(s - 1) as usize])
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_ext_stream_names(
     x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
 ) -> *mut core::ffi::c_void {
-    let xr = unsafe { &*x };
-    if s == 0 {
-        xr.elem_names
-    } else {
-        unsafe { crate::root::pg_callbacks::list_nth_ptr(xr.stream_names.cast(), s - 1) }
+    unsafe {
+        let xr = &*x;
+        if s == 0 {
+            xr.elem_names
+        } else {
+            crate::root::pg_callbacks::list_nth_ptr(xr.stream_names.cast(), s - 1)
+        }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_ext_stream_array(
     x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
 ) -> *mut core::ffi::c_void {
-    let xr = unsafe { &*x };
-    if s == 0 {
-        if xr.elem_array.is_null() {
-            core::ptr::null_mut()
+    unsafe {
+        let xr = &*x;
+        if s == 0 {
+            if xr.elem_array.is_null() {
+                core::ptr::null_mut()
+            } else {
+                crate::root::pg_callbacks::list_nth_ptr(xr.elem_array.cast(), 0)
+            }
         } else {
-            unsafe { crate::root::pg_callbacks::list_nth_ptr(xr.elem_array.cast(), 0) }
+            crate::root::pg_callbacks::list_nth_ptr(xr.stream_arrays.cast(), s - 1)
         }
-    } else {
-        unsafe { crate::root::pg_callbacks::list_nth_ptr(xr.stream_arrays.cast(), s - 1) }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_xdim_key_is_col(
     xd: *const crate::execution_kernels::agg_abi::CSiftAggXDim,
@@ -466,7 +425,6 @@ pub(crate) unsafe fn sift_agg_xdim_key_is_col(
 ) -> bool {
     unsafe { (*xd).kx[k as usize] == 0 }
 }
-
 #[inline]
 pub(crate) fn sift_agg_key_bin_ptr(
     spec: &crate::execution_kernels::agg_abi::CSiftAggSpec,
@@ -479,7 +437,6 @@ pub(crate) fn sift_agg_key_bin_ptr(
     }
     core::ptr::null()
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_unnest_cardinality_input(
     e: *const crate::execution_kernels::agg_abi::CSiftAggXElem,

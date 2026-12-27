@@ -1,9 +1,5 @@
-//! Shared C-ABI constants for `bm25`.
-
 #![cfg_attr(not(feature = "host-pg"), allow(dead_code, unused_imports))]
-
 use core::ffi::c_int;
-
 pub(crate) use sift_bm25::dict::{
     SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE,
 };
@@ -12,7 +8,6 @@ pub(crate) use sift_bm25::{
     SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF,
     SIFT_PREFIX_SEP,
 };
-
 #[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::ERR_FEATURE_NOT_SUPPORTED;
 #[allow(unused_imports)]
@@ -41,8 +36,7 @@ pub(crate) const SIFT_ATTR_MAXCOLS: usize = 8;
 pub(crate) use sift_pg_base::abi::consts::SIFT_BIND_SCORE;
 pub(crate) const SIFT_BIND_CAPPED: c_int = 0x02;
 pub(crate) use sift_pg_base::abi::engine::SIFT_SB_SHIFT;
-pub(crate) use sift_pg_core::sys::root::SIFT_BLK_PAGES;
-pub(crate) use sift_pg_core::sys::root::SIFT_BLK_SHIFT;
+pub(crate) use sift_pg_core::sys::root::{SIFT_BLK_PAGES, SIFT_BLK_SHIFT};
 pub const SIFT_BLKS_PER_SB: usize = sift_pg_base::abi::consts::SIFT_SB_PAGES / SIFT_BLK_PAGES;
 pub(crate) const SIFT_CUR_BUF: usize = 32768;
 pub(crate) const SIFT_DF_CLASSES: usize = 9;

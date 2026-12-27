@@ -1,16 +1,10 @@
-//! Rust scope planner driver (`sift_agg_scope_upper_paths`), backed by
-//! `#![forbid(unsafe_code)]` `sift_scope_plan::{plan_core, scope_drivers}`.
-
-use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{
     CScopeDimJoin, CScopeLookupJoin, CScopePlan, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi,
     pg_regrow_array,
 };
+use crate::plan::consts::AGG_REFUSE_SCOPE;
+use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
 use crate::plan::rewrites::partition::{sift_agg_live_leaves, sift_agg_partitioned_rel_ok};
 use crate::plan::scope::keys_cube::keys::key_count_ok;
 use crate::plan::scope::keys_cube::try_list_cube;
@@ -32,142 +26,146 @@ use crate::plan::scope::plan_path::path::scope_alike;
 use crate::plan::scope::plan_path::{
     fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
 use sift_scope_plan::plan_core::validate_summary_target;
 use sift_scope_plan::scope_drivers::{
     ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation, drive_upper_paths,
 };
-
-use crate::plan::consts::AGG_REFUSE_SCOPE;
-
 pub unsafe fn sift_rs_scope_plan_add_col(p: *mut CScopePlan, e: *mut c_void, what: c_int) {
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        let len = list_len(p2u(plan.scan_tlist))?;
-        for i in 0..len {
-            let te = list_nth(p2u(plan.scan_tlist), i)?;
-            let te_expr = pg(7, te, 0, 11)?[0];
-            if expr_eq(te_expr, p2u(e))? {
+    unsafe {
+        let _: Result<(), sift_host::SiftError> = (|| {
+            let Some(plan) = p.as_mut() else {
                 return Ok(());
+            };
+            let len = list_len(p2u(plan.scan_tlist))?;
+            for i in 0..len {
+                let te = list_nth(p2u(plan.scan_tlist), i)?;
+                let te_expr = pg(7, te, 0, 11)?[0];
+                if expr_eq(te_expr, p2u(e))? {
+                    return Ok(());
+                }
             }
-        }
-        let _ = cat(5, p2u(&mut plan.scan_tlist), 2, 4, &[copy_obj(p2u(e))?])?;
-        unsafe {
-            pg_regrow_array(&mut plan.spec.col, plan.spec.ncols, &mut plan.cap_cols, 16);
-            let idx = plan.spec.ncols as usize;
-            opt_slice_mut(plan.spec.col, idx + 1)[idx] = what;
-        }
-        plan.spec.ncols += 1;
-        Ok(())
-    })();
+            let _ = cat(5, p2u(&mut plan.scan_tlist), 2, 4, &[copy_obj(p2u(e))?])?;
+            {
+                pg_regrow_array(&mut plan.spec.col, plan.spec.ncols, &mut plan.cap_cols, 16);
+                let idx = plan.spec.ncols as usize;
+                opt_slice_mut(plan.spec.col, idx + 1)[idx] = what;
+            }
+            plan.spec.ncols += 1;
+            Ok(())
+        })();
+    }
 }
-
 pub unsafe fn sift_rs_scope_plan_order_target_plan(
     p: *mut CScopePlan,
     target_exprs: *const sift_abi::PgList,
 ) {
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        let ncols = plan.spec.ncols.max(0) as usize;
-        if ncols == 0 {
-            return Ok(());
-        }
-        let nt = list_len(p2u(target_exprs))?.max(0) as usize;
-        let mut tmatches = vec![-1i32; nt];
-        for (ti, tm) in tmatches.iter_mut().enumerate() {
-            let e = list_nth(p2u(target_exprs), ti as c_int)?;
-            for i in 0..ncols {
-                let te = list_nth(p2u(plan.scan_tlist), i as c_int)?;
-                if expr_eq(pg(7, te, 0, 11)?[0], e)? {
-                    *tm = i as i32;
-                    break;
+    unsafe {
+        let _: Result<(), sift_host::SiftError> = (|| {
+            let Some(plan) = p.as_mut() else {
+                return Ok(());
+            };
+            let ncols = plan.spec.ncols.max(0) as usize;
+            if ncols == 0 {
+                return Ok(());
+            }
+            let nt = list_len(p2u(target_exprs))?.max(0) as usize;
+            let mut tmatches = vec![-1i32; nt];
+            for (ti, tm) in tmatches.iter_mut().enumerate() {
+                let e = list_nth(p2u(target_exprs), ti as c_int)?;
+                for i in 0..ncols {
+                    let te = list_nth(p2u(plan.scan_tlist), i as c_int)?;
+                    if expr_eq(pg(7, te, 0, 11)?[0], e)? {
+                        *tm = i as i32;
+                        break;
+                    }
                 }
             }
-        }
-        let cols_in: Vec<i32> = unsafe { opt_slice(plan.spec.col, ncols) }.to_vec();
-        let mut perm = vec![0i32; ncols];
-        let mut cols_out = vec![0i32; ncols];
-        let n = sift_scope_plan::plan_core::order_like_target_perm(
-            &tmatches,
-            &cols_in,
-            &mut perm,
-            &mut cols_out,
-        );
-        let mut sorted = 0u64;
-        for (i, &pi) in perm.iter().enumerate().take(n) {
-            let te = list_nth(p2u(plan.scan_tlist), pi)?;
-            let _ = pg(7, te, (i + 1) as u64, 29)?;
-            sorted = lappend(sorted, te)?;
-        }
-        unsafe { opt_slice_mut(plan.spec.col, n) }.copy_from_slice(&cols_out[..n]);
-        plan.scan_tlist = u2p(sorted);
-        Ok(())
-    })();
+            let cols_in: Vec<i32> = opt_slice(plan.spec.col, ncols).to_vec();
+            let mut perm = vec![0i32; ncols];
+            let mut cols_out = vec![0i32; ncols];
+            let n = sift_scope_plan::plan_core::order_like_target_perm(
+                &tmatches,
+                &cols_in,
+                &mut perm,
+                &mut cols_out,
+            );
+            let mut sorted = 0u64;
+            for (i, &pi) in perm.iter().enumerate().take(n) {
+                let te = list_nth(p2u(plan.scan_tlist), pi)?;
+                let _ = pg(7, te, (i + 1) as u64, 29)?;
+                sorted = lappend(sorted, te)?;
+            }
+            opt_slice_mut(plan.spec.col, n).copy_from_slice(&cols_out[..n]);
+            plan.scan_tlist = u2p(sorted);
+            Ok(())
+        })();
+    }
 }
-
 pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
-    let plan = unsafe { &mut *p };
-    let key_type = plan.spec.key_type;
-    let relid = cat(3, p2u(plan.irel), 12, 1, &[]).map_or(0, |r| r[0] as u32);
-    let summary_oid = if plan.summary.is_null() {
-        0
-    } else {
-        cat(3, p2u(plan.summary), 12, 1, &[]).map_or(0, |r| r[0] as u32)
-    };
-    let mut sp: CScopeSpec = unsafe { MaybeUninit::zeroed().assume_init() };
-    sp.relid = relid;
-    sp.summary_oid = summary_oid;
-    sp.is_table = plan.index.is_null();
-    sp.ord = ord;
-    sp.key_type = key_type;
-    sp.group_dim = -1;
-    sp.use_rollup = -1;
-    sp.bin_band_meas = -1;
-    plan.spec = sp;
-    plan.cap_aggs = 0;
-    plan.cap_cols = 0;
-    plan.cap_groups = 0;
-    plan.cap_filters = 0;
-    plan.cap_lookup_groups = 0;
-    plan.key_expr = ptr::null_mut();
-    plan.month_expr = ptr::null_mut();
-    plan.dim_group_expr = ptr::null_mut();
-    plan.member_cover_expr = ptr::null_mut();
-    plan.bin_band_expr = ptr::null_mut();
-    plan.period_shift_var = ptr::null();
-    plan.member_cover_path = ptr::null_mut();
-    plan.pairs_member_att = 0;
-    plan.bin_qual_meas = -1;
-    plan.bin_qual_mask = 63;
-    if plan.ndim_rels > 0 {
-        plan.spec.dim_joins = pg_alloc_typed::<CScopeDimJoin>(plan.ndim_rels as usize, true)
-            .unwrap_or(ptr::null_mut());
+    unsafe {
+        let plan = &mut *p;
+        let key_type = plan.spec.key_type;
+        let relid = cat(3, p2u(plan.irel), 12, 1, &[]).map_or(0, |r| r[0] as u32);
+        let summary_oid = if plan.summary.is_null() {
+            0
+        } else {
+            cat(3, p2u(plan.summary), 12, 1, &[]).map_or(0, |r| r[0] as u32)
+        };
+        let mut sp: CScopeSpec = MaybeUninit::zeroed().assume_init();
+        sp.relid = relid;
+        sp.summary_oid = summary_oid;
+        sp.is_table = plan.index.is_null();
+        sp.ord = ord;
+        sp.key_type = key_type;
+        sp.group_dim = -1;
+        sp.use_rollup = -1;
+        sp.bin_band_meas = -1;
+        plan.spec = sp;
+        plan.cap_aggs = 0;
+        plan.cap_cols = 0;
+        plan.cap_groups = 0;
+        plan.cap_filters = 0;
+        plan.cap_lookup_groups = 0;
+        plan.key_expr = ptr::null_mut();
+        plan.month_expr = ptr::null_mut();
+        plan.dim_group_expr = ptr::null_mut();
+        plan.member_cover_expr = ptr::null_mut();
+        plan.bin_band_expr = ptr::null_mut();
+        plan.period_shift_var = ptr::null();
+        plan.member_cover_path = ptr::null_mut();
+        plan.pairs_member_att = 0;
+        plan.bin_qual_meas = -1;
+        plan.bin_qual_mask = 63;
+        if plan.ndim_rels > 0 {
+            plan.spec.dim_joins = pg_alloc_typed::<CScopeDimJoin>(plan.ndim_rels as usize, true)
+                .unwrap_or(ptr::null_mut());
+        }
+        if plan.nlookup_rels > 0 {
+            plan.spec.lookups =
+                pg_alloc_typed::<CScopeLookupJoin>(plan.nlookup_rels as usize, true)
+                    .unwrap_or(ptr::null_mut());
+        }
+        plan.dim_null_exprs = ptr::null_mut();
+        plan.lookup_null_exprs = ptr::null_mut();
+        plan.lo_exprs = ptr::null_mut();
+        plan.hi_exprs = ptr::null_mut();
+        plan.lo_strats = ptr::null_mut();
+        plan.hi_strats = ptr::null_mut();
+        plan.dim_set_exprs = ptr::null_mut();
+        plan.period_exprs = ptr::null_mut();
+        plan.map_out_exprs = ptr::null_mut();
+        plan.scan_tlist = ptr::null_mut();
+        plan.f8_aggs = ptr::null_mut();
+        plan.map_has_cuts = false;
+        plan.has_map_distinct_id = false;
+        plan.has_map_distinct_ent = false;
+        plan.period_shift_neg = false;
+        plan.has_distinct_agg = false;
     }
-    if plan.nlookup_rels > 0 {
-        plan.spec.lookups = pg_alloc_typed::<CScopeLookupJoin>(plan.nlookup_rels as usize, true)
-            .unwrap_or(ptr::null_mut());
-    }
-    plan.dim_null_exprs = ptr::null_mut();
-    plan.lookup_null_exprs = ptr::null_mut();
-    plan.lo_exprs = ptr::null_mut();
-    plan.hi_exprs = ptr::null_mut();
-    plan.lo_strats = ptr::null_mut();
-    plan.hi_strats = ptr::null_mut();
-    plan.dim_set_exprs = ptr::null_mut();
-    plan.period_exprs = ptr::null_mut();
-    plan.map_out_exprs = ptr::null_mut();
-    plan.scan_tlist = ptr::null_mut();
-    plan.f8_aggs = ptr::null_mut();
-    plan.map_has_cuts = false;
-    plan.has_map_distinct_id = false;
-    plan.has_map_distinct_ent = false;
-    plan.period_shift_neg = false;
-    plan.has_distinct_agg = false;
 }
-
 fn extract_agg_target_vecs(plan: &CScopePlan) -> (u8, Vec<u32>, Vec<i32>, Vec<i32>) {
     let grain = if plan.spec.by_month {
         expr_grain(plan.month_expr).unwrap_or(0) as u8
@@ -187,7 +185,6 @@ fn extract_agg_target_vecs(plan: &CScopePlan) -> (u8, Vec<u32>, Vec<i32>, Vec<i3
     }
     (grain, kinds, fclauses, attnos)
 }
-
 pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -228,7 +225,6 @@ pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> boo
     })();
     ok
 }
-
 struct DirectCandHost {
     p: *mut CScopePlan,
     rel: *mut c_void,
@@ -240,7 +236,6 @@ struct DirectCandHost {
     cand: *mut CScopePlan,
     n_idx: c_int,
 }
-
 impl DirectCandHost {
     unsafe fn new(
         p: *mut CScopePlan,
@@ -274,7 +269,6 @@ impl DirectCandHost {
         }
     }
 }
-
 impl Drop for DirectCandHost {
     fn drop(&mut self) {
         let _ = pg_free(p2u(self.base));
@@ -282,7 +276,6 @@ impl Drop for DirectCandHost {
         let _ = pg_free(p2u(self.cand));
     }
 }
-
 impl ScopeCandidateHost for DirectCandHost {
     fn n_indexes(&self) -> i32 {
         self.n_idx
@@ -360,7 +353,6 @@ impl ScopeCandidateHost for DirectCandHost {
         unsafe { ptr::copy_nonoverlapping(self.best, self.p, 1) };
     }
 }
-
 unsafe fn compile_relation_direct(
     p: *mut CScopePlan,
     like: *const CScopePlan,
@@ -371,7 +363,6 @@ unsafe fn compile_relation_direct(
     let mut host = unsafe { DirectCandHost::new(p, like, extra, out) };
     drive_compile_relation(&mut host, mode)
 }
-
 pub unsafe fn sift_agg_scope_compile_summary_rel(
     p: *mut CScopePlan,
     extra: *mut sift_abi::PgGroupPathExtra,
@@ -379,7 +370,6 @@ pub unsafe fn sift_agg_scope_compile_summary_rel(
 ) -> bool {
     unsafe { compile_relation_direct(p, ptr::null(), extra, out, ScopeCompileMode::Summary) }
 }
-
 struct DirectUpperHost {
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
@@ -390,22 +380,18 @@ struct DirectUpperHost {
     plan: *mut CScopePlan,
     why: *const c_char,
 }
-
 impl ScopePlanHost for DirectUpperHost {
     fn upper_precheck(&mut self) -> bool {
         plan_upper_precheck(self.root, self.input_rel.cast(), self.out).unwrap_or(false)
             && !unsafe { sift_cte_join_needs_deferred_fence(self.root.cast()) }
     }
-
     fn resolve_semi(&mut self) -> (i32, i32, bool) {
         let _ = resolve_semi(self.scope, self.root, self.input_rel, &mut self.semi);
         let nji = pg(10, p2u(self.root), 0, 2).map_or(0, |r| r[0] as i32);
         let nrels = bms_count(p2u(self.semi.rels)).unwrap_or(0);
         (nji, nrels, self.semi.folded != 0)
     }
-
     fn try_multi_rel_strategies(&mut self) -> bool {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let tc = crate::plan::scope::pg_leaf::TryAuxCtx {
                 scope: self.scope,
@@ -437,7 +423,6 @@ impl ScopePlanHost for DirectUpperHost {
                 )
         }
     }
-
     fn refuse_shape(&mut self) {
         if let Ok(w) = crate::plan::pb::scope::scope_shape_why_rs(self.root, self.semi.base)
             && !w.is_null()
@@ -445,13 +430,11 @@ impl ScopePlanHost for DirectUpperHost {
             crate::plan::pb::refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, w, true);
         }
     }
-
     fn upper_rel_pair(&mut self) -> (i32, i32) {
         let a = bms_next(p2u(self.semi.rels), -1).unwrap_or(-1);
         let b = bms_next(p2u(self.semi.rels), a).unwrap_or(-1);
         (a, b)
     }
-
     fn setup_pair_plan(&mut self, fact_rti: i32, pairs_rti: i32) -> (bool, bool) {
         let p: *mut CScopePlan = if self.plan.is_null() {
             let Ok(fresh) = pg_alloc_typed::<CScopePlan>(1, true) else {
@@ -484,7 +467,6 @@ impl ScopePlanHost for DirectUpperHost {
             && unsafe { sift_agg_scope_pairs_joined(p) };
         (ok, partitioned)
     }
-
     fn compile_partitioned(&mut self, mode: ScopeCompileMode) -> bool {
         let leaves = unsafe { sift_agg_live_leaves(self.root, (*self.plan).fact) };
         let nleaves = list_len(p2u(leaves)).unwrap_or(0);
@@ -529,18 +511,15 @@ impl ScopePlanHost for DirectUpperHost {
         }
         emitted
     }
-
     fn compile_single(&mut self, mode: ScopeCompileMode) -> bool {
         unsafe { compile_relation_direct(self.plan, ptr::null(), self.extra, self.out, mode) }
     }
-
     fn emit_single_path(&mut self) {
         if let Ok(list) = lappend(0, p2u(self.plan)) {
             let _ = add_path_parts(list, self.input_rel, self.out, self.extra);
             let _ = list_free(list);
         }
     }
-
     fn take_pair_why(&mut self) -> bool {
         let w = unsafe { (*self.plan).why };
         if !w.is_null() {
@@ -550,7 +529,6 @@ impl ScopePlanHost for DirectUpperHost {
             false
         }
     }
-
     fn refuse_why(&mut self) {
         if !self.why.is_null() {
             crate::plan::pb::refuse::arm_refused_cstr_rs(
@@ -562,7 +540,6 @@ impl ScopePlanHost for DirectUpperHost {
         }
     }
 }
-
 impl Drop for DirectUpperHost {
     fn drop(&mut self) {
         if !self.plan.is_null() {
@@ -570,11 +547,6 @@ impl Drop for DirectUpperHost {
         }
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_upper_paths` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// All pointers must be valid PG planner pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_upper_paths(
     scope: *const c_void,

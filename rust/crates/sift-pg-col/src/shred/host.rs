@@ -1,18 +1,13 @@
-//! Host bridge and C-caller trampolines for JSONB/array shredding
-//! (replaces `src/host_pg/col_shred_pg.c` and `sift_flip7_jsonb_*` / `sift_col_shred_*`).
-
+pub(super) use crate::am::index_options::SIFT_COL_PRESENT_NULLABLE;
 use crate::leaves::values;
-use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::shred::abi::PayFn;
-use crate::shred::pg::CR3JsonbVal;
-
 #[cfg(feature = "testing")]
 pub use crate::shred::jsonb_values::sift_r3_recheck_init_fmgr;
+use crate::shred::pg::CR3JsonbVal;
+pub(super) use crate::{
+    shred::abi::SIFT_SHRED_MAP, shred::abi::SIFT_SHRED_NO_KEY, shred::abi::SIFT_SHRED_SKIP,
+    shred::abi::SIFT_SHRED_STOP,
+};
 pub use crate::{
     shred::jsonb_values::col_shred_create_try,
     shred::jsonb_values::sift_flip7_jsonb_desc_attr_info,
@@ -35,12 +30,6 @@ pub use crate::{
     shred::jsonb_values::sift_r3_recheck_save_error,
     shred::jsonb_values::sift_r3_recheck_value_text,
 };
-
-pub(super) use crate::am::index_options::SIFT_COL_PRESENT_NULLABLE;
-pub(super) use crate::{
-    shred::abi::SIFT_SHRED_MAP, shred::abi::SIFT_SHRED_NO_KEY, shred::abi::SIFT_SHRED_SKIP,
-    shred::abi::SIFT_SHRED_STOP,
-};
 pub(super) use crate::{
     shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL, shred::pg::JBV_NUMERIC,
     shred::pg::JBV_STRING,
@@ -50,15 +39,16 @@ pub(super) use crate::{
     suggest_walk::WJB_ELEM, suggest_walk::WJB_END_ARRAY, suggest_walk::WJB_END_OBJECT,
     suggest_walk::WJB_KEY, suggest_walk::WJB_VALUE,
 };
-
+use core::cell::Cell;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(super) const SIFT_SHRED_RECHECK_ELEMS: u32 = 16_777_216;
 pub(super) const SIFT_SHRED_RECHECK_BYTES: u32 = 268_435_456;
 pub(super) const SIFT_COL_PRESENT_NONE: c_int = 1;
-
 unsafe extern "C" {
     pub fn sift_shred_pay_jsonb(ev: *const c_void, len: *mut u32) -> *const c_char;
 }
-
 pub(super) const JENTRY_OFFLENMASK: u32 = 0x0FFF_FFFF;
 pub(super) const JENTRY_TYPEMASK: u32 = 0x7000_0000;
 pub(super) const JENTRY_HAS_OFF: u32 = 0x8000_0000;
@@ -72,16 +62,13 @@ pub(super) const JB_CMASK: u32 = 0x0FFF_FFFF;
 pub(super) const JB_FSCALAR: u32 = 0x1000_0000;
 pub(super) const JB_FOBJECT: u32 = 0x2000_0000;
 pub(super) const JB_FARRAY: u32 = 0x4000_0000;
-
 pub(super) const JBV_ARRAY: c_int = 0x10;
 pub(super) const JBV_OBJECT: c_int = 0x11;
-
 pub(super) const JBI_ARRAY_START: u8 = 0;
 pub(super) const JBI_ARRAY_ELEM: u8 = 1;
 pub(super) const JBI_OBJECT_START: u8 = 2;
 pub(super) const JBI_OBJECT_KEY: u8 = 3;
 pub(super) const JBI_OBJECT_VALUE: u8 = 4;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct FastJbIter {
@@ -94,7 +81,6 @@ pub(super) struct FastJbIter {
     pub(super) state: u8,
     pub(super) is_scalar: bool,
 }
-
 impl Default for FastJbIter {
     fn default() -> Self {
         Self {
@@ -109,15 +95,11 @@ impl Default for FastJbIter {
         }
     }
 }
-
 std::thread_local! {
     static FAST_JB_POOL: core::cell::UnsafeCell<[FastJbIter; 32]> =
         core::cell::UnsafeCell::new([FastJbIter::default(); 32]);
     static FAST_JB_BUSY: Cell<u32> = const { Cell::new(0) };
 }
-
-// ---- shred_abi.rs / shred_pg.rs / shred_recheck.rs host wrappers ----
-
 pub unsafe fn sift_r3_shred_ctx_create(
     parent: *mut HostMemCtx,
     _name: *const c_char,
@@ -135,21 +117,18 @@ pub unsafe fn sift_r3_shred_ctx_create(
     }
     st
 }
-
 pub unsafe fn sift_r3_shred_ctx_delete(cx: *mut HostMemCtx) {
     if !cx.is_null() {
         let mut eb = SiftErrBuf::default();
         let _ = unsafe { crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut eb) };
     }
 }
-
 pub unsafe fn sift_r3_memctx_reset(cx: *mut HostMemCtx) {
     if !cx.is_null() {
         let mut eb = SiftErrBuf::default();
         let _ = unsafe { crate::pg_prim::sift_host_pg_mcxt_reset(cx, &mut eb) };
     }
 }
-
 pub unsafe fn sift_r3_shred_call_pay_fn(
     pay_fn: PayFn,
     ev: *const c_void,
@@ -170,12 +149,8 @@ pub unsafe fn sift_r3_shred_call_pay_fn(
     }
     st
 }
-
 #[inline]
 pub(super) unsafe fn write_jbv(jbv_buf: *mut c_void, ty: c_int, a: usize, b: usize, c: u8) {
-    // Matches PG struct JsonbValue on 64-bit little-endian:
-    // offset 0: enum jbvType type (u32)
-    // offset 8: union { numeric(*mut), boolean(u8), string{len:i32, val:*mut}, array{nElems:i32, elems:*mut, rawScalar:u8}, object{nPairs:i32, pairs:*mut}, binary{len:i32, data:*mut} }
     let base = jbv_buf.cast::<u8>();
     unsafe {
         ptr::write(base.cast::<u32>(), ty as u32);
@@ -200,7 +175,6 @@ pub(super) unsafe fn write_jbv(jbv_buf: *mut c_void, ty: c_int, a: usize, b: usi
         }
     }
 }
-
 #[inline]
 pub(super) unsafe fn fast_jb_off(children: *const u32, idx: u32) -> u32 {
     let mut off = 0u32;
@@ -215,7 +189,6 @@ pub(super) unsafe fn fast_jb_off(children: *const u32, idx: u32) -> u32 {
     }
     off
 }
-
 #[inline]
 pub(super) unsafe fn fast_jb_fill(
     je: u32,
@@ -300,7 +273,6 @@ pub(super) unsafe fn fast_jb_fill(
         _ => false,
     }
 }
-
 pub unsafe fn sift_r3_jb_root_info(
     jb: *const c_void,
     is_scalar: &mut bool,
@@ -315,19 +287,15 @@ pub unsafe fn sift_r3_jb_root_info(
     *cont_out = cont.cast();
     *cont_len_out = varsize - 4;
 }
-
 pub unsafe fn sift_r3_jb_container_size(cont: *const c_void) -> u32 {
     unsafe { *cont.cast::<u32>() & JB_CMASK }
 }
-
 pub unsafe fn sift_r3_jb_container_is_array(cont: *const c_void) -> bool {
     unsafe { (*cont.cast::<u32>() & JB_FARRAY) != 0 }
 }
-
 pub unsafe fn sift_r3_jb_init_binary_val(jbv_buf: *mut c_void, cont: *const c_void, len: c_int) {
     unsafe { write_jbv(jbv_buf, JBV_BINARY, cont as usize, len as usize, 0) };
 }
-
 pub unsafe fn sift_r3_jb_get_key(
     cont: *const c_void,
     key: *const c_char,
@@ -337,7 +305,6 @@ pub unsafe fn sift_r3_jb_get_key(
     found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *found_out = false;
         let hdr = *cont.cast::<u32>();
@@ -397,13 +364,11 @@ pub unsafe fn sift_r3_jb_get_key(
         st
     }
 }
-
 pub unsafe fn sift_r3_jb_iter_init(
     cont: *const c_void,
     it_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *it_out = ptr::null_mut();
         let hdr = *cont.cast::<u32>();
@@ -453,7 +418,6 @@ pub unsafe fn sift_r3_jb_iter_init(
         st
     }
 }
-
 #[inline]
 pub(super) fn fast_jb_slot(raw: *mut c_void) -> Option<usize> {
     FAST_JB_POOL.with(|pool| {
@@ -467,7 +431,6 @@ pub(super) fn fast_jb_slot(raw: *mut c_void) -> Option<usize> {
         }
     })
 }
-
 pub unsafe fn sift_r3_jb_iter_next(
     it_io: *mut *mut c_void,
     jbv_buf: *mut c_void,
@@ -570,7 +533,6 @@ pub unsafe fn sift_r3_jb_iter_next(
     }
     st
 }
-
 pub unsafe fn sift_r3_jb_iter_free(it: *mut c_void) {
     if it.is_null() {
         return;
@@ -581,14 +543,12 @@ pub unsafe fn sift_r3_jb_iter_free(it: *mut c_void) {
         unsafe { crate::pg_prim::sift_cpg_pfree(it) };
     }
 }
-
 pub unsafe fn sift_r3_numeric_scale(
     num: *const c_void,
     out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b0 = unsafe { *num.cast::<u8>() };
-    // Uncompressed, non-external PG varlena (little-endian): 1-byte header has bit 0 set and != 0x01; 4-byte uncompressed has bits 0..1 == 0
     let data = if (b0 & 1) != 0 && b0 != 1 {
         Some(unsafe { num.cast::<u8>().add(1) })
     } else if (b0 & 3) == 0 {
@@ -615,7 +575,6 @@ pub unsafe fn sift_r3_numeric_scale(
     }
     st
 }
-
 unsafe extern "C" {
     pub fn sift_r3_check_stack_depth(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_r3_numeric_float8(
@@ -629,7 +588,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe extern "C" {
     pub fn sift_r3_shred_limit(which: c_int, def: u32) -> u32;
 }

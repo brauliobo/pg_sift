@@ -1,11 +1,8 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-
-use core::ptr;
-
 use crate::cube::abi::*;
 use crate::f2::cube::{palloc, set_err};
 use crate::host::sift_mem_end;
-
+use core::ptr;
 #[inline]
 pub unsafe fn sift_f2a_sbld_evict_l1_info(
     b: *const RustScopeBuild,
@@ -18,7 +15,6 @@ pub unsafe fn sift_f2a_sbld_evict_l1_info(
         *time_leaf = br.spec.time_leaf;
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_sbld_l1_info(
     b: *mut RustScopeBuild,
@@ -43,12 +39,10 @@ pub unsafe fn sift_f2a_sbld_l1_info(
         *l1pool = (&raw mut br.l1pool);
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_sbld_bump_l1_flushes(b: *mut RustScopeBuild) {
     unsafe { (*b).stats_core[8] += 1 };
 }
-
 pub unsafe fn sift_f2a_sbld_append_node(
     b: *mut RustScopeBuild,
     n: &NodeRecC,
@@ -79,12 +73,10 @@ pub unsafe fn sift_f2a_sbld_append_node(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
     unsafe { MemoryContextMemAllocated(cx, recurse) }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_sbld_time_info(
     b: *mut RustScopeBuild,
@@ -107,7 +99,6 @@ pub unsafe fn sift_f2a_sbld_time_info(
         *block = (&raw mut br.end_work.time_block);
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_scpool_write_init(
     wr: *mut SiftScopeWriteC,
@@ -120,7 +111,6 @@ pub unsafe fn sift_f2a_scpool_write_init(
         w.arg = p.cast();
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_sbld_key_rec_set_l2(
     rec: *mut SiftKeyRecC,
@@ -132,13 +122,11 @@ pub unsafe fn sift_f2a_sbld_key_rec_set_l2(
         (*rec).l2block_len = len;
     }
 }
-
 #[inline]
 pub(crate) unsafe fn close_pool_files(p: *mut SiftScopePoolC, fn_ptr: *const c_void) {
     let mut a = SiftF2aPgArgs::new(&[2], &[p.cast(), fn_ptr.cast_mut()]);
     f2a_q(7, &mut a);
 }
-
 #[inline]
 unsafe fn close_sort_files(s: *mut SiftScopeSortC, fn_ptr: *const c_void) {
     unsafe {
@@ -146,7 +134,6 @@ unsafe fn close_sort_files(s: *mut SiftScopeSortC, fn_ptr: *const c_void) {
         close_pool_files(&raw mut (*s).pool[1], fn_ptr);
     }
 }
-
 pub unsafe fn sift_f2a_sbld_end_close_files(
     w_v: *mut c_void,
     parts_v: *mut c_void,
@@ -170,7 +157,6 @@ pub unsafe fn sift_f2a_sbld_end_close_files(
         }
     }
 }
-
 pub unsafe fn sift_f2a_sbld_run_close_files(b_v: *mut RustScopeBuild) {
     unsafe {
         let b = &mut *b_v;
@@ -193,7 +179,6 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b_v: *mut RustScopeBuild) {
         b.em = ptr::null_mut();
     }
 }
-
 pub unsafe fn sift_f2a_sbld_build_close_files(b_v: *mut crate::cube::abi::RustScopeBuild) {
     unsafe {
         let b = &mut *b_v;
@@ -208,7 +193,6 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b_v: *mut crate::cube::abi::RustSc
         sift_mem_end(&raw mut b.mem);
     }
 }
-
 pub unsafe fn sift_f2a_sbld_preagg_info(
     b_v: *mut RustScopeBuild,
     src_v: *const SiftScopeGranSourceC,
@@ -248,7 +232,6 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
         *em_live = crate::f2::cube::ent_month_part::sift_em_live(b.em);
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_sbld_preagg_mask_info(
     b_v: *const RustScopeBuild,
@@ -275,7 +258,6 @@ pub unsafe fn sift_f2a_sbld_preagg_mask_info(
         }
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_sbld_preagg_head(
     b_v: *mut RustScopeBuild,
@@ -284,15 +266,14 @@ pub unsafe fn sift_f2a_sbld_preagg_head(
     head: *mut SiftScopeGranHeadC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(
-        &[0, gidx],
-        &[src_v.cast_mut().cast(), head.cast(), unsafe {
-            (*b_v).caller.cast()
-        }],
-    );
-    unsafe { f2a_op(12, &mut a, err) }
+    unsafe {
+        let mut a = SiftF2aPgArgs::new(
+            &[0, gidx],
+            &[src_v.cast_mut().cast(), head.cast(), (*b_v).caller.cast()],
+        );
+        f2a_op(12, &mut a, err)
+    }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_sbld_preagg_call(
     b_v: *mut RustScopeBuild,
@@ -303,22 +284,23 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(
-        &[6, base_gidx, ngranules],
-        &[
-            src_v.cast_mut().cast(),
-            core::ptr::null_mut(),
-            unsafe { (*b_v).caller.cast() },
-            ctx,
-        ],
-    );
-    let st = unsafe { f2a_op(12, &mut a, err) };
-    if st == SiftStatus::Ok {
-        *ok_out = a.b[0];
+    unsafe {
+        let mut a = SiftF2aPgArgs::new(
+            &[6, base_gidx, ngranules],
+            &[
+                src_v.cast_mut().cast(),
+                core::ptr::null_mut(),
+                (*b_v).caller.cast(),
+                ctx,
+            ],
+        );
+        let st = f2a_op(12, &mut a, err);
+        if st == SiftStatus::Ok {
+            *ok_out = a.b[0];
+        }
+        st
     }
-    st
 }
-
 #[inline]
 pub unsafe fn sift_f2a_spec_join_info(
     spec: *const SiftScopeBuildSpecC,
@@ -331,11 +313,9 @@ pub unsafe fn sift_f2a_spec_join_info(
         *flags = sp.flags;
     }
 }
-
 unsafe extern "C" fn pcw_pools_reset_cb(arg: *mut c_void) {
     unsafe { sift_f2a_pcw_pools_abort(arg.cast()) };
 }
-
 pub unsafe fn sift_f2a_pcw_pools_create(
     cx: *mut HostMemCtx,
     pool_inline: u64,
@@ -384,7 +364,6 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_f2a_pcw_pools_abort(p_v: *mut RustPcwPools) {
     unsafe {
         let p = &mut *p_v;
@@ -393,7 +372,6 @@ pub unsafe fn sift_f2a_pcw_pools_abort(p_v: *mut RustPcwPools) {
         close_sort_files(&raw mut p.entry_sort, ptr::null());
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_pcw_pools_fields(
     p_v: *mut RustPcwPools,
@@ -410,7 +388,6 @@ pub unsafe fn sift_f2a_pcw_pools_fields(
         *sort_budget = p.entry_sort.budget.cast();
     }
 }
-
 pub unsafe fn sift_f2a_sbld_pcontrib_info(
     b_v: *mut RustScopeBuild,
     track: &mut bool,
@@ -458,7 +435,6 @@ pub unsafe fn sift_f2a_sbld_pcontrib_info(
         *keys = b.keys;
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_sbld_pcontrib_set_ready(
     b_v: *mut RustScopeBuild,
@@ -476,7 +452,6 @@ pub unsafe fn sift_f2a_sbld_pcontrib_set_ready(
         }
     }
 }
-
 pub unsafe fn sift_f2a_merge_job_pcontrib_info(
     job_v: *const SiftScopeMergeJobC,
     nsrc: *mut u32,
@@ -517,7 +492,6 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
     job_v: *const RustRefreshJob,
@@ -536,7 +510,6 @@ pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
         *ndirty_part_ids = j.ndirty_part_ids;
     }
 }
-
 #[inline]
 pub(crate) fn f2a_cb_ptr(idx: u32) -> *const c_void {
     let mut a = SiftF2aPgArgs::new(&[idx], &[]);

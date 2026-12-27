@@ -1,19 +1,9 @@
-//! C-ABI FFI exports for compressed-chunk filter pushdown
-//! (`src/col/granule/cfilt/cc.c`), backed by `sift_granule::cfilt::filter_cc_live`.
-
+use crate::f2::storage::codec::cfilt::types::{SiftCfTest, test_to_rust};
+use crate::f2::storage::codec::core::{RsCcHandle, bit_words, col_nwords};
+use crate::f2::storage::common::corrupt_data;
 use core::ffi::c_void;
 use core::slice;
-
 use sift_granule::cfilt::{CfResult, filter_cc_live, set_i64_keys};
-
-use crate::f2::storage::codec::cfilt::types::{SiftCfTest, test_to_rust};
-use crate::f2::storage::codec::core::RsCcHandle;
-use crate::f2::storage::common::corrupt_data;
-
-use crate::f2::storage::codec::core::col_nwords;
-
-use crate::f2::storage::codec::core::bit_words;
-
 #[inline]
 fn fill_ones(dst: &mut [u64], n: u32) {
     let full = (n / 64) as usize;
@@ -26,14 +16,6 @@ fn fill_ones(dst: &mut [u64], n: u32) {
     }
     dst[i..].fill(0);
 }
-
-/// Evaluates `t` directly on an opened `RsCcHandle`, writing `dense[..SIFT_COL_NWORDS(n))`.
-///
-/// Sets `*handled_out = true` when handled and writes the unwrapped root tag to `*tag_out`.
-///
-/// # Safety
-/// `rs_cc` must be a valid `RsCcHandle`; `t` must be valid `SiftCfTest`;
-/// `live` is null or holds `ceil(n/64)` u64s; `dense` holds `SIFT_COL_NWORDS(n)` writable u64s.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
     rs_cc: *const c_void,
@@ -43,7 +25,6 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
     tag_out: &mut u8,
     handled_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(handled_out, false);
         if rs_cc.is_null() || t.is_null() {
@@ -96,12 +77,6 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
         Ok(())
     }
 }
-
-/// Wide-span IN-set evaluation over decoded i64 keys (`sift_cf_set_i64_keys`).
-///
-/// # Safety
-/// `keys` holds `nn` i64s; `set` holds `nset` sorted i64s; `live` is null or holds
-/// `ceil(nn/64)` u64s; `out` holds `SIFT_COL_NWORDS(nn)` writable u64s.
 pub unsafe fn sift_cf_set_i64_keys(
     keys: *const i64,
     nn: u32,
@@ -110,7 +85,6 @@ pub unsafe fn sift_cf_set_i64_keys(
     live: *const u64,
     out: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() || nn == 0 {
             return;

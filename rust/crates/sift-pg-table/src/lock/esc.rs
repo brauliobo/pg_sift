@@ -1,7 +1,6 @@
-//! Live C-ABI cutover for `src/table/f2/lock/esc.c`, backed by `sift-table-f2::lock`.
-
-pub use crate::host::sift_cache_limit_bytes;
-pub use crate::host::sift_xact_touch;
+use crate::common::pg_hash_combine;
+use crate::common::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
+pub use crate::host::{sift_cache_limit_bytes, sift_xact_touch};
 pub use crate::host::{
     sift_esc_coarse_enter, sift_esc_coarse_leave, sift_esc_dir_cap, sift_esc_dir_drop,
     sift_esc_dir_reap, sift_esc_entries, sift_esc_in_the_way, sift_fast_intent_conflict,
@@ -10,29 +9,21 @@ pub use crate::host::{
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
+use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
+use sift_pg_base::c::sift_host_hash_bytes;
 pub use sift_pg_base::pg::externs::{
     GetCurrentSubTransactionId, GetCurrentTransactionId, GetTopTransactionIdIfAny,
 };
-use std::collections::HashMap;
-
 use sift_shm::RelFileLocator;
-
-use crate::common::pg_hash_combine;
-use crate::common::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
-use sift_pg_base::c::sift_host_hash_bytes;
-
-use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
-
-pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
+use std::collections::HashMap;
 pub const SIFT_ROWLOCK_PART_TO_REL_AT: u32 = 16;
 pub const SIFT_ROWLOCK_RETRY_ROWS: u32 = 256;
 pub const SIFT_ROWLOCK_REL_ROW_CAP: u32 = 32768;
 pub const SIFT_TOUCHED_ROW_BYTES: u64 = 24;
 pub const SIFT_TOUCHED_CHUNK_ROWS: u64 = 512;
-
 const SIFT_ESC_FLAG_ACTIVE: u8 = 1 << 0;
 const SIFT_ESC_FLAG_PREPARED: u8 = 1 << 1;
-
 const SIFT_LOCK_REL_KEY_BLKNO: u32 = 0xFFFF_D000;
 const SIFT_LOCK_PART_KEY_BASE: u32 = 0xFFFF_D001;
 #[allow(unused_imports)]
@@ -42,19 +33,14 @@ const SIFT_LOCK_PART_ESC_BASE: u32 = 0xFFFF_E001;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
 pub const SIFT_F2_ROW_2PC_LOCK_BLKNO: u32 = 0xFFFF_F810;
-
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 pub use sift_pg_base::abi::consts::NO_LOCK;
 pub const ROW_SHARE_LOCK: c_int = 2;
+pub use crate::types::CEscModes as CSiftEscModes;
+use sift_abi::ffi::CSiftPartEscEntry;
 pub use sift_pg_base::abi::consts::SHARE_LOCK;
 use sift_pg_base::abi::consts::{ACCESS_EXCLUSIVE_LOCK, EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK};
-
-pub use crate::types::CEscModes as CSiftEscModes;
-
-use sift_abi::ffi::CSiftPartEscEntry;
-
 const _: () = assert!(core::mem::size_of::<CSiftPartEscEntry>() == 64);
-
 #[derive(Copy, Clone, Debug)]
 pub struct LocalLock {
     pub loc: RelFileLocator,
@@ -77,7 +63,6 @@ pub struct LocalLock {
     pub probe_epoch: u32,
     pub esc_sub: u32,
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct EscSubRecord {
     pub loc: RelFileLocator,
@@ -90,7 +75,6 @@ pub struct EscSubRecord {
     pub prev_esc_sub: u32,
     pub took_split_pin: bool,
 }
-
 #[derive(Debug)]
 pub struct EscState {
     pub shm: *mut c_void,
@@ -99,7 +83,6 @@ pub struct EscState {
     pub lock_idx: HashMap<(RelFileLocator, u64), usize>,
     pub sublog: Vec<EscSubRecord>,
 }
-
 impl Default for EscState {
     fn default() -> Self {
         Self {
@@ -111,11 +94,9 @@ impl Default for EscState {
         }
     }
 }
-
 thread_local! {
     pub static ESC: RefCell<EscState> = RefCell::new(EscState::default());
 }
-
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum DirOp {
     Publish,
@@ -124,7 +105,6 @@ pub enum DirOp {
     Retag,
     Prepared,
 }
-
 #[derive(Debug)]
 pub struct DirArg {
     pub loc: RelFileLocator,
@@ -134,31 +114,23 @@ pub struct DirArg {
     pub subxid: u32,
     pub mode: c_int,
 }
-
-pub use crate::leaf::lock::esc_attach_shm as sift_r3_esc_attach_shm;
-pub use crate::leaf::lock::esc_backend_cache_kb as sift_r3_esc_backend_cache_kb;
-pub use crate::leaf::lock::esc_dir_lock as sift_r3_esc_dir_lock;
-pub use crate::leaf::lock::esc_dir_n_ptr as sift_r3_esc_dir_n_ptr;
-pub use crate::leaf::lock::esc_dir_overflow_inc_and_log as sift_r3_esc_dir_overflow_inc_and_log;
-pub use crate::leaf::lock::esc_max_locks_per_xact as sift_r3_esc_max_locks_per_xact;
-pub use crate::leaf::lock::esc_max_prepared as sift_r3_esc_max_prepared;
-pub use crate::leaf::lock::esc_page_lock_try as sift_r3_esc_page_lock_try;
-pub use crate::leaf::lock::esc_page_unlock as sift_r3_esc_page_unlock;
-pub use crate::leaf::lock::esc_prepared_epoch_inc as sift_r3_esc_prepared_epoch_inc;
-pub use crate::leaf::lock::esc_prepared_epoch_read as sift_r3_esc_prepared_epoch_read;
-pub use crate::leaf::lock::esc_rel_ids as sift_r3_esc_rel_ids;
-pub use crate::leaf::lock::esc_release_cb_try as sift_r3_esc_release_cb_try;
-pub use crate::leaf::lock::esc_reset_txn_cx as sift_r3_esc_reset_txn_cx;
-pub use crate::leaf::lock::esc_temp_file_limit as sift_r3_esc_temp_file_limit;
-pub use crate::leaf::lock::esc_tmfd_set_xmax as sift_r3_esc_tmfd_set_xmax;
-pub use crate::leaf::lock::esc_xact_wait_try as sift_r3_esc_xact_wait_try;
-pub use crate::leaf::lock::lock_2pc_present as sift_lock_2pc_present;
-pub use crate::leaf::lock::sift_rowlock_txn_cx;
-
+pub use crate::leaf::lock::{
+    esc_attach_shm as sift_r3_esc_attach_shm, esc_backend_cache_kb as sift_r3_esc_backend_cache_kb,
+    esc_dir_lock as sift_r3_esc_dir_lock, esc_dir_n_ptr as sift_r3_esc_dir_n_ptr,
+    esc_dir_overflow_inc_and_log as sift_r3_esc_dir_overflow_inc_and_log,
+    esc_max_locks_per_xact as sift_r3_esc_max_locks_per_xact,
+    esc_max_prepared as sift_r3_esc_max_prepared, esc_page_lock_try as sift_r3_esc_page_lock_try,
+    esc_page_unlock as sift_r3_esc_page_unlock,
+    esc_prepared_epoch_inc as sift_r3_esc_prepared_epoch_inc,
+    esc_prepared_epoch_read as sift_r3_esc_prepared_epoch_read, esc_rel_ids as sift_r3_esc_rel_ids,
+    esc_release_cb_try as sift_r3_esc_release_cb_try, esc_reset_txn_cx as sift_r3_esc_reset_txn_cx,
+    esc_temp_file_limit as sift_r3_esc_temp_file_limit,
+    esc_tmfd_set_xmax as sift_r3_esc_tmfd_set_xmax, esc_xact_wait_try as sift_r3_esc_xact_wait_try,
+    lock_2pc_present as sift_lock_2pc_present, sift_rowlock_txn_cx,
+};
 unsafe extern "C" {
     pub fn GetCurrentTransactionNestLevel() -> c_int;
 }
-
 #[inline]
 pub const fn intent_modes(mode: c_int) -> CSiftEscModes {
     match mode {
@@ -180,7 +152,6 @@ pub const fn intent_modes(mode: c_int) -> CSiftEscModes {
         },
     }
 }
-
 #[inline]
 pub const fn coarse_modes(mode: c_int) -> CSiftEscModes {
     match mode {
@@ -202,7 +173,6 @@ pub const fn coarse_modes(mode: c_int) -> CSiftEscModes {
         },
     }
 }
-
 #[inline]
 pub const fn block_of(part_id: u64) -> u32 {
     if part_id == SIFT_ESC_PART_ALL {
@@ -211,7 +181,6 @@ pub const fn block_of(part_id: u64) -> u32 {
         SIFT_LOCK_PART_ESC_BASE + ((part_id % SIFT_LOCK_PART_ESC_SLOTS) as u32)
     }
 }
-
 #[inline]
 pub const fn key_block_of(part_id: u64) -> u32 {
     if part_id == SIFT_ESC_PART_ALL {
@@ -220,13 +189,11 @@ pub const fn key_block_of(part_id: u64) -> u32 {
         SIFT_LOCK_PART_KEY_BASE + ((part_id % SIFT_LOCK_PART_ESC_SLOTS) as u32)
     }
 }
-
 pub fn attach_shm_impl(create: bool) -> *mut c_void {
     ESC.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.shm.is_null() && !st.pglm {
             let mut pglm_out = false;
-            // SAFETY: attaches/creates shared memory segment in C.
             let s = unsafe { sift_r3_esc_attach_shm(create, &mut pglm_out) };
             st.shm = s;
             if pglm_out {
@@ -236,33 +203,21 @@ pub fn attach_shm_impl(create: bool) -> *mut c_void {
         st.shm
     })
 }
-
-/// Attaches (creating if absent) the shared row-lock segment.
 pub fn sift_lock_shm_attach() -> *mut c_void {
     attach_shm_impl(true)
 }
-
-/// Attaches the shared row-lock segment only if it already exists.
 pub fn sift_lock_shm_find() -> *mut c_void {
     attach_shm_impl(false)
 }
-
-/// Returns the escalation directory stripe for `(loc, part_id)`.
-///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator *`.
 pub unsafe fn sift_esc_stripe_of(loc: *const RelFileLocator, part_id: u64) -> u32 {
-    // SAFETY: `loc` is a valid `RelFileLocator` (`sizeof == 12`).
     let h = unsafe { sift_host_hash_bytes(loc.cast(), core::mem::size_of::<RelFileLocator>()) };
     pg_hash_combine(h, (part_id ^ (part_id >> 32)) as u32) % SIFT_ESC_STRIPES as u32
 }
-
 pub fn dir_apply(op: DirOp, a: &DirArg) -> bool {
     let shm = ESC.with(|c| c.borrow().shm);
     if shm.is_null() {
         return false;
     }
-    // SAFETY: computes stripe, obtains directory slice and count pointer.
     unsafe {
         let si = sift_esc_stripe_of(&a.loc, a.part_id);
         let entries = sift_esc_entries(shm, si).cast::<CSiftPartEscEntry>();
@@ -270,7 +225,6 @@ pub fn dir_apply(op: DirOp, a: &DirArg) -> bool {
         let cap = sift_esc_dir_cap(shm);
         let mut reaped = false;
         let mut e: *mut CSiftPartEscEntry;
-
         loop {
             e = ptr::null_mut();
             sift_r3_esc_dir_lock(shm, si, true);
@@ -295,7 +249,6 @@ pub fn dir_apply(op: DirOp, a: &DirArg) -> bool {
             }
             break;
         }
-
         let mut ok = true;
         if op == DirOp::Publish && e.is_null() {
             ok = *n_ptr < cap;
@@ -343,39 +296,24 @@ pub fn dir_apply(op: DirOp, a: &DirArg) -> bool {
         ok
     }
 }
-
 pub fn conflicting_xid(loc: &RelFileLocator, part_id: u64, want: CSiftEscModes) -> u32 {
     let shm = ESC.with(|c| c.borrow().shm);
     if shm.is_null() {
         return 0;
     }
-    // SAFETY: queries escalation directory and fast intentions.
     unsafe { sift_esc_in_the_way(shm, loc, part_id, want) }
 }
-
-/// Finds a conflicting holder XID for `(loc, part_id, mode)`.
-///
 pub fn sift_esc_find_conflicting_xid(loc: &RelFileLocator, part_id: u64, mode: c_int) -> u32 {
     conflicting_xid(&*loc, part_id, intent_modes(mode))
 }
-
-/// Drops directory entries for relation `loc`.
-///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator *`.
 pub unsafe fn sift_esc_drop_rel(loc: *const RelFileLocator) {
     let shm = ESC.with(|c| c.borrow().shm);
-    // SAFETY: drops relation entries from escalation directory.
     unsafe { sift_esc_dir_drop(shm, loc, 0) };
 }
-
-/// Drops directory entries for database `db`.
 pub fn sift_esc_drop_db(db: u32) {
     let shm = ESC.with(|c| c.borrow().shm);
-    // SAFETY: drops database entries from escalation directory.
     unsafe { sift_esc_dir_drop(shm, ptr::null(), db) };
 }
-
 pub fn ensure_lock(
     st: &mut EscState,
     loc: RelFileLocator,
@@ -390,7 +328,6 @@ pub fn ensure_lock(
         let _ = ensure_lock(st, loc, dbid, relid, SIFT_ESC_PART_ALL);
     }
     if st.locks.is_empty() {
-        // SAFETY: lazily creates transaction-scoped PG memory context for row locks.
         unsafe {
             let _ = sift_rowlock_txn_cx();
         }
@@ -420,53 +357,48 @@ pub fn ensure_lock(
     st.lock_idx.insert((loc, part_id), idx);
     idx
 }
-
 pub fn note_transition(st: &mut EscState, idx: usize) {
-    // SAFETY: reads transaction nest level and current subxid.
-    if unsafe { GetCurrentTransactionNestLevel() } <= 1 {
-        return;
+    unsafe {
+        if GetCurrentTransactionNestLevel() <= 1 {
+            return;
+        }
+        let sub = GetCurrentSubTransactionId();
+        let l = st.locks[idx];
+        if st
+            .sublog
+            .iter()
+            .rev()
+            .take_while(|r| r.subxid == sub)
+            .any(|r| r.loc == l.loc && r.part_id == l.part_id)
+        {
+            return;
+        }
+        st.sublog.push(EscSubRecord {
+            loc: l.loc,
+            part_id: l.part_id,
+            subxid: sub,
+            prev_intent: l.intent_mode,
+            prev_esc: l.esc_mode,
+            prev_held_max: l.held_max,
+            prev_fast: l.fast_mode,
+            prev_esc_sub: l.esc_sub,
+            took_split_pin: false,
+        });
     }
-    // SAFETY: reads current subxid.
-    let sub = unsafe { GetCurrentSubTransactionId() };
-    let l = st.locks[idx];
-    if st
-        .sublog
-        .iter()
-        .rev()
-        .take_while(|r| r.subxid == sub)
-        .any(|r| r.loc == l.loc && r.part_id == l.part_id)
-    {
-        return;
-    }
-    st.sublog.push(EscSubRecord {
-        loc: l.loc,
-        part_id: l.part_id,
-        subxid: sub,
-        prev_intent: l.intent_mode,
-        prev_esc: l.esc_mode,
-        prev_held_max: l.held_max,
-        prev_fast: l.fast_mode,
-        prev_esc_sub: l.esc_sub,
-        took_split_pin: false,
-    });
 }
-
 #[inline]
 pub fn dir_arg_of(l: &LocalLock) -> DirArg {
-    DirArg {
-        loc: l.loc,
-        part_id: l.part_id,
-        // SAFETY: reads top xid if any.
-        top: unsafe { GetTopTransactionIdIfAny() },
-        cur: 0,
-        // SAFETY: reads current subxid.
-        subxid: unsafe { GetCurrentSubTransactionId() },
-        mode: c_int::from(l.esc_mode.max(0)),
+    unsafe {
+        DirArg {
+            loc: l.loc,
+            part_id: l.part_id,
+            top: GetTopTransactionIdIfAny(),
+            cur: 0,
+            subxid: GetCurrentSubTransactionId(),
+            mode: c_int::from(l.esc_mode.max(0)),
+        }
     }
 }
-
-/// Reports whether `loc` has escalated in the current transaction.
-///
 pub fn sift_esc_rel_is_escalated(loc: &RelFileLocator) -> bool {
     let locator = *loc;
     ESC.with(|cell| {
@@ -476,9 +408,6 @@ pub fn sift_esc_rel_is_escalated(loc: &RelFileLocator) -> bool {
             .is_some_and(|&i| st.locks[i].esc_mode >= 0 || st.locks[i].n_esc_parts > 0)
     })
 }
-
-/// Notes acquisition of a tier-1 row lock on `(loc, part_id)`.
-///
 pub fn sift_esc_note_tier1_acquire(loc: &RelFileLocator, part_id: u64, mode: c_int, new_row: bool) {
     let locator = *loc;
     ESC.with(|cell| {
@@ -502,13 +431,7 @@ pub fn sift_esc_note_tier1_acquire(loc: &RelFileLocator, part_id: u64, mode: c_i
         st.locks[ri].held_max = st.locks[ri].held_max.max(m);
     });
 }
-
-/// Notes release of `count` tier-1 row locks on `(loc, part_id)`.
-///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator *`.
 pub unsafe fn sift_esc_note_tier1_release(loc: *const RelFileLocator, part_id: u64, count: u32) {
-    // SAFETY: `loc` is valid.
     let locator = unsafe { *loc };
     ESC.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -520,20 +443,13 @@ pub unsafe fn sift_esc_note_tier1_release(loc: *const RelFileLocator, part_id: u
         }
     });
 }
-
-/// Reports whether a prepared transaction may hold row locks on `rel`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sift_r3_esc_max_prepared() == 0 {
             return false;
         }
         let mut loc = RelFileLocator::default();
-        let mut dbid = 0u32;
-        let mut relid = 0u32;
+        let (mut dbid, mut relid) = (0u32, 0u32);
         sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
         let shm = attach_shm_impl(true);
         let cur_epoch = if !shm.is_null() {
@@ -557,9 +473,6 @@ pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> b
         })
     }
 }
-
-/// Returns lock-manager IDs for `loc` during PREPARE.
-///
 pub fn sift_esc_prepared_ids(
     loc: &RelFileLocator,
     dbid: &mut u32,
@@ -580,113 +493,109 @@ pub fn sift_esc_prepared_ids(
         true
     })
 }
-
-/// Subtransaction event handler for tier-2/3 escalation state.
 pub fn sift_esc_subxact_event(event: c_int, mysubid: u32, parentsubid: u32) {
-    if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
-        return;
-    }
-    let abort = event == SUBXACT_EVENT_ABORT_SUB;
-    let shm = ESC.with(|c| c.borrow().shm);
-    let mut dir_ops: Vec<(DirOp, DirArg)> = Vec::new();
-    let mut fast_restores: Vec<(c_int, c_int)> = Vec::new();
-    let mut coarse_leaves: Vec<(RelFileLocator, u64)> = Vec::new();
-
-    ESC.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let mut first = st.sublog.len();
-        while first > 0 && st.sublog[first - 1].subxid == mysubid {
-            first -= 1;
+    unsafe {
+        if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
+            return;
         }
-        let popped: Vec<EscSubRecord> = st.sublog.drain(first..).collect();
-        for r in popped.iter().rev() {
-            if abort {
-                let Some(&li) = st.lock_idx.get(&(r.loc, r.part_id)) else {
-                    continue;
-                };
-                let ri_opt = st.lock_idx.get(&(r.loc, SIFT_ESC_PART_ALL)).copied();
-                let mut a = dir_arg_of(&st.locks[li]);
-                a.mode = c_int::from(r.prev_esc.max(0));
-                if r.prev_esc < 0 && st.locks[li].esc_mode >= 0 {
-                    if st.locks[li].published {
-                        dir_ops.push((DirOp::Remove, a));
+        let abort = event == SUBXACT_EVENT_ABORT_SUB;
+        let shm = ESC.with(|c| c.borrow().shm);
+        let mut dir_ops: Vec<(DirOp, DirArg)> = Vec::new();
+        let mut fast_restores: Vec<(c_int, c_int)> = Vec::new();
+        let mut coarse_leaves: Vec<(RelFileLocator, u64)> = Vec::new();
+        ESC.with(|cell| {
+            let mut st = cell.borrow_mut();
+            let mut first = st.sublog.len();
+            while first > 0 && st.sublog[first - 1].subxid == mysubid {
+                first -= 1;
+            }
+            let popped: Vec<EscSubRecord> = st.sublog.drain(first..).collect();
+            for r in popped.iter().rev() {
+                if abort {
+                    let Some(&li) = st.lock_idx.get(&(r.loc, r.part_id)) else {
+                        continue;
+                    };
+                    let ri_opt = st.lock_idx.get(&(r.loc, SIFT_ESC_PART_ALL)).copied();
+                    let mut a = dir_arg_of(&st.locks[li]);
+                    a.mode = c_int::from(r.prev_esc.max(0));
+                    if r.prev_esc < 0 && st.locks[li].esc_mode >= 0 {
+                        if st.locks[li].published {
+                            dir_ops.push((DirOp::Remove, a));
+                        }
+                        if r.part_id != SIFT_ESC_PART_ALL
+                            && let Some(ri) = ri_opt
+                        {
+                            st.locks[ri].n_esc_parts -= 1;
+                        }
+                        st.locks[li].published = false;
+                        if st.locks[li].coarse_counted {
+                            coarse_leaves.push((st.locks[li].loc, st.locks[li].part_id));
+                            st.locks[li].coarse_counted = false;
+                        }
+                    } else if r.prev_esc >= 0
+                        && st.locks[li].esc_mode != r.prev_esc
+                        && st.locks[li].published
+                    {
+                        dir_ops.push((DirOp::Mode, a));
                     }
-                    if r.part_id != SIFT_ESC_PART_ALL
+                    if st.locks[li].fast_mode != r.prev_fast {
+                        fast_restores.push((
+                            c_int::from(st.locks[li].fast_slot),
+                            c_int::from(r.prev_fast),
+                        ));
+                        st.locks[li].fast_mode = r.prev_fast;
+                        if r.prev_fast < 0 {
+                            st.locks[li].fast_slot = -1;
+                        }
+                    }
+                    st.locks[li].esc_mode = r.prev_esc;
+                    st.locks[li].esc_sub = r.prev_esc_sub;
+                    st.locks[li].held_max = r.prev_held_max;
+                    st.locks[li].intent_mode = r.prev_intent;
+                    if r.took_split_pin
                         && let Some(ri) = ri_opt
                     {
-                        st.locks[ri].n_esc_parts -= 1;
+                        st.locks[ri].split_pinned = false;
                     }
-                    st.locks[li].published = false;
-                    if st.locks[li].coarse_counted {
-                        coarse_leaves.push((st.locks[li].loc, st.locks[li].part_id));
-                        st.locks[li].coarse_counted = false;
-                    }
-                } else if r.prev_esc >= 0
-                    && st.locks[li].esc_mode != r.prev_esc
-                    && st.locks[li].published
+                } else if let Some(&li) = st.lock_idx.get(&(r.loc, r.part_id))
+                    && st.locks[li].esc_sub == mysubid
+                    && st.locks[li].esc_mode >= 0
                 {
-                    dir_ops.push((DirOp::Mode, a));
-                }
-                if st.locks[li].fast_mode != r.prev_fast {
-                    fast_restores.push((
-                        c_int::from(st.locks[li].fast_slot),
-                        c_int::from(r.prev_fast),
-                    ));
-                    st.locks[li].fast_mode = r.prev_fast;
-                    if r.prev_fast < 0 {
-                        st.locks[li].fast_slot = -1;
+                    st.locks[li].esc_sub = parentsubid;
+                    if st.locks[li].published {
+                        let mut a = dir_arg_of(&st.locks[li]);
+                        a.subxid = parentsubid;
+                        dir_ops.push((DirOp::Retag, a));
                     }
-                }
-                st.locks[li].esc_mode = r.prev_esc;
-                st.locks[li].esc_sub = r.prev_esc_sub;
-                st.locks[li].held_max = r.prev_held_max;
-                st.locks[li].intent_mode = r.prev_intent;
-                if r.took_split_pin
-                    && let Some(ri) = ri_opt
-                {
-                    st.locks[ri].split_pinned = false;
-                }
-            } else if let Some(&li) = st.lock_idx.get(&(r.loc, r.part_id))
-                && st.locks[li].esc_sub == mysubid
-                && st.locks[li].esc_mode >= 0
-            {
-                st.locks[li].esc_sub = parentsubid;
-                if st.locks[li].published {
-                    let mut a = dir_arg_of(&st.locks[li]);
-                    a.subxid = parentsubid;
-                    dir_ops.push((DirOp::Retag, a));
                 }
             }
-        }
-        if !abort {
-            for mut r in popped {
-                r.subxid = parentsubid;
-                if let Some(existing) = st
-                    .sublog
-                    .iter_mut()
-                    .rev()
-                    .take_while(|x| x.subxid == parentsubid)
-                    .find(|x| x.loc == r.loc && x.part_id == r.part_id)
-                {
-                    existing.took_split_pin |= r.took_split_pin;
-                } else {
-                    st.sublog.push(r);
+            if !abort {
+                for mut r in popped {
+                    r.subxid = parentsubid;
+                    if let Some(existing) = st
+                        .sublog
+                        .iter_mut()
+                        .rev()
+                        .take_while(|x| x.subxid == parentsubid)
+                        .find(|x| x.loc == r.loc && x.part_id == r.part_id)
+                    {
+                        existing.took_split_pin |= r.took_split_pin;
+                    } else {
+                        st.sublog.push(r);
+                    }
                 }
             }
+        });
+        for (op, a) in dir_ops {
+            let _ = dir_apply(op, &a);
         }
-    });
-
-    for (op, a) in dir_ops {
-        let _ = dir_apply(op, &a);
-    }
-    if !shm.is_null() {
-        for (loc, pid) in coarse_leaves {
-            // SAFETY: decrements `coarse_active`.
-            unsafe { sift_esc_coarse_leave(shm, &loc, pid) };
-        }
-        for (slot, prev) in fast_restores {
-            // SAFETY: restores fast-intent slot.
-            unsafe { sift_fast_intent_restore(shm, slot, prev) };
+        if !shm.is_null() {
+            for (loc, pid) in coarse_leaves {
+                sift_esc_coarse_leave(shm, &loc, pid);
+            }
+            for (slot, prev) in fast_restores {
+                sift_fast_intent_restore(shm, slot, prev);
+            }
         }
     }
 }

@@ -1,6 +1,3 @@
-//! Rust-side fast-path dispatch for Format-2 PG leaf ops (`c_op`, `d_op`, `d2_op`, `cd_op`),
-//! keeping `host_pg/table_f2_pg_vacuum.c` restricted to irreducible PG C-API leaf primitives.
-
 use crate::common::sift_tbl_f2_pg_log;
 use crate::host::{
     sift_f2_vacuum_progress_begin, sift_f2_vacuum_progress_dead, sift_f2_vacuum_progress_end,
@@ -17,22 +14,6 @@ use sift_pg_col::gran::chunk_api::sift_granule_tags;
 use sift_pg_col::gran::tramps::sift_granule_visit_wide;
 mod cd;
 mod d;
-pub use crate::leaf::dispatch::cd::*;
-pub use crate::leaf::dispatch::d::*;
-
-use core::ffi::{c_int, c_void};
-use core::mem::offset_of;
-use core::ptr;
-use core::sync::atomic::Ordering;
-use std::ffi::CString;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::meta::meta_seal_buf;
-use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_host::SiftError;
-
 use crate::f2::api_slot_vac::sift_f2_slot_getattr_single;
 use crate::f2::slot_fetch::sift_rs_f2_slot_patch_datum;
 use crate::host::{
@@ -45,50 +26,50 @@ use crate::host::{
     sift_r3_stage_flush_with_deletes, sift_stage_has_pending, sift_xlog_catch_release,
     xlog_done_inner,
 };
-use crate::leaf::CSiftF2HostOps;
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::CSiftTblF2ExtraPrefix;
+pub use crate::leaf::dispatch::cd::*;
+pub use crate::leaf::dispatch::d::*;
 use crate::leaf::lock::xid_fxid_at;
-use crate::leaf::lock_op;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
-use crate::leaf::sift_f2_pg_c_op_try;
-use crate::leaf::sift_f2_pg_def_pth_op_try;
-use crate::leaf::sift_f2_pg_rel_info;
-use crate::leaf::sift_f2_pg_snap_info;
-use crate::leaf::sift_tbl_host_ops;
+use crate::leaf::{
+    CSiftF2HostOps, CSiftF2PgIo, CSiftTblF2ExtraPrefix, lock_op, sift_f2_pg_c_op_try,
+    sift_f2_pg_def_pth_op_try, sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_tbl_host_ops,
+};
 use crate::types::{
     CSiftF2Store, CSiftManifestPublish, CSiftNewPageLog, CSiftXlog, sift_manifest_publish_unlock,
 };
-use sift_pg_base::abi::consts::MAX_BLOCK_NUMBER;
-use sift_pg_base::c::sift_host_alloc;
-use sift_pg_base::c::sift_host_buffile_close;
-use sift_pg_base::c::sift_host_buffile_create_temp;
-use sift_pg_base::c::sift_host_free;
-use sift_pg_base::c::sift_host_hash_bytes;
-use sift_pg_base::c::sift_host_hash_bytes_ext;
-
-use sift_pg_base::abi::consts::SIFT_PAGE_DATA_OFFSET;
+use core::ffi::{c_int, c_void};
+use core::mem::offset_of;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::meta::meta_seal_buf;
+use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_host::SiftError;
+use sift_pg_base::abi::consts::{MAX_BLOCK_NUMBER, SIFT_PAGE_DATA_OFFSET};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
+use sift_pg_base::c::{
+    sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_free,
+    sift_host_hash_bytes, sift_host_hash_bytes_ext,
+};
 use sift_pg_base::sys::pg_layout;
+use std::ffi::CString;
 const SIFT_PAGE_SPECIAL: u16 = (BLCKSZ - 16) as u16;
 const SIFT_PT_FSM_META: u16 = 39;
 use crate::common::SIFT_ROCOMPAT_TABLE_VM;
 const PROGRESS_VACUUM_PHASE_VACUUM_INDEX: c_int = 2;
 const PROGRESS_VACUUM_PHASE_INDEX_CLEANUP: c_int = 4;
-
 use crate::host::{
     sift_r3_host_current_subxid, sift_r3_host_guc_work_mem, sift_r3_host_has_own_xid,
     sift_r3_host_in_parallel_mode, sift_r3_host_maint_is_autovacuum, sift_r3_host_snap_is_mvcc,
 };
-
 #[inline]
 pub(super) unsafe fn sift_r3_pg_pred_nleaves(cols: *const c_void, pred: *const c_void) -> c_int {
     unsafe { crate::host::sift_f2_pred_nleaves(cols.cast(), pred.cast()) }
 }
-
 use crate::host::{sift_cd_pg_delta_changes, sift_mf_pg_page_expect_snap_try};
-
 unsafe extern "C" {
     static sift_tbl_v2_ops: c_void;
     fn sift_f2_slot_ops() -> *const c_void;
@@ -101,14 +82,11 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_headered_strings: bool;
 }
-
 pub mod pg_off {
     use sift_pg_base::sys::{SiftPgLayout, pg_layout};
-
     macro_rules! fields {
         ($($name:ident => $field:ident),+ $(,)?) => {
             $(pub const $name: usize = core::mem::offset_of!(SiftPgLayout, $field);)+
-
             pub fn get(field: usize) -> usize {
                 let layout = pg_layout();
                 match field {
@@ -118,7 +96,6 @@ pub mod pg_off {
             }
         };
     }
-
     fields! {
         ATT_BYVAL => att_byval,
         ATT_TYPMOD => att_typmod,
@@ -137,7 +114,6 @@ pub mod pg_off {
         SC_RELOID => reloid,
     }
 }
-
 #[inline]
 fn new_table_compat() -> u64 {
     #[cfg(feature = "testing")]
@@ -148,35 +124,32 @@ fn new_table_compat() -> u64 {
     }
     sift_tbl_host_ops.base_compat_flags
 }
-
 #[inline]
 fn log_debug1(msg: &str) {
     if let Ok(c) = CString::new(msg) {
         unsafe { sift_tbl_f2_pg_log(14, c.as_ptr()) };
     }
 }
-
 #[inline]
 unsafe fn page_layout_ok(pg: *const u8) -> bool {
-    let (lower, upper, special) = unsafe {
-        (
+    unsafe {
+        let (lower, upper, special) = (
             *pg.add(pg_layout().page_lower).cast::<u16>(),
             *pg.add(pg_layout().page_upper).cast::<u16>(),
             *pg.add(pg_layout().page_special).cast::<u16>(),
-        )
-    };
-    let ptype = unsafe { *pg.add(usize::from(SIFT_PAGE_SPECIAL)).cast::<u16>() };
-    special == SIFT_PAGE_SPECIAL
-        && lower >= SIFT_PAGE_DATA_OFFSET as u16
-        && lower <= upper
-        && upper <= special
-        && (upper == special || ptype == SIFT_PT_FSM_META)
+        );
+        let ptype = *pg.add(usize::from(SIFT_PAGE_SPECIAL)).cast::<u16>();
+        special == SIFT_PAGE_SPECIAL
+            && lower >= SIFT_PAGE_DATA_OFFSET as u16
+            && lower <= upper
+            && upper <= special
+            && (upper == special || ptype == SIFT_PT_FSM_META)
+    }
 }
-
 #[inline]
 unsafe fn page_opaque(pg: *const u8) -> (u16, u16, u32, u64) {
-    let op = unsafe { pg.add(usize::from(SIFT_PAGE_SPECIAL)) };
     unsafe {
+        let op = pg.add(usize::from(SIFT_PAGE_SPECIAL));
         (
             *op.cast::<u16>(),
             *op.add(2).cast::<u16>(),
@@ -185,23 +158,20 @@ unsafe fn page_opaque(pg: *const u8) -> (u16, u16, u32, u64) {
         )
     }
 }
-
 #[inline]
 unsafe fn page_lsn(pg: *const u8) -> u64 {
-    let lsn = unsafe { pg.add(pg_layout().page_lsn).cast::<u32>() };
-    let (hi, lo) = unsafe { (*lsn, *lsn.add(1)) };
-    (u64::from(hi) << 32) | u64::from(lo)
+    unsafe {
+        let lsn = pg.add(pg_layout().page_lsn).cast::<u32>();
+        let (hi, lo) = (*lsn, *lsn.add(1));
+        (u64::from(hi) << 32) | u64::from(lo)
+    }
 }
-
 pub fn col_meta_update_raw<F>(rel: *mut HostRel, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(&mut SiftColMetaPageData) -> bool,
 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut buf = 0i32;
-        let mut page = ptr::null_mut();
-
+        let (mut buf, mut page) = (0i32, ptr::null_mut());
         sift_f2_pg_col_meta_lock_try(
             rel,
             i32::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE),
@@ -235,7 +205,6 @@ where
         r
     }
 }
-
 pub fn vm_store_meta_inner(
     rel: *mut HostRel,
     en: bool,
@@ -277,57 +246,54 @@ pub fn vm_store_meta_inner(
         true
     })
 }
-
 struct VbChunkCtx {
     rel: *mut HostRel,
     exhausted: bool,
     err: Option<SiftError>,
 }
-
 unsafe extern "C" fn dml_vb_chunk_cb(arg: *mut c_void, want: u64, got: *mut u64) -> u64 {
-    let c = unsafe { &mut *arg.cast::<VbChunkCtx>() };
-    let mut first = 0u64;
-    let mut take = 0u64;
-    let res = col_meta_update_raw(c.rel, |m| {
-        first = m.next_vblock;
-        let lim = u64::from(MAX_BLOCK_NUMBER);
-        take = if first < lim {
-            want.min(lim - first)
-        } else {
-            0
-        };
-        if take == 0 {
-            c.exhausted = true;
-            return false;
+    unsafe {
+        let c = &mut *arg.cast::<VbChunkCtx>();
+        let (mut first, mut take) = (0u64, 0u64);
+        let res = col_meta_update_raw(c.rel, |m| {
+            first = m.next_vblock;
+            let lim = u64::from(MAX_BLOCK_NUMBER);
+            take = if first < lim {
+                want.min(lim - first)
+            } else {
+                0
+            };
+            if take == 0 {
+                c.exhausted = true;
+                return false;
+            }
+            m.next_vblock = first + take;
+            true
+        });
+        if let Err(e) = res {
+            c.err = Some(e);
+            *got = 0;
+            return 0;
         }
-        m.next_vblock = first + take;
-        true
-    });
-    if let Err(e) = res {
-        c.err = Some(e);
-        unsafe { *got = 0 };
-        return 0;
+        *got = take;
+        first
     }
-    unsafe { *got = take };
-    first
 }
-
 #[inline]
 unsafe fn varlena_size_any(p: *const u8) -> u32 {
-    let b0 = unsafe { *p };
-    if (b0 & 1) != 0 {
-        u32::from((b0 >> 1) & 0x7F)
-    } else {
-        unsafe { *p.cast::<u32>() >> 2 }
+    unsafe {
+        let b0 = *p;
+        if (b0 & 1) != 0 {
+            u32::from((b0 >> 1) & 0x7F)
+        } else {
+            *p.cast::<u32>() >> 2
+        }
     }
 }
-
 pub(super) fn pg_call(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     unsafe { host_result!(sift_f2_pg_c_op_try(op, io)) }
 }
-
 pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match op {
             1 | 2 => {
@@ -390,7 +356,6 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 }
                 let p = raw.cast::<u8>();
                 let xip = p.add(snap_sz).cast::<u32>();
-
                 *p.add(pg_layout().snap_type).cast::<c_int>() = pg_layout().snapshot_mvcc;
                 *p.add(pg_layout().snap_xmin).cast::<u32>() = io.b;
                 *p.add(pg_layout().snap_xmax).cast::<u32>() = sift_r3_host_read_next_fxid() as u32;
@@ -401,7 +366,6 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 *p.add(pg_layout().snap_xcnt).cast::<u32>() = io.a;
                 *p.add(pg_layout().snap_copied).cast::<bool>() = true;
                 *p.add(pg_layout().snap_cid).cast::<u32>() = io.c;
-
                 io.p2 = raw;
                 pg_call(15, io)
             }
@@ -568,7 +532,6 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                         io.p2,
                     );
                 }
-
                 Ok(())
             }
             44 => {
@@ -583,7 +546,6 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 };
                 d_op_dispatch(14, &mut sio)?;
                 let mut ty = 0i32;
-
                 sift_f2_pg_snap_info(
                     sio.p3,
                     &mut ty,
@@ -592,7 +554,6 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     ptr::null_mut(),
                     ptr::null_mut(),
                 );
-
                 io.a = ty as u32;
                 io.b0 = !sio.p4.is_null();
                 Ok(())
@@ -601,18 +562,16 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         }
     }
 }
-
 #[inline]
 unsafe fn slot_unpack_tid(slot: *mut sift_abi::HostSlot, pk: u64) {
-    let blk = (pk >> 16) as u32;
-    let dst = unsafe { slot.byte_add(pg_layout().slot_tid).cast::<u16>() };
     unsafe {
+        let blk = (pk >> 16) as u32;
+        let dst = slot.byte_add(pg_layout().slot_tid).cast::<u16>();
         *dst = (blk >> 16) as u16;
         *dst.add(1) = blk as u16;
         *dst.add(2) = pk as u16;
     }
 }
-
 fn rel_index_oids(rel: *mut HostRel) -> Result<Vec<u32>, SiftError> {
     let mut oids = vec![0u32; 64];
     loop {
@@ -632,7 +591,6 @@ fn rel_index_oids(rel: *mut HostRel) -> Result<Vec<u32>, SiftError> {
         oids.resize(n, 0);
     }
 }
-
 fn resolve_att(io: &CSiftF2PgIo) -> Result<*mut c_void, SiftError> {
     if !io.p1.is_null() {
         return Ok(io.p1);
@@ -646,7 +604,6 @@ fn resolve_att(io: &CSiftF2PgIo) -> Result<*mut c_void, SiftError> {
     pg_call(203, &mut a_io)?;
     Ok(a_io.p1)
 }
-
 #[inline]
 pub unsafe fn snap_info_raw(
     s: *mut c_void,
@@ -673,7 +630,6 @@ pub unsafe fn snap_info_raw(
         }
     }
 }
-
 #[inline]
 pub unsafe fn snap_set_dirty_raw(s: *mut c_void, xmin: u32, xmax: u32, tok: u32) {
     let p = s.cast::<u8>();
@@ -683,11 +639,12 @@ pub unsafe fn snap_set_dirty_raw(s: *mut c_void, xmin: u32, xmax: u32, tok: u32)
         *p.add(pg_layout().snap_token).cast::<u32>() = tok;
     }
 }
-
 #[inline]
 pub unsafe fn slot_pack_tid(slot: *const sift_abi::HostSlot) -> u64 {
-    let src = unsafe { slot.byte_add(pg_layout().slot_tid).cast::<u16>() };
-    let (hi, lo, pos) = unsafe { (*src, *src.add(1), *src.add(2)) };
-    let blk = (u32::from(hi) << 16) | u32::from(lo);
-    (u64::from(blk) << 16) | u64::from(pos)
+    unsafe {
+        let src = slot.byte_add(pg_layout().slot_tid).cast::<u16>();
+        let (hi, lo, pos) = (*src, *src.add(1), *src.add(2));
+        let blk = (u32::from(hi) << 16) | u32::from(lo);
+        (u64::from(blk) << 16) | u64::from(pos)
+    }
 }

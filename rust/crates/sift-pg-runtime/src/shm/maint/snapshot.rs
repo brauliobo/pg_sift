@@ -1,57 +1,22 @@
-//! Live C-ABI cutover for `src/core/maint/snapshot.c` (deleted).
-
+use crate::runtime::maint::sched::{CMaintLive, CMaintSlot, sift_maint_rel_bucket};
+use crate::shm::maint::jobs::sift_maint_aged_score;
+use crate::shm::maint::types::{
+    CMaintAdmission, CMaintClaim, CMaintFullView, CMaintHost, CMaintJobErr, CMaintRecent,
+    CMaintRelState, CMaintRow, CMaintStatus, SIFT_MAINT_COALESCED_SHARDS,
+    SIFT_MAINT_ERR_DETAIL_LEN, SIFT_MAINT_JOB_ERRS, SIFT_MAINT_OUTCOMES, SIFT_MAINT_RECENT,
+    SIFT_MAINT_SNAP_TRIES, SIFT_MK_DERIVED_REFRESH, SIFT_MK_TAIL_SHRINK, SIFT_PHASE_TRUNCATE,
+    SIFT_SKIP_DEBOUNCE, SIFT_SKIP_ERROR, SIFT_SKIP_N, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP,
+    SIFT_SKIP_PEER, SIFT_SKIP_STANDBY_STREAM, SIFT_SLOT_CLAIMED, SIFT_SLOT_FREE, SIFT_SLOT_QUEUED,
+    SIFT_TIER_P1, SIFT_TIER_P3, defer_starved, fetch_full_view, load_u32, load_u64,
+    refresh_debounce, sift_maint_admission, sift_maint_admission_blocker, sift_maint_begin,
+    sift_maint_end, sift_maint_host_lock, sift_maint_host_unlock,
+};
 use core::ffi::{CStr, c_char};
 use core::slice;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::pg::USECS_PER_SEC;
-
-use crate::runtime::maint::sched::{CMaintLive, CMaintSlot, sift_maint_rel_bucket};
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, PacerTier};
 use sift_shm::{fmix64, fold64};
-
-use crate::shm::maint::jobs::sift_maint_aged_score;
-use crate::shm::maint::types::CMaintAdmission;
-use crate::shm::maint::types::CMaintClaim;
-use crate::shm::maint::types::CMaintFullView;
-use crate::shm::maint::types::CMaintHost;
-use crate::shm::maint::types::CMaintJobErr;
-use crate::shm::maint::types::CMaintRecent;
-use crate::shm::maint::types::CMaintRelState;
-use crate::shm::maint::types::CMaintRow;
-use crate::shm::maint::types::CMaintStatus;
-use crate::shm::maint::types::SIFT_MAINT_COALESCED_SHARDS;
-use crate::shm::maint::types::SIFT_MAINT_ERR_DETAIL_LEN;
-use crate::shm::maint::types::SIFT_MAINT_JOB_ERRS;
-use crate::shm::maint::types::SIFT_MAINT_OUTCOMES;
-use crate::shm::maint::types::SIFT_MAINT_RECENT;
-use crate::shm::maint::types::SIFT_MAINT_SNAP_TRIES;
-use crate::shm::maint::types::SIFT_MK_DERIVED_REFRESH;
-use crate::shm::maint::types::SIFT_MK_TAIL_SHRINK;
-use crate::shm::maint::types::SIFT_PHASE_TRUNCATE;
-use crate::shm::maint::types::SIFT_SKIP_DEBOUNCE;
-use crate::shm::maint::types::SIFT_SKIP_ERROR;
-use crate::shm::maint::types::SIFT_SKIP_N;
-use crate::shm::maint::types::SIFT_SKIP_NONE;
-use crate::shm::maint::types::SIFT_SKIP_PACER_OLTP;
-use crate::shm::maint::types::SIFT_SKIP_PEER;
-use crate::shm::maint::types::SIFT_SKIP_STANDBY_STREAM;
-use crate::shm::maint::types::SIFT_SLOT_CLAIMED;
-use crate::shm::maint::types::SIFT_SLOT_FREE;
-use crate::shm::maint::types::SIFT_SLOT_QUEUED;
-use crate::shm::maint::types::SIFT_TIER_P1;
-use crate::shm::maint::types::SIFT_TIER_P3;
-use crate::shm::maint::types::defer_starved;
-use crate::shm::maint::types::fetch_full_view;
-use crate::shm::maint::types::load_u32;
-use crate::shm::maint::types::load_u64;
-use crate::shm::maint::types::refresh_debounce;
-use crate::shm::maint::types::sift_maint_admission;
-use crate::shm::maint::types::sift_maint_admission_blocker;
-use crate::shm::maint::types::sift_maint_begin;
-use crate::shm::maint::types::sift_maint_end;
-use crate::shm::maint::types::sift_maint_host_lock;
-use crate::shm::maint::types::sift_maint_host_unlock;
-
 const SKIP_NAMES: [&CStr; SIFT_SKIP_N as usize] = [
     c"none",
     c"lock_busy",
@@ -75,7 +40,6 @@ const SKIP_NAMES: [&CStr; SIFT_SKIP_N as usize] = [
     c"debounce",
     c"peer",
 ];
-
 const OUTCOME_NAMES: [&CStr; SIFT_MAINT_OUTCOMES] = [
     c"done",
     c"more",
@@ -85,7 +49,6 @@ const OUTCOME_NAMES: [&CStr; SIFT_MAINT_OUTCOMES] = [
     c"gone",
     c"reaped",
 ];
-
 const MET_SKIP: [u32; SIFT_MAINT_OUTCOMES] = [
     SIFT_SKIP_DEBOUNCE,
     SIFT_SKIP_DEBOUNCE,
@@ -95,9 +58,6 @@ const MET_SKIP: [u32; SIFT_MAINT_OUTCOMES] = [
     SIFT_SKIP_DEBOUNCE,
     SIFT_SKIP_ERROR,
 ];
-
-/// # Safety
-/// `m` must point to a valid `SiftMaintShmem`.
 pub unsafe fn sift_maint_recent(
     m: *mut sift_abi::HostMaintTable,
     db: u32,
@@ -109,18 +69,13 @@ pub unsafe fn sift_maint_recent(
         u64::from(kind),
     )) as usize)
         & (SIFT_MAINT_RECENT - 1);
-    // SAFETY: `i < SIFT_MAINT_RECENT`.
     unsafe { fetch_full_view(m).recent.add(i) }
 }
-
-/// # Safety
-/// `m` and `s` must be valid, with `s` inside `m->slot`.
 pub(crate) unsafe fn sift_maint_debounce(
     m: *mut sift_abi::HostMaintTable,
     s: *const CMaintSlot,
     now: i64,
 ) -> i64 {
-    // SAFETY: `s` lies inside `m->slot`.
     unsafe {
         let slot = &*s;
         let v = fetch_full_view(m);
@@ -143,7 +98,6 @@ pub(crate) unsafe fn sift_maint_debounce(
         }
     }
 }
-
 unsafe fn queued_blocker(
     m: *const sift_abi::HostMaintTable,
     v: &CMaintFullView,
@@ -151,7 +105,6 @@ unsafe fn queued_blocker(
     i: i32,
     until: &mut i64,
 ) -> u32 {
-    // SAFETY: `i` is in `0..MAINT_SLOTS` and `m` is readable under lock or seqlock.
     unsafe {
         let iu = i as usize;
         let s = &*v.slot.add(iu);
@@ -171,7 +124,6 @@ unsafe fn queued_blocker(
         MET_SKIP.get(last).copied().unwrap_or(SIFT_SKIP_DEBOUNCE)
     }
 }
-
 unsafe fn copy_slot(
     m: *const sift_abi::HostMaintTable,
     v: &CMaintFullView,
@@ -181,7 +133,6 @@ unsafe fn copy_slot(
     st: &mut CMaintStatus,
     n: &mut usize,
 ) -> i32 {
-    // SAFETY: `i < MAINT_SLOTS` and `rows` (if non-null) holds `MAINT_SLOTS` entries.
     unsafe {
         let s = &*v.slot.add(i);
         if *v.khash.add(i) == 0 || s.state == SIFT_SLOT_FREE {
@@ -263,7 +214,6 @@ unsafe fn copy_slot(
         0
     }
 }
-
 unsafe fn copy_rows(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
@@ -271,10 +221,8 @@ unsafe fn copy_rows(
     rows: *mut CMaintRow,
     st: &mut CMaintStatus,
 ) -> i32 {
-    // SAFETY: reads `m` under seqlock or lock.
     unsafe {
-        let nq = *v.nqueued as usize;
-        let nc = *v.nclaimed as usize;
+        let (nq, nc) = (*v.nqueued as usize, *v.nclaimed as usize);
         *st = CMaintStatus::default();
         if nq > MAINT_SLOTS || nc > MAINT_SLOTS || nc > MAX_WORKERS {
             return -1;
@@ -343,9 +291,6 @@ unsafe fn copy_rows(
         n as i32
     }
 }
-
-/// # Safety
-/// `m`, `host`, `status`, and (if non-null) `rows` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_snapshot(
     m: *mut sift_abi::HostMaintTable,
@@ -353,7 +298,6 @@ pub unsafe extern "C" fn sift_maint_snapshot(
     rows: *mut CMaintRow,
     status: *mut CMaintStatus,
 ) -> i32 {
-    // SAFETY: `m`, `host`, `status` are valid non-null pointers.
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
         let v = fetch_full_view(m);
@@ -384,8 +328,7 @@ pub unsafe extern "C" fn sift_maint_snapshot(
         }
         let rs = slice::from_raw_parts_mut(rows, n.max(0) as usize);
         if let Some(defer_fn) = (*host).defer_cold {
-            let mut db = 0u32;
-            let mut waits = false;
+            let (mut db, mut waits) = (0u32, false);
             for r in rs.iter_mut() {
                 if !r.queued
                     || r.blocker != SIFT_SKIP_NONE
@@ -412,9 +355,7 @@ pub unsafe extern "C" fn sift_maint_snapshot(
         n
     }
 }
-
 fn clear_job_err_locked(v: &CMaintFullView, db: u32, rel: u32, kind: u32) {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let errs = slice::from_raw_parts_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);
         for je in errs.iter_mut() {
@@ -424,9 +365,6 @@ fn clear_job_err_locked(v: &CMaintFullView, db: u32, rel: u32, kind: u32) {
         }
     }
 }
-
-/// # Safety
-/// `m` may be null or a valid `SiftMaintShmem`; `detail` may be null or a C string.
 pub unsafe fn sift_maint_note_job_err(
     m: *mut sift_abi::HostMaintTable,
     db: u32,
@@ -438,7 +376,6 @@ pub unsafe fn sift_maint_note_job_err(
     if m.is_null() || sqlstate == 0 {
         return;
     }
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_begin(m);
@@ -480,9 +417,6 @@ pub unsafe fn sift_maint_note_job_err(
         sift_maint_end(m);
     }
 }
-
-/// # Safety
-/// `m` may be null or a valid `SiftMaintShmem`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_clear_job_err(
     m: *mut sift_abi::HostMaintTable,
@@ -493,7 +427,6 @@ pub unsafe extern "C" fn sift_maint_clear_job_err(
     if m.is_null() {
         return;
     }
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_begin(m);
@@ -512,9 +445,6 @@ pub unsafe extern "C" fn sift_maint_clear_job_err(
         sift_maint_end(m);
     }
 }
-
-/// # Safety
-/// `m` must point to a valid `SiftMaintShmem`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_state(
     m: *mut sift_abi::HostMaintTable,
@@ -522,9 +452,7 @@ pub unsafe extern "C" fn sift_maint_rel_state(
     rel: u32,
 ) -> CMaintRelState {
     let mut st = CMaintRelState::default();
-    let mut last = 0i64;
-    let mut err_sqlstate = 0u32;
-    // SAFETY: acquires lock on `m`.
+    let (mut last, mut err_sqlstate) = (0i64, 0u32);
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_host_lock(m);
@@ -578,15 +506,11 @@ pub unsafe extern "C" fn sift_maint_rel_state(
     }
     st
 }
-
 pub fn sift_maint_skip_name(why: u32) -> *const c_char {
     SKIP_NAMES
         .get(why as usize)
         .map_or(c"unknown".as_ptr(), |s| s.as_ptr())
 }
-
-/// # Safety
-/// `m` and `claim` must be valid.
 pub unsafe fn sift_maint_note_skip(
     m: *mut sift_abi::HostMaintTable,
     claim: *const CMaintClaim,
@@ -594,7 +518,6 @@ pub unsafe fn sift_maint_note_skip(
     why: u32,
     sqlstate: u32,
 ) {
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let c = &*claim;
         let v = fetch_full_view(m);
@@ -616,16 +539,12 @@ pub unsafe fn sift_maint_note_skip(
         sift_maint_end(m);
     }
 }
-
-/// # Safety
-/// `m` and `claim` must be valid.
 pub unsafe fn sift_maint_note_unsettled(
     m: *mut sift_abi::HostMaintTable,
     claim: *const CMaintClaim,
     pid: i32,
     horizon: u64,
 ) {
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let c = &*claim;
         let v = fetch_full_view(m);
@@ -637,9 +556,6 @@ pub unsafe fn sift_maint_note_unsettled(
         sift_maint_end(m);
     }
 }
-
-/// # Safety
-/// `m`, `claim`, and `live` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_progress(
     m: *mut sift_abi::HostMaintTable,
@@ -650,10 +566,8 @@ pub unsafe extern "C" fn sift_maint_progress(
     bytes: u64,
     live: *const CMaintLive,
 ) {
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
-        let c = &*claim;
-        let lvin = &*live;
+        let (c, lvin) = (&*claim, &*live);
         let v = fetch_full_view(m);
         sift_maint_begin(m);
         let s = &mut *v.slot.add(c.slot as usize);
@@ -672,22 +586,17 @@ pub unsafe extern "C" fn sift_maint_progress(
         sift_maint_end(m);
     }
 }
-
 pub fn sift_maint_outcome_name(outcome: i32) -> *const c_char {
     OUTCOME_NAMES
         .get(outcome as usize)
         .map_or(c"unknown".as_ptr(), |s| s.as_ptr())
 }
-
-/// # Safety
-/// `m` must be locked exclusively and `0 <= i < MAINT_SLOTS`.
 pub unsafe fn sift_maint_tally_end(
     m: *mut sift_abi::HostMaintTable,
     i: i32,
     outcome: i32,
     wal_bytes: u64,
 ) {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
         let t = &mut *v.tally.add(i as usize);

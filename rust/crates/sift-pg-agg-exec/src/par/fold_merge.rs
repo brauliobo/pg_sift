@@ -1,29 +1,4 @@
-//! Parallel group-fold engine (`ParEnv`, `ParLocal`, `sift_agg_par_engine_make`,
-//! `sift_agg_par_local_cap`, `sift_agg_par_local_group`, `sift_agg_par_merge_group`,
-//! `sift_agg_par_engine_end`) (replaces `src/host_pg/agg_exec_par_exec_b.c`).
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::HostMemCtx;
-use sift_agg_vexpr::pipe::mode_preserves_dim;
-use sift_host::SiftError;
-
 use crate::abi::agg::CAggAcc;
-use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-use crate::abi::vec::{CSiftAggSlot64, SIFT_HT_MIN_SLOTS};
-use crate::group::abi::CSiftAggGroup;
-use crate::group::fast::CSiftInlineKey16;
-use crate::group::rec::CSiftAggStrIn;
-use crate::hash::table::sift_ht_clear;
-use crate::host::sift_mem_init_slice;
-use crate::host::{sift_rs_par_local_cap, sift_rs_par_plain_set_hash};
-use crate::par::exec_bridges::sift_rs_par_presize_slots;
-use crate::spill::group::group_slot_keys;
-use crate::unnest::tail::sift_rs_par_groups_est_split;
-
 use crate::abi::par::{
     AGG_RESET_EXPORT, AGG_RESET_RECYCLE, AGGREC_DATUM_KEYS, AGGREC_DIST, AGGREC_DIST_INT,
     AGGREC_PLAIN, AGGREC_WIDE, CParEnv, CParLocal, CSiftAggParDsmHdr, CSiftAggParEngine,
@@ -39,42 +14,55 @@ use crate::abi::pg_leaves::{
     sift_hbytes_init, sift_hbytes_reset, sift_ht_bytes, sift_ht_ext, sift_ht_wide_key,
     test_phase_gate,
 };
+use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
+use crate::abi::vec::{CSiftAggSlot64, SIFT_HT_MIN_SLOTS};
 use crate::abi::win_topn::{CAggGen, CSiftAggScanSrc};
 use crate::generic::exports::agg_gen_hold;
+use crate::group::abi::CSiftAggGroup;
+use crate::group::fast::CSiftInlineKey16;
+use crate::group::rec::CSiftAggStrIn;
+use crate::hash::table::sift_ht_clear;
+use crate::host::sift_mem_init_slice;
 use crate::host::{
     sift_agg_group_finish, sift_agg_group_may_overflow, sift_agg_group_next,
     sift_mem_allocset_exact_create,
 };
+use crate::host::{sift_rs_par_local_cap, sift_rs_par_plain_set_hash};
 use crate::par::dist::{
     check_record_size, sift_agg_par_dist_add, sift_agg_par_dist_count, sift_agg_par_dist_export,
     sift_agg_par_dist_flush, sift_agg_par_dist_lean, sift_agg_par_dist_new,
     sift_agg_par_dist_reset,
 };
 use crate::par::exec::{merge_part_keep_inner, sift_agg_par_share};
+use crate::par::exec_bridges::sift_rs_par_presize_slots;
+use crate::par::fold::*;
 use crate::par::node::sift_agg_src_par;
 use crate::par::units::{sift_agg_par_reader, sift_agg_par_reader_close};
 use crate::pg::externs::pfree;
+use crate::spill::group::group_slot_keys;
+use crate::unnest::tail::sift_rs_par_groups_est_split;
 use crate::vexpr::host::{
     sift_ht_presize, sift_ht_shrink_to, sift_ht_upsert, sift_ht_upsert_batch, sift_ht_upsert_wide,
 };
-
-use crate::par::fold::*;
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::HostMemCtx;
+use sift_agg_vexpr::pipe::mode_preserves_dim;
+use sift_host::SiftError;
 unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
-            let e = (*l).env;
-            let g = (*l).g;
+            let (e, g) = ((*l).env, (*l).g);
             let naggs = (*(*e).spec).naggs as usize;
             let accs = naggs * size_of::<CAggAcc>();
             let base = size_of::<CSiftAggRecHdr>() + accs;
             let put_fn = (*sink).put.unwrap_or_else(|| unreachable!());
             let sarg = (*sink).arg;
             if (*l).scanning && (*g).ndist > 0 {
-                let sp = (*e).dist_put;
-                let sa = (*e).relief_arg;
+                let (sp, sa) = ((*e).dist_put, (*e).relief_arg);
                 (*e).dist_put = (*sink).put;
                 (*e).relief_arg = sarg;
                 let res = (|| -> Result<(), SiftError> {
@@ -316,9 +304,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
         });
     }
 }
-
 unsafe fn merge_rec(l: *mut CParLocal, rec: *const u8) -> Result<bool, SiftError> {
-    // SAFETY: decodes one record header + payload and merges into `l->g`.
     unsafe {
         let g = (*l).g;
         let h = &*rec.cast::<CSiftAggRecHdr>();
@@ -378,9 +364,7 @@ unsafe fn merge_rec(l: *mut CParLocal, rec: *const u8) -> Result<bool, SiftError
         Ok(true)
     }
 }
-
 unsafe extern "C" fn par_lmerge(loc: *mut c_void, rec: *const u8) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -402,7 +386,6 @@ unsafe extern "C" fn par_lmerge(loc: *mut c_void, rec: *const u8) {
         });
     }
 }
-
 struct MBatch {
     n: usize,
     si: u16,
@@ -411,7 +394,6 @@ struct MBatch {
     key: [CSiftInlineKey16; 32],
     slot: [*mut CSiftAggSlot64; 32],
 }
-
 impl MBatch {
     fn new() -> Self {
         Self {
@@ -427,7 +409,6 @@ impl MBatch {
         if self.n == 0 {
             return Ok(());
         }
-        // SAFETY: batch-upserts inline keys into `set.ht` and combines accumulators.
         unsafe {
             let set = (*(*l).g).set.add(self.si as usize);
             let accs = ((*(*(*l).env).spec).naggs as usize) * size_of::<CAggAcc>();
@@ -456,9 +437,7 @@ impl MBatch {
         Ok(())
     }
 }
-
 unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -510,9 +489,7 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
         });
     }
 }
-
 unsafe extern "C" fn par_lpresize(loc: *mut c_void, n: u64) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -536,9 +513,7 @@ unsafe extern "C" fn par_lpresize(loc: *mut c_void, n: u64) {
         });
     }
 }
-
 unsafe extern "C" fn par_lbound(loc: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -563,9 +538,7 @@ unsafe extern "C" fn par_lbound(loc: *mut c_void) {
         });
     }
 }
-
 unsafe extern "C" fn par_lfin(loc: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -583,9 +556,7 @@ unsafe extern "C" fn par_lfin(loc: *mut c_void) {
         });
     }
 }
-
 unsafe extern "C" fn par_lnext(loc: *mut c_void, v: *mut u64, nl: *mut bool) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -597,9 +568,7 @@ unsafe extern "C" fn par_lnext(loc: *mut c_void, v: *mut u64, nl: *mut bool) -> 
         })
     }
 }
-
 unsafe extern "C" fn par_loffer(loc: *mut c_void, tk: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let g = (*loc.cast::<CParLocal>()).g;
@@ -613,9 +582,7 @@ unsafe extern "C" fn par_loffer(loc: *mut c_void, tk: *mut c_void) {
         });
     }
 }
-
 unsafe extern "C" fn par_ldcnt(loc: *const c_void, sl: u32) -> u64 {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -632,9 +599,7 @@ unsafe extern "C" fn par_ldcnt(loc: *const c_void, sl: u32) -> u64 {
         })
     }
 }
-
 unsafe extern "C" fn par_lreset(loc: *mut c_void) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -650,9 +615,7 @@ unsafe extern "C" fn par_lreset(loc: *mut c_void) -> bool {
         })
     }
 }
-
 unsafe extern "C" fn par_lset_dist(loc: *mut c_void, sl: u32, tot: u64) {
-    // SAFETY: writes final ungrouped distinct count into plain accumulator slot.
     unsafe {
         let g = (*loc.cast::<CParLocal>()).g;
         if !group_dist_valued(g, sl) {
@@ -661,9 +624,7 @@ unsafe extern "C" fn par_lset_dist(loc: *mut c_void, sl: u32, tot: u64) {
         }
     }
 }
-
 unsafe extern "C" fn par_ltake_sums(into: *mut c_void, from: *const c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let f = from.cast::<CParLocal>();
@@ -684,7 +645,6 @@ unsafe extern "C" fn par_ltake_sums(into: *mut c_void, from: *const c_void) {
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_par_engine_make(
     eng: *mut CSiftAggParEngine,
     sp: *const CSiftAggSpec,
@@ -696,7 +656,6 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
     star: *mut c_void,
     snap: *mut sift_abi::HostSnap,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let e = mcxt_alloc0(cx, size_of::<CParEnv>())?.cast::<CParEnv>();
@@ -793,9 +752,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
         });
     }
 }
-
 pub unsafe fn sift_agg_par_local_cap(env: *const c_void, bgt: u64) -> u64 {
-    // SAFETY: `env` is a valid `CParEnv`.
     unsafe {
         let e = &*env.cast::<CParEnv>();
         let h = &*e.hdr;
@@ -808,10 +765,8 @@ pub unsafe fn sift_agg_par_local_cap(env: *const c_void, bgt: u64) -> u64 {
         )
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut c_void) -> *mut CSiftAggGroup {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
@@ -820,9 +775,7 @@ pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut c_void) -> *mut CSif
         })
     }
 }
-
 pub unsafe fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mut CSiftAggGroup) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let mut into: CParLocal = core::mem::zeroed();
@@ -848,9 +801,7 @@ pub unsafe fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mut CSiftAggG
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_par_engine_end(eng: *mut CSiftAggParEngine) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let e = (*eng).env.cast::<CParEnv>();

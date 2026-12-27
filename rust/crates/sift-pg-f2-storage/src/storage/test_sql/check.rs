@@ -1,16 +1,5 @@
-//! SQL test harnesses for `check` (`sift_test_check_flip`, `sift_test_check_legacy_delvec`,
-//! `sift_test_check_rewrite`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::{ptr, slice};
-
-use sift_abi::HostRel;
-use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f2_wire::page::crc32c;
-use sift_host::SiftError;
-
+use crate::abi::consts::SEC_GRANULES;
+use crate::f2::consts::{SEC_DELVEC, SEC_SCOPE_HDR, SEC_SCOPE_ROOT};
 use crate::f2::storage::abi::base::{
     CSecDirEntry, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
     SIFT_SEC_FLAG_REQUIRED, pg_free,
@@ -32,22 +21,24 @@ use crate::f2::storage::test_sql::host::{
     err_msg, host_call,
 };
 use crate::host::SiftDerivedLedger;
-
-use crate::abi::consts::SEC_GRANULES;
-use crate::f2::consts::{SEC_DELVEC, SEC_SCOPE_HDR, SEC_SCOPE_ROOT};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::{ptr, slice};
+use sift_abi::HostRel;
+use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_wire::page::crc32c;
+use sift_host::SiftError;
 const F2T_SCOPEREF_HELD: u8 = 1 | 2 | 4;
 const F2T_L0_DIR_HEAPREF: u16 = 1 << 0;
 const F2T_L0_SLAB_HEAPREF: u16 = 1 << 3;
 const F2T_DVG_KIND_MASK: u16 = 0x0F;
 const F2T_DV_ARRAY16: u16 = 1;
-
 #[repr(C)]
 struct CPackedSlotHead {
     off: u16,
     _len: u16,
 }
-
 #[repr(C)]
 struct CPackedPageHead {
     _magic: u32,
@@ -58,7 +49,6 @@ struct CPackedPageHead {
     _reserved: u16,
     slots: [CPackedSlotHead; 32],
 }
-
 #[repr(C)]
 struct CDvGranEntry {
     granule_id: u32,
@@ -68,7 +58,6 @@ struct CDvGranEntry {
     xmax_off: u32,
     xid_max: u64,
 }
-
 #[repr(C)]
 struct CTblBlobRefHead {
     _magic: u32,
@@ -81,17 +70,14 @@ struct CTblBlobRefHead {
     _gen: u64,
     ext0_start: u32,
 }
-
 pub(super) fn am_is_derived(am: u16) -> bool {
     matches!(am, 4 | 5 | 6)
 }
-
 pub(super) fn derived_part_id(rel: *mut HostRel) -> Result<u32, SiftError> {
     let mut c = F2tCall::default().p(0, rel);
     host_call(152, &mut c)?;
     Ok(c.u[0] as u32)
 }
-
 pub(super) fn first_part(
     rel: *mut HostRel,
 ) -> Result<(CSiftPartitionEntry, CSiftPartDesc, *mut CSiftPart), SiftError> {
@@ -105,13 +91,11 @@ pub(super) fn first_part(
     }
     Err(err_msg("the relation has no part"))
 }
-
 fn corrupt_stream_byte(
     rel: *mut HostRel,
     part: *const CSiftPart,
     off: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (is_packed, flags) = ((*part).is_packed, (*part).hdr.flags);
         if is_packed || (flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
@@ -127,14 +111,12 @@ fn corrupt_stream_byte(
         pin.finish(true, false, None, false)
     }
 }
-
 fn corrupt_chunk_byte(
     rel: *mut HostRel,
     part: *const CSiftPart,
     col: i32,
     off: u32,
 ) -> Result<String, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
         let cref = ptr::read_unaligned(
@@ -158,16 +140,12 @@ fn corrupt_chunk_byte(
         Ok(format!("encoding {}", cref.enc & SIFT_ENC_MASK))
     }
 }
-
 fn slab_heapref(rel: *mut HostRel) -> Result<(), SiftError> {
     let (_, entries) = read_all_partitions(rel)?;
     for e in &entries {
         let h = part_l0_head_rs(rel, e)?;
         if h != INVALID_BLOCK_NUMBER {
             let pin = BufPin::read(rel, 0, h, BUF_LOCK_EXCL)?;
-            // SAFETY: `sift_l0_page_is_dir` is pure Rust; `SIFT_L0_DIR(pg)->dir_flags` is at +46
-            // (`sizeof(SiftL0SlabPageData)=40` + `offsetof(SiftL0ShardDirData, dir_flags)=6`),
-            // and `SIFT_L0_SL(pg)->flags` is at +4.
             unsafe {
                 if sift_l0_page_is_dir(pin.page.cast::<c_char>()) {
                     *pin.data.add(46).cast::<u16>() |= F2T_L0_DIR_HEAPREF;
@@ -180,19 +158,16 @@ fn slab_heapref(rel: *mut HostRel) -> Result<(), SiftError> {
     }
     Err(err_msg("the relation has no micro-slab"))
 }
-
 pub(super) fn derived_ledger_read_rs(rel: *mut HostRel) -> Result<SiftDerivedLedger, SiftError> {
     let meta = col_meta_read(rel)?;
     if !am_is_derived(meta.common.am_kind) {
         return Err(err_msg("the relation is not a derived index"));
     }
-    // SAFETY: `SiftDerivedLedger` is POD.
     let mut ledger: SiftDerivedLedger = unsafe { zeroed() };
     let mut c = F2tCall::default().ptrs((rel, (&raw const meta).cast_mut(), &raw mut ledger));
     host_call(150, &mut c)?;
     Ok(ledger)
 }
-
 fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSiftPart, SiftError> {
     let ledger = derived_ledger_read_rs(rel)?;
     let pid = derived_part_id(rel)?;
@@ -211,14 +186,12 @@ fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSift
         "the relation has no derived part"
     }))
 }
-
 fn first_scope_part(rel: *mut HostRel) -> Result<*mut CSiftPart, SiftError> {
     let meta = col_meta_read(rel)?;
     let mut c = F2tCall::default().ptrs((rel, (&raw const meta).cast_mut()));
     host_call(49, &mut c)?;
     let n = c.u[0] as usize;
     if n > 0 && !c.p[2].is_null() {
-        // SAFETY: `sift_manifest_read_scopes` returned `n` valid `CScopeRef`s.
         let refs = unsafe { slice::from_raw_parts(c.p[2].cast::<CScopeRef>(), n) };
         for r in refs {
             if (r.flags & F2T_SCOPEREF_HELD) != 0 && r.header_blk != INVALID_BLOCK_NUMBER {
@@ -228,7 +201,6 @@ fn first_scope_part(rel: *mut HostRel) -> Result<*mut CSiftPart, SiftError> {
     }
     Err(err_msg("the relation has no scope summary"))
 }
-
 unsafe extern "C" fn first_wide_block_cb(
     _v: *const CGranuleView,
     _col: c_int,
@@ -240,7 +212,6 @@ unsafe extern "C" fn first_wide_block_cb(
     if bytes.is_null() {
         return false;
     }
-    // SAFETY: `bytes` points to `SiftTblBlobRef` header; `arg` points to `u32`.
     unsafe {
         let r = ptr::read_unaligned(bytes.cast::<CTblBlobRefHead>());
         if r.nextents > 0 {
@@ -250,17 +221,13 @@ unsafe extern "C" fn first_wide_block_cb(
     }
     false
 }
-
 fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
         let mut v: CGranuleView = zeroed();
         sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)?;
         let nchunks = i32::from((*v.hdr).nchunks);
-        let mut blk = INVALID_BLOCK_NUMBER;
-        let mut stopped = false;
-
+        let (mut blk, mut stopped) = (INVALID_BLOCK_NUMBER, false);
         sift_rs_granule_visit_wide(
             &v,
             0,
@@ -281,7 +248,6 @@ fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, Si
         }
     }
 }
-
 pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let target = arg_i32(fcinfo, 1)?;
@@ -308,7 +274,6 @@ pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             let (_, _, p) = first_part(rel.raw())?;
             let blk = first_wide_block(p, rel.raw())?;
             let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
-            // SAFETY: `off` is within the page payload.
             unsafe { *pin.data.add(off as usize) ^= 0x55 };
             pin.finish(true, false, None, false)?;
             "ok".to_owned()
@@ -321,9 +286,7 @@ pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     };
     SqlRet::text(&what)
 }
-
 pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let first_row = arg_i32(fcinfo, 1)?;
@@ -367,7 +330,6 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             let b = dp.data.add(poff);
             (Some(dp), b)
         };
-
         {
             let hdr = &mut *base.cast::<CDvHeaderData>();
             let entries_off = if hdr.version == 2 && (hdr.flags & (1 << 5)) != 0 {
@@ -403,7 +365,6 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         Ok(SqlRet::Void)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_rewritten_part(
     rel: *mut HostRel,
@@ -430,7 +391,6 @@ pub(super) fn write_rewritten_part(
             fill_arg: ptr::null_mut(),
         })
         .collect();
-    // SAFETY: `CPartIn` is POD.
     let mut pin: CPartIn = unsafe { zeroed() };
     pin.part_id = part_id;
     pin.part_gen = manifest_new_gen(rel, 1)?;
@@ -446,5 +406,4 @@ pub(super) fn write_rewritten_part(
     pin.nsections = secs.len() as c_int;
     part_write_rs(rel, &pin)
 }
-
 pub use super::check_rewrite::sql_check_rewrite;

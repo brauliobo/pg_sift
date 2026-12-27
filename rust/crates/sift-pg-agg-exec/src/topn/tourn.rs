@@ -1,32 +1,22 @@
-//! Direct Rust implementations of Top-N tournament (`sift_tourn_*`, `agg/topn/tourn.h`).
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
+use crate::abi::core_args::SiftCoreBArgs;
 use crate::c::sift_host_free;
+use crate::common::{alloc_owned_wrapper, pg_run_void};
 use crate::host::{
     sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_expand_end, sift_rs_tourn_finish,
     sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step,
     sift_rs_tourn_progress, sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_stats,
     sift_rs_tourn_theta,
 };
+use crate::pg::externs::sift_rs_owned_drop;
 use crate::shared::plan::order_tournament::SiftRsTournament;
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_core::sys::runtime::shm_morsel::CMorselQueue;
 use sift_pg_core::sys::runtime::shm_morsel::{sift_morsel_theta_load, sift_morsel_theta_raise};
 use sift_planner::tourn_sched::{
     SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec, SiftTournStats,
 };
-
-use crate::abi::core_args::SiftCoreBArgs;
-use crate::common::{alloc_owned_wrapper, pg_run_void};
-use crate::pg::externs::sift_rs_owned_drop;
-
-// ============================================================================
-// 5. Top-N tournament (`agg/topn/tourn.h`)
-// ============================================================================
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTournament {
@@ -34,7 +24,6 @@ pub struct CSiftTournament {
     pub rs: *mut SiftRsTournament,
     pub queue: *mut CMorselQueue,
 }
-
 unsafe extern "C" {
     fn sift_tourn_note_frontier();
     fn sift_tourn_note_push();
@@ -43,11 +32,6 @@ unsafe extern "C" {
     fn sift_tourn_note_winners(count: u64);
     fn sift_tourn_note_finish(tokens: u64, winners: u64);
 }
-
-/// Creates a `SiftTournament` owned by `cxt` (`sift_tourn_create`).
-///
-/// # Safety
-/// `cxt`, `spec`, and optional `queue` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_create(
     cxt: *mut c_void,
@@ -56,7 +40,6 @@ pub unsafe extern "C" fn sift_tourn_create(
     queue: *mut CMorselQueue,
 ) -> *mut CSiftTournament {
     let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let mut rs = ptr::null_mut();
         let mut inner_eb = sift_abi::SiftErrBuf::zeroed();
@@ -72,36 +55,19 @@ pub unsafe extern "C" fn sift_tourn_create(
     });
     out
 }
-
-/// Drops and frees `t` (`sift_tourn_free`).
-///
-/// # Safety
-/// `t` must be null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
     if t.is_null() {
         return;
     }
-    // SAFETY: `t` was allocated by `alloc_owned_wrapper`.
     unsafe {
         sift_rs_owned_drop((*t).own);
         sift_host_free(t);
     }
 }
-
-/// Returns mutable pointer to `SiftTournStats` (`sift_tourn_stats`).
-///
-/// # Safety
-/// `t` must be valid.
 pub unsafe fn sift_tourn_stats(t: *mut CSiftTournament) -> *mut SiftTournStats {
-    // SAFETY: `t` is valid.
     unsafe { sift_rs_tourn_stats((*t).rs) }
 }
-
-/// Enables paged frontier mode (`sift_tourn_page_frontier`).
-///
-/// # Safety
-/// `t` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_page_frontier(t: *mut CSiftTournament, capacity: u32) {
     unsafe {
@@ -111,11 +77,6 @@ pub unsafe extern "C" fn sift_tourn_page_frontier(t: *mut CSiftTournament, capac
         });
     }
 }
-
-/// Queues a unit token into the tournament frontier (`sift_tourn_push`).
-///
-/// # Safety
-/// `t`, `k0`, and optional `k1` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_push(
     t: *mut CSiftTournament,
@@ -126,7 +87,6 @@ pub unsafe extern "C" fn sift_tourn_push(
     k0: *const SiftTournBound,
     k1: *const SiftTournBound,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let shared = if (*t).queue.is_null() {
             0
@@ -136,7 +96,6 @@ pub unsafe extern "C" fn sift_tourn_push(
         let mut accepted = false;
         let mut tokens = 0u32;
         sift_tourn_note_push();
-
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_tourn_push(
                 (*t).rs,
@@ -151,18 +110,12 @@ pub unsafe extern "C" fn sift_tourn_push(
                 &mut tokens,
             )
         });
-
         if accepted {
             sift_tourn_note_tokens(u64::from(tokens));
         }
         accepted
     }
 }
-
-/// Offers a candidate winner row (`sift_tourn_offer`).
-///
-/// # Safety
-/// `t` and `row` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_offer(
     t: *mut CSiftTournament,
@@ -171,7 +124,6 @@ pub unsafe extern "C" fn sift_tourn_offer(
     let mut accepted = false;
     let mut pub_theta = 0u64;
     let mut win_added = false;
-    // SAFETY: runs under `pg_rs_call`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_tourn_offer((*t).rs, row, &mut accepted, &mut pub_theta, &mut win_added)
@@ -180,7 +132,6 @@ pub unsafe extern "C" fn sift_tourn_offer(
     if win_added {
         unsafe { sift_tourn_note_add() };
     }
-    // SAFETY: `t` and optional `queue` are valid.
     unsafe {
         if pub_theta != 0 && !(*t).queue.is_null() {
             sift_morsel_theta_raise((*t).queue, pub_theta);
@@ -188,54 +139,30 @@ pub unsafe extern "C" fn sift_tourn_offer(
     }
     accepted
 }
-
-/// Returns current worst-winner threshold (`sift_tourn_theta`).
-///
-/// # Safety
-/// `t`, `key0`, and `null0` must be valid.
 pub unsafe fn sift_tourn_theta(
     t: *const CSiftTournament,
     key0: *mut i64,
     null0: *mut bool,
 ) -> bool {
-    // SAFETY: `t`, `key0`, and `null0` are valid.
     unsafe { sift_rs_tourn_theta((*t).rs, key0, null0) }
 }
-
-/// Rewinds output cursor by `skip` rows (`sift_tourn_rewind`).
-///
-/// # Safety
-/// `t` must be valid.
 pub unsafe fn sift_tourn_rewind(t: *mut CSiftTournament, skip: u64) {
-    // SAFETY: runs under `pg_rs_call`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_tourn_rewind((*t).rs, skip))
     };
 }
-
-/// Finalizes winners for emission (`sift_tourn_finish`).
-///
-/// # Safety
-/// `t` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_finish(t: *mut CSiftTournament) {
-    // SAFETY: runs under `pg_rs_call`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_tourn_finish((*t).rs))
     };
 }
-
-/// Reads next winning row (`sift_tourn_next`).
-///
-/// # Safety
-/// `t` and `row` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_next(
     t: *mut CSiftTournament,
     row: *mut SiftTopNWinRow,
 ) -> bool {
     let mut has_row = false;
-    // SAFETY: runs under `pg_rs_call`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_tourn_next((*t).rs, row, &mut has_row)
@@ -243,13 +170,11 @@ pub unsafe extern "C" fn sift_tourn_next(
     }
     has_row
 }
-
 unsafe fn tourn_step_inner(
     t: *mut CSiftTournament,
     ops: *const c_void,
     src: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let shared = if (*t).queue.is_null() {
             0
@@ -311,18 +236,12 @@ unsafe fn tourn_step_inner(
         }
     }
 }
-
-/// Runs the tournament loop to completion (`sift_tourn_run`).
-///
-/// # Safety
-/// `t`, `ops`, and `src` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_run(
     t: *mut CSiftTournament,
     ops: *const c_void,
     src: *mut c_void,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let mut tokens = 0u32;
         let mut winners = 0u32;

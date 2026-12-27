@@ -1,15 +1,4 @@
-//! Heap-page-order matching document iterator (`SiftMatchIter`).
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use sift_pg_core::bm25::simd::SiftGrp;
-
+use super::cursor::seg_cursor_rs;
 use crate::eval_abi::{
     CIterCurs, CSiftFilter, CSiftFilterSB, CSiftMatchIter, CSiftPageMatch, CSiftPlan,
     CSiftTidBridge, CSiftTidBridgeSB, SIFT_TIDPROBE_NO, eval_andnot_cursor, eval_call_next_range,
@@ -27,14 +16,14 @@ use crate::segment::{
     seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols,
     sift_seg_attr_page_mask,
 };
-
-use super::cursor::seg_cursor_rs;
-
-///
-/// # Safety
-/// `it` must be valid.
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
 pub unsafe extern "C" fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB {
-    // SAFETY: `it` and `(*it).plan` are valid.
     unsafe {
         let f = (*(*it).plan).filter;
         if f.is_null() {
@@ -44,11 +33,6 @@ pub unsafe extern "C" fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSi
         }
     }
 }
-
-/// Exported directly as `filter_page_mask`.
-///
-/// # Safety
-/// `f`, `fs`, and `mask[SIFT_OFFMASK_WORDS]` must be valid.
 pub unsafe extern "C" fn filter_page_mask(
     f: *const CSiftFilter,
     fs: *const CSiftFilterSB,
@@ -56,9 +40,7 @@ pub unsafe extern "C" fn filter_page_mask(
     mask: *mut u64,
 ) -> bool {
     let p = page as usize;
-    let wd = p / 64;
-    let bit = p & 63;
-    // SAFETY: caller provides valid `f`, `fs`, and `mask`.
+    let (wd, bit) = (p / 64, p & 63);
     unsafe {
         let fs_ref = &*fs;
         if ((fs_ref.pages[wd] >> bit) & 1) == 0 {
@@ -79,31 +61,19 @@ pub unsafe extern "C" fn filter_page_mask(
     }
     true
 }
-
-/// Exported directly as `sift_iter_ranges`.
-///
-/// # Safety
-/// `it` must be valid.
 pub unsafe extern "C" fn sift_iter_ranges(
     it: *mut CSiftMatchIter,
     next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller provides valid `it`.
     unsafe {
         (*it).next_range = next;
         (*it).range_arg = arg;
         (*it).sb_end = (*it).next_sb;
     }
 }
-
-/// Exported directly as `sift_iter_end`.
-///
-/// # Safety
-/// `it` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter) {
-    // SAFETY: caller provides valid `it` and `plan`.
     unsafe {
         let p = &*(*it).plan;
         for &segment in sift_pg_base::guard::opt_slice(p.seg, p.nsegs as usize) {
@@ -111,32 +81,31 @@ pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter) {
         }
     }
 }
-
 unsafe fn mask_or(
     pages: &mut [u64; SIFT_PAGEMASK_WORDS],
     om: *mut [u64; SIFT_OFFMASK_WORDS],
     page: usize,
     mask: &[u64; SIFT_OFFMASK_WORDS],
 ) {
-    let bit = 1u64 << (page & 63);
-    let (word, dst) = unsafe { (pages.get_unchecked_mut(page / 64), om.add(page)) };
-    if *word & bit == 0 {
-        unsafe { dst.write(*mask) };
-        *word |= bit;
-    } else {
-        for (slot, &bits) in unsafe { &mut *dst }.iter_mut().zip(mask) {
-            *slot |= bits;
+    unsafe {
+        let bit = 1u64 << (page & 63);
+        let (word, dst) = (pages.get_unchecked_mut(page / 64), om.add(page));
+        if *word & bit == 0 {
+            dst.write(*mask);
+            *word |= bit;
+        } else {
+            for (slot, &bits) in (&mut *dst).iter_mut().zip(mask) {
+                *slot |= bits;
+            }
         }
     }
 }
-
 struct BridgeMask {
     bridge: *const CSiftTidBridge,
     sb: *const CSiftTidBridgeSB,
     block: c_int,
     offsets: [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
 }
-
 unsafe fn iter_merge(
     it: &mut CSiftMatchIter,
     s: usize,
@@ -145,7 +114,6 @@ unsafe fn iter_merge(
     mut bridge: Option<&mut BridgeMask>,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `it.plan`, `seg`, and `g` are valid.
     unsafe {
         let p = &*it.plan;
         let seg = *p.seg.add(s);
@@ -192,8 +160,7 @@ unsafe fn iter_merge(
             } else {
                 pages
             };
-            let mut page_data = off;
-            let mut m = selected;
+            let (mut page_data, mut m) = (off, selected);
             while m != 0 {
                 let bit = m.trailing_zeros() as usize;
                 let page = wd * 64 + bit;
@@ -321,10 +288,8 @@ unsafe fn iter_merge(
     }
     Ok(())
 }
-
 fn iter_start_at(it: &mut CSiftMatchIter, sb: u32) {
     it.next_sb = sb;
-    // SAFETY: `it.plan` and `mhit` are valid.
     unsafe {
         let p = &*it.plan;
         while it.mpos < p.nmhit
@@ -334,13 +299,10 @@ fn iter_start_at(it: &mut CSiftMatchIter, sb: u32) {
         }
     }
 }
-
 fn iter_filter_seek(it: &mut CSiftMatchIter, sb: u32) -> bool {
-    // SAFETY: `it.plan` and `filter` are valid.
     unsafe {
         let f = &*(*it.plan).filter;
-        let mut lo = it.flt_pos;
-        let mut step = 1i64;
+        let (mut lo, mut step) = (it.flt_pos, 1i64);
         if lo < f.nsb && (*f.sb.add(lo as usize)).sb < sb {
             while lo + step < f.nsb && (*f.sb.add((lo + step) as usize)).sb < sb {
                 lo += step;
@@ -361,22 +323,18 @@ fn iter_filter_seek(it: &mut CSiftMatchIter, sb: u32) -> bool {
         lo < f.nsb
     }
 }
-
 pub(crate) unsafe fn iter_find_sb_rs(
     it: &mut CSiftMatchIter,
     sbp: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `it.plan` and cursor arrays are valid.
     unsafe {
         loop {
             let mut sb = u32::MAX;
             if let Some(nr_cb) = it.next_range
                 && it.next_sb >= it.sb_end
             {
-                let mut lo = 0u32;
-                let mut hi = 0u32;
-                let mut ok = false;
+                let (mut lo, mut hi, mut ok) = (0u32, 0u32, false);
                 status_ok(eval_call_next_range(
                     nr_cb,
                     it.range_arg,
@@ -458,7 +416,6 @@ pub(crate) unsafe fn iter_find_sb_rs(
         }
     }
 }
-
 fn iter_next_page(it: &CSiftMatchIter) -> usize {
     let start_wd = (it.page as usize) / 64;
     for wd in start_wd..SIFT_PAGEMASK_WORDS {
@@ -474,13 +431,11 @@ fn iter_next_page(it: &CSiftMatchIter) -> usize {
     }
     SIFT_SB_PAGES
 }
-
 pub(crate) unsafe fn iter_begin_rs(
     plan: *mut CSiftPlan,
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSiftMatchIter, SiftStatus> {
-    // SAFETY: `plan` is valid.
     unsafe {
         let p = &mut *plan;
         status_ok(crate::tail::sift_rs_r3_plan_widen(
@@ -576,18 +531,15 @@ pub(crate) unsafe fn iter_begin_rs(
         Ok(raw)
     }
 }
-
 pub(crate) unsafe fn iter_next_rs(
     it: &mut CSiftMatchIter,
     out: &mut CSiftPageMatch,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `it` and `it.plan` are valid.
     unsafe {
         let mut page = iter_next_page(it);
         if page == SIFT_SB_PAGES {
-            let mut loaded_sb = false;
-            let mut sb = 0u32;
+            let (mut loaded_sb, mut sb) = (false, 0u32);
             while iter_find_sb_rs(it, &mut sb, err)? {
                 let p = &mut *it.plan;
                 let mut bmask = if !p.bridge.is_null() {
@@ -622,7 +574,6 @@ pub(crate) unsafe fn iter_next_rs(
                         }
                     }
                 }
-                // Merge write-buffer hits for this superblock
                 let p = &mut *it.plan;
                 while it.mpos < p.nmhit {
                     let h = &*p.mhit.add(it.mpos as usize);
@@ -683,16 +634,12 @@ pub(crate) unsafe fn iter_next_rs(
         Ok(true)
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_iter_begin(
     plan: *mut CSiftPlan,
     zero: bool,
     out: *mut *mut CSiftMatchIter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `iter_begin_rs`.
     unsafe {
         match iter_begin_rs(plan, zero, err) {
             Ok(it) => {
@@ -703,16 +650,12 @@ pub unsafe extern "C" fn sift_rs_r3_iter_begin(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_iter_find_sb(
     it: *mut CSiftMatchIter,
     sbp: *mut u32,
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `iter_find_sb_rs`.
     unsafe {
         let mut sb = 0u32;
         match iter_find_sb_rs(&mut *it, &mut sb, err) {
@@ -727,16 +670,12 @@ pub unsafe extern "C" fn sift_rs_r3_iter_find_sb(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_iter_next(
     it: *mut CSiftMatchIter,
     out: *mut CSiftPageMatch,
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `iter_next_rs`.
     unsafe {
         match iter_next_rs(&mut *it, &mut *out, err) {
             Ok(ok) => {

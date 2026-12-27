@@ -1,24 +1,16 @@
-//! C-ABI FFI exports for TTL (classification, cut selection,
-//! commit planning, and delete-pending expiry), backed by `sift_f2_tier::policy`
-//! and replacing `src/col/f2/ttl.c`.
-
+use crate::f2::storage::common::{host_palloc, host_pfree};
+#[cfg(feature = "host-pg")]
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
-
 use sift_f2_tier::policy::{PartMeta, TtlVerdict, classify_ttl, plan_ttl};
 #[cfg(feature = "host-pg")]
 use sift_f2_tier::policy::{ttl_cut_gens, ttl_due_deletes};
 #[cfg(feature = "host-pg")]
 use sift_f2_tier::wire::TierPartRef;
-
-use crate::f2::storage::common::{host_palloc, host_pfree};
-#[cfg(feature = "host-pg")]
-use crate::f2::storage::tier::obj::SiftTierPartRefC;
-
 pub const SIFT_TTL_KEEP: i32 = 0;
 pub use crate::f2::storage::abi::{SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL};
 pub const SIFT_TTL_NO_BOUNDS: i32 = 3;
-
 /// C-ABI mirror of `SiftPartDesc` (312 bytes) matching `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,10 +43,7 @@ pub struct SiftPartDescC {
     pub dv_nrows: u64,
     pub _tail: [u8; 72],
 }
-
 const _: () = assert!(core::mem::size_of::<SiftPartDescC>() == 312);
-
-/// C-ABI layout of `SiftTtlPlan`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTtlPlanC {
@@ -67,7 +56,6 @@ pub struct SiftTtlPlanC {
     pub npartial: i32,
     pub nkeep: i32,
 }
-
 fn desc_to_part_meta(d: &SiftPartDescC, slot: i32) -> PartMeta {
     let slot_idx = if slot == 1 { 1usize } else { 0usize };
     let flag_bit = if slot_idx == 1 {
@@ -94,7 +82,6 @@ fn desc_to_part_meta(d: &SiftPartDescC, slot: i32) -> PartMeta {
         recent_hits: 0,
     }
 }
-
 fn verdict_to_c(v: TtlVerdict) -> i32 {
     match v {
         TtlVerdict::Keep => SIFT_TTL_KEEP,
@@ -103,20 +90,13 @@ fn verdict_to_c(v: TtlVerdict) -> i32 {
         TtlVerdict::NoBounds => SIFT_TTL_NO_BOUNDS,
     }
 }
-
-/// # Safety
-/// `d` must point to a valid `SiftPartDescC`.
 pub unsafe fn sift_ttl_classify(d: *const SiftPartDescC, slot: i32, cutoff: i64) -> i32 {
     if d.is_null() {
         return SIFT_TTL_NO_BOUNDS;
     }
-    // SAFETY: `d` is valid.
     let meta = desc_to_part_meta(unsafe { &*d }, slot);
     verdict_to_c(classify_ttl(&meta, cutoff))
 }
-
-/// # Safety
-/// `parts` must hold `n` valid entries when `n > 0`; `gens` must hold `n` writable u64s.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_ttl_cut_gens(
     parts: *const SiftPartDescC,
@@ -126,29 +106,24 @@ pub(crate) unsafe fn sift_ttl_cut_gens(
     horizon: u64,
     gens: *mut u64,
 ) -> i32 {
-    if n <= 0 || parts.is_null() || gens.is_null() {
-        return 0;
+    unsafe {
+        if n <= 0 || parts.is_null() || gens.is_null() {
+            return 0;
+        }
+        let slice_p = slice::from_raw_parts(parts, n as usize);
+        let metas: Vec<PartMeta> = slice_p.iter().map(|d| desc_to_part_meta(d, slot)).collect();
+        let out_gens = ttl_cut_gens(&metas, cutoff, horizon);
+        sift_pg_base::guard::write_slice(gens, out_gens.as_ref());
+        out_gens.len() as i32
     }
-    // SAFETY: `parts` holds `n` valid entries.
-    let slice_p = unsafe { slice::from_raw_parts(parts, n as usize) };
-    let metas: Vec<PartMeta> = slice_p.iter().map(|d| desc_to_part_meta(d, slot)).collect();
-    let out_gens = ttl_cut_gens(&metas, cutoff, horizon);
-    // SAFETY: `gens` has room for `n >= out_gens.len()` u64s.
-    unsafe { sift_pg_base::guard::write_slice(gens, out_gens.as_ref()) };
-    out_gens.len() as i32
 }
-
 fn alloc_gens_buf(cap: usize, vals: &[u64]) -> *mut u64 {
     let dst = host_palloc(cap * 8, false).cast::<u64>();
     if !vals.is_empty() && !dst.is_null() {
-        // SAFETY: `vals.len() <= cap`.
         unsafe { sift_pg_base::guard::write_slice(dst, vals.as_ref()) };
     }
     dst
 }
-
-/// # Safety
-/// `parts` must hold `n` valid entries when `n > 0`.
 pub unsafe fn sift_ttl_plan(
     parts: *const SiftPartDescC,
     n: i32,
@@ -156,7 +131,6 @@ pub unsafe fn sift_ttl_plan(
     cutoff: i64,
     horizon: u64,
 ) -> *mut SiftTtlPlanC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let count = n.max(0) as usize;
         let metas: Vec<PartMeta> = if count == 0 || parts.is_null() {
@@ -169,7 +143,6 @@ pub unsafe fn sift_ttl_plan(
         };
         let plan = plan_ttl(&metas, cutoff, horizon);
         let cap = count.max(1);
-
         let p = host_palloc(core::mem::size_of::<SiftTtlPlanC>(), true).cast::<SiftTtlPlanC>();
         if p.is_null() {
             return ptr::null_mut();
@@ -190,14 +163,10 @@ pub unsafe fn sift_ttl_plan(
         p
     }
 }
-
-/// # Safety
-/// `plan` must be a valid pointer returned by `sift_ttl_plan`.
 pub unsafe fn sift_ttl_plan_free(plan: *mut SiftTtlPlanC) {
     if plan.is_null() {
         return;
     }
-    // SAFETY: frees host allocations owned by `plan`.
     unsafe {
         host_pfree((*plan).drop_gens);
         host_pfree((*plan).mark_gens);
@@ -205,9 +174,6 @@ pub unsafe fn sift_ttl_plan_free(plan: *mut SiftTtlPlanC) {
         host_pfree(plan);
     }
 }
-
-/// # Safety
-/// `refs` must hold `n` valid entries when `n > 0`; `gens` must hold `n` writable u64s.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_ttl_due_deletes(
     refs: *const SiftTierPartRefC,
@@ -215,18 +181,18 @@ pub(crate) unsafe fn sift_ttl_due_deletes(
     now: i64,
     gens: *mut u64,
 ) -> i32 {
-    if n <= 0 || refs.is_null() || gens.is_null() {
-        return 0;
+    unsafe {
+        if n <= 0 || refs.is_null() || gens.is_null() {
+            return 0;
+        }
+        let slice_r = slice::from_raw_parts(refs, n as usize);
+        let wire_refs: Vec<TierPartRef> = slice_r
+            .iter()
+            .copied()
+            .map(SiftTierPartRefC::to_wire)
+            .collect();
+        let due = ttl_due_deletes(&wire_refs, now);
+        sift_pg_base::guard::write_slice(gens, due.as_ref());
+        due.len() as i32
     }
-    // SAFETY: `refs` holds `n` valid entries.
-    let slice_r = unsafe { slice::from_raw_parts(refs, n as usize) };
-    let wire_refs: Vec<TierPartRef> = slice_r
-        .iter()
-        .copied()
-        .map(SiftTierPartRefC::to_wire)
-        .collect();
-    let due = ttl_due_deletes(&wire_refs, now);
-    // SAFETY: `gens` has room for `n >= due.len()` u64s.
-    unsafe { sift_pg_base::guard::write_slice(gens, due.as_ref()) };
-    due.len() as i32
 }

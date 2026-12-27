@@ -1,11 +1,9 @@
-//! C-ABI FFI exports for SiftQL parsing, analysis/normalization, per-field weighing,
-//! and canonical deparsing (`src/bm25/query/query.h`), replacing
-//! `src/bm25/query/{query.c,analyze.c,int.h}` and backed by `sift_bm25::query`.
-
+use crate::analyze::RsAnalyzer;
+use crate::dispatch::{sift_bm25_host_float_shortest, sift_bm25_host_regex_compile};
 use crate::guard::opt_slice;
+use crate::{SiftBm25Limits, SiftQNode, SiftQuery, c_str_bytes, host_alloc_checked, host_pnstrdup};
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::{Analyzer, Token, utf8_decode};
 use sift_bm25::query::{
@@ -13,13 +11,6 @@ use sift_bm25::query::{
     parse_query_bytes_with_limits, weigh_fields_checked,
 };
 use sift_host::SiftError;
-
-use crate::analyze::RsAnalyzer;
-use crate::{SiftBm25Limits, SiftQNode, SiftQuery, c_str_bytes, host_alloc_checked, host_pnstrdup};
-
-use crate::dispatch::sift_bm25_host_float_shortest;
-use crate::dispatch::sift_bm25_host_regex_compile;
-
 #[inline]
 pub(crate) fn u32_to_qkind(k: u32) -> QKind {
     match k {
@@ -36,13 +27,10 @@ pub(crate) fn u32_to_qkind(k: u32) -> QKind {
         _ => QKind::Nothing,
     }
 }
-
 #[inline]
 pub(crate) fn qkind_to_u32(k: QKind) -> u32 {
     k as u32
 }
-
-/// Widens a byte slice to `pg_wchar` (`u32`) matching PostgreSQL UTF-8 or SQL_ASCII rules.
 pub(crate) fn bytes_to_pg_wchars(s: &[u8], utf8: bool) -> Vec<u32> {
     if !utf8 {
         return s.iter().map(|&b| u32::from(b)).collect();
@@ -63,8 +51,6 @@ pub(crate) fn bytes_to_pg_wchars(s: &[u8], utf8: bool) -> Vec<u32> {
     }
     out
 }
-
-/// First character byte length under UTF-8 or SQL_ASCII rules.
 pub(crate) fn first_char_len(s: &[u8], utf8: bool) -> usize {
     if s.is_empty() {
         return 0;
@@ -74,13 +60,7 @@ pub(crate) fn first_char_len(s: &[u8], utf8: bool) -> usize {
     }
     utf8_decode(s).map_or(1, |(_, clen)| clen)
 }
-
-/// Converts a C `SiftQNode` tree into an owned Rust `QNode`.
-///
-/// # Safety
-/// `n` must point to a valid `SiftQNode` tree.
 pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> QNode {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(c) = n.as_ref() else {
             return QNode::new(QKind::Nothing, 1);
@@ -131,34 +111,24 @@ pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> QNode {
         out
     }
 }
-
 fn alloc_c_slice<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
-    // SAFETY: allocates `n` items of `T` in `CurrentMemoryContext`.
     Ok(
         unsafe { host_alloc_checked(ptr::null_mut(), n * core::mem::size_of::<T>(), zero)? }
             .cast::<T>(),
     )
 }
-
 unsafe fn query_lim_from_ptr(lim: *const SiftBm25Limits) -> sift_bm25::query::QueryLimits {
-    // SAFETY: `lim` is null or a valid `SiftBm25Limits`.
     unsafe { lim.as_ref() }
         .copied()
         .unwrap_or_default()
         .to_query_limits()
 }
-
-/// Allocates a C `SiftQNode` tree in `CurrentMemoryContext` from a Rust `QNode`.
-///
-/// # Safety
-/// Must be called with an active host `CurrentMemoryContext`.
 unsafe fn rust_node_to_c(
     n: &QNode,
     analyzed: bool,
     utf8: bool,
     compiled_res: &mut Vec<(Vec<u8>, *mut c_void)>,
 ) -> Result<*mut SiftQNode, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let raw = host_alloc_checked(ptr::null_mut(), core::mem::size_of::<SiftQNode>(), true)?
             .cast::<SiftQNode>();
@@ -185,7 +155,6 @@ unsafe fn rust_node_to_c(
         } else {
             ptr::null_mut()
         };
-
         let mut terms_ptr = ptr::null_mut();
         let mut termlens_ptr = ptr::null_mut();
         let mut offs_ptr = ptr::null_mut();
@@ -195,7 +164,6 @@ unsafe fn rust_node_to_c(
             termlens_ptr = alloc_c_slice::<c_int>(nt, false)?;
             for (i, t) in n.terms.iter().enumerate() {
                 let tp = host_pnstrdup(t)?;
-
                 *terms_ptr.add(i) = tp;
                 *termlens_ptr.add(i) = t.len() as c_int;
             }
@@ -206,7 +174,6 @@ unsafe fn rust_node_to_c(
                 }
             }
         }
-
         let mut child_ptr = ptr::null_mut();
         if !n.children.is_empty() {
             let nc = n.children.len();
@@ -216,7 +183,6 @@ unsafe fn rust_node_to_c(
                 *child_ptr.add(i) = cp;
             }
         }
-
         let mut headlen: c_int = 0;
         let mut tail_ptr = ptr::null_mut();
         let mut ntail: c_int = 0;
@@ -231,7 +197,6 @@ unsafe fn rust_node_to_c(
                     .cast::<u32>();
             sift_pg_base::guard::write_slice(tail_ptr, tw.as_ref());
         }
-
         let mut re_ptr = ptr::null_mut();
         if analyzed && n.kind == QKind::Regex {
             if let Some(pos) = compiled_res.iter().position(|(pat, _)| pat == &n.text) {
@@ -252,7 +217,6 @@ unsafe fn rust_node_to_c(
                 }
             }
         }
-
         *raw = SiftQNode {
             kind: qkind_to_u32(n.kind),
             boost: n.boost,
@@ -279,61 +243,50 @@ unsafe fn rust_node_to_c(
             tail: tail_ptr,
             ntail,
         };
-
         Ok(raw)
     }
 }
-
 unsafe fn rust_query_to_c(
     q: &Query,
     utf8: bool,
     compiled_res: &mut Vec<(Vec<u8>, *mut c_void)>,
 ) -> Result<*mut SiftQuery, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cq = host_alloc_checked(ptr::null_mut(), core::mem::size_of::<SiftQuery>(), true)?
             .cast::<SiftQuery>();
         let root = rust_node_to_c(&q.root, q.analyzed, utf8, compiled_res)?;
-
         *cq = SiftQuery {
             root,
             nleaves: q.nleaves as c_int,
             analyzed: q.analyzed,
             needs_recheck: q.needs_recheck,
         };
-
         Ok(cq)
     }
 }
-
 struct FfiAnalyzeHooks<'a> {
     an: &'a RsAnalyzer,
     lim: SiftBm25Limits,
     compiled_res: Vec<(Vec<u8>, *mut c_void)>,
 }
-
 impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
     fn tokenize(&mut self, _a: &Analyzer, text: &[u8]) -> Result<Vec<Token>, SiftError> {
         self.an
             .check_fold_len(text.len() as c_int, &self.lim, false)?;
         self.an.scan_tokens_checked(text)
     }
-
     fn fold(&mut self, a: &Analyzer, text: &[u8]) -> Result<Vec<u8>, SiftError> {
         self.an
             .check_fold_len(text.len() as c_int, &self.lim, true)?;
         Ok(a.analyze_fold(text))
     }
-
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
         let mut re_ptr = ptr::null_mut();
         let mut nothing = false;
-        // SAFETY: `pat` is NUL-terminated below in a temporary buffer; host callback never longjmps.
         let mut nul = Vec::with_capacity(pat.len() + 1);
         nul.extend_from_slice(pat);
         nul.push(0);
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `nul` is NUL-terminated with `pat.len()` bytes before NUL.
         let st = unsafe {
             sift_bm25_host_regex_compile(
                 nul.as_ptr().cast::<c_char>(),
@@ -354,11 +307,6 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
         Ok(true)
     }
 }
-
-/// Parses a SiftQL query into a `CurrentMemoryContext`-allocated `SiftQuery` (`sift_query_parse`).
-///
-/// # Safety
-/// `src` must hold `len` readable bytes; `out_q` must be writable.
 pub unsafe fn sift_rs_query_parse(
     src: *const c_char,
     len: c_int,
@@ -366,7 +314,6 @@ pub unsafe fn sift_rs_query_parse(
     utf8: bool,
     out_q: *mut *mut SiftQuery,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_q.is_null() {
             return Err(SiftError::InvalidParam {
@@ -382,11 +329,6 @@ pub unsafe fn sift_rs_query_parse(
         Ok(())
     }
 }
-
-/// Parses the OR of `n` queries (`sift_query_parse_any` backend).
-///
-/// # Safety
-/// `srcs` and `lens` must hold `n` valid items; `out_q` must be writable.
 pub unsafe fn sift_rs_query_parse_any(
     srcs: *const *const c_char,
     lens: *const c_int,
@@ -395,7 +337,6 @@ pub unsafe fn sift_rs_query_parse_any(
     utf8: bool,
     out_q: *mut *mut SiftQuery,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_q.is_null() || srcs.is_null() || lens.is_null() || n <= 0 {
             return Err(SiftError::InvalidParam {
@@ -406,7 +347,6 @@ pub unsafe fn sift_rs_query_parse_any(
         let nu = n as usize;
         let src_slice = slice::from_raw_parts(srcs, nu);
         let len_slice = slice::from_raw_parts(lens, nu);
-
         let mut total_bytes: u64 = 0;
         let mut total_leaves: usize = 0;
         let mut kids: Vec<QNode> = Vec::new();
@@ -458,18 +398,12 @@ pub unsafe fn sift_rs_query_parse_any(
         Ok(())
     }
 }
-
-/// Analyzes and normalizes a raw `SiftQuery` (`sift_query_analyze` backend).
-///
-/// # Safety
-/// `raw`, `a`, and `out_q` must be valid pointers.
 pub unsafe fn sift_rs_query_analyze(
     raw: *const SiftQuery,
     a: *mut RsAnalyzer,
     lim: *const SiftBm25Limits,
     out_q: *mut *mut SiftQuery,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(raw_q), Some(an)) = (raw.as_ref(), a.as_ref()) else {
             return Err(SiftError::InvalidParam {
@@ -500,11 +434,6 @@ pub unsafe fn sift_rs_query_analyze(
         Ok(())
     }
 }
-
-/// Applies per-field weights in-place to a raw `SiftQuery` (`sift_query_weigh` backend).
-///
-/// # Safety
-/// `raw` must be valid; `names` and `weights` must hold `nf` valid entries.
 pub unsafe fn sift_rs_query_weigh(
     raw: *mut SiftQuery,
     nf: c_int,
@@ -514,7 +443,6 @@ pub unsafe fn sift_rs_query_weigh(
     utf8: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let raw_q = raw.as_mut().ok_or_else(|| SiftError::InvalidParam {
@@ -554,17 +482,11 @@ pub unsafe fn sift_rs_query_weigh(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Deparses a `SiftQuery` into a `CurrentMemoryContext`-allocated NUL-terminated string.
-///
-/// # Safety
-/// `q` and `out_str` must be valid pointers.
 pub unsafe fn sift_rs_query_deparse(
     q: *const SiftQuery,
     utf8: bool,
     out_str: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid `q`.
     let cq = unsafe { q.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_query_deparse: null query".to_owned(),
     })?;
@@ -574,7 +496,6 @@ pub unsafe fn sift_rs_query_deparse(
         });
     }
     let rust_q = Query {
-        // SAFETY: `cq.root` is a valid C `SiftQNode` tree.
         root: unsafe { c_node_to_rust(cq.root) },
         nleaves: cq.nleaves.max(0) as usize,
         analyzed: cq.analyzed,
@@ -582,14 +503,11 @@ pub unsafe fn sift_rs_query_deparse(
     };
     let bytes = deparse_query_with_fmt(&rust_q, utf8, |f| {
         let mut buf: [c_char; 32] = [0; 32];
-        // SAFETY: `sift_bm25_host_float_shortest` writes a NUL-terminated string into `buf[32]`.
         unsafe { sift_bm25_host_float_shortest(f, buf.as_mut_ptr()) };
-        // SAFETY: `buf` is NUL-terminated.
         let b = unsafe { c_str_bytes(buf.as_ptr()) };
         String::from_utf8_lossy(b).into_owned()
     });
     let ptr = host_pnstrdup(&bytes)?;
-    // SAFETY: `out_str` validated non-null above.
     unsafe { *out_str = ptr };
     Ok(())
 }

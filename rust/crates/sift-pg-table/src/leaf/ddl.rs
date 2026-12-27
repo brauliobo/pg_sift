@@ -1,21 +1,8 @@
-//! Direct Rust replacement for DDL schema-evolution sections of
-//! `src/host_pg/table_f2_ddl_pg.c`.
-
-use crate::common::CSiftF2ColMap;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::agg::SIFT_CELL_STR;
-use sift_abi::ffi::CSiftColDef;
-use sift_abi::pg::{DATEOID, FLOAT4OID, JSONBOID, USECS_PER_DAY, UUIDOID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::am::router::sift_tbl_forget_catalogs;
 use crate::am::utility_pg::sift_tbl_rewrite_source;
 use crate::am::vac::fold_col_deltas_res;
 use crate::am::wal::check_publication_res;
+use crate::common::CSiftF2ColMap;
 use crate::common::{INVALID_BLOCK_NUMBER, TABLE_ERR_INVALID_PARAM, cstr_str, raise_pg_err};
 use crate::f2::ddl::sift_rs_tbl_f2_schema_identities;
 use crate::f2::defaults_paths::{
@@ -30,19 +17,21 @@ use crate::host::{
     sift_part_spec_stamp, sift_preagg_decl_any, sift_preagg_decl_parse, sift_r3_part_read_section,
     sift_r3_stage_flush, sift_ttl_policy_of, store_open_impl,
 };
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::CSiftTblF2ExtraPrefix;
-use crate::leaf::aux::def_natts;
-use crate::leaf::aux::upg_peek_try;
-use crate::leaf::c_op;
-use crate::leaf::tbl_extra;
+use crate::leaf::aux::{def_natts, upg_peek_try};
+use crate::leaf::{CSiftF2PgIo, CSiftTblF2ExtraPrefix, c_op, tbl_extra};
 use crate::types::{CSiftF2Store, CSiftPartTailView, CSiftTtlPolicy};
-use sift_pg_base::abi::sift_types::CSiftCell;
-use sift_pg_base::c::sift_host_alloc;
-use sift_pg_base::c::sift_host_free;
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::agg::SIFT_CELL_STR;
+use sift_abi::ffi::CSiftColDef;
+use sift_abi::pg::{DATEOID, FLOAT4OID, JSONBOID, USECS_PER_DAY, UUIDOID};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_FMT_EMPTY, SIFT_FORMAT_MAJOR};
+use sift_pg_base::abi::sift_types::CSiftCell;
+use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COMPAT_NATIVE_STRINGS: u64 = 64;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CHINT_F4;
@@ -54,7 +43,6 @@ const SIFT_COLID_HEADERLESS: u8 = 1 << 0;
 use sift_pg_base::abi::consts_shared::SEC_SCHEMA;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_MANIFEST_TIME_COLS;
-
 const AT_ADD_COLUMN: u32 = 1;
 const DDL_AT_REMOVE_NOT_NULL: u32 = 2;
 const AT_REMOVE_COLUMN: u32 = 3;
@@ -64,7 +52,6 @@ const AT_SET_TABLESPACE: u32 = 6;
 const AT_SET_LOGGED: u32 = 7;
 const AT_SET_UNLOGGED: u32 = 8;
 const AT_SET_ACCESS_METHOD: u32 = 9;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CSiftPartColIdentity {
@@ -76,7 +63,6 @@ pub struct CSiftPartColIdentity {
     pub path_hash16: u16,
 }
 const _: () = assert!(size_of::<CSiftPartColIdentity>() == 8);
-
 fn alloc_cx(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
@@ -89,7 +75,6 @@ fn alloc_cx(
     }
     Ok(p)
 }
-
 fn strdup_cx(cx: *mut sift_abi::HostMemCtx, s: *const c_char) -> Result<*mut c_char, SiftError> {
     if s.is_null() {
         return Ok(ptr::null_mut());
@@ -99,7 +84,6 @@ fn strdup_cx(cx: *mut sift_abi::HostMemCtx, s: *const c_char) -> Result<*mut c_c
     unsafe { sift_pg_base::guard::write_slice(dst.cast(), bytes.as_ref()) };
     Ok(dst.cast())
 }
-
 fn ids_hash(ids: *const CSiftPartColIdentity, n: usize) -> Result<u32, SiftError> {
     let mut io = CSiftF2PgIo {
         cp0: ids.cast(),
@@ -109,13 +93,10 @@ fn ids_hash(ids: *const CSiftPartColIdentity, n: usize) -> Result<u32, SiftError
     c_op(31, &mut io)?;
     Ok(io.a)
 }
-
 fn leaf_is_path(s: &CSiftF2Store, leaf: usize) -> bool {
     !s.path_def.is_null() && !unsafe { (*s.path_def.add(leaf)).path }.is_null()
 }
-
 fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let st = &mut *st_p.cast::<CSiftF2Store>();
         let cx = st.cx.cast::<c_void>();
@@ -126,7 +107,6 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
         st.paths = ptr::null_mut();
         st.has_groups = false;
         let mut decl_paths = ptr::null_mut();
-
         sift_rs_tbl_f2_declared_paths(rel, prid, 0, ptr::null(), cx.cast(), &mut decl_paths)?;
         let mut plc = 0;
         sift_rs_tbl_f2_path_leaf_count(rel, st_p.cast(), decl_paths, &mut plc)?;
@@ -142,7 +122,6 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
             st.path_def = alloc_cx(cx.cast(), cap * size_of::<CSiftColDef>(), true)?.cast();
             st.path_first =
                 alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
-
             ptr::write_bytes(st.parent.cast::<u8>(), 0xFF, cap * size_of::<i16>());
             ptr::write_bytes(
                 st.path_first.cast::<u8>(),
@@ -175,11 +154,9 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
                 continue;
             }
             let nu = n as usize;
-
             *st.att_first.add(a as usize) = n;
             *st.leaf_attno.add(nu) = a as i16;
             *st.kinds.add(nu) = io.b as c_int;
-
             if (io.u0 & 2) != 0 {
                 *st.scales.add(nu) = io.u1 as u8;
                 *st.hints.add(nu) = SIFT_CHINT_NUM64;
@@ -355,7 +332,6 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
         Ok(())
     }
 }
-
 pub unsafe fn ddl_define_leaves_try(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
@@ -389,7 +365,6 @@ pub unsafe fn ddl_define_leaves_try(
     }
     Ok(())
 }
-
 pub unsafe fn ddl_adopt_layout_try(
     tr: *mut c_void,
     to_p: *mut c_void,
@@ -419,7 +394,6 @@ pub unsafe fn ddl_adopt_layout_try(
     unsafe { sift_part_spec_stamp(ptr::from_mut(&mut to.spec).cast()) };
     Ok(())
 }
-
 pub unsafe fn ddl_build_col_map_try(
     s_p: *const c_void,
     rel: *mut HostRel,
@@ -427,7 +401,6 @@ pub unsafe fn ddl_build_col_map_try(
     cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
         let mut slen = 0u64;
@@ -491,7 +464,6 @@ pub unsafe fn ddl_build_col_map_try(
         m.missing_val = alloc_cx(cx, ncols.max(1) * size_of::<usize>(), true)?.cast();
         m.missing_null = alloc_cx(cx, ncols.max(1), true)?.cast();
         m.missing_cell = alloc_cx(cx, ncols.max(1) * size_of::<CSiftCell>(), true)?.cast();
-
         sift_rs_f2_ddl_col_map_plan(
             ids.cast(),
             nids,
@@ -501,13 +473,11 @@ pub unsafe fn ddl_build_col_map_try(
             m.leaf_of_phys,
             &mut m.has_missing,
         );
-
         for c in 0..ncols {
             *m.phys_col.add(c) = pe[c].phys_col;
             *m.mode.add(c) = pe[c].mode;
             *m.phys_kind.add(c) = pe[c].phys_kind;
             *m.old_scale.add(c) = pe[c].old_scale;
-
             if pe[c].phys_col < 0 {
                 let mut mio = CSiftF2PgIo {
                     p0: rel.cast(),
@@ -519,20 +489,16 @@ pub unsafe fn ddl_build_col_map_try(
                     ..Default::default()
                 };
                 c_op(36, &mut mio)?;
-
                 *m.missing_val.add(c) = mio.u0 as usize;
                 *m.missing_null.add(c) = mio.b1;
                 (*m.missing_cell.add(c)).isnull |= mio.b1;
             }
         }
-
         sift_host_free(sc);
         *out = m_raw;
-
         Ok(())
     }
 }
-
 pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_stage_flush(rel) }?;
     let mut pk = crate::am::ops_upgrade::CR3MetaPeek::default();
@@ -567,7 +533,6 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host
     }
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn ddl_before_try(
     rel: *mut HostRel,
@@ -579,7 +544,6 @@ pub unsafe fn ddl_before_try(
     qc: &mut *const c_char,
     is_s: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*store_open_impl(rel)?;
         let rid = crate::leaf::rel_id(rel);
@@ -724,7 +688,6 @@ pub unsafe fn ddl_before_try(
         Ok(())
     }
 }
-
 pub unsafe fn ddl_after_try(
     rel: *mut HostRel,
     pt: *mut c_void,

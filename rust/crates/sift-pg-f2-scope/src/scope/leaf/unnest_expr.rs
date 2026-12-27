@@ -1,27 +1,14 @@
+use crate::f2::scope::unnest::run::abi::CUnRun;
+use crate::host::{call_c, pg_list_len, pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree};
+use crate::shared::{CSiftAggSpec, CSiftAggStreamIn, CSiftBatchSel, CSiftVec, F2AggLeafArgs};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT, SVEC_DATUM};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::f2::scope::unnest::run::abi::CUnRun;
-use crate::host::call_c;
-use crate::host::pg_list_len;
-use crate::host::pg_list_nth;
-use crate::host::pg_mcxt_current;
-use crate::host::pg_mcxt_switch;
-use crate::host::pg_pfree;
-use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftAggStreamIn;
-use crate::shared::CSiftBatchSel;
-use crate::shared::CSiftVec;
-use crate::shared::F2AggLeafArgs;
-
+use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 use sift_pg_base::abi::consts_shared::C_COLLATION_OID;
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) unsafe fn u_pg_estate_open(
     u: *mut CUnRun,
     heap: *mut HostRel,
@@ -55,7 +42,6 @@ pub(crate) unsafe fn u_pg_estate_open(
     unsafe { pg_mcxt_switch(old) };
     st
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_prep_in_estate(
     es: *mut c_void,
@@ -88,7 +74,6 @@ pub(crate) unsafe fn u_pg_prep_in_estate(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_free_exec(
     es: *mut sift_abi::PgExecutorState,
     ec: *mut sift_abi::PgExprContext,
@@ -106,7 +91,6 @@ pub(crate) unsafe fn u_pg_free_exec(
         }
     }
 }
-
 pub(crate) unsafe fn u_pg_row_tests_open(
     u: *mut CUnRun,
     cb: unsafe extern "C" fn(
@@ -120,7 +104,6 @@ pub(crate) unsafe fn u_pg_row_tests_open(
         leaf::custom_scan::AggRowTestsOpenExec::new(u.cast(), cb as usize as *mut c_void, arg);
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn u_pg_row_tests_eval(
     u: *mut CUnRun,
     in_p: *const CSiftAggStreamIn,
@@ -130,7 +113,6 @@ pub(crate) unsafe fn u_pg_row_tests_eval(
     let mut a = leaf::custom_scan::AggRowTestsEvalMask::new(rem, u.cast(), in_p.cast_mut().cast());
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
     let mut pv = leaf::preaggregate::AggPgexprVars::new(ke);
     if unsafe { pv.call(ptr::null_mut()) } != SiftStatus::Ok
@@ -142,7 +124,6 @@ pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
     let vu = unsafe { node_view(pg_list_nth(pv.arg1.cast(), 0), false) };
     vu.attno - 1
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_kexpr_open(
     cx: *mut sift_abi::HostMemCtx,
@@ -205,7 +186,6 @@ pub(crate) unsafe fn u_pg_kexpr_open(
     unsafe { pg_mcxt_switch(old) };
     st
 }
-
 pub(crate) unsafe fn u_pg_pgexpr_derive(
     pg: *mut c_void,
     in_p: *const *const CSiftVec,
@@ -221,7 +201,6 @@ pub(crate) unsafe fn u_pg_pgexpr_derive(
     );
     unsafe { a.call(err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_json_exc(
     typid: u32,
@@ -269,7 +248,6 @@ pub(crate) unsafe fn u_pg_json_exc(
     }
     st
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_member_meta(
     spec: *const CSiftAggSpec,
@@ -305,7 +283,6 @@ pub(crate) unsafe fn u_pg_member_meta(
         *klen_out = CStr::from_ptr(key).to_bytes().len() as c_int;
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_doc_payload(
     u: *mut CUnRun,
@@ -356,7 +333,6 @@ pub(crate) unsafe fn u_pg_doc_payload(
     let mut found = false;
     let mut st = SiftStatus::Ok;
     if !jb.is_null() {
-        // `VARSIZE(jb)` = `(*(u32*)jb) >> 2` (standard 4-byte PG varlena after DatumGetJsonbP!).
         let vsz = (unsafe { *jb.cast::<u32>() }) >> 2;
         let mut pm = leaf::custom_scan::AggJsonPayloadMember::new(vsz, jb, c.path, ur.bcx.cast());
         st = unsafe { pm.call(err) };
@@ -374,7 +350,6 @@ pub(crate) unsafe fn u_pg_doc_payload(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_json_arr_len(
     pay: *const c_char,
     len: u32,
@@ -394,14 +369,12 @@ pub(crate) unsafe fn u_pg_json_arr_len(
     }
     st
 }
-
 #[repr(C)]
 struct CSiftScopeWeightEntry {
     member: usize,
     count: u32,
     _pad: u32,
 }
-
 #[repr(C)]
 struct CSiftScopeWeightsPrefix {
     col: crate::shared::CSiftAggCol,
@@ -414,7 +387,6 @@ struct CSiftScopeWeightsPrefix {
     sorted: *const i64,
     nsorted: u32,
 }
-
 pub(crate) unsafe fn u_pg_scope_row_wanted(
     w: *const c_void,
     member: *const CSiftVec,

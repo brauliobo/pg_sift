@@ -1,12 +1,9 @@
-//! Direct Rust orchestration replacing `src/col/f2/derived/check.c`.
-
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_interrupts, sift_host_derived_check_kind,
     sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_corrupt_fmt,
     sift_host_derived_seg_corrupt,
 };
-
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_host_derived_check_bind_base(
     heap: *mut sift_abi::HostRel,
@@ -23,8 +20,24 @@ unsafe fn sift_host_derived_check_bind_base(
         )
     }
 }
+use crate::c::sift_host_free;
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+use crate::f2::preagg::common::{
+    SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_DERIVED_GRANULE_LINKS, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
+};
+use crate::f2::preagg::derived::abi::SiftDerivedLedger;
+use crate::f2::preagg::derived::check::{
+    sift_derived_dv_base_matches, sift_derived_granules_agree, sift_derived_is_packed_dv_root,
+    sift_derived_missing_base_corrupt, sift_derived_packed_dv_src_gens,
+    sift_derived_plan_dv_check_extent, sift_derived_source_extent, sift_derived_totals_agree,
+};
 use crate::f2::preagg::derived::maintenance::{
     sift_host_derived_check_proj_begin, sift_host_derived_check_scope_part,
+};
+use crate::f2::preagg::derived::status::sift_derived_payload_reps;
+use crate::f2::preagg::derived_ledger_api::dir::sift_derived_ledger_read;
+use crate::f2::preagg::derived_ledger_api::{
+    record_granule_span, record_slice_offset, sift_derived_record,
 };
 use crate::f2::preagg::derived_run::{
     sift_host_derived_check_base_manifest_ver, sift_host_derived_check_close_base,
@@ -35,42 +48,21 @@ use crate::f2::preagg::derived_run::{
     sift_host_derived_check_route_sec, sift_host_derived_check_scope_cow_part,
     sift_host_derived_dir_offset,
 };
+use crate::f2::preagg::lookup::route::sift_lookup_route_validate;
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::host::host_alloc_bytes;
+use crate::host::sift_horizon_read_unguard;
+use crate::shared::SiftPartDesc;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-
-use crate::host::sift_horizon_read_unguard;
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_f2_derived::record::is_lookup_route_gen;
-
-use crate::c::sift_host_free;
-use crate::f2::preagg::derived::abi::SiftDerivedLedger;
-use crate::f2::preagg::derived::check::{
-    sift_derived_dv_base_matches, sift_derived_granules_agree, sift_derived_is_packed_dv_root,
-    sift_derived_missing_base_corrupt, sift_derived_packed_dv_src_gens,
-    sift_derived_plan_dv_check_extent, sift_derived_source_extent, sift_derived_totals_agree,
-};
-use crate::f2::preagg::derived::status::sift_derived_payload_reps;
-use crate::f2::preagg::derived_ledger_api::dir::sift_derived_ledger_read;
-use crate::f2::preagg::derived_ledger_api::{
-    record_granule_span, record_slice_offset, sift_derived_record,
-};
-use crate::f2::preagg::lookup::route::sift_lookup_route_validate;
-use crate::host::host_alloc_bytes;
-use crate::shared::SiftPartDesc;
-
-use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
-use crate::f2::preagg::common::{
-    SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_DERIVED_GRANULE_LINKS, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
-};
-
 #[repr(C)]
 struct DerivedCheckCtx {
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCheckBaseInfo {
     pub has_rel: bool,
@@ -80,7 +72,6 @@ pub struct CCheckBaseInfo {
     pub _pad1: u32,
     pub rel: *mut sift_abi::HostRel,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCheckMetaTotals {
     pub total_rows: u64,
@@ -88,30 +79,22 @@ pub struct CCheckMetaTotals {
     pub ro_compat_flags: u64,
     pub manifest_version: u64,
 }
-
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_test_check_base_walks: c_int;
     #[cfg(feature = "testing")]
     static mut sift_test_check_base_dirs: c_int;
-
 }
-
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
-
 #[inline]
 unsafe fn sift_mem_allocset_create(
     parent: *mut sift_abi::HostMemCtx,
     name: *const core::ffi::c_char,
 ) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_mem_allocset_create(parent, name) }
 }
-
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
-
 unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
-    // SAFETY: zero live `Drop` locals across PG calls (base part table is PG-allocated).
     unsafe {
         let ctx = &*arg.cast::<DerivedCheckCtx>();
         let index = ctx.index;
@@ -135,8 +118,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             kind == SIFT_AM_PREAGG && ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let mut dv_base_buf = [0u8; 64];
         let mut dv_info = CCheckBaseInfo::default();
-        let mut dv_base_matches = false;
-        let mut base_guarded = false;
+        let (mut dv_base_matches, mut base_guarded) = (false, false);
         if check_dv {
             sift_host_derived_check_bind_base(
                 ctx.heap,
@@ -155,14 +137,12 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                 base_guarded = sift_horizon_read_guard(dv_info.rel);
             }
         }
-        // Lazy PG-allocated base-part lookup table (populated on first packed DV check).
         let mut bp_loaded = false;
         let mut bp_ngens: c_int = 0;
         let mut bp_gens: *mut u64 = ptr::null_mut();
         let mut bp_found: *mut bool = ptr::null_mut();
         let mut bp_descs: *mut SiftPartDesc = ptr::null_mut();
         let mut bp_pids: *mut u32 = ptr::null_mut();
-
         let part_cx = sift_mem_allocset_create(
             sift_f2c_current_mem_ctx(),
             c"sift check derived part".as_ptr(),
@@ -175,9 +155,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             let i = *reps.add(k as usize);
             let r = &*ledger.records.add(i as usize);
             let saved = MemoryContextSwitchTo(part_cx.cast());
-            let mut part_ng = 0u32;
-            let mut part_nrows = 0u64;
-            let mut has_dv_sec = false;
+            let (mut part_ng, mut part_nrows, mut has_dv_sec) = (0u32, 0u64, false);
             let part = sift_host_derived_check_part_open(
                 index,
                 &r.part,
@@ -188,8 +166,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             if (r.part.flags & (SIFT_PART_FLAG_SCOPE as u16)) != 0 {
                 sift_host_derived_check_scope_part(ctx.heap, index, part);
             } else if is_lookup_route_gen(r.link.src_gen) {
-                let mut rdata = ptr::null();
-                let mut rlen = 0u64;
+                let (mut rdata, mut rlen) = (ptr::null(), 0u64);
                 sift_host_derived_check_route_sec(index, part, &mut rdata, &mut rlen);
                 let rerr = sift_lookup_route_validate(rdata, rlen);
                 if !rerr.is_null() {
@@ -206,9 +183,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                     && (sift_derived_is_packed_dv_root(r.link.derived_gen, r.granule, r.link.flags)
                         || is_batch_dv)
                 {
-                    let mut rest = 0u32;
-                    let mut rest_rows = 0u64;
-                    let mut full_ng = 0u32;
+                    let (mut rest, mut rest_rows, mut full_ng) = (0u32, 0u64, 0u32);
                     let mut covered = 0u64;
                     if !is_batch_dv {
                         sift_derived_source_extent(
@@ -235,9 +210,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                             &mut covered,
                         );
                     }
-                    let mut ngranules = 0u32;
-                    let mut nrows = 0u64;
-                    let mut base_ng = 0u32;
+                    let (mut ngranules, mut nrows, mut base_ng) = (0u32, 0u64, 0u32);
                     sift_derived_plan_dv_check_extent(
                         is_batch_dv,
                         has_dv_sec,
@@ -321,8 +294,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                     }
                                 }
                                 Some(j) => {
-                                    let mut bng = 0u32;
-                                    let mut bdir = ptr::null();
+                                    let (mut bng, mut bdir) = (0u32, ptr::null());
                                     sift_host_derived_check_open_base_dir(
                                         dv_info.rel.cast(),
                                         bp_descs.add(j),
@@ -392,13 +364,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         sift_horizon_read_unguard(index, guarded);
     }
 }
-
-/// Runs full integrity check on a derived index (`sift_derived_check`).
-///
-/// # Safety
-/// `ck` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_check(ck: *mut c_void, indexoid: u32) {
-    // SAFETY: delegates step framing to PG shim with `check_storage_cb`.
     unsafe { sift_host_derived_check_run_steps(ck, indexoid, check_storage_cb) };
 }

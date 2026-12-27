@@ -80,7 +80,6 @@ unsafe extern "C" {
 }
 #[inline]
 pub(crate) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    // SAFETY: each host call borrows only the indicated fields for its duration.
     unsafe {
         match op {
             1 => match i0 {

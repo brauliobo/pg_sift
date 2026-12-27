@@ -1,23 +1,6 @@
-//! Phase 2, finish, overflow drain, and creation for `SiftParGroup` (`src/agg/par/ffi.h`).
-
-use crate::abi::agg::SIFT_PAR_MAX_THREADS;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::Ordering;
-use sift_pg_core::sys::runtime::shm_par::{
-    sift_err_fill, sift_par_topk_init, sift_par_topk_merge, sift_radix_init, sift_radix_publish,
-    sift_radix_scan,
-};
-
-use crate::group::cmp::{CSiftArena, CSiftCompact, cmp_init, cmp_reserve};
-use crate::par::group_key::{
-    CSiftParGroupRow, CSiftParGroupSpec, pgk_add, pgk_layout, pgk_parse, pgk_word_rec_size,
-    sift_par_group_spec_holds,
-};
-use crate::par::tseries::CSiftErr;
-
 use crate::abi::agg::CSiftParArenas;
+use crate::abi::agg::SIFT_PAR_MAX_THREADS;
+use crate::group::cmp::{CSiftArena, CSiftCompact, cmp_init, cmp_reserve};
 use crate::par::group::{
     CSiftParGroup, CSiftParGroupHooks, FOLD_CHUNK, GroupWalk, GroupWorker, PG_CACHE_LINE_SIZE,
     SIFT_ARENA_ALIGN, SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED, SIFT_PAR_GROUP_MAX_KEYS,
@@ -26,66 +9,66 @@ use crate::par::group::{
     top_ent_key, words_hash,
 };
 use crate::par::group_dict::{dict_fast_records, drain_worker_dict, finish_dict_fast};
+use crate::par::group_key::{
+    CSiftParGroupRow, CSiftParGroupSpec, pgk_add, pgk_layout, pgk_parse, pgk_word_rec_size,
+    sift_par_group_spec_holds,
+};
 use crate::par::rows::{CSiftParOps, CSiftParTopK};
-
+use crate::par::tseries::CSiftErr;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_pg_core::sys::runtime::shm_par::{
+    sift_err_fill, sift_par_topk_init, sift_par_topk_merge, sift_radix_init, sift_radix_publish,
+    sift_radix_scan,
+};
 #[inline]
 unsafe fn find_words(c: &mut CSiftCompact, h: u64, w: *const u64, nk: usize) -> *mut u64 {
-    let tab = c.tab;
-    let mask = c.mask;
-    let last = c.last_mask;
-    let sw = c.sw as usize;
-    let cw = c.cw as usize;
-    let cshift = c.cshift as u32;
-    let mut i = h & mask;
-    loop {
-        // SAFETY: `i < c.cap`.
-        let s = unsafe { tab.add((i as usize) * sw) };
-        // SAFETY: reads count and compares key words.
-        unsafe {
-            if (*s.add(cw) >> cshift) == 0 {
-                for j in 0..nk {
-                    *s.add(j) = *w.add(j);
+    unsafe {
+        let (tab, mask, last, sw) = (c.tab, c.mask, c.last_mask, c.sw as usize);
+        let (cw, cshift) = (c.cw as usize, c.cshift as u32);
+        let mut i = h & mask;
+        loop {
+            let s = tab.add((i as usize) * sw);
+            {
+                if (*s.add(cw) >> cshift) == 0 {
+                    for j in 0..nk {
+                        *s.add(j) = *w.add(j);
+                    }
+                    c.count += 1;
+                    return s;
                 }
-                c.count += 1;
-                return s;
+                let mut j = 0usize;
+                while j + 1 < nk && *s.add(j) == *w.add(j) {
+                    j += 1;
+                }
+                if j + 1 == nk && ((*s.add(j) ^ *w.add(j)) & last) == 0 {
+                    return s;
+                }
             }
-            let mut j = 0usize;
-            while j + 1 < nk && *s.add(j) == *w.add(j) {
-                j += 1;
-            }
-            if j + 1 == nk && ((*s.add(j) ^ *w.add(j)) & last) == 0 {
-                return s;
-            }
+            i = (i + 1) & mask;
         }
-        i = (i + 1) & mask;
     }
 }
-
 struct FoldCtx {
     sp: *const CSiftParGroupSpec,
     tab: *mut CSiftCompact,
     partial: bool,
 }
-
 unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let f = &*arg.cast::<FoldCtx>();
         let (sp, c) = (&*f.sp, &mut *f.tab);
         if sp.strs == 0 && sp.float_sums == 0 && minmax_mask(sp) == 0 {
-            let nk = sp.nk as usize;
-            let nsum = sp.nsum as usize;
+            let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
             let rb = pgk_word_rec_size(sp, f.partial) as usize;
             let nrec = (len as usize) / rb;
             if !cmp_reserve(c, nrec as u64, u64::MAX) {
                 return false;
             }
-            let cnt_hi = c.cnt_hi;
-            let sum0 = c.sum0 as usize;
-            let cw = c.cw as usize;
-            let cshift = c.cshift as u32;
-            let p_off = usize::from(f.partial);
-            let mut base = 0usize;
+            let (cnt_hi, sum0, cw) = (c.cnt_hi, c.sum0 as usize, c.cw as usize);
+            let (cshift, p_off, mut base) = (c.cshift as u32, usize::from(f.partial), 0usize);
             while base < nrec {
                 let m = FOLD_CHUNK.min(nrec - base);
                 let mut h = [0u64; FOLD_CHUNK];
@@ -97,7 +80,6 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
                 for (i, &hi) in h.iter().enumerate().take(m) {
                     let w = b.add((base + i) * rb).cast::<u64>();
                     let s = find_words(c, hi, w, nk);
-
                     let add_cnt = if f.partial { *w.add(nk) } else { 1 };
                     *s.add(cw) = (*s.add(cw)).wrapping_add(add_cnt << cshift);
                     if sp.wide_sums == 0 {
@@ -128,7 +110,6 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
             }
             return true;
         }
-
         let mut off = 0u32;
         while off < len {
             let mut r: CSiftParGroupRow = core::mem::zeroed();
@@ -141,7 +122,6 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
         true
     }
 }
-
 unsafe extern "C" fn group_phase2(
     vg: *mut c_void,
     t: c_int,
@@ -149,7 +129,6 @@ unsafe extern "C" fn group_phase2(
     work: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
         let mut tab: CSiftCompact = core::mem::zeroed();
@@ -213,15 +192,12 @@ unsafe extern "C" fn group_phase2(
         true
     }
 }
-
 struct PartialDrainCtx {
     g: *const CSiftParGroup,
     worker: c_int,
     partial: bool,
 }
-
 unsafe extern "C" fn drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &*arg.cast::<PartialDrainCtx>();
         let g = &*d.g;
@@ -244,7 +220,6 @@ unsafe extern "C" fn drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bo
         true
     }
 }
-
 fn flush_fin(g: &CSiftParGroup) {
     for t in 0..(g.nw as usize) {
         let mut d = PartialDrainCtx {
@@ -253,7 +228,6 @@ fn flush_fin(g: &CSiftParGroup) {
             partial: true,
         };
         for p in 0..SIFT_RADIX_PARTS {
-            // SAFETY: scans worker `t`'s `fin` stream for partition `p`.
             unsafe {
                 sift_radix_scan(
                     ptr::from_ref(&(*g.w.add(t)).fin).cast(),
@@ -265,9 +239,7 @@ fn flush_fin(g: &CSiftParGroup) {
         }
     }
 }
-
 unsafe extern "C" fn group_finish(vg: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
         if g.dict_fast.load(Ordering::Acquire) {
@@ -286,14 +258,12 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
         let Some(emit) = g.hooks.emit else {
             return;
         };
-        let nk = g.sp.nk as usize;
-        let nsum = g.sp.nsum as usize;
+        let (nk, nsum) = (g.sp.nk as usize, g.sp.nsum as usize);
         for i in 0..(n as usize) {
             let e = &*(*sorted.add(i)).cast::<SiftTopEnt>();
             let key = top_ent_key(&g.sp, e);
             let mut row: CSiftParGroupRow = core::mem::zeroed();
             row.count = e.count;
-
             ptr::copy_nonoverlapping(key.word, row.key.as_mut_ptr(), nk);
             ptr::copy_nonoverlapping(e.words.as_ptr().add(nk), row.sum.as_mut_ptr(), nsum);
             if g.sp.strs != 0 {
@@ -304,9 +274,7 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
         if g.sp.topk == 0 {
@@ -322,7 +290,6 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
                     from: &mut wv.local,
                     to: ptr::null_mut(),
                 };
-
                 table_each(&wk, |wki, r| {
                     let gi = &*wki.g;
                     if let Some(emit) = gi.hooks.emit {
@@ -365,14 +332,12 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
         }
     }
 }
-
 pub unsafe fn alloc_boot_state<S, W>(
     ar: *mut CSiftParArenas,
     align: usize,
     err: *mut CSiftErr,
     msg: &'static core::ffi::CStr,
 ) -> Option<(*mut S, *mut W, usize, *mut CSiftArena)> {
-    // SAFETY: `ar` points to a valid `SiftParArenas`.
     let arenas = unsafe { &mut *ar };
     let nw = arenas.n as usize;
     let boot = &mut arenas.w[0].state;
@@ -388,7 +353,6 @@ pub unsafe fn alloc_boot_state<S, W>(
     }
     Some((s_ptr, w_ptr, nw, boot))
 }
-
 pub unsafe fn merge_worker_topk(
     nw: c_int,
     merge: &mut CSiftArena,
@@ -400,7 +364,6 @@ pub unsafe fn merge_worker_topk(
     }
     let mut sorted: *const *const c_void = ptr::null();
     let mut n = 0u32;
-    // SAFETY: merges worker Top-K heaps into `merge`.
     let merged = unsafe {
         sift_par_topk_merge(
             heap.as_ptr().cast(),
@@ -413,8 +376,6 @@ pub unsafe fn merge_worker_topk(
     let sorted = sorted.cast_mut();
     merged.then_some((sorted, n))
 }
-
-/// Exported `SiftParOps` table for parallel grouped aggregation (`sift_par_group_ops`).
 #[unsafe(no_mangle)]
 pub static sift_par_group_ops: CSiftParOps = CSiftParOps {
     feed_slot: ptr::null(),
@@ -430,31 +391,21 @@ pub static sift_par_group_ops: CSiftParOps = CSiftParOps {
     finish: Some(group_finish),
     overflow_drain: Some(group_overflow),
 };
-
-/// Returns total finished records across all worker `fin` streams (`sift_par_group_records`).
-///
-/// # Safety
-/// `g_raw` must be a valid `SiftParGroup *`.
 pub unsafe fn sift_par_group_records(g_raw: *const c_void) -> u64 {
-    // SAFETY: `g_raw` is valid.
-    let g = unsafe { &*g_raw.cast::<CSiftParGroup>() };
-    if g.dict_fast.load(Ordering::Acquire) {
-        // SAFETY: counts merged non-zero dictionary groups.
-        return unsafe { dict_fast_records(g) };
-    }
-    let mut n = 0u64;
-    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, g.nw as usize) } {
-        for p in 0..SIFT_RADIX_PARTS {
-            n += wt.fin.st[p].nrec;
+    unsafe {
+        let g = &*g_raw.cast::<CSiftParGroup>();
+        if g.dict_fast.load(Ordering::Acquire) {
+            return dict_fast_records(g);
         }
+        let mut n = 0u64;
+        for wt in sift_pg_base::guard::opt_slice(g.w, g.nw as usize) {
+            for p in 0..SIFT_RADIX_PARTS {
+                n += wt.fin.st[p].nrec;
+            }
+        }
+        n
     }
-    n
 }
-
-/// Creates a `SiftParGroup` engine in worker 0's boot arena (`sift_par_group_create`).
-///
-/// # Safety
-/// `ar_raw`, `spec`, `hooks`, and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_group_create(
     ar_raw: *mut c_void,
@@ -464,7 +415,6 @@ pub unsafe extern "C" fn sift_par_group_create(
     hooks: *const CSiftParGroupHooks,
     err: *mut CSiftErr,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = &*spec;
         if !sift_par_group_spec_holds(spec) {
@@ -475,7 +425,6 @@ pub unsafe extern "C" fn sift_par_group_create(
                 sp.nsum as u32,
                 c"parallel aggregation: invalid keys, sums, or K".as_ptr(),
             );
-
             return ptr::null_mut();
         }
         let ar = ar_raw.cast::<CSiftParArenas>();
@@ -501,7 +450,6 @@ pub unsafe extern "C" fn sift_par_group_create(
                 sp.nsum as u32,
                 c"parallel aggregation: no compact slot layout".as_ptr(),
             );
-
             return ptr::null_mut();
         }
         g.radix.store(high_card, Ordering::Relaxed);
@@ -536,18 +484,15 @@ pub unsafe extern "C" fn sift_par_group_create(
                     0,
                     c"parallel aggregation: an arena of 4 GB".as_ptr(),
                 );
-
                 return ptr::null_mut();
             }
             let wt = &mut *g.w.add(t);
             wt.local = g.proto;
             wt.local.arena = state;
             wt.radix = high_card;
-
             sift_radix_init((&raw mut wt.raw).cast(), (state as *mut CSiftArena).cast());
             sift_radix_init((&raw mut wt.pa).cast(), (state as *mut CSiftArena).cast());
             sift_radix_init((&raw mut wt.fin).cast(), (state as *mut CSiftArena).cast());
-
             if g.sp.topk > 0 {
                 let str_bytes = if g.sp.strs != 0 {
                     (work.cap - work.used) / 8

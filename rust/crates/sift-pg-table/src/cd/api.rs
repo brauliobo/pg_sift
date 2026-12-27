@@ -1,10 +1,3 @@
-//! Direct C-ABI entrypoints for `col_delta` compact, xlog, dir_cov, and dir_io
-//! (replaces `src/table/f2/col_delta/dir_pg.c` `SIFT_RS_CALL` wrappers).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCompactPlan, CSiftColDeltaHorizon,
     CSiftColDeltaPageSource, CSiftColDeltaRemap, SiftColDeltaCarryRs, sift_col_delta_carry_begin,
@@ -31,21 +24,17 @@ use crate::cd::xlog::{
     sift_rs_col_delta_xlog_append,
 };
 use crate::common::rs_out;
+use crate::leaf::cd_fold::{
+    cd_cddir_cov_append_prep, cd_cov_format_page_gen, cd_invariant_fail, cd_page_init_seal,
+    cd_par_cdview_attach_set, cd_par_cdview_read,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_core::sys::common::CFullTransactionId;
-
-use crate::leaf::cd_fold::cd_cddir_cov_append_prep;
-use crate::leaf::cd_fold::cd_cov_format_page_gen;
-use crate::leaf::cd_fold::cd_invariant_fail;
-use crate::leaf::cd_fold::cd_page_init_seal;
-use crate::leaf::cd_fold::cd_par_cdview_attach_set;
-use crate::leaf::cd_fold::cd_par_cdview_read;
-
 /* =========================================================================
  * 1. Compact, Xlog, Dir-Cov, Dir-IO direct C-ABI exports
  * ========================================================================= */
-
-/// # Safety
-/// Pointers must match `sift_col_delta_compact_stream` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_compact_stream(
     src: &CSiftColDeltaPageSource,
@@ -57,7 +46,6 @@ pub unsafe fn sift_col_delta_compact_stream(
     fold_limit: u32,
     plan: &mut CSiftColDeltaCompactPlan,
 ) {
-    // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_compact_stream`.
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             sift_rs_col_delta_compact_stream(
@@ -66,9 +54,6 @@ pub unsafe fn sift_col_delta_compact_stream(
         });
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_freeze_plan` C signature.
 pub unsafe fn sift_col_delta_freeze_plan(
     src: *const CSiftColDeltaPageSource,
     live: *const u64,
@@ -76,7 +61,6 @@ pub unsafe fn sift_col_delta_freeze_plan(
     hz: *const CSiftColDeltaHorizon,
     plan: *mut CSiftColDeltaCompactPlan,
 ) {
-    // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_compact_stream`.
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             sift_rs_col_delta_compact_stream(
@@ -93,9 +77,6 @@ pub unsafe fn sift_col_delta_freeze_plan(
         });
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_carry_feed` C signature.
 pub unsafe fn sift_col_delta_carry_feed(
     c: *mut SiftColDeltaCarryRs,
     p: *const CSiftColDeltaCompactPlan,
@@ -103,23 +84,15 @@ pub unsafe fn sift_col_delta_carry_feed(
     next: CFullTransactionId,
     rm: *const CSiftColDeltaRemap,
 ) {
-    // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_carry_feed`.
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             sift_rs_col_delta_carry_feed(c, p, s, next.value, rm)
         });
     }
 }
-
-/// # Safety
-/// `c` must be valid.
 pub unsafe fn sift_col_delta_carry_end(c: *mut SiftColDeltaCarryRs) {
-    // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_carry_end`.
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_carry_end(c)) };
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_compact_carry` C signature.
 pub unsafe fn sift_col_delta_compact_carry(
     p: *const CSiftColDeltaCompactPlan,
     s: *const CSiftColDeltaPageSource,
@@ -128,16 +101,12 @@ pub unsafe fn sift_col_delta_compact_carry(
     emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
     ctx: *mut c_void,
 ) {
-    // SAFETY: creates carry, feeds source, and finishes carry.
     unsafe {
         let c = sift_col_delta_carry_begin(emit, ctx);
         sift_col_delta_carry_feed(c, p, s, next, rm);
         sift_col_delta_carry_end(c);
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_xlog_append` C signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_xlog_append(
     r: *mut c_void,
@@ -145,24 +114,16 @@ pub unsafe extern "C" fn sift_col_delta_xlog_append(
     db: c_int,
     bt: *const CSiftColDeltaBatch,
 ) {
-    // SAFETY: delegates via `rs_void`.
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || {
             sift_rs_col_delta_xlog_append(r.cast(), b, db, bt)
         })
     };
 }
-
-/// # Safety
-/// `r` must be a valid `XLogReaderState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_append_redo(r: *mut c_void) {
-    // SAFETY: delegates via `rs_void`.
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_append_redo(r)) };
 }
-
-/// # Safety
-/// Pointers must match `sift_cddir_xlog_append` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cddir_xlog_append(
     r: *mut c_void,
@@ -174,47 +135,31 @@ pub unsafe fn sift_cddir_xlog_append(
     c: *const c_void,
     nc: u32,
 ) {
-    // SAFETY: delegates via `rs_void`.
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || {
             sift_rs_cddir_xlog_append(r.cast(), db, tb, rec, nh, e, c, nc)
         })
     };
 }
-
-/// # Safety
-/// `r` must be a valid `XLogReaderState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_xlog_append_redo(r: *mut c_void) {
-    // SAFETY: delegates via `rs_void`.
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_cddir_xlog_append_redo(r)) };
 }
-
-/// # Safety
-/// `p` must be valid for `n` elements when `n > 0`.
 pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64 {
-    // SAFETY: delegates via `rs_out`.
     unsafe {
         crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |o| {
             sift_rs_col_delta_sorted_gens(p, n, o)
         })
     }
 }
-
-/// # Safety
-/// `r` and `e` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_check(r: *mut c_void, e: *const c_void) {
-    // SAFETY: delegates via `rs_void`.
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || {
             crate::leaf::cd_disk::cdxl_check_try(r.cast(), e)
         })
     };
 }
-
-/// # Safety
-/// Pointers must match `sift_cddir_read_entries` C signature.
 pub unsafe fn sift_cddir_read_entries(
     e: *const CSiftColDeltaDirEntry,
     n: c_int,
@@ -222,16 +167,12 @@ pub unsafe fn sift_cddir_read_entries(
     p: *const CSiftColDeltaPrune,
     o: *mut CSiftColDeltaChain,
 ) -> *const c_char {
-    // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
             sift_rs_cddir_read_entries(e, n, r, p, o, why, eb)
         })
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_cddir_read_entries_cov` C signature.
 pub unsafe fn sift_cddir_read_entries_cov(
     e: *const CSiftColDeltaDirEntry,
     n: c_int,
@@ -241,31 +182,23 @@ pub unsafe fn sift_cddir_read_entries_cov(
     p: *const CSiftColDeltaPrune,
     o: *mut CSiftColDeltaChain,
 ) -> *const c_char {
-    // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
             sift_rs_cddir_read_entries_cov(e, n, c, nc, r, p, o, why, eb)
         })
     }
 }
-
-/// # Safety
-/// `c` and `n` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_chain_extents(
     c: *const CSiftColDeltaChain,
     n: *mut c_int,
 ) -> *mut CSiftExtent {
-    // SAFETY: delegates via `rs_out`.
     unsafe {
         crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |o| {
             sift_rs_col_delta_chain_extents(c, n, o)
         })
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_cddir_cov_promote_entries` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cddir_cov_promote_entries(
     h: u32,
@@ -277,7 +210,6 @@ pub unsafe fn sift_cddir_cov_promote_entries(
     lo: *mut CFullTransactionId,
     hi: *mut CFullTransactionId,
 ) -> *const c_char {
-    // SAFETY: delegates via `rs_out`.
     unsafe {
         crate::common::tbl_pg_out(ptr::null_mut(), ptr::null(), |why| {
             sift_rs_cddir_cov_promote_entries(
@@ -294,9 +226,6 @@ pub unsafe fn sift_cddir_cov_promote_entries(
         })
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_cddir_chain_entries` C signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_chain_entries(
     a: *const CSiftColDeltaAnchor,
@@ -305,7 +234,6 @@ pub unsafe extern "C" fn sift_cddir_chain_entries(
     db: *mut *mut u32,
     nd: *mut c_int,
 ) -> *const c_char {
-    // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
             crate::guard::run_ffi(eb, || {
@@ -326,9 +254,6 @@ pub unsafe extern "C" fn sift_cddir_chain_entries(
         })
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_cddir_chain_entries_cov` C signature.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cddir_chain_entries_cov(
@@ -341,7 +266,6 @@ pub unsafe extern "C" fn sift_cddir_chain_entries_cov(
     db: *mut *mut u32,
     nd: *mut c_int,
 ) -> *const c_char {
-    // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
             crate::guard::run_ffi(eb, || {
@@ -350,9 +274,6 @@ pub unsafe extern "C" fn sift_cddir_chain_entries_cov(
         })
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_cddir_chain_read` C signature.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_chain_read(
     a: *const CSiftColDeltaAnchor,
@@ -360,34 +281,25 @@ pub unsafe extern "C" fn sift_cddir_chain_read(
     p: *const CSiftColDeltaPrune,
     o: *mut CSiftColDeltaChain,
 ) -> *const c_char {
-    // SAFETY: delegates via `rs_out`.
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null(), |why| {
             sift_rs_cddir_chain_read_full(a, r, p, o, why)
         })
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_disk_append_in_place` C signature.
 pub unsafe fn sift_col_delta_disk_append_in_place(
     d: *mut c_void,
     a: *const CSiftColDeltaAnchor,
     b: *mut CSiftColDeltaBatch,
     next: CFullTransactionId,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rel = *(d.cast::<*mut c_void>());
-
         crate::common::tbl_pg_out(rel.cast(), false, |ok| {
             sift_rs_col_delta_disk_append_in_place(d, a, b, next.value, ok)
         })
     }
 }
-
-/// # Safety
-/// `page` must be an 8192-byte writable page buffer.
 pub unsafe fn sift_cddir_cov_page_init(
     page: *mut c_char,
     gen_id: u64,
@@ -395,16 +307,12 @@ pub unsafe fn sift_cddir_cov_page_init(
     next: u32,
     pb: u32,
 ) {
-    // SAFETY: initializes page header, CDDIR v2 payload, and seals page.
     unsafe {
         cd_page_init_seal(page, gen_id, pid, false);
         sift_rs_cddir_cov_page_init_payload(page, next, pb, pid);
         cd_page_init_seal(page, 0, 0, true);
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_cddir_cov_page_append` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cddir_cov_page_append(
     page: *mut c_char,
@@ -416,7 +324,6 @@ pub unsafe fn sift_cddir_cov_page_append(
     lo: CFullTransactionId,
     hi: CFullTransactionId,
 ) {
-    // SAFETY: validates room/upgrade, appends v2 entries/cov, and seals page.
     unsafe {
         let _ = sift_cddir_cov_page_room;
         cd_cddir_cov_append_prep(page, ents, n, ncov, ep);
@@ -426,11 +333,7 @@ pub unsafe fn sift_cddir_cov_page_append(
         cd_page_init_seal(page, 0, 0, true);
     }
 }
-
-/// # Safety
-/// `p` and `b` must be valid.
 pub unsafe fn sift_cddir_cov_page_widen_last(p: *mut c_char, b: *const CSiftColDeltaBatch) {
-    // SAFETY: widens v2 coverage if page is v2 and seals page.
     unsafe {
         if !sift_cddir_page_is_v2(p) || (*b).nbytes == 0 {
             return;
@@ -441,20 +344,13 @@ pub unsafe fn sift_cddir_cov_page_widen_last(p: *mut c_char, b: *const CSiftColD
         cd_page_init_seal(p, 0, 0, true);
     }
 }
-
-/// # Safety
-/// `s` and optional `tv` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_cdview_append(s: *mut c_void, tv: *const c_void) -> u32 {
     if tv.is_null() {
         return 0;
     }
-    let mut e = ptr::null();
-    let mut ne = 0;
-    let mut c = ptr::null();
-    let mut nc = 0;
+    let (mut e, mut ne, mut c, mut nc) = (ptr::null(), 0, ptr::null(), 0);
     let mut comp = false;
-    // SAFETY: reads CDDIR view fields from `tv`.
     unsafe {
         cd_par_cdview_read(tv, &mut e, &mut ne, &mut c, &mut nc, &mut comp);
         if ne <= 0 || e.is_null() {
@@ -463,20 +359,12 @@ pub unsafe extern "C" fn sift_par_cdview_append(s: *mut c_void, tv: *const c_voi
         sift_rs_par_cdview_append(s, e, ne, c, nc, comp)
     }
 }
-
-/// # Safety
-/// `base` and `tv` must be valid.
 pub unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_void) {
     if base.is_null() {
         return;
     }
-    let mut e = ptr::null();
-    let mut c = ptr::null();
-    let mut ne = 0;
-    let mut nc = 0;
-    let mut mg = 0;
-    let mut comp = false;
-    // SAFETY: decodes parallel CDDIR view and populates `tv`.
+    let (mut e, mut c, mut ne, mut nc) = (ptr::null(), ptr::null(), 0, 0);
+    let (mut mg, mut comp) = (0, false);
     unsafe {
         if !sift_rs_par_cdview_decode(
             base, off, &mut e, &mut ne, &mut c, &mut nc, &mut comp, &mut mg,
@@ -486,9 +374,6 @@ pub unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_v
         cd_par_cdview_attach_set(tv, e, ne, c, nc, comp);
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_cddir_cov_format_page_gen` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cddir_cov_format_page_gen(
     rel: *mut sift_abi::HostRel,
@@ -505,6 +390,5 @@ pub unsafe fn sift_cddir_cov_format_page_gen(
     lo: CFullTransactionId,
     hi: CFullTransactionId,
 ) {
-    // SAFETY: delegates to flat WAL page formatter primitive.
     unsafe { cd_cov_format_page_gen(rel, blk, gen_id, pid, next, pb, pfx, f, nf, c, nc, lo, hi) };
 }

@@ -1,5 +1,3 @@
-//! Format 2 preaggregate cells, core planning, distinct, element/month, filter, live, and SOA.
-
 pub mod cells;
 pub mod core;
 pub mod cost_hdr;

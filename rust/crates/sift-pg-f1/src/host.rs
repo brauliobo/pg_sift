@@ -1,5 +1,3 @@
-//! Runtime, maintenance and planner services registered by `sift-ffi`.
-
 use core::ffi::{c_char, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use std::sync::OnceLock;
@@ -20,14 +18,10 @@ use {
     sift_pg_col::host::types::*,
     sift_pg_core::sys::common::CFullTransactionId,
 };
-
 static HOST: OnceLock<&'static F1Host> = OnceLock::new();
-
-/// Installs the table; later calls keep the first one.
 pub fn register_host(table: &'static F1Host) {
     HOST.get_or_init(|| table);
 }
-
 #[inline]
 fn host() -> &'static F1Host {
     match HOST.get() {
@@ -35,23 +29,18 @@ fn host() -> &'static F1Host {
         None => unreachable!("F1Host is registered at load, before any Format 1 entry point runs"),
     }
 }
-
 macro_rules! host_type {
     (c_unsafe, ($($t:ty),*), $r:ty) => { unsafe extern "C" fn($($t),*) -> $r };
     (c_safe, ($($t:ty),*), $r:ty) => { extern "C" fn($($t),*) -> $r };
     (rs_unsafe, ($($t:ty),*), $r:ty) => { unsafe fn($($t),*) -> $r };
     (rs_safe, ($($t:ty),*), $r:ty) => { fn($($t),*) -> $r };
 }
-
 macro_rules! host_call {
     (@unsafe [$($abi:tt)*] [$($m:tt)*] $n:ident ($($a:ident: $t:ty),*) $($r:ty)?) => {
         $($m)*
         #[inline]
         #[allow(clippy::too_many_arguments)]
-        /// # Safety
-        /// The contract of the registered target.
         pub unsafe $($abi)* fn $n($($a: $t),*) $(-> $r)? {
-            // SAFETY: the caller upholds the contract of the registered target.
             unsafe { (host().$n)($($a),*) }
         }
     };
@@ -68,21 +57,17 @@ macro_rules! host_call {
     (c_safe $($rest:tt)*) => { host_call!(@safe [extern "C"] $($rest)*); };
     (rs_safe $($rest:tt)*) => { host_call!(@safe [] $($rest)*); };
 }
-
-// Each row below is `<abi>_<safety> fn name(..)`: `c` targets are `extern "C"`, `rs` targets use the Rust ABI.
 macro_rules! host_table {
     ($($(#[$m:meta])* $kind:ident fn $n:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?;)*) => {
         #[allow(missing_debug_implementations)]
         pub struct F1Host {
             $($(#[$m])* pub $n: host_type!($kind, ($($t),*), host_table!(@ret $($r)?)),)*
         }
-
         $(host_call!($kind [$(#[$m])*] $n ($($a: $t),*) $($r)?);)*
     };
     (@ret) => { () };
     (@ret $r:ty) => { $r };
 }
-
 host_table! {
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_class(typid: u32) -> i32;
@@ -114,7 +99,6 @@ rs_unsafe fn sift_agg_star_joins_none(star: *const c_void) -> bool;
 c_safe fn sift_col_key_numeric(scale: i32, key: i64) -> usize;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_spec_vatt_col(spec: *const CSiftAggSpec, attno: i32, typid: u32, scale: i32) -> CSiftAggCol;
-
 c_unsafe fn sift_agg_refusal_row(i: i32, slug: *mut *const c_char, text: *mut *const c_char, action: *mut *const c_char, limit: *mut bool) -> bool;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_col_is_scope_journal(rk: *const c_char, conn: *const c_char) -> bool;
@@ -148,8 +132,6 @@ c_unsafe fn sift_keymap_release(m: *mut CSiftKeyMap);
 c_unsafe fn sift_member_hash(typid: u32, d: usize) -> u64;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_unnest_float_int(bits: i32, f: f64, out: *mut i64) -> bool;
-
-
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_r3_cache_delete_context(cx: *mut HostMemCtx);
 rs_unsafe fn sift_rs_cc_drop(ptr: *mut c_void);
@@ -366,5 +348,4 @@ rs_unsafe fn sift_col_leaf_store(typid: u32, store: *mut i32) -> bool;
 c_unsafe fn sift_col_numeric_scale(att: *const c_void, scale: *mut u8) -> bool;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_col_type_of_oid(typid: u32) -> u8;
-
 }

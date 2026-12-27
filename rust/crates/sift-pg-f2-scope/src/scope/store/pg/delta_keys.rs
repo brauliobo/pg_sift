@@ -1,23 +1,14 @@
-//! calls inside `host_try_copy` (`SIFT_HOST_TRY`).
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::shared::CSiftPartTailView;
-use crate::shared::CSiftPartitionEntry;
-
 use crate::scope::store::abi::CExtVec;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CRowBuf;
+use crate::scope::store::cfg::structs::{CF2Store, CRowBuf};
 use crate::scope::store::pg::host_try_copy;
+use crate::scope::store::pg::part_manifest::*;
 use crate::scope::store::slot_abi::CChainStamp;
 use crate::scope::store::structs::CScopeParts;
-
-use crate::scope::store::pg::part_manifest::*;
-
+use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -345,7 +336,6 @@ pub(crate) unsafe fn sift_pg_cdict_intern(
             err,
         )
     };
-    // SAFETY: caller guarantees `code_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(code_out, a_u2 as u32) };
     st
 }
@@ -402,9 +392,7 @@ pub(crate) unsafe fn sift_pg_w6a_ext_vec_add(
         })
     }
 }
-
 /* ---- Par / DSA / Barrier / LZ4 / Mpost ---- */
-
 pub(crate) unsafe fn sift_pg_par_pool_run(
     nthreads: i32,
     loop_fn: unsafe extern "C" fn(i32, *mut c_void),
@@ -469,7 +457,6 @@ pub(crate) unsafe fn sift_pg_par_barrier_step(
             err,
         )
     };
-    // SAFETY: caller guarantees `ok_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(ok_out, a_u1 != 0) };
     st
 }
@@ -637,10 +624,8 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
     pk_io: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut mem: crate::scope::store::abi::CMemTracker = core::mem::zeroed();
-
         crate::try_status!(crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
             (&raw mut mem).cast(),
             c"scope_fused_par_merge".as_ptr().cast_mut().cast(),
@@ -664,7 +649,6 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
             err,
         );
         *pk_io = (*pk_io).max(ma_u1);
-
         let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_end((&raw mut mem).cast(), err);
         st2
     }

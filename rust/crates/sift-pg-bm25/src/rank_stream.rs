@@ -1,15 +1,3 @@
-//! Portable Rust replacement for `src/bm25/rank/stream.c` (deleted).
-//!
-//! Streams `Unit`s in ascending `(segment, gid)` order for MaxScore, conjunctive,
-//! inverted filter/bridge, and parallel per-segment-range ranked searches without
-//! materializing a full `Unit[]` array.
-
-use crate::status::status_ok;
-use core::ffi::c_int;
-use core::sync::atomic::Ordering as AtomOrd;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use super::eval_abi::{CSiftPlan, EN_AND, EN_LEAF, sum_ub_slack};
 use super::host::{check_interrupts, set_err};
 use super::kernels::{SiftTopK, sift_kern, sift_kern_topk_theta};
@@ -23,19 +11,20 @@ use super::rank_bounds::{
     unit_make_rs,
 };
 use super::seg_abi::{CSiftSegment, SIFT_BLKS_PER_SB};
-
+use crate::status::status_ok;
+use core::ffi::c_int;
+use core::sync::atomic::Ordering as AtomOrd;
+use sift_abi::{SiftErrBuf, SiftStatus};
 const SEED_CONJ_SAMPLES: usize = 256;
 const RANK_STREAM_SEED_WINS: usize = 2;
 const STAT_BMW_WINDOW_SKIPS: c_int = 9;
 const PHASE_UNIT_STREAM_BATCH: c_int = 1;
-
 unsafe fn gb_lower(
     t: &RkTerm,
     pos: c_int,
     target: u32,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    // SAFETY: `t.gb` or `t.pc` is valid.
     unsafe {
         if t.gb.is_null() {
             let mut out = 0u32;
@@ -70,7 +59,6 @@ unsafe fn gb_lower(
         Ok(hi)
     }
 }
-
 unsafe fn lbcur_settle(
     c: &mut LeafBoundCur,
     terms: &[RkTerm],
@@ -78,7 +66,6 @@ unsafe fn lbcur_settle(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut min_g = u32::MAX;
-    // SAFETY: `terms[c.first_term..]` is valid.
     unsafe {
         for i in 0..c.nterms {
             let t = &terms[c.first_term + i];
@@ -99,7 +86,6 @@ unsafe fn lbcur_settle(
     c.cur_gid = min_g;
     Ok(())
 }
-
 unsafe fn lbcur_advance_to(
     c: &mut LeafBoundCur,
     terms: &[RkTerm],
@@ -110,7 +96,6 @@ unsafe fn lbcur_advance_to(
         return Ok(());
     }
     let mut min_g = u32::MAX;
-    // SAFETY: `terms[c.first_term..]` is valid.
     unsafe {
         for i in 0..c.nterms {
             let t = &terms[c.first_term + i];
@@ -135,7 +120,6 @@ unsafe fn lbcur_advance_to(
     c.cur_gid = min_g;
     Ok(())
 }
-
 unsafe fn lbcur_ub(
     seg: *mut CSiftSegment,
     has_live_bounds: bool,
@@ -145,7 +129,6 @@ unsafe fn lbcur_ub(
     err: *mut SiftErrBuf,
 ) -> Result<[f32; SIFT_BLKS_PER_SB], SiftStatus> {
     let mut ub = [0.0f32; SIFT_BLKS_PER_SB];
-    // SAFETY: `sift_kern` and `terms` are valid.
     unsafe {
         let ub_accum = (*sift_kern.load(AtomOrd::Acquire)).ub_accum;
         for i in 0..c.nterms {
@@ -173,7 +156,6 @@ unsafe fn lbcur_ub(
     }
     Ok(ub)
 }
-
 unsafe fn gb_seed_entry(
     seg: *mut CSiftSegment,
     hlb: bool,
@@ -186,7 +168,6 @@ unsafe fn gb_seed_entry(
     let mut mb = bound;
     if hlb && t.post_off != u64::MAX {
         let mut eff = [0u8; SIFT_BLKS_PER_SB];
-        // SAFETY: `seg` and `blk_bound` are valid.
         if unsafe {
             rank_apply_live_bounds(seg, t.post_off, gid, blk_bound.as_ptr(), eff.as_mut_ptr())
         } {
@@ -195,19 +176,15 @@ unsafe fn gb_seed_entry(
     }
     (t.ubw * f32::from(mb), s as u32, gid)
 }
-
 #[inline]
 fn max_blk_bound(blk: &[u8; SIFT_BLKS_PER_SB]) -> u8 {
     blk.iter().copied().max().unwrap_or(0)
 }
-
 #[inline]
 fn ub_max(ub: &[f32; SIFT_BLKS_PER_SB]) -> f32 {
     ub.iter().copied().fold(0.0f32, f32::max)
 }
-
 fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
-    // SAFETY: `p.root` is valid.
     unsafe {
         if (*p.root).kind != EN_AND {
             return false;
@@ -222,13 +199,9 @@ fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
         false
     }
 }
-
 fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
     let mut cur = Vec::new();
-    let mut seg_ub = 0.0f32;
-    let mut seg_ub_d = 0.0f64;
-    let mut dead = false;
-    // SAFETY: `p.leaves` is valid.
+    let (mut seg_ub, mut seg_ub_d, mut dead) = (0.0f32, 0.0f64, false);
     unsafe {
         for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize)
             .iter()
@@ -290,7 +263,6 @@ fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
         }
     }
 }
-
 unsafe fn unit_at(
     p: &CSiftPlan,
     rs: &RankSeg,
@@ -299,7 +271,6 @@ unsafe fn unit_at(
 ) -> Result<Option<CUnit>, SiftStatus> {
     let nl = p.nleaves as usize;
     let mut ubp: Vec<Option<[f32; SIFT_BLKS_PER_SB]>> = vec![None; nl];
-    // SAFETY: `p.leaves` is valid.
     unsafe {
         for (i, slot) in ubp.iter_mut().enumerate() {
             if (*p.leaves.add(i)).scoring {
@@ -312,10 +283,8 @@ unsafe fn unit_at(
         Ok(unit_make_rs(p, rs.s, gid, &ubp))
     }
 }
-
 fn term_win_max_bound(t: &RkTerm, wi: u32) -> c_int {
     if t.gb.is_null() {
-        // SAFETY: `t.pc` is valid.
         return unsafe { crate::posting_api::sift_post_window_max_bound(t.pc.cast(), wi) };
     }
     if (wi as usize) < t.win_max.len() {
@@ -324,7 +293,6 @@ fn term_win_max_bound(t: &RkTerm, wi: u32) -> c_int {
         -1
     }
 }
-
 unsafe fn lbcur_skip_windows(
     c: &mut LeafBoundCur,
     terms: &[RkTerm],
@@ -338,7 +306,6 @@ unsafe fn lbcur_skip_windows(
     }
     let mut skipped = 0u64;
     let mut min_g = u32::MAX;
-    // SAFETY: `terms[c.first_term..]` is valid.
     unsafe {
         for i in 0..c.nterms {
             let t = &terms[c.first_term + i];
@@ -376,7 +343,6 @@ unsafe fn lbcur_skip_windows(
     }
     Ok(false)
 }
-
 unsafe fn stream_aligned_gid(
     st: &mut UnitStream,
     terms: &[RkTerm],
@@ -385,7 +351,6 @@ unsafe fn stream_aligned_gid(
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     let slack = sum_ub_slack(nleaves);
-    // SAFETY: `st.req` indexes into `st.cur`.
     unsafe {
         loop {
             let mut gid = 0u32;
@@ -411,7 +376,6 @@ unsafe fn stream_aligned_gid(
         }
     }
 }
-
 unsafe fn stream_union_gid(
     st: &mut UnitStream,
     terms: &[RkTerm],
@@ -433,7 +397,6 @@ unsafe fn stream_union_gid(
         st.below += f64::from(st.cur[st.pivot].lmax);
         st.pivot += 1;
     }
-    // SAFETY: `st.cur` is valid.
     unsafe {
         loop {
             let mut min_gid = u32::MAX;
@@ -455,16 +418,13 @@ unsafe fn stream_union_gid(
         }
     }
 }
-
 pub(crate) unsafe fn rank_seed_units_rs(
     r: &mut Ranker,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<CUnit>, SiftStatus> {
-    // SAFETY: `r.plan` and `r.seg` are valid.
     unsafe {
         let p = &*r.plan;
-        let nl = p.nleaves as usize;
-        let ns = p.nsegs as usize;
+        let (nl, ns) = (p.nleaves as usize, p.nsegs as usize);
         let mut top: Vec<usize> = Vec::with_capacity(3);
         while top.len() < 3 {
             let mut best: Option<usize> = None;
@@ -691,7 +651,6 @@ pub(crate) unsafe fn rank_seed_units_rs(
         Ok(out)
     }
 }
-
 pub(crate) unsafe fn unit_stream_open_range_rs(
     r: &mut Ranker,
     s: usize,
@@ -703,7 +662,6 @@ pub(crate) unsafe fn unit_stream_open_range_rs(
     if r.seg[s].root.is_null() {
         return Ok(false);
     }
-    // SAFETY: `r.plan` and `r.seg[s]` are valid.
     unsafe {
         let p = &*r.plan;
         let mut st = match r.seg[s].stream.take() {
@@ -732,14 +690,12 @@ pub(crate) unsafe fn unit_stream_open_range_rs(
         Ok(ok)
     }
 }
-
 pub(crate) unsafe fn unit_stream_next_theta_rs(
     r: &mut Ranker,
     s: usize,
     theta: f32,
     err: *mut SiftErrBuf,
 ) -> Result<Option<CUnit>, SiftStatus> {
-    // SAFETY: `r.plan` and `r.seg[s]` are valid.
     unsafe {
         let Some(mut st) = r.seg[s].stream.take() else {
             return Ok(None);
@@ -827,7 +783,6 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
         res
     }
 }
-
 pub(crate) unsafe fn unit_stream_batch_rs(
     r: &mut Ranker,
     s: usize,
@@ -835,7 +790,6 @@ pub(crate) unsafe fn unit_stream_batch_rs(
     size: usize,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<CUnit>, SiftStatus> {
-    // SAFETY: visits phase counter and reads `sift_kern_topk_theta`.
     unsafe {
         rank_visit_phase(PHASE_UNIT_STREAM_BATCH);
         let theta = sift_kern_topk_theta(tk);
@@ -850,9 +804,7 @@ pub(crate) unsafe fn unit_stream_batch_rs(
         Ok(batch)
     }
 }
-
 pub(crate) fn rank_par_seg_plan_rs(r: &Ranker) -> (i64, c_int) {
-    // SAFETY: `r.plan` and `r.par` are valid.
     unsafe {
         let nsegs = (*r.plan).nsegs;
         if nsegs <= 0 {

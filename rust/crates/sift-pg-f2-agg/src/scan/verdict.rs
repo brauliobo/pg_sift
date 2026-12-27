@@ -1,24 +1,11 @@
-//! C-ABI FFI cutover for `src/col/f2/scan/verdict.c` (`col/f2/scan/int.h`):
-//! - `sift_f2_row_verdict`
-//! - `sift_f2_heap_verdict`
-//! - `sift_f2_scan_few_rows`
-//! - `sift_f2_scan_window`
-//! - `sift_f2_scan_rows_to`
-//!
-//! (`sift_f2_sink_verdict` stays as a 10-line C shell in `f2e_pg_hooks.c` so `ereport(ERROR)`
-//! never unwinds across a Rust stack frame.)
-
 pub(crate) use crate::leaf::ops::sift_f2e_pg_f2scan_verdict_view;
+use crate::source::pred::{CColView, CSiftPredSet, V_MAYBE, V_NO, V_YES, sift_f2_pred_row};
 use core::ffi::c_int;
 use core::slice;
-
-use crate::source::pred::{CColView, CSiftPredSet, V_MAYBE, V_NO, V_YES, sift_f2_pred_row};
 use sift_abi::col::SIFT_COL_CMP_IIN;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_table::col::api::SiftColSchema;
-
 const SIFT_F2_HEAP_DECIDE_ROWS: u32 = 64;
-
 /// C-ABI mirror of `SiftF2RowWin` (`src/col/f2/scan/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -29,9 +16,6 @@ pub struct CSiftF2RowWin {
     pub fwd: bool,
     pub end: u16,
 }
-
-/// Extracted view of the small subset of `F2Scan` fields needed by `verdict.rs`
-/// so Rust never duplicates the 100-field PG-dependent `F2Scan` struct.
 #[derive(Copy, Clone, Debug)]
 pub struct CF2ScanVerdictView {
     pub preds: *const SiftColPred,
@@ -41,11 +25,6 @@ pub struct CF2ScanVerdictView {
     pub ext_recheck: bool,
     pub rowwin: *mut CSiftF2RowWin,
 }
-
-/// Evaluates all undecided scan predicates on row `r` (`sift_f2_row_verdict`).
-///
-/// # Safety
-/// `schema`, `s`, `views`, and `decided` must be valid pointers for row `r`.
 pub unsafe extern "C" fn sift_f2_row_verdict(
     schema: *const SiftColSchema,
     s: *const sift_abi::HostF2Scan,
@@ -53,7 +32,6 @@ pub unsafe extern "C" fn sift_f2_row_verdict(
     decided: *const bool,
     r: c_int,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if schema.is_null() || s.is_null() || views.is_null() || decided.is_null() {
             return V_MAYBE;
@@ -79,7 +57,6 @@ pub unsafe extern "C" fn sift_f2_row_verdict(
         all
     }
 }
-
 unsafe fn load_verdict_view(s: *const sift_abi::HostF2Scan) -> CF2ScanVerdictView {
     let mut sv = CF2ScanVerdictView {
         preds: core::ptr::null(),
@@ -89,43 +66,31 @@ unsafe fn load_verdict_view(s: *const sift_abi::HostF2Scan) -> CF2ScanVerdictVie
         ext_recheck: false,
         rowwin: core::ptr::null_mut(),
     };
-    // SAFETY: non-throwing C field accessor for `F2Scan`.
     unsafe { sift_f2e_pg_f2scan_verdict_view(s, &mut sv) };
     sv
 }
-
-/// Verdict for a row of an undecoded granule (`sift_f2_heap_verdict`).
-///
-/// # Safety
-/// `s` and `decided` (`s.npreds` entries) must be valid pointers.
 pub unsafe extern "C" fn sift_f2_heap_verdict(
     s: *const sift_abi::HostF2Scan,
     decided: *const bool,
 ) -> u32 {
-    if s.is_null() {
-        return V_MAYBE;
-    }
-    // SAFETY: non-throwing C field accessor for `F2Scan`.
-    let sv = unsafe { load_verdict_view(s) };
-    for k in 0..sv.npreds.max(0) as usize {
-        // SAFETY: `k < sv.npreds` within `decided`.
-        if !unsafe { *decided.add(k) } {
+    unsafe {
+        if s.is_null() {
             return V_MAYBE;
         }
+        let sv = load_verdict_view(s);
+        for k in 0..sv.npreds.max(0) as usize {
+            if !(*decided.add(k)) {
+                return V_MAYBE;
+            }
+        }
+        if sv.nsink_leaves == 0 { V_YES } else { V_MAYBE }
     }
-    if sv.nsink_leaves == 0 { V_YES } else { V_MAYBE }
 }
-
-/// Returns whether the active bitmap has at most `SIFT_F2_HEAP_DECIDE_ROWS` rows (`sift_f2_scan_few_rows`).
-///
-/// # Safety
-/// `active` must cover `n.div_ceil(64)` readable `u64` words.
 pub unsafe extern "C" fn sift_f2_scan_few_rows(active: *const u64, n: c_int) -> bool {
     if active.is_null() || n <= 0 {
         return true;
     }
     let nwords = (n as usize).div_ceil(64);
-    // SAFETY: `active` holds `nwords` readable `u64` words.
     let words = unsafe { slice::from_raw_parts(active, nwords) };
     let mut rows = 0u32;
     for &w in words {
@@ -133,7 +98,6 @@ pub unsafe extern "C" fn sift_f2_scan_few_rows(active: *const u64, n: c_int) -> 
     }
     rows <= SIFT_F2_HEAP_DECIDE_ROWS
 }
-
 fn nth_row(words: &[u64], mut k: u32) -> i32 {
     for (w, &orig) in words.iter().enumerate() {
         let mut bits = orig;
@@ -149,17 +113,11 @@ fn nth_row(words: &[u64], mut k: u32) -> i32 {
     }
     -1
 }
-
-/// Narrows `active` to the scan's `rowwin` slice and keeps at most `keep` rows (`sift_f2_scan_window`).
-///
-/// # Safety
-/// `s` must be a valid `F2Scan` pointer; `active` must cover `n.div_ceil(64)` writable `u64` words.
 pub unsafe extern "C" fn sift_f2_scan_window(
     s: *mut sift_abi::HostF2Scan,
     active: *mut u64,
     n: c_int,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || active.is_null() || n <= 0 {
             return 0;
@@ -172,7 +130,6 @@ pub unsafe extern "C" fn sift_f2_scan_window(
         let nwords = (n as usize).div_ceil(64);
         let words = slice::from_raw_parts_mut(active, nwords);
         let mut total = 0u32;
-
         w.end = if w.fwd { w.hi } else { w.lo };
         for (i, word) in words.iter_mut().enumerate() {
             let lo = i32::from(w.lo) - (i as i32) * 64;
@@ -223,17 +180,11 @@ pub unsafe extern "C" fn sift_f2_scan_window(
         keep
     }
 }
-
-/// Returns one past the highest set bit index in `active[0..n)` (`sift_f2_scan_rows_to`).
-///
-/// # Safety
-/// `active` must cover `n.div_ceil(64)` readable `u64` words.
 pub unsafe extern "C" fn sift_f2_scan_rows_to(active: *const u64, n: c_int) -> c_int {
     if active.is_null() || n <= 0 {
         return 0;
     }
     let nwords = (n as usize).div_ceil(64);
-    // SAFETY: `active` holds `nwords` readable `u64` words.
     let words = unsafe { slice::from_raw_parts(active, nwords) };
     for w in (0..nwords).rev() {
         if words[w] != 0 {

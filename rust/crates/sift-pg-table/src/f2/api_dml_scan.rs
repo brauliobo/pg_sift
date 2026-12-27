@@ -1,17 +1,10 @@
-//! Direct C-ABI entrypoints for F2 table AM lifecycle, DML, scan pruning,
-//! parallel scan, and table scans (`sift_tbl_f2_*`).
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::ffi::CItemPointerData;
-
 use crate::common::rs_void;
-
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::ffi::CItemPointerData;
 #[inline]
 pub fn item_ptr_bound_pack(t: CItemPointerData) -> u64 {
     (u64::from(t.block()) << 16) | u64::from(t.ip_posid)
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStageBy {
@@ -23,15 +16,8 @@ pub struct CSiftStageBy {
     pub _pad: [u8; 2],
     pub row_bounds: *const c_void,
 }
-
 use crate::leaf::aux::scan_rel as sift_pg_tbl_scan_rel;
-
 /* ---- table AM lifecycle ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_relation_set_new_filelocator`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_relation_set_new_filelocator(
     rel: *mut sift_abi::HostRel,
@@ -40,7 +26,6 @@ pub unsafe extern "C" fn sift_tbl_f2_relation_set_new_filelocator(
     freeze_xid: *mut u32,
     minmulti: *mut u32,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             crate::am::entry::sift_rs_tbl_f2_relation_set_new_filelocator(
@@ -53,36 +38,19 @@ pub unsafe extern "C" fn sift_tbl_f2_relation_set_new_filelocator(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_relation_nontransactional_truncate`.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_relation_nontransactional_truncate(
     rel: *mut sift_abi::HostRel,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { crate::common::tbl_pg_void(rel, || crate::leaf::am::am_truncate_try(rel)) }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_relation_copy_data`.
-///
-/// # Safety
-/// `rel` and `newloc` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_relation_copy_data(
     rel: *mut sift_abi::HostRel,
     newloc: *const c_void,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { crate::common::tbl_pg_void(rel, || crate::leaf::am::am_copy_data_try(rel, newloc)) }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_relation_estimate_size`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_relation_estimate_size(
     rel: *mut sift_abi::HostRel,
@@ -91,36 +59,24 @@ pub unsafe extern "C" fn sift_tbl_f2_relation_estimate_size(
     tuples: *mut f64,
     allvisfrac: *mut f64,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             crate::leaf::am::am_estimate_size_try(rel, attr_widths, pages, tuples, allvisfrac)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_rewrite_rows`.
-///
-/// # Safety
-/// `old_tbl` and `new_tbl` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_rewrite_rows(
     old_tbl: *mut c_void,
     new_tbl: *mut c_void,
     oldest: u32,
 ) -> f64 {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_out(old_tbl.cast(), 0.0f64, |out| {
             crate::leaf::am::am_rewrite_rows_try(old_tbl, new_tbl, oldest, out)
         })
     }
 }
-
-/// Normalized C-ABI target for PG17/18/19 `sift_tbl_f2_relation_copy_for_cluster`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_copy_for_cluster_rs(
@@ -133,7 +89,6 @@ pub unsafe extern "C" fn sift_tbl_f2_copy_for_cluster_rs(
     tups_vac: *mut f64,
     tups_dead: *mut f64,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(old_tbl.cast(), || {
             crate::leaf::am::am_copy_for_cluster_try(
@@ -149,11 +104,6 @@ pub unsafe extern "C" fn sift_tbl_f2_copy_for_cluster_rs(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_index_build_range_scan`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_index_build_range_scan(
@@ -169,7 +119,6 @@ pub unsafe extern "C" fn sift_tbl_f2_index_build_range_scan(
     cb_state: *mut c_void,
     scan: *mut sift_abi::HostScan,
 ) -> f64 {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_out(tbl.cast(), 0.0f64, |out| {
             crate::leaf::am::am_index_build_try(
@@ -188,11 +137,6 @@ pub unsafe extern "C" fn sift_tbl_f2_index_build_range_scan(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_index_validate_scan`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_index_validate_scan(
     tbl: *mut c_void,
@@ -201,20 +145,13 @@ pub unsafe extern "C" fn sift_tbl_f2_index_validate_scan(
     snap: *mut sift_abi::HostSnap,
     state: *mut c_void,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(tbl.cast(), |eb| {
             crate::am::entry::sift_rs_tbl_f2_index_validate_scan(tbl, idx, info, snap, state, eb)
         })
     }
 }
-
 /* ---- DML ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_publish_staged`.
-///
-/// # Safety
-/// `rel` and `store` must be valid pointers.
 pub unsafe fn sift_tbl_f2_publish_staged(
     rel: *mut sift_abi::HostRel,
     store: *mut crate::types::CSiftF2Store,
@@ -222,18 +159,12 @@ pub unsafe fn sift_tbl_f2_publish_staged(
     by: CSiftStageBy,
     token: u32,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             crate::leaf::dml::dml_publish_staged_try(rel, store, tid, (&raw const by).cast(), token)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_tuple_insert`.
-///
-/// # Safety
-/// `rel` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_insert(
     rel: *mut sift_abi::HostRel,
@@ -242,18 +173,12 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_insert(
     options: c_int,
     _bistate: *mut c_void,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             crate::leaf::dml::dml_tuple_insert_try(rel, slot, cid, options)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_multi_insert`.
-///
-/// # Safety
-/// `rel` and `slots` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_multi_insert(
     rel: *mut sift_abi::HostRel,
@@ -263,31 +188,19 @@ pub unsafe extern "C" fn sift_tbl_f2_multi_insert(
     options: c_int,
     _bistate: *mut c_void,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             crate::leaf::dml::dml_multi_insert_try(rel, slots.cast(), nslots, cid, options)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_finish_bulk_insert`.
-///
-/// # Safety
-/// `rel` must be a valid pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_finish_bulk_insert(
     rel: *mut sift_abi::HostRel,
     _options: c_int,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { crate::common::tbl_pg_void(rel, || crate::leaf::dml::dml_finish_bulk_try(rel)) }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_tuple_insert_speculative`.
-///
-/// # Safety
-/// `rel` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_insert_speculative(
     rel: *mut sift_abi::HostRel,
@@ -297,18 +210,12 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_insert_speculative(
     _bistate: *mut c_void,
     token: u32,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             crate::leaf::dml::dml_insert_spec_try(rel, slot, cid, token)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_tuple_complete_speculative`.
-///
-/// # Safety
-/// `rel` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_complete_speculative(
     rel: *mut sift_abi::HostRel,
@@ -316,18 +223,12 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_complete_speculative(
     _token: u32,
     succeeded: bool,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             crate::leaf::dml::dml_complete_spec_try(rel, slot, succeeded)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_fetch_row_scoped`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
     rel: *mut sift_abi::HostRel,
@@ -335,18 +236,12 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
     snap: *mut sift_abi::HostSnap,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_out(rel, false, |out| {
             crate::leaf::dml::dml_fetch_row_scoped_try(rel, tid, snap, slot, out)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_tuple_delete`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
@@ -359,7 +254,6 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
     tmfd: *mut c_void,
     moving: bool,
 ) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_val(rel, || {
             crate::leaf::dml::dml_tuple_delete_try(
@@ -375,11 +269,6 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_tuple_update`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
@@ -394,7 +283,6 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
     lockmode: *mut c_int,
     upd_idx: *mut c_int,
 ) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_val(rel, || {
             crate::leaf::dml::dml_tuple_update_try(
@@ -412,51 +300,26 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
         })
     }
 }
-
 /* ---- scan prune & parallel helpers ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_parallelscan_reinitialize`.
-///
-/// # Safety
-/// `pscan` must be a valid `ParallelTableScanDesc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_parallelscan_reinitialize(
     _rel: *mut c_void,
     pscan: *mut c_void,
 ) {
-    // SAFETY: forwards to infallible Rust reinitializer.
     unsafe { crate::f2::scan_prune::sift_rs_tbl_f2_parallelscan_reinitialize(pscan) }
 }
-
 /* ---- scan entrypoints ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_parallelscan_estimate`.
-///
-/// # Safety
-/// `rel` must be a valid pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_parallelscan_estimate(rel: *mut sift_abi::HostRel) -> usize {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::scan::sc_par_estimate_try(rel)) }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_parallelscan_initialize`.
-///
-/// # Safety
-/// `rel` and `pscan` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_parallelscan_initialize(
     rel: *mut sift_abi::HostRel,
     pscan: *mut c_void,
 ) -> usize {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { crate::common::tbl_pg_val(rel, || crate::leaf::scan::sc_par_init_try(rel, pscan)) }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_scan_begin`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_begin(
     rel: *mut sift_abi::HostRel,
@@ -466,31 +329,19 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_begin(
     pscan: *mut c_void,
     flags: u32,
 ) -> *mut c_void {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_ptr(rel, || {
             crate::leaf::scan::sc_begin_try(rel, snap, nkeys, key, pscan, flags)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_scan_end`.
-///
-/// # Safety
-/// `scan` must be a valid `TableScanDesc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_end(scan: *mut sift_abi::HostScan) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         crate::common::tbl_pg_void(rel.cast(), || crate::leaf::scan::sc_end_try(scan))
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_scan_rescan`.
-///
-/// # Safety
-/// `scan` must be a valid `TableScanDesc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_rescan(
     scan: *mut sift_abi::HostScan,
@@ -500,24 +351,17 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_rescan(
     _allow_sync: bool,
     _allow_pagemode: bool,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         crate::common::tbl_pg_void(rel.cast(), || crate::leaf::scan::sc_rescan_try(scan))
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_scan_getnextslot`.
-///
-/// # Safety
-/// `scan` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
     scan: *mut sift_abi::HostScan,
     dir: c_int,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         crate::common::tbl_pg_val(rel.cast(), || {
@@ -525,18 +369,12 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_scan_set_tidrange`.
-///
-/// # Safety
-/// `scan`, `mintid`, and `maxtid` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
     scan: *mut sift_abi::HostScan,
     mintid: *const CItemPointerData,
     maxtid: *const CItemPointerData,
 ) {
-    // SAFETY: packs bounds and invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         let mn = item_ptr_bound_pack(*mintid);
@@ -546,31 +384,19 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_scan_getnextslot_tidrange`.
-///
-/// # Safety
-/// `scan` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot_tidrange(
     scan: *mut sift_abi::HostScan,
     dir: c_int,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
-    // SAFETY: delegates directly to `sift_tbl_f2_scan_getnextslot`.
     unsafe { sift_tbl_f2_scan_getnextslot(scan, dir, slot) }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_scan_analyze_next_block`.
-///
-/// # Safety
-/// `scan` and `stream` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_block(
     scan: *mut sift_abi::HostScan,
     stream: *mut c_void,
 ) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         crate::common::tbl_pg_val(rel.cast(), || {
@@ -578,11 +404,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_block(
         })
     }
 }
-
-/// Normalized C-ABI target for PG17/18/19 `sift_tbl_f2_scan_analyze_next_tuple`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_tuple_rs(
     scan: *mut sift_abi::HostScan,
@@ -590,7 +411,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_tuple_rs(
     deadrows: *mut f64,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         crate::common::tbl_pg_val(rel.cast(), || {
@@ -598,17 +418,11 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_tuple_rs(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_tuple_tid_valid`.
-///
-/// # Safety
-/// `scan` and `tid` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_tid_valid(
     scan: *mut sift_abi::HostScan,
     tid: *const CItemPointerData,
 ) -> bool {
-    // SAFETY: unpacks block/offset and invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         let t = *tid;

@@ -1,26 +1,6 @@
-//! Replaces `src/host_pg/plan_bridge_gsets.c`:
-//! grouping-sets bounded arithmetic soundness, index advice generation,
-//! constant-factor hoisting, and hybrid aggregate compilation & score/text quals.
-
 use super::backend;
 use super::backend::cte_gsets::gsets as group;
 use super::backend::query;
-use crate::plan::host::pg;
-use crate::plan::pb::leaf::is_widening_int_cast;
-use core::ffi::{c_char, c_void};
-use core::ptr;
-use sift_abi::pg::{
-    FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPTZOID, VARHDRSZ,
-};
-
-use sift_host::SiftError;
-use sift_planner::{
-    ArithBound, advice_trunc_unit, agg_members_again, arith_add_sub, arith_const_bound, arith_div,
-    arith_mul, int_width_max_abs,
-};
-
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-
 use super::rules_cte::const_keys_as_written_rs;
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_LIST as TAG_LIST, PB_TAG_NULLIF as TAG_NULLIF,
@@ -28,11 +8,6 @@ use super::{
     list_len, list_nth, node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make2,
     pg_list_make3, pg_pstrdup,
 };
-use crate::plan::consts::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR, TAG_WINDOWFUNC,
-};
-use crate::plan::pb::core::group_exprs_of_rs;
-
 use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
 use crate::plan::consts::{
     AGGKIND_NORMAL, CMD_SELECT, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL,
@@ -40,7 +15,23 @@ use crate::plan::consts::{
     F_INT8EQ_WORD as F_INT8EQ, F_NUMERIC_INT2, F_NUMERIC_INT4, F_NUMERIC_INT8,
     PARAM_EXTERN_WORD as PARAM_EXTERN,
 };
-
+use crate::plan::consts::{
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR, TAG_WINDOWFUNC,
+};
+use crate::plan::host::pg;
+use crate::plan::pb::core::group_exprs_of_rs;
+use crate::plan::pb::leaf::is_widening_int_cast;
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::pg::{
+    FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPTZOID, VARHDRSZ,
+};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_planner::{
+    ArithBound, advice_trunc_unit, agg_members_again, arith_add_sub, arith_const_bound, arith_div,
+    arith_mul, int_width_max_abs,
+};
 const F_INT24EQ: u64 = 158;
 const F_INT42EQ: u64 = 159;
 const F_INT84EQ: u64 = 474;
@@ -59,11 +50,6 @@ const F_NUMERIC_SUB: u64 = 1725;
 const F_NUMERIC_MUL: u64 = 1726;
 const F_NUMERIC_DIV: u64 = 1727;
 use crate::plan::consts::F_SUM_NUMERIC_WORD as F_SUM_NUMERIC;
-
-// ============================================================================
-// 1. Grouping-Sets Bounded Arithmetic Safety
-// ============================================================================
-
 fn having_disallowed_walk(n: *mut c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -78,7 +64,6 @@ fn having_disallowed_walk(n: *mut c_void) -> Result<bool, SiftError> {
     }
     pg_expr_walk(n, &mut having_disallowed_walk)
 }
-
 pub(super) fn gset_having_safe_rs(q: *const c_void) -> Result<bool, SiftError> {
     let ql = query::query_lists(q.cast_mut());
     let hq = ql.having;
@@ -89,7 +74,6 @@ pub(super) fn gset_having_safe_rs(q: *const c_void) -> Result<bool, SiftError> {
         && !(pg::ast_returns_set(hq)? != 0) // !expression_returns_set
         && !having_disallowed_walk(hq)?)
 }
-
 fn unwrap_relabel(mut n: *const c_void) -> *const c_void {
     while !n.is_null() && node_tag(n) == TAG_RELABEL {
         let mi = query::node_fields::relabel_arg(n.cast_mut());
@@ -97,7 +81,6 @@ fn unwrap_relabel(mut n: *const c_void) -> *const c_void {
     }
     n
 }
-
 fn const_finite_bound(n: *const c_void) -> Result<Option<(ArithBound, f64)>, SiftError> {
     let n = unwrap_relabel(n);
     if n.is_null() {
@@ -131,7 +114,6 @@ fn const_finite_bound(n: *const c_void) -> Result<Option<(ArithBound, f64)>, Sif
     }
     Ok(None)
 }
-
 fn nullif_zero_arg(
     n: *const c_void,
     int_mode: bool,
@@ -170,7 +152,6 @@ fn nullif_zero_arg(
         _ => Ok(ptr::null()),
     }
 }
-
 fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBound>, SiftError> {
     let n = unwrap_relabel(n);
     if n.is_null() {
@@ -224,7 +205,6 @@ fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBoun
     }
     Ok(None)
 }
-
 fn bounded_real_expr(
     q: *mut c_void,
     n: *const c_void,
@@ -310,7 +290,6 @@ fn bounded_real_expr(
     }
     Ok(None)
 }
-
 pub(super) fn strip_bounded_arith_mut(
     n: *mut c_void,
     q: *mut c_void,
@@ -328,16 +307,10 @@ pub(super) fn strip_bounded_arith_mut(
     }
     pg_expr_mut(n, &mut |child| strip_bounded_arith_mut(child, q))
 }
-
-// ============================================================================
-// 2. Index Advice (`sift_agg_index_advice` & `sift_agg_scope_index_advice`)
-// ============================================================================
-
 pub(super) fn index_advice_rs(
     base: *mut c_void,
     spec: *const c_void,
 ) -> Result<*mut c_char, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let sp = &*spec.cast::<CSiftAggSpec>();
         if !sp.ext.is_null() {
@@ -355,7 +328,6 @@ pub(super) fn index_advice_rs(
         let nkeys = sp.nkeys;
         let naggs = sp.naggs;
         let fact_quals = sp.fact_quals;
-
         let mut keys = String::new();
         let mut measures = String::new();
         let push_item = |buf: &mut String, item: &str| {
@@ -364,7 +336,6 @@ pub(super) fn index_advice_rs(
             }
             buf.push_str(item);
         };
-
         for i in 0..nkeys {
             let col = *sp.key.add(i as usize);
             if col.derive > 0 || col.jleaf > 0 {
@@ -397,7 +368,6 @@ pub(super) fn index_advice_rs(
                 push_item(&mut keys, &src);
             }
         }
-
         for &agg in sift_pg_base::guard::opt_slice(sp.agg, naggs.max(0) as usize) {
             let (fn_name, is_star, is_dist) = match agg.kind {
                 0 => ("count", true, false),
@@ -437,7 +407,6 @@ pub(super) fn index_advice_rs(
                 push_item(&mut keys, &col_str);
             }
         }
-
         let mut where_clause = String::new();
         if !fact_quals.is_null() {
             let (predicate, column) =
@@ -482,7 +451,6 @@ pub(super) fn index_advice_rs(
         pg_pstrdup(&full)
     }
 }
-
 pub(super) fn scope_index_advice_rs(
     p: *const c_void,
     dim: *mut c_void,
@@ -491,11 +459,6 @@ pub(super) fn scope_index_advice_rs(
 ) -> Result<(), SiftError> {
     group::scope_advice(p.cast_mut(), dim, fact as i64, member as i64)
 }
-
-// ============================================================================
-// 3. Constant Factor Hoisting (`sift_agg_factor_constants`)
-// ============================================================================
-
 fn asked_walk(n: *mut c_void, asked: &mut i32) -> Result<bool, SiftError> {
     if n.is_null() || node_tag(n) == TAG_QUERY {
         return Ok(false);
@@ -506,10 +469,7 @@ fn asked_walk(n: *mut c_void, asked: &mut i32) -> Result<bool, SiftError> {
     }
     if tag == TAG_SUBLINK {
         let mi = query::node_fields::sublink(n);
-        if mi.kind != EXPR_SUBLINK {
-            return Ok(true);
-        }
-        if !crate::ile::safety_pred::query_one_row_impl(mi.query)? {
+        if mi.kind != EXPR_SUBLINK || !crate::ile::safety_pred::query_one_row_impl(mi.query)? {
             return Ok(true);
         }
         *asked += 1;
@@ -521,7 +481,6 @@ fn asked_walk(n: *mut c_void, asked: &mut i32) -> Result<bool, SiftError> {
     }
     pg_expr_walk(n, &mut |child| asked_walk(child, asked))
 }
-
 fn same_for_every_row(n: *mut c_void) -> Result<bool, SiftError> {
     let mut asked = 0;
     if asked_walk(n, &mut asked)? || asked <= 0 {
@@ -530,13 +489,11 @@ fn same_for_every_row(n: *mut c_void) -> Result<bool, SiftError> {
     if (pg::ast_vars_at_level(n,0)? != 0) // contain_vars_of_level(n, 0)
         || (pg::ast_aggs_at_level(n,0)? != 0) // contain_aggs_of_level(n, 0)
         || (pg::ast_volatile(n)? != 0)
-    // contain_volatile_functions(n)
     {
         return Ok(false);
     }
     Ok(!crate::ile::safety_pred::node_may_raise_impl(n)?)
 }
-
 fn bounded_column(n: *mut c_void) -> Result<bool, SiftError> {
     if node_tag(n) != TAG_VAR {
         return Ok(false);
@@ -548,7 +505,6 @@ fn bounded_column(n: *mut c_void) -> Result<bool, SiftError> {
     let tm = pg::expression_info(n)?.typmod;
     Ok(tm >= i64::from(VARHDRSZ))
 }
-
 fn bounded_numeric(n: *mut c_void) -> Result<bool, SiftError> {
     let tag = node_tag(n);
     if tag == TAG_FUNCEXPR {
@@ -575,7 +531,6 @@ fn bounded_numeric(n: *mut c_void) -> Result<bool, SiftError> {
     }
     bounded_column(n)
 }
-
 fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftError> {
     if n.is_null() || node_tag(n) == TAG_QUERY {
         return Ok(n);
@@ -616,7 +571,6 @@ fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftErr
     }
     pg_expr_mut(n, &mut |child| factor_mut(child, changed))
 }
-
 pub fn factor_constants_rs(q: *mut c_void) -> Result<bool, SiftError> {
     let qi = query::query_info(q);
     if qi.command != CMD_SELECT || (qi.flags & 1) == 0 {
@@ -629,11 +583,6 @@ pub fn factor_constants_rs(q: *mut c_void) -> Result<bool, SiftError> {
     query::node_fields::set_targets(q, new_tl, new_hq);
     Ok(changed)
 }
-
-// ============================================================================
-// 4. Hybrid Aggregate Compilation & Score/Text Quals
-// ============================================================================
-
 fn other_score_walk(
     n: *mut c_void,
     relid: u32,
@@ -653,7 +602,6 @@ fn other_score_walk(
         other_score_walk(child, relid, score_fn, max_score_fn)
     })
 }
-
 pub fn reads_other_score_rs(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
@@ -662,7 +610,6 @@ pub fn reads_other_score_rs(
     let pair = pg_list_make2(pi.targets, pi.having)?;
     other_score_walk(pair, relid, pi.score, pi.max_score)
 }
-
 pub(super) fn source_group_path_rs(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -682,7 +629,6 @@ pub(super) fn source_group_path_rs(
     };
     let gf = query::guc_flags();
     let max_par = gf.max_workers as i32;
-
     let res = (|| -> Result<(), SiftError> {
         for attempt in 0..2 {
             let (plan, flags) = group::compile_path(&group, attempt == 0, source, rel)?;
@@ -718,7 +664,6 @@ pub(super) fn source_group_path_rs(
     let _ = group::close_source(rel, source);
     res
 }
-
 pub(super) fn compile_aggregate_rs(
     root: *mut sift_abi::HostPlannerInfo,
     input: *mut c_void,
@@ -732,7 +677,6 @@ pub(super) fn compile_aggregate_rs(
     expressions: *mut c_void,
 ) -> Result<bool, SiftError> {
     let group_exprs = group_exprs_of_rs(root)?;
-    // SAFETY: `expressions` is `List **group_exprs`.
     unsafe { *expressions.cast::<*mut sift_abi::PgList>() = group_exprs.cast() };
     for attempt in 0..2 {
         let group = group::GroupPlan {
@@ -765,16 +709,13 @@ pub(super) fn compile_aggregate_rs(
     }
     Ok(false)
 }
-
 pub(super) fn text_qual_rs(p: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError> {
     let lim = query::text_arms() as i32;
     group::text_qual(p, ri, lim as i64)
 }
-
 pub(super) fn compile_text_rs(p: *mut c_void) -> Result<bool, SiftError> {
     group::compile_text(p)
 }
-
 pub(super) fn export_score_col(
     p: *mut c_void,
     e: *mut c_void,

@@ -1,45 +1,21 @@
 mod cube;
 mod cube_reads;
-
+use crate::cube::abi::{
+    KeyAccC, NodeRecC, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_TOPK_RINGS_CAP,
+    SiftBuildSpecSnapC, SiftBuildViewC, SiftCubeKeyPlanC, SiftEntityMonthAccC, SiftHomeSetC,
+    SiftMaxHeapC, SiftMpostAccC, SiftPartContribWriterC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
+    SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopeGranMaskC, SiftScopePairMapC,
+    SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC,
+    SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, SiftScopeWriteC, StringInfoDataC,
+};
+use crate::f2::cube::{palloc, set_err};
+use crate::host::sift_mem_budget_bytes;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-pub use sift_pg_agg_abi::externs::BufFileTell;
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::cube::abi::KeyAccC;
-use crate::cube::abi::NodeRecC;
-use crate::cube::abi::SIFT_SCOPE_DIMS_CAP;
-use crate::cube::abi::SIFT_SCOPE_MEAS_CAP;
-use crate::cube::abi::SIFT_SCOPE_TOPK_RINGS_CAP;
-use crate::cube::abi::SiftBuildSpecSnapC;
-use crate::cube::abi::SiftBuildViewC;
-use crate::cube::abi::SiftCubeKeyPlanC;
-use crate::cube::abi::SiftEntityMonthAccC;
-use crate::cube::abi::SiftHomeSetC;
-use crate::cube::abi::SiftMaxHeapC;
-use crate::cube::abi::SiftMpostAccC;
-use crate::cube::abi::SiftPartContribWriterC;
-use crate::cube::abi::SiftRefreshJobSnapC;
-use crate::cube::abi::SiftRefreshSpecInfoC;
-use crate::cube::abi::SiftScopeAbsorbedC;
-use crate::cube::abi::SiftScopeDimDescC;
-use crate::cube::abi::SiftScopeGranMaskC;
-use crate::cube::abi::SiftScopePairMapC;
-use crate::cube::abi::SiftScopePartContribHdrC;
-use crate::cube::abi::SiftScopePartMapEntryC;
-use crate::cube::abi::SiftScopePoolBudgetC;
-use crate::cube::abi::SiftScopePoolC;
-use crate::cube::abi::SiftScopeSectionC;
-use crate::cube::abi::SiftScopeShapeC;
-use crate::cube::abi::SiftScopeSortC;
-use crate::cube::abi::SiftScopeWriteC;
-use crate::cube::abi::StringInfoDataC;
-use crate::f2::cube::{palloc, set_err};
-use crate::host::sift_mem_budget_bytes;
+pub use sift_pg_agg_abi::externs::BufFileTell;
 use sift_pg_base::abi::engine::CMemTracker;
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftF2aPgArgs {
     pub p: [*mut c_void; 8],
@@ -48,7 +24,6 @@ pub struct SiftF2aPgArgs {
     pub n: [u32; 6],
     pub b: [bool; 4],
 }
-
 impl SiftF2aPgArgs {
     pub(crate) fn new(numbers: &[u32], pointers: &[*mut c_void]) -> Self {
         Self {
@@ -57,7 +32,6 @@ impl SiftF2aPgArgs {
             ..Self::default()
         }
     }
-
     pub(crate) fn granule_rows<S, T>(
         source: *const S,
         gidx: u32,
@@ -75,23 +49,19 @@ impl SiftF2aPgArgs {
             ],
         )
     }
-
     pub(crate) fn unsigned(mut self, values: &[u64]) -> Self {
         self.u = crate::pg_args::slots(values);
         self
     }
-
     pub(crate) fn signed(mut self, values: &[i64]) -> Self {
         self.i = crate::pg_args::slots(values);
         self
     }
-
     pub(crate) fn flags(mut self, values: &[bool]) -> Self {
         self.b = crate::pg_args::slots(values);
         self
     }
 }
-
 #[allow(clashing_extern_declarations)]
 unsafe extern "C" {
     pub static temp_file_limit: core::ffi::c_int;
@@ -108,23 +78,19 @@ pub use crate::pg::externs::{
     BufFileClose, MemoryContextMemAllocated, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init,
     sift_cf2_rt_spin_release,
 };
-
 #[inline]
 pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut c_void) {
     let mut a = SiftF2aPgArgs::new(&[], &[fp.cast()]);
     f2a_q(12, &mut a);
 }
-
 #[inline]
 pub(crate) unsafe fn f2a_op(op: u32, a: &mut SiftF2aPgArgs, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::cube::abi::pg::cube::invoke(op, a, err) }
 }
-
 #[inline]
 pub(crate) fn f2a_q(op: u32, a: &mut SiftF2aPgArgs) {
     crate::cube::abi::pg::cube_reads::invoke(op, a)
 }
-
 #[inline]
 pub(crate) unsafe fn f2a_op_bool(
     op: u32,
@@ -132,13 +98,14 @@ pub(crate) unsafe fn f2a_op_bool(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = unsafe { f2a_op(op, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = a.b[0] };
+    unsafe {
+        let st = f2a_op(op, &mut a, err);
+        if st == SiftStatus::Ok {
+            *out = a.b[0];
+        }
+        st
     }
-    st
 }
-
 #[inline]
 pub(crate) unsafe fn f2a_op_u32(
     op: u32,
@@ -147,11 +114,12 @@ pub(crate) unsafe fn f2a_op_u32(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = unsafe { f2a_op(op, &mut a, err) };
-    unsafe { *out = if st == SiftStatus::Ok { a.n[idx] } else { 0 } };
-    st
+    unsafe {
+        let st = f2a_op(op, &mut a, err);
+        *out = if st == SiftStatus::Ok { a.n[idx] } else { 0 };
+        st
+    }
 }
-
 #[inline]
 pub(crate) unsafe fn f2a_fit_cube_if_ok(
     meta: *const crate::cube::abi::SiftScopeMetaC,
@@ -166,7 +134,6 @@ pub(crate) unsafe fn f2a_fit_cube_if_ok(
         st
     }
 }
-
 #[inline]
 pub(crate) fn f2a_lower_bound(len: u32, key: u32, end_at: impl Fn(u32) -> u32) -> u32 {
     let (mut lo, mut hi) = (0u32, len);
@@ -180,7 +147,6 @@ pub(crate) fn f2a_lower_bound(len: u32, key: u32, end_at: impl Fn(u32) -> u32) -
     }
     lo
 }
-
 /// C-ABI mirror of `SiftScopePartSource` (64 bytes, `col/f2/cube/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -196,7 +162,6 @@ pub struct SiftScopePartSourceC {
     pub write: *const c_void,
     pub write_owners: *const c_void,
 }
-
 /// C-ABI mirror of `SiftScopeGranSource` (64 bytes, `col/f2/cube/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -210,7 +175,6 @@ pub struct SiftScopeGranSourceC {
     pub member_mask: *const c_void,
     pub part_preagg: *const c_void,
 }
-
 /// C-ABI mirror of `SiftPartGidxMap` (12 bytes, `col/f2/cube/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -219,7 +183,6 @@ pub struct SiftPartGidxMapC {
     pub ngranules: u32,
     pub global_base: u32,
 }
-
 /// Prefix C-ABI mirror of `SiftScopeListMeasures` (`n` + `entry[0].avg_slot`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -231,7 +194,6 @@ pub struct SiftScopeListMeasuresPrefixC {
     pub entry0_avg_slot: u16,
     pub entry0_cnt_slot: u16,
 }
-
 /// C-ABI mirror of `SiftScopeBuildSpec` (2688 bytes, `col/f2/cube/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -302,7 +264,6 @@ pub struct SiftScopeBuildSpecC {
     pub held: *const c_void,
     pub source: *const SiftScopePartSourceC,
 }
-
 const _: () = {
     assert!(size_of::<SiftScopePartSourceC>() == 64);
     assert!(size_of::<SiftScopeGranSourceC>() == 64);
@@ -323,29 +284,24 @@ const _: () = {
     assert!(offset_of!(SiftScopeBuildSpecC, absorbed) == 2640);
     assert!(offset_of!(SiftScopeBuildSpecC, source) == 2680);
 };
-
 /// Base 16 `u64` fields of `SiftScopeBuildStats` (`col/f2/cube/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct SiftScopeBuildStatsBaseC {
     pub core: [u64; 16],
 }
-
-/// Open-addressed key-ordinal index allocated in PG `acc_cx` (freed on context reset).
 #[derive(Copy, Clone, Debug)]
 pub struct KeyIdxSlot {
     pub ord: u32,
     pub idx: u32,
     pub used: bool,
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct KeyIdxTab {
     pub slots: *mut KeyIdxSlot,
     pub cap: u32,
     pub len: u32,
 }
-
 impl KeyIdxTab {
     pub unsafe fn init(
         &mut self,
@@ -355,7 +311,6 @@ impl KeyIdxTab {
     ) -> SiftStatus {
         let cap = init_cap.next_power_of_two().max(64);
         let bytes = (cap as usize) * size_of::<KeyIdxSlot>();
-        // SAFETY: allocates zeroed slot array in `cx`.
         let old = unsafe { crate::cube::abi::sift_f2a_mcxt_switch(cx) };
         let mem = unsafe { palloc(bytes, true) }.cast::<KeyIdxSlot>();
         unsafe { crate::cube::abi::sift_f2a_mcxt_switch(old) };
@@ -367,14 +322,12 @@ impl KeyIdxTab {
         self.len = 0;
         SiftStatus::Ok
     }
-
     #[inline]
     fn hash_u32(mut x: u32) -> u32 {
         x = (x ^ (x >> 16)).wrapping_mul(0x45d9_f3b);
         x = (x ^ (x >> 16)).wrapping_mul(0x45d9_f3b);
         x ^ (x >> 16)
     }
-
     pub unsafe fn insert(
         &mut self,
         cx: *mut HostMemCtx,
@@ -383,7 +336,6 @@ impl KeyIdxTab {
         found_out: &mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if self.cap == 0 || (self.len + 1) * 10 >= self.cap * 7 {
                 let new_cap = if self.cap == 0 { 128 } else { self.cap * 2 };
@@ -431,8 +383,6 @@ impl KeyIdxTab {
         }
     }
 }
-
-/// Rust-owned `EndWork` (opaque to C).
 #[repr(C)]
 #[derive(Debug)]
 pub struct RustEndWork {
@@ -444,8 +394,6 @@ pub struct RustEndWork {
     pub time_directory: SiftScopePoolC,
     pub time_block: SiftScopePoolC,
 }
-
-/// Rust-owned `SiftScopeBuild` (100% opaque outside `f2a_cube_ffi`).
 #[derive(Debug)]
 pub struct RustScopeBuild {
     pub mcxt: *mut HostMemCtx,
@@ -527,8 +475,6 @@ pub struct RustScopeBuild {
     pub memberships: u64,
     pub membership_spills: u64,
 }
-
-/// Rust-owned `SiftRefreshJob` (100% opaque outside `f2a_cube_ffi`).
 #[derive(Debug)]
 pub struct RustRefreshJob {
     pub old: *const crate::cube::abi::SiftScopeMetaC,
@@ -562,29 +508,23 @@ pub struct RustRefreshJob {
     pub granules_after_key_expand: u64,
     pub em_repair_rows: u64,
 }
-
-/// Rust-owned `SiftPcwPools` (100% opaque outside `f2a_cube_ffi`).
 #[derive(Debug)]
 pub struct RustPcwPools {
     pub blob_pool: SiftScopePoolC,
     pub dir_pool: SiftScopePoolC,
     pub entry_sort: SiftScopeSortC,
 }
-
 #[inline]
 pub(crate) fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {
     shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0
 }
-
 #[inline]
 pub(crate) fn part_ids_has_multi(part_ids: &[u64]) -> bool {
     let mut ids = part_ids.iter().copied().filter(|&id| id != 0);
     ids.next().is_some_and(|first| ids.any(|id| id != first))
 }
-
 #[inline]
 pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSnapC) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (lm_n, lm_avg0) = if sp.list_meas.is_null() {
             (0, 0)
@@ -667,11 +607,9 @@ pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSn
         };
     }
 }
-
 #[inline]
 pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRefreshSpecInfoC) {
     let mut stamps = [0u64; 9];
-    // SAFETY: `stamps_u32` (72 bytes) and `stamps` (72 bytes) are both POD.
     unsafe {
         ptr::copy_nonoverlapping(
             sp.stamps_u32.as_ptr().cast::<u8>(),
@@ -711,7 +649,6 @@ pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRef
         scratch: sp.scratch,
     };
 }
-
 #[inline]
 pub(crate) fn fill_bld_view(b: &mut RustScopeBuild, v: &mut SiftBuildViewC) {
     *v = SiftBuildViewC {
@@ -792,7 +729,6 @@ pub(crate) fn fill_bld_view(b: &mut RustScopeBuild, v: &mut SiftBuildViewC) {
         spec_ptr: (&raw const b.spec).cast(),
     };
 }
-
 #[inline]
 pub(crate) fn fill_rjob_snap(j: &RustRefreshJob, out: &mut SiftRefreshJobSnapC) {
     *out = SiftRefreshJobSnapC {

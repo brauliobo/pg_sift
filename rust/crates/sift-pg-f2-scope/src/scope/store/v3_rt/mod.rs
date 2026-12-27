@@ -1,44 +1,30 @@
-//! Pure-Rust V3 partition-scoped diff/run-index, lazy slot load, checkpoint
-//! diff, and refresh_parts runtime orchestration (replaces part 1 of
-//! `src/host_pg/f2_scope_pg_v3.c`).
-
-pub(crate) use crate::scope::store::pg::sift_pg_mem_delete_release;
-pub(crate) use crate::scope::store::pg::sift_pg_partentry_at_watermark;
-pub(crate) use crate::scope::store::pg::sift_pg_pck2_iter_diff_live;
-pub(crate) use crate::scope::store::pg::sift_pg_reconcile_should_rebuild;
-pub(crate) use crate::scope::store::pg::sift_pg_v3_checkpoint_changes;
-pub(crate) use crate::scope::store::pg::sift_pg_v3_load_pairs;
-pub(crate) use crate::scope::store::pg::sift_pg_v3_range_resume_start;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::c::sift_host_free;
-use crate::f2::cube::abi::SiftScopeMetaC;
-
 use super::absorb_rt::sift_pg_manifest_read_parts;
 use super::hooks_exec2::{CScopePartitionV3, V3ManifestItemC, sift_rs_f2b_v3_scan_plan};
 use super::pg_leaf::{sift_f2b_hook_bytes_read, sift_pg_invariant_fail};
 use super::query_rt::sift_pg_over_slot_of;
 use super::structs::CScopeSlot;
+use crate::c::sift_host_free;
+use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::lineage::remap::CScopeGenerationRunV3;
+pub(crate) use crate::scope::store::pg::{
+    sift_pg_mem_delete_release, sift_pg_partentry_at_watermark, sift_pg_pck2_iter_diff_live,
+    sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_load_pairs,
+    sift_pg_v3_range_resume_start,
+};
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::types::CGenMap;
-use crate::scope::store::types::CManifestRead;
-use crate::scope::store::types::sift_pg_gen_map_init;
-use crate::scope::store::types::sift_pg_gen_map_put;
-use crate::scope::store::types::sift_pg_scan_parts_add;
-
+use crate::scope::store::types::{
+    CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_scan_parts_add,
+};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 mod lazy_run_index;
 pub(crate) use self::lazy_run_index::*;
-
 pub(crate) use crate::f2::consts::SIFT_SMETA_CODED_MEM;
 pub(super) use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 pub(super) use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
-
 #[repr(C)]
 pub(crate) struct CV3DiffPlan {
     pub mr_dirty: *mut bool,
@@ -51,7 +37,6 @@ pub(crate) struct CV3DiffPlan {
     pub dirty_nman: u32,
     pub _pad1: u32,
 }
-
 #[repr(C)]
 pub(crate) struct CV3RunIndex {
     runs: *mut CScopeGenerationRunV3,
@@ -60,7 +45,6 @@ pub(crate) struct CV3RunIndex {
     next: *mut u32,
     head: CGenMap,
 }
-
 #[repr(C)]
 pub(crate) struct CReconcileCost {
     pub changed_members: u64,
@@ -73,14 +57,11 @@ pub(crate) struct CReconcileCost {
     pub can_resume: bool,
     pub _pad: [u8; 7],
 }
-
 pub(super) use crate::f2::scope::store::common::CScopeNewPart;
-
 const _: () = {
     assert!(size_of::<CV3DiffPlan>() == 64);
     assert!(size_of::<CV3RunIndex>() == 48);
 };
-
 #[inline]
 pub(crate) unsafe fn sift_pg_mem_delete_release_of(
     ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -88,42 +69,36 @@ pub(crate) unsafe fn sift_pg_mem_delete_release_of(
 ) -> SiftStatus {
     unsafe { sift_pg_mem_delete_release(crate::scope::store::delta::rt::sift_pg_mcxt_of(ptr), err) }
 }
-
-pub(crate) use sift_scope_pairs_multiset as sift_pg_pairs_multiset;
-
 pub(crate) use crate::f2::scope::common::sift_scope_pairs_multiset;
-
+pub(crate) use sift_scope_pairs_multiset as sift_pg_pairs_multiset;
 /* ---- Direct C-ABI trampoline moved from f2_scope_pg_v3.c ---- */
-
 #[inline]
 pub(super) fn is_native_v3(m: &SiftScopeMetaC) -> bool {
     (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 && m.part_dir.len > 0
 }
-
 pub(super) unsafe fn v3_can_skip(
     old: &SiftScopeMetaC,
     mr: &CManifestRead,
     ask: bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if !ask || !is_native_v3(old) || old.hdr.max_part_gen == 0 || old.root_v3.npartitions == 0 {
-        return Ok(false);
-    }
-    let mut p0 = CScopePartitionV3::default();
-    crate::check_status(unsafe {
-        sift_f2b_hook_bytes_read(
+    unsafe {
+        if !ask || !is_native_v3(old) || old.hdr.max_part_gen == 0 || old.root_v3.npartitions == 0 {
+            return Ok(false);
+        }
+        let mut p0 = CScopePartitionV3::default();
+        crate::check_status(sift_f2b_hook_bytes_read(
             (&raw const old.part_dir).cast(),
             old.root_v3.directory_off,
             size_of::<CScopePartitionV3>() as u64,
             (&raw mut p0).cast(),
             err,
-        )
-    })?;
-    let single_zero =
-        p0.partition_id == 0 && (mr.n > 1 || (mr.n == 1 && unsafe { (*mr.entries).part_id } != 0));
-    Ok(!single_zero)
+        ))?;
+        let single_zero =
+            p0.partition_id == 0 && (mr.n > 1 || (mr.n == 1 && (*mr.entries).part_id != 0));
+        Ok(!single_zero)
+    }
 }
-
 pub(super) struct V3ScanOut {
     md: *mut bool,
     runs: *mut CScopeGenerationRunV3,
@@ -134,7 +109,6 @@ pub(super) struct V3ScanOut {
     sr: u64,
     snp: u64,
 }
-
 pub(super) unsafe fn v3_scan(
     old: &SiftScopeMetaC,
     mr: &CManifestRead,
@@ -142,7 +116,6 @@ pub(super) unsafe fn v3_scan(
     nfp: u32,
     err: *mut SiftErrBuf,
 ) -> Result<V3ScanOut, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let npd = old.root_v3.npartitions as usize;
         let mut pd = vec![core::mem::zeroed::<CScopePartitionV3>(); npd];
@@ -238,7 +211,6 @@ pub(super) unsafe fn v3_scan(
         })
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
     old_ptr: *const SiftScopeMetaC,
     mr_ptr: *const CManifestRead,
@@ -248,42 +220,42 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { ptr::write_bytes(pl_ptr, 0, 1) };
-    let (old, mr) = unsafe { (&*old_ptr, &*mr_ptr) };
-    let ok = match unsafe { v3_can_skip(old, mr, ask, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    unsafe { *ok_out = ok };
-    if !ok {
-        return SiftStatus::Ok;
-    }
-    let sc = match unsafe { v3_scan(old, mr, ptr::null(), 0, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let (d, pl) = unsafe { (&mut *d_ptr, &mut *pl_ptr) };
-    d.kept_rows += sc.sr;
-    d.nkept += sc.snp as u32;
-    pl.mr_dirty = sc.md;
-    pl.runs = sc.runs;
-    pl.nruns = sc.nruns;
-    pl.dirty_parts = sc.dp;
-    pl.skipped_parts = sc.sp;
-    pl.dirty_nman = sc.dn;
-    crate::try_status!(unsafe { sift_pg_gen_map_init(&mut pl.named, sc.nruns.max(1), err) });
-    for r in 0..sc.nruns {
-        let g = unsafe { (*pl.runs.add(r as usize)).part_gen };
-        let mut hv = 0u32;
-        if g != 0 && !unsafe { sift_pg_gen_map_find((&raw const pl.named).cast(), g, &mut hv) } {
-            unsafe { sift_pg_gen_map_put(&mut pl.named, g, r) };
+    unsafe {
+        ptr::write_bytes(pl_ptr, 0, 1);
+        let (old, mr) = (&*old_ptr, &*mr_ptr);
+        let ok = match v3_can_skip(old, mr, ask, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        *ok_out = ok;
+        if !ok {
+            return SiftStatus::Ok;
         }
+        let sc = match v3_scan(old, mr, ptr::null(), 0, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let (d, pl) = (&mut *d_ptr, &mut *pl_ptr);
+        d.kept_rows += sc.sr;
+        d.nkept += sc.snp as u32;
+        pl.mr_dirty = sc.md;
+        pl.runs = sc.runs;
+        pl.nruns = sc.nruns;
+        pl.dirty_parts = sc.dp;
+        pl.skipped_parts = sc.sp;
+        pl.dirty_nman = sc.dn;
+        crate::try_status!(sift_pg_gen_map_init(&mut pl.named, sc.nruns.max(1), err));
+        for r in 0..sc.nruns {
+            let g = (*pl.runs.add(r as usize)).part_gen;
+            let mut hv = 0u32;
+            if g != 0 && !(sift_pg_gen_map_find((&raw const pl.named).cast(), g, &mut hv)) {
+                sift_pg_gen_map_put(&mut pl.named, g, r);
+            }
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 unsafe fn free_ptrs_and_gen_map(a: *mut c_void, b: *mut c_void, gm: &CGenMap) {
-    // SAFETY: frees non-null PG allocations in `a`, `b`, and `gm`.
     unsafe {
         crate::f2::scope::store::common::free_nonnull_ptrs(&[
             a,
@@ -293,26 +265,24 @@ unsafe fn free_ptrs_and_gen_map(a: *mut c_void, b: *mut c_void, gm: &CGenMap) {
         ]);
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_free(p_ptr: *mut CV3DiffPlan) {
-    // SAFETY: frees heap arrays owned by `CV3DiffPlan`.
-    let p = unsafe { &*p_ptr };
-    unsafe { free_ptrs_and_gen_map(p.mr_dirty.cast(), p.runs.cast(), &p.named) };
+    unsafe {
+        let p = &*p_ptr;
+        free_ptrs_and_gen_map(p.mr_dirty.cast(), p.runs.cast(), &p.named);
+    }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_v3_runs_free(i_ptr: *mut CV3RunIndex) {
-    // SAFETY: frees heap arrays owned by `CV3RunIndex`.
-    let i = unsafe { &*i_ptr };
-    unsafe { free_ptrs_and_gen_map(i.runs.cast(), i.next.cast(), &i.head) };
+    unsafe {
+        let i = &*i_ptr;
+        free_ptrs_and_gen_map(i.runs.cast(), i.next.cast(), &i.head);
+    }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_refresh_parts_free(
     p: *mut crate::scope::store::structs::CScopeParts,
 ) {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_pg_mem_delete_release_of(p, &mut eb) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
     old_ptr: *const SiftScopeMetaC,
@@ -327,7 +297,6 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
     zpo: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = &mut *idx_ptr;
         ptr::write_bytes(idx, 0, 1);
@@ -387,11 +356,9 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
             } else {
                 u32::MAX
             };
-
             *idx.next.add(r as usize) = next_v;
             sift_pg_gen_map_put(&mut idx.head, g, r);
         }
-
         if !mdo.is_null() {
             *mdo = md;
         } else if !md.is_null() {
@@ -400,11 +367,9 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
         sift_pg_base::guard::write_opt(lro, lr);
         sift_pg_base::guard::write_opt(lpo, ld);
         sift_pg_base::guard::write_opt(zpo, lz);
-
         SiftStatus::Ok
     }
 }
-
 #[inline]
 pub(super) unsafe fn read_v3_run_at(
     m: &SiftScopeMetaC,
@@ -428,7 +393,6 @@ pub(super) unsafe fn read_v3_run_at(
         Ok(rn)
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     gidx: u32,
@@ -436,12 +400,9 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *p_ptr;
-        let m = &*p.lazy_old;
-        let mut sp = CScopePartitionV3::default();
-        let mut fnd = false;
+        let (m, mut sp, mut fnd) = (&*p.lazy_old, CScopePartitionV3::default(), false);
         for pi in 0..m.root_v3.npartitions {
             if fnd {
                 break;
@@ -497,8 +458,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             return sift_pg_invariant_fail(c"lazy v3 scope partition already loaded".as_ptr(), err);
         }
         *p.lazy_loaded.add(mri as usize) = true;
-        let mut pts = ptr::null_mut();
-        let mut np = 0i32;
+        let (mut pts, mut np) = (ptr::null_mut(), 0i32);
         let entry = p
             .mr_entries
             .cast::<crate::shared::CSiftPartitionEntry>()
@@ -536,8 +496,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                     continue;
                 }
                 let idx = p.n;
-                let mut pos = idx as usize;
-                let mut sl_ptr = ptr::null_mut();
+                let (mut pos, mut sl_ptr) = (idx as usize, ptr::null_mut());
                 crate::try_status!(sift_pg_scan_parts_add(
                     p_ptr,
                     pts.add(pj as usize),
@@ -556,7 +515,6 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 *p.slot_order.add(pos) = idx;
             }
         }
-
         if !pdm.gen_arr.is_null() {
             sift_host_free(pdm.gen_arr);
         }
@@ -564,7 +522,6 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             sift_host_free(pdm.val_arr);
         }
         sift_pg_base::guard::free_opt(pts);
-
         if rs != SiftStatus::Ok {
             return rs;
         }

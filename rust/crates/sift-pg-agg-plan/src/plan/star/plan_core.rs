@@ -1,42 +1,26 @@
-//! Full Rust implementation of `agg_plan_star_plan.c` (938 LOC), backed by
-//! safe `sift_cost::star_plan` and flat PG AST/Planner leaf primitives (`op 40`).
-
-use core::ffi::{c_int, c_void};
-
-use sift_cost::star::dim_cost::STAR_MAX_KEYS;
-use sift_cost::star::plan::star_add_costs;
-use sift_cost::star::plan::star_add_key_slot;
-use sift_cost::star::plan::star_allow_row_tests;
-use sift_cost::star::plan::star_classify_clause_key;
-use sift_cost::star::plan::star_dim_fits;
-use sift_cost::star::plan::star_dim_of;
-use sift_cost::star::plan::star_empty_none_mask_bits;
-use sift_cost::star::plan::star_join_step;
-use sift_cost::star::plan::star_joined_col_plan;
-use sift_cost::star::plan::star_path_dominates;
-use sift_cost::star::plan::star_resolve_column;
-use sift_cost::star::plan::star_sort_facts;
-use sift_host::SiftError;
-
 use crate::hooks::pg_op;
-use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms};
-use crate::plan::star::run::star_budget_for;
-use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
-use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
-use crate::plan::star::plan::{HoistCtx, dim_nulling_step, hoist_dim_expr, hoist_step};
-
 use crate::plan::consts::SIFT_AGG_JOINED_DIM;
 use crate::plan::consts::{JOIN_LEFT, JOIN_SEMI};
 use crate::plan::consts::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM};
+use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms};
+use crate::plan::star::plan::{HoistCtx, dim_nulling_step, hoist_dim_expr, hoist_step};
+use crate::plan::star::run::star_budget_for;
+use core::ffi::{c_int, c_void};
+use sift_cost::star::dim_cost::STAR_MAX_KEYS;
+use sift_cost::star::plan::{
+    star_add_costs, star_add_key_slot, star_allow_row_tests, star_classify_clause_key,
+    star_dim_fits, star_dim_of, star_empty_none_mask_bits, star_join_step, star_joined_col_plan,
+    star_path_dominates, star_resolve_column, star_sort_facts,
+};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
+use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 const SAGG_EMPTY_UNKNOWN: u32 = 4;
 #[allow(unused_imports)]
 use crate::abi::consts::BMS_MULTIPLE;
 #[allow(unused_imports)]
 use crate::abi::consts::JOIN_FULL;
-
 use sift_pg_base::abi::sift_types::CSiftAggKey;
-
 #[derive(Copy, Clone, Default)]
 struct StarDim {
     rel: u64,
@@ -55,7 +39,6 @@ struct StarDim {
     kopno: [u32; STAR_MAX_KEYS],
     kcoll: [u32; STAR_MAX_KEYS],
 }
-
 struct StarGoal {
     extra: u64,
     group_exprs: u64,
@@ -63,7 +46,6 @@ struct StarGoal {
     charge: u64,
     cut: u64,
 }
-
 struct StarStmt<'a> {
     dims: &'a mut [StarDim],
     nd: usize,
@@ -75,14 +57,12 @@ struct StarStmt<'a> {
     dim_empty_none: u32,
     cut_equi_only: bool,
 }
-
 struct ClauseKeyCtx<'a> {
     fact: u32,
     dim_rtis: &'a [u32],
     left_mask: u32,
     dims: &'a mut [StarDim],
 }
-
 fn add_key(d: &mut StarDim, f: u64, v: u64, opno: u32, coll: u32) -> Result<bool, SiftError> {
     let fvp = pg_op(10, f, 0, 0)?;
     let vvp = pg_op(10, v, 0, 0)?;
@@ -110,7 +90,6 @@ fn add_key(d: &mut StarDim, f: u64, v: u64, opno: u32, coll: u32) -> Result<bool
     }
     Ok(true)
 }
-
 fn equivalence_keys(
     root: u64,
     base: u64,
@@ -169,10 +148,8 @@ fn equivalence_keys(
     }
     Ok(true)
 }
-
 fn seed_dims(p: u64, dims: &[StarDim]) -> Result<bool, SiftError> {
     let x_u64 = s1_ast_6(40, [p, dims.len() as u64, 0, 0, 0, 0], 5, 0)?[0];
-    // SAFETY: `x_u64` is a valid `CSiftAggExt*`.
     let x = unsafe { &mut *(x_u64 as usize as *mut CSiftAggExt) };
     x.ndims = dims.len() as c_int;
     for (d, dim) in dims.iter().enumerate() {
@@ -218,7 +195,6 @@ fn seed_dims(p: u64, dims: &[StarDim]) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 fn star_compile(p: u64, s: &StarStmt<'_>) -> Result<bool, SiftError> {
     let flags = s1_ast_q(40, p, 0, 0, 0, 9)?[0];
     let is_table = (flags & 1) != 0;
@@ -249,7 +225,6 @@ fn star_compile(p: u64, s: &StarStmt<'_>) -> Result<bool, SiftError> {
         != 0;
     Ok(ok)
 }
-
 fn star_add(p: u64, s: &StarStmt<'_>) -> Result<(), SiftError> {
     let mut found = [false; SIFT_STAR_MAX_DIMS];
     let mut dense = [false; SIFT_STAR_MAX_DIMS];
@@ -331,7 +306,6 @@ fn star_add(p: u64, s: &StarStmt<'_>) -> Result<(), SiftError> {
     let _ = crate::plan::s1::host::s1_ast(40, &mut io24)?;
     Ok(())
 }
-
 fn dims_dominated(
     root: u64,
     fact: u64,
@@ -368,7 +342,6 @@ fn dims_dominated(
     }
     Ok(false)
 }
-
 fn try_fact(
     root: u64,
     input_rel: u64,
@@ -385,8 +358,7 @@ fn try_fact(
     let mut dims = [StarDim::default(); SIFT_STAR_MAX_DIMS];
     let mut dim_rtis = [0u32; SIFT_STAR_MAX_DIMS];
     let fact_rti = s1_ast_q(40, fact, 0, 0, 0, 8)?[1] as u32;
-    let mut r = -1i64;
-    let mut idx = 0usize;
+    let (mut r, mut idx) = (-1i64, 0usize);
     loop {
         r = s1_bms(3, base, 0, r)? as i64;
         if r < 0 {
@@ -513,8 +485,7 @@ fn try_fact(
     let cut_equi_only = er[1] != 0;
     let none_rels = er[2];
     let mut none_bits = [0u64; 4];
-    let mut overflow = false;
-    let mut rti = -1i64;
+    let (mut overflow, mut rti) = (false, -1i64);
     loop {
         rti = s1_bms(3, none_rels, 0, rti)? as i64;
         if rti < 0 {
@@ -636,7 +607,6 @@ fn try_fact(
     )?;
     Ok(())
 }
-
 fn try_facts(root: u64, input_rel: u64, output_rel: u64, goal: &StarGoal) -> Result<(), SiftError> {
     let info = s1_ast_q(40, root, input_rel, 0, 0, 41)?;
     let base = info[0];
@@ -679,14 +649,12 @@ fn try_facts(root: u64, input_rel: u64, output_rel: u64, goal: &StarGoal) -> Res
     }
     Ok(())
 }
-
 fn dim_project_pexprs(p: u64, d: c_int, dim_rel: u64, child: u64) -> Result<u64, SiftError> {
     let pi = s1_ast_6(40, [p, 0, 0, 0, 0, 0], 10, 0)?;
     let x_ptr = pi[1] as usize as *mut CSiftAggExt;
     if x_ptr.is_null() || d < 0 {
         return Ok(child);
     }
-    // SAFETY: `x_ptr` is valid `CSiftAggExt`.
     let x = unsafe { &mut *x_ptr };
     if d >= x.ndims {
         return Ok(child);
@@ -711,12 +679,9 @@ fn dim_project_pexprs(p: u64, d: c_int, dim_rel: u64, child: u64) -> Result<u64,
     }
     Ok(s1_ast_6(40, [pi[0], dim_rel, target, child, 0, 0], 43, 2)?[0])
 }
-
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match entry {
-            // 170: sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut)
             170 => {
                 let (root, input_rel, output_rel, extra, group_exprs, charge) =
                     (r.a[0], r.a[1], r.a[2], r.a[3], r.a[4], r.a[5]);
@@ -741,7 +706,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 };
                 try_facts(root, input_rel, output_rel, &goal)?;
             }
-            // 171: sift_agg_star_rows_paths(root, input_rel, output_rel, k, cut)
             171 => {
                 let goal = StarGoal {
                     extra: 0,
@@ -752,9 +716,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 };
                 try_facts(r.a[0], r.a[1], r.a[2], &goal)?;
             }
-            // 172: sift_agg_dim_project_pexprs(p, d, dim_rel, child)
             172 => r.out[0] = dim_project_pexprs(r.a[0], r.i[0] as c_int, r.a[1], r.a[2])?,
-            // 173: sift_agg_star_joined_col(p, e, key, out)
             173 => {
                 let (p, e, out_ptr) = (r.a[0], r.a[1], r.a[2] as usize as *mut CSiftAggCol);
                 let out = &mut *out_ptr;
@@ -809,11 +771,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 out.collid = pg_op(6, e, 0, 2)? as u32;
                 r.out[0] = 1;
             }
-            // 174: sift_agg_compile_snap(p, snap_out), 175: sift_agg_compile_restore(p, snap), 176: group_key_resno(root, idx)
             174 => crate::plan::star::plan::star_compile_snap(r.a[0], r.a[1])?,
             175 => crate::plan::star::plan::star_compile_restore(r.a[0], r.a[1])?,
             176 => r.out[0] = s1_ast_6(40, [r.a[0], 0, 0, 0, 0, 0], 47, r.i[0])?[0],
-            // 177: sift_agg_star_column(p, e, out)
             177 => {
                 let (p, e, out_ptr) = (r.a[0], r.a[1], r.a[2] as usize as *mut CSiftAggCol);
                 let v = s1_bms(15, e, 0, 0)?;
@@ -906,10 +866,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 out.slot = val;
                 r.out[0] = 1;
             }
-            // 178: internal callbacks from C leaf (`clause_key`, `star_compile_fn`, `star_add_fn`, `hoist_param_ok`)
             178 => match r.i[0] {
                 1 => {
-                    // `clause_key(ri, &cctx)`
                     let cctx = &mut *(r.a[1] as usize as *mut ClauseKeyCtx<'_>);
                     let ci = s1_ast_q(40, r.a[0], 0, 0, 0, 48)?;
                     let fl = ci[0] as u32;
@@ -951,12 +909,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     );
                 }
                 2 => {
-                    // `star_compile_fn(p, &stmt)`
                     let s = &*(r.a[1] as usize as *const StarStmt<'_>);
                     r.out[0] = u64::from(star_compile(r.a[0], s)?);
                 }
                 3 => {
-                    // `star_add_fn(p, &stmt)`
                     let s = &*(r.a[1] as usize as *const StarStmt<'_>);
                     star_add(r.a[0], s)?;
                 }

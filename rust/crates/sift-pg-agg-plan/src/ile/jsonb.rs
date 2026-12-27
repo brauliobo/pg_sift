@@ -1,60 +1,34 @@
-//! Rust implementation of `agg_exec_jsonb.c` (`jsonb_check`, `jsonb_exact`,
-//! `jsonb_exact_safe`, and `IleExactBridge` replacing `sift_jsonb_exact_pg_cb`).
-
 use super::native;
+use super::safety::planned_expr_may_raise_after_impl;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::abi::consts::{
+    RTE_RELATION, SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT,
+    SIFT_AGG_JPRES_VATT,
+};
+use crate::guard::cstr_or_empty;
+use crate::hooks::{pg_children_iter, pg_op};
 use crate::ile::leaf;
+use crate::ile::pg::{
+    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append,
+    list_append_int, list_len, list_nth, node_tag, nodes_equal, ptr_u64, tree_mutate, u64_ptr,
+};
+use crate::ile_pg_entry;
+use crate::plan::bridge::ast::PgAstBridge;
 use crate::plan::host::client::bitmap;
 use crate::plan::host::pg::bms_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::abi::consts::SIFT_AGG_JVIRT_SPAN;
-use sift_pg_base::abi::consts::SIFT_AGG_JVIRT_VATT;
-
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
-use sift_agg_vexpr::jsonb_check::StripCheckedCtx;
-use sift_agg_vexpr::jsonb_check::expr_typeof_checked;
-use sift_agg_vexpr::jsonb_check::is_numeric_cast_type;
-use sift_agg_vexpr::jsonb_check::query_has_jsonb_srf;
-use sift_agg_vexpr::jsonb_check::resolve_var_level_rte;
-use sift_agg_vexpr::jsonb_check::rte_numeric_path_checked;
-use sift_agg_vexpr::jsonb_check::rte_typeof_path_checked;
-use sift_agg_vexpr::jsonb_check::strip_checked_srfs_query;
+use sift_agg_vexpr::jsonb_check::{
+    StripCheckedCtx, expr_typeof_checked, is_numeric_cast_type, query_has_jsonb_srf,
+    resolve_var_level_rte, rte_numeric_path_checked, rte_typeof_path_checked,
+    strip_checked_srfs_query,
+};
 use sift_host::SiftError;
-
-use crate::guard::cstr_or_empty;
-use crate::hooks::{pg_children_iter, pg_op};
-use crate::ile_pg_entry;
-use crate::plan::bridge::ast::PgAstBridge;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
-use super::safety::planned_expr_may_raise_after_impl;
-use crate::abi::consts::RTE_RELATION;
-use crate::ile::pg::MutAction;
-use crate::ile::pg::TAG_COERCE_VIA_IO;
-use crate::ile::pg::TAG_FUNCEXPR;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::cstr_ref;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_append_int;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::nodes_equal;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::tree_mutate;
-use crate::ile::pg::u64_ptr;
-
-use crate::abi::consts::SIFT_AGG_JB_VATT;
-use crate::abi::consts::SIFT_AGG_JF8_VATT;
-use crate::abi::consts::SIFT_AGG_JINT_VATT;
-use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
-use crate::abi::consts::SIFT_AGG_JPRES_VATT;
-
-/// Internal walker state for exact JSONB path qualification (formerly `ExactQueryCx`).
+use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::abi::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CExactQueryCx {
@@ -66,7 +40,6 @@ pub struct CExactQueryCx {
     pub allow_float_arith: bool,
     pub bad: bool,
 }
-
 const JPI_NULL: u64 = 0;
 const JPI_STRING: u64 = 1;
 const JPI_NUMERIC: u64 = 2;
@@ -92,7 +65,6 @@ const JPI_EXISTS: u64 = 30;
 const JPI_TYPE: u64 = 31;
 const JPI_STARTS_WITH: u64 = 41;
 const JSONPATH_OID: u32 = 4072;
-
 fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
     let mut a = [0u64; 8];
     let mut b = [0u64; 8];
@@ -131,7 +103,6 @@ fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
         core::ptr::null_mut(),
     )? && jpi_raises(&mut a)?)
 }
-
 pub fn jsp_raises_const(path_const: *const c_void) -> Result<bool, SiftError> {
     let mut v = [0u64; 8];
     if !native::jsonpath_bool(
@@ -144,7 +115,6 @@ pub fn jsp_raises_const(path_const: *const c_void) -> Result<bool, SiftError> {
     }
     jpi_raises(&mut v)
 }
-
 fn jpi_str_eq(v: &[u64; 8], want: &[u8]) -> Result<bool, SiftError> {
     let w = native::jsonpath_raw(
         4,
@@ -156,11 +126,9 @@ fn jpi_str_eq(v: &[u64; 8], want: &[u8]) -> Result<bool, SiftError> {
     if len != want.len() || w[2] == 0 {
         return Ok(false);
     }
-    // SAFETY: `jspGetString` returned `len` readable bytes inside `JsonPath`.
     let bytes = unsafe { core::slice::from_raw_parts(u64_ptr::<u8>(w[2]), len) };
     Ok(bytes == want)
 }
-
 fn jpi_is_current_type(v: &[u64; 8]) -> Result<bool, SiftError> {
     let w = native::jsonpath_raw(
         4,
@@ -188,7 +156,6 @@ fn jpi_is_current_type(v: &[u64; 8]) -> Result<bool, SiftError> {
     )?;
     Ok(nw[0] == JPI_TYPE && nw[1] == 0)
 }
-
 fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError> {
     if native::jsonpath_raw(
         4,
@@ -227,7 +194,6 @@ fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError>
         Ok(false)
     }
 }
-
 pub fn jp_const_numeric_impl(
     n: *const c_void,
     path: *const sift_abi::PgList,
@@ -350,7 +316,6 @@ pub fn jp_const_numeric_impl(
             || (jpi_type_cmp(&a, op, b"null")? && jpi_type_cmp(&b, op, b"number")?),
     )
 }
-
 fn numeric_cast_path(
     p: *mut c_void,
     n: *mut c_void,
@@ -365,7 +330,6 @@ fn numeric_cast_path(
     }
     native::json_bool(2, ptr_u64(p), ptr_u64(n), ptr_u64(col), 0, 0, 0)
 }
-
 fn walk_fact_numeric_paths(
     p: *mut c_void,
     n: *mut c_void,
@@ -375,7 +339,6 @@ fn walk_fact_numeric_paths(
     if n.is_null() {
         return Ok(());
     }
-    // SAFETY: zeroed `CSiftAggCol`.
     let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
     if numeric_cast_path(p, n, &mut col)? {
         *leaves = native::change_ptr(ptr_u64(*leaves), 2, (col.jleaf - 1) as i64 as u64, 0)?.cast();
@@ -386,7 +349,6 @@ fn walk_fact_numeric_paths(
     }
     Ok(())
 }
-
 pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
         let pw = native::json_raw(0, ptr_u64(p), 0, 0, 0, 0, 0)?;
@@ -402,8 +364,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
         let is_table = (pw[6] & 1) != 0;
         let rw = native::rel_info_raw(rel as *mut _)?;
         let br = u64_ptr::<c_void>(rw[6]);
-        let mut leaves_bms = ptr::null_mut();
-        let mut min_cast_cost = 1e100f64;
+        let (mut leaves_bms, mut min_cast_cost) = (ptr::null_mut(), 1e100f64);
         for i in 0..list_len(br)? {
             let riw = native::restriction_raw((ptr_u64(list_nth(br, i)?)) as *mut _)?;
             if (riw[6] & 1) != 0 {
@@ -479,7 +440,6 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
         Ok(out_l)
     })
 }
-
 fn guarded_numeric_path(spec: &CSiftAggSpec, c: &CSiftAggCol) -> Result<bool, SiftError> {
     if !is_numeric_cast_type(c.typid) || c.jleaf <= 0 || c.jtype {
         return Ok(false);
@@ -490,9 +450,7 @@ fn guarded_numeric_path(spec: &CSiftAggSpec, c: &CSiftAggCol) -> Result<bool, Si
         i64::from(c.jleaf - 1) as u64,
     )
 }
-
 pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if p.is_null() || c.is_null() {
             return Ok(false);
@@ -512,8 +470,7 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
         }
         let is_table = (pw[6] & 1) != 0;
         let ix = u64_ptr::<c_void>(pw[4]);
-        let mut heap_att: i16 = 0;
-        let mut leaf: i32 = -1;
+        let (mut heap_att, mut leaf) = (0i16, -1i32);
         let mut path: *mut sift_abi::PgList = ptr::null_mut();
         let ncols = native::json_raw(8, schema, 0, 0, 0, 0, 0)?[0] as i32;
         if col.jmember > 0 {
@@ -575,17 +532,14 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
         Ok(exact)
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_check_safe(p: *const c_void, c: *const CSiftAggCol) -> bool {
     ile_pg_entry!(false, { json_check_safe_impl(p, c) })
 }
-
 fn json_check_vatt_safe_impl(p: *const c_void, attno: i32) -> Result<bool, SiftError> {
     if p.is_null() {
         return Ok(false);
     }
-    // SAFETY: zeroed `CSiftAggCol`.
     let mut c: CSiftAggCol = unsafe { core::mem::zeroed() };
     let p1 = native::json_raw(1, ptr_u64(p), 0, 0, 0, 0, 0)?;
     if attno >= SIFT_AGG_JMEMBER_VATT {
@@ -612,12 +566,10 @@ fn json_check_vatt_safe_impl(p: *const c_void, attno: i32) -> Result<bool, SiftE
     }
     json_check_safe_impl(p, &c)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_check_vatt_safe(p: *const c_void, attno: c_int) -> bool {
     ile_pg_entry!(false, { json_check_vatt_safe_impl(p, attno) })
 }
-
 pub fn quiet_param_impl(n: *const c_void) -> Result<*mut c_void, SiftError> {
     native::parameter_ptr(
         0,
@@ -627,73 +579,72 @@ pub fn quiet_param_impl(n: *const c_void) -> Result<*mut c_void, SiftError> {
         pg_op(6, ptr_u64(n), 0, 2)?,
     )
 }
-
 pub unsafe extern "C" fn sift_agg_quiet_param(n: *const c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { quiet_param_impl(n) })
 }
-
 #[inline]
 const fn vatt_raises(attno: i32) -> bool {
     (attno >= SIFT_AGG_JF8_VATT && attno < SIFT_AGG_JPRES_VATT) || attno >= SIFT_AGG_JINT_VATT
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
     p: *mut c_void,
     node: *mut c_void,
 ) -> *mut c_void {
-    ile_pg_entry!(node, {
-        if p.is_null() || node.is_null() {
-            return Ok(node);
-        }
-        let spec_p = u64_ptr::<CSiftAggSpec>(native::json_raw(1, ptr_u64(p), 0, 0, 0, 0, 0)?[0]);
-        tree_mutate(node, false, 0, |n| {
-            match node_tag(n)? {
-                TAG_VAR => {
-                    let vatt = i32::from(((pg_op(10, ptr_u64(n), 0, 0)? >> 16) & 0xffff) as i16);
-                    if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt))
-                        && json_check_vatt_safe_impl(p, vatt)?
-                    {
-                        return Ok(MutAction::Replace(quiet_param_impl(n)?));
-                    }
-                }
-                TAG_FUNCEXPR | TAG_COERCE_VIA_IO => {
-                    // SAFETY: `spec_p` is valid for `p`.
-                    let spec = unsafe { &*spec_p };
-                    let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
-                    if !spec.exact_numeric_paths.is_null()
-                        && numeric_cast_path(p, n, &mut col)?
-                        && guarded_numeric_path(spec, &col)?
-                    {
-                        return Ok(MutAction::Replace(quiet_param_impl(n)?));
-                    }
-                    let jv = native::json_ptr(7, ptr_u64(p), ptr_u64(n), 0, 0, 0, 0)?;
-                    if node_tag(jv)? == TAG_VAR {
+    unsafe {
+        ile_pg_entry!(node, {
+            if p.is_null() || node.is_null() {
+                return Ok(node);
+            }
+            let spec_p =
+                u64_ptr::<CSiftAggSpec>(native::json_raw(1, ptr_u64(p), 0, 0, 0, 0, 0)?[0]);
+            tree_mutate(node, false, 0, |n| {
+                match node_tag(n)? {
+                    TAG_VAR => {
                         let vatt =
-                            i32::from(((pg_op(10, ptr_u64(jv), 0, 0)? >> 16) & 0xffff) as i16);
-                        if json_check_vatt_safe_impl(p, vatt)? {
+                            i32::from(((pg_op(10, ptr_u64(n), 0, 0)? >> 16) & 0xffff) as i16);
+                        if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt))
+                            && json_check_vatt_safe_impl(p, vatt)?
+                        {
                             return Ok(MutAction::Replace(quiet_param_impl(n)?));
                         }
                     }
+                    TAG_FUNCEXPR | TAG_COERCE_VIA_IO => {
+                        let spec = &*spec_p;
+                        let mut col: CSiftAggCol = core::mem::zeroed();
+                        if !spec.exact_numeric_paths.is_null()
+                            && numeric_cast_path(p, n, &mut col)?
+                            && guarded_numeric_path(spec, &col)?
+                        {
+                            return Ok(MutAction::Replace(quiet_param_impl(n)?));
+                        }
+                        let jv = native::json_ptr(7, ptr_u64(p), ptr_u64(n), 0, 0, 0, 0)?;
+                        if node_tag(jv)? == TAG_VAR {
+                            let vatt =
+                                i32::from(((pg_op(10, ptr_u64(jv), 0, 0)? >> 16) & 0xffff) as i16);
+                            if json_check_vatt_safe_impl(p, vatt)? {
+                                return Ok(MutAction::Replace(quiet_param_impl(n)?));
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            }
-            Ok(MutAction::Recurse)
+                Ok(MutAction::Recurse)
+            })
         })
-    })
+    }
 }
-
 pub unsafe fn sift_agg_var_level_rte(v: *const c_void, stack: *mut *mut c_void) -> *const c_void {
-    ile_pg_entry!(ptr::null(), {
-        let mut h = PgAstBridge;
-        // SAFETY: `stack` is writable.
-        let mut stk = unsafe { ptr_u64(*stack) };
-        let rte = resolve_var_level_rte(&mut h, ptr_u64(v), &mut stk)?;
-        unsafe { *stack = u64_ptr(stk) };
-        Ok(u64_ptr::<c_void>(rte).cast_const())
-    })
+    unsafe {
+        ile_pg_entry!(ptr::null(), {
+            let mut h = PgAstBridge;
+            let mut stk = ptr_u64(*stack);
+            let rte = resolve_var_level_rte(&mut h, ptr_u64(v), &mut stk)?;
+            *stack = u64_ptr(stk);
+            Ok(u64_ptr::<c_void>(rte).cast_const())
+        })
+    }
 }
-
 pub unsafe fn sift_agg_jsonb_rte_path_checked(
     rte: *const c_void,
     attno: i16,
@@ -705,13 +656,11 @@ pub unsafe fn sift_agg_jsonb_rte_path_checked(
             return Ok(false);
         }
         let mut h = PgAstBridge;
-        // SAFETY: `want_type` is valid C string.
         rte_typeof_path_checked(&mut h, ptr_u64(rte), attno, ptr_u64(path), unsafe {
             cstr_or_empty(want_type)
         })
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
     root: *mut sift_abi::HostPlannerInfo,
@@ -726,7 +675,6 @@ pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
         }
         let fact_relid = native::rel_info_raw(fact as *mut _)?[0] as u32;
         let mut h = PgAstBridge;
-        // SAFETY: `want_type` is valid C string.
         expr_typeof_checked(
             &mut h,
             ptr_u64(root),
@@ -737,14 +685,12 @@ pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
         )
     })
 }
-
 pub unsafe extern "C" fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     ile_pg_entry!(false, {
         let mut h = PgAstBridge;
         query_has_jsonb_srf(&mut h, ptr_u64(q))
     })
 }
-
 pub unsafe fn sift_agg_strip_checked_jsonb_srfs(
     q: *mut c_void,
     stack: *const c_void,
@@ -762,7 +708,6 @@ pub unsafe fn sift_agg_strip_checked_jsonb_srfs(
         )
     })
 }
-
 pub(crate) fn strip_srfs(
     q: u64,
     stack: u64,

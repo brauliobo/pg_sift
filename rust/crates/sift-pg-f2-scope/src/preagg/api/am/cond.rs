@@ -1,11 +1,4 @@
-//! Split submodule of `am_bridge`.
-
 use crate::preagg::api::am::*;
-
-/// Builds conditional state streams from a serialized PAG section (`sift_preagg_cond_build_from_sec`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
     spec: *const c_void,
@@ -19,7 +12,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
     by_granule: bool,
     len_out: &mut u64,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         *len_out = 0;
         if spec.is_null() || pag_sec.is_null() || pag_len < size_of::<SiftPreaggSecHdr>() as u64 {
@@ -150,11 +142,6 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         out_buf
     }
 }
-
-/// Appends F2.4 family meta & conditional stream sections (`sift_preagg_f24_append_sections`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_f24_append_sections(
     index: *mut sift_abi::HostRel,
@@ -172,7 +159,6 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
     nsections: &mut c_int,
     max_sections: c_int,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if pag_sec.data.is_null()
             || pag_sec.tag != sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16
@@ -254,17 +240,11 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
         }
     }
 }
-
-/// Opens `(sift_f2_wire::tags::SiftSectionTag::SecPreaggCondStreams as u16)` from `part` (`sift_preagg_cond_open`).
-///
-/// # Safety
-/// `rel` and `part` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cond_open(
     rel: *mut sift_abi::HostRel,
     part: *const c_void,
 ) -> *mut SiftPreaggCondPart {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut len = 0u64;
         let raw = read_optional_sec(

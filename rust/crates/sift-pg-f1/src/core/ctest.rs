@@ -1,13 +1,7 @@
-//! C-ABI FFI exports for Format 1 chunk tests (`src/col/f1/portable.h`, `src/col/api/predicate.h`),
-//! replacing `src/col/f1/ctest.c`.
-
-use core::ffi::{c_char, c_int};
-use core::mem::size_of;
-use core::{ptr, slice};
-use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
-
-use sift_codec::f8_key;
-
+pub(crate) use crate::consts::{
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE,
+    COL_TEST_RANGE,
+};
 use crate::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC, bit_test, str_prefix, swar_popcount64,
 };
@@ -15,41 +9,34 @@ use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC, sift_cdict_find};
 use crate::table::col::dict_order::sift_cdict_match;
 use crate::table::host_helpers::host_alloc;
-
+use core::ffi::{c_char, c_int};
+use core::mem::size_of;
+use core::{ptr, slice};
 pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
     SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
     SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
     SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
 };
-
-pub(crate) use crate::consts::{
-    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE,
-    COL_TEST_RANGE,
-};
+use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
+use sift_codec::f8_key;
 pub(crate) const COL_TEST_NOT_NULL: u32 = sift_col_api::ColTestKind::NotNull as u32;
 pub(crate) use crate::consts::{COL_TEST_NOT_SET, COL_TEST_SET};
 pub(crate) const COL_TEST_STRS: u32 = sift_col_api::ColTestKind::Strs as u32;
-
 const SIFT_CSTRSET_MIN: usize = 8;
-
 pub use sift_pg_col::host::types::{SiftCStrSetC, SiftCTestC, SiftColPredC};
-
 #[inline]
 pub(crate) const fn col_nwords(n: u32) -> usize {
     (n as usize).div_ceil(512) * 8
 }
-
 #[inline]
 fn set_has(t: &SiftCTestC, k: i64) -> bool {
     if t.set.is_null() || t.nset == 0 {
         return false;
     }
-    // SAFETY: `t.set` holds `t.nset` sorted `i64` entries.
     let s = unsafe { slice::from_raw_parts(t.set, t.nset as usize) };
     s.binary_search(&k).is_ok()
 }
-
 fn ctest_range(t: &mut SiftCTestC, lo: i64, hi: i64) {
     t.kind = if lo > hi {
         COL_TEST_NONE
@@ -59,14 +46,12 @@ fn ctest_range(t: &mut SiftCTestC, lo: i64, hi: i64) {
     t.lo = lo;
     t.hi = hi;
 }
-
 fn ctest_chain(t: &mut SiftCTestC) {
     t.chain = false;
     let n = t.nset as usize;
     if n < 9 || t.set.is_null() {
         return;
     }
-    // SAFETY: `t.set` holds `n` sorted `i64` entries.
     let s = unsafe { slice::from_raw_parts(t.set, n) };
     if (s[n - 1] < 0) != (s[0] < 0) {
         return;
@@ -74,8 +59,7 @@ fn ctest_chain(t: &mut SiftCTestC) {
     let xor_mask = if s[0] < 0 { 1u64 << 63 } else { 0u64 };
     let mut bits = 0u64;
     let mut bmin = u64::MAX;
-    let mut bmax = 0u64;
-    let mut c = 0u64;
+    let (mut bmax, mut c) = (0u64, 0u64);
     for &val in s {
         let x = (val as u64) ^ xor_mask;
         let b = x & 0u64.wrapping_sub(x);
@@ -105,9 +89,7 @@ fn ctest_chain(t: &mut SiftCTestC) {
     t.chain_bmin = bmin;
     t.chain_bmax = bmax;
 }
-
 fn ctest_keys(t: &mut SiftCTestC, keys_ptr: *mut i64, n: usize, negate: bool) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let m = if n == 0 || keys_ptr.is_null() {
             0
@@ -163,17 +145,14 @@ fn ctest_keys(t: &mut SiftCTestC, keys_ptr: *mut i64, n: usize, negate: bool) {
         }
     }
 }
-
 #[inline]
 fn val_as_i64(v: &SiftColValueC) -> i64 {
     v.v as i64
 }
-
 #[inline]
 fn val_as_f64(v: &SiftColValueC) -> f64 {
     f64::from_bits(v.v as u64)
 }
-
 #[inline]
 fn const_span(def: &SiftColDef, v: &SiftColValueC) -> (i64, i64) {
     if def.store == SIFT_COLS_INT {
@@ -189,10 +168,8 @@ fn const_span(def: &SiftColDef, v: &SiftColValueC) -> (i64, i64) {
         }
     }
 }
-
 fn ctest_lut_finish(t: &mut SiftCTestC, lut: *mut u64, ncodes: u32) {
     let nw = col_nwords(ncodes);
-    // SAFETY: `lut` has `nw` readable words.
     let s = unsafe { slice::from_raw_parts(lut, nw) };
     let mut count = 0u32;
     t.kind = COL_TEST_LUT;
@@ -217,9 +194,7 @@ fn ctest_lut_finish(t: &mut SiftCTestC, lut: *mut u64, ncodes: u32) {
         t.kind = COL_TEST_NON_NULL;
     }
 }
-
 fn cstrset_make(vals: *const SiftColValueC, n: c_int) -> *mut SiftCStrSetC {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n_u = n.max(0) as usize;
         let s =
@@ -251,16 +226,12 @@ fn cstrset_make(vals: *const SiftColValueC, n: c_int) -> *mut SiftCStrSetC {
                 sa.cmp(sb)
             });
         }
-
         (*s).n = n;
         (*s).v = v;
-
         s
     }
 }
-
 pub(crate) fn cstrset_has(s: *const SiftCStrSetC, needle: &[u8]) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if s.is_null() {
             return false;
@@ -287,14 +258,8 @@ pub(crate) fn cstrset_has(s: *const SiftCStrSetC, needle: &[u8]) -> bool {
         }
     }
 }
-
-/// Builds a chunk test for a VAR / inline STR predicate (`sift_ctest_make_strs`).
-///
-/// # Safety
-/// `p` and `t` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut SiftCTestC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() || t.is_null() {
             return;
@@ -324,11 +289,6 @@ pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut Si
         }
     }
 }
-
-/// Builds a Format 1 chunk test against a leaf and optional dictionary (`sift_ctest_make`).
-///
-/// # Safety
-/// `def`, `p`, `t` must be valid; `dict` must be valid for `SIFT_COLS_STR`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ctest_make(
     def: *const SiftColDef,
@@ -336,7 +296,6 @@ pub unsafe extern "C" fn sift_ctest_make(
     p: *const SiftColPredC,
     t: *mut SiftCTestC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if def.is_null() || p.is_null() || t.is_null() {
             return;
@@ -424,7 +383,6 @@ pub unsafe extern "C" fn sift_ctest_make(
             }
             return;
         }
-
         let (lo, hi) = if pr.nvals > 0 && !pr.vals.is_null() {
             const_span(dr, &*pr.vals)
         } else {
@@ -474,9 +432,7 @@ pub unsafe extern "C" fn sift_ctest_make(
         }
     }
 }
-
 fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let k = if p.nvals > 0 && !p.vals.is_null() {
             let c = &*p.vals;
@@ -512,14 +468,8 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
         }
     }
 }
-
-/// Conservative zone-map check for a compiled `SiftCTest` (`sift_ctest_zone`).
-///
-/// # Safety
-/// `t` and `z` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ctest_zone(t: *const SiftCTestC, z: *const SiftCZoneC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if t.is_null() || z.is_null() {
             return true;
@@ -571,7 +521,6 @@ pub unsafe extern "C" fn sift_ctest_zone(t: *const SiftCTestC, z: *const SiftCZo
         }
     }
 }
-
 pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
     match t.kind {
         COL_TEST_NONE => false,
@@ -582,22 +531,15 @@ pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
             if k < 0 || (k as u64) >= u64::from(t.lutbits) {
                 return false;
             }
-            // SAFETY: `t.lut` covers `t.lutbits` bits and `k` is in range.
             unsafe { bit_test(t.lut, k as u32) }
         }
         COL_TEST_SET => set_has(t, k),
         _ => !set_has(t, k),
     }
 }
-
-/// Evaluates `t` on a single key (`sift_ctest_key`).
-///
-/// # Safety
-/// `t` must be a valid `SiftCTestC`.
 pub unsafe extern "C" fn sift_ctest_key(t: *const SiftCTestC, key: i64) -> bool {
     if t.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid `t`.
     key_matches(unsafe { &*t }, key)
 }

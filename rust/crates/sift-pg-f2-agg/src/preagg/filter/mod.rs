@@ -1,7 +1,3 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_filter.c` (`col/f2/agg/preagg_internal.h`):
-//! FILTER (WHERE ...) column vectors, clause zone proofs, residual fraction sampling,
-//! and cell/distinct delivery into `SiftAggGroup`.
-
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_bind_cond_stream, sift_f2e_pg_clause_npred, sift_f2e_pg_clause_pred_at,
     sift_f2e_pg_col_def_flags, sift_f2e_pg_fcols_alloc_init, sift_f2e_pg_filter_agg_info,
@@ -12,17 +8,13 @@ pub(crate) use crate::leaf::ops::{
 };
 pub(crate) mod stream;
 pub(crate) mod zone;
-
-pub use stream::*;
-pub use zone::*;
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
+use crate::consts::{ASRC_COND_STREAM, SAGG_SRC_DIM};
 use crate::preagg::core::sift_agg_preagg_row_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DATE_DAY};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT,
@@ -36,32 +28,19 @@ use sift_abi::col::{
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
 use sift_abi::pg::{BYTEAOID, NUMERICOID, UUIDOID};
 use sift_pg_agg_exec::CSiftVec;
-use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
-
-use crate::consts::SAGG_SRC_DIM;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
-
-use crate::consts::ASRC_COND_STREAM;
-
+use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
+pub use stream::*;
+pub use zone::*;
 const CELL_FILTER: u8 = 0;
 const SIFT_CELL_AGG_DIRECT: u8 = 1;
 const CELL_SKIP: u8 = 2;
-
-use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
-
 use crate::consts::SPO_EQ;
-use sift_pg_base::abi::consts::SPO_NE;
-
-use sift_pg_f2_storage::consts::SPO_LT;
-
-use sift_pg_base::abi::consts::SPO_GT;
-use sift_pg_f2_storage::consts::SPO_LE;
-
+use sift_pg_base::abi::consts::{SIFT_CLAUSE_MAX_PREDS, SPO_GT, SPO_NE};
+use sift_pg_base::abi::consts::{SPK_F64, SPK_INT};
 use sift_pg_base::abi::consts::{SPO_IN, SPO_IS_NULL, SPO_NOT_NULL};
 use sift_pg_f2_storage::consts::SPO_GE;
-
-use sift_pg_base::abi::consts::{SPK_F64, SPK_INT};
-
+use sift_pg_f2_storage::consts::{SPO_LE, SPO_LT};
 /// Opaque C struct `SiftPreaggFcols` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -75,8 +54,6 @@ pub struct SiftPreaggFcols {
     pub clauses: *mut c_void,
     pub clause_ok: *mut bool,
 }
-
-/// Extracted `SiftAggCol` for FILTER column checks.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFcolInfo {
     pub src: u32,
@@ -90,8 +67,6 @@ pub struct CFcolInfo {
     pub typid: u32,
     pub agg_class: u32,
 }
-
-/// Extracted `SiftPred` fields for zone checks.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFilterPredInfo {
     pub op: u32,
@@ -105,8 +80,6 @@ pub struct CFilterPredInfo {
     pub set_has_nan: bool,
     pub set_n: u32,
 }
-
-/// Extracted `SiftAggCall` + `PartBind` fields for `bind_cond_agg` / `bind_agg_filter`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFilterAggBindInfo {
     pub agg_kind: u32,
@@ -120,29 +93,23 @@ pub struct CFilterAggBindInfo {
     pub first: *const c_int,
     pub fcol_dim: *mut c_int,
 }
-
 #[inline]
 unsafe fn sift_agg_preagg_star_ok(spec: *const c_void) -> bool {
     unsafe { sift_pg_agg_exec::cube_approx::agg_preagg_star_ok_inner(spec.cast()) }
 }
-
 #[inline]
 pub(crate) fn sift_cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as i32 as u32) & 63)
 }
-
 #[inline]
 fn offer_leaf(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
     if o.phys.is_null() {
         leaf
     } else {
-        // SAFETY: `leaf` is a valid scan leaf index.
         i32::from(unsafe { *o.phys.add(leaf as usize) })
     }
 }
-
 use crate::preagg::cells::dict_code;
-
 #[inline]
 fn fcol_dim(spec: *const c_void, fc: &CFcolInfo, ndims: c_int) -> bool {
     let scalar_ok = fc.agg_class == SAGG_C_I32
@@ -150,12 +117,10 @@ fn fcol_dim(spec: *const c_void, fc: &CFcolInfo, ndims: c_int) -> bool {
         || fc.agg_class == SAGG_C_F64
         || fc.agg_class == SAGG_C_BOOL
         || fc.agg_class == SAGG_C_TEXT;
-
     if fc.derive != 0 {
         return false;
     }
     if fc.src == SAGG_SRC_DIM {
-        // SAFETY: `spec` is valid.
         return unsafe { sift_agg_preagg_star_ok(spec) }
             && fc.dim >= 0
             && fc.dim < ndims
@@ -171,34 +136,23 @@ fn fcol_dim(spec: *const c_void, fc: &CFcolInfo, ndims: c_int) -> bool {
     }
     fc.attno > 0 && (scalar_ok || fc.typid == UUIDOID || fc.typid == BYTEAOID)
 }
-
-/// Return true if every FILTER column of `spec` can live in a cube or covered star dim.
-///
-/// # Safety
-/// `spec` must point to a valid `SiftAggSpec`.
 pub unsafe extern "C" fn sift_agg_preagg_fcols_cubeable(spec: *const c_void) -> bool {
-    let mut nfcols: c_int = 0;
-    let mut nfilters: c_int = 0;
-    let mut ndims: c_int = 0;
-    // SAFETY: `spec` is valid.
-    unsafe { crate::abi_readers::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims) };
-    for c in 0..nfcols {
-        let mut fc = CFcolInfo::default();
-        // SAFETY: `c < nfcols`.
-        unsafe { crate::abi_readers::fcol_at(spec, c, &mut fc) };
-        if !fcol_dim(spec, &fc, ndims) {
-            return false;
+    unsafe {
+        let mut nfcols: c_int = 0;
+        let mut nfilters: c_int = 0;
+        let mut ndims: c_int = 0;
+        crate::abi_readers::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims);
+        for c in 0..nfcols {
+            let mut fc = CFcolInfo::default();
+            crate::abi_readers::fcol_at(spec, c, &mut fc);
+            if !fcol_dim(spec, &fc, ndims) {
+                return false;
+            }
         }
+        true
     }
-    true
 }
-
-/// Allocate and bind `SiftPreaggFcols` in `CurrentMemoryContext`, or return null if no filters.
-///
-/// # Safety
-/// `spec` must point to a valid `SiftAggSpec`.
 pub(crate) unsafe fn sift_agg_preagg_fcols_begin(spec: *const c_void) -> *mut SiftPreaggFcols {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nfcols: c_int = 0;
         let mut nfilters: c_int = 0;
@@ -213,25 +167,21 @@ pub(crate) unsafe fn sift_agg_preagg_fcols_begin(spec: *const c_void) -> *mut Si
         if f.is_null() {
             return ptr::null_mut();
         }
-
         (*f).spec = spec;
         (*f).nfcols = nfcols;
         (*f).nfilters = nfilters;
         if !sift_f2e_pg_fcols_alloc_init(spec, f, SiftErrBuf::uninit_header().as_mut_ptr()) {
             return ptr::null_mut();
         }
-
         f
     }
 }
-
 unsafe fn bind_one_fcol(
     fc: &CFcolInfo,
     first: *const c_int,
     o: &CSiftF2GranOffer,
     cd: &CSiftPreaggCubeDesc,
 ) -> Option<c_int> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if fc.src == SAGG_SRC_DIM {
             return Some(-2);
@@ -269,28 +219,22 @@ unsafe fn bind_one_fcol(
         None
     }
 }
-
 pub(crate) unsafe fn checked_fclause<'a>(
     f: *const SiftPreaggFcols,
     fclause: c_int,
 ) -> Option<(&'a SiftPreaggFcols, c_int)> {
-    // SAFETY: `f` is null or valid per caller contract.
-    let fr = unsafe { f.as_ref()? };
-    if fclause < 1 || fclause > fr.nfilters {
-        return None;
+    unsafe {
+        let fr = f.as_ref()?;
+        if fclause < 1 || fclause > fr.nfilters {
+            return None;
+        }
+        let fidx = fclause - 1;
+        if !*fr.clause_ok.add(fidx as usize) {
+            return None;
+        }
+        Some((fr, fidx))
     }
-    let fidx = fclause - 1;
-    // SAFETY: `fidx < fr.nfilters`.
-    if unsafe { !*fr.clause_ok.add(fidx as usize) } {
-        return None;
-    }
-    Some((fr, fidx))
 }
-
-/// Bind FILTER columns read by 1-based `fclause` into `fcol_dim_of`.
-///
-/// # Safety
-/// `f` (may be null), `first`, `o`, `cd`, and `fcol_dim_of` must be valid pointers.
 pub unsafe fn sift_agg_preagg_fcols_bind_clause(
     f: *const SiftPreaggFcols,
     first: *const c_int,
@@ -299,7 +243,6 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
     fclause: c_int,
     fcol_dim_of: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((fr, fidx)) = checked_fclause(f, fclause) else {
             return false;
@@ -308,14 +251,11 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
         let mut bound = [0i32; SIFT_CLAUSE_MAX_PREDS];
         let mut vecs = [0i32; SIFT_CLAUSE_MAX_PREDS];
         let (oref, cdref) = (&*o, &*cd);
-
         for p in 0..npred {
             let mut pred_ptr = ptr::null();
             let mut _grp: c_int = 0;
             let mut c: c_int = -1;
-
             sift_f2e_pg_clause_pred_at(fr.clauses, fidx, p, &mut pred_ptr, &mut _grp, &mut c);
-
             if c < 0 || c >= fr.nfcols {
                 return false;
             }
@@ -338,11 +278,6 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
         true
     }
 }
-
-/// Bind a filtered aggregate to a stored conditional stream when one matches.
-///
-/// # Safety
-/// `pa`, `o`, `pb`, and `out` must be valid pointers.
 pub unsafe fn sift_agg_preagg_bind_cond_agg(
     pa: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -350,7 +285,6 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
     j: c_int,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = CFilterAggBindInfo::default();
         sift_f2e_pg_filter_agg_info(pa, pb, j, &mut info);
@@ -376,7 +310,6 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
         if !is_count_star && (leaf < 0 || info.arg_jleaf > 0 || info.arg_derive != 0) {
             return false;
         }
-
         sift_f2e_pg_bind_cond_stream(
             pa,
             o,
@@ -389,11 +322,6 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
         )
     }
 }
-
-/// Resolve per-measure FILTER provenance for aggregate `j` into `pb`.
-///
-/// # Safety
-/// `pa`, `o`, `cd`, and `pb` must be valid pointers.
 pub unsafe fn sift_agg_preagg_bind_agg_filter(
     pa: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -403,7 +331,6 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
     bound: bool,
     allow_residual: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = CFilterAggBindInfo::default();
         sift_f2e_pg_filter_agg_info(pa, pb, j, &mut info);
@@ -418,7 +345,6 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
                 false,
                 SIFT_CELL_AGG_DIRECT,
             );
-
             return true;
         }
         if info.fclause == 0 {
@@ -432,7 +358,6 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
                 false,
                 SIFT_CELL_AGG_DIRECT,
             );
-
             return bound;
         }
         let bit = 1u64 << ((info.fclause - 1) as u32);
@@ -448,7 +373,6 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
             );
         if bound_fcols {
             sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, false, bit, true, false, CELL_FILTER);
-
             return true;
         }
         let schema = (*o).schema.cast::<c_void>();
@@ -457,7 +381,6 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
             && sift_agg_preagg_clause_zone_provable(info.fc, info.first, schema, info.fclause);
         if zone_ok {
             sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, true, bit, false, true, CELL_SKIP);
-
             return true;
         }
         false

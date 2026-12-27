@@ -4,7 +4,6 @@ use sift_abi::agg::{SVEC_BOOL, SVEC_I32};
 use sift_scope_plan::decl::{ScopeDecl, ScopeRelDecl};
 use sift_vec::{SEL_SLACK, VEC_LEN, VEC_WORDS};
 use std::ffi::CString;
-
 /// C-ABI mirror of `SiftBatchSel` (`src/agg/planning.h`, `src/agg/vec.h`).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
@@ -16,7 +15,6 @@ pub struct CSiftBatchSel {
     pub all_active: bool,
     pub has_sel: bool,
 }
-
 /// C-ABI mirror of `SiftVec` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -35,9 +33,7 @@ pub struct CSiftVec {
     pub typlen: i16,
     pub typbyval: bool,
 }
-
 impl CSiftVec {
-    /// Returns an empty dense `CSiftVec` shell initialized for vector type `ty`.
     #[inline]
     pub const fn empty_typed(ty: u32) -> Self {
         Self {
@@ -56,28 +52,16 @@ impl CSiftVec {
             nan: ptr::null(),
         }
     }
-
-    /// Checks whether row `r` is non-null (`sift_vec_valid_at`).
-    ///
-    /// # Safety
-    /// When `!self.all_valid`, `self.valid` must point to at least `(r / 64) + 1` readable `u64` words.
     #[inline]
     pub unsafe fn valid_at(&self, r: usize) -> bool {
         if self.all_valid || self.valid.is_null() {
             return true;
         }
-        // SAFETY: caller guarantees `self.valid` covers word `r >> 6`.
         let word = unsafe { *self.valid.add(r >> 6) };
         ((word >> (r & 63)) & 1) != 0
     }
-
-    /// Reads integer value at row `r` as `i64` (`sift_vec_int`).
-    ///
-    /// # Safety
-    /// `self.data` must point to a valid array of `self.type` with at least `r + 1` elements.
     #[inline]
     pub unsafe fn int_at(&self, r: usize) -> i64 {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             match self.r#type {
                 SVEC_I32 => i64::from(*self.data.cast::<i32>().add(r)),
@@ -87,7 +71,6 @@ impl CSiftVec {
         }
     }
 }
-
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPfPlan` (`src/col/f2/prefetch/prefetch.h`, size 32).
 #[repr(C)]
@@ -99,7 +82,6 @@ pub struct CSiftPfPlan {
     pub cursor_run: u32,
     pub cursor_page: u32,
 }
-
 #[derive(Debug)]
 pub struct OwnedScopeRel {
     pub schema: Option<CString>,
@@ -108,9 +90,7 @@ pub struct OwnedScopeRel {
     pub b: CString,
     pub index_name: Option<CString>,
 }
-
 pub use OwnedScopeRel as CScopeRel;
-
 impl OwnedScopeRel {
     pub fn from_decl(d: &ScopeRelDecl) -> Self {
         let to_cs = |s: &str| CString::new(s).unwrap_or_default();
@@ -122,7 +102,6 @@ impl OwnedScopeRel {
             index_name: d.index_name.as_deref().map(to_cs),
         }
     }
-
     pub fn as_view(&self) -> SiftRsScopeRelView {
         SiftRsScopeRelView {
             schema: self.schema.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
@@ -133,13 +112,10 @@ impl OwnedScopeRel {
         }
     }
 }
-
-/// Opaque parsed scope list owned by Rust until materialized in PG `MemoryContext`.
 #[derive(Debug)]
 pub struct SiftRsScopeParsed {
     pub specs: Vec<OwnedScopeSpec>,
 }
-
 /// Borrowed C-ABI view of one `SiftScopeRel` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -150,7 +126,6 @@ pub struct SiftRsScopeRelView {
     pub b: *const c_char,
     pub index_name: *const c_char,
 }
-
 impl Default for SiftRsScopeRelView {
     fn default() -> Self {
         Self {
@@ -162,7 +137,6 @@ impl Default for SiftRsScopeRelView {
         }
     }
 }
-
 /// Borrowed C-ABI view of one `SiftScopeSpec` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -178,9 +152,7 @@ pub struct SiftRsScopeSpecView {
     pub max_multiplicity: f64,
     pub raw_text: *const c_char,
 }
-
 pub use sift_pg_bm25::SiftSegEntry;
-
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPfRun` (`src/col/f2/prefetch/prefetch.h`).
 #[repr(C)]
@@ -189,7 +161,6 @@ pub struct CSiftPfRun {
     pub first: u64,
     pub npages: u32,
 }
-
 #[derive(Debug)]
 pub struct OwnedScopeSpec {
     pub key_name: CString,
@@ -201,7 +172,6 @@ pub struct OwnedScopeSpec {
     pub max_multiplicity: f64,
     pub raw_text: CString,
 }
-
 impl OwnedScopeSpec {
     pub fn from_decl(d: &ScopeDecl) -> Self {
         let to_cs = |s: &str| CString::new(s).unwrap_or_default();
@@ -217,5 +187,4 @@ impl OwnedScopeSpec {
         }
     }
 }
-
 pub use sift_pg_bm25::seg_abi::SIFT_NSECTIONS;

@@ -1,43 +1,33 @@
-//! Full Rust implementation of `src/agg/qual/{bqual,pg,qual}.h` and
-//! `src/agg/ffi.h`, replacing `agg_plan_qual.c` (995 LOC).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-
-use sift_abi::agg::{
-    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
-    SIFT_VEC_WORDS,
-};
-use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID,
-    TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
-};
-use sift_host::SiftError;
-
-use crate::hooks::expr_eval_dispatch;
-use crate::hooks::expr_plan_run;
-use crate::hooks::pg_list;
+use crate::hooks::{expr_eval_dispatch, expr_plan_run, pg_list};
 use crate::hooks::{pg_bool, pg_children_iter, pg_op};
 use crate::plan::abi::unnest::CSiftAggInCol;
+pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 use crate::plan::expr::compile::{pgexpr_exec, pgexpr_renumber};
 use crate::plan::expr::lower::CSiftAggInput;
-use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_exec_q};
-use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
-use sift_col_am::qual_pipeline::{run_plan_optional, run_specialize_optional, run_split_quals};
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
-use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
-
 use crate::plan::qual::batch_keys::{
     apply_pgqual_bool_mask, bq_clause_stage, bq_input_pos, bq_plan_stage, finish_batch_sel,
     qual_eval_null_test, qual_like_exact_bytes, qual_private_strategy, source_take_rows_mask,
 };
 use crate::plan::qual::batch_pipe::{RustBq, S1QualPipeHost, bq_filter, bq_open};
-
-pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
+use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_exec_q};
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::agg::{
+    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
+    SIFT_VEC_WORDS,
+};
+use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
+use sift_abi::pg::{
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID,
+    TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+};
+use sift_col_am::qual_pipeline::{run_plan_optional, run_specialize_optional, run_split_quals};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
+use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 const SIFT_BQ_VX: i32 = 1;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JF8_VATT;
@@ -51,7 +41,6 @@ use crate::plan::consts::{
     TAG_CONST, TAG_NULLTEST, TAG_OPEXPR,
 };
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
-
 #[repr(C)]
 struct CSiftAggBatchHead {
     n: u16,
@@ -59,7 +48,6 @@ struct CSiftAggBatchHead {
     masks: *const c_void,
     mask: *const u64,
 }
-
 struct RustQualSource {
     bq: *mut RustBq,
     inp: CSiftAggInput,
@@ -67,16 +55,11 @@ struct RustQualSource {
     sel: CSiftBatchSel,
     mask: [u64; SIFT_VEC_WORDS],
 }
-
-/// # Safety
-/// `p` must be null or from `Box::into_raw(Box::new(RustQualSource))`.
 unsafe extern "C" fn drop_qual_source(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: created by `Box::into_raw` in `entry 116`.
         let _ = unsafe { Box::from_raw(p.cast::<RustQualSource>()) };
     }
 }
-
 #[inline]
 fn agg_class_of(t: u32) -> u32 {
     match t {
@@ -88,7 +71,6 @@ fn agg_class_of(t: u32) -> u32 {
         _ => SAGG_C_NONE,
     }
 }
-
 #[inline]
 fn result_vec_type_of(t: u32) -> u32 {
     match t {
@@ -100,27 +82,20 @@ fn result_vec_type_of(t: u32) -> u32 {
         _ => SVEC_DATUM,
     }
 }
-
 #[inline]
 fn vatt_raises(att: i32) -> bool {
     (att >= SIFT_AGG_JF8_VATT && att < SIFT_AGG_JPRES_VATT) || att >= SIFT_AGG_JINT_VATT
 }
-
 #[derive(Debug)]
 pub struct RustPgQual {
     x: *mut CSiftAggPgExpr,
     slots: Vec<c_int>,
 }
-
-/// # Safety
-/// `p` must be null or from `Box::into_raw(Box::new(RustPgQual))`.
 unsafe extern "C" fn drop_pgqual(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: created by `Box::into_raw` in `pgqual_open`.
         let _ = unsafe { Box::from_raw(p.cast::<RustPgQual>()) };
     }
 }
-
 fn add_input_col(inp: &mut CSiftAggInput, att: i16, typid: u32, vec_ty: u32, scale: i16) -> c_int {
     let idx = inp.ncols as usize;
     inp.col[idx] = CSiftAggInCol {
@@ -133,18 +108,15 @@ fn add_input_col(inp: &mut CSiftAggInput, att: i16, typid: u32, vec_ty: u32, sca
     inp.ncols += 1;
     idx as c_int
 }
-
 fn find_input_col(inp: &CSiftAggInput, att: i16) -> Option<c_int> {
     (0..(inp.ncols as usize))
         .find(|&k| inp.col[k].attno == att)
         .map(|k| k as c_int)
 }
-
 fn pgqual_add_col(in_ptr: u64, var: u64) -> Result<c_int, SiftError> {
     let vp = pg_op(10, var, 0, 0)?;
     let varattno = ((vp >> 16) & 0xffff) as i16;
     let vartype = pg_op(10, var, 0, 1)? as u32;
-    // SAFETY: `in_ptr` is a valid `CSiftAggInput`.
     let inp = unsafe { &mut *(in_ptr as usize as *mut CSiftAggInput) };
     let vatt = i32::from(varattno);
     if vatt >= SIFT_AGG_JVIRT_VATT {
@@ -198,7 +170,6 @@ fn pgqual_add_col(in_ptr: u64, var: u64) -> Result<c_int, SiftError> {
     };
     Ok(add_input_col(inp, att, vartype, vty, sc))
 }
-
 fn pgqual_open_expr(cx: u64, ps: u64, e: u64, vars: u64) -> Result<*mut CSiftAggPgExpr, SiftError> {
     let n = pg_op(1, vars, 0, 0)? as usize;
     let mut pin = vec![CSiftAggPgIn { typid: 0, scale: 0 }; n.max(1)];
@@ -226,11 +197,9 @@ fn pgqual_open_expr(cx: u64, ps: u64, e: u64, vars: u64) -> Result<*mut CSiftAgg
     crate::plan::expr::compile::dispatch(35, &mut io)?;
     Ok(io.out[0] as usize as *mut CSiftAggPgExpr)
 }
-
 fn pgqual_conj(quals: u64) -> Result<(u64, u64), SiftError> {
     let cp = pg_list_op(7, [quals, 0, 0, 0, 0, 0])?;
     let e = pg_op(7, cp, 0, 1)?;
-    // SAFETY: `pgx` unused for mode 5 (`collect_vars`).
     let (vars, _, ok) =
         unsafe { expr_plan_run(5, e, SIFT_AGG_BQ_RELID, 0, false, ptr::null_mut()) }?;
     if !ok {
@@ -240,14 +209,12 @@ fn pgqual_conj(quals: u64) -> Result<(u64, u64), SiftError> {
     }
     Ok((e, vars))
 }
-
 #[inline]
 pub fn register_owned_drop(cx: u64, old: u64, raw: u64, drop_fn: u64) -> Result<(), SiftError> {
     let _ = s1_exec_q(6, cx, raw, drop_fn, 0, 10)?;
     let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
     Ok(())
 }
-
 pub fn pgqual_open(
     cx: u64,
     quals: u64,
@@ -282,13 +249,11 @@ pub fn pgqual_open(
     )?;
     Ok(raw)
 }
-
 pub fn pgqual_filter(
     q_ptr: *mut RustPgQual,
     bs_ptr: *mut CSiftBatchSel,
     src: *const *const CSiftVec,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (q, bs) = (&*q_ptr, &mut *bs_ptr);
         if bs.n_active == 0 {
@@ -304,7 +269,6 @@ pub fn pgqual_filter(
         } else {
             SVEC_DATUM
         };
-
         expr_eval_dispatch(
             3,
             q.x,
@@ -317,13 +281,10 @@ pub fn pgqual_filter(
             rvt,
         )?;
         apply_pgqual_bool_mask(bs, (*q.x).isnull.as_ptr(), (*q.x).vals.as_ptr());
-
         Ok(())
     }
 }
-
 fn pgqual_plan_ok(root: u64, in_ptr: u64, clause: u64) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if (pg_op(6, clause, 0, 0)? as u32) != BOOLOID {
             return Ok(false);
@@ -349,7 +310,6 @@ fn pgqual_plan_ok(root: u64, in_ptr: u64, clause: u64) -> Result<bool, SiftError
         Ok(ok)
     }
 }
-
 fn tree_reads_numeric(root: u64) -> Result<bool, SiftError> {
     if root == 0 {
         return Ok(false);
@@ -368,7 +328,6 @@ fn tree_reads_numeric(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn tree_reads_raising(root: u64) -> Result<bool, SiftError> {
     if root == 0 {
         return Ok(false);
@@ -387,11 +346,9 @@ fn tree_reads_raising(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn bq_machine_eligible(clause: u64) -> Result<bool, SiftError> {
     Ok(!pg_bool(8, clause, 0, 1)? && !pgexpr_exec(clause)? && !tree_reads_numeric(clause)?)
 }
-
 pub fn bq_machine_runs(in_ptr: u64, clause: u64) -> Result<bool, SiftError> {
     if !bq_machine_eligible(clause)? {
         return Ok(false);
@@ -399,27 +356,21 @@ pub fn bq_machine_runs(in_ptr: u64, clause: u64) -> Result<bool, SiftError> {
     let ql = pg_list_op(5, [clause, 0, 0, 0, 0, 0])?;
     Ok(s1_ast_q(30, 0, ql, in_ptr, 0, 4)?[0] != 0)
 }
-
 pub fn bq_text_slot(in_ptr: u64, clause: u64, tq_out: u64) -> Result<c_int, SiftError> {
     Ok(s1_ast_q(30, in_ptr, clause, tq_out, 0, 6)?[0] as i64 as c_int)
 }
-
 pub fn bq_step(clause: u64) -> Result<i64, SiftError> {
     if pgexpr_exec(clause)? {
         return Ok(0);
     }
     Ok(s1_ast_6(30, [clause, 0, 0, 0, 0, 0], 6, 1)?[0] as i64)
 }
-
 pub fn bq_plan_ok(root: u64, in_ptr: u64, clause: u64) -> Result<bool, SiftError> {
-    // SAFETY: `in_ptr` is a valid `CSiftAggInput`.
     let mut sc = unsafe { *(in_ptr as usize as *const CSiftAggInput) };
     let has_t = bq_text_slot((&raw mut sc) as usize as u64, clause, 0)? >= 0;
     Ok(has_t || bq_machine_runs(in_ptr, clause)? || pgqual_plan_ok(root, in_ptr, clause)?)
 }
-
 fn bq_clause_stage_impl(in_ptr: u64, clause: u64) -> Result<c_int, SiftError> {
-    // SAFETY: `in_ptr` is a valid `CSiftAggInput`.
     let mut sc = unsafe { *(in_ptr as usize as *const CSiftAggInput) };
     let has_t = bq_text_slot((&raw mut sc) as usize as u64, clause, 0)? >= 0;
     let step_pos = !has_t && bq_step(clause)? > 0;
@@ -427,7 +378,6 @@ fn bq_clause_stage_impl(in_ptr: u64, clause: u64) -> Result<c_int, SiftError> {
     let mach = !has_t && !step_pos && !has_pgx && bq_machine_runs(in_ptr, clause)?;
     Ok(bq_clause_stage(has_t, step_pos, has_pgx, mach))
 }
-
 fn null_test_arg(n: u64) -> Result<Option<(u64, u64)>, SiftError> {
     if n == 0 || pg_op(9, n, 0, 0)? != TAG_NULLTEST {
         return Ok(None);
@@ -439,7 +389,6 @@ fn null_test_arg(n: u64) -> Result<Option<(u64, u64)>, SiftError> {
     let arg = pg_op(5, pg_op(15, n, 0, 1)?, 0, 0)?;
     Ok(Some((nf & 0xff, arg)))
 }
-
 pub fn eval_null_test(guard: u64, params: u64) -> Result<Option<bool>, SiftError> {
     let Some((tt, arg)) = null_test_arg(guard)? else {
         return Ok(None);
@@ -457,7 +406,6 @@ pub fn eval_null_test(guard: u64, params: u64) -> Result<Option<bool>, SiftError
     }
     Ok(None)
 }
-
 pub fn sq_text_clause(clause: u64, relid: u64) -> Result<bool, SiftError> {
     let vars = s1_bms(12, clause, 0, 0)?;
     if vars == 0 || pg_bool(8, clause, 0, 0)? || s1_ast_q(30, clause, 0, 0, 0, 16)?[0] != 0 {
@@ -476,7 +424,6 @@ pub fn sq_text_clause(clause: u64, relid: u64) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 fn bq_uncast(quals: u64) -> Result<u64, SiftError> {
     let n = pg_op(1, quals, 0, 0)? as i64;
     let mut kept = Vec::new();
@@ -492,9 +439,7 @@ fn bq_uncast(quals: u64) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match entry {
             90 => r.out[0] = u64::from(pgqual_plan_ok(r.a[0], r.a[1], r.a[2])?),
@@ -684,8 +629,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let (ps, jsonqual, index, quals, extra) = (r.a[0], r.a[1], r.a[2], r.a[3], r.i[0]);
                 let outp = r.a[4] as usize as *const u64;
                 let n = pg_op(1, quals, 0, 0)? as i64;
-                let mut std_l = Vec::new();
-                let mut own_l = Vec::new();
+                let (mut std_l, mut own_l) = (Vec::new(), Vec::new());
                 for i in 0..n {
                     let q = pg_op(2, quals, 0, i)?;
                     if pg_op(9, q, 0, 0)? == TAG_OPEXPR {
@@ -911,7 +855,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 r.out[0] = wrapped[0];
             }
             117 => {
-                // Internal `sq_next(inner, rs, out)` callback for `S1QualSource`
                 if s1_ast_q(30, r.a[0], r.a[2], 0, 0, 33)?[0] == 0 {
                     r.out[0] = 0;
                     return Ok(());
@@ -937,7 +880,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 r.out[0] = 1;
             }
             118 => {
-                // Internal `s1_sq_held_col(rs, attno)` callback
                 let rs = &*(r.a[0] as usize as *const RustQualSource);
                 let att = r.i[0] as i16;
                 for i in 0..(rs.inp.ncols as usize) {

@@ -1,26 +1,15 @@
-//! Thin C-ABI FFI shim for `src/table/f2/lock/spill.c` (`sift_esc_eff_caps`,
-//! `sift_esc_allow_rel_whole`, and BufFile spill runs).
-//!
-//! Escalation cap calculation, spill record comparison/deduplication/filtering,
-//! and min-cursor selection live in `#![forbid(unsafe_code)]`
-//! `sift_table_f2::lock::spill`.
-
+use crate::common::{CSiftTouched, host_call, host_err};
+use crate::host_helpers::host_limit;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::SIFT_ROWLOCK_ESCALATE_AT;
 use sift_table_f2::lock::spill::{
     self, SIFT_SPILL_BATCH, SIFT_SPILL_MAX_RUNS, SIFT_SPILL_READ_BUF, TouchedSpillRec,
 };
-
-use crate::host_helpers::host_limit;
-
-use crate::common::{CSiftTouched, host_call, host_err};
-use sift_pg_base::guard::opt_slice;
-
 impl From<CSiftTouched> for TouchedSpillRec {
     #[inline]
     fn from(r: CSiftTouched) -> Self {
@@ -32,7 +21,6 @@ impl From<CSiftTouched> for TouchedSpillRec {
         }
     }
 }
-
 impl From<TouchedSpillRec> for CSiftTouched {
     #[inline]
     fn from(r: TouchedSpillRec) -> Self {
@@ -44,23 +32,18 @@ impl From<TouchedSpillRec> for CSiftTouched {
         }
     }
 }
-
 #[derive(Copy, Clone, Debug)]
 struct SpillRun {
     file: *mut c_void,
     nrecs: u32,
 }
-
 #[derive(Default, Debug)]
 struct SpillState {
     runs: Vec<SpillRun>,
 }
-
 thread_local! {
     static SPILL: RefCell<SpillState> = RefCell::new(SpillState::default());
 }
-
-/// Safe non-longjmping BufFile host operations supplied by `host_pg/table_f2_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSpillHostOps {
@@ -100,11 +83,6 @@ pub struct CSpillHostOps {
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
 }
-
-/// Computes effective per-partition and per-relation tier-1 row-lock caps.
-///
-/// # Safety
-/// `part_cap` and `rel_cap` must be valid writable pointers.
 pub unsafe fn sift_rs_esc_eff_caps(
     base_rel_cap: u32,
     mode: c_int,
@@ -115,31 +93,22 @@ pub unsafe fn sift_rs_esc_eff_caps(
 ) {
     let lim = host_limit(c"rowlock_escalate_at", SIFT_ROWLOCK_ESCALATE_AT as i64) as u32;
     let (pc, rc) = spill::esc_eff_caps(lim, base_rel_cap, mode, backend_cache_kb, temp_file_limit);
-    // SAFETY: caller guarantees non-null output pointers are writable.
     unsafe {
         sift_pg_base::guard::write_opt(part_cap, pc);
         sift_pg_base::guard::write_opt(rel_cap, rc);
     }
 }
-
 pub fn sift_rowlock_spill_can_write() -> bool {
     SPILL.with(|cell| cell.borrow().runs.len() < SIFT_SPILL_MAX_RUNS)
 }
-
 pub fn sift_rowlock_spill_has_runs() -> bool {
     SPILL.with(|cell| !cell.borrow().runs.is_empty())
 }
-
-/// Sorts, deduplicates, and writes a touched-row spill run through `ops`.
-///
-/// # Safety
-/// `recs` must have `n` readable elements; `ops` must be valid; `err` null or writable.
 pub unsafe fn sift_rs_rowlock_spill_write_run(
     recs: *const CSiftTouched,
     n: u32,
     ops: *const CSpillHostOps,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 || recs.is_null() || ops.is_null() || !sift_rowlock_spill_can_write() {
             return Ok(());
@@ -178,7 +147,6 @@ pub unsafe fn sift_rs_rowlock_spill_write_run(
         Ok(())
     }
 }
-
 struct SpillCursor {
     file: *mut c_void,
     buf: [TouchedSpillRec; SIFT_SPILL_READ_BUF],
@@ -187,7 +155,6 @@ struct SpillCursor {
     rem: u32,
     eof: bool,
 }
-
 impl SpillCursor {
     fn new(run: SpillRun) -> Self {
         Self {
@@ -199,7 +166,6 @@ impl SpillCursor {
             eof: false,
         }
     }
-
     fn refill(&mut self, host: &CSpillHostOps, aborting: bool) -> Result<bool, SiftError> {
         if self.rem == 0 {
             self.eof = true;
@@ -211,7 +177,6 @@ impl SpillCursor {
         let mut raw = [crate::common::CSiftTouched::default(); SIFT_SPILL_READ_BUF];
         let mut got = 0u32;
         let mut local_eb = SiftErrBuf::zeroed();
-        // SAFETY: `read_recs` wraps PG BufFile read in `SIFT_HOST_TRY`.
         let st = unsafe {
             (host.read_recs)(
                 self.file,
@@ -244,7 +209,6 @@ impl SpillCursor {
         Ok(true)
     }
 }
-
 fn init_cursors(
     runs: &[SpillRun],
     host: &CSpillHostOps,
@@ -254,7 +218,6 @@ fn init_cursors(
     for c in &mut cursors {
         let mut seek_ok = false;
         let mut local_eb = SiftErrBuf::zeroed();
-        // SAFETY: `seek_start` wraps `BufFileSeek` in `SIFT_HOST_TRY`.
         let st = unsafe { (host.seek_start)(c.file, aborting, &mut seek_ok, &mut local_eb) };
         if st != SiftStatus::Ok {
             return if aborting {
@@ -269,7 +232,6 @@ fn init_cursors(
     }
     Ok((cursors, true))
 }
-
 fn next_merged_key(
     cursors: &mut [SpillCursor],
     host: &CSpillHostOps,
@@ -291,7 +253,6 @@ fn next_merged_key(
         }
     }
 }
-
 fn dispatch_batch(
     host: &CSpillHostOps,
     fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
@@ -303,7 +264,6 @@ fn dispatch_batch(
         return Ok(true);
     }
     let mut local_eb = SiftErrBuf::zeroed();
-    // SAFETY: `invoke_batch` wraps callback in `SIFT_HOST_TRY`.
     let st = unsafe {
         (host.invoke_batch)(
             fn_ptr,
@@ -323,7 +283,6 @@ fn dispatch_batch(
     }
     Ok(true)
 }
-
 fn append_keep(
     host: &CSpillHostOps,
     keep_bf: &mut *mut c_void,
@@ -333,7 +292,6 @@ fn append_keep(
     if keep_buf.is_empty() {
         return Ok(());
     }
-    // SAFETY: `append` wraps `BufFileWrite` in `SIFT_HOST_TRY`.
     host_call(|eb| unsafe {
         (host.append)(keep_bf, keep_buf.as_ptr(), keep_buf.len() as u32, eb)
     })?;
@@ -341,11 +299,6 @@ fn append_keep(
     keep_buf.clear();
     Ok(())
 }
-
-/// K-way merges all spilled runs, invoking `fn_ptr` in batches of `SIFT_SPILL_BATCH`.
-///
-/// # Safety
-/// `loc` may be null; `ops` and `ok_out` must be valid; `err` null or writable.
 pub unsafe fn sift_rs_rowlock_spill_merge_batches(
     loc: *const RelFileLocator,
     part_id: u64,
@@ -356,7 +309,6 @@ pub unsafe fn sift_rs_rowlock_spill_merge_batches(
     ops: *const CSpillHostOps,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
         if runs.is_empty() {
@@ -390,12 +342,6 @@ pub unsafe fn sift_rs_rowlock_spill_merge_batches(
         Ok(())
     }
 }
-
-/// K-way merges runs, dispatching matching records to `fn_ptr` and compacting
-/// non-matching records into a single retained spill run.
-///
-/// # Safety
-/// `loc` may be null; `ops` must be valid; `err` null or writable.
 pub unsafe fn sift_rs_rowlock_spill_consume_batches(
     loc: *const RelFileLocator,
     part_id: u64,
@@ -404,16 +350,13 @@ pub unsafe fn sift_rs_rowlock_spill_consume_batches(
     arg: *mut c_void,
     ops: *const CSpillHostOps,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
         if runs.is_empty() {
             return Ok(());
         }
         let (host, filter_loc) = (*ops, loc.as_ref().copied());
-        let mut keep_bf = core::ptr::null_mut();
-        let mut keep_nrecs = 0u32;
-
+        let (mut keep_bf, mut keep_nrecs) = (core::ptr::null_mut(), 0u32);
         let res: Result<(), SiftError> = (|| {
             let (mut cursors, _) = init_cursors(&runs, &host, false)?;
             let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
@@ -436,7 +379,6 @@ pub unsafe fn sift_rs_rowlock_spill_consume_batches(
             append_keep(&host, &mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
             Ok(())
         })();
-
         if let Err(e) = res {
             if !keep_bf.is_null() {
                 (host.close_file)(keep_bf);
@@ -463,17 +405,11 @@ pub unsafe fn sift_rs_rowlock_spill_consume_batches(
         Ok(())
     }
 }
-
-/// Closes all open spill runs and releases the spill resource owner/context.
-///
-/// # Safety
-/// `ops` must be a valid `CSpillHostOps` pointer.
 pub unsafe fn sift_rs_rowlock_spill_reset(ops: *const CSpillHostOps) {
     let runs = SPILL.with(|cell| {
         let mut st_ref = cell.borrow_mut();
         core::mem::take(&mut st_ref.runs)
     });
-    // SAFETY: caller passes a valid `CSpillHostOps` pointer.
     unsafe {
         if let Some(host) = ops.as_ref() {
             for r in runs {

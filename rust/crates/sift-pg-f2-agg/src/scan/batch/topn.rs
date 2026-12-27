@@ -1,22 +1,3 @@
-//! Rust migration of `src/col/f2/agg/topn.c` (part 1):
-//! ABI mirrors, bound calculation, GPU device offering, seeding, partition expansion,
-//! and `sift_f2_agg_topn_open`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT};
-use sift_abi::format::{
-    SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
-    SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE,
-};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::agg_topn::{
-    TopNDevPart, TopNPartOrd, find_dev_part, part_ord_key, sort_dev_parts, sort_dev_row_order,
-    sort_part_ord, topn_frontier_pages,
-};
-
 use super::bridge::{
     CF2AggGran, CSiftF2TimeWin, F2ScanQuals, eval_bound_leaf, eval_entry_meets_keys, eval_leaves,
     eval_nbounds, eval_new_impl, eval_part_meets_keys, eval_ruled_out, eval_skips,
@@ -31,21 +12,29 @@ use super::topn_scan::{
     top_close_cb, top_expand_cb, top_fetch_cb, top_frontier_next_cb, top_scan_cb,
 };
 use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::fill::pg_scan::mcxt_allocated;
-use crate::scan::fill::pg_scan::mcxt_switch;
-use crate::scan::fill::pg_scan::pg_estate_info;
-use crate::scan::fill::pg_scan::set_inv_err;
-use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
-use crate::scan::fill::pg_scan::sift_pg_topn_op;
-use crate::scan::fill::pg_scan::sift_pg_topn_phase_and_cap;
+use crate::scan::fill::pg_scan::{
+    mcxt_allocated, mcxt_switch, pg_estate_info, set_inv_err, sift_f2agg_mcxt_create,
+    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_op, sift_pg_topn_phase_and_cap,
+};
 use crate::source::store_prune::sift_store_gen_skipped;
 use crate::source::table_arms::{
     sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,
     sift_r3_rs_f2agg_granule, sift_r3_rs_f2agg_part_close, sift_r3_rs_f2agg_part_meets_time,
     sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending, sift_r3_rs_f2agg_time_window,
     sift_r3_rs_f2agg_zones,
+};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT};
+use sift_abi::format::{
+    SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
+    SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE,
+};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::agg_topn::{
+    TopNDevPart, TopNPartOrd, find_dev_part, part_ord_key, sort_dev_parts, sort_dev_row_order,
+    sort_part_ord, topn_frontier_pages,
 };
 use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{CSiftTopNWinRow, CSiftTournBound};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
@@ -54,25 +43,20 @@ use sift_pg_agg_plan::plan::expr::lower::{CSiftAggInput, sift_agg_input_attno};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-
 const SIFT_SOURCE_PAGE_PARTS: u32 = 16;
-
 pub(super) const TOPN_L0_SLAB: c_int = 0;
 pub(super) const STOK_PARTITION: c_int = 1;
 const STOK_PART: c_int = 2;
 pub(super) const STOK_GRANULE: c_int = 3;
 pub(super) const STOK_KEY_FRONTIER: c_int = 4;
-
 pub(super) const SF2_ORDER_NONE: u32 = 0;
 const SF2_ORDER_EXACT: u32 = 1;
 pub(super) const SF2_ORDER_REVERSE: u32 = 2;
-
 pub(super) static TOP_OPS: CSiftTournOps = CSiftTournOps {
     expand: Some(top_expand_cb),
     frontier_next: Some(top_frontier_next_cb),
     scan: Some(top_scan_cb),
 };
-
 const UNKNOWN_BOUND: CSiftTournBound = CSiftTournBound {
     known: false,
     has_null: false,
@@ -80,7 +64,6 @@ const UNKNOWN_BOUND: CSiftTournBound = CSiftTournBound {
     min: 0,
     max: 0,
 };
-
 #[inline]
 const fn range_bound(min: i64, max: i64, has_null: bool, all_null: bool) -> CSiftTournBound {
     CSiftTournBound {
@@ -91,7 +74,6 @@ const fn range_bound(min: i64, max: i64, has_null: bool, all_null: bool) -> CSif
         max,
     }
 }
-
 #[inline]
 pub(super) fn f64_order_i64(d: f64) -> i64 {
     if d.is_nan() {
@@ -101,13 +83,11 @@ pub(super) fn f64_order_i64(d: f64) -> i64 {
     let s = d.to_bits() as i64;
     if s < 0 { s ^ i64::MAX } else { s }
 }
-
 #[inline]
 fn zone_bound(z: *const SiftZone, nrows: u32) -> CSiftTournBound {
     if z.is_null() {
         return UNKNOWN_BOUND;
     }
-    // SAFETY: `z` is non-null.
     let zr = unsafe { &*z };
     if (zr.flags & SIFT_ZONE_NONE) != 0 {
         return UNKNOWN_BOUND;
@@ -125,7 +105,6 @@ fn zone_bound(z: *const SiftZone, nrows: u32) -> CSiftTournBound {
     };
     range_bound(lo, hi, zr.nnull > 0, zr.nnull >= nrows)
 }
-
 #[inline]
 const fn order_match(p_desc: bool, p_nf: bool, w_desc: bool, w_nf: bool) -> u32 {
     if p_desc == w_desc && p_nf == w_nf {
@@ -136,7 +115,6 @@ const fn order_match(p_desc: bool, p_nf: bool, w_desc: bool, w_nf: bool) -> u32 
         SF2_ORDER_NONE
     }
 }
-
 unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry, err: *mut SiftErrBuf) -> u32 {
     let both = CSiftF2TimeWin {
         use_col: [true, true],
@@ -145,7 +123,6 @@ unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry, err: *mut SiftEr
         hi: [0; 2],
     };
     let mut clean = CSiftF2TimeWin::default();
-    // SAFETY: calls Rust `sift_r3_rs_f2agg_time_window`.
     unsafe {
         let _ = sift_r3_rs_f2agg_time_window(
             s.c.cast(),
@@ -165,7 +142,6 @@ unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry, err: *mut SiftEr
         0
     })
 }
-
 #[inline]
 fn time_bound(
     s: &TopSrc,
@@ -191,15 +167,12 @@ fn time_bound(
         tmin[su] > tmax[su],
     )
 }
-
 #[inline]
 fn lead_bound(s: &TopSrc, key: usize, lo: &[u8; 40], hi: &[u8; 40]) -> CSiftTournBound {
     if key != 0 || !s.lead_key {
         return UNKNOWN_BOUND;
     }
-    let mut min = 0i64;
-    let mut max = 0i64;
-    // SAFETY: `lo` and `hi` are 40-byte key bounds.
+    let (mut min, mut max) = (0i64, 0i64);
     if unsafe { sift_f2_agg_lead_range(lo.as_ptr(), hi.as_ptr(), s.lead_flags, &mut min, &mut max) }
     {
         range_bound(min, max, false, false)
@@ -207,9 +180,7 @@ fn lead_bound(s: &TopSrc, key: usize, lo: &[u8; 40], hi: &[u8; 40]) -> CSiftTour
         UNKNOWN_BOUND
     }
 }
-
 unsafe fn patched(s: &TopSrc, pi: usize, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `s.c.plan` covers `pi`.
     unsafe {
         let plan = &*(*s.c).plan;
         if !plan.tails.is_null() {
@@ -226,13 +197,11 @@ unsafe fn patched(s: &TopSrc, pi: usize, err: *mut SiftErrBuf) -> bool {
         }
     }
 }
-
 pub(super) unsafe fn pending(
     s: &TopSrc,
     pi: usize,
     err: *mut SiftErrBuf,
 ) -> *const sift_abi::HostPendingIndex {
-    // SAFETY: `s.c.plan` covers `pi`.
     unsafe {
         let plan = &*(*s.c).plan;
         let part_id = (*plan.partitions.add(pi)).part_id;
@@ -242,14 +211,12 @@ pub(super) unsafe fn pending(
         px
     }
 }
-
 pub(super) unsafe fn part_of(
     s: *mut TopSrc,
     pi: u32,
     pj: u32,
     err: *mut SiftErrBuf,
 ) -> *mut TopPart {
-    // SAFETY: `s` and `s.c.plan` are valid.
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(1);
         let p = ptr::addr_of_mut!((*s).current);
@@ -314,9 +281,7 @@ pub(super) unsafe fn part_of(
         p
     }
 }
-
 pub(super) unsafe fn part_close(s: *mut TopSrc, stats: *mut CSiftTournStats, err: *mut SiftErrBuf) {
-    // SAFETY: `s` and `stats` are valid.
     unsafe {
         let pcx_sz = mcxt_allocated((*s).pcx);
         let cx_sz = mcxt_allocated((*s).cx);
@@ -326,7 +291,6 @@ pub(super) unsafe fn part_close(s: *mut TopSrc, stats: *mut CSiftTournStats, err
         (*s).current.part = ptr::null_mut();
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn tourn_push(
     t: *mut c_void,
@@ -340,7 +304,6 @@ pub(super) unsafe fn tourn_push(
 ) -> bool {
     let u = [slot, g, idx];
     let kb = [k0, k1];
-    // SAFETY: guarded PG helper calls `sift_tourn_push`.
     unsafe {
         sift_pg_topn_op(
             5,
@@ -352,7 +315,6 @@ pub(super) unsafe fn tourn_push(
         )
     }
 }
-
 pub(super) unsafe fn push_granule(
     s: *mut TopSrc,
     t: *mut c_void,
@@ -362,7 +324,6 @@ pub(super) unsafe fn push_granule(
     g: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s.current.part` is open and covers `g`.
     unsafe {
         let p = &(*s).current;
         let nrows = (*(*p.part).dir.add(g as usize)).nrows as u32;
@@ -406,9 +367,7 @@ pub(super) unsafe fn push_granule(
         );
     }
 }
-
 unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
-    // SAFETY: `s.dev` and `s.c.plan` are valid.
     unsafe {
         let ncand = (*s).dev.ncand as usize;
         if ncand == 0 {
@@ -493,14 +452,10 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
         (*s).current.part = ptr::null_mut();
     }
 }
-
 unsafe extern "C" fn top_device_cb(src: *mut c_void, dev: *const CSiftAggTopNDevice) {
-    // SAFETY: `src` is `TopSrc*`, `dev` is valid.
     unsafe { (*src.cast::<TopSrc>()).dev = *dev };
 }
-
 unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = src.cast::<TopSrc>();
@@ -620,7 +575,6 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
         });
     }
 }
-
 #[inline]
 fn part_k0(s: &TopSrc, d: &CSiftPartDesc, clean: u32, has_patches: bool) -> CSiftTournBound {
     let mut k0 = if has_patches {
@@ -633,14 +587,12 @@ fn part_k0(s: &TopSrc, d: &CSiftPartDesc, clean: u32, has_patches: bool) -> CSif
     }
     k0
 }
-
 pub(super) unsafe fn expand_partition(
     s: *mut TopSrc,
     t: *mut c_void,
     pi: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s` and `s.c.plan` are valid.
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(2);
         let plan = &*(*(*s).c).plan;
@@ -737,11 +689,6 @@ pub(super) unsafe fn expand_partition(
         let _ = sift_host_pg_mcxt_reset((*s).pcx, err);
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_topn_open` (called by `col/f2/store/ops_ext.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_topn_open` in `col/f2/agg/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_topn_open(
     estate: *mut sift_abi::PgExecutorState,
@@ -752,7 +699,6 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
     dst: *mut CSiftAggTopNSource,
 ) -> bool {
     let mut opened = false;
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(3);
         pg_rs_call(ptr::null_mut(), |eb| {

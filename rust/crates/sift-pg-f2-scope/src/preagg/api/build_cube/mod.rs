@@ -1,9 +1,6 @@
-//! Direct Rust orchestration replacing `src/host_pg/f2_preagg_pg_exec2.c` (`build_cube` loop).
-
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
-
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_derived_list_stamps_current(
     verdict: *mut c_void,
@@ -14,48 +11,6 @@ unsafe fn sift_derived_list_stamps_current(
         crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current(verdict.cast(), dlp, snap)
     }
 }
-use crate::host::sift_maint_step_lock_waiter;
-
-use crate::f2::preagg::api::am::sift_part_open_desc;
-use crate::f2::preagg::api::build_cd::sift_dv_read;
-use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::part::{
-    derived_list_link_flags as sift_derived_list_link_flags,
-    pg_memctx_switch as MemoryContextSwitchTo,
-};
-use crate::host::sift_col_delta_gran_map;
-use crate::host::sift_derived_list_abort;
-use crate::host::sift_derived_list_begin_on_view;
-use crate::host::sift_derived_list_build_granule_current;
-use crate::host::sift_derived_list_copy_granule_remap;
-use crate::host::sift_derived_list_finish;
-use crate::host::sift_derived_list_remap_granule;
-use crate::host::sift_derived_list_set_deps_out;
-use crate::host::sift_derived_list_used;
-use crate::host::sift_dv_granule;
-use crate::host::sift_dv_granule_equal;
-pub(crate) use crate::host::sift_part_view_section;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
-use crate::host::host_alloc_bytes;
-use crate::host::sift_deps_writer_close;
-use crate::host::sift_derived_list_matches_plan;
-use crate::host::sift_part_section;
-use crate::host::sift_preagg_v2_cube_elems;
-use crate::host::sift_preagg_v2_member_rows;
-use crate::host::sift_preagg_v2_stage_granules;
-use crate::shared::CDerivedListBuildView;
-use crate::shared::CPreaggBudget;
-use crate::shared::CPreaggPart;
-use crate::shared::CSecInput;
-use crate::shared::SiftPartDesc;
-
 use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::derived_ledger_api::{
     record_granule_span, sift_derived_granule_record, sift_derived_record,
@@ -90,39 +45,57 @@ use super::stream_img::{
     sift_preagg_stream_member_rows, sift_preagg_v2_begin,
 };
 use super::{CPreaggPriorImageRemap, CPreaggSectionOpener};
-use crate::preagg::api::am::sift_preagg_packed_dv;
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::budget::sift_derived_budget_hit;
-use crate::preagg::derived::budget::sift_derived_budget_yield;
-use crate::preagg::derived::budget::sift_derived_progress_copied;
-use crate::preagg::derived::budget::sift_derived_progress_rows;
-use crate::preagg::lookup::deps::SiftDerivedListPart;
-use crate::preagg::lookup::rdep::sift_derived_list_stale_slots;
-use crate::preagg::lookup::read_api::sift_derived_list_open;
-
 use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_PAG_BUDGET_SLACK,
 };
+use crate::f2::preagg::api::am::sift_part_open_desc;
+use crate::f2::preagg::api::build_cd::sift_dv_read;
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
     SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS,
     SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
 };
-
+use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
+use crate::f2::preagg::part::{
+    derived_list_link_flags as sift_derived_list_link_flags,
+    pg_memctx_switch as MemoryContextSwitchTo,
+};
+use crate::host::sift_maint_step_lock_waiter;
+pub(crate) use crate::host::sift_part_view_section;
+use crate::host::{
+    host_alloc_bytes, sift_deps_writer_close, sift_derived_list_matches_plan, sift_part_section,
+    sift_preagg_v2_cube_elems, sift_preagg_v2_member_rows, sift_preagg_v2_stage_granules,
+};
+use crate::host::{
+    sift_col_delta_gran_map, sift_derived_list_abort, sift_derived_list_begin_on_view,
+    sift_derived_list_build_granule_current, sift_derived_list_copy_granule_remap,
+    sift_derived_list_finish, sift_derived_list_remap_granule, sift_derived_list_set_deps_out,
+    sift_derived_list_used, sift_dv_granule, sift_dv_granule_equal,
+};
+use crate::preagg::api::am::sift_preagg_packed_dv;
+use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
+use crate::preagg::derived::budget::{
+    sift_derived_budget_hit, sift_derived_budget_yield, sift_derived_progress_copied,
+    sift_derived_progress_rows,
+};
+use crate::preagg::lookup::deps::SiftDerivedListPart;
+use crate::preagg::lookup::rdep::sift_derived_list_stale_slots;
+use crate::preagg::lookup::read_api::sift_derived_list_open;
+use crate::shared::{CDerivedListBuildView, CPreaggBudget, CPreaggPart, CSecInput, SiftPartDesc};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 unsafe extern "C" {
     static sift_format_write_ceiling: c_int;
-
 }
-
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 use crate::f2::preagg::common::{
     MemoryContextDelete, MemoryContextReset, bms_next_member, sift_col_delta_part_map_free,
 };
-
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-
 #[derive(Copy, Clone)]
 struct PackedPreaggSource {
     preagg: *const CPreaggPart,
@@ -137,7 +110,6 @@ struct PackedPreaggSource {
     lookup_current: bool,
     lookup_stale: *const u8,
 }
-
 impl PackedPreaggSource {
     const fn zeroed() -> Self {
         Self {
@@ -155,14 +127,12 @@ impl PackedPreaggSource {
         }
     }
 }
-
 struct PriorSourceCache {
     cx: *mut sift_abi::HostMemCtx,
     rec: SiftDerivedRecord,
     src: PackedPreaggSource,
     valid: bool,
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_packed_source(
     index: *mut sift_abi::HostRel,
@@ -175,7 +145,6 @@ unsafe fn open_packed_source(
     dir: *const CSiftGranuleDesc,
     prior_dv: *const CDv,
 ) -> PackedPreaggSource {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut source = PackedPreaggSource::zeroed();
         if old.is_null()
@@ -300,7 +269,6 @@ unsafe fn open_packed_source(
         source
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn ensure_prior_source(
     cache: &mut PriorSourceCache,
@@ -314,7 +282,6 @@ unsafe fn ensure_prior_source(
     dir: *const CSiftGranuleDesc,
     prior_dv: *const CDv,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if r.is_null() {
             cache.valid = false;
@@ -349,7 +316,6 @@ unsafe fn ensure_prior_source(
         cache.valid = true;
     }
 }
-
 fn lookup_stale_at(prior: &PackedPreaggSource, rec: &SiftDerivedRecord, g: u32) -> bool {
     let pslot = record_range_slot(record_payload_range(rec), g);
     if prior.lookup.is_null() || prior.lookup_current {
@@ -358,10 +324,8 @@ fn lookup_stale_at(prior: &PackedPreaggSource, rec: &SiftDerivedRecord, g: u32) 
     if prior.lookup_stale.is_null() {
         return true;
     }
-    // SAFETY: `lookup_stale` bitmap covers all payload slots.
     unsafe { ((*prior.lookup_stale.add((pslot >> 3) as usize)) & (1u8 << (pslot & 7))) != 0 }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn granule_clean_in_prior(
     prior: &PackedPreaggSource,
@@ -374,7 +338,6 @@ unsafe fn granule_clean_in_prior(
     pred_phys: *const bool,
     gran_cx: *mut sift_abi::HostMemCtx,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let range = record_payload_range(rec);
         let pslot = record_range_slot(range, g);
@@ -417,7 +380,6 @@ unsafe fn granule_clean_in_prior(
         )
     }
 }
-
 unsafe fn repack_rebuild_stop(
     previous: *const SiftDerivedLedger,
     part_gen: u64,
@@ -429,7 +391,6 @@ unsafe fn repack_rebuild_stop(
     if !repack_sliced {
         return stop;
     }
-    // SAFETY: valid pointers when `repack_sliced` is true.
     unsafe {
         if repack_set.all {
             return end;
@@ -449,6 +410,5 @@ unsafe fn repack_rebuild_stop(
         stop
     }
 }
-
 mod exec;
 pub(super) use exec::*;

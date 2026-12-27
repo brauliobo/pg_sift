@@ -1,70 +1,6 @@
-//! Direct Rust `PgAstHost` engines for `sift_vec::cte_plan_ops::{left_engine,
-//! read_engine, series_engine}` plus `sift_cte_pg_cb_rs` and `run_cte_readers_raise_alike_rs`.
-
 #![cfg(feature = "host-pg")]
 #![allow(unused_imports)]
-
 mod rewrite_ast;
-use crate::plan::host::cte;
-use crate::plan::host::pg;
-use core::cell::RefCell;
-
-use sift_abi::pg::BOOLOID;
-use sift_host::SiftError;
-use sift_plan_ir::cte::barrier_driver::run_mat_barrier_props;
-use sift_plan_ir::cte::barrier_driver::run_query_mat_barrier;
-use sift_plan_ir::cte::body_driver::ColReachParams;
-use sift_plan_ir::cte::body_driver::run_check_body;
-use sift_plan_ir::cte::body_driver::run_col_reaches_rel;
-use sift_plan_ir::cte::body_driver::run_from_covers_uncond;
-use sift_plan_ir::cte::body_driver::run_grouped_bounds_ok;
-use sift_plan_ir::cte::body_driver::run_lhs_rels;
-use sift_plan_ir::cte::body_driver::run_reader_covers_cols;
-use sift_plan_ir::cte::body_driver::run_reader_takes_cols;
-use sift_plan_ir::cte::body_driver::run_ref_in_reading;
-use sift_plan_ir::cte::body_driver::run_setop_props;
-use sift_plan_ir::cte::body_driver::run_sub_quals_ok;
-use sift_plan_ir::cte::fold_driver::run_fold_consts;
-use sift_plan_ir::cte::fold_driver::run_query_own_raises;
-use sift_plan_ir::cte::hoist_driver::run_find_ancestors;
-use sift_plan_ir::cte::hoist_driver::run_parents_top_first;
-use sift_plan_ir::cte::hoist_driver::run_resolve_uncond_reach_ctes;
-use sift_plan_ir::cte::props_driver::SPINE_NONEMPTY;
-use sift_plan_ir::cte::props_driver::run_rel_unnullable_in_from;
-use sift_plan_ir::cte::props_driver::run_series_eval_fn;
-use sift_plan_ir::cte::props_driver::run_series_nonempty_ex;
-use sift_plan_ir::cte::props_driver::run_series_query_safe;
-use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
-use sift_plan_ir::cte::read_eval_driver::run_cte_union_all;
-use sift_plan_ir::cte::read_eval_driver::run_drops_rows;
-use sift_plan_ir::cte::read_eval_driver::run_from_has_full_join;
-use sift_plan_ir::cte::read_eval_driver::run_full_join_leaves;
-use sift_plan_ir::cte::read_eval_driver::run_full_join_merged_nonnull_ok;
-use sift_plan_ir::cte::read_eval_driver::run_full_join_reads_both;
-use sift_plan_ir::cte::read_eval_driver::run_note_exact_reader;
-use sift_plan_ir::cte::read_eval_driver::run_postagg_mat_dep_ok;
-use sift_plan_ir::cte::read_eval_driver::run_quiet_own_raises_ok;
-use sift_plan_ir::cte::read_eval_driver::run_reader_conds;
-use sift_plan_ir::cte::read_eval_driver::run_record_lat_fence;
-use sift_plan_ir::cte::window_driver::run_window_subquery_props;
-use sift_plan_ir::pg_ast::PgPtr;
-use sift_vec::cte_plan::left_engine::run_grouped_barrier;
-use sift_vec::cte_plan::left_engine::run_grouped_setop;
-use sift_vec::cte_plan::left_engine::run_lat_fn_after_body;
-use sift_vec::cte_plan::left_engine::run_lat_join_after_uncond;
-use sift_vec::cte_plan::left_engine::run_lat_subq_after_body;
-use sift_vec::cte_plan::left_engine::run_left_nonempty_walk;
-use sift_vec::cte_plan::left_engine::run_left_spine_ok;
-use sift_vec::cte_plan::left_engine::run_projection_source;
-use sift_vec::cte_plan::left_engine::run_quals_ec_safe;
-use sift_vec::cte_plan::left_engine::run_rte_subquery;
-use sift_vec::cte_plan::pg::PgAstHost;
-use sift_vec::cte_plan::read_engine::ReadEngine;
-use sift_vec::cte_plan::series_engine::run_resolve_rte_values_rows;
-use sift_vec::cte_plan::series_engine::run_series_column_ref;
-use sift_vec::cte_plan::series_engine::run_series_multi_ok;
-use sift_vec::cte_plan::series_engine::run_values_query_inspect;
-
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::fold::{OwnRaisesCxRs, folded_query_cached_rs};
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
@@ -103,11 +39,46 @@ use crate::plan::cte::tree::{
     series_subst_mutator, unwrap_relabel, walk_expr, walk_query,
 };
 use crate::plan::host::client::read;
-
+use crate::plan::host::{cte, pg};
+use core::cell::RefCell;
+use sift_abi::pg::BOOLOID;
+use sift_host::SiftError;
+use sift_plan_ir::cte::barrier_driver::{run_mat_barrier_props, run_query_mat_barrier};
+use sift_plan_ir::cte::body_driver::{
+    ColReachParams, run_check_body, run_col_reaches_rel, run_from_covers_uncond,
+    run_grouped_bounds_ok, run_lhs_rels, run_reader_covers_cols, run_reader_takes_cols,
+    run_ref_in_reading, run_setop_props, run_sub_quals_ok,
+};
+use sift_plan_ir::cte::fold_driver::{run_fold_consts, run_query_own_raises};
+use sift_plan_ir::cte::hoist_driver::{
+    run_find_ancestors, run_parents_top_first, run_resolve_uncond_reach_ctes,
+};
+use sift_plan_ir::cte::props_driver::{
+    SPINE_NONEMPTY, run_rel_unnullable_in_from, run_series_eval_fn, run_series_nonempty_ex,
+    run_series_query_safe,
+};
+use sift_plan_ir::cte::read_eval_driver::{
+    run_cte_inlined, run_cte_union_all, run_drops_rows, run_from_has_full_join,
+    run_full_join_leaves, run_full_join_merged_nonnull_ok, run_full_join_reads_both,
+    run_note_exact_reader, run_postagg_mat_dep_ok, run_quiet_own_raises_ok, run_reader_conds,
+    run_record_lat_fence,
+};
+use sift_plan_ir::cte::window_driver::run_window_subquery_props;
+use sift_plan_ir::pg_ast::PgPtr;
+use sift_vec::cte_plan::left_engine::{
+    run_grouped_barrier, run_grouped_setop, run_lat_fn_after_body, run_lat_join_after_uncond,
+    run_lat_subq_after_body, run_left_nonempty_walk, run_left_spine_ok, run_projection_source,
+    run_quals_ec_safe, run_rte_subquery,
+};
+use sift_vec::cte_plan::pg::PgAstHost;
+use sift_vec::cte_plan::read_engine::ReadEngine;
+use sift_vec::cte_plan::series_engine::{
+    run_resolve_rte_values_rows, run_series_column_ref, run_series_multi_ok,
+    run_values_query_inspect,
+};
 pub fn resolve_values_rtes_rs(q: u64, outer: u64) -> Result<u64, SiftError> {
     pred(162, q, outer, 0)
 }
-
 #[inline]
 fn pack_qflags_rs(q: u64) -> u64 {
     if q == 0 {
@@ -162,7 +133,6 @@ fn pack_qflags_rs(q: u64) -> u64 {
         | bit(read::query_limit_option(q) == PG_LIMIT_COUNT, 28)
         | bit(rlen == 1 && rti0 == 1 && f0_fn, 29)
 }
-
 pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0; 4];
     let n = if b == 1 { unwrap_relabel(a) } else { a };
@@ -272,8 +242,6 @@ pub(super) fn rewrite_function(a: u64) -> Result<[u64; 4], SiftError> {
         u64::from(is_jsonb_srf_oid_rs(fid)?),
     ])
 }
-
-/// Core PG AST callback logic (`sift_cte_pg_cb`) implemented in Rust via `pl_cte_leaf`.
 pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     match op {
@@ -418,20 +386,12 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
     }
     Ok(out)
 }
-
-// =========================================================================
-// Series engine host (replaces cte_series_ext_cb in agg_plan_pl_cte_read_series.c)
-// =========================================================================
-
 struct SeriesHost;
-
 impl PgAstHost for SeriesHost {
     type Error = SiftError;
-
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
         pg_cb_rs(op, a, b, c)
     }
-
     fn ext(
         &self,
         op: u32,
@@ -669,7 +629,6 @@ impl PgAstHost for SeriesHost {
         Ok(out)
     }
 }
-
 pub fn run_resolve_rte_values_rows_rs(
     q: u64,
     rte: u64,
@@ -682,7 +641,6 @@ pub fn run_resolve_rte_values_rows_rs(
     let mut h = SeriesHost;
     run_resolve_rte_values_rows(&mut h, q, rte, outer, depth)
 }
-
 pub fn run_target_series_nonempty_ex_rs(
     q: u64,
     outer: &[u64],
@@ -701,17 +659,14 @@ pub fn run_target_series_nonempty_ex_rs(
     )?;
     Ok(ne && (!need_multi || m))
 }
-
 pub fn run_target_series_nonempty_direct(q: u64, outer: &[u64]) -> Result<bool, SiftError> {
     run_target_series_nonempty_ex_rs(q, outer, SPINE_NONEMPTY, &[])
 }
-
 pub fn run_values_query_quiet_direct(q: u64, outer: &[u64]) -> Result<bool, SiftError> {
     let mut h = SeriesHost;
     let (_, quiet, _) = run_values_query_inspect(&mut h, q, outer, &[], false, false)?;
     Ok(quiet)
 }
-
 pub fn run_series_nonempty_direct(
     host: &mut PgCteHost,
     q: u64,
@@ -722,7 +677,6 @@ pub fn run_series_nonempty_direct(
     p_list_free(oq);
     Ok(ok)
 }
-
 pub fn run_series_column_ref_rs(
     q: u64,
     r1: u32,
@@ -740,7 +694,6 @@ pub fn run_series_column_ref_rs(
     let mut h = SeriesHost;
     run_series_column_ref(&mut h, q, r1 as i32, r2 as i32, values_lists, &tr)
 }
-
 pub fn run_series_multi_ok_rs(
     rq: u64,
     values_lists: u64,
@@ -769,6 +722,5 @@ pub fn run_series_multi_ok_rs(
         &tr,
     )
 }
-
 pub use crate::plan::cte::left::*;
 pub use crate::plan::cte::read::*;

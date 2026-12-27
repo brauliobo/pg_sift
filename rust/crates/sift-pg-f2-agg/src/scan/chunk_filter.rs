@@ -1,37 +1,18 @@
-//! C-ABI FFI cutover for `src/col/f2/scan/chunk_filter.c` (`col/f2/scan/int.h`):
-//! - `sift_f2_cfilt_apply_res`
-//! - `sift_f2_colview_decoded_bytes`
-//! - `sift_f2_scan_decode_pred_views`
-//! - `sift_f2_scan_decode_payload_views`
-//!
-//! (`sift_f2_granule_filter_ops` and `sift_f2_filter_chunks` stay in thin C glue in `f2e_soa_hooks.c`.)
-
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads, sift_f2e_pg_decode_view,
     sift_f2e_pg_f2scan_decode_view,
 };
+use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::slice;
-
-use crate::source::pred::CColView;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_SHAPE};
+use sift_pg_f2_storage::consts::{SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED};
+use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 use sift_pg_table::col::api::SiftColSchema;
-
-use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
-
-// SiftCfiltResult (`src/col/granule/filter.h`)
-
-use sift_pg_f2_storage::consts::SIFT_CFILT_ALL_FALSE;
-
-use sift_pg_f2_storage::consts::SIFT_CFILT_BITS;
-
-use sift_pg_f2_storage::consts::SIFT_CFILT_UNSUPPORTED;
-
-/// Extracted view of `F2Scan` decode fields.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2ScanDecodeView {
@@ -45,13 +26,6 @@ pub struct CF2ScanDecodeView {
     pub sink_dict: *const bool,
     pub bytes_decoded: *mut u64,
 }
-
-/// Applies compressed chunk-filter result `res` to active bitmap `active`
-/// (`sift_f2_cfilt_apply_res`).
-///
-/// # Safety
-/// `active`, `nactive`, and `decided` must be valid; `mask` and `recheck` must cover `nrows` bits
-/// when `res == SIFT_CFILT_BITS`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_cfilt_apply_res(
     res: u32,
@@ -63,7 +37,6 @@ pub unsafe fn sift_f2_cfilt_apply_res(
     nactive: *mut u32,
     decided: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if res == SIFT_CFILT_UNSUPPORTED as u32 {
             return false;
@@ -72,7 +45,6 @@ pub unsafe fn sift_f2_cfilt_apply_res(
             core::ptr::write_bytes(active, 0, SIFT_CFILT_WORDS);
             *nactive = 0;
             *decided = true;
-
             return true;
         }
         if res == SIFT_CFILT_BITS as u32 {
@@ -94,7 +66,6 @@ pub unsafe fn sift_f2_cfilt_apply_res(
                     count += act_sl[w].count_ones();
                     any_rc |= act_sl[w] & rc_sl[w];
                 }
-
                 *nactive = count;
                 *decided = count == 0 || any_rc == 0;
             } else {
@@ -105,7 +76,6 @@ pub unsafe fn sift_f2_cfilt_apply_res(
                     }
                     count += act_sl[w].count_ones();
                 }
-
                 *nactive = count;
                 *decided = true;
             }
@@ -115,19 +85,12 @@ pub unsafe fn sift_f2_cfilt_apply_res(
         true
     }
 }
-
-/// Computes decoded byte count of `cv` for `rows[0..nrows]` (or all `n` rows)
-/// (`sift_f2_colview_decoded_bytes`).
-///
-/// # Safety
-/// `cv` must be valid; when `rows` is non-null it holds `nrows` row indices `< n`.
 pub unsafe extern "C" fn sift_f2_colview_decoded_bytes(
     cv: *const CColView,
     n: c_int,
     rows: *const u16,
     nrows: c_int,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cv.is_null() {
             return 0;
@@ -162,11 +125,6 @@ pub unsafe extern "C" fn sift_f2_colview_decoded_bytes(
         bytes
     }
 }
-
-/// Decodes predicate column views for undecided predicates (`sift_f2_scan_decode_pred_views`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_scan_decode_pred_views`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_decode_pred_views(
     s: *const sift_abi::HostF2Scan,
@@ -178,14 +136,12 @@ pub unsafe extern "C" fn sift_f2_scan_decode_pred_views(
     nrows: c_int,
     views: *mut CColView,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || schema.is_null() || views.is_null() {
             return;
         }
         let dv = load_decode_view(s);
         let cols = (*schema).cols;
-
         for k in 0..dv.npreds.max(0) as usize {
             if !decided.is_null() && *decided.add(k) {
                 continue;
@@ -231,7 +187,6 @@ pub unsafe extern "C" fn sift_f2_scan_decode_pred_views(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn decode_view_and_count(
     def: *const SiftColDef,
@@ -244,7 +199,6 @@ unsafe fn decode_view_and_count(
     vc: *mut CColView,
     bytes_decoded: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::uninit_header();
         sift_f2e_pg_decode_view(def, v, leaf, n, as_dict, rows, nrows, vc, eb.as_mut_ptr());
@@ -254,7 +208,6 @@ unsafe fn decode_view_and_count(
         }
     }
 }
-
 unsafe fn load_decode_view(s: *const sift_abi::HostF2Scan) -> CF2ScanDecodeView {
     let mut dv = CF2ScanDecodeView {
         preds: core::ptr::null(),
@@ -267,15 +220,9 @@ unsafe fn load_decode_view(s: *const sift_abi::HostF2Scan) -> CF2ScanDecodeView 
         sink_dict: core::ptr::null(),
         bytes_decoded: core::ptr::null_mut(),
     };
-    // SAFETY: non-throwing accessor.
     unsafe { sift_f2e_pg_f2scan_decode_view(s, &mut dv) };
     dv
 }
-
-/// Decodes return / sink payload column views (`sift_f2_scan_decode_payload_views`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_scan_decode_payload_views`.
 pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
     s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
@@ -285,14 +232,12 @@ pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
     nrows: c_int,
     views: *mut CColView,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || schema.is_null() || views.is_null() {
             return;
         }
         let dv = load_decode_view(s);
         let cols = (*schema).cols;
-
         if !dv.has_sink && !dv.ret_leaf.is_null() {
             for &leaf in sift_pg_base::guard::opt_slice(dv.ret_leaf, dv.nret.max(0) as usize) {
                 let lu = leaf as usize;
@@ -312,7 +257,6 @@ pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
                 }
             }
         }
-
         if !dv.sink_leaves.is_null() {
             for (j, &leaf) in
                 sift_pg_base::guard::opt_slice(dv.sink_leaves, dv.nsink_leaves.max(0) as usize)
@@ -327,7 +271,6 @@ pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
                     } else {
                         *dv.sink_dict.add(j)
                     };
-
                     decode_view_and_count(
                         cols.add(lu),
                         v,

@@ -1,14 +1,3 @@
-//! Rust orchestration for scope journal creation, managed-journal memo, validation,
-//! cleanup, candidate ranking, and alter guards (`col_scope_make.c`).
-
-use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::pg_prim::sift_cpg_pfree;
 use crate::{host::agg::sift_rs_scope_hop_attrs, host::agg::sift_rs_scope_journal_rank};
 use crate::{
@@ -16,23 +5,25 @@ use crate::{
     host::f2::sift_rs_f2b_pending_journal_clear, host::f2::sift_rs_f2b_pending_journal_has,
     host::f2::sift_rs_f2b_pending_journal_list,
 };
-
+use core::cell::RefCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const MANAGED_MEMO_N: usize = 8;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_JOURNAL_EMPTY;
-
 #[derive(Copy, Clone, Default)]
 struct ManagedMemoEntry {
     index: u32,
     gen_val: u64,
     managed: bool,
 }
-
 struct ManagedMemoState {
     entries: [ManagedMemoEntry; MANAGED_MEMO_N],
     slot: u32,
 }
-
 thread_local! {
     static MANAGED_MEMO: RefCell<ManagedMemoState> = const {
         RefCell::new(ManagedMemoState {
@@ -45,7 +36,6 @@ thread_local! {
         })
     };
 }
-
 fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
     let c_pair: bool = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::host_b2::journal_managed_precheck(u64::from(index), output, eb)
@@ -82,16 +72,10 @@ fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
     }
     Ok(managed)
 }
-
-/// `sift_scope_journal_managed` in Rust.
-///
-/// # Safety
-/// `out` must be valid.
 pub unsafe fn sift_rs_scope_journal_managed(index: u32, out: *mut bool) -> Result<(), SiftError> {
     unsafe { *out = journal_managed_inner(index)? };
     Ok(())
 }
-
 fn journal_cand_rank(ioid: u32, open_idx: *mut c_void, scope_key: i16) -> Result<c_int, SiftError> {
     if unsafe { crate::ks::sift_ks_binary_upgrade() } {
         return Ok(if journal_managed_inner(ioid)? { 2 } else { 0 });
@@ -101,7 +85,6 @@ fn journal_cand_rank(ioid: u32, open_idx: *mut c_void, scope_key: i16) -> Result
     })?;
     Ok(sift_rs_scope_journal_rank(c_att as i16, scope_key))
 }
-
 fn journal_index_inner(
     rel: *mut HostRel,
     member: i16,
@@ -186,11 +169,6 @@ fn journal_index_inner(
     }
     Ok(best)
 }
-
-/// `sift_scope_journal_index` in Rust.
-///
-/// # Safety
-/// `rel`, `out` must be valid.
 pub unsafe fn sift_rs_scope_journal_index(
     rel: *mut HostRel,
     member: i16,
@@ -201,11 +179,6 @@ pub unsafe fn sift_rs_scope_journal_index(
     unsafe { *out = journal_index_inner(rel, member, scope_key, pair_btree)? };
     Ok(())
 }
-
-/// `sift_scope_hop_journal` in Rust.
-///
-/// # Safety
-/// `rel`, `out`, and `eb` must be valid.
 pub unsafe fn sift_rs_scope_hop_journal(
     rel: *mut HostRel,
     hop: c_int,
@@ -215,24 +188,20 @@ pub unsafe fn sift_rs_scope_hop_journal(
     out: *mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let mut member = 0i16;
-            let mut scope_key = 0i16;
-            {
-                sift_rs_scope_hop_attrs(hop, a, b, &mut member, &mut scope_key)
+    unsafe {
+        {
+            let _f = || {
+                let (mut member, mut scope_key) = (0i16, 0i16);
+                {
+                    sift_rs_scope_hop_attrs(hop, a, b, &mut member, &mut scope_key)
+                };
+                *out = journal_index_inner(rel, member, scope_key, btree)?;
+                Ok(())
             };
-            unsafe { *out = journal_index_inner(rel, member, scope_key, btree)? };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+            sift_pg_base::guard::run_ffi(eb, _f)
+        }
     }
 }
-
-/// `sift_scope_journal_make` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_journal_make(
     spec: *const c_void,
@@ -281,11 +250,6 @@ pub unsafe fn sift_rs_scope_journal_make(
     *out_oid = bc_journal;
     Ok(())
 }
-
-/// `sift_scope_journal_drop_unused` in Rust.
-///
-/// # Safety
-/// `eb` must be valid.
 pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
     let mut sc_journals: *mut u32 = Default::default();
     let sc_count: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
@@ -306,13 +270,7 @@ pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
     }
     Ok(())
 }
-
-/// `sift_scope_journals_validate` in Rust.
-///
-/// # Safety
-/// `eb` must be valid.
 pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut raw = ptr::null_mut();
         let mut n = 0u32;
@@ -345,7 +303,6 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
         for g in 0..ngroups {
             let s = gstarts[g] as usize;
             let e = gstarts[g + 1] as usize;
-
             host_result!(super::ffi::sift_sc_validate_group(
                 gheaps[g],
                 &mut limit,
@@ -353,7 +310,6 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
                 (e - s) as i32
             ))?;
         }
-
         sift_pg_base::host_result!(super::ffi::sift_sc_validate_finish(
             limit,
             sorted.as_ptr(),
@@ -363,11 +319,6 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
         Ok(())
     }
 }
-
-/// `sift_scope_journal_alter` in Rust.
-///
-/// # Safety
-/// `index` and `eb` must be valid.
 pub unsafe fn sift_rs_scope_journal_alter(index: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
     {
         let _f = || unsafe { host_result!(super::host_b2::journal_alter_check(index.cast())) };

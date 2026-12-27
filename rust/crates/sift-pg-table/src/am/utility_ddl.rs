@@ -1,30 +1,17 @@
-//! Rust orchestration for `ProcessUtility` / event-trigger DDL hooks (`alter_index_options`,
-//! `alter_derived_tree`, `prepare_drop_indexes`, `brin_check`, `check_alter_deps`,
-//! `derived_ddl`, `before`/`after` hooks), calling flat PG leaf primitives via `tbl_util_leaf`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
-use crate::am::util::alter_idx_leaf_step;
-use crate::am::util::alter_idx_lock_col_leaf;
-use crate::am::util::alter_idx_lock_part_leaf;
-use crate::am::util::alter_idx_scan_leaf;
-use crate::am::util::alter_tree_finish_leaf;
-use crate::am::util::alter_tree_step_leaf;
-use crate::am::util::ddl_indexes_leaf;
-use crate::am::util::evtrig_info_leaf;
-use crate::am::util::oid_action_leaf;
-use crate::am::util::prepare_drop_indexes_leaf;
+use crate::am::util::{
+    alter_idx_leaf_step, alter_idx_lock_col_leaf, alter_idx_lock_part_leaf, alter_idx_scan_leaf,
+    alter_tree_finish_leaf, alter_tree_step_leaf, ddl_indexes_leaf, evtrig_info_leaf,
+    oid_action_leaf, prepare_drop_indexes_leaf,
+};
 use crate::am::utility::wake_built_index;
 use crate::common::{INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
 use crate::f2::leaf::{Q_UTIL_ALTER_SET_CMDS, tbl_q};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 pub const LOCK_SHARE_ROW_EXCL: c_int = 6;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts_shared::LOCK_ACCESS_EXCL;
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CAlterIdxScan {
     pub has_opts: bool,
@@ -42,7 +29,6 @@ pub struct CAlterIdxScan {
     pub opts_list: *mut c_void,
     pub rem_list: *mut c_void,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CEvTrigInfo {
     pub valid: bool,
@@ -56,7 +42,6 @@ pub struct CEvTrigInfo {
     pub rename_oid: u32,
     pub rename_owns_col: bool,
 }
-
 fn alter_derived_tree(
     oid: u32,
     stmt: *mut c_void,
@@ -71,7 +56,6 @@ fn alter_derived_tree(
     }
     alter_tree_finish_leaf(oid, rebind)
 }
-
 fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError> {
     let sc = alter_idx_scan_leaf(stmt)?;
     if !sc.has_opts {
@@ -88,7 +72,6 @@ fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError>
     if sc.relid == INVALID_OID || !sc.is_derived {
         return Ok(());
     }
-    // RELKIND_PARTITIONED_INDEX == b'I'
     if sc.relkind == b'I' {
         if !before || !sc.owns {
             return Ok(());
@@ -125,7 +108,6 @@ fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError>
     }
     alter_idx_leaf_step(sc.relid, false, sc.rebind, sc.tuning)
 }
-
 pub fn derived_ddl_dispatch(
     fcinfo: *mut sift_abi::HostCallInfo,
     prepared_drop: *const c_void,
@@ -151,7 +133,6 @@ pub fn derived_ddl_dispatch(
             }
         }
     }
-
     if !ev.before && ev.kind == 4 {
         if ev.is_derived || ev.is_col_am {
             let mut ix: Vec<u32> = Vec::new();
@@ -173,29 +154,28 @@ pub fn derived_ddl_dispatch(
     }
     Ok(false)
 }
-
 pub fn check_brin_violation(violation: c_int, relname: *const c_char) -> Result<(), SiftError> {
-    if violation == 1 {
-        // SAFETY: `relname` is a valid C string from `RangeVar`.
-        let name = unsafe { cstr_str(relname) };
-        return Err(raise_pg_err(
-            TABLE_ERR_FEATURE_NOT_SUPPORTED,
-            &format!("BRIN indexes are not supported on sift_table \"{name}\""),
-            None,
-            Some("Use a B-tree index instead; sift_table keeps per-granule min/max zones."),
-        ));
+    unsafe {
+        if violation == 1 {
+            let name = cstr_str(relname);
+            return Err(raise_pg_err(
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                &format!("BRIN indexes are not supported on sift_table \"{name}\""),
+                None,
+                Some("Use a B-tree index instead; sift_table keeps per-granule min/max zones."),
+            ));
+        }
+        if violation == 2 {
+            let name = cstr_str(relname);
+            return Err(raise_pg_err(
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                &format!(
+                    "cannot set access method of table \"{name}\" to sift_table while it has a BRIN index"
+                ),
+                None,
+                Some("Drop the BRIN index first, or keep the table on heap."),
+            ));
+        }
+        Ok(())
     }
-    if violation == 2 {
-        // SAFETY: `relname` is a valid C string from `RangeVar`.
-        let name = unsafe { cstr_str(relname) };
-        return Err(raise_pg_err(
-            TABLE_ERR_FEATURE_NOT_SUPPORTED,
-            &format!(
-                "cannot set access method of table \"{name}\" to sift_table while it has a BRIN index"
-            ),
-            None,
-            Some("Drop the BRIN index first, or keep the table on heap."),
-        ));
-    }
-    Ok(())
 }

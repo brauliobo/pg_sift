@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: f1.
-
 crate::agg_plan_hooks! {
     f1: F1Hooks;
     [unsafe ] unsafe fn pg_alloc_u8(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, sift_host::SiftError>;

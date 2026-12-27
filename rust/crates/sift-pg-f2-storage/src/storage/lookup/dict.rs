@@ -1,20 +1,9 @@
-//! Thin C-ABI shims for PG lookup scan/probe helpers (`src/host_pg/f2_lookup_pg*.c`)
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_part::lookup_dict`.
-
-use core::ffi::c_int;
-
-use sift_f2_part::lookup::dict::BtreePrefixScore;
-use sift_f2_part::lookup::dict::btree_last_distinct_key;
-use sift_f2_part::lookup::dict::collect_granule_prefetch_fks;
-use sift_f2_part::lookup::dict::lookup_hdr_attrs_mask;
-use sift_f2_part::lookup::dict::score_lookup_btree;
-
 use crate::guard::{opt_slice, opt_slice_mut};
-
-/// Collects run-length deduplicated FKs to prefetch (`sift_derived_cache_prefetch_entities`).
-///
-/// # Safety
-/// `fks` and `out_fks` hold `nrows` `i64`s; optional slices hold `nrows` items when non-null.
+use core::ffi::c_int;
+use sift_f2_part::lookup::dict::{
+    BtreePrefixScore, btree_last_distinct_key, collect_granule_prefetch_fks, lookup_hdr_attrs_mask,
+    score_lookup_btree,
+};
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
     fks: *const i64,
@@ -27,7 +16,6 @@ pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
     out_fks: *mut i64,
     out_n: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nr = usize::try_from(nrows).unwrap_or(0);
         let (fsl, fnl, fl_nl, fl_tg, sel, dst) = (
@@ -45,19 +33,10 @@ pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
         Ok(())
     }
 }
-
-/// Finds `last_key` index across `keys[0..n)` (`eval_lookup_btree` in `f2_lookup_pg_probe.c`).
-///
-/// # Safety
-/// `keys` holds `n` readable `i8`s.
 pub unsafe fn sift_rs_lookup_btree_last_key(keys: *const i8, n: c_int) -> c_int {
     let len = usize::try_from(n).unwrap_or(0);
-    // SAFETY: `keys` holds `len` readable `i8`s.
     btree_last_distinct_key(unsafe { opt_slice(keys, len) })
 }
-
-/// Validates and scores a btree lookup candidate (`eval_lookup_btree` in `f2_lookup_pg_probe.c`).
-///
 pub fn sift_rs_lookup_btree_score(
     mask: u32,
     want: u32,
@@ -71,7 +50,6 @@ pub fn sift_rs_lookup_btree_score(
     *out = res;
     res.ok
 }
-
 pub fn sift_rs_lookup_hdr_attrs_mask(
     lk_attr: i16,
     key0: i16,

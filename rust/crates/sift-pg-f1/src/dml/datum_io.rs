@@ -1,12 +1,11 @@
-//! Pure Rust Format 1 datum <-> column value conversion (`image_of_rs`,
-//! `image_datum_rs`, `value_out_rs`, `row_in_rs`, `att_store_rs`), replacing
-//! the 135-line C helpers formerly in `table_f1_pg_slots.c`.
-
 use crate::abi::consts::UUID_LEN;
+use crate::dml::c_prims::{col_off, rd_at, wr_at};
+use crate::dml::leaf::CSiftTblLayout;
+use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
+use crate::table::common::pg_alloc_in;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_NUMERIC,
     SIFT_COLTAG_UNKNOWN,
@@ -14,22 +13,14 @@ use sift_abi::col::{
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{BPCHAROID, NUMERICOID, UUIDOID};
 use sift_host::SiftError;
-
-use crate::dml::c_prims::{col_off, rd_at, wr_at};
-use crate::dml::leaf::CSiftTblLayout;
-use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
-use crate::table::common::pg_alloc_in;
-use sift_pg_col::types::sift_flip7_types_key_numeric;
-
 use sift_pg_base::pg::float4::{narrow, wide};
-
+use sift_pg_col::types::sift_flip7_types_key_numeric;
 const VEC_I_OFF: usize = 8;
 const VEC_F_OFF: usize = 16;
 const VEC_CODES_OFF: usize = 24;
 const DICT_OFF_OFF: usize = 8;
 const DICT_BYTES_OFF: usize = 16;
 const VAL_LEN_OFF: usize = 8;
-
 #[inline]
 fn f8_key_rs(f: f64) -> i64 {
     let b = if f.is_nan() {
@@ -39,13 +30,11 @@ fn f8_key_rs(f: f64) -> i64 {
     };
     (b ^ (((b as i64) >> 63) as u64 >> 1)) as i64
 }
-
 #[inline]
 fn f8_from_key_rs(k: i64) -> f64 {
     let u = k as u64;
     f64::from_bits(u ^ (((u as i64) >> 63) as u64 >> 1))
 }
-
 #[inline]
 pub(crate) fn att_store_rs(
     att_ptr: *const c_void,
@@ -53,26 +42,27 @@ pub(crate) fn att_store_rs(
     attbyval: bool,
     attlen: i16,
 ) -> (u8, u8) {
-    let mut scale = 0u8;
-    if base_typid == NUMERICOID {
-        let ok = unsafe { sift_col_numeric_scale(att_ptr, &mut scale) };
-        return (if ok { SIFT_COLS_INT } else { SIFT_COLS_VAR }, scale);
+    unsafe {
+        let mut scale = 0u8;
+        if base_typid == NUMERICOID {
+            let ok = sift_col_numeric_scale(att_ptr, &mut scale);
+            return (if ok { SIFT_COLS_INT } else { SIFT_COLS_VAR }, scale);
+        }
+        if base_typid == BPCHAROID || base_typid == UUIDOID {
+            return (SIFT_COLS_STR, 0);
+        }
+        let mut store: c_int = 0;
+        if sift_col_leaf_store(base_typid, &mut store) {
+            return (store as u8, 0);
+        }
+        let st = if attbyval && matches!(attlen, 1 | 2 | 4 | 8) {
+            SIFT_COLS_INT
+        } else {
+            SIFT_COLS_VAR
+        };
+        (st, 0)
     }
-    if base_typid == BPCHAROID || base_typid == UUIDOID {
-        return (SIFT_COLS_STR, 0);
-    }
-    let mut store: c_int = 0;
-    if unsafe { sift_col_leaf_store(base_typid, &mut store) } {
-        return (store as u8, 0);
-    }
-    let st = if attbyval && matches!(attlen, 1 | 2 | 4 | 8) {
-        SIFT_COLS_INT
-    } else {
-        SIFT_COLS_VAR
-    };
-    (st, 0)
 }
-
 #[inline]
 pub(crate) fn image_datum_rs(
     attbyval: bool,
@@ -80,27 +70,28 @@ pub(crate) fn image_datum_rs(
     p: *const u8,
     len: u32,
 ) -> Result<u64, SiftError> {
-    if !attbyval {
-        let sz = (len as usize).max(size_of::<usize>());
-        let c = pg_alloc_in(ptr::null_mut(), sz, false)?.cast::<u8>();
-        if len > 0 {
-            unsafe { ptr::copy_nonoverlapping(p, c, len as usize) };
+    unsafe {
+        if !attbyval {
+            let sz = (len as usize).max(size_of::<usize>());
+            let c = pg_alloc_in(ptr::null_mut(), sz, false)?.cast::<u8>();
+            if len > 0 {
+                ptr::copy_nonoverlapping(p, c, len as usize);
+            }
+            return Ok(c as usize as u64);
         }
-        return Ok(c as usize as u64);
+        let mut buf = [0u8; 8];
+        let n = (len as usize).min(8);
+        if n > 0 {
+            ptr::copy_nonoverlapping(p, buf.as_mut_ptr(), n);
+        }
+        Ok(match attlen {
+            1 => u64::from(buf[0]),
+            2 => u64::from(u16::from_ne_bytes([buf[0], buf[1]])),
+            4 => u64::from(u32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]])),
+            _ => u64::from_ne_bytes(buf),
+        })
     }
-    let mut buf = [0u8; 8];
-    let n = (len as usize).min(8);
-    if n > 0 {
-        unsafe { ptr::copy_nonoverlapping(p, buf.as_mut_ptr(), n) };
-    }
-    Ok(match attlen {
-        1 => u64::from(buf[0]),
-        2 => u64::from(u16::from_ne_bytes([buf[0], buf[1]])),
-        4 => u64::from(u32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]])),
-        _ => u64::from_ne_bytes(buf),
-    })
 }
-
 fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), SiftError> {
     if attbyval {
         let b = pg_alloc_in(ptr::null_mut(), size_of::<usize>(), false)?.cast::<u8>();
@@ -115,7 +106,6 @@ fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), 
     let det = crate::table::f2::pg::packed_value(d as usize)?;
     Ok((det.data as *const u8, (det.length as u32)))
 }
-
 pub(crate) fn value_out_rs(
     desc: *mut c_void,
     attno: c_int,
@@ -123,7 +113,6 @@ pub(crate) fn value_out_rs(
     vec: *const c_void,
     idx: u32,
 ) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?;
         let attlen = ai.length as i16;
@@ -169,12 +158,10 @@ pub(crate) fn value_out_rs(
                 let len = o1 - o0;
                 let total = 4 + len;
                 let t = pg_alloc_in(ptr::null_mut(), total, false)?.cast::<u8>();
-
                 ptr::write(t.cast::<u32>(), (total as u32) << 2);
                 if len > 0 {
                     ptr::copy_nonoverlapping(sp, t.add(4), len);
                 }
-
                 Ok(t as usize as u64)
             }
             _ => {
@@ -187,7 +174,6 @@ pub(crate) fn value_out_rs(
         }
     }
 }
-
 pub(crate) fn row_in_rs(
     l: *const CSiftTblLayout,
     desc: *mut c_void,
@@ -196,7 +182,6 @@ pub(crate) fn row_in_rs(
     isnull: *const bool,
     row: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let lr = &*l;
         let ncols = rd_at::<c_int>(lr.schema, col_off::SCHEMA_NCOLS);
@@ -204,12 +189,10 @@ pub(crate) fn row_in_rs(
         let val_arr =
             pg_alloc_in(ptr::null_mut(), nc.max(1) * col_off::VAL_SIZE, true)?.cast::<u8>();
         let elem_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<*mut c_void>(), true)?;
-
         wr_at(row, col_off::ROW_TID, tid);
         wr_at(row, 8, ncols);
         wr_at(row, col_off::ROW_VAL, val_arr);
         wr_at(row, col_off::ROW_ELEM, elem_arr);
-
         let cols: *const u8 = rd_at(lr.schema, col_off::SCHEMA_COLS);
         let mut exc: Vec<u8> = Vec::new();
         for a in 1..=lr.natts {
@@ -271,7 +254,6 @@ pub(crate) fn row_in_rs(
                         wr_at::<u32>(v_p, VAL_LEN_OFF, UUID_LEN as u32);
                     } else {
                         let td = crate::table::f2::pg::packed_data(d as usize)?;
-
                         wr_at::<u64>(v_p, col_off::VAL_V, td.data as usize as u64);
                         wr_at::<u32>(v_p, VAL_LEN_OFF, td.length as u32);
                     }
@@ -286,12 +268,10 @@ pub(crate) fn row_in_rs(
             }
             if !fits {
                 let (sp, slen) = image_of_rs(attbyval, attlen, d)?;
-
                 wr_at::<bool>(v_p, col_off::VAL_ISNULL, true);
                 wr_at::<bool>(v_p, col_off::VAL_OVERFLOW, true);
                 wr_at::<u8>(v_p, col_off::VAL_TAG, SIFT_COLTAG_UNKNOWN);
                 wr_at::<u32>(v_p, VAL_LEN_OFF, slen);
-
                 exc.extend_from_slice(&(a as u16).to_ne_bytes());
                 exc.extend_from_slice(&slen.to_ne_bytes());
                 if slen > 0 {

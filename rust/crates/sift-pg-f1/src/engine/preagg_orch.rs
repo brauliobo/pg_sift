@@ -1,32 +1,23 @@
-//! Rust orchestration for Format 1 pre-aggregate predicate evaluation, rollup filtering,
-//! histogram distinct merging, and cube folding (`f1_engine/store_ops_{preagg*,rollup,ktab}.c`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-};
-use sift_abi::pg::{DATEOID, USECS_PER_DAY};
-
+use crate::consts::SF1P_NULL;
 use crate::engine::preagg_eval::{
     sift_rs_eng_leaf_passes_int, sift_rs_eng_leaf_passes_str_eq, sift_rs_eng_leaf_verdict,
 };
 use crate::engine::{
     SF1O_EQ, SF1O_NE, SF1V_ALL, SF1V_NONE, SIFT_CAL_DAY, SIFT_CAL_MONTH, sift_rs_eng_cmp_holds,
 };
-
-use crate::consts::SF1P_NULL;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{
+    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
+};
+use sift_abi::pg::{DATEOID, USECS_PER_DAY};
 const SF1P_AND: c_int = 4;
 const SF1P_OR: c_int = 5;
 const SF1P_CAL: c_int = 6;
 const SF1P_ANY: c_int = 3;
-use crate::consts::{SF1V_SOME, SIFT_SRC_MAX_MEAS};
-
 pub use crate::abi::ws::SiftStrViewC;
+use crate::consts::{SF1V_SOME, SIFT_SRC_MAX_MEAS};
 pub use sift_pg_base::abi::sift_types::CAggAcc as AggAccC;
-
-/// Flat descriptor for one `CubeAgg` entry passed from C to Rust cube folding.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CubeAggFlatC {
@@ -41,11 +32,7 @@ pub struct CubeAggFlatC {
     pub f: *const SiftF1PredC,
     pub lin: *const c_void,
 }
-
-use crate::engine::pg::preagg_pred::sift_f1_line_acc;
-use crate::engine::pg::preagg_pred::sift_f1_sum_acc;
-
-/// Pure-Rust `sift_f1_extreme_acc`: sets `out` for MIN/MAX of `n` values.
+use crate::engine::pg::preagg_pred::{sift_f1_line_acc, sift_f1_sum_acc};
 #[inline]
 pub fn extreme_acc(
     is_float: bool,
@@ -67,8 +54,6 @@ pub fn extreme_acc(
         (if min { imin } else { imax }) as u64
     };
 }
-
-/// C-ABI layout of `SiftF1Pred`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1PredC {
@@ -86,19 +71,12 @@ pub struct SiftF1PredC {
     pub kid: *const SiftF1PredC,
     pub cal: *mut c_void,
 }
-
 pub use crate::abi::ws::SiftSrcUnitAggC;
-
 #[inline]
 fn i128_from_words(w: [u64; 2]) -> i128 {
     ((w[1] as i128) << 64) | (w[0] as u128 as i128)
 }
-
-pub use crate::abi::ws::SiftSrcHistC;
-
-pub use crate::abi::ws::SiftSrcRollupC;
-
-/// Host callbacks for PG `text*` unpack, `varstr_cmp`, and calendar test evaluation.
+pub use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct PredHostCbs {
@@ -115,34 +93,29 @@ pub struct PredHostCbs {
         collid: u32,
     ) -> c_int,
 }
-
-/// Rust implementation of `sift_f1_pred_verdict` (including recursive AND/OR).
-///
-/// # Safety
-/// `p` and `z` must be valid.
 pub unsafe extern "C" fn sift_rs_f1_pred_verdict(
     p: *const SiftF1PredC,
     z: *const SiftSrcUnitAggC,
 ) -> c_int {
-    let pr = unsafe { &*p };
-    if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
-        let mut v = if pr.kind == SF1P_AND {
-            SF1V_ALL
-        } else {
-            SF1V_NONE
-        };
-        for i in 0..(pr.n.max(0) as usize) {
-            let k = unsafe { sift_rs_f1_pred_verdict(pr.kid.add(i), z) };
-            v = if pr.kind == SF1P_AND {
-                v.min(k)
-            } else {
-                v.max(k)
-            };
-        }
-        return v;
-    }
-    let zr = unsafe { &*z };
     unsafe {
+        let pr = &*p;
+        if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
+            let mut v = if pr.kind == SF1P_AND {
+                SF1V_ALL
+            } else {
+                SF1V_NONE
+            };
+            for i in 0..(pr.n.max(0) as usize) {
+                let k = sift_rs_f1_pred_verdict(pr.kid.add(i), z);
+                v = if pr.kind == SF1P_AND {
+                    v.min(k)
+                } else {
+                    v.max(k)
+                };
+            }
+            return v;
+        }
+        let zr = &*z;
         sift_rs_eng_leaf_verdict(
             pr.kind,
             pr.op,
@@ -159,54 +132,47 @@ pub unsafe extern "C" fn sift_rs_f1_pred_verdict(
         )
     }
 }
-
-/// Rust implementation of `sift_f1_pred_passes` (including recursive AND/OR).
-///
-/// # Safety
-/// `p`, `h`, and `cbs` must be valid.
 pub unsafe extern "C" fn sift_rs_f1_pred_passes(
     p: *const SiftF1PredC,
     h: *const SiftSrcHistC,
     r: u32,
     cbs: *const PredHostCbs,
 ) -> bool {
-    let (pr, cb) = unsafe { (&*p, &*cbs) };
-    if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
-        let want_or = pr.kind == SF1P_OR;
-        for i in 0..(pr.n.max(0) as usize) {
-            if unsafe { sift_rs_f1_pred_passes(pr.kid.add(i), h, r, cbs) } == want_or {
-                return want_or;
+    unsafe {
+        let (pr, cb) = (&*p, &*cbs);
+        if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
+            let want_or = pr.kind == SF1P_OR;
+            for i in 0..(pr.n.max(0) as usize) {
+                if sift_rs_f1_pred_passes(pr.kid.add(i), h, r, cbs) == want_or {
+                    return want_or;
+                }
             }
+            return !want_or;
         }
-        return !want_or;
-    }
-    if pr.kind == SF1P_CAL {
-        return unsafe { (cb.cal_passes)(pr.cal, h, r) };
-    }
-    let hr = unsafe { &*h };
-    if hr.has_null && r == hr.ngroups.saturating_sub(1) {
-        return pr.kind == SF1P_NULL;
-    }
-    let key_r = unsafe { *hr.key.add(r as usize) };
-    if !pr.str_arr.is_null() {
-        let d = unsafe { &*hr.dict };
-        let code = key_r as usize;
-        let (off0, off1) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
-        let val_p = unsafe { d.bytes.cast::<u8>().add(off0 as usize) };
-        let val_len = off1 - off0;
-        if pr.kind == SF1P_ANY || pr.op == SF1O_EQ || pr.op == SF1O_NE {
-            let n = pr.n.max(0) as usize;
-            let mut ptrs = Vec::with_capacity(n);
-            let mut lens = Vec::with_capacity(n);
-            for i in 0..n {
-                let mut sp = ptr::null();
-                let mut sl = 0u32;
-                unsafe { (cb.text_bytes)(*pr.str_arr.add(i), &mut sp, &mut sl) };
-                ptrs.push(sp);
-                lens.push(sl);
-            }
-            return unsafe {
-                sift_rs_eng_leaf_passes_str_eq(
+        if pr.kind == SF1P_CAL {
+            return (cb.cal_passes)(pr.cal, h, r);
+        }
+        let hr = &*h;
+        if hr.has_null && r == hr.ngroups.saturating_sub(1) {
+            return pr.kind == SF1P_NULL;
+        }
+        let key_r = *hr.key.add(r as usize);
+        if !pr.str_arr.is_null() {
+            let (d, code) = (&*hr.dict, key_r as usize);
+            let (off0, off1) = (*d.off.add(code), *d.off.add(code + 1));
+            let val_p = d.bytes.cast::<u8>().add(off0 as usize);
+            let val_len = off1 - off0;
+            if pr.kind == SF1P_ANY || pr.op == SF1O_EQ || pr.op == SF1O_NE {
+                let n = pr.n.max(0) as usize;
+                let mut ptrs = Vec::with_capacity(n);
+                let mut lens = Vec::with_capacity(n);
+                for i in 0..n {
+                    let (mut sp, mut sl) = (ptr::null(), 0u32);
+                    (cb.text_bytes)(*pr.str_arr.add(i), &mut sp, &mut sl);
+                    ptrs.push(sp);
+                    lens.push(sl);
+                }
+                return sift_rs_eng_leaf_passes_str_eq(
                     pr.kind,
                     pr.op,
                     ptrs.as_ptr(),
@@ -214,22 +180,16 @@ pub unsafe extern "C" fn sift_rs_f1_pred_passes(
                     pr.n,
                     val_p,
                     val_len,
-                )
-            };
+                );
+            }
+            let (mut sp, mut sl) = (ptr::null(), 0u32);
+            (cb.text_bytes)(*pr.str_arr, &mut sp, &mut sl);
+            let cmp = (cb.varstr_cmp)(val_p, val_len as c_int, sp, sl as c_int, pr.collid);
+            return sift_rs_eng_cmp_holds(pr.op, cmp);
         }
-        let mut sp = ptr::null();
-        let mut sl = 0u32;
-        unsafe { (cb.text_bytes)(*pr.str_arr, &mut sp, &mut sl) };
-        let cmp = unsafe { (cb.varstr_cmp)(val_p, val_len as c_int, sp, sl as c_int, pr.collid) };
-        return unsafe { sift_rs_eng_cmp_holds(pr.op, cmp) };
+        sift_rs_eng_leaf_passes_int(pr.kind, pr.op, pr.val, pr.set, pr.n, false, key_r)
     }
-    unsafe { sift_rs_eng_leaf_passes_int(pr.kind, pr.op, pr.val, pr.set, pr.n, false, key_r) }
 }
-
-/// Rust implementation of `sift_f1_pred_cell`.
-///
-/// # Safety
-/// `p`, `h`, and `cbs` must be valid.
 pub unsafe fn sift_rs_f1_pred_cell(
     p: *const SiftF1PredC,
     typid: u32,
@@ -237,31 +197,28 @@ pub unsafe fn sift_rs_f1_pred_cell(
     r: u32,
     cbs: *const PredHostCbs,
 ) -> c_int {
-    let (pr, cb) = unsafe { (&*p, &*cbs) };
-    if pr.kind == SF1P_CAL {
-        return unsafe { (cb.cal_cell)(pr.cal, h, r) };
+    unsafe {
+        let (pr, cb) = (&*p, &*cbs);
+        if pr.kind == SF1P_CAL {
+            return (cb.cal_cell)(pr.cal, h, r);
+        }
+        let hr = &*h;
+        let unit = if typid == DATEOID { 1 } else { USECS_PER_DAY };
+        let kr = *hr.key.add(r as usize);
+        let nxt = if hr.grain == SIFT_CAL_DAY {
+            kr + 1
+        } else {
+            let step = if hr.grain == SIFT_CAL_MONTH { 31 } else { 366 };
+            (cb.cal_next_cell)(hr.grain, kr + step)
+        };
+        let mut z = crate::engine::cube_abi::zero_unit_agg();
+        z.nvals = i64::from(*hr.count.add(r as usize));
+        z.has_minmax = true;
+        z.min = kr * unit;
+        z.max = nxt * unit - 1;
+        sift_rs_f1_pred_verdict(p, &z)
     }
-    let hr = unsafe { &*h };
-    let unit = if typid == DATEOID { 1 } else { USECS_PER_DAY };
-    let kr = unsafe { *hr.key.add(r as usize) };
-    let nxt = if hr.grain == SIFT_CAL_DAY {
-        kr + 1
-    } else {
-        let step = if hr.grain == SIFT_CAL_MONTH { 31 } else { 366 };
-        unsafe { (cb.cal_next_cell)(hr.grain, kr + step) }
-    };
-    let mut z = crate::engine::cube_abi::zero_unit_agg();
-    z.nvals = i64::from(unsafe { *hr.count.add(r as usize) });
-    z.has_minmax = true;
-    z.min = kr * unit;
-    z.max = nxt * unit - 1;
-    unsafe { sift_rs_f1_pred_verdict(p, &z) }
 }
-
-/// Rust implementation of `sift_f1_rollup_kept`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_f1_rollup_kept(
     r: *const SiftSrcRollupC,
     pred: *const SiftF1PredC,
@@ -270,44 +227,41 @@ pub unsafe extern "C" fn sift_rs_f1_rollup_kept(
     t: u32,
     cbs: *const PredHostCbs,
 ) -> bool {
-    let rr = unsafe { &*r };
-    let mut null_group = crate::engine::cube_abi::zero_hist();
-    null_group.ngroups = 1;
-    null_group.has_null = true;
-    for i in 0..(npred.max(0) as usize) {
-        let j = unsafe { *pdim.add(i) } as usize;
-        let isnull = !rr.isnull[j].is_null() && unsafe { *rr.isnull[j].add(t as usize) } != 0;
-        let ok = if isnull {
-            unsafe { sift_rs_f1_pred_passes(pred.add(i), &null_group, 0, cbs) }
-        } else {
-            let values = SiftSrcHistC {
-                ngroups: rr.ntuples,
-                has_null: false,
-                key: rr.key[j],
-                dict: rr.dict[j],
-                count: ptr::null(),
-                nmeas: 0,
-                meas: [0; SIFT_SRC_MAX_MEAS],
-                nn: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                sum: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                sumf: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                min: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                max: [ptr::null(); SIFT_SRC_MAX_MEAS],
-                grain: 0,
+    unsafe {
+        let rr = &*r;
+        let mut null_group = crate::engine::cube_abi::zero_hist();
+        null_group.ngroups = 1;
+        null_group.has_null = true;
+        for i in 0..(npred.max(0) as usize) {
+            let j = (*pdim.add(i)) as usize;
+            let isnull = !rr.isnull[j].is_null() && *rr.isnull[j].add(t as usize) != 0;
+            let ok = if isnull {
+                sift_rs_f1_pred_passes(pred.add(i), &null_group, 0, cbs)
+            } else {
+                let values = SiftSrcHistC {
+                    ngroups: rr.ntuples,
+                    has_null: false,
+                    key: rr.key[j],
+                    dict: rr.dict[j],
+                    count: ptr::null(),
+                    nmeas: 0,
+                    meas: [0; SIFT_SRC_MAX_MEAS],
+                    nn: [ptr::null(); SIFT_SRC_MAX_MEAS],
+                    sum: [ptr::null(); SIFT_SRC_MAX_MEAS],
+                    sumf: [ptr::null(); SIFT_SRC_MAX_MEAS],
+                    min: [ptr::null(); SIFT_SRC_MAX_MEAS],
+                    max: [ptr::null(); SIFT_SRC_MAX_MEAS],
+                    grain: 0,
+                };
+                sift_rs_f1_pred_passes(pred.add(i), &values, t, cbs)
             };
-            unsafe { sift_rs_f1_pred_passes(pred.add(i), &values, t, cbs) }
-        };
-        if !ok {
-            return false;
+            if !ok {
+                return false;
+            }
         }
+        true
     }
-    true
 }
-
-/// Rust implementation of `sift_f1_hist_merge_dist` batching loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_hist_merge_dist(
     h: *const SiftSrcHistC,
@@ -322,38 +276,34 @@ pub unsafe extern "C" fn sift_rs_f1_hist_merge_dist(
     flush_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u16),
     ctx: *mut c_void,
 ) {
-    let hr = unsafe { &*h };
-    let mut n = 0u32;
-    for r in 0..hr.ngroups {
-        if unsafe { *hr.count.add(r as usize) } == 0
-            || (hr.has_null && r == hr.ngroups - 1)
-            || keep_cb.is_some_and(|f| !unsafe { f(keep_arg, h, r) })
-        {
-            continue;
+    unsafe {
+        let (hr, mut n) = (&*h, 0u32);
+        for r in 0..hr.ngroups {
+            if *hr.count.add(r as usize) == 0
+                || (hr.has_null && r == hr.ngroups - 1)
+                || keep_cb.is_some_and(|f| !f(keep_arg, h, r))
+            {
+                continue;
+            }
+            let k = *hr.key.add(r as usize);
+            if text {
+                let d = &*hr.dict;
+                let (off0, off1) = (*d.off.add(k as usize), *d.off.add((k as usize) + 1));
+                put_str_cb(ctx, n, d.bytes.cast::<u8>().add(off0 as usize), off1 - off0);
+            } else {
+                put_i64_cb(ctx, n, k);
+            }
+            n += 1;
+            if n == vec_len {
+                flush_cb(ctx, n as u16);
+                n = 0;
+            }
         }
-        let k = unsafe { *hr.key.add(r as usize) };
-        if text {
-            let d = unsafe { &*hr.dict };
-            let (off0, off1) = unsafe { (*d.off.add(k as usize), *d.off.add((k as usize) + 1)) };
-            unsafe { put_str_cb(ctx, n, d.bytes.cast::<u8>().add(off0 as usize), off1 - off0) };
-        } else {
-            unsafe { put_i64_cb(ctx, n, k) };
+        if n > 0 {
+            flush_cb(ctx, n as u16);
         }
-        n += 1;
-        if n == vec_len {
-            unsafe { flush_cb(ctx, n as u16) };
-            n = 0;
-        }
-    }
-    if n > 0 {
-        unsafe { flush_cb(ctx, n as u16) };
     }
 }
-
-/// Computes `cube_group_acc` for group `r` of histogram `h`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_eng_cube_group_acc(
     aggs: *const CubeAggFlatC,
     naggs: c_int,
@@ -362,10 +312,8 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
     cbs: *const PredHostCbs,
     out: *mut AggAccC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let hr = &*h;
-        let ru = r as usize;
+        let (hr, ru) = (&*h, r as usize);
         let null_group = hr.has_null && r == hr.ngroups.saturating_sub(1);
         let cnt = i64::from(*hr.count.add(ru));
         for (j, g) in sift_pg_base::guard::opt_slice(aggs, naggs.max(0) as usize)
@@ -433,60 +381,50 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
         true
     }
 }
-
-/// Evaluates `cube_global_acc` for a non-sketch, non-COUNT(*)/DISTINCT aggregate from `SiftSrcUnitAggC`.
-///
-/// # Safety
-/// `g`, `z`, `out` must be valid.
 pub unsafe extern "C" fn sift_rs_eng_cube_global_acc(
     g: *const CubeAggFlatC,
     z: *const SiftSrcUnitAggC,
     nrow: i64,
     out: *mut AggAccC,
 ) -> bool {
-    let (gr, zr) = unsafe { (&*g, &*z) };
-    if zr.nvals != nrow || zr.loose {
-        return false;
-    }
-    let n = zr.nvals - zr.nnull;
-    if gr.linear {
-        return (n == 0 || (zr.has_sums && zr.has_minmax))
-            && unsafe {
-                sift_f1_line_acc(gr.lin, n, i128_from_words(zr.sum), zr.min, zr.max, out)
-            };
-    }
-    let gkind = gr.kind as u32;
-    if gkind == SAGG_COUNT {
-        unsafe { (*out).n = n };
-        return true;
-    }
-    if gkind == SAGG_SUM || gkind == SAGG_AVG {
-        if n > 0 && !gr.is_float && !zr.has_sums {
+    unsafe {
+        let (gr, zr) = (&*g, &*z);
+        if zr.nvals != nrow || zr.loose {
             return false;
         }
-        unsafe { sift_f1_sum_acc(gr.is_float, n, i128_from_words(zr.sum), zr.sum_f, out) };
-        return true;
+        let n = zr.nvals - zr.nnull;
+        if gr.linear {
+            return (n == 0 || (zr.has_sums && zr.has_minmax))
+                && sift_f1_line_acc(gr.lin, n, i128_from_words(zr.sum), zr.min, zr.max, out);
+        }
+        let gkind = gr.kind as u32;
+        if gkind == SAGG_COUNT {
+            (*out).n = n;
+            return true;
+        }
+        if gkind == SAGG_SUM || gkind == SAGG_AVG {
+            if n > 0 && !gr.is_float && !zr.has_sums {
+                return false;
+            }
+            sift_f1_sum_acc(gr.is_float, n, i128_from_words(zr.sum), zr.sum_f, out);
+            return true;
+        }
+        if n > 0 && !zr.has_minmax {
+            return false;
+        }
+        extreme_acc(
+            gr.is_float,
+            gkind == SAGG_MIN,
+            n,
+            zr.min,
+            zr.max,
+            zr.min_f,
+            zr.max_f,
+            &mut *out,
+        );
+        true
     }
-    if n > 0 && !zr.has_minmax {
-        return false;
-    }
-    extreme_acc(
-        gr.is_float,
-        gkind == SAGG_MIN,
-        n,
-        zr.min,
-        zr.max,
-        zr.min_f,
-        zr.max_f,
-        unsafe { &mut *out },
-    );
-    true
 }
-
-/// Computes `cell_keep[0..h.ngroups]` for calendar histogram cells in `cube_fold_hist`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_cube_cal_keep(
     h: *const SiftSrcHistC,
@@ -497,37 +435,34 @@ pub unsafe extern "C" fn sift_rs_eng_cube_cal_keep(
     cbs: *const PredHostCbs,
     cell_keep: *mut bool,
 ) -> bool {
-    let hr = unsafe { &*h };
-    for r in 0..hr.ngroups {
-        let is_null = hr.has_null && r == hr.ngroups.saturating_sub(1);
-        let mut v = SF1V_ALL;
-        for i in 0..(npred.max(0) as usize) {
-            let p = unsafe { pred.add(i) };
-            if unsafe { (*p).leaf } == hist_leaf {
-                let pv = if is_null {
-                    if unsafe { sift_rs_f1_pred_passes(p, h, r, cbs) } {
-                        SF1V_ALL
+    unsafe {
+        let hr = &*h;
+        for r in 0..hr.ngroups {
+            let is_null = hr.has_null && r == hr.ngroups.saturating_sub(1);
+            let mut v = SF1V_ALL;
+            for i in 0..(npred.max(0) as usize) {
+                let p = pred.add(i);
+                if (*p).leaf == hist_leaf {
+                    let pv = if is_null {
+                        if sift_rs_f1_pred_passes(p, h, r, cbs) {
+                            SF1V_ALL
+                        } else {
+                            SF1V_NONE
+                        }
                     } else {
-                        SF1V_NONE
-                    }
-                } else {
-                    unsafe { sift_rs_f1_pred_cell(p, cal_type, h, r, cbs) }
-                };
-                v = v.min(pv);
+                        sift_rs_f1_pred_cell(p, cal_type, h, r, cbs)
+                    };
+                    v = v.min(pv);
+                }
             }
+            if v == SF1V_SOME && *hr.count.add(r as usize) > 0 {
+                return false;
+            }
+            *cell_keep.add(r as usize) = v == SF1V_ALL;
         }
-        if v == SF1V_SOME && unsafe { *hr.count.add(r as usize) } > 0 {
-            return false;
-        }
-        unsafe { *cell_keep.add(r as usize) = v == SF1V_ALL };
+        true
     }
-    true
 }
-
-/// Runs the dry-run check + batched group emission loop for both `cube_fold_groups` and `cube_fold_rollup`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_cube_fold_loop(
     aggs: *const CubeAggFlatC,
@@ -541,7 +476,6 @@ pub unsafe extern "C" fn sift_rs_eng_cube_fold_loop(
     flush_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u16),
     ctx: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hr = &*h;
         let naggs_u = naggs.max(0) as usize;
@@ -560,7 +494,6 @@ pub unsafe extern "C" fn sift_rs_eng_cube_fold_loop(
             if let Some(put) = put_key_cb {
                 put(ctx, r, n as c_int);
             }
-
             sift_rs_eng_cube_group_acc(aggs, naggs, h, r, cbs, acc.add((n as usize) * naggs_u));
             n += 1;
             if n == vec_len {
@@ -574,11 +507,6 @@ pub unsafe extern "C" fn sift_rs_eng_cube_fold_loop(
         true
     }
 }
-
-/// Packs one tuple's key columns from `SiftSrcRollupC` into `kdata`/`kvalid` (`sift_f1_rollup_put`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_rollup_put(
     r: *const SiftSrcRollupC,
@@ -591,33 +519,33 @@ pub unsafe extern "C" fn sift_rs_eng_rollup_put(
     t: u32,
     row: c_int,
 ) {
-    let rr = unsafe { &*r };
-    let nkeys_u = nkeys.max(0) as usize;
-    let ru = row as usize;
-    let tu = t as usize;
-    if row == 0 {
-        for i in 0..(nkeys_u * vec_words) {
-            unsafe { *kvalid.add(i) = 0 };
+    unsafe {
+        let rr = &*r;
+        let nkeys_u = nkeys.max(0) as usize;
+        let (ru, tu) = (row as usize, t as usize);
+        if row == 0 {
+            for i in 0..(nkeys_u * vec_words) {
+                *kvalid.add(i) = 0;
+            }
         }
-    }
-    for k in 0..nkeys_u {
-        let j = unsafe { *kdim.add(k) } as usize;
-        if !rr.isnull[j].is_null() && unsafe { *rr.isnull[j].add(tu) } != 0 {
-            continue;
-        }
-        let v = unsafe { *rr.key[j].add(tu) };
-        unsafe { *kvalid.add(k * vec_words + (ru >> 6)) |= 1u64 << (ru & 63) };
-        if unsafe { *key_text.add(k) } {
-            let d = unsafe { &*rr.dict[j] };
-            let vu = v as usize;
-            let (off0, off1) = unsafe { (*d.off.add(vu), *d.off.add(vu + 1)) };
-            let sv =
-                unsafe { SiftStrViewC::make(d.bytes.cast::<u8>().add(off0 as usize), off1 - off0) };
-            let dst = unsafe { (*kdata.add(k)).cast::<SiftStrViewC>() };
-            unsafe { *dst.add(ru) = sv };
-        } else {
-            let dst = unsafe { (*kdata.add(k)).cast::<i64>() };
-            unsafe { *dst.add(ru) = v };
+        for k in 0..nkeys_u {
+            let j = (*kdim.add(k)) as usize;
+            if !rr.isnull[j].is_null() && *rr.isnull[j].add(tu) != 0 {
+                continue;
+            }
+            let v = *rr.key[j].add(tu);
+            *kvalid.add(k * vec_words + (ru >> 6)) |= 1u64 << (ru & 63);
+            if *key_text.add(k) {
+                let d = &*rr.dict[j];
+                let vu = v as usize;
+                let (off0, off1) = (*d.off.add(vu), *d.off.add(vu + 1));
+                let sv = SiftStrViewC::make(d.bytes.cast::<u8>().add(off0 as usize), off1 - off0);
+                let dst = (*kdata.add(k)).cast::<SiftStrViewC>();
+                *dst.add(ru) = sv;
+            } else {
+                let dst = (*kdata.add(k)).cast::<i64>();
+                *dst.add(ru) = v;
+            }
         }
     }
 }

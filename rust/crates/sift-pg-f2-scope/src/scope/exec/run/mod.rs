@@ -1,7 +1,3 @@
-//! Complete Rust migration of `src/col/f2/agg/scope/run.c` & `pg_run.c`:
-//! owns the full `Sift Scope Summary` execution lifecycle in Rust, calling only
-//! thin flat PG-API leaf primitives in `src/host_pg/f2_agg_pg_scope*.c`.
-
 pub mod abi;
 pub mod core;
 pub mod cube;
@@ -19,16 +15,6 @@ pub mod time_member;
 pub mod topk;
 pub mod topk_fetch;
 pub mod window;
-
-use ::core::ffi::c_void;
-use ::core::mem::size_of;
-use ::core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::exec::GRAIN_MONTH;
-use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
-use sift_f2_agg::two_scope::ScopeMonthWindowC;
-
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::lookup_prep::{
     sift_f2_scope_lookup_free, sift_rs_scope_lookup_prepare,
@@ -37,48 +23,33 @@ use crate::f2::scope::exec::merge::{
     sift_rs_scope_merge_begin, sift_rs_scope_merge_emit_counted, sift_scope_merge_dset1_meas,
     sift_scope_merge_free,
 };
-use crate::shared::CScopeSpec;
-use crate::shared::SiftScopeCubeAccC;
-
-use crate::scope::exec::run::core::apply_period_shift;
-use crate::scope::exec::run::core::month_window;
-use crate::scope::exec::run::core::scope_key_datum;
-use crate::scope::exec::run::core::scope_key_list;
-use crate::scope::exec::run::core::switch_cx;
-use crate::scope::exec::run::core::verify_member_cover;
-use crate::scope::exec::run::exec::add_row;
-use crate::scope::exec::run::exec::emit_row;
-use crate::scope::exec::run::exec::list_cube_run;
-use crate::scope::exec::run::exec::read_summary;
-use crate::scope::exec::run::pg::css_meta;
-use crate::scope::exec::run::pg::f2s_pg_rel_op;
-use crate::scope::exec::run::pg::f2s_pg_state_op;
-use crate::scope::exec::run::pg::list_len;
-use crate::scope::exec::run::pg::list_nth;
-use crate::scope::exec::run::pg::pg_mcxt_create;
-use crate::scope::exec::run::pg::pg_mcxt_delete;
-use crate::scope::exec::run::pg::pg_mcxt_reset;
-use crate::scope::exec::run::pg::rel_close;
-use crate::scope::exec::run::pg::rel_info;
-use crate::scope::exec::run::pg::rel_open;
-use crate::scope::exec::run::pg::scope_close;
-use crate::scope::exec::run::pg::scope_open_summary;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::scube_free;
-use crate::scope::exec::run::pg::scube_none;
-use crate::scope::exec::run::pg::state_tail;
-use crate::scope::exec::run::pg::tz_is_utc;
+use crate::scope::exec::run::core::{
+    apply_period_shift, month_window, scope_key_datum, scope_key_list, switch_cx,
+    verify_member_cover,
+};
+use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
+use crate::scope::exec::run::pg::{
+    css_meta, f2s_pg_rel_op, f2s_pg_state_op, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete,
+    pg_mcxt_reset, rel_close, rel_info, rel_open, scope_close, scope_open_summary, scope_view,
+    scube_free, scube_none, state_tail, tz_is_utc,
+};
+use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
+use ::core::ffi::c_void;
+use ::core::mem::size_of;
+use ::core::ptr;
 use abi::{spec_has_agg_kind, spec_is_scalar};
 use dim_fetch::{collect_active_fks, dim_ext_needed, dim_prepare_common};
+use sift_abi::{HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::exec::GRAIN_MONTH;
+use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
+use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use topk::topk_run;
-
 #[derive(Copy, Clone)]
 struct SavedSource {
     spec: *mut CScopeSpec,
     rel: *mut HostRel,
     km: *mut c_void,
 }
-
 struct OpenSource {
     spec: *mut CScopeSpec,
     rel: *mut HostRel,
@@ -89,7 +60,6 @@ struct OpenSource {
     kr_nulls: Vec<*mut bool>,
     keys_read: u64,
 }
-
 impl Default for OpenSource {
     fn default() -> Self {
         Self {
@@ -104,7 +74,6 @@ impl Default for OpenSource {
         }
     }
 }
-
 unsafe fn open_nth_source(
     st_ptr: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
@@ -114,7 +83,6 @@ unsafe fn open_nth_source(
     os: &mut OpenSource,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let spec_p = list_nth(st.scopes.cast(), idx).cast::<CScopeSpec>();
@@ -154,11 +122,9 @@ unsafe fn open_nth_source(
         os.km = st.km;
         st.kr_vals = ptr::null_mut();
         st.kr_nulls = ptr::null_mut();
-
         let mut ctx: sift_pg_base::abi::engine::CErrCtx = ::core::mem::zeroed();
         let rid = rel_info(st.rel).1;
         crate::host::sift_errctx_push(&mut ctx, rid);
-
         let res = (|| -> Result<bool, SiftStatus> {
             let mut es_ptr = estate.cast::<c_void>();
             let mut rr_dml = 0i64;
@@ -251,19 +217,16 @@ unsafe fn open_nth_source(
             }
             Ok(true)
         })();
-
         crate::host::sift_errctx_pop(&mut ctx);
         res
     }
 }
-
 unsafe fn read_one_source(
     st_ptr: *mut PgCustomScanState,
     w: &ScopeMonthWindowC,
     os: &mut OpenSource,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let sc = os.sc;
@@ -271,7 +234,6 @@ unsafe fn read_one_source(
         let mut ctx: sift_pg_base::abi::engine::CErrCtx = ::core::mem::zeroed();
         let rid = rel_info(os.rel).1;
         crate::host::sift_errctx_push(&mut ctx, rid);
-
         let res = (|| -> Result<bool, SiftStatus> {
             st.spec = os.spec;
             st.rel = os.rel;
@@ -287,9 +249,7 @@ unsafe fn read_one_source(
                 os.kr_nulls.as_mut_ptr()
             };
             st.keys_read = 0;
-
             ptr::write_bytes(&raw mut st.dim_ext, 0, 1);
-
             st.dim_ext.w_cur = st.w_cur;
             st.dim_ext.lookup = st.lookup;
             let sp = &*st.spec;
@@ -378,7 +338,6 @@ unsafe fn read_one_source(
                 list_cube_run(st_ptr, sc, w, &os.keys, err)?
             } else if sp.topk {
                 let scan_sp = &*st.scan_spec;
-
                 topk_run(
                     st_ptr,
                     sp,
@@ -410,12 +369,10 @@ unsafe fn read_one_source(
             ok = ok && !st.inexact;
             Ok(ok)
         })();
-
         crate::host::sift_errctx_pop(&mut ctx);
         res
     }
 }
-
 unsafe fn read_open_sources(
     st_ptr: *mut PgCustomScanState,
     spec: *const c_void,
@@ -423,91 +380,89 @@ unsafe fn read_open_sources(
     w: &ScopeMonthWindowC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let saved = SavedSource {
-        spec: st.spec,
-        rel: st.rel,
-        km: st.km,
-    };
-    let mut merge = ptr::null_mut();
-    if opened.len() != 1 {
-        crate::check_status(unsafe { sift_rs_scope_merge_begin(spec, &mut merge, err) })?;
-    }
-    st.merge = merge;
-    st.w_cur = w;
-    let mut ok = true;
-    for os in opened.iter_mut() {
-        match unsafe { read_one_source(st_ptr, w, os, err) } {
-            Ok(true) => {}
-            Ok(false) => {
-                ok = false;
-                break;
-            }
-            Err(status) => {
-                st.spec = saved.spec;
-                st.rel = saved.rel;
-                st.km = saved.km;
-                st.sc = ptr::null_mut();
-                st.merge = ptr::null_mut();
-                st.w_cur = ptr::null();
-                unsafe { sift_scope_merge_free(merge.cast()) };
-                return Err(status);
+    unsafe {
+        let st = state_tail(st_ptr);
+        let saved = SavedSource {
+            spec: st.spec,
+            rel: st.rel,
+            km: st.km,
+        };
+        let mut merge = ptr::null_mut();
+        if opened.len() != 1 {
+            crate::check_status(sift_rs_scope_merge_begin(spec, &mut merge, err))?;
+        }
+        st.merge = merge;
+        st.w_cur = w;
+        let mut ok = true;
+        for os in opened.iter_mut() {
+            match read_one_source(st_ptr, w, os, err) {
+                Ok(true) => {}
+                Ok(false) => {
+                    ok = false;
+                    break;
+                }
+                Err(status) => {
+                    st.spec = saved.spec;
+                    st.rel = saved.rel;
+                    st.km = saved.km;
+                    st.sc = ptr::null_mut();
+                    st.merge = ptr::null_mut();
+                    st.w_cur = ptr::null();
+                    sift_scope_merge_free(merge.cast());
+                    return Err(status);
+                }
             }
         }
-    }
-    st.spec = saved.spec;
-    st.rel = saved.rel;
-    st.km = saved.km;
-    st.sc = ptr::null_mut();
-    st.merge = ptr::null_mut();
-    st.w_cur = w;
-
-    let res = if ok && !merge.is_null() {
-        let d1m = unsafe { sift_scope_merge_dset1_meas(merge.cast()) };
-        st.dset1_meas = d1m;
-        let status = unsafe {
-            sift_rs_scope_merge_emit_counted(
+        st.spec = saved.spec;
+        st.rel = saved.rel;
+        st.km = saved.km;
+        st.sc = ptr::null_mut();
+        st.merge = ptr::null_mut();
+        st.w_cur = w;
+        let res = if ok && !merge.is_null() {
+            let d1m = sift_scope_merge_dset1_meas(merge.cast());
+            st.dset1_meas = d1m;
+            let status = sift_rs_scope_merge_emit_counted(
                 merge.cast(),
                 ptr::null(),
                 st_ptr,
                 ptr::null_mut(),
                 err,
-            )
-        };
-        if status != SiftStatus::Ok {
-            Err(status)
-        } else {
-            if d1m != -2 && !st.inexact && st.nrows == 0 && unsafe { spec_is_scalar(st.spec) } {
-                unsafe { emit_row(st_ptr, 0, 0, &*scube_none(), err)? };
+            );
+            if status != SiftStatus::Ok {
+                Err(status)
+            } else {
+                if d1m != -2 && !st.inexact && st.nrows == 0 && spec_is_scalar(st.spec) {
+                    emit_row(st_ptr, 0, 0, &*scube_none(), err)?;
+                }
+                Ok(!st.inexact)
             }
-            Ok(!st.inexact)
-        }
-    } else {
-        if !merge.is_null() {
-            unsafe { sift_scope_merge_free(merge.cast()) };
-        }
-        Ok(ok && !st.inexact)
-    };
-    st.merge = ptr::null_mut();
-    st.w_cur = ptr::null();
-    st.dset1_meas = -1;
-    res
+        } else {
+            if !merge.is_null() {
+                sift_scope_merge_free(merge.cast());
+            }
+            Ok(ok && !st.inexact)
+        };
+        st.merge = ptr::null_mut();
+        st.w_cur = ptr::null();
+        st.dset1_meas = -1;
+        res
+    }
 }
-
 unsafe fn close_sources(
     st_ptr: *mut PgCustomScanState,
     saved: SavedSource,
     opened: &mut [OpenSource],
 ) {
-    let st = unsafe { state_tail(st_ptr) };
-    let mut eb = SiftErrBuf::uninit_header();
-    for os in opened.iter_mut() {
-        if !os.sc.is_null() {
-            if st.from_summary {
-                let sv = unsafe { scope_view(os.sc) };
-                if !sv.summary.is_null() {
-                    let _ = unsafe {
-                        f2s_pg_rel_op(
+    unsafe {
+        let st = state_tail(st_ptr);
+        let mut eb = SiftErrBuf::uninit_header();
+        for os in opened.iter_mut() {
+            if !os.sc.is_null() {
+                if st.from_summary {
+                    let sv = scope_view(os.sc);
+                    if !sv.summary.is_null() {
+                        let _ = f2s_pg_rel_op(
                             7,
                             0,
                             false,
@@ -523,27 +478,26 @@ unsafe fn close_sources(
                             ptr::null_mut(),
                             ptr::null_mut(),
                             eb.as_mut_ptr(),
-                        )
-                    };
+                        );
+                    }
                 }
+                scope_close(os.sc);
+                os.sc = ptr::null_mut();
             }
-            unsafe { scope_close(os.sc) };
-            os.sc = ptr::null_mut();
+            st.keys_read = st.keys_read.wrapping_add(os.keys_read);
+            if !os.rel.is_null() && os.rel != saved.rel {
+                rel_close(os.rel, true, false);
+            }
         }
-        st.keys_read = st.keys_read.wrapping_add(os.keys_read);
-        if !os.rel.is_null() && os.rel != saved.rel {
-            unsafe { rel_close(os.rel, true, false) };
-        }
+        st.spec = saved.spec;
+        st.rel = saved.rel;
+        st.km = saved.km;
+        st.sc = ptr::null_mut();
+        st.merge = ptr::null_mut();
+        st.kr_vals = ptr::null_mut();
+        st.kr_nulls = ptr::null_mut();
     }
-    st.spec = saved.spec;
-    st.rel = saved.rel;
-    st.km = saved.km;
-    st.sc = ptr::null_mut();
-    st.merge = ptr::null_mut();
-    st.kr_vals = ptr::null_mut();
-    st.kr_nulls = ptr::null_mut();
 }
-
 unsafe fn finish_run(
     st_ptr: *mut PgCustomScanState,
     from_summary: bool,
@@ -589,18 +543,12 @@ unsafe fn finish_run(
         }
     }
 }
-
-/// Top-level C-ABI entrypoint called by `scope_read` in `src/host_pg/f2_agg_pg_scope.c`.
-///
-/// # Safety
-/// `st_ptr`, `estate`, and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_run(
     st_ptr: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let spec_p = st.spec;
@@ -610,7 +558,6 @@ pub unsafe extern "C" fn sift_rs_scope_run(
         let months_exact = !spec.by_month
             || spec.month_utc
             || crate::f2::cube::cube::sift_scope_monthmap_tz_safe(spec.month_zoned, tz_is_utc());
-
         let old_cx = switch_cx(st.rcx);
         let open_cx = match pg_mcxt_create(st.rcx, c"sift agg scope open".as_ptr(), err) {
             Ok(cx) => cx,
@@ -625,7 +572,6 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                 Err(s) => {
                     switch_cx(old_cx.cast());
                     pg_mcxt_delete(open_cx);
-
                     return s;
                 }
             }
@@ -672,14 +618,12 @@ pub unsafe extern "C" fn sift_rs_scope_run(
             }
         }
         st.started = true;
-
         let mut from_summary = months_exact;
         let mut fallback: *const ::core::ffi::c_char = if !from_summary {
             c"the months of the summary are those of UTC, not of the session time zone".as_ptr()
         } else {
             ptr::null()
         };
-
         let cm = css_meta(st_ptr);
         let np = nperiods.max(1) as usize;
         let mut wins = vec![ScopeMonthWindowC::default(); np];
@@ -705,7 +649,6 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                 }
             }
         }
-
         let mut ret_status = SiftStatus::Ok;
         if from_summary && nscopes > 0 {
             let span = union_window_spans(&wins);
@@ -738,7 +681,6 @@ pub unsafe extern "C" fn sift_rs_scope_run(
             st.rel = saved.rel;
             st.km = saved.km;
             st.sc = ptr::null_mut();
-
             if ret_status == SiftStatus::Ok && from_summary && spec.nlookups > 0 {
                 let mut lk_ok = false;
                 let status = sift_rs_scope_lookup_prepare(
@@ -756,7 +698,6 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                     from_summary = false;
                 }
             }
-
             if ret_status == SiftStatus::Ok && from_summary {
                 switch_cx(period_cx);
                 for (p, win) in wins.iter().enumerate() {
@@ -779,9 +720,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                     }
                 }
             }
-
             st.from_summary = from_summary;
-
             sift_f2_scope_lookup_free(&mut st.lookup);
             st.dim_ext.lookup = ptr::null_mut();
             close_sources(st_ptr, saved, &mut opened[..nopened]);
@@ -796,7 +735,6 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                 from_summary = !st.inexact;
             }
         }
-
         finish_run(
             st_ptr,
             from_summary,

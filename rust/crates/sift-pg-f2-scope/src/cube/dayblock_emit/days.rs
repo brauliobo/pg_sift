@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn pack_day_table(
     key_ord: u32,
@@ -12,7 +11,6 @@ pub(super) unsafe fn pack_day_table(
     dir_mcxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dt.is_null() {
             return SiftStatus::Ok;
@@ -31,8 +29,7 @@ pub(super) unsafe fn pack_day_table(
                 cursor: 0,
             };
             *kp_data = 0;
-            let mut kp_entry = SiftScopeDayBlockEntryC::default();
-            let mut kp_ok = false;
+            let (mut kp_entry, mut kp_ok) = (SiftScopeDayBlockEntryC::default(), false);
             let st = sift_rs_f2a_dayblock_pack_key(
                 key_ord,
                 dt,
@@ -114,8 +111,7 @@ pub(super) unsafe fn pack_day_table(
         while i < dtr.n {
             let (mid, j) = month_run_end(dtr, i);
             let at = sift_f2a_write_len(out) - base;
-            let mut buf = Vec::new();
-            let mut e = SiftScopeDayBlockEntryC::default();
+            let (mut buf, mut e) = (Vec::new(), SiftScopeDayBlockEntryC::default());
             crate::try_status!(dayblock_pack_month_vec(
                 key_ord,
                 mid,
@@ -134,9 +130,7 @@ pub(super) unsafe fn pack_day_table(
         SiftStatus::Ok
     }
 }
-
 fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mid = scope_month_of(sift_scope_day_start((*dtr.e.add(start as usize)).day_id));
         let mut j = start + 1;
@@ -150,11 +144,6 @@ fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
         (mid, j)
     }
 }
-
-/// FFI entrypoint for `sift_emit_dayblocks_key`.
-///
-/// # Safety
-/// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     key_ord: u32,
@@ -167,7 +156,6 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     dir_mcxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rr = &*r;
         if !rr.l2_days.is_null() {
@@ -176,17 +164,12 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
             );
         }
         if !rr.from.is_null() {
-            let mut l2_year = ptr::null();
-            let mut dayblocks = ptr::null();
-            let mut excl = ptr::null();
-
+            let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
             sift_f2a_meta_dayblock_emit_secs(rr.from, &mut l2_year, &mut dayblocks, &mut excl);
             if sift_f2a_section_len(dayblocks) == 0 {
                 return SiftStatus::Ok;
             }
-            let mut cnt = 0u32;
-            let mut pool = 0u64;
-            let mut off = 0u64;
+            let (mut cnt, mut pool, mut off) = (0u32, 0u64, 0u64);
             let ok = match read_sec_footer(
                 dayblocks,
                 size_of::<SiftScopeDayBlockEntryC>() as u64,
@@ -218,18 +201,12 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_emit_dayblocks`.
-///
-/// # Safety
-/// `out` and `recs` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_emit_dayblocks(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     recs: *mut SiftKeyRecC,
     nrecs: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: emits dayblocks section for all keys and writes directory tail.
     unsafe {
         emit_dir_section::<SiftScopeDayBlockEntryC>(
             out,

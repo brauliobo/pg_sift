@@ -1,29 +1,16 @@
-//! Live C-ABI FFI exports replacing:
-//! - `src/col/f2/preagg/distinct.c`
-//! - `src/col/f2/preagg/distinct_read.c` (`sift_preagg_dist_values` throws via C trampoline)
-
+use crate::host::{host_alloc_bytes, host_free_ptr};
+use crate::shared::{SiftPartBuf, SiftPreaggDistRef, SiftSpan};
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_f2_preagg::wire::{
     SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE, SIFT_PDIST_C_FIXED,
     SIFT_PDIST_DICT_BM, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C,
     SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32,
     SIFT_PDIST_MODE_MASK, SIFT_PDIST_U32_LIST, Span, unzigzag,
 };
-
-use crate::host::host_alloc_bytes;
-use crate::host::host_free_ptr;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPreaggDistRef;
-use crate::shared::SiftSpan;
-
 pub const SIFT_PDIST_MULT_SAT: u32 = u32::MAX;
-
 pub use sift_pg_f2_storage::host::SiftDictEnc;
-
 const _: () = assert!(size_of::<SiftDictEnc>() == 40);
-
 /// C-ABI mirror of `SiftPreaggDistinct` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -36,7 +23,6 @@ pub struct SiftPreaggDistinct {
     pub vals: *mut i64,
     pub bm: *mut u8,
 }
-
 /// C-ABI mirror of `SiftPreaggSetWriter` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -56,7 +42,6 @@ pub struct SiftPreaggSetWriter {
     pub saturated: bool,
     pub fixed: bool,
 }
-
 impl SiftPreaggSetWriter {
     pub(super) fn zeroed() -> Self {
         Self {
@@ -77,7 +62,6 @@ impl SiftPreaggSetWriter {
         }
     }
 }
-
 /// C-ABI mirror of `SiftPreaggDistIter` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,7 +76,6 @@ pub struct SiftPreaggDistIter {
     pub fixed: bool,
     pub bad: bool,
 }
-
 #[inline]
 pub const fn fmix64(mut k: u64) -> u64 {
     k ^= k >> 33;
@@ -101,7 +84,6 @@ pub const fn fmix64(mut k: u64) -> u64 {
     k = k.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     k ^ (k >> 33)
 }
-
 #[inline]
 pub(crate) const fn mult_add(a: u32, b: u32) -> u32 {
     if a >= SIFT_PDIST_MULT_SAT - b {
@@ -110,40 +92,29 @@ pub(crate) const fn mult_add(a: u32, b: u32) -> u32 {
         a + b
     }
 }
-
 #[inline]
 pub(crate) fn dist_mult_ptr(a: &SiftPreaggDistinct) -> *mut u32 {
-    // SAFETY: `a.vals` holds `cap` i64s followed by `cap` u32s.
     unsafe { a.vals.add(usize::from(a.cap)).cast::<u32>() }
 }
-
 #[inline]
 pub(crate) fn dist_slots_ptr(a: &SiftPreaggDistinct) -> *mut u16 {
-    // SAFETY: `dist_mult_ptr(a)` is followed by `2 * cap` u16 slots when `a.packed`.
     unsafe { dist_mult_ptr(a).add(usize::from(a.cap)).cast::<u16>() }
 }
-
 pub(crate) fn dist_probe(a: &SiftPreaggDistinct, v: i64) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mask = 2 * usize::from(a.cap) - 1;
         let slots = dist_slots_ptr(a);
         let mut at = (fmix64(v as u64) as usize) & mask;
         loop {
             let s = *slots.add(at);
-            if s == 0 {
-                return at;
-            }
-            if *a.vals.add(usize::from(s - 1)) == v {
+            if s == 0 || *a.vals.add(usize::from(s - 1)) == v {
                 return at;
             }
             at = (at + 1) & mask;
         }
     }
 }
-
 pub(crate) fn dist_grow(a: &mut SiftPreaggDistinct) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cap: u16 = if a.cap == 0 { 4 } else { a.cap * 2 };
         let extra = if a.packed { 2 * size_of::<u16>() } else { 0 };
@@ -151,7 +122,6 @@ pub(crate) fn dist_grow(a: &mut SiftPreaggDistinct) {
         let vals = host_alloc_bytes(bytes, false).cast::<i64>();
         if a.n > 0 && !a.vals.is_null() {
             let n = usize::from(a.n);
-
             ptr::copy_nonoverlapping(a.vals, vals, n);
             let old_mult = dist_mult_ptr(a);
             let new_mult = vals.add(usize::from(cap)).cast::<u32>();
@@ -171,18 +141,12 @@ pub(crate) fn dist_grow(a: &mut SiftPreaggDistinct) {
         }
     }
 }
-
-/// Initializes a streaming iterator over a persisted integer distinct set.
-///
-/// # Safety
-/// `it` and `ref_ptr` must be valid; `bytes` must cover `ref_ptr.len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_iter_init(
     it: *mut SiftPreaggDistIter,
     ref_ptr: *const SiftPreaggDistRef,
     bytes: *const u8,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if it.is_null() || ref_ptr.is_null() {
             return false;
@@ -290,18 +254,12 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_init(
         true
     }
 }
-
-/// Yields the next `(value, mult)` from an initialized `SiftPreaggDistIter`.
-///
-/// # Safety
-/// `it`, `value`, and `mult` must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_iter_next(
     it: *mut SiftPreaggDistIter,
     value: *mut i64,
     mult: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if it.is_null() || value.is_null() || mult.is_null() {
             return false;
@@ -335,7 +293,6 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_next(
                 (s.last as u64).wrapping_add(z) as i64
             }
         };
-
         let m = if s.mode != SIFT_PDIST_I64_COUNTED {
             let code = if s.counts.is_null() {
                 s.one
@@ -359,27 +316,22 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_next(
             }
             exact as u32
         };
-
         let consumed = slice_b.len() - sp.remaining();
         if consumed > 0 {
             s.span.ptr = s.span.ptr.add(consumed);
             s.span.len = sp.remaining();
         }
-
         if (i != 0 && v <= s.last) || (m == 0 && s.mode != SIFT_PDIST_I64_LIST) {
             s.bad = true;
             return false;
         }
         s.last = v;
         s.i += 1;
-
         *value = v;
         *mult = m;
-
         true
     }
 }
-
 impl SiftPreaggDistIter {
     pub(super) fn zeroed() -> Self {
         Self {
@@ -398,11 +350,6 @@ impl SiftPreaggDistIter {
         }
     }
 }
-
-/// Unpacks an integer distinct set into `values[..cap]` and optional `mult[..cap]`.
-///
-/// # Safety
-/// `ref_ptr` must be valid; `bytes` covers `ref_ptr.len`; non-null `values`/`mult` hold `cap` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_distinct_unpack(
     ref_ptr: *const SiftPreaggDistRef,
@@ -411,14 +358,12 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
     mult: *mut u32,
     cap: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut it = SiftPreaggDistIter::zeroed();
         if !sift_preagg_dist_iter_init(&mut it, ref_ptr, bytes) {
             return u32::MAX;
         }
-        let mut v = 0i64;
-        let mut m = 0u32;
+        let (mut v, mut m) = (0i64, 0u32);
         while sift_preagg_dist_iter_next(&mut it, &mut v, &mut m) {
             if it.i <= cap {
                 let idx = (it.i - 1) as usize;
@@ -433,19 +378,12 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
         if it.bad { u32::MAX } else { it.n.min(cap + 1) }
     }
 }
-
-/// Decodes any persisted distinct set (dictionary or integer) into `out[..cap]`, returning
-/// `u32::MAX` on malformed bytes or `cap + 1` if more than `cap` values exist.
-///
-/// # Safety
-/// `ref_ptr` must be valid; `bytes` covers `ref_ptr.len`; `out` holds `cap` writable `i64`s.
 pub unsafe fn sift_preagg_dist_decode(
     ref_ptr: *const SiftPreaggDistRef,
     bytes: *const u8,
     out: *mut i64,
     cap: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ref_ptr.is_null() {
             return u32::MAX;

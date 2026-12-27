@@ -1,10 +1,8 @@
 use super::*;
-
 #[inline]
 pub(crate) fn float_cancelled(gross: f64, net: f64) -> bool {
     net.is_nan() || net.is_infinite() || net.abs() < gross.abs() / 64.0
 }
-
 pub(crate) unsafe fn scube_group_sub_inner(
     a: &SiftScopeCubeAccC,
     drec: *mut c_char,
@@ -14,7 +12,6 @@ pub(crate) unsafe fn scube_group_sub_inner(
     flt_loss: &mut SiftMeasMaskC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ((dm, de, db), (sm, se, sb)) = (
             ops::rec_agg_ptrs(&a.shape, drec, nk),
@@ -82,11 +79,6 @@ pub(crate) unsafe fn scube_group_sub_inner(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scube_sub_tracked`.
-///
-/// # Safety
-/// `dst`, `src`, `loss`, and `mask_out` must be valid.
 pub unsafe fn sift_rs_f2a_scube_sub_tracked(
     dst: *mut SiftScopeCubeAccC,
     src_in: *const SiftScopeCubeAccC,
@@ -95,187 +87,166 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
     mask_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut tmp = NONE_CUBE.0;
-    let mut copied = false;
-    let meas_mask = mm_or(need.meas_mask, need.map_mask);
-    // SAFETY: `dst` is valid.
-    let (init_ndims, init_nrollups) = unsafe {
-        (
+    unsafe {
+        let (mut tmp, mut copied) = (NONE_CUBE.0, false);
+        let meas_mask = mm_or(need.meas_mask, need.map_mask);
+        let (init_ndims, init_nrollups) = (
             u32::from((*dst).shape.ndims),
             u32::from((*dst).shape.nrollups),
-        )
-    };
-    let groups = need_group_mask(need, init_ndims, init_nrollups);
-    // SAFETY: aligns shapes of `dst` and `src_in`.
-    let src = match unsafe { scube_align(dst, src_in, &mut tmp, &mut copied, err) } {
-        Ok(p) => p,
-        Err(st) => {
-            if copied {
-                // SAFETY: frees temporary copy.
-                unsafe { sift_scube_free(&mut tmp) };
-            }
-            return st;
-        }
-    };
-    // SAFETY: `dst`, `src`, and `loss` are valid.
-    let (dr, sr, lr) = unsafe { (&mut *dst, &*src, &mut *loss) };
-    let s = dr.shape;
-    if dr.row_count < sr.row_count {
-        if copied {
-            // SAFETY: frees temporary copy.
-            unsafe { sift_scube_free(&mut tmp) };
-        }
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope cube subtract: more rows out than in",
         );
-    }
-    if !shape_equal_ref(&s, &sr.shape) {
-        if copied {
-            // SAFETY: frees temporary copy.
-            unsafe { sift_scube_free(&mut tmp) };
-        }
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope cube subtract: shapes differ",
-        );
-    }
-    let mut mask = 0u32;
-    let rem_rows = dr.row_count - sr.row_count;
-    for m in 0..u32::from(s.nmeas) {
-        if !mm_test(meas_mask, m) {
-            continue;
-        }
-        // SAFETY: both `dst` and `src` have full leaf arrays in subtract path.
-        // SAFETY: `m < nmeas`.
-        let (l, o) = unsafe { (&mut *dr.leaf.add(m as usize), &*sr.leaf.add(m as usize)) };
-        if (o.zflags & SIFT_SLA_SKIP) != 0 {
-            l.zflags |= SIFT_SLA_SKIP;
-            continue;
-        }
-        let gross = l.sum_f;
-        let has = sr.row_count > o.nnull;
-        l.nnull = l.nnull.wrapping_sub(o.nnull);
-        l.sum = i128_to_a8(i128_from_a8(l.sum).wrapping_sub(i128_from_a8(o.sum)));
-        l.sum_f -= o.sum_f;
-        l.sumsq = i128_to_a8(i128_from_a8(l.sumsq).wrapping_sub(i128_from_a8(o.sumsq)));
-        l.zflags |= o.zflags & SIFT_SLA_SUMSQ_OVF;
-        if ext_sub2(
-            &s,
-            m,
-            has,
-            rem_rows.wrapping_sub(l.nnull),
-            &mut l.min,
-            &mut l.max,
-            &mut l.min_cnt,
-            &mut l.max_cnt,
-            &mut l.min2_pack,
-            &mut l.max2_pack,
-            o.min,
-            o.max,
-            o.min_cnt,
-            o.max_cnt,
-            o.min2_pack,
-            o.max2_pack,
-        ) {
-            mm_set(&mut lr.leaves, m);
-            mask |= SIFT_SUB_BOUNDS;
-        }
-        if rem_rows == l.nnull {
-            l.sum_f = 0.0;
-        } else if has && mm_test(s.float_meas, m) && float_cancelled(gross, l.sum_f) {
-            mm_set(&mut lr.float_leaves, m);
-            mask |= SIFT_SUB_FLOAT;
-        }
-        leaf_bin_sub(l, o);
-    }
-    dr.row_count = rem_rows;
-    if time_sub(
-        &mut dr.has_time,
-        &mut dr.time_min,
-        &mut dr.time_max,
-        &mut dr.time_nn,
-        &mut dr.time_min_cnt,
-        &mut dr.time_max_cnt,
-        sr.has_time,
-        sr.time_min,
-        sr.time_max,
-        sr.time_nn,
-        sr.time_min_cnt,
-        sr.time_max_cnt,
-        dr.row_count,
-    ) {
-        lr.time_lost = true;
-        mask |= SIFT_SUB_BOUNDS;
-    }
-    let ndall = ndim_all(dr);
-    for i in 0..ndall {
-        let dd = dim_at_ptr(dst, i);
-        let sd = dim_at_ptr(src.cast_mut(), i);
-        // SAFETY: `dd` and `sd` are valid.
-        let (dd_ovf, sd_ovf) = unsafe { ((*dd).overflow, (*sd).overflow) };
-        if (groups & (1u16 << i)) == 0 || dd_ovf {
-            continue;
-        }
-        if sd_ovf {
-            // SAFETY: marks `dd` overflow.
-            unsafe { sift_sdim_overflow(dd) };
-        } else {
-            let mut ext_loss = SiftMeasMaskC::default();
-            let mut flt_loss = SiftMeasMaskC::default();
-            // SAFETY: subtracts `sd` from `dd`.
-            let st = unsafe { sdim_sub_checked(dr, dd, sd, &mut ext_loss, &mut flt_loss, err) };
-            if !st.is_ok() {
+        let groups = need_group_mask(need, init_ndims, init_nrollups);
+        let src = match scube_align(dst, src_in, &mut tmp, &mut copied, err) {
+            Ok(p) => p,
+            Err(st) => {
                 if copied {
-                    // SAFETY: frees temporary copy.
-                    unsafe { sift_scube_free(&mut tmp) };
+                    sift_scube_free(&mut tmp);
                 }
                 return st;
             }
-            lr.groups = mm_or(lr.groups, ext_loss);
-            lr.float_groups = mm_or(lr.float_groups, flt_loss);
-            if mm_any(ext_loss) {
+        };
+        let (dr, sr, lr) = (&mut *dst, &*src, &mut *loss);
+        let s = dr.shape;
+        if dr.row_count < sr.row_count {
+            if copied {
+                sift_scube_free(&mut tmp);
+            }
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope cube subtract: more rows out than in",
+            );
+        }
+        if !shape_equal_ref(&s, &sr.shape) {
+            if copied {
+                sift_scube_free(&mut tmp);
+            }
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope cube subtract: shapes differ",
+            );
+        }
+        let (mut mask, rem_rows) = (0u32, dr.row_count - sr.row_count);
+        for m in 0..u32::from(s.nmeas) {
+            if !mm_test(meas_mask, m) {
+                continue;
+            }
+            let (l, o) = (&mut *dr.leaf.add(m as usize), &*sr.leaf.add(m as usize));
+            if (o.zflags & SIFT_SLA_SKIP) != 0 {
+                l.zflags |= SIFT_SLA_SKIP;
+                continue;
+            }
+            let gross = l.sum_f;
+            let has = sr.row_count > o.nnull;
+            l.nnull = l.nnull.wrapping_sub(o.nnull);
+            l.sum = i128_to_a8(i128_from_a8(l.sum).wrapping_sub(i128_from_a8(o.sum)));
+            l.sum_f -= o.sum_f;
+            l.sumsq = i128_to_a8(i128_from_a8(l.sumsq).wrapping_sub(i128_from_a8(o.sumsq)));
+            l.zflags |= o.zflags & SIFT_SLA_SUMSQ_OVF;
+            if ext_sub2(
+                &s,
+                m,
+                has,
+                rem_rows.wrapping_sub(l.nnull),
+                &mut l.min,
+                &mut l.max,
+                &mut l.min_cnt,
+                &mut l.max_cnt,
+                &mut l.min2_pack,
+                &mut l.max2_pack,
+                o.min,
+                o.max,
+                o.min_cnt,
+                o.max_cnt,
+                o.min2_pack,
+                o.max2_pack,
+            ) {
+                mm_set(&mut lr.leaves, m);
                 mask |= SIFT_SUB_BOUNDS;
             }
-            if mm_any(flt_loss) {
+            if rem_rows == l.nnull {
+                l.sum_f = 0.0;
+            } else if has && mm_test(s.float_meas, m) && float_cancelled(gross, l.sum_f) {
+                mm_set(&mut lr.float_leaves, m);
                 mask |= SIFT_SUB_FLOAT;
             }
+            leaf_bin_sub(l, o);
         }
-    }
-    for d in 0..u32::from(s.ndsets) {
-        let ds = sr.dset[d as usize];
-        if !ds.is_null() {
-            // SAFETY: `ds` is valid.
-            let (dn, dovf) = unsafe { ((*ds).n, (*ds).overflow) };
-            if dn > 0 || dovf {
-                lr.dsets |= 1u32 << d;
-                mask |= SIFT_SUB_DSETS;
+        dr.row_count = rem_rows;
+        if time_sub(
+            &mut dr.has_time,
+            &mut dr.time_min,
+            &mut dr.time_max,
+            &mut dr.time_nn,
+            &mut dr.time_min_cnt,
+            &mut dr.time_max_cnt,
+            sr.has_time,
+            sr.time_min,
+            sr.time_max,
+            sr.time_nn,
+            sr.time_min_cnt,
+            sr.time_max_cnt,
+            dr.row_count,
+        ) {
+            lr.time_lost = true;
+            mask |= SIFT_SUB_BOUNDS;
+        }
+        let ndall = ndim_all(dr);
+        for i in 0..ndall {
+            let dd = dim_at_ptr(dst, i);
+            let sd = dim_at_ptr(src.cast_mut(), i);
+            let (dd_ovf, sd_ovf) = ((*dd).overflow, (*sd).overflow);
+            if (groups & (1u16 << i)) == 0 || dd_ovf {
+                continue;
+            }
+            if sd_ovf {
+                sift_sdim_overflow(dd);
+            } else {
+                let mut ext_loss = SiftMeasMaskC::default();
+                let mut flt_loss = SiftMeasMaskC::default();
+                let st = sdim_sub_checked(dr, dd, sd, &mut ext_loss, &mut flt_loss, err);
+                if !st.is_ok() {
+                    if copied {
+                        sift_scube_free(&mut tmp);
+                    }
+                    return st;
+                }
+                lr.groups = mm_or(lr.groups, ext_loss);
+                lr.float_groups = mm_or(lr.float_groups, flt_loss);
+                if mm_any(ext_loss) {
+                    mask |= SIFT_SUB_BOUNDS;
+                }
+                if mm_any(flt_loss) {
+                    mask |= SIFT_SUB_FLOAT;
+                }
             }
         }
+        for d in 0..u32::from(s.ndsets) {
+            let ds = sr.dset[d as usize];
+            if !ds.is_null() {
+                let (dn, dovf) = ((*ds).n, (*ds).overflow);
+                if dn > 0 || dovf {
+                    lr.dsets |= 1u32 << d;
+                    mask |= SIFT_SUB_DSETS;
+                }
+            }
+        }
+        if copied {
+            sift_scube_free(&mut tmp);
+        }
+        *mask_out = mask;
+        SiftStatus::Ok
     }
-    if copied {
-        // SAFETY: frees temporary copy.
-        unsafe { sift_scube_free(&mut tmp) };
-    }
-    *mask_out = mask;
-    SiftStatus::Ok
 }
-
-/// # Safety
-/// `a` must be valid and `dim < a.shape.ndims`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scube_group(
     a: *const SiftScopeCubeAccC,
     dim: u32,
     key: i64,
 ) -> *const c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sh = ptr::addr_of!((*a).shape);
         let d_ptr = dim_at_ptr(a.cast_mut(), dim);
-
         sift_sdim_sort(sh, d_ptr);
         if let Ok(at) = sift_sdim_search(&*sh, &*d_ptr, &[key]) {
             dim_rec(&*sh, &*d_ptr, at).cast::<c_void>()
@@ -284,37 +255,26 @@ pub unsafe extern "C" fn sift_scube_group(
         }
     }
 }
-
-/// # Safety
-/// `t` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_smonth_init(t: *mut SiftScopeMonthTableC) {
     if !t.is_null() {
-        // SAFETY: zeroes `*t`.
         unsafe { ptr::write_bytes(t, 0, 1) };
     }
 }
-
-/// # Safety
-/// `t` must be valid.
 pub(crate) unsafe fn sift_smonth_clear(t: *mut SiftScopeMonthTableC) {
-    // SAFETY: `t` is valid.
-    let tr = unsafe { &mut *t };
-    for i in 0..tr.n {
-        // SAFETY: frees cube `i`.
-        unsafe { sift_scube_free(ptr::addr_of_mut!((*tr.e.add(i as usize)).cube)) };
+    unsafe {
+        let tr = &mut *t;
+        for i in 0..tr.n {
+            sift_scube_free(ptr::addr_of_mut!((*tr.e.add(i as usize)).cube));
+        }
+        tr.n = 0;
+        tr.last = 0;
+        tr.unsorted = false;
+        tr.bytes = (tr.cap as usize) * size_of::<SiftScopeMonthEntryC>();
     }
-    tr.n = 0;
-    tr.last = 0;
-    tr.unsorted = false;
-    tr.bytes = (tr.cap as usize) * size_of::<SiftScopeMonthEntryC>();
 }
-
-/// # Safety
-/// `t` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
-    // SAFETY: clears and frees backing arrays.
     unsafe {
         sift_smonth_clear(t);
         pfree((*t).e);
@@ -322,20 +282,12 @@ pub unsafe extern "C" fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
         ptr::write_bytes(t, 0, 1);
     }
 }
-
-/// # Safety
-/// `ct` must be valid.
 pub(crate) unsafe extern "C" fn sift_smonth_sort(ct: *const SiftScopeMonthTableC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let t = &mut *ct.cast_mut();
-
         crate::f2::cube::sort_lazy_table(t.e, t.n, &mut t.unsorted, &mut t.last, |e| e.month_id);
     }
 }
-
-/// # Safety
-/// `t` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_smonth_get(
     t: *mut SiftScopeMonthTableC,
     month_id: i32,
@@ -343,7 +295,6 @@ pub unsafe fn sift_rs_f2a_smonth_get(
     out: *mut *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tr = &mut *t;
         if tr.last < tr.n {
@@ -389,17 +340,12 @@ pub unsafe fn sift_rs_f2a_smonth_get(
         SiftStatus::Ok
     }
 }
-
 pub(crate) use self::sift_rs_f2a_smonth_get as smonth_get_inner;
-
-/// # Safety
-/// `t` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_smonth_find(
     t: *const SiftScopeMonthTableC,
     month_id: i32,
 ) -> *const SiftScopeCubeAccC {
-    // SAFETY: sorts if needed and binary searches for `month_id`.
     unsafe {
         sift_smonth_sort(t);
         let mut found = false;
@@ -417,11 +363,6 @@ pub unsafe extern "C" fn sift_smonth_find(
         }
     }
 }
-
-/// FFI entrypoint for `sift_smonth_add_rows`.
-///
-/// # Safety
-/// `t` and `r` must be valid; `sel`, `map`, and `bin_cut` may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_smonth_add_rows(
     t: *mut SiftScopeMonthTableC,
@@ -433,10 +374,8 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
     bin_cut: *const [f64; 2],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tr = &mut *t;
-
         crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
             let mut c = ptr::null_mut();
             crate::try_status!(smonth_get_inner(t, scope_month_of(ts), shape, &mut c, err));
@@ -448,11 +387,6 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
         })
     }
 }
-
-/// FFI entrypoint for `sift_smonth_merge_cube`.
-///
-/// # Safety
-/// `t` and `src` must be valid; `map` may be null.
 pub unsafe fn sift_rs_f2a_smonth_merge_cube(
     t: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
@@ -461,24 +395,16 @@ pub unsafe fn sift_rs_f2a_smonth_merge_cube(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = ptr::null_mut();
         crate::try_status!(smonth_get_inner(t, month_id, shape, &mut c, err));
         let before = sift_scube_bytes(c);
         crate::try_status!(scube_merge_inner(c, src, map, err));
         let after = sift_scube_bytes(c);
-
         (*t).bytes = (*t).bytes.wrapping_add(after.wrapping_sub(before));
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_smonth_merge`.
-///
-/// # Safety
-/// `dst` and `src` must be valid; `map` may be null.
 pub unsafe fn sift_rs_f2a_smonth_merge(
     dst: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
@@ -486,19 +412,22 @@ pub unsafe fn sift_rs_f2a_smonth_merge(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `src` is valid.
-    let sr = unsafe { &*src };
-    for i in 0..sr.n {
-        // SAFETY: `i < sr.n`.
-        let ent = unsafe { &*sr.e.add(i as usize) };
-        // SAFETY: merges month entry `i`.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_smonth_merge_cube(dst, shape, ent.month_id, &ent.cube, map, err)
-        });
+    unsafe {
+        let sr = &*src;
+        for i in 0..sr.n {
+            let ent = &*sr.e.add(i as usize);
+            crate::try_status!(sift_rs_f2a_smonth_merge_cube(
+                dst,
+                shape,
+                ent.month_id,
+                &ent.cube,
+                map,
+                err
+            ));
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub fn sift_smonth_bytes(t: &SiftScopeMonthTableC) -> usize {
     let tr = &*t;
     tr.bytes + (tr.ht_cap as usize) * size_of::<u32>()

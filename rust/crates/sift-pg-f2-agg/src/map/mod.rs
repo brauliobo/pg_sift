@@ -1,5 +1,3 @@
-//! Format 2 map preaggregate binding, contracts, cover, emit, fold, and cohort kmap.
-
 pub mod abi;
 pub mod bind;
 pub mod bound;

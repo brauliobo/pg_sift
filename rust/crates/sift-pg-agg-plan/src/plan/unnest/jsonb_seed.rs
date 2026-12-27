@@ -1,7 +1,4 @@
-//! Submodule split from `jsonb.rs`.
-
-use crate::hooks::agg_class_of_oid;
-use crate::hooks::sift_rs_un_leaf_type;
+use crate::hooks::{agg_class_of_oid, sift_rs_un_leaf_type};
 use crate::hooks::{
     sift_agg_elem_vatt_col, sift_agg_elems_leaf, sift_agg_unnest_group_of,
     sift_agg_unnest_member_leaf, sift_rs_un_each_kind_slot, sift_rs_un_number_cast_read,
@@ -38,7 +35,6 @@ use sift_abi::pg::{FLOAT8OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
 pub unsafe fn unnest_member_type_inner(
     p: *mut c_void,
     rte: &CSiftAggElemRte,
@@ -46,7 +42,6 @@ pub unsafe fn unnest_member_type_inner(
     astext: &mut bool,
 ) -> Result<u32, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let mut key = ptr::null();
         let att = if *pv.is_table {
@@ -81,14 +76,12 @@ pub unsafe fn unnest_member_type_inner(
         ))
     }
 }
-
 pub unsafe fn unnest_doc_leaf_inner(
     p: *mut c_void,
     rte: &CSiftAggElemRte,
     leaf: &mut c_int,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let mut key = ptr::null();
         let att = if !rte.key.is_null() && !*pv.is_table {
@@ -104,7 +97,6 @@ pub unsafe fn unnest_doc_leaf_inner(
         Ok(rte.key.is_null() || *leaf >= 0)
     }
 }
-
 unsafe fn fn_seed(
     p: *mut c_void,
     rte: &CSiftAggElemRte,
@@ -114,7 +106,6 @@ unsafe fn fn_seed(
     names: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         match rte.r#fn {
             SAGG_E_RECORDSET | SAGG_E_PATH => seed_recordset(p, e, rte, key, att, names),
@@ -146,7 +137,6 @@ unsafe fn fn_seed(
         }
     }
 }
-
 pub unsafe fn unnest_elem_seed_inner(
     p: *mut c_void,
     rte: &CSiftAggElemRte,
@@ -155,7 +145,6 @@ pub unsafe fn unnest_elem_seed_inner(
     names: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let mut key = ptr::null();
         let att = if *pv.is_table {
@@ -191,7 +180,6 @@ pub unsafe fn unnest_elem_seed_inner(
         Ok(r.execute(51)?.u64s[0] != 0)
     }
 }
-
 pub unsafe fn unnest_seed_inner(
     p: *mut c_void,
     elem_rel: *mut c_void,
@@ -199,7 +187,6 @@ pub unsafe fn unnest_seed_inner(
     left: bool,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let x = requests::PlanAction::default()
             .execute(24)?
@@ -230,43 +217,33 @@ pub unsafe fn unnest_seed_inner(
         Ok(true)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_seed`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 pub unsafe extern "C" fn sift_agg_unnest_seed(
     p: *mut c_void,
     elem_rel: *mut c_void,
     rte: *const CSiftAggElemRte,
     left: bool,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `rte` is valid.
-        unsafe { unnest_seed_inner(p, elem_rel, &*rte, left) }
+    pg_call_ret(false, || unsafe {
+        unnest_seed_inner(p, elem_rel, &*rte, left)
     })
 }
-
 unsafe fn is_value_var(p: *mut c_void, n: *const c_void, typid: u32) -> Result<bool, SiftError> {
     let vn = node_inspect(n)?;
     if vn.tag != TAG_VAR || vn.i32s[2] != 0 || vn.i32s[1] != 2 || vn.u32s[0] != typid {
         return Ok(false);
     }
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.elem_rel` is valid.
     unsafe {
         let mut er = requests::RelationPaths::default();
         er.arg0 = *pv.elem_rel;
         Ok(vn.i32s[0] == er.execute()?.i32s[0])
     }
 }
-
 unsafe fn is_value_text(p: *mut c_void, n: *const c_void) -> Result<bool, SiftError> {
     let op = node_inspect(n)?;
     if op.tag != TAG_OPEXPR
         || get_opcode(op.u32s[0])? != F_JSONB_EXTRACT_PATH_TEXT
         || list_len(op.ptrs[0])? != 2
-        // SAFETY: `p` is valid.
         || !unsafe { is_value_var(p, list_nth(op.ptrs[0], 0)?, JSONBOID)? }
     {
         return Ok(false);
@@ -280,43 +257,42 @@ unsafe fn is_value_text(p: *mut c_void, n: *const c_void) -> Result<bool, SiftEr
     ar.u64s[0] = path.u64s[0];
     Ok(ar.execute()?.i32s[0] == 0)
 }
-
 unsafe fn is_typeof_number(
     p: *mut c_void,
     arg: *const c_void,
     test: *const c_void,
 ) -> Result<bool, SiftError> {
-    let op = node_inspect(test)?;
-    if op.tag != TAG_OPEXPR || get_opcode(op.u32s[0])? != F_TEXTEQ || list_len(op.ptrs[0])? != 2 {
-        return Ok(false);
+    unsafe {
+        let op = node_inspect(test)?;
+        if op.tag != TAG_OPEXPR || get_opcode(op.u32s[0])? != F_TEXTEQ || list_len(op.ptrs[0])? != 2
+        {
+            return Ok(false);
+        }
+        let a0 = list_nth(op.ptrs[0], 0)?;
+        let a1 = list_nth(op.ptrs[0], 1)?;
+        let a0_is_c = node_inspect(a0)?.tag == TAG_CONST;
+        let (mut l, r) = if a0_is_c { (a1, a0) } else { (a0, a1) };
+        if !arg.is_null() {
+            l = if node_inspect(l)?.tag == TAG_CASETESTEXPR {
+                arg.cast_mut()
+            } else {
+                ptr::null_mut()
+            };
+        }
+        let ln = node_inspect(l)?;
+        let rn = node_inspect(r)?;
+        if ln.tag != TAG_FUNCEXPR
+            || ln.u32s[0] != F_JSONB_TYPEOF
+            || !is_value_var(p, list_nth(ln.ptrs[0], 0)?, JSONBOID)?
+            || rn.tag != TAG_CONST
+            || rn.i32s[2] != 0
+        {
+            return Ok(false);
+        }
+        let s = text_datum_to_cstr(rn.u64s[0])?;
+        Ok(CStr::from_ptr(s).to_bytes() == b"number")
     }
-    let a0 = list_nth(op.ptrs[0], 0)?;
-    let a1 = list_nth(op.ptrs[0], 1)?;
-    let a0_is_c = node_inspect(a0)?.tag == TAG_CONST;
-    let (mut l, r) = if a0_is_c { (a1, a0) } else { (a0, a1) };
-    if !arg.is_null() {
-        l = if node_inspect(l)?.tag == TAG_CASETESTEXPR {
-            arg.cast_mut()
-        } else {
-            ptr::null_mut()
-        };
-    }
-    let ln = node_inspect(l)?;
-    let rn = node_inspect(r)?;
-    if ln.tag != TAG_FUNCEXPR
-        || ln.u32s[0] != F_JSONB_TYPEOF
-        // SAFETY: `p` is valid.
-        || !unsafe { is_value_var(p, list_nth(ln.ptrs[0], 0)?, JSONBOID)? }
-        || rn.tag != TAG_CONST
-        || rn.i32s[2] != 0
-    {
-        return Ok(false);
-    }
-    let s = text_datum_to_cstr(rn.u64s[0])?;
-    // SAFETY: `s` is a valid C string.
-    Ok(unsafe { CStr::from_ptr(s).to_bytes() } == b"number")
 }
-
 unsafe fn is_number_guard(p: *mut c_void, e: *const c_void) -> Result<bool, SiftError> {
     let c = node_inspect(e)?;
     if c.tag != TAG_CASEEXPR || list_len(c.ptrs[1])? != 1 {
@@ -330,7 +306,6 @@ unsafe fn is_number_guard(p: *mut c_void, e: *const c_void) -> Result<bool, Sift
     }
     let w = node_inspect(list_nth(c.ptrs[1], 0)?)?;
     let cast = node_inspect(w.ptrs[1])?;
-    // SAFETY: `p` is valid.
     unsafe {
         Ok(cast.tag == TAG_FUNCEXPR
             && cast.u32s[0] == F_FLOAT8_JSONB
@@ -338,7 +313,6 @@ unsafe fn is_number_guard(p: *mut c_void, e: *const c_void) -> Result<bool, Sift
             && is_typeof_number(p, c.ptrs[0], w.ptrs[0])?)
     }
 }
-
 unsafe fn value_read(
     p: *mut c_void,
     el: &CSiftAggXElem,
@@ -351,7 +325,6 @@ unsafe fn value_read(
         SAGG_V_NONE
     };
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         if el.r#fn == SAGG_E_EACH && is_number_guard(p, e)? {
             return Ok(SAGG_V_NUMBER);
@@ -389,10 +362,8 @@ unsafe fn value_read(
         )
     }
 }
-
 unsafe fn present_column(p: *mut c_void, out: &mut CSiftAggCol) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let x = &mut *(*pv.xseed);
         let stream = *pv.elem_stream;
@@ -429,26 +400,18 @@ unsafe fn present_column(p: *mut c_void, out: &mut CSiftAggCol) -> Result<bool, 
         Ok(true)
     }
 }
-
 pub unsafe fn each_value_inner(p: *mut c_void, n: *const c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         Ok(*pv.elem_stream == 0
             && (*(*pv.xseed)).elem.r#fn == SAGG_E_EACH
             && is_value_var(p, n, JSONBOID)?)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_each_value_read`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 pub unsafe extern "C" fn sift_agg_each_value_read(p: *const c_void, e: *const c_void) -> bool {
     pg_call_ret(false, || {
         let mp = p.cast_mut();
         let pv = agg_plan_view(mp)?;
-        // SAFETY: `pv` points to valid `AggPlan` fields.
         unsafe {
             if (*pv.elem_rel).is_null() || (*pv.xseed).is_null() {
                 return Ok(false);
@@ -465,9 +428,7 @@ pub unsafe extern "C" fn sift_agg_each_value_read(p: *const c_void, e: *const c_
         }
     })
 }
-
 pub unsafe fn each_kind_slot_inner(p: *mut c_void, n: *const c_void) -> Result<c_int, SiftError> {
-    // SAFETY: `p` is valid.
     unsafe {
         if !each_value_inner(p, n)? {
             return Ok(-1);
@@ -476,14 +437,12 @@ pub unsafe fn each_kind_slot_inner(p: *mut c_void, n: *const c_void) -> Result<c
         Ok(sift_rs_un_each_kind_slot(&mut (*(*pv.xseed)).elem))
     }
 }
-
 unsafe fn value_column(
     p: *mut c_void,
     e: *const c_void,
     out: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let el = ext_stream_mut(&mut *(*pv.xseed), *pv.elem_stream);
         let read = value_read(p, el, e)?;
@@ -515,14 +474,12 @@ unsafe fn value_column(
         Ok(true)
     }
 }
-
 pub unsafe fn unnest_column_inner(
     p: *mut c_void,
     e: *const c_void,
     out: *mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         if (*pv.elem_rel).is_null() || (*pv.xseed).is_null() {
             return Ok(false);
@@ -614,19 +571,11 @@ pub unsafe fn unnest_column_inner(
         Ok(true)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_column`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/plan/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_column(
     p: *mut c_void,
     e: *const c_void,
     out: *mut CSiftAggCol,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe { unnest_column_inner(p, e, out) }
-    })
+    pg_call_ret(false, || unsafe { unnest_column_inner(p, e, out) })
 }

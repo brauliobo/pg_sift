@@ -1,29 +1,18 @@
-//! Live Rust C-ABI cutover for `src/agg/group/rows.c` — frozen-table row
-//! diversion, radix-partitioned BufFile spill, tuplesort fallback, replay into
-//! recycled hash tables, and held-group buffering for raising aggregates.
-//!
-//! All potentially-throwing PG operations (BufFile, tuplesort, MemoryContext,
-//! detoast, datumCopy, group_update_set, etc.) run behind `SIFT_HOST_TRY`
-//! trampolines.
-
 pub use crate::host::sift_par_pool_threads;
 pub use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::agg::SIFT_VEC_LEN;
-use sift_abi::agg::SIFT_VEC_WORDS;
 pub use sift_abi::agg::{
     SAGG_C_TEXT, SAGG_MAX, SAGG_MIN, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32,
     SVEC_I64, SVEC_NUM64, SVEC_NUM256, SVEC_STRVIEW,
 };
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 pub use sift_abi::pg::BLCKSZ;
-
 pub const ROW_PARTS: usize = 32;
 pub const ROW_STAGE: u64 = 32 * 1024;
 pub const ROW_STAGE_MIN: u64 = 1024;
 pub const ROW_MAX_LEVEL: u32 = 6;
-pub use sift_pg_base::abi::consts::SIFT_VEC_ALIGN;
-pub use sift_pg_base::abi::consts::SIFT_VEC_PAD;
+pub use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub const VEC_BYTES: usize = SIFT_VEC_LEN * 32 + SIFT_VEC_PAD + SIFT_VEC_ALIGN;
 pub const ROW_VALID: u8 = 1;
 pub const ROW_NAN: u8 = 2;
@@ -33,11 +22,8 @@ pub const ROW_HASH: usize = 6;
 pub const ROW_FIXED: usize = ROW_HASH + 8;
 pub const SORT_HEAD: usize = 16;
 pub use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
-
 pub const AGGA_SUM_F64_ROW: i32 = 6;
-pub use crate::consts::AGG_RESET_RECYCLE;
-pub use crate::consts::SIFT_GPU_OFF;
-
+pub use crate::consts::{AGG_RESET_RECYCLE, SIFT_GPU_OFF};
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftHugeBytes {
@@ -46,11 +32,8 @@ pub struct SiftHugeBytes {
     pub len: usize,
     pub cap: usize,
 }
-
 pub use sift_pg_col::host::types::SiftVec;
-
 pub use sift_pg_core::sys::simd::agg_kern::SiftStrView;
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct RowSlot {
@@ -66,7 +49,6 @@ pub struct RowSlot {
     pub all_valid: bool,
     pub any_nan: bool,
 }
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct RowHead {
@@ -77,7 +59,6 @@ pub struct RowHead {
     pub typlen: i16,
     pub typbyval: bool,
 }
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct RowInput {
@@ -85,7 +66,6 @@ pub struct RowInput {
     pub payload: *const u8,
     pub len: u32,
 }
-
 impl Default for RowInput {
     fn default() -> Self {
         Self {
@@ -95,7 +75,6 @@ impl Default for RowInput {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct RowFile {
@@ -104,7 +83,6 @@ pub struct RowFile {
     pub rows: u64,
     pub sort: bool,
 }
-
 impl Default for RowFile {
     fn default() -> Self {
         Self {
@@ -115,14 +93,12 @@ impl Default for RowFile {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftAggFifo {
     pub row_cx: *mut sift_abi::HostMemCtx,
     pub store: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct AggRows {
@@ -156,14 +132,11 @@ pub struct AggRows {
     pub held: SiftAggFifo,
     pub held_slot: *mut c_void,
 }
-
 pub use crate::spill::group_abi::sift_r3_sp_agg_class;
-
 #[inline]
 pub unsafe fn sift_agg_genkeys_is(gk: *const c_void, k: c_int) -> bool {
     unsafe { crate::host::genkeys_sift_agg_genkeys_is(gk, k) }
 }
-
 #[inline]
 pub unsafe fn sift_agg_genkeys_vec_hash(
     gk: *const c_void,
@@ -173,7 +146,6 @@ pub unsafe fn sift_agg_genkeys_vec_hash(
 ) -> u32 {
     unsafe { crate::host::sift_agg_genkeys_vec_hash(gk.cast_mut(), k, v.cast(), r) }
 }
-
 pub use crate::leaf::{
     sift_r3_rw_acc_op, sift_r3_rw_buffile_read_rec, sift_r3_rw_free_resources, sift_r3_rw_gpu_mode,
     sift_r3_rw_group_finish, sift_r3_rw_hbytes_align, sift_r3_rw_held_next, sift_r3_rw_hold_groups,
@@ -182,9 +154,7 @@ pub use crate::leaf::{
     sift_r3_rw_spec_nvec, sift_r3_rw_update_set, sift_r3_sp_hbytes_put,
     sift_r3_sp_hbytes_room_zero,
 };
-
 pub use crate::spill::group_abi::{aggk_hash1, set_at, set_at_mut};
-
 #[inline]
 pub fn prevpower2_32(x: u32) -> u32 {
     if x == 0 {
@@ -193,7 +163,6 @@ pub fn prevpower2_32(x: u32) -> u32 {
         1u32 << (31 - x.leading_zeros())
     }
 }
-
 #[inline]
 pub fn vec_cell_size(t: i32) -> usize {
     match t as u32 {
@@ -204,33 +173,26 @@ pub fn vec_cell_size(t: i32) -> usize {
         _ => 16,
     }
 }
-
 #[inline]
 pub fn type_is_string(t: i32) -> bool {
     t == (SVEC_STRVIEW as i32) || t == (SVEC_DICT32 as i32)
 }
-
 #[inline]
 pub unsafe fn vec_is_valid(v: *const SiftVec, r: u16) -> bool {
-    // SAFETY: v points to a valid SiftVec.
     unsafe {
         let vv = &*v;
         vv.all_valid || (((*vv.valid.add((r >> 6) as usize) >> (r & 63)) & 1) != 0)
     }
 }
-
 #[inline]
 pub unsafe fn vec_nan_at(v: *const SiftVec, r: u16) -> bool {
-    // SAFETY: v points to a valid SiftVec.
     unsafe {
         let vv = &*v;
         !vv.nan.is_null() && (((*vv.nan.add((r >> 6) as usize) >> (r & 63)) & 1) != 0)
     }
 }
-
 #[inline]
 pub unsafe fn vec_int(v: *const SiftVec, r: u16) -> i64 {
-    // SAFETY: v points to a valid integer SiftVec.
     unsafe {
         let vv = &*v;
         match vv.vtype as u32 {
@@ -240,10 +202,8 @@ pub unsafe fn vec_int(v: *const SiftVec, r: u16) -> i64 {
         }
     }
 }
-
 #[inline]
 pub unsafe fn strview_bytes(s: *const SiftStrView) -> *const u8 {
-    // SAFETY: s points to a valid SiftStrView.
     unsafe {
         if (*s).len <= 12 {
             s.cast::<u8>().add(4)
@@ -252,10 +212,8 @@ pub unsafe fn strview_bytes(s: *const SiftStrView) -> *const u8 {
         }
     }
 }
-
 #[inline]
 pub unsafe fn string_of(v: *const SiftVec, r: u16) -> (*const u8, u32) {
-    // SAFETY: v is SVEC_STRVIEW or SVEC_DICT32.
     unsafe {
         let vv = &*v;
         if vv.vtype == (SVEC_STRVIEW as i32) {

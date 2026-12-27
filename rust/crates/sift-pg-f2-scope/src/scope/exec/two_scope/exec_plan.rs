@@ -1,36 +1,4 @@
-//! Top-level two-level scope eligibility and execution entrypoints
-//! (`sift_agg_two_scope_eligible`, `sift_agg_two_scope_level`).
-
 #![allow(missing_debug_implementations)]
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::two_scope::{
-    COL_CMP_EQ as SIFT_COL_CMP_EQ, COL_CMP_IN as SIFT_COL_CMP_IN, DaySpan, intersect_day_spans,
-};
-use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
-
-use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMetaC};
-use crate::f2::scope::exec::run::abi::{CSiftF2ScopeCfg, CSiftScopeStorage, SIFT_SMETA_DUAL_EXCL};
-use crate::f2::scope::exec::run::core::{dim_set_init_preds, int_key_of, switch_cx};
-use crate::f2::scope::exec::run::pg::{
-    PV_TWO_LEVEL, f2s_pg_phase_visit, f2s_pg_two_op, init_and_eval_expr, list_len, list_nth,
-    pg_mcxt_create, pg_mcxt_delete, plan_arm_att_typid, rel_close, rel_open, scope_close,
-    scope_dict_find, scope_l2_find, scope_need, scope_open_storage, scope_view, two_base_type_ex,
-    two_cfg_meta_op, two_const_unpack, two_store_of,
-};
-use crate::f2::scope::exec::run::time_member::key_months;
-use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
-use crate::shared::CSiftAggScopeRoute;
-use crate::shared::CSiftAggSpec;
-use crate::shared::SiftMeasMaskC;
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::exec_bind::{
     bind_list_and_aggs, bind_quals_and_dims, check_inner_joins_common, check_key_plan,
     count_single_int_array, scope_members_match, two_scope_spec_ok,
@@ -45,61 +13,82 @@ use super::exec_collect::{
     SIFT_TWO_CELLS_MAX_AGGS, SIFT_TWO_EXT_MAGIC, collect_period,
 };
 use super::exec_emit::{TwoSpoolBuf, two_scope_emit_groups};
-
+use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMetaC};
+use crate::f2::scope::exec::run::abi::{CSiftF2ScopeCfg, CSiftScopeStorage, SIFT_SMETA_DUAL_EXCL};
+use crate::f2::scope::exec::run::core::{dim_set_init_preds, int_key_of, switch_cx};
+use crate::f2::scope::exec::run::pg::{
+    PV_TWO_LEVEL, f2s_pg_phase_visit, f2s_pg_two_op, init_and_eval_expr, list_len, list_nth,
+    pg_mcxt_create, pg_mcxt_delete, plan_arm_att_typid, rel_close, rel_open, scope_close,
+    scope_dict_find, scope_l2_find, scope_need, scope_open_storage, scope_view, two_base_type_ex,
+    two_cfg_meta_op, two_const_unpack, two_store_of,
+};
+use crate::f2::scope::exec::run::time_member::key_months;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
+use crate::shared::{CSiftAggScopeRoute, CSiftAggSpec, SiftMeasMaskC};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::two_scope::{
+    COL_CMP_EQ as SIFT_COL_CMP_EQ, COL_CMP_IN as SIFT_COL_CMP_IN, DaySpan, intersect_day_spans,
+};
+use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
+use sift_pg_base::pg::frame::pg_rs_call;
 unsafe fn eligible_impl(
     inner_spec: *const CSiftAggSpec,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if !two_scope_spec_ok(inner_spec) {
-        return Ok(false);
-    }
-    let s = unsafe { &*inner_spec };
-    let (route, ext) = unsafe { (&*s.route.cast::<CSiftAggScopeRoute>(), &*s.ext) };
-    if s.is_table
-        || s.relid == 0
-        || route.summary_oid == 0
-        || route.joined
-        || unsafe { list_len(ext.elem_where.cast()) } != 1
-    {
-        return Ok(false);
-    }
-    let (is_c, c_type, c_val, c_null) = unsafe { two_const_unpack(route.keys, err)? };
-    if is_c {
-        let elem = unsafe { two_base_type_ex(c_type, 1, err)? };
-        let base = if elem != 0 { elem } else { c_type };
-        if c_null || (base != INT2OID && base != INT4OID && base != INT8OID) {
+    unsafe {
+        if !two_scope_spec_ok(inner_spec) {
             return Ok(false);
         }
-        let mut dummy = 0i64;
-        if elem != 0 && unsafe { count_single_int_array(c_val, elem, &mut dummy, err)? } != 1 {
+        let s = &*inner_spec;
+        let (route, ext) = (&*s.route.cast::<CSiftAggScopeRoute>(), &*s.ext);
+        if s.is_table || s.relid == 0 || route.summary_oid == 0 || route.joined || {
+            list_len(ext.elem_where.cast())
+        } != 1
+        {
             return Ok(false);
         }
-    }
-    for kc in unsafe { sift_pg_base::guard::opt_slice(s.key, s.nkeys.max(0) as usize) } {
-        if kc.src == SAGG_SRC_ELEM || (kc.src == SAGG_SRC_DIM && kc.dim == SIFT_AGG_JOINED_DIM) {
-            return Ok(false);
-        }
-    }
-    let index = unsafe { rel_open(s.relid, false, true, err)? };
-    if index.is_null() {
-        return Ok(false);
-    }
-    let summary = match unsafe { rel_open(route.summary_oid, false, true, err) } {
-        Ok(p) => p,
-        Err(st) => {
-            unsafe { rel_close(index, false, true) };
-            return Err(st);
-        }
-    };
-    let res = if !summary.is_null() {
-        (|| -> Result<bool, SiftStatus> {
-            let store_p = unsafe { two_store_of(index, err)? };
-            if store_p.is_null() {
+        let (is_c, c_type, c_val, c_null) = two_const_unpack(route.keys, err)?;
+        if is_c {
+            let elem = two_base_type_ex(c_type, 1, err)?;
+            let base = if elem != 0 { elem } else { c_type };
+            if c_null || (base != INT2OID && base != INT4OID && base != INT8OID) {
                 return Ok(false);
             }
-            let mut cfg: CSiftF2ScopeCfg = unsafe { core::mem::zeroed() };
-            crate::check_status(unsafe {
-                f2s_pg_two_op(
+            let mut dummy = 0i64;
+            if elem != 0 && count_single_int_array(c_val, elem, &mut dummy, err)? != 1 {
+                return Ok(false);
+            }
+        }
+        for kc in sift_pg_base::guard::opt_slice(s.key, s.nkeys.max(0) as usize) {
+            if kc.src == SAGG_SRC_ELEM || (kc.src == SAGG_SRC_DIM && kc.dim == SIFT_AGG_JOINED_DIM)
+            {
+                return Ok(false);
+            }
+        }
+        let index = rel_open(s.relid, false, true, err)?;
+        if index.is_null() {
+            return Ok(false);
+        }
+        let summary = match rel_open(route.summary_oid, false, true, err) {
+            Ok(p) => p,
+            Err(st) => {
+                rel_close(index, false, true);
+                return Err(st);
+            }
+        };
+        let res = if !summary.is_null() {
+            (|| -> Result<bool, SiftStatus> {
+                let store_p = two_store_of(index, err)?;
+                if store_p.is_null() {
+                    return Ok(false);
+                }
+                let mut cfg: CSiftF2ScopeCfg = core::mem::zeroed();
+                crate::check_status(f2s_pg_two_op(
                     2,
                     index.cast(),
                     summary.cast(),
@@ -112,18 +101,14 @@ unsafe fn eligible_impl(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     err,
-                )
-            })?;
-            let w0 = unsafe { list_nth(ext.elem_where.cast(), 0) };
-            let mut ew_ok = false;
-            for c in 0..(ext.elem.ncols.max(0) as usize) {
-                if unsafe {
-                    crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(w0, c as i32)
-                } {
-                    let lf = ext.elem.col_leaf[c];
-                    if lf >= 0 {
-                        crate::check_status(unsafe {
-                            f2s_pg_two_op(
+                ))?;
+                let w0 = list_nth(ext.elem_where.cast(), 0);
+                let mut ew_ok = false;
+                for c in 0..(ext.elem.ncols.max(0) as usize) {
+                    if crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(w0, c as i32) {
+                        let lf = ext.elem.col_leaf[c];
+                        if lf >= 0 {
+                            crate::check_status(f2s_pg_two_op(
                                 4,
                                 store_p,
                                 ptr::null_mut(),
@@ -136,15 +121,13 @@ unsafe fn eligible_impl(
                                 ptr::null_mut(),
                                 &mut ew_ok,
                                 err,
-                            )
-                        })?;
+                            ))?;
+                        }
+                        break;
                     }
-                    break;
                 }
-            }
-            let mut lp_ok = false;
-            crate::check_status(unsafe {
-                f2s_pg_two_op(
+                let mut lp_ok = false;
+                crate::check_status(f2s_pg_two_op(
                     3,
                     store_p,
                     (&raw mut cfg).cast(),
@@ -157,32 +140,29 @@ unsafe fn eligible_impl(
                     ptr::null_mut(),
                     &mut lp_ok,
                     err,
-                )
-            })?;
-            Ok(lp_ok
-                && ew_ok
-                && unsafe {
-                    check_inner_joins_common(s, &*store_p.cast(), &cfg, ptr::null_mut(), None, err)?
-                })
-        })()
-    } else {
-        Ok(false)
-    };
-    unsafe {
+                ))?;
+                Ok(lp_ok
+                    && ew_ok
+                    && check_inner_joins_common(
+                        s,
+                        &*store_p.cast(),
+                        &cfg,
+                        ptr::null_mut(),
+                        None,
+                        err,
+                    )?)
+            })()
+        } else {
+            Ok(false)
+        };
         rel_close(summary, false, true);
         rel_close(index, false, true);
+        res
     }
-    res
 }
-
-/// Direct C-ABI export replacing `sift_agg_two_scope_eligible` (`two_scope/pg_bridge.c`).
-///
-/// # Safety
-/// `inner_spec` must be null or a valid `SiftAggSpec *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool {
     let mut ok = false;
-    // SAFETY: `pg_rs_call` catches PG errors and raises after Rust locals drop.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| match eligible_impl(inner_spec, eb) {
             Ok(v) => {
@@ -194,7 +174,6 @@ pub unsafe extern "C" fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAgg
     }
     ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn level_impl(
     outer_spec: *const CSiftAggSpec,
@@ -213,11 +192,9 @@ unsafe fn level_impl(
     delta_mode_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2s_pg_phase_visit(PV_TWO_LEVEL);
         *delta_mode_out = false;
-
         if index.is_null()
             || ext_p.is_null()
             || (*ext_p).magic != SIFT_TWO_EXT_MAGIC
@@ -274,11 +251,9 @@ unsafe fn level_impl(
             }
             return Ok(false);
         }
-
         let tcx = pg_mcxt_create(ptr::null_mut(), c"sift two scope".as_ptr(), err)?;
         let old_cx = switch_cx(tcx);
         let mut sc: *mut sift_abi::HostScope = ptr::null_mut();
-
         let run_res = (|| -> Result<bool, SiftStatus> {
             let mut storage = CSiftScopeStorage {
                 base: index.cast(),
@@ -289,8 +264,6 @@ unsafe fn level_impl(
             };
             let mut cfg: CSiftF2ScopeCfg = core::mem::zeroed();
             let mut list_copy: CSiftScopeListMeasures = core::mem::zeroed();
-
-            // Vacuum read begin/end around `sift_scope_storage_open` + cfg/maps/lists/dims.
             crate::check_status(f2s_pg_two_op(
                 13,
                 summary.cast(),
@@ -358,7 +331,6 @@ unsafe fn level_impl(
                     }
                     list_copy = *(&raw const meta.list_meas).cast::<CSiftScopeListMeasures>();
                     cfg.list_meas = &raw const list_copy;
-
                     two_cfg_meta_op(
                         (&raw mut cfg).cast(),
                         store_p,
@@ -366,7 +338,6 @@ unsafe fn level_impl(
                         3,
                         err,
                     )?;
-
                     storage.summary_gen = meta.hdr.meta_epoch;
                     Ok(true)
                 })();
@@ -377,7 +348,6 @@ unsafe fn level_impl(
             if !open_meta_res? {
                 return Ok(false);
             }
-
             let budget = crate::host::sift_mem_raw_bytes(0) / 4;
             let mut tp = TwoScopePlan {
                 outer_spec,
@@ -420,7 +390,6 @@ unsafe fn level_impl(
                 aplan: [AggSlotPlan::default(); SIFT_TWO_CELLS_MAX_AGGS],
             };
             tp.cfg.list_meas = &raw const tp.list_copy;
-
             let cfg_snap = tp.cfg;
             let store_ref = &*tp.store;
             if !check_inner_joins_common(inner, store_ref, &cfg_snap, star, Some(&mut tp), err)?
@@ -528,10 +497,8 @@ unsafe fn level_impl(
                 unfiltered_excl: tp.excl_col == 0 && (meta_flags & SIFT_SMETA_DUAL_EXCL) != 0,
                 ..CSiftScopeQueryNeeds::default()
             };
-
             *delta_mode_out = crate::f2::scope::store::delta::serve::sift_f2_scope_mode(sc)
                 == SIFT_SERVE_DELTA_CUBE;
-
             let mut rbuf = SiftScopeL2RootC::default();
             let root = scope_l2_find(sv.meta, scope_key, &mut rbuf, err)?;
             if tp.has_month_key {
@@ -580,10 +547,8 @@ unsafe fn level_impl(
                 }
                 Ok(ok)
             })();
-
             switch_cx(tcx);
             pg_mcxt_delete(tp.scratch);
-
             ok = col_res?;
             if ok && tp.stage.len() > 0 {
                 two_scope_emit_groups(&mut tp, sc, outer_group, spine_hash, arm_desc, err)?;
@@ -591,24 +556,16 @@ unsafe fn level_impl(
             tp.stage.close();
             Ok(ok)
         })();
-
         if !sc.is_null() {
             scope_close(sc);
         } else if summary != index {
             rel_close(summary, false, false);
         }
-
         switch_cx(old_cx.cast());
         pg_mcxt_delete(tcx);
-
         run_res
     }
 }
-
-/// Direct C-ABI export replacing `sift_agg_two_scope_level` (`two_scope/pg_bridge.c`).
-///
-/// # Safety
-/// All pointers must satisfy the `two_scope.h` C contract.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_scope_level(
@@ -628,7 +585,6 @@ pub unsafe extern "C" fn sift_agg_two_scope_level(
     delta_mode_out: *mut bool,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: `pg_rs_call` catches PG errors and raises after Rust locals drop.
     unsafe {
         pg_rs_call(index, |eb| {
             match level_impl(

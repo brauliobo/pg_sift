@@ -1,29 +1,22 @@
-//! Rust migration of `src/col/f2/agg/source.c` (part 2):
-//! store-scan cursor heap, row materialization, and serial/parallel batch fill.
-
+use super::bridge::{agg_in_vec, morsel_next_impl};
+use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
+use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::scan::fill::pg_scan::{
+    pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset, sift_pg_src_store_op,
+};
+use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
+use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
+use crate::source::pred::CColView;
+use crate::stats::colstat::sift_agg_vet_f2_row;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, NUMERICOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::source_merge::{compare_sort_keys, slice_bitmask_words};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use super::bridge::{agg_in_vec, morsel_next_impl};
-use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
-use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::fill::pg_scan::pg_list_len;
-use crate::scan::fill::pg_scan::pg_list_nth;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
-use crate::scan::fill::pg_scan::sift_pg_src_store_op;
-use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
-use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
-use crate::source::pred::CColView;
-use crate::stats::colstat::sift_agg_vet_f2_row;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -31,9 +24,8 @@ use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
-
+use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `v` and `c` are valid.
     unsafe {
         let addr = *(*c).b.tid.add((*c).row as usize);
         let blk = (addr >> 16) as u32;
@@ -55,9 +47,7 @@ unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool
         )
     }
 }
-
 unsafe fn cursor_advance(c: *mut Cursor, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `c` is valid.
     unsafe {
         loop {
             (*c).row += 1;
@@ -87,9 +77,7 @@ unsafe fn cursor_advance(c: *mut Cursor, err: *mut SiftErrBuf) -> bool {
         }
     }
 }
-
 fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
-    // SAFETY: `st.key_cols` covers `st.nkey` and both cursors hold active rows.
     unsafe {
         let nk = st.nkey.max(0) as usize;
         let mut an = [false; SIFT_KEY_ORDER_MAX];
@@ -118,14 +106,12 @@ fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
         ) < 0
     }
 }
-
 unsafe fn cur_heap_push(
     st: &CSiftF2Store,
     heap: *mut *mut Cursor,
     mut idx: usize,
     val: *mut Cursor,
 ) {
-    // SAFETY: `heap` has room for `idx + 1`.
     unsafe {
         *heap.add(idx) = val;
         while idx > 0 {
@@ -139,14 +125,12 @@ unsafe fn cur_heap_push(
         }
     }
 }
-
 unsafe fn cur_heap_sift_down(
     st: &CSiftF2Store,
     heap: *mut *mut Cursor,
     mut idx: usize,
     len: usize,
 ) {
-    // SAFETY: `heap` covers `len`.
     unsafe {
         loop {
             let l = 2 * idx + 1;
@@ -168,9 +152,7 @@ unsafe fn cur_heap_sift_down(
         }
     }
 }
-
 unsafe fn cursor_start(s: *mut JoinSrc, part: *mut c_void, err: *mut SiftErrBuf) {
-    // SAFETY: `s` and `part` are valid.
     unsafe {
         let c = host_alloc_in((*s).run_cx, size_of::<Cursor>(), 8, true).cast::<Cursor>();
         if c.is_null() {
@@ -193,9 +175,7 @@ unsafe fn cursor_start(s: *mut JoinSrc, part: *mut c_void, err: *mut SiftErrBuf)
         }
     }
 }
-
 unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `s` is valid.
     unsafe {
         let cur_len = pg_list_len((*s).run.cast()) as c_int;
         if (*s).next_part == cur_len {
@@ -240,9 +220,7 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
         true
     }
 }
-
 unsafe fn merge_top(s: *mut JoinSrc, err: *mut SiftErrBuf) -> *mut Cursor {
-    // SAFETY: `s` is valid.
     unsafe {
         while (*s).nheap == 0 {
             if !run_refill(s, err) || err_failed(err) {
@@ -252,9 +230,7 @@ unsafe fn merge_top(s: *mut JoinSrc, err: *mut SiftErrBuf) -> *mut Cursor {
         *(*s).heap_of
     }
 }
-
 unsafe fn merge_pop(s: *mut JoinSrc, err: *mut SiftErrBuf) {
-    // SAFETY: `s.nheap > 0`.
     unsafe {
         let c = *(*s).heap_of;
         if !cursor_advance(c, err) {
@@ -267,7 +243,6 @@ unsafe fn merge_pop(s: *mut JoinSrc, err: *mut SiftErrBuf) {
         }
     }
 }
-
 unsafe fn put_col(
     s: *mut JoinSrc,
     o: *mut SrcCols,
@@ -277,13 +252,11 @@ unsafe fn put_col(
     n: usize,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s`, `o`, `cv` are valid.
     unsafe {
         let ic = &(*s).in_r.col[i];
         let leaf = *(*s).leaf.add(i) as usize;
         if ic.r#type == SVEC_DATUM {
-            let mut d = 0usize;
-            let mut ok = false;
+            let (mut d, mut ok) = (0usize, false);
             let defs = (*(*(*s).store).schema).cols.cast::<SiftColDef>();
             let _ = sift_r3_rs_f2_table_datum(
                 defs.add(leaf),
@@ -358,9 +331,7 @@ unsafe fn put_col(
         }
     }
 }
-
 unsafe fn put_mask(o: *mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) {
-    // SAFETY: `o` and `cv` are valid.
     unsafe {
         let valid = !*cv.isnull.add(r);
         if valid {
@@ -371,7 +342,6 @@ unsafe fn put_mask(o: *mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize)
         }
     }
 }
-
 unsafe fn put_row_cols(
     s: *mut JoinSrc,
     dst: *mut SrcCols,
@@ -380,7 +350,6 @@ unsafe fn put_row_cols(
     n: usize,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `s`, `dst`, `views` cover all configured leaves.
     unsafe {
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
             put_col(
@@ -400,9 +369,7 @@ unsafe fn put_row_cols(
         true
     }
 }
-
 unsafe fn batch_start(s: *mut JoinSrc, err: *mut SiftErrBuf) {
-    // SAFETY: `s` is valid.
     unsafe {
         let _ = sift_host_pg_mcxt_reset((*s).out.cx, err);
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
@@ -416,10 +383,8 @@ unsafe fn batch_start(s: *mut JoinSrc, err: *mut SiftErrBuf) {
         }
     }
 }
-
 #[inline]
 unsafe fn finish_out_vec(s: *mut JoinSrc, i: usize, n: usize) {
-    // SAFETY: `i < (*s).in_r.ncols`.
     unsafe {
         (*s).vec[i] = agg_in_vec(
             &(*s).in_r.col[i],
@@ -436,9 +401,7 @@ unsafe fn finish_out_vec(s: *mut JoinSrc, i: usize, n: usize) {
         );
     }
 }
-
 pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int {
-    // SAFETY: `s` is valid.
     unsafe {
         let mut n = 0usize;
         batch_start(s, err);
@@ -467,9 +430,7 @@ pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int 
         n as c_int
     }
 }
-
 unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
-    // SAFETY: invoked from `sift_f2_store_scan_morsel`; `pg_rs_call` catches PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = arg.cast::<JoinSrc>();
@@ -506,9 +467,7 @@ unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
         });
     }
 }
-
 pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int {
-    // SAFETY: `s` and `s.par` are valid.
     unsafe {
         while (*s).par_pos >= (*s).par_nrows {
             let mut g = 0u32;

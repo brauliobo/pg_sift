@@ -1,13 +1,3 @@
-//! Parallel aggregate run coordinator (`SiftAggParRun`, `SiftAggParTopK`, two-stage,
-//! radix-grouped, and ungrouped-distinct strategies)
-//! (replaces `src/host_pg/agg_exec_par_exec_a.c`).
-
-use core::ffi::c_void;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_host::SiftError;
-
 use crate::abi::par::{
     CSiftAggParRun, CSiftAggRecHdr, CSiftAggRecSink, PG_O_RDONLY, SAGG_P_RADIX_GROUPED,
     SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE, SAGG_S_DONE, SAGG_S_LOCAL, SAGG_S_NEW,
@@ -17,13 +7,14 @@ use crate::abi::pg_leaves::{
     BarrierArriveAndWait, BufFileOpenFileSet, BufFileReadExact, c_try, check_interrupts,
     invariant_check, palloc, pwt_pg_entry,
 };
+use crate::par::exec::*;
 use crate::par::radix::sift_radix_local_new_raw;
 use crate::pg::externs::{BufFileClose, pfree};
-
-use crate::par::exec::*;
-
+use core::ffi::c_void;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_host::SiftError;
 unsafe fn recycled(r: &mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void, SiftError> {
-    // SAFETY: recycles `l` via `local_reset` or reallocates via `local_free` + `local_new`.
     unsafe {
         let reset_fn = (*r.eng).local_reset.unwrap_or_else(|| unreachable!());
         if c_try(|| reset_fn(l))? {
@@ -36,9 +27,7 @@ unsafe fn recycled(r: &mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void
         c_try(|| new_fn(env, false))
     }
 }
-
 unsafe fn check_overflow_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
-    // SAFETY: cooperatively verifies overflow across partitions when `overflow_risk` is set.
     unsafe {
         let h = &*(*r).hdr;
         if h.overflow_risk.load(Ordering::Acquire) == 0 || h.aborted.load(Ordering::Acquire) != 0 {
@@ -63,13 +52,11 @@ unsafe fn check_overflow_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> 
         c_try(|| free_fn(l))
     }
 }
-
 unsafe fn emit_parts_inner(
     r: *mut CSiftAggParRun,
     v: *mut u64,
     nl: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: claims and emits partitions until exhausted.
     unsafe {
         loop {
             if (*r).emitting {
@@ -113,10 +100,8 @@ unsafe fn emit_parts_inner(
         }
     }
 }
-
 fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     let ev = par_barrier_event()?;
-    // SAFETY: waits on `phase_barrier` under `c_try`.
     unsafe {
         let bar = (*r.hdr).phase_barrier.as_mut_ptr().cast::<c_void>();
         c_try(|| {
@@ -124,9 +109,7 @@ fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
         })
     }
 }
-
 unsafe fn settle_exports(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
-    // SAFETY: waits for scan export barrier and runs optional overflow check barrier.
     unsafe {
         barrier_wait(&mut *(r))?;
         if (*(*r).hdr).overflow_risk.load(Ordering::Acquire) != 0 {
@@ -136,9 +119,7 @@ unsafe fn settle_exports(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 unsafe fn grouped_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
-    // SAFETY: executes grouped-radix scan, export, finish, and barrier settle.
     unsafe {
         let scan_new = (*(*r).eng).scan_new.unwrap_or_else(|| unreachable!());
         let free_fn = (*(*r).eng).local_free.unwrap_or_else(|| unreachable!());
@@ -158,13 +139,11 @@ unsafe fn grouped_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
         settle_exports(r)
     }
 }
-
 unsafe fn radix_next_inner(
     r: *mut CSiftAggParRun,
     v: *mut u64,
     nl: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: advances grouped-radix state machine.
     unsafe {
         if (*r).stage == SAGG_S_NEW {
             let ovf_p = if (*(*r).eng).scan_unmatched.is_some() {
@@ -197,9 +176,7 @@ unsafe fn radix_next_inner(
         }
     }
 }
-
 unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
-    // SAFETY: executes ungrouped-distinct scan, partition counts, and plain export.
     unsafe {
         let scan_new = (*(*r).eng).scan_new.unwrap_or_else(|| unreachable!());
         let local_new = (*(*r).eng).local_new.unwrap_or_else(|| unreachable!());
@@ -259,13 +236,11 @@ unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
         barrier_wait(&mut *(r))
     }
 }
-
 unsafe fn dist_next_inner(
     r: *mut CSiftAggParRun,
     v: *mut u64,
     nl: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: advances ungrouped-distinct strategy state machine.
     unsafe {
         if (*r).stage == SAGG_S_NEW {
             if par_attach_inner(r)? != 0 {
@@ -333,9 +308,7 @@ unsafe fn dist_next_inner(
         Ok(false)
     }
 }
-
 unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
-    // SAFETY: executes two-stage strategy with dynamic escalation to radix.
     unsafe {
         let local_new = (*(*r).eng).local_new.unwrap_or_else(|| unreachable!());
         let free_fn = (*(*r).eng).local_free.unwrap_or_else(|| unreachable!());
@@ -398,13 +371,11 @@ unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 unsafe fn two_stage_next_inner(
     r: *mut CSiftAggParRun,
     v: *mut u64,
     nl: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: advances two-stage strategy state machine.
     unsafe {
         if (*r).stage == SAGG_S_NEW {
             if par_attach_inner(r)? != 0 {
@@ -429,13 +400,11 @@ unsafe fn two_stage_next_inner(
         }
     }
 }
-
 pub unsafe fn par_next_inner(
     r: *mut CSiftAggParRun,
     v: *mut u64,
     nl: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: dispatches on `hdr.strategy`.
     unsafe {
         match u32::from((*(*r).hdr).strategy) {
             SAGG_P_TWO_STAGE => two_stage_next_inner(r, v, nl),
@@ -448,13 +417,11 @@ pub unsafe fn par_next_inner(
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_next(
     r: *mut CSiftAggParRun,
     v: *mut u64,
     nl: *mut bool,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe { pwt_pg_entry(|| par_next_inner(r, v, nl)) }
 }

@@ -1,9 +1,5 @@
-//! Split submodule of `contrib_tree`.
-
 use super::*;
-
 unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carried: bool) {
-    // SAFETY: `out` and `rec` are valid.
     unsafe {
         if (*out).nnodes == (*out).cap {
             let max_nodes = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as c_int;
@@ -22,13 +18,11 @@ unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carr
         (*out).nnodes += 1;
     }
 }
-
 unsafe fn prev_node_matches_bucket(
     prev: *const SiftDerivedRecord,
     children: *const ContribNodeRef,
     n: c_int,
 ) -> bool {
-    // SAFETY: `children[..n]` is valid.
     unsafe {
         if prev.is_null() || !is_contrib_node(&*prev) {
             return false;
@@ -61,7 +55,6 @@ unsafe fn prev_node_matches_bucket(
         matched
     }
 }
-
 #[repr(C)]
 struct TreeTryCtx {
     index: *mut sift_abi::HostRel,
@@ -75,9 +68,7 @@ struct TreeTryCtx {
     tree_guard: [u64; 175],
     ok: bool,
 }
-
 unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
-    // SAFETY: zero live `Drop` locals across PG calls inside `PG_TRY`.
     unsafe {
         let c = &mut *arg.cast::<TreeTryCtx>();
         let cx = sift_mem_allocset_create(c.outer, c"sift contrib tree".as_ptr());
@@ -87,7 +78,6 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
         let mut prev_cap = [0; CONTRIB_TREE_LEVELS + 1];
         let mut prev_root = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
         let mut has_prev_root = false;
-
         if !c.previous.is_null() {
             let start = sift_derived_lower(c.previous, SIFT_DERIVED_CONTRIB_GEN_BASE);
             let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
@@ -118,7 +108,6 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
                 }
             }
         }
-
         let mut cur = host_alloc_bytes((c.nleaves as usize) * size_of::<ContribNodeRef>(), true)
             .cast::<ContribNodeRef>();
         for (i, &lv) in sift_pg_base::guard::opt_slice(c.leaves, c.nleaves as usize)
@@ -131,7 +120,6 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
             (*cur.add(i)).stream_caps = c.si.summary_flags | SIFT_PSTREAM_ADDITIVE;
         }
         let mut ncur = c.nleaves;
-
         'levels: for lvl in 1..=CONTRIB_TREE_LEVELS {
             let max_buckets = (ncur + (SIFT_CONTRIB_FANOUT as c_int) - 1)
                 / (SIFT_CONTRIB_FANOUT as c_int)
@@ -242,19 +230,12 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn contrib_tree_try_catch(arg: *mut c_void) {
-    // SAFETY: `sift_uncommitted_guard_rethrow` cleans up uncommitted parts before rethrow.
     unsafe {
         let c = &mut *arg.cast::<TreeTryCtx>();
         sift_uncommitted_guard_rethrow(c.tree_guard.as_mut_ptr().cast(), false);
     }
 }
-
-/// Builds persistent CoW contribution tree (`sift_preagg_contrib_tree_build`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_contrib_tree_build(
     index: *mut sift_abi::HostRel,
     spec: *const c_void,
@@ -265,7 +246,6 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
     out: &mut CContribTreeOut,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_GLOBAL_MERGE);
-    // SAFETY: zero live `Drop` locals across PG_TRY/PG calls.
     unsafe {
         ptr::write_bytes(out, 0, 1);
         if nleaves <= 1 {
@@ -314,17 +294,11 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
         ctx.ok
     }
 }
-
-/// Checks whether `r` can be merged into a global rollup (`sift_preagg_record_mergeable`).
-///
-/// # Safety
-/// `r` may be null.
 pub(crate) unsafe fn sift_preagg_record_mergeable(r: *const SiftDerivedRecord) -> bool {
     if r.is_null() {
         return false;
     }
     let mut ok = false;
-    // SAFETY: `r` is non-null.
     unsafe {
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_record_mergeable((*r).link.derived_gen, (*r).link.flags, &mut ok)
@@ -332,18 +306,12 @@ pub(crate) unsafe fn sift_preagg_record_mergeable(r: *const SiftDerivedRecord) -
     }
     ok
 }
-
-/// Marks or clears `SIFT_DERIVED_GLOBAL_MEMBER` across `build` (`sift_preagg_mark_global_members`).
-///
-/// # Safety
-/// `build` must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_mark_global_members(
     build: *mut SiftDerivedBuildPrefix,
     mark_members: bool,
     skip_synthetic: bool,
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MARK_GLOBAL_MEMBERS);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let current = &raw mut (*build).ledger;
         let out = (*current).output.cast::<CDerivedOutput>();
@@ -374,11 +342,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_mark_global_members(
         }
     }
 }
-
-/// Builds and appends contribution tree nodes for global preagg (`sift_preagg_contrib_tree_finish`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_contrib_tree_finish(
     index: *mut sift_abi::HostRel,
     spec: *const c_void,
@@ -386,7 +349,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_tree_finish(
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CONTRIB_TREE_FINISH);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let current = &raw mut (*build).ledger;
         let leaves = host_alloc_bytes(

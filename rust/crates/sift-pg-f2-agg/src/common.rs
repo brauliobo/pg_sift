@@ -1,25 +1,12 @@
-//! Shared C-ABI helpers, allocators, constants, and extern declarations for `f2::agg`.
-
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use sift_pg_base::c::sift_host_alloc;
-use sift_pg_base::c::sift_host_free;
-use sift_pg_base::c::sift_host_realloc;
-
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) use sift_f2_agg::pred_ext::fnv1a_64;
+use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 pub(crate) use sift_pg_base::guard::{
     opt_slice as slice_from_raw_opt, opt_slice_mut as slice_from_raw_mut_opt,
 };
-
-/// Allocates `bytes` (at least 1 byte) in host memory context `cx` (or `CurrentMemoryContext`
-/// when null) without ever `longjmp`ing across Rust frames.
-///
-/// # Safety
-/// `cx` must be null or a valid host `MemoryContext`.
 #[inline]
 pub(crate) unsafe fn host_alloc_in(
     cx: *mut HostMemCtx,
@@ -28,36 +15,20 @@ pub(crate) unsafe fn host_alloc_in(
     zero: bool,
 ) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_alloc` wraps host memory allocation in `SIFT_HOST_TRY` / `SQ_TRY`.
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
 }
-
-/// Reallocates `ptr` to `new_bytes` (at least 1 byte) without `longjmp`ing across Rust frames.
-///
-/// # Safety
-/// `ptr` must be a live pointer previously returned by the host allocator.
 #[inline]
 pub(crate) unsafe fn host_realloc_ptr(ptr_arg: *mut c_void, new_bytes: usize) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_realloc` wraps `repalloc` in `SIFT_HOST_TRY`.
     unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), &mut eb) }
 }
-
-/// Frees a host-allocated pointer (no-op when null).
-///
-/// # Safety
-/// `p` must be null or a live pointer allocated by the host allocator.
 #[inline]
 pub(crate) unsafe fn host_free_ptr<T>(p: *mut T) {
     if !p.is_null() {
-        // SAFETY: caller guarantees `p` was allocated by the host allocator.
         unsafe { sift_host_free(p) };
     }
 }
-
 pub(crate) use sift_pg_f2_scope::preagg::distinct::fmix64;
-
-/// PostgreSQL total float8 order: NaN is greatest and equal to itself.
 #[inline]
 pub(crate) fn pg_f8_cmp(a: f64, b: f64) -> i32 {
     if a.is_nan() {
@@ -74,11 +45,6 @@ pub(crate) fn pg_f8_cmp(a: f64, b: f64) -> i32 {
         0
     }
 }
-
-/// Allocates a typed array of `n` elements in `cx` via `host_alloc_in`.
-///
-/// # Safety
-/// Caller must pass a valid host memory context (or null for `CurrentMemoryContext`).
 #[inline]
 pub(crate) unsafe fn host_alloc_typed<T>(
     cx: *mut HostMemCtx,
@@ -86,11 +52,8 @@ pub(crate) unsafe fn host_alloc_typed<T>(
     align: usize,
     zero: bool,
 ) -> *mut T {
-    // SAFETY: delegates to `host_alloc_in`.
     unsafe { host_alloc_in(cx, n * core::mem::size_of::<T>(), align, zero) }.cast::<T>()
 }
-
-/// Constructs a `CSiftVec` with zeroed optional fields.
 #[inline]
 pub(crate) const fn make_sift_vec(
     data: *mut c_void,
@@ -117,18 +80,12 @@ pub(crate) const fn make_sift_vec(
         typbyval: false,
     }
 }
-
-/// Ensures `*buf` holds at least `need` `u32` entries in `pcx`, updating `*cap`.
-///
-/// # Safety
-/// `buf` and `cap` must be valid writable pointers; `pcx` valid or null.
 pub(crate) unsafe fn ensure_u32_buf(
     pcx: *mut HostMemCtx,
     buf: *mut *mut u32,
     cap: *mut u32,
     need: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cur_cap = *cap;
         if need <= cur_cap {
@@ -145,24 +102,15 @@ pub(crate) unsafe fn ensure_u32_buf(
         if new_ptr.is_null() {
             return false;
         }
-
         *buf = new_ptr;
         *cap = need;
-
         true
     }
 }
-
-/// Returns the bin stride for a truncated timestamp/date preagg dimension kind.
 #[inline]
 pub(crate) const fn preagg_trunc_stride(kind: u8) -> i64 {
     sift_f2_agg::preagg::source_rank::preagg_trunc_stride(kind)
 }
-
-/// Looks up `(ptr, len)` for dictionary key `key` in `dict`, returning `None` if out of range.
-///
-/// # Safety
-/// `dict.off` and `dict.bytes` must be valid when non-null for `dict.n` entries.
 #[inline]
 pub(crate) fn dict_lookup_str(
     dict: &sift_pg_agg_exec::CSiftGranuleDict,
@@ -172,19 +120,15 @@ pub(crate) fn dict_lookup_str(
         return None;
     }
     let code = key as usize;
-    // SAFETY: `code + 1 <= dict.n`.
     unsafe {
         let off = *dict.off.add(code);
         let end = *dict.off.add(code + 1);
         Some((dict.bytes.add(off as usize), end - off))
     }
 }
-
 pub(crate) use sift_pg_base::pg::externs::{RecoveryInProgress, bms_is_subset};
-
 unsafe extern "C" {
     pub fn get_rel_relam(relid: u32) -> u32;
-
     pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const c_void) -> *const c_void;
     pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64)
     -> bool;
@@ -197,57 +141,37 @@ unsafe extern "C" {
     ) -> bool;
 }
 pub(crate) use sift_pg_base::pg::externs::{bms_is_member, sift_f2agg_mcxt_create};
-
 #[inline]
 pub unsafe fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_pg_base::pg::externs::sift_host_pg_mcxt_delete(cx, err) }
 }
-
 #[inline]
 pub unsafe fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_pg_base::pg::externs::sift_host_pg_mcxt_reset(cx, err) }
 }
-
-pub(crate) use sift_pg_base::pg::externs::TransactionIdDidCommit;
-
-pub(crate) use sift_pg_base::pg::externs::bms_next_member;
-
-pub(crate) use sift_pg_base::pg::externs::get_rel_relkind;
-
-pub(crate) use sift_pg_base::pg::externs::pfree;
-
+pub(crate) use sift_pg_base::pg::externs::{
+    TransactionIdDidCommit, bms_next_member, get_rel_relkind, pfree,
+};
 pub(crate) use sift_pg_col::am::tramps_b::sift_col_index_stale;
-
-/// Reads the captured [`SiftStatus`] from `err` (`SiftStatus::Ok` when null).
 #[inline]
 pub(crate) fn err_status(err: *const SiftErrBuf) -> SiftStatus {
     if err.is_null() {
         return SiftStatus::Ok;
     }
-    // SAFETY: caller passes null or a valid readable `SiftErrBuf` header.
     SiftStatus::from_u32(unsafe { (*err).status })
 }
-
-/// Returns `true` when `err` already holds a non-`Ok` status.
 #[inline]
 pub(crate) fn err_failed(err: *const SiftErrBuf) -> bool {
     !err_status(err).is_ok()
 }
-
-/// Writes `val` to `out` when `err` succeeded and `out` is non-null, returning `err_status(err)`.
-///
-/// # Safety
-/// `out` must be null or valid and writable; `err` must be null or a valid readable `SiftErrBuf`.
 #[inline]
 pub(crate) unsafe fn finish_out<T>(out: *mut T, err: *const SiftErrBuf, val: T) -> SiftStatus {
     let st = err_status(err);
     if st.is_ok() && !out.is_null() {
-        // SAFETY: caller guarantees `out` is valid and writable.
         unsafe { *out = val };
     }
     st
 }
-
 /// C-ABI mirror of `SiftProjVisIn` shared across F2 projection modules.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -260,28 +184,23 @@ pub(crate) struct CSiftProjVisIn {
     pub(crate) has_envelope: bool,
     pub(crate) dirty_vm: bool,
 }
-
 pub(crate) use sift_pg_agg_plan::plan::pb::refuse::sift_agg_arms_noted;
 pub(crate) use sift_pg_agg_plan::plan::qual::exports::sift_agg_json_text_unambiguous;
 pub(crate) use sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec;
 pub(crate) use sift_pg_f2_storage::storage::root::stor::proj::sift_derived_proj_orderable;
-
 #[inline]
 pub(crate) unsafe fn sift_agg_key_generic(spec: *const c_void, col: *const c_void) -> bool {
     unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec.cast(), col.cast()) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_agg_par_end(par: *mut c_void) {
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_threads_run::sift_agg_par_end(par.cast()) }
 }
-
 #[inline]
 #[allow(non_snake_case)]
 pub(crate) unsafe fn MemoryContextReset(cx: *mut HostMemCtx) {
     unsafe { sift_pg_base::pg::externs::MemoryContextReset(cx) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2pg_two_sort_stored(ctx: *mut c_void, err: *mut SiftErrBuf) {
     unsafe { crate::leaf::ops::two_level_storage::sift_f2pg_two_sort_stored(ctx.cast(), err) }

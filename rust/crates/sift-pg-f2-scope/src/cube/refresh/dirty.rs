@@ -1,5 +1,4 @@
 use super::*;
-
 pub(super) fn pass_list(
     total_granules: u32,
     all_lo: u32,
@@ -10,43 +9,38 @@ pub(super) fn pass_list(
     npass_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let nwords = (u64::from(total_granules).div_ceil(64) as usize).max(1);
-    let mut bits = vec![0u64; nwords];
-    for pl in unsafe { sift_pg_base::guard::opt_slice(plans, nplans as usize) } {
-        for &g in unsafe { sift_pg_base::guard::opt_slice(pl.mask, pl.nmask as usize) } {
-            if g >= total_granules {
-                let msg = format!("scope refresh: granule {g} out of {total_granules}");
-                return set_err(err, SiftStatus::ErrInvariant, &msg);
+    unsafe {
+        let nwords = (u64::from(total_granules).div_ceil(64) as usize).max(1);
+        let mut bits = vec![0u64; nwords];
+        for pl in sift_pg_base::guard::opt_slice(plans, nplans as usize) {
+            for &g in sift_pg_base::guard::opt_slice(pl.mask, pl.nmask as usize) {
+                if g >= total_granules {
+                    let msg = format!("scope refresh: granule {g} out of {total_granules}");
+                    return set_err(err, SiftStatus::ErrInvariant, &msg);
+                }
+                bits[(g >> 6) as usize] |= 1u64 << (g & 63);
             }
+        }
+        for g in all_lo..all_hi {
             bits[(g >> 6) as usize] |= 1u64 << (g & 63);
         }
-    }
-    for g in all_lo..all_hi {
-        bits[(g >> 6) as usize] |= 1u64 << (g & 63);
-    }
-    let count: u32 = bits.iter().map(|w| w.count_ones()).sum();
-    // SAFETY: allocates PG-owned pass list.
-    let all = unsafe { palloc((count as usize).max(1) * 4, false) }.cast::<u32>();
-    let mut n = 0usize;
-    for (w, &v_init) in bits.iter().enumerate() {
-        let mut v = v_init;
-        while v != 0 {
-            let g = (w as u32) * 64 + v.trailing_zeros();
-            // SAFETY: `n < count`.
-            unsafe { *all.add(n) = g };
-            n += 1;
-            v &= v - 1;
+        let count: u32 = bits.iter().map(|w| w.count_ones()).sum();
+        let all = (palloc((count as usize).max(1) * 4, false)).cast::<u32>();
+        let mut n = 0usize;
+        for (w, &v_init) in bits.iter().enumerate() {
+            let mut v = v_init;
+            while v != 0 {
+                let g = (w as u32) * 64 + v.trailing_zeros();
+                *all.add(n) = g;
+                n += 1;
+                v &= v - 1;
+            }
         }
+        *pass_out = all;
+        *npass_out = count;
+        SiftStatus::Ok
     }
-    *pass_out = all;
-    *npass_out = count;
-    SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_scope_refresh_dirty`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     old: *const SiftScopeMetaC,
@@ -59,7 +53,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut job = ptr::null_mut();
         let st = {
@@ -89,7 +82,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         } else {
             ptr::null_mut()
         };
-
         let mut status = sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first, err);
         if status.is_ok() {
             status = sift_rs_f2a_refresh_kept_init(job, spec, err);
@@ -109,8 +101,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 err,
             );
         }
-        let mut held = ptr::null_mut();
-        let mut held_off = ptr::null_mut();
+        let (mut held, mut held_off) = (ptr::null_mut(), ptr::null_mut());
         if status.is_ok() {
             status = held_granules_hit(
                 sinfo.held,
@@ -123,7 +114,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 err,
             );
         }
-
         let plans = palloc(
             (ndirty as usize).max(1) * size_of::<SiftCubeKeyPlanC>(),
             true,
@@ -160,13 +150,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 }
             }
         }
-
         pfree(held);
         pfree(held_off);
-
-        let mut sub = ptr::null_mut();
-        let mut pass = ptr::null_mut();
-        let mut npass = 0u32;
+        let (mut sub, mut pass, mut npass) = (ptr::null_mut(), ptr::null_mut(), 0u32);
         if status.is_ok() {
             status = key_pairs(
                 pm,
@@ -212,7 +198,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 ptr::null(),
                 0,
             );
-
             status = sift_rs_f2a_refresh_job_changed(job, dirty, ndirty, err);
         }
         if status.is_ok() {
@@ -221,11 +206,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         if status.is_ok() {
             sift_f2a_rjob_flush_stats(job, stats);
         }
-
-        // Cleanup
         let mut eb_c = SiftErrBuf::zeroed();
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
-
         if !sub.is_null() {
             let _ = sift_rs_f2a_spm_free(sub, &mut eb_c);
         }
@@ -239,31 +221,22 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         pfree(part_phys_first);
         pfree(sn.changed);
         sift_f2a_rjob_free(job);
-
         status
     }
 }
-
 /* ---- Touched-key discovery for part swaps ---- */
-
 struct TouchedHitCtx {
     hit: *mut bool,
     nkeys: u32,
     status: SiftStatus,
     err: SiftErrBuf,
 }
-
-/// Callback invoked by `sift_pck2_walk_touched` for a single member.
-///
-/// # Safety
-/// `pm` and `arg` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(
     pm: *const SiftScopePairMapC,
     m: i64,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &mut *arg.cast::<TouchedHitCtx>();
         if !c.status.is_ok() {
@@ -290,11 +263,6 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(
         }
     }
 }
-
-/// Fallback callback invoked by `sift_pck2_walk_touched` for a member range.
-///
-/// # Safety
-/// `pm` and `arg` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
     pm: *const SiftScopePairMapC,
@@ -303,7 +271,6 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
     hi_m: i64,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pmr, c) = (&*pm, &mut *arg.cast::<TouchedHitCtx>());
         if !c.status.is_ok() {
@@ -343,7 +310,6 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
         true
     }
 }
-
 pub(super) unsafe fn keys_touched(
     pm: *const SiftScopePairMapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -352,27 +318,18 @@ pub(super) unsafe fn keys_touched(
     out: &mut Vec<i64>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let pmr = &*pm;
-        let mut lazy = false;
+        let (pmr, mut lazy) = (&*pm, false);
         if !pmr.probe.is_null() {
-            let mut _ns = 0u32;
-            let mut _rep = false;
-            let mut _hm = false;
-            let mut _fm = 0i64;
-            let mut _hlb = false;
-            let mut _hlm = false;
-            let mut _hrh = false;
-
+            let (mut _ns, mut _rep, mut _hm, mut _fm) = (0u32, false, false, 0i64);
+            let (mut _hlb, mut _hlm, mut _hrh) = (false, false, false);
             crate::f2::cube::abi::sift_f2a_probe_meta(
                 pmr.probe, &mut _ns, &mut _rep, &mut _hm, &mut lazy, &mut _fm, &mut _hlb,
                 &mut _hlm, &mut _hrh,
             );
         }
         if lazy {
-            let mut n = 0u32;
-            let mut ptr_k = ptr::null_mut();
+            let (mut n, mut ptr_k) = (0u32, ptr::null_mut());
             let st = sift_rs_f2a_pck2_keys_touched(pm, src, lo, hi, &mut n, &mut ptr_k, err);
             if st.is_ok() && n > 0 && !ptr_k.is_null() {
                 out.extend_from_slice(core::slice::from_raw_parts(ptr_k, n as usize));
@@ -412,16 +369,13 @@ pub(super) unsafe fn keys_touched(
         SiftStatus::Ok
     }
 }
-
 /* ---- Part retirement, swap preparation, and combined key planning ---- */
-
 unsafe fn retire_parts(
     old: &SiftScopeMetaC,
     swap: &SiftScopePartSwapC,
     parts: *mut SiftScopePartMapEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nparts = {
             sift_f2a_phase_visit_refresh(6);
@@ -446,7 +400,6 @@ unsafe fn retire_parts(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn prepare_part_swap(
     old: *const SiftScopeMetaC,
@@ -461,7 +414,6 @@ pub(super) unsafe fn prepare_part_swap(
     proceed_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *proceed_out = false;
         let (oldr, swr) = {
@@ -488,7 +440,6 @@ pub(super) unsafe fn prepare_part_swap(
             ptr::null_mut()
         };
         let mut ndirty_part_ids = 0u32;
-
         crate::try_status!(sift_rs_f2a_v3_copy_parts(
             old,
             parts,
@@ -518,9 +469,7 @@ pub(super) unsafe fn prepare_part_swap(
             }
         }
         retired_out.sort_unstable_by_key(|r| r.lo);
-
-        let mut nparts = oldr.hdr.nparts;
-        let mut max_part_gen = oldr.hdr.max_part_gen;
+        let (mut nparts, mut max_part_gen) = (oldr.hdr.nparts, oldr.hdr.max_part_gen);
         let mut total64 = oldr.hdr.total_granules;
         for add in sift_pg_base::guard::opt_slice(swr.added, swr.nadded as usize) {
             if !part_ids.is_null() {
@@ -533,13 +482,11 @@ pub(super) unsafe fn prepare_part_swap(
             if !part_phys_first.is_null() {
                 *part_phys_first.add(nparts as usize) = add.phys_first;
             }
-
             *parts.add(nparts as usize) = SiftScopePartMapEntryC {
                 part_gen: add.part_gen,
                 base_granule_idx: total64 as u32,
                 ngranules: add.ngranules,
             };
-
             nparts += 1;
             total64 += u64::from(add.ngranules);
             if add.part_gen > max_part_gen {
@@ -549,7 +496,6 @@ pub(super) unsafe fn prepare_part_swap(
         if !dirty_part_ids.is_null() {
             ndirty_part_ids = sift_u64_sort_dedup(dirty_part_ids, ndirty_part_ids);
         }
-
         let mut live_granules = 0u64;
         for pe in sift_pg_base::guard::opt_slice(parts, nparts as usize) {
             if pe.part_gen != 0 {
@@ -561,7 +507,6 @@ pub(super) unsafe fn prepare_part_swap(
             pfree(part_ids);
             pfree(part_phys_first);
             pfree(dirty_part_ids);
-
             let msg = format!(
                 "scope summary live granule count {live_granules} exceeds {} limit",
                 u32::MAX
@@ -588,15 +533,12 @@ pub(super) unsafe fn prepare_part_swap(
                 c"part_compaction".as_ptr(),
                 err,
             );
-
             pfree(parts);
             pfree(part_ids);
             pfree(part_phys_first);
             pfree(dirty_part_ids);
-
             return st;
         }
-
         sift_f2a_rjob_init_fields(
             job,
             old,
@@ -620,7 +562,6 @@ pub(super) unsafe fn prepare_part_swap(
             swr.old_gens,
             swr.nold,
         );
-
         let st = sift_rs_f2a_refresh_kept_init(job, spec, err);
         if st.is_ok() {
             *proceed_out = true;

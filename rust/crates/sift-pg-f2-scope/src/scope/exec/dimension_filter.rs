@@ -1,12 +1,5 @@
-//! Live C-ABI FFI cutover for `src/col/f2/agg/scope/run_ext.c`.
-//!
-//! Moves all extended dimension filtering, PK lookup, hash-bucketed dim aggregation,
-//! month-stream reading, merged-key k-way reading, and summary-open measure planning
-//! into Rust while keeping PG Datum conversions/allocations behind `SIFT_HOST_TRY` hooks.
-
 use core::ffi::c_void;
 use core::{ptr, slice};
-
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SCOPE_COL_DIM, SCOPE_COL_KEY, SCOPE_COL_KEY_REL_GROUP, SCOPE_COL_MEMBER,
@@ -15,7 +8,6 @@ use sift_f2_agg::scope::merge_lookup::{
     scope_col_decode,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
-
 #[allow(clippy::too_many_arguments)]
 fn match_dim_cell_check_inex(
     sp: *const c_void,
@@ -42,25 +34,20 @@ fn match_dim_cell_check_inex(
         err,
     )?;
     if inex {
-        // SAFETY: `inexact` is writable.
         *inexact = true;
         return Ok(None);
     }
     Ok(Some(matched))
 }
-
 use crate::f2::scope::common::{
     Datum, ScopeAggAccC, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo, check_interrupts,
     pg_scope_fclause_info, pg_scope_join_filter_match, read_dim_filter_desc, read_spec_info,
     scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::core::sift_f2_scope_dim_set_match;
-use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeGroupBinsC;
-use crate::shared::SiftScopeGroupExtC;
-use crate::shared::SiftScopeGroupMC;
-use crate::shared::SiftScopeShapeC;
-
+use crate::shared::{
+    SiftScopeCubeAccC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeShapeC,
+};
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PkTableView {
     pub n_out: i32,
@@ -70,7 +57,6 @@ pub struct PkTableView {
     pub pk_vals: *const Datum,
     pub pk_nulls: *const bool,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DimGroupMeta {
     pub dim: i32,
@@ -81,15 +67,8 @@ pub struct DimGroupMeta {
     pub null_val: Datum,
     pub null_isnull: bool,
 }
-
 pub(crate) use crate::f2::scope::exec::run::execution::*;
-
 use crate::host::fmix64 as c_sift_fmix64;
-
-/// Direct live export of `sift_f2_scope_ext_pk_lookup`.
-///
-/// # Safety
-/// `ext`, `val_out`, and `null_out` must be valid pointers.
 pub unsafe fn sift_f2_scope_ext_pk_lookup(
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     join_idx: i32,
@@ -98,7 +77,6 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
     val_out: &mut Datum,
     null_out: &mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ext.is_null() {
             return false;
@@ -117,10 +95,8 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
         while used[h as usize] != 0 {
             if keys[h as usize] == pk {
                 let idx = (h as usize) * (v.n_out as usize) + (attr_idx as usize);
-
                 *val_out = *v.pk_vals.add(idx);
                 *null_out = *v.pk_nulls.add(idx);
-
                 return true;
             }
             h = (h + 1) & v.pk_mask;
@@ -128,11 +104,6 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
         false
     }
 }
-
-/// Direct live export of `sift_f2_scope_ext_cell_matches` (zero PG throws).
-///
-/// # Safety
-/// `sp`, `sc`, `dx`, `keys`, `dim_slot`, `inexact` must be valid pointers.
 pub unsafe fn sift_f2_scope_ext_cell_matches(
     sp: *const c_void,
     sc: *const HostScope,
@@ -141,7 +112,6 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
     dim_slot: *const i32,
     inexact: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, sc, &mut info);
@@ -180,7 +150,6 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
             match res {
                 None => {
                     *inexact = true;
-
                     return false;
                 }
                 Some(false) => return false,
@@ -190,11 +159,6 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
         true
     }
 }
-
-/// Direct live export of `sift_f2_scope_ext_filter_matches` (zero PG throws).
-///
-/// # Safety
-/// `sp`, `sc`, `dx`, `keys`, `dim_slot`, `inexact` must be valid pointers (`ext` may be null).
 pub unsafe fn sift_f2_scope_ext_filter_matches(
     sp: *const c_void,
     sc: *const HostScope,
@@ -206,18 +170,14 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
     dim_slot: *const i32,
     inexact: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, sc, &mut info);
         let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
-
         ptr::copy_nonoverlapping(dim_slot, ds.as_mut_ptr(), SIFT_SCOPE_DIMS_CAP);
-
         let max_slot = ds.iter().copied().filter(|&s| s >= 0).max().unwrap_or(0) as usize;
         let key_sl = slice::from_raw_parts(keys, max_slot + 1);
-        let mut fc_code = 0i64;
-        let mut fc_missing = false;
+        let (mut fc_code, mut fc_missing) = (0i64, false);
         if !ext.is_null() {
             pg_scope_fclause_info(ext, j, &mut fc_code, &mut fc_missing);
         }
@@ -233,18 +193,12 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
         ) {
             None => {
                 *inexact = true;
-
                 false
             }
             Some(b) => b,
         }
     }
 }
-
-/// Resolves all `sp->ngroup_dims` output dimension datums (`sift_f2_scope_resolve_dim_out`).
-///
-/// # Safety
-/// All pointers must be valid for their documented sizes.
 pub unsafe fn sift_rs_scope_resolve_dim_out(
     sp: *const c_void,
     sc: *const HostScope,
@@ -257,7 +211,6 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, sc, &mut info);
@@ -288,7 +241,6 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
                 if gm.is_dict && dv == SIFT_SCOPE_DIM_DICT_UNSEEN {
                     *inexact = true;
                     *ok_out = false;
-
                     return SiftStatus::Ok;
                 }
                 crate::try_status!(pg_scope_dim_group_datum(
@@ -320,7 +272,6 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
                     isnull = gm.null_isnull;
                 }
             }
-
             *rvals.add(s as usize) = val;
             *rnulls.add(s as usize) = isnull;
         }
@@ -328,7 +279,6 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ext_accumulate_aggs(
     sp: *const c_void,
@@ -350,7 +300,6 @@ pub(crate) fn ext_accumulate_aggs(
     *has_rows = true;
     for (j, a) in aggs_desc.iter().enumerate() {
         if a.fclause != 0 {
-            // SAFETY: `sift_f2_scope_ext_filter_matches` is pure non-throwing Rust.
             let matched = unsafe {
                 sift_f2_scope_ext_filter_matches(
                     sp, sc, dx, ext, j as i32, a.fclause, keys, dim_slot, inexact,
@@ -378,7 +327,6 @@ pub(crate) fn ext_accumulate_aggs(
         aggs_out[j] = ScopeAggAccC::from_state(st);
     }
 }
-
 struct ExtBucket {
     gkey: i64,
     out_vals: Vec<Datum>,
@@ -386,7 +334,6 @@ struct ExtBucket {
     has_rows: bool,
     aggs: Vec<ScopeAggAccC>,
 }
-
 fn find_or_insert_i64(
     buckets: &mut Vec<ExtBucket>,
     ht: &mut [u32],
@@ -413,7 +360,6 @@ fn find_or_insert_i64(
     ht[h as usize] = (idx + 1) as u32;
     idx
 }
-
 fn find_or_insert_ext(
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     ngroup_key_dims: usize,
@@ -461,11 +407,6 @@ fn find_or_insert_ext(
     ht[h as usize] = (idx + 1) as u32;
     Ok(idx)
 }
-
-/// Live C-ABI cutover of `dim_emit_common` (`sift_f2_scope_dim_emit` & `sift_f2_scope_dim_ext_emit`).
-///
-/// # Safety
-/// All pointers must be valid; `ext` may be null for `sift_f2_scope_dim_emit`.
 pub unsafe fn sift_rs_scope_dim_emit_common(
     sp: *const c_void,
     sc: *mut HostScope,
@@ -480,7 +421,6 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, sc, &mut info);
@@ -519,7 +459,6 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             }
             return SiftStatus::Ok;
         }
-
         let Some((sd_ptr, nk, dim_slot, _has_dist)) =
             crate::f2::scope::exec::map_dim::setup_dim_view(sp, ext, cube)
         else {
@@ -527,11 +466,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             return SiftStatus::Ok;
         };
         let aggs_desc = crate::f2::scope::exec::map_dim::read_aggs_desc(sp, naggs);
-
         let sd = &*sd_ptr;
         let rsz = scope_rec_size(&c.shape, nk);
         let mut inex = false;
-
         if info.ngroup_dims == 0 {
             let mut single_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];
             let mut single_has_rows = false;
@@ -603,7 +540,6 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             }
             return SiftStatus::Ok;
         }
-
         let ngd = info.ngroup_dims as usize;
         let mut gmetas = Vec::with_capacity(ngd);
         for s in 0..ngd {
@@ -611,7 +547,6 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             pg_scope_dim_group_meta(sp.cast(), sc, ext, s as i32, &mut gm);
             gmetas.push(gm);
         }
-
         let mut ht_cap = 16usize;
         while ht_cap < (sd.ngroups as usize) * 2 {
             ht_cap *= 2;
@@ -620,7 +555,6 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         let mut buckets: Vec<ExtBucket> = Vec::with_capacity((sd.ngroups as usize).min(256));
         let mut rvals = vec![0usize; ngd];
         let mut rnulls = vec![false; ngd];
-
         for i in 0..sd.ngroups {
             if let Err(st) = check_interrupts(err) {
                 return st;
@@ -718,7 +652,6 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 return SiftStatus::Ok;
             }
         }
-
         for b in &buckets {
             if !b.has_rows {
                 continue;

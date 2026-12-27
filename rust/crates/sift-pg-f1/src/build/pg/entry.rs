@@ -1,31 +1,15 @@
-use crate::leaf::pg;
-use core::ffi::c_int;
-use core::ptr;
-#[cfg(feature = "testing")]
-use core::sync::atomic::Ordering;
-
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::abi::pg_req::ERRCODE_FEATURE_NOT_SUPPORTED;
-
 use crate::build::choices::sift_rs_col_choices_say;
-use crate::build::pg::ops::SIFT_JOURNAL_DEFER;
-use crate::build::pg::ops::SIFT_JOURNAL_EMPTY;
-use crate::build::pg::ops::SIFT_JOURNAL_PLAIN;
-use crate::build::pg::ops::SIFT_TEST_PHASE_COL_TAIL;
-use crate::build::pg::ops::build_env_info;
-use crate::build::pg::ops::pg_rel_nblocks;
-use crate::build::pg::ops::pg_test_phase_wait;
-
 #[cfg(feature = "testing")]
 use crate::build::pg::choices_par::peak_begin;
-
+use crate::build::pg::ops::{
+    SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN, SIFT_TEST_PHASE_COL_TAIL,
+    build_env_info, pg_rel_nblocks, pg_test_phase_wait,
+};
 use crate::col::scope::decl::sift_rs_scope_resolve;
 use crate::col::scope::journal::sift_rs_scope_start;
 use crate::common::check_host_st;
-use crate::conn::driver::sift_rs_conn_auto;
-use crate::conn::driver::sift_rs_conn_lifecycle;
+use crate::conn::driver::{sift_rs_conn_auto, sift_rs_conn_lifecycle};
 use crate::conn::pg::cpg::conn_build_impl;
 use crate::keycols::cube::{
     sift_rs_col_auto_arrlen, sift_rs_col_auto_cube, sift_rs_col_auto_paths, sift_rs_col_auto_rows,
@@ -33,6 +17,7 @@ use crate::keycols::cube::{
 use crate::keycols::point_auto::{sift_rs_col_auto_gorder, sift_rs_col_auto_point};
 use crate::keycols::report::sift_rs_col_auto_keys_report;
 use crate::keycols::sift_rs_col_auto_keys;
+use crate::leaf::pg;
 use crate::root::pg_callbacks::{pg_error, rel_meta_info};
 use crate::root::rowkey::{row_key_prepare_impl, sift_col_track_on};
 use crate::root::tomblog::sift_rs_col_log_create;
@@ -43,7 +28,12 @@ use crate::wbuf::arena::ops::sift_rs_cwbuf_arena_forget;
 use crate::wbuf::batches::cache::sift_cwbuf_batches_forget;
 use crate::wbuf::lookup::sift_cwbuf_lookup_forget;
 use crate::wbuf::pending::{sift_cwbuf_discard, sift_rs_cwbuf_pending};
-
+use core::ffi::c_int;
+use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::Ordering;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_host::SiftError;
 #[derive(Default)]
 pub(crate) struct F1IndexBuild {
     pub(crate) heap_only: bool,
@@ -91,7 +81,6 @@ impl F1IndexBuild {
                 )
             };
         }
-
         unsafe { pg::list_lookup_format1(index.cast()) }?;
         let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
         let is_conc = rii.0;
@@ -132,7 +121,6 @@ impl F1IndexBuild {
         let scoped = !is_conc && !rsp.is_null();
         if scoped {
             unsafe { sift_rs_scope_start(index, true) }?;
-
             unsafe { pg::push_latest() }?;
         }
         if unsafe { pg_rel_nblocks(heap)? } == 0 {
@@ -140,7 +128,6 @@ impl F1IndexBuild {
         }
         let rii2 = unsafe { pg::ii_broken_hot_chain(info, false, false) };
         let env = unsafe { build_env_info() };
-
         self.chosen = chosen;
         self.scoped = scoped;
         self.concurrent = is_conc;
@@ -186,7 +173,6 @@ impl F1IndexBuild {
             crate::build::sift_test_col_build_table_buffers
                 .store((rh.0 - self.initial_buffers) as i32, Ordering::Relaxed);
         }
-
         Ok(())
     }
 }

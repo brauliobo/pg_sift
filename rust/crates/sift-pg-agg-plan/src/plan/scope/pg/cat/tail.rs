@@ -2,10 +2,7 @@
 use super::*;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::host_op;
-use crate::plan::host::inspect;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, operations, pg};
 pub fn cat_ap_part(
     op: u32,
     a: u64,
@@ -13,7 +10,6 @@ pub fn cat_ap_part(
     c: i32,
     in_u64: &[u64; 9],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         let mut ap = SiftApArgs::default();
@@ -219,7 +215,6 @@ pub fn cat_ap_part(
                 }
             },
             34 => {
-                // sift_int_key array loop in Rust!
                 let ap = pg::array_info(b)?;
                 let arr = ap.array;
                 let ety = ap.element;
@@ -318,7 +313,6 @@ pub fn cat_ap_part(
                     if rngelem.is_null() {
                         out[0] = 0;
                     } else {
-                        // TypeCacheEntry->type_id is first u32 field
                         let ety = *rngelem.cast::<u32>();
                         out[0] = u64::from(ety);
                         if g(1) != 0 {

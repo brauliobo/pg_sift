@@ -1,14 +1,5 @@
 //! Segment writer finalization (`sift_colw_finish`) and header-page mirror
 //! assembly (`seg_write/mirror.c` + tail of `seg_write/seg_write.c`).
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     BLCKSZ, DICT_BLOCKS, DICT_LOOKUP, MIRROR_MAGIC, MirrorHeaderC, MirrorRangeC, SEG_CUT_MAGIC,
     SEG_HDR_EXTENTS_OFF, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC, SIFT_CGORD_ROWS_FINE,
@@ -29,6 +20,7 @@ use crate::abi::bm::{
     sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_wt_write_seghdr, sift_sw_tell,
 };
 use crate::bm25::SiftSegEntry;
+use crate::common::host_out;
 use crate::common::{align8, corrupt_err, zero_si};
 use crate::core::f1_limit;
 use crate::core::mirror::seg_mirror_sum;
@@ -40,15 +32,17 @@ use crate::table::col::api::{sift_cschema_nconn, sift_cschema_nscope, sift_csche
 use crate::table::col::gorder::meta::sift_cgord_rows;
 use crate::table::col::ktab::sift_ktab_finish;
 use crate::table::host_helpers::{host_alloc, host_free};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const LST_SHARE_DIV: i64 = 33;
 const SEG_MIRROR_BYTES: i64 = 6144;
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_cut_record: core::sync::atomic::AtomicI32 =
     core::sync::atomic::AtomicI32::new(0);
-
 #[inline]
 fn cut_record_enabled() -> bool {
     #[cfg(feature = "testing")]
@@ -60,7 +54,6 @@ fn cut_record_enabled() -> bool {
         true
     }
 }
-
 #[inline]
 fn cut_flags_enabled() -> bool {
     #[cfg(feature = "testing")]
@@ -72,7 +65,6 @@ fn cut_flags_enabled() -> bool {
         true
     }
 }
-
 pub(crate) fn segw_mirror(w: &mut ColSegWriter, prio: MirrorPrio, off: u64, data: &[u8]) {
     if f1_limit(c"mirror_bytes", SEG_MIRROR_BYTES) == 0
         || data.is_empty()
@@ -89,7 +81,6 @@ pub(crate) fn segw_mirror(w: &mut ColSegWriter, prio: MirrorPrio, off: u64, data
     });
     w.mirror_bytes.extend_from_slice(data);
 }
-
 pub(crate) fn segw_write_mirrored(
     w: &mut ColSegWriter,
     prio: MirrorPrio,
@@ -103,7 +94,6 @@ pub(crate) fn segw_write_mirrored(
     }
     Ok(())
 }
-
 fn mirror_block_size(w: &ColSegWriter, prio: MirrorPrio) -> usize {
     let mut size = size_of::<MirrorHeaderC>();
     let mut end = 0u64;
@@ -121,7 +111,6 @@ fn mirror_block_size(w: &ColSegWriter, prio: MirrorPrio) -> usize {
     }
     size + 8 * w.mirror.len()
 }
-
 fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
     if w.mirror.is_empty() {
         return None;
@@ -141,7 +130,6 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
     let picked = prios
         .into_iter()
         .find(|&p| mirror_block_size(w, p) <= room)?;
-
     let mut nranges = 0u32;
     let mut end = 0u64;
     for p in &w.mirror {
@@ -210,7 +198,6 @@ fn segw_mirror_block(w: &ColSegWriter, nextents: u32) -> Option<Vec<u8>> {
     blk.truncate(hlen);
     Some(blk)
 }
-
 fn segw_scope_journals(w: &ColSegWriter, s: c_int) -> Result<c_int, SiftError> {
     if w.fill.is_null() {
         return Ok(1);
@@ -223,7 +210,6 @@ fn segw_scope_journals(w: &ColSegWriter, s: c_int) -> Result<c_int, SiftError> {
     let out = unsafe { sift_r3_fill_scope_journals(w.fill, s) }?;
     Ok(out)
 }
-
 fn segw_scope_multi(w: &ColSegWriter) -> Result<bool, SiftError> {
     // SAFETY: `w.schema` is valid.
     let nscope = unsafe { sift_cschema_nscope(w.schema) };
@@ -234,7 +220,6 @@ fn segw_scope_multi(w: &ColSegWriter) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn segw_put_stamps(w: &ColSegWriter, schema_buf: &mut Vec<u8>) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -243,7 +228,6 @@ fn segw_put_stamps(w: &ColSegWriter, schema_buf: &mut Vec<u8>) -> Result<(), Sif
         let multi = segw_scope_multi(w)?;
         let mut total_stamps = nconn as u32;
         let mut counts = [0u32; SIFT_SCOPE_MAX];
-
         for i in 0..nconn {
             let mut st_val = SiftConnStampC::default();
             if !w.fill.is_null() {
@@ -282,7 +266,6 @@ fn segw_put_stamps(w: &ColSegWriter, schema_buf: &mut Vec<u8>) -> Result<(), Sif
         Ok(())
     }
 }
-
 fn segw_cut_flags(w: &ColSegWriter) -> u16 {
     if !cut_flags_enabled() {
         return SIFT_SEG_KEYED;
@@ -298,7 +281,6 @@ fn segw_cut_flags(w: &ColSegWriter) -> u16 {
             0
         }
 }
-
 fn segw_put_cut(w: &ColSegWriter, schema_buf: &mut Vec<u8>) {
     for &leaf in w.cut.iter().take(w.ncut) {
         schema_buf.extend_from_slice(&(leaf as i16).to_ne_bytes());
@@ -306,7 +288,6 @@ fn segw_put_cut(w: &ColSegWriter, schema_buf: &mut Vec<u8>) {
     schema_buf.extend_from_slice(&(w.ncut as u32).to_ne_bytes());
     schema_buf.extend_from_slice(&SEG_CUT_MAGIC.to_ne_bytes());
 }
-
 /// # Safety
 /// `w`, `entry` must be valid C-ABI pointers.
 pub unsafe fn sift_rs_colw_finish(
@@ -321,7 +302,6 @@ pub unsafe fn sift_rs_colw_finish(
         }
         let s = &*w.schema;
         let ncols = s.ncols as usize;
-
         for (flag, fmt) in [
             (
                 w.anysets,
@@ -422,7 +402,6 @@ pub unsafe fn sift_rs_colw_finish(
         if w.anymeaslen {
             w.format = w.format.max(SIFT_COL_FORMAT_MEASLEN);
         }
-
         if w.setting >= SIFT_COL_FORMAT_DICTIDX && !w.inexact {
             let mut order_bytes = 0usize;
             let mut seg_bytes = sift_sw_tell(w.sw) as usize;
@@ -497,14 +476,12 @@ pub unsafe fn sift_rs_colw_finish(
                 }
             }
         }
-
         let mut h = SiftSegHeaderDataC::default();
         h.sections[SIFT_SEC_POSTINGS] = SiftSectionRefC {
             off: 0,
             len: sift_sw_tell(w.sw),
         };
         segw_write_dicts(w, &mut h.sections[SIFT_SEC_DICT])?;
-
         let cur = sift_r3_mcxt_current();
         sift_r3_si_init(cur, &mut w.ktab)?;
         if !w.kt.is_null() {
@@ -515,7 +492,6 @@ pub unsafe fn sift_rs_colw_finish(
             w.format = w.format.max(SIFT_COL_FORMAT_KTAB);
         }
         segw_write_zones(w, &mut h.sections[SIFT_SEC_DICTIDX])?;
-
         let mut schema_si = zero_si();
         sift_r3_si_init(cur, &mut schema_si)?;
         sift_cschema_serialize(w.schema, (&raw mut schema_si).cast());
@@ -526,7 +502,6 @@ pub unsafe fn sift_rs_colw_finish(
             Vec::new()
         };
         host_free(schema_si.data);
-
         segw_sw_pad8(w.sw)?;
         if w.ncut > 0 && cut_record_enabled() && !w.arrival {
             segw_put_cut(w, &mut schema_bytes);
@@ -549,7 +524,6 @@ pub unsafe fn sift_rs_colw_finish(
             segw_write_vers(w)?;
         }
         h.sections[SIFT_SEC_DOCMAP].len = sift_sw_tell(w.sw) - docmap_off;
-
         let lst_div = f1_limit(c"lst_share_div", LST_SHARE_DIV).max(0) as u64;
         if !w.lst.is_null() && (w.lstlen as u64) * lst_div <= sift_sw_tell(w.sw) {
             segw_sw_pad8(w.sw)?;
@@ -557,12 +531,10 @@ pub unsafe fn sift_rs_colw_finish(
         } else {
             w.lst = ptr::null_mut();
         }
-
         let mut nextents = 0i32;
         let ext = host_out(ptr::null_mut(), |output, err| {
             sift_r3_sw_finish(w.sw, &mut nextents, output, err)
         })?;
-
         host_result!(sift_r3_live_write(
             w.wt,
             w.seg_gen,
@@ -571,7 +543,6 @@ pub unsafe fn sift_rs_colw_finish(
             &mut h.live_first,
             &mut h.live_npages
         ))?;
-
         h.seg_gen = w.seg_gen;
         h.ndocs = w.rows;
         h.nterms = ncols as u64;
@@ -583,7 +554,6 @@ pub unsafe fn sift_rs_colw_finish(
         for i in 0..(nextents as usize) {
             blocks += u64::from((*ext.add(i)).nblocks);
         }
-
         let mirror = segw_mirror_block(w, nextents as u32);
         let (m_ptr, m_len) = match mirror {
             Some(ref v) => (v.as_ptr().cast::<c_void>(), v.len() as u32),
@@ -592,7 +562,6 @@ pub unsafe fn sift_rs_colw_finish(
         let header_blk = host_out(0u32, |output, err| {
             sift_r3_wt_write_seghdr(w.wt, &h, ext, nextents as u32, m_ptr, m_len, output, err)
         })?;
-
         *entry = core::mem::zeroed();
         entry.seg_gen = w.seg_gen;
         entry.kind = SIFT_SEG_IMMUTABLE;
@@ -612,7 +581,6 @@ pub unsafe fn sift_rs_colw_finish(
         }
         entry.ndocs = w.rows;
         entry.bytes = blocks * (BLCKSZ as u64);
-
         segw_free_points(w);
         Ok(())
     }

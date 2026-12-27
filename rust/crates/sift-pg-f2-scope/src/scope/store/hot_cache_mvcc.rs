@@ -1,11 +1,3 @@
-//! MVCC DV-delta, L0-slab, and live-cube hot-cache pools (`src/col/f2/scope/hot_cache.c`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
-
 use super::CRelFileLocator;
 use super::hot_cache::{
     CSiftDvDeltaKey, CSiftLiveCubeKey, CSiftSlabCacheKey, DvSlot, ExactSlot, HOT_SUB_SLOTS,
@@ -16,12 +8,12 @@ use super::hot_cache::{
     sift_f2b_hook_slab_entry_copy_in, slot_live, sub_drop, with_hot,
 };
 use crate::host::sift_pin_cache_drop_if;
-use crate::scope::store::unnamed::sift_scope_xs;
-use crate::scope::store::unnamed::xs_on;
-use crate::shared::SiftCachePin;
-use crate::shared::SiftCacheSlot;
-use crate::shared::SiftPinCache;
-
+use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use crate::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
 #[inline]
 fn dv_key_base_eq(a: &CSiftDvDeltaKey, b: &CSiftDvDeltaKey) -> bool {
     a.locator == b.locator
@@ -32,14 +24,11 @@ fn dv_key_base_eq(a: &CSiftDvDeltaKey, b: &CSiftDvDeltaKey) -> bool {
         && a.meta_gen == b.meta_gen
         && a.excl_key == b.excl_key
 }
-
 #[inline]
 fn dv_stamp_eq(a: &CSiftDvDeltaKey, b: &CSiftDvDeltaKey) -> bool {
     a.dv_lsn == b.dv_lsn && a.dv_count == b.dv_count && a.dv_pages == b.dv_pages
 }
-
 unsafe extern "C" fn dv_same(s: *const SiftCacheSlot, key: *const c_void) -> bool {
-    // SAFETY: `s` and `key` are `DvSlot` pointers.
     let (e, v) = unsafe { (&*(s.cast::<DvSlot>()), &*(key.cast::<DvSlot>())) };
     dv_key_base_eq(&e.key, &v.key)
         && ((dv_stamp_eq(&e.key, &v.key) && (!e.mv.settled || v.mv.settled))
@@ -48,11 +37,6 @@ unsafe extern "C" fn dv_same(s: *const SiftCacheSlot, key: *const c_void) -> boo
                 && e.key.dv_pages < v.key.dv_pages
                 && need_covers(&v.key.need, &e.key.need)))
 }
-
-/// Replaces `sift_scope_dv_delta_get` (`src/col/f2/scope/hot_cache.c`).
-///
-/// # Safety
-/// `key`, `snap`, and `exact` must be valid; `pin` may be null.
 pub(crate) unsafe fn sift_scope_dv_delta_get(
     key: &CSiftDvDeltaKey,
     snap: *const HostSnap,
@@ -60,7 +44,6 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
     pin: &mut *mut SiftCachePin,
     exact: &mut bool,
 ) -> *const c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         with_hot(|st| {
             let mut pick: *mut DvSlot = ptr::null_mut();
@@ -102,7 +85,6 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
                 ptr::null()
             };
             let is_exact = !v.is_null() && { dv_stamp_eq(&(*chosen).key, key) };
-
             *exact = is_exact;
             if xs_on() {
                 let xs = sift_scope_xs.as_ptr();
@@ -112,16 +94,10 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
                     (*xs).dv_delta.miss += 1;
                 }
             }
-
             v
         })
     }
 }
-
-/// Replaces `sift_scope_dv_delta_put` (`src/col/f2/scope/hot_cache.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 fn copy_in_with_vis<V>(
     copy_fn: CopyInFn<V>,
     val: *const V,
@@ -130,7 +106,6 @@ fn copy_in_with_vis<V>(
     settled_after: u64,
 ) -> Result<Option<(*mut HostMemCtx, *mut c_void, super::hot_cache::HotVis)>, sift_host::SiftError>
 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (mut cx, mut copy, mut ok) = (ptr::null_mut(), ptr::null_mut(), false);
         super::call_eb(|eb| copy_fn(val, &mut cx, &mut copy, &mut ok, eb))?;
@@ -147,7 +122,6 @@ fn copy_in_with_vis<V>(
         Ok(Some((cx, copy, mv)))
     }
 }
-
 type CopyInFn<V> = unsafe fn(
     *const V,
     *mut *mut HostMemCtx,
@@ -155,9 +129,7 @@ type CopyInFn<V> = unsafe fn(
     *mut bool,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-
 type SameFn = unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool;
-
 trait MvccPutSlot: Sized {
     type Key: Copy;
     type Value;
@@ -175,7 +147,6 @@ trait MvccPutSlot: Sized {
         f(core::ptr::from_ref(key).cast())
     }
 }
-
 impl MvccPutSlot for DvSlot {
     type Key = CSiftDvDeltaKey;
     type Value = super::structs::CScopeDvDeltaEntry;
@@ -189,7 +160,6 @@ impl MvccPutSlot for DvSlot {
         (k.locator, k.relhash, k.has_relhash)
     }
     fn head_ptr(p: *mut Self) -> *mut super::hot_cache::HotHead {
-        // SAFETY: `p` is non-null.
         unsafe { &raw mut (*p).h }
     }
     fn fill(&mut self, key: Self::Key, mv: super::hot_cache::HotVis, val: *mut c_void) {
@@ -202,14 +172,12 @@ impl MvccPutSlot for DvSlot {
         mv: super::hot_cache::HotVis,
         f: impl FnOnce(*const c_void) -> R,
     ) -> R {
-        // SAFETY: zero-initialized probe key.
         let mut claim: DvSlot = unsafe { core::mem::zeroed() };
         claim.key = *key;
         claim.mv = mv;
         f((&raw const claim).cast())
     }
 }
-
 impl MvccPutSlot for SlabSlot {
     type Key = CSiftSlabCacheKey;
     type Value = super::structs::CScopeSlabCacheEntry;
@@ -223,7 +191,6 @@ impl MvccPutSlot for SlabSlot {
         (k.locator, k.relhash, k.has_relhash)
     }
     fn head_ptr(p: *mut Self) -> *mut super::hot_cache::HotHead {
-        // SAFETY: `p` is non-null.
         unsafe { &raw mut (*p).h }
     }
     fn fill(&mut self, key: Self::Key, mv: super::hot_cache::HotVis, val: *mut c_void) {
@@ -232,7 +199,6 @@ impl MvccPutSlot for SlabSlot {
         self.val = val;
     }
 }
-
 impl MvccPutSlot for LiveCubeSlot {
     type Key = CSiftLiveCubeKey;
     type Value = c_void;
@@ -246,7 +212,6 @@ impl MvccPutSlot for LiveCubeSlot {
         (k.locator, k.relhash, k.has_relhash)
     }
     fn head_ptr(p: *mut Self) -> *mut super::hot_cache::HotHead {
-        // SAFETY: `p` is non-null.
         unsafe { &raw mut (*p).h }
     }
     fn fill(&mut self, key: Self::Key, mv: super::hot_cache::HotVis, val: *mut c_void) {
@@ -255,7 +220,6 @@ impl MvccPutSlot for LiveCubeSlot {
         self.cube = val;
     }
 }
-
 fn put_mvcc_slot<T: MvccPutSlot>(
     key: T::Key,
     snap: *const HostSnap,
@@ -264,50 +228,49 @@ fn put_mvcc_slot<T: MvccPutSlot>(
     val: *const T::Value,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let (copy_in, same) = T::callbacks();
-        let Some((cx, copy, mv)) = copy_in_with_vis(copy_in, val, snap, settled, settled_after)?
-        else {
-            return Ok(());
-        };
-        let (loc, rh, hrh) = T::key_meta(&key);
-        ensure_hot_registered();
-        if !cx.is_null() {
-            // SAFETY: adopts `cx` into cache hierarchy with `HOT` unborrowed.
-            unsafe { sift_cache_adopt(cx) };
-        }
-        let claimed = T::with_probe(&key, mv, |probe| {
-            with_hot(|st| {
-                let pool = T::pool_of(st);
-                let e = hot_claim_adopted(pool, same, probe, cx).cast::<T>();
-                if e.is_null() {
-                    return None;
-                }
-                // SAFETY: `e` is a valid claimed slot of type `T`.
-                unsafe {
-                    (*e).fill(key, mv, copy);
-                    let h = T::head_ptr(e);
-                    (*h).locator = loc;
-                    (*h).relhash = rh;
-                    (*h).has_relhash = hrh;
-                    Some((pool, h, (*h).slot.used))
-                }
-            })
-        });
-        match claimed {
-            Some((pool, h, used)) => hot_finish_commit(pool, h, cx, used),
-            None => {
-                if !cx.is_null() {
-                    // SAFETY: deletes unowned `cx` when all slots are pinned.
-                    unsafe { sift_cache_delete_context(cx) };
+    unsafe {
+        let _f = || {
+            let (copy_in, same) = T::callbacks();
+            let Some((cx, copy, mv)) =
+                copy_in_with_vis(copy_in, val, snap, settled, settled_after)?
+            else {
+                return Ok(());
+            };
+            let (loc, rh, hrh) = T::key_meta(&key);
+            ensure_hot_registered();
+            if !cx.is_null() {
+                sift_cache_adopt(cx);
+            }
+            let claimed = T::with_probe(&key, mv, |probe| {
+                with_hot(|st| {
+                    let pool = T::pool_of(st);
+                    let e = hot_claim_adopted(pool, same, probe, cx).cast::<T>();
+                    if e.is_null() {
+                        return None;
+                    }
+                    {
+                        (*e).fill(key, mv, copy);
+                        let h = T::head_ptr(e);
+                        (*h).locator = loc;
+                        (*h).relhash = rh;
+                        (*h).has_relhash = hrh;
+                        Some((pool, h, (*h).slot.used))
+                    }
+                })
+            });
+            match claimed {
+                Some((pool, h, used)) => hot_finish_commit(pool, h, cx, used),
+                None => {
+                    if !cx.is_null() {
+                        sift_cache_delete_context(cx);
+                    }
                 }
             }
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
 fn finish_mvcc_hit<T: MvccPutSlot>(
     st: &mut super::hot_cache::HotState,
     pool: *mut SiftPinCache,
@@ -317,7 +280,6 @@ fn finish_mvcc_hit<T: MvccPutSlot>(
     pin: *mut *mut SiftCachePin,
 ) -> bool {
     if xs_on() {
-        // SAFETY: updates optional single-threaded PG backend EXPLAIN counter.
         unsafe {
             if !hit.is_null() {
                 *stat_hit += 1;
@@ -333,9 +295,6 @@ fn finish_mvcc_hit<T: MvccPutSlot>(
     };
     hot_hit(st, pool, h, pin)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_rs_f2b_dv_delta_put(
     key_ptr: *const CSiftDvDeltaKey,
     snap: *const HostSnap,
@@ -344,7 +303,6 @@ pub(crate) unsafe fn sift_rs_f2b_dv_delta_put(
     val: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `key_ptr` is valid.
     put_mvcc_slot::<DvSlot>(
         unsafe { *key_ptr },
         snap,
@@ -354,7 +312,6 @@ pub(crate) unsafe fn sift_rs_f2b_dv_delta_put(
         err,
     )
 }
-
 fn slab_key_eq(a: &CSiftSlabCacheKey, b: &CSiftSlabCacheKey) -> bool {
     a.locator == b.locator
         && a.part_id == b.part_id
@@ -380,9 +337,7 @@ fn slab_key_eq(a: &CSiftSlabCacheKey, b: &CSiftSlabCacheKey) -> bool {
         && need_covers(&a.need, &b.need)
         && need_covers(&b.need, &a.need)
 }
-
 unsafe extern "C" fn slab_same(s: *const SiftCacheSlot, key: *const c_void) -> bool {
-    // SAFETY: `s` is `SlabSlot *` and `key` is `CSiftSlabCacheKey *`.
     unsafe {
         slab_key_eq(
             &(*(s.cast::<SlabSlot>())).key,
@@ -390,18 +345,12 @@ unsafe extern "C" fn slab_same(s: *const SiftCacheSlot, key: *const c_void) -> b
         )
     }
 }
-
-/// Replaces `sift_scope_slab_cache_get` (`src/col/f2/scope/hot_cache.c`).
-///
-/// # Safety
-/// `key_ptr` and `snap` must be valid; `pin` may be null.
 pub(crate) unsafe fn sift_scope_slab_cache_get(
     key: &CSiftSlabCacheKey,
     snap: *const HostSnap,
     snap_xmin: u64,
     pin: &mut *mut SiftCachePin,
 ) -> *const c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         with_hot(|st| {
             let mut hit: *mut SlabSlot = ptr::null_mut();
@@ -424,11 +373,6 @@ pub(crate) unsafe fn sift_scope_slab_cache_get(
         })
     }
 }
-
-/// Replaces `sift_scope_slab_cache_put` (`src/col/f2/scope/hot_cache.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_slab_cache_put(
     key_ptr: *const CSiftSlabCacheKey,
     snap: *const HostSnap,
@@ -437,7 +381,6 @@ pub(crate) unsafe fn sift_rs_f2b_slab_cache_put(
     val: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `key_ptr` is valid.
     put_mvcc_slot::<SlabSlot>(
         unsafe { *key_ptr },
         snap,
@@ -447,7 +390,6 @@ pub(crate) unsafe fn sift_rs_f2b_slab_cache_put(
         err,
     )
 }
-
 fn live_key_base_eq(a: &CSiftLiveCubeKey, b: &CSiftLiveCubeKey) -> bool {
     a.locator == b.locator
         && a.summary == b.summary
@@ -460,9 +402,7 @@ fn live_key_base_eq(a: &CSiftLiveCubeKey, b: &CSiftLiveCubeKey) -> bool {
         && a.scope_key == b.scope_key
         && a.month_id == b.month_id
 }
-
 unsafe extern "C" fn live_same(s: *const SiftCacheSlot, key: *const c_void) -> bool {
-    // SAFETY: `s` is `LiveCubeSlot *` and `key` is `CSiftLiveCubeKey *`.
     unsafe {
         live_key_base_eq(
             &(*(s.cast::<LiveCubeSlot>())).key,
@@ -470,11 +410,6 @@ unsafe extern "C" fn live_same(s: *const SiftCacheSlot, key: *const c_void) -> b
         )
     }
 }
-
-/// Replaces `sift_scope_live_cube_get` (`src/col/f2/scope/hot_cache.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
     key_ptr: *const CSiftLiveCubeKey,
     snap: *const HostSnap,
@@ -483,7 +418,6 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
     is_empty: *mut bool,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let key = &*key_ptr;
         let cube_opt: Option<*mut c_void> = with_hot(|st| {
@@ -517,11 +451,6 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
         Ok(())
     }
 }
-
-/// Replaces `sift_scope_live_cube_put` (`src/col/f2/scope/hot_cache.c`).
-///
-/// # Safety
-/// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_live_cube_put(
     key_ptr: *const CSiftLiveCubeKey,
     snap: *const HostSnap,
@@ -530,82 +459,61 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_put(
     cube: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `key_ptr` is valid.
     put_mvcc_slot::<LiveCubeSlot>(unsafe { *key_ptr }, snap, settled, settled_after, cube, err)
 }
-
 unsafe extern "C" fn head_of_rel(s: *const SiftCacheSlot, locator: *const c_void) -> bool {
-    // SAFETY: `s` is `HotHead *` and `locator` is `CRelFileLocator *`.
     unsafe { (*(s.cast::<HotHead>())).locator == *(locator.cast::<CRelFileLocator>()) }
 }
-
-/// Replaces `sift_scope_hot_cache_forget` (`src/col/f2/scope/hot_cache.c`).
-///
-/// # Safety
-/// `locator` must be a valid pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_hot_cache_forget(locator: *const CRelFileLocator) {
-    // SAFETY: `locator` is valid.
-    let loc = unsafe { *locator };
-    with_hot(|st| {
-        for i in 0..HOT_SUB_SLOTS {
-            if st.sub_slots[i].in_use && st.sub_slots[i].key.locator == loc {
-                sub_drop(st, i as i16);
+    unsafe {
+        let loc = *locator;
+        with_hot(|st| {
+            for i in 0..HOT_SUB_SLOTS {
+                if st.sub_slots[i].in_use && st.sub_slots[i].key.locator == loc {
+                    sub_drop(st, i as i16);
+                }
             }
-        }
-        for pool in st.pools_mut() {
-            // SAFETY: `pool` is valid.
-            unsafe { sift_pin_cache_drop_if(pool, head_of_rel, (&raw const loc).cast()) };
-        }
-    });
+            for pool in st.pools_mut() {
+                sift_pin_cache_drop_if(pool, head_of_rel, (&raw const loc).cast());
+            }
+        });
+    }
 }
-
 unsafe extern "C" fn exact_same(s: *const SiftCacheSlot, key: *const c_void) -> bool {
-    // SAFETY: `s` and `key` are `ExactSlot` pointers.
     let (e, k) = unsafe { (&*(s.cast::<ExactSlot>()), &*(key.cast::<ExactSlot>())) };
     e.h.locator == k.h.locator && e.part_gen == k.part_gen
 }
-
-/// Replaces `sift_scope_exact_cache_get` (`src/col/f2/scope/hot_cache.c`).
-///
-/// # Safety
-/// `locator` and `mask` must be valid pointers.
 pub(crate) fn sift_scope_exact_cache_get(
     locator: &CRelFileLocator,
     part_gen: u64,
     mask: &mut u64,
 ) -> bool {
-    let loc = *locator;
-    with_hot(|st| {
-        let mut found: *mut ExactSlot = ptr::null_mut();
-        for slot in st.exact_slots.iter_mut() {
-            if slot_live(&slot.h.slot) && slot.h.locator == loc && slot.part_gen == part_gen {
-                found = slot as *mut ExactSlot;
-                break;
+    unsafe {
+        let loc = *locator;
+        with_hot(|st| {
+            let mut found: *mut ExactSlot = ptr::null_mut();
+            for slot in st.exact_slots.iter_mut() {
+                if slot_live(&slot.h.slot) && slot.h.locator == loc && slot.part_gen == part_gen {
+                    found = slot as *mut ExactSlot;
+                    break;
+                }
             }
-        }
-        let pool = &raw mut *st.exact_cache;
-        let h = if found.is_null() {
-            ptr::null_mut()
-        } else {
-            // SAFETY: `found` is non-null.
-            unsafe { &raw mut (*found).h }
-        };
-        if !hot_hit(st, pool, h, ptr::null_mut()) {
-            return false;
-        }
-        // SAFETY: `mask` and `found` are valid.
-        unsafe { *mask = (*found).exact_mask };
-        true
-    })
+            let pool = &raw mut *st.exact_cache;
+            let h = if found.is_null() {
+                ptr::null_mut()
+            } else {
+                &raw mut (*found).h
+            };
+            if !hot_hit(st, pool, h, ptr::null_mut()) {
+                return false;
+            }
+            *mask = (*found).exact_mask;
+            true
+        })
+    }
 }
-
-/// Replaces `sift_scope_exact_cache_put` (`src/col/f2/scope/hot_cache.c`).
-///
-/// # Safety
-/// `locator` must be a valid pointer.
 pub(crate) fn sift_scope_exact_cache_put(locator: &CRelFileLocator, part_gen: u64, mask: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sift_cache_room(size_of::<ExactSlot>()) {
             return;
@@ -622,7 +530,6 @@ pub(crate) fn sift_scope_exact_cache_put(locator: &CRelFileLocator, part_gen: u6
             if e.is_null() {
                 return None;
             }
-
             (*e).part_gen = part_gen;
             (*e).exact_mask = mask;
             (*e).h.locator = loc;

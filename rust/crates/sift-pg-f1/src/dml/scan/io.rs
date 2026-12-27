@@ -1,32 +1,13 @@
-//! Pure Rust replacements for `sift_f1_scan_io_try` + `sift_pg_f1_scan_host_op`
-//! — zero legacy `OP_F1_SCAN_EXEC` / `Q_F1_SCAN_FIELDS`.
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
-use sift_maint::tomb::SNAPSHOT_DIRTY;
-use sift_maint::tomb::SNAPSHOT_SELF;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_host::SiftError;
-
 use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, SIFT_TOMB_UPDATE};
+use crate::common::host_out;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs, slot_store_tuple_rs};
 use crate::dml::c_prims::{
     MemoryContextSwitchTo, dir_off, mcxt_reset, ptr_at, rd_at, rel_off, scan_off, wr_at,
 };
-use crate::dml::core::fetch_lazy_rs;
-use crate::dml::core::fetch_row_rs;
-use crate::dml::core::free_row_rs;
-use crate::dml::core::nvblocks_rs;
-use crate::dml::core::read_wbuf_page_copy_rs;
-use crate::dml::core::refresh_rs;
-use crate::dml::core::rowver_init;
-use crate::dml::core::rowver_tuple_rs;
-use crate::dml::core::store_tuple_free_rs;
-use crate::dml::core::wbuf_page_rs;
+use crate::dml::core::{
+    fetch_lazy_rs, fetch_row_rs, free_row_rs, nvblocks_rs, read_wbuf_page_copy_rs, refresh_rs,
+    rowver_init, rowver_tuple_rs, store_tuple_free_rs, wbuf_page_rs,
+};
 use crate::dml::core_orch::{sift_tbl_page_rec, tbl_rel_impl, zero_row_ver};
 use crate::dml::gscan_exec::{GscanState, gscan_block_rs, gscan_plain_rs, gscan_range_rs};
 use crate::dml::leaf::{
@@ -35,25 +16,18 @@ use crate::dml::leaf::{
 use crate::dml::mvcc::{
     CSiftTblDel, sift_tbl_chain_skip, sift_tbl_del_state, sift_tbl_hot_next, sift_tbl_visible,
 };
-use crate::dml::scan::exec::F1BuildCtxRs;
-use crate::dml::scan::exec::F1FetchCtxRs;
-use crate::dml::scan::exec::ensure_scan_gscan_rs;
-use crate::dml::scan::exec::fetch_version_rs;
-use crate::dml::scan::exec::fetch_visible_rs;
-use crate::dml::scan::exec::scan_store_rs;
-use crate::dml::scan::exec::seg_map_rs;
-use crate::dml::scan::orch::CF1ScanHostOp;
-use crate::dml::scan::orch::sift_tbl_gscan_next;
-use crate::dml::scan::orch::sift_tbl_gscan_prev;
-use crate::dml::scan::orch::sift_tbl_gscan_seek_end;
-use crate::dml::scan::reader::sift_rs_f1_analyze_group_block;
-use crate::dml::scan::reader::sift_rs_f1_analyze_group_vblock;
-use crate::dml::scan::reader::sift_rs_f1_analyze_plan;
-use crate::dml::scan::reader::sift_rs_f1_analyze_thin_mask;
-use crate::dml::scan::reader::sift_rs_f1_build_verdict;
-use crate::dml::scan::reader::sift_rs_f1_fetch_chain_dead;
-use crate::dml::scan::reader::sift_rs_f1_scan_find_vblock_seg;
-use crate::dml::scan::reader::sift_rs_f1_scan_resolve_ordinal;
+use crate::dml::scan::exec::{
+    F1BuildCtxRs, F1FetchCtxRs, ensure_scan_gscan_rs, fetch_version_rs, fetch_visible_rs,
+    scan_store_rs, seg_map_rs,
+};
+use crate::dml::scan::orch::{
+    CF1ScanHostOp, sift_tbl_gscan_next, sift_tbl_gscan_prev, sift_tbl_gscan_seek_end,
+};
+use crate::dml::scan::reader::{
+    sift_rs_f1_analyze_group_block, sift_rs_f1_analyze_group_vblock, sift_rs_f1_analyze_plan,
+    sift_rs_f1_analyze_thin_mask, sift_rs_f1_build_verdict, sift_rs_f1_fetch_chain_dead,
+    sift_rs_f1_scan_find_vblock_seg, sift_rs_f1_scan_resolve_ordinal,
+};
 use crate::dml::scan::{CF1ScanIo, CSiftTblRowVer as ScanRowVer, sift_rs_f1_scan_in_range};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::pg::externs::XidInMVCCSnapshot;
@@ -63,22 +37,25 @@ use crate::tomb::entry::{
     sift_tomb_find, sift_tomb_hot_offsets, sift_tomb_hot_pred, sift_tomb_sync,
 };
 use crate::tomb::runtime::sift_tomb_has_hot;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
+use sift_maint::tomb::{SNAPSHOT_DIRTY, SNAPSHOT_SELF};
 const SIFT_TBL_DEL_NONE: c_int = 0;
-
 unsafe extern "C" {
     static default_statistics_target: c_int;
     static SnapshotSelfData: c_void;
     static SnapshotAnyData: c_void;
 }
-
 fn push_errctx_box(rel: *mut sift_abi::HostRel) -> *mut c_void {
     let ctx = Box::into_raw(Box::new([0u64; 25]));
     let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
     unsafe { sift_errctx_push(ctx.cast(), relid) };
     ctx.cast()
 }
-
 fn pop_errctx_box(p: *mut c_void) {
     if !p.is_null() {
         unsafe {
@@ -87,7 +64,6 @@ fn pop_errctx_box(p: *mut c_void) {
         }
     }
 }
-
 pub(crate) fn scan_host_op_impl(op: c_int, io: &mut CF1ScanHostOp) -> Result<(), SiftError> {
     match op {
         1 => {
@@ -138,7 +114,6 @@ pub(crate) fn scan_host_op_impl(op: c_int, io: &mut CF1ScanHostOp) -> Result<(),
     }
     Ok(())
 }
-
 pub(crate) fn scan_io_impl(
     ctx: *mut c_void,
     op: c_int,
@@ -695,7 +670,6 @@ pub(crate) fn scan_io_impl(
     }
     Ok(())
 }
-
 unsafe fn scan_relation(
     ctx: *mut c_void,
 ) -> (*mut sift_abi::HostRel, *mut sift_abi::HostTableState) {

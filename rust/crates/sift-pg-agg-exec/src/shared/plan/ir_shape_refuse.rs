@@ -1,7 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan ir shape refuse).
-
 use core::ffi::c_int;
-
 /// C-ABI mirror of `SiftInterval16` (`src/agg/vec.h`, 16-byte aligned).
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Debug, Default)]
@@ -10,7 +7,6 @@ pub struct SiftInterval16 {
     pub day: i32,
     pub month: i32,
 }
-
 /// C-ABI mirror of `SiftDateBinShape` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -23,7 +19,6 @@ pub struct SiftDateBinShape {
     pub stride: SiftInterval16,
     pub origin: i64,
 }
-
 /// C-ABI mirror of `SiftDateBin` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]

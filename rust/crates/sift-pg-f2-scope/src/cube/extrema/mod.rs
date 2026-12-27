@@ -1,14 +1,3 @@
-//! Exact scalar/time extrema multiplicity, float8 NaN fold, record-offset,
-//! and distinct-set helpers mirroring `extrema.h`, `leaf_f8.h`, `access.h`,
-//! `dset.h`, and `int.h`.
-
-use core::ffi::c_char;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_wire::meas_mask::SiftMeasMask;
-
 use crate::f2::cube::abi::{
     SIFT_SCOPE_DSET_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP, SIFT_SLA_SUMSQ_OVF,
     SiftCI128A8, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDSetC, SiftScopeDictMapC,
@@ -16,19 +5,18 @@ use crate::f2::cube::abi::{
     SiftScopeNeedMaskC, SiftScopeShapeC,
 };
 use crate::f2::cube::{palloc, pfree, set_err};
-
+use core::ffi::c_char;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_wire::meas_mask::SiftMeasMask;
 pub(crate) mod dset;
-
-pub(crate) use dset::*;
-
 use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
-
-/// Common extrema fields shared by `SiftScopeLeafAggC` and `SiftScopeGroupExtC`.
+pub(crate) use dset::*;
 pub(crate) trait ExtFields {
     fn ext_fields_mut(&mut self) -> (&mut i64, &mut i64, &mut u32, &mut u32, &mut u32, &mut u32);
     fn ext_fields(&self) -> (i64, i64, u32, u32, u32, u32);
 }
-
 impl ExtFields for SiftScopeGroupExtC {
     #[inline]
     fn ext_fields_mut(&mut self) -> (&mut i64, &mut i64, &mut u32, &mut u32, &mut u32, &mut u32) {
@@ -53,7 +41,6 @@ impl ExtFields for SiftScopeGroupExtC {
         )
     }
 }
-
 impl ExtFields for SiftScopeLeafAggC {
     #[inline]
     fn ext_fields_mut(&mut self) -> (&mut i64, &mut i64, &mut u32, &mut u32, &mut u32, &mut u32) {
@@ -78,8 +65,6 @@ impl ExtFields for SiftScopeLeafAggC {
         )
     }
 }
-
-/// Merges extrema from `src` into `dst` for measure `m`.
 #[inline]
 pub(crate) fn ext_merge_fields<T: ExtFields>(
     shape: &SiftScopeShapeC,
@@ -95,8 +80,6 @@ pub(crate) fn ext_merge_fields<T: ExtFields>(
         smin2, smax2,
     );
 }
-
-/// Merges group extrema from `src` into `dst` for measure `m`.
 #[inline]
 pub(crate) fn ext_merge_group(
     shape: &SiftScopeShapeC,
@@ -107,8 +90,6 @@ pub(crate) fn ext_merge_group(
 ) {
     ext_merge_fields(shape, m, has_dst, dst, src);
 }
-
-/// Merges leaf extrema from `src` into `dst` for measure `m`.
 #[inline]
 pub(crate) fn ext_merge_leaf(
     shape: &SiftScopeShapeC,
@@ -119,12 +100,10 @@ pub(crate) fn ext_merge_leaf(
 ) {
     ext_merge_fields(shape, m, has_dst, dst, src);
 }
-
 #[inline]
 pub(crate) fn i128_from_a8(v: SiftCI128A8) -> i128 {
     ((v.hi as i128) << 64) | (v.lo as u128 as i128)
 }
-
 #[inline]
 pub(crate) fn i128_to_a8(v: i128) -> SiftCI128A8 {
     let u = v as u128;
@@ -133,59 +112,48 @@ pub(crate) fn i128_to_a8(v: i128) -> SiftCI128A8 {
         hi: (u >> 64) as u64,
     }
 }
-
 #[inline]
 pub(crate) fn mm_test(m: SiftMeasMaskC, bit: u32) -> bool {
     m.to_wire().test(bit)
 }
-
 #[inline]
 pub(crate) fn mm_set(m: &mut SiftMeasMaskC, bit: u32) {
     let mut w = m.to_wire();
     w.set(bit);
     *m = SiftMeasMaskC::from_wire(w);
 }
-
 #[inline]
 pub(crate) fn mm_any(m: SiftMeasMaskC) -> bool {
     m.to_wire().any()
 }
-
 #[inline]
 pub(crate) fn mm_eq(a: SiftMeasMaskC, b: SiftMeasMaskC) -> bool {
     a.w == b.w
 }
-
 #[inline]
 pub(crate) fn mm_low_bits(n: u32) -> SiftMeasMaskC {
     SiftMeasMaskC::from_wire(SiftMeasMask::low_bits(n))
 }
-
 #[inline]
 pub(crate) fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC::from_wire(a.to_wire().or(b.to_wire()))
 }
-
 #[inline]
 pub(crate) fn mm_and(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC::from_wire(a.to_wire().and(b.to_wire()))
 }
-
 #[inline]
 pub(crate) fn mm_andnot(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC::from_wire(a.to_wire().andnot(b.to_wire()))
 }
-
 #[inline]
 pub(crate) fn mm_popcount(m: SiftMeasMaskC) -> u32 {
     m.to_wire().popcount()
 }
-
 #[inline]
 pub(crate) fn mm_popcount_below(m: SiftMeasMaskC, bit: u32) -> u32 {
     m.to_wire().popcount_below(bit)
 }
-
 #[inline]
 pub(crate) fn f8_cmp(a: f64, b: f64) -> i32 {
     let an = a.is_nan();
@@ -196,12 +164,10 @@ pub(crate) fn f8_cmp(a: f64, b: f64) -> i32 {
         i32::from(a > b) - i32::from(a < b)
     }
 }
-
 #[inline]
 pub(crate) fn f8_signaling(x: f64) -> bool {
     x.is_nan() && (x.to_bits() & 0x0008_0000_0000_0000) == 0
 }
-
 #[inline]
 fn f8_nan_kept(prev: f64, x: f64, sum: f64) -> bool {
     !f8_signaling(prev)
@@ -211,21 +177,18 @@ fn f8_nan_kept(prev: f64, x: f64, sum: f64) -> bool {
         && (!prev.is_nan() || sum.to_bits() == prev.to_bits())
         && (!x.is_nan() || sum.to_bits() == x.to_bits())
 }
-
 #[inline]
 pub(crate) fn f8_add_kept(sum: &mut f64, x: f64) -> bool {
     let prev = *sum;
     *sum = prev + x;
     !sum.is_nan() || f8_nan_kept(prev, x, *sum)
 }
-
 #[inline]
 pub(crate) fn leaf_add_f(l: &mut SiftScopeLeafAggC, x: f64) {
     if !f8_add_kept(&mut l.sum_f, x) {
         l.zflags |= SIFT_SLA_SKIP;
     }
 }
-
 #[inline]
 pub(crate) fn shape_nbins(s: &SiftScopeShapeC) -> u32 {
     if s.dim_bins && mm_any(s.bin_meas) {
@@ -234,12 +197,10 @@ pub(crate) fn shape_nbins(s: &SiftScopeShapeC) -> u32 {
         0
     }
 }
-
 #[inline]
 pub(crate) fn shape_bin_ord(s: &SiftScopeShapeC, m: u32) -> u32 {
     mm_popcount_below(s.bin_meas, m)
 }
-
 #[inline]
 pub(crate) fn rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
     let nmeas = usize::from(s.nmeas);
@@ -252,34 +213,26 @@ pub(crate) fn rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
         + nmeas * (size_of::<SiftScopeGroupMC>() + ext_sz)
         + (shape_nbins(s) as usize) * size_of::<SiftScopeGroupBinsC>()
 }
-
 #[inline]
 pub(crate) unsafe fn dim_rec(s: &SiftScopeShapeC, d: &SiftScopeDimC, i: u32) -> *mut c_char {
-    // SAFETY: caller ensures `i < d.cap` and `d.groups` is valid.
     unsafe { d.groups.add((i as usize) * rec_size(s, u32::from(d.nk))) }
 }
-
 #[inline]
 pub(crate) fn rec_key(rec: *const c_char) -> *const i64 {
     rec.cast::<i64>()
 }
-
 #[inline]
 pub(crate) unsafe fn rec_cnt_mut(rec: *mut c_char, nk: u32) -> *mut u64 {
-    // SAFETY: `rec` holds `nk` i64 keys followed by a u64 row count.
     unsafe { rec.cast::<i64>().add(nk as usize).cast::<u64>() }
 }
-
 #[inline]
 pub(crate) unsafe fn rec_m_mut(rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupMC {
-    // SAFETY: `SiftScopeGroupM` array immediately follows `(nk + 1)` 8-byte words.
     unsafe {
         rec.cast::<i64>()
             .add(nk as usize + 1)
             .cast::<SiftScopeGroupMC>()
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rec_ext_mut(
     s: &SiftScopeShapeC,
@@ -288,10 +241,8 @@ pub(crate) unsafe fn rec_ext_mut(
 ) -> *mut SiftScopeGroupExtC {
     let off =
         (nk as usize + 1) * size_of::<i64>() + usize::from(s.nmeas) * size_of::<SiftScopeGroupMC>();
-    // SAFETY: `SiftScopeGroupExt` array follows the `SiftScopeGroupM` array when `s.minmax`.
     unsafe { rec.add(off).cast::<SiftScopeGroupExtC>() }
 }
-
 #[inline]
 pub(crate) unsafe fn rec_bins_mut(
     s: &SiftScopeShapeC,
@@ -305,10 +256,8 @@ pub(crate) unsafe fn rec_bins_mut(
     };
     let off = (nk as usize + 1) * size_of::<i64>()
         + usize::from(s.nmeas) * (size_of::<SiftScopeGroupMC>() + ext_sz);
-    // SAFETY: `SiftScopeGroupBins` array follows ext/m arrays when `s.dim_bins`.
     unsafe { rec.add(off).cast::<SiftScopeGroupBinsC>() }
 }
-
 #[inline]
 pub(crate) fn leaf_flags(s: &SiftScopeShapeC, m: u32) -> u16 {
     let mut f = 0u16;
@@ -320,7 +269,6 @@ pub(crate) fn leaf_flags(s: &SiftScopeShapeC, m: u32) -> u16 {
     }
     f
 }
-
 #[inline]
 pub(crate) fn need_group_mask(n: SiftScopeNeedMaskC, ndims: u32, nrollups: u32) -> u16 {
     let dmask = if ndims > 0 {
@@ -335,7 +283,6 @@ pub(crate) fn need_group_mask(n: SiftScopeNeedMaskC, ndims: u32, nrollups: u32) 
     };
     dmask | rmask
 }
-
 #[inline]
 pub(crate) fn meas_cmp_shape(s: &SiftScopeShapeC, m: u32, x: i64, y: i64) -> i32 {
     if !mm_test(s.float_meas, m) {
@@ -344,14 +291,11 @@ pub(crate) fn meas_cmp_shape(s: &SiftScopeShapeC, m: u32, x: i64, y: i64) -> i32
         f8_cmp(f64::from_bits(x as u64), f64::from_bits(y as u64))
     }
 }
-
 #[inline]
 pub(crate) fn bin_idx(s: &SiftScopeShapeC, bin_cut: *const [f64; 2], m: u32, v: i64) -> usize {
-    // SAFETY: caller ensures `bin_cut` is non-null with at least `m + 1` entries.
     let cut = unsafe { *bin_cut.add(m as usize) };
     sift_f2_cube::shape::bin_idx_cut(mm_test(s.float_meas, m), cut, v)
 }
-
 #[inline]
 pub(crate) fn shape_bin_add(
     sh: &SiftScopeShapeC,
@@ -371,7 +315,6 @@ pub(crate) fn shape_bin_add(
     let idx = bin_idx(sh, bin_cut, m, v);
     l.bin_n[idx] = l.bin_n[idx].wrapping_add(1);
 }
-
 #[inline]
 pub(crate) fn leaf_bin_merge(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
     if (l.zflags & SIFT_SLA_BINS) == 0 || (o.zflags & SIFT_SLA_BINS) == 0 {
@@ -382,11 +325,8 @@ pub(crate) fn leaf_bin_merge(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
         l.bin_n[b] = l.bin_n[b].wrapping_add(o.bin_n[b]);
     }
 }
-
 pub(crate) use crate::f2::cube::dirty_sub::leaf_bin_sub;
-
 use sift_f2_cube::shape::{ext_pack_cnt, ext_pack_delta, ext_pack_make};
-
 #[inline]
 const fn cmp3_i64(a: i64, b: i64) -> i32 {
     if a > b {
@@ -397,7 +337,6 @@ const fn cmp3_i64(a: i64, b: i64) -> i32 {
         0
     }
 }
-
 #[inline]
 fn ext_sub_bound(matched: bool, dcnt: &mut u64, scnt: u64) -> bool {
     if !matched {

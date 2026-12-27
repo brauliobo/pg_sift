@@ -1,32 +1,23 @@
-//! Rust-owned planner hook, costing, and AST loop orchestration for `f2_root_plan_ffi`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+use crate::f2::consts::SIFT_POINT_SAMPLE;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::plan::cost::{CAmCostPgInput, CScatteredInArg};
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::format::SIFT_BOUND_COMPS;
 use sift_abi::pg::{
     DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
-
-use crate::f2::consts::SIFT_POINT_SAMPLE;
-
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[inline]
 const fn ord_is_time(t: u32) -> bool {
     t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID
 }
-
 #[inline]
 const fn ord_key_type(t: u32) -> bool {
     t == INT2OID || t == INT4OID || t == INT8OID || ord_is_time(t)
 }
-
 #[inline]
 fn card_ndv(ndv: f64, rows: f64, sample: f64) -> f64 {
     if ndv <= 0.0 || rows <= 0.0 {
@@ -35,7 +26,6 @@ fn card_ndv(ndv: f64, rows: f64, sample: f64) -> f64 {
     let ratio = (sample / rows).min(1.0);
     ndv * (1.0 - (-ratio * (rows / ndv.max(1.0))).exp())
 }
-
 unsafe fn enough_groups(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
@@ -60,7 +50,6 @@ unsafe fn enough_groups(
     let sample = SIFT_POINT_SAMPLE as f64;
     Ok(card_ndv(estimate, rows, sample) >= sample / 4.0)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -89,7 +78,6 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -177,7 +165,6 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(
         });
     }
 }
-
 pub(super) unsafe fn cost_gather_rust(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
@@ -188,43 +175,26 @@ pub(super) unsafe fn cost_gather_rust(
 ) -> SiftStatus {
     unsafe {
         *rel_out = ptr::null_mut();
-
         let mut c0 = leaf::RootCostInputs::default();
-
         sift_pg_base::try_status!(leaf::f2r_cost_inputs(root, path, &mut c0, err));
         let irel = c0.irel;
         *rel_out = irel.cast();
         crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(c0.glob);
         let meta = crate::f2::storage::root::cache::sift_f2_manifest_meta_plan(irel.cast());
-        let index_ncols = c0.ncols;
-        let nkey = c0.nkeys;
-        let lead_col = c0.lead_col;
-        let n_clauses = c0.nclauses;
-        let n_rest = c0.nrest;
-        let index_only = c0.index_only;
-        let has_pathkeys = c0.has_pathkeys;
-        let has_sortopfamily = c0.has_sortopfamily;
-        let has_epoch = c0.has_epoch;
-        let manifest_version = meta.manifest_version;
-        let total_rows = meta.total_rows;
-        let total_dead = meta.total_dead;
-        let total_bytes = meta.total_bytes;
-        let shared_buffers = c0.buffers as f64;
-        let point_max_vals = c0.max_vals;
-        let point_max_comp = c0.max_comp as usize;
-        let random_page_cost = c0.random_page_cost;
-        let cpu_operator_cost = c0.cpu_operator_cost;
-        let cpu_index_tuple_cost = c0.cpu_index_tuple_cost;
-        let seq_page_cost = c0.seq_page_cost;
-        let index_pages = c0.index_pages;
-        let f_time = c0.f_time;
-        let sel = c0.sel;
-        let f_mark = c0.f_mark;
+        let (index_ncols, nkey, lead_col) = (c0.ncols, c0.nkeys, c0.lead_col);
+        let (n_clauses, n_rest, index_only) = (c0.nclauses, c0.nrest, c0.index_only);
+        let (has_pathkeys, has_sortopfamily) = (c0.has_pathkeys, c0.has_sortopfamily);
+        let (has_epoch, manifest_version) = (c0.has_epoch, meta.manifest_version);
+        let (total_rows, total_dead) = (meta.total_rows, meta.total_dead);
+        let (total_bytes, shared_buffers) = (meta.total_bytes, c0.buffers as f64);
+        let (point_max_vals, point_max_comp) = (c0.max_vals, c0.max_comp as usize);
+        let (random_page_cost, cpu_operator_cost) = (c0.random_page_cost, c0.cpu_operator_cost);
+        let (cpu_index_tuple_cost, seq_page_cost) = (c0.cpu_index_tuple_cost, c0.seq_page_cost);
+        let (index_pages, f_time, sel, f_mark) = (c0.index_pages, c0.f_time, c0.sel, c0.f_mark);
         let rel_tuples = c0.rel_tuples.max(1.0);
         let loc = core::ptr::read(crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(
             irel.cast(),
         ));
-
         let lead_corr = if has_pathkeys && has_sortopfamily {
             let mut cc = 0.0;
             sift_pg_base::try_status!(leaf::f2r_correlation(root.cast(), path, &mut cc, err));
@@ -232,8 +202,6 @@ pub(super) unsafe fn cost_gather_rust(
         } else {
             0.0
         };
-
-        // Per-column filter loop
         let mut n_filt: c_int = 0;
         let mut lead_sel: f64 = 1.0;
         let mut filt_ops: f64 = 0.0;
@@ -248,8 +216,7 @@ pub(super) unsafe fn cost_gather_rust(
             n_filt += 1;
             let rinfos = kc.clauses;
             let integer = ord_key_type(kc.expr_type);
-            let fam = kc.family;
-            let col_sel = kc.selectivity;
+            let (fam, col_sel) = (kc.family, kc.selectivity);
             let mut ops: f64 = 0.0;
             let mut single = false;
             let mut in_l: Vec<*mut c_void> = Vec::new();
@@ -261,9 +228,7 @@ pub(super) unsafe fn cost_gather_rust(
                     pg_free(rinfos);
                     return st;
                 }
-                let kind = rc.kind;
-                let eq_strat = rc.equality;
-                let is_const = rc.is_const;
+                let (kind, eq_strat, is_const) = (rc.kind, rc.equality, rc.is_const);
                 let use_or = rc.use_or;
                 if kind == 1 {
                     ops = ops.max(1.0 / 64.0);
@@ -301,8 +266,6 @@ pub(super) unsafe fn cost_gather_rust(
         } else {
             0.0
         };
-
-        // Point lookups estimate
         let rows = ((total_rows as f64) - (total_dead as f64)).max(1.0);
         let mut lookups: c_int = 0;
         if rows >= 1000.0 && n_clauses > 0 {
@@ -315,10 +278,7 @@ pub(super) unsafe fn cost_gather_rust(
                 if st != SiftStatus::Ok {
                     return st;
                 }
-                let icol = cc.col;
-                let et = cc.expr_type;
-                let det = cc.deterministic;
-                let nv = cc.values;
+                let (icol, et, det, nv) = (cc.col, cc.expr_type, cc.deterministic, cc.values);
                 let expr = cc.expr;
                 let ok_ty = ord_key_type(et)
                     || et == UUIDOID
@@ -354,7 +314,6 @@ pub(super) unsafe fn cost_gather_rust(
             }
             lookups = fewest;
         }
-
         *inp = CAmCostPgInput {
             locator: loc,
             manifest_version,
@@ -385,8 +344,6 @@ pub(super) unsafe fn cost_gather_rust(
             cpu_index_tuple_cost,
             lead_corr,
         };
-
-        // Scattered IN analysis on lead_col
         if nkey > 0 && lead_col >= 0 {
             let mut kc = leaf::RootColumnClauses::default();
             sift_pg_base::try_status!(leaf::f2r_column_clauses(
@@ -396,12 +353,8 @@ pub(super) unsafe fn cost_gather_rust(
                 &mut kc,
                 err
             ));
-            let nr = kc.count as usize;
-            let rinfos = kc.clauses;
-            let fam = kc.family;
-            let mut cs_loaded = false;
-            let mut cs_has_range = false;
-            let mut cs_min = 0i64;
+            let (nr, rinfos, fam) = (kc.count as usize, kc.clauses, kc.family);
+            let (mut cs_loaded, mut cs_has_range, mut cs_min) = (false, false, 0i64);
             let mut cs_max = 0i64;
             let mut mnc: f64 = 0.0;
             let mut arrs: Vec<*mut c_void> = Vec::new();
@@ -415,11 +368,8 @@ pub(super) unsafe fn cost_gather_rust(
                     }
                     return st;
                 }
-                let kind = rc.kind;
-                let eq_strat = rc.equality;
-                let is_const = rc.is_const;
-                let use_or = rc.use_or;
-                let const_nonnull = rc.nonnull;
+                let (kind, eq_strat, is_const) = (rc.kind, rc.equality, rc.is_const);
+                let (use_or, const_nonnull) = (rc.use_or, rc.nonnull);
                 if kind == 2 && eq_strat {
                     (*sin).has_eq = true;
                 } else if kind == 3 && use_or && eq_strat {

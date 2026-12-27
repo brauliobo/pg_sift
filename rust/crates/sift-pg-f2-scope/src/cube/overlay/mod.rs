@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/overlay.c`.
-//!
-//! Live summary reads under edited pairs: member classification, patched or
-//! per-node cube reads, and time-window edge slices.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PATCH_MEMBERS,
     SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NULL_FILTERED, SiftScopeCubeAccC,
@@ -28,14 +17,16 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::dayblock::sift_rs_f2a_scube_merge_leaves;
 use crate::f2::cube::{palloc, pfree, set_err};
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
 pub(super) unsafe fn merge_and_free_cubes(
     dst: *mut SiftScopeCubeAccC,
     cubes: *mut SiftScopeCubeAccC,
     has: &[bool],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut mst = SiftStatus::Ok;
         for (i, &h) in has.iter().enumerate() {
@@ -51,25 +42,19 @@ pub(super) unsafe fn merge_and_free_cubes(
         mst
     }
 }
-
 pub(crate) mod apply;
-
 pub use apply::{sift_rs_f2a_scope_overlay_key_cube, sift_rs_f2a_scope_overlay_slice};
-
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum OldMember {
     No,
     Yes,
     Maybe,
 }
-
 use crate::f2::cube::common::{SIFT_COV_DIRECT, SIFT_PATCH_OK};
-
 #[inline]
 fn span_empty(s: &SiftScopeSpanC) -> bool {
     !s.all && !s.hi_open && s.lo >= s.hi
 }
-
 #[inline]
 pub(crate) fn span_meets(s: &SiftScopeSpanC, lo: i64, hi: i64) -> bool {
     if s.all {
@@ -80,7 +65,6 @@ pub(crate) fn span_meets(s: &SiftScopeSpanC, lo: i64, hi: i64) -> bool {
     }
     s.hi_open || lo < s.hi
 }
-
 #[inline]
 fn span_has(s: &SiftScopeSpanC, ts: i64, is_null: bool) -> bool {
     if s.all {
@@ -91,12 +75,10 @@ fn span_has(s: &SiftScopeSpanC, ts: i64, is_null: bool) -> bool {
     }
     ts >= s.lo && (s.hi_open || ts < s.hi)
 }
-
 #[inline]
 fn span_month(month: i32) -> SiftScopeSpanC {
     crate::f2::cube::delta::span_month(month)
 }
-
 #[inline]
 fn span_last_month(s: &SiftScopeSpanC) -> i32 {
     if s.hi_open {
@@ -105,7 +87,6 @@ fn span_last_month(s: &SiftScopeSpanC) -> i32 {
         scope_month_of(s.hi - 1)
     }
 }
-
 unsafe fn old_member(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -114,47 +95,42 @@ unsafe fn old_member(
     member: i64,
     err: *mut SiftErrBuf,
 ) -> Result<OldMember, SiftStatus> {
-    if !r.is_null() {
-        let mut answered = false;
-        let mut owns = false;
-        // SAFETY: queries `e->old_owns` via `SIFT_HOST_TRY`.
-        crate::check_status(unsafe {
-            sift_f2a_ent_old_owns(e, member, key, &mut answered, &mut owns, err)
-        })?;
-        if answered {
-            return Ok(if owns { OldMember::Yes } else { OldMember::No });
-        }
-        // SAFETY: `r` is non-null.
-        let rr = unsafe { &*r };
-        let mut seen = OldMember::No;
-        for i in 0..rr.l1_count {
-            let mut nd = SiftScopeL1NodeC::default();
-            // SAFETY: reads L1 node.
-            crate::check_status(unsafe {
-                sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err)
-            })?;
-            let mut has = false;
-            // SAFETY: probes node member filter.
-            crate::check_status(unsafe {
-                sift_f2a_scope_node_has_member(m, &nd, member, &mut has, err)
-            })?;
-            if !has {
-                continue;
+    unsafe {
+        if !r.is_null() {
+            let (mut answered, mut owns) = (false, false);
+            crate::check_status(sift_f2a_ent_old_owns(
+                e,
+                member,
+                key,
+                &mut answered,
+                &mut owns,
+                err,
+            ))?;
+            if answered {
+                return Ok(if owns { OldMember::Yes } else { OldMember::No });
             }
-            if nd.bloom_len > 0 && (nd.flags & SIFT_L1_HAS_BLOOM) == 0 {
-                return Ok(OldMember::Yes);
+            let rr = &*r;
+            let mut seen = OldMember::No;
+            for i in 0..rr.l1_count {
+                let mut nd = SiftScopeL1NodeC::default();
+                crate::check_status(sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err))?;
+                let mut has = false;
+                crate::check_status(sift_f2a_scope_node_has_member(
+                    m, &nd, member, &mut has, err,
+                ))?;
+                if !has {
+                    continue;
+                }
+                if nd.bloom_len > 0 && (nd.flags & SIFT_L1_HAS_BLOOM) == 0 {
+                    return Ok(OldMember::Yes);
+                }
+                seen = OldMember::Maybe;
             }
-            seen = OldMember::Maybe;
+            return Ok(seen);
         }
-        return Ok(seen);
+        Ok(OldMember::No)
     }
-    Ok(OldMember::No)
 }
-
-/// FFI entrypoint for `sift_scope_overlay_classify`.
-///
-/// # Safety
-/// Pointers must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -167,7 +143,6 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     out: *mut SiftScopeEditC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let alloc_bytes = (n.max(1) as usize) * size_of::<i64>();
         let (ch_p, own_p, add_p, rem_p) = (
@@ -207,7 +182,6 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
                 Ok(v) => v,
                 Err(st) => return st,
             };
-
             *or.changed.add(or.nchanged as usize) = mem;
             or.nchanged += 1;
             if own {
@@ -227,14 +201,10 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `ed` must be valid.
 pub(crate) unsafe fn sift_scope_edit_free(ed: *mut SiftScopeEditC) {
     if ed.is_null() {
         return;
     }
-    // SAFETY: frees arrays and zeroes `*ed`.
     unsafe {
         pfree((*ed).changed);
         pfree((*ed).own);
@@ -243,79 +213,69 @@ pub(crate) unsafe fn sift_scope_edit_free(ed: *mut SiftScopeEditC) {
         ptr::write_bytes(ed, 0, 1);
     }
 }
-
 #[inline]
 fn has_member(v: *const i64, n: u32, x: i64) -> bool {
     if n == 0 || v.is_null() {
         return false;
     }
-    // SAFETY: `v` has `n` sorted elements.
     let sl = unsafe { slice::from_raw_parts(v, n as usize) };
     sl.binary_search(&x).is_ok()
 }
-
 pub(crate) unsafe fn for_each_node_part_gen(
     m: *const crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     err: *mut SiftErrBuf,
     mut on_gen: impl FnMut(u32, u64) -> Result<bool, SiftStatus>,
 ) -> Result<bool, SiftStatus> {
-    let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-    let mut n = 0u32;
-    // SAFETY: reads node refs.
-    crate::check_status(unsafe {
-        sift_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut n, err)
-    })?;
-    for gr in &refs[..n as usize] {
-        let mut gen_val = 0u64;
-        let mut id = 0u32;
-        let mut found = false;
-        // SAFETY: maps granule index to part.
-        crate::check_status(unsafe {
-            sift_f2a_scope_gidx_part(
+    unsafe {
+        let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
+        let mut n = 0u32;
+        crate::check_status(sift_f2a_scope_node_refs(
+            m,
+            nd,
+            refs.as_mut_ptr(),
+            &mut n,
+            err,
+        ))?;
+        for gr in &refs[..n as usize] {
+            let (mut gen_val, mut id, mut found) = (0u64, 0u32, false);
+            crate::check_status(sift_f2a_scope_gidx_part(
                 m,
                 gr.global_granule_idx,
                 &mut gen_val,
                 &mut id,
                 &mut found,
                 err,
-            )
-        })?;
-        if found && !on_gen(gr.global_granule_idx, gen_val)? {
-            return Ok(false);
+            ))?;
+            if found && !on_gen(gr.global_granule_idx, gen_val)? {
+                return Ok(false);
+            }
         }
+        Ok(true)
     }
-    Ok(true)
 }
-
 unsafe fn node_has_dead(
     m: *const crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     e: *const HostScopeEntity,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: inspects every partition generation referenced by `nd`.
     let all_clean = unsafe {
         for_each_node_part_gen(m, nd, err, |gidx, gen_val| {
             let mut dirty = false;
-            // SAFETY: checks if part is dirty.
             crate::check_status(sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, err))?;
             if !dirty {
                 return Ok(true);
             }
-            let mut nrows = 0u32;
-            let mut dead = 0u32;
-            // SAFETY: queries dead count.
+            let (mut nrows, mut dead) = (0u32, 0u32);
             crate::check_status(sift_f2a_ent_dead_count(e, gidx, &mut nrows, &mut dead, err))?;
             Ok(dead == 0)
         })?
     };
     Ok(!all_clean)
 }
-
 #[inline]
 unsafe fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: *const u8, month: i32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !dead.is_null() {
             if *dead.add(i) != 0 {
@@ -346,7 +306,6 @@ unsafe fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: *const u8, month: i3
         scope_month_of(*rows.time.add(i)) == month
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_node(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -360,49 +319,53 @@ unsafe fn scan_node(
     sum: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-    let mut n = 0u32;
-    // SAFETY: reads node refs.
-    crate::try_status!(unsafe { sift_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut n, err) });
-    let want_filter =
-        (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !q.unfiltered_excl;
-    for gr in &refs[..n as usize] {
-        let mut rows = core::mem::MaybeUninit::<SiftScopeRowsFullC>::zeroed();
-        // SAFETY: initializes `rows` header fields.
-        let rows = unsafe {
-            let p = rows.as_mut_ptr();
-            (*p).want_filter = want_filter;
-            (*p).has_need = q.has_need;
-            (*p).need = q.need;
-            rows.assume_init_mut()
-        };
-        let mut dead = ptr::null();
-        let mut map = ptr::null();
-        // SAFETY: reads granule rows via `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe {
-            sift_f2a_ent_granule_rows(e, gr.global_granule_idx, rows, &mut dead, &mut map, err)
-        });
-        let rows = rows.as_rows();
-        for i in 0..rows.n {
-            // SAFETY: `i < rows.n`.
-            if !unsafe { row_wanted(rows, i as usize, dead, q.month) } {
-                continue;
+    unsafe {
+        let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
+        let mut n = 0u32;
+        crate::try_status!(sift_f2a_scope_node_refs(
+            m,
+            nd,
+            refs.as_mut_ptr(),
+            &mut n,
+            err
+        ));
+        let want_filter = (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0
+            && !q.unfiltered_excl;
+        for gr in &refs[..n as usize] {
+            let mut rows = core::mem::MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+            let rows = {
+                let p = rows.as_mut_ptr();
+                (*p).want_filter = want_filter;
+                (*p).has_need = q.has_need;
+                (*p).need = q.need;
+                rows.assume_init_mut()
+            };
+            let (mut dead, mut map) = (ptr::null(), ptr::null());
+            crate::try_status!(sift_f2a_ent_granule_rows(
+                e,
+                gr.global_granule_idx,
+                rows,
+                &mut dead,
+                &mut map,
+                err
+            ));
+            let rows = rows.as_rows();
+            for i in 0..rows.n {
+                if !(row_wanted(rows, i as usize, dead, q.month)) {
+                    continue;
+                }
+                let mem = *rows.member.add(i as usize);
+                let mut owns = false;
+                crate::try_status!(sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns, err));
+                if !owns || has_member(ed.own, ed.nown, mem) {
+                    continue;
+                }
+                crate::try_status!(scube_add_row_inner(sum, rows, i, map, slot_cut, err));
             }
-            // SAFETY: `i < rows.n`.
-            let mem = unsafe { *rows.member.add(i as usize) };
-            let mut owns = false;
-            // SAFETY: checks ownership.
-            crate::try_status!(unsafe { sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns, err) });
-            if !owns || has_member(ed.own, ed.nown, mem) {
-                continue;
-            }
-            // SAFETY: folds row into `sum`.
-            crate::try_status!(unsafe { scube_add_row_inner(sum, rows, i, map, slot_cut, err) });
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn nodes_cube(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -416,7 +379,6 @@ unsafe fn nodes_cube(
     out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l1_meas = (meta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
         let l1_ok = sift_f2a_scope_l1_can_serve(m, q);

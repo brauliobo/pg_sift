@@ -1,10 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::{read_fields, scalar_array};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, pg};
 pub fn bind_marker(
     spec: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -126,7 +123,6 @@ pub fn bind_marker(
     }
     invoke::call!(table_close, void_ptr_u32, p2u(hp), 0)?;
     invoke::call!(index_close, void_ptr_u32, p2u(ix), 0)?;
-
     Ok(())
 }
 pub fn set_key_spans(
@@ -135,15 +131,16 @@ pub fn set_key_spans(
     upper: *mut c_void,
     count: i64,
 ) -> Result<(), SiftError> {
-    let ar = arm;
-    fd_set(ar, FD_SIFTAGGFUSEARM_KEY_SET_N, count as u64);
-    let sp = fd_addr(ar, FD_SIFTAGGFUSEARM_KEY_SET_SPAN).cast::<[i64; 2]>();
-    for i in 0..count as usize {
-        let (lo, hi) = unsafe { (*lower.cast::<i64>().add(i), *upper.cast::<i64>().add(i)) };
-        unsafe { *sp.add(i) = [lo, hi] };
+    unsafe {
+        let ar = arm;
+        fd_set(ar, FD_SIFTAGGFUSEARM_KEY_SET_N, count as u64);
+        let sp = fd_addr(ar, FD_SIFTAGGFUSEARM_KEY_SET_SPAN).cast::<[i64; 2]>();
+        for i in 0..count as usize {
+            let (lo, hi) = (*lower.cast::<i64>().add(i), *upper.cast::<i64>().add(i));
+            *sp.add(i) = [lo, hi];
+        }
+        Ok(())
     }
-
-    Ok(())
 }
 pub fn star_keys(
     state: *mut c_void,
@@ -308,7 +305,6 @@ pub fn star_keys(
                 nks as i64,
                 ti.len,
             )?;
-            // SK_SEARCHARRAY == 0x0020
             invoke::call!(
                 ScanKeyEntryInitialize,
                 void_ptr_int_i16_u16_u32_u32_u32_u64,
@@ -333,8 +329,10 @@ pub fn star_keys(
 }
 pub fn scope_readable(plan: *mut c_void, relation: *mut c_void) -> Result<u64, SiftError> {
     let sc = u2p(fd_get(plan, FD_SCOPEPLAN_SCOPE));
-    let result = invoke::bool_ptr(u2p(fd_get(sc, FD_SIFTSCOPEOPS_READABLE)), p2u(relation))?;
-    Ok(result)
+    Ok(invoke::bool_ptr(
+        u2p(fd_get(sc, FD_SIFTSCOPEOPS_READABLE)),
+        p2u(relation),
+    )?)
 }
 pub fn scope_readiness(
     plan: *mut c_void,
@@ -353,8 +351,7 @@ pub fn scope_readiness(
 }
 pub fn scope_count(plan: *mut c_void, relation: *mut c_void) -> Result<i64, SiftError> {
     let sc = u2p(fd_get(plan, FD_SCOPEPLAN_SCOPE));
-    let result = invoke::int_ptr(u2p(fd_get(sc, FD_SIFTSCOPEOPS_NSCOPES)), p2u(relation))? as i64;
-    Ok(result)
+    Ok(invoke::int_ptr(u2p(fd_get(sc, FD_SIFTSCOPEOPS_NSCOPES)), p2u(relation))? as i64)
 }
 pub fn scope_flags(plan: *mut c_void) -> Result<u64, SiftError> {
     let sc = u2p(fd_get(plan, FD_SCOPEPLAN_SCOPE));

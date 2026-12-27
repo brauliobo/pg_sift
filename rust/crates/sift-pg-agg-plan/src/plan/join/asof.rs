@@ -1,25 +1,12 @@
-//! Thin C-ABI FFI bridge for `src/agg/expr/pg.h`, backed by
-//! `#![forbid(unsafe_code)]` `sift_planner::join_exec`.
-
-use core::ffi::{c_int, c_void};
-
-pub use sift_planner::join::exec::AsofCursor;
-pub use sift_planner::join::exec::CSiftAsofHit;
-pub use sift_planner::join::exec::CSiftAsofSpec;
-pub use sift_planner::join::exec::CSiftAsofStats;
-pub use sift_planner::join::exec::SIFT_ASOF_ACT_DONE;
-pub use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_DIM_ORDER;
-pub use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_FACT_ORDER;
-pub use sift_planner::join::exec::SIFT_ASOF_ACT_NEED_BATCH;
-pub use sift_planner::join::exec::SIFT_ASOF_ACT_NEED_RETAIN;
-pub use sift_planner::join::exec::SIFT_ASOF_BACKWARD;
-use sift_planner::join::exec::asof_match_arrays;
-use sift_planner::join::exec::asof_probe_begin;
-use sift_planner::join::exec::asof_probe_step;
-
 use crate::plan::bridge::support::opt_slice;
 use crate::plan::common::{c_slice, c_slice_mut};
-
+use core::ffi::{c_int, c_void};
+pub use sift_planner::join::exec::{
+    AsofCursor, CSiftAsofHit, CSiftAsofSpec, CSiftAsofStats, SIFT_ASOF_ACT_DONE,
+    SIFT_ASOF_ACT_ERR_DIM_ORDER, SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_BATCH,
+    SIFT_ASOF_ACT_NEED_RETAIN, SIFT_ASOF_BACKWARD,
+};
+use sift_planner::join::exec::{asof_match_arrays, asof_probe_begin, asof_probe_step};
 /// C-ABI mirror of `SiftAsofBatch` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -31,7 +18,6 @@ pub struct CSiftAsofBatch {
     pub ts_valid: *const u64,
     pub tag: *const u64,
 }
-
 /// C-ABI mirror of `SiftAsofArrays` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -41,8 +27,6 @@ pub struct CSiftAsofArrays {
     pub ts: *const i64,
     pub tag: *const u64,
 }
-
-/// C-ABI state for `SiftAsofStream` (owned in a PG `MemoryContext` via `plan_agg2_shells.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAsofStream {
@@ -66,7 +50,6 @@ pub struct CSiftAsofStream {
     pub prev_fact_ts: i64,
     pub st: CSiftAsofStats,
 }
-
 impl CSiftAsofStream {
     fn cursor(&self) -> AsofCursor {
         AsofCursor {
@@ -88,7 +71,6 @@ impl CSiftAsofStream {
             st: self.st,
         }
     }
-
     fn apply_cursor(&mut self, c: AsofCursor) {
         self.pos = c.pos;
         self.eof = c.eof;
@@ -106,11 +88,6 @@ impl CSiftAsofStream {
         self.st = c.st;
     }
 }
-
-/// Begins probing one fact row against `s` (validates fact ordering, handles NULLs).
-///
-/// # Safety
-/// `s_ptr` and `hit_out` must be valid pointers.
 pub unsafe fn sift_rs_asof_probe_begin(
     s_ptr: *mut CSiftAsofStream,
     key: i64,
@@ -119,7 +96,6 @@ pub unsafe fn sift_rs_asof_probe_begin(
     ts_null: bool,
     hit_out: &mut CSiftAsofHit,
 ) -> c_int {
-    // SAFETY: `s_ptr` and `hit_out` are valid.
     let (s, out) = unsafe { (&mut *s_ptr, &mut *hit_out) };
     let mut cur = s.cursor();
     let (rc, hit) = asof_probe_begin(&mut cur, key, key_null, ts, ts_null);
@@ -127,11 +103,6 @@ pub unsafe fn sift_rs_asof_probe_begin(
     *out = hit;
     rc
 }
-
-/// Advances the ASOF merge state machine over the current batch.
-///
-/// # Safety
-/// `s_ptr`, `hit_out`, and `retain_tag_out` must be valid pointers.
 pub unsafe fn sift_rs_asof_probe_step(
     s_ptr: *mut CSiftAsofStream,
     key: i64,
@@ -139,7 +110,6 @@ pub unsafe fn sift_rs_asof_probe_step(
     hit_out: &mut CSiftAsofHit,
     retain_tag_out: &mut u64,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, out, retain_out) = (&mut *s_ptr, &mut *hit_out, &mut *retain_tag_out);
         let n = s.b.n as usize;
@@ -162,21 +132,9 @@ pub unsafe fn sift_rs_asof_probe_step(
         rc
     }
 }
-
-/// Returns pointer to `SiftAsofStats` inside `s` (`pub` — called by `join::asof_exec`).
-///
-/// # Safety
-/// `s_ptr` must be a valid `CSiftAsofStream` pointer.
 pub unsafe fn sift_asof_stats(s_ptr: *const CSiftAsofStream) -> *const CSiftAsofStats {
-    // SAFETY: `s_ptr` is valid.
     unsafe { &raw const (*s_ptr).st }
 }
-
-/// Binary-search ASOF matching over unsorted fact arrays against sorted dim arrays
-/// (`sift_asof_match_arrays`).
-///
-/// # Safety
-/// All non-null pointers must be valid for `dim.n` / `nfact` elements.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_asof_match_arrays(
     spec: CSiftAsofSpec,
@@ -188,11 +146,9 @@ pub unsafe extern "C" fn sift_asof_match_arrays(
     ts_valid: *const u64,
     hits: *mut CSiftAsofHit,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dim = &*dim_ptr;
-        let dn = dim.n as usize;
-        let nf = nfact as usize;
+        let (dn, nf) = (dim.n as usize, nfact as usize);
         let fwords = nfact.div_ceil(64) as usize;
         let (dim_keys, dim_ts, dim_tags, fk, ft, kv, tv, hits_s) = (
             c_slice(dim.key, dn),

@@ -1,13 +1,6 @@
-//! Document-ingestion C-ABI entrypoints for `CSiftSegmentWriter`.
-
-use crate::status::status_ok;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::attrs::{attr_spool, report_write, slot_bytes, take_attr, write_segfmt};
+use super::sb::{finish_docs_rs, flush_sb, reserve_slots};
+use super::{CSiftSegmentWriter, OFFMASK_BYTES};
 use crate::host::{pg_alloc, pg_mcxt_switch, pg_spool_budget, set_err};
 use crate::seg_abi::{
     CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, SIFT_ATTR_MAXCOLS, SIFT_AV_NULL,
@@ -15,15 +8,13 @@ use crate::seg_abi::{
     SIFT_SEGFMT_ATTR, SIFT_SEGFMT_FIELDDL, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_LIVEROWS,
     seg_spool_pool, seg_sw_begin, seg_test_segfmt, seg_wt_bm25_f21, sift_block_sb, sift_key_block,
 };
-
-use super::attrs::{attr_spool, report_write, slot_bytes, take_attr, write_segfmt};
-use super::sb::{finish_docs_rs, flush_sb, reserve_slots};
-use super::{CSiftSegmentWriter, OFFMASK_BYTES};
-
+use crate::status::status_ok;
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
 /* ---- Fallible C-ABI entrypoints (wrapped by 3-line C trampolines in seg.c) ---- */
-
-/// # Safety
-/// Caller provides valid `wt`, `rf`, `mcxt`, `out_w`.
 pub unsafe extern "C" fn sift_rs_r3_segw_begin(
     wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
@@ -34,7 +25,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin(
     out_w: *mut *mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: host callbacks wrap fallible PG/SQLite calls in `PG_TRY`.
     unsafe {
         let old = pg_mcxt_switch(mcxt);
         let res = (|| -> Result<*mut CSiftSegmentWriter, SiftStatus> {
@@ -84,15 +74,11 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin(
         }
     }
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_segw_fields(
     w: *mut CSiftSegmentWriter,
     nfields: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `w`.
     unsafe {
         let w = &mut *w;
         let old = pg_mcxt_switch(w.mcxt);
@@ -131,15 +117,11 @@ pub unsafe extern "C" fn sift_rs_r3_segw_fields(
         res.err().unwrap_or(SiftStatus::Ok)
     }
 }
-
-/// # Safety
-/// `w` and `src` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_segw_attrs(
     w: *mut CSiftSegmentWriter,
     src: *const CSiftAttrSrc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `w` and `src`.
     unsafe {
         let w = &mut *w;
         let s = &*src;
@@ -163,9 +145,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_attrs(
         res.err().unwrap_or(SiftStatus::Ok)
     }
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_segw_captured_attrs(
     w: *mut CSiftSegmentWriter,
     layout: u16,
@@ -183,12 +162,8 @@ pub unsafe extern "C" fn sift_rs_r3_segw_captured_attrs(
     for c in 0..(ncols.max(0) as usize).min(SIFT_ATTR_MAXCOLS) {
         src.intlike[c] = ((mask >> c) & 1) != 0;
     }
-    // SAFETY: forwarded to `sift_rs_r3_segw_attrs`.
     unsafe { sift_rs_r3_segw_attrs(w, &raw const src, err) }
 }
-
-/// # Safety
-/// Caller provides valid `w` and arrays for `n` documents.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_r3_segw_add_docs_attrs(
     w: *mut CSiftSegmentWriter,
@@ -200,7 +175,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_add_docs_attrs(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid slices of length `n`.
     unsafe {
         let w = &mut *w;
         if !w.pw.is_null() {
@@ -293,13 +267,9 @@ pub unsafe extern "C" fn sift_rs_r3_segw_add_docs_attrs(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_segw_finish_docs(
     w: *mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `w`.
     unsafe { finish_docs_rs(&mut *w, err).err().unwrap_or(SiftStatus::Ok) }
 }

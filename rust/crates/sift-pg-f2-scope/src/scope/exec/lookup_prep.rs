@@ -1,32 +1,21 @@
-//! Live C-ABI FFI cutover for `src/col/f2/agg/scope/{lookup_prep,lookup}.c`.
-//!
-//! Owns `SiftScopeLookupState` (hash tables for each deferred unique lookup join)
-//! and `LookupAccum` (open-addressing group-by bucket table) completely in Rust,
-//! calling `SIFT_HOST_TRY`-guarded PG hooks only for PG datum hash/eq/copy/eval/emit.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::merge_lookup::{
-    SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MEMBER, fmix64, lookup_table_array_bytes, mix_hash_component,
-};
-
+pub(crate) use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
 use crate::f2::scope::common::{
     Datum, Oid, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts, read_spec_info,
 };
 use crate::shared::SiftMeasMaskC;
-
-pub(crate) use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::merge_lookup::{
+    SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MEMBER, fmix64, lookup_table_array_bytes, mix_hash_component,
+};
 const SIFT_SCOPE_LOOKUP_MAX_ROWS: usize = 16384;
 pub(crate) use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
-
 #[inline]
 const fn lkey_is_int(kind: u8) -> bool {
     kind == SCOPE_LKEY_DIM_INT || kind == SCOPE_LKEY_MEMBER
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct LookupJoinSpec {
     pub nkeys: i32,
@@ -36,7 +25,6 @@ pub struct LookupJoinSpec {
     pub key_dim: [i32; SCOPE_LOOKUP_MAX_KEYS],
     pub key_coll: [Oid; SCOPE_LOOKUP_MAX_KEYS],
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct LookupGroupSpec {
     pub lookup: i32,
@@ -46,7 +34,6 @@ pub struct LookupGroupSpec {
     pub typid: Oid,
     pub coll: Oid,
 }
-
 #[derive(Debug)]
 pub(crate) struct LookupTable {
     pub(crate) nkeys: usize,
@@ -61,8 +48,6 @@ pub(crate) struct LookupTable {
     pub(crate) vals: Vec<Datum>,
     pub(crate) nulls: Vec<bool>,
 }
-
-/// Rust-owned state behind opaque `SiftScopeLookupState *`.
 #[derive(Debug)]
 pub struct LookupState {
     pub(crate) pg_ctx: *mut c_void,
@@ -74,7 +59,6 @@ pub struct LookupState {
     pub(crate) map_null_vals: Vec<Vec<Datum>>,
     pub(crate) map_null_nulls: Vec<Vec<bool>>,
 }
-
 pub(crate) struct LookupBucket {
     pub(crate) map_grp: i32,
     pub(crate) bucket: i32,
@@ -87,7 +71,6 @@ pub(crate) struct LookupBucket {
     pub(crate) map_gen: u32,
     pub(crate) aggs: Vec<ScopeAggAccC>,
 }
-
 pub(crate) struct LookupAccum {
     pub(crate) key: Datum,
     pub(crate) grain: u32,
@@ -110,9 +93,7 @@ pub(crate) struct LookupAccum {
     pub(crate) aggs_desc: Vec<ScopeAggDesc>,
     pub(crate) lookup_specs: Vec<LookupJoinSpec>,
 }
-
 pub(crate) use crate::f2::scope::exec::run::execution::*;
-
 pub(crate) fn table_tuple_hash(
     pg_ctx: *const c_void,
     tbl: &LookupTable,
@@ -126,7 +107,6 @@ pub(crate) fn table_tuple_hash(
             fmix64(ik[j] as u64) as u32
         } else {
             let mut hv = 0u32;
-            // SAFETY: hashes text datum under `SIFT_HOST_TRY`.
             crate::check_status(unsafe {
                 pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j], &mut hv, err)
             })?;
@@ -140,7 +120,6 @@ pub(crate) fn table_tuple_hash(
     }
     Ok(hash)
 }
-
 pub(crate) fn table_tuple_eq(
     pg_ctx: *const c_void,
     tbl: &LookupTable,
@@ -157,7 +136,6 @@ pub(crate) fn table_tuple_eq(
             }
         } else {
             let mut eq = false;
-            // SAFETY: compares text datums under `SIFT_HOST_TRY`.
             crate::check_status(unsafe {
                 pg_lookup_text_eq(
                     pg_ctx.cast(),
@@ -175,7 +153,6 @@ pub(crate) fn table_tuple_eq(
     }
     Ok(true)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn table_insert(
     pg_ctx: *const c_void,
@@ -188,8 +165,7 @@ fn table_insert(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let nk = tbl.nkeys;
-    let no = tbl.nout;
+    let (nk, no) = (tbl.nkeys, tbl.nout);
     if tbl.nrows * 2 >= tbl.cap {
         let old_cap = tbl.cap;
         let new_cap = old_cap * 2;
@@ -253,32 +229,22 @@ fn table_insert(
     tbl.nrows += 1;
     Ok(true)
 }
-
-/// Direct live export of `sift_f2_scope_lookup_free`.
-///
-/// # Safety
-/// `ls_ptr` may be null or point to a `LookupState *` allocated by `sift_rs_scope_lookup_prepare`.
 pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
-    if ls_ptr.is_null() {
-        return;
-    }
-    // SAFETY: `ls_ptr` is a valid pointer to `*mut c_void`.
-    let raw = unsafe { *ls_ptr };
-    if raw.is_null() {
-        return;
-    }
-    // SAFETY: clears caller slot and drops owned `LookupState`.
     unsafe {
-        *ls_ptr = ptr::null_mut();
-        let state = Box::from_raw(raw.cast::<LookupState>());
-        pg_lookup_ctx_free(state.pg_ctx.cast());
+        if ls_ptr.is_null() {
+            return;
+        }
+        let raw = *ls_ptr;
+        if raw.is_null() {
+            return;
+        }
+        {
+            *ls_ptr = ptr::null_mut();
+            let state = Box::from_raw(raw.cast::<LookupState>());
+            pg_lookup_ctx_free(state.pg_ctx.cast());
+        }
     }
 }
-
-/// Live C-ABI cutover of `sift_f2_scope_lookup_prepare`.
-///
-/// # Safety
-/// `css`, `sp`, `out`, `ok_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_scope_lookup_prepare(
     css: *mut sift_abi::PgCustomScanState,
     sp: *const c_void,
@@ -286,13 +252,11 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2_scope_lookup_free(out);
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, ptr::null(), &mut info);
-        let mut budget = 0usize;
-        let mut pg_ctx = ptr::null_mut();
+        let (mut budget, mut pg_ctx) = (0usize, ptr::null_mut());
         crate::try_status!(pg_lookup_ctx_new(
             css,
             sp.cast(),
@@ -300,7 +264,6 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             &mut pg_ctx,
             err
         ));
-
         let nlookups = info.nlookups.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;
         let nmap = info.nmap_active.max(0) as usize;
@@ -316,7 +279,6 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                 return st;
             }
         }
-
         let mut tables = Vec::with_capacity(nlookups);
         let mut failed = false;
         for k in 0..nlookups {
@@ -432,10 +394,8 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         if failed {
             pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
-
             return SiftStatus::Ok;
         }
-
         let mut group_specs = Vec::with_capacity(nlg);
         for s in 0..nlg {
             let mut gs = LookupGroupSpec::default();
@@ -461,10 +421,8 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         if !grp_ok {
             pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
-
             return SiftStatus::Ok;
         }
-
         let mut map_null_vals = vec![Vec::new(); nlg];
         let mut map_null_nulls = vec![Vec::new(); nlg];
         for (s, gs) in group_specs.iter().enumerate() {
@@ -494,7 +452,6 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             map_null_vals[s] = mv;
             map_null_nulls[s] = mn;
         }
-
         let state = Box::new(LookupState {
             pg_ctx,
             tables,

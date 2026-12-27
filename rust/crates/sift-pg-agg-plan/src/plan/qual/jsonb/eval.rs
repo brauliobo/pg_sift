@@ -1,7 +1,4 @@
-//! Split implementation submodule for `qual_jsonb`.
-
 use super::*;
-
 #[inline]
 fn pg_nonempty_slice(items: &[u64]) -> Result<u64, SiftError> {
     if items.is_empty() {
@@ -10,7 +7,6 @@ fn pg_nonempty_slice(items: &[u64]) -> Result<u64, SiftError> {
         pg_node_list(items, false)
     }
 }
-
 pub fn keys_to_pg_list(keys: &[Vec<u8>]) -> Result<u64, SiftError> {
     let mut nodes = Vec::with_capacity(keys.len());
     for k in keys {
@@ -18,7 +14,6 @@ pub fn keys_to_pg_list(keys: &[Vec<u8>]) -> Result<u64, SiftError> {
     }
     pg_nonempty_slice(&nodes)
 }
-
 impl JqVarsHost for S1JqHost<'_> {
     fn mut_info(&mut self, n: JqNodeId) -> Result<JqMutNodeInfo, SiftError> {
         let tag = pg_op(9, n.0, 0, 0)?;
@@ -93,7 +88,6 @@ impl JqVarsHost for S1JqHost<'_> {
         }
         if col.typid == TEXTOID && !p.keys.is_empty() {
             let sch = rel_leaves_schema(self.rel)?;
-            // SAFETY: `sch` valid and `col.jleaf - 1 < (*sch).ncols`.
             let store = unsafe { (*(*sch).cols.add((col.jleaf - 1) as usize)).store };
             return Ok(store != SIFT_COLS_STR);
         }
@@ -333,7 +327,6 @@ impl JqVarsHost for S1JqHost<'_> {
         Ok(JqNodeId(res))
     }
 }
-
 pub fn vars_step(n: u64, vs: &mut VarsState) -> Result<u64, SiftError> {
     let fl = JqVarsFlags {
         values: vs.values,
@@ -346,7 +339,6 @@ pub fn vars_step(n: u64, vs: &mut VarsState) -> Result<u64, SiftError> {
     let mut host = S1JqHost { rel, vs: Some(vs) };
     Ok(jq_vars_step(&mut host, JqNodeId(n), fl)?.0)
 }
-
 pub fn collect_vatt_tree(root: u64, out: &mut Vec<i32>) -> Result<(), SiftError> {
     if root == 0 {
         return Ok(());
@@ -365,9 +357,7 @@ pub fn collect_vatt_tree(root: u64, out: &mut Vec<i32>) -> Result<(), SiftError>
     }
     Ok(())
 }
-
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match entry {
             120 => r.out[0] = contains_quals(r.a[0], r.a[1])?,
@@ -376,13 +366,11 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let old = s1_exec_q(1, cx, 0, 0, 0, 7)?[0];
                 let mut jb = s1_exec_q(1, cx, len.max(1), 0, 0, 0)?[0];
                 let mut jlen = len;
-
                 core::ptr::copy_nonoverlapping(
                     payload as usize as *const u8,
                     jb as usize as *mut u8,
                     len as usize,
                 );
-
                 let nk = pg_op(1, keys, 0, 0)? as i64;
                 for i in 0..nk {
                     let step = s1_ast_q(31, jb, pg_op(2, keys, 0, i)?, 0, 0, 34)?;
@@ -490,7 +478,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             && vatt < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN);
                     let is_int = vatt >= SIFT_AGG_JINT_VATT
                         && vatt < SIFT_AGG_JINT_VATT + SIFT_AGG_JVIRT_SPAN;
-
                     *(out_ptr as usize as *mut CSiftAggCol) = CSiftAggCol {
                         attno: att,
                         typid: vt,
@@ -506,14 +493,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         derive: 0,
                         collid: 0,
                     };
-
                     r.out[0] = 1;
                 }
             }
             135 => {
                 let s = &*(r.a[0] as usize as *const CSiftAggSpec);
-                let mut vatts = Vec::new();
-                let pgl = s.pgexpr as usize as u64;
+                let (mut vatts, pgl) = (Vec::new(), s.pgexpr as usize as u64);
                 for i in 0..(pg_op(1, pgl, 0, 0)? as i64) {
                     let ints = pg_op(2, pg_op(2, pgl, 0, i)?, 0, 1)?;
                     let ilen = pg_op(1, ints, 0, 0)? as i64;
@@ -579,7 +564,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             139 => {
-                // Internal callback from C `s1_vars_mut` / `mutate_case` / `mutate_coalesce`
                 let vs = &mut *(r.a[1] as usize as *mut VarsState);
                 let (old_t, old_g) = (vs.truth, vs.guarded);
                 if r.i[0] >= 0 {

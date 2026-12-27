@@ -5,7 +5,6 @@ use sift_abi::{
     SiftErrBuf, SiftStatus,
 };
 use sift_host::SiftError;
-
 macro_rules! record {
     ($name:ident, $($field:ident: $ty:ty),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Default)]
@@ -13,7 +12,6 @@ macro_rules! record {
         pub(crate) struct $name { $(pub $field: $ty),+ }
     };
 }
-
 macro_rules! leaf {
     ($func:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty) => {
         pub(crate) fn $func($($arg: $ty),*) -> $ret {
@@ -25,7 +23,6 @@ macro_rules! leaf {
         }
     };
 }
-
 macro_rules! guarded {
     ($func:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?) => {
         pub(crate) fn $func($($arg: $ty),*) -> Result<guarded!(@type $($ret)?), SiftError> {
@@ -43,7 +40,6 @@ macro_rules! guarded {
     (@out) => { () };
     (@out $v:ident $ret:ty) => { $v };
 }
-
 macro_rules! checked {
     ($func:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?) => {
         pub(crate) fn $func($($arg: $ty),*) -> guarded!(@type $($ret)?) {
@@ -59,7 +55,6 @@ macro_rules! checked {
         }
     };
 }
-
 record!(NodeInfo, child: *mut PgNode, detail: *mut c_void, extra: *mut PgList, lists: *mut PgList, right: *mut c_void, tag: i64, kind: i64, number: i64, level: i64, oid: u64, value: u64, collation: u64, is_null: bool, float_cast: bool, row_test: bool, use_or: bool, simple_agg: bool, junk: bool, parallel_safe: bool, constant_qual: bool, parallel_aware: bool, count_all: bool, count_any: bool, rows: f64, startup: f64, total: f64);
 leaf!(node_info(node: *mut PgNode) -> NodeInfo);
 record!(JoinWbuf, base: *mut c_void, stride: u64);

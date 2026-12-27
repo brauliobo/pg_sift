@@ -1,17 +1,3 @@
-//! Two-level EXPLAIN labels, sort alignment, and distinct-fuse key assignment
-//! (replaces Part 2 of `src/host_pg/agg_exec_win_spill.c`).
-
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
-use crate::consts::INT8OID;
-use crate::two::plan_exports::{
-    sift_rs_two_dist_fuse_class_ok, sift_rs_two_format_agg_label, sift_rs_two_plan_sort_decision,
-    sift_rs_two_reduce_cell_read,
-};
-
 use crate::abi::par::{
     PG_RTE_FUNCTION, PG_RTE_RELATION, PWT_TAG_AGGREF, PWT_TAG_CASEEXPR, PWT_TAG_CONST,
     PWT_TAG_FUNCEXPR, PWT_TAG_PHV, PWT_TAG_RELABEL, PWT_TAG_VAR,
@@ -23,67 +9,72 @@ use crate::abi::pg_leaves::{
     p_u64, plan_op, quote_identifier, u64_p,
 };
 use crate::abi::win_topn::{CTwoArm, CTwoPlan};
+use crate::consts::INT8OID;
 use crate::host::sift_agg_doc_chain;
 use crate::pg::externs::{bms_is_member, get_func_name};
-
+use crate::two::plan_exports::{
+    sift_rs_two_dist_fuse_class_ok, sift_rs_two_format_agg_label, sift_rs_two_plan_sort_decision,
+    sift_rs_two_reduce_cell_read,
+};
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
+use sift_host::SiftError;
 unsafe fn stripped(mut e: *mut c_void) -> Result<*mut c_void, SiftError> {
     while !e.is_null() && matches!(node_tag(e.cast()), PWT_TAG_RELABEL | PWT_TAG_PHV) {
         e = u64_p(node_fields(22, e)?[0]);
     }
     Ok(e)
 }
-
 unsafe fn elem_label(sub: *mut c_void, vno: u64, vatt: i16) -> Result<String, SiftError> {
-    let rte = plan_op(2, &[p_u64(sub), 0, vno, i64::from(vatt) as u64])?;
-    let alias = cstr_from_ptr(u64_p(rte[2]));
-    let colname = cstr_from_ptr(u64_p(rte[4]));
-    let funcs: *mut sift_abi::PgList = u64_p(rte[5]);
-    let f = if list_len(funcs) == 1 {
-        list_nth_ptr(funcs, 0)
-    } else {
-        ptr::null_mut()
-    };
-    let fe: *mut c_void = if !f.is_null() {
-        let fx = u64_p(node_fields(22, f)?[0]);
-        if node_tag(fx) == PWT_TAG_FUNCEXPR {
-            fx.cast()
+    unsafe {
+        let rte = plan_op(2, &[p_u64(sub), 0, vno, i64::from(vatt) as u64])?;
+        let alias = cstr_from_ptr(u64_p(rte[2]));
+        let colname = cstr_from_ptr(u64_p(rte[4]));
+        let funcs: *mut sift_abi::PgList = u64_p(rte[5]);
+        let f = if list_len(funcs) == 1 {
+            list_nth_ptr(funcs, 0)
         } else {
             ptr::null_mut()
-        }
-    } else {
-        ptr::null_mut()
-    };
-    let mut path = ptr::null_mut();
-    let doc = if !fe.is_null() {
-        let args: *mut sift_abi::PgList = u64_p(node_fields(4, fe)?[2]);
-        if !args.is_null() {
-            let a0 = list_nth_ptr(args, 0);
-            // SAFETY: `sift_agg_doc_chain` runs under `c_try`.
-            unsafe { c_try(|| sift_agg_doc_chain(a0, &raw mut path))? }
+        };
+        let fe: *mut c_void = if !f.is_null() {
+            let fx = u64_p(node_fields(22, f)?[0]);
+            if node_tag(fx) == PWT_TAG_FUNCEXPR {
+                fx.cast()
+            } else {
+                ptr::null_mut()
+            }
+        } else {
+            ptr::null_mut()
+        };
+        let mut path = ptr::null_mut();
+        let doc = if !fe.is_null() {
+            let args: *mut sift_abi::PgList = u64_p(node_fields(4, fe)?[2]);
+            if !args.is_null() {
+                let a0 = list_nth_ptr(args, 0);
+                c_try(|| sift_agg_doc_chain(a0, &raw mut path))?
+            } else {
+                ptr::null()
+            }
         } else {
             ptr::null()
+        };
+        if doc.is_null() {
+            return Ok(format!("{}.{}", alias, colname));
         }
-    } else {
-        ptr::null()
-    };
-    if doc.is_null() {
-        return Ok(format!("{}.{}", alias, colname));
+        let mut buf = expr_label(sub, doc as *mut c_void)?;
+        let np = list_len(path.cast());
+        for i in 0..np {
+            let key = list_nth_ptr(path.cast(), i);
+            let ks = cstr_from_ptr(u64_p(fast(13, p_u64(key), 0, 0)));
+            buf.push('.');
+            buf.push_str(ks);
+        }
+        buf.push_str("[].");
+        buf.push_str(colname);
+        Ok(buf)
     }
-    let mut buf = unsafe { expr_label(sub, doc as *mut c_void)? };
-    let np = list_len(path.cast());
-    for i in 0..np {
-        let key = list_nth_ptr(path.cast(), i);
-        let ks = cstr_from_ptr(u64_p(fast(13, p_u64(key), 0, 0)));
-        buf.push('.');
-        buf.push_str(ks);
-    }
-    buf.push_str("[].");
-    buf.push_str(colname);
-    Ok(buf)
 }
-
 unsafe fn expr_label(sub: *mut c_void, e_in: *mut c_void) -> Result<String, SiftError> {
-    // SAFETY: walks PG expression node using `node_fields` and `get_attname`.
     unsafe {
         let e = stripped(e_in)?;
         if node_tag(e.cast()) == PWT_TAG_CONST {
@@ -118,7 +109,6 @@ unsafe fn expr_label(sub: *mut c_void, e_in: *mut c_void) -> Result<String, Sift
         ))
     }
 }
-
 unsafe fn arm_col(t: &CTwoPlan, a: &CTwoArm, e: *const c_void) -> Result<*mut c_void, SiftError> {
     if node_tag(e.cast()) != PWT_TAG_VAR {
         return Ok(ptr::null_mut());
@@ -126,7 +116,6 @@ unsafe fn arm_col(t: &CTwoPlan, a: &CTwoArm, e: *const c_void) -> Result<*mut c_
     let vf = node_fields(0, e)?;
     let vno = vf[0] as u32;
     let vatt = vf[1] as i64 as i32;
-    // SAFETY: reads `t->srti` and `a->cols`.
     {
         if vno == t.srti && vatt > 0 && vatt <= list_len(a.cols) {
             Ok(list_nth_ptr(a.cols, vatt - 1))
@@ -135,9 +124,7 @@ unsafe fn arm_col(t: &CTwoPlan, a: &CTwoArm, e: *const c_void) -> Result<*mut c_
         }
     }
 }
-
 fn dim_var_in_plan(t: &CTwoPlan, varno: i32) -> Result<bool, SiftError> {
-    // SAFETY: checks `bms_is_member` across `t->dim[0..ndims]`.
     unsafe {
         for d in 0..(t.ndims as usize) {
             let rels = (*t.dim.add(d)).rels;
@@ -148,10 +135,8 @@ fn dim_var_in_plan(t: &CTwoPlan, varno: i32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut c_void, SiftError> {
     let mut keys: *mut c_void = ptr::null_mut();
-    // SAFETY: builds list of String nodes for each outer grouping key.
     unsafe {
         let nk = (*(*t).spec).nkeys;
         for i in 0..nk {
@@ -178,13 +163,11 @@ unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut c_void, SiftError> {
     }
     Ok(keys)
 }
-
 unsafe fn outer_key(
     t: *const CTwoPlan,
     a: *const CTwoArm,
     g: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: checks whether arm group expr `g` matches any outer key expression.
     unsafe {
         let nk = (*(*t).spec).nkeys;
         let sg = stripped(g)?;
@@ -202,11 +185,9 @@ unsafe fn outer_key(
     }
     Ok(false)
 }
-
 unsafe fn cells_label(t: *const CTwoPlan) -> Result<*mut c_char, SiftError> {
     let mut buf = String::new();
     let mut seen: *mut c_void = ptr::null_mut();
-    // SAFETY: iterates arm group clauses to collect unique non-key cell labels.
     unsafe {
         for k in 0..((*t).narms as usize) {
             let a = (*t).arm.add(k);
@@ -241,9 +222,7 @@ unsafe fn cells_label(t: *const CTwoPlan) -> Result<*mut c_char, SiftError> {
     }
     alloc_null_safe_cstr(&buf)
 }
-
 unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut c_void) -> Result<u8, SiftError> {
-    // SAFETY: classifies arm column sources and reduces with `sift_rs_two_reduce_cell_read`.
     unsafe {
         let arg = if !arg_in.is_null() {
             stripped(arg_in)?
@@ -297,9 +276,7 @@ unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut c_void) -> Result<u8, SiftE
         Ok(sift_rs_two_reduce_cell_read(states.as_ptr(), (*t).narms))
     }
 }
-
 unsafe fn agg_label(t: *const CTwoPlan, n: *mut c_void) -> Result<*mut c_char, SiftError> {
-    // SAFETY: formats EXPLAIN label for one outer aggregate expression.
     unsafe {
         let is_agg = node_tag(n.cast()) == PWT_TAG_AGGREF;
         let (aggstar, has_dist, fnoid, arg) = if is_agg {
@@ -342,7 +319,6 @@ unsafe fn agg_label(t: *const CTwoPlan, n: *mut c_void) -> Result<*mut c_char, S
         alloc_null_safe_cstr(s)
     }
 }
-
 pub(super) unsafe fn sift_two_labels(
     t: *const CTwoPlan,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
@@ -363,7 +339,6 @@ pub(super) unsafe fn sift_two_labels(
         c_try(|| lappend(lappend(lappend(ptr::null_mut(), kl), cl), al))
     }
 }
-
 pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftError> {
     unsafe {
         let rt_f = node_fields(19, (*t).root.cast())?;
@@ -445,7 +420,6 @@ pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftErro
         Ok(())
     }
 }
-
 pub(super) unsafe fn sift_two_dist_fuse_key(
     t: *mut CTwoPlan,
     a: *const c_void,

@@ -1,75 +1,54 @@
-//! `SIFT_HOST_TRY`-guarded Format 1 TID/key/text filtering and `f1_jsonb_ops`
-//! vtable callbacks (`host_pg/f1_pg_parallel_build.c` op 2/3).
-
 use crate::abi::pg_req::{ParallelBuild, ParallelJson, ParallelPlanner};
-use crate::engine::cube_abi::with_f1_rel;
-use crate::leaf::pg;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg_leaf;
-
-use sift_host::SiftError;
-
 use crate::abi::src::{SIFT_F1_MAX_TEXT_TESTS, SiftF1SrcC, SiftF1TextTestC};
 use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcVecC};
-
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
+use crate::engine::cube_abi::with_f1_rel;
 use crate::engine::misc_orch::{
     sift_rs_eng_filter_key_loop, sift_rs_eng_lut_to_pass, sift_rs_eng_text_pass_rows,
     sift_rs_eng_tid_narrow_loop,
 };
-use crate::engine::pg::src_docs::BOOLOID;
-use crate::engine::pg::src_docs::FLOAT4OID;
-use crate::engine::pg::src_docs::FLOAT8OID;
-use crate::engine::pg::src_docs::INT2OID;
-use crate::engine::pg::src_docs::INT4OID;
-use crate::engine::pg::src_docs::INT8OID;
-use crate::engine::pg::src_docs::NUMERICOID;
-use crate::engine::pg::src_docs::RELKIND_INDEX;
-use crate::engine::pg::src_docs::RELKIND_MATVIEW;
-use crate::engine::pg::src_docs::RELKIND_RELATION;
-use crate::engine::pg::src_docs::SIFT_SB_PAGES;
-use crate::engine::pg::src_docs::SIFT_SRC_DICT_ENTRY;
-use crate::engine::pg::src_docs::SIFT_SRC_JT_PRESENT;
-use crate::engine::pg::src_docs::SIFT_VEC_LEN;
-use crate::engine::pg::src_docs::SiftTextQualC;
-use crate::engine::pg::src_docs::TEXTOID;
-use crate::engine::pg::src_docs::nwords;
-use crate::engine::pg::src_docs::sift_f1_src_fetch_row;
-use crate::engine::pg::src_docs::src_bit;
-use crate::engine::pg::src_docs::src_fetch_doc_impl;
+pub(crate) use crate::engine::pg::src_docs::sift_cpg_src_fill_heap_rows;
+use crate::engine::pg::src_docs::{
+    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, RELKIND_INDEX,
+    RELKIND_MATVIEW, RELKIND_RELATION, SIFT_SB_PAGES, SIFT_SRC_DICT_ENTRY, SIFT_SRC_JT_PRESENT,
+    SIFT_VEC_LEN, SiftTextQualC, TEXTOID, nwords, sift_f1_src_fetch_row, src_bit,
+    src_fetch_doc_impl,
+};
 use crate::engine::{
     F1_LIKE_PREFIX, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ,
     SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL, SVEC_STRVIEW,
 };
 use crate::host::sift_agg_bq_text;
+use crate::leaf::pg;
 use crate::root::pg_callbacks::{list_len, list_nth_ptr, mcxt_switch, palloc_cur, pfree};
 use crate::root::scan_sample_exports::sift_rs_eng_init_batch_mask;
 use crate::shred::sift_like_dict;
 use crate::store_run::member::sift_rs_f1_member_value_leaf;
-
-pub(crate) use crate::engine::pg::src_docs::sift_cpg_src_fill_heap_rows;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 unsafe extern "C" fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
-    let s = unsafe { &mut *arg.cast::<SiftF1SrcC>() };
-    let blk = tag >> 16;
-    if blk < (s.tid_lo >> 16) || blk > (s.tid_hi >> 16) {
-        return false;
+    unsafe {
+        let s = &mut *arg.cast::<SiftF1SrcC>();
+        let blk = tag >> 16;
+        if blk < (s.tid_lo >> 16) || blk > (s.tid_hi >> 16) {
+            return false;
+        }
+        if (blk > (s.tid_lo >> 16) && blk < (s.tid_hi >> 16)) || s.index_fetch.is_null() {
+            return tag >= s.tid_lo && tag < s.tid_hi;
+        }
+        if !sift_f1_src_fetch_row(s, tag) {
+            return false;
+        }
+        let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: s.fslot, b4: true);
+        let _ = rs.try_call();
+        let key = (u64::from(rs.u32s_0) << 16) | u64::from(rs.u32s_1);
+        key >= s.tid_lo && key < s.tid_hi
     }
-    if (blk > (s.tid_lo >> 16) && blk < (s.tid_hi >> 16)) || s.index_fetch.is_null() {
-        return tag >= s.tid_lo && tag < s.tid_hi;
-    }
-    if !unsafe { sift_f1_src_fetch_row(s, tag) } {
-        return false;
-    }
-    let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: s.fslot, b4: true);
-    let _ = unsafe { rs.try_call() };
-    let key = (u64::from(rs.u32s_0) << 16) | u64::from(rs.u32s_1);
-    key >= s.tid_lo && key < s.tid_hi
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const c_void {
     let mut out = ptr::null();
@@ -92,18 +71,17 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const c
     }
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_tid_narrow(
     s_p: *mut SiftF1SrcC,
     b_p: *mut SiftAggBatchC,
 ) -> bool {
-    let (s, b) = unsafe { (&mut *s_p, &mut *b_p) };
-    if b.mask != s.mask.as_ptr() {
-        unsafe { sift_rs_eng_init_batch_mask(s.mask.as_mut_ptr(), c_int::from(b.n), b.mask) };
-    }
-    b.mask = s.mask.as_ptr();
     unsafe {
+        let (s, b) = (&mut *s_p, &mut *b_p);
+        if b.mask != s.mask.as_ptr() {
+            sift_rs_eng_init_batch_mask(s.mask.as_mut_ptr(), c_int::from(b.n), b.mask);
+        }
+        b.mask = s.mask.as_ptr();
         sift_rs_eng_tid_narrow_loop(
             c_int::from(b.n),
             s.mask.as_mut_ptr(),
@@ -113,14 +91,12 @@ pub unsafe extern "C" fn sift_f1_src_tid_narrow(
         )
     }
 }
-
 struct FilterKeyCtx {
     s: *mut SiftF1SrcC,
     attno: c_int,
     key: usize,
     bits: *mut u64,
 }
-
 unsafe extern "C" fn filter_key_flush_cb(arg: *mut c_void, rows: *const u32, n: c_int) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -146,13 +122,11 @@ unsafe extern "C" fn filter_key_flush_cb(arg: *mut c_void, rows: *const u32, n: 
         });
     }
 }
-
 unsafe fn src_filter_key_impl(
     s: &mut SiftF1SrcC,
     t: &SiftF1TypeTestC,
     bits: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = &*(*s.lay).leaf.add(t.leaf as usize);
         let nw = nwords(s.unit.nrow);
@@ -161,7 +135,6 @@ unsafe fn src_filter_key_impl(
             let mut given = vec![0u64; nw + 8];
             ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw);
             let k0 = list_nth_ptr(l.path.cast(), 0);
-            // `linitial(l->path)` is PG `String *`; get text datum via `f1_pg_root_hooks.c`? No, `String` is `{ NodeTag (4), pad (4), char *sval (8) }`:
             let sval = *(k0.cast::<*const c_char>().add(1));
             let slen = core::ffi::CStr::from_ptr(sval).to_bytes().len() as u32;
             let rk = pg::f4_datum(0, false, 0.0, true, sval.cast_mut().cast(), slen, false, 0)?;
@@ -195,7 +168,6 @@ unsafe fn src_filter_key_impl(
         res
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_filter_key(
     s: *mut SiftF1SrcC,
@@ -211,7 +183,6 @@ pub unsafe extern "C" fn sift_f1_src_filter_key(
     }
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_int) {
     unsafe {
@@ -240,7 +211,6 @@ pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_in
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *const SiftF1ScanC) {
     unsafe {
@@ -257,8 +227,7 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
                     s.types[t].rootless = st.rootless[s.types[t].leaf as usize] > 0.0;
                 }
             }
-            let mut i = 0;
-            let mut attno = 0i16;
+            let (mut i, mut attno) = (0, 0i16);
             while (s.ntexts as usize) < SIFT_F1_MAX_TEXT_TESTS {
                 let q = sift_agg_bq_text(scan.texts, &mut i, &mut attno);
                 if q.is_null() {
@@ -295,7 +264,6 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
         });
     }
 }
-
 #[inline]
 fn text_op(q: &SiftTextQualC) -> c_int {
     (if !q.like || q.shape == SIFT_LIKE_EQUAL {
@@ -308,7 +276,6 @@ fn text_op(q: &SiftTextQualC) -> c_int {
         SIFT_COL_CMP_SUFFIX
     }) as c_int
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
     let mut out = true;
@@ -412,9 +379,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
     }
     out
 }
-
 /* ---- `f1_jsonb_ops` vtable callbacks ---- */
-
 #[inline]
 fn typed_leaf(t: u32) -> bool {
     matches!(
@@ -422,52 +387,49 @@ fn typed_leaf(t: u32) -> bool {
         BOOLOID | INT2OID | INT4OID | INT8OID | FLOAT4OID | FLOAT8OID | NUMERICOID | TEXTOID
     )
 }
-
 unsafe fn jsonb_key_leaf_impl(
     relid: u32,
     is_table: bool,
     att: c_int,
     path: *const c_void,
 ) -> Result<c_int, SiftError> {
-    if !is_table {
-        // SAFETY: caller upholds PG leaf call invariants.
-        let rk = unsafe {
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: relid).try_run()?
-        };
-        if rk.u32s_1 != RELKIND_INDEX {
-            return Ok(-1);
-        }
-    }
-    let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
-        let mut rlay =
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table);
-        unsafe { rlay.try_call()? };
-        let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
-        if unsafe { list_len(path.cast_mut().cast()) } != 1 {
-            return Ok(-1);
-        }
-        for (i, l) in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) }
-            .iter()
-            .enumerate()
-        {
-            if l.attno == att
-                && l.parent < 0
-                && l.kind == SCL_SCALAR
-                && !l.lossy
-                && l.name[0] != b'#' as c_char
-                && typed_leaf(l.typid)
-            {
-                let req = unsafe { pg::scan_equal(l.path, path.cast_mut()) }?;
-                if req {
-                    return Ok(i as c_int);
-                }
+    unsafe {
+        if !is_table {
+            let rk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: relid)
+                .try_run()?;
+            if rk.u32s_1 != RELKIND_INDEX {
+                return Ok(-1);
             }
         }
-        Ok(-1)
-    });
-    res
+        let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
+            let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table);
+            rlay.try_call()?;
+            let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
+            if list_len(path.cast_mut().cast()) != 1 {
+                return Ok(-1);
+            }
+            for (i, l) in (sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize))
+                .iter()
+                .enumerate()
+            {
+                if l.attno == att
+                    && l.parent < 0
+                    && l.kind == SCL_SCALAR
+                    && !l.lossy
+                    && l.name[0] != b'#' as c_char
+                    && typed_leaf(l.typid)
+                {
+                    let req = pg::scan_equal(l.path, path.cast_mut())?;
+                    if req {
+                        return Ok(i as c_int);
+                    }
+                }
+            }
+            Ok(-1)
+        });
+        res
+    }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
     relid: u32,
     is_t: bool,
@@ -483,7 +445,6 @@ pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
     }
     out
 }
-
 pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
     relid: u32,
     att: c_int,
@@ -515,7 +476,6 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
     }
     out
 }
-
 pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
     relid: u32,
     is_t: bool,

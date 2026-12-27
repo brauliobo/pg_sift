@@ -1,10 +1,8 @@
-//! Thin C-ABI FFI bridge for `src/agg/osa/ffi.h`, backed by
-//! `sift_agg_group::osa::tdigest::TDigest` and `#![forbid(unsafe_code)]`
-//! `sift_cost::tdigest_codec`.
-
+use crate::c::sift_host_free;
+use crate::plan::common::host_regrow_in;
+use crate::plan::common::{c_slice, c_slice_mut};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::HostMemCtx;
 use sift_agg_group::osa::tdigest::{
     TDIGEST_BUF_MIN, TDIGEST_DEFAULT_COMPRESSION, TDigest, TDigestCentroid,
@@ -14,11 +12,6 @@ use sift_cost::tdigest_codec::{
     TD_WIRE_HDR_BYTES, TDigestMeta, decode_wire_centroids, decode_wire_header, encode_wire,
     eval_disc, eval_quantile,
 };
-
-use crate::c::sift_host_free;
-use crate::plan::common::host_regrow_in;
-use crate::plan::common::{c_slice, c_slice_mut};
-
 /// C-ABI mirror of `SiftTDigest` (`src/agg/osa/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -38,7 +31,6 @@ pub struct SiftTDigest {
     pub cap_buf: u32,
     pub buf: *mut f64,
 }
-
 impl SiftTDigest {
     #[inline]
     fn meta(&self) -> TDigestMeta {
@@ -52,7 +44,6 @@ impl SiftTDigest {
             nan_count: self.nan_count,
         }
     }
-
     #[inline]
     fn apply_meta(&mut self, m: TDigestMeta) {
         self.compression = m.compression;
@@ -64,17 +55,12 @@ impl SiftTDigest {
         self.nan_count = m.nan_count;
     }
 }
-
 #[inline]
 fn buf_limit(td: &SiftTDigest) -> u32 {
     let lim = (td.compression * 5.0) as u32;
     lim.max(TDIGEST_BUF_MIN as u32)
 }
-
-/// # Safety
-/// `td` must point to an initialized `SiftTDigest` with a valid host memory context.
 fn ensure_cents(td: &mut SiftTDigest, need: u32) {
-    // SAFETY: `td.cents` was allocated by `sift_host_alloc` in `td.cxt` with `td.ncents <= td.cap_cents`.
     unsafe {
         host_regrow_in(
             td.cxt,
@@ -86,11 +72,7 @@ fn ensure_cents(td: &mut SiftTDigest, need: u32) {
         )
     };
 }
-
-/// # Safety
-/// `td` must point to an initialized `SiftTDigest` with a valid host memory context.
 fn ensure_buf(td: &mut SiftTDigest, need: u32) {
-    // SAFETY: `td.buf` was allocated by `sift_host_alloc` in `td.cxt` with `td.nbuf <= td.cap_buf`.
     unsafe {
         host_regrow_in(
             td.cxt,
@@ -102,11 +84,7 @@ fn ensure_buf(td: &mut SiftTDigest, need: u32) {
         );
     }
 }
-
-/// # Safety
-/// `td` must be initialized with valid `cents` (`ncents`) and `buf` (`nbuf`) pointers.
 fn load_tdigest(td: &SiftTDigest) -> TDigest {
-    // SAFETY: `td.cents` holds `td.ncents` centroids and `td.buf` holds `td.nbuf` f64s.
     let (cents_s, buf_s) = unsafe {
         (
             c_slice(td.cents, td.ncents as usize),
@@ -132,11 +110,7 @@ fn load_tdigest(td: &SiftTDigest) -> TDigest {
         buf_s.to_vec(),
     )
 }
-
-/// # Safety
-/// `td` must be a valid mutable `SiftTDigest`.
 fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         td.compression = src.compression();
         td.total_weight = src.total_weight();
@@ -145,7 +119,6 @@ fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
         td.neg_inf_count = src.neg_inf_count();
         td.pos_inf_count = src.pos_inf_count();
         td.nan_count = src.nan_count();
-
         let cents = src.centroids();
         let ncents = cents.len() as u32;
         if ncents > 0 {
@@ -163,7 +136,6 @@ fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
         } else {
             td.ncents = 0;
         }
-
         let buf = src.buf();
         let nbuf = buf.len() as u32;
         if nbuf > 0 {
@@ -178,9 +150,6 @@ fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
         }
     }
 }
-
-/// # Safety
-/// `t` must be an initialized `SiftTDigest`.
 fn compress_in_place(t: &mut SiftTDigest) {
     if (t.nbuf == 0 && t.ncents <= (t.compression * 1.5) as u32) || (t.ncents == 0 && t.nbuf == 0) {
         return;
@@ -189,11 +158,7 @@ fn compress_in_place(t: &mut SiftTDigest) {
     rs.compress();
     store_tdigest(t, &rs);
 }
-
-/// # Safety
-/// `t` must be an initialized `SiftTDigest`.
 fn add_one(t: &mut SiftTDigest, x: f64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut meta = t.meta();
         if meta.record_special(x) {
@@ -227,18 +192,12 @@ fn add_one(t: &mut SiftTDigest, x: f64) {
         }
     }
 }
-
-/// Initializes a `SiftTDigest` (`sift_tdigest_init`).
-///
-/// # Safety
-/// `td` must point to writable memory; `cxt` must be a valid host `MemoryContext` (or null).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_init(
     td: *mut SiftTDigest,
     cxt: *mut HostMemCtx,
     compression: f64,
 ) {
-    // SAFETY: caller passes a valid writable `SiftTDigest` pointer.
     let Some(t) = (unsafe { td.as_mut() }) else {
         return;
     };
@@ -263,51 +222,31 @@ pub unsafe extern "C" fn sift_tdigest_init(
         buf: ptr::null_mut(),
     };
 }
-
-/// Releases buffers owned by `td` (`sift_tdigest_free`).
-///
-/// # Safety
-/// `td` must point to an initialized `SiftTDigest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_free(td: *mut SiftTDigest) {
-    // SAFETY: caller passes a valid mutable `SiftTDigest`.
-    let Some(t) = (unsafe { td.as_mut() }) else {
-        return;
-    };
-    // SAFETY: `t.cents` and `t.buf` were allocated via `sift_host_alloc` when non-null.
     unsafe {
-        if !t.cents.is_null() {
-            sift_host_free(t.cents);
+        let Some(t) = td.as_mut() else {
+            return;
+        };
+        for data in [t.cents.cast::<u8>(), t.buf.cast::<u8>()] {
+            if !data.is_null() {
+                sift_host_free(data);
+            }
         }
-        if !t.buf.is_null() {
-            sift_host_free(t.buf);
-        }
+        t.cents = ptr::null_mut();
+        t.buf = ptr::null_mut();
+        t.cap_cents = 0;
+        t.ncents = 0;
+        t.cap_buf = 0;
+        t.nbuf = 0;
     }
-    t.cents = ptr::null_mut();
-    t.buf = ptr::null_mut();
-    t.cap_cents = 0;
-    t.ncents = 0;
-    t.cap_buf = 0;
-    t.nbuf = 0;
 }
-
-/// Inserts a single `f64` observation (`sift_tdigest_add`).
-///
-/// # Safety
-/// `td` must point to an initialized `SiftTDigest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_add(td: *mut SiftTDigest, x: f64) {
-    // SAFETY: caller passes a valid mutable `SiftTDigest`.
     if let Some(t) = unsafe { td.as_mut() } {
         add_one(t, x);
     }
 }
-
-/// Inserts a batch of `f64` observations with optional validity bitmap (`sift_tdigest_add_batch_f64`).
-///
-/// # Safety
-/// `td` must be initialized; `vals` must have `n` readable `f64`s when `n > 0`;
-/// `valid` must be null or have `ceil(n / 64)` readable `u64` words.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_add_batch_f64(
     td: *mut SiftTDigest,
@@ -315,7 +254,6 @@ pub unsafe extern "C" fn sift_tdigest_add_batch_f64(
     valid: *const u64,
     n: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nwords = usize::from(n).div_ceil(64);
         let (Some(t), val_slice, valid_slice) = (
@@ -351,14 +289,8 @@ pub unsafe extern "C" fn sift_tdigest_add_batch_f64(
         }
     }
 }
-
-/// Merges `src` into `dst` (`sift_tdigest_merge`).
-///
-/// # Safety
-/// `dst` and `src` must point to initialized `SiftTDigest` structs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const SiftTDigest) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(d), Some(s)) = (dst.as_mut(), src.as_ref()) else {
             return;
@@ -374,24 +306,12 @@ pub unsafe extern "C" fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const S
         store_tdigest(d, &rs_d);
     }
 }
-
-/// Returns total observation count including infinities and NaNs (`sift_tdigest_count`).
-///
-/// # Safety
-/// `td` must point to an initialized `SiftTDigest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_count(td: *const SiftTDigest) -> u64 {
-    // SAFETY: caller passes a valid readable `SiftTDigest`.
     unsafe { td.as_ref() }.map_or(0, |t| t.meta().total_count_u64())
 }
-
-/// Estimates continuous quantile `q in [0, 1]` (`sift_tdigest_quantile`).
-///
-/// # Safety
-/// `td` must point to an initialized `SiftTDigest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(t) = td.as_mut() else {
             return f64::NAN;
@@ -403,14 +323,8 @@ pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> 
         eval_quantile(&t.meta(), cents, q)
     }
 }
-
-/// Estimates discrete quantile `q in [0, 1]` (`sift_tdigest_disc`).
-///
-/// # Safety
-/// `td` must point to an initialized `SiftTDigest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(t) = td.as_mut() else {
             return f64::NAN;
@@ -422,14 +336,8 @@ pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 
         eval_disc(&t.meta(), cents, q)
     }
 }
-
-/// Returns encoded byte size after compressing any buffered values (`sift_tdigest_encoded_size`).
-///
-/// # Safety
-/// `td` must point to an initialized `SiftTDigest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usize {
-    // SAFETY: caller passes a valid mutable `SiftTDigest`.
     let Some(t) = (unsafe { td.as_mut() }) else {
         return 0;
     };
@@ -438,18 +346,12 @@ pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usiz
     }
     TD_WIRE_HDR_BYTES + (t.ncents as usize) * size_of::<SiftTDigestCentroid>()
 }
-
-/// Encodes `td` into `dst[..cap]`; returns bytes written or `0` on insufficient capacity.
-///
-/// # Safety
-/// `td` must be initialized; `dst` must be valid for `cap` writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_encode(
     td: *mut SiftTDigest,
     dst: *mut u8,
     cap: usize,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(t), out) = (td.as_mut(), c_slice_mut(dst, cap)) else {
             return 0;
@@ -461,18 +363,12 @@ pub unsafe extern "C" fn sift_tdigest_encode(
         encode_wire(&t.meta(), cents, out)
     }
 }
-
-/// Decodes a `TDG1` wire payload into `td` (`sift_tdigest_decode`).
-///
-/// # Safety
-/// `td` must be initialized; `src` must be valid for `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tdigest_decode(
     td: *mut SiftTDigest,
     src: *const u8,
     len: usize,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(t), bytes) = (td.as_mut(), c_slice(src, len)) else {
             return false;

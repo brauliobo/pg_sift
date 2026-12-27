@@ -1,30 +1,20 @@
+use crate::proj::sort_exec::CSiftAggSortStats;
+use crate::proj::sort_open::exec_node::CProjSortBody;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::offset_of;
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
 use sift_abi::pg::{INT8OID, INVALID_BUFFER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::proj::sort_exec::CSiftAggSortStats;
-use crate::proj::sort_open::exec_node::CProjSortBody;
-use sift_pg_f2_storage::storage::leaf::A_LIST_OP;
-use sift_pg_f2_storage::storage::leaf::A_REL_META;
-use sift_pg_f2_storage::storage::leaf::A_TYPE_OP;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::call_c;
-use sift_pg_f2_storage::storage::leaf::pg_list_len;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth_int;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
+use sift_pg_f2_storage::storage::leaf::{
+    A_LIST_OP, A_REL_META, A_TYPE_OP, F2AggLeafArgs, call_a, call_c, pg_list_len, pg_list_nth,
+    pg_list_nth_int, pg_mcxt_switch,
+};
 pub(crate) unsafe fn sift_pg_ps_body(node: *mut c_void) -> *mut CProjSortBody {
     let a = unsafe { leaf::custom_scan::CustomPrivate::new(node).query() };
     a.arg8.cast()
 }
-
 pub(crate) unsafe fn sift_pg_ps_pack_ints(
     vals: *const c_int,
     n: c_int,
@@ -59,7 +49,6 @@ pub(crate) unsafe fn sift_pg_ps_pack_ints(
     }
     m5.arg0
 }
-
 pub(crate) unsafe fn sift_pg_ps_key_init(
     k: *const c_void,
     econtext: *mut sift_abi::PgExprContext,
@@ -116,7 +105,6 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
     };
     unsafe { ki.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_ps_shape<T>(
     root: *mut c_void,
     rel: *mut HostRel,
@@ -177,7 +165,6 @@ pub(crate) unsafe fn sift_pg_ps_shape<T>(
         };
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_ps_order_key(
     root: *mut c_void,
@@ -228,7 +215,6 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     *opf_ok_out = opfam == bf.oid0;
     true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_ps_plan_op(
     op: c_int,
@@ -240,7 +226,6 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
     f1: *mut f64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a = F2AggLeafArgs::default();
         match op {
@@ -309,10 +294,8 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                     }
                     need = pv2.arg0;
                 }
-
                 *c0.cast::<*mut c_void>() = need;
                 *d0.cast::<u32>() = heap_oid;
-
                 true
             }
             3 => {
@@ -334,20 +317,16 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                 if a.call(err) != SiftStatus::Ok {
                     return false;
                 }
-
                 *f0 = a.cost0;
                 *f1 = a.cost1;
-
                 true
             }
             5 => {
                 let mut a = leaf::custom_scan::MakeNode::new(a0, b0, c0);
-
                 let ds = d0.cast::<f64>();
                 a.cost0 = *ds;
                 a.cost1 = *ds.add(1);
                 a.cost2 = *ds.add(2);
-
                 a.call(err) == SiftStatus::Ok
             }
             6 => {
@@ -398,10 +377,8 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                 if oc.call(err) != SiftStatus::Ok {
                     return false;
                 }
-
                 *ints.add(1) = strat;
                 *ints.add(2) = oc.oid0 as c_int;
-
                 true
             }
             9 => {
@@ -422,14 +399,12 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                     nc.arg0
                 };
                 let mut m6 = F2AggLeafArgs::ws(14, 0);
-
                 m6.s[0] = *ints;
                 m6.s[1] = *ints.add(1);
                 m6.s[2] = *ints.add(2);
                 m6.s[3] = *ints.add(3);
                 m6.i[0] = i64::from(*ints.add(4));
                 m6.i[1] = i64::from(*ints.add(5));
-
                 if call_a(A_LIST_OP, &mut m6, err) != SiftStatus::Ok {
                     return false;
                 }
@@ -452,7 +427,6 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
         }
     }
 }
-
 unsafe extern "C" {
     fn sift_f2agg_projection_qual(
         node: *mut c_void,
@@ -461,14 +435,12 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe fn ps_eval_qual(node: *mut c_void, b: &mut CProjSortBody, err: *mut SiftErrBuf) -> bool {
     let mut kept = false;
     unsafe {
         sift_f2agg_projection_qual(node, b.vet_slot, &mut kept, err) == SiftStatus::Ok && kept
     }
 }
-
 pub(crate) unsafe fn sift_pg_ps_exec_op(
     op: c_int,
     node: *mut c_void,
@@ -477,7 +449,6 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
     u0: u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ni = leaf::custom_scan::CustomPrivate::new(node);
         ni.call(err);
@@ -636,11 +607,9 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                 if br.vmbuf != INVALID_BUFFER {
                     let _ = leaf::custom_scan::BufferIsValid::new(br.vmbuf).with_status(err);
                 }
-
                 let start = offset_of!(CProjSortBody, sort);
                 let end = offset_of!(CProjSortBody, began);
                 ptr::write_bytes(b.cast::<u8>().add(start), 0, end - start);
-
                 br.vmbuf = INVALID_BUFFER;
                 true
             }

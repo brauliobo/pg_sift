@@ -1,22 +1,9 @@
-//! Full Rust execution driver for `Sift Hybrid Scan`, driven directly against
-//! `HybShell` (`agg_plan_leaf_hybrid.c`, op 50) and `RustHybState`.
-
 #[cfg(feature = "host-pg")]
 pub mod rows;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-
-use sift_abi::pg::{NUMERICOID, TEXTOID, UUIDOID, VARCHAROID, VARHDRSZ};
-use sift_host::SiftError;
-use sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS;
-
 use crate::guard::opt_slice;
 use crate::hooks::pg_op;
-use crate::plan::s1::host::{S1Io, s1_ast_6, s1_exec, s1_exec_6, s1_exec_q};
-use sift_pg_agg_abi::acc_par_derive::CColView;
-
+use crate::plan::consts::{SIFT_TIDB_POINT_MAX, TEXTARRAYOID};
+use crate::plan::consts::{TAG_VAR, UUID_LEN};
 use crate::plan::hybrid::bitmask::{
     CSiftMatchKeys, hybrid_usable_output_core, match_keys_next_impl, match_pages_next_impl,
     sift_hybrid_tid_of_core,
@@ -34,9 +21,13 @@ use crate::plan::hybrid::store::{
     hybrid_heap_check, hybrid_next_candidate, hybrid_next_hit, hybrid_open_visibility,
     hybrid_rest_row, hybrid_runtime_route, hybrid_unscored_plan,
 };
-
-use crate::plan::consts::{SIFT_TIDB_POINT_MAX, TEXTARRAYOID};
-use crate::plan::consts::{TAG_VAR, UUID_LEN};
+use crate::plan::s1::host::{S1Io, s1_ast_6, s1_exec, s1_exec_6, s1_exec_q};
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::pg::{NUMERICOID, TEXTOID, UUIDOID, VARCHAROID, VARHDRSZ};
+use sift_host::SiftError;
+use sift_pg_agg_abi::acc_par_derive::CColView;
+use sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS;
 const SIFT_COLD_BAD_FLAGS: u32 = (1 << 0) | (1 << 1);
 const GSEL_EMPTY: u32 = 0;
 const GSEL_SPARSE_SEL: u32 = 2;
@@ -45,9 +36,7 @@ use crate::abi::consts::INT4ARRAYOID;
 #[allow(unused_imports)]
 use crate::abi::consts::INT8ARRAYOID;
 use crate::plan::consts::SELF_ITEM_POINTER_ATTNO_INT as SELF_ITEM_POINTER_ATTNO;
-
 fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (tlist, is_table, store_index, tsch_att_first, scanrelid) = {
             let st = &*ptr;
@@ -62,9 +51,7 @@ fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
         let ncols = pg_op(1, tlist, 0, 0)? as usize;
         let mut cols = Vec::with_capacity(ncols);
         let mut leaves = Vec::with_capacity(ncols);
-        let mut covered = true;
-        let mut scored = false;
-
+        let (mut covered, mut scored) = (true, false);
         let (indnatts, indkey_p, first_p) = if !is_table {
             (
                 s1_exec_6(50, [sh, 29, store_index, 0, 0, 0], 28, 0)?[0] as usize,
@@ -75,7 +62,6 @@ fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
             (0, ptr::null(), ptr::null())
         };
         let indkey = opt_slice(indkey_p, indnatts);
-
         for idx in 0..ncols {
             let te = pg_op(2, tlist, 0, idx as i64)?;
             let ex = pg_op(18, te, 0, 0)?;
@@ -166,52 +152,47 @@ fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
                 });
             }
         }
-
         (*ptr).cols = cols;
         (*ptr).leaves = leaves;
         (*ptr).covered = covered;
         (*ptr).scored = scored;
-
         Ok(())
     }
 }
-
 fn view_row_bytes(cols: &[HybridCol], views: *const CColView, r: usize) -> usize {
-    let mut vbytes = 0usize;
-    for col in cols {
-        if col.kind != HC_VAR || col.leaf < 0 {
-            continue;
+    unsafe {
+        let mut vbytes = 0usize;
+        for col in cols {
+            if col.kind != HC_VAR || col.leaf < 0 {
+                continue;
+            }
+            let cv = &*views.add(col.leaf as usize);
+            let isnull = !cv.isnull.is_null() && *cv.isnull.add(r) != 0;
+            if isnull {
+                continue;
+            }
+            let slen = if cv.slen.is_null() {
+                0usize
+            } else {
+                *cv.slen.add(r) as usize
+            };
+            match col.typid {
+                TEXTOID | VARCHAROID => vbytes += VARHDRSZ as usize + slen,
+                UUIDOID => vbytes += UUID_LEN,
+                TEXTARRAYOID | INT4ARRAYOID | INT8ARRAYOID => vbytes += slen,
+                NUMERICOID => vbytes += 32,
+                _ => {}
+            }
         }
-        // SAFETY: `views` covers `col.leaf`.
-        let cv = unsafe { &*views.add(col.leaf as usize) };
-        let isnull = !cv.isnull.is_null() && unsafe { *cv.isnull.add(r) } != 0;
-        if isnull {
-            continue;
-        }
-        let slen = if cv.slen.is_null() {
-            0usize
-        } else {
-            // SAFETY: `cv.slen` covers `r`.
-            unsafe { *cv.slen.add(r) as usize }
-        };
-        match col.typid {
-            TEXTOID | VARCHAROID => vbytes += VARHDRSZ as usize + slen,
-            UUIDOID => vbytes += UUID_LEN,
-            TEXTARRAYOID | INT4ARRAYOID | INT8ARRAYOID => vbytes += slen,
-            NUMERICOID => vbytes += 32,
-            _ => {}
-        }
+        vbytes
     }
-    vbytes
 }
-
 fn decode_view_cell(
     sh: u64,
     col: &HybridCol,
     views: *const CColView,
     r: usize,
 ) -> Result<Option<(usize, bool)>, SiftError> {
-    // SAFETY: `views` covers `col.leaf`.
     let cv_ptr = unsafe { views.add(col.leaf as usize) } as usize as u64;
     let mut io = S1Io {
         a: [sh, 4, cv_ptr, r as u64, u64::from(col.typid), 0],
@@ -228,7 +209,6 @@ fn decode_view_cell(
     }
     Ok(Some((io.out[2] as usize, false)))
 }
-
 #[allow(clippy::too_many_arguments)]
 fn keep_row(
     sh: u64,
@@ -241,7 +221,6 @@ fn keep_row(
     budget: usize,
     r: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let key = *tids.add(r);
         let sc = if scores.is_null() {
@@ -286,9 +265,7 @@ fn keep_row(
         Ok(())
     }
 }
-
 fn row_sink(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (ptr, p) = hyb_shell_ptrs(sh)?;
         let budget = ((p[19] as i64).max(1) as usize) * 512;
@@ -338,9 +315,7 @@ fn row_sink(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         let b = &*(b_ptr as usize as *const CSiftHybridBatch);
@@ -445,7 +420,6 @@ fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
                 let _ = s1_exec_q(2, slot, 0, 0, 0, 7)?;
             }
             let _ = s1_exec_6(50, [sh, 6, or_rows, slot, 0, 0], 29, 0)?;
-
             let st = &mut *ptr;
             if st.or_taken.len() < st.or_taken_max {
                 st.or_taken.insert(key);
@@ -459,9 +433,7 @@ fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn fill_chunk(sh: u64, ptr: *mut RustHybState, ranked: bool) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (_, p) = hyb_shell_ptrs(sh)?;
         let wm = (p[19] as i64).max(1) as usize;

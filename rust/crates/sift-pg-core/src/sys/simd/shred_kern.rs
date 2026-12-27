@@ -1,12 +1,5 @@
-//! C-ABI FFI exports for shredder SIMD kernel tables (`sift_shred_kernels_avx2`,
-//! `sift_shred_kernels_avx512`, `sift_shred_kernels_neon`), replacing
-//! `src/col/shred/{avx2,avx512,neon}.c` and `src/col/shred/vec.h`.
-
+use crate::abi::consts::{SIFT_SHRED_OVERFLOW, SIFT_SHRED_VALUE};
 use core::slice;
-
-use crate::abi::consts::SIFT_SHRED_OVERFLOW;
-use crate::abi::consts::SIFT_SHRED_VALUE;
-
 /// C-ABI mirror of `SiftShredKernels` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -28,28 +21,23 @@ pub struct SiftShredKernels {
         max: *mut f64,
     ) -> bool,
 }
-
 unsafe extern "C" fn state_counts_sc(state: *const u8, n: u32, counts: *mut u32) {
-    let mut c = [0u32; 4];
-    if n > 0 {
-        // SAFETY: caller guarantees `state` holds `n` bytes in `0..=3`.
-        let s = unsafe { slice::from_raw_parts(state, n as usize) };
-        for &b in s {
-            c[usize::from(b & 3)] += 1;
+    unsafe {
+        let mut c = [0u32; 4];
+        if n > 0 {
+            let s = slice::from_raw_parts(state, n as usize);
+            for &b in s {
+                c[usize::from(b & 3)] += 1;
+            }
         }
+        slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c);
     }
-    // SAFETY: caller guarantees `counts` holds 4 writable u32s.
-    unsafe { slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c) };
 }
-
-/// # Safety
-/// Every pointer must be valid for the element counts that the length arguments imply.
 pub unsafe extern "C" fn state_bits_sc(state: *const u8, n: u32, nulls: *mut u64, ovf: *mut u64) {
     let nw = (n as usize).div_ceil(64);
     if nw == 0 {
         return;
     }
-    // SAFETY: caller guarantees `nulls` and `ovf` hold `ceil(n / 64)` u64s and `state` holds `n` bytes.
     unsafe {
         let ns = slice::from_raw_parts_mut(nulls, nw);
         let os = slice::from_raw_parts_mut(ovf, nw);
@@ -62,9 +50,6 @@ pub unsafe extern "C" fn state_bits_sc(state: *const u8, n: u32, nulls: *mut u64
         }
     }
 }
-
-/// # Safety
-/// Every pointer must be valid for the element counts that the length arguments imply.
 #[inline(always)]
 pub unsafe fn minmax_sc<T: Copy + PartialOrd>(
     state: *const u8,
@@ -74,11 +59,8 @@ pub unsafe fn minmax_sc<T: Copy + PartialOrd>(
     min: *mut T,
     max: *mut T,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut found = false;
-        let mut lo = init;
-        let mut hi = init;
+        let (mut found, mut lo, mut hi) = (false, init, init);
         if n > 0 {
             let st = slice::from_raw_parts(state, n as usize);
             let vs = slice::from_raw_parts(val, n as usize);
@@ -103,7 +85,6 @@ pub unsafe fn minmax_sc<T: Copy + PartialOrd>(
         found
     }
 }
-
 unsafe extern "C" fn minmax_i64_sc(
     state: *const u8,
     val: *const i64,
@@ -111,10 +92,8 @@ unsafe extern "C" fn minmax_i64_sc(
     min: *mut i64,
     max: *mut i64,
 ) -> bool {
-    // SAFETY: forwards validated arguments to generic scalar helper.
     unsafe { minmax_sc(state, val, n, 0i64, min, max) }
 }
-
 unsafe extern "C" fn minmax_f64_sc(
     state: *const u8,
     val: *const f64,
@@ -122,18 +101,14 @@ unsafe extern "C" fn minmax_f64_sc(
     min: *mut f64,
     max: *mut f64,
 ) -> bool {
-    // SAFETY: forwards validated arguments to generic scalar helper.
     unsafe { minmax_sc(state, val, n, 0.0f64, min, max) }
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod x86 {
+    use super::{SIFT_SHRED_OVERFLOW, SIFT_SHRED_VALUE, SiftShredKernels};
     use core::arch::x86_64::*;
     use core::ptr;
     use core::slice;
-
-    use super::{SIFT_SHRED_OVERFLOW, SIFT_SHRED_VALUE, SiftShredKernels};
-
     #[inline(always)]
     const fn lowbits(rem: u32) -> u64 {
         if rem >= 64 {
@@ -142,11 +117,9 @@ mod x86 {
             (1u64 << rem) - 1
         }
     }
-
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     unsafe extern "C" fn state_counts_avx2(state: *const u8, n: u32, counts: *mut u32) {
-        // SAFETY: AVX2+POPCNT enabled; caller guarantees `state[..n]` and `counts[..4]`.
         unsafe {
             let z = _mm256_setzero_si256();
             let s1 = _mm256_set1_epi8(1);
@@ -173,11 +146,9 @@ mod x86 {
             slice::from_raw_parts_mut(counts, 4).copy_from_slice(&[c0, c1, c2, c3]);
         }
     }
-
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     unsafe extern "C" fn state_bits_avx2(state: *const u8, n: u32, nulls: *mut u64, ovf: *mut u64) {
-        // SAFETY: AVX2 enabled; caller guarantees valid buffers.
         unsafe {
             let s2 = _mm256_set1_epi8(SIFT_SHRED_VALUE as i8);
             let s3 = _mm256_set1_epi8(SIFT_SHRED_OVERFLOW as i8);
@@ -205,10 +176,8 @@ mod x86 {
             }
         }
     }
-
     #[inline(always)]
     unsafe fn value_lanes_avx2(p: *const u8) -> __m256i {
-        // SAFETY: called inside AVX2 target feature; `p` has 4 readable bytes.
         unsafe {
             let w = ptr::read_unaligned(p.cast::<i32>());
             let b = _mm_cvtsi32_si128(w);
@@ -218,7 +187,6 @@ mod x86 {
             )
         }
     }
-
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     unsafe extern "C" fn minmax_i64_avx2(
@@ -228,7 +196,6 @@ mod x86 {
         min: *mut i64,
         max: *mut i64,
     ) -> bool {
-        // SAFETY: AVX2 enabled; caller guarantees `state[..n]` and `val[..n]`.
         unsafe {
             let imax = _mm256_set1_epi64x(i64::MAX);
             let imin = _mm256_set1_epi64x(i64::MIN);
@@ -272,7 +239,6 @@ mod x86 {
             found
         }
     }
-
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     unsafe extern "C" fn minmax_f64_avx2(
@@ -282,7 +248,6 @@ mod x86 {
         min: *mut f64,
         max: *mut f64,
     ) -> bool {
-        // SAFETY: AVX2 enabled; caller guarantees `state[..n]` and `val[..n]`.
         unsafe {
             let pinf = _mm256_set1_pd(f64::INFINITY);
             let ninf = _mm256_set1_pd(f64::NEG_INFINITY);
@@ -333,11 +298,9 @@ mod x86 {
             found
         }
     }
-
     #[inline(never)]
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
     unsafe extern "C" fn state_counts_avx512(state: *const u8, n: u32, counts: *mut u32) {
-        // SAFETY: AVX-512 enabled.
         unsafe {
             let mut c = [0u32; 4];
             let mut i = 0u32;
@@ -358,7 +321,6 @@ mod x86 {
             slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c);
         }
     }
-
     #[inline(never)]
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
     unsafe extern "C" fn state_bits_avx512(
@@ -367,7 +329,6 @@ mod x86 {
         nulls: *mut u64,
         ovf: *mut u64,
     ) {
-        // SAFETY: AVX-512 enabled.
         unsafe {
             let s2 = _mm512_set1_epi8(SIFT_SHRED_VALUE as i8);
             let s3 = _mm512_set1_epi8(SIFT_SHRED_OVERFLOW as i8);
@@ -381,17 +342,14 @@ mod x86 {
             }
         }
     }
-
     #[inline(always)]
     unsafe fn value_mask8_avx512(state: *const u8, i: u32, n: u32, sv: __m128i) -> __mmask8 {
-        // SAFETY: called inside AVX-512 target feature; `valid` masks tail bytes.
         unsafe {
             let valid = lowbits((n - i).min(8)) as u16;
             let s = _mm_maskz_loadu_epi8(valid, state.add(i as usize).cast());
             _mm_mask_cmpeq_epi8_mask(valid, s, sv) as __mmask8
         }
     }
-
     #[inline(never)]
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
     unsafe extern "C" fn minmax_i64_avx512(
@@ -401,7 +359,6 @@ mod x86 {
         min: *mut i64,
         max: *mut i64,
     ) -> bool {
-        // SAFETY: AVX-512 enabled.
         unsafe {
             let mut mn = _mm512_set1_epi64(i64::MAX);
             let mut mx = _mm512_set1_epi64(i64::MIN);
@@ -421,7 +378,6 @@ mod x86 {
             any != 0
         }
     }
-
     #[inline(never)]
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
     unsafe extern "C" fn minmax_f64_avx512(
@@ -431,7 +387,6 @@ mod x86 {
         min: *mut f64,
         max: *mut f64,
     ) -> bool {
-        // SAFETY: AVX-512 enabled.
         unsafe {
             let mut mn = _mm512_set1_pd(f64::INFINITY);
             let mut mx = _mm512_set1_pd(f64::NEG_INFINITY);
@@ -451,14 +406,12 @@ mod x86 {
             any != 0
         }
     }
-
     pub(crate) const SHRED_TABLE_AVX2: SiftShredKernels = SiftShredKernels {
         state_counts: state_counts_avx2,
         state_bits: state_bits_avx2,
         minmax_i64: minmax_i64_avx2,
         minmax_f64: minmax_f64_avx2,
     };
-
     pub(crate) const SHRED_TABLE_AVX512: SiftShredKernels = SiftShredKernels {
         state_counts: state_counts_avx512,
         state_bits: state_bits_avx512,
@@ -466,42 +419,33 @@ mod x86 {
         minmax_f64: minmax_f64_avx512,
     };
 }
-
 const SHRED_SCALAR_TABLE: SiftShredKernels = SiftShredKernels {
     state_counts: state_counts_sc,
     state_bits: state_bits_sc,
     minmax_i64: minmax_i64_sc,
     minmax_f64: minmax_f64_sc,
 };
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[unsafe(no_mangle)]
 pub static sift_shred_kernels_avx2: SiftShredKernels = x86::SHRED_TABLE_AVX2;
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[unsafe(no_mangle)]
 pub static sift_shred_kernels_avx512: SiftShredKernels = x86::SHRED_TABLE_AVX512;
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 #[unsafe(no_mangle)]
 pub static sift_shred_kernels_avx2: SiftShredKernels = SHRED_SCALAR_TABLE;
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 #[unsafe(no_mangle)]
 pub static sift_shred_kernels_avx512: SiftShredKernels = SHRED_SCALAR_TABLE;
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod neon {
+    use super::{SiftShredKernels, minmax_f64_sc, minmax_i64_sc, state_bits_sc};
     use core::arch::aarch64::*;
     use core::slice;
-
-    use super::{SiftShredKernels, minmax_f64_sc, minmax_i64_sc, state_bits_sc};
-
     #[inline(never)]
     unsafe extern "C" fn state_counts_neon(state: *const u8, n: u32, counts: *mut u32) {
         let mut c = [0u32; 4];
         let mut i = 0u32;
-        // SAFETY: NEON baseline on AArch64.
         unsafe {
             while i + 16 <= n {
                 let (mut a0, mut a1, mut a2, mut a3) =
@@ -527,13 +471,10 @@ mod neon {
             slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c);
         }
     }
-
     #[inline(never)]
     unsafe extern "C" fn state_bits_neon(state: *const u8, n: u32, nulls: *mut u64, ovf: *mut u64) {
-        // SAFETY: forwards validated arguments.
         unsafe { state_bits_sc(state, n, nulls, ovf) };
     }
-
     #[inline(never)]
     unsafe extern "C" fn minmax_i64_neon(
         state: *const u8,
@@ -542,10 +483,8 @@ mod neon {
         min: *mut i64,
         max: *mut i64,
     ) -> bool {
-        // SAFETY: forwards validated arguments.
         unsafe { minmax_i64_sc(state, val, n, min, max) }
     }
-
     #[inline(never)]
     unsafe extern "C" fn minmax_f64_neon(
         state: *const u8,
@@ -554,10 +493,8 @@ mod neon {
         min: *mut f64,
         max: *mut f64,
     ) -> bool {
-        // SAFETY: forwards validated arguments.
         unsafe { minmax_f64_sc(state, val, n, min, max) }
     }
-
     pub(crate) const SHRED_TABLE_NEON: SiftShredKernels = SiftShredKernels {
         state_counts: state_counts_neon,
         state_bits: state_bits_neon,
@@ -565,11 +502,9 @@ mod neon {
         minmax_f64: minmax_f64_neon,
     };
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[unsafe(no_mangle)]
 pub static sift_shred_kernels_neon: SiftShredKernels = neon::SHRED_TABLE_NEON;
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "aarch64")))]
 #[unsafe(no_mangle)]
 pub static sift_shred_kernels_neon: SiftShredKernels = SHRED_SCALAR_TABLE;

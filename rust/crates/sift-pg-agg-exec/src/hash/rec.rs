@@ -1,80 +1,71 @@
-//! Hash-table spill records and their PostgreSQL callbacks.
-
+use super::dist::{sift_dist_bytes, sift_dist_next, sift_dist_next_bytes};
 use super::{dist, table};
 use crate::abi::pg_leaves::{c_try, check_interrupts, fn_ptr};
-use crate::abi::vec::{allocate, resize};
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_host::SiftError;
-
-use super::dist::{sift_dist_bytes, sift_dist_next, sift_dist_next_bytes};
 use crate::abi::vec::{
     CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftRecOrderKey,
     CSiftSaltedHT, PG_MAX_ALLOC_SIZE, SIFT_HT_NO_EXT, align_up, sift_host_current_mcxt,
 };
+use crate::abi::vec::{allocate, resize};
 use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext_ptr;
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
 const REC_STATE: u32 = 1;
 const REC_DISTINCT: u32 = 2;
 const REC_DISTINCT_BYTES: u32 = 3;
 use crate::consts::SIFT_REC_OWN;
-
 const REC_HDR_SIZE: usize = 8;
 const REC_STATE_FIXED: usize = REC_HDR_SIZE + size_of::<CSiftAggSlot64>(); // 72
 const REC_DIST_FIXED: usize = REC_HDR_SIZE + 8 + 16 + 8; // 40
-
 #[inline]
 fn slot_key_bytes(ht: &CSiftSaltedHT, s: &CSiftAggSlot64) -> (*const u8, u32) {
-    if !ht.key_is_wide {
-        return (ptr::null(), 0);
-    }
-    let wk = s.key[0] as usize as *const u32;
-    // SAFETY: `wk` points to a valid `SiftWideKey { len, bytes[] }`.
-    let klen = unsafe { *wk };
-    // SAFETY: payload follows 4-byte length.
-    let kb = unsafe { wk.cast::<u8>().add(4) };
-    (kb, klen)
-}
-
-fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
-    if len <= b.cap as usize {
-        return Ok(());
-    }
-    let mut cap = (b.cap as usize).max(512);
-    while cap < len {
-        cap = cap.saturating_mul(2);
-    }
-    if cap > PG_MAX_ALLOC_SIZE {
-        if len > PG_MAX_ALLOC_SIZE {
-            return Err(SiftError::limit(
-                "the record of a group of an aggregate exceeds 1 GB",
-                "Group by or aggregate shorter values.",
-            ));
+    unsafe {
+        if !ht.key_is_wide {
+            return (ptr::null(), 0);
         }
-        cap = PG_MAX_ALLOC_SIZE;
+        let wk = s.key[0] as usize as *const u32;
+        let klen = *wk;
+        let kb = wk.cast::<u8>().add(4);
+        (kb, klen)
     }
-    let new_p = if b.p.is_null() {
-        let cx = sift_host_current_mcxt();
-        // SAFETY: allocates record buffer via `SIFT_HOST_TRY`.
-        unsafe { allocate(cx, cap, 8, false) }?
-    } else {
-        // SAFETY: reallocates existing record buffer via `SIFT_HOST_TRY`.
-        unsafe { resize(b.p.cast(), cap) }?
-    }
-    .cast::<u8>();
-    b.p = new_p;
-    b.cap = cap as u32;
-    Ok(())
 }
-
+fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
+    unsafe {
+        if len <= b.cap as usize {
+            return Ok(());
+        }
+        let mut cap = (b.cap as usize).max(512);
+        while cap < len {
+            cap = cap.saturating_mul(2);
+        }
+        if cap > PG_MAX_ALLOC_SIZE {
+            if len > PG_MAX_ALLOC_SIZE {
+                return Err(SiftError::limit(
+                    "the record of a group of an aggregate exceeds 1 GB",
+                    "Group by or aggregate shorter values.",
+                ));
+            }
+            cap = PG_MAX_ALLOC_SIZE;
+        }
+        let new_p = if b.p.is_null() {
+            let cx = sift_host_current_mcxt();
+            allocate(cx, cap, 8, false)?
+        } else {
+            resize(b.p.cast(), cap)?
+        }
+        .cast::<u8>();
+        b.p = new_p;
+        b.cap = cap as u32;
+        Ok(())
+    }
+}
 unsafe fn build_state(
     b: &mut CSiftRecBuf,
     ht: &CSiftSaltedHT,
     sh: &CSiftRadixShape,
     s: *const CSiftAggSlot64,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*s;
         let (kb, klen) = slot_key_bytes(ht, sr);
@@ -83,7 +74,6 @@ unsafe fn build_state(
             8,
         );
         rec_buf_reserve(b, len)?;
-
         ptr::write_bytes(b.p, 0, len);
         ptr::copy_nonoverlapping((len as u32).to_ne_bytes().as_ptr(), b.p, 4);
         ptr::copy_nonoverlapping(REC_STATE.to_ne_bytes().as_ptr(), b.p.add(4), 4);
@@ -107,11 +97,9 @@ unsafe fn build_state(
         if klen > 0 && !kb.is_null() {
             ptr::copy_nonoverlapping(kb, at, klen as usize);
         }
-
         Ok(len as u32)
     }
 }
-
 unsafe fn build_distinct(
     b: &mut CSiftRecBuf,
     ht: &CSiftSaltedHT,
@@ -121,13 +109,11 @@ unsafe fn build_distinct(
     vbytes: *const u8,
     vlen: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*s;
         let (kb, klen) = slot_key_bytes(ht, sr);
         let len = align_up(REC_DIST_FIXED + (klen as usize) + (vlen as usize), 8);
         rec_buf_reserve(b, len)?;
-
         ptr::write_bytes(b.p, 0, len);
         let mut at = b.p;
         ptr::copy_nonoverlapping((len as u32).to_ne_bytes().as_ptr(), at, 4);
@@ -149,11 +135,9 @@ unsafe fn build_distinct(
         if vlen > 0 && !vbytes.is_null() {
             ptr::copy_nonoverlapping(vbytes, at.add(klen as usize), vlen as usize);
         }
-
         Ok(len as u32)
     }
 }
-
 pub(crate) unsafe fn flush(
     ht: *const CSiftSaltedHT,
     sh: *const CSiftRadixShape,
@@ -161,7 +145,6 @@ pub(crate) unsafe fn flush(
     put: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: callbacks use the shape's ABI. Each put consumes its record before the next buffer write.
     unsafe {
         if !(*sh).flush.is_null() {
             let flush: unsafe extern "C" fn(
@@ -202,8 +185,7 @@ pub(crate) unsafe fn flush(
             }
             let mut pos = 0;
             if (*set).wide {
-                let mut bytes = ptr::null();
-                let mut size = 0;
+                let (mut bytes, mut size) = (ptr::null(), 0);
                 while sift_dist_next_bytes(set, &mut pos, &mut bytes, &mut size) {
                     let len = build_distinct(
                         b,
@@ -227,16 +209,10 @@ pub(crate) unsafe fn flush(
     }
     Ok(())
 }
-
-/// Extracts sort order key from a serialized record (`sift_rec_order_key`).
-///
-/// # Safety
-/// `sh` and `rec` must be valid pointers.
 pub unsafe extern "C" fn sift_rec_order_key(
     sh: *const CSiftRadixShape,
     rec: *const u8,
 ) -> CSiftRecOrderKey {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (shape, kind, key_at) = (
             &*sh,
@@ -274,25 +250,20 @@ pub unsafe extern "C" fn sift_rec_order_key(
         out
     }
 }
-
 pub(crate) unsafe fn set_distinct_count(
     merge: &CSiftRecMerge,
     slot: *mut CSiftAggSlot64,
     count: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: The slot has a distinct-set pointer at the extension offset defined by the merge shape.
     unsafe {
-        let ht = &*merge.ht;
-        let offset = (*merge.shape).ext_dist_off as usize;
+        let (ht, offset) = (&*merge.ht, (*merge.shape).ext_dist_off as usize);
         let set = allocate(ht.cxt, size_of::<CSiftDistSet>(), 8, true)?.cast::<CSiftDistSet>();
         (*set).final_count = count;
         *ht_ext_ptr(ht, slot).add(offset).cast::<*mut CSiftDistSet>() = set;
     }
     Ok(())
 }
-
 unsafe fn aligned_ext(m: &mut CSiftRecMerge, ext: *const u8) -> Result<*const u8, SiftError> {
-    // SAFETY: the record has one full extension block after its slot.
     unsafe {
         let ht = &*m.ht;
         let stride = ht.ext_stride as usize;
@@ -306,16 +277,13 @@ unsafe fn aligned_ext(m: &mut CSiftRecMerge, ext: *const u8) -> Result<*const u8
         Ok(m.ext_copy)
     }
 }
-
 unsafe fn upsert(
     m: &CSiftRecMerge,
     hash: u64,
     key: &[u64; 2],
     bytes: *const u8,
 ) -> Result<(*mut CSiftAggSlot64, *mut u8, bool), SiftError> {
-    let mut found = false;
-    let mut slot = ptr::null_mut();
-    // SAFETY: the shape identifies the key encoding and the slot belongs to this table.
+    let (mut found, mut slot) = (false, ptr::null_mut());
     unsafe {
         let ht = &mut *m.ht;
         if (*m.shape).wide_key {
@@ -332,7 +300,6 @@ unsafe fn upsert(
         Ok((slot, dst, !found))
     }
 }
-
 unsafe fn initialize(
     shape: &CSiftRadixShape,
     slot: *mut CSiftAggSlot64,
@@ -347,12 +314,10 @@ unsafe fn initialize(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn merge_state(
     m: &mut CSiftRecMerge,
     rec: *const u8,
 ) -> Result<*mut CSiftAggSlot64, SiftError> {
-    // SAFETY: state records contain a potentially unaligned slot, its extension, then the wide key.
     unsafe {
         let shape = &*m.shape;
         let src = rec
@@ -383,9 +348,7 @@ pub(crate) unsafe fn merge_state(
         Ok(slot)
     }
 }
-
 pub(crate) unsafe fn merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), SiftError> {
-    // SAFETY: the record kind determines its payload layout and the callbacks on the live shape.
     unsafe {
         let shape = &*(*m).shape;
         let kind = rec.add(4).cast::<u32>().read_unaligned();

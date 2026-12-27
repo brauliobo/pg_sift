@@ -1,14 +1,3 @@
-//! Derived-list lookup key verification (`two_preagg_derived_keys.c`), driving
-//! PlanState traversal in Rust over the thin PG AST step leaf `sift_f2pg_two_ps_inspect`.
-
-use core::ffi::c_void;
-
-use sift_abi::SiftErrBuf;
-use sift_f2_agg::two_preagg::derived_keys::{
-    ConstEqPred, DerivedKeySlotInput, const_entity_pred_matches, match_derived_key_slots,
-    plan_entity_key_match,
-};
-
 use crate::common::err_failed;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::two::core::abi::{
@@ -16,9 +5,14 @@ use crate::two::core::abi::{
     dlh_fk_leaf, dlh_raw_key_leaf, offer_leaf,
 };
 use crate::two::core::pg::{sift_f2pg_two_list_nth_ptr, sift_f2pg_two_ps_inspect};
+use core::ffi::c_void;
+use sift_abi::SiftErrBuf;
+use sift_f2_agg::two_preagg::derived_keys::{
+    ConstEqPred, DerivedKeySlotInput, const_entity_pred_matches, match_derived_key_slots,
+    plan_entity_key_match,
+};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
-
 unsafe fn entity_scan_pk_eq(
     mut ps: *mut c_void,
     mut pslot: i16,
@@ -27,38 +21,37 @@ unsafe fn entity_scan_pk_eq(
     val_out: Option<&mut i64>,
     err: *mut SiftErrBuf,
 ) -> bool {
-    for _depth in 0..16 {
-        let mut step = CTwoPsStep::default();
-        // SAFETY: `sift_f2pg_two_ps_inspect` is `F2AGG_TRY`-guarded.
-        unsafe { sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, err) };
-        return_on_error!(err, false);
-        match step.kind {
-            2 => {
-                ps = step.child;
-                pslot = step.next_p;
-            }
-            4 => {
-                if let Some(v) = val_out {
-                    *v = step.pk_val;
+    unsafe {
+        for _depth in 0..16 {
+            let mut step = CTwoPsStep::default();
+            sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, err);
+            return_on_error!(err, false);
+            match step.kind {
+                2 => {
+                    ps = step.child;
+                    pslot = step.next_p;
                 }
-                return true;
+                4 => {
+                    if let Some(v) = val_out {
+                        *v = step.pk_val;
+                    }
+                    return true;
+                }
+                _ => return false,
             }
-            _ => return false,
         }
-    }
-    let mut step = CTwoPsStep::default();
-    // SAFETY: final leaf check at depth 16 matching C loop exit.
-    unsafe { sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, err) };
-    return_on_error!(err, false);
-    if step.kind == 4 {
-        if let Some(v) = val_out {
-            *v = step.pk_val;
+        let mut step = CTwoPsStep::default();
+        sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, err);
+        return_on_error!(err, false);
+        if step.kind == 4 {
+            if let Some(v) = val_out {
+                *v = step.pk_val;
+            }
+            return true;
         }
-        return true;
+        false
     }
-    false
 }
-
 unsafe fn base_pair_matches(
     ps: *mut c_void,
     kslot: i16,
@@ -66,7 +59,6 @@ unsafe fn base_pair_matches(
     h: *const SiftDerivedListHdr,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut step = CTwoPsStep::default();
         sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step, err);
@@ -98,7 +90,6 @@ unsafe fn base_pair_matches(
         }
     }
 }
-
 unsafe fn entity_key_matches(
     u: &CTwoUnRun,
     ext: &CSiftTwoExtPlan,
@@ -107,7 +98,6 @@ unsafe fn entity_key_matches(
     key: &CSiftAggCol,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `u.x`, `u.pipe`, `u.cols` are valid per `UnRun` invariant.
     unsafe {
         let dim = if key.src == TWO_SAGG_SRC_DIM {
             Some(&(*u.x).dim[key.dim as usize])
@@ -190,7 +180,6 @@ unsafe fn entity_key_matches(
         false
     }
 }
-
 pub(crate) unsafe fn two_preagg_derived_keys_match(
     u: &CTwoUnRun,
     ext: &CSiftTwoExtPlan,
@@ -198,7 +187,6 @@ pub(crate) unsafe fn two_preagg_derived_keys_match(
     h: &SiftDerivedListHdr,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `u.x` is valid and `ext.dead_left_dim >= 0`.
     unsafe {
         let dl = &ext.dead_lookup;
         let e = &(*u.x).elem;

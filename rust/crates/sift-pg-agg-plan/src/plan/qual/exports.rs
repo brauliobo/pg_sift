@@ -1,16 +1,9 @@
-//! Direct `#[unsafe(no_mangle)] extern "C"` exports for `qual` and `qual_jsonb`
-//! symbols (eliminating C wrapper boilerplate from `agg_plan_leaf_ast.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-
+pub use crate::pg::p2u;
 use crate::plan::qual::{batch as s1_qual, jsonb as s1_qual_jsonb};
 use crate::plan::s1::host::{S1Io, s1_pg_call};
-
-pub use crate::pg::p2u;
-
+use core::ffi::{c_char, c_int, c_void};
 #[inline]
 fn call_q(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
-    // SAFETY: caller is a PG C entrypoint.
     unsafe {
         s1_pg_call([0u64; 4], || {
             let mut io = S1Io {
@@ -24,10 +17,8 @@ fn call_q(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
         })
     }
 }
-
 #[inline]
 fn call_jb(entry: u32, a: [u64; 6], i0: i64) -> [u64; 4] {
-    // SAFETY: caller is a PG C entrypoint.
     unsafe {
         s1_pg_call([0u64; 4], || {
             let mut io = S1Io {
@@ -41,9 +32,6 @@ fn call_jb(entry: u32, a: [u64; 6], i0: i64) -> [u64; 4] {
         })
     }
 }
-
-// ---- qual (entries 90..116) ----
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgqual_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
@@ -52,7 +40,6 @@ pub unsafe extern "C" fn sift_agg_pgqual_plan_ok(
 ) -> bool {
     call_q(90, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgqual_prepare(
     cx: *mut c_void,
@@ -67,7 +54,6 @@ pub unsafe extern "C" fn sift_agg_pgqual_prepare(
         0,
     )[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_plan_stage(
     root: *mut sift_abi::HostPlannerInfo,
@@ -76,7 +62,6 @@ pub unsafe extern "C" fn sift_agg_bq_plan_stage(
 ) -> c_int {
     call_q(94, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] as c_int
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
@@ -85,12 +70,10 @@ pub unsafe extern "C" fn sift_agg_bq_plan_ok(
 ) -> bool {
     call_q(95, [p2u(root), p2u(inp), p2u(clause), 0, 0, 0], 0, 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_step(clause: *const c_void) -> i64 {
     call_q(96, [p2u(clause), 0, 0, 0, 0, 0], 0, 0)[0] as i64
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_clause_stage(
     inp: *const c_void,
@@ -98,24 +81,20 @@ pub unsafe extern "C" fn sift_agg_bq_clause_stage(
 ) -> c_int {
     call_q(97, [p2u(inp), p2u(clause), 0, 0, 0, 0], 0, 0)[0] as c_int
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_vx_stable(inp: *const c_void, quals: *const c_void) -> bool {
     call_q(98, [p2u(inp), p2u(quals), 0, 0, 0, 0], 0, 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_runs_pg(inp: *const c_void, clause: *const c_void) -> bool {
     call_q(99, [p2u(inp), p2u(clause), 0, 0, 0, 0], 0, 0)[0] != 0
 }
-
 pub unsafe extern "C" fn sift_agg_bq_pg_clauses(
     ix: *const c_void,
     vqual: *const c_void,
 ) -> *mut c_void {
     call_q(100, [p2u(ix), p2u(vqual), 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_open(
     cx: *mut c_void,
@@ -133,12 +112,10 @@ pub unsafe extern "C" fn sift_agg_bq_open(
         0,
     )[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_uncast(quals: *const c_void) -> *mut c_void {
     call_q(102, [p2u(quals), 0, 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_open_uncast(
     cx: *mut c_void,
@@ -156,12 +133,10 @@ pub unsafe extern "C" fn sift_agg_bq_open_uncast(
         0,
     )[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_filter(bq: *mut c_void, bs: *mut c_void) {
     let _ = call_q(104, [p2u(bq), p2u(bs), 0, 0, 0, 0], 0, 0);
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(
     bq: *mut c_void,
@@ -175,7 +150,6 @@ pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(
         i64::from(nquals),
     );
 }
-
 pub unsafe fn sift_agg_bq_text(
     bq: *const c_void,
     next: *mut c_int,
@@ -183,7 +157,6 @@ pub unsafe fn sift_agg_bq_text(
 ) -> *const c_void {
     call_q(106, [p2u(bq), p2u(next), p2u(attno), 0, 0, 0], 0, 0)[0] as usize as *const c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32) -> c_int {
     call_q(
@@ -193,11 +166,9 @@ pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32
         0,
     )[0] as c_int
 }
-
 pub unsafe extern "C" fn sift_agg_qual_like_exact(pattern: *const c_void) -> bool {
     call_q(108, [p2u(pattern), 0, 0, 0, 0, 0], 0, 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_scankeys(
     ps: *mut c_void,
@@ -225,7 +196,6 @@ pub unsafe extern "C" fn sift_agg_qual_scankeys(
         0,
     );
 }
-
 pub unsafe extern "C" fn sift_agg_qual_eval_null_test(
     guard: *const c_void,
     params: *mut c_void,
@@ -233,24 +203,20 @@ pub unsafe extern "C" fn sift_agg_qual_eval_null_test(
 ) -> bool {
     let out = call_q(110, [p2u(guard), p2u(params), 0, 0, 0, 0], 0, 0);
     if out[0] != 0 && !result.is_null() {
-        // SAFETY: caller provides writable `result`.
         unsafe { *result = out[1] != 0 };
     }
     out[0] != 0
 }
-
 pub unsafe extern "C" fn sift_agg_qual_optional_param(
     clause: *const c_void,
     guard_out: *mut *mut c_void,
 ) -> *mut c_void {
     let out = call_q(111, [p2u(clause), 0, 0, 0, 0, 0], 0, 0);
     if out[0] != 0 && !guard_out.is_null() {
-        // SAFETY: caller provides writable `guard_out`.
         unsafe { *guard_out = out[1] as usize as *mut c_void };
     }
     out[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_plan_optional(
     spec: *const c_void,
@@ -263,7 +229,6 @@ pub unsafe extern "C" fn sift_agg_qual_plan_optional(
     if out[0] == 0 {
         return false;
     }
-    // SAFETY: caller provides writable output pointers.
     unsafe {
         *iq_out = out[1] as usize as *mut c_void;
         *vq_out = out[2] as usize as *mut c_void;
@@ -271,7 +236,6 @@ pub unsafe extern "C" fn sift_agg_qual_plan_optional(
     }
     true
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_specialize_optional(
     spec: *mut c_void,
@@ -285,7 +249,6 @@ pub unsafe extern "C" fn sift_agg_qual_specialize_optional(
         0,
     )[0] != 0
 }
-
 pub unsafe extern "C" fn sift_agg_split_quals(
     cx: *mut c_void,
     root: *mut sift_abi::HostPlannerInfo,
@@ -309,11 +272,9 @@ pub unsafe extern "C" fn sift_agg_split_quals(
         0,
     )[0] != 0
 }
-
 pub unsafe extern "C" fn sift_agg_split_quals_columns(inp: *mut c_void, sq: *const c_void) {
     let _ = call_q(115, [p2u(inp), p2u(sq), 0, 0, 0, 0], 0, 0);
 }
-
 pub unsafe extern "C" fn sift_agg_source_over_quals(
     cx: *mut c_void,
     inner: *mut c_void,
@@ -322,16 +283,12 @@ pub unsafe extern "C" fn sift_agg_source_over_quals(
 ) -> *mut c_void {
     call_q(116, [p2u(cx), p2u(inner), p2u(inp), p2u(sq), 0, 0], 0, 0)[0] as usize as *mut c_void
 }
-
-// ---- qual_jsonb (entries 120..138) ----
-
 pub unsafe extern "C" fn sift_agg_contains_quals(
     rel: *const c_void,
     clause: *const c_void,
 ) -> *mut c_void {
     call_jb(120, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_payload_member(
     payload: *const c_char,
@@ -341,7 +298,6 @@ pub unsafe extern "C" fn sift_agg_json_payload_member(
     out: *mut *const c_char,
     outlen: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = call_jb(
             121,
@@ -355,12 +311,10 @@ pub unsafe extern "C" fn sift_agg_json_payload_member(
         r[0] != 0
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_leaves(rel: *const c_void) -> *const c_void {
     call_jb(122, [p2u(rel), 0, 0, 0, 0, 0], 0)[0] as usize as *const c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_doc_att(
     rel: *const c_void,
@@ -368,16 +322,13 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(
     att: *mut c_int,
 ) -> bool {
     let r = call_jb(123, [p2u(rel), p2u(e), 0, 0, 0, 0], 0);
-    // SAFETY: caller provides writable `att`.
     unsafe { *att = r[1] as c_int };
     r[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_expr_has_jsonb(n: *mut c_void) -> bool {
     call_jb(124, [p2u(n), 0, 0, 0, 0, 0], 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_member(
     e: *const c_void,
@@ -389,32 +340,27 @@ pub unsafe extern "C" fn sift_agg_json_member(
     if r[0] == 0 {
         return false;
     }
-    // SAFETY: caller provides writable output pointers.
     unsafe {
         *doc = r[1] as usize as *const c_void;
         *key = r[2] as usize as *const c_char;
     }
     true
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_doc_chain(
     e: *const c_void,
     path: *mut *mut c_void,
 ) -> *const c_void {
     let r = call_jb(126, [p2u(e), 0, 0, 0, 0, 0], 0);
-    // SAFETY: caller provides writable `path`.
     unsafe { *path = r[1] as usize as *mut c_void };
     r[0] as usize as *const c_void
 }
-
 pub unsafe extern "C" fn sift_agg_json_qual(
     rel: *const c_void,
     clause: *const c_void,
 ) -> *mut c_void {
     call_jb(127, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_presence(
     rel: *const c_void,
@@ -422,11 +368,9 @@ pub unsafe extern "C" fn sift_agg_json_presence(
 ) -> c_int {
     call_jb(128, [p2u(rel), p2u(clause), 0, 0, 0, 0], 0)[0] as c_int
 }
-
 pub unsafe extern "C" fn sift_agg_values_exact(rel: *const c_void) -> bool {
     call_jb(129, [p2u(rel), 0, 0, 0, 0, 0], 0)[0] != 0
 }
-
 pub unsafe extern "C" fn sift_agg_json_group(
     rel: *const c_void,
     e: *const c_void,
@@ -434,7 +378,6 @@ pub unsafe extern "C" fn sift_agg_json_group(
 ) -> bool {
     call_jb(130, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_read(
     rel: *const c_void,
@@ -443,7 +386,6 @@ pub unsafe extern "C" fn sift_agg_json_read(
 ) -> bool {
     call_jb(131, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_map_member(
     rel: *const c_void,
@@ -452,11 +394,9 @@ pub unsafe extern "C" fn sift_agg_json_map_member(
     path: *mut *mut c_void,
 ) -> bool {
     let r = call_jb(132, [p2u(rel), p2u(e), p2u(out), 0, 0, 0], 0);
-    // SAFETY: caller provides writable `path`.
     unsafe { *path = r[1] as usize as *mut c_void };
     r[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_vars(
     rel: *const c_void,
@@ -472,7 +412,6 @@ pub unsafe extern "C" fn sift_agg_json_vars(
         i64::from(values) | (i64::from(truth) << 1),
     )[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_type_col(
     rel: *const c_void,
@@ -481,23 +420,19 @@ pub unsafe extern "C" fn sift_agg_json_type_col(
 ) -> bool {
     call_jb(134, [p2u(rel), p2u(v), p2u(out), 0, 0, 0], 0)[0] != 0
 }
-
 pub unsafe extern "C" fn sift_agg_json_type_clash(s: *const c_void) -> bool {
     call_jb(135, [p2u(s), 0, 0, 0, 0, 0], 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_text_unambiguous(s: *const c_char) -> bool {
     call_jb(136, [p2u(s), 0, 0, 0, 0, 0], 0)[0] != 0
 }
-
 pub unsafe extern "C" fn sift_agg_json_text_qual(
     rel: *const c_void,
     op: *const c_void,
 ) -> *mut c_void {
     call_jb(137, [p2u(rel), p2u(op), 0, 0, 0, 0], 0)[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_append_scankeys(
     jsonqual: *mut c_void,

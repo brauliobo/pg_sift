@@ -1,14 +1,8 @@
-//! C-ABI FFI exports for Format 2.5 `SEC_SCOPE_OPT_DIR` (`0x0424`)
-//! footer parsing, directory planning, and restart/frame-length range verification
-//! (`src/col/f2/cube/opt_stream_v2.c`).
-
-use core::{ptr, slice};
-
 use crate::f2::consts::{
     SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_RESTART, SIFT_OPT_STREAM_VER_V2,
 };
+use core::{ptr, slice};
 const OPT_DIR_HDR_SIZE: usize = 72;
-
 /// Exact 32-byte C-ABI mirror of `SiftScopeOptStreamFooter` in `src/col/f2/cube/record.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -21,7 +15,6 @@ pub struct COptStreamFooter {
     pub restarts_off: u64,
     pub lengths_off: u64,
 }
-
 /// Exact 72-byte C-ABI mirror of `SiftScopeOptDirHdr` in `src/col/f2/cube/record.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -32,14 +25,11 @@ pub struct COptDirHdr {
     pub dset: COptStreamFooter,
     pub group: COptStreamFooter,
 }
-
 use crate::f2::storage::common::{read_u32_le, read_u64_le};
-
 #[inline]
 pub fn read_u16_le(b: &[u8], off: usize) -> u16 {
     u16::from_le_bytes([b[off], b[off + 1]])
 }
-
 fn decode_footer(b: &[u8], off: usize) -> COptStreamFooter {
     COptStreamFooter {
         magic: read_u32_le(b, off),
@@ -51,11 +41,6 @@ fn decode_footer(b: &[u8], off: usize) -> COptStreamFooter {
         lengths_off: read_u64_le(b, off + 24),
     }
 }
-
-/// Computes `SiftScopeOptDirHdr` offsets for dset and lazy-group streams (`sift_rs_opt_plan_dir`).
-///
-/// # Safety
-/// `dh_out` must point to writable `COptDirHdr`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_opt_plan_dir(
@@ -92,7 +77,6 @@ pub unsafe extern "C" fn sift_rs_opt_plan_dir(
     };
     let dset = plan(dset_magic, dset_nframes, dset_nrestarts, &mut off);
     let group = plan(group_magic, group_nframes, group_nrestarts, &mut off);
-    // SAFETY: `dh_out` checked non-null.
     unsafe {
         ptr::write(
             dh_out,
@@ -106,12 +90,6 @@ pub unsafe extern "C" fn sift_rs_opt_plan_dir(
         );
     }
 }
-
-/// Validates a `SEC_SCOPE_OPT_DIR` header and extracts the footer for `expect_magic`
-/// (`sift_opt_dir_read_footer`).
-///
-/// # Safety
-/// `hdr_bytes` holds `hdr_len` readable bytes; `ft_out` is writable.
 pub(crate) unsafe fn sift_rs_opt_dir_read_footer(
     hdr_bytes: *const u8,
     hdr_len: usize,
@@ -119,56 +97,51 @@ pub(crate) unsafe fn sift_rs_opt_dir_read_footer(
     expect_magic: u32,
     ft_out: *mut COptStreamFooter,
 ) -> bool {
-    if hdr_bytes.is_null() || hdr_len < OPT_DIR_HDR_SIZE || dir_total_len < OPT_DIR_HDR_SIZE as u64
-    {
-        return false;
+    unsafe {
+        if hdr_bytes.is_null()
+            || hdr_len < OPT_DIR_HDR_SIZE
+            || dir_total_len < OPT_DIR_HDR_SIZE as u64
+        {
+            return false;
+        }
+        let raw = slice::from_raw_parts(hdr_bytes, hdr_len);
+        let magic = read_u32_le(raw, 0);
+        let version = read_u16_le(raw, 4);
+        let flags = read_u16_le(raw, 6);
+        if magic != SIFT_OPT_DIR_MAGIC || version != SIFT_OPT_STREAM_VER_V2 || flags != 0 {
+            return false;
+        }
+        let src = if expect_magic == SIFT_OPT_STREAM_MAGIC_DSET {
+            decode_footer(raw, 8)
+        } else {
+            decode_footer(raw, 40)
+        };
+        if src.magic != expect_magic
+            || src.version != SIFT_OPT_STREAM_VER_V2
+            || src.flags != 0
+            || src.nframes == 0
+        {
+            return false;
+        }
+        let expect_restarts = src.nframes.div_ceil(SIFT_OPT_STREAM_RESTART);
+        if src.nrestarts != expect_restarts {
+            return false;
+        }
+        let (rbytes, lbytes) = (u64::from(src.nrestarts) * 8, u64::from(src.nframes) * 4);
+        if src.restarts_off < OPT_DIR_HDR_SIZE as u64
+            || src.restarts_off > dir_total_len
+            || rbytes > dir_total_len - src.restarts_off
+            || src.lengths_off != src.restarts_off + rbytes
+            || lbytes > dir_total_len - src.lengths_off
+        {
+            return false;
+        }
+        if !ft_out.is_null() {
+            ptr::write(ft_out, src);
+        }
+        true
     }
-    // SAFETY: caller guarantees `hdr_bytes` holds `hdr_len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(hdr_bytes, hdr_len) };
-    let magic = read_u32_le(raw, 0);
-    let version = read_u16_le(raw, 4);
-    let flags = read_u16_le(raw, 6);
-    if magic != SIFT_OPT_DIR_MAGIC || version != SIFT_OPT_STREAM_VER_V2 || flags != 0 {
-        return false;
-    }
-    let src = if expect_magic == SIFT_OPT_STREAM_MAGIC_DSET {
-        decode_footer(raw, 8)
-    } else {
-        decode_footer(raw, 40)
-    };
-    if src.magic != expect_magic
-        || src.version != SIFT_OPT_STREAM_VER_V2
-        || src.flags != 0
-        || src.nframes == 0
-    {
-        return false;
-    }
-    let expect_restarts = src.nframes.div_ceil(SIFT_OPT_STREAM_RESTART);
-    if src.nrestarts != expect_restarts {
-        return false;
-    }
-    let rbytes = u64::from(src.nrestarts) * 8;
-    let lbytes = u64::from(src.nframes) * 4;
-    if src.restarts_off < OPT_DIR_HDR_SIZE as u64
-        || src.restarts_off > dir_total_len
-        || rbytes > dir_total_len - src.restarts_off
-        || src.lengths_off != src.restarts_off + rbytes
-        || lbytes > dir_total_len - src.lengths_off
-    {
-        return false;
-    }
-    if !ft_out.is_null() {
-        // SAFETY: caller guarantees `ft_out` is writable.
-        unsafe { ptr::write(ft_out, src) };
-    }
-    true
 }
-
-/// Verifies restart offsets and frame lengths for one block of up to 16 frames
-/// (`sift_opt_stream_verify_ranges`).
-///
-/// # Safety
-/// `lens` holds `cnt` readable u32s; `off_io` is writable.
 pub(crate) unsafe fn sift_rs_opt_verify_block(
     roff: u64,
     lens: *const u32,
@@ -184,7 +157,6 @@ pub(crate) unsafe fn sift_rs_opt_verify_block(
         return false;
     }
     if cnt > 0 {
-        // SAFETY: caller guarantees `lens` holds `cnt` readable u32s.
         for &l in unsafe { slice::from_raw_parts(lens, cnt as usize) } {
             let lu = u64::from(l);
             if off > pay_end || lu > pay_end - off {

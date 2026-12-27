@@ -1,22 +1,14 @@
-//! Live C-ABI FFI shims for Format 2 DDL column-map/validation, VACUUM dead-TID
-//! batcher & chunk compaction planner, snapshot key cache, scan bitmask, blob
-//! extent slicing, and page row filtering, backed by `#![forbid(unsafe_code)]`
-//! `sift-table-am::ddl_vac_engine`.
-
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use std::collections::HashMap;
-
+pub use sift_abi::ffi::CSiftExtent as CExtent;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::ddl_vac_engine::{
     CurColSpec, F2SnapKey, F2VacDeadBatch, PartColId, SIFT_DV_MASK_WORDS, VacPartInput,
     analyze_block_granule_range, build_col_map_plan, coalesce_tid_block_runs, ddl_is_time_oid,
     ddl_type_storage_compat, filter_vblock_granule_rows, plan_compact_chunks,
     sample_granule_is_dense, scan_next_selected, slice_blob_extents, snap_key_matches,
 };
-
-pub use sift_abi::ffi::CSiftExtent as CExtent;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
+use std::collections::HashMap;
 /// C-ABI mirror of `SiftPartColIdentity` (`src/col/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -28,8 +20,6 @@ pub struct CPartColId {
     pub flags: u8,
     pub path_hash16: u16,
 }
-
-/// C-ABI input per current column for `sift_rs_f2_build_col_map_plan`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCurColSpec {
@@ -43,8 +33,6 @@ pub struct CCurColSpec {
     pub path_hash16: u16,
     pub _pad2: u16,
 }
-
-/// C-ABI output per current column for `sift_rs_f2_build_col_map_plan`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CColMapEntry {
@@ -53,8 +41,6 @@ pub struct CColMapEntry {
     pub old_scale: u8,
     pub mode: c_int,
 }
-
-/// C-ABI input per part for `sift_rs_f2_vac_plan_chunks`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVacPartInput {
@@ -65,7 +51,6 @@ pub struct CVacPartInput {
     pub key_lo: [u8; 40],
     pub key_hi: [u8; 40],
 }
-
 impl From<&CPartColId> for PartColId {
     fn from(p: &CPartColId) -> Self {
         Self {
@@ -78,7 +63,6 @@ impl From<&CPartColId> for PartColId {
         }
     }
 }
-
 impl From<&CCurColSpec> for CurColSpec {
     fn from(c: &CCurColSpec) -> Self {
         Self {
@@ -92,7 +76,6 @@ impl From<&CCurColSpec> for CurColSpec {
         }
     }
 }
-
 impl From<&CVacPartInput> for VacPartInput {
     fn from(p: &CVacPartInput) -> Self {
         Self {
@@ -105,19 +88,9 @@ impl From<&CVacPartInput> for VacPartInput {
         }
     }
 }
-
 thread_local! {
     static F2_SNAP_KEYS: RefCell<HashMap<usize, F2SnapKey>> = RefCell::new(HashMap::new());
 }
-
-// ============================================================================
-// 1. DDL helpers (`ddl_pg.c`)
-// ============================================================================
-
-/// Computes `SiftF2ColMap` entries and `leaf_of_phys` in pure safe Rust.
-///
-/// # Safety
-/// All array pointers must cover their declared lengths; `has_missing_out` must be writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f2_ddl_col_map_plan(
     ids: *const CPartColId,
@@ -128,7 +101,6 @@ pub unsafe extern "C" fn sift_rs_f2_ddl_col_map_plan(
     leaf_of_phys_out: *mut i16,
     has_missing_out: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ids_s, cur_s, ent_out, lop_out) = (
             opt_slice(ids, nids.max(0) as usize),
@@ -151,8 +123,6 @@ pub unsafe extern "C" fn sift_rs_f2_ddl_col_map_plan(
         sift_pg_base::guard::write_opt(has_missing_out, has_missing);
     }
 }
-
-/// Type-storage compatibility check (`ddl_pg.c`).
 pub extern "C" fn sift_rs_f2_ddl_type_compat(
     headerless: bool,
     from_kind: u8,
@@ -165,31 +135,17 @@ pub extern "C" fn sift_rs_f2_ddl_type_compat(
         headerless, from_kind, to_kind, from_bare, to_bare, from_num64,
     )
 }
-
-/// Checks whether a type OID is a `sift_table` time type.
 pub extern "C" fn sift_rs_f2_ddl_is_time(typid: u32) -> bool {
     ddl_is_time_oid(typid)
 }
-
-// ============================================================================
-// 2. VACUUM dead-TID batcher & chunk compaction planner (`vac_pg.c`)
-// ============================================================================
-
 pub extern "C" fn sift_rs_f2_vac_batch_new() -> *mut c_void {
     Box::into_raw(Box::new(F2VacDeadBatch::default())).cast::<c_void>()
 }
-
-/// # Safety
-/// `b` must be null or returned by `sift_rs_f2_vac_batch_new`.
 pub unsafe extern "C" fn sift_rs_f2_vac_batch_free(b: *mut c_void) {
     if !b.is_null() {
-        // SAFETY: created via `Box::into_raw`.
         let _ = unsafe { Box::from_raw(b.cast::<F2VacDeadBatch>()) };
     }
 }
-
-/// # Safety
-/// `b` must be valid; `tids` must have `n` readable entries.
 pub unsafe extern "C" fn sift_rs_f2_vac_batch_push(
     b: *mut c_void,
     tids: *const u64,
@@ -199,7 +155,6 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_push(
     if b.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees valid `b` and `tids[0..n]`.
     let (batch, slice) = unsafe {
         (
             &mut *b.cast::<F2VacDeadBatch>(),
@@ -208,16 +163,12 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_push(
     };
     batch.push_slice(slice, max_tids as usize) as u32
 }
-
-/// # Safety
-/// `b` must be valid; optional out pointers must be writable.
 pub unsafe extern "C" fn sift_rs_f2_vac_batch_stats(
     b: *const c_void,
     ntids_out: *mut u32,
     total_out: *mut u64,
     batches_out: *mut c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return;
@@ -230,11 +181,6 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_stats(
         sift_pg_base::guard::write_opt(batches_out, batch.batches);
     }
 }
-
-/// Drains dead TIDs sorted/deduped by block, invoking `emit_blk(ctx, blk, offs, noffs)`.
-///
-/// # Safety
-/// `b` and `emit_blk` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
     b: *mut c_void,
@@ -242,24 +188,19 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
     emit_blk: Option<unsafe extern "C" fn(*mut c_void, u32, *const u16, c_int)>,
     ctx: *mut c_void,
 ) {
-    if b.is_null() {
-        return;
-    }
-    // SAFETY: `b` is a valid `F2VacDeadBatch`.
-    let batch = unsafe { &mut *b.cast::<F2VacDeadBatch>() };
-    let runs = batch.drain_block_runs(max_per_block.max(1) as usize);
-    if let Some(cb) = emit_blk {
-        for (blk, offs) in runs {
-            // SAFETY: `offs` stays alive for this synchronous callback.
-            unsafe { cb(ctx, blk, offs.as_ptr(), offs.len() as c_int) };
+    unsafe {
+        if b.is_null() {
+            return;
+        }
+        let batch = &mut *b.cast::<F2VacDeadBatch>();
+        let runs = batch.drain_block_runs(max_per_block.max(1) as usize);
+        if let Some(cb) = emit_blk {
+            for (blk, offs) in runs {
+                cb(ctx, blk, offs.as_ptr(), offs.len() as c_int);
+            }
         }
     }
 }
-
-/// Plans chunk compaction groups and invokes `run_grp(ctx, gens, ngens, out_bytes) -> bool`.
-///
-/// # Safety
-/// All array pointers and `run_grp` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f2_vac_plan_chunks(
     parts: *const CVacPartInput,
@@ -271,7 +212,6 @@ pub unsafe extern "C" fn sift_rs_f2_vac_plan_chunks(
     run_grp: Option<unsafe extern "C" fn(*mut c_void, *const u64, c_int, u64) -> bool>,
     ctx: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ps, ws) = (
             opt_slice(parts, np.max(0) as usize),
@@ -288,16 +228,6 @@ pub unsafe extern "C" fn sift_rs_f2_vac_plan_chunks(
         }
     }
 }
-
-// ============================================================================
-// 3. Snapshot Key Cache (`slot_fetch_pg.c`)
-// ============================================================================
-
-/// Checks whether `fetch_ptr`'s cached snapshot matches the supplied fields; if not, updates it
-/// and returns `false` (indicating caller must re-initialize `vis`).
-///
-/// # Safety
-/// `xip` and `subxip` must cover `xcnt` and `nsub` entries when `mvcc` is true.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_snap_key_check(
     fetch_ptr: *const c_void,
@@ -321,7 +251,6 @@ pub unsafe fn sift_rs_f2_snap_key_check(
     let mvcc = snap_type == snap_mvcc;
     let mut xids = Vec::new();
     if mvcc {
-        // SAFETY: caller guarantees `xip[0..xcnt]` and `subxip[0..nsub]` are readable.
         let (xs, sxs) = unsafe {
             (
                 opt_slice(xip, xcnt as usize),
@@ -355,8 +284,6 @@ pub unsafe fn sift_rs_f2_snap_key_check(
         false
     })
 }
-
-/// Removes the cached snapshot key when a `SiftTblF2Fetch` is destroyed.
 pub fn sift_rs_f2_snap_key_drop(fetch_ptr: *const c_void) {
     if !fetch_ptr.is_null() {
         F2_SNAP_KEYS.with(|m| {
@@ -364,15 +291,6 @@ pub fn sift_rs_f2_snap_key_drop(fetch_ptr: *const c_void) {
         });
     }
 }
-
-// ============================================================================
-// 4. Scan Bitmask, Page Filter, Blob Extent Slicer & Block-Run Coalescer
-// ============================================================================
-
-/// Next set bit in `sel[0..SIFT_DV_MASK_WORDS]` (`sc_next_sel` in `scan_pg_ext.c`).
-///
-/// # Safety
-/// `sel` must point to `SIFT_DV_MASK_WORDS` readable `u64`s.
 pub unsafe fn sift_rs_f2_scan_next_sel(
     sel: *const u64,
     nrows: c_int,
@@ -383,13 +301,9 @@ pub unsafe fn sift_rs_f2_scan_next_sel(
         return -1;
     }
     let mut arr = [0u64; SIFT_DV_MASK_WORDS];
-    // SAFETY: caller provides `SIFT_DV_MASK_WORDS` readable words.
     arr.copy_from_slice(unsafe { opt_slice(sel, SIFT_DV_MASK_WORDS) });
     scan_next_selected(&arr, nrows, cur_r, step)
 }
-
-/// Computes ANALYZE granule slice `[lo_out, hi_out)` for block `blk`.
-///
 pub fn sift_rs_f2_analyze_blk_range(
     total: u64,
     blk: u32,
@@ -402,12 +316,6 @@ pub fn sift_rs_f2_analyze_blk_range(
     *hi_out = hi;
     lo < hi
 }
-
-/// Filters granule `tids[0..nrows]` for vblock `vb` and optional `offs[0..no]`.
-/// Writes `(row, off)` pairs into `rows_out`/`offs_out` (capacity `nrows`), returning count.
-///
-/// # Safety
-/// All non-null pointers must have sufficient capacity.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f2_page_filter_rows(
     tids: *const u64,
@@ -419,7 +327,6 @@ pub unsafe extern "C" fn sift_rs_f2_page_filter_rows(
     rows_out: *mut u16,
     offs_out: *mut u16,
 ) -> c_int {
-    // SAFETY: caller guarantees valid slices.
     let (ts, want, r_out, o_out) = unsafe {
         (
             opt_slice(tids, usize::from(nrows)),
@@ -439,11 +346,6 @@ pub unsafe extern "C" fn sift_rs_f2_page_filter_rows(
     }
     hits.len() as c_int
 }
-
-/// Slices `need` pages from `ext[0..ne]`, updating `*ei` and `*off`, writing into `cut_out`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_f2_blob_slice_extents(
     ext: *const CExtent,
     ne: c_int,
@@ -453,7 +355,6 @@ pub unsafe extern "C" fn sift_rs_f2_blob_slice_extents(
     cut_out: *mut CExtent,
     cut_cap: c_int,
 ) -> c_int {
-    // SAFETY: caller guarantees valid slices and writable cursors.
     let (es, ei_r, off_r, out) = unsafe {
         (
             opt_slice(ext, ne.max(0) as usize),
@@ -472,11 +373,6 @@ pub unsafe extern "C" fn sift_rs_f2_blob_slice_extents(
     }
     n as c_int
 }
-
-/// Coalesces consecutive TIDs in the same block into `(lo_out[i], hi_out[i])` runs.
-///
-/// # Safety
-/// `tids`, `lo_out`, `hi_out` must hold `n` entries.
 pub unsafe fn sift_rs_f2_dml_coalesce_tids(
     tids: *const u64,
     n: c_int,
@@ -484,7 +380,6 @@ pub unsafe fn sift_rs_f2_dml_coalesce_tids(
     hi_out: *mut u64,
 ) -> c_int {
     let nu = n.max(0) as usize;
-    // SAFETY: caller guarantees valid arrays of length `n`.
     let (ts, lo, hi) = unsafe {
         (
             opt_slice(tids, nu),
@@ -499,8 +394,6 @@ pub unsafe fn sift_rs_f2_dml_coalesce_tids(
     }
     runs.len() as c_int
 }
-
-/// Sparse-sample granule density check (`aux_pg_ext.c`).
 pub extern "C" fn sift_rs_f2_sample_granule_dense(glo: u64, ghi: u64, nrows: u32) -> bool {
     sample_granule_is_dense(glo, ghi, nrows)
 }

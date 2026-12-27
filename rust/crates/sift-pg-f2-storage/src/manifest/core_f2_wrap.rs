@@ -1,50 +1,26 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-
+use crate::guard::write_err_buf;
 use crate::manifest::core_f2::Cf2Allocset;
-use crate::manifest::core_f2::Cf2Blocks;
-use crate::manifest::core_f2::Cf2Fence;
-use crate::manifest::core_f2::Cf2FsmCallback;
-use crate::manifest::core_f2::Cf2Horizon;
-use crate::manifest::core_f2::Cf2Maintenance;
-use crate::manifest::core_f2::Cf2MetaPage;
-use crate::manifest::core_f2::Cf2MetaRead;
-use crate::manifest::core_f2::Cf2Point;
-use crate::manifest::core_f2::Cf2ReuseLog;
-use crate::manifest::core_f2::Cf2SnapshotConflict;
-use crate::manifest::core_f2::Cf2TryPage;
-use crate::manifest::core_f2::Cf2TryRelation;
-use crate::manifest::core_f2::Cf2WalFinish;
-use crate::manifest::core_f2::Cf2WalRegister;
-use crate::manifest::core_f2::Cf2WalStart;
-use crate::manifest::core_f2::PeekPage;
-use crate::manifest::core_f2::PeekPhase;
-use crate::manifest::core_f2::PeekReport;
-use crate::manifest::core_f2::PeekRuntime;
-use crate::manifest::core_f2::PeekSwitchContext;
+use crate::manifest::core_f2::*;
+use crate::manifest::core_f2::{
+    Cf2Blocks, Cf2Fence, Cf2FsmCallback, Cf2Horizon, Cf2Maintenance, Cf2MetaPage, Cf2MetaRead,
+    Cf2Point, Cf2ReuseLog, Cf2SnapshotConflict, Cf2TryPage, Cf2TryRelation, Cf2WalFinish,
+    Cf2WalRegister, Cf2WalStart, PeekPage, PeekPhase, PeekReport, PeekRuntime, PeekSwitchContext,
+};
+use crate::manifest::core_f2_dsm_rt;
+use crate::manifest::pg_io::{CFsmCtx, CSiftFsmSlabDir, CSiftXlog, SiftF2BlockEmitFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_base::pg_leaf;
-
+use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_f2_manifest::wire::SiftColMetaPageData;
-
-use crate::guard::write_err_buf;
-use crate::manifest::core_f2::*;
-use crate::manifest::core_f2_dsm_rt;
-use crate::manifest::pg_io::CFsmCtx;
-use crate::manifest::pg_io::CSiftFsmSlabDir;
-use crate::manifest::pg_io::CSiftXlog;
-use crate::manifest::pg_io::SiftF2BlockEmitFn;
-use sift_abi::ffi::CRelFileLocator;
-
+use sift_pg_base::pg_leaf;
 const SIFT_F2_LOAD_LOCK_BLKNO: u32 = 0xFFFF_F801;
 use crate::abi::consts::SIFT_F2_VACUUM_READ_LOCK_BLKNO;
 use crate::f2::manifest::common::EXCLUSIVE_LOCK;
-
 /* ---- `pg_io` wrappers (`sift_f2_pg_*`) ---- */
-
 #[inline]
 pub unsafe fn sift_f2_pg_blk_read_try(
     rel: *mut HostRel,
@@ -71,7 +47,6 @@ pub unsafe fn sift_f2_pg_blk_read_try(
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_blk_new_try(
     rel: *mut HostRel,
@@ -97,7 +72,6 @@ pub(crate) unsafe fn sift_f2_pg_blk_new_try(
         }
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_col_meta_lock_try(
     rel: *mut HostRel,
@@ -122,7 +96,6 @@ pub unsafe fn sift_f2_pg_col_meta_lock_try(
         st
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_col_meta_read_try(
     rel: *mut HostRel,
@@ -132,26 +105,22 @@ pub unsafe fn sift_f2_pg_col_meta_read_try(
     let mut a = pg_leaf!(Cf2MetaRead; p1: out_meta, p0: rel);
     unsafe { a.call(err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_buf_unlock_release(buf: i32) {
     if buf != INVALID_BUFFER {
         unsafe { UnlockReleaseBuffer(buf) };
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_buf_page(buf: i32) -> *mut u8 {
     let mut a = pg_leaf!(PeekPage; i0: i64::from(buf));
     unsafe { a.read() };
     a.p0.cast()
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_buf_blkno(buf: i32) -> u32 {
     unsafe { BufferGetBlockNumber(buf) }
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_xlog_start_try(
     rel: *mut HostRel,
@@ -163,7 +132,6 @@ pub unsafe fn sift_f2_pg_xlog_start_try(
     };
     unsafe { a.try_call() }
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_xlog_register_try(
     x: *mut CSiftXlog,
@@ -183,18 +151,15 @@ pub unsafe fn sift_f2_pg_xlog_register_try(
     }
     Ok(())
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_xlog_finish_try(x: *mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = Cf2WalFinish { p0: x.cast() };
     unsafe { a.call(err) }
 }
-
 #[inline]
 pub(crate) fn sift_f2_pg_xlog_abort(x: &mut CSiftXlog) {
     unsafe { sift_xlog_abort(x) };
 }
-
 #[inline]
 pub(crate) fn sift_f2_pg_xlog_release_except(x: &mut CSiftXlog, keep_buf: i32) {
     if keep_buf != 0 {
@@ -210,7 +175,6 @@ pub(crate) fn sift_f2_pg_xlog_release_except(x: &mut CSiftXlog, keep_buf: i32) {
         xr.n = 0;
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_page_expect_try(
     rel: *mut HostRel,
@@ -224,7 +188,6 @@ pub unsafe fn sift_f2_pg_page_expect_try(
         rel, page, blk, ptype, generation, part_id, 0,
     )
 }
-
 pub(crate) unsafe fn sift_f2_pg_newlog_write_try(
     rel: *mut HostRel,
     blks: *const u32,
@@ -233,7 +196,6 @@ pub(crate) unsafe fn sift_f2_pg_newlog_write_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::manifest::rt::io_meta::newlog_write_inner(rel, blks, imgs, n) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_rel_nblocks_try(
     rel: *mut HostRel,
@@ -241,12 +203,9 @@ pub(crate) unsafe fn sift_f2_pg_rel_nblocks_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2Blocks; p0: rel);
     unsafe { a.try_call() }?;
-
     *out = a.n0;
-
     Ok(())
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_rel_locator(rel: *mut HostRel) -> *const CRelFileLocator {
     unsafe { cf2_rel_flags(rel).p1.cast() }
@@ -347,7 +306,6 @@ pub(crate) fn sift_f2_pg_phase_visit(which: c_int) {
     };
     unsafe { a.read() };
 }
-
 pub(crate) unsafe fn sift_f2_pg_horizon_try(
     rel: *mut HostRel,
     out_h: &mut u64,
@@ -378,7 +336,6 @@ pub(crate) unsafe fn sift_f2_pg_horizon_try(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_standby_safe_horizon_try(
     rel: *mut HostRel,
@@ -455,9 +412,7 @@ pub(crate) unsafe fn sift_f2_pg_bridge_fence_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2Fence; p0: rel, n1: nblocks, n0: start, u0: fxid);
     unsafe { a.try_call() }?;
-
     *out_v = a.u1;
-
     Ok(())
 }
 #[inline]
@@ -499,7 +454,6 @@ pub(crate) fn sift_f2_pg_cur_subxid() -> u32 {
 pub(crate) fn sift_f2_pg_xact_touch() {
     crate::host::sift_xact_touch();
 }
-
 pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(
     rel: *mut HostRel,
     out_had_rel: &mut bool,
@@ -541,7 +495,6 @@ pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(
         st2
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_sweep_unlock(rel: *mut HostRel, had_rel: bool, got_load: bool) {
     unsafe {
@@ -553,7 +506,6 @@ pub(crate) unsafe fn sift_f2_pg_sweep_unlock(rel: *mut HostRel, had_rel: bool, g
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_enter_try(
     out_old: &mut *mut c_void,
@@ -574,7 +526,6 @@ pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_enter_try(
     };
     st
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_leave(
     old: *mut sift_abi::HostMemCtx,
@@ -590,7 +541,6 @@ pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_leave(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
     rel: *mut HostRel,
     emit: SiftF2BlockEmitFn,
@@ -648,7 +598,6 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_run_cb_try(
     fn_ptr: unsafe extern "C" fn(*mut CFsmCtx, *mut c_void),

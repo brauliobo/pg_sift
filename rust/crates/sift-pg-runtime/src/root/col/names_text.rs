@@ -1,45 +1,31 @@
-//! Thin C-ABI shim for option-text column/relation/schema name rewriter
-//! (`sift_col_am::names_text`).
-
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-
-use sift_col_am::names_text::{NamesMode, find_option_ref, is_list_mode, rewrite_names};
-
-use sift_pg_table::host_helpers::host_strdup_bytes;
-
-pub use sift_pg_col::host::types::{SiftNameChange, SiftNameKind};
-
 use crate::col::names::{
     sift_flip7_names_connect_text, sift_flip7_names_list_lookup_text, sift_flip7_names_pairs_text,
     sift_flip7_names_renamed_options_walk, sift_flip7_names_scope_text,
     sift_flip7_quote_identifier,
 };
-
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
+use sift_col_am::names_text::{NamesMode, find_option_ref, is_list_mode, rewrite_names};
+pub use sift_pg_col::host::types::{SiftNameChange, SiftNameKind};
+use sift_pg_table::host_helpers::host_strdup_bytes;
 fn pg_quote_ident(name: &[u8]) -> Vec<u8> {
-    let mut nul = Vec::with_capacity(name.len() + 1);
-    nul.extend_from_slice(name);
-    nul.push(0);
-    // SAFETY: `nul` is NUL-terminated and `sift_flip7_quote_identifier` wraps `quote_identifier`.
-    let q_ptr = unsafe { sift_flip7_quote_identifier(nul.as_ptr().cast()) };
-    if q_ptr.is_null() {
-        return name.to_vec();
+    unsafe {
+        let mut nul = Vec::with_capacity(name.len() + 1);
+        nul.extend_from_slice(name);
+        nul.push(0);
+        let q_ptr = sift_flip7_quote_identifier(nul.as_ptr().cast());
+        if q_ptr.is_null() {
+            return name.to_vec();
+        }
+        CStr::from_ptr(q_ptr).to_bytes().to_vec()
     }
-    // SAFETY: `q_ptr` is NUL-terminated.
-    unsafe { CStr::from_ptr(q_ptr) }.to_bytes().to_vec()
 }
-
-/// Rewrites `from -> to` in a list-syntax option string; returns null when unchanged.
-///
-/// # Safety
-/// All pointers must be valid NUL-terminated C strings.
 pub unsafe fn sift_names_list_option(
     option: *const c_char,
     text: *const c_char,
     from: *const c_char,
     to: *const c_char,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if option.is_null() || text.is_null() || from.is_null() || to.is_null() {
             return ptr::null_mut();
@@ -60,11 +46,6 @@ pub unsafe fn sift_names_list_option(
             .map_or(ptr::null_mut(), |v| host_strdup_bytes(ptr::null_mut(), &v))
     }
 }
-
-/// Rewrites `text` for option `option` (scoped by optional `amname`) under name change `c`.
-///
-/// # Safety
-/// `option`, `text`, and `c` must be valid pointers; `amname` may be null.
 pub unsafe extern "C" fn sift_rs_names_rewrite_option_for_am(
     option: *const c_char,
     amname: *const c_char,
@@ -72,7 +53,6 @@ pub unsafe extern "C" fn sift_rs_names_rewrite_option_for_am(
     host: u32,
     c: *const SiftNameChange,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if option.is_null() || text.is_null() || c.is_null() {
             return ptr::null_mut();
@@ -114,36 +94,26 @@ pub unsafe extern "C" fn sift_rs_names_rewrite_option_for_am(
         }
     }
 }
-
-/// Rewrites a structured reference option (`connect`, `scope`, `pairs`, `list_lookup`) for `c`.
-///
-/// # Safety
-/// `name`, `text`, and `c` must be valid pointers.
 pub unsafe fn sift_names_renamed_option(
     name: *const c_char,
     text: *const c_char,
     host: u32,
     c: *const SiftNameChange,
 ) -> *mut c_char {
-    if name.is_null() || text.is_null() || c.is_null() {
-        return ptr::null_mut();
+    unsafe {
+        if name.is_null() || text.is_null() || c.is_null() {
+            return ptr::null_mut();
+        }
+        let opt = CStr::from_ptr(name).to_str().unwrap_or("");
+        let Some(r) = find_option_ref(opt, None) else {
+            return ptr::null_mut();
+        };
+        if is_list_mode(r.mode) {
+            return ptr::null_mut();
+        }
+        sift_rs_names_rewrite_option_for_am(name, ptr::null(), text, host, c)
     }
-    // SAFETY: `name` is NUL-terminated.
-    let opt = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
-    let Some(r) = find_option_ref(opt, None) else {
-        return ptr::null_mut();
-    };
-    if is_list_mode(r.mode) {
-        return ptr::null_mut();
-    }
-    // SAFETY: delegates to `sift_rs_names_rewrite_option_for_am`.
-    unsafe { sift_rs_names_rewrite_option_for_am(name, ptr::null(), text, host, c) }
 }
-
-/// Returns whether option `option` with value `text` on table `host` names `column`.
-///
-/// # Safety
-/// `option`, `text`, and `column` must be valid NUL-terminated C strings.
 pub unsafe fn sift_names_option_names_column(
     option: *const c_char,
     text: *const c_char,
@@ -158,21 +128,14 @@ pub unsafe fn sift_names_option_names_column(
         to_schema: ptr::null(),
         to: column,
     };
-    // SAFETY: delegates to `sift_names_renamed_option` and `sift_names_list_option`.
     unsafe {
         !sift_names_renamed_option(option, text, host, &c).is_null()
             || !sift_names_list_option(option, text, column, column).is_null()
     }
 }
-
-/// Returns a PostgreSQL `List *` of rewritten `DefElem` options for `index` under `c`.
-///
-/// # Safety
-/// `index` must be a valid PostgreSQL `Relation` and `c` must be a valid `SiftNameChange`.
 pub unsafe fn sift_names_renamed_options(
     index: *mut sift_abi::HostRel,
     c: *const SiftNameChange,
 ) -> *mut c_void {
-    // SAFETY: reads reloptions from PG syscache inside `PG_TRY` and calls back into Rust rewriter.
     unsafe { sift_flip7_names_renamed_options_walk(index, c) }
 }

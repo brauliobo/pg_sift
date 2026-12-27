@@ -1,23 +1,8 @@
-//! C-ABI FFI cutover for `src/col/f2/sink/ext.c` (`col/f2/sink/ext.h`, `ext_int.h`):
-//! Pull lifecycle (`begin`, `begin_units`, `unit`, `next`, `payload`, `stats`, `end`),
-//! granule/slab/part/partition iteration, live/poison bitmap orchestration, and slice framing.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
-
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset};
-use crate::leaf::pg::RELKIND_INDEX;
-use crate::leaf::pg::sift_f2agg_mcxt_create;
-use crate::leaf::pg::sift_f2as_pg_err_raise;
-use crate::leaf::pg::sift_f2as_pg_rel_kind;
-use crate::leaf::pg::sift_f2as_pg_xid_cache_init;
-use crate::leaf::pg::sift_r3_pg_cache_delete_context;
-use crate::leaf::pg::sift_r3_pg_mcxt_switch;
+use crate::leaf::pg::{
+    RELKIND_INDEX, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise, sift_f2as_pg_rel_kind,
+    sift_f2as_pg_xid_cache_init, sift_r3_pg_cache_delete_context, sift_r3_pg_mcxt_switch,
+};
 use crate::sink::child::sift_f2_pull_empty_children;
 use crate::sink::patch::{pull_close_cursors, pull_index_begin, pull_release_pin, pull_unit_impl};
 use crate::sink::slice::{
@@ -30,12 +15,16 @@ use crate::sink::slice::{
 };
 use crate::sink::table::{pull_table_begin_impl, pull_table_end_impl};
 use crate::source::small::CSiftVexprMaskIn;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::SIFT_CELL_INT;
 use sift_pg_agg_exec::{CSiftVec, SVEC_STRVIEW};
-
+use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 static LAST_GCX_GEN: AtomicU64 = AtomicU64::new(0);
-
 static INDEX_HOST: CSiftF2PullHost = CSiftF2PullHost {
     advance: None,
     fill_slice: None,
@@ -43,7 +32,6 @@ static INDEX_HOST: CSiftF2PullHost = CSiftF2PullHost {
     end: None,
     visible: false,
 };
-
 unsafe fn dup_host_array<T>(
     cx: *mut HostMemCtx,
     src: *const T,
@@ -54,14 +42,12 @@ unsafe fn dup_host_array<T>(
         return ptr::null_mut();
     }
     let n = count as usize;
-    // SAFETY: allocates `n` elements in `cx` and copies from valid `src`.
     unsafe {
         let dst = host_alloc_in(cx, n * size_of::<T>(), align, false).cast::<T>();
         ptr::copy_nonoverlapping(src, dst, n);
         dst
     }
 }
-
 unsafe fn alloc_pull_field<T>(
     p: *mut c_void,
     off: usize,
@@ -70,20 +56,17 @@ unsafe fn alloc_pull_field<T>(
     align: usize,
     zero: bool,
 ) {
-    // SAFETY: allocates `n` elements in `cx` and stores pointer into `p + off`.
     unsafe {
         *pull_field_mut::<*mut T>(p, off) =
             host_alloc_in(cx, n * size_of::<T>(), align, zero).cast::<T>();
     }
 }
-
 unsafe fn pull_new(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     spec_in: &CSiftF2PullSpec,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 pull".as_ptr(), err);
         if err_failed(err) || cx.is_null() {
@@ -102,7 +85,6 @@ unsafe fn pull_new(
             + (sp_in.ncols.max(0) as usize)
             + (sp_in.nmasks.max(0) as usize)
             + (sp_in.ngroups.max(0) as usize) * SIFT_F2_PULL_MAX_CHILD;
-
         *pull_field_mut::<*mut c_void>(p, OFF_INDEX) = rel.cast();
         *pull_field_mut::<*mut sift_abi::HostSnap>(p, OFF_SNAP) = snap;
         sift_f2as_pg_xid_cache_init(p.byte_add(48), snap);
@@ -134,7 +116,6 @@ unsafe fn pull_new(
         alloc_pull_field::<*mut u8>(p, OFF_XTAG, cx, nc, 8, true);
         alloc_pull_field::<c_int>(p, OFF_CHUNKS, cx, nchunks, 4, false);
         *pull_field_mut::<*mut HostMemCtx>(p, OFF_CX) = cx;
-
         for (off, name) in [
             (OFF_ECX, c"sift f2 pull partition"),
             (OFF_PCX, c"sift f2 pull part"),
@@ -147,9 +128,7 @@ unsafe fn pull_new(
         p
     }
 }
-
 unsafe fn pull_vectors(p: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
         let spec = pull_spec(p);
@@ -163,7 +142,6 @@ unsafe fn pull_vectors(p: *mut c_void) {
             pull_field::<*const u32>(p, OFF_KINDS),
             pull_field::<*mut *mut u64>(p, OFF_MBITS),
         );
-
         for (i, &cs) in sift_pg_base::guard::opt_slice(spec.col, spec.ncols.max(0) as usize)
             .iter()
             .enumerate()
@@ -171,7 +149,6 @@ unsafe fn pull_vectors(p: *mut c_void) {
             let es = crate::sink::slice::vec_cell_size(cs.vec_type);
             let data = host_alloc_in(cx, VEC_LEN * es + VEC_PAD, VEC_ALIGN, false);
             let val = host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
-
             *valid_arr.add(i) = val;
             *vec_arr.add(i) = CSiftVec {
                 data,
@@ -188,7 +165,6 @@ unsafe fn pull_vectors(p: *mut c_void) {
                 typlen: 0,
                 typbyval: false,
             };
-
             if cs.nan {
                 *nan_arr.add(i) =
                     host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
@@ -208,11 +184,6 @@ unsafe fn pull_vectors(p: *mut c_void) {
         }
     }
 }
-
-/// Rust worker behind `sift_f2_pull_begin` (`ext.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe extern "C" fn sift_r3_rs_pull_begin(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -220,7 +191,6 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: *mut c_void = 'body: {
             let p = pull_new(rel, snap, &*(spec), err);
@@ -244,11 +214,6 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin(
         finish_out(out, err, _res)
     }
 }
-
-/// Rust worker behind `sift_f2_pull_begin_units` (`ext.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe extern "C" fn sift_r3_rs_pull_begin_units(
     index: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -257,7 +222,6 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin_units(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: *mut c_void = 'body: {
             let p = pull_new(index, snap, &*(spec), err);
@@ -277,32 +241,19 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin_units(
         finish_out(out, err, _res)
     }
 }
-
-/// Direct export of `sift_f2_pull_stats` (`ext.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub unsafe extern "C" fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
     if p.is_null() {
         return ptr::null();
     }
-    // SAFETY: `OFF_STATS` points to `p->stats`.
     unsafe { p.byte_add(OFF_STATS) }
 }
-
-/// Rust worker behind `sift_f2_pull_end` (`ext.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub unsafe extern "C" fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         'body: {
             if p.is_null() {
                 break 'body;
             }
             let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
-
             pull_close_cursors(p, err);
             pull_release_pin(p, err);
             if !pull_field::<*mut c_void>(p, OFF_TBL).is_null() {
@@ -313,11 +264,6 @@ pub unsafe extern "C" fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBu
         err_status(err)
     }
 }
-
-/// Rust worker behind `sift_f2_pull_unit` (`ext.c`).
-///
-/// # Safety
-/// `p` and `ref_p` must be valid pointers.
 pub unsafe extern "C" fn sift_r3_rs_pull_unit(
     p: *mut c_void,
     ref_p: *const c_void,
@@ -325,13 +271,10 @@ pub unsafe extern "C" fn sift_r3_rs_pull_unit(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: guarded unit setup helper.
     unsafe { pull_unit_impl(p, ref_p, first, n, err) };
     err_status(err)
 }
-
 unsafe fn poison_granule(p: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = (pull_field::<u32>(p, OFF_N)) as usize;
         let poison = pull_field::<*mut u64>(p, OFF_POISON);
@@ -341,13 +284,7 @@ unsafe fn poison_granule(p: *mut c_void) {
         }
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_reset_granule` (`ext.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pull_close_cursors(p, err);
         return_on_error!(err);
@@ -355,7 +292,6 @@ pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void, err: *mut SiftErrBu
         sift_host_pg_mcxt_reset(gcx, err);
         return_on_error!(err);
         let gcx_gen = LAST_GCX_GEN.fetch_add(1, Ordering::Relaxed) + 1;
-
         *pull_field_mut::<u64>(p, OFF_GCX_GEN) = gcx_gen;
         let spec = pull_spec(p);
         let ng = spec.ngroups.max(1) as usize;
@@ -369,9 +305,7 @@ pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void, err: *mut SiftErrBu
         }
     }
 }
-
 pub(crate) unsafe fn zero_layout(p: *mut c_void) -> CSiftArrayLayout {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (gcx, n) = (
             pull_field::<*mut HostMemCtx>(p, OFF_GCX),
@@ -388,35 +322,23 @@ pub(crate) unsafe fn zero_layout(p: *mut c_void) -> CSiftArrayLayout {
         }
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_no_layout` (`ext.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_no_layout_impl(p: *mut c_void, g: c_int) {
-    let gu = g as usize;
-    // SAFETY: reads `p->grp[g]`, `p->gcx`, `p->n`.
-    let grp_arr = unsafe { pull_field::<*mut CPullGroup>(p, OFF_GRP) };
-    let gr = unsafe { &mut *grp_arr.add(gu) };
-    let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
-    let n = unsafe { pull_field::<u32>(p, OFF_N) } as usize;
-    gr.has_layout = false;
-    gr.lay = unsafe { zero_layout(p) };
-    gr.n_elems = 0;
-    gr.doc_valid = unsafe { host_alloc_in(gcx, (n.div_ceil(64) + 1) * size_of::<u64>(), 8, true) }
-        .cast::<u64>();
     unsafe {
+        let gu = g as usize;
+        let grp_arr = pull_field::<*mut CPullGroup>(p, OFF_GRP);
+        let gr = &mut *grp_arr.add(gu);
+        let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
+        let n = (pull_field::<u32>(p, OFF_N)) as usize;
+        gr.has_layout = false;
+        gr.lay = zero_layout(p);
+        gr.n_elems = 0;
+        gr.doc_valid =
+            (host_alloc_in(gcx, (n.div_ceil(64) + 1) * size_of::<u64>(), 8, true)).cast::<u64>();
         sift_f2_pull_empty_children(p, g);
         poison_granule(p);
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_unholdable` (`ext.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_unholdable_impl(p: *mut c_void, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ngroups = pull_spec(p).ngroups;
         if ngroups == 0 {
@@ -428,7 +350,6 @@ pub(crate) unsafe fn pull_unholdable_impl(p: *mut c_void, err: *mut SiftErrBuf) 
                 c"Read the column through a scan that decodes exceptions.".as_ptr(),
                 err,
             );
-
             return;
         }
         poison_granule(p);

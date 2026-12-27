@@ -1,19 +1,3 @@
-//! Live C-ABI cutover replacing `src/core/f2/fsm/shrink.c`.
-//!
-//! Tail shrink policy, lock retry logic, coarse/pending metadata tail
-//! computation, suffix preview, and full tail-shrink state machine.
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_fsm::quarantine::{
-    FsmHorizons, QuarantinePeek, TailCoarse, preview_horizon as fsm_preview_horizon,
-    standby_feedback_pinned as fsm_standby_feedback_pinned, tail_enough,
-};
-use sift_f2_fsm::slab_reclaim::pending_meta_reclaimable_blocks;
-use sift_f2_fsm::wire::INVALID_FULL_XID;
-use sift_host::SiftError;
-
 use crate::f2::manifest::CSiftTailCoarse;
 use crate::f2::manifest::fsm::check::sift_rs_fsm_tail_coarse;
 use crate::f2::manifest::fsm::tree::{
@@ -24,26 +8,27 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_standby_conflicts, sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
     sift_f2_pg_xid_unassignable,
 };
-
 use crate::manifest::err_from_buf;
-use crate::manifest::fsm_quarantine::SHRINK_LOCK_BUSY;
-use crate::manifest::fsm_quarantine::SHRINK_ON_STANDBY;
-use crate::manifest::fsm_quarantine::SHRINK_STILL_OPEN;
-use crate::manifest::fsm_quarantine::quarantine_peek_inner;
-
+use crate::manifest::fsm_quarantine::{
+    SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY, SHRINK_STILL_OPEN, quarantine_peek_inner,
+};
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_fsm::quarantine::{
+    FsmHorizons, QuarantinePeek, TailCoarse, preview_horizon as fsm_preview_horizon,
+    standby_feedback_pinned as fsm_standby_feedback_pinned, tail_enough,
+};
+use sift_f2_fsm::slab_reclaim::pending_meta_reclaimable_blocks;
+use sift_f2_fsm::wire::INVALID_FULL_XID;
+use sift_host::SiftError;
 const SIFT_TAIL_SHRINK_FOREGROUND_TRIES: c_int = 50;
 const SIFT_TAIL_SHRINK_BACKGROUND_TRIES: c_int = 10;
-
+use crate::manifest::fm::{
+    sift_r3_fsm_gate_tail_shrink_try, sift_r3_fsm_maint_step_note_cut,
+    sift_r3_fsm_note_tail_deferred, sift_r3_fsm_truncate_main_try,
+    sift_r3_fsm_try_lock_truncate_try, sift_r3_fsm_unlock_access_excl,
+};
 pub use sift_pg_table::types::CSiftTailShrinkResult;
-
-use crate::manifest::fm::sift_r3_fsm_gate_tail_shrink_try;
-use crate::manifest::fm::sift_r3_fsm_maint_step_note_cut;
-use crate::manifest::fm::sift_r3_fsm_note_tail_deferred;
-use crate::manifest::fm::sift_r3_fsm_truncate_main_try;
-use crate::manifest::fm::sift_r3_fsm_try_lock_truncate_try;
-use crate::manifest::fm::sift_r3_fsm_unlock_access_excl;
-
-/// Direct C-ABI export replacing `sift_fsm_tail_policy`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_fsm_tail_policy() -> *const c_char {
     if !sift_f2_pg_standby_streams() {
@@ -55,9 +40,7 @@ pub extern "C" fn sift_fsm_tail_policy() -> *const c_char {
         c"standby_horizon".as_ptr()
     }
 }
-
 unsafe fn standby_feedback_pinned(rel: *mut HostRel) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (conflicts, streams) = (sift_f2_pg_standby_conflicts(), sift_f2_pg_standby_streams());
         if !conflicts || !streams {
@@ -83,13 +66,11 @@ unsafe fn standby_feedback_pinned(rel: *mut HostRel) -> Result<bool, SiftError> 
         Ok(fsm_standby_feedback_pinned(&horizons, &qp))
     }
 }
-
 unsafe fn try_lock_truncate_inner(
     rel: *mut HostRel,
     foreground: bool,
     attempts: c_int,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if standby_feedback_pinned(rel)? {
             return Ok(CSiftTailShrinkResult {
@@ -99,8 +80,7 @@ unsafe fn try_lock_truncate_inner(
                 standby_skipped: false,
             });
         }
-        let mut out = CSiftTailShrinkResult::default();
-        let mut eb = SiftErrBuf::default();
+        let (mut out, mut eb) = (CSiftTailShrinkResult::default(), SiftErrBuf::default());
         let st = sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out, &mut eb);
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
@@ -108,11 +88,6 @@ unsafe fn try_lock_truncate_inner(
         Ok(out)
     }
 }
-
-/// FFI entrypoint for `sift_fsm_tail_lock`.
-///
-/// # Safety
-/// `rel` and `out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_tail_lock(
     rel: *mut HostRel,
     retry_worker: bool,
@@ -126,20 +101,15 @@ pub unsafe fn sift_rs_fsm_tail_lock(
     } else {
         1
     };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let res = unsafe { try_lock_truncate_inner(rel, fg, attempts)? };
     *out = res;
     Ok(())
 }
-
-/// # Safety
-/// `rel` and `out_blocks` must be valid.
 pub unsafe fn sift_rs_fsm_tail_pending_meta_blocks(
     rel: *mut HostRel,
     end: u32,
     out_blocks: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let peek = unsafe { quarantine_peek_inner(rel)? };
     let mut pending = if peek.struct_reader_blocked || peek.struct_replay_blocked {
         0
@@ -160,15 +130,11 @@ pub unsafe fn sift_rs_fsm_tail_pending_meta_blocks(
     *out_blocks = reclaimable;
     Ok(())
 }
-
 unsafe fn may_shrink(rel: *mut HostRel, relocated: bool) -> Result<bool, SiftError> {
     let hw = high_water_locked(rel)?;
     let nblocks = rel_nblocks(rel)?;
-    let mut eb = SiftErrBuf::default();
-    let mut c = CSiftTailCoarse::default();
-    let st3 =
-// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-unsafe { sift_rs_fsm_tail_coarse(rel, hw, nblocks, &mut c, &mut eb) };
+    let (mut eb, mut c) = (SiftErrBuf::default(), CSiftTailCoarse::default());
+    let st3 = unsafe { sift_rs_fsm_tail_coarse(rel, hw, nblocks, &mut c, &mut eb) };
     if st3 != SiftStatus::Ok {
         return Err(err_from_buf(st3, &eb));
     }
@@ -182,23 +148,16 @@ unsafe { sift_rs_fsm_tail_coarse(rel, hw, nblocks, &mut c, &mut eb) };
     };
     Ok(tc.eligible(hw, relocated))
 }
-
 fn preview_horizon(standby: u64) -> u64 {
     let (conflicts, next_xid) = (sift_f2_pg_standby_conflicts(), sift_f2_pg_next_fxid());
     fsm_preview_horizon(conflicts, standby, next_xid)
 }
-
-/// FFI entrypoint for `sift_fsm_suffix_blocks`.
-///
-/// # Safety
-/// `rel`, `matured`, `out_blocks` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_suffix_blocks(
     rel: *mut HostRel,
     nblocks: u32,
     matured: *mut u64,
     out_blocks: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut standby = INVALID_FULL_XID;
         if sift_f2_pg_standby_streams() {
@@ -206,23 +165,19 @@ pub unsafe fn sift_rs_fsm_suffix_blocks(
         }
         let ph = preview_horizon(standby);
         let (cut, mat) = tail_cut(rel, false, true, ph, true)?;
-
         *matured = mat;
         *out_blocks = if cut < nblocks {
             u64::from(nblocks - cut)
         } else {
             0
         };
-
         Ok(())
     }
 }
-
 unsafe fn tail_shrink_pass(
     rel: *mut HostRel,
     relocated: bool,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::default();
         sweep_if_due(rel)?;
@@ -298,17 +253,11 @@ unsafe fn tail_shrink_pass(
         Ok(res)
     }
 }
-
-/// FFI entrypoint for `sift_fsm_tail_shrink`.
-///
-/// # Safety
-/// `rel` and `out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_tail_shrink(
     rel: *mut HostRel,
     relocated: bool,
     out: &mut CSiftTailShrinkResult,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_fsm_gate_tail_shrink_try()?;
         if sift_f2_pg_standby_blocks_tail() {
@@ -316,14 +265,12 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
                 sift_r3_fsm_note_tail_deferred();
             }
             note_shrink_rel(rel, SHRINK_ON_STANDBY as u16, false)?;
-
             *out = CSiftTailShrinkResult {
                 _pad: { core::mem::zeroed() },
                 pages_freed: 0,
                 lock_skipped: false,
                 standby_skipped: true,
             };
-
             return Ok(());
         }
         if sift_f2_pg_xid_unassignable() {
@@ -334,7 +281,6 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
         if res.standby_skipped {
             sift_r3_fsm_note_tail_deferred();
             *out = res;
-
             return Ok(());
         }
         let blocked = if res.lock_skipped {

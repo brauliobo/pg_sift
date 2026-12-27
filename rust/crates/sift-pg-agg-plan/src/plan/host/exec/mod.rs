@@ -8,11 +8,8 @@ pub mod hybrid;
 pub mod leaf;
 #[cfg(feature = "host-pg")]
 pub mod runtime;
-
-use core::ffi::c_void;
-
 pub use crate::pg::p2u;
-
+use core::ffi::c_void;
 #[inline]
 pub fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void

@@ -1,30 +1,19 @@
-//! Operations for:
-//! - `src/col/f2/preagg/v2.c` (`sift_preagg_v2_cube_granule` & `SiftPreaggStream`)
-//! - `src/col/f2/preagg/image.c` (`SiftPreaggImage` provisional image dictionaries)
-
+use super::distinct::SiftDictEnc;
+use super::plan::{SiftColIn, SiftPreaggPlan};
+use super::soa_pack::SiftPreaggSketchSpec;
+use crate::c::CAbiHost;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::host::{host_alloc_bytes, part_buf_append};
+use crate::shared::{CPreaggBudget, SiftPartBuf, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_f2_preagg::fold::{
     FoldCol, FoldCubeOpts, FoldDict, StreamFoldState, StreamFoldStep, fold_cube_granule,
     is_fact_rollup,
 };
 use sift_f2_preagg::image::{PreaggImageSet, dict_find_sorted, strip_pg_varlena};
 use sift_f2_preagg::wire::{PreaggCubeDesc, PreaggSketchSpec};
-
-use crate::c::CAbiHost;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::host_alloc_bytes;
-use crate::host::part_buf_append;
-use crate::shared::CPreaggBudget;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPreaggCubeDesc;
-
-use super::distinct::SiftDictEnc;
-use super::plan::{SiftColIn, SiftPreaggPlan};
-use super::soa_pack::SiftPreaggSketchSpec;
-
 #[inline]
 pub(super) fn c_cube_to_rust(c: &SiftPreaggCubeDesc) -> PreaggCubeDesc {
     PreaggCubeDesc {
@@ -46,7 +35,6 @@ pub(super) fn c_cube_to_rust(c: &SiftPreaggCubeDesc) -> PreaggCubeDesc {
         cells_off: c.cells_off,
     }
 }
-
 #[inline]
 fn c_sketch_to_rust(s: SiftPreaggSketchSpec) -> PreaggSketchSpec {
     PreaggSketchSpec {
@@ -56,150 +44,126 @@ fn c_sketch_to_rust(s: SiftPreaggSketchSpec) -> PreaggSketchSpec {
         pad: s.pad,
     }
 }
-
 #[inline]
 fn plan_packed_distinct(plan: &SiftPreaggPlan) -> bool {
     plan.packed_distinct
 }
-
 #[inline]
 fn plan_extrema_counts(plan: &SiftPreaggPlan) -> bool {
     plan.extrema_counts
 }
-
 #[inline]
 fn plan_keep_rollups(plan: &SiftPreaggPlan) -> u64 {
     plan.keep_rollups
 }
-
-/// Builds safe borrowed `FoldDict` slices from a C `const SiftDictEnc *const *dicts` array.
-///
-/// # Safety
-/// `dicts` (if non-null) must hold `ncols` nullable pointers to valid `SiftDictEnc` structs.
 unsafe fn borrow_dicts<'a>(
     dicts: *const *const SiftDictEnc,
     ncols: usize,
 ) -> Vec<Option<Vec<&'a [u8]>>> {
-    if dicts.is_null() || ncols == 0 {
-        return vec![None; ncols];
-    }
-    // SAFETY: caller guarantees `dicts` covers `ncols` nullable pointers.
-    let ptrs = unsafe { opt_slice(dicts, ncols) };
-    ptrs.iter()
-        .map(|&dp| {
-            if dp.is_null() {
-                return None;
-            }
-            // SAFETY: non-null `dp` points to a valid `SiftDictEnc`.
-            let d = unsafe { &*dp };
-            let n = d.n as usize;
-            if n == 0 || d.p.is_null() || d.len.is_null() {
-                return Some(Vec::new());
-            }
-            // SAFETY: `d.p` covers `n` entries.
-            // SAFETY: `d.len` covers `n` entries.
-            let (ps, ls) = unsafe {
-                (
+    unsafe {
+        if dicts.is_null() || ncols == 0 {
+            return vec![None; ncols];
+        }
+        let ptrs = opt_slice(dicts, ncols);
+        ptrs.iter()
+            .map(|&dp| {
+                if dp.is_null() {
+                    return None;
+                }
+                let d = &*dp;
+                let n = d.n as usize;
+                if n == 0 || d.p.is_null() || d.len.is_null() {
+                    return Some(Vec::new());
+                }
+                let (ps, ls) = (
                     opt_slice(d.p.cast_const(), n),
                     opt_slice(d.len.cast_const(), n),
-                )
-            };
-            let mut entries = Vec::with_capacity(n);
-            for i in 0..n {
-                let len = ls[i] as usize;
-                let bytes = if len == 0 || ps[i].is_null() {
-                    &[][..]
-                } else {
-                    // SAFETY: `ps[i]` covers `len` readable bytes.
-                    unsafe { opt_slice(ps[i].cast::<u8>(), len) }
-                };
-                entries.push(bytes);
-            }
-            Some(entries)
-        })
-        .collect()
-}
-
-/// Builds safe borrowed `FoldCol` descriptors from C `const SiftColIn *cols`.
-///
-/// # Safety
-/// `cols` must hold `ncols` valid `SiftColIn` structs for `nrows` rows.
-unsafe fn borrow_cols<'a>(cols: *const SiftColIn, ncols: usize, nrows: usize) -> Vec<FoldCol<'a>> {
-    if cols.is_null() || ncols == 0 {
-        return Vec::new();
-    }
-    // SAFETY: caller guarantees `cols` covers `ncols` entries.
-    let cslice = unsafe { opt_slice(cols, ncols) };
-    let mut out = Vec::with_capacity(ncols);
-    for c in cslice {
-        let col_n = if c.group1 == 0 {
-            nrows
-        } else {
-            let pidx = usize::from(c.group1 - 1);
-            if pidx < ncols && !cslice[pidx].eoff.is_null() {
-                // SAFETY: parent column's `eoff` holds `nrows + 1` offsets.
-                let peoff = unsafe { opt_slice(cslice[pidx].eoff, nrows + 1) };
-                (peoff[nrows] - peoff[0]) as usize
-            } else {
-                0
-            }
-        };
-        // SAFETY: each non-null pointer in `c` covers `col_n` (or `nrows + 1` for `eoff`) items.
-        let (i_sl, f_sl, s_vec, isnull_sl, tag_sl, eoff_sl, dcode_sl) = unsafe {
-            let i_sl = if c.i.is_null() {
-                &[][..]
-            } else {
-                opt_slice(c.i, col_n)
-            };
-            let f_sl = if c.f.is_null() {
-                &[][..]
-            } else {
-                opt_slice(c.f, col_n)
-            };
-            let isnull_sl = (!c.isnull.is_null()).then(|| opt_slice(c.isnull, col_n));
-            let tag_sl = (!c.tag.is_null()).then(|| opt_slice(c.tag, col_n));
-            let eoff_sl = (!c.eoff.is_null()).then(|| opt_slice(c.eoff, nrows + 1));
-            let dcode_sl = (!c.dcode.is_null()).then(|| opt_slice(c.dcode, col_n));
-            let s_vec = if !c.s.is_null() && !c.slen.is_null() {
-                let ps = opt_slice(c.s, col_n);
-                let ls = opt_slice(c.slen, col_n);
-                let mut sv = Vec::with_capacity(col_n);
-                for r in 0..col_n {
-                    let is_n = isnull_sl.is_some_and(|n| n[r]);
-                    let len = if is_n { 0 } else { ls[r] as usize };
-                    let b = if len == 0 || ps[r].is_null() {
+                );
+                let mut entries = Vec::with_capacity(n);
+                for i in 0..n {
+                    let len = ls[i] as usize;
+                    let bytes = if len == 0 || ps[i].is_null() {
                         &[][..]
                     } else {
-                        opt_slice(ps[r].cast::<u8>(), len)
+                        opt_slice(ps[i].cast::<u8>(), len)
                     };
-                    sv.push(b);
+                    entries.push(bytes);
                 }
-                Some(sv)
-            } else {
-                None
-            };
-            (i_sl, f_sl, s_vec, isnull_sl, tag_sl, eoff_sl, dcode_sl)
-        };
-        out.push(FoldCol {
-            kind: c.kind,
-            scale: c.scale,
-            group1: c.group1,
-            i: i_sl,
-            f: f_sl,
-            s: s_vec,
-            isnull: isnull_sl,
-            tag: tag_sl,
-            eoff: eoff_sl,
-            dcode: dcode_sl,
-        });
+                Some(entries)
+            })
+            .collect()
     }
-    out
 }
-
-/// Folds one granule for a single cube (`sift_preagg_v2_cube_granule` in `v2.c`).
-///
-/// # Safety
-/// All non-null pointers must be valid per C caller contract.
+unsafe fn borrow_cols<'a>(cols: *const SiftColIn, ncols: usize, nrows: usize) -> Vec<FoldCol<'a>> {
+    unsafe {
+        if cols.is_null() || ncols == 0 {
+            return Vec::new();
+        }
+        let cslice = opt_slice(cols, ncols);
+        let mut out = Vec::with_capacity(ncols);
+        for c in cslice {
+            let col_n = if c.group1 == 0 {
+                nrows
+            } else {
+                let pidx = usize::from(c.group1 - 1);
+                if pidx < ncols && !cslice[pidx].eoff.is_null() {
+                    let peoff = opt_slice(cslice[pidx].eoff, nrows + 1);
+                    (peoff[nrows] - peoff[0]) as usize
+                } else {
+                    0
+                }
+            };
+            let (i_sl, f_sl, s_vec, isnull_sl, tag_sl, eoff_sl, dcode_sl) = {
+                let i_sl = if c.i.is_null() {
+                    &[][..]
+                } else {
+                    opt_slice(c.i, col_n)
+                };
+                let f_sl = if c.f.is_null() {
+                    &[][..]
+                } else {
+                    opt_slice(c.f, col_n)
+                };
+                let isnull_sl = (!c.isnull.is_null()).then(|| opt_slice(c.isnull, col_n));
+                let tag_sl = (!c.tag.is_null()).then(|| opt_slice(c.tag, col_n));
+                let eoff_sl = (!c.eoff.is_null()).then(|| opt_slice(c.eoff, nrows + 1));
+                let dcode_sl = (!c.dcode.is_null()).then(|| opt_slice(c.dcode, col_n));
+                let s_vec = if !c.s.is_null() && !c.slen.is_null() {
+                    let ps = opt_slice(c.s, col_n);
+                    let ls = opt_slice(c.slen, col_n);
+                    let mut sv = Vec::with_capacity(col_n);
+                    for r in 0..col_n {
+                        let is_n = isnull_sl.is_some_and(|n| n[r]);
+                        let len = if is_n { 0 } else { ls[r] as usize };
+                        let b = if len == 0 || ps[r].is_null() {
+                            &[][..]
+                        } else {
+                            opt_slice(ps[r].cast::<u8>(), len)
+                        };
+                        sv.push(b);
+                    }
+                    Some(sv)
+                } else {
+                    None
+                };
+                (i_sl, f_sl, s_vec, isnull_sl, tag_sl, eoff_sl, dcode_sl)
+            };
+            out.push(FoldCol {
+                kind: c.kind,
+                scale: c.scale,
+                group1: c.group1,
+                i: i_sl,
+                f: f_sl,
+                s: s_vec,
+                isnull: isnull_sl,
+                tag: tag_sl,
+                eoff: eoff_sl,
+                dcode: dcode_sl,
+            });
+        }
+        out
+    }
+}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_cube_granule(
     cd: *const SiftPreaggCubeDesc,
@@ -219,165 +183,149 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
     probes_out: &mut u64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid `cd`, `plan`, `budget`, `cells`, `dist`, and outs.
-    let (cd_r, sk_r, cols_r, dict_storage, sel_opt, opts, unfolded, slack, dist_base) = unsafe {
-        let cd_ref = &*cd;
-        let plan_ref = &*plan;
-        let bud_ref = &*budget;
-        let nc = ncols.max(0) as usize;
-        let nr = nrows.max(0) as usize;
-        let cd_r = c_cube_to_rust(cd_ref);
-        let nsk = usize::from(cd_r.nsketches);
-        let sk_r: Vec<PreaggSketchSpec> = if nsk > 0 && !sketches.is_null() {
-            opt_slice(sketches, nsk)
+    unsafe {
+        let (cd_r, sk_r, cols_r, dict_storage, sel_opt, opts, unfolded, slack, dist_base) = {
+            let (cd_ref, plan_ref, bud_ref) = (&*cd, &*plan, &*budget);
+            let nc = ncols.max(0) as usize;
+            let nr = nrows.max(0) as usize;
+            let cd_r = c_cube_to_rust(cd_ref);
+            let nsk = usize::from(cd_r.nsketches);
+            let sk_r: Vec<PreaggSketchSpec> = if nsk > 0 && !sketches.is_null() {
+                opt_slice(sketches, nsk)
+                    .iter()
+                    .copied()
+                    .map(c_sketch_to_rust)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let plan_ncubes = plan_ref.ncubes.max(0) as usize;
+            let plan_cubes: Vec<PreaggCubeDesc> = plan_ref.cube[..plan_ncubes]
                 .iter()
-                .copied()
-                .map(c_sketch_to_rust)
-                .collect()
-        } else {
-            Vec::new()
+                .map(c_cube_to_rust)
+                .collect();
+            let base_ptr = plan_ref.cube.as_ptr();
+            let keep_rollup = if cd >= base_ptr && cd < base_ptr.add(plan_ncubes) {
+                let k = cd.offset_from(base_ptr) as u64;
+                ((plan_keep_rollups(plan_ref) >> k) & 1) != 0
+            } else {
+                false
+            };
+            let mut nn = [0u8; 4];
+            if !nan_next.is_null() {
+                nn.copy_from_slice(opt_slice(nan_next, 4));
+            }
+            let opts = FoldCubeOpts {
+                packed_distinct: plan_packed_distinct(plan_ref),
+                extrema_counts: plan_extrema_counts(plan_ref),
+                fact_rollup: is_fact_rollup(&plan_cubes, &cd_r),
+                keep_rollup,
+                nan_next: nn,
+            };
+            let cols_r = borrow_cols(cols, nc, nr);
+            let dict_storage = borrow_dicts(dicts, nc);
+            let sel_opt = (!selected.is_null()).then(|| opt_slice(selected, nr));
+            let dist_base = (*dist).len as u32;
+            (
+                cd_r,
+                sk_r,
+                cols_r,
+                dict_storage,
+                sel_opt,
+                opts,
+                bud_ref.unfolded,
+                bud_ref.slack,
+                dist_base,
+            )
         };
-        let plan_ncubes = plan_ref.ncubes.max(0) as usize;
-        let plan_cubes: Vec<PreaggCubeDesc> = plan_ref.cube[..plan_ncubes]
+        let dict_views: Vec<Option<FoldDict<'_>>> = dict_storage
             .iter()
-            .map(c_cube_to_rust)
+            .map(|o| o.as_deref().map(|entries| FoldDict { entries }))
             .collect();
-        let base_ptr = plan_ref.cube.as_ptr();
-        let keep_rollup = if cd >= base_ptr && cd < base_ptr.add(plan_ncubes) {
-            let k = cd.offset_from(base_ptr) as u64;
-            ((plan_keep_rollups(plan_ref) >> k) & 1) != 0
-        } else {
-            false
-        };
-        let mut nn = [0u8; 4];
-        if !nan_next.is_null() {
-            nn.copy_from_slice(opt_slice(nan_next, 4));
-        }
-        let opts = FoldCubeOpts {
-            packed_distinct: plan_packed_distinct(plan_ref),
-            extrema_counts: plan_extrema_counts(plan_ref),
-            fact_rollup: is_fact_rollup(&plan_cubes, &cd_r),
-            keep_rollup,
-            nan_next: nn,
-        };
-        let cols_r = borrow_cols(cols, nc, nr);
-        let dict_storage = borrow_dicts(dicts, nc);
-        let sel_opt = (!selected.is_null()).then(|| opt_slice(selected, nr));
-        let dist_base = (*dist).len as u32;
-        (
-            cd_r,
-            sk_r,
-            cols_r,
-            dict_storage,
+        let (mut unfolded_mut, mut cells_bytes) = (unfolded, Vec::new());
+        let (mut dist_bytes, mut probes) = (Vec::new(), 0u64);
+        let res = fold_cube_granule(
+            &CAbiHost,
+            &cd_r,
+            &sk_r,
+            &cols_r,
+            nrows.max(0) as usize,
+            &dict_views,
             sel_opt,
             opts,
-            bud_ref.unfolded,
-            bud_ref.slack,
+            &mut unfolded_mut,
+            slack,
+            &mut cells_bytes,
+            &mut dist_bytes,
             dist_base,
-        )
-    };
-    let dict_views: Vec<Option<FoldDict<'_>>> = dict_storage
-        .iter()
-        .map(|o| o.as_deref().map(|entries| FoldDict { entries }))
-        .collect();
-    let mut unfolded_mut = unfolded;
-    let mut cells_bytes = Vec::new();
-    let mut dist_bytes = Vec::new();
-    let mut probes = 0u64;
-    let res = fold_cube_granule(
-        &CAbiHost,
-        &cd_r,
-        &sk_r,
-        &cols_r,
-        nrows.max(0) as usize,
-        &dict_views,
-        sel_opt,
-        opts,
-        &mut unfolded_mut,
-        slack,
-        &mut cells_bytes,
-        &mut dist_bytes,
-        dist_base,
-        &mut probes,
-    );
-    // SAFETY: `budget`, `cells`, `dist`, `ncells_out`, `cflags_out`, `probes_out`, `ok_out` are valid.
-    unsafe {
-        (*budget).unfolded = unfolded_mut;
-        *probes_out = probes;
-        if let Some((nc, cf)) = res {
-            if !cells_bytes.is_empty() && !part_buf_append(&mut *cells, &cells_bytes) {
+            &mut probes,
+        );
+        {
+            (*budget).unfolded = unfolded_mut;
+            *probes_out = probes;
+            if let Some((nc, cf)) = res {
+                if !cells_bytes.is_empty() && !part_buf_append(&mut *cells, &cells_bytes) {
+                    *ok_out = false;
+                    return Ok(());
+                }
+                if !dist_bytes.is_empty() && !part_buf_append(&mut *dist, &dist_bytes) {
+                    *ok_out = false;
+                    return Ok(());
+                }
+                *ncells_out = nc;
+                *cflags_out |= cf;
+                *ok_out = true;
+            } else {
                 *ok_out = false;
-                return Ok(());
             }
-            if !dist_bytes.is_empty() && !part_buf_append(&mut *dist, &dist_bytes) {
-                *ok_out = false;
-                return Ok(());
-            }
-            *ncells_out = nc;
-            *cflags_out |= cf;
-            *ok_out = true;
-        } else {
-            *ok_out = false;
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Allocates a new Rust `StreamFoldState` handle for `SiftPreaggStream`.
-///
-/// # Safety
-/// `plan`, `nan_next`, `out_handle` must be valid.
 pub unsafe fn sift_rs_preagg_stream_new(
     plan: *const SiftPreaggPlan,
     nan_next: *const u8,
     out_handle: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `plan` and `nan_next` are readable.
-    let state = unsafe {
-        let p = &*plan;
-        let ncubes = p.ncubes.max(0) as usize;
-        let cubes: Vec<PreaggCubeDesc> = p.cube[..ncubes].iter().map(c_cube_to_rust).collect();
-        let sketches: Vec<Vec<PreaggSketchSpec>> = (0..ncubes)
-            .map(|k| {
-                let nsk = usize::from(cubes[k].nsketches);
-                p.sketches[k][..nsk]
-                    .iter()
-                    .copied()
-                    .map(c_sketch_to_rust)
-                    .collect()
-            })
-            .collect();
-        let mut nn = [0u8; 4];
-        if !nan_next.is_null() {
-            nn.copy_from_slice(opt_slice(nan_next, 4));
-        }
-        StreamFoldState::new(
-            &cubes,
-            &sketches,
-            p.ncols.max(0) as usize,
-            plan_packed_distinct(p),
-            plan_extrema_counts(p),
-            plan_keep_rollups(p),
-            nn,
-        )
-    };
-    let boxed = Box::into_raw(Box::new(state)).cast::<c_void>();
-    // SAFETY: `out_handle` is writable.
-    unsafe { *out_handle = boxed };
-    Ok(())
+    unsafe {
+        let state = {
+            let p = &*plan;
+            let ncubes = p.ncubes.max(0) as usize;
+            let cubes: Vec<PreaggCubeDesc> = p.cube[..ncubes].iter().map(c_cube_to_rust).collect();
+            let sketches: Vec<Vec<PreaggSketchSpec>> = (0..ncubes)
+                .map(|k| {
+                    let nsk = usize::from(cubes[k].nsketches);
+                    p.sketches[k][..nsk]
+                        .iter()
+                        .copied()
+                        .map(c_sketch_to_rust)
+                        .collect()
+                })
+                .collect();
+            let mut nn = [0u8; 4];
+            if !nan_next.is_null() {
+                nn.copy_from_slice(opt_slice(nan_next, 4));
+            }
+            StreamFoldState::new(
+                &cubes,
+                &sketches,
+                p.ncols.max(0) as usize,
+                plan_packed_distinct(p),
+                plan_extrema_counts(p),
+                plan_keep_rollups(p),
+                nn,
+            )
+        };
+        let boxed = Box::into_raw(Box::new(state)).cast::<c_void>();
+        *out_handle = boxed;
+        Ok(())
+    }
 }
-
-/// Drops a `StreamFoldState` handle allocated by `sift_rs_preagg_stream_new`.
-///
-/// # Safety
-/// `handle` must be null or a live handle returned by `sift_rs_preagg_stream_new`.
 pub unsafe fn sift_rs_preagg_stream_free(handle: *mut StreamFoldState) {
     if !handle.is_null() {
-        // SAFETY: `handle` was allocated by `Box::into_raw` in `sift_rs_preagg_stream_new`.
         unsafe { drop(Box::from_raw(handle)) };
     }
 }
-
 unsafe fn with_stream_inputs<R>(
     cols: *const SiftColIn,
     ncols: c_int,
@@ -388,7 +336,6 @@ unsafe fn with_stream_inputs<R>(
 ) -> R {
     let nc = ncols.max(0) as usize;
     let nr = nrows.max(0) as usize;
-    // SAFETY: caller guarantees `cols`, `dicts`, `selected` cover `nc`/`nr`.
     let (cols_r, dict_storage, sel_opt) = unsafe {
         (
             borrow_cols(cols, nc, nr),
@@ -402,11 +349,6 @@ unsafe fn with_stream_inputs<R>(
         .collect();
     f(&cols_r, &dict_views, sel_opt, nr)
 }
-
-/// Begins a granule on `StreamFoldState` (`cube_begin` + `member_rows`).
-///
-/// # Safety
-/// All pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_stream_begin_granule(
     handle: *mut StreamFoldState,
@@ -418,7 +360,6 @@ pub unsafe fn sift_rs_preagg_stream_begin_granule(
     member_rows_out: *mut u64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `handle`, `cols`, `dicts`, `selected` are valid for this call.
     unsafe {
         let st = &mut *handle;
         let ok = with_stream_inputs(cols, ncols, nrows, dicts, selected, |cr, dv, sel, nr| {
@@ -429,12 +370,6 @@ pub unsafe fn sift_rs_preagg_stream_begin_granule(
     }
     Ok(())
 }
-
-/// Folds rows `[start_row, nrows)` into `StreamFoldState`.
-/// Sets `*status_out`: 0 = Done, 1 = NeedSpill (`*next_row_out`), 2 = ExceededCap.
-///
-/// # Safety
-/// All pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_stream_fold_rows(
     handle: *mut StreamFoldState,
@@ -451,7 +386,6 @@ pub unsafe fn sift_rs_preagg_stream_fold_rows(
     status_out: &mut c_int,
     probes_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `handle`, `cols`, `dicts`, `selected`, and output pointers are valid.
     unsafe {
         let st = &mut *handle;
         let sr = start_row.max(0) as usize;
@@ -477,28 +411,16 @@ pub unsafe fn sift_rs_preagg_stream_fold_rows(
     }
     Ok(())
 }
-
-/// Runs `cube_end` across all cubes of `StreamFoldState`.
-///
-/// # Safety
-/// `handle`, `ok_out` must be valid.
 pub unsafe fn sift_rs_preagg_stream_end_granule(
     handle: *mut StreamFoldState,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `handle` and `ok_out` are valid.
     unsafe {
         let st = &mut *handle;
         *ok_out = st.end_granule();
     }
     Ok(())
 }
-
-/// Emits the active run of `StreamFoldState` into per-cube `SiftPartBuf`s + `dist`,
-/// updates cumulative `cube_elems_out`, and optionally resets the active run.
-///
-/// # Safety
-/// All pointers must cover `ncubes` elements (or valid structs).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_stream_emit_run(
     handle: *mut StreamFoldState,
@@ -512,7 +434,6 @@ pub unsafe fn sift_rs_preagg_stream_emit_run(
     reset_after: bool,
 ) -> Result<(), sift_host::SiftError> {
     let nc = ncubes.max(0) as usize;
-    // SAFETY: `handle`, `budget`, and per-cube arrays cover `nc` entries.
     unsafe {
         let st = &mut *handle;
         let bud = &mut *budget;
@@ -551,18 +472,12 @@ pub unsafe fn sift_rs_preagg_stream_emit_run(
     }
     Ok(())
 }
-
-/// Allocates a new Rust `PreaggImageSet` handle backing `SiftPreaggImage`.
-///
-/// # Safety
-/// `active_leaves` covers `nactive` ints; `out_handle` must be valid.
 pub unsafe fn sift_rs_preagg_images_new(
     ncols: c_int,
     active_leaves: *const c_int,
     nactive: c_int,
     out_handle: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let leaves: Vec<usize> = opt_slice(active_leaves, nactive.max(0) as usize)
             .iter()
@@ -573,28 +488,15 @@ pub unsafe fn sift_rs_preagg_images_new(
             &leaves,
         )))
         .cast::<c_void>();
-
         *out_handle = boxed;
-
         Ok(())
     }
 }
-
-/// Drops a `PreaggImageSet` handle.
-///
-/// # Safety
-/// `handle` must be null or allocated by `sift_rs_preagg_images_new`.
 pub unsafe fn sift_rs_preagg_images_free(handle: *mut PreaggImageSet) {
     if !handle.is_null() {
-        // SAFETY: `handle` was created by `Box::into_raw` in `sift_rs_preagg_images_new`.
         unsafe { drop(Box::from_raw(handle)) };
     }
 }
-
-/// Interns one byte slice into leaf `leaf` of `PreaggImageSet`.
-///
-/// # Safety
-/// `handle`, `bytes` (for `len`), `code_out`, `prov_n_out`, `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_image_intern(
     handle: *mut PreaggImageSet,
@@ -605,7 +507,6 @@ pub unsafe fn sift_rs_preagg_image_intern(
     prov_n_out: *mut u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `handle` and `bytes[..len]` are valid.
     unsafe {
         let set = &mut *handle;
         let slice = if len == 0 || bytes.is_null() {
@@ -629,12 +530,6 @@ pub unsafe fn sift_rs_preagg_image_intern(
     }
     Ok(())
 }
-
-/// Encodes row strings in `col` into dictionary codes via `handle` (interning) or `dict` (bsearch),
-/// and refreshes `prov_out` pointers in host memory when `handle` is non-null.
-///
-/// # Safety
-/// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_image_codes(
     handle: *mut PreaggImageSet,
@@ -649,7 +544,6 @@ pub unsafe fn sift_rs_preagg_image_codes(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nr = nrows.max(0) as usize;
-    // SAFETY: `col` arrays and `codes_out` cover `nr` elements; `selected`/`dict`/`handle` are optional.
     unsafe {
         let c = &*col;
         let sel = (!selected.is_null()).then(|| opt_slice(selected, nr));
@@ -666,7 +560,6 @@ pub unsafe fn sift_rs_preagg_image_codes(
             opt_slice(c.slen, nr)
         };
         let codes = opt_slice_mut(codes_out, nr);
-
         let mut encode_rows = |lookup: &mut dyn FnMut(&[u8]) -> Option<u32>| -> bool {
             for r in 0..nr {
                 if sel.is_some_and(|s| !s[r])
@@ -688,7 +581,6 @@ pub unsafe fn sift_rs_preagg_image_codes(
             }
             true
         };
-
         if !handle.is_null() {
             let set = &mut *handle;
             let Ok(li) = usize::try_from(leaf) else {
@@ -740,19 +632,12 @@ pub unsafe fn sift_rs_preagg_image_codes(
     }
     Ok(())
 }
-
-/// Finishes leaf `leaf` of `PreaggImageSet`, allocating a sorted `SiftDictEnc` in the active
-/// host MemoryContext (including `row_codes` remapping provisional codes -> sorted codes).
-///
-/// # Safety
-/// `handle`, `dict_out`, `ok_out` must be valid.
 pub unsafe fn sift_rs_preagg_image_finish_leaf(
     handle: *mut PreaggImageSet,
     leaf: c_int,
     dict_out: *mut *const SiftDictEnc,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `handle`, `dict_out`, and `ok_out` are valid.
     unsafe {
         let set = &*handle;
         let Some(Some(d)) = usize::try_from(leaf).ok().and_then(|i| set.leaves.get(i)) else {

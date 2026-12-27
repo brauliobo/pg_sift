@@ -1,11 +1,9 @@
-//! Thin FFI shims bridging stateful C algorithms in `src/col/f2/scope/`
-//! (`lineage_handoff.c`, `list_meas.c`, `slot.c`, `dims.c`) to
-//! `#![forbid(unsafe_code)]` `sift-f2-scope-store`.
-
+use super::host_palloc;
+pub use crate::f2::scope::store::common::{CScopePartitionV3, CSiftScopePartMapEntry};
+use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftScopeGenSwap};
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::lineage_handoff::{HandoffMapPlanOutput, V3GenRunLike};
 use sift_f2_scope_store::list_meas::compute_elem_offsets;
@@ -13,23 +11,11 @@ use sift_f2_scope_store::slot_dims::{
     compute_exact_mask, gen_map_capacity, gen_map_find, gen_map_put, plan_dict_binary_search,
 };
 use sift_host::SiftError;
-
-use super::host_palloc;
-pub use crate::f2::scope::store::common::CSiftScopePartMapEntry;
-use crate::scope::store::lineage::remap::CScopeGenerationRunV3;
-use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
-
-pub use crate::f2::scope::store::common::CScopePartitionV3;
-
-pub use sift_pg_f2_storage::host::CSiftScopeListEnum;
-
-pub use sift_pg_f2_storage::host::CSiftScopeListMeasure;
-
+pub use sift_pg_f2_storage::host::{CSiftScopeListEnum, CSiftScopeListMeasure};
 const _: () = assert!(size_of::<CSiftScopePartMapEntry>() == 16);
 const _: () = assert!(size_of::<CScopePartitionV3>() == 40);
 const _: () = assert!(size_of::<CSiftScopeListEnum>() == 68);
 const _: () = assert!(size_of::<CSiftScopeListMeasure>() == 848);
-
 impl V3GenRunLike for CScopeGenerationRunV3 {
     #[inline]
     fn local_base(&self) -> u64 {
@@ -52,28 +38,21 @@ impl V3GenRunLike for CScopeGenerationRunV3 {
         self.granule_count += delta;
     }
 }
-
 pub(super) use crate::guard::opt_slice;
-
 pub(super) fn alloc_copy_host<T: Copy>(src: &[T]) -> Result<*mut T, sift_host::SiftError> {
     if src.is_empty() {
         return Ok(ptr::null_mut());
     }
     let raw = host_palloc(core::mem::size_of_val(src), false)?.cast::<T>();
-    // SAFETY: `raw` has space for `src.len()` elements of `T`.
     unsafe { sift_pg_base::guard::write_slice(raw, src.as_ref()) };
     Ok(raw)
 }
-
 pub(super) fn alloc_copy_min1<T: Copy>(src: &[T]) -> Result<*mut T, sift_host::SiftError> {
     let raw = host_palloc(src.len().max(1) * size_of::<T>(), false)?.cast::<T>();
     unsafe { sift_pg_base::guard::write_slice(raw, src.as_ref()) };
     Ok(raw)
 }
-
 /* ---- 1. lineage_handoff.c FFI ---- */
-
-/// Host-allocated copies of the arrays of a legacy partmap handoff plan.
 pub(super) struct HandoffMapArrays {
     pub new_parts: *mut CSiftScopePartMapEntry,
     pub owners: *mut u64,
@@ -81,7 +60,6 @@ pub(super) struct HandoffMapArrays {
     pub gen_swaps: *mut CSiftScopeGenSwap,
     pub ngen_swaps: u32,
 }
-
 pub(super) fn alloc_handoff_map_arrays(
     plan: &HandoffMapPlanOutput,
 ) -> Result<HandoffMapArrays, SiftError> {
@@ -116,13 +94,7 @@ pub(super) fn alloc_handoff_map_arrays(
         ngen_swaps: c_swaps.len() as u32,
     })
 }
-
 /* ---- 2. list_meas.c FFI ---- */
-
-/// Computes prefix element offsets `eoff[0..=nr]` in safe Rust.
-///
-/// # Safety
-/// `lens`, `len_null` (for `nr`) and `eoff_out` (for `nr + 1`) must be valid.
 pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
     lens: *const i64,
     len_null: *const bool,
@@ -130,32 +102,25 @@ pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
     eoff_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: borrows input slices and writes `nr + 1` offsets into `eoff_out`.
-            unsafe {
-                let ls = opt_slice(lens, nr as usize);
-                let nl = opt_slice(len_null, nr as usize);
-                let eoff = compute_elem_offsets(ls, nl);
-                sift_pg_base::guard::write_slice(eoff_out, eoff.as_ref());
-            }
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    unsafe {
+        {
+            let _f = || {
+                {
+                    let ls = opt_slice(lens, nr as usize);
+                    let nl = opt_slice(len_null, nr as usize);
+                    let eoff = compute_elem_offsets(ls, nl);
+                    sift_pg_base::guard::write_slice(eoff_out, eoff.as_ref());
+                }
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
 /* ---- 3. slot.c & dims.c FFI ---- */
-
-/// Returns power-of-two capacity (`>= 16`) for `SiftGenMap`.
 pub(crate) extern "C" fn sift_rs_f2b_gen_map_cap(expected: u32) -> u32 {
     gen_map_capacity(expected)
 }
-
-/// Inserts into `SiftGenMap`, returning probe step count.
-///
-/// # Safety
-/// `gens` and `vals` must be valid for `mask + 1` elements.
 pub(crate) unsafe fn sift_rs_f2b_gen_map_put(
     gens: *mut u64,
     vals: *mut u32,
@@ -164,7 +129,6 @@ pub(crate) unsafe fn sift_rs_f2b_gen_map_put(
     val: u32,
 ) -> u32 {
     let cap = (mask as usize) + 1;
-    // SAFETY: `gens` and `vals` span `cap` elements.
     let (gs, vs) = unsafe {
         (
             slice::from_raw_parts_mut(gens, cap),
@@ -173,11 +137,6 @@ pub(crate) unsafe fn sift_rs_f2b_gen_map_put(
     };
     gen_map_put(gs, vs, mask, gen_val, val)
 }
-
-/// Looks up `gen_val` in `SiftGenMap`.
-///
-/// # Safety
-/// `gens` and `vals` must be valid for `mask + 1` elements; `val_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_gen_map_find(
     gens: *const u64,
     vals: *const u32,
@@ -185,7 +144,6 @@ pub(crate) unsafe fn sift_rs_f2b_gen_map_find(
     gen_val: u64,
     val_out: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cap = (mask as usize) + 1;
         let (gs, vs) = (
@@ -200,28 +158,17 @@ pub(crate) unsafe fn sift_rs_f2b_gen_map_find(
         }
     }
 }
-
-/// Computes the 64-bit exact-column mask and reports whether `phys` is exact.
-///
-/// # Safety
-/// `exc_cols` (for `nexc`) and `mask_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_exact_mask(
     exc_cols: *const u32,
     nexc: u32,
     phys: u32,
     mask_out: &mut u64,
 ) -> bool {
-    // SAFETY: `exc_cols` spans `nexc` elements.
     let cols = unsafe { opt_slice(exc_cols, nexc as usize) };
     let (mask, exact) = compute_exact_mask(cols, phys);
     *mask_out = mask;
     exact
 }
-
-/// Binary-searches sorted dictionary `(strs, lens)` for `(target, tlen)`.
-///
-/// # Safety
-/// `strs`/`lens` must span `n` entries; `target` must span `tlen` bytes.
 pub(crate) unsafe fn sift_rs_f2b_plan_dict_find(
     strs: *const *const c_char,
     lens: *const u32,
@@ -232,7 +179,6 @@ pub(crate) unsafe fn sift_rs_f2b_plan_dict_find(
     if n == 0 || strs.is_null() || lens.is_null() {
         return -1;
     }
-    // SAFETY: borrows dictionary arrays and target slice for binary search.
     unsafe {
         let s_sl = slice::from_raw_parts(strs, n as usize);
         let l_sl = slice::from_raw_parts(lens, n as usize);

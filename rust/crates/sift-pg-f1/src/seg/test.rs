@@ -1,5 +1,3 @@
-//! Testing-only byte-span hooks for Format 1 segments (`seg/test.c` cutover).
-
 use crate::abi::bm::{
     SIFT_COL_FORMAT_ROOT, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS, SIFT_CPOINT_RECLEN,
     SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
@@ -19,38 +17,29 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
-
 /* ---------- test.c (testing feature only) ---------- */
-
-/// # Safety
-/// `seg`, `off`, `len`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_test_super_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
     len: *mut u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((base_off, sec_len, _)) = crate::seg::sets::pagg_sub_span(seg, 0, 4, 4)? else {
             *out = false;
             return Ok(());
         };
-
         *off = base_off;
         *len = sec_len;
         *out = true;
-
         Ok(())
     }
 }
-
 #[derive(Copy, Clone)]
 enum TestSpanKind {
     Runs,
     Sets,
 }
-
 unsafe fn test_sets_like_span(
     seg: *mut SiftColSegmentC,
     kind: TestSpanKind,
@@ -59,7 +48,6 @@ unsafe fn test_sets_like_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (min_fmt, min_ver, slot_off) = match kind {
             TestSpanKind::Runs => (SIFT_COL_FORMAT_RUNS, 5, 6),
@@ -89,10 +77,8 @@ unsafe fn test_sets_like_span(
                 continue;
             };
             let dir = (meta.dir_off - rel_off) as usize;
-
             ptr::write_bytes(map.add(dir), 2, dir_bytes);
             ptr::write_bytes(map.add(dir + dir_bytes), 1, meta.bytes as usize);
-
             for u in 0..s.nsb {
                 match kind {
                     TestSpanKind::Runs => {
@@ -121,7 +107,6 @@ unsafe fn test_sets_like_span(
                                 seg,
                                 base_off + (dir as u64) + u64::from(u) * 8,
                             )?;
-
                             ptr::write_bytes(
                                 map.add(dir + dir_bytes + (o as usize)),
                                 2,
@@ -132,18 +117,13 @@ unsafe fn test_sets_like_span(
                 }
             }
         }
-
         *off = base_off;
         *len = sec_len;
         *used = map;
         *out = true;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `off`, `len`, `used`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_test_run_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
@@ -151,12 +131,8 @@ pub(crate) unsafe fn sift_rs_cseg_test_run_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: marks run spans in `used`.
     unsafe { test_sets_like_span(seg, TestSpanKind::Runs, &mut *(off), len, used, out) }
 }
-
-/// # Safety
-/// `seg`, `off`, `len`, `used`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_test_set_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
@@ -164,12 +140,8 @@ pub(crate) unsafe fn sift_rs_cseg_test_set_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: marks set spans in `used`.
     unsafe { test_sets_like_span(seg, TestSpanKind::Sets, &mut *(off), len, used, out) }
 }
-
-/// # Safety
-/// `seg`, `off`, `len`, `used`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
@@ -177,7 +149,6 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut base_off = 0u64;
         let mut sec_len = 0u64;
@@ -187,7 +158,6 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
         }
         let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, false).cast();
         ptr::write_bytes(map, 1, sec_len as usize);
-
         let cur = sift_r3_mcxt_current();
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
             sift_r3_mcxt_create(cur, c"key table damage map".as_ptr(), true, cx, eb)
@@ -218,18 +188,13 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
         let mut eb2 = SiftErrBuf::zeroed();
         let _ = sift_r3_mcxt_delete(cx, &mut eb2);
         res?;
-
         *off = base_off;
         *len = sec_len;
         *used = map;
         *out = true;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `off`, `len`, `used`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_test_point_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
@@ -237,7 +202,6 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
     used: *mut *mut u8,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pl = ptr::null();
         sift_r3_seg_points_read(seg, &mut pl)?;
@@ -248,8 +212,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         let s = &*seg;
         let sec = seg_sec_ref(s, SIFT_SEC_DICT);
         let dict_end = (*s.priv_ptr).dict_end;
-        let base_off = sec.off + dict_end;
-        let sec_len = sec.len - dict_end;
+        let (base_off, sec_len) = (sec.off + dict_end, sec.len - dict_end);
         let hat = if s.entry.format >= SIFT_COL_FORMAT_ROOT {
             sec_len - 2 * 16
         } else {
@@ -263,7 +226,6 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         } else {
             16
         };
-
         ptr::write_bytes(map.add(hat as usize), 2, 16);
         ptr::write_bytes(
             map.add(rec_off as usize),
@@ -286,7 +248,6 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         *len = sec_len;
         *used = map;
         *out = true;
-
         Ok(())
     }
 }

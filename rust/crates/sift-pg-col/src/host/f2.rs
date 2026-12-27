@@ -1,6 +1,5 @@
 #[cfg(feature = "host-pg")]
 use core::ffi::c_char;
-
 host_group! { f2: F2Host {
     #[cfg(feature = "host-pg")]
     raw_c sift_f2_str_verdict(

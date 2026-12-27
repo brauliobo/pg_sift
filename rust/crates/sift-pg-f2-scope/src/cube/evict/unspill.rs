@@ -1,9 +1,4 @@
 use super::*;
-
-/// FFI entrypoint for `sift_sbld_unspill`.
-///
-/// # Safety
-/// `b`, `k`, `sec`, and `nodes` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_unspill(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -12,7 +7,6 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
     nnodes: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             sift_f2a_bld_phase_visit(0);
@@ -54,17 +48,14 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
         SiftStatus::Ok
     }
 }
-
 unsafe fn spill_l2_months(
     v: &SiftBuildViewC,
     k: *mut KeyAccC,
     bytes_out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `k` is valid.
     let kr = unsafe { &mut *k };
     let nexcl_months = if !kr.excl.is_null() {
-        // SAFETY: `kr.excl` is non-null.
         unsafe { (*kr.excl).months.n }
     } else {
         0
@@ -78,7 +69,6 @@ unsafe fn spill_l2_months(
         comp_bytes: 0,
     };
     let ntotal = (h.nmonths as usize) + (h.nexcl_months as usize);
-    // SAFETY: sorts month tables before serialization.
     unsafe {
         sift_smonth_sort(&kr.l2_months);
         if h.nexcl_months > 0 {
@@ -91,9 +81,7 @@ unsafe fn spill_l2_months(
     let mut status = SiftStatus::Ok;
     for i in 0..(h.nmonths as usize) {
         let from = cubes.len as u32;
-        // SAFETY: `i < kr.l2_months.n`.
         let entry = unsafe { &*kr.l2_months.e.add(i) };
-        // SAFETY: writes month cube `i`.
         status = unsafe {
             sift_rs_f2a_scube_write(ptr::from_mut(&mut cubes).cast::<c_void>(), &entry.cube, err)
         };
@@ -107,9 +95,7 @@ unsafe fn spill_l2_months(
         for i in 0..(h.nexcl_months as usize) {
             let from = cubes.len as u32;
             let idx = (h.nmonths as usize) + i;
-            // SAFETY: `kr.excl` is non-null and `i < nexcl_months`.
             let entry = unsafe { &*(*kr.excl).months.e.add(i) };
-            // SAFETY: writes excluded month cube `i`.
             status = unsafe {
                 sift_rs_f2a_scube_write(
                     ptr::from_mut(&mut cubes).cast::<c_void>(),
@@ -126,11 +112,8 @@ unsafe fn spill_l2_months(
     }
     if status.is_ok() {
         h.raw_bytes = cubes.len as u32;
-        // SAFETY: opens `v.spills` pool on first spill.
         if !unsafe { *v.spills_open } {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let lim = unsafe { (*v.l1pool).limit }.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             status = unsafe {
                 sift_rs_f2a_scpool_init_blk(
                     v.spills,
@@ -142,7 +125,6 @@ unsafe fn spill_l2_months(
                 )
             };
             if status.is_ok() {
-                // SAFETY: marks `spills_open`.
                 unsafe { *v.spills_open = true };
             }
         }
@@ -150,13 +132,10 @@ unsafe fn spill_l2_months(
     let mut head_len = 0usize;
     if status.is_ok() {
         kr.spill_file = 0;
-        // SAFETY: reads `v.spills.len`.
         kr.spill_off = unsafe { (*v.spills).len } as i64;
-        // SAFETY: writes spill header, dir, and body.
         status = unsafe { spill_head_write(v.spills, &h, &mut head_len, err) };
     }
     if status.is_ok() && !dir.is_empty() {
-        // SAFETY: appends directory.
         status = unsafe {
             sift_rs_f2a_scpool_append(
                 v.spills,
@@ -167,7 +146,6 @@ unsafe fn spill_l2_months(
         };
     }
     if status.is_ok() && cubes.len > 0 {
-        // SAFETY: appends cube bytes.
         status = unsafe {
             sift_rs_f2a_scpool_append(v.spills, cubes.data.cast::<c_void>(), cubes.len as u64, err)
         };
@@ -176,11 +154,9 @@ unsafe fn spill_l2_months(
         kr.spill_arrival = kr.first_arrival;
         *bytes_out = head_len + ntotal * 2 * 4 + (cubes.len as usize);
     }
-    // SAFETY: frees StringInfo buffer.
     unsafe { pfree(cubes.data) };
     status
 }
-
 unsafe fn drop_l2(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -188,7 +164,6 @@ unsafe fn drop_l2(
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let track = sbld_track_pcontrib(v, sp);
         let spill = sbld_l1_meas_only(sp) || track;
@@ -202,7 +177,6 @@ unsafe fn drop_l2(
         } else {
             (*k).est_l2m
         };
-
         *v.stats_core.add(ST_L2_SPILLS) += 1;
         *v.stats_core.add(ST_L2_SPILL_BYTES) += spill_bytes as u64;
         (*k).l2_from_l1 = !spill;
@@ -215,17 +189,11 @@ unsafe fn drop_l2(
         sift_rs_f2a_sbld_account(b, k, err)
     }
 }
-
-/// FFI entrypoint for `sift_sbld_drop_l2_run`.
-///
-/// # Safety
-/// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b);
@@ -241,18 +209,15 @@ pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
         } else {
             (*k).l2_from_l1 = true;
         }
-
         sift_smonth_free(&mut (*k).l2_months);
         sift_sday_free(&mut (*k).l2_days);
         if !(*k).excl.is_null() {
             sift_smonth_free(&mut (*(*k).excl).months);
             sift_sday_free(&mut (*(*k).excl).days);
         }
-
         SiftStatus::Ok
     }
 }
-
 unsafe fn take_evict_key(
     v: &SiftBuildViewC,
     idx: u32,
@@ -263,12 +228,9 @@ unsafe fn take_evict_key(
         *did_out = false;
         return Ok(None);
     }
-    // SAFETY: checks interrupts before evicting key `idx`.
     crate::check_status(unsafe { sift_host_check_interrupts(err) })?;
-    // SAFETY: `idx` is a valid key index in `*v.keys_ptr`.
     Ok(Some(unsafe { *(*v.keys_ptr).add(idx as usize) }))
 }
-
 unsafe fn drop_largest_l2(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -276,7 +238,6 @@ unsafe fn drop_largest_l2(
     did_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = sift_mheap_top(v.l2m_heap);
         let Some(k) = (match take_evict_key(v, idx, did_out, err) {
@@ -292,14 +253,12 @@ unsafe fn drop_largest_l2(
         st
     }
 }
-
 unsafe fn flush_largest_open(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     did_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut idx = sift_mheap_top(v.open);
         if idx == u32::MAX {
@@ -321,23 +280,18 @@ unsafe fn flush_largest_open(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 fn evict_room(v: &SiftBuildViewC) -> usize {
-    // SAFETY: reads `acc_room`, `live`, `open_live`, `l2m_live`.
     let (acc, live, open_live, l2m_live) =
         unsafe { (*v.acc_room, *v.live, *v.open_live, *v.l2m_live) };
     let base = live.saturating_sub(open_live).saturating_sub(l2m_live);
     ((acc * 3) / 4).min(acc.saturating_sub(base).max(acc / 4))
 }
-
 #[inline]
 fn l2_can_drop(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> bool {
-    // SAFETY: checks `temp_file_limit` and spill requirements.
     !(unsafe { sift_f2a_temp_file_limit() } == 0
         && (sbld_l1_meas_only(sp) || sbld_track_pcontrib(v, sp)))
 }
-
 unsafe fn fit_l2(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -346,7 +300,6 @@ unsafe fn fit_l2(
     dropped_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *dropped_out = false;
         let (open_live, l2m_live) = (*v.open_live, *v.l2m_live);
@@ -368,32 +321,25 @@ unsafe fn fit_l2(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 const fn evict_slack(limit: usize) -> usize {
     limit / 4
 }
-
 #[inline]
 const fn evict_admit(room: usize) -> usize {
     (room / 5) * 4
 }
-
 #[inline]
 fn acc_limit_floor(v: &SiftBuildViewC) -> usize {
-    // SAFETY: `v.env_cap` is valid.
     (unsafe { *v.env_cap } / 2).min(512 * 1024)
 }
-
 unsafe fn envelope_room(b: *const crate::cube::abi::RustScopeBuild, used: usize) -> usize {
     let mut env_used = 0usize;
     let mut env_budget = 0usize;
     let mut env_soft = 0usize;
-    // SAFETY: reads envelope memory stats.
     if !unsafe { sift_f2a_bld_env_info(b, &mut env_used, &mut env_budget, &mut env_soft) } {
         return usize::MAX;
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let limit = if unsafe { sift_f2a_temp_file_limit() } == 0 {
         env_budget
     } else {
@@ -402,27 +348,14 @@ unsafe fn envelope_room(b: *const crate::cube::abi::RustScopeBuild, used: usize)
     let outside = env_used.saturating_sub(used);
     limit.saturating_sub(outside)
 }
-
-/// FFI entrypoint for `sift_sbld_room`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_room(
     b: *mut crate::cube::abi::RustScopeBuild,
     used: usize,
 ) -> usize {
-    // SAFETY: reads `budget` and envelope room.
     let v = unsafe { bld_view(b) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { (*v.budget).min(envelope_room(b, used)) }
 }
-
-/// FFI entrypoint for `sift_sbld_measure`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut crate::cube::abi::RustScopeBuild) {
-    // SAFETY: reads build memory contexts and envelope stats.
     unsafe {
         let v = bld_view(b);
         let used = sift_f2a_bld_mem_used(b);
@@ -456,13 +389,7 @@ pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut crate::cube::abi::RustScopeBuild)
         );
     }
 }
-
-/// FFI entrypoint for `sift_sbld_over_budget`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_over_budget(b: *const crate::cube::abi::RustScopeBuild) -> bool {
-    // SAFETY: reads `acc_cx` and `mcxt` allocation totals.
     unsafe {
         let v = bld_view(b.cast_mut());
         let sp = bld_spec(&v);
@@ -471,16 +398,10 @@ pub unsafe fn sift_rs_f2a_sbld_over_budget(b: *const crate::cube::abi::RustScope
         acc >= *v.acc_limit || (total >= sbld_hard_cap(b, &v, &sp) && acc >= acc_limit_floor(&v))
     }
 }
-
-/// FFI entrypoint for `sift_sbld_enforce_budget`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_enforce_budget(
     b: *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: measures memory and cuts/evicts if needed.
     unsafe {
         sift_rs_f2a_sbld_measure(b);
         if sift_rs_f2a_sbld_runs_allowed(b) {
@@ -491,9 +412,7 @@ pub unsafe fn sift_rs_f2a_sbld_enforce_budget(
         }
     }
 }
-
 unsafe fn cut_frees(b: *const crate::cube::abi::RustScopeBuild, v: &SiftBuildViewC) -> bool {
-    // SAFETY: checks if base state alone fills `acc_room`.
     unsafe {
         sift_rs_f2a_sbld_runs_allowed(b)
             && (*v.live)
@@ -502,9 +421,7 @@ unsafe fn cut_frees(b: *const crate::cube::abi::RustScopeBuild, v: &SiftBuildVie
                 >= *v.acc_room
     }
 }
-
 fn acc_cx_allocated(v: &SiftBuildViewC) -> usize {
-    // SAFETY: reads `acc_cx` and optional `excl_cx` allocations.
     unsafe {
         let excl_cx = *v.excl_cx_ptr;
         sift_f2a_mcxt_mem_allocated(v.acc_cx, false)
@@ -515,7 +432,6 @@ fn acc_cx_allocated(v: &SiftBuildViewC) -> usize {
             }
     }
 }
-
 unsafe fn sbld_cut_needed(
     b: *const crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -524,21 +440,14 @@ unsafe fn sbld_cut_needed(
     cut_cap: usize,
 ) -> bool {
     can_cut
-        &&  acc_cx_allocated(v)  > cut_cap
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        && acc_cx_allocated(v) > cut_cap
         && unsafe { sift_f2a_mcxt_mem_allocated(v.mcxt, true) } > unsafe { sbld_hard_cap(b, v, sp) }
 }
-
-/// FFI entrypoint for `sift_sbld_evict_if_over`.
-///
-/// # Safety
-/// `b` and `over_out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
     b: *mut crate::cube::abi::RustScopeBuild,
     over_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b);
@@ -551,7 +460,6 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
         let acc_lim = *v.acc_limit;
         let cut_cap = acc_lim + evict_slack(acc_lim);
         let max_iter = (*v.nactive) * 2 + 1;
-
         for _ in 0..max_iter {
             let mut room = evict_room(&v);
             let mut evicted = false;
@@ -587,7 +495,6 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
                 break;
             }
         }
-
         if (*v.live > *v.acc_room || sift_rs_f2a_sbld_over_budget(b)) && !cut_frees(b, &v) {
             loop {
                 if *v.live <= (*v.acc_room * 3) / 4 {
@@ -606,7 +513,6 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
                 }
             }
         }
-
         {
             let peak = v.stats_core.add(ST_PEAK_LIVE);
             *peak = (*peak).max(*v.live as u64);
@@ -615,19 +521,12 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
         SiftStatus::Ok
     }
 }
-
 /* ---- Excl, gran cube folding, member folding, and L1 row materialization ---- */
-
-/// FFI entrypoint for `sift_sbld_ensure_excl`.
-///
-/// # Safety
-/// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
     b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !(*k).excl.is_null() {
             return SiftStatus::Ok;
@@ -641,31 +540,24 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
         let cx = if cur == v.acc_cx { *v.excl_cx_ptr } else { cur };
         let e = palloc_in(cx, size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
         crate::try_status!(scube_init_group_inner(&mut (*e).all, sp.shape, err));
-
         sift_smonth_init(&mut (*e).months);
         sift_sday_init(&mut (*e).days);
         (*k).excl = e;
-
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn ensure_l1_excl(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     if !unsafe { (*k).l1_excl.is_null() } {
         return SiftStatus::Ok;
     }
-    // SAFETY: allocates `KeyExclAcc` in `b.excl_cx`.
     let e =
         unsafe { palloc_in(*v.excl_cx_ptr, size_of::<KeyExclAccC>(), true) }.cast::<KeyExclAccC>();
-    // SAFETY: initializes open L1 excluded accumulators.
     crate::try_status!(unsafe { scube_init_group_inner(&mut (*e).all, sbld_l1_shape(sp), err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_smonth_init(&mut (*e).months);
         sift_sday_init(&mut (*e).days);
@@ -673,7 +565,6 @@ pub(super) unsafe fn ensure_l1_excl(
     }
     SiftStatus::Ok
 }
-
 pub(super) unsafe fn fold_months_leaves(
     dst: *mut SiftScopeMonthTableC,
     l1_sh: SiftScopeShapeC,
@@ -681,7 +572,6 @@ pub(super) unsafe fn fold_months_leaves(
     only_oob: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let min_mo = sift_scope_month_of(i64::MIN);
         let sr = &*src;

@@ -1,12 +1,3 @@
-//! Direct C-ABI entrypoints for BM25 analyzer and FST1 builder/reader
-//! (replaces `src/bm25/bridge/analyze.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_MAX_FIELDS;
-
 use crate::analyze::{
     RsAnalyzer, sift_analyze_begin, sift_analyzer_config_set, sift_analyzer_config_set_accent_fold,
     sift_analyzer_config_set_keyword, sift_analyzer_config_set_stemmer, sift_analyzer_nfields,
@@ -20,6 +11,7 @@ use crate::analyze_doc::{
     sift_rs_analyzer_expand_prefixes,
 };
 use crate::c::sift_host_limit_get;
+use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_FIELD_SEP, SIFT_STEM_NONE, SIFT_STEM_TS};
 use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, rs_register_drop,
 };
@@ -27,25 +19,21 @@ use crate::query_api::{
     check_bm25, check_r3, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits,
 };
 use crate::{SiftAnalyzerConfig, SiftTermFreq, SiftToken, SiftTokenStream};
-
-use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_FIELD_SEP, SIFT_STEM_NONE, SIFT_STEM_TS};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::SIFT_MAX_FIELDS;
 const SIFT_FIELD_GAP: u32 = 65536;
 const SIFT_MAX_PREFIX_INDEX: usize = 15;
-/// C-ABI callback matching `SiftTextRead` in `src/bm25/query/query.h`.
 pub type SiftTextReadFn = Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int)>;
-/// C-ABI callback matching `SiftTermEmit` in `src/bm25/query/query.h`.
 pub type SiftTermEmitFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>;
-use crate::dispatch::sift_bm25_host_check_encoding;
-use crate::dispatch::sift_bm25_host_options_read;
-use crate::dispatch::sift_bm25_host_term_emit_try;
-use crate::dispatch::sift_bm25_host_text_read_try;
-use crate::dispatch::sift_bm25_host_ts_begin;
-use crate::dispatch::sift_bm25_host_ts_open;
-
+use crate::dispatch::{
+    sift_bm25_host_check_encoding, sift_bm25_host_options_read, sift_bm25_host_term_emit_try,
+    sift_bm25_host_text_read_try, sift_bm25_host_ts_begin, sift_bm25_host_ts_open,
+};
 #[inline]
 unsafe fn analyzer_ts_begin_local(a: *mut RsAnalyzer) {
-    // SAFETY: `sift_rs_analyzer_ts` reads `a`'s TS stemmer pointer; `sift_bm25_host_ts_begin` is a no-op if null or embedded.
     unsafe {
         let ts = sift_rs_analyzer_ts(a);
         if !ts.is_null() {
@@ -53,20 +41,12 @@ unsafe fn analyzer_ts_begin_local(a: *mut RsAnalyzer) {
         }
     }
 }
-
 #[inline]
 fn max_fields_limit() -> c_int {
-    // SAFETY: static limit lookup.
     unsafe { sift_host_limit_get(c"fields".as_ptr(), SIFT_MAX_FIELDS as i64) as c_int }
 }
-
-/// Validates comma-separated BM25 field names (`sift_analyze_validate_fields`).
-///
-/// # Safety
-/// `names` must be null or a valid NUL-terminated C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let st = crate::guard::run_ffi(&mut eb, || {
@@ -87,18 +67,12 @@ pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
         }
     }
 }
-
-/// Sets prefix_len and fields on `cfg` (`sift_analyzer_config_set_synthetic`).
-///
-/// # Safety
-/// `cfg` must be valid; `fields` must be null or NUL-terminated.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_set_synthetic(
     cfg: *mut SiftAnalyzerConfig,
     prefix_len: c_int,
     fields: *const c_char,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let st = crate::guard::run_ffi(&mut eb, || {
@@ -107,7 +81,6 @@ pub unsafe extern "C" fn sift_analyzer_config_set_synthetic(
         check_bm25(st, &eb);
     }
 }
-
 struct OptionsSnapshot {
     case_fold: bool,
     accent_fold: bool,
@@ -117,10 +90,8 @@ struct OptionsSnapshot {
     stemmer: *const c_char,
     fields: *const c_char,
 }
-
 impl OptionsSnapshot {
     unsafe fn load(opts: *const c_void) -> Self {
-        // SAFETY: all fields are primitive/pointer types where zero is valid; filled by host.
         unsafe {
             let mut s: Self = core::mem::MaybeUninit::zeroed().assume_init();
             sift_bm25_host_options_read(
@@ -137,17 +108,11 @@ impl OptionsSnapshot {
         }
     }
 }
-
-/// Builds a `SiftAnalyzerConfig` from `SiftOptions` with an explicit `fields` override.
-///
-/// # Safety
-/// `opts` and `cfg` must be valid pointers.
 pub unsafe fn sift_analyzer_config_with_fields(
     opts: *const c_void,
     fields: *const c_char,
     cfg: *mut SiftAnalyzerConfig,
 ) {
-    // SAFETY: reads `SiftOptions` and populates `cfg`.
     unsafe {
         let s = OptionsSnapshot::load(opts);
         sift_analyzer_config_set(cfg, s.case_fold, s.accent_fold, u32::from(SIFT_STEM_NONE));
@@ -176,33 +141,21 @@ pub unsafe fn sift_analyzer_config_with_fields(
         }
     }
 }
-
-/// Builds a `SiftAnalyzerConfig` from `SiftOptions` (`sift_analyzer_config_from_options`).
-///
-/// # Safety
-/// `opts` and `cfg` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_from_options(
     opts: *const c_void,
     cfg: *mut SiftAnalyzerConfig,
 ) {
-    // SAFETY: reads `SiftOptions` fields via C host adapter and delegates to `with_fields`.
     unsafe {
         let s = OptionsSnapshot::load(opts);
         sift_analyzer_config_with_fields(opts, s.fields, cfg);
     }
 }
-
-/// Creates a `SiftAnalyzer` owned by `mcxt` (`sift_analyzer_create`).
-///
-/// # Safety
-/// `cfg` and `mcxt` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_create(
     cfg: *const SiftAnalyzerConfig,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut RsAnalyzer {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut utf8 = false;
         let mut eb = SiftErrBuf::zeroed();
@@ -215,17 +168,11 @@ pub unsafe extern "C" fn sift_analyzer_create(
             SiftStatus::Ok
         };
         check_r3(ts_st, &eb);
-
         let a = sift_rs_analyzer_create(cfg, utf8, ts);
         rs_register_drop(mcxt, a.cast::<c_void>(), sift_rs_analyzer_drop);
         a
     }
 }
-
-/// Computes per-field document lengths from an analyzed term bag (`sift_field_dl`).
-///
-/// # Safety
-/// `terms` and `dl` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_field_dl(
     terms: *const SiftTermFreq,
@@ -234,14 +181,8 @@ pub unsafe extern "C" fn sift_field_dl(
     dl: *mut u16,
 ) {
     let lim = read_bm25_limits();
-    // SAFETY: delegates to Rust `sift_rs_field_dl`.
     unsafe { sift_rs_field_dl(terms, nterms, nfields, dl, lim.doc_length) };
 }
-
-/// Encodes a field-qualified term into `dst` (`sift_term_encode_field`).
-///
-/// # Safety
-/// `dst` must hold `SIFT_MAX_TERM_BYTES` writable bytes; `word` must hold `n` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_term_encode_field(
     dst: *mut c_char,
@@ -249,14 +190,8 @@ pub unsafe extern "C" fn sift_term_encode_field(
     word: *const c_char,
     n: c_int,
 ) -> c_int {
-    // SAFETY: delegates to Rust `sift_rs_term_encode_field`.
     unsafe { sift_rs_term_encode_field(dst, field, word, n, is_utf8(), max_term_bytes()) }
 }
-
-/// Tokenizes `text[..len]` (`sift_analyze_tokens`).
-///
-/// # Safety
-/// `a`, `text`, and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_tokens(
     a: *mut RsAnalyzer,
@@ -267,7 +202,6 @@ pub unsafe extern "C" fn sift_analyze_tokens(
     let lim = read_bm25_limits();
     let mut ntok: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: invokes analyzer directly in Rust.
     let st = unsafe {
         analyzer_ts_begin_local(a);
         crate::guard::run_ffi(&mut eb, || {
@@ -277,11 +211,6 @@ pub unsafe extern "C" fn sift_analyze_tokens(
     check_bm25(st, &eb);
     ntok
 }
-
-/// Reads next token from `ts` (`sift_analyze_next`).
-///
-/// # Safety
-/// `a`, `ts`, and `tok` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_next(
     a: *mut RsAnalyzer,
@@ -291,7 +220,6 @@ pub unsafe extern "C" fn sift_analyze_next(
     let lim = read_bm25_limits();
     let mut has_next = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: invokes streaming analyzer in Rust.
     let st = unsafe {
         if (*ts).off == 0 {
             analyzer_ts_begin_local(a);
@@ -301,11 +229,6 @@ pub unsafe extern "C" fn sift_analyze_next(
     check_bm25(st, &eb);
     has_next
 }
-
-/// Analyzes a document into sorted distinct `SiftTermFreq` entries (`sift_analyze_doc`).
-///
-/// # Safety
-/// `a`, `text`, `out`, and `dl` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_doc(
     a: *mut RsAnalyzer,
@@ -317,7 +240,6 @@ pub unsafe extern "C" fn sift_analyze_doc(
     let lim = read_bm25_limits();
     let mut nterms: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: invokes document analyzer in Rust.
     let st = unsafe {
         analyzer_ts_begin_local(a);
         sift_rs_analyze_doc(a, text, len, &lim, out, dl, &mut nterms, &mut eb)
@@ -325,18 +247,12 @@ pub unsafe extern "C" fn sift_analyze_doc(
     check_bm25(st, &eb);
     nterms
 }
-
-/// Expands prefix terms for a document term bag (`sift_analyzer_expand_prefixes`).
-///
-/// # Safety
-/// `a`, `in_terms`, and `out` must be valid pointers.
 pub unsafe fn sift_analyzer_expand_prefixes(
     a: *mut RsAnalyzer,
     in_terms: *const SiftTermFreq,
     nterms: c_int,
     out: &mut *mut SiftTermFreq,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = read_bm25_limits();
         let mut nout: c_int = 0;
@@ -347,11 +263,6 @@ pub unsafe fn sift_analyzer_expand_prefixes(
         nout
     }
 }
-
-/// Folds `s[..len]` without tokenizing or stemming (`sift_analyze_fold`).
-///
-/// # Safety
-/// `a`, `s`, and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_fold(
     a: *mut RsAnalyzer,
@@ -359,7 +270,6 @@ pub unsafe extern "C" fn sift_analyze_fold(
     len: c_int,
     out: *mut *mut c_char,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = read_bm25_limits();
         let mut flen: c_int = 0;
@@ -371,12 +281,10 @@ pub unsafe extern "C" fn sift_analyze_fold(
         flen
     }
 }
-
 #[inline]
 fn is_ascii_sep(c: u8) -> bool {
     c < 0x80 && !c.is_ascii_alphanumeric()
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn analyze_source_inner(
     a: *mut RsAnalyzer,
@@ -390,22 +298,17 @@ unsafe fn analyze_source_inner(
     dl_out: &mut u32,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = read_bm25_limits();
         let nfields = sift_analyzer_nfields(a);
-        let max_tb = lim.term_bytes;
-        let max_dl = lim.doc_length;
-        let mut ntok: u32 = 0;
-        let mut pos: u32 = 0;
+        let (max_tb, max_dl) = (lim.term_bytes, lim.doc_length);
+        let (mut ntok, mut pos) = (0u32, 0u32);
         let mut section: c_int = 0;
         let mut pending_gap = false;
         let mut base: c_int = 0;
         let mut dyn_buf: *mut u8 = ptr::null_mut();
         let mut dyncap: c_int = 0;
-
         analyzer_ts_begin_local(a);
-
         while base < len {
             if let Err(st) = check_interrupts(eb) {
                 pg_pfree(dyn_buf);
@@ -491,7 +394,6 @@ unsafe fn analyze_source_inner(
                     cut = need;
                 }
             }
-
             let mut ts = SiftTokenStream {
                 text: ptr::null(),
                 len: 0,
@@ -508,7 +410,6 @@ unsafe fn analyze_source_inner(
             sift_analyze_begin(&mut ts, chunk.cast::<c_char>(), cut);
             ts.pos = pos;
             let mut prev: c_int = 0;
-
             loop {
                 let mut has_next = false;
                 let nst = sift_rs_analyze_next(a, &mut ts, &mut tok, &lim, &mut has_next, eb);
@@ -550,7 +451,6 @@ unsafe fn analyze_source_inner(
                     positioned: false,
                 }; 2 * (SIFT_MAX_PREFIX_INDEX + 1)];
                 let mut nbatch: c_int = 0;
-
                 sift_rs_analyze_emit_word(
                     a,
                     tok.str,
@@ -562,7 +462,6 @@ unsafe fn analyze_source_inner(
                     batch.len() as c_int,
                     &mut nbatch,
                 );
-
                 for item in batch.iter().take(nbatch.max(0) as usize) {
                     let est = sift_bm25_host_term_emit_try(
                         emit,
@@ -598,18 +497,11 @@ unsafe fn analyze_source_inner(
             }
             base += cut;
         }
-
         pg_pfree(dyn_buf);
         *dl_out = ntok.min(max_dl);
-
         SiftStatus::Ok
     }
 }
-
-/// Streams analysis of a chunked text source (`sift_analyze_source`).
-///
-/// # Safety
-/// `a` and `buf[..cap]` must be valid; `read` and `emit` must be valid callbacks.
 pub unsafe fn sift_analyze_source(
     a: *mut RsAnalyzer,
     len: c_int,
@@ -620,9 +512,8 @@ pub unsafe fn sift_analyze_source(
     emit: SiftTermEmitFn,
     out: *mut c_void,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut dl: u32 = 0;
+        let mut dl = 0u32;
         let mut eb = SiftErrBuf::zeroed();
         let st = analyze_source_inner(a, len, read, arg, buf, cap, emit, out, &mut dl, &mut eb);
         check_r3(st, &eb);

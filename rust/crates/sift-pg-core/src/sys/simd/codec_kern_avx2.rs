@@ -1,11 +1,13 @@
-//! x86-64 AVX2 column chunk codec kernels replacing `src/col/codec/avx2.c`.
-
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-
+use super::codec_kern::{
+    SiftCcKernels, call_alprd_f8, call_for_i64_u, call_pack32, call_range_u, call_stats_delta,
+    call_unpack32, cc_alp_f4_sc, cc_alp_f8_sc, cc_alp_keys_f4_sc, cc_alp_keys_f8_sc,
+    cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_scale32_sc, cc_scale64_sc,
+    scale_vec, unpack_range32_rows,
+};
 use core::arch::x86_64::*;
 use core::ffi::c_void;
 use core::slice;
-
 use sift_simd::bits::{bytes_to_bits_avx2, count_nonzero_u8_avx2};
 use sift_simd::codec::{
     alp_f8_from_keys_avx2, alprd_decode_f8_avx2, bss_decode_f8_avx2, bss_encode_f8_avx2,
@@ -13,14 +15,6 @@ use sift_simd::codec::{
     i64_stats_delta_avx2, max32_avx2, pack32_avx2, prefix32_avx2, prefix64_avx2, range_u8_avx2,
     range_u16_avx2, range_u32_avx2, range_u64_avx2, sub_base_u32_avx2, unpack32_avx2,
 };
-
-use super::codec_kern::{
-    SiftCcKernels, call_alprd_f8, call_for_i64_u, call_pack32, call_range_u, call_stats_delta,
-    call_unpack32, cc_alp_f4_sc, cc_alp_f8_sc, cc_alp_keys_f4_sc, cc_alp_keys_f8_sc,
-    cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, cc_scale32_sc, cc_scale64_sc,
-    scale_vec, unpack_range32_rows,
-};
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_unpack32_avx2(
@@ -30,21 +24,17 @@ unsafe extern "C" fn cc_unpack32_avx2(
     base: u32,
     dst: *mut u32,
 ) {
-    // SAFETY: AVX2 enabled; forwards validated pointers.
     unsafe {
         call_unpack32(src, w, rows, base, dst, |s, w, r, b, d| {
             unpack32_avx2(s, w, r, b, d)
         })
     };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_pack32_avx2(src: *const u32, w: u32, rows: u32, dst: *mut u32) {
-    // SAFETY: AVX2 enabled; forwards validated pointers.
     unsafe { call_pack32(src, w, rows, dst, |s, w, r, d| pack32_avx2(s, w, r, d)) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_i64_stats_delta_avx2(
@@ -56,10 +46,8 @@ pub(crate) unsafe extern "C" fn cc_i64_stats_delta_avx2(
     dmax: *mut i64,
     nruns: *mut u32,
 ) {
-    // SAFETY: AVX2 enabled; forwards validated pointers.
     unsafe { call_stats_delta(v, n, mn, mx, dmin, dmax, nruns, |s| i64_stats_delta_avx2(s)) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_sub_base_u32_avx2(
@@ -71,7 +59,6 @@ pub(crate) unsafe extern "C" fn cc_sub_base_u32_avx2(
     if n == 0 {
         return;
     }
-    // SAFETY: AVX2 enabled; caller guarantees `v` and `dst` hold `n` elements.
     unsafe {
         sub_base_u32_avx2(
             slice::from_raw_parts(v, n as usize),
@@ -80,14 +67,12 @@ pub(crate) unsafe extern "C" fn cc_sub_base_u32_avx2(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_delta_u32_avx2(v: *const i64, n: u32, dmin: i64, dst: *mut u32) {
     if n == 0 {
         return;
     }
-    // SAFETY: AVX2 enabled; caller guarantees `v` and `dst` hold `n` elements.
     unsafe {
         delta_u32_avx2(
             slice::from_raw_parts(v, n as usize),
@@ -96,7 +81,6 @@ pub(crate) unsafe extern "C" fn cc_delta_u32_avx2(v: *const i64, n: u32, dmin: i
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_unpack_range32_avx2(
@@ -107,7 +91,6 @@ unsafe extern "C" fn cc_unpack_range32_avx2(
     span: u32,
     bits: *mut u64,
 ) {
-    // SAFETY: AVX2 enabled.
     unsafe {
         let mask_v = _mm256_set1_epi32((if w >= 32 { u32::MAX } else { (1u32 << w) - 1 }) as i32);
         let add_v = _mm256_set1_epi32(0u32.wrapping_sub(lo).wrapping_sub(0x8000_0000) as i32);
@@ -135,7 +118,6 @@ unsafe extern "C" fn cc_unpack_range32_avx2(
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_prefix32_avx2(
@@ -148,7 +130,6 @@ pub(crate) unsafe extern "C" fn cc_prefix32_avx2(
     if n == 0 {
         return;
     }
-    // SAFETY: AVX2 enabled; caller guarantees `a` and `dst` hold `n` elements.
     unsafe {
         prefix32_avx2(
             slice::from_raw_parts(a, n as usize),
@@ -158,7 +139,6 @@ pub(crate) unsafe extern "C" fn cc_prefix32_avx2(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_prefix64_avx2(
@@ -171,7 +151,6 @@ pub(crate) unsafe extern "C" fn cc_prefix64_avx2(
     if n == 0 {
         return;
     }
-    // SAFETY: AVX2 enabled; caller guarantees `a` and `dst` hold `n` elements.
     unsafe {
         prefix64_avx2(
             slice::from_raw_parts(a, n as usize),
@@ -181,20 +160,16 @@ pub(crate) unsafe extern "C" fn cc_prefix64_avx2(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_max32_avx2(a: *const u32, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    // SAFETY: AVX2 enabled; caller guarantees `a` holds `n` u32s.
     unsafe { max32_avx2(slice::from_raw_parts(a, n as usize)) }
 }
-
 #[inline(always)]
 unsafe fn alp_put_avx2(dst: *mut i64, d: __m256d, keys: bool) {
-    // SAFETY: called inside AVX2 target feature; `dst` has 4 i64s.
     unsafe {
         let mut b = _mm256_castpd_si256(d);
         if keys {
@@ -204,7 +179,6 @@ unsafe fn alp_put_avx2(dst: *mut i64, d: __m256d, keys: bool) {
         _mm256_storeu_si256(dst.cast(), b);
     }
 }
-
 #[inline(always)]
 unsafe fn alp_run_f8_avx2(
     dst: *mut i64,
@@ -215,7 +189,6 @@ unsafe fn alp_run_f8_avx2(
     keys: bool,
 ) -> u32 {
     let mut i = 0u32;
-    // SAFETY: called inside AVX2 target feature.
     unsafe {
         let sign = _mm_set1_epi32(i32::MIN);
         let bias = _mm256_set1_pd(2_147_483_648.0 + (dbase as f64));
@@ -229,7 +202,6 @@ unsafe fn alp_run_f8_avx2(
     }
     i
 }
-
 #[inline(always)]
 unsafe fn alp_run_f4_avx2(
     dst: *mut i64,
@@ -240,7 +212,6 @@ unsafe fn alp_run_f4_avx2(
     keys: bool,
 ) -> u32 {
     let mut i = 0u32;
-    // SAFETY: called inside AVX2 target feature.
     unsafe {
         let vb = _mm256_set1_epi32(dbase as u32 as i32);
         let vdiv = _mm256_set1_ps(div);
@@ -264,7 +235,6 @@ unsafe fn alp_run_f4_avx2(
     }
     i
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_alp_keys_f8_avx2(
@@ -274,13 +244,11 @@ unsafe extern "C" fn cc_alp_keys_f8_avx2(
     dbase: i64,
     div: f64,
 ) {
-    // SAFETY: AVX2 enabled; caller guarantees `u` and `dst` hold `n` elements.
     unsafe {
         let i = alp_run_f8_avx2(dst, u, n, dbase, div, true);
         cc_alp_keys_f8_sc(dst.add(i as usize), u.add(i as usize), n - i, dbase, div);
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_alp_keys_f4_avx2(
@@ -290,33 +258,27 @@ unsafe extern "C" fn cc_alp_keys_f4_avx2(
     dbase: i64,
     div: f32,
 ) {
-    // SAFETY: AVX2 enabled; caller guarantees `u` and `dst` hold `n` elements.
     unsafe {
         let i = alp_run_f4_avx2(dst, u, n, dbase, div, true);
         cc_alp_keys_f4_sc(dst.add(i as usize), u.add(i as usize), n - i, dbase, div);
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_alp_f8_avx2(dst: *mut f64, u: *const u32, n: u32, dbase: i64, div: f64) {
-    // SAFETY: AVX2 enabled; caller guarantees `u` and `dst` hold `n` elements.
     unsafe {
         let i = alp_run_f8_avx2(dst.cast(), u, n, dbase, div, false);
         cc_alp_f8_sc(dst.add(i as usize), u.add(i as usize), n - i, dbase, div);
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_alp_f4_avx2(dst: *mut f64, u: *const u32, n: u32, dbase: i64, div: f32) {
-    // SAFETY: AVX2 enabled; caller guarantees `u` and `dst` hold `n` elements.
     unsafe {
         let i = alp_run_f4_avx2(dst.cast(), u, n, dbase, div, false);
         cc_alp_f4_sc(dst.add(i as usize), u.add(i as usize), n - i, dbase, div);
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_rle_expand32_avx2(
@@ -325,7 +287,6 @@ unsafe extern "C" fn cc_rle_expand32_avx2(
     nruns: u32,
     mut dst: *mut u32,
 ) {
-    // SAFETY: AVX2 enabled; caller allocates `SIFT_COL_PAD` trailing bytes on `dst`.
     unsafe {
         for r in 0..(nruns as usize) {
             let v = _mm256_set1_epi32(*vals.add(r) as i32);
@@ -339,11 +300,9 @@ unsafe extern "C" fn cc_rle_expand32_avx2(
         }
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_scale32_avx2(a: *mut u32, n: u32, base: u32, mul: u32) {
-    // SAFETY: AVX2 enabled; caller guarantees `a` holds `n` u32s.
     unsafe {
         let vb = _mm256_set1_epi32(base as i32);
         let vm = _mm256_set1_epi32(mul as i32);
@@ -360,14 +319,11 @@ unsafe extern "C" fn cc_scale32_avx2(a: *mut u32, n: u32, base: u32, mul: u32) {
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_scale64_avx2(a: *mut i64, n: u32, base: i64, mul: i64) {
-    // SAFETY: forwards to scalar (AVX2 has no native 64-bit integer multiply).
     unsafe { cc_scale64_sc(a, n, base, mul) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_range_u8_avx2(
@@ -377,10 +333,8 @@ pub(crate) unsafe extern "C" fn cc_range_u8_avx2(
     span: u64,
     bits: *mut u64,
 ) {
-    // SAFETY: AVX2 enabled.
     unsafe { call_range_u::<u8>(a, n, bits, |s, b| range_u8_avx2(s, lo as u8, span as u8, b)) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_range_u16_avx2(
@@ -390,14 +344,12 @@ pub(crate) unsafe extern "C" fn cc_range_u16_avx2(
     span: u64,
     bits: *mut u64,
 ) {
-    // SAFETY: AVX2 enabled.
     unsafe {
         call_range_u::<u16>(a, n, bits, |s, b| {
             range_u16_avx2(s, lo as u16, span as u16, b)
         })
     };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_range_u32_avx2(
@@ -407,14 +359,12 @@ pub(crate) unsafe extern "C" fn cc_range_u32_avx2(
     span: u64,
     bits: *mut u64,
 ) {
-    // SAFETY: AVX2 enabled.
     unsafe {
         call_range_u::<u32>(a, n, bits, |s, b| {
             range_u32_avx2(s, lo as u32, span as u32, b)
         })
     };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_range_u64_avx2(
@@ -424,10 +374,8 @@ pub(crate) unsafe extern "C" fn cc_range_u64_avx2(
     span: u64,
     bits: *mut u64,
 ) {
-    // SAFETY: AVX2 enabled.
     unsafe { call_range_u::<u64>(a, n, bits, |s, b| range_u64_avx2(s, lo, span, b)) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_for_i64_u8_avx2(
@@ -436,10 +384,8 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u8_avx2(
     base: i64,
     dst: *mut i64,
 ) {
-    // SAFETY: AVX2 enabled.
     unsafe { call_for_i64_u::<u8>(a, n, base, dst, |s, b, d| for_i64_u8_avx2(s, b, d)) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_for_i64_u16_avx2(
@@ -448,10 +394,8 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u16_avx2(
     base: i64,
     dst: *mut i64,
 ) {
-    // SAFETY: AVX2 enabled.
     unsafe { call_for_i64_u::<u16>(a, n, base, dst, |s, b, d| for_i64_u16_avx2(s, b, d)) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_for_i64_u32_avx2(
@@ -460,10 +404,8 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u32_avx2(
     base: i64,
     dst: *mut i64,
 ) {
-    // SAFETY: AVX2 enabled.
     unsafe { call_for_i64_u::<u32>(a, n, base, dst, |s, b, d| for_i64_u32_avx2(s, b, d)) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_for_i64_u64_avx2(
@@ -472,10 +414,8 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u64_avx2(
     base: i64,
     dst: *mut i64,
 ) {
-    // SAFETY: AVX2 enabled.
     unsafe { call_for_i64_u::<u64>(a, n, base, dst, |s, b, d| for_i64_u64_avx2(s, b, d)) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_for_sel_u64_avx2(
@@ -486,11 +426,9 @@ pub(crate) unsafe extern "C" fn cc_for_sel_u64_avx2(
     dst: *mut i64,
 ) {
     let p = a.cast::<u64>();
-    // SAFETY: AVX2 enabled; caller guarantees every `idx[i]` is valid in `a`.
     unsafe {
         let vb = _mm256_set1_epi64x(base);
-        let mut i = 0usize;
-        let len = n as usize;
+        let (mut i, len) = (0usize, n as usize);
         while i + 4 <= len {
             let vi = _mm_loadu_si128(idx.add(i).cast());
             let g = _mm256_i32gather_epi64::<8>(p.cast::<i64>(), vi);
@@ -503,7 +441,6 @@ pub(crate) unsafe extern "C" fn cc_for_sel_u64_avx2(
         }
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_gather_u32_avx2(
@@ -512,10 +449,8 @@ pub(crate) unsafe extern "C" fn cc_gather_u32_avx2(
     n: u32,
     dst: *mut u32,
 ) {
-    // SAFETY: AVX2 enabled; caller guarantees every `idx[i]` is valid in `a`.
     unsafe {
-        let mut i = 0usize;
-        let len = n as usize;
+        let (mut i, len) = (0usize, n as usize);
         while i + 8 <= len {
             let vi = _mm256_loadu_si256(idx.add(i).cast());
             let g = _mm256_i32gather_epi32::<4>(a.cast::<i32>(), vi);
@@ -528,17 +463,14 @@ pub(crate) unsafe extern "C" fn cc_gather_u32_avx2(
         }
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_f8_from_keys_avx2(a: *mut i64, n: u32) {
     if n == 0 {
         return;
     }
-    // SAFETY: AVX2 enabled; `a` holds `n` i64s.
     unsafe { alp_f8_from_keys_avx2(slice::from_raw_parts_mut(a, n as usize)) };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_bss_decode_f8_avx2(
@@ -551,7 +483,6 @@ pub(crate) unsafe extern "C" fn cc_bss_decode_f8_avx2(
     if n == 0 {
         return;
     }
-    // SAFETY: AVX2 enabled; `planes` holds `8 * nvals` bytes, `out` holds `n` f64s.
     unsafe {
         bss_decode_f8_avx2(
             slice::from_raw_parts(planes, 8 * (nvals as usize)),
@@ -561,14 +492,12 @@ pub(crate) unsafe extern "C" fn cc_bss_decode_f8_avx2(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_bss_encode_f8_avx2(vals: *const f64, n: u32, planes: *mut u8) {
     if n == 0 {
         return;
     }
-    // SAFETY: AVX2 enabled; `vals` holds `n` f64s, `planes` holds `8 * n` bytes.
     unsafe {
         bss_encode_f8_avx2(
             slice::from_raw_parts(vals, n as usize),
@@ -576,14 +505,12 @@ pub(crate) unsafe extern "C" fn cc_bss_encode_f8_avx2(vals: *const f64, n: u32, 
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_bytes_to_bits_avx2(flags: *const u8, n: u32, invert: bool, out: *mut u8) {
     if n == 0 {
         return;
     }
-    // SAFETY: AVX2 enabled; `flags` holds `n` bytes, `out` holds `ceil(n / 8)` bytes.
     unsafe {
         bytes_to_bits_avx2(
             slice::from_raw_parts(flags, n as usize),
@@ -592,17 +519,14 @@ unsafe extern "C" fn cc_bytes_to_bits_avx2(flags: *const u8, n: u32, invert: boo
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn cc_count_nonzero_u8_avx2(a: *const u8, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    // SAFETY: AVX2 enabled; `a` holds `n` bytes.
     unsafe { count_nonzero_u8_avx2(slice::from_raw_parts(a, n as usize)) }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn cc_alprd_decode_f8_avx2(
@@ -618,7 +542,6 @@ pub(crate) unsafe extern "C" fn cc_alprd_decode_f8_avx2(
     n: u32,
     out: *mut f64,
 ) -> bool {
-    // SAFETY: AVX2 enabled; forwards validated arguments.
     unsafe {
         call_alprd_f8(
             codes,
@@ -636,7 +559,6 @@ pub(crate) unsafe extern "C" fn cc_alprd_decode_f8_avx2(
         )
     }
 }
-
 pub(crate) const CODEC_TABLE_AVX2: SiftCcKernels = SiftCcKernels {
     unpack32: cc_unpack32_avx2,
     pack32: cc_pack32_avx2,

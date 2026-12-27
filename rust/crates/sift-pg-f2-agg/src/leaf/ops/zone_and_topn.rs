@@ -1,20 +1,11 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use sift_pg_f2_storage::storage::leaf::A_ARRAY_OP;
-use sift_pg_f2_storage::storage::leaf::A_COLL_OP;
-use sift_pg_f2_storage::storage::leaf::A_ENV_GLOBALS;
-use sift_pg_f2_storage::storage::leaf::A_ERR_OP;
-use sift_pg_f2_storage::storage::leaf::A_MCXT_CREATE;
-use sift_pg_f2_storage::storage::leaf::A_STAT_PHASE;
-use sift_pg_f2_storage::storage::leaf::A_SYSCACHE_OP;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::call_b;
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{
+    A_ARRAY_OP, A_COLL_OP, A_ENV_GLOBALS, A_ERR_OP, A_MCXT_CREATE, A_STAT_PHASE, A_SYSCACHE_OP,
+    F2AggLeafArgs, call_a, call_b,
+};
 pub(crate) unsafe fn sift_pg_zones_eval_op(
     op: c_int,
     a0: *const c_void,
@@ -121,7 +112,6 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
                 if !sp.exec.is_null() {
                     let ps = unsafe { *sp.exec.cast::<*mut c_void>() };
                     if !ps.is_null() {
-                        // PlanState.state is at offset 16 (NodeTag:4,pad:4,plan:8,state:8).
                         unsafe { *ps.cast::<*mut c_void>().add(2) }
                     } else {
                         ptr::null_mut()
@@ -162,8 +152,6 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
             if unsafe { sm.call(err) } != SiftStatus::Ok {
                 return false;
             }
-            // Wait: `op == 7` returns `const SiftColRel *` in `*out0`! Need `sift_col_rel_private` directly?
-            // Let's check: `leaf_a` op 22 returns schema/first/f2rel, NOT `cr`! We can put `cr` in `p[6]` of op 22!
             unsafe { *out0.cast::<*const c_void>() = sm.arg6 };
             true
         }
@@ -216,7 +204,6 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     host: *mut c_void,
@@ -258,7 +245,6 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     let mut ro = leaf::preaggregate::AggRangesOf::new(clause.cast_mut(), params, in_p, set_out);
     unsafe { ro.call(err) == SiftStatus::Ok && ro.flag0 }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_card_op(
     op: c_int,
@@ -368,7 +354,6 @@ pub(crate) unsafe fn sift_pg_card_op(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_src_store_op(
     op: c_int,
@@ -381,7 +366,6 @@ pub(crate) unsafe fn sift_pg_src_store_op(
     sink_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a = F2AggLeafArgs::default();
         match op {
@@ -489,7 +473,6 @@ pub(crate) unsafe fn sift_pg_src_store_op(
                     if ga.call(err) != SiftStatus::Ok {
                         return ptr::null_mut();
                     }
-
                     *vals.add(i) = ga.value0 as usize;
                     *nulls.add(i) = ga.flag0;
                 }
@@ -498,7 +481,6 @@ pub(crate) unsafe fn sift_pg_src_store_op(
         }
     }
 }
-
 pub(crate) unsafe fn sift_pg_topn_op(
     op: c_int,
     a0: *mut c_void,
@@ -509,7 +491,6 @@ pub(crate) unsafe fn sift_pg_topn_op(
 ) -> bool {
     let mut a = F2AggLeafArgs::default();
     if op == 3 {
-        // `F2AggCtx`: cx@0, index@1, heap@2, f@3, schema@4, rel@5, plan@6, snap@7
         let ptrs = a0.cast::<*mut c_void>();
         a.w[0] = 1;
         a.s[0] = i0;
@@ -549,7 +530,6 @@ pub(crate) unsafe fn sift_pg_topn_op(
     let ok = unsafe { call_b(108, &mut a, err) == SiftStatus::Ok };
     ok && matches!(op, 0 | 2 | 4) || (ok && a.b[0])
 }
-
 pub(crate) fn sift_pg_topn_phase_and_cap(which: c_int) -> u32 {
     let mut a = F2AggLeafArgs::default();
     if which == 0 || which == 4 {

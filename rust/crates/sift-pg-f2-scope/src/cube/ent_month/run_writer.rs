@@ -1,16 +1,10 @@
 use super::*;
-
-/// FFI entrypoint for `sift_em_merge_slot`.
-///
-/// # Safety
-/// `a`, `dst_slot`, and `src_slot` must be valid.
 pub unsafe fn sift_rs_f2a_em_merge_slot(
     a: *mut SiftEntityMonthAccC,
     dst_slot: *mut c_char,
     src_slot: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         let mut cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
@@ -30,7 +24,6 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
             false,
             err,
         ));
-
         sift_em_dm_merge_slot(
             dst_slot.cast::<EmSlotHdrC>(),
             em_slot_dmasks(ar, dst_slot),
@@ -44,47 +37,40 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
                 sift_sdim_release(ds.add(i));
             }
         }
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_rehash`.
-///
-/// # Safety
-/// `a` must be valid; `cap` must be a power of 2.
 pub unsafe fn sift_rs_f2a_em_rehash(
     a: *mut SiftEntityMonthAccC,
     cap: u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    let sz = (cap as usize) * size_of::<u32>();
-    // SAFETY: frees old hash table and allocates new zeroed table in `ar.mcxt`.
     unsafe {
-        pfree(ar.ht);
-        ar.ht_cap = cap;
-        let old = sift_f2a_mcxt_switch(ar.mcxt);
-        ar.ht = if sz > PG_MAX_ALLOC_SIZE {
-            palloc_huge(sz, true).cast::<u32>()
-        } else {
-            palloc_in(ar.mcxt, sz, true).cast::<u32>()
-        };
-        sift_f2a_mcxt_switch(old);
-        let mask = cap - 1;
-        for i in 0..ar.n {
-            let h = &*em_slot_at(ar, i).cast::<EmSlotHdrC>();
-            let mut at = em_hash(&h.k) & mask;
-            while *ar.ht.add(at as usize) != 0 {
-                at = (at + 1) & mask;
+        let ar = &mut *a;
+        let sz = (cap as usize) * size_of::<u32>();
+        {
+            pfree(ar.ht);
+            ar.ht_cap = cap;
+            let old = sift_f2a_mcxt_switch(ar.mcxt);
+            ar.ht = if sz > PG_MAX_ALLOC_SIZE {
+                palloc_huge(sz, true).cast::<u32>()
+            } else {
+                palloc_in(ar.mcxt, sz, true).cast::<u32>()
+            };
+            sift_f2a_mcxt_switch(old);
+            let mask = cap - 1;
+            for i in 0..ar.n {
+                let h = &*em_slot_at(ar, i).cast::<EmSlotHdrC>();
+                let mut at = em_hash(&h.k) & mask;
+                while *ar.ht.add(at as usize) != 0 {
+                    at = (at + 1) & mask;
+                }
+                *ar.ht.add(at as usize) = i + 1;
             }
-            *ar.ht.add(at as usize) = i + 1;
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 fn em_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
     SiftScopeShapeC {
         nmeas: s.nmeas,
@@ -98,11 +84,6 @@ fn em_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
         rollup: s.rollup,
     }
 }
-
-/// FFI entrypoint for `sift_em_begin`.
-///
-/// # Safety
-/// `mcxt` and `out` must be valid; `bin_cut` may be null.
 pub unsafe fn sift_rs_f2a_em_begin(
     mcxt: *mut HostMemCtx,
     shape: SiftScopeShapeC,
@@ -112,7 +93,6 @@ pub unsafe fn sift_rs_f2a_em_begin(
     out: *mut *mut SiftEntityMonthAccC,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a_ptr =
             palloc_in(mcxt, size_of::<SiftEntityMonthAccC>(), true).cast::<SiftEntityMonthAccC>();
@@ -164,42 +144,24 @@ pub unsafe fn sift_rs_f2a_em_begin(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_em_share`.
-///
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_em_share(a: *mut SiftEntityMonthAccC, flag: *mut u32, hll: *mut u8) {
-    // SAFETY: `a` is valid.
     unsafe {
         (*a).abort_flag = flag;
         (*a).shared_hll = hll;
     }
 }
-
-/// C-ABI export for `sift_em_set_shard`.
-///
-/// # Safety
-/// `a` may be null or valid.
 pub unsafe fn sift_em_set_shard(a: *mut SiftEntityMonthAccC, shard_id: u32, shard_n: u32) {
     if !a.is_null() {
-        // SAFETY: `a` is non-null.
         unsafe {
             (*a).shard_id = shard_id;
             (*a).shard_n = shard_n;
         }
     }
 }
-
-/// C-ABI export for `sift_em_set_part`.
-///
-/// # Safety
-/// `a` may be null or valid.
 pub unsafe fn sift_em_set_part(a: *mut SiftEntityMonthAccC, part_id: u64) {
     if a.is_null() {
         return;
     }
-    // SAFETY: `a` is non-null.
     let ar = unsafe { &mut *a };
     if !ar.drop_part_id && ar.cur_part_id != part_id {
         ar.cur_part_id = part_id;
@@ -208,23 +170,20 @@ pub unsafe fn sift_em_set_part(a: *mut SiftEntityMonthAccC, part_id: u64) {
         }
     }
 }
-
 pub(super) fn em_close_runs(a: &mut SiftEntityMonthAccC, unwind: bool) {
-    for r in 0..(a.nruns as usize) {
-        if unwind {
-            // SAFETY: unwind-closes run file.
-            unsafe { sift_f2a_buffile_close_unwind_slot(&mut a.runs[r].f) };
-        } else {
-            // SAFETY: closes run file.
-            unsafe { sift_f2a_buffile_close_slot(&mut a.runs[r].f) };
+    unsafe {
+        for r in 0..(a.nruns as usize) {
+            if unwind {
+                sift_f2a_buffile_close_unwind_slot(&mut a.runs[r].f);
+            } else {
+                sift_f2a_buffile_close_slot(&mut a.runs[r].f);
+            }
         }
+        a.nruns = 0;
+        a.spills = 0;
     }
-    a.nruns = 0;
-    a.spills = 0;
 }
-
 unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.is_null() {
             return;
@@ -233,7 +192,6 @@ unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
         if ar.sparse {
             return;
         }
-
         em_release_dims(ar, true);
         ar.n = 0;
         ar.last_valid = false;
@@ -256,45 +214,25 @@ unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
         sift_f2a_em_test_note_sparse_drop();
     }
 }
-
-/// C-ABI export for `sift_em_drop`.
-///
-/// # Safety
-/// `a` may be null or valid.
 pub unsafe fn sift_em_drop(a: *mut SiftEntityMonthAccC) {
-    // SAFETY: drops accumulator normally.
     unsafe { em_drop_impl(a, false) };
 }
-
-/// C-ABI export for `sift_em_drop_unwind`.
-///
-/// # Safety
-/// `a` may be null or valid.
 pub(crate) unsafe fn sift_em_drop_unwind(a: *mut SiftEntityMonthAccC) {
-    // SAFETY: drops accumulator on unwind.
     unsafe { em_drop_impl(a, true) };
 }
-
 #[inline]
 fn em_spill_codec() -> u8 {
-    // SAFETY: pure availability check.
     if unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) } {
         SIFT_CC_ALG_ZSTD
     } else {
         SIFT_CC_ALG_LZ4
     }
 }
-
-/// FFI entrypoint for `sift_em_flush_frame`.
-///
-/// # Safety
-/// `f` and `fbuf` must be valid.
 pub unsafe fn sift_rs_f2a_em_flush_frame(
     f: *mut HostBufFile,
     fbuf: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let fb = &mut *fbuf;
         if fb.len == 0 {
@@ -355,17 +293,11 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_frame_next`.
-///
-/// # Safety
-/// `f` and `in_f` must be valid.
 pub unsafe fn sift_rs_f2a_em_frame_next(
     f: *mut HostBufFile,
     in_f: *mut EmFrameInC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::try_status!(sift_host_check_interrupts(err));
         let mut fh = EmFrameHdr::default();
@@ -391,7 +323,6 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
             ));
             let codec = em_spill_codec();
             crate::try_status!(if codec == SIFT_CC_ALG_ZSTD {
-
                     sift_host_zstd_decompress(
                         packed.as_ptr(),
                         fh.comp_len as usize,
@@ -399,9 +330,7 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
                         fh.raw_len as usize,
                         err,
                     )
-
             } else {
-
                     sift_host_lz4_decompress(
                         packed.as_ptr(),
                         fh.comp_len as usize,
@@ -409,7 +338,6 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
                         fh.raw_len as usize,
                         err,
                     )
-
             } => set_err(
                     err,
                     SiftStatus::ErrInvariant,
@@ -428,7 +356,6 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
         SiftStatus::Ok
     }
 }
-
 pub(super) struct EmRunWriter {
     pub(super) run: EmSpillRunC,
     pub(super) prev: u64,
@@ -436,10 +363,8 @@ pub(super) struct EmRunWriter {
     pub(super) fbuf: StringInfoDataC,
     pub(super) frame_blk: u32,
 }
-
 impl EmRunWriter {
     pub(super) unsafe fn begin(frame_blk: u32, err: *mut SiftErrBuf) -> Result<Self, SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut f = ptr::null_mut();
             crate::check_status(sift_host_buffile_create_temp(false, &mut f, err))?;
@@ -469,7 +394,6 @@ impl EmRunWriter {
             })
         }
     }
-
     pub(super) unsafe fn put(
         &mut self,
         k: &EmKeyC,
@@ -477,7 +401,6 @@ impl EmRunWriter {
         dm: *const SiftEmDayMasksC,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             self.cb.len = 0;
             self.cb.cursor = 0;
@@ -539,9 +462,7 @@ impl EmRunWriter {
             st
         }
     }
-
     pub(super) unsafe fn cleanup_buffers(&mut self) {
-        // SAFETY: frees temporary buffers.
         unsafe {
             pfree(self.fbuf.data);
             pfree(self.cb.data);

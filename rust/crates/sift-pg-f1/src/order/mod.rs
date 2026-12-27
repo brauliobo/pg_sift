@@ -1,33 +1,22 @@
-//! Format 1 key-cut ordering, merge, spill sort, and stream probing
-//! (`src/col/f1/order/{order,sort,streams}.c` cutover).
-
 pub mod merge;
 pub mod sort;
 pub mod streams;
-
-use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
 use crate::abi::bm::SIFT_COLD_SCOPE;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_reset};
 use crate::core::batch_unit::sift_cbatch_reserve;
 use crate::core::{SIFT_SB_PAGES, SiftColBatchC};
 use crate::seg_write::ColSegWriter as SiftColSegWriterC;
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SiftColDef, SiftColSchema};
-
+use core::cmp::Ordering;
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
 pub const SIFT_COLK_SECOND_ROWS: u64 = 4096;
 pub const SIFT_COLK_SCOPE_FLOOR: u64 = 2048;
 pub use crate::consts::SIFT_SLICE_SLACK_PCT;
-
-pub use crate::core::order_bound::OrderCtxC;
-
-pub use crate::core::order_bound::BoundKeyC;
-
+pub use crate::core::order_bound::{BoundKeyC, OrderCtxC};
 /// C-ABI mirror of `SiftColWindow` (104 bytes; `lo` @ 2, `hi` @ 42, `bounded` @ 88).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,9 +29,7 @@ pub struct SiftColWindowC {
     pub bounded: *const bool,
     pub _tail: u64,
 }
-
 pub use sift_pg_col::host::types::RowRefC;
-
 const _: () = assert!(size_of::<OrderCtxC>() == 24);
 const _: () = assert!(size_of::<BoundKeyC>() == 48);
 const _: () = assert!(offset_of!(BoundKeyC, has_tid) == 27);
@@ -53,13 +40,10 @@ const _: () = assert!(offset_of!(SiftColWindowC, lo) == 2);
 const _: () = assert!(offset_of!(SiftColWindowC, hi) == 42);
 const _: () = assert!(offset_of!(SiftColWindowC, bounded) == 88);
 const _: () = assert!(size_of::<RowRefC>() == 16);
-
 pub(crate) use crate::build::pg::choices_par::sift_colb_peak_note;
-
 pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_ord_add_scoped_rows, sift_r3_ord_colw_add,
 };
-
 #[inline]
 pub(crate) fn crun_key(def: &SiftColDef, key: i64) -> i64 {
     if (def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8) && key == -1 {
@@ -68,15 +52,13 @@ pub(crate) fn crun_key(def: &SiftColDef, key: i64) -> i64 {
         key
     }
 }
-
 #[inline]
 pub(crate) fn ref_null(x: &RowRefC, leaf: c_int) -> bool {
-    // SAFETY: `x.b` is valid and non-null per caller contract.
-    let v = unsafe { &*(*x.b).col.add(leaf as usize) };
-    // SAFETY: `v.nulls.add` is valid and within bounds per caller contract.
-    !v.nulls.is_null() && unsafe { (*v.nulls.add((x.r / 64) as usize) >> (x.r % 64)) & 1 } != 0
+    unsafe {
+        let v = &*(*x.b).col.add(leaf as usize);
+        !v.nulls.is_null() && (*v.nulls.add((x.r / 64) as usize) >> (x.r % 64)) & 1 != 0
+    }
 }
-
 pub(crate) fn key_cmp_from(
     x: &RowRefC,
     y: &RowRefC,
@@ -84,7 +66,6 @@ pub(crate) fn key_cmp_from(
     from: usize,
     upto: usize,
 ) -> Ordering {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = (c.nleaf as usize).min(upto);
         for i in from..n {
@@ -111,10 +92,8 @@ pub(crate) fn key_cmp_from(
         Ordering::Equal
     }
 }
-
 #[inline]
 pub unsafe fn ref_cmp(x: &RowRefC, y: &RowRefC, c: &OrderCtxC) -> Ordering {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ord = key_cmp_from(x, y, c, 0, c.nleaf as usize);
         if ord != Ordering::Equal {
@@ -127,7 +106,6 @@ pub unsafe fn ref_cmp(x: &RowRefC, y: &RowRefC, c: &OrderCtxC) -> Ordering {
         tx.cmp(&ty)
     }
 }
-
 #[derive(Copy, Clone)]
 struct SortEnt {
     k: i64,
@@ -137,9 +115,7 @@ struct SortEnt {
     null1: bool,
     null2: bool,
 }
-
 pub(crate) fn sort_refs(refs: &mut [RowRefC], ctx: &OrderCtxC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if refs.len() <= 1 {
             return;
@@ -213,11 +189,9 @@ pub(crate) fn sort_refs(refs: &mut [RowRefC], ctx: &OrderCtxC) {
         }
     }
 }
-
 fn sort_by_tid(refs: &mut [RowRefC], tp: &mut Vec<(u64, u32)>, tmp: &mut Vec<RowRefC>) {
     tp.clear();
     for (i, r) in refs.iter().enumerate() {
-        // SAFETY: `r.b` is valid and non-null per caller contract.
         tp.push((unsafe { *(*r.b).keys.add(r.r as usize) }, i as u32));
     }
     tp.sort_unstable_by_key(|&(tid, _)| tid);
@@ -227,10 +201,8 @@ fn sort_by_tid(refs: &mut [RowRefC], tp: &mut Vec<(u64, u32)>, tmp: &mut Vec<Row
     }
     refs.copy_from_slice(tmp);
 }
-
 fn key_run(ctx: &OrderCtxC, refs: &[RowRefC]) -> usize {
-    let mut lo = 1usize;
-    let mut hi = refs.len();
+    let (mut lo, mut hi) = (1usize, refs.len());
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         if key_cmp_from(&refs[0], &refs[mid], ctx, 0, 1) == Ordering::Equal {
@@ -241,10 +213,8 @@ fn key_run(ctx: &OrderCtxC, refs: &[RowRefC]) -> usize {
     }
     lo
 }
-
 fn key_start(ctx: &OrderCtxC, refs: &[RowRefC], end: usize) -> usize {
-    let mut lo = 0usize;
-    let mut hi = end;
+    let (mut lo, mut hi) = (0usize, end);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         if key_cmp_from(&refs[mid], &refs[end], ctx, 0, 1) == Ordering::Equal {
@@ -255,14 +225,11 @@ fn key_start(ctx: &OrderCtxC, refs: &[RowRefC], end: usize) -> usize {
     }
     lo
 }
-
 #[inline]
 fn scope_order(c: &OrderCtxC) -> bool {
     c.nleaf > 0
-        // SAFETY: `c.schema` is valid and non-null per caller contract.
         && (unsafe { (*(*c.schema).cols.add((*c.leaf) as usize)).flags } & SIFT_COLD_SCOPE) != 0
 }
-
 fn scope_seen(seen: &mut [u64], tid: u64) -> bool {
     let x = tid.wrapping_add(1);
     let mask = seen.len() - 1;
@@ -276,9 +243,7 @@ fn scope_seen(seen: &mut [u64], tid: u64) -> bool {
     seen[h] = x;
     false
 }
-
 fn scope_cut(ctx: &OrderCtxC, refs: &[RowRefC], end: usize, want: usize) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let avail = refs.len();
         let limit = end.min(SIFT_COLK_SCOPE_FLOOR as usize);
@@ -312,7 +277,6 @@ fn scope_cut(ctx: &OrderCtxC, refs: &[RowRefC], end: usize, want: usize) -> usiz
         n
     }
 }
-
 fn cut_at(
     ctx: &OrderCtxC,
     refs: &[RowRefC],
@@ -381,11 +345,8 @@ fn cut_at(
         end
     }
 }
-
-/// Rust-native segment writer cutter callback (`SiftColCutFn` without C/longjmp bounce).
 pub(crate) type ColCutFnRs =
     fn(*mut c_void, *mut SiftColSegWriterC, bool) -> Result<*mut SiftColSegWriterC, SiftError>;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cut_rows<FN, FD>(
     mut w: *mut SiftColSegWriterC,
@@ -404,7 +365,6 @@ where
     FN: FnMut() -> Result<Option<RowRefC>, SiftError>,
     FD: FnMut(&[RowRefC]),
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ur = unit_rows as usize;
         let slack = ur / 4;
@@ -417,13 +377,9 @@ where
         };
         let mut tp: Vec<(u64, u32)> = Vec::with_capacity(want);
         let mut tmp: Vec<RowRefC> = Vec::with_capacity(want);
-        let mut pos = 0usize;
-        let mut whead = 0usize;
+        let (mut pos, mut whead) = (0usize, 0usize);
         let mut seq = seq0;
-        let mut num = 0u32;
-        let mut eof = false;
-        let mut split = false;
-
+        let (mut num, mut eof, mut split) = (0u32, false, false);
         loop {
             let (end, u_ptr, open_after) = if let Some(ref mut rs) = refs_slice {
                 let avail = want.min(rs.len() - pos);
@@ -468,7 +424,6 @@ where
                         == Ordering::Equal;
                 (end, win.as_ptr().add(whead), open_after)
             };
-
             if ctx.nleaf == 0 {
                 let first_ref = &*u_ptr;
                 let first_blk = ((*(*first_ref.b).keys.add(first_ref.r as usize)) >> 16) as u32;
@@ -476,14 +431,11 @@ where
             } else {
                 num = seq;
             }
-
             sift_colb_peak_note();
             sift_cbatch_reset(out, num);
             sift_cbatch_reserve(out, end as u32);
             (*out).keyed = true;
-
             seq += 1;
-
             sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(
                 out,
                 u_ptr,
@@ -510,9 +462,6 @@ where
         Ok((seq - seq0) as c_int)
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_colk_write(
     w: *mut SiftColSegWriterC,
     in_batches: *const *mut SiftColBatchC,
@@ -525,7 +474,6 @@ pub unsafe fn sift_rs_colk_write(
     unit_base: u32,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ctx = OrderCtxC {
             schema,
@@ -565,11 +513,6 @@ pub unsafe fn sift_rs_colk_write(
         Ok(())
     }
 }
-
-/// Direct C-ABI export for `sift_colk_row_cmp`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_colk_row_cmp(
     schema: *const SiftColSchema,
     leaf: *const c_int,
@@ -590,7 +533,6 @@ pub unsafe extern "C" fn sift_colk_row_cmp(
         chunk: 0,
     };
     let y = RowRefC { b, r: rb, chunk: 0 };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `ref_cmp`.
     match unsafe { ref_cmp(&x, &y, &ctx) } {
         Ordering::Less => -1,
         Ordering::Equal => 0,

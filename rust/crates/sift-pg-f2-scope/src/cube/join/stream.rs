@@ -1,6 +1,5 @@
 use super::monthmap::{decode_node_block, join_monthmap, join_rings};
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn coalesce_run(
     spec_shape: SiftScopeShapeC,
@@ -20,61 +19,48 @@ unsafe fn coalesce_run(
     end_k_out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-    let mut nrefs = 0u32;
-    let mut mode = SIFT_COAL_MEM_RANGE;
-    let mut cmembers: *mut i64 = ptr::null_mut();
-    let mut ncmembers = 0u32;
-    let mut cmembers_cap = 0u32;
-    let mut cbloom: *mut c_char = ptr::null_mut();
-    let mut cbloom_len = 0u32;
-    let mut cbloom_members = 0u64;
-    let mut sum_members = 0u64;
-    let l1_meas = (spec_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-    let l1_sh = if l1_meas {
-        meas_only_shape(spec_shape)
-    } else {
-        spec_shape
-    };
-
-    // SAFETY: zeroes `out`.
-    unsafe { ptr::write_bytes(out, 0, 1) };
-    let mut c_all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    // SAFETY: initializes `c_all`.
-    crate::try_status!(unsafe { scube_init_inner(c_all.as_mut_ptr(), l1_sh, err) });
-    let mut c_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
-    let mut c_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-    // SAFETY: initializes `c_months` and `c_days`.
     unsafe {
+        let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
+        let (mut nrefs, mut mode) = (0u32, SIFT_COAL_MEM_RANGE);
+        let mut cmembers: *mut i64 = ptr::null_mut();
+        let (mut ncmembers, mut cmembers_cap) = (0u32, 0u32);
+        let mut cbloom: *mut c_char = ptr::null_mut();
+        let (mut cbloom_len, mut cbloom_members, mut sum_members) = (0u32, 0u64, 0u64);
+        let l1_meas = (spec_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+        let l1_sh = if l1_meas {
+            meas_only_shape(spec_shape)
+        } else {
+            spec_shape
+        };
+        ptr::write_bytes(out, 0, 1);
+        let mut c_all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        crate::try_status!(scube_init_inner(c_all.as_mut_ptr(), l1_sh, err));
+        let mut c_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
+        let mut c_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
         sift_smonth_init(c_months.as_mut_ptr());
         sift_sday_init(c_days.as_mut_ptr());
-    }
-    let mut c_excl: *mut SiftKeyExclC = ptr::null_mut();
-
-    out.node.flags = SIFT_L1_ALL_PURE;
-    out.node.member_lo = ns[start].nd.member_lo;
-    out.node.member_hi = ns[start].nd.member_hi;
-
-    let mut k = start;
-    let mut status = SiftStatus::Ok;
-    while k < ns.len() {
-        let nd = &ns[k].nd;
-        let nr_c = cur.nrefs as usize;
-        refs[(nrefs as usize)..(nrefs as usize) + nr_c].copy_from_slice(&cur.refs[..nr_c]);
-        nrefs += cur.nrefs;
-        if (nd.flags & SIFT_L1_HAS_IMPURE) != 0 {
-            out.node.flags = SIFT_L1_HAS_IMPURE;
-        }
-        if nd.member_lo < out.node.member_lo {
-            out.node.member_lo = nd.member_lo;
-        }
-        if nd.member_hi > out.node.member_hi {
-            out.node.member_hi = nd.member_hi;
-        }
-        sum_members += u64::from(nd.member_count);
-        // SAFETY: folds member set / bloom.
-        status = unsafe {
-            sift_rs_f2a_join_coal_fold_members(
+        let mut c_excl: *mut SiftKeyExclC = ptr::null_mut();
+        out.node.flags = SIFT_L1_ALL_PURE;
+        out.node.member_lo = ns[start].nd.member_lo;
+        out.node.member_hi = ns[start].nd.member_hi;
+        let mut k = start;
+        let mut status = SiftStatus::Ok;
+        while k < ns.len() {
+            let nd = &ns[k].nd;
+            let nr_c = cur.nrefs as usize;
+            refs[(nrefs as usize)..(nrefs as usize) + nr_c].copy_from_slice(&cur.refs[..nr_c]);
+            nrefs += cur.nrefs;
+            if (nd.flags & SIFT_L1_HAS_IMPURE) != 0 {
+                out.node.flags = SIFT_L1_HAS_IMPURE;
+            }
+            if nd.member_lo < out.node.member_lo {
+                out.node.member_lo = nd.member_lo;
+            }
+            if nd.member_hi > out.node.member_hi {
+                out.node.member_hi = nd.member_hi;
+            }
+            sum_members += u64::from(nd.member_count);
+            status = sift_rs_f2a_join_coal_fold_members(
                 nd,
                 cur.blk,
                 cur.blk_len,
@@ -87,14 +73,11 @@ unsafe fn coalesce_run(
                 &mut cbloom_len,
                 &mut cbloom_members,
                 err,
-            )
-        };
-        if !status.is_ok() {
-            break;
-        }
-        // SAFETY: decodes node block into both L2 and coalesced L1 accumulators.
-        status = unsafe {
-            decode_node_block(
+            );
+            if !status.is_ok() {
+                break;
+            }
+            status = decode_node_block(
                 spec_shape,
                 spec_flags,
                 ns[k].meta,
@@ -115,34 +98,28 @@ unsafe fn coalesce_run(
                 c_days.as_mut_ptr(),
                 &mut c_excl,
                 err,
-            )
-        };
-        if !status.is_ok() {
-            break;
-        }
-        if k == start {
-            core::mem::swap(cur, next);
-            next.valid = false;
-            k += 1;
-            continue;
-        }
-        if k + 1 < ns.len() && ns[k].part_id == ns[k + 1].part_id {
-            let amem = if mode == SIFT_COAL_MEM_EXACT {
-                u64::from(ncmembers)
-            } else {
-                cbloom_members
-            };
-            // SAFETY: checks coalescibility against next node.
-            let meta_ok = unsafe {
-                sift_join_coalescible_state(mode, nrefs, cbloom_len, amem, &ns[k + 1].nd)
-            };
-            // SAFETY: checks bloom candidate.
-            let bloom_chk =
-                !meta_ok && sift_join_bloom_pair_candidate(mode, nrefs, cbloom_len, &ns[k + 1].nd);
-            if meta_ok || bloom_chk {
-                // SAFETY: loads next node with refs.
-                status = unsafe {
-                    load_node(
+            );
+            if !status.is_ok() {
+                break;
+            }
+            if k == start {
+                core::mem::swap(cur, next);
+                next.valid = false;
+                k += 1;
+                continue;
+            }
+            if k + 1 < ns.len() && ns[k].part_id == ns[k + 1].part_id {
+                let amem = if mode == SIFT_COAL_MEM_EXACT {
+                    u64::from(ncmembers)
+                } else {
+                    cbloom_members
+                };
+                let meta_ok =
+                    sift_join_coalescible_state(mode, nrefs, cbloom_len, amem, &ns[k + 1].nd);
+                let bloom_chk = !meta_ok
+                    && sift_join_bloom_pair_candidate(mode, nrefs, cbloom_len, &ns[k + 1].nd);
+                if meta_ok || bloom_chk {
+                    status = load_node(
                         next,
                         &ns[k + 1],
                         &src[ns[k + 1].origin as usize],
@@ -150,18 +127,15 @@ unsafe fn coalesce_run(
                         ref_fn,
                         ref_arg,
                         err,
-                    )
-                };
-                if !status.is_ok() {
-                    break;
-                }
-                let mut fits =
-                    refs[(nrefs - 1) as usize].global_granule_idx < next.refs[0].global_granule_idx;
-                if fits && !meta_ok {
-                    let mut bfits = false;
-                    // SAFETY: checks bloom union density.
-                    status = unsafe {
-                        sift_rs_f2a_join_bloom_union_fits(
+                    );
+                    if !status.is_ok() {
+                        break;
+                    }
+                    let mut fits = refs[(nrefs - 1) as usize].global_granule_idx
+                        < next.refs[0].global_granule_idx;
+                    if fits && !meta_ok {
+                        let mut bfits = false;
+                        status = sift_rs_f2a_join_bloom_union_fits(
                             cbloom,
                             cbloom_len,
                             &ns[k + 1].nd,
@@ -169,48 +143,43 @@ unsafe fn coalesce_run(
                             next.blk_len,
                             &mut bfits,
                             err,
-                        )
-                    };
-                    if !status.is_ok() {
-                        break;
+                        );
+                        if !status.is_ok() {
+                            break;
+                        }
+                        fits = bfits;
                     }
-                    fits = bfits;
-                }
-                if fits {
-                    core::mem::swap(cur, next);
-                    next.valid = false;
-                    k += 1;
-                    continue;
+                    if fits {
+                        core::mem::swap(cur, next);
+                        next.valid = false;
+                        k += 1;
+                        continue;
+                    }
                 }
             }
+            k += 1;
+            break;
         }
-        k += 1;
-        break;
-    }
-
-    if status.is_ok() {
-        out.node.member_count = sum_members.min(u64::from(u32::MAX)) as u32;
-        let mut blk = crate::f2::cube::stringinfo_new(1024);
-        let excl = if !c_excl.is_null() {
-            // SAFETY: `c_excl` is non-null.
-            unsafe {
-                let ex = &*c_excl;
-                (
-                    if ex.all.row_count > 0 {
-                        ptr::from_ref(&ex.all)
-                    } else {
-                        ptr::null()
-                    },
-                    ptr::from_ref(&ex.months),
-                    ptr::from_ref(&ex.days),
-                )
-            }
-        } else {
-            (ptr::null(), ptr::null(), ptr::null())
-        };
-        // SAFETY: encodes coalesced L1 node.
-        status = unsafe {
-            crate::f2::cube::build_end::coalesce::encode_coalesced_l1(
+        if status.is_ok() {
+            out.node.member_count = sum_members.min(u64::from(u32::MAX)) as u32;
+            let mut blk = crate::f2::cube::stringinfo_new(1024);
+            let excl = if !c_excl.is_null() {
+                {
+                    let ex = &*c_excl;
+                    (
+                        if ex.all.row_count > 0 {
+                            ptr::from_ref(&ex.all)
+                        } else {
+                            ptr::null()
+                        },
+                        ptr::from_ref(&ex.months),
+                        ptr::from_ref(&ex.days),
+                    )
+                }
+            } else {
+                (ptr::null(), ptr::null(), ptr::null())
+            };
+            status = crate::f2::cube::build_end::coalesce::encode_coalesced_l1(
                 &mut blk,
                 &mut out.node,
                 refs.as_ptr(),
@@ -226,34 +195,26 @@ unsafe fn coalesce_run(
                 excl,
                 None,
                 err,
-            )
-        };
-        if status.is_ok() {
-            out.block = blk.data;
-            out.block_len = blk.len as u32;
-        } else {
-            // SAFETY: frees buffer on failure.
-            unsafe { pfree(blk.data) };
+            );
+            if status.is_ok() {
+                out.block = blk.data;
+                out.block_len = blk.len as u32;
+            } else {
+                pfree(blk.data);
+            }
         }
+        {
+            pfree(cmembers);
+            pfree(cbloom);
+            key_excl_free(&mut c_excl);
+            sift_scube_free(c_all.as_mut_ptr());
+            sift_smonth_free(c_months.as_mut_ptr());
+            sift_sday_free(c_days.as_mut_ptr());
+        }
+        *end_k_out = k;
+        status
     }
-
-    // SAFETY: frees temporary buffers & accumulators.
-    unsafe {
-        pfree(cmembers);
-        pfree(cbloom);
-        key_excl_free(&mut c_excl);
-        sift_scube_free(c_all.as_mut_ptr());
-        sift_smonth_free(c_months.as_mut_ptr());
-        sift_sday_free(c_days.as_mut_ptr());
-    }
-    *end_k_out = k;
-    status
 }
-
-/// FFI entrypoint for `sift_join_key_stream`.
-///
-/// # Safety
-/// `st`, `spec`, `src` (for `nsrc`), and `emitted_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     st: *mut SiftEmitStreamState,
@@ -270,17 +231,12 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     emitted_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_join(0);
         *emitted_out = false;
-
         let mut spec_shape = MaybeUninit::<SiftScopeShapeC>::zeroed();
-        let mut spec_flags = 0u32;
-        let mut spec_time_leaf = -1i16;
-        let mut spec_meta_epoch = 0u64;
+        let (mut spec_flags, mut spec_time_leaf, mut spec_meta_epoch) = (0u32, -1i16, 0u64);
         let mut spec_legacy_f2 = false;
-
         sift_f2a_spec_join_full_info(
             spec,
             spec_shape.as_mut_ptr(),
@@ -289,7 +245,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             &mut spec_meta_epoch,
             &mut spec_legacy_f2,
         );
-
         let spec_shape = spec_shape.assume_init();
         let l1_meas = (spec_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
         let src = if nsrc == 0 {
@@ -297,7 +252,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         } else {
             core::slice::from_raw_parts(src_ptr, nsrc as usize)
         };
-
         let mut cap = 1usize;
         for s in src {
             if !s.root.is_null() {
@@ -350,7 +304,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 .then_with(|| a.origin.cmp(&b.origin))
                 .then_with(|| a.idx.cmp(&b.idx))
         });
-
         let mut all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
         crate::try_status!(scube_init_inner(all.as_mut_ptr(), spec_shape, err));
         let mut months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
@@ -362,7 +315,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 palloc(size_of::<SiftScopeDayTableC>(), true).cast::<SiftScopeDayTableC>();
             sift_sday_init(rec.l2_days);
         }
-
         let mut status = SiftStatus::Ok;
         if l1_meas {
             status = sift_rs_f2a_join_merge_l2_sources(
@@ -376,12 +328,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 err,
             );
         }
-
         let mut cur = NodeLoaded::new();
         let mut next = NodeLoaded::new();
-        let mut out_nnodes = 0u32;
-        let mut members = 0u64;
-
+        let (mut out_nnodes, mut members) = (0u32, 0u64);
         if status.is_ok() {
             status = sift_rs_f2a_emit_stream_key_begin(st, err);
         }
@@ -462,7 +411,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     can_coal = ord_ok;
                 }
             }
-
             let mut nr = MaybeUninit::<SiftKeyNodeRecC>::zeroed();
             let nr = nr.assume_init_mut();
             if can_coal {
@@ -533,7 +481,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             out_nnodes += 1;
             members += u64::from(nr.node.member_count);
         }
-
         if status.is_ok() && !rec.excl.is_null() {
             status = sift_rs_f2a_syear_from_months(
                 &mut (*rec.excl).years,
@@ -542,7 +489,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 err,
             );
         }
-
         if status.is_ok() {
             let (all_r, mo_r) = (all.assume_init_ref(), months.assume_init_ref());
             rec.root.scope_key = key;
@@ -559,7 +505,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             if out_nnodes == 1 {
                 rec.root.flags |= SIFT_L2_SINGLE_L1;
             }
-
             let mut part_local = false;
             if l1_meas
                 && !spec_legacy_f2
@@ -580,13 +525,11 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     }
                 }
             }
-
             if part_local {
                 rec.root.flags |= SIFT_L2_PART_LOCAL;
                 if !rec.l2_days.is_null() {
                     sift_sday_free(rec.l2_days);
                     pfree(rec.l2_days);
-
                     rec.l2_days = ptr::null_mut();
                 }
             } else {
@@ -628,7 +571,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             if status.is_ok() && !part_local && mo_r.n > 1 {
                 rec.l2_years =
                     palloc(size_of::<SiftScopeYearTableC>(), true).cast::<SiftScopeYearTableC>();
-
                 status =
                     sift_rs_f2a_syear_from_months(rec.l2_years, spec_shape, months.as_ptr(), err);
             }
@@ -636,11 +578,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 status = sift_rs_f2a_emit_stream_key_finish(st, rec, err);
             }
         }
-
         sift_key_rec_free(rec, false);
         sift_scube_free(all.as_mut_ptr());
         sift_smonth_free(months.as_mut_ptr());
-
         if status.is_ok() {
             *emitted_out = true;
         }

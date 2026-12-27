@@ -1,8 +1,8 @@
-//! Thin C-ABI FFI shims backed by `#![forbid(unsafe_code)]` `sift-f2-fsm`
-//! for `src/core/f2/fsm/{slab,slab_reclaim,chain,struct_queue,sweep,lists,reclaim}.c`.
-
+use crate::c::CAbiHost;
+use crate::manifest::{
+    CSiftExtent, CSiftFsmSlabTableHdr, in_slice, page_mut, page_ref, require_rel, write_out_slice,
+};
 use core::{ptr, slice};
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::pages::{FsmChainPage, FsmListPage, FsmRootPage};
 use sift_f2_fsm::slab::{
@@ -20,16 +20,6 @@ use sift_f2_fsm::wire::{
 };
 use sift_f2_fsm::{FsmEngine, NoopLifecycle};
 use sift_host::{BlockNo, ExtentRange, SiftError};
-
-use crate::c::CAbiHost;
-use crate::manifest::CSiftExtent;
-use crate::manifest::CSiftFsmSlabTableHdr;
-use crate::manifest::in_slice;
-use crate::manifest::page_mut;
-use crate::manifest::page_ref;
-use crate::manifest::require_rel;
-use crate::manifest::write_out_slice;
-
 /// C-ABI mirror of `EmptyVictim` in `src/core/f2/fsm/slab_reclaim.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -41,7 +31,6 @@ pub struct CRsEmptyVictim {
     pub lone_host: bool,
     pub nslabs_after: u32,
 }
-
 /// C-ABI mirror of `SuffixVictim` in `src/core/f2/fsm/slab_reclaim.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -52,7 +41,6 @@ pub struct CRsSuffixVictim {
     pub owner_blk: u32,
     pub nslabs: u32,
 }
-
 /// C-ABI mirror of `HostMovePlan` in `src/core/f2/fsm/slab_reclaim.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -61,12 +49,9 @@ pub struct CRsHostMovePlan {
     pub prev_blk: u32,
     pub target_start: u32,
 }
-
-/// C-ABI result for `evaluate_struct_head_drain` (`reclaim_head` in `struct_queue.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CRsStructDrainEval {
-    /// 0 = Empty, 1 = BlockedByReader, 2 = BlockedByReplay, 3 = NeedHeadCapBit51, 4 = Drain.
     pub kind: u8,
     pub freshly_fenced: bool,
     pub has_fence: bool,
@@ -75,16 +60,9 @@ pub struct CRsStructDrainEval {
     pub fence_epoch: u64,
     pub fence_lsn: u64,
 }
-
-/// Null-safe read slice over a `SiftFsmSlabTable`'s flexible `slab[]` array.
-///
-/// # Safety
-/// `t` must point to a valid `CSiftFsmSlabTableHdr` followed by `t.nslabs` slabs,
-/// with pointer provenance covering the full flexible-array table.
 unsafe fn slab_table_slice<'a>(
     t: *const CSiftFsmSlabTableHdr,
 ) -> Option<(CSiftFsmSlabTableHdr, &'a [SiftFsmSlab])> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if t.is_null() {
             return None;
@@ -101,11 +79,6 @@ unsafe fn slab_table_slice<'a>(
         Some((hdr, slabs))
     }
 }
-
-/// Shared slab-directory planner wrapper for `plan_empty_slabs` and `plan_suffix_trims`.
-///
-/// # Safety
-/// `rel` must be a valid `HostRel`; `out` holds `cap` writable `T`s; `out_n`, `out_scanned`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_victims_with_dir<T: Copy, G, P>(
     rel: *mut HostRel,
@@ -123,47 +96,41 @@ where
     G: FnOnce(&FsmRootPage) -> bool,
     P: FnOnce(&SlabDirectory, &FsmRootPage, usize) -> Vec<T>,
 {
-    {
-        let _f = || {
-            let rel_h = require_rel(rel, fn_name)?;
-            let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
-            let root = eng.read_root()?;
-            if !should_scan(&root) {
-                // SAFETY: caller passes valid `out_n` and optional `out_scanned`.
-                unsafe {
-                    write_out_slice::<T>(&[], out, cap as usize, out_n, fn_name)?;
+    unsafe {
+        {
+            let _f = || {
+                let rel_h = require_rel(rel, fn_name)?;
+                let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> =
+                    FsmEngine::new(&CAbiHost, rel_h);
+                let root = eng.read_root()?;
+                if !should_scan(&root) {
+                    {
+                        write_out_slice::<T>(&[], out, cap as usize, out_n, fn_name)?;
+                        if let Some(sc) = out_scanned.as_mut() {
+                            *sc = false;
+                        }
+                    }
+                    return Ok(());
+                }
+                let dir = SlabDirectory::load(&CAbiHost, rel_h, &root, max_pages.max(16))?;
+                let items = plan_fn(&dir, &root, cap as usize);
+                {
+                    write_out_slice(&items, out, cap as usize, out_n, fn_name)?;
                     if let Some(sc) = out_scanned.as_mut() {
-                        *sc = false;
+                        *sc = true;
                     }
                 }
-                return Ok(());
-            }
-            // Load slab chain directly without re-reading Block 0 (caller holds Block 0 exclusively in FsmCtx).
-            let dir = SlabDirectory::load(&CAbiHost, rel_h, &root, max_pages.max(16))?;
-            let items = plan_fn(&dir, &root, cap as usize);
-            // SAFETY: caller passes valid `out[0..cap]`, `out_n`, and optional `out_scanned`.
-            unsafe {
-                write_out_slice(&items, out, cap as usize, out_n, fn_name)?;
-                if let Some(sc) = out_scanned.as_mut() {
-                    *sc = true;
-                }
-            }
-            Ok(())
-        };
-        unsafe { crate::guard::run_ffi(err, _f) }
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// Live `slab_free_class` backed by `sift_f2_fsm::slab::slab_free_class`.
-///
-/// # Safety
-/// `m` must be null or point to a valid `SiftFsmMetaPageData`.
 pub unsafe fn sift_rs_fsm_slab_free_class(
     m: *const SiftFsmMetaPageData,
     want: i32,
     split: bool,
 ) -> i32 {
-    // SAFETY: caller passes null or a valid `SiftFsmMetaPageData`.
     let Some(meta) = (unsafe { m.as_ref() }) else {
         return -1;
     };
@@ -172,18 +139,12 @@ pub unsafe fn sift_rs_fsm_slab_free_class(
     }
     slab_free_class(&meta.class_free_extents, want as usize, split).map_or(-1, |k| k as i32)
 }
-
-/// Live `sift_fsm_slab_take_window` bitmap scan backed by `sift_f2_fsm::slab::slab_take_window`.
-///
-/// # Safety
-/// `slab`, `out_lo`, and `out_mask` must be valid writable pointers.
 pub unsafe fn sift_rs_fsm_slab_take_window(
     slab: *mut SiftFsmSlab,
     max_take: u32,
     out_lo: *mut u32,
     out_mask: *mut u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(s), Some(lo), Some(mask)) = (slab.as_mut(), out_lo.as_mut(), out_mask.as_mut())
         else {
@@ -195,8 +156,6 @@ pub unsafe fn sift_rs_fsm_slab_take_window(
         got
     }
 }
-
-/// Live `meta_below_reserve` backed by `sift_f2_fsm::slab::meta_below_reserve_raw`.
 pub fn sift_rs_fsm_meta_below_reserve(
     meta_free_count: u32,
     nslabs: u32,
@@ -210,20 +169,12 @@ pub fn sift_rs_fsm_meta_below_reserve(
         struct_pending_blocks,
     )
 }
-
-/// Live `sift_fsm_table_find` backed by `sift_f2_fsm::slab::slab_table_find`.
-///
-/// # Safety
-/// `t` points to a valid `SiftFsmSlabTable`.
 pub unsafe fn sift_rs_fsm_table_find(t: *const CSiftFsmSlabTableHdr, blk: u32) -> i32 {
-    // SAFETY: caller guarantees `t` is a valid slab table.
     let Some((_, slabs)) = (unsafe { slab_table_slice(t) }) else {
         return -1;
     };
     slab_table_find(slabs, BlockNo::new(blk)).map_or(-1, |idx| idx as i32)
 }
-
-/// Live `slab_dir_choose_take` (`chain.c:sift_fsm_dir_take`).
 pub fn sift_rs_fsm_dir_choose_take(
     n: u32,
     lowest_free: i32,
@@ -233,37 +184,20 @@ pub fn sift_rs_fsm_dir_choose_take(
     slab_dir_choose_take(n as usize, lowest_free, lowest_partial, move_active)
         .map_or(-1, |idx| idx as i32)
 }
-
-/// Live `slab_first_free` (`slab_reclaim.c`) backed by `sift_f2_fsm::slab::slab_first_free`.
-///
-/// # Safety
-/// `s` points to a valid `SiftFsmSlab` (or null).
 pub unsafe fn sift_rs_fsm_slab_first_free(s: *const SiftFsmSlab) -> u32 {
-    // SAFETY: caller passes null or valid `SiftFsmSlab`.
     match unsafe { s.as_ref() } {
         Some(slab) => slab_first_free(slab).map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32),
         None => BlockNo::INVALID.as_u32(),
     }
 }
-
-/// Live `check_chain_page` (`chain.c`) backed by `sift_f2_fsm::pages::FsmChainPage::decode`.
-///
-/// # Safety
-/// `page` points to `BLCKSZ` readable bytes; `err` null or writable.
 pub unsafe fn sift_rs_fsm_check_chain_page(
     page: *const u8,
     blk: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a readable BLCKSZ page buffer.
     let buf = unsafe { page_ref(page, "sift_rs_fsm_check_chain_page") }?;
     let _ = FsmChainPage::decode(BlockNo::new(blk), buf)?;
     Ok(())
 }
-
-/// Live `plan_empty_batch` (`slab_reclaim.c`) backed by `sift_f2_fsm::slab_reclaim::plan_empty_slabs`.
-///
-/// # Safety
-/// `rel` is a valid `HostRel`; `out` holds `cap` writable `CRsEmptyVictim`s; `out_n`, `out_scanned`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_empty_slabs(
     rel: *mut HostRel,
@@ -275,7 +209,6 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_empty_slabs(
     out_scanned: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `plan_victims_with_dir`.
     unsafe {
         plan_victims_with_dir(
             rel,
@@ -303,11 +236,6 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_empty_slabs(
         )
     }
 }
-
-/// Live `plan_suffix_batch` (`slab_reclaim.c`) backed by `sift_f2_fsm::slab_reclaim::plan_suffix_trims`.
-///
-/// # Safety
-/// `rel` is a valid `HostRel`; `out` holds `cap` writable `CRsSuffixVictim`s; `out_n`, `out_scanned`, `err` valid.
 pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_suffix_trims(
     rel: *mut HostRel,
     hw: u32,
@@ -317,7 +245,6 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_suffix_trims(
     out_scanned: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated caller contract to `plan_victims_with_dir`.
     unsafe {
         plan_victims_with_dir(
             rel,
@@ -349,18 +276,12 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_suffix_trims(
         )
     }
 }
-
-/// Live `plan_host_move_cb` (`slab_reclaim.c`) backed by `sift_f2_fsm::slab_reclaim::plan_host_move`.
-///
-/// # Safety
-/// `rel` is a valid `HostRel`; `out` is writable.
 pub(crate) unsafe fn sift_rs_fsm_plan_host_move(
     rel: *mut HostRel,
     max_pages: u32,
     out: *mut CRsHostMovePlan,
 ) -> Result<(), SiftError> {
     let rel_h = require_rel(rel, "sift_rs_fsm_plan_host_move")?;
-    // SAFETY: caller passes a valid writable `out`.
     let Some(dst) = (unsafe { out.as_mut() }) else {
         return Err(SiftError::InvalidParam {
             msg: "sift_rs_fsm_plan_host_move: out must not be null".to_owned(),
@@ -376,7 +297,6 @@ pub(crate) unsafe fn sift_rs_fsm_plan_host_move(
     if root.chain == 0 {
         return Ok(());
     }
-    // Load slab chain directly without re-reading Block 0 (caller holds Block 0 exclusively).
     let dir = SlabDirectory::load(&CAbiHost, rel_h, &root, (max_pages as usize).max(16))?;
     if let Some(plan) = plan_host_move(&dir, &root) {
         *dst = CRsHostMovePlan {
@@ -387,18 +307,12 @@ pub(crate) unsafe fn sift_rs_fsm_plan_host_move(
     }
     Ok(())
 }
-
-/// Live `sift_fsm_push_class_in` page insertion + descending sort + sealing (`lists.c`).
-///
-/// # Safety
-/// `page` points to a writable `BLCKSZ` buffer; `ext` holds `n` readable entries; `out_taken` & `err` valid.
 pub unsafe fn sift_rs_fsm_list_insert_sorted(
     page: *mut u8,
     ext: *const SiftFsmExtent,
     n: i32,
     out_taken: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(taken_dst) = out_taken.as_mut() else {
             return Err(SiftError::InvalidParam {
@@ -415,11 +329,6 @@ pub unsafe fn sift_rs_fsm_list_insert_sorted(
         Ok(())
     }
 }
-
-/// Live `append_entries` (`struct_queue.c`) backed by `append_entries_to_page_buf`.
-///
-/// # Safety
-/// `page` is a writable `BLCKSZ` buffer; `ext` holds `n` readable `CSiftExtent`s; `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_append_queue_entries(
     page: *mut u8,
@@ -430,7 +339,6 @@ pub unsafe fn sift_rs_fsm_append_queue_entries(
     format_version: u16,
     out_is_queue: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let buf = page_mut(page, "sift_rs_fsm_append_queue_entries")?;
         let slice = in_slice(ext, n.max(0) as usize, "sift_rs_fsm_append_queue_entries")?;
@@ -446,27 +354,14 @@ pub unsafe fn sift_rs_fsm_append_queue_entries(
         Ok(())
     }
 }
-
-/// Live `sift_fsm_walk_struct_queue` entry validation (`struct_queue.c`).
-///
-/// # Safety
-/// `entries` holds `n` readable `SiftFsmExtent`s; `err` null or writable.
 pub unsafe fn sift_rs_fsm_validate_struct_entries(
     entries: *const SiftFsmExtent,
     n: usize,
     struct_epoch: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let slice = {
-        // SAFETY: `entries` holds `n` readable `SiftFsmExtent`s.
-        unsafe { crate::guard::opt_slice(entries, n) }
-    };
+    let slice = { unsafe { crate::guard::opt_slice(entries, n) } };
     validate_struct_queue_entries(slice, struct_epoch)
 }
-
-/// Live `reclaim_head` drain & replay-fence evaluation (`struct_queue.c`).
-///
-/// # Safety
-/// `root_page` and `head_page` are readable `BLCKSZ` buffers; `out` and `err` are writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
     root_page: *const u8,
@@ -484,7 +379,6 @@ pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
     meta_compat_flags: u64,
     out: *mut CRsStructDrainEval,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let root_buf = page_ref(root_page, "sift_rs_fsm_eval_struct_head_drain")?;
         let head_buf = page_ref(head_page, "sift_rs_fsm_eval_struct_head_drain")?;

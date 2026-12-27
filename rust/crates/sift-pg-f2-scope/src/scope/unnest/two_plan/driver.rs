@@ -1,15 +1,4 @@
-//! Rust-owned two-stream scan driver, `can_add`, `cov`, `fold_output`, `finalize_cell`,
-//! `serial_rows`, `genkeys_prep`, and `first_row_id` (replaces `pg_two_stream.c` 100%!).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::VEC_WORDS;
-
 pub(crate) use super::cov::{ts_can_add_inner, ts_cov_inner};
-
 use crate::f2::scope::common::{Datum, check_interrupts};
 use crate::f2::scope::unnest::run::abi::{sift_agg_genkeys_bytes, *};
 use crate::f2::scope::unnest::run::cols::sift_f2_unnest_close;
@@ -30,22 +19,19 @@ use crate::f2::scope::unnest::two_plan::{
     sift_agg_native_datum, t_pg_ast_meta, t_pg_genkeys_new, t_pg_genkeys_slice_apply,
     t_pg_slot_ops,
 };
-use crate::host::sift_clause_eval;
-use crate::host::sift_r3_rs_pull_begin;
-use crate::host::sift_r3_rs_pull_next;
-use crate::host::sift_rs_two_fold_values;
-use crate::host::sift_rs_two_hash_next;
-use crate::host::sift_rs_two_hash_probe;
-use crate::host::sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_set_stream_parallel_batches;
-use crate::shared::CSiftAggExt;
-use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftBatchSel;
-use crate::shared::CSiftF2GranOffer;
-use crate::shared::CSiftVec;
-use sift_abi::agg::SVEC_DICT32;
-use sift_abi::agg::SVEC_STRVIEW;
+use crate::host::{
+    sift_clause_eval, sift_r3_rs_pull_begin, sift_r3_rs_pull_next, sift_rs_two_fold_values,
+    sift_rs_two_hash_next, sift_rs_two_hash_probe,
+    sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_set_stream_parallel_batches,
+};
+use crate::shared::{CSiftAggExt, CSiftAggSpec, CSiftBatchSel, CSiftF2GranOffer, CSiftVec};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CAggAcc;
-
+use sift_vec::VEC_WORDS;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_fold_output(
     plan_raw: *const StreamPlan,
@@ -64,7 +50,6 @@ pub(crate) unsafe fn ts_fold_output(
     agg_valid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let plan = &*plan_raw;
         let arm = &plan.arms[arm_idx as usize];
@@ -98,8 +83,7 @@ pub(crate) unsafe fn ts_fold_output(
                 err,
             );
         }
-        let mut pvals = ptr::null_mut();
-        let mut pnulls = ptr::null_mut();
+        let (mut pvals, mut pnulls) = (ptr::null_mut(), ptr::null_mut());
         let nsk = if spine_keys.is_null() {
             0
         } else {
@@ -157,7 +141,6 @@ pub(crate) unsafe fn ts_fold_output(
             let mut vi = CUNodeInfo::default();
             u_pg_node_unpack(vn, false, &mut vi);
             let i = (vi.i2 - 1) as usize;
-
             *pvals.add(i) = values[i];
             *pnulls.add(i) = nulls[i];
         }
@@ -192,7 +175,6 @@ pub(crate) unsafe fn ts_fold_output(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_emit_par_row(
     plan_raw: *const StreamPlan,
@@ -204,21 +186,22 @@ pub(crate) unsafe fn ts_emit_par_row(
     valid: u32,
     out: *mut Datum,
 ) {
-    let spec = unsafe { (*plan_raw).base_spec() };
-    let mut m = valid;
-    while m != 0 {
-        let k = m.trailing_zeros() as usize;
-        m &= m - 1;
-        let t = unsafe { (*spec.key.add(k)).typid };
-        let d = if !keys.is_null() {
-            unsafe { two_stream_key(*keys.add(k), t, row, codes, coded, k) }
-        } else {
-            unsafe { two_stream_word_datum(*words.add(k), t, codes, coded, k) }
-        };
-        unsafe { *out.add(k) = d };
+    unsafe {
+        let spec = (*plan_raw).base_spec();
+        let mut m = valid;
+        while m != 0 {
+            let k = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let t = (*spec.key.add(k)).typid;
+            let d = if !keys.is_null() {
+                two_stream_key(*keys.add(k), t, row, codes, coded, k)
+            } else {
+                two_stream_word_datum(*words.add(k), t, codes, coded, k)
+            };
+            *out.add(k) = d;
+        }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_finalize_cell(
     plan_raw: *const StreamPlan,
@@ -234,72 +217,73 @@ pub(crate) unsafe fn ts_finalize_cell(
     key_d: *mut Datum,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let spec = unsafe { (*plan_raw).base_spec() };
-    let naggs = spec.naggs.max(0) as usize;
-    if for_outer {
-        let ro = unsafe { &mut *row_out };
-        let mut m = cell_valid;
-        while m != 0 {
-            let k = m.trailing_zeros() as usize;
-            m &= m - 1;
-            let ck = unsafe { *cell_keys.add(k) };
-            ro.key[k] = if ((coded >> k) & 1) != 0 {
-                ck as i64
-            } else {
-                outer_datum_word(unsafe { (*spec.key.add(k)).typid }, ck)
-            };
-        }
-        ro.agg_valid = 0;
-        for j in 0..naggs {
-            let avg = unsafe { (*spec.agg.add(j)).kind } == sift_abi::agg::SAGG_AVG;
-            let acc = unsafe { &*cell_acc.add(j) };
-            let n = if avg { fsum_count_acc(acc) } else { acc.n };
-            if avg {
-                let mut sum = 0.0f64;
-                if n > 0 {
-                    crate::try_status!(unsafe { fsum_value_acc(acc, &mut sum, err) });
-                }
-                ro.agg[j] = CStreamParValue {
-                    avg: if n > 0 { (sum + 0.0) / (n as f64) } else { 0.0 },
+    unsafe {
+        let spec = (*plan_raw).base_spec();
+        let naggs = spec.naggs.max(0) as usize;
+        if for_outer {
+            let ro = &mut *row_out;
+            let mut m = cell_valid;
+            while m != 0 {
+                let k = m.trailing_zeros() as usize;
+                m &= m - 1;
+                let ck = *cell_keys.add(k);
+                ro.key[k] = if ((coded >> k) & 1) != 0 {
+                    ck as i64
+                } else {
+                    outer_datum_word((*spec.key.add(k)).typid, ck)
                 };
-            } else {
-                ro.agg[j] = CStreamParValue { count: n };
             }
-            ro.agg_valid |= u32::from(!avg || n > 0) << j;
+            ro.agg_valid = 0;
+            for j in 0..naggs {
+                let avg = (*spec.agg.add(j)).kind == sift_abi::agg::SAGG_AVG;
+                let acc = &*cell_acc.add(j);
+                let n = if avg { fsum_count_acc(acc) } else { acc.n };
+                if avg {
+                    let mut sum = 0.0f64;
+                    if n > 0 {
+                        crate::try_status!(fsum_value_acc(acc, &mut sum, err));
+                    }
+                    ro.agg[j] = CStreamParValue {
+                        avg: if n > 0 { (sum + 0.0) / (n as f64) } else { 0.0 },
+                    };
+                } else {
+                    ro.agg[j] = CStreamParValue { count: n };
+                }
+                ro.agg_valid |= u32::from(!avg || n > 0) << j;
+            }
+        } else {
+            let mut av = 0u32;
+            for j in 0..naggs {
+                let avg = (*spec.agg.add(j)).kind == sift_abi::agg::SAGG_AVG;
+                let acc = &*cell_acc.add(j);
+                let n = if avg { fsum_count_acc(acc) } else { acc.n };
+                let d = if avg && n > 0 {
+                    let mut sum = 0.0f64;
+                    crate::try_status!(fsum_value_acc(acc, &mut sum, err));
+                    ((sum + 0.0) / (n as f64)).to_bits() as usize
+                } else {
+                    n as usize
+                };
+                *agg_d.add(j) = d;
+                av |= u32::from(!avg || n > 0) << j;
+            }
+            *agg_valid = av;
+            let mut m = cell_valid;
+            while m != 0 {
+                let k = m.trailing_zeros() as usize;
+                m &= m - 1;
+                let ck = *cell_keys.add(k);
+                let kd = if ((coded >> k) & 1) != 0 {
+                    sift_agg_genkeys_datum(codes, k as c_int, ck as i64)
+                } else {
+                    ck
+                };
+                *key_d.add(k) = kd;
+            }
         }
-    } else {
-        let mut av = 0u32;
-        for j in 0..naggs {
-            let avg = unsafe { (*spec.agg.add(j)).kind } == sift_abi::agg::SAGG_AVG;
-            let acc = unsafe { &*cell_acc.add(j) };
-            let n = if avg { fsum_count_acc(acc) } else { acc.n };
-            let d = if avg && n > 0 {
-                let mut sum = 0.0f64;
-                crate::try_status!(unsafe { fsum_value_acc(acc, &mut sum, err) });
-                ((sum + 0.0) / (n as f64)).to_bits() as usize
-            } else {
-                n as usize
-            };
-            unsafe { *agg_d.add(j) = d };
-            av |= u32::from(!avg || n > 0) << j;
-        }
-        unsafe { *agg_valid = av };
-        let mut m = cell_valid;
-        while m != 0 {
-            let k = m.trailing_zeros() as usize;
-            m &= m - 1;
-            let ck = unsafe { *cell_keys.add(k) };
-            let kd = if ((coded >> k) & 1) != 0 {
-                unsafe { sift_agg_genkeys_datum(codes, k as c_int, ck as i64) }
-            } else {
-                ck
-            };
-            unsafe { *key_d.add(k) = kd };
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn ts_serial_rows(
     plan_raw: *const StreamPlan,
     bs_raw: *const CSiftBatchSel,
@@ -309,16 +293,16 @@ pub(crate) unsafe fn ts_serial_rows(
     coded: u32,
     mut row_cb: impl FnMut(&[Datum; SIFT_AGG_MAX_KEYS], u32, u32, &[f64; STREAM_MAX_AGGS]) -> bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (plan, bs) = unsafe { (&*plan_raw, &*bs_raw) };
-    let spec = plan.base_spec();
-    let naggs = spec.naggs.max(0) as usize;
-    let nkeys = spec.nkeys.max(0) as usize;
-    let mut eval = [[0u64; VEC_WORDS]; STREAM_MAX_AGGS];
-    let keep_ptr: *const [u64; VEC_WORDS] = if keep_in.is_null() {
-        let fvec_off = (2 * spec.naggs) as usize;
-        for j in 0..naggs {
-            if plan.filter[j].npred > 0 {
-                unsafe {
+    unsafe {
+        let (plan, bs) = (&*plan_raw, &*bs_raw);
+        let spec = plan.base_spec();
+        let naggs = spec.naggs.max(0) as usize;
+        let nkeys = spec.nkeys.max(0) as usize;
+        let mut eval = [[0u64; VEC_WORDS]; STREAM_MAX_AGGS];
+        let keep_ptr: *const [u64; VEC_WORDS] = if keep_in.is_null() {
+            let fvec_off = (2 * spec.naggs) as usize;
+            for j in 0..naggs {
+                if plan.filter[j].npred > 0 {
                     sift_clause_eval(
                         &plan.filter[j],
                         args.add(fvec_off),
@@ -328,71 +312,69 @@ pub(crate) unsafe fn ts_serial_rows(
                     );
                 }
             }
-        }
-        eval.as_ptr()
-    } else {
-        keep_in.cast()
-    };
-    let mut emit_row = |r: u16| -> Result<bool, sift_host::SiftError> {
-        let mut key = [0usize; SIFT_AGG_MAX_KEYS];
-        let mut score = [0.0f64; STREAM_MAX_AGGS];
-        let mut valid = 0u32;
-        let mut take = 0u32;
-        for k in 0..nkeys {
-            let kv = unsafe { &**keys.add(k) };
-            if vec_valid_at(kv, r) {
-                valid |= 1u32 << k;
-                let t = if ((coded >> k) & 1) != 0 {
-                    UN_OID_INT8
-                } else {
-                    unsafe { (*spec.key.add(k)).typid }
-                };
-                key[k] = crate::host::native_datum_res(kv, r, t, 0)?;
+            eval.as_ptr()
+        } else {
+            keep_in.cast()
+        };
+        let mut emit_row = |r: u16| -> Result<bool, sift_host::SiftError> {
+            let mut key = [0usize; SIFT_AGG_MAX_KEYS];
+            let mut score = [0.0f64; STREAM_MAX_AGGS];
+            let (mut valid, mut take) = (0u32, 0u32);
+            for k in 0..nkeys {
+                let kv = &**keys.add(k);
+                if vec_valid_at(kv, r) {
+                    valid |= 1u32 << k;
+                    let t = if ((coded >> k) & 1) != 0 {
+                        UN_OID_INT8
+                    } else {
+                        (*spec.key.add(k)).typid
+                    };
+                    key[k] = crate::host::native_datum_res(kv, r, t, 0)?;
+                }
             }
-        }
-        for j in 0..naggs {
-            let f_ok = plan.filter[j].npred == 0
-                || ((unsafe { (*keep_ptr.add(j))[(r >> 6) as usize] } >> (r & 63)) & 1) != 0;
-            let ap = unsafe { *args.add(j) };
-            let a_ok = ap.is_null() || vec_valid_at(unsafe { &*ap }, r);
-            if f_ok && a_ok {
-                take |= 1u32 << j;
-                if unsafe { (*spec.agg.add(j)).kind } == sift_abi::agg::SAGG_AVG {
-                    let bits = crate::host::native_datum_res(unsafe { &*ap }, r, UN_OID_FLOAT8, 0)?;
-                    score[j] = f64::from_bits(bits as u64);
+            for j in 0..naggs {
+                let f_ok = plan.filter[j].npred == 0
+                    || (((*keep_ptr.add(j))[(r >> 6) as usize] >> (r & 63)) & 1) != 0;
+                let ap = *args.add(j);
+                let a_ok = ap.is_null() || vec_valid_at(&*ap, r);
+                if f_ok && a_ok {
+                    take |= 1u32 << j;
+                    if (*spec.agg.add(j)).kind == sift_abi::agg::SAGG_AVG {
+                        let bits = crate::host::native_datum_res(&*ap, r, UN_OID_FLOAT8, 0)?;
+                        score[j] = f64::from_bits(bits as u64);
+                    }
+                }
+            }
+            Ok(row_cb(&key, valid, take, &score))
+        };
+        if bs.has_sel {
+            for i in 0..usize::from(bs.n_active) {
+                if !emit_row(bs.sel[i])? {
+                    break;
+                }
+            }
+        } else if bs.all_active {
+            for r in 0..bs.n_raw {
+                if !emit_row(r)? {
+                    break;
+                }
+            }
+        } else {
+            let words = usize::from(bs.n_raw).div_ceil(64);
+            'outer: for w in 0..words {
+                let mut bits = bs.mask[w];
+                while bits != 0 {
+                    let b = bits.trailing_zeros() as u16;
+                    bits &= bits - 1;
+                    if !emit_row((w as u16) * 64 + b)? {
+                        break 'outer;
+                    }
                 }
             }
         }
-        Ok(row_cb(&key, valid, take, &score))
-    };
-    if bs.has_sel {
-        for i in 0..usize::from(bs.n_active) {
-            if !emit_row(bs.sel[i])? {
-                break;
-            }
-        }
-    } else if bs.all_active {
-        for r in 0..bs.n_raw {
-            if !emit_row(r)? {
-                break;
-            }
-        }
-    } else {
-        let words = usize::from(bs.n_raw).div_ceil(64);
-        'outer: for w in 0..words {
-            let mut bits = bs.mask[w];
-            while bits != 0 {
-                let b = bits.trailing_zeros() as u16;
-                bits &= bits - 1;
-                if !emit_row((w as u16) * 64 + b)? {
-                    break 'outer;
-                }
-            }
-        }
+        Ok(())
     }
-    Ok(())
 }
-
 pub(crate) unsafe fn ts_genkeys_prep(
     codes: *mut c_void,
     budget: u64,
@@ -402,16 +384,16 @@ pub(crate) unsafe fn ts_genkeys_prep(
     rej: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let bytes = unsafe { sift_agg_genkeys_bytes(codes) };
-    *rej = false;
-    *keys_out = keys;
-    if bytes >= budget {
-        *rej = true;
-        return SiftStatus::Ok;
-    }
-    let mut ok = false;
-    crate::try_status!(unsafe {
-        t_pg_genkeys_slice_apply(
+    unsafe {
+        let bytes = sift_agg_genkeys_bytes(codes);
+        *rej = false;
+        *keys_out = keys;
+        if bytes >= budget {
+            *rej = true;
+            return SiftStatus::Ok;
+        }
+        let mut ok = false;
+        crate::try_status!(t_pg_genkeys_slice_apply(
             codes,
             budget - bytes,
             bs.cast(),
@@ -419,14 +401,13 @@ pub(crate) unsafe fn ts_genkeys_prep(
             keys_out,
             &mut ok,
             err,
-        )
-    });
-    if !ok || unsafe { sift_agg_genkeys_bytes(codes) } > budget {
-        *rej = true;
+        ));
+        if !ok || { sift_agg_genkeys_bytes(codes) } > budget {
+            *rej = true;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn ts_first_row_id(
     plan_raw: *const StreamPlan,
     bs_raw: *const CSiftBatchSel,
@@ -436,34 +417,34 @@ pub(crate) unsafe fn ts_first_row_id(
     id_valid: &mut bool,
     id_out: &mut Datum,
 ) {
-    let (plan, bs) = unsafe { (&*plan_raw, &*bs_raw) };
-    let first_r = if bs.has_sel {
-        (bs.n_active > 0).then(|| bs.sel[0])
-    } else if bs.all_active {
-        (bs.n_raw > 0).then_some(0u16)
-    } else {
-        let words = usize::from(bs.n_raw).div_ceil(64);
-        let mut found = None;
-        for w in 0..words {
-            if bs.mask[w] != 0 {
-                found = Some((w as u16) * 64 + bs.mask[w].trailing_zeros() as u16);
-                break;
-            }
-        }
-        found
-    };
-    *has_row = first_r.is_some();
-    if let Some(r) = first_r {
-        let id = plan.base().id as usize;
-        let spec = plan.base_spec();
-        let typid = if ((coded >> id) & 1) != 0 {
-            UN_OID_INT8
+    unsafe {
+        let (plan, bs) = (&*plan_raw, &*bs_raw);
+        let first_r = if bs.has_sel {
+            (bs.n_active > 0).then(|| bs.sel[0])
+        } else if bs.all_active {
+            (bs.n_raw > 0).then_some(0u16)
         } else {
-            unsafe { (*spec.key.add(id)).typid }
+            let words = usize::from(bs.n_raw).div_ceil(64);
+            let mut found = None;
+            for w in 0..words {
+                if bs.mask[w] != 0 {
+                    found = Some((w as u16) * 64 + bs.mask[w].trailing_zeros() as u16);
+                    break;
+                }
+            }
+            found
         };
-        let kv = unsafe { &**keys.add(id) };
-        let v = vec_valid_at(kv, r);
-        unsafe {
+        *has_row = first_r.is_some();
+        if let Some(r) = first_r {
+            let id = plan.base().id as usize;
+            let spec = plan.base_spec();
+            let typid = if ((coded >> id) & 1) != 0 {
+                UN_OID_INT8
+            } else {
+                (*spec.key.add(id)).typid
+            };
+            let kv = &**keys.add(id);
+            let v = vec_valid_at(kv, r);
             *id_valid = v;
             *id_out = if v {
                 sift_agg_native_datum(kv, r, typid, 0)
@@ -473,49 +454,50 @@ pub(crate) unsafe fn ts_first_row_id(
         }
     }
 }
-
 unsafe fn stable_spine_keys(
     plan: &StreamPlan,
     spine_keys: *const sift_abi::PgList,
     coded: u32,
 ) -> bool {
-    if spine_keys.is_null() {
-        return true;
-    }
-    let n = unsafe { sift_r3_pg_list_len(spine_keys) };
-    for i in 0..n {
-        let vn = unsafe { sift_r3_pg_list_nth(spine_keys, i) };
-        let mut vi = CUNodeInfo::default();
-        unsafe { u_pg_node_unpack(vn, false, &mut vi) };
-        if unsafe { get_typbyval(vi.oid) } {
-            continue;
+    unsafe {
+        if spine_keys.is_null() {
+            return true;
         }
-        let att = (vi.i2 - 1) as usize;
-        for arm in &plan.arms {
-            let out = &arm.out[att];
-            let arm_nkeys = unsafe { (*(*arm.state).spec).nkeys };
-            if out.constant.is_null()
-                && (out.slot >= arm_nkeys || ((coded >> arm.key[out.slot as usize]) & 1) == 0)
-            {
-                return false;
+        let n = sift_r3_pg_list_len(spine_keys);
+        for i in 0..n {
+            let vn = sift_r3_pg_list_nth(spine_keys, i);
+            let mut vi = CUNodeInfo::default();
+            u_pg_node_unpack(vn, false, &mut vi);
+            if get_typbyval(vi.oid) {
+                continue;
+            }
+            let att = (vi.i2 - 1) as usize;
+            for arm in &plan.arms {
+                let out = &arm.out[att];
+                let arm_nkeys = (*(*arm.state).spec).nkeys;
+                if out.constant.is_null()
+                    && (out.slot >= arm_nkeys || ((coded >> arm.key[out.slot as usize]) & 1) == 0)
+                {
+                    return false;
+                }
             }
         }
+        true
     }
-    true
 }
-
 unsafe extern "C" fn stream_cov_gran_skip(arg: *mut c_void, offer: *const c_void) -> bool {
-    let cov = arg.cast::<CUnnestCoverage>();
-    let o = unsafe { &*offer.cast::<CSiftF2GranOffer>() };
-    let pgen = unsafe { crate::host::desc_part_gen(o.desc.cast()) };
-    let e = unsafe { two_cov_find(cov, pgen, o.g) };
-    if e.is_null() {
-        return false;
+    unsafe {
+        let cov = arg.cast::<CUnnestCoverage>();
+        let o = &*offer.cast::<CSiftF2GranOffer>();
+        let pgen = crate::host::desc_part_gen(o.desc.cast());
+        let e = two_cov_find(cov, pgen, o.g);
+        if e.is_null() {
+            return false;
+        }
+        let (er, all) = (&*e, (*cov).all_arms_mask);
+        er.whole_granule && (er.arm_mask & all) == all
     }
-    let (er, all) = unsafe { (&*e, (*cov).all_arms_mask) };
-    er.whole_granule && (er.arm_mask & all) == all
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_scan_driver(
     plan_raw: *const StreamPlan,
@@ -540,7 +522,6 @@ pub(crate) unsafe fn ts_scan_driver(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let plan = &*plan_raw;
         let ast_p = plan.base().state;
@@ -556,7 +537,6 @@ pub(crate) unsafe fn ts_scan_driver(
         if st != SiftStatus::Ok {
             u_pg_mcxt_ctx(old_cx, 2);
             MemoryContextDelete(scan_cx);
-
             return st;
         }
         let mut coded = 0u32;
@@ -572,9 +552,7 @@ pub(crate) unsafe fn ts_scan_driver(
         let mut x_copy: CSiftAggExt = *spec_copy.ext;
         x_copy.resid = plan.resid;
         spec_copy.ext = &raw mut x_copy;
-        let mut keys = src.keys;
-        let mut nkeys = src.nkeys;
-        let mut in_keys_max = 0i32;
+        let (mut keys, mut nkeys, mut in_keys_max) = (src.keys, src.nkeys, 0i32);
         let snap = t_pg_ast_meta(ast_p, ptr::null_mut(), ptr::null_mut(), &mut in_keys_max);
         if !ast.star.is_null() && !src.index.is_null() {
             st = u_pg_star_scan_keys(
@@ -590,7 +568,6 @@ pub(crate) unsafe fn ts_scan_driver(
             if st != SiftStatus::Ok {
                 u_pg_mcxt_ctx(old_cx, 2);
                 MemoryContextDelete(scan_cx);
-
                 return st;
             }
         }
@@ -606,7 +583,6 @@ pub(crate) unsafe fn ts_scan_driver(
         if u_raw.is_null() {
             u_pg_mcxt_ctx(old_cx, 2);
             MemoryContextDelete(scan_cx);
-
             return status_from_err(err);
         }
         let u = &mut *u_raw.cast::<CUnRun>();
@@ -627,7 +603,6 @@ pub(crate) unsafe fn ts_scan_driver(
         if st != SiftStatus::Ok {
             u_pg_mcxt_ctx(old_cx, 2);
             MemoryContextDelete(scan_cx);
-
             return st;
         }
         let cov = cov_raw;
@@ -721,12 +696,10 @@ pub(crate) unsafe fn ts_scan_driver(
                 }
             }
         }
-
         sift_f2_unnest_close(u_raw);
         u_pg_mcxt_ctx(old_cx, 2);
         MemoryContextDelete(scan_cx);
         *ok_out = !*rejected_ptr;
-
         st
     }
 }

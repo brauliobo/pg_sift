@@ -1,10 +1,7 @@
-//! Live Rust FFI implementation replacing `src/col/f2/scope/plan_synopsis.c`,
-//! wired directly into `sift_f2_scope_store::plan_synopsis` and `sift_f2_wire::synopses`.
-
+use crate::f2::scope::common::SIFT_DERIVED_READY;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_f2_scope_store::plan_synopsis::{
     PlanSynopsisInput, PlanSynopsisKeyStats, PlanSynopsisLayout, build_plan_synopsis,
 };
@@ -17,14 +14,8 @@ use sift_f2_wire::synopses::{
     SiftScopePlanSynopsisHdr, SiftScopePlanSynopsisKey, SiftScopeStampImage,
     scope_synopsis_bloom_test,
 };
-
-use crate::f2::scope::common::SIFT_DERIVED_READY;
 const SCOPE_SYN_CRC_FROM: usize = 16;
-
 pub use sift_pg_f2_storage::host::CScopePlanSynopsis;
-
-/// Snapshot of metadata extracted from PG `Relation` + `SiftDerivedLedger` + `SiftScopeMeta`
-/// by the thin C hook in `f2b_pg_hooks.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPlanSynopsisBuildRaw {
@@ -63,7 +54,6 @@ pub struct CPlanSynopsisBuildRaw {
     pub nkeys: u32,
     pub keys_ptr: *mut CPlanSynopsisKeyRow,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPlanSynopsisKeyRow {
@@ -74,7 +64,6 @@ pub struct CPlanSynopsisKeyRow {
     pub time_min: i64,
     pub time_max: i64,
 }
-
 use super::pg_leaf::sift_pg_syn_page_meta_ok as sift_f2b_hook_syn_page_meta_ok;
 use super::syn_rt::{
     syn_apply as sift_f2b_hook_syn_apply, syn_collect as sift_f2b_hook_syn_collect,
@@ -83,24 +72,17 @@ use super::syn_rt::{
     syn_links_match as sift_f2b_hook_syn_links_match,
     syn_tail_check as sift_f2b_hook_syn_tail_check,
 };
-
 #[inline]
 const fn synopsis_bytes(ntop_keys: u16) -> usize {
     size_of::<SiftScopePlanSynopsisHdr>()
         + (ntop_keys as usize) * size_of::<SiftScopePlanSynopsisKey>()
 }
-
-/// Replaces `sift_scope_plan_synopsis_decode` (`src/col/f2/scope/plan_synopsis.c`).
-///
-/// # Safety
-/// `meta`, `tail`, and `out` must be valid pointers for their respective sizes.
 pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
     meta: *const c_void,
     tail: *const c_void,
     tail_len: usize,
     out: *mut CScopePlanSynopsis,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if meta.is_null() || out.is_null() {
             return false;
@@ -134,7 +116,6 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
         if !valid {
             return false;
         }
-
         (*out).hdr = hdr;
         if hdr.ntop_keys > 0 {
             let src = tail.cast::<u8>().add(size_of::<SiftScopePlanSynopsisHdr>());
@@ -144,15 +125,9 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
                 usize::from(hdr.ntop_keys),
             );
         }
-
         true
     }
 }
-
-/// Replaces `sift_scope_plan_synopsis_find_key` (`src/col/f2/scope/plan_synopsis.c`).
-///
-/// # Safety
-/// `syn` must be a valid `const SiftScopePlanSynopsis *`.
 pub unsafe fn sift_scope_plan_synopsis_find_key(
     syn: *const CScopePlanSynopsis,
     scope_key: i64,
@@ -160,7 +135,6 @@ pub unsafe fn sift_scope_plan_synopsis_find_key(
     if syn.is_null() {
         return ptr::null();
     }
-    // SAFETY: `syn` is a valid pointer and `ntop_keys <= SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS`.
     let syn_ref = unsafe { &*syn };
     let n = usize::from(syn_ref.hdr.ntop_keys).min(SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS);
     let keys = &syn_ref.top_keys[..n];
@@ -169,53 +143,39 @@ pub unsafe fn sift_scope_plan_synopsis_find_key(
         Err(_) => ptr::null(),
     }
 }
-
-/// Replaces `sift_scope_plan_synopsis_may_have_key` (`src/col/f2/scope/plan_synopsis.c`).
-///
-/// # Safety
-/// `syn` must be a valid `const SiftScopePlanSynopsis *`.
 pub unsafe fn sift_scope_plan_synopsis_may_have_key(
     syn: *const CScopePlanSynopsis,
     scope_key: i64,
 ) -> bool {
-    if syn.is_null() {
-        return false;
+    unsafe {
+        if syn.is_null() {
+            return false;
+        }
+        let hdr = &(*syn).hdr;
+        if hdr.total_keys == 0 {
+            return false;
+        }
+        if !sift_scope_plan_synopsis_find_key(syn, scope_key).is_null() {
+            return true;
+        }
+        if hdr.total_keys <= u64::from(hdr.ntop_keys) {
+            return false;
+        }
+        if scope_key < hdr.key_min || scope_key > hdr.key_max {
+            return false;
+        }
+        scope_synopsis_bloom_test(&hdr.key_bloom, scope_key)
     }
-    // SAFETY: `syn` is valid.
-    let hdr = unsafe { &(*syn).hdr };
-    if hdr.total_keys == 0 {
-        return false;
-    }
-    // SAFETY: forwards to `sift_scope_plan_synopsis_find_key`.
-    if !unsafe { sift_scope_plan_synopsis_find_key(syn, scope_key) }.is_null() {
-        return true;
-    }
-    if hdr.total_keys <= u64::from(hdr.ntop_keys) {
-        return false;
-    }
-    if scope_key < hdr.key_min || scope_key > hdr.key_max {
-        return false;
-    }
-    scope_synopsis_bloom_test(&hdr.key_bloom, scope_key)
 }
-
-/// Replaces `sift_scope_plan_synopsis_build` (`src/col/f2/scope/plan_synopsis.c`),
-/// delegating Bloom, top-64 selection, and quantile computation to
-/// `sift_f2_scope_store::plan_synopsis::build_plan_synopsis`.
-///
-/// # Safety
-/// `index`, `ledger`, `out`, `ok_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     index: *mut sift_abi::HostRel,
     ledger: *const c_void,
     out: *mut CScopePlanSynopsis,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(out, 0, 1);
         let mut raw = core::mem::MaybeUninit::<CPlanSynopsisBuildRaw>::zeroed();
-
         sift_pg_base::host_result!(sift_f2b_hook_syn_collect(
             index,
             ledger.cast(),
@@ -238,7 +198,6 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
             *ok_out = true;
             return Ok(());
         }
-
         let keys_slice: &[CPlanSynopsisKeyRow] = if !raw.keys_ptr.is_null() && raw.nkeys > 0 {
             slice::from_raw_parts(raw.keys_ptr, raw.nkeys as usize)
         } else {
@@ -259,7 +218,6 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
         if !raw.keys_ptr.is_null() {
             super::host_pfree(raw.keys_ptr);
         }
-
         let mut ring_leaves = Vec::new();
         if raw.multi_topk {
             for q in 1..(usize::from(raw.nrings).min(usize::from(SIFT_SCOPE_TOPK_RINGS_CAP))) {
@@ -276,7 +234,6 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
                 rollups.push(raw.rollups[r]);
             }
         }
-
         let input = PlanSynopsisInput {
             derived_link_gen: 0,
             derived_link_blk: 0,
@@ -311,7 +268,6 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
             keys: key_stats,
         };
         let built = build_plan_synopsis(&input);
-
         out_ref.hdr = built.hdr;
         if raw.has_base_bins {
             out_ref.hdr.flags |= SIFT_SSYN_HAS_BASE_BINS;
@@ -342,17 +298,11 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
         Ok(())
     }
 }
-
-/// Replaces `sift_scope_plan_synopsis_apply` (`src/col/f2/scope/plan_synopsis.c`).
-///
-/// # Safety
-/// `page` must be valid; `syn` may be null when `has_syn` is false.
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_apply(
     page: *mut c_void,
     syn: *const CScopePlanSynopsis,
     has_syn: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let page_ok = sift_f2b_hook_syn_page_meta_ok(page);
         let ntop = if syn.is_null() {
@@ -365,7 +315,6 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_apply(
             && page_ok
             && usize::from(ntop) <= SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS;
         let syn_bytes = if valid { synopsis_bytes(ntop) } else { 0 };
-
         sift_pg_base::host_result!(sift_f2b_hook_syn_apply(
             page,
             syn,
@@ -376,18 +325,12 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_apply(
         ))
     }
 }
-
-/// Replaces `sift_scope_plan_synopsis_read_meta` (`src/col/f2/scope/plan_synopsis.c`).
-///
-/// # Safety
-/// `index`, `meta_out` must be valid; `syn_out`/`has_syn_out` may be null.
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
     index: *mut sift_abi::HostRel,
     syn_out: *mut CScopePlanSynopsis,
     has_syn_out: *mut bool,
     meta_out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut raw_syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
         let tlen = sift_pg_base::guard::host_out(0usize, |output, eb| {
@@ -414,11 +357,6 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
         Ok(())
     }
 }
-
-/// Replaces `sift_scope_plan_synopsis_fill_layout` (`src/col/f2/scope/plan_synopsis.c`).
-///
-/// # Safety
-/// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
     rel: *mut sift_abi::HostRel,
     owner: *mut c_void,
@@ -432,12 +370,10 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
     rings: *mut *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
         let mut has_syn = false;
         let mut meta_buf = [0u64; 64];
-
         sift_rs_f2b_plan_synopsis_read_meta(
             owner.cast(),
             syn.as_mut_ptr(),

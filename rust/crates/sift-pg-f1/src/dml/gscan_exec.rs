@@ -1,12 +1,3 @@
-//! Pure Rust Format 1 group scan (`GscanState`), fetch-scan cache (`fcache`),
-//! and `group_locate` / `group_fetch` (completely replacing `table_f1_gscan_pg.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_host::SiftError;
-
 use crate::dml::c_prims::{
     CSiftColSelRaw, CSiftColUnitRaw, CSiftColVecRaw, CSiftColVerSum, CSiftColVisibility,
     CSiftTblScanState, MemoryContextSwitchTo, box_in_mcxt, col_off, dir_off, mcxt_create_small,
@@ -24,10 +15,10 @@ use crate::dml::promote_gscan::{
 };
 use crate::dml::scan::CSiftTblBlockRow;
 use crate::dml::scan::exec::sift_tbl_filter_page_vers;
-use crate::dml::scan::reader::CItemPointer;
-use crate::dml::scan::reader::sift_rs_f1_gscan_block_start;
-use crate::dml::scan::reader::sift_rs_f1_gscan_exc_find;
-use crate::dml::scan::reader::sift_rs_f1_gscan_win_rows;
+use crate::dml::scan::reader::{
+    CItemPointer, sift_rs_f1_gscan_block_start, sift_rs_f1_gscan_exc_find,
+    sift_rs_f1_gscan_win_rows,
+};
 use crate::host::sift_mem_budget_bytes;
 use crate::scan::read::ops::sift_col_unit_ref;
 use crate::scan::source::ops::sift_col_sel_idx;
@@ -35,22 +26,22 @@ use crate::store::types::CSiftSegEntry;
 use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use crate::tomb::entry::sift_tomb_any;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
 const SB_KEYS: u64 = (SIFT_SB_PAGES as u64) << 16;
-
 #[repr(C)]
 struct VisArg {
     rel: *mut sift_abi::HostRel,
     ss: CSiftTblScanState,
 }
-
 pub(crate) struct GroupSrc {
     pub(crate) src: *mut crate::abi::src::SiftColSourceC,
     pub(crate) schema: *const c_void,
     pub(crate) leaf: Vec<c_int>,
     pub(crate) exc: c_int,
 }
-
 pub(crate) struct UnitTids {
     pub(crate) src: usize,
     pub(crate) ordinal: u32,
@@ -62,7 +53,6 @@ pub(crate) struct UnitTids {
     pub(crate) xmin: Vec<u32>,
     pub(crate) cmin: Vec<u32>,
 }
-
 pub(crate) struct GscanState {
     pub(crate) rel: *mut sift_abi::HostRel,
     pub(crate) st: *mut sift_abi::HostTableState,
@@ -107,19 +97,15 @@ pub(crate) struct GscanState {
     xm: Vec<u32>,
     cm: Vec<u32>,
 }
-
 impl Drop for GscanState {
     fn drop(&mut self) {
         if !self.nav.is_null() {
-            // SAFETY: frees Rust group navigator owned by this `GscanState`.
             unsafe { sift_rs_f1_gnav_free(self.nav) };
             self.nav = ptr::null_mut();
         }
     }
 }
-
 unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
-    // SAFETY: `arg` points to live `VisArg` inside `GscanState`.
     unsafe {
         let v = &*arg.cast::<VisArg>();
         let tomb = ptr_at(v.ss.st, rel_off::TOMB);
@@ -131,67 +117,64 @@ unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
         ptr::write_bytes(pm, if pl { 0xFF } else { 0 }, SIFT_PAGEMASK_WORDS);
     }
 }
-
 unsafe extern "C" fn gscan_vis_pg(arg: *mut c_void, blk: u32, om: *mut u64) -> c_int {
-    // SAFETY: `arg` points to live `VisArg` inside `GscanState`.
     unsafe {
         let v = &*arg.cast::<VisArg>();
         sift_tbl_filter_page_vers(v.rel, (&raw const v.ss), blk, om, false)
     }
 }
-
 fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, SiftError> {
-    let windowed = if g.vec[col].n == u32::MAX {
-        crate::dml::stor_direct::col_leaf_windowed(
-            col as i64,
-            (&raw const g.unit).cast_mut().cast(),
-        )? != 0
-    } else {
-        g.vwin[col]
-    };
-    if windowed && (g.win_token != g.token || pos.wrapping_sub(g.win_lo) >= g.win_n) {
-        mcxt_reset(g.wincxt.cast())?;
-        let ncols: c_int = unsafe { rd_at(g.sources[g.cur].schema, col_off::SCHEMA_NCOLS) };
-        for c in 0..(ncols.max(0) as usize) {
-            if g.vwin[c] {
-                g.vec[c].n = u32::MAX;
-                g.vwin[c] = false;
-            }
-        }
-        let unit_nrows: u32 = unsafe { rd_at(&raw const g.unit, col_off::UNIT_NROWS) };
-        sift_rs_f1_gscan_win_bounds(pos, g.win_rows, unit_nrows, &mut g.win_lo, &mut g.win_n);
-        g.win_token = g.token;
-    }
-    if g.vec[col].n == u32::MAX {
-        let mut rd = CSiftColVecRaw::default();
-        if windowed {
-            crate::dml::stor_direct::col_read_rows(
+    unsafe {
+        let windowed = if g.vec[col].n == u32::MAX {
+            crate::dml::stor_direct::col_leaf_windowed(
                 col as i64,
                 (&raw const g.unit).cast_mut().cast(),
-                (&raw mut rd).cast(),
-                g.wincxt.cast(),
-                u64::from(g.win_lo),
-                u64::from(g.win_n),
-            )?;
+            )? != 0
         } else {
-            let old = unsafe { MemoryContextSwitchTo(g.unitcxt.cast()) };
-            let r = crate::dml::stor_direct::col_read(
-                col as i64,
-                (&raw const g.unit).cast_mut().cast(),
-                ptr::null_mut(),
-                (&raw mut rd).cast(),
-            );
-            unsafe { MemoryContextSwitchTo(old) };
-            r?;
+            g.vwin[col]
+        };
+        if windowed && (g.win_token != g.token || pos.wrapping_sub(g.win_lo) >= g.win_n) {
+            mcxt_reset(g.wincxt.cast())?;
+            let ncols: c_int = rd_at(g.sources[g.cur].schema, col_off::SCHEMA_NCOLS);
+            for c in 0..(ncols.max(0) as usize) {
+                if g.vwin[c] {
+                    g.vec[c].n = u32::MAX;
+                    g.vwin[c] = false;
+                }
+            }
+            let unit_nrows: u32 = rd_at(&raw const g.unit, col_off::UNIT_NROWS);
+            sift_rs_f1_gscan_win_bounds(pos, g.win_rows, unit_nrows, &mut g.win_lo, &mut g.win_n);
+            g.win_token = g.token;
         }
-        g.vec[col] = rd;
-        g.vwin[col] = windowed;
+        if g.vec[col].n == u32::MAX {
+            let mut rd = CSiftColVecRaw::default();
+            if windowed {
+                crate::dml::stor_direct::col_read_rows(
+                    col as i64,
+                    (&raw const g.unit).cast_mut().cast(),
+                    (&raw mut rd).cast(),
+                    g.wincxt.cast(),
+                    u64::from(g.win_lo),
+                    u64::from(g.win_n),
+                )?;
+            } else {
+                let old = MemoryContextSwitchTo(g.unitcxt.cast());
+                let r = crate::dml::stor_direct::col_read(
+                    col as i64,
+                    (&raw const g.unit).cast_mut().cast(),
+                    ptr::null_mut(),
+                    (&raw mut rd).cast(),
+                );
+                MemoryContextSwitchTo(old);
+                r?;
+            }
+            g.vec[col] = rd;
+            g.vwin[col] = windowed;
+        }
+        Ok(if windowed { pos - g.win_lo } else { pos })
     }
-    Ok(if windowed { pos - g.win_lo } else { pos })
 }
-
 fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, g.desc)?;
         if ai.dropped != 0 {
@@ -245,7 +228,6 @@ fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), S
         Ok((d, false))
     }
 }
-
 pub(crate) fn row_tuple_rs(
     g: &mut GscanState,
     pos: u32,
@@ -273,103 +255,103 @@ pub(crate) fn row_tuple_rs(
     mcxt_reset(g.rowcxt)?;
     Ok(tup)
 }
-
 fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
-    if g.cache_sb == sb {
-        return Ok(());
-    }
-    g.cu.clear();
-    g.cache_sb = u32::MAX;
-    let old = unsafe { MemoryContextSwitchTo(g.cxt) };
-    let res = (|| -> Result<(), SiftError> {
-        for s in 0..g.sources.len() {
-            let src = g.sources[s].src;
-            let mut unit = CSiftColUnitRaw::default();
-            let mut sel = CSiftColSelRaw::default();
-            let mut ordinal = 0u32;
-            crate::dml::stor_direct::col_begin_zones(
-                0,
-                src,
-                ptr::null_mut(),
-                u64::from(sb),
-                u64::from(sb + 1),
-            )?;
-            while crate::dml::stor_direct::col_next(src, (&raw mut unit).cast())? != 0 {
-                crate::dml::stor_direct::col_sel_all(
-                    (&raw const unit).cast_mut().cast(),
-                    (&raw mut sel).cast(),
+    unsafe {
+        if g.cache_sb == sb {
+            return Ok(());
+        }
+        g.cu.clear();
+        g.cache_sb = u32::MAX;
+        let old = MemoryContextSwitchTo(g.cxt);
+        let res = (|| -> Result<(), SiftError> {
+            for s in 0..g.sources.len() {
+                let src = g.sources[s].src;
+                let mut unit = CSiftColUnitRaw::default();
+                let (mut sel, mut ordinal) = (CSiftColSelRaw::default(), 0u32);
+                crate::dml::stor_direct::col_begin_zones(
+                    0,
+                    src,
+                    ptr::null_mut(),
+                    u64::from(sb),
+                    u64::from(sb + 1),
                 )?;
-                let n = sel.count;
-                let ix = if g.point {
-                    crate::dml::stor_direct::col_unit_index((&raw const unit).cast_mut().cast())?
-                        as usize as *mut c_void
-                } else {
-                    ptr::null_mut()
-                };
-                let (mut tid, mut ord, mut live) = (Vec::new(), Vec::new(), Vec::new());
-                if !ix.is_null() {
-                    let nw = sel.nwords as usize;
-                    live.resize(nw, 0);
-                    if nw > 0 {
-                        unsafe { ptr::copy_nonoverlapping(sel.bits, live.as_mut_ptr(), nw) };
-                    }
-                } else {
-                    tid.resize(n.max(1) as usize, CItemPointerData::new(0, 0));
-                    ord.resize(n as usize + SIFT_COL_IDXPAD, 0);
-                    crate::dml::stor_direct::col_tids(
+                while crate::dml::stor_direct::col_next(src, (&raw mut unit).cast())? != 0 {
+                    crate::dml::stor_direct::col_sel_all(
                         (&raw const unit).cast_mut().cast(),
-                        (&raw const sel).cast_mut().cast(),
-                        tid.as_mut_ptr().cast(),
+                        (&raw mut sel).cast(),
                     )?;
-                    unsafe { sift_col_sel_idx((&raw const sel).cast(), ord.as_mut_ptr()) };
-                }
-                let (mut xmin, mut cmin) = (Vec::new(), Vec::new());
-                let (mut seg, mut useg) = (ptr::null_mut(), 0u32);
-                if unsafe { sift_col_unit_ref((&raw const unit).cast(), &mut seg, &mut useg) } {
-                    let mut sum = CSiftColVerSum::default();
-                    crate::dml::stor_direct::cseg_ver_sum(
-                        seg,
-                        (&raw mut sum).cast(),
-                        u64::from(useg),
-                    )?;
-                    if sum.any {
-                        let sbdir: *const u8 = unsafe { rd_at(seg, col_off::SEG_SBDIR) };
-                        let nrows: u32 =
-                            unsafe { rd_at(sbdir.add(useg as usize * col_off::SBDIR_ELEM), 4) };
-                        xmin.resize(nrows as usize, 0);
-                        cmin.resize(nrows as usize, 0);
-                        crate::dml::stor_direct::cseg_ver_unit(
+                    let n = sel.count;
+                    let ix = if g.point {
+                        crate::dml::stor_direct::col_unit_index(
+                            (&raw const unit).cast_mut().cast(),
+                        )? as usize as *mut c_void
+                    } else {
+                        ptr::null_mut()
+                    };
+                    let (mut tid, mut ord, mut live) = (Vec::new(), Vec::new(), Vec::new());
+                    if !ix.is_null() {
+                        let nw = sel.nwords as usize;
+                        live.resize(nw, 0);
+                        if nw > 0 {
+                            ptr::copy_nonoverlapping(sel.bits, live.as_mut_ptr(), nw);
+                        }
+                    } else {
+                        tid.resize(n.max(1) as usize, CItemPointerData::new(0, 0));
+                        ord.resize(n as usize + SIFT_COL_IDXPAD, 0);
+                        crate::dml::stor_direct::col_tids(
+                            (&raw const unit).cast_mut().cast(),
+                            (&raw const sel).cast_mut().cast(),
+                            tid.as_mut_ptr().cast(),
+                        )?;
+                        sift_col_sel_idx((&raw const sel).cast(), ord.as_mut_ptr());
+                    }
+                    let (mut xmin, mut cmin) = (Vec::new(), Vec::new());
+                    let (mut seg, mut useg) = (ptr::null_mut(), 0u32);
+                    if sift_col_unit_ref((&raw const unit).cast(), &mut seg, &mut useg) {
+                        let mut sum = CSiftColVerSum::default();
+                        crate::dml::stor_direct::cseg_ver_sum(
                             seg,
-                            xmin.as_mut_ptr().cast(),
-                            cmin.as_mut_ptr().cast(),
+                            (&raw mut sum).cast(),
                             u64::from(useg),
                         )?;
-                        crate::dml::stor_direct::cseg_close(seg)?;
+                        if sum.any {
+                            let sbdir: *const u8 = rd_at(seg, col_off::SEG_SBDIR);
+                            let nrows: u32 =
+                                rd_at(sbdir.add(useg as usize * col_off::SBDIR_ELEM), 4);
+                            xmin.resize(nrows as usize, 0);
+                            cmin.resize(nrows as usize, 0);
+                            crate::dml::stor_direct::cseg_ver_unit(
+                                seg,
+                                xmin.as_mut_ptr().cast(),
+                                cmin.as_mut_ptr().cast(),
+                                u64::from(useg),
+                            )?;
+                            crate::dml::stor_direct::cseg_close(seg)?;
+                        }
                     }
+                    g.cu.push(UnitTids {
+                        src: s,
+                        ordinal,
+                        n,
+                        tid,
+                        ord,
+                        ix,
+                        live,
+                        xmin,
+                        cmin,
+                    });
+                    ordinal += 1;
                 }
-                g.cu.push(UnitTids {
-                    src: s,
-                    ordinal,
-                    n,
-                    tid,
-                    ord,
-                    ix,
-                    live,
-                    xmin,
-                    cmin,
-                });
-                ordinal += 1;
             }
-        }
+            Ok(())
+        })();
+        MemoryContextSwitchTo(old);
+        res?;
+        g.cache_sb = sb;
+        g.serial += 1;
         Ok(())
-    })();
-    unsafe { MemoryContextSwitchTo(old) };
-    res?;
-    g.cache_sb = sb;
-    g.serial += 1;
-    Ok(())
+    }
 }
-
 pub(crate) fn unit_load_rs(g: &mut GscanState, k: usize, sb: u32) -> Result<(), SiftError> {
     if g.rd_unit == k as c_int && g.rd_serial == g.serial {
         return Ok(());
@@ -408,46 +390,45 @@ pub(crate) fn unit_load_rs(g: &mut GscanState, k: usize, sb: u32) -> Result<(), 
     g.rd_serial = g.serial;
     Ok(())
 }
-
 pub(crate) fn find_tid_rs(
     g: &mut GscanState,
     tid: CItemPointerData,
 ) -> Result<Option<(usize, u32)>, SiftError> {
-    let vb = tid.block();
-    let sb = vb / SIFT_SB_PAGES;
-    cache_sb_rs(g, sb)?;
-    for k in 0..g.cu.len() {
-        let u = &g.cu[k];
-        if !u.ix.is_null() {
-            let pos =
-                crate::dml::stor_direct::col_unit_index_find(u.ix, u64::from(sb), tid_key(tid))?
-                    as u32;
-            if pos != u32::MAX && unsafe { sift_col_bit_test(u.live.as_ptr(), pos) } {
-                return Ok(Some((k, pos)));
+    unsafe {
+        let vb = tid.block();
+        let sb = vb / SIFT_SB_PAGES;
+        cache_sb_rs(g, sb)?;
+        for k in 0..g.cu.len() {
+            let u = &g.cu[k];
+            if !u.ix.is_null() {
+                let pos = crate::dml::stor_direct::col_unit_index_find(
+                    u.ix,
+                    u64::from(sb),
+                    tid_key(tid),
+                )? as u32;
+                if pos != u32::MAX && sift_col_bit_test(u.live.as_ptr(), pos) {
+                    return Ok(Some((k, pos)));
+                }
+                continue;
             }
-            continue;
-        }
-        let start =
-            unsafe { sift_rs_f1_gscan_block_start(u.tid.as_ptr().cast::<CItemPointer>(), u.n, vb) };
-        let mut j = start as usize;
-        while j < u.n as usize && u.tid[j].block() == vb {
-            if u.tid[j].ip_posid == tid.ip_posid {
-                return Ok(Some((k, u.ord[j])));
+            let start =
+                sift_rs_f1_gscan_block_start(u.tid.as_ptr().cast::<CItemPointer>(), u.n, vb);
+            let mut j = start as usize;
+            while j < u.n as usize && u.tid[j].block() == vb {
+                if u.tid[j].ip_posid == tid.ip_posid {
+                    return Ok(Some((k, u.ord[j])));
+                }
+                j += 1;
             }
-            j += 1;
         }
+        Ok(None)
     }
-    Ok(None)
 }
-
 /* ---- Public Rust API for F1 scan/core/slot modules ---- */
-
 pub(crate) fn gscan_rel_nav_rs(g: *mut GscanState) -> (*mut sift_abi::HostRel, *mut c_void) {
-    // SAFETY: `g` is a valid `*mut GscanState`.
     let gs = unsafe { &*g };
     (gs.rel, gs.nav)
 }
-
 pub(crate) fn gscan_begin_rs(
     rel: *mut sift_abi::HostRel,
     desc: *mut c_void,
@@ -456,187 +437,183 @@ pub(crate) fn gscan_begin_rs(
     snapshot: *mut sift_abi::HostSnap,
     fetch_sb: u32,
 ) -> Result<*mut GscanState, SiftError> {
-    let point = fetch_sb != u32::MAX;
-    let cxt = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-    let old = unsafe { MemoryContextSwitchTo(cxt.cast()) };
-    let res = (|| -> Result<*mut GscanState, SiftError> {
-        let nsegs: c_int = unsafe { rd_at(dir, dir_off::NSEGS) };
-        let segs_p: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
-        let own = if point {
-            let mut n = 0i64;
-            for s in unsafe { sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) } {
-                if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
-                    n += 1;
+    unsafe {
+        let point = fetch_sb != u32::MAX;
+        let cxt = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
+        let old = MemoryContextSwitchTo(cxt.cast());
+        let res = (|| -> Result<*mut GscanState, SiftError> {
+            let nsegs: c_int = rd_at(dir, dir_off::NSEGS);
+            let segs_p: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
+            let own = if point {
+                let mut n = 0i64;
+                for s in sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) {
+                    if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
+                        n += 1;
+                    }
                 }
-            }
-            let d = crate::dml::stor_direct::alloc_directory(n)?;
-            unsafe {
+                let d = crate::dml::stor_direct::alloc_directory(n)?;
                 ptr::copy_nonoverlapping(dir.cast::<u8>(), d.cast::<u8>(), dir_off::SEGS);
                 wr_at::<c_int>(d, dir_off::NSEGS, 0);
-            }
-            let out_segs: *mut CSiftSegEntry = unsafe { ptr_at(d, dir_off::SEGS).cast() };
-            let mut out_n = 0usize;
-            for s in unsafe { sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) } {
-                if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
-                    unsafe { *out_segs.add(out_n) = *s };
-                    out_n += 1;
+                let out_segs: *mut CSiftSegEntry = ptr_at(d, dir_off::SEGS).cast();
+                let mut out_n = 0usize;
+                for s in sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) {
+                    if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
+                        *out_segs.add(out_n) = *s;
+                        out_n += 1;
+                    }
                 }
-            }
-            unsafe { wr_at::<c_int>(d, dir_off::NSEGS, out_n as c_int) };
-            d
-        } else {
-            crate::table::f2::pg::dir_copy(dir.cast_mut())?
-        };
-        let own_n: usize = unsafe { rd_at::<c_int>(own, dir_off::NSEGS).max(0) as usize };
-        let own_segs: *const CSiftSegEntry = unsafe { ptr_at(own, dir_off::SEGS).cast() };
-        let vers = unsafe { sift_tbl_vers_build(rel, st, own, cxt.cast()) };
-        let mut vis_arg = Box::new(VisArg {
-            rel,
-            ss: CSiftTblScanState {
-                st: st.cast(),
-                wbuf: ptr::null_mut(),
-                nwbuf: 0,
-                _pad: 0,
-                vers,
-                snapshot,
-            },
-        });
-        let vis = CSiftColVisibility {
-            sb: gscan_vis_sb,
-            page: gscan_vis_pg,
-            rows: ptr::null(),
-            arg: (&raw mut *vis_arg).cast(),
-            stream: ptr::null(),
-        };
-        let rowcxt = mcxt_create_small(cxt.cast(), c"sift_table group row")?;
-        let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?;
-        let wincxt = if point {
-            mcxt_create_small(cxt.cast(), c"sift_table group window")?
-        } else {
-            crate::table::f2::pg::window_context(cxt)?.cast()
-        };
-        let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
-        let win_rows = sift_rs_f1_gscan_win_rows(
-            point,
-            sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64,
-            natts as c_int,
-        );
-        let mut schemas: Vec<*const c_void> = Vec::new();
-        let mut layouts: Vec<*const c_void> = vec![ptr::null(); own_n.max(1)];
-        let mut ncols = 0usize;
-        for (i, s) in unsafe { sift_pg_base::guard::opt_slice(own_segs, own_n) }
-            .iter()
-            .enumerate()
-        {
-            if s.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            let sc = schema_of_rs(rel, st, s)?;
-            layouts[i] = sc;
-            if !schemas.contains(&sc) {
-                schemas.push(sc);
-            }
-            let nc: c_int = unsafe { rd_at(sc, col_off::SCHEMA_NCOLS) };
-            ncols = ncols.max(nc.max(0) as usize);
-        }
-        let next_vb = tbl_q(Q_F1_DIR_FIELDS, dir, ptr::null(), 1);
-        let sbs = (next_vb / u64::from(SIFT_SB_PAGES) + 1) as u32;
-        let mut sources = Vec::with_capacity(schemas.len());
-        for &sc in &schemas {
-            let nc = unsafe { rd_at::<c_int>(sc, col_off::SCHEMA_NCOLS).max(0) as usize };
-            let src = crate::dml::stor_direct::col_open_table(
+                wr_at::<c_int>(d, dir_off::NSEGS, out_n as c_int);
+                d
+            } else {
+                crate::table::f2::pg::dir_copy(dir.cast_mut())?
+            };
+            let own_n: usize = rd_at::<c_int>(own, dir_off::NSEGS).max(0) as usize;
+            let own_segs: *const CSiftSegEntry = ptr_at(own, dir_off::SEGS).cast();
+            let vers = sift_tbl_vers_build(rel, st, own, cxt.cast());
+            let mut vis_arg = Box::new(VisArg {
                 rel,
-                sc.cast_mut(),
-                own,
-                layouts.as_mut_ptr().cast(),
-                (&raw const vis).cast_mut().cast(),
-                cxt.cast(),
-                u64::from(sbs),
-            )? as usize as *mut crate::abi::src::SiftColSourceC;
-            let mut atts = vec![0; nc];
-            let mut hp = vec![false; nc];
-            let cols_p: *const u8 = unsafe { rd_at(sc, col_off::SCHEMA_COLS) };
-            for i in 0..nc {
-                let d = unsafe { cols_p.add(i * col_off::DEF_SIZE) };
-                atts[i] = unsafe { i32::from(rd_at::<i16>(d, col_off::DEF_ATTNO)) };
-                let path_p: *const c_char = unsafe { rd_at(d, col_off::DEF_PATH) };
-                hp[i] = !path_p.is_null() && unsafe { *path_p != 0 };
+                ss: CSiftTblScanState {
+                    st: st.cast(),
+                    wbuf: ptr::null_mut(),
+                    nwbuf: 0,
+                    _pad: 0,
+                    vers,
+                    snapshot,
+                },
+            });
+            let vis = CSiftColVisibility {
+                sb: gscan_vis_sb,
+                page: gscan_vis_pg,
+                rows: ptr::null(),
+                arg: (&raw mut *vis_arg).cast(),
+                stream: ptr::null(),
+            };
+            let rowcxt = mcxt_create_small(cxt.cast(), c"sift_table group row")?;
+            let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?;
+            let wincxt = if point {
+                mcxt_create_small(cxt.cast(), c"sift_table group window")?
+            } else {
+                crate::table::f2::pg::window_context(cxt)?.cast()
+            };
+            let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
+            let win_rows = sift_rs_f1_gscan_win_rows(
+                point,
+                sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64,
+                natts as c_int,
+            );
+            let mut schemas: Vec<*const c_void> = Vec::new();
+            let mut layouts: Vec<*const c_void> = vec![ptr::null(); own_n.max(1)];
+            let mut ncols = 0usize;
+            for (i, s) in sift_pg_base::guard::opt_slice(own_segs, own_n)
+                .iter()
+                .enumerate()
+            {
+                if s.kind != SIFT_SEG_IMMUTABLE {
+                    continue;
+                }
+                let sc = schema_of_rs(rel, st, s)?;
+                layouts[i] = sc;
+                if !schemas.contains(&sc) {
+                    schemas.push(sc);
+                }
+                let nc: c_int = rd_at(sc, col_off::SCHEMA_NCOLS);
+                ncols = ncols.max(nc.max(0) as usize);
             }
-            let mut leaf = vec![-1; natts + 1];
-            let exc = unsafe {
-                sift_rs_f1_gscan_src_map(
+            let next_vb = tbl_q(Q_F1_DIR_FIELDS, dir, ptr::null(), 1);
+            let sbs = (next_vb / u64::from(SIFT_SB_PAGES) + 1) as u32;
+            let mut sources = Vec::with_capacity(schemas.len());
+            for &sc in &schemas {
+                let nc = rd_at::<c_int>(sc, col_off::SCHEMA_NCOLS).max(0) as usize;
+                let src = crate::dml::stor_direct::col_open_table(
+                    rel,
+                    sc.cast_mut(),
+                    own,
+                    layouts.as_mut_ptr().cast(),
+                    (&raw const vis).cast_mut().cast(),
+                    cxt.cast(),
+                    u64::from(sbs),
+                )? as usize as *mut crate::abi::src::SiftColSourceC;
+                let mut atts = vec![0; nc];
+                let mut hp = vec![false; nc];
+                let cols_p: *const u8 = rd_at(sc, col_off::SCHEMA_COLS);
+                for i in 0..nc {
+                    let d = cols_p.add(i * col_off::DEF_SIZE);
+                    atts[i] = i32::from(rd_at::<i16>(d, col_off::DEF_ATTNO));
+                    let path_p: *const c_char = rd_at(d, col_off::DEF_PATH);
+                    hp[i] = !path_p.is_null() && *path_p != 0;
+                }
+                let mut leaf = vec![-1; natts + 1];
+                let exc = sift_rs_f1_gscan_src_map(
                     natts as c_int,
                     if nc > 0 { atts.as_ptr() } else { ptr::null() },
                     if nc > 0 { hp.as_ptr() } else { ptr::null() },
                     nc as c_int,
                     leaf.as_mut_ptr(),
-                )
+                );
+                sources.push(GroupSrc {
+                    src,
+                    schema: sc,
+                    leaf,
+                    exc,
+                });
+            }
+            let nav = sift_rs_f1_gnav_new(sources.len() as c_int);
+            let gs = GscanState {
+                rel,
+                st,
+                desc,
+                snapshot,
+                cxt: cxt.cast(),
+                rowcxt,
+                unitcxt,
+                wincxt: wincxt.cast(),
+                nav,
+                _vis_arg: vis_arg,
+                sources,
+                cur: 0,
+                unit: CSiftColUnitRaw::default(),
+                vec: vec![CSiftColVecRaw::default(); ncols.max(1)],
+                vwin: vec![false; ncols.max(1)],
+                token: 0,
+                win_token: 0,
+                win_lo: 0,
+                win_n: 0,
+                win_rows,
+                natts,
+                values: vec![0; natts],
+                isnull: vec![false; natts],
+                cu: Vec::new(),
+                cache_sb: u32::MAX,
+                serial: 0,
+                rd_unit: -1,
+                rd_serial: 0,
+                point,
+                refs: 0,
+                ended: false,
+                cached: false,
+                plain: false,
+                hidden: false,
+                want: ptr::null_mut(),
+                tids: Vec::new(),
+                ord: Vec::new(),
+                useg: ptr::null_mut(),
+                uu: 0,
+                usum: CSiftColVerSum::default(),
+                xm: Vec::new(),
+                cm: Vec::new(),
             };
-            sources.push(GroupSrc {
-                src,
-                schema: sc,
-                leaf,
-                exc,
-            });
-        }
-        let nav = sift_rs_f1_gnav_new(sources.len() as c_int);
-        let gs = GscanState {
-            rel,
-            st,
-            desc,
-            snapshot,
-            cxt: cxt.cast(),
-            rowcxt,
-            unitcxt,
-            wincxt: wincxt.cast(),
-            nav,
-            _vis_arg: vis_arg,
-            sources,
-            cur: 0,
-            unit: CSiftColUnitRaw::default(),
-            vec: vec![CSiftColVecRaw::default(); ncols.max(1)],
-            vwin: vec![false; ncols.max(1)],
-            token: 0,
-            win_token: 0,
-            win_lo: 0,
-            win_n: 0,
-            win_rows,
-            natts,
-            values: vec![0; natts],
-            isnull: vec![false; natts],
-            cu: Vec::new(),
-            cache_sb: u32::MAX,
-            serial: 0,
-            rd_unit: -1,
-            rd_serial: 0,
-            point,
-            refs: 0,
-            ended: false,
-            cached: false,
-            plain: false,
-            hidden: false,
-            want: ptr::null_mut(),
-            tids: Vec::new(),
-            ord: Vec::new(),
-            useg: ptr::null_mut(),
-            uu: 0,
-            usum: CSiftColVerSum::default(),
-            xm: Vec::new(),
-            cm: Vec::new(),
-        };
-        box_in_mcxt(cxt.cast(), gs)
-    })();
-    unsafe { MemoryContextSwitchTo(old) };
-    res
+            box_in_mcxt(cxt.cast(), gs)
+        })();
+        MemoryContextSwitchTo(old);
+        res
+    }
 }
-
 pub(crate) fn gscan_park_rs(gs: &GscanState) -> Result<(), SiftError> {
     for s in &gs.sources {
         crate::dml::stor_direct::col_close(s.src)?;
     }
     Ok(())
 }
-
 pub(crate) fn gscan_end_rs(g: *mut GscanState) -> Result<(), SiftError> {
     let gs = unsafe { &mut *g };
     gscan_park_rs(gs)?;
@@ -647,11 +624,9 @@ pub(crate) fn gscan_end_rs(g: *mut GscanState) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub(crate) fn gscan_ref_rs(g: *mut GscanState) {
     unsafe { (*g).refs += 1 };
 }
-
 pub(crate) fn gscan_unref_rs(g: *mut GscanState) {
     let gs = unsafe { &mut *g };
     gs.refs -= 1;
@@ -660,34 +635,34 @@ pub(crate) fn gscan_unref_rs(g: *mut GscanState) {
         let _ = mcxt_delete(cxt);
     }
 }
-
 pub(crate) fn gscan_range_rs(g: *mut GscanState, sb_lo: u32, sb_hi: u32) {
-    let gs = unsafe { &mut *g };
-    gs.rd_unit = -1;
-    unsafe { sift_rs_f1_gnav_range(gs.nav, sb_lo, sb_hi) };
+    unsafe {
+        let gs = &mut *g;
+        gs.rd_unit = -1;
+        sift_rs_f1_gnav_range(gs.nav, sb_lo, sb_hi);
+    }
 }
-
 pub(crate) fn gscan_plain_rs(g: *const GscanState) -> bool {
     unsafe { (*g).plain }
 }
-
 pub(crate) fn gscan_want_rs(g: *mut GscanState, want: *mut c_void) {
     unsafe { (*g).want = want };
 }
-
 pub(crate) fn gscan_cursor_rs(g: *const GscanState) -> (u32, CItemPointerData, u32) {
-    let gs = unsafe { &*g };
-    let idx = unsafe { sift_rs_f1_gnav_last_idx(gs.nav) } as usize;
-    (gs.token, gs.tids[idx], gs.ord[idx])
+    unsafe {
+        let gs = &*g;
+        let idx = sift_rs_f1_gnav_last_idx(gs.nav) as usize;
+        (gs.token, gs.tids[idx], gs.ord[idx])
+    }
 }
-
 pub(crate) fn gscan_tuple_rs(g: *mut GscanState) -> Result<*mut c_void, SiftError> {
-    let gs = unsafe { &mut *g };
-    let idx = unsafe { sift_rs_f1_gnav_last_idx(gs.nav) } as usize;
-    let (pos, tid) = (gs.ord[idx], gs.tids[idx]);
-    row_tuple_rs(gs, pos, tid)
+    unsafe {
+        let gs = &mut *g;
+        let idx = sift_rs_f1_gnav_last_idx(gs.nav) as usize;
+        let (pos, tid) = (gs.ord[idx], gs.tids[idx]);
+        row_tuple_rs(gs, pos, tid)
+    }
 }
-
 pub(crate) fn gscan_fill_rs(
     g: *mut GscanState,
     token: u32,
@@ -697,33 +672,32 @@ pub(crate) fn gscan_fill_rs(
     vals: *mut u64,
     isn: *mut bool,
 ) -> Result<bool, SiftError> {
-    let gs = unsafe { &mut *g };
-    if gs.token != token {
-        return Ok(false);
-    }
-    let res = (|| -> Result<(), SiftError> {
-        for col in (from + 1)..=to {
-            let need = gs.want.is_null()
-                || crate::table::f2::leaf_fast::attr_member(i64::from(col), gs.want)? != 0;
-            let (v, nl) = if need {
-                fill_attr_rs(gs, pos, col as usize)?
-            } else {
-                (0, true)
-            };
-            unsafe {
+    unsafe {
+        let gs = &mut *g;
+        if gs.token != token {
+            return Ok(false);
+        }
+        let res = (|| -> Result<(), SiftError> {
+            for col in (from + 1)..=to {
+                let need = gs.want.is_null()
+                    || crate::table::f2::leaf_fast::attr_member(i64::from(col), gs.want)? != 0;
+                let (v, nl) = if need {
+                    fill_attr_rs(gs, pos, col as usize)?
+                } else {
+                    (0, true)
+                };
                 *vals.add((col - 1) as usize) = v;
                 *isn.add((col - 1) as usize) = nl;
             }
+            Ok(())
+        })();
+        if gs.point {
+            let _ = gscan_park_rs(gs);
         }
-        Ok(())
-    })();
-    if gs.point {
-        let _ = gscan_park_rs(gs);
+        res?;
+        Ok(true)
     }
-    res?;
-    Ok(true)
 }
-
 pub(crate) fn gscan_block_rs(
     g: *mut GscanState,
     vblock: u32,
@@ -733,7 +707,6 @@ pub(crate) fn gscan_block_rs(
     cmin: *mut u32,
     lazy: *mut CSiftTblBlockRow,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let gs = &mut *g;
         let sb = vblock / SIFT_SB_PAGES;
@@ -771,7 +744,6 @@ pub(crate) fn gscan_block_rs(
                         xmin: xm_v,
                         cmin: cm_v,
                     };
-
                     nout += 1;
                     continue;
                 }
@@ -787,7 +759,6 @@ pub(crate) fn gscan_block_rs(
         Ok(nout as c_int)
     }
 }
-
 pub(crate) fn gscan_nav_io_impl(
     g: *mut GscanState,
     op: c_int,
@@ -796,130 +767,130 @@ pub(crate) fn gscan_nav_io_impl(
     b: u32,
     rv_out: *mut c_void,
 ) -> Result<(u32, bool), SiftError> {
-    if op == 4 {
-        return Err(raise_pg_err(
-            TABLE_ERR_SERIALIZATION_FAILURE,
-            &format!("sift_table: the unit {a} of superblock {b} is gone"),
-            None,
-            Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),
-        ));
-    }
-    let gs = unsafe { &mut *g };
-    match op {
-        1 => {
-            crate::dml::stor_direct::col_begin_zones(
-                0,
-                gs.sources[src as usize].src,
-                ptr::null_mut(),
-                u64::from(a),
-                u64::from(b),
-            )?;
-            Ok((0, false))
+    unsafe {
+        if op == 4 {
+            return Err(raise_pg_err(
+                TABLE_ERR_SERIALIZATION_FAILURE,
+                &format!("sift_table: the unit {a} of superblock {b} is gone"),
+                None,
+                Some(
+                    "A concurrent merge or defrag replaced the rows it reads: retry the statement.",
+                ),
+            ));
         }
-        2 => {
-            let ok = crate::dml::stor_direct::col_next(
-                gs.sources[src as usize].src,
-                (&raw mut gs.unit).cast(),
-            )? != 0;
-            Ok((if ok { gs.unit.sb } else { 0 }, ok))
-        }
-        3 => {
-            let lo = u64::from(gs.unit.sb) * SB_KEYS;
-            let mut state = SIFT_TBL_VER_ALL;
-            gs.cur = src as usize;
-            gs.rd_unit = -1;
-            gs.token = gs.token.wrapping_add(1);
-            mcxt_reset(gs.unitcxt.cast())?;
-            gs.xm.clear();
-            gs.cm.clear();
-            gs.usum = CSiftColVerSum::default();
-            if unsafe { sift_col_unit_ref((&raw const gs.unit).cast(), &mut gs.useg, &mut gs.uu) } {
-                crate::dml::stor_direct::cseg_ver_sum(
-                    gs.useg,
-                    (&raw mut gs.usum).cast(),
-                    u64::from(gs.uu),
+        let gs = &mut *g;
+        match op {
+            1 => {
+                crate::dml::stor_direct::col_begin_zones(
+                    0,
+                    gs.sources[src as usize].src,
+                    ptr::null_mut(),
+                    u64::from(a),
+                    u64::from(b),
                 )?;
-                state = unsafe { sift_tbl_ver_state(gs.rel, gs.snapshot, (&raw const gs.usum)) };
+                Ok((0, false))
             }
-            gs.hidden = state == SIFT_TBL_VER_NONE;
-            let ncols: c_int = unsafe { rd_at(gs.sources[gs.cur].schema, col_off::SCHEMA_NCOLS) };
-            for c in 0..(ncols.max(0) as usize) {
-                gs.vec[c].n = u32::MAX;
+            2 => {
+                let ok = crate::dml::stor_direct::col_next(
+                    gs.sources[src as usize].src,
+                    (&raw mut gs.unit).cast(),
+                )? != 0;
+                Ok((if ok { gs.unit.sb } else { 0 }, ok))
             }
-            if gs.hidden {
-                gs.tids.clear();
-                gs.ord.clear();
-                gs.plain = false;
-                return Ok((0, false));
-            }
-            let old = unsafe { MemoryContextSwitchTo(gs.unitcxt.cast()) };
-            let sel_res = (|| -> Result<u32, SiftError> {
-                let mut sel = CSiftColSelRaw::default();
-                crate::dml::stor_direct::col_sel_all(
-                    (&raw const gs.unit).cast_mut().cast(),
-                    (&raw mut sel).cast(),
-                )?;
-                let n = sel.count;
-                gs.tids
-                    .resize(n.max(1) as usize, CItemPointerData::new(0, 0));
-                gs.ord.resize(n as usize + SIFT_COL_IDXPAD, 0);
-                crate::dml::stor_direct::col_tids(
-                    (&raw const gs.unit).cast_mut().cast(),
-                    (&raw const sel).cast_mut().cast(),
-                    gs.tids.as_mut_ptr().cast(),
-                )?;
-                unsafe { sift_col_sel_idx((&raw const sel).cast(), gs.ord.as_mut_ptr()) };
-                Ok(n)
-            })();
-            unsafe { MemoryContextSwitchTo(old) };
-            let n = sel_res?;
-            let tomb = unsafe { ptr_at(gs.st.cast(), rel_off::TOMB) };
-            gs.plain = !unsafe { sift_tomb_any(tomb.cast(), lo, lo + SB_KEYS - 1) }
-                && state == SIFT_TBL_VER_ALL;
-            Ok((n, false))
-        }
-        5 => {
-            let i = a as usize;
-            let rv = unsafe { &mut *rv_out.cast::<CSiftTblRowVer>() };
-            *rv = CSiftTblRowVer {
-                key: unsafe { sift_key_from_tid(&gs.tids[i]) },
-                wbuf: false,
-                _pad0: [0; 3],
-                xmin: 0,
-                cmin: 0,
-                flags: 0,
-                _pad1: [0; 2],
-                token: 0,
-                _pad2: 0,
-                tuple: ptr::null_mut(),
-            };
-            if gs.usum.any && !gs.plain {
-                if gs.xm.is_empty() {
-                    let sbdir: *const u8 = unsafe { rd_at(gs.useg, col_off::SEG_SBDIR) };
-                    let nrows: u32 =
-                        unsafe { rd_at(sbdir.add(gs.uu as usize * col_off::SBDIR_ELEM), 4) };
-                    gs.xm.resize(nrows as usize, 0);
-                    gs.cm.resize(nrows as usize, 0);
-                    crate::dml::stor_direct::cseg_ver_unit(
+            3 => {
+                let (lo, mut state) = (u64::from(gs.unit.sb) * SB_KEYS, SIFT_TBL_VER_ALL);
+                gs.cur = src as usize;
+                gs.rd_unit = -1;
+                gs.token = gs.token.wrapping_add(1);
+                mcxt_reset(gs.unitcxt.cast())?;
+                gs.xm.clear();
+                gs.cm.clear();
+                gs.usum = CSiftColVerSum::default();
+                if sift_col_unit_ref((&raw const gs.unit).cast(), &mut gs.useg, &mut gs.uu) {
+                    crate::dml::stor_direct::cseg_ver_sum(
                         gs.useg,
-                        gs.xm.as_mut_ptr().cast(),
-                        gs.cm.as_mut_ptr().cast(),
+                        (&raw mut gs.usum).cast(),
                         u64::from(gs.uu),
                     )?;
-                    crate::dml::stor_direct::cseg_close(gs.useg)?;
+                    state = sift_tbl_ver_state(gs.rel, gs.snapshot, (&raw const gs.usum));
                 }
-                let idx = gs.ord[i] as usize;
-                rv.xmin = gs.xm[idx];
-                rv.cmin = gs.cm[idx];
+                gs.hidden = state == SIFT_TBL_VER_NONE;
+                let ncols: c_int = rd_at(gs.sources[gs.cur].schema, col_off::SCHEMA_NCOLS);
+                for c in 0..(ncols.max(0) as usize) {
+                    gs.vec[c].n = u32::MAX;
+                }
+                if gs.hidden {
+                    gs.tids.clear();
+                    gs.ord.clear();
+                    gs.plain = false;
+                    return Ok((0, false));
+                }
+                let old = MemoryContextSwitchTo(gs.unitcxt.cast());
+                let sel_res = (|| -> Result<u32, SiftError> {
+                    let mut sel = CSiftColSelRaw::default();
+                    crate::dml::stor_direct::col_sel_all(
+                        (&raw const gs.unit).cast_mut().cast(),
+                        (&raw mut sel).cast(),
+                    )?;
+                    let n = sel.count;
+                    gs.tids
+                        .resize(n.max(1) as usize, CItemPointerData::new(0, 0));
+                    gs.ord.resize(n as usize + SIFT_COL_IDXPAD, 0);
+                    crate::dml::stor_direct::col_tids(
+                        (&raw const gs.unit).cast_mut().cast(),
+                        (&raw const sel).cast_mut().cast(),
+                        gs.tids.as_mut_ptr().cast(),
+                    )?;
+                    sift_col_sel_idx((&raw const sel).cast(), gs.ord.as_mut_ptr());
+                    Ok(n)
+                })();
+                MemoryContextSwitchTo(old);
+                let n = sel_res?;
+                let tomb = ptr_at(gs.st.cast(), rel_off::TOMB);
+                gs.plain = !(sift_tomb_any(tomb.cast(), lo, lo + SB_KEYS - 1))
+                    && state == SIFT_TBL_VER_ALL;
+                Ok((n, false))
             }
-            Ok((0, false))
+            5 => {
+                let i = a as usize;
+                let rv = &mut *rv_out.cast::<CSiftTblRowVer>();
+                *rv = CSiftTblRowVer {
+                    key: sift_key_from_tid(&gs.tids[i]),
+                    wbuf: false,
+                    _pad0: [0; 3],
+                    xmin: 0,
+                    cmin: 0,
+                    flags: 0,
+                    _pad1: [0; 2],
+                    token: 0,
+                    _pad2: 0,
+                    tuple: ptr::null_mut(),
+                };
+                if gs.usum.any && !gs.plain {
+                    if gs.xm.is_empty() {
+                        let sbdir: *const u8 = rd_at(gs.useg, col_off::SEG_SBDIR);
+                        let nrows: u32 = rd_at(sbdir.add(gs.uu as usize * col_off::SBDIR_ELEM), 4);
+                        gs.xm.resize(nrows as usize, 0);
+                        gs.cm.resize(nrows as usize, 0);
+                        crate::dml::stor_direct::cseg_ver_unit(
+                            gs.useg,
+                            gs.xm.as_mut_ptr().cast(),
+                            gs.cm.as_mut_ptr().cast(),
+                            u64::from(gs.uu),
+                        )?;
+                        crate::dml::stor_direct::cseg_close(gs.useg)?;
+                    }
+                    let idx = gs.ord[i] as usize;
+                    rv.xmin = gs.xm[idx];
+                    rv.cmin = gs.cm[idx];
+                }
+                Ok((0, false))
+            }
+            _ => Ok((0, false)),
         }
-        _ => Ok((0, false)),
     }
 }
-
 /* ---- Fetch-scan cache (sift_tbl_fetch_trim, group_locate, group_fetch) ---- */
-
 use crate::abi::consts::{SIFT_BUDGET_WORK_MEM, SIFT_TBL_VER_ALL, SIFT_TBL_VER_NONE};
 pub(crate) use crate::dml::gscan_fetch::{
     fetch_trim_rs, group_fetch_rs, group_locate_rs, schema_of_rs,

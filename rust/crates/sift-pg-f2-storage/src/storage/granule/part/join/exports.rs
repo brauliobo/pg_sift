@@ -1,9 +1,4 @@
-//! Split submodule of `join`.
-
 use super::*;
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_part_write_joined(
     rel: *mut sift_abi::HostRel,
@@ -20,7 +15,6 @@ pub unsafe fn sift_r3_part_write_joined(
     writer_bytes_out: &mut u64,
     out: *mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut ng64 = 0u64;
@@ -63,7 +57,6 @@ pub unsafe fn sift_r3_part_write_joined(
         .cast::<CZone>();
         let tstride_off = alloc_huge_t(ng as usize + 1, false, 4)?.cast::<u32>();
         let first = scope_alloc((n as usize + 1) * 4, false)?.cast::<u32>();
-
         let mut excs = CPartBuf {
             data: ptr::null_mut(),
             len: 0,
@@ -92,7 +85,6 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut tstride_total = 0u32;
         let mut pmin = 0u64;
         let mut pmax = 0u64;
-
         for (i, &p) in sift_pg_base::guard::opt_slice(src, n as usize)
             .iter()
             .enumerate()
@@ -139,7 +131,6 @@ pub unsafe fn sift_r3_part_write_joined(
             for g in 0..pg {
                 let dst_g = (goff + g) as usize;
                 let (src_gd, dst_gd) = (pdir.add(g as usize), dir.add(dst_g));
-
                 *dst_gd = *src_gd;
                 (*dst_gd).data_off = gtotal;
                 (*dst_gd).row_base = nrows;
@@ -155,7 +146,6 @@ pub unsafe fn sift_r3_part_write_joined(
                 for c in 0..nc as usize {
                     *zones.add(c * (ng as usize) + dst_g) = *pz.add(c * (pg as usize) + g as usize);
                 }
-
                 gtotal += typealign8(gd_data_len(src_gd) as u64);
                 nrows += gd_nrows(src_gd) as u64;
             }
@@ -209,7 +199,6 @@ pub unsafe fn sift_r3_part_write_joined(
             if pmax == 0 || mx > pmax {
                 pmax = mx;
             }
-
             scope_free(ptix);
             scope_free(ptid_end);
             scope_free(pz);
@@ -220,16 +209,13 @@ pub unsafe fn sift_r3_part_write_joined(
                 scope_free(pts.cast_mut());
             }
             scope_free(pdir);
-
             goff += pg;
         }
         *first.add(n as usize) = ng;
-
         let mut secs = [CSecInput::default(); 26];
         let mut nsec: c_int = 0;
         let mut len = 0u64;
         let schema = read_sec(rel, s0, SEC_SCHEMA, &mut len)?;
-
         sift_part_add_section(
             secs.as_mut_ptr(),
             &mut nsec,
@@ -252,7 +238,6 @@ pub unsafe fn sift_r3_part_write_joined(
                 false,
             );
         }
-
         sift_part_add_section(
             secs.as_mut_ptr(),
             &mut nsec,
@@ -262,7 +247,6 @@ pub unsafe fn sift_r3_part_write_joined(
             (ng as u64) * core::mem::size_of::<CGranuleDesc>() as u64,
             false,
         );
-
         let mut fill = JoinFill {
             rel,
             src,
@@ -286,7 +270,6 @@ pub unsafe fn sift_r3_part_write_joined(
             fill_arg: (&raw mut fill).cast(),
         };
         nsec += 1;
-
         let mut dict_len = 0u64;
         let dicts = read_sec(rel, s0, SEC_DICTS, &mut dict_len)?;
         if !dicts.is_null() {
@@ -300,7 +283,6 @@ pub unsafe fn sift_r3_part_write_joined(
                 false,
             );
         }
-
         sift_part_add_section(
             secs.as_mut_ptr(),
             &mut nsec,
@@ -328,10 +310,8 @@ pub unsafe fn sift_r3_part_write_joined(
             (nc as u64) * (ng as u64) * core::mem::size_of::<CZone>() as u64,
             false,
         );
-
         let (mut alen, mut asec) = (0u64, ptr::null_mut());
         sift_r3_gpw_agg_totals_join_try(rel, src, n, ng, &mut alen, &mut asec)?;
-
         super::super::write_stream::add_nonnull_sec(
             secs.as_mut_ptr(),
             &mut nsec,
@@ -339,12 +319,9 @@ pub unsafe fn sift_r3_part_write_joined(
             asec,
             alen,
         );
-
         if has_preagg {
             let (mut palen, mut pasec) = (0u64, ptr::null_mut());
-
             sift_r3_gpw_preagg_join_try(rel, src, n, dir, preagg_decl, &mut palen, &mut pasec)?;
-
             super::super::write_stream::add_nonnull_sec(
                 secs.as_mut_ptr(),
                 &mut nsec,
@@ -352,7 +329,6 @@ pub unsafe fn sift_r3_part_write_joined(
                 pasec,
                 palen,
             );
-
             has_preagg = !pasec.is_null();
         }
         if has_tstride {
@@ -369,7 +345,6 @@ pub unsafe fn sift_r3_part_write_joined(
             let mut hlen = 0u64;
             let hash = join_tid_hash(rel, src, n, first, dir, ng, nrows, &mut hlen)?;
             ext_flags |= SIFT_PART_EXT_TID_HASH;
-
             sift_part_add_section(
                 secs.as_mut_ptr(),
                 &mut nsec,
@@ -409,7 +384,6 @@ pub unsafe fn sift_r3_part_write_joined(
             }
         }
         let mut aux = CAuxBudget::default();
-
         sift_aux_begin(
             (&raw mut aux).cast(),
             gtotal + dict_len,
@@ -419,7 +393,6 @@ pub unsafe fn sift_r3_part_write_joined(
             ng,
             level as u32,
         );
-
         let before = nsec;
         let rc = sift_r3_gpw_marks_join_try(
             rel,
@@ -463,7 +436,6 @@ pub unsafe fn sift_r3_part_write_joined(
         for i in 0..n as usize {
             *gens.add(i) = pdesc_part_gen(sdesc.add(i));
         }
-
         sift_part_add_section(
             secs.as_mut_ptr(),
             &mut nsec,
@@ -473,7 +445,6 @@ pub unsafe fn sift_r3_part_write_joined(
             (n as u64) * 8,
             false,
         );
-
         let mut tmin = [0i64; SIFT_MANIFEST_TIME_COLS];
         let mut tmax = [0i64; SIFT_MANIFEST_TIME_COLS];
         let mut gr = SIFT_GRANULE_ROWS as u32;
@@ -518,7 +489,6 @@ pub unsafe fn sift_r3_part_write_joined(
                 wb += sec.len;
             }
         }
-
         *pdesc_ext_flags_mut(&mut d) |=
             ext_flags | if has_preagg { SIFT_PART_EXT_PREAGG } else { 0 };
         ptr::copy_nonoverlapping(
@@ -544,7 +514,6 @@ pub unsafe fn sift_r3_part_write_joined(
         *writer_bytes_out = wb;
         *granules_out = ng as u64;
         *out = d;
-
         Ok(())
     }
 }

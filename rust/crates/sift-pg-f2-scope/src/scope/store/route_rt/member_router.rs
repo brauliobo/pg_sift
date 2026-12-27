@@ -1,28 +1,4 @@
-//! Pure-Rust scope granule router, member-mask router, and route meta pin cache
-//! (replaces 100% of `src/col/f2/scope/route.c`).
-
 #![allow(private_interfaces)]
-
-use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
-use crate::scope::store::pg::sift_pg_w5b_f2_rel_time_info;
-use crate::scope::store::pg::sift_pg_w5b_scope_ops_readable;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::c::sift_host_free;
-use crate::f2::cube::abi::{
-    SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopeReadMaskC,
-};
-use crate::f2::cube::mask::sift_rmask_want_span;
-use crate::f2::cube::pairmap::{
-    sift_rs_f2a_spm_free, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners,
-};
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
@@ -45,20 +21,32 @@ use super::super::scan_storage::CSiftScopeStorage;
 use super::super::scope_open_rt::sift_f2s_storage_cfg;
 use super::super::slot_abi::{CPlanSnapshot, CScopeGranSourceFull};
 use super::super::twohop_rt::sift_f2s_probe_edited;
-use crate::scope::store::cfg::api::sift_f2s_cfg;
-use crate::scope::store::cfg::maps::sift_f2s_nscopes;
-use crate::scope::store::cfg::maps::sift_f2s_supported;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::over::rowset::sift_rs_f2b_route_collect_members;
-use crate::scope::store::over::rowset::sift_rs_f2b_route_probe_members;
-use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
-
-use crate::host::sift_scope_router_wants_part;
-use sift_abi::col::SIFT_COL_CMP_IN;
-
 use super::*;
-
+use crate::c::sift_host_free;
+use crate::f2::cube::abi::{
+    SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopeReadMaskC,
+};
+use crate::f2::cube::mask::sift_rmask_want_span;
+use crate::f2::cube::pairmap::{
+    sift_rs_f2a_spm_free, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners,
+};
+use crate::host::sift_scope_router_wants_part;
+use crate::scope::store::cfg::api::sift_f2s_cfg;
+use crate::scope::store::cfg::maps::{sift_f2s_nscopes, sift_f2s_supported};
+use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
+use crate::scope::store::over::rowset::{
+    sift_rs_f2b_route_collect_members, sift_rs_f2b_route_probe_members,
+};
+use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
+use crate::scope::store::pg::{sift_pg_w5b_f2_rel_time_info, sift_pg_w5b_scope_ops_readable};
+use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::col::SIFT_COL_CMP_IN;
+use sift_abi::col::SIFT_COLS_INT;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) unsafe fn router_of(
     rel: *mut HostRel,
     m: &SiftScopeMetaC,
@@ -125,7 +113,6 @@ pub(super) unsafe fn router_of(
     }
     r_ptr
 }
-
 pub(super) unsafe fn build_router_with(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
@@ -172,8 +159,6 @@ pub(super) unsafe fn build_router_with(
     }
     out
 }
-
-/// Replaces `sift_f2_scope_build_router_storage` (`src/col/f2/scope/route.c`).
 pub unsafe fn sift_f2_scope_build_router_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
@@ -273,8 +258,6 @@ pub unsafe fn sift_f2_scope_build_router_storage(
         })
     }
 }
-
-/// Replaces `sift_f2_scope_build_router` (`src/col/f2/scope/route.c`).
 pub unsafe fn sift_f2_scope_build_router(
     rel: *mut HostRel,
     ord: i32,
@@ -294,12 +277,10 @@ pub unsafe fn sift_f2_scope_build_router(
     };
     unsafe { sift_f2_scope_build_router_storage(&st, ord, snap, keys, nkeys, km, span, mcxt) }
 }
-
 pub(super) struct RouteProbeCtx {
     edits: *mut SiftScopePairMapC,
     pcur: *mut CSiftScopePck2Cursor,
 }
-
 pub(super) unsafe extern "C" fn route_edited_owns_cb(
     ctx: *mut c_void,
     mem: i64,
@@ -308,26 +289,25 @@ pub(super) unsafe extern "C" fn route_edited_owns_cb(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rc = unsafe { &*ctx.cast::<RouteProbeCtx>() };
-    let mut it: SiftScopeOwnersC = unsafe { core::mem::zeroed() };
-    crate::try_status!(unsafe { sift_rs_f2a_spm_owners(rc.edits, mem, &mut it, err) });
-    unsafe { *hit_out = false };
-    loop {
-        let (mut kord, mut has) = (0u32, false);
-        crate::try_status!(unsafe { sift_rs_f2a_spm_next(&mut it, &mut kord, &mut has, err) });
-        if !has {
-            break;
+    unsafe {
+        let rc = &*ctx.cast::<RouteProbeCtx>();
+        let mut it: SiftScopeOwnersC = core::mem::zeroed();
+        crate::try_status!(sift_rs_f2a_spm_owners(rc.edits, mem, &mut it, err));
+        *hit_out = false;
+        loop {
+            let (mut kord, mut has) = (0u32, false);
+            crate::try_status!(sift_rs_f2a_spm_next(&mut it, &mut kord, &mut has, err));
+            if !has {
+                break;
+            }
+            if sift_rs_f2b_i64_in_sorted(skeys, nkeys, *(*rc.edits).scope_keys.add(kord as usize)) {
+                *hit_out = true;
+                break;
+            }
         }
-        if unsafe {
-            sift_rs_f2b_i64_in_sorted(skeys, nkeys, *(*rc.edits).scope_keys.add(kord as usize))
-        } {
-            unsafe { *hit_out = true };
-            break;
-        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(super) unsafe extern "C" fn route_ckpt_lookup_cb(
     ctx: *mut c_void,
     mem: i64,
@@ -336,12 +316,12 @@ pub(super) unsafe extern "C" fn route_ckpt_lookup_cb(
     got_out: *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rc = unsafe { &*ctx.cast::<RouteProbeCtx>() };
-    unsafe { *got_out = sift_scope_pck2_cursor_lookup(rc.pcur, mem, buf, cap) };
-    SiftStatus::Ok
+    unsafe {
+        let rc = &*ctx.cast::<RouteProbeCtx>();
+        *got_out = sift_scope_pck2_cursor_lookup(rc.pcur, mem, buf, cap);
+        SiftStatus::Ok
+    }
 }
-
-/// Replaces `sift_f2_scope_probe_members` (`src/col/f2/scope/route.c`).
 pub unsafe fn sift_f2_scope_probe_members(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
@@ -456,8 +436,6 @@ pub unsafe fn sift_f2_scope_probe_members(
     }
     ok
 }
-
-/// Replaces `sift_f2_scope_build_member_router_storage` (`src/col/f2/scope/route.c`).
 pub unsafe fn sift_f2_scope_build_member_router_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
@@ -537,8 +515,6 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
         })
     }
 }
-
-/// Replaces `sift_f2_scope_member_router` (`src/col/f2/scope/route.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_member_router(
     rel: *mut HostRel,

@@ -1,9 +1,4 @@
 use super::*;
-
-/// FFI entrypoint for `sift_mmap_write`.
-///
-/// # Safety
-/// `a` and `out` must be valid; `remap` may be null.
 pub unsafe fn sift_rs_f2a_mmap_write(
     a: *mut SiftMonthMapAccC,
     ngranules: u32,
@@ -11,7 +6,6 @@ pub unsafe fn sift_rs_f2a_mmap_write(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         if ar.n > u32::from(u16::MAX) {
@@ -101,7 +95,6 @@ pub unsafe fn sift_rs_f2a_mmap_write(
             put_pod(&mut full, b);
         }
         full.extend_from_slice(&payload);
-        // Align to 8 bytes matching `sift_sb_pad8(out)` (check existing `out->len` too!).
         crate::try_status!(si_append(out, &full, err));
         let cur_len = crate::c::sift_host_stringinfo_len(out) as usize;
         let pad = (8 - (cur_len & 7)) & 7;
@@ -112,7 +105,6 @@ pub unsafe fn sift_rs_f2a_mmap_write(
         SiftStatus::Ok
     }
 }
-
 unsafe fn monthmap_implicit(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -122,17 +114,14 @@ unsafe fn monthmap_implicit(
         return Ok(false);
     }
     let mut nd = SiftScopeL1NodeC::default();
-    // SAFETY: reads single L1 node.
     crate::check_status(unsafe { sift_f2a_scope_node_at(m, r.l1_first, &mut nd, err) })?;
     Ok(nd.nrefs == 1)
 }
-
 unsafe fn monthmap_header(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<(*const SiftScopeSectionC, u64, SiftScopeMonthMapHeaderC), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sec = meta_topk_info(m).monthmap_sec;
         let base = sift_f2a_monthmap_offset(m, r);
@@ -140,13 +129,11 @@ unsafe fn monthmap_header(
         Ok((sec, base, h))
     }
 }
-
 unsafe fn monthmap_implicit_months(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<i32>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l2_sec = meta_topk_info(m).l2_sec;
         let mdir_off = sift_f2a_l2_month_dir_off(r);
@@ -206,13 +193,11 @@ unsafe fn monthmap_implicit_months(
         Ok(mo)
     }
 }
-
 pub(super) unsafe fn monthmap_nmonths_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (r.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
             let (_, _, h) = monthmap_header(m, r, err)?;
@@ -224,64 +209,46 @@ pub(super) unsafe fn monthmap_nmonths_inner(
         Ok(monthmap_implicit_months(m, r, err)?.len() as u32)
     }
 }
-
-/// FFI entrypoint for `sift_scope_monthmap_nmonths`.
-///
-/// # Safety
-/// `m`, `r`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_monthmap_nmonths(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r` is valid.
     match unsafe { monthmap_nmonths_inner(m, &*r, err) } {
         Ok(v) => {
-            // SAFETY: `out` is valid.
             unsafe { *out = v };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
 pub(super) unsafe fn monthmap_ngranules_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     if (r.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
-        // SAFETY: reads monthmap header.
         let (_, _, h) = unsafe { monthmap_header(m, r, err)? };
         return Ok(h.ngranules);
     }
-    // SAFETY: checks implicit monthmap count.
     let cnt = unsafe { monthmap_nmonths_inner(m, r, err)? };
     Ok(u32::from(cnt > 0))
 }
-
-/// FFI entrypoint for `sift_scope_monthmap_ngranules`.
-///
-/// # Safety
-/// `m`, `r`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_monthmap_ngranules(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r` is valid.
     match unsafe { monthmap_ngranules_inner(m, &*r, err) } {
         Ok(v) => {
-            // SAFETY: `out` is valid.
             unsafe { *out = v };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
 pub(super) unsafe fn monthmap_buckets_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -289,7 +256,6 @@ pub(super) unsafe fn monthmap_buckets_inner(
     max: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !monthmap_implicit(m, r, err)? {
             let n = monthmap_nmonths_inner(m, r, err)?.min(max);
@@ -297,7 +263,6 @@ pub(super) unsafe fn monthmap_buckets_inner(
                 let monthmap_sec = meta_topk_info(m).monthmap_sec;
                 let off =
                     sift_f2a_monthmap_offset(m, r) + size_of::<SiftScopeMonthMapHeaderC>() as u64;
-
                 crate::f2::cube::read_bytes(
                     monthmap_sec,
                     off,
@@ -321,11 +286,6 @@ pub(super) unsafe fn monthmap_buckets_inner(
         Ok(n)
     }
 }
-
-/// FFI entrypoint for `sift_scope_monthmap_buckets`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_monthmap_buckets(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -334,17 +294,14 @@ pub unsafe fn sift_rs_f2a_scope_monthmap_buckets(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r` is valid.
     match unsafe { monthmap_buckets_inner(m, &*r, out, max, err) } {
         Ok(n) => {
-            // SAFETY: `n_out` is valid.
             unsafe { *n_out = n };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
 unsafe fn bucket_granules(
     s: *const SiftScopeSectionC,
     base: u64,
@@ -354,7 +311,6 @@ unsafe fn bucket_granules(
     max: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let off = base + u64::from(b.data_off);
         if (b.flags & SIFT_MMAP_BITSET) != 0 {
@@ -403,7 +359,6 @@ unsafe fn bucket_granules(
         Ok(n)
     }
 }
-
 pub(super) unsafe fn monthmap_bucket_granules_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -412,7 +367,6 @@ pub(super) unsafe fn monthmap_bucket_granules_inner(
     max: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if max == 0 {
             return Ok(0);
@@ -428,11 +382,6 @@ pub(super) unsafe fn monthmap_bucket_granules_inner(
         bucket_granules(monthmap_sec, base, &h, b, out, max, err)
     }
 }
-
-/// FFI entrypoint for `sift_scope_monthmap_bucket_granules`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_monthmap_bucket_granules(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -442,17 +391,14 @@ pub unsafe fn sift_rs_f2a_scope_monthmap_bucket_granules(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointers are valid.
     match unsafe { monthmap_bucket_granules_inner(m, &*r, &*b, out, max, err) } {
         Ok(n) => {
-            // SAFETY: `n_out` is valid.
             unsafe { *n_out = n };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
 pub(super) unsafe fn monthmap_granules_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -461,7 +407,6 @@ pub(super) unsafe fn monthmap_granules_inner(
     max: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if monthmap_implicit(m, r, err)? {
             let mo = monthmap_implicit_months(m, r, err)?;

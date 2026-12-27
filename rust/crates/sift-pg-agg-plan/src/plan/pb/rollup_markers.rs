@@ -1,25 +1,18 @@
-//! Replaces `scope_compile_member_rollup`, `scope_shape_why`, `scope_index_usable`,
-//! `scope_candidate`, and `sift_agg_marker_*` orchestration from `src/host_pg/plan_bridge_scope.c`.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
-use crate::plan::cte::decisions::sift_rs_f6_scope_shape_reason;
-
 use super::{bms_is_member, bms_next_member, list_len, list_nth, list_nth_int, pg_pstrdup};
-
-use crate::plan::consts::RELKIND_MATVIEW_WORD as RELKIND_MATVIEW;
-use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
 use crate::plan::consts::{
     JOIN_SEMI, RELKIND_FOREIGN_TABLE, RELKIND_VIEW, RTE_RELATION_WORD as RTE_RELATION,
     RTE_SUBQUERY_WORD as RTE_SUBQUERY,
 };
-
+use crate::plan::consts::{
+    RELKIND_MATVIEW_WORD as RELKIND_MATVIEW, RELKIND_RELATION_WORD as RELKIND_RELATION,
+};
+use crate::plan::cte::decisions::sift_rs_f6_scope_shape_reason;
+use crate::plan::host::pg;
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_host::SiftError;
 pub fn scope_compile_member_rollup_rs(
     p: *mut c_void,
     tlist: *mut sift_abi::PgList,
@@ -92,7 +85,6 @@ pub fn scope_compile_member_rollup_rs(
     backend::win_scope::scope_summary::MemberRollup { plan: p }.execute()?;
     Ok(true)
 }
-
 fn read_through_view(root: *mut sift_abi::HostPlannerInfo, relid: u32) -> bool {
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
@@ -110,17 +102,13 @@ fn read_through_view(root: *mut sift_abi::HostPlannerInfo, relid: u32) -> bool {
     }
     false
 }
-
 pub fn scope_shape_why_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut sift_abi::PgBitmapset,
 ) -> Result<*const c_char, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cat = query::catalog_oids();
         let (col_am, scope_am) = (cat.col_am as u32, cat.scope_am as u32);
-
-        // Collect (rel_oid, via_rel_oid, key_att) for all scope legs across rels
         let mut legs: Vec<(u32, u32, i16)> = Vec::new();
         let mut facts: Vec<i32> = Vec::new();
         let mut r = -1;
@@ -143,7 +131,6 @@ pub fn scope_shape_why_rs(
                     continue;
                 }
                 let mut io = backend::win_scope::scope_summary::IndexLegs::default();
-
                 io.oid = ii.oid;
                 io.execute()?;
                 if io.valid != 0 && !facts.contains(&r) {
@@ -160,7 +147,6 @@ pub fn scope_shape_why_rs(
                 }
             }
         }
-
         let leg_of = |rt_idx: i32| -> Option<(u32, u32, i16)> {
             let rta = query::planner_rt(root, rt_idx as u64);
             let rti = query::rte_info(rta);
@@ -172,7 +158,6 @@ pub fn scope_shape_why_rs(
                 .copied()
                 .find(|&(lr, vr, _)| oid == lr || oid == vr)
         };
-
         let mut scoped: Vec<i32> = Vec::new();
         let mut all_rels: Vec<i32> = Vec::new();
         r = -1;
@@ -199,7 +184,6 @@ pub fn scope_shape_why_rs(
         if scoped.is_empty() {
             return Ok(ptr::null());
         }
-
         let key_table_why = |leg: (u32, u32, i16),
                              s: i32,
                              k: i32|
@@ -216,7 +200,6 @@ pub fn scope_shape_why_rs(
             if !rti.sample.is_null()
                 || (inh && rti.relkind == RELKIND_RELATION && {
                     let mut hs = backend::win_scope::scope_summary::HasSubclass::default();
-
                     hs.oid = rti.relid;
                     hs.execute()?;
                     hs.found != 0
@@ -239,7 +222,6 @@ pub fn scope_shape_why_rs(
                 }
             }
             let mut ke = backend::win_scope::scope_summary::JoinEquivalence::default();
-
             ke.root = root.cast();
             ke.first = leg.2 as i64;
             ke.second = s as i64;
@@ -253,7 +235,6 @@ pub fn scope_shape_why_rs(
             }
             Ok(ptr::null())
         };
-
         let keys_why = |leg: (u32, u32, i16),
                         s: i32,
                         others: &[i32],
@@ -267,7 +248,6 @@ pub fn scope_shape_why_rs(
             }
             Ok(ptr::null())
         };
-
         let mut sj_a = backend::win_scope::scope_summary::JoinList {
             root: root.cast(),
             ..Default::default()
@@ -317,7 +297,6 @@ pub fn scope_shape_why_rs(
             }
             return Ok(sift_rs_f6_scope_shape_reason(7));
         }
-
         if scoped.len() > 1 {
             return Ok(sift_rs_f6_scope_shape_reason(8));
         }
@@ -337,7 +316,6 @@ pub fn scope_shape_why_rs(
         let rti = query::rte_info(rta);
         if rti.relid as u32 == leg.0 {
             let mut kj = backend::win_scope::scope_summary::JoinKeys::default();
-
             kj.root = root.cast();
             kj.count = leg.2 as i64;
             kj.index = s as i64;
@@ -349,7 +327,6 @@ pub fn scope_shape_why_rs(
         Ok(ptr::null())
     }
 }
-
 pub fn marker_take_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast_mut());
     let cl = rii.clause;
@@ -367,7 +344,6 @@ pub fn marker_take_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftErr
         c"disabled".as_ptr()
     } else {
         let mut tc = backend::win_scope::scope_summary::MarkerKeys::default();
-
         tc.plan = p;
         tc.filter = cl;
         tc.count = hm.inside;
@@ -388,7 +364,6 @@ pub fn marker_take_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftErr
     .execute()?;
     Ok(false)
 }
-
 pub fn marker_pack_rs(m: *const c_void) -> Result<*mut c_void, SiftError> {
     if m.is_null() {
         return Ok(ptr::null_mut());
@@ -399,7 +374,6 @@ pub fn marker_pack_rs(m: *const c_void) -> Result<*mut c_void, SiftError> {
     pa.execute()?;
     Ok(pa.marker)
 }
-
 pub fn marker_unpack_rs(l: *const sift_abi::PgList) -> Result<*mut c_void, SiftError> {
     if l.is_null() {
         return Ok(ptr::null_mut());

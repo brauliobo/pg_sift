@@ -1,79 +1,58 @@
-//! Rust-owned `unnest/where` (`in_dim_keys`, `nn_elem`, `or_zone_test`, `parse_quals`,
-//! `where_preds`, `elem_preds`), eliminating `pg_where.c` completely.
-
+use crate::abi::consts::SSP_EXACT;
+use crate::f2::scope::unnest::run::abi::*;
+use crate::f2::scope::unnest::run::rows::pre_vet_add;
+use crate::host::{
+    sift_col_preds_keep, sift_r3_rs_f2_store_bind_quals, sift_r3_rs_f2_store_compile_quals,
+    sift_rs_col_key_preds, sift_star_push,
+};
+use crate::shared::{
+    CSiftColSchema, CSiftF2PullSpec, CSiftStarDim, CSiftStoreQuals, SSC_INT, SiftColPred,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-
+use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::sorted_has_i64;
-
-use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::run::rows::pre_vet_add;
-use crate::host::sift_col_preds_keep;
-use crate::host::sift_r3_rs_f2_store_bind_quals;
-use crate::host::sift_r3_rs_f2_store_compile_quals;
-use crate::host::sift_rs_col_key_preds;
-use crate::host::sift_star_push;
-use crate::shared::CSiftColSchema;
-use crate::shared::CSiftF2PullSpec;
-use crate::shared::CSiftStarDim;
-use crate::shared::CSiftStoreQuals;
-use crate::shared::SSC_INT;
-use crate::shared::SiftColPred;
 use sift_pg_base::abi::consts_shared::SSC_STR;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
-
-use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE};
-
-use crate::abi::consts::SSP_EXACT;
-
-/// Rust-internal `sift_f2_unnest_in_dim_keys` (called directly by `preagg_dist::verify`).
-///
-/// # Safety
-/// `in_pred` and `dim` must be valid pointers.
 pub unsafe fn sift_f2_unnest_in_dim_keys(in_pred: *const c_void, dim: *const c_void) -> bool {
-    if in_pred.is_null() || dim.is_null() {
-        return false;
-    }
-    let ip = unsafe { &*in_pred.cast::<SiftColPred>() };
-    if ip.nvals <= 0 || ip.vals.is_null() {
-        return false;
-    }
-    // SAFETY: direct Rust `sift_star_push`.
-    let push = unsafe { sift_star_push(dim.cast(), 0) };
-    if push.kind != SSP_EXACT || push.nkeys == 0 || push.keys.is_null() {
-        return false;
-    }
-    let psl = unsafe { slice::from_raw_parts(push.keys, push.nkeys as usize) };
-    for i in 0..(ip.nvals as usize) {
-        let v = unsafe { (*ip.vals.add(i)).v.i };
-        if !sorted_has_i64(psl, v) {
+    unsafe {
+        if in_pred.is_null() || dim.is_null() {
             return false;
         }
+        let ip = &*in_pred.cast::<SiftColPred>();
+        if ip.nvals <= 0 || ip.vals.is_null() {
+            return false;
+        }
+        let push = sift_star_push(dim.cast(), 0);
+        if push.kind != SSP_EXACT || push.nkeys == 0 || push.keys.is_null() {
+            return false;
+        }
+        let psl = slice::from_raw_parts(push.keys, push.nkeys as usize);
+        for i in 0..(ip.nvals as usize) {
+            let v = (*ip.vals.add(i)).v.i;
+            if !sorted_has_i64(psl, v) {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
-
-/// Direct live export of `sift_f2_unnest_nn_elem` (called by `two_preagg_spine.c`, `two_scope/pg_bridge.c`).
-///
-/// # Safety
-/// `q` may be null or a valid PG `Node *`.
 pub unsafe fn sift_f2_unnest_nn_elem(q: *const c_void, ecol: i32) -> bool {
-    let mut nt = CUNodeInfo::default();
-    // SAFETY: strips `RelabelType` and unpacks `NullTest`.
-    unsafe { u_pg_node_unpack(q, true, &mut nt) };
-    if nt.kind != UN_NODE_NULLTEST || nt.b1 || nt.i1 != UN_NT_IS_NOT_NULL {
-        return false;
+    unsafe {
+        let mut nt = CUNodeInfo::default();
+        u_pg_node_unpack(q, true, &mut nt);
+        if nt.kind != UN_NODE_NULLTEST || nt.b1 || nt.i1 != UN_NT_IS_NOT_NULL {
+            return false;
+        }
+        let mut vi = CUNodeInfo::default();
+        u_pg_node_unpack(nt.p1, true, &mut vi);
+        vi.kind == UN_NODE_VAR && vi.i1 == UN_INDEX_VAR && vi.i2 == UN_VATT_ELEM + ecol
     }
-    let mut vi = CUNodeInfo::default();
-    unsafe { u_pg_node_unpack(nt.p1, true, &mut vi) };
-    vi.kind == UN_NODE_VAR && vi.i1 == UN_INDEX_VAR && vi.i2 == UN_VATT_ELEM + ecol
 }
-
 mod or_keys;
 use or_keys::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn parse_quals_ctx(
     host: *mut c_void,
@@ -91,7 +70,6 @@ unsafe fn parse_quals_ctx(
     state_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (_store_io, td, _hdrless, natts_raw) =
             match pg_rel_meta_query(host, ptr::null(), false, err) {
@@ -358,10 +336,8 @@ unsafe fn parse_quals_ctx(
         for (i, jp) in jpreds.iter().enumerate() {
             *preds.add(kept + i) = *jp;
         }
-
         *npo = (kept + nj) as c_int;
         *po = preds;
-
         if !ck.recheck && kept == n {
             if let Some(vp) = vqe {
                 *vp = vqc;
@@ -375,9 +351,6 @@ unsafe fn parse_quals_ctx(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn where_preds_inner(
     u: &mut CUnRun,
     r: &CUnLeaves,
@@ -387,7 +360,6 @@ pub(crate) unsafe fn where_preds_inner(
     state_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if u.table {
             let mut store = ptr::null();
@@ -435,9 +407,7 @@ pub(crate) unsafe fn where_preds_inner(
         let es = u_pg_where_estate(u);
         let host = u.host;
         let (x_where, vqual, vqp) = ((*u.x).r#where, (*u.spec).vqual, (*u.spec).vqual_prune_n);
-        let mut pred_p = ptr::null();
-        let mut npred = 0i32;
-        let mut vqe = ptr::null_mut();
+        let (mut pred_p, mut npred, mut vqe) = (ptr::null(), 0i32, ptr::null_mut());
         crate::try_status!(parse_quals_ctx(
             host,
             Some(u),
@@ -460,9 +430,6 @@ pub(crate) unsafe fn where_preds_inner(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// All pointers must be valid (`star` may be null).
 pub(crate) unsafe fn elem_preds_inner(
     u: &mut CUnRun,
     r: &CUnLeaves,
@@ -470,7 +437,6 @@ pub(crate) unsafe fn elem_preds_inner(
     ps: &mut CSiftF2PullSpec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         const MAX_P: usize = UN_STAR_MAX_DIMS * UN_STAR_MAX_KEYS;
         let mut elem = [0i32; MAX_P];
@@ -615,7 +581,6 @@ pub(crate) unsafe fn elem_preds_inner(
                 p2.vals = vals.add(1);
                 *preds.add(m) = p1;
                 *preds.add(m + 1) = p2;
-
                 m += 2;
             }
             if !leaves.contains(&lf) {
@@ -630,11 +595,7 @@ pub(crate) unsafe fn elem_preds_inner(
         SiftStatus::Ok
     }
 }
-
 /* ---- Only the 2 external C entrypoints used by `zones.c` and `two_scope/pg_bridge.c` ---- */
-
-/// # Safety
-/// All pointers must be valid (`store` and `estate` may be null).
 pub unsafe fn sift_rs_agg_or_zone_test(
     host: *mut c_void,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -646,13 +607,11 @@ pub unsafe fn sift_rs_agg_or_zone_test(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sch = &*schema.cast::<CSiftColSchema>();
         let out_p = out.cast::<CSiftColPrune>();
         let mut keys: [CScanKeyData; INDEX_MAX_KEYS] = core::mem::zeroed();
-        let mut oe = false;
-        let mut n = 0usize;
+        let (mut oe, mut n) = (false, 0usize);
         crate::try_status!(where_or_keys(
             host,
             store,
@@ -720,18 +679,13 @@ pub unsafe fn sift_rs_agg_or_zone_test(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-
         *out_p = core::mem::zeroed();
         (*out_p).preds = preds.cast();
         (*out_p).npreds = kept;
         *ok_out = true;
-
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_unnest_parse_quals(
     host: *mut c_void,
     r: *const CUnLeaves,

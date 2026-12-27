@@ -1,42 +1,30 @@
-//! Custom scan rechecks, fallback plans and EXPLAIN output.
-
-use crate::index_access::guarded_call;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-use sift_pg_base::sys::pg_layout;
-
-use sift_abi::{HostSlot, PgList, SiftErrBuf, SiftStatus};
-
 use crate::SiftAnalyzerConfig;
 use crate::analyze::sift_analyzer_config_default;
 use crate::analyze_api::sift_analyzer_create;
-use crate::bm25::sift_analyzer_config_lookup_index;
-use crate::bm25::sift_explain_begin;
-use crate::bm25::sift_explain_end;
-use crate::bm25::sift_explain_index;
-use crate::bm25::sift_explain_int;
 #[cfg(feature = "testing")]
 use crate::bm25::sift_mem_budget_bytes;
 #[cfg(feature = "testing")]
 use crate::bm25::sift_mem_init_sub;
 use crate::bm25::sift_vis_fetch;
+use crate::bm25::{
+    sift_analyzer_config_lookup_index, sift_explain_begin, sift_explain_end, sift_explain_index,
+    sift_explain_int,
+};
+use crate::consts::{SIFT_MODE_COUNT, SIFT_SEMI_MAX_SET, SIFT_SEMI_OVER};
 use crate::dispatch::eval::eval_vis_sb_mask;
 use crate::dispatch::pos_text_slice;
-use crate::entry::cache_api::sift_semi_cache_get;
-use crate::entry::cache_api::sift_semi_cache_put;
+use crate::entry::cache_api::{sift_semi_cache_get, sift_semi_cache_put};
 use crate::eval::sift_plan_stats;
 use crate::eval_abi::CSiftPlanStats;
 use crate::host::{pg_mcxt_reset, pg_mcxt_switch};
 use crate::index_access::doc::sift_attr_array_set;
 use crate::index_access::fallback::sift_rs_bm25a_fb_select_key_index;
+use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
-use crate::index_access::host::scan::bm25a_leaf_cscan;
-use crate::index_access::host::scan::bm25a_leaf_fb;
-use crate::index_access::host::system::Bm25aCall;
-use crate::index_access::host::system::bm25a_check_interrupts_try;
-use crate::index_access::host::system::bm25a_limit;
-use crate::index_access::host::system::bm25a_rel_name;
+use crate::index_access::host::scan::{bm25a_leaf_cscan, bm25a_leaf_fb};
+use crate::index_access::host::system::{
+    Bm25aCall, bm25a_check_interrupts_try, bm25a_limit, bm25a_rel_name,
+};
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED};
 use crate::index_access::scan_init::bm25a_csc_ranked_vis;
@@ -50,21 +38,21 @@ use crate::planner_maintenance::pg_syms::{
     pull_var_clause, sift_rel_must_exist, table_close, table_open, table_slot_create,
     tuplestore_end, tuplestore_rescan,
 };
-use crate::planner_maintenance::plan::ast::list_len;
-use crate::planner_maintenance::plan::ast::list_nth;
-use crate::planner_maintenance::plan::ast::node_inspect;
+use crate::planner_maintenance::plan::ast::{list_len, list_nth, node_inspect};
 use crate::query_api::{sift_doc_open, sift_query_analyze, sift_query_parse, sift_query_parse_any};
 use crate::rank_api::sift_rank_tied;
 use crate::seg_abi::{
     CItemPointerData, CSiftAttrTest, SIFT_AT_IN, SIFT_AT_NOT_IN, SIFT_SB_PAGES, SIFT_SB_SHIFT,
 };
-use sift_pg_base::abi::engine::CSiftVis;
-
-use crate::consts::{SIFT_MODE_COUNT, SIFT_SEMI_MAX_SET, SIFT_SEMI_OVER};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostSlot, PgList, SiftErrBuf, SiftStatus};
 use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
+use sift_pg_base::abi::engine::CSiftVis;
+use sift_pg_base::sys::pg_layout;
 const SIFT_XI_SUB: c_int = 2;
-
 #[inline]
 fn attr_datum_rs(typid: u32, d: u64) -> i64 {
     match typid {
@@ -74,7 +62,6 @@ fn attr_datum_rs(typid: u32, d: u64) -> i64 {
         _ => d as i64,
     }
 }
-
 pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut c_void, node: *mut c_void) {
     let _ = unsafe {
         guarded_call(|| {
@@ -110,7 +97,6 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut c_void, node: *mut c_void) {
         })
     };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_explain_rs(
     node: *mut c_void,
@@ -306,7 +292,6 @@ pub(crate) unsafe fn cscan_explain_rs(
         })
     }
 }
-
 pub(crate) unsafe fn cscan_semi_scan_rs(
     pg_handles: *mut c_void,
     semi_idx: c_int,
@@ -403,7 +388,6 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
         })
     }
 }
-
 pub(crate) unsafe fn fb_bind_clause_rs(
     pg_handles: *mut c_void,
     idx: c_int,
@@ -498,7 +482,6 @@ pub(crate) unsafe fn fb_bind_clause_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fb_scan_op_rs(
     op: c_int,
@@ -511,18 +494,18 @@ pub(crate) unsafe fn fb_scan_op_rs(
     ptr_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if matches!(op, 0 | 1 | 2 | 4 | 6 | 9) {
-        let mut a = Bm25aCall::new((pg_handles,));
-        a.i = [i64::from(op), i64::from(idx), 0, 0, 0, 0];
-        a.f = [f64::from(score), f64::from(max_score), 0.0, 0.0];
-        a.b[0] = keep;
-        let st = unsafe { bm25a_leaf_fb(26, &mut a, err) };
-        if st == SiftStatus::Ok {
-            (*ok_out, *ptr_out) = (a.b[1], a.p[1]);
-        }
-        return st;
-    }
     unsafe {
+        if matches!(op, 0 | 1 | 2 | 4 | 6 | 9) {
+            let mut a = Bm25aCall::new((pg_handles,));
+            a.i = [i64::from(op), i64::from(idx), 0, 0, 0, 0];
+            a.f = [f64::from(score), f64::from(max_score), 0.0, 0.0];
+            a.b[0] = keep;
+            let st = bm25a_leaf_fb(26, &mut a, err);
+            if st == SiftStatus::Ok {
+                (*ok_out, *ptr_out) = (a.b[1], a.p[1]);
+            }
+            return st;
+        }
         guarded_status(err, || {
             *ok_out = false;
             *ptr_out = ptr::null_mut();
@@ -562,7 +545,6 @@ pub(crate) unsafe fn fb_scan_op_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fb_plan_build_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -668,7 +650,6 @@ pub(crate) unsafe fn fb_plan_build_rs(
         })
     }
 }
-
 pub(crate) unsafe fn cscan_unordered_fetch_rs(
     pg_handles: *mut c_void,
     blk: u32,
@@ -704,7 +685,6 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_rank_check_hit_rs(
     pg_handles: *mut c_void,
@@ -733,7 +713,6 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_verify_leaf_rs(
     pg_handles: *mut c_void,
@@ -799,7 +778,6 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
         })
     }
 }
-
 pub(crate) unsafe fn cscan_epq_finish_rs(
     pg_handles: *mut c_void,
     score: f32,
@@ -817,7 +795,6 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
         st
     }
 }
-
 pub(crate) unsafe fn cscan_eval_param_attrs_inner(
     pg_handles: *mut c_void,
 ) -> (bool, *mut CSiftAttrTest, c_int) {
@@ -839,8 +816,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
                     let d = ev.u[0];
                     let pt = ev.u[1] as u32;
                     if t.op == SIFT_AT_IN || t.op == SIFT_AT_NOT_IN {
-                        let mut set = ptr::null_mut();
-                        let mut an = false;
+                        let (mut set, mut an) = (ptr::null_mut(), false);
                         let lim = bm25a_limit(7, SIFT_SEMI_MAX_SET) as c_int;
                         let kk = if isn {
                             0

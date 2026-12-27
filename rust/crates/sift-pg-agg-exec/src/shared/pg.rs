@@ -1,5 +1,4 @@
 use core::ffi::c_void;
-
 #[derive(Default, Copy, Clone, Debug)]
 pub struct CTgvIo {
     pub p: [*mut c_void; 6],
@@ -8,7 +7,6 @@ pub struct CTgvIo {
     pub f: [f64; 2],
     pub b: [bool; 6],
 }
-
 #[cfg(feature = "host-pg")]
 impl CTgvIo {
     sift_pg_base::frame_pointers!();
@@ -25,7 +23,6 @@ impl CTgvIo {
         self
     }
 }
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum VexprHostOp {
@@ -60,7 +57,6 @@ pub enum VexprHostOp {
     ExplainMeta = 29,
     InSetNumCopy = 30,
 }
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum TwoHostOp {

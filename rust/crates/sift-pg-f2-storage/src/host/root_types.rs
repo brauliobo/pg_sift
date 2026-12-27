@@ -1,22 +1,17 @@
 use super::*;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::{LeafKind, ShredAttr, ShredLeaf, SiftColShredAdapter};
-
-/// Intrusive doubly-linked list head matching PostgreSQL `dlist_head`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct DListHead {
     pub head: DListNode,
 }
-
-/// Intrusive doubly-linked list node matching PostgreSQL `dlist_node`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct DListNode {
     pub prev: *mut DListNode,
     pub next: *mut DListNode,
 }
-
 /// Keyed LRU backend cache (`src/core/runtime.h` `SiftCacheLru`).
 #[repr(C)]
 #[derive(Debug)]
@@ -33,8 +28,6 @@ pub struct SiftCacheLru {
     pub htab: *mut c_void,
     pub lru: DListHead,
 }
-
-/// Intrusive LRU node embedded inside cached entries (`SiftCacheLruNode`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftCacheLruNode {

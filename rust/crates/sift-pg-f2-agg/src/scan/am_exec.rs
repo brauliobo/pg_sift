@@ -1,58 +1,4 @@
-//! Rust-migrated `scan/am.c`, `scan/fetch.c`, and `scan/part_answer.c` orchestration,
-//! eliminating `f2as_cursor_hooks.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostF2Scan, HostMemCtx, HostPendingIndex, HostRel, HostSnap, SiftErrBuf};
-
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
-use crate::leaf::pg::CSiftLazyGranule;
-use crate::leaf::pg::rd_off;
-use crate::leaf::pg::sift_f2as_pg_am_beginscan;
-use crate::leaf::pg::sift_f2as_pg_am_endscan_free;
-use crate::leaf::pg::sift_f2as_pg_am_replay_check;
-use crate::leaf::pg::sift_f2as_pg_call_gran_sink;
-use crate::leaf::pg::sift_f2as_pg_cdi_map_granule;
-use crate::leaf::pg::sift_f2as_pg_cdi_map_patch;
-use crate::leaf::pg::sift_f2as_pg_err_raise;
-use crate::leaf::pg::sift_f2as_pg_lazy_gran_load;
-use crate::leaf::pg::sift_f2as_pg_part_dict_load;
-use crate::leaf::pg::sift_f2as_pg_pin_aux;
-use crate::leaf::pg::sift_f2as_pg_pin_exc;
-use crate::leaf::pg::sift_f2as_pg_prefetch_cols;
-use crate::leaf::pg::sift_f2as_pg_row_mask_empty;
-use crate::leaf::pg::sift_f2as_pg_scan_collect;
-use crate::leaf::pg::sift_f2as_pg_scan_count;
-use crate::leaf::pg::sift_f2as_pg_scan_emit_tid;
-use crate::leaf::pg::sift_f2as_pg_scan_errctx;
-use crate::leaf::pg::sift_f2as_pg_scan_prepare_run;
-use crate::leaf::pg::sift_f2as_pg_stat_add;
-use crate::leaf::pg::sift_f2as_pg_tuplesort_get_tid;
-use crate::leaf::pg::sift_f2as_pg_zone_bound_excludes;
-use crate::leaf::pg::sift_f2e_pg_part_read_sec;
-use crate::leaf::pg::sift_r3_pg_mcxt_switch;
-use crate::leaf::pg::wr_off;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
-use crate::scan::bridge::CSiftTidIndexEntry;
-use crate::scan::fetch_part::{sift_f2_pending_granule, sift_f2_scan_used_cols};
-use crate::scan::ord_exec::scan_sort_end_impl;
-use crate::scan::rescan::rescan_end_impl;
-use crate::source::pred::CColView;
-use sift_pg_agg_exec::CSiftGranuleDict;
-use sift_pg_agg_exec::f2_bridge_stream::{sift_f2_stream_next, sift_f2_stream_rewind};
-use sift_pg_agg_exec::f2_prefetch::{sift_pf_survivor_spans, sift_pf_window_wanted};
-use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
-use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
-use sift_pg_f2_storage::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
-use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
-use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
-use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_elem_view, sift_f2_decode_view};
-use sift_pg_table::col::api::SiftColSchema;
-
 use crate::consts::{
     OFF_GRANS_AIO_BATCHES, OFF_GRANS_AIO_BLOCKS, OFF_GRANS_PRUNED_ZONE, OFF_PP_CD_MAP, OFF_PP_EXC,
     OFF_PP_NEXC, OFF_PP_NPATCH, OFF_PP_PATCH, OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_BRIDGE,
@@ -64,17 +10,47 @@ use crate::consts::{
     OFF_S_SINK_LEAVES, OFF_S_SINK_MAYBE, OFF_S_SORT, OFF_S_SURVEY, OFF_S_TID_RANGE,
     OFF_S_ZONE_SINK, OFF_SCAN_OPAQUE, OFF_SCAN_SNAP, SCANKEY_SIZE, SIFT_GVIS_HEAP,
 };
+use crate::leaf::pg::{
+    CSiftLazyGranule, rd_off, sift_f2as_pg_am_beginscan, sift_f2as_pg_am_endscan_free,
+    sift_f2as_pg_am_replay_check, sift_f2as_pg_call_gran_sink, sift_f2as_pg_cdi_map_granule,
+    sift_f2as_pg_cdi_map_patch, sift_f2as_pg_err_raise, sift_f2as_pg_lazy_gran_load,
+    sift_f2as_pg_part_dict_load, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc,
+    sift_f2as_pg_prefetch_cols, sift_f2as_pg_row_mask_empty, sift_f2as_pg_scan_collect,
+    sift_f2as_pg_scan_count, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_errctx,
+    sift_f2as_pg_scan_prepare_run, sift_f2as_pg_stat_add, sift_f2as_pg_tuplesort_get_tid,
+    sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec, sift_r3_pg_mcxt_switch, wr_off,
+};
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
+use crate::scan::bridge::CSiftTidIndexEntry;
+use crate::scan::fetch_part::{sift_f2_pending_granule, sift_f2_scan_used_cols};
+use crate::scan::ord_exec::scan_sort_end_impl;
+use crate::scan::rescan::rescan_end_impl;
+use crate::source::pred::CColView;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostF2Scan, HostMemCtx, HostPendingIndex, HostRel, HostSnap, SiftErrBuf};
+use sift_pg_agg_exec::CSiftGranuleDict;
+use sift_pg_agg_exec::f2_bridge_stream::{sift_f2_stream_next, sift_f2_stream_rewind};
+use sift_pg_agg_exec::f2_prefetch::{sift_pf_survivor_spans, sift_pf_window_wanted};
+use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
+use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
 use sift_pg_f2_storage::consts::SEC_ZONES;
+use sift_pg_f2_storage::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
+use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
+use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
+use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
+use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_elem_view, sift_f2_decode_view};
+use sift_pg_table::col::api::SiftColSchema;
 const SIFT_PF_WINDOW_SPANS: usize = 5;
 const F2_SCAN_SIZE: usize = 5544;
 const F2_TBM_SINK_SIZE: usize = 49168;
-
 const OFF_SCAN_REL: usize = 8;
 const OFF_SCAN_NKEYS: usize = 24;
 const OFF_SCAN_NORDERBYS: usize = 28;
 const OFF_SCAN_KEYDATA: usize = 32;
 const OFF_SCAN_WANT_ITUP: usize = 48;
-
 const OFF_S_HDR: usize = 0;
 const OFF_S_TIDS_UNNEEDED: usize = 96;
 const OFF_S_CALLER_CX: usize = 144;
@@ -96,14 +72,11 @@ const OFF_S_LAST_CMDID: usize = 5468;
 const OFF_S_LAST_MVER: usize = 5472;
 const OFF_S_NZONES: usize = 5488;
 const OFF_S_DIRTY_ROWS: usize = 5520;
-
 const OFF_GRANS_PRUNED_TID: usize = 48;
-
 const OFF_W_SKIPPED: usize = 0;
 const OFF_W_DECIDED: usize = 8;
 const OFF_W_BASE: usize = 24;
 const OFF_W_END: usize = 28;
-
 const OFF_DEF_REL: usize = 0;
 const OFF_DEF_PART: usize = 16;
 const OFF_DEF_PP: usize = 24;
@@ -115,7 +88,6 @@ const OFF_DEF_VIEWS: usize = 64;
 const OFF_DEF_N: usize = 88;
 const OFF_DEF_HAS_CDI: usize = 92;
 const OFF_DEF_GCX: usize = 96;
-
 #[inline]
 unsafe fn scan_whole_parts(s: *const HostF2Scan) -> bool {
     unsafe {
@@ -128,7 +100,6 @@ unsafe fn scan_whole_parts(s: *const HostF2Scan) -> bool {
             && rd_off::<*const c_void>(s, OFF_S_BOUND).is_null()
     }
 }
-
 unsafe fn rescan_replay_impl(
     scan: *mut c_void,
     s: *mut c_void,
@@ -137,74 +108,72 @@ unsafe fn rescan_replay_impl(
     norderbys: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let basic = unsafe {
-        rd_off::<bool>(s, OFF_S_HAS_RESCAN_SNAP)
-            && rd_off::<bool>(s, OFF_S_RESCAN_KEYS_BYVAL)
-            && rd_off::<bool>(s, OFF_S_COLLECTED)
-            && rd_off::<bool>(s, OFF_S_PREPARED)
-            && rd_off::<*const c_void>(s, OFF_S_SINK).is_null()
-            && rd_off::<*const c_void>(s, OFF_S_TBM).is_null()
-            && rd_off::<*const c_void>(s, OFF_S_SORT).is_null()
-            && rd_off::<*const c_void>(s, OFF_S_ORD).is_null()
-            && rd_off::<c_int>(s, OFF_S_NRET) == 0
-            && !rd_off::<bool>(scan, OFF_SCAN_WANT_ITUP)
-            && rd_off::<*const c_void>(s, OFF_S_PINNED_PLAN).is_null()
-            && rd_off::<*const c_void>(s, OFF_S_BRIDGE).is_null()
-            && rd_off::<*const c_void>(s, OFF_S_ROUTER).is_null()
-            && rd_off::<*const c_void>(s, OFF_S_ROW_MASK).is_null()
-            && !rd_off::<bool>(s, OFF_S_SURVEY)
-            && !rd_off::<bool>(s, OFF_S_TID_RANGE)
-            && rd_off::<c_int>(s, OFF_S_N_EXT_PREDS) == 0
-            && rd_off::<c_int>(s, OFF_S_NSKIP_GENS) == 0
-            && rd_off::<c_int>(s, OFF_S_NZONES) == 0
-            && rd_off::<*const c_void>(s, OFF_S_UNION_KEYS).is_null()
-            && rd_off::<c_int>(s, OFF_S_NROWCMP) == 0
-            && norderbys == 0
-            && rd_off::<c_int>(scan, OFF_SCAN_NORDERBYS) == 0
-            && nscankeys == rd_off::<c_int>(scan, OFF_SCAN_NKEYS)
-    };
-    if !basic {
-        return false;
-    }
-    if nscankeys > 0 {
-        if scankey.is_null() {
+    unsafe {
+        let basic = {
+            rd_off::<bool>(s, OFF_S_HAS_RESCAN_SNAP)
+                && rd_off::<bool>(s, OFF_S_RESCAN_KEYS_BYVAL)
+                && rd_off::<bool>(s, OFF_S_COLLECTED)
+                && rd_off::<bool>(s, OFF_S_PREPARED)
+                && rd_off::<*const c_void>(s, OFF_S_SINK).is_null()
+                && rd_off::<*const c_void>(s, OFF_S_TBM).is_null()
+                && rd_off::<*const c_void>(s, OFF_S_SORT).is_null()
+                && rd_off::<*const c_void>(s, OFF_S_ORD).is_null()
+                && rd_off::<c_int>(s, OFF_S_NRET) == 0
+                && !rd_off::<bool>(scan, OFF_SCAN_WANT_ITUP)
+                && rd_off::<*const c_void>(s, OFF_S_PINNED_PLAN).is_null()
+                && rd_off::<*const c_void>(s, OFF_S_BRIDGE).is_null()
+                && rd_off::<*const c_void>(s, OFF_S_ROUTER).is_null()
+                && rd_off::<*const c_void>(s, OFF_S_ROW_MASK).is_null()
+                && !rd_off::<bool>(s, OFF_S_SURVEY)
+                && !rd_off::<bool>(s, OFF_S_TID_RANGE)
+                && rd_off::<c_int>(s, OFF_S_N_EXT_PREDS) == 0
+                && rd_off::<c_int>(s, OFF_S_NSKIP_GENS) == 0
+                && rd_off::<c_int>(s, OFF_S_NZONES) == 0
+                && rd_off::<*const c_void>(s, OFF_S_UNION_KEYS).is_null()
+                && rd_off::<c_int>(s, OFF_S_NROWCMP) == 0
+                && norderbys == 0
+                && rd_off::<c_int>(scan, OFF_SCAN_NORDERBYS) == 0
+                && nscankeys == rd_off::<c_int>(scan, OFF_SCAN_NKEYS)
+        };
+        if !basic {
             return false;
         }
-        let kd = unsafe { rd_off::<*const u8>(scan, OFF_SCAN_KEYDATA) };
-        let bytes = (nscankeys as usize) * SCANKEY_SIZE;
-        let a = unsafe { core::slice::from_raw_parts(kd, bytes) };
-        let b = unsafe { core::slice::from_raw_parts(scankey.cast::<u8>(), bytes) };
-        if a != b {
+        if nscankeys > 0 {
+            if scankey.is_null() {
+                return false;
+            }
+            let kd = { rd_off::<*const u8>(scan, OFF_SCAN_KEYDATA) };
+            let bytes = (nscankeys as usize) * SCANKEY_SIZE;
+            let a = core::slice::from_raw_parts(kd, bytes);
+            let b = core::slice::from_raw_parts(scankey.cast::<u8>(), bytes);
+            if a != b {
+                return false;
+            }
+        }
+        let snap = { rd_off::<*const c_void>(scan, OFF_SCAN_SNAP) };
+        if snap.is_null() || snap != { rd_off::<*const c_void>(s, OFF_S_LAST_SNAP) } {
             return false;
         }
-    }
-    let snap = unsafe { rd_off::<*const c_void>(scan, OFF_SCAN_SNAP) };
-    if snap.is_null() || snap != unsafe { rd_off::<*const c_void>(s, OFF_S_LAST_SNAP) } {
-        return false;
-    }
-    let ok = unsafe {
-        sift_f2as_pg_am_replay_check(
+        let ok = sift_f2as_pg_am_replay_check(
             rd_off::<*mut c_void>(scan, OFF_SCAN_REL).cast(),
             snap.cast(),
             rd_off::<u32>(s, OFF_S_LAST_CURCID),
             rd_off::<u32>(s, OFF_S_LAST_CMDID),
             rd_off::<u64>(s, OFF_S_LAST_MVER),
             err,
-        )
-    };
-    if err_failed(err) || !ok {
-        return false;
+        );
+        if err_failed(err) || !ok {
+            return false;
+        }
+        {
+            sift_f2_stream_rewind(s);
+            let rc = rd_off::<u32>(s, OFF_S_RESCANS);
+            wr_off(s, OFF_S_RESCANS, rc + 1);
+            wr_off(s, OFF_S_REPLAYED, true);
+        }
+        true
     }
-    unsafe {
-        sift_f2_stream_rewind(s);
-        let rc = rd_off::<u32>(s, OFF_S_RESCANS);
-        wr_off(s, OFF_S_RESCANS, rc + 1);
-        wr_off(s, OFF_S_REPLAYED, true);
-    }
-    true
 }
-
-/// Rust-migrated `sift_f2_ambeginscan`.
 pub(crate) unsafe fn scan_ambeginscan_impl(
     index: *mut HostRel,
     nkeys: c_int,
@@ -213,8 +182,6 @@ pub(crate) unsafe fn scan_ambeginscan_impl(
 ) -> *mut c_void {
     unsafe { sift_f2as_pg_am_beginscan(index, nkeys, norderbys, err) }
 }
-
-/// Rust-migrated `sift_f2_amrescan`.
 pub(crate) unsafe fn scan_amrescan_impl(
     scan: *mut c_void,
     scankey: *const c_void,
@@ -223,47 +190,44 @@ pub(crate) unsafe fn scan_amrescan_impl(
     norderbys: c_int,
     err: *mut SiftErrBuf,
 ) {
-    let s = unsafe { rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE) };
-    if unsafe { rescan_replay_impl(scan, s, scankey, nscankeys, norderbys, err) } || err_failed(err)
-    {
-        return;
-    }
-    if nscankeys > 0 {
-        let kd = unsafe { rd_off::<*mut u8>(scan, OFF_SCAN_KEYDATA) };
-        unsafe {
+    unsafe {
+        let s = rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE);
+        if rescan_replay_impl(scan, s, scankey, nscankeys, norderbys, err) || err_failed(err) {
+            return;
+        }
+        if nscankeys > 0 {
+            let kd = rd_off::<*mut u8>(scan, OFF_SCAN_KEYDATA);
             ptr::copy_nonoverlapping(
                 scankey.cast::<u8>(),
                 kd,
                 (nscankeys as usize) * SCANKEY_SIZE,
-            )
-        };
-    }
-    unsafe { scan_sort_end_impl(s, err) };
-    return_on_error!(err);
-    let cx = unsafe { rd_off::<*mut HostMemCtx>(s, OFF_S_CX) };
-    unsafe { sift_host_pg_mcxt_reset(cx, err) };
-    return_on_error!(err);
-    unsafe {
-        let hdr = rd_off::<*const c_void>(s, OFF_S_HDR);
-        let itupdesc = rd_off::<*const c_void>(s, OFF_S_ITUPDESC);
-        let want = rd_off::<*mut c_void>(s, OFF_S_WANT);
-        let project = rd_off::<bool>(s, OFF_S_PROJECT);
-        let ord_off = rd_off::<bool>(s, OFF_S_ORD_OFF);
-        let rescans = rd_off::<u32>(s, OFF_S_RESCANS);
-        let rescan = rd_off::<*mut c_void>(s, OFF_S_RESCAN);
-        ptr::write_bytes(s.cast::<u8>(), 0, F2_SCAN_SIZE);
-        wr_off(s, OFF_S_HDR, hdr);
-        wr_off(s, OFF_S_CX, cx);
-        wr_off(s, OFF_S_ITUPDESC, itupdesc);
-        wr_off(s, OFF_S_WANT, want);
-        wr_off(s, OFF_S_PROJECT, project);
-        wr_off(s, OFF_S_ORD_OFF, ord_off);
-        wr_off(s, OFF_S_RESCANS, rescans + 1);
-        wr_off(s, OFF_S_RESCAN, rescan);
+            );
+        }
+        scan_sort_end_impl(s, err);
+        return_on_error!(err);
+        let cx = rd_off::<*mut HostMemCtx>(s, OFF_S_CX);
+        sift_host_pg_mcxt_reset(cx, err);
+        return_on_error!(err);
+        {
+            let hdr = rd_off::<*const c_void>(s, OFF_S_HDR);
+            let itupdesc = rd_off::<*const c_void>(s, OFF_S_ITUPDESC);
+            let want = rd_off::<*mut c_void>(s, OFF_S_WANT);
+            let project = rd_off::<bool>(s, OFF_S_PROJECT);
+            let ord_off = rd_off::<bool>(s, OFF_S_ORD_OFF);
+            let rescans = rd_off::<u32>(s, OFF_S_RESCANS);
+            let rescan = rd_off::<*mut c_void>(s, OFF_S_RESCAN);
+            ptr::write_bytes(s.cast::<u8>(), 0, F2_SCAN_SIZE);
+            wr_off(s, OFF_S_HDR, hdr);
+            wr_off(s, OFF_S_CX, cx);
+            wr_off(s, OFF_S_ITUPDESC, itupdesc);
+            wr_off(s, OFF_S_WANT, want);
+            wr_off(s, OFF_S_PROJECT, project);
+            wr_off(s, OFF_S_ORD_OFF, ord_off);
+            wr_off(s, OFF_S_RESCANS, rescans + 1);
+            wr_off(s, OFF_S_RESCAN, rescan);
+        }
     }
 }
-
-/// Rust-migrated `sift_f2_scan_sink` / `sift_f2_scan_sink_maybe`.
 pub(crate) unsafe fn scan_sink_run_impl(
     scan: *mut HostF2Scan,
     sink: *const c_void,
@@ -273,9 +237,9 @@ pub(crate) unsafe fn scan_sink_run_impl(
     maybe: bool,
     err: *mut SiftErrBuf,
 ) {
-    let s = unsafe { rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE) };
-    let mut ctx = [0u64; 32];
     unsafe {
+        let s = rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE);
+        let mut ctx = [0u64; 32];
         wr_off(s, OFF_S_SINK_MAYBE, maybe);
         wr_off(s, OFF_S_SINK, sink);
         wr_off(s, OFF_S_SINK_ARG, arg);
@@ -283,9 +247,7 @@ pub(crate) unsafe fn scan_sink_run_impl(
         wr_off(s, OFF_S_NSINK_LEAVES, nleaves);
         sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), true);
         sift_f2as_pg_scan_prepare_run(scan, s, err);
-    }
-    if !err_failed(err) && unsafe { rd_off::<bool>(s, OFF_S_RECHECK_ALL) } {
-        unsafe {
+        if !err_failed(err) && rd_off::<bool>(s, OFF_S_RECHECK_ALL) {
             sift_f2as_pg_err_raise(
                 0,
                 ptr::null_mut(),
@@ -296,19 +258,17 @@ pub(crate) unsafe fn scan_sink_run_impl(
                 err,
             );
         }
+        if !err_failed(err) {
+            sift_f2as_pg_scan_collect(scan, s, err);
+        }
+        sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false);
     }
-    if !err_failed(err) {
-        unsafe { sift_f2as_pg_scan_collect(scan, s, err) };
-    }
-    unsafe { sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false) };
 }
-
 unsafe fn scan_collected(
     scan: *mut HostF2Scan,
     tbm: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE);
         let mut ctx = [0u64; 32];
@@ -318,7 +278,6 @@ unsafe fn scan_collected(
             if tbm.is_null() || rd_off::<i64>(s, OFF_S_NTIDS) == 0 {
                 sift_f2as_pg_scan_count(scan, err);
                 sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false);
-
                 return s;
             }
             wr_off(s, OFF_S_COLLECTED, false);
@@ -330,11 +289,9 @@ unsafe fn scan_collected(
             if !tbm.is_null() {
                 let cx = rd_off::<*mut HostMemCtx>(s, OFF_S_CX);
                 let ts = host_alloc_in(cx, F2_TBM_SINK_SIZE, 8, true);
-
                 wr_off(ts, 0, tbm);
                 wr_off(s, OFF_S_TBM, ts);
             }
-
             sift_f2as_pg_scan_count(scan, err);
             if !err_failed(err) {
                 sift_f2as_pg_scan_collect(scan, s, err);
@@ -344,65 +301,63 @@ unsafe fn scan_collected(
         s
     }
 }
-
-/// Rust-migrated `sift_f2_amgetbitmap`.
 pub(crate) unsafe fn scan_amgetbitmap_impl(
     scan: *mut HostF2Scan,
     tbm: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> i64 {
-    let s = unsafe { scan_collected(scan, tbm, err) };
-    if err_failed(err) {
-        0
-    } else {
-        unsafe { rd_off::<i64>(s, OFF_S_NTIDS) }
+    unsafe {
+        let s = scan_collected(scan, tbm, err);
+        if err_failed(err) {
+            0
+        } else {
+            rd_off::<i64>(s, OFF_S_NTIDS)
+        }
     }
 }
-
-/// Rust-migrated `sift_f2_amgettuple`.
 pub(crate) unsafe fn scan_amgettuple_impl(
     scan: *mut HostF2Scan,
     dir: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let s = unsafe { scan_collected(scan, ptr::null_mut(), err) };
-    return_on_error!(err, false);
-    let mut t = 0u64;
-    let got = if !unsafe { rd_off::<*const c_void>(s, OFF_S_STREAM) }.is_null() {
-        unsafe { sift_f2_stream_next(s, dir, &mut t) }
-    } else {
-        let sort_ptr = unsafe { rd_off::<*mut c_void>(s, OFF_S_SORT) };
-        if !sort_ptr.is_null() && dir != 0 {
-            let get = unsafe { rd_off::<*mut c_void>(s, OFF_S_GET) };
-            unsafe { sift_f2as_pg_tuplesort_get_tid(sort_ptr, get, dir > 0, &mut t, err) }
+    unsafe {
+        let s = scan_collected(scan, ptr::null_mut(), err);
+        return_on_error!(err, false);
+        let mut t = 0u64;
+        let got = if !{ rd_off::<*const c_void>(s, OFF_S_STREAM) }.is_null() {
+            sift_f2_stream_next(s, dir, &mut t)
         } else {
-            false
+            let sort_ptr = rd_off::<*mut c_void>(s, OFF_S_SORT);
+            if !sort_ptr.is_null() && dir != 0 {
+                let get = rd_off::<*mut c_void>(s, OFF_S_GET);
+                sift_f2as_pg_tuplesort_get_tid(sort_ptr, get, dir > 0, &mut t, err)
+            } else {
+                false
+            }
+        };
+        if err_failed(err) || !got {
+            return false;
         }
-    };
-    if err_failed(err) || !got {
-        return false;
+        sift_f2as_pg_scan_emit_tid(scan, s, t, err);
+        !err_failed(err)
     }
-    unsafe { sift_f2as_pg_scan_emit_tid(scan, s, t, err) };
-    !err_failed(err)
 }
-
-/// Rust-migrated `sift_f2_amendscan`.
 pub(crate) unsafe fn scan_amendscan_impl(scan: *mut c_void, err: *mut SiftErrBuf) {
-    let s = unsafe { rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE) };
-    let dirty = unsafe { rd_off::<u64>(s, OFF_S_DIRTY_ROWS) };
-    let grans = unsafe { rd_off::<*const c_void>(s, OFF_S_GRANS) };
-    if dirty > 0 && grans.is_null() {
-        unsafe { sift_f2as_pg_stat_add(5, dirty) };
+    unsafe {
+        let s = rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE);
+        let dirty = rd_off::<u64>(s, OFF_S_DIRTY_ROWS);
+        let grans = { rd_off::<*const c_void>(s, OFF_S_GRANS) };
+        if dirty > 0 && grans.is_null() {
+            sift_f2as_pg_stat_add(5, dirty);
+        }
+        scan_sort_end_impl(s, err);
+        return_on_error!(err);
+        rescan_end_impl(s, err);
+        return_on_error!(err);
+        let cx = rd_off::<*mut HostMemCtx>(s, OFF_S_CX);
+        sift_f2as_pg_am_endscan_free(s, cx, err);
     }
-    unsafe { scan_sort_end_impl(s, err) };
-    return_on_error!(err);
-    unsafe { rescan_end_impl(s, err) };
-    return_on_error!(err);
-    let cx = unsafe { rd_off::<*mut HostMemCtx>(s, OFF_S_CX) };
-    unsafe { sift_f2as_pg_am_endscan_free(s, cx, err) };
 }
-
-/// Rust-migrated `sift_f2_call_gran_sink`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pa_call_gran_sink_impl(
     s: *mut HostF2Scan,
@@ -422,7 +377,6 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
     px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (npreds, preds, exc, nexc) = (
             rd_off::<c_int>(s, OFF_S_NPRED),
@@ -486,8 +440,6 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
         ok
     }
 }
-
-/// Rust-migrated `pa_batch_leaf_zone` (uses `f2_agg_pg_prim.c:sift_f2e_pg_part_read_sec`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pa_batch_leaf_zone_impl(
     rel: *mut HostRel,
@@ -501,46 +453,44 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
     nrows_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if part.is_null() || has_cdi || leaf < 0 {
-        return false;
-    }
-    let pt = unsafe { &*part.cast::<CSiftPart>() };
-    let ncols = u32::from(pt.hdr.ncols);
-    if (leaf as u32) >= ncols {
-        return false;
-    }
-    if !pp.is_null() {
-        let (exc, nexc, patch, npatch) = unsafe {
-            (
+    unsafe {
+        if part.is_null() || has_cdi || leaf < 0 {
+            return false;
+        }
+        let pt = &*part.cast::<CSiftPart>();
+        let ncols = u32::from(pt.hdr.ncols);
+        if (leaf as u32) >= ncols {
+            return false;
+        }
+        if !pp.is_null() {
+            let (exc, nexc, patch, npatch) = (
                 rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC),
                 rd_off::<c_int>(pp, OFF_PP_NEXC),
                 rd_off::<*const CVariantExcSummary>(pp, OFF_PP_PATCH),
                 rd_off::<c_int>(pp, OFF_PP_NPATCH),
-            )
-        };
-        if (nexc > 0 && unsafe { sift_f2_exc_has(exc, nexc, g, leaf) })
-            || (npatch > 0 && unsafe { sift_f2_exc_has(patch, npatch, g, leaf) })
+            );
+            if (nexc > 0 && sift_f2_exc_has(exc, nexc, g, leaf))
+                || (npatch > 0 && sift_f2_exc_has(patch, npatch, g, leaf))
+            {
+                return false;
+            }
+        }
+        let zs = sift_part_section(part.cast(), SEC_ZONES);
+        let ng = pt.hdr.ngranules;
+        let zsz = size_of::<SiftZone>() as u64;
+        if zs.is_null() || { (*zs).len } != u64::from(ncols) * u64::from(ng) * zsz {
+            return false;
+        }
+        let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * zsz;
+        if !sift_f2e_pg_part_read_sec(rel, part, zs.cast(), off, zsz, zone_out.cast(), err)
+            || err_failed(err)
         {
             return false;
         }
+        *nrows_out = nrows;
+        true
     }
-    let zs = unsafe { sift_part_section(part.cast(), SEC_ZONES) };
-    let ng = pt.hdr.ngranules;
-    let zsz = size_of::<SiftZone>() as u64;
-    if zs.is_null() || unsafe { (*zs).len } != u64::from(ncols) * u64::from(ng) * zsz {
-        return false;
-    }
-    let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * zsz;
-    if !unsafe { sift_f2e_pg_part_read_sec(rel, part, zs.cast(), off, zsz, zone_out.cast(), err) }
-        || err_failed(err)
-    {
-        return false;
-    }
-    unsafe { *nrows_out = nrows };
-    true
 }
-
-/// Rust-migrated `pa_deferred_leaf_zone`.
 pub(crate) unsafe fn pa_deferred_leaf_zone_impl(
     ctx: *mut c_void,
     leaf: c_int,
@@ -563,8 +513,6 @@ pub(crate) unsafe fn pa_deferred_leaf_zone_impl(
         )
     }
 }
-
-/// Rust-migrated `pa_deferred_load_elems`.
 pub(crate) unsafe fn pa_deferred_load_elems_impl(
     ctx: *mut c_void,
     leaf: c_int,
@@ -572,7 +520,6 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
     nelems: c_int,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if leaf < 0 || nelems <= 0 {
             return;
@@ -608,7 +555,6 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
                     sift_f2_decode_view(col.cast(), v.cast(), leaf, n, false, ptr::null(), 0);
             }
             let g = rd_off::<u32>(ctx, OFF_DEF_G);
-
             sift_f2as_pg_cdi_map_patch(cd_map, ptr::from_ref(schema).cast(), g, views, n, gcx, err);
         } else {
             sift_f2_decode_elem_view(col.cast(), v.cast(), leaf, elems, nelems, views.add(lfu));
@@ -616,8 +562,6 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
         sift_r3_pg_mcxt_switch(old);
     }
 }
-
-/// Rust-migrated `pa_prefetch_window`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pa_prefetch_window_impl(
     rel: *mut HostRel,
@@ -637,7 +581,6 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
     px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (w_base, w_end) = (rd_off::<u32>(w, OFF_W_BASE), rd_off::<u32>(w, OFF_W_END));
         let wn = w_end - w_base;
@@ -683,7 +626,6 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         *grans.add(OFF_GRANS_PRUNED_ZONE).cast::<u64>() += 1;
                     }
                     *skipped.add(iu) = true;
-
                     continue;
                 }
             }
@@ -702,7 +644,6 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         *grans.add(OFF_GRANS_PRUNED_TID).cast::<u64>() += 1;
                     }
                     *skipped.add(iu) = true;
-
                     continue;
                 }
             }
@@ -816,8 +757,6 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
         }
     }
 }
-
-/// Rust-migrated `pa_part_dicts_answer`.
 pub(crate) unsafe fn pa_part_dicts_answer_impl(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
@@ -826,7 +765,6 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
     px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sink_fn, sink_dict, pin_ref) = (
             rd_off::<*const c_void>(s, OFF_S_PART_DICT_SINK),
@@ -849,13 +787,10 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         for j in 0..nsink {
             if *sink_dict.add(j) {
                 let lf = *leaves.add(j);
-
                 sift_f2as_pg_part_dict_load(rel, pin_ref.part, lf, &mut dicts[j], err);
-
                 return_on_error!(err, false);
             }
         }
-
         crate::leaf::pg::sift_f2as_pg_pa_call_part_dict_sink(
             s,
             ptr::from_ref(&pin_ref.desc).cast(),
@@ -864,8 +799,6 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         )
     }
 }
-
-/// Rust-migrated `pa_zones_check`.
 pub(crate) unsafe fn pa_zones_check_impl(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
@@ -876,21 +809,23 @@ pub(crate) unsafe fn pa_zones_check_impl(
     ng_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let zone_sink = unsafe { rd_off::<*const c_void>(s, OFF_S_ZONE_SINK) };
-    let nsink = unsafe { rd_off::<c_int>(s, OFF_S_NSINK_LEAVES) };
-    if zone_sink.is_null()
-        || !unsafe { scan_whole_parts(s) }
-        || nsink == 0
-        || !px.is_null()
-        || unsafe { (*d).dv_blk } != u32::MAX
-        || has_col_delta
-    {
-        return false;
+    unsafe {
+        let zone_sink = { rd_off::<*const c_void>(s, OFF_S_ZONE_SINK) };
+        let nsink = rd_off::<c_int>(s, OFF_S_NSINK_LEAVES);
+        if zone_sink.is_null()
+            || !scan_whole_parts(s)
+            || nsink == 0
+            || !px.is_null()
+            || { (*d).dv_blk } != u32::MAX
+            || has_col_delta
+        {
+            return false;
+        }
+        let pin_p = pin.cast::<CSiftF2PartPin>();
+        let mut nexc = 0i32;
+        let _ = sift_f2as_pg_pin_exc(rel, pin_p, &mut nexc, err);
+        return_on_error!(err, false);
+        *ng_out = (*(*pin_p).part).hdr.ngranules;
+        nexc == 0
     }
-    let pin_p = pin.cast::<CSiftF2PartPin>();
-    let mut nexc = 0i32;
-    let _ = unsafe { sift_f2as_pg_pin_exc(rel, pin_p, &mut nexc, err) };
-    return_on_error!(err, false);
-    unsafe { *ng_out = (*(*pin_p).part).hdr.ngranules };
-    nexc == 0
 }

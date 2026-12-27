@@ -1,9 +1,5 @@
 use super::*;
-
-pub use sift_pg_f2_storage::host::DListNode;
-
-pub use sift_pg_f2_storage::host::DListHead;
-
+pub use sift_pg_f2_storage::host::{DListHead, DListNode};
 /// Two-queue pinned/eligible LRU (`src/core/runtime.h` `SiftPinLru`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -11,8 +7,6 @@ pub struct SiftPinLru {
     pub eligible: DListHead,
     pub held: DListHead,
 }
-
-/// Header embedded at offset 0 of every pinned cache slot (`SiftCacheSlot`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftCacheSlot {
@@ -23,8 +17,6 @@ pub struct SiftCacheSlot {
     pub in_use: bool,
     pub stale: bool,
 }
-
-/// Fixed-array pinned backend cache (`SiftPinCache`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftPinCache {
@@ -34,10 +26,7 @@ pub struct SiftPinCache {
     pub release: Option<unsafe extern "C" fn(*mut SiftCacheSlot)>,
     pub lru: SiftPinLru,
 }
-
 pub use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
-
-/// Pin handle registered on a reader's `MemoryContext` (`SiftCachePin`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftCachePin {

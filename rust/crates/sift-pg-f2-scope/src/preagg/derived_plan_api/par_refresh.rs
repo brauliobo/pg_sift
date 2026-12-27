@@ -1,25 +1,3 @@
-//! Parallel refresh dispatch, sorted-source planning, and telemetry (`par.c`, `schedule.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-
-use crate::c::sift_host_free;
-#[cfg(feature = "testing")]
-use crate::f2::preagg::sift_preagg_refresh_stats;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_bsort_end;
-use crate::host::sift_progress_build_refresh;
-use crate::host::sift_rs_derived_apply_carried_disp;
-use crate::host::sift_rs_derived_split_add_part;
-use crate::host::sift_rs_derived_split_dirty_part;
-use crate::preagg::derived::dirty::sift_derived_split_bisect;
-use crate::shared::CDerivedListBuildView;
-use crate::shared::CPreaggSplitOut;
-
 #[cfg(feature = "testing")]
 use super::super::derived_ledger_api::record_granule_span;
 use super::super::derived_ledger_api::{
@@ -40,23 +18,32 @@ use super::{
     sift_host_derived_repalloc_sources, sift_maint_stage, sift_maint_step_lock_waiter,
     sift_spool_close,
 };
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedResumeCursor;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::c::sift_host_free;
+#[cfg(feature = "testing")]
+use crate::f2::preagg::sift_preagg_refresh_stats;
+use crate::host::{
+    host_alloc_bytes, sift_bsort_end, sift_progress_build_refresh,
+    sift_rs_derived_apply_carried_disp, sift_rs_derived_split_add_part,
+    sift_rs_derived_split_dirty_part,
+};
+use crate::preagg::derived::abi::{
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
+    SiftDerivedSourcePart,
+};
 use crate::preagg::derived::budget::sift_derived_progress_carried;
-use crate::preagg::derived::par::sift_derived_order_ledger;
-use crate::preagg::derived::par::sift_derived_par_outcome;
-use crate::preagg::derived::par::sift_derived_par_scan_part;
-use crate::preagg::derived::par::sift_derived_par_splits_ranges;
+use crate::preagg::derived::dirty::sift_derived_split_bisect;
+use crate::preagg::derived::par::{
+    sift_derived_order_ledger, sift_derived_par_outcome, sift_derived_par_scan_part,
+    sift_derived_par_splits_ranges,
+};
 use crate::preagg::derived::sched_tail::sift_derived_clamp_telemetry;
+use crate::shared::{CDerivedListBuildView, CPreaggSplitOut};
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_derived::parallel::SiftDerivedRefreshScan;
-
-/// Drains `SiftBlockSort` into `sift_derived_dirty_plan_build` (`sift_derived_plan_from_sorted`).
-///
-/// # Safety
-/// All pointers must be valid.
+use sift_pg_base::pg::frame::pg_result;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_plan_from_sorted(
     heap: *mut sift_abi::HostRel,
@@ -73,11 +60,9 @@ pub(crate) unsafe fn derived_plan_from_sorted(
     scan_cap: u64,
     out: &mut CDerivedDirtyPlan,
 ) {
-    // SAFETY: zero live `Drop` locals across PG bsort / allocations.
     unsafe {
         let mut raw: *mut SiftDerivedSourcePart = ptr::null_mut();
-        let mut data = ptr::null();
-        let mut len: u32 = 0;
+        let (mut data, mut len) = (ptr::null(), 0u32);
         let mut n: c_int = 0;
         let mut cap: c_int = 0;
         let max_cap = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedSourcePart>()) as c_int;
@@ -116,17 +101,11 @@ pub(crate) unsafe fn derived_plan_from_sorted(
         sift_pg_base::guard::free_opt(raw);
     }
 }
-
-/// Reports clamped refresh telemetry (`sift_derived_report_telemetry`).
-///
-/// # Safety
-/// Pointers may be null or valid.
 pub(crate) unsafe fn derived_report_telemetry(
     dplan: *const CDerivedDirtyPlan,
     build: *const SiftDerivedBuildPrefix,
     defer_reasons: u16,
 ) {
-    // SAFETY: reads optional `dplan` and `build`.
     unsafe {
         let mut t = CRefreshTelemetry {
             candidate_rows: if !dplan.is_null() {
@@ -180,16 +159,10 @@ pub(crate) unsafe fn derived_report_telemetry(
         sift_progress_build_refresh(&raw const t);
     }
 }
-
-/// Frees a `SiftDerivedDirtyPlan`'s memory context (`sift_derived_dirty_plan_free`).
-///
-/// # Safety
-/// `plan` may be null or valid.
 pub(crate) unsafe fn sift_derived_dirty_plan_free(plan: *mut CDerivedDirtyPlan) {
     if plan.is_null() {
         return;
     }
-    // SAFETY: deletes PG context and zeroes `plan`.
     unsafe {
         if !(*plan).cx.is_null() {
             MemoryContextDelete((*plan).cx.cast());
@@ -197,11 +170,6 @@ pub(crate) unsafe fn sift_derived_dirty_plan_free(plan: *mut CDerivedDirtyPlan) 
         }
     }
 }
-
-/// Parallel incremental refresh coordinator (`sift_derived_parallel_refresh`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_parallel_refresh(
     heap: *mut sift_abi::HostRel,
@@ -219,7 +187,6 @@ pub(crate) unsafe fn derived_parallel_refresh(
     did_work: *mut bool,
     defer_reasons: &mut u16,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG/DSM calls.
     unsafe {
         let ops = sift_derived_ops(index);
         let is_preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
@@ -341,8 +308,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             let l = &raw mut (*build).ledger;
             let mut lineage_cursor = SiftDerivedResumeCursor::default();
             let mut pending: *mut c_void = ptr::null_mut();
-            let mut lineage_yielded = false;
-            let mut lineage_more = false;
+            let (mut lineage_yielded, mut lineage_more) = (false, false);
             let mut lineage_deferred = false;
             let gran_links = (*l).header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
             (*build).rebuilt_batches += if can_range_split {

@@ -1,5 +1,3 @@
-//! Format 2 granule encoding, decoding, filtering, promotion, and vectorized access.
-
 pub mod api;
 pub mod codes;
 pub mod core;

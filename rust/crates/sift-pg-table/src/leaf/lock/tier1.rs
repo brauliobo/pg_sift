@@ -1,7 +1,5 @@
 use crate::leaf::lock::*;
-
 /* ---- Fast-intent host hooks ---- */
-
 fn fi_gucs() -> CSiftF2PgIo {
     let mut io = CSiftF2PgIo {
         a: 14,
@@ -10,7 +8,6 @@ fn fi_gucs() -> CSiftF2PgIo {
     let _ = lock_op(12, &mut io);
     io
 }
-
 pub fn fi_esc_buckets_default() -> u32 {
     fi_gucs().u0 as u32
 }
@@ -35,28 +32,29 @@ pub fn fi_get_top_xid() -> Result<u32, sift_host::SiftError> {
     Ok(io.u0 as u32)
 }
 pub unsafe fn fi_view(s_raw: *mut c_void, out_p: *mut CFastLayoutView) {
-    let s = unsafe { &mut *s_raw.cast::<CSiftRowLockShmLayout>() };
-    let g = fi_gucs();
-    let np = g.u1 as i32;
-    let procs = unsafe { s_raw.cast::<CSiftRowLockShmLayout>().add(1) }.cast::<CFastProc>();
-    let active = unsafe { procs.add(np.max(0) as usize) }.cast::<CFastBitmap>();
-    let active_words = (np + 64 * (SIFT_FAST_SHARDS as i32) - 1) / (64 * (SIFT_FAST_SHARDS as i32))
-        * (SIFT_FAST_SHARDS as i32);
-    let mut fast_active = [ptr::null_mut(); SIFT_FAST_SHARDS];
-    for sh in 0..SIFT_FAST_SHARDS {
-        fast_active[sh] = s.fast[sh].active.as_mut_ptr();
-    }
-    let mut esc_lock = [ptr::null_mut(); SIFT_ESC_STRIPES];
-    let mut esc_coarse_active = [ptr::null_mut(); SIFT_ESC_STRIPES];
-    let mut esc_n = [ptr::null_mut(); SIFT_ESC_STRIPES];
-    let mut esc_entries = [ptr::null_mut::<CPartEscEntry>(); SIFT_ESC_STRIPES];
-    for i in 0..SIFT_ESC_STRIPES {
-        esc_lock[i] = s.esc[i].lock.as_mut_ptr().cast();
-        esc_coarse_active[i] = ptr::from_mut(&mut s.esc[i].coarse_active);
-        esc_n[i] = ptr::from_mut(&mut s.esc[i].n);
-        esc_entries[i] = unsafe { sift_esc_entries(s_raw, i as u32) };
-    }
     unsafe {
+        let s = &mut *s_raw.cast::<CSiftRowLockShmLayout>();
+        let g = fi_gucs();
+        let np = g.u1 as i32;
+        let procs = (s_raw.cast::<CSiftRowLockShmLayout>().add(1)).cast::<CFastProc>();
+        let active = (procs.add(np.max(0) as usize)).cast::<CFastBitmap>();
+        let active_words = (np + 64 * (SIFT_FAST_SHARDS as i32) - 1)
+            / (64 * (SIFT_FAST_SHARDS as i32))
+            * (SIFT_FAST_SHARDS as i32);
+        let mut fast_active = [ptr::null_mut(); SIFT_FAST_SHARDS];
+        for sh in 0..SIFT_FAST_SHARDS {
+            fast_active[sh] = s.fast[sh].active.as_mut_ptr();
+        }
+        let mut esc_lock = [ptr::null_mut(); SIFT_ESC_STRIPES];
+        let mut esc_coarse_active = [ptr::null_mut(); SIFT_ESC_STRIPES];
+        let mut esc_n = [ptr::null_mut(); SIFT_ESC_STRIPES];
+        let mut esc_entries = [ptr::null_mut::<CPartEscEntry>(); SIFT_ESC_STRIPES];
+        for i in 0..SIFT_ESC_STRIPES {
+            esc_lock[i] = s.esc[i].lock.as_mut_ptr().cast();
+            esc_coarse_active[i] = ptr::from_mut(&mut s.esc[i].coarse_active);
+            esc_n[i] = ptr::from_mut(&mut s.esc[i].n);
+            esc_entries[i] = sift_esc_entries(s_raw, i as u32);
+        }
         *out_p = CFastLayoutView {
             procs,
             active,
@@ -100,9 +98,7 @@ pub fn fi_coarse_conflicts(want: CEscModes, held_mode: u32) -> bool {
     };
     lock_modes_conflict(want.row, hr) || lock_modes_conflict(want.key, hk)
 }
-
 /* ---- Lock-row helpers ---- */
-
 pub unsafe fn lrow_tmfd_zero(tmfd: *mut c_void) {
     unsafe { ptr::write_bytes(tmfd.cast::<u8>(), 0, size_of::<CTmFailureData>()) };
 }
@@ -173,13 +169,13 @@ pub unsafe fn lrow_state_and_res_try(
     part_id: &mut u64,
     res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let rs = unsafe { row_state_at_inner(rel, tid, initial)? };
     unsafe {
+        let rs = row_state_at_inner(rel, tid, initial)?;
         *part_id = rs.part_id;
         *res = sift_row_state_result(&rs, cid, tmfd, tid);
         sift_f2_pg_point(c"sift-lock-row-read".as_ptr());
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn lrow_part_count_try(
     rel: *mut sift_abi::HostRel,
@@ -199,13 +195,15 @@ pub unsafe fn lrow_2pc_probe_try(
     tmfd: *mut c_void,
     res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let r = if unsafe { sift_esc_prepared_locks_possible(rel) } {
-        unsafe { lock_2pc_probe(dbid, relid, tid, mode, tmfd)? }
-    } else {
-        TM_OK
-    };
-    *res = r;
-    Ok(())
+    unsafe {
+        let r = if sift_esc_prepared_locks_possible(rel) {
+            lock_2pc_probe(dbid, relid, tid, mode, tmfd)?
+        } else {
+            TM_OK
+        };
+        *res = r;
+        Ok(())
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_locked_result_try(
@@ -227,48 +225,46 @@ pub unsafe fn lrow_drop_overflow_try(
     tid: u64,
     keep_mode: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let loc = unsafe { t1_rel_loc(rel) };
-    let k = RowLockKey {
-        locator: loc,
-        pad: 0,
-        tid: tid & SIFT_PD_TID_MASK,
-    };
-    let mut si = unsafe { t1_stripe_of(&k) };
-    let grow = unsafe { t1_grow_lock(sift_tbl_rowlock_map(), si) };
-    let mut members: CSiftMxMembers = unsafe { core::mem::zeroed() };
-    unsafe { sift_shm_host_lwlock_acq(grow, true) };
-    let run = (|| -> Result<(), SiftError> {
-        let mut mx = 0u32;
-        let e =
-            unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut()) };
-        if !e.is_null() {
-            mx = unsafe { (*e).overflow_mxid };
-            sift_tbl_rowlock_unlock(si);
-        }
-        if mx != 0 {
-            unsafe { mx_read_try(&mut members, mx) }?;
-        }
-        let mut cur = 0u32;
-        lrow_cur_xid_try(&mut cur)?;
-        let lowered = unsafe { sift_mx_lowered(&members, cur, keep_mode) };
-        if lowered != mx {
-            let e2 = unsafe {
-                sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut())
-            };
-            if !e2.is_null() {
-                if unsafe { (*e2).overflow_mxid } == mx {
-                    unsafe { (*e2).overflow_mxid = lowered };
-                }
+    unsafe {
+        let loc = t1_rel_loc(rel);
+        let k = RowLockKey {
+            locator: loc,
+            pad: 0,
+            tid: tid & SIFT_PD_TID_MASK,
+        };
+        let mut si = t1_stripe_of(&k);
+        let grow = t1_grow_lock(sift_tbl_rowlock_map(), si);
+        let mut members: CSiftMxMembers = core::mem::zeroed();
+        sift_shm_host_lwlock_acq(grow, true);
+        let run = (|| -> Result<(), SiftError> {
+            let mut mx = 0u32;
+            let e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut());
+            if !e.is_null() {
+                mx = (*e).overflow_mxid;
                 sift_tbl_rowlock_unlock(si);
             }
-        }
-        Ok(())
-    })();
-    unsafe {
+            if mx != 0 {
+                (mx_read_try(&mut members, mx))?;
+            }
+            let mut cur = 0u32;
+            lrow_cur_xid_try(&mut cur)?;
+            let lowered = sift_mx_lowered(&members, cur, keep_mode);
+            if lowered != mx {
+                let e2 =
+                    sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut());
+                if !e2.is_null() {
+                    if (*e2).overflow_mxid == mx {
+                        (*e2).overflow_mxid = lowered;
+                    }
+                    sift_tbl_rowlock_unlock(si);
+                }
+            }
+            Ok(())
+        })();
         mx_free(&mut members);
         sift_shm_host_lwlock_rel(grow);
+        run
     }
-    run
 }
 pub unsafe fn lrow_xact_wait_try(
     xmax: u32,
@@ -333,43 +329,43 @@ pub unsafe fn lrow_fetch_and_ack_try(
         },
     )
 }
-
 /* ---- Overflow stripe helpers (direct Rust struct/atomic access) ---- */
-
 pub unsafe fn ovf_area_of(t: *mut c_void, create: bool) -> *mut c_void {
-    let tbl = unsafe { &mut *t.cast::<CSiftRowLockTable>() };
-    let mut a = ptr::null_mut();
-    if create && tbl.area_handle.load(Ordering::SeqCst) == 0 {
-        let lock = tbl.area_lock.as_mut_ptr().cast();
-        unsafe { sift_shm_host_lwlock_acq(lock, true) };
-        if tbl.area_handle.load(Ordering::SeqCst) == 0 {
+    unsafe {
+        let tbl = &mut *t.cast::<CSiftRowLockTable>();
+        let mut a = ptr::null_mut();
+        if create && tbl.area_handle.load(Ordering::SeqCst) == 0 {
+            let lock = tbl.area_lock.as_mut_ptr().cast();
+            sift_shm_host_lwlock_acq(lock, true);
+            if tbl.area_handle.load(Ordering::SeqCst) == 0 {
+                let mut io = CSiftF2PgIo {
+                    p1: t,
+                    b0: true,
+                    b1: true,
+                    ..Default::default()
+                };
+                let _ = lock_op(14, &mut io);
+                a = io.p2;
+            }
+            sift_shm_host_lwlock_rel(lock);
+        }
+        if a.is_null() && tbl.area_handle.load(Ordering::SeqCst) != 0 {
             let mut io = CSiftF2PgIo {
                 p1: t,
-                b0: true,
-                b1: true,
+                b0: false,
+                b1: create,
                 ..Default::default()
             };
             let _ = lock_op(14, &mut io);
             a = io.p2;
         }
-        unsafe { sift_shm_host_lwlock_rel(lock) };
+        a
     }
-    if a.is_null() && tbl.area_handle.load(Ordering::SeqCst) != 0 {
-        let mut io = CSiftF2PgIo {
-            p1: t,
-            b0: false,
-            b1: create,
-            ..Default::default()
-        };
-        let _ = lock_op(14, &mut io);
-        a = io.p2;
-    }
-    a
 }
 pub unsafe fn ovf_stripe_view(t: *mut c_void, si: c_int, out: *mut CStripeView) {
-    let tbl = unsafe { &mut *t.cast::<CSiftRowLockTable>() };
-    let idx = si as usize;
     unsafe {
+        let tbl = &mut *t.cast::<CSiftRowLockTable>();
+        let idx = si as usize;
         *out = CStripeView {
             entries: tbl.stripes[idx].as_mut_ptr(),
             tags: tbl.hdr[idx].tags.as_mut_ptr(),
@@ -417,24 +413,22 @@ pub unsafe fn ovf_handle_of(t: *mut c_void) -> u32 {
     }
 }
 pub unsafe fn ovf_stripe_lwlock(t: *mut c_void, si: c_int, mode: c_int, acq: bool) {
-    let lock = unsafe {
-        (*t.cast::<CSiftRowLockTable>()).hdr[si as usize]
+    unsafe {
+        let lock = (*t.cast::<CSiftRowLockTable>()).hdr[si as usize]
             .lock
             .as_mut_ptr()
-            .cast()
-    };
-    if acq {
-        unsafe { sift_shm_host_lwlock_acq(lock, mode == LW_EXCLUSIVE) };
-    } else {
-        unsafe { sift_shm_host_lwlock_rel(lock) };
+            .cast();
+        if acq {
+            sift_shm_host_lwlock_acq(lock, mode == LW_EXCLUSIVE);
+        } else {
+            sift_shm_host_lwlock_rel(lock);
+        }
     }
 }
 pub fn ovf_point_spare_taken() {
     unsafe { sift_f2_pg_point(c"sift-rowlock-spare-taken".as_ptr()) };
 }
-
 /* ---- Tier-1 settle helpers ---- */
-
 pub unsafe fn t1_stripe_of(k: *const RowLockKey) -> c_int {
     (unsafe { sift_host_hash_bytes(k.cast::<u8>(), size_of::<RowLockKey>()) }
         % (SIFT_ROWLOCK_PARTITIONS as u32)) as c_int
@@ -449,22 +443,24 @@ pub unsafe fn t1_stripe_empty(t: *mut c_void, si: c_int) -> bool {
     empty
 }
 pub unsafe fn t1_stripe_entries(t: *mut c_void, si: c_int, n: *mut u16) -> *mut RowLockEntry {
-    let tbl = unsafe { &mut *t.cast::<CSiftRowLockTable>() };
-    let idx = si as usize;
-    unsafe { *n = tbl.hdr[idx].table_n };
-    tbl.stripes[idx].as_mut_ptr()
+    unsafe {
+        let tbl = &mut *t.cast::<CSiftRowLockTable>();
+        let idx = si as usize;
+        *n = tbl.hdr[idx].table_n;
+        tbl.stripes[idx].as_mut_ptr()
+    }
 }
 pub unsafe fn t1_stripe_unlock(t: *mut c_void, si: c_int) {
     unsafe { ovf_stripe_lwlock(t, si, 0, false) };
 }
 pub unsafe fn t1_stripe_cond_acquire(t: *mut c_void, si: c_int) -> bool {
-    let lock = unsafe {
-        (*t.cast::<CSiftRowLockTable>()).hdr[si as usize]
+    unsafe {
+        let lock = (*t.cast::<CSiftRowLockTable>()).hdr[si as usize]
             .lock
             .as_mut_ptr()
-            .cast()
-    };
-    unsafe { sift_shm_host_lwlock_try(lock) }
+            .cast();
+        sift_shm_host_lwlock_try(lock)
+    }
 }
 pub unsafe fn t1_grow_lock(t: *mut c_void, si: c_int) -> *mut c_void {
     unsafe {
@@ -506,10 +502,10 @@ pub fn t1_xact_xmin() -> u32 {
     io.b
 }
 pub fn t1_oldest_needed() -> u64 {
-    let mut old = 0u64;
-    let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe {
-        sift_f2_pg_vm_op_try(
+    unsafe {
+        let mut old = 0u64;
+        let mut eb = SiftErrBuf::zeroed();
+        let _ = sift_f2_pg_vm_op_try(
             ptr::null_mut(),
             14,
             0,
@@ -523,17 +519,19 @@ pub fn t1_oldest_needed() -> u64 {
             &mut old,
             ptr::null_mut(),
             &mut eb,
-        )
-    };
-    xid_fxid_at(unsafe { sift_r3_host_read_next_fxid() }, old as u32)
+        );
+        xid_fxid_at(sift_r3_host_read_next_fxid(), old as u32)
+    }
 }
 pub unsafe fn t1_spin_backoff(spins: *mut u32) {
-    let n = unsafe { *spins };
-    let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
-    unsafe { sift_shm_host_backoff_no_cfi(spins) };
-    if n >= 10 {
-        std::thread::sleep(core::time::Duration::from_micros(10));
+    unsafe {
+        let n = *spins;
+        let mut eb = SiftErrBuf::zeroed();
+        let _ = sift_f2_pg_check_interrupts_try(&mut eb);
+        sift_shm_host_backoff_no_cfi(spins);
+        if n >= 10 {
+            std::thread::sleep(core::time::Duration::from_micros(10));
+        }
     }
 }
 pub const fn t1_spec_range_key(lo: u64) -> u64 {
@@ -542,11 +540,8 @@ pub const fn t1_spec_range_key(lo: u64) -> u64 {
 pub fn t1_point_prepare_rows() {
     unsafe { sift_f2_pg_point(c"sift-rowlock-prepare-rows".as_ptr()) };
 }
-
 /* ---- Escalation helpers ---- */
-
 pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut raw = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
@@ -603,16 +598,16 @@ pub fn esc_reset_txn_cx() {
     }
 }
 pub unsafe fn esc_dir_lock(s: *mut c_void, si: u32, acq: bool) {
-    let lock = unsafe {
-        (*s.cast::<CSiftRowLockShmLayout>()).esc[si as usize]
+    unsafe {
+        let lock = (*s.cast::<CSiftRowLockShmLayout>()).esc[si as usize]
             .lock
             .as_mut_ptr()
-            .cast()
-    };
-    if acq {
-        unsafe { sift_shm_host_lwlock_acq(lock, true) };
-    } else {
-        unsafe { sift_shm_host_lwlock_rel(lock) };
+            .cast();
+        if acq {
+            sift_shm_host_lwlock_acq(lock, true);
+        } else {
+            sift_shm_host_lwlock_rel(lock);
+        }
     }
 }
 pub unsafe fn esc_dir_n_ptr(s: *mut c_void, si: u32) -> *mut u32 {
@@ -622,12 +617,12 @@ pub unsafe fn esc_dir_overflow_inc_and_log(s: *mut c_void, si: u32, cap: u32) {
     unsafe {
         (*s.cast::<CSiftRowLockShmLayout>())
             .dir_overflows
-            .fetch_add(1, Ordering::SeqCst)
-    };
-    if let Ok(msg) = std::ffi::CString::new(format!(
-        "sift: row-lock directory stripe {si} is full ({cap} buckets); coarse lock held via lock manager fallback"
-    )) {
-        unsafe { sift_tbl_f2_pg_log(15, msg.as_ptr()) };
+            .fetch_add(1, Ordering::SeqCst);
+        if let Ok(msg) = std::ffi::CString::new(format!(
+            "sift: row-lock directory stripe {si} is full ({cap} buckets); coarse lock held via lock manager fallback"
+        )) {
+            sift_tbl_f2_pg_log(15, msg.as_ptr());
+        }
     }
 }
 pub unsafe fn esc_prepared_epoch_read(s: *mut c_void) -> u32 {

@@ -1,32 +1,6 @@
-//! Pure-Rust parallel index-build scope summary orchestration
-//! (replaces 100% of `src/col/f2/scope/build_par.c`).
-
 #![allow(private_interfaces)]
-
 mod parallel_build_worker;
 pub use self::parallel_build_worker::*;
-use crate::scope::store::Phase;
-
-pub(super) use core::cell::Cell;
-pub(super) use core::ffi::c_void;
-pub(super) use core::mem::size_of;
-pub(super) use core::ptr;
-
-pub(super) use sift_abi::SiftErrBuf;
-
-pub(super) use crate::c::{sift_host_alloc, sift_host_free};
-pub(super) use crate::f2::cube::abi::{
-    SiftScopeMergeJobC, SiftScopeMergeSrcC, SiftScopeMetaC, SiftScopePairMapC,
-    SiftScopeParMergePlanC, SiftScopePoolBudgetC, SiftScopeSectionC, SiftScopeWriteC,
-    StringInfoDataC,
-};
-pub(super) use crate::f2::cube::build_time::sift_scope_build_abort;
-pub(super) use crate::f2::cube::merge_par::sift_scope_par_merge_set_handoff;
-pub(super) use crate::f2::cube::route_api::object::{
-    sift_scope_meta_close, sift_scope_meta_open_range,
-};
-pub(super) use sift_pg_base::pg::frame::pg_rs_call;
-
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
 pub(super) use super::build_fused_rt::dim_plan_bytes;
 pub(super) use super::build_rt::sift_f2s_build_mem;
@@ -42,57 +16,58 @@ pub(super) use super::scan_storage::sift_f2s_cursor_source;
 pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;
 pub(super) use super::spill_handoff::{sift_handoff_writer_init, sift_handoff_writer_set_budget};
 pub(super) use super::storage_api::{sift_f2s_cursor_close, sift_f2s_cursor_part, sift_f2s_scan};
-pub(super) use crate::scope::store::abi::CF2ScopeRun;
-pub(super) use crate::scope::store::abi::CHandoffLen;
-pub(super) use crate::scope::store::abi::CHandoffReader;
-pub(super) use crate::scope::store::abi::CHandoffWriter;
-pub(super) use crate::scope::store::abi::CMemTracker;
-pub(super) use crate::scope::store::abi::CScopeBuildSpec;
-pub(super) use crate::scope::store::abi::CScopeDimPlan;
-pub(super) use crate::scope::store::abi::CScopeInput;
-pub(super) use crate::scope::store::abi::CScopeStorageFull;
-pub(super) use crate::scope::store::abi::SIFT_F2_PHASE_SCOPE;
-pub(super) use crate::scope::store::abi::with_refreshes;
-pub(super) use crate::scope::store::build_cur::CParBudgetOut;
-pub(super) use crate::scope::store::build_cur::sift_rs_f2b_solve_par_budget;
-pub(super) use crate::scope::store::cfg::api::sift_f2s_maps_count;
-pub(super) use crate::scope::store::cfg::api::sift_f2s_maps_pick;
-pub(super) use crate::scope::store::cfg::api::sift_f2s_maps_sort;
-pub(super) use crate::scope::store::cfg::api::sift_f2s_maps_sort_put;
+pub(super) use crate::c::{sift_host_alloc, sift_host_free};
+pub(super) use crate::f2::cube::abi::{
+    SiftScopeMergeJobC, SiftScopeMergeSrcC, SiftScopeMetaC, SiftScopePairMapC,
+    SiftScopeParMergePlanC, SiftScopePoolBudgetC, SiftScopeSectionC, SiftScopeWriteC,
+    StringInfoDataC,
+};
+pub(super) use crate::f2::cube::build_time::sift_scope_build_abort;
+pub(super) use crate::f2::cube::merge_par::sift_scope_par_merge_set_handoff;
+pub(super) use crate::f2::cube::route_api::object::{
+    sift_scope_meta_close, sift_scope_meta_open_range,
+};
+use crate::scope::store::Phase;
+pub(super) use crate::scope::store::abi::{
+    CF2ScopeRun, CHandoffLen, CHandoffReader, CHandoffWriter, CMemTracker, CScopeBuildSpec,
+    CScopeDimPlan, CScopeInput, CScopeStorageFull, SIFT_F2_PHASE_SCOPE, with_refreshes,
+};
+pub(super) use crate::scope::store::build_cur::{CParBudgetOut, sift_rs_f2b_solve_par_budget};
+pub(super) use crate::scope::store::cfg::api::{
+    sift_f2s_maps_count, sift_f2s_maps_pick, sift_f2s_maps_sort, sift_f2s_maps_sort_put,
+};
 pub(super) use crate::scope::store::cfg::maps::sift_f2s_bind_maps;
-pub(super) use crate::scope::store::cfg::structs::CF2Store;
-pub(super) use crate::scope::store::cfg::structs::CScopeCfgFull;
-pub(super) use crate::scope::store::cfg::structs::CScopeMapMeasures;
-pub(super) use crate::scope::store::cow::api::sift_handoff_finish;
-pub(super) use crate::scope::store::cow::api::sift_handoff_read;
-pub(super) use crate::scope::store::cow::api::sift_handoff_reader_close;
-pub(super) use crate::scope::store::cow::api::sift_handoff_reader_open;
-pub(super) use crate::scope::store::cow::api::sift_handoff_write;
+pub(super) use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, CScopeMapMeasures};
+pub(super) use crate::scope::store::cow::api::{
+    sift_handoff_finish, sift_handoff_read, sift_handoff_reader_close, sift_handoff_reader_open,
+    sift_handoff_write,
+};
 pub(super) use crate::scope::store::cow::root::sift_f2s_obj_limit;
 pub(super) use crate::scope::store::dims::p1::sift_f2s_dim_plan_pack;
 pub(super) use crate::scope::store::dims::rt::sift_f2s_dims_seed;
-pub(super) use crate::scope::store::lineage::api::sift_f2s_dim_plan_read_fs;
-pub(super) use crate::scope::store::lineage::api::sift_f2s_dim_plan_unpack;
-pub(super) use crate::scope::store::lineage::api::sift_f2s_dim_plan_write_fs;
+pub(super) use crate::scope::store::lineage::api::{
+    sift_f2s_dim_plan_read_fs, sift_f2s_dim_plan_unpack, sift_f2s_dim_plan_write_fs,
+};
 pub(super) use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
 pub(super) use crate::scope::store::list::meas_rt::sift_f2s_bind_lists;
 pub(super) use crate::scope::store::rt::*;
 pub(super) use crate::scope::store::types::CScopeCursor;
-
+pub(super) use core::cell::Cell;
+pub(super) use core::ffi::c_void;
+pub(super) use core::mem::size_of;
+pub(super) use core::ptr;
+pub(super) use sift_abi::SiftErrBuf;
+pub(super) use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) const MODE_MAPS: i32 = 1;
 pub(super) const MODE_BUILD: i32 = 2;
 pub(super) const BUILDER_PART: u32 = 2;
-
 pub(super) use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 pub(super) use crate::f2::consts::{EM_HLL_M, SIFT_SCOPE_SPILL_BLK};
-
 pub(super) use crate::host::maxalign;
-
 #[inline]
 pub(super) const fn maxalign_down(n: usize) -> usize {
     n & !7
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct CParCommon {
@@ -104,11 +79,8 @@ pub(super) struct CParCommon {
     indexlock: i32,
     _rest: [u8; 24],
 }
-
-pub use sift_pg_f2_storage::host::CParLeader;
-
 pub(super) use crate::shared::CParWorker;
-
+pub use sift_pg_f2_storage::host::CParLeader;
 #[repr(C)]
 pub(super) struct ParShared {
     common: CParCommon,
@@ -149,13 +121,11 @@ pub(super) struct ParShared {
     fileset: [u8; 52],
     _pad3: [u8; 4],
 }
-
 #[repr(C)]
 pub(super) struct ParPool {
     leader: *mut CParLeader,
     phase: [u8; 32],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CF2ScopePar {
@@ -172,32 +142,27 @@ pub struct CF2ScopePar {
     merge_share: usize,
     pool: *mut ParPool,
 }
-
 pub(super) struct ParMergeReaders {
     np: i32,
     readers: *mut CHandoffReader,
     metas: *mut SiftScopeMetaC,
     src: *mut SiftScopeMergeSrcC,
 }
-
 pub(super) struct ParWorkerCleanup {
     parent: *mut sift_abi::HostMemCtx,
     cx: *mut sift_abi::HostMemCtx,
     out: *mut CHandoffWriter,
     mr: *mut ParMergeReaders,
 }
-
 #[repr(C)]
 pub(super) struct ParOutput {
     writer: *mut CHandoffWriter,
     mem: *mut CMemTracker,
 }
-
 thread_local! {
     static PAR_WORKER_ACTIVE: Cell<*mut ParWorkerCleanup> = const { Cell::new(ptr::null_mut()) };
     static RANGE_DONE_PGSTAT: Cell<bool> = const { Cell::new(false) };
 }
-
 pub(super) unsafe fn layout_par(par: &CF2ScopePar, sh: &mut ParShared) -> usize {
     let mut at = maxalign(size_of::<ParShared>());
     sh.pairs_off = at;
@@ -217,8 +182,6 @@ pub(super) unsafe fn layout_par(par: &CF2ScopePar, sh: &mut ParShared) -> usize 
     sh.merge_handoff_bytes = maxalign_down(par.merge_handoff_bytes as usize) as u64;
     at + sh.merge_handoff_bytes as usize
 }
-
-/// Replaces `sift_f2s_par_begin` (`src/col/f2/scope/build_par.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_par_begin(
     storage_ptr: *const CScopeStorageFull,
     heap: *mut sift_abi::HostRel,
@@ -228,45 +191,45 @@ pub(crate) unsafe extern "C" fn sift_f2s_par_begin(
     snap: *mut sift_abi::HostSnap,
     sort_bytes: usize,
 ) -> *mut CF2ScopePar {
-    let (storage, cfg, inp) = unsafe { (&*storage_ptr, &*cfg_ptr, &*input) };
-    Phase::ParBegin.visit();
-    if inp.nparts == 0
-        || inp.granules == 0
-        || cfg.run.is_null()
-        || !unsafe { (*pm).base }.is_null()
-        || unsafe { sift_pg_w6b_rel_uses_local_bufs(storage.base.cast()) }
-        || sift_pg_w6b_is_in_parallel_mode()
-        || unsafe { sift_pg_w6b_temp_file_limit() } == 0
-    {
-        return ptr::null_mut();
-    }
-    let budget = unsafe { sift_f2s_build_mem(cfg_ptr) } as usize;
-    let manifest = if !storage.build.is_null() && !unsafe { (*storage.build).mem }.is_null() {
-        unsafe { sift_pg_w6b_mem_used((*storage.build).mem.cast()) }
-    } else {
-        0
-    };
-    let held = unsafe { sift_pg_mcxt_allocated(sift_host_current_mcxt()) } as usize + manifest;
-    let mut par = CF2ScopePar {
-        heap,
-        storage: *storage,
-        snap,
-        pm,
-        input,
-        nworkers: 0,
-        _pad0: 0,
-        handoff_bytes: 0,
-        merge_handoff_bytes: 0,
-        share: 0,
-        merge_share: 0,
-        pool: ptr::null_mut(),
-    };
-    let mut header: ParShared = unsafe { core::mem::zeroed() };
-    let mut sol = CParBudgetOut::default();
-    let max_p = (unsafe { (*cfg.run.cast::<CF2ScopeRun>()).workers + 1 } as u32).min(inp.granules);
-    let fixed_layout = unsafe { layout_par(&par, &mut header) };
-    let key_bytes = sift_scope_build_key_bytes(cfg.shape, cfg.time_leaf >= 0);
     unsafe {
+        let (storage, cfg, inp) = (&*storage_ptr, &*cfg_ptr, &*input);
+        Phase::ParBegin.visit();
+        if inp.nparts == 0
+            || inp.granules == 0
+            || cfg.run.is_null()
+            || !((*pm).base).is_null()
+            || { sift_pg_w6b_rel_uses_local_bufs(storage.base.cast()) }
+            || sift_pg_w6b_is_in_parallel_mode()
+            || { sift_pg_w6b_temp_file_limit() } == 0
+        {
+            return ptr::null_mut();
+        }
+        let budget = sift_f2s_build_mem(cfg_ptr) as usize;
+        let manifest = if !storage.build.is_null() && !((*storage.build).mem).is_null() {
+            sift_pg_w6b_mem_used((*storage.build).mem.cast())
+        } else {
+            0
+        };
+        let held = sift_pg_mcxt_allocated(sift_host_current_mcxt()) as usize + manifest;
+        let mut par = CF2ScopePar {
+            heap,
+            storage: *storage,
+            snap,
+            pm,
+            input,
+            nworkers: 0,
+            _pad0: 0,
+            handoff_bytes: 0,
+            merge_handoff_bytes: 0,
+            share: 0,
+            merge_share: 0,
+            pool: ptr::null_mut(),
+        };
+        let mut header: ParShared = core::mem::zeroed();
+        let mut sol = CParBudgetOut::default();
+        let max_p = (((*cfg.run.cast::<CF2ScopeRun>()).workers + 1) as u32).min(inp.granules);
+        let fixed_layout = layout_par(&par, &mut header);
+        let key_bytes = sift_scope_build_key_bytes(cfg.shape, cfg.time_leaf >= 0);
         sift_rs_f2b_solve_par_budget(
             max_p,
             budget,
@@ -282,32 +245,31 @@ pub(crate) unsafe extern "C" fn sift_f2s_par_begin(
             u64::from(BUILDER_PART),
             &mut sol,
         );
+        if !sol.found {
+            return ptr::null_mut();
+        }
+        par.nworkers = sol.nworkers;
+        par.handoff_bytes = sol.handoff_bytes;
+        par.merge_handoff_bytes = sol.merge_handoff_bytes;
+        par.share = sol.share;
+        par.merge_share = sol.merge_share;
+        let res =
+            crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopePar>(), false)
+                .cast::<CF2ScopePar>();
+        *res = par;
+        res
     }
-    if !sol.found {
-        return ptr::null_mut();
-    }
-    par.nworkers = sol.nworkers;
-    par.handoff_bytes = sol.handoff_bytes;
-    par.merge_handoff_bytes = sol.merge_handoff_bytes;
-    par.share = sol.share;
-    par.merge_share = sol.merge_share;
-    let res = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopePar>(), false)
-        .cast::<CF2ScopePar>();
-    unsafe { *res = par };
-    res
 }
-
 unsafe extern "C" fn map_sink(arg: *mut c_void, m: *const CSiftScopeMapMeasure, count: u64) {
     unsafe {
         sift_handoff_write(arg, m.cast(), size_of::<CSiftScopeMapMeasure>() as u64);
         sift_handoff_write(arg, (&raw const count).cast(), size_of::<u64>() as u64);
     }
 }
-
 unsafe extern "C" fn write_object_cb(arg: *mut c_void, bytes: *const c_void, len: u64) {
-    let out = unsafe { &mut *arg.cast::<ParOutput>() };
-    let before = unsafe { (*out.writer).raw_len };
     unsafe {
+        let out = &mut *arg.cast::<ParOutput>();
+        let before = (*out.writer).raw_len;
         Phase::WriteObject.visit();
         sift_handoff_write(out.writer.cast(), bytes, len);
         if before / 8192 != (*out.writer).raw_len / 8192 {
@@ -315,7 +277,6 @@ unsafe extern "C" fn write_object_cb(arg: *mut c_void, bytes: *const c_void, len
         }
     }
 }
-
 #[inline]
 pub(super) unsafe fn handoff_slot(sh: *mut ParShared, who: i32) -> *mut c_void {
     unsafe {
@@ -323,16 +284,16 @@ pub(super) unsafe fn handoff_slot(sh: *mut ParShared, who: i32) -> *mut c_void {
             .cast()
     }
 }
-
 #[inline]
 pub(super) unsafe fn merge_handoff_shm(sh: *mut ParShared) -> *mut c_void {
-    if unsafe { (*sh).merge_handoff_bytes } > 0 {
-        unsafe { sh.byte_add((*sh).merge_handoff_off).cast() }
-    } else {
-        ptr::null_mut()
+    unsafe {
+        if (*sh).merge_handoff_bytes > 0 {
+            sh.byte_add((*sh).merge_handoff_off).cast()
+        } else {
+            ptr::null_mut()
+        }
     }
 }
-
 pub(super) unsafe fn handoff_open(
     sh: *mut ParShared,
     who: i32,
@@ -365,7 +326,6 @@ pub(super) unsafe fn handoff_open(
         }
     }
 }
-
 #[repr(C)]
 struct ParCleanupCb {
     func: Option<unsafe extern "C" fn(*mut c_void)>,
@@ -376,14 +336,13 @@ struct ParCleanupCb {
     wc: *mut ParWorkerCleanup,
     done: bool,
 }
-
 unsafe extern "C" fn par_cleanup_cb(arg: *mut c_void) {
-    let cb = unsafe { &mut *arg.cast::<ParCleanupCb>() };
-    if cb.done {
-        return;
-    }
-    cb.done = true;
     unsafe {
+        let cb = &mut *arg.cast::<ParCleanupCb>();
+        if cb.done {
+            return;
+        }
+        cb.done = true;
         if !cb.build.is_null() {
             let b = cb.build;
             cb.build = ptr::null_mut();
@@ -398,7 +357,6 @@ unsafe extern "C" fn par_cleanup_cb(arg: *mut c_void) {
         }
     }
 }
-
 pub(super) unsafe fn participate(
     storage: &CScopeStorageFull,
     heap: *mut sift_abi::HostRel,
@@ -734,70 +692,70 @@ pub(super) unsafe fn participate(
         });
     }
 }
-
 pub(super) unsafe fn open_merge_readers(
     sh: *mut ParShared,
     out_len: *const CHandoffLen,
     np: i32,
     mr: &mut ParMergeReaders,
 ) {
-    Phase::OpenMergeReaders.visit();
-    mr.np = np;
-    let n = np.max(1) as usize;
-    let alloc_zero =
-        |sz: usize| -> *mut c_void { crate::f2::scope::store::common::host_alloc_cur_a8(sz, true) };
-    mr.readers = alloc_zero(size_of::<CHandoffReader>() * n).cast();
-    mr.metas = alloc_zero(size_of::<SiftScopeMetaC>() * n).cast();
-    mr.src = alloc_zero(size_of::<SiftScopeMergeSrcC>() * n).cast();
-    for who in 0..np {
-        let (len, r) = unsafe { (*out_len.add(who as usize), mr.readers.add(who as usize)) };
-        unsafe { handoff_open(sh, who, MODE_BUILD, len, r) };
-        let sec = SiftScopeSectionC {
-            p: ptr::null(),
-            len: len.raw_len,
-            off: 0,
-            read: sift_handoff_read as *const c_void,
-            arg: r.cast(),
+    unsafe {
+        Phase::OpenMergeReaders.visit();
+        mr.np = np;
+        let n = np.max(1) as usize;
+        let alloc_zero = |sz: usize| -> *mut c_void {
+            crate::f2::scope::store::common::host_alloc_cur_a8(sz, true)
         };
-        let meta = unsafe { mr.metas.add(who as usize) };
-        let _ = unsafe { sift_scope_meta_open_range(meta, &sec, 0) };
-        unsafe {
-            let mut src: SiftScopeMergeSrcC = core::mem::zeroed();
-            src.meta = meta;
-            *mr.src.add(who as usize) = src;
+        mr.readers = alloc_zero(size_of::<CHandoffReader>() * n).cast();
+        mr.metas = alloc_zero(size_of::<SiftScopeMetaC>() * n).cast();
+        mr.src = alloc_zero(size_of::<SiftScopeMergeSrcC>() * n).cast();
+        for who in 0..np {
+            let (len, r) = (*out_len.add(who as usize), mr.readers.add(who as usize));
+            handoff_open(sh, who, MODE_BUILD, len, r);
+            let sec = SiftScopeSectionC {
+                p: ptr::null(),
+                len: len.raw_len,
+                off: 0,
+                read: sift_handoff_read as *const c_void,
+                arg: r.cast(),
+            };
+            let meta = mr.metas.add(who as usize);
+            let _ = sift_scope_meta_open_range(meta, &sec, 0);
+            {
+                let mut src: SiftScopeMergeSrcC = core::mem::zeroed();
+                src.meta = meta;
+                *mr.src.add(who as usize) = src;
+            }
         }
     }
 }
-
 pub(super) unsafe fn close_merge_readers(mr: &mut ParMergeReaders) {
-    if mr.readers.is_null() {
-        return;
-    }
-    for who in 0..mr.np as usize {
-        unsafe {
+    unsafe {
+        if mr.readers.is_null() {
+            return;
+        }
+        for who in 0..mr.np as usize {
             if !mr.metas.is_null() && (*mr.metas.add(who)).len > 0 {
                 sift_scope_meta_close(mr.metas.add(who));
             }
             sift_handoff_reader_close(mr.readers.add(who).cast());
         }
-    }
-    unsafe {
-        if !mr.src.is_null() {
-            sift_host_free(mr.src);
+        {
+            if !mr.src.is_null() {
+                sift_host_free(mr.src);
+            }
+            if !mr.metas.is_null() {
+                sift_host_free(mr.metas);
+            }
+            sift_host_free(mr.readers);
         }
-        if !mr.metas.is_null() {
-            sift_host_free(mr.metas);
-        }
-        sift_host_free(mr.readers);
+        *mr = ParMergeReaders {
+            np: 0,
+            readers: ptr::null_mut(),
+            metas: ptr::null_mut(),
+            src: ptr::null_mut(),
+        };
     }
-    *mr = ParMergeReaders {
-        np: 0,
-        readers: ptr::null_mut(),
-        metas: ptr::null_mut(),
-        src: ptr::null_mut(),
-    };
 }
-
 unsafe extern "C" fn range_done_cb() {
     Phase::RangeDone.visit();
     sift_pg_w6b_progress_unit();

@@ -1,7 +1,4 @@
-//! Split submodule of `write`.
-
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn part_encode_schema_impl(
     out: *mut CStringInfoData,
@@ -18,7 +15,6 @@ pub(crate) fn part_encode_schema_impl(
     has_defaults: bool,
     defaults_stamp: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if ncol_ids != 0 && ncol_ids != nc {
             return Err(invalid_err(format!(
@@ -59,7 +55,6 @@ pub(crate) fn part_encode_schema_impl(
             if rem == 0 {
                 return Ok(());
             }
-
             use crate::f2::consts::ZEROS;
             let rc = crate::c::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), 8 - rem, eb);
             if rc != SiftStatus::Ok {
@@ -123,7 +118,6 @@ pub(crate) fn part_encode_schema_impl(
         Ok(())
     }
 }
-
 pub(crate) fn part_add_tstride_section_impl(
     secs: *mut CSecInput,
     nsec: *mut c_int,
@@ -131,7 +125,6 @@ pub(crate) fn part_add_tstride_section_impl(
     tstride_off: *mut u32,
     tstride: *const CPartBuf,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut ts = CPartBuf {
             data: ptr::null_mut(),
@@ -166,7 +159,6 @@ pub(crate) fn part_add_tstride_section_impl(
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-
         sift_part_add_section(
             secs,
             nsec,
@@ -176,17 +168,14 @@ pub(crate) fn part_add_tstride_section_impl(
             ts.len,
             false,
         );
-
         Ok(())
     }
 }
-
 pub(super) fn part_promos(
     rows: &CRows,
     dicts: *mut *mut c_void,
     npromo: &mut c_int,
 ) -> Result<*mut CColPromo, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nc = rows.ncols;
         let pm = scope_alloc(
@@ -194,9 +183,7 @@ pub(super) fn part_promos(
             true,
         )?
         .cast::<CColPromo>();
-        let cols = rows.cols;
-        let decl = rows.preagg_decl;
-        let nrows = rows.nrows;
+        let (cols, decl, nrows) = (rows.cols, rows.preagg_decl, rows.nrows);
         let mut eb = SiftErrBuf::zeroed();
         for c in 0..nc as usize {
             let dict = if !dicts.is_null() {
@@ -244,7 +231,6 @@ pub(super) fn part_promos(
         Ok(pm)
     }
 }
-
 pub(super) fn write_rows_impl(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
@@ -254,7 +240,6 @@ pub(super) fn write_rows_impl(
     rows: *const c_void,
     memory: *mut *mut c_void,
 ) -> Result<CPartDesc, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_gpw_phase_visit(0);
         let input = &*rows.cast::<CRows>();
@@ -266,18 +251,15 @@ pub(super) fn write_rows_impl(
         let old = sift_r3_mcxt_switch((*w).cx.cast());
         let res = (|| -> Result<(), SiftError> {
             let mut eb = SiftErrBuf::zeroed();
-
             (*w).single_rows = rows;
             (*w).single_memory = memory;
-
             let rc =
                 sift_r3_gpw_buf_reserve_try(&mut (*w).gstart_buf, ((n as u64) + 1) * 4, &mut eb);
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
             (*w).gstart = (*w).gstart_buf.data.cast();
-            let mut from = 0;
-            let mut ng = 0;
+            let (mut from, mut ng) = (0, 0);
             while from < n {
                 *(*w).gstart.add(ng as usize) = from;
                 from += rows_granule_len_impl(input, from)?;
@@ -302,12 +284,10 @@ pub(super) fn write_rows_impl(
                 if rc != SiftStatus::Ok {
                     return Err(err_from_buf(rc, &eb));
                 }
-
                 (*w).dicts = dicts;
                 (*w).promos = promos;
                 (*w).npromo = npromo;
                 (*w).codecs = codecs;
-
                 if !dicts.is_null() || (*codecs).nentries > 0 {
                     put_dicts(input, tier, dicts, codecs, &mut (*w).dictsec)?;
                 }
@@ -344,90 +324,71 @@ pub(super) fn write_rows_impl(
         part_rows_writer_finish_impl(w)
     }
 }
-
-// ---- Direct non-throwing C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_part_compressible_bytes(rows: *const c_void, data_bytes: u64) -> u64 {
-    let input = unsafe { &*rows.cast::<CRows>() };
-    let nc = input.ncols as usize;
-    let nr = input.nrows as u64;
-    let cols = input.cols;
-    let mut raw = 0u64;
-    for c in 0..nc {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe { (*cols.add(c)).hint } == SIFT_CHINT_UUID {
-            raw += 16 * nr;
-        }
-    }
-    data_bytes.saturating_sub(raw)
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_granule_xid_bounds(xmin: *const u32, cnt: c_int, gi: *mut CGranuleIn) {
-    let mut lo = 0u32;
-    let mut hi = 0u32;
-    let mut frozen = true;
-    for &x in unsafe { sift_pg_base::guard::opt_slice(xmin, cnt as usize) } {
-        if xid_is_normal(x) {
-            frozen = false;
-            lo = if lo != 0 && xid_precedes(lo, x) {
-                lo
-            } else {
-                x
-            };
-            hi = if hi != 0 && xid_follows(hi, x) { hi } else { x };
-        }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
+        let input = &*rows.cast::<CRows>();
+        let (nc, nr, cols) = (input.ncols as usize, input.nrows as u64, input.cols);
+        let mut raw = 0u64;
+        for c in 0..nc {
+            if (*cols.add(c)).hint == SIFT_CHINT_UUID {
+                raw += 16 * nr;
+            }
+        }
+        data_bytes.saturating_sub(raw)
+    }
+}
+pub unsafe fn sift_granule_xid_bounds(xmin: *const u32, cnt: c_int, gi: *mut CGranuleIn) {
+    unsafe {
+        let (mut lo, mut hi, mut frozen) = (0u32, 0u32, true);
+        for &x in sift_pg_base::guard::opt_slice(xmin, cnt as usize) {
+            if xid_is_normal(x) {
+                frozen = false;
+                lo = if lo != 0 && xid_precedes(lo, x) {
+                    lo
+                } else {
+                    x
+                };
+                hi = if hi != 0 && xid_follows(hi, x) { hi } else { x };
+            }
+        }
         (*gi).all_frozen = frozen;
         (*gi).min_xid = sift_r3_gpw_xid_to_fxid(if frozen { FROZEN_XID } else { lo });
         (*gi).max_xid = sift_r3_gpw_xid_to_fxid(if frozen { FROZEN_XID } else { hi });
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_exc_classify_col(c: *const CColIn, nv: c_int, n_entries: &mut u32) -> u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let col = unsafe { &*c };
-    let mut cf = 0u16;
-    let mut n = 0u32;
-    for (r, &t) in unsafe { sift_pg_base::guard::opt_slice(col.tag, nv as usize) }
-        .iter()
-        .enumerate()
-    {
-        if t == 0 {
-            continue;
-        }
-        n += 1;
-        if t == SIFT_COLTAG_WIDE_BLOB {
-            cf |= SIFT_EXC_CLS_WIDE_BLOB;
-        } else if t == SIFT_COLTAG_UNSURE {
-            cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
-        } else if t <= SIFT_COLTAG_ROOTKEY {
-            cf |= 1u16 << t;
-            let xplen = col_xplen(col);
-            if t == SIFT_COLTAG_STRING && !xplen.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let xl = unsafe { *xplen.add(r) };
-                if xl > 0 && xl <= MAX_INDEX_TERM_BYTES {
-                    cf |= SIFT_EXC_CLS_SHORT_STR;
-                }
+    unsafe {
+        let col = &*c;
+        let (mut cf, mut n) = (0u16, 0u32);
+        for (r, &t) in (sift_pg_base::guard::opt_slice(col.tag, nv as usize))
+            .iter()
+            .enumerate()
+        {
+            if t == 0 {
+                continue;
             }
-        } else {
-            cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
+            n += 1;
+            if t == SIFT_COLTAG_WIDE_BLOB {
+                cf |= SIFT_EXC_CLS_WIDE_BLOB;
+            } else if t == SIFT_COLTAG_UNSURE {
+                cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
+            } else if t <= SIFT_COLTAG_ROOTKEY {
+                cf |= 1u16 << t;
+                let xplen = col_xplen(col);
+                if t == SIFT_COLTAG_STRING && !xplen.is_null() {
+                    let xl = *xplen.add(r);
+                    if xl > 0 && xl <= MAX_INDEX_TERM_BYTES {
+                        cf |= SIFT_EXC_CLS_SHORT_STR;
+                    }
+                }
+            } else {
+                cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
+            }
         }
+        *n_entries = n;
+        if n > 0 { cf | SIFT_EXC_CLS_VALID } else { 0 }
     }
-    *n_entries = n;
-    if n > 0 { cf | SIFT_EXC_CLS_VALID } else { 0 }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_part_add_section(
     secs: *mut CSecInput,
     n: *mut c_int,
@@ -437,10 +398,8 @@ pub unsafe extern "C" fn sift_part_add_section(
     len: u64,
     inl: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = *n;
-
         *n = idx + 1;
         *secs.add(idx as usize) = CSecInput {
             tag,
@@ -455,28 +414,20 @@ pub unsafe extern "C" fn sift_part_add_section(
         };
     }
 }
-
-// ---- Throwing C entrypoints ----
-
 pub(crate) fn sift_r3_row_elems_fit(n: u64) -> Result<(), sift_host::SiftError> {
     row_elems_fit_impl(n)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_rows_granule_len(
     rows: *const c_void,
     from: c_int,
     out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let n = rows_granule_len_impl(unsafe { &*rows.cast::<CRows>() }, from)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = n };
-    Ok(())
+    unsafe {
+        let n = rows_granule_len_impl(&*rows.cast::<CRows>(), from)?;
+        *out = n;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_granule_summarize(
     g: u32,
@@ -519,9 +470,6 @@ pub(crate) unsafe fn sift_r3_granule_summarize(
         st,
     )
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_part_encode_schema(
     out: *mut CStringInfoData,
@@ -554,9 +502,6 @@ pub(crate) unsafe fn sift_r3_part_encode_schema(
         defaults_stamp,
     )
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_add_tstride_section(
     secs: *mut CSecInput,
     nsec: *mut c_int,
@@ -566,9 +511,6 @@ pub unsafe fn sift_r3_part_add_tstride_section(
 ) -> Result<(), sift_host::SiftError> {
     part_add_tstride_section_impl(secs, nsec, ng, tstride_off, tstride)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_write_rows(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
@@ -580,7 +522,6 @@ pub unsafe fn sift_r3_part_write_rows(
     out: *mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     let d = write_rows_impl(rel, part_id, part_gen, level, tier, rows, memory)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = d };
     Ok(())
 }

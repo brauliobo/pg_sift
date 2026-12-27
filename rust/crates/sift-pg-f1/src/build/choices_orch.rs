@@ -1,21 +1,14 @@
-//! Rust orchestration for Format 1 index choices derivation, `sift.help`,
-//! and scan-compression reporting (`build/{choices,publish}.c`).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::fmt::Write;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
+use crate::abi::bm::SIFT_COL_FORMAT_ORDLAYOUT;
+use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
 use crate::root::choices_cube_exports::{sift_rs_ch_kind_bit, sift_rs_ch_order_minor};
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 use crate::table::host_helpers::host_alloc;
-
-use crate::abi::bm::SIFT_COL_FORMAT_ORDLAYOUT;
-use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::fmt::Write;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 /// C-ABI mirror of `SiftMsgRow` (`src/col/f1/build/choices_gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -33,9 +26,7 @@ pub struct SiftMsgRowC {
     pub typical: *const c_char,
     pub doc: *const c_char,
 }
-
 pub use crate::table::col::dict_ser::SiftCcScanSumC;
-
 /// C-ABI mirror of `SiftCcScanTerms` (`src/col/hll.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -47,7 +38,6 @@ pub struct SiftCcScanTermsC {
     pub benefit: f64,
     pub cost: f64,
 }
-
 fn cstr(p: *const c_char) -> &'static str {
     if p.is_null() {
         ""
@@ -55,40 +45,33 @@ fn cstr(p: *const c_char) -> &'static str {
         unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("")
     }
 }
-
 fn alloc_cstr(mcxt: *mut HostMemCtx, s: &str) -> *mut c_char {
-    let n = s.len();
-    let dst = unsafe { host_alloc(mcxt, n + 1, 1, false) }.cast::<u8>();
-    if n > 0 {
-        unsafe { ptr::copy_nonoverlapping(s.as_ptr(), dst, n) };
+    unsafe {
+        let n = s.len();
+        let dst = (host_alloc(mcxt, n + 1, 1, false)).cast::<u8>();
+        if n > 0 {
+            ptr::copy_nonoverlapping(s.as_ptr(), dst, n);
+        }
+        *dst.add(n) = 0;
+        dst.cast::<c_char>()
     }
-    unsafe { *dst.add(n) = 0 };
-    dst.cast::<c_char>()
 }
-
-/// Looks up a `SiftMsgRow` by `id` in `rows[..nrows]`.
-///
-/// # Safety
-/// `rows[..nrows]` and `id` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_ch_find_msg_row(
     rows: *const SiftMsgRowC,
     nrows: c_int,
     id: *const c_char,
 ) -> *const SiftMsgRowC {
-    let want = cstr(id);
-    for i in 0..(nrows.max(0) as usize) {
-        let r = unsafe { rows.add(i) };
-        if cstr(unsafe { (*r).id }) == want {
-            return r;
+    unsafe {
+        let want = cstr(id);
+        for i in 0..(nrows.max(0) as usize) {
+            let r = rows.add(i);
+            if cstr((*r).id) == want {
+                return r;
+            }
         }
+        ptr::null()
     }
-    ptr::null()
 }
-
-/// Rust implementation of `d_order_arrays` + `order_minor` formatting and minor calculation.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_arrays(
     mcxt: *mut HostMemCtx,
@@ -114,7 +97,6 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_arrays(
     out_cost: *mut *mut c_char,
     out_minor: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = ncols.max(0) as usize;
         let mut nm = String::new();
@@ -178,19 +160,12 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_arrays(
             ptr::null_mut()
         };
         let _ = al;
-
         *out_val = alloc_cstr(mcxt, &nm);
         *out_cost = cost_p;
         *out_minor = minor;
-
         true
     }
 }
-
-/// Rust implementation of `d_order_layout`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
     mcxt: *mut HostMemCtx,
@@ -208,12 +183,9 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
     out_cost: *mut *mut c_char,
     out_minor: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = ncols.max(0) as usize;
-        let mut out = String::new();
-        let mut cost = String::new();
-        let mut any = false;
+        let (mut out, mut cost, mut any) = (String::new(), String::new(), false);
         for (c, s) in sift_pg_base::guard::opt_slice(ls, nc).iter().enumerate() {
             if s.gord_rows <= 0.0 {
                 continue;
@@ -241,7 +213,6 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
         if out.is_empty() || !(any || explicit_opt) {
             return false;
         }
-
         *out_val = alloc_cstr(mcxt, &out);
         *out_cost = alloc_cstr(mcxt, &cost);
         *out_minor = if any {
@@ -249,15 +220,9 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
         } else {
             0
         };
-
         true
     }
 }
-
-/// Rust implementation of `d_key_overflow`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_ch_derive_key_overflow(
     mcxt: *mut HostMemCtx,
     defs: *const SiftColDef,
@@ -265,7 +230,6 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_key_overflow(
     ls: *const SiftColLeafStatsC,
     out_val: *mut *mut c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = ncols.max(0) as usize;
         let mut nm = String::new();
@@ -294,11 +258,6 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_key_overflow(
         true
     }
 }
-
-/// Rust implementation of `sift_r3_ch_help` scan and error reporting.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ch_help_run(
     rsi: *mut c_void,
@@ -315,76 +274,78 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
     ) -> bool,
     put_row_cb: unsafe extern "C" fn(rsi: *mut c_void, cells: *const *const c_char, n: c_int),
 ) -> Result<(), SiftError> {
-    let want = cstr(slug);
-    let mut found = all;
-    for r in unsafe { sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) } {
-        if !all && cstr(r.id) != want {
-            continue;
-        }
-        let off_s = cstr(r.off);
-        let off_replaced = if off_s.is_empty() {
-            String::new()
-        } else {
-            let mut tmp = off_s.replace("%s", "<index>");
-            tmp.push('\0');
-            tmp
-        };
-        let off_ptr = if off_replaced.is_empty() {
-            c"".as_ptr()
-        } else {
-            off_replaced.as_ptr().cast::<c_char>()
-        };
-        let cells = [
-            r.id, r.kind, r.level, r.message, r.detail, r.hint, r.decision, r.why, off_ptr, r.doc,
-        ];
-        found = true;
-        unsafe { put_row_cb(rsi, cells.as_ptr(), cells.len() as c_int) };
-    }
-    if !all {
-        let mut i: c_int = 1;
-        loop {
-            let (mut rslug, mut text, mut action) = (ptr::null(), ptr::null(), ptr::null());
-            let mut limit = false;
-            if !unsafe { refusal_cb(i, &mut rslug, &mut text, &mut action, &mut limit) } {
-                break;
-            }
-            i += 1;
-            if cstr(rslug) != want {
+    unsafe {
+        let want = cstr(slug);
+        let mut found = all;
+        for r in sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) {
+            if !all && cstr(r.id) != want {
                 continue;
             }
-            let why = if limit {
-                c"The query has more of something than a fixed limit of the scan.".as_ptr()
+            let off_s = cstr(r.off);
+            let off_replaced = if off_s.is_empty() {
+                String::new()
             } else {
-                c"The scan does not answer this shape of query.".as_ptr()
+                let mut tmp = off_s.replace("%s", "<index>");
+                tmp.push('\0');
+                tmp
+            };
+            let off_ptr = if off_replaced.is_empty() {
+                c"".as_ptr()
+            } else {
+                off_replaced.as_ptr().cast::<c_char>()
             };
             let cells = [
-                rslug,
-                c"refusal".as_ptr(),
-                c"".as_ptr(),
-                text,
-                c"".as_ptr(),
-                action,
-                c"".as_ptr(),
-                why,
-                c"".as_ptr(),
-                c"USAGE.md#why-a-query-kept-the-normal-plan".as_ptr(),
+                r.id, r.kind, r.level, r.message, r.detail, r.hint, r.decision, r.why, off_ptr,
+                r.doc,
             ];
             found = true;
-            unsafe { put_row_cb(rsi, cells.as_ptr(), cells.len() as c_int) };
+            put_row_cb(rsi, cells.as_ptr(), cells.len() as c_int);
         }
-    }
-    if !found {
-        return Err(SiftError::HostSqlState {
+        if !all {
+            let mut i: c_int = 1;
+            loop {
+                let (mut rslug, mut text, mut action) = (ptr::null(), ptr::null(), ptr::null());
+                let mut limit = false;
+                if !(refusal_cb(i, &mut rslug, &mut text, &mut action, &mut limit)) {
+                    break;
+                }
+                i += 1;
+                if cstr(rslug) != want {
+                    continue;
+                }
+                let why = if limit {
+                    c"The query has more of something than a fixed limit of the scan.".as_ptr()
+                } else {
+                    c"The scan does not answer this shape of query.".as_ptr()
+                };
+                let cells = [
+                    rslug,
+                    c"refusal".as_ptr(),
+                    c"".as_ptr(),
+                    text,
+                    c"".as_ptr(),
+                    action,
+                    c"".as_ptr(),
+                    why,
+                    c"".as_ptr(),
+                    c"USAGE.md#why-a-query-kept-the-normal-plan".as_ptr(),
+                ];
+                found = true;
+                put_row_cb(rsi, cells.as_ptr(), cells.len() as c_int);
+            }
+        }
+        if !found {
+            return Err(SiftError::HostSqlState {
             sqlstate: crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE,
             detail: String::new(),
             hint: "SELECT id FROM sift.help() lists the messages and choices, SELECT slug FROM sift.refusal_slugs() the refusals.".into(),
             msg: format!("no message, choice or refusal \"{want}\""),
         });
+        }
+        let _ = sift_rs_ch_kind_bit;
+        Ok(())
     }
-    let _ = sift_rs_ch_kind_bit;
-    Ok(())
 }
-
 fn scan_bytes_fmt(b: f64) -> String {
     if b >= 1e6 {
         format!("{:.1} MB", (b / 1e5).floor() / 10.0)
@@ -394,11 +355,6 @@ fn scan_bytes_fmt(b: f64) -> String {
         format!("about {:.0} kB", (b / 1e3).floor())
     }
 }
-
-/// Rust implementation of `sift_colb_scan_report` formatting loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_colb_scan_report_fmt(
     mcxt: *mut HostMemCtx,
@@ -413,78 +369,77 @@ pub unsafe fn sift_rs_colb_scan_report_fmt(
     nkept_out: &mut c_int,
     detail_out: &mut *mut c_char,
 ) -> bool {
-    let mut detail = String::new();
-    let mut nlz4: c_int = 0;
-    let mut nkept: c_int = 0;
-    let mut dict = false;
-    let mut any = false;
-    let ml = max_leaves.max(0) as usize;
-    let nl = (nleaves.max(0) as usize).min(ml);
-    for kind in 0..(nkinds.max(0) as usize) {
-        for leaf in 0..nl {
-            let base = (kind * ml + leaf) * 2;
-            let (lz4, kept) = unsafe { (&*sums.add(base), &*sums.add(base + 1)) };
-            if lz4.n + kept.n == 0 {
-                continue;
+    unsafe {
+        let mut detail = String::new();
+        let mut nlz4: c_int = 0;
+        let mut nkept: c_int = 0;
+        let (mut dict, mut any) = (false, false);
+        let ml = max_leaves.max(0) as usize;
+        let nl = (nleaves.max(0) as usize).min(ml);
+        for kind in 0..(nkinds.max(0) as usize) {
+            for leaf in 0..nl {
+                let base = (kind * ml + leaf) * 2;
+                let (lz4, kept) = (&*sums.add(base), &*sums.add(base + 1));
+                if lz4.n + kept.n == 0 {
+                    continue;
+                }
+                let (z, l, raw) = (lz4.z + kept.z, lz4.l + kept.l, lz4.raw + kept.raw);
+                let mut t = SiftCcScanTermsC::default();
+                terms_cb(z, l, raw, &mut t);
+                if lz4.n == 0 && (l > 0.95 * raw || t.benefit < 0.75 * t.cost) {
+                    continue;
+                }
+                if lz4.n > 0 {
+                    nlz4 += 1;
+                } else {
+                    nkept += 1;
+                }
+                dict |= kind == 0 && lz4.n > 0;
+                any = true;
+                let name = cstr(leaf_name_cb(ctx, leaf as c_int));
+                let kname = if kind == 0 {
+                    "dictionary"
+                } else {
+                    "long strings"
+                };
+                let status = if lz4.n == 0 {
+                    "zstd kept".to_string()
+                } else if kept.n == 0 {
+                    "lz4".to_string()
+                } else {
+                    format!(
+                        "lz4 in {} of {} parts, zstd in the rest",
+                        lz4.n,
+                        lz4.n + kept.n
+                    )
+                };
+                if !detail.is_empty() {
+                    detail.push('\n');
+                }
+                let _ = write!(
+                    detail,
+                    "{name} ({kname}): {status}; a test reads {:.1} M instructions a MB of text with zstd and {:.1} M with lz4 ({:.1} times fewer), lz4 takes {} more ({:+.0}%): benefit {:.0} against cost {:.0}.",
+                    t.zipb,
+                    t.lipb,
+                    t.speedup,
+                    scan_bytes_fmt(l - z),
+                    t.growth,
+                    t.benefit,
+                    t.cost
+                );
             }
-            let z = lz4.z + kept.z;
-            let l = lz4.l + kept.l;
-            let raw = lz4.raw + kept.raw;
-            let mut t = SiftCcScanTermsC::default();
-            unsafe { terms_cb(z, l, raw, &mut t) };
-            if lz4.n == 0 && (l > 0.95 * raw || t.benefit < 0.75 * t.cost) {
-                continue;
-            }
-            if lz4.n > 0 {
-                nlz4 += 1;
-            } else {
-                nkept += 1;
-            }
-            dict |= kind == 0 && lz4.n > 0;
-            any = true;
-            let name = cstr(unsafe { leaf_name_cb(ctx, leaf as c_int) });
-            let kname = if kind == 0 {
-                "dictionary"
-            } else {
-                "long strings"
-            };
-            let status = if lz4.n == 0 {
-                "zstd kept".to_string()
-            } else if kept.n == 0 {
-                "lz4".to_string()
-            } else {
-                format!(
-                    "lz4 in {} of {} parts, zstd in the rest",
-                    lz4.n,
-                    lz4.n + kept.n
-                )
-            };
-            if !detail.is_empty() {
-                detail.push('\n');
-            }
-            let _ = write!(
-                detail,
-                "{name} ({kname}): {status}; a test reads {:.1} M instructions a MB of text with zstd and {:.1} M with lz4 ({:.1} times fewer), lz4 takes {} more ({:+.0}%): benefit {:.0} against cost {:.0}.",
-                t.zipb,
-                t.lipb,
-                t.speedup,
-                scan_bytes_fmt(l - z),
-                t.growth,
-                t.benefit,
-                t.cost
-            );
         }
-    }
-    if !any {
-        return false;
-    }
-    if dict {
-        detail.push_str(
+        if !any {
+            return false;
+        }
+        if dict {
+            detail.push_str(
             "\nLZ4 blocks of dictionaries need column format minor 29, which releases before 3.6 refuse.",
         );
+        }
+        *nlz4_out = nlz4;
+        *nkept_out = nkept;
+        *detail_out = alloc_cstr(mcxt, &detail);
+        true
     }
-    *nlz4_out = nlz4;
-    *nkept_out = nkept;
-    *detail_out = alloc_cstr(mcxt, &detail);
-    true
 }

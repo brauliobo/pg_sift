@@ -1,15 +1,9 @@
-//! Live Rust FFI implementation replacing `src/col/f2/scope/bridge_skip.c`.
-
+use super::host_palloc;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::host_result;
 use std::cell::RefCell;
-
-use sift_abi::{HostMemCtx, HostRel};
-
-use super::host_palloc;
-
-/// Exact C ABI layout of `SiftBridgeUnnamed` (328 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBridgeUnnamed {
@@ -17,20 +11,17 @@ pub struct CSiftBridgeUnnamed {
     pub part_id: u64,
     pub dead: *const c_void,
 }
-
 #[derive(Default)]
 struct U64HashSet {
     keys: Vec<u64>,
     mask: usize,
     count: usize,
 }
-
 impl U64HashSet {
     #[inline]
     fn slot(key: u64, mask: usize) -> usize {
         ((key.wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 32) as usize & mask
     }
-
     fn has(&self, key: u64) -> bool {
         if self.keys.is_empty() || key == 0 {
             return false;
@@ -46,7 +37,6 @@ impl U64HashSet {
         sift_f2b_hook_meta_probe_step();
         false
     }
-
     fn add(&mut self, key: u64) -> bool {
         {
             if key == 0 {
@@ -88,7 +78,6 @@ impl U64HashSet {
         }
     }
 }
-
 struct BridgeSkipEntry {
     owner: usize,
     pinned: bool,
@@ -98,12 +87,10 @@ struct BridgeSkipEntry {
     unnamed_set: U64HashSet,
     unnamed: Vec<CSiftBridgeUnnamed>,
 }
-
 thread_local! {
     static SKIP_LIST: RefCell<Vec<BridgeSkipEntry>> = const { RefCell::new(Vec::new()) };
     static SKIP_CBS_REG: RefCell<bool> = const { RefCell::new(false) };
 }
-
 use super::dj_rt::{
     sift_pg_bridge_pin_rel as sift_f2b_hook_bridge_pin_rel,
     sift_pg_bridge_register_cbs as sift_f2b_hook_bridge_register_cbs,
@@ -111,8 +98,6 @@ use super::dj_rt::{
     sift_pg_bridge_unpin_lockrel as sift_f2b_hook_bridge_unpin_lockrel,
     sift_pg_meta_probe_step as sift_f2b_hook_meta_probe_step,
 };
-
-/// Called from PG XactCallback when a transaction ends.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_bridge_xact_end() {
     crate::ffi_catch_or!((), {
@@ -125,8 +110,6 @@ pub extern "C" fn sift_rs_f2b_bridge_xact_end() {
         });
     });
 }
-
-/// Called from PG SubXactCallback on subtransaction abort/commit.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_bridge_subxact_end(
     is_abort: bool,
@@ -150,11 +133,6 @@ pub extern "C" fn sift_rs_f2b_bridge_subxact_end(
         });
     });
 }
-
-/// Called from PG MemoryContextCallback when an owner's context resets/deletes.
-///
-/// # Safety
-/// `owner` is the opaque pointer originally registered.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_bridge_unlink(owner: *const c_void) {
     crate::ffi_catch_or!((), {
@@ -175,14 +153,12 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_unlink(owner: *const c_void) {
         }
     });
 }
-
 fn ensure_entry(owner: *const c_void, cx: *mut HostMemCtx) -> Result<(), sift_host::SiftError> {
     let key = owner as usize;
     let exists = SKIP_LIST.with(|cell| cell.borrow().iter().any(|e| e.owner == key));
     if exists {
         return Ok(());
     }
-    // SAFETY: registers PG MemoryContextCallback inside `SIFT_HOST_TRY`.
     unsafe { host_result!(sift_f2b_hook_bridge_register_mcxt(cx, owner)) }?;
     SKIP_LIST.with(|cell| {
         cell.borrow_mut().push(BridgeSkipEntry {
@@ -197,11 +173,6 @@ fn ensure_entry(owner: *const c_void, cx: *mut HostMemCtx) -> Result<(), sift_ho
     });
     Ok(())
 }
-
-/// Replaces `sift_f2s_bridge_pin` (`src/col/f2/scope/bridge_skip.c`).
-///
-/// # Safety
-/// `owner`, `cx`, `rel`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
     owner: *const c_void,
     cx: *mut HostMemCtx,
@@ -231,9 +202,8 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
         sift_f2b_hook_bridge_register_cbs();
     }
     let mut lock_rel = 0u64;
-    let subxid = sift_pg_base::guard::host_out(0u32, |output, eb| {
-        // SAFETY: touches xact and pins vacuum horizon inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, output, eb) }
+    let subxid = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+        sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, output, eb)
     })?;
     SKIP_LIST.with(|cell| {
         if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {
@@ -244,11 +214,6 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
     });
     Ok(())
 }
-
-/// Replaces `sift_f2s_bridge_unpin` (`src/col/f2/scope/bridge_skip.c`).
-///
-/// # Safety
-/// `owner` is an opaque owner pointer.
 pub(crate) unsafe fn sift_f2s_bridge_unpin(owner: *const c_void) {
     let key = owner as usize;
     let lock_rel = SKIP_LIST.with(|cell| {
@@ -265,11 +230,6 @@ pub(crate) unsafe fn sift_f2s_bridge_unpin(owner: *const c_void) {
         sift_f2b_hook_bridge_unpin_lockrel(lr);
     }
 }
-
-/// Replaces `sift_f2s_bridge_mark_replacements` (`src/col/f2/scope/bridge_skip.c`).
-///
-/// # Safety
-/// `owner`, `cx`, `new_gens` (`nnew` items) must be valid.
 pub(crate) unsafe fn sift_rs_f2b_bridge_mark_replacements(
     owner: *const c_void,
     cx: *mut HostMemCtx,
@@ -281,7 +241,6 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_replacements(
     }
     ensure_entry(owner, cx)?;
     let key = owner as usize;
-    // SAFETY: `new_gens` holds `nnew` entries.
     let gens = unsafe { core::slice::from_raw_parts(new_gens, nnew as usize) };
     SKIP_LIST.with(|cell| {
         if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {
@@ -292,11 +251,6 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_replacements(
     });
     Ok(())
 }
-
-/// Replaces `sift_f2s_bridge_is_replacement` (`src/col/f2/scope/bridge_skip.c`).
-///
-/// # Safety
-/// `owner` is an opaque owner pointer.
 pub(crate) unsafe fn sift_f2s_bridge_is_replacement(owner: *const c_void, part_gen: u64) -> bool {
     let key = owner as usize;
     SKIP_LIST.with(|cell| {
@@ -306,11 +260,6 @@ pub(crate) unsafe fn sift_f2s_bridge_is_replacement(owner: *const c_void, part_g
             .is_some_and(|e| e.repl_set.has(part_gen))
     })
 }
-
-/// Replaces `sift_f2s_bridge_mark_unnamed` (`src/col/f2/scope/bridge_skip.c`).
-///
-/// # Safety
-/// `owner`, `cx`, `desc` (312 bytes) must be valid.
 pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
     owner: *const c_void,
     cx: *mut HostMemCtx,
@@ -322,7 +271,6 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
     ensure_entry(owner, cx)?;
     let key = owner as usize;
     let mut desc_copy = [0u8; 312];
-    // SAFETY: `desc` points to a valid `SiftPartDesc` (312 bytes).
     unsafe { ptr::copy_nonoverlapping(desc, desc_copy.as_mut_ptr(), 312) };
     SKIP_LIST.with(|cell| {
         if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key)
@@ -338,30 +286,25 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
     let _ = host_palloc;
     Ok(())
 }
-
-/// Replaces `sift_f2s_bridge_unnamed` (`src/col/f2/scope/bridge_skip.c`).
-///
-/// # Safety
-/// `n` must be a valid writable pointer.
 pub(crate) unsafe fn sift_f2s_bridge_unnamed(
     owner: *const c_void,
     n: *mut u32,
 ) -> *const CSiftBridgeUnnamed {
-    let key = owner as usize;
-    SKIP_LIST.with(|cell| {
-        let list = cell.borrow();
-        if let Some(e) = list.iter().find(|e| e.owner == key) {
-            // SAFETY: `n` is writable.
-            unsafe { *n = e.unnamed.len() as u32 };
-            if e.unnamed.is_empty() {
-                ptr::null()
+    unsafe {
+        let key = owner as usize;
+        SKIP_LIST.with(|cell| {
+            let list = cell.borrow();
+            if let Some(e) = list.iter().find(|e| e.owner == key) {
+                *n = e.unnamed.len() as u32;
+                if e.unnamed.is_empty() {
+                    ptr::null()
+                } else {
+                    e.unnamed.as_ptr()
+                }
             } else {
-                e.unnamed.as_ptr()
+                *n = 0;
+                ptr::null()
             }
-        } else {
-            // SAFETY: `n` is writable.
-            unsafe { *n = 0 };
-            ptr::null()
-        }
-    })
+        })
+    }
 }

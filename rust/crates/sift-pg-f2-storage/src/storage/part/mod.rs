@@ -1,5 +1,3 @@
-//! Format 2 part format, marks, pruning, skip indices, TIDs, visibility, and sections.
-
 pub mod agg_totals;
 pub mod base;
 pub mod granule_state;

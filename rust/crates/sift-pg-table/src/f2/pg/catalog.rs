@@ -387,7 +387,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_table_pg_invalidate_class(in_oid: u32, err: *mut SiftErrBuf) -> SiftStatus;
 }
-
 pg_call!(rel_namespace(in_oid: u32) -> u32 => sift_table_pg_rel_namespace);
 pg_call!(rel_kind(in_oid: u32) -> u8 => sift_table_pg_rel_kind);
 pg_call!(rel_am(in_oid: u32) -> u32 => sift_table_pg_rel_am);

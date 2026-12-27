@@ -1,15 +1,9 @@
-//! Tail relocation and scope moves.
-
-use core::ffi::{c_int, c_void};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+use super::prims::{CScopeChunkExtent, CTail, sift_f2s3_tail_fsm_action_try};
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
-
-use super::prims::{CScopeChunkExtent, CTail, sift_f2s3_tail_fsm_action_try};
-
+use core::ffi::{c_int, c_void};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_f2s3_tail_xform_root_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -49,7 +43,6 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
         Ok(())
     }
 }
-
 pub unsafe fn sift_f2s3_tail_rehome_packed_try(
     rel: *mut HostRel,
     from: u32,
@@ -58,7 +51,6 @@ pub unsafe fn sift_f2s3_tail_rehome_packed_try(
 ) -> SiftStatus {
     unsafe { crate::f2::storage::root::maint::pack::rehome_packed_try(rel, from, t, err) }
 }
-
 pub(super) unsafe fn tail_fsm_u64(
     rel: *mut HostRel,
     action: c_int,
@@ -72,7 +64,6 @@ pub(super) unsafe fn tail_fsm_u64(
     crate::f2::storage::common::check_eb(st, &eb)?;
     Ok(out)
 }
-
 unsafe extern "C" {
     pub fn sift_f2s3_tail_scope_extent_open_try(
         rel: *mut HostRel,

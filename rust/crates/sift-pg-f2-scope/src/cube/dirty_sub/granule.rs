@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn collect_granule_contrib(
     old: *const SiftScopeMetaC,
@@ -15,21 +14,16 @@ pub(super) unsafe fn collect_granule_contrib(
     sub_granules: *mut u64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oldr = &*old;
         let is_ret = !retired.is_empty() && gran_in_ranges(retired, gref.global_granule_idx);
         let sliced = gref.slice_id < SIFT_SCOPE_INLINE_SCAN;
-        let mut have_live = false;
-
-        let mut spec_shape = SiftScopeShapeC::default();
+        let (mut have_live, mut spec_shape) = (false, SiftScopeShapeC::default());
         let mut old_src = ptr::null();
         let mut bin_cut: *const [f64; 2] = ptr::null();
-        let mut retired_lossless = false;
-        let mut has_spec = false;
+        let (mut retired_lossless, mut has_spec) = (false, false);
         if !spec.is_null() {
             has_spec = true;
-
             sift_f2a_spec_sub_info(
                 spec,
                 &mut spec_shape,
@@ -37,7 +31,6 @@ pub(super) unsafe fn collect_granule_contrib(
                 &mut bin_cut,
                 &mut retired_lossless,
             );
-
             if !old_src.is_null() {
                 src = old_src;
             }
@@ -50,7 +43,6 @@ pub(super) unsafe fn collect_granule_contrib(
             out, shape, has_time, dual_excl, null_filt, err,
         ))?;
         let outr = &mut *out;
-
         if !outr.dual_excl && sliced {
             let mut sl_ok = false;
             let mut sl_cube = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
@@ -66,7 +58,6 @@ pub(super) unsafe fn collect_granule_contrib(
             if sl_ok {
                 sift_scube_free(&mut outr.all);
                 outr.all = sl_cube.assume_init();
-
                 if !outr.has_time || !outr.all.has_time {
                     return Ok(true);
                 }
@@ -99,12 +90,8 @@ pub(super) unsafe fn collect_granule_contrib(
         if is_ret || src.is_null() {
             return Ok(false);
         }
-
-        let mut has_rows_cb = false;
-        let mut has_cube_cb = false;
-
+        let (mut has_rows_cb, mut has_cube_cb) = (false, false);
         crate::f2::cube::abi::sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb);
-
         if gref.slice_id == SIFT_SCOPE_PURE_GRANULE
             && !outr.dual_excl
             && !outr.null_filt
@@ -141,11 +128,9 @@ pub(super) unsafe fn collect_granule_contrib(
             }
             return Ok(true);
         }
-
         if !has_rows_cb {
             return Ok(false);
         }
-
         let gran_cx = crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr(), err)?;
         let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
         let rows = {
@@ -247,11 +232,6 @@ pub(super) unsafe fn collect_granule_contrib(
         Ok(ok)
     }
 }
-
-/// FFI entrypoint for `sift_scope_sub_gran_into`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
     l2: *mut SiftKeySubStateC,
@@ -268,7 +248,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (l2r, gr, la, ta, lm, tm, ld, td, le, te) = {
             *ok_out = false;
@@ -313,10 +292,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
                     return SiftStatus::Ok;
                 }
                 let lex = &mut *l2r.excl;
-                let mut le_mo = *le;
-                let mut le_day = *le;
-                let mut te_mo = *te;
-                let mut te_day = *te;
+                let (mut le_mo, mut le_day, mut te_mo, mut te_day) = (*le, *le, *te, *te);
                 let res = sub_cube_time_tables(
                     &mut lex.all,
                     &mut lex.months,
@@ -357,7 +333,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn sub_cube_time_tables(
     dst_all: &mut SiftScopeCubeAccC,
@@ -376,7 +351,6 @@ unsafe fn sub_cube_time_tables(
     td: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dst_all.row_count < src_all.row_count {
             return Ok(false);

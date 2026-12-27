@@ -1,11 +1,16 @@
-//! Pure-Rust replacements for `sift_r3_uniq_chain_stamp_try`,
-//! `sift_r3_uniq_read_href_page_try`, and `sift_r3_uniq_refresh_batches_try`
-//! in `src/col/f2/uniq/pg.c`, backed by safe `sift_f2_l0::l0_wire`.
-
+use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, write_opt};
+use crate::f2::storage::l0::batch_codec::sift_rs_l0_decode_batch_cols;
+use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
+use crate::f2::storage::l0::ops::sift_r3_l0_rowbuf_free;
+use crate::f2::storage::l0::ops::slab::{BufGuard, read_slab_rows_into};
+use crate::f2::storage::l0::ops::slab::{sift_r3_l0_page_batch_at, sift_r3_l0_slab_stamp};
+use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
+use crate::f2::storage::l0::uniq::pg::sift_r3_uniq_rel_spec_snap_try;
+use crate::f2::storage::l0::uniq::{CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData};
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_int;
 use core::ptr;
-use std::collections::HashSet;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SHARD_DIR_MAGIC,
@@ -14,32 +19,15 @@ use sift_f2_l0::l0_wire::{
 };
 use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_wire::page::{PageReader, SiftPageType};
-
-use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, write_opt};
-use crate::f2::storage::l0::batch_codec::sift_rs_l0_decode_batch_cols;
-use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
-use crate::f2::storage::l0::ops::sift_r3_l0_rowbuf_free;
-use crate::f2::storage::l0::ops::slab::{sift_r3_l0_page_batch_at, sift_r3_l0_slab_stamp};
-use crate::f2::storage::l0::rowbuf::CRowBuf;
-use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
-use crate::f2::storage::l0::uniq::{CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData};
-use crate::guard::{opt_slice, opt_slice_mut};
-
-use crate::f2::storage::l0::uniq::pg::sift_r3_uniq_rel_spec_snap_try;
-
-use crate::f2::storage::l0::ops::slab::{BufGuard, read_slab_rows_into};
-
+use std::collections::HashSet;
 struct UniqRowBufGuard(*mut CRowBuf);
 impl Drop for UniqRowBufGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: frees temporary `CRowBuf`.
             unsafe { sift_r3_l0_rowbuf_free(self.0.cast()) };
         }
     }
 }
-
-/// Pure-Rust replacement for `sift_r3_uniq_chain_stamp_try`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
     index: *mut HostRel,
@@ -52,7 +40,6 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
     dir_sealed: *mut bool,
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bg = BufGuard::read_share(index, tail)?;
         let page = bg.page();
@@ -73,10 +60,8 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
             _pad: 0,
             max_xid: 0,
         };
-
         write_opt(href, (hdr.flags & SIFT_L0_SLAB_HEAPREF) != 0);
         write_opt(rev, (hdr.flags & SIFT_L0_SLAB_REV) != 0);
-
         if want_dir && sift_l0_page_is_dir(page.as_ptr().cast()) {
             if pay.len() < SIFT_L0_SLAB_HDR_SIZE + SIFT_L0_SHARD_DIR_SIZE {
                 return Err(corrupt_err(format!(
@@ -97,7 +82,6 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
                     part_id as u32, d.nshards
                 )));
             }
-
             write_opt(dir, d);
             write_opt(dir_sealed, (hdr.flags & SIFT_L0_SLAB_SEALED) != 0);
         }
@@ -105,8 +89,6 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
         Ok(())
     }
 }
-
-/// Pure-Rust replacement for `sift_r3_uniq_read_href_page_try`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
     index: *mut HostRel,
@@ -134,7 +116,6 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
         )));
     }
     let pgen = pr.opaque().generation;
-    // SAFETY: output pointers are valid; `refs_out` holds `>= prows` `CL0HeapRef` items.
     unsafe {
         write_opt(pgen_out, pgen);
         write_opt(prows_out, prows as u32);
@@ -149,8 +130,6 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
     }
     Ok(())
 }
-
-/// Pure-Rust replacement for `sift_r3_uniq_refresh_batches_try`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
     index: *mut HostRel,
@@ -174,15 +153,12 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
     tids_out: &mut *mut CItemPointerData,
     ntids_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         write_opt(tids_out, ptr::null_mut());
         write_opt(ntids_out, 0);
         write_opt(skip_out, false);
         write_opt(matched_out, false);
-
-        let mut spec = ptr::null();
-        let mut snap = ptr::null_mut();
+        let (mut spec, mut snap) = (ptr::null(), ptr::null_mut());
         let mut eb = SiftErrBuf::zeroed();
         let st0 = sift_r3_uniq_rel_spec_snap_try(index, !rev, &mut spec, &mut snap, &mut eb);
         if st0 != SiftStatus::Ok {
@@ -196,11 +172,8 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
         }
         let _rb_guard = UniqRowBufGuard(rb_ptr);
         let mut from_row = 0u32;
-
         if rev {
-            let mut tail_gen = 0u64;
-            let mut tail_batches = 0u32;
-            let mut tail_used = 0u32;
+            let (mut tail_gen, mut tail_batches, mut tail_used) = (0u64, 0u32, 0u32);
             let mut matched = false;
             let mut seen = HashSet::new();
             let mut blk = tail;
@@ -216,15 +189,13 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                 let pr = PageReader::open(page)?;
                 let pgen = pr.opaque().generation;
                 let info = inspect_slab_page(page, blk, part_id as u32, true)?;
-                let nb = info.hdr.nbatches;
-                let prev = info.hdr.link_blk;
+                let (nb, prev) = (info.hdr.nbatches, info.hdr.link_blk);
                 if blk == tail {
                     tail_gen = pgen;
                     tail_batches = u32::from(nb);
                     tail_used = info.used;
                 }
-                let mut start_b = 0u16;
-                let mut off = SIFT_L0_SLAB_HDR_SIZE as u32;
+                let (mut start_b, mut off) = (0u16, SIFT_L0_SLAB_HDR_SIZE as u32);
                 if s_stamped
                     && blk == s_blk
                     && pgen == s_pgen
@@ -238,7 +209,6 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                 let pay_ptr = page.as_ptr().add(24).cast();
                 for i in start_b..nb {
                     let mut bptr = ptr::null();
-
                     sift_r3_l0_page_batch_at(
                         index.cast(),
                         blk,
@@ -248,7 +218,6 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                         off,
                         &mut bptr,
                     )?;
-
                     sift_rs_l0_decode_batch_cols(
                         index,
                         rb_ptr.cast(),
@@ -265,7 +234,6 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                 }
                 blk = prev;
             }
-
             write_opt(matched_out, matched);
             write_opt(out_blk, tail);
             write_opt(out_pgen, tail_gen);
@@ -287,19 +255,16 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
             let rbn = (*rb_ptr).n.max(0) as u32;
             let matched = s_stamped && s_blk == tail && rbn >= s_nrefs;
             from_row = if matched { s_nrefs } else { 0 };
-
             write_opt(matched_out, matched);
             write_opt(out_blk, tail);
             write_opt(out_nrefs, rbn);
             write_opt(out_stamp, fwd_stamp);
         }
-
         let rbn = (*rb_ptr).n.max(0) as u32;
         if rbn > from_row {
             let cnt = (rbn - from_row) as usize;
             let tids_p = scope_alloc(cnt * core::mem::size_of::<CItemPointerData>(), false)?
                 .cast::<CItemPointerData>();
-
             let src = opt_slice((*rb_ptr).tid.add(from_row as usize), cnt);
             let dst = opt_slice_mut(tids_p, cnt);
             for (d, &t) in dst.iter_mut().zip(src.iter()) {

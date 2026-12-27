@@ -1,10 +1,3 @@
-//! Staging, worker dispatch, and slot retirement for `StreamParState` (`two_stream_par.c`).
-
-use core::ffi::c_void;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::two::outer::STREAM_MAX_AGGS;
 use crate::f2::scope::unnest::two::par_fold::{
@@ -12,9 +5,10 @@ use crate::f2::scope::unnest::two::par_fold::{
     pg_two_par_call_serial, pg_two_par_emit_result, pg_two_par_pool_start, vec_valid_at,
 };
 use crate::shared::CSiftVec;
-
+use core::ffi::c_void;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) unsafe extern "C" fn stream_stop_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to live `StreamParState`.
     let p = unsafe { &*arg.cast::<StreamParState>() };
     {
         let mut q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
@@ -25,32 +19,29 @@ pub(crate) unsafe extern "C" fn stream_stop_cb(arg: *mut c_void) {
     let _c = p.cont_mu.lock().unwrap_or_else(|e| e.into_inner());
     p.cont_cv.notify_all();
 }
-
 pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
-    // SAFETY: `arg` points to live `StreamParState`.
-    let p = unsafe { &*arg.cast::<StreamParState>() };
-    let mut q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
-    while !q.stopped {
-        if let Some(slot_idx) = q.q.pop_front() {
-            q.slot_states[slot_idx] = SlotState::Running;
-            let b_ptr = (&raw const *p.pool[slot_idx]).cast_mut();
-            drop(q);
-            // SAFETY: `slot_idx` is exclusively owned by this worker while `SlotState::Running`.
-            let b = unsafe { &mut *b_ptr };
-            fold_batch(p, b, worker as usize);
-            b.helped = worker > 0;
-            q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
-            q.slot_states[slot_idx] = SlotState::Done;
-            p.ready_cv.notify_one();
-        } else {
-            q = p.work_cv.wait(q).unwrap_or_else(|e| e.into_inner());
+    unsafe {
+        let p = &*arg.cast::<StreamParState>();
+        let mut q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
+        while !q.stopped {
+            if let Some(slot_idx) = q.q.pop_front() {
+                q.slot_states[slot_idx] = SlotState::Running;
+                let b_ptr = (&raw const *p.pool[slot_idx]).cast_mut();
+                drop(q);
+                let b = &mut *b_ptr;
+                fold_batch(p, b, worker as usize);
+                b.helped = worker > 0;
+                q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
+                q.slot_states[slot_idx] = SlotState::Done;
+                p.ready_cv.notify_one();
+            } else {
+                q = p.work_cv.wait(q).unwrap_or_else(|e| e.into_inner());
+            }
         }
     }
 }
-
 impl StreamParState {
     fn emit_batch(&mut self, slot_idx: usize, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let b = &self.pool[slot_idx];
             if b.cont_kind == ContKind::First || b.cont_kind == ContKind::Mid {
@@ -93,7 +84,6 @@ impl StreamParState {
                 }
                 return SiftStatus::Ok;
             }
-
             let mut outer_emitted = false;
             if !b.outer.is_null() {
                 crate::try_status!(
@@ -156,9 +146,7 @@ impl StreamParState {
             SiftStatus::Ok
         }
     }
-
     fn retire_slot(&mut self, slot_idx: usize, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if let Err(st) = check_interrupts(err) {
                 return st;
@@ -181,7 +169,6 @@ impl StreamParState {
             st
         }
     }
-
     pub(crate) fn retire_ready(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         loop {
             let done_idx = {
@@ -198,7 +185,6 @@ impl StreamParState {
             crate::try_status!(self.retire_slot(idx, err));
         }
     }
-
     pub(crate) fn reclaim(&mut self, keep: usize, err: *mut SiftErrBuf) -> SiftStatus {
         loop {
             if let Err(st) = check_interrupts(err) {
@@ -218,7 +204,6 @@ impl StreamParState {
                         q.slot_states[work_idx] = SlotState::Running;
                         let b_ptr = (&raw const *self.pool[work_idx]).cast_mut();
                         drop(q);
-                        // SAFETY: leader exclusively owns `work_idx` while `Running`.
                         let b = unsafe { &mut *b_ptr };
                         fold_batch(self, b, 0);
                         b.helped = false;
@@ -233,14 +218,12 @@ impl StreamParState {
             crate::try_status!(self.retire_slot(done_idx, err));
         }
     }
-
     fn acquire_next_slot(
         &mut self,
         exclude: usize,
         err: *mut SiftErrBuf,
     ) -> Result<Option<usize>, SiftStatus> {
         crate::check_status(self.retire_ready(err))?;
-        // SAFETY: `self.rejected_ptr` is valid.
         if unsafe { *self.rejected_ptr } {
             return Ok(None);
         }
@@ -252,7 +235,6 @@ impl StreamParState {
         if inflight >= self.nslots {
             crate::check_status(self.reclaim(self.nslots - 1, err))?;
         }
-        // SAFETY: `self.rejected_ptr` is valid.
         if unsafe { *self.rejected_ptr } {
             return Ok(None);
         }
@@ -264,7 +246,6 @@ impl StreamParState {
         }
         Ok(None)
     }
-
     fn enqueue_batch(
         &mut self,
         slot_idx: usize,
@@ -280,7 +261,6 @@ impl StreamParState {
         self.stage_idx = next_idx;
         if !self.started {
             let self_ptr = (&raw mut *self).cast::<c_void>();
-            // SAFETY: starts backend thread pool under `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
                 pg_two_par_pool_start(
                     self.threads as i32,
@@ -301,9 +281,7 @@ impl StreamParState {
         }
         self.retire_ready(err)
     }
-
     fn copy_stage_tail(&mut self, src_idx: usize, tail_start: u16, dst_idx: usize) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let nkeys = self.info.nkeys as usize;
             let naggs = self.info.naggs as usize;
@@ -316,7 +294,6 @@ impl StreamParState {
             let last_valid = self.pool[src_idx].last_valid;
             let n_u = usize::from(n);
             let ts = usize::from(tail_start);
-            // Copy via raw pointers to distinct `Box<ParBatch>` entries (`src_idx != dst_idx`).
             let src_ptr = (&raw const *self.pool[src_idx]);
             let dst_ptr = (&raw mut *self.pool[dst_idx]);
             let (src, dst) = (&*src_ptr, &mut *dst_ptr);
@@ -371,7 +348,6 @@ impl StreamParState {
             }
         }
     }
-
     pub(crate) fn publish_stage(&mut self, keep_tail: bool, err: *mut SiftErrBuf) -> SiftStatus {
         let cur = self.stage_idx;
         let ncomplete = if keep_tail {
@@ -412,7 +388,6 @@ impl StreamParState {
         }
         self.enqueue_batch(cur, next, err)
     }
-
     pub(crate) fn publish_cont_stage(
         &mut self,
         kind: ContKind,
@@ -439,7 +414,6 @@ impl StreamParState {
         }
         self.enqueue_batch(cur, next, err)
     }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn bulk_load_stage(
         &mut self,
@@ -454,7 +428,6 @@ impl StreamParState {
         f0: usize,
         nf: usize,
     ) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let r0 = usize::from(fstart[f0]);
             let cnt = usize::from(fstart[nf]) - r0;
@@ -477,13 +450,11 @@ impl StreamParState {
                 b.keyvec[k].r#type = kv.r#type;
                 b.keyvec[k].all_valid = kv.all_valid;
                 b.keyvec[k].len = nraw;
-
                 ptr::copy_nonoverlapping(
                     kv.data.cast::<u8>(),
                     b.key_data[k].as_mut_ptr().cast::<u8>(),
                     usize::from(nraw) * w,
                 );
-
                 if !kv.all_valid && !kv.valid.is_null() {
                     let vsrc = slice::from_raw_parts(kv.valid, vwords);
                     b.key_valid[k][..vwords].copy_from_slice(vsrc);
@@ -511,7 +482,6 @@ impl StreamParState {
             }
         }
     }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn append_run(
         &mut self,
@@ -525,7 +495,6 @@ impl StreamParState {
         fvalid: bool,
         new_fact: bool,
     ) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let b = &mut self.pool[self.stage_idx];
             let base = usize::from(b.nrows);

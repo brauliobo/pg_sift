@@ -1,24 +1,13 @@
-//! Live C-ABI FFI cutover for `sift_f2_scope_{read_months,read_merged,open_summary}` (`scope/run_ext.c`).
-
+use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
+use crate::f2::scope::common::{ScopeSpecInfo, check_interrupts, read_spec_info};
+pub(crate) use crate::f2::scope::exec::run::execution::*;
+use crate::shared::SiftScopeCubeAccC;
 use core::ffi::c_void;
 use core::{ptr, slice};
-
+use sift_abi::pg::DATEOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::{GRAIN_DAY, GRAIN_MONTH};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
-
-use crate::f2::scope::common::{ScopeSpecInfo, check_interrupts, read_spec_info};
-use crate::shared::SiftScopeCubeAccC;
-
-use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
-use sift_abi::pg::DATEOID;
-
-pub(crate) use crate::f2::scope::exec::run::execution::*;
-
-/// Live C-ABI cutover of `sift_f2_scope_read_months`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_read_months(
     sc: *mut sift_abi::HostScope,
     sp: *const c_void,
@@ -36,7 +25,6 @@ pub unsafe fn sift_rs_scope_read_months(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let win = &*w;
         if win.empty {
@@ -66,7 +54,6 @@ pub unsafe fn sift_rs_scope_read_months(
                 err,
             );
         }
-
         let mut months_ptr = ptr::null_mut();
         let mut nm: u32 = 0;
         crate::try_status!(pg_scope_key_months(
@@ -108,7 +95,6 @@ pub unsafe fn sift_rs_scope_read_months(
                     if !months_ptr.is_null() {
                         crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
                     }
-
                     pg_scope_set_fallback(
                         fallback,
                         c"the months of the summary are those of UTC, not of the session time zone"
@@ -116,7 +102,6 @@ pub unsafe fn sift_rs_scope_read_months(
                     );
                     *inexact = true;
                     *ok_out = false;
-
                     return SiftStatus::Ok;
                 }
             }
@@ -173,19 +158,12 @@ pub unsafe fn sift_rs_scope_read_months(
             return SiftStatus::Ok;
         }
         let eq_cnt = all.row_count == in_months;
-
         crate::f2::scope::exec::run::pg::scube_free(&mut all);
         *inexact |= !exact;
         *ok_out = eq_cnt;
-
         SiftStatus::Ok
     }
 }
-
-/// Live C-ABI cutover of `sift_f2_scope_read_merged`.
-///
-/// # Safety
-/// All pointers must be valid (`keys` may be null when scanning all keys).
 pub unsafe fn sift_rs_scope_read_merged(
     sc: *mut sift_abi::HostScope,
     sp: *const c_void,
@@ -201,7 +179,6 @@ pub unsafe fn sift_rs_scope_read_merged(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ak_ptr = ptr::null_mut();
         let mut na: u32 = 0;
@@ -225,7 +202,6 @@ pub unsafe fn sift_rs_scope_read_merged(
         let mut i = 0u32;
         let mut j = 0u32;
         let mut scratch = [0u8; 256];
-
         while i < nkeys || j < na {
             let mut r_key = 0i64;
             let mut r_found = false;
@@ -258,7 +234,6 @@ pub unsafe fn sift_rs_scope_read_merged(
                     err,
                 ));
             }
-
             let (key, has_root) = if !keys.is_null() {
                 let k = key_sl[i as usize];
                 i += 1;
@@ -319,7 +294,6 @@ pub unsafe fn sift_rs_scope_read_merged(
                     if !ak_ptr.is_null() {
                         crate::f2::scope::exec::run::pg::pg_pfree(ak_ptr);
                     }
-
                     return st;
                 }
             } else {
@@ -351,7 +325,6 @@ pub unsafe fn sift_rs_scope_read_merged(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn lookup_root_checked(
     sc: *mut sift_abi::HostScope,
@@ -365,7 +338,6 @@ fn lookup_root_checked(
     ak_ptr: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let st = pg_scope_root_at_or_find(sc, by_ord, arg, scratch, r_key, r_found, err);
         if st != SiftStatus::Ok {

@@ -1,25 +1,17 @@
-//! Direct C-ABI implementation of `sift_f2s_named_parts` over `sift_f2_scope_store::named_parts`
-//! (replaces `src/col/f2/scope/named_parts.c`).
-
+use super::bridge_skip::sift_f2s_bridge_is_replacement;
+use super::status_to_err;
+use crate::shared::SiftPartDesc;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::named_parts::{
     BridgeRecord, NamedPartsHost, PartSource, PlanPartition, resolve_named_parts,
 };
 use sift_host::SiftError;
-
-use super::bridge_skip::sift_f2s_bridge_is_replacement;
-use crate::shared::SiftPartDesc;
-
-use super::status_to_err;
-
 const BRIDGE_MAX_OLD: usize = 32;
 const BRIDGE_MAX_NEW: usize = 8;
 const NO_DEAD: u32 = u32::MAX;
-
 /// Exact C ABI mirror of `F2bBridgeRecord` (408 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -33,7 +25,6 @@ pub struct CBridgeRecord {
     pub nnew: u32,
     pub found: bool,
 }
-
 /// Exact C ABI mirror of `F2bPlanPartition` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,7 +33,6 @@ pub struct CPlanPartition {
     pub nparts: u32,
     pub has_col_delta: bool,
 }
-
 /// Exact C ABI mirror of `SiftBridgeDeletes` (`src/col/f2/cube/int.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,7 +41,6 @@ pub(crate) struct CBridgeDeletes {
     pub n: u32,
     pub cap: u32,
 }
-
 /// Exact C ABI mirror of `SiftScopeReadMask` (`src/col/f2/del/pend.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,26 +50,21 @@ pub(crate) struct CScopeReadMask {
     pub want: *mut u64,
     pub kept: u64,
 }
-
 /// Prefix of `SiftF2ScopeParts` for reading `p->rel`.
 #[repr(C)]
 struct ScopePartsRelHead {
     _predicate: *mut c_void,
     rel: *mut HostRel,
 }
-
-/// One retired part and its compaction inputs stored in Rust `Vec<RetiredEntry>`.
 struct RetiredEntry {
     out: SiftPartDesc,
     old: [SiftPartDesc; BRIDGE_MAX_OLD],
 }
-
 use super::open_rt::{
     sift_f2b_np_add, sift_f2b_np_deletes, sift_f2b_np_fill_inputs, sift_f2b_np_finish,
     sift_f2b_np_index_dead, sift_f2b_np_lookup, sift_f2b_np_mark_replacements,
     sift_f2b_np_mark_unnamed, sift_f2b_np_pin, sift_f2b_np_plan_counts, sift_f2b_np_skippable,
 };
-
 struct NamedPartsHostState {
     p: *mut c_void,
     plan: *const c_void,
@@ -94,7 +78,6 @@ struct NamedPartsHostState {
     time_dirty: bool,
     pinned: bool,
 }
-
 impl NamedPartsHostState {
     fn retired_desc(&self, source: PartSource) -> (*const SiftPartDesc, u32, u32) {
         match source {
@@ -102,33 +85,26 @@ impl NamedPartsHostState {
             PartSource::Retired(handle) => (&raw const self.retired[handle as usize].out, 0, 0),
         }
     }
-
     fn dead_ptr(&self, dead: Option<u32>) -> *const c_void {
         match dead {
             Some(i) if i != NO_DEAD => self.dead_indexes[i as usize],
             _ => ptr::null(),
         }
     }
-
     fn call(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         let st = f(&mut eb);
         status_to_err(st, &eb)
     }
 }
-
 impl NamedPartsHost for NamedPartsHostState {
     type Error = SiftError;
-
     fn pin_bridge(&mut self) -> Result<(), SiftError> {
-        // SAFETY: `self.p` is a live `SiftF2ScopeParts`.
         Self::call(|eb| unsafe { sift_f2b_np_pin(self.p, eb) })?;
         self.pinned = true;
         Ok(())
     }
-
     fn lookup(&mut self, part_gen: u64) -> Result<Option<BridgeRecord>, SiftError> {
-        // SAFETY: zeroed POD `RetiredEntry`.
         let mut entry: Box<RetiredEntry> = Box::new(unsafe { MaybeUninit::zeroed().assume_init() });
         let mut r = CBridgeRecord {
             part_id: 0,
@@ -140,7 +116,6 @@ impl NamedPartsHost for NamedPartsHostState {
             nnew: 0,
             found: false,
         };
-        // SAFETY: `self.p` is live and output pointers are valid.
         Self::call(|eb| unsafe {
             sift_f2b_np_lookup(
                 self.p,
@@ -167,11 +142,9 @@ impl NamedPartsHost for NamedPartsHostState {
             new_gens: new.map(|(&g, &s)| (g, s)).collect(),
         }))
     }
-
     fn deletes(&mut self, source: PartSource, part_id: u64, sig: u64) -> Result<bool, SiftError> {
         let (rdesc, at, idx) = self.retired_desc(source);
         let mut ok = false;
-        // SAFETY: `self.p`, `self.plan`, `rdesc`, and `self.dead` are valid.
         Self::call(|eb| unsafe {
             sift_f2b_np_deletes(
                 self.p,
@@ -188,20 +161,15 @@ impl NamedPartsHost for NamedPartsHostState {
         })?;
         Ok(ok)
     }
-
     fn mark_replacements(&mut self, new_gens: &[(u64, u64)]) -> Result<(), SiftError> {
         let gens: Vec<u64> = new_gens.iter().map(|&(g, _)| g).collect();
-        // SAFETY: `self.p` is live and `gens` covers its length.
         Self::call(|eb| unsafe {
             sift_f2b_np_mark_replacements(self.p, gens.as_ptr(), gens.len() as u32, eb)
         })
     }
-
     fn is_replacement(&mut self, part_gen: u64) -> Result<bool, SiftError> {
-        // SAFETY: `self.p` is live; non-throwing lookup.
         Ok(unsafe { sift_f2s_bridge_is_replacement(self.p, part_gen) })
     }
-
     fn mark_unnamed(
         &mut self,
         handle: u32,
@@ -211,22 +179,18 @@ impl NamedPartsHost for NamedPartsHostState {
     ) -> Result<(), SiftError> {
         let old_desc = &raw const self.retired[handle as usize].old[old as usize];
         let dead_ptr = self.dead_ptr(dead);
-        // SAFETY: `self.p`, `old_desc`, and `dead_ptr` are valid.
         Self::call(|eb| unsafe {
             sift_f2b_np_mark_unnamed(self.p, old_desc, part_id, dead_ptr, eb)
         })
     }
-
     fn dead_len(&self) -> u32 {
         self.dead.n
     }
-
     fn index_dead(&mut self, from: u32) -> Result<Option<u32>, SiftError> {
         if from >= self.dead.n {
             return Ok(None);
         }
         let mut idx_ptr = ptr::null();
-        // SAFETY: `self.dead.tids + from` covers `self.dead.n - from` entries.
         Self::call(|eb| unsafe {
             sift_f2b_np_index_dead(
                 self.dead.tids.add(from as usize),
@@ -239,10 +203,8 @@ impl NamedPartsHost for NamedPartsHostState {
         self.dead_indexes.push(idx_ptr);
         Ok(Some(handle))
     }
-
     fn skippable(&mut self, entry: u32) -> Result<bool, SiftError> {
         let mut ok = false;
-        // SAFETY: pointers are valid for the duration of this call.
         Self::call(|eb| unsafe {
             sift_f2b_np_skippable(
                 self.p.cast(),
@@ -258,7 +220,6 @@ impl NamedPartsHost for NamedPartsHostState {
         })?;
         Ok(ok)
     }
-
     fn add(
         &mut self,
         entry: u32,
@@ -268,7 +229,6 @@ impl NamedPartsHost for NamedPartsHostState {
     ) -> Result<(), SiftError> {
         let (rdesc, at, idx) = self.retired_desc(source);
         let dead_ptr = self.dead_ptr(dead);
-        // SAFETY: pointers are valid for the duration of this call.
         Self::call(|eb| unsafe {
             sift_f2b_np_add(
                 self.p,
@@ -285,19 +245,14 @@ impl NamedPartsHost for NamedPartsHostState {
         })
     }
 }
-
 unsafe fn run_named_parts(
     p: *mut c_void,
     plan: *const c_void,
     meta: *const c_void,
     missing_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut nparts_cnt = 0u32;
-        let mut ngens = 0u32;
-        let mut nnamed = 0u32;
-
+        let (mut nparts_cnt, mut ngens, mut nnamed) = (0u32, 0u32, 0u32);
         sift_f2b_np_plan_counts(
             plan.cast(),
             meta.cast(),
@@ -375,17 +330,11 @@ unsafe fn run_named_parts(
         Ok(())
     }
 }
-
-/// Resolves the parts named by a scope summary (`sift_f2s_named_parts`).
-///
-/// # Safety
-/// `p`, `plan`, and `m` must be valid.
 pub(crate) unsafe fn sift_f2s_named_parts(
     p: *mut c_void,
     plan: *const c_void,
     m: *const c_void,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut missing = 0u64;
         let rel = if p.is_null() {
@@ -393,9 +342,7 @@ pub(crate) unsafe fn sift_f2s_named_parts(
         } else {
             (*p.cast::<ScopePartsRelHead>()).rel
         };
-
         crate::pg_result(rel, || run_named_parts(p, plan, m, &mut missing));
-
         missing
     }
 }

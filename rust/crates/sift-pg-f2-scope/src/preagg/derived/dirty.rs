@@ -1,23 +1,10 @@
-//! Live C-ABI FFI exports replacing pure bitmap and bisection helpers in:
-//! - `src/col/f2/derived/dirty_plan.c` (`sift_derived_range_has_dirty`, `sift_derived_range_count_dirty`)
-//! - `src/col/f2/derived/dirty_plan_split.c` (`sift_derived_split_bisect`)
-//!
-//! Backed by `#![forbid(unsafe_code)]` `sift-f2-derived::dir_codec` and
-//! ABI-verified `SiftPreaggSplitOut` / `SiftDerivedPartPlan`.
-
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::host::{host_alloc_bytes, host_free_ptr};
+use crate::preagg::derived::abi::{SiftDerivedPartPlan, SiftPreaggSplitOut};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-
 use sift_f2_derived::dir_codec::{dirty_range_bisect_mid, range_count_dirty, range_has_dirty};
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::host_alloc_bytes;
-use crate::host::host_free_ptr;
-
-use crate::preagg::derived::abi::SiftDerivedPartPlan;
-use crate::preagg::derived::abi::SiftPreaggSplitOut;
-
 /// C-ABI mirror of `SiftPreaggDirtyRange` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -27,66 +14,51 @@ pub struct SiftPreaggDirtyRange {
     pub end: u32,
     pub prior_idx: c_int,
 }
-
 const _: () = assert!(size_of::<SiftPreaggDirtyRange>() == 16);
-
 #[inline]
 unsafe fn bit_words<'a>(bits: *const u64, end_gran: u32) -> Option<&'a [u64]> {
     if bits.is_null() {
         return None;
     }
     let nwords = (end_gran as usize).div_ceil(64);
-    // SAFETY: caller guarantees `bits` covers `[0, end_gran)`.
     Some(unsafe { opt_slice(bits, nwords) })
 }
-
-/// Returns true iff any granule in `[start, start + span)` has its dirty bit set.
-///
-/// # Safety
-/// `bits` must be null or cover `[start, start + span)`.
 pub unsafe fn sift_derived_range_has_dirty(bits: *const u64, start: u32, span: u32) -> bool {
     let end = start.saturating_add(span);
-    // SAFETY: `bits` covers `[start, end)` per caller contract.
     let words = unsafe { bit_words(bits, end) };
     range_has_dirty(words, start, span)
 }
-
 fn push_dirty_range(split: &mut SiftPreaggSplitOut, item: SiftPreaggDirtyRange) {
-    if split.ndirty == split.dirty_cap {
-        let next = if split.dirty_cap == 0 {
-            16
-        } else {
-            split.dirty_cap * 2
-        };
-        // SAFETY: active PG memory context; copying old elements and freeing old buffer.
-        let dst = unsafe {
-            let p = host_alloc_bytes((next as usize) * size_of::<SiftPreaggDirtyRange>(), false)
-                .cast::<SiftPreaggDirtyRange>();
-            if !split.dirty.is_null() && split.ndirty > 0 {
-                ptr::copy_nonoverlapping(split.dirty, p, split.ndirty as usize);
-                host_free_ptr(split.dirty);
-            }
-            p
-        };
-        split.dirty = dst;
-        split.dirty_cap = next;
+    unsafe {
+        if split.ndirty == split.dirty_cap {
+            let next = if split.dirty_cap == 0 {
+                16
+            } else {
+                split.dirty_cap * 2
+            };
+            let dst = {
+                let p =
+                    host_alloc_bytes((next as usize) * size_of::<SiftPreaggDirtyRange>(), false)
+                        .cast::<SiftPreaggDirtyRange>();
+                if !split.dirty.is_null() && split.ndirty > 0 {
+                    ptr::copy_nonoverlapping(split.dirty, p, split.ndirty as usize);
+                    host_free_ptr(split.dirty);
+                }
+                p
+            };
+            split.dirty = dst;
+            split.dirty_cap = next;
+        }
+        let idx = split.ndirty as usize;
+        *split.dirty.add(idx) = item;
+        split.ndirty += 1;
     }
-    let idx = split.ndirty as usize;
-    // SAFETY: `idx < split.dirty_cap`.
-    unsafe { *split.dirty.add(idx) = item };
-    split.ndirty += 1;
 }
-
-/// Repeatedly bisects the dirtiest range in `split` until `split->ndirty >= target_ranges`.
-///
-/// # Safety
-/// `split` must be a valid writable `SiftPreaggSplitOut`; `parts` null or valid array.
 pub(crate) unsafe fn sift_derived_split_bisect(
     split: *mut SiftPreaggSplitOut,
     parts: *const SiftDerivedPartPlan,
     target_ranges: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(sp) = split.as_mut() else {
             return;
@@ -121,7 +93,6 @@ pub(crate) unsafe fn sift_derived_split_bisect(
             let words = bit_words(bits_ptr, orig.end);
             let mid = dirty_range_bisect_mid(words, orig.first, orig.end, best_dirty);
             ranges[best_idx].end = mid;
-
             push_dirty_range(
                 sp,
                 SiftPreaggDirtyRange {

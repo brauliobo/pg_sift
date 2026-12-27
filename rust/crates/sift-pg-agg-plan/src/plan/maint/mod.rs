@@ -1,5 +1,3 @@
-//! `agg/plan/maint` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod entry;
 #[cfg(feature = "host-pg")]

@@ -1,14 +1,3 @@
-//! Pure-Rust port of `src/host_pg/f2_derived_pg_par.c` and `src/host_pg/f2_derived_pg_sched.c`:
-//! parallel build/refresh workers, DSM/SharedFileSet/BufFile orchestration, and
-//! parallel preagg span scheduling.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use std::ffi::CString;
-
-use sift_host::SiftError;
-
 use crate::f2::preagg::api::abi::{CDerivedBase, CPreaggIndexSpec};
 use crate::f2::preagg::common::f2c_phase_visit;
 use crate::f2::preagg::derived::abi::{
@@ -39,22 +28,21 @@ use crate::f2::preagg::lookup::orch::sift_derived_list_view_end;
 use crate::f2::preagg::lookup::rdep::{
     sift_derived_list_view_pack_size, sift_derived_list_view_unpack,
 };
-use crate::preagg::pdl::derived_am::call_ops_prepare;
-use crate::preagg::pdl::derived_am::derived_ops_rs;
-use crate::preagg::pdl::derived_am::derived_part_id_rs;
+use crate::preagg::pdl::derived_am::{call_ops_prepare, derived_ops_rs, derived_part_id_rs};
 use crate::preagg::pdl::derived_bind::derived_base_of_rs;
 use crate::preagg::pdl::*;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_f2_derived::parallel::SiftDerivedBuildShape;
-
+use sift_host::SiftError;
+use std::ffi::CString;
 mod barrier;
 mod schedule;
 pub use crate::preagg::pdl::derived_par::barrier::*;
 pub(crate) use crate::preagg::pdl::derived_par::schedule::*;
-
 pub(super) const CLAIM_BYTES: usize = 256 * 1024;
-
 pub(super) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(super) struct ParCommonHead {
@@ -63,9 +51,7 @@ pub(super) struct ParCommonHead {
     concurrent: bool,
     _pad: [u8; 3],
 }
-
 /* ---- 1. Parallel BufFile & spill helpers (formerly f2_derived_pg_par.c) ---- */
-
 pub(crate) unsafe fn sift_host_par_spill_range(
     files: *mut c_void,
     at: c_int,
@@ -74,7 +60,6 @@ pub(crate) unsafe fn sift_host_par_spill_range(
 ) {
     pg_call(|| {
         let nm = CString::new(format!("granules-{at}")).unwrap_or_default();
-
         sift_pdl_pg_buf_file_create_file_set(
             files,
             nm.as_ptr().cast_mut().cast(),
@@ -87,7 +72,6 @@ pub(crate) unsafe fn sift_host_par_spill_range(
         )
     });
 }
-
 pub(crate) unsafe fn sift_host_par_read_range_file(
     files: *mut c_void,
     at: c_int,
@@ -99,7 +83,6 @@ pub(crate) unsafe fn sift_host_par_read_range_file(
         Ok(a)
     })
 }
-
 pub(crate) unsafe fn sift_host_par_write_links(
     files: *mut c_void,
     build: *const SiftDerivedBuildPrefix,
@@ -114,7 +97,6 @@ pub(crate) unsafe fn sift_host_par_write_links(
                 (*build).ledger.records,
             )
         };
-
         sift_pdl_pg_buf_file_create_file_set(
             files,
             nm.as_ptr().cast_mut().cast(),
@@ -127,21 +109,18 @@ pub(crate) unsafe fn sift_host_par_write_links(
         )
     });
 }
-
 pub(crate) unsafe fn sift_host_par_collect_links(
     files: *mut c_void,
     nworkers: c_int,
     part_id: u32,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pg_call(|| {
             for i in 0..nworkers {
                 let nm = CString::new(format!("links-{i}")).unwrap_or_default();
                 let a = sift_pdl_pg_read_links(files, nm.as_ptr().cast_mut().cast())?;
-                let rows = a.2;
-                let n = a.0 as usize;
+                let (rows, n) = (a.2, a.0 as usize);
                 let recs = a.1.cast::<SiftDerivedRecord>();
                 (*build).base_rows_rescanned += rows;
                 let mut eb = sift_abi::SiftErrBuf::zeroed();
@@ -174,16 +153,13 @@ pub(crate) unsafe fn sift_host_par_collect_links(
         });
     }
 }
-
 pub(super) fn derived_par_abort(index: *mut sift_abi::HostRel, ldr: *mut c_void, entered: bool) {
     let _ = sift_pdl_pg_fsm_note_orphans(index.cast());
     if entered && !ldr.is_null() {
         let _ = sift_pdl_pg_par_end(ldr);
     }
 }
-
 pub(super) fn guard_cx_of(build: *mut SiftDerivedBuildPrefix) -> *mut sift_abi::HostMemCtx {
-    // offsetof(SiftUncommittedGuard, cx) == 8 (`Relation rel` is at 0).
     unsafe {
         (*(build
             .byte_add(size_of::<SiftDerivedBuildPrefix>() + 8)
@@ -191,7 +167,6 @@ pub(super) fn guard_cx_of(build: *mut SiftDerivedBuildPrefix) -> *mut sift_abi::
         .cast()
     }
 }
-
 pub(super) fn worker_open_base(
     w_buf: *mut c_void,
     mut heap: *mut sift_abi::HostRel,
@@ -217,7 +192,6 @@ pub(super) fn worker_open_base(
     let base = derived_base_of_rs(heap, index, rel, so)?;
     Ok((heap.cast(), rel.cast(), base))
 }
-
 pub(super) fn par_finish_leader(
     index: *mut sift_abi::HostRel,
     ldr: *mut c_void,
@@ -233,10 +207,8 @@ pub(super) fn par_finish_leader(
     }
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pg_call(|| {
             let w_sz = sift_pdl_worker_size();
@@ -332,7 +304,6 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                 if st != SiftStatus::Ok {
                     return Err(crate::guard::err_from_buf(st, &eb));
                 }
-
                 sift_pdl_pg_uncommitted_guard_disarm(guard_ptr)
             })();
             if let Err(_e) = body_res {
@@ -341,12 +312,10 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
             if rel != w_heap {
                 sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
             }
-
             sift_pdl_pg_par_worker_end(w_buf)
         });
     }
 }
-
 pub(crate) unsafe fn sift_derived_refresh_max_workers(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -369,7 +338,6 @@ pub(crate) unsafe fn sift_derived_refresh_max_workers(
     let cap = max_pmw.min(max_pw);
     if rel_pw >= 0 { rel_pw.min(cap) } else { cap }
 }
-
 pub(super) fn par_setup_build_ctx(
     ldr: *mut c_void,
     snapshot: *mut sift_abi::HostSnap,
@@ -393,7 +361,6 @@ pub(super) fn par_setup_build_ctx(
     sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
     Ok(Some(lf))
 }
-
 pub(super) fn par_launch_workers(
     ldr: *mut c_void,
     index: *mut sift_abi::HostRel,
@@ -409,7 +376,6 @@ pub(super) fn par_launch_workers(
     )?;
     Ok(pl != 0)
 }
-
 pub(crate) unsafe fn sift_derived_parallel_build(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -420,7 +386,6 @@ pub(crate) unsafe fn sift_derived_parallel_build(
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pg_call_val(|| {
             f2c_phase_visit(148);
@@ -494,7 +459,6 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                     let ldr_parts = lf[1] as *mut SiftDerivedSourcePart;
                     let seg = lf[3] as *mut c_void;
                     let records = ldr_parts.add(n as usize).cast::<SiftDerivedRecord>();
-
                     ptr::write(
                         sh.cast::<ParCommonHead>(),
                         ParCommonHead {
@@ -523,15 +487,12 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                         lookup_view,
                         view_bytes,
                     );
-
                     if (*sh).has_files {
                         let _ =
                             sift_pdl_pg_shared_file_set_init((&raw mut (*sh).files).cast(), seg)?;
                     }
-
                     ptr::copy_nonoverlapping(parts, ldr_parts, n as usize);
                     sift_rs_derived_par_zero_ranges(sh, ldr_parts);
-
                     entered = false;
                     live = par_launch_workers(ldr, index, nworkers)?;
                     entered = live;

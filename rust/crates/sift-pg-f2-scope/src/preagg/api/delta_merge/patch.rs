@@ -1,7 +1,4 @@
-//! Split submodule of `delta_merge`.
-
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_rows(
     cd: *const SiftPreaggCubeDesc,
@@ -17,10 +14,8 @@ pub(super) unsafe fn read_rows(
     reads: *const SiftPreaggReadsC,
     rv: &mut SiftDeltaRowValsC,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let cdr = &*cd;
-        let rr = &*reads;
+        let (cdr, rr) = (&*cd, &*reads);
         let ctx = PointReadCtx {
             v,
             reads,
@@ -172,9 +167,7 @@ pub(super) unsafe fn read_rows(
         true
     }
 }
-
 /* ---- 4. Contrib patching replacing col/f2/preagg/contrib_patch.c ---- */
-
 unsafe fn load_patch_inputs_arr(
     index: *mut sift_abi::HostRel,
     parts: *const *const sift_pg_col::host::types::CSiftPart,
@@ -186,7 +179,6 @@ unsafe fn load_patch_inputs_arr(
         *out_arr = ptr::null_mut();
         return true;
     }
-    // SAFETY: allocates in current PG MemoryContext and loads each patch input.
     unsafe {
         let arr = host_alloc_bytes((n as usize) * size_of::<SiftContribPatchInputC>(), true)
             .cast::<SiftContribPatchInputC>();
@@ -199,14 +191,12 @@ unsafe fn load_patch_inputs_arr(
     }
     true
 }
-
 unsafe fn load_patch_input(
     index: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     ncols: c_int,
     out: *mut SiftContribPatchInputC,
 ) -> bool {
-    // SAFETY: `part` and `out` are valid.
     unsafe {
         let mut len = 0u64;
         let sec = sift_part_read_section(
@@ -236,11 +226,6 @@ unsafe fn load_patch_input(
         true
     }
 }
-
-/// Applies exact signed contrib-tree patching (`sift_preagg_contrib_patch_parts`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
     index: *mut sift_abi::HostRel,
     prior_part: *const sift_pg_col::host::types::CSiftPart,
@@ -250,7 +235,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
     nadded: c_int,
     out_len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         *out_len = 0;
         if prior_part.is_null() || (nretired <= 0 && nadded <= 0) {
@@ -270,8 +254,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
             if !load_patch_input(index, prior_part, ncols, &mut prior_in) {
                 break 'done;
             }
-            let mut added_in = ptr::null_mut();
-            let mut retired_in = ptr::null_mut();
+            let (mut added_in, mut retired_in) = (ptr::null_mut(), ptr::null_mut());
             if !load_patch_inputs_arr(index, added_parts, nadded, ncols, &mut added_in)
                 || !load_patch_inputs_arr(index, retired_parts, nretired, ncols, &mut retired_in)
             {

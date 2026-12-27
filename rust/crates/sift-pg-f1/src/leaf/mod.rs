@@ -1,5 +1,3 @@
-//! Format 1 PG leaf adapters and exports for segments, maintenance, and readers.
-
 pub mod reader_exports;
 pub mod segment_exports;
 pub use reader_exports as b3_exports;

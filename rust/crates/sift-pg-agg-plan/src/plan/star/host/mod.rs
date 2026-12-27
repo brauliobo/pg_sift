@@ -1,55 +1,44 @@
-//! Full Rust implementation of `agg_plan_star_host.c` (722 LOC): lazy B-tree probe
-//! driver, parallel DSM map, scope probe, first-row open, and `SiftAggStarRun` accessors.
-
 #[cfg(feature = "host-pg")]
 pub mod key_filters;
-#[cfg(feature = "host-pg")]
-pub use key_filters as ext;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_planner::star_run_plan::StarPassDim;
-use sift_vec::VEC_LEN;
-
 use crate::guard::opt_slice;
 use crate::hooks::pg_op;
 use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SSC_STR, sift_star_dim_flat_map,
 };
 use crate::plan::consts::SSC_INT;
+pub use crate::plan::consts::{
+    SAGG_EMPTY_ALL, SAGG_EMPTY_FIRST, SSO_EMPTY, SSO_SCAN_WORD as SSO_SCAN, TAG_CONST,
+};
 use crate::plan::s1::host::{s1_exec_6, s1_exec_q, s1_pg_call};
 use crate::plan::star::exec::sift_star_dim_init;
 use crate::plan::star::lazy::exec::star_lazy_try;
 use crate::plan::star::lazy::{CLazyShared, SiftRsLazySpecPrefix};
-use crate::plan::star::leaves::dim_leaves_reads;
-use crate::plan::star::run::{
-    CSiftAggStarRun, star_dim_budget_impl, star_filters_fact_impl, star_free_dim,
-    star_set_pair_empty, star_shape_emptied_by_dim,
-};
-use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
-use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
-use sift_pg_agg_abi::vector::CSiftStrView;
-
 use crate::plan::star::lazy_probe::{
     CItemPointerData, CLazyMemoEntry, CLazyProbeView, CLazySharedEnt,
     sift_rs_lazy_extract_slot_keys, sift_rs_lazy_maybe_reset, sift_rs_lazy_probe_chunk,
     sift_rs_lazy_probe_scatter, sift_rs_lazy_range_end, sift_rs_lazy_shared_finish_row,
     sift_rs_lazy_shared_probe, sift_rs_lazy_shared_put_pay, sift_rs_lazy_shared_store,
 };
-
-pub use crate::plan::consts::SAGG_EMPTY_ALL;
-pub use crate::plan::consts::SAGG_EMPTY_FIRST;
-pub use crate::plan::consts::SSO_EMPTY;
-pub use crate::plan::consts::SSO_SCAN_WORD as SSO_SCAN;
-pub use crate::plan::consts::TAG_CONST;
+use crate::plan::star::leaves::dim_leaves_reads;
+use crate::plan::star::run::{
+    CSiftAggStarRun, star_dim_budget_impl, star_filters_fact_impl, star_free_dim,
+    star_set_pair_empty, star_shape_emptied_by_dim,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+#[cfg(feature = "host-pg")]
+pub use key_filters as ext;
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
+use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_agg_abi::vector::CSiftStrView;
+use sift_planner::star_run_plan::StarPassDim;
+use sift_vec::VEC_LEN;
 pub const BT_EQ_STRAT: u64 = 3;
 pub const BT_GE_STRAT: u64 = 4;
 pub const BT_LE_STRAT: u64 = 2;
 pub use crate::plan::consts::SKEY_BYTES;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct S1StarRunParView {
@@ -57,84 +46,65 @@ pub struct S1StarRunParView {
     pub dim: *mut CSiftStarDim,
     pub found: *mut *mut c_void,
 }
-
 pub use crate::plan::star::host::key_filters::*;
-
 pub fn fill_probe_view(lz: u64, dim_cx: u64, v: &mut CLazyProbeView) -> Result<(), SiftError> {
-    let m1 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 1)?;
-    let m8 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 8)?;
-    let f1 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 4, 1)?;
-    let f2 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 4, 2)?;
-    // SAFETY: `m1[1]` is valid `SiftRsLazySpecPrefix`.
-    let spec = unsafe { &*(m1[1] as usize as *const SiftRsLazySpecPrefix) };
-    let npay = (m8[0] & 0xffff_ffff) as i32;
-    *v = unsafe { core::mem::zeroed() };
-    v.lz_raw = lz as usize as *mut c_void;
-    v.cx = m1[0] as usize as *mut sift_abi::HostMemCtx;
-    v.dim_cx = dim_cx as usize as *mut sift_abi::HostMemCtx;
-    v.nkeys = spec.nkeys;
-    v.npay = npay;
-    v.can_range = (f2[0] & 1) != 0;
-    let c2k = unsafe { opt_slice(m8[1] as usize as *const u8, spec.nkeys as usize) };
-    let spm = unsafe { opt_slice(m8[2] as usize as *const i8, npay as usize) };
-    for k in 0..(spec.nkeys as usize) {
-        let ki = s1_exec_6(22, [lz, k as u64, 0, 0, 0, 0], 4, 7)?[0];
-        v.key_cls[k] = ki as u8;
-        v.col_to_key[k] = c2k[k];
+    unsafe {
+        let m1 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 1)?;
+        let m8 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 8)?;
+        let f1 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 4, 1)?;
+        let f2 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 4, 2)?;
+        let spec = &*(m1[1] as usize as *const SiftRsLazySpecPrefix);
+        let npay = (m8[0] & 0xffff_ffff) as i32;
+        *v = core::mem::zeroed();
+        v.lz_raw = lz as usize as *mut c_void;
+        v.cx = m1[0] as usize as *mut sift_abi::HostMemCtx;
+        v.dim_cx = dim_cx as usize as *mut sift_abi::HostMemCtx;
+        v.nkeys = spec.nkeys;
+        v.npay = npay;
+        v.can_range = (f2[0] & 1) != 0;
+        let c2k = opt_slice(m8[1] as usize as *const u8, spec.nkeys as usize);
+        let spm = opt_slice(m8[2] as usize as *const i8, npay as usize);
+        for k in 0..(spec.nkeys as usize) {
+            let ki = s1_exec_6(22, [lz, k as u64, 0, 0, 0, 0], 4, 7)?[0];
+            v.key_cls[k] = ki as u8;
+            v.col_to_key[k] = c2k[k];
+        }
+        for p in 0..(npay as usize) {
+            let pi = s1_exec_6(22, [lz, p as u64, 0, 0, 0, 0], 4, 7)?[0];
+            v.pay_cls[p] = ((pi >> 16) & 0xff) as u8;
+            v.shared_pay_map[p] = spm[p];
+        }
+        v.memo = m8[3] as usize as *mut *mut CLazyMemoEntry;
+        v.memo_cap = f1[1] as usize as *mut u32;
+        v.memo_used = f1[2] as usize as *mut u32;
+        v.memo_arena = f1[3] as usize as *mut *mut c_char;
+        v.memo_arena_used = f1[0] as usize as *mut u64;
+        v.memo_arena_cap = f2[1] as usize as *mut u64;
+        v.orig_budget = f2[3];
+        v.shared_pay_mask = (f2[0] >> 32) as u32;
+        if f2[2] != 0 {
+            let sh = &mut *(f2[2] as usize as *mut CLazyShared);
+            v.sh_present = true;
+            v.sh_cx = sh.cx.cast();
+            v.sh_ht = (&raw mut sh.ht).cast();
+            v.sh_cap = &raw mut sh.cap;
+            v.sh_used = &raw mut sh.used;
+            v.sh_arena = (&raw mut sh.arena).cast();
+            v.sh_arena_used = &raw mut sh.arena_used;
+            v.sh_arena_cap = &raw mut sh.arena_cap;
+            v.sh_budget = sh.budget;
+        }
+        Ok(())
     }
-    for p in 0..(npay as usize) {
-        let pi = s1_exec_6(22, [lz, p as u64, 0, 0, 0, 0], 4, 7)?[0];
-        v.pay_cls[p] = ((pi >> 16) & 0xff) as u8;
-        v.shared_pay_map[p] = spm[p];
-    }
-    v.memo = m8[3] as usize as *mut *mut CLazyMemoEntry;
-    v.memo_cap = f1[1] as usize as *mut u32;
-    v.memo_used = f1[2] as usize as *mut u32;
-    v.memo_arena = f1[3] as usize as *mut *mut c_char;
-    v.memo_arena_used = f1[0] as usize as *mut u64;
-    v.memo_arena_cap = f2[1] as usize as *mut u64;
-    v.orig_budget = f2[3];
-    v.shared_pay_mask = (f2[0] >> 32) as u32;
-    if f2[2] != 0 {
-        // SAFETY: `f2[2]` is valid `CLazyShared`.
-        let sh = unsafe { &mut *(f2[2] as usize as *mut CLazyShared) };
-        v.sh_present = true;
-        v.sh_cx = sh.cx.cast();
-        v.sh_ht = (&raw mut sh.ht).cast();
-        v.sh_cap = &raw mut sh.cap;
-        v.sh_used = &raw mut sh.used;
-        v.sh_arena = (&raw mut sh.arena).cast();
-        v.sh_arena_used = &raw mut sh.arena_used;
-        v.sh_arena_cap = &raw mut sh.arena_cap;
-        v.sh_budget = sh.budget;
-    }
-    Ok(())
 }
-
 pub fn add_star_row(
     dim_cx: u64,
     d: *mut CSiftStarDim,
     row: &CSiftStarRow,
 ) -> Result<u32, SiftError> {
-    let old = s1_exec_q(1, dim_cx, 0, 0, 0, 7)?[0];
-    let ok1 = s1_exec_6(
-        23,
-        [
-            d as usize as u64,
-            (row as *const CSiftStarRow) as usize as u64,
-            0,
-            0,
-            0,
-            0,
-        ],
-        3,
-        3,
-    )?[0]
-        != 0;
-    if !ok1 {
-        // SAFETY: `d` is valid `CSiftStarDim`.
-        unsafe { (*d).shape.budget = ((*d).shape.budget * 2).max((*d).bytes + 65536) };
-        let ok2 = s1_exec_6(
+    unsafe {
+        let old = s1_exec_q(1, dim_cx, 0, 0, 0, 7)?[0];
+        let ok1 = s1_exec_6(
             23,
             [
                 d as usize as u64,
@@ -148,19 +118,34 @@ pub fn add_star_row(
             3,
         )?[0]
             != 0;
-        if !ok2 {
-            let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-            return Err(SiftError::Oom {
-                msg: "sift lazy lookup row exceeds memory limit".into(),
-                hint: String::new(),
-            });
+        if !ok1 {
+            (*d).shape.budget = ((*d).shape.budget * 2).max((*d).bytes + 65536);
+            let ok2 = s1_exec_6(
+                23,
+                [
+                    d as usize as u64,
+                    (row as *const CSiftStarRow) as usize as u64,
+                    0,
+                    0,
+                    0,
+                    0,
+                ],
+                3,
+                3,
+            )?[0]
+                != 0;
+            if !ok2 {
+                let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+                return Err(SiftError::Oom {
+                    msg: "sift lazy lookup row exceeds memory limit".into(),
+                    hint: String::new(),
+                });
+            }
         }
+        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        Ok((*d).nrows)
     }
-    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-    // SAFETY: `d` is valid.
-    Ok(unsafe { (*d).nrows })
 }
-
 pub fn slot_better(
     lz: u64,
     spec: &SiftRsLazySpecPrefix,
@@ -178,7 +163,6 @@ pub fn slot_better(
     }
     Ok(false)
 }
-
 pub unsafe fn finish_winner(
     v: &CLazyProbeView,
     lz: u64,
@@ -189,7 +173,6 @@ pub unsafe fn finish_winner(
     svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
     winner: u64,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut row: CSiftStarRow = core::mem::zeroed();
         let mut row_id = 0u32;
@@ -231,7 +214,6 @@ pub unsafe fn finish_winner(
             )?;
             row_id = add_star_row(v.dim_cx as usize as u64, d, &row)?;
         }
-
         sift_rs_lazy_shared_store(
             v,
             hash,
@@ -241,11 +223,9 @@ pub unsafe fn finish_winner(
             &row,
             if winner != 0 { &tid } else { ptr::null() },
         );
-
         Ok(row_id)
     }
 }
-
 pub unsafe fn shared_lookup_host(
     v: &CLazyProbeView,
     lz: u64,
@@ -257,7 +237,6 @@ pub unsafe fn shared_lookup_host(
     ivals: &[i64; SIFT_STAR_MAX_KEYS],
     svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
 ) -> Result<Option<u32>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ent = ptr::null_mut();
         let mut row: CSiftStarRow = core::mem::zeroed();
@@ -317,24 +296,19 @@ pub unsafe fn shared_lookup_host(
                 }
             }
         }
-
         sift_rs_lazy_shared_finish_row(v, ent, ivals.as_ptr(), svals.as_ptr(), filled, &mut row);
         Ok(Some(add_star_row(v.dim_cx as usize as u64, d, &row)?))
     }
 }
-
 #[inline]
 pub fn zero_svals() -> [CSiftStrView; SIFT_STAR_MAX_KEYS] {
-    // SAFETY: `CSiftStrView` is a plain C-ABI struct.
     unsafe { core::mem::zeroed() }
 }
-
 pub fn lazy_probe(
     d: *mut CSiftStarDim,
     p: *const CSiftStarProbe,
     match_out: *mut u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (lz, pn) = ((*d).lazy as usize as u64, u32::from((*p).n));
         let m1 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 1)?;
@@ -440,7 +414,6 @@ pub fn lazy_probe(
                             spec.key_coll[k],
                         )?;
                     }
-                    // Read `range_ge_proc` / `range_le_proc` directly or via `s1_exec_6`
                     let ix_rel = m10[2];
                     let ge = s1_exec_6(
                         22,
@@ -513,8 +486,7 @@ pub fn lazy_probe(
                         (*(*view.memo).add(slot as usize)).row = rid;
                         Ok(())
                     };
-                    let mut cur = 0usize;
-                    let mut cur_has_winner = false;
+                    let (mut cur, mut cur_has_winner) = (0usize, false);
                     let forward = 1;
                     while cur < slots.len() {
                         if s1_exec_6(22, [lz, 1, forward, 0, 0, 0], 6, 0)?[0] == 0 {
@@ -646,81 +618,54 @@ pub fn lazy_probe(
         Ok(hits)
     }
 }
-
 pub fn first_row_open(x_u64: u64, f_u64: u64) -> Result<u64, SiftError> {
-    // SAFETY: `x_u64` is a valid `CSiftAggExt`.
-    let x = unsafe { &*(x_u64 as usize as *const CSiftAggExt) };
-    if x.empty_reads == SAGG_EMPTY_ALL {
-        return Ok(SSO_SCAN);
-    }
-    if x.empty_reads == SAGG_EMPTY_FIRST {
-        let init = s1_exec_6(23, [f_u64, x.first_quals as usize as u64, 0, 0, 0, 0], 1, 0)?;
-        let (ec, slot, row, scan) = (init[0], init[1], init[2], init[3]);
-        let _ = s1_exec_q(3, ec, row, 1, 0, 11)?;
-        // `SiftAggFirstRow` is `{ PlanState *ps; Relation heap; ExprState *qual; }` -> `qual` at index 2.
-        // SAFETY: `f_u64` is `SiftAggFirstRow*`.
-        let fq = unsafe { *(f_u64 as usize as *const u64).add(2) };
-        while s1_exec_6(23, [scan, slot, 0, 0, 0, 0], 1, 1)?[0] != 0 {
-            let _ = s1_exec_q(1, 0, 0, 0, 0, 5)?;
-            let _ = s1_exec_q(3, ec, 0, 0, 0, 1)?;
-            let _ = s1_exec_q(2, row, slot, 0, 0, 11)?;
-            if s1_exec_q(3, fq, ec, 0, 0, 7)?[0] != 0 {
-                break;
-            }
+    unsafe {
+        let x = &*(x_u64 as usize as *const CSiftAggExt);
+        if x.empty_reads == SAGG_EMPTY_ALL {
+            return Ok(SSO_SCAN);
         }
-        let _ = s1_exec_6(23, [f_u64, scan, 0, 0, 0, 0], 1, 2)?;
-        let _ = s1_exec_q(2, row, 0, 0, 0, 5)?;
-        let _ = s1_exec_q(2, slot, 0, 0, 0, 5)?;
-        let _ = s1_exec_q(3, ec, 0, 0, 0, 3)?;
+        if x.empty_reads == SAGG_EMPTY_FIRST {
+            let init = s1_exec_6(23, [f_u64, x.first_quals as usize as u64, 0, 0, 0, 0], 1, 0)?;
+            let (ec, slot, row, scan) = (init[0], init[1], init[2], init[3]);
+            let _ = s1_exec_q(3, ec, row, 1, 0, 11)?;
+            let fq = *(f_u64 as usize as *const u64).add(2);
+            while s1_exec_6(23, [scan, slot, 0, 0, 0, 0], 1, 1)?[0] != 0 {
+                let _ = s1_exec_q(1, 0, 0, 0, 0, 5)?;
+                let _ = s1_exec_q(3, ec, 0, 0, 0, 1)?;
+                let _ = s1_exec_q(2, row, slot, 0, 0, 11)?;
+                if s1_exec_q(3, fq, ec, 0, 0, 7)?[0] != 0 {
+                    break;
+                }
+            }
+            let _ = s1_exec_6(23, [f_u64, scan, 0, 0, 0, 0], 1, 2)?;
+            let _ = s1_exec_q(2, row, 0, 0, 0, 5)?;
+            let _ = s1_exec_q(2, slot, 0, 0, 0, 5)?;
+            let _ = s1_exec_q(3, ec, 0, 0, 0, 3)?;
+        }
+        Ok(SSO_EMPTY)
     }
-    Ok(SSO_EMPTY)
 }
-
-// ---- Direct `#[unsafe(no_mangle)] extern "C"` exports for `star_host` ----
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_lazy_probe(
     d: *mut CSiftStarDim,
     p: *const CSiftStarProbe,
     match_out: *mut u32,
 ) -> u32 {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe { s1_pg_call(0u32, || lazy_probe(d, p, match_out)) }
 }
-
 pub unsafe fn sift_star_host_run_view(r: *const CSiftAggStarRun, out: *mut S1StarRunParView) {
-    // SAFETY: `r` and `out` are valid pointers.
     unsafe {
         (*out).ndims = (*(*r).x).ndims;
         (*out).dim = (*r).dim.as_ptr().cast_mut();
         (*out).found = (*r).found.as_ptr().cast_mut();
     }
 }
-
 pub unsafe extern "C" fn sift_agg_star_map(r: *mut c_void, src: *const c_char) {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe { s1_pg_call((), || star_map_impl(r as usize as u64, src as usize as u64)) };
 }
-
-pub unsafe fn sift_agg_star_try_scope_probe(r: *mut c_void, d: c_int, budget: u64) -> bool {
-    // SAFETY: forwards to guarded Rust implementation.
-    unsafe { s1_pg_call(false, || star_try_scope_probe(r as usize as u64, d, budget)) }
-}
-
-pub unsafe fn sift_agg_first_row_open(x: *const c_void, f: *mut c_void) -> u32 {
-    // SAFETY: forwards to guarded Rust implementation.
-    unsafe {
-        s1_pg_call(0u32, || {
-            Ok(first_row_open(x as usize as u64, f as usize as u64)? as u32)
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_agg_star_passes(r: *const CSiftAggStarRun) -> u32 {
-    // SAFETY: valid `r`.
     unsafe { (*r).passes }
 }
-
 fn set_key(a: [u64; 6], coll: u32) -> Result<(), SiftError> {
     let mut io = crate::plan::s1::host::S1Io {
         a,

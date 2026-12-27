@@ -1,5 +1,3 @@
-//! Types and constants shared between the table code and the engine that hosts it.
-
 #[cfg(feature = "host-pg")]
 mod compact;
 mod engine;
@@ -15,7 +13,6 @@ mod scan_layout;
 mod storage;
 #[cfg(feature = "host-pg")]
 mod sys;
-
 #[cfg(feature = "host-pg")]
 pub use compact::*;
 pub use engine::*;

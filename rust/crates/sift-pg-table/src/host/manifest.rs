@@ -1,5 +1,3 @@
-//! Calls from the table code into the manifest layer.
-
 use crate::types::{
     CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCol, CSiftColDeltaCollector,
     CSiftColDeltaGranMap, CSiftColDeltaLast, CSiftColDeltaMove, CSiftColDeltaPartMap,
@@ -10,7 +8,6 @@ use crate::types::{
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostMemCtx, HostRel};
-
 host_table! {
 manifest ManifestHost;
 rs_safe fn blk_new_inner(rel: *mut HostRel, blk: u32) -> Result<i32, sift_host::SiftError>;

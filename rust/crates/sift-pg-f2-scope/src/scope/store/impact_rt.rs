@@ -1,51 +1,37 @@
-//! Pure-Rust scope impact planning orchestration (split from `dj_rt.rs`).
-
-pub(crate) use crate::scope::store::pg::sift_pg_col_meta_manifest_version;
-pub(crate) use crate::scope::store::pg::sift_pg_cur_delta_and_bloom;
-pub(crate) use crate::scope::store::pg::sift_pg_cur_lineage_handoff_extra;
-pub(crate) use crate::scope::store::pg::sift_pg_cur_lock_and_edits;
-pub(crate) use crate::scope::store::pg::sift_pg_dv_refresh_dirty;
-pub(crate) use crate::scope::store::pg::sift_pg_plan_ensure_inputs;
-pub(crate) use crate::scope::store::pg::sift_pg_scope_dirty_fast;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use std::collections::HashSet;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+use super::impact_members::{
+    CSiftScopeDirty, CSiftScopeImpactPlan, sift_f2s_mark_dirty_chunks, sift_f2s_sorted_members,
+};
+use super::impact_slice::{ImpactPartInfoC, sift_rs_f2b_impact_base, sift_rs_f2b_impact_pair};
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
-use crate::shared::CSiftPartTailView;
-use crate::shared::CSiftPartitionEntry;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::abi::sift_types::SiftPlanPartList as CPlanPartList;
-
-use super::impact_members::{
-    CSiftScopeDirty, CSiftScopeImpactPlan, sift_f2s_mark_dirty_chunks, sift_f2s_sorted_members,
-};
-use super::impact_slice::{ImpactPartInfoC, sift_rs_f2b_impact_base, sift_rs_f2b_impact_pair};
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::refresh::budget::sift_rs_f2b_diff_parts_with_mode;
-
+pub(crate) use crate::scope::store::pg::{
+    sift_pg_col_meta_manifest_version, sift_pg_cur_delta_and_bloom,
+    sift_pg_cur_lineage_handoff_extra, sift_pg_cur_lock_and_edits, sift_pg_dv_refresh_dirty,
+    sift_pg_plan_ensure_inputs, sift_pg_scope_dirty_fast,
+};
+use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
+use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftPlanPartList as CPlanPartList};
+use std::collections::HashSet;
 /* ---- impact_plan_run pure-Rust orchestration ---- */
-
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 use crate::f2::scope::common::{SIFT_DERIVED_READY, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS};
-
 #[repr(C)]
 struct PlanTailStatsC {
     addr_frac: f64,
     has_l0: bool,
     pad: [u8; 7],
 }
-
 #[repr(C)]
 struct PlanSnapshotPrefixC {
     locator: CRelFileLocator,
@@ -64,7 +50,6 @@ struct PlanSnapshotPrefixC {
     partlists: *const CPlanPartList,
     tails: *const CSiftPartTailView,
 }
-
 #[repr(C)]
 struct ManifestReadC {
     entries: *const CSiftPartitionEntry,
@@ -72,12 +57,10 @@ struct ManifestReadC {
     pad: u32,
     version: u64,
 }
-
 #[inline]
 fn part_at_watermark(pd: &CSiftPartDesc, meta_flags: u32) -> bool {
     (meta_flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2
 }
-
 unsafe fn plan_base_impact(
     base: *mut c_void,
     index: *mut HostRel,
@@ -87,7 +70,6 @@ unsafe fn plan_base_impact(
     out: *mut CSiftScopeImpactPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut delta_only, mut bloom) = (false, 0u64);
         crate::try_status!(sift_pg_cur_delta_and_bloom(
@@ -120,9 +102,7 @@ unsafe fn plan_base_impact(
             &mut diff,
             err,
         ));
-        let mut have_handoff = false;
-        let mut extra_gens = ptr::null_mut();
-        let mut nextra = 0u32;
+        let (mut have_handoff, mut extra_gens, mut nextra) = (false, ptr::null_mut(), 0u32);
         if diff.nretired > 0 {
             let st = sift_pg_cur_lineage_handoff_extra(
                 base,
@@ -213,7 +193,6 @@ unsafe fn plan_base_impact(
         } else {
             0
         };
-
         sift_rs_f2b_impact_base(
             all_g.as_ptr(),
             all_g.len() as u32,
@@ -229,7 +208,6 @@ unsafe fn plan_base_impact(
             ledger_first_nbytes,
             out,
         );
-
         if !diff.retired.is_null() {
             sift_host_free(diff.retired);
         }
@@ -239,7 +217,6 @@ unsafe fn plan_base_impact(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
     _heap: *mut HostRel,
@@ -251,11 +228,9 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         ptr::write_bytes(out, 0, 1);
-
         if base.is_null() || ledger_ptr.is_null() {
             return SiftStatus::Ok;
         }
@@ -284,9 +259,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
         }
         if status == SiftStatus::Ok {
             let (mut busy, mut have_snap, mut got_edits) = (false, false, false);
-            let mut keys_ptr = ptr::null_mut();
-            let mut nkeys = 0u32;
-            let mut edits = ptr::null_mut();
+            let (mut keys_ptr, mut nkeys, mut edits) = (ptr::null_mut(), 0u32, ptr::null_mut());
             status = sift_pg_cur_lock_and_edits(
                 index,
                 (&raw const meta).cast(),
@@ -325,8 +298,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                     } else if nkeys > 0 {
                         if !edits.is_null() && sift_scope_member_keys_exact(&meta) {
                             let nm = sift_f2s_sorted_members(keys_ptr, nkeys);
-                            let mut dirty = ptr::null_mut();
-                            let mut nd = 0u32;
+                            let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
                             status = sift_pg_scope_dirty_fast(
                                 (&raw const meta).cast(),
                                 edits,
@@ -350,7 +322,6 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                 } else {
                                     0
                                 };
-
                                 sift_rs_f2b_impact_pair(
                                     out,
                                     if !ocr.is_null() { 1 } else { 2 },
@@ -394,10 +365,8 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
         if st_close != SiftStatus::Ok {
             return st_close;
         }
-
         (*out).valid = true;
         *ok_out = true;
-
         SiftStatus::Ok
     }
 }

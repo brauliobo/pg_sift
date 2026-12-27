@@ -1,27 +1,20 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/card_shm.c` (`col/f2/agg/card_int.h`):
-//! Shared-memory seqlock cache for Format 2.0 planner card summaries.
-
+use crate::consts::SIFT_AGG_CARD_PARTS;
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_card_shm_alloc_view, sift_f2e_pg_card_shm_alloc_zones, sift_f2e_pg_card_shm_attach,
     sift_f2e_pg_card_shm_export_view, sift_f2e_pg_card_shm_make_key_inputs,
 };
+use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats, SIFT_CARD_JOINT_MAX};
+use crate::stats::colstat::CRelFileLocator;
+use crate::stats::synopsis::CSiftCardPartition;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering, fence};
-
-use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats, SIFT_CARD_JOINT_MAX};
-use crate::stats::colstat::CRelFileLocator;
-use crate::stats::synopsis::CSiftCardPartition;
-
-use crate::consts::SIFT_AGG_CARD_PARTS;
 const CARD_SHM_SLOTS: usize = 16;
 const CARD_SHM_MAX_COLS: usize = 64;
 const CARD_SHM_MAX_ZCOLS: usize = 16;
 const CARD_SHM_MAX_PARTS: usize = 128;
-
 use sift_pg_f2_storage::consts::SIFT_CARD_SAMPLE_GRANULES;
-
 /// C-ABI mirror of `CardShmKey` (`src/col/f2/agg/card_int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -41,9 +34,7 @@ pub struct CCardShmKey {
     pub has_l0: bool,
     pub pad: u8,
 }
-
 const _: () = assert!(size_of::<CCardShmKey>() == 80);
-
 /// C-ABI mirror of `SiftSampleGranule` (`src/agg/ext.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -56,10 +47,8 @@ pub struct CSiftSampleGranule {
     pub tid_min: u64,
     pub tid_max: u64,
 }
-
 use sift_abi::ffi::CSiftCardZone;
 use sift_abi::{HostRel, SiftErrBuf};
-
 /// C-ABI mirror of `SiftPlanCardPart` (`src/col/f2/meta.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -68,7 +57,6 @@ pub struct CSiftPlanCardPart {
     pub header_blk: u32,
     pub pad: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CardShmData {
@@ -96,21 +84,17 @@ struct CardShmData {
     joints: [CSiftCardJoint; SIFT_CARD_JOINT_MAX],
     sampled: [CSiftPlanCardPart; SIFT_AGG_CARD_PARTS],
 }
-
 #[repr(C)]
 struct CardShmSlot {
     seq: AtomicU32,
     key: CCardShmKey,
     data: CardShmData,
 }
-
 #[repr(C)]
 struct CardShm {
     next_victim: AtomicU32,
     slots: [CardShmSlot; CARD_SHM_SLOTS],
 }
-
-/// Extracted `F2CardView` snapshot for `card_shm_store` / `card_shm_update_col`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCardShmViewExport {
@@ -135,7 +119,6 @@ pub struct CCardShmViewExport {
     pub col_loaded: *const u8,
     pub col_zones: *const *const CSiftCardZone,
 }
-
 impl Default for CCardShmViewExport {
     fn default() -> Self {
         Self {
@@ -162,8 +145,6 @@ impl Default for CCardShmViewExport {
         }
     }
 }
-
-/// Output pointers for populating a freshly allocated `F2CardView` during `card_shm_load`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCardShmViewImport {
@@ -175,7 +156,6 @@ pub struct CCardShmViewImport {
     pub col_loaded: *mut u8,
     pub col_zones: *mut *const CSiftCardZone,
 }
-
 impl Default for CCardShmViewImport {
     fn default() -> Self {
         Self {
@@ -189,10 +169,8 @@ impl Default for CCardShmViewImport {
         }
     }
 }
-
 static CARD_SHM_PTR: AtomicPtr<CardShm> = AtomicPtr::new(ptr::null_mut());
 static CARD_SHM_FAILED: AtomicBool = AtomicBool::new(false);
-
 unsafe fn card_shm_get(rel: *mut HostRel) -> *mut CardShm {
     let p = CARD_SHM_PTR.load(Ordering::Relaxed);
     if !p.is_null() {
@@ -202,7 +180,6 @@ unsafe fn card_shm_get(rel: *mut HostRel) -> *mut CardShm {
         return ptr::null_mut();
     }
     let mut failed = false;
-    // SAFETY: attaches DSM segment of `size_of::<CardShm>()` bytes.
     let attached = unsafe {
         sift_f2e_pg_card_shm_attach(
             rel,
@@ -220,17 +197,13 @@ unsafe fn card_shm_get(rel: *mut HostRel) -> *mut CardShm {
     }
     attached
 }
-
 fn card_shm_key_eq(a: &CCardShmKey, b: &CCardShmKey) -> bool {
-    // Byte-for-byte comparison matching C `memcmp(a, b, sizeof(*a)) == 0`.
     let n = size_of::<CCardShmKey>();
-    // SAFETY: `CCardShmKey` is a plain `#[repr(C)]` struct with zeroed padding.
     unsafe {
         core::slice::from_raw_parts(core::ptr::from_ref(a).cast::<u8>(), n)
             == core::slice::from_raw_parts(core::ptr::from_ref(b).cast::<u8>(), n)
     }
 }
-
 fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_int {
     let mut empty: c_int = -1;
     for i in 0..CARD_SHM_SLOTS {
@@ -245,7 +218,6 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
         if (s1 & 1) != 0 {
             continue;
         }
-        // SAFETY: seqlock read validated by re-checking `sl.seq == s1` after acquire fence.
         let k = unsafe { ptr::read_volatile(&raw const sl.key) };
         fence(Ordering::Acquire);
         if sl.seq.load(Ordering::Relaxed) == s1 && card_shm_key_eq(&k, key) {
@@ -261,11 +233,6 @@ fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_in
         (shm.next_victim.fetch_add(1, Ordering::Relaxed) as usize % CARD_SHM_SLOTS) as c_int
     }
 }
-
-/// Build a shared-memory lookup key for a relation's planner card view.
-///
-/// # Safety
-/// `rel`, `cr`, `plan`, and `out` must be valid pointers.
 pub(crate) unsafe fn card_shm_make_key_impl(
     rel: *mut HostRel,
     cr: *const c_void,
@@ -274,21 +241,15 @@ pub(crate) unsafe fn card_shm_make_key_impl(
     has_l0: bool,
     out: &mut CCardShmKey,
 ) -> bool {
-    let mut slabs_in_mem = false;
-    let mut ncols: c_int = 0;
-    let mut timed = false;
-    let mut schema_hash = 0u32;
-    let mut npartitions: c_int = 0;
-    let mut locator = CRelFileLocator::default();
-    let mut manifest_version = 0u64;
-    let mut total_rows = 0u64;
-    let mut total_dead = 0u64;
-    let mut total_bytes = 0u64;
-    let mut first_gen = 0u64;
-    let mut first_blk = 0u32;
-    let mut total_parts = 0u32;
-    // SAFETY: extracts inputs from valid C pointers.
     unsafe {
+        let mut slabs_in_mem = false;
+        let mut ncols: c_int = 0;
+        let (mut timed, mut schema_hash) = (false, 0u32);
+        let mut npartitions: c_int = 0;
+        let mut locator = CRelFileLocator::default();
+        let (mut manifest_version, mut total_rows, mut total_dead) = (0u64, 0u64, 0u64);
+        let (mut total_bytes, mut first_gen, mut first_blk) = (0u64, 0u64, 0u32);
+        let mut total_parts = 0u32;
         sift_f2e_pg_card_shm_make_key_inputs(
             rel,
             cr,
@@ -307,17 +268,14 @@ pub(crate) unsafe fn card_shm_make_key_impl(
             &mut first_blk,
             &mut total_parts,
         );
-    }
-    if slabs_in_mem
-        || ncols <= 0
-        || (ncols as usize) > CARD_SHM_MAX_COLS
-        || npartitions < 0
-        || (npartitions as usize) > CARD_SHM_MAX_PARTS
-    {
-        return false;
-    }
-    // SAFETY: zero-init `out` so any padding bytes are deterministic.
-    unsafe {
+        if slabs_in_mem
+            || ncols <= 0
+            || (ncols as usize) > CARD_SHM_MAX_COLS
+            || npartitions < 0
+            || (npartitions as usize) > CARD_SHM_MAX_PARTS
+        {
+            return false;
+        }
         ptr::write_bytes(out, 0, 1);
         *out = CCardShmKey {
             locator,
@@ -335,14 +293,9 @@ pub(crate) unsafe fn card_shm_make_key_impl(
             has_l0,
             pad: 0,
         };
+        true
     }
-    true
 }
-
-/// Load a cached planner card view from shared memory if present and consistent.
-///
-/// # Safety
-/// `rel`, `key`, `card_cx`, `sampled`, and `nsampled` must be valid pointers.
 pub(crate) unsafe fn card_shm_load_impl(
     rel: *mut HostRel,
     key_ref: &CCardShmKey,
@@ -350,7 +303,6 @@ pub(crate) unsafe fn card_shm_load_impl(
     sampled: *mut CSiftPlanCardPart,
     nsampled: &mut c_int,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let shm_ptr = card_shm_get(rel);
         if shm_ptr.is_null() {
@@ -368,13 +320,11 @@ pub(crate) unsafe fn card_shm_load_impl(
         }
         let mut copy = Box::<CardShmData>::new_uninit();
         let k = ptr::read_volatile(&raw const sl.key);
-
         ptr::copy_nonoverlapping(
             (&raw const sl.data).cast::<u8>(),
             copy.as_mut_ptr().cast::<u8>(),
             size_of::<CardShmData>(),
         );
-
         fence(Ordering::Acquire);
         if sl.seq.load(Ordering::Relaxed) != s1 || !card_shm_key_eq(&k, key_ref) {
             return ptr::null_mut();
@@ -386,10 +336,8 @@ pub(crate) unsafe fn card_shm_load_impl(
         {
             return ptr::null_mut();
         }
-
         let n_joints = copy.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
         let mut imp = CCardShmViewImport::default();
-
         sift_f2e_pg_card_shm_alloc_view(
             rel,
             card_cx,
@@ -410,11 +358,9 @@ pub(crate) unsafe fn card_shm_load_impl(
             &mut imp,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         );
-
         if imp.view.is_null() {
             return ptr::null_mut();
         }
-
         if n_joints > 0 && !imp.joints.is_null() {
             ptr::copy_nonoverlapping(copy.joints.as_ptr(), imp.joints, n_joints as usize);
         }
@@ -449,15 +395,9 @@ pub(crate) unsafe fn card_shm_load_impl(
         if ns > 0 {
             ptr::copy_nonoverlapping(copy.sampled.as_ptr(), sampled, ns as usize);
         }
-
         imp.view
     }
 }
-
-/// Store a planner card view snapshot into shared memory.
-///
-/// # Safety
-/// `rel`, `key`, `fv`, and `sampled` (when `nsampled > 0`) must be valid pointers.
 pub(crate) unsafe fn card_shm_store_impl(
     rel: *mut HostRel,
     key_ref: &CCardShmKey,
@@ -465,7 +405,6 @@ pub(crate) unsafe fn card_shm_store_impl(
     sampled: *const CSiftPlanCardPart,
     nsampled: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let shm_ptr = card_shm_get(rel);
         if shm_ptr.is_null() {
@@ -508,7 +447,6 @@ pub(crate) unsafe fn card_shm_store_impl(
         sl.data.all_parts = exp.all_parts;
         sl.data.n_zcols = 0;
         sl.data.n_joints = exp.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
-
         if sl.data.n_joints > 0 && !exp.joints.is_null() {
             ptr::copy_nonoverlapping(
                 exp.joints,
@@ -543,20 +481,13 @@ pub(crate) unsafe fn card_shm_store_impl(
                 sl.data.nsampled as usize,
             );
         }
-
         fence(Ordering::Release);
         let next_seq = s.wrapping_add(2);
         sl.seq
             .store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
     }
 }
-
-/// Update a single lazily loaded column's stats and zones in shared memory.
-///
-/// # Safety
-/// `rel` and `fv` must be valid pointers.
 pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_void, col: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let shm_ptr = card_shm_get(rel);
         if shm_ptr.is_null() || (col as usize) >= CARD_SHM_MAX_COLS {
@@ -586,7 +517,6 @@ pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_vo
         fence(Ordering::Release);
         if card_shm_key_eq(&sl.key, &exp.shm_key) && col < sl.data.ncols {
             let c = col as usize;
-
             sl.data.cols[c] = *exp.cols.add(c);
             sl.data.col_loaded[c] = 1;
             let cz = *exp.col_zones.add(c);

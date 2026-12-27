@@ -1,18 +1,12 @@
-//! Live C-ABI cutover for `src/table/f2/ops.c` and `src/table/f2/upgrade.c`.
-
+use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, err_from_buf, raise_pg_err};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-use std::ffi::CString;
-
 use sift_abi::{HostRel, SiftErrBuf};
-
-use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, err_from_buf, raise_pg_err};
-
 use sift_pg_base::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_OTHER};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
-
+use sift_pg_base::pg::externs::sift_r3_host_rel_name;
+use std::ffi::CString;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CR3RowState {
     pub found: bool,
@@ -21,38 +15,22 @@ pub struct CR3RowState {
     pub xmax: u32,
     pub cmax: u32,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CR3MetaPeek {
     pub status: c_int,
     pub major: u16,
 }
-
-use crate::leaf::aux::ops_has_unkeyed_part_try;
-use crate::leaf::aux::ops_key_leaf_info;
-use crate::leaf::aux::ops_leaf_top_key;
-use crate::leaf::aux::ops_row_state_read_try;
-use crate::leaf::aux::ops_store_open_try;
-use crate::leaf::aux::upg_corrupt_try;
-use crate::leaf::aux::upg_execute_try;
-use crate::leaf::aux::upg_left_as_is_try;
-use crate::leaf::aux::upg_module_version;
-use crate::leaf::aux::upg_open_try;
-use crate::leaf::aux::upg_peek_try;
-use crate::leaf::aux::upg_resolve_major_try;
-
+use crate::leaf::aux::{
+    ops_has_unkeyed_part_try, ops_key_leaf_info, ops_leaf_top_key, ops_row_state_read_try,
+    ops_store_open_try, upg_corrupt_try, upg_execute_try, upg_left_as_is_try, upg_module_version,
+    upg_open_try, upg_peek_try, upg_resolve_major_try,
+};
 use crate::leaf::cd_fold::sift_col_delta_fold_install;
 use crate::leaf::lock::sift_tbl_f2_locks_init;
-
 unsafe extern "C" {
     fn sift_tbl_f2_cost_hook_init();
     fn sift_epq_init();
 }
-
-/// Entrypoint for `options_unapplied` in `table/f2/ops.c`.
-///
-/// # Safety
-/// `rel`, `unapplied_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_tbl_f2_options_unapplied(
     rel: *mut HostRel,
     unapplied_out: *mut bool,
@@ -71,15 +49,9 @@ pub unsafe fn sift_rs_tbl_f2_options_unapplied(
         unsafe { crate::leaf::aux::pth_ready_try(rel, store, &mut ready) }?;
         unapplied = !ready;
     }
-    // SAFETY: caller provides writable `unapplied_out`.
     unsafe { *unapplied_out = unapplied };
     Ok(())
 }
-
-/// Entrypoint for `row_ends` in `table/f2/ops.c`.
-///
-/// # Safety
-/// All output pointers and `err` must be valid.
 pub unsafe fn sift_rs_tbl_f2_row_ends(
     rel: *mut HostRel,
     tid: u64,
@@ -89,30 +61,23 @@ pub unsafe fn sift_rs_tbl_f2_row_ends(
     cmax: *mut u32,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut rs = CR3RowState::default();
-    unsafe { ops_row_state_read_try(rel, tid, &mut rs) }?;
-    // SAFETY: caller provides writable output pointers.
     unsafe {
+        let mut rs = CR3RowState::default();
+        (ops_row_state_read_try(rel, tid, &mut rs))?;
         *xmin = rs.xmin;
         *cmin = rs.cmin;
         *xmax = rs.xmax;
         *cmax = rs.cmax;
         *found_out = rs.found;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Entrypoint for `tbl_key_leaf` in `table/f2/ops.c`.
-///
-/// # Safety
-/// `st` and `key` (of `len` bytes when `len > 0`) must be valid.
 pub unsafe fn sift_rs_tbl_f2_key_leaf(
     st: *const c_void,
     att: c_int,
     key: *const c_char,
     len: c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut first: c_int = -1;
         let mut ncols: c_int = 0;
@@ -146,14 +111,11 @@ pub unsafe fn sift_rs_tbl_f2_key_leaf(
         -1
     }
 }
-
-/// Entrypoint for `sift_tbl_v2_init`.
 pub fn sift_rs_tbl_v2_init() {
     crate::host::sift_shm_manifest_register_drop(
         Some(crate::lock::tier1::sift_tbl_rowlock_drop_rel),
         Some(crate::lock::tier1::sift_tbl_rowlock_drop_db),
     );
-    // SAFETY: invokes module initialization hooks once at `_PG_init`.
     unsafe {
         sift_tbl_f2_locks_init();
         sift_col_delta_fold_install();
@@ -162,16 +124,10 @@ pub fn sift_rs_tbl_v2_init() {
     }
     crate::f2::scan_prune::sift_rs_tbl_f2_prune_init();
 }
-
-/// Entrypoint for `sift_upgrade_table(regclass)`.
-///
-/// # Safety
-/// `upgraded_out` and `err` must be valid writable pointers.
 pub unsafe fn sift_rs_upgrade_table(
     relid: u32,
     upgraded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {

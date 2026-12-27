@@ -1,21 +1,3 @@
-//! Derived index tail reclamation orchestration (`idle_tail.c` reclaim tail).
-
-use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
-use crate::c::sift_host_free;
-use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::f2::preagg::derived::io_read::{
-    sift_rs_derived_is_fresh_tail, sift_rs_derived_reclaim_pre_coarse,
-};
-use crate::f2::preagg::derived::sched_tail::sift_derived_precheck_tail_pinned;
-use crate::f2::preagg::derived_ledger_api::dir::sift_derived_previous;
-use crate::f2::preagg::derived_ledger_api::sift_derived_get;
-use crate::host::host_alloc_bytes;
-
 use super::tail::{
     CDerivedPreReclaim, CTailCoarse, SIFT_DERIVED_PRE_BLOAT_PCT, SIFT_MSTEP_DEFERRED,
     SIFT_MSTEP_DONE, SIFT_MSTEP_MORE, SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_SHRINK_MIN_BLOCKS,
@@ -27,29 +9,29 @@ use super::tail::{
     sift_host_derived_tail_shrink, sift_maint_standby_blocks_tail, sift_spool_close,
     sift_xid_unassignable,
 };
-
-/// Checks whether a derived index needs tail reclamation (`sift_derived_reclaim_due`).
-///
-/// # Safety
-/// `index` must be valid.
+use crate::c::sift_host_free;
+use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::f2::preagg::derived::io_read::{
+    sift_rs_derived_is_fresh_tail, sift_rs_derived_reclaim_pre_coarse,
+};
+use crate::f2::preagg::derived::sched_tail::sift_derived_precheck_tail_pinned;
+use crate::f2::preagg::derived_ledger_api::dir::sift_derived_previous;
+use crate::f2::preagg::derived_ledger_api::sift_derived_get;
+use crate::host::host_alloc_bytes;
+use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub(crate) unsafe fn derived_reclaim_due(index: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: delegates to `derived_reclaim_at_pct`.
     unsafe { derived_reclaim_at_pct(index, SIFT_TAIL_SHRINK_FREE_PCT) }
 }
-
-/// Pre-refresh coarse reclaim classification (`sift_derived_reclaim_pre`).
-///
-/// # Safety
-/// `index` must be valid.
 pub(crate) unsafe fn derived_reclaim_pre(
     index: *mut sift_abi::HostRel,
     blocks: u32,
     is_preagg: bool,
 ) -> CDerivedPreReclaim {
-    // SAFETY: `index` is valid.
     unsafe {
-        let mut hw = 0u32;
-        let mut nb = 0u32;
+        let (mut hw, mut nb) = (0u32, 0u32);
         let mut c = CTailCoarse::default();
         sift_host_derived_tail_coarse(
             index,
@@ -60,9 +42,7 @@ pub(crate) unsafe fn derived_reclaim_pre(
             &mut nb,
             &mut c,
         );
-        let mut clean = false;
-        let mut need_bloat = false;
-        let mut q_bloat = false;
+        let (mut clean, mut need_bloat, mut q_bloat) = (false, false, false);
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_reclaim_pre_coarse(
                 blocks,
@@ -86,22 +66,15 @@ pub(crate) unsafe fn derived_reclaim_pre(
         }
     }
 }
-
-/// Checks whether growth after refresh produced a fresh tail (`sift_derived_fresh_tail`).
-///
-/// # Safety
-/// `index` and `meta_out` must be valid.
 pub(crate) unsafe fn derived_fresh_tail(
     index: *mut sift_abi::HostRel,
     blocks_before: u32,
     meta_out: *mut c_void,
 ) -> bool {
-    // SAFETY: `index` and `meta_out` are valid.
     unsafe {
         let mut nblocks = 0u32;
         let _ = sift_host_derived_meta_hw(index, &mut nblocks);
-        let mut hw = 0u32;
-        let mut post = CTailCoarse::default();
+        let (mut hw, mut post) = (0u32, CTailCoarse::default());
         if nblocks > blocks_before {
             let mut nb = 0u32;
             sift_host_derived_tail_coarse(
@@ -128,13 +101,11 @@ pub(crate) unsafe fn derived_fresh_tail(
         fresh
     }
 }
-
 unsafe fn derived_tail_pinned(
     index: *mut sift_abi::HostRel,
     meta: *const c_void,
     cut: u32,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG/spool calls.
     unsafe {
         let mut previous = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
         sift_derived_previous(index, meta, &mut previous);
@@ -186,13 +157,10 @@ unsafe fn derived_tail_pinned(
         pinned
     }
 }
-
 unsafe fn rehome_tail_meta_slabs(index: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: `index` is valid.
     unsafe {
         let mut meta_buf = [0u8; 512];
-        let mut raw_hw = 0u32;
-        let mut nblocks = 0u32;
+        let (mut raw_hw, mut nblocks) = (0u32, 0u32);
         let mut coarse = CTailCoarse::default();
         sift_host_derived_tail_coarse(
             index,
@@ -221,17 +189,11 @@ unsafe fn rehome_tail_meta_slabs(index: *mut sift_abi::HostRel) -> bool {
         sift_host_derived_rehome_meta_slabs_pg(index, cut, hw, pinned)
     }
 }
-
-/// Runs one derived tail-reclamation turn (`sift_derived_reclaim_after`).
-///
-/// # Safety
-/// `index` must be valid.
 pub(crate) unsafe fn derived_reclaim_after(
     index: *mut sift_abi::HostRel,
     claim: *const c_void,
     skip_gen_from: u64,
 ) -> c_int {
-    // SAFETY: zero live `Drop` locals across PG/FSM calls.
     unsafe {
         if !claim.is_null() && sift_host_derived_reclaim_pacer_defer(index, claim) {
             return SIFT_MSTEP_DEFERRED;
@@ -239,8 +201,7 @@ pub(crate) unsafe fn derived_reclaim_after(
         if !derived_reclaim_due(index) {
             return SIFT_MSTEP_DONE;
         }
-        let mut standby_skipped = false;
-        let mut lock_skipped = false;
+        let (mut standby_skipped, mut lock_skipped) = (false, false);
         let _ =
             sift_host_derived_tail_shrink(index, false, &mut standby_skipped, &mut lock_skipped);
         if standby_skipped {
@@ -273,16 +234,10 @@ pub(crate) unsafe fn derived_reclaim_after(
         }
     }
 }
-
-/// Entrypoint for derived tail reclamation (`sift_derived_reclaim`).
-///
-/// # Safety
-/// `index` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_reclaim(
     index: *mut sift_abi::HostRel,
     claim: *const c_void,
 ) -> c_int {
-    // SAFETY: delegates with `skip_gen_from = 0`.
     unsafe { derived_reclaim_after(index, claim, 0) }
 }

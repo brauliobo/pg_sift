@@ -1,34 +1,19 @@
-//! Sift Join Filter (SIP) source wrapper, DSM layout/atomic stats, domain/cost helpers,
-//! and batch row cursor replacing `src/agg/{sip_exec,sip_scan}.c`.
-
+use crate::c::{sift_host_alloc, sift_host_free};
+use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::c::{sift_host_alloc, sift_host_free};
-use crate::shared::exec_abi_vec::CSiftVec;
-
 use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_SBBF_BLOCK_BYTES;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_SIP_HDR_BYTES;
 const MAXALIGN: usize = 8;
-
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::TEXTOID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
-use sift_abi::pg::UUIDOID;
-use sift_abi::pg::VARCHAROID;
-
 use crate::filter::sip::{CSiftSipProbeState, CSiftSipStats};
-
+use sift_abi::pg::{
+    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
+};
 /// C-ABI mirror of `SiftAggBatch` (`src/agg/planning.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,15 +27,12 @@ pub struct SipBatch {
     pub tag: *const u64,
     pub _tail: [u8; 8],
 }
-
 impl crate::win::partsort::BatchAbi for SipBatch {
     type Callback<F: Copy + core::fmt::Debug> = F;
     type Datum = usize;
 }
-
 pub use SipBatch as CSiftAggBatch;
 pub type CSiftAggSource = crate::win::partsort::CSiftAggSource<SipBatch>;
-
 #[repr(C)]
 struct CSipSource {
     base: CSiftAggSource,
@@ -61,54 +43,29 @@ struct CSipSource {
     ps: CSiftSipProbeState,
     mask: [u64; SIFT_VEC_WORDS],
 }
-
 const _: () = {
     assert!(core::mem::size_of::<CSiftSipStats>() == 32);
     assert!(core::mem::size_of::<CSiftSipProbeState>() == 80);
     assert!(core::mem::size_of::<CSiftAggBatch>() == 48);
     assert!(core::mem::size_of::<CSiftAggSource>() == 48);
 };
-
 use crate::filter::sip::{
     sift_sip_create, sift_sip_finalize, sift_sip_insert_i64, sift_sip_probe_vec_adapt,
 };
-
-/// Starts a SIP filter (`sift_agg_sip_start`).
-///
-/// # Safety
-/// `cxt` must be a valid PostgreSQL `MemoryContext`.
 pub unsafe extern "C" fn sift_agg_sip_start(
     cxt: *mut c_void,
     key_type: u32,
     est_ndv: f64,
     max_bytes: u64,
 ) -> *mut c_void {
-    // SAFETY: forwards validated args to `sift_sip_create`.
     unsafe { sift_sip_create(cxt.cast(), key_type, est_ndv.max(1.0) as u64, max_bytes).cast() }
 }
-
-/// Inserts a 64-bit integer key into a SIP filter (`sift_agg_sip_add_key`).
-///
-/// # Safety
-/// `sip` must be a valid `SiftSipFilter` pointer.
 pub unsafe extern "C" fn sift_agg_sip_add_key(sip: *mut c_void, key: i64) {
-    // SAFETY: forwards validated pointer to `sift_sip_insert_i64`.
     unsafe { sift_sip_insert_i64(sip.cast(), key) };
 }
-
-/// Finalizes a SIP filter (`sift_agg_sip_finish`).
-///
-/// # Safety
-/// `sip` must be a valid `SiftSipFilter` pointer.
 pub unsafe extern "C" fn sift_agg_sip_finish(sip: *mut c_void) {
-    // SAFETY: forwards validated pointer to `sift_sip_finalize`.
     unsafe { sift_sip_finalize(sip.cast()) };
 }
-
-/// Probes a batch mask against a SIP filter (`sift_rs_sip_filter_batch`).
-///
-/// # Safety
-/// `sip`, `ps`, `batch`, and `mask[..32]` must be valid.
 pub unsafe fn sift_rs_sip_filter_batch(
     sip: *const c_void,
     ps: &mut CSiftSipProbeState,
@@ -117,7 +74,6 @@ pub unsafe fn sift_rs_sip_filter_batch(
     mask: *mut u64,
     stats: *mut CSiftSipStats,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = &mut *batch;
         let words = usize::from(b.n).div_ceil(64);
@@ -143,9 +99,7 @@ pub unsafe fn sift_rs_sip_filter_batch(
         true
     }
 }
-
 unsafe extern "C" fn wrap_next(s: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &mut *s.cast::<CSipSource>();
         while ((*w.inner).next)(w.inner, out) {
@@ -163,13 +117,11 @@ unsafe extern "C" fn wrap_next(s: *mut CSiftAggSource, out: *mut CSiftAggBatch) 
         false
     }
 }
-
 unsafe extern "C" fn wrap_skip(
     s: *mut CSiftAggSource,
     part_key: *const i64,
     part_nulls: *const bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let inner = (*s.cast::<CSipSource>()).inner;
         if let Some(f) = (*inner).skip {
@@ -177,7 +129,6 @@ unsafe extern "C" fn wrap_skip(
         }
     }
 }
-
 unsafe extern "C" fn wrap_fetch(
     s: *mut CSiftAggSource,
     tag: u64,
@@ -186,26 +137,18 @@ unsafe extern "C" fn wrap_fetch(
     values: *mut usize,
     isnull: *mut bool,
 ) -> bool {
-    // SAFETY: `s` is `CSipSource`.
-    let inner = unsafe { (*s.cast::<CSipSource>()).inner };
-    // SAFETY: forwards validated fetch call to `inner`.
-    unsafe { ((*inner).fetch)(inner, tag, attnos, n, values, isnull) }
-}
-
-unsafe extern "C" fn wrap_close(s: *mut CSiftAggSource) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let inner = (*s.cast::<CSipSource>()).inner;
-
+        ((*inner).fetch)(inner, tag, attnos, n, values, isnull)
+    }
+}
+unsafe extern "C" fn wrap_close(s: *mut CSiftAggSource) {
+    unsafe {
+        let inner = (*s.cast::<CSipSource>()).inner;
         ((*inner).close)(inner);
         sift_host_free(s);
     }
 }
-
-/// Wraps an inner `SiftAggSource` with adaptive SIP batch probing (`sift_rs_agg_sip_wrap`).
-///
-/// # Safety
-/// `cxt`, `inner`, `sip`, `out`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_agg_sip_wrap(
     cxt: *mut HostMemCtx,
     inner: *mut CSiftAggSource,
@@ -215,7 +158,6 @@ pub unsafe extern "C" fn sift_rs_agg_sip_wrap(
     out: *mut *mut CSiftAggSource,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let raw = sift_host_alloc(
             cxt,
@@ -248,38 +190,27 @@ pub unsafe extern "C" fn sift_rs_agg_sip_wrap(
         SiftStatus::Ok
     }
 }
-
-/// Finds next active row in `batch` starting at `*pos`, returning row index or `-1`.
-///
-/// # Safety
-/// `pos` and `mask` (when non-null) must be valid.
 pub unsafe extern "C" fn sift_rs_sip_next_active_row(
     n: u16,
     mask: *const u64,
     pos: *mut u16,
 ) -> c_int {
-    // SAFETY: caller guarantees `pos` is writable.
-    let p = unsafe { &mut *pos };
-    while *p < n {
-        let cand = usize::from(*p);
-        *p += 1;
-        // SAFETY: `mask` covers `n` bits when non-null.
-        if mask.is_null() || unsafe { ((*mask.add(cand / 64) >> (cand & 63)) & 1) != 0 } {
-            return cand as c_int;
+    unsafe {
+        let p = &mut *pos;
+        while *p < n {
+            let cand = usize::from(*p);
+            *p += 1;
+            if mask.is_null() || ((*mask.add(cand / 64) >> (cand & 63)) & 1) != 0 {
+                return cand as c_int;
+            }
         }
+        -1
     }
-    -1
 }
-
 #[inline]
 const fn typealign(align: usize, val: usize) -> usize {
     (val + (align - 1)) & !(align - 1)
 }
-
-/// Computes aligned DSM segment layout for parallel SIP scan (`SipParDSM`).
-///
-/// # Safety
-/// All output pointers must be writable.
 pub unsafe extern "C" fn sift_rs_sip_dsm_layout(
     dsm_hdr_sz: usize,
     n_blocks: u32,
@@ -297,7 +228,6 @@ pub unsafe extern "C" fn sift_rs_sip_dsm_layout(
     let refs_sz = (nrefs as usize) * (ref_bytes as usize);
     let staged_off = typealign(MAXALIGN, refs_off + refs_sz);
     let staged_sz = (nstaged as usize) * core::mem::size_of::<u64>();
-    // SAFETY: caller provides writable output pointers.
     unsafe {
         *sip_off_out = sip_off;
         *sip_sz_out = sip_sz;
@@ -306,17 +236,10 @@ pub unsafe extern "C" fn sift_rs_sip_dsm_layout(
     }
     typealign(MAXALIGN, staged_off + staged_sz)
 }
-
-/// Atomically flushes local worker `SiftSipStats` into DSM counters.
-///
-/// # Safety
-/// `dsm_counters` must point to 4 contiguous `u64` atomic counters; `local` must be valid.
 pub unsafe extern "C" fn sift_rs_sip_flush_stats(
     dsm_counters: *mut u64,
     local: *const CSiftSipStats,
 ) {
-    // SAFETY: `dsm_counters` points to 4 aligned `u64` fields in shared memory.
-    // SAFETY: caller guarantees valid `local`.
     let (atomics, st) = unsafe {
         (
             core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
@@ -328,17 +251,10 @@ pub unsafe extern "C" fn sift_rs_sip_flush_stats(
     atomics[2].fetch_add(st.rows_in, Ordering::Relaxed);
     atomics[3].fetch_add(st.rows_out, Ordering::Relaxed);
 }
-
-/// Atomically loads aggregated `SiftSipStats` from DSM counters.
-///
-/// # Safety
-/// `dsm_counters` must point to 4 contiguous `u64` atomic counters; `out` must be writable.
 pub unsafe extern "C" fn sift_rs_sip_load_totals(
     dsm_counters: *const u64,
     out: *mut CSiftSipStats,
 ) {
-    // SAFETY: `dsm_counters` points to 4 aligned `u64` fields in shared memory.
-    // SAFETY: caller guarantees `out` is writable.
     let (atomics, dst) = unsafe {
         (
             core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
@@ -350,19 +266,12 @@ pub unsafe extern "C" fn sift_rs_sip_load_totals(
     dst.rows_in = atomics[2].load(Ordering::Acquire);
     dst.rows_out = atomics[3].load(Ordering::Acquire);
 }
-
-/// Checks whether two key OIDs share a SIP-compatible hash domain (`same_domain`).
 pub extern "C" fn sift_rs_sip_same_domain(a: u32, b: u32, bytes_eq: bool) -> bool {
     let ints = matches!(a, INT2OID | INT4OID | INT8OID) && matches!(b, INT2OID | INT4OID | INT8OID);
     let texts = matches!(a, TEXTOID | VARCHAROID) && matches!(b, TEXTOID | VARCHAROID);
     ints || (texts && bytes_eq)
         || (a == b && matches!(a, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | UUIDOID))
 }
-
-/// Computes `kept_share` fraction for SIP join selectivity.
-///
-/// # Safety
-/// `top_excess_out`, when non-null, must point to a valid writable `f64`.
 pub unsafe extern "C" fn sift_rs_sip_kept_share(
     dim_tuples: f64,
     keys: f64,
@@ -381,12 +290,9 @@ pub unsafe extern "C" fn sift_rs_sip_kept_share(
     } else {
         -(per_key * (-osel).ln_1p()).exp_m1()
     };
-    // SAFETY: caller guarantees `top_excess_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(top_excess_out, share) };
     kept * share
 }
-
-/// Computes parallel divisor for partial SIP path cost estimation.
 pub extern "C" fn sift_rs_sip_par_div(nworkers: c_int, leader_participation: bool) -> f64 {
     let nw = f64::from(nworkers);
     let lp = if leader_participation { 1.0 } else { 0.0 };

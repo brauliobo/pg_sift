@@ -1,36 +1,13 @@
-//! Secondary scheduler picker queries & admission evaluator (`sched_pick.c`):
-//! `has_due_p0`, `due_soon_idx`, `needs_worker`, `pick_derived_incr`, `admission`, `admission_blocker`.
-
+use crate::sys::runtime::maint::pick::{
+    CAdmission, CDeferDbs, CLAIM_SLOTS, DB_SLOTS, HeapFrontier, db_dir_find_raw, db_held_raw,
+    db_index, db_worker_count_raw, defer_starved, index_claims, index_databases, is_derived_incr,
+    older, rel_held_raw, slot_free, slot_runnable, stepped,
+};
+use crate::sys::runtime::maint::sched::{CMaintShmemView, CMaintSlot};
 use core::slice;
-
 use sift_maint::sched::heaps::HeapKind;
 use sift_maint::types::{MAINT_SLOTS, MaintKind, PacerTier, SkipReason};
-
-use crate::sys::runtime::maint::pick::CAdmission;
-use crate::sys::runtime::maint::pick::CDeferDbs;
-use crate::sys::runtime::maint::pick::CLAIM_SLOTS;
-use crate::sys::runtime::maint::pick::DB_SLOTS;
-use crate::sys::runtime::maint::pick::HeapFrontier;
-use crate::sys::runtime::maint::pick::db_dir_find_raw;
-use crate::sys::runtime::maint::pick::db_held_raw;
-use crate::sys::runtime::maint::pick::db_index;
-use crate::sys::runtime::maint::pick::db_worker_count_raw;
-use crate::sys::runtime::maint::pick::defer_starved;
-use crate::sys::runtime::maint::pick::index_claims;
-use crate::sys::runtime::maint::pick::index_databases;
-use crate::sys::runtime::maint::pick::is_derived_incr;
-use crate::sys::runtime::maint::pick::older;
-use crate::sys::runtime::maint::pick::rel_held_raw;
-use crate::sys::runtime::maint::pick::slot_free;
-use crate::sys::runtime::maint::pick::slot_runnable;
-use crate::sys::runtime::maint::pick::stepped;
-use crate::sys::runtime::maint::sched::CMaintShmemView;
-use crate::sys::runtime::maint::sched::CMaintSlot;
-
-/// # Safety
-/// `v` must be valid; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_has_due_p0(v: &CMaintShmemView, db: u32, now: i64) -> bool {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let view = &*v;
         if *view.queued_tier == 0 {
@@ -43,8 +20,7 @@ pub unsafe fn sift_rs_maint_has_due_p0(v: &CMaintShmemView, db: u32, now: i64) -
                 && !rel_held_raw(view, s.db, s.rel)
                 && !db_held_raw(view, s.db, now)
         };
-        let mut ovf = false;
-        let nhot = *view.nready_max as usize;
+        let (mut ovf, nhot) = (false, *view.nready_max as usize);
         if nhot > 0 && slots[*view.ready_max_hot as usize].tier == PacerTier::P0 as u8 {
             if db == 0 && *view.rel_holds_active == 0 && *view.dbstate_active == 0 {
                 return true;
@@ -86,11 +62,7 @@ pub unsafe fn sift_rs_maint_has_due_p0(v: &CMaintShmemView, db: u32, now: i64) -
         false
     }
 }
-
-/// # Safety
-/// `v` must be valid; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_due_soon_idx(v: &CMaintShmemView, db: u32, horizon: i64) -> bool {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let view = &*v;
         if *view.nqueued == 0 {
@@ -144,16 +116,12 @@ pub unsafe fn sift_rs_maint_due_soon_idx(v: &CMaintShmemView, db: u32, horizon: 
         false
     }
 }
-
-/// # Safety
-/// `v` must be valid; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_needs_worker(
     v: &CMaintShmemView,
     db: u32,
     allow_cold: bool,
     now: i64,
 ) -> bool {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let view = &*v;
         if db_held_raw(view, db, now) {
@@ -217,15 +185,11 @@ pub unsafe fn sift_rs_maint_needs_worker(
         runnable > workers
     }
 }
-
-/// # Safety
-/// `v` must be valid; `defer` may be null; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_pick_derived_incr(
     v: &CMaintShmemView,
     now: i64,
     defer: *const CDeferDbs,
 ) -> i32 {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let view = &*v;
         if *view.nqueued == 0 || view.max_derived_workers <= 0 {
@@ -243,9 +207,7 @@ pub unsafe fn sift_rs_maint_pick_derived_incr(
         let first_due = slice::from_raw_parts(view.first_due, MAINT_SLOTS);
         let defer_ref = defer.as_ref();
         let nq = (*view.nqueued as usize).min(MAINT_SLOTS);
-        let mut unserved = -1i32;
-        let mut served = -1i32;
-
+        let (mut unserved, mut served) = (-1i32, -1i32);
         for &s_u16 in slice::from_raw_parts(view.queued, nq) {
             let i = usize::from(s_u16);
             let s = &slots[i];
@@ -269,23 +231,16 @@ pub unsafe fn sift_rs_maint_pick_derived_incr(
         if unserved >= 0 { unserved } else { served }
     }
 }
-
-/// # Safety
-/// `v` and `a` must be valid; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_admission(v: &CMaintShmemView, now: i64, a: *mut CAdmission) {
     if a.is_null() {
         return;
     }
-    // SAFETY: caller holds `m->lock` and `a` is writable.
     unsafe {
         let adm = &mut *a;
         adm.now = now;
         adm.mask = index_claims(&*v, Some(&mut adm.claims), &mut adm.derived_avail);
     }
 }
-
-/// # Safety
-/// `v` and `a` must be valid; `0 <= i < MAINT_SLOTS`; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_admission_blocker(
     v: &CMaintShmemView,
     a: *const CAdmission,
@@ -294,10 +249,8 @@ pub unsafe fn sift_rs_maint_admission_blocker(
     if a.is_null() || i < 0 || (i as usize) >= MAINT_SLOTS {
         return SkipReason::None as u32;
     }
-    // SAFETY: caller holds `m->lock`.
     unsafe {
-        let view = &*v;
-        let adm = &*a;
+        let (view, adm) = (&*v, &*a);
         let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
         let s = &slots[i as usize];
         if s.not_before > adm.now {

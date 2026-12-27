@@ -3,12 +3,8 @@
 use super::*;
 use crate::plan::host::client::list_length;
 use crate::plan::host::inlines::{pack, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, pg};
 pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let sub = io.i[0];
         let [a0, a1, a2, a3, a4, _] = io.a;
@@ -212,7 +208,6 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             19 => {
                 let it_a = pg::json_iter(u2p(a0))?;
                 let nx = pg::json_next(it_a, core::ptr::null_mut(), 1)?;
-                // WJB_BEGIN_OBJECT == 6 in PG jsonb.h; check non-empty via container header != 0
                 let cnt = (*u2p(a0).cast::<u32>()) & 0x0FFF_FFFF;
                 if cnt != 0 && nx.token == 6 {
                     *u2p(a1).cast::<*mut c_void>() = nx.iterator;
@@ -224,7 +219,6 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             20 => {
                 let it = *u2p(a0).cast::<*mut c_void>();
                 let ka = pg::json_next(it, core::ptr::null_mut(), 1)?;
-                // WJB_KEY == 1
                 if ka.token != 1 {
                     *u2p(a0).cast::<*mut c_void>() = ka.iterator;
                     return Ok(0);
@@ -233,7 +227,6 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 let va = pg::json_next(ka.iterator, u2p(a1), 1)?;
                 *u2p(a0).cast::<*mut c_void>() = va.iterator;
                 io.out[1..3].copy_from_slice(&[p2u(ks), klen as u32 as u64]);
-                // jbvBinary == 18
                 io.out[3] = if va.kind == 18 {
                     if (va.flags & 1) != 0 { p2u(va.data) } else { 1 }
                 } else {
@@ -268,7 +261,6 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                         ptr::null_mut()
                     };
                     let jp = pg::json_path(read::const_value(a0))?;
-                    // JSONPATH_LAX == 0x80000000
                     if (jp.header & 0x8000_0000) != 0 {
                         return Ok(0);
                     }
@@ -280,12 +272,10 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     if na.found == 0 {
                         return Ok(0);
                     }
-                    // ap_jpi_code: 2 == jpiKey, 3 == jpiFilter, 1 == jpiRoot
                     if na.kind == 2 {
                         let sa = pg::path_string(u2p(a1))?;
                         io.out[1..3].copy_from_slice(&[p2u(sa.data), sa.len as u32 as u64]);
                         let sz = pg::json_sizes()?;
-
                         ptr::copy_nonoverlapping(
                             u2p(a1).cast::<u8>(),
                             u2p(a0).cast::<u8>(),
@@ -294,7 +284,6 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                         Ok(1)
                     } else {
                         let hn = pg::path_has_next(u2p(a1))?;
-                        // ap_jpi_code: 1 == jpiRoot, 4 == jpiFilter
                         Ok(if na.current != 1 && na.kind == 4 && hn == 0 {
                             2
                         } else {
@@ -306,7 +295,6 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     let mut lhs = [0u64; 16];
                     let mut rhs = [0u64; 16];
                     let ga = pg::path_arg(u2p(a0), cmp.as_mut_ptr().cast())?;
-                    // ap_jpi_code: 9 == jpiEqual, 10 == jpiNotEqual
                     let is_eq = ga == 9;
                     let is_ne = ga == 10;
                     if !is_eq && !is_ne {

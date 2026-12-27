@@ -1,12 +1,10 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanGroupHooks;
-
 pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_rs_tiered_add_slow: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_add_slow,
     sift_rs_tiered_bytes: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_bytes,
     sift_rs_tiered_create: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_create,
-    sift_rs_tiered_drain_collect: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_drain_collect,
+    sift_rs_tiered_drain_collect:
+        crate::agg::plan::group::distinct_tiered::sift_rs_tiered_drain_collect,
     sift_rs_tiered_drop: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_drop,
     sift_tiered_finalize: crate::agg::plan::group::distinct_tiered::sift_tiered_finalize,
     sift_du64_dedup_slice: crate::agg::plan::group::distinct_u64::sift_du64_dedup_slice,
@@ -37,39 +35,49 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_rs_du64g_create: crate::agg::plan::group::du64_grouped::sift_rs_du64g_create,
     sift_rs_du64g_drop: crate::agg::plan::group::du64_grouped::sift_rs_du64g_drop,
     sift_rs_du64g_groups_next: crate::agg::plan::group::du64_grouped::sift_rs_du64g_groups_next,
-    sift_rs_du64g_groups_prepare: crate::agg::plan::group::du64_grouped::sift_rs_du64g_groups_prepare,
+    sift_rs_du64g_groups_prepare:
+        crate::agg::plan::group::du64_grouped::sift_rs_du64g_groups_prepare,
     sift_rs_du64g_pairs_next: crate::agg::plan::group::du64_grouped::sift_rs_du64g_pairs_next,
     sift_rs_du64g_pairs_prepare: crate::agg::plan::group::du64_grouped::sift_rs_du64g_pairs_prepare,
     sift_rs_du64g_set_budget: crate::agg::plan::group::du64_grouped::sift_rs_du64g_set_budget,
     #[cfg(feature = "host-pg")]
     sift_genkey_bytes: crate::agg::plan::group::generic_keys::sift_genkey_bytes,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_genkeys_bytes: |a0| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(a0.cast()) },
+    sift_agg_genkeys_bytes: |a0| unsafe {
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_bytes(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_genkeys_equal: |a0, a1, a2, a3| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_equal(a0.cast(), a1, a2, a3) },
+    sift_agg_genkeys_equal: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_equal(a0.cast(), a1, a2, a3)
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_genkeys_get: |a0, a1, a2| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_get(a0.cast(), a1, a2) },
+    sift_agg_genkeys_get: |a0, a1, a2| unsafe {
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_get(a0.cast(), a1, a2)
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_genkeys_hash: |a0, a1, a2| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_hash(a0.cast(), a1, a2) },
+    sift_agg_genkeys_hash: |a0, a1, a2| unsafe {
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_hash(a0.cast(), a1, a2)
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    genkeys_sift_agg_genkeys_is: |a0, a1| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_is(a0.cast(), a1) },
+    genkeys_sift_agg_genkeys_is: |a0, a1| unsafe {
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_is(a0.cast(), a1)
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_genkeys_put: |a0, a1, a2, a3| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_put(a0.cast(), a1, a2, a3) },
+    sift_agg_genkeys_put: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_put(a0.cast(), a1, a2, a3)
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_genkeys_reset: |a0| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_reset(a0.cast()) },
+    sift_agg_genkeys_reset: |a0| unsafe {
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_reset(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_genkeys_resolve: |a0, a1, a2, a3| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_resolve(a0.cast(), a1, a2, a3) },
+    sift_agg_genkeys_resolve: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_resolve(a0.cast(), a1, a2, a3)
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_genkeys_vec_hash: |a0, a1, a2, a3| unsafe { crate::agg::plan::group::genkeys::sift_agg_genkeys_vec_hash(a0.cast(), a1, a2, a3) },
+    sift_agg_genkeys_vec_hash: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::group::genkeys::sift_agg_genkeys_vec_hash(a0.cast(), a1, a2, a3)
+    },
     #[cfg(feature = "host-pg")]
     group_grouped_slots: crate::agg::plan::group::node::group_grouped_slots,
     #[cfg(feature = "host-pg")]
@@ -103,7 +111,8 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_stats_misses_reset: crate::agg::plan::group::root::sift_rs_stats_misses_reset,
     #[cfg(feature = "host-pg")]
-    sift_rs_stats_misses_sorted_order: crate::agg::plan::group::root::sift_rs_stats_misses_sorted_order,
+    sift_rs_stats_misses_sorted_order:
+        crate::agg::plan::group::root::sift_rs_stats_misses_sorted_order,
     #[cfg(feature = "host-pg")]
     sift_rs_stats_rollup_miss: crate::agg::plan::group::root::sift_rs_stats_rollup_miss,
 };

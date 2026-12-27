@@ -1,19 +1,8 @@
-//! Unified PG leaf wrappers for `two_fold`, `win_partsort`, `group_topk`, and `topn_topk_run`.
-
-use crate::leaf::LeafOp;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_abi::{HostMemCtx, HostSlot, PgExprContext, SiftErrBuf, SiftStatus};
-
 use crate::abi::vec::CSiftAggSlot64;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cells::{sift_rs_cells_dist_update, sift_rs_cells_update};
 use crate::group::topk::CSiftAggTopKItem;
-use crate::two::hash::{sift_rs_two_hash_next, sift_rs_two_hash_probe};
-use crate::win::partsort::{CSiftAggBatch, CSiftAggSource, CSiftWinPsSpec, CSiftWinSpillOut};
-
+use crate::leaf::LeafOp;
 use crate::leaf::first_cells::sift_r3_datum_copy_in;
 use crate::leaf::grp_compact::group_compact_key_datums_rs;
 use crate::leaf::grp_rec_out::group_key_datums_rs;
@@ -22,9 +11,12 @@ use crate::leaf::{
     LQ_RELEASE_SLOT, LQ_SET_OUTER_TUPLE, LQ_TOPK_TMP_RELEASE, LQ_WORK_BUDGET, SiftAggLeafArgs,
     leaf_op, leaf_q,
 };
-
-// ---- 4. `two_fold` ----
-
+use crate::two::hash::{sift_rs_two_hash_next, sift_rs_two_hash_probe};
+use crate::win::partsort::{CSiftAggBatch, CSiftAggSource, CSiftWinPsSpec, CSiftWinSpillOut};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostSlot, PgExprContext, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub unsafe fn sift_r3_tf_put_strview(
     data: *mut c_void,
     r: u16,
@@ -41,7 +33,6 @@ pub unsafe fn sift_r3_tf_put_strview(
         )
     }
 }
-
 pub unsafe fn sift_r3_tf_datum_copy(
     d: usize,
     typbyval: bool,
@@ -49,16 +40,15 @@ pub unsafe fn sift_r3_tf_datum_copy(
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut res = 0u64;
-    let st = unsafe {
-        sift_r3_datum_copy_in(ptr::null_mut(), d as u64, typbyval, typlen, &mut res, err)
-    };
-    if st.is_ok() {
-        unsafe { *out = res as usize };
+    unsafe {
+        let mut res = 0u64;
+        let st = sift_r3_datum_copy_in(ptr::null_mut(), d as u64, typbyval, typlen, &mut res, err);
+        if st.is_ok() {
+            *out = res as usize;
+        }
+        st
     }
-    st
 }
-
 pub unsafe fn sift_r3_tf_flush(
     group: *mut c_void,
     bs: *mut c_void,
@@ -92,7 +82,6 @@ pub unsafe fn sift_r3_tf_flush(
         })
     }
 }
-
 pub(crate) unsafe fn eval_fold_expr(
     econtext: *mut PgExprContext,
     scantuple: *mut c_void,
@@ -105,11 +94,9 @@ pub(crate) unsafe fn eval_fold_expr(
         &[u64::from(reset_after)],
         &[],
     );
-    // SAFETY: The expression and its input slots belong to the current executor context.
     let [_, datum, null_flag, ..] = unsafe { args.dispatch(LeafOp::TfEvalExpr as u32)? }.u;
     Ok((datum as usize, null_flag != 0))
 }
-
 pub unsafe fn sift_r3_tf_slot_getattr(
     slot: *mut HostSlot,
     attno: c_int,
@@ -128,11 +115,9 @@ pub unsafe fn sift_r3_tf_slot_getattr(
     }
     st
 }
-
 pub unsafe fn sift_r3_tf_set_outer_tuple(econtext: *mut PgExprContext, spine: *mut c_void) {
     unsafe { leaf_q(LQ_SET_OUTER_TUPLE, econtext.cast(), spine, 0) };
 }
-
 pub unsafe fn sift_r3_tf_merge_dist(
     group: *mut c_void,
     distinct: c_int,
@@ -157,7 +142,6 @@ pub unsafe fn sift_r3_tf_merge_dist(
         )
     }
 }
-
 pub unsafe fn sift_r3_tf_merge_cells(
     group: *mut c_void,
     keyvec: *const *mut c_void,
@@ -180,7 +164,6 @@ pub unsafe fn sift_r3_tf_merge_cells(
         )
     }
 }
-
 pub unsafe fn sift_r3_tf_group_finish(group: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
@@ -188,7 +171,6 @@ pub unsafe fn sift_r3_tf_group_finish(group: *mut c_void, err: *mut SiftErrBuf) 
         })
     }
 }
-
 pub unsafe fn sift_r3_tf_alloc_outer_spec(
     spec: *const c_void,
     cx: *mut c_void,
@@ -227,7 +209,6 @@ pub unsafe fn sift_r3_tf_alloc_outer_spec(
         )
     }
 }
-
 pub unsafe fn sift_r3_tf_exec_arm_next(
     arm: *mut c_void,
     out_slot: *mut *mut HostSlot,
@@ -243,7 +224,6 @@ pub unsafe fn sift_r3_tf_exec_arm_next(
     }
     st
 }
-
 pub unsafe fn sift_r3_tf_hash_probe(
     hash: *mut c_void,
     cell: *mut c_void,
@@ -251,7 +231,6 @@ pub unsafe fn sift_r3_tf_hash_probe(
 ) -> SiftStatus {
     unsafe { sift_rs_two_hash_probe(hash.cast(), cell, err) }
 }
-
 pub unsafe fn sift_r3_tf_hash_next(
     hash: *mut c_void,
     out_spine: *mut *mut c_void,
@@ -259,7 +238,6 @@ pub unsafe fn sift_r3_tf_hash_next(
 ) -> SiftStatus {
     unsafe { sift_rs_two_hash_next(hash.cast(), out_spine, err) }
 }
-
 pub unsafe fn sift_r3_tf_run_raw(
     ist: *mut c_void,
     src: *mut c_void,
@@ -317,13 +295,9 @@ pub unsafe fn sift_r3_tf_run_raw(
         })
     }
 }
-
-// ---- 5. `win_partsort`, `group_topk`, `topn_topk_run` ----
-
 pub unsafe fn sift_r3_ps_collate_is_c(collid: u32) -> bool {
     unsafe { leaf_q(LQ_COLLATE_IS_C, ptr::null(), ptr::null(), i64::from(collid)) != 0 }
 }
-
 pub unsafe fn sift_r3_ps_varstr_cmp(
     va: *const u8,
     alen: i32,
@@ -349,7 +323,6 @@ pub unsafe fn sift_r3_ps_varstr_cmp(
         )
     }
 }
-
 pub unsafe fn sift_r3_ps_datum_cmp(
     cmp_fn: *mut c_void,
     collid: u32,
@@ -366,12 +339,10 @@ pub unsafe fn sift_r3_ps_datum_cmp(
         )
     }
 }
-
 pub(crate) unsafe fn datum_column(
     cx: *mut HostMemCtx,
     typid: u32,
 ) -> Result<(i16, bool, *mut c_void), sift_host::SiftError> {
-    // SAFETY: PostgreSQL creates the comparator in the live sort context.
     let args = unsafe {
         SiftAggLeafArgs::new(&[cx.cast()], &[u64::from(typid)], &[])
             .dispatch(LeafOp::PsInitDatumCol as u32)?
@@ -381,7 +352,6 @@ pub(crate) unsafe fn datum_column(
     let [_, compare, ..] = args.p;
     Ok((length as i16, by_value != 0, compare))
 }
-
 pub unsafe fn sift_r3_ps_src_next(
     s: *mut CSiftAggSource,
     out: *mut CSiftAggBatch,
@@ -400,11 +370,9 @@ pub unsafe fn sift_r3_ps_src_next(
         )
     }
 }
-
 pub unsafe fn sift_r3_ps_src_close(s: *mut CSiftAggSource) {
     unsafe { leaf_q(LQ_PS_SRC_CLOSE, s.cast(), ptr::null(), 0) };
 }
-
 pub unsafe fn sift_r3_ps_spill_begin(
     cx: *mut HostMemCtx,
     spec: *const CSiftWinPsSpec,
@@ -420,7 +388,6 @@ pub unsafe fn sift_r3_ps_spill_begin(
         )
     }
 }
-
 pub unsafe fn sift_r3_ps_spill_put(
     sp: *mut c_void,
     tag: u64,
@@ -435,7 +402,6 @@ pub unsafe fn sift_r3_ps_spill_put(
         )
     }
 }
-
 pub unsafe fn sift_r3_ps_spill_sort(sp: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
@@ -443,7 +409,6 @@ pub unsafe fn sift_r3_ps_spill_sort(sp: *mut c_void, err: *mut SiftErrBuf) -> Si
         })
     }
 }
-
 pub unsafe fn sift_r3_ps_spill_read(
     sp: *mut c_void,
     m: u16,
@@ -459,11 +424,9 @@ pub unsafe fn sift_r3_ps_spill_read(
         )
     }
 }
-
 pub unsafe fn sift_r3_ps_spill_end(sp: *mut c_void) {
     unsafe { leaf_q(LQ_PS_SPILL_END, sp, ptr::null(), 0) };
 }
-
 unsafe extern "C" {
     pub fn sift_r3_ps_vtable(
         next_out: *mut Option<
@@ -482,11 +445,9 @@ unsafe extern "C" {
         close_out: *mut Option<unsafe extern "C" fn(*mut CSiftAggSource)>,
     );
 }
-
 pub unsafe fn sift_r3_gtopk_work_budget() -> u64 {
     unsafe { leaf_q(LQ_WORK_BUDGET, ptr::null(), ptr::null(), 0) }
 }
-
 pub unsafe fn sift_r3_gtopk_init_pg(
     cx: *mut HostMemCtx,
     desc: *mut c_void,
@@ -503,11 +464,9 @@ pub unsafe fn sift_r3_gtopk_init_pg(
     let [_, _, _, support, ..] = a.p;
     Ok((attributes as i32, support))
 }
-
 pub unsafe fn sift_r3_gtopk_ssup_at(ssup: *mut c_void, i: i32) -> *mut c_void {
     unsafe { leaf_q(LQ_GTOPK_SSUP_AT, ssup, ptr::null(), i64::from(i)) as usize as *mut c_void }
 }
-
 pub unsafe fn sift_r3_gtopk_cmp_item(
     ssup: *mut c_void,
     i: i32,
@@ -524,7 +483,6 @@ pub unsafe fn sift_r3_gtopk_cmp_item(
     let [_, cmp, ..] = unsafe { args.dispatch(LeafOp::GtopkCmp as u32)? }.i;
     Ok(cmp as i32)
 }
-
 unsafe fn gtopk_cmp_cb(
     sub_op: u64,
     cb: *mut c_void,
@@ -551,7 +509,6 @@ unsafe fn gtopk_cmp_cb(
         )
     }
 }
-
 pub unsafe fn sift_r3_gtopk_call_compare(
     compare: unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32,
     ctx: *mut c_void,
@@ -576,7 +533,6 @@ pub unsafe fn sift_r3_gtopk_call_compare(
         )
     }
 }
-
 pub unsafe fn sift_r3_gtopk_call_value_cmp(
     value: unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64,
     ctx: *mut c_void,
@@ -601,7 +557,6 @@ pub unsafe fn sift_r3_gtopk_call_value_cmp(
         )
     }
 }
-
 pub unsafe fn sift_r3_gtopk_row_bytes(
     desc: *mut c_void,
     values: *const u64,
@@ -615,7 +570,6 @@ pub unsafe fn sift_r3_gtopk_row_bytes(
     let [_, size, ..] = unsafe { args.dispatch(LeafOp::GtopkRow as u32)? }.u;
     Ok(size)
 }
-
 pub unsafe fn sift_r3_gtopk_pack_row(
     desc: *mut c_void,
     values: *const u64,
@@ -639,7 +593,6 @@ pub unsafe fn sift_r3_gtopk_pack_row(
     unsafe { args.dispatch(LeafOp::GtopkRow as u32)? };
     Ok(())
 }
-
 pub unsafe fn sift_r3_gtopk_sort_begin(
     cx: *mut HostMemCtx,
     desc: *mut c_void,
@@ -656,7 +609,6 @@ pub unsafe fn sift_r3_gtopk_sort_begin(
     let [_, _, _, sort, input, output, ..] = unsafe { args.dispatch(LeafOp::GtopkSort as u32)? }.p;
     Ok((sort, input, output))
 }
-
 pub unsafe fn sift_r3_gtopk_sort_put(
     sort: *mut c_void,
     in_slot: *mut c_void,
@@ -677,7 +629,6 @@ pub unsafe fn sift_r3_gtopk_sort_put(
     unsafe { args.dispatch(LeafOp::GtopkSort as u32)? };
     Ok(())
 }
-
 pub unsafe fn sift_r3_gtopk_sort_next(
     sort: *mut c_void,
     out_slot: *mut c_void,
@@ -686,7 +637,6 @@ pub unsafe fn sift_r3_gtopk_sort_next(
     let [_, _, values, nulls, ..] = unsafe { args.dispatch(LeafOp::GtopkSort as u32)? }.p;
     Ok((values.cast(), nulls.cast()))
 }
-
 pub unsafe fn sift_r3_gtopk_sort_end(
     sort: *mut c_void,
     in_slot: *mut c_void,
@@ -697,7 +647,6 @@ pub unsafe fn sift_r3_gtopk_sort_end(
         leaf_q(LQ_RELEASE_SLOT, out_slot, ptr::null(), 0);
     }
 }
-
 pub unsafe fn sift_r3_topk_run_init_pg(
     cx: *mut HostMemCtx,
     desc: *mut c_void,
@@ -708,11 +657,9 @@ pub unsafe fn sift_r3_topk_run_init_pg(
     let [_, natts, ..] = a.i;
     Ok((natts as i32, context.cast()))
 }
-
 pub unsafe fn sift_r3_topk_tmp_release(tmp: *mut HostMemCtx, uses: *mut u32) {
     unsafe { leaf_q(LQ_TOPK_TMP_RELEASE, tmp.cast(), uses.cast(), 0) };
 }
-
 pub unsafe fn sift_r3_topk_having(
     qual: *mut c_void,
     ec: *mut c_void,
@@ -735,7 +682,6 @@ pub unsafe fn sift_r3_topk_having(
     let [ok, ..] = unsafe { args.dispatch(LeafOp::TopkHaving as u32)? }.u;
     Ok(ok != 0)
 }
-
 pub unsafe fn sift_r3_topk_cand_keys(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
@@ -745,7 +691,6 @@ pub unsafe fn sift_r3_topk_cand_keys(
     isnull: *mut bool,
     want: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: Exactly one of the compact and salted slots supplies this candidate.
     unsafe {
         if !cslot.is_null() {
             group_compact_key_datums_rs(g, set, cslot, values, isnull, want)

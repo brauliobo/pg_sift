@@ -1,6 +1,9 @@
-//! Live C-ABI cutover replacing `src/col/f2/tier/nvmeseg.c`, backed by
-//! `sift-f2-tier::nvmeseg` and `sift-f2-tier::crypto`.
-
+use crate::f2::storage::abi::{AcquireExternalFD, LOCK_EX, ReleaseExternalFD, flock};
+use crate::f2::storage::tier::cache::{
+    CSiftTierCache, c_dir_str, host_mut, lock_cache_dir_ex, next_non_tmp_entry,
+    sift_fc_shm_insert_loc,
+};
+use crate::f2::storage::tier::core::SiftTierErrC;
 use crate::f2::storage::tier::fc_api::{
     sift_fc_dir_get_active_seg, sift_fc_dir_next_seg_id, sift_fc_dir_set_active_seg,
     sift_fc_directory_ready, sift_fc_recover_advance, sift_fc_recover_begin, sift_fc_recover_end,
@@ -8,27 +11,16 @@ use crate::f2::storage::tier::fc_api::{
 };
 use core::mem::size_of;
 use core::ptr;
-use std::fs::{self, File, OpenOptions};
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
-use std::os::unix::io::AsRawFd;
-use std::path::Path;
-
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::nvmeseg::{
     CHUNK_MAGIC, ChunkTrailer, NVME_SEG_MAGIC, NVME_SEG_MAX_ENTRIES, NVME_SEG_VERSION,
     NvmeSegCache, NvmeSegEntry, NvmeSegFooter, NvmeSegHeader,
 };
 use sift_host::SiftError;
-
-use crate::f2::storage::tier::core::SiftTierErrC;
-
-use crate::f2::storage::tier::cache::{
-    CSiftTierCache, c_dir_str, host_mut, lock_cache_dir_ex, next_non_tmp_entry,
-    sift_fc_shm_insert_loc,
-};
-
-use crate::f2::storage::abi::{AcquireExternalFD, LOCK_EX, ReleaseExternalFD, flock};
-
+use std::fs::{self, File, OpenOptions};
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::io::AsRawFd;
+use std::path::Path;
 /// C-ABI mirror of `SiftFcLoc` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -38,9 +30,7 @@ pub struct CFcLoc {
     pub seg_off: u32,
     pub payload_crc: u32,
 }
-
 const _: () = assert!(size_of::<CFcLoc>() == 16);
-
 fn pwrite_all(f: &File, mut buf: &[u8], mut off: u64) -> bool {
     while !buf.is_empty() {
         match f.write_at(buf, off) {
@@ -55,7 +45,6 @@ fn pwrite_all(f: &File, mut buf: &[u8], mut off: u64) -> bool {
     }
     true
 }
-
 pub(crate) fn pread_exact(f: &File, mut buf: &mut [u8], mut off: u64) -> bool {
     while !buf.is_empty() {
         match f.read_at(buf, off) {
@@ -70,7 +59,6 @@ pub(crate) fn pread_exact(f: &File, mut buf: &mut [u8], mut off: u64) -> bool {
     }
     true
 }
-
 fn list_segments(dir: &str, check_int: bool) -> Result<Vec<(u32, u64)>, SiftError> {
     let Ok(rd) = fs::read_dir(dir) else {
         return Ok(Vec::new());
@@ -95,14 +83,11 @@ fn list_segments(dir: &str, check_int: bool) -> Result<Vec<(u32, u64)>, SiftErro
     out.sort_unstable_by_key(|&(sid, _)| sid);
     Ok(out)
 }
-
 fn enforce_seg_budget_locked(c: &mut CSiftTierCache, dir: &str, keep_seg_id: u32) {
     let Ok(segs) = list_segments(dir, false) else {
         return;
     };
-    let budget = c.budget;
-    let use_shm = c.use_shm;
-    let dir_hash = c.dir_hash;
+    let (budget, use_shm, dir_hash) = (c.budget, c.use_shm, c.dir_hash);
     let mut total: u64 = segs.iter().map(|&(_, b)| b).sum();
     for (sid, fbytes) in segs {
         if total <= budget {
@@ -119,14 +104,12 @@ fn enforce_seg_budget_locked(c: &mut CSiftTierCache, dir: &str, keep_seg_id: u32
             }
             c.st.evictions = c.st.evictions.wrapping_add(1);
             if !c.engine.is_null() {
-                // SAFETY: `c.engine` is a live `TierCacheHost` when non-null.
                 let host = unsafe { host_mut(c) };
                 host.engine.stats.evictions = host.engine.stats.evictions.wrapping_add(1);
             }
         }
     }
 }
-
 pub(crate) fn nvme_store_chunk_rs(
     c: &mut CSiftTierCache,
     hi: u64,
@@ -136,33 +119,26 @@ pub(crate) fn nvme_store_chunk_rs(
     loc_out: &mut CFcLoc,
 ) -> bool {
     let dir = c_dir_str(&c.dir);
-    let budget = c.budget;
-    let use_shm = c.use_shm;
-    let dir_hash = c.dir_hash;
+    let (budget, use_shm, dir_hash) = (c.budget, c.use_shm, c.dir_hash);
     let bytes = pslice.len() as u32;
     let target = NvmeSegCache::default_target_bytes(budget);
     let trailer = ChunkTrailer::new(pslice);
     let crc = trailer.crc32c;
-
     let Ok(dir_file) = File::open(&dir) else {
         return false;
     };
-    // SAFETY: `flock` on open directory fd; unlocked automatically when `dir_file` drops.
     if unsafe { flock(dir_file.as_raw_fd(), LOCK_EX) } != 0 {
         return false;
     }
-
     let mut seg_id = if use_shm {
         sift_fc_dir_get_active_seg(dir_hash)
     } else {
         c.nvme_active_seg
     };
-
     let mut file_opt: Option<File> = None;
     let mut hdr = NvmeSegHeader::default();
     let mut entries: Vec<NvmeSegEntry> = Vec::new();
     let mut rec_off = NvmeSegHeader::WIRE_SIZE as u32;
-
     if seg_id > 0 {
         let path = format!("{dir}/seg-{seg_id:08x}.nvme");
         if let Some((loaded_hdr, loaded_entries, _)) =
@@ -192,7 +168,6 @@ pub(crate) fn nvme_store_chunk_rs(
             seg_id = 0;
         }
     }
-
     let file = match file_opt {
         Some(f) => f,
         None => {
@@ -227,7 +202,6 @@ pub(crate) fn nvme_store_chunk_rs(
             f
         }
     };
-
     entries.push(NvmeSegEntry {
         hash_hi: hi,
         hash_lo: lo,
@@ -238,7 +212,6 @@ pub(crate) fn nvme_store_chunk_rs(
         pad: 0,
     });
     let (entries_b, ftr) = hdr.finalize_segment(rec_off, bytes, &entries);
-
     let ok = pwrite_all(&file, pslice, u64::from(rec_off))
         && pwrite_all(
             &file,
@@ -249,7 +222,6 @@ pub(crate) fn nvme_store_chunk_rs(
         && pwrite_all(&file, &ftr.encode(), hdr.index_off + entries_b.len() as u64)
         && pwrite_all(&file, &hdr.encode(), 0);
     drop(file);
-
     if ok {
         if use_shm {
             sift_fc_dir_set_active_seg(dir_hash, seg_id, seg_id.wrapping_add(1));
@@ -268,7 +240,6 @@ pub(crate) fn nvme_store_chunk_rs(
     }
     ok
 }
-
 pub(crate) fn nvme_read_chunk_rs(
     c: &CSiftTierCache,
     l: &CFcLoc,
@@ -279,19 +250,16 @@ pub(crate) fn nvme_read_chunk_rs(
     if l.seg_id == 0 || from.saturating_add(dst.len() as u32) > l.bytes {
         return Ok(false);
     }
-    // SAFETY: non-throwing PG fd accounting.
     if !unsafe { AcquireExternalFD() } {
         return Ok(false);
     }
     struct FdGuard;
     impl Drop for FdGuard {
         fn drop(&mut self) {
-            // SAFETY: balances `AcquireExternalFD`.
             unsafe { ReleaseExternalFD() };
         }
     }
     let _fd_guard = FdGuard;
-
     let dir = c_dir_str(&c.dir);
     let path = format!("{dir}/seg-{:08x}.nvme", l.seg_id);
     let Ok(f) = File::open(&path) else {
@@ -316,15 +284,12 @@ pub(crate) fn nvme_read_chunk_rs(
     }
     Ok(ok)
 }
-
 pub(crate) fn nvme_recover_incremental_rs(
     c: &mut CSiftTierCache,
     tier_err: *mut SiftTierErrC,
 ) -> Result<bool, SiftError> {
     let dir = c_dir_str(&c.dir);
-    let dir_hash = c.dir_hash;
-    let budget = c.budget;
-
+    let (dir_hash, budget) = (c.dir_hash, c.budget);
     let Some(dir_file) = lock_cache_dir_ex(&dir, tier_err) else {
         return Ok(false);
     };
@@ -335,7 +300,6 @@ pub(crate) fn nvme_recover_incremental_rs(
     if !sift_fc_recover_begin(dir_hash, &mut last_seg_id) {
         return Ok(true);
     }
-
     struct RecoverGuard {
         dir_hash: u64,
         finished: bool,
@@ -349,7 +313,6 @@ pub(crate) fn nvme_recover_incremental_rs(
         dir_hash,
         finished: false,
     };
-
     let segs = list_segments(&dir, true)?;
     let mut max_seg = last_seg_id;
     for (sid, _) in segs {
@@ -376,7 +339,6 @@ pub(crate) fn nvme_recover_incremental_rs(
                 seg_off: e.off,
                 payload_crc: e.payload_crc32c,
             };
-            // SAFETY: non-throwing SHM insert.
             unsafe {
                 let _ = sift_fc_shm_insert_loc(
                     dir_hash,

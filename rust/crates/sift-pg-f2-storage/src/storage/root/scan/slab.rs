@@ -1,12 +1,3 @@
-//! Rust-owned slab-view read/build/locate/flush orchestration
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::l0::gbuf::pin_cache::sift_r3_gbuf_single_row;
 use crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full;
@@ -20,16 +11,19 @@ use crate::f2::storage::l0::rowbuf::buf_granule::{
 use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
-
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 use crate::guard::run_ffi;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 unsafe fn slab_env(
     store: *const sift_pg_table::types::CSiftF2Store,
 ) -> Result<(*const c_void, *mut sift_abi::HostSnap, bool), SiftError> {
-    let mut spec_out = ptr::null_mut();
-    let mut snapshot_out = ptr::null_mut();
-    let mut recovery_out = false;
+    let (mut spec_out, mut snapshot_out, mut recovery_out) =
+        (ptr::null_mut(), ptr::null_mut(), false);
     unsafe {
         host_result!(f2e_slab_info(
             store.cast_mut(),
@@ -40,7 +34,6 @@ unsafe fn slab_env(
     }?;
     Ok((spec_out, snapshot_out, recovery_out))
 }
-
 unsafe fn copy_rowbuf_filtered(
     rb: *const CRowBuf,
     spec: *const c_void,
@@ -53,7 +46,6 @@ unsafe fn copy_rowbuf_filtered(
         let nr = (*rb).n.max(0);
         let mut keep = if !snap.is_null() && nr > 0 {
             let mut k = vec![0u8; nr as usize];
-
             if let Err(e) = sift_pg_base::host_result!(f2e_slab_visible(
                 snap,
                 (*rb).xmin,
@@ -89,7 +81,6 @@ unsafe fn copy_rowbuf_filtered(
         Ok(copy)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn slab_read_rs(
     rel: *mut HostRel,
@@ -157,7 +148,6 @@ pub(super) unsafe fn slab_read_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn slab_build_part_rs(
     rel: *mut HostRel,
@@ -180,8 +170,7 @@ pub(super) unsafe fn slab_build_part_rs(
             let mut part: *mut CSiftPart = ptr::null_mut();
             if (*use_rb).n > 0 {
                 let _ = sift_rowbuf_sort(use_rb.cast(), spec.cast());
-                let mut cross = false;
-                let mut moved = false;
+                let (mut cross, mut moved) = (false, false);
                 sift_r3_rowbuf_cluster_ex(
                     use_rb,
                     spec.cast(),
@@ -221,7 +210,6 @@ pub(super) unsafe fn slab_build_part_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn slab_locate_rs(
     rel: *mut HostRel,
@@ -254,8 +242,7 @@ pub(super) unsafe fn slab_locate_rs(
                     eb,
                 )
             })?;
-            let nr = (*rb).n;
-            let mut r = 0;
+            let (nr, mut r) = ((*rb).n, 0);
             while r < nr && *(*rb).tid.add(r as usize) != tid {
                 r += 1;
             }
@@ -276,7 +263,6 @@ pub(super) unsafe fn slab_locate_rs(
         res
     }
 }
-
 pub(super) unsafe fn slab_hydrated_rs(
     rel: *mut HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -299,7 +285,6 @@ pub(super) unsafe fn slab_hydrated_rs(
         })
     }
 }
-
 pub(super) unsafe fn slab_flush_part_rs(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -321,7 +306,6 @@ pub(super) unsafe fn slab_flush_part_rs(
         })
     }
 }
-
 unsafe extern "C" {
     fn f2e_slab_plan(
         rel: *mut HostRel,

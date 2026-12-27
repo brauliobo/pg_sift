@@ -1,56 +1,37 @@
-//! Rust implementation of `agg_exec_inset_safety.c` (`sort_raises`, `safety_rls`,
-//! `safety_expr`, `safety`, `node_trivially_safe`, `indexed_expr`, `lut_subplan_ok`,
-//! `initplan_ok`, and the `RaiseHost`/`TreeHost` implementation replacing
-//! `sift_agg_safety_*` C callbacks).
-
+use super::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
 use super::native;
+use super::safety_host::IleSafetyHost;
 use crate::abi::consts::RTE_RELATION;
-use crate::ile::leaf;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-
-use sift_abi::pg::{DATEOID, FIRST_NORMAL_OID, TEXTOID, VARHDRSZ};
-use sift_agg_vexpr::agg_root::agg_json_value_type_safe as json_value_type_safe;
-use sift_col_am::agg_heavy::tree::query_has_rls;
-use sift_host::SiftError;
-
 use crate::hooks::pg_op;
 use crate::hooks::{
     agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe,
     sift_rs_rls_memo_evict, sift_rs_rls_memo_get, sift_rs_rls_memo_put,
 };
+use crate::ile::leaf;
+use crate::ile::pg::{
+    TAG_FUNCEXPR, TAG_RANGETBLREF, TAG_VAR, expr_type, list_append, list_len, list_nth, node_tag,
+    ptr_u64, u64_ptr,
+};
 use crate::ile_pg_entry;
-
-use super::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
-use super::safety_host::IleSafetyHost;
-use crate::ile::pg::TAG_FUNCEXPR;
-use crate::ile::pg::TAG_RANGETBLREF;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::u64_ptr;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{DATEOID, FIRST_NORMAL_OID, TEXTOID, VARHDRSZ};
+use sift_agg_vexpr::agg_root::agg_json_value_type_safe as json_value_type_safe;
+use sift_col_am::agg_heavy::tree::query_has_rls;
+use sift_host::SiftError;
+use sift_pg_agg_exec::shared::fields;
 const FRAMEOPTION_RANGE: u32 = 0x0000_0002;
 const TYPTYPE_BASE: u64 = b'b' as u64;
 const TYPTYPE_RANGE: u64 = b'r' as u64;
 use crate::abi::consts::RLS_ENABLED;
 const RLS_NONE: u64 = 0;
-
-use crate::plan::consts::F_AVG_FLOAT4;
-use crate::plan::consts::F_AVG_FLOAT8;
-use crate::plan::consts::F_SUM_FLOAT8_OID as F_SUM_FLOAT8;
-use crate::plan::consts::F_SUM_NUMERIC;
+use crate::plan::consts::{
+    F_AVG_FLOAT4, F_AVG_FLOAT8, F_SUM_FLOAT8_OID as F_SUM_FLOAT8, F_SUM_NUMERIC,
+};
 const F_AVG_NUMERIC: u32 = 2103;
 const F_JSON_AGG: u32 = 3175;
 const F_JSON_AGG_STRICT: u32 = 6276;
-
 /* ---- 1. sort_raises ---- */
-
 pub fn window_frame_raises_impl(
     fo: i32,
     s: *const c_void,
@@ -65,7 +46,6 @@ pub fn window_frame_raises_impl(
     }
     Ok(false)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_window_frame_raises(
     fo: c_int,
@@ -74,7 +54,6 @@ pub unsafe extern "C" fn agg_window_frame_raises(
 ) -> bool {
     ile_pg_entry!(true, { window_frame_raises_impl(fo, s, e) })
 }
-
 fn builtin_scalar(typid: u32) -> Result<bool, SiftError> {
     let mut t = pg_op(6, u64::from(typid), 0, 3)? as u32;
     if t < FIRST_NORMAL_OID && leaf::type_kind(t)? == TYPTYPE_RANGE {
@@ -84,14 +63,12 @@ fn builtin_scalar(typid: u32) -> Result<bool, SiftError> {
         && leaf::type_kind(t)? == TYPTYPE_BASE
         && (pg_op(25, u64::from(t), 0, 7)? & 1) == 0)
 }
-
 fn cmp_raises(t: u32, sgc: *const c_void) -> Result<bool, SiftError> {
     let w = fields::sort_group(ptr_u64(sgc));
     Ok(!builtin_scalar(t)?
         || (w[0] as u32) >= FIRST_NORMAL_OID
         || (w[1] as u32) >= FIRST_NORMAL_OID)
 }
-
 pub fn cast_raises_impl(c: *const c_void) -> Result<bool, SiftError> {
     let w = native::coercion_raw(c as *mut _)?;
     let res_t = w[1] as u32;
@@ -100,11 +77,6 @@ pub fn cast_raises_impl(c: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(res_t != TEXTOID || !builtin_scalar(expr_type(u64_ptr(w[0]))?)?)
 }
-
-pub unsafe fn agg_cast_raises(c: *const c_void) -> bool {
-    ile_pg_entry!(true, { cast_raises_impl(c) })
-}
-
 pub fn sort_raises_impl(
     clauses: *mut sift_abi::PgList,
     tlist: *mut sift_abi::PgList,
@@ -118,7 +90,6 @@ pub fn sort_raises_impl(
     }
     Ok(false)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_sort_raises(
     clauses: *mut sift_abi::PgList,
@@ -126,7 +97,6 @@ pub unsafe extern "C" fn agg_sort_raises(
 ) -> bool {
     ile_pg_entry!(true, { sort_raises_impl(clauses, tlist) })
 }
-
 fn set_op_sorts_raise(n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() || node_tag(n)? == TAG_RANGETBLREF {
         return Ok(false);
@@ -143,7 +113,6 @@ fn set_op_sorts_raise(n: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(set_op_sorts_raise(u64_ptr(w[2]))? || set_op_sorts_raise(u64_ptr(w[3]))?)
 }
-
 pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
     let tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 1)?);
     let wcs = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 4)?);
@@ -166,11 +135,9 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
         || sort_raises_impl(srt.cast(), tl.cast())?
         || set_op_sorts_raise(sop)?)
 }
-
 pub unsafe extern "C" fn agg_query_sorts_raise(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_sorts_raise_impl(q) })
 }
-
 pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
     let a0 = pg_op(16, ptr_u64(a), 0, 0)?;
     let fnoid = a0 as u32;
@@ -219,12 +186,10 @@ pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(agg_fn_raises(fnoid))
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_aggref_raises(a: *const c_void) -> bool {
     ile_pg_entry!(true, { aggref_raises_impl(a) })
 }
-
 pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
     ile_pg_entry!(true, {
         let fnoid = pg_op(16, ptr_u64(a), 0, 0)? as u32;
@@ -239,7 +204,6 @@ pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
             || sort_raises_impl(u64_ptr(aw[2]), args.cast())?)
     })
 }
-
 pub fn winfunc_raises_impl(w: *const c_void) -> Result<bool, SiftError> {
     let ww = fields::window_func(ptr_u64(w));
     let fid = ww[0] as u32;
@@ -252,17 +216,10 @@ pub fn winfunc_raises_impl(w: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(agg_fn_raises(fid))
 }
-
-pub unsafe fn agg_winfunc_raises(w: *const c_void) -> bool {
-    ile_pg_entry!(true, { winfunc_raises_impl(w) })
-}
-
 /* ---- 2. safety_rls ---- */
-
 unsafe extern "C" fn rls_memo_cb(arg: *mut c_void) {
     sift_rs_rls_memo_evict(arg);
 }
-
 pub fn rte_has_rls_impl(
     q: *const c_void,
     rte: *const c_void,
@@ -290,11 +247,9 @@ pub fn rte_has_rls_impl(
     }
     Ok(invoker_too && owner != 0 && leaf::row_security(rw[1], 0)? == RLS_ENABLED as u64)
 }
-
 pub unsafe extern "C" fn agg_query_rte_has_rls(q: *const c_void, rte: *const c_void) -> bool {
     ile_pg_entry!(true, { rte_has_rls_impl(q, rte, false) })
 }
-
 pub fn root_rte_has_rls_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rte: *const c_void,
@@ -308,7 +263,6 @@ pub fn root_rte_has_rls_impl(
     }
     rte_has_rls_impl(parse, rte, true)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_rte_has_rls(
     root: *mut sift_abi::HostPlannerInfo,
@@ -316,7 +270,6 @@ pub unsafe extern "C" fn agg_rte_has_rls(
 ) -> bool {
     ile_pg_entry!(true, { root_rte_has_rls_impl(root, rte) })
 }
-
 pub fn rel_security_ok_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -335,7 +288,6 @@ pub fn rel_security_ok_impl(
     }
     Ok(true)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_rel_security_ok(
     root: *mut sift_abi::HostPlannerInfo,
@@ -343,7 +295,6 @@ pub unsafe extern "C" fn agg_rel_security_ok(
 ) -> bool {
     ile_pg_entry!(false, { rel_security_ok_impl(root, rel) })
 }
-
 pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
     if root.is_null() {
         return Ok(true);
@@ -353,7 +304,6 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
         return Ok(true);
     }
     let mut has = false;
-    // SAFETY: `has` is writable.
     if unsafe { sift_rs_rls_memo_get(root.cast(), parse, &mut has) } {
         return Ok(has);
     }
@@ -362,31 +312,24 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
     sift_rs_rls_memo_put(root.cast(), parse, has);
     Ok(has)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }
-
 pub(crate) fn query_reads_rls_impl(q: *const c_void) -> Result<bool, SiftError> {
     query_has_rls(&IleSafetyHost, ptr_u64(q))
 }
-
 pub unsafe extern "C" fn agg_query_reads_rls(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_reads_rls_impl(q) })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
     ile_pg_entry!(true, { relid_has_rls_impl(relid) })
 }
-
 pub(crate) fn relid_has_rls_impl(relid: u32) -> Result<bool, SiftError> {
     Ok(leaf::row_security(u64::from(relid), 0)? != RLS_NONE)
 }
-
 /* ---- 3. safety_expr & safety primitives ---- */
-
 pub fn rinfos_may_raise_impl(rinfos: *const sift_abi::PgList) -> Result<bool, SiftError> {
     let mut r = false;
     for i in 0..list_len(rinfos.cast())? {
@@ -397,12 +340,10 @@ pub fn rinfos_may_raise_impl(rinfos: *const sift_abi::PgList) -> Result<bool, Si
     }
     Ok(r)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_rinfos_may_raise(rinfos: *const sift_abi::PgList) -> bool {
     ile_pg_entry!(true, { rinfos_may_raise_impl(rinfos) })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_qual_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
@@ -412,7 +353,6 @@ pub unsafe extern "C" fn agg_planned_qual_may_raise(
         planned_expr_may_raise_after_impl(root, n, ptr::null_mut())
     })
 }
-
 pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     rinfos: *const sift_abi::PgList,
@@ -428,7 +368,6 @@ pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
         Ok(!cl.is_null() && planned_expr_may_raise_after_impl(root, cl.cast(), ptr::null_mut())?)
     })
 }
-
 pub fn initplan_of_impl(
     root: *mut sift_abi::HostPlannerInfo,
     prm: *const c_void,
@@ -444,6 +383,5 @@ pub fn initplan_of_impl(
     }
     Ok(ptr::null_mut())
 }
-
 pub use super::safety_pred::*;
 use crate::abi::consts::AGGKIND_NORMAL;

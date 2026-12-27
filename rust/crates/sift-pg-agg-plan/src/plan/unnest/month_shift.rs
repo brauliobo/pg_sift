@@ -1,14 +1,3 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_month_shift.c`.
-//!
-//! Shared shifted-month derive and jexpr recognizer for `map_preagg` and
-//! `two_preagg`.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::pg::{DATEOID, INT4OID, INTERVALOID, TEXTOID};
-use sift_host::SiftError;
-
 use crate::hooks::{
     sift_agg_shift_interval_ok, sift_rs_un_date_is_month_start, sift_rs_un_extract_unit_month_inv,
     sift_rs_un_month_unit_by_name,
@@ -27,6 +16,7 @@ use crate::plan::consts::{
     F_DATE_PL_INTERVAL, F_DATE_PLI, F_EXTRACT_TEXT_DATE, F_EXTRACT_TEXT_TIMESTAMP,
     F_EXTRACT_TEXT_TIMESTAMPTZ, F_INTEGER_PL_DATE, F_INTERVAL_PL_DATE, SIFT_AGG_PGX_RELID,
 };
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     TAG_ARRAYEXPR, TAG_CASETESTEXPR, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COALESCE as TAG_COALESCE,
@@ -37,10 +27,13 @@ use crate::plan::unnest::host::{
     strip_relabel_const, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::load_derive_pgexpr;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{DATEOID, INT4OID, INTERVALOID, TEXTOID};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
-
 fn strip_func(n: *const c_void, fnid: u32, nargs: i32) -> Result<Option<*mut c_void>, SiftError> {
     let s = strip_relabel_const(n)?;
     let ni = node_inspect(s)?;
@@ -50,7 +43,6 @@ fn strip_func(n: *const c_void, fnid: u32, nargs: i32) -> Result<Option<*mut c_v
         Ok(None)
     }
 }
-
 fn match_date_var(
     n: *const c_void,
     cols: &[CSiftAggCol],
@@ -71,7 +63,6 @@ fn match_date_var(
     }
     let idx = (vn.i32s[1] - 1) as usize;
     let dc = &cols[idx];
-    // SAFETY: `dc` is a valid `CSiftAggCol`.
     if !unsafe { sift_rs_un_is_plain_date_col(dc) } {
         return Ok(false);
     }
@@ -84,7 +75,6 @@ fn match_date_var(
     }
     Ok(true)
 }
-
 fn match_month_trunc(
     n: *const c_void,
     cols: &[CSiftAggCol],
@@ -119,7 +109,6 @@ fn match_month_trunc(
     }
     let unit_str = text_datum_to_cstr(u.u64s[0])?;
     let mut munit = SIFT_MUNIT_MONTH;
-    // SAFETY: `unit_str` is a valid NUL-terminated C string from `TextDatumGetCString`.
     let matched = unsafe { sift_rs_un_month_unit_by_name(unit_str, &mut munit) };
     mcxt_pfree(unit_str.cast())?;
     if !matched {
@@ -146,7 +135,6 @@ fn match_month_trunc(
         col_idx_out,
     )
 }
-
 fn split_shifted_month_op(
     expr: *const c_void,
 ) -> Result<Option<(*mut c_void, *mut c_void, bool, bool)>, SiftError> {
@@ -212,7 +200,6 @@ fn split_shifted_month_op(
     }
     Ok(None)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn match_month_expr(
     expr: *const c_void,
@@ -279,7 +266,6 @@ fn match_month_expr(
         ir.arg0 = core::ptr::from_mut(const_iv).cast();
         ir.execute()?;
         let iv_ok = if check_iv_bound {
-            // SAFETY: `const_iv` is valid.
             unsafe { sift_agg_shift_interval_ok(const_iv) }
         } else {
             let not_fin = (const_iv.month == i32::MIN
@@ -298,7 +284,6 @@ fn match_month_expr(
     }
     Ok(false)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn month_expr_derive_inner(
     spec_ptr: *const CSiftAggSpec,
@@ -309,7 +294,6 @@ pub unsafe fn month_expr_derive_inner(
     iv_pay_out: *mut c_int,
     const_iv_out: *mut CPgInterval,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let Some(it) = load_derive_pgexpr(spec_ptr, derive_idx, true)? else {
             return Ok(false);
@@ -345,11 +329,6 @@ pub unsafe fn month_expr_derive_inner(
         Ok(true)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_month_expr_derive`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/cells.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_month_expr_derive(
     spec: *const CSiftAggSpec,
@@ -360,22 +339,18 @@ pub unsafe extern "C" fn sift_agg_month_expr_derive(
     iv_pay_out: *mut c_int,
     const_iv_out: *mut CPgInterval,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe {
-            month_expr_derive_inner(
-                spec,
-                derive_idx,
-                rdim,
-                unit_out,
-                date_col_out,
-                iv_pay_out,
-                const_iv_out,
-            )
-        }
+    pg_call_ret(false, || unsafe {
+        month_expr_derive_inner(
+            spec,
+            derive_idx,
+            rdim,
+            unit_out,
+            date_col_out,
+            iv_pay_out,
+            const_iv_out,
+        )
     })
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn month_expr_jexpr_inner(
     spec_ptr: *const CSiftAggSpec,
@@ -390,15 +365,13 @@ pub unsafe fn month_expr_jexpr_inner(
     if spec_ptr.is_null() {
         return Ok(false);
     }
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let x = (*spec_ptr).ext;
         if x.is_null() || jexpr_idx < 0 || jexpr_idx >= list_len((*x).jexpr)? {
             return Ok(false);
         }
         let mut munit = SIFT_MUNIT_MONTH;
-        let mut date_rcol = -1;
-        let mut iv_var = ptr::null_mut();
+        let (mut date_rcol, mut iv_var) = (-1, ptr::null_mut());
         let mut iv = CPgInterval {
             time: 0,
             day: 0,
@@ -436,11 +409,6 @@ pub unsafe fn month_expr_jexpr_inner(
         Ok(true)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_month_expr_jexpr`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/cells_int.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_month_expr_jexpr(
     spec: *const CSiftAggSpec,
@@ -452,35 +420,29 @@ pub unsafe extern "C" fn sift_agg_month_expr_jexpr(
     iv_pay_out: *mut c_int,
     const_iv_out: *mut CPgInterval,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe {
-            month_expr_jexpr_inner(
-                spec,
-                jexpr_idx,
-                rdim,
-                check_iv_bound,
-                unit_out,
-                date_rcol_out,
-                iv_pay_out,
-                const_iv_out,
-            )
-        }
+    pg_call_ret(false, || unsafe {
+        month_expr_jexpr_inner(
+            spec,
+            jexpr_idx,
+            rdim,
+            check_iv_bound,
+            unit_out,
+            date_rcol_out,
+            iv_pay_out,
+            const_iv_out,
+        )
     })
 }
-
 fn extract_unit_month_inv(unit_node: *const c_void) -> Result<bool, SiftError> {
     let u = node_inspect(strip_relabel_const(unit_node)?)?;
     if u.tag != TAG_CONST || u.i32s[2] != 0 || u.u32s[0] != TEXTOID {
         return Ok(false);
     }
     let s = text_datum_to_cstr(u.u64s[0])?;
-    // SAFETY: `s` is a valid C string.
     let ok = unsafe { sift_rs_un_extract_unit_month_inv(s) };
     mcxt_pfree(s.cast())?;
     Ok(ok)
 }
-
 fn node_is_date_var(
     n: *const c_void,
     date_attno: i32,
@@ -504,7 +466,6 @@ fn node_is_date_var(
         && ni.i32s[2] == 0
         && ni.i32s[1] == date_attno)
 }
-
 fn month_inv_list(
     args: *const c_void,
     cols: &[CSiftAggCol],
@@ -517,7 +478,6 @@ fn month_inv_list(
     }
     Ok(true)
 }
-
 fn month_inv_node(
     n: *const c_void,
     cols: &[CSiftAggCol],
@@ -534,8 +494,7 @@ fn month_inv_node(
             && ni.i32s[1] == date_attno));
     }
     if ni.tag == TAG_FUNCEXPR {
-        let mut munit = SIFT_MUNIT_MONTH;
-        let mut cidx = -1;
+        let (mut munit, mut cidx) = (SIFT_MUNIT_MONTH, -1);
         if match_month_trunc(s, cols, &mut munit, None, Some(&mut cidx))?
             && cidx + 1 == date_attno
             && munit != SIFT_MUNIT_DAY
@@ -650,12 +609,10 @@ fn month_inv_node(
     }
     Ok(false)
 }
-
 pub unsafe fn month_invariant_derive_inner(
     spec_ptr: *const CSiftAggSpec,
     derive_idx: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let Some(it) = load_derive_pgexpr(spec_ptr, derive_idx, true)? else {
             return Ok(false);
@@ -667,18 +624,12 @@ pub unsafe fn month_invariant_derive_inner(
         Ok(date_attno != 0 && month_inv_node(it.expr, &it.col[..it.nin as usize], date_attno)?)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_month_invariant_derive`.
-///
-/// # Safety
-/// `spec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_month_invariant_derive(
     spec: *const CSiftAggSpec,
     derive_idx: c_int,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `spec` is valid.
-        unsafe { month_invariant_derive_inner(spec, derive_idx) }
+    pg_call_ret(false, || unsafe {
+        month_invariant_derive_inner(spec, derive_idx)
     })
 }

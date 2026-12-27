@@ -1,26 +1,16 @@
-//! calls inside `host_try_copy` (`SIFT_HOST_TRY`).
-
 use super::storage;
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
-
-use crate::shared::CSiftPartitionEntry;
-
-use crate::scope::store::abi::CDerivedLedger;
-use crate::scope::store::abi::CDerivedLinkHeader;
-use crate::scope::store::abi::CDerivedRecord;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CScopeKeyDecl;
-use crate::scope::store::cfg::structs::CScopeMapMeasures;
+use crate::scope::store::abi::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord};
+use crate::scope::store::cfg::structs::{CF2Store, CScopeKeyDecl, CScopeMapMeasures};
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::scope_open_rt::CScopeLayoutFull;
 use crate::scope::store::slot_abi::CPlanSnapshot;
 use crate::scope::store::types::CSourcePage;
-
+use crate::shared::CSiftPartitionEntry;
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
     ix: *mut c_void,
     nx: *mut L,
@@ -41,7 +31,6 @@ pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w6a_derived_identity(
     base_rel: *mut c_void,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -51,7 +40,6 @@ pub(crate) unsafe fn sift_pg_w6a_derived_identity(
 ) -> SiftStatus {
     unsafe { storage::sift_f2s_pg_derived_identity(base_rel, store, summary, out.cast(), err) }
 }
-
 pub(crate) unsafe fn sift_pg_w6a_derived_scope_root(
     index: *mut HostRel,
     meta: *const SiftColMetaPageData,
@@ -71,7 +59,6 @@ pub(crate) unsafe fn sift_pg_w6a_derived_scope_root(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
     summary: *mut c_void,
     base_rel: *mut c_void,
@@ -93,7 +80,6 @@ pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w6a_derived_ledger_read(
     summary: *mut c_void,
     cm: *const SiftColMetaPageData,
@@ -112,7 +98,6 @@ pub(crate) unsafe fn sift_pg_w6a_derived_ledger_read(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_source_next(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -128,9 +113,7 @@ pub(crate) unsafe fn sift_pg_source_next(
         })
     }
 }
-
 /* ---- Catalog / Open / Snapshot / Plan / Maint / Granule / Keystore / Par Leaves ---- */
-
 pub(crate) unsafe fn sift_pg_w4_table_open_fact(
     rel: *mut HostRel,
     heap_out: &mut *mut HostRel,
@@ -467,9 +450,7 @@ pub(crate) unsafe fn sift_pg_w5b_maint_snap(
     *out = a_p0;
     st
 }
-
 /* ---- Plan / Store / Readiness / Maint / Granule / DV / L0 / KeyStore / Par ---- */
-
 pub(crate) unsafe fn sift_pg_plan_cache_get<T>(
     rel: *mut HostRel,
     out: &mut *const T,
@@ -477,7 +458,6 @@ pub(crate) unsafe fn sift_pg_plan_cache_get<T>(
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null();
-
         let cur_p0 = crate::scope::store::pg::reads::sift_f2s_pg_current_memory_context();
         let mcxt = cur_p0;
         host_try_copy(err, || {
@@ -593,15 +573,17 @@ pub(crate) unsafe fn sift_pg_leaf_store_kind(
     kind_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut st_ptr = ptr::null_mut();
-    let st = unsafe { sift_pg_f2_store_open(rel, &mut st_ptr, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            let cols = (*(*(st_ptr.cast::<CF2Store>())).schema).cols;
-            *kind_out = i32::from((*cols.add(leaf as usize)).store);
+    unsafe {
+        let mut st_ptr = ptr::null_mut();
+        let st = sift_pg_f2_store_open(rel, &mut st_ptr, err);
+        if st == SiftStatus::Ok {
+            {
+                let cols = (*(*(st_ptr.cast::<CF2Store>())).schema).cols;
+                *kind_out = i32::from((*cols.add(leaf as usize)).store);
+            }
         }
+        st
     }
-    st
 }
 pub(crate) unsafe fn sift_pg_base_readiness_eval(
     base: *mut c_void,
@@ -648,7 +630,6 @@ pub(crate) unsafe fn sift_pg_w5b_refresh_for_edits(
     p1_tier: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if crate::scope::store::pg::phase_stats::sift_pg_w5b_rel_is_scope_am(rel) {
             let mut wants = p1_tier;
@@ -677,9 +658,7 @@ pub(crate) unsafe fn sift_pg_w6b_tbl_flush_and_fold(
 ) -> SiftStatus {
     unsafe { storage::sift_f2s_pg_tbl_f2_fold_col_deltas(heap.cast(), u64::from(fold), err) }
 }
-
 /* ---- Part-Read / Granule / Preagg / DV / ColDelta / L0 / KeyStore / Par ---- */
-
 pub(crate) unsafe fn sift_pg_w5a_part_granule_dir(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,

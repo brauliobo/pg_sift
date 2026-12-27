@@ -1,16 +1,3 @@
-//! Direct C-ABI entrypoints replacing `src/col/f2/vacuum/parallel.c` (193 C LOC).
-
-use crate::host::sift_maint_step_lock;
-pub(crate) use crate::host::{
-    sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup, sift_par_wait,
-};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
-
-use sift_abi::{HostMemCtx, HostRel};
-
 use crate::f2::storage::abi::base::{
     pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
 };
@@ -18,32 +5,30 @@ use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::vacuum_vm::{
     sift_vm_dirty_init, sift_vm_dirty_mark_tail, sift_vm_dirty_scan_words,
 };
+use crate::host::sift_maint_step_lock;
 use crate::host::{sift_maint_set_slice_kb, sift_mem_budget_bytes};
-
-use crate::storage::compact::runner::pg_try::SIFT_BUDGET_MAINT_MEM;
-use crate::storage::compact::runner::pg_try::pg_try_void;
-use crate::storage::compact::runner::pg_try::run_pg_call_out;
-
+pub(crate) use crate::host::{
+    sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup, sift_par_wait,
+};
+use crate::storage::compact::runner::pg_try::{
+    SIFT_BUDGET_MAINT_MEM, pg_try_void, run_pg_call_out,
+};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::{HostMemCtx, HostRel};
 const SIFT_VM_MAPSIZE: usize = 8192 - 24;
 const SIFT_VM_BLOCKS_PER_PAGE: u32 = (SIFT_VM_MAPSIZE as u32) * 4;
-
 use crate::f2::consts::VISIBILITYMAP_ALL_VISIBLE;
 const VISIBILITYMAP_ALL_FROZEN: u8 = 0x02;
 const PG_MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;
-use crate::storage::compact::runner::vac::run_api::sift_compact_foreground;
-
-use sift_pg_table::types::SIFT_MAINT_WINDOW;
-
-use crate::f2::consts::SIFT_MK_COMPACT_PART;
-
-use crate::f2::consts::SIFT_MSTEP_DONE;
-
 use crate::abi::SIFT_MEM_MIN_MAINT_BYTES;
-use crate::f2::consts::SIFT_MSTEP_DEFERRED;
+use crate::f2::consts::{SIFT_MK_COMPACT_PART, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE};
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-
+use crate::storage::compact::runner::vac::run_api::sift_compact_foreground;
 pub use sift_pg_table::types::CSiftMaintWindow;
-
+use sift_pg_table::types::SIFT_MAINT_WINDOW;
 /// C-ABI mirror of `MaintQueue` (shared DSM struct for `sift_maint_partition_worker`).
 #[repr(C)]
 #[derive(Debug)]
@@ -56,20 +41,13 @@ pub struct CMaintQueue {
     pub commit_tranche: c_int,
     pub commit_lock: [u8; 16],
 }
-
-use crate::host::sift_vac_settle;
-use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
-
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2v_par_drain_begin, sift_f2v_par_drain_end, sift_f2v_par_env, sift_f2v_par_leader_ptrs,
     sift_f2v_par_queue_init, sift_f2v_vm_bounds, sift_f2v_vm_read_page,
 };
-
-use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_check_interrupts;
-use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_visit;
-
-/// # Safety
-/// `ds` must point to a valid `SiftVmDirtySet`; `heap` may be null.
+use crate::host::sift_vac_settle;
+use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
+use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_check_interrupts, sift_f2v_visit};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_capture(
     ds: *mut c_void,
@@ -77,7 +55,6 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
     vm_flag: u8,
     mut limit: u32,
 ) -> u32 {
-    // SAFETY: reads VM fork pages via PG leaf primitive and scans dirty words in Rust.
     unsafe {
         let (mut nblocks, mut nvm) = (0u32, 0u32);
         if heap.is_null() || !sift_f2v_vm_bounds(heap, &mut nblocks, &mut nvm) || nvm == 0 {
@@ -108,25 +85,12 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
         u64::from(nblocks).min(u64::from(nvm) * u64::from(SIFT_VM_BLOCKS_PER_PAGE)) as u32
     }
 }
-
-/// # Safety
-/// `ds` must point to a valid `SiftVmDirtySet`; `heap` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_build(ds: *mut c_void, heap: *mut HostRel) {
-    // SAFETY: forwards to `sift_vm_dirty_capture`.
     unsafe {
         let _ = sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, PG_MAX_BLOCK_NUMBER);
     }
 }
-
-/// Drains partition window items across leader and background workers.
-///
-/// # Safety
-/// `rel`, `queue`, and `window` must be valid DSM/PG pointers.
-/// Parallel maintenance worker body (replaces `if (w.heap) ...` orchestration in C).
-///
-/// # Safety
-/// Called from `sift_maint_partition_worker` with valid worker pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_par_worker_run(
     heap: *mut HostRel,
@@ -146,13 +110,11 @@ pub unsafe extern "C" fn sift_maint_par_worker_run(
         }
     }
 }
-
 pub(crate) unsafe fn sift_maint_par_drain(
     rel: *mut HostRel,
     queue_p: *mut c_void,
     window_p: *mut c_void,
 ) {
-    // SAFETY: zero live `Drop` locals in outer C-ABI frame.
     unsafe {
         crate::storage::compact::runner::pg_try::run_pg_call(rel, || {
             sift_f2v_visit(0);
@@ -191,7 +153,6 @@ pub(crate) unsafe fn sift_maint_par_drain(
             }
             impl Drop for DrainGuard {
                 fn drop(&mut self) {
-                    // SAFETY: restores commit lock, slice_kb, relation lock, and deletes `cx`.
                     unsafe {
                         sift_f2v_par_drain_end(self.rel, self.mode, self.prev_lock);
                         let _ = sift_maint_set_slice_kb(self.saved);
@@ -258,14 +219,10 @@ pub(crate) unsafe fn sift_maint_par_drain(
         });
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_maint_window`.
 pub unsafe extern "C" fn sift_maint_window(
     rel: *mut HostRel,
     window: *mut CSiftMaintWindow,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call_out(rel, false, || {
             let (mut max_maint, mut max_par, mut blocked, mut is_index, mut relid) =
@@ -314,7 +271,6 @@ pub unsafe extern "C" fn sift_maint_window(
                 struct ParEndGuard(*mut sift_abi::HostParallelLeader);
                 impl Drop for ParEndGuard {
                     fn drop(&mut self) {
-                        // SAFETY: tears down parallel context unconditionally.
                         unsafe {
                             sift_par_end(self.0);
                             pg_free(self.0);
@@ -338,16 +294,12 @@ pub unsafe extern "C" fn sift_maint_window(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_maint_index_window`.
 pub unsafe fn sift_maint_index_window(
     rel: *mut HostRel,
     window: *mut CSiftMaintWindow,
     entries: *const CSiftPartitionEntry,
     remaining: c_int,
 ) -> bool {
-    // SAFETY: slices up to `SIFT_MAINT_WINDOW` non-delta partitions and launches parallel window.
     unsafe {
         sift_f2v_visit(1);
         let lim = (remaining.max(0) as usize).min(SIFT_MAINT_WINDOW);
@@ -364,5 +316,4 @@ pub unsafe fn sift_maint_index_window(
         sift_maint_window(rel, window)
     }
 }
-
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;

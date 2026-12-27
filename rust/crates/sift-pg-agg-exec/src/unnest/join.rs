@@ -1,20 +1,8 @@
-//! Thin C-ABI FFI shims for dead-LEFT dims, recordset layout/tie-break, test-dim key validation,
-//! and plain-relation EXISTS dimension planning
-//! (`src/agg/unnest/{cells_two_dead,recordset,test_dim}.c`, `src/agg/exists_rel.c`).
-
-use sift_agg_exec::unnest::dead::compute_recfn_layout;
-use sift_agg_exec::unnest::dead::numeric_f8_needs_tiebreak;
-use sift_agg_exec::unnest::dead::numeric_f8_tiebreak;
-use sift_agg_exec::unnest::dead::test_dim_direct_key_status;
-use sift_agg_exec::unnest::dead::test_dim_outer_header_ok;
-use sift_agg_exec::unnest::dead::test_dim_outer_key_ok;
-
 use crate::two::plan_exports::opt_slice;
-
-// ---- src/agg/unnest/{recordset,test_dim}.c ----
-
-/// # Safety
-/// `col_types` and `col_kinds` must cover `ncols`; out pointers must be valid and writable.
+use sift_agg_exec::unnest::dead::{
+    compute_recfn_layout, numeric_f8_needs_tiebreak, numeric_f8_tiebreak,
+    test_dim_direct_key_status, test_dim_outer_header_ok, test_dim_outer_key_ok,
+};
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_recfn_layout(
     fn_kind: u32,
@@ -26,27 +14,25 @@ pub unsafe fn sift_rs_un_recfn_layout(
     desc_natts_out: &mut i32,
     has_late_out: &mut bool,
 ) {
-    // SAFETY: caller upholds pointer contracts.
-    let lay = compute_recfn_layout(
-        fn_kind,
-        ncols,
-        ord_slot,
-        unsafe { opt_slice(col_types, ncols) },
-        unsafe { opt_slice(col_kinds, ncols) },
-    );
-    *kind_slot_out = lay.kind_slot;
-    *desc_natts_out = lay.desc_natts;
-    *has_late_out = lay.has_late;
+    unsafe {
+        let lay = compute_recfn_layout(
+            fn_kind,
+            ncols,
+            ord_slot,
+            opt_slice(col_types, ncols),
+            opt_slice(col_kinds, ncols),
+        );
+        *kind_slot_out = lay.kind_slot;
+        *desc_natts_out = lay.desc_natts;
+        *has_late_out = lay.has_late;
+    }
 }
-
 pub fn sift_rs_un_numeric_f8_needs_tiebreak(fv: f64) -> bool {
     numeric_f8_needs_tiebreak(fv)
 }
-
 pub fn sift_rs_un_numeric_f8_tiebreak(fv: f64, cmp: i32) -> f64 {
     numeric_f8_tiebreak(fv, cmp)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_un_test_dim_outer_hdr_ok(
     md: i32,
@@ -69,7 +55,6 @@ pub fn sift_rs_un_test_dim_outer_hdr_ok(
         nkeys,
     )
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_un_test_dim_outer_key_ok(
     kx: i32,
@@ -94,7 +79,6 @@ pub fn sift_rs_un_test_dim_outer_key_ok(
         kvarno_in_drel,
     )
 }
-
 pub fn sift_rs_un_test_dim_direct_key_status(
     fsrc: u32,
     fatt: i32,
@@ -106,5 +90,3 @@ pub fn sift_rs_un_test_dim_direct_key_status(
 ) -> u8 {
     test_dim_direct_key_status(fsrc, fatt, fatt_is_json, ftype, fdim, td_dim, cur_dim)
 }
-
-// ---- src/agg/exists_rel.c ----

@@ -1,62 +1,47 @@
-//! Extended Rust handlers for slimmed `agg_plan_pg_bridge.c` ops (`301, 303, 304, 305, 306`).
-
 pub use crate::hooks::sift_scope_legs_find;
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
+use crate::plan::host::{inspect, invoke, operations, pg};
 #[cfg(feature = "host-pg")]
 pub mod params_and_results;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, read, struct_size,
 };
 use crate::plan::host::fields::*;
-use crate::plan::host::scope::p2u;
-use crate::plan::host::scope::u2p;
-
+use crate::plan::host::scope::{p2u, u2p};
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Debug)]
 pub struct RelRead {
     oid: u32,
     scannable: bool,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CteKey {
     owner: *const c_void,
     cte: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CteName {
     owner: *const c_void,
     name: [u8; 64],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct NamedCte {
     key: CteName,
     cte: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CteCopies {
     read: *mut c_void,
     copies: c_int,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SpecsMemoSlot {
@@ -66,7 +51,6 @@ pub struct SpecsMemoSlot {
     text: *mut c_void,
     specs: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeLeg {
@@ -81,7 +65,6 @@ pub struct SiftScopeLeg {
     via_btree: u32,
     via_pred: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct LegsMemoSlot {
@@ -93,7 +76,6 @@ pub struct LegsMemoSlot {
     n: c_int,
     legs: [SiftScopeLeg; 2],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggResolver {
@@ -102,7 +84,6 @@ pub struct SiftAggResolver {
     arith_ok: bool,
     elem_relid: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggLeaves {
@@ -111,7 +92,6 @@ pub struct SiftAggLeaves {
     nleaves: *const c_void,
     json: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggPgItemHdr {
@@ -119,52 +99,37 @@ pub struct SiftAggPgItemHdr {
     restype: u32,
     nin: c_int,
 }
-
-use crate::hooks::cache_prog_sift_cache_adopt_in as sift_cache_adopt_in;
-use crate::hooks::cache_prog_sift_cache_commit as sift_cache_commit;
-use crate::hooks::cache_prog_sift_cache_room as sift_cache_room;
-use crate::hooks::cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes;
-use crate::hooks::cachebudget_evict_sift_cache_tick as sift_cache_tick;
-use crate::hooks::cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context;
-use crate::hooks::sift_api_check_desc;
-use crate::hooks::sift_cache_adopt;
-use crate::hooks::sift_cache_create_context_in;
-use crate::hooks::sift_col_numeric_key_fits;
-use crate::hooks::sift_store_ops_require;
-use crate::hooks::sift_store_table_col_exact;
-use crate::ile::host_spec::sift_agg_spec_of_source;
-use crate::ile::host_spec::sift_agg_spec_renames;
+use crate::hooks::{
+    cache_prog_sift_cache_adopt_in as sift_cache_adopt_in,
+    cache_prog_sift_cache_commit as sift_cache_commit,
+    cache_prog_sift_cache_room as sift_cache_room,
+    cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
+    cachebudget_evict_sift_cache_tick as sift_cache_tick,
+    cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, sift_api_check_desc,
+    sift_cache_adopt, sift_cache_create_context_in, sift_col_numeric_key_fits, sift_col_rel,
+    sift_store_ops_require, sift_store_table_col_exact,
+};
+use crate::ile::host_spec::{sift_agg_spec_of_source, sift_agg_spec_renames};
+use crate::pg::externs::get_opclass_family;
 use crate::plan::expr::coalesce::sift_agg_derive_vec_typed;
 use crate::plan::expr::lower::sift_agg_vec_type;
 use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
 use crate::plan::order::osa::sift_agg_osa_shippable;
-use crate::plan::pb::exports::sift_agg_agg_kind;
-use crate::plan::pb::exports::sift_agg_group_exprs_of;
+use crate::plan::pb::exports::{sift_agg_agg_kind, sift_agg_group_exprs_of};
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
 use crate::plan::rewrites::partition::sift_agg_table_attnos;
-use crate::plan::s1::exports::sift_agg_pgexpr_derive_of;
-use crate::plan::s1::exports::sift_agg_pgexpr_item;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_compile;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
+use crate::plan::s1::exports::{sift_agg_pgexpr_derive_of, sift_agg_pgexpr_item};
+use crate::plan::unnest::exists::plan::{
+    sift_agg_unnest_exists_compile, sift_agg_unnest_exists_seed,
+};
 use crate::plan::unnest::plan::sift_agg_unnest_match_type;
-
-use crate::hooks::sift_col_rel;
-use sift_pg_agg_abi::externs::InitMaterializedSRF;
-use sift_pg_agg_abi::externs::MemoryContextMemAllocated;
-use sift_pg_agg_abi::externs::cstring_to_text_with_len;
-use sift_pg_agg_abi::externs::get_attname;
-use sift_pg_agg_abi::externs::get_func_name;
-use sift_pg_agg_abi::externs::get_func_namespace;
-use sift_pg_agg_abi::externs::sift_rs_own;
-
-use crate::pg::externs::get_opclass_family;
-use sift_pg_agg_abi::externs::GetDefaultOpClass;
-use sift_pg_agg_abi::externs::tuplestore_putvalues;
-
-use sift_pg_agg_abi::externs::func_parallel;
-
+use sift_pg_agg_abi::externs::{
+    GetDefaultOpClass, InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len,
+    func_parallel, get_attname, get_func_name, get_func_namespace, sift_rs_own,
+    tuplestore_putvalues,
+};
 unsafe extern "C" {
     pub fn hash_search(
         htab: *mut c_void,
@@ -179,7 +144,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn func_volatile(oid: u32) -> core::ffi::c_char;
 }
-
 #[inline]
 pub fn att_align_nom(len: usize, align: u8) -> usize {
     let a = match align {
@@ -190,15 +154,12 @@ pub fn att_align_nom(len: usize, align: u8) -> usize {
     };
     (len + a - 1) & !(a - 1)
 }
-
 #[inline]
 pub fn varlena_len(ptr: *const u8) -> usize {
-    // SAFETY: valid PG varlena datum pointer (VARSIZE_ANY).
     unsafe {
         let b0 = *ptr;
         if (b0 & 1) != 0 {
             if b0 == 1 {
-                // VARTAG_EXTERNAL (18 bytes) or VARTAG_INDIRECT / EXPANDED
                 let tag = *ptr.add(1);
                 let sz = match tag {
                     18 => 16,
@@ -214,7 +175,6 @@ pub fn varlena_len(ptr: *const u8) -> usize {
         }
     }
 }
-
 pub fn cstr_to_text(p: *mut c_void) -> Result<u64, SiftError> {
     if p.is_null() {
         return Ok(0);
@@ -222,14 +182,12 @@ pub fn cstr_to_text(p: *mut c_void) -> Result<u64, SiftError> {
     let len = unsafe { CStr::from_ptr(p.cast()) }.to_bytes().len() as u64;
     invoke::call!(cstring_to_text_with_len, ptr_ptr_int, p2u(p), len)
 }
-
 pub fn is_polymorphic(ty: u32) -> bool {
     matches!(
         ty,
         2276 | 2277 | 2283 | 2776 | 3500 | 3831 | 5077 | 5078 | 5079 | 5080 | 4537 | 4538
     )
 }
-
 pub fn memo_publish(sl: *mut c_void, cx: *mut c_void) -> Result<bool, SiftError> {
     let settings = crate::plan::host::snapshot::planner_settings();
     let top_tx = settings.transaction_context;
@@ -270,7 +228,6 @@ pub fn memo_publish(sl: *mut c_void, cx: *mut c_void) -> Result<bool, SiftError>
     }
     Ok(true)
 }
-
 pub fn copy_cte_name(owner: *const c_void, s: *const c_void) -> CteName {
     let mut k = CteName {
         owner,
@@ -283,7 +240,6 @@ pub fn copy_cte_name(owner: *const c_void, s: *const c_void) -> CteName {
     }
     k
 }
-
 pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if a.u[0] != 0 {
         return Ok(false);
@@ -523,7 +479,6 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let bc = pg::append(u2p(fd_get(bd, FD_CTEREAD_BODY_COPIES)), en.cast())?;
                 fd_set(bd, FD_CTEREAD_BODY_COPIES, p2u(bc));
             }
-            // CTE_MAX_COPIES == 8
             unsafe { (*en).copies = ((*en).copies + a.i[0] as c_int).min(9) };
             Ok(true)
         }
@@ -613,7 +568,6 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let dst = unsafe { a.p[1].cast::<u8>().add(a.i[0] as usize * sz) };
             let src = unsafe { a.p[2].cast::<u8>().add(a.i[1] as usize * sz) };
             unsafe { ptr::copy_nonoverlapping(src, dst, sz) };
-            // SiftStoreAtt.attno is first i16 field? Better check offset -> let's keep u1==2 in C? Wait: let's check!
             let _ = (dst, src);
             Ok(false)
         }

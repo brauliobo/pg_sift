@@ -1,72 +1,48 @@
-//! Shared ABI types, constants, and host wrappers for `f2::scope::store`.
-
-use super::map_cells;
-use super::scan_storage;
-use crate::scope::store::chunk::cow;
-use crate::scope::store::chunk::planes_io;
-use sift_pg_base::host_result;
-
+use super::{map_cells, scan_storage};
+pub use crate::abi::consts::MAX_ALLOC_SIZE;
+use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::scope::store::chunk::{cow, planes_io};
 use core::ffi::c_void;
 use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
-
-pub use crate::abi::consts::MAX_ALLOC_SIZE;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub const SIFT_SCOPE_CHUNK_BYTES: usize = 64 * 1024;
-pub use crate::f2::consts::SIFT_SCOPE_SECTIONS_CAP;
-
-pub use crate::f2::consts::SIFT_SCOPE_KEY_BLOCK;
-
+pub use crate::f2::consts::{SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_SECTIONS_CAP};
 pub const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
-pub use crate::f2::consts::{
-    SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DICT64,
-    SIFT_SMETA_TOPK_WIDE,
-};
-
 pub use crate::f2::consts::SIFT_SEC_TOPK_BLOCKS;
-
 pub use crate::f2::consts::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_HDR, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MEMBER_KEYS,
     SEC_SCOPE_MONTHMAP,
+};
+pub use crate::f2::consts::{
+    SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DICT64,
+    SIFT_SMETA_TOPK_WIDE,
 };
 pub use crate::f2::scope::common::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
 };
 pub const SEC_SCOPE_COW_CHUNK: u16 = 1046;
 pub const SEC_SCOPE_COW_EM: u16 = 1047;
-
 pub use crate::f2::consts::SIFT_L1_REL_OFF;
 pub use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF};
-
 pub const SIFT_SCOPE_EXTENT_BIT: u64 = 1u64 << 63;
-
-/// `#[repr(transparent)]` wrapper for C-ABI exported mutable globals shared with C.
 #[repr(transparent)]
 #[derive(Debug)]
 pub struct CStaticCell<T>(core::cell::UnsafeCell<T>);
-
-// SAFETY: PostgreSQL backends are single-threaded; C reads/writes the exported symbol directly.
 unsafe impl<T> Sync for CStaticCell<T> {}
-
 impl<T> CStaticCell<T> {
     pub const fn new(val: T) -> Self {
         Self(core::cell::UnsafeCell::new(val))
     }
-
     #[inline]
     pub const fn as_ptr(&self) -> *mut T {
         self.0.get()
     }
 }
-
 pub use sift_abi::ffi::CRelFileLocator;
-
-/// C ABI layout of `SiftScopeSection` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeSection {
@@ -76,8 +52,6 @@ pub struct CSiftScopeSection {
     pub read: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
     pub arg: *mut c_void,
 }
-
-/// C ABI layout of `ScopePlaneSpan` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScopePlaneSpan {
@@ -85,8 +59,6 @@ pub struct CScopePlaneSpan {
     pub nrec: u32,
     pub width: u32,
 }
-
-/// C ABI layout of `ScopeEmSpan` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScopeEmSpan {
@@ -98,8 +70,6 @@ pub struct CScopeEmSpan {
     pub encoded_len: u32,
     pub entries: u32,
 }
-
-/// C ABI layout of `SiftScopeEntityMonthEntry` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftScopeEntityMonthEntry {
@@ -112,8 +82,6 @@ pub struct CSiftScopeEntityMonthEntry {
     pub pad: u16,
     pub part_slot: u32,
 }
-
-/// C ABI layout of `ScopeDeltaJournalHdr` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScopeDeltaJournalHdr {
@@ -130,9 +98,6 @@ pub struct CScopeDeltaJournalHdr {
     pub total_delta_bytes: u64,
     pub reserved: [u64; 2],
 }
-
-/// Converts a failed `SiftStatus` from a `SIFT_HOST_TRY` C callback into a
-/// `SiftError` so `run_ffi` propagates the exact stashed PG error back out.
 #[inline]
 pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
     if st == SiftStatus::Ok {
@@ -140,8 +105,6 @@ pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftE
     }
     Err(SiftError::from_err_buf(st, eb))
 }
-
-/// Runs a `SIFT_HOST_TRY` C hook that answers with one value through an out pointer.
 #[inline]
 pub(crate) fn host_out<T: Default>(
     hook: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
@@ -152,12 +115,9 @@ pub(crate) fn host_out<T: Default>(
     status_to_err(st, &eb)?;
     Ok(out)
 }
-
-/// Allocates `bytes` (at least 1) in `CurrentMemoryContext` without `longjmp`.
 #[inline]
 pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_alloc` guards PG `palloc` inside `SIFT_HOST_TRY`.
     let ptr = unsafe {
         sift_host_alloc(
             ptr::null_mut::<HostMemCtx>(),
@@ -180,28 +140,18 @@ pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftE
     }
     Ok(ptr)
 }
-
-/// Frees a pointer allocated via `host_palloc` / PG `palloc` (no-op on null).
-///
-/// # Safety
-/// `p` must be null or a valid PG-allocated pointer.
 #[inline]
 pub(crate) unsafe fn host_pfree<T>(p: *mut T) {
     if !p.is_null() {
-        // SAFETY: forwarded to PG `pfree` via `sift_host_free`.
         unsafe { sift_host_free(p) };
     }
 }
-
-/// Runs a `SIFT_HOST_TRY`-guarded C hook with a stack-allocated `SiftErrBuf`.
 #[inline]
 pub(crate) fn call_eb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let st = f(&mut eb);
     status_to_err(st, &eb)
 }
-
-/// Runs a `SIFT_HOST_TRY`-guarded C hook inside `ffi_guard`.
 #[inline]
 pub(crate) fn run_eb(
     err: *mut SiftErrBuf,
@@ -209,37 +159,31 @@ pub(crate) fn run_eb(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || call_eb(f)) }
 }
-
-/// Ensures `*buf` has at least `need` bytes in `mcxt` (or `CurrentMemoryContext` if null).
-///
-/// # Safety
-/// `*buf` must be null or a valid allocation in `mcxt`.
 pub(crate) unsafe fn host_grow_buf(
     mcxt: *mut HostMemCtx,
     buf: &mut *mut u8,
     cap: &mut usize,
     need: usize,
 ) -> Result<(), SiftError> {
-    if need <= *cap {
-        return Ok(());
+    unsafe {
+        if need <= *cap {
+            return Ok(());
+        }
+        let bytes = need.max(1);
+        let mut eb = SiftErrBuf::zeroed();
+        let new_ptr = if (*buf).is_null() {
+            sift_host_alloc(mcxt, ptr::null_mut(), bytes, 8, false, &mut eb)
+        } else {
+            sift_host_realloc((*buf).cast(), ptr::null_mut(), bytes, &mut eb)
+        };
+        if new_ptr.is_null() {
+            return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+        }
+        *buf = new_ptr.cast::<u8>();
+        *cap = need;
+        Ok(())
     }
-    let bytes = need.max(1);
-    let mut eb = SiftErrBuf::zeroed();
-    let new_ptr = if (*buf).is_null() {
-        // SAFETY: guarded PG alloc inside `SIFT_HOST_TRY`.
-        unsafe { sift_host_alloc(mcxt, ptr::null_mut(), bytes, 8, false, &mut eb) }
-    } else {
-        // SAFETY: guarded PG realloc inside `SIFT_HOST_TRY`.
-        unsafe { sift_host_realloc((*buf).cast(), ptr::null_mut(), bytes, &mut eb) }
-    };
-    if new_ptr.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-    }
-    *buf = new_ptr.cast::<u8>();
-    *cap = need;
-    Ok(())
 }
-
 pub(crate) fn section_read_bytes(
     obj: *const CSiftScopeSection,
     off: u64,
@@ -247,7 +191,6 @@ pub(crate) fn section_read_bytes(
 ) -> Result<(), SiftError> {
     unsafe { read_section_into(obj, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
 }
-
 pub(super) unsafe fn read_section_into(
     obj: *const CSiftScopeSection,
     off: u64,
@@ -256,7 +199,6 @@ pub(super) unsafe fn read_section_into(
 ) -> Result<(), SiftError> {
     unsafe { host_result!(super::pg_leaf::sift_f2b_hook_bytes_read(obj, off, len, dst)) }
 }
-
 pub(super) unsafe fn write_scope_data(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     data: *const c_void,
@@ -264,14 +206,12 @@ pub(super) unsafe fn write_scope_data(
 ) -> Result<(), SiftError> {
     unsafe { host_result!(super::pg_leaf::sift_f2b_hook_scope_write(out, data, len)) }
 }
-
 pub(crate) fn scope_write_bytes(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     data: &[u8],
 ) -> Result<(), SiftError> {
     scope_write_slice(out, data)
 }
-
 pub(crate) fn scope_write_slice<T>(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     items: &[T],
@@ -284,47 +224,32 @@ pub(crate) fn scope_write_slice<T>(
         )
     }
 }
-
-/// Reads `(len, has_mark, has_mark_reused, reference_reused)` from `SiftScopeWrite *`.
 pub(crate) fn scope_write_meta(
     out: *const crate::cube::abi::SiftScopeWriteC,
 ) -> (u64, bool, bool, bool) {
     let (mut len, mut hm, mut hmr, mut rr) = (0u64, false, false, false);
-    // SAFETY: reads `SiftScopeWrite` header metadata.
     unsafe { cow::sift_f2b_hook_write_meta(out, &mut len, &mut hm, &mut hmr, &mut rr) };
     (len, hm, hmr, rr)
 }
-
-/// Creates a temporary PG allocset context via `sift_f2b_hook_allocset_create`.
 pub(crate) fn create_temp_allocset(
     name: &core::ffi::CStr,
 ) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftError> {
     let (mut cx, mut out_cx) = (ptr::null_mut(), ptr::null_mut());
-    call_eb(|eb| {
-        // SAFETY: guarded `AllocSetContextCreate` inside `SIFT_HOST_TRY`.
-        unsafe { map_cells::sift_f2b_hook_allocset_create(name.as_ptr(), &mut cx, &mut out_cx, eb) }
+    call_eb(|eb| unsafe {
+        map_cells::sift_f2b_hook_allocset_create(name.as_ptr(), &mut cx, &mut out_cx, eb)
     })?;
     Ok((cx, out_cx))
 }
-
-/// Converts a nullable C pointer + count to a Rust slice.
-///
-/// # Safety
-/// If `n > 0 && !p.is_null()`, `p` must point to `n` valid initialized `T`s.
 #[inline]
 pub(crate) unsafe fn c_slice<'a, T>(p: *const T, n: u32) -> &'a [T] {
-    // SAFETY: caller guarantees `p` has `n` valid elements when non-null and `n > 0`.
     unsafe { crate::guard::opt_slice(p, n as usize) }
 }
-
-/// Marks `[old_off, old_off + len)` reused on `out` and advances `out->len` if accepted.
 pub(crate) fn scope_write_try_mark_reused(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_off: u64,
     len: u64,
     tag: u16,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut ok = false;
         call_eb(|eb| {
@@ -336,23 +261,19 @@ pub(crate) fn scope_write_try_mark_reused(
         Ok(ok)
     }
 }
-
 #[repr(C)]
 pub(crate) struct ScopePartsRelPrefix {
     pub(crate) _predicate: *mut c_void,
     pub(crate) rel: *mut HostRel,
 }
-
 #[inline]
 pub(crate) unsafe fn parts_rel(p: *const ScopePartsRelPrefix) -> *mut c_void {
     if p.is_null() {
         ptr::null_mut()
     } else {
-        // SAFETY: `p` is a valid `SiftF2ScopeParts` whose 2nd pointer field is `Relation rel`.
         unsafe { (*p).rel.cast() }
     }
 }
-
 #[repr(C)]
 pub(crate) struct ScopeCursorRelPrefix {
     _input: *mut c_void,
@@ -360,46 +281,36 @@ pub(crate) struct ScopeCursorRelPrefix {
     _cx: *mut HostMemCtx,
     rel: *mut HostRel,
 }
-
 #[inline]
 pub(crate) unsafe fn cursor_rel(s: *const ScopeCursorRelPrefix) -> *mut c_void {
     if s.is_null() {
         ptr::null_mut()
     } else {
-        // SAFETY: `s` is a valid `SiftScopeCursor` whose 4th pointer field is `Relation rel`.
         unsafe { (*s).rel.cast() }
     }
 }
-
 #[repr(C)]
 pub(crate) struct ScopeFuseIndexPrefix {
     _heap: *mut HostRel,
     index: *mut HostRel,
 }
-
 #[inline]
 pub(crate) unsafe fn fuse_index(fz: *const ScopeFuseIndexPrefix) -> *mut c_void {
     if fz.is_null() {
         ptr::null_mut()
     } else {
-        // SAFETY: `fz` is a valid `SiftF2ScopeFuse` whose 2nd pointer field is `Relation index`.
         unsafe { (*fz).index.cast() }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn storage_summaries(st: *const scan_storage::CSiftScopeStorage) -> *mut c_void {
     if st.is_null() {
         ptr::null_mut()
     } else {
-        // SAFETY: `st` is a valid `SiftScopeStorage`.
         unsafe { (*st).summaries }
     }
 }
-
-// Deduplicated domain structs.
 pub use crate::shared::CScopeChunkExtent;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScopeNewPart {
@@ -410,7 +321,6 @@ pub struct CScopeNewPart {
     pub phys_first: u32,
     pub _pad1: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScopePartitionV3 {
@@ -420,16 +330,13 @@ pub struct CScopePartitionV3 {
     pub key_directory_off: u64,
     pub key_count: u64,
 }
-
 pub use crate::shared::CSiftByteRange;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct CSiftScopeMemberKey {
     pub member: i64,
     pub key: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftScopePartMapEntry {
@@ -437,21 +344,10 @@ pub struct CSiftScopePartMapEntry {
     pub base_granule_idx: u32,
     pub ngranules: u32,
 }
-
-/// Allocates `bytes` in `CurrentMemoryContext` via `sift_host_alloc`, recording errors in `err`.
-///
-/// # Safety
-/// `err` must be null or valid for writes.
 #[inline]
 pub(crate) unsafe fn host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut c_void {
-    // SAFETY: guarded PG allocation in `CurrentMemoryContext`.
     unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err) }
 }
-
-/// Creates a child `AllocSet` under `CurrentMemoryContext`.
-///
-/// # Safety
-/// `err` must be null or valid for writes.
 #[inline]
 pub(crate) unsafe fn mcxt_create_child(
     name: &core::ffi::CStr,
@@ -469,12 +365,6 @@ pub(crate) unsafe fn mcxt_create_child(
         Ok(cx)
     }
 }
-
-/// Creates a child `AllocSet` under `CurrentMemoryContext` (using `pg_rs_call`) and switches to it,
-/// returning `(new_cx, old_cx)`.
-///
-/// # Safety
-/// `rel` must be null or a valid PG `Relation`.
 #[inline]
 pub(crate) unsafe fn mcxt_create_switch(
     rel: *mut HostRel,
@@ -482,7 +372,6 @@ pub(crate) unsafe fn mcxt_create_switch(
     exact: bool,
 ) -> (*mut c_void, *mut HostMemCtx) {
     let mut cx = ptr::null_mut();
-    // SAFETY: creates child memory context and switches to it.
     let old = unsafe {
         let cur = super::pg_leaf::sift_host_current_mcxt();
         sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
@@ -492,8 +381,6 @@ pub(crate) unsafe fn mcxt_create_switch(
     };
     (cx.cast(), old)
 }
-
-/// Builds a `CSiftMeasMask` with the lowest `nb` measure bits set.
 #[inline]
 pub(crate) const fn meas_mask_low_bits(nb: u32) -> crate::scope::store::over::core::CSiftMeasMask {
     let w = if nb >= 128 {
@@ -505,19 +392,11 @@ pub(crate) const fn meas_mask_low_bits(nb: u32) -> crate::scope::store::over::co
     };
     crate::scope::store::over::core::CSiftMeasMask { w }
 }
-
-/// Allocates `bytes` (8-byte aligned) in `CurrentMemoryContext`, ignoring error details.
 #[inline]
 pub(crate) fn host_alloc_cur_a8(bytes: usize, zero: bool) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: guarded PG allocation in `CurrentMemoryContext`.
     unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 8, zero, &mut eb) }
 }
-
-/// Allocates `bytes` in `cx` via `sift_host_alloc`, recording errors in `err`.
-///
-/// # Safety
-/// `cx` must be null or a valid host `MemoryContext`; `err` must be null or writable.
 #[inline]
 pub(crate) unsafe fn host_alloc_in(
     cx: *mut HostMemCtx,
@@ -525,11 +404,8 @@ pub(crate) unsafe fn host_alloc_in(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: guarded PG allocation in `cx`.
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, err) }
 }
-
-/// Merges two sorted `u16` slices without duplicates into `out`, returning the count written.
 pub(crate) fn union_u16(a: &[u16], b: &[u16], out: &mut [u16]) -> u32 {
     let (mut i, mut j, mut k) = (0usize, 0usize, 0usize);
     let push = |out: &mut [u16], k: &mut usize, v: u16| {
@@ -566,14 +442,8 @@ pub(crate) fn union_u16(a: &[u16], b: &[u16], out: &mut [u16]) -> u32 {
     }
     k as u32
 }
-
-/// Begins a paired horizon read on `rel` and `summary` when they differ.
-///
-/// # Safety
-/// `rel` and `summary` must be valid PG `Relation` handles.
 pub(crate) unsafe fn horizon_begin_pair(rel: *mut HostRel, summary: *mut c_void) {
     if summary != rel.cast() {
-        // SAFETY: begins horizon read on `rel` and `summary`, rolling back `rel` on failure.
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
                 crate::try_status!(crate::scope::store::pg::sift_pg_horizon_vac_begin(rel, eb));
@@ -587,16 +457,10 @@ pub(crate) unsafe fn horizon_begin_pair(rel: *mut HostRel, summary: *mut c_void)
         }
     }
 }
-
-/// Frees each non-null pointer in `ptrs` via `sift_host_free`.
-///
-/// # Safety
-/// Every non-null pointer in `ptrs` must be a valid PG `palloc` pointer.
 #[inline]
 pub(crate) unsafe fn free_nonnull_ptrs(ptrs: &[*mut c_void]) {
     for &p in ptrs {
         if !p.is_null() {
-            // SAFETY: caller guarantees `p` is a valid PG allocation.
             unsafe { sift_host_free(p) };
         }
     }

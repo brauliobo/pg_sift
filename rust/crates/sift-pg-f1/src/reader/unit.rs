@@ -1,14 +1,3 @@
-//! Live C-ABI cutover for `src/col/f1/reader_unit.c`.
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
-use sift_pg_base::host_result;
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
 use crate::abi::ws::{
     SIFT_CAGG_LOOSE, SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW,
     SIFT_CRUN_HEAD_MAX, SIFT_PAGG_CAL, SIFT_SRC_MAX_RDIMS, SiftCHeadEntC, SiftCRunC, SiftColUnitC,
@@ -17,16 +6,21 @@ use crate::abi::ws::{
     sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_rollup,
     sift_rs_col_unit_seg_ktab, unit_net_rows_try,
 };
+use crate::common::host_out;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColDictC;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[inline]
 pub(crate) const fn col_f8_from_key(key: i64) -> f64 {
     let b = (key as u64) ^ (((key >> 63) as u64) >> 1);
     f64::from_bits(b)
 }
-
 #[inline]
 fn src_dict_plain(d: &SiftColDictC, out: &mut SiftSrcDictC) {
     *out = SiftSrcDictC {
@@ -41,14 +35,12 @@ fn src_dict_plain(d: &SiftColDictC, out: &mut SiftSrcDictC) {
         gctx: ptr::null(),
     };
 }
-
 unsafe fn cube_need(
     need: &SiftSrcRollupNeedC,
     col_of_leaf: *const c_int,
     with_dims: bool,
     cn: &mut SiftCRollupNeedC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         cn.ndims = if with_dims { need.ndims } else { 0 };
         for j in 0..(cn.ndims as usize) {
@@ -72,9 +64,7 @@ unsafe fn cube_need(
         }
     }
 }
-
 unsafe fn hist_of(d: &SiftCHistDimC, leaf_of_col: *const c_int, h: &mut SiftSrcHistC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *h = core::mem::zeroed();
         h.ngroups = d.ngroups;
@@ -103,47 +93,37 @@ unsafe fn hist_of(d: &SiftCHistDimC, leaf_of_col: *const c_int, h: &mut SiftSrcH
         true
     }
 }
-
 unsafe fn unit_exact(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
-    // SAFETY: `unit` and `exact` are valid.
     host_out(false, |output, err| unsafe {
         crate::scan::unit::sift_rs_col_unit_allvisible(unit, output, err)
     })
 }
-
 pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let uref = &*unit;
         if uref.nsu > 0 {
             return Ok(uref.nrows as c_int);
         }
-        let mut seg = ptr::null_mut();
-        let mut u: u32 = 0;
+        let (mut seg, mut u) = (ptr::null_mut(), 0u32);
         if !sift_col_unit_stored(unit, &mut seg, &mut u) {
             return Ok(-1);
         }
         if unit_exact(unit)? {
             return Ok(uref.nrows as c_int);
         }
-        let nr = unit_net_rows_try(unit)?;
-        Ok(nr)
+        Ok(unit_net_rows_try(unit)?)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_unit_rows(
     unit: *mut SiftColUnitC,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let r = unsafe { f1_unit_rows_impl(unit)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = r };
-    Ok(())
+    unsafe {
+        let r = f1_unit_rows_impl(unit)?;
+        *out = r;
+        Ok(())
+    }
 }
-
 pub(crate) unsafe fn f1_unit_head_impl(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -151,21 +131,15 @@ pub(crate) unsafe fn f1_unit_head_impl(
     want: u32,
     out: *mut SiftCHeadEntC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (*unit).nsu > 0 {
             return Ok(false);
         }
-        let mut seg = ptr::null_mut();
-        let mut u: u32 = 0;
-        if !sift_col_unit_stored(unit, &mut seg, &mut u) {
+        let (mut seg, mut u) = (ptr::null_mut(), 0u32);
+        if !sift_col_unit_stored(unit, &mut seg, &mut u) || !unit_exact(unit)? {
             return Ok(false);
         }
-        if !unit_exact(unit)? {
-            return Ok(false);
-        }
-        let mut r = SiftCRunC::default();
-        let mut at: u64 = 0;
+        let (mut r, mut at) = (SiftCRunC::default(), 0u64);
         let has_run = host_out(false, |output, err| {
             cseg_run_try(seg, col, u, &mut r, &mut at, output, err)
         })?;
@@ -191,9 +165,6 @@ pub(crate) unsafe fn f1_unit_head_impl(
         Ok(true)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_unit_head(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -202,53 +173,50 @@ pub unsafe fn sift_rs_f1_unit_head(
     out_ent: *mut SiftCHeadEntC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let r = unsafe { f1_unit_head_impl(unit, col, desc, want, out_ent)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = r };
-    Ok(())
+    unsafe {
+        let r = f1_unit_head_impl(unit, col, desc, want, out_ent)?;
+        *out = r;
+        Ok(())
+    }
 }
-
 pub(crate) unsafe fn f1_unit_agg_impl(
     unit: *const SiftColUnitC,
     col: c_int,
     def: &SiftColDef,
     agg: &mut SiftSrcUnitAggC,
 ) -> Result<bool, SiftError> {
-    let mut a = SiftCAggC::default();
-    let mut ok = false;
-    // SAFETY: `unit`, `a`, `ok` are valid.
-    unsafe { sift_rs_col_unit_agg(unit, col, &mut a, &mut ok) }?;
-    if !ok {
-        return Ok(false);
+    unsafe {
+        let (mut a, mut ok) = (SiftCAggC::default(), false);
+        (sift_rs_col_unit_agg(unit, col, &mut a, &mut ok))?;
+        if !ok {
+            return Ok(false);
+        }
+        *agg = core::mem::zeroed();
+        agg.nvals = i64::from(a.nvals);
+        agg.nnull = i64::from(a.nnull);
+        agg.has_nan = (a.zflags & u32::from(SIFT_COLZ_NAN)) != 0;
+        agg.overflow = (a.zflags & u32::from(SIFT_COLZ_OVERFLOW)) != 0;
+        agg.is_const = (a.zflags & u32::from(SIFT_COLZ_CONST)) != 0;
+        agg.loose = (a.flags & SIFT_CAGG_LOOSE) != 0;
+        agg.has_minmax = a.nnull < a.nvals
+            && def.store != SIFT_COLS_STR
+            && (a.zflags & u32::from(SIFT_COLZ_INLINE)) == 0;
+        if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
+            agg.min_f = col_f8_from_key(a.min);
+            agg.max_f = col_f8_from_key(a.max);
+            agg.sum_f = a.sum_f;
+        } else {
+            agg.min = a.min;
+            agg.max = a.max;
+        }
+        if a.has_sums {
+            agg.has_sums = (a.zflags & u32::from(SIFT_COLZ_OVERFLOW)) == 0;
+            agg.sum = [a.sum.lo, a.sum.hi as u64];
+            agg.sumsq = [a.sumsq.lo, a.sumsq.hi as u64];
+        }
+        Ok(true)
     }
-    // SAFETY: zero-init `SiftSrcUnitAggC`.
-    *agg = unsafe { core::mem::zeroed() };
-    agg.nvals = i64::from(a.nvals);
-    agg.nnull = i64::from(a.nnull);
-    agg.has_nan = (a.zflags & u32::from(SIFT_COLZ_NAN)) != 0;
-    agg.overflow = (a.zflags & u32::from(SIFT_COLZ_OVERFLOW)) != 0;
-    agg.is_const = (a.zflags & u32::from(SIFT_COLZ_CONST)) != 0;
-    agg.loose = (a.flags & SIFT_CAGG_LOOSE) != 0;
-    agg.has_minmax = a.nnull < a.nvals
-        && def.store != SIFT_COLS_STR
-        && (a.zflags & u32::from(SIFT_COLZ_INLINE)) == 0;
-    if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
-        agg.min_f = col_f8_from_key(a.min);
-        agg.max_f = col_f8_from_key(a.max);
-        agg.sum_f = a.sum_f;
-    } else {
-        agg.min = a.min;
-        agg.max = a.max;
-    }
-    if a.has_sums {
-        agg.has_sums = (a.zflags & u32::from(SIFT_COLZ_OVERFLOW)) == 0;
-        agg.sum = [a.sum.lo, a.sum.hi as u64];
-        agg.sumsq = [a.sumsq.lo, a.sumsq.hi as u64];
-    }
-    Ok(true)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_unit_hist_impl(
     unit: *const SiftColUnitC,
@@ -261,7 +229,6 @@ pub(crate) unsafe fn f1_unit_hist_impl(
     hdict: &mut SiftSrcDictC,
     h: &mut SiftSrcHistC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cn = SiftCRollupNeedC::default();
         cube_need(need, col_of_leaf, false, &mut cn);
@@ -279,11 +246,6 @@ pub(crate) unsafe fn f1_unit_hist_impl(
         Ok(true)
     }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_unit_hist(
     unit: *const SiftColUnitC,
@@ -297,7 +259,6 @@ pub(crate) unsafe fn sift_rs_f1_unit_hist(
     h: *mut SiftSrcHistC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = f1_unit_hist_impl(
             unit,
@@ -314,7 +275,6 @@ pub(crate) unsafe fn sift_rs_f1_unit_hist(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_unit_rollup_impl(
     unit: *const SiftColUnitC,
@@ -326,7 +286,6 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
     rdict: *mut SiftSrcDictC,
     r: &mut SiftSrcRollupC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cn = SiftCRollupNeedC::default();
         let cn_ptr = if need.is_null() {
@@ -338,7 +297,6 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
         let mut c: SiftCRollupC = core::mem::zeroed();
         let mut dict: [SiftColDictC; SIFT_SRC_MAX_RDIMS] = core::mem::zeroed();
         let mut ok = false;
-
         sift_rs_col_unit_rollup(unit, list, mcxt, cn_ptr, &mut c, dict.as_mut_ptr(), &mut ok)?;
         if !ok {
             return Ok(false);
@@ -382,11 +340,6 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
         Ok(true)
     }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_unit_rollup(
     unit: *const SiftColUnitC,
@@ -399,7 +352,6 @@ pub(crate) unsafe fn sift_rs_f1_unit_rollup(
     r: *mut SiftSrcRollupC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ok = f1_unit_rollup_impl(
             unit,
@@ -415,7 +367,6 @@ pub(crate) unsafe fn sift_rs_f1_unit_rollup(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn f1_unit_presence_impl(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -423,24 +374,22 @@ pub(crate) unsafe fn f1_unit_presence_impl(
     p: *mut SiftSrcPresenceC,
 ) -> Result<bool, SiftError> {
     let mut has = false;
-    // SAFETY: `unit`, `mcxt`, `p`, `has` are valid.
     unsafe { col_unit_src_presence(unit, col, mcxt, p, &mut has) }?;
     Ok(has)
 }
-
 pub(crate) unsafe fn f1_seg_hist_impl(
     unit: *const SiftColUnitC,
     col: c_int,
     leaf_of_col: *const c_int,
     h: &mut SiftSrcHistC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `unit`, `d` are valid.
-    let d: *const SiftCHistDimC = host_out(ptr::null(), |output, err| unsafe {
-        sift_rs_col_unit_seg_ktab(unit, col, output, err)
-    })?;
-    if d.is_null() {
-        return Ok(false);
+    unsafe {
+        let d: *const SiftCHistDimC = host_out(ptr::null(), |output, err| {
+            sift_rs_col_unit_seg_ktab(unit, col, output, err)
+        })?;
+        if d.is_null() {
+            return Ok(false);
+        }
+        Ok(hist_of(&*d, leaf_of_col, h))
     }
-    // SAFETY: `d` is non-null and valid.
-    Ok(unsafe { hist_of(&*d, leaf_of_col, h) })
 }

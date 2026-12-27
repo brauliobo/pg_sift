@@ -1,24 +1,13 @@
+use crate::two::core::abi::CTwoPsStep;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::two::core::abi::CTwoPsStep;
-use sift_pg_f2_storage::storage::leaf::pg_list_len;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-
 use sift_pg_base::pg::pg_special_vars;
 use sift_pg_f2_storage::storage::abi::consts::BTEQUAL_STRATEGY;
-
-// PG NodeTag constants (verified in PG 17/18/19 `nodes/nodetags.h`? NEVER guess NodeTag values!
-// Instead use a tiny tag helper OR match via `leaf_c`!).
-// Wait: let's check `two_ps_inspect` — PG NodeTag numbers change across PG 17/18/19!
-// So let's return small stable kind ints in `leaf_c` op 202 w=1 (`s[2]`: 1=Append/MergeAppend, 2=NestLoop, 3=Hash/MergeJoin, 4=Subquery/CteScan, 5=CustomScan, 6=IndexOnlyScan, 7=IndexScan, 8=BitmapHeapScan)!
-// That is 100% PG-version-independent!
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
+use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
 unsafe fn two_bt_eq(op: u32, vt: u32, err: *mut SiftErrBuf) -> bool {
     let mut bf = leaf::primitives::DefaultBtreeOpfamily::new(7, vt, true);
     if unsafe { bf.call(err) } != SiftStatus::Ok || bf.oid0 == 0 {
@@ -32,14 +21,12 @@ unsafe fn two_bt_eq(op: u32, vt: u32, err: *mut SiftErrBuf) -> bool {
     };
     unsafe { st.call(err) == SiftStatus::Ok && st.index0 == BTEQUAL_STRATEGY }
 }
-
 #[derive(Copy, Clone)]
 struct BVar {
     varno: i32,
     attno: i16,
     vartype: u32,
 }
-
 unsafe fn two_bvar(tl: *mut c_void, slot: i16, err: *mut SiftErrBuf) -> Option<BVar> {
     let mut te = leaf::primitives::GetTleByResno::new(i32::from(slot), tl);
     if unsafe { te.call(err) } != SiftStatus::Ok || te.arg0.is_null() {
@@ -56,7 +43,6 @@ unsafe fn two_bvar(tl: *mut c_void, slot: i16, err: *mut SiftErrBuf) -> Option<B
         None
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn two_op_pk(
     opno: u32,
@@ -119,7 +105,6 @@ unsafe fn two_op_pk(
     }
     false
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn two_quals_pk(
     quals: *mut c_void,
@@ -132,13 +117,13 @@ unsafe fn two_quals_pk(
     val_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let n = unsafe { pg_list_len(quals.cast()) };
-    for i in 0..n {
-        let qu = unsafe { node_view(pg_list_nth(quals.cast(), i), false) };
-        if qu.kind == 3
-            && qu.count == 2
-            && (unsafe {
-                two_op_pk(
+    unsafe {
+        let n = pg_list_len(quals.cast());
+        for i in 0..n {
+            let qu = node_view(pg_list_nth(quals.cast(), i), false);
+            if qu.kind == 3
+                && qu.count == 2
+                && (two_op_pk(
                     qu.operator_id,
                     qu.first,
                     qu.second,
@@ -162,15 +147,14 @@ unsafe fn two_quals_pk(
                     paramno,
                     val_out,
                     err,
-                )
-            })
-        {
-            return true;
+                ))
+            {
+                return true;
+            }
         }
+        false
     }
-    false
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     ps: *mut c_void,
@@ -185,8 +169,6 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     unsafe { ptr::write_bytes(out, 0, 1) };
     let ov = &mut *out;
     let hb = h_ptr.cast::<u8>();
-    // Offsets in `SiftDerivedListHdr` (`src/col/f2/ffi.h`, 168 bytes):
-    // `entity_relid` at 8 (u32), `entity_pk_attnum` at 120 (i16), `entity_attr_attnum` at 122 (i16).
     let (entity_relid, entity_pk_attnum, entity_attr_attnum) = unsafe {
         (
             ptr::read_unaligned(hb.add(8).cast::<u32>()),

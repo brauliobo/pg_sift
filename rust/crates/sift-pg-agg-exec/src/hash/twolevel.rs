@@ -1,29 +1,24 @@
-//! Two-level aggregate hash tables and bucket eviction.
 use super::table::{self, sift_ht_destroy, sift_ht_find};
-use crate::common::ht_bytes;
-use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext_ptr;
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_ht::hash::hash_radix;
-
 use crate::abi::vec::{
     CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftSaltedHT, CSiftTwoLevelHT,
     SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT, SIFT_TWOLEVEL_BUCKETS, SIFT_TWOLEVEL_THRESHOLD,
     sift_host_current_mcxt,
 };
+use crate::common::ht_bytes;
+use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext_ptr;
+use core::ptr;
+use sift_host::SiftError;
+use sift_ht::hash::hash_radix;
 #[inline]
 const fn tlht_bucket_of(hash: u64) -> usize {
     hash_radix(hash, 8)
 }
-
 unsafe fn table_init_in_ctx(
     ht: *mut CSiftSaltedHT,
     slots: u32,
     shape: &CSiftRadixShape,
     cxt: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         table::init(
             ht,
@@ -32,16 +27,13 @@ unsafe fn table_init_in_ctx(
             shape.ext_stride,
             shape.ext_dist_off,
         )?;
-
         (*ht).inline_ext = shape.inline_ext;
         if !cxt.is_null() {
             (*ht).cxt = cxt;
         }
-
         Ok(())
     }
 }
-
 fn ensure_bucket(
     tl: &mut CSiftTwoLevelHT,
     b: usize,
@@ -50,23 +42,18 @@ fn ensure_bucket(
     let bht: *mut CSiftSaltedHT = &mut tl.buckets[b];
     if !tl.bucket_init[b] {
         let slots = min_slots.max(SIFT_HT_MIN_SLOTS);
-        let shape = tl.shape;
-        let cxt = tl.cxt;
-        // SAFETY: initializes bucket `b` in `tl.cxt`.
+        let (shape, cxt) = (tl.shape, tl.cxt);
         unsafe { table_init_in_ctx(bht, slots, &shape, cxt) }?;
         tl.bucket_init[b] = true;
     }
     Ok(bht)
 }
-
 unsafe fn copy_slot_into(
     dst: *mut CSiftSaltedHT,
     src: &CSiftSaltedHT,
     s: *const CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    let mut ns = ptr::null_mut();
-    let mut found = false;
-    // SAFETY: the destination is a disjoint bucket and the source slot is occupied.
+    let (mut ns, mut found) = (ptr::null_mut(), false);
     unsafe {
         let slot_ref = &*s;
         if src.key_is_wide {
@@ -97,30 +84,25 @@ unsafe fn copy_slot_into(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn init(
     tl: *mut CSiftTwoLevelHT,
     shape: *const CSiftRadixShape,
     min_slots: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: zeroes `tl` and reads `shape`.
     unsafe {
         ptr::write_bytes(tl, 0, 1);
         (*tl).shape = *shape;
         (*tl).cxt = sift_host_current_mcxt();
-        let sh = (*tl).shape;
-        let cxt = (*tl).cxt;
+        let (sh, cxt) = ((*tl).shape, (*tl).cxt);
         table_init_in_ctx(&mut (*tl).single, min_slots, &sh, cxt)
     }
 }
-
 pub(crate) fn convert(t: &mut CSiftTwoLevelHT) -> Result<(), SiftError> {
     if t.two_level {
         return Ok(());
     }
     let mut per_bucket = [0u32; SIFT_TWOLEVEL_BUCKETS];
     let single = t.single;
-    // SAFETY: the original table stays live until every occupied slot has moved to its bucket.
     unsafe {
         let occupied = || {
             (0..single.capacity as usize)
@@ -146,13 +128,11 @@ pub(crate) fn convert(t: &mut CSiftTwoLevelHT) -> Result<(), SiftError> {
     t.two_level = true;
     Ok(())
 }
-
 pub(crate) unsafe fn init_from_ht(
     tl: *mut CSiftTwoLevelHT,
     shape: *const CSiftRadixShape,
     src: *mut CSiftSaltedHT,
 ) -> Result<(), SiftError> {
-    // SAFETY: transfers `src` into `tl->single` and converts to two-level.
     unsafe {
         ptr::write_bytes(tl, 0, 1);
         (*tl).shape = *shape;
@@ -167,7 +147,6 @@ pub(crate) unsafe fn init_from_ht(
         convert(&mut *tl)
     }
 }
-
 pub(crate) unsafe fn upsert(
     t: &mut CSiftTwoLevelHT,
     hash: u64,
@@ -192,7 +171,6 @@ pub(crate) unsafe fn upsert(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn upsert_batch(
     t: &mut CSiftTwoLevelHT,
     hashes: *const u64,
@@ -200,7 +178,6 @@ pub(crate) unsafe fn upsert_batch(
     n: u32,
     slots: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    // SAFETY: inputs and outputs cover n entries. Growth invalidates earlier pointers in the same bucket.
     unsafe {
         if !t.two_level && t.single.count.saturating_add(n) >= SIFT_TWOLEVEL_THRESHOLD {
             convert(t)?;
@@ -215,8 +192,7 @@ pub(crate) unsafe fn upsert_batch(
             let hash = *hashes.add(i);
             let b = tlht_bucket_of(hash);
             let bucket = ensure_bucket(t, b, SIFT_HT_MIN_SLOTS)?;
-            let generation = (*bucket).gen_id;
-            let mut found = false;
+            let (generation, mut found) = ((*bucket).gen_id, false);
             table::upsert_inline(bucket, hash, keys.add(i), &mut found, slots.add(i))?;
             if (*bucket).gen_id != generation {
                 for (j, &prev) in sift_pg_base::guard::opt_slice(hashes, i).iter().enumerate() {
@@ -231,14 +207,8 @@ pub(crate) unsafe fn upsert_batch(
     }
     Ok(())
 }
-
-/// Returns resident bytes of `SiftTwoLevelHT` (`sift_tlht_bytes`).
-///
-/// # Safety
-/// `tl` must be a valid `CSiftTwoLevelHT` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_bytes(tl: *const CSiftTwoLevelHT) -> u64 {
-    // SAFETY: `tl` is valid.
     let Some(t) = (unsafe { tl.as_ref() }) else {
         return 0;
     };
@@ -253,7 +223,6 @@ pub unsafe extern "C" fn sift_tlht_bytes(tl: *const CSiftTwoLevelHT) -> u64 {
     }
     total
 }
-
 pub(crate) fn plan_evict(
     t: &mut CSiftTwoLevelHT,
     target_bytes: u64,
@@ -284,42 +253,31 @@ pub(crate) fn plan_evict(
     }
     Ok(planned)
 }
-
-/// Marks bucket `b` evicted after C has flushed it to `SiftGroupSpill`, destroying its table.
-///
-/// # Safety
-/// `tl` must be a valid `CSiftTwoLevelHT` pointer and `b < 256`.
 pub unsafe extern "C" fn sift_rs_tlht_finish_evict_bucket(
     tl: *mut CSiftTwoLevelHT,
     b: u32,
     count_eviction: bool,
 ) {
-    // SAFETY: `tl` is valid.
-    let t = unsafe { &mut *tl };
-    let bi = b as usize;
-    if bi >= SIFT_TWOLEVEL_BUCKETS || !t.bucket_init[bi] {
-        return;
-    }
-    let bcount = u64::from(t.buckets[bi].count);
-    if bcount > 0 {
-        t.count = t.count.saturating_sub(bcount);
-        t.spilled_mask[bi >> 6] |= 1u64 << (bi & 63);
-    }
-    // SAFETY: destroys evicted bucket table.
-    unsafe { sift_ht_destroy(&mut t.buckets[bi]) };
-    t.bucket_init[bi] = false;
-    if count_eviction {
-        t.evictions += 1;
+    unsafe {
+        let t = &mut *tl;
+        let bi = b as usize;
+        if bi >= SIFT_TWOLEVEL_BUCKETS || !t.bucket_init[bi] {
+            return;
+        }
+        let bcount = u64::from(t.buckets[bi].count);
+        if bcount > 0 {
+            t.count = t.count.saturating_sub(bcount);
+            t.spilled_mask[bi >> 6] |= 1u64 << (bi & 63);
+        }
+        sift_ht_destroy(&mut t.buckets[bi]);
+        t.bucket_init[bi] = false;
+        if count_eviction {
+            t.evictions += 1;
+        }
     }
 }
-
-/// Destroys a `SiftTwoLevelHT` (`sift_tlht_destroy`).
-///
-/// # Safety
-/// `tl` must be a valid `CSiftTwoLevelHT` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tlht_destroy(tl: *mut CSiftTwoLevelHT) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if tl.is_null() {
             return;

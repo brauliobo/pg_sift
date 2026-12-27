@@ -1,18 +1,7 @@
-//! GPU aggregate and top-N execution.
 use crate::abi::pg_sys::{sift_gpu_cache_mb, sift_gpu_mode};
-use crate::pg::externs::work_mem;
-use crate::shared::externs as pg;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_gpu::vk_types::{
-    SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_RETRY_WORDS, SiftVkKey,
-};
-
 use crate::abi::spec::CSiftAggSpec;
 use crate::c::sift_host_alloc;
+pub use crate::consts::SIFT_GPU_OFF;
 use crate::gpu::conn::{
     SiftGpuConn, gpu_conn_batch_bytes, gpu_conn_caps, gpu_conn_close, gpu_conn_error,
     gpu_conn_open, gpu_conn_resident, gpu_conn_run_stream, gpu_conn_shared,
@@ -28,28 +17,29 @@ use crate::gpu::vk::abi::SiftVkJob;
 use crate::gpu::vk::fast::sift_vk_job_is_fast;
 use crate::gpu::vk::job::sift_vk_job_tables;
 use crate::gpu::wire::{CSiftVkAgg, CSiftVkCaps, CSiftVkJob, CSiftVkResult};
+use crate::pg::externs::work_mem;
 use crate::shared::col_f2_gpu_plan::{CSiftGpuIn, CSiftGpuPlan, CSiftGpuZoneCmp};
+use crate::shared::externs as pg;
 use crate::shared::externs::sift_tgv_gpu_built;
-
 use crate::try_status;
 use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_gpu::shm::wire_job_overhead;
-
-pub use crate::consts::SIFT_GPU_OFF;
+use sift_gpu::vk_types::{
+    SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_RETRY_WORDS, SiftVkKey,
+};
 pub const SIFT_GPU_DICT_CMPS: usize = 4;
 pub const SIFT_GPU_ZONE_TESTS: usize = 8;
-
-use crate::consts::SIFT_GPU_PART_ACC;
-use crate::consts::SIFT_VK_AK_COUNT_STAR;
-use crate::consts::SIFT_VK_DECODE;
-use crate::consts::SIFT_VK_FIN_DENSE_COUNT;
-use crate::consts::SIFT_VK_HASH;
-use crate::consts::SIFT_VK_NONE8;
-
+use crate::consts::{
+    SIFT_GPU_PART_ACC, SIFT_VK_AK_COUNT_STAR, SIFT_VK_DECODE, SIFT_VK_FIN_DENSE_COUNT,
+    SIFT_VK_HASH, SIFT_VK_NONE8,
+};
 unsafe extern "C" {
     static sift_gpu_min_rows: c_int;
 }
-
 /// C-ABI mirror of `SiftAggGpu` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -59,7 +49,6 @@ pub struct CSiftAggGpu {
     pub nskip: c_int,
     pub cpu_rows: *const c_void,
 }
-
 /// C-ABI mirror of `SiftAggTopNDevice` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -69,7 +58,6 @@ pub struct CSiftAggTopNDevice {
     pub skip: *const u64,
     pub nskip: c_int,
 }
-
 /// C-ABI mirror of `SiftScanRowMask` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -77,7 +65,6 @@ pub struct CSiftScanRowMask {
     pub rows: unsafe extern "C" fn(*const c_void, u64, u32) -> *const u64,
     pub arg: *const c_void,
 }
-
 /// C-ABI mirror of `SiftStoreSchema` (`src/core/store/ops.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -89,7 +76,6 @@ pub struct CSiftStoreSchemaFull {
     pub leaf_kinds: *const u32,
     pub leaf_hints: *const u8,
 }
-
 /// C-ABI mirror of `SiftGpuDictCmp` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -100,7 +86,6 @@ pub struct CSiftGpuDictCmp {
     pub len: u32,
     pub code: *mut CSiftVexprNode,
 }
-
 /// C-ABI mirror of `SiftGpuDictQual` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -109,7 +94,6 @@ pub struct CSiftGpuDictQual {
     pub cmp: [CSiftGpuDictCmp; SIFT_GPU_DICT_CMPS],
     pub r#where: *const CSiftVexprNode,
 }
-
 /// C-ABI mirror of `SiftGpuUnit` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -120,7 +104,6 @@ pub struct CSiftGpuUnit {
     pub skip: bool,
     pub r#where: CSiftVexprProg,
 }
-
 /// C-ABI mirror of `SiftGpuUnits` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -129,7 +112,6 @@ pub struct CSiftGpuUnits {
     pub unit: *mut CSiftGpuUnit,
     pub text_key: bool,
 }
-
 /// Full C-ABI mirror of `SiftGpuQuery` (`src/agg/ext.h`, size 736).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -158,9 +140,7 @@ pub struct CSiftGpuQueryFull {
     pub parallel_workers: c_int,
     pub dict: *const CSiftGpuDictQual,
 }
-
 const _: () = assert!(size_of::<CSiftGpuQueryFull>() == 736);
-
 struct ScanHostCtx {
     q: *const CSiftGpuQueryFull,
     run: *mut CSiftGpuRun,
@@ -176,7 +156,6 @@ struct ScanHostCtx {
     cx: *mut HostMemCtx,
     desc: *mut c_void,
 }
-
 #[inline]
 pub unsafe fn pg_alloc_cx(
     cx: *mut HostMemCtx,
@@ -184,7 +163,6 @@ pub unsafe fn pg_alloc_cx(
     zero: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY`.
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 0, zero, eb) };
     if p.is_null() {
         Err(SiftStatus::ErrOom)
@@ -192,10 +170,8 @@ pub unsafe fn pg_alloc_cx(
         Ok(p)
     }
 }
-
 #[inline]
 fn query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
-    // SAFETY: `attno` is a valid attribute index into `q.sch.att_first`.
     let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
     for c in 0..q.ncols {
         if q.leaf[c as usize] == leaf {
@@ -204,52 +180,48 @@ fn query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
     }
     -1
 }
-
-// ---- ScanHostCtx callbacks for `GpuScanDriver` ----
-
 unsafe extern "C" fn h_open_plan(
     a: *mut c_void,
     pv: *mut CGpuPlanView,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    let mut plan = ptr::null_mut();
-    // SAFETY: The query and allocation context outlive the plan.
-    try_status!(unsafe {
-        pg::sift_gpu_pg_plan(h.q.cast_mut().cast(), h.cx.cast(), &mut plan, err)
-    });
-    let p = plan.cast::<CSiftGpuPlan>();
-    h.plan = p;
-    // SAFETY: writes plan pointer to `h.run` and fills `pv`.
-    unsafe {
-        (*h.run).plan = p.cast();
-        let pr = &*p;
-        *pv = CGpuPlanView {
-            nparts: pr.nparts,
-            ndevice: pr.ndevice,
-            ncols: pr.ncols,
-            ngran: pr.ngran,
-            rows: pr.rows,
-            scan_rows: pr.scan_rows,
-            dead_rows: pr.dead_rows,
-            enc_bytes: pr.enc_bytes,
-            cpu_rest: pr.cpu_rest,
-            est_chunk: pr.est_chunk.cast_const(),
-            zmin: pr.zmin.as_ptr(),
-            zmax: pr.zmax.as_ptr(),
-            zrange: pr.zrange.as_ptr(),
-            why: pr.why.as_ptr().cast::<c_char>(),
-        };
-    }
-    SiftStatus::Ok
-}
-
-unsafe extern "C" fn h_free_plan(a: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
-
+        let mut plan = ptr::null_mut();
+        try_status!(pg::sift_gpu_pg_plan(
+            h.q.cast_mut().cast(),
+            h.cx.cast(),
+            &mut plan,
+            err
+        ));
+        let p = plan.cast::<CSiftGpuPlan>();
+        h.plan = p;
+        {
+            (*h.run).plan = p.cast();
+            let pr = &*p;
+            *pv = CGpuPlanView {
+                nparts: pr.nparts,
+                ndevice: pr.ndevice,
+                ncols: pr.ncols,
+                ngran: pr.ngran,
+                rows: pr.rows,
+                scan_rows: pr.scan_rows,
+                dead_rows: pr.dead_rows,
+                enc_bytes: pr.enc_bytes,
+                cpu_rest: pr.cpu_rest,
+                est_chunk: pr.est_chunk.cast_const(),
+                zmin: pr.zmin.as_ptr(),
+                zmax: pr.zmax.as_ptr(),
+                zrange: pr.zrange.as_ptr(),
+                why: pr.why.as_ptr().cast::<c_char>(),
+            };
+        }
+        SiftStatus::Ok
+    }
+}
+unsafe extern "C" fn h_free_plan(a: *mut c_void) {
+    unsafe {
+        let h = &mut *a.cast::<ScanHostCtx>();
         if !(*h.run).plan.is_null() {
             let _ = pg::sift_gpu_pg_free((*h.run).plan, ptr::null_mut());
             (*h.run).plan = ptr::null_mut();
@@ -257,7 +229,6 @@ unsafe extern "C" fn h_free_plan(a: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn h_open_units(
     a: *mut c_void,
     nu: *mut u32,
@@ -265,7 +236,6 @@ unsafe extern "C" fn h_open_units(
     why: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         try_status!(pg::sift_gpu_pg_units(
@@ -276,21 +246,17 @@ unsafe extern "C" fn h_open_units(
             why.cast(),
             err,
         ));
-
         *nu = if h.units.is_null() { 0 } else { (*h.units).n };
         *to_run = sift_gpu_units_to_run(h.units.cast()) as u32;
-
         SiftStatus::Ok
     }
 }
-
 unsafe extern "C" fn h_units_rank(a: *mut c_void) -> bool {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    // SAFETY: calls Rust `sift_gpu_units_rank`.
-    unsafe { sift_gpu_units_rank(h.units.cast(), &raw mut h.jobs[0].topk) }
+    unsafe {
+        let h = &mut *a.cast::<ScanHostCtx>();
+        sift_gpu_units_rank(h.units.cast(), &raw mut h.jobs[0].topk)
+    }
 }
-
 unsafe extern "C" fn h_emit_unit(
     a: *mut c_void,
     idx: u32,
@@ -302,7 +268,6 @@ unsafe extern "C" fn h_emit_unit(
     why: *mut *const c_char,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` points to live `ScanHostCtx` and `idx < units.n`.
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         let u = (*h.units).unit.add(idx as usize);
@@ -323,7 +288,6 @@ unsafe extern "C" fn h_emit_unit(
     }
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn h_sync_job(
     a: *mut c_void,
     w: u32,
@@ -331,7 +295,6 @@ unsafe extern "C" fn h_sync_job(
     init_kind: u32,
     dist_reg: u8,
 ) {
-    // SAFETY: `a` points to live `ScanHostCtx` and `w < 3`.
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         let mr = &*m;
@@ -364,7 +327,6 @@ unsafe extern "C" fn h_sync_job(
         j.dense_span = mr.dense_span;
     }
 }
-
 unsafe extern "C" fn h_job_metrics(
     a: *mut c_void,
     w: u32,
@@ -373,7 +335,6 @@ unsafe extern "C" fn h_job_metrics(
     fast: *mut bool,
     wire_oh: *mut u64,
 ) {
-    // SAFETY: `a` points to live `ScanHostCtx` and `w < 3`.
     unsafe {
         let j = &(*a.cast::<ScanHostCtx>()).jobs[w as usize];
         *tables = sift_vk_job_tables(core::ptr::from_ref(j).cast::<SiftVkJob>());
@@ -381,7 +342,6 @@ unsafe extern "C" fn h_job_metrics(
         *wire_oh = wire_job_overhead(j.nops, j.npool);
     }
 }
-
 unsafe extern "C" fn h_cost_eval(
     a: *mut c_void,
     w: u32,
@@ -395,12 +355,10 @@ unsafe extern "C" fn h_cost_eval(
     cpu: *mut f64,
     gpu: *mut f64,
 ) {
-    // SAFETY: `a` points to live `ScanHostCtx` and `w < 3`.
     unsafe {
         let h = &*a.cast::<ScanHostCtx>();
         let j = &h.jobs[w as usize];
-        let p = &*h.plan;
-        let q = &*h.q;
+        let (p, q) = (&*h.plan, &*h.q);
         let inp = CSiftGpuCostIn {
             mode: j.mode,
             finish: j.finish,
@@ -424,7 +382,6 @@ unsafe extern "C" fn h_cost_eval(
         *gpu = sift_gpu_cost_gpu_ms(&inp);
     }
 }
-
 unsafe extern "C" fn h_open_conn(
     a: *mut c_void,
     allow_local: bool,
@@ -434,7 +391,6 @@ unsafe extern "C" fn h_open_conn(
     why: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         let mut wptr = ptr::null();
@@ -466,20 +422,16 @@ unsafe extern "C" fn h_open_conn(
         SiftStatus::Ok
     }
 }
-
 unsafe extern "C" fn h_close_conn(a: *mut c_void) {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    // SAFETY: closes GPU connection.
-    unsafe { gpu_conn_close(h.conn) };
-    h.conn = ptr::null_mut();
+    unsafe {
+        let h = &mut *a.cast::<ScanHostCtx>();
+        gpu_conn_close(h.conn);
+        h.conn = ptr::null_mut();
+    }
 }
-
 unsafe extern "C" fn h_conn_error(a: *mut c_void) -> *const c_char {
-    // SAFETY: `a` points to live `ScanHostCtx`.
     unsafe { gpu_conn_error((*a.cast::<ScanHostCtx>()).conn) }
 }
-
 unsafe extern "C" fn h_check_resident(
     a: *mut c_void,
     tables: u64,
@@ -488,7 +440,6 @@ unsafe extern "C" fn h_check_resident(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         if let Err(st) = gpu_conn_resident(
@@ -505,15 +456,12 @@ unsafe extern "C" fn h_check_resident(
         SiftStatus::Ok
     }
 }
-
 type GpuStreamEmitFn = unsafe extern "C" fn(*mut c_void, u32, *const c_void, u32, u32, u64);
-
 struct StreamWrap {
     job: *const CSiftVkJob,
     rctx: *mut c_void,
     emit: GpuStreamEmitFn,
 }
-
 unsafe extern "C" fn h_stream_sink(
     part: u32,
     data: *const c_void,
@@ -521,7 +469,6 @@ unsafe extern "C" fn h_stream_sink(
     first_rec: u64,
     arg: *mut c_void,
 ) {
-    // SAFETY: `arg` points to stack-live `StreamWrap`.
     unsafe {
         let w = &*arg.cast::<StreamWrap>();
         let j = &*w.job;
@@ -541,7 +488,6 @@ unsafe extern "C" fn h_stream_sink(
         (w.emit)(w.rctx, part, data, nrec, rw, first_rec);
     }
 }
-
 unsafe extern "C" fn h_run_job_range(
     a: *mut c_void,
     w: u32,
@@ -558,7 +504,6 @@ unsafe extern "C" fn h_run_job_range(
     emit: GpuStreamEmitFn,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         let resident = if elide {
@@ -566,8 +511,7 @@ unsafe extern "C" fn h_run_job_range(
         } else {
             ptr::null_mut()
         };
-        let mut loaded = false;
-        let mut end = 0;
+        let (mut loaded, mut end) = (false, 0);
         try_status!(pg::sift_gpu_pg_load(
             h.plan.cast(),
             g0.into(),
@@ -580,15 +524,12 @@ unsafe extern "C" fn h_run_job_range(
             err,
         ));
         let g1 = end as u32;
-
         *g1_out = g1;
-
         if !loaded {
             *st_out = SIFT_VK_DECODE;
             return SiftStatus::Ok;
         }
         let j = &mut h.jobs[w as usize];
-
         j.gran = (*h.plan).gran.add(g0 as usize);
         j.ngran = g1 - g0;
         try_status!(pg::sift_gpu_pg_tab_key(
@@ -598,7 +539,6 @@ unsafe extern "C" fn h_run_job_range(
             (&raw mut j.tab).cast(),
             err
         ));
-
         let mut sw = StreamWrap {
             job: j as *const CSiftVkJob,
             rctx,
@@ -617,7 +557,6 @@ unsafe extern "C" fn h_run_job_range(
         }
     }
 }
-
 unsafe extern "C" fn h_fold_group(
     a: *mut c_void,
     key: *const i64,
@@ -627,10 +566,8 @@ unsafe extern "C" fn h_fold_group(
     chk: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
-
         pg::sift_gpu_pg_fold(
             h.q.cast_mut().cast(),
             h.plan.cast(),
@@ -650,7 +587,6 @@ unsafe extern "C" fn h_fold_group(
         )
     }
 }
-
 unsafe extern "C" fn h_locate_gran(
     a: *mut c_void,
     gi: u32,
@@ -658,12 +594,9 @@ unsafe extern "C" fn h_locate_gran(
     pgen: *mut u64,
     g: *mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &*a.cast::<ScanHostCtx>();
-        let mut id = 0;
-        let mut group = 0;
-
+        let (mut id, mut group) = (0, 0);
         let _ = pg::sift_gpu_pg_locate(
             h.plan.cast(),
             gi.into(),
@@ -676,42 +609,39 @@ unsafe extern "C" fn h_locate_gran(
         *g = group as u32;
     }
 }
-
 unsafe extern "C" fn h_record_retry(
     a: *mut c_void,
     g0: u32,
     mask: *const u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` points to live `ScanHostCtx`.
-    let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
-    // SAFETY: allocates retry table and bitmap copy in `h.cx`.
     unsafe {
-        if (*h.run).retry.is_null() {
-            let ng = (*h.plan).ngran.max(1) as usize;
-            let tab = match pg_alloc_cx(h.cx, ng * size_of::<*const u64>(), true, err) {
-                Ok(p) => p.cast::<*const u64>(),
+        let h = &mut *a.cast::<ScanHostCtx>();
+        {
+            if (*h.run).retry.is_null() {
+                let ng = (*h.plan).ngran.max(1) as usize;
+                let tab = match pg_alloc_cx(h.cx, ng * size_of::<*const u64>(), true, err) {
+                    Ok(p) => p.cast::<*const u64>(),
+                    Err(st) => return st,
+                };
+                (*h.run).retry = tab;
+            }
+            let cp = match pg_alloc_cx(h.cx, SIFT_VK_RETRY_WORDS * size_of::<u64>(), false, err) {
+                Ok(p) => p.cast::<u64>(),
                 Err(st) => return st,
             };
-            (*h.run).retry = tab;
+            ptr::copy_nonoverlapping(mask, cp, SIFT_VK_RETRY_WORDS);
+            *(*h.run).retry.add(g0 as usize) = cp.cast_const();
         }
-        let cp = match pg_alloc_cx(h.cx, SIFT_VK_RETRY_WORDS * size_of::<u64>(), false, err) {
-            Ok(p) => p.cast::<u64>(),
-            Err(st) => return st,
-        };
-        ptr::copy_nonoverlapping(mask, cp, SIFT_VK_RETRY_WORDS);
-        *(*h.run).retry.add(g0 as usize) = cp.cast_const();
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 unsafe extern "C" fn h_alloc_cands(
     a: *mut c_void,
     n: u32,
     out: *mut *mut CSiftGpuCand,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &*a.cast::<ScanHostCtx>();
         let ptr_p = match pg_alloc_cx(h.cx, (n as usize) * size_of::<CSiftGpuCand>(), false, err) {
@@ -722,7 +652,6 @@ unsafe extern "C" fn h_alloc_cands(
         SiftStatus::Ok
     }
 }
-
 static HOST_VTBL: CGpuScanHostVtbl = CGpuScanHostVtbl {
     open_plan: h_open_plan,
     free_plan: h_free_plan,
@@ -742,16 +671,13 @@ static HOST_VTBL: CGpuScanHostVtbl = CGpuScanHostVtbl {
     record_retry: h_record_retry,
     alloc_cands: h_alloc_cands,
 };
-
 fn fill_cfg(
     h: &ScanHostCtx,
     bin_slots: &mut [c_int; SIFT_VK_MAXKEYS],
     agg_kinds: &mut [u32; SIFT_VK_MAXAGGS],
 ) -> CGpuScanCfg {
-    // SAFETY: `h.q`, `h.em` are valid pointers.
     unsafe {
-        let q = &*h.q;
-        let em = &*h.em;
+        let (q, em) = (&*h.q, &*h.em);
         let s = q.spec.as_ref();
         if let Some(sp) = s {
             for (b, slot) in bin_slots
@@ -801,9 +727,7 @@ fn fill_cfg(
         }
     }
 }
-
 unsafe fn report_diag(run: &CSiftGpuRun, d: &CGpuDriveDiag, eb: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.prog_err_sqlstate != 0 {
             return pg::sift_gpu_pg_error(
@@ -818,7 +742,6 @@ unsafe fn report_diag(run: &CSiftGpuRun, d: &CGpuDriveDiag, eb: *mut SiftErrBuf)
         SiftStatus::Ok
     }
 }
-
 unsafe fn init_scan_host(
     q: *const CSiftGpuQueryFull,
     cx: *mut HostMemCtx,
@@ -826,30 +749,28 @@ unsafe fn init_scan_host(
     runp: *mut *mut CSiftGpuRun,
     eb: *mut SiftErrBuf,
 ) -> Result<ScanHostCtx, SiftStatus> {
-    let run = unsafe { pg_alloc_cx(cx, size_of::<CSiftGpuRun>(), true, eb) }?.cast::<CSiftGpuRun>();
-    let em =
-        unsafe { pg_alloc_cx(cx, size_of::<CSiftGpuEmit>(), true, eb) }?.cast::<CSiftGpuEmit>();
     unsafe {
+        let run = (pg_alloc_cx(cx, size_of::<CSiftGpuRun>(), true, eb))?.cast::<CSiftGpuRun>();
+        let em = (pg_alloc_cx(cx, size_of::<CSiftGpuEmit>(), true, eb))?.cast::<CSiftGpuEmit>();
         sift_gpu_emit_init(em);
         *runp = run;
+        Ok(ScanHostCtx {
+            q,
+            run,
+            em,
+            jobs: core::mem::zeroed(),
+            plan: ptr::null_mut(),
+            units: ptr::null_mut(),
+            unit: ptr::null(),
+            conn: ptr::null_mut(),
+            keys: ptr::null_mut(),
+            resident: ptr::null_mut(),
+            g: ptr::null_mut(),
+            cx,
+            desc,
+        })
     }
-    Ok(ScanHostCtx {
-        q,
-        run,
-        em,
-        jobs: unsafe { core::mem::zeroed() },
-        plan: ptr::null_mut(),
-        units: ptr::null_mut(),
-        unit: ptr::null(),
-        conn: ptr::null_mut(),
-        keys: ptr::null_mut(),
-        resident: ptr::null_mut(),
-        g: ptr::null_mut(),
-        cx,
-        desc,
-    })
 }
-
 unsafe fn run_drive_with_diag<F>(
     h: &mut ScanHostCtx,
     eb: *mut SiftErrBuf,
@@ -858,22 +779,23 @@ unsafe fn run_drive_with_diag<F>(
 where
     F: FnOnce(&CGpuScanCfg, &mut ScanHostCtx, &mut CGpuDriveDiag) -> SiftStatus,
 {
-    let mut bin_slots = [0; SIFT_VK_MAXKEYS];
-    let mut agg_kinds = [0u32; SIFT_VK_MAXAGGS];
-    let cfg = fill_cfg(h, &mut bin_slots, &mut agg_kinds);
-    let mut diag: CGpuDriveDiag = unsafe { core::mem::zeroed() };
-    let st = drive(&cfg, h, &mut diag);
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    let dst = unsafe { report_diag(&*(h.run), &diag, eb) };
-    if dst != SiftStatus::Ok {
-        Err(dst)
-    } else {
-        Ok(())
+    unsafe {
+        let mut bin_slots = [0; SIFT_VK_MAXKEYS];
+        let mut agg_kinds = [0u32; SIFT_VK_MAXAGGS];
+        let cfg = fill_cfg(h, &mut bin_slots, &mut agg_kinds);
+        let mut diag: CGpuDriveDiag = core::mem::zeroed();
+        let st = drive(&cfg, h, &mut diag);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        let dst = report_diag(&*(h.run), &diag, eb);
+        if dst != SiftStatus::Ok {
+            Err(dst)
+        } else {
+            Ok(())
+        }
     }
 }
-
 pub unsafe fn gpu_agg_run(
     q: *const CSiftGpuQueryFull,
     gcx: *mut HostMemCtx,
@@ -881,10 +803,10 @@ pub unsafe fn gpu_agg_run(
     runp: &mut *mut CSiftGpuRun,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut h = unsafe { init_scan_host(q, gcx, desc, runp, eb) }?;
-    if unsafe { sift_gpu_mode } != SIFT_GPU_OFF {
-        let why = unsafe { sift_gpu_emit_agg(h.em, q.cast(), (&raw mut h.jobs[0]).cast()) };
-        unsafe {
+    unsafe {
+        let mut h = init_scan_host(q, gcx, desc, runp, eb)?;
+        if sift_gpu_mode != SIFT_GPU_OFF {
+            let why = sift_gpu_emit_agg(h.em, q.cast(), (&raw mut h.jobs[0]).cast());
             run_drive_with_diag(&mut h, eb, |cfg, host, diag| {
                 let run = host.run;
                 sift_rs_gpu_drive_agg(
@@ -915,10 +837,9 @@ pub unsafe fn gpu_agg_run(
                 }
             }
         }
+        Ok(h.g)
     }
-    Ok(h.g)
 }
-
 pub unsafe fn gpu_topn_run(
     q: *const CSiftGpuQueryFull,
     k: u32,
@@ -931,7 +852,6 @@ pub unsafe fn gpu_topn_run(
     ncand_out: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut h = init_scan_host(q, cx, ptr::null_mut(), runp, eb)?;
         let (mut cands, mut nc): (*mut CSiftGpuCand, u32) = (ptr::null_mut(), 0);
@@ -944,7 +864,6 @@ pub unsafe fn gpu_topn_run(
                 desc,
                 nulls_first,
             );
-
             run_drive_with_diag(&mut h, eb, |cfg, host, diag| {
                 let run = host.run;
                 sift_rs_gpu_drive_topn(

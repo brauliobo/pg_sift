@@ -1,14 +1,14 @@
-//! BM25 index cost estimation, Sift BM25 Search / Count path costing & builders,
-//! and CustomScan plan builders (migrated from `src/host_pg/bm25_plan_path.c`).
-
-use crate::planner_maintenance::hook_dispatch;
-use crate::planner_maintenance::host;
-use crate::planner_maintenance::planner;
-use crate::planner_maintenance::planner_costs;
+use crate::planner_maintenance::plan::ast::{
+    NT_OPEXPR, SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_PRIV_GATE,
+    SIFT_PRIV_GATE_TO, SIFT_PRIV_K, bms_is_singleton, list_append, list_len, list_nth,
+    make_float8_const, make_int4_const, make_int8_const, make_oid_const, node_inspect,
+    planner_globals, root_info,
+};
+use crate::planner_maintenance::plan::attr::{FilterEst, filter_estimate};
+use crate::planner_maintenance::plan_match::{KeyedOrder, is_partition, rel_secured, scan_limit};
+use crate::planner_maintenance::{hook_dispatch, host, planner, planner_costs};
 use core::ffi::c_void;
 use core::ptr;
-use sift_pg_base::sys::pg_layout;
-
 use sift_bm25::planner_cost::{
     ScanPathCostIn, bounds_tie, compute_count_path_costs, compute_keyed_path_costs,
     compute_push_window, compute_scan_path_costs, generic_query_sel as rs_generic_query_sel,
@@ -16,37 +16,11 @@ use sift_bm25::planner_cost::{
 };
 use sift_bm25::planner_math::compute_bm25_index_work;
 use sift_host::SiftError;
-
-use crate::planner_maintenance::plan::ast::NT_OPEXPR;
-use crate::planner_maintenance::plan::ast::SIFT_ATTR_MAXCOLS;
-use crate::planner_maintenance::plan::ast::SIFT_MODE_COUNT;
-use crate::planner_maintenance::plan::ast::SIFT_MODE_RANKED;
-use crate::planner_maintenance::plan::ast::SIFT_PRIV_GATE;
-use crate::planner_maintenance::plan::ast::SIFT_PRIV_GATE_TO;
-use crate::planner_maintenance::plan::ast::SIFT_PRIV_K;
-use crate::planner_maintenance::plan::ast::bms_is_singleton;
-use crate::planner_maintenance::plan::ast::list_append;
-use crate::planner_maintenance::plan::ast::list_len;
-use crate::planner_maintenance::plan::ast::list_nth;
-use crate::planner_maintenance::plan::ast::make_float8_const;
-use crate::planner_maintenance::plan::ast::make_int4_const;
-use crate::planner_maintenance::plan::ast::make_int8_const;
-use crate::planner_maintenance::plan::ast::make_oid_const;
-use crate::planner_maintenance::plan::ast::node_inspect;
-use crate::planner_maintenance::plan::ast::planner_globals;
-use crate::planner_maintenance::plan::ast::root_info;
-use crate::planner_maintenance::plan::attr::FilterEst;
-use crate::planner_maintenance::plan::attr::filter_estimate;
-use crate::planner_maintenance::plan_match::KeyedOrder;
-use crate::planner_maintenance::plan_match::is_partition;
-use crate::planner_maintenance::plan_match::rel_secured;
-use crate::planner_maintenance::plan_match::scan_limit;
-
+use sift_pg_base::sys::pg_layout;
 const PG_BLCKSZ_F64: f64 = sift_abi::pg::BLCKSZ as f64;
 const UNKNOWN_QUERY_SEL: f64 = 0.1;
 const SIFT_PAR_HIT_SIZE: f64 = 24.0;
 const SIFT_TABLE_VET_OPS: f64 = 8.0;
-
 #[derive(Copy, Clone, Default)]
 pub(crate) struct IndexWork {
     pub cost: f64,
@@ -56,7 +30,6 @@ pub(crate) struct IndexWork {
     pub est_postings: f64,
     pub known: bool,
 }
-
 #[derive(Copy, Clone, Default)]
 pub(crate) struct ScanCost {
     pub idx: IndexWork,
@@ -66,13 +39,11 @@ pub(crate) struct ScanCost {
     pub page: f64,
     pub pass: f64,
 }
-
 #[derive(Copy, Clone, Default)]
 pub(crate) struct ScanEst {
     pub sc: ScanCost,
     pub fe: FilterEst,
 }
-
 #[derive(Copy, Clone)]
 pub(crate) struct ScanCand {
     pub index: *mut sift_abi::HostIndexOptInfo,
@@ -92,7 +63,6 @@ pub(crate) struct ScanCand {
     pub group_type: [u32; SIFT_ATTR_MAXCOLS],
     pub group_exprs: *mut sift_abi::PgList,
 }
-
 impl Default for ScanCand {
     fn default() -> Self {
         Self {
@@ -115,7 +85,6 @@ impl Default for ScanCand {
         }
     }
 }
-
 fn index_work(
     indexoid: u32,
     tablespace: u32,
@@ -147,7 +116,6 @@ fn index_work(
         known: true,
     })
 }
-
 pub(crate) fn dict_cost(
     index: *mut sift_abi::HostIndexOptInfo,
     queries: *mut sift_abi::PgList,
@@ -155,7 +123,6 @@ pub(crate) fn dict_cost(
     let idx = crate::planner_maintenance::plan::ast::idx_info(index);
     Ok(index_work(idx.oid as u32, idx.tablespace as u32, queries)?.dict_cost)
 }
-
 pub(crate) fn query_estimate(
     index: *mut sift_abi::HostIndexOptInfo,
     queries: *mut sift_abi::PgList,
@@ -164,7 +131,6 @@ pub(crate) fn query_estimate(
     let w = index_work(idx.oid as u32, idx.tablespace as u32, queries)?;
     Ok(w.known.then_some((w.est_docs, w.est_postings, w.dict_cost)))
 }
-
 fn qual_query_exprs(path: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgList, SiftError> {
     let pi = node_inspect(path);
     let mut queries = ptr::null_mut();
@@ -184,7 +150,6 @@ fn qual_query_exprs(path: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgList
     }
     Ok(queries)
 }
-
 pub(crate) fn amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut sift_abi::PgNode,
@@ -219,14 +184,12 @@ pub(crate) fn amcostestimate(
     };
     Ok([startup, total, pre.selectivity, 0.0, pages])
 }
-
 fn generic_query_sel(indexoid: u32, nqueries: i32) -> Result<f64, SiftError> {
     let r = planner::corpus_stats(u64::from(indexoid))?;
     Ok(rs_generic_query_sel(
         r.valid, r.docs, r.length, r.bytes, nqueries,
     ))
 }
-
 fn scan_cost_docs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -251,7 +214,6 @@ fn scan_cost_docs(
     sc.tuple = t;
     Ok(())
 }
-
 fn scan_cost(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -289,7 +251,6 @@ fn scan_cost(
     }
     Ok(sc)
 }
-
 pub(crate) fn any_list_too_long(
     root: *mut sift_abi::HostPlannerInfo,
     cand: &ScanCand,
@@ -309,7 +270,6 @@ pub(crate) fn any_list_too_long(
     let lim = host::any_rows() as f64;
     Ok(rows > (f64::from(g.work_mem) / 4096.0).max(1.0) * lim)
 }
-
 fn make_path(
     heapoid: u32,
     parent: *mut c_void,
@@ -352,7 +312,6 @@ fn make_path(
         is_count,
     )?)
 }
-
 pub(crate) fn late_quals(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -371,7 +330,6 @@ pub(crate) fn late_quals(
     let pages = host::rel_stats(rel).pages as f64;
     Ok(bounds_tie(pages, sc.docs) > 0.2)
 }
-
 fn scan_workers(
     rel: *mut sift_abi::HostRelOptInfo,
     cand: &ScanCand,
@@ -405,7 +363,6 @@ fn scan_workers(
         k,
     ))
 }
-
 pub(crate) fn scan_est(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -426,7 +383,6 @@ pub(crate) fn scan_est(
     };
     Ok(ScanEst { sc, fe })
 }
-
 fn path_cost_in(
     rel: *mut sift_abi::HostRelOptInfo,
     cand: &ScanCand,
@@ -463,7 +419,6 @@ fn path_cost_in(
         cpu_tuple_cost: g.cpu_tuple_cost,
     })
 }
-
 #[allow(clippy::too_many_arguments)]
 fn scan_path(
     root: *mut sift_abi::HostPlannerInfo,
@@ -511,7 +466,6 @@ fn scan_path(
     );
     Ok(cp)
 }
-
 pub(crate) fn cheaper(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
@@ -532,7 +486,6 @@ pub(crate) fn cheaper(
     };
     Ok(cost_of(a)? < cost_of(b)?)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_scan_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -587,7 +540,6 @@ pub(crate) fn add_scan_paths(
     }
     Ok(())
 }
-
 pub(crate) fn keyed_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -637,7 +589,6 @@ pub(crate) fn keyed_path(
     );
     Ok(cp)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn unknown_query_path(
     root: *mut sift_abi::HostPlannerInfo,
@@ -724,7 +675,6 @@ pub(crate) fn unknown_query_path(
     }
     Ok(())
 }
-
 pub(crate) fn count_path(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -797,7 +747,6 @@ pub(crate) fn count_path(
     );
     Ok(cp)
 }
-
 pub(crate) fn add_parallel_count(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,

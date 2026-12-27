@@ -1,8 +1,3 @@
-//! Vulkan batch submission, fence waits, buffer management, and scan loop (`agg/vk/run.c`).
-
-use core::ffi::c_void;
-use core::ptr;
-
 #[allow(unused_imports)]
 use crate::gpu::vk::abi::*;
 use crate::gpu::vk::cache::{tab_store, tab_verify};
@@ -14,7 +9,8 @@ use crate::gpu::vk::mem::{
     write_cstr,
 };
 use crate::gpu::vk::pipe::{bind_buffers, ensure_res, ensure_work};
-
+use core::ffi::c_void;
+use core::ptr;
 pub const JOB_BUF_MIN: u64 = 1 << 20;
 pub const FINISH_COMPACT: u32 = 0;
 pub const FINISH_COUNT: u32 = 1;
@@ -22,11 +18,7 @@ pub const FINISH_DENSE_COUNT: u32 = 2;
 pub const CS: u32 = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 pub const TR: u32 = VK_PIPELINE_STAGE_TRANSFER_BIT;
 pub const SRW: u32 = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-
-// ---- Submission & wait (`agg/vk/run.c`) ----
-
 pub fn wait_slot(vk: &mut SiftVk, slot_idx: usize, cancelled: CancelFn) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !vk.slot[slot_idx].busy {
             return true;
@@ -66,7 +58,6 @@ pub fn wait_slot(vk: &mut SiftVk, slot_idx: usize, cancelled: CancelFn) -> bool 
         true
     }
 }
-
 pub fn settle_all(vk: &mut SiftVk) -> bool {
     let mut ok = true;
     for k in 0..NSLOT {
@@ -74,7 +65,6 @@ pub fn settle_all(vk: &mut SiftVk) -> bool {
     }
     ok
 }
-
 pub fn barrier(vk: &SiftVk, cb: VkHandle, src: u32, sa: u32, dst: u32, da: u32) {
     let mb = VkMemoryBarrier {
         s_type: VK_STYPE_MEMORY_BARRIER,
@@ -83,18 +73,15 @@ pub fn barrier(vk: &SiftVk, cb: VkHandle, src: u32, sa: u32, dst: u32, da: u32) 
         dst_access_mask: da,
     };
     if let Some(f) = vk.fns.cmd_barrier {
-        // SAFETY: valid command buffer and memory barrier.
         unsafe { f(cb, src, dst, 0, 1, &mb, 0, ptr::null(), 0, ptr::null()) };
     }
 }
-
 pub fn dispatch(vk: &SiftVk, cb: VkHandle, pipe: VkHandle, x: u32, pc: &[u32; 4]) {
     if let (Some(bind), Some(push), Some(disp)) = (
         vk.fns.cmd_bind_pipe,
         vk.fns.cmd_push_const,
         vk.fns.cmd_dispatch,
     ) {
-        // SAFETY: valid command buffer, pipeline, and push constants.
         unsafe {
             bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
             push(
@@ -109,7 +96,6 @@ pub fn dispatch(vk: &SiftVk, cb: VkHandle, pipe: VkHandle, x: u32, pc: &[u32; 4]
         }
     }
 }
-
 pub fn submit(vk: &mut SiftVk, slot_idx: usize, split: bool) -> bool {
     let wait = CS | TR;
     let tcb = vk.slot[slot_idx].tcb;
@@ -142,7 +128,6 @@ pub fn submit(vk: &mut SiftVk, slot_idx: usize, split: bool) -> bool {
         return false;
     };
     let old = sigs_block();
-    // SAFETY: valid queues, submit infos, and fence.
     let r = unsafe {
         let mut r = if split {
             qsub(vk.tq, 1, &ts, VK_NULL)
@@ -168,7 +153,6 @@ pub fn submit(vk: &mut SiftVk, slot_idx: usize, split: bool) -> bool {
     vk.inflight = true;
     true
 }
-
 pub fn one_shot_begin_info() -> VkCommandBufferBeginInfo {
     VkCommandBufferBeginInfo {
         s_type: VK_STYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -177,7 +161,6 @@ pub fn one_shot_begin_info() -> VkCommandBufferBeginInfo {
         p_inheritance_info: ptr::null(),
     }
 }
-
 pub fn one_shot_submit_info(ccb: &VkHandle) -> VkSubmitInfo {
     VkSubmitInfo {
         s_type: VK_STYPE_SUBMIT_INFO,
@@ -191,7 +174,6 @@ pub fn one_shot_submit_info(ccb: &VkHandle) -> VkSubmitInfo {
         p_signal_semaphores: ptr::null(),
     }
 }
-
 pub fn submit_one_shot(
     vk: &mut SiftVk,
     cancelled: CancelFn,
@@ -209,7 +191,6 @@ pub fn submit_one_shot(
     ) else {
         return false;
     };
-    // SAFETY: valid Vulkan command buffer and queue submission.
     unsafe {
         let r = reset_cb(ccb, 0);
         if r != VK_SUCCESS {
@@ -235,7 +216,6 @@ pub fn submit_one_shot(
     vk.inflight = true;
     wait_slot(vk, 0, cancelled)
 }
-
 pub fn copy_buffer(
     vk: &mut SiftVk,
     src: &Buf,
@@ -248,7 +228,6 @@ pub fn copy_buffer(
     }
     submit_one_shot(vk, cancelled, |vk, ccb| {
         if let Some(copy_cb) = vk.fns.cmd_copy_buf {
-            // SAFETY: valid command buffer and buffers.
             unsafe {
                 barrier(
                     vk,
@@ -263,7 +242,6 @@ pub fn copy_buffer(
         }
     })
 }
-
 fn ensure_buf(vk: &mut SiftVk, cur: &mut Buf, bytes: u64, usage: u32, kind: i32) -> bool {
     if !cur.b.is_null() && bytes <= cur.size {
         return true;
@@ -272,7 +250,6 @@ fn ensure_buf(vk: &mut SiftVk, cur: &mut Buf, bytes: u64, usage: u32, kind: i32)
     vk.unbound = true;
     buf_new(vk, cur, bytes.max(JOB_BUF_MIN), usage, kind)
 }
-
 pub fn ensure_buffers(vk: &mut SiftVk, p: &Plan) -> bool {
     let u = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
         | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
@@ -306,7 +283,6 @@ pub fn ensure_buffers(vk: &mut SiftVk, p: &Plan) -> bool {
     }
     !vk.unbound
 }
-
 pub fn trim_job_buffers(vk: &mut SiftVk) {
     let u = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
         | VK_BUFFER_USAGE_TRANSFER_SRC_BIT
@@ -329,7 +305,6 @@ pub fn trim_job_buffers(vk: &mut SiftVk) {
         bind_buffers(vk);
     }
 }
-
 #[derive(Debug)]
 pub struct RunCtx<'a> {
     pub vk: &'a mut SiftVk,
@@ -340,10 +315,8 @@ pub struct RunCtx<'a> {
     pub last_slot: usize,
     pub bt: [Batch; NSLOT],
 }
-
 fn write_init(rc: &mut RunCtx<'_>) {
     let total = SIFT_VK_RES_ACC_OFF as usize + rc.plan.acc_words as usize;
-    // SAFETY: `rinit.map` holds at least `total` i64s.
     let w = unsafe { core::slice::from_raw_parts_mut(rc.vk.rinit.map.cast::<i64>(), total) };
     w.fill(0);
     w[SIFT_VK_RES_ERR] = i64::MAX;
@@ -368,7 +341,6 @@ fn write_init(rc: &mut RunCtx<'_>) {
         }
     }
 }
-
 fn finish_hash(rc: &RunCtx<'_>, cb: VkHandle) {
     let mode = match rc.job.finish {
         SIFT_VK_FIN_GROUPS => FINISH_COMPACT,
@@ -378,7 +350,6 @@ fn finish_hash(rc: &RunCtx<'_>, cb: VkHandle) {
     let pc = [mode, rc.job.nkeys - 1, 0, 0];
     if rc.job.finish == SIFT_VK_FIN_DENSE_COUNT {
         if let Some(fill) = rc.vk.fns.cmd_fill_buf {
-            // SAFETY: clears dense count buffer.
             unsafe { fill(cb, rc.vk.out.b, 0, u64::from(rc.plan.groups) * 8, 0) };
         }
         barrier(rc.vk, cb, TR, VK_ACCESS_TRANSFER_WRITE_BIT, CS, SRW);
@@ -387,7 +358,6 @@ fn finish_hash(rc: &RunCtx<'_>, cb: VkHandle) {
     dispatch(rc.vk, cb, rc.vk.pipe[PL_COMPACT], wgs, &pc);
     barrier(rc.vk, cb, CS, SRW, TR, VK_ACCESS_TRANSFER_READ_BIT);
 }
-
 fn record_batch(rc: &mut RunCtx<'_>, slot_idx: usize, first: bool, last: bool) -> bool {
     let b = rc.bt[slot_idx];
     let tcb = rc.vk.slot[slot_idx].tcb;
@@ -400,7 +370,6 @@ fn record_batch(rc: &mut RunCtx<'_>, slot_idx: usize, first: bool, last: bool) -
     let work_b = rc.vk.slot[slot_idx].work.b;
     let ctl_b = rc.vk.slot[slot_idx].ctl.b;
     let rstat_b = rc.vk.slot[slot_idx].rstat.b;
-
     let bi = VkCommandBufferBeginInfo {
         s_type: VK_STYPE_COMMAND_BUFFER_BEGIN_INFO,
         p_next: ptr::null(),
@@ -413,7 +382,6 @@ fn record_batch(rc: &mut RunCtx<'_>, slot_idx: usize, first: bool, last: bool) -
     let pc_dec = [b.njobs, scr_u64, scr_stride, 0];
     let pc_agg = [u32::from(rc.plan.retry_words != 0), b.g0, 0, 0];
     let nagg = b.ng.min(AGG_WGS_MAX);
-
     let (Some(reset_cb), Some(begin_cb), Some(copy_cb), Some(fill_cb), Some(end_cb), Some(bind_ds)) = (
         rc.vk.fns.reset_cb,
         rc.vk.fns.begin_cb,
@@ -424,8 +392,6 @@ fn record_batch(rc: &mut RunCtx<'_>, slot_idx: usize, first: bool, last: bool) -
     ) else {
         return false;
     };
-
-    // SAFETY: valid Vulkan command buffers and buffer handles.
     unsafe {
         if rc.vk.split_queues {
             let r = reset_cb(tcb, 0);
@@ -599,7 +565,6 @@ fn record_batch(rc: &mut RunCtx<'_>, slot_idx: usize, first: bool, last: bool) -
     let split = rc.vk.split_queues;
     submit(rc.vk, slot_idx, split)
 }
-
 fn finish_batch(rc: &mut RunCtx<'_>, slot_idx: usize) -> bool {
     let b = rc.bt[slot_idx];
     rc.vk.done_batch = b.id;
@@ -613,7 +578,6 @@ fn finish_batch(rc: &mut RunCtx<'_>, slot_idx: usize) -> bool {
         && let Some(get_qp) = rc.vk.fns.get_qp_res
     {
         let mut ts = [0u64; 4];
-        // SAFETY: reads 4 u64 timestamps from query pool.
         let r = unsafe {
             get_qp(
                 rc.vk.dev,
@@ -634,11 +598,9 @@ fn finish_batch(rc: &mut RunCtx<'_>, slot_idx: usize) -> bool {
     }
     batch_check(rc.vk, &b)
 }
-
 pub unsafe fn publish_tab(rc: &mut RunCtx<'_>) -> u32 {
     if let Some(tidx) = rc.plan.tab
         && rc.vk.verify_tabs
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         && !unsafe { tab_verify(rc.vk, rc.job, tidx) }
     {
         return SIFT_VK_FAIL;
@@ -656,88 +618,82 @@ pub unsafe fn publish_tab(rc: &mut RunCtx<'_>) -> u32 {
     }
     SIFT_VK_OK
 }
-
 pub unsafe fn run_scan(rc: &mut RunCtx<'_>, g0: u32, g1: u32) -> u32 {
-    if !ensure_buffers(rc.vk, &rc.plan) {
-        return SIFT_VK_FAIL;
-    }
-    let drain_slot = |rc: &mut RunCtx<'_>, slot: usize| -> Result<(), u32> {
-        if !rc.vk.slot[slot].busy {
-            return Ok(());
-        }
-        if !wait_slot(rc.vk, slot, rc.cancelled) {
-            return Err(if rc.vk.lost {
-                SIFT_VK_LOST
-            } else {
-                SIFT_VK_TIMEOUT
-            });
-        }
-        if !finish_batch(rc, slot) {
-            return Err(SIFT_VK_DECODE);
-        }
-        Ok(())
-    };
-    write_init(rc);
-    let mut k = 0usize;
-    let mut g = g0;
-    let mut first = true;
-    while g < g1 {
-        if let Err(code) = drain_slot(rc, k) {
-            return code;
-        }
-        if !ensure_work(rc.vk, k) {
+    unsafe {
+        if !ensure_buffers(rc.vk, &rc.plan) {
             return SIFT_VK_FAIL;
         }
-        rc.vk.batch += 1;
-        // SAFETY: `rc.job` is valid for `[g, g1)`.
-        let mut bs = unsafe { batch_build(rc.vk, k, rc.job, &mut rc.plan, g, g1, &mut rc.bt[k]) };
-        if bs == BuildStatus::NoRoom && rc.vk.slot[k ^ 1].busy {
-            if let Err(code) = drain_slot(rc, k ^ 1) {
+        let drain_slot = |rc: &mut RunCtx<'_>, slot: usize| -> Result<(), u32> {
+            if !rc.vk.slot[slot].busy {
+                return Ok(());
+            }
+            if !wait_slot(rc.vk, slot, rc.cancelled) {
+                return Err(if rc.vk.lost {
+                    SIFT_VK_LOST
+                } else {
+                    SIFT_VK_TIMEOUT
+                });
+            }
+            if !finish_batch(rc, slot) {
+                return Err(SIFT_VK_DECODE);
+            }
+            Ok(())
+        };
+        write_init(rc);
+        let (mut k, mut g, mut first) = (0usize, g0, true);
+        while g < g1 {
+            if let Err(code) = drain_slot(rc, k) {
                 return code;
             }
-            // SAFETY: retries batch build after freeing other slot's pins.
-            bs = unsafe { batch_build(rc.vk, k, rc.job, &mut rc.plan, g, g1, &mut rc.bt[k]) };
+            if !ensure_work(rc.vk, k) {
+                return SIFT_VK_FAIL;
+            }
+            rc.vk.batch += 1;
+            let mut bs = batch_build(rc.vk, k, rc.job, &mut rc.plan, g, g1, &mut rc.bt[k]);
+            if bs == BuildStatus::NoRoom && rc.vk.slot[k ^ 1].busy {
+                if let Err(code) = drain_slot(rc, k ^ 1) {
+                    return code;
+                }
+                bs = batch_build(rc.vk, k, rc.job, &mut rc.plan, g, g1, &mut rc.bt[k]);
+            }
+            if bs != BuildStatus::Ok {
+                return if bs == BuildStatus::NeedBytes {
+                    SIFT_VK_NEED_BYTES
+                } else {
+                    SIFT_VK_FAIL
+                };
+            }
+            let last = rc.bt[k].g0 + rc.bt[k].ng >= g1;
+            if !record_batch(rc, k, first, last) {
+                slot_abandon(rc.vk, k);
+                return if rc.vk.lost {
+                    SIFT_VK_LOST
+                } else {
+                    SIFT_VK_FAIL
+                };
+            }
+            first = false;
+            g += rc.bt[k].ng;
+            k ^= 1;
         }
-        if bs != BuildStatus::Ok {
-            return if bs == BuildStatus::NeedBytes {
-                SIFT_VK_NEED_BYTES
-            } else {
-                SIFT_VK_FAIL
-            };
+        for _ in 0..NSLOT {
+            if let Err(code) = drain_slot(rc, k) {
+                return code;
+            }
+            k ^= 1;
         }
-        let last = rc.bt[k].g0 + rc.bt[k].ng >= g1;
-        if !record_batch(rc, k, first, last) {
-            slot_abandon(rc.vk, k);
-            return if rc.vk.lost {
-                SIFT_VK_LOST
-            } else {
-                SIFT_VK_FAIL
-            };
-        }
-        first = false;
-        g += rc.bt[k].ng;
-        k ^= 1;
+        SIFT_VK_OK
     }
-    for _ in 0..NSLOT {
-        if let Err(code) = drain_slot(rc, k) {
-            return code;
-        }
-        k ^= 1;
-    }
-    SIFT_VK_OK
 }
-
 fn read_out(rc: &mut RunCtx<'_>, from: u64, bytes: u64) -> bool {
     let cp = VkBufferCopy {
         src_offset: from,
         dst_offset: 0,
         size: bytes,
     };
-    let out = rc.vk.out;
-    let hout = rc.vk.hout;
+    let (out, hout) = (rc.vk.out, rc.vk.hout);
     copy_buffer(rc.vk, &out, &hout, &[cp], rc.cancelled)
 }
-
 pub fn read_result(rc: &mut RunCtx<'_>, bytes: u64) -> *const c_void {
     if bytes <= rc.vk.hout.size {
         return if read_out(rc, 0, bytes) {
@@ -764,7 +720,6 @@ pub fn read_result(rc: &mut RunCtx<'_>, bytes: u64) -> *const c_void {
         if !read_out(rc, off, n) {
             return ptr::null();
         }
-        // SAFETY: `hout.map` holds `n` readable bytes; `rbuf` holds `bytes` bytes.
         unsafe {
             ptr::copy_nonoverlapping(
                 rc.vk.hout.map.cast::<u8>(),

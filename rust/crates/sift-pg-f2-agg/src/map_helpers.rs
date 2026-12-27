@@ -1,13 +1,7 @@
-//! Pure Rust `map_preagg` direct helpers replacing `sift_pg_mp_*`, `sift_pg_md_*`, `sift_pg_me_*` C hooks.
-
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-
 use crate::abi_readers::{part_hdr_dims, read_zone_at};
 use crate::preagg::elem_month;
-
-/// Returns `SiftPreaggDimKind` day dim for `col_type` (`sift_preagg_day_dim_for_col`).
+use core::ptr;
+use sift_abi::SiftErrBuf;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn preagg_day_dim_for_col(col_type: u8) -> u32 {
@@ -22,8 +16,6 @@ pub(crate) const fn preagg_day_dim_for_col(col_type: u8) -> u32 {
         0
     }
 }
-
-/// Checks whether `dk` is a month dim for `col_type` (`sift_preagg_is_month_dim_for_col`).
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn preagg_is_month_dim_for_col(dk: u8, col_type: u8) -> bool {
@@ -39,35 +31,25 @@ pub(crate) const fn preagg_is_month_dim_for_col(dk: u8, col_type: u8) -> bool {
         dk == PDIM_MONTH || dk == PDIM_DATE_MONTH || dk == PDIM_TS_MONTH
     }
 }
-
-/// Returns 1-based dense row index for `key` in a dense `CSiftStarDim`, or 0 when absent.
-///
-/// # Safety
-/// `dim` must be a valid dense `CSiftStarDim`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn star_dense_row(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     key: i64,
 ) -> u32 {
-    // SAFETY: caller passes a valid dense `CSiftStarDim`.
-    let d = unsafe { &*dim };
-    let s = (key as u64).wrapping_sub(d.dbase as u64);
-    if s < u64::from(d.dcap)
-        && !d.dhas.is_null()
-        // SAFETY: `s < d.dcap` within `d.dhas`.
-        && ((unsafe { *d.dhas.add((s >> 6) as usize) } >> (s & 63)) & 1) != 0
-    {
-        (s as u32) + 1
-    } else {
-        0
+    unsafe {
+        let d = &*dim;
+        let s = (key as u64).wrapping_sub(d.dbase as u64);
+        if s < u64::from(d.dcap)
+            && !d.dhas.is_null()
+            && ((*d.dhas.add((s >> 6) as usize) >> (s & 63)) & 1) != 0
+        {
+            (s as u32) + 1
+        } else {
+            0
+        }
     }
 }
-
-/// Populates dimension vectors for one map_preagg cell row `n` directly in Rust (`cell_dims`).
-///
-/// # Safety
-/// `m`, `grp`, and `err` must be valid pointers.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_cell_dims_rs(
     m: *mut crate::map::abi::CMapPreagg,
@@ -75,7 +57,6 @@ pub(crate) unsafe fn map_cell_dims_rs(
     n: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `m` and `grp` are valid per contract.
     unsafe {
         let mr = &mut *m;
         let gr = &*grp;
@@ -132,11 +113,6 @@ pub(crate) unsafe fn map_cell_dims_rs(
         crate::source::qual_dim::sift_r3_rs_map_dim_cell(m.cast(), grp.cast(), n, err);
     }
 }
-
-/// Writes representative bin value for bin `b` into `m->ev[m->pb.bcol]` at row `n`.
-///
-/// # Safety
-/// `m` and `cd` must be valid pointers.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_bin_value_rs(
@@ -149,7 +125,6 @@ pub(crate) unsafe fn map_bin_value_rs(
     if b == 5 {
         return;
     }
-    // SAFETY: `m` and `cd` are valid; `bcol` is in bounds of `ev`.
     unsafe {
         let mr = &mut *m;
         let v = &mut mr.ev[mr.pb.bcol as usize];
@@ -178,11 +153,6 @@ pub(crate) unsafe fn map_bin_value_rs(
         *v.valid.add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
     }
 }
-
-/// Reads and caches an integer granule zone `(phys, g)` on `CMapPreagg` (`offer_int_zone_at`).
-///
-/// # Safety
-/// `m`, `o`, and `out` must be valid pointers.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_offer_int_zone_at(
     m: *mut crate::map::abi::CMapPreagg,
@@ -192,13 +162,11 @@ pub(crate) unsafe fn map_offer_int_zone_at(
     out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
 ) -> bool {
     use sift_pg_f2_storage::consts::SEC_ZONES;
-
     use sift_pg_f2_storage::consts::SIFT_SEC_FLAG_INLINE;
     const MAP_LDIM_ZONES_MAX_BYTES: u64 = 64 * 1024;
     if o.is_null() || phys < 0 {
         return false;
     }
-    // SAFETY: `m` and `o` are valid.
     unsafe {
         let or = &*o;
         if or.part.is_null() || or.gd.is_null() {
@@ -209,7 +177,7 @@ pub(crate) unsafe fn map_offer_int_zone_at(
             return false;
         }
         let mr = &mut *m;
-        let mut slot: isize = -1;
+        let mut slot = -1isize;
         for i in 0..mr.zone_cache.len() {
             if mr.zone_cache_loaded[i] && mr.zone_cache_leaf[i] == phys {
                 if mr.zone_cache[i].is_null() {
@@ -258,11 +226,6 @@ pub(crate) unsafe fn map_offer_int_zone_at(
         (zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
     }
 }
-
-/// Checks whether granule 0 and the last granule of `o->part` overlap on `phys`.
-///
-/// # Safety
-/// `m` and `o` must be valid pointers.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_offer_dim_overlap(
     m: *mut crate::map::abi::CMapPreagg,
@@ -272,7 +235,6 @@ pub(crate) unsafe fn map_offer_dim_overlap(
     if o.is_null() {
         return false;
     }
-    // SAFETY: `o` is valid.
     unsafe {
         let or = &*o;
         if or.part.is_null() {
@@ -290,17 +252,11 @@ pub(crate) unsafe fn map_offer_dim_overlap(
             && (zn.min_bits as i64) <= (z0.max_bits as i64)
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_spec_nvec`.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftAggSpec`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_spec_nvec(
     spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> usize {
-    // SAFETY: `spec` and `spec.agg[0..naggs]` are valid.
     unsafe {
         let sr = &*spec;
         let naggs = sr.naggs.max(0) as usize;
@@ -311,11 +267,6 @@ pub(crate) unsafe fn map_spec_nvec(
         at + sr.nfcols.max(0) as usize
     }
 }
-
-/// Pure Rust equivalent of `sift_preagg_stored_slot`.
-///
-/// # Safety
-/// `record` may be null or a valid `SiftDerivedRecord`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_stored_slot(
@@ -324,11 +275,6 @@ pub(crate) unsafe fn map_stored_slot(
 ) -> u32 {
     crate::two::core::abi_ops::stored_slot(record, g)
 }
-
-/// Validates dimension key mapping and checks that the fact column slot is a plain scalar.
-///
-/// # Safety
-/// `dim` and `fslot` must be valid pointers for `sift_agg_preagg_dim_keys_ok`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn dim_keys_plain_slot_ok(
@@ -341,14 +287,8 @@ pub(crate) unsafe fn dim_keys_plain_slot_ok(
     if slot < 0 || slot >= ncols || has_special {
         return false;
     }
-    // SAFETY: caller upholds `dim` and `fslot` pointer validity.
     unsafe { crate::preagg::dist::sift_agg_preagg_dim_keys_ok(dim, fslot, slot) }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_preagg_preferred`.
-///
-/// # Safety
-/// `spec` may be null or a valid `CSiftAggSpec`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_preagg_preferred(
@@ -357,7 +297,6 @@ pub(crate) unsafe fn map_preagg_preferred(
     if spec.is_null() {
         return 0;
     }
-    // SAFETY: `spec` checked non-null.
     let sr = unsafe { &*spec };
     if sr.derived_preagg != 0 {
         sr.derived_preagg
@@ -365,18 +304,12 @@ pub(crate) unsafe fn map_preagg_preferred(
         sr.derived_list_preagg
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_key_bin`.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftAggSpec`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_key_bin(
     spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
     key: core::ffi::c_int,
 ) -> *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggBin {
-    // SAFETY: `spec` is valid.
     let sr = unsafe { &*spec };
     for b in 0..(sr.nbins.clamp(0, 32) as usize) {
         if sr.bin[b].key == key {
@@ -385,51 +318,36 @@ pub(crate) unsafe fn map_key_bin(
     }
     ptr::null()
 }
-
-/// Pure Rust equivalent of `sift_agg_preagg_date_day_dim`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn map_date_day_dim(kind: u8) -> bool {
     kind == 1 || kind == 12
 }
-
-/// Pure Rust equivalent of `sift_agg_preagg_month_dim`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn map_month_dim(kind: u8) -> bool {
     kind == 4 || kind == 13
 }
-
-/// Pure Rust equivalent of `sift_agg_preagg_any_month_dim`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn map_any_month_dim(kind: u8) -> bool {
     kind == 4 || kind == 13 || kind == 16
 }
-
-/// Pure Rust equivalent of `sift_agg_vatt_is_json` and `sift_agg_vatt_leaf`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn map_vatt_is_json(attno: core::ffi::c_int) -> bool {
     attno >= (3 << 13)
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn map_vatt_leaf(attno: core::ffi::c_int) -> core::ffi::c_int {
     (attno - (3 << 13)) % 1024
 }
-
-/// Writes a corruption error message into `err` (`SIFT_STATUS_CORRUPT`).
-///
-/// # Safety
-/// `err` may be null or a valid writable `SiftErrBuf`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_set_corrupt(err: *mut SiftErrBuf, msg: &[u8]) {
     if err.is_null() {
         return;
     }
-    // SAFETY: `err` checked non-null.
     unsafe {
         let er = &mut *err;
         er.status = sift_abi::SiftStatus::ErrCorruptData as u32;
@@ -445,17 +363,11 @@ pub(crate) unsafe fn map_set_corrupt(err: *mut SiftErrBuf, msg: &[u8]) {
         er.hint[0] = 0;
     }
 }
-
-/// Pure Rust equivalent of `sift_preagg_bind_same_layout`.
-///
-/// # Safety
-/// `layout` must be valid; `pp` may be null or a valid `CMapPreaggPart`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_bind_same_layout(
     layout: &crate::map::abi::CMapBindLayout,
     pp: *const crate::map::abi::CMapPreaggPart,
 ) -> bool {
-    // SAFETY: `layout` is valid; `pp` checked non-null.
     unsafe {
         let lr = &*layout;
         if pp.is_null() {
@@ -484,17 +396,11 @@ pub(crate) unsafe fn map_bind_same_layout(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_preagg_bind_save_layout`.
-///
-/// # Safety
-/// `layout` must be valid; `pp` may be null or a valid `CMapPreaggPart`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_bind_save_layout(
     layout: &mut crate::map::abi::CMapBindLayout,
     pp: *const crate::map::abi::CMapPreaggPart,
 ) {
-    // SAFETY: `layout` is valid; `pp` checked non-null.
     unsafe {
         let lr = &mut *layout;
         if pp.is_null() {
@@ -509,7 +415,6 @@ pub(crate) unsafe fn map_bind_save_layout(
         }
     }
 }
-
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub(crate) fn sift_f2e_pg_read_sec_in_cx(
@@ -521,11 +426,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> *mut core::ffi::c_void;
 }
-
-/// Ensures `m.part_preds.exc` is loaded in `m.pcx` once per partition.
-///
-/// # Safety
-/// `m`, `o`, and `err` must be valid pointers.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn map_ensure_part_exc(
     m: *mut crate::map::abi::CMapPreagg,
@@ -534,7 +434,6 @@ pub(crate) unsafe fn map_ensure_part_exc(
 ) {
     use sift_pg_f2_storage::consts::SEC_VARIANT_EXC;
     const VARIANT_EXC_ENTRY_SIZE: usize = 8;
-    // SAFETY: `m` and `o` are valid.
     unsafe {
         let mr = &mut *m;
         if mr.part_exc_loaded {

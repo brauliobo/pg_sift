@@ -1,19 +1,9 @@
-//! Complete Rust cutover of `src/col/f2/agg/proj/sort_plan.c` (planning & pathlist).
-
+use super::plan_compile::{pack_sort_spec, rel_descr};
+pub(super) use crate::consts::SAGG_P_MAX;
 pub(crate) use crate::leaf::ops::{
     sift_pg_ps_key_init, sift_pg_ps_order_key, sift_pg_ps_pack_ints, sift_pg_ps_plan_op,
     sift_pg_ps_shape,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_abi::pg::{BYTEAOID, NUMERICOID};
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::scan::plan::sort_plan_path_costs;
-use sift_f2_agg::scan::plan::sort_plan_store_att;
-
-use super::plan_compile::{pack_sort_spec, rel_descr};
 use crate::preagg::core::abi::{
     AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_DETACHED, AGG_REFUSE_PREDICATE, CSiftDerivedBase,
     CSiftRefusalCandidate, NO_LOCK,
@@ -28,18 +18,22 @@ use crate::proj::sort_ios::{
     CSortIosCols, sift_r3_rs_sort_bound_fixed, sift_r3_rs_sort_plan_limit,
 };
 use crate::source::store_ops_prefetch::sift_agg_proj_sort_offered;
-use crate::source::store_schema::sift_r3_rs_proj_am_base_index;
-use crate::source::store_schema::sift_r3_rs_proj_am_indexes;
-use crate::source::store_schema::sift_r3_rs_proj_am_pick;
-use crate::source::store_schema::sift_r3_rs_proj_index_advice;
+use crate::source::store_schema::{
+    sift_r3_rs_proj_am_base_index, sift_r3_rs_proj_am_indexes, sift_r3_rs_proj_am_pick,
+    sift_r3_rs_proj_index_advice,
+};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::pg::{BYTEAOID, NUMERICOID};
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::scan::plan::{sort_plan_path_costs, sort_plan_store_att};
 use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjQuery, CSiftProjColumns, CSiftProjKey, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT,
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::proj_build::sift_proj_columns_of_store;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
-
-pub(super) use crate::consts::SAGG_P_MAX;
 pub(super) const SIFT_PROJ_NAME_LEN: usize = 64;
 const SORT_LIMIT_GUESS: c_int = 100;
 pub(super) const SORT_RESIDUAL_SEL_MIN: f64 = 1e-6;
@@ -47,7 +41,6 @@ const SORT_LOOKUP_MAX_ROWS: f64 = 10000.0;
 pub(super) const SORT_RESIDUAL_MAX_ROWS: f64 = 100000.0;
 const TABLE_FETCH_COST_PER_ROW: f64 = 0.08;
 pub(super) const SCAN_KEY_SIZE: usize = 72;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSortSpec {
@@ -78,7 +71,6 @@ pub struct CSortSpec {
     pub proj: [c_char; SIFT_PROJ_NAME_LEN],
     pub _pad3: [u8; 4],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CPgSortShape {
@@ -105,7 +97,6 @@ pub(super) struct CPgSortShape {
     pub tablespace: u32,
     pub relid: c_int,
 }
-
 const _: () = {
     assert!(size_of::<CSortSpec>() == 712);
     assert!(offset_of!(CSortSpec, limit_expr) == 24);
@@ -114,7 +105,6 @@ const _: () = {
     assert!(offset_of!(CSortSpec, iosc) == 608);
     assert!(offset_of!(CSortSpec, proj) == 644);
 };
-
 #[inline]
 pub(super) unsafe fn store_fields(
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -124,7 +114,6 @@ pub(super) unsafe fn store_fields(
     bool,
     *const sift_pg_table::col::api::SiftColSchema,
 ) {
-    // SAFETY: verified offsets in `SiftF2Store`: schema@136, natts@184, att_first@192, headerless@275.
     unsafe {
         let p = store.cast::<u8>();
         let schema = *p
@@ -136,7 +125,6 @@ pub(super) unsafe fn store_fields(
         (natts, att_first, headerless, schema)
     }
 }
-
 #[inline]
 unsafe fn refuse_proj_cand(
     cand: &CSiftRefusalCandidate,
@@ -145,7 +133,6 @@ unsafe fn refuse_proj_cand(
     is_shape: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: guarded `sift_agg_arm_candidate_refused("sift_proj", ...)` via `rel != null`.
     unsafe {
         sift_pg_pp_plan_op(
             4,
@@ -160,7 +147,6 @@ unsafe fn refuse_proj_cand(
         );
     }
 }
-
 #[inline]
 const fn new_refusal_cand(indexoid: u32, amoid: u32) -> CSiftRefusalCandidate {
     CSiftRefusalCandidate {
@@ -172,14 +158,12 @@ const fn new_refusal_cand(indexoid: u32, amoid: u32) -> CSiftRefusalCandidate {
         linked_ratio: -1.0,
     }
 }
-
 pub(super) unsafe fn build_sort_keys(
     s: &mut CSortSpec,
     keys: *const c_void,
     econtext: *mut sift_abi::PgExprContext,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: allocates ScanKeyData array and initializes each entry.
     unsafe {
         let n = pg_list_len(keys.cast());
         s.key = pg_alloc_cur((n.max(1) as usize) * SCAN_KEY_SIZE, false).cast();
@@ -199,13 +183,11 @@ pub(super) unsafe fn build_sort_keys(
         }
     }
 }
-
 pub(super) unsafe fn build_sort_query(
     s: &CSortSpec,
     store: *const sift_pg_table::types::CSiftF2Store,
     preds: *const CSiftProjPred,
 ) -> CSiftAggProjQuery {
-    // SAFETY: reads `store->att_first` and `preds[0..s.nkeys]`.
     unsafe {
         let (_, att_first, _, _) = store_fields(store);
         let mut q: CSiftAggProjQuery = core::mem::zeroed();
@@ -238,15 +220,12 @@ pub(super) unsafe fn build_sort_query(
         q
     }
 }
-
 unsafe fn limit_ok(root: *mut c_void, sh: &CPgSortShape, err: *mut SiftErrBuf) -> bool {
     if !sh.has_limit || !sh.limit_opt_count {
         return false;
     }
-    // SAFETY: calls Rust `sort_bound_fixed` and `sort_plan_limit`.
     unsafe {
-        let mut f1 = false;
-        let mut f2 = false;
+        let (mut f1, mut f2) = (false, false);
         sift_r3_rs_sort_bound_fixed(sh.limit_count, &mut f1, err);
         if has_err(err) || !f1 {
             return false;
@@ -268,7 +247,6 @@ unsafe fn limit_ok(root: *mut c_void, sh: &CPgSortShape, err: *mut SiftErrBuf) -
         !has_err(err) && lim > 0
     }
 }
-
 unsafe fn shape_ok_inner(
     root: *mut c_void,
     rel: *mut c_void,
@@ -276,7 +254,6 @@ unsafe fn shape_ok_inner(
     sh: &mut CPgSortShape,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: reads PG Query/RelOptInfo/RTE flags.
     unsafe {
         sift_pg_ps_shape(root, rel.cast(), rte, sh);
         if !sh.base_ok {
@@ -292,14 +269,12 @@ unsafe fn shape_ok_inner(
         ordered || ulim
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_shape_ok(
     root: *mut c_void,
     rel: *mut c_void,
     rte: *mut c_void,
 ) -> bool {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
             let mut sh: CPgSortShape = core::mem::zeroed();
@@ -307,7 +282,6 @@ pub unsafe extern "C" fn sift_rs_projsort_shape_ok(
         })
     }
 }
-
 pub(super) struct SortPlanCtx {
     pub(super) root: *mut sift_abi::HostPlannerInfo,
     pub(super) rel: *mut c_void,
@@ -329,22 +303,17 @@ pub(super) struct SortPlanCtx {
     pub(super) read_rows: f64,
     pub(super) base_rows: f64,
 }
-
 impl SortPlanCtx {
     pub(super) unsafe fn store_att(&self, attno: i16) -> c_int {
-        // SAFETY: reads `store.natts` and `ix_keys`.
         let (natts, _, _, _) = unsafe { store_fields(self.store) };
         let keys = if self.ix.is_null() {
             &[][..]
         } else {
-            // SAFETY: `ix_keys` covers `ix_ncols`.
             unsafe { opt_slice(self.ix_keys, self.ix_ncols.max(0) as usize) }
         };
         sort_plan_store_att(self.ix.is_null(), natts, keys, attno)
     }
-
     unsafe fn add_order(&mut self, pk: *const c_void, err: *mut SiftErrBuf) -> bool {
-        // SAFETY: guarded PG PathKey extraction.
         unsafe {
             let mut ha: i16 = 0;
             let mut ty: u32 = 0;
@@ -404,9 +373,7 @@ impl SortPlanCtx {
             sop != 0
         }
     }
-
     unsafe fn compile_on(&mut self, err: *mut SiftErrBuf) -> bool {
-        // SAFETY: guarded PG & Rust calls.
         unsafe {
             let lookup = !self.sh.has_pkeys && !self.sh.has_limit && !self.sh.has_offset;
             let ulim = !lookup && !self.sh.has_pkeys;
@@ -542,9 +509,7 @@ impl SortPlanCtx {
             self.pick_projection(preds)
         }
     }
-
     unsafe fn add_sort_path(&mut self, err: *mut SiftErrBuf) {
-        // SAFETY: guarded PG path construction.
         unsafe {
             let clamp_row = |x: f64| -> f64 { if x <= 1.0 { 1.0 } else { x.round() } };
             let rows = if self.spec.limit < 0 {
@@ -615,7 +580,6 @@ impl SortPlanCtx {
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_pathlist(
     root: *mut sift_abi::HostPlannerInfo,
@@ -623,7 +587,6 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
     rte: *mut c_void,
     has_proj: bool,
 ) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let mut indexes = ptr::null_mut();

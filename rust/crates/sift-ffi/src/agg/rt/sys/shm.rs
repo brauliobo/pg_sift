@@ -1,7 +1,4 @@
-//! `sift-ffi` targets of the aggregate planner's host table: sys shm.
-
 use sift_pg_agg_plan::hooks::SysShmHooks;
-
 pub const SYS_SHM: SysShmHooks = SysShmHooks {
     sift_maint_db_mark_rescan: crate::sys::shm::maint::db::sift_maint_db_mark_rescan,
     sift_maint_effective_max: crate::sys::shm::maint::db::sift_maint_effective_max,
@@ -15,7 +12,6 @@ pub const SYS_SHM: SysShmHooks = SysShmHooks {
             a4: sift_pg_agg_abi::sys_shm_shm_dhash::MutateFn,
             a5: *mut core::ffi::c_void,
         ) -> bool {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::sys::shm::dhash::sift_shm_dhash_insert_capped(a0.cast(), a1, a2, a3, a4, a5)
             }
@@ -30,7 +26,6 @@ pub const SYS_SHM: SysShmHooks = SysShmHooks {
             visit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_void)>,
             arg: *mut core::ffi::c_void,
         ) -> bool {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::sys::shm::dhash::sift_shm_dhash_visit(a0.cast(), a1, a2, visit, arg) }
         }
         sift_shm_dhash_visit

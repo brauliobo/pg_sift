@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/emit_stream.c`.
-//!
-//! O(1 key) streaming scope summary emitter (`SiftEmitStream`), parallel merge
-//! shard emission (`SiftParShardFooter`), leader stitch helpers, pool
-//! stream-and-close, and `sift_key_rec_free`.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress};
 use crate::f2::cube::abi::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR,
@@ -55,39 +43,35 @@ use crate::f2::cube::topk::{
 use crate::f2::cube::wire::{scope_inner_lz4, si_append};
 use crate::f2::cube::{align8_u64, palloc_in, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod finish;
 pub(crate) mod init;
 pub(crate) mod topk;
-
+use crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE;
+use crate::f2::consts::SIFT_SCOPE_TOPK_LZ4_MIN_PCT;
+use crate::f2::cube::common::SIFT_EMIT_STREAM_POOL_CAP;
 pub use finish::{
     sift_emit_stream_abort, sift_emit_stream_stitch_info, sift_key_rec_free,
     sift_rs_f2a_emit_stream_finish, sift_rs_f2a_emit_stream_shard_finish,
     sift_rs_f2a_emit_stream_stitch_root,
 };
 pub(crate) use init::{sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_shard_begin};
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 pub use topk::{
     sift_rs_f2a_emit_stream_key_begin, sift_rs_f2a_emit_stream_key_finish,
     sift_rs_f2a_emit_stream_l1_node, sift_rs_f2a_emit_stream_stitch_l1_desc,
 };
-
-use crate::f2::cube::common::SIFT_EMIT_STREAM_POOL_CAP;
-
-use crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE;
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-
-use crate::f2::consts::SIFT_SCOPE_TOPK_LZ4_MIN_PCT;
-
 #[inline]
 const fn scope_ring_offset(r: &SiftScopeL2RootC) -> u64 {
     ((r.reserved0 as u64) << 32) | (r.topk_off as u64)
 }
-
 #[inline]
 pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
     let p = *e;
     if !p.is_null() {
-        // SAFETY: frees all sub-tables and the `SiftKeyExclC` itself.
         unsafe {
             crate::f2::cube::free_excl_tables(
                 &mut (*p).all,
@@ -100,8 +84,6 @@ pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
         }
     }
 }
-
-/// Opaque streaming emitter state allocated in Rust and anchored to a PG `mcxt`.
 #[derive(Debug)]
 pub struct SiftEmitStreamState {
     mcxt: *mut HostMemCtx,
@@ -112,7 +94,6 @@ pub struct SiftEmitStreamState {
     in_key: bool,
     key_l1_first: u32,
     key_l1_count: u32,
-
     local_out: SiftScopeWriteC,
     out: *mut SiftScopeWriteC,
     dir: [SiftScopeSecEntryC; SIFT_SCOPE_SECTIONS_CAP],
@@ -123,7 +104,6 @@ pub struct SiftEmitStreamState {
     sharing_room: bool,
     pool_budget: *mut SiftScopePoolBudgetC,
     opt: *mut SiftOptWritersC,
-
     wide: bool,
     nrings: u32,
     has_time: bool,
@@ -131,7 +111,6 @@ pub struct SiftEmitStreamState {
     off64: bool,
     l0_off64: bool,
     l1_off64: bool,
-
     nkeys: u32,
     root_pool: SiftScopePoolC,
     has_root_pool: bool,
@@ -182,7 +161,6 @@ pub struct SiftEmitStreamState {
     nexcl_years: u32,
     nexcl_months: u32,
     nexcl_dbs: u32,
-
     tmp_years: *mut SiftScopeYearCellC,
     cap_tmp_years: u32,
     tmp_days: *mut SiftScopeDayBlockEntryC,
@@ -196,7 +174,6 @@ pub struct SiftEmitStreamState {
     tmp_edbs: *mut SiftScopeDayBlockEntryC,
     cap_tmp_edbs: u32,
 }
-
 impl SiftEmitStreamState {
     fn all_pools_mut(&mut self) -> [(&mut SiftScopePoolC, &mut bool); 15] {
         [
@@ -217,24 +194,19 @@ impl SiftEmitStreamState {
             (&mut self.excl_db_pool, &mut self.has_excl_db_pool),
         ]
     }
-
     unsafe fn close_all_pools(&mut self, unwind: bool) {
         for (p, flag) in self.all_pools_mut() {
             if *flag {
                 *flag = false;
                 if unwind {
-                    // SAFETY: unwind-closes pool.
                     unsafe { sift_scpool_close_unwind(p) };
                 } else {
-                    // SAFETY: closes pool.
                     unsafe { sift_scpool_close(p) };
                 }
             }
         }
     }
-
     unsafe fn free_tmp_arrays(&mut self) {
-        // SAFETY: frees reusable PG scratch arrays.
         unsafe {
             pfree(self.tmp_years);
             self.tmp_years = ptr::null_mut();
@@ -250,13 +222,10 @@ impl SiftEmitStreamState {
             self.tmp_edbs = ptr::null_mut();
         }
     }
-
     unsafe fn sample_peak(&self) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if !self.peak_bytes.is_null() && !self.peak_root.is_null() {
                 let cur = sift_f2a_mcxt_mem_allocated(self.peak_root, true) as u64;
-
                 if cur > *self.peak_bytes {
                     *self.peak_bytes = cur;
                 }
@@ -264,11 +233,9 @@ impl SiftEmitStreamState {
         }
     }
 }
-
 fn zero_write() -> SiftScopeWriteC {
     crate::f2::cube::empty_write()
 }
-
 unsafe fn init_pool(
     p: *mut SiftScopePoolC,
     wr: Option<&mut SiftScopeWriteC>,
@@ -277,7 +244,6 @@ unsafe fn init_pool(
     limit: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: initializes pool in `mcxt`.
     crate::try_status!(unsafe { sift_rs_f2a_scpool_init(p, mcxt, limit, err) });
     if let Some(w) = wr {
         *w = zero_write();
@@ -287,17 +253,11 @@ unsafe fn init_pool(
     *flag = true;
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_scpool_stream_and_close`.
-///
-/// # Safety
-/// `out` and `p` must be valid.
 pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
     out: *mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &mut *p;
         let st = if pr.nrefs > 0 {
@@ -324,7 +284,6 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
         st
     }
 }
-
 unsafe fn stream_and_close_pool(
     out: *mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
@@ -334,23 +293,15 @@ unsafe fn stream_and_close_pool(
     if !*flag {
         return SiftStatus::Ok;
     }
-    // SAFETY: streams and closes pool.
     let st = unsafe { sift_rs_f2a_scpool_stream_and_close(out, p, err) };
     if st.is_ok() {
         *flag = false;
     }
     st
 }
-
-/// C-ABI export for `sift_emit_stream_mem_used`.
-///
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn sift_emit_stream_mem_used(st: *const SiftEmitStreamState) -> u64 {
-    // SAFETY: queries allocated bytes in `st.mcxt`.
     unsafe { sift_f2a_mcxt_mem_allocated((*st).mcxt, true) as u64 }
 }
-
 fn stream_pool_share_limit(cap: u64, avail: u64) -> u64 {
     let lim_cap = SIFT_MEM_POOL_MAX_INLINE;
     let base = cap.max(1024);
@@ -364,9 +315,7 @@ fn stream_pool_share_limit(cap: u64, avail: u64) -> u64 {
     let max_m = 2u64 << (63 - half_lim.leading_zeros());
     (max_m - 1).min(lim_cap)
 }
-
 fn stream_share_room(s: &mut SiftEmitStreamState) {
-    // SAFETY: queries stream memory usage.
     let used = unsafe { sift_emit_stream_mem_used(s) };
     let avail = s.shared_room.saturating_sub(used);
     for (p, flag) in s.all_pools_mut() {
@@ -375,16 +324,10 @@ fn stream_share_room(s: &mut SiftEmitStreamState) {
         }
     }
 }
-
-/// C-ABI export for `sift_emit_stream_set_budget`.
-///
-/// # Safety
-/// `st` must be valid; `budget` may be null.
 pub unsafe fn sift_emit_stream_set_budget(
     st: *mut SiftEmitStreamState,
     budget: *mut SiftScopePoolBudgetC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *st;
         s.pool_budget = budget;
@@ -401,74 +344,38 @@ pub unsafe fn sift_emit_stream_set_budget(
         }
     }
 }
-
-/// C-ABI export for `sift_emit_stream_share_room`.
-///
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn sift_emit_stream_share_room(st: *mut SiftEmitStreamState, room: u64) {
-    // SAFETY: `st` is valid.
     let s = unsafe { &mut *st };
     s.shared_room = room;
     s.sharing_room = true;
     stream_share_room(s);
 }
-
-/// C-ABI export for `sift_emit_stream_set_peak`.
-///
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn sift_emit_stream_set_peak(
     st: *mut SiftEmitStreamState,
     root_cx: *mut HostMemCtx,
     peak_bytes: *mut u64,
 ) {
-    // SAFETY: `st` is valid.
     unsafe {
         (*st).peak_root = root_cx;
         (*st).peak_bytes = peak_bytes;
     }
 }
-
-/// C-ABI export for `sift_emit_stream_opt`.
-///
-/// # Safety
-/// `st` may be null or valid.
 pub unsafe fn sift_emit_stream_opt(st: *mut SiftEmitStreamState) -> *mut SiftOptWritersC {
     if st.is_null() {
         ptr::null_mut()
     } else {
-        // SAFETY: `st` is non-null.
         unsafe { (*st).opt }
     }
 }
-
-/// C-ABI export for `sift_emit_stream_is_shard`.
-///
-/// # Safety
-/// `st` may be null or valid.
 pub unsafe fn sift_emit_stream_is_shard(st: *const SiftEmitStreamState) -> bool {
-    // SAFETY: `st` is checked for null.
     !st.is_null() && unsafe { (*st).shard_mode }
 }
-
-/// C-ABI export for `sift_emit_stream_set_opt`.
-///
-/// # Safety
-/// `st` may be null or valid.
 pub unsafe fn sift_emit_stream_set_opt(st: *mut SiftEmitStreamState, opt: *mut SiftOptWritersC) {
     if !st.is_null() {
-        // SAFETY: `st` is non-null.
         unsafe { (*st).opt = opt };
     }
 }
-
-/// MemoryContext reset callback invoked by PG when `st.mcxt` resets/deletes on error.
-///
-/// # Safety
-/// `arg` must be a live `*mut SiftEmitStreamState` registered by `emit_stream_alloc_init`.
 pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if arg.is_null() {
             return;
@@ -480,7 +387,6 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
         }
         let mut b = Box::from_raw(st);
         b.closed = true;
-
         b.close_all_pools(true);
         if !b.opt.is_null() {
             let mut eb = SiftErrBuf::zeroed();
@@ -488,9 +394,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
         }
     }
 }
-
 unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if st.is_null() {
             return;
@@ -500,7 +404,6 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
         }
         let mut b = Box::from_raw(st);
         b.closed = true;
-
         if !b.topk_blk.data.is_null() {
             pfree(b.topk_blk.data);
             b.topk_blk = StringInfoDataC::default();

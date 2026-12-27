@@ -1,9 +1,4 @@
-//! C-ABI exports for `stage.rs`.
-
 use crate::storage::build::core::stage::*;
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_begin(
     index: *mut sift_abi::HostRel,
     f: *const CF2Rel,
@@ -23,7 +18,6 @@ pub unsafe fn sift_r3_f2_stage_begin(
     out: &mut *mut CF2Stage,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::zeroed();
         sift_r3_st_phase_visit(8);
@@ -38,7 +32,6 @@ pub unsafe fn sift_r3_f2_stage_begin(
             let st_ptr = scope_alloc(core::mem::size_of::<CF2Stage>(), true)?.cast::<CF2Stage>();
             let st = &mut *st_ptr;
             let spec = &*f2rel_spec(f);
-
             st.f = f;
             sift_r3_st_rel_cut(f, st.cut.as_mut_ptr());
             if !sift_r3_st_epoch_cut_splits(st.cut.as_ptr(), spec) {
@@ -47,7 +40,6 @@ pub unsafe fn sift_r3_f2_stage_begin(
             if stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE {
                 st.epoch_rows = epoch_window_rows(spec, budget);
             }
-
             let nkeys = sift_r3_st_index_nkeys(index);
             let mut umatches = false;
             check_host(
@@ -71,7 +63,6 @@ pub unsafe fn sift_r3_f2_stage_begin(
                     st.key_kinds[k] = *spec.kinds.add(*key_cols.add(k) as usize);
                 }
             }
-
             st.splits = splits;
             st.nparts = nparts;
             st.budget = budget;
@@ -164,16 +155,9 @@ pub unsafe fn sift_r3_f2_stage_begin(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_work_full(st: *const CF2Stage, rb: *const CRowBuf) -> bool {
-    // SAFETY: `st` and `rb` are valid.
     unsafe { stage_rowbuf_used(&*rb) >= ((*st).work_cap as u64) || sift_r3_st_rowbuf_at_cap(rb, 0) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_spill_bucket_name(
     buf: *mut c_char,
     len: usize,
@@ -185,28 +169,19 @@ pub unsafe fn sift_r3_stage_spill_bucket_name(
     }
     let name = format_bucket_name(bucket_id, worker_id);
     let n = name.iter().position(|&b| b == 0).unwrap_or(31).min(len - 1);
-    // SAFETY: `buf` has at least `len` writable bytes.
     unsafe {
         ptr::copy_nonoverlapping(name.as_ptr(), buf.cast::<u8>(), n);
         *buf.add(n) = 0;
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_claim_order(st: *const CF2Stage, order: *mut u32, rem: *mut u32) {
-    // SAFETY: `st`, `order`, `rem` are valid.
     unsafe { stage_claim_order_impl(&*st, order, rem) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_plan_claims(
     st: *const CF2Stage,
     claims: *mut CStageClaims,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let s = &*st;
         let cl = &mut *claims;
@@ -228,11 +203,6 @@ pub unsafe fn sift_r3_f2_stage_plan_claims(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_stage_flush_work`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_flush_work(
     p_0: *mut CF2Stage,
@@ -240,14 +210,12 @@ pub unsafe extern "C" fn sift_f2_stage_flush_work(
     p_2: *const CPendDelRec,
     p_3: c_int,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_f2_stage_flush_work(p_0, p_1, p_2, p_3, eb)
         })
     };
 }
-
 pub unsafe fn sift_r3_f2_stage_flush_work(
     st_ptr: *mut CF2Stage,
     rb_ptr: *mut CRowBuf,
@@ -255,7 +223,6 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
     nended: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let st = &mut *st_ptr;
         let rb = &*rb_ptr;
@@ -340,12 +307,10 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
         res
     })
 }
-
 pub unsafe fn sift_r3_f2_stage_scan_done(
     st_ptr: *mut CF2Stage,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(2);
         let st = &mut *st_ptr;
@@ -406,11 +371,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_set_shared_codecs(st_ptr: *mut CF2Stage, sc: *mut c_void) {
-    // SAFETY: `st_ptr` is a valid `SiftF2Stage`.
     unsafe {
         let st = &mut *st_ptr;
         if !st.p1.is_null() {
@@ -420,25 +381,13 @@ pub unsafe fn sift_r3_f2_stage_set_shared_codecs(st_ptr: *mut CF2Stage, sc: *mut
         st.shared_codecs = sc;
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_dsa(st: *const CF2Stage) -> *mut sift_abi::PgDsaArea {
-    // SAFETY: `st` is valid.
     unsafe { (*st).dsa }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_p1_summary(st: *const CF2Stage) -> *mut c_void {
-    // SAFETY: `st` is valid.
     unsafe { (*st).p1 }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) {
-    // SAFETY: `st_ptr` is null or a valid `SiftF2Stage`.
     unsafe {
         if st_ptr.is_null() {
             return;
@@ -467,17 +416,11 @@ pub unsafe fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) {
         sift_r3_p1_mem_release_os(freed);
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_stage_next`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_next(
     p_0: *const CF2Stage,
     p_1: *mut CStageSliceIter,
 ) -> *const CStageSlice {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
@@ -486,20 +429,17 @@ pub unsafe extern "C" fn sift_stage_next(
         )
     }
 }
-
 pub unsafe fn sift_r3_stage_next(
     st: *const CF2Stage,
     it: *mut CStageSliceIter,
     out: *mut *const CStageSlice,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         *out = stage_next_impl(&*st, &mut *it)?;
         Ok(())
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_spill_bucket_name(
     buf: *mut c_char,
@@ -509,7 +449,6 @@ pub unsafe extern "C" fn sift_stage_spill_bucket_name(
 ) {
     unsafe { sift_r3_stage_spill_bucket_name(buf, len, bucket_id, worker_id) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_claim_order(
     st: *const CF2Stage,

@@ -1,19 +1,7 @@
-//! Thin C-ABI FFI entrypoint for `src/host_pg/plan_bridge_range_win.c`
-//! (`sift_scope_run(60, ...)` -> `sift_rs_scope_ops_run`), delegating to
-//! `sift_vec::scope_plan_ops::rewrite_keyrels_host::run_scope_rewrite`.
-
+use crate::f2::scope::exec::cte_left::{PgAstCb, PgExtCb, run_pg_host_ffi};
 use core::ffi::{c_int, c_void};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::scope_plan::rewrite_keyrels::run_scope_rewrite;
-
-use crate::f2::scope::exec::cte_left::{PgAstCb, PgExtCb, run_pg_host_ffi};
-
-/// Safe-Rust dispatcher invoked by `agg_plan_pg_scope.c::sift_scope_run`
-/// (currently entry `60` from `plan_bridge_range_win.c`).
-///
-/// # Safety
-/// Callback pointers and slice/output buffers must satisfy their C caller contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_ops_run(
     entry: u32,
@@ -26,7 +14,6 @@ pub unsafe extern "C" fn sift_rs_scope_ops_run(
     out_cap: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds callback and buffer contracts for `run_pg_host_ffi`.
     unsafe {
         run_pg_host_ffi(
             ctx,

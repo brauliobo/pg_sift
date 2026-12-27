@@ -1,40 +1,50 @@
-//! Rust replacement for `maint_sched_runtime_pg.c`:
-//! DSM table attach/configure, GUC assign hooks, server host callbacks,
-//! step accounting & progress bridge, worker main loop, and launcher main loop.
-
-use crate::maint::pg;
-use crate::maint::pg::Request;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering, fence};
-
+use super::init_bgw_signals_and_table;
+use super::pace_crash::{
+    sift_f2_pace_begin, sift_f2_pace_pay, sift_f2_pace_reset, sift_maint_crash_begin,
+    sift_maint_crash_count_delete, sift_maint_crash_end, sift_maint_standby_blocks_tail,
+    sift_standby_horizon_heartbeat, sift_standby_horizon_streaming, sift_standby_horizon_watchable,
+};
+use super::pacer::{sift_pacer_queue_relation, sift_pacer_reset_options, sift_pacer_throttled};
+use super::runtime::{
+    RT, SIFT_KICK_SPAWNED, SIFT_MK_DERIVED_REFRESH, SIFT_PHASE_WAITING_PACE,
+    SIFT_UNCONNECTED_DB_GONE, reload_config, sift_maint_table,
+};
+use super::sched::{
+    sift_maint_begin, sift_maint_end, sift_maint_idle, sift_maint_reap_due, sift_maint_release_pid,
+    sift_maint_worker_exit, sift_maint_worker_retire_excess, sift_maint_worker_retire_throttled,
+    sift_maint_worker_started, sift_maint_worker_starts_blocked, sift_maint_worker_unconnected,
+};
+use super::step_drain::{
+    sift_maint_handle_step_error, sift_maint_spawn_dynamic, sift_maint_step_cap_yield,
+    sift_maint_step_lock_waiter,
+};
+use super::{
+    SIFT_DTRIG_NONE, SIFT_MAINT_IDLE_NAPS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER,
+    SIFT_SKIP_PREPARED_XACT, fetch_shmem_ptrs, leaf_q, my_db_id, my_proc_num, my_proc_pid, now_ts,
+    pg_call, server_host_ptr, wal_bytes_now,
+};
 use crate::crt::worker::{
     sift_worker_queue_enter, sift_worker_queue_tier, sift_worker_should_yield,
 };
-use crate::shm::maint::db::sift_maint_db_connected;
-use crate::shm::maint::db::sift_maint_db_mark_tail_deferred;
-use crate::shm::maint::db::sift_maint_db_promote_tail_deferred;
-use crate::shm::maint::db::sift_maint_due_soon;
-use crate::shm::maint::db::sift_maint_take_rescan;
-use crate::shm::maint::kick::sift_maint_dispatch;
-use crate::shm::maint::kick::sift_maint_kick;
-use crate::shm::maint::kick::sift_maint_worker_handoff;
-use crate::shm::maint::snapshot::sift_maint_note_skip;
-use crate::shm::maint::snapshot::sift_maint_note_unsettled;
-use crate::shm::maint::snapshot::sift_maint_progress;
-use crate::shm::maint::types::CMaintClaim;
-use crate::shm::maint::types::CMaintCursor;
-use crate::shm::maint::types::CMaintLive;
-use crate::shm::maint::types::CMaintSlot;
-use crate::shm::maint::types::CMaintTicket;
-use crate::shm::maint::types::SIFT_MSTEP_BUSY;
-use crate::shm::maint::types::SIFT_MSTEP_DONE;
-use crate::shm::maint::types::SIFT_MSTEP_FAILED;
-use crate::shm::maint::types::SIFT_MSTEP_MORE;
-use crate::shm::maint::types::SIFT_PHASE_SCAN;
-use crate::shm::maint::types::SIFT_PHASE_SCOPE_REFRESH;
-use crate::shm::maint::types::SIFT_SLOT_CLAIMED;
+use crate::maint::pg;
+use crate::maint::pg::Request;
+use crate::shm::maint::db::{
+    sift_maint_db_connected, sift_maint_db_mark_tail_deferred, sift_maint_db_promote_tail_deferred,
+    sift_maint_due_soon, sift_maint_take_rescan,
+};
+use crate::shm::maint::kick::{sift_maint_dispatch, sift_maint_kick, sift_maint_worker_handoff};
+use crate::shm::maint::snapshot::{
+    sift_maint_note_skip, sift_maint_note_unsettled, sift_maint_progress,
+};
+use crate::shm::maint::types::{
+    CMaintClaim, CMaintCursor, CMaintLive, CMaintSlot, CMaintTicket, SIFT_MSTEP_BUSY,
+    SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_MORE, SIFT_PHASE_SCAN, SIFT_PHASE_SCOPE_REFRESH,
+    SIFT_SLOT_CLAIMED,
+};
 use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering, fence};
 use sift_pg_agg_plan::plan::maint::inspect::{
     sift_maint_history_note_step, sift_maint_rel_obs_note_run, sift_maint_worker_rss_check,
 };
@@ -53,37 +63,8 @@ use sift_pg_agg_plan::plan::maint::step::{
     sift_rs_maint_acct_step_bytes, sift_rs_maint_acct_stop_paced,
     sift_rs_maint_classify_unconnected, sift_rs_maint_page_write_cost,
 };
-
-use super::pace_crash::{
-    sift_f2_pace_begin, sift_f2_pace_pay, sift_f2_pace_reset, sift_maint_crash_begin,
-    sift_maint_crash_count_delete, sift_maint_crash_end, sift_maint_standby_blocks_tail,
-    sift_standby_horizon_heartbeat, sift_standby_horizon_streaming, sift_standby_horizon_watchable,
-};
-use super::pacer::{sift_pacer_queue_relation, sift_pacer_reset_options, sift_pacer_throttled};
-use super::sched::{
-    sift_maint_begin, sift_maint_end, sift_maint_idle, sift_maint_reap_due, sift_maint_release_pid,
-    sift_maint_worker_exit, sift_maint_worker_retire_excess, sift_maint_worker_retire_throttled,
-    sift_maint_worker_started, sift_maint_worker_starts_blocked, sift_maint_worker_unconnected,
-};
-use super::step_drain::{
-    sift_maint_handle_step_error, sift_maint_spawn_dynamic, sift_maint_step_cap_yield,
-    sift_maint_step_lock_waiter,
-};
-use super::{
-    SIFT_DTRIG_NONE, SIFT_MAINT_IDLE_NAPS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER,
-    SIFT_SKIP_PREPARED_XACT, fetch_shmem_ptrs, leaf_q, my_db_id, my_proc_num, my_proc_pid, now_ts,
-    pg_call, server_host_ptr, wal_bytes_now,
-};
-
-use super::init_bgw_signals_and_table;
-use super::runtime::{
-    RT, SIFT_KICK_SPAWNED, SIFT_MK_DERIVED_REFRESH, SIFT_PHASE_WAITING_PACE,
-    SIFT_UNCONNECTED_DB_GONE, reload_config, sift_maint_table,
-};
 /* ---- Step accounting & progress ---- */
-
 fn step_progress(phase: u32) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (mut done, mut total, mut written, mut objects, mut wal_delta) =
             (0u64, 0u64, 0u64, 0u64, 0u64);
@@ -112,10 +93,8 @@ fn step_progress(phase: u32) {
         sift_maint_progress(tbl, &claim, phase, done, total, written, &live);
     }
 }
-
 fn step_progress_current() {
     let mut phase = 0u32;
-    // SAFETY: `&mut phase` is writable.
     let _ = unsafe {
         sift_rs_maint_acct_snapshot(
             wal_bytes_now(),
@@ -131,7 +110,6 @@ fn step_progress_current() {
     };
     step_progress(phase);
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_stage(phase: u32, done: u64, total: u64) {
     if !sift_rs_maint_acct_set_stage(phase, done, total) {
@@ -148,7 +126,6 @@ pub extern "C" fn sift_maint_stage(phase: u32, done: u64, total: u64) {
         });
     }
 }
-
 pub fn sift_maint_set_phase(phase: u32) {
     if sift_rs_maint_acct_set_phase(phase) {
         step_progress(phase);
@@ -176,18 +153,15 @@ pub extern "C" fn sift_maint_aux_workers(change: c_int) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_note_tail_deferred(db: u32) {
     let m = sift_maint_table();
-    // SAFETY: `m` may be null (checked inside `sift_maint_db_mark_tail_deferred`).
     if unsafe { sift_maint_db_mark_tail_deferred(m, db) } {
         let l = unsafe { (*fetch_shmem_ptrs(m)[5].cast::<AtomicU32>()).load(Ordering::Relaxed) };
         if l != 0 {
-            // SAFETY: wakes launcher procno.
             if let Some(wake) = unsafe { (*server_host_ptr()).wake } {
                 unsafe { wake((l as i32) - 1) };
             }
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_begin() -> bool {
     if !sift_rs_maint_acct_begin(wal_bytes_now()) {
@@ -197,7 +171,6 @@ pub extern "C" fn sift_maint_step_begin() -> bool {
     sift_f2_pace_begin();
     true
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_end() {
     let mut peak: c_int = 0;
@@ -213,7 +186,6 @@ pub extern "C" fn sift_maint_step_end() {
     sift_maint_step_lock_reset();
     sift_pacer_reset_options();
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_active() -> bool {
     sift_rs_maint_acct_active()
@@ -235,7 +207,6 @@ pub extern "C" fn sift_maint_step_spent(budget: u64) -> bool {
     }
     sift_maint_step_lock_waiter()
         || sift_maint_step_cap_yield()
-        // SAFETY: checks yield condition.
         || (sift_rs_maint_acct_progressed() && sift_worker_should_yield(my_db_id()))
 }
 #[unsafe(no_mangle)]
@@ -278,7 +249,6 @@ pub unsafe fn sift_maint_page_write_cost(rel: *mut sift_abi::HostRel, pages: u64
 }
 pub fn sift_maint_waiting_pace(waiting: bool) {
     let mut phase = 0u32;
-    // SAFETY: `&mut phase` is writable.
     if unsafe {
         sift_rs_maint_acct_snapshot(
             wal_bytes_now(),
@@ -299,9 +269,7 @@ pub fn sift_maint_waiting_pace(waiting: bool) {
         });
     }
 }
-
 pub unsafe fn sift_maint_set_cursor(claim: *const CMaintClaim, cursor: *const CMaintCursor) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sift_rs_maint_acct_snapshot(
             wal_bytes_now(),
@@ -318,7 +286,6 @@ pub unsafe fn sift_maint_set_cursor(claim: *const CMaintClaim, cursor: *const CM
         }
         let tbl = RT.with(|r| r.borrow().table);
         let p = fetch_shmem_ptrs(tbl);
-
         sift_maint_begin(tbl);
         let c = &*claim;
         let sl = &*p[16].cast::<CMaintSlot>().add(c.slot as usize);
@@ -330,16 +297,13 @@ pub unsafe fn sift_maint_set_cursor(claim: *const CMaintClaim, cursor: *const CM
         sift_maint_end(tbl);
     }
 }
-
 pub fn sift_maint_skip(why: u32) {
     sift_rs_maint_acct_note_skip(why, 0);
 }
 pub fn sift_maint_skip_until(why: u32, horizon: u64) {
     sift_rs_maint_acct_note_skip(why, horizon);
 }
-
 /* ---- Worker & Launcher Main Loops ---- */
-
 pub extern "C" fn sift_rs_maint_worker_exit_cb(code: c_int, term: bool, conn_sqlstate: c_int) {
     let st = super::runtime::rt_snap();
     let (tbl, connected, wticket, wdb, lreg) = (
@@ -350,7 +314,6 @@ pub extern "C" fn sift_rs_maint_worker_exit_cb(code: c_int, term: bool, conn_sql
         st.launcher_registered,
     );
     let host = server_host_ptr();
-    // SAFETY: runs inside `SIFT_PG_TRY_QUIET` in `worker_exit_cb`.
     unsafe {
         if !connected {
             let why = sift_rs_maint_classify_unconnected(term, my_db_id() != 0, conn_sqlstate);
@@ -376,21 +339,17 @@ pub extern "C" fn sift_rs_maint_worker_exit_cb(code: c_int, term: bool, conn_sql
         }
     }
 }
-
 pub extern "C" fn sift_rs_maint_launcher_exit_cb() {
     let tbl = RT.with(|r| r.borrow().table);
     if !tbl.is_null() {
-        // SAFETY: `p[5]` is `&m->launcher`.
         unsafe { (*fetch_shmem_ptrs(tbl)[5].cast::<AtomicU32>()).store(0, Ordering::Relaxed) };
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_paced_step(
     claim: *const CMaintClaim,
     arg: *mut c_void,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut r = SIFT_MSTEP_DONE;
         pg_call(|| {
@@ -490,12 +449,10 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
         r
     }
 }
-
 pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
     m: *mut sift_abi::HostMaintTable,
     ed: *const c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut started_at, mut written, mut wal_at) = (0i64, 0u64, 0u64);
         let was_stepping =
@@ -548,7 +505,6 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
         let _ = sift_maint_worker_rss_check(m, ptr::null_mut());
     }
 }
-
 fn nap_ms(ms: i64) -> bool {
     let mut timed_out = false;
     pg_call(|| {
@@ -563,9 +519,7 @@ fn nap_ms(ms: i64) -> bool {
     });
     timed_out
 }
-
 pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let extra = leaf_q(2, ptr::null(), ptr::null(), 11) as usize as *const CMaintTicket;
         let mut ticket = *extra;
@@ -700,7 +654,6 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
         let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
     }
 }
-
 pub fn sift_maint_launcher_register() {
     RT.with(|r| r.borrow_mut().launcher_registered = true);
     sift_rs_sched_cfg_set_launcher(true);
@@ -715,9 +668,7 @@ pub fn sift_maint_launcher_register() {
         a.execute()
     });
 }
-
 fn spawn_startup_rescan(m: *mut sift_abi::HostMaintTable) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let async_on = RT.with(|r| r.borrow().async_on);
         if async_on && !sift_maint_worker_starts_blocked(m) {
@@ -731,9 +682,7 @@ fn spawn_startup_rescan(m: *mut sift_abi::HostMaintTable) {
         }
     }
 }
-
 pub extern "C" fn sift_rs_maint_sched_launcher_main() {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         pg_call(|| {
             let mut a = pg::Pqsignal { number1: 1 };
@@ -746,10 +695,8 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
         }
         let p = fetch_shmem_ptrs(m);
         let init_async = RT.with(|r| r.borrow().async_on);
-
         (*p[72].cast::<AtomicU32>()).store(u32::from(init_async), Ordering::Relaxed);
         (*p[5].cast::<AtomicU32>()).store((my_proc_num() + 1) as u32, Ordering::Relaxed);
-
         pg_call(|| {
             let mut ea = pg::ShmRegisterBeforeExit { number1: 2 };
             ea.execute()
@@ -762,7 +709,6 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
             let _ = leaf_q(3, ptr::null(), ptr::null(), 7);
             if reload_config() {
                 let cur_async = RT.with(|r| r.borrow().async_on);
-
                 (*p[72].cast::<AtomicU32>()).store(u32::from(cur_async), Ordering::Relaxed);
                 if !prev_async && cur_async {
                     spawn_startup_rescan(m);
@@ -810,12 +756,10 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl19C([*const core::ffi::c_void; 5]);
 unsafe impl Sync for SiftFnTbl19C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_19_runtime_loops: SiftFnTbl19C = SiftFnTbl19C([
     sift_rs_maint_worker_exit_cb as *const core::ffi::c_void,

@@ -1,16 +1,4 @@
-//! Live C-ABI cutover replacing `src/col/granule/enc_str.c`.
-
 pub mod dict;
-pub use dict::*;
-use sift_pg_base::host_result;
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::{CColIn, CPartBuf};
 use crate::f2::storage::abi::granule::{
@@ -37,7 +25,13 @@ use crate::f2::storage::granule::enc::{
     sb_append_raw, sb_free, sb_init, sb_pad8,
 };
 use crate::f2::storage::granule::frame::sift_rs_frames_put;
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+pub use dict::*;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const SIFT_FSST_MIN_BYTES: u64 = 4096;
 const SIFT_FSST_AVG_MAX: u64 = 64;
 const SIFT_FSST_MAX_PERMILLE: u32 = 800;
@@ -48,28 +42,23 @@ const SIFT_DICT_HOT_MAX: usize = 256;
 const DICT_TRIAL_DIV: u64 = 8;
 const UUID_PROBE_ROWS: c_int = 64;
 const UUID_PREFIX_MAX: usize = 8;
-
 #[inline]
 pub(crate) fn xp_len(col: &CColIn, i: usize) -> u32 {
     let xp = col_in_xplen(col);
     if xp.is_null() {
         0
     } else {
-        // SAFETY: `xplen` has `n` entries when non-null.
         unsafe { *xp.add(i) }
     }
 }
-
 #[inline]
 unsafe fn slice_of<'a>(p: *const c_char, len: u32) -> &'a [u8] {
     if len == 0 || p.is_null() {
         &[]
     } else {
-        // SAFETY: caller guarantees `p` has `len` readable bytes.
         unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) }
     }
 }
-
 fn cc_encode_strs_to_sb(
     out: &mut CStringInfoData,
     off: *const u32,
@@ -78,14 +67,11 @@ fn cc_encode_strs_to_sb(
     pol: &SiftCcPolicy,
     cdict: *const c_void,
 ) -> Result<bool, SiftError> {
-    let mut used_dict = false;
-    let mut ptr_out = ptr::null_mut();
-    let mut len_out: usize = 0;
-    let mut cap_out: usize = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_cc_encode_strs` is a pure Rust FFI function.
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+    unsafe {
+        let (mut used_dict, mut ptr_out) = (false, ptr::null_mut());
+        let (mut len_out, mut cap_out) = (0usize, 0usize);
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
             sift_rs_cc_encode_strs(
                 off,
                 bytes,
@@ -98,17 +84,13 @@ fn cc_encode_strs_to_sb(
                 &mut len_out,
                 &mut cap_out,
             )
-        })
-    };
-    // SAFETY: appends encoded string buffer and frees `ptr_out`.
-    unsafe {
+        });
         crate::f2::storage::granule::enc::finish_cc_encode_buf(
             out, st, ptr_out, len_out, cap_out, &eb,
         )?;
+        Ok(used_dict)
     }
-    Ok(used_dict)
 }
-
 pub(crate) fn dict_codes(
     p: *const *const c_char,
     len: *const u32,
@@ -119,7 +101,6 @@ pub(crate) fn dict_codes(
     slot: &mut [c_int],
     maxnd: c_int,
 ) -> c_int {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cap = slot.len();
         slot.fill(-1);
@@ -155,7 +136,6 @@ pub(crate) fn dict_codes(
         nd
     }
 }
-
 pub(crate) fn put_dict(
     s: &mut CStringInfoData,
     p: *const *const c_char,
@@ -166,7 +146,6 @@ pub(crate) fn put_dict(
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ndu = nd as usize;
         let mut order: Vec<usize> = (0..ndu).collect();
@@ -226,7 +205,6 @@ pub(crate) fn put_dict(
         res
     }
 }
-
 pub(crate) fn put_inline(
     s: &mut CStringInfoData,
     sp: *mut CChunkSplices,
@@ -235,9 +213,8 @@ pub(crate) fn put_inline(
     isnull: *const bool,
     n: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut off: u32 = 0;
+        let mut off = 0u32;
         sb_append(s, &off.to_ne_bytes())?;
         for i in 0..n as usize {
             if isnull.is_null() || !*isnull.add(i) {
@@ -253,21 +230,18 @@ pub(crate) fn put_inline(
         chunk_pad8_impl(s, sp)
     }
 }
-
 #[repr(C)]
 struct BlockFrames {
     off: *const u32,
     bytes: *const c_char,
     pol: *const SiftCcPolicy,
 }
-
 unsafe extern "C" fn put_block_frame_cb(
     frame: *mut CStringInfoData,
     first: c_int,
     cnt: c_int,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bf = &*arg.cast::<BlockFrames>();
         let base_off = *bf.off.add(first as usize);
@@ -299,7 +273,6 @@ unsafe extern "C" fn put_block_frame_cb(
         sb_free(&mut blob);
     }
 }
-
 pub(crate) fn put_block(
     s: &mut CStringInfoData,
     p: *const *const c_char,
@@ -309,37 +282,32 @@ pub(crate) fn put_block(
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<u16, SiftError> {
-    let mut off = vec![0u32; nn as usize + 1];
-    let mut total: u64 = 0;
-    let mut k = 0usize;
-    for i in 0..n as usize {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
-        unsafe {
+    unsafe {
+        let mut off = vec![0u32; nn as usize + 1];
+        let (mut total, mut k) = (0u64, 0usize);
+        for i in 0..n as usize {
             if isnull.is_null() || !*isnull.add(i) {
                 total += (*len.add(i)) as u64;
                 k += 1;
                 off[k] = total as u32;
             }
         }
-    }
-    let max_ok = if opt.framed {
-        total <= u32::MAX as u64
-    } else {
-        total < MAX_ALLOC_SIZE as u64
-    };
-    if !max_ok {
-        return Err(invalid_err(format!("string block has {total} bytes")));
-    }
-    let alloc_sz = (total as usize).max(1);
-    let bytes = if opt.framed && total >= MAX_ALLOC_SIZE as u64 {
-        scope_alloc_huge(alloc_sz)?.cast::<c_char>()
-    } else {
-        scope_alloc(alloc_sz, false)?.cast::<c_char>()
-    };
-    let mut k2 = 0usize;
-    for i in 0..n as usize {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
-        unsafe {
+        let max_ok = if opt.framed {
+            total <= u32::MAX as u64
+        } else {
+            total < MAX_ALLOC_SIZE as u64
+        };
+        if !max_ok {
+            return Err(invalid_err(format!("string block has {total} bytes")));
+        }
+        let alloc_sz = (total as usize).max(1);
+        let bytes = if opt.framed && total >= MAX_ALLOC_SIZE as u64 {
+            scope_alloc_huge(alloc_sz)?.cast::<c_char>()
+        } else {
+            scope_alloc(alloc_sz, false)?.cast::<c_char>()
+        };
+        let mut k2 = 0usize;
+        for i in 0..n as usize {
             if isnull.is_null() || !*isnull.add(i) {
                 let sl = (*len.add(i)) as usize;
                 if sl > 0 {
@@ -352,20 +320,16 @@ pub(crate) fn put_block(
                 k2 += 1;
             }
         }
-    }
-    let mut pol = SiftCcPolicy {
-        mode: 0,
-        alg: 0,
-        level: 0,
-        explicit_encs: 0,
-        encs: 0,
-        fast_decode: 0,
-    };
-    cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
-
-    let res: Result<u16, SiftError> = (|| {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
-        unsafe {
+        let mut pol = SiftCcPolicy {
+            mode: 0,
+            alg: 0,
+            level: 0,
+            explicit_encs: 0,
+            encs: 0,
+            fast_decode: 0,
+        };
+        cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
+        let res: Result<u16, SiftError> = (|| {
             if opt.framed {
                 let mut bf = BlockFrames {
                     off: off.as_ptr(),
@@ -383,7 +347,7 @@ pub(crate) fn put_block(
                 pad: 0,
             };
             sb_init(&mut blob)?;
-            let mut mods: u16 = 0;
+            let mut mods = 0u16;
             let r2: Result<u16, SiftError> = (|| {
                 let _ = cc_encode_strs_to_sb(
                     &mut blob,
@@ -463,14 +427,11 @@ pub(crate) fn put_block(
             })();
             sb_free(&mut blob);
             r2
-        }
-    })();
-
-    // SAFETY: `bytes` was allocated by `scope_alloc` or `scope_alloc_huge`.
-    unsafe { scope_free(bytes) };
-    res
+        })();
+        scope_free(bytes);
+        res
+    }
 }
-
 fn put_fsst_payload(
     s: &mut CStringInfoData,
     hdr: [u32; 2],
@@ -482,13 +443,12 @@ fn put_fsst_payload(
     sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
     let _ = put_cc_ints_impl(s, coded.as_ptr(), nn, opt)?;
     sb_append_raw(s, enc, hdr[1] as usize)?;
-    // SAFETY: `sift_r3_sb_char` is arena-safe and never longjmps.
     unsafe { host_result!(sift_r3_sb_char(s, 0)) }?;
     sb_pad8(s)?;
     if (nn as u32) > SIFT_FSST_CHECKPOINT_ROWS {
         let magic = SIFT_FSST_CHECKPOINT_MAGIC;
         sb_append(s, &magic.to_ne_bytes())?;
-        let mut at: u32 = 0;
+        let mut at = 0u32;
         for (k, &cl) in coded.iter().enumerate().take(nn as usize) {
             if k > 0 && (k as u32).is_multiple_of(SIFT_FSST_CHECKPOINT_ROWS) {
                 sb_append(s, &at.to_ne_bytes())?;
@@ -499,7 +459,6 @@ fn put_fsst_payload(
     }
     Ok(())
 }
-
 pub(crate) fn put_fsst(
     s: &mut CStringInfoData,
     col: &CColIn,
@@ -507,12 +466,10 @@ pub(crate) fn put_fsst(
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut p = vec![ptr::null::<c_char>(); nn as usize];
         let mut len = vec![0u32; nn as usize];
-        let mut raw: u64 = 0;
-        let mut k = 0usize;
+        let (mut raw, mut k) = (0u64, 0usize);
         for i in 0..n as usize {
             if col.isnull.is_null() || !*col.isnull.add(i) {
                 let (sp, sl) = (*col.s.add(i), *col.slen.add(i));
@@ -540,7 +497,7 @@ pub(crate) fn put_fsst(
             }
         };
         let mut coded = vec![0i64; nn as usize];
-        let mut total: u32 = 0;
+        let mut total = 0u32;
         for idx in 0..nn as usize {
             let cl = sift_fsst_encode(t, p[idx], len[idx], enc.add(total as usize));
             coded[idx] = cl as i64;
@@ -550,15 +507,12 @@ pub(crate) fn put_fsst(
             host_result!(sift_r3_fsst_put_table_try(s, t))?;
             put_fsst_payload(s, [raw as u32, total], &coded, enc, nn, opt)
         })();
-
         scope_free(enc);
         scope_free(t);
-
         r?;
         Ok(true)
     }
 }
-
 #[inline]
 pub(crate) fn fsst_beats_block(
     fsst_len: usize,
@@ -576,7 +530,6 @@ pub(crate) fn fsst_beats_block(
         block_len * 4 > fsst_len * 3
     }
 }
-
 pub(crate) fn put_cold_strs(
     s: &mut CStringInfoData,
     col: &CColIn,
@@ -610,7 +563,6 @@ pub(crate) fn put_cold_strs(
     sb_free(&mut fsst);
     r
 }
-
 pub(crate) fn put_part_fsst(
     s: &mut CStringInfoData,
     col: &CColIn,
@@ -618,9 +570,8 @@ pub(crate) fn put_part_fsst(
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut raw: u64 = 0;
+        let mut raw = 0u64;
         for i in 0..n as usize {
             if col.isnull.is_null() || !*col.isnull.add(i) {
                 raw += (*col.slen.add(i)) as u64;
@@ -631,8 +582,7 @@ pub(crate) fn put_part_fsst(
         }
         let mut coded = vec![0i64; nn as usize];
         let enc = scope_alloc(2 * raw as usize + 1, false)?.cast::<u8>();
-        let mut total: u32 = 0;
-        let mut k = 0usize;
+        let (mut total, mut k) = (0u32, 0usize);
         for i in 0..n as usize {
             if col.isnull.is_null() || !*col.isnull.add(i) {
                 let cl = sift_fsst_encode(
@@ -657,7 +607,6 @@ pub(crate) fn put_part_fsst(
         Ok(pays)
     }
 }
-
 pub(crate) fn put_view(
     s: &mut CStringInfoData,
     p: *const *const c_char,
@@ -666,7 +615,6 @@ pub(crate) fn put_view(
     n: c_int,
     nn: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let vbytes = (nn as usize) * 16;
         let mut eb = SiftErrBuf::zeroed();
@@ -695,7 +643,6 @@ pub(crate) fn put_view(
                 let sp = (*p.add(i)).cast::<u8>();
                 let (sl, dst) = (*len.add(i), views.add(k * 16));
                 k += 1;
-
                 ptr::copy_nonoverlapping(sl.to_ne_bytes().as_ptr(), dst, 4);
                 let pfx = (sl as usize).min(4);
                 if pfx > 0 {
@@ -720,7 +667,6 @@ pub(crate) fn put_view(
         r
     }
 }
-
 #[inline]
 pub(crate) fn fixed16_enc(hint: u8) -> u16 {
     match hint {
@@ -729,7 +675,6 @@ pub(crate) fn fixed16_enc(hint: u8) -> u16 {
         _ => SIFT_CENC_INTERVAL16,
     }
 }
-
 pub(crate) fn put_halves(
     s: &mut CStringInfoData,
     p: *const *const c_char,
@@ -738,36 +683,31 @@ pub(crate) fn put_halves(
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    let mut lane = vec![0i64; nn as usize];
-    for h in 0..2usize {
-        let mut k = 0usize;
-        for i in 0..n as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if isnull.is_null() || !unsafe { *isnull.add(i) } {
-                let mut b = [0u8; 8];
-                // SAFETY: caller verified every non-null string has length 16.
-                unsafe {
+    unsafe {
+        let mut lane = vec![0i64; nn as usize];
+        for h in 0..2usize {
+            let mut k = 0usize;
+            for i in 0..n as usize {
+                if isnull.is_null() || !(*isnull.add(i)) {
+                    let mut b = [0u8; 8];
                     ptr::copy_nonoverlapping(
                         (*p.add(i)).cast::<u8>().add(8 * h),
                         b.as_mut_ptr(),
                         8,
                     );
+                    lane[k] = i64::from_ne_bytes(b);
+                    k += 1;
                 }
-                lane[k] = i64::from_ne_bytes(b);
-                k += 1;
             }
+            let _ = put_cc_ints_impl(s, lane.as_ptr(), nn, opt)?;
         }
-        let _ = put_cc_ints_impl(s, lane.as_ptr(), nn, opt)?;
+        Ok(())
     }
-    Ok(())
 }
-
 pub(crate) fn uuid_clustered(col: &CColIn, n: c_int) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut seen = [0u32; UUID_PREFIX_MAX];
-        let mut ns = 0usize;
-        let mut probed = 0;
+        let (mut ns, mut probed) = (0usize, 0);
         let step = (n / UUID_PROBE_ROWS).max(1);
         let mut i = 0;
         while i < n && probed < UUID_PROBE_ROWS {
@@ -777,7 +717,6 @@ pub(crate) fn uuid_clustered(col: &CColIn, n: c_int) -> bool {
             }
             probed += 1;
             let mut tb = [0u8; 4];
-
             ptr::copy_nonoverlapping((*col.s.add(i as usize)).cast::<u8>(), tb.as_mut_ptr(), 4);
             let top = u32::from_ne_bytes(tb);
             let mut k = 0;

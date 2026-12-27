@@ -1,5 +1,4 @@
 use super::*;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintClaim {
@@ -24,7 +23,6 @@ pub struct CMaintClaim {
     pub _pad1: [u8; 7],
     pub first_due: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintCursor {
@@ -36,13 +34,11 @@ pub struct CMaintCursor {
     pub _pad: u8,
     pub compact_part: u64,
 }
-
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintPartKey8 {
     pub raw: [u8; SIFT_BOUND_BYTES],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintReq {
@@ -61,25 +57,21 @@ pub struct CMaintReq {
     pub horizon: u64,
     pub part_key: CMaintPartKey8,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCombPool {
     pub shard: [CCombShard; SIFT_COMB_SHARDS],
 }
-
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CCombShard {
     pub free_mask: core::sync::atomic::AtomicU64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDHashPin {
     pub node_dp: u64,
     pub val: *mut c_void,
 }
-
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::types::CDHashLocal;

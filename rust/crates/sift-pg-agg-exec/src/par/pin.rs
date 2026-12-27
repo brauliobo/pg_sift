@@ -1,30 +1,4 @@
-//! Pinned-window thread-pool drivers (`SiftParStar`, `SiftParUnnest`, `SiftAggPinRun`,
-//! time-series & star pin runs) and thread-side qual compiler/evaluator
-//! (replaces Part 2 of `src/host_pg/agg_exec_par_pin.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{align_of, size_of};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, HostSnap};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::abi::agg::SIFT_PAR_MAX_THREADS;
-use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-use crate::abi::vec::CSiftBatchSel;
-use crate::group::abi::CSiftAggGroup;
-use crate::group::cmp::CSiftArena;
-use crate::host::{sift_rs_par_star_sel, sift_rs_par_star_slice};
-use crate::par::group_key::CSiftParGroupRow;
-use crate::par::pin_workers::{
-    sift_agg_pin_slot_cols, sift_par_star_shape, sift_rs_par_ts_fill, sift_rs_par_ts_shape,
-    sift_un_slot_pairs,
-};
-use crate::par::tseries::{CSiftErr, CSiftParCol, CSiftParGroupBatch};
-use crate::par::wordsink::CSiftParWordShape;
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-
 use crate::abi::handles::{
     sift_par_words_new, sift_par_words_out, sift_par_words_refused, sift_par_words_reset,
     sift_par_words_sink,
@@ -33,20 +7,36 @@ use crate::abi::par::{SIFT_GRANULE_ROWS, SIFT_TS_LEAVES_MAX, SIFT_UN_PAIRS_MAX};
 use crate::abi::pg_leaves::{
     c_try, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, palloc0, pwt_pg_entry,
 };
+use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
+use crate::abi::vec::CSiftBatchSel;
 use crate::abi::win_topn::{CSiftAggPinCol, CSiftAggPinDesc};
+pub use crate::consts::PG_CATALOG_NAMESPACE;
+use crate::group::abi::CSiftAggGroup;
+use crate::group::cmp::CSiftArena;
 use crate::host::{sift_pin_slot_nrows, sift_un_pairs_new};
+use crate::host::{sift_rs_par_star_sel, sift_rs_par_star_slice};
+use crate::par::group_key::CSiftParGroupRow;
+use crate::par::pin_workers::{
+    sift_agg_pin_slot_cols, sift_par_star_shape, sift_rs_par_ts_fill, sift_rs_par_ts_shape,
+    sift_un_slot_pairs,
+};
+use crate::par::tseries::{CSiftErr, CSiftParCol, CSiftParGroupBatch};
+use crate::par::wordsink::CSiftParWordShape;
 use crate::pg::externs::pfree;
 use crate::pipe::exec::{sift_agg_pipe_clone, sift_agg_pipe_run};
-
-pub use crate::consts::PG_CATALOG_NAMESPACE;
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use core::ffi::{c_int, c_void};
+use core::mem::{align_of, size_of};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const PQK_INT: u32 = 0;
 pub const PQK_TEXT: u32 = 1;
 pub const SIFT_AGG_PIPE_NFACT_OFF: usize = 40;
 const SIFT_TS_SHAPE_SIZE: usize = 1640;
 const SIFT_TS_SHAPE_GS_OFF: usize = 1560;
-
 /* ---- 1. SiftParStar & StarRun ---- */
-
 #[repr(C)]
 struct StarW {
     nfact: c_int,
@@ -58,14 +48,11 @@ struct StarW {
     bs: *mut CSiftBatchSel,
     words: *mut c_void,
 }
-
 #[repr(C)]
 pub struct CSiftParStar {
     nthreads: c_int,
     w: [*mut StarW; SIFT_PAR_MAX_THREADS],
 }
-
-/// Pure worker-thread safe star-join batch runner (NO PG calls).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_star_batch(
     st: *mut CSiftParStar,
@@ -76,7 +63,6 @@ pub unsafe extern "C" fn sift_par_star_batch(
     err: *mut CSiftErr,
     out: *mut CSiftParGroupBatch,
 ) -> bool {
-    // SAFETY: runs on compute worker thread using per-worker buffers in `st->w[worker]`.
     unsafe {
         let w = &*(*st).w[worker as usize];
         sift_par_words_reset(w.words.cast());
@@ -98,7 +84,6 @@ pub unsafe extern "C" fn sift_par_star_batch(
         true
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_star_new(
     cx: *mut HostMemCtx,
@@ -106,7 +91,6 @@ pub unsafe extern "C" fn sift_par_star_new(
     pipe: *const c_void,
     nthreads: c_int,
 ) -> *mut CSiftParStar {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let st = mcxt_alloc0(cx, size_of::<CSiftParStar>())?.cast::<CSiftParStar>();
@@ -155,7 +139,6 @@ pub unsafe extern "C" fn sift_par_star_new(
         })
     }
 }
-
 #[repr(C)]
 struct StarRun {
     spec: *const CSiftAggSpec,
@@ -166,15 +149,12 @@ struct StarRun {
     nfact: c_int,
     leaf: [c_int; 32],
 }
-
 unsafe extern "C" fn star_prep_cb(arg: *mut c_void, cx: *mut HostMemCtx, nt: c_int) {
-    // SAFETY: runs on leader thread before threads start.
     unsafe {
         let r = &mut *arg.cast::<StarRun>();
         r.st = sift_par_star_new(cx, &raw const r.sh, r.pipe, nt);
     }
 }
-
 unsafe extern "C" fn star_fill_cb(
     arg: *mut c_void,
     w: c_int,
@@ -183,12 +163,10 @@ unsafe extern "C" fn star_fill_cb(
     out: *mut CSiftParGroupBatch,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: worker-thread pure C/Rust path.
     unsafe {
         let r = &*arg.cast::<StarRun>();
         let mut col: [CSiftParCol; 32] = core::mem::zeroed();
-        let mut act = ptr::null_mut();
-        let mut na = 0u32;
+        let (mut act, mut na) = (ptr::null_mut(), 0u32);
         if !sift_agg_pin_slot_cols(
             sl,
             sc,
@@ -213,15 +191,12 @@ unsafe extern "C" fn star_fill_cb(
             )
     }
 }
-
 unsafe extern "C" fn star_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) {
-    // SAFETY: runs on leader thread.
     unsafe {
         let r = &*arg.cast::<StarRun>();
         sift_agg_pin_fold_words(r.g, r.spec, &raw const r.sh, row);
     }
 }
-
 pub unsafe fn sift_agg_star_pin_begin(
     spec: *const CSiftAggSpec,
     g: *mut CSiftAggGroup,
@@ -234,7 +209,6 @@ pub unsafe fn sift_agg_star_pin_begin(
     cols: *const CSiftAggPinCol,
     nc: c_int,
 ) -> *mut CSiftAggPinRun {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if pipe.is_null() || nc > 32 {
@@ -274,21 +248,17 @@ pub unsafe fn sift_agg_star_pin_begin(
         })
     }
 }
-
 /* ---- 2. SiftParUnnest ---- */
-
 struct UnnestSlot {
     words: *mut c_void,
     pairs: *mut c_void,
 }
-
 #[repr(C)]
 pub struct CSiftParUnnest {
     left: bool,
     nthreads: c_int,
     w: [UnnestSlot; SIFT_PAR_MAX_THREADS],
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_unnest_new(
     cx: *mut HostMemCtx,
@@ -300,7 +270,6 @@ pub unsafe extern "C" fn sift_par_unnest_new(
     nel: c_int,
     eused: u32,
 ) -> *mut CSiftParUnnest {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let un = mcxt_alloc0(cx, size_of::<CSiftParUnnest>())?.cast::<CSiftParUnnest>();
@@ -326,8 +295,6 @@ pub unsafe extern "C" fn sift_par_unnest_new(
         })
     }
 }
-
-/// Pure worker-thread safe unnest batch runner (NO PG calls).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_unnest_batch(
     un: *mut CSiftParUnnest,
@@ -336,7 +303,6 @@ pub unsafe extern "C" fn sift_par_unnest_batch(
     err: *mut CSiftErr,
     out: *mut CSiftParGroupBatch,
 ) -> bool {
-    // SAFETY: runs on compute worker thread with thread-confined `un->w[w]`.
     unsafe {
         let slot = &(*un).w[w as usize];
         sift_par_words_reset(slot.words.cast());
@@ -348,9 +314,7 @@ pub unsafe extern "C" fn sift_par_unnest_batch(
         true
     }
 }
-
 /* ---- 3. TsRun ---- */
-
 #[repr(C)]
 struct TsRun {
     spec: *const CSiftAggSpec,
@@ -359,7 +323,6 @@ struct TsRun {
     nleaves: c_int,
     leaf: [c_int; SIFT_TS_LEAVES_MAX],
 }
-
 unsafe extern "C" fn ts_fill_cb(
     arg: *mut c_void,
     _w: c_int,
@@ -368,7 +331,6 @@ unsafe extern "C" fn ts_fill_cb(
     out: *mut CSiftParGroupBatch,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: worker-thread pure Rust time-series batch fill.
     unsafe {
         let t = &*arg.cast::<TsRun>();
         sift_rs_par_ts_fill(
@@ -382,7 +344,6 @@ unsafe extern "C" fn ts_fill_cb(
         )
     }
 }
-
 #[inline]
 fn tseries_key_value(raw: u64, out: &mut i64) -> bool {
     if raw == u64::MAX {
@@ -391,9 +352,7 @@ fn tseries_key_value(raw: u64, out: &mut i64) -> bool {
     *out = (raw ^ (1u64 << 63)) as i64;
     true
 }
-
 unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) {
-    // SAFETY: runs on leader thread.
     unsafe {
         let t = &*arg.cast::<TsRun>();
         let nk = *t.sh.as_ptr().cast::<c_int>();
@@ -407,7 +366,6 @@ unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) 
         sift_agg_pin_fold_row(t.g, t.spec, row, key.as_ptr(), ptr::null(), nl, ptr::null());
     }
 }
-
 pub unsafe fn sift_agg_tseries_begin(
     sp: *const CSiftAggSpec,
     g: *mut CSiftAggGroup,
@@ -418,7 +376,6 @@ pub unsafe fn sift_agg_tseries_begin(
     ok: *const c_void,
     parg: *mut c_void,
 ) -> *mut CSiftAggPinRun {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let t = palloc0(size_of::<TsRun>())?.cast::<TsRun>();
@@ -456,5 +413,4 @@ pub unsafe fn sift_agg_tseries_begin(
         })
     }
 }
-
 pub use crate::par::pin_run::*;

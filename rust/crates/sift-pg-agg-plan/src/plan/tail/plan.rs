@@ -1,25 +1,15 @@
-//! Thin C-ABI FFI shims for `sift_planner::{plan_tail_ops,join_pair_period}` backing
-//! `src/agg/plan/{all_rewrite,date_shift,filter,having_filter,rows_out,shared_reduce_build}.c`
-//! and `src/agg/join/{pairs,period}.c`.
-
-use core::ffi::{c_char, c_int};
-
-use sift_abi::pg::INT8OID;
-use sift_planner::plan_tail::DimKeyId;
-use sift_planner::plan_tail::plan_date_shift_keys;
-use sift_planner::plan_tail::plan_dim_wide_ref_slot;
-use sift_planner::plan_tail::relkind_notnull_eligible;
-use sift_planner::plan_tail::upsert_bounded_slot;
-use sift_planner::plan_tail::upsert_dim_key_slot;
-use sift_planner::plan_tail::upsert_unbinned_col_key;
-
 use crate::plan::abi::ir::guard_or;
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
+use core::ffi::{c_char, c_int};
+use sift_abi::pg::INT8OID;
 use sift_pg_agg_abi::agg::{
     CSiftAggSpec, CSiftAggXDim, SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
+use sift_planner::plan_tail::{
+    DimKeyId, plan_date_shift_keys, plan_dim_wide_ref_slot, relkind_notnull_eligible,
+    upsert_bounded_slot, upsert_dim_key_slot, upsert_unbinned_col_key,
+};
 #[inline]
 fn col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
     a.attno == b.attno
@@ -34,18 +24,9 @@ fn col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
         && a.slot == b.slot
         && a.derive == b.derive
 }
-
-/// Returns `true` when `(relkind, catt)` is eligible to prove NOT NULL across inheritance.
 pub extern "C" fn sift_rs_pt_notnull_relkind_ok(relkind: c_char, catt: i16) -> bool {
     guard_or(false, || relkind_notnull_eligible(relkind as u8, catt))
 }
-
-/// Validates and appends injective date-shift keys (`base`, optional `shift`) into `spec->key`.
-///
-/// # Safety
-/// `spec`, `base_col`, `append_base_out`, and `append_shift_out` must be valid pointers; when
-/// `shift_col` is non-null it must point to a valid `CSiftAggCol`. `spec.key` must have room for
-/// `SIFT_AGG_MAX_KEYS` entries.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_pt_date_shift_place_keys(
     spec: *mut CSiftAggSpec,
@@ -56,7 +37,6 @@ pub unsafe extern "C" fn sift_rs_pt_date_shift_place_keys(
     append_base_out: *mut bool,
     append_shift_out: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         guard_or(false, || {
             let (Some(sp), Some(bc)) = (spec.as_mut(), base_col.as_ref()) else {
@@ -99,9 +79,6 @@ pub unsafe extern "C" fn sift_rs_pt_date_shift_place_keys(
         })
     }
 }
-
-/// Deduplicates or appends a derived filter column in `spec->fcol`, returning its 1-based slot
-/// (`0` if `spec->fcol` is full or invalid).
 pub fn upsert_fcol_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
     if sp.nfcols < 0 || (sp.nfcols as usize) > SIFT_AGG_MAX_FCOLS {
         return 0;
@@ -117,11 +94,6 @@ pub fn upsert_fcol_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
     }
     (idx + 1) as c_int
 }
-
-/// Commits an upserted `CSiftAggCol` into `sp.key` and returns its slot index (or `-1`).
-///
-/// # Safety
-/// `sp.key` must be non-null and hold at least `SIFT_AGG_MAX_KEYS` writable entries.
 #[inline]
 fn commit_spec_key_slot(
     sp: &mut CSiftAggSpec,
@@ -132,13 +104,11 @@ fn commit_spec_key_slot(
         return -1;
     };
     if is_new {
-        // SAFETY: caller guarantees `sp.key` covers `SIFT_AGG_MAX_KEYS` and `idx < SIFT_AGG_MAX_KEYS`.
         unsafe { *sp.key.add(idx) = *c };
         sp.nkeys = (idx + 1) as c_int;
     }
     idx as c_int
 }
-
 #[inline]
 fn dim_key_id(c: &CSiftAggCol) -> DimKeyId {
     DimKeyId {
@@ -148,8 +118,6 @@ fn dim_key_id(c: &CSiftAggCol) -> DimKeyId {
         attno: c.attno,
     }
 }
-
-/// Deduplicates or appends a dimension key column in `spec->key`, returning key index (`-1` if full).
 pub fn rows_upsert_dim_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
     if sp.key.is_null() || sp.nkeys < 0 || (sp.nkeys as usize) > SIFT_AGG_MAX_KEYS {
         return -1;
@@ -162,14 +130,11 @@ pub fn rows_upsert_dim_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
         attno: 0,
     }; SIFT_AGG_MAX_KEYS];
     for (i, slot) in ids.iter_mut().enumerate().take(n) {
-        // SAFETY: `i < n <= SIFT_AGG_MAX_KEYS` within `sp.key`.
         *slot = dim_key_id(unsafe { &*sp.key.add(i) });
     }
     let plan = upsert_dim_key_slot(&ids[..n], SIFT_AGG_MAX_KEYS, dim_key_id(c));
     commit_spec_key_slot(sp, c, plan)
 }
-
-/// Finds an unbinned `spec->key` slot matching `col`, optionally appending it when `allow_insert`.
 pub fn rows_upsert_col_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol, allow_insert: bool) -> c_int {
     if sp.key.is_null()
         || sp.nkeys < 0
@@ -185,13 +150,10 @@ pub fn rows_upsert_col_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol, allow_inse
         *dst = sp.bin[i].key;
     }
     let plan = upsert_unbinned_col_key(n, SIFT_AGG_MAX_KEYS, &binned[..nb], allow_insert, |k| {
-        // SAFETY: `k < n <= SIFT_AGG_MAX_KEYS` within `sp.key`.
         col_same(unsafe { &*sp.key.add(k) }, c)
     });
     commit_spec_key_slot(sp, c, plan)
 }
-
-/// Reuses or allocates a `prow_ref` payload slot on `d` for a wide varlena dimension column.
 pub fn rows_dim_wide_ref_slot_rs(
     d: &mut CSiftAggXDim,
     varattno: i16,

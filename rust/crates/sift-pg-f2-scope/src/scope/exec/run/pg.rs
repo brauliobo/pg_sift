@@ -1,5 +1,4 @@
-//! Thin Rust FFI bindings and base helpers over `src/host_pg/f2_agg_pg_scope*.c`.
-
+use crate::f2::scope::common::Datum;
 pub(crate) use crate::f2::scope::leaf::custom_scan::{
     f2s_pg_datum_op, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_scope_view,
     f2s_pg_state_op, f2s_pg_state_tail, f2s_pg_tz_op,
@@ -10,22 +9,15 @@ pub(crate) use crate::f2::scope::leaf::entity_probe::{
 pub(crate) use crate::f2::scope::leaf::plan::{
     f2s_pg_derived_init, f2s_pg_live_key_members, f2s_pg_mcxt_switch, f2s_pg_rel_op,
 };
-use core::ffi::{c_char, c_void};
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
-use sift_abi::{HostMemCtx, PgCustomScanState, SiftErrBuf, SiftStatus};
-
-use crate::f2::scope::common::Datum;
-use crate::shared::SiftScopeShapeC;
-
-use crate::scope::exec::run::abi::CScopeStateTail;
-use crate::scope::exec::run::abi::ScopeView;
-
+use crate::scope::exec::run::abi::{CScopeStateTail, ScopeView};
 pub use crate::scope::exec::run::cube::*;
 pub use crate::scope::exec::run::pg_ops::*;
-
+use crate::shared::SiftScopeShapeC;
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, PgCustomScanState, SiftErrBuf, SiftStatus};
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
 pub const PV_MAP_DIM: u32 = 0;
 pub const PV_MERGE_SORT: u32 = 1;
 pub const PV_TWO_LEVEL: u32 = 2;
@@ -36,17 +28,14 @@ pub const PV_TWO_FLAT: u32 = 6;
 pub const PV_TWO_STAGE: u32 = 7;
 pub const PV_TWO_EMIT: u32 = 8;
 pub const PV_TWO_TARGET: u32 = 9;
-
 pub use crate::pg::externs::{
     sift_f2agg_mcxt_create, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes,
     sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
 };
-
 #[inline]
 pub unsafe fn state_tail<'a>(st: *mut PgCustomScanState) -> &'a mut CScopeStateTail {
     unsafe { &mut *f2s_pg_state_tail(st) }
 }
-
 pub unsafe fn scope_view(sc: *const sift_abi::HostScope) -> ScopeView {
     let mut ptrs = [ptr::null::<c_void>(); 15];
     let mut shape = SiftScopeShapeC::default();
@@ -75,7 +64,6 @@ pub unsafe fn scope_view(sc: *const sift_abi::HostScope) -> ScopeView {
         flags: ints[3] as u32,
     }
 }
-
 #[inline]
 pub unsafe fn pg_mcxt_create(
     parent: *mut HostMemCtx,
@@ -89,26 +77,22 @@ pub unsafe fn pg_mcxt_create(
         Ok(cx)
     }
 }
-
 #[inline]
 pub unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
 }
-
 #[inline]
 pub unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
 }
-
 #[inline]
 pub unsafe fn pg_pfree<T>(p: *mut T) {
     if !p.is_null() {
         unsafe { crate::c::sift_host_free(p) };
     }
 }
-
 #[inline]
 pub unsafe fn pg_alloc_aligned(
     bytes: usize,
@@ -132,7 +116,6 @@ pub unsafe fn pg_alloc_aligned(
         Ok(p.cast())
     }
 }
-
 #[inline]
 pub unsafe fn pg_alloc(
     bytes: usize,
@@ -141,7 +124,6 @@ pub unsafe fn pg_alloc(
 ) -> Result<*mut u8, SiftStatus> {
     unsafe { pg_alloc_aligned(bytes, 8, zero, err) }
 }
-
 #[inline]
 pub unsafe fn pg_realloc(
     old: *mut c_void,
@@ -158,55 +140,50 @@ pub unsafe fn pg_realloc(
         Ok(p.cast())
     }
 }
-
 pub use crate::host::{pg_list_len as list_len, pg_list_nth as list_nth};
 use crate::host::{pg_list_nth_int, pg_mcxt_switch};
 use crate::shared::{A_DATUM_OP, A_FUNC_TZ_OP, A_STR_NODE, F2AggLeafArgs as Args};
-
 pub unsafe fn list_const(l: *const c_void, idx: i32) -> (Datum, bool) {
     let node = unsafe { node_view(list_nth(l.cast(), idx), false) };
     (node.value as Datum, node.is_null)
 }
-
 pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
-    let text = unsafe {
-        Args::default()
+    unsafe {
+        let text = Args::default()
             .ptrs((list_nth(l.cast(), idx),))
             .qa(A_STR_NODE)
             .p[0]
-            .cast::<c_char>()
-    };
-    (
-        text,
-        unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes().len() as u32,
-    )
+            .cast::<c_char>();
+        (
+            text,
+            core::ffi::CStr::from_ptr(text).to_bytes().len() as u32,
+        )
+    }
 }
-
 pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
-    let pair = unsafe { list_nth(l.cast(), idx) };
-    if unsafe { node_view(pair, false).kind } != 8 {
-        return unsafe {
-            (
+    unsafe {
+        let pair = list_nth(l.cast(), idx);
+        if node_view(pair, false).kind != 8 {
+            return (
                 pg_list_nth_int(pair.cast(), 0),
                 pg_list_nth_int(pair.cast(), 1),
-            )
-        };
+            );
+        }
+        let integer = |i| Args::ws(1, 0).ptrs((list_nth(pair.cast(), i),));
+        let first = integer(0).qa(A_STR_NODE).s[0];
+        let (status, second) = integer(1).run_a(A_STR_NODE, ptr::null_mut());
+        (first, if status.is_ok() { second.s[0] } else { 0 })
     }
-    let integer = |i| Args::ws(1, 0).ptrs((unsafe { list_nth(pair.cast(), i) },));
-    let first = unsafe { integer(0).qa(A_STR_NODE).s[0] };
-    let (status, second) = unsafe { integer(1).run_a(A_STR_NODE, ptr::null_mut()) };
-    (first, if status.is_ok() { second.s[0] } else { 0 })
 }
-
 pub unsafe fn const_lists_equal(l: *const c_void, i: i32, j: i32) -> bool {
     unsafe { crate::host::qc(201, 3, 12, &[list_nth(l.cast(), i), list_nth(l.cast(), j)]).b[0] }
 }
-
 pub unsafe fn tlist_varattno(tlist: *const c_void, idx: i32) -> i32 {
-    let expr = unsafe { *list_nth(tlist.cast(), idx).cast::<*mut c_void>().add(1) };
-    unsafe { node_view(expr, false).attno }
+    unsafe {
+        let expr = *list_nth(tlist.cast(), idx).cast::<*mut c_void>().add(1);
+        node_view(expr, false).attno
+    }
 }
-
 #[derive(Debug)]
 pub struct CssMeta {
     pub nps: i32,
@@ -218,7 +195,6 @@ pub struct CssMeta {
     pub snap: *mut sift_abi::HostSnap,
     pub ps: *mut c_void,
 }
-
 #[inline]
 pub unsafe fn css_meta(css: *mut PgCustomScanState) -> CssMeta {
     let meta = unsafe { leaf::custom_scan::Spec::new(css.cast()).query() };
@@ -242,13 +218,11 @@ pub unsafe fn css_meta(css: *mut PgCustomScanState) -> CssMeta {
         ps,
     }
 }
-
 unsafe fn child_run(
     child: *mut c_void,
     rescan: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let estate = *child.cast::<*mut c_void>().add(2);
         let (status, query) = leaf::preaggregate::EsQueryCxt::new(estate).with_status(err);
@@ -266,7 +240,6 @@ unsafe fn child_run(
         })
     }
 }
-
 pub unsafe fn child_next(
     child: *mut c_void,
     err: *mut SiftErrBuf,
@@ -276,7 +249,6 @@ pub unsafe fn child_next(
 pub unsafe fn child_rescan(child: *mut c_void, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe { child_run(child, true, err) }.map(drop)
 }
-
 pub(super) unsafe fn output_attrs(
     plan: *mut c_void,
     skip: i32,
@@ -301,7 +273,6 @@ pub(super) unsafe fn output_attrs(
     }
     Ok(natts)
 }
-
 pub unsafe fn slot_col(
     slot: *mut sift_abi::HostSlot,
     attno: i32,
@@ -321,7 +292,6 @@ pub unsafe fn slot_col(
         attr.flag0,
     ))
 }
-
 unsafe fn eval_in_plan(
     es: *mut c_void,
     ec: *mut c_void,
@@ -340,7 +310,6 @@ unsafe fn eval_in_plan(
     crate::check_status(status)?;
     Ok((value.value0 as Datum, value.flag0))
 }
-
 pub unsafe fn eval_expr(
     es: *mut c_void,
     ec: *mut c_void,
@@ -348,7 +317,6 @@ pub unsafe fn eval_expr(
 ) -> Result<(Datum, bool), SiftStatus> {
     unsafe { eval_in_plan(es, ec, ptr::null_mut(), err) }
 }
-
 pub unsafe fn init_expr(
     ps: *mut c_void,
     expr: *mut c_void,
@@ -367,11 +335,12 @@ pub unsafe fn init_and_eval_expr(
     ec: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool, u32), SiftStatus> {
-    let (es, oid) = unsafe { init_expr(ps, expr, err) }?;
-    let (value, null) = unsafe { eval_in_plan(es, ec, ps, err) }?;
-    Ok((value, null, oid))
+    unsafe {
+        let (es, oid) = init_expr(ps, expr, err)?;
+        let (value, null) = eval_in_plan(es, ec, ps, err)?;
+        Ok((value, null, oid))
+    }
 }
-
 pub unsafe fn type_ops(
     typid: u32,
     err: *mut SiftErrBuf,
@@ -383,7 +352,6 @@ pub unsafe fn type_ops(
     crate::check_status(status)?;
     Ok((ops.arg0, ops.arg1, ty.index0 as i16, ty.flag0, ops.flag0))
 }
-
 pub unsafe fn hash1_coll(
     fmgr: *mut c_void,
     coll: u32,
@@ -398,7 +366,6 @@ pub unsafe fn hash1_coll(
     crate::check_status(status)?;
     Ok(hash.w[0])
 }
-
 pub unsafe fn eq2_coll(
     fmgr: *mut c_void,
     coll: u32,
@@ -414,7 +381,6 @@ pub unsafe fn eq2_coll(
     crate::check_status(status)?;
     Ok(equal.b[0])
 }
-
 pub unsafe fn cmp2_c_coll(
     fmgr: *mut c_void,
     a: Datum,
@@ -426,7 +392,6 @@ pub unsafe fn cmp2_c_coll(
     crate::check_status(status)?;
     Ok(cmp.s[0])
 }
-
 pub unsafe fn datum_copy(
     d: Datum,
     byval: bool,

@@ -1,11 +1,6 @@
 use super::run_writer::em_close_runs;
 use super::spill::{EmSink, em_merge, em_write_run};
 use super::*;
-
-/// FFI entrypoint for `sift_em_get`.
-///
-/// # Safety
-/// `a` and `slot_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_get(
     a: *mut SiftEntityMonthAccC,
     mut k: EmKeyC,
@@ -13,7 +8,6 @@ pub unsafe fn sift_rs_f2a_em_get(
     slot_out: *mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = {
             *slot_out = ptr::null_mut();
@@ -34,7 +28,6 @@ pub unsafe fn sift_rs_f2a_em_get(
         {
             sift_f2a_em_test_note_slot_cache_hit();
             *slot_out = em_slot_at(ar, ar.last_idx);
-
             return SiftStatus::Ok;
         }
         if ar.ht_cap == 0 {
@@ -174,11 +167,9 @@ pub unsafe fn sift_rs_f2a_em_get(
         }
         let slot = em_slot_at(ar, ar.n);
         ptr::write_bytes(slot, 0, ar.slot_size);
-
         let h = &mut *slot.cast::<EmSlotHdrC>();
         h.k = k;
         set_slot_dim_slot(h, ar.n);
-
         if !ar.slot_dims.is_null() {
             let ds = em_slot_dims(ar, ar.n);
             ptr::write_bytes(ds, 0, ar.ndim_all as usize);
@@ -197,11 +188,6 @@ pub unsafe fn sift_rs_f2a_em_get(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_add_cube_map`.
-///
-/// # Safety
-/// `src` must be valid; `a` and `map` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
     a: *mut SiftEntityMonthAccC,
@@ -212,7 +198,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.is_null() {
             return SiftStatus::Ok;
@@ -244,32 +229,31 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
         em_slot_add_cube(ar, slot, sr, map, true, err)
     }
 }
-
 unsafe fn em_accept_entity(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    if ar.sparse {
-        return Ok(false);
-    }
-    if ar.shard_n > 1 && ((entity_id as u64) % u64::from(ar.shard_n)) != u64::from(ar.shard_id) {
-        return Ok(false);
-    }
-    ar.calls = ar.calls.wrapping_add(1);
-    if (ar.calls & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
-        let mut ab = false;
-        // SAFETY: checks abort flag and interrupts.
-        crate::check_status(unsafe { sift_rs_f2a_em_aborted(a, &mut ab, err) })?;
-        if ab {
+    unsafe {
+        let ar = &mut *a;
+        if ar.sparse {
             return Ok(false);
         }
+        if ar.shard_n > 1 && ((entity_id as u64) % u64::from(ar.shard_n)) != u64::from(ar.shard_id)
+        {
+            return Ok(false);
+        }
+        ar.calls = ar.calls.wrapping_add(1);
+        if (ar.calls & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
+            let mut ab = false;
+            crate::check_status(sift_rs_f2a_em_aborted(a, &mut ab, err))?;
+            if ab {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
-
 unsafe fn try_fold_rows_used(
     a: *mut SiftEntityMonthAccC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -280,19 +264,12 @@ unsafe fn try_fold_rows_used(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut folded = false;
-    // SAFETY: tries folding individual rows.
     crate::check_status(unsafe { fold_rows(a, src, gidx, entity_id, is_excl, &mut folded, err) })?;
     if folded {
-        // SAFETY: `used_rows_out` is valid.
         *used_rows_out = true;
     }
     Ok(folded)
 }
-
-/// FFI entrypoint for `sift_em_add_cube`.
-///
-/// # Safety
-/// `src` must be valid; `a` may be null.
 pub unsafe fn sift_rs_f2a_em_add_cube(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
@@ -301,14 +278,8 @@ pub unsafe fn sift_rs_f2a_em_add_cube(
     src: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_f2a_em_add_cube_map`.
     unsafe { sift_rs_f2a_em_add_cube_map(a, entity_id, month_id, is_excl, src, ptr::null(), err) }
 }
-
-/// FFI entrypoint for `sift_em_add_row_map`.
-///
-/// # Safety
-/// `r` must be valid; `a` and `map` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
     a: *mut SiftEntityMonthAccC,
@@ -319,7 +290,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
     is_excl: u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.is_null() {
             return SiftStatus::Ok;
@@ -347,7 +317,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
         sift_rs_f2a_em_add_row_key(a, &k, r, row, map, err)
     }
 }
-
 unsafe fn fold_rows(
     a: *mut SiftEntityMonthAccC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -357,36 +326,32 @@ unsafe fn fold_rows(
     folded_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *folded_out = false;
-    let mut has_rows = false;
-    let mut has_cube = false;
-    // SAFETY: checks `src->rows`.
-    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube) };
-    if !has_rows {
-        return SiftStatus::Ok;
+    unsafe {
+        *folded_out = false;
+        let (mut has_rows, mut has_cube) = (false, false);
+        sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube);
+        if !has_rows {
+            return SiftStatus::Ok;
+        }
+        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
+        let mut map = ptr::null();
+        crate::try_status!(sift_f2a_gran_source_rows_direct(
+            src,
+            gidx,
+            rows.as_mut_ptr(),
+            &mut map,
+            err
+        ));
+        let rb = rows.assume_init_ref().as_rows();
+        for r in 0..rb.n {
+            crate::try_status!(sift_rs_f2a_em_add_row_map(
+                a, entity_id, rb, r, map, is_excl, err
+            ));
+        }
+        *folded_out = true;
+        SiftStatus::Ok
     }
-    let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
-    let mut map = ptr::null();
-    // SAFETY: reads granule rows.
-    crate::try_status!(unsafe {
-        sift_f2a_gran_source_rows_direct(src, gidx, rows.as_mut_ptr(), &mut map, err)
-    });
-    // SAFETY: `rows` was populated.
-    let rb = unsafe { rows.assume_init_ref() }.as_rows();
-    for r in 0..rb.n {
-        // SAFETY: folds row `r`.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_em_add_row_map(a, entity_id, rb, r, map, is_excl, err)
-        });
-    }
-    *folded_out = true;
-    SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_em_fold_granule`.
-///
-/// # Safety
-/// `src`, `h`, and `used_rows_out` must be valid; `a` and `gc` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     a: *mut SiftEntityMonthAccC,
@@ -399,7 +364,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     used_rows_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *used_rows_out = false;
         if !sift_em_live(a) {
@@ -465,18 +429,12 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_finish`.
-///
-/// # Safety
-/// `a`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_finish(
     a: *mut SiftEntityMonthAccC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = {
             sift_f2a_phase_visit_em(2);
@@ -516,13 +474,10 @@ pub unsafe fn sift_rs_f2a_em_finish(
             em_release_dims(ar, false);
             ar.n = 0;
         }
-
         let mut eo = MaybeUninit::<EmOutC>::zeroed();
         crate::try_status!(sift_rs_f2a_em_out_init(eo.as_mut_ptr(), out, err));
         let eo = eo.assume_init_mut();
-        let max_entries = ar.max_entries;
-        let abort_flag = ar.abort_flag;
-        let mut ok = true;
+        let (max_entries, abort_flag, mut ok) = (ar.max_entries, ar.abort_flag, true);
         let mut status = em_merge(
             a,
             0,
@@ -530,12 +485,10 @@ pub unsafe fn sift_rs_f2a_em_finish(
             &mut ok,
             err,
         );
-
         em_release_dims(ar, true);
         ar.n = 0;
         ar.last_valid = false;
         em_close_runs(ar, false);
-
         if status.is_ok() && ok {
             status = sift_rs_f2a_em_out_finish(eo, err);
         }

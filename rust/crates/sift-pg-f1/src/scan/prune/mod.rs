@@ -1,11 +1,3 @@
-//! Live C-ABI cutover for `src/col/f1/scan/prune.c`.
-use core::ffi::c_int;
-use core::ptr;
-use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
-use sift_pg_base::host_result;
-
-use sift_host::SiftError;
-
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{
     allocset_create, col_nwords, cseg_zone_try, ctest_make_try, sift_r3_mcxt_reset,
@@ -28,19 +20,20 @@ use crate::scan::{
     cseg_set_kinds,
 };
 use crate::seg::SiftColSegmentC;
-use crate::store_run::widescan::sift_colw_is_wide_pred;
-use crate::store_run::widescan::sift_rs_colw_prune;
+use crate::store_run::widescan::{sift_colw_is_wide_pred, sift_rs_colw_prune};
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const SIG_TEST_NVALS: c_int = 64;
-
 struct RangeCols {
     first: Vec<usize>,
     l: Vec<i64>,
     h: Vec<i64>,
 }
-
 unsafe fn range_cols(
     ncols: usize,
     preds: *const SiftColPredC,
@@ -57,7 +50,6 @@ unsafe fn range_cols(
         if !range[i] {
             continue;
         }
-        // SAFETY: `preds[i]` is valid.
         let col = unsafe { (*preds.add(i)).col } as usize;
         let s = if slot[col] >= 0 {
             slot[col] as usize
@@ -76,7 +68,6 @@ unsafe fn range_cols(
     }
     RangeCols { first, l, h }
 }
-
 unsafe fn range_hint(
     c: &ColCursorC,
     preds: *const SiftColPredC,
@@ -85,7 +76,6 @@ unsafe fn range_hint(
     lo: &[i64],
     hi: &[i64],
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncols = (*(*(c.seg as *const SiftColSegmentC)).schema).ncols as usize;
         let rc = range_cols(ncols, preds, npreds, range, lo, hi);
@@ -94,7 +84,6 @@ unsafe fn range_hint(
             if is_range && rc.first[i] == i {
                 let mut cnt = u32::MAX;
                 let col = (*preds.add(i)).col;
-
                 sift_pg_base::host_result!(cseg_gorder_count_try(
                     c.seg, col, false, rc.l[i], rc.h[i], &mut cnt
                 ))?;
@@ -104,7 +93,6 @@ unsafe fn range_hint(
         Ok(best)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_groups(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -118,7 +106,6 @@ unsafe fn prune_groups(
     keep: *mut u64,
     gdone: &mut [bool],
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncols = (*(*(seg as *const SiftColSegmentC)).schema).ncols as usize;
         let rc = range_cols(ncols, preds, npreds, range, lo, hi);
@@ -151,21 +138,18 @@ unsafe fn prune_groups(
         Ok(())
     }
 }
-
 unsafe fn make_test(
     src: *mut crate::abi::src::SiftColSourceC,
     def: *const SiftColDef,
     p: *const SiftColPredC,
     t: *mut SiftCTestC,
 ) -> Result<(), SiftError> {
-    // SAFETY: increments `tests_made` and compiles test via `SIFT_HOST_TRY`.
     unsafe {
         (*(src as *mut SiftColSourceC)).cnt.tests_made += 1;
         host_result!(ctest_make_try(def, ptr::null_mut(), p, t))?;
     }
     Ok(())
 }
-
 unsafe fn num_test(
     src: *mut crate::abi::src::SiftColSourceC,
     def: *const SiftColDef,
@@ -174,7 +158,6 @@ unsafe fn num_test(
     sig: bool,
     t: &mut SiftCTestC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = src as *const SiftColSourceC;
         let (p, nsig) = (preds.add(i), (*sp).nsig as usize);
@@ -199,7 +182,6 @@ unsafe fn num_test(
         Ok(())
     }
 }
-
 #[inline]
 fn is_key_test(t: &SiftCTestC) -> bool {
     !t.chain
@@ -213,7 +195,6 @@ fn is_key_test(t: &SiftCTestC) -> bool {
                 | COL_TEST_NOT_SET
         )
 }
-
 unsafe fn prune_set_meets(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -223,7 +204,6 @@ unsafe fn prune_set_meets(
     pr: &PruneRangeC,
     sig: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cols = (*(*(seg as *const SiftColSegmentC)).schema).cols;
         for i in 0..npreds {
@@ -272,7 +252,6 @@ unsafe fn prune_set_meets(
                     t.hi = vals[vals.len() - 1];
                 }
                 t.fold_valid = false;
-
                 sift_pg_base::host_result!(cseg_prune_full_try(
                     seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true
                 ))?;
@@ -281,7 +260,6 @@ unsafe fn prune_set_meets(
         Ok(())
     }
 }
-
 unsafe fn prune_preds(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -291,7 +269,6 @@ unsafe fn prune_preds(
     pr: &PruneRangeC,
     sig: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut lo = vec![0i64; npreds.max(1)];
         let mut hi = vec![0i64; npreds.max(1)];
@@ -300,7 +277,6 @@ unsafe fn prune_preds(
         let mut gdone = vec![false; npreds.max(1)];
         let mut set_ptrs = vec![ptr::null::<i64>(); npreds.max(1)];
         let mut nset = vec![0u32; npreds.max(1)];
-
         let (cols, flags) = (
             (*(*(seg as *const SiftColSegmentC)).schema).cols,
             (*(src as *const SiftColSourceC)).flags,
@@ -377,7 +353,6 @@ unsafe fn prune_preds(
                     && scan_prune_point_impl(src, seg, &mut *pr.top, i as c_int, pi.col, &t, keep)?;
                 if !pt_done {
                     late[i] = npreds > 1 && cseg_set_kinds(seg, pi.col) != 0;
-
                     host_result!(cseg_prune_full_try(
                         seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, !late[i]
                     ))?;
@@ -406,7 +381,6 @@ unsafe fn prune_preds(
             } else {
                 num_test(src, def, preds, i, sig, &mut t)?;
             }
-
             sift_pg_base::host_result!(cseg_prune_full_try(
                 seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true
             ))?;
@@ -487,7 +461,6 @@ unsafe fn prune_preds(
         Ok(())
     }
 }
-
 unsafe fn prune_zone(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -495,7 +468,6 @@ unsafe fn prune_zone(
     keep: *mut u64,
     pr: &PruneRangeC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nsb = (*(seg as *const SiftColSegmentC)).nsb;
         let nw = col_nwords(nsb as usize);
@@ -519,23 +491,19 @@ unsafe fn prune_zone(
         Ok(())
     }
 }
-
 #[inline]
 unsafe fn pred_bytes(src: *const crate::abi::src::SiftColSourceC, col: c_int) -> bool {
-    // SAFETY: `src` points to a valid `SiftColSource`.
     let store = unsafe {
         let sc = (*(src as *const SiftColSourceC)).schema;
         (*(*sc).cols.add(col as usize)).store
     };
     store != SIFT_COLS_INT && store != SIFT_COLS_F4 && store != SIFT_COLS_F8
 }
-
 unsafe fn sig_same(
     src: *const crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
     n: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (nsig, sig, sigsrc) = {
             let sp = &*(src as *const SiftColSourceC);
@@ -597,6 +565,5 @@ unsafe fn sig_same(
         true
     }
 }
-
 mod seg;
 pub use seg::*;

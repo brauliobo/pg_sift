@@ -1,15 +1,9 @@
-//! C-ABI FFI exports for vectorized arithmetic expression kernels
-//! (`src/agg/vec.h`), replacing `src/agg/vexpr/kern.c` and backed by
-//! `sift_agg_vexpr::arith` and `sift_agg_vexpr::fail`.
-
 use core::ffi::c_void;
 use core::slice;
-
 use sift_agg_vexpr::{
     FailTracker, VecOpCode, VexprErrKind, arith_f32, arith_f64, arith_i16, arith_i32, arith_i64,
 };
 use sift_vec::{BitMask2048, VEC_LEN, VEC_WORDS};
-
 /// C-ABI mirror of `Fail` in `src/agg/vec.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -19,11 +13,9 @@ pub struct CVexprFail {
     pub at: i32,
     pub host: *mut c_void,
 }
-
 pub(crate) const E_FOVF: u8 = 4;
 pub(crate) const E_FUNF: u8 = 5;
 pub(crate) const E_FDIV0: u8 = 6;
-
 #[inline]
 fn err_kind_to_c(k: &VexprErrKind) -> u8 {
     match k {
@@ -42,7 +34,6 @@ fn err_kind_to_c(k: &VexprErrKind) -> u8 {
         | VexprErrKind::NumericNanUnsupported => 10,
     }
 }
-
 #[inline]
 unsafe fn load_chk(chk: *const u64, n: u16) -> BitMask2048 {
     let mut mask = BitMask2048::default();
@@ -50,19 +41,16 @@ unsafe fn load_chk(chk: *const u64, n: u16) -> BitMask2048 {
         return mask;
     }
     let nw = usize::from(n).div_ceil(64).min(VEC_WORDS);
-    // SAFETY: caller guarantees `chk` has at least `ceil(n / 64)` readable u64 words.
     let src = unsafe { slice::from_raw_parts(chk, nw) };
     mask.words[..nw].copy_from_slice(src);
     mask
 }
-
 #[inline]
 unsafe fn merge_fail(f: *mut CVexprFail, tracker: &FailTracker) {
     if f.is_null() {
         return;
     }
     if let Some(kind) = tracker.error.as_ref() {
-        // SAFETY: `f` is non-null and points to a valid writable `CVexprFail`.
         let dst = unsafe { &mut *f };
         let r = tracker.first_row as i32;
         if r < dst.row {
@@ -71,8 +59,6 @@ unsafe fn merge_fail(f: *mut CVexprFail, tracker: &FailTracker) {
         }
     }
 }
-
-/// Runs a binary arithmetic kernel safely even when `d` aliases `a` or `b`.
 #[allow(clippy::too_many_arguments)]
 unsafe fn run_bin<T, F>(
     op: VecOpCode,
@@ -89,7 +75,6 @@ unsafe fn run_bin<T, F>(
     T: Copy + Default,
     F: FnOnce(VecOpCode, &[T], Option<&[T]>, T, &BitMask2048, u16, &mut [T], &mut FailTracker),
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let len = usize::from(n).min(VEC_LEN);
         if len == 0 || d.is_null() || a.is_null() || (!bk && b.is_null()) {
@@ -100,17 +85,14 @@ unsafe fn run_bin<T, F>(
         let d_const = d.cast_const();
         let alias_a = core::ptr::eq(d_const, a);
         let alias_b = !bk && core::ptr::eq(d_const, b);
-
         let mut a_buf = [T::default(); VEC_LEN];
         let mut b_buf = [T::default(); VEC_LEN];
-
         let a_slice: &[T] = if alias_a {
             a_buf[..len].copy_from_slice(slice::from_raw_parts(a, len));
             &a_buf[..len]
         } else {
             slice::from_raw_parts(a, len)
         };
-
         let b_slice: Option<&[T]> = if bk {
             None
         } else if alias_b {
@@ -119,7 +101,6 @@ unsafe fn run_bin<T, F>(
         } else {
             Some(slice::from_raw_parts(b, len))
         };
-
         let out = slice::from_raw_parts_mut(d, len);
         kernel(
             op,
@@ -134,8 +115,6 @@ unsafe fn run_bin<T, F>(
         merge_fail(f, &tracker);
     }
 }
-
-/// Runs a unary arithmetic kernel safely even when `d` aliases `a`.
 unsafe fn run_un<T, F>(
     op: VecOpCode,
     d: *mut T,
@@ -148,7 +127,6 @@ unsafe fn run_un<T, F>(
     T: Copy + Default,
     F: FnOnce(VecOpCode, &[T], Option<&[T]>, T, &BitMask2048, u16, &mut [T], &mut FailTracker),
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let len = usize::from(n).min(VEC_LEN);
         if len == 0 || d.is_null() || a.is_null() {
@@ -157,14 +135,12 @@ unsafe fn run_un<T, F>(
         let mask = load_chk(chk, len as u16);
         let mut tracker = FailTracker::new();
         let mut a_buf = [T::default(); VEC_LEN];
-
         let a_slice: &[T] = if core::ptr::eq(d.cast_const(), a) {
             a_buf[..len].copy_from_slice(slice::from_raw_parts(a, len));
             &a_buf[..len]
         } else {
             slice::from_raw_parts(a, len)
         };
-
         let out = slice::from_raw_parts_mut(d, len);
         kernel(
             op,
@@ -179,12 +155,8 @@ unsafe fn run_un<T, F>(
         merge_fail(f, &tracker);
     }
 }
-
 macro_rules! export_vx_bin {
     ($name:ident, $ty:ty, $op:expr, $kern:ident) => {
-        /// # Safety
-        /// `d`, `a`, and (when `!bk`) `b` must be valid for `n` elements; `chk` must hold
-        /// `ceil(n / 64)` words; `f` must be null or point to a valid `CVexprFail`.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(
             d: *mut $ty,
@@ -196,17 +168,12 @@ macro_rules! export_vx_bin {
             n: u16,
             f: *mut CVexprFail,
         ) {
-            // SAFETY: caller upholds pointer and slice length preconditions.
             unsafe { run_bin($op, d, a, b, bc, bk, chk, n, f, $kern) };
         }
     };
 }
-
 macro_rules! export_vx_un {
     ($name:ident, $ty:ty, $op:expr, $kern:ident) => {
-        /// # Safety
-        /// `d` and `a` must be valid for `n` elements; `chk` must hold `ceil(n / 64)` words;
-        /// `f` must be null or point to a valid `CVexprFail`.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(
             d: *mut $ty,
@@ -215,40 +182,33 @@ macro_rules! export_vx_un {
             n: u16,
             f: *mut CVexprFail,
         ) {
-            // SAFETY: caller upholds pointer and slice length preconditions.
             unsafe { run_un($op, d, a, chk, n, f, $kern) };
         }
     };
 }
-
 export_vx_bin!(vx_add_i32, i32, VecOpCode::Add, arith_i32);
 export_vx_bin!(vx_sub_i32, i32, VecOpCode::Sub, arith_i32);
 export_vx_bin!(vx_mul_i32, i32, VecOpCode::Mul, arith_i32);
 export_vx_bin!(vx_div_i32, i32, VecOpCode::Div, arith_i32);
 export_vx_bin!(vx_mod_i32, i32, VecOpCode::Mod, arith_i32);
-
 export_vx_bin!(vx_add_i64, i64, VecOpCode::Add, arith_i64);
 export_vx_bin!(vx_sub_i64, i64, VecOpCode::Sub, arith_i64);
 export_vx_bin!(vx_mul_i64, i64, VecOpCode::Mul, arith_i64);
 export_vx_bin!(vx_div_i64, i64, VecOpCode::Div, arith_i64);
 export_vx_bin!(vx_mod_i64, i64, VecOpCode::Mod, arith_i64);
-
 export_vx_bin!(vx_add_f64, f64, VecOpCode::Add, arith_f64);
 export_vx_bin!(vx_sub_f64, f64, VecOpCode::Sub, arith_f64);
 export_vx_bin!(vx_mul_f64, f64, VecOpCode::Mul, arith_f64);
 export_vx_bin!(vx_div_f64, f64, VecOpCode::Div, arith_f64);
-
 export_vx_bin!(vx_add_i16, i32, VecOpCode::Add, arith_i16);
 export_vx_bin!(vx_sub_i16, i32, VecOpCode::Sub, arith_i16);
 export_vx_bin!(vx_mul_i16, i32, VecOpCode::Mul, arith_i16);
 export_vx_bin!(vx_div_i16, i32, VecOpCode::Div, arith_i16);
 export_vx_bin!(vx_mod_i16, i32, VecOpCode::Mod, arith_i16);
-
 export_vx_bin!(vx_add_f32, f64, VecOpCode::Add, arith_f32);
 export_vx_bin!(vx_sub_f32, f64, VecOpCode::Sub, arith_f32);
 export_vx_bin!(vx_mul_f32, f64, VecOpCode::Mul, arith_f32);
 export_vx_bin!(vx_div_f32, f64, VecOpCode::Div, arith_f32);
-
 export_vx_un!(vx_neg_i16, i32, VecOpCode::Neg, arith_i16);
 export_vx_un!(vx_abs_i16, i32, VecOpCode::Abs, arith_i16);
 export_vx_un!(vx_neg_i32, i32, VecOpCode::Neg, arith_i32);

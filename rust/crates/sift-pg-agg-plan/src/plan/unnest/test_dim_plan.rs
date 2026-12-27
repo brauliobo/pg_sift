@@ -1,5 +1,3 @@
-//! Submodule split from `late.rs`.
-
 use crate::hooks::sift_rs_un_test_dim_rcol_attr_ok;
 use crate::hooks::{
     sift_rs_un_test_dim_direct_key_status, sift_rs_un_test_dim_outer_hdr_ok,
@@ -35,7 +33,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::SIFT_STAR_MAX_KEYS;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
 struct TestResCtx {
     p: *mut c_void,
     td: *const CSiftAggExistsTestDim,
@@ -44,7 +41,6 @@ struct TestResCtx {
     ncols: usize,
     ok: bool,
 }
-
 fn semi_chained_key_rel(
     root: *mut sift_abi::HostPlannerInfo,
     relids: *const c_void,
@@ -57,8 +53,7 @@ fn semi_chained_key_rel(
     }
     let join_info = pinfo.arg5;
     let nji = list_len(join_info)?;
-    let mut krelid = 0u32;
-    let mut r = -1i32;
+    let (mut krelid, mut r) = (0u32, -1i32);
     loop {
         r = bms_next_member(relids, r)?;
         if r < 0 {
@@ -80,7 +75,6 @@ fn semi_chained_key_rel(
     }
     Ok(krelid)
 }
-
 fn cte_semi_key_rtr(n: *const c_void) -> Result<u32, SiftError> {
     check_stack_and_interrupts()?;
     let ni = node_inspect(n)?;
@@ -98,7 +92,6 @@ fn cte_semi_key_rtr(n: *const c_void) -> Result<u32, SiftError> {
     }
     Ok(0)
 }
-
 fn test_dim_cte_source(
     root: *mut sift_abi::HostPlannerInfo,
     rte: *mut c_void,
@@ -129,10 +122,8 @@ fn test_dim_cte_source(
         Ok(ptr::null_mut())
     }
 }
-
 unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let x = &*(*pv.xseed);
         let dlen = list_len(*pv.dim_rels)?;
@@ -274,7 +265,6 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
         Ok(nk > 0 && agg_key_unique_on(brel, &keys[..nk])?)
     }
 }
-
 unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError> {
     for i in 0..c.ncols {
         if pg_equal(c.src[i], n)? {
@@ -285,7 +275,6 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError
         return Ok(-1);
     }
     let mut col = CSiftAggCol::zeroed();
-    // SAFETY: `c.p` and `c.td` are valid.
     unsafe {
         if unnest_column_inner(c.p, n, &mut col)? {
             let idx = c.ncols;
@@ -363,14 +352,12 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut c_void) -> Result<c_int, SiftError
         Ok(idx as c_int)
     }
 }
-
 unsafe extern "C" fn res_mutator_cb(
     mut n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<*mut c_void, SiftError> {
             let c = &mut *ctx.cast::<TestResCtx>();
@@ -379,7 +366,6 @@ unsafe extern "C" fn res_mutator_cb(
             }
             let ni = node_inspect(n)?;
             let pv = agg_plan_view(c.p)?;
-
             if ni.tag == TAG_PHV {
                 let mut pr = requests::PlanAction::default();
                 pr.arg0 = (*pv.root).cast();
@@ -442,22 +428,15 @@ unsafe extern "C" fn res_mutator_cb(
         cb_finish(res, n, st, err)
     }
 }
-
 fn run_res_mutator(n: *mut c_void, c: &mut TestResCtx) -> Result<*mut c_void, SiftError> {
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `res_mutator_cb` uses `SIFT_HOST_TRY` leaves.
     let out = unsafe { res_mutator_cb(n, core::ptr::from_mut(c).cast(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
     Ok(out)
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_test_elem_col`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/exists.h`.
 pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
     p: *const c_void,
     dim: c_int,
@@ -467,11 +446,8 @@ pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
     pg_call_ret(false, || {
         let mp = p.cast_mut();
         let pv = agg_plan_view(mp)?;
-        // SAFETY: saves and restores `elem_rel`, `elem_map`, `elem_stream`.
         unsafe {
-            let own = *pv.elem_rel;
-            let own_map = *pv.elem_map;
-            let own_stream = *pv.elem_stream;
+            let (own, own_map, own_stream) = (*pv.elem_rel, *pv.elem_map, *pv.elem_stream);
             let res = (|| -> Result<bool, SiftError> {
                 if unnest_test_info_inner(
                     p,
@@ -495,10 +471,8 @@ pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
         }
     })
 }
-
 unsafe fn test_dim_keys_ok(p: *mut c_void, td: &CSiftAggExistsTestDim) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let x = &*(*pv.xseed);
         let klen = list_len(x.kexpr)?;
@@ -548,7 +522,6 @@ unsafe fn test_dim_keys_ok(p: *mut c_void, td: &CSiftAggExistsTestDim) -> Result
         Ok(true)
     }
 }
-
 unsafe fn compile_test_clauses(
     p: *mut c_void,
     td: *const CSiftAggExistsTestDim,
@@ -563,7 +536,6 @@ unsafe fn compile_test_clauses(
         ncols: 0,
         ok: true,
     };
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let ordered = quals_in_order_inner(*pv.root, rinfos)?;
         let mut clauses = ptr::null_mut();
@@ -599,22 +571,13 @@ unsafe fn compile_test_clauses(
         list_make2(expr, ccols)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_seed_test_dims`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/exists.h`.
 pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut c_void, sh: *const c_void) -> bool {
     pg_call_ret(false, || {
         let pv = agg_plan_view(p)?;
-        // SAFETY: saves and restores `elem_rel`, `elem_map`, `elem_stream`.
         unsafe {
-            let own = *pv.elem_rel;
-            let own_map = *pv.elem_map;
-            let own_stream = *pv.elem_stream;
+            let (own, own_map, own_stream) = (*pv.elem_rel, *pv.elem_map, *pv.elem_stream);
             let res = (|| -> Result<bool, SiftError> {
-                let mut seeded = 0;
-                let mut ok = true;
+                let (mut seeded, mut ok) = (0, true);
                 let ntests = list_len(*pv.tests)?;
                 for k in 0..ntests {
                     if !ok {

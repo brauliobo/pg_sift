@@ -1,6 +1,4 @@
-//! C-ABI FFI cutover for `src/col/f2/scan/bridge.c` (`col/f2/scan/int.h`):
-//! TID bridge and ctid-range pruning/probing on Format 2 index scans.
-
+use crate::common::{host_alloc_in, host_free_ptr};
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view,
     sift_f2e_pg_f2scan_note_bridge_probe, sift_f2e_pg_f2scan_note_pruned_search,
@@ -10,26 +8,19 @@ pub(crate) use crate::leaf::ops::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel};
-
-use crate::common::{host_alloc_in, host_free_ptr};
+use sift_abi::SiftErrBuf;
+pub use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_agg_exec::f2_bridge_stream::{
     sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows,
     sift_f2_bridge_slab_rows, sift_f2_tid_range_excludes,
 };
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-
-use sift_abi::SiftErrBuf;
-pub use sift_abi::ffi::CSiftTidIndexEntry;
-
 const _: () = {
     assert!(size_of::<CSiftTidIndexEntry>() == 24);
 };
-
-/// Extracted view of the `F2Scan` bridge fields.
 #[derive(Copy, Clone, Debug)]
 pub struct CF2ScanBridgeView {
     pub bridge: *const c_void,
@@ -44,7 +35,6 @@ pub struct CF2ScanBridgeView {
     pub ext_preds: *const SiftColPred,
     pub n_ext_preds: c_int,
 }
-
 impl CF2ScanBridgeView {
     fn load(s: *const sift_abi::HostF2Scan) -> Option<Self> {
         if s.is_null() {
@@ -63,39 +53,28 @@ impl CF2ScanBridgeView {
             ext_preds: ptr::null(),
             n_ext_preds: 0,
         };
-        // SAFETY: non-throwing accessor.
         unsafe { sift_f2e_pg_f2scan_bridge_view(s, &mut bv) };
         Some(bv)
     }
 }
-
 #[inline]
 unsafe fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64) -> bool {
     unsafe { crate::common::sift_f2e_pg_pdel_idx_has(px, tid) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool {
     unsafe {
         sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_remaps(cd_map.cast(), g)
     }
 }
-
 unsafe extern "C" fn pend_dead_cb(arg: *mut c_void, tid: u64) -> bool {
-    // SAFETY: `arg` is a valid `SiftPendDelIndex`.
     unsafe { sift_f2e_pg_pdel_idx_has(arg.cast(), tid) }
 }
-
-/// Checks whether the scan's TID bridge excludes part `d` (`sift_f2_scan_bridge_part_skip`).
-///
-/// # Safety
-/// `s` and `d` must be valid pointers.
 pub unsafe extern "C" fn sift_f2_scan_bridge_part_skip(
     s: *mut sift_abi::HostF2Scan,
     has_col_delta: bool,
     d: *const CSiftPartDesc,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || d.is_null() {
             return false;
@@ -116,42 +95,37 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_part_skip(
         true
     }
 }
-
-/// Checks whether the scan's TID bridge excludes granule `g` (`sift_f2_scan_bridge_granule_miss`).
-///
-/// # Safety
-/// `s` and `tix` (when non-null, covering `g`) must be valid.
 pub unsafe extern "C" fn sift_f2_scan_bridge_granule_miss(
     s: *mut sift_abi::HostF2Scan,
     cd_map: *const c_void,
     g: u32,
     tix: *const CSiftTidIndexEntry,
 ) -> bool {
-    if s.is_null() || tix.is_null() {
-        return false;
+    unsafe {
+        if s.is_null() || tix.is_null() {
+            return false;
+        }
+        let Some(bv) = CF2ScanBridgeView::load(s) else {
+            return Default::default();
+        };
+        let te = &*tix.add(g as usize);
+        let remapped = sift_cdi_map_remaps(cd_map, g);
+        if !sift_f2_bridge_granule_excluded(
+            bv.bridge,
+            remapped,
+            te.tid_min,
+            te.tid_max,
+            te.blk_bloom,
+        ) {
+            return false;
+        }
+        sift_f2e_pg_f2scan_note_pruned_search(s);
+        if !bv.bridge_skipped.is_null() {
+            *bv.bridge_skipped += 1;
+        }
+        true
     }
-    let Some(bv) = CF2ScanBridgeView::load(s) else {
-        return Default::default();
-    };
-    // SAFETY: `g` indexes `tix`.
-    let te = unsafe { &*tix.add(g as usize) };
-    // SAFETY: checks col_delta remap flag.
-    let remapped = unsafe { sift_cdi_map_remaps(cd_map, g) };
-    // SAFETY: checks bridge granule exclusion.
-    if !unsafe {
-        sift_f2_bridge_granule_excluded(bv.bridge, remapped, te.tid_min, te.tid_max, te.blk_bloom)
-    } {
-        return false;
-    }
-    // SAFETY: increments `s->grans->pruned_search` if non-null.
-    unsafe { sift_f2e_pg_f2scan_note_pruned_search(s) };
-    if !bv.bridge_skipped.is_null() {
-        // SAFETY: increments counter.
-        unsafe { *bv.bridge_skipped += 1 };
-    }
-    true
 }
-
 fn tid_range_excludes_bounds(
     s: *const sift_abi::HostF2Scan,
     remapped: bool,
@@ -166,11 +140,6 @@ fn tid_range_excludes_bounds(
     }
     sift_f2_tid_range_excludes(bv.tid_lo, bv.tid_hi, remapped, tid_min, tid_max)
 }
-
-/// Checks whether the scan's ctid range excludes part `d` (`sift_f2_scan_tid_part_skip`).
-///
-/// # Safety
-/// `s` and `d` must be valid pointers.
 pub unsafe extern "C" fn sift_f2_scan_tid_part_skip(
     s: *const sift_abi::HostF2Scan,
     has_col_delta: bool,
@@ -179,35 +148,24 @@ pub unsafe extern "C" fn sift_f2_scan_tid_part_skip(
     if s.is_null() || d.is_null() {
         return false;
     }
-    // SAFETY: `d` is valid.
     let dr = unsafe { &*d };
     tid_range_excludes_bounds(s, has_col_delta, dr.tid_min, dr.tid_max)
 }
-
-/// Checks whether the scan's ctid range excludes granule `g` (`sift_f2_scan_tid_granule_miss`).
-///
-/// # Safety
-/// `s` and `tix` (covering `g`) must be valid.
 pub unsafe extern "C" fn sift_f2_scan_tid_granule_miss(
     s: *const sift_abi::HostF2Scan,
     cd_map: *const c_void,
     g: u32,
     tix: *const CSiftTidIndexEntry,
 ) -> bool {
-    if s.is_null() || tix.is_null() {
-        return false;
+    unsafe {
+        if s.is_null() || tix.is_null() {
+            return false;
+        }
+        let te = &*tix.add(g as usize);
+        let remapped = sift_cdi_map_remaps(cd_map, g);
+        tid_range_excludes_bounds(s, remapped, te.tid_min, te.tid_max)
     }
-    // SAFETY: `g` indexes `tix`.
-    let te = unsafe { &*tix.add(g as usize) };
-    // SAFETY: checks remap flag.
-    let remapped = unsafe { sift_cdi_map_remaps(cd_map, g) };
-    tid_range_excludes_bounds(s, remapped, te.tid_min, te.tid_max)
 }
-
-/// Probes granule `_tid` chunk against `s->bridge` (`sift_f2_scan_bridge_probe`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_scan_bridge_probe`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
     rel: *mut HostRel,
@@ -226,7 +184,6 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
     any_dead_out: *mut bool,
     dv_done_out: *mut bool,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !tids_out.is_null() {
             *tids_out = ptr::null_mut();
@@ -243,7 +200,6 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
             }
             return n;
         }
-
         let nalloc = n.max(1) as usize;
         let tids =
             host_alloc_in(ptr::null_mut(), nalloc * size_of::<u64>(), 8, false).cast::<u64>();
@@ -257,9 +213,7 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
             dead_out
         };
         let mut loaded_n = n;
-        let mut bytes_comp = 0u64;
-        let mut any_dead = false;
-
+        let (mut bytes_comp, mut any_dead) = (0u64, false);
         sift_f2e_pg_bridge_load_tids(
             rel,
             cd_map,
@@ -275,7 +229,6 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
             &mut any_dead,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         );
-
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);
         sift_pg_base::guard::write_opt(dv_done_out, true);
         let bscores =
@@ -308,17 +261,11 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
         kept
     }
 }
-
-/// Probes slab TIDs against `s->bridge` (`sift_f2_scan_slab_bridge`).
-///
-/// # Safety
-/// `s` and `tids` (`n` entries) must be valid.
 pub unsafe extern "C" fn sift_f2_scan_slab_bridge(
     s: *mut sift_abi::HostF2Scan,
     tids: *const u64,
     n: c_int,
 ) -> *mut u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() {
             return ptr::null_mut();
@@ -338,11 +285,6 @@ pub unsafe extern "C" fn sift_f2_scan_slab_bridge(
         mask
     }
 }
-
-/// Appends hybrid ext predicates after `s->preds[0..kept]` (`sift_f2_scan_append_ext`).
-///
-/// # Safety
-/// `s->preds` must have space for `kept + s->n_ext_preds`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_append_ext(
     s: *mut sift_abi::HostF2Scan,
@@ -355,7 +297,6 @@ pub unsafe extern "C" fn sift_f2_scan_append_ext(
         return Default::default();
     };
     if bv.n_ext_preds > 0 && !bv.preds.is_null() && !bv.ext_preds.is_null() {
-        // SAFETY: caller reserved space for `n_ext_preds` after `kept`.
         unsafe {
             ptr::copy_nonoverlapping(
                 bv.ext_preds,
@@ -366,45 +307,25 @@ pub unsafe extern "C" fn sift_f2_scan_append_ext(
     }
     kept + bv.n_ext_preds
 }
-
-/// Sets hybrid ext predicates on `scan` (`sift_f2_scan_set_ext_preds`).
-///
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub unsafe extern "C" fn sift_f2_scan_set_ext_preds(
     scan: *mut c_void,
     preds: *const SiftColPred,
     npreds: c_int,
     parts_skipped: *mut u64,
 ) {
-    // SAFETY: non-throwing C setter.
     unsafe { sift_f2e_pg_scan_set_ext_preds(scan, preds, npreds, parts_skipped) };
 }
-
 pub(crate) unsafe fn scan_set_ext_preds_impl(
     scan: *mut c_void,
     preds: *const SiftColPred,
     npreds: c_int,
     parts_skipped: *mut u64,
 ) {
-    // SAFETY: non-throwing C setter.
     unsafe { sift_f2e_pg_scan_set_ext_preds(scan, preds, npreds, parts_skipped) };
 }
-
-/// Enables `ext_recheck` on `scan` (`sift_f2_scan_set_ext_recheck`).
-///
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe fn scan_set_ext_recheck_impl(scan: *mut c_void) {
-    // SAFETY: non-throwing C setter.
     unsafe { sift_f2e_pg_scan_set_ext_recheck(scan) };
 }
-
-/// Enables `heap_decide` on `scan` (`sift_f2_scan_set_heap_decide`).
-///
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub unsafe extern "C" fn sift_f2_scan_set_heap_decide(scan: *mut c_void) {
-    // SAFETY: non-throwing C setter.
     unsafe { sift_f2e_pg_scan_set_heap_decide(scan) };
 }

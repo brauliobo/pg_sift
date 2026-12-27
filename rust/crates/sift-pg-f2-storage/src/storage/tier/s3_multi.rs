@@ -1,34 +1,24 @@
-//! S3 multipart upload (`s3_ops.multipart`) split from `tier_s3.rs`, backed by
-//! `sift-f2-tier::{crypto, s3, sigv4}`.
-
+use crate::c::sift_host_free;
+use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
+use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo};
+use crate::f2::storage::tier::s3::{CCurlReq, CS3Be, http_fail, s3_request};
 use crate::f2::storage::tier::s3_api::sift_r3_s3_part_min;
+use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
-
 use sift_f2_tier::crypto::{EMPTY_SHA256_HEX, SHA256_LEN, Sha256, crc32c_extend, sha256_hex};
 use sift_f2_tier::s3::{parse_complete_etag_xml, parse_upload_id_xml};
 use sift_f2_tier::sigv4::uri_encode;
 use sift_host::SiftError;
-
-use crate::c::sift_host_free;
-use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
-
-use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo};
-use crate::f2::storage::tier::s3::{CCurlReq, CS3Be, http_fail, s3_request};
-use crate::f2::storage::tier::upload::cstr_str;
-
 const S3_MAX_PARTS: u64 = 10_000;
 use crate::f2::storage::abi::S3_PART_MIN;
-
 #[repr(C)]
 struct BufTierSrc {
     len: u64,
     read: unsafe extern "C" fn(arg: *mut c_void, off: u64, n: u64, dst: *mut c_void),
     arg: *mut c_void,
 }
-
 unsafe extern "C" fn read_buffer(arg: *mut c_void, off: u64, n: u64, dst: *mut c_void) {
-    // SAFETY: `arg` holds `off + n` readable bytes; `dst` holds `n` writable bytes.
     unsafe {
         ptr::copy_nonoverlapping(
             arg.cast::<u8>().add(off as usize),
@@ -37,11 +27,9 @@ unsafe extern "C" fn read_buffer(arg: *mut c_void, off: u64, n: u64, dst: *mut c
         );
     }
 }
-
 use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_tier_src_len, sift_r3_tier_src_read_try,
 };
-
 fn multipart_abort(b: &mut CS3Be, key: &str, query: &str) {
     let mut r = CCurlReq {
         cleanup: true,
@@ -60,7 +48,6 @@ fn multipart_abort(b: &mut CS3Be, key: &str, query: &str) {
         &mut ignored,
     );
 }
-
 fn multipart_complete(
     b: &mut CS3Be,
     key: &str,
@@ -104,14 +91,10 @@ fn multipart_complete(
         }
     }
     if !body_ptr.is_null() {
-        // SAFETY: `body_ptr` was `palloc`'d by curl grow callback.
         unsafe { sift_host_free(body_ptr) };
     }
     Ok(rc)
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `s3_ops.multipart`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_s3_multipart(
     be: *mut CTierBackend,
@@ -123,7 +106,6 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (b, info_ref) = (&mut *be.cast::<CS3Be>(), &mut *info);
         let ks = cstr_str(key);
@@ -186,18 +168,14 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
         let (total_len, part_min) = (sift_r3_tier_src_len(src), sift_r3_s3_part_min().max(1));
         let part_size = part_min.max(total_len.saturating_add(S3_MAX_PARTS - 1) / S3_MAX_PARTS);
         let _ = S3_PART_MIN;
-
         let mut buf = vec![0u8; part_size.min(total_len.max(1)) as usize];
         let mut parts_xml = String::from("<CompleteMultipartUpload>");
         let mut hasher = Sha256::new();
-        let mut crc = 0u32;
-        let mut off = 0u64;
-        let mut part_no = 1u32;
+        let (mut crc, mut off, mut part_no) = (0u32, 0u64, 1u32);
         let res = (|| -> Result<c_int, SiftError> {
             let mut cur_rc = SIFT_TIER_OK;
             while off < total_len && cur_rc == SIFT_TIER_OK {
                 let piece_len = part_size.min(total_len - off);
-
                 sift_pg_base::host_result!(sift_r3_tier_src_read_try(
                     src,
                     off,
@@ -236,16 +214,13 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
                 part_no += 1;
             }
             let sha = hasher.finalize();
-
             crc_out.write(crc);
             slice::from_raw_parts_mut(sha_out, SHA256_LEN).copy_from_slice(&sha);
-
             if cur_rc == SIFT_TIER_OK {
                 cur_rc = multipart_complete(b, ks, &query, &mut parts_xml, info_ref, tier_err)?;
             }
             Ok(cur_rc)
         })();
-
         match res {
             Ok(final_rc) => {
                 if final_rc == SIFT_TIER_OK {

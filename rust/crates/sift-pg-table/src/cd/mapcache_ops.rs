@@ -1,11 +1,3 @@
-//! Slot-advance and lookup entrypoint for `src/table/f2/col_delta/mapcache.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use std::collections::{HashMap, HashSet};
-
-use sift_shm::RelFileLocator;
-
 use crate::cd::maint_orch::mc_build_slot_rs;
 use crate::cd::mapcache::{
     ALL_ATTRS, BLCKSZ, CMapCacheReqInfo, CMapGenResult, CSiftColDeltaWatch, MC, MapKey, MapSlot,
@@ -16,7 +8,10 @@ use crate::cd::mapcache::{
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC};
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_shm::RelFileLocator;
+use std::collections::{HashMap, HashSet};
 fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
     from.npages > s.npages
         || (from.npages == s.npages
@@ -24,7 +19,6 @@ fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
             && from.head.generation == s.head.generation
             && from.head.used > s.head.used)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn advance_slot(
     rel: *mut sift_abi::HostRel,
@@ -39,7 +33,6 @@ fn advance_slot(
     ngranules: u32,
     granule: u32,
 ) -> Result<(bool, *mut c_void), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (mut watch, built_bloom, base_map, base_gens, base_st, base_recent, has_bytes) = MC
             .with(|c| {
@@ -83,7 +76,6 @@ fn advance_slot(
             }
         }
         let _bg = BuildGuard(key);
-
         if has_bytes {
             let _ = sift_cache_room(512 * 1024);
         }
@@ -181,7 +173,6 @@ fn advance_slot(
         Ok((ok, stmt_map))
     }
 }
-
 fn new_empty_slot(key: MapKey, relhash: u32, built_bloom: u64) -> MapSlot {
     MapSlot {
         key,
@@ -205,11 +196,6 @@ fn new_empty_slot(key: MapKey, relhash: u32, built_bloom: u64) -> MapSlot {
         tick: 0,
     }
 }
-
-/// Entrypoint for `sift_col_delta_mapcache_get`.
-///
-/// # Safety
-/// All pointers must match `sift_col_delta_mapcache_get` ABI.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_mapcache_get(
     rel: *mut sift_abi::HostRel,
@@ -226,7 +212,6 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
     settled_out: *mut bool,
     hit_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = CMapCacheReqInfo {
             loc: RelFileLocator::default(),
@@ -262,7 +247,6 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             *hit_out = false;
             return Ok(());
         }
-
         let want = if attnum_bloom == 0 {
             ALL_ATTRS
         } else {
@@ -286,7 +270,6 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             granule: scope,
             mvcc,
         };
-
         let fast_hit = MC.with(|c| {
             let mut st = c.borrow_mut();
             let s = st.slots.get(&key)?;
@@ -321,10 +304,8 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
                 }
                 None => *hit_out = false,
             }
-
             return Ok(());
         }
-
         if !have_tail {
             sift_r3_mc_tail_info_try(rel, entry, ptr::null(), &mut tail_info)?;
         }
@@ -332,17 +313,14 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             *hit_out = false;
             return Ok(());
         }
-
         let need_init = MC.with(|c| !core::mem::replace(&mut c.borrow_mut().initialized, true));
         if need_init {
             sift_r3_mc_register_hooks();
         }
-
         if shared && usize::from(tail_info.anchor.npages) * BLCKSZ > shared_cap {
             MC.with(|c| c.borrow_mut().drop_slot(&key));
             key.part_gen = part_gen;
         }
-
         let mut need_open = false;
         let settled_ok = MC.with(|c| {
             let mut st = c.borrow_mut();
@@ -378,7 +356,6 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
                 st.lru.push_back(key);
             });
         }
-
         let other_key = MapKey {
             mvcc: !key.mvcc,
             ..key
@@ -424,15 +401,13 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             s.appends = from.appends;
             s.counted = from.counted;
         });
-
         let hit_now = MC.with(|c| {
             let st = c.borrow();
             st.slots
                 .get(&key)
                 .is_some_and(|s| slot_hit(s, entry, &info, Some(&tail_info)))
         });
-        let mut result_map = ptr::null_mut();
-        let mut advanced = true;
+        let (mut result_map, mut advanced) = (ptr::null_mut(), true);
         if hit_now {
             let ok = MC.with(|c| {
                 let st = c.borrow();
@@ -520,11 +495,9 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         if s_bytes > shared_cap || !sift_r3_mc_cache_commit() {
             MC.with(|c| c.borrow_mut().drop_slot(&key));
         }
-
         *map_out = result_map;
         *settled_out = !is_cut;
         *hit_out = true;
-
         Ok(())
     }
 }

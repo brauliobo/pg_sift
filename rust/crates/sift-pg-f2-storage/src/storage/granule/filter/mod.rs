@@ -1,19 +1,5 @@
-//! Live C-ABI cutover replacing `src/col/granule/filter.c` and `src/col/granule/filter_a.c`.
-
 pub mod eval;
 pub mod fsst;
-use eval::*;
-pub(crate) use fsst::*;
-use sift_pg_base::host_result;
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_granule::granule_algo::{dict_lower_bound, dict_set_code_range, dict_set_equal_codes};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, CGranuleView, COLUMN_PADDING_BYTES, GRANULE_FRAME_ROWS, SIFT_ENC_PART_DICT,
@@ -72,12 +58,18 @@ use crate::f2::storage::granule::str_simd::{
 use crate::host::sift_ctest_key;
 use crate::shred::{sift_like_dict, sift_like_needle_borrow};
 use crate::sketches::sift_bits_scatter_valid;
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use eval::*;
+pub(crate) use fsst::*;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_granule::granule_algo::{dict_lower_bound, dict_set_code_range, dict_set_equal_codes};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const FSST_SET_MIN: c_int = 4;
-
 #[inline]
 unsafe fn str_cmp_bytes(a: *const c_char, alen: u32, b: *const c_char, blen: u32) -> Ordering {
-    // SAFETY: caller ensures `a` and `b` hold `alen` and `blen` readable bytes.
     let (sa, sb) = unsafe {
         (
             raw_slice(a.cast::<u8>(), alen as usize),
@@ -86,7 +78,6 @@ unsafe fn str_cmp_bytes(a: *const c_char, alen: u32, b: *const c_char, blen: u32
     };
     sa.cmp(sb)
 }
-
 unsafe fn dict_lower(
     bytes: *const c_char,
     off: *const u32,
@@ -97,7 +88,6 @@ unsafe fn dict_lower(
     if n == 0 {
         return 0;
     }
-    // SAFETY: `off` holds `n + 1` offsets into `bytes`; `s` holds `len` bytes.
     unsafe {
         let off_s = raw_slice(off, n as usize + 1);
         let total = off_s[n as usize] as usize;
@@ -106,14 +96,11 @@ unsafe fn dict_lower(
         dict_lower_bound(b_s, off_s, n, needle)
     }
 }
-
 #[inline]
 fn set_codes(r: &mut CR3DictPredCache, from: u32, to: u32) {
-    // SAFETY: `r.bits` holds `r.nwords64 + 1` writable words.
     let bits = unsafe { raw_slice_mut(r.bits, r.nwords64 as usize + 1) };
     dict_set_code_range(bits, from, to);
 }
-
 unsafe fn set_equal_codes(
     r: &mut CR3DictPredCache,
     p: &CColPred,
@@ -126,7 +113,6 @@ unsafe fn set_equal_codes(
     if mc == 0 || n == 0 {
         return;
     }
-    // SAFETY: `p.vals` holds `mc` entries; `off` holds `n + 1` offsets into `bytes`; `r.bits` holds `r.nwords64 + 1` words.
     unsafe {
         let vals = raw_slice(p.vals, mc);
         let off_s = raw_slice(off, n as usize + 1);
@@ -140,27 +126,23 @@ unsafe fn set_equal_codes(
         dict_set_equal_codes(bits, &needles, b_s, off_s, n);
     }
 }
-
 pub(crate) fn scope_alloc_pair<H, A>(a_len: usize) -> Result<(*mut H, *mut A), SiftError> {
     let h = scope_alloc_t::<H>(1, true)?;
     let a = match scope_alloc_t::<A>(a_len, true) {
         Ok(p) => p,
         Err(e) => {
-            // SAFETY: `h` was allocated by `scope_alloc_t`.
             unsafe { scope_free(h) };
             return Err(e);
         }
     };
     Ok((h, a))
 }
-
 pub(crate) fn dict_pred_prepare_impl(
     p: &CColPred,
     n: u32,
     off: *const u32,
     bytes: *const c_char,
 ) -> Result<*mut CR3DictPredCache, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nwords64 = (n + 1).div_ceil(64);
         let (r_ptr, bits) = scope_alloc_pair::<CR3DictPredCache, u64>(nwords64 as usize + 1)?;
@@ -168,13 +150,11 @@ pub(crate) fn dict_pred_prepare_impl(
         r.dict_n = n;
         r.nwords64 = nwords64;
         r.bits = bits;
-
         let v0 = if !p.vals.is_null() {
             Some(&*p.vals)
         } else {
             None
         };
-
         let res: Result<(), SiftError> = (|| {
             match p.op as u32 {
                 SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
@@ -271,7 +251,6 @@ pub(crate) fn dict_pred_prepare_impl(
                         ptr::null_mut()
                     };
                     let mut nd = like_needle_zeroed();
-
                     sift_like_needle_borrow(
                         &mut nd,
                         v.v_bits as usize as *const u8,
@@ -279,7 +258,6 @@ pub(crate) fn dict_pred_prepare_impl(
                         p.op == (SIFT_COL_CMP_ICONTAINS as i32),
                     );
                     sift_like_dict(&nd, n, off, bytes.cast::<u8>(), r.bits, maybe);
-
                     if !maybe.is_null() {
                         if worker {
                             for w in 0..nwords64 as usize {
@@ -338,7 +316,6 @@ pub(crate) fn dict_pred_prepare_impl(
                         for c in 0..n {
                             let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
                             let mut lv: c_int = 0;
-
                             sift_r3_f2_str_verdict_try(p, bytes.add(o0 as usize), o1 - o0, &mut lv);
                             if lv == SIFT_LIKE_YES {
                                 set_codes(r, c, c + 1);
@@ -353,7 +330,6 @@ pub(crate) fn dict_pred_prepare_impl(
                     for c in 0..n {
                         let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
                         let mut hit = false;
-
                         sift_r3_f2_str_pred_try(p, bytes.add(o0 as usize), o1 - o0, &mut hit);
                         if hit {
                             set_codes(r, c, c + 1);
@@ -363,17 +339,14 @@ pub(crate) fn dict_pred_prepare_impl(
             }
             Ok(())
         })();
-
         if let Err(e) = res {
             if !r.maybe_bits.is_null() {
                 scope_free(r.maybe_bits);
             }
             scope_free(r.bits);
             scope_free(r_ptr);
-
             return Err(e);
         }
-
         if matches!(
             p.op as u32,
             SIFT_COL_CMP_NE | SIFT_COL_CMP_NOTIN | SIFT_COL_CMP_NOTCONTAINS
@@ -401,13 +374,11 @@ pub(crate) fn dict_pred_prepare_impl(
         Ok(r_ptr)
     }
 }
-
 fn cfilt_compile_impl(
     cp: &mut CCfiltPred,
     def: &CR3ColDef,
     p: &CColPred,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         ptr::write_bytes(cp as *mut CCfiltPred, 0, 1);
         cp.def = def as *const CR3ColDef;
@@ -474,37 +445,30 @@ fn cfilt_compile_impl(
         Ok(cp.str_flag)
     }
 }
-
 #[inline]
 fn dense_clear_tail(dense: *mut u64, nn: u32) {
     if (nn & 63) != 0 {
-        // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS` words.
         unsafe { *dense.add((nn >> 6) as usize) &= (1u64 << (nn & 63)) - 1 };
     }
     let start = (nn as usize).div_ceil(64);
     for w in start..SIFT_CFILT_DENSE_WORDS {
-        // SAFETY: `w < SIFT_CFILT_DENSE_WORDS`.
         unsafe { *dense.add(w) = 0 };
     }
 }
-
 #[inline]
 fn dense_invert(dense: *mut u64, nn: u32) {
     let nw = (nn as usize).div_ceil(64);
     for w in 0..nw {
-        // SAFETY: `w < nw <= SIFT_CFILT_DENSE_WORDS`.
         unsafe { *dense.add(w) = !*dense.add(w) };
     }
     dense_clear_tail(dense, nn);
 }
-
 #[inline]
 fn dense_result_live(dense: *mut u64, live: *const u64, nn: u32, live_nn: u32) -> c_int {
     let mut n = 0u32;
     dense_clear_tail(dense, nn);
     let nw = (nn as usize).div_ceil(64);
     for w in 0..nw {
-        // SAFETY: `w < nw`.
         unsafe {
             if !live.is_null() {
                 *dense.add(w) &= *live.add(w);
@@ -521,7 +485,6 @@ fn dense_result_live(dense: *mut u64, live: *const u64, nn: u32, live_nn: u32) -
         SIFT_CFILT_BITS
     }
 }
-
 fn cascade_set(
     cc_rs: *const c_void,
     t: &CCTest,
@@ -529,7 +492,6 @@ fn cascade_set(
     live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cc_min = sift_rs_cc_min(cc_rs);
         let cc_max = sift_rs_cc_max(cc_rs);
@@ -593,15 +555,12 @@ fn cascade_set(
             scope_free(keys);
             return Err(e);
         }
-
         ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS);
         sift_cf_set_i64_keys(keys, nn, set, nset, live, dense);
         scope_free(keys);
-
         Ok(())
     }
 }
-
 fn cascade_filter_chunk(
     chunk: &sift_codec::CcChunk<'_>,
     lo: i64,
@@ -609,7 +568,6 @@ fn cascade_filter_chunk(
     live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = chunk.nrows();
         if n == 0 {
@@ -626,7 +584,6 @@ fn cascade_filter_chunk(
         Ok(())
     }
 }
-
 fn cascade_test_stack(
     chunk: &sift_codec::CcChunk<'_>,
     t: &CCTest,
@@ -650,10 +607,8 @@ fn cascade_test_stack(
         FILTER_SET | FILTER_NOT_SET => {
             let nset = t.nset as usize;
             if nset == 0 {
-                // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS` words.
                 unsafe { ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS) };
             } else {
-                // SAFETY: `t.set` has at least 1 entry (`nset == 1` checked by caller).
                 let sv = unsafe { *t.set };
                 cascade_filter_chunk(chunk, sv, sv, live, dense)?;
             }
@@ -665,7 +620,6 @@ fn cascade_test_stack(
         _ => Ok(SIFT_CFILT_UNSUPPORTED),
     }
 }
-
 fn cascade_test(
     cc_rs: *const c_void,
     t: &CCTest,
@@ -674,7 +628,6 @@ fn cascade_test(
     live_nn: u32,
     dense: *mut u64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match t.kind {
             FILTER_NONE => Ok(SIFT_CFILT_ALL_FALSE),
@@ -705,16 +658,12 @@ fn cascade_test(
         }
     }
 }
-
 #[inline]
 fn cascade_has_nan(cc_rs: *const c_void) -> bool {
-    // SAFETY: `cc_rs` is a valid Rust `SiftCc` handle.
     let mn = unsafe { sift_rs_cc_min(cc_rs) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let mx = unsafe { sift_rs_cc_max(cc_rs) };
     mn < col_f8_key(f64::NEG_INFINITY) || mx > col_f8_key(f64::INFINITY)
 }
-
 #[inline]
 fn frame_is_live(live: *const u64, base: u32, nn: u32) -> bool {
     if live.is_null() {
@@ -724,12 +673,10 @@ fn frame_is_live(live: *const u64, base: u32, nn: u32) -> bool {
     let w1 = (w0 + (GRANULE_FRAME_ROWS as usize >> 6)).min(((nn as usize) + 63) >> 6);
     let mut acc = 0u64;
     for w in w0..w1 {
-        // SAFETY: `w < ceil(nn / 64)`.
         acc |= unsafe { *live.add(w) };
     }
     acc != 0
 }
-
 fn float_dense(
     c: &CChunk,
     test: &CCTest,
@@ -737,7 +684,6 @@ fn float_dense(
     live_nn: u32,
     dense: *mut u64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nn = c.nnonnull as u32;
         let alp_rd = c.enc == SIFT_CENC_ALP_RD;
@@ -754,10 +700,8 @@ fn float_dense(
                 base += GRANULE_FRAME_ROWS;
                 continue;
             }
-
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_DECODED, 1);
-
             let mut f = [0.0f64; GRANULE_FRAME_ROWS as usize];
             if alp_rd {
                 sift_rs_alp_rd_f8(
@@ -781,7 +725,6 @@ fn float_dense(
         Ok(dense_result_live(dense, live, nn, live_nn))
     }
 }
-
 unsafe extern "C" fn framed_cc_cb(
     cc: *mut c_void,
     cnt: u32,
@@ -790,9 +733,7 @@ unsafe extern "C" fn framed_cc_cb(
     fdense: *mut u64,
     arg: *mut c_void,
 ) -> c_int {
-    // SAFETY: `cc` is a `SiftCc *` from `sift_rs_frames_int_filter`; `arg` is `&CCTest`.
     let rs = unsafe { sift_cc_rs_handle(cc) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let t = unsafe { &*arg.cast::<CCTest>() };
     cascade_test(rs, t, cnt, live, live_nn, fdense).unwrap_or(SIFT_CFILT_UNSUPPORTED)
 }

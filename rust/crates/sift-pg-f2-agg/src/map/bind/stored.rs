@@ -1,19 +1,11 @@
-//! Lazy stored materialization, index spec probing, and list-lookup init (`map_preagg_bind.c`).
-
+use super::{sift_agg_elem_eval_cols, spec_ring_get_rs, spec_ring_put_rs};
+use crate::common::{err_failed, host_alloc_in};
+use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_list_append, sift_pg_map_probe_preagg_index, sift_pg_map_spec_probe_meta,
     sift_pg_map_stored_candidates, sift_pg_map_stored_open, sift_pg_map_two_filter_dims_ok,
     sift_pg_map_two_finish_dead_lookup,
 };
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::agg::SAGG_COUNT;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-
-use super::{sift_agg_elem_eval_cols, spec_ring_get_rs, spec_ring_put_rs};
-use crate::common::{err_failed, host_alloc_in};
 use crate::map::abi::{
     CMapBindLayout, CMapLazyStored, CMapPreagg, CMapPreaggStored, CMapTwoExtPlan, CMapUnRun,
     SIFT_AGG_MAX_KEYS,
@@ -29,21 +21,23 @@ use crate::map_helpers::{map_key_bin, map_preagg_preferred};
 use crate::preagg::elem::dicts::sift_agg_preagg_fn_ok;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::source_preds::sift_preagg_cube_covers_preds;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::SAGG_COUNT;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_cells::{
     sift_agg_cells_agg_ok, sift_agg_cells_range_dim,
 };
 use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::sift_agg_elem_int_bits;
-use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-
-use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
 use sift_pg_agg_exec::consts::SIFT_AGG_ORD_LEAF;
+use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
-
+use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 pub(super) unsafe fn lookup_elem_slot(ext: *const CMapTwoExtPlan, arg: &CSiftAggCol) -> c_int {
     if arg.derive != 0 {
         return -1;
@@ -51,7 +45,6 @@ pub(super) unsafe fn lookup_elem_slot(ext: *const CMapTwoExtPlan, arg: &CSiftAgg
     if arg.src == SAGG_SRC_ELEM {
         return arg.slot;
     }
-    // SAFETY: the live lookup plan owns one slot per joined expression.
     unsafe {
         if !ext.is_null()
             && arg.src == SAGG_SRC_DIM
@@ -65,24 +58,20 @@ pub(super) unsafe fn lookup_elem_slot(ext: *const CMapTwoExtPlan, arg: &CSiftAgg
     }
     -1
 }
-
 #[inline]
 unsafe fn sift_agg_elem_null_cast_raises(el: *const c_void, kind: c_int) -> bool {
     unsafe {
         sift_pg_agg_plan::plan::unnest::elements::sift_agg_elem_null_cast_raises(el.cast(), kind)
     }
 }
-
 #[inline]
 unsafe fn sift_agg_cells_vqual_ok(spec: *const CSiftAggSpec, rdim: c_int) -> bool {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_cells_vqual_ok(spec, rdim) }
 }
-
 #[inline]
 unsafe fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> bool {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_cells_may_raise(spec) }
 }
-
 #[inline]
 unsafe fn sift_agg_two_dead_jexpr_elem(
     x: *const c_void,
@@ -99,37 +88,26 @@ unsafe fn sift_agg_two_dead_jexpr_elem(
         )
     }
 }
-
 #[inline]
 fn sift_agg_type_native(typid: u32) -> bool {
     sift_pg_agg_plan::plan::node::datum::sift_agg_type_native(typid)
 }
-
 #[inline]
 unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, k: *const CSiftAggCol) -> bool {
     unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec, k) }
 }
-
 #[inline]
 unsafe fn sift_agg_raw_elem_cols(spec: *const CSiftAggSpec, eev: *const c_void) -> u64 {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_raw_elem_cols(spec, eev) }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_materialize_lazy_stored`.
-///
-/// # Safety
-/// `m`, `o`, and `err` must be valid pointers.
 pub(crate) unsafe fn map_materialize_lazy_stored_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `m` and `o` valid.
     unsafe {
         let mr = &mut *m;
-        let heap = (*mr.u).vet_heap;
-        let base = (*mr.u).host;
-        let mut added = false;
+        let (heap, base, mut added) = ((*mr.u).vet_heap, (*mr.u).host, false);
         let nlazy = sift_pg_map_list_len(mr.lazy_stored.cast());
         let pgen = (*(*o).desc).part_gen;
         for i in 0..nlazy {
@@ -175,7 +153,6 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn cached_map_preagg_spec_rs(
     heap: *mut HostRel,
@@ -191,12 +168,9 @@ unsafe fn cached_map_preagg_spec_rs(
     implied_out: &mut *mut sift_abi::PgBitmapset,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers validated by caller.
     unsafe {
         *implied_out = ptr::null_mut();
-        let mut base_oid = 0u32;
-        let mut inval = 0u64;
-        let mut cid = 0u32;
+        let (mut base_oid, mut inval, mut cid) = (0u32, 0u64, 0u32);
         sift_pg_map_spec_probe_meta(base, &mut base_oid, &mut inval, &mut cid);
         let mut gran_u = SIFT_PREAGG_PART;
         let hit = spec_ring_get_rs(
@@ -214,9 +188,7 @@ unsafe fn cached_map_preagg_spec_rs(
             }
             return hit > 0;
         }
-        let mut busy = false;
-        let mut has_pred = false;
-        let mut group_leaf = -1;
+        let (mut busy, mut has_pred, mut group_leaf) = (false, false, -1);
         let mut layout: CMapBindLayout = core::mem::zeroed();
         let mut implied = ptr::null_mut();
         let ok = sift_pg_map_probe_preagg_index(
@@ -261,19 +233,11 @@ unsafe fn cached_map_preagg_spec_rs(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_open_stored`.
-///
-/// # Safety
-/// `m` and `err` must be valid pointers.
 pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) {
-    // SAFETY: `m` and `m.u` valid.
     unsafe {
         let mr = &mut *m;
         let u = &*mr.u;
-        let heap = u.vet_heap;
-        let base = u.host;
-        let group_leaf = (*u.x).elem.group_leaf;
+        let (heap, base, group_leaf) = (u.vet_heap, u.host, (*u.x).elem.group_leaf);
         let mut first_dummy = ptr::null();
         let schema = sift_pg_map_host_schema(base, u.table, false, &mut first_dummy, err);
         return_on_error!(err);
@@ -293,8 +257,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
             return;
         }
         for &oid in &oids[..noids as usize] {
-            let mut cand_group_leaf = -1;
-            let mut gran = SIFT_PREAGG_PART;
+            let (mut cand_group_leaf, mut gran) = (-1, SIFT_PREAGG_PART);
             let mut layout: CMapBindLayout = core::mem::zeroed();
             let mut implied = ptr::null_mut();
             if !cached_map_preagg_spec_rs(
@@ -400,11 +363,6 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
         map_sort_stored_rs(m, heap.cast(), base, err);
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_list_lookup_init`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_list_lookup_init_rs(
     u: *mut CMapUnRun,
     spec: *const CSiftAggSpec,
@@ -416,15 +374,13 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
     if spec.is_null() {
         return false;
     }
-    // SAFETY: `u`, `spec`, `dims_out`, `ext_out` valid.
     unsafe {
         let sr = &*spec;
         let x = sr.ext;
         if x.is_null() {
             return false;
         }
-        let xr = &*x;
-        let ur = &*u;
+        let (xr, ur) = (&*x, &*u);
         if !xr.unnest
             || xr.elem.group_leaf < 0
             || xr.elem.image != 0
@@ -471,9 +427,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         if ext.njexpr > SIFT_AGG_MAX_KEYS as c_int {
             return false;
         }
-        let mut lookup_dims = 0u32;
-        let mut dead_left = -1;
-        let mut mapped_rcol = -1;
+        let (mut lookup_dims, mut dead_left, mut mapped_rcol) = (0u32, -1, -1);
         if !sift_pg_map_two_filter_dims_ok(
             spec,
             &mut ext,
@@ -529,8 +483,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         }
         dims |=
             ext.mapped_notnull_elem_mask | ext.mapped_null_elem_mask | ext.mapped_elem_where_cols;
-        let mut key_lookup_dims = 0u32;
-        let mut has_month = false;
+        let (mut key_lookup_dims, mut has_month) = (0u32, false);
         for i in 0..(sr.nkeys.max(0) as usize) {
             let k = &*sr.key.add(i);
             let no_bin = map_key_bin(spec, i as c_int).is_null();

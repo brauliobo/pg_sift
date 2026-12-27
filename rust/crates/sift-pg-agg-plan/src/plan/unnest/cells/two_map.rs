@@ -1,8 +1,4 @@
-//! Submodule split from `cells_two.rs`.
-
-use crate::hooks::agg_class_of_oid;
-use crate::hooks::agg_col_same;
-use crate::hooks::sift_agg_cells_range_dim;
+use crate::hooks::{agg_class_of_oid, agg_col_same, sift_agg_cells_range_dim};
 use crate::hooks::{
     sift_rs_two_covers_all, sift_rs_two_map_inner_elem_agg, sift_rs_two_plan_header_ok,
 };
@@ -36,7 +32,6 @@ use sift_abi::agg::{
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn two_map_agg(
     outer: &CSiftAggSpec,
@@ -51,7 +46,6 @@ unsafe fn two_map_agg(
     out: &mut CSiftTwoCellsPlan,
     ext: Option<&mut CSiftTwoExtPlan>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `j < outer.naggs`.
     unsafe {
         let oa = &*outer.agg.add(j);
         let am = &mut out.agg[j];
@@ -257,7 +251,6 @@ unsafe fn two_map_agg(
         Ok(false)
     }
 }
-
 #[derive(Default)]
 struct TwoCover {
     elem: u64,
@@ -265,7 +258,6 @@ struct TwoCover {
     lookup: [u32; SIFT_STAR_MAX_DIMS],
     month: bool,
 }
-
 impl TwoCover {
     fn add(&mut self, src: &Self) {
         self.elem |= src.elem;
@@ -276,7 +268,6 @@ impl TwoCover {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn two_map_key(
     outer_ptr: *const CSiftAggSpec,
@@ -295,7 +286,6 @@ unsafe fn two_map_key(
     kp: &mut CSiftTwoKeyPlan,
     ext_ptr: *mut CSiftTwoExtPlan,
 ) -> Result<bool, SiftError> {
-    // SAFETY: valid `inner_ptr`, optional `outer_ptr`, `ext_ptr`.
     unsafe {
         let inner = &*inner_ptr;
         let ok = if outer_ptr.is_null() {
@@ -444,8 +434,7 @@ unsafe fn two_map_key(
             && ik.dim == SIFT_AGG_JOINED_DIM
             && bms_is_member(ik.slot, (*ext_ptr).jexpr_keys.cast())?
         {
-            let mut dim = 0;
-            let mut pay = 0;
+            let (mut dim, mut pay) = (0, 0);
             if jexpr_injective_dim_pay_inner(
                 inner.ext,
                 ik.slot,
@@ -550,7 +539,6 @@ unsafe fn two_map_key(
         Ok(false)
     }
 }
-
 fn spine_key_in_outer(
     outer: &CSiftAggSpec,
     outer_inputs: *const c_void,
@@ -562,7 +550,6 @@ fn spine_key_in_outer(
     }
     let olen = list_len(outer_inputs)?;
     for i in 0..outer.nkeys {
-        // SAFETY: `i < outer.nkeys`.
         let attno = unsafe { (*outer.key.add(i as usize)).attno };
         if attno >= 1
             && attno <= olen
@@ -573,11 +560,6 @@ fn spine_key_in_outer(
     }
     Ok(-1)
 }
-
-/// Exported C-ABI replacement for `sift_agg_two_ext_plan_f2`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/cells_two.h`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
@@ -594,234 +576,225 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
     spine_join_keys: *const c_void,
     ext_out: *mut CSiftTwoExtPlan,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers per C contract.
-        unsafe {
-            ptr::write_bytes(ext_out, 0, 1);
-            let ext = &mut *ext_out;
-            ext.base.month_key_idx = -1;
-            ext.magic = SIFT_TWO_EXT_MAGIC;
-            ext.month_date_rcol = -1;
-            ext.month_iv_pay = -1;
-            ext.filter_ecol = -1;
-            ext.mapping_entity_dim = -1;
-            ext.dead_left_dim = -1;
-            ext.mapped_raw_leaf = -1;
-            ext.pair_disjoint_ecol = -1;
-            ext.outer_inputs = outer_inputs.cast();
-            ext.spine_cell_keys = spine_cell_keys.cast();
-            let inner = &*inner_ptr;
-            let outer = &*outer_ptr;
-            ext.njexpr = if !inner.ext.is_null() {
-                list_len((*inner.ext).jexpr)?
-            } else {
-                0
-            };
-            ext.jexpr_elem_slot =
-                mcxt_alloc(ptr::null_mut(), ext.njexpr.max(1) as usize, false)?.cast();
-            ptr::write_bytes(ext.jexpr_elem_slot, 0xff, ext.njexpr as usize);
-            if !sift_rs_two_plan_header_ok(outer_ptr, inner_ptr, true) {
+    pg_call_ret(false, || unsafe {
+        ptr::write_bytes(ext_out, 0, 1);
+        let ext = &mut *ext_out;
+        ext.base.month_key_idx = -1;
+        ext.magic = SIFT_TWO_EXT_MAGIC;
+        ext.month_date_rcol = -1;
+        ext.month_iv_pay = -1;
+        ext.filter_ecol = -1;
+        ext.mapping_entity_dim = -1;
+        ext.dead_left_dim = -1;
+        ext.mapped_raw_leaf = -1;
+        ext.pair_disjoint_ecol = -1;
+        ext.outer_inputs = outer_inputs.cast();
+        ext.spine_cell_keys = spine_cell_keys.cast();
+        let (inner, outer) = (&*inner_ptr, &*outer_ptr);
+        ext.njexpr = if !inner.ext.is_null() {
+            list_len((*inner.ext).jexpr)?
+        } else {
+            0
+        };
+        ext.jexpr_elem_slot =
+            mcxt_alloc(ptr::null_mut(), ext.njexpr.max(1) as usize, false)?.cast();
+        ptr::write_bytes(ext.jexpr_elem_slot, 0xff, ext.njexpr as usize);
+        if !sift_rs_two_plan_header_ok(outer_ptr, inner_ptr, true) {
+            return Ok(false);
+        }
+        let mut inner_elem_dims = 0u64;
+        if !two_inner_ok(
+            inner_ptr,
+            unused_left_dim,
+            allow_vqual,
+            allow_month,
+            true,
+            &mut inner_elem_dims,
+            ext_out,
+        )? {
+            return Ok(false);
+        }
+        ext.base.inner_elem_dims = inner_elem_dims;
+        let mut common_mask = !0u32;
+        for s in 0..outer.nsets as usize {
+            common_mask &= *outer.set_mask.add(s);
+        }
+        let mut inner_cov = TwoCover {
+            elem: inner_elem_dims,
+            ..TwoCover::default()
+        };
+        let (mut outer_cov, mut common_outer_cov) = (TwoCover::default(), TwoCover::default());
+        let rdim = sift_agg_cells_range_dim(inner.ext);
+        for i in 0..inner.nkeys {
+            let ik = &*inner.key.add(i as usize);
+            if rdim >= 0 && ik.src == SAGG_SRC_DIM && ik.dim == rdim {
+                inner_cov.rdim |= 1u32 << (ik.slot as u32);
+            } else if ik.derive == 0
+                && ik.src == SAGG_SRC_DIM
+                && ((ext.lookup_dims >> (ik.dim as u32)) & 1) != 0
+                && ik.slot >= 0
+                && ik.slot < SIFT_STAR_MAX_PAY as c_int
+            {
+                ext.lookup_group_pay[ik.dim as usize] |= 1u32 << (ik.slot as u32);
+            } else if ik.derive == 0
+                && ik.src == SAGG_SRC_DIM
+                && ik.dim == SIFT_AGG_JOINED_DIM
+                && bms_is_member(ik.slot, ext.jexpr_keys.cast())?
+            {
+                let (mut dim, mut pay) = (0, 0);
+                if jexpr_injective_dim_pay_inner(
+                    inner.ext,
+                    ik.slot,
+                    ext.lookup_dims,
+                    &mut dim,
+                    &mut pay,
+                )? {
+                    ext.lookup_group_pay[dim as usize] |= 1u32 << (pay as u32);
+                }
+            } else if allow_month
+                && (month_key_ok(inner_ptr, i)?
+                    || (ext.has_month
+                        && ext.month_shifted
+                        && ((ik.derive > 0
+                            && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) == 0)
+                            || (ik.src == SAGG_SRC_DIM
+                                && ik.dim == SIFT_AGG_JOINED_DIM
+                                && !bms_is_member(ik.slot, ext.jexpr_keys.cast())?))))
+            {
+                inner_cov.month = true;
+            }
+        }
+        let olen = list_len(outer_inputs)?;
+        let mut outer_month_idx = -1;
+        for i in 0..outer.nkeys {
+            let ok = &*outer.key.add(i as usize);
+            if ok.attno < 1 || ok.attno > olen {
                 return Ok(false);
             }
-            let mut inner_elem_dims = 0u64;
-            if !two_inner_ok(
+            let (mut kp, mut kcov) = (CSiftTwoKeyPlan::default(), TwoCover::default());
+            let (mut is_mon, mut key_ecol) = (false, 0);
+            if !two_map_key(
+                outer_ptr,
+                i,
+                list_nth(outer_inputs, ok.attno - 1)?,
                 inner_ptr,
-                unused_left_dim,
-                allow_vqual,
+                sub_tlist,
+                inner_tlist,
+                rdim,
                 allow_month,
                 true,
-                &mut inner_elem_dims,
+                !spine_cell_keys.is_null(),
+                &mut kcov,
+                &mut is_mon,
+                &mut key_ecol,
+                &mut kp,
                 ext_out,
-            )? {
+            )? || (is_mon && outer_month_idx >= 0)
+            {
                 return Ok(false);
             }
-            ext.base.inner_elem_dims = inner_elem_dims;
-            let mut common_mask = !0u32;
-            for s in 0..outer.nsets as usize {
-                common_mask &= *outer.set_mask.add(s);
+            ext.base.key_ecol[i as usize] = key_ecol;
+            outer_cov.add(&kcov);
+            if outer.nsets == 0 || ((common_mask >> (i as u32)) & 1) != 0 {
+                common_outer_cov.add(&kcov);
             }
-            let mut inner_cov = TwoCover {
-                elem: inner_elem_dims,
-                ..TwoCover::default()
-            };
-            let mut outer_cov = TwoCover::default();
-            let mut common_outer_cov = TwoCover::default();
-            let rdim = sift_agg_cells_range_dim(inner.ext);
-            for i in 0..inner.nkeys {
-                let ik = &*inner.key.add(i as usize);
-                if rdim >= 0 && ik.src == SAGG_SRC_DIM && ik.dim == rdim {
-                    inner_cov.rdim |= 1u32 << (ik.slot as u32);
-                } else if ik.derive == 0
-                    && ik.src == SAGG_SRC_DIM
-                    && ((ext.lookup_dims >> (ik.dim as u32)) & 1) != 0
-                    && ik.slot >= 0
-                    && ik.slot < SIFT_STAR_MAX_PAY as c_int
-                {
-                    ext.lookup_group_pay[ik.dim as usize] |= 1u32 << (ik.slot as u32);
-                } else if ik.derive == 0
-                    && ik.src == SAGG_SRC_DIM
-                    && ik.dim == SIFT_AGG_JOINED_DIM
-                    && bms_is_member(ik.slot, ext.jexpr_keys.cast())?
-                {
-                    let mut dim = 0;
-                    let mut pay = 0;
-                    if jexpr_injective_dim_pay_inner(
-                        inner.ext,
-                        ik.slot,
-                        ext.lookup_dims,
-                        &mut dim,
-                        &mut pay,
-                    )? {
-                        ext.lookup_group_pay[dim as usize] |= 1u32 << (pay as u32);
-                    }
-                } else if allow_month
-                    && (month_key_ok(inner_ptr, i)?
-                        || (ext.has_month
-                            && ext.month_shifted
-                            && ((ik.derive > 0
-                                && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) == 0)
-                                || (ik.src == SAGG_SRC_DIM
-                                    && ik.dim == SIFT_AGG_JOINED_DIM
-                                    && !bms_is_member(ik.slot, ext.jexpr_keys.cast())?))))
-                {
-                    inner_cov.month = true;
-                }
+            if is_mon {
+                outer_month_idx = i;
+                ext.base.month_key_idx = i;
             }
-            let olen = list_len(outer_inputs)?;
-            let mut outer_month_idx = -1;
-            for i in 0..outer.nkeys {
-                let ok = &*outer.key.add(i as usize);
-                if ok.attno < 1 || ok.attno > olen {
-                    return Ok(false);
-                }
-                let mut kp = CSiftTwoKeyPlan::default();
+            ext.keys[i as usize] = kp;
+        }
+        if !spine_cell_keys.is_null() {
+            let nsk = list_len(spine_cell_keys)?;
+            if nsk as usize > SIFT_STAR_MAX_KEYS {
+                return Ok(false);
+            }
+            let njk = list_len(spine_join_keys)?;
+            for s in 0..nsk {
+                let ck = list_nth(spine_cell_keys, s)?;
+                let okey = if !spine_join_keys.is_null() && s < njk {
+                    spine_key_in_outer(outer, outer_inputs, list_nth(spine_join_keys, s)?)?
+                } else {
+                    -1
+                };
                 let mut kcov = TwoCover::default();
-                let mut is_mon = false;
-                let mut key_ecol = 0;
+                let (mut dummy, mut is_mon) = (-1, false);
+                let mut skp = CSiftTwoKeyPlan::default();
                 if !two_map_key(
-                    outer_ptr,
-                    i,
-                    list_nth(outer_inputs, ok.attno - 1)?,
+                    ptr::null(),
+                    0,
+                    ck,
                     inner_ptr,
                     sub_tlist,
                     inner_tlist,
                     rdim,
                     allow_month,
                     true,
-                    !spine_cell_keys.is_null(),
+                    false,
                     &mut kcov,
                     &mut is_mon,
-                    &mut key_ecol,
-                    &mut kp,
+                    &mut dummy,
+                    &mut skp,
                     ext_out,
-                )? || (is_mon && outer_month_idx >= 0)
-                {
-                    return Ok(false);
-                }
-                ext.base.key_ecol[i as usize] = key_ecol;
-                outer_cov.add(&kcov);
-                if outer.nsets == 0 || ((common_mask >> (i as u32)) & 1) != 0 {
-                    common_outer_cov.add(&kcov);
-                }
-                if is_mon {
-                    outer_month_idx = i;
-                    ext.base.month_key_idx = i;
-                }
-                ext.keys[i as usize] = kp;
-            }
-            if !spine_cell_keys.is_null() {
-                let nsk = list_len(spine_cell_keys)?;
-                if nsk as usize > SIFT_STAR_MAX_KEYS {
-                    return Ok(false);
-                }
-                let njk = list_len(spine_join_keys)?;
-                for s in 0..nsk {
-                    let ck = list_nth(spine_cell_keys, s)?;
-                    let okey = if !spine_join_keys.is_null() && s < njk {
-                        spine_key_in_outer(outer, outer_inputs, list_nth(spine_join_keys, s)?)?
-                    } else {
-                        -1
-                    };
-                    let mut kcov = TwoCover::default();
-                    let mut dummy = -1;
-                    let mut is_mon = false;
-                    let mut skp = CSiftTwoKeyPlan::default();
-                    if !two_map_key(
-                        ptr::null(),
-                        0,
-                        ck,
-                        inner_ptr,
-                        sub_tlist,
-                        inner_tlist,
-                        rdim,
-                        allow_month,
-                        true,
-                        false,
-                        &mut kcov,
-                        &mut is_mon,
-                        &mut dummy,
-                        &mut skp,
-                        ext_out,
-                    )? {
-                        return Ok(false);
-                    }
-                    ext.spine_keys[ext.n_spine_keys as usize] = skp;
-                    ext.n_spine_keys += 1;
-                    if okey >= 0 {
-                        outer_cov.add(&kcov);
-                        if outer.nsets == 0 || ((common_mask >> (okey as u32)) & 1) != 0 {
-                            common_outer_cov.add(&kcov);
-                        }
-                    }
-                }
-            }
-            ext.base.outer_dims = outer_cov.elem;
-            ext.lookup_common_pay = common_outer_cov.lookup;
-            let multi_collapses = (ext.mapped_elem_multi_in_cols & !common_outer_cov.elem) != 0;
-            let covers_all = sift_rs_two_covers_all(
-                inner_cov.elem,
-                common_outer_cov.elem,
-                inner_cov.rdim,
-                common_outer_cov.rdim,
-                inner_cov.month,
-                common_outer_cov.month,
-                multi_collapses,
-                outer.nsets,
-                ext.lookup_group_pay.as_ptr(),
-                outer_cov.lookup.as_ptr(),
-            );
-            ext.base.naggs = outer.naggs;
-            let mut base_copy = ext.base;
-            for (j, oa) in sift_pg_base::guard::opt_slice(outer.agg, outer.naggs as usize)
-                .iter()
-                .enumerate()
-            {
-                let expr = if oa.kind != SAGG_COUNT_STAR && oa.kind != SAGG_GROUPING {
-                    if oa.arg.attno < 1 || oa.arg.attno > olen {
-                        return Ok(false);
-                    }
-                    list_nth(outer_inputs, oa.arg.attno - 1)?.cast_const()
-                } else {
-                    ptr::null()
-                };
-                if !two_map_agg(
-                    outer,
-                    j,
-                    expr,
-                    sub_tlist,
-                    inner_tlist,
-                    inner,
-                    id_attno,
-                    covers_all,
-                    true,
-                    &mut base_copy,
-                    Some(ext),
                 )? {
                     return Ok(false);
                 }
+                ext.spine_keys[ext.n_spine_keys as usize] = skp;
+                ext.n_spine_keys += 1;
+                if okey >= 0 {
+                    outer_cov.add(&kcov);
+                    if outer.nsets == 0 || ((common_mask >> (okey as u32)) & 1) != 0 {
+                        common_outer_cov.add(&kcov);
+                    }
+                }
             }
-            ext.base = base_copy;
-            Ok(true)
         }
+        ext.base.outer_dims = outer_cov.elem;
+        ext.lookup_common_pay = common_outer_cov.lookup;
+        let multi_collapses = (ext.mapped_elem_multi_in_cols & !common_outer_cov.elem) != 0;
+        let covers_all = sift_rs_two_covers_all(
+            inner_cov.elem,
+            common_outer_cov.elem,
+            inner_cov.rdim,
+            common_outer_cov.rdim,
+            inner_cov.month,
+            common_outer_cov.month,
+            multi_collapses,
+            outer.nsets,
+            ext.lookup_group_pay.as_ptr(),
+            outer_cov.lookup.as_ptr(),
+        );
+        ext.base.naggs = outer.naggs;
+        let mut base_copy = ext.base;
+        for (j, oa) in sift_pg_base::guard::opt_slice(outer.agg, outer.naggs as usize)
+            .iter()
+            .enumerate()
+        {
+            let expr = if oa.kind != SAGG_COUNT_STAR && oa.kind != SAGG_GROUPING {
+                if oa.arg.attno < 1 || oa.arg.attno > olen {
+                    return Ok(false);
+                }
+                list_nth(outer_inputs, oa.arg.attno - 1)?.cast_const()
+            } else {
+                ptr::null()
+            };
+            if !two_map_agg(
+                outer,
+                j,
+                expr,
+                sub_tlist,
+                inner_tlist,
+                inner,
+                id_attno,
+                covers_all,
+                true,
+                &mut base_copy,
+                Some(ext),
+            )? {
+                return Ok(false);
+            }
+        }
+        ext.base = base_copy;
+        Ok(true)
     })
 }

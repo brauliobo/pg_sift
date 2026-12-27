@@ -1,13 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/granule/cfilt/str_simd.c`.
-
-use core::ffi::{c_char, c_int};
-use core::mem::MaybeUninit;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_granule::granule_algo::{bitmap_rank_set, fsst_live_decode_cap, invert_bits};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, CGranuleView, CStrCell, GRANULE_FRAME_ROWS, SIFT_FSST_SLACK,
     sift_fsst_decode_strs,
@@ -36,15 +26,18 @@ use crate::shred::{
     SiftLikeNeedle, SiftLikeVerdict, sift_like_dict, sift_like_find, sift_like_needle_borrow,
     sift_like_test,
 };
+use core::ffi::{c_char, c_int};
+use core::mem::MaybeUninit;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_granule::granule_algo::{bitmap_rank_set, fsst_live_decode_cap, invert_bits};
+use sift_host::SiftError;
 use sift_pg_core::sys::simd::agg_kern::SiftStrView;
-
 #[inline]
 pub(crate) fn cfs_invert_impl(bits: *mut u64, n: u32) {
     let nw = (n as usize).div_ceil(64);
-    // SAFETY: `bits` holds at least `nw` writable `u64` words.
     invert_bits(unsafe { raw_slice_mut(bits, nw) }, n);
 }
-
 #[inline]
 fn chunk_is_slab(enc: u16) -> bool {
     matches!(
@@ -52,7 +45,6 @@ fn chunk_is_slab(enc: u16) -> bool {
         SIFT_CENC_STR_FSST | SIFT_CENC_STR_BLOCK | SIFT_CENC_STR_INLINE | SIFT_CENC_STR_VIEW
     )
 }
-
 unsafe fn memo_keep(
     m: *mut CStrMemo,
     c: &CChunk,
@@ -60,7 +52,6 @@ unsafe fn memo_keep(
     bytes: *mut c_char,
     live: *const u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !m.is_null() {
             let mr = &mut *m;
@@ -81,7 +72,6 @@ unsafe fn memo_keep(
                 return;
             }
         }
-
         scope_free(offs);
         scope_free(bytes);
         if !live.is_null() {
@@ -89,17 +79,14 @@ unsafe fn memo_keep(
         }
     }
 }
-
 #[inline]
 fn memo_has(e: &CStrMemoEnt, rank: c_int, nnonnull: usize) -> bool {
     if e.live.is_null() {
         return true;
     }
     let words = nnonnull.div_ceil(64);
-    // SAFETY: `e.live` covers `nnonnull` ranks.
     bitmap_rank_set(Some(unsafe { raw_slice(e.live, words) }), rank as usize)
 }
-
 fn memo_fill(
     e: &CStrMemoEnt,
     c: &CChunk,
@@ -107,10 +94,8 @@ fn memo_fill(
     nrows: u16,
     out: *mut CStrCell,
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let nr = nrows as usize;
-        let nn = c.nnonnull as usize;
+        let (nr, nn) = (nrows as usize, c.nnonnull as usize);
         let (rows_opt, out_s, offs_s) = (
             if rows.is_null() {
                 None
@@ -120,8 +105,7 @@ fn memo_fill(
             raw_slice_mut(out, nr),
             raw_slice(e.offs, nn + 1),
         );
-        let mut word = 0;
-        let mut rank = 0;
+        let (mut word, mut rank) = (0, 0);
         for (j, dst) in out_s.iter_mut().enumerate() {
             let row = match rows_opt {
                 Some(rs) => rs[j] as c_int,
@@ -151,7 +135,6 @@ fn memo_fill(
         true
     }
 }
-
 fn memo_strs_in_impl(
     m: &CStrMemo,
     v: &CGranuleView,
@@ -161,8 +144,7 @@ fn memo_strs_in_impl(
     out: *mut CStrCell,
 ) -> Result<bool, SiftError> {
     let mut c = chunk_zeroed();
-    let mut opened = false;
-    let mut found = false;
+    let (mut opened, mut found) = (false, false);
     let mut i = m.n;
     while i > 0 && !found {
         i -= 1;
@@ -181,7 +163,6 @@ fn memo_strs_in_impl(
     }
     Ok(found)
 }
-
 struct StrOp {
     op: c_int,
     collid: u32,
@@ -192,16 +173,13 @@ struct StrOp {
     litlen: u32,
     nd: SiftLikeNeedle,
 }
-
 struct StrSrc {
     offs: *const u32,
     bytes: *const u8,
     views: *const c_char,
     heap: *const c_char,
 }
-
 fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if o.op == (SIFT_COL_CMP_NE as i32) {
             if len != o.litlen {
@@ -237,9 +215,7 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
         Ok(found == (o.op != (SIFT_COL_CMP_NOTCONTAINS as i32)))
     }
 }
-
 fn src_hit(o: &mut StrOp, src: &StrSrc, k: u32) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !src.offs.is_null() {
             let (o0, o1) = (*src.offs.add(k as usize), *src.offs.add(k as usize + 1));
@@ -263,7 +239,6 @@ fn src_hit(o: &mut StrOp, src: &StrSrc, k: u32) -> Result<bool, SiftError> {
         row_hit(o, p, vlen)
     }
 }
-
 fn src_bits(
     o: &mut StrOp,
     src: &StrSrc,
@@ -271,7 +246,6 @@ fn src_bits(
     dense_live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nw = (nn as usize).div_ceil(64);
         let slots = raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), nw);
@@ -336,7 +310,6 @@ fn src_bits(
         Ok(())
     }
 }
-
 fn fsst_live(
     m: *mut CStrMemo,
     o: &mut StrOp,
@@ -345,7 +318,6 @@ fn fsst_live(
     live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nn = c.nnonnull as u32;
         let words = (nn as usize).div_ceil(64);
@@ -368,7 +340,6 @@ fn fsst_live(
         if cap > MAX_ALLOC_SIZE as u64 {
             scope_free(outoff);
             scope_free(kept);
-
             return Err(corrupt_err(format!(
                 "sift: the live strings of a chunk decode past {MAX_ALLOC_SIZE} bytes"
             )));
@@ -378,13 +349,11 @@ fn fsst_live(
             Err(e) => {
                 scope_free(outoff);
                 scope_free(kept);
-
                 return Err(e);
             }
         };
         ptr::write_bytes(dense, 0, words);
-        let mut at: u64 = 0;
-        let mut next: u32 = 0;
+        let (mut at, mut next) = (0u64, 0u32);
         let res: Result<(), SiftError> = (|| {
             for w in 0..words {
                 let mut bits = *live.add(w);
@@ -424,14 +393,12 @@ fn fsst_live(
             scope_free(outoff);
             scope_free(kept);
             scope_free(out);
-
             return Err(e);
         }
         memo_keep(m, c, outoff, out.cast::<c_char>(), kept.cast_const());
         Ok(())
     }
 }
-
 fn fsst_bits(
     m: *mut CStrMemo,
     o: &mut StrOp,
@@ -439,7 +406,6 @@ fn fsst_bits(
     dense_live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nn = c.nnonnull as u32;
         let mut f = fsst_chunk_zeroed();
@@ -478,7 +444,6 @@ fn fsst_bits(
                 if !dec_ok {
                     scope_free(outoff);
                     scope_free(out);
-
                     return Err(corrupt_err("sift: a coded string does not decode"));
                 }
                 let src = StrSrc {
@@ -491,7 +456,6 @@ fn fsst_bits(
                 if let Err(e) = sb_res {
                     scope_free(outoff);
                     scope_free(out);
-
                     return Err(e);
                 }
                 memo_keep(m, c, outoff, out.cast::<c_char>(), ptr::null());
@@ -502,14 +466,12 @@ fn fsst_bits(
         res
     }
 }
-
 fn framed_live(
     o: &mut StrOp,
     c: &CChunk,
     live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nn = c.nnonnull as u32;
         let words = (nn as usize).div_ceil(64);
@@ -526,8 +488,7 @@ fn framed_live(
         {
             output.fill(MaybeUninit::new(0));
             if input.iter().any(|&word| word != 0) {
-                let mut offs = ptr::null_mut();
-                let mut bytes = ptr::null_mut();
+                let (mut offs, mut bytes) = (ptr::null_mut(), ptr::null_mut());
                 let mut cnt: c_int = 0;
                 { sift_rs_frame_strs(c, frame as u32, &mut offs, &mut bytes, &mut cnt) }?;
                 let src = StrSrc {
@@ -543,17 +504,14 @@ fn framed_live(
                     input.as_ptr(),
                     output.as_mut_ptr().cast(),
                 );
-
                 scope_free(offs);
                 scope_free(bytes);
-
                 r?;
             }
         }
         Ok(())
     }
 }
-
 pub(crate) fn cfstr_bits_live_in_impl(
     m: *mut CStrMemo,
     cp: &CCfiltPred,
@@ -562,7 +520,6 @@ pub(crate) fn cfstr_bits_live_in_impl(
     live_nn: u32,
     dense: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let pr = &*cp.pred;
         let v = &*pr.vals;
@@ -642,7 +599,6 @@ pub(crate) fn cfstr_bits_live_in_impl(
                     if let Err(e) = r {
                         scope_free(offs);
                         scope_free(bytes);
-
                         return Err(e);
                     }
                     memo_keep(m, c, offs, bytes, ptr::null());
@@ -655,9 +611,6 @@ pub(crate) fn cfstr_bits_live_in_impl(
         Ok(!o.unsure)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_cfstr_memo_strs_in(
     m: *const CStrMemo,
     v: *const CGranuleView,
@@ -668,18 +621,15 @@ pub unsafe fn sift_r3_cfstr_memo_strs_in(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid pointers.
-        let found = memo_strs_in_impl(unsafe { &*m }, unsafe { &*v }, col, rows, nrows, out)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *found_out = found };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let found = memo_strs_in_impl(&*m, &*v, col, rows, nrows, out)?;
+            *found_out = found;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_cfstr_bits_live_in(
     m: *mut CStrMemo,
     cp: *const CCfiltPred,
@@ -690,7 +640,6 @@ pub unsafe fn sift_r3_cfstr_bits_live_in(
     handled_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let handled = cfstr_bits_live_in_impl(m, &*cp, &*c, dense_live, live_nn, dense)?;
@@ -700,9 +649,6 @@ pub unsafe fn sift_r3_cfstr_bits_live_in(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_cfstr_bits_live(
     cp: *const CCfiltPred,
     c: *const CChunk,
@@ -712,8 +658,8 @@ pub unsafe fn sift_r3_cfstr_bits_live(
     handled_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `sift_cfstr_memo_active` returns the current backend memo or null.
-    let m = unsafe { sift_cfstr_memo_active() };
-    // SAFETY: delegates to `sift_r3_cfstr_bits_live_in`.
-    unsafe { sift_r3_cfstr_bits_live_in(m, cp, c, dense_live, live_nn, dense, handled_out, err) }
+    unsafe {
+        let m = sift_cfstr_memo_active();
+        sift_r3_cfstr_bits_live_in(m, cp, c, dense_live, live_nn, dense, handled_out, err)
+    }
 }

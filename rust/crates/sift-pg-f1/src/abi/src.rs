@@ -1,19 +1,10 @@
-//! Typed `#[repr(C)]` C-ABI mirrors for `SiftF1Src`, `SiftColSource`,
-//! `SiftDirSnapshot`, `SiftColIndexStats`, `SiftAggSpec`, and `ScanKeyData`.
-
-use core::ffi::{c_int, c_void};
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::ffi::CItemPointerData;
-pub use sift_pg_agg_exec::shared::f1_abi_src::{SiftAggInColC, SiftAggInputC};
-
-use sift_abi::{HostMemCtx, HostRel};
-
 use crate::abi::engine::CSiftVis;
 use crate::abi::ws::{
     SIFT_AGG_MAX_COLS, SIFT_AGG_MAX_MASKS, SIFT_F1_MAX_ELEM_ARRAYS, SIFT_F1_MAX_ELEM_COLS,
     SIFT_F1_MAX_TYPE_TESTS, SiftF1ElemBatchC, SiftF1RelC, SiftF1SrcElemsC, SiftF1TypeTestC,
     SiftSrcUnitC, SiftSrcVecC, SiftVexprMaskInC,
 };
+pub use crate::consts::INDEX_MAX_KEYS;
 use crate::core::SiftColBatchC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::misc_state::SiftKeyRangeC;
@@ -27,13 +18,15 @@ use crate::store_run::member::SiftF1MemberC;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::{SiftCWbufKeysC, SiftCWbufTokenC, SiftSegEntryC};
-
-pub use crate::consts::INDEX_MAX_KEYS;
+use core::ffi::{c_int, c_void};
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostMemCtx, HostRel};
+pub use sift_pg_agg_exec::shared::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 pub const SIFT_F1_MAX_TEXT_TESTS: usize = 8;
 pub const SIFT_TOMB_MEMO: usize = 4;
 pub const SIFT_F1_MAX_READ: usize =
     SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + SIFT_F1_MAX_ELEM_ARRAYS * (SIFT_F1_MAX_ELEM_COLS + 1);
-
 /// C-ABI mirror of `SiftColIndexStats` (`src/col/api/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -51,7 +44,6 @@ pub struct SiftColIndexStatsC {
     pub clean_frac: f64,
     pub heap_pages: u32,
 }
-
 /// C-ABI mirror of `SiftDirSnapshot` (`src/core/f1/page.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -63,19 +55,12 @@ pub struct SiftDirSnapshotC {
     pub chain: *mut u32,
     pub nchain: c_int,
 }
-
 impl SiftDirSnapshotC {
-    /// Returns a pointer to the flexible array member `segs[]`.
-    ///
-    /// # Safety
-    /// `self` must point to a valid `SiftDirSnapshot` allocation.
     #[inline]
     pub unsafe fn segs_ptr(&self) -> *const SiftSegEntryC {
-        // SAFETY: `segs[]` immediately follows the 736-byte fixed header.
         unsafe { (self as *const Self).add(1).cast::<SiftSegEntryC>() }
     }
 }
-
 /// C-ABI mirror of `SiftAggSource` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -87,7 +72,6 @@ pub struct SiftAggSourceC {
     pub raise: *const c_void,
     pub granules: *const c_void,
 }
-
 /// C-ABI mirror of `SiftDeltaReader` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,7 +80,6 @@ pub struct SiftDeltaReaderC {
     pub source: *mut c_void,
     pub position: u32,
 }
-
 /// C-ABI mirror of `SiftF1TextTest` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -106,7 +89,6 @@ pub struct SiftF1TextTestC {
     pub dict: *const c_void,
     pub pass: *mut bool,
 }
-
 /// C-ABI mirror of `SiftVec` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -125,7 +107,6 @@ pub struct SiftVecC {
     pub typlen: i16,
     pub typbyval: bool,
 }
-
 /// C-ABI mirror of `SiftF1Src` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -213,7 +194,6 @@ pub struct SiftF1SrcC {
     pub ords: [u32; SIFT_VEC_LEN],
     pub tids: [CItemPointerData; SIFT_VEC_LEN],
 }
-
 /// C-ABI mirror of `SiftAggSpec` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -229,7 +209,6 @@ pub struct SiftAggSpecC {
     pub tid_hi: u64,
     pub _tail: [u64; 4],
 }
-
 /// C-ABI mirror of PostgreSQL `ScanKeyData` (`access/skey.h`, 72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -242,14 +221,12 @@ pub struct ScanKeyDataC {
     pub _sk_func: [u64; 6],
     pub sk_argument: usize,
 }
-
 /// C-ABI mirror of `SiftRing` (`src/core/ring.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRingC {
     pub count: u32,
 }
-
 /// C-ABI mirror of `SiftTombMemo` (`src/core/f1/tomb/tomb.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -258,7 +235,6 @@ pub struct SiftTombMemoC {
     pub verdict: [u8; SIFT_TOMB_MEMO],
     pub ring: SiftRingC,
 }
-
 /// C-ABI mirror of `SiftColSource` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -353,7 +329,6 @@ pub struct SiftColSourceC {
     pub gmem: [*mut ColGOrdMemC; SIFT_GORD_PIN_MAX],
     pub tests: [ColTestC; COL_TEST_CACHE],
 }
-
 const _: () = {
     assert!(core::mem::size_of::<ScanKeyDataC>() == 72);
     assert!(core::mem::offset_of!(ScanKeyDataC, sk_flags) == 0);

@@ -1,36 +1,18 @@
-//! Rust orchestration replacing ALL probing, caching, batching, two-hop
-//! spooling, table/index conditional locking, covering-index search, and
-//! journal probing loops from `f2_scope_pg_w5b_leaf.c` & `f2_scope_pg_v3_leaf.c`.
-
 pub mod ixscan;
 pub mod journal;
+use crate::host::{p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth_oid};
+use crate::scope::store::cfg::structs::{CScopeCfgFull, CScopeKeyDecl};
+use crate::scope::store::pg::host_try_copy;
+use crate::scope::store::pg::part_manifest::{sift_pg_w5b_rel_index, sift_pg_w6b_index_open_share};
+use crate::scope::store::pg::phase_stats::{
+    sift_pg_f2_gate, sift_pg_rel_oid, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
+    sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am, sift_pg_w6b_index_close_share,
+};
+use crate::scope::store::spool::ScopeSpool;
+use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::host::p_bms_free;
-use crate::host::p_bms_members;
-use crate::host::p_list_free;
-use crate::host::p_list_len;
-use crate::host::p_list_nth_oid;
-use crate::shared::CSiftPartTailView;
-use crate::shared::CSiftPartitionEntry;
-
-use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::cfg::structs::CScopeKeyDecl;
-use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::part_manifest::sift_pg_w5b_rel_index;
-use crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share;
-use crate::scope::store::pg::phase_stats::sift_pg_f2_gate;
-use crate::scope::store::pg::phase_stats::sift_pg_rel_oid;
-use crate::scope::store::pg::phase_stats::sift_pg_w4_index_close_nolock;
-use crate::scope::store::pg::phase_stats::sift_pg_w4_rel_close_nolock;
-use crate::scope::store::pg::phase_stats::sift_pg_w4_table_close_nolock;
-use crate::scope::store::pg::phase_stats::sift_pg_w5b_rel_is_scope_am;
-use crate::scope::store::pg::phase_stats::sift_pg_w6b_index_close_share;
-use crate::scope::store::spool::ScopeSpool;
-
 #[repr(C)]
 pub(crate) struct ScopeRelFull {
     pub schema: *mut c_char,
@@ -39,7 +21,6 @@ pub(crate) struct ScopeRelFull {
     pub b: *mut c_char,
     pub index_name: *mut c_char,
 }
-
 #[repr(C)]
 pub(crate) struct ScopeSpecFull {
     pub key_name: *mut c_char,
@@ -51,14 +32,12 @@ pub(crate) struct ScopeSpecFull {
     pub max_multiplicity: f64,
     pub text: *mut c_char,
 }
-
 #[repr(C)]
 pub(crate) struct ScopeSpecsPrefix {
     pub n: i32,
     pub _pad: i32,
     pub s: [*const ScopeSpecFull; 4],
 }
-
 #[repr(C)]
 pub(crate) struct ListLookupDeclPrefix {
     pub(crate) list_path: *mut c_char,
@@ -66,7 +45,6 @@ pub(crate) struct ListLookupDeclPrefix {
     pub(crate) schema: [*mut c_char; 2],
     pub(crate) relation: [*mut c_char; 2],
 }
-
 #[derive(Copy, Clone)]
 pub(crate) struct AttrMeta {
     pub(crate) attnum: i16,
@@ -76,7 +54,6 @@ pub(crate) struct AttrMeta {
     pub(crate) len: i16,
     pub(crate) align: i8,
 }
-
 #[repr(C)]
 pub(crate) struct JournalCtx {
     pub(crate) pred: [*mut c_void; 2],
@@ -90,7 +67,6 @@ pub(crate) struct JournalCtx {
     pub(crate) out: *mut ScopeSpool,
     pub(crate) visits: u64,
 }
-
 pub(crate) struct ProberState {
     pub(crate) scan: [u64; 10], // SiftIxScan (80 bytes)
     pub(crate) rel: *mut HostRel,
@@ -105,7 +81,6 @@ pub(crate) struct ProberState {
     pub(crate) collected: Vec<i64>,
     pub(crate) visits: u64,
 }
-
 pub(crate) unsafe fn rel_attr_meta(rel: *mut HostRel, attnum: i16) -> AttrMeta {
     let mut attr = AttrMeta {
         attnum,
@@ -128,9 +103,7 @@ pub(crate) unsafe fn rel_attr_meta(rel: *mut HostRel, attnum: i16) -> AttrMeta {
     };
     attr
 }
-
 /* ---- BMS to Bloom & Delta Chain Overlap ---- */
-
 pub(crate) unsafe fn sift_pg_w5b_bms_to_bloom(attrs: *mut c_void) -> u64 {
     let mut bloom = 0u64;
     for bit in p_bms_members(attrs as usize as u64) {
@@ -139,8 +112,6 @@ pub(crate) unsafe fn sift_pg_w5b_bms_to_bloom(attrs: *mut c_void) -> u64 {
     p_bms_free(attrs as usize as u64);
     bloom
 }
-
-/// Callback invoked from `sift_manifest_walk_partitions` (`f2_scope_pg_access.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     rel: *mut HostRel,
@@ -192,7 +163,6 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     unsafe { crate::host::sift_col_delta_chain_free(&raw mut chain) };
     overlaps
 }
-
 pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
     rel: *mut HostRel,
     version: u64,
@@ -223,9 +193,7 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
     }
     st
 }
-
 /* ---- Scope / Derived Conditional Table & Index Locking ---- */
-
 pub(crate) unsafe fn lock_nowait_push(
     oid: u32,
     locks: *mut *mut c_void,
@@ -242,7 +210,6 @@ pub(crate) unsafe fn lock_nowait_push(
     if a_u2 == 0 {
         return Ok(false);
     }
-
     let st2 = unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_lappend_oid(locks.cast(), u64::from(oid), err)
     };
@@ -252,7 +219,6 @@ pub(crate) unsafe fn lock_nowait_push(
     }
     Ok(true)
 }
-
 pub(crate) unsafe fn lock_inputs_vec(
     mut tables: Vec<u32>,
     mut indexes: Vec<u32>,
@@ -321,7 +287,6 @@ pub(crate) unsafe fn lock_inputs_vec(
     }
     Ok(true)
 }
-
 pub(crate) unsafe fn push_input_table(
     tables: &mut Vec<u32>,
     fact: u32,
@@ -345,7 +310,6 @@ pub(crate) unsafe fn push_input_table(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn lock_scope_tables_inner(
     rel: *mut HostRel,
     ord: i32,
@@ -386,7 +350,6 @@ pub(crate) unsafe fn lock_scope_tables_inner(
     }
     unsafe { lock_inputs_vec(tables, Vec::new(), locks, err) }
 }
-
 pub(crate) unsafe fn sift_pg_w5b_scope_tables_lock_nowait(
     rel: *mut HostRel,
     ord: i32,
@@ -394,15 +357,16 @@ pub(crate) unsafe fn sift_pg_w5b_scope_tables_lock_nowait(
     locked_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { lock_scope_tables_inner(rel, ord, locks, err) } {
-        Ok(ok) => {
-            unsafe { *locked_out = ok };
-            SiftStatus::Ok
+    unsafe {
+        match lock_scope_tables_inner(rel, ord, locks, err) {
+            Ok(ok) => {
+                *locked_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -410,7 +374,6 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     locked_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sift_pg_w5b_rel_is_scope_am(index) {
             return sift_pg_w5b_scope_tables_lock_nowait(index, 0, locks, locked_out, err);
@@ -479,19 +442,15 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
         }
     }
 }
-
 pub(crate) unsafe fn sift_pg_w5b_scope_tables_unlock(locks: *mut c_void) {
     let n = p_list_len(locks as usize as u64);
     for i in 0..n {
         let oid = p_list_nth_oid(locks as usize as u64, i);
-
         unsafe { crate::scope::store::pg::reads::sift_f2s_pg_unlock_relation_oid(u64::from(oid)) };
     }
     p_list_free(locks as usize as u64);
 }
-
 /* ---- Pair Types / Keymap Open / Build Pairs Leads / Covering Key Index ---- */
-
 pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
     rel: *mut HostRel,
     member: i16,
@@ -511,7 +470,6 @@ pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_key_map_open_rel(
     heap: *mut HostRel,
     ix: *mut c_void,
@@ -535,7 +493,6 @@ pub(crate) unsafe fn sift_pg_key_map_open_rel(
         )
     }
 }
-
 pub(crate) unsafe fn sift_pg_build_pairs_leads(
     heap: *mut HostRel,
     ix: *mut c_void,
@@ -573,7 +530,6 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_w5b_key_index(
     rel: *mut HostRel,
     btree: u32,
@@ -582,13 +538,11 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
     ix_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let key = rel_attr_meta(rel, key_att);
         let mut def = ptr::null_mut();
         crate::try_status!(sift_pg_w6b_index_open_share(btree, &mut def, err));
         let mut sk = [0u64; 9];
-
         let st_sk = crate::scope::store::pg::storage::sift_f2s_pg_scope_key_eq_init(
             1,
             sk.as_mut_ptr().cast(),
@@ -608,7 +562,6 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
             err,
         );
         let eq_oid = fna_u1 as u32;
-
         let check_leads = |ix: *mut c_void, err: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
             let mut a_u4: u64 = 0;
             let st = crate::scope::store::pg::storage::sift_f2s_pg_transaction_id_precedes(
@@ -652,7 +605,6 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                 Ok(a2_i1 > 0)
             }
         };
-
         let mut found: *mut c_void = ptr::null_mut();
         let mut best: *mut c_void = ptr::null_mut();
         match check_leads(def.cast(), err) {
@@ -770,9 +722,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
         SiftStatus::Ok
     }
 }
-
 /* ---- IxScan & Prober Helpers ---- */
-
 pub(crate) unsafe fn open_pair_rel_and_bt(
     heap: *mut HostRel,
     ix: *mut c_void,
@@ -803,7 +753,6 @@ pub(crate) unsafe fn open_pair_rel_and_bt(
     }
     Ok((rel.cast(), bix.cast(), att_a, att_b))
 }
-
 pub(crate) unsafe fn ixscan_key_datum(
     typid: u32,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
@@ -822,6 +771,5 @@ pub(crate) unsafe fn ixscan_key_datum(
     })?;
     Ok(a_u2)
 }
-
 pub(crate) use crate::scope::store::pg::probe::ixscan::*;
 pub(crate) use crate::scope::store::pg::probe::journal::*;

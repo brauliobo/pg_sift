@@ -1,68 +1,24 @@
-//! Zero-longjmp host callback declarations and direct Rust-to-Rust BM25 calls
-//! for `bm25` segment modules.
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::{SIFT_CT_AUTO, SiftTermInfo};
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use super::*;
-
 #[allow(unused_imports)]
 pub(crate) use crate::dispatch::io::seg_bad_format_err;
-pub(crate) use crate::dispatch::io::seg_bump_dead_windows;
-pub(crate) use crate::dispatch::io::seg_call_attr_close;
-pub(crate) use crate::dispatch::io::seg_call_attr_fetch;
-pub(crate) use crate::dispatch::io::seg_call_bulkdelete_cb;
-pub(crate) use crate::dispatch::io::seg_call_progress;
-pub(crate) use crate::dispatch::io::seg_call_read_term;
-pub(crate) use crate::dispatch::io::seg_corrupt_hdr;
-pub(crate) use crate::dispatch::io::seg_corrupt_msg;
-pub(crate) use crate::dispatch::io::seg_docdir_get;
-pub(crate) use crate::dispatch::io::seg_docdir_ready;
-pub(crate) use crate::dispatch::io::seg_live_clear;
-pub(crate) use crate::dispatch::io::seg_live_copy;
-pub(crate) use crate::dispatch::io::seg_live_dirty;
-pub(crate) use crate::dispatch::io::seg_live_ndead;
-pub(crate) use crate::dispatch::io::seg_live_write;
-pub(crate) use crate::dispatch::io::seg_live2_clear;
-pub(crate) use crate::dispatch::io::seg_live2_dead;
-pub(crate) use crate::dispatch::io::seg_live2_dirty;
-pub(crate) use crate::dispatch::io::seg_live2_header;
-pub(crate) use crate::dispatch::io::seg_live2_region;
-pub(crate) use crate::dispatch::io::seg_live2_set_dead;
-pub(crate) use crate::dispatch::io::seg_live2_write;
-pub(crate) use crate::dispatch::io::seg_maint_budget;
-pub(crate) use crate::dispatch::io::seg_mark_dirty;
-pub(crate) use crate::dispatch::io::seg_note_docdir_read;
-pub(crate) use crate::dispatch::io::seg_read_header;
-pub(crate) use crate::dispatch::io::seg_sink_docs;
-pub(crate) use crate::dispatch::io::seg_sink_postings;
-pub(crate) use crate::dispatch::io::seg_sink_term;
-pub(crate) use crate::dispatch::io::seg_spool_pool;
-pub(crate) use crate::dispatch::io::seg_spool_shared;
-pub(crate) use crate::dispatch::io::seg_sr_init;
-pub(crate) use crate::dispatch::io::seg_sr_read;
-pub(crate) use crate::dispatch::io::seg_sr_release;
-pub(crate) use crate::dispatch::io::seg_sr_unlock;
-pub(crate) use crate::dispatch::io::seg_sw_begin;
-pub(crate) use crate::dispatch::io::seg_sw_finish;
-pub(crate) use crate::dispatch::io::seg_sw_tell;
-pub(crate) use crate::dispatch::io::seg_sw_write;
-pub(crate) use crate::dispatch::io::seg_sw_write_spool;
-pub(crate) use crate::dispatch::io::seg_test_segfmt;
-pub(crate) use crate::dispatch::io::seg_wt_bm25_f21;
-pub(crate) use crate::dispatch::io::seg_wt_write_seghdr;
-pub(crate) use crate::dispatch::io::segcache_get;
-pub(crate) use crate::dispatch::io::segcache_has;
-pub(crate) use crate::dispatch::io::segcache_ready;
+pub(crate) use crate::dispatch::io::{
+    seg_bump_dead_windows, seg_call_attr_close, seg_call_attr_fetch, seg_call_bulkdelete_cb,
+    seg_call_progress, seg_call_read_term, seg_corrupt_hdr, seg_corrupt_msg, seg_docdir_get,
+    seg_docdir_ready, seg_live_clear, seg_live_copy, seg_live_dirty, seg_live_ndead,
+    seg_live_write, seg_live2_clear, seg_live2_dead, seg_live2_dirty, seg_live2_header,
+    seg_live2_region, seg_live2_set_dead, seg_live2_write, seg_maint_budget, seg_mark_dirty,
+    seg_note_docdir_read, seg_read_header, seg_sink_docs, seg_sink_postings, seg_sink_term,
+    seg_spool_pool, seg_spool_shared, seg_sr_init, seg_sr_read, seg_sr_release, seg_sr_unlock,
+    seg_sw_begin, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_sw_write_spool, seg_test_segfmt,
+    seg_wt_bm25_f21, seg_wt_write_seghdr, segcache_get, segcache_has, segcache_ready,
+};
 #[allow(unused_imports)]
 pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
-
+use crate::{SIFT_CT_AUTO, SiftTermInfo};
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- Direct Rust-to-Rust BM25 calls replacing former `seg_host.c` bounces ---- */
-
 #[inline]
 pub unsafe fn seg_chunk_encode(
     pm: *const u64,
@@ -71,11 +27,9 @@ pub unsafe fn seg_chunk_encode(
     out_len: *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust chunk encoder.
     unsafe { *out_len = crate::chunk::sift_chunk_encode(pm, om, SIFT_CT_AUTO, out_buf) as u32 };
     SiftStatus::Ok
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_chunk_inspect(
@@ -90,7 +44,6 @@ pub unsafe fn seg_chunk_inspect(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let all = [u64::MAX; 4];
-    // SAFETY: direct Rust chunk inspection.
     unsafe {
         *out_count = crate::chunk::sift_chunk_count(chunk);
         *out_bad = crate::chunk::sift_chunk_check(chunk, chunk_len);
@@ -102,7 +55,6 @@ pub unsafe fn seg_chunk_inspect(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_postw_open(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
@@ -113,7 +65,6 @@ pub unsafe fn seg_postw_open(
     out_pw: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust posting writer creation.
     unsafe {
         let pw = crate::postw_api::sift_postw_begin(sw, rf, mcxt);
         if spool_bytes != 0 {
@@ -135,7 +86,6 @@ pub unsafe fn seg_postw_open(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_postw_emit_term(
     pw: *mut c_void,
@@ -149,11 +99,9 @@ pub unsafe fn seg_postw_emit_term(
     }
     unsafe extern "C" fn tramp(ctx: *mut c_void, info: *mut SiftTermInfo) {
         let w = ctx.cast::<Wrap>();
-        // SAFETY: invokes `cb` with original `arg` and const `info`.
         unsafe { ((*w).cb)((*w).arg, info.cast_const()) };
     }
     let mut wrap = Wrap { cb, arg };
-    // SAFETY: `wrap` lives for the duration of `postw_emit_term_status`.
     unsafe {
         crate::postw_api::postw_emit_term_status(
             pw.cast(),
@@ -163,7 +111,6 @@ pub unsafe fn seg_postw_emit_term(
         )
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_dictw_begin(
@@ -178,7 +125,6 @@ pub unsafe fn seg_dictw_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut dw = core::ptr::null_mut();
-    // SAFETY: direct Rust dict writer creation.
     unsafe {
         crate::try_status!(crate::dict_api::dict_writer_begin_status(
             sw,
@@ -197,7 +143,6 @@ pub unsafe fn seg_dictw_begin(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_dictw_adopt_fst(
     dw: *mut c_void,
@@ -205,11 +150,9 @@ pub unsafe fn seg_dictw_adopt_fst(
     estimate: u64,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust dict writer adopt_fst.
     unsafe { crate::dict_api::sift_dict_writer_adopt_fst(dw.cast(), sp, estimate) };
     SiftStatus::Ok
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_dict_open(
@@ -223,7 +166,6 @@ pub unsafe fn seg_dict_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut d = core::ptr::null_mut();
-    // SAFETY: direct Rust dict open.
     unsafe {
         crate::try_status!(crate::dict_read_api::dict_open_status(
             sr, hdr, f21, mcxt, &mut d, err
@@ -238,7 +180,6 @@ pub unsafe fn seg_dict_open(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_dict_scan(
     dict: *mut c_void,
@@ -247,7 +188,6 @@ pub unsafe fn seg_dict_scan(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut wrap = crate::host::DictVisitU8Wrap { cb, arg };
-    // SAFETY: direct Rust dict scan.
     unsafe {
         crate::dict_read_api::sift_dict_scan(
             dict.cast(),
@@ -261,7 +201,6 @@ pub unsafe fn seg_dict_scan(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_dict_iter_new(
     dict: *mut c_void,
@@ -272,7 +211,6 @@ pub unsafe fn seg_dict_iter_new(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = core::ptr::null_mut();
-    // SAFETY: direct Rust dict iter open.
     unsafe {
         let st = crate::dict_read_api::dict_iter_open_status(
             dict.cast(),
@@ -288,7 +226,6 @@ pub unsafe fn seg_dict_iter_new(
         st
     }
 }
-
 #[inline]
 pub unsafe fn seg_dict_iter_next(
     it: *mut c_void,
@@ -298,7 +235,6 @@ pub unsafe fn seg_dict_iter_next(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust dict iter next.
     unsafe {
         crate::dict_read_api::dict_iter_next_skipping_status(
             it.cast(),
@@ -314,18 +250,15 @@ pub unsafe fn seg_dict_iter_next(
         )
     }
 }
-
 #[inline]
 pub unsafe fn seg_refresh_bounds(
     seg: *mut CSiftSegment,
     rf: *const CSiftScoreRef,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust refresh_bounds.
     unsafe { crate::livebounds_api::sift_seg_refresh_bounds(seg, rf) };
     SiftStatus::Ok
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_doc_field_dl(
@@ -339,13 +272,11 @@ pub unsafe fn seg_doc_field_dl(
     out: *mut u16,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust doc_field_dl.
     unsafe {
         *out = crate::fielddl_api::sift_seg_doc_field_dl(seg, dc, page, off, legacy, nf, field)
     };
     SiftStatus::Ok
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_doc_fields(
@@ -358,22 +289,18 @@ pub unsafe fn seg_doc_fields(
     out: *mut u16,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust doc_fields.
     unsafe { crate::fielddl_api::sift_seg_doc_fields(seg, dc, page, off, legacy, nf, out) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_index_nfields(
     seg: *mut CSiftSegment,
     out: *mut c_int,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust index_nfields.
     unsafe { *out = crate::fielddl_api::sift_seg_index_nfields(seg) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_legacy_field_dl(
     seg: *mut CSiftSegment,
@@ -382,11 +309,9 @@ pub unsafe fn seg_legacy_field_dl(
     out: *mut *mut u16,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust legacy_field_dl.
     unsafe { *out = crate::fielddl_api::sift_seg_legacy_field_dl(seg, nf, mcxt) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_post_open(
     seg: *mut CSiftSegment,
@@ -396,7 +321,6 @@ pub unsafe fn seg_post_open(
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust posting open.
     unsafe {
         let pc = if stream_mode {
             crate::posting_api::sift_post_open_stream(&raw mut (*seg).sr, info, mcxt)
@@ -407,18 +331,15 @@ pub unsafe fn seg_post_open(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_post_group_tf(
     pc: *mut c_void,
     dst: *mut u8,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust post_group_tf.
     unsafe { crate::posting_tf_api::sift_post_group_tf(pc.cast(), dst) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_post_pos_reader(
     pc: *mut c_void,
@@ -426,11 +347,9 @@ pub unsafe fn seg_post_pos_reader(
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust pos_reader.
     unsafe { *out = crate::pos_api::sift_post_pos_reader(pc, mcxt).cast() };
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_post_pos_next(
     pr: *mut c_void,
@@ -438,11 +357,9 @@ pub unsafe fn seg_post_pos_next(
     out: *mut *const u8,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust pos_next.
     unsafe { *out = crate::pos_api::sift_post_pos_next(pr.cast(), len) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_post_pos_record(
     pr: *mut c_void,
@@ -451,22 +368,18 @@ pub unsafe fn seg_post_pos_record(
     out: *mut *const u8,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust pos_record.
     unsafe { *out = crate::pos_api::sift_post_pos_record(pr.cast(), rank, len) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_cur_next(
     cur: *mut c_void,
     out: *mut *const SiftGrp,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust cur_next.
     unsafe { *out = crate::bitmap_api::cur_next(cur.cast()) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_cur_peek_gid(
     cur: *mut c_void,
@@ -474,11 +387,9 @@ pub unsafe fn seg_cur_peek_gid(
     out: *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust cur_peek_gid.
     unsafe { *out = crate::bitmap_api::sift_cur_peek_gid(cur.cast(), target) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn seg_cur_seek(
     cur: *mut c_void,
@@ -486,7 +397,6 @@ pub unsafe fn seg_cur_seek(
     out: *mut *const SiftGrp,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust cur_seek.
     unsafe { *out = crate::bitmap_api::cur_seek(cur.cast(), target) };
     SiftStatus::Ok
 }

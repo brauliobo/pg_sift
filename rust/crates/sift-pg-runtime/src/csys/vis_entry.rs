@@ -1,20 +1,11 @@
-//! Direct C-ABI entrypoints for `core/visibility/visibility.h` via `pg_rs_call`,
-//! eliminating all `SIFT_RS_CALL` trampolines from `src/host_pg/core_vis_pg.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
 use crate::crt::pg_rs_call;
 use crate::csys::vis::{
     CSiftVis, SiftTidTestFn, SiftVisNextFn, sift_rs_vis_begin, sift_rs_vis_blocks_allvisible,
     sift_rs_vis_count, sift_rs_vis_fetch, sift_rs_vis_filter_mask, sift_rs_vis_filter_page,
     sift_rs_vis_sb_mask, sift_rs_vis_stream_begin,
 };
-
-/// Direct C-ABI export replacing `sift_vis_count` (`core/visibility/visibility.h`).
-///
-/// # Safety
-/// `heap`, `visible`, and `clean` must be valid.
+use core::ffi::{c_int, c_void};
+use core::ptr;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_count(
     heap: *mut sift_abi::HostRel,
@@ -22,18 +13,12 @@ pub unsafe extern "C" fn sift_vis_count(
     visible: *mut u32,
     clean: *mut u32,
 ) {
-    // SAFETY: pushes/pops `SiftFfiFrame` and calls Rust visibility counter.
     unsafe {
         pg_rs_call(heap, |eb| {
             sift_rs_vis_count(heap, nblocks, visible, clean, eb)
         });
     }
 }
-
-/// Direct C-ABI export replacing `sift_vis_begin` (`core/visibility/visibility.h`).
-///
-/// # Safety
-/// `v`, `heap`, `snapshot`, and `index` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_begin(
     v: *mut CSiftVis,
@@ -42,52 +27,32 @@ pub unsafe extern "C" fn sift_vis_begin(
     index: *mut sift_abi::HostRel,
     dir_version: u32,
 ) {
-    // SAFETY: pushes/pops `SiftFfiFrame` and initializes `SiftVis`.
     unsafe {
         pg_rs_call(heap, |eb| {
             sift_rs_vis_begin(v, heap, snapshot, index, dir_version, eb)
         });
     }
 }
-
-/// Direct C-ABI export replacing `sift_vis_sb_mask` (`core/visibility/visibility.h`).
-///
-/// # Safety
-/// `v` and `pagemask` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_sb_mask(v: *mut CSiftVis, sb: u32, pagemask: *mut u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let heap = (*v).heap;
-
         pg_rs_call(heap, |eb| sift_rs_vis_sb_mask(v, sb, pagemask, eb));
     }
 }
-
-/// Direct C-ABI export replacing `sift_vis_blocks_allvisible` (`core/visibility/visibility.h`).
-///
-/// # Safety
-/// `v`, `blocks`, and `bits` must be valid.
 pub unsafe extern "C" fn sift_vis_blocks_allvisible(
     v: *mut CSiftVis,
     blocks: *const u32,
     n: u32,
     bits: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let heap = (*v).heap;
-
         pg_rs_call(heap, |eb| {
             sift_rs_vis_blocks_allvisible(v, blocks, n, bits, eb)
         });
     }
 }
-
-/// Direct C-ABI export replacing `sift_vis_filter_mask` (`core/visibility/visibility.h`).
-///
-/// # Safety
-/// `offmask`, `test`, and `arg` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_filter_mask(
     blk: u32,
@@ -96,7 +61,6 @@ pub unsafe extern "C" fn sift_vis_filter_mask(
     arg: *mut c_void,
 ) -> c_int {
     let mut left: c_int = 0;
-    // SAFETY: pushes/pops `SiftFfiFrame` and filters offset mask.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_vis_filter_mask(blk, offmask, test, arg, &mut left, eb)
@@ -104,11 +68,6 @@ pub unsafe extern "C" fn sift_vis_filter_mask(
     }
     left
 }
-
-/// Direct C-ABI export replacing `sift_vis_stream_begin` (`core/visibility/visibility.h`).
-///
-/// # Safety
-/// `v`, `next`, and `arg` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_stream_begin(
     v: *mut CSiftVis,
@@ -116,50 +75,35 @@ pub unsafe extern "C" fn sift_vis_stream_begin(
     arg: *mut c_void,
     whole: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let heap = (*v).heap;
-
         pg_rs_call(heap, |eb| sift_rs_vis_stream_begin(v, next, arg, whole, eb));
     }
 }
-
-/// Direct C-ABI export replacing `sift_vis_filter_page` (`core/visibility/visibility.h`).
-///
-/// # Safety
-/// `v` and `offmask` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_filter_page(
     v: *mut CSiftVis,
     blk: u32,
     offmask: *mut u64,
 ) -> c_int {
-    let mut left: c_int = 0;
-    // SAFETY: `v` is a valid `SiftVis` pointer.
-    let heap = unsafe { (*v).heap };
-    // SAFETY: pushes/pops `SiftFfiFrame` and filters heap/table page visibility.
     unsafe {
+        let mut left: c_int = 0;
+        let heap = (*v).heap;
         pg_rs_call(heap, |eb| {
             sift_rs_vis_filter_page(v, blk, offmask, &mut left, eb)
         });
+        left
     }
-    left
 }
-
-/// Direct C-ABI export replacing `sift_vis_fetch` (`core/visibility/visibility.h`).
-///
-/// # Safety
-/// `v`, `tid`, and `slot` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_fetch(
     v: *mut CSiftVis,
     tid: *mut c_void,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
-    let mut ok = false;
-    // SAFETY: `v` is a valid `SiftVis` pointer.
-    let heap = unsafe { (*v).heap };
-    // SAFETY: pushes/pops `SiftFfiFrame` and fetches visible tuple.
-    unsafe { pg_rs_call(heap, |eb| sift_rs_vis_fetch(v, tid, slot, &mut ok, eb)) };
-    ok
+    unsafe {
+        let (mut ok, heap) = (false, (*v).heap);
+        pg_rs_call(heap, |eb| sift_rs_vis_fetch(v, tid, slot, &mut ok, eb));
+        ok
+    }
 }

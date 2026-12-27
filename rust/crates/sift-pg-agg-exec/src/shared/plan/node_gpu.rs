@@ -1,9 +1,5 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan node gpu).
-
 use core::ffi::c_int;
 use sift_agg_vexpr::gpu::TopkItemInput;
-
-/// C-ABI transfer struct for one top-K sort item (`device_topk`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CGpuTopkItem {
@@ -15,7 +11,6 @@ pub struct CGpuTopkItem {
     pub cmptype: c_int,
     pub nulls_first: bool,
 }
-
 impl From<CGpuTopkItem> for TopkItemInput {
     fn from(it: CGpuTopkItem) -> Self {
         Self {
@@ -29,8 +24,6 @@ impl From<CGpuTopkItem> for TopkItemInput {
         }
     }
 }
-
-/// C-ABI transfer struct for `SiftVkTopk` result (`device_topk`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CGpuVkTopk {
@@ -39,8 +32,6 @@ pub struct CGpuVkTopk {
     pub comp: [u32; 2],
     pub cover: bool,
 }
-
-/// C-ABI transfer struct for one raw covered granule (`covered_rows`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CGpuRawGranule {

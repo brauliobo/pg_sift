@@ -1,9 +1,5 @@
-//! Submodule `exec` split from `scope_union_rt`.
-
 use super::*;
-
 /* ---- Planner path generation (`sift_agg_union_semi_probe_paths`) ---- */
-
 pub fn find_join_eq_outer(
     outerrel: u64,
     innerrel: u64,
@@ -51,7 +47,6 @@ pub fn find_join_eq_outer(
     }
     Ok(0)
 }
-
 pub fn is_union_subquery_rel(rel: u64) -> Result<bool, SiftError> {
     let r3 = pg(10, rel, 0, 3)?;
     let sr = pg(10, rel, 0, 4)?[3];
@@ -61,7 +56,6 @@ pub fn is_union_subquery_rel(rel: u64) -> Result<bool, SiftError> {
     let parse = pg(10, sr, 0, 6)?[0];
     Ok(parse != 0 && pg(8, parse, 0, 1)?[0] != 0)
 }
-
 pub fn inner_var_bad_walk(
     node: u64,
     inner_relid: u32,
@@ -94,11 +88,6 @@ pub fn inner_var_bad_walk(
     }
     Ok(false)
 }
-
-/// Direct C-ABI export of `sift_agg_union_semi_probe_paths` (called from `bm25/planner/planner.c`).
-///
-/// # Safety
-/// All PG planner pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -224,8 +213,6 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             if est_rows > jr_rows {
                 let _ = cat(1, p2u(joinrel), 27, 1, &[est_rows.to_bits()])?;
             }
-            // Store probe metadata in `CustomPath.custom_private` (7 elements):
-            // [scope_ix, scope_ord, target_key, key_type, outer_rows, member_rows, outer_expr, inner_var_or_nil]
             let mk_const = |ty: u32, len: u64, val: u64| -> Result<u64, SiftError> {
                 Ok(cat(1, u64::from(ty), 1, 0, &[0, len, val, 0, 1, u64::MAX])?[0])
             };
@@ -259,9 +246,7 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
         })
     }
 }
-
 /* ---- UnionSemiProbe executor & member memo ---- */
-
 pub fn same_legs(a: &[CSiftScopeLeg; 2], b: &[CSiftScopeLeg; 2]) -> bool {
     for i in 0..2 {
         if a[i].rel != b[i].rel
@@ -278,11 +263,9 @@ pub fn same_legs(a: &[CSiftScopeLeg; 2], b: &[CSiftScopeLeg; 2]) -> bool {
     }
     true
 }
-
 pub fn memo_find(pr: &CSiftScopeUnionProbe) -> Result<*mut CUnionMemberMemo, SiftError> {
     for i in 0..UNION_MEMO_N {
         let m = u2p::<CUnionMemberMemo>(exec(3, i as u64, 0, 1, &[])?[0]);
-        // SAFETY: valid static `UnionMemberMemo` slot.
         let mr = unsafe { &*m };
         if !mr.cx.is_null()
             && mr.index == pr.scope_ix
@@ -295,7 +278,6 @@ pub fn memo_find(pr: &CSiftScopeUnionProbe) -> Result<*mut CUnionMemberMemo, Sif
     }
     Ok(ptr::null_mut())
 }
-
 pub fn copy_members(cx: u64, members: *const i64, n: u32) -> Result<*mut i64, SiftError> {
     let bytes = n.max(1) as usize * 8;
     let dst = u2p::<i64>(exec(1, cx, 4, 1, &[bytes as u64])?[0]);
@@ -304,7 +286,6 @@ pub fn copy_members(cx: u64, members: *const i64, n: u32) -> Result<*mut i64, Si
     }
     Ok(dst)
 }
-
 pub fn members_recall(st: &mut UnionSemiProbeRt, snap: u64) -> Result<(), SiftError> {
     let m = memo_find(&st.probe)?;
     if m.is_null() {
@@ -332,7 +313,6 @@ pub fn members_recall(st: &mut UnionSemiProbeRt, snap: u64) -> Result<(), SiftEr
     }
     Ok(())
 }
-
 pub fn members_load(st: &mut UnionSemiProbeRt, snap: u64) -> Result<(), SiftError> {
     let ix = st.scope_ix;
     let fact_oid = cat(5, ix, 21, 4, &[])?[0];
@@ -388,7 +368,6 @@ pub fn members_load(st: &mut UnionSemiProbeRt, snap: u64) -> Result<(), SiftErro
     let _ = cat(3, heap, 6, 0, &[PG_LOCK_ACCESS_SHARE])?;
     Ok(())
 }
-
 pub fn union_has_member(
     st: &mut UnionSemiProbeRt,
     qcx: u64,
@@ -396,42 +375,42 @@ pub fn union_has_member(
     econtext: u64,
     snap: u64,
 ) -> Result<bool, SiftError> {
-    let ci = cat(3, 0, 100, 4, &[])?;
-    let serializable = ((ci[3] >> 34) & 1) != 0;
-    let is_mvcc = cat(3, snap, 102, 4, &[])?[0] != 0;
-    let sets = st.scope_ix != 0 && is_mvcc && !serializable;
-    if sets && st.members.is_null() {
-        let old = exec(1, qcx, 1, 1, &[])?[0];
-        if !st.recalled {
-            st.recalled = true;
-            members_recall(st, snap)?;
+    unsafe {
+        let ci = cat(3, 0, 100, 4, &[])?;
+        let serializable = ((ci[3] >> 34) & 1) != 0;
+        let is_mvcc = cat(3, snap, 102, 4, &[])?[0] != 0;
+        let sets = st.scope_ix != 0 && is_mvcc && !serializable;
+        if sets && st.members.is_null() {
+            let old = exec(1, qcx, 1, 1, &[])?[0];
+            if !st.recalled {
+                st.recalled = true;
+                members_recall(st, snap)?;
+            }
+            if st.members.is_null() {
+                let p = st.probed;
+                st.probed += 1;
+                if p == st.load_after {
+                    members_load(st, snap)?;
+                }
+            }
+            let _ = exec(1, old, 1, 1, &[])?;
         }
-        if st.members.is_null() {
-            let p = st.probed;
-            st.probed += 1;
-            if p == st.load_after {
-                members_load(st, snap)?;
+        if !st.members.is_null() {
+            let ms = crate::guard::opt_slice(st.members, st.nmembers as usize);
+            let ch = crate::guard::opt_slice(st.changed.keys, st.changed.n as usize);
+            let r = member_lookup(ms, ch, member);
+            if r != Membership::Changed {
+                return Ok(r == Membership::Present);
             }
         }
-        let _ = exec(1, old, 1, 1, &[])?;
+        Ok(sift_agg_scope_union_probe_has_member(
+            &st.probe,
+            member,
+            u2p(econtext),
+            u2p(snap),
+        ))
     }
-    if !st.members.is_null() {
-        let ms = unsafe { crate::guard::opt_slice(st.members, st.nmembers as usize) };
-        let ch = unsafe { crate::guard::opt_slice(st.changed.keys, st.changed.n as usize) };
-        let r = member_lookup(ms, ch, member);
-        if r != Membership::Changed {
-            return Ok(r == Membership::Present);
-        }
-    }
-    Ok(unsafe {
-        sift_agg_scope_union_probe_has_member(&st.probe, member, u2p(econtext), u2p(snap))
-    })
 }
-
-/// Trampoline called from `agg_plan_pg_scope.c::union_*_cb` via `SIFT_RS_CALL`.
-///
-/// # Safety
-/// All PG planner/executor pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_union_probe_cb(
     op: u32,
@@ -445,125 +424,126 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        match op {
-            0 => {
-                // plan_union_semi_probe(root=a, rel=b, best=c, tlist=d, clauses=e, custom_plans=f)
-                let bp4 = pg(12, p2u(c), 0, 4)?;
-                let cpriv_in = bp4[1];
-                let outer_plan = list_nth(p2u(f), 0)?;
-                let mut scan_tlist = copy_obj(pg(12, outer_plan, 0, 5)?[3])?;
-                if list_len(cpriv_in)? > 7 {
-                    let iv = copy_obj(list_nth(cpriv_in, 7)?)?;
-                    let te = cat(1, iv, 8, 0, &[(list_len(scan_tlist)? + 1) as u64])?[0];
-                    scan_tlist = lappend(scan_tlist, te)?;
-                }
-                let outer_expr = copy_obj(list_nth(cpriv_in, 6)?)?;
-                let mut priv_out = list_make1(list_nth(cpriv_in, 0)?)?;
-                for i in 1..6 {
-                    priv_out = lappend(priv_out, list_nth(cpriv_in, i)?)?;
-                }
-                let plan = cat(
-                    1,
-                    bp4[2],
-                    9,
-                    1,
-                    &[
-                        p2u(d),
-                        0,
-                        priv_out,
-                        scan_tlist,
-                        0,
-                        list_make1(outer_expr)?,
-                        outer_plan,
-                        p2u(&raw const sift_agg_scope_union_semi_probe_methods),
-                        0,
-                    ],
-                )?[0];
-                unsafe { *out_ptr = u2p(plan) };
-            }
-            1 => {
-                // begin_union_semi_probe(node=a, estate=b, eflags=g)
-                let nd = p2u(a);
-                let ps0 = exec(2, nd, 0, 1, &[])?;
-                let ps1 = exec(2, nd, 1, 1, &[])?;
-                let cscan = ps0[3];
-                let priv_l = pg(12, cscan, 0, 6)?[3];
-                let outer_plan = pg(12, cscan, 0, 5)?[0];
-                let outer_ps = exec(2, outer_plan, p2u(b), 0, &[g as u64, 0, 0, 0, 0, 0, 0, 0])?[0];
-                let _ = exec(2, nd, 2, 1, &[0, outer_ps])?;
-                let outer_natts = exec(2, ps1[0], 4, 1, &[outer_ps])?[1] as usize;
-                let scan_natts = exec(2, ps1[0], 3, 1, &[])?[1] as usize;
-                let outer_expr = list_nth(pg(12, cscan, 0, 7)?[1], 0)?;
-                let outer_expr_state = exec(2, outer_expr, nd, 0, &[0, 0, 0, 0, 0, 0, 0, 4])?[0];
-                let mut probe: CSiftScopeUnionProbe =
-                    unsafe { MaybeUninit::zeroed().assume_init() };
-                let scope_ix_oid = pg(5, list_nth(priv_l, 0)?, 0, 0)?[2] as u32;
-                let scope_ord = pg(5, list_nth(priv_l, 1)?, 0, 0)?[2] as i32;
-                let target_key = pg(5, list_nth(priv_l, 2)?, 0, 0)?[2] as i64;
-                unsafe {
-                    sift_agg_scope_union_probe_open(&mut probe, scope_ix_oid, scope_ord, target_key)
-                };
-                let scope_ix = if probe.leg0_ok {
-                    p2u(union_open_scope_ix(probe.scope_ix)?)
-                } else {
-                    0
-                };
-                let mut load_after = 0u64;
-                if scope_ix != 0 {
-                    let blks = cat(3, p2u(probe.leg0_idx), 2, 2, &[])?[0]
-                        + cat(3, p2u(probe.leg1_idx), 2, 2, &[])?[0]
-                        + cat(3, p2u(probe.via_idx), 2, 2, &[])?[0];
-                    let orows = f64::from_bits(pg(7, list_nth(priv_l, 4)?, 2, 30)?[0]);
-                    let mrows = f64::from_bits(pg(7, list_nth(priv_l, 5)?, 2, 30)?[0]);
-                    let budget = exec(1, 0, 2, 0, &[])?[3];
-                    load_after = probes_before_load(blks, orows, mrows, budget);
-                }
-                let rt = Box::new(UnionSemiProbeRt {
-                    outer_ps,
-                    outer_expr_state,
-                    probe,
-                    scope_ix,
-                    outer_natts,
-                    has_inner_col: scan_natts == outer_natts + 1,
-                    members: ptr::null_mut(),
-                    nmembers: 0,
-                    changed: unsafe { MaybeUninit::zeroed().assume_init() },
-                    load_after,
-                    probed: 0,
-                    recalled: false,
-                });
-                let raw = Box::into_raw(rt);
-                let _ = exec(
-                    1,
-                    ps0[2],
-                    8,
-                    1,
-                    &[p2u(raw), drop_union_probe_rt as *const () as usize as u64],
-                )?;
-                let _ = exec(2, nd, 6, 1, &[1, p2u(raw)])?;
-            }
-            2 => {
-                // exec_union_semi_probe(node=a)
-                let nd = p2u(a);
-                let st = unsafe { &mut *u2p::<UnionSemiProbeRt>(exec(2, nd, 6, 1, &[0, 0])?[0]) };
-                let ps0 = exec(2, nd, 0, 1, &[])?;
-                let ps1 = exec(2, nd, 1, 1, &[])?;
-                let (econtext, snap, qcx) = (ps0[0], ps0[1], ps0[2]);
-                let (scan_slot, proj_info) = (ps1[0], ps1[2]);
-                let mut res_slot = 0u64;
-                loop {
-                    let slot = exec(2, st.outer_ps, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 3])?[0];
-                    let sl = exec(2, slot, 3, 1, &[])?;
-                    if sl[0] != 0 {
-                        break;
+    unsafe {
+        let _f = || {
+            match op {
+                0 => {
+                    let bp4 = pg(12, p2u(c), 0, 4)?;
+                    let cpriv_in = bp4[1];
+                    let outer_plan = list_nth(p2u(f), 0)?;
+                    let mut scan_tlist = copy_obj(pg(12, outer_plan, 0, 5)?[3])?;
+                    if list_len(cpriv_in)? > 7 {
+                        let iv = copy_obj(list_nth(cpriv_in, 7)?)?;
+                        let te = cat(1, iv, 8, 0, &[(list_len(scan_tlist)? + 1) as u64])?[0];
+                        scan_tlist = lappend(scan_tlist, te)?;
                     }
-                    if st.has_inner_col {
-                        let _ = exec(2, slot, 4, 2, &[])?;
-                        let _ = exec(2, scan_slot, 0, 2, &[])?;
-                        let sc_sl = exec(2, scan_slot, 3, 1, &[])?;
-                        if st.outer_natts > 0 {
-                            unsafe {
+                    let outer_expr = copy_obj(list_nth(cpriv_in, 6)?)?;
+                    let mut priv_out = list_make1(list_nth(cpriv_in, 0)?)?;
+                    for i in 1..6 {
+                        priv_out = lappend(priv_out, list_nth(cpriv_in, i)?)?;
+                    }
+                    let plan = cat(
+                        1,
+                        bp4[2],
+                        9,
+                        1,
+                        &[
+                            p2u(d),
+                            0,
+                            priv_out,
+                            scan_tlist,
+                            0,
+                            list_make1(outer_expr)?,
+                            outer_plan,
+                            p2u(&raw const sift_agg_scope_union_semi_probe_methods),
+                            0,
+                        ],
+                    )?[0];
+                    *out_ptr = u2p(plan);
+                }
+                1 => {
+                    let nd = p2u(a);
+                    let ps0 = exec(2, nd, 0, 1, &[])?;
+                    let ps1 = exec(2, nd, 1, 1, &[])?;
+                    let cscan = ps0[3];
+                    let priv_l = pg(12, cscan, 0, 6)?[3];
+                    let outer_plan = pg(12, cscan, 0, 5)?[0];
+                    let outer_ps =
+                        exec(2, outer_plan, p2u(b), 0, &[g as u64, 0, 0, 0, 0, 0, 0, 0])?[0];
+                    let _ = exec(2, nd, 2, 1, &[0, outer_ps])?;
+                    let outer_natts = exec(2, ps1[0], 4, 1, &[outer_ps])?[1] as usize;
+                    let scan_natts = exec(2, ps1[0], 3, 1, &[])?[1] as usize;
+                    let outer_expr = list_nth(pg(12, cscan, 0, 7)?[1], 0)?;
+                    let outer_expr_state =
+                        exec(2, outer_expr, nd, 0, &[0, 0, 0, 0, 0, 0, 0, 4])?[0];
+                    let mut probe: CSiftScopeUnionProbe = MaybeUninit::zeroed().assume_init();
+                    let scope_ix_oid = pg(5, list_nth(priv_l, 0)?, 0, 0)?[2] as u32;
+                    let scope_ord = pg(5, list_nth(priv_l, 1)?, 0, 0)?[2] as i32;
+                    let target_key = pg(5, list_nth(priv_l, 2)?, 0, 0)?[2] as i64;
+                    sift_agg_scope_union_probe_open(
+                        &mut probe,
+                        scope_ix_oid,
+                        scope_ord,
+                        target_key,
+                    );
+                    let scope_ix = if probe.leg0_ok {
+                        p2u(union_open_scope_ix(probe.scope_ix)?)
+                    } else {
+                        0
+                    };
+                    let mut load_after = 0u64;
+                    if scope_ix != 0 {
+                        let blks = cat(3, p2u(probe.leg0_idx), 2, 2, &[])?[0]
+                            + cat(3, p2u(probe.leg1_idx), 2, 2, &[])?[0]
+                            + cat(3, p2u(probe.via_idx), 2, 2, &[])?[0];
+                        let orows = f64::from_bits(pg(7, list_nth(priv_l, 4)?, 2, 30)?[0]);
+                        let mrows = f64::from_bits(pg(7, list_nth(priv_l, 5)?, 2, 30)?[0]);
+                        let budget = exec(1, 0, 2, 0, &[])?[3];
+                        load_after = probes_before_load(blks, orows, mrows, budget);
+                    }
+                    let rt = Box::new(UnionSemiProbeRt {
+                        outer_ps,
+                        outer_expr_state,
+                        probe,
+                        scope_ix,
+                        outer_natts,
+                        has_inner_col: scan_natts == outer_natts + 1,
+                        members: ptr::null_mut(),
+                        nmembers: 0,
+                        changed: MaybeUninit::zeroed().assume_init(),
+                        load_after,
+                        probed: 0,
+                        recalled: false,
+                    });
+                    let raw = Box::into_raw(rt);
+                    let _ = exec(
+                        1,
+                        ps0[2],
+                        8,
+                        1,
+                        &[p2u(raw), drop_union_probe_rt as *const () as usize as u64],
+                    )?;
+                    let _ = exec(2, nd, 6, 1, &[1, p2u(raw)])?;
+                }
+                2 => {
+                    let nd = p2u(a);
+                    let st = &mut *u2p::<UnionSemiProbeRt>(exec(2, nd, 6, 1, &[0, 0])?[0]);
+                    let ps0 = exec(2, nd, 0, 1, &[])?;
+                    let ps1 = exec(2, nd, 1, 1, &[])?;
+                    let (econtext, snap, qcx) = (ps0[0], ps0[1], ps0[2]);
+                    let (scan_slot, proj_info) = (ps1[0], ps1[2]);
+                    let mut res_slot = 0u64;
+                    loop {
+                        let slot = exec(2, st.outer_ps, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 3])?[0];
+                        let sl = exec(2, slot, 3, 1, &[])?;
+                        if sl[0] != 0 {
+                            break;
+                        }
+                        if st.has_inner_col {
+                            let _ = exec(2, slot, 4, 2, &[])?;
+                            let _ = exec(2, scan_slot, 0, 2, &[])?;
+                            let sc_sl = exec(2, scan_slot, 3, 1, &[])?;
+                            if st.outer_natts > 0 {
                                 ptr::copy_nonoverlapping(
                                     u2p::<u64>(sl[2]),
                                     u2p::<u64>(sc_sl[2]),
@@ -575,72 +555,66 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                                     st.outer_natts,
                                 );
                             }
-                        }
-                        unsafe {
                             *u2p::<u64>(sc_sl[2]).add(st.outer_natts) = 0;
                             *u2p::<bool>(sc_sl[3]).add(st.outer_natts) = true;
+                            let _ = exec(2, scan_slot, 1, 2, &[])?;
+                        } else {
+                            let _ = exec(2, scan_slot, 2, 2, &[slot])?;
                         }
-                        let _ = exec(2, scan_slot, 1, 2, &[])?;
-                    } else {
-                        let _ = exec(2, scan_slot, 2, 2, &[slot])?;
-                    }
-                    let _ = exec(2, econtext, 5, 2, &[scan_slot, slot])?;
-                    let ev = exec(
-                        2,
-                        st.outer_expr_state,
-                        econtext,
-                        0,
-                        &[0, 0, 0, 0, 0, 0, 0, 6],
-                    )?;
-                    if ev[1] != 0 {
-                        continue;
-                    }
-                    let Some(member) = datum_to_i64(ev[0], ev[2] as u32) else {
-                        continue;
-                    };
-                    if !union_has_member(st, qcx, member, econtext, snap)? {
-                        continue;
-                    }
-                    if st.has_inner_col {
-                        let sc_sl = exec(2, scan_slot, 3, 1, &[])?;
-                        unsafe {
+                        let _ = exec(2, econtext, 5, 2, &[scan_slot, slot])?;
+                        let ev = exec(
+                            2,
+                            st.outer_expr_state,
+                            econtext,
+                            0,
+                            &[0, 0, 0, 0, 0, 0, 0, 6],
+                        )?;
+                        if ev[1] != 0 {
+                            continue;
+                        }
+                        let Some(member) = datum_to_i64(ev[0], ev[2] as u32) else {
+                            continue;
+                        };
+                        if !union_has_member(st, qcx, member, econtext, snap)? {
+                            continue;
+                        }
+                        if st.has_inner_col {
+                            let sc_sl = exec(2, scan_slot, 3, 1, &[])?;
                             *u2p::<u64>(sc_sl[2]).add(st.outer_natts) = ev[0];
                             *u2p::<bool>(sc_sl[3]).add(st.outer_natts) = false;
                         }
+                        res_slot = if proj_info != 0 {
+                            exec(2, proj_info, 3, 2, &[])?[0]
+                        } else {
+                            scan_slot
+                        };
+                        break;
                     }
-                    res_slot = if proj_info != 0 {
-                        exec(2, proj_info, 3, 2, &[])?[0]
-                    } else {
-                        scan_slot
-                    };
-                    break;
+                    *out_ptr = u2p(res_slot);
                 }
-                unsafe { *out_ptr = u2p(res_slot) };
+                3 => {
+                    let nd = p2u(a);
+                    let st = &mut *u2p::<UnionSemiProbeRt>(exec(2, nd, 6, 1, &[0, 0])?[0]);
+                    if st.outer_ps != 0 {
+                        let _ = exec(2, st.outer_ps, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 1])?;
+                    }
+                    sift_agg_scope_union_probe_close(&mut st.probe);
+                    if st.scope_ix != 0 {
+                        let _ = cat(3, st.scope_ix, 7, 0, &[PG_LOCK_ACCESS_SHARE])?;
+                        st.scope_ix = 0;
+                    }
+                }
+                4 => {
+                    let nd = p2u(a);
+                    let st = &mut *u2p::<UnionSemiProbeRt>(exec(2, nd, 6, 1, &[0, 0])?[0]);
+                    if st.outer_ps != 0 {
+                        let _ = exec(2, st.outer_ps, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?;
+                    }
+                }
+                _ => {}
             }
-            3 => {
-                // end_union_semi_probe(node=a)
-                let nd = p2u(a);
-                let st = unsafe { &mut *u2p::<UnionSemiProbeRt>(exec(2, nd, 6, 1, &[0, 0])?[0]) };
-                if st.outer_ps != 0 {
-                    let _ = exec(2, st.outer_ps, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 1])?;
-                }
-                unsafe { sift_agg_scope_union_probe_close(&mut st.probe) };
-                if st.scope_ix != 0 {
-                    let _ = cat(3, st.scope_ix, 7, 0, &[PG_LOCK_ACCESS_SHARE])?;
-                    st.scope_ix = 0;
-                }
-            }
-            4 => {
-                // rescan_union_semi_probe(node=a)
-                let nd = p2u(a);
-                let st = unsafe { &mut *u2p::<UnionSemiProbeRt>(exec(2, nd, 6, 1, &[0, 0])?[0]) };
-                if st.outer_ps != 0 {
-                    let _ = exec(2, st.outer_ps, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

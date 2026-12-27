@@ -1,45 +1,33 @@
-//! C-ABI FFI replacement for `src/bm25/deadkeys.c` (per-backend dead-doc and
-//! tightened live block-bound LRU cache + row max-bound computation).
-
+use super::{SiftBm25, swar_pc64};
+use crate::consts::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB};
+use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
-
-use core::ffi::{c_int, c_void};
-
-use super::{SiftBm25, swar_pc64};
-
-use crate::consts::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB};
 const DEAD_BLOCK_BYTES: usize = 4 + SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS * 8;
 const BOUND_ENTRY_BYTES: usize = 16 + SIFT_BLKS_PER_SB;
-
 use crate::kernels::sift_kern_bound_u8;
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 struct DeadKey {
     rel: CRelFileLocator,
     seg_gen: u64,
 }
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 struct BoundKey {
     term_off: u64,
     sb: u32,
 }
-
 struct DeadSeg {
     used: u64,
     bytes: usize,
     blocks: HashMap<u32, [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES]>,
     bounds: HashMap<BoundKey, [u8; SIFT_BLKS_PER_SB]>,
 }
-
 struct DeadkeysCache {
     segs: HashMap<DeadKey, DeadSeg>,
     total_bytes: usize,
 }
-
 impl DeadkeysCache {
     fn new() -> Self {
         Self {
@@ -47,11 +35,9 @@ impl DeadkeysCache {
             total_bytes: 0,
         }
     }
-
     fn oldest_tick(&self) -> u64 {
         self.segs.values().map(|s| s.used).min().unwrap_or(u64::MAX)
     }
-
     fn evict_one(&mut self) -> bool {
         let Some((&victim, _)) = self.segs.iter().min_by_key(|(_, s)| s.used) else {
             return false;
@@ -63,12 +49,10 @@ impl DeadkeysCache {
             false
         }
     }
-
     fn evict_all(&mut self) {
         self.segs.clear();
         self.total_bytes = 0;
     }
-
     fn ensure_room(&mut self, limit_bytes: usize, need: usize, stress: bool) -> bool {
         if limit_bytes == 0 || need > limit_bytes {
             return false;
@@ -84,47 +68,36 @@ impl DeadkeysCache {
         true
     }
 }
-
 static DEADKEYS: LazyLock<Mutex<DeadkeysCache>> =
     LazyLock::new(|| Mutex::new(DeadkeysCache::new()));
-
-/// Cache-budget callback: returns oldest tick across cached dead-doc segments.
 pub extern "C" fn sift_rs_deadkeys_oldest(_ctx: *mut c_void) -> u64 {
     match DEADKEYS.lock() {
         Ok(g) => g.oldest_tick(),
         Err(e) => e.into_inner().oldest_tick(),
     }
 }
-
-/// Cache-budget callback: evicts least recently used dead-doc segment.
 pub extern "C" fn sift_rs_deadkeys_evict_one(_ctx: *mut c_void) -> bool {
     match DEADKEYS.lock() {
         Ok(mut g) => g.evict_one(),
         Err(e) => e.into_inner().evict_one(),
     }
 }
-
-/// Cache-budget callback: evicts all dead-doc segments.
 pub extern "C" fn sift_rs_deadkeys_evict_all(_ctx: *mut c_void) {
     match DEADKEYS.lock() {
         Ok(mut g) => g.evict_all(),
         Err(e) => e.into_inner().evict_all(),
     }
 }
-
-/// Cache-budget callback: reports tracked bytes in dead-doc cache.
 pub extern "C" fn sift_rs_deadkeys_bytes(_ctx: *mut c_void) -> usize {
     match DEADKEYS.lock() {
         Ok(g) => g.total_bytes,
         Err(e) => e.into_inner().total_bytes,
     }
 }
-
 fn with_deadkeys_mut<R>(f: impl FnOnce(&mut DeadkeysCache) -> R) -> R {
     let mut cache = DEADKEYS.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut cache)
 }
-
 fn dead_seg_insert(
     cache: &mut DeadkeysCache,
     dk: DeadKey,
@@ -144,7 +117,6 @@ fn dead_seg_insert(
         bounds: HashMap::new(),
     }))
 }
-
 #[allow(clippy::too_many_arguments)]
 fn note_seg_map<K: Eq + core::hash::Hash, V>(
     rel: *const CRelFileLocator,
@@ -159,7 +131,6 @@ fn note_seg_map<K: Eq + core::hash::Hash, V>(
     update: impl FnOnce(&mut V),
 ) {
     let dk = DeadKey {
-        // SAFETY: `rel` is valid.
         rel: unsafe { *rel },
         seg_gen,
     };
@@ -183,11 +154,6 @@ fn note_seg_map<K: Eq + core::hash::Hash, V>(
         cache.total_bytes += added;
     });
 }
-
-/// Records a dead document key `(rel, seg_gen, key)` in the backend deadkeys cache.
-///
-/// # Safety
-/// `rel` must point to a valid `CRelFileLocator`.
 pub unsafe extern "C" fn sift_rs_deadkeys_note(
     rel: *const CRelFileLocator,
     seg_gen: u64,
@@ -213,17 +179,11 @@ pub unsafe extern "C" fn sift_rs_deadkeys_note(
         |s| &mut s.blocks,
         || [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES],
         |blk| {
-            let pg = (page as usize) % SIFT_BLK_PAGES;
-            let off_u = off as usize;
+            let (pg, off_u) = ((page as usize) % SIFT_BLK_PAGES, off as usize);
             blk[pg][off_u / 64] |= 1u64 << (off_u % 64);
         },
     );
 }
-
-/// Clears cached dead docs for `(rel, seg_gen, sb, b)` from `res[16][8]`.
-///
-/// # Safety
-/// `rel` must be valid; `res` must point to `16 * 8` writable `u64` words.
 pub unsafe extern "C" fn sift_rs_deadkeys_clear(
     rel: *const CRelFileLocator,
     seg_gen: u64,
@@ -232,7 +192,6 @@ pub unsafe extern "C" fn sift_rs_deadkeys_clear(
     res: *mut [u64; SIFT_OFFMASK_WORDS],
     tick: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dk = DeadKey { rel: *rel, seg_gen };
         let block = sb * (SIFT_BLKS_PER_SB as u32) + (b as u32);
@@ -254,27 +213,16 @@ pub unsafe extern "C" fn sift_rs_deadkeys_clear(
         })
     }
 }
-
-/// Returns true when the segment has any cached tightened live bounds.
-///
-/// # Safety
-/// `rel` must be valid.
 pub unsafe extern "C" fn sift_rs_deadkeys_has_bounds(
     rel: *const CRelFileLocator,
     seg_gen: u64,
 ) -> bool {
     let dk = DeadKey {
-        // SAFETY: `rel` is valid.
         rel: unsafe { *rel },
         seg_gen,
     };
     with_deadkeys_mut(|cache| cache.segs.get(&dk).is_some_and(|s| !s.bounds.is_empty()))
 }
-
-/// Applies cached tightened live bounds onto `disk[16]` into `out[16]`.
-///
-/// # Safety
-/// `rel`, `disk` (16 bytes), and `out` (16 bytes) must be valid.
 pub unsafe extern "C" fn sift_rs_deadkeys_apply_bounds(
     rel: *const CRelFileLocator,
     seg_gen: u64,
@@ -284,7 +232,6 @@ pub unsafe extern "C" fn sift_rs_deadkeys_apply_bounds(
     out: *mut u8,
     tick: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dk = DeadKey { rel: *rel, seg_gen };
         let bk = BoundKey { term_off, sb };
@@ -295,21 +242,14 @@ pub unsafe extern "C" fn sift_rs_deadkeys_apply_bounds(
             let Some(cached) = seg.bounds.get(&bk) else {
                 return false;
             };
-
             for (b, &cb) in cached.iter().enumerate() {
                 *out.add(b) = (*disk.add(b)).min(cb);
             }
-
             seg.used = tick;
             true
         })
     }
 }
-
-/// Records a tightened live bound for `(rel, seg_gen, term_off, sb, b)`.
-///
-/// # Safety
-/// `rel` must be valid.
 pub unsafe extern "C" fn sift_rs_deadkeys_note_bound(
     rel: *const CRelFileLocator,
     seg_gen: u64,
@@ -341,13 +281,7 @@ pub unsafe extern "C" fn sift_rs_deadkeys_note_bound(
         },
     );
 }
-
-/// Drops all cached dead-doc entries for index file `loc`.
-///
-/// # Safety
-/// `loc` must be a valid `CRelFileLocator`.
 pub unsafe fn sift_deadkeys_drop_file(loc: *const CRelFileLocator) {
-    // SAFETY: `loc` is valid.
     let target = unsafe { *loc };
     let mut cache = match DEADKEYS.lock() {
         Ok(g) => g,
@@ -364,11 +298,6 @@ pub unsafe fn sift_deadkeys_drop_file(loc: *const CRelFileLocator) {
     });
     cache.total_bytes = cache.total_bytes.saturating_sub(freed);
 }
-
-/// Computes the maximum u8 BM25 bound across live postings of one page row.
-///
-/// # Safety
-/// `bm`, `all_row[8]`, `live_row[8]`, `drow[512]`, `rankp` must be valid; `tf` null or valid.
 pub(crate) unsafe extern "C" fn sift_bm25_row_max_bound(
     bm: *const SiftBm25,
     all_row: *const u64,
@@ -379,7 +308,6 @@ pub(crate) unsafe extern "C" fn sift_bm25_row_max_bound(
     cur_bound: u8,
     rankp: *mut u32,
 ) -> u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rank = *rankp;
         for w in 0..SIFT_OFFMASK_WORDS {

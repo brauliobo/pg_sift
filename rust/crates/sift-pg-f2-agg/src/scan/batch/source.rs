@@ -1,17 +1,3 @@
-//! Rust migration of `src/col/f2/agg/source.c` (part 1):
-//! store-scan batch source types, callbacks, `sift_f2_agg_source_open`,
-//! and `sift_rs_agg_source_par_plan`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_abi::agg::{SVEC_I32, SVEC_STRVIEW};
-use sift_abi::pg::{NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scan::source_merge::cover_zone_update_minmax;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use super::bridge::{
     CF2MorselCursor, CSiftSourceParState, CSiftVexprMaskIn, F2ScanQuals, SIFT_AGG_MAX_COLS,
     SIFT_AGG_MAX_MASKS,
@@ -19,21 +5,22 @@ use super::bridge::{
 use super::source_run::{batch_fill, par_batch_fill};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::proj::host_store::sift_r3_rs_f2_store_par_plan;
-use crate::scan::fill::pg_scan::CF2ScanRelMeta;
-use crate::scan::fill::pg_scan::ScanRelation;
-use crate::scan::fill::pg_scan::get_typlenbyval_pg;
-use crate::scan::fill::pg_scan::mcxt_switch;
-use crate::scan::fill::pg_scan::pg_estate_info;
-use crate::scan::fill::pg_scan::pg_exec_simple;
-use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
-use crate::scan::fill::pg_scan::sift_pg_scan_exec_op;
-use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
-use crate::scan::fill::pg_scan::sift_pg_src_store_op;
+use crate::scan::fill::pg_scan::{
+    CF2ScanRelMeta, ScanRelation, get_typlenbyval_pg, mcxt_switch, pg_estate_info, pg_exec_simple,
+    sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_exec_op, sift_pg_scan_rel_meta,
+    sift_pg_src_store_op,
+};
 use crate::scan::fill::scan::setup::f2_type_bare_bytes;
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::scan::zones::CSiftColPrune;
 use crate::source::store_schema::sift_f2_store_attr_leaves;
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::agg::{SVEC_I32, SVEC_STRVIEW};
+use sift_abi::pg::{NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scan::source_merge::cover_zone_update_minmax;
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;
@@ -43,9 +30,8 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_vis_f2_manifest_now};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-
 pub(super) use sift_pg_f2_storage::storage::store::types_scan::CSiftStoreScanOpts;
-
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const _: () = {
     assert!(size_of::<CSiftStoreScanOpts>() == 280);
     assert!(offset_of!(CSiftStoreScanOpts, leaves) == 48);
@@ -53,13 +39,11 @@ const _: () = {
     assert!(offset_of!(CSiftStoreScanOpts, zones) == 208);
     assert!(offset_of!(CSiftStoreScanOpts, nzones) == 216);
 };
-
 #[repr(C)]
 pub(super) struct HeapVet {
     pub vet: CSiftAggVet,
     pub manifest_ver: u64,
 }
-
 #[repr(C)]
 pub(super) struct Cursor {
     pub part: *mut c_void,
@@ -69,7 +53,6 @@ pub(super) struct Cursor {
     pub vm_blk: u32,
     pub vm_visible: bool,
 }
-
 #[repr(C)]
 pub(super) struct SrcCols {
     pub data: [*mut c_void; SIFT_AGG_MAX_COLS],
@@ -80,7 +63,6 @@ pub(super) struct SrcCols {
     pub mvalid: [*mut u64; SIFT_AGG_MAX_MASKS],
     pub cx: *mut HostMemCtx,
 }
-
 #[repr(C)]
 pub(super) struct JoinSrc {
     pub base: CSiftAggSource,
@@ -121,7 +103,6 @@ pub(super) struct JoinSrc {
     pub par_nrows: c_int,
     pub par_pos: c_int,
 }
-
 #[inline]
 pub(super) const fn src_col_width(t: u32) -> usize {
     match t {
@@ -130,10 +111,8 @@ pub(super) const fn src_col_width(t: u32) -> usize {
         _ => size_of::<i64>(),
     }
 }
-
 unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
     let mut got = false;
-    // SAFETY: `base` is `JoinSrc*`.
     unsafe {
         let s = base.cast::<JoinSrc>();
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -203,7 +182,6 @@ unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBa
     }
     got
 }
-
 unsafe extern "C" fn src_fetch_cb(
     base: *mut CSiftAggSource,
     tag: u64,
@@ -213,7 +191,6 @@ unsafe extern "C" fn src_fetch_cb(
     isnull: *mut bool,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: `base` is `JoinSrc*`.
     unsafe {
         let s = base.cast::<JoinSrc>();
         let args: [usize; 4] = [
@@ -240,9 +217,7 @@ unsafe extern "C" fn src_fetch_cb(
     }
     ok
 }
-
 unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
-    // SAFETY: `base` is `JoinSrc*`.
     unsafe {
         let s = base.cast::<JoinSrc>();
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -280,10 +255,8 @@ unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
         });
     }
 }
-
 #[inline]
 fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
-    // SAFETY: `attno` is validated against `st.natts`.
     unsafe {
         let _n = if attno >= 1 && c_int::from(attno) <= st.natts {
             sift_f2_store_attr_leaves(ptr::from_ref(st).cast(), c_int::from(attno))
@@ -293,11 +266,6 @@ fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
         *st.att_first.add(attno as usize)
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_source_open` (called by `f2as_store_hooks.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_source_open` in `col/f2/agg/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_source_open(
     estate: *mut sift_abi::PgExecutorState,
@@ -306,7 +274,6 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
     sorted: bool,
 ) -> *mut CSiftAggSource {
     let mut out = ptr::null_mut();
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let (qcx, snap) = pg_estate_info(estate, eb);
@@ -501,11 +468,6 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
     }
     out
 }
-
-/// Rust entrypoint for `sift_f2_agg_source_par_plan` (via 1-line `SIFT_RS_CALL` in `f2_agg_pg_scan.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_source_par_plan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
     estate: *mut sift_abi::PgExecutorState,
@@ -513,10 +475,9 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = {
-        let _f = || {
-            // SAFETY: `estate`, `in_p`, `out` are valid.
-            unsafe {
+    unsafe {
+        let _ = {
+            let _f = || {
                 if (*in_p).is_table {
                     let rel = ScanRelation::Table.open((*in_p).indexoid, err);
                     return_on_error!(err, Ok(()));
@@ -575,10 +536,10 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                     ScanRelation::Table.close(heap.cast(), false, err);
                     ScanRelation::Index.close(irel.cast(), false, err);
                 }
-            }
-            Ok(())
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    err_status(err)
+        err_status(err)
+    }
 }

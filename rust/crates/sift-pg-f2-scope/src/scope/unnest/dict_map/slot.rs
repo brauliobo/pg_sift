@@ -1,20 +1,13 @@
-//! Slot-filling and query helpers for `UnDictMapState` (`dict_fill_slot_inner`).
-
+use super::{UnDictMapState, copy_cell, resolve_todo_all, use_dict_inner};
+use crate::f2::scope::unnest::par::UnParSlotFull;
+use crate::f2::scope::unnest::run::abi::*;
+use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-
+use sift_abi::agg::SVEC_DICT32;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::VEC_LEN;
-
-use crate::f2::scope::unnest::par::UnParSlotFull;
-use crate::f2::scope::unnest::run::abi::*;
-use crate::shared::CSiftF2ElemStream;
-use crate::shared::CSiftF2ExtBatch;
-use sift_abi::agg::SVEC_DICT32;
-
-use super::{UnDictMapState, copy_cell, resolve_todo_all, use_dict_inner};
-
 unsafe fn alloc_vbuf(
     cx: *mut sift_abi::HostMemCtx,
     old: *mut c_void,
@@ -44,9 +37,6 @@ unsafe fn alloc_vbuf(
     }
     p
 }
-
-/// # Safety
-/// `u`, `b`, `sl`, and `err` must be valid.
 pub(crate) unsafe fn dict_fill_slot_inner(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
@@ -55,7 +45,6 @@ pub(crate) unsafe fn dict_fill_slot_inner(
     nelems: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sl.serial_only = false;
         sl.has_dict = false;
@@ -282,7 +271,6 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             }
             if dd.dim_1key {
                 sl.dict_dim_mask |= 1u32 << d;
-
                 ptr::copy_nonoverlapping(dd.dim_row, sl.dim_row[d], cap);
                 ptr::copy_nonoverlapping(dd.dim_multi, sl.dim_multi[d], cap);
             }
@@ -290,18 +278,18 @@ pub(crate) unsafe fn dict_fill_slot_inner(
         SiftStatus::Ok
     }
 }
-
 pub(crate) fn dict_drv_active(u: &CUnRun, k: usize) -> bool {
-    if u.dict_map.is_null() {
-        return false;
+    unsafe {
+        if u.dict_map.is_null() {
+            return false;
+        }
+        let nd = (*u.spec).nderive.max(0) as usize;
+        if k >= nd {
+            return false;
+        }
+        (*u.dict_map.cast::<UnDictMapState>()).drv[k].active
     }
-    let nd = unsafe { (*u.spec).nderive.max(0) as usize };
-    if k >= nd {
-        return false;
-    }
-    unsafe { (*u.dict_map.cast::<UnDictMapState>()).drv[k].active }
 }
-
 pub(crate) fn dict_dim_1key(u: &CUnRun, d: usize) -> bool {
     if u.dict_map.is_null() || d >= UN_STAR_MAX_DIMS {
         return false;
@@ -309,7 +297,6 @@ pub(crate) fn dict_dim_1key(u: &CUnRun, d: usize) -> bool {
     let dm = unsafe { &*u.dict_map.cast::<UnDictMapState>() };
     ((dm.dim_mask >> d) & 1) != 0 && dm.dims[d].dim_1key
 }
-
 pub(crate) fn dict_dim_2key(u: &CUnRun, d: usize) -> Option<(c_int, c_int, c_int)> {
     if u.dict_map.is_null() || d >= UN_STAR_MAX_DIMS {
         return None;

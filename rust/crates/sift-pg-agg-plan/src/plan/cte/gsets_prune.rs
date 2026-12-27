@@ -1,20 +1,7 @@
-//! Safe Rust adapter for `sift-plan-ir::gsets_prune` (`GsetHost`),
-//! backed by `pl_cte_leaf` and `pl_cte_tree` (zero C gset orchestration).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::cte;
-use crate::plan::host::pg;
-use sift_host::SiftError;
-use sift_plan_ir::gsets_driver::{GsetHost, GsetHostExpr};
-use sift_plan_ir::gsets_prune::{GsetBoolOp, GsetTargetIr};
-use sift_plan_ir::pg_ast::{PG_NODE_LIST, PG_NODE_VAR, PgPtr};
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::node_kind;
-use crate::plan::bridge::pg_ast::pg_contain_volatile;
-use crate::plan::bridge::pg_ast::pg_equal;
-use crate::plan::bridge::pg_ast::var_fields;
+use crate::plan::bridge::pg_ast::{
+    PgCteHost, node_kind, pg_contain_volatile, pg_equal, var_fields,
+};
 use crate::plan::cte::leaf::{
     FD_BOOL_ARGS, FD_BOOL_OP, FD_BTEST_ARG, FD_BTEST_TYPE, FD_FE_ARGS, FD_GF_LVLSUP, FD_NTEST_ARG,
     FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OPER_ARGS, FD_OPER_FUNCID, FD_PHV_EXPR, FD_PHV_LVLSUP,
@@ -32,7 +19,12 @@ use crate::plan::cte::leaf::{
 };
 use crate::plan::cte::tree::{WalkCtrl, postagg_raises, walk_children, walk_expr};
 use crate::plan::host::client::read;
-
+use crate::plan::host::cte;
+use crate::plan::host::pg;
+use sift_host::SiftError;
+use sift_plan_ir::gsets_driver::{GsetHost, GsetHostExpr};
+use sift_plan_ir::gsets_prune::{GsetBoolOp, GsetTargetIr};
+use sift_plan_ir::pg_ast::{PG_NODE_LIST, PG_NODE_VAR, PgPtr};
 fn window_clauses_volatile(q: u64) -> Result<bool, SiftError> {
     for wc in p_list_vec(fd_get(q, FD_Q_WCLAUSE)) {
         if pg_contain_volatile(PgPtr(fd_get(wc, FD_WC_START)))?
@@ -43,13 +35,11 @@ fn window_clauses_volatile(q: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn rtable_has_lateral(q: u64) -> bool {
     p_list_vec(read::query_rtable(q))
         .into_iter()
         .any(|rte| fd_get(rte, FD_RTE_LATERAL) != 0)
 }
-
 pub fn window_isolates_key_rs(q: u64, tref: u32, key_ungrouped: u64) -> Result<bool, SiftError> {
     let wcs = p_list_vec(fd_get(q, FD_Q_WCLAUSE));
     if wcs.is_empty() {
@@ -80,7 +70,6 @@ pub fn window_isolates_key_rs(q: u64, tref: u32, key_ungrouped: u64) -> Result<b
     }
     Ok(true)
 }
-
 fn grouping_func_walk(node: u64, depth: i32) -> Result<bool, SiftError> {
     if node == 0 {
         return Ok(false);
@@ -102,7 +91,6 @@ fn grouping_func_walk(node: u64, depth: i32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn strip_nulling_field(
     node: u64,
     lvl_fd: u16,
@@ -119,7 +107,6 @@ fn strip_nulling_field(
     }
     Ok(())
 }
-
 fn strip_group_nulling_walk(node: u64, group_rti: i32, depth: i32) -> Result<(), SiftError> {
     crate::plan::cte::tree::walk_with_depth(node, depth, 0, &mut |n, d| {
         let (_, k, _) = node_tags(n);
@@ -136,7 +123,6 @@ fn strip_group_nulling_walk(node: u64, group_rti: i32, depth: i32) -> Result<(),
     })?;
     Ok(())
 }
-
 impl GsetHost for PgCteHost {
     fn query_props(
         &mut self,
@@ -197,7 +183,6 @@ impl GsetHost for PgCteHost {
         }
         Ok((qs, ps, pe))
     }
-
     fn expr_step(&mut self, n: PgPtr) -> Result<GsetHostExpr, SiftError> {
         let p = n.0;
         match node_kind(n) {
@@ -289,7 +274,6 @@ impl GsetHost for PgCteHost {
             _ => GsetHostExpr::Opaque,
         })
     }
-
     fn target_info(
         &mut self,
         q: PgPtr,
@@ -342,7 +326,6 @@ impl GsetHost for PgCteHost {
         }
         Ok(out)
     }
-
     fn window_plain_var(&mut self, q: PgPtr, sgc: PgPtr) -> Result<(u32, i16), SiftError> {
         let ex = pred(42, sgc.0, read::query_target_list(q.0), 0)?;
         let v = pred(30, ex, 0, 0)?;
@@ -354,7 +337,6 @@ impl GsetHost for PgCteHost {
         }
         Ok((0, 0))
     }
-
     fn asks_grouping(&mut self, q: PgPtr) -> Result<bool, SiftError> {
         let kids = walk_children(q.0, true, 0)?;
         for c in kids {
@@ -364,11 +346,9 @@ impl GsetHost for PgCteHost {
         }
         Ok(false)
     }
-
     fn expand_sets(&mut self, q: PgPtr, max_sets: i32) -> Result<PgPtr, SiftError> {
         Ok(PgPtr(pred(43, q.0, max_sets as i64 as u64, 0)?))
     }
-
     fn clear_plain_gsets(&mut self, q: PgPtr) -> Result<(), SiftError> {
         fd_set(q.0, FD_Q_GSETS, 0)?;
         fd_set(q.0, FD_Q_GDISTINCT, 0)?;
@@ -385,7 +365,6 @@ impl GsetHost for PgCteHost {
         }
         Ok(())
     }
-
     fn apply_kept_sets(
         &mut self,
         q: PgPtr,
@@ -414,8 +393,6 @@ impl GsetHost for PgCteHost {
         Ok(())
     }
 }
-
-/// Silence unused import lint when `walk_expr` is imported in `pg_host`.
 pub fn _gset_walk_probe_noop(n: u64) -> Result<bool, SiftError> {
     walk_expr(n, false, &mut |_| Ok(WalkCtrl::Skip))
 }

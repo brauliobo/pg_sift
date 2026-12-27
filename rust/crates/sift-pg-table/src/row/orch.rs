@@ -1,15 +1,3 @@
-//! Direct Rust orchestration and C-ABI entrypoints for `SEC_ROW_PACK` reading/checking
-//! and Format 2 row state / MVCC / sysattr / latest-TID / index-delete (`table_row_bridge.c`).
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::xid::xid_is_normal;
-use sift_host::SiftError;
-use sift_table_f2::row::{SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_VER};
-
 use crate::common::{rs_out, tbl_pg_val, tbl_pg_void};
 use crate::f2::api_dml_scan::item_ptr_bound_pack;
 use crate::f2::leaf::{
@@ -29,9 +17,15 @@ use crate::row::state::{
     SiftRowStateC, sift_rs_row_state_judge, sift_rs_row_succ_followable,
     sift_rs_row_sysattr_finalize, sift_rs_row_version_apply,
 };
-use sift_pg_base::c::sift_host_free;
-use sift_pg_base::c::sift_host_limit_get;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::xid::xid_is_normal;
+use sift_host::SiftError;
+use sift_pg_base::c::{sift_host_free, sift_host_limit_get};
+use sift_pg_base::host_result;
+use sift_table_f2::row::{SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_VER};
 #[derive(Copy, Clone, Debug)]
 pub struct CRowOp {
     pub p0: *mut c_void,
@@ -49,7 +43,6 @@ pub struct CRowOp {
     pub b2: bool,
     pub b3: bool,
 }
-
 impl Default for CRowOp {
     fn default() -> Self {
         Self {
@@ -70,40 +63,25 @@ impl Default for CRowOp {
         }
     }
 }
-
 #[inline]
 fn row_op(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
     row_op_impl(op, io)
 }
-
 /* ---- SEC_ROW_PACK direct exports & orchestration ---- */
-
-/// Direct C-ABI entrypoint `sift_row_pack_holds`.
-///
-/// # Safety
-/// `b` must be a valid `SiftRowPackBlk`.
 pub unsafe fn sift_row_pack_holds(b: *const SiftRowPackBlkC, row: u32, tid: u64) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), false, |holds, eb| {
             sift_rs_row_pack_holds(b, row, tid, holds, eb)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_row_pack_row`.
-///
-/// # Safety
-/// `b` must be a valid `SiftRowPackBlk`.
 pub unsafe fn sift_row_pack_row(b: *const SiftRowPackBlkC, row: u32) -> *mut SiftRowPackRowC {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             sift_rs_row_pack_row(b, row, out, eb)
         })
     }
 }
-
 fn read_sec_bytes(
     rel: *mut sift_abi::HostRel,
     part: *const c_void,
@@ -122,13 +100,11 @@ fn read_sec_bytes(
     };
     row_op(2, &mut io)
 }
-
 pub fn row_pack_read_block_rs(
     rel: *mut sift_abi::HostRel,
     part: *const c_void,
     blk: u32,
 ) -> Result<*mut SiftRowPackBlkC, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut sec_io = CRowOp {
             p0: part.cast_mut(),
@@ -165,7 +141,6 @@ pub fn row_pack_read_block_rs(
         }
         let mut head = vec![0u8; head_len];
         read_sec_bytes(rel, part, se, 0, &mut head)?;
-
         sift_pg_base::host_result!(sift_rs_row_pack_validate_head(
             head.as_ptr(),
             head.len(),
@@ -223,21 +198,14 @@ pub fn row_pack_read_block_rs(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_row_pack_read_block`.
-///
-/// # Safety
-/// `rel` and `part` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_row_pack_read_block(
     rel: *mut sift_abi::HostRel,
     part: *const c_void,
     blk: u32,
 ) -> *mut SiftRowPackBlkC {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || row_pack_read_block_rs(rel, part, blk)) }
 }
-
 pub unsafe fn row_pack_check_rs(
     rel: *mut sift_abi::HostRel,
     part: *const c_void,
@@ -249,8 +217,7 @@ pub unsafe fn row_pack_check_rs(
             ..Default::default()
         };
         row_op(1, &mut sec_io)?;
-        let se = sec_io.p1;
-        let sec_len = sec_io.u64_0;
+        let (se, sec_len) = (sec_io.p1, sec_io.u64_0);
         let hdr_sz = size_of::<SiftRowPackHdrC>();
         if sec_len < hdr_sz as u64 {
             return Err(SiftError::CorruptData {
@@ -294,22 +261,14 @@ pub unsafe fn row_pack_check_rs(
         Ok(())
     }
 }
-
 /* ---- F2 Row State direct exports & orchestration ---- */
-
-/// Direct C-ABI entrypoint `sift_row_state_at`.
-///
-/// # Safety
-/// `rel` and `loc` must be valid pointers.
 pub unsafe extern "C" fn sift_row_state_at(
     rel: *mut sift_abi::HostRel,
     tid: u64,
     loc: *const c_void,
 ) -> SiftRowStateC {
-    // SAFETY: invokes guarded state reader inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || row_state_at_inner(rel, tid, loc)) }
 }
-
 pub unsafe fn row_state_at_inner(
     rel: *mut sift_abi::HostRel,
     tid: u64,
@@ -329,7 +288,6 @@ pub unsafe fn row_state_at_inner(
     row_op(3, &mut io)?;
     Ok(rs)
 }
-
 pub unsafe fn read_row_state_inner(
     rel: *mut sift_abi::HostRel,
     tid: u64,
@@ -344,26 +302,11 @@ pub unsafe fn read_row_state_inner(
     row_op(4, &mut io)?;
     Ok(rs)
 }
-
-/// Direct C-ABI entrypoint `sift_row_state_read`.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_row_state_read(rel: *mut sift_abi::HostRel, tid: u64) -> SiftRowStateC {
-    // SAFETY: invokes state lookup inside `SiftFfiFrame`.
-    unsafe { tbl_pg_val(rel, || read_row_state_inner(rel, tid)) }
-}
-
-/// Direct C-ABI entrypoint `sift_row_sysattr_read`.
-///
-/// # Safety
-/// `rel` and `snap` must be valid pointers.
 pub unsafe extern "C" fn sift_row_sysattr_read(
     rel: *mut sift_abi::HostRel,
     tid: u64,
     snap: *mut sift_abi::HostSnap,
 ) -> SiftRowStateC {
-    // SAFETY: reads row state + delta writers via host op and finalizes in Rust.
     unsafe {
         tbl_pg_val(rel, || {
             let mut rs = crate::row::state::SiftRowStateC::default();
@@ -389,11 +332,6 @@ pub unsafe extern "C" fn sift_row_sysattr_read(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_row_version_at`.
-///
-/// # Safety
-/// `rel`, `snap`, and `loc` must be valid pointers.
 pub unsafe extern "C" fn sift_row_version_at(
     rel: *mut sift_abi::HostRel,
     tid: u64,
@@ -401,7 +339,6 @@ pub unsafe extern "C" fn sift_row_version_at(
     loc: *const c_void,
     mut base: SiftRowStateC,
 ) -> SiftRowStateC {
-    // SAFETY: reads delta writers via host op and applies in Rust.
     unsafe {
         tbl_pg_val(rel, || {
             let mut io = CRowOp {
@@ -417,17 +354,11 @@ pub unsafe extern "C" fn sift_row_version_at(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_tuple_get_latest_tid`.
-///
-/// # Safety
-/// `scan` and `tid` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
     scan: *mut sift_abi::PgList,
     tid: *mut CItemPointerData,
 ) {
-    // SAFETY: flushes stage and follows visible successor chain in Rust.
     unsafe {
         let rel = tbl_q_ptr(Q_ROW_SCAN_REL, scan, ptr::null(), 0);
         let snap = tbl_q_ptr(Q_ROW_SCAN_SNAP, scan, ptr::null(), 0);
@@ -469,18 +400,12 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_row_state_result`.
-///
-/// # Safety
-/// `rs` and `tmfd` must be valid pointers.
 pub unsafe extern "C" fn sift_row_state_result(
     rs: *const SiftRowStateC,
     cid: u32,
     tmfd: *mut c_void,
     tid: u64,
 ) -> c_int {
-    // SAFETY: evaluates PG xid flags via leaf helper and judges in Rust.
     unsafe {
         let s = *rs;
         let flags = if s.found {
@@ -525,7 +450,6 @@ pub unsafe extern "C" fn sift_row_state_result(
         res
     }
 }
-
 pub unsafe fn row_locked_result_inner(
     rel: *mut sift_abi::HostRel,
     tid: u64,
@@ -548,7 +472,6 @@ pub unsafe fn row_locked_result_inner(
     row_op(9, &mut io)?;
     Ok(io.i0)
 }
-
 pub unsafe fn row_delta_ack_inner(
     rel: *mut sift_abi::HostRel,
     tid: u64,
@@ -563,7 +486,6 @@ pub unsafe fn row_delta_ack_inner(
     row_op(10, &mut io)?;
     Ok(io.b0)
 }
-
 pub unsafe fn row_part_count_inner(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
     let mut io = CRowOp {
         p0: rel.cast(),
@@ -572,57 +494,12 @@ pub unsafe fn row_part_count_inner(rel: *mut sift_abi::HostRel) -> Result<u32, S
     row_op(11, &mut io)?;
     Ok(io.u32_0)
 }
-
-/// Direct C-ABI entrypoint `sift_row_locked_result`.
-///
-/// # Safety
-/// Required pointers must be valid.
-pub unsafe fn sift_row_locked_result(
-    rel: *mut sift_abi::HostRel,
-    tid: u64,
-    cid: u32,
-    raised: bool,
-    delta_snapshot: *mut c_void,
-    tmfd: *mut c_void,
-    locked: *mut c_void,
-) -> c_int {
-    // SAFETY: invokes locked-row locator + verdict inside `SiftFfiFrame`.
-    unsafe {
-        tbl_pg_val(rel, || {
-            row_locked_result_inner(rel, tid, cid, raised, delta_snapshot, tmfd, locked)
-        })
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_row_delta_ack`.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_row_delta_ack(rel: *mut sift_abi::HostRel, tid: u64, cid: u32) -> bool {
-    // SAFETY: invokes latest-delta lookup + EPQ ack inside `SiftFfiFrame`.
-    unsafe { tbl_pg_val(rel, || row_delta_ack_inner(rel, tid, cid)) }
-}
-
-/// Direct C-ABI entrypoint `sift_row_part_count`.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe fn sift_row_part_count(rel: *mut sift_abi::HostRel) -> u32 {
-    // SAFETY: reads `npartitions` from metapage inside `SiftFfiFrame`.
-    unsafe { tbl_pg_val(rel, || row_part_count_inner(rel)) }
-}
-
-/// Direct C-ABI entrypoint `sift_row_dead_to_all`.
-///
-/// # Safety
-/// `rel`, `vistest`, and `xmax` must be valid pointers.
 pub unsafe extern "C" fn sift_row_dead_to_all(
     rel: *mut sift_abi::HostRel,
     vistest: *mut c_void,
     tid: u64,
     xmax: *mut u32,
 ) -> bool {
-    // SAFETY: checks row dead-to-all visibility inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             let rs = read_row_state_inner(rel, tid)?;
@@ -640,17 +517,11 @@ pub unsafe extern "C" fn sift_row_dead_to_all(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_index_delete_tuples`.
-///
-/// # Safety
-/// `rel` and `delstate` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_index_delete_tuples(
     rel: *mut sift_abi::HostRel,
     delstate: *mut c_void,
 ) -> u32 {
-    // SAFETY: evaluates index-delete candidates in Rust using thin PG leaf ops.
     unsafe {
         tbl_pg_val(rel, || {
             let mut init_io = CRowOp {
@@ -659,10 +530,8 @@ pub unsafe extern "C" fn sift_tbl_f2_index_delete_tuples(
                 ..Default::default()
             };
             row_op(13, &mut init_io)?;
-            let vistest = init_io.p2;
-            let ndeltids = init_io.i0;
-            let mut horizon = 0u32;
-            let mut final_n = 0i32;
+            let (vistest, ndeltids) = (init_io.p2, init_io.i0);
+            let (mut horizon, mut final_n) = (0u32, 0i32);
             for i in 0..ndeltids {
                 let mut step_io = CRowOp {
                     p0: rel.cast(),

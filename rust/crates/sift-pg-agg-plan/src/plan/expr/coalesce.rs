@@ -1,71 +1,45 @@
-//! Thin C-ABI shim for `src/agg/expr/{coal,pg,safety}.c`, backed by safe
-//! `sift_agg_vexpr::{ext_ops, val_cache}`.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-pub use sift_pg_agg_abi::expr_coalesce::{CSiftValCache, CSiftValSlot};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::ext::murmurhash64;
-use sift_agg_vexpr::ext::scatter_masked_slice;
-use sift_agg_vexpr::ext::val_cache_must_freeze;
-use sift_agg_vexpr::ext::val_cache_should_disable;
-use sift_agg_vexpr::{
-    VAL_CACHE_INIT_CAP, VAL_CACHE_MAX_BYTES, VAL_CACHE_MAX_CAP, VAL_CACHE_MAX_ENTRIES,
-    VAL_CACHE_MAX_KEY_LEN,
-};
-
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes_ext};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_vx_strview;
+use crate::plan::consts::{
+    F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, SVD_ARITH, SVD_NUM_EXPR,
+};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_SUM};
+use sift_abi::agg::{SAGG_AVG_DISTINCT, SAGG_SUM_DISTINCT};
 use sift_abi::agg::{
     SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_agg_vexpr::ext::{
+    murmurhash64, scatter_masked_slice, val_cache_must_freeze, val_cache_should_disable,
+};
+use sift_agg_vexpr::{
+    VAL_CACHE_INIT_CAP, VAL_CACHE_MAX_BYTES, VAL_CACHE_MAX_CAP, VAL_CACHE_MAX_ENTRIES,
+    VAL_CACHE_MAX_KEY_LEN,
+};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggDerive, CSiftVxOut};
+pub use sift_pg_agg_abi::expr_coalesce::{CSiftValCache, CSiftValSlot};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 use sift_pg_agg_exec::consts::{
     CALL_OFF_ARG, CALL_OFF_KIND, COL_OFF_TYPID, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS,
 };
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
-use crate::plan::consts::F_FLOAT8_JSONB;
-use crate::plan::consts::F_INT2_JSONB;
-use crate::plan::consts::F_INT4_JSONB;
-use crate::plan::consts::F_INT8_JSONB;
-
-use crate::plan::consts::SVD_ARITH;
-use crate::plan::consts::SVD_NUM_EXPR;
-use sift_abi::agg::SAGG_AVG_DISTINCT;
-use sift_abi::agg::SAGG_SUM_DISTINCT;
 const SIFT_VAL_CACHE_MAX_CAP: u32 = VAL_CACHE_MAX_CAP as u32;
-
-/// Returns whether `funcid` is a `jsonb -> number` cast (`sift_agg_jsonb_number_cast`).
 pub extern "C" fn sift_agg_jsonb_number_cast(funcid: u32) -> bool {
     matches!(
         funcid,
         F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB | F_FLOAT8_JSONB
     )
 }
-
-/// Returns whether `d` has a single fixed vector type across batches (`sift_agg_derive_vec_typed`).
-///
-/// # Safety
-/// `d` must be a valid `CSiftAggDerive` pointer.
 pub unsafe extern "C" fn sift_agg_derive_vec_typed(d: *const CSiftAggDerive) -> bool {
-    // SAFETY: `d` is valid.
     let kind = unsafe { (*d).kind };
     kind != SVD_NUM_EXPR && kind != SVD_ARITH
 }
-
-/// Checks whether `spec->agg[..]` contains a float4/float8 SUM or AVG (`sift_rs_has_float_sum_avg_native`).
-///
-/// # Safety
-/// `spec` must be a valid `SiftAggSpec` pointer.
 pub unsafe fn sift_rs_has_float_sum_avg_native(spec: *const c_void) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let base = spec.cast::<u8>();
         let (naggs, agg_ptr) = (
@@ -97,17 +71,11 @@ pub unsafe fn sift_rs_has_float_sum_avg_native(spec: *const c_void) -> bool {
         false
     }
 }
-
-/// Returns whether COALESCE can directly copy from `sv` into `out` (`sift_rs_coal_can_put_vec`).
-///
-/// # Safety
-/// `sv` must be a valid `CSiftVec` pointer.
 pub unsafe extern "C" fn sift_rs_coal_can_put_vec(
     res_native: bool,
     restype: u32,
     sv: *const CSiftVec,
 ) -> bool {
-    // SAFETY: `sv` is valid.
     let v = unsafe { &*sv };
     if !v.nan.is_null() {
         return false;
@@ -121,7 +89,6 @@ pub unsafe extern "C" fn sift_rs_coal_can_put_vec(
         v.r#type == SVEC_DATUM && v.typid == restype
     }
 }
-
 #[inline]
 unsafe fn scatter_vec<S: Copy, D>(
     v: &CSiftVec,
@@ -131,7 +98,6 @@ unsafe fn scatter_vec<S: Copy, D>(
     take: u64,
     conv: impl FnMut(S) -> D,
 ) {
-    // SAFETY: caller guarantees `v.data` and `out_data` cover `need` elements.
     let (s, d) = unsafe {
         (
             opt_slice(v.data.cast::<S>(), need),
@@ -140,11 +106,6 @@ unsafe fn scatter_vec<S: Copy, D>(
     };
     scatter_masked_slice(s, d, base_r, take, conv);
 }
-
-/// Copies native vector lanes selected by bitmask `take` in word `w` into `out_data`.
-///
-/// # Safety
-/// `sv` and `out_data` must be valid for all row indices set in `take` at word `w`.
 pub unsafe extern "C" fn sift_rs_coal_put_vec_native(
     sv: *const CSiftVec,
     take: u64,
@@ -154,11 +115,9 @@ pub unsafe extern "C" fn sift_rs_coal_put_vec_native(
     if take == 0 {
         return;
     }
-    // SAFETY: `sv` is valid.
     let v = unsafe { &*sv };
     let base_r = (w as usize) * 64;
     let need = base_r + 64 - take.leading_zeros() as usize;
-    // SAFETY: `v.data` and `out_data` cover every set row index `< need`.
     unsafe {
         match v.r#type {
             SVEC_STRVIEW => scatter_vec::<CSiftStrView, _>(v, out_data, base_r, need, take, |x| x),
@@ -179,11 +138,6 @@ pub unsafe extern "C" fn sift_rs_coal_put_vec_native(
         }
     }
 }
-
-/// Sets up `out->vec` at the end of `sift_agg_pgexpr_derive*` (`sift_rs_pgexpr_derive_end`).
-///
-/// # Safety
-/// `bs` and `out` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pgexpr_derive_end(
     native: bool,
@@ -195,7 +149,6 @@ pub unsafe fn sift_rs_pgexpr_derive_end(
     all_valid: bool,
     out: *mut CSiftVxOut,
 ) {
-    // SAFETY: `bs` and `out` are valid.
     let (bsel, o) = unsafe { (&*bs, &mut *out) };
     o.vec = CSiftVec {
         data: o.data,
@@ -213,11 +166,6 @@ pub unsafe fn sift_rs_pgexpr_derive_end(
         typbyval: res_typbyval,
     };
 }
-
-/// Computes `SiftValCache` hash for an integer or text key (`sift_rs_val_cache_hash`).
-///
-/// # Safety
-/// When `is_text && slen > 0`, `sptr` must point to `slen` readable bytes.
 pub unsafe extern "C" fn sift_rs_val_cache_hash(
     is_text: bool,
     ikey: i64,
@@ -226,25 +174,17 @@ pub unsafe extern "C" fn sift_rs_val_cache_hash(
 ) -> u64 {
     if is_text {
         let p = if slen > 0 { sptr } else { b"".as_ptr() };
-        // SAFETY: `p` has `slen` readable bytes.
         unsafe { sift_host_hash_bytes_ext(p, slen as usize, 0) | 1 }
     } else {
         murmurhash64(ikey as u64) | 1
     }
 }
-
-/// Extracts a native `SVEC_STRVIEW` or `SVEC_DICT32` key for `ValCache`.
-/// Returns `0` (not native — caller must use PG detoast fallback), `1` (too long), or `2` (ok).
-///
-/// # Safety
-/// `v`, `ptr_out`, and `len_out` must be valid pointers; `r < v.len`.
 pub unsafe extern "C" fn sift_rs_val_cache_extract_text(
     v: *const CSiftVec,
     r: u16,
     ptr_out: *mut *const u8,
     len_out: *mut u32,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vec = &*v;
         let idx = r as usize;
@@ -262,10 +202,8 @@ pub unsafe extern "C" fn sift_rs_val_cache_extract_text(
         } else {
             return 0;
         };
-
         *ptr_out = p;
         *len_out = len;
-
         if (len as usize) <= VAL_CACHE_MAX_KEY_LEN {
             2
         } else {
@@ -273,11 +211,6 @@ pub unsafe extern "C" fn sift_rs_val_cache_extract_text(
         }
     }
 }
-
-/// Probes `vc` for `(hash, ikey, sptr, slen)`.
-///
-/// # Safety
-/// `vc`, `val_out`, and `isnull_out` must be valid; if `vc.is_text && slen > 0`, `sptr` valid.
 pub unsafe extern "C" fn sift_rs_val_cache_lookup(
     vc: *mut CSiftValCache,
     hash: u64,
@@ -287,7 +220,6 @@ pub unsafe extern "C" fn sift_rs_val_cache_lookup(
     val_out: *mut usize,
     isnull_out: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (c, slots, key_bytes) = {
             let c = &mut *vc;
@@ -317,7 +249,6 @@ pub unsafe extern "C" fn sift_rs_val_cache_lookup(
             if matched {
                 *val_out = s.val;
                 *isnull_out = s.isnull;
-
                 c.hits += 1;
                 return true;
             }
@@ -325,12 +256,6 @@ pub unsafe extern "C" fn sift_rs_val_cache_lookup(
         }
     }
 }
-
-/// Checks whether `vc` can accept a new entry (growing/rehashing via `sift_host_alloc` if needed)
-/// and copies a text key into `vc->cache_cx` before evaluation.
-///
-/// # Safety
-/// `vc`, `kcopy_out`, `extra_out`, `can_insert_out`, `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_val_cache_prepare_insert(
     vc: *mut CSiftValCache,
     sptr: *const u8,
@@ -340,7 +265,6 @@ pub unsafe extern "C" fn sift_rs_val_cache_prepare_insert(
     can_insert_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &mut *vc;
         let slot_sz = size_of::<CSiftValSlot>();
@@ -396,19 +320,12 @@ pub unsafe extern "C" fn sift_rs_val_cache_prepare_insert(
             kcopy = copy.cast_const();
             extra = alloc_len;
         }
-
         *kcopy_out = kcopy;
         *extra_out = extra;
         *can_insert_out = true;
-
         SiftStatus::Ok
     }
 }
-
-/// Inserts an evaluated entry into `vc` after `sift_rs_val_cache_prepare_insert`.
-///
-/// # Safety
-/// `vc` must be a valid `CSiftValCache` pointer.
 pub unsafe extern "C" fn sift_rs_val_cache_finish_insert(
     vc: *mut CSiftValCache,
     hash: u64,
@@ -419,7 +336,6 @@ pub unsafe extern "C" fn sift_rs_val_cache_finish_insert(
     isnull: bool,
     extra: usize,
 ) {
-    // SAFETY: `vc` and `vc.slots[..vc.cap]` are valid.
     let (c, slots) = unsafe {
         let c = &mut *vc;
         let sl = opt_slice_mut(c.slots, c.cap as usize);
@@ -443,29 +359,17 @@ pub unsafe extern "C" fn sift_rs_val_cache_finish_insert(
     c.frozen =
         (c.n_entries as usize) >= VAL_CACHE_MAX_ENTRIES || c.mem_bytes >= VAL_CACHE_MAX_BYTES;
 }
-
-/// Updates `vc->disabled` when frozen and hit rate drops below 10% after 4096 probes.
-///
-/// # Safety
-/// `vc` must be a valid `CSiftValCache` pointer.
 pub unsafe extern "C" fn sift_rs_val_cache_note_frozen_miss(vc: *mut CSiftValCache) {
-    // SAFETY: `vc` is valid.
     let c = unsafe { &mut *vc };
     if val_cache_should_disable(c.probes, c.hits) {
         c.disabled = true;
     }
 }
-
-/// Resets scalar metadata fields of `vc` after C resets `cache_cx` and allocates initial slots.
-///
-/// # Safety
-/// `vc` must be a valid `CSiftValCache` pointer.
 pub unsafe fn sift_rs_val_cache_init_fields(
     vc: *mut CSiftValCache,
     slots: *mut CSiftValSlot,
     is_text: bool,
 ) {
-    // SAFETY: `vc` is valid.
     let c = unsafe { &mut *vc };
     c.slots = slots;
     c.cap = VAL_CACHE_INIT_CAP as u32;

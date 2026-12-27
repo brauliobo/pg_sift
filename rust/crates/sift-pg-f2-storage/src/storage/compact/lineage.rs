@@ -1,22 +1,15 @@
-//! Thin C-ABI shims bridging `src/col/f2/compact/{lineage.c, transform_draft.c, hybrid_splice.c}`
-//! to `#![forbid(unsafe_code)]` `sift-f2-compact::lineage_codec`.
-
+pub use crate::f2::storage::abi::structs::{CSiftCompactLineageGran, CSiftCompactLineageSrc};
+use crate::guard::opt_slice;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-
+pub use sift_abi::ffi::CSiftCompactLineageHdr;
 use sift_f2_compact::digest::{CompactLineageDict, CompactLineageGran, CompactLineageSrc};
 use sift_f2_compact::lineage_codec::{
     DictMapLookup, lineage_dict_map_lookup, lineage_gmap_is_concat,
 };
 use sift_f2_wire::transform_log::SiftTransformRun;
-
-pub use crate::f2::storage::abi::structs::{CSiftCompactLineageGran, CSiftCompactLineageSrc};
-use crate::guard::opt_slice;
-
-pub use sift_abi::ffi::CSiftCompactLineageHdr;
 const _: () = assert!(size_of::<CSiftCompactLineageHdr>() == 56);
-
 /// C-ABI mirror of `SiftCompactLineageDict` (`src/col/f2/f2.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -27,9 +20,7 @@ pub struct CSiftCompactLineageDict {
     pub off: u32,
     pub flags: u32,
 }
-
 const _: () = assert!(size_of::<CSiftCompactLineageDict>() == 16);
-
 /// C-ABI mirror of `SiftCompactLineageView` (`src/col/f2/f2.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -45,9 +36,7 @@ pub struct CSiftCompactLineageView {
     pub legacy_join: bool,
     pub _pad: [u8; 7],
 }
-
 const _: () = assert!(size_of::<CSiftCompactLineageView>() == 120);
-
 /// C-ABI mirror of `SiftTransformPart` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -60,9 +49,7 @@ pub struct CSiftTransformPart {
     pub ngranules: u32,
     pub flags: u32,
 }
-
 const _: () = assert!(size_of::<CSiftTransformPart>() == 48);
-
 /// C-ABI mirror of `SiftTransformRun` (`src/col/f2/journal.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -74,9 +61,7 @@ pub struct CSiftTransformRun {
     pub count: u32,
     pub flags: u32,
 }
-
 const _: () = assert!(size_of::<CSiftTransformRun>() == 24);
-
 #[inline]
 pub(crate) fn to_src_rs(s: &CSiftCompactLineageSrc) -> CompactLineageSrc {
     CompactLineageSrc {
@@ -89,7 +74,6 @@ pub(crate) fn to_src_rs(s: &CSiftCompactLineageSrc) -> CompactLineageSrc {
         reserved: s.reserved,
     }
 }
-
 #[inline]
 fn to_gran_rs(g: &CSiftCompactLineageGran) -> CompactLineageGran {
     CompactLineageGran {
@@ -99,7 +83,6 @@ fn to_gran_rs(g: &CSiftCompactLineageGran) -> CompactLineageGran {
         reserved: g.reserved,
     }
 }
-
 #[inline]
 fn to_dict_rs(d: &CSiftCompactLineageDict) -> CompactLineageDict {
     CompactLineageDict {
@@ -110,7 +93,6 @@ fn to_dict_rs(d: &CSiftCompactLineageDict) -> CompactLineageDict {
         flags: d.flags,
     }
 }
-
 #[inline]
 pub(crate) fn to_xrun_c(r: SiftTransformRun) -> CSiftTransformRun {
     CSiftTransformRun {
@@ -122,16 +104,10 @@ pub(crate) fn to_xrun_c(r: SiftTransformRun) -> CSiftTransformRun {
         flags: r.flags,
     }
 }
-
-/// Checks whether `view` represents sequential whole-part granule concatenation.
-///
-/// # Safety
-/// `view` and `out_ok` must be valid pointers.
 pub(crate) unsafe fn sift_rs_lineage_gmap_is_concat(
     view: *const CSiftCompactLineageView,
     out_ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ok = if let Some(v) = view.as_ref() {
             let srcs: Vec<CompactLineageSrc> = opt_slice(v.sources, v.hdr.nsources as usize)
@@ -150,11 +126,6 @@ pub(crate) unsafe fn sift_rs_lineage_gmap_is_concat(
         Ok(())
     }
 }
-
-/// Looks up the dictionary remap slice for `(src_idx, leaf)` in a `SiftCompactLineageView`.
-///
-/// # Safety
-/// All pointer arguments must satisfy caller contracts.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_lineage_dict_map(
     view: *const CSiftCompactLineageView,
@@ -164,12 +135,10 @@ pub(crate) unsafe fn sift_rs_lineage_dict_map(
     ncodes_out: *mut u32,
     codes_ptr_out: *mut *const u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         unmapped_out.write(false);
         ncodes_out.write(0);
         codes_ptr_out.write(ptr::null());
-
         let Some(v) = view.as_ref() else {
             return Ok(());
         };

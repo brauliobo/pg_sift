@@ -1,16 +1,3 @@
-//! Live C-ABI cutover replacing granule decoding/lookup/cell/tids/tidx in
-//! `src/col/f2/gbuf/gbuf.c`, backed by safe `sift_f2_l0::gbuf_algo`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::gbuf_algo::{
-    tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted,
-};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::granule::{CChunkRef, CStrCell};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CENC_ALL_NULL, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_HAS_KINDS,
@@ -33,9 +20,15 @@ use crate::f2::storage::l0::gbuf::{
     sift_cache_delete_cx_raw, sift_cache_resync_context, sift_cache_room, sift_f2_pin_uncache,
     sift_r3_gb_granule_open_part_try, sift_r3_gb_lru_hold, sift_r3_gb_patch_try,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::gbuf_algo::{
+    tid_ht_build, tid_ht_cap, tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted,
+};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result_out;
 fn gbuf_resync(gb: CGbufPtr) {
-    // SAFETY: `gb` is a valid `SiftF2GranuleBuf` pointer for this call.
     unsafe {
         if !gb.cached() {
             return;
@@ -46,9 +39,7 @@ fn gbuf_resync(gb: CGbufPtr) {
         }
     }
 }
-
 fn gbuf_tids_impl(gb: CGbufPtr) -> Result<*const u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (cur_tids, nrows) = (*gb.tids(), gb.nrows() as usize);
         if cur_tids.is_null() {
@@ -58,9 +49,7 @@ fn gbuf_tids_impl(gb: CGbufPtr) -> Result<*const u64, SiftError> {
                 sift_rs_granule_tids_head(gb.view(), nrows as c_int, tids)?;
                 Ok(tids)
             })();
-
             let _ = sift_r3_mcxt_switch(old);
-
             let tids = res?;
             let tids_slice = {
                 *gb.tids() = tids;
@@ -74,31 +63,23 @@ fn gbuf_tids_impl(gb: CGbufPtr) -> Result<*const u64, SiftError> {
         Ok(cur_tids)
     }
 }
-
 fn tid_table_build(gb: CGbufPtr) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (nrows, old) = (gb.nrows() as usize, sift_r3_mcxt_switch(gb.cx().cast()));
         let cap = tid_ht_cap(nrows);
         let mask = (cap - 1) as u32;
         let res = scope_alloc(cap * 2, true);
-
         let _ = sift_r3_mcxt_switch(old);
-
         let ht_ptr = res?.cast::<u16>();
         let (tids, ht) = (raw_slice(*gb.tids(), nrows), raw_slice_mut(ht_ptr, cap));
         tid_ht_build(tids, ht);
-
         *gb.tid_ht_mask() = mask;
         *gb.tid_ht() = ht_ptr;
-
         gbuf_resync(gb);
         Ok(())
     }
 }
-
 fn gbuf_row_next_impl(gb: CGbufPtr, tid: u64, after: c_int) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let tids_ptr = gbuf_tids_impl(gb)?;
         let (sorted, tids) = {
@@ -118,23 +99,18 @@ fn gbuf_row_next_impl(gb: CGbufPtr, tid: u64, after: c_int) -> Result<c_int, Sif
         Ok(tid_row_next_hashed(tids, ht, mask, tid, after))
     }
 }
-
 #[inline]
 fn chunk_ref_of(gb: CGbufPtr, phys: c_int) -> &'static CChunkRef {
-    // SAFETY: `view.hdr` points to a `GRN2` header followed by `CChunkRef` array.
     unsafe {
         let hdr = *gb.view().byte_add(16).cast::<*const u8>();
         &*hdr.add(16).cast::<CChunkRef>().add((phys + 1) as usize)
     }
 }
-
 #[inline]
 fn column_has_tags(gb: CGbufPtr, phys: c_int) -> bool {
     (chunk_ref_of(gb, phys).flags & (SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW)) != 0
 }
-
 fn decode_column(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let tagged = column_has_tags(gb, phys);
         let (nrows, cached) = (gb.nrows() as usize, gb.cached());
@@ -188,17 +164,15 @@ fn decode_column(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError
         Ok(())
     }
 }
-
 fn gbuf_decode_impl(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError> {
-    decode_column(gb, phys, kind)?;
-    // SAFETY: reads optional patch callback on `gb`.
-    if let Some(patch) = unsafe { gb.patch() } {
-        // SAFETY: invokes host-guarded patch hook on `gb`.
-        unsafe { sift_r3_gb_patch_try(patch, gb.0.cast(), phys) }?;
+    unsafe {
+        decode_column(gb, phys, kind)?;
+        if let Some(patch) = gb.patch() {
+            sift_r3_gb_patch_try(patch, gb.0.cast(), phys)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 fn cell_alone(
     gb: CGbufPtr,
     phys: c_int,
@@ -206,16 +180,13 @@ fn cell_alone(
     row: u16,
     c: &mut CF2Cell,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if kind == SIFT_CELL_INT as c_int {
             { sift_rs_granule_point_ints(gb.view(), phys, &row, 1, &mut c.i, &mut c.isnull) }?;
         } else if kind == SIFT_CELL_F8 as c_int {
             { sift_rs_granule_point_f8(gb.view(), phys, &row, 1, &mut c.f, &mut c.isnull) }?;
         } else {
-            let mut present = false;
-            let mut p = ptr::null();
-            let mut len = 0u32;
+            let (mut present, mut p, mut len) = (false, ptr::null(), 0u32);
             sift_rs_granule_point_str(gb.view(), phys, row, &mut p, &mut len, &mut present)?;
             c.isnull = !present;
             c.s = CStrCell {
@@ -234,14 +205,8 @@ fn cell_alone(
         Ok(())
     }
 }
-
-// ---- Non-throwing direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
     let gb = CGbufPtr(gb_p.cast());
-    // SAFETY: updates refcount and holds cache LRU slot when transitioning 1 -> 2.
     unsafe {
         let hold = gb.cache_hold();
         if !hold.is_null() && *gb.refcnt() == 1 {
@@ -251,20 +216,12 @@ pub unsafe extern "C" fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
     }
     gb_p
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize {
     let gb = CGbufPtr(gb_p.cast_mut().cast());
-    // SAFETY: queries allocated bytes for `gb.cx()`.
     unsafe { sift_r3_p1_ctx_mem_allocated(gb.cx().cast()) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
     let gb = CGbufPtr(gb_p.cast());
-    // SAFETY: decrements refcount and fires idle/delete hooks on transitions to 1 or 0.
     unsafe {
         *gb.refcnt() -= 1;
         let rc = *gb.refcnt();
@@ -280,36 +237,25 @@ pub unsafe extern "C" fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
         }
     }
 }
-
-// ---- Throwing C entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_pin_tidx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_tidx(p_0: *mut HostRel, p_1: *mut c_void) -> *const c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null(), |out| {
             sift_r3_pin_tidx(p_0, p_1, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_pin_tidx(
     rel: *mut HostRel,
     pin_p: *mut c_void,
     out: *mut *const c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin = CPinPtr(pin_p.cast());
         if (*pin.tidx()).is_null() {
             let (st, eb, sec, len, ng) = {
                 let old = sift_r3_mcxt_switch(pin.cx().cast());
-                let mut len = 0u64;
-                let mut sec = ptr::null_mut();
+                let (mut len, mut sec) = (0u64, ptr::null_mut());
                 let mut eb = SiftErrBuf::uninit_header();
                 let st = sift_r3_del_part_read_sec_try(
                     rel,
@@ -331,7 +277,6 @@ pub unsafe fn sift_r3_pin_tidx(
                     "The TID index of the part does not hold its granules.".to_string(),
                 ));
             }
-
             *pin.tidx() = sec;
             if !pin.uncached() {
                 sift_cache_resync_context(pin.cx().cast());
@@ -344,51 +289,28 @@ pub unsafe fn sift_r3_pin_tidx(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_gbuf_tids`.
 pub unsafe fn sift_f2_gbuf_tids(p_0: *mut c_void) -> *const u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(core::ptr::null_mut(), core::ptr::null(), |out| {
             sift_r3_gbuf_tids(p_0, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_gbuf_tids(gb_p: *mut c_void, out: *mut *const u64) -> Result<(), SiftError> {
     let tids = gbuf_tids_impl(CGbufPtr(gb_p.cast()))?;
-    // SAFETY: `out` is writable.
     unsafe { *out = tids };
     Ok(())
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_gbuf_row_next`.
-///
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_gbuf_row_next`.
 pub unsafe fn sift_f2_gbuf_row_next(gb_p: *mut c_void, tid: u64, after: c_int) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(core::ptr::null_mut(), -1, |r| {
             sift_r3_gbuf_row_next(gb_p, tid, after, r)
         })
     }
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_gbuf_row_of`.
-///
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_gbuf_row_of`.
 pub unsafe extern "C" fn sift_f2_gbuf_row_of(gb_p: *mut c_void, tid: u64) -> c_int {
-    // SAFETY: delegates to `sift_f2_gbuf_row_next` with `after = -1`.
     unsafe { sift_f2_gbuf_row_next(gb_p, tid, -1) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_gbuf_row_next(
     gb_p: *mut c_void,
     tid: u64,
@@ -396,26 +318,16 @@ pub unsafe fn sift_r3_gbuf_row_next(
     out: *mut c_int,
 ) -> Result<(), SiftError> {
     let r = gbuf_row_next_impl(CGbufPtr(gb_p.cast()), tid, after)?;
-    // SAFETY: `out` is writable.
     unsafe { *out = r };
     Ok(())
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_gbuf_decode`.
-///
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_gbuf_decode`.
 pub unsafe fn sift_f2_gbuf_decode(gb_p: *mut c_void, phys: c_int, kind: c_int) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_gbuf_decode(gb_p, phys, kind, eb)
         });
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_gbuf_decode(
     gb_p: *mut c_void,
     phys: c_int,
@@ -424,9 +336,6 @@ pub unsafe extern "C" fn sift_r3_gbuf_decode(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || gbuf_decode_impl(CGbufPtr(gb_p.cast()), phys, kind)) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_gbuf_cell(
     rel: *mut HostRel,
     gb_p: *mut c_void,
@@ -437,7 +346,6 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
     out_decoded: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let gb = CGbufPtr(gb_p.cast());
@@ -475,15 +383,12 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
             }
             let load_lazy_col = |chunk: c_int| -> Result<u64, SiftError> {
                 let mut bytes = 0u64;
-
                 sift_r3_lazy_granule_load(rel, lazy.cast::<CLazyGranule>(), &chunk, 1, &mut bytes)?;
                 Ok(bytes)
             };
             let mut decoded = false;
             if !is_dec && !lazy.is_null() && point_reads < SIFT_F2_POINT_READS {
                 let loaded = load_lazy_col(phys + 1)?;
-                // A second point read on an already-loaded chunk in a cached granule (`loaded == 0`)
-                // promotes that column once so repeated lookups skip re-decoding compressed chunks.
                 if loaded == 0 && gb.cached() {
                     decode_column(gb, phys, kind)?;
                     decoded = true;
@@ -506,9 +411,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
                 }
                 decoded = true;
             }
-            let p = phys as usize;
-            let ri = row as usize;
-
+            let (p, ri) = (phys as usize, row as usize);
             c.isnull = *(*gb.col_isnull().add(p)).add(ri);
             let tg = *gb.col_tag().add(p);
             c.tag = if tg.is_null() { 0 } else { *tg.add(ri) };
@@ -520,20 +423,17 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
                 c.s = *(*gb.col_s().add(p)).add(ri);
             }
             *out_decoded = decoded;
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
 pub unsafe fn sift_r3_pin_granule_tids(
     rel: *mut HostRel,
     pin_p: *mut c_void,
     g: u32,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin = CPinPtr(pin_p.cast());
         let (part, gd) = (pin.part().cast_const(), pin.gdir().add(g as usize));
@@ -546,7 +446,6 @@ pub unsafe fn sift_r3_pin_granule_tids(
         sift_r3_lazy_granule_load(rel, &mut lg, &tid_chunk, 1, &mut bytes)?;
         let mut view =
             core::mem::MaybeUninit::<crate::f2::storage::abi::granule::CGranuleView>::zeroed();
-
         sift_r3_gb_granule_open_part_try(
             rel,
             part.cast(),

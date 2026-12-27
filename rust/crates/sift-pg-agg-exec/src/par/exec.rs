@@ -1,22 +1,3 @@
-//! Parallel aggregate run coordinator (`SiftAggParRun`, `SiftAggParTopK`, two-stage,
-//! radix-grouped, and ungrouped-distinct strategies)
-//! (replaces `src/host_pg/agg_exec_par_exec_a.c`).
-
-use core::cell::RefCell;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use core::sync::atomic::{AtomicU32, Ordering};
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
-use crate::abi::spec::CSiftAggSpec;
-use crate::host::sift_rs_par_share;
-use crate::topn::topk_run::{sift_agg_topk_run_dropped, sift_agg_topk_run_end};
-use sift_pg_core::sys::runtime::shm_morsel::sift_morsel_claim;
-
 use crate::abi::host_shims::sift_pwt_guard_hook;
 use crate::abi::par::{
     AGGREC_PLAIN, CSiftAggParDsmHdr, CSiftAggParEngine, CSiftAggParRun, CSiftAggRecHdr,
@@ -29,6 +10,8 @@ use crate::abi::pg_leaves::{
     my_proc_pid, p_u64, palloc0, pwt_pg_entry, sift_agg_topk_run_finish, sift_agg_topk_run_new,
     sift_agg_topk_run_next, sift_par_budget_join, sift_par_budget_leave, test_phase_gate,
 };
+use crate::abi::spec::CSiftAggSpec;
+use crate::host::sift_rs_par_share;
 use crate::par::fold::sift_agg_par_local_cap;
 use crate::par::radix::{
     CSiftRadixLocal, CSiftRadixSpillReader, radix_put_inner, radix_scan_part_inner,
@@ -38,27 +21,30 @@ use crate::par::radix::{
 use crate::pg::externs::{
     BarrierAttach, BarrierDetach, BufFileClose, WaitEventExtensionNew, pfree,
 };
-
+use crate::topn::topk_run::{sift_agg_topk_run_dropped, sift_agg_topk_run_end};
+use core::cell::RefCell;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::sync::atomic::{AtomicU32, Ordering};
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
+use sift_pg_core::sys::runtime::shm_morsel::sift_morsel_claim;
 static PAR_BARRIER_EV: AtomicU32 = AtomicU32::new(0);
-
 thread_local! {
     static GUARDED_RUNS: RefCell<Vec<*mut CSiftAggParRun>> = const { RefCell::new(Vec::new()) };
 }
-
 /* ---- 1. SiftAggParTopK ---- */
-
 #[repr(C)]
 pub struct CSiftAggParTopK {
     run: *mut crate::topn::topk_run::CSiftAggTopKRun,
     drained: bool,
 }
-
 pub unsafe fn sift_agg_par_topk_new(
     cx: *mut HostMemCtx,
     sp: *const CSiftAggSpec,
     desc: *mut c_void,
 ) -> *mut CSiftAggParTopK {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let t = mcxt_alloc0(cx, size_of::<CSiftAggParTopK>())?.cast::<CSiftAggParTopK>();
@@ -67,19 +53,15 @@ pub unsafe fn sift_agg_par_topk_new(
         })
     }
 }
-
 pub unsafe fn sift_agg_par_topk_heap(t: *const CSiftAggParTopK) -> *mut c_void {
-    // SAFETY: `t` is valid.
     unsafe { (*t).run.cast() }
 }
-
 pub unsafe fn sift_agg_par_topk_next(
     t: *mut CSiftAggParTopK,
     r: *mut CSiftAggParRun,
     v: *mut u64,
     nl: *mut bool,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if !(*t).drained {
@@ -98,28 +80,21 @@ pub unsafe fn sift_agg_par_topk_next(
         })
     }
 }
-
 pub unsafe fn sift_agg_par_topk_end(t: *mut CSiftAggParTopK) {
-    // SAFETY: `t` is valid.
     unsafe { sift_agg_topk_run_end((*t).run) };
 }
-
 /* ---- 2. Barrier, Budget, Lifecycle, Guard ---- */
-
 pub fn par_barrier_event() -> Result<u32, SiftError> {
     let ev = PAR_BARRIER_EV.load(Ordering::Relaxed);
     if ev != 0 {
         return Ok(ev);
     }
-    // SAFETY: `WaitEventExtensionNew` runs under `c_try`.
     let created = unsafe { c_try(|| WaitEventExtensionNew(c"SiftAggParBarrier".as_ptr())) }?;
     PAR_BARRIER_EV.store(created, Ordering::Relaxed);
     Ok(created)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_worker_budget(hdr: *const CSiftAggParDsmHdr) -> u64 {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let val = fast(20, p_u64(&raw const (*hdr).mem_budget), 0, 0);
@@ -128,10 +103,8 @@ pub unsafe extern "C" fn sift_agg_par_worker_budget(hdr: *const CSiftAggParDsmHd
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_share(hdr: *const CSiftAggParDsmHdr) -> u64 {
-    // SAFETY: `hdr` is a valid DSM header.
     unsafe {
         let h = &*hdr;
         let c = &*hdr
@@ -145,13 +118,11 @@ pub unsafe extern "C" fn sift_agg_par_share(hdr: *const CSiftAggParDsmHdr) -> u6
         )
     }
 }
-
 pub unsafe extern "C" fn sift_agg_par_run_new(
     hdr: *mut CSiftAggParDsmHdr,
     eng: *const CSiftAggParEngine,
     topk: *mut c_void,
 ) -> *mut CSiftAggParRun {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let r = palloc0(size_of::<CSiftAggParRun>())?.cast::<CSiftAggParRun>();
@@ -173,14 +144,12 @@ pub unsafe extern "C" fn sift_agg_par_run_new(
         })
     }
 }
-
 pub unsafe fn local_next_inner(
     r: *mut CSiftAggParRun,
     local: *mut c_void,
     v: *mut u64,
     nl: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: invokes engine `local_next` or `local_offer` under `c_try`.
     unsafe {
         if (*r).topk.is_null() {
             let f = (*(*r).eng).local_next.unwrap_or_else(|| unreachable!());
@@ -193,9 +162,7 @@ pub unsafe fn local_next_inner(
         }
     }
 }
-
 pub unsafe fn par_attach_inner(r: *mut CSiftAggParRun) -> Result<i32, SiftError> {
-    // SAFETY: claims participant id, budget slot, and barrier attachment.
     unsafe {
         let h = &mut *(*r).hdr;
         let pid = h.next_pid.fetch_add(1, Ordering::AcqRel);
@@ -218,9 +185,7 @@ pub unsafe fn par_attach_inner(r: *mut CSiftAggParRun) -> Result<i32, SiftError>
         Ok(phase)
     }
 }
-
 pub unsafe fn par_leave_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
-    // SAFETY: detaches from `phase_barrier` if attached.
     unsafe {
         if !(*r).attached {
             return Ok(());
@@ -232,9 +197,7 @@ pub unsafe fn par_leave_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
         })
     }
 }
-
 pub unsafe fn release_slot_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
-    // SAFETY: releases budget slot if admitted.
     unsafe {
         if (*r).admitted {
             let mb = (&raw mut (*(*r).hdr).mem_budget).cast::<c_void>();
@@ -249,13 +212,11 @@ pub unsafe fn release_slot_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError
     }
     Ok(())
 }
-
 unsafe extern "C" fn guarded_abort_cb() {
     GUARDED_RUNS.with(|cell| {
         let mut stack = cell.borrow_mut();
         while let Some(r) = stack.pop() {
             if !r.is_null() {
-                // SAFETY: marks run aborted and detaches/releases slot on xact/exit abort.
                 unsafe {
                     (*(*r).hdr).aborted.store(1, Ordering::Release);
                     let _ = par_leave_inner(r);
@@ -265,33 +226,29 @@ unsafe extern "C" fn guarded_abort_cb() {
         }
     });
 }
-
 pub unsafe fn par_guarded_run<F: FnOnce(*mut CSiftAggParRun) -> Result<(), SiftError>>(
     r: *mut CSiftAggParRun,
     body: F,
 ) -> Result<(), SiftError> {
-    // SAFETY: registers PG xact/exit abort hook once and pushes `r` on thread-local stack.
-    unsafe { c_try(|| sift_pwt_guard_hook(Some(guarded_abort_cb)))? };
-    GUARDED_RUNS.with(|cell| cell.borrow_mut().push(r));
-    let res = body(r);
-    GUARDED_RUNS.with(|cell| {
-        let _ = cell.borrow_mut().pop();
-    });
-    if res.is_err() {
-        // SAFETY: aborts run, detaches barrier, and releases budget slot before returning error.
-        unsafe {
-            (*(*r).hdr).aborted.store(1, Ordering::Release);
-            let _ = par_leave_inner(r);
-            let _ = release_slot_inner(r);
+    unsafe {
+        c_try(|| sift_pwt_guard_hook(Some(guarded_abort_cb)))?;
+        GUARDED_RUNS.with(|cell| cell.borrow_mut().push(r));
+        let res = body(r);
+        GUARDED_RUNS.with(|cell| {
+            let _ = cell.borrow_mut().pop();
+        });
+        if res.is_err() {
+            {
+                (*(*r).hdr).aborted.store(1, Ordering::Release);
+                let _ = par_leave_inner(r);
+                let _ = release_slot_inner(r);
+            }
         }
+        res
     }
-    res
 }
-
 /* ---- 3. Scan, Export, Merge, Overflow, Strategies ---- */
-
 unsafe extern "C" fn put_record_cb(arg: *mut c_void, rec: *const u8, len: u32) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let r = arg.cast::<CSiftAggParRun>();
@@ -311,9 +268,7 @@ unsafe extern "C" fn put_record_cb(arg: *mut c_void, rec: *const u8, len: u32) {
         });
     }
 }
-
 unsafe extern "C" fn room_record_cb(arg: *mut c_void, hash: u64, len: u32) -> *mut u8 {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let r = arg.cast::<CSiftAggParRun>();
@@ -326,12 +281,10 @@ unsafe extern "C" fn room_record_cb(arg: *mut c_void, hash: u64, len: u32) -> *m
         })
     }
 }
-
 pub unsafe fn par_scan_inner(
     r: *mut CSiftAggParRun,
     relief: unsafe extern "C" fn(*mut c_void),
 ) -> Result<(), SiftError> {
-    // SAFETY: claims morsels from shared queue and feeds them to engine.
     unsafe {
         let mq = (*(*r).hdr).morsels();
         let mut m = CSiftMorsel::default();
@@ -392,14 +345,10 @@ pub unsafe fn par_scan_inner(
     }
     Ok(())
 }
-
 pub unsafe fn sift_agg_par_scan(r: *mut CSiftAggParRun, relief: unsafe extern "C" fn(*mut c_void)) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe { pwt_pg_entry(|| par_scan_inner(r, relief)) };
 }
-
 pub unsafe fn par_export_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
-    // SAFETY: exports local state records into radix stages.
     unsafe {
         let sink = CSiftAggRecSink {
             put: Some(put_record_cb),
@@ -429,14 +378,10 @@ pub unsafe fn par_export_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> 
     }
     Ok(())
 }
-
 pub unsafe fn sift_agg_par_export(r: *mut CSiftAggParRun) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe { pwt_pg_entry(|| par_export_inner(r)) };
 }
-
 pub unsafe extern "C" fn put_slot_cb(arg: *mut c_void, rec: *const u8, len: u32) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let r = arg.cast::<CSiftAggParRun>();
@@ -470,15 +415,12 @@ pub unsafe extern "C" fn put_slot_cb(arg: *mut c_void, rec: *const u8, len: u32)
         });
     }
 }
-
 #[repr(C)]
 struct MergeArg {
     eng: *const CSiftAggParEngine,
     into: *mut c_void,
 }
-
 unsafe extern "C" fn merge_blk_cb(arg: *mut c_void, blk: *const u8, len: u32) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let m = &*arg.cast::<MergeArg>();
@@ -488,14 +430,12 @@ unsafe extern "C" fn merge_blk_cb(arg: *mut c_void, blk: *const u8, len: u32) {
         });
     }
 }
-
 pub unsafe fn merge_part_keep_inner(
     r: *mut CSiftAggParRun,
     into: *mut c_void,
     part: u32,
     keep: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: initializes spill reader in `r`'s context and scans partition `part`.
     unsafe {
         let mut m = MergeArg {
             eng: (*r).eng,
@@ -530,20 +470,8 @@ pub unsafe fn merge_part_keep_inner(
     }
     Ok(())
 }
-
-pub unsafe fn sift_agg_par_merge_part_keep(
-    r: *mut CSiftAggParRun,
-    into: *mut c_void,
-    part: u32,
-    keep: bool,
-) {
-    // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe { pwt_pg_entry(|| merge_part_keep_inner(r, into, part, keep)) };
-}
-
 pub unsafe fn claim_part_inner(r: *mut CSiftAggParRun, part: *mut u32) -> Result<bool, SiftError> {
     check_interrupts()?;
-    // SAFETY: claims next radix partition atomically.
     unsafe {
         if !sift_par_next_part((*r).coord, part) {
             return Ok(false);
@@ -552,9 +480,7 @@ pub unsafe fn claim_part_inner(r: *mut CSiftAggParRun, part: *mut u32) -> Result
     }
     Ok(true)
 }
-
 pub unsafe fn finish_stages_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
-    // SAFETY: finishes `rl` and adds record/byte counts to DSM header.
     unsafe {
         let rl = (*r).rl.cast::<CSiftRadixLocal>();
         (*r).rl = ptr::null_mut();
@@ -584,14 +510,10 @@ pub unsafe fn finish_stages_inner(r: *mut CSiftAggParRun) -> Result<(), SiftErro
     }
     Ok(())
 }
-
 pub unsafe fn sift_agg_par_finish_stages(r: *mut CSiftAggParRun) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe { pwt_pg_entry(|| finish_stages_inner(r)) };
 }
-
 pub unsafe fn par_run_publish_inner(r: *const CSiftAggParRun) {
-    // SAFETY: writes participant stats to DSM stats slot.
     unsafe {
         if (*r).stage == SAGG_S_NEW {
             return;
@@ -617,9 +539,7 @@ pub unsafe fn par_run_publish_inner(r: *const CSiftAggParRun) {
         }
     }
 }
-
 pub unsafe extern "C" fn sift_agg_par_run_end(r: *mut CSiftAggParRun) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if !(*r).spill_reader.is_null() {
@@ -661,9 +581,7 @@ pub unsafe extern "C" fn sift_agg_par_run_end(r: *mut CSiftAggParRun) {
         });
     }
 }
-
 pub unsafe extern "C" fn radix_relief_cb(arg: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let r = arg.cast::<CSiftAggParRun>();
@@ -677,9 +595,7 @@ pub unsafe extern "C" fn radix_relief_cb(arg: *mut c_void) {
         });
     }
 }
-
 pub unsafe extern "C" fn ts_relief_cb(arg: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let r = arg.cast::<CSiftAggParRun>();
@@ -700,5 +616,4 @@ pub unsafe extern "C" fn ts_relief_cb(arg: *mut c_void) {
         });
     }
 }
-
 pub use crate::par::exec_strat::*;

@@ -1,9 +1,3 @@
-//! Format 1 column segment reader cutover (`src/col/f1/seg/*.c`).
-//!
-//! Mirrors `SiftColSegment`, `SegPriv`, `PointLeaf`, `GOrdLeaf`, `DictLook`,
-//! `SegHead`, `SegGOrdHead`, `SiftColLeafStats`, `SiftCPresence`, `SiftLiveAudit`,
-//! `SiftLiveUnit`, `SiftCGOrdBuf`, and `TidAcc` with compile-time layout assertions.
-
 pub mod core;
 pub mod core_exports;
 pub mod dead;
@@ -40,21 +34,15 @@ pub mod verify;
 pub mod verify_super;
 pub mod vers_live;
 pub mod zone_prune;
-
-pub use hooks::*;
-
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
-use ::core::ffi::c_int;
-use ::core::mem::{offset_of, size_of};
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
 use crate::abi::bm::{SiftColSBRefC, SiftSectionRefC, SiftSegHeaderDataC};
 use crate::bm25::SiftSegEntry;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::gorder::read::SiftCGOrdHdrC;
-
+use ::core::ffi::c_int;
+use ::core::mem::{offset_of, size_of};
+pub use hooks::*;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 pub const SIFT_SEG_NET: u16 = 0x2000;
 pub const SEGMENT_PAGE_PAYLOAD_BYTES: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
 pub const SIFT_COL_ZONE_SAMPLE: u32 = sift_col_api::SIFT_COL_ZONE_SAMPLE as u32;
@@ -65,16 +53,14 @@ pub const DICT_READ_COST: u64 = 1600;
 pub const DICT_ZSTD_COST: u64 = 24000;
 pub const DICT_LZ4_COST: u64 = 6000;
 pub const DICT_PARSE_COST: u64 = 400;
-pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-
 pub use crate::consts::SIFT_CGORD_CAP;
 pub use crate::table::col::gorder::read::{SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS};
 pub use crate::table::col::gorder::seek::SIFT_CGORD_SUB;
+pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 pub const SIFT_CGORD_DIR_EAGER: usize = 262_144;
 pub use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_CGORD_STR_MAX};
 pub use crate::table::col::gorder::read::SIFT_CGORD_STR_BLK;
 pub const SIFT_CGORD_POS_FIRST: u32 = 4;
-
 pub const LST_HAS_RANGE: u32 = 0x01;
 pub const LST_HAS_SUM: u32 = 0x02;
 pub const LST_HAS_OVF: u32 = 0x04;
@@ -82,7 +68,6 @@ pub const LST_HAS_JNULL: u32 = 0x08;
 pub const LST_NOKINDS: u32 = 0x10;
 pub const LST_ANY_INL: u32 = 0x20;
 pub const LST_ANY_OVF: u32 = 0x40;
-
 pub const SIFT_CSET_EXACT_K: u8 = 1;
 pub const SIFT_CSET_PRES_K: u8 = 3;
 pub const SIFT_CSET_PLIST_K: u8 = 4;
@@ -91,17 +76,13 @@ pub(crate) use crate::consts::SIFT_CRUN_HDR;
 pub(crate) use crate::table::col::setsum::{SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES};
 pub const HLL_LIST: u32 = 0x1;
 pub const HLL_DENSE: u32 = 0x2;
-
-pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
-
 pub use sift_pg_col::host::types::{
     BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LookKeptC,
     PaggHeaderHeadC, PointLeafC, SegGOrdHeadC, SegHeadC, SegPrivC, SiftCBisectC, SiftCBisectSlotsC,
     SiftColSegmentC, SiftStreamReaderC,
 };
-
+pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
 pub const BISECT_NOSTR: u16 = u16::MAX;
-
 /// C-ABI mirror of `SegPts` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -112,9 +93,7 @@ pub struct SegPtsC {
     pub pt: *mut PointLeafC,
     pub go: *mut GOrdLeafC,
 }
-
 pub use crate::table::col::gorder::read::SiftCStrPosC;
-
 /// C-ABI mirror of `SiftColLeafStats` (264 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -160,7 +139,6 @@ pub struct SiftColLeafStatsC {
     pub nokinds: bool,
     pub _pad1: [u8; 7],
 }
-
 /// C-ABI mirror of `SiftCPresence` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -172,7 +150,6 @@ pub struct SiftCPresenceC {
     pub _pad: u32,
     pub keys: *mut i64,
 }
-
 /// C-ABI mirror of `SiftLiveUnit` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -181,7 +158,6 @@ pub struct SiftLiveUnitC {
     pub nrows: u32,
     pub rank_base: u64,
 }
-
 /// C-ABI mirror of `SiftLiveAudit` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -195,7 +171,6 @@ pub struct SiftLiveAuditC {
     pub pages_written: u32,
     pub _pad2: u32,
 }
-
 /// C-ABI mirror of `SiftCGOrdBuf` (24936 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -219,7 +194,6 @@ pub struct SiftCGOrdBufC {
     pub kmin: [i64; SIFT_CGORD_CAP],
     pub exact: [u64; SIFT_CGORD_ROWS as usize / 64],
 }
-
 /// C-ABI mirror of `TidAcc` (96 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -246,9 +220,7 @@ pub struct TidAccC {
     pub _pad3: u32,
     pub slot_seen: *mut u64,
 }
-
 pub use crate::abi::ws::SiftCHeadEntC;
-
 const _: () = assert!(size_of::<SiftCHeadEntC>() == 16);
 const _: () = assert!(size_of::<SiftStreamReaderC>() == 216);
 const _: () = assert!(offset_of!(SiftStreamReaderC, npages) == 120);
@@ -292,13 +264,10 @@ const _: () = assert!(size_of::<SiftLiveUnitC>() == 16);
 const _: () = assert!(size_of::<SiftLiveAuditC>() == 40);
 const _: () = assert!(size_of::<SiftCGOrdBufC>() == 24936);
 const _: () = assert!(size_of::<TidAccC>() == 96);
-
 #[inline]
 pub(crate) fn head_cached() -> bool {
     #[cfg(feature = "testing")]
-    // SAFETY: PG testing global initialized at extension load.
     {
-        // SAFETY: `sift_test_seg_flip_at` is a single-threaded PostgreSQL backend global.
         unsafe { sift_test_seg_flip_at == u64::MAX }
     }
     #[cfg(not(feature = "testing"))]
@@ -306,7 +275,6 @@ pub(crate) fn head_cached() -> bool {
         true
     }
 }
-
 fn segment_damage(seg: &SiftColSegmentC, detail: String) -> SiftError {
     let name = crate::store::store::rel_name(seg.index);
     crate::common::corrupt_index_err(
@@ -317,7 +285,6 @@ fn segment_damage(seg: &SiftColSegmentC, detail: String) -> SiftError {
         detail,
     )
 }
-
 #[inline]
 pub(crate) fn seg_corrupt(msg: impl Into<String>) -> SiftError {
     SiftError::CorruptIndex {
@@ -325,18 +292,14 @@ pub(crate) fn seg_corrupt(msg: impl Into<String>) -> SiftError {
         detail: String::new(),
     }
 }
-
 #[inline]
 pub(crate) fn seg_sec_ref(seg: &SiftColSegmentC, s: usize) -> &SiftSectionRefC {
-    // SAFETY: `seg.hdr` is valid for open segment and `s < 4`.
     unsafe { &(*seg.hdr).sections[s] }
 }
-
 #[inline]
 pub(crate) fn payload_bytes(npages: u32) -> u64 {
     u64::from(npages) * SEGMENT_PAGE_PAYLOAD_BYTES
 }
-
 #[inline]
 pub(crate) fn payload_pages(bytes: u64) -> u32 {
     if bytes == 0 {
@@ -345,16 +308,13 @@ pub(crate) fn payload_pages(bytes: u64) -> u32 {
         bytes.div_ceil(SEGMENT_PAGE_PAYLOAD_BYTES) as u32
     }
 }
-
 #[inline]
 pub(crate) fn ckeyed_get(buf: &[u8], bit: usize, bits: u32) -> u32 {
     if bits == 0 {
         return 0;
     }
-    let byte = bit / 8;
-    let sh = bit % 8;
-    let mut w = 0u64;
-    let mut i = 0usize;
+    let (byte, sh) = (bit / 8, bit % 8);
+    let (mut w, mut i) = (0u64, 0usize);
     while i < 8 && byte + i < buf.len() {
         w |= (buf[byte + i] as u64) << (i * 8);
         i += 1;
@@ -366,18 +326,15 @@ pub(crate) fn ckeyed_get(buf: &[u8], bit: usize, bits: u32) -> u32 {
     };
     ((w >> sh) & mask) as u32
 }
-
 #[inline]
 pub(crate) const fn cgord_chunk_rows(h: &SiftCGOrdHdrC, c: u32) -> u32 {
     let rem = h.entries - c * h.crows;
     if rem < h.crows { rem } else { h.crows }
 }
-
 #[inline]
 pub(crate) const fn cgord_anchors(pad: u32) -> u32 {
     sift_f1_store::gorder::cgord_anchors(pad)
 }
-
 #[inline]
 pub(crate) fn cgord_anchor_bytes(n: u32) -> u64 {
     if n == 0 {
@@ -386,16 +343,10 @@ pub(crate) fn cgord_anchor_bytes(n: u32) -> u64 {
         ((u64::from(n) * 2 + 7) & !7) + u64::from(n) * 8
     }
 }
-
 #[inline]
 pub(crate) const fn seg_hdrlen(h: &SiftSegHeaderDataC) -> usize {
     crate::abi::bm::SEG_HDR_EXTENTS_OFF + (h.nextents as usize) * 8
 }
-
-/// Opens `e` into a `SiftColSegmentC`, runs `f`, and always closes the segment.
-///
-/// # Safety
-/// `index`, `e`, and `mcxt` must be valid PG pointers.
 pub(crate) unsafe fn with_open_seg<F>(
     index: *mut HostRel,
     e: *const SiftSegEntry,
@@ -405,9 +356,11 @@ pub(crate) unsafe fn with_open_seg<F>(
 where
     F: FnOnce(*mut SiftColSegmentC) -> Result<(), SiftError>,
 {
-    let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
-    let step = f(seg);
-    let cl = unsafe { cseg_close_impl(seg) };
-    step?;
-    cl
+    unsafe {
+        let seg = cseg_open_impl(index, e, mcxt)?;
+        let step = f(seg);
+        let cl = cseg_close_impl(seg);
+        step?;
+        cl
+    }
 }

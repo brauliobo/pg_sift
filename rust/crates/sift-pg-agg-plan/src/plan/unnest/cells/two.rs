@@ -1,16 +1,4 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_cells_two.c`.
-//!
-//! Two-level post-cube re-aggregation eligibility over per-fact element cubes.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::agg::{SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
-use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
-use sift_host::SiftError;
-
-use crate::hooks::agg_class_of_oid;
-use crate::hooks::sift_agg_shift_interval_ok;
+use crate::hooks::{agg_class_of_oid, sift_agg_shift_interval_ok};
 use crate::hooks::{sift_agg_cells_filter_dims, sift_agg_cells_range_dim};
 use crate::hooks::{sift_rs_two_bin_op_of, sift_rs_two_elem_cols_ok, sift_rs_two_inner_header_ok};
 use crate::plan::abi::unnest::{
@@ -31,6 +19,7 @@ use crate::plan::unnest::cells::{
     cells_derive_inputs_ok_inner, cells_jexpr_inputs_ok_inner, cells_pgexpr_ok_inner,
 };
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
     UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_LIST as TAG_LIST,
@@ -44,11 +33,15 @@ use crate::plan::unnest::host_plan::{
     agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag,
 };
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
+use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
-
 fn unwrap_num_cast(n: *const c_void) -> Result<*mut c_void, SiftError> {
     let mut cur = strip_relabel_const(n)?;
     while !cur.is_null() {
@@ -68,7 +61,6 @@ fn unwrap_num_cast(n: *const c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(cur)
 }
-
 pub fn resolve_const(
     n: *const c_void,
     sub_tlist: *const c_void,
@@ -112,7 +104,6 @@ pub fn resolve_const(
         Ok(None)
     }
 }
-
 pub fn is_spine_only_expr(n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -138,7 +129,6 @@ pub fn is_spine_only_expr(n: *const c_void) -> Result<bool, SiftError> {
     let has_win = r2.execute()?.u64s[0] != 0;
     Ok(!has_agg && !has_win && !contain_subplans(n)? && !contain_volatile(n)?)
 }
-
 fn elem_var_cols_walk(n: *const c_void, cols: &mut u64) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
@@ -159,11 +149,8 @@ fn elem_var_cols_walk(n: *const c_void, cols: &mut u64) -> Result<(), SiftError>
     }
     Ok(())
 }
-
 fn two_elem_where_cols(elem_where: *const c_void) -> Result<(u64, u64, u64), SiftError> {
-    let mut other_cols = 0u64;
-    let mut notnull_cols = 0u64;
-    let mut single_cols = 0u64;
+    let (mut other_cols, mut notnull_cols, mut single_cols) = (0u64, 0u64, 0u64);
     for i in 0..list_len(elem_where)? {
         let q = list_nth(elem_where, i)?;
         let s = strip_relabel_const(q)?;
@@ -197,9 +184,7 @@ fn two_elem_where_cols(elem_where: *const c_void) -> Result<(u64, u64, u64), Sif
     }
     Ok((other_cols, notnull_cols, other_cols & !single_cols))
 }
-
 fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool, SiftError> {
-    // SAFETY: `inner.ext` is valid.
     unsafe {
         if elem_where_may_raise((*inner.ext).elem_where)? {
             return Ok(true);
@@ -222,7 +207,6 @@ fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool,
         Ok(false)
     }
 }
-
 pub fn resolve_sub_var(
     n: *const c_void,
     sub_tlist: *const c_void,
@@ -268,7 +252,6 @@ pub fn resolve_sub_var(
     }
     Ok(None)
 }
-
 fn two_const_double(n: *const c_void) -> Result<Option<f64>, SiftError> {
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 3;
@@ -280,20 +263,17 @@ fn two_const_double(n: *const c_void) -> Result<Option<f64>, SiftError> {
         Ok(None)
     }
 }
-
 fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
     let mut r = requests::OperatorInfo::default();
     r.u32s[0] = opno;
     let name = r.execute(8)?.arg0.cast();
     let mut op_out = 0u8;
-    // SAFETY: `name` is NUL-terminated or null.
     if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } {
         Ok(Some(op_out))
     } else {
         Ok(None)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn two_bin_atom(
     n: *const c_void,
@@ -350,7 +330,6 @@ unsafe fn two_bin_atom(
     if is_key {
         return Ok(false);
     }
-    // SAFETY: `idx < inner.naggs`.
     let ia = unsafe { &*inner.agg.add(idx as usize) };
     if ia.fclause != 0
         || ia.nxcols != 0
@@ -367,7 +346,6 @@ unsafe fn two_bin_atom(
     }
     Ok(true)
 }
-
 pub unsafe fn two_bin_pred(
     pred: *const c_void,
     sub_tlist: *const c_void,
@@ -377,7 +355,6 @@ pub unsafe fn two_bin_pred(
     map_only: &mut bool,
     bp: &mut CSiftTwoBinPred,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ia_idx = -1;
         *bp = CSiftTwoBinPred::default();
@@ -434,7 +411,6 @@ pub unsafe fn two_bin_pred(
         Ok(true)
     }
 }
-
 fn set_ext_month(
     ext: Option<&mut CSiftTwoExtPlan>,
     shifted: bool,
@@ -454,7 +430,6 @@ fn set_ext_month(
         e.month_const_iv = iv;
     }
 }
-
 pub fn month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> Result<bool, SiftError> {
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 1;
@@ -462,7 +437,6 @@ pub fn month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> Result<bool, S
     r.arg0 = spec.cast_mut().cast();
     Ok(r.execute()?.u64s[0] != 0)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn two_inner_ok(
     inner_ptr: *const CSiftAggSpec,
@@ -473,7 +447,6 @@ pub unsafe fn two_inner_ok(
     elem_dims: &mut u64,
     ext_ptr: *mut CSiftTwoExtPlan,
 ) -> Result<bool, SiftError> {
-    // SAFETY: valid `inner_ptr` and optional `ext_ptr`.
     unsafe {
         let inner = &*inner_ptr;
         let x_ptr = inner.ext;
@@ -484,9 +457,7 @@ pub unsafe fn two_inner_ok(
             return Ok(false);
         }
         let x = &*x_ptr;
-        let mut lookup_dims = 0u32;
-        let mut key_lookup_dims = 0u32;
-        let mut dead_left_dim = -1;
+        let (mut lookup_dims, mut key_lookup_dims, mut dead_left_dim) = (0u32, 0u32, -1);
         let mut mapped_rcol = -1;
         let dims_ok = if !allow_ext {
             sift_agg_cells_filter_dims(x_ptr)
@@ -522,9 +493,7 @@ pub unsafe fn two_inner_ok(
             return Ok(false);
         }
         *elem_dims = 0;
-        let mut nmonth = 0;
-        let mut raw_elem_keys = 0u64;
-        let mut shifted_derive_mask = 0u32;
+        let (mut nmonth, mut raw_elem_keys, mut shifted_derive_mask) = (0, 0u64, 0u32);
         let mut ext_derive_mask = 0u32;
         let mut jexpr_keys: *mut c_void = ptr::null_mut();
         let mut covered_jexprs: *mut c_void = ptr::null_mut();
@@ -583,8 +552,7 @@ pub unsafe fn two_inner_ok(
                 if k.slot < 0 || k.slot >= list_len(x.jexpr)? {
                     return Ok(false);
                 }
-                let mut date_rcol = -1;
-                let mut iv_pay = -1;
+                let (mut date_rcol, mut iv_pay) = (-1, -1);
                 let mut munit = SIFT_MUNIT_MONTH;
                 let mut const_iv = CPgInterval {
                     time: 0,
@@ -761,7 +729,6 @@ pub unsafe fn two_inner_ok(
         Ok(!allow_month || inner.nbins == 0 || nmonth == 1)
     }
 }
-
 pub unsafe fn two_filter_eq_ok(
     inner: &CSiftAggSpec,
     fclause: c_int,
@@ -770,7 +737,6 @@ pub unsafe fn two_filter_eq_ok(
     if fclause < 1 || fclause > inner.nfilters {
         return Ok(false);
     }
-    // SAFETY: `inner.filter` is valid.
     unsafe {
         let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
         let cx = mcxt_current()?;
@@ -805,7 +771,6 @@ pub unsafe fn two_filter_eq_ok(
         Ok(true)
     }
 }
-
 pub fn inner_id_col(
     sub_tlist: *const c_void,
     inner_tlist: *const c_void,
@@ -822,10 +787,8 @@ pub fn inner_id_col(
     if !is_key {
         return Ok(None);
     }
-    // SAFETY: `idx < inner.nkeys`.
     Ok(Some(unsafe { *inner.key.add(idx as usize) }))
 }
-
 pub fn case_count_pred(
     expr: *const c_void,
     is_sum: bool,

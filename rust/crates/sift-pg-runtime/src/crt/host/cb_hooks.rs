@@ -1,15 +1,6 @@
-//! Object access, index retirement, and pending-delete xact hooks for `crt`.
-
-use super::pg;
-use crate::f1::ks::rel::sift_drop_stats;
-use core::cell::Cell;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::cb_sql::PREV_OA_HOOK;
 use super::io_meta;
+use super::pg;
 use super::pg_syms::{
     ACCESS_SHARE_LOCK, BTREE_AM_OID, CSiftAnalyzerConfig, CSiftMaintOptions,
     CommandCounterIncrement, DEPENDENCY_NORMAL, INDEX_RELATION_ID, IndexGetRelation,
@@ -25,21 +16,21 @@ use super::pg_syms::{
     sift_maint_table, smgrGetPendingDeletes, table_close,
 };
 use super::worker_par;
+use crate::abi::pg_types::{CDependEdge, CObjectAccessDrop};
 use crate::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
 use crate::crt::host::misc;
+use crate::f1::ks::rel::sift_drop_stats;
 use crate::f1::store::entry::sift_store_meta_peek;
 use crate::shm::maint::claim::sift_maint_rel_purge;
-use crate::shm::manifest_epoch::sift_shm_manifest_drop_rel;
-use crate::shm::manifest_epoch::sift_shm_manifest_invalidate;
+use crate::shm::manifest_epoch::{sift_shm_manifest_drop_rel, sift_shm_manifest_invalidate};
 use crate::table::am::router::sift_tbl_dropping;
-
-use super::cb_sql::PREV_OA_HOOK;
-use crate::abi::pg_types::CDependEdge;
-use crate::abi::pg_types::CObjectAccessDrop;
-
+use core::cell::Cell;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::{SiftErrBuf, SiftStatus};
 fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
     let mut eb = SiftErrBuf::default();
-    // SAFETY: opens heap with `NoLock`, fetches its index OIDs, evaluates `pred`, closes.
     unsafe {
         let Ok(h) = super::open_relation(heapoid, NO_LOCK, &mut eb) else {
             return false;
@@ -47,7 +38,7 @@ fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
         if h.is_null() {
             return false;
         }
-        let mut la_ret: u64 = 0;
+        let mut la_ret = 0u64;
         let mut la_p0: *mut c_void = h;
         let n = if pg::sift_crt_pg_index_list(la_p0, &mut la_p0, &mut la_ret, &mut eb)
             == SiftStatus::Ok
@@ -70,13 +61,11 @@ fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
         found
     }
 }
-
 fn has_index_am(heapoid: u32, am: u32) -> bool {
     scan_index_oids(heapoid, |id| {
         crate::crt::host::leaf::queries::relid_relam(id) == am
     })
 }
-
 fn has_col_deps(target: u32) -> bool {
     let mut sc = [0u64; 4];
     let mut e = CDependEdge {
@@ -86,7 +75,6 @@ fn has_col_deps(target: u32) -> bool {
         deptype: 0,
     };
     let mut found = false;
-    // SAFETY: scans `pg_depend` for normal whole-relation dependents that are `sift_col` indexes.
     unsafe {
         misc::sift_depend_scan_begin(sc.as_mut_ptr().cast(), RELATION_RELATION_ID, target, true);
         while !found && misc::sift_depend_scan_next(sc.as_mut_ptr().cast(), (&raw mut e).cast()) {
@@ -97,7 +85,6 @@ fn has_col_deps(target: u32) -> bool {
     }
     found
 }
-
 fn btree_col_deps(heapoid: u32, ixoid: u32) -> bool {
     has_col_deps(heapoid)
         || has_col_deps(ixoid)
@@ -105,9 +92,7 @@ fn btree_col_deps(heapoid: u32, ixoid: u32) -> bool {
             crate::crt::host::leaf::queries::relid_relam(id) == BTREE_AM_OID && has_col_deps(id)
         })
 }
-
 pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) {
-    // SAFETY: replicates `core_worker_par_ext.c:index_retire_xact` in Rust using leaf primitives.
     unsafe {
         let fxid = super::pg_syms::GetTopFullTransactionIdIfAny();
         let xid = (fxid & 0xFFFF_FFFF) as u32;
@@ -183,9 +168,7 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
         table_close(idxs.cast(), ACCESS_SHARE_LOCK);
     }
 }
-
 pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
-    // SAFETY: drops or invalidates SHM manifest entries for pending SMGR deletes.
     unsafe {
         if ev == XACT_EVENT_PRE_COMMIT || ev == XACT_EVENT_PRE_PREPARE {
             let mut files = ptr::null_mut();
@@ -224,7 +207,6 @@ pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
         worker_par::sift_crt_ops_xact_files_end(true);
     }
 }
-
 pub(crate) unsafe extern "C" fn forget_sub_files(
     ev: c_int,
     sub: u32,
@@ -237,7 +219,6 @@ pub(crate) unsafe extern "C" fn forget_sub_files(
         worker_par::sift_crt_ops_subxact_files(true, sub, parent);
     }
 }
-
 pub(crate) unsafe extern "C" fn object_access(
     access: c_int,
     class_id: u32,
@@ -245,7 +226,6 @@ pub(crate) unsafe extern "C" fn object_access(
     sub_id: c_int,
     arg: *mut c_void,
 ) {
-    // SAFETY: mirrors `core_worker_par_ext.c:object_access` in Rust.
     unsafe {
         super::cache_prog::sift_r3_host_phase_visit(28);
         if let Some(f) = PREV_OA_HOOK.with(Cell::get) {
@@ -403,7 +383,6 @@ pub(crate) unsafe extern "C" fn object_access(
             sift_list_lookup_reset(idx.cast(), before as u64);
         } else if idx_am == cat.am {
             let mut cfg = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
-
             let _ = pg::sift_crt_pg_analyzer_config(idx, cfg.as_mut_ptr().cast(), &mut eb);
             let cfg_hash = (*cfg.as_ptr()).hash;
             let mut h = 0u32;
@@ -422,9 +401,7 @@ pub(crate) unsafe extern "C" fn object_access(
         relation_close(idx.cast(), NO_LOCK);
     }
 }
-
 pub(crate) fn index_retire_begin() {
-    // SAFETY: registers `index_retire_xact` for the current statement.
     sift_xact_keep_for_statement(Some(index_retire_xact));
     let _ = (IsTransactionState, get_rel_relkind);
 }

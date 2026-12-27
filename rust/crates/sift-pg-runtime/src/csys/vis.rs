@@ -1,35 +1,20 @@
-//! Live C-ABI cutover for `src/core/visibility/visibility.c` (deleted).
-//!
-//! Drives visibility-map counting (with planner-scoped 4-entry memoization),
-//! superblock and range all-visible checks, sorted-block all-visible bitmaps,
-//! offset-mask filtering, read-stream lookahead with bounded 4096-entry
-//! query-scoped LRU + pinned page-visibility cache (`sift_shm::vis`), and
-//! heap/sift_table tuple fetch.
-
 use crate::bm25::status::status_ok;
 use crate::try_status;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::pg::INVALID_BUFFER;
-
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_shm::vis::{
     VIS_RANGE_MAP_PAGES, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask,
     vm_slice_allvisible,
 };
-
 pub const VM_MAPSIZE: usize = 8192 - 24;
 pub const VM_MAP_WORDS: usize = VM_MAPSIZE / 8;
-
 pub use crate::common::SIFT_SB_SHIFT;
-
 pub const VM_BYTES_PER_SB: usize = SIFT_SB_PAGES / 4;
-
 const VM_MEMO_MAX: usize = 4;
-
 #[derive(Copy, Clone, Default)]
 struct VmMemoEntry {
     relid: u32,
@@ -37,13 +22,11 @@ struct VmMemoEntry {
     visible: u32,
     clean: u32,
 }
-
 struct VmMemo {
     entries: [VmMemoEntry; VM_MEMO_MAX],
     len: usize,
     on: bool,
 }
-
 impl VmMemo {
     const fn new() -> Self {
         Self {
@@ -58,49 +41,33 @@ impl VmMemo {
         }
     }
 }
-
 thread_local! {
     static VM_MEMO: RefCell<VmMemo> = const { RefCell::new(VmMemo::new()) };
 }
-
 pub use sift_pg_base::abi::engine::SiftVisNextFn;
 pub type SiftTidTestFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
-
-pub use sift_pg_base::abi::engine::CSiftVis;
-
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
-use crate::crt::vis_dsm::sift_vis_host_begin;
-use crate::crt::vis_dsm::sift_vis_host_buf_block_num;
-use crate::crt::vis_dsm::sift_vis_host_buf_contents;
-use crate::crt::vis_dsm::sift_vis_host_call_next;
-use crate::crt::vis_dsm::sift_vis_host_dir_check;
-use crate::crt::vis_dsm::sift_vis_host_fetch_tuple;
-use crate::crt::vis_dsm::sift_vis_host_heap_filter_page;
-use crate::crt::vis_dsm::sift_vis_host_nblocks;
-use crate::crt::vis_dsm::sift_vis_host_read_vm_buf;
-use crate::crt::vis_dsm::sift_vis_host_relid;
-use crate::crt::vis_dsm::sift_vis_host_stream_begin;
-use crate::crt::vis_dsm::sift_vis_host_stream_next_buf;
-use crate::crt::vis_dsm::sift_vis_host_table_filter_page;
-use crate::crt::vis_dsm::sift_vis_host_tid_test;
-use crate::crt::vis_dsm::sift_vis_host_vm_nblocks;
-use crate::crt::vis_dsm::vis_host_fetch_end as sift_vis_host_fetch_end;
-use crate::crt::vis_dsm::vis_host_fetch_reset as sift_vis_host_fetch_reset;
-use crate::crt::vis_dsm::vis_host_own_cache as sift_vis_host_own_cache;
-use crate::crt::vis_dsm::vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled;
-use crate::crt::vis_dsm::vis_host_release_buf as sift_vis_host_release_buf;
-use crate::crt::vis_dsm::vis_host_stream_end as sift_vis_host_stream_end;
-use crate::crt::vis_dsm::vis_host_test_pause as sift_vis_host_test_pause;
-
 use crate::crt::host::pg_syms::sift_tbl_is_table;
-
+use crate::crt::vis_dsm::{
+    sift_vis_host_begin, sift_vis_host_buf_block_num, sift_vis_host_buf_contents,
+    sift_vis_host_call_next, sift_vis_host_dir_check, sift_vis_host_fetch_tuple,
+    sift_vis_host_heap_filter_page, sift_vis_host_nblocks, sift_vis_host_read_vm_buf,
+    sift_vis_host_relid, sift_vis_host_stream_begin, sift_vis_host_stream_next_buf,
+    sift_vis_host_table_filter_page, sift_vis_host_tid_test, sift_vis_host_vm_nblocks,
+    vis_host_fetch_end as sift_vis_host_fetch_end,
+    vis_host_fetch_reset as sift_vis_host_fetch_reset,
+    vis_host_own_cache as sift_vis_host_own_cache,
+    vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled,
+    vis_host_release_buf as sift_vis_host_release_buf,
+    vis_host_stream_end as sift_vis_host_stream_end,
+    vis_host_test_pause as sift_vis_host_test_pause,
+};
+pub use sift_pg_base::abi::engine::CSiftVis;
 unsafe extern "C" fn drop_vis_page_cache(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated via `Box::into_raw(Box::new(VisPageCache::default()))`.
         unsafe { drop(Box::from_raw(ptr as *mut VisPageCache)) };
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_vis_scope(on: bool) {
     VM_MEMO.with(|c| {
@@ -109,11 +76,6 @@ pub extern "C" fn sift_vis_scope(on: bool) {
         m.len = 0;
     });
 }
-
-/// Core FFI entry for `sift_vis_count`.
-///
-/// # Safety
-/// `heap`, `visible`, and `err` must be valid (`clean` may be null).
 pub unsafe extern "C" fn sift_rs_vis_count(
     heap: *mut HostRel,
     nblocks: u32,
@@ -121,7 +83,6 @@ pub unsafe extern "C" fn sift_rs_vis_count(
     clean: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let relid = sift_vis_host_relid(heap);
         let memo_hit = VM_MEMO.with(|c| {
@@ -139,22 +100,18 @@ pub unsafe extern "C" fn sift_rs_vis_count(
         if let Some((vis, cln)) = memo_hit {
             *visible = vis;
             sift_pg_base::guard::write_opt(clean, cln);
-
             return SiftStatus::Ok;
         }
-
         let nbytes: u64 = (nblocks as u64).div_ceil(4);
         let nw: u64 = nbytes.div_ceil(8);
-        let mut gw: u64 = 0;
+        let mut gw = 0u64;
         let mut pass = VmPass::new();
         let mut vm_nblocks = 0u32;
         try_status!(sift_vis_host_vm_nblocks(heap, &mut vm_nblocks, err));
-
         static ZERO_WORDS: [u64; VM_MAP_WORDS] = [0u64; VM_MAP_WORDS];
         let mut mapblk = 0u32;
         while gw < nw {
-            let mut buf = INVALID_BUFFER;
-            let mut raw_ptr = ptr::null();
+            let (mut buf, mut raw_ptr) = (INVALID_BUFFER, ptr::null());
             let n = (VM_MAP_WORDS as u64).min(nw - gw) as usize;
             if mapblk < vm_nblocks {
                 try_status!(sift_vis_host_read_vm_buf(
@@ -188,7 +145,6 @@ pub unsafe extern "C" fn sift_rs_vis_count(
             mapblk += 1;
         }
         pass.finish();
-
         VM_MEMO.with(|c| {
             let mut m = c.borrow_mut();
             if m.on && m.len < VM_MEMO_MAX {
@@ -202,20 +158,13 @@ pub unsafe extern "C" fn sift_rs_vis_count(
                 m.len += 1;
             }
         });
-
         *visible = pass.visible;
         if !clean.is_null() {
             *clean = pass.clean;
         }
-
         SiftStatus::Ok
     }
 }
-
-/// Core FFI entry for `sift_vis_begin`.
-///
-/// # Safety
-/// `v`, `heap`, `snapshot`, and `err` must be valid (`index` may be null).
 pub unsafe extern "C" fn sift_rs_vis_begin(
     v: *mut CSiftVis,
     heap: *mut HostRel,
@@ -224,14 +173,10 @@ pub unsafe extern "C" fn sift_rs_vis_begin(
     dir_version: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(v, 0, 1);
-        let mut use_vm = false;
-        let mut mcxt = ptr::null_mut();
-        let mut fetch = ptr::null_mut();
-        let mut heap_nblocks = 0u32;
-        let mut vm_nblocks = 0u32;
+        let (mut use_vm, mut mcxt, mut fetch) = (false, ptr::null_mut(), ptr::null_mut());
+        let (mut heap_nblocks, mut vm_nblocks) = (0u32, 0u32);
         try_status!(sift_vis_host_begin(
             heap,
             snapshot,
@@ -257,14 +202,8 @@ pub unsafe extern "C" fn sift_rs_vis_begin(
         SiftStatus::Ok
     }
 }
-
-/// Releases all buffers and resets index fetch state on `v`.
-///
-/// # Safety
-/// `v` must point to a valid initialized `SiftVis`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_end(v: *mut CSiftVis) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.is_null() {
             return;
@@ -281,18 +220,15 @@ pub unsafe extern "C" fn sift_vis_end(v: *mut CSiftVis) {
         if !vis.fetch.is_null() {
             sift_vis_host_fetch_reset(vis.fetch);
             sift_vis_host_fetch_end(vis.fetch);
-
             vis.fetch = ptr::null_mut();
         }
     }
 }
-
 fn vm_map_slice<'a>(
     v: &mut CSiftVis,
     mapblk: u32,
     err: *mut SiftErrBuf,
 ) -> Result<Option<&'a [u8]>, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if mapblk >= v.vm_nblocks {
             return Ok(None);
@@ -303,8 +239,7 @@ fn vm_map_slice<'a>(
                 sift_vis_host_release_buf(v.vmbuf);
                 v.vmbuf = INVALID_BUFFER;
             }
-            let mut buf = INVALID_BUFFER;
-            let mut contents = ptr::null();
+            let (mut buf, mut contents) = (INVALID_BUFFER, ptr::null());
             status_ok(sift_vis_host_read_vm_buf(
                 v.heap,
                 mapblk,
@@ -319,11 +254,9 @@ fn vm_map_slice<'a>(
         Ok(Some(core::slice::from_raw_parts(contents, VM_MAPSIZE)))
     }
 }
-
 fn dir_current(v: &mut CSiftVis, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
     if !v.index.is_null() && !v.dir_moved {
         let mut moved = false;
-        // SAFETY: pins directory page (if needed) and compares version inside `SIFT_HOST_TRY`.
         status_ok(unsafe {
             sift_vis_host_dir_check(v.index, &mut v.dirbuf, v.dir_version, &mut moved, err)
         })?;
@@ -331,18 +264,12 @@ fn dir_current(v: &mut CSiftVis, err: *mut SiftErrBuf) -> Result<bool, SiftStatu
     }
     Ok(!v.dir_moved)
 }
-
-/// Core FFI entry for `sift_vis_sb_mask`.
-///
-/// # Safety
-/// `v`, `pagemask` (`SIFT_PAGEMASK_WORDS` u64s), and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_vis_sb_mask(
     v: *mut CSiftVis,
     sb: u32,
     pagemask: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (vis, out) = (
             &mut *v,
@@ -353,13 +280,11 @@ pub unsafe extern "C" fn sift_rs_vis_sb_mask(
             return SiftStatus::Ok;
         }
         crate::try_status!(sift_vis_host_test_pause(err));
-
         let mut bytes = [0u8; SIFT_PAGEMASK_WORDS * 16];
         let first = (sb as u64) * (VM_BYTES_PER_SB as u64);
         let off = (first % (VM_MAPSIZE as u64)) as usize;
         let head = VM_BYTES_PER_SB.min(VM_MAPSIZE - off);
         let mapblk0 = (first / (VM_MAPSIZE as u64)) as u32;
-
         match vm_map_slice(vis, mapblk0, err) {
             Ok(Some(map)) => bytes[..head].copy_from_slice(&map[off..off + head]),
             Ok(None) => bytes[..head].fill(0),
@@ -373,7 +298,6 @@ pub unsafe extern "C" fn sift_rs_vis_sb_mask(
                 Err(st) => return st,
             }
         }
-
         vm_bytes_to_pagemask(&bytes, out);
         mask_past_heap(vis.heap_nblocks, (sb as u64) * (SIFT_SB_PAGES as u64), out);
         if out.iter().any(|&w| w != 0) {
@@ -386,11 +310,6 @@ pub unsafe extern "C" fn sift_rs_vis_sb_mask(
         SiftStatus::Ok
     }
 }
-
-/// Core FFI entry for `sift_vis_range_allvisible`.
-///
-/// # Safety
-/// `v`, `out`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_vis_range_allvisible(
     v: *mut CSiftVis,
     lo: u32,
@@ -398,14 +317,12 @@ pub unsafe extern "C" fn sift_rs_vis_range_allvisible(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vis = &mut *v;
         *out = false;
         let pages_per_map: u64 = (VM_MAPSIZE as u64) * 4;
         let mut from: u64 = lo as u64;
         let to: u64 = (hi as u64) + 1;
-
         if !vis.use_vm || lo > hi || hi >= vis.heap_nblocks {
             return SiftStatus::Ok;
         }
@@ -439,11 +356,6 @@ pub unsafe extern "C" fn sift_rs_vis_range_allvisible(
         }
     }
 }
-
-/// Core FFI entry for `sift_vis_blocks_allvisible`.
-///
-/// # Safety
-/// `v`, `blocks[..n]`, `bits[..(n+63)/64]`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_vis_blocks_allvisible(
     v: *mut CSiftVis,
     blocks: *const u32,
@@ -451,7 +363,6 @@ pub unsafe extern "C" fn sift_rs_vis_blocks_allvisible(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nwords = (n as usize).div_ceil(64);
         let out = core::slice::from_raw_parts_mut(bits, nwords);
@@ -464,7 +375,6 @@ pub unsafe extern "C" fn sift_rs_vis_blocks_allvisible(
         let blks = core::slice::from_raw_parts(blocks, n as usize);
         let mut curmap = INVALID_BLOCK_NUMBER;
         let mut map_opt: Option<&[u8]> = None;
-
         let mut i = 0usize;
         while i < n as usize {
             let blk = blks[i];
@@ -499,11 +409,6 @@ pub unsafe extern "C" fn sift_rs_vis_blocks_allvisible(
         SiftStatus::Ok
     }
 }
-
-/// Core FFI entry for `sift_vis_filter_mask`.
-///
-/// # Safety
-/// `offmask` (`SIFT_OFFMASK_WORDS` u64s), `out_left`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_vis_filter_mask(
     blk: u32,
     offmask: *mut u64,
@@ -512,34 +417,34 @@ pub unsafe extern "C" fn sift_rs_vis_filter_mask(
     out_left: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides `offmask[..SIFT_OFFMASK_WORDS]`.
-    let words = unsafe { core::slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS) };
-    let mut left: c_int = 0;
-    for (wd, slot) in words.iter_mut().enumerate() {
-        let mut m = *slot;
-        while m != 0 {
-            let bit = m.trailing_zeros();
-            let off = (wd as u16) * 64 + (bit as u16) + 1;
-            let mut is_vis = false;
-            // SAFETY: wraps `test(arg, &tid)` in `SIFT_HOST_TRY`.
-            try_status!(unsafe { sift_vis_host_tid_test(blk, off, test, arg, &mut is_vis, err) });
-            if is_vis {
-                left += 1;
-            } else {
-                *slot &= !(1u64 << bit);
+    unsafe {
+        let words = core::slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS);
+        let mut left: c_int = 0;
+        for (wd, slot) in words.iter_mut().enumerate() {
+            let mut m = *slot;
+            while m != 0 {
+                let bit = m.trailing_zeros();
+                let (off, mut is_vis) = ((wd as u16) * 64 + (bit as u16) + 1, false);
+                try_status!(sift_vis_host_tid_test(
+                    blk,
+                    off,
+                    test,
+                    arg,
+                    &mut is_vis,
+                    err
+                ));
+                if is_vis {
+                    left += 1;
+                } else {
+                    *slot &= !(1u64 << bit);
+                }
+                m &= m - 1;
             }
-            m &= m - 1;
         }
+        *out_left = left;
+        SiftStatus::Ok
     }
-    // SAFETY: caller provides writable `out_left`.
-    unsafe { *out_left = left };
-    SiftStatus::Ok
 }
-
-/// ReadStream callback invoked from `vis_host.c` `stream_next`.
-///
-/// # Safety
-/// `v`, `out_blk`, `out_seq`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_vis_stream_next(
     v: *mut CSiftVis,
@@ -547,7 +452,6 @@ pub unsafe extern "C" fn sift_rs_vis_stream_next(
     out_seq: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vis = &mut *v;
         *out_blk = INVALID_BLOCK_NUMBER;
@@ -576,17 +480,11 @@ pub unsafe extern "C" fn sift_rs_vis_stream_next(
             if blk < vis.heap_nblocks {
                 *out_blk = blk;
                 *out_seq = seq;
-
                 return SiftStatus::Ok;
             }
         }
     }
 }
-
-/// Core FFI entry for `sift_vis_stream_begin`.
-///
-/// # Safety
-/// `v` and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_vis_stream_begin(
     v: *mut CSiftVis,
     next: SiftVisNextFn,
@@ -594,7 +492,6 @@ pub unsafe extern "C" fn sift_rs_vis_stream_begin(
     whole: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vis = &mut *v;
         if !vis.stream.is_null() || sift_tbl_is_table(vis.heap) {
@@ -614,14 +511,8 @@ pub unsafe extern "C" fn sift_rs_vis_stream_begin(
         st
     }
 }
-
-/// Core FFI entry for `sift_vis_stream_end`.
-///
-/// # Safety
-/// `v` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_stream_end(v: *mut CSiftVis) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.is_null() {
             return;
@@ -641,12 +532,10 @@ pub unsafe extern "C" fn sift_vis_stream_end(v: *mut CSiftVis) {
         }
     }
 }
-
 fn ensure_page_cache(
     v: &mut CSiftVis,
     err: *mut SiftErrBuf,
 ) -> Result<&mut VisPageCache, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if v.pagevis.is_null() {
             let raw = Box::into_raw(Box::new(VisPageCache::default())) as *mut c_void;
@@ -660,13 +549,10 @@ fn ensure_page_cache(
         Ok(&mut *(v.pagevis as *mut VisPageCache))
     }
 }
-
 fn stream_take(v: &mut CSiftVis, err: *mut SiftErrBuf) -> Result<i32, SiftStatus> {
     v.stream_consumed += 1;
     if v.stream_buffer == INVALID_BUFFER && !v.stream_eof {
-        let mut buf = INVALID_BUFFER;
-        let mut seq = 0u64;
-        // SAFETY: calls `read_stream_next_buffer` inside `SIFT_HOST_TRY`.
+        let (mut buf, mut seq) = (INVALID_BUFFER, 0u64);
         status_ok(unsafe { sift_vis_host_stream_next_buf(v.stream, &mut buf, &mut seq, err) })?;
         v.stream_buffer = buf;
         v.stream_eof = buf == INVALID_BUFFER;
@@ -681,11 +567,6 @@ fn stream_take(v: &mut CSiftVis, err: *mut SiftErrBuf) -> Result<i32, SiftStatus
     v.stream_buffer = INVALID_BUFFER;
     Ok(buf)
 }
-
-/// Core FFI entry for `sift_vis_filter_page`.
-///
-/// # Safety
-/// `v`, `offmask` (`SIFT_OFFMASK_WORDS` u64s), `out_left`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_vis_filter_page(
     v: *mut CSiftVis,
     blk: u32,
@@ -693,7 +574,6 @@ pub unsafe extern "C" fn sift_rs_vis_filter_page(
     out_left: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (vis, words) = (
             &mut *v,
@@ -732,12 +612,10 @@ pub unsafe extern "C" fn sift_rs_vis_filter_page(
                 err,
             );
         }
-
         let mut cache_slot: Option<u32> = None;
         let mut full = false;
         if sift_vis_host_page_cache_enabled() {
-            let stream_consumed = vis.stream_consumed;
-            let whole = vis.whole;
+            let (stream_consumed, whole) = (vis.stream_consumed, vis.whole);
             let cache = match ensure_page_cache(vis, err) {
                 Ok(c) => c,
                 Err(st) => {
@@ -769,7 +647,6 @@ pub unsafe extern "C" fn sift_rs_vis_filter_page(
                 full = found || whole;
             }
         }
-
         let mut full_vis_words = [0u64; SIFT_OFFMASK_WORDS];
         let mut left: c_int = 0;
         try_status!(sift_vis_host_heap_filter_page(
@@ -795,11 +672,6 @@ pub unsafe extern "C" fn sift_rs_vis_filter_page(
         SiftStatus::Ok
     }
 }
-
-/// Core FFI entry for `sift_vis_fetch`.
-///
-/// # Safety
-/// `v`, `tid`, `slot`, `out_ok`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_vis_fetch(
     v: *mut CSiftVis,
     tid: *mut c_void,
@@ -807,9 +679,9 @@ pub unsafe extern "C" fn sift_rs_vis_fetch(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
-    let vis = unsafe { &mut *v };
-    vis.heap_checks += 1;
-    // SAFETY: calls `table_index_fetch_tuple` inside `SIFT_HOST_TRY`.
-    unsafe { sift_vis_host_fetch_tuple(vis.fetch, tid, vis.snapshot, slot, out_ok, err) }
+    unsafe {
+        let vis = &mut *v;
+        vis.heap_checks += 1;
+        sift_vis_host_fetch_tuple(vis.fetch, tid, vis.snapshot, slot, out_ok, err)
+    }
 }

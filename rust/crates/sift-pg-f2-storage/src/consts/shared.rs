@@ -1,7 +1,4 @@
-//! Constants used by more than one `f2` module.
-
 use core::ffi::c_int;
-
 pub const COL_CMP_EQ: i32 = sift_abi::col::SIFT_COL_CMP_EQ as i32;
 pub const COL_CMP_GE: i32 = sift_abi::col::SIFT_COL_CMP_GE as i32;
 pub const COL_CMP_IN: i32 = sift_abi::col::SIFT_COL_CMP_IN as i32;
@@ -92,10 +89,9 @@ pub const SIFT_MEM_MAX_BLOCK: u64 = 262144;
 pub const SIFT_MEM_POOL_MAX_INLINE: u64 = (sift_abi::pg::PG_MAX_ALLOC_SIZE as u64 / 2) - 1;
 pub use sift_f2_compact::vac::orch::SIFT_MK_COMPACT_PART;
 pub const DERIVED_REFRESH_KIND: i32 = sift_pg_base::abi::consts::SIFT_MK_DERIVED_REFRESH as i32;
-pub use sift_f2_compact::vac::orch::SIFT_MK_SLAB_FLUSH;
-pub use sift_f2_compact::vac::orch::SIFT_MSTEP_BUSY;
-pub use sift_f2_compact::vac::orch::SIFT_MSTEP_DEFERRED;
-pub use sift_f2_compact::vac::orch::SIFT_MSTEP_DONE;
+pub use sift_f2_compact::vac::orch::{
+    SIFT_MK_SLAB_FLUSH, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE,
+};
 pub const MAINT_STEP_GONE: i32 = sift_pg_base::abi::consts::SIFT_MSTEP_GONE as i32;
 pub use sift_f2_compact::vac::orch::SIFT_MSTEP_MORE;
 pub const MONTH_UNIT: i32 = 0;
@@ -151,10 +147,7 @@ pub const SIFT_UNIQ_BLOOM_PROBES: usize = 5;
 pub const SIFT_WIDE_BLOCK_SIZE: usize = 64 * 1024;
 pub const SIFT_ZSTD_DICT_MAX_BYTES: usize = 16384;
 pub const SLOT_BATCH_MAX_GRANS: usize = 64;
-pub use sift_f2_agg::map_preagg::contract_emit::SPO_EQ;
-pub use sift_f2_agg::map_preagg::contract_emit::SPO_GE;
-pub use sift_f2_agg::map_preagg::contract_emit::SPO_LE;
-pub use sift_f2_agg::map_preagg::contract_emit::SPO_LT;
+pub use sift_f2_agg::map_preagg::contract_emit::{SPO_EQ, SPO_GE, SPO_LE, SPO_LT};
 pub const STRIDES: [i64; 7] = [86_400_000_000, -1, 60_000_000, 3_600_000_000, -2, -3, -4];
 pub const V4_BRANCH_CAP: usize = 332;
 pub const VALIDATE_QUEUE_BYTES: usize = 16 * 1024;
@@ -274,7 +267,6 @@ pub const F2C_PV_CD_SERIALIZE: c_int = 137;
 pub const F2C_PV_CD_SLOT: c_int = 138;
 pub const F2C_PV_CD_SOURCE_CURRENT: c_int = 139;
 pub const SIFT_COV_CORRECT: u32 = 1;
-
 pub use self::{
     CARDINALITY_SAMPLE_CAPACITY as SIFT_CARD_SAMPLE_GRANULES, FORMAT_MAJOR as SIFT_FORMAT2_MAJOR,
     INDEX_RELKIND as RELKIND_INDEX, JOINED_DIMENSION as SIFT_AGG_JOINED_DIM,

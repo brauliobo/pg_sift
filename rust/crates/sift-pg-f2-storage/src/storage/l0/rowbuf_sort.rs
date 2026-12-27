@@ -1,22 +1,15 @@
-//! C-ABI FFI exports for `SiftRowBuf` sorting (`src/col/f2/preagg/v2.h`),
-//! replacing `src/col/f2/rowbuf/sort.c` and backed by `sift_f2_l0::rowbuf::cmp_f8`.
-
+use crate::f2::storage::common::{raw_slice, raw_slice_mut};
+use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::slice;
-pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-
 use sift_abi::HostMemCtx;
+pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_f2_l0::rowbuf::cmp_f8;
 use sift_f2_l0::rowbuf_algo::{
     build_generic_perm, build_int_keyed_perm, cmp_nulls, is_already_ordered,
 };
 use sift_f2_l0::wire::{SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_ORDER_MAX};
-
-use crate::f2::storage::common::{raw_slice, raw_slice_mut};
-
-use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
-
 /// C-ABI mirror of `SiftStrArena` in `src/col/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -28,7 +21,6 @@ pub struct SiftStrArena {
     pub nchunks: u64,
     pub bytes: u64,
 }
-
 /// C-ABI mirror of `SiftPartSpec` prefix used by `sort.c` (`src/col/f2/preagg/v2.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -39,7 +31,6 @@ pub struct SiftPartSpec {
     pub sort_cols: *const u16,
     pub sort_flags: [u8; SIFT_KEY_ORDER_MAX],
 }
-
 /// C-ABI mirror of `SiftRowBuf` in `src/col/f2/preagg/v2.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -75,10 +66,8 @@ pub struct SiftRowBuf {
     pub cx: *mut HostMemCtx,
     pub strs: SiftStrArena,
 }
-
 #[inline]
 fn cmp_val_ord(rb: &SiftRowBuf, c: usize, r1: usize, r2: usize) -> Ordering {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let kind = *rb.kinds.add(c);
         if kind == SIFT_CELL_INT {
@@ -118,7 +107,6 @@ fn cmp_val_ord(rb: &SiftRowBuf, c: usize, r1: usize, r2: usize) -> Ordering {
         a.cmp(b)
     }
 }
-
 #[inline]
 fn row_cmp_ord(
     rb: &SiftRowBuf,
@@ -127,7 +115,6 @@ fn row_cmp_ord(
     r1: usize,
     r2: usize,
 ) -> Ordering {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for (k, &col) in cols.iter().enumerate() {
             let c = usize::from(col);
@@ -154,14 +141,10 @@ fn row_cmp_ord(
         t1.cmp(&t2)
     }
 }
-
-/// # Safety
-/// `rb` must be a valid `SiftRowBuf` with `0 <= c < rb.ncols` and `0 <= r1, r2 < rb.n`.
 pub unsafe fn sift_rowbuf_cmp_val(rb: *const SiftRowBuf, c: c_int, r1: c_int, r2: c_int) -> c_int {
     if rb.is_null() || c < 0 || r1 < 0 || r2 < 0 {
         return 0;
     }
-    // SAFETY: caller guarantees valid `rb`, `c`, `r1`, `r2`.
     let r = unsafe { &*rb };
     match cmp_val_ord(r, c as usize, r1 as usize, r2 as usize) {
         Ordering::Less => -1,
@@ -169,15 +152,11 @@ pub unsafe fn sift_rowbuf_cmp_val(rb: *const SiftRowBuf, c: c_int, r1: c_int, r2
         Ordering::Greater => 1,
     }
 }
-
-/// # Safety
-/// `rb` and `spec` must be valid; `perm` must hold at least `rb.n` writable `c_int`s.
 pub unsafe fn sift_rowbuf_sort_perm(
     rb: *const SiftRowBuf,
     spec: *const SiftPartSpec,
     perm: *mut c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rb.is_null() || spec.is_null() || perm.is_null() {
             return;
@@ -190,7 +169,6 @@ pub unsafe fn sift_rowbuf_sort_perm(
         let nsort = sp.nsort.max(0) as usize;
         let (cols, perm_out) = (raw_slice(sp.sort_cols, nsort), raw_slice_mut(perm, n));
         let cmp_rows = |a: usize, b: usize| row_cmp_ord(r, cols, &sp.sort_flags, a, b);
-
         if let Some(&lead_u16) = cols.first() {
             let lead = usize::from(lead_u16);
             let lead_int = if *r.kinds.add(lead) == SIFT_CELL_INT {
@@ -206,16 +184,11 @@ pub unsafe fn sift_rowbuf_sort_perm(
                 return;
             }
         }
-
         build_generic_perm(cmp_rows, perm_out);
     }
 }
-
-/// # Safety
-/// `rb` and `spec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_sort(rb: *mut SiftRowBuf, spec: *const SiftPartSpec) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rb.is_null() || spec.is_null() {
             return false;
@@ -231,10 +204,8 @@ pub unsafe extern "C" fn sift_rowbuf_sort(rb: *mut SiftRowBuf, spec: *const Sift
             return false;
         }
         let mut perm: Vec<c_int> = vec![0; n];
-
         sift_rowbuf_sort_perm(rb, spec, perm.as_mut_ptr());
         sift_rowbuf_permute(rb, perm.as_ptr());
-
         true
     }
 }

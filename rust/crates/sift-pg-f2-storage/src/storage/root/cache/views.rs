@@ -1,53 +1,36 @@
-//! Plan-snapshot card, scope-map, and preagg view accessors
-//! (replaces `src/host_pg/f2_cache_pg_views.c`).
-
-use crate::f2::storage::root::leaf;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use crate::f2::storage::common::pg_rs_call;
-use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
-use crate::f2::storage::source_root::sift_f2rs_scope_ord_position;
-use crate::guard::run_ffi;
-
 use super::{
     CPlanCardPart, CSiftPlanSnapshot, sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try,
     sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read,
     sift_f2s3_cache_scope_map_sizeof, sift_f2s3_cache_scope_map_write, sift_plan_card_replace,
     sift_plan_snapshot_account,
 };
-
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::root::leaf;
+use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
+use crate::f2::storage::source_root::sift_f2rs_scope_ord_position;
+use crate::guard::run_ffi;
+use core::ffi::{c_int, c_void};
+use core::ptr;
 fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
-    let mut steps = 0u64;
-    // SAFETY: `s.scopes` holds `s.nscopes` sorted scope refs.
-    let pos = unsafe { sift_f2rs_scope_ord_position(s.scopes.cast(), s.nscopes, ord, &mut steps) };
-    // SAFETY: records testing step counter.
-    unsafe { leaf::f2r_count_scope_map_compare(steps) };
-    pos
+    unsafe {
+        let mut steps = 0u64;
+        let pos = sift_f2rs_scope_ord_position(s.scopes.cast(), s.nscopes, ord, &mut steps);
+        leaf::f2r_count_scope_map_compare(steps);
+        pos
+    }
 }
-
-/// # Safety
-/// `snap` must be a valid `SiftPlanSnapshot`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_card_built(
     snap: *const CSiftPlanSnapshot,
     schema_hash: u32,
 ) -> bool {
-    // SAFETY: `snap` is valid.
     let s = unsafe { &*snap };
     s.card_built && s.card_schema_hash == schema_hash
 }
-
-/// # Safety
-/// `snap` must be a valid `SiftPlanSnapshot`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_card_get(snap: *const CSiftPlanSnapshot) -> *const c_void {
-    // SAFETY: `snap` is valid.
     unsafe { (*snap).card_view }
 }
-
-/// # Safety
-/// `snap` is valid; `sampled` holds `nsampled` entries when `nsampled > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_card_put(
     snap: *const CSiftPlanSnapshot,
@@ -58,7 +41,6 @@ pub unsafe extern "C" fn sift_plan_card_put(
     nsampled: c_int,
 ) {
     let s = snap.cast_mut();
-    // SAFETY: mutates snapshot's cached card view.
     unsafe {
         sift_plan_card_replace(s, card_cx);
         let sr = &mut *s;
@@ -80,9 +62,6 @@ pub unsafe extern "C" fn sift_plan_card_put(
         sift_plan_snapshot_account(s);
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_plan_scope_map_get`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_scope_map_get(
@@ -95,7 +74,6 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
     has_base_bins_out: *mut bool,
     base_bins_out: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         leaf::f2r_visit_plan_scope_map_get();
         let s = &*snap;
@@ -108,7 +86,6 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
         }
         let elem_sz = sift_f2s3_cache_scope_map_sizeof();
         let m = s.scope_maps.byte_add((i as usize) * elem_sz);
-
         sift_f2s3_cache_scope_map_read(
             m,
             ord,
@@ -121,9 +98,6 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
         )
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_plan_scope_map_put`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_plan_scope_map_put(
     snap: *const CSiftPlanSnapshot,
@@ -135,7 +109,6 @@ pub unsafe fn sift_plan_scope_map_put(
     has_base_bins: bool,
     base_bins: *const c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         leaf::f2r_visit_plan_scope_map_put();
         let s = snap.cast_mut();
@@ -171,7 +144,6 @@ pub unsafe fn sift_plan_scope_map_put(
         let i = scope_position(sr, ord);
         if i >= 0 {
             let dst = sr.scope_maps.byte_add((i as usize) * elem_sz);
-
             sift_f2s3_cache_scope_map_write(
                 dst,
                 ord,
@@ -185,9 +157,6 @@ pub unsafe fn sift_plan_scope_map_put(
         }
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_plan_preagg_get`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_plan_preagg_get(
     snap: *const CSiftPlanSnapshot,
@@ -201,7 +170,6 @@ pub unsafe fn sift_plan_preagg_get(
     cov_loaded: &mut u64,
     cov: &mut *const f64,
 ) -> bool {
-    // SAFETY: `snap` is valid; delegates to thin C struct accessor.
     unsafe {
         sift_f2s3_cache_preagg_get(
             (*snap).preagg,
@@ -217,9 +185,6 @@ pub unsafe fn sift_plan_preagg_get(
         )
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_plan_preagg_put`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_plan_preagg_put(
     snap: *const CSiftPlanSnapshot,
@@ -234,7 +199,6 @@ pub unsafe fn sift_plan_preagg_put(
     cov: *const f64,
 ) {
     let s = snap.cast_mut();
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_f2s3_cache_preagg_put_try(
@@ -254,9 +218,6 @@ pub unsafe fn sift_plan_preagg_put(
         sift_plan_snapshot_account(s);
     }
 }
-
-/// # Safety
-/// `snap` must be valid.
 pub unsafe fn sift_plan_preagg_set_cov(
     snap: *const CSiftPlanSnapshot,
     part_gen: u64,
@@ -265,7 +226,6 @@ pub unsafe fn sift_plan_preagg_set_cov(
     cube: c_int,
     cov: f64,
 ) {
-    // SAFETY: `snap` is valid; delegates to thin C struct mutator.
     unsafe {
         sift_f2s3_cache_preagg_set_cov(
             (*snap).preagg,

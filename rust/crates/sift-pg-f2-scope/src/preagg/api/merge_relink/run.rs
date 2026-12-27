@@ -1,7 +1,4 @@
-//! Split submodule of `merge_relink`.
-
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn rewrite_granule_run(
     index: *mut sift_abi::HostRel,
@@ -18,7 +15,6 @@ unsafe fn rewrite_granule_run(
     guard: *mut sift_abi::HostBuildGuard,
     out_rec: &mut SiftDerivedRecord,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_f2c_phase_visit(64);
         if (*spec).ncond_streams > 0 {
@@ -44,7 +40,6 @@ unsafe fn rewrite_granule_run(
         };
         let mut dw: *mut crate::shared::SiftLookupDepsWriter = ptr::null_mut();
         let mut ok = false;
-
         'work: {
             if pp.is_null()
                 || u64::from((*run).slot_off) + u64::from((*run).span)
@@ -375,7 +370,6 @@ unsafe fn rewrite_granule_run(
         ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fallback_corr_run(
     heap: *mut sift_abi::HostRel,
@@ -393,11 +387,9 @@ unsafe fn fallback_corr_run(
     run: *const CMergeGranRun,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let gm0 = &*gmap.add((*run).out_gran as usize);
-        let si = gm0.src_idx;
-        let sg = gm0.src_granule;
+        let (si, sg) = (gm0.src_idx, gm0.src_granule);
         let src = (*lin).sources.add(si as usize);
         if (*run).span <= 1 || (!relevant_fold && !(*run).apply_dv) {
             sift_preagg_build_range(
@@ -494,7 +486,6 @@ unsafe fn fallback_corr_run(
         }
     }
 }
-
 struct RewriteStageCtx {
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
@@ -509,12 +500,10 @@ struct RewriteStageCtx {
     runs: *mut CMergeGranRun,
     nruns: c_int,
 }
-
 unsafe extern "C" fn rewrite_stage_cb(
     stage_guard: *mut sift_abi::HostBuildGuard,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals; runs inside C `PG_TRY` guard wrapper.
     unsafe {
         let ctx = &mut *arg.cast::<RewriteStageCtx>();
         for i in 0..(ctx.nruns as usize) {
@@ -548,7 +537,6 @@ unsafe extern "C" fn rewrite_stage_cb(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn relink_granules(
     heap: *mut sift_abi::HostRel,
@@ -564,12 +552,10 @@ unsafe fn relink_granules(
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_f2c_phase_visit(65);
         let desc = &(*src_part).part;
-        let ng = desc.ngranules;
-        let ns = (*lin).hdr.nsources;
+        let (ng, ns) = (desc.ngranules, (*lin).hdr.nsources);
         let gmap = sift_merge_lineage_gmap(lin, previous, ng);
         if gmap.is_null() {
             return false;
@@ -628,8 +614,7 @@ unsafe fn relink_granules(
         }
         for r in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
             if r.dirty {
-                let saved_cap = (*build).scan_cap;
-                let saved_no_yield = (*build).no_yield;
+                let (saved_cap, saved_no_yield) = ((*build).scan_cap, (*build).no_yield);
                 (*build).scan_cap = 0;
                 (*build).no_yield = true;
                 if r.needs_corr {
@@ -681,8 +666,6 @@ unsafe fn relink_granules(
         true
     }
 }
-
-/// Top-level relink-or-lookup-merge entry called from `merge_idx::sift_preagg_index_merge`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn relink_or_lookup_merge(
     heap: *mut sift_abi::HostRel,
@@ -699,7 +682,6 @@ pub(crate) unsafe fn relink_or_lookup_merge(
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE as i32;
         let mut ok = false;

@@ -1,50 +1,33 @@
-//! Rust implementation of `tail_d` (`order_paths`, `order_push_paths`,
-//! `order_pathlist`, `sift_shared_reduce_build_ext`), replacing
-//! `src/host_pg/agg_plan_pl_tail_d.c`.
-
 #![cfg(feature = "host-pg")]
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_cost::plan_tail::{order_plan::ordered_copy_costs, run_plan_tail_entry};
-use sift_host::SiftError;
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
-
 use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::plan::abi::rewrite::{
     RELOPT_BASEREL, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     REWRITE_TAG_INCSORT_PATH as TAG_INCSORT_PATH, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH,
     REWRITE_TAG_SORT_PATH as TAG_SORT_PATH, REWRITE_TAG_VAR as TAG_VAR, TAG_SUBQ_PATH,
 };
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_concat_copy;
-use crate::plan::bridge::pg::list_copy;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_member;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::{
+    lappend, list_concat_copy, list_copy, list_len, list_member, list_nth, list_to_vec, pg_equal,
+    run_pg, tag_of,
+};
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_cost::plan_tail::{order_plan::ordered_copy_costs, run_plan_tail_entry};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 fn unpack_orderable_spec(priv_list: u64) -> Result<*mut CSiftAggSpec, SiftError> {
     let s: *mut CSiftAggSpec = crate::ile::host_spec::spec_unpack_impl(
         list_nth(priv_list, 0)? as *mut _,
         core::ptr::null_mut(),
     )?
     .cast();
-    // SAFETY: `s` was unpacked above.
     let sp = unsafe { &*s };
-    // SAFETY: the unpacked spec owns a live array of aggregate calls.
     let (pavgs, hnum) = unsafe { (sift_agg_spec_path_avgs(s), sift_agg_has_numeric_paths(s)) };
     if sp.topk > 0
         || sp.rows
@@ -59,7 +42,6 @@ fn unpack_orderable_spec(priv_list: u64) -> Result<*mut CSiftAggSpec, SiftError>
     }
     Ok(s)
 }
-
 fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
     let ob = core::cell::RefCell::new(OrderBuild {
         s: ptr::null_mut(),
@@ -75,7 +57,6 @@ fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
     run_plan_tail_entry(entry, &host, args, &mut out)?;
     Ok(out)
 }
-
 struct OrderBuild {
     s: *mut CSiftAggSpec,
     scan_tlist: u64,
@@ -83,7 +64,6 @@ struct OrderBuild {
     exprs: u64,
     any_expr: bool,
 }
-
 fn trivial_target(rel: u64, rti: u32) -> Result<bool, SiftError> {
     let mut attno = 1i16;
     for n in list_to_vec(node_get(48, rel, 2)[1])? {
@@ -100,7 +80,6 @@ fn trivial_target(rel: u64, rti: u32) -> Result<bool, SiftError> {
     let sub_tl = node_get(1, node_get(47, subroot, 0)[0], 0)[3];
     Ok(i32::from(attno) == list_len(sub_tl) + 1)
 }
-
 fn wanted_orders(root: u64, extra: u64) -> Result<u64, SiftError> {
     let p2 = node_get(47, root, 2);
     let mut wanted = 0u64;
@@ -121,7 +100,6 @@ fn wanted_orders(root: u64, extra: u64) -> Result<u64, SiftError> {
     }
     Ok(wanted)
 }
-
 fn make_ordered_copy(
     root: u64,
     cp: u64,
@@ -156,14 +134,11 @@ fn make_ordered_copy(
     node_set(23, top, 8, priv_l, 0);
     Ok(top)
 }
-
 pub fn free_spec_pub(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
     free_spec(s)
 }
-
 fn free_spec(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
     if !s.is_null() {
-        // SAFETY: `s` was unpacked with `sift_agg_spec_unpack`.
         let sp = unsafe { &*s };
         for p in [
             p2u(sp.part_index),
@@ -184,7 +159,6 @@ fn free_spec(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 fn order_ext(
     b: &mut OrderBuild,
@@ -195,7 +169,6 @@ fn order_ext(
     in_u64: &[u64],
     in_i32: &[i32],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         let methods = node_get(55, 0, 4);
@@ -353,7 +326,6 @@ fn order_ext(
         Ok(out)
     }
 }
-
 pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
     let pr = node_get(47, root, 0)[1];
     let extra = if pr != 0
@@ -390,8 +362,7 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
         if !has_custom {
             return Ok(());
         }
-        let mut added = Vec::new();
-        let mut handled = true;
+        let (mut added, mut handled) = (Vec::new(), true);
         let pk_info = node_get(46, pk, 3);
         let members = list_to_vec(pk_info[2])?;
         for &path in &pathlist {
@@ -412,7 +383,6 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
             if s.is_null() {
                 continue;
             }
-            // SAFETY: `s` is non-null from `unpack_orderable_spec`.
             let sp = unsafe { &mut *s };
             let scan_tl = list_to_vec(list_nth(p2[2], 1)?)?;
             let (mut pos, mut sortop) = (-1i32, 0u32);
@@ -463,18 +433,14 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
     let _ = run_order_entry(25, &[root, out_rel])?;
     Ok(())
 }
-
 pub unsafe fn sift_agg_order_paths(root: *mut sift_abi::HostPlannerInfo, out: *mut c_void) {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg((), || order_paths_impl(p2u(root), p2u(out))) };
 }
-
 pub unsafe extern "C" fn sift_agg_order_push_paths(
     root: *mut sift_abi::HostPlannerInfo,
     out_rel: *mut c_void,
     cp: *const c_void,
 ) {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
             let _ = run_order_entry(26, &[p2u(root), p2u(out_rel), p2u(cp)])?;
@@ -482,7 +448,6 @@ pub unsafe extern "C" fn sift_agg_order_push_paths(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
     root: *mut sift_abi::HostPlannerInfo,

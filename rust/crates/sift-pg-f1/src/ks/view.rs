@@ -1,49 +1,32 @@
-//! Live C-ABI cutover for `src/col/keystore/view.c` (deleted).
-//!
-//! Manages per-backend `KeyStoreView` run pinning and LRU cache eviction
-//! integrated with PostgreSQL's `sift_cache_*` budget manager.
-
 pub(crate) use crate::host::sift_cache_adopt;
+use crate::host::sift_cache_tick;
+use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
-use std::collections::{HashMap, VecDeque};
-
 use sift_abi::{HostMemCtx, HostRel};
 use sift_keystore::view::RunKey;
-
-use crate::store::types::CSiftSegEntry;
-
-use crate::host::sift_cache_tick;
-
+use std::collections::{HashMap, VecDeque};
 fn sift_cache_commit() -> bool {
     let mut ok = false;
     let mut eb = sift_abi::SiftErrBuf::zeroed();
-    // SAFETY: `ok` and `eb` are valid stack locals.
     let st = unsafe { crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb) };
     st == sift_abi::SiftStatus::Ok && ok
 }
-
 unsafe fn sift_cache_adopt_in(mcxt: *mut HostMemCtx, parent: *mut HostMemCtx) {
     let mut eb = sift_abi::SiftErrBuf::zeroed();
-    // SAFETY: caller upholds `sift_rs_r3_cache_adopt_in` pointer contract.
     let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(mcxt, parent, &mut eb) };
 }
-
 #[inline]
 unsafe fn sift_cache_delete_context(mcxt: *mut HostMemCtx) {
     unsafe { crate::host::sift_cache_delete_context(mcxt) }
 }
-
 use crate::col::ks::{sift_ks_cache_register, sift_ks_visit};
-
 pub(crate) const KS_VISIT_KVIEW_PUT: i32 = 0;
 pub(crate) const KS_VISIT_REFRESH_RUNS: i32 = 1;
 pub(crate) const KS_VISIT_MERGE_CURRENT: i32 = 2;
 pub(crate) const KS_VISIT_MERGE_RUNS: i32 = 3;
 pub(crate) const KS_VISIT_WORD_CODES: i32 = 4;
-
-/// Backend-cached decoded run (`SiftCDict *`) plus optional member-hash table.
 #[derive(Debug)]
 pub(crate) struct CachedRunEntry {
     pub dict: *mut c_void,
@@ -53,19 +36,15 @@ pub(crate) struct CachedRunEntry {
     pub pins: i32,
     pub used: u64,
 }
-
 #[derive(Default)]
 struct GlobalRunCache {
     registered: bool,
     entries: HashMap<RunKey, CachedRunEntry>,
     idle: VecDeque<RunKey>,
 }
-
 thread_local! {
     static RUN_CACHE: RefCell<GlobalRunCache> = RefCell::new(GlobalRunCache::default());
 }
-
-/// Live per-handle keystore view (`SiftKeyStore` backing state).
 #[derive(Debug)]
 pub struct RsKeyStore {
     pub rel: *mut HostRel,
@@ -81,7 +60,6 @@ pub struct RsKeyStore {
     pub local_gen: u64,
     pub closed: bool,
 }
-
 impl RsKeyStore {
     pub fn new(rel: *mut HostRel, view_cx: *mut HostMemCtx, epoch: u64) -> Self {
         Self {
@@ -99,7 +77,6 @@ impl RsKeyStore {
             closed: false,
         }
     }
-
     pub fn unpin(&mut self) {
         if let Some(key) = self.pin.take() {
             RUN_CACHE.with(|cell| {
@@ -114,7 +91,6 @@ impl RsKeyStore {
             });
         }
     }
-
     pub fn get_cached(&mut self, key: RunKey) -> *mut c_void {
         if self.pin == Some(key) {
             return RUN_CACHE.with(|cell| {
@@ -129,7 +105,6 @@ impl RsKeyStore {
             if self.local_gen == key.generation {
                 return self.local_dict;
             }
-            // SAFETY: deletes previous uncached local run context.
             unsafe { sift_cache_delete_context(self.local_mcxt) };
             self.local_dict = ptr::null_mut();
             self.local_mcxt = ptr::null_mut();
@@ -151,9 +126,6 @@ impl RsKeyStore {
         }
         ptr::null_mut()
     }
-
-    /// # Safety
-    /// `dict` and `dict_mcxt` must be valid PG pointers from `sift_ks_read_run_try`.
     pub(crate) unsafe fn put_cached(
         &mut self,
         key: RunKey,
@@ -161,7 +133,6 @@ impl RsKeyStore {
         dict_mcxt: *mut HostMemCtx,
         admitted: bool,
     ) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             sift_ks_visit(KS_VISIT_KVIEW_PUT);
             if admitted {
@@ -205,7 +176,6 @@ impl RsKeyStore {
             self.local_gen = key.generation;
         }
     }
-
     pub fn pinned_words(&self) -> Option<(*mut u32, i32)> {
         let key = self.pin?;
         RUN_CACHE.with(|cell| {
@@ -214,7 +184,6 @@ impl RsKeyStore {
             Some((e.words, e.bits))
         })
     }
-
     pub fn set_pinned_words(&self, words: *mut u32, bits: i32) {
         if let Some(key) = self.pin {
             RUN_CACHE.with(|cell| {
@@ -227,8 +196,6 @@ impl RsKeyStore {
         }
     }
 }
-
-/// Callback invoked by PG `SiftCacheKind.oldest` to query the oldest idle cached run tick.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_cache_oldest() -> u64 {
     RUN_CACHE.with(|cell| {
@@ -240,8 +207,6 @@ pub extern "C" fn sift_rs_ks_cache_oldest() -> u64 {
             .map_or(u64::MAX, |e| e.used)
     })
 }
-
-/// Callback invoked by PG `SiftCacheKind.evict` to evict the oldest idle cached run.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_cache_evict() -> bool {
     let victim = RUN_CACHE.with(|cell| {
@@ -254,23 +219,16 @@ pub extern "C" fn sift_rs_ks_cache_evict() -> bool {
         None
     });
     if let Some(mcxt) = victim {
-        // SAFETY: evicts and deletes the cached run's `MemoryContext`.
         unsafe { sift_cache_delete_context(mcxt) };
         true
     } else {
         false
     }
 }
-
-/// MemoryContext reset/delete callback for `RsKeyStore` (unpins cached run and drops Box).
-///
-/// # Safety
-/// `ptr` must be a valid `*mut RsKeyStore` registered via `sift_rs_own`.
 pub(crate) unsafe extern "C" fn sift_rs_ks_view_drop(ptr: *mut c_void) {
     if ptr.is_null() {
         return;
     }
-    // SAFETY: `ptr` was created with `Box::into_raw` and owned by the view MemoryContext.
     let mut ks = unsafe { Box::from_raw(ptr.cast::<RsKeyStore>()) };
     ks.unpin();
 }

@@ -1,11 +1,9 @@
-//! `node_set` backend for `agg::plan::host::rewrite`.
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::plan::host::client::{fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::rewrite::throwing as ops;
 use core::ptr;
-
 pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
     let p = u2p(a);
     let set_pair = |left, right| fd_set_batch(p, [(left, c), (right, d)]);
@@ -48,7 +46,6 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
             13 => fd_set(p, FD_QUERY_QUERYSOURCE, c),
             _ => {
                 let qsz = sift_pg_sys::pg_layout().size_query;
-                // SAFETY: caller passes two valid `Query *` pointers.
                 unsafe { ptr::copy_nonoverlapping(u2p(c).cast::<u8>(), p.cast::<u8>(), qsz) };
             }
         },

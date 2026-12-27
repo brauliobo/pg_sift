@@ -1,14 +1,10 @@
-//! Types the table code shares with the storage layer of `sift-ffi`.
-
 use crate::types::{
     CColPred, CGranuleView, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
     CSiftTidBridge, CXidCache, SIFT_F2_MAX_RANGES,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftRowVer;
-
 pub use sift_pg_col::host::types::CGranuleWideVisitFn;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDefaultVal {
@@ -22,9 +18,7 @@ pub struct CDefaultVal {
     pub slen: u32,
     pub _pad1: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CDefaultVal>() == 40);
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSchemaDefaults {
@@ -38,9 +32,7 @@ pub struct CSchemaDefaults {
     pub stamp: u32,
     pub _pad: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CSchemaDefaults>() == 48);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCompactCut {
@@ -54,9 +46,7 @@ pub struct CCompactCut {
     pub _pad2: c_int,
     pub time_unit: i64,
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CCompactCut>() == 40);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2KeyRange {
@@ -69,7 +59,6 @@ pub struct CF2KeyRange {
     pub ilo: i64,
     pub ihi: i64,
 }
-
 impl Default for crate::types::CF2KeyRange {
     fn default() -> Self {
         Self {
@@ -84,9 +73,7 @@ impl Default for crate::types::CF2KeyRange {
         }
     }
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CF2KeyRange>() == 104);
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CF2KeySet {
@@ -103,7 +90,6 @@ pub struct CF2KeySet {
     pub _pad1: u32,
     pub trusted_gen: u64,
 }
-
 impl core::fmt::Debug for crate::types::CF2KeySet {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CF2KeySet")
@@ -113,9 +99,7 @@ impl core::fmt::Debug for crate::types::CF2KeySet {
             .finish()
     }
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CF2KeySet>() == 1816);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CF2TimeWin {
@@ -124,24 +108,19 @@ pub struct CF2TimeWin {
     pub lo: [i64; sift_pg_base::abi::consts_shared::SIFT_MANIFEST_TIME_COLS],
     pub hi: [i64; sift_pg_base::abi::consts_shared::SIFT_MANIFEST_TIME_COLS],
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CF2TimeWin>() == 40);
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union CKeySetExtra {
     pub overflow: *mut crate::types::CF2KeyRange,
     pub in_vals: *mut i64,
 }
-
 impl core::fmt::Debug for crate::types::CKeySetExtra {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("CKeySetExtra(..)")
     }
 }
-
 pub type CTidHashMatchFn = unsafe extern "C" fn(arg: *mut c_void, granule: u32, row: u16);
-
 /// Mirror of `SiftPendDelIndex` (`src/col/f2/del/pend.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -156,9 +135,7 @@ pub struct CSiftPendDelIndex {
     pub arg: *mut c_void,
     pub parent: *const CSiftPendDelIndex,
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftPendDelIndex>() == 64);
-
 /// Mirror of `SiftPlanSnapshot` (608 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -178,27 +155,16 @@ pub struct CPlanSnapshot {
     pub slabs_in_memory: bool,
     pub _pad4: [u8; 95],
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CPlanSnapshot>() == 608);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, manifest_version) == 16);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_rows) == 32);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_dead) == 40);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, total_bytes) == 48);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, npartitions) == 84);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, partitions) == 88);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, partlists) == 96);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, tails) == 104);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, slabs_in_memory) == 512);
-
 /// Mirror of `SiftPlanPartList` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -209,13 +175,9 @@ pub struct CStorePlanPartList {
     pub _pad1: u32,
     pub parts: *const sift_pg_base::abi::sift_types::CSiftPartDesc,
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CStorePlanPartList>() == 32);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CStorePlanPartList, nparts) == 16);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CStorePlanPartList, parts) == 24);
-
 /// Mirror of `SiftDictPredCache` (48 bytes).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
@@ -225,9 +187,7 @@ pub struct CSiftDictPredCache {
     pub n_maybe: u32,
     pub _pad1: [u8; 36],
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftDictPredCache>() == 48);
-
 /// Mirror of `SiftDynPred` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -245,9 +205,7 @@ pub struct CSiftDynPred {
     pub unambig_str: bool,
     pub _pad1: [u8; 2],
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftDynPred>() == 56);
-
 /// Mirror of `SiftF2Bound` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -260,9 +218,7 @@ pub struct CSiftF2Bound {
     pub _pad: [u8; 3],
     pub value: i64,
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Bound>() == 16);
-
 /// Mirror of `SiftF2GranCounts` (200 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -275,11 +231,8 @@ pub struct CSiftF2GranCounts {
     pub point_rows: u64,
     pub _pad1: [u8; 32],
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2GranCounts>() == 200);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranCounts, point_rows) == 160);
-
 /// Mirror of `SiftF2GranuleBuf` (416 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -318,44 +271,25 @@ pub struct CSiftF2GranuleBuf {
     pub ext_holds: c_int,
     pub _pad6: [u8; 4],
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2GranuleBuf>() == 416);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, pin) == 32);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, granule_id) == 72);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, nrows) == 76);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, chunk_slices) == 88);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, prefix_len) == 100);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, gran_base) == 104);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, view) == 112);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, tids) == 240);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, vers) == 248);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, single_xmin) == 256);
-
 const _: () =
     assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, is_single_xact) == 264);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, is_all_frozen) == 265);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, col_decoded) == 272);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, col_isnull) == 312);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, patch) == 320);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, patch_arg) == 328);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, ext_holds) == 408);
-
 /// Mirror of `SiftStoreScanOpts` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -407,12 +341,9 @@ pub struct CSiftStoreScanOpts {
     pub dict_leaves: *const bool,
     pub part_dict_sink: *mut c_void,
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftStoreScanOpts>() == 280);
-
 const _: () =
     assert!(core::mem::offset_of!(crate::types::CSiftStoreScanOpts, part_dict_sink) == 272);
-
 /// Mirror of `SiftTblVis` (584 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -427,23 +358,14 @@ pub struct CSiftTblVis {
     pub pd_cid: u32,
     pub _pad2b: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftTblVis>() == 584);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, rel) == 0);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, snap) == 8);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, xc) == 16);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, snap_xmin) == 552);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, serializable) == 560);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, pd_epoch) == 568);
-
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, pd_cid) == 576);
-
 /// C-ABI mirror of `SiftTtlPolicy` (`src/col/f2/tier/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -451,10 +373,8 @@ pub struct CSiftTtlPolicy {
     pub col: *mut c_char,
     pub retention_us: i64,
 }
-
 impl Default for crate::types::CSiftTtlPolicy {
     fn default() -> Self {
-        // SAFETY: POD zero init.
         unsafe { core::mem::zeroed() }
     }
 }

@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/route.c`.
-//!
-//! `SEC_SCOPE_ENT_ROUTE` writer, fenced lookup, `SiftScopePairMap` probe
-//! backing, and route merge.
-
-use core::cmp::Ordering;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_ENT_ROUTE_EXACT, SIFT_ENT_ROUTE_FENCE, SIFT_ENT_ROUTE_HAS_PARTS, SIFT_ENT_ROUTE_MAGIC,
     SIFT_ENT_ROUTE_MULT, SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER,
@@ -22,15 +10,14 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::{align8_u64, palloc_in, set_err};
-
+use core::cmp::Ordering;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub mod ops;
-
 pub(crate) use ops::*;
-
-/// # Safety
-/// `a` and `b` must point to valid `SiftEntRoutePartRecC`.
 pub unsafe extern "C" fn sift_ent_route_part_rec_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    // SAFETY: caller passes valid pointers.
     let (x, y) = unsafe {
         (
             &*(a.cast::<SiftEntRoutePartRecC>()),
@@ -44,18 +31,12 @@ pub unsafe extern "C" fn sift_ent_route_part_rec_cmp(a: *const c_void, b: *const
             .then_with(|| x.part_gen.cmp(&y.part_gen)),
     )
 }
-
-/// FFI entrypoint for `sift_homes_init`.
-///
-/// # Safety
-/// `s`, `mcxt`, and `budget` must be valid.
 pub unsafe fn sift_rs_f2a_homes_init(
     s: *mut SiftHomeSetC,
     mcxt: *mut HostMemCtx,
     budget: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let runs = palloc_in(
             mcxt,
@@ -68,11 +49,6 @@ pub unsafe fn sift_rs_f2a_homes_init(
         sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast::<c_void>(), mcxt, budget, err)
     }
 }
-
-/// FFI entrypoint for `sift_homes_runs`.
-///
-/// # Safety
-/// `s`, `src`, `h`, and `caller` must be valid.
 pub unsafe fn sift_rs_f2a_homes_runs(
     s: *mut SiftHomeSetC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -81,7 +57,6 @@ pub unsafe fn sift_rs_f2a_homes_runs(
     caller: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sr, hr) = (&mut *s, &*h);
         if hr.member.has_min_max
@@ -95,7 +70,6 @@ pub unsafe fn sift_rs_f2a_homes_runs(
                 entity_id: hr.member.min,
                 home: hr.key.min,
             };
-
             sr.nruns = 1;
             return SiftStatus::Ok;
         }
@@ -114,17 +88,11 @@ pub unsafe fn sift_rs_f2a_homes_runs(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_homes_keep_part`.
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe fn sift_rs_f2a_homes_keep_part(
     s: *mut SiftHomeSetC,
     part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = {
             crate::f2::cube::abi::sift_f2a_bld_phase_visit(8);
@@ -145,11 +113,6 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_homes_fit`.
-///
-/// # Safety
-/// `s`, `pm`, and `fit_out` must be valid.
 pub unsafe fn sift_rs_f2a_homes_fit(
     s: *const SiftHomeSetC,
     pm: *mut SiftScopePairMapC,
@@ -157,18 +120,15 @@ pub unsafe fn sift_rs_f2a_homes_fit(
     fit_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let sr = &*s;
-        let mut fit = 0u32;
+        let (sr, mut fit) = (&*s, 0u32);
         for i in 0..sr.nruns {
             let ent = (*sr.runs.add(i as usize)).entity_id;
             let mut it = crate::f2::cube::empty_owners();
             crate::try_status!(spm_owners_res(pm, ent, &mut it, err));
             let mut has = false;
             loop {
-                let mut key = 0u32;
-                let mut more = false;
+                let (mut key, mut more) = (0u32, false);
                 crate::try_status!(spm_next_res(&mut it, &mut key, &mut more, err));
                 if !more {
                     break;
@@ -187,88 +147,83 @@ pub unsafe fn sift_rs_f2a_homes_fit(
         SiftStatus::Ok
     }
 }
-
 pub(crate) fn sift_ent_route_base_len(hr: &SiftEntRouteHeaderC) -> u64 {
     size_of::<SiftEntRouteHeaderC>() as u64
         + 8 * (u64::from(hr.nhome_keys) + u64::from(hr.nfences) + u64::from(hr.nentities))
         + align8_u64(4 * u64::from(hr.nentities))
         + align8_u64(4 * u64::from(hr.noverflow))
 }
-
 pub(crate) unsafe fn ent_route_view_open_inner(
     s: *const SiftScopeSectionC,
     v: &mut SiftRouteViewC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if s.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: `s` is valid.
-    let slen = unsafe { sift_f2a_section_len(s) };
-    let hsz = size_of::<SiftEntRouteHeaderC>() as u64;
-    if slen < hsz {
-        return Ok(false);
-    }
-    // SAFETY: reads route header.
-    crate::check_status(unsafe {
-        sift_f2a_bytes_read(s, 0, hsz, ptr::from_mut(&mut v.h).cast::<c_void>(), err)
-    })?;
-    let known = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
-    let expect_fences = u64::from(v.h.nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
-    if v.h.magic != SIFT_ENT_ROUTE_MAGIC
-        || v.h.version != SIFT_ENT_ROUTE_VER
-        || (v.h.flags & !known) != 0
-        || u64::from(v.h.nfences) != expect_fences
-    {
-        return Ok(false);
-    }
-    let len = sift_ent_route_base_len(&v.h);
-    if (v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0 {
-        let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
-        if len + ph_sz > slen {
+    unsafe {
+        if s.is_null() {
             return Ok(false);
         }
-        // SAFETY: reads `SiftEntRoutePartsHdrC` from section.
-        let ph: SiftEntRoutePartsHdrC = unsafe { crate::f2::cube::read_pod(s, len, err)? };
-        let tail = ph_sz
-            + u64::from(ph.nparts) * 8
-            + u64::from(ph.nentries) * (size_of::<SiftEntRoutePartTripleC>() as u64);
-        if ph.magic != SIFT_ENT_ROUTE_PARTS_MAGIC || len + align8_u64(tail) != slen {
+        let slen = sift_f2a_section_len(s);
+        let hsz = size_of::<SiftEntRouteHeaderC>() as u64;
+        if slen < hsz {
             return Ok(false);
         }
-    } else if len != slen {
-        return Ok(false);
+        crate::check_status(sift_f2a_bytes_read(
+            s,
+            0,
+            hsz,
+            ptr::from_mut(&mut v.h).cast::<c_void>(),
+            err,
+        ))?;
+        let known = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
+        let expect_fences = u64::from(v.h.nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
+        if v.h.magic != SIFT_ENT_ROUTE_MAGIC
+            || v.h.version != SIFT_ENT_ROUTE_VER
+            || (v.h.flags & !known) != 0
+            || u64::from(v.h.nfences) != expect_fences
+        {
+            return Ok(false);
+        }
+        let len = sift_ent_route_base_len(&v.h);
+        if (v.h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0 {
+            let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
+            if len + ph_sz > slen {
+                return Ok(false);
+            }
+            let ph: SiftEntRoutePartsHdrC = crate::f2::cube::read_pod(s, len, err)?;
+            let tail = ph_sz
+                + u64::from(ph.nparts) * 8
+                + u64::from(ph.nentries) * (size_of::<SiftEntRoutePartTripleC>() as u64);
+            if ph.magic != SIFT_ENT_ROUTE_PARTS_MAGIC || len + align8_u64(tail) != slen {
+                return Ok(false);
+            }
+        } else if len != slen {
+            return Ok(false);
+        }
+        v.s = s;
+        v.keys = hsz;
+        v.fences = v.keys + 8 * u64::from(v.h.nhome_keys);
+        v.ids = v.fences + 8 * u64::from(v.h.nfences);
+        v.refs = v.ids + 8 * u64::from(v.h.nentities);
+        v.over = v.refs + align8_u64(4 * u64::from(v.h.nentities));
+        Ok(true)
     }
-    v.s = s;
-    v.keys = hsz;
-    v.fences = v.keys + 8 * u64::from(v.h.nhome_keys);
-    v.ids = v.fences + 8 * u64::from(v.h.nfences);
-    v.refs = v.ids + 8 * u64::from(v.h.nentities);
-    v.over = v.refs + align8_u64(4 * u64::from(v.h.nentities));
-    Ok(true)
 }
-
-/// FFI entrypoint for `sift_ent_route_check`.
-///
-/// # Safety
-/// `s` and `ok_out` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_ent_route_check(
     s: *const SiftScopeSectionC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut v = SiftRouteViewC::default();
-    // SAFETY: validates route view.
-    match unsafe { ent_route_view_open_inner(s, &mut v, err) } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+    unsafe {
+        let mut v = SiftRouteViewC::default();
+        match ent_route_view_open_inner(s, &mut v, err) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 #[inline]
 unsafe fn get_i64(
     s: *const SiftScopeSectionC,
@@ -276,10 +231,8 @@ unsafe fn get_i64(
     i: u32,
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
-    // SAFETY: reads 8-byte i64.
     unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 8, err) }
 }
-
 #[inline]
 unsafe fn get_u32(
     s: *const SiftScopeSectionC,
@@ -287,24 +240,20 @@ unsafe fn get_u32(
     i: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: reads 4-byte u32.
     unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 4, err) }
 }
-
 pub(crate) unsafe fn route_member_inner(
     v: &SiftRouteViewC,
     at: u32,
     out: &mut SiftScopeMemberSpanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ref_w = match get_u32(v.s, v.refs, at, err) {
             Ok(w) => w,
             Err(st) => return st,
         };
-        let mut first = v.refs / 4 + u64::from(at);
-        let mut count = 1u32;
+        let (mut first, mut count) = (v.refs / 4 + u64::from(at), 1u32);
         if (ref_w & SIFT_ENT_ROUTE_MULTI) != 0 {
             let mut off = ref_w & !SIFT_ENT_ROUTE_MULTI;
             if off >= v.h.noverflow {

@@ -1,5 +1,3 @@
-//! C-ABI exports for `dv_delta`.
-
 use super::dv_delta::*;
 use super::*;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
@@ -9,9 +7,6 @@ use crate::f2::storage::l0::delvec::v2_append::dv_v2_dirty_granules_impl;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dvd_deserialize(
     bytes: *const c_char,
     len: u32,
@@ -22,20 +17,14 @@ pub unsafe fn sift_r3_dvd_deserialize(
     why: *mut *const c_char,
     out: *mut *mut CDv,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut w = ptr::null();
         let dv = dvd_deserialize_impl(bytes, len, part_gen, dv_gen, granule_rows, &*ops, &mut w)?;
-
         *why = w;
         *out = dv;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dvd_deserialize_packed(
     bytes: *const c_char,
     len: u64,
@@ -46,11 +35,9 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
     why: *mut *const c_char,
     out: *mut *mut CDv,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *why = ERR_PACKED_ROWS.as_ptr();
         *out = ptr::null_mut();
-
         let hsz = core::mem::size_of::<CDvHeaderData>() as u64;
         if len < hsz {
             return Ok(());
@@ -105,35 +92,26 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
                 &*ops,
                 &mut w,
             )?;
-
             *why = w;
             *out = dv;
         }
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_stamp(
     rel: *mut HostRel,
     dv_blk: u32,
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
     let st = dv_stamp_impl(rel, dv_blk)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = st };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_part_ndead(
     rel: *mut HostRel,
     d: *const CPartDesc,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dv_blk = *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF);
         let res = if dv_blk != INVALID_BLOCK_NUMBER {
@@ -145,15 +123,11 @@ pub unsafe fn sift_r3_dv_part_ndead(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_refresh_desc(
     rel: *mut HostRel,
     d: *mut CPartDesc,
     out_len: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dv_blk = *desc_u32_mut(d, DESC_DV_BLK_OFF);
         if dv_blk == INVALID_BLOCK_NUMBER {
@@ -164,7 +138,6 @@ pub unsafe fn sift_r3_dv_refresh_desc(
         let mut page = [0u8; SIFT_PAGE_PAYLOAD];
         let mut lsn = 0u64;
         let h = dv_head_page(rel, dv_blk, dv_gen, &mut page, &mut lsn)?;
-
         *desc_u64_mut(d, DESC_NDEAD_OFF) = h.ndead_total;
         *desc_u64_mut(d, DESC_DV_MAX_XID_OFF) = h.xid_max;
         let fl = *desc_u16_mut(d, DESC_FLAGS_OFF);
@@ -175,13 +148,9 @@ pub unsafe fn sift_r3_dv_refresh_desc(
                 0
             };
         *out_len = h.stream_len;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_dirty_granules(
     rel: *mut HostRel,
     d: *const CPartDesc,
@@ -190,7 +159,6 @@ pub unsafe fn sift_r3_dv_dirty_granules(
     dirty_bits: *mut u64,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dv_blk = *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF);
         if dv_blk == INVALID_BLOCK_NUMBER {
@@ -273,8 +241,7 @@ pub unsafe fn sift_r3_dv_dirty_granules(
             let mut pos = h.pad;
             while pos < end {
                 let mut c = CDvDeltaChunkHdr32::default();
-                let mut need = 0u32;
-                let mut hbytes = 0usize;
+                let (mut need, mut hbytes) = (0u32, 0usize);
                 let w = decode_chunk_hdr(
                     page.as_ptr().add(pos as usize).cast::<c_char>(),
                     end - pos,
@@ -301,23 +268,20 @@ pub unsafe fn sift_r3_dv_dirty_granules(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_consolidate(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     out_total: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut total = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let st = unsafe { sift_r3_dv_consolidate_try(rel, part_id, key_lo, &mut total, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
+    unsafe {
+        let mut total = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_r3_dv_consolidate_try(rel, part_id, key_lo, &mut total, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        *out_total = total;
+        Ok(())
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out_total = total };
-    Ok(())
 }

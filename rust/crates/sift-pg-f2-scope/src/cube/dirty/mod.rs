@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/dirty.c`.
-//!
-//! Dirty key discovery, held granule mapping, cube/L2 repair helpers,
-//! `SiftKeySubState` lifecycle, L1/L2 state loading, and cold L1 folding.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_L1_CELL_REL, SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF,
     SIFT_L2_CELL_REL, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP,
@@ -40,12 +29,14 @@ use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_
 use crate::f2::cube::pairmap::{spm_key_of_res, spm_next_res, spm_owners_res};
 use crate::f2::cube::route::{sift_rs_f2a_scope_member_keys, sift_rs_f2a_scope_member_keys_exact};
 use crate::f2::cube::{palloc, pfree, set_err_hint};
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) const fn mm_zero() -> SiftMeasMaskC {
     SiftMeasMaskC { w: [0, 0] }
 }
-
 #[inline]
 pub(crate) const fn mm_test(m: SiftMeasMaskC, i: u32) -> bool {
     let idx = (i >> 6) as usize;
@@ -55,7 +46,6 @@ pub(crate) const fn mm_test(m: SiftMeasMaskC, i: u32) -> bool {
         false
     }
 }
-
 #[inline]
 pub(crate) fn mm_set(m: &mut SiftMeasMaskC, i: u32) {
     let idx = (i >> 6) as usize;
@@ -63,46 +53,38 @@ pub(crate) fn mm_set(m: &mut SiftMeasMaskC, i: u32) {
         m.w[idx] |= 1u64 << (i & 63);
     }
 }
-
 #[inline]
 pub(crate) const fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC {
         w: [a.w[0] | b.w[0], a.w[1] | b.w[1]],
     }
 }
-
 #[inline]
 pub(crate) const fn mm_andnot(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC {
         w: [a.w[0] & !b.w[0], a.w[1] & !b.w[1]],
     }
 }
-
 #[inline]
 pub(crate) const fn mm_any(m: SiftMeasMaskC) -> bool {
     (m.w[0] | m.w[1]) != 0
 }
-
 #[inline]
 pub(crate) const fn sub_loss_any_leaf(l: &SiftScopeSubLossC) -> bool {
     mm_any(mm_or(l.leaves, l.float_leaves))
 }
-
 #[inline]
 pub(crate) const fn sub_loss_any_group(l: &SiftScopeSubLossC) -> bool {
     mm_any(mm_or(l.groups, l.float_groups)) || l.dsets != 0
 }
-
 #[inline]
 pub(crate) const fn sub_loss_any(l: &SiftScopeSubLossC) -> bool {
     sub_loss_any_leaf(l) || sub_loss_any_group(l)
 }
-
 #[inline]
 pub(crate) const fn meas_only_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
     crate::f2::cube::join::meas_only_shape(s)
 }
-
 #[inline]
 pub(crate) const fn block_end(n: &SiftScopeL1NodeC) -> u64 {
     if n.excl_len > 0 {
@@ -115,12 +97,10 @@ pub(crate) const fn block_end(n: &SiftScopeL1NodeC) -> u64 {
         n.all_cube_off as u64 + n.all_cube_len as u64
     }
 }
-
 #[inline]
 fn f8_signaling(x: f64) -> bool {
     x.is_nan() && ((x.to_bits() & (1u64 << 51)) == 0)
 }
-
 #[inline]
 pub(crate) fn scube_leaf_add_f(l: &mut SiftScopeLeafAggC, x: f64) {
     let prev = l.sum_f;
@@ -138,7 +118,6 @@ pub(crate) fn scube_leaf_add_f(l: &mut SiftScopeLeafAggC, x: f64) {
         }
     }
 }
-
 #[inline]
 fn shape_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
     let mut sz =
@@ -152,25 +131,19 @@ fn shape_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
     }
     sz
 }
-
 #[inline]
 unsafe fn dim_rec(s: &SiftScopeShapeC, d: &SiftScopeDimC, i: u32) -> *mut c_char {
-    // SAFETY: `i < d.ngroups`.
     unsafe {
         d.groups
             .add((i as usize) * shape_rec_size(s, u32::from(d.nk)))
     }
 }
-
 #[inline]
 unsafe fn rec_m(rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupMC {
-    // SAFETY: group measures start after `(nk + 1) * 8` bytes.
     unsafe { rec.add(((nk as usize) + 1) * size_of::<i64>()) }.cast::<SiftScopeGroupMC>()
 }
-
 #[inline]
 unsafe fn rec_ext(s: &SiftScopeShapeC, rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupExtC {
-    // SAFETY: group extrema start after `GroupM[nmeas]`.
     unsafe {
         rec.add(
             ((nk as usize) + 1) * size_of::<i64>()
@@ -179,7 +152,6 @@ unsafe fn rec_ext(s: &SiftScopeShapeC, rec: *mut c_char, nk: u32) -> *mut SiftSc
     }
     .cast::<SiftScopeGroupExtC>()
 }
-
 #[inline]
 fn repair_dim(cube: &mut SiftScopeCubeAccC, d: u32) -> *mut SiftScopeDimC {
     if d < u32::from(cube.shape.ndims) {
@@ -188,7 +160,6 @@ fn repair_dim(cube: &mut SiftScopeCubeAccC, d: u32) -> *mut SiftScopeDimC {
         &mut cube.rollup[(d - u32::from(cube.shape.ndims)) as usize]
     }
 }
-
 fn note_push(
     v: &mut Vec<SiftScopeMemberKeyC>,
     key: i64,
@@ -207,7 +178,6 @@ fn note_push(
     v.push(SiftScopeMemberKeyC { member, key });
     SiftStatus::Ok
 }
-
 unsafe fn note_pair_changes(
     old: *const SiftScopeMetaC,
     pm: *const SiftScopePairMapC,
@@ -216,7 +186,6 @@ unsafe fn note_pair_changes(
     c: &mut Vec<SiftScopeMemberKeyC>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oldr = &*old;
         let keys = match load_member_keys_vec(old, member, err) {
@@ -224,14 +193,11 @@ unsafe fn note_pair_changes(
             Err(st) => return st,
         };
         let keys: &[i64] = &keys;
-
         let mut it = crate::f2::cube::empty_owners();
         crate::try_status!(spm_owners_res(pm, member, &mut it, err));
-        let mut ord = 0u32;
-        let mut more = false;
+        let (mut ord, mut more) = (0u32, false);
         crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
-        let pmr = &*pm;
-        let mut i = 0usize;
+        let (pmr, mut i) = (&*pm, 0usize);
         while i < keys.len() || more {
             let now = if more {
                 let mut kv = 0i64;
@@ -257,11 +223,6 @@ unsafe fn note_pair_changes(
         SiftStatus::Ok
     }
 }
-
-/// Resolves `nd`'s L1 base offset and opens a byte view over `old.l1[blk_off + rel_off .. + len]`.
-///
-/// # Safety
-/// `old`, `nd`, and `err` must be valid.
 pub(crate) unsafe fn view_l1_node_span(
     old: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
@@ -269,11 +230,9 @@ pub(crate) unsafe fn view_l1_node_span(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_char, *const c_char), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut l1b = 0u64;
         crate::check_status(sift_rs_f2a_scope_l1_base(old, nd, &mut l1b, err))?;
-
         crate::f2::cube::bytes_view(
             ptr::from_ref(&(*old).l1),
             l1b + u64::from(rel_off),
@@ -282,17 +241,11 @@ pub(crate) unsafe fn view_l1_node_span(
         )
     }
 }
-
-/// Loads all scope keys owning `member` in `old` into a `Vec<i64>`.
-///
-/// # Safety
-/// `old` and `err` must be valid.
 pub(crate) unsafe fn load_member_keys_vec(
     old: *const SiftScopeMetaC,
     member: i64,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<i64>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut local = [0i64; 16];
         let mut n = 0u32;
@@ -320,27 +273,19 @@ pub(crate) unsafe fn load_member_keys_vec(
         Ok(big)
     }
 }
-
 unsafe fn note_owners(
     pm: *const SiftScopePairMapC,
     member: i64,
     c: &mut Vec<SiftScopeMemberKeyC>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_dirty(0);
-
         crate::f2::cube::pairmap::for_each_owner_key(pm, member, err, |key| {
             note_push(c, key, member, err)
         })
     }
 }
-
-/// C-ABI export for `sift_scope_member_lower`.
-///
-/// # Safety
-/// `v` must point to `n` elements of `size` bytes each, each starting with `i64`.
 pub unsafe fn sift_scope_member_lower(
     v: *const c_void,
     size: usize,
@@ -352,7 +297,6 @@ pub unsafe fn sift_scope_member_lower(
     let base = v.cast::<u8>();
     while lo < n {
         let mid = lo + (n - lo) / 2;
-        // SAFETY: reads leading `i64` of element `mid`.
         let val = unsafe { ptr::read_unaligned(base.add((mid as usize) * size).cast::<i64>()) };
         if val < member {
             lo = mid + 1;
@@ -362,11 +306,6 @@ pub unsafe fn sift_scope_member_lower(
     }
     lo
 }
-
-/// FFI entrypoint for `sift_scope_held_granules`.
-///
-/// # Safety
-/// `held`, `dirty`, `off`, and `res_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_held_granules(
     held: *const SiftScopeRowHitsC,
     dirty: *const SiftScopeDirtyC,
@@ -375,7 +314,6 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
     res_out: *mut *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_dirty(3);
         let hr = &*held;
@@ -410,16 +348,12 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         for k in 0..(n as usize) {
             *off_p.add(k + 1) += *off_p.add(k);
         }
-
         *off = off_p;
         *res_out = out;
-
         SiftStatus::Ok
     }
 }
-
 fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: *mut i64) -> u32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_f2a_phase_visit_dirty(4);
         let mut n = 0u32;
@@ -435,11 +369,6 @@ fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: *mut i64) -
         n
     }
 }
-
-/// FFI entrypoint for `sift_scope_dirty_rows`.
-///
-/// # Safety
-/// `old`, `pm`, `members`, `held`, `out`, and `n_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
     old: *const SiftScopeMetaC,
@@ -453,7 +382,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_dirty(6);
         let oldr = &*old;
@@ -463,10 +391,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             Vec::new()
         };
         sorted.sort_unstable();
-
         let mut c: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(64);
         let mut h: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(16);
-
         sift_f2a_phase_visit_dirty(1);
         if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
             let mut exact_mult = false;
@@ -505,7 +431,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 crate::try_status!(note_owners(pm, m_id, &mut c, err));
             }
         }
-
         let nedited = c.len();
         for i in 0..(nh as usize) {
             let cur_m = (*held.add(i)).member;
@@ -519,7 +444,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 crate::try_status!(note_push(&mut c, item.key, item.member, err));
             }
         }
-
         sift_f2a_phase_visit_dirty(5);
         let total = (c.len() + h.len()).max(1);
         let dd = palloc(total * size_of::<SiftScopeDirtyC>(), false).cast::<SiftScopeDirtyC>();
@@ -528,11 +452,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         edited.sort_unstable();
         c.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member)));
         h.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member)));
-
-        let mut nd = 0usize;
-        let mut i = 0usize;
-        let mut j = 0usize;
-        let mut u = 0usize;
+        let (mut nd, mut i, mut j, mut u) = (0usize, 0usize, 0usize, 0usize);
         while i < c.len() || j < h.len() {
             let key = if j == h.len() || (i < c.len() && c[i].key < h[j].key) {
                 c[i].key
@@ -546,7 +466,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             let nh_k = take_key(&h, &mut j, key, mem.add(u));
             let h_ptr = mem.add(u);
             u += nh_k as usize;
-
             *dd.add(nd) = SiftScopeDirtyC {
                 key,
                 members: m_ptr,
@@ -555,24 +474,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 nheld: nh_k,
                 rows_only: at == edited.len() || edited[at] != key,
             };
-
             nd += 1;
         }
-
         *out = dd;
         *n_out = nd as u32;
-
         SiftStatus::Ok
     }
 }
-
-/// Frees a heap-allocated `SiftKeyExclC` and nulls `*e`.
-///
-/// # Safety
-/// `*e` must be null or a valid PG-allocated `SiftKeyExclC`.
 pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
     if !(*e).is_null() {
-        // SAFETY: `*e` is non-null and owned.
         unsafe {
             let ex = &mut **e;
             sift_scube_free(&mut ex.all);
@@ -584,11 +494,8 @@ pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
         *e = ptr::null_mut();
     }
 }
-
 pub(crate) mod repair;
 pub(crate) mod state;
-
 pub use repair::*;
 pub use state::*;
-
 use state::{load_node_months, project_cube_to_shape};

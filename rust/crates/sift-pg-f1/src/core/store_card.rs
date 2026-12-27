@@ -1,28 +1,20 @@
-//! C-ABI FFI export for Format 1 cardinality statistics view construction
-//! (`src/agg/ext.h`), replacing pure logic of `src/col/f1_engine/store_card.c`.
-
+use crate::consts::SIFT_COLSRC_MAX_LEAVES;
 use crate::guard::opt_slice;
+use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::align::align8;
 use sift_abi::ffi::CSiftCardZone;
 use sift_abi::pg::NAMEDATALEN;
-
-use crate::table::host_helpers::host_alloc;
-
-use crate::consts::SIFT_COLSRC_MAX_LEAVES;
 const CARDINALITY_SAMPLE_GRANULES: u32 = 64;
 const CARDINALITY_MCV_CAPACITY: usize = 16;
 const CARDINALITY_HISTOGRAM_BUCKETS: usize = 16;
-
 use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
-use crate::consts::{SCL_SCALAR, SCV_F64};
-
 use crate::abi::consts_shared::{SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE};
+use crate::consts::{SCL_SCALAR, SCV_F64};
 const SIFT_CSTAT_HAS_MEAN: u16 = 1 << 5;
 const SIFT_CSTAT_HAS_SKIP: u16 = 1 << 7;
-
 /// C-ABI mirror of `SiftSrcLeaf` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -47,7 +39,6 @@ pub struct SiftSrcLeafC {
     pub name: [c_char; NAMEDATALEN],
     pub colpath: *const c_char,
 }
-
 /// C-ABI mirror of `SiftSrcLayout` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -60,7 +51,6 @@ pub struct SiftSrcLayoutC {
     pub nleaves: c_int,
     pub leaf: *mut SiftSrcLeafC,
 }
-
 /// C-ABI mirror of `SiftSrcStats` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,7 +82,6 @@ pub struct SiftSrcStatsC {
     pub rootless: [f64; SIFT_COLSRC_MAX_LEAVES],
     pub nokinds: [bool; SIFT_COLSRC_MAX_LEAVES],
 }
-
 /// C-ABI mirror of `SiftColZones` (`src/col/api/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -105,7 +94,6 @@ pub struct SiftColZonesC {
     pub lo: *mut *mut i64,
     pub hi: *mut *mut i64,
 }
-
 /// C-ABI mirror of `SiftCardMcv` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -114,7 +102,6 @@ pub struct SiftCardMcvC {
     pub freq: f32,
     pub flags: u32,
 }
-
 /// C-ABI mirror of `SiftColCardStats` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -141,14 +128,11 @@ pub struct SiftColCardStatsC {
     pub hist_bounds: [i64; CARDINALITY_HISTOGRAM_BUCKETS + 1],
     pub mcvs: [SiftCardMcvC; CARDINALITY_MCV_CAPACITY],
 }
-
 impl Default for SiftColCardStatsC {
     fn default() -> Self {
-        // SAFETY: all-zero is valid for plain C struct `SiftColCardStatsC`.
         unsafe { core::mem::zeroed() }
     }
 }
-
 /// C-ABI mirror of `SiftSampleGranule` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -161,7 +145,6 @@ pub struct SiftSampleGranuleC {
     pub tid_min: u64,
     pub tid_max: u64,
 }
-
 /// C-ABI mirror of `SiftCardStatsView` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -187,7 +170,6 @@ pub struct SiftCardStatsViewC {
     pub joints: *const c_void,
     pub n_joints: u32,
 }
-
 fn value_bits(l: &SiftSrcLeafC, st: &SiftSrcStatsC) -> f64 {
     let i = l.id as usize;
     if l.kind != SCL_SCALAR {
@@ -204,7 +186,6 @@ fn value_bits(l: &SiftSrcLeafC, st: &SiftSrcStatsC) -> f64 {
     }
     if l.vtype == SCV_I32 { 32.0 } else { 64.0 }
 }
-
 fn has_range(l: &SiftSrcLeafC, st: &SiftSrcStatsC) -> bool {
     let i = l.id as usize;
     if l.kind != SCL_SCALAR {
@@ -212,7 +193,6 @@ fn has_range(l: &SiftSrcLeafC, st: &SiftSrcStatsC) -> bool {
     }
     !l.wide && (l.vtype == SCV_I32 || l.vtype == SCV_I64) && st.max[i] > st.min[i]
 }
-
 fn leaf_bytes(leaves: &[SiftSrcLeafC], st: &SiftSrcStatsC) -> Vec<f64> {
     let mut per_row = vec![0.0f64; leaves.len()];
     let mut total = 0.0f64;
@@ -232,35 +212,32 @@ fn leaf_bytes(leaves: &[SiftSrcLeafC], st: &SiftSrcStatsC) -> Vec<f64> {
     }
     per_row
 }
-
 fn zone_overlap(l: &SiftSrcLeafC, st: &SiftSrcStatsC, z: &SiftColZonesC, nsample: u32) -> f64 {
-    let i = l.id as usize;
-    if nsample == 0 || z.lo.is_null() || z.hi.is_null() || !has_range(l, st) {
-        return 1.0;
-    }
-    // SAFETY: `i < z.ncols`.
-    let (lo_ptr, hi_ptr) = unsafe { (*z.lo.add(i), *z.hi.add(i)) };
-    if lo_ptr.is_null() || hi_ptr.is_null() {
-        return 1.0;
-    }
-    let mut span = 0.0f64;
-    let mut used = 0u32;
-    for g in 0..nsample {
-        let k = ((u64::from(g) * u64::from(z.n)) / u64::from(nsample)) as usize;
-        // SAFETY: `k < z.n`.
-        let (zlo, zhi) = unsafe { (*lo_ptr.add(k), *hi_ptr.add(k)) };
-        if zlo <= zhi {
-            span += (((zhi as f64) - (zlo as f64)) / (st.max[i] - st.min[i])).min(1.0);
-            used += 1;
+    unsafe {
+        let i = l.id as usize;
+        if nsample == 0 || z.lo.is_null() || z.hi.is_null() || !has_range(l, st) {
+            return 1.0;
+        }
+        let (lo_ptr, hi_ptr) = (*z.lo.add(i), *z.hi.add(i));
+        if lo_ptr.is_null() || hi_ptr.is_null() {
+            return 1.0;
+        }
+        let (mut span, mut used) = (0.0f64, 0u32);
+        for g in 0..nsample {
+            let k = ((u64::from(g) * u64::from(z.n)) / u64::from(nsample)) as usize;
+            let (zlo, zhi) = (*lo_ptr.add(k), *hi_ptr.add(k));
+            if zlo <= zhi {
+                span += (((zhi as f64) - (zlo as f64)) / (st.max[i] - st.min[i])).min(1.0);
+                used += 1;
+            }
+        }
+        if used > 0 {
+            span / f64::from(used)
+        } else {
+            1.0
         }
     }
-    if used > 0 {
-        span / f64::from(used)
-    } else {
-        1.0
-    }
 }
-
 fn leaf_stats(
     l: &SiftSrcLeafC,
     st: &SiftSrcStatsC,
@@ -304,7 +281,6 @@ fn leaf_stats(
     }
     cs
 }
-
 unsafe fn sample_zone(
     l: &SiftSrcLeafC,
     st: &SiftSrcStatsC,
@@ -312,62 +288,56 @@ unsafe fn sample_zone(
     k: usize,
     unit_rows: u32,
 ) -> CSiftCardZone {
-    let i = l.id as usize;
-    let nulls = (st.null_frac[i] * f64::from(unit_rows)) as u32;
-    if z.lo.is_null() || z.hi.is_null() || l.wide {
-        return CSiftCardZone {
-            min: i64::MIN,
-            max: i64::MAX,
+    unsafe {
+        let i = l.id as usize;
+        let nulls = (st.null_frac[i] * f64::from(unit_rows)) as u32;
+        if z.lo.is_null() || z.hi.is_null() || l.wide {
+            return CSiftCardZone {
+                min: i64::MIN,
+                max: i64::MAX,
+                nnull: nulls,
+                flags: 0,
+            };
+        }
+        let (lo_ptr, hi_ptr) = (*z.lo.add(i), *z.hi.add(i));
+        if lo_ptr.is_null() || hi_ptr.is_null() {
+            return CSiftCardZone {
+                min: i64::MIN,
+                max: i64::MAX,
+                nnull: nulls,
+                flags: 0,
+            };
+        }
+        let (zlo, zhi) = (*lo_ptr.add(k), *hi_ptr.add(k));
+        if zlo > zhi {
+            return CSiftCardZone {
+                min: i64::MIN,
+                max: i64::MAX,
+                nnull: unit_rows,
+                flags: 0,
+            };
+        }
+        if zlo == i64::MIN && zhi == i64::MAX && has_range(l, st) {
+            return CSiftCardZone {
+                min: st.min[i] as i64,
+                max: st.max[i] as i64,
+                nnull: nulls,
+                flags: 0,
+            };
+        }
+        CSiftCardZone {
+            min: zlo,
+            max: zhi,
             nnull: nulls,
             flags: 0,
-        };
-    }
-    // SAFETY: `i < z.ncols`.
-    let (lo_ptr, hi_ptr) = unsafe { (*z.lo.add(i), *z.hi.add(i)) };
-    if lo_ptr.is_null() || hi_ptr.is_null() {
-        return CSiftCardZone {
-            min: i64::MIN,
-            max: i64::MAX,
-            nnull: nulls,
-            flags: 0,
-        };
-    }
-    // SAFETY: `k < z.n`.
-    let (zlo, zhi) = unsafe { (*lo_ptr.add(k), *hi_ptr.add(k)) };
-    if zlo > zhi {
-        return CSiftCardZone {
-            min: i64::MIN,
-            max: i64::MAX,
-            nnull: unit_rows,
-            flags: 0,
-        };
-    }
-    if zlo == i64::MIN && zhi == i64::MAX && has_range(l, st) {
-        return CSiftCardZone {
-            min: st.min[i] as i64,
-            max: st.max[i] as i64,
-            nnull: nulls,
-            flags: 0,
-        };
-    }
-    CSiftCardZone {
-        min: zlo,
-        max: zhi,
-        nnull: nulls,
-        flags: 0,
+        }
     }
 }
-
-/// Builds a `SiftCardStatsView` in `CurrentMemoryContext` from Format 1 layout, stats, and zones.
-///
-/// # Safety
-/// `lay`, `st`, and `z` must be valid pointers per `src/col/f1_engine/store_card.c`.
 pub unsafe extern "C" fn sift_rs_f1_card_view(
     lay: *const SiftSrcLayoutC,
     st: *const SiftSrcStatsC,
     z: *const SiftColZonesC,
 ) -> *const SiftCardStatsViewC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if lay.is_null() || st.is_null() || z.is_null() {
             return ptr::null();
@@ -378,7 +348,6 @@ pub unsafe extern "C" fn sift_rs_f1_card_view(
         let nsample = zr.n.min(CARDINALITY_SAMPLE_GRANULES);
         let rows = sr.nrows.max(1.0);
         let unit_rows = (rows / sr.nunits.max(1.0)).min(f64::from(u16::MAX)) as u32;
-
         let sz_view = align8(size_of::<SiftCardStatsViewC>());
         let sz_cols = align8(nleaves * size_of::<SiftColCardStatsC>());
         let sz_samp = align8((nsample as usize) * size_of::<SiftSampleGranuleC>());
@@ -398,9 +367,7 @@ pub unsafe extern "C" fn sift_rs_f1_card_view(
         let zones_ptr = base
             .add(sz_view + sz_cols + sz_samp)
             .cast::<CSiftCardZone>();
-
         let bytes = leaf_bytes(leaves, sr);
-
         *v_ptr = SiftCardStatsViewC {
             total_live_rows: rows as u64,
             total_granules: sr.nunits.max(1.0) as u64,
@@ -423,7 +390,6 @@ pub unsafe extern "C" fn sift_rs_f1_card_view(
             joints: ptr::null(),
             n_joints: 0,
         };
-
         for (i, l) in leaves.iter().enumerate() {
             let ov = zone_overlap(l, sr, zr, nsample);
             *cols_ptr.add(i) = leaf_stats(l, sr, rows, bytes[i], ov);
@@ -431,7 +397,6 @@ pub unsafe extern "C" fn sift_rs_f1_card_view(
         for g in 0..nsample {
             let k = ((u64::from(g) * u64::from(zr.n)) / u64::from(nsample)) as usize;
             let denom = f64::from(nsample) * f64::from(unit_rows.max(1));
-
             *samp_ptr.add(g as usize) = SiftSampleGranuleC {
                 part_idx: 0,
                 nrows: unit_rows as u16,
@@ -441,7 +406,6 @@ pub unsafe extern "C" fn sift_rs_f1_card_view(
                 tid_min: 0,
                 tid_max: 0,
             };
-
             for (i, l) in leaves.iter().enumerate() {
                 let cz = sample_zone(l, sr, zr, k, unit_rows);
                 *zones_ptr.add(i * (nsample as usize) + (g as usize)) = cz;

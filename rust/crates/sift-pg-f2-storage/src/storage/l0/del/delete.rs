@@ -1,15 +1,6 @@
-//! Live C-ABI cutover replacing `src/col/f2/del/delete.c` (locate + TID matching).
-
-use crate::f2::manifest::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_remap_supersedes};
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-use std::collections::HashSet;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_check_interrupts;
+pub use crate::f2::consts::SIFT_TID_HASH_MIN_ROWS;
+use crate::f2::manifest::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_remap_supersedes};
 use crate::f2::storage::abi::base::{CGranuleDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::codec::p1::fmix64;
@@ -20,16 +11,18 @@ use crate::f2::storage::l0::delvec::{
     sift_dv_image_dead, sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
-
-pub use crate::f2::consts::SIFT_TID_HASH_MIN_ROWS;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result_out;
+use std::collections::HashSet;
 pub const SIFT_TID_HASH_MAGIC: u32 = 0x4844_4954;
 pub use crate::f2::storage::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
 pub const DESC_TID_MIN_OFF: usize = 192;
 pub const DESC_TID_MAX_OFF: usize = 200;
 pub const DESC_LEVEL_OFF: usize = 8;
-
 pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
-
 /// C-ABI mirror of `SiftTidHashHdr` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -40,7 +33,6 @@ pub struct CTidHashHdr {
     pub log2_buckets: u32,
     pub nrows: u32,
 }
-
 /// C-ABI mirror of `SiftTidHashProbe` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -50,7 +42,6 @@ pub struct CTidHashProbe {
     pub _pad: u32,
     pub tids: *mut u64,
 }
-
 /// C-ABI mirror of `SiftCdRemap` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -60,15 +51,12 @@ pub struct CCdRemap {
     pub row: u16,
     pub _pad: [u8; 18],
 }
-
 const _: () = assert!(core::mem::size_of::<CTidIndexEntry>() == 24);
 const _: () = assert!(core::mem::size_of::<CTidHashHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CTidHashProbe>() == 32);
 const _: () = assert!(core::mem::size_of::<CCdRemap>() == 32);
-
 #[inline]
 pub(crate) unsafe fn sift_r3_del_cd_remap_by_new(rm: *const c_void, tid: u64) -> *const CCdRemap {
-    // SAFETY: forwards directly to Rust `sift_cd_remap_by_new`.
     unsafe { sift_cd_remap_by_new(rm.cast(), tid).cast() }
 }
 #[inline]
@@ -79,7 +67,6 @@ pub(crate) unsafe fn sift_r3_del_cd_remap_supersedes(
     row: u16,
     tid: u64,
 ) -> bool {
-    // SAFETY: forwards directly to Rust `sift_cd_remap_supersedes`.
     unsafe { sift_cd_remap_supersedes(rm.cast(), part_gen, g, row, tid) }
 }
 #[inline]
@@ -87,7 +74,6 @@ pub(crate) unsafe fn sift_r3_del_part_section(
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
 ) -> *const c_void {
-    // SAFETY: forwards directly to Rust `sift_part_section`.
     unsafe { crate::f2::storage::part::base::read::sift_part_section(part, tag).cast() }
 }
 #[inline]
@@ -100,7 +86,6 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_bytes_try(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_part_read_section_bytes`.
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes(
             rel,
@@ -122,7 +107,6 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_try(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_part_read_section`.
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_section(
             rel, part, tag, len_out, out, err,
@@ -134,7 +118,6 @@ pub(crate) use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_t
 pub(crate) fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
     (sift_f2_l0::wire::fmix64(tid) >> (64 - log2_buckets)) as u32
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
     rel: *mut HostRel,
@@ -155,7 +138,6 @@ pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_bulk_range_try(
     rel: *mut HostRel,
@@ -176,45 +158,31 @@ pub(crate) unsafe fn sift_r3_del_bulk_range_try(
     *out_resolved = res;
     Ok(())
 }
-
 #[inline]
 fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    // `SiftPart.hdr.part_gen` is at offset 16.
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *part.byte_add(16).cast::<u64>() }
 }
-
 #[inline]
 fn part_nrows_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    // `SiftPart.hdr.nrows` is at offset 32.
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *part.byte_add(32).cast::<u64>() }
 }
-
 #[inline]
 fn part_ngranules_of(part: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    // `SiftPart.hdr.ngranules` is at offset 48.
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *part.byte_add(48).cast::<u32>() }
 }
-
 #[inline]
 fn row_dead(dead_rows: *const CDvImage, g: u32, row: u16) -> bool {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     !dead_rows.is_null() && unsafe { sift_dv_image_dead(dead_rows, g, row) }
 }
-
 pub(crate) struct DelOrder {
     pub recs: *const CPendDelRec,
     pub ord: Vec<u32>,
 }
-
 impl DelOrder {
     pub fn build(recs: *const CPendDelRec, n: c_int) -> Self {
         let nu = n.max(0) as usize;
         let mut ord: Vec<u32> = (0..nu as u32).collect();
         let mut ordered = 1usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         while ordered < nu && unsafe { (*recs.add(ordered - 1)).tid <= (*recs.add(ordered)).tid } {
             ordered += 1;
         }
@@ -227,9 +195,7 @@ impl DelOrder {
         }
         Self { recs, ord }
     }
-
     pub fn range(&self, lo: u64, hi: u64) -> (usize, usize) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let from = self
                 .ord
@@ -240,14 +206,12 @@ impl DelOrder {
         }
     }
 }
-
 pub(crate) struct CandSet {
     pub order: DelOrder,
     slots: Vec<u32>,
     mask: usize,
     pub bloom: u64,
 }
-
 impl CandSet {
     pub fn build(recs: *const CPendDelRec, n: c_int) -> Self {
         let nu = n.max(0) as usize;
@@ -257,11 +221,9 @@ impl CandSet {
         let mut slots = vec![0u32; size];
         let mut bloom = 0u64;
         for i in 0..nu {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let tid = unsafe { (*recs.add(order.ord[i] as usize)).tid };
             let mut h = (fmix64(tid) as usize) & mask;
             while slots[h] != 0
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 && unsafe { (*recs.add(order.ord[(slots[h] - 1) as usize] as usize)).tid } != tid
             {
                 h = (h + 1) & mask;
@@ -278,12 +240,10 @@ impl CandSet {
             bloom,
         }
     }
-
     #[inline]
     fn first_for(&self, tid: u64) -> u32 {
         let mut h = (fmix64(tid) as usize) & self.mask;
         while self.slots[h] != 0
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             && unsafe {
                 (*self
                     .order
@@ -297,7 +257,6 @@ impl CandSet {
         self.slots[h]
     }
 }
-
 fn locate_remapped(
     part: *const sift_pg_col::host::types::CSiftPart,
     rm: *const c_void,
@@ -307,7 +266,6 @@ fn locate_remapped(
     mk: &mut Vec<CDvMark>,
     dead_rows: *const CDvImage,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let pgen = part_gen_of(part);
         for i in 0..n {
@@ -336,7 +294,6 @@ fn locate_remapped(
         Ok(())
     }
 }
-
 struct HashMatchCtx<'a> {
     part_gen: u64,
     o: &'a DelOrder,
@@ -348,9 +305,7 @@ struct HashMatchCtx<'a> {
     hits: Vec<(u32, u32, u16)>,
     cap: usize,
 }
-
 unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ctx = &mut *arg.cast::<HashMatchCtx<'_>>();
         if (!ctx.rm.is_null()
@@ -373,7 +328,6 @@ unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
         }
     }
 }
-
 fn locate_via_tid_hash(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -385,7 +339,6 @@ fn locate_via_tid_hash(
     dead_rows: *const CDvImage,
     rm: *const c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nrows = part_nrows_of(part);
         if remaining == 0 || nrows < SIFT_TID_HASH_MIN_ROWS || (remaining as u64) * 32 >= nrows {
@@ -401,7 +354,6 @@ fn locate_via_tid_hash(
             return Ok(false);
         }
         let mut hdr = CTidHashHdr::default();
-
         crate::f2::storage::part::base::read::part_read_section_bytes_impl(
             rel,
             part,
@@ -500,7 +452,6 @@ fn locate_via_tid_hash(
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn mark_granule(
     part_gen: u64,
@@ -514,7 +465,6 @@ fn mark_granule(
     rm: *const c_void,
     hits: &mut Vec<(u32, u16)>,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let o = &cs.order;
         hits.clear();
@@ -551,7 +501,6 @@ fn mark_granule(
         }
     }
 }
-
 pub(crate) fn locate_ordered_impl(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -563,7 +512,6 @@ pub(crate) fn locate_ordered_impl(
     dead_rows: *const CDvImage,
     rm: *const c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let o = &cs.order;
         if !rm.is_null() {
@@ -617,13 +565,6 @@ pub(crate) fn locate_ordered_impl(
         Ok(())
     }
 }
-
-// ---- Throwing C entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_del_locate`.
 pub unsafe fn sift_del_locate(
     p_0: *mut HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
@@ -635,14 +576,12 @@ pub unsafe fn sift_del_locate(
     p_7: *const CDvImage,
     p_8: *const c_void,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, 0, |out| {
             sift_r3_del_locate(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_del_locate(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -655,7 +594,6 @@ pub unsafe fn sift_r3_del_locate(
     rm: *const c_void,
     out_n: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cs = CandSet::build(recs, n);
         let mut remaining = 0usize;
@@ -677,7 +615,6 @@ pub unsafe fn sift_r3_del_locate(
             if dst.is_null() {
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
             }
-
             sift_pg_base::guard::write_slice(dst.cast::<CDvMark>(), mk.as_ref());
             *marks_out = dst.cast();
             *out_n = mk.len() as c_int;
@@ -685,11 +622,6 @@ pub unsafe fn sift_r3_del_locate(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_del_bulk_range`.
 pub unsafe fn sift_del_bulk_range(
     p_0: *mut HostRel,
     p_1: u64,
@@ -700,14 +632,12 @@ pub unsafe fn sift_del_bulk_range(
     p_6: bool,
     p_7: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, 0, |out| {
             sift_r3_del_bulk_range(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_del_bulk_range(
     rel: *mut HostRel,
     part_id: u64,
@@ -719,10 +649,8 @@ pub unsafe fn sift_r3_del_bulk_range(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     out_resolved: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut res = 0;
-
         sift_r3_del_bulk_range_try(
             rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res,
         )?;
@@ -730,19 +658,12 @@ pub unsafe fn sift_r3_del_bulk_range(
         Ok(())
     }
 }
-
-/// Pure helper exported for `del_bulk_pg.c` so `delete.c`'s `drop_aborted` / `unresolved_waiting`
-/// / `part_may_hold` live in Rust too.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_del_drop_aborted(
     recs: *mut CPendDelRec,
     n: c_int,
     running_out: *mut bool,
     out_n: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         let mut eb = SiftErrBuf::zeroed();
@@ -763,7 +684,6 @@ pub(crate) unsafe fn sift_r3_del_drop_aborted(
             if hst != SIFT_H_ABORTED {
                 *running_out.add(out) = hst == SIFT_H_RUNNING;
                 *recs.add(out) = rec;
-
                 out += 1;
             }
         }
@@ -771,9 +691,6 @@ pub(crate) unsafe fn sift_r3_del_drop_aborted(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_del_unresolved_waiting(
     recs: *const CPendDelRec,
     n: c_int,
@@ -782,15 +699,15 @@ pub(crate) unsafe fn sift_r3_del_unresolved_waiting(
     keep_all: bool,
     out: *mut CPendDelRec,
 ) -> c_int {
-    let mut k = 0usize;
-    for i in 0..n.max(0) as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if !unsafe { *done.add(i) } && (keep_all || unsafe { *running.add(i) }) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out.add(k) = *recs.add(i) };
-            k += 1;
+    unsafe {
+        let mut k = 0usize;
+        for i in 0..n.max(0) as usize {
+            if !(*done.add(i)) && (keep_all || { *running.add(i) }) {
+                *out.add(k) = *recs.add(i);
+                k += 1;
+            }
         }
+        let _ = HashSet::<u64>::new;
+        k as c_int
     }
-    let _ = HashSet::<u64>::new;
-    k as c_int
 }

@@ -1,14 +1,3 @@
-//! SQL test harnesses for `format`, `vis`, `zone`, `tid_offsets`, and `point_dir`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{offset_of, size_of, zeroed};
-use core::{ptr, slice};
-
-use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_part::point_dir::{PointCol, PointHdr};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{
     CColDef, CColPred, CColValue, SEC_GRANULES, SEC_ZONES, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_CHINT_UUID, pg_free,
@@ -29,7 +18,13 @@ use crate::f2::storage::test_sql::host::{
     F2tCall, SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, check_st,
     err_msg, err_param, host_call, pg_xact_ctx,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{offset_of, size_of, zeroed};
+use core::{ptr, slice};
+use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_part::point_dir::{PointCol, PointHdr};
+use sift_host::SiftError;
 const F2T_POINT_MIN_ROWS: i32 = 16384;
 use crate::f2::storage::abi::consts::F2T_POINT_ROW_BITS;
 const F2T_POINT_MAX_COMP: usize = 4;
@@ -44,9 +39,7 @@ const F2T_COLS_F8: u8 = 3;
 const F2T_COLT_INT8: u8 = 4;
 const F2T_COLT_FLOAT8: u8 = 6;
 const F2T_COLK_SCALAR: u8 = 1;
-
 pub use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
-
 #[repr(C)]
 struct CF2tRows {
     nrows: c_int,
@@ -78,9 +71,7 @@ struct CF2tRows {
     ncol_ids: c_int,
     _pad3: u32,
 }
-
 /* ---- zone ---- */
-
 fn verdict_name(v: ZoneVerdict) -> &'static str {
     match v {
         ZoneVerdict::ZNone => "none",
@@ -88,7 +79,6 @@ fn verdict_name(v: ZoneVerdict) -> &'static str {
         ZoneVerdict::ZMaybe => "maybe",
     }
 }
-
 fn col_rel_schema(rel: *mut HostRel) -> Result<&'static CF2tColSchema, SiftError> {
     let mut c = F2tCall::default().p(0, rel).with_i([0]);
     host_call(110, &mut c)?;
@@ -96,14 +86,11 @@ fn col_rel_schema(rel: *mut HostRel) -> Result<&'static CF2tColSchema, SiftError
     if schema.is_null() {
         return Err(err_msg("missing SiftColSchema"));
     }
-    // SAFETY: `schema` lives in relcache for the duration of the open relation.
     Ok(unsafe { &*schema })
 }
-
 fn leaf_of(schema: &CF2tColSchema, label: &str) -> Result<usize, SiftError> {
     let n = schema.ncols as usize;
     if n > 0 && !schema.cols.is_null() {
-        // SAFETY: `schema.cols` has `n` valid `CColDef` entries.
         let cols = unsafe { slice::from_raw_parts(schema.cols, n) };
         for (i, d) in cols.iter().enumerate() {
             if col_def_label(d) == label {
@@ -113,39 +100,33 @@ fn leaf_of(schema: &CF2tColSchema, label: &str) -> Result<usize, SiftError> {
     }
     Err(err_msg(format!("the index has no leaf \"{label}\"")))
 }
-
 fn each_zone<F>(rel: *mut HostRel, label: &str, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(&CColDef, &CZone, u32),
 {
     let schema = col_rel_schema(rel)?;
     let leaf = leaf_of(schema, label)?;
-    // SAFETY: `leaf < schema.ncols` and `schema.cols` is valid.
     let col_def = unsafe { &*schema.cols.add(leaf) };
     for_each_part_rs(rel, |e, pd| {
         let part = part_open_rs(rel, pd.header_blk, pd.part_gen, e.part_id as u32)?;
         let Some(zs) = part_section_rs(part, SEC_ZONES) else {
             return Ok(());
         };
-        // SAFETY: `part` is a valid opened `CSiftPart`.
         let ng = unsafe { (*part).hdr.ngranules };
         for g in 0..ng {
             let mut zbuf = [0u8; size_of::<CZone>()];
             let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
             part_read_sec_bytes_rs(rel, part, &zs, off, &mut zbuf)?;
-            // SAFETY: `CZone` is POD and `zbuf` has exact size.
             let z = unsafe { ptr::read_unaligned(zbuf.as_ptr().cast::<CZone>()) };
             f(col_def, &z, g);
         }
         Ok(())
     })
 }
-
 fn eval_zone_verdict(
     fcinfo: *mut sift_abi::HostCallInfo,
     is_float: bool,
 ) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut vals: [CColValue; 16] = zeroed();
         let nvals = if is_float {
@@ -199,15 +180,12 @@ fn eval_zone_verdict(
         SqlRet::text(verdict_name(v))
     }
 }
-
 pub fn sql_zone_verdict_f8(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     eval_zone_verdict(fcinfo, true)
 }
-
 pub fn sql_zone_verdict_i8(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     eval_zone_verdict(fcinfo, false)
 }
-
 fn fmt_g(v: f64) -> String {
     if v.is_infinite() {
         return if v.is_sign_negative() {
@@ -234,7 +212,6 @@ fn fmt_g(v: f64) -> String {
     }
     format!("{v}")
 }
-
 pub fn sql_zone_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let label = arg_string(fcinfo, 1)?;
@@ -264,9 +241,7 @@ pub fn sql_zone_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     })?;
     SqlRet::text(&out)
 }
-
 pub fn sql_zone_census(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = open_idx_share_nolock(fcinfo)?;
         let label = arg_string(fcinfo, 1)?;
@@ -301,11 +276,8 @@ pub fn sql_zone_census(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         SqlRet::text(&format!("{}/{}/{}", counts[0], counts[1], counts[2]))
     }
 }
-
 /* ---- tid_offsets ---- */
-
 pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = open_idx_share_nolock(fcinfo)?;
         let mut nparts = 0u64;
@@ -340,7 +312,6 @@ pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         SqlRet::text(&format!("parts={nparts} granules={granules} exact={exact}"))
     }
 }
-
 pub fn sql_tid_hash_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
     let mut lookups = 0u64;
@@ -348,16 +319,12 @@ pub fn sql_tid_hash_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     sift_rs_tid_hash_stats(reset, &mut lookups, &mut granules);
     SqlRet::text(&format!("{lookups} {granules}"))
 }
-
 /* ---- point_dir ---- */
-
 use crate::host::fmix64 as pt_fmix64;
-
 #[inline]
 fn pt_hash_i64(v: i64) -> u64 {
     pt_fmix64(v as u64)
 }
-
 #[inline]
 fn pt_hash_bytes(s: &[u8]) -> u64 {
     let mut h = pt_fmix64(s.len() as u64);
@@ -375,7 +342,6 @@ fn pt_hash_bytes(s: &[u8]) -> u64 {
     }
     h
 }
-
 #[inline]
 fn pt_hash_combine(h: u64, x: u64) -> u64 {
     pt_fmix64(
@@ -385,7 +351,6 @@ fn pt_hash_combine(h: u64, x: u64) -> u64 {
             .wrapping_add(h >> 2),
     )
 }
-
 #[inline]
 fn pt_bucket(h: u64, log2_buckets: u8) -> u32 {
     if log2_buckets == 0 {
@@ -394,7 +359,6 @@ fn pt_bucket(h: u64, log2_buckets: u8) -> u32 {
         (h >> (64 - u32::from(log2_buckets))) as u32
     }
 }
-
 fn check_point_col(blob: &[u8], pc: &PointCol, cols: &[CSiftColIn], gstart: &[i32]) -> i32 {
     let nbuckets = 1usize << pc.log2_buckets;
     let start_off = pc.off_buckets as usize;
@@ -414,7 +378,6 @@ fn check_point_col(blob: &[u8], pc: &PointCol, cols: &[CSiftColIn], gstart: &[i3
             let mut h = 0u64;
             for i in 0..pc.nleaves as usize {
                 let c = &cols[pc.leaves[i] as usize];
-                // SAFETY: `c.isnull`, `c.i`, `c.s`, `c.slen` are valid for `row < n`.
                 unsafe {
                     if !c.isnull.is_null() && *c.isnull.add(row) {
                         is_null = true;
@@ -461,7 +424,6 @@ fn check_point_col(blob: &[u8], pc: &PointCol, cols: &[CSiftColIn], gstart: &[i3
     }
     failures
 }
-
 fn call_point_dir_build(
     rows: &CF2tRows,
     gstart: &[i32],
@@ -471,7 +433,6 @@ fn call_point_dir_build(
     out.len = 0;
     let mut built = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_point_dir_build` returns `SiftStatus`.
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_point_dir_build(
@@ -487,9 +448,7 @@ fn call_point_dir_build(
     check_st(st, &eb)?;
     Ok(built)
 }
-
 pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = arg_i32(fcinfo, 0)?;
         if n < F2T_POINT_MIN_ROWS {
@@ -510,7 +469,6 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         const PAIR_A: usize = 8;
         const PAIR_B: usize = 9;
         const ZONE_TEST_COLUMNS: usize = 10;
-
         let mut vals: Vec<Vec<i64>> = (0..ZONE_TEST_COLUMNS).map(|_| vec![0i64; nu]).collect();
         let mut nulls = vec![false; nu];
         let none = vec![false; nu];
@@ -543,7 +501,6 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         }
         let textp: Vec<*const c_char> = text_buf.iter().map(|b| b.as_ptr().cast()).collect();
         let uuidp: Vec<*const c_char> = uuid_buf.iter().map(|b| b.as_ptr().cast()).collect();
-
         let mut cols: [CSiftColIn; ZONE_TEST_COLUMNS] = zeroed();
         for c in 0..ZONE_TEST_COLUMNS {
             cols[c].kind = SIFT_CELL_INT as i32;
@@ -568,7 +525,6 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         cols[UUIDKEY].s = uuidp.as_ptr();
         cols[UUIDKEY].slen = uuidlen.as_ptr();
         cols[UUIDKEY].isnull = none.as_ptr();
-
         let mut gstart = Vec::with_capacity(nu / SIFT_GRANULE_ROWS + 2);
         let mut from = 0i32;
         while from < n {
@@ -576,7 +532,6 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             from += SIFT_GRANULE_ROWS as i32;
         }
         gstart.push(n);
-
         let sort_cols = [UNIQUE as u16];
         let mut rows: CF2tRows = zeroed();
         rows.nrows = n;
@@ -585,7 +540,6 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         rows.time_col = (1 + TIMELIKE) as c_int;
         rows.sort_cols = sort_cols.as_ptr();
         rows.nsort = 1;
-
         let mut out = CStringInfoData {
             data: ptr::null_mut(),
             len: 0,
@@ -645,7 +599,6 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         failures +=
             i32::from(!(pairs == 1 && composite >= 1 && i32::from(hdr.ncols) == 4 + composite));
         let nkeys = hdr.ncols;
-
         rows.nsort = 0;
         failures += i32::from(!call_point_dir_build(
             &rows,
@@ -691,53 +644,49 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         Ok(SqlRet::i32(failures))
     }
 }
-
 pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let schema = col_rel_schema(rel.raw())?;
     let cx = pg_xact_ctx(0)?.cur_cx;
     let mut out = String::new();
-    for_each_part_rs(rel.raw(), |e, pd| {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
-        unsafe {
-            let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
-            let mut dir = ptr::null_mut();
-            let mut eb = SiftErrBuf::zeroed();
-            let st = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_point_dir_open(rel.raw(), part, cx, &mut dir)
-            });
-            check_st(st, &eb)?;
-            if !out.is_empty() {
-                out.push_str(" | ");
-            }
-            if dir.is_null() {
-                out.push('-');
-                return Ok(());
-            }
-            let pcs = {
-                let dr = &*dir;
-                &dr.cols[..dr.hdr.ncols as usize]
-            };
-            for (c, pc) in pcs.iter().enumerate() {
-                if c > 0 {
-                    out.push(' ');
-                }
-                out.push_str(&format!("{}:", pc.key_kind));
-                for l in 0..pc.nleaves as usize {
-                    if l > 0 {
-                        out.push('+');
-                    }
-                    let def = &*schema.cols.add(pc.leaves[l] as usize);
-                    out.push_str(&col_def_label(def));
-                }
-                out.push_str(&format!(
-                    ":{}:{}",
-                    i32::from((pc.flags & u16::from(F2T_PCOL_UNIQUE)) != 0),
-                    pc.nentries
-                ));
-            }
-            Ok(())
+    for_each_part_rs(rel.raw(), |e, pd| unsafe {
+        let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
+        let mut dir = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
+            sift_rs_point_dir_open(rel.raw(), part, cx, &mut dir)
+        });
+        check_st(st, &eb)?;
+        if !out.is_empty() {
+            out.push_str(" | ");
         }
+        if dir.is_null() {
+            out.push('-');
+            return Ok(());
+        }
+        let pcs = {
+            let dr = &*dir;
+            &dr.cols[..dr.hdr.ncols as usize]
+        };
+        for (c, pc) in pcs.iter().enumerate() {
+            if c > 0 {
+                out.push(' ');
+            }
+            out.push_str(&format!("{}:", pc.key_kind));
+            for l in 0..pc.nleaves as usize {
+                if l > 0 {
+                    out.push('+');
+                }
+                let def = &*schema.cols.add(pc.leaves[l] as usize);
+                out.push_str(&col_def_label(def));
+            }
+            out.push_str(&format!(
+                ":{}:{}",
+                i32::from((pc.flags & u16::from(F2T_PCOL_UNIQUE)) != 0),
+                pc.nentries
+            ));
+        }
+        Ok(())
     })?;
     SqlRet::text(&out)
 }

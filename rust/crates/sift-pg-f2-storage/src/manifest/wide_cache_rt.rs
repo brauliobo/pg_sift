@@ -1,24 +1,15 @@
-//! Wide block LRU cache & DSM stats runtime migrated out of `core_f2_io_leaf_pg.c`.
-
-use crate::manifest::core_f2::Cf2Alloc;
-use crate::manifest::core_f2::Cf2LoadBlock;
+use super::pg_io::pg_call_res;
+use crate::f2::consts::SIFT_WIDE_BLOCK_SIZE;
+use crate::manifest::core_f2::{Cf2Alloc, Cf2LoadBlock};
+use crate::manifest::core_f2::{CurrentMemoryContext, pfree, sift_cf2_rt_wide_lru_op};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use sift_pg_base::pg_leaf;
-
-use sift_host::SiftError;
-
-use super::pg_io::pg_call_res;
-use crate::manifest::core_f2::CurrentMemoryContext;
-use crate::manifest::core_f2::pfree;
-use crate::manifest::core_f2::sift_cf2_rt_wide_lru_op;
 use sift_abi::ffi::CRelFileLocator;
-
-use crate::f2::consts::SIFT_WIDE_BLOCK_SIZE;
-
+use sift_host::SiftError;
+use sift_pg_base::pg_leaf;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWideIoStats {
     pub blocks_read: u64,
@@ -28,7 +19,6 @@ pub struct CSiftWideIoStats {
     pub cache_hits: u64,
     pub cache_misses: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBlockCacheKey {
@@ -41,7 +31,6 @@ pub struct CSiftBlockCacheKey {
     pub cacheable: bool,
     pub cache_put: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct WideBlkKey {
@@ -52,11 +41,9 @@ struct WideBlkKey {
     stream_id: u32,
     block_idx: u32,
 }
-
 thread_local! {
     static WIDE_IO_STATS: RefCell<CSiftWideIoStats> = RefCell::new(CSiftWideIoStats::default());
 }
-
 #[inline]
 fn wide_stat_add(idx: usize, delta: u64) {
     WIDE_IO_STATS.with(|c| {
@@ -79,17 +66,14 @@ fn wide_stat_add(idx: usize, delta: u64) {
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_ios_wide_note_stream() {
     wide_stat_add(3, 1);
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_ios_wide_note_disk(bytes: u64) {
     wide_stat_add(1, bytes);
 }
-
 unsafe fn load_slice(
     key: &CSiftBlockCacheKey,
     slice_off: u32,
@@ -117,7 +101,6 @@ unsafe fn load_slice(
     unsafe { ptr::copy_nonoverlapping(raw.add(slice_off as usize), dst, slice_len as usize) };
     Ok(got)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_wide_read_block(
     key_ptr: *const CSiftBlockCacheKey,
@@ -229,7 +212,6 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
         load_res.map(|_| ())
     });
 }
-
 pub fn sift_ios_wide_stats() -> CSiftWideIoStats {
     #[cfg(feature = "testing")]
     {
@@ -250,7 +232,6 @@ pub fn sift_ios_wide_stats() -> CSiftWideIoStats {
     }
     WIDE_IO_STATS.with(|c| *c.borrow())
 }
-
 pub fn sift_ios_wide_stats_reset() {
     WIDE_IO_STATS.with(|c| *c.borrow_mut() = CSiftWideIoStats::default());
     #[cfg(feature = "testing")]

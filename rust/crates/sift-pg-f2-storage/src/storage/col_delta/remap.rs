@@ -1,18 +1,3 @@
-//! Bounded per-backend column delta TID remap cache orchestration
-//! (replaces `src/host_pg/f2_coldelta_pg_remap.c`).
-
-use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::col_delta::remap_cache::{
-    CdRemapCache, CdRemapEntry, CdRemapKey, RemapWriters, remap_tid_bounds, tid_bloom_bits,
-};
-use sift_host::SiftError;
-
 use crate::f2::manifest::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_remap_supersedes};
 use crate::f2::manifest::col_delta_idx::{CSiftCdRemap, CSiftCdRemapMap};
 use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
@@ -29,21 +14,27 @@ use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
 use crate::f2::storage::l0::gbuf::{sift_cache_adopt_in, sift_cache_commit, sift_cache_room};
 use crate::host::sift_cache_delete_context;
 use crate::host::{sift_cache_cx_bytes, sift_cache_limit_bytes, sift_cache_tick};
+use core::cell::{Cell, RefCell};
+use core::ffi::c_void;
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::col_delta::remap_cache::{
+    CdRemapCache, CdRemapEntry, CdRemapKey, RemapWriters, remap_tid_bounds, tid_bloom_bits,
+};
+use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
-
 thread_local! {
     static CD_REMAP_CACHE: RefCell<CdRemapCache> = RefCell::new(CdRemapCache::new());
     static CD_REMAPS_CX: Cell<usize> = const { Cell::new(0) };
     static CD_REMAPS_INITED: Cell<bool> = const { Cell::new(false) };
 }
-
 fn delete_cx(addr: usize) {
     if addr != 0 {
-        // SAFETY: `addr` is a PG `MemoryContext` owned by `CD_REMAP_CACHE`.
         unsafe { sift_cache_delete_context(addr as *mut sift_abi::HostMemCtx) };
     }
 }
-
 pub(crate) unsafe extern "C" fn committed_or_current_cb(
     _ctx: *mut c_void,
     xmin: u32,
@@ -51,7 +42,6 @@ pub(crate) unsafe extern "C" fn committed_or_current_cb(
 ) -> bool {
     let mut is_cur = false;
     let mut did_commit = false;
-    // SAFETY: reads PG transaction commit status.
     unsafe {
         sift_cd_pg_xid_status(
             xmin,
@@ -64,9 +54,7 @@ pub(crate) unsafe extern "C" fn committed_or_current_cb(
     }
     is_cur || did_commit
 }
-
 unsafe extern "C" fn committed_or_current_noted_cb(ctx: *mut c_void, xmin: u32, cid: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &mut *ctx.cast::<RemapWriters>();
         if w.last != 0 && w.last == xmin {
@@ -77,7 +65,6 @@ unsafe extern "C" fn committed_or_current_noted_cb(ctx: *mut c_void, xmin: u32, 
         let mut did_commit = false;
         let mut top = 0u32;
         let mut open_max = 0i32;
-
         sift_cd_pg_xid_status(
             xmin,
             &mut is_cur,
@@ -86,7 +73,6 @@ unsafe extern "C" fn committed_or_current_noted_cb(ctx: *mut c_void, xmin: u32, 
             &mut top,
             &mut open_max,
         );
-
         if is_cur {
             w.last = xmin;
             w.last_visible = true;
@@ -106,15 +92,9 @@ unsafe extern "C" fn committed_or_current_noted_cb(ctx: *mut c_void, xmin: u32, 
         vis
     }
 }
-
-/// # Safety
-/// Cachebudget callback registered in `src/host_pg/f2_coldelta_pg.c`.
 pub(crate) unsafe extern "C" fn sift_rs_cd_remap_oldest_cb(_ctx: *mut c_void) -> u64 {
     CD_REMAP_CACHE.with(|c| c.borrow().oldest_tick())
 }
-
-/// # Safety
-/// Cachebudget callback registered in `src/host_pg/f2_coldelta_pg.c`.
 pub(crate) unsafe extern "C" fn sift_rs_cd_remap_evict_one_cb(_ctx: *mut c_void) -> bool {
     let victim = CD_REMAP_CACHE.with(|c| c.borrow_mut().evict_one());
     if let Some(addr) = victim {
@@ -124,44 +104,32 @@ pub(crate) unsafe extern "C" fn sift_rs_cd_remap_evict_one_cb(_ctx: *mut c_void)
         false
     }
 }
-
-/// # Safety
-/// Cachebudget callback registered in `src/host_pg/f2_coldelta_pg.c`.
 pub(crate) unsafe extern "C" fn sift_rs_cd_remap_bytes_cb(_ctx: *mut c_void) -> usize {
     let cx = CD_REMAPS_CX.with(Cell::get);
     if cx != 0 {
-        // SAFETY: `cx` is the live root remap `MemoryContext`.
         unsafe { sift_cache_cx_bytes(cx as *mut sift_abi::HostMemCtx) }
     } else {
         0
     }
 }
-
-/// # Safety
-/// Relcache invalidation callback registered in `src/host_pg/f2_coldelta_pg.c`.
 pub(crate) unsafe extern "C" fn sift_rs_cd_remap_inval_cb(hashvalue: u32) {
     if !CD_REMAPS_INITED.with(Cell::get) {
         return;
     }
     let to_del = CD_REMAP_CACHE.with(|c| {
-        c.borrow_mut().invalidate(hashvalue, |rh, hv| {
-            // SAFETY: non-throwing relhash matcher.
-            unsafe { sift_f2_inval_hits(rh, hv) }
-        })
+        c.borrow_mut()
+            .invalidate(hashvalue, |rh, hv| unsafe { sift_f2_inval_hits(rh, hv) })
     });
     for addr in to_del {
         delete_cx(addr);
     }
 }
-
 pub(crate) fn sift_rs_cd_remap_xact_end_cb(commit: bool) {
     remap_own_end(commit);
 }
-
 pub(crate) fn sift_rs_cd_remap_sub_abort_cb() {
     remap_own_end(false);
 }
-
 pub(crate) fn remap_own_end(commit: bool) {
     if !CD_REMAPS_INITED.with(Cell::get) {
         return;
@@ -171,14 +139,12 @@ pub(crate) fn remap_own_end(commit: bool) {
         delete_cx(addr);
     }
 }
-
 fn ensure_remap_inited() -> Result<(), SiftError> {
     if CD_REMAPS_INITED.with(Cell::get) {
         return Ok(());
     }
     let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: creates root cache context and registers PG callbacks under `SIFT_HOST_TRY`.
     let st = unsafe { sift_cd_pg_remap_init_try(&mut cx, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
@@ -187,7 +153,6 @@ fn ensure_remap_inited() -> Result<(), SiftError> {
     CD_REMAPS_INITED.with(|c| c.set(true));
     Ok(())
 }
-
 struct SlotHit {
     found: bool,
     has_col_delta: bool,
@@ -196,7 +161,6 @@ struct SlotHit {
     tid_max: u64,
     tid_bloom: u64,
 }
-
 fn find_current(loc: &CRelFileLocator, entry: &CSiftPartitionEntry, cd_appends: u64) -> SlotHit {
     if !CD_REMAPS_INITED.with(Cell::get) {
         return SlotHit {
@@ -217,9 +181,8 @@ fn find_current(loc: &CRelFileLocator, entry: &CSiftPartitionEntry, cd_appends: 
     let tick = sift_cache_tick();
     CD_REMAP_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
-        match cache.find_current(key, entry.manifest_gen, cd_appends, tick, |xid| {
-            // SAFETY: non-throwing transaction status check.
-            unsafe { committed_or_current_cb(ptr::null_mut(), xid, 0) }
+        match cache.find_current(key, entry.manifest_gen, cd_appends, tick, |xid| unsafe {
+            committed_or_current_cb(ptr::null_mut(), xid, 0)
         }) {
             Some(s) => SlotHit {
                 found: true,
@@ -240,7 +203,6 @@ fn find_current(loc: &CRelFileLocator, entry: &CSiftPartitionEntry, cd_appends: 
         }
     })
 }
-
 fn slot_may_contain(h: &SlotHit, tid: u64) -> bool {
     if !h.found || !h.has_col_delta || h.remap.is_null() || tid < h.tid_min || tid > h.tid_max {
         return false;
@@ -248,7 +210,6 @@ fn slot_may_contain(h: &SlotHit, tid: u64) -> bool {
     let bits = tid_bloom_bits(tid);
     (h.tid_bloom & bits) == bits
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn remap_store(
     loc: &CRelFileLocator,
@@ -263,7 +224,6 @@ unsafe fn remap_store(
     tid_max: u64,
     tid_bloom: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let limit = sift_cache_limit_bytes();
         let bytes = if cx.is_null() {
@@ -325,7 +285,6 @@ unsafe fn remap_store(
         Ok(())
     }
 }
-
 fn point_lookup_raw(
     rel: *mut HostRel,
     part_id: u64,
@@ -335,7 +294,6 @@ fn point_lookup_raw(
     ops: &CCdOps,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: calls `sift_col_delta_point` under `SIFT_HOST_TRY`.
     let st = unsafe {
         sift_cd_pg_col_delta_point_try(rel, part_id, tv, ver, target, ops, ptr::null_mut(), &mut eb)
     };
@@ -344,11 +302,9 @@ fn point_lookup_raw(
     }
     Ok(())
 }
-
 fn rel_loc_and_hash(rel: *mut HostRel) -> (CRelFileLocator, u32) {
     let mut loc = CRelFileLocator::default();
     let mut relhash = 0u32;
-    // SAFETY: reads relation locator and hash.
     unsafe {
         sift_cd_pg_rel_info(
             rel,
@@ -363,7 +319,6 @@ fn rel_loc_and_hash(rel: *mut HostRel) -> (CRelFileLocator, u32) {
     }
     (loc, relhash)
 }
-
 fn read_tail_captured(
     rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
@@ -371,21 +326,18 @@ fn read_tail_captured(
     out: *mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads captured tail view under `SIFT_HOST_TRY`.
     let st = unsafe { sift_cd_pg_part_tail_read_captured_try(rel, entry, ver, out, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(())
 }
-
 fn store_empty_remap(
     loc: &CRelFileLocator,
     relhash: u32,
     e: &CSiftPartitionEntry,
     cd_appends: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: stores negative cache entry.
     unsafe {
         remap_store(
             loc,
@@ -402,7 +354,6 @@ fn store_empty_remap(
         )
     }
 }
-
 fn store_built_remap(
     loc: &CRelFileLocator,
     relhash: u32,
@@ -410,7 +361,6 @@ fn store_built_remap(
     cd_appends: u64,
     b: RemapBuild,
 ) -> Result<(), SiftError> {
-    // SAFETY: adopts built remap context into cache.
     unsafe {
         remap_store(
             loc,
@@ -427,7 +377,6 @@ fn store_built_remap(
         )
     }
 }
-
 unsafe fn indexed_point_lookup(
     rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
@@ -441,7 +390,6 @@ unsafe fn indexed_point_lookup(
         row_ordinal: 0,
         tid,
     };
-    // SAFETY: `CCdOps` initialized by `sift_col_delta_ops_make`.
     let mut ops: CCdOps = unsafe { zeroed() };
     unsafe { sift_col_delta_ops_make(&mut ops, ptr::null_mut(), committed_or_current_cb) };
     point_lookup_raw(rel, entry.part_id, tv, ver, &mut target, &ops)?;
@@ -461,7 +409,6 @@ unsafe fn indexed_point_lookup(
         seq: 0,
     })
 }
-
 struct RemapBuild {
     cx: *mut sift_abi::HostMemCtx,
     writers: RemapWriters,
@@ -470,17 +417,13 @@ struct RemapBuild {
     tid_max: u64,
     tid_bloom: u64,
 }
-
 unsafe extern "C" fn writers_abort_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to a `*mut RemapWriters` slot inside the context.
     let slot = unsafe { &mut *arg.cast::<*mut RemapWriters>() };
     if !slot.is_null() {
-        // SAFETY: frees boxed `RemapWriters` if context resets on error.
         unsafe { drop(Box::from_raw(*slot)) };
         *slot = ptr::null_mut();
     }
 }
-
 unsafe fn cd_remap_build(
     rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
@@ -489,14 +432,11 @@ unsafe fn cd_remap_build(
     rebuilt: *mut bool,
 ) -> Result<RemapBuild, SiftError> {
     if !rebuilt.is_null() {
-        // SAFETY: `rebuilt` is writable.
         unsafe { *rebuilt = true };
     }
-    // SAFETY: gets `CurrentMemoryContext`.
     let cur = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
     let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates child AllocSet context under `SIFT_HOST_TRY`.
     let st = unsafe {
         sift_r3_host_alloc_exact_cx(cur, c"sift partition TID remaps".as_ptr(), &mut cx, &mut eb)
     };
@@ -506,13 +446,10 @@ unsafe fn cd_remap_build(
     let slot = pg_alloc_in(cx, core::mem::size_of::<*mut RemapWriters>(), true)?
         .cast::<*mut RemapWriters>();
     let w_raw = Box::into_raw(Box::new(RemapWriters::new()));
-    // SAFETY: stores raw pointer so reset callback frees it if `remap_load_ops_impl` fails.
     unsafe { *slot = w_raw };
     let mut cb_eb = SiftErrBuf::zeroed();
-    // SAFETY: registers reset callback on `cx`.
     let cst = unsafe { sift_host_mcxt_register_cb(cx, writers_abort_cb, slot.cast(), &mut cb_eb) };
     if cst != SiftStatus::Ok {
-        // SAFETY: frees `w_raw` and `cx` on error.
         unsafe {
             *slot = ptr::null_mut();
             drop(Box::from_raw(w_raw));
@@ -521,9 +458,7 @@ unsafe fn cd_remap_build(
         return Err(err_from_buf(cst, &cb_eb));
     }
     let map = {
-        // SAFETY: switches into `cx` and restores on drop.
         let _g = unsafe { McxtRestoreGuard::switch_to(cx) };
-        // SAFETY: `CCdOps` initialized by `sift_col_delta_ops_make`.
         let mut ops: CCdOps = unsafe { zeroed() };
         unsafe { sift_col_delta_ops_make(&mut ops, w_raw.cast(), committed_or_current_noted_cb) };
         unsafe { remap_load_ops_impl(rel, entry, tv, ver, &ops) }
@@ -535,20 +470,17 @@ unsafe fn cd_remap_build(
             return Err(e);
         }
     };
-    // SAFETY: disarms reset callback and reclaims `RemapWriters` into Rust value.
     let writers = unsafe {
         *slot = ptr::null_mut();
         *Box::from_raw(w_raw)
     };
     let (mut tid_min, mut tid_max, mut tid_bloom) = (0u64, 0u64, 0u64);
     if !map.is_null() {
-        // SAFETY: `map` is valid `CSiftCdRemapMap`.
         let mref = unsafe { &*map };
         if mref.n > 0 {
             let n = mref.n as usize;
             let mut tids = Vec::with_capacity(n);
             for i in 0..n {
-                // SAFETY: `by_new` has `n` entries.
                 tids.push(unsafe { (*mref.by_new.add(i)).new_tid });
             }
             (tid_min, tid_max, tid_bloom) = remap_tid_bounds(&tids);
@@ -563,7 +495,6 @@ unsafe fn cd_remap_build(
         tid_bloom,
     })
 }
-
 pub(crate) unsafe fn remap_lookup_impl(
     rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
@@ -572,7 +503,6 @@ pub(crate) unsafe fn remap_lookup_impl(
     tail_out: *mut CSiftPartTailView,
     rebuilt: *mut bool,
 ) -> Result<CSiftCdRemap, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(rebuilt, false);
         let e = &*entry;
@@ -632,7 +562,6 @@ pub(crate) unsafe fn remap_lookup_impl(
         Ok(res)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn remap_is_current_impl(
     rel: *mut HostRel,
@@ -644,7 +573,6 @@ pub(crate) unsafe fn remap_is_current_impl(
     tail_out: *mut CSiftPartTailView,
     rebuilt: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(rebuilt, false);
         let e = &*entry;
@@ -706,9 +634,6 @@ pub(crate) unsafe fn remap_is_current_impl(
         Ok(current)
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_remap_is_current`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cdi_remap_is_current(
     rel: *mut HostRel,
@@ -720,12 +645,9 @@ pub(crate) unsafe fn sift_cdi_remap_is_current(
     tail_out: *mut CSiftPartTailView,
     rebuilt: &mut bool,
 ) -> bool {
-    run_pg_out(rel, false, || {
-        // SAFETY: caller guarantees valid pointers.
-        unsafe {
-            remap_is_current_impl(
-                rel, entry, part_gen, granule_id, row, raw_tid, tail_out, rebuilt,
-            )
-        }
+    run_pg_out(rel, false, || unsafe {
+        remap_is_current_impl(
+            rel, entry, part_gen, granule_id, row, raw_tid, tail_out, rebuilt,
+        )
     })
 }

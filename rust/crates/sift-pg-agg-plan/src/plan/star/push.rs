@@ -1,13 +1,3 @@
-//! Live C-ABI exports for `src/agg/star/push.c` (332 LOC), backed by `sift_planner::agg2_core`.
-
-use core::cmp::Ordering;
-use core::ffi::c_int;
-use core::ptr;
-use core::slice;
-
-use sift_planner::agg2::star_closed_period_range;
-use sift_planner::agg2::star_coalesce_ranges;
-
 use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI, SIFT_STAR_EXACT_KEY_BYTES,
     SIFT_STAR_EXACT_MAX, SSC_F64, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST,
@@ -17,19 +7,16 @@ use crate::plan::abi::star::{
 use crate::plan::bridge::support::host_alloc_in;
 use crate::plan::consts::SSC_INT;
 use crate::plan::star::dense::sift_star_dense_next;
+use core::cmp::Ordering;
+use core::ffi::c_int;
+use core::{ptr, slice};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-
-/// Coalesces smallest gaps of `nr` sorted disjoint ranges down to at most `max_ranges`
-/// (`sift_star_coalesce_ranges`).
-///
-/// # Safety
-/// `ranges` must point to at least `nr` valid `CSiftStarRange` elements when `nr > 0`.
+use sift_planner::agg2::{star_closed_period_range, star_coalesce_ranges};
 pub unsafe fn sift_star_coalesce_ranges(
     ranges: *mut CSiftStarRange,
     nr: c_int,
     max_ranges: c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nr <= max_ranges || max_ranges < 1 {
             return nr;
@@ -46,14 +33,7 @@ pub unsafe fn sift_star_coalesce_ranges(
         out_n as c_int
     }
 }
-
-/// Retains sorted distinct integer values of the first key in `d.exact` when they fit under half
-/// the budget (`sift_star_keep_exact`).
-///
-/// # Safety
-/// `d_ptr` must be valid.
 pub unsafe extern "C" fn sift_star_keep_exact(d_ptr: *mut CSiftStarDim) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &mut *d_ptr;
         let half = d.shape.budget / 2;
@@ -100,32 +80,28 @@ pub unsafe extern "C" fn sift_star_keep_exact(d_ptr: *mut CSiftStarDim) {
         d.bytes += (alloc_n as u64) * 8;
     }
 }
-
 pub unsafe fn col_hash(d: &CSiftStarDim, k: usize, i: u32) -> u64 {
-    let idx = i as usize;
-    if d.shape.kcls[k] == SSC_STR {
-        // SAFETY: `col[k]`, `len[k]`, `arena` are valid for `idx`.
-        let bytes = unsafe {
-            let off = *d.col[k].add(idx) as usize;
-            let len = *d.len[k].add(idx) as usize;
-            if len == 0 {
-                &[]
-            } else {
-                slice::from_raw_parts(d.arena.cast::<u8>().add(off), len)
-            }
-        };
-        star_hash_bytes64(bytes)
-    } else {
-        // SAFETY: `col[k]` covers `idx`.
-        star_mix64(unsafe { *d.col[k].add(idx) })
+    unsafe {
+        let idx = i as usize;
+        if d.shape.kcls[k] == SSC_STR {
+            let bytes = {
+                let off = *d.col[k].add(idx) as usize;
+                let len = *d.len[k].add(idx) as usize;
+                if len == 0 {
+                    &[]
+                } else {
+                    slice::from_raw_parts(d.arena.cast::<u8>().add(off), len)
+                }
+            };
+            star_hash_bytes64(bytes)
+        } else {
+            star_mix64(*d.col[k].add(idx))
+        }
     }
 }
-
 fn col_eq(d: &CSiftStarDim, k: usize, a: u32, b: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let ai = a as usize;
-        let bi = b as usize;
+        let (ai, bi) = (a as usize, b as usize);
         if d.shape.kcls[k] == SSC_STR {
             let la = (*d.len[k].add(ai)) as usize;
             let lb = (*d.len[k].add(bi)) as usize;
@@ -135,7 +111,6 @@ fn col_eq(d: &CSiftStarDim, k: usize, a: u32, b: u32) -> bool {
             if la == 0 {
                 return true;
             }
-
             let sa =
                 slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(ai) as usize), la);
             let sb =
@@ -146,12 +121,9 @@ fn col_eq(d: &CSiftStarDim, k: usize, a: u32, b: u32) -> bool {
         }
     }
 }
-
 fn col_cmp(d: &CSiftStarDim, k: usize, a: u32, b: u32) -> Ordering {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let ai = a as usize;
-        let bi = b as usize;
+        let (ai, bi) = (a as usize, b as usize);
         if d.shape.kcls[k] != SSC_STR {
             let va = (*d.col[k].add(ai)) as i64;
             let vb = (*d.col[k].add(bi)) as i64;
@@ -165,17 +137,11 @@ fn col_cmp(d: &CSiftStarDim, k: usize, a: u32, b: u32) -> Ordering {
         if la == 0 {
             return Ordering::Equal;
         }
-
         let sa = slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(ai) as usize), la);
         let sb = slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(bi) as usize), la);
         sa.cmp(sb)
     }
 }
-
-/// Core pure-Rust projection of distinct surviving hash-table slots of `d` onto column `k`.
-///
-/// # Safety
-/// `d` must be a finalized hash-form `CSiftStarDim`.
 pub unsafe fn push_hash_col_with<F>(
     d: &CSiftStarDim,
     k: usize,
@@ -185,7 +151,6 @@ pub unsafe fn push_hash_col_with<F>(
 where
     F: FnMut(u32, u32) -> bool,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let is_int = d.shape.kcls[k] == SSC_INT;
         let exact_max = star_exact_max(d.shape.budget) as usize;
@@ -195,12 +160,9 @@ where
             hi: i64::MIN,
             ..CSiftStarPush::default()
         };
-
         let mut ht: Vec<u32> = vec![0; 256];
         let mut rows: Vec<u32> = Vec::with_capacity(exact_max.min(128));
-        let mut overflow = false;
-        let mut any = false;
-
+        let (mut overflow, mut any) = (false, false);
         for slot in 0..d.ht_cap {
             let head = *d.head.add(slot as usize);
             if head == 0 {
@@ -259,7 +221,6 @@ where
             ht[at as usize] = i + 1;
             rows.push(i);
         }
-
         if track_empty && !any {
             return CSiftStarPush {
                 kind: SSP_EXACT,
@@ -282,32 +243,25 @@ where
         push
     }
 }
-
-/// Computes closed inclusive bounds of period `r` (`sift_star_dim_range`).
-///
-/// # Safety
-/// `dim_ptr`, `lo_out`, and `hi_out` must be valid (`r < dim.nrng`).
 pub unsafe fn sift_star_dim_range(
     dim_ptr: *const CSiftStarDim,
     r: u32,
     lo_out: &mut i64,
     hi_out: &mut i64,
 ) -> bool {
-    // SAFETY: `dim_ptr` is valid and `r < dim.nrng`.
-    let dim = unsafe { &*dim_ptr };
-    // SAFETY: `r < dim.nrng`.
-    let (lo, hi) = unsafe { (*dim.rng_lo.add(r as usize), *dim.rng_hi.add(r as usize)) };
-    let Some((clo, chi)) = star_closed_period_range(lo, hi, dim.shape.lo_inc, dim.shape.hi_inc)
-    else {
-        return false;
-    };
-    *lo_out = clo;
-    *hi_out = chi;
-    true
+    unsafe {
+        let dim = &*dim_ptr;
+        let (lo, hi) = (*dim.rng_lo.add(r as usize), *dim.rng_hi.add(r as usize));
+        let Some((clo, chi)) = star_closed_period_range(lo, hi, dim.shape.lo_inc, dim.shape.hi_inc)
+        else {
+            return false;
+        };
+        *lo_out = clo;
+        *hi_out = chi;
+        true
+    }
 }
-
 fn period_push(d: &CSiftStarDim) -> CSiftStarPush {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.nrng == 0 || d.hull_min > d.hull_max {
             return CSiftStarPush {
@@ -369,19 +323,11 @@ fn period_push(d: &CSiftStarDim) -> CSiftStarPush {
         }
     }
 }
-
-/// Computes fact-scan push for key column `k` of dimension `d` (`sift_star_push`).
-///
-/// # Safety
-/// `d_ptr` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_push(d_ptr: *const CSiftStarDim, k: c_int) -> CSiftStarPush {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &*d_ptr;
-        let sh = &d.shape;
-        let mut push = CSiftStarPush::default();
-
+        let (sh, mut push) = (&d.shape, CSiftStarPush::default());
         if star_keeps_fact(sh.mode)
             || star_anti(sh.mode)
             || sh.nkeys <= k

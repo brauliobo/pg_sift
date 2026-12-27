@@ -1,17 +1,6 @@
-//! C-ABI FFI exports for Format 1 pre-aggregate builders (`src/col/f1/portable.h`),
-//! replacing `src/col/f1/preagg/{preagg.c,cube.c,rollup.c}`.
-
-use crate::guard::opt_slice;
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_DATE};
-use sift_abi::hash::SIFT_FIB64;
-use sift_abi::varint::put_varint;
-
-use sift_codec::f8_from_key;
-
 use crate::core::wide::SiftW128C;
 use crate::core::{bit_test, f1_limit};
+use crate::guard::opt_slice;
 use crate::pagg::read::mirror_inner;
 use crate::pagg::rollup_build::build_rollup_vec;
 use crate::pagg::rollup_read::leaves_inner;
@@ -25,26 +14,24 @@ use crate::pagg::types::{
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::si_append;
-
-/// Computes exact 128-bit sum & sum-of-squares for one INT leaf (`sift_cpagg_leaf_in`).
-///
-/// # Safety
-/// `c` and `a` must be valid.
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_DATE};
+use sift_abi::hash::SIFT_FIB64;
+use sift_abi::varint::put_varint;
+use sift_codec::f8_from_key;
 pub unsafe extern "C" fn sift_cpagg_leaf_in(
     c: *const SiftCPaggColC,
     _lo: i64,
     _hi: i64,
     a: *mut SiftCLeafAggC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() || a.is_null() {
             return;
         }
         let cr = &*c;
-        let mut sum = 0i128;
-        let mut sumsq = 0i128;
-        let mut flags = 0u32;
+        let (mut sum, mut sumsq, mut flags) = (0i128, 0i128, 0u32);
         let n = cr.n as usize;
         if n > 0 && !cr.key.is_null() {
             let keys = slice::from_raw_parts(cr.key, n);
@@ -61,7 +48,6 @@ pub unsafe extern "C" fn sift_cpagg_leaf_in(
                 }
             }
         }
-
         *a = SiftCLeafAggC {
             sum: SiftW128C::from_i128(sum),
             sumsq: SiftW128C::from_i128(sumsq),
@@ -70,87 +56,75 @@ pub unsafe extern "C" fn sift_cpagg_leaf_in(
         };
     }
 }
-
-/// Computes exact 128-bit sum & sum-of-squares (`sift_cpagg_leaf`).
-///
-/// # Safety
-/// `c` and `a` must be valid.
 pub unsafe extern "C" fn sift_cpagg_leaf(c: *const SiftCPaggColC, a: *mut SiftCLeafAggC) {
-    // SAFETY: forwards to `sift_cpagg_leaf_in`.
     unsafe { sift_cpagg_leaf_in(c, i64::MIN, i64::MAX, a) };
 }
-
-/// Filters `spec` down to only leaves with `kept[c] == true` (`sift_cpagg_spec_keep`).
-///
-/// # Safety
-/// `spec`, `s`, and `kept[0..s.ncols]` must be valid.
 pub unsafe fn sift_cpagg_spec_keep(
     spec: *mut SiftCPaggSpecC,
     s: *const SiftColSchema,
     kept: *const bool,
 ) {
-    if spec.is_null() || s.is_null() || kept.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `spec`, `s`, `kept`.
-    let (sp, sr) = unsafe { (&mut *spec, &*s) };
-    let ncols = sr.ncols.max(0) as usize;
-    // SAFETY: `kept` holds `ncols` entries.
-    let ks = unsafe { slice::from_raw_parts(kept, ncols) };
-    for (c, &k) in ks.iter().enumerate() {
-        if !k {
-            sp.absent[c] = true;
-            sp.set[c] = false;
-            sp.pres[c] = false;
-            sp.run[c] = false;
-            sp.hll[c] = false;
-            sp.gorder[c] = false;
-            sp.gorder_only[c] = false;
-            sp.gorder_with[c] = false;
-            sp.count[c] = false;
-            sp.point_tid[c] = false;
+    unsafe {
+        if spec.is_null() || s.is_null() || kept.is_null() {
+            return;
         }
-    }
-    if sp.gorder_group > 0 && !ks[(sp.gorder_group - 1) as usize] {
-        sp.gorder_group = 0;
-    }
-    let retain_leaves = |arr: &mut [i16], len: u8| -> u8 {
-        let mut out = 0usize;
-        for i in 0..(len as usize) {
-            if ks[arr[i] as usize] {
-                arr[out] = arr[i];
-                out += 1;
+        let (sp, sr) = (&mut *spec, &*s);
+        let ncols = sr.ncols.max(0) as usize;
+        let ks = slice::from_raw_parts(kept, ncols);
+        for (c, &k) in ks.iter().enumerate() {
+            if !k {
+                sp.absent[c] = true;
+                sp.set[c] = false;
+                sp.pres[c] = false;
+                sp.run[c] = false;
+                sp.hll[c] = false;
+                sp.gorder[c] = false;
+                sp.gorder_only[c] = false;
+                sp.gorder_with[c] = false;
+                sp.count[c] = false;
+                sp.point_tid[c] = false;
             }
         }
-        out as u8
-    };
-    let mut nd = 0usize;
-    for d in 0..(sp.ndims as usize) {
-        let mut dim = sp.dim[d];
-        if !ks[dim.leaf as usize] {
-            continue;
+        if sp.gorder_group > 0 && !ks[(sp.gorder_group - 1) as usize] {
+            sp.gorder_group = 0;
         }
-        dim.nmeas = retain_leaves(&mut dim.meas, dim.nmeas);
-        sp.dim[nd] = dim;
-        nd += 1;
+        let retain_leaves = |arr: &mut [i16], len: u8| -> u8 {
+            let mut out = 0usize;
+            for i in 0..(len as usize) {
+                if ks[arr[i] as usize] {
+                    arr[out] = arr[i];
+                    out += 1;
+                }
+            }
+            out as u8
+        };
+        let mut nd = 0usize;
+        for d in 0..(sp.ndims as usize) {
+            let mut dim = sp.dim[d];
+            if !ks[dim.leaf as usize] {
+                continue;
+            }
+            dim.nmeas = retain_leaves(&mut dim.meas, dim.nmeas);
+            sp.dim[nd] = dim;
+            nd += 1;
+        }
+        sp.ndims = nd as c_int;
+        let mut nr = 0usize;
+        for r in 0..(sp.nrollups as usize) {
+            let mut ru = sp.rollup[r];
+            if ru.list >= 0 && !ks[ru.list as usize] {
+                continue;
+            }
+            ru.ndims = retain_leaves(&mut ru.dim, ru.ndims);
+            ru.nmeas = retain_leaves(&mut ru.meas, ru.nmeas);
+            if ru.ndims > 0 {
+                sp.rollup[nr] = ru;
+                nr += 1;
+            }
+        }
+        sp.nrollups = nr as c_int;
     }
-    sp.ndims = nd as c_int;
-    let mut nr = 0usize;
-    for r in 0..(sp.nrollups as usize) {
-        let mut ru = sp.rollup[r];
-        if ru.list >= 0 && !ks[ru.list as usize] {
-            continue;
-        }
-        ru.ndims = retain_leaves(&mut ru.dim, ru.ndims);
-        ru.nmeas = retain_leaves(&mut ru.meas, ru.nmeas);
-        if ru.ndims > 0 {
-            sp.rollup[nr] = ru;
-            nr += 1;
-        }
-    }
-    sp.nrollups = nr as c_int;
 }
-
 pub(crate) fn group_rows(
     gid: &[u32],
     cnt: &[u32],
@@ -169,7 +143,6 @@ pub(crate) fn group_rows(
         pos[gu] += 1;
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_int_groups(
     mc: &SiftCPaggColC,
@@ -183,7 +156,6 @@ pub(crate) fn measure_int_groups(
     mx: &mut [i64],
     minmax: bool,
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let has_nulls = if mc.nulls.is_null() {
             false
@@ -223,7 +195,6 @@ pub(crate) fn measure_int_groups(
         has_nulls
     }
 }
-
 struct DimBuild {
     spec_idx: usize,
     blob: Vec<u8>,
@@ -232,7 +203,6 @@ struct DimBuild {
     grain: i32,
     ngroups: u32,
 }
-
 fn build_dim_vec(
     s: &SiftColSchema,
     sd: &SiftCPaggDimC,
@@ -242,13 +212,11 @@ fn build_dim_vec(
     maxg: u32,
     minmax: bool,
 ) -> Option<(Vec<u8>, u32)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !col_usable(dc, nrows) || nrows == 0 {
             return None;
         }
-        let nr = nrows as usize;
-        let mut hsize = 16usize;
+        let (nr, mut hsize) = (nrows as usize, 16usize);
         while hsize < 2 * ((maxg as usize) + 1) {
             hsize *= 2;
         }
@@ -260,7 +228,6 @@ fn build_dim_vec(
         let mut cnt = Vec::with_capacity((maxg as usize).min(256));
         let mut gid = vec![0u32; nr];
         let mut nullg: Option<u32> = None;
-
         let dkeys = slice::from_raw_parts(dc.key, nr);
         for i in 0..nr {
             let g = if bit_test(dc.nulls, i as u32) {
@@ -305,13 +272,11 @@ fn build_dim_vec(
             gid[i] = g;
             cnt[g as usize] += 1;
         }
-
         let ng = gkey.len();
         let mut ord: Vec<(bool, i64, usize)> = (0..ng)
             .map(|g| (nullg == Some(g as u32), gkey[g], g))
             .collect();
         ord.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-
         let mut mm = Vec::with_capacity(sd.nmeas as usize);
         for i in 0..(sd.nmeas as usize) {
             let ml = sd.meas[i];
@@ -319,7 +284,6 @@ fn build_dim_vec(
                 mm.push(ml);
             }
         }
-
         let mut out = Vec::new();
         out.push(mm.len() as u8);
         put_varint(&mut out, ng as u64);
@@ -343,17 +307,14 @@ fn build_dim_vec(
         for &(_, _, g) in &ord {
             put_varint(&mut out, u64::from(cnt[g]));
         }
-
         let mut perm = vec![0u32; nr];
         let mut gstart = vec![0u32; ng + 1];
         group_rows(&gid, &cnt, ng, &mut perm, &mut gstart);
-
         let mut nn = vec![0u32; ng];
         let mut sf = vec![0f64; ng];
         let mut si = vec![0i128; ng];
         let mut mn = vec![0i64; ng];
         let mut mx = vec![0i64; ng];
-
         for &ml in &mm {
             let mc = &cols[ml as usize];
             let store = (*s.cols.add(ml as usize)).store;
@@ -403,7 +364,6 @@ fn build_dim_vec(
         Some((out, ng as u32))
     }
 }
-
 pub(crate) fn build_cube_vecs(
     s: &SiftColSchema,
     spec: &SiftCPaggSpecC,
@@ -412,8 +372,7 @@ pub(crate) fn build_cube_vecs(
     unit_bytes: usize,
     want_eout: bool,
 ) -> (Vec<u8>, Vec<u8>) {
-    let mut cube_out = Vec::new();
-    let mut elem_out = Vec::new();
+    let (mut cube_out, mut elem_out) = (Vec::new(), Vec::new());
     if spec.off || nrows == 0 || (spec.ndims == 0 && (!want_eout || spec.nrollups == 0)) {
         return (cube_out, elem_out);
     }
@@ -425,7 +384,6 @@ pub(crate) fn build_cube_vecs(
     } else {
         (0, 0)
     };
-
     if spec.ndims > 0 {
         let cubeg = spec
             .max_groups
@@ -435,10 +393,8 @@ pub(crate) fn build_cube_vecs(
         } else {
             f1_limit(c"calendar_groups", SIFT_PAGG_CAL_GROUPS as i64).max(0) as u32
         };
-        let mut left = cal_budget;
-        let nd = spec.ndims as usize;
+        let (mut left, nd) = (cal_budget, spec.ndims as usize);
         let mut db: Vec<DimBuild> = Vec::with_capacity(nd);
-
         for d in 0..nd {
             let sd = &spec.dim[d];
             let mut minmax = spec.minmax && !sd.no_minmax;
@@ -455,7 +411,6 @@ pub(crate) fn build_cube_vecs(
                 if col_usable(dc, nrows) {
                     let mut days = vec![0i64; nrows as usize];
                     let mut cells = vec![0i64; nrows as usize];
-                    // SAFETY: `sd.leaf < s.ncols`.
                     let is_date =
                         unsafe { (*s.cols.add(sd.leaf as usize)).col_type } == SIFT_COLT_DATE;
                     if cal_days_inner(dc, is_date, nrows, &mut days) {
@@ -526,7 +481,6 @@ pub(crate) fn build_cube_vecs(
             }
             db.push(entry);
         }
-
         let mut used = 0usize;
         for _ in 0..nd {
             let mut best: Option<usize> = None;
@@ -551,7 +505,6 @@ pub(crate) fn build_cube_vecs(
             db[b].keep = true;
             used += db[b].blob.len();
         }
-
         let kept = db.iter().filter(|d| d.keep).count();
         if kept > 0 {
             cube_out.push(kept as u8);
@@ -569,12 +522,10 @@ pub(crate) fn build_cube_vecs(
             }
         }
     }
-
     if want_eout && spec.nrollups > 0 {
         let room = SIFT_PAGG_MIN_BUDGET.max((unit_bytes / 1000) * SIFT_PAGG_ROLLUP_PERMILLE);
         let limited = !spec.rfixed;
-        let mut lists = Vec::new();
-        let mut bodies = Vec::new();
+        let (mut lists, mut bodies) = (Vec::new(), Vec::new());
         for i in 0..(spec.nrollups as usize) {
             let ru = &spec.rollup[i];
             let is_rows = ru.list < 0;
@@ -604,14 +555,8 @@ pub(crate) fn build_cube_vecs(
             }
         }
     }
-
     (cube_out, elem_out)
 }
-
-/// Builds a unit's cube and optional element rollups (`sift_cpagg_cube`).
-///
-/// # Safety
-/// `s`, `spec`, `cols[0..s.ncols]`, `out` (and optional `eout`) must be valid.
 pub unsafe extern "C" fn sift_cpagg_cube(
     s: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
@@ -621,7 +566,6 @@ pub unsafe extern "C" fn sift_cpagg_cube(
     out: *mut c_void,
     eout: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || spec.is_null() || cols.is_null() || out.is_null() {
             return;
@@ -638,7 +582,6 @@ pub unsafe extern "C" fn sift_cpagg_cube(
         }
     }
 }
-
 pub(crate) fn build_excepts_vecs(
     s: &SiftColSchema,
     spec: &SiftCPaggSpecC,
@@ -649,7 +592,6 @@ pub(crate) fn build_excepts_vecs(
     cube: &[u8],
     ecube: &[u8],
 ) -> Option<(Vec<u8>, Vec<u8>)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ncols = s.ncols.max(0) as usize;
         let mut need = vec![false; ncols];
@@ -695,7 +637,6 @@ pub(crate) fn build_excepts_vecs(
         let mut tn: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let mut to: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let mut xc: Vec<SiftCPaggColC> = Vec::with_capacity(ncols);
-
         for c in 0..ncols {
             let src = &cols[c];
             let off = if eoff.is_null() {
@@ -770,7 +711,6 @@ pub(crate) fn build_excepts_vecs(
                 hi: 0,
             });
         }
-
         let (xb, xe) = build_cube_vecs(s, &mirror, &xc, nx, 0, true);
         let max_bytes = ((cube.len() + ecube.len()) / SIFT_PAGG_EXC_SHARE)
             .max((nrows as usize) / SIFT_PAGG_EXC_ROWS);
@@ -784,11 +724,6 @@ pub(crate) fn build_excepts_vecs(
         }
     }
 }
-
-/// Builds exception cube & element rollups for a NULL-heavy INT leaf (`sift_cpagg_excepts`).
-///
-/// # Safety
-/// All pointers must be valid per `src/col/f1/portable.h`.
 pub unsafe extern "C" fn sift_cpagg_excepts(
     s: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
@@ -803,7 +738,6 @@ pub unsafe extern "C" fn sift_cpagg_excepts(
     xcube: *mut c_void,
     xecube: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cols.is_null() || xcube.is_null() || xecube.is_null() {
             return false;
@@ -821,10 +755,8 @@ pub unsafe extern "C" fn sift_cpagg_excepts(
         else {
             return false;
         };
-
         let _ = si_append(xcube, &xb);
         let _ = si_append(xecube, &xe);
-
         true
     }
 }

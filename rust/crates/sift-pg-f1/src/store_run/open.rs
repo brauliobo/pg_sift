@@ -1,24 +1,17 @@
 use crate::common::host_out;
 use crate::store_run::*;
 use sift_pg_base::host_result;
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_close(base: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: closes delta reader, PG resources, relation, and deletes context.
-    unsafe { delta_close_try(base) }?;
-    // SAFETY: cleans up PG slots/estate/rels/cx via `SIFT_HOST_TRY`.
-    unsafe { f1_close_pg_try(base) }
+    unsafe {
+        delta_close_try(base)?;
+        f1_close_pg_try(base)
+    }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_open_reader(
     s: *mut c_void,
     range: *const SiftF1RangeC,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = s as *const SiftF1SrcC;
         let (is_table, rd, rels, snap, cx, quals) = (
@@ -73,9 +66,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
         Ok(())
     }
 }
-
 fn read_slot(sp: &mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {
-    // SAFETY: `sp` points to a valid `SiftF1Src` and `nread < SIFT_F1_MAX_READ`.
     {
         let nread = sp.nread;
         for k in 0..nread {
@@ -88,9 +79,7 @@ fn read_slot(sp: &mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {
         nread
     }
 }
-
 fn alloc_column(sp: &mut SiftF1SrcC, i: usize, width: usize) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dp = pg_alloc(
             ptr::null_mut(),
@@ -118,9 +107,7 @@ fn alloc_column(sp: &mut SiftF1SrcC, i: usize, width: usize) -> Result<(), SiftE
         Ok(())
     }
 }
-
 fn input_leaf(sp: &SiftF1SrcC, att: c_int, cls: c_int) -> Result<*const SiftSrcLeafC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (lay_ptr, indexoid) = (sp.lay, sp.r#in.indexoid);
         let lay = &*lay_ptr;
@@ -150,9 +137,7 @@ fn input_leaf(sp: &SiftF1SrcC, att: c_int, cls: c_int) -> Result<*const SiftSrcL
         Ok(l)
     }
 }
-
 unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ncols, nmasks, indexoid, is_table, lay_ptr, rels, rd, cx) = {
             (*sp).score_col = -1;
@@ -168,7 +153,6 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
             )
         };
         let lay = &*lay_ptr;
-
         for i in 0..ncols {
             let col = (*sp).r#in.col[i];
             let (attno_i16, typid, col_type, scale, path, num_match, jsonb_cast) = (
@@ -188,16 +172,13 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                         "relation {indexoid} was asked for scores of a scan without a text bridge"
                     )));
                 }
-
                 (*sp).score_col = i as c_int;
                 alloc_column(&mut *(sp), i, size_of::<f64>())?;
-
                 continue;
             }
             if !path.is_null()
                 && (*lay.leaf.add((attno - JSON_LEAF_ATTR_BASE) as usize)).parent >= 0
             {
-                // bind_member
                 {
                     let m = f1_member_new_impl(
                         cx,
@@ -231,7 +212,6 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
             if (col_type as u32) == SVEC_DATUM {
                 let base_ty = get_base_type_try(typid)?;
                 if base_ty == JSONBOID {
-                    // bind_doc
                     let holds = attno >= 1
                         && attno <= lay.natts
                         && att_typid_impl(lay, attno)? == JSONBOID
@@ -241,10 +221,8 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                             "attribute {attno} of relation {indexoid} is not a jsonb document Format 1 reads from the heap row"
                         )));
                     }
-                    let mut tl = 0i16;
-                    let mut tbv = false;
+                    let (mut tl, mut tbv) = (0i16, false);
                     get_typlenbyval_try(JSONBOID, &mut tl, &mut tbv)?;
-
                     (*sp).r#in.col[i].typid = JSONBOID;
                     (*sp).typlen[i] = tl;
                     (*sp).typbyval[i] = tbv;
@@ -253,13 +231,11 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                     (*sp).doc_att[nd as usize] = sift_f1_att_heap_column(lay, attno);
                     (*sp).ndocs = nd + 1;
                     alloc_column(&mut *(sp), i, size_of::<usize>())?;
-
                     continue;
                 }
             }
             let held = vatt_is_held(attno);
             if vatt_is_json(attno) && !held {
-                // bind_type
                 let present = vatt_is_presence(attno);
                 let want_vt = if present { SVEC_I64 } else { SVEC_STRVIEW };
                 if !vatt_is_type(attno) || (col_type as u32) != want_vt {
@@ -269,18 +245,15 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 }
                 let jleaf_idx = vatt_leaf(attno) as usize;
                 let jl = lay.leaf.add(jleaf_idx);
-
                 (*sp).jkind[i] = if present {
                     SIFT_F1_JSON_PRESENT
                 } else {
                     SIFT_F1_JSON_TYPE
                 };
                 (*sp).jleaf[i] = jl;
-
                 if present {
                     let mut st_src: SiftSrcStatsC = core::mem::zeroed();
                     rd_stats_try(rd, rels.rel, &mut st_src)?;
-
                     let lid = (*jl).id as usize;
                     (*sp).jrootless[i] = st_src.rootless[lid] > 0.0;
                 }
@@ -328,10 +301,8 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
             }
             if (col_type as u32) == SVEC_DATUM {
                 let t = att_typid_impl(lay, attno)?;
-                let mut tl = 0i16;
-                let mut tbv = false;
+                let (mut tl, mut tbv) = (0i16, false);
                 get_typlenbyval_try(t, &mut tl, &mut tbv)?;
-
                 (*sp).r#in.col[i].typid = t;
                 (*sp).typlen[i] = tl;
                 (*sp).typbyval[i] = tbv;
@@ -369,7 +340,6 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 }
             }
         }
-
         for m in 0..nmasks {
             let mask_in = (*sp).r#in.mask[m];
             if !mask_in.key.is_null() {
@@ -397,13 +367,11 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 unsafe fn bind_elems(
     sp: *mut SiftF1SrcC,
     spec: *const SiftF1ElemSpecC,
     n: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cx, lay) = {
             (*sp).nelem = n;
@@ -429,7 +397,6 @@ unsafe fn bind_elems(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn f1_source_open_impl(
     parent: *mut HostMemCtx,
     snap: *mut sift_abi::HostSnap,
@@ -437,7 +404,6 @@ pub(crate) unsafe fn f1_source_open_impl(
     quals: *const c_void,
     scan_ptr: *const SiftF1ScanC,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let none: SiftF1ScanC = core::mem::zeroed();
         let scan = if scan_ptr.is_null() {
@@ -456,7 +422,6 @@ pub(crate) unsafe fn f1_source_open_impl(
             let unit_cx = host_out(ptr::null_mut(), |unit_cx, eb| {
                 allocset_create(cx, c"sift f1 source unit".as_ptr(), unit_cx, eb)
             })?;
-
             sift_pg_base::host_result!(allocset_create(
                 cx,
                 c"sift f1 source batch".as_ptr(),
@@ -485,12 +450,10 @@ pub(crate) unsafe fn f1_source_open_impl(
             f1_rel_open_try(indexoid, is_table, &mut rels)?;
             let rd = sift_f1_reader_of(is_table);
             let target_rel = if is_table { rels.heap } else { rels.rel };
-
             (*sp).rels = rels;
             (*sp).rd = rd;
             let lay = rd_layout_try(rd, target_rel)?;
             (*sp).lay = lay;
-
             src_open_pre_try(s, scan.bridge)?;
             bind_columns(sp)?;
             bind_elems(sp, scan.elem, scan.nelem)?;
@@ -516,7 +479,6 @@ pub(crate) unsafe fn f1_source_open_impl(
                 rd_elems(rd, src, scan.elems);
             }
             f1_src_prune_begin_impl(s, scan)?;
-
             Ok(())
         })();
         sift_r3_mcxt_switch(old);
@@ -525,11 +487,6 @@ pub(crate) unsafe fn f1_source_open_impl(
         Ok(s)
     }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_source_open(
     parent: *mut HostMemCtx,
@@ -540,20 +497,15 @@ pub unsafe extern "C" fn sift_rs_f1_source_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller provides valid pointers.
-        let s = unsafe { f1_source_open_impl(parent, snap, in_ptr, quals, scan)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = s };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let s = f1_source_open_impl(parent, snap, in_ptr, quals, scan)?;
+            *out = s;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_open(
     estate: *const sift_abi::PgExecutorState,
@@ -563,7 +515,6 @@ pub unsafe extern "C" fn sift_rs_f1_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if sorted {
@@ -572,8 +523,7 @@ pub unsafe extern "C" fn sift_rs_f1_open(
                     "Format 1 sorts nothing: a sorted source of relation {indexoid} was asked for"
                 )));
             }
-            let mut cx = ptr::null_mut();
-            let mut snap = ptr::null_mut();
+            let (mut cx, mut snap) = (ptr::null_mut(), ptr::null_mut());
             f1_open_estate(estate, &mut cx, &mut snap);
             let s = f1_source_open_impl(cx, snap, in_ptr, quals, ptr::null())?;
             *out = s;

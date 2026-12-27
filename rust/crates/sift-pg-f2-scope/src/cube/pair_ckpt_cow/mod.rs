@@ -1,16 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/pair_ckpt_cow.c`.
-//!
-//! CoW member-addressable `PairCheckpointV2` overlay, incremental
-//! block-patching checkpoint publication, touched-key discovery, and node
-//! entity collection.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use std::collections::HashSet;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_PAIR_CKPT_V2_BLOCK, SIFT_PAIR_CKPT_V2_MAGIC, SIFT_PAIR_CKPT_V2_VER,
@@ -35,7 +22,11 @@ use crate::f2::cube::pairmap::{
 use crate::f2::cube::wire::WireCurC;
 use crate::f2::cube::{palloc, repalloc_or_alloc};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use std::collections::HashSet;
 pub(super) unsafe fn for_each_member_span_in_range(
     pmr: &SiftScopePairMapC,
     lo: i64,
@@ -43,31 +34,27 @@ pub(super) unsafe fn for_each_member_span_in_range(
     err: *mut SiftErrBuf,
     mut on_span: impl FnMut(&SiftScopeMemberSpanC) -> SiftStatus,
 ) -> SiftStatus {
-    let mut at = 0u32;
-    // SAFETY: finds starting member ordinal in `pmr`.
-    crate::try_status!(unsafe { spm_member_lower_bound_res(pmr, lo, &mut at, err) });
-    while at < pmr.nmembers {
-        let mut sp = SiftScopeMemberSpanC::default();
-        // SAFETY: reads member span.
-        crate::try_status!(unsafe { spm_member_at_res(pmr, at, &mut sp, err) });
-        if sp.id > hi {
-            break;
+    unsafe {
+        let mut at = 0u32;
+        crate::try_status!(spm_member_lower_bound_res(pmr, lo, &mut at, err));
+        while at < pmr.nmembers {
+            let mut sp = SiftScopeMemberSpanC::default();
+            crate::try_status!(spm_member_at_res(pmr, at, &mut sp, err));
+            if sp.id > hi {
+                break;
+            }
+            crate::try_status!(on_span(&sp));
+            at += 1;
         }
-        crate::try_status!(on_span(&sp));
-        at += 1;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(crate) mod write;
-
 pub(crate) use write::{
     sift_rs_f2a_cow_close, sift_rs_f2a_pck2_collect_node_ents, sift_rs_f2a_pck2_keys_touched,
 };
-
 const COW_STAGE_RUNS: u32 = 4096;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
-
 struct CowBlockBuf {
     members: [i64; SIFT_PAIR_CKPT_V2_BLOCK as usize],
     run_off: [u32; (SIFT_PAIR_CKPT_V2_BLOCK as usize) + 1],
@@ -76,7 +63,6 @@ struct CowBlockBuf {
     mults: Vec<u64>,
     npairs: u64,
 }
-
 impl CowBlockBuf {
     fn new() -> Self {
         Self {
@@ -89,7 +75,6 @@ impl CowBlockBuf {
         }
     }
 }
-
 pub(crate) struct CowOverlayState {
     mcxt: *mut HostMemCtx,
     sec: SiftScopeSectionC,
@@ -104,7 +89,6 @@ pub(crate) struct CowOverlayState {
     mat_sec: SiftScopeSectionC,
     has_mat: bool,
 }
-
 unsafe fn cow_decode_block(
     s: *const SiftScopeSectionC,
     h: &SiftPairCkptV2HdrC,
@@ -113,7 +97,6 @@ unsafe fn cow_decode_block(
     out: &mut CowBlockBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut blk = SiftPairBlockV2C::default();
         crate::try_status!(pck2_read_block(s, h, bidx, &mut blk, err));
@@ -171,13 +154,11 @@ unsafe fn cow_decode_block(
         SiftStatus::Ok
     }
 }
-
 impl CowOverlayState {
     unsafe fn ensure_cached_blk(&mut self, bidx: u64, err: *mut SiftErrBuf) -> SiftStatus {
         if self.cached_blk == bidx {
             return SiftStatus::Ok;
         }
-        // SAFETY: decodes block into `self.cblk`.
         let st = unsafe {
             cow_decode_block(
                 &self.sec,
@@ -194,11 +175,6 @@ impl CowOverlayState {
         st
     }
 }
-
-/// Probe callback for `Pck2OverlayProbe.lookup_member`.
-///
-/// # Safety
-/// `arg`, `first`, `end`, and `found_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
     arg: *mut CowOverlayState,
     member: i64,
@@ -207,7 +183,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = {
             *found_out = false;
@@ -222,11 +197,9 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
                 });
                 crate::try_status!(st);
             }
-
             *first = 0;
             *end = p.cur_keys.len() as u64;
             *found_out = !p.cur_keys.is_empty();
-
             return SiftStatus::Ok;
         }
         let bidx = match crate::f2::cube::pair_ckpt::pck2_find_block_opt(&p.sec, &p.h, member, err)
@@ -249,30 +222,19 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
                 p.cur_keys.push(k);
             }
         }
-
         *first = 0;
         *end = p.cur_keys.len() as u64;
         *found_out = !p.cur_keys.is_empty();
-
         SiftStatus::Ok
     }
 }
-
-/// Probe callback for `Pck2OverlayProbe.ordinal_at`.
 pub fn sift_rs_f2a_cow_ordinal_at(_arg: *mut c_void, pos: u64) -> u32 {
     pos as u32
 }
-
-/// Probe callback for `Pck2OverlayProbe.key_at`.
-///
-/// # Safety
-/// `arg` must be valid.
 pub(crate) unsafe fn sift_rs_f2a_cow_key_at(arg: *mut CowOverlayState, pos: u32) -> i64 {
-    // SAFETY: `arg` is valid.
     let p = unsafe { &*arg };
     p.cur_keys[pos as usize]
 }
-
 unsafe fn cow_walk_blocks_range(
     p: &mut CowOverlayState,
     lo: i64,
@@ -280,13 +242,11 @@ unsafe fn cow_walk_blocks_range(
     err: *mut SiftErrBuf,
     mut on_block: impl FnMut(&CowOverlayState) -> Result<bool, SiftStatus>,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.h.nblocks == 0 {
             return SiftStatus::Ok;
         }
-        let mut bidx = 0u64;
-        let mut found = false;
+        let (mut bidx, mut found) = (0u64, false);
         crate::try_status!(sift_rs_f2a_pck2_find_block(
             &p.sec,
             &p.h,
@@ -316,11 +276,6 @@ unsafe fn cow_walk_blocks_range(
         SiftStatus::Ok
     }
 }
-
-/// Probe callback for `Pck2OverlayProbe.range_hits`.
-///
-/// # Safety
-/// `arg` and `hit_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
     arg: *mut CowOverlayState,
     lo: i64,
@@ -328,7 +283,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = {
             *hit_out = false;
@@ -342,7 +296,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
                 return SiftStatus::Ok;
             }
         }
-
         cow_walk_blocks_range(p, lo, hi, err, |p| {
             for &m in &p.cblk.members[..p.cblk.nmembers as usize] {
                 if m > hi {
@@ -357,11 +310,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
         })
     }
 }
-
-/// Probe callback for `Pck2OverlayProbe.scan_range`.
-///
-/// # Safety
-/// `arg` and `cb` must be valid.
 pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
     arg: *mut CowOverlayState,
     lo: i64,
@@ -370,7 +318,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
     ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *arg;
         if !p.edits.is_null() {
@@ -387,7 +334,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
             });
             crate::try_status!(st);
         }
-
         cow_walk_blocks_range(p, lo, hi, err, |p| {
             for i in 0..(p.cblk.nmembers as usize) {
                 let m = p.cblk.members[i];
@@ -411,7 +357,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn cow_stage_emit_member(
     st: &mut SiftPck2StageC,
@@ -427,7 +372,6 @@ unsafe fn cow_stage_emit_member(
     new_pairs: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nr = keys.len() as u32;
         if nr == 0 {
@@ -450,18 +394,15 @@ unsafe fn cow_stage_emit_member(
         let start = st.nruns;
         if st.nruns + nr > st.rcap {
             let ncap = (st.rcap * 2).max(st.nruns + nr).max(64);
-
             st.keys =
                 repalloc_or_alloc(st.keys.cast::<c_void>(), (ncap as usize) * 8).cast::<i64>();
             st.mults =
                 repalloc_or_alloc(st.mults.cast::<c_void>(), (ncap as usize) * 8).cast::<u64>();
-
             st.rcap = ncap;
         }
         for j in 0..(nr as usize) {
             *st.keys.add(st.nruns as usize) = keys[j];
             *st.mults.add(st.nruns as usize) = mults[j];
-
             st.nruns += 1;
             if mults[j] > 1 {
                 st.has_mult = true;
@@ -490,7 +431,6 @@ unsafe fn cow_stage_emit_member(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn cow_emit_edited_member(
     p: &CowOverlayState,
@@ -507,7 +447,6 @@ unsafe fn cow_emit_edited_member(
     new_pairs: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.edits.is_null() {
             return SiftStatus::Ok;
@@ -526,7 +465,6 @@ unsafe fn cow_emit_edited_member(
             SiftStatus::Ok
         });
         crate::try_status!(s);
-
         cow_stage_emit_member(
             st,
             member,

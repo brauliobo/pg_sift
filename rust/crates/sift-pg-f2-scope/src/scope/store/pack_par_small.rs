@@ -1,18 +1,3 @@
-//! Small-chunk parallel batch packer (`sift_scope_pack_small_run`) replacing
-//! `src/col/f2/scope/pack_par.c`.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use core::{ptr, slice};
-use sift_pg_base::host_result;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_scope_store::chunk_wire::{
-    SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES,
-};
-use sift_f2_wire::page::crc32c;
-
 use super::impact_members::CScopeKeyRangeChunk;
 use super::pack_par::{
     SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_WINDOW_MAX, par_raw_read, queue_next,
@@ -20,17 +5,25 @@ use super::pack_par::{
 };
 use super::{CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK};
 use crate::c::{sift_host_colz_bound, sift_host_zstd_compress};
-use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
-use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
-use crate::scope::store::chunk::part_pack::sift_scope_l1_exact_delta;
-use crate::scope::store::chunk::planes_io::sift_rs_f2b_align_chunk_out;
-use crate::scope::store::chunk::planes_io::sift_rs_f2b_copy_reused_chunk;
-use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::chunk::tree_types::CScopeStreamChunkPlan;
-use crate::scope::store::chunk::tree_types::CScopeSubChunk;
-
 use crate::f2::consts::L1_NODE_SIZE;
-
+use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
+use crate::scope::store::chunk::part_pack::{sift_f2b_hook_write_mark, sift_scope_l1_exact_delta};
+use crate::scope::store::chunk::planes_io::{
+    sift_rs_f2b_align_chunk_out, sift_rs_f2b_copy_reused_chunk,
+};
+use crate::scope::store::chunk::tree_types::{
+    CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk,
+};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_scope_store::chunk_wire::{
+    SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES,
+};
+use sift_f2_wire::page::crc32c;
+use sift_pg_base::host_result;
 struct SmallPackJob {
     start: u64,
     rlen: u32,
@@ -44,7 +37,6 @@ struct SmallPackJob {
     cold: bool,
     planes: bool,
 }
-
 struct SmallPackWindow {
     jobs: *mut SmallPackJob,
     njobs: u32,
@@ -55,18 +47,14 @@ struct SmallPackWindow {
     next: AtomicU32,
     stop: AtomicBool,
 }
-
 unsafe extern "C" fn small_pack_stop_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to live `SmallPackWindow`.
     unsafe {
         (*(arg.cast::<SmallPackWindow>()))
             .stop
             .store(true, Ordering::Relaxed)
     };
 }
-
 unsafe extern "C" fn small_pack_loop_cb(thread: i32, arg: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &*(arg.cast::<SmallPackWindow>());
         while let Some(i) = queue_next(&w.next, &w.stop, w.njobs, thread) {
@@ -113,11 +101,6 @@ unsafe extern "C" fn small_pack_loop_cb(thread: i32, arg: *mut c_void) {
         }
     }
 }
-
-/// Replaces `sift_scope_pack_small_run` (`src/col/f2/scope/pack_par.c`).
-///
-/// # Safety
-/// All non-optional pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
     raw_obj: *const CSiftScopeSection,
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -131,7 +114,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
     old_ctree: *mut CScopeChunkReader,
     chunks_ptr: *mut CScopeKeyRangeChunk,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (plan, chunks) = (
             slice::from_raw_parts_mut(plan_ptr, usize::from(nplan)),
@@ -168,7 +150,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
         let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
         let mut c0 = 0usize;
         let np = usize::from(nplan);
-
         while c0 < np {
             let mut c1 = c0;
             let mut jobs: Vec<SmallPackJob> = Vec::new();
@@ -293,7 +274,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                         (*st).last_total_chunks += 1;
                         (*st).last_reused_chunks += 1;
                     }
-
                     sift_rs_f2b_copy_reused_chunk(
                         out,
                         old_ctree.cast(),
@@ -338,7 +318,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                     let has_mark;
                     (chunk_off, has_mark, _, _) = super::scope_write_meta(out);
                     super::write_scope_data(out, (&raw const nsub).cast(), 4)?;
-
                     super::write_scope_data(
                         out,
                         (&raw const sub).cast(),

@@ -1,7 +1,4 @@
 use super::*;
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_find`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tid_hash_find(
     rel: *mut sift_abi::HostRel,
@@ -12,7 +9,6 @@ pub unsafe fn sift_rs_tid_hash_find(
     hits_out: *mut *mut CTidHashHit,
     n_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let se = sift_f2d_part_section(part, SEC_TID_HASH);
         let hdr = if !cached.is_null() && !se.is_null() && (*cached).magic == SIFT_TID_HASH_MAGIC {
@@ -26,7 +22,6 @@ pub unsafe fn sift_rs_tid_hash_find(
         let entries_at = hdr_sz + ((1u64 << hdr.log2_buckets) + 1) * 4;
         let bkt = u64::from(tid_hash_bucket(tid, hdr.log2_buckets));
         let mut span = [0u32; 2];
-
         crate::f2::storage::part::base::read::part_read_section_bytes_impl(
             rel,
             part,
@@ -81,7 +76,6 @@ pub unsafe fn sift_rs_tid_hash_find(
                         row_idx: sl.row_idx,
                         granule_id: sl.granule_id,
                     };
-
                     k += 1;
                 }
             }
@@ -93,7 +87,6 @@ pub unsafe fn sift_rs_tid_hash_find(
                         row_idx: sl.row_idx,
                         granule_id: u32::from(sl.granule_id),
                     };
-
                     k += 1;
                 }
             }
@@ -110,16 +103,11 @@ pub unsafe fn sift_rs_tid_hash_find(
         }
         TID_HASH_LOOKUPS.fetch_add(1, Ordering::Relaxed);
         TID_HASH_GRANULES.fetch_add(k as u64, Ordering::Relaxed);
-
         *hits_out = hits;
         *n_out = k as c_int;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_probe`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tid_hash_probe(
     rel: *mut sift_abi::HostRel,
@@ -131,12 +119,10 @@ pub unsafe fn sift_rs_tid_hash_probe(
     match_fn: CTidHashMatchFn,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut hits = ptr::null_mut();
         let mut n: c_int = 0;
         let pr = &mut *probe;
-
         sift_rs_tid_hash_find(
             rel,
             part,
@@ -182,9 +168,6 @@ pub unsafe fn sift_rs_tid_hash_probe(
         res
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_tid_dir_granules`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_tid_dir_granules(
     rel: *mut sift_abi::HostRel,
@@ -195,7 +178,6 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
     n_out: *mut c_int,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *found_out = false;
         let pin_p = pin.cast::<CSiftF2PartPin>();
@@ -203,8 +185,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
         if d.is_null() && make && !denied {
             let (part, gdir, uncached) =
                 ((*pin_p).part, (*pin_p).gdir.cast_const(), (*pin_p).uncached);
-            let ng = (*part).hdr.ngranules;
-            let mut rows = 0u64;
+            let (ng, mut rows) = ((*part).hdr.ngranules, 0u64);
             for g in 0..ng {
                 rows += u64::from((*gdir.add(g as usize)).nrows);
             }
@@ -258,10 +239,8 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                 }
                 let eslice = slice::from_raw_parts_mut(entries, filled);
                 eslice.sort_unstable();
-
                 (*dir_ptr).n = filled as u64;
                 (*dir_ptr).entry = entries;
-
                 let pin_cx = (*pin_p).cx;
                 if sift_f2d_cache_adopt_and_commit(dcx, pin_cx) {
                     d = dir_ptr;
@@ -269,7 +248,6 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                     d = ptr::null_mut();
                 }
             }
-
             (*pin_p).tdir = d.cast::<c_void>();
             (*pin_p).tdir_denied = d.is_null();
         }
@@ -291,11 +269,9 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
         for k in 0..cnt {
             *out.add(k) = (entries[lo + k] & GRANULE_MASK) as u32;
         }
-
         *n_out = cnt as c_int;
         *gids_out = out;
         *found_out = true;
-
         Ok(())
     }
 }

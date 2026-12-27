@@ -1,6 +1,3 @@
-//! Core root utilities (`extent`, `filter`, `format_ux`, `range`, `span`, `tidbridge`), columnar root
-//! leaves (`col`) and host allocation helpers.
-
 #[cfg(feature = "host-pg")]
 pub mod col;
 pub mod extent;
@@ -10,24 +7,14 @@ pub mod range;
 pub mod span;
 pub mod tidbridge;
 pub mod tidbridge_probe;
-
-use core::ffi::c_void;
-use core::ptr;
-
-pub use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{HostMemCtx, SiftErrBuf};
-
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 pub use crate::sys::common::SIFT_SB_SHIFT;
-
+use core::ffi::c_void;
+use core::ptr;
+pub use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 pub use sift_pg_base::abi::engine::{BLOCK_PAGES as SIFT_BLK_PAGES, SIFT_BLK_SHIFT};
-
-/// Allocates `bytes` (at least 1 byte) in host memory context `cx` (or `CurrentMemoryContext`
-/// when null) without ever `longjmp`ing across Rust frames.
-///
-/// # Safety
-/// `cx` must be null or a valid host `MemoryContext`.
 #[inline]
 pub unsafe fn host_alloc_in(
     cx: *mut HostMemCtx,
@@ -36,31 +23,14 @@ pub unsafe fn host_alloc_in(
     zero: bool,
 ) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_alloc` wraps host memory allocation in `SIFT_HOST_TRY` / `SQ_TRY`.
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) }
 }
-
-/// Frees a host-allocated pointer (no-op when null).
-///
-/// # Safety
-/// `p` must be null or a live pointer allocated in a host `MemoryContext`.
 #[inline]
 pub unsafe fn host_free_ptr(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: caller guarantees `p` was allocated by the host allocator.
         unsafe { sift_host_free(p) };
     }
 }
-
-/// Grows `old_ptr` to `new_bytes`.
-///
-/// When `cx` is null and `old_ptr` is non-null, calls `sift_host_realloc` so
-/// PostgreSQL's `repalloc` preserves `GetMemoryChunkContext(old_ptr)` instead of
-/// migrating the allocation into a transient `CurrentMemoryContext`.
-///
-/// # Safety
-/// `cx` must be null or a valid host `MemoryContext`; if `old_ptr` is non-null, it must be
-/// readable for `old_bytes` bytes and reallocatable/freeable via the host allocator.
 pub unsafe fn host_grow_copy(
     cx: *mut HostMemCtx,
     old_ptr: *mut c_void,
@@ -68,11 +38,9 @@ pub unsafe fn host_grow_copy(
     new_bytes: usize,
     align: usize,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cx.is_null() && !old_ptr.is_null() {
             let mut eb = SiftErrBuf::zeroed();
-            // the chunk in its owning `MemoryContext`.
             return sift_host_realloc(old_ptr, ptr::null_mut(), new_bytes.max(1), &mut eb);
         }
         let dst = host_alloc_in(cx, new_bytes, align, false);

@@ -1,8 +1,3 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_cells.c`.
-//!
-//! Eligibility and validation for cube-cell execution over LATERAL unnest
-//! element cubes (`sift_agg_elem_cells_ok*`, `vqual`, `may_raise`, etc.).
-
 #[cfg(feature = "host-pg")]
 pub mod two;
 #[cfg(feature = "host-pg")]
@@ -13,13 +8,6 @@ pub mod two_dead;
 pub mod two_map;
 #[cfg(feature = "host-pg")]
 pub mod vqual;
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::hooks::sift_rs_un_cells_f2_input_ok;
 use crate::hooks::{sift_rs_un_attr_col_ok, sift_rs_un_filter_dims_f2, sift_rs_un_raw_elem_cols};
 use crate::hooks::{sift_rs_un_filter_dist_only_notnull, sift_rs_un_two_key_dim_input};
@@ -29,6 +17,8 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
+pub use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_ok_inner};
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     TAG_ALTSUBPLAN, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, agg_type_native, cb_finish, contain_volatile, get_base_type,
@@ -40,34 +30,27 @@ use crate::plan::unnest::host_plan::{
 };
 use crate::plan::unnest::month_shift::month_invariant_derive_inner;
 use crate::plan::unnest::test_eval::elem_eval_cols_inner;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
     CSiftAggExt, CSiftAggSpec, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
-
-/// Exported C-ABI replacement for `sift_agg_raw_elem_cols`.
-///
-/// # Safety
-/// `spec` must be valid; `eev` may be null.
-pub use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_ok_inner};
 pub unsafe fn sift_agg_raw_elem_cols(spec: *const CSiftAggSpec, eev: *const c_void) -> u64 {
-    pg_call_ret(0, || {
-        // SAFETY: `eev` is valid or null; `spec` is valid.
-        unsafe {
-            let init = elem_eval_cols_inner(eev)?;
-            Ok(sift_rs_un_raw_elem_cols(spec, init))
-        }
+    pg_call_ret(0, || unsafe {
+        let init = elem_eval_cols_inner(eev)?;
+        Ok(sift_rs_un_raw_elem_cols(spec, init))
     })
 }
-
 pub unsafe fn col_dims(
     spec: &CSiftAggSpec,
     c: &CSiftAggCol,
     dims: &mut u64,
 ) -> Result<bool, SiftError> {
     if c.derive > 0 {
-        // SAFETY: `c.derive - 1 < spec.nderive`.
         return unsafe { derive_dims(spec, (c.derive - 1) as usize, dims) };
     }
     if c.src != SAGG_SRC_ELEM {
@@ -76,13 +59,11 @@ pub unsafe fn col_dims(
     *dims |= 1u64 << (c.slot as u32);
     Ok(true)
 }
-
 pub unsafe fn derive_dims(
     spec: &CSiftAggSpec,
     k: usize,
     dims: &mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &spec.derive[k];
         if d.kind != SVD_PG_EXPR {
@@ -108,12 +89,10 @@ pub unsafe fn derive_dims(
         Ok(true)
     }
 }
-
 pub unsafe fn dist_notnull_elem_inner(
     spec_ptr: *const CSiftAggSpec,
     fclause: c_int,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let spec = &*spec_ptr;
         if fclause <= 0 || fclause > spec.nfilters {
@@ -138,34 +117,21 @@ pub unsafe fn dist_notnull_elem_inner(
         Ok(col.slot)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_dist_notnull_elem`.
-///
-/// # Safety
-/// `spec` must be valid.
 pub unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_int) -> c_int {
-    pg_call_ret(-1, || {
-        // SAFETY: `spec` is valid.
-        unsafe { dist_notnull_elem_inner(spec, fclause) }
-    })
+    pg_call_ret(-1, || unsafe { dist_notnull_elem_inner(spec, fclause) })
 }
-
 unsafe fn filter_dist_only_notnull(spec: *const CSiftAggSpec, f: c_int) -> Result<bool, SiftError> {
-    // SAFETY: `spec` is valid.
     unsafe {
         Ok(dist_notnull_elem_inner(spec, f + 1)? >= 0
             && sift_rs_un_filter_dist_only_notnull(spec, f + 1))
     }
 }
-
 pub unsafe fn filter_cols(
     spec_ptr: *const CSiftAggSpec,
     skip_dist_nn: bool,
 ) -> Result<u64, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
-        let spec = &*spec_ptr;
-        let mut cols = 0u64;
+        let (spec, mut cols) = (&*spec_ptr, 0u64);
         let cx = mcxt_current()?;
         for f in 0..spec.nfilters {
             let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
@@ -188,13 +154,11 @@ pub unsafe fn filter_cols(
         Ok(cols)
     }
 }
-
 pub unsafe fn filter_dims_f2(
     x_ptr: *const CSiftAggExt,
     ldim_out: &mut c_int,
     kdim_out: &mut c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `x_ptr` is valid.
     unsafe {
         let x = &*x_ptr;
         let mut fb = [0u32; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
@@ -214,7 +178,6 @@ pub unsafe fn filter_dims_f2(
         ))
     }
 }
-
 fn safe_subplan_walk(
     n: *const c_void,
     own_params: *mut c_void,
@@ -263,7 +226,6 @@ fn safe_subplan_walk(
     }
     Ok(false)
 }
-
 unsafe extern "C" fn strip_subplans_cb(
     n: *mut c_void,
     _ctx: *mut c_void,
@@ -279,10 +241,8 @@ unsafe extern "C" fn strip_subplans_cb(
         }
         mutator_recurse(n, strip_subplans_cb as *mut c_void, ptr::null_mut())
     })();
-    // SAFETY: `st` and `err` are valid C callback error slots.
     unsafe { cb_finish(res, n, st, err) }
 }
-
 pub fn cells_pgexpr_ok_inner(e: *const c_void) -> Result<bool, SiftError> {
     if e.is_null() || contain_volatile(e)? {
         return Ok(false);
@@ -300,25 +260,17 @@ pub fn cells_pgexpr_ok_inner(e: *const c_void) -> Result<bool, SiftError> {
     }
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `strip_subplans_cb` uses `SIFT_HOST_TRY` leaves.
     let stripped = unsafe { strip_subplans_cb(e.cast_mut(), ptr::null_mut(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
     Ok(!agg_node_may_raise(stripped)?)
 }
-
-/// Exported C-ABI replacement for `sift_agg_cells_pgexpr_ok`.
-///
-/// # Safety
-/// `e` must be a valid PG `Node` or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cells_pgexpr_ok(e: *const c_void) -> bool {
     pg_call_ret(false, || cells_pgexpr_ok_inner(e))
 }
-
 pub unsafe fn attr_key_ok(k: *const CSiftAggCol) -> Result<bool, SiftError> {
-    // SAFETY: `k` is valid.
     unsafe {
         Ok(sift_rs_un_attr_col_ok(
             k,
@@ -327,9 +279,7 @@ pub unsafe fn attr_key_ok(k: *const CSiftAggCol) -> Result<bool, SiftError> {
         ))
     }
 }
-
 pub unsafe fn cells_attr_input_ok_inner(k: *const CSiftAggCol) -> Result<bool, SiftError> {
-    // SAFETY: `k` is valid.
     unsafe {
         Ok(sift_rs_un_attr_col_ok(
             k,
@@ -338,24 +288,14 @@ pub unsafe fn cells_attr_input_ok_inner(k: *const CSiftAggCol) -> Result<bool, S
         ))
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_cells_attr_input_ok`.
-///
-/// # Safety
-/// `k` must be valid.
 pub unsafe fn sift_agg_cells_attr_input_ok(k: *const CSiftAggCol) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `k` is valid.
-        unsafe { cells_attr_input_ok_inner(k) }
-    })
+    pg_call_ret(false, || unsafe { cells_attr_input_ok_inner(k) })
 }
-
 unsafe fn two_key_input(
     col: *const CSiftAggCol,
     lookup_dims: u32,
     key_lookup_dims: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `col` is valid.
     unsafe {
         Ok(
             sift_rs_un_two_key_dim_input(col, lookup_dims, key_lookup_dims)
@@ -363,14 +303,12 @@ unsafe fn two_key_input(
         )
     }
 }
-
 pub unsafe fn cells_jexpr_inputs_ok_inner(
     spec_ptr: *const CSiftAggSpec,
     je: *const c_void,
     lookup_dims: u32,
     key_lookup_dims: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let x = (*spec_ptr).ext;
         if x.is_null() || !cells_pgexpr_ok_inner(je)? {
@@ -401,13 +339,11 @@ pub unsafe fn cells_jexpr_inputs_ok_inner(
         Ok(ok)
     }
 }
-
 unsafe fn derive_pgexpr_inputs_ok(
     spec_ptr: *const CSiftAggSpec,
     k: c_int,
     mut check: impl FnMut(&CSiftAggCol) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(it) = load_derive_pgexpr(spec_ptr, k, false)? else {
             return Ok(false);
@@ -425,28 +361,24 @@ unsafe fn derive_pgexpr_inputs_ok(
         Ok(true)
     }
 }
-
 pub unsafe fn cells_derive_inputs_ok_inner(
     spec_ptr: *const CSiftAggSpec,
     k: c_int,
     lookup_dims: u32,
     key_lookup_dims: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         derive_pgexpr_inputs_ok(spec_ptr, k, |col| {
             two_key_input(col, lookup_dims, key_lookup_dims)
         })
     }
 }
-
 unsafe fn f2_input_ok(
     rc: *const CSiftAggCol,
     ldim: c_int,
     kdim: c_int,
     dims: &mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `rc` is valid.
     unsafe {
         Ok(sift_rs_un_cells_f2_input_ok(
             rc,
@@ -459,7 +391,6 @@ unsafe fn f2_input_ok(
         ))
     }
 }
-
 pub unsafe fn rcol_expr_f2_ok(
     spec_ptr: *const CSiftAggSpec,
     e: *const c_void,
@@ -468,7 +399,6 @@ pub unsafe fn rcol_expr_f2_ok(
     dims: &mut u64,
     allow_empty_vars: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let x = (*spec_ptr).ext;
         if x.is_null() || e.is_null() || !cells_pgexpr_ok_inner(e)? {
@@ -496,7 +426,6 @@ pub unsafe fn rcol_expr_f2_ok(
         Ok(ok)
     }
 }
-
 pub unsafe fn derive_f2_ok(
     spec_ptr: *const CSiftAggSpec,
     k: c_int,
@@ -504,6 +433,5 @@ pub unsafe fn derive_f2_ok(
     kdim: c_int,
     dims: &mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe { derive_pgexpr_inputs_ok(spec_ptr, k, |col| f2_input_ok(col, ldim, kdim, dims)) }
 }

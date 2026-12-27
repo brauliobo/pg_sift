@@ -1,11 +1,3 @@
-//! Parallel unnest leader callbacks (`par_next_batch`, `par_elem_keep`, `par_fold_slot`, `par_redo`).
-
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::VEC_WORDS;
-
 use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::dict_map::dict_reset_inner;
 use crate::f2::scope::unnest::dict_map::emit::dict_elem_keep;
@@ -19,17 +11,13 @@ use crate::f2::scope::unnest::run::rows::{
 use crate::f2::scope::unnest::run::{
     elem_vecs, expand_unnest_loop, fold_heap_fallback, unnest_materialize_dict_inner,
 };
-use crate::host::sift_r3_rs_pull_begin;
-use crate::host::sift_r3_rs_pull_end;
-use crate::host::sift_r3_rs_pull_next;
-use crate::shared::CSiftF2ElemStream;
-use crate::shared::CSiftF2ExtBatch;
-use crate::shared::CSiftUnnestIn;
-use crate::shared::CSiftVec;
+use crate::host::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next};
+use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec};
+use core::ffi::c_int;
+use core::ptr;
 use sift_abi::agg::SVEC_DICT32;
-
-/// # Safety
-/// `u`, `bp`, `cols`, `mask`, and `err` must be valid.
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_vec::VEC_WORDS;
 pub(crate) unsafe fn par_next_batch(
     u: &mut CUnRun,
     bp: &mut *const CSiftF2ExtBatch,
@@ -37,7 +25,6 @@ pub(crate) unsafe fn par_next_batch(
     mask: &mut [u64; VEC_WORDS],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         loop {
             let mut b_ptr = ptr::null();
@@ -120,31 +107,28 @@ pub(crate) unsafe fn par_next_batch(
         }
     }
 }
-
-/// # Safety
-/// `u`, `b`, and `err` must be valid.
 pub(crate) unsafe fn par_elem_keep(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     err: *mut SiftErrBuf,
 ) -> Result<*const u64, SiftStatus> {
-    if u.eev.is_null() {
-        return Ok(ptr::null());
-    }
-    let es0 = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
-    let mut ev: [CSiftVec; UN_XELEM_COLS] = unsafe { core::mem::zeroed() };
-    crate::check_status(unsafe { elem_vecs(u, 0, es0, &mut ev, err) })?;
-    if ev[0].r#type == SVEC_DICT32 {
-        let mut dk = ptr::null();
-        crate::check_status(unsafe { dict_elem_keep(u, b, &ev, &mut dk, err) })?;
-        if !dk.is_null() {
-            return Ok(dk);
+    unsafe {
+        if u.eev.is_null() {
+            return Ok(ptr::null());
         }
-    }
-    for c in 0..(u.nel.max(0) as usize) {
-        if ev[c].r#type == SVEC_DICT32 {
-            crate::check_status(unsafe {
-                unnest_materialize_dict_inner(
+        let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
+        let mut ev: [CSiftVec; UN_XELEM_COLS] = core::mem::zeroed();
+        crate::check_status(elem_vecs(u, 0, es0, &mut ev, err))?;
+        if ev[0].r#type == SVEC_DICT32 {
+            let mut dk = ptr::null();
+            crate::check_status(dict_elem_keep(u, b, &ev, &mut dk, err))?;
+            if !dk.is_null() {
+                return Ok(dk);
+            }
+        }
+        for c in 0..(u.nel.max(0) as usize) {
+            if ev[c].r#type == SVEC_DICT32 {
+                crate::check_status(unnest_materialize_dict_inner(
                     u,
                     0,
                     c as c_int,
@@ -153,44 +137,47 @@ pub(crate) unsafe fn par_elem_keep(
                     es0.elem_hi,
                     &mut ev[c],
                     err,
-                )
-            })?;
+                ))?;
+            }
         }
+        let kw = (es0.n_elems as usize).div_ceil(64) + 1;
+        let k = (pg_alloc_slice::<u64>(u.bcx, kw, true, err))?;
+        let (lo, hi) = (*es0.layout.offsets, *es0.layout.offsets.add(b.n as usize));
+        crate::check_status(u_pg_elem_eval(
+            u.eev,
+            ev.as_ptr(),
+            lo,
+            hi,
+            ptr::null(),
+            k,
+            err,
+        ))?;
+        Ok(k)
     }
-    let kw = (es0.n_elems as usize).div_ceil(64) + 1;
-    let k = unsafe { pg_alloc_slice::<u64>(u.bcx, kw, true, err) }?;
-    let (lo, hi) = unsafe { (*es0.layout.offsets, *es0.layout.offsets.add(b.n as usize)) };
-    crate::check_status(unsafe {
-        u_pg_elem_eval(u.eev, ev.as_ptr(), lo, hi, ptr::null(), k, err)
-    })?;
-    Ok(k)
 }
-
-/// # Safety
-/// `u`, `sl`, and `err` must be valid.
 pub(crate) unsafe fn par_fold_slot(
     u: &mut CUnRun,
     sl: &UnParSlotFull,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let lay = sift_abi::ffi::CSiftArrayLayout {
-        n_parents: sl.base.n,
-        n_elems: sl.base.nelems,
-        block_elem_off: sl.base.block_off.as_ptr(),
-        lengths: sl.base.lengths.as_ptr(),
-        offsets: sl.base.offsets.as_ptr(),
-    };
-    let un_in = CSiftUnnestIn {
-        lay: &lay,
-        parent_mask: sl.base.mask.as_ptr(),
-        elem_mask: sl.base.emask,
-        poison: ptr::null(),
-        doc_valid: sl.base.doc_valid.as_ptr(),
-        left: unsafe { (*u.x).elem.left },
-    };
-    let mut none = [0u64; VEC_WORDS];
-    u.parent_match_mask = 0;
     unsafe {
+        let lay = sift_abi::ffi::CSiftArrayLayout {
+            n_parents: sl.base.n,
+            n_elems: sl.base.nelems,
+            block_elem_off: sl.base.block_off.as_ptr(),
+            lengths: sl.base.lengths.as_ptr(),
+            offsets: sl.base.offsets.as_ptr(),
+        };
+        let un_in = CSiftUnnestIn {
+            lay: &lay,
+            parent_mask: sl.base.mask.as_ptr(),
+            elem_mask: sl.base.emask,
+            poison: ptr::null(),
+            doc_valid: sl.base.doc_valid.as_ptr(),
+            left: (*u.x).elem.left,
+        };
+        let mut none = [0u64; VEC_WORDS];
+        u.parent_match_mask = 0;
         expand_unnest_loop(
             u,
             &un_in,
@@ -202,17 +189,20 @@ pub(crate) unsafe fn par_fold_slot(
         )
     }
 }
-
-/// # Safety
-/// `u` and `err` must be valid.
 pub(crate) unsafe fn par_redo(u: &mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::try_status!(unsafe { sift_r3_rs_pull_end(u.pull, err) });
-    dict_reset_inner(u);
-    u.mat_gen = 0;
-    crate::try_status!(unsafe {
-        sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err)
-    });
-    u.seen = u.pulled;
-    u.pulled = 0;
-    SiftStatus::Ok
+    unsafe {
+        crate::try_status!(sift_r3_rs_pull_end(u.pull, err));
+        dict_reset_inner(u);
+        u.mat_gen = 0;
+        crate::try_status!(sift_r3_rs_pull_begin(
+            u.host.cast(),
+            u.snap,
+            &u.ps,
+            &mut u.pull,
+            err
+        ));
+        u.seen = u.pulled;
+        u.pulled = 0;
+        SiftStatus::Ok
+    }
 }

@@ -1,10 +1,6 @@
-//! Canonical Sift C-ABI `#[repr(C)]` struct mirrors verified by `scripts/check/rust-abi.py`.
-
+use super::consts::SIFT_MAINT_MAX_WORKERS;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
-
-use super::consts::SIFT_MAINT_MAX_WORKERS;
-
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -15,7 +11,6 @@ pub struct SiftGranuleDict {
     pub part: bool,
     pub gcx_gen: u64,
 }
-
 /// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -23,7 +18,6 @@ pub struct SiftKeyDict {
     pub d: SiftGranuleDict,
     pub r#gen: u64,
 }
-
 /// C-ABI mirror of `SiftChunkRef` (`src/col/granule/granule.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -34,7 +28,6 @@ pub struct SiftChunkRef {
     pub flags: u16,
     pub nnonnull: u32,
 }
-
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -44,7 +37,6 @@ pub struct SiftPlanPartList {
     pub nparts: c_int,
     pub parts: *mut CSiftPartDesc,
 }
-
 /// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`, 312 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -82,7 +74,6 @@ pub struct CSiftPartDesc {
     pub member_max: i64,
     pub member_bloom: [u64; 4],
 }
-
 /// Full C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`, 176 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -117,7 +108,6 @@ pub struct CSiftPartSpec {
     pub _pad4: u32,
     pub r#gen: u64,
 }
-
 /// C-ABI mirror of `SiftColDeltaPatch` (`src/core/f2/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -129,7 +119,6 @@ pub struct CSiftColDeltaPatch {
     pub vlen: u16,
     pub val_bits: u64,
 }
-
 /// C-ABI mirror of `SiftCatalog` (`src/core/runtime.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -147,7 +136,6 @@ pub struct CSiftCatalog {
     pub max_score_func: u32,
     pub json_build_object_func: u32,
 }
-
 /// C-ABI mirror of `SiftMaintOptions` (`src/core/maint/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -157,7 +145,6 @@ pub struct CSiftMaintOptions {
     pub delay: c_int,
     pub wal_rate: c_int,
 }
-
 /// C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -175,7 +162,6 @@ pub struct SiftColDef {
     pub lane: u8,
     pub name: *const c_char,
 }
-
 /// C-ABI mirror of `SiftAggKey` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -185,7 +171,6 @@ pub struct CSiftAggKey {
     pub collid: u32,
     pub null_safe: bool,
 }
-
 impl Default for CSiftAggKey {
     fn default() -> Self {
         Self {
@@ -196,7 +181,6 @@ impl Default for CSiftAggKey {
         }
     }
 }
-
 /// C-ABI mirror of `SiftColVerSum` (`src/col/f1/portable.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -208,7 +192,6 @@ pub struct CSiftColVerSum {
     pub xmin_hi: u32,
     pub cmin_hi: u32,
 }
-
 /// C-ABI mirror of `SiftTblScanState` (`src/table/f1/ffi.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -220,7 +203,6 @@ pub struct CSiftTblScanState {
     pub vers: *mut c_void,
     pub snapshot: *mut sift_abi::HostSnap,
 }
-
 /// C-ABI mirror of `SiftAggAcc` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -230,7 +212,6 @@ pub struct CAggAcc {
     pub v1: i64,
     pub aux: i64,
 }
-
 /// C-ABI mirror of PostgreSQL `dlist_node` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -238,7 +219,6 @@ pub struct CDlistNode {
     pub prev: *mut CDlistNode,
     pub next: *mut CDlistNode,
 }
-
 /// C-ABI mirror of `SiftTimeStride` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -246,7 +226,6 @@ pub struct CTimeStride {
     pub time_min: i64,
     pub time_max: i64,
 }
-
 /// C-ABI mirror of `SiftStrCell` (`src/core/scan_types.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -255,7 +234,6 @@ pub struct CSiftStrCell {
     pub len: u32,
     pub isnull: bool,
 }
-
 impl Default for CSiftStrCell {
     fn default() -> Self {
         Self {
@@ -265,7 +243,6 @@ impl Default for CSiftStrCell {
         }
     }
 }
-
 /// C-ABI mirror of `SiftCell` (`src/core/scan_types.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -279,7 +256,6 @@ pub struct CSiftCell {
     pub xp: *const c_char,
     pub xplen: u32,
 }
-
 impl Default for CSiftCell {
     fn default() -> Self {
         Self {
@@ -294,7 +270,6 @@ impl Default for CSiftCell {
         }
     }
 }
-
 /// C-ABI mirror of `SiftF2Spans` (136 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -302,14 +277,11 @@ pub struct CSiftF2Spans {
     pub items: *mut [u32; 2],
     pub local: [[u32; 2]; 16],
 }
-
-/// Shared worker claim-slot array for local maintenance fallback.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CWorkerSlotsLocal {
     pub claim: [AtomicU64; SIFT_MAINT_MAX_WORKERS],
 }
-
 /// Shared admission-budget atomic ledger (`src/core/pg.h`).
 #[repr(C, align(128))]
 #[derive(Debug)]
@@ -318,8 +290,6 @@ pub struct CAdmitLedger {
     pub admit_spills: AtomicU64,
     pub admit_denials: AtomicU64,
 }
-
-/// C-ABI argument carrier matching `SiftApArgs` in `host_pg/agg_plan_pg.h`
 /// (and layout-identical to `SiftPbLeafArgs`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -329,7 +299,6 @@ pub struct SiftApArgs {
     pub i: [i64; 4],
     pub d: [f64; 6],
 }
-
 impl SiftApArgs {
     crate::frame_pointers!();
     #[inline]
@@ -348,7 +317,6 @@ impl SiftApArgs {
         self
     }
 }
-
 impl Default for SiftApArgs {
     #[inline]
     fn default() -> Self {
@@ -360,7 +328,6 @@ impl Default for SiftApArgs {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftParPlanC {
@@ -371,7 +338,6 @@ pub struct SiftParPlanC {
     pub nstaged: u32,
     pub pad_36: [u8; 20],
 }
-
 const _: () = {
     assert!(core::mem::size_of::<SiftGranuleDict>() == 40);
     assert!(core::mem::size_of::<SiftKeyDict>() == 48);

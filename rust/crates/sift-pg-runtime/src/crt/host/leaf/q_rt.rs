@@ -1,76 +1,35 @@
-use crate::crt::host::pg;
-use core::cell::Cell;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::AtomicU64;
-
-use sift_abi::ffi::CRelFileLocator;
-
-use crate::crt::CLockRelId;
-use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
-use crate::crt::host::cb_sql::hor_subxact_cb;
-use crate::crt::host::cb_sql::hor_xact_cb;
-use crate::crt::host::cb_sql::index_retire_begin;
-use crate::crt::host::cb_sql::par_members_exit_cb;
-use crate::crt::host::cb_sql::syscache_cb;
-use crate::crt::host::cb_sql::worker_exit_cb;
-use crate::crt::host::pg_syms::BarrierAttach;
-use crate::crt::host::pg_syms::BarrierDetach;
-use crate::crt::host::pg_syms::BarrierInit;
-use crate::crt::host::pg_syms::CacheMemoryContext;
-use crate::crt::host::pg_syms::CacheRegisterSyscacheCallback;
-use crate::crt::host::pg_syms::ConditionVariableBroadcast;
-use crate::crt::host::pg_syms::ConditionVariableCancelSleep;
-use crate::crt::host::pg_syms::ConditionVariableInit;
-use crate::crt::host::pg_syms::ConditionVariablePrepareToSleep;
-use crate::crt::host::pg_syms::ConditionalLockPage;
-use crate::crt::host::pg_syms::EXCLUSIVE_LOCK;
-use crate::crt::host::pg_syms::IndexGetRelation;
-use crate::crt::host::pg_syms::IsTransactionState;
-use crate::crt::host::pg_syms::LWLockConditionalAcquire;
-use crate::crt::host::pg_syms::LockHeldByMe;
-use crate::crt::host::pg_syms::LockRelease;
-use crate::crt::host::pg_syms::MemoryContextMemAllocated;
-use crate::crt::host::pg_syms::MessageContext;
-use crate::crt::host::pg_syms::MyDatabaseId;
-use crate::crt::host::pg_syms::MyProcPid;
-use crate::crt::host::pg_syms::ProcDiePending;
-use crate::crt::host::pg_syms::QueryCancelPending;
-use crate::crt::host::pg_syms::SIFT_MAINT_MAX_WORKERS;
-use crate::crt::host::pg_syms::TopMemoryContext;
-use crate::crt::host::pg_syms::TopTransactionContext;
-use crate::crt::host::pg_syms::TransactionIdDidCommit;
-use crate::crt::host::pg_syms::TransactionIdIsCurrentTransactionId;
-use crate::crt::host::pg_syms::TransactionIdIsInProgress;
-use crate::crt::host::pg_syms::UnlockPage;
-use crate::crt::host::pg_syms::UnlockRelationForExtension;
-use crate::crt::host::pg_syms::WaitEventExtensionNew;
-use crate::crt::host::pg_syms::XidInMVCCSnapshot;
-use crate::crt::host::pg_syms::appendBinaryStringInfo;
-use crate::crt::host::pg_syms::autovacuum_work_mem;
-use crate::crt::host::pg_syms::error_context_stack;
-use crate::crt::host::pg_syms::get_database_name;
-use crate::crt::host::pg_syms::get_rel_name;
-use crate::crt::host::pg_syms::get_rel_relkind;
-use crate::crt::host::pg_syms::getrusage;
-use crate::crt::host::pg_syms::initStringInfo;
-use crate::crt::host::pg_syms::pg_global_prng_state;
-use crate::crt::host::pg_syms::pg_prng_uint64_range;
-use crate::crt::host::pg_syms::sift_catalog;
-use crate::crt::host::pg_syms::sift_dsm_try;
-use crate::crt::host::pg_syms::sift_f2_pace_begin;
-use crate::crt::host::pg_syms::sift_f2_pace_reset;
-use crate::crt::host::pg_syms::sift_maint_standby_info;
-use crate::crt::host::pg_syms::smgrGetPendingDeletes;
-
 use crate::abi::consts::{
     LOCKTAG_ADVISORY, LOCKTAG_PAGE, LOCKTAG_RELATION_EXTEND, SIFT_F2_VACUUM_READ_LOCK_BLKNO,
     SIFT_NJOBS,
 };
-use crate::abi::pg_types::CCtxSum;
-use crate::abi::pg_types::CLockTag;
+use crate::abi::pg_types::{CCtxSum, CLockTag};
 use crate::abi::sift_types::CWorkerSlotsLocal;
-
+use crate::crt::CLockRelId;
+use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
+use crate::crt::host::cb_sql::{
+    hor_subxact_cb, hor_xact_cb, index_retire_begin, par_members_exit_cb, syscache_cb,
+    worker_exit_cb,
+};
+use crate::crt::host::pg;
+use crate::crt::host::pg_syms::{
+    BarrierAttach, BarrierDetach, BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback,
+    ConditionVariableBroadcast, ConditionVariableCancelSleep, ConditionVariableInit,
+    ConditionVariablePrepareToSleep, ConditionalLockPage, EXCLUSIVE_LOCK, IndexGetRelation,
+    IsTransactionState, LWLockConditionalAcquire, LockHeldByMe, LockRelease,
+    MemoryContextMemAllocated, MessageContext, MyDatabaseId, MyProcPid, ProcDiePending,
+    QueryCancelPending, SIFT_MAINT_MAX_WORKERS, TopMemoryContext, TopTransactionContext,
+    TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress,
+    UnlockPage, UnlockRelationForExtension, WaitEventExtensionNew, XidInMVCCSnapshot,
+    appendBinaryStringInfo, autovacuum_work_mem, error_context_stack, get_database_name,
+    get_rel_name, get_rel_relkind, getrusage, initStringInfo, pg_global_prng_state,
+    pg_prng_uint64_range, sift_catalog, sift_dsm_try, sift_f2_pace_begin, sift_f2_pace_reset,
+    sift_maint_standby_info, smgrGetPendingDeletes,
+};
+use core::cell::Cell;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::AtomicU64;
+use sift_abi::ffi::CRelFileLocator;
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal = CWorkerSlotsLocal {
     claim: [const { AtomicU64::new(0) }; SIFT_MAINT_MAX_WORKERS],
 };
@@ -91,11 +50,9 @@ unsafe fn mcxt_alloc_or_zero(cx: *mut sift_abi::HostMemCtx) -> usize {
     if cx.is_null() {
         0
     } else {
-        // SAFETY: `cx` is a non-null PG `MemoryContext`.
         unsafe { MemoryContextMemAllocated(cx, true) }
     }
 }
-
 unsafe fn walk_sift_ctxs(
     parent: *mut sift_abi::HostMemCtx,
     sums: *mut CCtxSum,
@@ -103,7 +60,6 @@ unsafe fn walk_sift_ctxs(
     nsums: *mut c_int,
 ) -> usize {
     let mut total = 0usize;
-
     unsafe {
         let mut cx = pg::sift_crt_pg_first_child(parent) as usize as *mut sift_abi::HostMemCtx;
         while !cx.is_null() {
@@ -146,12 +102,7 @@ unsafe fn walk_sift_ctxs(
     }
     total
 }
-
-///
-/// # Safety
-/// Caller must pass pointers and arguments valid for `op`.
 #[inline]
-
 unsafe extern "C" fn maint_errctx_cb(arg: *mut c_void) {
     unsafe {
         let name = crate::crt::host::memory_transactions::sift_errctx_name(arg as usize as u32);
@@ -159,50 +110,44 @@ unsafe extern "C" fn maint_errctx_cb(arg: *mut c_void) {
         crate::crt::host::pg_syms::pfree(name.cast());
     }
 }
-
 unsafe fn copy_cstr_raw(dst: *mut u8, src: *const c_char, cap: usize) {
-    if cap == 0 || dst.is_null() {
-        return;
-    }
-    if src.is_null() {
-        // SAFETY: `cap > 0` and `dst` is writable.
-        unsafe { *dst = 0 };
-        return;
-    }
-    // SAFETY: `src` is a NUL-terminated C string; `dst` has `cap` writable bytes.
     unsafe {
-        let bytes = CStr::from_ptr(src).to_bytes();
-        let n = bytes.len().min(cap - 1);
-        ptr::copy_nonoverlapping(bytes.as_ptr(), dst, n);
-        *dst.add(n) = 0;
+        if cap == 0 || dst.is_null() {
+            return;
+        }
+        if src.is_null() {
+            *dst = 0;
+            return;
+        }
+        {
+            let bytes = CStr::from_ptr(src).to_bytes();
+            let n = bytes.len().min(cap - 1);
+            ptr::copy_nonoverlapping(bytes.as_ptr(), dst, n);
+            *dst.add(n) = 0;
+        }
     }
 }
-
 pub(crate) unsafe fn explain_init_buf(p0: *const c_void) -> u64 {
     unsafe {
         initStringInfo(p0.cast_mut());
         0
     }
 }
-
 pub(crate) unsafe fn explain_append(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         appendBinaryStringInfo(p0.cast_mut(), p1.cast(), i0 as c_int);
         0
     }
 }
-
 pub(crate) unsafe fn wait_event_new(p0: *const c_void) -> u64 {
     unsafe { u64::from(WaitEventExtensionNew(p0.cast())) }
 }
-
 pub(crate) fn op_memo_valid(i0: i64) -> u64 {
     unsafe {
         let g = i0 as u64;
         pg::sift_crt_pg_memo_valid((&raw const g).cast())
     }
 }
-
 pub(crate) unsafe fn census_sample(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         #[repr(C)]
@@ -250,7 +195,6 @@ pub(crate) unsafe fn census_sample(p0: *const c_void, i0: i64) -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn census_ctxs(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let top_cx = TopMemoryContext;
@@ -266,7 +210,6 @@ pub(crate) unsafe fn census_ctxs(p0: *const c_void, p1: *const c_void, i0: i64) 
         }
     }
 }
-
 pub(crate) unsafe fn limit_info(_p0: *const c_void) -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
@@ -285,12 +228,10 @@ pub(crate) unsafe fn limit_info(_p0: *const c_void) -> u64 {
     }
     0
 }
-
 pub(crate) fn xact_touch() -> u64 {
     sift_xact_touch();
     0
 }
-
 pub(crate) unsafe fn xid_mvcc_stat(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let xid = (i0 & 0xFFFF_FFFF) as u32;
@@ -304,7 +245,6 @@ pub(crate) unsafe fn xid_mvcc_stat(p0: *const c_void, i0: i64) -> u64 {
         if TransactionIdDidCommit(xid) { 1 } else { 3 }
     }
 }
-
 pub(crate) fn xid_foreign_stat(i0: i64) -> u64 {
     unsafe {
         let xid = i0 as u32;
@@ -317,11 +257,9 @@ pub(crate) fn xid_foreign_stat(i0: i64) -> u64 {
         }
     }
 }
-
 pub(crate) unsafe fn lwlock_cond(p0: *const c_void, i0: i64) -> u64 {
     unsafe { u64::from(LWLockConditionalAcquire(p0.cast_mut(), i0 as c_int)) }
 }
-
 pub(crate) unsafe fn part_lock_rel(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let tag = partition_lock_tag(p0, p1, i0);
@@ -330,7 +268,6 @@ pub(crate) unsafe fn part_lock_rel(p0: *const c_void, p1: *const c_void, i0: i64
         0
     }
 }
-
 pub(crate) unsafe fn part_lock_mode_held(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let tag = partition_lock_tag(p0, p1, i0);
@@ -338,7 +275,6 @@ pub(crate) unsafe fn part_lock_mode_held(p0: *const c_void, p1: *const c_void, i
         u64::from(LockHeldByMe((&raw const tag).cast(), mode, false))
     }
 }
-
 pub(crate) unsafe fn prng_range(p0: *const c_void, p1: *const c_void) -> u64 {
     unsafe {
         let lo = *p0.cast::<u64>();
@@ -346,16 +282,13 @@ pub(crate) unsafe fn prng_range(p0: *const c_void, p1: *const c_void) -> u64 {
         pg_prng_uint64_range((&raw mut pg_global_prng_state).cast(), lo, hi)
     }
 }
-
 pub(crate) unsafe fn meta_reads_get(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
-        // `SiftMetaPageData.reads` at offset 624; `SiftMetaReads` is 16 bytes each (kind 0..3).
         let src = p0.cast::<u8>().add(624 + (i0 as usize) * 16);
         ptr::copy_nonoverlapping(src, p1.cast_mut().cast::<u8>(), 16);
         0
     }
 }
-
 pub(crate) unsafe fn vac_lock_held(p0: *const c_void) -> u64 {
     unsafe {
         let lr = &*p0.cast::<CLockRelId>();
@@ -374,7 +307,6 @@ pub(crate) unsafe fn vac_lock_held(p0: *const c_void) -> u64 {
         ))
     }
 }
-
 pub(crate) unsafe fn vac_unlock_share(p0: *const c_void) -> u64 {
     unsafe {
         UnlockPage(
@@ -385,7 +317,6 @@ pub(crate) unsafe fn vac_unlock_share(p0: *const c_void) -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn vac_unlock_lr(p0: *const c_void) -> u64 {
     unsafe {
         let lr = &*p0.cast::<CLockRelId>();
@@ -411,7 +342,6 @@ pub(crate) unsafe fn vac_unlock_lr(p0: *const c_void) -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn vac_cond_excl(p0: *const c_void) -> u64 {
     unsafe {
         let ok = ConditionalLockPage(
@@ -429,7 +359,6 @@ pub(crate) unsafe fn vac_cond_excl(p0: *const c_void) -> u64 {
         u64::from(ok)
     }
 }
-
 pub(crate) fn reg_hor_cbs() -> u64 {
     if !HOR_CBS_DONE.with(Cell::get) {
         HOR_CBS_DONE.with(|c| c.set(true));
@@ -438,7 +367,6 @@ pub(crate) fn reg_hor_cbs() -> u64 {
     }
     0
 }
-
 pub(crate) fn standby_floor() -> u64 {
     unsafe {
         let mut floor = u64::MAX;
@@ -446,7 +374,6 @@ pub(crate) fn standby_floor() -> u64 {
         floor
     }
 }
-
 pub(crate) fn maint_autovac() -> u64 {
     unsafe {
         u64::from(
@@ -455,7 +382,6 @@ pub(crate) fn maint_autovac() -> u64 {
         )
     }
 }
-
 pub(crate) fn malloc_trim() -> u64 {
     unsafe {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -463,7 +389,6 @@ pub(crate) fn malloc_trim() -> u64 {
         0
     }
 }
-
 pub(crate) fn heap_free_bytes() -> u64 {
     unsafe {
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -476,7 +401,6 @@ pub(crate) fn heap_free_bytes() -> u64 {
         }
     }
 }
-
 pub(crate) fn have_mallinfo2() -> u64 {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
@@ -487,14 +411,12 @@ pub(crate) fn have_mallinfo2() -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn errctx_set(p0: *const c_void) -> u64 {
     unsafe {
         error_context_stack = p0.cast_mut();
         0
     }
 }
-
 pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
     relid: u32,
     out_kind: &mut c_char,
@@ -529,14 +451,12 @@ pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
         true
     }
 }
-
 pub(crate) unsafe fn unlock_rel_ext(p0: *const c_void) -> u64 {
     unsafe {
         UnlockRelationForExtension(p0.cast_mut().cast(), EXCLUSIVE_LOCK);
         0
     }
 }
-
 pub(crate) unsafe fn ext_held(p0: *const c_void) -> u64 {
     unsafe {
         let lr = &*p0.cast::<CLockRelId>();
@@ -551,15 +471,12 @@ pub(crate) unsafe fn ext_held(p0: *const c_void) -> u64 {
         u64::from(LockHeldByMe((&raw const tag).cast(), EXCLUSIVE_LOCK, false))
     }
 }
-
 pub(crate) fn check_is_prob(i0: i64) -> u64 {
     let code = i0 as c_int;
-    // `ERRCODE_DATA_CORRUPTED` (XX001) or `ERRCODE_INDEX_CORRUPTED` (XX002).
     let c1 = crate::crt::host::pg_sqlstate(b"XX001") as c_int;
     let c2 = crate::crt::host::pg_sqlstate(b"XX002") as c_int;
     u64::from(code == c1 || code == c2)
 }
-
 pub(crate) unsafe fn subxact_must_rethrow(p0: *const sift_abi::PgErrorData) -> u64 {
     unsafe {
         if p0.is_null() {
@@ -577,7 +494,6 @@ pub(crate) unsafe fn subxact_must_rethrow(p0: *const sift_abi::PgErrorData) -> u
         )
     }
 }
-
 pub(crate) fn wrk_slots() -> u64 {
     unsafe {
         worker_table(
@@ -589,7 +505,6 @@ pub(crate) fn wrk_slots() -> u64 {
         )
     }
 }
-
 pub(crate) fn wrk_refused() -> u64 {
     unsafe {
         worker_table(
@@ -601,7 +516,6 @@ pub(crate) fn wrk_refused() -> u64 {
         )
     }
 }
-
 pub(crate) fn wrk_lease_ms() -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
@@ -612,41 +526,35 @@ pub(crate) fn wrk_lease_ms() -> u64 {
         0
     }
 }
-
 pub(crate) fn wrk_reg_held_exit() -> u64 {
     unsafe {
         crate::crt::host::shm_budget::sift_shm_register_before_exit(worker_exit_cb, 0);
         0
     }
 }
-
 pub(crate) fn wrk_queue_enter_io() -> u64 {
     sift_f2_pace_reset();
     sift_f2_pace_begin();
     0
 }
-
 pub(crate) fn par_reg_exit() -> u64 {
     unsafe {
         crate::crt::host::shm_budget::sift_shm_register_before_exit(par_members_exit_cb, 0);
         0
     }
 }
-
 pub(crate) unsafe fn par_bar_attach(p0: *const c_void) -> u64 {
     unsafe {
         let _ = BarrierAttach(p0.cast_mut());
         0
     }
 }
-
 pub(crate) unsafe fn par_bar_detach(p0: *const c_void) -> u64 {
     unsafe {
         let _ = BarrierDetach(p0.cast_mut());
         0
     }
 }
-
 pub(crate) unsafe fn par_cv_bcast(p0: *const c_void) -> u64 {
     unsafe {
         let mut ptrs = [ptr::null_mut::<c_void>(); 2];
@@ -656,7 +564,6 @@ pub(crate) unsafe fn par_cv_bcast(p0: *const c_void) -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn par_cv_prep(p0: *const c_void) -> u64 {
     unsafe {
         let mut ptrs = [ptr::null_mut::<c_void>(); 2];
@@ -666,14 +573,12 @@ pub(crate) unsafe fn par_cv_prep(p0: *const c_void) -> u64 {
         0
     }
 }
-
 pub(crate) fn par_cv_cancel() -> u64 {
     unsafe {
         let _ = ConditionVariableCancelSleep();
         0
     }
 }
-
 pub(crate) unsafe fn par_bar_init(p0: *const c_void) -> u64 {
     unsafe {
         BarrierInit(p0.cast_mut(), 0);
@@ -686,7 +591,6 @@ pub(crate) unsafe fn par_bar_init(p0: *const c_void) -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn terminate_workers(p0: *const sift_abi::HostParallelLeader, wait: bool) -> u64 {
     unsafe {
         let ldr = &*p0.cast::<crate::crt::host::pg_syms::CSiftParLeader>();
@@ -714,14 +618,12 @@ pub(crate) unsafe fn terminate_workers(p0: *const sift_abi::HostParallelLeader, 
         0
     }
 }
-
 pub(crate) fn reg_syscache_cb(i0: i64) -> u64 {
     unsafe {
         CacheRegisterSyscacheCallback(i0 as c_int, syscache_cb, 0);
         0
     }
 }
-
 pub(crate) unsafe fn rel_is_plain_slow(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let mut o = [0u64; 5];
@@ -739,7 +641,6 @@ pub(crate) unsafe fn rel_is_plain_slow(p0: *const c_void, i0: i64) -> u64 {
         if plain && has_idx {
             let mut eb = sift_abi::SiftErrBuf::default();
             let mut la_ret: u64 = 0;
-
             let mut la_p0: *mut c_void = rel;
             if pg::sift_crt_pg_index_list(la_p0, &mut la_p0, &mut la_ret, &mut eb)
                 == sift_abi::SiftStatus::Ok
@@ -765,7 +666,6 @@ pub(crate) unsafe fn rel_is_plain_slow(p0: *const c_void, i0: i64) -> u64 {
         u64::from(plain)
     }
 }
-
 pub(crate) fn ops_can_track() -> u64 {
     unsafe {
         u64::from(
@@ -775,7 +675,6 @@ pub(crate) fn ops_can_track() -> u64 {
         )
     }
 }
-
 pub(crate) unsafe fn ops_in_pend_del(p0: *const c_void) -> u64 {
     unsafe {
         let target = &*p0.cast::<CRelFileLocator>();
@@ -797,7 +696,6 @@ pub(crate) unsafe fn ops_in_pend_del(p0: *const c_void) -> u64 {
         u64::from(found)
     }
 }
-
 pub(crate) unsafe fn maint_ctx_push(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let ec = p0.cast_mut().cast::<*mut c_void>();
@@ -808,12 +706,10 @@ pub(crate) unsafe fn maint_ctx_push(p0: *const c_void, i0: i64) -> u64 {
         0
     }
 }
-
 pub(crate) fn pg_index_retire_begin() -> u64 {
     index_retire_begin();
     0
 }
-
 pub(crate) fn test_disk_check(_i0: i64) -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
@@ -825,7 +721,6 @@ pub(crate) fn test_disk_check(_i0: i64) -> u64 {
         0
     }
 }
-
 pub(crate) fn rel_kind_and_name(i0: i64) -> u64 {
     unsafe {
         let relid = (i0 & 0xFFFF_FFFF) as u32;
@@ -837,7 +732,6 @@ pub(crate) fn rel_kind_and_name(i0: i64) -> u64 {
         }
     }
 }
-
 pub(crate) fn heap_of_rel(relid: u32) -> u32 {
     unsafe {
         match rel_kind_and_name(i64::from(relid)) as u8 {
@@ -846,7 +740,6 @@ pub(crate) fn heap_of_rel(relid: u32) -> u32 {
         }
     }
 }
-
 unsafe fn partition_lock_tag(p0: *const c_void, p1: *const c_void, i0: i64) -> CLockTag {
     unsafe {
         let mut lr = CLockRelId::default();
@@ -861,7 +754,6 @@ unsafe fn partition_lock_tag(p0: *const c_void, p1: *const c_void, i0: i64) -> C
         }
     }
 }
-
 unsafe fn worker_table(
     cache: &'static std::thread::LocalKey<Cell<*mut c_void>>,
     name: *const c_char,

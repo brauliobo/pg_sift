@@ -1,38 +1,4 @@
-//! C-ABI FFI cutover for:
-//! - `src/col/f2/agg/datum.c`
-//! - `src/col/f2/agg/scan_sink.c`
-//! - `src/col/f2/store/ops_hybrid.c`
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::agg::{SAGG_C_TEXT, SIFT_CELL_INT};
-use sift_abi::col::{
-    SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_NUMERIC, SIFT_COLT_UUID, SIFT_COLT_VARLENA,
-};
-use sift_abi::pg::JSONBOID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::leaf::pg::CF2Batch;
-use crate::leaf::pg::rd_off;
-use crate::leaf::pg::sift_f2as_pg_agg_arms_batch_ctrl;
-use crate::leaf::pg::sift_f2as_pg_agg_fold_slice;
-use crate::leaf::pg::sift_f2as_pg_agg_vet_slice;
-use crate::leaf::pg::sift_f2as_pg_datum_one;
-use crate::leaf::pg::sift_f2as_pg_hybrid_scan;
-use crate::leaf::pg::sift_f2as_pg_hybrid_survey;
-use crate::leaf::pg::sift_r3_pg_mcxt_switch;
-use crate::leaf::pg::wr_off;
-use crate::source::pred::CColView;
-use crate::source::table_arms::sift_agg_fold_cols;
-use crate::stats::colstat::{AggColStat, sift_agg_colstat_note};
-use sift_pg_agg_exec::compat::execution_kernels::group_dist::group_dist_dict_only;
-use sift_pg_agg_exec::{CSiftVec, SVEC_DATUM, SVEC_NUM64, SVEC_UUID};
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
-
 use crate::consts::{
     AGG_COL_SIZE, AGG_DCAP_BLOCK, AGG_DCAP_COUNT, AGG_DCAP_DIST, AGG_DCAP_FILTER, AGG_DCAP_GROUP,
     OFF_AC_CLS, OFF_AC_DICT_CAPS, OFF_AC_JSON, OFF_AC_LEAF, OFF_AC_VEC, OFF_AS_COLS, OFF_AS_EMIT,
@@ -40,18 +6,34 @@ use crate::consts::{
     OFF_AS_SCOPE_MEMBER, OFF_AS_SPEC, OFF_AS_STATS, OFF_SPEC_CPU_ROWS, OFF_SPEC_TID_RANGE,
     OFF_STATS_BATCHES, SIFT_COL_ARRLEN_LANES,
 };
-
+use crate::leaf::pg::{
+    CF2Batch, rd_off, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice,
+    sift_f2as_pg_agg_vet_slice, sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan,
+    sift_f2as_pg_hybrid_survey, sift_r3_pg_mcxt_switch, wr_off,
+};
+use crate::source::pred::CColView;
+use crate::source::table_arms::sift_agg_fold_cols;
+use crate::stats::colstat::{AggColStat, sift_agg_colstat_note};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SAGG_C_TEXT, SIFT_CELL_INT};
+use sift_abi::col::{
+    SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_NUMERIC, SIFT_COLT_UUID, SIFT_COLT_VARLENA,
+};
+use sift_abi::pg::JSONBOID;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_agg_exec::compat::execution_kernels::group_dist::group_dist_dict_only;
+use sift_pg_agg_exec::{CSiftVec, SVEC_DATUM, SVEC_NUM64, SVEC_UUID};
 use sift_pg_f2_storage::consts::SC_DICT_COLS;
-
-// Verified byte offsets in `AggScan` (6208B), `AggCol` (760B), `SiftAggSpec`, `SiftF2GranCounts` (200B), `SiftAggScanStats` (632B).
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const OFF_AS_NBINS: usize = 288;
 const OFF_AS_NDERIVED: usize = 304;
 const OFF_AS_BQ: usize = 336;
 const OFF_AS_BQ_UNCAST: usize = 344;
 const OFF_AS_STAT: usize = 5240;
-
 const OFF_SPEC_EXT: usize = 6904;
-
 const OFF_AC_TYPID: usize = 20;
 const OFF_AC_VALID: usize = 104;
 const OFF_AC_NAN: usize = 360;
@@ -61,10 +43,7 @@ const OFF_AC_TYPLEN: usize = 680;
 const OFF_AC_TYPBYVAL: usize = 682;
 const OFF_AC_BARE: usize = 683;
 const OFF_AC_IS_TABLE: usize = 684;
-
 const OFF_SQ_NPREDS: usize = 24;
-
-// (offset in SiftF2GranCounts, offset in SiftAggScanStats) pairs for u64 counter flush.
 const GRAN_TO_STATS_U64: [(usize, usize); 17] = [
     (0, 8),     // scanned -> grans
     (8, 16),    // pruned_zone
@@ -88,7 +67,6 @@ const OFF_GRANS_CACHE: usize = 88;
 const OFF_STATS_CACHE: usize = 96;
 const OFF_STATS_ROWS: usize = 240;
 const GRAN_COUNTS_SIZE: usize = 200;
-
 #[inline]
 fn col_def_value_lanes(d: &SiftColDef) -> c_int {
     let arrlen_head = d.col_type == SIFT_COLT_VARLENA
@@ -104,7 +82,6 @@ fn col_def_value_lanes(d: &SiftColDef) -> c_int {
         c_int::from(d.lanes)
     }
 }
-
 /// C-ABI mirror of `SiftHybridOps` (`src/core/store/ops.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -153,20 +130,15 @@ pub struct CSiftHybridOps {
     >,
     pub batch_scores: Option<unsafe extern "C" fn(*mut c_void, *mut *const f32, *mut u16) -> bool>,
 }
-
 const _: () = {
     assert!(size_of::<CSiftHybridOps>() == 88);
 };
-
 unsafe extern "C" fn hybrid_table_has_preds(q: *const c_void) -> bool {
     unsafe { rd_off::<c_int>(q, OFF_SQ_NPREDS) > 0 }
 }
-
 use crate::leaf::trampolines::{
     sift_agg_fold_batch_scored, sift_agg_fold_begin, sift_agg_fold_end,
 };
-
-/// Exported `SiftHybridOps` vtable (`src/col/f2/store/ops_hybrid.c`).
 #[unsafe(no_mangle)]
 pub static sift_f2_hybrid_ops: CSiftHybridOps = CSiftHybridOps {
     numeric_keys: true,
@@ -182,12 +154,10 @@ pub static sift_f2_hybrid_ops: CSiftHybridOps = CSiftHybridOps {
     open_hybrid: None,
     batch_scores: None,
 };
-
 #[inline]
 fn nan_cell(cv: &CColView, r: usize) -> bool {
     !cv.tag.is_null() && unsafe { *cv.tag.add(r) } != 0
 }
-
 unsafe fn fill_native_key(
     c: *mut c_void,
     head: &CColView,
@@ -195,7 +165,6 @@ unsafe fn fill_native_key(
     n: c_int,
     mask: *const u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (key_only, json, is_table, def_ptr) = (
             rd_off::<bool>(c, OFF_AC_KEY_ONLY),
@@ -219,10 +188,8 @@ unsafe fn fill_native_key(
             c.byte_add(OFF_AC_VALID).cast::<u64>(),
             c.byte_add(OFF_AC_NAN).cast::<u64>(),
         );
-
         ptr::write_bytes(valid, 0, VEC_WORDS);
         ptr::write_bytes(nan, 0, VEC_WORDS);
-
         let nu = n.max(0) as usize;
         if !for_each_mask_row(mask, nu, |w, b, i| {
             let r = (off as usize) + i;
@@ -241,7 +208,6 @@ unsafe fn fill_native_key(
                 let sp = (*head.s.add(r)).cast::<u8>();
                 let mut hi_b = [0u8; 8];
                 let mut lo_b = [0u8; 8];
-
                 ptr::copy_nonoverlapping(sp, hi_b.as_mut_ptr(), 8);
                 ptr::copy_nonoverlapping(sp.add(8), lo_b.as_mut_ptr(), 8);
                 *v.data.cast::<[u64; 2]>().add(i) =
@@ -265,7 +231,6 @@ unsafe fn fill_native_key(
         true
     }
 }
-
 fn for_each_mask_row(
     mask: *const u64,
     nu: usize,
@@ -292,11 +257,6 @@ fn for_each_mask_row(
     }
     true
 }
-
-/// Rust worker behind `sift_f2_agg_fill_datum` (`datum.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
     c: *mut c_void,
     views: *const CColView,
@@ -306,7 +266,6 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
     mask: *const u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         'body: {
             let leaf = rd_off::<c_int>(c, OFF_AC_LEAF);
@@ -371,39 +330,29 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
         err_status(err)
     }
 }
-
-/// Direct export of `sift_f2_agg_scan_leaves` (`scan_sink.c`).
-///
-/// # Safety
-/// `s` and `nleaves` must be valid pointers.
 pub(crate) unsafe extern "C" fn sift_f2_agg_scan_leaves(
     s: *const c_void,
     nleaves: *mut c_int,
 ) -> *mut c_int {
-    let ncols = unsafe { rd_off::<c_int>(s, OFF_AS_NCOLS) }.max(0) as usize;
-    let cols = unsafe { rd_off::<*const u8>(s, OFF_AS_COLS) };
-    let leaves =
-        unsafe { host_alloc_in(ptr::null_mut(), ncols.max(1) * size_of::<c_int>(), 4, false) }
+    unsafe {
+        let ncols = (rd_off::<c_int>(s, OFF_AS_NCOLS)).max(0) as usize;
+        let cols = { rd_off::<*const u8>(s, OFF_AS_COLS) };
+        let leaves = (host_alloc_in(ptr::null_mut(), ncols.max(1) * size_of::<c_int>(), 4, false))
             .cast::<c_int>();
-    let mut n = 0usize;
-    if !leaves.is_null() {
-        for i in 0..ncols {
-            let lf = unsafe { ptr::read(cols.add(i * AGG_COL_SIZE + OFF_AC_LEAF).cast::<c_int>()) };
-            if lf >= 0 {
-                unsafe { *leaves.add(n) = lf };
-                n += 1;
+        let mut n = 0usize;
+        if !leaves.is_null() {
+            for i in 0..ncols {
+                let lf = ptr::read(cols.add(i * AGG_COL_SIZE + OFF_AC_LEAF).cast::<c_int>());
+                if lf >= 0 {
+                    *leaves.add(n) = lf;
+                    n += 1;
+                }
             }
         }
+        sift_pg_base::guard::write_opt(nleaves, n as c_int);
+        leaves
     }
-    // SAFETY: caller guarantees `nleaves` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(nleaves, n as c_int) };
-    leaves
 }
-
-/// Pure-Rust export of `sift_f2_agg_flush_grans` (`scan_sink.c`).
-///
-/// # Safety
-/// `s` must be a valid `AggScan *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut c_void) {
     if s.is_null() {
@@ -417,7 +366,6 @@ pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut c_void) {
             let cur: u64 = rd_off(stats, soff);
             wr_off(stats, soff, cur.wrapping_add(add));
         }
-        // SiftScanCacheStats: 8 u64s (hits[4] + misses[4]) = 64 bytes.
         let gc = grans.byte_add(OFF_GRANS_CACHE).cast::<u64>();
         let sc = stats.byte_add(OFF_STATS_CACHE).cast::<u64>();
         for i in 0..8usize {
@@ -426,11 +374,6 @@ pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut c_void) {
         ptr::write_bytes(grans.cast::<u8>(), 0, GRAN_COUNTS_SIZE);
     }
 }
-
-/// Pure-Rust export of `sift_f2_agg_can_part_dict` (`scan_sink.c`).
-///
-/// # Safety
-/// `s` must be a valid `AggScan *`.
 pub(crate) unsafe extern "C" fn sift_f2_agg_can_part_dict(s: *const c_void) -> bool {
     if s.is_null() {
         return false;
@@ -478,21 +421,14 @@ pub(crate) unsafe extern "C" fn sift_f2_agg_can_part_dict(s: *const c_void) -> b
         true
     }
 }
-
-/// Rust worker behind `sift_f2_agg_sink` (`scan_sink.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
     arg: *mut c_void,
     b_ptr: *const CF2Batch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         'body: {
-            let s = arg;
-            let b = &*b_ptr;
+            let (s, b) = (arg, &*b_ptr);
             let stats: *mut c_void = rd_off(s, OFF_AS_STATS);
             let mut visible = false;
             sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, err);
@@ -541,7 +477,6 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
                         n,
                         err,
                     );
-
                     if err_failed(err) {
                         break;
                     }
@@ -553,7 +488,6 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
         err_status(err)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_rs_f2_index_datum(
     def: *const SiftColDef,
@@ -567,11 +501,11 @@ pub unsafe extern "C" fn sift_r3_rs_f2_index_datum(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res =
-        unsafe { sift_f2as_pg_datum_one(0, def, typid, typlen, typbyval, head, r, cx, d_out, err) };
-    unsafe { crate::common::finish_out(out, err, res) }
+    unsafe {
+        let res = sift_f2as_pg_datum_one(0, def, typid, typlen, typbyval, head, r, cx, d_out, err);
+        crate::common::finish_out(out, err, res)
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_rs_f2_table_datum(
     def: *const SiftColDef,
@@ -585,6 +519,8 @@ pub unsafe extern "C" fn sift_r3_rs_f2_table_datum(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = unsafe { sift_f2as_pg_datum_one(1, def, typid, typlen, bare, cv, r, cx, d_out, err) };
-    unsafe { crate::common::finish_out(out, err, res) }
+    unsafe {
+        let res = sift_f2as_pg_datum_one(1, def, typid, typlen, bare, cv, r, cx, d_out, err);
+        crate::common::finish_out(out, err, res)
+    }
 }

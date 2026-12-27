@@ -1,26 +1,18 @@
-//! Thin FFI wrappers for maintenance merge selection, span sweep-line, settled ring,
-//! overlay interval cover, and DV rekey helpers (`maint/{merge_pick,overlay,dvfold,view}.c`).
-//! Algorithmic logic lives in `#![forbid(unsafe_code)]` `sift_f1_col::maint_pick`.
-
+use crate::bm25::SiftSegEntry;
+use crate::maint::maint_part_kb;
 use core::cell::RefCell;
 use core::ffi::c_int;
-
 use sift_f1_col::maint::DvMove;
 use sift_f1_col::maint_pick::{
     SettledCut, SettledState, cheapest_window_start, dv_rekey_lookup, relocated_moves_from_recut,
     share_superblock, span_cover, spans_apart,
 };
-
-use crate::bm25::SiftSegEntry;
-use crate::maint::maint_part_kb;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCSbSpanC {
     pub lo: u32,
     pub hi: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SbSpansC {
@@ -30,14 +22,12 @@ pub struct SbSpansC {
     pub by_tid: bool,
     pub _pad1: [u8; 7],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct KeySpanC {
     pub lo: i64,
     pub hi: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftDvMoveC {
@@ -48,15 +38,12 @@ pub struct SiftDvMoveC {
     pub unit2: u32,
     pub _pad: u32,
 }
-
 thread_local! {
     static SETTLED: RefCell<SettledState> = RefCell::new(SettledState::new());
 }
-
 fn with_settled_state<R>(f: impl FnOnce(&mut SettledState) -> R) -> R {
     SETTLED.with(|cell| f(&mut cell.borrow_mut()))
 }
-
 fn current_cut(work_mem_kb: c_int) -> SettledCut {
     use core::sync::atomic::Ordering;
     #[cfg(feature = "testing")]
@@ -69,9 +56,6 @@ fn current_cut(work_mem_kb: c_int) -> SettledCut {
         segment_kb,
     }
 }
-
-/// # Safety
-/// `out` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_rs_maint_segs_settle(
     index_oid: u32,
     work_mem_kb: c_int,
@@ -79,13 +63,9 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_segs_settle(
     nout: c_int,
 ) {
     let cut = current_cut(work_mem_kb);
-    // SAFETY: `out` has `nout` valid entries when non-null and positive.
     let slice = unsafe { crate::guard::opt_slice(out, nout.max(0) as usize) };
     with_settled_state(|st| st.settle(index_oid, cut, slice.iter().map(|e| e.seg_gen)));
 }
-
-/// # Safety
-/// `sel` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_rs_maint_merge_settled(
     index_oid: u32,
     work_mem_kb: c_int,
@@ -93,19 +73,14 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_settled(
     n: c_int,
 ) -> bool {
     let cut = current_cut(work_mem_kb);
-    // SAFETY: `sel` has `n` valid entries when non-null and positive.
     let slice = unsafe { crate::guard::opt_slice(sel, n.max(0) as usize) };
     with_settled_state(|st| st.is_settled(index_oid, cut, slice.iter().map(|e| e.seg_gen)))
 }
-
-/// # Safety
-/// `a`, `b` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_rs_maint_share_superblock(
     a: *const SbSpansC,
     b: *const SbSpansC,
     allowed: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.is_null() || b.is_null() {
             return false;
@@ -120,37 +95,27 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_share_superblock(
         share_superblock(&va, &vb, allowed.max(0) as u64)
     }
 }
-
-/// Pure-Rust sweep-line check: do all `n` segments share at most `allowed` superblocks pairwise?
-///
-/// # Safety
-/// `spans` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_rs_maint_spans_apart(
     spans: *const SbSpansC,
     n: c_int,
     allowed: c_int,
 ) -> bool {
-    let nu = n.max(0) as usize;
-    if nu < 2 || spans.is_null() {
-        return true;
-    }
-    // SAFETY: `spans` has `nu` valid elements.
-    let ss = unsafe { core::slice::from_raw_parts(spans, nu) };
-    let mut iv: Vec<(u32, u32, usize)> = Vec::new();
-    for (idx, sp) in ss.iter().enumerate() {
-        // SAFETY: `sp.r` has `sp.n` valid spans when non-null.
-        let r = unsafe { crate::guard::opt_slice(sp.r, sp.n as usize) };
-        for s in r {
-            iv.push((s.lo, s.hi, idx));
+    unsafe {
+        let nu = n.max(0) as usize;
+        if nu < 2 || spans.is_null() {
+            return true;
         }
+        let ss = core::slice::from_raw_parts(spans, nu);
+        let mut iv: Vec<(u32, u32, usize)> = Vec::new();
+        for (idx, sp) in ss.iter().enumerate() {
+            let r = crate::guard::opt_slice(sp.r, sp.n as usize);
+            for s in r {
+                iv.push((s.lo, s.hi, idx));
+            }
+        }
+        spans_apart(iv, allowed.max(0) as u64)
     }
-    spans_apart(iv, allowed.max(0) as u64)
 }
-
-/// Moves the `fan` consecutive entries of `sel[0..n)` with minimum total bytes to the front.
-///
-/// # Safety
-/// `sel` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_rs_maint_cheapest_window(
     sel: *mut SiftSegEntry,
     n: c_int,
@@ -161,23 +126,16 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_cheapest_window(
     if nu <= fu || sel.is_null() {
         return n;
     }
-    // SAFETY: `sel` has `nu` valid entries.
     let slice = unsafe { core::slice::from_raw_parts_mut(sel, nu) };
     let bytes: Vec<u64> = slice.iter().map(|e| e.bytes).collect();
     let at = cheapest_window_start(&bytes, fu);
     slice.copy_within(at..(at + fu), 0);
     fu as c_int
 }
-
-/// Computes merged interval cover width of `sp[0..nspan)` in place.
-///
-/// # Safety
-/// `sp` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_rs_maint_span_cover(sp: *mut KeySpanC, nspan: u64) -> f64 {
     if nspan == 0 || sp.is_null() {
         return 0.0;
     }
-    // SAFETY: `sp` has `nspan` elements.
     let slice = unsafe { core::slice::from_raw_parts_mut(sp, nspan as usize) };
     let mut pairs: Vec<(i64, i64)> = slice.iter().map(|s| (s.lo, s.hi)).collect();
     let cover = span_cover(&mut pairs);
@@ -187,7 +145,6 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_span_cover(sp: *mut KeySpanC, nspa
     }
     cover
 }
-
 impl From<&SiftDvMoveC> for DvMove {
     fn from(m: &SiftDvMoveC) -> Self {
         Self {
@@ -199,11 +156,6 @@ impl From<&SiftDvMoveC> for DvMove {
         }
     }
 }
-
-/// Pure-Rust binary search for `dvfold.c:rekey_target()`.
-///
-/// # Safety
-/// `moves`, `gen2_out`, `unit2_out` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_rs_dv_rekey_target(
     moves: *const SiftDvMoveC,
     nmoves: c_int,
@@ -212,27 +164,20 @@ pub(crate) unsafe fn sift_rs_dv_rekey_target(
     gen2_out: *mut u64,
     unit2_out: *mut u32,
 ) -> bool {
-    // SAFETY: `moves` has `nmoves` sorted elements when non-null and positive.
-    let ms = unsafe { crate::guard::opt_slice(moves, nmoves.max(0) as usize) };
-    if ms.is_empty() || gen2_out.is_null() || unit2_out.is_null() {
-        return false;
-    }
-    let dm: Vec<DvMove> = ms.iter().map(DvMove::from).collect();
-    let Some((gen2, unit2)) = dv_rekey_lookup(&dm, seg_gen, unit) else {
-        return false;
-    };
-    // SAFETY: out pointers verified non-null above.
     unsafe {
+        let ms = crate::guard::opt_slice(moves, nmoves.max(0) as usize);
+        if ms.is_empty() || gen2_out.is_null() || unit2_out.is_null() {
+            return false;
+        }
+        let dm: Vec<DvMove> = ms.iter().map(DvMove::from).collect();
+        let Some((gen2, unit2)) = dv_rekey_lookup(&dm, seg_gen, unit) else {
+            return false;
+        };
         *gen2_out = gen2;
         *unit2_out = unit2;
+        true
     }
-    true
 }
-
-/// Builds `SiftDvMoveC` slices for `maint.c:maint_relocated()`.
-///
-/// # Safety
-/// `moves_out` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_rs_maint_relocated_moves(
     seg_gen: u64,
     gen2: u64,
@@ -243,7 +188,6 @@ pub(crate) unsafe fn sift_rs_maint_relocated_moves(
     if moves_out.is_null() {
         return 0;
     }
-    // SAFETY: `moves_out` has space for 65 entries (`moves.len() <= 65`).
     let dst = unsafe { core::slice::from_raw_parts_mut(moves_out, moves.len()) };
     for (out, m) in dst.iter_mut().zip(&moves) {
         *out = SiftDvMoveC {

@@ -1,18 +1,8 @@
-//! Unified Rust dispatcher for `SIFT_TESTING` Format 1 SQL functions (counters,
-//! segment inspection, damage tests, query/preagg tests, shred/granule tests, and misc core tests).
-
-use crate::leaves::pg_leaf;
-use crate::leaves::testing;
-use crate::test::store;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::guard::call_host;
+use crate::leaves::{pg_leaf, testing};
 use crate::test::misc::dispatch_extra_test;
 use crate::test::scope_sql::dispatch_scope;
+use crate::test::store;
 use crate::{
     host::f1::sift_rs_test_col_damage_step, host::f1::sift_rs_test_unit_cube_damage,
     host::types::SiftTestDamageC,
@@ -40,12 +30,14 @@ use crate::{
     test::shred::sift_rs_test_shred_payloads, test::shred::sift_rs_test_shred_recheck,
     test::shred::sift_rs_test_shred_summary,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(super) const TEST_NOWBUF: i64 = 1;
 #[allow(unused_imports)]
 pub(super) use crate::abi::consts::ACCESS_SHARE;
 pub(super) const ROW_EXCL: i64 = 3;
-
 unsafe extern "C" {
     fn sift_cpg_f1t_rows_within(
         seg: *mut crate::host::types::SiftColSegmentC,
@@ -55,11 +47,9 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 pub(super) fn f1t_open_col(oid: u32, lock: i64, am_check: i64) -> Result<*mut c_void, SiftError> {
     crate::test::scope::open_col(oid, lock as c_int, am_check)
 }
-
 pub(super) fn f1t_dir_read(
     index: *mut HostRel,
 ) -> Result<(*mut c_void, *const c_void, c_int, u32), SiftError> {
@@ -71,14 +61,11 @@ pub(super) fn f1t_dir_read(
     )?;
     Ok((snap, segs.cast(), count, version as u32))
 }
-
-pub(super) use crate::test::misc::cstr_arg as f1t_cstr;
-pub(super) use crate::test::misc::res_row as f1t_result_row;
+pub(super) use crate::test::misc::{cstr_arg as f1t_cstr, res_row as f1t_result_row};
 use crate::test::store::next_stored_unit;
 pub(super) fn f1t_text_datum(s: &str) -> Result<usize, SiftError> {
     crate::test::misc::text_datum_bytes(s.as_bytes())
 }
-
 pub(super) fn run_seg_srf(
     fcinfo: *mut HostCallInfo,
     which: c_int,
@@ -89,20 +76,20 @@ pub(super) fn run_seg_srf(
     slen: u32,
     op_code: c_int,
 ) -> Result<(), SiftError> {
-    let oid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
-    let index = f1t_open_col(oid, ACCESS_SHARE, am_check)?;
-    let mut rsi = ptr::null_mut();
-    let res = (|| -> Result<(), SiftError> {
-        unsafe { pg_leaf!(sift_cpg_srf_init, fcinfo, &mut rsi) }?;
-        if which == 10 {
-            let mc_res = unsafe { pg_leaf!([mc_res], testing::sift_cm_test_format_one, index) }?;
-            if !mc_res {
-                return Ok(());
+    unsafe {
+        let oid = sift_cpg_arg_oid(fcinfo, 0);
+        let index = f1t_open_col(oid, ACCESS_SHARE, am_check)?;
+        let mut rsi = ptr::null_mut();
+        let res = (|| -> Result<(), SiftError> {
+            (pg_leaf!(sift_cpg_srf_init, fcinfo, &mut rsi))?;
+            if which == 10 {
+                let mc_res = pg_leaf!([mc_res], testing::sift_cm_test_format_one, index)?;
+                if !mc_res {
+                    return Ok(());
+                }
             }
-        }
-        let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
-        let mcxt = unsafe { sift_cpg_mcxt_current() };
-        unsafe {
+            let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
+            let mcxt = sift_cpg_mcxt_current();
             sift_rs_test_seg_inspect(
                 which,
                 rsi,
@@ -116,12 +103,11 @@ pub(super) fn run_seg_srf(
                 slen,
                 op_code,
             )
-        }
-    })();
-    unsafe { crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int) };
-    res
+        })();
+        crate::pg_prim::sift_cpg_index_close(index.cast(), ACCESS_SHARE as c_int);
+        res
+    }
 }
-
 struct Scan {
     ts: *mut c_void,
     schema: *mut c_void,
@@ -154,7 +140,6 @@ where
     };
     f(&sc).and(crate::test::misc::close_test_scan(scan))
 }
-
 fn run_blob_damage(fcinfo: *mut HostCallInfo, is_run: bool) -> Result<usize, SiftError> {
     let (oid, maxunits) = unsafe { (sift_cpg_arg_oid(fcinfo, 0), sift_cpg_arg_i32(fcinfo, 1)) };
     let mut d = CBlobDamage::default();
@@ -189,9 +174,7 @@ fn run_blob_damage(fcinfo: *mut HostCallInfo, is_run: bool) -> Result<usize, Sif
     ];
     f1t_result_row(fcinfo, &vals, &[false; 12])
 }
-
 fn run_section_damage(fcinfo: *mut HostCallInfo, which: c_int) -> Result<usize, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let oid = sift_cpg_arg_oid(fcinfo, 0);
         let stride = if which == 0 {
@@ -212,7 +195,6 @@ fn run_section_damage(fcinfo: *mut HostCallInfo, which: c_int) -> Result<usize, 
                     continue;
                 }
                 let mut seg = ptr::null_mut();
-
                 pg_leaf!(
                     crate::host::f1::sift_rs_cseg_open,
                     index.cast(),
@@ -271,11 +253,6 @@ fn run_section_damage(fcinfo: *mut HostCallInfo, which: c_int) -> Result<usize, 
         f1t_result_row(fcinfo, &vals, &[false; 4])
     }
 }
-
-/// Unified Rust entrypoint for all 138 `F1T_D` test SQL functions.
-///
-/// # Safety
-/// `fcinfo`, `out_d`, `out_isnull`, and `eb` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_test_sql(
     id: i32,
@@ -284,30 +261,28 @@ pub unsafe extern "C" fn sift_rs_f1_test_sql(
     out_isnull: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        unsafe {
+    unsafe {
+        let _f = || {
             *out_d = 0;
             *out_isnull = false;
-        }
-        let d = if id >= 141 {
-            dispatch_extra_test(id, fcinfo, unsafe { &mut *out_isnull })?
-        } else if id >= 80 {
-            dispatch_scope(id, fcinfo, unsafe { &mut *out_isnull })?
-        } else {
-            dispatch_store(id, fcinfo, unsafe { &mut *out_isnull })?
+            let d = if id >= 141 {
+                dispatch_extra_test(id, fcinfo, &mut *out_isnull)?
+            } else if id >= 80 {
+                dispatch_scope(id, fcinfo, &mut *out_isnull)?
+            } else {
+                dispatch_store(id, fcinfo, &mut *out_isnull)?
+            };
+            *out_d = d;
+            Ok(())
         };
-        unsafe { *out_d = d };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(eb, _f) }
+        crate::guard::run_ffi(eb, _f)
+    }
 }
-
 fn dispatch_store(
     id: i32,
     fcinfo: *mut HostCallInfo,
     isnull: &mut bool,
 ) -> Result<usize, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if (0..=18).contains(&id) {
             let reset = id <= 11 && sift_cpg_arg_bool(fcinfo, 0);
@@ -360,7 +335,6 @@ fn dispatch_store(
                         let Some((seg, u)) = next_stored_unit(ts)? else {
                             break;
                         };
-
                         sift_rs_test_unit_cube_damage(
                             seg.cast(),
                             u,
@@ -420,7 +394,6 @@ fn dispatch_store(
                                 break;
                             };
                             units += 1;
-
                             sift_rs_test_col_damage_step(
                                 sec,
                                 schema.cast(),
@@ -474,7 +447,6 @@ fn dispatch_store(
                     match id {
                         41 => {
                             let scan = &*ts.cast::<crate::test::misc::TestScanRs>();
-
                             sift_rs_test_col_tids(
                                 rsi,
                                 src.cast(),
@@ -489,7 +461,6 @@ fn dispatch_store(
                         }
                         42 => {
                             let leaf = sift_cpg_arg_i32(fcinfo, 1);
-
                             pg_leaf!(sift_rs_test_col_zones, rsi, src.cast(), leaf, qtcbs.cast())
                         }
                         43 => {
@@ -497,7 +468,6 @@ fn dispatch_store(
                             let mask = sift_cpg_arg_i32(fcinfo, 2) as u32;
                             let (deftag, mixed) =
                                 (sift_cpg_arg_i32(fcinfo, 3), sift_cpg_arg_bool(fcinfo, 4));
-
                             sift_rs_test_col_types(
                                 rsi,
                                 src.cast(),
@@ -514,7 +484,6 @@ fn dispatch_store(
                                 (sift_cpg_arg_i32(fcinfo, 1), sift_cpg_arg_i32(fcinfo, 2));
                             let (mut u, mut a, mut ng, mut r, mut tot) =
                                 (0i64, 0i64, 0i32, 0i64, 0i64);
-
                             sift_rs_test_col_pagg_fold(
                                 src.cast(),
                                 schema.cast(),
@@ -533,7 +502,6 @@ fn dispatch_store(
                         }
                         _ => {
                             let (mut u, mut jn) = (0i64, 0i64);
-
                             pg_leaf!(
                                 sift_rs_test_col_zone_flags,
                                 src.cast(),
@@ -619,7 +587,6 @@ fn dispatch_store(
                     sift_cpg_arg_i32(fcinfo, 2),
                 );
                 let (mut framed, mut ab, mut bb, mut fail) = (0, 0u32, 0u32, 0);
-
                 sift_rs_test_f2_framed_chunks(
                     is_str,
                     n,
@@ -652,7 +619,6 @@ fn dispatch_store(
                         index
                     )?;
                     let mcxt = sift_cpg_mcxt_current();
-
                     sift_rs_test_part_bounds(
                         pc_p2,
                         index.cast(),

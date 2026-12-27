@@ -1,22 +1,12 @@
-//! C-ABI FFI cutover for:
-//! - `src/col/f2/agg/proj/sort_ios.c` (`col/f2/agg/proj/sort_ios.h`)
-//! - `src/col/f2/agg/proj/sort_limit.c` (`col/f2/agg/proj/sort_limit.h`)
-
+use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_free_ptr};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{HostMemCtx, HostRel};
-use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, limit_rows, sort_ios_type_ok, vet_cache_idx};
-
-use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_free_ptr};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, limit_rows, sort_ios_type_ok, vet_cache_idx};
 use sift_pg_agg_exec::f2_proj::CSiftCell;
-
-/// Maximum attributes in `SortIosCols` (`SORT_IOS_MAX` in `sort_ios.h`).
 pub const SORT_IOS_MAX: usize = 8;
-
-/// C-ABI layout of `SortIosCols`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSortIosCols {
@@ -24,8 +14,6 @@ pub struct CSortIosCols {
     pub att: [i16; SORT_IOS_MAX],
     pub leaf: [i16; SORT_IOS_MAX],
 }
-
-/// C-ABI layout of `SiftProjVetEnt`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftProjVetEnt {
@@ -33,38 +21,26 @@ pub struct CSiftProjVetEnt {
     pub tup: *mut c_void,
     pub valid: bool,
 }
-
-/// C-ABI layout of `SiftProjVetCache`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftProjVetCache {
     pub ents: *mut CSiftProjVetEnt,
     pub slot: *mut c_void,
 }
-
 const _: () = {
     assert!(size_of::<CSortIosCols>() == 36);
     assert!(size_of::<CSiftProjVetEnt>() == 24);
     assert!(size_of::<CSiftProjVetCache>() == 16);
 };
-
 use crate::proj::sort::{
     sift_r3_pg_drop_slot, sift_r3_pg_sort_bound_fixed, sift_r3_pg_sort_exec_limit_vals,
     sift_r3_pg_sort_ios_answers, sift_r3_pg_sort_ios_fill_slot, sift_r3_pg_sort_plan_limit_vals,
     sift_r3_pg_vet_cache_copy_minimal, sift_r3_pg_vet_cache_copy_out,
     sift_r3_pg_vet_cache_make_slot,
 };
-
-/// Returns whether a column of PostgreSQL type OID `typid` can reconstruct its datum
-/// from projection cells (`sift_agg_sort_ios_type`).
 pub(crate) fn sift_agg_sort_ios_type(typid: u32) -> bool {
     sort_ios_type_ok(typid)
 }
-
-/// Rust worker behind `sift_agg_sort_ios_fill`.
-///
-/// # Safety
-/// Pointers must be valid for the call duration.
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
     slot: *mut c_void,
     cols: *const CSortIosCols,
@@ -74,7 +50,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = (|| -> bool {
             if slot.is_null() || cols.is_null() || row.is_null() {
@@ -93,11 +68,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
         finish_out(out, err, _res)
     }
 }
-
-/// Rust worker behind `sift_agg_sort_ios_answers`.
-///
-/// # Safety
-/// Pointers must be valid for the call duration.
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_answers(
     guard: *mut c_void,
     snap: *mut sift_abi::HostSnap,
@@ -107,21 +77,16 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_answers(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = (|| -> bool {
-        if guard.is_null() || snap.is_null() || rel.is_null() || vmbuf.is_null() {
-            return false;
-        }
-        // SAFETY: guarded PG visibility-map + manifest check hook.
-        unsafe { sift_r3_pg_sort_ios_answers(guard, snap, rel, addr, vmbuf, err) }
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+    unsafe {
+        let _res: bool = (|| -> bool {
+            if guard.is_null() || snap.is_null() || rel.is_null() || vmbuf.is_null() {
+                return false;
+            }
+            sift_r3_pg_sort_ios_answers(guard, snap, rel, addr, vmbuf, err)
+        })();
+        finish_out(out, err, _res)
+    }
 }
-
-/// Rust worker behind `sift_proj_vet_cache_put`.
-///
-/// # Safety
-/// `c`, `cx`, and `src` must be valid pointers.
 pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_put(
     c: *mut CSiftProjVetCache,
     cx: *mut HostMemCtx,
@@ -129,7 +94,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_put(
     src: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         (|| {
             if c.is_null() || src.is_null() {
@@ -165,11 +129,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_put(
         err_status(err)
     }
 }
-
-/// Rust worker behind `sift_proj_vet_cache_take`.
-///
-/// # Safety
-/// `c` and `dst` must be valid pointers.
 pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_take(
     c: *mut CSiftProjVetCache,
     tid: u64,
@@ -177,7 +136,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_take(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = (|| -> bool {
             if c.is_null() || dst.is_null() {
@@ -202,55 +160,40 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_take(
         finish_out(out, err, _res)
     }
 }
-
-/// Rust worker behind `sift_proj_vet_cache_end`.
-///
-/// # Safety
-/// `c` must be null or a valid `SiftProjVetCache`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_end(
     c: *mut CSiftProjVetCache,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| {
-        if c.is_null() {
-            return;
-        }
-        // SAFETY: `c` is valid.
-        let cache = unsafe { &mut *c };
-        if !cache.slot.is_null() {
-            // SAFETY: guarded PG slot drop hook.
-            unsafe { sift_r3_pg_drop_slot(cache.slot.cast(), err) };
-        }
-        cache.slot = ptr::null_mut();
-        cache.ents = ptr::null_mut();
-    })();
-    err_status(err)
+    unsafe {
+        (|| {
+            if c.is_null() {
+                return;
+            }
+            let cache = &mut *c;
+            if !cache.slot.is_null() {
+                sift_r3_pg_drop_slot(cache.slot.cast(), err);
+            }
+            cache.slot = ptr::null_mut();
+            cache.ents = ptr::null_mut();
+        })();
+        err_status(err)
+    }
 }
-
-/// Rust worker behind `sift_agg_sort_bound_fixed`.
-///
-/// # Safety
-/// `e` must be null or a valid PG `Node *`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_bound_fixed(
     e: *const c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: bool = (|| -> bool {
-        if e.is_null() {
-            return true;
-        }
-        // SAFETY: guarded PG expression walk hook.
-        unsafe { sift_r3_pg_sort_bound_fixed(e, err) }
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+    unsafe {
+        let _res: bool = (|| -> bool {
+            if e.is_null() {
+                return true;
+            }
+            sift_r3_pg_sort_bound_fixed(e, err)
+        })();
+        finish_out(out, err, _res)
+    }
 }
-
-/// Rust worker behind `sift_agg_sort_plan_limit`.
-///
-/// # Safety
-/// `root` and `q` must be valid PG pointers.
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_plan_limit(
     root: *mut sift_abi::HostPlannerInfo,
     q: *const c_void,
@@ -258,22 +201,16 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_plan_limit(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: c_int = (|| -> c_int {
-        let mut n = guess;
-        let mut off = 0i64;
-        // SAFETY: guarded PG expression estimator hook.
-        unsafe { sift_r3_pg_sort_plan_limit_vals(root, q, guess, &mut n, &mut off, err) };
-        return_on_error!(err, -1);
-        limit_rows(n, off)
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+    unsafe {
+        let _res: c_int = (|| -> c_int {
+            let (mut n, mut off) = (guess, 0i64);
+            sift_r3_pg_sort_plan_limit_vals(root, q, guess, &mut n, &mut off, err);
+            return_on_error!(err, -1);
+            limit_rows(n, off)
+        })();
+        finish_out(out, err, _res)
+    }
 }
-
-/// Rust worker behind `sift_agg_sort_exec_limit`.
-///
-/// # Safety
-/// `limit_expr`, `offset_expr`, and `econtext` must be valid PG pointers (or null).
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_exec_limit(
     limit_expr: *mut c_void,
     offset_expr: *mut c_void,
@@ -281,15 +218,12 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_exec_limit(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res: c_int = (|| -> c_int {
-        if limit_expr.is_null() {
-            return -1;
-        }
-        let mut has_limit = false;
-        let mut n = 0i64;
-        let mut off = 0i64;
-        // SAFETY: guarded PG expression evaluation hook.
-        unsafe {
+    unsafe {
+        let _res: c_int = (|| -> c_int {
+            if limit_expr.is_null() {
+                return -1;
+            }
+            let (mut has_limit, mut n, mut off) = (false, 0i64, 0i64);
             sift_r3_pg_sort_exec_limit_vals(
                 limit_expr,
                 offset_expr,
@@ -299,12 +233,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_exec_limit(
                 &mut off,
                 err,
             );
-        }
-        if err_failed(err) || !has_limit {
-            return -1;
-        }
-        limit_rows(n, off)
-    })();
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, _res) }
+            if err_failed(err) || !has_limit {
+                return -1;
+            }
+            limit_rows(n, off)
+        })();
+        finish_out(out, err, _res)
+    }
 }

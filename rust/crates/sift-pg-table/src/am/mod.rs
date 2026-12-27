@@ -1,6 +1,3 @@
-//! Table AM entrypoints, options, router, utility hooks, WAL decoding, vacuum helpers,
-//! and visibility-map orphan/recycle FFI bindings.
-
 pub mod col_opts;
 pub mod entry;
 pub mod leaf;

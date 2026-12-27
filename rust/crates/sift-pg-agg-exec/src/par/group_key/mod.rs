@@ -1,36 +1,22 @@
-//! Live C-ABI exports for `src/agg/par/group_key.h`, replacing `src/agg/par/group_key.c` (371 LOC).
-//!
-//! Pure worker-thread group key layout, slot/row conversion, record pack/parse, and comparison.
-
 use sift_abi::agg::SIFT_STR_NULL;
 mod record;
-
-pub use record::*;
-
+use crate::abi::par::SIFT_PAR_GROUP_BY_KEY;
+use crate::c::sift_host_limit_get;
+use crate::consts::{
+    SIFT_PAR_GROUP_KEY_WORDS, SIFT_PAR_GROUP_MAX_KEYS, SIFT_PAR_GROUP_MAX_SUM,
+    SIFT_PAR_GROUP_TOPK_MAX,
+};
+use crate::group::cmp::{CSiftCompact, cmp_intern_h, cmp_layout, cmp_reserve};
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::ptr;
-
+pub use record::*;
 use sift_ht::hash::{hash_lenpfx, hash1};
+use sift_pg_core::sys::runtime::shm_par::CRadixOut;
 use sift_simd::agg::f8_cmp;
 use sift_vec::float_ord::{NanFoldTable, NanOp};
-
-use crate::c::sift_host_limit_get;
-use sift_pg_core::sys::runtime::shm_par::CRadixOut;
-
-use crate::group::cmp::{CSiftCompact, cmp_intern_h, cmp_layout, cmp_reserve};
-
-use crate::abi::par::SIFT_PAR_GROUP_BY_KEY;
-use crate::consts::SIFT_PAR_GROUP_KEY_WORDS;
-use crate::consts::SIFT_PAR_GROUP_MAX_KEYS;
-use crate::consts::SIFT_PAR_GROUP_MAX_SUM;
-use crate::consts::SIFT_PAR_GROUP_TOPK_MAX;
 const ROWS_HALF_SLOT_MAX: u64 = 1u64 << 31;
-use crate::consts::CMP_NO_ID;
-use crate::consts::SIFT_RADIX_BITS;
-use crate::consts::SIFT_RADIX_LINE;
-
-// `fsum` packed `AggAcc` constants (`src/agg/accumulator.h`).
+use crate::consts::{CMP_NO_ID, SIFT_RADIX_BITS, SIFT_RADIX_LINE};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::FSUM_COUNT_MASK;
 #[allow(unused_imports)]
@@ -39,9 +25,7 @@ use sift_pg_base::abi::consts::FSUM_FLAG_SHIFT;
 use sift_pg_base::abi::consts::FSUM_HI_SHIFT;
 const FSUM_FLAG_NAN: u64 = 1;
 const FSUM_FLAG_MASK: u64 = 15u64 << FSUM_FLAG_SHIFT;
-
 pub use crate::par::derive::CSiftStrRef;
-
 /// C-ABI mirror of `SiftParGroupSpec` (`src/agg/par/ffi.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -63,7 +47,6 @@ pub struct CSiftParGroupSpec {
     pub order: u8,
     pub desc: bool,
 }
-
 /// C-ABI mirror of `SiftParGroupRow` (`src/agg/par/ffi.h`, size 1296).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -73,7 +56,6 @@ pub struct CSiftParGroupRow {
     pub count: u64,
     pub sum: [u64; 64],
 }
-
 /// C-ABI mirror of `SiftParGroupKey` (`src/agg/par/group_key.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -81,7 +63,6 @@ pub struct CSiftParGroupKey {
     pub word: *const u64,
     pub str_vals: *const CSiftStrRef,
 }
-
 #[inline]
 const fn pad8(len: u32) -> u32 {
     if len == SIFT_STR_NULL {
@@ -90,84 +71,67 @@ const fn pad8(len: u32) -> u32 {
         (len + 7) & !7u32
     }
 }
-
 #[inline]
 const fn is_str(sp: &CSiftParGroupSpec, j: usize) -> bool {
     j < 32 && ((sp.strs >> j) & 1) != 0
 }
-
 #[inline]
 const fn minmax_mask(sp: &CSiftParGroupSpec) -> u64 {
     sp.min_i64 | sp.max_i64 | sp.min_f64 | sp.max_f64
 }
-
 #[inline]
 const fn cmp_slot_words(need: i32) -> u32 {
     let v = if need < 2 { 2u32 } else { need as u32 };
     v.next_power_of_two()
 }
-
 #[inline]
 const fn cmp_h32(h: u64) -> u32 {
     let lo = h as u32;
     if lo != 0 { lo } else { 1 }
 }
-
 #[inline]
 unsafe fn cmp_str_hash(p: *const u8, len: u32) -> u64 {
-    // SAFETY: caller guarantees `p` holds `len as usize` readable elements when non-null.
     let bytes = unsafe { crate::guard::opt_slice(p, len as usize) };
     hash1(hash_lenpfx(bytes))
 }
-
 #[inline]
 unsafe fn cmp_key_hash_local(c: &CSiftCompact, k: *const u64) -> u64 {
-    // SAFETY: `k` has `c.kw` readable words.
     unsafe { crate::group::cmp::cmp_key_hash(c, k) }
 }
-
 #[inline]
 unsafe fn cmp_count_of(c: &CSiftCompact, s: *const u64) -> u64 {
-    // SAFETY: `s` has at least `c.cw + 1` readable words.
     (unsafe { *s.add(c.cw as usize) }) >> (c.cshift as u32)
 }
-
 #[inline]
 unsafe fn cmp_find_local(c: &mut CSiftCompact, h: u64, key: *const u64) -> *mut u64 {
-    let kw = c.kw as usize;
-    let sw = c.sw as usize;
-    let mut i = h & c.mask;
-    loop {
-        // SAFETY: `i < c.cap`.
-        let s = unsafe { c.tab.add((i as usize) * sw) };
-        // SAFETY: checks slot count.
-        if unsafe { cmp_count_of(c, s) } == 0 {
-            // SAFETY: writes `kw` key words into empty slot.
-            unsafe { ptr::copy_nonoverlapping(key, s, kw) };
-            c.count += 1;
-            return s;
+    unsafe {
+        let (kw, sw) = (c.kw as usize, c.sw as usize);
+        let mut i = h & c.mask;
+        loop {
+            let s = c.tab.add((i as usize) * sw);
+            if cmp_count_of(c, s) == 0 {
+                ptr::copy_nonoverlapping(key, s, kw);
+                c.count += 1;
+                return s;
+            }
+            let mut w = 0usize;
+            while w + 1 < kw && *s.add(w) == *key.add(w) {
+                w += 1;
+            }
+            if w + 1 == kw && ((*s.add(w) ^ *key.add(w)) & c.last_mask) == 0 {
+                return s;
+            }
+            i = (i + 1) & c.mask;
         }
-        let mut w = 0usize;
-        // SAFETY: compares key words `0..kw-1`.
-        while w + 1 < kw && unsafe { *s.add(w) == *key.add(w) } {
-            w += 1;
-        }
-        // SAFETY: compares final masked key word.
-        if w + 1 == kw && (unsafe { *s.add(w) ^ *key.add(w) } & c.last_mask) == 0 {
-            return s;
-        }
-        i = (i + 1) & c.mask;
     }
 }
-
 #[inline]
 unsafe fn sstr_upsert_local(c: &mut CSiftCompact, h32: u32, p: *const u8, len: u32) -> *mut u64 {
-    // SAFETY: caller guarantees `p` holds `len as usize` readable elements when non-null.
-    let probe = unsafe { crate::guard::opt_slice(p, len as usize) };
-    // SAFETY: delegates to shared `group_str::sstr_upsert`.
-    unsafe { crate::group::str_keys::sstr_upsert(c, h32, probe) }
+    unsafe {
+        let probe = crate::guard::opt_slice(p, len as usize);
+        crate::group::str_keys::sstr_upsert(c, h32, probe)
+    }
 }
-
 #[inline]
 pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
     let d_n = d[0];
@@ -178,7 +142,6 @@ pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
     let s_fl = (s_n >> FSUM_FLAG_SHIFT) & 15;
     let count = (d_n & FSUM_COUNT_MASK).wrapping_add(s_n & FSUM_COUNT_MASK);
     let flags = (d_fl | s_fl) << FSUM_FLAG_SHIFT;
-
     if (s_fl & FSUM_FLAG_NAN) != 0 {
         let s_nan_raw = f64::from_bits(s[1]);
         let s_nan = if (s_n & FSUM_COUNT_MASK) == 1 {
@@ -238,22 +201,15 @@ pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
     }
     d[0] = (d[0] & !(FSUM_COUNT_MASK | FSUM_FLAG_MASK)) | count | flags;
 }
-
-/// Computes compact table layout for parallel group spec (`pgk_layout`).
-///
-/// # Safety
-/// `proto` and `sp` must be valid pointers.
 pub unsafe extern "C" fn pgk_layout(
     proto: *mut CSiftCompact,
     sp: *const CSiftParGroupSpec,
     rows_bound: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*sp;
         let alone = s.nk == 1 && s.strs == 1 && s.nsum == 0 && rows_bound < ROWS_HALF_SLOT_MAX;
         let key1_u32 = s.key1_u32 || (s.nk == 2 && is_str(s, 1));
-
         ptr::write_bytes(proto, 0, 1);
         (*proto).kw = c_int::from(s.nk);
         (*proto).strk = if alone { 0 } else { -1 };
@@ -265,13 +221,7 @@ pub unsafe extern "C" fn pgk_layout(
         )
     }
 }
-
-/// Validates a `SiftParGroupSpec` (`sift_par_group_spec_holds`).
-///
-/// # Safety
-/// `sp` must be a valid pointer.
 pub unsafe extern "C" fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*sp;
         let nkeys = i32::from(s.nk) - i32::from(s.has_knulls);
@@ -295,18 +245,12 @@ pub unsafe extern "C" fn sift_par_group_spec_holds(sp: *const CSiftParGroupSpec)
             && (s.order <= s.nsum || s.order == SIFT_PAR_GROUP_BY_KEY)
     }
 }
-
-/// Extracts a `SiftParGroupRow` from a `SiftCompact` slot (`pgk_slot_row`).
-///
-/// # Safety
-/// `c`, `sp`, `s`, and `r` must be valid pointers.
 pub unsafe extern "C" fn pgk_slot_row(
     c: *const CSiftCompact,
     sp: *const CSiftParGroupSpec,
     s: *const u64,
     r: *mut CSiftParGroupRow,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(r, 0, 1);
         let (t, spec, row) = (&*c, &*sp, &mut *r);
@@ -352,21 +296,14 @@ pub unsafe extern "C" fn pgk_slot_row(
         }
     }
 }
-
-/// Folds `r` into `SiftCompact` `c` (`pgk_add`).
-///
-/// # Safety
-/// `c`, `sp`, `r`, and optional `h32` must be valid pointers.
 pub unsafe extern "C" fn pgk_add(
     c: *mut CSiftCompact,
     sp: *const CSiftParGroupSpec,
     r: *const CSiftParGroupRow,
     h32: *const u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (t, spec, row) = (&mut *c, &*sp, &*r);
-
         let slot = if t.strm && row.str_vals[0].len == SIFT_STR_NULL {
             t.null_group.as_mut_ptr()
         } else {
@@ -410,19 +347,14 @@ pub unsafe extern "C" fn pgk_add(
         if slot.is_null() {
             return false;
         }
-
-        let cw = t.cw as usize;
-        let cshift = t.cshift as u32;
-        let sum0 = t.sum0 as usize;
+        let (cw, cshift, sum0) = (t.cw as usize, t.cshift as u32, t.sum0 as usize);
         *slot.add(cw) = (*slot.add(cw)).wrapping_add(row.count << cshift);
-
         if spec.float_sums == 0 && spec.wide_sums == 0 && minmax_mask(spec) == 0 {
             for m in 0..spec.nsum as usize {
                 *slot.add(sum0 + m) = (*slot.add(sum0 + m)).wrapping_add(row.sum[m]);
             }
             return true;
         }
-
         let mut m = 0usize;
         while m < spec.nsum as usize {
             if ((spec.float_sums >> m) & 1) != 0 {
@@ -480,7 +412,6 @@ pub unsafe extern "C" fn pgk_add(
         true
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftStrRef>() == 16);
     assert!(size_of::<CSiftParGroupSpec>() == 80);

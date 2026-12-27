@@ -1,17 +1,3 @@
-//! Direct C-ABI entrypoints replacing `src/col/f2/compact/adopt.c` (318 C LOC).
-
-use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_compact::compact_exec::{
-    AdoptDelRec, collect_set_bit_rows, keep_meanwhile_entry, keep_unsettled_entry,
-    run_adopt_deletes,
-};
-use sift_host::SiftError;
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CDvXmaxEntry, CGranuleDesc, CPendDelRec, INVALID_BLOCK_NUMBER, pg_free, sift_f2d_alloc_huge,
@@ -34,21 +20,25 @@ use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_gran_free, sift_dv_walk
 use crate::f2::storage::l0::delvec::{CDvGran, CDvMark, CDvWalk};
 use crate::guard::opt_slice;
 use crate::host::{CXidHorizonCache, sift_xid_horizon_init};
-use sift_pg_core::sys::common::CFullTransactionId;
-
 use crate::storage::compact::runner::pg_leaves::sift_f2c_fold_row_tids_fn;
-use crate::storage::compact::runner::pg_try::McxtOwnedGuard;
-use crate::storage::compact::runner::pg_try::McxtSwitchGuard;
-use crate::storage::compact::runner::pg_try::SIFT_COMPACT_ADOPT_MAX;
-use crate::storage::compact::runner::pg_try::pg_try;
-use crate::storage::compact::runner::pg_try::pg_try_void;
-use crate::storage::compact::runner::pg_try::run_pg_call;
-use crate::storage::compact::runner::pg_try::run_pg_call_out;
-
+use crate::storage::compact::runner::pg_try::{
+    McxtOwnedGuard, McxtSwitchGuard, SIFT_COMPACT_ADOPT_MAX, pg_try, pg_try_void, run_pg_call,
+    run_pg_call_out,
+};
+use core::cell::RefCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_compact::compact_exec::{
+    AdoptDelRec, collect_set_bit_rows, keep_meanwhile_entry, keep_unsettled_entry,
+    run_adopt_deletes,
+};
+use sift_host::SiftError;
+use sift_pg_core::sys::common::CFullTransactionId;
 type RowTidsFn = Option<
     unsafe extern "C" fn(fold: *mut c_void, part_gen: u64, granule_id: u32, tids: *mut u64, n: u32),
 >;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftDvStream {
@@ -57,9 +47,7 @@ struct CSiftDvStream {
     _pad: u32,
     dv_gen: u64,
 }
-
 const _: () = assert!(size_of::<CSiftDvStream>() == 24);
-
 struct AdoptReadState {
     rel: *mut HostRel,
     part_id: u64,
@@ -71,27 +59,21 @@ struct AdoptReadState {
     row_tids: RowTidsFn,
     fold: *mut c_void,
 }
-
 impl Drop for AdoptReadState {
     fn drop(&mut self) {
         if !self.icx.is_null() {
-            // SAFETY: deletes lazily opened input MemoryContext.
             unsafe { sift_f2d_mcxt_delete(self.icx) };
         }
     }
 }
-
 #[derive(Default)]
 struct AdoptionSlot {
     marks: Vec<CDvMark>,
     grows: Vec<u16>,
     ngranules: u32,
 }
-
 use crate::storage::compact::runner::rust_deps::sift_part_open_desc;
-
 unsafe extern "C" {
-
     fn sift_dv_write_streams(
         rel: *mut HostRel,
         part_id: u32,
@@ -102,7 +84,6 @@ unsafe extern "C" {
     );
 }
 pub use crate::pg::externs::sift_manifest_new_gen;
-
 #[cfg(feature = "testing")]
 #[inline]
 unsafe fn sift_manifest_read_parts(
@@ -114,7 +95,6 @@ unsafe fn sift_manifest_read_parts(
         crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts(rel, e, n_out)
     }
 }
-
 #[inline]
 pub unsafe fn sift_part_granule_dir(
     rel: *mut HostRel,
@@ -122,7 +102,6 @@ pub unsafe fn sift_part_granule_dir(
 ) -> *mut CGranuleDesc {
     (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part) }).cast()
 }
-
 #[inline]
 unsafe fn sift_part_read_tids(
     rel: *mut HostRel,
@@ -137,7 +116,6 @@ use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_adopt_limit;
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_test_compact_delete_take, sift_f2c_test_delete_aborted_subxact,
 };
-
 #[cfg(feature = "testing")]
 use crate::storage::compact::runner::rust_deps::sift_manifest_find_entry;
 #[cfg(feature = "testing")]
@@ -163,36 +141,32 @@ unsafe fn sift_del_bulk(
         )
     }
 }
-
 #[inline]
 fn check_interrupts() -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
-    // SAFETY: checks PG interrupt state under `SIFT_HOST_TRY`.
     let st = unsafe { sift_host_check_interrupts(&mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(())
 }
-
 unsafe fn gran_bits_slice<'a>(
     bits_arr: *const *const u64,
     gid: u32,
     nrows: u16,
 ) -> Option<&'a [u64]> {
-    if bits_arr.is_null() {
-        return None;
+    unsafe {
+        if bits_arr.is_null() {
+            return None;
+        }
+        let wptr = *bits_arr.add(gid as usize);
+        if wptr.is_null() {
+            return None;
+        }
+        let nwords = usize::from(nrows).div_ceil(64);
+        Some(opt_slice(wptr, nwords))
     }
-    // SAFETY: `gid < ngranules` validated by caller.
-    let wptr = unsafe { *bits_arr.add(gid as usize) };
-    if wptr.is_null() {
-        return None;
-    }
-    let nwords = usize::from(nrows).div_ceil(64);
-    // SAFETY: bitmask has `nwords` u64s.
-    Some(unsafe { opt_slice(wptr, nwords) })
 }
-
 fn collect_kept_del_rows<F>(
     rows: &[u16],
     xmaxs: &[CDvXmaxEntry],
@@ -208,7 +182,6 @@ where
         check_interrupts()?;
         let (xm, cm) = xmaxs.get(k).map_or((0, 0), |e| (e.xmax, e.cmax));
         let st = if xm >= min_xm {
-            // SAFETY: queries xid horizon status cache when `xm >= min_xm`.
             unsafe { sift_f2d_xid_horizon_status(hc, xm) }
         } else {
             0
@@ -219,13 +192,11 @@ where
     }
     Ok(kept)
 }
-
 unsafe fn push_kept_del_tids(
     del: &mut CSiftCompactDeletes,
     tids: *const u64,
     kept: &[(u16, u32, u32)],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for &(row, xm, cm) in kept {
             let tid = *tids.add(usize::from(row));
@@ -240,9 +211,7 @@ unsafe fn push_kept_del_tids(
         pg_free(tids.cast_mut());
     }
 }
-
 fn reserve_deletes_inner(del: &mut CSiftCompactDeletes, more: i64) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if more == 0 {
             return Ok(());
@@ -277,18 +246,12 @@ fn reserve_deletes_inner(del: &mut CSiftCompactDeletes, more: i64) -> Result<(),
         Ok(())
     }
 }
-
 fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u64, SiftError> {
-    let rel = st.rel;
-    let part_id = st.part_id as u32;
-    let d = st.d;
-    let caller_cx = st.caller_cx;
-    let row_tids = st.row_tids;
-    let fold = st.fold;
+    let (rel, part_id, d, caller_cx) = (st.rel, st.part_id as u32, st.d, st.caller_cx);
+    let (row_tids, fold) = (st.row_tids, st.fold);
     let part_ptr = &raw mut st.part;
     let dir_ptr = &raw mut st.dir;
     let icx_ptr = &raw mut st.icx;
-    // SAFETY: executes PG/part read calls under `pg_try` with zero Drop locals in closure.
     unsafe {
         pg_try(move || {
             let prev = if !caller_cx.is_null() {
@@ -318,9 +281,6 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_meanwhile`.
 pub unsafe fn sift_compact_collect_meanwhile(
     rel: *mut HostRel,
     part_id: u32,
@@ -330,7 +290,6 @@ pub unsafe fn sift_compact_collect_meanwhile(
     fold: *mut c_void,
     del: *mut CSiftCompactDeletes,
 ) {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call(rel, || {
             if now.is_null() || del.is_null() {
@@ -401,9 +360,6 @@ pub unsafe fn sift_compact_collect_meanwhile(
         });
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_settled_dead`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_collect_settled_dead(
     rel: *mut HostRel,
@@ -416,7 +372,6 @@ pub unsafe fn sift_compact_collect_settled_dead(
     fold: *mut c_void,
     del: *mut CSiftCompactDeletes,
 ) {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call(rel, || {
             if del.is_null() || settled.is_null() {
@@ -455,9 +410,6 @@ pub unsafe fn sift_compact_collect_settled_dead(
         });
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_unsettled_dead`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_collect_unsettled_dead(
     rel: *mut HostRel,
@@ -472,7 +424,6 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
     fold: *mut c_void,
     del: *mut CSiftCompactDeletes,
 ) {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call(rel, || {
             if d.is_null() || (*d).dv_blk == INVALID_BLOCK_NUMBER || all.is_null() || del.is_null()
@@ -550,9 +501,6 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
         });
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_adopt_deletes`.
 pub unsafe fn sift_compact_adopt_deletes(
     rel: *mut HostRel,
     part_id: u64,
@@ -560,7 +508,6 @@ pub unsafe fn sift_compact_adopt_deletes(
     out: *mut CSiftPartDesc,
     nout: c_int,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call_out(rel, false, || {
             if del.is_null() {
@@ -583,7 +530,6 @@ pub unsafe fn sift_compact_adopt_deletes(
             let nout_u = nout.max(0) as usize;
             let slots: RefCell<Vec<AdoptionSlot>> =
                 RefCell::new((0..nout_u).map(|_| AdoptionSlot::default()).collect());
-
             run_adopt_deletes(
                 &recs,
                 nout_u,
@@ -713,10 +659,7 @@ pub unsafe fn sift_compact_adopt_deletes(
         })
     }
 }
-
 #[cfg(feature = "testing")]
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_test_delete_first`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_test_delete_first(
     rel: *mut HostRel,
@@ -727,7 +670,6 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
     count: c_int,
     xmax: u32,
 ) {
-    // SAFETY: test helper deleting first `count` rows from granule 0.
     unsafe {
         let mut icx: *mut HostMemCtx = ptr::null_mut();
         let part = sift_compact_open_input(rel, d.cast(), part_id as u32, &mut icx);
@@ -757,10 +699,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
         );
     }
 }
-
 #[cfg(feature = "testing")]
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_test_delete_meanwhile`.
 pub unsafe fn sift_compact_test_delete_meanwhile(
     rel: *mut HostRel,
     part_id: u64,
@@ -768,17 +707,13 @@ pub unsafe fn sift_compact_test_delete_meanwhile(
     d: &CSiftPartDesc,
     spec: *const CSiftPartSpec,
 ) {
-    // SAFETY: reads and clears `sift_test_compact_delete` and deletes rows.
     unsafe {
         let mut xmax = 0u32;
         let n = sift_f2c_test_compact_delete_take(&mut xmax);
         sift_compact_test_delete_first(rel, part_id, key_lo, d, spec, n, xmax);
     }
 }
-
 #[cfg(feature = "testing")]
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_test_delete_aborted`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_test_delete_aborted(
     rel: *mut HostRel,
@@ -788,7 +723,6 @@ pub unsafe extern "C" fn sift_compact_test_delete_aborted(
     spec: *const CSiftPartSpec,
     n: c_int,
 ) {
-    // SAFETY: locates `part_gen` and delegates subtransaction rollback to C leaf helper.
     unsafe {
         let mut e: crate::f2::storage::abi::structs::CSiftPartitionEntry = zeroed();
         if !sift_manifest_find_entry(rel, part_id, key_lo, &mut e) {
@@ -808,12 +742,10 @@ pub unsafe extern "C" fn sift_compact_test_delete_aborted(
         sift_f2c_test_delete_aborted_subxact(rel, part_id, key_lo, parts.add(at), spec, n);
     }
 }
-
 #[inline]
 pub unsafe fn sift_mem_allocset_create(
     parent: *mut HostMemCtx,
     name: *const core::ffi::c_char,
 ) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
     unsafe { crate::host::sift_mem_allocset_create(parent, name).cast() }
 }

@@ -1,17 +1,10 @@
-//! Thin C-ABI FFI shims for `src/bm25/blob.c` (term blob encoder, size bound,
-//! exhaustive checker for LIST and GROUPED blobs, and basic blob/width/tf helpers),
-//! backed by `#![forbid(unsafe_code)]` `sift_bm25::bitmap`.
-
+use super::chunk::ctype_from_c;
+use super::{SIFT_GROUPED, SIFT_LIST, SiftEncOpts, get_varint_padded, ld32};
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
-
 use sift_bm25::bitmap::{
     BlobKind, EncodeOpts, check_blob_cstr, encode_blob, encode_blob_size, tf_quant, w_for,
 };
-
-use super::chunk::ctype_from_c;
-use super::{SIFT_GROUPED, SIFT_LIST, SiftEncOpts, get_varint_padded, ld32};
-
 #[inline]
 const fn encode_opts_from_c(opts: SiftEncOpts) -> EncodeOpts {
     let kind = match opts.kind {
@@ -27,35 +20,18 @@ const fn encode_opts_from_c(opts: SiftEncOpts) -> EncodeOpts {
         poff64: opts.poff64 != 0,
     }
 }
-
-/// Computes the offset-bitmap width in bytes for `maxoff`.
 pub extern "C" fn sift_w_for(maxoff: u32) -> u32 {
     w_for(maxoff) as u32
 }
-
-/// Saturating 4-bit TF quantization (`1..=15`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tf_quant(tf: u32) -> u32 {
     u32::from(tf_quant(tf.min(255) as u8))
 }
-
-/// Returns the blob kind nibble (`SIFT_LIST` or `SIFT_GROUPED`).
-///
-/// # Safety
-/// `blob` must point to at least 1 readable byte.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
-    // SAFETY: caller guarantees `blob` is readable.
     c_int::from(unsafe { *blob } & 0x0f)
 }
-
-/// Returns the posting count stored in `blob`, writing a static error string to
-/// `*err_out` if a LIST varint exceeds 56 bits.
-///
-/// # Safety
-/// `blob` must point to a valid padded blob; `err_out` must be writable.
 pub unsafe extern "C" fn sift_rs_blob_n(blob: *const u8, err_out: *mut *const c_char) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *err_out = ptr::null();
         if sift_blob_kind(blob) == SIFT_GROUPED {
@@ -70,28 +46,15 @@ pub unsafe extern "C" fn sift_rs_blob_n(blob: *const u8, err_out: *mut *const c_
         }
     }
 }
-
-/// Conservative upper bound on the encoded byte size of `n` postings.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_encode_bound(n: u32) -> usize {
     40 + (n as usize) * 112
 }
-
-/// Exhaustively validates `blob[..len]`, returning NULL if valid or a static C error string.
-///
-/// # Safety
-/// `blob` must point to `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blob_check(blob: *const u8, len: usize) -> *const c_char {
-    // SAFETY: caller guarantees `blob[..len]` is readable when non-null.
     let data = unsafe { crate::guard::opt_slice(blob, len) };
     check_blob_cstr(data).map_or(ptr::null(), |m| m.as_ptr())
 }
-
-/// Encodes `n` sorted unique tids (plus optional `tf` and `ub`) into `out` (or returns exact size if `out` is null).
-///
-/// # Safety
-/// `t` must have `n` readable tids; `tf`/`ub`/`o`/`out` must be null or valid for `n` items / required size.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_encode(
     t: *const u64,
@@ -101,7 +64,6 @@ pub unsafe extern "C" fn sift_encode(
     o: *const SiftEncOpts,
     out: *mut u8,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let opts = if o.is_null() {
             SiftEncOpts::default()
@@ -129,17 +91,11 @@ pub unsafe extern "C" fn sift_encode(
         encoded.len()
     }
 }
-
-/// Encodes `t[..n]` as a LIST blob.
-///
-/// # Safety
-/// `t` must have `n` readable tids; `out` must be null or have sufficient capacity.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keylist_encode(t: *const u64, n: u32, out: *mut u8) -> usize {
     let o = SiftEncOpts {
         kind: SIFT_LIST,
         ..SiftEncOpts::default()
     };
-    // SAFETY: forwarded to `sift_encode` with valid arguments.
     unsafe { sift_encode(t, ptr::null(), ptr::null(), n, &o, out) }
 }

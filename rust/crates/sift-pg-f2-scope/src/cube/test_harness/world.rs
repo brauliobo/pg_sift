@@ -1,13 +1,3 @@
-//! Synthetic world scenarios (`lookup`, `spill`, `evict`, `spans`, `delta`,
-//! `merge`, `refresh`, `compact_em`, `stream_merge`) for
-//! `sift._test_scope_summary(scenario, seed)`.
-
-use core::ffi::c_void;
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use super::TCheck;
 use crate::f2::cube::abi::{
     SIFT_SMETA_ENTITY_MONTH, SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeL2RootC,
@@ -15,7 +5,10 @@ use crate::f2::cube::abi::{
     SiftScopeShapeC, SiftScopeZoneC, StringInfoDataC,
 };
 use crate::f2::cube::{empty_section, empty_write, palloc, pfree, stringinfo_new};
-
+use core::ffi::c_void;
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 struct TestBuildReq {
     shape: SiftScopeShapeC,
     flags: u32,
@@ -35,7 +28,6 @@ struct TestBuildReq {
     peak_bytes_out: *mut u64,
     runs_out: *mut u32,
 }
-
 fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let r = &*req;
@@ -99,7 +91,6 @@ fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBuf) -> S
         SiftStatus::Ok
     }
 }
-
 struct SynthGran {
     member: Vec<i64>,
     time: Vec<i64>,
@@ -110,7 +101,6 @@ struct SynthGran {
     t_min: i64,
     t_max: i64,
 }
-
 struct SynthWorld {
     grans: Vec<SynthGran>,
     nparts: u32,
@@ -118,7 +108,6 @@ struct SynthWorld {
     nkeys: u32,
     pairs: Vec<SiftScopeMemberKeyC>,
 }
-
 impl SynthWorld {
     fn generate(t: &mut TCheck, nmembers: u32, nkeys: u32, nparts: u32, g_per_part: u32) -> Self {
         let mut pairs = Vec::new();
@@ -147,7 +136,6 @@ impl SynthWorld {
                 dim0.push(i64::from(t.rng.range(4)));
                 meas0.push(1 + i64::from(t.rng.range(100)));
             }
-            // Sort by (member, time)
             let mut order: Vec<usize> = (0..nrows).collect();
             order.sort_by_key(|&i| (member[i], time[i]));
             let member: Vec<i64> = order.iter().map(|&i| member[i]).collect();
@@ -177,7 +165,6 @@ impl SynthWorld {
             pairs,
         }
     }
-
     fn key_totals(&self) -> Vec<(i64, u64, i64)> {
         let mut out = Vec::with_capacity(self.nkeys as usize);
         for k in 1..=i64::from(self.nkeys) {
@@ -197,9 +184,7 @@ impl SynthWorld {
         out
     }
 }
-
 unsafe extern "C" fn synth_head(arg: *mut c_void, gidx: u32, out: *mut SiftScopeGranHeadC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &*arg.cast::<SynthWorld>();
         let g = &w.grans[gidx as usize];
@@ -222,14 +207,12 @@ unsafe extern "C" fn synth_head(arg: *mut c_void, gidx: u32, out: *mut SiftScope
         *out = h;
     }
 }
-
 unsafe extern "C" fn synth_rows(
     arg: *mut c_void,
     gidx: u32,
     out: *mut SiftScopeRowsC,
     map_out: *mut *const c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &*arg.cast::<SynthWorld>();
         let g = &w.grans[gidx as usize];
@@ -239,21 +222,18 @@ unsafe extern "C" fn synth_rows(
         r.time = g.time.as_ptr();
         r.dim[0] = g.dim0.as_ptr();
         r.meas[0] = g.meas0.as_ptr();
-
         *out = r;
         if !map_out.is_null() {
             *map_out = ptr::null();
         }
     }
 }
-
 fn build_and_verify(
     w: &mut SynthWorld,
     t: &mut TCheck,
     mem_budget: usize,
     flags: u32,
 ) -> (u64, u64, u64, u64, u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let n = w.pairs.len();
@@ -261,7 +241,6 @@ fn build_and_verify(
             .cast::<SiftScopeMemberKeyC>();
         ptr::copy_nonoverlapping(w.pairs.as_ptr(), pg_pairs, n);
         let pm = crate::f2::cube::pairmap::sift_spm_build(pg_pairs, n as u64, false);
-
         let mut shape: SiftScopeShapeC = MaybeUninit::zeroed().assume_init();
         shape.nmeas = 1;
         shape.ndims = 1;
@@ -292,7 +271,6 @@ fn build_and_verify(
             st == SiftStatus::Ok && out_buf.len > 0,
             "world build failed",
         );
-
         if st == SiftStatus::Ok && out_buf.len > 0 {
             let mut meta: SiftScopeMetaC = MaybeUninit::zeroed().assume_init();
             let mut obj_sec = empty_section();
@@ -355,7 +333,6 @@ fn build_and_verify(
         (evictions, l1_flushes, spilled_keys, peak_bytes, runs)
     }
 }
-
 struct WorldCase {
     name: &'static str,
     nmembers: u32,
@@ -366,7 +343,6 @@ struct WorldCase {
     flags: u32,
     outl: &'static str,
 }
-
 const WORLD_CASES: &[WorldCase] = &[
     WorldCase {
         name: "lookup",
@@ -449,9 +425,6 @@ const WORLD_CASES: &[WorldCase] = &[
         outl: "stream_merge rss_bounded=1 em_pool_bounded=1 coalesce_exact=1",
     },
 ];
-
-/// Runs synthetic world-based scenarios (`lookup`, `spill`, `evict`, `spans`,
-/// `delta`, `merge`, `refresh`, `compact_em`, `stream_merge`).
 pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
     if let Some(c) = WORLD_CASES.iter().find(|c| c.name == scenario) {
         let mut w = SynthWorld::generate(t, c.nmembers, c.nkeys, c.nparts, c.g_per_part);
@@ -464,7 +437,6 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
     if scenario == "compact_em" {
         let mut eb = SiftErrBuf::zeroed();
         let mut w = SynthWorld::generate(t, 30, 6, 3, 4);
-        // SAFETY: verifies build with SIFT_SMETA_ENTITY_MONTH + em section merge.
         unsafe {
             build_and_verify(&mut w, t, 0, SIFT_SMETA_ENTITY_MONTH);
             let mut shape: SiftScopeShapeC = MaybeUninit::zeroed().assume_init();

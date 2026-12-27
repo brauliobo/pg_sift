@@ -1,14 +1,8 @@
-//! Aggregate execution's calls into `sift-ffi`, as a typed table registered once at load.
-
 use std::sync::OnceLock;
-
 static HOST: OnceLock<&'static AggExecHost> = OnceLock::new();
-
-/// Installs the table; later calls keep the first one.
 pub fn register(host: &'static AggExecHost) {
     HOST.get_or_init(|| host);
 }
-
 #[inline]
 fn host() -> &'static AggExecHost {
     match HOST.get() {
@@ -18,8 +12,6 @@ fn host() -> &'static AggExecHost {
         ),
     }
 }
-
-/// Declares one group of hooks: its table struct and a forwarding function per entry.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! agg_exec_hooks {
@@ -31,11 +23,9 @@ macro_rules! agg_exec_hooks {
         pub struct $table {
             $($(#[$meta])* pub $name: $($qual)* fn($($ty),*) $(-> $ret)?,)*
         }
-
         $($crate::agg_exec_hook!($kind [$($qual)*] $group $(#[$meta])* $name($($arg: $ty),*) $(-> $ret)?);)*
     };
 }
-
 #[doc(hidden)]
 #[macro_export]
 macro_rules! agg_exec_hook {
@@ -43,10 +33,7 @@ macro_rules! agg_exec_hook {
         $(#[$meta])*
         #[inline]
         #[allow(clippy::too_many_arguments)]
-        /// # Safety
-        /// The contract of the `sift-ffi` function registered under this name.
         pub $($qual)* fn $name($($arg: $ty),*) $(-> $ret)? {
-            // SAFETY: forwards the caller's contract to the registered function.
             unsafe { ($crate::host::host().$group.$name)($($arg),*) }
         }
     };
@@ -59,7 +46,6 @@ macro_rules! agg_exec_hook {
         }
     };
 }
-
 mod agg;
 mod f1;
 mod f2;
@@ -68,7 +54,6 @@ mod ile;
 mod pg;
 pub(crate) mod plan;
 mod sys;
-
 #[cfg(feature = "host-pg")]
 pub use crate::host::pg::*;
 pub use crate::host::plan::bridge::*;
@@ -95,8 +80,6 @@ pub use f1::*;
 pub use f2::*;
 pub use ile::*;
 pub use sys::*;
-
-/// Every `sift-ffi` function aggregate execution calls.
 #[derive(Clone, Copy, Debug)]
 pub struct AggExecHost {
     pub agg: AggHooks,

@@ -1,9 +1,5 @@
-//! Submodule `window` split from `scope_periods_cover`.
-
 use super::*;
-
 /* ---- Window & time-grain (`agg_plan_scope_window.c`) ---- */
-
 pub fn parse_grain_node(unit: u64) -> Result<Option<u8>, SiftError> {
     if tag(unit)? != 2 {
         return Ok(None);
@@ -15,7 +11,6 @@ pub fn parse_grain_node(unit: u64) -> Result<Option<u8>, SiftError> {
     let s = text_datum_to_string(kc[2])?;
     Ok(parse_time_grain(&s))
 }
-
 pub fn const_interval_val(n: u64, neg: bool) -> Result<Option<PgInterval>, SiftError> {
     let (t, bare) = strip_relabel(n)?;
     if t != 2 {
@@ -37,7 +32,6 @@ pub fn const_interval_val(n: u64, neg: bool) -> Result<Option<PgInterval>, SiftE
         }),
     )
 }
-
 pub fn strip_period_interval(
     e: u64,
     p: *const CScopePlan,
@@ -102,7 +96,6 @@ pub fn strip_period_interval(
             let rel_ok = if p.is_null() {
                 true
             } else {
-                // SAFETY: `p` is non-null readable `CScopePlan`.
                 let pr = unsafe { (*p).period_rel };
                 !pr.is_null() && v0[0] == pg(10, p2u(pr), 0, 0)?[0]
             };
@@ -118,13 +111,10 @@ pub fn strip_period_interval(
     }
     Ok(0)
 }
-
 pub fn expr_grain(e: *const c_void) -> Result<u32, SiftError> {
     let mut inner = strip_relabel(p2u(e))?.1;
     let mut iv = ZERO_INTERVAL;
-    let mut iv_var = 0u64;
-    let mut neg = false;
-    let mut shifted = false;
+    let (mut iv_var, mut neg, mut shifted) = (0u64, false, false);
     if inner != 0 {
         inner = strip_period_interval(
             inner,
@@ -159,11 +149,9 @@ pub fn expr_grain(e: *const c_void) -> Result<u32, SiftError> {
     }
     Ok(0)
 }
-
 pub fn expr_has_time_var(p: *const CScopePlan, n: u64) -> Result<bool, SiftError> {
     let t = tag(n)?;
     if t == 1 {
-        // SAFETY: `p` is valid readable `CScopePlan`.
         return Ok(index_col(p, u2p(n))? == unsafe { (*p).layout.time_col });
     }
     if t == 4 {
@@ -178,113 +166,112 @@ pub fn expr_has_time_var(p: *const CScopePlan, n: u64) -> Result<bool, SiftError
     }
     Ok(false)
 }
-
 pub fn unwrap_time_expr(
     p: *const CScopePlan,
     l_io: &mut u64,
     r_io: &mut u64,
     strat_io: &mut i32,
 ) -> Result<Option<(u64, i32)>, SiftError> {
-    if tag(*l_io)? != 4 {
-        return Ok(None);
-    }
-    let fe = pg(7, *l_io, 0, 2)?;
-    let nargs = list_len(fe[0])?;
-    // SAFETY: `p` is valid readable `CScopePlan`.
-    let time_col = unsafe { (*p).layout.time_col };
-    if nargs == 1 {
-        let (at, arg) = strip_relabel(list_nth(fe[0], 0)?)?;
-        if at != 1 || index_col(p, u2p(arg))? != time_col {
+    unsafe {
+        if tag(*l_io)? != 4 {
             return Ok(None);
         }
-        let fn_id = fe[1] as u32;
-        if fn_id == F_TIMESTAMP_DATE && pg(4, arg, 0, 1)?[0] as u32 == OID_DATE {
-            if *strat_io == 3 {
+        let fe = pg(7, *l_io, 0, 2)?;
+        let nargs = list_len(fe[0])?;
+        let time_col = (*p).layout.time_col;
+        if nargs == 1 {
+            let (at, arg) = strip_relabel(list_nth(fe[0], 0)?)?;
+            if at != 1 || index_col(p, u2p(arg))? != time_col {
                 return Ok(None);
             }
-            *l_io = arg;
-            return Ok(Some((0, 0)));
+            let fn_id = fe[1] as u32;
+            if fn_id == F_TIMESTAMP_DATE && pg(4, arg, 0, 1)?[0] as u32 == OID_DATE {
+                if *strat_io == 3 {
+                    return Ok(None);
+                }
+                *l_io = arg;
+                return Ok(Some((0, 0)));
+            }
+            if (fn_id == F_DATE_TIMESTAMP || fn_id == F_DATE_TIMESTAMPTZ)
+                && expr_type_mod_coll(*r_io)?.0 == OID_DATE
+            {
+                let is_c = tag(*r_io)? == 2;
+                let (is_n, d) = if is_c {
+                    let kc = pg(5, *r_io, 0, 0)?;
+                    (kc[0] != 0, if kc[0] == 0 { kc[2] as i32 } else { 0 })
+                } else {
+                    (false, 0)
+                };
+                let u = unwrap_date_cast_bound(*strat_io, is_c, is_n, d);
+                if !u.ok {
+                    return Ok(None);
+                }
+                *strat_io = u.new_strat;
+                if u.replace_rhs_with_date {
+                    *r_io = make_time_const(OID_DATE, i64::from(u.new_rhs_date))?;
+                }
+                let hi = if u.has_hi {
+                    (make_time_const(OID_DATE, i64::from(u.hi_date))?, u.hi_strat)
+                } else {
+                    (0, 0)
+                };
+                *l_io = arg;
+                return Ok(Some(hi));
+            }
+            return Ok(None);
         }
-        if (fn_id == F_DATE_TIMESTAMP || fn_id == F_DATE_TIMESTAMPTZ)
-            && expr_type_mod_coll(*r_io)?.0 == OID_DATE
+        if (nargs == 2 || nargs == 3)
+            && cat(3, fe[1], 8, 1, &[])?[0] as u32 == PG_CATALOG_NS
+            && crate::guard::cstr_or_empty(u2p::<c_char>(cat(3, fe[1], 7, 1, &[])?[0]))
+                == "date_trunc"
+            && tag(*r_io)? == 2
         {
-            let is_c = tag(*r_io)? == 2;
-            let (is_n, d) = if is_c {
-                let kc = pg(5, *r_io, 0, 0)?;
-                (kc[0] != 0, if kc[0] == 0 { kc[2] as i32 } else { 0 })
+            let rc = pg(5, *r_io, 0, 0)?;
+            let Some(grain) = (if rc[0] == 0 {
+                parse_grain_node(list_nth(fe[0], 0)?)?
             } else {
-                (false, 0)
+                None
+            }) else {
+                return Ok(None);
             };
-            let u = unwrap_date_cast_bound(*strat_io, is_c, is_n, d);
+            let (at, arg) = strip_relabel(list_nth(fe[0], 1)?)?;
+            if at != 1 || index_col(p, u2p(arg))? != time_col {
+                return Ok(None);
+            }
+            let zone_utc = if nargs == 3 {
+                let z = list_nth(fe[0], 2)?;
+                tag(z)? == 2 && {
+                    let zc = pg(5, z, 0, 0)?;
+                    zc[0] == 0 && text_datum_to_string(zc[2])?.eq_ignore_ascii_case("UTC")
+                }
+            } else {
+                false
+            };
+            let u = unwrap_date_trunc_bound(
+                nargs,
+                pg(4, arg, 0, 1)?[0] as u32,
+                rc[1] as u32,
+                rc[2] as i64,
+                grain,
+                *strat_io,
+                zone_utc,
+            );
             if !u.ok {
                 return Ok(None);
             }
-            *strat_io = u.new_strat;
-            if u.replace_rhs_with_date {
-                *r_io = make_time_const(OID_DATE, i64::from(u.new_rhs_date))?;
-            }
+            *l_io = arg;
+            *r_io = make_time_const(rc[1] as u32, u.lo_val)?;
+            *strat_io = u.lo_strat;
             let hi = if u.has_hi {
-                (make_time_const(OID_DATE, i64::from(u.hi_date))?, u.hi_strat)
+                (make_time_const(rc[1] as u32, u.hi_val)?, u.hi_strat)
             } else {
                 (0, 0)
             };
-            *l_io = arg;
             return Ok(Some(hi));
         }
-        return Ok(None);
+        Ok(None)
     }
-    if (nargs == 2 || nargs == 3)
-        && cat(3, fe[1], 8, 1, &[])?[0] as u32 == PG_CATALOG_NS
-        && unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(cat(3, fe[1], 7, 1, &[])?[0])) }
-            == "date_trunc"
-        && tag(*r_io)? == 2
-    {
-        let rc = pg(5, *r_io, 0, 0)?;
-        let Some(grain) = (if rc[0] == 0 {
-            parse_grain_node(list_nth(fe[0], 0)?)?
-        } else {
-            None
-        }) else {
-            return Ok(None);
-        };
-        let (at, arg) = strip_relabel(list_nth(fe[0], 1)?)?;
-        if at != 1 || index_col(p, u2p(arg))? != time_col {
-            return Ok(None);
-        }
-        let zone_utc = if nargs == 3 {
-            let z = list_nth(fe[0], 2)?;
-            tag(z)? == 2 && {
-                let zc = pg(5, z, 0, 0)?;
-                zc[0] == 0 && text_datum_to_string(zc[2])?.eq_ignore_ascii_case("UTC")
-            }
-        } else {
-            false
-        };
-        let u = unwrap_date_trunc_bound(
-            nargs,
-            pg(4, arg, 0, 1)?[0] as u32,
-            rc[1] as u32,
-            rc[2] as i64,
-            grain,
-            *strat_io,
-            zone_utc,
-        );
-        if !u.ok {
-            return Ok(None);
-        }
-        *l_io = arg;
-        *r_io = make_time_const(rc[1] as u32, u.lo_val)?;
-        *strat_io = u.lo_strat;
-        let hi = if u.has_hi {
-            (make_time_const(rc[1] as u32, u.hi_val)?, u.hi_strat)
-        } else {
-            (0, 0)
-        };
-        return Ok(Some(hi));
-    }
-    Ok(None)
 }
-
 pub fn append_range_bound(
     p: *mut CScopePlan,
     l: u64,
@@ -305,7 +292,6 @@ pub fn append_range_bound(
             return Ok(false);
         }
     }
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &mut *p };
     let l_ty = if tag(l_lo)? == 1 {
         pg(4, l_lo, 0, 1)?[0] as u32
@@ -326,7 +312,6 @@ pub fn append_range_bound(
     pl.hi_strats = u2p(lappend_int(p2u(pl.hi_strats), hi_strat)?);
     Ok(true)
 }
-
 pub fn compile_range_qual(
     p: *mut CScopePlan,
     op_node: u64,
@@ -393,201 +378,186 @@ pub fn compile_range_qual(
     let hc = make_time_const(elem_type, ev.hi)?;
     append_range_bound(p, l, lc, ev.lo_strat, hc, ev.hi_strat)
 }
-
 pub fn compile_window_qual(p: *mut CScopePlan, op_node: *mut c_void) -> Result<bool, SiftError> {
-    let op = pg(7, p2u(op_node), 0, 1)?;
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let time_col = unsafe { (*p).layout.time_col };
-    if list_len(op[0])? != 2 || time_col == 0 {
-        return Ok(false);
+    unsafe {
+        let op = pg(7, p2u(op_node), 0, 1)?;
+        let time_col = (*p).layout.time_col;
+        if list_len(op[0])? != 2 || time_col == 0 {
+            return Ok(false);
+        }
+        let mut l = strip_relabel(list_nth(op[0], 0)?)?.1;
+        let mut r = strip_relabel(list_nth(op[0], 1)?)?.1;
+        if l == 0 || r == 0 {
+            return Ok(false);
+        }
+        if compile_range_qual(p, p2u(op_node), l, r)? {
+            return Ok(true);
+        }
+        let mut opno = op[1] as u32;
+        if !expr_has_time_var(p, l)? && expr_has_time_var(p, r)? {
+            core::mem::swap(&mut l, &mut r);
+            opno = pg(6, u64::from(opno), 0, 20)?[0] as u32;
+        }
+        if opno == 0 || !time_type_ok(expr_type_mod_coll(r)?.0) || !runtime_stable_expr(u2p(r))? {
+            return Ok(false);
+        }
+        let l_ty = expr_type_mod_coll(l)?.0;
+        let mut strat = pg(6, u64::from(opno), pg(6, u64::from(l_ty), 0, 24)?[0], 23)?[0] as i32;
+        if strat == 0 && tag(l)? == 1 {
+            strat = pg(6, u64::from(opno), u64::from(opfamily(p, time_col)?), 23)?[0] as i32;
+        }
+        if !matches!(strat, 1 | 2 | 4 | 5) && !(strat == 3 && tag(l)? != 1) {
+            return Ok(false);
+        }
+        let (mut hi_r, mut hi_strat) = (0u64, 0i32);
+        if tag(l)? != 1 {
+            let Some((hr, hs)) = unwrap_time_expr(p, &mut l, &mut r, &mut strat)? else {
+                return Ok(false);
+            };
+            hi_r = hr;
+            hi_strat = hs;
+        }
+        if tag(l)? != 1 {
+            return Ok(false);
+        }
+        let vty = pg(4, l, 0, 1)?[0] as u32;
+        if !time_type_ok(vty)
+            || index_col(p, u2p(l))? != time_col
+            || !time_type_ok(expr_type_mod_coll(r)?.0)
+        {
+            return Ok(false);
+        }
+        let pl = &mut *p;
+        pl.spec.time_type = vty;
+        let base_strat = strat & !SCOPE_BOUND_UTC_ONLY;
+        if base_strat == 4 || base_strat == 5 {
+            pl.lo_exprs = u2p(lappend(p2u(pl.lo_exprs), r)?);
+            pl.lo_strats = u2p(lappend_int(p2u(pl.lo_strats), strat)?);
+        } else {
+            pl.hi_exprs = u2p(lappend(p2u(pl.hi_exprs), r)?);
+            pl.hi_strats = u2p(lappend_int(p2u(pl.hi_strats), strat)?);
+        }
+        if hi_r != 0 {
+            pl.hi_exprs = u2p(lappend(p2u(pl.hi_exprs), hi_r)?);
+            pl.hi_strats = u2p(lappend_int(p2u(pl.hi_strats), hi_strat)?);
+        }
+        Ok(true)
     }
-    let mut l = strip_relabel(list_nth(op[0], 0)?)?.1;
-    let mut r = strip_relabel(list_nth(op[0], 1)?)?.1;
-    if l == 0 || r == 0 {
-        return Ok(false);
-    }
-    if compile_range_qual(p, p2u(op_node), l, r)? {
-        return Ok(true);
-    }
-    let mut opno = op[1] as u32;
-    if !expr_has_time_var(p, l)? && expr_has_time_var(p, r)? {
-        core::mem::swap(&mut l, &mut r);
-        opno = pg(6, u64::from(opno), 0, 20)?[0] as u32;
-    }
-    if opno == 0 || !time_type_ok(expr_type_mod_coll(r)?.0) || !runtime_stable_expr(u2p(r))? {
-        return Ok(false);
-    }
-    let l_ty = expr_type_mod_coll(l)?.0;
-    let mut strat = pg(6, u64::from(opno), pg(6, u64::from(l_ty), 0, 24)?[0], 23)?[0] as i32;
-    if strat == 0 && tag(l)? == 1 {
-        strat = pg(6, u64::from(opno), u64::from(opfamily(p, time_col)?), 23)?[0] as i32;
-    }
-    if !matches!(strat, 1 | 2 | 4 | 5) && !(strat == 3 && tag(l)? != 1) {
-        return Ok(false);
-    }
-    let (mut hi_r, mut hi_strat) = (0u64, 0i32);
-    if tag(l)? != 1 {
-        let Some((hr, hs)) = unwrap_time_expr(p, &mut l, &mut r, &mut strat)? else {
+}
+pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError> {
+    unsafe {
+        let pl = &mut *p;
+        if pl.layout.time_col == 0 || !pl.month_expr.is_null() {
+            return Ok(false);
+        }
+        let mut iv = ZERO_INTERVAL;
+        let (mut iv_var, mut neg_iv, mut shifted) = (0u64, false, false);
+        let mut inner = strip_period_interval(
+            p2u(g),
+            p,
+            &mut iv,
+            Some(&mut iv_var),
+            Some(&mut neg_iv),
+            &mut shifted,
+        )?;
+        if inner == 0 {
+            return Ok(false);
+        }
+        if !shifted {
+            inner = pg(6, inner, 0, 50)?[0];
+        }
+        let mut outer_is_date = false;
+        if tag(inner)? == 4 {
+            let fe = pg(7, inner, 0, 2)?;
+            if list_len(fe[0])? == 1
+                && (fe[1] as u32 == F_DATE_TIMESTAMP || fe[1] as u32 == F_DATE_TIMESTAMPTZ)
+            {
+                outer_is_date = true;
+                inner = list_nth(fe[0], 0)?;
+            }
+        }
+        if tag(inner)? != 4 {
+            return Ok(false);
+        }
+        let fe = pg(7, inner, 0, 2)?;
+        let nargs = list_len(fe[0])?;
+        if cat(3, fe[1], 8, 1, &[])?[0] as u32 != PG_CATALOG_NS
+            || { crate::guard::cstr_or_empty(u2p::<c_char>(cat(3, fe[1], 7, 1, &[])?[0])) }
+                != "date_trunc"
+            || (nargs != 2 && nargs != 3)
+        {
+            return Ok(false);
+        }
+        let Some(grain) = parse_grain_node(list_nth(fe[0], 0)?)? else {
             return Ok(false);
         };
-        hi_r = hr;
-        hi_strat = hs;
-    }
-    if tag(l)? != 1 {
-        return Ok(false);
-    }
-    let vty = pg(4, l, 0, 1)?[0] as u32;
-    if !time_type_ok(vty)
-        || index_col(p, u2p(l))? != time_col
-        || !time_type_ok(expr_type_mod_coll(r)?.0)
-    {
-        return Ok(false);
-    }
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    pl.spec.time_type = vty;
-    let base_strat = strat & !SCOPE_BOUND_UTC_ONLY;
-    if base_strat == 4 || base_strat == 5 {
-        pl.lo_exprs = u2p(lappend(p2u(pl.lo_exprs), r)?);
-        pl.lo_strats = u2p(lappend_int(p2u(pl.lo_strats), strat)?);
-    } else {
-        pl.hi_exprs = u2p(lappend(p2u(pl.hi_exprs), r)?);
-        pl.hi_strats = u2p(lappend_int(p2u(pl.hi_strats), strat)?);
-    }
-    if hi_r != 0 {
-        pl.hi_exprs = u2p(lappend(p2u(pl.hi_exprs), hi_r)?);
-        pl.hi_strats = u2p(lappend_int(p2u(pl.hi_strats), hi_strat)?);
-    }
-    Ok(true)
-}
-
-pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    if pl.layout.time_col == 0 || !pl.month_expr.is_null() {
-        return Ok(false);
-    }
-    let mut iv = ZERO_INTERVAL;
-    let mut iv_var = 0u64;
-    let mut neg_iv = false;
-    let mut shifted = false;
-    let mut inner = strip_period_interval(
-        p2u(g),
-        p,
-        &mut iv,
-        Some(&mut iv_var),
-        Some(&mut neg_iv),
-        &mut shifted,
-    )?;
-    if inner == 0 {
-        return Ok(false);
-    }
-    if !shifted {
-        inner = pg(6, inner, 0, 50)?[0];
-    }
-    let mut outer_is_date = false;
-    if tag(inner)? == 4 {
-        let fe = pg(7, inner, 0, 2)?;
-        if list_len(fe[0])? == 1
-            && (fe[1] as u32 == F_DATE_TIMESTAMP || fe[1] as u32 == F_DATE_TIMESTAMPTZ)
-        {
-            outer_is_date = true;
-            inner = list_nth(fe[0], 0)?;
+        let mut arg = list_nth(fe[0], 1)?;
+        if nargs == 3 {
+            let z = list_nth(fe[0], 2)?;
+            if tag(z)? != 2 {
+                return Ok(false);
+            }
+            let zc = pg(5, z, 0, 0)?;
+            if zc[0] != 0 || !text_datum_to_string(zc[2])?.eq_ignore_ascii_case("UTC") {
+                return Ok(false);
+            }
         }
-    }
-    if tag(inner)? != 4 {
-        return Ok(false);
-    }
-    let fe = pg(7, inner, 0, 2)?;
-    let nargs = list_len(fe[0])?;
-    if cat(3, fe[1], 8, 1, &[])?[0] as u32 != PG_CATALOG_NS
-        || unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(cat(3, fe[1], 7, 1, &[])?[0])) }
-            != "date_trunc"
-        || (nargs != 2 && nargs != 3)
-    {
-        return Ok(false);
-    }
-    let Some(grain) = parse_grain_node(list_nth(fe[0], 0)?)? else {
-        return Ok(false);
-    };
-    let mut arg = list_nth(fe[0], 1)?;
-    if nargs == 3 {
-        let z = list_nth(fe[0], 2)?;
-        if tag(z)? != 2 {
+        let mut cast_tz = false;
+        if tag(arg)? == 4 {
+            let afe = pg(7, arg, 0, 2)?;
+            if list_len(afe[0])? == 1
+                && (afe[1] as u32 == F_TIMESTAMP_DATE || afe[1] as u32 == F_TIMESTAMPTZ_DATE)
+            {
+                cast_tz = afe[1] as u32 == F_TIMESTAMPTZ_DATE;
+                arg = list_nth(afe[0], 0)?;
+            }
+        }
+        if tag(arg)? != 1 || index_col(p, u2p(arg))? != pl.layout.time_col {
             return Ok(false);
         }
-        let zc = pg(5, z, 0, 0)?;
-        if zc[0] != 0 || !text_datum_to_string(zc[2])?.eq_ignore_ascii_case("UTC") {
+        let vty = pg(4, arg, 0, 1)?[0] as u32;
+        let Some((month_utc, month_zoned)) = classify_month_group(
+            nargs,
+            outer_is_date,
+            shifted,
+            fe[2] as u32,
+            vty,
+            cast_tz,
+            iv_var != 0,
+            !pl.period_rel.is_null(),
+            grain,
+        ) else {
             return Ok(false);
-        }
+        };
+        pl.month_expr = g;
+        pl.spec.by_month = true;
+        pl.spec.time_type = vty;
+        pl.spec.month_type = expr_type_mod_coll(p2u(g))?.0;
+        pl.spec.month_utc = month_utc;
+        pl.spec.month_zoned = month_zoned;
+        pl.spec.month_shifted = shifted;
+        pl.spec.shift_months = iv.month;
+        pl.spec.shift_days = iv.day;
+        pl.spec.shift_time = iv.time;
+        pl.period_shift_var = u2p(iv_var);
+        pl.period_shift_neg = neg_iv;
+        Ok(true)
     }
-    let mut cast_tz = false;
-    if tag(arg)? == 4 {
-        let afe = pg(7, arg, 0, 2)?;
-        if list_len(afe[0])? == 1
-            && (afe[1] as u32 == F_TIMESTAMP_DATE || afe[1] as u32 == F_TIMESTAMPTZ_DATE)
-        {
-            cast_tz = afe[1] as u32 == F_TIMESTAMPTZ_DATE;
-            arg = list_nth(afe[0], 0)?;
-        }
-    }
-    if tag(arg)? != 1 || index_col(p, u2p(arg))? != pl.layout.time_col {
-        return Ok(false);
-    }
-    let vty = pg(4, arg, 0, 1)?[0] as u32;
-    let Some((month_utc, month_zoned)) = classify_month_group(
-        nargs,
-        outer_is_date,
-        shifted,
-        fe[2] as u32,
-        vty,
-        cast_tz,
-        iv_var != 0,
-        !pl.period_rel.is_null(),
-        grain,
-    ) else {
-        return Ok(false);
-    };
-    pl.month_expr = g;
-    pl.spec.by_month = true;
-    pl.spec.time_type = vty;
-    pl.spec.month_type = expr_type_mod_coll(p2u(g))?.0;
-    pl.spec.month_utc = month_utc;
-    pl.spec.month_zoned = month_zoned;
-    pl.spec.month_shifted = shifted;
-    pl.spec.shift_months = iv.month;
-    pl.spec.shift_days = iv.day;
-    pl.spec.shift_time = iv.time;
-    pl.period_shift_var = u2p(iv_var);
-    pl.period_shift_neg = neg_iv;
-    Ok(true)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_expr_grain` (called from `col/f2/agg/scope/pg_run.c`).
-///
-/// # Safety
-/// `e` must be null or a valid PG `Node*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_expr_grain(e: *const c_void) -> u32 {
     unsafe { scope_pg_call(0, || expr_grain(e)) }
 }
-
-/// Direct C-ABI export of `sift_agg_shift_ts_safe` (called from `col/f2/agg/scope/pg_core_bridge.c`).
-///
-/// # Safety
-/// `out` must be a valid writable `i64*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_shift_ts_safe(ts: i64, iv: PgInterval, out: *mut i64) -> c_int {
     match shift_ts_safe(ts, iv.month, iv.day, iv.time) {
         Some(v) => {
-            // SAFETY: caller guarantees `out` is writable when non-null.
             unsafe { sift_pg_base::guard::write_opt(out, v) };
             1
         }
         None => 0,
     }
 }
-
 pub fn window_extract_bound(
     e: *const c_void,
     strat: i32,
@@ -614,13 +584,11 @@ pub fn window_extract_bound(
     }
     Ok(out)
 }
-
 #[allow(unused)]
 pub fn period_label_type_ok_pg(typid: u32, coll: u32) -> Result<bool, SiftError> {
     let coll_ok = coll == 0 || pg(6, u64::from(coll), 0, 29)?[0] != 0;
     Ok(period_label_type_ok(typid, coll_ok))
 }
-
 #[allow(unused)]
 pub fn norm_span_pure(
     time_type: u32,
@@ -630,7 +598,6 @@ pub fn norm_span_pure(
 ) -> (SpanNorm, TimeSpan) {
     norm_span(TimeSpan { lo, hi, empty }, time_type)
 }
-
 #[allow(unused)]
 pub fn key_var_check_unused(p: *const CScopePlan, n: *const c_void) -> Result<bool, SiftError> {
     key_var(p, n)

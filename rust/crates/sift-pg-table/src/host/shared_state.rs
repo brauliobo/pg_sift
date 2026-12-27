@@ -1,12 +1,9 @@
-//! Calls from the table code into the sys layer.
-
 use crate::types::{
     CDHashLocal, CSubXactCb, CXactCb, CXidCache, CXidHorizonCache, InvalidateDbFn, InvalidateRelFn,
     MatchFn, MutateFn, PgOnExitCb, VisitFn,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CRelFileLocator;
-
 host_table! {
 sys_b SysBHost;
 c_unsafe fn sift_rs_shm_tid_lease_floor(

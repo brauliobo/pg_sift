@@ -1,22 +1,10 @@
-//! Direct Rust implementations replacing `f1_pg_scan_ext.c` scan/filter/vet/load/group
-//! state machines (`filter_inline_text_pg_try`, `filter_run_window_try`,
-//! `unit_group_pg_try`, `load_memory_pg_try`, `load_stored_pg_try`,
-//! `filter_tids_pg_try`, `vet_pg_try`).
-
-use crate::common::host_out;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::ws::SiftColSelC;
 use crate::col::pg_prim::{
     sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc, sift_cpg_pfree,
     sift_cpg_shared_blks_read, sift_cpg_strinfo_init,
 };
+use crate::common::host_out;
+use crate::consts::{SIFT_COLZ_INLINE, SIFT_CRUN_ORD};
 use crate::core::chunk::sift_rs_cchunk_strs;
 use crate::core::chunk_dec::{sift_rs_cchunk_decode_sel, sift_rs_cchunk_decode_u32};
 use crate::core::ctest::SiftCTestC;
@@ -34,8 +22,7 @@ use crate::scan::{
     SiftColCountersC, bit_test,
 };
 use crate::seg::SiftColSegmentC;
-use crate::seg::core_exports::sift_rs_cseg_unit_plan;
-use crate::seg::core_exports::sift_rs_cseg_unit_view;
+use crate::seg::core_exports::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
 use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_bytes_read};
 use crate::seg::unitbuf::sift_cseg_unit_release;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
@@ -46,25 +33,22 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::{SiftCRunC, sift_crun_entries};
-
-use crate::consts::{SIFT_COLZ_INLINE, SIFT_CRUN_ORD};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::col::SIFT_COLS_INT;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) use sift_pg_col::host::types::SiftCLensC;
-
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_test_ahead_cold: bool;
     static mut sift_col_mem_encodes: u64;
 }
-
 #[inline]
 pub(crate) unsafe fn cs_ptr<T>(src: *mut crate::abi::src::SiftColSourceC, off: usize) -> *mut T {
     unsafe { src.byte_add(off).cast::<T>() }
 }
-
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn filter_inline_text_pg_try(
     ch: &SiftCChunkC,
     op: c_int,
@@ -157,7 +141,6 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-
 struct RunProbe<'a> {
     c: &'a SiftCChunkC,
     cc: *mut c_void,
@@ -165,7 +148,6 @@ struct RunProbe<'a> {
     width: u32,
     nvals: u32,
 }
-
 impl RunProbe<'_> {
     fn key(&self, pos: u32) -> Result<i64, SiftError> {
         let mut ord = pos;
@@ -194,7 +176,6 @@ impl RunProbe<'_> {
         unsafe { sift_pg_base::host_result!(sift_rs_cchunk_decode_sel(self.c, &ord, 1, &mut k)) }?;
         Ok(k)
     }
-
     fn bound(&self, mut lo: u32, key: i64, upper: bool) -> Result<u32, SiftError> {
         let mut hi = self.nvals;
         while lo < hi {
@@ -209,10 +190,6 @@ impl RunProbe<'_> {
         Ok(lo)
     }
 }
-
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn filter_run_window_try(
     cu: *mut ColUnitC,
     col: c_int,
@@ -221,7 +198,6 @@ pub(crate) unsafe fn filter_run_window_try(
     sel: *mut SiftColSelC,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = false;
         let (cur, tr, cr) = (&mut *cu, &*t, &*c);
@@ -272,7 +248,6 @@ pub(crate) unsafe fn filter_run_window_try(
         let mut buf: Vec<u8> = Vec::new();
         let ents = if rr.kind == SIFT_CRUN_ORD {
             buf.resize((rr.nvals as usize) * usize::from(rr.width) + 1, 0);
-
             sift_rs_cseg_run_bytes_read(cur.seg, cur.run.at, rr, 0, rr.nvals, buf.as_mut_ptr())?;
             buf.as_ptr()
         } else {
@@ -338,16 +313,11 @@ pub(crate) unsafe fn filter_run_window_try(
         Ok(())
     }
 }
-
-///
-/// # Safety
-/// `cu` and `err` must be valid.
 pub(crate) unsafe fn unit_group_pg_try(
     cu: *mut ColUnitC,
     group: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let cur = &mut *cu;
@@ -361,16 +331,13 @@ pub(crate) unsafe fn unit_group_pg_try(
             };
             let cap_counts = ((n as usize + 15) & !15) + 17;
             let cap_eoff = ((n as usize + 16) & !15) + 16;
-            let mut lead_raw = ptr::null_mut();
-            let mut eoff_raw = ptr::null_mut();
-
+            let (mut lead_raw, mut eoff_raw) = (ptr::null_mut(), ptr::null_mut());
             sift_pg_base::host_result!(sift_cpg_palloc(
                 arena,
                 cap_counts * size_of::<u32>(),
                 true,
                 &mut lead_raw
             ))?;
-
             sift_pg_base::host_result!(sift_cpg_palloc(
                 arena,
                 cap_eoff * size_of::<u32>(),
@@ -386,8 +353,7 @@ pub(crate) unsafe fn unit_group_pg_try(
             })?;
             let ch = c.assume_init();
             if !kept.is_null() && have && ch.n == n {
-                let kr = &*kept;
-                let mut acc = 0u32;
+                let (kr, mut acc) = (&*kept, 0u32);
                 *g.eoff = 0;
                 for i in 0..(n as usize) {
                     let v = u32::from(*kr.counts.add(i));
@@ -413,7 +379,6 @@ pub(crate) unsafe fn unit_group_pg_try(
                     sift_rs_cchunk_decode_u32(&ch, g.counts)?;
                     g.nulls = ch.nulls;
                     g.ovf = ch.ovf;
-
                     (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).bytes_decoded +=
                         u64::from(ch.paylen);
                 }
@@ -446,10 +411,6 @@ pub(crate) unsafe fn unit_group_pg_try(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn load_stored_pg_try(
     cu: *mut ColUnitC,
     c: *mut ColCursorC,
@@ -457,78 +418,75 @@ pub(crate) unsafe fn load_stored_pg_try(
     next_kept: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let (cur, cr) = unsafe { (&mut *cu, &*c) };
-        let src = cur.src;
-        let seg = cr.seg;
-        let reads = unsafe { sift_cpg_shared_blks_read() };
-        let unit_seg_p = unsafe { cs_ptr::<*mut SiftColSegmentC>(src, CS_OFF_UNIT_SEG) };
-        if unsafe { !(*unit_seg_p).is_null() && *unit_seg_p != seg } {
-            unsafe { sift_cseg_unit_release(*unit_seg_p) };
-        }
-        unsafe { *unit_seg_p = seg };
-        cur.seg = seg;
-        cur.u = u;
-        cur.sb = unsafe { (*(*seg).sbdir.add(u as usize)).id };
-        let ok = host_out(false, |output, err| unsafe {
-            sift_rs_cseg_unit_view(seg, u, &mut cur.v, output, err)
-        })?;
-        if !ok {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Unit {u} of segment {} does not parse.", unsafe {
-                    (*seg).entry.seg_gen
-                }),
-                detail: String::new(),
-            });
-        }
-        let plan_cold = unsafe { cs_ptr::<bool>(src, CS_OFF_PLAN_COLD) };
-        if reads != unsafe { sift_cpg_shared_blks_read() } {
-            unsafe { *plan_cold = true };
-        }
-        #[cfg(feature = "testing")]
-        if unsafe { sift_test_ahead_cold } {
-            unsafe { *plan_cold = true };
-        }
-        let chunk_units = unsafe { *cs_ptr::<*const u32>(src, CS_OFF_CHUNK_UNITS) };
-        let units_loaded = unsafe { cs_ptr::<u32>(src, CS_OFF_UNITS_LOADED) };
-        let ncols = unsafe { (*(*seg).schema).ncols.max(0) as usize };
-        if unsafe { *plan_cold && !chunk_units.is_null() && *units_loaded > 0 } {
-            let pw_p = unsafe { cs_ptr::<*mut bool>(src, CS_OFF_PLAN_WANT) };
-            if unsafe { (*pw_p).is_null() } {
-                let mcxt = unsafe { *cs_ptr::<*mut HostMemCtx>(src, CS_OFF_MCXT) };
-                let p = host_out(ptr::null_mut(), |output, err| unsafe {
-                    sift_cpg_palloc(mcxt, ncols.max(1), false, output, err)
-                })?;
-                unsafe { *pw_p = p.cast() };
+    unsafe {
+        let _f = || {
+            let (cur, cr) = (&mut *cu, &*c);
+            let (src, seg) = (cur.src, cr.seg);
+            let reads = sift_cpg_shared_blks_read();
+            let unit_seg_p = cs_ptr::<*mut SiftColSegmentC>(src, CS_OFF_UNIT_SEG);
+            if !(*unit_seg_p).is_null() && *unit_seg_p != seg {
+                sift_cseg_unit_release(*unit_seg_p);
             }
-            let (ul, pw) = unsafe { (*units_loaded, *pw_p) };
-            for col in 0..ncols {
-                unsafe { *pw.add(col) = *chunk_units.add(col) == ul };
+            *unit_seg_p = seg;
+            cur.seg = seg;
+            cur.u = u;
+            cur.sb = (*(*seg).sbdir.add(u as usize)).id;
+            let ok = host_out(false, |output, err| {
+                sift_rs_cseg_unit_view(seg, u, &mut cur.v, output, err)
+            })?;
+            if !ok {
+                return Err(SiftError::CorruptIndex {
+                    msg: format!(
+                        "Unit {u} of segment {} does not parse.",
+                        (*seg).entry.seg_gen
+                    ),
+                    detail: String::new(),
+                });
             }
-            let mut planned = 0u64;
-            unsafe { sift_rs_cseg_unit_plan(seg, u, &cur.v, pw.cast(), next_kept, &mut planned) }?;
-            unsafe { *plan_cold = planned > 0 };
-        }
-        unsafe { *units_loaded += 1 };
-        let arena = unsafe { *cs_ptr::<*mut HostMemCtx>(src, CS_OFF_ARENA) };
-        let ld = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_cpg_palloc(arena, ncols.max(1), true, output, err)
-        })?;
-        cur.loaded = ld.cast();
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            let plan_cold = cs_ptr::<bool>(src, CS_OFF_PLAN_COLD);
+            if reads != sift_cpg_shared_blks_read() {
+                *plan_cold = true;
+            }
+            #[cfg(feature = "testing")]
+            if sift_test_ahead_cold {
+                *plan_cold = true;
+            }
+            let chunk_units = { *cs_ptr::<*const u32>(src, CS_OFF_CHUNK_UNITS) };
+            let units_loaded = cs_ptr::<u32>(src, CS_OFF_UNITS_LOADED);
+            let ncols = (*(*seg).schema).ncols.max(0) as usize;
+            if *plan_cold && !chunk_units.is_null() && *units_loaded > 0 {
+                let pw_p = cs_ptr::<*mut bool>(src, CS_OFF_PLAN_WANT);
+                if (*pw_p).is_null() {
+                    let mcxt = *cs_ptr::<*mut HostMemCtx>(src, CS_OFF_MCXT);
+                    let p = host_out(ptr::null_mut(), |output, err| {
+                        sift_cpg_palloc(mcxt, ncols.max(1), false, output, err)
+                    })?;
+                    *pw_p = p.cast();
+                }
+                let (ul, pw) = (*units_loaded, *pw_p);
+                for col in 0..ncols {
+                    *pw.add(col) = *chunk_units.add(col) == ul;
+                }
+                let mut planned = 0u64;
+                (sift_rs_cseg_unit_plan(seg, u, &cur.v, pw.cast(), next_kept, &mut planned))?;
+                *plan_cold = planned > 0;
+            }
+            *units_loaded += 1;
+            let arena = *cs_ptr::<*mut HostMemCtx>(src, CS_OFF_ARENA);
+            let ld = host_out(ptr::null_mut(), |output, err| {
+                sift_cpg_palloc(arena, ncols.max(1), true, output, err)
+            })?;
+            cur.loaded = ld.cast();
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn load_memory_pg_try(
     cu: *mut ColUnitC,
     m: *const ColMemC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let (cur, mr) = (&mut *cu, &*m);
@@ -544,7 +502,6 @@ pub(crate) unsafe fn load_memory_pg_try(
                         maxlen: 0,
                         cursor: 0,
                     };
-
                     sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut buf).cast()))?;
                     let im_raw = host_out(ptr::null_mut(), |output, err| {
                         sift_cpg_palloc(
@@ -585,12 +542,10 @@ pub(crate) unsafe fn load_memory_pg_try(
                         )
                     })?;
                     let imp = im_raw.cast::<SiftColImageC>();
-
                     (*imp).buf = buf.data;
                     (*imp).off = start;
                     (*imp).len = (buf.len as usize).saturating_sub(start);
                     (*imp).zones = zones_raw.cast();
-
                     Ok(imp)
                 })();
                 sift_cpg_mcxt_switch(old);

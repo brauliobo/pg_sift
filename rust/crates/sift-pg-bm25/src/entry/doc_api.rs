@@ -1,37 +1,20 @@
-//! Direct PostgreSQL-only C-ABI entrypoints for BM25 document unique-key term encoding
-//! and sorted insertion (replaces pure logic from `src/bm25/doc.c`).
-
-use core::ffi::{c_char, c_int};
-use core::ptr;
-
 use crate::SiftTermFreq;
 use crate::analyze::{RsAnalyzer, sift_term_hash};
 use crate::analyze_doc::sift_analyzer_spare_terms;
-
 use crate::consts::SIFT_UNIQUE_TERM_BYTES;
-
+use core::ffi::{c_char, c_int};
+use core::ptr;
 std::thread_local! {
     static UNIQUE_KEY_BUF: core::cell::RefCell<[u8; SIFT_UNIQUE_TERM_BYTES]> =
         const { core::cell::RefCell::new([0u8; SIFT_UNIQUE_TERM_BYTES]) };
 }
-
-/// Encodes a 64-bit unique key into its 9-byte synthetic term (`sift_bm25_unique_term`).
-///
-/// # Safety
-/// `term` must point to at least 9 writable bytes.
 pub unsafe fn sift_bm25_unique_term(key: u64, term: *mut c_char) {
     let bytes = key.to_be_bytes();
-    // SAFETY: `term` has 9 writable bytes.
     unsafe {
         *term = 0;
         ptr::copy_nonoverlapping(bytes.as_ptr(), term.add(1).cast::<u8>(), 8);
     }
 }
-
-/// Inserts the unique-key term into sorted `terms[..nterms]` (`sift_bm25_unique_terms`).
-///
-/// # Safety
-/// `an`, `terms`, `dl`, and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bm25_unique_terms(
     an: *mut RsAnalyzer,
@@ -41,7 +24,6 @@ pub unsafe extern "C" fn sift_bm25_unique_terms(
     dl: *mut u32,
     out: *mut *mut SiftTermFreq,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nterms.max(0) as usize;
         let merged = sift_analyzer_spare_terms(an, n + 1);

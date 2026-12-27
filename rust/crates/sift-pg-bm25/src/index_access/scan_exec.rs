@@ -1,23 +1,11 @@
-//! Rust orchestration for BM25 CustomScan startup, DSM setup, prefetch ring,
-//! visibility/rank/count dispatch, and Keyed hitspill/filter/rank steps.
-
-use crate::index_access::guarded_call;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
-use crate::dispatch::eval::eval_dir_read;
-use crate::dispatch::eval::eval_vis_filter_page;
-use crate::dispatch::eval::eval_vis_sb_mask;
-use crate::dispatch::eval::rank_work_mem_kb;
-use crate::entry::cache_api::CSiftHitSpill;
-use crate::entry::cache_api::sift_hitspill_begin;
-use crate::entry::cache_api::sift_hitspill_end;
-use crate::entry::cache_api::sift_hitspill_finish;
-use crate::entry::cache_api::sift_hitspill_next;
-use crate::entry::cache_api::sift_hitspill_put;
+pub(crate) use crate::consts::{SIFT_ATTR_MAXCOLS, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED};
+use crate::dispatch::eval::{
+    eval_dir_read, eval_vis_filter_page, eval_vis_sb_mask, rank_work_mem_kb,
+};
+use crate::entry::cache_api::{
+    CSiftHitSpill, sift_hitspill_begin, sift_hitspill_end, sift_hitspill_finish,
+    sift_hitspill_next, sift_hitspill_put,
+};
 use crate::eval::{sift_plan_set_attrs, sift_plan_set_filter, sift_plan_stats, sift_state_close};
 use crate::eval_abi::{
     CSiftGroupCounts, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan,
@@ -27,10 +15,10 @@ use crate::eval_api::{
     sift_iter_next, sift_plan_docs, sift_plan_export, sift_state_open, sift_state_open_dir,
 };
 use crate::host::{pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_pfree};
+use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aScanStats;
-use crate::index_access::host::scan::bm25a_leaf_cscan;
-use crate::index_access::host::scan::bm25a_leaf_fb;
+use crate::index_access::host::scan::{bm25a_leaf_cscan, bm25a_leaf_fb};
 use crate::index_access::host::system::Bm25aCall;
 use crate::index_access::ranges_exec::check_st;
 use crate::iter::{sift_iter_end, sift_iter_ranges};
@@ -46,13 +34,14 @@ use crate::rank_api::{
 };
 use crate::seg_abi::{CItemPointerData, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 use crate::wbind::scoring::sift_shared_dir;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::SiftFilter;
 use sift_pg_core::sys::root::filter::{sift_filter_add_page, sift_filter_create};
-
-pub(crate) use crate::consts::{SIFT_ATTR_MAXCOLS, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED};
 const PREFETCH_PAGES: usize = 16;
 const PREFETCH_GAP: u32 = 8;
-
 /// C-ABI prefix of `CScanPg` in `src/host_pg/bm25_pg_a_scan.h`.
 #[repr(C)]
 pub(crate) struct CScanHead {
@@ -97,7 +86,6 @@ pub(crate) struct CScanHead {
     pub ahead_done: bool,
     pub ahead: [CSiftPageMatch; PREFETCH_PAGES],
 }
-
 unsafe extern "C" {
     fn bm25a_csc_verify_kept(
         arg: *mut c_void,
@@ -114,18 +102,15 @@ unsafe extern "C" {
         nm: *mut u8,
     ) -> bool;
 }
-
 #[inline]
 fn csc_op20(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
     let mut a = Bm25aCall::new(()).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `bm25a_leaf_cscan(20, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
     let st = unsafe { bm25a_leaf_cscan(20, &mut a, &mut eb) };
     check_st(st, &eb);
     a
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_start_op_rs(
     op: c_int,
@@ -146,7 +131,6 @@ pub(crate) unsafe fn cscan_start_op_rs(
     stats_out: &mut Bm25aScanStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `SIFT_HOST_TRY` with zero live `Drop` locals.
     unsafe {
         guarded_status(err, || {
             let h = &mut *pg_handles.cast::<CScanHead>();
@@ -218,14 +202,12 @@ pub(crate) unsafe fn cscan_start_op_rs(
                         *mut *mut c_void,
                     ) -> bool,
                 > = if let Some(f) = verify_cb {
-                    // Store as function pointer compatible with CScanHead::vcb via raw fn ptr trampoline
                     let _ = f;
                     None
                 } else {
                     None
                 };
                 let _ = vcb_typed;
-                // Store exact C verify_cb via C leaf op 20 sub 7 to avoid transmute!
                 let _ = csc_op20(7, |a| {
                     a.p[0] = pg_handles;
                     a.p[1] = verify_cb.map_or(ptr::null_mut(), |f| f as *mut c_void);
@@ -342,7 +324,6 @@ pub(crate) unsafe fn cscan_start_op_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_dsm_op_rs(
     op: c_int,
@@ -353,7 +334,6 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
     mode: c_int,
     size_out: &mut usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: runs DSM estimate/init/reinit/worker setup inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let h = &mut *pg_handles.cast::<CScanHead>();
@@ -425,14 +405,12 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
         })
     }
 }
-
 pub(crate) unsafe fn cscan_iter_next_rs(
     pg_handles: *mut c_void,
     need_heap: bool,
     pm_out: &mut CSiftPageMatch,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: runs iterator and optional prefetch ring buffer inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let h = &mut *pg_handles.cast::<CScanHead>();
@@ -471,7 +449,6 @@ pub(crate) unsafe fn cscan_iter_next_rs(
         })
     }
 }
-
 pub(crate) unsafe fn cscan_vis_filter_page_rs(
     pg_handles: *mut c_void,
     blk: u32,
@@ -480,7 +457,6 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
     allvis: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: filters page visibility using `eval_vis_*`.
     unsafe {
         let h = &*pg_handles.cast::<CScanHead>();
         let sb = blk >> SIFT_SB_SHIFT;
@@ -496,7 +472,6 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_rank_next_rs(
     pg_handles: *mut c_void,
@@ -509,7 +484,6 @@ pub(crate) unsafe fn cscan_rank_next_rs(
     score_out: &mut f32,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: calls `sift_rank_feedback` + `sift_rank_next` directly inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let h = &*pg_handles.cast::<CScanHead>();
@@ -528,15 +502,12 @@ pub(crate) unsafe fn cscan_rank_next_rs(
         })
     }
 }
-
 pub(crate) unsafe fn cscan_rank_reopen_rs(pg_handles: *mut c_void) {
-    // SAFETY: reopens ranker directly.
     unsafe {
         let h = &*pg_handles.cast::<CScanHead>();
         sift_rank_reopen(h.rank);
     }
 }
-
 pub(crate) unsafe fn cscan_count_rs(
     pg_handles: *mut c_void,
     empty: bool,
@@ -544,7 +515,6 @@ pub(crate) unsafe fn cscan_count_rs(
     gcounts_out: *mut CSiftGroupCounts,
     scalar_out: &mut i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: runs grouped or scalar count directly in Rust inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let h = &*pg_handles.cast::<CScanHead>();
@@ -584,13 +554,11 @@ pub(crate) unsafe fn cscan_count_rs(
         })
     }
 }
-
 pub(crate) unsafe fn cscan_epq_eval_doc_rs(
     pg_handles: *mut c_void,
     score_out: &mut f32,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: fetches doc text in `tmpcx` and runs `sift_plan_eval_doc` inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let h = &*pg_handles.cast::<CScanHead>();
@@ -605,7 +573,6 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_keyed_op_rs(
     op: c_int,
@@ -622,7 +589,6 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
     out_bool: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: handles hitspill/filter/rank/keyed-page ops directly in Rust; delegates PG expr/sort ops to C.
     unsafe {
         if matches!(op, 0 | 1 | 14 | 15) {
             return crate::index_access::scan_init::cscan_keyed_sub_rs(
@@ -707,7 +673,6 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
         st
     }
 }
-
 #[inline]
 pub(crate) fn cscan_keyed_row_bytes_rs(nkeys: c_int) -> usize {
     let n = nkeys.max(0) as usize;

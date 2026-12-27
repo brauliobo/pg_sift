@@ -1,7 +1,6 @@
 use super::*;
 pub use sift_pg_agg_exec::shared::f2::preagg_api::CPart;
 pub use sift_pg_col::host::types::SiftPreaggDecl;
-
 /// C-ABI mirror of `SiftColSchema` (`src/col/api/predicate.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -13,7 +12,6 @@ pub struct CColSchema {
     pub hash: u32,
     pub _pad44: [u8; 4],
 }
-
 /// C-ABI mirror of `SiftDerivedBase` (`src/col/f2/derived/derived.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -23,7 +21,6 @@ pub struct CDerivedBase {
     pub leaf: *mut i16,
     pub required: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftDerivedPredicate` (`src/col/f2/derived/derived.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -34,7 +31,6 @@ pub struct CDerivedPredicate {
     pub slot: *mut c_void,
     pub attrs: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftF2HostOps` (`src/col/f2/part/ffi.h`, 128 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,7 +47,6 @@ pub struct CF2HostOps {
     >,
     pub _tail: [u8; 16],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStoreScopeDecl {
@@ -59,7 +54,6 @@ pub struct CStoreScopeDecl {
     pub member_leaf: i32,
     pub time_leaf: i32,
 }
-
 /// C-ABI mirror of `SiftF2Store` (`src/col/f2/part/ffi.h`, 592 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -86,7 +80,6 @@ pub struct CF2Store {
     pub spec: crate::f2::storage::l0::rowbuf::CPartSpec,
     pub host_data: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftListLookupSource` (`src/col/f2/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,7 +89,6 @@ pub struct CListLookupSource {
     pub schema: *const CColSchema,
     pub decl: *const c_void,
 }
-
 /// Inline mirror of `SiftDerivedPayloadRange`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DerivedPayloadRange {
@@ -105,7 +97,6 @@ pub struct DerivedPayloadRange {
     pub physical_start: u32,
     pub len: u32,
 }
-
 #[cfg(feature = "testing")]
 /// C-ABI mirror of `SiftPreaggReadStats` in `src/core/runtime.h`.
 #[repr(C)]
@@ -136,7 +127,6 @@ pub struct SiftPreaggReadStats {
     pub rollup_priced: u64,
     pub rollup_priced_pages: u64,
 }
-
 #[cfg(feature = "testing")]
 /// C-ABI mirror of `SiftPreaggRefreshStats` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
@@ -167,7 +157,6 @@ pub struct SiftPreaggRefreshStats {
     pub rdep_payload_evals: i64,
     pub rdep_parts_written: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftPreaggSketchSpec {
@@ -176,7 +165,6 @@ pub struct SiftPreaggSketchSpec {
     pub k: u16,
     pub pad: u16,
 }
-
 /// C-ABI mirror of `SiftConnStamp` in `src/col/api/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -185,7 +173,6 @@ pub struct SiftConnStamp {
     pub xmin: u32,
     pub reserved: u32,
 }
-
 /// C-ABI prefix mirror of `SiftDerivedBuild` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -229,7 +216,6 @@ pub struct SiftDerivedBuildPrefix {
     pub has_missing_prev: bool,
     pub repacked_global_delta: c_int,
 }
-
 /// C-ABI mirror of `SiftDerivedLedger` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -277,7 +263,6 @@ pub struct SiftDerivedLedger {
     pub hint_gen: u64,
     pub hint_valid: bool,
 }
-
 /// C-ABI mirror of `SiftDerivedLinkEntry` in `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -288,7 +273,6 @@ pub struct SiftDerivedLinkEntry {
     pub src_ndead: u32,
     pub flags: u32,
 }
-
 /// C-ABI mirror of `SiftDerivedLinkHeader` in `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -304,7 +288,6 @@ pub struct SiftDerivedLinkHeader {
     pub total_linked_rows: u64,
     pub total_derived_bytes: u64,
 }
-
 /// C-ABI mirror of `SiftDerivedRecord` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -315,7 +298,6 @@ pub struct SiftDerivedRecord {
     pub payload_slice: u32,
     pub lookup_stamp: [SiftConnStamp; 2],
 }
-
 /// C-ABI mirror of `SiftDerivedResumeCursor` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -324,7 +306,6 @@ pub struct SiftDerivedResumeCursor {
     pub granule: u32,
     pub flags: u32,
 }
-
 /// C-ABI mirror of `SiftDerivedSourcePart` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -335,7 +316,6 @@ pub struct SiftDerivedSourcePart {
     pub reuse: bool,
     pub unchanged: bool,
 }
-
 /// C-ABI mirror of `SiftVmClearRange` in `src/table/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -343,7 +323,6 @@ pub struct SiftVmClearRange {
     pub lo: u32,
     pub hi: u32,
 }
-
 /// C-ABI mirror of `SiftDerivedEpoch` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -354,7 +333,6 @@ pub struct SiftDerivedEpoch {
     pub part_id: u32,
     pub settled: u32,
 }
-
 /// C-ABI mirror of `SiftDerivedWatermark` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -363,14 +341,12 @@ pub struct SiftDerivedWatermark {
     pub head: u32,
     pub count: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct DerivedOutputPrefix {
     pub records: *mut c_void,
     pub sort: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftDictEnc` in `src/col/granule/granule.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -381,7 +357,6 @@ pub struct SiftDictEnc {
     pub row_codes: *mut u32,
     pub nrows: c_int,
 }
-
 /// C-ABI mirror of `SiftConnKeys` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -393,7 +368,6 @@ pub struct SiftConnKeys {
     pub cap: u32,
     pub nkept: u64,
 }
-
 /// C-ABI mirror of `SiftDerivedGranDeps` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -405,7 +379,6 @@ pub struct SiftDerivedGranDeps {
     pub n_fks: u32,
     pub n_maps: u32,
 }
-
 /// C-ABI mirror of `SiftDerivedListHdr` (168 bytes, 8-byte aligned).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
@@ -418,7 +391,6 @@ pub struct SiftDerivedListHdr {
     pub lk_key_attnum: [i16; 2],
     pub pad_tail: [u8; 38],
 }
-
 /// C-ABI mirror of `SiftDerivedListPart` (408 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -453,7 +425,6 @@ pub struct SiftDerivedListPart {
     pub deps_loaded: bool,
     pub _pad_tail: [u8; 2],
 }
-
 /// C-ABI mirror of `SiftDerivedListRefSpan` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -461,7 +432,6 @@ pub struct SiftDerivedListRefSpan {
     pub off: u32,
     pub len: u32,
 }
-
 /// C-ABI mirror of `SiftGranDepsBuf`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -473,7 +443,6 @@ pub struct SiftGranDepsBuf {
     pub n_maps: u32,
     pub cap_maps: u32,
 }
-
 /// C-ABI mirror of `SiftLookupDepsHdr` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -486,7 +455,6 @@ pub struct SiftLookupDepsHdr {
     pub spec: u64,
     pub data_bytes: u64,
 }
-
 /// C-ABI mirror of `SiftLookupDepsSlot` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -505,7 +473,6 @@ pub struct SiftLookupDepsSlot {
     pub map_codec: u16,
     pub flags: u32,
 }
-
 /// C-ABI mirror of `SiftLookupDirtyView` (136 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -521,7 +488,6 @@ pub struct SiftLookupDirtyView {
     pub entity_bloom_union: u64,
     pub map_bloom_union: u64,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CDerivedListCache {
@@ -548,7 +514,6 @@ pub struct CDerivedListCache {
     pub _pad1: [u8; 2],
     pub next_part_id: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CListLookupResolved {
@@ -564,7 +529,6 @@ pub struct CListLookupResolved {
     pub _mid2: [u8; 24],
     pub where_str: *const c_char,
 }
-
 /// C-ABI mirror of `SiftPlanBudget` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -573,7 +537,6 @@ pub struct SiftPlanBudget {
     pub spent: u64,
     pub exhausted: bool,
 }
-
 /// C-ABI mirror of `SiftPartDict` in `src/col/granule/granule.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -587,7 +550,6 @@ pub struct SiftPartDictC {
     pub fsst: *mut c_void,
     pub zstd_ddict: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlLookupEntry {
@@ -600,7 +562,6 @@ pub struct CPdlLookupEntry {
     pub invalid: bool,
     pub _pad: [u8; 2],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlLookupKey {
@@ -608,7 +569,6 @@ pub struct CPdlLookupKey {
     pub len: [u32; 3],
     pub _pad: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftJournalVerdict {
@@ -624,7 +584,6 @@ pub struct SiftJournalVerdict {
     pub certified_cid: u32,
     pub _pad2: u32,
 }
-
 /// C-ABI mirror of `SiftColIn` (120 bytes, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -651,7 +610,6 @@ pub struct SiftColIn {
     pub pad4: [u8; 7],
     pub promo: *const c_void,
 }
-
 /// C-ABI mirror of `SiftPreaggPlan` (13472 bytes, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -667,7 +625,6 @@ pub struct SiftPreaggPlan {
     pub cube: [crate::f2::storage::preagg::types::SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
     pub sketches: [[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES],
 }
-
 /// C-ABI mirror of `SiftPreaggShare` (13544 bytes, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -677,7 +634,6 @@ pub struct SiftPreaggShare {
     pub plan: SiftPreaggPlan,
     pub tail_pad: [u8; 64],
 }
-
 /// C-ABI mirror of `SiftRows` (320 bytes, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -699,7 +655,6 @@ pub struct SiftRows {
     pub time_cols: [c_int; 2],
     pub tail_pad: [u8; 180],
 }
-
 /// C-ABI mirror of `SiftProjColumn` (`src/col/f2/proj/proj.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -711,7 +666,6 @@ pub struct SiftProjColumnC {
     pub boolean: bool,
     pub usable: bool,
 }
-
 /// C-ABI mirror of `SiftProjColumns` (`src/col/f2/proj/proj.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -720,7 +674,6 @@ pub struct SiftProjColumnsC {
     pub _pad0: u32,
     pub col: *const SiftProjColumnC,
 }
-
 /// C-ABI mirror of `SiftPreaggSketchRef` in `src/col/f2/preagg/v2.h` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -728,7 +681,6 @@ pub struct SiftPreaggSketchRef {
     pub off: u32,
     pub len: u32,
 }
-
 /// C-ABI mirror of `SiftPreaggGranNulls` in `src/col/f2/preagg/v2.h` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -736,7 +688,6 @@ pub struct SiftPreaggGranNulls {
     pub n: u16,
     pub pat: [u16; 3],
 }
-
 /// C-ABI mirror of `SiftPreaggSecHdr` in `src/col/f2/preagg/v2.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -749,7 +700,6 @@ pub struct SiftPreaggSecHdr {
     pub cubes_off: u64,
     pub dist_off: u64,
 }
-
 /// C-ABI mirror of `SiftPreaggSoaGran` in `src/col/f2/journal.h` (432 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

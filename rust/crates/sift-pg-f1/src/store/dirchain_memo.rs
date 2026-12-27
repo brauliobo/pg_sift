@@ -1,25 +1,16 @@
-//! Live C-ABI cutover for `src/core/f1/dirchain/memo.c` (deleted).
-//!
-//! Per-backend LRU memo of whole directory chains, registered with PG's `sift_cache_*` budget.
-
+use crate::host::sift_cache_tick;
 use crate::store::shims::{sift_f1c_dirchain_cache_register, sift_f1c_rel_locator};
+use crate::store::types::{CSiftChainRef, CSiftDirInner, CSiftSegEntry};
 use core::cell::RefCell;
 use core::mem::size_of;
-use std::collections::{HashMap, VecDeque};
-
-use crate::store::types::{CSiftChainRef, CSiftDirInner, CSiftSegEntry};
 use sift_abi::ffi::CRelFileLocator;
-
-use crate::host::sift_cache_tick;
-
+use std::collections::{HashMap, VecDeque};
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
     let mut eb = sift_abi::SiftErrBuf::zeroed();
-    // SAFETY: `ok` and `eb` are valid stack locals.
     let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
     st == sift_abi::SiftStatus::Ok && ok
 }
-
 pub(crate) struct DirMemoEntry {
     pub root: u32,
     pub version: u64,
@@ -30,33 +21,26 @@ pub(crate) struct DirMemoEntry {
     pub leaf: Vec<CSiftChainRef>,
     pub blocks: Vec<u32>,
 }
-
 #[derive(Default)]
 struct DirChainMemoCache {
     registered: bool,
     map: HashMap<CRelFileLocator, DirMemoEntry>,
     lru: VecDeque<CRelFileLocator>,
 }
-
 thread_local! {
     static CHAIN_MEMO: RefCell<DirChainMemoCache> = RefCell::new(DirChainMemoCache::default());
 }
-
 pub fn rel_locator(index: *mut sift_abi::HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `index->rd_locator`.
     unsafe { sift_f1c_rel_locator(index, &mut loc) };
     loc
 }
-
 fn memo_bytes(segs_len: usize, leaf_len: usize, inner_len: usize, blocks_len: usize) -> usize {
     segs_len * size_of::<CSiftSegEntry>()
         + leaf_len * size_of::<CSiftChainRef>()
         + inner_len * size_of::<CSiftDirInner>()
         + blocks_len * size_of::<u32>()
 }
-
-/// Callback for PG `SiftCacheKind.oldest` (`core_dirchain`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dirchain_memo_oldest() -> u64 {
     CHAIN_MEMO.with(|cell| {
@@ -67,8 +51,6 @@ pub extern "C" fn sift_rs_f1_dirchain_memo_oldest() -> u64 {
             .map_or(u64::MAX, |e| e.used)
     })
 }
-
-/// Callback for PG `SiftCacheKind.evict` (`core_dirchain`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dirchain_memo_evict() -> bool {
     CHAIN_MEMO.with(|cell| {
@@ -81,11 +63,6 @@ pub extern "C" fn sift_rs_f1_dirchain_memo_evict() -> bool {
         false
     })
 }
-
-/// Direct C export: `sift_dirchain_memo_drop`.
-///
-/// # Safety
-/// `index` must be a valid PG `Relation`.
 pub unsafe fn sift_dirchain_memo_drop(index: *mut sift_abi::HostRel) {
     let loc = rel_locator(index);
     CHAIN_MEMO.with(|cell| {
@@ -97,7 +74,6 @@ pub unsafe fn sift_dirchain_memo_drop(index: *mut sift_abi::HostRel) {
         }
     });
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn memo_keep(
     index: *mut sift_abi::HostRel,
@@ -110,14 +86,11 @@ pub(crate) fn memo_keep(
     blocks: Vec<u32>,
 ) -> bool {
     let loc = rel_locator(index);
-    // SAFETY: drops existing entry for `index`.
     unsafe { sift_dirchain_memo_drop(index) };
     let bytes = memo_bytes(segs.len(), leaf.len(), inner.len(), blocks.len());
-    // SAFETY: checks backend cache room.
     if !sift_cache_room(bytes) {
         return false;
     }
-    // SAFETY: reads backend cache tick.
     let tick = sift_cache_tick();
     let need_reg = CHAIN_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -144,7 +117,6 @@ pub(crate) fn memo_keep(
     }
     true
 }
-
 fn memo_lookup<T>(
     index: *mut sift_abi::HostRel,
     root: u32,
@@ -159,7 +131,6 @@ fn memo_lookup<T>(
             if e.root != root || e.version != version {
                 return None;
             }
-            // SAFETY: reads backend cache tick.
             e.used = sift_cache_tick();
             project(e)
         };
@@ -170,7 +141,6 @@ fn memo_lookup<T>(
         Some(res)
     })
 }
-
 pub(crate) fn memo_find_ptrs(
     index: *mut sift_abi::HostRel,
     root: u32,
@@ -185,7 +155,6 @@ pub(crate) fn memo_find_ptrs(
         )
     })
 }
-
 #[allow(clippy::type_complexity)]
 pub(crate) fn memo_find_clone(
     index: *mut sift_abi::HostRel,

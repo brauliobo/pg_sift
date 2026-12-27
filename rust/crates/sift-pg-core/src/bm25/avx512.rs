@@ -1,45 +1,19 @@
-//! x86-64 AVX-512 (F/BW/VL/DQ/CD/VBMI/VBMI2/VPOPCNTDQ) BM25 bitmap kernels
-//! backing `sift_kern_avx512`, replacing `src/bm25/bitmap/avx512.c`.
-
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-
+use crate::bm25::simd::{
+    EfPackArgs, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels,
+    ef_rank_inline, finish_postw_stats, grp_and_count_inline, grp_and2_inline, grp_andnot_inline,
+    grp_count_mask_inline, grp_or2_inline, grp_pair_meta, grp_ranks_inline, grp_scan_tail, grp_set,
+    grp_tids_inline, load_mask4, max_off_tail, nbits64, om_scan_tail,
+};
 use core::arch::x86_64::*;
 use core::ffi::c_int;
 use core::slice;
-
-use crate::bm25::simd::EfPackArgs;
-use crate::bm25::simd::GrpScanOut;
-use crate::bm25::simd::PostwOut;
-use crate::bm25::simd::SIFT_GROUP_PAGES;
-use crate::bm25::simd::SIFT_GROUP_SHIFT;
-use crate::bm25::simd::SiftGrp;
-use crate::bm25::simd::SiftKernels;
-use crate::bm25::simd::ef_rank_inline;
-use crate::bm25::simd::finish_postw_stats;
-use crate::bm25::simd::grp_and_count_inline;
-use crate::bm25::simd::grp_and2_inline;
-use crate::bm25::simd::grp_andnot_inline;
-use crate::bm25::simd::grp_count_mask_inline;
-use crate::bm25::simd::grp_or2_inline;
-use crate::bm25::simd::grp_pair_meta;
-use crate::bm25::simd::grp_ranks_inline;
-use crate::bm25::simd::grp_scan_tail;
-use crate::bm25::simd::grp_set;
-use crate::bm25::simd::grp_tids_inline;
-use crate::bm25::simd::load_mask4;
-use crate::bm25::simd::max_off_tail;
-use crate::bm25::simd::nbits64;
-use crate::bm25::simd::om_scan_tail;
-
 #[inline(always)]
 fn bz64(n: u32) -> u64 {
-    // SAFETY: called inside `#[target_feature(enable = "...bmi2...")]`.
     unsafe { _bzhi_u64(u64::MAX, n) }
 }
-
 #[inline(always)]
 fn hsum_u64x8(v: __m512i) -> u64 {
-    // SAFETY: called inside `#[target_feature(enable = "avx512f,...")]`.
     unsafe {
         let s256 = _mm256_add_epi64(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
         let s128 = _mm_add_epi64(
@@ -49,10 +23,8 @@ fn hsum_u64x8(v: __m512i) -> u64 {
         (_mm_cvtsi128_si64(s128) as u64).wrapping_add(_mm_extract_epi64(s128, 1) as u64)
     }
 }
-
 #[inline(always)]
 unsafe fn ldb_512(p: *const u8, n: u32) -> __m512i {
-    // SAFETY: called inside `#[target_feature(enable = "avx512bw,avx512vl,bmi2")]`.
     unsafe {
         if p.is_null() {
             _mm512_setzero_si512()
@@ -61,10 +33,8 @@ unsafe fn ldb_512(p: *const u8, n: u32) -> __m512i {
         }
     }
 }
-
 #[inline(always)]
 unsafe fn and_wide_inline_avx512(d: *mut u8, a: *const u8, b: *const u8, w: u32) -> bool {
-    // SAFETY: called inside AVX-512 target_feature; `w <= 64`, multiple of 8.
     unsafe {
         let k = bz64(w / 8) as __mmask8;
         let x = _mm512_and_si512(
@@ -75,10 +45,8 @@ unsafe fn and_wide_inline_avx512(d: *mut u8, a: *const u8, b: *const u8, w: u32)
         _mm512_test_epi64_mask(x, x) != 0
     }
 }
-
 #[inline(always)]
 unsafe fn or_wide_inline_avx512(d: *mut u8, a: *const u8, wa: u32, b: *const u8, wb: u32, w: u32) {
-    // SAFETY: called inside AVX-512 target_feature; `w <= 64`.
     unsafe {
         _mm512_mask_storeu_epi8(
             d.cast(),
@@ -87,7 +55,6 @@ unsafe fn or_wide_inline_avx512(d: *mut u8, a: *const u8, wa: u32, b: *const u8,
         );
     }
 }
-
 #[inline(always)]
 unsafe fn andnot_wide_inline_avx512(
     d: *mut u8,
@@ -96,20 +63,17 @@ unsafe fn andnot_wide_inline_avx512(
     wb: u32,
     w: u32,
 ) -> bool {
-    // SAFETY: called inside AVX-512 target_feature; `w <= 64`.
     unsafe {
         let x = _mm512_andnot_si512(ldb_512(b, wb), ldb_512(a, w));
         _mm512_mask_storeu_epi8(d.cast(), bz64(w), x);
         _mm512_test_epi64_mask(x, x) != 0
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn bm25_popcount_avx512(p: *const u8, n: usize) -> u64 {
-    // SAFETY: AVX-512 VPOPCNTDQ + BW enabled; caller guarantees `p[..n]`.
     unsafe {
         let mut acc = _mm512_setzero_si512();
         let mut i = 0usize;
@@ -127,7 +91,6 @@ unsafe extern "C" fn bm25_popcount_avx512(p: *const u8, n: usize) -> u64 {
         hsum_u64x8(acc)
     }
 }
-
 #[inline(always)]
 unsafe fn narrow_for_each_chunk<F>(
     a: *const SiftGrp,
@@ -139,54 +102,45 @@ unsafe fn narrow_for_each_chunk<F>(
 where
     F: FnMut(usize, u32, u64, u64, *const u8, *const u8, &mut [u64; 4]),
 {
-    // SAFETY: caller guarantees valid `a` and `b`.
-    let (gid, _, _, a_pages, b_pages, mut pa, mut pb) = unsafe { grp_pair_meta(a, b) };
-    let mask = if ch == 64 { u64::MAX } else { (1u64 << ch) - 1 };
-    let mut pages = [0u64; 4];
-    for j in 0..4usize {
-        let mut h = 0u32;
-        while h < 64 {
-            let ma = (a_pages[j] >> h) & mask;
-            let mb = (b_pages[j] >> h) & mask;
-            f(j, h, ma, mb, pa, pb, &mut pages);
-            // SAFETY: advancing by popcount(ma) and popcount(mb) elements stays within `a.off`/`b.off`.
-            unsafe {
+    unsafe {
+        let (gid, _, _, a_pages, b_pages, mut pa, mut pb) = grp_pair_meta(a, b);
+        let mask = if ch == 64 { u64::MAX } else { (1u64 << ch) - 1 };
+        let mut pages = [0u64; 4];
+        for j in 0..4usize {
+            let mut h = 0u32;
+            while h < 64 {
+                let ma = (a_pages[j] >> h) & mask;
+                let mb = (b_pages[j] >> h) & mask;
+                f(j, h, ma, mb, pa, pb, &mut pages);
                 pa = pa.add((ma.count_ones() as usize) * w);
                 pb = pb.add((mb.count_ones() as usize) * w);
+                h += ch;
             }
-            h += ch;
         }
+        (gid, pages)
     }
-    (gid, pages)
 }
-
 macro_rules! narrow_avx512_kernels {
     ($mod_name:ident, $l:literal, $mt:ty, $ch:literal, $load:ident, $store:ident, $expand:ident, $compress:ident, $test:ident, $mov:ident) => {
         #[allow(trivial_numeric_casts)]
         mod $mod_name {
             use super::*;
-
             const W: usize = $l / 8;
-
             #[inline(always)]
             unsafe fn expand_chunk(p: *const u8, m: $mt) -> __m512i {
-                // SAFETY: called inside AVX-512 VBMI2+BW+VL target_feature.
                 unsafe {
                     let k = bz64(u64::from(m).count_ones()) as $mt;
                     $expand(m, $load(k, p.cast()))
                 }
             }
-
             #[inline(always)]
             unsafe fn store_chunk(d: &mut *mut u8, keep: $mt, v: __m512i) {
-                // SAFETY: called inside AVX-512 VBMI2+BW+VL target_feature.
                 unsafe {
                     let k = bz64(u64::from(keep).count_ones()) as $mt;
                     $store((*d).cast(), k, $compress(keep, v));
                     *d = d.add((u64::from(keep).count_ones() as usize) * W);
                 }
             }
-
             #[inline(always)]
             pub(crate) unsafe fn and2(
                 a: *const SiftGrp,
@@ -195,7 +149,6 @@ macro_rules! narrow_avx512_kernels {
                 o: *mut SiftGrp,
                 buf: *mut u8,
             ) {
-                // SAFETY: called inside AVX-512 target_feature.
                 unsafe {
                     let mw = load_mask4(m);
                     let mut d = buf;
@@ -215,7 +168,6 @@ macro_rules! narrow_avx512_kernels {
                     grp_set(o, gid, W as u32, pages, buf);
                 }
             }
-
             #[inline(always)]
             pub(crate) unsafe fn or2(
                 a: *const SiftGrp,
@@ -223,7 +175,6 @@ macro_rules! narrow_avx512_kernels {
                 o: *mut SiftGrp,
                 buf: *mut u8,
             ) {
-                // SAFETY: called inside AVX-512 target_feature.
                 unsafe {
                     let mut d = buf;
                     let (gid, pages) =
@@ -241,7 +192,6 @@ macro_rules! narrow_avx512_kernels {
                     grp_set(o, gid, W as u32, pages, buf);
                 }
             }
-
             #[inline(always)]
             pub(crate) unsafe fn andnot(
                 a: *const SiftGrp,
@@ -249,7 +199,6 @@ macro_rules! narrow_avx512_kernels {
                 o: *mut SiftGrp,
                 buf: *mut u8,
             ) {
-                // SAFETY: called inside AVX-512 target_feature.
                 unsafe {
                     let mut d = buf;
                     let (gid, pages) =
@@ -271,10 +220,8 @@ macro_rules! narrow_avx512_kernels {
                     grp_set(o, gid, W as u32, pages, buf);
                 }
             }
-
             #[inline(always)]
             pub(crate) unsafe fn and_count(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
-                // SAFETY: called inside AVX-512 VPOPCNTDQ+VBMI2 target_feature.
                 unsafe {
                     let mut acc = _mm512_setzero_si512();
                     let _ = narrow_for_each_chunk(a, b, W, $ch, |_, _, ma, mb, pa, pb, _| {
@@ -289,10 +236,8 @@ macro_rules! narrow_avx512_kernels {
                     hsum_u64x8(acc)
                 }
             }
-
             #[inline(always)]
             pub(crate) unsafe fn count_mask(g: *const SiftGrp, m: *const u64) -> u64 {
-                // SAFETY: called inside AVX-512 VPOPCNTDQ+VBMI2 target_feature; `m` non-null.
                 unsafe {
                     let mut acc = _mm512_setzero_si512();
                     let (g_pages, mut p) = ((*g).pages, (*g).off);
@@ -315,7 +260,6 @@ macro_rules! narrow_avx512_kernels {
         }
     };
 }
-
 narrow_avx512_kernels!(
     n8,
     8,
@@ -364,7 +308,6 @@ narrow_avx512_kernels!(
     _mm512_mask_test_epi64_mask,
     _mm512_maskz_mov_epi64
 );
-
 #[inline(always)]
 const fn lane_base(k: u32) -> u32 {
     if k == 2 {
@@ -375,32 +318,25 @@ const fn lane_base(k: u32) -> u32 {
         1
     }
 }
-
 #[inline(always)]
 fn lane_spread(pm: u32, k: u32) -> __mmask8 {
-    // SAFETY: called inside BMI2 target_feature.
     unsafe { (_pdep_u32(pm, lane_base(k)).wrapping_mul((1u32 << k) - 1)) as __mmask8 }
 }
-
 #[inline(always)]
 fn lane_pages(lm: u32, k: u32) -> u32 {
     let mut t = 0u32;
     for i in 0..k {
         t |= lm >> i;
     }
-    // SAFETY: called inside BMI2 target_feature.
     unsafe { _pext_u32(t, lane_base(k)) }
 }
-
 #[inline(always)]
 unsafe fn expand_u64_mask(p: *const u8, lm: __mmask8) -> __m512i {
-    // SAFETY: called inside AVX-512+BMI2 target_feature.
     unsafe {
         let k = bz64(u64::from(lm).count_ones()) as __mmask8;
         _mm512_maskz_expand_epi64(lm, _mm512_maskz_loadu_epi64(k, p.cast()))
     }
 }
-
 #[inline(always)]
 unsafe fn wide_and2_k<const K: u32>(
     a: *const SiftGrp,
@@ -411,7 +347,6 @@ unsafe fn wide_and2_k<const K: u32>(
 ) {
     let step = 8 / K;
     let bytes = (K * 8) as usize;
-    // SAFETY: called inside AVX-512+BMI2 target_feature.
     unsafe {
         let mw = load_mask4(m);
         let mut d = buf;
@@ -437,12 +372,10 @@ unsafe fn wide_and2_k<const K: u32>(
         grp_set(o, gid, K * 8, pages, buf);
     }
 }
-
 #[inline(always)]
 unsafe fn wide_and_count_k<const K: u32>(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
     let step = 8 / K;
     let bytes = (K * 8) as usize;
-    // SAFETY: called inside AVX-512+VPOPCNTDQ+BMI2 target_feature.
     unsafe {
         let mut acc = _mm512_setzero_si512();
         let _ = narrow_for_each_chunk(a, b, bytes, step, |_, _, ma, mb, pa, pb, _| {
@@ -455,7 +388,6 @@ unsafe fn wide_and_count_k<const K: u32>(a: *const SiftGrp, b: *const SiftGrp) -
         hsum_u64x8(acc)
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -467,7 +399,6 @@ unsafe extern "C" fn bm25_and2_avx512(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    // SAFETY: AVX-512 full feature set enabled; caller guarantees valid groups and output buffer.
     unsafe {
         if (*a).w == (*b).w {
             match (*a).w {
@@ -490,7 +421,6 @@ unsafe extern "C" fn bm25_and2_avx512(
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -501,7 +431,6 @@ unsafe extern "C" fn bm25_or2_avx512(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    // SAFETY: AVX-512 full feature set enabled; caller guarantees valid groups and output buffer.
     unsafe {
         if (*a).w == (*b).w {
             match (*a).w {
@@ -517,7 +446,6 @@ unsafe extern "C" fn bm25_or2_avx512(
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -528,7 +456,6 @@ unsafe extern "C" fn bm25_andnot_avx512(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    // SAFETY: AVX-512 full feature set enabled; caller guarantees valid groups and output buffer.
     unsafe {
         if (*a).w == (*b).w {
             match (*a).w {
@@ -544,13 +471,11 @@ unsafe extern "C" fn bm25_andnot_avx512(
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn bm25_and_count_avx512(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
-    // SAFETY: AVX-512 full feature set enabled; caller guarantees valid groups.
     unsafe {
         if (*a).w == (*b).w {
             match (*a).w {
@@ -571,13 +496,11 @@ unsafe extern "C" fn bm25_and_count_avx512(a: *const SiftGrp, b: *const SiftGrp)
         grp_and_count_inline(a, b)
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn bm25_count_mask_avx512(g: *const SiftGrp, m: *const u64) -> u64 {
-    // SAFETY: AVX-512 full feature set enabled; caller guarantees valid `g` and optional `m`.
     unsafe {
         if m.is_null() {
             let p = (*g).pages;
@@ -594,16 +517,13 @@ unsafe extern "C" fn bm25_count_mask_avx512(g: *const SiftGrp, m: *const u64) ->
         }
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn bm25_tids_avx512(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    // SAFETY: AVX-512+POPCNT enabled; caller guarantees valid group and output buffer.
     unsafe { grp_tids_inline(g, m, out) }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -613,10 +533,8 @@ unsafe extern "C" fn bm25_ranks_avx512(
     sub: *const SiftGrp,
     rank: *mut u32,
 ) -> u32 {
-    // SAFETY: AVX-512+POPCNT enabled; caller guarantees valid groups and rank buffer.
     unsafe { grp_ranks_inline(src, sub, rank) }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -628,7 +546,6 @@ unsafe extern "C" fn bm25_vop_avx512(
     n: usize,
     op: c_int,
 ) {
-    // SAFETY: AVX-512 enabled; raw pointers allow aliasing.
     unsafe {
         crate::bm25_vop_vec_body!(
             o,
@@ -645,7 +562,6 @@ unsafe extern "C" fn bm25_vop_avx512(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -656,10 +572,8 @@ unsafe extern "C" fn bm25_ef_rank_avx512(
     h: u64,
     pos: *mut u64,
 ) -> u64 {
-    // SAFETY: AVX-512+POPCNT enabled; caller guarantees `highs..end` and writable `pos`.
     unsafe { ef_rank_inline(highs, end, h, pos) }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -668,16 +582,13 @@ unsafe extern "C" fn bm25_tids_below_avx512(t: *const u64, n: u32, lim: u64) -> 
     if n == 0 || t.is_null() {
         return 0;
     }
-    // SAFETY: AVX-512 enabled; caller guarantees `t[..n]`.
     unsafe { sift_simd::bm25::tids_below_avx512(slice::from_raw_parts(t, n as usize), lim) }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn bm25_max_off_avx512(t: *const u64, n: u32) -> u32 {
-    // SAFETY: AVX-512 enabled; caller guarantees `t[..n]`.
     unsafe {
         let mask = _mm512_set1_epi64(0xFFFF);
         let mut vmax = _mm512_set1_epi32(1);
@@ -692,7 +603,6 @@ unsafe extern "C" fn bm25_max_off_avx512(t: *const u64, n: u32) -> u32 {
         max_off_tail(t, i, n, _mm512_reduce_max_epu32(vmax))
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -705,7 +615,6 @@ unsafe extern "C" fn bm25_grp_scan_avx512(
     npages: *mut u32,
     maxoff: *mut u32,
 ) {
-    // SAFETY: AVX-512 enabled; caller guarantees `t[..n]` and writable outputs.
     unsafe {
         let vgid = _mm512_set1_epi64(i64::from(gid));
         let m_off = _mm512_set1_epi64(0xFFFF);
@@ -741,7 +650,6 @@ unsafe extern "C" fn bm25_grp_scan_avx512(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -756,7 +664,6 @@ unsafe extern "C" fn bm25_ef_pack_avx512(
     highs: *mut u8,
 ) {
     let args = EfPackArgs::new(t, cnt, ob, x0, l, lows, highs);
-    // SAFETY: AVX-512 enabled; caller guarantees `t[..cnt]`, `lows`, and `highs`.
     unsafe {
         let shifts = (_mm_cvtsi32_si128(ob as i32), _mm_cvtsi32_si128(l as i32));
         crate::bm25_ef_pack_vec_body!(
@@ -781,7 +688,6 @@ unsafe extern "C" fn bm25_ef_pack_avx512(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -792,7 +698,6 @@ unsafe extern "C" fn bm25_om_scan_avx512(
     count: *mut u32,
     maxbit: *mut u32,
 ) {
-    // SAFETY: AVX-512 VPOPCNTDQ enabled; caller guarantees `om[..nwords]` and writable outputs.
     unsafe {
         let mut acc = _mm512_setzero_si512();
         let (mut hi, mut k) = (1u32, 0u32);
@@ -812,10 +717,8 @@ unsafe extern "C" fn bm25_om_scan_avx512(
         om_scan_tail(om, k, nwords, (hsum_u64x8(acc) as u32, hi), count, maxbit);
     }
 }
-
 #[inline(always)]
 fn hmax_u8_512(v: __m512i) -> u8 {
-    // SAFETY: called inside AVX-512BW target_feature.
     unsafe {
         let m2 = _mm256_max_epu8(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
         let m = _mm_max_epu8(_mm256_castsi256_si128(m2), _mm256_extracti128_si256(m2, 1));
@@ -825,10 +728,8 @@ fn hmax_u8_512(v: __m512i) -> u8 {
         _mm_cvtsi128_si32(_mm_max_epu8(m, _mm_srli_si128(m, 1))) as u8
     }
 }
-
 #[inline(always)]
 unsafe fn hmin_u16_512(v: __m512i) -> u16 {
-    // SAFETY: called inside AVX-512BW target_feature.
     unsafe {
         let m2 = _mm256_min_epu16(_mm512_castsi512_si256(v), _mm512_extracti64x4_epi64(v, 1));
         let m = _mm_min_epu16(_mm256_castsi256_si128(m2), _mm256_extracti128_si256(m2, 1));
@@ -837,7 +738,6 @@ unsafe fn hmin_u16_512(v: __m512i) -> u16 {
         _mm_cvtsi128_si32(_mm_min_epu16(m, _mm_srli_si128(m, 2))) as u16
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -850,7 +750,6 @@ unsafe extern "C" fn bm25_postw_stats_avx512(
     nnib: *mut u32,
     nesc: *mut u32,
 ) {
-    // SAFETY: AVX-512BW+POPCNT enabled; caller guarantees `bound[..n]`, `tf[..n]`, and writable outputs.
     unsafe {
         let v1 = _mm512_set1_epi8(1);
         let v17 = _mm512_set1_epi8(17);
@@ -877,7 +776,6 @@ unsafe extern "C" fn bm25_postw_stats_avx512(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -890,7 +788,6 @@ unsafe extern "C" fn bm25_bmw_minmax_avx512(
     max_tf: *mut u8,
     min_dl: *mut u16,
 ) {
-    // SAFETY: AVX-512BW enabled; caller guarantees `tf[..n]`, optional `dl[..n]`, and writable outputs.
     unsafe {
         crate::bm25_bmw_minmax_vec_body!(
             tf,
@@ -912,7 +809,6 @@ unsafe extern "C" fn bm25_bmw_minmax_avx512(
         );
     }
 }
-
 pub const AVX512_TABLE: SiftKernels = SiftKernels {
     popcount: bm25_popcount_avx512,
     and2: bm25_and2_avx512,

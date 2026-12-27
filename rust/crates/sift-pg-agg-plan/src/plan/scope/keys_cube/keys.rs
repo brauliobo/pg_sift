@@ -1,48 +1,41 @@
-//! Submodule `keys` split from `scope_keys_cube`.
-
 use super::*;
-
 /* ---- Keys engine (`agg_plan_scope_b.c`) ---- */
-
 pub fn refuse_plan(p: *mut CScopePlan, why: *const c_char) {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     unsafe {
         if (*p).why.is_null() {
             (*p).why = why;
         }
     }
 }
-
 pub fn condition_text(
     p: *const CScopePlan,
     c: u64,
     inner: bool,
     prefix: bool,
 ) -> Result<String, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
-    let pl = unsafe { &*p };
-    let ptr = if inner {
-        cat(
-            2,
-            c,
-            0,
-            0,
-            &[u64::from(pl.leg.rel), u64::from(prefix), 0, 0, 0, 0, 0, 7],
-        )?[0]
-    } else {
-        cat(
-            2,
-            p2u(pl.root),
-            c,
-            0,
-            &[u64::from(prefix), 0, 0, 0, 0, 0, 0, 8],
-        )?[0]
-    };
-    Ok(unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(ptr)) }.to_owned())
+    unsafe {
+        let pl = &*p;
+        let ptr = if inner {
+            cat(
+                2,
+                c,
+                0,
+                0,
+                &[u64::from(pl.leg.rel), u64::from(prefix), 0, 0, 0, 0, 0, 7],
+            )?[0]
+        } else {
+            cat(
+                2,
+                p2u(pl.root),
+                c,
+                0,
+                &[u64::from(prefix), 0, 0, 0, 0, 0, 0, 8],
+            )?[0]
+        };
+        Ok((crate::guard::cstr_or_empty(u2p::<c_char>(ptr))).to_owned())
+    }
 }
-
 pub fn pairs_predicate_ok(p: *mut CScopePlan, rest: u64, inner: bool) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let pred = copy_obj(p2u(pl.leg.pred))?;
     let target_varno = if inner {
@@ -71,7 +64,6 @@ pub fn pairs_predicate_ok(p: *mut CScopePlan, rest: u64, inner: bool) -> Result<
     }
     Ok(true)
 }
-
 pub fn scan_by_key_bad_walk(
     pairs_relid: u32,
     kv: u64,
@@ -95,7 +87,6 @@ pub fn scan_by_key_bad_walk(
     }
     Ok(false)
 }
-
 pub fn keys_ext(
     op: u32,
     a: u64,
@@ -105,7 +96,6 @@ pub fn keys_ext(
     _: &[i32],
     _: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -259,9 +249,7 @@ pub fn keys_ext(
         Ok(out)
     }
 }
-
 pub fn pairs_col(p: *const CScopePlan, att: i16) -> Result<i16, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     if pl.pairs_member_att != 0 {
         return Ok(if att == pl.pairs_member_att {
@@ -285,9 +273,7 @@ pub fn pairs_col(p: *const CScopePlan, att: i16) -> Result<i16, SiftError> {
         0
     })
 }
-
 pub fn pairs_attno(p: *const CScopePlan, v: *const c_void) -> Result<i16, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let v0 = pg(4, p2u(v), 0, 0)?;
     let pid = pg(10, p2u(pl.pairs), 0, 0)?[0];
@@ -297,15 +283,12 @@ pub fn pairs_attno(p: *const CScopePlan, v: *const c_void) -> Result<i16, SiftEr
         Ok(0)
     }
 }
-
 pub fn key_var(p: *const CScopePlan, n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() || tag(p2u(n))? != 1 {
         return Ok(false);
     }
-    // SAFETY: `p` is valid readable `CScopePlan`.
     Ok(pairs_attno(p, n)? == unsafe { (*p).leg.key })
 }
-
 pub fn key_count(p: *const CScopePlan, a: *const c_void) -> Result<bool, SiftError> {
     let ar = pg(7, p2u(a), 0, 17)?;
     if list_len(ar[0])? != 1 {
@@ -325,7 +308,6 @@ pub fn key_count(p: *const CScopePlan, a: *const c_void) -> Result<bool, SiftErr
         || coll == 0
         || pg(6, u64::from(coll), 0, 29)?[0] != 0)
 }
-
 pub fn distinct_count(
     p: *mut CScopePlan,
     a: *const c_void,
@@ -335,7 +317,6 @@ pub fn distinct_count(
     let Some((slot, fc, vt, at)) = run_distinct_count(&h, p2u(p), p2u(a))? else {
         return Ok(false);
     };
-    // SAFETY: `g` is valid writable `CSiftAggCall`.
     unsafe {
         let mut call: CSiftAggCall = MaybeUninit::zeroed().assume_init();
         call.kind = 6;
@@ -346,38 +327,37 @@ pub fn distinct_count(
     }
     Ok(true)
 }
-
 pub fn key_count_ok(p: *const CScopePlan, nparts: i32) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
-    let pl = unsafe { &*p };
-    let cols = unsafe { crate::guard::opt_slice(pl.spec.col, pl.spec.ncols.max(0) as usize) };
-    let aggs = unsafe { crate::guard::opt_slice(pl.spec.agg, pl.spec.naggs.max(0) as usize) };
-    let mut ak = Vec::with_capacity(aggs.len());
-    let mut af = Vec::with_capacity(aggs.len());
-    let mut am = Vec::with_capacity(aggs.len());
-    for a in aggs {
-        ak.push(a.kind as i32);
-        af.push(a.fclause);
-        am.push(pg(6, u64::from(a.arg.typid), 0, 32)?[0] != 0);
+    unsafe {
+        let pl = &*p;
+        let cols = crate::guard::opt_slice(pl.spec.col, pl.spec.ncols.max(0) as usize);
+        let aggs = crate::guard::opt_slice(pl.spec.agg, pl.spec.naggs.max(0) as usize);
+        let mut ak = Vec::with_capacity(aggs.len());
+        let mut af = Vec::with_capacity(aggs.len());
+        let mut am = Vec::with_capacity(aggs.len());
+        for a in aggs {
+            ak.push(a.kind as i32);
+            af.push(a.fclause);
+            am.push(pg(6, u64::from(a.arg.typid), 0, 32)?[0] != 0);
+        }
+        let keys_bound = pl.spec.key_given || pl.spec.key_rel;
+        let keys_listed = pl.spec.key_given && pl.spec.key_array;
+        Ok(key_count_ok_pure(
+            cols,
+            &ak,
+            &af,
+            &am,
+            pl.spec.has_dim_usage,
+            pl.spec.map_each,
+            pl.layout.has_entity_month,
+            pl.spec.map_agg_mask,
+            pl.spec.by_key,
+            keys_bound,
+            keys_listed,
+            nparts,
+        ))
     }
-    let keys_bound = pl.spec.key_given || pl.spec.key_rel;
-    let keys_listed = pl.spec.key_given && pl.spec.key_array;
-    Ok(key_count_ok_pure(
-        cols,
-        &ak,
-        &af,
-        &am,
-        pl.spec.has_dim_usage,
-        pl.spec.map_each,
-        pl.layout.has_entity_month,
-        pl.spec.map_agg_mask,
-        pl.spec.by_key,
-        keys_bound,
-        keys_listed,
-        nparts,
-    ))
 }
-
 pub fn runtime_stable_expr(r: *mut c_void) -> Result<bool, SiftError> {
     let n = p2u(r);
     Ok(pg(6, n, 0, 6)?[0] == 0
@@ -385,9 +365,7 @@ pub fn runtime_stable_expr(r: *mut c_void) -> Result<bool, SiftError> {
         && pg(6, n, 0, 8)?[0] == 0
         && pg(6, n, 0, 30)?[0] == 0)
 }
-
 pub fn key_bound(p: *mut CScopePlan) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let given = unsafe { (*p).spec.key_given };
     if !given {
         refuse_plan(
@@ -398,12 +376,10 @@ pub fn key_bound(p: *mut CScopePlan) -> Result<bool, SiftError> {
     }
     Ok(given)
 }
-
 pub fn key_filter(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&keys_ext);
     run_key_filter(&h, p2u(p))
 }
-
 pub fn case_count(a: *const c_void, kind: u32) -> Result<*const c_void, SiftError> {
     let ar = pg(7, p2u(a), 0, 17)?;
     let arg = if list_len(ar[0])? == 1 {
@@ -421,7 +397,6 @@ pub fn case_count(a: *const c_void, kind: u32) -> Result<*const c_void, SiftErro
         Ok(ptr::null())
     }
 }
-
 pub fn bin_filter(
     p: *mut CScopePlan,
     n: *const c_void,
@@ -432,14 +407,12 @@ pub fn bin_filter(
     let Some((m, mk)) = run_bin_filter(&h, p2u(p), p2u(n))? else {
         return Ok(false);
     };
-    // SAFETY: caller passes valid out pointers.
     unsafe {
         *meas = m;
         *mask = mk;
     }
     Ok(true)
 }
-
 pub fn scan_by_key_ok(
     p: *const CScopePlan,
     out: *const c_void,
@@ -449,18 +422,12 @@ pub fn scan_by_key_ok(
 ) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&keys_ext);
     let (ok, bk, kv) = run_scan_by_key_ok(&h, p2u(p), p2u(out), p2u(extra))?;
-    // SAFETY: caller passes valid out pointers.
     unsafe {
         *by_key = bk;
         *key_var_out = u2p(kv);
     }
     Ok(ok)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_bin_filter` (called from `plan_bridge_scope.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_agg_scope_bin_filter(
     p: *mut CScopePlan,
     n: *const c_void,
@@ -469,18 +436,11 @@ pub unsafe extern "C" fn sift_agg_scope_bin_filter(
 ) -> bool {
     unsafe { scope_pg_call(false, || bin_filter(p, n, meas, mask)) }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_runtime_stable_expr` (called from `plan_fuse_scope.c`).
-///
-/// # Safety
-/// `r` must be a valid PG `Node*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_runtime_stable_expr(r: *mut c_void) -> bool {
     unsafe { scope_pg_call(false, || runtime_stable_expr(r)) }
 }
-
 /* ---- Route-match engine (`agg_plan_scope_a.c`) ---- */
-
 pub fn rm_ext(
     legs_ptr: *mut CSiftScopeLeg,
     op: u32,
@@ -491,132 +451,131 @@ pub fn rm_ext(
     in_i32: &[i32],
     _: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        101 | 102 | 104 | 105 | 106 => {
-            let mut k = 0u64;
-            let mut why = ptr::null();
-            out[0] = match op {
-                101 => u64::from(is_int_eq_op(a)?),
-                102 => u64::from(plain_rel_rte(a, c, b as u32)?),
-                104 => u64::from(key_clause(a, c, in_i32[0] as i16, &mut k)?),
-                105 => u64::from((pg(8, a, 0, 2)?[0] & 8) != 0 || pg(6, a, 0, 38)?[0] != 0),
-                _ => p2u(unsafe { sift_agg_scope_match_two_paths(u2p(a), u2p(b), true, &mut why) }),
-            };
-            out[1] = k;
-        }
-        103 => {
-            let mut all = true;
-            for i in 0..list_len(a)? {
-                let cp = copy_obj(list_nth(a, i)?)?;
-                let _ = cat(2, cp, 1, 0, &[c as u64, 0, 0, 0, 0, 0, 0, 1])?;
-                let mut found = false;
-                for j in 0..list_len(b)? {
-                    if expr_eq(list_nth(b, j)?, cp)? {
-                        found = true;
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            101 | 102 | 104 | 105 | 106 => {
+                let (mut k, mut why) = (0u64, ptr::null());
+                out[0] = match op {
+                    101 => u64::from(is_int_eq_op(a)?),
+                    102 => u64::from(plain_rel_rte(a, c, b as u32)?),
+                    104 => u64::from(key_clause(a, c, in_i32[0] as i16, &mut k)?),
+                    105 => u64::from((pg(8, a, 0, 2)?[0] & 8) != 0 || pg(6, a, 0, 38)?[0] != 0),
+                    _ => p2u(sift_agg_scope_match_two_paths(
+                        u2p(a),
+                        u2p(b),
+                        true,
+                        &mut why,
+                    )),
+                };
+                out[1] = k;
+            }
+            103 => {
+                let mut all = true;
+                for i in 0..list_len(a)? {
+                    let cp = copy_obj(list_nth(a, i)?)?;
+                    let _ = cat(2, cp, 1, 0, &[c as u64, 0, 0, 0, 0, 0, 0, 1])?;
+                    let mut found = false;
+                    for j in 0..list_len(b)? {
+                        if expr_eq(list_nth(b, j)?, cp)? {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if !found {
+                        all = false;
                         break;
                     }
                 }
-                if !found {
-                    all = false;
-                    break;
-                }
+                out[0] = u64::from(all);
             }
-            out[0] = u64::from(all);
-        }
-        107 => {
-            // SAFETY: `a` is valid `CSiftScopeLeg*`.
-            let leg = unsafe { &*u2p::<CSiftScopeLeg>(a) };
-            out[0] = u64::from(leg.rel);
-            out[1] = (leg.member as u16 as u64) | ((leg.key as u16 as u64) << 16);
-            out[2] = p2u(leg.pred);
-        }
-        108 => {
-            let r0 = pg(9, a, 0, 0)?[0];
-            if (r0 & 0xF) != 6 {
-                out[0] = 0;
-            } else {
-                let r2 = pg(9, a, 0, 2)?;
-                let jtype = (r2[0] >> 8) as u32;
-                let av = r2[3];
-                if jtype != 0 || c > list_len(av)? {
-                    out[0] = 1;
-                } else {
-                    out[0] = 2;
-                    out[1] = list_nth(av, c - 1)?;
-                }
+            107 => {
+                let leg = &*u2p::<CSiftScopeLeg>(a);
+                out[0] = u64::from(leg.rel);
+                out[1] = (leg.member as u16 as u64) | ((leg.key as u16 as u64) << 16);
+                out[2] = p2u(leg.pred);
             }
-        }
-        109 => {
-            let q0 = pg(8, a, 0, 0)?;
-            let q1 = pg(8, a, 0, 1)?;
-            let q2 = pg(8, a, 0, 2)?;
-            let base_ok = (q0[0] & 1) != 0
-                && (q2[0] & 8) == 0
-                && pg(6, a, 0, 38)?[0] == 0
-                && q1[0] == 0
-                && q0[2] != 0;
-            let agg_ok = c == 0 || ((q2[0] & 1) == 0 && q2[1] == 0 && q2[2] == 0 && q1[2] == 0);
-            out[0] = u64::from(base_ok && agg_ok);
-        }
-        110 => {
-            // SAFETY: `a` is valid writable `ScopePlan*`.
-            let p = unsafe { &mut *u2p::<CScopePlan>(a) };
-            let owner = if p.summary.is_null() {
-                p.irel
-            } else {
-                p.summary
-            };
-            let nlegs = cat(5, p2u(owner), 17, 4, &[c as u64, p2u(legs_ptr)])?[0] as i32;
-            let rte = if p.pairs.is_null() {
-                0
-            } else {
-                rte_fetch(p2u(p.root), pg(10, p2u(p.pairs), 0, 0)?[0] as u32)?
-            };
-            let ops = unsafe {
-                &*p.scope
-                    .cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>()
-            };
-            if p.route
-                && !p.pairs.is_null()
-                && !p.pairs_raw.is_null()
-                && nlegs > 0
-                && rte != 0
-                && ((pg(9, rte, 0, 0)?[0] & 0xF) == 2 || cte_query(p.root, rte)? != 0)
-                && cat(5, p2u(owner), 18, 4, &[c as u64])?[0] == 0
-            {
-                let lay_ok = if !p.summary.is_null() {
-                    ops.derived_layout
-                        .is_some_and(|f| unsafe { f(p.irel, p.summary, &mut p.layout) })
+            108 => {
+                let r0 = pg(9, a, 0, 0)?[0];
+                if (r0 & 0xF) != 6 {
+                    out[0] = 0;
                 } else {
-                    ops.layout
-                        .is_some_and(|f| unsafe { f(p.irel, c, &mut p.layout) })
-                };
-                if lay_ok && fact_attno(p, p.layout.member_col)? == in_i32[0] as i16 {
-                    // SAFETY: `legs_ptr` holds `nlegs > 0` initialized legs.
-                    let leg0 = unsafe { &*legs_ptr };
-                    let kt = cat(3, u64::from(leg0.rel), 2, 1, &[leg0.key as u64])?[0] as u32;
-                    if is_int_type(kt) && ops.key_codes.is_some_and(|f| unsafe { f(kt, kt) }) {
+                    let r2 = pg(9, a, 0, 2)?;
+                    let jtype = (r2[0] >> 8) as u32;
+                    let av = r2[3];
+                    if jtype != 0 || c > list_len(av)? {
                         out[0] = 1;
-                        out[1] = p2u(p.pairs_raw);
-                        out[2] = p2u(legs_ptr);
-                        out[3] = nlegs as u64;
+                    } else {
+                        out[0] = 2;
+                        out[1] = list_nth(av, c - 1)?;
                     }
                 }
             }
+            109 => {
+                let q0 = pg(8, a, 0, 0)?;
+                let q1 = pg(8, a, 0, 1)?;
+                let q2 = pg(8, a, 0, 2)?;
+                let base_ok = (q0[0] & 1) != 0
+                    && (q2[0] & 8) == 0
+                    && pg(6, a, 0, 38)?[0] == 0
+                    && q1[0] == 0
+                    && q0[2] != 0;
+                let agg_ok = c == 0 || ((q2[0] & 1) == 0 && q2[1] == 0 && q2[2] == 0 && q1[2] == 0);
+                out[0] = u64::from(base_ok && agg_ok);
+            }
+            110 => {
+                let p = &mut *u2p::<CScopePlan>(a);
+                let owner = if p.summary.is_null() {
+                    p.irel
+                } else {
+                    p.summary
+                };
+                let nlegs = cat(5, p2u(owner), 17, 4, &[c as u64, p2u(legs_ptr)])?[0] as i32;
+                let rte = if p.pairs.is_null() {
+                    0
+                } else {
+                    rte_fetch(p2u(p.root), pg(10, p2u(p.pairs), 0, 0)?[0] as u32)?
+                };
+                let ops = &*p
+                    .scope
+                    .cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>();
+                if p.route
+                    && !p.pairs.is_null()
+                    && !p.pairs_raw.is_null()
+                    && nlegs > 0
+                    && rte != 0
+                    && ((pg(9, rte, 0, 0)?[0] & 0xF) == 2 || cte_query(p.root, rte)? != 0)
+                    && cat(5, p2u(owner), 18, 4, &[c as u64])?[0] == 0
+                {
+                    let lay_ok = if !p.summary.is_null() {
+                        ops.derived_layout
+                            .is_some_and(|f| f(p.irel, p.summary, &mut p.layout))
+                    } else {
+                        ops.layout.is_some_and(|f| f(p.irel, c, &mut p.layout))
+                    };
+                    if lay_ok && fact_attno(p, p.layout.member_col)? == in_i32[0] as i16 {
+                        let leg0 = &*legs_ptr;
+                        let kt = cat(3, u64::from(leg0.rel), 2, 1, &[leg0.key as u64])?[0] as u32;
+                        if is_int_type(kt) && ops.key_codes.is_some_and(|f| f(kt, kt)) {
+                            out[0] = 1;
+                            out[1] = p2u(p.pairs_raw);
+                            out[2] = p2u(legs_ptr);
+                            out[3] = nlegs as u64;
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
-
 pub fn any_sublink_lhs(sl: u64) -> Result<u64, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
         rm_ext(ptr::null_mut(), op, a, b, c, iu, ii, ib)
     });
     run_any_sublink_lhs(&h, sl)
 }
-
 pub fn route_match_query(
     p: *mut CScopePlan,
     ord: i32,
@@ -630,71 +589,69 @@ pub fn route_match_query(
         PgScopeHost::bind(|op, a, b, c, iu, ii, ib| rm_ext(legs_ptr, op, a, b, c, iu, ii, ib));
     let h = PgScopeHost::new(&_ext);
     if let Some(k) = run_route_match_query(&h, p2u(p), ord, fact_att, pairs_att)? {
-        // SAFETY: `keys_out` is valid writable pointer.
         unsafe { *keys_out = u2p(k) };
         return Ok(true);
     }
     Ok(false)
 }
-
 pub fn route_member_matches(
     p: *mut CScopePlan,
     dim: *const c_void,
     fact_att: i16,
     ord_out: &mut i32,
 ) -> Result<bool, SiftError> {
-    let _ = cat(5, p2u(p), 0, 4, &[])?;
-    let n = cat(5, p2u(p), 2, 3, &[])?[0] as i32;
-    let mut ok = false;
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    let ops = unsafe {
-        &*pl.scope
-            .cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>()
-    };
-    for o in 0..n {
-        let owner = if pl.summary.is_null() {
-            pl.irel
-        } else {
-            pl.summary
-        };
-        let lay_ok = if !pl.summary.is_null() {
-            ops.derived_layout
-                .is_some_and(|f| unsafe { f(pl.irel, pl.summary, &mut pl.layout) })
-        } else {
-            ops.layout
-                .is_some_and(|f| unsafe { f(pl.irel, o, &mut pl.layout) })
-        };
-        if !lay_ok
-            || fact_attno(pl, pl.layout.member_col)? != fact_att
-            || cat(5, p2u(owner), 18, 4, &[o as u64])?[0] != 0
-        {
-            continue;
-        }
-        let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
-        let nlegs = cat(5, p2u(owner), 17, 4, &[o as u64, p2u(legs.as_mut_ptr())])?[0] as i32;
-        let mut has_dim = false;
-        if nlegs > 0 && !dim.is_null() && legs[0].rel != 0 {
-            let drelids = pg(10, p2u(dim), 0, 3)?[1];
-            let mut r = bms_next(drelids, -1)?;
-            while r >= 0 {
-                let rte = rte_fetch(p2u(pl.root), r as u32)?;
-                if (pg(9, rte, 0, 0)?[0] & 0xF) == 5 && pg(9, rte, 0, 1)?[0] as u32 == legs[0].rel {
-                    has_dim = true;
+    unsafe {
+        let _ = cat(5, p2u(p), 0, 4, &[])?;
+        let n = cat(5, p2u(p), 2, 3, &[])?[0] as i32;
+        let mut ok = false;
+        let pl = &mut *p;
+        let ops = &*pl
+            .scope
+            .cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>();
+        for o in 0..n {
+            let owner = if pl.summary.is_null() {
+                pl.irel
+            } else {
+                pl.summary
+            };
+            let lay_ok = if !pl.summary.is_null() {
+                ops.derived_layout
+                    .is_some_and(|f| f(pl.irel, pl.summary, &mut pl.layout))
+            } else {
+                ops.layout.is_some_and(|f| f(pl.irel, o, &mut pl.layout))
+            };
+            if !lay_ok
+                || fact_attno(pl, pl.layout.member_col)? != fact_att
+                || cat(5, p2u(owner), 18, 4, &[o as u64])?[0] != 0
+            {
+                continue;
+            }
+            let mut legs: [CSiftScopeLeg; 2] = MaybeUninit::zeroed().assume_init();
+            let nlegs = cat(5, p2u(owner), 17, 4, &[o as u64, p2u(legs.as_mut_ptr())])?[0] as i32;
+            let mut has_dim = false;
+            if nlegs > 0 && !dim.is_null() && legs[0].rel != 0 {
+                let drelids = pg(10, p2u(dim), 0, 3)?[1];
+                let mut r = bms_next(drelids, -1)?;
+                while r >= 0 {
+                    let rte = rte_fetch(p2u(pl.root), r as u32)?;
+                    if (pg(9, rte, 0, 0)?[0] & 0xF) == 5
+                        && pg(9, rte, 0, 1)?[0] as u32 == legs[0].rel
+                    {
+                        has_dim = true;
+                    }
+                    r = bms_next(drelids, r)?;
                 }
-                r = bms_next(drelids, r)?;
+            }
+            if !has_dim {
+                *ord_out = o;
+                ok = true;
+                break;
             }
         }
-        if !has_dim {
-            *ord_out = o;
-            ok = true;
-            break;
-        }
+        let _ = cat(5, p2u(p), 1, 4, &[])?;
+        Ok(ok)
     }
-    let _ = cat(5, p2u(p), 1, 4, &[])?;
-    Ok(ok)
 }
-
 pub fn route_find(
     p: *mut CScopePlan,
     ix: *mut c_void,
@@ -703,38 +660,38 @@ pub fn route_find(
     match_fn: unsafe extern "C" fn(*mut CScopePlan, *mut c_void) -> bool,
     arg: *mut c_void,
 ) -> Result<bool, SiftError> {
-    if !ix.is_null() && cat(5, p2u(p), 1, 3, &[p2u(ix)])?[0] != 0 && unsafe { match_fn(p, arg) } {
-        // SAFETY: caller guarantees `summary` is writable when non-null.
-        unsafe { sift_pg_base::guard::write_opt(summary, 0) };
-        return Ok(true);
-    }
-    if !summary.is_null() {
-        let scope_am = cat(3, 0, 100, 4, &[])?[0] as u32;
-        let fact = unsafe { (*p).fact };
-        let ixs = pg(10, p2u(fact), 0, 4)?[2];
-        for i in 0..list_len(ixs)? {
-            let cand = list_nth(ixs, i)?;
-            let ci = pg(12, cand, 0, 0)?;
-            let nkey = ((ci[2] >> 8) & 0xFFFF) as u16 as i16;
-            let k0 = if nkey >= 1 {
-                pg(12, cand, 0, 1)?[0] as i16
-            } else {
-                0
-            };
-            if ci[1] as u32 == scope_am
-                && (nkey < 1 || k0 == 0 || k0 == fact_att)
-                && cat(5, p2u(p), 0, 3, &[p2u(fact), cand])?[0] != 0
-                && unsafe { (*p).index } == ix.cast()
-                && unsafe { match_fn(p, arg) }
-            {
-                unsafe { *summary = ci[0] as u32 };
-                return Ok(true);
+    unsafe {
+        if !ix.is_null() && cat(5, p2u(p), 1, 3, &[p2u(ix)])?[0] != 0 && match_fn(p, arg) {
+            sift_pg_base::guard::write_opt(summary, 0);
+            return Ok(true);
+        }
+        if !summary.is_null() {
+            let scope_am = cat(3, 0, 100, 4, &[])?[0] as u32;
+            let fact = (*p).fact;
+            let ixs = pg(10, p2u(fact), 0, 4)?[2];
+            for i in 0..list_len(ixs)? {
+                let cand = list_nth(ixs, i)?;
+                let ci = pg(12, cand, 0, 0)?;
+                let nkey = ((ci[2] >> 8) & 0xFFFF) as u16 as i16;
+                let k0 = if nkey >= 1 {
+                    pg(12, cand, 0, 1)?[0] as i16
+                } else {
+                    0
+                };
+                if ci[1] as u32 == scope_am
+                    && (nkey < 1 || k0 == 0 || k0 == fact_att)
+                    && cat(5, p2u(p), 0, 3, &[p2u(fact), cand])?[0] != 0
+                    && (*p).index == ix.cast()
+                    && match_fn(p, arg)
+                {
+                    *summary = ci[0] as u32;
+                    return Ok(true);
+                }
             }
         }
+        Ok(false)
     }
-    Ok(false)
 }
-
 pub fn route_members(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
@@ -746,87 +703,79 @@ pub fn route_members(
     summaries: *mut u32,
     cap: i32,
 ) -> Result<i32, SiftError> {
-    let guc = crate::plan::scope::pg_leaf::guc_snapshot()?.0;
-    if cap <= 0 || (guc & 1) == 0 {
-        return Ok(0);
-    }
-    let f3 = pg(10, p2u(fact), 0, 3)?;
-    let f_id = pg(10, p2u(fact), 0, 0)?[0] as u32;
-    if (f3[0] & 1) == 0 || !plain_table(rte_fetch(p2u(root), f_id)?)? {
-        return Ok(0);
-    }
-    if !dim.is_null() {
-        let d0 = pg(10, p2u(dim), 0, 0)?;
-        let d3 = pg(10, p2u(dim), 0, 3)?;
-        if (d3[0] & 1) != 0
-            && d0[1] == 0
-            && (pg(9, rte_fetch(p2u(root), d0[0] as u32)?, 0, 0)?[0] & 0xF) == 5
-        {
+    unsafe {
+        let guc = crate::plan::scope::pg_leaf::guc_snapshot()?.0;
+        if cap <= 0 || (guc & 1) == 0 {
             return Ok(0);
         }
-    }
-    let mut n = 0usize;
-    let cap_u = cap as usize;
-    let mut p: CScopePlan = unsafe { MaybeUninit::zeroed().assume_init() };
-    p.scope = scope;
-    p.root = root;
-    p.fact = fact;
-    p.index = ix.cast();
-    p.route = true;
-    let mut o_val = 0i32;
-    if !ix.is_null()
-        && cat(5, p2u(&p), 1, 3, &[p2u(ix)])?[0] != 0
-        && route_member_matches(&mut p, dim, fact_att, &mut o_val)?
-    {
-        unsafe {
+        let f3 = pg(10, p2u(fact), 0, 3)?;
+        let f_id = pg(10, p2u(fact), 0, 0)?[0] as u32;
+        if (f3[0] & 1) == 0 || !plain_table(rte_fetch(p2u(root), f_id)?)? {
+            return Ok(0);
+        }
+        if !dim.is_null() {
+            let d0 = pg(10, p2u(dim), 0, 0)?;
+            let d3 = pg(10, p2u(dim), 0, 3)?;
+            if (d3[0] & 1) != 0
+                && d0[1] == 0
+                && (pg(9, rte_fetch(p2u(root), d0[0] as u32)?, 0, 0)?[0] & 0xF) == 5
+            {
+                return Ok(0);
+            }
+        }
+        let (mut n, cap_u) = (0usize, cap as usize);
+        let mut p: CScopePlan = MaybeUninit::zeroed().assume_init();
+        p.scope = scope;
+        p.root = root;
+        p.fact = fact;
+        p.index = ix.cast();
+        p.route = true;
+        let mut o_val = 0i32;
+        if !ix.is_null()
+            && cat(5, p2u(&p), 1, 3, &[p2u(ix)])?[0] != 0
+            && route_member_matches(&mut p, dim, fact_att, &mut o_val)?
+        {
             *ords.add(n) = o_val;
             *summaries.add(n) = 0;
-        }
-        n += 1;
-        if n >= cap_u {
-            return Ok(n as i32);
-        }
-    }
-    let scope_am = cat(3, 0, 100, 4, &[])?[0] as u32;
-    let ixs = pg(10, p2u(fact), 0, 4)?[2];
-    for i in 0..list_len(ixs)? {
-        let cand = list_nth(ixs, i)?;
-        let ci = pg(12, cand, 0, 0)?;
-        let nkey = ((ci[2] >> 8) & 0xFFFF) as u16 as i16;
-        let k0 = if nkey >= 1 {
-            pg(12, cand, 0, 1)?[0] as i16
-        } else {
-            0
-        };
-        let mut cp: CScopePlan = unsafe { MaybeUninit::zeroed().assume_init() };
-        cp.scope = scope;
-        cp.root = root;
-        cp.fact = fact;
-        cp.index = ix.cast();
-        cp.route = true;
-        if ci[1] as u32 == scope_am
-            && (nkey < 1 || k0 == 0 || k0 == fact_att)
-            && cat(5, p2u(&cp), 0, 3, &[p2u(fact), cand])?[0] != 0
-            && cp.index == ix.cast()
-            && route_member_matches(&mut cp, dim, fact_att, &mut o_val)?
-        {
-            unsafe {
-                *ords.add(n) = o_val;
-                *summaries.add(n) = ci[0] as u32;
-            }
             n += 1;
             if n >= cap_u {
-                break;
+                return Ok(n as i32);
             }
         }
+        let scope_am = cat(3, 0, 100, 4, &[])?[0] as u32;
+        let ixs = pg(10, p2u(fact), 0, 4)?[2];
+        for i in 0..list_len(ixs)? {
+            let cand = list_nth(ixs, i)?;
+            let ci = pg(12, cand, 0, 0)?;
+            let nkey = ((ci[2] >> 8) & 0xFFFF) as u16 as i16;
+            let k0 = if nkey >= 1 {
+                pg(12, cand, 0, 1)?[0] as i16
+            } else {
+                0
+            };
+            let mut cp: CScopePlan = MaybeUninit::zeroed().assume_init();
+            cp.scope = scope;
+            cp.root = root;
+            cp.fact = fact;
+            cp.index = ix.cast();
+            cp.route = true;
+            if ci[1] as u32 == scope_am
+                && (nkey < 1 || k0 == 0 || k0 == fact_att)
+                && cat(5, p2u(&cp), 0, 3, &[p2u(fact), cand])?[0] != 0
+                && cp.index == ix.cast()
+                && route_member_matches(&mut cp, dim, fact_att, &mut o_val)?
+            {
+                *ords.add(n) = o_val;
+                *summaries.add(n) = ci[0] as u32;
+                n += 1;
+                if n >= cap_u {
+                    break;
+                }
+            }
+        }
+        Ok(n as i32)
     }
-    Ok(n as i32)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_route_member` (called from `col/f2/store/ops_scope.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_agg_scope_route_member(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,

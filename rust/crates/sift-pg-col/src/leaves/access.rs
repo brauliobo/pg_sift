@@ -1,7 +1,5 @@
 use super::{ErrorBuf, Handle, Status};
-
 unsafe extern "C" {
-
     pub fn sift_cm_alter_base(p0: Handle, heap: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_alter_check(p0: Handle, p1: Handle, before: u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_am_oid() -> u64;
@@ -461,7 +459,6 @@ unsafe extern "C" {
     ) -> Status;
     pub fn sift_cm_writer_lock(oid: u64) -> bool;
 }
-
 #[repr(C)]
 pub struct CmFormatFlags {
     pub phase: i64,
@@ -516,7 +513,6 @@ pub struct CmOptionString {
     pub offset: i64,
     pub value: Handle,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct CmIndexFlags {

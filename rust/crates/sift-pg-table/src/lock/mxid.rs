@@ -1,20 +1,9 @@
-//! Thin C-ABI FFI shim for `src/table/f2/lock/{mxid,vacuum_mxid,2pc}.c`.
-//!
-//! All MultiXact status/conflict/filter logic, `SiftXidAsk` state machine, and
-//! holder conflict/add logic live in `#![forbid(unsafe_code)]`
-//! `sift_table_f2::lock::mxid`.
-
+use crate::common::{CMultiXactMember, CSiftHoldOutside, CSiftMxMembers, CSiftXidAsk};
 use core::ffi::c_int;
-
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f2::lock::RowLockEntry;
 use sift_table_f2::lock::mxid::{self, HoldAddOutcome, PgMxMember, XidAskBuf};
-
-use crate::common::{CMultiXactMember, CSiftHoldOutside, CSiftMxMembers, CSiftXidAsk};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
-/// Non-throwing PG XID membership predicate (`TransactionIdIsCurrentTransactionId`).
 pub type IsCurXidFn = unsafe extern "C" fn(xid: u32) -> bool;
-
 #[inline]
 fn ask_to_buf(a: &CSiftXidAsk) -> XidAskBuf {
     XidAskBuf {
@@ -29,7 +18,6 @@ fn ask_to_buf(a: &CSiftXidAsk) -> XidAskBuf {
         gone: a.gone,
     }
 }
-
 #[inline]
 fn ask_from_buf(dst: &mut CSiftXidAsk, src: &XidAskBuf) {
     dst.n = src.n;
@@ -42,7 +30,6 @@ fn ask_from_buf(dst: &mut CSiftXidAsk, src: &XidAskBuf) {
     dst.gone_fxid = src.gone_fxid;
     dst.gone = src.gone;
 }
-
 #[inline]
 fn members_to_vec(members: &[CMultiXactMember]) -> Vec<PgMxMember> {
     members
@@ -53,36 +40,20 @@ fn members_to_vec(members: &[CMultiXactMember]) -> Vec<PgMxMember> {
         })
         .collect()
 }
-
-/// Maps `LockTupleMode` to PG `LOCKMODE` for 2PC tuple lock persistence (`2pc.c`).
 pub fn sift_rs_lock_2pc_mode(mode: c_int) -> c_int {
     mxid::lock_2pc_mode(mode)
 }
-
-/// Maps `LockTupleMode` to PG `MultiXactStatus`.
 pub fn sift_rs_mx_status_of(mode: c_int) -> u32 {
     mxid::mx_status_of(mode)
 }
-
-/// Returns true when `s` holds the already-read members of `mx`.
-///
-/// # Safety
-/// `s` must be null or point to a valid `SiftMxMembers`.
 pub unsafe fn sift_mx_has(s: *const CSiftMxMembers, mx: u32) -> bool {
-    // SAFETY: caller guarantees `s` is valid when non-null.
     unsafe { s.as_ref() }.is_some_and(|m| m.mx != 0 && m.mx == mx)
 }
-
-/// Returns true if any member of `s` is still live.
-///
-/// # Safety
-/// `s` must be valid; `is_cur` must be a non-throwing XID predicate.
 pub unsafe fn sift_rs_mx_live(
     s: *const CSiftMxMembers,
     ignore_own: bool,
     is_cur: IsCurXidFn,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (members, running) = {
             let Some(m) = s.as_ref() else {
@@ -100,13 +71,7 @@ pub unsafe fn sift_rs_mx_live(
         mxid::mx_live(&members, running, ignore_own, |x| is_cur(x))
     }
 }
-
-/// Returns the strongest `LockTupleMode` held by the current transaction in `s`, or `-1`.
-///
-/// # Safety
-/// `s` must be valid; `is_cur` must be a non-throwing XID predicate.
 pub unsafe fn sift_rs_mx_held_mode(s: *const CSiftMxMembers, is_cur: IsCurXidFn) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let members = {
             let Some(m) = s.as_ref() else {
@@ -120,13 +85,6 @@ pub unsafe fn sift_rs_mx_held_mode(s: *const CSiftMxMembers, is_cur: IsCurXidFn)
         mxid::mx_held_mode(&members, |x| is_cur(x))
     }
 }
-
-/// Filters `s` to drop or lower `xid` to `keep_mode` (`-1` = remove).
-/// Writes filtered members into `dst` (capacity `s->n + 1`), sets `*out_n`, and returns
-/// `true` iff `xid` previously held a mode strictly above `keep_mode`.
-///
-/// # Safety
-/// `s`, `dst`, and `out_n` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_mx_lower_filter(
     s: *const CSiftMxMembers,
@@ -135,7 +93,6 @@ pub unsafe extern "C" fn sift_rs_mx_lower_filter(
     dst: *mut CMultiXactMember,
     out_n: *mut c_int,
 ) -> bool {
-    // SAFETY: caller guarantees `s`, `dst` (`n + 1` items), and `out_n` are valid.
     unsafe {
         sift_pg_base::guard::write_opt(out_n, 0);
         let Some(m) = s.as_ref() else {
@@ -159,13 +116,7 @@ pub unsafe extern "C" fn sift_rs_mx_lower_filter(
         above
     }
 }
-
-/// Checks or queues whether `xid` is running (`SiftXidAsk`).
-///
-/// # Safety
-/// `a` may be null or valid; `is_cur` must be non-throwing.
 pub unsafe fn sift_rs_ask_running(a: *mut CSiftXidAsk, xid: u32, is_cur: IsCurXidFn) -> bool {
-    // SAFETY: `is_cur` is a non-throwing PG XID check; `a` is valid when non-null.
     unsafe {
         if is_cur(xid) {
             return true;
@@ -179,22 +130,10 @@ pub unsafe fn sift_rs_ask_running(a: *mut CSiftXidAsk, xid: u32, is_cur: IsCurXi
         res
     }
 }
-
-/// Returns true if `a` recorded `xid` as committed.
-///
-/// # Safety
-/// `a` may be null or valid.
 pub unsafe fn sift_ask_committed(a: *const CSiftXidAsk, xid: u32) -> bool {
-    // SAFETY: caller guarantees `a` is valid when non-null.
     unsafe { a.as_ref() }.is_some_and(|ask| ask_to_buf(ask).committed(xid))
 }
-
-/// Checks or queues whether `fxid` is removable to all snapshots (`GlobalVis`).
-///
-/// # Safety
-/// `a` may be null or valid.
 pub unsafe fn sift_ask_gone(a: *mut CSiftXidAsk, fxid: u64) -> bool {
-    // SAFETY: caller guarantees `a` is valid when non-null.
     let Some(ask) = (unsafe { a.as_mut() }) else {
         return false;
     };
@@ -203,26 +142,14 @@ pub unsafe fn sift_ask_gone(a: *mut CSiftXidAsk, fxid: u64) -> bool {
     ask_from_buf(ask, &buf);
     res
 }
-
-/// Returns true when `a` has unanswered questions within `SIFT_ASK_ROUNDS`.
-///
-/// # Safety
-/// `a` may be null or valid.
 pub unsafe fn sift_ask_must(a: *const CSiftXidAsk) -> bool {
-    // SAFETY: caller guarantees `a` is valid when non-null.
     unsafe { a.as_ref() }.is_some_and(|ask| ask_to_buf(ask).must_ask())
 }
-
-/// Returns true if `e`'s `overflow_mxid` is live (or unread).
-///
-/// # Safety
-/// `e` and `seen` must be valid when non-null; `is_cur` must be non-throwing.
 pub unsafe fn sift_rs_hold_overflow_live(
     e: *const RowLockEntry,
     seen: *const CSiftMxMembers,
     is_cur: IsCurXidFn,
 ) -> bool {
-    // SAFETY: caller guarantees `e` and `seen` are valid when non-null.
     unsafe {
         let Some(entry) = e.as_ref() else {
             return false;
@@ -236,17 +163,11 @@ pub unsafe fn sift_rs_hold_overflow_live(
         sift_rs_mx_live(seen, false, is_cur)
     }
 }
-
-/// Drops inline holders of `e` that `a` knows have ended.
-///
-/// # Safety
-/// `e` and `a` must be valid; `is_cur` must be non-throwing.
 pub unsafe fn sift_rs_hold_drop_ended(
     e: *mut RowLockEntry,
     a: *mut CSiftXidAsk,
     is_cur: IsCurXidFn,
 ) {
-    // SAFETY: caller holds stripe exclusive lock over `e` and owns `a`.
     unsafe {
         let Some(entry) = e.as_mut() else {
             return;
@@ -258,18 +179,12 @@ pub unsafe fn sift_rs_hold_drop_ended(
         }
     }
 }
-
-/// Queues XID status lookups needed to judge `e` against `mode`.
-///
-/// # Safety
-/// `e` and `a` must be valid; `is_cur` must be non-throwing.
 pub unsafe fn sift_rs_hold_ask(
     e: *const RowLockEntry,
     mode: c_int,
     a: *mut CSiftXidAsk,
     is_cur: IsCurXidFn,
 ) {
-    // SAFETY: caller holds stripe lock over `e` and owns `a`.
     unsafe {
         let Some(entry) = e.as_ref() else {
             return;
@@ -281,12 +196,6 @@ pub unsafe fn sift_rs_hold_ask(
         }
     }
 }
-
-/// Finds the first conflicting running holder on `e` (inline or overflow `seen`),
-/// dropping ended inline holders and clearing dead `overflow_mxid`.
-///
-/// # Safety
-/// `e`, `seen`, and `a` must be valid when non-null; `is_cur` must be non-throwing.
 pub unsafe fn sift_rs_hold_conflict(
     e: *mut RowLockEntry,
     mode: c_int,
@@ -294,7 +203,6 @@ pub unsafe fn sift_rs_hold_conflict(
     a: *mut CSiftXidAsk,
     is_cur: IsCurXidFn,
 ) -> u32 {
-    // SAFETY: caller holds stripe exclusive lock over `e`; `seen` and `a` valid when non-null.
     unsafe {
         let Some(entry) = e.as_mut() else {
             return 0;
@@ -320,11 +228,6 @@ pub unsafe fn sift_rs_hold_conflict(
         found
     }
 }
-
-/// Adds `(cur_xid, cur_subxid)` in `mode` to `e`, or requests a MultiXact grow in `o`.
-///
-/// # Safety
-/// `e` and `o` must be valid; `is_cur` must be non-throwing.
 pub unsafe fn sift_rs_hold_add(
     e: *mut RowLockEntry,
     mode: c_int,
@@ -333,7 +236,6 @@ pub unsafe fn sift_rs_hold_add(
     o: *mut CSiftHoldOutside,
     is_cur: IsCurXidFn,
 ) -> bool {
-    // SAFETY: caller holds stripe exclusive lock over `e` and owns `o`.
     unsafe {
         let (Some(entry), Some(out)) = (e.as_mut(), o.as_mut()) else {
             return false;
@@ -373,13 +275,7 @@ pub unsafe fn sift_rs_hold_add(
         }
     }
 }
-
-/// Returns the strongest inline mode held by the current transaction on `e`, or `-1`.
-///
-/// # Safety
-/// `e` must be valid; `is_cur` must be non-throwing.
 pub unsafe fn sift_rs_hold_held_mode(e: *const RowLockEntry, is_cur: IsCurXidFn) -> c_int {
-    // SAFETY: caller holds stripe lock over `e` and `is_cur` is non-throwing.
     unsafe {
         let Some(entry) = e.as_ref() else {
             return -1;

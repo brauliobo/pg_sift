@@ -1,16 +1,9 @@
-//! C-ABI FFI exports for KLL quantile sketch lifecycle, ingestion, and merging
-//! (`src/col/kll.h`), replacing `src/col/kll.c` together with `kll_wire.rs`.
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_sketches::kll::{KLL_MAX_LEVELS, KLL_MIN_LEVEL_CAP, Kll, dirty_ok};
-
 use crate::c::{sift_host_alloc, sift_host_free};
 use crate::kll_wire::sift_kll_decode;
-
+use core::ffi::{c_char, c_void};
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_sketches::kll::{KLL_MAX_LEVELS, KLL_MIN_LEVEL_CAP, Kll, dirty_ok};
 /// C-ABI mirror of `SiftKll` in `src/col/kll.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -31,7 +24,6 @@ pub struct SiftKll {
     pub lvl: [u32; KLL_MAX_LEVELS + 1],
     pub items: *mut f64,
 }
-
 /// C-ABI mirror of `SiftKllSecIn` in `src/col/kll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,7 +32,6 @@ pub struct SiftKllSecIn {
     pub granule: u32,
     pub sketch: *mut SiftKll,
 }
-
 /// C-ABI mirror of `SiftKllSpecCol` in `src/col/kll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,10 +42,8 @@ pub struct SiftKllSpecCol {
     pub kll: bool,
     pub quoted: bool,
 }
-
 pub(crate) fn kll_fill_caps(k: u32, nlevels: usize, by_depth: &mut [u32; KLL_MAX_LEVELS]) -> u32 {
-    let mut c = k;
-    let mut sum = 0u32;
+    let (mut c, mut sum) = (k, 0u32);
     for slot in by_depth.iter_mut().take(nlevels) {
         *slot = c.max(KLL_MIN_LEVEL_CAP);
         sum += *slot;
@@ -62,20 +51,15 @@ pub(crate) fn kll_fill_caps(k: u32, nlevels: usize, by_depth: &mut [u32; KLL_MAX
     }
     sum
 }
-
 pub(crate) fn kll_total_cap(k: u32, nlevels: usize) -> u32 {
     let mut by_depth = [0u32; KLL_MAX_LEVELS];
     kll_fill_caps(k, nlevels, &mut by_depth)
 }
-
 pub(crate) unsafe fn kll_alloc_in(cxt: *mut HostMemCtx, bytes: usize, align: usize) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_alloc` handles PG/SQLite MemoryContext allocation without longjmp.
     unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, false, &mut eb) }
 }
-
 fn kll_regrow(s: &mut SiftKll, new_cap: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
         let p = kll_alloc_in(s.cxt, bytes, 8).cast::<f64>();
@@ -101,26 +85,24 @@ fn kll_regrow(s: &mut SiftKll, new_cap: u32) {
         }
     }
 }
-
 fn kll_scratch(s: &mut SiftKll, n: u32) -> *mut f64 {
-    if n > s.tmp_cap {
-        let new_cap = n + n / 2 + 16;
-        let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
-        // SAFETY: allocates `new_cap` doubles in `s.cxt`.
-        let p = unsafe { kll_alloc_in(s.cxt, bytes, 8).cast::<f64>() };
-        if p.is_null() {
-            return ptr::null_mut();
+    unsafe {
+        if n > s.tmp_cap {
+            let new_cap = n + n / 2 + 16;
+            let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
+            let p = kll_alloc_in(s.cxt, bytes, 8).cast::<f64>();
+            if p.is_null() {
+                return ptr::null_mut();
+            }
+            if !s.tmp.is_null() {
+                sift_host_free(s.tmp);
+            }
+            s.tmp = p;
+            s.tmp_cap = new_cap;
         }
-        if !s.tmp.is_null() {
-            // SAFETY: `s.tmp` was allocated via `sift_host_alloc`.
-            unsafe { sift_host_free(s.tmp) };
-        }
-        s.tmp = p;
-        s.tmp_cap = new_cap;
+        s.tmp
     }
-    s.tmp
 }
-
 fn kll_level_to_compact(s: &SiftKll) -> Option<usize> {
     let mut by_depth = [0u32; KLL_MAX_LEVELS];
     let nlevels = usize::from(s.nlevels);
@@ -132,9 +114,7 @@ fn kll_level_to_compact(s: &SiftKll) -> Option<usize> {
     kll_fill_caps(u32::from(s.k), nlevels, &mut by_depth);
     (0..top).find(|&h| s.lvl[h + 1] - s.lvl[h] >= by_depth[nlevels - 1 - h])
 }
-
 fn kll_compact_level(s: &mut SiftKll, h: usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lo = s.lvl[h] as usize;
         let sz = (s.lvl[h + 1] - s.lvl[h]) as usize;
@@ -156,7 +136,6 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
             return;
         }
         let it = s.items;
-
         let keep = if left != 0 { *it.add(lo) } else { 0.0 };
         let src = it.add(lo + left + par);
         for j in 0..count {
@@ -165,8 +144,7 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
         let up_lo = s.lvl[h + 1] as usize;
         let up_sz = (s.lvl[h + 2] - s.lvl[h + 1]) as usize;
         let mut w = up_lo - count;
-        let mut p = 0usize;
-        let mut u = 0usize;
+        let (mut p, mut u) = (0usize, 0usize);
         while p < count || u < up_sz {
             let take_pick = u == up_sz || (p < count && *picks.add(p) <= *it.add(up_lo + u));
             *it.add(w) = if take_pick {
@@ -188,7 +166,6 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
         if left != 0 {
             *it.add(lo + count) = keep;
         }
-
         for i in 0..=h {
             s.lvl[i] += count as u32;
         }
@@ -198,7 +175,6 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
         }
     }
 }
-
 fn kll_compress(s: &mut SiftKll) {
     while s.lvl[usize::from(s.nlevels)] - s.lvl[0] >= s.tcap {
         let Some(h) = kll_level_to_compact(s) else {
@@ -207,9 +183,6 @@ fn kll_compress(s: &mut SiftKll) {
         kll_compact_level(s, h);
     }
 }
-
-/// # Safety
-/// `s` must point to writable `SiftKll` storage; `cxt` must be a valid host `MemoryContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_init_seeded(
     s: *mut SiftKll,
@@ -217,24 +190,22 @@ pub unsafe extern "C" fn sift_kll_init_seeded(
     seed: u64,
     cxt: *mut HostMemCtx,
 ) -> bool {
-    if s.is_null() {
-        return false;
-    }
-    let Ok(seed_kll) = Kll::with_seed(k, seed) else {
-        return false;
-    };
-    let cap = 64u32;
-    let bytes = (cap as usize) * core::mem::size_of::<f64>();
-    // SAFETY: allocates `cap` doubles in `cxt`.
-    let items = unsafe { kll_alloc_in(cxt, bytes, 8).cast::<f64>() };
-    if items.is_null() {
-        return false;
-    }
-    let mut lvl = [0u32; KLL_MAX_LEVELS + 1];
-    lvl[0] = cap;
-    lvl[1] = cap;
-    // SAFETY: `s` is valid writable storage.
     unsafe {
+        if s.is_null() {
+            return false;
+        }
+        let Ok(seed_kll) = Kll::with_seed(k, seed) else {
+            return false;
+        };
+        let cap = 64u32;
+        let bytes = (cap as usize) * core::mem::size_of::<f64>();
+        let items = kll_alloc_in(cxt, bytes, 8).cast::<f64>();
+        if items.is_null() {
+            return false;
+        }
+        let mut lvl = [0u32; KLL_MAX_LEVELS + 1];
+        lvl[0] = cap;
+        lvl[1] = cap;
         ptr::write(
             s,
             SiftKll {
@@ -255,26 +226,18 @@ pub unsafe extern "C" fn sift_kll_init_seeded(
                 items,
             },
         );
+        true
     }
-    true
 }
-
-/// # Safety
-/// `s` must point to writable `SiftKll` storage; `cxt` must be a valid host `MemoryContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_init(s: *mut SiftKll, k: u16, cxt: *mut HostMemCtx) -> bool {
-    // SAFETY: forwards caller preconditions to `sift_kll_init_seeded`.
     unsafe { sift_kll_init_seeded(s, k, 0, cxt) }
 }
-
-/// # Safety
-/// `s` must point to an initialized `SiftKll`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_free(s: *mut SiftKll) {
     if s.is_null() {
         return;
     }
-    // SAFETY: `s` is valid; frees host allocations owned by `s`.
     unsafe {
         let sk = &mut *s;
         if !sk.items.is_null() {
@@ -289,27 +252,19 @@ pub unsafe extern "C" fn sift_kll_free(s: *mut SiftKll) {
         sk.tmp_cap = 0;
     }
 }
-
-/// # Safety
-/// `s` must point to an initialized `SiftKll`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_size(s: *const SiftKll) -> u32 {
     if s.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees valid initialized `s`.
     let sk = unsafe { &*s };
     sk.lvl[usize::from(sk.nlevels)] - sk.lvl[0]
 }
-
-/// # Safety
-/// `s` must point to an initialized `SiftKll`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_weight(s: *const SiftKll) -> u64 {
     if s.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees valid initialized `s`.
     let sk = unsafe { &*s };
     let mut w = 0u64;
     for h in (1..=usize::from(sk.nlevels)).rev() {
@@ -317,12 +272,8 @@ pub unsafe extern "C" fn sift_kll_weight(s: *const SiftKll) -> u64 {
     }
     w
 }
-
-/// # Safety
-/// `s` must point to an initialized `SiftKll`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_add(s: *mut SiftKll, mut v: f64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || v.is_nan() {
             return false;
@@ -358,12 +309,8 @@ pub unsafe extern "C" fn sift_kll_add(s: *mut SiftKll, mut v: f64) -> bool {
         true
     }
 }
-
-/// # Safety
-/// `dst` and `src` must point to initialized `SiftKll` structs (may not alias).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dst.is_null() || src.is_null() {
             return;
@@ -395,7 +342,6 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
             } else {
                 0
             };
-
             let out_base = p.add(lvl[h] as usize);
             if h == 0 {
                 if da > 0 {
@@ -430,7 +376,6 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
                     w += 1;
                 }
             }
-
             lvl[h + 1] = lvl[h] + (da + sa) as u32;
         }
         let d_l0_empty = d.lvl[1] == d.lvl[0];
@@ -463,15 +408,11 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
         kll_compress(d);
     }
 }
-
-/// # Safety
-/// `dst` must be initialized; `blob` must be valid for `len` readable bytes.
 pub unsafe fn sift_kll_merge_wire(dst: *mut SiftKll, blob: *const u8, len: u32) -> bool {
     if dst.is_null() {
         return false;
     }
     let mut tmp = core::mem::MaybeUninit::<SiftKll>::uninit();
-    // SAFETY: `dst` is valid; `sift_kll_decode` initializes `tmp` iff it returns `true`.
     unsafe {
         let cxt = (*dst).cxt;
         if !sift_kll_decode(tmp.as_mut_ptr(), blob, len, cxt) {
@@ -482,7 +423,6 @@ pub unsafe fn sift_kll_merge_wire(dst: *mut SiftKll, blob: *const u8, len: u32) 
     }
     true
 }
-
 pub fn sift_kll_dirty_ok(rows: u64, dirty: u64, ppm: u32) -> bool {
     dirty_ok(rows, dirty, ppm)
 }

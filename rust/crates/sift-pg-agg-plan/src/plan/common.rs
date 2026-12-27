@@ -1,60 +1,31 @@
-//! Portable request types and C-ABI helpers shared across the planner domains.
-
+use crate::c::{sift_host_alloc, sift_host_free};
+pub use crate::guard::{opt_slice as c_slice, opt_slice_mut as c_slice_mut};
 use core::ffi::c_void;
 use core::mem::{align_of, size_of};
 use core::ptr;
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::c::{sift_host_alloc, sift_host_free};
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::frame::pg_rs_call;
-
-pub use crate::guard::{opt_slice as c_slice, opt_slice_mut as c_slice_mut};
-
-/// Writes `val` to `out` when `out` is non-null.
-///
-/// # Safety
-/// `out` must be null or point to valid writable memory for `T`.
 #[inline]
 pub unsafe fn write_opt<T>(out: *mut T, val: T) {
-    // SAFETY: caller guarantees `out` is null or valid writable.
     if let Some(slot) = unsafe { out.as_mut() } {
         *slot = val;
     }
 }
-
-/// Dereferences a required non-null `*const T` or returns `SiftError::InvalidParam`.
-///
-/// # Safety
-/// `p` must be null or point to a valid readable `T`.
 #[inline]
 pub unsafe fn req_ref<'a, T>(p: *const T, what: &str) -> Result<&'a T, SiftError> {
-    // SAFETY: caller guarantees `p` is null or valid readable `T`.
     unsafe { p.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
         msg: format!("{what}: null pointer"),
     })
 }
-
-/// Dereferences a required non-null `*mut T` or returns `SiftError::InvalidParam`.
-///
-/// # Safety
-/// `p` must be null or point to a valid writable `T`.
 #[inline]
 pub unsafe fn req_mut<'a, T>(p: *mut T, what: &str) -> Result<&'a mut T, SiftError> {
-    // SAFETY: caller guarantees `p` is null or valid writable `T`.
     unsafe { p.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
         msg: format!("{what}: null pointer"),
     })
 }
-
-/// Regrows a host-`MemoryContext`-allocated C buffer (`*buf` of `*cap` elements) to hold `need`.
-///
-/// # Safety
-/// `buf` must point to null or a buffer previously allocated by `sift_host_alloc` in `cxt`
-/// containing at least `len <= *cap` initialized `T` elements.
 pub unsafe fn host_regrow_in<T>(
     cxt: *mut HostMemCtx,
     buf: &mut *mut T,
@@ -63,7 +34,6 @@ pub unsafe fn host_regrow_in<T>(
     need: u32,
     first_cap: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if need <= *cap {
             return;
@@ -94,9 +64,6 @@ pub unsafe fn host_regrow_in<T>(
         *cap = ncap;
     }
 }
-
-/// Runs a fallible Rust body from an exported `extern "C"` entrypoint with
-/// zero live `Drop` locals across any PG `ereport(ERROR)` rethrow.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn pg_call<F>(f: F)
@@ -104,33 +71,26 @@ where
     F: FnOnce() -> Result<(), SiftError>,
 {
     let body = |eb| unsafe { crate::guard::run_ffi(eb, || f()) };
-    // SAFETY: `f` runs inside `ffi_guard` and drops all Rust locals before
-    // `pg_rs_call` invokes `sift_pg_raise_status` on any non-Ok status.
     unsafe { pg_rs_call(ptr::null_mut(), body) };
 }
-
-/// Runs a fallible Rust body returning a `Copy` (no-`Drop`) value from an
-/// exported `extern "C"` entrypoint.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn pg_call_ret<T: Copy, F>(default: T, f: F) -> T
 where
     F: FnOnce() -> Result<T, SiftError>,
 {
-    let mut out = default;
-    let body = |eb| unsafe {
-        crate::guard::run_ffi(eb, || {
-            out = f()?;
-            Ok(())
-        })
-    };
-    // SAFETY: `out` is `Copy` (no `Drop`); `f` drops all Rust locals before
-    // `pg_rs_call` raises on any non-Ok status.
-    unsafe { pg_rs_call(ptr::null_mut(), body) };
-    out
+    unsafe {
+        let mut out = default;
+        let body = |eb| {
+            crate::guard::run_ffi(eb, || {
+                out = f()?;
+                Ok(())
+            })
+        };
+        pg_rs_call(ptr::null_mut(), body);
+        out
+    }
 }
-
-/// Helper to populate a `SiftErrBuf` with status, message, and optional hint.
 pub fn set_err(
     err: *mut SiftErrBuf,
     status: SiftStatus,
@@ -140,7 +100,6 @@ pub fn set_err(
     if err.is_null() {
         return status;
     }
-    // SAFETY: caller passed a valid writable `SiftErrBuf`.
     let eb = unsafe { &mut *err };
     eb.status = status as u32;
     let mbytes = msg.as_bytes();
@@ -162,8 +121,6 @@ pub fn set_err(
     eb.detail_len = 0;
     status
 }
-
-/// Shared C-ABI request/response envelope for consolidated `sift_rs_f6_*_op` dispatchers.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRsF6OpReq {

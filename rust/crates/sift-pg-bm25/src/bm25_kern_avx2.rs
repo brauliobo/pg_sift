@@ -1,22 +1,16 @@
-//! x86-64 AVX2 BM25 scoring kernels replacing `src/bm25/kernels/avx2.c`.
-
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-
-use core::arch::x86_64::*;
-use core::ffi::c_int;
-use core::ptr;
-
 use super::bm25_kern::{
     LUT_COMPRESS, LUT_EXPAND, LUT_SHIFT16, SIFT_KERN_SLOTS, SIFT_OFFMASK_WORDS,
     SIFT_PAGEMASK_WORDS, SiftAttrCodes, SiftBm25, SiftBm25Kernels, SiftTfPos, attr_mask_scalar_rs,
     bits64, bm25_for_each_knorm_byte, bm25_ub_accum_loop, esc_tf, expand_scalar_rs, ld64,
     rank_bits, ub_accum_scalar_rs, vm_scalar_rs,
 };
-
+use core::arch::x86_64::*;
+use core::ffi::c_int;
+use core::ptr;
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe fn bytes_nz_avx2(pm: *const u64) -> u64 {
-    // SAFETY: called within `#[target_feature(enable = "avx2,...")]`; `pm` holds 8 u64s (64 bytes).
     unsafe {
         let z = _mm256_setzero_si256();
         let lo = _mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_loadu_si256(pm.cast()), z)) as u32;
@@ -25,7 +19,6 @@ unsafe fn bytes_nz_avx2(pm: *const u64) -> u64 {
         !((u64::from(hi) << 32) | u64::from(lo))
     }
 }
-
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 fn lanes_avx2(k: u32) -> __m256 {
@@ -35,26 +28,19 @@ fn lanes_avx2(k: u32) -> __m256 {
         bit,
     ))
 }
-
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 fn load_lut8_avx2(t: &[[u8; 8]; 256], k: u32) -> __m128i {
-    // SAFETY: `k < 256` and table row has 8 bytes.
     unsafe { _mm_loadl_epi64(t[k as usize].as_ptr().cast()) }
 }
-
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe fn byte_tf_avx2(tf: *const u8, k: u32) -> __m256 {
-    // SAFETY: caller guarantees `tf` has 8 readable bytes (via `SIFT_KERN_PAD`).
     unsafe {
         let t = _mm_shuffle_epi8(_mm_loadl_epi64(tf.cast()), load_lut8_avx2(&LUT_EXPAND, k));
         _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(t))
     }
 }
-
-// Macro instead of closure so the body inherits the enclosing `#[target_feature]`
-// and LLVM inlines every AVX2 intrinsic directly into the loop.
 macro_rules! for_each_byte_avx2 {
     ($mask:expr, $npages:expr, |$s:ident, $k:ident| $body:block) => {
         for _p in 0..($npages.max(0) as usize) {
@@ -68,7 +54,6 @@ macro_rules! for_each_byte_avx2 {
         }
     };
 }
-
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe fn bm25_accum_inner_avx2(
@@ -80,7 +65,6 @@ unsafe fn bm25_accum_inner_avx2(
     knorm: *const f32,
     w: f32,
 ) -> c_int {
-    // SAFETY: called inside AVX2 target feature with valid aligned `scores` and `knorm`.
     unsafe {
         let vw = _mm256_set1_ps(w);
         let one = _mm256_set1_ps(1.0);
@@ -109,7 +93,6 @@ unsafe fn bm25_accum_inner_avx2(
         r as c_int
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_accum_avx2(
@@ -120,10 +103,8 @@ unsafe extern "C" fn bm25_accum_avx2(
     knorm: *const f32,
     w: f32,
 ) -> c_int {
-    // SAFETY: AVX2 enabled; forwards validated pointers.
     unsafe { bm25_accum_inner_avx2(scores, mask, ptr::null(), npages, tf, knorm, w) }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_sel_avx2(
@@ -135,10 +116,8 @@ unsafe extern "C" fn bm25_sel_avx2(
     knorm: *const f32,
     w: f32,
 ) -> c_int {
-    // SAFETY: AVX2 enabled; forwards validated pointers.
     unsafe { bm25_accum_inner_avx2(scores, mask, cand, npages, tf, knorm, w) }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn prune_gt_avx2(
@@ -147,7 +126,6 @@ unsafe extern "C" fn prune_gt_avx2(
     npages: c_int,
     thr: f32,
 ) -> c_int {
-    // SAFETY: AVX2 enabled; caller guarantees valid `cand` and aligned `scores`.
     unsafe {
         let th = _mm256_set1_ps(thr);
         let mut n = 0i32;
@@ -162,11 +140,9 @@ unsafe extern "C" fn prune_gt_avx2(
         n
     }
 }
-
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe fn dl8_avx2(row: *const u16, b: usize, mut k: u32, last: usize) -> __m128i {
-    // SAFETY: called inside AVX2 target feature; `row[..=last]` is readable.
     unsafe {
         if b + 7 <= last {
             return _mm_loadu_si128(row.add(b).cast());
@@ -186,7 +162,6 @@ unsafe fn dl8_avx2(row: *const u16, b: usize, mut k: u32, last: usize) -> __m128
         _mm_loadu_si128(tmp.as_ptr().cast())
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn knorm_avx2(
@@ -196,7 +171,6 @@ unsafe extern "C" fn knorm_avx2(
     npages: c_int,
     bm: *const SiftBm25,
 ) {
-    // SAFETY: AVX2 enabled; caller guarantees valid `bm`, `dl`, `mask`, and aligned `knorm`.
     unsafe {
         let (c0, c1) = (_mm256_set1_ps((*bm).c0), _mm256_set1_ps((*bm).c1));
         bm25_for_each_knorm_byte!(
@@ -216,7 +190,6 @@ unsafe extern "C" fn knorm_avx2(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn max_merge_avx2(
@@ -225,7 +198,6 @@ unsafe extern "C" fn max_merge_avx2(
     mask: *const u64,
     npages: c_int,
 ) {
-    // SAFETY: AVX2 enabled; caller guarantees aligned `scores` and `other`.
     unsafe {
         for_each_byte_avx2!(mask, npages, |s, k| {
             let sc = _mm256_load_ps(scores.add(s));
@@ -240,11 +212,9 @@ unsafe extern "C" fn max_merge_avx2(
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn ub_accum_avx2(ub: *mut f32, bounds: *const u8, w: f32, n: c_int) {
-    // SAFETY: AVX2 enabled; `ub` and `bounds` cover `n` elements.
     unsafe {
         let vw = _mm256_set1_ps(w);
         bm25_ub_accum_loop!(ub, bounds, w, n, 8, |u: *mut f32, bp: *const u8| {
@@ -253,7 +223,6 @@ unsafe extern "C" fn ub_accum_avx2(ub: *mut f32, bounds: *const u8, w: f32, n: c
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn select_gt_avx2(
@@ -264,7 +233,6 @@ unsafe extern "C" fn select_gt_avx2(
     npages: c_int,
     theta: f32,
 ) -> c_int {
-    // SAFETY: AVX2 enabled; caller guarantees `slot`/`vals` have `npages * SIFT_KERN_SLOTS` capacity.
     unsafe {
         let th = _mm256_set1_ps(theta);
         let mut n = 0usize;
@@ -287,11 +255,9 @@ unsafe extern "C" fn select_gt_avx2(
         n as c_int
     }
 }
-
 #[inline]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe fn nibbles64_avx2(out: *mut u8, nib: *const u8, nb: u32) {
-    // SAFETY: called inside AVX2 target feature; `nib` has `SIFT_KERN_PAD` trailing bytes.
     unsafe {
         let p = nib.add((nb >> 1) as usize);
         let lo = _mm256_set1_epi16(0x0F0F);
@@ -321,7 +287,6 @@ unsafe fn nibbles64_avx2(out: *mut u8, nib: *const u8, nb: u32) {
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn tf_decode_avx2(
@@ -332,7 +297,6 @@ unsafe extern "C" fn tf_decode_avx2(
     pos: *mut SiftTfPos,
     count: u32,
 ) {
-    // SAFETY: AVX2+BMI2+POPCNT enabled; buffers have `SIFT_KERN_PAD` slack.
     unsafe {
         let one = _mm_set1_epi8(1);
         let x17 = _mm_set1_epi8(17);
@@ -378,7 +342,6 @@ unsafe extern "C" fn tf_decode_avx2(
         p.rank += count;
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn expand_pdep_avx2(
@@ -389,7 +352,6 @@ pub(crate) unsafe extern "C" fn expand_pdep_avx2(
     mut pos: u32,
     nwords: c_int,
 ) -> c_int {
-    // SAFETY: BMI2+POPCNT enabled; caller guarantees `nwords` u64s.
     unsafe {
         let mut left = 0i32;
         for i in 0..(nwords.max(0) as usize) {
@@ -403,12 +365,10 @@ pub(crate) unsafe extern "C" fn expand_pdep_avx2(
         left
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn vm_pext_avx2(pagemask: *mut u64, vmbytes: *const u8) {
     const EVEN: u64 = 0x5555_5555_5555_5555;
-    // SAFETY: BMI2 enabled; `vmbytes` holds `16 * SIFT_PAGEMASK_WORDS` bytes.
     unsafe {
         for i in 0..SIFT_PAGEMASK_WORDS {
             let lo = _pext_u64(ld64(vmbytes.add(16 * i)), EVEN);
@@ -417,7 +377,6 @@ pub(crate) unsafe extern "C" fn vm_pext_avx2(pagemask: *mut u64, vmbytes: *const
         }
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 pub(crate) unsafe extern "C" fn attr_mask_avx2(
@@ -427,87 +386,86 @@ pub(crate) unsafe extern "C" fn attr_mask_avx2(
     nslots: c_int,
     c: *const SiftAttrCodes,
 ) {
-    if width > 25 {
-        // SAFETY: forwards validated arguments to scalar fallback.
-        unsafe { attr_mask_scalar_rs(mask, row, width, nslots, c) };
-        return;
-    }
-    if width <= 0 || nslots <= 0 || mask.is_null() || row.is_null() || c.is_null() {
-        return;
-    }
-    let ngroups = (nslots + 7) / 8;
-    // SAFETY: AVX2 enabled; `row` and `c->table` carry `SIFT_KERN_PAD` trailing bytes.
     unsafe {
-        let codes = &*c;
-        let off = _mm256_setr_epi32(
-            0,
-            width >> 3,
-            (2 * width) >> 3,
-            (3 * width) >> 3,
-            (4 * width) >> 3,
-            (5 * width) >> 3,
-            (6 * width) >> 3,
-            (7 * width) >> 3,
-        );
-        let sh = _mm256_setr_epi32(
-            0,
-            width & 7,
-            (2 * width) & 7,
-            (3 * width) & 7,
-            (4 * width) & 7,
-            (5 * width) & 7,
-            (6 * width) & 7,
-            (7 * width) & 7,
-        );
-        let lim = _mm256_set1_epi32((1i32 << width) - 1);
-        let lo1 = _mm256_set1_epi32(codes.lo1 as i32);
-        let len1 = _mm256_set1_epi32(codes.hi1.wrapping_sub(codes.lo1) as i32);
-        let lo2 = _mm256_set1_epi32(codes.lo2 as i32);
-        let len2 = _mm256_set1_epi32(codes.hi2.wrapping_sub(codes.lo2) as i32);
-        let unk = _mm256_set1_epi32(codes.unk as i32);
-        let mut w = 0i32;
-        while w * 64 < nslots {
-            let mut pass = !0u64;
-            let mut gi = 0i32;
-            while gi < 8 && w * 8 + gi < ngroups {
-                let g = w * 8 + gi;
-                let base_ptr = row.add((g as usize) * (width as usize)).cast::<i32>();
-                let raw = _mm256_i32gather_epi32::<1>(base_ptr, off);
-                let code = _mm256_and_si256(_mm256_srlv_epi32(raw, sh), lim);
-                let mut ok = if !codes.table.is_null() {
-                    let idx = _mm256_min_epu32(code, unk);
-                    let tv = _mm256_i32gather_epi32::<1>(codes.table.cast::<i32>(), idx);
-                    _mm256_xor_si256(
-                        _mm256_cmpeq_epi32(
-                            _mm256_and_si256(tv, _mm256_set1_epi32(0xFF)),
-                            _mm256_setzero_si256(),
-                        ),
-                        _mm256_set1_epi32(-1),
-                    )
-                } else {
-                    let d1 = _mm256_sub_epi32(code, lo1);
-                    let d2 = _mm256_sub_epi32(code, lo2);
-                    _mm256_or_si256(
-                        _mm256_cmpeq_epi32(_mm256_min_epu32(d1, len1), d1),
-                        _mm256_cmpeq_epi32(_mm256_min_epu32(d2, len2), d2),
-                    )
-                };
-                ok = _mm256_or_si256(ok, _mm256_cmpeq_epi32(code, unk));
-                let mut m = _mm256_movemask_ps(_mm256_castsi256_ps(ok)) as u32;
-                if g == ngroups - 1 && (nslots & 7) != 0 {
-                    m |= (!((1u32 << (nslots & 7)) - 1)) & 0xFF;
-                }
-                let shift = (8 * gi) as u32;
-                pass &= !(0xFFu64 << shift) | (u64::from(m) << shift);
-                gi += 1;
-            }
-            *mask.add(w as usize) &= pass;
-            w += 1;
+        if width > 25 {
+            attr_mask_scalar_rs(mask, row, width, nslots, c);
+            return;
         }
+        if width <= 0 || nslots <= 0 || mask.is_null() || row.is_null() || c.is_null() {
+            return;
+        }
+        let ngroups = (nslots + 7) / 8;
+        {
+            let codes = &*c;
+            let off = _mm256_setr_epi32(
+                0,
+                width >> 3,
+                (2 * width) >> 3,
+                (3 * width) >> 3,
+                (4 * width) >> 3,
+                (5 * width) >> 3,
+                (6 * width) >> 3,
+                (7 * width) >> 3,
+            );
+            let sh = _mm256_setr_epi32(
+                0,
+                width & 7,
+                (2 * width) & 7,
+                (3 * width) & 7,
+                (4 * width) & 7,
+                (5 * width) & 7,
+                (6 * width) & 7,
+                (7 * width) & 7,
+            );
+            let lim = _mm256_set1_epi32((1i32 << width) - 1);
+            let lo1 = _mm256_set1_epi32(codes.lo1 as i32);
+            let len1 = _mm256_set1_epi32(codes.hi1.wrapping_sub(codes.lo1) as i32);
+            let lo2 = _mm256_set1_epi32(codes.lo2 as i32);
+            let len2 = _mm256_set1_epi32(codes.hi2.wrapping_sub(codes.lo2) as i32);
+            let unk = _mm256_set1_epi32(codes.unk as i32);
+            let mut w = 0i32;
+            while w * 64 < nslots {
+                let mut pass = !0u64;
+                let mut gi = 0i32;
+                while gi < 8 && w * 8 + gi < ngroups {
+                    let g = w * 8 + gi;
+                    let base_ptr = row.add((g as usize) * (width as usize)).cast::<i32>();
+                    let raw = _mm256_i32gather_epi32::<1>(base_ptr, off);
+                    let code = _mm256_and_si256(_mm256_srlv_epi32(raw, sh), lim);
+                    let mut ok = if !codes.table.is_null() {
+                        let idx = _mm256_min_epu32(code, unk);
+                        let tv = _mm256_i32gather_epi32::<1>(codes.table.cast::<i32>(), idx);
+                        _mm256_xor_si256(
+                            _mm256_cmpeq_epi32(
+                                _mm256_and_si256(tv, _mm256_set1_epi32(0xFF)),
+                                _mm256_setzero_si256(),
+                            ),
+                            _mm256_set1_epi32(-1),
+                        )
+                    } else {
+                        let d1 = _mm256_sub_epi32(code, lo1);
+                        let d2 = _mm256_sub_epi32(code, lo2);
+                        _mm256_or_si256(
+                            _mm256_cmpeq_epi32(_mm256_min_epu32(d1, len1), d1),
+                            _mm256_cmpeq_epi32(_mm256_min_epu32(d2, len2), d2),
+                        )
+                    };
+                    ok = _mm256_or_si256(ok, _mm256_cmpeq_epi32(code, unk));
+                    let mut m = _mm256_movemask_ps(_mm256_castsi256_ps(ok)) as u32;
+                    if g == ngroups - 1 && (nslots & 7) != 0 {
+                        m |= (!((1u32 << (nslots & 7)) - 1)) & 0xFF;
+                    }
+                    let shift = (8 * gi) as u32;
+                    pass &= !(0xFFu64 << shift) | (u64::from(m) << shift);
+                    gi += 1;
+                }
+                *mask.add(w as usize) &= pass;
+                w += 1;
+            }
+        }
+        let _ = ptr::null::<u8>();
     }
-    let _ = ptr::null::<u8>();
 }
-
 pub(crate) const BM25_TABLE_AVX2: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_pdep_avx2,
     tf_decode: tf_decode_avx2,
@@ -521,7 +479,6 @@ pub(crate) const BM25_TABLE_AVX2: SiftBm25Kernels = SiftBm25Kernels {
     vm_allvisible: vm_pext_avx2,
     attr_mask: attr_mask_avx2,
 };
-
 pub(crate) const BM25_TABLE_AVX2_NOPDEP: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_scalar_rs,
     tf_decode: tf_decode_avx2,

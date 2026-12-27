@@ -15,36 +15,26 @@ pub mod scan_rows;
 pub(crate) mod scan_views;
 pub mod types;
 pub mod types_scan;
-
-use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_f2_part::store::ops::StoreCacheProbe;
-use sift_f2_part::store::ops::StoreCacheSlot;
-use sift_f2_part::store::ops::StoreCacheTable;
-use sift_f2_part::store::ops::classify_pack_kind;
-use sift_f2_part::store::state::StoreAttField;
-use sift_f2_part::store::state::StoreXactLookup;
-use sift_f2_part::store::state::StoreXactSlot;
-use sift_f2_part::store::state::StoreXactTable;
-use sift_f2_part::store::state::compute_att_sig;
-use sift_f2_part::store::state::compute_idx_sig;
-use sift_host::SiftError;
-
-use crate::f2::storage::abi::structs::CSiftF2Store;
-use crate::host::{sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
-use sift_abi::ffi::CRelFileLocator;
-
 use self::types::{
     CSiftCell, CSiftF2Packer, CSiftPartColIdentity, CStoreAttField, CStoreAttrPackInfo,
     PG_FLOAT4OID, PG_FLOAT8OID, PG_RELKIND_INDEX, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_F2_HOST_INDEX, pg_alloc, pg_alloc0, pg_free, run_store, sift_f2_rel_hash,
 };
-use crate::storage::store::pg::pg_close_rel;
-use crate::storage::store::pg::pg_open_rel;
-
+use crate::f2::storage::abi::structs::CSiftF2Store;
+use crate::host::{sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
+use crate::storage::store::pg::{pg_close_rel, pg_open_rel};
+use core::cell::RefCell;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_f2_part::store::ops::{
+    StoreCacheProbe, StoreCacheSlot, StoreCacheTable, classify_pack_kind,
+};
+use sift_f2_part::store::state::{
+    StoreAttField, StoreXactLookup, StoreXactSlot, StoreXactTable, compute_att_sig, compute_idx_sig,
+};
+use sift_host::SiftError;
 #[derive(Default)]
 struct StoreFastState {
     cache_registered: bool,
@@ -57,13 +47,11 @@ struct StoreFastState {
     fast_tick: u64,
     fast_ptr: usize,
 }
-
 thread_local! {
     static STORE_CACHE: RefCell<StoreCacheTable> = RefCell::new(StoreCacheTable::new());
     static STORE_XACT: RefCell<StoreXactTable> = const { RefCell::new(StoreXactTable::new()) };
     static STORE_FAST: RefCell<StoreFastState> = RefCell::new(StoreFastState::default());
 }
-
 fn drop_slot_ctx(ctx: usize, tick: u64) {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     if ctx == 0 {
@@ -77,61 +65,59 @@ fn drop_slot_ctx(ctx: usize, tick: u64) {
     };
     let _ = drop_ctx(ctx as *mut sift_abi::HostMemCtx);
 }
-
 fn rel_locator_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-
 fn store_att_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    let info_natts = unsafe { types::sift_store_natts(rel) };
-    let natts = info_natts.max(0) as usize;
-    let mut cfields = vec![CStoreAttField::default(); natts.max(1)];
-    unsafe { types::sift_store_attributes(rel, cfields.as_mut_ptr().cast()) };
-    let fields: Vec<StoreAttField<'_>> = cfields[..natts]
-        .iter()
-        .map(|a| {
-            let name = if a.name.is_null() {
-                &[][..]
-            } else {
-                // SAFETY: `a.name` is a NUL-terminated PG attribute name.
-                unsafe { CStr::from_ptr(a.name) }.to_bytes()
-            };
-            StoreAttField {
-                atttypid: a.atttypid,
-                atttypmod: a.atttypmod,
-                attcollation: a.attcollation,
-                attisdropped: a.attisdropped,
-                attgenerated: a.attgenerated,
-                name,
-            }
-        })
-        .collect();
-    Ok(compute_att_sig(&fields))
-}
-
-fn store_idx_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    let (info_kind, info_primary, info_replica) = unsafe {
-        let (mut pk, mut repl) = (0, 0);
-        types::sift_store_index_keys(rel, &mut pk, &mut repl);
-        (types::sift_store_kind(rel), pk, repl)
-    };
-    if info_kind == PG_RELKIND_INDEX {
-        return Ok(0);
+    unsafe {
+        let info_natts = types::sift_store_natts(rel);
+        let natts = info_natts.max(0) as usize;
+        let mut cfields = vec![CStoreAttField::default(); natts.max(1)];
+        types::sift_store_attributes(rel, cfields.as_mut_ptr().cast());
+        let fields: Vec<StoreAttField<'_>> = cfields[..natts]
+            .iter()
+            .map(|a| {
+                let name = if a.name.is_null() {
+                    &[][..]
+                } else {
+                    CStr::from_ptr(a.name).to_bytes()
+                };
+                StoreAttField {
+                    atttypid: a.atttypid,
+                    atttypmod: a.atttypmod,
+                    attcollation: a.attcollation,
+                    attisdropped: a.attisdropped,
+                    attgenerated: a.attgenerated,
+                    name,
+                }
+            })
+            .collect();
+        Ok(compute_att_sig(&fields))
     }
-    let (op_oids, op_count) = op_dispatch::indexes(rel)?;
-    let oids_ptr = op_oids.cast::<u32>();
-    let n = op_count.max(0) as usize;
-    // SAFETY: `op_oids` was `palloc`ed with `n` `u32` OIDs.
-    let sig = compute_idx_sig(
-        false,
-        unsafe { crate::guard::opt_slice(oids_ptr, n) },
-        info_primary,
-        info_replica,
-    );
-    pg_free(op_oids);
-    Ok(sig)
 }
-
+fn store_idx_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
+    unsafe {
+        let (info_kind, info_primary, info_replica) = {
+            let (mut pk, mut repl) = (0, 0);
+            types::sift_store_index_keys(rel, &mut pk, &mut repl);
+            (types::sift_store_kind(rel), pk, repl)
+        };
+        if info_kind == PG_RELKIND_INDEX {
+            return Ok(0);
+        }
+        let (op_oids, op_count) = op_dispatch::indexes(rel)?;
+        let oids_ptr = op_oids.cast::<u32>();
+        let n = op_count.max(0) as usize;
+        let sig = compute_idx_sig(
+            false,
+            crate::guard::opt_slice(oids_ptr, n),
+            info_primary,
+            info_replica,
+        );
+        pg_free(op_oids);
+        Ok(sig)
+    }
+}
 fn verify_stale(
     rel: *mut sift_abi::HostRel,
     need_att: bool,
@@ -147,9 +133,7 @@ fn verify_stale(
         || (need_idx && store_idx_sig(rel)? != idx_sig);
     Ok((ag, ig, stale))
 }
-
 unsafe fn rel_hash_and_is_index(rel: *mut sift_abi::HostRel, s: &CSiftF2Store) -> (u32, bool) {
-    // SAFETY: `s` and `s.host` are valid; `sift_f2_rel_hash` is pure.
     unsafe {
         (
             sift_f2_rel_hash(rel),
@@ -157,7 +141,6 @@ unsafe fn rel_hash_and_is_index(rel: *mut sift_abi::HostRel, s: &CSiftF2Store) -
         )
     }
 }
-
 fn store_xact_find(
     rel: *mut sift_abi::HostRel,
     relid: u32,
@@ -192,7 +175,6 @@ fn store_xact_find(
     }
     Ok(ptr::null_mut())
 }
-
 fn ensure_registered_hook(
     check: impl Fn(&StoreFastState) -> bool,
     set: impl Fn(&mut StoreFastState),
@@ -204,7 +186,6 @@ fn ensure_registered_hook(
     }
     Ok(())
 }
-
 fn store_xact_keep(
     rel: *mut sift_abi::HostRel,
     relid: u32,
@@ -236,16 +217,11 @@ fn store_xact_keep(
     });
     Ok(s)
 }
-
-/// Internal Rust entry for `sift_f2_store_open`.
 pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut loc = CRelFileLocator::default();
         let info_oid = types::sift_store_locator(rel, (&raw mut loc).cast());
         let relid = info_oid;
-
-        // Fast-path cache check preserving `beaa0feec8` cross-xact UAF fix.
         let fast_hit = STORE_FAST.with(|f| {
             let b = f.borrow();
             if b.fast_ptr != 0
@@ -273,15 +249,12 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             }
             STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
         }
-
         op_dispatch::attach_recycled()?;
-
         ensure_registered_hook(
             |b| b.cache_registered,
             |b| b.cache_registered = true,
             op_dispatch::register_cache,
         )?;
-
         let (ag_cur, ig_cur) = STORE_FAST.with(|f| {
             let b = f.borrow();
             (b.att_gen, b.idx_gen)
@@ -325,12 +298,10 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             });
             return Ok(h as *mut CSiftF2Store);
         }
-
         let xs = store_xact_find(rel, relid)?;
         if !xs.is_null() {
             return Ok(xs);
         }
-
         let (ag, ig, asig, isig, s) = loop {
             let i1_generation = types::sift_store_invalidations();
             let seen = i1_generation;
@@ -349,7 +320,6 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             let cx = (*s).cx.cast::<c_void>();
             op_dispatch::delete_cache(cx.cast())?;
         };
-
         let cx = (*s).cx.cast::<c_void>();
         let limit = sift_cache_limit_bytes();
         let sz = op_dispatch::cache_bytes(cx);
@@ -398,28 +368,22 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         Ok(s)
     }
 }
-
-/// Internal Rust entry for `sift_f2_store_from_oid`.
 pub(crate) fn store_from_oid_impl(relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
     let rel = pg_open_rel(relid)?;
     let res = store_open_impl(rel.cast());
     pg_close_rel(rel.cast(), false);
     res
 }
-
-/// Internal Rust entry for `sift_f2_leaf_is_path`.
 #[inline]
 pub(crate) fn leaf_is_path_impl(s: *const CSiftF2Store, leaf: c_int) -> bool {
     if s.is_null() || leaf < 0 {
         return false;
     }
-    // SAFETY: `s` is a valid `SiftF2Store`; `path_def` holds `ncols` entries when non-null.
     unsafe {
         let st = &*s;
         !st.path_def.is_null() && !(*st.path_def.add(leaf as usize)).path.is_null()
     }
 }
-
 fn attr_pack_info(
     rel: *mut sift_abi::HostRel,
     att: *mut c_void,
@@ -429,7 +393,6 @@ fn attr_pack_info(
     op_dispatch::pack_info(rel, att, att_idx, (&raw mut pi).cast())?;
     Ok(pi)
 }
-
 fn pack_kind_of(headerless: bool, pi: &CStoreAttrPackInfo) -> c_int {
     c_int::from(classify_pack_kind(
         pi.is_num64,
@@ -440,7 +403,6 @@ fn pack_kind_of(headerless: bool, pi: &CStoreAttrPackInfo) -> c_int {
         pi.attlen,
     ) as u8)
 }
-
 fn pack_cell_raw(
     k: &CSiftF2Packer,
     d: u64,
@@ -450,9 +412,7 @@ fn pack_cell_raw(
 ) -> Result<(), SiftError> {
     op_dispatch::pack(row_cx.cast(), c.cast(), k.kind, k.scale, k.len, d, spill)
 }
-
 fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (cx, natts, headerless, att_first, relid) = {
             let st = &*store;
@@ -484,10 +444,8 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
             k_ptr.add(n).write(pk);
             n += 1;
         }
-
         (*store).packers = k_ptr.cast();
         (*store).npackers = n as c_int;
-
         op_dispatch::resync_cache(cx.cast())?;
         let cmt_committed = op_dispatch::commit_cache()?;
         if !cmt_committed {
@@ -500,11 +458,6 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
         Ok(())
     }
 }
-
-// ---- PG hook & syscache callbacks exported to `f2_store_pg.c` ----
-
-/// # Safety
-/// Called from PG RELOID syscache invalidation callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_invalidate(hashvalue: u32) {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
@@ -514,12 +467,10 @@ pub unsafe extern "C" fn sift_rs_store_invalidate(hashvalue: u32) {
         drop_slot_ctx(d.ctx, d.tick);
     }
 }
-
 pub(crate) fn sift_rs_store_xact_end() {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     STORE_XACT.with(|t| t.borrow_mut().clear());
 }
-
 pub(crate) fn sift_rs_store_subxact_end(is_commit: bool, my_subid: u32, parent_subid: u32) {
     STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     STORE_XACT.with(|t| {
@@ -527,9 +478,6 @@ pub(crate) fn sift_rs_store_subxact_end(is_commit: bool, my_subid: u32, parent_s
             .on_subxact_end(is_commit, my_subid, parent_subid);
     });
 }
-
-/// # Safety
-/// Called from PG `SiftCacheKind.oldest`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_oldest(_ctx: *mut c_void) -> u64 {
     let old = STORE_CACHE.with(|c| c.borrow().oldest());
@@ -538,9 +486,6 @@ pub unsafe extern "C" fn sift_rs_store_oldest(_ctx: *mut c_void) -> u64 {
         _ => u64::MAX,
     }
 }
-
-/// # Safety
-/// Called from PG `SiftCacheKind.evict_one`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_evict_one(_ctx: *mut c_void) -> bool {
     let old = STORE_CACHE.with(|c| c.borrow().oldest());
@@ -553,9 +498,6 @@ pub unsafe extern "C" fn sift_rs_store_evict_one(_ctx: *mut c_void) -> bool {
     drop_slot_ctx(d.ctx, d.tick);
     true
 }
-
-/// # Safety
-/// Called from PG ATTNUM syscache callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_att_bump(_a: usize, _c: c_int, _h: u32) {
     STORE_FAST.with(|f| {
@@ -563,9 +505,6 @@ pub unsafe extern "C" fn sift_rs_store_att_bump(_a: usize, _c: c_int, _h: u32) {
         b.att_gen = b.att_gen.wrapping_add(1);
     });
 }
-
-/// # Safety
-/// Called from PG INDEXRELID syscache callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_store_idx_bump(_a: usize, _c: c_int, _h: u32) {
     STORE_FAST.with(|f| {
@@ -573,48 +512,29 @@ pub unsafe extern "C" fn sift_rs_store_idx_bump(_a: usize, _c: c_int, _h: u32) {
         b.idx_gen = b.idx_gen.wrapping_add(1);
     });
 }
-
-// ---- Public `store.h` C-ABI exports ----
-
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_open(rel: *mut sift_abi::HostRel) -> *mut CSiftF2Store {
     run_store(rel, ptr::null_mut(), || store_open_impl(rel))
 }
-
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe extern "C" fn sift_table_scope_option(rel: *mut sift_abi::HostRel) -> *const c_char {
     run_store(rel, ptr::null(), || {
         let s = store_open_impl(rel)?;
-        // SAFETY: `store_open_impl` returns a valid `SiftF2Store`.
         Ok(unsafe { (*s).opts.scope })
     })
 }
-
-/// # Safety
-/// Called from PG backend with valid OID.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rel_invalidate(relid: u32) {
     run_store(ptr::null_mut(), (), || op_dispatch::invalidate(relid));
 }
-
 pub fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store {
     STORE_CACHE.with(|c| c.borrow().cached_handle(relid) as *mut CSiftF2Store)
 }
-
-/// # Safety
-/// Opens `relid` under AccessShareLock, builds/fetches its store, and closes with NoLock.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_from_oid(relid: u32) -> *mut CSiftF2Store {
     run_store(ptr::null_mut(), ptr::null_mut(), || {
         store_from_oid_impl(relid)
     })
 }
-
-/// # Safety
-/// `store`, `att`, `row_cx`, `c` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_cell_of_datum(
     store: *const CSiftF2Store,
@@ -625,7 +545,6 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
     c: *mut CSiftCell,
 ) {
     run_store(ptr::null_mut(), (), || {
-        // SAFETY: `store` is valid.
         let headerless = unsafe { (*store).headerless };
         let pi = attr_pack_info(ptr::null_mut(), att, 0)?;
         let pk = CSiftF2Packer {
@@ -639,9 +558,6 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
         pack_cell_raw(&pk, d, row_cx, spill, c)
     });
 }
-
-/// # Safety
-/// All row packing pointers must match the relation's descriptor and store schema.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_store_pack_row(
     rel: *mut sift_abi::HostRel,
@@ -655,7 +571,6 @@ pub unsafe fn sift_f2_store_pack_row(
     elem: *mut *mut CSiftCell,
     key: *mut u8,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         run_store(rel, (), || {
             let host_kind = (*(*store).host).host_kind;
@@ -693,7 +608,6 @@ pub unsafe fn sift_f2_store_pack_row(
             for pk in packers {
                 let attr = pk.attr as usize;
                 let leaf = pk.leaf as usize;
-
                 if *isnull.add(attr) {
                     (*cells.add(leaf)).isnull = true;
                 } else {
@@ -728,9 +642,6 @@ pub unsafe fn sift_f2_store_pack_row(
         });
     }
 }
-
-/// # Safety
-/// `att` must be a valid `Form_pg_attribute`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
     run_store(ptr::null_mut(), SIFT_CELL_STR as c_int, || {
@@ -750,39 +661,29 @@ pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
         }
     })
 }
-
-/// # Safety
-/// `s` must be a valid `SiftF2Store`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_leaf_is_path(s: *const CSiftF2Store, leaf: c_int) -> bool {
     leaf_is_path_impl(s, leaf)
 }
-
-/// # Safety
-/// `s` must be a valid `SiftF2Store`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut bool {
-    run_store(ptr::null_mut(), ptr::null_mut(), || {
-        // SAFETY: `s` is valid.
-        let (ncols, path_def) = unsafe { ((*s).ncols.max(0) as usize, (*s).path_def) };
-        let keys = pg_alloc0(ptr::null_mut(), ncols.max(1))?.cast::<bool>();
-        for c in 0..ncols {
-            if leaf_is_path_impl(s, c as c_int) {
-                let op_has_key = op_dispatch::has_top_key(unsafe { path_def.add(c) }.cast())?;
-                // SAFETY: `keys` holds `ncols` writable bools.
-                unsafe { keys.add(c).write(op_has_key) };
+    unsafe {
+        run_store(ptr::null_mut(), ptr::null_mut(), || {
+            let (ncols, path_def) = ((*s).ncols.max(0) as usize, (*s).path_def);
+            let keys = pg_alloc0(ptr::null_mut(), ncols.max(1))?.cast::<bool>();
+            for c in 0..ncols {
+                if leaf_is_path_impl(s, c as c_int) {
+                    let op_has_key = op_dispatch::has_top_key(path_def.add(c).cast())?;
+                    keys.add(c).write(op_has_key);
+                }
             }
-        }
-        Ok(keys)
-    })
+            Ok(keys)
+        })
+    }
 }
-
-/// # Safety
-/// `s` must be a valid `SiftF2Store`.
 pub(crate) unsafe fn sift_f2_unnamed_path_ids(
     s: *const CSiftF2Store,
 ) -> *const CSiftPartColIdentity {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         run_store(ptr::null_mut(), ptr::null(), || {
             let (ncol_ids, src) = (

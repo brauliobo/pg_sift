@@ -1,18 +1,15 @@
-//! Planner, AggPlan, PgExpr, Star, and Pipe host wrappers for `agg::plan::unnest`.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{
     CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero,
 };
 use crate::plan::cost::model::SiftCardStatsView;
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     UNNEST_TAG_LIST as TAG_LIST, list_len, list_nth, mcxt_pfree, node_inspect,
 };
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
     CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXDim,
 };
@@ -21,8 +18,6 @@ use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggLeaves;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-
-/// Unpacked pointers to `AggPlan` fields from `plan_op(1)`.
 #[derive(Copy, Clone, Debug)]
 pub struct AggPlanView {
     pub root: *mut *mut sift_abi::HostPlannerInfo,
@@ -54,7 +49,6 @@ pub struct AggPlanView {
     pub in_filter_case: *mut bool,
     pub ops_flags: u32,
 }
-
 impl AggPlanView {
     pub fn has_jsonb(&self) -> bool {
         (self.ops_flags & 2) != 0
@@ -81,7 +75,6 @@ impl AggPlanView {
         (self.ops_flags & 256) != 0
     }
 }
-
 pub fn agg_plan_view(p: *mut c_void) -> Result<AggPlanView, SiftError> {
     let mut ptrs = [ptr::null_mut::<c_void>(); 28];
     let mut r = requests::PlanFields::default();
@@ -119,7 +112,6 @@ pub fn agg_plan_view(p: *mut c_void) -> Result<AggPlanView, SiftError> {
         ops_flags: out.u32s[0],
     })
 }
-
 pub(crate) fn root_info(
     root: *mut sift_abi::HostPlannerInfo,
 ) -> Result<requests::PlannerInfo, SiftError> {
@@ -127,13 +119,11 @@ pub(crate) fn root_info(
     r.arg0 = root.cast();
     r.execute()
 }
-
 pub(crate) fn rel_info(rel: *mut c_void) -> Result<requests::RelationPaths, SiftError> {
     let mut r = requests::RelationPaths::default();
     r.arg0 = rel;
     r.execute()
 }
-
 pub fn simple_rel(
     root: *mut sift_abi::HostPlannerInfo,
     rti: i32,
@@ -144,7 +134,6 @@ pub fn simple_rel(
     r.i32s[1] = rti;
     Ok(r.execute()?.arg0)
 }
-
 pub fn rte_fetch(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> Result<*mut c_void, SiftError> {
     let mut r = requests::PlannerRelation::default();
     r.arg0 = root.cast();
@@ -152,20 +141,17 @@ pub fn rte_fetch(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> Result<*mut 
     r.u32s[0] = rti;
     Ok(r.execute()?.arg0)
 }
-
 pub fn extra_having(extra: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut r = requests::PathTarget::default();
     r.arg0 = extra;
     Ok(r.execute()?.arg0)
 }
-
 pub fn fact_ok(root: *mut sift_abi::HostPlannerInfo, fact: *mut c_void) -> Result<bool, SiftError> {
     let mut r = requests::PlanAction::default();
     r.arg0 = root.cast();
     r.arg1 = fact;
     Ok(r.execute(20)?.u64s[0] != 0)
 }
-
 pub fn plan_add_path(
     p: *mut c_void,
     group_exprs: *mut c_void,
@@ -184,10 +170,6 @@ pub fn plan_add_path(
     r.execute()?;
     Ok(())
 }
-
-/// Iterates candidate Sift sources for `(root, fact)`, opening each source and
-/// allocating a fresh `AggPlan` (freed on exit), passing `(p, src_info, source_rel)`
-/// to `f` whenever `plan_bind_source` succeeds. Stops early if `f` returns `Ok(false)`.
 pub(crate) fn for_each_source_plan<F>(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
@@ -244,7 +226,6 @@ where
     }
     Ok(())
 }
-
 pub fn safety_flag(
     k: i32,
     p0: *const c_void,
@@ -258,11 +239,9 @@ pub fn safety_flag(
     r.arg1 = p1.cast_mut();
     Ok(r.execute()?.u64s[0] != 0)
 }
-
 pub fn agg_node_may_raise(n: *const c_void) -> Result<bool, SiftError> {
     safety_flag(0, n, ptr::null(), 0)
 }
-
 pub fn elem_where_may_raise(ew: *const c_void) -> Result<bool, SiftError> {
     for i in 0..list_len(ew)? {
         let q = list_nth(ew, i)?;
@@ -277,7 +256,6 @@ pub fn elem_where_may_raise(ew: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub unsafe fn load_derive_pgexpr(
     spec_ptr: *const CSiftAggSpec,
     derive_idx: c_int,
@@ -286,7 +264,6 @@ pub unsafe fn load_derive_pgexpr(
     if spec_ptr.is_null() {
         return Ok(None);
     }
-    // SAFETY: `spec_ptr` is valid per caller contract.
     unsafe {
         let spec = &*spec_ptr;
         if derive_idx < 0 || derive_idx >= spec.nderive {
@@ -304,7 +281,6 @@ pub unsafe fn load_derive_pgexpr(
         Ok(Some(it))
     }
 }
-
 pub fn throw_errdata(ed: *mut c_void) -> Result<(), SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 12;
@@ -312,7 +288,6 @@ pub fn throw_errdata(ed: *mut c_void) -> Result<(), SiftError> {
     r.execute()?;
     Ok(())
 }
-
 pub fn pgexpr_item(
     spec: *const CSiftAggSpec,
     d: *const CSiftAggDerive,
@@ -326,7 +301,6 @@ pub fn pgexpr_item(
     r.execute()?;
     Ok(())
 }
-
 pub fn pgexpr_vars(
     e: *const c_void,
     relid: u32,
@@ -342,7 +316,6 @@ pub fn pgexpr_vars(
     let ok = r.execute()?.u64s[0] != 0;
     Ok((ok, vars))
 }
-
 pub fn pgexpr_renumber(
     e: *const c_void,
     relid: u32,
@@ -357,7 +330,6 @@ pub fn pgexpr_renumber(
     r.arg1 = vars.cast_mut();
     Ok(r.execute()?.arg0)
 }
-
 pub fn pgexpr_open(
     cx: *mut sift_abi::HostMemCtx,
     ps: *mut c_void,
@@ -374,7 +346,6 @@ pub fn pgexpr_open(
     r.arg3 = pin.cast_mut().cast();
     Ok(r.execute()?.arg0)
 }
-
 pub fn pgexpr_eval(
     pg: *mut c_void,
     in_vecs: *const *const CSiftVec,
@@ -388,7 +359,6 @@ pub fn pgexpr_eval(
     r.execute()?;
     Ok(())
 }
-
 pub fn pgexpr_derive(
     pg: *mut c_void,
     in_vecs: *const *const CSiftVec,
@@ -404,7 +374,6 @@ pub fn pgexpr_derive(
     r.execute()?;
     Ok(())
 }
-
 pub fn pgexpr_info(
     pg: *mut c_void,
     set_params: *mut c_void,
@@ -418,7 +387,6 @@ pub fn pgexpr_info(
     let out = r.execute()?;
     Ok((out.i32s[0], out.arg0.cast(), out.arg1.cast()))
 }
-
 pub fn clause_bind(
     cx: *mut sift_abi::HostMemCtx,
     quals: *const c_void,
@@ -433,7 +401,6 @@ pub fn clause_bind(
     r.arg3 = out.cast();
     Ok(r.execute()?.u64s[0] != 0)
 }
-
 pub fn xdim_key_col(d: *const CSiftAggXDim, k: i32) -> Result<CSiftAggCol, SiftError> {
     let mut col = CSiftAggCol::zeroed();
     let mut r = requests::PlanOutput::default();
@@ -444,7 +411,6 @@ pub fn xdim_key_col(d: *const CSiftAggXDim, k: i32) -> Result<CSiftAggCol, SiftE
     r.execute()?;
     Ok(col)
 }
-
 pub fn rel_card_view(relid: u32, is_table: bool) -> Result<*const SiftCardStatsView, SiftError> {
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 9;
@@ -452,7 +418,6 @@ pub fn rel_card_view(relid: u32, is_table: bool) -> Result<*const SiftCardStatsV
     r.i32s[1] = i32::from(is_table);
     Ok(r.execute()?.arg0.cast())
 }
-
 pub fn star_dim(star: *const c_void, dim_idx: i32) -> Result<*const CSiftStarDim, SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 9;
@@ -460,7 +425,6 @@ pub fn star_dim(star: *const c_void, dim_idx: i32) -> Result<*const CSiftStarDim
     r.arg0 = star.cast_mut();
     Ok(r.execute()?.arg0.cast())
 }
-
 pub fn star_probe(
     dim: *const CSiftStarDim,
     pr: *const CSiftStarProbe,
@@ -474,7 +438,6 @@ pub fn star_probe(
     r.execute()?;
     Ok(())
 }
-
 pub fn pipe_run(
     pipe: *mut CSiftAggPipe,
     out: *const *mut CSiftVec,
@@ -488,7 +451,6 @@ pub fn pipe_run(
     r.execute()?;
     Ok(())
 }
-
 pub fn pipe_gated(
     pipe: *mut CSiftAggPipe,
     g: *const CSiftAggPipeGate,
@@ -504,7 +466,6 @@ pub fn pipe_gated(
     r.execute()?;
     Ok(())
 }
-
 pub fn agg_key_unique_on(rel: *mut c_void, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
     let mut r = requests::PlanAction::default();
     r.arg0 = rel;

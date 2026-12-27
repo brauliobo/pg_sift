@@ -1,11 +1,8 @@
-//! Catalog / stats / planner `pg_try` arms (`op >= 59`) for `agg::plan::host::rewrite`.
 #![cfg(feature = "host-pg")]
 use super::u2p;
-use crate::plan::host::inspect;
-use crate::plan::host::pg;
+use crate::plan::host::{inspect, pg};
 use sift_host::SiftError;
 use std::ffi::CString;
-
 pub fn pg_try_cat(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| args.get(i).copied().unwrap_or(0);
     let mut out = [0u64; 4];
@@ -68,7 +65,6 @@ pub fn pg_try_cat(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
                     pg::lookup_operator(g(2), g(3), u64::from(g(0) != 0), u2p(g(1)))?
                 }
             };
-
         }
         75 => {
             let a = pg::equality_operator(g(0))?;

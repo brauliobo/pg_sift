@@ -1,38 +1,28 @@
-//! Live C-ABI cutover for `src/col/f1/src_wide.c`.
-
-use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
-use sift_abi::align::align8;
-use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_NUMERIC};
-
-use sift_f1_col::wide_num::{
-    IMG_DIGITS_MAX, encode_image_numeric_digits, encode_nan_numeric, encode_w128_numeric,
-    wide_join, wide_key_hash,
-};
-use sift_host::SiftError;
-
 use crate::abi::ws::{
     SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, lanes_interval_try,
     sift_col_numimg_digits, sift_col_numimg_to_text, sift_host_current_mcxt, text_numeric_try,
     w128_to_decimal,
 };
-use crate::common::corrupt_data_err;
-use crate::common::pg_alloc_aligned as pg_alloc;
+use crate::common::{corrupt_data_err, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
 use crate::table::col::api::SiftColDef;
-
+use core::ffi::{c_char, c_int};
+use core::{ptr, slice};
+use sift_abi::align::align8;
+use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_NUMERIC};
+use sift_f1_col::wide_num::{
+    IMG_DIGITS_MAX, encode_image_numeric_digits, encode_nan_numeric, encode_w128_numeric,
+    wide_join, wide_key_hash,
+};
+use sift_host::SiftError;
 const INTERVAL_BYTES: usize = 16;
-
 fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.cap >= n {
             return Ok(());
         }
-
         pg_free(w.codes);
         pg_free(w.isnull);
-
         w.cap = n.max(1024);
         let cap = w.cap as usize;
         w.codes = pg_alloc(w.cxt, cap * size_of::<u32>(), 8, false)?.cast();
@@ -40,11 +30,9 @@ fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut nslot: u32 = 64;
+        let mut nslot = 64u32;
         let target = 2u32.saturating_mul(n.max(1));
         while nslot < target {
             nslot = nslot.saturating_mul(2);
@@ -69,9 +57,7 @@ fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn find_entry(w: &SiftSrcWideC, k: [u64; 3]) -> Result<u32, u32> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mask = w.nslot - 1;
         let mut h = wide_key_hash(k) & mask;
@@ -89,7 +75,6 @@ fn find_entry(w: &SiftSrcWideC, k: [u64; 3]) -> Result<u32, u32> {
         }
     }
 }
-
 unsafe fn add_entry(
     w: &mut SiftSrcWideC,
     k: [u64; 3],
@@ -97,7 +82,6 @@ unsafe fn add_entry(
     bytes: *const u8,
     len: usize,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.nd == w.dcap {
             w.dcap *= 2;
@@ -111,7 +95,6 @@ unsafe fn add_entry(
             }
             w.bytes = pg_realloc(w.bytes.cast(), w.bcap)?.cast();
         }
-
         let dst = (w.bytes as *mut u8).add(w.blen);
         if len > 0 {
             ptr::copy_nonoverlapping(bytes, dst, len);
@@ -120,10 +103,8 @@ unsafe fn add_entry(
         if pad > 0 {
             ptr::write_bytes(dst.add(len), 0, pad);
         }
-
         w.blen += align8(len);
         let idx = w.nd as usize;
-
         let kp = w.key.add(idx * 3);
         *kp = k[0];
         *kp.add(1) = k[1];
@@ -131,17 +112,13 @@ unsafe fn add_entry(
         *w.off.add(idx + 1) = w.blen as u32;
         w.nd += 1;
         *w.slot.add(at as usize) = w.nd;
-
         Ok(w.nd)
     }
 }
-
 unsafe fn text_numeric(txt: *const c_char, out: &mut [u8]) -> Result<u32, SiftError> {
-    // SAFETY: `txt` is NUL-terminated; `out` has capacity `SIFT_NIMG_TEXT_MAX + 64`.
     let len = unsafe { text_numeric_try(txt, out.as_mut_ptr()) }?;
     Ok(len)
 }
-
 fn numeric_entry(
     w: &mut SiftSrcWideC,
     def: &SiftColDef,
@@ -150,7 +127,6 @@ fn numeric_entry(
     nan: bool,
     out: &mut [u8],
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nan {
             return Ok(encode_nan_numeric(out));
@@ -164,9 +140,7 @@ fn numeric_entry(
                 let ds = *lanes[1].i.add(i) as i32;
                 ((d.bytes as *const u8).add(o0), (o1 - o0) as u32, ds)
             };
-            let mut neg = false;
-            let mut exp10: i32 = 0;
-            let mut nd: u32 = 0;
+            let (mut neg, mut exp10, mut nd) = (false, 0i32, 0u32);
             let mut dig = [0u8; IMG_DIGITS_MAX];
             let kind = sift_col_numimg_digits(
                 img_ptr,
@@ -200,14 +174,12 @@ fn numeric_entry(
         text_numeric(txt.as_ptr(), out)
     }
 }
-
 pub(crate) unsafe fn srcwide_build_impl(
     w: &mut SiftSrcWideC,
     def: &SiftColDef,
     lanes_ptr: *const SiftColVecC,
     n: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let interval = def.col_type == SIFT_COLT_INTERVAL;
         let image = def.store == SIFT_COLS_STR && def.col_type == SIFT_COLT_NUMERIC;
@@ -220,22 +192,17 @@ pub(crate) unsafe fn srcwide_build_impl(
             2
         };
         let lanes = slice::from_raw_parts(lanes_ptr, nlanes);
-
         if w.cxt.is_null() {
             w.cxt = sift_host_current_mcxt();
         }
         if image && w.txt.is_null() {
             w.txt = pg_alloc(w.cxt, SIFT_NIMG_TEXT_MAX, 8, false)?.cast();
         }
-
         rows_room(w, n)?;
         wide_reset(w, n)?;
-
         w.n = n;
         w.has_null = false;
-
         let mut scratch = vec![0u8; SIFT_NIMG_TEXT_MAX + 64];
-
         for i in 0..(n as usize) {
             let mut k = [0u64; 3];
             let isnull =

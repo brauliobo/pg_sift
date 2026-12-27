@@ -1,28 +1,17 @@
-//! Shared PG leaf helpers deduplicating common FFI call patterns across `pg_leaf`.
-
-use core::ffi::{CStr, c_void};
-use core::ptr;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_shm::RelFileLocator;
-
 use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::dml::sift_rs_tbl_f2_tid_next;
 use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
-use crate::host::{sift_r3_del_manifest_find_entry_try, sift_rs_dsm_find_build, sift_rs_dsm_try};
-use crate::types::{CSiftF2Loc, CSiftPartitionEntry, sift_host_mcxt_register_cb};
-use sift_pg_base::c::sift_host_alloc;
-
 use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
-
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::cd_op;
-use crate::leaf::d_op;
-use crate::leaf::sift_f2_pg_rel_info;
-use crate::leaf::sift_f2_pg_vm_op_try;
-
+use crate::host::{sift_r3_del_manifest_find_entry_try, sift_rs_dsm_find_build, sift_rs_dsm_try};
+use crate::leaf::{CSiftF2PgIo, cd_op, d_op, sift_f2_pg_rel_info, sift_f2_pg_vm_op_try};
+use crate::types::{CSiftF2Loc, CSiftPartitionEntry, sift_host_mcxt_register_cb};
+use core::ffi::{CStr, c_void};
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::c::sift_host_alloc;
+use sift_shm::RelFileLocator;
 #[repr(C)]
 #[derive(Default, Debug)]
 pub struct CItemPtr {
@@ -30,7 +19,6 @@ pub struct CItemPtr {
     pub bi_lo: u16,
     pub ip_posid: u16,
 }
-
 pub(crate) fn file_locator(rel: *mut HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
     unsafe {
@@ -44,7 +32,6 @@ pub(crate) fn file_locator(rel: *mut HostRel) -> CRelFileLocator {
     }
     loc
 }
-
 pub fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
     let loc = file_locator(rel);
     RelFileLocator {
@@ -53,7 +40,6 @@ pub fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
         rel_number: loc.rel_number,
     }
 }
-
 pub fn rel_id(rel: *mut HostRel) -> u32 {
     let mut rid = 0u32;
     unsafe {
@@ -67,7 +53,6 @@ pub fn rel_id(rel: *mut HostRel) -> u32 {
     }
     rid
 }
-
 pub(crate) fn rel_flags(rel: *mut HostRel) -> u8 {
     let mut flags = 0u8;
     unsafe {
@@ -81,42 +66,42 @@ pub(crate) fn rel_flags(rel: *mut HostRel) -> u8 {
     }
     flags
 }
-
 pub fn rel_is_index(rel: *mut HostRel) -> bool {
     (rel_flags(rel) & (1 << 4)) != 0
 }
-
 pub fn register_mcxt_drop_box<T>(
     cx: *mut sift_abi::HostMemCtx,
     cb: unsafe extern "C" fn(*mut c_void),
     val: Box<T>,
 ) -> Result<*mut T, SiftError> {
-    let raw = Box::into_raw(val);
-    let mut ceb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_host_mcxt_register_cb(cx, cb, raw.cast(), &mut ceb) };
-    if st != SiftStatus::Ok {
-        unsafe { drop(Box::from_raw(raw)) };
-        return Err(crate::guard::err_from_buf(st, &ceb));
+    unsafe {
+        let raw = Box::into_raw(val);
+        let mut ceb = SiftErrBuf::zeroed();
+        let st = sift_host_mcxt_register_cb(cx, cb, raw.cast(), &mut ceb);
+        if st != SiftStatus::Ok {
+            drop(Box::from_raw(raw));
+            return Err(crate::guard::err_from_buf(st, &ceb));
+        }
+        Ok(raw)
     }
-    Ok(raw)
 }
-
 pub fn copy_bytes_in_cx(
     cx: *mut c_void,
     src: *const u8,
     len: usize,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let dst = unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), len.max(1), 8, false, &mut eb) };
-    if dst.is_null() {
-        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let dst = sift_host_alloc(cx.cast(), ptr::null_mut(), len.max(1), 8, false, &mut eb);
+        if dst.is_null() {
+            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+        }
+        if len > 0 {
+            ptr::copy_nonoverlapping(src, dst.cast(), len);
+        }
+        Ok(dst)
     }
-    if len > 0 {
-        unsafe { ptr::copy_nonoverlapping(src, dst.cast(), len) };
-    }
-    Ok(dst)
 }
-
 pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
     sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
         sift_f2_pg_vm_op_try(
@@ -136,7 +121,6 @@ pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
         )
     })
 }
-
 pub fn locate_cached_read_res(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
@@ -147,7 +131,6 @@ pub fn locate_cached_read_res(
         sift_rs_f2_locate_cached_read(rel, store, tid, loc.cast(), output, eb)
     })
 }
-
 pub fn tid_next_packed(
     rel: *mut HostRel,
     rid: u32,
@@ -171,7 +154,6 @@ pub fn tid_next_packed(
     let pk = ((u64::from(nip.bi_hi) << 16 | u64::from(nip.bi_lo)) << 16) | u64::from(nip.ip_posid);
     Ok((pk, nip))
 }
-
 pub fn ser_insert_check(rel: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         crate::leaf::serializable_check(
@@ -182,7 +164,6 @@ pub fn ser_insert_check(rel: *mut HostRel) -> Result<(), SiftError> {
         )
     }
 }
-
 pub fn set_slot_tid_for_rel(
     slot: *mut sift_abi::HostSlot,
     rel: *mut HostRel,
@@ -199,7 +180,6 @@ pub fn set_slot_tid_for_rel(
         },
     )
 }
-
 pub fn cd_visit_n(id: u32, n: u64) {
     for _ in 0..n {
         let _ = cd_op(
@@ -212,7 +192,6 @@ pub fn cd_visit_n(id: u32, n: u64) {
         );
     }
 }
-
 pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
     let mut fio = CSiftF2PgIo {
         a: 2,
@@ -240,7 +219,6 @@ pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub fn cd_stage_get_cd(ts: *mut sift_abi::HostTransactionStage) -> Result<*mut c_void, SiftError> {
     let mut io = CSiftF2PgIo {
         a: 15,
@@ -250,33 +228,33 @@ pub fn cd_stage_get_cd(ts: *mut sift_abi::HostTransactionStage) -> Result<*mut c
     cd_op(7, &mut io)?;
     Ok(io.p2)
 }
-
 pub fn dsm_attach_or_create(
     name: *const core::ffi::c_char,
     size: usize,
     init: unsafe extern "C" fn(*mut c_void, *mut c_void),
     create: bool,
 ) -> *mut c_void {
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    if create {
-        let _ = unsafe { sift_rs_dsm_try(name, size, init, false, 0, &mut raw, &mut eb) };
-    } else {
-        let build = unsafe { sift_dsm_host_code_id() };
-        let _ = unsafe { sift_rs_dsm_find_build(name, build, ptr::null_mut(), &mut raw, &mut eb) };
+    unsafe {
+        let mut raw = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        if create {
+            let _ = sift_rs_dsm_try(name, size, init, false, 0, &mut raw, &mut eb);
+        } else {
+            let build = sift_dsm_host_code_id();
+            let _ = sift_rs_dsm_find_build(name, build, ptr::null_mut(), &mut raw, &mut eb);
+        }
+        raw
     }
-    raw
 }
-
 pub fn find_manifest_entry_res(
     rel: *mut HostRel,
     pid: u64,
     key_lo: *const u8,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
-    let mut e: CSiftPartitionEntry = unsafe { core::mem::zeroed() };
-    let mut found = false;
     unsafe {
-        sift_r3_del_manifest_find_entry_try(rel, pid, key_lo, (&raw mut e).cast(), &mut found)
-    }?;
-    Ok(if found { Some(e) } else { None })
+        let mut e: CSiftPartitionEntry = core::mem::zeroed();
+        let mut found = false;
+        (sift_r3_del_manifest_find_entry_try(rel, pid, key_lo, (&raw mut e).cast(), &mut found))?;
+        Ok(if found { Some(e) } else { None })
+    }
 }

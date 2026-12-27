@@ -1,34 +1,30 @@
-//! Host PG C-ABI shims split from `handles.rs` (`sift_pwt_guard_hook`,
-//! `sift_host_numeric_{cmp,hash}`, `sift_agg_live_register`, `sift_agg_scaled_numeric`).
-
+use crate::abi::pg_leaves::{c_try, fn_ptr};
+use crate::abi::pg_sys::{DirectFunctionCall1Coll, DirectFunctionCall2Coll};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-use crate::abi::pg_leaves::{c_try, fn_ptr};
-use crate::abi::pg_sys::{DirectFunctionCall1Coll, DirectFunctionCall2Coll};
-
 static PWT_GUARD_ABORT_FN: AtomicUsize = AtomicUsize::new(0);
 static PWT_GUARD_HOOKED: AtomicBool = AtomicBool::new(false);
-
 unsafe extern "C" fn pwt_guard_xact(ev: c_int, _arg: *mut c_void) {
-    if matches!(ev, 0 | 1 | 5 | 6) {
-        let f = PWT_GUARD_ABORT_FN.load(Ordering::Acquire);
-        if f != 0 {
-            let cb: unsafe extern "C" fn() = unsafe { fn_ptr(f as *const c_void) };
-            unsafe { cb() };
+    unsafe {
+        if matches!(ev, 0 | 1 | 5 | 6) {
+            let f = PWT_GUARD_ABORT_FN.load(Ordering::Acquire);
+            if f != 0 {
+                let cb: unsafe extern "C" fn() = fn_ptr(f as *const c_void);
+                cb();
+            }
         }
     }
 }
-
 unsafe extern "C" fn pwt_guard_exit(_code: c_int, _arg: usize) {
-    let f = PWT_GUARD_ABORT_FN.load(Ordering::Acquire);
-    if f != 0 {
-        let cb: unsafe extern "C" fn() = unsafe { fn_ptr(f as *const c_void) };
-        unsafe { cb() };
+    unsafe {
+        let f = PWT_GUARD_ABORT_FN.load(Ordering::Acquire);
+        if f != 0 {
+            let cb: unsafe extern "C" fn() = fn_ptr(f as *const c_void);
+            cb();
+        }
     }
 }
-
 pub unsafe fn sift_pwt_guard_hook(cb: Option<unsafe extern "C" fn()>) {
     let addr = cb.map_or(0, |f| f as usize);
     PWT_GUARD_ABORT_FN.store(addr, Ordering::Release);
@@ -40,7 +36,6 @@ pub unsafe fn sift_pwt_guard_hook(cb: Option<unsafe extern "C" fn()>) {
     }
     crate::host::sift_xact_touch();
 }
-
 pub unsafe fn sift_host_numeric_cmp(a: usize, b: usize) -> c_int {
     unsafe extern "C" {
         fn numeric_cmp(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
@@ -49,14 +44,12 @@ pub unsafe fn sift_host_numeric_cmp(a: usize, b: usize) -> c_int {
         c_try(|| DirectFunctionCall2Coll(numeric_cmp, 0, a as u64, b as u64) as i32).unwrap_or(0)
     }
 }
-
 pub unsafe fn sift_host_numeric_hash(a: usize) -> u32 {
     unsafe extern "C" {
         fn hash_numeric(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
     }
     unsafe { c_try(|| DirectFunctionCall1Coll(hash_numeric, 0, a as u64) as u32).unwrap_or(0) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_live_register() {
     unsafe extern "C" {
@@ -88,7 +81,6 @@ pub unsafe extern "C" fn sift_agg_live_register() {
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scaled_numeric(v: sift_abi::ffi::CSiftI128, scale: c_int) -> u64 {
     unsafe extern "C" {

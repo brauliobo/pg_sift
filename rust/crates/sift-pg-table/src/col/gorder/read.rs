@@ -1,22 +1,14 @@
-//! C-ABI FFI exports for Format 1 global-order block decoding (`src/col/f1/gorder/gorder.h`),
-//! replacing `src/col/f1/gorder/read.c`. Backed by `sift-codec` and `f1_gquant`.
-
+use crate::col::dict_ser::perm_bits;
+use crate::col::gorder::seek::{
+    SIFT_CGORD_GRP_PACKED, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_CGORD_SUB, SIFT_CGORD_SUBS,
+    SiftCGOrdDirC, SiftCGOrdGrpC,
+};
+use crate::col::ktab::SIFT_COL_MAX_COLS;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::align::align8_u64;
 use sift_abi::varint::unzigzag;
-
-use crate::col::dict_ser::perm_bits;
-use crate::col::gorder::seek::SIFT_CGORD_GRP_PACKED;
-use crate::col::gorder::seek::SIFT_CGORD_POS;
-use crate::col::gorder::seek::SIFT_CGORD_SEEK;
-use crate::col::gorder::seek::SIFT_CGORD_SUB;
-use crate::col::gorder::seek::SIFT_CGORD_SUBS;
-use crate::col::gorder::seek::SiftCGOrdDirC;
-use crate::col::gorder::seek::SiftCGOrdGrpC;
-use crate::col::ktab::SIFT_COL_MAX_COLS;
 use sift_pg_base::abi::consts::SIFT_GQ_Q;
-
 pub const SIFT_CGORD_MAGIC: u32 = 0x4447_4F43;
 pub const SIFT_CGORD_VERSION: u32 = 1;
 pub const SIFT_CGORD_VERSION_GROUP: u32 = 2;
@@ -36,9 +28,7 @@ pub const SIFT_CGORD_STR_BLK: u32 = 16;
 pub const SIFT_CGORD_STR_MAX: usize = 256;
 pub const SIFT_CGORD_ENDS: u32 = 4096;
 pub const SIFT_CGORD_RUNS_SHIFT: u32 = 16;
-
 pub use sift_pg_col::host::types::{SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCStrPosC};
-
 /// C-ABI mirror of `SiftCGOrdGrpRun` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -48,7 +38,6 @@ pub struct SiftCGOrdGrpRunC {
     pub prev: i64,
     pub started: bool,
 }
-
 #[inline]
 const fn grp_gbits(w7: u32) -> u32 {
     if (w7 & SIFT_CGORD_GRP_PACKED) != 0 {
@@ -57,7 +46,6 @@ const fn grp_gbits(w7: u32) -> u32 {
         0
     }
 }
-
 #[inline]
 const fn grp_sbits(w7: u32) -> u32 {
     if (w7 & SIFT_CGORD_GRP_PACKED) != 0 {
@@ -66,7 +54,6 @@ const fn grp_sbits(w7: u32) -> u32 {
         0
     }
 }
-
 #[inline]
 const fn grp_flags_bad(w7: u32) -> bool {
     if (w7 & SIFT_CGORD_GRP_PACKED) != 0 {
@@ -77,7 +64,6 @@ const fn grp_flags_bad(w7: u32) -> bool {
         (w7 >> 17) != 0
     }
 }
-
 #[inline]
 fn grp_bytes(ng: u32, gbits: u32, sbits: u32) -> u64 {
     if gbits == 0 {
@@ -86,7 +72,6 @@ fn grp_bytes(ng: u32, gbits: u32, sbits: u32) -> u64 {
         align8_u64(16 + (u64::from(ng) * u64::from(gbits + sbits)).div_ceil(8))
     }
 }
-
 #[inline]
 fn anchor_bytes(n: u32) -> u64 {
     if n == 0 {
@@ -95,11 +80,9 @@ fn anchor_bytes(n: u32) -> u64 {
         align8_u64(u64::from(n) * 2) + u64::from(n) * 8
     }
 }
-
 #[inline]
 fn get_varint_upto(b: &[u8], pos: usize, max_bits: u32) -> Option<(u64, usize)> {
-    let mut v = 0u64;
-    let mut sh = 0u32;
+    let (mut v, mut sh) = (0u64, 0u32);
     let mut i = pos;
     while i < b.len() && sh < max_bits {
         let byte = b[i];
@@ -112,29 +95,24 @@ fn get_varint_upto(b: &[u8], pos: usize, max_bits: u32) -> Option<(u64, usize)> 
     }
     None
 }
-
 #[inline]
 unsafe fn bits_get(p: *const u8, bit: u64, w: u32) -> u64 {
-    if w == 0 {
-        return 0;
-    }
-    if w > 56 {
-        // SAFETY: recursive halves stay within caller's padded buffer.
-        return unsafe { bits_get(p, bit, 32) | (bits_get(p, bit + 32, w - 32) << 32) };
-    }
-    let mut v = 0u64;
-    // SAFETY: caller guarantees 8 readable bytes past end of bit string.
     unsafe {
+        if w == 0 {
+            return 0;
+        }
+        if w > 56 {
+            return bits_get(p, bit, 32) | (bits_get(p, bit + 32, w - 32) << 32);
+        }
+        let mut v = 0u64;
         ptr::copy_nonoverlapping(p.add((bit >> 3) as usize), (&raw mut v).cast::<u8>(), 8);
+        (u64::from_le(v) >> (bit & 7)) & ((1u64 << w) - 1)
     }
-    (u64::from_le(v) >> (bit & 7)) & ((1u64 << w) - 1)
 }
-
 unsafe fn read_4_u32(sec: *const u8, strbytes: u32) -> Option<[u32; 4]> {
     if sec.is_null() || (strbytes as usize) < 16 {
         return None;
     }
-    // SAFETY: `sec` has at least 16 readable bytes.
     let b = unsafe { core::slice::from_raw_parts(sec, 16) };
     Some([
         u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
@@ -143,16 +121,12 @@ unsafe fn read_4_u32(sec: *const u8, strbytes: u32) -> Option<[u32; 4]> {
         u32::from_le_bytes([b[12], b[13], b[14], b[15]]),
     ])
 }
-
-/// # Safety
-/// `sec`, `h`, `nstr`, `nblk` must be valid pointers.
 pub unsafe extern "C" fn sift_cgord_str_head(
     sec: *const u8,
     h: *const SiftCGOrdHdrC,
     nstr: *mut u32,
     nblk: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() || nstr.is_null() || nblk.is_null() {
             return false;
@@ -168,23 +142,17 @@ pub unsafe extern "C" fn sift_cgord_str_head(
         {
             return false;
         }
-
         *nstr = w0;
         *nblk = w2;
-
         true
     }
 }
-
-/// # Safety
-/// `sec`, `h`, `nstr`, `bits` must be valid pointers.
 pub unsafe extern "C" fn sift_cgord_perm_head(
     sec: *const u8,
     h: *const SiftCGOrdHdrC,
     nstr: *mut u32,
     bits: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() || nstr.is_null() || bits.is_null() {
             return false;
@@ -197,16 +165,11 @@ pub unsafe extern "C" fn sift_cgord_perm_head(
         if w1 != perm_bits(w0) || w2 != 0 || w3 != 0 || u64::from(hr.strbytes) != expect {
             return false;
         }
-
         *nstr = w0;
         *bits = w1;
-
         true
     }
 }
-
-/// # Safety
-/// `b` (`len` bytes), `st`, `out` (`SIFT_CGORD_STR_MAX` bytes), `slen` must be valid.
 pub unsafe extern "C" fn sift_cgord_str_get(
     b: *const u8,
     len: u32,
@@ -215,7 +178,6 @@ pub unsafe extern "C" fn sift_cgord_str_get(
     out: *mut c_char,
     slen: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() || st.is_null() || out.is_null() || slen.is_null() {
             return false;
@@ -224,9 +186,7 @@ pub unsafe extern "C" fn sift_cgord_str_get(
         if idx + 1 < sr.next {
             *sr = SiftCStrPosC::default();
         }
-        let mut pos = sr.pos as usize;
-        let mut olen = sr.olen as usize;
-        let mut i = sr.next;
+        let (mut pos, mut olen, mut i) = (sr.pos as usize, sr.olen as usize, sr.next);
         while i <= idx {
             let Some((sh_v, p1)) = get_varint_upto(bytes, pos, 35) else {
                 return false;
@@ -234,8 +194,7 @@ pub unsafe extern "C" fn sift_cgord_str_get(
             let Some((own_v, p2)) = get_varint_upto(bytes, p1, 35) else {
                 return false;
             };
-            let shared = sh_v as usize;
-            let own = own_v as usize;
+            let (shared, own) = (sh_v as usize, own_v as usize);
             pos = p2;
             if shared > olen
                 || shared.saturating_add(own) >= SIFT_CGORD_STR_MAX
@@ -263,11 +222,7 @@ pub unsafe extern "C" fn sift_cgord_str_get(
         true
     }
 }
-
-/// # Safety
-/// `blk` must have `len` readable bytes; `h` must be writable.
 pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftCGOrdHdrC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if blk.is_null() || h.is_null() || len < SIFT_CGORD_HDR {
             return false;
@@ -292,7 +247,6 @@ pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftC
             {
                 return false;
             }
-
             *h = SiftCGOrdHdrC {
                 entries: w[2],
                 values: w[3],
@@ -309,7 +263,6 @@ pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftC
                 gbits: 0,
                 sbits: 0,
             };
-
             return true;
         }
         if w[0] != SIFT_CGORD_MAGIC
@@ -350,7 +303,6 @@ pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftC
         {
             return false;
         }
-
         *h = SiftCGOrdHdrC {
             entries: w[2],
             values: w[3],
@@ -375,20 +327,15 @@ pub unsafe extern "C" fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftC
             gbits: if grouped { grp_gbits(w[7]) as u8 } else { 0 },
             sbits: if grouped { grp_sbits(w[7]) as u8 } else { 0 },
         };
-
         true
     }
 }
-
-/// # Safety
-/// `h`, `st`, and `e` (`n` entries) must be valid.
 pub unsafe extern "C" fn sift_cgord_groups_check(
     h: *const SiftCGOrdHdrC,
     st: *mut SiftCGOrdGrpRunC,
     e: *const SiftCGOrdGrpC,
     n: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() || st.is_null() || (n > 0 && e.is_null()) {
             return false;
@@ -417,9 +364,6 @@ pub unsafe extern "C" fn sift_cgord_groups_check(
         true
     }
 }
-
-/// # Safety
-/// `h` and `st` must be valid.
 pub unsafe extern "C" fn sift_cgord_groups_done(
     h: *const SiftCGOrdHdrC,
     st: *const SiftCGOrdGrpRunC,
@@ -427,13 +371,9 @@ pub unsafe extern "C" fn sift_cgord_groups_done(
     if h.is_null() || st.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid `h` and `st`.
     let (hr, sr) = unsafe { (&*h, &*st) };
     sr.vnext == hr.values && sr.nnext == hr.entries
 }
-
-/// # Safety
-/// `ent` (24 bytes), `h`, and `d` must be valid.
 pub unsafe extern "C" fn sift_cgord_dirent(
     ent: *const u8,
     h: *const SiftCGOrdHdrC,
@@ -441,7 +381,6 @@ pub unsafe extern "C" fn sift_cgord_dirent(
     c: u32,
     d: *mut SiftCGOrdDirC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ent.is_null() || h.is_null() || d.is_null() {
             return false;
@@ -493,40 +432,30 @@ pub unsafe extern "C" fn sift_cgord_dirent(
             && u64::from(dir.off) >= SIFT_CGORD_HDR + u64::from(hr.chunks) * SIFT_CGORD_DIRENT
     }
 }
-
-/// # Safety
-/// `blk` and `h` must be valid.
 pub unsafe extern "C" fn sift_cgord_has_seek(blk: *const u8, h: *const SiftCGOrdHdrC) -> bool {
-    if blk.is_null() || h.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `h` and `blk` covering the directory.
-    let hr = unsafe { &*h };
-    for c in 0..hr.chunks {
-        let off = (SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT + 20) as usize;
-        // SAFETY: directory entry lies within `blk`.
-        let b = unsafe { core::slice::from_raw_parts(blk.add(off), 4) };
-        let pad = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-        if (pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
-            return true;
+    unsafe {
+        if blk.is_null() || h.is_null() {
+            return false;
         }
+        let hr = &*h;
+        for c in 0..hr.chunks {
+            let off = (SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT + 20) as usize;
+            let b = core::slice::from_raw_parts(blk.add(off), 4);
+            let pad = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            if (pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
+                return true;
+            }
+        }
+        false
     }
-    false
 }
-
-/// # Safety
-/// `h` must be valid.
 pub unsafe extern "C" fn sift_cgord_grp_bytes(h: *const SiftCGOrdHdrC) -> u64 {
     if h.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees valid `h`.
     let hr = unsafe { &*h };
     grp_bytes(hr.ngroups, u32::from(hr.gbits), u32::from(hr.sbits))
 }
-
-/// # Safety
-/// `h`, `off`, `len` must be valid.
 pub unsafe extern "C" fn sift_cgord_grp_span(
     h: *const SiftCGOrdHdrC,
     i: u32,
@@ -534,7 +463,6 @@ pub unsafe extern "C" fn sift_cgord_grp_span(
     off: *mut u64,
     len: *mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() || off.is_null() || len.is_null() {
             return;
@@ -544,14 +472,10 @@ pub unsafe extern "C" fn sift_cgord_grp_span(
         let last = if i + n < hr.ngroups { i + n } else { i + n - 1 };
         let lo_byte = (u64::from(i) * w) >> 3;
         let hi_byte = (u64::from(last) * w) >> 3;
-
         *off = 8 + lo_byte;
         *len = (hi_byte - lo_byte) as u32 + 8;
     }
 }
-
-/// # Safety
-/// `h`, `win`, and `out` (`n` entries) must be valid.
 pub unsafe extern "C" fn sift_cgord_grp_unpack(
     h: *const SiftCGOrdHdrC,
     first: i64,
@@ -560,14 +484,12 @@ pub unsafe extern "C" fn sift_cgord_grp_unpack(
     win: *const u8,
     out: *mut SiftCGOrdGrpC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() || win.is_null() || out.is_null() {
             return;
         }
         let hr = &*h;
-        let gb = u32::from(hr.gbits);
-        let sb = u32::from(hr.sbits);
+        let (gb, sb) = (u32::from(hr.gbits), u32::from(hr.sbits));
         let w = u64::from(gb + sb);
         let mut bit = (u64::from(i) * w) & 7;
         let mut start = bits_get(win, bit + u64::from(gb), sb) as u32;
@@ -578,7 +500,6 @@ pub unsafe extern "C" fn sift_cgord_grp_unpack(
                 hr.values
             };
             let gdist = bits_get(win, bit, gb);
-
             *out.add(k as usize) = SiftCGOrdGrpC {
                 group: first.wrapping_add(gdist as i64),
                 vstart: start,
@@ -586,13 +507,11 @@ pub unsafe extern "C" fn sift_cgord_grp_unpack(
                 nstart: hr.values,
                 ncount: 0,
             };
-
             start = next;
             bit += w;
         }
     }
 }
-
 unsafe fn seek_open_keys(
     s: &mut SiftCGOrdSeekC,
     kb: *const u8,
@@ -600,7 +519,6 @@ unsafe fn seek_open_keys(
     m: u32,
     first: i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nb = m.div_ceil(SIFT_CGORD_SUB as u32);
         if kb.is_null() || m == 0 || (nb as usize) > SIFT_CGORD_SUBS || klen < 2 {
@@ -663,9 +581,6 @@ unsafe fn seek_open_keys(
         at <= klen
     }
 }
-
-/// # Safety
-/// `s`, `kb`, `ab` must be valid padded buffers.
 pub unsafe extern "C" fn sift_cgord_seek_open(
     s: *mut SiftCGOrdSeekC,
     kb: *const u8,
@@ -676,7 +591,6 @@ pub unsafe extern "C" fn sift_cgord_seek_open(
     m: u32,
     first: i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || ab.is_null() {
             return false;
@@ -710,9 +624,6 @@ pub unsafe extern "C" fn sift_cgord_seek_open(
         at <= alen
     }
 }
-
-/// # Safety
-/// `s` must be initialized by `sift_cgord_seek_open` or `sift_cgord_pos_open`.
 pub unsafe extern "C" fn sift_cgord_seek_fence(
     s: *const SiftCGOrdSeekC,
     mut lo: u32,
@@ -723,7 +634,6 @@ pub unsafe extern "C" fn sift_cgord_seek_fence(
     if s.is_null() {
         return lo;
     }
-    // SAFETY: caller guarantees valid `s`.
     let sr = unsafe { &*s };
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
@@ -736,9 +646,6 @@ pub unsafe extern "C" fn sift_cgord_seek_fence(
     }
     lo
 }
-
-/// # Safety
-/// `s`, `kb`, `ab` must be valid.
 pub unsafe extern "C" fn sift_cgord_pos_open(
     s: *mut SiftCGOrdSeekC,
     kb: *const u8,
@@ -747,7 +654,6 @@ pub unsafe extern "C" fn sift_cgord_pos_open(
     alen: u32,
     m: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || ab.is_null() || alen != 8 {
             return false;
@@ -759,9 +665,7 @@ pub unsafe extern "C" fn sift_cgord_pos_open(
         seek_open_keys(sr, kb, klen, m, i64::from(first))
     }
 }
-
 unsafe fn seek_decode_keys(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let kw = *s.kw.add(b);
         let w = u32::from(kw & 0x7F);
@@ -783,31 +687,24 @@ unsafe fn seek_decode_keys(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64
         }
     }
 }
-
-/// # Safety
-/// `s` must be opened by `sift_cgord_pos_open`; `pos` must cover `b * 32..`.
 pub unsafe extern "C" fn sift_cgord_pos_decode(s: *const SiftCGOrdSeekC, b: u32, pos: *mut i64) {
-    if s.is_null() || pos.is_null() {
-        return;
+    unsafe {
+        if s.is_null() || pos.is_null() {
+            return;
+        }
+        let (sr, base) = (&*s, (b as usize) * SIFT_CGORD_SUB);
+        let n = SIFT_CGORD_SUB.min((sr.m as usize) - base);
+        seek_decode_keys(sr, b as usize, n, pos.add(base));
     }
-    // SAFETY: caller guarantees valid `s` and `pos`.
-    let sr = unsafe { &*s };
-    let base = (b as usize) * SIFT_CGORD_SUB;
-    let n = SIFT_CGORD_SUB.min((sr.m as usize) - base);
-    // SAFETY: `pos.add(base)` has `n` writable entries.
-    unsafe { seek_decode_keys(sr, b as usize, n, pos.add(base)) };
 }
-
 unsafe fn seek_sub(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64, addr: *mut u64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gw = u32::from(*s.am.add(2 * b));
         let max_bytes = u64::from(*s.am.add(2 * b + 1));
         let mask = (1u64 << s.ob) - 1;
         let p = s.ab.add(s.aoff[b] as usize);
         seek_decode_keys(s, b, n, key);
-        let mut bit = 0u64;
-        let mut prev = 0u64;
+        let (mut bit, mut prev) = (0u64, 0u64);
         for i in 0..n {
             let same_key = i > 0 && *key.add(i) == *key.add(i - 1);
             if gw != 0xFF && same_key {
@@ -822,35 +719,27 @@ unsafe fn seek_sub(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64, addr: 
         bit <= max_bytes * 8
     }
 }
-
-/// # Safety
-/// `s`, `key`, `addr` must be valid.
 pub unsafe extern "C" fn sift_cgord_seek_decode(
     s: *const SiftCGOrdSeekC,
     b: u32,
     key: *mut i64,
     addr: *mut u64,
 ) -> bool {
-    if s.is_null() || key.is_null() || addr.is_null() {
-        return false;
+    unsafe {
+        if s.is_null() || key.is_null() || addr.is_null() {
+            return false;
+        }
+        let (sr, base) = (&*s, (b as usize) * SIFT_CGORD_SUB);
+        let n = SIFT_CGORD_SUB.min((sr.m as usize) - base);
+        seek_sub(sr, b as usize, n, key.add(base), addr.add(base))
     }
-    // SAFETY: caller guarantees valid `s`.
-    let sr = unsafe { &*s };
-    let base = (b as usize) * SIFT_CGORD_SUB;
-    let n = SIFT_CGORD_SUB.min((sr.m as usize) - base);
-    // SAFETY: `key` and `addr` have room for `base + n`.
-    unsafe { seek_sub(sr, b as usize, n, key.add(base), addr.add(base)) }
 }
-
-/// # Safety
-/// `s`, `key`, `addr` must be valid.
 pub unsafe extern "C" fn sift_cgord_seek_get(
     s: *const SiftCGOrdSeekC,
     i: u32,
     key: *mut i64,
     addr: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || key.is_null() || addr.is_null() {
             return false;
@@ -858,15 +747,12 @@ pub unsafe extern "C" fn sift_cgord_seek_get(
         let sr = &*s;
         let mut k = [0i64; SIFT_CGORD_SUB];
         let mut a = [0u64; SIFT_CGORD_SUB];
-        let b = (i as usize) / SIFT_CGORD_SUB;
-        let r = (i as usize) % SIFT_CGORD_SUB;
+        let (b, r) = ((i as usize) / SIFT_CGORD_SUB, (i as usize) % SIFT_CGORD_SUB);
         if !seek_sub(sr, b, r + 1, k.as_mut_ptr(), a.as_mut_ptr()) {
             return false;
         }
-
         *key = k[r];
         *addr = a[r];
-
         true
     }
 }

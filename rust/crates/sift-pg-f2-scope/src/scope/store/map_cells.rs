@@ -1,32 +1,19 @@
-//! Live Rust FFI implementations replacing:
-//! - `src/col/f2/scope/map_dispatch.c`
-//! - `src/col/f2/scope/cells.c`
-
+use super::map_rows::sift_scope_dict_code;
+use crate::scope::store::over::core::{
+    CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-
-use super::map_rows::sift_scope_dict_code;
-use crate::scope::store::over::core::CSiftF2ScopeCell;
-use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::over::core::CSiftScopeNewest;
-use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
-
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
-
-/// Exact C ABI layout of `MapDispatch` (4096 bytes).
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapDispatch {
     pub bucket: [CSiftMeasMask; 2 * SIFT_SCOPE_MEAS_CAP],
 }
-
 pub use sift_pg_f2_storage::host::CSiftScopeMapMeasure;
-
-/// Exact C ABI layout of `SiftMapProjection` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftMapProjection {
@@ -40,19 +27,12 @@ pub struct CSiftMapProjection {
     pub values: *const i64,
     pub nulls: *const bool,
 }
-
-/// Exact C ABI layout of `SiftGranuleDict` (40 bytes).
-pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
-/// Exact C ABI layout of `SiftStrCell` (24 bytes).
-pub use crate::abi::sift_types::CSiftStrCell;
-
+pub use crate::abi::sift_types::{CSiftStrCell, SiftGranuleDict as CSiftGranuleDict};
 const _: () = assert!(size_of::<CMapDispatch>() == 4096);
 const _: () = assert!(size_of::<CSiftScopeMapMeasure>() == 88);
 const _: () = assert!(size_of::<CSiftMapProjection>() == 56);
 const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 const _: () = assert!(size_of::<CSiftStrCell>() == 16);
-
 pub(crate) use super::query_rt::sift_f2b_hook_allocset_create;
 use super::query_rt::{
     sift_f2b_hook_copy_cstr_in, sift_f2b_hook_granule_decode_col,
@@ -63,22 +43,13 @@ use super::query_rt::{
     sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules,
 };
 pub use crate::pg::externs::sift_host_pg_mcxt_delete;
-
 /* ---- 1. map_dispatch.c ---- */
-
-/// Replaces `sift_f2s_map_strings` (`src/col/f2/scope/map_dispatch.c`).
-///
-/// # Safety
-/// `p`, `out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_strings(
     p: *mut crate::scope::store::structs::CScopeParts,
     out: &mut *const CMapDispatch,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut existing = ptr::null();
-        let mut n = 0i32;
-        let mut entries = ptr::null();
+        let (mut existing, mut n, mut entries) = (ptr::null(), 0i32, ptr::null());
         let alloc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_f2b_hook_map_strings_get_or_init(
                 p,
@@ -104,11 +75,6 @@ pub unsafe fn sift_rs_f2b_map_strings(
         Ok(())
     }
 }
-
-/// Replaces `sift_f2s_map_part_code` (`src/col/f2/scope/map_dispatch.c`).
-///
-/// # Safety
-/// `p`, `s`, `m`, `code_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_part_code(
     p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
@@ -116,11 +82,9 @@ pub unsafe fn sift_rs_f2b_map_part_code(
     key_leaf: i32,
     code_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let slot = (*m).slot;
-        let mut known = false;
-        let mut code = -1i32;
+        let (mut known, mut code) = (false, -1i32);
         sift_f2b_hook_map_part_code_get(s.cast(), slot, &mut known, &mut code);
         if !known {
             sift_pg_base::host_result!(sift_f2b_hook_map_part_dict_code(
@@ -131,18 +95,12 @@ pub unsafe fn sift_rs_f2b_map_part_code(
         Ok(())
     }
 }
-
-/// Replaces `sift_f2s_map_local_codes` (`src/col/f2/scope/map_dispatch.c`).
-///
-/// # Safety
-/// `local`, `d`, and `proj` must be valid pointers.
 pub unsafe fn sift_f2s_map_local_codes(
     md: &mut CMapDispatch,
     gd: &CSiftGranuleDict,
     proj: *mut CSiftMapProjection,
     slots: CSiftMeasMask,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for j in slots.iter() {
             let pr = &mut *proj.add(j as usize);
@@ -156,11 +114,6 @@ pub unsafe fn sift_f2s_map_local_codes(
         }
     }
 }
-
-/// Replaces `sift_f2s_map_accum_cells` (`src/col/f2/scope/map_dispatch.c`).
-///
-/// # Safety
-/// `rel`, `pp`, `counts`, `inexact`, `covered_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_accum_cells(
     rel: *mut HostRel,
     pp: *const c_void,
@@ -170,7 +123,6 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
     inexact: *mut bool,
     covered_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ngran = sift_f2b_hook_preagg_ngranules(pp);
         let mut covered = false;
@@ -187,13 +139,7 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
         Ok(())
     }
 }
-
 /* ---- 2. cells.c ---- */
-
-/// Replaces `sift_f2s_granule_cells` (`src/col/f2/scope/cells.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_granule_cells(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -207,7 +153,6 @@ pub unsafe fn sift_rs_f2b_granule_cells(
     cells: *mut CSiftF2ScopeCell,
     out_cx: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut v_buf = [0u64; 32]; // SiftGranuleView <= 256 bytes
         let gnrows = sift_pg_base::guard::host_out(0i32, |gnrows, eb| {
@@ -245,7 +190,6 @@ pub unsafe fn sift_rs_f2b_granule_cells(
             } else {
                 sv.resize(n.max(1), CSiftStrCell::default());
             }
-
             host_result!(sift_f2b_hook_granule_decode_col(
                 v_buf.as_ptr() as *const c_void,
                 leaf,
@@ -301,11 +245,6 @@ pub unsafe fn sift_rs_f2b_granule_cells(
         Ok(())
     }
 }
-
-/// Replaces `sift_f2_scope_cells` (`src/col/f2/scope/cells.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_scope_cells(
     sc: *mut sift_abi::HostScope,
     rows: *const CSiftScopeNewest,
@@ -314,7 +253,6 @@ pub unsafe fn sift_rs_f2b_scope_cells(
     nleaves: i32,
     cells: *mut CSiftF2ScopeCell,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nrows.max(0) as usize;
         let mut order: Vec<*const CSiftScopeNewest> = Vec::with_capacity(n);

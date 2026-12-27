@@ -1,17 +1,10 @@
-//! Thin C-ABI FFI bridge for 3-tier adaptive per-group `COUNT(DISTINCT)`
-//! (`src/agg/accumulator.h`), backed by `#![forbid(unsafe_code)]`
-//! `sift_planner::distinct_tiered`.
-
-use core::ffi::c_void;
-pub use sift_pg_agg_exec::shared::plan::dist_tiered::SiftRsTieredSet;
-
-use sift_planner::distinct_tiered::{TieredAcc, TieredSetCore, tiered_finalize};
-use sift_planner::distinct_u64::SiftDuStats;
-
 use crate::plan::common::c_slice_mut;
 use crate::plan::expr::acc_wide::SiftAggAcc;
 use crate::plan::group::du64_grouped::SiftRsDu64G;
-
+use core::ffi::c_void;
+pub use sift_pg_agg_exec::shared::plan::dist_tiered::SiftRsTieredSet;
+use sift_planner::distinct_tiered::{TieredAcc, TieredSetCore, tiered_finalize};
+use sift_planner::distinct_u64::SiftDuStats;
 #[inline]
 const fn to_tiered(a: SiftAggAcc) -> TieredAcc {
     TieredAcc {
@@ -21,7 +14,6 @@ const fn to_tiered(a: SiftAggAcc) -> TieredAcc {
         aux: a.aux,
     }
 }
-
 #[inline]
 const fn from_tiered(a: TieredAcc) -> SiftAggAcc {
     SiftAggAcc {
@@ -31,36 +23,17 @@ const fn from_tiered(a: TieredAcc) -> SiftAggAcc {
         aux: a.aux,
     }
 }
-
-/// Creates a `SiftRsTieredSet`.
 pub extern "C" fn sift_rs_tiered_create(budget_bytes: u64) -> *mut SiftRsTieredSet {
     Box::into_raw(Box::new(SiftRsTieredSet(TieredSetCore::new(budget_bytes))))
 }
-
-/// Drops a `SiftRsTieredSet`.
-///
-/// # Safety
-/// `ts` must be null or returned by `sift_rs_tiered_create` and not yet dropped.
 pub unsafe extern "C" fn sift_rs_tiered_drop(ts: *mut c_void) {
     if !ts.is_null() {
-        // SAFETY: `ts` was allocated via `Box::into_raw`.
         unsafe { drop(Box::from_raw(ts.cast::<SiftRsTieredSet>())) };
     }
 }
-
-/// Returns resident bytes tracked by `ts` (`sift_tiered_bytes`).
-///
-/// # Safety
-/// `ts` must be null or a valid readable `SiftRsTieredSet`.
 pub unsafe extern "C" fn sift_rs_tiered_bytes(ts: *const SiftRsTieredSet) -> u64 {
-    // SAFETY: caller passes valid pointer.
     unsafe { ts.as_ref() }.map_or(0, |t| t.0.bytes())
 }
-
-/// Slow-path Tier 1..3 insertion.
-///
-/// # Safety
-/// `ts` and `acc` must be valid mutable pointers; `gflat` and `stats` may be null.
 pub unsafe extern "C" fn sift_rs_tiered_add_slow(
     ts: *mut SiftRsTieredSet,
     gflat: *mut SiftRsDu64G,
@@ -70,7 +43,6 @@ pub unsafe extern "C" fn sift_rs_tiered_add_slow(
     val: u64,
     stats: *mut SiftDuStats,
 ) -> i32 {
-    // SAFETY: caller passes valid `acc` and optional `ts`, `gflat`, `stats`.
     let (Some(a), ts_opt, gflat_opt, stats_opt) =
         (unsafe { (acc.as_mut(), ts.as_mut(), gflat.as_mut(), stats.as_mut()) })
     else {
@@ -89,13 +61,7 @@ pub unsafe extern "C" fn sift_rs_tiered_add_slow(
     *a = from_tiered(ta);
     rc
 }
-
-/// Finalizes `acc` in place into `{n=0, v0=count, v1=0, aux=has_nan}` (`sift_tiered_finalize`).
-///
-/// # Safety
-/// `acc` must point to a valid mutable `AggAcc`.
 pub unsafe extern "C" fn sift_tiered_finalize(acc: *mut SiftAggAcc) {
-    // SAFETY: caller passes valid mutable `AggAcc`.
     let Some(a) = (unsafe { acc.as_mut() }) else {
         return;
     };
@@ -103,19 +69,12 @@ pub unsafe extern "C" fn sift_tiered_finalize(acc: *mut SiftAggAcc) {
     tiered_finalize(&mut ta);
     *a = from_tiered(ta);
 }
-
-/// Drains Tier 0/1/2 values of `acc` into `out_buf[..out_cap]`.
-///
-/// # Safety
-/// `acc` must be valid; `ts` must be valid when `acc` is Tier 1 or Tier 2;
-/// `out_buf` must have `out_cap` writable `u64`s (at least `8192` for Tier 2).
 pub unsafe extern "C" fn sift_rs_tiered_drain_collect(
     ts: *mut SiftRsTieredSet,
     acc: *mut SiftAggAcc,
     out_buf: *mut u64,
     out_cap: u32,
 ) -> u32 {
-    // SAFETY: caller passes valid `acc`, optional `ts`, and `out_buf[..out_cap]`.
     let (Some(a), ts_opt, out) = (unsafe {
         (
             acc.as_mut(),

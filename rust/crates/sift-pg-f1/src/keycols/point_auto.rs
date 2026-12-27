@@ -1,5 +1,3 @@
-//! Format 1 build-time point-directory auto choices and keycols FFI entrypoints.
-
 use super::gorder_point::*;
 use crate::abi::bm::{SIFT_COL_FORMAT_PRESENCE, sift_r3_mcxt_current};
 use crate::common::host_out;
@@ -13,12 +11,10 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-
 pub(crate) unsafe fn auto_point_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
             < i32::from(SIFT_COL_FORMAT_PRESENCE)
@@ -41,8 +37,7 @@ pub(crate) unsafe fn auto_point_impl(
         let mut base = host_out(0.0f64, |output, eb| {
             sift_r3_kc_point_base_bytes(heap, index, output, eb)
         })?;
-        let mut list = String::new();
-        let ncols = (*rel.schema).ncols as usize;
+        let (mut list, ncols) = (String::new(), (*rel.schema).ncols as usize);
         if rows > 0.0 {
             for c in 0..ncols {
                 let d = &*(*rel.schema).cols.add(c);
@@ -109,18 +104,13 @@ pub(crate) unsafe fn auto_point_impl(
         set_opt(index, c"point_tid_columns", Some(&v))
     }
 }
-
 /* ---------- FFI entrypoints ---------- */
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_group_reason(
     heap: *mut HostRel,
     index: *mut HostRel,
     name: *const c_char,
     out: *mut *const c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let target = cstr_to_str(name);
@@ -147,44 +137,30 @@ pub unsafe fn sift_rs_col_group_reason(
             let cx = sift_r3_mcxt_current();
             let bytes = result.as_bytes();
             let dst: *mut u8 = host_alloc(cx, bytes.len() + 1, 1, false).cast();
-
             sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
             *out = dst.cast();
-
             Ok(())
         }
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_gorder(
     heap: *mut HostRel,
     index: *mut HostRel,
     layout: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `auto_gorder_impl`.
     unsafe { auto_gorder_impl(heap, index, layout) }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_point(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `auto_point_impl`.
     unsafe { auto_point_impl(heap, index) }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_build_gap(
     heap: *mut HostRel,
     index: *mut HostRel,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rel = crate::leaf::pg::keycols_info(index)?;
         if !rel.key_cut {

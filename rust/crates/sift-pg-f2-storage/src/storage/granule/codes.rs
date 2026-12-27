@@ -1,10 +1,3 @@
-//! Live C-ABI cutover for `src/col/granule/codes.c` and `src/col/granule/point_decode.c`.
-
-use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::granule::{
     CChunk, CFrameRef, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell, GRANULE_FRAME_ROWS,
     SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, cc_cap32,
@@ -23,15 +16,15 @@ use crate::f2::storage::granule::frame::{
     sift_chunk_framed, sift_rs_frame_strs, sift_rs_frames_f8, sift_rs_frames_strs_sel,
 };
 use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_select;
-/// # Safety
-/// `v` points to a readable `SiftGranuleView`.
+use core::ffi::{c_char, c_int};
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_part_dict(
     v: *const CGranuleView,
     col: c_int,
     kind: c_int,
 ) -> *const CGranulePartDict {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.is_null() {
             return ptr::null();
@@ -56,9 +49,6 @@ pub unsafe extern "C" fn sift_granule_part_dict(
         ptr::null()
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_chunk_open_dict_codes`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
     v: *const CGranuleView,
@@ -69,7 +59,6 @@ pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
     codes_len: &mut u32,
     opened_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *opened_out = false;
         sift_f2d_gran_chunk_open_try(v, col + 1, c)?;
@@ -82,34 +71,28 @@ pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_dict_code`.
 pub unsafe fn sift_rs_granule_dict_code(
     v: i64,
     d: *const CGranuleDict,
     code_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: `d` is readable.
-            let dn = unsafe { (*d).n };
-            if v < 0 || v >= i64::from(dn) {
-                return Err(corrupt_err(
-                    "sift: a dictionary code is past its dictionary",
-                ));
-            }
-            // SAFETY: `code_out` is writable.
-            unsafe { *code_out = v as u32 };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    unsafe {
+        {
+            let _f = || {
+                let dn = (*d).n;
+                if v < 0 || v >= i64::from(dn) {
+                    return Err(corrupt_err(
+                        "sift: a dictionary code is past its dictionary",
+                    ));
+                }
+                *code_out = v as u32;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_cc_blob_u32`.
 pub(crate) unsafe fn sift_rs_cc_blob_u32(
     p: *const c_char,
     avail: u32,
@@ -117,15 +100,13 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
     max_val: u32,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_f2d_gran_cc_blob_open_try(p, avail, nvals, output, eb)
         })?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             if nvals > 0 {
-                let mut mn = 0i64;
-                let mut mx = 0i64;
+                let (mut mn, mut mx) = (0i64, 0i64);
                 sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx);
                 if mn < 0 || mx >= i64::from(max_val) {
                     return Err(corrupt_err(
@@ -151,19 +132,14 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
         res
     }
 }
-
 unsafe fn open_dict_codes_chunk(
     v: *const CGranuleView,
     col: c_int,
     c: &mut core::mem::MaybeUninit<CChunk>,
     dict: *mut CGranuleDict,
 ) -> Result<Option<(&mut CChunk, *const c_char, u32)>, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut blob = ptr::null();
-        let mut blob_len = 0u32;
-        let mut opened = false;
-
+        let (mut blob, mut blob_len, mut opened) = (ptr::null(), 0u32, false);
         sift_rs_chunk_open_dict_codes(
             v,
             col,
@@ -179,9 +155,6 @@ unsafe fn open_dict_codes_chunk(
         Ok(Some((c.assume_init_mut(), blob, blob_len)))
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_str_codes_cap`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_str_codes_cap(
     v: *const CGranuleView,
@@ -192,15 +165,13 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
     dict: *mut CGranuleDict,
     coded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *coded_out = false;
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
         let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
             return Ok(());
         };
-        let nrows = cr.nrows as usize;
-        let nn = cr.nnonnull as usize;
+        let (nrows, nn) = (cr.nrows as usize, cr.nnonnull as usize);
         let res = (|| -> Result<(), sift_host::SiftError> {
             if nn == 0 {
                 if nrows > 0 {
@@ -220,7 +191,6 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                     let mut k = nn;
                     for r in (0..nrows).rev() {
                         let valid = chunk_row_valid(cr, r as c_int);
-
                         *isnull.add(r) = !valid;
                         if valid {
                             k -= 1;
@@ -240,7 +210,6 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                     let mut k = 0usize;
                     for r in 0..nrows {
                         let valid = chunk_row_valid(cr, r as c_int);
-
                         *isnull.add(r) = !valid;
                         if valid {
                             *codes.add(r) = vals[k];
@@ -259,9 +228,6 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_str_codes_runs`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_str_codes_runs(
     v: *const CGranuleView,
@@ -274,7 +240,6 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
     coded_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -287,7 +252,6 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                 if cr.nnonnull == 0 || nruns <= 0 {
                     sift_chunk_close(cr);
                     *coded_out = true;
-
                     return Ok(());
                 }
                 let mut cc = ptr::null_mut();
@@ -305,8 +269,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                 }
                 let dn = (*dict).n;
                 let res = (|| -> Result<(), sift_host::SiftError> {
-                    let mut mn = 0i64;
-                    let mut mx = 0i64;
+                    let (mut mn, mut mx) = (0i64, 0i64);
                     sift_f2d_gran_cc_min_max(cc, &mut mn, &mut mx);
                     if mn < 0 || mx >= i64::from(dn) {
                         return Err(corrupt_err(
@@ -346,7 +309,6 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                         ));
                                     }
                                     let pos = (at as usize) + i;
-
                                     *codes.add(pos) = val as u32;
                                     *valid.add(pos >> 6) |= 1u64 << (pos & 63);
                                 }
@@ -386,7 +348,6 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                                     "sift: a dictionary code is past its dictionary",
                                                 ));
                                             }
-
                                             *codes.add(pos) = val as u32;
                                             *valid.add(pos >> 6) |= 1u64 << (pos & 63);
                                         }
@@ -398,10 +359,8 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                     }
                     Ok(())
                 })();
-
                 sift_cc_close(cc);
                 sift_chunk_close(cr);
-
                 res?;
                 *coded_out = true;
                 Ok(())
@@ -410,9 +369,6 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
         }
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_point_str`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_point_str(
     v: *const CGranuleView,
@@ -422,7 +378,6 @@ pub unsafe fn sift_rs_granule_point_str(
     len: *mut u32,
     valid_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
         sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
@@ -446,9 +401,6 @@ pub unsafe fn sift_rs_granule_point_str(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_point_strs`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_point_strs(
     v: *const CGranuleView,
@@ -457,7 +409,6 @@ pub unsafe fn sift_rs_granule_point_strs(
     nrows: u16,
     out: *mut CStrCell,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
         sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
@@ -469,13 +420,11 @@ pub unsafe fn sift_rs_granule_point_strs(
             for (j, &raw_row) in slice::from_raw_parts(rows, nr).iter().enumerate() {
                 let row = c_int::from(raw_row);
                 let isnull = !chunk_row_valid(cr, row);
-
                 *out.add(j) = CStrCell {
                     p: ptr::null(),
                     len: 0,
                     isnull,
                 };
-
                 if !isnull {
                     let rk = sift_chunk_rank_advance(cr, &mut word, &mut rank, row);
                     k.push(rk as u32);
@@ -556,9 +505,6 @@ pub unsafe fn sift_rs_granule_point_strs(
         res
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_point_str_codes`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_point_str_codes(
     v: *const CGranuleView,
@@ -570,7 +516,6 @@ pub unsafe fn sift_rs_granule_point_str_codes(
     dict: *mut CGranuleDict,
     coded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *coded_out = false;
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
@@ -596,7 +541,6 @@ pub unsafe fn sift_rs_granule_point_str_codes(
             let mut vals = vec![0i64; k.len().max(1)];
             if !k.is_empty() {
                 let mut cc = ptr::null_mut();
-
                 sift_pg_base::host_result!(sift_f2d_gran_cc_blob_open_try(
                     blob,
                     blob_len,
@@ -616,8 +560,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                     return Err(err_from_buf(dst, &deb));
                 }
             }
-            let dn = (*dict).n;
-            let mut i = 0usize;
+            let (dn, mut i) = ((*dict).n, 0usize);
             for (j, &nul) in sift_pg_base::guard::opt_slice(isnull, nr)
                 .iter()
                 .enumerate()
@@ -643,9 +586,6 @@ pub unsafe fn sift_rs_granule_point_str_codes(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_frame_ref`.
 pub unsafe fn sift_rs_granule_frame_ref(
     v: *const CGranuleView,
     col: c_int,
@@ -653,7 +593,6 @@ pub unsafe fn sift_rs_granule_frame_ref(
     ref_out: *mut CFrameRef,
     framed_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
         sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
@@ -661,23 +600,17 @@ pub unsafe fn sift_rs_granule_frame_ref(
         let framed = sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row));
         if framed {
             let k = sift_chunk_rank(cr, c_int::from(row)) as u32;
-
             *ref_out = CFrameRef {
                 frame: k / GRANULE_FRAME_ROWS,
                 row: (k % GRANULE_FRAME_ROWS) as u16,
                 _pad: 0,
             };
         }
-
         sift_chunk_release_strs(cr);
         *framed_out = framed;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_frame_str`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_frame_str(
     v: *const CGranuleView,
@@ -687,7 +620,6 @@ pub unsafe fn sift_rs_granule_frame_str(
     bytes: *mut *mut c_char,
     n_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
         sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
@@ -703,16 +635,12 @@ pub unsafe fn sift_rs_granule_frame_str(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_frame_f8`.
 pub unsafe fn sift_rs_granule_frame_f8(
     v: *const CGranuleView,
     col: c_int,
     frame: u32,
     out: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
         sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
@@ -728,25 +656,19 @@ pub unsafe fn sift_rs_granule_frame_f8(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_point_tag`.
 pub unsafe fn sift_rs_granule_point_tag(
     v: *const CGranuleView,
     col: c_int,
     row: u16,
     tag_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut er = core::mem::MaybeUninit::zeroed();
         sift_rs_exc_reader_open(v, col, er.as_mut_ptr())?;
         let er_ref = er.assume_init_mut();
         let tag = sift_exc_reader_tag(er_ref, u32::from(row));
-
         sift_exc_reader_close(er_ref);
         *tag_out = tag;
-
         let _ = (sift_f2d_scope_alloc, sift_f2d_scope_free);
         Ok(())
     }

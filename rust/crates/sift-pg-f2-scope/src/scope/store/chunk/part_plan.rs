@@ -1,37 +1,17 @@
-//! Live Rust FFI implementation replacing `src/col/f2/scope/chunk_part.c`.
-//!
-//! Splits HOT and COLD streams along exact section and key-range boundaries,
-//! keeping descriptor footers in dedicated chunks outside payload ranges so
-//! touching 1 key leaves >= 90% of compressed chunks byte-identical.
-
-use core::ptr;
-
-use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS};
-use sift_host::SiftError;
-
-use crate::scope::store::CSiftScopeSection;
-use crate::scope::store::SEC_SCOPE_DAYBLOCKS;
-use crate::scope::store::SEC_SCOPE_EXCL;
-use crate::scope::store::SEC_SCOPE_L0_SLICE;
-use crate::scope::store::SEC_SCOPE_L1;
-use crate::scope::store::SEC_SCOPE_L2;
-use crate::scope::store::SEC_SCOPE_L2_YEAR;
-use crate::scope::store::SEC_SCOPE_MONTHMAP;
-use crate::scope::store::SEC_SCOPE_TOPK;
-use crate::scope::store::SIFT_L1_REL_OFF;
-use crate::scope::store::SIFT_L2_HAS_MONTHMAP;
-use crate::scope::store::SIFT_L2_HAS_TOPK;
-use crate::scope::store::SIFT_L2_REL_OFF;
-use crate::scope::store::SIFT_PAGE_PAYLOAD;
-use crate::scope::store::SIFT_SEC_FOOTER_OFF64;
-
 use crate::f2::consts::L1_NODE_SIZE;
 pub(crate) use crate::f2::consts::L2_ROOT_SIZE;
+use crate::scope::store::{
+    CSiftScopeSection, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1,
+    SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_L1_REL_OFF,
+    SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF, SIFT_PAGE_PAYLOAD,
+    SIFT_SEC_FOOTER_OFF64,
+};
+use core::ptr;
+use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS};
+use sift_host::SiftError;
 const YEAR_CELL_SIZE: u32 = 24;
 const DAYBLOCK_ENTRY_SIZE: u32 = 32;
 const EXCL_KEY_SIZE: u32 = 64;
-
-/// Exact C ABI layout of `SiftScopeSecEntry` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeSecEntry {
@@ -41,8 +21,6 @@ pub struct CSiftScopeSecEntry {
     pub off: u64,
     pub len: u64,
 }
-
-/// Exact C ABI layout of `ScopeKeyLayout` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeKeyLayout {
@@ -56,8 +34,6 @@ pub struct CScopeKeyLayout {
     pub l1_off64: bool,
     pub pad1: [u8; 3],
 }
-
-/// Exact C ABI layout of `ScopeStreamSeg` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeStreamSeg {
@@ -70,19 +46,15 @@ pub struct CScopeStreamSeg {
     pub reused: u16,
     pub pad1: u32,
 }
-
 pub(crate) use crate::scope::store::dj_rt::sift_f2b_hook_preserve_check;
-
 #[inline]
 pub(crate) fn ceil_div_u64(a: u64, b: u64) -> u64 {
     if a == 0 { 0 } else { (a - 1) / b + 1 }
 }
-
 #[inline]
 pub(crate) fn le_u32(b: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
 }
-
 #[inline]
 pub(crate) fn le_u64(b: &[u8], off: usize) -> u64 {
     u64::from_le_bytes([
@@ -96,7 +68,6 @@ pub(crate) fn le_u64(b: &[u8], off: usize) -> u64 {
         b[off + 7],
     ])
 }
-
 #[inline]
 pub(crate) fn le_i64(b: &[u8], off: usize) -> i64 {
     i64::from_le_bytes([
@@ -110,13 +81,11 @@ pub(crate) fn le_i64(b: &[u8], off: usize) -> i64 {
         b[off + 7],
     ])
 }
-
 pub(crate) fn raw_read(
     obj: *const CSiftScopeSection,
     off: u64,
     dst: &mut [u8],
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if dst.is_empty() {
             return Ok(());
@@ -124,13 +93,11 @@ pub(crate) fn raw_read(
         let sec = &*obj;
         if !sec.p.is_null() {
             ptr::copy_nonoverlapping(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len());
-
             return Ok(());
         }
         crate::scope::store::section_read_bytes(obj, off, dst)
     }
 }
-
 pub(crate) fn read_footer_meta_inner(
     obj: *const CSiftScopeSection,
     e: CSiftScopeSecEntry,
@@ -153,7 +120,6 @@ pub(crate) fn read_footer_meta_inner(
     let recs_off = e.off + e.len - 16 - extra - rbytes;
     Ok(Some((nrec, recs_off, pool, off64)))
 }
-
 #[derive(Copy, Clone, Default)]
 pub(crate) struct SecPlan {
     pub(crate) sec: CSiftScopeSecEntry,
@@ -169,7 +135,6 @@ pub(crate) struct SecPlan {
     pub(crate) bin_first: u32,
     pub(crate) nbins: u32,
 }
-
 #[derive(Copy, Clone, Default)]
 pub(crate) struct KeyBin {
     pub(crate) k0: u32,
@@ -179,21 +144,18 @@ pub(crate) struct KeyBin {
     pub(crate) slots: u32,
     pub(crate) oversize_key: bool,
 }
-
 #[derive(Copy, Clone)]
 pub(crate) enum SlotTarget {
     Bin(usize),
     SecFooter(usize),
     SecWhole(usize),
 }
-
 #[derive(Copy, Clone)]
 pub(crate) struct PlanItem {
     pub(crate) bytes: u64,
     pub(crate) target: SlotTarget,
     pub(crate) max_slots: u32,
 }
-
 fn key_off_in_sec(kl: &CScopeKeyLayout, sp: &SecPlan, key_ord: u32) -> Result<u64, SiftError> {
     if key_ord == 0 {
         return Ok(0);
@@ -301,7 +263,6 @@ fn key_off_in_sec(kl: &CScopeKeyLayout, sp: &SecPlan, key_ord: u32) -> Result<u6
         _ => Ok(sp.payload_len),
     }
 }
-
 pub(crate) fn emit_byte_split(
     segs: &mut [CScopeStreamSeg],
     mut nsegs: u16,
@@ -348,7 +309,6 @@ pub(crate) fn emit_byte_split(
     }
     nsegs
 }
-
 pub(crate) fn footer_rec_size(tag: u16) -> u32 {
     match tag {
         SEC_SCOPE_L1 => L1_NODE_SIZE,
@@ -359,7 +319,6 @@ pub(crate) fn footer_rec_size(tag: u16) -> u32 {
         _ => 0,
     }
 }
-
 pub(crate) fn emit_footer_split(
     segs: &mut [CScopeStreamSeg],
     mut nsegs: u16,
@@ -428,7 +387,6 @@ pub(crate) fn emit_footer_split(
     }
     nsegs
 }
-
 fn plan_key_bins(
     kl: &CScopeKeyLayout,
     sp: &SecPlan,
@@ -526,7 +484,6 @@ fn plan_key_bins(
     }
     Ok(Some((total_slots, nb as u32)))
 }
-
 pub(crate) fn emit_key_bin(
     kl: &CScopeKeyLayout,
     sp: &SecPlan,
@@ -573,7 +530,6 @@ pub(crate) fn emit_key_bin(
     }
     Ok(nsegs)
 }
-
 pub(crate) fn plan_stream_items(
     kl: &CScopeKeyLayout,
     sp: &mut [SecPlan],

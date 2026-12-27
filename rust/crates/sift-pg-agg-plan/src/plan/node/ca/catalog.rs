@@ -1,5 +1,4 @@
 use super::*;
-
 request!(
     Numeric {
         arg0: Ptr,

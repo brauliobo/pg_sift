@@ -6,17 +6,14 @@ use crate::am::relation_access::{
 };
 use crate::ks::ks_dep_scan;
 use crate::leaves::access;
-
 use crate::scope::declaration::{
     PairBtreeCand, check_same_type, check_select, cstr_lossy, notice, raise, read_spec,
 };
-
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use std::ffi::CString;
 use std::format;
-
 pub(super) unsafe fn check_readable_notice(
     arg_spec: *mut c_void,
     arg_rel: *mut c_void,
@@ -61,7 +58,6 @@ pub(super) unsafe fn check_readable_notice(
     }
     SiftStatus::Ok
 }
-
 pub(super) unsafe fn pair_btree_cands(
     arg_rel: *mut c_void,
     arg_spec: *mut c_void,
@@ -73,7 +69,6 @@ pub(super) unsafe fn pair_btree_cands(
     out_named: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rel = arg_rel;
         let sv = read_spec(arg_spec, arg_hop);
@@ -114,14 +109,11 @@ pub(super) unsafe fn pair_btree_cands(
                 arg_key as i16,
                 &mut is_unique,
             );
-
             let pq_b0 = access::sift_cm_partial(idx);
             let named = !sv.index_name.is_null()
                 && core::ffi::CStr::from_ptr(sift_cpg_rel_name(idx.cast())).to_bytes()
                     == core::ffi::CStr::from_ptr(sv.index_name).to_bytes();
-
             sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK);
-
             *cands.add(i) = PairBtreeCand {
                 oid: ioid,
                 ok: pair,
@@ -139,14 +131,12 @@ pub(super) unsafe fn pair_btree_cands(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn pair_btree_err(
     arg_spec: *mut c_void,
     arg_hop: i64,
     arg_reason: i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
         let kn = cstr_lossy(sv.key_name);
@@ -175,7 +165,6 @@ pub(super) unsafe fn pair_btree_err(
             ),
             3 | 4 => {
                 let u = if arg_reason == 4 { "" } else { "unique " };
-
                 raise(
                     18,
                     &format!("scope \"{kn}\": \"{rn}\" has two partial {u}btrees on ({ra}, {rb})"),
@@ -190,7 +179,6 @@ pub(super) unsafe fn pair_btree_err(
         }
     }
 }
-
 pub(super) unsafe fn find_recorded_btree(
     arg_rel: *mut c_void,
     arg_owner: u64,
@@ -229,7 +217,6 @@ pub(super) unsafe fn find_recorded_btree(
         let pair =
             unsafe { ffi::sift_sc_pair(idx, arg_member as i16, arg_key as i16, &mut is_unique) };
         unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
-
         if pair {
             found = edge;
             break;
@@ -241,7 +228,6 @@ pub(super) unsafe fn find_recorded_btree(
     *out_btree = found as u64;
     SiftStatus::Ok
 }
-
 pub(super) unsafe fn table_pairs_btree(
     arg_fact: *mut c_void,
     arg_spec: *mut c_void,
@@ -290,7 +276,6 @@ pub(super) unsafe fn table_pairs_btree(
                     }
                     let mut is_unique = false;
                     let pair = unsafe { ffi::sift_sc_pair(idx, a, b, &mut is_unique) };
-
                     let pq_b0 = unsafe { access::sift_cm_partial(idx.cast()) };
                     let plain = pair
                         && is_unique
@@ -322,14 +307,12 @@ pub(super) unsafe fn table_pairs_btree(
     *out_btree = bt as u64;
     SiftStatus::Ok
 }
-
 pub(super) unsafe fn no_recorded_err(
     arg_index: *mut c_void,
     arg_spec: *mut c_void,
     arg_hop: i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
         let mut index_ref = ptr::null();
@@ -341,7 +324,6 @@ pub(super) unsafe fn no_recorded_err(
             cstr_lossy(sv.b),
         );
         let (rn, iref) = (cstr_lossy(sv.name), cstr_lossy(index_ref));
-
         raise(
             6,
             &format!(
@@ -353,7 +335,6 @@ pub(super) unsafe fn no_recorded_err(
         )
     }
 }
-
 pub(super) unsafe fn choose_err_or_notice(
     arg_spec: *mut c_void,
     arg_hop: i64,
@@ -362,7 +343,6 @@ pub(super) unsafe fn choose_err_or_notice(
     arg_reason: i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
         let kn = cstr_lossy(sv.key_name);
@@ -374,7 +354,6 @@ pub(super) unsafe fn choose_err_or_notice(
             let mut bn = ptr::null_mut();
             crate::try_status!(sift_r3_lock_rel_name_try(arg_btree as u32, &mut bn, eb));
             let bns = cstr_lossy(bn);
-
             raise(
                 2,
                 &format!(
@@ -398,8 +377,7 @@ pub(super) unsafe fn choose_err_or_notice(
             )
         } else {
             let what = ["direct pairs", "joined pairs", "via relation"][(arg_hop as usize).min(2)];
-            let bt = arg_btree as u32;
-            let mut text = ptr::null_mut();
+            let (bt, mut text) = (arg_btree as u32, ptr::null_mut());
             crate::try_status!(ffi::sift_sc_predicate_text(
                 bt,
                 arg_rel.cast(),
@@ -422,7 +400,6 @@ pub(super) unsafe fn choose_err_or_notice(
             };
             if !uniq {
                 let label = if !sv.has_joined { "pairs" } else { what };
-
                 notice(
                     &format!(
                         "scope \"{kn}\": the {label} of \"{rn}\" ({ra}, {rb}) are the distinct rows of its non-unique btree \"{bns}\"{pred_txt}"
@@ -455,7 +432,6 @@ pub(super) unsafe fn choose_err_or_notice(
         }
     }
 }
-
 pub(super) unsafe fn check_join_types(
     spec: *mut c_void,
     rels: &[*mut c_void; 3],
@@ -481,7 +457,6 @@ pub(super) unsafe fn check_join_types(
     }
     SiftStatus::Ok
 }
-
 pub(super) unsafe fn check_predicate(
     arg_spec: *mut c_void,
     arg_direct: *mut c_void,
@@ -496,6 +471,5 @@ pub(super) unsafe fn check_predicate(
     for &att in &attrs[..n as usize] {
         crate::try_status!(unsafe { check_select(arg_spec, arg_direct.cast(), att, eb) });
     }
-
     SiftStatus::Ok
 }

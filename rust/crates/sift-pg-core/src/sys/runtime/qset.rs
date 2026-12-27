@@ -1,12 +1,7 @@
-//! C-ABI FFI exports for Format-2 `QuarSet` hash table and per-backend generation mirror
-//! (`src/core/quarantine/ffi.h` -> `sift-quarantine`).
-
 use core::cell::RefCell;
 use core::slice;
-use std::collections::HashSet;
-
 use sift_shm::RelFileLocator;
-
+use std::collections::HashSet;
 #[inline]
 const fn qset_slot(loc: RelFileLocator, mask: usize) -> usize {
     let x = (loc.spc_oid as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
@@ -14,11 +9,6 @@ const fn qset_slot(loc: RelFileLocator, mask: usize) -> usize {
         ^ (loc.rel_number as u64).wrapping_mul(0x1656_67b1_9e37_79f9);
     ((x >> 40) as usize) & mask
 }
-
-/// Linear scan of inline `RelFileLocator` array; returns index or `-1`.
-///
-/// # Safety
-/// `inline_rel` must be valid for `n` elements when `n > 0`; `loc` must be valid.
 pub unsafe extern "C" fn sift_rs_qset_inline_find(
     inline_rel: *const RelFileLocator,
     n: u32,
@@ -27,7 +17,6 @@ pub unsafe extern "C" fn sift_rs_qset_inline_find(
     if inline_rel.is_null() || loc.is_null() || n == 0 {
         return -1;
     }
-    // SAFETY: caller guarantees `inline_rel` holds `n` valid `RelFileLocator`s.
     unsafe {
         let arr = slice::from_raw_parts(inline_rel, n as usize);
         let needle = *loc;
@@ -36,11 +25,6 @@ pub unsafe extern "C" fn sift_rs_qset_inline_find(
             .map_or(-1, |idx| idx as i32)
     }
 }
-
-/// Rebuild open-addressed hash table `at[0..hcap]` over `rel[0..n]`.
-///
-/// # Safety
-/// `rel` must hold `n` entries; `at` must hold `hcap` writable u32s (power of two `>= 2*n`).
 pub unsafe extern "C" fn sift_rs_qset_hash_rebuild(
     rel: *const RelFileLocator,
     n: u32,
@@ -52,7 +36,6 @@ pub unsafe extern "C" fn sift_rs_qset_hash_rebuild(
     }
     let hcap_u = hcap as usize;
     let mask = hcap_u - 1;
-    // SAFETY: caller guarantees `at[..hcap]` and `rel[..n]` are valid.
     unsafe {
         let table = slice::from_raw_parts_mut(at, hcap_u);
         table.fill(0);
@@ -69,7 +52,6 @@ pub unsafe extern "C" fn sift_rs_qset_hash_rebuild(
         }
     }
 }
-
 fn qset_hash_find_inner(
     rel: &[RelFileLocator],
     at: &[u32],
@@ -86,11 +68,6 @@ fn qset_hash_find_inner(
     }
     None
 }
-
-/// Insert `loc` into DSA `rel`/`at` if absent. Returns `true` if inserted (caller increments `gen`).
-///
-/// # Safety
-/// Caller holds `dsa_lock` exclusively; `rel` has capacity `> *n_ptr`; `at` has power-of-two `hcap`.
 pub unsafe extern "C" fn sift_rs_qset_hash_add(
     rel: *mut RelFileLocator,
     at: *mut u32,
@@ -101,11 +78,8 @@ pub unsafe extern "C" fn sift_rs_qset_hash_add(
     if rel.is_null() || at.is_null() || n_ptr.is_null() || loc.is_null() || hcap == 0 {
         return false;
     }
-    // SAFETY: caller guarantees valid slices with spare capacity for one more element.
     unsafe {
-        let n = *n_ptr as usize;
-        let hcap_u = hcap as usize;
-        let target = *loc;
+        let (n, hcap_u, target) = (*n_ptr as usize, hcap as usize, *loc);
         let rel_ro = slice::from_raw_parts(rel, n);
         let at_slice = slice::from_raw_parts_mut(at, hcap_u);
         if qset_hash_find_inner(rel_ro, at_slice, target).is_some() {
@@ -122,11 +96,6 @@ pub unsafe extern "C" fn sift_rs_qset_hash_add(
         true
     }
 }
-
-/// Remove `loc` from DSA `rel`/`at` with backward-shift deletion. Returns `true` if removed.
-///
-/// # Safety
-/// Caller holds `dsa_lock` exclusively; `rel[..*n_ptr]` and `at[..hcap]` valid.
 pub unsafe extern "C" fn sift_rs_qset_hash_remove(
     rel: *mut RelFileLocator,
     at: *mut u32,
@@ -137,15 +106,13 @@ pub unsafe extern "C" fn sift_rs_qset_hash_remove(
     if rel.is_null() || at.is_null() || n_ptr.is_null() || loc.is_null() || hcap == 0 {
         return false;
     }
-    // SAFETY: caller holds `dsa_lock` exclusively and arrays are valid.
     unsafe {
         let n = *n_ptr as usize;
         if n == 0 {
             return false;
         }
         let hcap_u = hcap as usize;
-        let mask = hcap_u - 1;
-        let target = *loc;
+        let (mask, target) = (hcap_u - 1, *loc);
         let rel_slice = slice::from_raw_parts_mut(rel, n);
         let at_slice = slice::from_raw_parts_mut(at, hcap_u);
         let Some((pos, idx)) = qset_hash_find_inner(rel_slice, at_slice, target) else {
@@ -178,40 +145,29 @@ pub unsafe extern "C" fn sift_rs_qset_hash_remove(
         true
     }
 }
-
 struct QSetMirror {
     generation: u64,
     members: HashSet<RelFileLocator>,
 }
-
 thread_local! {
     static QSET_MIRROR: RefCell<QSetMirror> = RefCell::new(QSetMirror {
         generation: 1,
         members: HashSet::new(),
     });
 }
-
 pub extern "C" fn sift_rs_qset_mirror_gen() -> u64 {
     QSET_MIRROR.with(|m| m.borrow().generation)
 }
-
 pub extern "C" fn sift_rs_qset_mirror_count() -> i32 {
     QSET_MIRROR.with(|m| m.borrow().members.len() as i32)
 }
-
 /// Replace backend-local mirror snapshot with `rel[0..n]` at generation `generation`.
-///
-/// # Safety
-/// When `n > 0`, `rel` must point to `n` valid `RelFileLocator`s.
 pub unsafe extern "C" fn sift_rs_qset_mirror_replace(
     generation: u64,
     rel: *const RelFileLocator,
     n: u32,
 ) {
-    let items: &[RelFileLocator] = {
-        // SAFETY: caller guarantees `rel` holds `n` valid elements.
-        unsafe { crate::guard::opt_slice(rel, n as usize) }
-    };
+    let items: &[RelFileLocator] = { unsafe { crate::guard::opt_slice(rel, n as usize) } };
     QSET_MIRROR.with(|cell| {
         let mut mirror = cell.borrow_mut();
         mirror.members.clear();
@@ -219,14 +175,10 @@ pub unsafe extern "C" fn sift_rs_qset_mirror_replace(
         mirror.generation = generation;
     });
 }
-
-/// # Safety
-/// `loc` must be a valid `RelFileLocator` pointer.
 pub unsafe extern "C" fn sift_rs_qset_mirror_has(loc: *const RelFileLocator) -> bool {
     if loc.is_null() {
         return false;
     }
-    // SAFETY: pointer validated.
     let target = unsafe { *loc };
     QSET_MIRROR.with(|m| m.borrow().members.contains(&target))
 }

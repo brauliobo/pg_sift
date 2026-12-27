@@ -1,41 +1,24 @@
-//! Scope scan weighting, batch selection/decrement, and accumulator scaling
-//! entrypoints, backed by `sift_scope_plan::scan_core` and `scope_scan_rt`.
-
-use core::ffi::c_void;
-use core::mem::MaybeUninit;
-
-use sift_scope_plan::scan::build_extra_sel;
-use sift_scope_plan::scan::decrement_weights;
-use sift_scope_plan::scan::fmix64;
-use sift_scope_plan::scan::fold_agg_plan;
-use sift_scope_plan::scan::scan_spec_scalable;
-use sift_scope_plan::scan::scan_weight_mode;
-use sift_scope_plan::scan::sorted_member_contains;
-
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::CSiftScopeWeights;
 use crate::plan::scope::pg_leaf::{exec, guc_snapshot, p2u, pg, scope_pg_call, u2p};
 use crate::plan::scope::scan::{scan_fold_scaled, scan_weigh_rows, weight_lookup_nonbyval};
+use core::ffi::c_void;
+use core::mem::MaybeUninit;
 use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::vector::CSiftBatchSel;
-
+use sift_scope_plan::scan::{
+    build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_spec_scalable,
+    scan_weight_mode, sorted_member_contains,
+};
 use sift_vec::VEC_LEN;
-
 type SiftAggBatchFn =
     unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void);
-
 #[inline]
 fn exact_float_guc() -> Result<bool, sift_host::SiftError> {
     Ok((guc_snapshot()?.0 & 16) != 0)
 }
-
-/// Rust-internal helper `sift_agg_scope_spec_scalable` (called from `f2e_f2agg_ffi`).
-///
-/// # Safety
-/// `spec` must be a valid readable `SiftAggSpec`.
 pub unsafe fn sift_agg_scope_spec_scalable(spec: *const CSiftAggSpec) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
             let Some(sp) = spec.as_ref() else {
@@ -53,17 +36,11 @@ pub unsafe fn sift_agg_scope_spec_scalable(spec: *const CSiftAggSpec) -> bool {
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_scale_acc` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// `a` and `acc` must be valid pointers.
 pub unsafe fn sift_agg_scope_scale_acc(
     a: *const CSiftAggCall,
     acc: *mut CAggAcc,
     mult: u32,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
             if mult <= 1 {
@@ -89,8 +66,7 @@ pub unsafe fn sift_agg_scope_scale_acc(
                 return Ok(true);
             }
             let mut res = CAggAcc::default();
-            let mut step = *ac;
-            let mut m = mult;
+            let (mut step, mut m) = (*ac, mult);
             while m != 0 {
                 if (m & 1) != 0 {
                     let _ = exec(4, p2u(a), 8, 0, &[p2u(&mut res), p2u(&step)])?;
@@ -106,13 +82,7 @@ pub unsafe fn sift_agg_scope_scale_acc(
         })
     }
 }
-
-/// Rust-internal helper `sift_agg_scope_weight_i64` (called from `f2e_f2agg_ffi`).
-///
-/// # Safety
-/// `w` must be a valid readable `SiftScopeWeights`.
 pub unsafe fn sift_agg_scope_weight_i64(w: *const CSiftScopeWeights, key: i64) -> u32 {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(0, || {
             let Some(wt) = w.as_ref() else {
@@ -150,11 +120,6 @@ pub unsafe fn sift_agg_scope_weight_i64(w: *const CSiftScopeWeights, key: i64) -
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_emit` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// All pointers must be valid PG execution batch pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_emit(
     w: *const CSiftScopeWeights,
@@ -165,7 +130,6 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
     emit: Option<SiftAggBatchFn>,
     arg: *mut c_void,
 ) {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call((), || {
             let Some(emit_fn) = emit else {
@@ -191,11 +155,6 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
         });
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_fold` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// All pointers must be valid PG execution batch pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_fold(
     w: *const CSiftScopeWeights,
@@ -205,7 +164,6 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
     keys: *const *mut c_void,
     args: *const *mut c_void,
 ) {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call((), || {
             let mut weight = [0u32; VEC_LEN];

@@ -1,13 +1,3 @@
-//! Live C-ABI cutover for `src/col/shred/pg.c` (PostgreSQL JSONB & array driver).
-//!
-//! Orchestrates JSONB container walking, wide-object key lookup, numeric fast-float
-//! conversion, and native PostgreSQL array shredding in Rust; all PostgreSQL
-//! iterator/Numeric/Array API calls go through `SIFT_HOST_TRY`-guarded hooks.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
-
 use crate::host::sys::sift_col_numeric_key_exact;
 use crate::{
     shred::abi::CSiftShred, shred::abi::SIFT_SHRED_ASTEXT, shred::abi::SIFT_SHRED_FLOAT4,
@@ -30,20 +20,19 @@ use crate::{
     shred::recheck::CSiftShredRecheck, shred::recheck::recheck_settle_impl,
     shred::recheck::recheck_value_impl,
 };
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_core::{c::sift_host_check_interrupts, c::sift_host_free};
 use sift_shred::dec::f8_exact_int;
-
 const LOOKUP_RATIO: u32 = 3;
-
 pub const JBV_NULL: c_int = 0;
 pub const JBV_STRING: c_int = 1;
 pub const JBV_NUMERIC: c_int = 2;
 pub const JBV_BOOL: c_int = 3;
 pub const JBV_BINARY: c_int = 0x12;
-
-/// Decoded view of a PostgreSQL `JsonbValue` returned by C hooks.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CR3JsonbVal {
@@ -52,8 +41,6 @@ pub struct CR3JsonbVal {
     pub ptr: *const c_void,
     pub len: c_int,
 }
-
-/// Decoded view of a PostgreSQL native array element returned by C hooks.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CR3ArrElem {
@@ -64,7 +51,7 @@ pub struct CR3ArrElem {
     pub str_len: c_int,
     pub str_free_ptr: *mut c_void,
 }
-
+use crate::{common::WJB_ELEM, common::WJB_KEY};
 use crate::{
     shred::host::sift_r3_arr_iter_begin, shred::host::sift_r3_arr_iter_end,
     shred::host::sift_r3_arr_iter_next, shred::host::sift_r3_int8_out,
@@ -77,15 +64,10 @@ pub use crate::{
     shred::host::sift_r3_jb_iter_init, shred::host::sift_r3_jb_iter_next,
     shred::host::sift_r3_jb_root_info, shred::host::sift_r3_numeric_out,
 };
-
-use crate::{common::WJB_ELEM, common::WJB_KEY};
-/// Generous aligned scratch space for a PostgreSQL `JsonbValue` (actual sizeof is 24 bytes).
 const JBV_SCRATCH_WORDS: usize = 8;
-
 #[inline]
 fn check_interrupts() -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_check_interrupts` wraps `CHECK_FOR_INTERRUPTS()` in `SIFT_HOST_TRY`.
     let st = unsafe { sift_host_check_interrupts(&mut eb) };
     if st.is_ok() {
         Ok(())
@@ -93,7 +75,6 @@ fn check_interrupts() -> Result<(), SiftError> {
         Err(SiftError::from_err_buf(st, &eb))
     }
 }
-
 fn numeric_fast_float(num: *const c_void, scale: c_int, f4: bool) -> Option<f64> {
     const POWERS: [f64; 16] = [
         1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
@@ -102,7 +83,6 @@ fn numeric_fast_float(num: *const c_void, scale: c_int, f4: bool) -> Option<f64>
         return None;
     }
     let mut v = 0i64;
-    // SAFETY: `num` is a valid PG `Numeric` pointer (`NumericGetDatum(num) == num as usize`).
     if !unsafe { sift_col_numeric_key_exact(scale, num as usize, &mut v) } {
         return None;
     }
@@ -118,9 +98,7 @@ fn numeric_fast_float(num: *const c_void, scale: c_int, f4: bool) -> Option<f64>
         Some((v as f64) / POWERS[scale as usize])
     }
 }
-
 unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut col = 0;
         if sift_shred_target(sh, &mut col) != SIFT_SHRED_T_LEAF {
@@ -174,9 +152,7 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
         }
     }
 }
-
 unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const c_void) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_numeric_out(num, output, eb)
@@ -187,14 +163,12 @@ unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const c_void) -> Result<()
         res
     }
 }
-
 unsafe fn lookup_members(
     sh: *mut CSiftShred,
     c: *const c_void,
     nkeys: c_int,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut jbv_buf = [0u64; JBV_SCRATCH_WORDS];
         for i in 0..nkeys {
@@ -227,43 +201,34 @@ unsafe fn lookup_members(
         Ok(())
     }
 }
-
 struct JbIterGuard(*mut c_void);
-
 impl JbIterGuard {
     fn open(c: *const c_void) -> Result<Self, SiftError> {
-        let it = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: initializes `JsonbIterator` for container `c`.
-            unsafe { sift_r3_jb_iter_init(c, output, eb) }
+        let it = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_r3_jb_iter_init(c, output, eb)
         })?;
         Ok(Self(it))
     }
-
     fn next(
         &mut self,
         buf: &mut [u64; JBV_SCRATCH_WORDS],
         val: &mut CR3JsonbVal,
     ) -> Result<c_int, SiftError> {
-        sift_pg_base::guard::host_out(0, |output, eb| {
-            // SAFETY: advances `JsonbIterator` into caller scratch buffer.
-            unsafe { sift_r3_jb_iter_next(&mut self.0, buf.as_mut_ptr().cast(), val, output, eb) }
+        sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+            sift_r3_jb_iter_next(&mut self.0, buf.as_mut_ptr().cast(), val, output, eb)
         })
     }
-
     fn disarm(&mut self) {
         self.0 = ptr::null_mut();
     }
 }
-
 impl Drop for JbIterGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: frees active `JsonbIterator` on error or early exit.
             unsafe { sift_r3_jb_iter_free(self.0) };
         }
     }
 }
-
 fn empty_jbv() -> CR3JsonbVal {
     CR3JsonbVal {
         ty: 0,
@@ -272,13 +237,11 @@ fn empty_jbv() -> CR3JsonbVal {
         len: 0,
     }
 }
-
 unsafe fn walk_object(
     sh: *mut CSiftShred,
     c: *const c_void,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nkeys = sift_shred_object_keys(sh);
         let csize = sift_r3_jb_container_size(c);
@@ -311,39 +274,36 @@ unsafe fn walk_object(
         Ok(())
     }
 }
-
 unsafe fn walk_array(
     sh: *mut CSiftShred,
     c: *const c_void,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    let mut it = JbIterGuard::open(c)?;
-    let mut v_buf = [0u64; JBV_SCRATCH_WORDS];
-    let mut vv = empty_jbv();
-    let _ = it.next(&mut v_buf, &mut vv)?;
-    loop {
-        let tok = it.next(&mut v_buf, &mut vv)?;
-        if tok != WJB_ELEM {
-            it.disarm();
-            break;
+    unsafe {
+        let mut it = JbIterGuard::open(c)?;
+        let mut v_buf = [0u64; JBV_SCRATCH_WORDS];
+        let mut vv = empty_jbv();
+        let _ = it.next(&mut v_buf, &mut vv)?;
+        loop {
+            let tok = it.next(&mut v_buf, &mut vv)?;
+            if tok != WJB_ELEM {
+                it.disarm();
+                break;
+            }
+            check_interrupts()?;
+            (walk_value(sh, v_buf.as_ptr().cast(), &vv, rc))?;
+            if sift_shred_full(sh) {
+                return Ok(());
+            }
         }
-        check_interrupts()?;
-        // SAFETY: `v_buf` holds element `JsonbValue`.
-        unsafe { walk_value(sh, v_buf.as_ptr().cast(), &vv, rc) }?;
-        // SAFETY: `sh` is valid.
-        if unsafe { sift_shred_full(sh) } {
-            return Ok(());
-        }
+        Ok(())
     }
-    Ok(())
 }
-
 unsafe fn walk_plain(
     sh: *mut CSiftShred,
     v: &CR3JsonbVal,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    // SAFETY: dispatches by PG `JsonbValue.type`.
     unsafe {
         match v.ty {
             JBV_NULL => shred_null_impl(sh),
@@ -375,14 +335,12 @@ unsafe fn walk_plain(
         }
     }
 }
-
 unsafe fn walk_value(
     sh: *mut CSiftShred,
     jbv_raw: *const c_void,
     v: &CR3JsonbVal,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    // SAFETY: `sh` is valid; `jbv_raw` points to the live `JsonbValue` on caller's stack.
     unsafe {
         (*sh).ev = jbv_raw;
         if rc.is_null() {
@@ -396,17 +354,13 @@ unsafe fn walk_value(
         }
     }
 }
-
 unsafe fn shred_value_rc_impl(
     sh: *mut CSiftShred,
     jb: *const c_void,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut is_scalar = false;
-        let mut cont = ptr::null();
-        let mut cont_len = 0;
+        let (mut is_scalar, mut cont, mut cont_len) = (false, ptr::null(), 0);
         sift_r3_jb_root_info(jb, &mut is_scalar, &mut cont, &mut cont_len);
         if is_scalar {
             let mut it = JbIterGuard::open(cont)?;
@@ -420,60 +374,45 @@ unsafe fn shred_value_rc_impl(
             return Ok(());
         }
         let mut jbv_buf = [0u64; JBV_SCRATCH_WORDS];
-        // since `sift_shred_pay_jsonb` reads `JsonbValue` directly, populate via hook.
         let v = CR3JsonbVal {
             ty: JBV_BINARY,
             boolean: false,
             ptr: cont,
             len: cont_len,
         };
-
         sift_r3_jb_init_binary_val(jbv_buf.as_mut_ptr().cast(), cont, cont_len);
         walk_value(sh, jbv_buf.as_ptr().cast(), &v, rc)
     }
 }
-
-/// # Safety
-/// `sh` valid; `jb` valid PG `Jsonb *`; `rc` null or valid; `err` null or writable.
 pub unsafe fn sift_rs_shred_value_rc(
     sh: *mut CSiftShred,
     jb: *const c_void,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid pointers.
     unsafe { shred_value_rc_impl(sh, jb, rc) }
 }
-
-/// # Safety
-/// `sh` valid; `jb` valid PG `Jsonb *`; `err` null or writable.
 pub unsafe fn sift_rs_shred_jsonb(
     sh: *mut CSiftShred,
     jb: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid `sh` and `jb`.
     unsafe {
         shred_begin_impl(sh)?;
         shred_value_rc_impl(sh, jb, ptr::null_mut())?;
         shred_finish_impl(sh)
     }
 }
-
-/// # Safety
-/// `sh` valid; `arr` valid PG `ArrayType *`; `err` null or writable.
 pub unsafe fn sift_rs_shred_array(
     sh: *mut CSiftShred,
     arr: *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
                 if !shred_enter_impl(sh, true)? {
                     return Ok(());
                 }
-                let mut elem_oid = 0u32;
-                let mut it = ptr::null_mut();
+                let (mut elem_oid, mut it) = (0u32, ptr::null_mut());
                 let mut eb = SiftErrBuf::zeroed();
                 let st = sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it, &mut eb);
                 if !st.is_ok() {
@@ -525,17 +464,14 @@ pub unsafe fn sift_rs_shred_array(
                     }
                     Ok(())
                 })();
-
                 sift_r3_arr_iter_end(it);
                 sift_shred_leave(sh);
-
                 res
             };
             sift_pg_base::guard::run_ffi(err, _f)
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_array_elem_ok(elem: u32) -> bool {
     matches!(elem, TEXTOID | VARCHAROID | INT2OID | INT4OID | INT8OID)

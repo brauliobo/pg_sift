@@ -1,6 +1,5 @@
 use super::*;
 use sift_pg_base::host_result;
-
 unsafe fn prune_rows_zone(
     pr: &CSiftF2PullPrune,
     z: &CSiftColPrune,
@@ -10,7 +9,6 @@ unsafe fn prune_rows_zone(
     rows: *mut u64,
     nrows: u32,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let index = pr.index;
         let schema = &*sift_f2d_col_rel_schema(index);
@@ -137,7 +135,6 @@ unsafe fn prune_rows_zone(
         Ok(sift_f2d_mask_and_gran(rows, rows, zmask.as_ptr(), nrows as u16) > 0)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_pull_prune_rows(
     pr: *const c_void,
@@ -146,7 +143,6 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
     g: u32,
     rows: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vhdr = (*v.cast::<CGranuleView>()).hdr;
         let nrows = u32::from((*vhdr).nrows);
@@ -170,7 +166,6 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         let lg_nchunks = lgr.nchunks;
         let lg_loaded = lgr.loaded;
         let chunk_refs = vhdr.add(1).cast::<CChunkRef>();
-
         let mut ord: Vec<(usize, u32)> = Vec::with_capacity(npred.max(0) as usize);
         for (k, pk) in sift_pg_base::guard::opt_slice(pred, npred.max(0) as usize)
             .iter()
@@ -195,7 +190,6 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             ord.push((k, len));
         }
         ord.sort_by_key(|&(_, len)| len);
-
         let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
         let mut alive = true;
         for (k, _) in ord {
@@ -241,9 +235,6 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         Ok(())
     }
 }
-
-/// # Safety
-/// `lay`, `rows`, `runs`, `nruns` are valid pointers.
 pub unsafe fn sift_f2_pull_elem_runs(
     lay: *const c_void,
     rows: *const u64,
@@ -251,11 +242,9 @@ pub unsafe fn sift_f2_pull_elem_runs(
     runs: &mut *mut [u32; 2],
     nruns: &mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lr = &*lay.cast::<CSiftArrayLayout>();
-        let n_elems = lr.n_elems;
-        let offsets = lr.offsets;
+        let (n_elems, offsets) = (lr.n_elems, lr.offsets);
         let out = pg_alloc(ptr::null_mut(), ((n as usize) / 2 + 1) * 8, false).cast::<[u32; 2]>();
         let mut k = 0usize;
         for r in 0..(n as usize) {
@@ -276,7 +265,6 @@ pub unsafe fn sift_f2_pull_elem_runs(
         k == 1 && (*out)[0] == 0 && (*out)[1] == n_elems
     }
 }
-
 pub unsafe fn sift_rs_f2_pull_prune_pred_all(
     pr: *const c_void,
     g: u32,
@@ -284,7 +272,6 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
     all_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let prr = &*pr.cast::<CSiftF2PullPrune>();
@@ -308,7 +295,6 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
                 pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32),
             );
             let mut verdict: c_int = 0;
-
             sift_f2d_zone_verdict_try(
                 cols.add(pr_ref.col as usize).cast::<c_void>(),
                 p,
@@ -324,32 +310,30 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 pub unsafe fn sift_rs_f2_pull_prune_all(
     pr: *const c_void,
     g: u32,
     all_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
-    let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
-    if prr.nzone_tests > 0 {
-        *all_out = false;
-        return Ok(());
-    }
-    for k in 0..prr.npred {
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: checks predicate `k`.
-            unsafe { sift_rs_f2_pull_prune_pred_all(pr, g, k, output, eb) }
-        })?;
-        if !ok {
+    unsafe {
+        let prr = &*pr.cast::<CSiftF2PullPrune>();
+        if prr.nzone_tests > 0 {
             *all_out = false;
             return Ok(());
         }
+        for k in 0..prr.npred {
+            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_rs_f2_pull_prune_pred_all(pr, g, k, output, eb)
+            })?;
+            if !ok {
+                *all_out = false;
+                return Ok(());
+            }
+        }
+        *all_out = true;
+        Ok(())
     }
-    *all_out = true;
-    Ok(())
 }
-
 pub unsafe fn sift_rs_f2_pull_prune_elems(
     pr: *const c_void,
     v: *const c_void,
@@ -357,15 +341,13 @@ pub unsafe fn sift_rs_f2_pull_prune_elems(
     n_elems: u32,
     verdict_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let prr = &*pr.cast::<CSiftF2PullPrune>();
         if super::open::zones_rule_out(prr, prr.npred, prr.nelem, g, n_elems)? {
             *verdict_out = SIFT_F2_ELEMS_NONE_ZONE;
             return Ok(());
         }
-        let elem = prr.elem;
-        let edn = prr.elem_dict_none;
+        let (elem, edn) = (prr.elem, prr.elem_dict_none);
         let vhdr = (*v.cast::<CGranuleView>()).hdr;
         let chunk_refs = vhdr.add(1).cast::<CChunkRef>();
         for k in 0..(prr.nelem.max(0) as usize) {

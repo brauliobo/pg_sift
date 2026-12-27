@@ -1,12 +1,21 @@
-//! Host bridge for col AM options, predicates, and relation schema building.
-
+pub(super) use crate::abi::consts::{SIFT_COL_MAX_LANES, SIFT_SCOPE_MAX};
+pub use crate::am::predicate_values::{
+    sift_r3_pred_coll_deterministic_try, sift_r3_pred_date_midnight_try,
+    sift_r3_pred_db_encoding_allows_like, sift_r3_pred_deconstruct_array_try,
+    sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try,
+    sift_r3_pred_hash_bytes, sift_r3_pred_key_leaf_try, sift_r3_pred_key_value_try,
+    sift_r3_pred_numeric_fits_try, sift_r3_pred_numeric_key_try, sift_r3_pred_or_consts_try,
+    sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try, sift_r3_pred_ts_to_tz_try,
+    sift_r3_pred_tz_to_date_try, sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
+};
 use crate::am::relation_access::attribute_info;
-use crate::leaves::access;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
 use crate::am::relation_access::{
     sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_r3_raise_err_try,
+};
+pub use crate::am::relation_schema::{
+    sift_r3_rel_build_with_try, sift_r3_rel_cache_snap_state, sift_r3_rel_create_cache_memo_try,
+    sift_r3_rel_create_plan_memo_try, sift_r3_rel_oid_format_try, sift_r3_rel_private_try,
+    sift_r3_rel_rekey_run_try, sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,
 };
 use crate::host::f1::{
     sift_col_returns_str, sift_conn_parse, sift_cpagg_auto_list, sift_cpagg_calendar_syntax,
@@ -20,37 +29,20 @@ use crate::host::table::{
     sift_rs_col_sketch_validate, sift_rs_key_order_parse, sift_skip_index_syntax,
 };
 use crate::host::types::{CDefPair, CReloptDesc, CSiftKeyOrderItem, SiftColSchema, SiftPreaggDecl};
-
+use crate::leaves::access;
+pub(super) use crate::scope::decl::SIFT_COL_MAX_COLS;
 use crate::track::swap::sift_rs_col_swap_origin;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::codec_policy::sift_cc_policy_validate_list;
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
-
-pub use crate::am::predicate_values::{
-    sift_r3_pred_coll_deterministic_try, sift_r3_pred_date_midnight_try,
-    sift_r3_pred_db_encoding_allows_like, sift_r3_pred_deconstruct_array_try,
-    sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try,
-    sift_r3_pred_hash_bytes, sift_r3_pred_key_leaf_try, sift_r3_pred_key_value_try,
-    sift_r3_pred_numeric_fits_try, sift_r3_pred_numeric_key_try, sift_r3_pred_or_consts_try,
-    sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try, sift_r3_pred_ts_to_tz_try,
-    sift_r3_pred_tz_to_date_try, sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
-};
-pub use crate::am::relation_schema::{
-    sift_r3_rel_build_with_try, sift_r3_rel_cache_snap_state, sift_r3_rel_create_cache_memo_try,
-    sift_r3_rel_create_plan_memo_try, sift_r3_rel_oid_format_try, sift_r3_rel_private_try,
-    sift_r3_rel_rekey_run_try, sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,
-};
-
-pub(super) use crate::abi::consts::{SIFT_COL_MAX_LANES, SIFT_SCOPE_MAX};
-pub(super) use crate::scope::decl::SIFT_COL_MAX_COLS;
-
 pub(super) const SIFT_KLL_COLUMNS_PER_PART: usize = 256;
 pub const SIFT_COL_PRESENT_NULLABLE: c_int = 0;
 pub(super) const SIFT_COL_PRESENT_ALL: c_int = 2;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CSiftColIndexStats {
@@ -67,7 +59,6 @@ pub struct CSiftColIndexStats {
     pub clean_frac: f64,
     pub heap_pages: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColIndexMeta {
@@ -80,7 +71,6 @@ pub struct CSiftColIndexMeta {
     pub cols: *mut SiftColDef,
     pub stats: CSiftColIndexStats,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftColRel {
@@ -117,13 +107,9 @@ pub struct CSiftColRel {
     pub f2: *mut c_void,
     pub rowcxt: *mut sift_abi::HostMemCtx,
 }
-
 unsafe extern "C" {
     pub(super) static sift_col_building: u32;
 }
-
-// ---- col_am_options.rs host helpers ----
-
 pub unsafe fn sift_r3_opt_register_one_try(
     kind: u32,
     desc: *const CReloptDesc,
@@ -153,7 +139,6 @@ pub unsafe fn sift_r3_opt_register_one_try(
         )
     }
 }
-
 pub unsafe fn sift_r3_opt_check_syntax_try(
     validator_id: c_int,
     v: *const c_char,
@@ -304,7 +289,6 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
     *out_err = e;
     SiftStatus::Ok
 }
-
 pub unsafe fn sift_r3_opt_return_col_check_try(
     r: *mut c_void,
     desc: *mut c_void,
@@ -353,7 +337,6 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
     *out_status = 2;
     SiftStatus::Ok
 }
-
 pub unsafe fn sift_r3_opt_key_order_parse_try(
     text: *const c_char,
     items: *mut CSiftKeyOrderItem,
@@ -362,7 +345,6 @@ pub unsafe fn sift_r3_opt_key_order_parse_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_key_order_parse(text, items, n_out, false, out_err) }
 }
-
 pub unsafe fn sift_r3_opt_read_fields(
     o: *mut c_void,
     compact_l0: &mut c_int,
@@ -378,7 +360,6 @@ pub unsafe fn sift_r3_opt_read_fields(
     *key_order_str = option_fields.order.cast();
     *track_str = option_fields.changes.cast();
 }
-
 pub unsafe fn sift_r3_opt_untransform_try(
     datum: usize,
     out_pairs: &mut *mut CDefPair,
@@ -394,7 +375,6 @@ pub unsafe fn sift_r3_opt_untransform_try(
     }
     st
 }
-
 pub unsafe fn sift_r3_opt_rel_stored_relopts_try(
     index: *mut HostRel,
     out_datum: &mut usize,
@@ -410,7 +390,6 @@ pub unsafe fn sift_r3_opt_rel_stored_relopts_try(
     }
     st
 }
-
 pub unsafe fn sift_r3_opt_is_build_fresh_try(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -428,7 +407,6 @@ pub unsafe fn sift_r3_opt_is_build_fresh_try(
     }
     st
 }
-
 pub unsafe fn sift_r3_opt_alias_notice_try(
     old_name: *const c_char,
     new_name: *const c_char,
@@ -436,7 +414,6 @@ pub unsafe fn sift_r3_opt_alias_notice_try(
 ) -> SiftStatus {
     unsafe { access::sift_cm_option_notice(new_name as *mut c_void, old_name as *mut c_void, err) }
 }
-
 pub unsafe fn sift_r3_opt_removed_notice_try(
     name: *const c_char,
     err: *mut SiftErrBuf,
@@ -444,7 +421,6 @@ pub unsafe fn sift_r3_opt_removed_notice_try(
     let c_new_name: *mut c_void = ptr::null_mut();
     unsafe { access::sift_cm_option_notice(c_new_name, name as *mut c_void, err) }
 }
-
 unsafe extern "C" {
     pub fn sift_r3_opt_check_alter_gate_try(validate: bool, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_r3_opt_build_reloptions_try(
@@ -454,7 +430,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe extern "C" {
     pub fn sift_r3_opt_super_fan_max() -> i64;
     pub fn sift_r3_opt_apply_aliases(o: *mut c_void);

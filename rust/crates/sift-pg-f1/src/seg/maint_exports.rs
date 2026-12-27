@@ -1,15 +1,11 @@
-//! Format 1 segment maintenance FFI entrypoints (`src/col/f1/seg/maint.c` part 1).
-
 use super::maint::*;
 use crate::abi::bm::{SIFT_SEG_SCOPE, SiftMemTrackerC, sift_r3_mem_init_sub};
 use crate::core::batch::sift_cbatch_create;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLZ_OVERFLOW, SiftCUnitViewC, SiftColBatchC};
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_live_impl;
-use crate::seg::core::cseg_unit_impl;
-use crate::seg::core::cseg_unit_view_impl;
-use crate::seg::core::unit_dirty_impl;
+use crate::seg::core::{
+    cseg_close_impl, cseg_live_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl,
+};
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use core::ffi::{c_int, c_void};
@@ -17,11 +13,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-
 /* ---------- FFI entrypoints ---------- */
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_decode_unit(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -30,19 +22,15 @@ pub unsafe fn sift_rs_cseg_decode_unit(
     freeze: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `decode_unit_impl`, `null`.
     unsafe { decode_unit_impl(seg, u, dst, want, ptr::null(), 0, freeze, arg) }
 }
-
 unsafe fn mark_dead_and_check(
     seg: *mut SiftColSegmentC,
     r: &super::SiftColSBRefC,
     dead: &[u64],
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sbidx = r.id - (*(*seg).hdr).sb_lo;
-
         sift_pg_base::host_result!(sift_r3_mark_dirty_clear(
             seg,
             sbidx,
@@ -52,7 +40,6 @@ unsafe fn mark_dead_and_check(
         crate::pg::error::check_interrupts()
     }
 }
-
 unsafe fn walk_live_key_units(
     seg: *mut SiftColSegmentC,
     keys: *const u64,
@@ -60,7 +47,6 @@ unsafe fn walk_live_key_units(
     idx: *const c_void,
     mut on_unit: impl FnMut(u32, &[u32], &[u64]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cap = (n.min(SIFT_COL_UNIT_MAX_ROWS) as usize).max(1);
         let mut rows = vec![0u32; cap];
@@ -92,20 +78,15 @@ unsafe fn walk_live_key_units(
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
     seg: *mut SiftColSegmentC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: runs inside temporary memory context.
     let stale = unsafe {
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col stale overflow", |cx| {
             let s = &*seg;
             let live = sift_cbatch_create(cx, s.schema);
-            let ncols = (*s.schema).ncols as usize;
-            let mut stale = false;
+            let (ncols, mut stale) = ((*s.schema).ncols as usize, false);
             for u in 0..s.nsb {
                 if stale {
                     break;
@@ -145,16 +126,12 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
     *out = stale;
     Ok(())
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
     seg: *mut SiftColSegmentC,
     dead_fn: *const c_void,
     arg: *mut c_void,
     out: &mut i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: runs inside temporary memory context.
     let removed = unsafe {
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col reap overflow", |cx| {
             let mut mt: SiftMemTrackerC = core::mem::zeroed();
@@ -225,9 +202,6 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
     let _ = SIFT_BUDGET_MAINT_MEM;
     Ok(())
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_bulkdelete(
     seg: *mut SiftColSegmentC,
     cb: *const c_void,
@@ -235,16 +209,13 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
     stats: *mut c_void,
     out: *mut i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let scope = (s.entry.flags & SIFT_SEG_SCOPE) != 0;
         let mut dead = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-        let mut removed = 0i64;
-        let mut kept_tuples = 0i64;
-
+        let (mut removed, mut kept_tuples) = (0i64, 0i64);
         for u in 0..s.nsb {
             let r = &*s.sbdir.add(u as usize);
             let mut len = 0u32;
@@ -278,16 +249,11 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
             removed += nd as i64;
         }
         cseg_close_impl(seg)?;
-
         sift_r3_bulkdelete_stats_add(stats, kept_tuples, if scope { 0 } else { removed });
         *out = removed;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_clear_rows(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -295,7 +261,6 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
     n: u32,
     out: &mut i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let r = &*s.sbdir.add(u as usize);
@@ -309,7 +274,6 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
         }
         if !dead.is_empty() {
             let sbidx = r.id - (*s.hdr).sb_lo;
-
             sift_pg_base::host_result!(sift_r3_mark_dirty_clear(
                 seg,
                 sbidx,
@@ -321,9 +285,6 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_row_keys(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -331,7 +292,6 @@ pub(crate) unsafe fn sift_rs_cseg_row_keys(
     nrows: u32,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut v: SiftCUnitViewC = core::mem::zeroed();
         if !cseg_unit_view_impl(seg, u, &mut v)? {
@@ -346,11 +306,6 @@ pub(crate) unsafe fn sift_rs_cseg_row_keys(
         host_result!(sift_r3_cunit_row_keys(&v, sb, rows, nrows, out))
     }
 }
-
-/// FFI entrypoint for `sift_cseg_find_live`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_find_live(
     seg: *mut SiftColSegmentC,
     keys: *const u64,
@@ -360,7 +315,6 @@ pub unsafe fn sift_rs_cseg_find_live(
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             walk_live_key_units(seg, keys, n, idx, |u, rows, at| {
@@ -378,24 +332,16 @@ pub unsafe fn sift_rs_cseg_find_live(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// FFI entrypoint for `sift_cseg_clear_keys`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_clear_keys(
     seg: *mut SiftColSegmentC,
     keys: *const u64,
     n: u32,
     out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    let cap = (n.min(SIFT_COL_UNIT_MAX_ROWS) as usize).max(1);
-    let mut dead = vec![0u64; cap];
-    // SAFETY: `seg` is valid.
-    let s = unsafe { &*seg };
-    let mut removed = 0i64;
-    // SAFETY: walks units with live matching keys and clears matched rows.
     unsafe {
+        let cap = (n.min(SIFT_COL_UNIT_MAX_ROWS) as usize).max(1);
+        let mut dead = vec![0u64; cap];
+        let (s, mut removed) = (&*seg, 0i64);
         walk_live_key_units(seg, keys, n, ptr::null(), |u, rows, _at| {
             let r = &*s.sbdir.add(u as usize);
             for (i, &row) in rows.iter().enumerate() {
@@ -407,6 +353,6 @@ pub unsafe fn sift_rs_cseg_clear_keys(
         })?;
         cseg_close_impl(seg)?;
         *out = removed;
+        Ok(())
     }
-    Ok(())
 }

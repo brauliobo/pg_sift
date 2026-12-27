@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/object.c`.
-//!
-//! Scope summary object reader, section open/close, L2/L1/L0 lookups,
-//! member Bloom filter, and stored cube/year/day-range readers.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, align_of, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::{sift_host_colz_available, sift_host_lz4_decompress};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SEC_SCOPE_ABSORBED, SEC_SCOPE_BASE_BINS, SEC_SCOPE_DAYBLOCKS,
@@ -56,11 +45,14 @@ use crate::f2::cube::route::sift_rs_f2a_ent_route_check;
 use crate::f2::cube::wire::{WireCurC, wire_unzig};
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, align_of, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod gidx;
 pub mod meta;
 pub(crate) mod query;
-
+use crate::f2::consts::SIFT_DAYBLOCK_KEY_PACK;
 pub use gidx::{
     sift_bloom_add, sift_bloom_blocks, sift_rs_f2a_scope_gidx_part, sift_rs_f2a_scope_key_cube,
     sift_rs_f2a_scope_key_cube_mask_stored, sift_rs_f2a_scope_key_refs,
@@ -76,13 +68,10 @@ pub use query::{
     sift_rs_f2a_scope_key_year_cube, sift_rs_f2a_scope_key_year_cube_mask_stored,
     sift_rs_f2a_scope_node_cube, sift_rs_f2a_scope_slice_cube,
 };
-
-use crate::f2::consts::SIFT_DAYBLOCK_KEY_PACK;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 const SIFT_PAIR_CKPT_V2_HDR_SIZE: u64 = 48;
 const SIFT_MEMBER_POST_HDR_SIZE: u64 = 40;
 const SIFT_ENT_ROUTE_HDR_SIZE: u64 = 32;
-
 const BLOOM_SALT: [u32; 8] = [
     0x47b6_137b,
     0x4497_4d91,
@@ -93,12 +82,10 @@ const BLOOM_SALT: [u32; 8] = [
     0x9efc_4947,
     0x5c6b_fb31,
 ];
-
 #[inline]
 const fn need_all() -> SiftScopeNeedMaskC {
     legacy_need(true, true)
 }
-
 #[inline]
 const fn legacy_need(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     SiftScopeNeedMaskC {
@@ -115,19 +102,15 @@ const fn legacy_need(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
         dim_bins,
     }
 }
-
 use crate::f2::cube::emit::bytes_fit;
-
 #[inline]
 const fn l2_base(r: &SiftScopeL2RootC) -> u64 {
     ((r.reserved1[1] >> 32) << 32) | (r.all_cube_off as u64)
 }
-
 #[inline]
 fn is_native_v3(m: &SiftScopeMetaC) -> bool {
     m.hdr.version == SIFT_SCOPE_META_VER_V3 && (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn table_entry_at<T: Copy>(
     table: *const T,
@@ -139,7 +122,6 @@ unsafe fn table_entry_at<T: Copy>(
     copy_if_direct: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*const T, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if idx >= count {
             return Err(set_err(
@@ -165,14 +147,12 @@ unsafe fn table_entry_at<T: Copy>(
         Ok(scratch.cast_const())
     }
 }
-
 unsafe fn root_at(
     m: &SiftScopeMetaC,
     ord: u32,
     scratch: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopeL2RootC, SiftStatus> {
-    // SAFETY: forwards validated table/section bounds.
     unsafe {
         table_entry_at(
             m.roots,
@@ -186,14 +166,12 @@ unsafe fn root_at(
         )
     }
 }
-
 unsafe fn node_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopeL1NodeC,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopeL1NodeC, SiftStatus> {
-    // SAFETY: forwards validated table/section bounds.
     unsafe {
         table_entry_at(
             m.nodes,
@@ -207,14 +185,12 @@ unsafe fn node_at(
         )
     }
 }
-
 unsafe fn slice_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopeL0SliceEntryC,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopeL0SliceEntryC, SiftStatus> {
-    // SAFETY: forwards validated table/section bounds.
     unsafe {
         table_entry_at(
             m.slices,
@@ -228,14 +204,12 @@ unsafe fn slice_at(
         )
     }
 }
-
 unsafe fn part_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopePartMapEntryC,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopePartMapEntryC, SiftStatus> {
-    // SAFETY: forwards validated table/section bounds.
     unsafe {
         table_entry_at(
             m.parts,
@@ -249,7 +223,6 @@ unsafe fn part_at(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn resolve_off64(
     sec: &SiftScopeSectionC,
@@ -263,9 +236,10 @@ unsafe fn resolve_off64(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let val = if is_off64 {
-        let hi_off = table_off + u64::from(count) * rec_sz + u64::from(id) * 4;
-        let mut hi = 0u32;
-        // SAFETY: reads high 32-bit offset word.
+        let (hi_off, mut hi) = (
+            table_off + u64::from(count) * rec_sz + u64::from(id) * 4,
+            0u32,
+        );
         crate::try_status!(unsafe {
             crate::f2::cube::read_pod_into(ptr::from_ref(sec), hi_off, &mut hi, err)
         });
@@ -273,15 +247,9 @@ unsafe fn resolve_off64(
     } else {
         u64::from(lo)
     };
-    // SAFETY: `out` is valid.
     *out = val;
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_scope_l0_cube_off`.
-///
-/// # Safety
-/// `m`, `slice`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
     m: *const SiftScopeMetaC,
     slice_id: u32,
@@ -289,10 +257,8 @@ pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, sr) = (&*m, &*slice);
-
         resolve_off64(
             &mr.l0,
             mr.slices_off,
@@ -306,21 +272,14 @@ pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_l1_base`.
-///
-/// # Safety
-/// `m`, `n`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_l1_base(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, nr) = (&*m, &*n);
-
         resolve_off64(
             &mr.l1,
             mr.nodes_off,
@@ -334,7 +293,6 @@ pub unsafe fn sift_rs_f2a_scope_l1_base(
         )
     }
 }
-
 fn section_find(
     obj: &SiftScopeSectionC,
     len: u64,
@@ -360,7 +318,6 @@ fn section_find(
     }
     false
 }
-
 unsafe fn footer_read(
     s: &SiftScopeSectionC,
     count: &mut u32,
@@ -370,7 +327,6 @@ unsafe fn footer_read(
     has_hi: Option<&mut bool>,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.len < 16 {
             return Ok(false);
@@ -407,7 +363,6 @@ unsafe fn footer_read(
         Ok(*recs_off >= *pool)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn footer_open(
     s: &SiftScopeSectionC,
@@ -420,10 +375,7 @@ unsafe fn footer_open(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     if !lazy {
-        let mut cnt = 0u32;
-        let mut pool = 0u64;
-        let mut hi = false;
-        // SAFETY: reads and validates section footer.
+        let (mut cnt, mut pool, mut hi) = (0u32, 0u64, false);
         if !unsafe { footer_read(s, &mut cnt, &mut pool, rec_size, off, Some(&mut hi), err)? }
             || cnt != expect
         {
@@ -444,7 +396,6 @@ unsafe fn footer_open(
     }
     Ok(true)
 }
-
 #[inline]
 fn table_at<T>(p: *const c_char, off: u64) -> *const T {
     if p.is_null() {
@@ -457,7 +408,6 @@ fn table_at<T>(p: *const c_char, off: u64) -> *const T {
         ptr::null()
     }
 }
-
 fn filter_valid(h: &SiftScopeMetaHeaderC) -> bool {
     let ok1 = if (h.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
         h.reserved[1] <= i16::MAX as u64
@@ -473,13 +423,7 @@ fn filter_valid(h: &SiftScopeMetaHeaderC) -> bool {
         h.dset_filter_meas_p1 == 0
     }
 }
-
-/// C-ABI export for `sift_scope_null_filter_leaf`.
-///
-/// # Safety
-/// `m` must be valid.
 pub(crate) unsafe fn sift_scope_null_filter_leaf(m: *const SiftScopeMetaC) -> i32 {
-    // SAFETY: `m` is valid.
     let mr = unsafe { &*m };
     if (mr.hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
         mr.hdr.reserved[1] as i32
@@ -487,26 +431,14 @@ pub(crate) unsafe fn sift_scope_null_filter_leaf(m: *const SiftScopeMetaC) -> i3
         -1
     }
 }
-
-/// C-ABI export for `sift_scope_serves_null_filter`.
-///
-/// # Safety
-/// `m` must be valid.
 pub(crate) fn sift_scope_serves_null_filter(m: &SiftScopeMetaC, is_null_leaf: i32) -> bool {
     let mr = &*m;
-    // SAFETY: `m` is valid.
     let nfl = unsafe { sift_scope_null_filter_leaf(m) };
     (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
         || (mr.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0
         || is_null_leaf == nfl
 }
-
-/// C-ABI export for `sift_scope_dset_filter_meas`.
-///
-/// # Safety
-/// `m` must be valid.
 pub(crate) unsafe fn sift_scope_dset_filter_meas(m: *const SiftScopeMetaC) -> i32 {
-    // SAFETY: `m` is valid.
     let mr = unsafe { &*m };
     if (mr.hdr.flags & SIFT_SMETA_DSETS) != 0
         && mr.hdr.dset_filter_meas_p1 > 0
@@ -517,10 +449,8 @@ pub(crate) unsafe fn sift_scope_dset_filter_meas(m: *const SiftScopeMetaC) -> i3
         -1
     }
 }
-
 fn rings_valid(h: &SiftScopeMetaHeaderC, nrings: &mut u32) -> bool {
     let mut d = SiftScopeTopKDescC::default();
-    // SAFETY: copies 8 bytes from `h.reserved[0]`.
     unsafe {
         ptr::copy_nonoverlapping(
             ptr::from_ref(&h.reserved[0]).cast::<u8>(),
@@ -547,13 +477,11 @@ fn rings_valid(h: &SiftScopeMetaHeaderC, nrings: &mut u32) -> bool {
     *nrings = u32::from(d.ntopk_rings);
     true
 }
-
 unsafe fn topk_unpack(
     m: &mut SiftScopeMetaC,
     lz4: bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         m.topk_stored = m.topk.len;
         if !lz4 {
@@ -583,8 +511,7 @@ unsafe fn topk_unpack(
         }
         crate::check_status(sift_f2a_colz_require_lz4(c"scope topk".as_ptr(), err))?;
         let raw = palloc(raw_len as usize, false).cast::<c_char>();
-        let mut owned = ptr::null_mut();
-        let mut view = ptr::null();
+        let (mut owned, mut view) = (ptr::null_mut(), ptr::null());
         let st = sift_f2a_bytes_view(ptr::from_ref(&m.topk), 4, clen, &mut owned, &mut view, err);
         if !st.is_ok() {
             pfree(raw);
@@ -609,33 +536,22 @@ unsafe fn topk_unpack(
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_scope_meta_trim`.
-///
-/// # Safety
-/// `m` must be valid.
 pub unsafe fn sift_rs_f2a_scope_meta_trim(
     m: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &*m };
-    if !mr.chunk_trim.is_null() && !mr.chunk_reader.is_null() {
-        // SAFETY: calls `chunk_trim` inside `SIFT_HOST_TRY`.
-        return unsafe { sift_f2a_call_void_cb(mr.chunk_trim, mr.chunk_reader, err) };
+    unsafe {
+        let mr = &*m;
+        if !mr.chunk_trim.is_null() && !mr.chunk_reader.is_null() {
+            return sift_f2a_call_void_cb(mr.chunk_trim, mr.chunk_reader, err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_scope_meta_close`.
-///
-/// # Safety
-/// `m` must be valid.
 pub unsafe fn sift_rs_f2a_scope_meta_close(
     m: *mut SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &mut *m;
         if !mr.delta_overlay.is_null() {

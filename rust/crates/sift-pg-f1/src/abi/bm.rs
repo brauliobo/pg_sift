@@ -1,28 +1,20 @@
-//! Every mirrored C struct's size and critical field offsets are verified by
-//! compile-time assertions both here and via `StaticAssertDecl` in C.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-
-use crate::core::SiftColBatchC;
-
 pub use crate::abi::consts::SIFT_COL_MAX_COLS;
-pub(crate) use crate::col::common::SIFT_SCOPE_JOURNALS;
-pub use crate::consts::{SIFT_COL_CUT_MAX, SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_MAX};
-pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
-pub use sift_abi::pg::BLCKSZ; // 8152
-
-pub(crate) use crate::bm25::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX};
-pub(crate) use crate::bm25::seg_abi::{SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS};
-
 pub use crate::abi::consts::SIFT_SEG_SCOPE;
 pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;
+pub(crate) use crate::bm25::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX};
+pub(crate) use crate::bm25::seg_abi::{SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS};
+pub(crate) use crate::col::common::SIFT_SCOPE_JOURNALS;
+pub use crate::consts::{SIFT_COL_CUT_MAX, SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_MAX};
 pub use crate::consts::{SIFT_SEG_BYKEY, SIFT_SEG_BYTID};
+use crate::core::SiftColBatchC;
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
+pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::format::SIFT_SEG_IMMUTABLE;
+pub use sift_abi::pg::BLCKSZ; // 8152
 pub const SIFT_SEG_CUTREC: u16 = 0x0080;
-pub use crate::consts::{SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS};
-
 pub use crate::consts::SIFT_COL_FORMAT_TAGS;
+pub use crate::consts::{SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS};
 pub const SIFT_COL_FORMAT_VERS: u8 = 4;
 pub const SIFT_COL_FORMAT_WIDE: u8 = 5;
 pub use crate::consts::SIFT_COL_FORMAT_KINDS;
@@ -66,7 +58,6 @@ pub const SIFT_COL_FORMAT_SCOPE: u8 = 45;
 pub const SIFT_COL_FORMAT_TWOHOP: u8 = 49;
 pub const SIFT_COL_FORMAT_SCOPEKEY: u8 = 50;
 pub const SIFT_COL_FORMAT_KEYGROUPS: u8 = 51;
-
 pub const DICTS_MAGIC: u32 = 0x4444_4F43;
 pub const ZONES_MAGIC: u32 = 0x5A4C_4F43;
 pub const LST_MAGIC: u32 = 0x3154_534C;
@@ -77,19 +68,15 @@ pub const RUNS_MAGIC: u32 = 0x524C_4F43;
 pub const VERS_MAGIC: u32 = 0x564C_4F43;
 pub const SUPER_MAGIC: u32 = 0x5350_5543;
 pub const SUPER_KMAGIC: u32 = 0x4B50_5543;
-pub use crate::consts::{MIRROR_MAGIC, SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC};
-
 pub(crate) use crate::consts::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
-
+pub use crate::consts::{MIRROR_MAGIC, SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC};
 pub const VU_VEC: u32 = 0x01;
 pub const VU_FROZEN: u32 = 0x02;
-
 pub const SETS_EXACT: u32 = 0x01;
 pub const SETS_BLOOM: u32 = 0x02;
 pub const SETS_PRES: u32 = 0x04;
 pub const RUNS_ORD: u32 = 0x01;
 pub const RUNS_IDENT: u32 = 0x02;
-
 pub const SIFT_CPOINT_MAGIC: u32 = 0x4B4C_4F43;
 pub const SIFT_CPOINT_VERSION_ROWS: u32 = 2;
 pub const SIFT_CPOINT_VERSION: u32 = 3;
@@ -111,22 +98,18 @@ pub const SIFT_CPOINT_BUILD_ROWS: u64 = 1u64 << 25;
 pub const SIFT_CPOINT_RECLEN: u64 = 32;
 pub const SIFT_CPOINT_PK_PAR: u64 = 32;
 pub(crate) use crate::table::col::point::SIFT_CPOINT_PK_RBITS;
-
 pub(crate) use crate::table::col::setsum::{SIFT_CSET_EXACT, SIFT_CSET_RUNS};
 pub const SIFT_CSET_LIMIT: i64 = 32;
 pub const SIFT_CSET_PRES_PCT: i64 = 3;
 pub const SIFT_CSET_FILTER_PCT: usize = 5;
 pub(crate) use crate::consts::SIFT_CRUN_ORD;
-
 pub use crate::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
 pub const SIFT_SUPER_KEY_ROWS: u32 = 131_072;
 pub const SIFT_PAGG_KEYGROUP_PERMILLE: u32 = 100;
 pub const SIFT_PAGG_KEYGROUP_MINMAX_GROUPS: u32 = 16;
 pub const SIFT_PAGG_SCOPE_DIM_ROWS: u8 = 8;
-
 pub(crate) use crate::table::col::gorder::meta::SIFT_CGORD_L_WHOLE;
 pub use crate::table::col::gorder::read::{SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE};
-
 pub use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR};
 pub const SIFT_COL_DICT_MAX_BYTES: i64 = 64 * 1024 * 1024;
 pub use crate::core::spool::SIFT_ESET_ROWS;
@@ -134,19 +117,14 @@ pub const SIFT_BLOB_MIN: usize = 8192;
 pub const SIFT_BLOB_MEM: usize = 262_144;
 pub use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 pub const SOFT_MEMORY_PRESSURE: c_int = 1;
-
 pub const SIFT_HLL_HDR: usize = 8;
 pub const SIFT_HLL_M: usize = 1 << 14;
 pub const SIFT_HLL_MAX_BYTES: usize = SIFT_HLL_HDR + SIFT_HLL_M * 6 / 8;
-
+pub use crate::col::scope::journal::SiftConnStampC;
 pub use sift_pg_col::host::types::{
     SetsLeafC, SiftColFillC, SiftColSBRefC, SiftSectionRefC, SiftSegHeaderDataC, SuperHeaderC,
     VersUnitC, ZoneArraysC,
 };
-
-pub use crate::col::scope::journal::SiftConnStampC;
-
-/// Opaque storage matching `sizeof(SiftMemTracker) == 112`, `align == 8`, with `budget` at offset 24.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftMemTrackerC {
@@ -154,7 +132,6 @@ pub struct SiftMemTrackerC {
     pub budget: usize,
     pub _tail: [u64; 10],
 }
-
 /// C-ABI mirror of `VersHeader` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -167,7 +144,6 @@ pub struct VersHeaderC {
     pub max_xid: u32,
     pub blob_bytes: u64,
 }
-
 /// C-ABI mirror of `LstHeader` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -178,7 +154,6 @@ pub struct LstHeaderC {
     pub nsample: u32,
     pub len: u64,
 }
-
 /// C-ABI mirror of `LstLeaf` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -195,7 +170,6 @@ pub struct LstLeafC {
     pub flags: u32,
     pub pad: u32,
 }
-
 /// C-ABI mirror of `SetsHeader` / `RunsHeader` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -205,16 +179,9 @@ pub struct SetsHeaderC {
     pub nleaves: u32,
     pub nsb: u32,
 }
-
-pub use crate::core::mirror::MirrorHeaderC;
-
-pub use crate::core::mirror::MirrorRangeC;
-
-/// Callback type for `sift_colw_on_first_unit`.
+pub use crate::core::mirror::{MirrorHeaderC, MirrorRangeC};
 pub type SiftColFirstUnitFn = Option<unsafe extern "C" fn(*mut c_void, *const SiftColBatchC)>;
-
 pub const SEG_HDR_EXTENTS_OFF: usize = offset_of!(SiftSegHeaderDataC, _flex_pad);
-
 const _: () = assert!(size_of::<SiftColSBRefC>() == 32);
 const _: () = assert!(size_of::<SiftConnStampC>() == 16);
 const _: () = assert!(size_of::<SiftColFillC>() == 40);
@@ -234,38 +201,24 @@ const _: () = assert!(size_of::<SetsLeafC>() == 24);
 const _: () = assert!(size_of::<MirrorHeaderC>() == 24);
 const _: () = assert!(size_of::<MirrorRangeC>() == 16);
 const _: () = assert!(size_of::<ZoneArraysC>() == 88);
-
-// PG host runtime hooks defined in `src/col/f1/seg_write/pg_hooks.c`
-// (all throwing PG operations wrapped in `SIFT_HOST_TRY`).
-
-///
-/// # Safety
-/// `t` must be a valid `SiftMemTracker`.
 #[inline]
 pub unsafe fn sift_mem_used(t: *mut SiftMemTrackerC) -> usize {
     unsafe { crate::host::sift_mem_used(t.cast()) }
 }
-
-/// # Safety
-/// `sw` must be a valid `SiftStreamWriter`.
 #[inline]
 pub unsafe fn sift_sw_tell(sw: *const c_void) -> u64 {
     unsafe { (*sw.cast::<sift_pg_base::abi::engine::CStreamWriter>()).pos }
 }
-
-pub use crate::pg::externs::{
-    sift_host_pg_mcxt_delete as sift_r3_mcxt_delete, sift_host_pg_mcxt_reset as sift_r3_mcxt_reset,
+pub use crate::col::pg_prim::{
+    sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
 };
-
 pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_fill_batch, sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp,
     sift_r3_first_unit_cb, sift_r3_live_write, sift_r3_mcxt_create, sift_r3_mem_init_sub,
     sift_r3_mem_pressure, sift_r3_mem_rebase, sift_r3_own, sift_r3_si_init, sift_r3_sw_begin,
     sift_r3_sw_finish, sift_r3_sw_write, sift_r3_sw_write_file, sift_r3_wt_write_seghdr,
 };
-
-pub use crate::seg::zone_prune::{sift_lst_leaf, sift_lst_nsample, sift_lst_sampled};
-
-pub use crate::col::pg_prim::{
-    sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
+pub use crate::pg::externs::{
+    sift_host_pg_mcxt_delete as sift_r3_mcxt_delete, sift_host_pg_mcxt_reset as sift_r3_mcxt_reset,
 };
+pub use crate::seg::zone_prune::{sift_lst_leaf, sift_lst_nsample, sift_lst_sampled};

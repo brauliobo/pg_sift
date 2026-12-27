@@ -1,12 +1,10 @@
 use super::*;
-
 pub(super) unsafe fn close_ref(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if usize::from((*k).nrefs) == SIFT_SCOPE_L1_CAP {
             let release = *v.open_live > *v.acc_room / 2;
@@ -15,7 +13,6 @@ pub(super) unsafe fn close_ref(
         sift_rs_f2a_sbld_account(b, k, err)
     }
 }
-
 fn tail_offer(
     sp: &SiftBuildSpecSnapC,
     k: &mut KeyAccC,
@@ -27,14 +24,11 @@ fn tail_offer(
     if (sp.flags & SIFT_SMETA_MULTISET) != 0 {
         return;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let rq = unsafe { k.ring.add(ring as usize) };
     for ti in t {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_topk_offer_excl(rq, ti.time, gidx, ti.row_ord, excl) };
     }
 }
-
 #[inline]
 fn ring_zone(h: &SiftScopeGranHeadC, ring: u32) -> &SiftScopeZoneC {
     if ring == 0 {
@@ -43,7 +37,6 @@ fn ring_zone(h: &SiftScopeGranHeadC, ring: u32) -> &SiftScopeZoneC {
         &h.extra_topk[(ring - 1) as usize]
     }
 }
-
 pub(super) unsafe fn em_fold_granule(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
@@ -54,7 +47,6 @@ pub(super) unsafe fn em_fold_granule(
     is_excl: u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut by_rows = false;
         let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
@@ -77,7 +69,6 @@ pub(super) unsafe fn em_fold_granule(
         st
     }
 }
-
 pub(super) unsafe fn em_fold_rows(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
@@ -85,7 +76,6 @@ pub(super) unsafe fn em_fold_rows(
     gidx: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let filt = (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
@@ -99,18 +89,15 @@ pub(super) unsafe fn em_fold_rows(
         st
     }
 }
-
 pub(super) unsafe fn key_ensure_l1_excl(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     if !unsafe { (*k).l1_excl.is_null() } {
         return SiftStatus::Ok;
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let e = unsafe {
         palloc_in(
             *v.excl_cx_ptr,
@@ -119,9 +106,7 @@ pub(super) unsafe fn key_ensure_l1_excl(
         )
     }
     .cast::<crate::f2::cube::abi::KeyExclAccC>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     crate::try_status!(unsafe { scube_init_group_inner(&mut (*e).all, sbld_l1_shape(sp), err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_smonth_init(&mut (*e).months);
         sift_sday_init(&mut (*e).days);
@@ -129,7 +114,6 @@ pub(super) unsafe fn key_ensure_l1_excl(
     }
     SiftStatus::Ok
 }
-
 pub(super) unsafe fn store_slice(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -139,7 +123,6 @@ pub(super) unsafe fn store_slice(
     id_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out = sp.output;
         let direct = !out.is_null() && !(*out).append.is_null();
@@ -199,7 +182,6 @@ pub(super) unsafe fn store_slice(
         status
     }
 }
-
 pub(super) unsafe fn first_owner(
     pm: *const SiftScopePairMapC,
     member: i64,
@@ -208,12 +190,9 @@ pub(super) unsafe fn first_owner(
     found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     crate::try_status!(unsafe { spm_owners_res(pm, member, owners, err) });
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { spm_next_res(owners, first, found_out, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn granule_whole(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -227,7 +206,6 @@ pub(super) unsafe fn granule_whole(
     all_excl: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut gc = MaybeUninit::<SiftScopeGranCubeC>::zeroed();
         let mut remapped = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
@@ -241,7 +219,6 @@ pub(super) unsafe fn granule_whole(
         let single = h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max;
         let ht = sp.time_leaf >= 0;
         let nrings = *v.nrings;
-
         let mut status = SiftStatus::Ok;
         loop {
             if key_takes(v, sp, ord, gidx) {
@@ -350,7 +327,6 @@ pub(super) unsafe fn granule_whole(
                             tail_read[r as usize] = true;
                             *v.stats_core.add(ST_TAIL_READS) += 1;
                         }
-
                         tail_offer(
                             sp,
                             &mut *(k),
@@ -392,7 +368,6 @@ pub(super) unsafe fn granule_whole(
                 break;
             }
         }
-
         if status.is_ok()
             && single
             && !cube_read

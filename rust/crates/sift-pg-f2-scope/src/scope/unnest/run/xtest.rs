@@ -1,11 +1,3 @@
-//! Rust-owned `XTest` fast-path predicates and `decide_tests` (`unnest/rows` split).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::scope::unnest::core::{
     sift_rs_unnest_active_elem_range, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
     sift_rs_xtest_eval_item, sift_rs_xtest_item_begin, sift_rs_xtest_item_commit,
@@ -15,36 +7,31 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::path_recheck;
 use crate::f2::scope::unnest::run::{elem_vecs, unnest_materialize_dict_inner};
 use crate::host::sift_f2_pull_stats;
-use crate::shared::CSiftAggStreamIn;
-use crate::shared::CSiftF2ElemStream;
-use crate::shared::CSiftF2ExtBatch;
-use crate::shared::CSiftVec;
-use sift_abi::agg::SVEC_DICT32;
-use sift_abi::agg::SVEC_I64;
-use sift_abi::agg::SVEC_STRVIEW;
-
+use crate::shared::{CSiftAggStreamIn, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
+use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn unpack_elem_var_const(
     q: *const c_void,
 ) -> Option<(u32, CUNodeInfo, CUNodeInfo, CUNodeInfo, *const c_void)> {
-    let mut ni = CUNodeInfo::default();
-    unsafe { u_pg_node_unpack(q, false, &mut ni) };
-    if ni.kind != UN_NODE_OPEXPR || ni.i1 != 2 {
-        return None;
-    }
-    let v_node = unsafe { sift_r3_pg_list_nth(ni.p1.cast(), 0) };
-    let c_node = ni.p2;
-    let mut vi = CUNodeInfo::default();
-    let mut ci = CUNodeInfo::default();
     unsafe {
+        let mut ni = CUNodeInfo::default();
+        u_pg_node_unpack(q, false, &mut ni);
+        if ni.kind != UN_NODE_OPEXPR || ni.i1 != 2 {
+            return None;
+        }
+        let v_node = sift_r3_pg_list_nth(ni.p1.cast(), 0);
+        let (c_node, mut vi, mut ci) = (ni.p2, CUNodeInfo::default(), CUNodeInfo::default());
         u_pg_node_unpack(v_node, false, &mut vi);
         u_pg_node_unpack(c_node, false, &mut ci);
+        if vi.kind != UN_NODE_VAR || vi.i1 != UN_INDEX_VAR || ci.kind != UN_NODE_CONST || ci.b1 {
+            return None;
+        }
+        Some((u_pg_get_opcode(ni.oid), ni, vi, ci, c_node))
     }
-    if vi.kind != UN_NODE_VAR || vi.i1 != UN_INDEX_VAR || ci.kind != UN_NODE_CONST || ci.b1 {
-        return None;
-    }
-    Some((u_pg_get_opcode(ni.oid), ni, vi, ci, c_node))
 }
-
 const F_BOOLEQ: u32 = 60;
 use crate::abi::consts::{F_INT2EQ, F_INT4EQ};
 const INT2_LT_OID: u32 = 64;
@@ -67,8 +54,6 @@ const F_INT8GT: u32 = 470;
 const F_INT8LE: u32 = 471;
 const F_INT8GE: u32 = 472;
 use sift_pg_agg_plan::plan::abi::unnest::SIFT_ELEM_KIND_JNULL;
-
-/// Rust-owned `UnXTest` stored in `CUnRun.xtest`.
 pub(crate) struct UnXTestState {
     pub rs: *mut c_void,
     pub ntests: usize,
@@ -76,17 +61,14 @@ pub(crate) struct UnXTestState {
     pub dict_grans: i64,
     pub str_grans: i64,
 }
-
 impl Drop for UnXTestState {
     fn drop(&mut self) {
         if !self.rs.is_null() {
-            // SAFETY: `self.rs` was created by `sift_rs_xtest_new`.
             unsafe { sift_rs_xtest_drop(self.rs.cast()) };
             self.rs = ptr::null_mut();
         }
     }
 }
-
 struct ParsedConj {
     vcol: c_int,
     kcol: c_int,
@@ -96,7 +78,6 @@ struct ParsedConj {
     slen: u32,
     ival: i64,
 }
-
 fn map_int_cmp_op(fid: u32) -> Option<u32> {
     match fid {
         F_INT2EQ | F_INT4EQ | F_INT8EQ | F_BOOLEQ => Some(SCMP_EQ as u32),
@@ -108,87 +89,80 @@ fn map_int_cmp_op(fid: u32) -> Option<u32> {
         _ => None,
     }
 }
-
 unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> Option<ParsedConj> {
-    let (fid, ni, vi, ci, c_node) = unsafe { unpack_elem_var_const(q) }?;
-    let col = vi.i2 - UN_VATT_ELEM;
-    let el = unsafe { &*st.el };
-    if col < 0 || col >= el.ncols || (!allow_kind && el.col_kind[col as usize]) {
-        return None;
+    unsafe {
+        let (fid, ni, vi, ci, c_node) = unpack_elem_var_const(q)?;
+        let (col, el) = (vi.i2 - UN_VATT_ELEM, &*st.el);
+        if col < 0 || col >= el.ncols || (!allow_kind && el.col_kind[col as usize]) {
+            return None;
+        }
+        if fid == F_TEXTEQ || fid == F_TEXTNE {
+            if vi.oid != UN_OID_TEXT
+                || ci.oid != UN_OID_TEXT
+                || !sift_text_bytes_equal(ni.i2 as u32)
+                || st.etype[col as usize] != SVEC_STRVIEW
+            {
+                return None;
+            }
+            let (mut sp, mut slen) = (ptr::null(), 0u32);
+            let (mut m, mut d, mut t, mut fin) = (0, 0, 0, false);
+            u_pg_const_extract(
+                c_node, 0, &mut sp, &mut slen, &mut m, &mut d, &mut t, &mut fin,
+            );
+            return Some(ParsedConj {
+                vcol: col,
+                kcol: -1,
+                op: if fid == F_TEXTEQ {
+                    SCMP_EQ as u32
+                } else {
+                    SCMP_NE as u32
+                },
+                is_text: true,
+                sv: sp,
+                slen,
+                ival: 0,
+            });
+        }
+        let op = map_int_cmp_op(fid)?;
+        if st.etype[col as usize] == SVEC_I64 && vi.oid == ci.oid {
+            let ival = match ci.oid {
+                UN_OID_BOOL => i64::from(ci.val != 0),
+                UN_OID_INT2 => i64::from(ci.val as i16),
+                UN_OID_INT4 => i64::from(ci.val as i32),
+                _ => ci.val as i64,
+            };
+            return Some(ParsedConj {
+                vcol: col,
+                kcol: -1,
+                op,
+                is_text: false,
+                sv: ptr::null(),
+                slen: 0,
+                ival,
+            });
+        }
+        None
     }
-    if fid == F_TEXTEQ || fid == F_TEXTNE {
-        if vi.oid != UN_OID_TEXT
-            || ci.oid != UN_OID_TEXT
-            || !sift_text_bytes_equal(ni.i2 as u32)
-            || st.etype[col as usize] != SVEC_STRVIEW
+}
+unsafe fn parse_jnull_kind(q: *const c_void, st: &CUnStream) -> Option<c_int> {
+    unsafe {
+        let (fid, _ni, vi, ci, _c_node) = unpack_elem_var_const(q)?;
+        if fid != F_INT8EQ || ci.oid != UN_OID_INT8 {
+            return None;
+        }
+        let (col, el) = (vi.i2 - UN_VATT_ELEM, &*st.el);
+        if col < 0
+            || col >= el.ncols
+            || !el.col_kind[col as usize]
+            || st.etype[col as usize] != SVEC_I64
+            || (ci.val as i64) != SIFT_ELEM_KIND_JNULL
         {
             return None;
         }
-        let mut sp = ptr::null();
-        let mut slen = 0u32;
-        let (mut m, mut d, mut t, mut fin) = (0, 0, 0, false);
-        // SAFETY: extracts detoasted text from `Const`.
-        unsafe {
-            u_pg_const_extract(
-                c_node, 0, &mut sp, &mut slen, &mut m, &mut d, &mut t, &mut fin,
-            )
-        };
-        return Some(ParsedConj {
-            vcol: col,
-            kcol: -1,
-            op: if fid == F_TEXTEQ {
-                SCMP_EQ as u32
-            } else {
-                SCMP_NE as u32
-            },
-            is_text: true,
-            sv: sp,
-            slen,
-            ival: 0,
-        });
+        Some(col)
     }
-    let op = map_int_cmp_op(fid)?;
-    if st.etype[col as usize] == SVEC_I64 && vi.oid == ci.oid {
-        let ival = match ci.oid {
-            UN_OID_BOOL => i64::from(ci.val != 0),
-            UN_OID_INT2 => i64::from(ci.val as i16),
-            UN_OID_INT4 => i64::from(ci.val as i32),
-            _ => ci.val as i64,
-        };
-        return Some(ParsedConj {
-            vcol: col,
-            kcol: -1,
-            op,
-            is_text: false,
-            sv: ptr::null(),
-            slen: 0,
-            ival,
-        });
-    }
-    None
 }
-
-unsafe fn parse_jnull_kind(q: *const c_void, st: &CUnStream) -> Option<c_int> {
-    let (fid, _ni, vi, ci, _c_node) = unsafe { unpack_elem_var_const(q) }?;
-    if fid != F_INT8EQ || ci.oid != UN_OID_INT8 {
-        return None;
-    }
-    let col = vi.i2 - UN_VATT_ELEM;
-    // SAFETY: `st.el` is valid.
-    let el = unsafe { &*st.el };
-    if col < 0
-        || col >= el.ncols
-        || !el.col_kind[col as usize]
-        || st.etype[col as usize] != SVEC_I64
-        || (ci.val as i64) != SIFT_ELEM_KIND_JNULL
-    {
-        return None;
-    }
-    Some(col)
-}
-
 unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Option<ParsedConj> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if let Some(cj) = parse_elem_cmp(q, st, true) {
             return Some(cj);
@@ -220,11 +194,7 @@ unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Option<ParsedConj>
         None
     }
 }
-
-/// # Safety
-/// `u` must be valid.
 pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let x = &*u.x;
         if u.ntests == 0 || x.test_quals.is_null() {
@@ -272,7 +242,6 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
                             ok = false;
                             break;
                         };
-
                         sift_rs_xtest_add_conj(
                             xt.rs.cast(),
                             k as i32,
@@ -311,7 +280,6 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
                                         && col_leaf >= 0
                                     {
                                         st.ctype[pc] = SVEC_DICT32;
-
                                         (*u.ps.group.add(s_idx)).child[pc].vec_type = SVEC_DICT32;
                                     }
                                 }
@@ -328,12 +296,8 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
         u.xtest = Box::into_raw(xt).cast();
     }
 }
-
-/// # Safety
-/// `u` must be valid.
 pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
     if !u.xtest.is_null() {
-        // SAFETY: `u.xtest` was allocated via `Box::into_raw` in `xtest_open_inner`.
         let xt = unsafe { Box::from_raw(u.xtest.cast::<UnXTestState>()) };
         u.xtest = ptr::null_mut();
         let nact = unsafe { sift_rs_xtest_nactive(xt.rs.cast()) };
@@ -341,20 +305,15 @@ pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
             "sift agg xtest: active={}/{} dict_grans={} str_grans={}",
             nact, xt.ntests, xt.dict_grans, xt.str_grans
         );
-        // SAFETY: emits DEBUG1 log via `c::sift_host_log`.
         unsafe { crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
         drop(xt);
     }
 }
-
-/// # Safety
-/// `u`, `b`, and `in_arr` must be valid.
 pub(crate) fn xtest_eval_inner(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     in_arr: &[CSiftAggStreamIn; UN_XSTREAMS],
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if u.xtest.is_null() {
             return 0;
@@ -389,9 +348,6 @@ pub(crate) fn xtest_eval_inner(
         handled
     }
 }
-
-/// # Safety
-/// `u`, `b`, `ev`, and `err` must be valid.
 pub(crate) unsafe fn xtest_materialize_rem(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
@@ -399,7 +355,6 @@ pub(crate) unsafe fn xtest_materialize_rem(
     rem: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let x = &*u.x;
         for s in 0..(u.nst.max(0) as usize) {
@@ -413,8 +368,7 @@ pub(crate) unsafe fn xtest_materialize_rem(
                 continue;
             }
             let es = &*b.elem.cast::<CSiftF2ElemStream>().add(s);
-            let mut lo = 0u32;
-            let mut hi = 0u32;
+            let (mut lo, mut hi) = (0u32, 0u32);
             let has = sift_rs_unnest_active_elem_range(
                 u.held.as_ptr(),
                 es.doc_valid,
@@ -446,15 +400,11 @@ pub(crate) unsafe fn xtest_materialize_rem(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u`, `b`, and `err` must be valid.
 pub(crate) unsafe fn decide_tests(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let words = (b.n as usize).div_ceil(64);
         MemoryContextReset(u.bcx);

@@ -1,44 +1,24 @@
-//! Pure-Rust MVCC-safe cross-query mini-delta caches (L0 slab, dirty-part DV,
-//! and rebuilt live-cube cache) (replaces 100% of `src/col/f2/scope/over_delta.c`).
-
 #![allow(private_interfaces)]
-
 use super::*;
-use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
-use core::ffi::c_void;
-use core::ptr;
-use std::collections::HashSet;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::host::sift_pin_cache_unpin;
-use crate::shared::SiftCachePin;
-use crate::shared::SiftMeasMaskC;
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::cfg::structs::base_measures_of;
-use crate::scope::store::cow::api::sift_scope_dv_delta_put;
-use crate::scope::store::cow::api::sift_scope_live_cube_get;
-use crate::scope::store::cow::api::sift_scope_live_cube_put;
-use crate::scope::store::delta::api::sift_f2s_decode_dv_granules;
-use crate::scope::store::delta::api::sift_f2s_dv_entry_rows;
-use crate::scope::store::delta::api::sift_f2s_sink_add;
-use crate::scope::store::delta::api::sift_f2s_slot_dirty;
+use crate::scope::store::cfg::structs::{CScopeCfgFull, base_measures_of};
+use crate::scope::store::cow::api::{
+    sift_scope_dv_delta_put, sift_scope_live_cube_get, sift_scope_live_cube_put,
+};
+use crate::scope::store::delta::api::{
+    sift_f2s_decode_dv_granules, sift_f2s_dv_entry_rows, sift_f2s_sink_add, sift_f2s_slot_dirty,
+};
 use crate::scope::store::ent_rt::sift_f2s_owns;
 use crate::scope::store::hot_cache::{CSiftDvDeltaKey, CSiftLiveCubeKey};
 use crate::scope::store::hot_cache_mvcc::sift_scope_dv_delta_get;
-use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::over::core::span_has;
-use crate::scope::store::over::exec::DvSigStampFfi;
-use crate::scope::store::over::exec::sift_rs_f2b_live_dv_sig;
-use crate::scope::store::over::rowset::sift_rs_f2b_dv_entry_alloc;
-use crate::scope::store::over::rowset::sift_rs_f2b_match_slab_tids;
+use crate::scope::store::over::core::{CSiftMeasMask, span_has};
+use crate::scope::store::over::exec::{DvSigStampFfi, sift_rs_f2b_live_dv_sig};
+use crate::scope::store::over::rowset::{sift_rs_f2b_dv_entry_alloc, sift_rs_f2b_match_slab_tids};
+use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
 use crate::scope::store::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_invariant_fail, sift_pg_mcxt_create,
     sift_pg_mcxt_switch,
@@ -54,8 +34,13 @@ use crate::scope::store::slot_abi::{
 use crate::scope::store::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts};
 use crate::scope::store::types::sift_pg_rel_locator_copy;
-
-/// Replaces `sift_f2s_cached_slab_cells` (`src/col/f2/scope/over_delta.c`).
+use crate::shared::{SiftCachePin, SiftMeasMaskC};
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
+use std::collections::HashSet;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_cached_slab_cells(
     p_ptr: *mut CScopeParts,
@@ -68,12 +53,10 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
     cells: *mut u8,
     out: *mut sift_abi::HostMemCtx,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*p_ptr;
         let (a, sref) = (&*p.added.cast::<CScopeRowSetFull>(), &*sref_ptr);
         let mut rb = ptr::null_mut();
-
         pg_rs_call(p.rel, |eb| {
             sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb, eb)
         });
@@ -85,7 +68,6 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                 .collect();
             let mut at_arr = vec![0u32; cnt.max(1)];
             let mut missing_tid = 0u64;
-
             pg_rs_call(p.rel, |eb| {
                 crate::try_status!(sift_pg_w5a_href_rows(
                     p.rel,
@@ -125,7 +107,6 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
             });
         } else {
             let mut href = false;
-
             pg_rs_call(p.rel, |eb| {
                 crate::try_status!(sift_pg_w5a_l0_slab_read(
                     p.rel,
@@ -162,7 +143,6 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
         sift_pg_w5a_rowbuf_free(rb);
     }
 }
-
 pub(crate) unsafe fn fold_dv_entry(
     p_ptr: *mut CScopeParts,
     e_ptr: *const CScopeDvDeltaEntry,
@@ -170,7 +150,6 @@ pub(crate) unsafe fn fold_dv_entry(
     span: CSiftScopeSpan,
     k: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*p_ptr;
         let (sc, e) = (&*p.sc.cast::<CScopeCfgFull>(), &*e_ptr);
@@ -201,8 +180,6 @@ pub(crate) unsafe fn fold_dv_entry(
         }
     }
 }
-
-/// Replaces `sift_f2s_dv_delta_sink` (`src/col/f2/scope/over_delta.c`).
 pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     p_ptr: *mut CScopeParts,
     scope_key: i64,
@@ -422,9 +399,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     free_mask(&mask);
     true
 }
-
 pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*p_ptr;
         if p.nchanged != 0 || p.need_summary_excl {
@@ -464,7 +439,6 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
                 });
                 *ready = true;
                 *dv_sig = 0;
-
                 return false;
             }
             let st = slot_dv_stamp(p_ptr, s_ptr);
@@ -482,17 +456,14 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
                 settled_after = max_fxid(settled_after, max_fxid(s.d.max_xid, st.max_xid));
             }
         }
-
         *dv_sig = sift_rs_f2b_live_dv_sig(stamps.as_ptr(), stamps.len() as u32);
         *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_ALL_SETTLED) = all_settled;
         *parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_SETTLED_AFTER) =
             if all_settled { settled_after } else { 0 };
         *ready = true;
-
         true
     }
 }
-
 pub(crate) unsafe fn live_key(
     p_ptr: *const CScopeParts,
     scope_key: i64,
@@ -523,8 +494,6 @@ pub(crate) unsafe fn live_key(
         need: unsafe { *(&raw const p.need).cast() },
     }
 }
-
-/// Replaces `sift_f2s_live_cube_lookup` (`src/col/f2/scope/over_delta.c`).
 pub(crate) unsafe fn sift_f2s_live_cube_lookup(
     p_ptr: *mut CScopeParts,
     scope_key: i64,
@@ -534,28 +503,25 @@ pub(crate) unsafe fn sift_f2s_live_cube_lookup(
     out: *mut SiftScopeCubeAccC,
     have: *mut bool,
 ) -> bool {
-    if !unsafe { ensure_live_sig(p_ptr) } {
-        return false;
-    }
-    let key = unsafe { live_key(p_ptr, scope_key, month, unfiltered_excl, distinct) };
-    let mut is_empty = false;
-    let snap = unsafe { (*p_ptr).snap };
-    if !unsafe {
-        sift_scope_live_cube_get(
+    unsafe {
+        if !ensure_live_sig(p_ptr) {
+            return false;
+        }
+        let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
+        let (mut is_empty, snap) = (false, (*p_ptr).snap);
+        if !(sift_scope_live_cube_get(
             &raw const key,
             snap,
             sift_pg_vis_snap_xmin(snap),
             out.cast(),
             &mut is_empty,
-        )
-    } {
-        return false;
+        )) {
+            return false;
+        }
+        *have = !is_empty;
+        true
     }
-    unsafe { *have = !is_empty };
-    true
 }
-
-/// Replaces `sift_f2s_live_cube_store` (`src/col/f2/scope/over_delta.c`).
 pub(crate) unsafe fn sift_f2s_live_cube_store(
     p_ptr: *mut CScopeParts,
     scope_key: i64,
@@ -564,11 +530,11 @@ pub(crate) unsafe fn sift_f2s_live_cube_store(
     distinct: bool,
     cube: *const SiftScopeCubeAccC,
 ) {
-    if !unsafe { ensure_live_sig(p_ptr) } {
-        return;
-    }
-    let key = unsafe { live_key(p_ptr, scope_key, month, unfiltered_excl, distinct) };
     unsafe {
+        if !ensure_live_sig(p_ptr) {
+            return;
+        }
+        let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
         sift_scope_live_cube_put(
             &raw const key,
             (*p_ptr).snap,

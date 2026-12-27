@@ -1,16 +1,11 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use crate::plan::host::client::list_ptr;
 use crate::plan::host::inlines::{copy_string, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
 use crate::plan::host::scope::run::*;
-
+use crate::plan::host::{inspect, invoke, operations, pg};
 pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     match a.u[0] {
         1 if fd_get(a.p[0], FD_PARAM_PARAMKIND) != 1 => {
-            // PARAM_EXEC == 1, PARAM_EXTERN == 0
             let pk = fd_get(a.p[0], FD_PARAM_PARAMKIND);
             if pk != 0 || a.p[2].is_null() {
                 a.u[0] = if pk == 0 && a.i[0] != 0 { 2 } else { 0 };
@@ -130,7 +125,6 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     pth = FD_SIFTCOLDEF_PATH
                 );
                 let has_p = pth != 0 && unsafe { *(pth as usize as *const u8) } != 0;
-                // SIFT_COLS_VAR == 5, SIFT_COLD_DERIVED == 0x60
                 let hk = st != 5 && has_p && ln == 0 && (fl & 0x60) == 0;
                 (pa as i16 as u16, k, st, ty, fl, hk)
             } else {
@@ -278,7 +272,6 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
 }
 pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match (a.u[0], a.u[1]) {
             (1, 0) => {
@@ -364,11 +357,8 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     p2u(a.p[1]),
                     p2u(a.p[2])
                 )?);
-                // SiftFilterReg layout: { SiftRsOwned *own; SiftRsFilterReg *rs; }
-
                 *r.cast::<*mut c_void>() = own;
                 *r.cast::<*mut c_void>().add(1) = a.p[1];
-
                 a.p[0] = r;
                 Ok(true)
             }
@@ -445,7 +435,6 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         && s.scope == a.i[0] as c_int
                     {
                         s.used = invoke::call!(sift_cache_tick, u64)?;
-
                         ptr::copy_nonoverlapping(s.legs.as_ptr(), a.p[0].cast::<SiftScopeLeg>(), 2);
                         *a = SiftApArgs::default()
                             .with_u(&[1, g])
@@ -535,7 +524,6 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             (4, 2) => {
                 let q = a.p[0];
                 let (np, nv) = (a.u[2] as usize, a.u[3] as usize);
-
                 ptr::write_bytes(q.cast::<u8>(), 0, struct_size(SZ_SIFTAGGCARDQUERY) as usize);
                 let preds = fd_addr(q, FD_SIFTAGGCARDQUERY_PREDS);
                 let eq = fd_addr(q, FD_SIFTAGGCARDQUERY_EQ);
@@ -630,12 +618,9 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
     }
 }
-
-/// `intVal` of the `i`th `Integer` node of a jsonb key qual.
 fn int_val(q: *mut c_void, i: i64) -> i64 {
     inspect::integer_value(u2p(list_ptr(q.cast(), i))) as i64
 }
-
 fn put_values(a: &SiftApArgs, v: &[u64], n: &[bool]) -> Result<(), SiftError> {
     invoke::call!(
         tuplestore_putvalues,
@@ -647,7 +632,6 @@ fn put_values(a: &SiftApArgs, v: &[u64], n: &[bool]) -> Result<(), SiftError> {
     )?;
     Ok(())
 }
-
 const AGG_REL_FIELDS: [u16; 6] = [
     FD_SIFTAGGREL_TABLE,
     FD_SIFTAGGREL_RELOID,

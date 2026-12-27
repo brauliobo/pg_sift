@@ -1,35 +1,22 @@
-//! Direct Rust implementations replacing `src/host_pg/agg_exec_prune.c`:
-//! `sift_agg_part_prune_{plan,exec,pack,unpack,packed,at_start,start_share}`.
-//!
-//! All partition-pruning orchestration, loops, array element iteration, and
-//! recursive `match_level` traversal execute in Rust; pure outcome/share math
-//! delegates to `sift_planner::analytical_plan::part_prune_outcome` and
-//! `sift_cost::plan_cost::part_prune_start_share`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_agg_vexpr::pipe::mode_preserves_dim;
-use sift_cost::plan_cost::part_prune_start_share;
-use sift_host::SiftError;
-use sift_planner::analytical_plan::part_prune_outcome;
-
 use crate::abi::pg_leaves::check_interrupts;
-use crate::abi::spec::CSiftAggSpec;
-
 use crate::abi::pg_leaves::{c_try, fast, p_u64, u64_p};
 use crate::abi::pg_sys::lappend;
+use crate::abi::spec::CSiftAggSpec;
 use crate::common::{pg_bms_count, pg_bms_next, pg_list_len, pg_list_nth, pg_run_void};
 use crate::host::{
     agg_planned_qual_may_raise, sift_agg_qual_eval_null_test, sift_agg_qual_optional_param,
 };
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_agg_vexpr::pipe::mode_preserves_dim;
+use sift_cost::plan_cost::part_prune_start_share;
+use sift_host::SiftError;
+use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use sift_pg_base::sys::pg_layout;
 use sift_pg_core::sys::crt::host_cb::pg_op as host_op;
-
-use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
+use sift_planner::analytical_plan::part_prune_outcome;
 const EXEC_FLAG_EXPLAIN_GENERIC: c_int = 0x0002;
 const DEFAULT_INEQ_SEL: f64 = 0.3333333333333333;
-
 unsafe extern "C" {
     fn sift_prune_paths(
         root: *mut sift_abi::HostPlannerInfo,
@@ -118,27 +105,21 @@ unsafe extern "C" {
 fn bms_is_empty(bms: *mut sift_abi::PgBitmapset) -> Result<bool, SiftError> {
     Ok(pg_bms_count(bms)? == 0)
 }
-
 fn bms_intersect(
     a_bms: *mut c_void,
     b_bms: *mut c_void,
 ) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    // SAFETY: Both sets are live in the current query context.
     unsafe { c_try(|| bms_int_members(a_bms.cast(), b_bms.cast())) }
 }
-
 unsafe fn plan_prune_unit_rs(
     root: *mut sift_abi::HostPlannerInfo,
     parent: *mut c_void,
     subpaths: *mut c_void,
     quals: *mut sift_abi::PgList,
 ) -> Result<(bool, *mut c_void, *mut c_void, *mut c_void), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nq = pg_list_len(quals)?;
-
-        let mut array = ptr::null_mut();
-        let mut q_list = ptr::null_mut();
+        let (mut array, mut q_list) = (ptr::null_mut(), ptr::null_mut());
         for idx in 0..nq {
             q_list = c_try(|| {
                 sift_prune_rewrite(root, parent, quals, idx as c_int, q_list, &mut array)
@@ -149,9 +130,7 @@ unsafe fn plan_prune_unit_rs(
         if prune.is_null() {
             return Ok((false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()));
         }
-        let mut rels = ptr::null_mut();
-        let mut used = false;
-        let mut has_initial = false;
+        let (mut rels, mut used, mut has_initial) = (ptr::null_mut(), false, false);
         for idx in 0..n_levels {
             rels = c_try(|| {
                 sift_prune_relations(root, prune, idx, rels, &mut used, &mut has_initial)
@@ -161,21 +140,14 @@ unsafe fn plan_prune_unit_rs(
         Ok((has_initial, prune, rels, used_array))
     }
 }
-
-/// Plans partition pruning for `parent`/`leaves` into `spec` (`sift_agg_part_prune_plan`).
-///
-/// # Safety
-/// `root`, `parent`, `leaves`, and `spec` must be valid.
 pub unsafe extern "C" fn sift_agg_part_prune_plan(
     root: *mut sift_abi::HostPlannerInfo,
     parent: *mut c_void,
     leaves: *mut c_void,
     spec: *mut CSiftAggSpec,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
-        let mut subpaths = ptr::null_mut();
-        let mut ordered = ptr::null_mut();
+        let (mut subpaths, mut ordered) = (ptr::null_mut(), ptr::null_mut());
         let quals = c_try(|| sift_prune_paths(root, parent, leaves, &mut subpaths, &mut ordered))?;
         if quals.is_null() {
             return Ok(());
@@ -186,7 +158,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
         sp.prune = prune;
         sp.prune_rels = rels;
         sp.prune_array = arr;
-
         for idx in 0..n_ord {
             unsafe extern "C" {
                 fn list_make1_impl(t: c_int, d: *mut c_void) -> *mut sift_abi::PgList;
@@ -217,7 +188,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
                     } else {
                         c_try(|| list_make1_impl(pg_layout().t_list, other))?.cast()
                     };
-
                     let (has_init, plan, rels, arr) =
                         plan_prune_unit_rs(root, parent, subpaths, clauses.cast())?;
                     if has_init {
@@ -232,7 +202,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
         Ok(())
     });
 }
-
 unsafe fn part_prune_keep_unit(
     nparts: c_int,
     prune: *mut c_void,
@@ -241,7 +210,6 @@ unsafe fn part_prune_keep_unit(
     ps: *mut c_void,
     eflags: c_int,
 ) -> Result<Option<*mut c_void>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if prune.is_null() || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) != 0 {
             return Ok(None);
@@ -251,15 +219,12 @@ unsafe fn part_prune_keep_unit(
                 return Ok(None);
             }
         }
-
-        let mut groups = 0;
-        let mut length = 0;
+        let (mut groups, mut length) = (0, 0);
         let ctx = c_try(|| sift_prune_begin(prune, prune_array, ps, &mut groups, &mut length))?;
         let run = (|| -> Result<(), SiftError> {
             let mut offset = 0;
             for group in 0..groups {
-                let mut count = 0;
-                let mut kept = 0;
+                let (mut count, mut kept) = (0, 0);
                 let levels = c_try(|| {
                     sift_prune_levels(
                         ctx,
@@ -298,7 +263,6 @@ unsafe fn part_prune_keep_unit(
         result.map(Some)
     }
 }
-
 unsafe fn part_prune_keep_all_rs(
     nparts: c_int,
     prune: *mut c_void,
@@ -308,13 +272,11 @@ unsafe fn part_prune_keep_all_rs(
     ps: *mut c_void,
     eflags: c_int,
 ) -> Result<Option<*mut c_void>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (prune.is_null() && prune_opt.is_null()) || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) != 0 {
             return Ok(None);
         }
-        let mut keep = ptr::null_mut();
-        let mut ran = false;
+        let (mut keep, mut ran) = (ptr::null_mut(), false);
         if let Some(k) = part_prune_keep_unit(nparts, prune, prune_rels, prune_array, ps, eflags)? {
             keep = k;
             ran = true;
@@ -356,18 +318,12 @@ unsafe fn part_prune_keep_all_rs(
         Ok(ran.then_some(keep))
     }
 }
-
-/// Prunes partitions in `spec` at executor startup (`sift_agg_part_prune_exec`).
-///
-/// # Safety
-/// `spec` and `ps` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_exec(
     spec: *mut CSiftAggSpec,
     ps: *mut c_void,
     eflags: c_int,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let sp = &mut *spec;
         let Some(keep) = part_prune_keep_all_rs(
@@ -394,7 +350,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(
         sp.parts_none = parts_none;
         let ncols = sp.part_ncols.max(0) as usize;
         if kept_cnt == 0 {
-            // Single surviving dummy slot 0 already at index 0.
         } else {
             let mut n = 0usize;
             let mut k = pg_bms_next(keep.cast(), -1)?;
@@ -418,15 +373,9 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(
         Ok(())
     });
 }
-
-/// Packs partition pruning lists from `s` (`sift_agg_part_prune_pack`).
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_pack(s: *const CSiftAggSpec) -> *mut c_void {
     let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let sp = &*s;
         if sp.prune.is_null() && sp.prune_opt.is_null() {
@@ -445,14 +394,8 @@ pub unsafe extern "C" fn sift_agg_part_prune_pack(s: *const CSiftAggSpec) -> *mu
     });
     out
 }
-
-/// Unpacks partition pruning lists into `s` (`sift_agg_part_prune_unpack`).
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_unpack(p: *mut c_void, s: *mut CSiftAggSpec) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let sp = &mut *s;
         if p.is_null() {
@@ -474,11 +417,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_unpack(p: *mut c_void, s: *mut CSif
         Ok(())
     });
 }
-
-/// Runs partition pruning directly from a packed list (`sift_agg_part_prune_packed`).
-///
-/// # Safety
-/// `ps` and `k` must be valid.
 pub unsafe extern "C" fn sift_agg_part_prune_packed(
     p: *mut c_void,
     np: c_int,
@@ -487,7 +425,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_packed(
     k: *mut *mut sift_abi::PgBitmapset,
 ) -> bool {
     let mut ran = false;
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let (pr, pr_rels, pr_arr, pr_opt) = if p.is_null() {
             (
@@ -517,33 +454,22 @@ pub unsafe extern "C" fn sift_agg_part_prune_packed(
     });
     ran
 }
-
-/// Returns whether `spec` has startup partition pruning steps (`sift_agg_part_prune_at_start`).
-///
-/// # Safety
-/// `spec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_at_start(spec: *const CSiftAggSpec) -> bool {
-    // SAFETY: `spec` is valid.
-    let sp = unsafe { &*spec };
-    if sp.prune.is_null() {
-        return false;
+    unsafe {
+        let sp = &*spec;
+        if sp.prune.is_null() {
+            return false;
+        }
+        sift_prune_startup(sp.prune)
     }
-    // SAFETY: The spec owns the live pruning plan.
-    unsafe { sift_prune_startup(sp.prune) }
 }
-
-/// Estimates surviving partition share at scan startup (`sift_agg_part_prune_start_share`).
-///
-/// # Safety
-/// `root` and `spec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_start_share(
     root: *mut sift_abi::HostPlannerInfo,
     spec: *const CSiftAggSpec,
     nparts: c_int,
 ) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = &*spec;
         if sp.prune.is_null() {
@@ -551,8 +477,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_start_share(
         }
         let mut share = 1.0;
         pg_run_void(|| {
-            let mut equal = false;
-            let mut length = 0.0;
+            let (mut equal, mut length) = (false, 0.0);
             share = if !c_try(|| {
                 sift_prune_share(root, sp.prune, sp.prune_array, &mut equal, &mut length)
             })? {

@@ -1,28 +1,17 @@
-//! Live C-ABI exports for `src/agg/par/ffi.h` (`sift_agg_window_whole_fits`,
-//! `sift_agg_window_whole_cost`), replacing `src/agg/win/whole.c` (40 LOC).
-
 use crate::abi::pg_sys::cpu_operator_cost;
+use crate::consts::SWIN_ROW_NUMBER;
 use crate::pg::externs::work_mem;
+use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::partsort::sift_win_ps_elem_size;
+use crate::win::stream_abi::{CSiftWinTopK, CSiftWindowSpec};
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-
-use crate::shared::plan::expr_lower::CSiftAggInput;
-
-use crate::consts::SWIN_ROW_NUMBER;
-
-use crate::win::stream_abi::CSiftWinTopK;
-
-use crate::win::stream_abi::CSiftWindowSpec;
-
-use crate::unnest::leaf::CSiftAggWindowSpec;
-
 fn rows_held(spec: &CSiftAggWindowSpec, rows: f64) -> f64 {
     if !spec.win.topk.active {
         return rows;
     }
     let func_idx = spec.win.topk.func as usize;
-    // SAFETY: `spec.win.funcs` covers `spec.win.topk.func`.
     let kind = unsafe { (*spec.win.funcs.add(func_idx)).kind };
     if kind == SWIN_ROW_NUMBER {
         rows.min(2.0 * (spec.win.topk.k as f64) + 2.0)
@@ -30,17 +19,11 @@ fn rows_held(spec: &CSiftAggWindowSpec, rows: f64) -> f64 {
         rows
     }
 }
-
-/// Checks whether a whole-input unpartitioned window sort fits `work_mem / 4` (`sift_agg_window_whole_fits`).
-///
-/// # Safety
-/// `spec_raw` and `in_raw` must be valid pointers.
 pub unsafe fn sift_agg_window_whole_fits(
     spec_raw: *const c_void,
     in_raw: *const c_void,
     rows: f64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spec, inp) = (
             &*spec_raw.cast::<CSiftAggWindowSpec>(),
@@ -56,13 +39,7 @@ pub unsafe fn sift_agg_window_whole_fits(
         held * row_bytes <= f64::from(wm) * 1024.0 / 4.0
     }
 }
-
-/// Estimates sort cost for a whole-input unpartitioned window (`sift_agg_window_whole_cost`).
-///
-/// # Safety
-/// `spec_raw` must be a valid pointer.
 pub unsafe fn sift_agg_window_whole_cost(spec_raw: *const c_void, rows: f64) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = &*spec_raw.cast::<CSiftAggWindowSpec>();
         let held = rows_held(spec, rows).max(2.0);
@@ -71,18 +48,15 @@ pub unsafe fn sift_agg_window_whole_cost(spec_raw: *const c_void, rows: f64) -> 
         2.0 * op_cost * rows * held.log2() * f64::from(n_ord)
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftWinTopK>() == 16);
     assert!(offset_of!(CSiftWinTopK, active) == 0);
     assert!(offset_of!(CSiftWinTopK, func) == 4);
     assert!(offset_of!(CSiftWinTopK, k) == 8);
-
     assert!(size_of::<CSiftWindowSpec>() == 96);
     assert!(offset_of!(CSiftWindowSpec, n_ord) == 8);
     assert!(offset_of!(CSiftWindowSpec, funcs) == 16);
     assert!(offset_of!(CSiftWindowSpec, topk) == 24);
-
     assert!(size_of::<CSiftAggWindowSpec>() == 3824);
     assert!(offset_of!(CSiftAggWindowSpec, win) == 8);
 };

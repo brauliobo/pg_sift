@@ -2,11 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::plan::host::inlines::{host_op, pack, pointer_op};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, operations, pg};
 pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;
     let k = io.i[0];
@@ -131,7 +127,6 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         14 => {
             let br = invoke::call!(sift_hybrid_a_bridge, ptr_ptr_bool_bool, a1, 0, 0)?;
-            // read stats.{empty, point} via op 29 sub 21? Actually SiftHybridRun.stats is at offset via sub 21!
             let st = invoke::hybrid_stats_flags(a1)?;
             io.out[1] = st;
             Ok(br)
@@ -350,7 +345,6 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             6 => {
                 io.out[1] = if a3 != 0 {
-                    // ParallelContext.nworkers is read via try_fn/fd? Actually add simple check!
                     invoke::worker_count(a3)?
                 } else {
                     0
@@ -492,7 +486,6 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             )),
             29 => {
                 host_op!(ap, scope_catalog, p = [u2p(a2)], i = [1], u = [1])?;
-                // Actually `rd_index->indnatts` via syscache or op_e(operations::star_exec, 2) -> let's use op_e(operations::star_exec, 2)!
                 let mut r2 = SiftApArgs::default();
                 r2.p[0] = u2p(a2);
                 r2.i[0] = 2;

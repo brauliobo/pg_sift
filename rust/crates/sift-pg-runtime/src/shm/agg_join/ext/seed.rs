@@ -1,65 +1,36 @@
-//! Extension callbacks for `agg_plan_join_c.c`: empty_reads (300..307) and seed (200..212).
-
+use crate::shm::agg_join::ext::pairs;
+use crate::shm::agg_join::{call_join, exports};
 use core::ffi::c_void;
-
 use sift_host::SiftError;
-use sift_planner::join::empty_reads::EmptyPathStep;
-use sift_planner::join::empty_reads::classify_probe_key_first_join;
-use sift_planner::join::empty_reads::decode_empty_step;
-use sift_planner::join::empty_reads::eval_empty_reads_all;
-use sift_planner::join::empty_reads::lateral_arm_precheck;
-use sift_planner::join::shape_plan::RelSet;
-
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_late_col, sift_agg_late_key,
 };
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
-use sift_pg_agg_plan::plan::join::pg::ExprCbHeader;
-use sift_pg_agg_plan::plan::join::pg::SVD_ARITH;
-use sift_pg_agg_plan::plan::join::pg::SVD_NUM_EXPR;
-use sift_pg_agg_plan::plan::join::pg::bms_from_u32s;
-use sift_pg_agg_plan::plan::join::pg::bms_is_member;
-use sift_pg_agg_plan::plan::join::pg::jpg;
-use sift_pg_agg_plan::plan::join::pg::jpg_in;
-use sift_pg_agg_plan::plan::join::pg::jpg4;
-use sift_pg_agg_plan::plan::join::pg::list_append;
-use sift_pg_agg_plan::plan::join::pg::list_concat;
-use sift_pg_agg_plan::plan::join::pg::list_copy;
-use sift_pg_agg_plan::plan::join::pg::list_len;
-use sift_pg_agg_plan::plan::join::pg::list_member_ptr;
-use sift_pg_agg_plan::plan::join::pg::list_nth;
-use sift_pg_agg_plan::plan::join::pg::p_u64;
-use sift_pg_agg_plan::plan::join::pg::pc_u64;
-use sift_pg_agg_plan::plan::join::pg::pg_cfi;
-use sift_pg_agg_plan::plan::join::pg::pg_copy_object;
-use sift_pg_agg_plan::plan::join::pg::pg_cost_gucs;
-use sift_pg_agg_plan::plan::join::pg::pg_expr_type_mod_coll;
-use sift_pg_agg_plan::plan::join::pg::pg_node_tag;
-use sift_pg_agg_plan::plan::join::pg::pg_pull_var_clause;
-use sift_pg_agg_plan::plan::join::pg::pg_var_info;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::u64_pm;
-
-use crate::shm::agg_join::call_join;
-use crate::shm::agg_join::exports;
-use crate::shm::agg_join::ext::pairs;
-
+use sift_pg_agg_plan::plan::join::pg::{
+    ExprCbHeader, SVD_ARITH, SVD_NUM_EXPR, bms_from_u32s, bms_is_member, jpg, jpg_in, jpg4,
+    list_append, list_concat, list_copy, list_len, list_member_ptr, list_nth, p_u64, pc_u64,
+    pg_cfi, pg_copy_object, pg_cost_gucs, pg_expr_type_mod_coll, pg_node_tag, pg_pull_var_clause,
+    pg_var_info, u64_p, u64_pm,
+};
+use sift_planner::join::empty_reads::{
+    EmptyPathStep, classify_probe_key_first_join, decode_empty_step, eval_empty_reads_all,
+    lateral_arm_precheck,
+};
+use sift_planner::join::shape_plan::RelSet;
 #[repr(C)]
 struct RescanWalk {
     hdr: ExprCbHeader,
     root: u64,
     depth: i32,
 }
-
 #[repr(C)]
 struct CoveredArmCtx {
     hdr: ExprCbHeader,
     root: u64,
     rcx: u64,
 }
-
 #[repr(C)]
 struct ValuesSubstCtx {
     hdr: ExprCbHeader,
@@ -67,18 +38,15 @@ struct ValuesSubstCtx {
     row: u64,
     ok: bool,
 }
-
 pub fn cb_walk_subplan_may_vary(ctx: *mut c_void, n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
     pg_cfi(false)?;
     let tag = pg_node_tag(n)?;
-    // SIFT_SKIP_CONST_LIST: IntList(36), OidList(37), XidList(38)
     if matches!(tag, 36..=38) {
         return Ok(false);
     }
-    // SAFETY: `ctx` is a valid `*mut RescanWalk`.
     let w = unsafe { &mut *ctx.cast::<RescanWalk>() };
     if tag == 3 {
         let pkind = (jpg4(35, n, 0, 0, &[])?[0] & 0xffff_ffff) as u32;
@@ -131,12 +99,10 @@ pub fn cb_walk_subplan_may_vary(ctx: *mut c_void, n: u64) -> Result<bool, SiftEr
         Ok(jpg(17, n, u64_pm(w), 1)? != 0)
     }
 }
-
 pub fn cb_mutate_strip_covered(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
     }
-    // SAFETY: `ctx` is a valid `*mut CoveredArmCtx`.
     let c = unsafe { &*ctx.cast::<CoveredArmCtx>() };
     if pg_node_tag(n)? == 16 && call_join(133, &[c.root, n, c.rcx])? != 0 {
         let cx = jpg4(36, n, 0, 0, &[])?;
@@ -153,7 +119,6 @@ pub fn cb_mutate_strip_covered(ctx: *mut c_void, n: u64) -> Result<u64, SiftErro
     }
     jpg(17, n, ctx as usize as u64, 0)
 }
-
 fn values_cell_const(row: u64, att: i32) -> Result<u64, SiftError> {
     if att < 1 || (att as usize) > list_len(row)? {
         return Ok(0);
@@ -164,9 +129,7 @@ fn values_cell_const(row: u64, att: i32) -> Result<u64, SiftError> {
     }
     Ok(if pg_node_tag(cell)? == 2 { cell } else { 0 })
 }
-
 pub fn cb_mutate_subst_values(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> {
-    // SAFETY: `ctx` is a valid `*mut ValuesSubstCtx`.
     let c = unsafe { &mut *ctx.cast::<ValuesSubstCtx>() };
     if n == 0 || !c.ok {
         return Ok(0);
@@ -186,7 +149,6 @@ pub fn cb_mutate_subst_values(ctx: *mut c_void, n: u64) -> Result<u64, SiftError
     }
     jpg(17, n, u64_pm(c), 0)
 }
-
 pub(crate) fn handle_er_ext(
     op: u32,
     a: u64,
@@ -495,7 +457,6 @@ pub(crate) fn handle_er_ext(
                 }
                 let rcx_args = jpg4(36, b, 0, 0, &[])?[0];
                 let w0_res = jpg4(37, list_nth(rcx_args, 0)?, 0, 0, &[])?[1];
-                // SAFETY: `p1[0]` is `&p->spec`.
                 let sp = unsafe { &*pc_u64::<CSiftAggSpec>(p1[0]) };
                 let parse = jpg4(52, p0[0], 0, 0, &[])?[0];
                 let having = jpg4(44, parse, 0, 0, &[])?[0];
@@ -524,7 +485,6 @@ pub(crate) fn handle_er_ext(
     }
     Ok(out)
 }
-
 pub(crate) fn handle_seed_ext(
     op: u32,
     a: u64,
@@ -532,7 +492,6 @@ pub(crate) fn handle_seed_ext(
     c: i32,
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {

@@ -1,11 +1,19 @@
-//! Full Rust implementation of Sift Hybrid Scan / Aggregate planning, semi-join
-//! rewriting, structured qual pushdown, and parallel hybrid aggregate path emission.
-
 #[cfg(feature = "host-pg")]
 pub mod host;
-
+use crate::guard::opt_slice;
+use crate::hooks::{pg_node_list, pg_op};
+use crate::plan::consts::{
+    PVC_RECURSE_AGGREGATES_LONG as PVC_RECURSE_AGGREGATES, SHQ_EXISTS_LONG as SHQ_EXISTS,
+    SHQ_RESIDUAL_LONG as SHQ_RESIDUAL,
+};
+use crate::plan::consts::{PVC_RECURSE_PLACEHOLDERS, TAG_PARAM, TAG_VAR};
+use crate::plan::consts::{TAG_OPEXPR, TAG_SAOP};
+use crate::plan::hybrid::semi::{
+    S1HybQualsHost, S1SemiHost, build_agg_plan, build_scan_plan, has_param_tree, hybrid_key_set,
+    is_exists_clause, is_hybrid_plan_tree, score_outside,
+};
+use crate::plan::s1::host::{S1Io, pg_list_op, pg_make_const, s1_ast, s1_ast_6, s1_bms, s1_exec_6};
 use core::ffi::c_int;
-
 use sift_abi::pg::{FLOAT8OID, NUMERICOID};
 use sift_col_am::hybrid_quals::run_hybrid_qual_pushable;
 use sift_col_am::hybrid_semi::run_exists_as_arrays;
@@ -20,28 +28,11 @@ use sift_ht::hybrid_plan::{
     HybIndexMeta, HybPlanHost, HybPtr, HybPushRes, HybRiInfo, HybScanChoiceOut, hyb_col_holds,
     hyb_key_set_cap, hyb_or_cols_readable, hyb_run_agg_paths, hyb_run_scan_pathlist,
 };
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_planner::hybrid_scan::{
     hybrid_par_choose_strategy, hybrid_par_nworkers, hybrid_par_total_cost,
 };
-
-use crate::guard::opt_slice;
-use crate::hooks::{pg_node_list, pg_op};
-use crate::plan::s1::host::{S1Io, pg_list_op, pg_make_const, s1_ast, s1_ast_6, s1_bms, s1_exec_6};
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-
-use crate::plan::hybrid::semi::{
-    S1HybQualsHost, S1SemiHost, build_agg_plan, build_scan_plan, has_param_tree, hybrid_key_set,
-    is_exists_clause, is_hybrid_plan_tree, score_outside,
-};
-
-use crate::plan::consts::{PVC_RECURSE_PLACEHOLDERS, TAG_PARAM, TAG_VAR};
-use crate::plan::consts::{TAG_OPEXPR, TAG_SAOP};
-
-use crate::plan::consts::PVC_RECURSE_AGGREGATES_LONG as PVC_RECURSE_AGGREGATES;
-use crate::plan::consts::SHQ_EXISTS_LONG as SHQ_EXISTS;
-use crate::plan::consts::SHQ_RESIDUAL_LONG as SHQ_RESIDUAL;
 const SIFT_HYB_PAR_MIN_ROWS: f64 = 2000.0;
-
 #[inline]
 const fn dir_to_i32(d: HybridDir) -> i32 {
     match d {
@@ -52,7 +43,6 @@ const fn dir_to_i32(d: HybridDir) -> i32 {
         HybridDir::Or => HYB_DIR_OR,
     }
 }
-
 fn ptrs_to_pg_list(s: &[HybPtr]) -> Result<u64, SiftError> {
     if s.is_empty() {
         return Ok(0);
@@ -60,7 +50,6 @@ fn ptrs_to_pg_list(s: &[HybPtr]) -> Result<u64, SiftError> {
     let vals: Vec<u64> = s.iter().map(|p| p.0).collect();
     pg_node_list(&vals, false)
 }
-
 fn ints_to_pg_list(s: &[i32]) -> Result<u64, SiftError> {
     let mut l = 0u64;
     for &v in s {
@@ -68,7 +57,6 @@ fn ints_to_pg_list(s: &[i32]) -> Result<u64, SiftError> {
     }
     Ok(l)
 }
-
 fn f64s_to_pg_list(s: &[f64]) -> Result<u64, SiftError> {
     let mut vals = Vec::with_capacity(s.len());
     for &f in s {
@@ -85,7 +73,6 @@ fn f64s_to_pg_list(s: &[f64]) -> Result<u64, SiftError> {
     }
     pg_node_list(&vals, false)
 }
-
 fn initplan_info(root: u64, param: u64) -> Result<(bool, i64, f64), SiftError> {
     if param == 0 || pg_op(9, param, 0, 0)? != TAG_PARAM {
         return Ok((false, 0, 0.0));
@@ -111,7 +98,6 @@ fn initplan_info(root: u64, param: u64) -> Result<(bool, i64, f64), SiftError> {
     }
     Ok((false, 0, 0.0))
 }
-
 fn min_path_cost(root: u64, rel: u64) -> Result<f64, SiftError> {
     let pl = s1_ast_6(50, [root, rel, 0, 0, 0, 0], 4, 1)?[0];
     let n = pg_op(1, pl, 0, 0)? as i64;
@@ -130,7 +116,6 @@ fn min_path_cost(root: u64, rel: u64) -> Result<f64, SiftError> {
     }
     Ok(best)
 }
-
 struct S1HybPlanHost {
     root: u64,
     rel: u64,
@@ -144,7 +129,6 @@ struct S1HybPlanHost {
     tbl_relid: u32,
     scan_tlist: u64,
 }
-
 impl S1HybPlanHost {
     fn col_holds_var(&self, ix: u64, colrel: u64, v: u64) -> Result<bool, SiftError> {
         let vp = pg_op(10, v, 0, 0)?;
@@ -169,7 +153,6 @@ impl S1HybPlanHost {
         }
         let ixi = s1_ast_6(50, [ix, 0, 0, 0, 0, 0], 1, 0)?;
         let nkey = (ixi[1] >> 32) as usize;
-        // SAFETY: `indexkeys` covers `nkey` `int` entries.
         let keys = unsafe { opt_slice(ixi[2] as usize as *const c_int, nkey) };
         let Some(col) = keys.iter().position(|&k| k == c_int::from(attno)) else {
             return Ok(false);
@@ -190,7 +173,6 @@ impl S1HybPlanHost {
             (bits & 8) != 0,
         ))
     }
-
     fn par_add_agg_path(
         &self,
         e_rows: f64,
@@ -261,11 +243,9 @@ impl S1HybPlanHost {
         Ok(())
     }
 }
-
 unsafe extern "C" {
     fn sift_ap_hyb_init(scratch: *mut core::ffi::c_void);
 }
-
 fn prepare_hybrid(root: u64, rel: u64, scratch: u64) -> Result<bool, SiftError> {
     let sh = s1_ast_6(50, [root, rel, 0, 0, 0, 0], 0, 0)?;
     if (sh[2] >> 32) == 0 {
@@ -274,14 +254,12 @@ fn prepare_hybrid(root: u64, rel: u64, scratch: u64) -> Result<bool, SiftError> 
     let ixl = sh[3];
     for i in 0..(pg_op(1, ixl, 0, 0)? as i64) {
         if (s1_ast_6(50, [pg_op(2, ixl, 0, i)?, 0, 0, 0, 0, 0], 1, 0)?[1] & 1) != 0 {
-            // SAFETY: both hybrid entries supply a writable ApHybPlanScratch for this call.
             unsafe { sift_ap_hyb_init(scratch as *mut _) };
             return Ok(true);
         }
     }
     Ok(false)
 }
-
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     match entry {
         210 => {

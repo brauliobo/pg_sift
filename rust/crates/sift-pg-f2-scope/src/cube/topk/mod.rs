@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/topk.c`.
-//!
-//! Ring decoders/encoders, month-map accumulator and binary-search reader,
-//! newest-row Top-K queries, tie collection, and ring candidate selection.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_GRANULE_ROW_BITS, SIFT_GRANULE_ROW_MASK, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_MONTHS,
     SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL, SIFT_MMAP_BITSET, SIFT_MMAP_LIST16, SIFT_MMAP_LIST32,
@@ -38,10 +26,13 @@ use crate::f2::cube::object_excl::{
 };
 use crate::f2::cube::wire::{put_pod, si_append};
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod monthmap;
 pub(crate) mod rings;
-
 pub use monthmap::{
     sift_rs_f2a_mmap_write, sift_rs_f2a_scope_monthmap_bucket_granules,
     sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_ngranules,
@@ -51,9 +42,7 @@ pub(crate) use rings::{
     sift_rs_f2a_scope_latest, sift_rs_f2a_scope_latest_ring, sift_rs_f2a_scope_monthmap_granules,
     sift_rs_f2a_scope_ring_ties, sift_scope_rings_pick,
 };
-
 const MMAP_SORTED_MAX: u32 = 16;
-
 #[inline]
 const fn topk_entry_size(wide: bool) -> u32 {
     if wide {
@@ -62,21 +51,17 @@ const fn topk_entry_size(wide: bool) -> u32 {
         size_of::<SiftScopeTopKEntryC>() as u32
     }
 }
-
 #[inline]
 const fn l2x_present(ring: u32) -> u16 {
     1u16 << (ring - 1)
 }
-
 #[inline]
 const fn l2x_partial(ring: u32) -> u16 {
     1u16 << (3 + ring)
 }
-
 #[inline]
 fn root_extra(r: &SiftScopeL2RootC) -> SiftScopeL2ExtraTopKC {
     let mut x = SiftScopeL2ExtraTopKC::default();
-    // SAFETY: `r.reserved1[0]` is 8 bytes matching `SiftScopeL2ExtraTopKC`.
     unsafe {
         ptr::copy_nonoverlapping(
             ptr::from_ref(&r.reserved1[0]).cast::<u8>(),
@@ -86,30 +71,24 @@ fn root_extra(r: &SiftScopeL2RootC) -> SiftScopeL2ExtraTopKC {
     }
     x
 }
-
-/// # Safety
-/// `slot` (for `n` entries) and `out` (for `n` entries) must be valid.
 pub(crate) unsafe fn sift_topk_read(
     slot: *const c_char,
     n: u32,
     wide: bool,
     out: *mut SiftScopeNewestC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut prev_time = 0i64;
         #[allow(clippy::needless_range_loop)]
         for i in 0..n {
             let mut entry = if wide {
                 let mut e = SiftScopeTopKEntryWideC::default();
-
                 ptr::copy_nonoverlapping(
                     slot.add((i as usize) * size_of::<SiftScopeTopKEntryWideC>())
                         .cast::<u8>(),
                     ptr::from_mut(&mut e).cast::<u8>(),
                     size_of::<SiftScopeTopKEntryWideC>(),
                 );
-
                 SiftScopeNewestC {
                     time: e.time,
                     gidx: e.gidx,
@@ -117,14 +96,12 @@ pub(crate) unsafe fn sift_topk_read(
                 }
             } else {
                 let mut e = SiftScopeTopKEntryC::default();
-
                 ptr::copy_nonoverlapping(
                     slot.add((i as usize) * size_of::<SiftScopeTopKEntryC>())
                         .cast::<u8>(),
                     ptr::from_mut(&mut e).cast::<u8>(),
                     size_of::<SiftScopeTopKEntryC>(),
                 );
-
                 let loc = e.loc;
                 SiftScopeNewestC {
                     time: e.time,
@@ -140,15 +117,11 @@ pub(crate) unsafe fn sift_topk_read(
         }
     }
 }
-
-/// # Safety
-/// `hdr` must be valid.
 pub(crate) fn sift_hdr_rings(hr: &SiftScopeMetaHeaderC) -> u32 {
     if (hr.flags & SIFT_SMETA_MULTI_TOPK) == 0 {
         return 1;
     }
     let mut d = SiftScopeTopKDescC::default();
-    // SAFETY: copies 8-byte descriptor from `reserved[0]`.
     unsafe {
         ptr::copy_nonoverlapping(
             ptr::from_ref(&hr.reserved[0]).cast::<u8>(),
@@ -158,11 +131,7 @@ pub(crate) fn sift_hdr_rings(hr: &SiftScopeMetaHeaderC) -> u32 {
     }
     u32::from(d.ntopk_rings).max(1)
 }
-
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_ring_count(r: *const SiftScopeL2RootC, ring: u32) -> u32 {
-    // SAFETY: `r` is valid.
     let rr = unsafe { &*r };
     if ring == 0 {
         u32::from(rr.topk_count)
@@ -170,29 +139,16 @@ pub unsafe fn sift_ring_count(r: *const SiftScopeL2RootC, ring: u32) -> u32 {
         u32::from(root_extra(rr).extra_count[(ring - 1) as usize])
     }
 }
-
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_ring_start(r: *const SiftScopeL2RootC, ring: u32, wide: bool) -> u32 {
     let mut n = 0u32;
     for j in 0..ring {
-        // SAFETY: `r` is valid.
         n += unsafe { sift_ring_count(r, j) };
     }
     n * topk_entry_size(wide)
 }
-
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_rings_bytes(r: *const SiftScopeL2RootC, nrings: u32, wide: bool) -> u32 {
-    // SAFETY: delegates to `sift_ring_start`.
     unsafe { sift_ring_start(r, nrings, wide) }
 }
-
-/// FFI entrypoint for `sift_rings_write`.
-///
-/// # Safety
-/// `rings`, `out`, and `root` must be valid.
 pub unsafe fn sift_rs_f2a_rings_write(
     rings: *const SiftTopKHeapC,
     nrings: u32,
@@ -210,19 +166,16 @@ pub unsafe fn sift_rs_f2a_rings_write(
         );
     }
     for r in 0..nrings {
-        // SAFETY: `r < nrings`.
         if unsafe { sift_topk_truncated(rings.add(r as usize)) } {
             partial |= 1u32 << r;
         }
     }
     let mut wn0 = 0u32;
-    // SAFETY: writes ring 0.
     crate::try_status!(unsafe { sift_rs_f2a_topk_write(rings, wide, out, &mut wn0, err) });
     rr.topk_count = wn0 as u16;
     let mut x = SiftScopeL2ExtraTopKC::default();
     for r in 1..nrings {
         let mut wn = 0u32;
-        // SAFETY: writes extra ring `r`.
         crate::try_status!(unsafe {
             sift_rs_f2a_topk_write(rings.add(r as usize), wide, out, &mut wn, err)
         });
@@ -232,7 +185,6 @@ pub unsafe fn sift_rs_f2a_rings_write(
             x.extra_flags |= l2x_partial(r);
         }
     }
-    // SAFETY: writes 8-byte `x` into `rr.reserved1[0]`.
     unsafe {
         ptr::copy_nonoverlapping(
             ptr::from_ref(&x).cast::<u8>(),
@@ -248,22 +200,16 @@ pub unsafe fn sift_rs_f2a_rings_write(
         };
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `rings` (for `nrings`) and `masks` (for `SIFT_SCOPE_TOPK_RINGS_CAP`) must be valid.
 pub unsafe fn sift_rings_excl_masks(rings: *const SiftTopKHeapC, nrings: u32, masks: *mut u64) {
     for r in 0..SIFT_SCOPE_TOPK_RINGS_CAP as u32 {
         let m = if r < nrings {
-            // SAFETY: `r < nrings`.
             unsafe { sift_topk_excl_mask(rings.add(r as usize)) }
         } else {
             0
         };
-        // SAFETY: `r < SIFT_SCOPE_TOPK_RINGS_CAP`.
         unsafe { *masks.add(r as usize) = m };
     }
 }
-
 pub(super) struct MetaTopkInfo {
     pub(super) hdr_flags: u32,
     pub(super) ntopk_rings: u32,
@@ -273,9 +219,7 @@ pub(super) struct MetaTopkInfo {
     pub(super) monthmap_sec: *const SiftScopeSectionC,
     pub(super) l2_sec: *const SiftScopeSectionC,
 }
-
 pub(super) unsafe fn meta_topk_info(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaTopkInfo {
-    // SAFETY: POD/pointer fields initialized immediately by `sift_f2a_meta_topk_full`.
     let mut info: MetaTopkInfo = unsafe { core::mem::zeroed() };
     let MetaTopkInfo {
         hdr_flags,
@@ -286,7 +230,6 @@ pub(super) unsafe fn meta_topk_info(m: *const crate::cube::abi::SiftScopeMetaC) 
         monthmap_sec,
         l2_sec,
     } = &mut info;
-    // SAFETY: queries topk metadata.
     unsafe {
         sift_f2a_meta_topk_full(
             m,
@@ -301,8 +244,6 @@ pub(super) unsafe fn meta_topk_info(m: *const crate::cube::abi::SiftScopeMetaC) 
     }
     info
 }
-
-/// Mutable view of a sorted-or-hashed `i32`-keyed table (`SiftScopeMonthTableC` / `SiftScopeDayTableC`).
 pub(crate) struct IdixTable<'a> {
     pub(crate) unsorted: &'a mut bool,
     pub(crate) ht: &'a mut *mut u32,
@@ -311,7 +252,6 @@ pub(crate) struct IdixTable<'a> {
     pub(crate) stride: usize,
     pub(crate) n: u32,
 }
-
 impl<'a> IdixTable<'a> {
     pub(crate) fn from_months(tr: &'a mut crate::f2::cube::abi::SiftScopeMonthTableC) -> Self {
         Self {
@@ -323,7 +263,6 @@ impl<'a> IdixTable<'a> {
             n: tr.n,
         }
     }
-
     pub(crate) fn from_days(tr: &'a mut crate::f2::cube::abi::SiftScopeDayTableC) -> Self {
         Self {
             unsorted: &mut tr.unsorted,
@@ -334,13 +273,7 @@ impl<'a> IdixTable<'a> {
             n: tr.n,
         }
     }
-
-    /// Looks up `key`, returning `(found, slot_or_insert_pos)`.
-    ///
-    /// # Safety
-    /// Table pointers must be valid for `self.n` entries of size `self.stride`.
     pub(crate) unsafe fn lookup(&self, key: i32) -> (bool, u32) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if *self.unsorted {
                 let i = sift_idix_find(*self.ht, *self.ht_cap, self.entries, self.stride, key);
@@ -362,18 +295,12 @@ impl<'a> IdixTable<'a> {
             }
         }
     }
-
-    /// Prepares insertion slot `*lo` (rebuilding hash index when crossing `sorted_max` or shifting).
-    ///
-    /// # Safety
-    /// `self.entries` must have capacity for at least `self.n + 1` elements of `self.stride` bytes.
     pub(crate) unsafe fn prepare_insert(
         &mut self,
         lo: &mut u32,
         sorted_max: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if !*self.unsorted && *lo < self.n && self.n >= sorted_max {
                 *self.unsorted = true;
@@ -399,18 +326,12 @@ impl<'a> IdixTable<'a> {
             SiftStatus::Ok
         }
     }
-
-    /// Updates hash index after inserting at `lo` (with new count `new_n`).
-    ///
-    /// # Safety
-    /// `self.entries` must hold `new_n` initialized entries.
     pub(crate) unsafe fn after_insert(
         &mut self,
         new_n: u32,
         lo: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: updates or rebuilds hash index after insert.
         unsafe {
             idix_after_insert(
                 *self.unsorted,
@@ -425,7 +346,6 @@ impl<'a> IdixTable<'a> {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn idix_after_insert(
     unsorted: bool,
@@ -438,36 +358,25 @@ unsafe fn idix_after_insert(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if unsorted && n * 2 > *ht_cap {
-        // SAFETY: rebuilds hash index.
         return unsafe { sift_rs_f2a_idix_rebuild(ht, ht_cap, entries, stride, n, err) };
     }
     if unsorted {
-        // SAFETY: notes slot `lo`.
         unsafe { sift_idix_note(*ht, *ht_cap, entries, stride, lo) };
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `m` and `r` must be valid.
 pub(crate) unsafe fn sift_scope_ring_present(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
 ) -> bool {
-    // SAFETY: queries topk metadata.
     let info = unsafe { meta_topk_info(m) };
-    // SAFETY: `r` is valid.
     let rr = unsafe { &*r };
     ring < info.ntopk_rings
         && (rr.flags & SIFT_L2_HAS_TOPK) != 0
         && (ring == 0 || (root_extra(rr).extra_flags & l2x_present(ring)) != 0)
 }
-
-/// # Safety
-/// `r` must be valid.
 pub(crate) unsafe fn sift_scope_ring_partial(r: *const SiftScopeL2RootC, ring: u32) -> bool {
-    // SAFETY: `r` is valid.
     let rr = unsafe { &*r };
     if ring == 0 {
         (rr.flags & SIFT_L2_TOPK_PARTIAL) != 0
@@ -475,7 +384,6 @@ pub(crate) unsafe fn sift_scope_ring_partial(r: *const SiftScopeL2RootC, ring: u
         (root_extra(rr).extra_flags & l2x_partial(ring)) != 0
     }
 }
-
 pub(crate) unsafe fn scope_topk_get_ring_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -484,7 +392,6 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let info = meta_topk_info(m);
         if info.topk_packed {
@@ -525,11 +432,6 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_topk_get_ring`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -538,17 +440,12 @@ pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointers are valid.
     unsafe { scope_topk_get_ring_inner(m, r, ring, out, &mut *n_out, err) }
 }
-
-/// # Safety
-/// `m` must be valid.
 pub unsafe fn sift_scope_ring_nulls_last(
     m: *const crate::cube::abi::SiftScopeMetaC,
     ring: u32,
 ) -> bool {
-    // SAFETY: queries topk metadata.
     let info = unsafe { meta_topk_info(m) };
     if ring >= info.ntopk_rings {
         return false;
@@ -557,7 +454,6 @@ pub unsafe fn sift_scope_ring_nulls_last(
         return true;
     }
     let mut d = SiftScopeTopKDescC::default();
-    // SAFETY: copies 8-byte descriptor from `info.reserved0`.
     unsafe {
         ptr::copy_nonoverlapping(
             ptr::from_ref(&info.reserved0).cast::<u8>(),
@@ -567,35 +463,23 @@ pub unsafe fn sift_scope_ring_nulls_last(
     }
     ((d.nulls_last_mask >> ring) & 1) != 0
 }
-
-/// # Safety
-/// `m` must be valid.
 pub(crate) unsafe fn sift_scope_ring_serves(
     m: *const crate::cube::abi::SiftScopeMetaC,
     ring: u32,
     nulls_first: bool,
     leaf_not_null: bool,
 ) -> bool {
-    // SAFETY: queries topk metadata.
     let info = unsafe { meta_topk_info(m) };
-    // SAFETY: `m` is valid.
     ring < info.ntopk_rings
         && (leaf_not_null || (!nulls_first && unsafe { sift_scope_ring_nulls_last(m, ring) }))
 }
-
 /* ---- 2. Month map ---- */
-
-/// FFI entrypoint for `sift_mmap_add`.
-///
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_rs_f2a_mmap_add(
     ar: &mut SiftMonthMapAccC,
     month_id: i32,
     ordinal: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut lo = 0u32;
         let last_hit = ar.last < ar.n && { (*ar.e.add(ar.last as usize)).month_id == month_id };
@@ -643,7 +527,6 @@ pub unsafe fn sift_rs_f2a_mmap_add(
                 .prepare_insert(&mut lo, MMAP_SORTED_MAX, err)
             );
             ar.n += 1;
-
             *ar.e.add(lo as usize) = SiftMonthMapEntryC {
                 month_id,
                 n: 0,
@@ -651,7 +534,6 @@ pub unsafe fn sift_rs_f2a_mmap_add(
                 pad: 0,
                 ord: ptr::null_mut(),
             };
-
             crate::try_status!(idix_after_insert(
                 ar.unsorted,
                 &mut ar.ht,
@@ -679,11 +561,7 @@ pub unsafe fn sift_rs_f2a_mmap_add(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.is_null() {
             return;
@@ -692,19 +570,16 @@ pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
         for i in 0..ar.n {
             pfree((*ar.e.add(i as usize)).ord.cast::<c_void>());
         }
-
         pfree(ar.e);
         pfree(ar.ht);
         ptr::write_bytes(a, 0, 1);
     }
 }
-
 unsafe fn remap_arrival(
     ranges: *const SiftScopeSectionC,
     arrival: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_bld_phase_visit(9);
         let rsz = size_of::<SiftArrivalRangeC>() as u64;

@@ -1,34 +1,16 @@
-//! Partition-dictionary fast path for single-text-key `SiftParGroup`.
-//!
-//! When granules of a single-text-key grouped aggregation use partition
-//! dictionaries (`dict.part && dict.n <= 65_536`), each worker accumulates
-//! directly into up to `DICT_SLOTS` `u32`-indexed arrays in its state arena —
-//! eliminating per-row string expansion, CRC32C hashing, radix partitioning,
-//! and Phase 2 hash-table probing. If any worker encounters more than
-//! `DICT_SLOTS` distinct dictionaries or runs out of arena space, active
-//! dictionary accumulators spill seamlessly into `w.pa` for standard Phase 2.
-
-use core::cell::Cell;
-use core::ffi::c_int;
-use core::ptr;
-use core::slice;
-use core::sync::atomic::Ordering;
-
-use sift_abi::agg::SIFT_STR_NULL;
-use sift_agg_exec::par::threads_pack::fsum_of_double;
-
+use crate::par::group::{CSiftParGroup, GroupWorker, SIFT_RADIX_PARTS, fail_mem};
 use crate::par::group_key::{
     CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, fsum_combine_words, pgk_put,
 };
 use crate::par::tseries::CSiftErr;
-
-use crate::par::group::{CSiftParGroup, GroupWorker, SIFT_RADIX_PARTS, fail_mem};
-
+use core::cell::Cell;
+use core::ffi::c_int;
+use core::sync::atomic::Ordering;
+use core::{ptr, slice};
+use sift_abi::agg::SIFT_STR_NULL;
+use sift_agg_exec::par::threads_pack::fsum_of_double;
 pub const DICT_FAST_MAX_N: u32 = 65_536;
 pub const DICT_SLOTS: usize = 4;
-
-/// Zero-copy granule batch metadata passed synchronously from `sift_rs_par_grp_fill`
-/// to `group_phase1` on the same worker thread.
 #[derive(Copy, Clone, Debug)]
 pub struct DictBatchHint {
     pub dict_n: u32,
@@ -42,8 +24,6 @@ pub struct DictBatchHint {
     pub f_isnull: *const u8,
     pub has_fsum: bool,
 }
-
-/// One arena-allocated partition-dictionary accumulator (POD, zero `Drop`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct DictAcc {
@@ -57,29 +37,23 @@ pub struct DictAcc {
     pub fsum: *mut f64,
     pub fexact: *mut [u64; 4],
 }
-
-/// Per-worker table of up to `DICT_SLOTS` active partition dictionaries (POD, zero `Drop`).
 #[derive(Copy, Clone, Debug)]
 pub struct DictWorker {
     pub n_active: u8,
     pub mixed: bool,
     pub slots: [DictAcc; DICT_SLOTS],
 }
-
 thread_local! {
     static DICT_HINT: Cell<Option<DictBatchHint>> = const { Cell::new(None) };
 }
-
 #[inline]
 pub fn set_dict_batch_hint(hint: DictBatchHint) {
     DICT_HINT.with(|c| c.set(Some(hint)));
 }
-
 #[inline]
 pub fn take_dict_batch_hint() -> Option<DictBatchHint> {
     DICT_HINT.with(|c| c.replace(None))
 }
-
 #[inline]
 fn fsum_words_of(sum: f64, count: u64) -> [u64; 4] {
     if count == 0 {
@@ -88,9 +62,7 @@ fn fsum_words_of(sum: f64, count: u64) -> [u64; 4] {
     let (n, v0, v1, aux) = fsum_of_double(sum, count as i64);
     [n as u64, v0, v1 as u64, aux as u64]
 }
-
 fn promote_fexact(w: &mut GroupWorker, slot_idx: usize, slots: usize) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !w.dict.slots[slot_idx].fexact.is_null() {
             return true;
@@ -114,7 +86,6 @@ fn promote_fexact(w: &mut GroupWorker, slot_idx: usize, slots: usize) -> bool {
         true
     }
 }
-
 unsafe fn row_for_code(
     dict_n: usize,
     dict_off: *const u32,
@@ -124,7 +95,6 @@ unsafe fn row_for_code(
     has_fsum: bool,
     fwords: [u64; 4],
 ) -> CSiftParGroupRow {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut r: CSiftParGroupRow = core::mem::zeroed();
         r.count = count;
@@ -149,27 +119,23 @@ unsafe fn row_for_code(
         r
     }
 }
-
 #[inline]
 fn dict_acc_fwords(acc: &DictAcc, code: usize) -> [u64; 4] {
-    if !acc.has_fsum {
-        [0; 4]
-    } else if !acc.fexact.is_null() {
-        // SAFETY: `code < acc.dict_n + 1`.
-        unsafe { *acc.fexact.add(code) }
-    } else {
-        // SAFETY: `code < acc.dict_n + 1`.
-        unsafe { fsum_words_of(*acc.fsum.add(code), *acc.fcnt.add(code)) }
+    unsafe {
+        if !acc.has_fsum {
+            [0; 4]
+        } else if !acc.fexact.is_null() {
+            *acc.fexact.add(code)
+        } else {
+            fsum_words_of(*acc.fsum.add(code), *acc.fcnt.add(code))
+        }
     }
 }
-
 #[inline]
 fn for_each_acc_row(acc: &DictAcc, mut f: impl FnMut(&CSiftParGroupRow) -> bool) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dn = acc.dict_n as usize;
-        let slots = dn + 1;
-        let has_fsum = acc.has_fsum;
+        let (slots, has_fsum) = (dn + 1, acc.has_fsum);
         for (code, &cnt) in sift_pg_base::guard::opt_slice(acc.cnt, slots)
             .iter()
             .enumerate()
@@ -194,7 +160,6 @@ fn for_each_acc_row(acc: &DictAcc, mut f: impl FnMut(&CSiftParGroupRow) -> bool)
         true
     }
 }
-
 #[inline]
 unsafe fn collect_matching_accs(
     g: &CSiftParGroup,
@@ -202,8 +167,7 @@ unsafe fn collect_matching_accs(
     accs: &mut [*const DictAcc; 256],
 ) -> (usize, bool) {
     let nw = g.nw as usize;
-    let mut nact_w = 0usize;
-    let mut any_exact = false;
+    let (mut nact_w, mut any_exact) = (0usize, false);
     for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
         for si in 0..usize::from(wt.dict.n_active) {
             let acc = &wt.dict.slots[si];
@@ -222,19 +186,16 @@ unsafe fn collect_matching_accs(
     }
     (nact_w, any_exact)
 }
-
 #[inline]
 fn row_dict_idx(dh: &DictBatchHint, has_knull: bool, r: usize, dn: usize) -> usize {
-    // SAFETY: `r < dh.n`.
-    if has_knull && unsafe { *dh.key_isnull.add(r) } != 0 {
-        dn
-    } else {
-        // SAFETY: `r < dh.n`; code < dn.
-        (unsafe { *dh.dcode.add(r) } as usize).min(dn)
+    unsafe {
+        if has_knull && *dh.key_isnull.add(r) != 0 {
+            dn
+        } else {
+            ((*dh.dcode.add(r)) as usize).min(dn)
+        }
     }
 }
-
-/// Spills all active dictionary accumulators on worker `w` into `w.pa`.
 pub unsafe fn spill_worker_dict(
     sp: &CSiftParGroupSpec,
     w: &mut GroupWorker,
@@ -246,7 +207,6 @@ pub unsafe fn spill_worker_dict(
         if !acc.active {
             continue;
         }
-        // SAFETY: iterates occupied slots of `acc` and writes records into `w.pa`.
         let ok = unsafe {
             for_each_acc_row(&acc, |r| {
                 pgk_put(&w.local, sp, ptr::from_mut(&mut w.pa).cast(), true, r)
@@ -265,21 +225,16 @@ pub unsafe fn spill_worker_dict(
     w.radix = true;
     true
 }
-
-/// Folds one dictionary-coded batch directly into worker `t`'s `dict` slots,
-/// or spills to `w.raw`/`w.pa` if more than `DICT_SLOTS` dictionaries appear or arena is full.
 pub unsafe fn fold_dict_batch(
     g: &mut CSiftParGroup,
     t: usize,
     dh: &DictBatchHint,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &mut *g.w.add(t);
         let dn = dh.dict_n as usize;
         let slots = dn + 1;
-
         let mut found_slot: Option<usize> = None;
         if !w.dict.mixed {
             let n_act = usize::from(w.dict.n_active);
@@ -328,7 +283,6 @@ pub unsafe fn fold_dict_batch(
                 }
             }
         }
-
         if let Some(si) = found_slot {
             let nw = (dh.n as usize).div_ceil(64);
             let active = slice::from_raw_parts(dh.active, nw);
@@ -338,11 +292,9 @@ pub unsafe fn fold_dict_batch(
             let cnt_p = w.dict.slots[si].cnt;
             let fcnt_p = w.dict.slots[si].fcnt;
             let fsum_p = w.dict.slots[si].fsum;
-
             if !dh.has_fsum {
                 for (wi, &word) in active.iter().enumerate() {
-                    let mut bits = word;
-                    let base = wi * 64;
+                    let (mut bits, base) = (word, wi * 64);
                     while bits != 0 {
                         let r = base + bits.trailing_zeros() as usize;
                         bits &= bits - 1;
@@ -352,14 +304,11 @@ pub unsafe fn fold_dict_batch(
                 }
                 return true;
             }
-
-            // Dense fast path: all rows active and no nulls on either column.
             let n_rows = dh.n as usize;
             let all_active = if n_rows == 0 {
                 false
             } else {
-                let full = n_rows / 64;
-                let rem = n_rows & 63;
+                let (full, rem) = (n_rows / 64, n_rows & 63);
                 let tail_ok = rem == 0 || active[full] == ((1u64 << rem) - 1);
                 tail_ok && active[..full].iter().all(|&w| w == u64::MAX)
             };
@@ -412,10 +361,8 @@ pub unsafe fn fold_dict_batch(
                     return true;
                 }
             }
-
             for (wi, &word) in active.iter().enumerate() {
-                let mut bits = word;
-                let base = wi * 64;
+                let (mut bits, base) = (word, wi * 64);
                 while bits != 0 {
                     let r = base + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
@@ -431,10 +378,8 @@ pub unsafe fn fold_dict_batch(
                         if v.is_finite() && next.is_finite() {
                             *fsum_p.add(idx) = next;
                             *fcnt_p.add(idx) += 1;
-
                             continue;
                         }
-                        // Non-finite or overflowing float: promote slot to exact FSum words.
                         if !promote_fexact(w, si, slots) {
                             if !spill_worker_dict(&g.sp, w, err) {
                                 return false;
@@ -449,8 +394,6 @@ pub unsafe fn fold_dict_batch(
             }
             return true;
         }
-
-        // Too many distinct dictionaries or arena tight: spill any active dict slots and fall back.
         if w.dict.n_active > 0 {
             if !spill_worker_dict(&g.sp, w, err) {
                 return false;
@@ -463,7 +406,6 @@ pub unsafe fn fold_dict_batch(
         spill_dict_batch_from(g, t, dh, 0, 0, err)
     }
 }
-
 unsafe fn spill_dict_batch_from(
     g: &mut CSiftParGroup,
     t: usize,
@@ -472,7 +414,6 @@ unsafe fn spill_dict_batch_from(
     start_r: usize,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &mut *g.w.add(t);
         let dn = dh.dict_n as usize;
@@ -481,8 +422,7 @@ unsafe fn spill_dict_batch_from(
         let has_knull = !dh.key_isnull.is_null();
         let has_fnull = !dh.f_isnull.is_null();
         for (wi, &word) in active.iter().enumerate().skip(start_wi) {
-            let mut bits = word;
-            let base = wi * 64;
+            let (mut bits, base) = (word, wi * 64);
             while bits != 0 {
                 let r = base + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
@@ -518,52 +458,43 @@ unsafe fn spill_dict_batch_from(
         true
     }
 }
-
-/// Checks in `group_seal` whether all active workers stayed in partition-dictionary slots.
-/// Returns `Ok(true)` if the dict fast path handles the whole run (skipping Phase 2),
-/// `Ok(false)` if any dict accumulators were spilled to `w.pa` for standard Phase 2.
 pub unsafe fn seal_dict_fast(g: &mut CSiftParGroup, err: *mut CSiftErr) -> Result<bool, ()> {
-    let nw = g.nw as usize;
-    let mut any_dict = false;
-    let mut can_fast = g.sp.topk == 0;
-
-    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
-        if wt.dict.mixed || wt.local.count > 0 {
-            can_fast = false;
-        }
-        for p in 0..SIFT_RADIX_PARTS {
-            if wt.raw.st[p].nrec > 0 || wt.pa.st[p].nrec > 0 {
+    unsafe {
+        let (nw, mut any_dict) = (g.nw as usize, false);
+        let mut can_fast = g.sp.topk == 0;
+        for wt in sift_pg_base::guard::opt_slice(g.w, nw) {
+            if wt.dict.mixed || wt.local.count > 0 {
                 can_fast = false;
-                break;
+            }
+            for p in 0..SIFT_RADIX_PARTS {
+                if wt.raw.st[p].nrec > 0 || wt.pa.st[p].nrec > 0 {
+                    can_fast = false;
+                    break;
+                }
+            }
+            if wt.dict.n_active > 0 {
+                any_dict = true;
             }
         }
-        if wt.dict.n_active > 0 {
-            any_dict = true;
+        if !any_dict {
+            return Ok(false);
         }
-    }
-
-    if !any_dict {
-        return Ok(false);
-    }
-    if can_fast {
-        g.dict_fast.store(true, Ordering::Release);
-        return Ok(true);
-    }
-
-    for t in 0..nw {
-        // SAFETY: `g.w` covers `t`.
-        let wt = unsafe { &mut *g.w.add(t) };
-        if wt.dict.n_active > 0 {
-            // SAFETY: spills worker `t`'s dict slots into `wt.pa`.
-            if !unsafe { spill_worker_dict(&g.sp, wt, err) } {
-                return Err(());
+        if can_fast {
+            g.dict_fast.store(true, Ordering::Release);
+            return Ok(true);
+        }
+        for t in 0..nw {
+            let wt = &mut *g.w.add(t);
+            if wt.dict.n_active > 0 {
+                if !(spill_worker_dict(&g.sp, wt, err)) {
+                    return Err(());
+                }
             }
         }
+        g.radix.store(true, Ordering::Relaxed);
+        Ok(false)
     }
-    g.radix.store(true, Ordering::Relaxed);
-    Ok(false)
 }
-
 #[derive(Copy, Clone)]
 struct UniqueDict {
     dict_n: u32,
@@ -571,7 +502,6 @@ struct UniqueDict {
     dict_bytes: *const u8,
     has_fsum: bool,
 }
-
 fn collect_unique_dicts(g: &CSiftParGroup) -> ([UniqueDict; 16], usize) {
     let mut out = [UniqueDict {
         dict_n: 0,
@@ -579,8 +509,7 @@ fn collect_unique_dicts(g: &CSiftParGroup) -> ([UniqueDict; 16], usize) {
         dict_bytes: ptr::null(),
         has_fsum: false,
     }; 16];
-    let mut nu = 0usize;
-    let nw = g.nw as usize;
+    let (mut nu, nw) = (0usize, g.nw as usize);
     for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
         for si in 0..usize::from(wt.dict.n_active) {
             let acc = &wt.dict.slots[si];
@@ -605,10 +534,7 @@ fn collect_unique_dicts(g: &CSiftParGroup) -> ([UniqueDict; 16], usize) {
     }
     (out, nu)
 }
-
-/// Counts total non-zero merged groups when `g.dict_fast` is active.
 pub unsafe fn dict_fast_records(g: &CSiftParGroup) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dicts, nu) = collect_unique_dicts(g);
         let mut total = 0u64;
@@ -630,20 +556,13 @@ pub unsafe fn dict_fast_records(g: &CSiftParGroup) -> u64 {
         total
     }
 }
-
-/// Merges per-worker dictionary accumulators per unique partition dictionary and
-/// emits each non-zero group to the leader hook (`sift_agg_group_fold_rec` merges
-/// identical keys across partitions).
 pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(emit) = g.hooks.emit else {
             return;
         };
         let (dicts, nu) = collect_unique_dicts(g);
         let is_avg = (g.sp.avg_sums & 1) != 0;
-
-        // Reuse one zeroed `CSiftParGroupRow` (1296 B) across all emitted groups to avoid per-group memset.
         let mut row: CSiftParGroupRow = core::mem::zeroed();
         for u in &dicts[..nu] {
             let mut accs: [*const DictAcc; 256] = [ptr::null(); 256];
@@ -664,9 +583,7 @@ pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
                 let fwords = if !u.has_fsum {
                     [0; 4]
                 } else if !any_exact {
-                    let mut fcnt = 0u64;
-                    let mut fsum = 0.0f64;
-                    let mut ok = true;
+                    let (mut fcnt, mut fsum, mut ok) = (0u64, 0.0f64, true);
                     for &ap in &accs[..nact_w] {
                         let wc = *(*ap).fcnt.add(code);
                         if wc != 0 {
@@ -732,10 +649,7 @@ pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
         }
     }
 }
-
-/// Drains any active dictionary accumulators during overflow fallback.
 pub unsafe fn drain_worker_dict(g: &CSiftParGroup, t: usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(emit) = g.hooks.emit else {
             return;
@@ -746,7 +660,6 @@ pub unsafe fn drain_worker_dict(g: &CSiftParGroup, t: usize) {
             if !acc.active {
                 continue;
             }
-
             for_each_acc_row(acc, |row| {
                 emit(g.hooks.arg, t as c_int, row);
                 true

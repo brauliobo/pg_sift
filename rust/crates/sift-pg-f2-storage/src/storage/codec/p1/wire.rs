@@ -1,14 +1,3 @@
-//! Serialization, deserialization, free, and lookup for `SiftBuildSharedCodecs`
-//! (from `src/col/f2/build/p1_codecs.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_l0::p1_observe::dict_hash_lookup;
-use sift_host::SiftError;
-
 use crate::c::sift_host_hash_bytes;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::{CColPromo, CPartBuf};
@@ -34,14 +23,18 @@ use crate::f2::storage::common::{
 use crate::f2::storage::granule::enc::{cc_policy_tier_impl, sb_append, sb_append_raw, sb_init};
 use crate::f2::storage::granule::enc_str::dict_code_impl;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f2_l0::p1_observe::dict_hash_lookup;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(crate) fn shared_dict_code_impl(
     sc: &CBuildSharedCodecs,
     col: usize,
     s: *const c_char,
     len: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (d, lk) = (&**sc.dicts.add(col), &*sc.dict_hash.add(col));
         if !lk.slots.is_null() {
@@ -62,11 +55,9 @@ pub(crate) fn shared_dict_code_impl(
         dict_code_impl(d, s, len)
     }
 }
-
 fn shared_codecs_serialize_impl(
     sc: &CBuildSharedCodecs,
 ) -> Result<(*mut c_void, usize), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut buf = CStringInfoData {
             data: ptr::null_mut(),
@@ -145,20 +136,17 @@ fn shared_codecs_serialize_impl(
         Ok((buf.data.cast(), buf.len as usize))
     }
 }
-
 pub(crate) unsafe fn rb_ctx_create_named(
     parent: *mut HostMemCtx,
     name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: creates child PG memory context under `parent`.
     let cx = unsafe { sift_r3_rb_ctx_create(parent, name.as_ptr(), &mut eb) };
     if cx.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
     }
     Ok(cx)
 }
-
 pub(crate) unsafe fn rb_ctx_create_pair(
     parent: *mut HostMemCtx,
     first_name: &core::ffi::CStr,
@@ -166,10 +154,8 @@ pub(crate) unsafe fn rb_ctx_create_pair(
     second_under_first: bool,
     on_err_first: impl FnOnce(*mut c_void),
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    // SAFETY: creates first PG memory context under `parent`.
     let first = unsafe { rb_ctx_create_named(parent, first_name)? };
     let p2 = if second_under_first { first } else { parent };
-    // SAFETY: creates second PG memory context, cleaning up `first` on failure.
     match unsafe { rb_ctx_create_named(p2, second_name) } {
         Ok(second) => Ok((first.cast(), second.cast())),
         Err(e) => {
@@ -178,13 +164,11 @@ pub(crate) unsafe fn rb_ctx_create_pair(
         }
     }
 }
-
 fn shared_codecs_deserialize_impl(
     f: &CF2Rel,
     blob: *const c_void,
     len: usize,
 ) -> Result<*mut CBuildSharedCodecs, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let old = sift_r3_mcxt_current();
         let cx = rb_ctx_create_named(old, c"sift f2 shared codecs")?;
@@ -262,7 +246,6 @@ fn shared_codecs_deserialize_impl(
                             c"".as_ptr()
                         };
                         p = p.add(sl as usize);
-
                         *d.len.add(i) = sl;
                         *d.p.add(i) = sp;
                     }
@@ -279,11 +262,9 @@ fn shared_codecs_deserialize_impl(
                     if sift_fsst_read_table(t, raw, rl) != rl {
                         return Err(invalid_err("sift: shared fsst table corrupt"));
                     }
-
                     *pc.fsst.add(c) = t;
                     *pc.raw.add(c) = raw;
                     *pc.rawlen.add(c) = rl;
-
                     pc.nentries += 1;
                 } else if ck == 2 {
                     let rl = rd_u32(&mut p, end)?;
@@ -297,7 +278,6 @@ fn shared_codecs_deserialize_impl(
                         *pc.cdict.add(c) = cdict;
                         *pc.raw.add(c) = raw;
                         *pc.rawlen.add(c) = rl;
-
                         pc.nentries += 1;
                     }
                 }
@@ -307,7 +287,6 @@ fn shared_codecs_deserialize_impl(
                 if (end as usize).saturating_sub(p as usize) < dsec_len {
                     return Err(invalid_err("sift: shared dictsec truncated"));
                 }
-
                 sift_pg_col::gran::host::part_buf_append(
                     &mut sc.dictsec,
                     p.cast(),
@@ -326,51 +305,34 @@ fn shared_codecs_deserialize_impl(
         res
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shared_codecs_free(sc: *mut CBuildSharedCodecs) {
     if !sc.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_p1_mem_delete_release((*sc).cx) };
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_shared_codecs_serialize(
     sc: *const CBuildSharedCodecs,
     out_ptr: *mut *mut c_void,
     out_len: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let (p, l) = shared_codecs_serialize_impl(unsafe { &*sc })?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *out_ptr = p;
         *out_len = l;
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_shared_codecs_deserialize(
     f: *const CF2Rel,
     blob: *const c_void,
     len: usize,
     out: *mut *mut CBuildSharedCodecs,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let sc = shared_codecs_deserialize_impl(unsafe { &*f }, blob, len)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = sc };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_shared_dict_code(
     sc: *const CBuildSharedCodecs,
     col: c_int,
@@ -378,13 +340,10 @@ pub unsafe fn sift_r3_shared_dict_code(
     len: u32,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let code = shared_dict_code_impl(unsafe { &*sc }, col as usize, s, len)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = code };
     Ok(())
 }
-
 fn encode_str_dict_sec(
     sec: &mut CPartBuf,
     c: usize,
@@ -402,7 +361,6 @@ fn encode_str_dict_sec(
     let mut from = 0u32;
     let mut eb = SiftErrBuf::zeroed();
     while from < d.n {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
             let cnt = SIFT_DICTS_CHUNK.min(d.n - from);
             let mut off = vec![0u32; cnt as usize + 1];
@@ -458,13 +416,11 @@ fn encode_str_dict_sec(
     ent.len = sec.len - ent.off;
     Ok(ent)
 }
-
 pub(super) fn build_dictsec(
     sc: &mut CBuildSharedCodecs,
     f: &CF2Rel,
     tier: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let pc = &*sc.codecs;
         let mut nd = pc.nentries as usize;
@@ -488,7 +444,6 @@ pub(super) fn build_dictsec(
         let mut ent = vec![CDictsEntry::default(); nd];
         let hdr: [u32; 2] = [nd as u32, 0];
         sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, hdr.as_ptr().cast(), 8)?;
-
         host_result!(sift_f2d_gran_part_buf_zero(
             &mut sc.dictsec,
             (nd * core::mem::size_of::<CDictsEntry>()) as u64
@@ -512,7 +467,6 @@ pub(super) fn build_dictsec(
                 let n = if is_zstd {
                     rl
                 } else {
-                    // `nsym` is the first `u32` (offset 0) of `SiftFsst`.
                     *(*pc.fsst.add(c)).cast::<u32>()
                 };
                 ent[k] = CDictsEntry {
@@ -523,7 +477,6 @@ pub(super) fn build_dictsec(
                     len: rl as u64,
                 };
                 k += 1;
-
                 sift_pg_col::gran::host::part_buf_append(
                     &mut sc.dictsec,
                     (*pc.raw.add(c)).cast(),
@@ -532,13 +485,11 @@ pub(super) fn build_dictsec(
                 host_result!(sift_f2d_gran_part_buf_pad8(&mut sc.dictsec))?;
             }
         }
-
         ptr::copy_nonoverlapping(
             ent.as_ptr().cast::<u8>(),
             sc.dictsec.data.add(8),
             nd * core::mem::size_of::<CDictsEntry>(),
         );
-
         sc.has_dictsec = true;
         Ok(())
     }

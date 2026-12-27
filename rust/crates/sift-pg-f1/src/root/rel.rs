@@ -1,21 +1,7 @@
-//! Format 1 relation ops & options initialization (`src/col/f1/rel_ops.c` cutover).
-
-use crate::abi::pg_req::{RootColumn, RootDescriptor, RootFormat, RootPredicate, RootStats};
-use core::cell::UnsafeCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::pg::{
-    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
-};
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
 use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN};
-
+use crate::abi::pg_req::{RootColumn, RootDescriptor, RootFormat, RootPredicate, RootStats};
 use crate::bm25::SiftSegEntry;
+use crate::consts::SIFT_COL_META_FLAG;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
     ERRCODE_FEATURE_NOT_SUPPORTED, cstr_of, cur_mcxt, dir_read_snap, opt_str, pg_error, pg_notice,
@@ -25,16 +11,22 @@ use crate::root::relation_access::{
     relops_alter_check_rs, relops_check_build_features_rs, relops_init_prepare_rs,
     relops_init_specs_part2_rs, relops_pagg_hash_rs, relops_parse_key_cut_rs,
 };
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::{SIFT_COLS_STR, SIFT_COLT_TEXT, SiftColDef, SiftColSchema};
-
-use crate::consts::SIFT_COL_META_FLAG;
+use core::cell::UnsafeCell;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{
+    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
+};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 const SIFT_COL_DICT_AUTO: c_int = 0;
 const SIFT_COL_DICT_ON: c_int = 1;
 const SIFT_COL_DICT_OFF: c_int = 2;
 use crate::table::col::gorder::meta::{SIFT_CGORD_OL_AUTO, SIFT_CGORD_OL_WHOLE};
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct F1RelOptViewC {
     pub ncols: c_int,
@@ -57,31 +49,16 @@ pub struct F1RelOptViewC {
     pub cut: *mut c_int,
     pub ncut: *mut c_int,
 }
-
 struct RollupSkipSaid {
     relid: u32,
     xid: u32,
 }
-
 struct SyncSaid(UnsafeCell<RollupSkipSaid>);
-// SAFETY: Postgres backend is single-threaded.
 unsafe impl Sync for SyncSaid {}
-
 static ROLLUP_SAID: SyncSaid = SyncSaid(UnsafeCell::new(RollupSkipSaid { relid: 0, xid: 0 }));
-
-/// Public C entrypoint `sift_f1_max_leaves`.
-///
-/// # Safety
-/// Safe to call from C/PG backend.
 pub unsafe extern "C" fn sift_f1_max_leaves() -> c_int {
-    // SAFETY: reads `sift_limit(col_leaves, SIFT_COL_MAX_COLS)`.
     unsafe { crate::c::sift_host_limit_get(c"col_leaves".as_ptr(), 128) as c_int }
 }
-
-/// Public C entrypoint `sift_f1_derived_leaves`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_f1_derived_leaves(
     index: *mut HostRel,
     r: *mut c_void,
@@ -101,14 +78,12 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
     }
     out
 }
-
 unsafe fn f1_init_rel_impl(
     index: *mut HostRel,
     r: *mut c_void,
     defs: *const SiftColDef,
     names: *mut *mut c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (view, building, relid, top_xid) = relops_init_prepare_rs(index, r, names)?;
         let pagg = &mut *view.pagg;
@@ -120,7 +95,6 @@ unsafe fn f1_init_rel_impl(
                 let meta = rel_meta_info(index)?;
                 let nm = CStr::from_ptr(meta.name).to_str().unwrap_or("");
                 let sk = CStr::from_ptr(pagg.skipped).to_str().unwrap_or("");
-
                 pg_notice(
                     &format!("sift_col index \"{nm}\": left out of the rollups: {sk}"),
                     None,
@@ -128,7 +102,6 @@ unsafe fn f1_init_rel_impl(
                 )?;
             }
         }
-
         pagg.minmax = view.cube_minmax;
         pagg.key_table = view.key_table;
         pagg.super_fan = view.superunit;
@@ -142,7 +115,6 @@ unsafe fn f1_init_rel_impl(
                 }
             }
         }
-
         if view.ko_n > 2 {
             return pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
@@ -190,9 +162,7 @@ unsafe fn f1_init_rel_impl(
                 }
             }
         }
-
         relops_init_specs_part2_rs(index, defs, names, view.schema, view.pagg)?;
-
         if pagg.gorder_group > 0 {
             let gidx = (pagg.gorder_group - 1) as usize;
             if (*defs.add(gidx)).attno == 1 {
@@ -203,7 +173,6 @@ unsafe fn f1_init_rel_impl(
                 }
             }
         }
-
         for i in 0..n {
             if !pagg.hll[i] {
                 continue;
@@ -211,8 +180,7 @@ unsafe fn f1_init_rel_impl(
             let attno = (*defs.add(i)).attno;
             let col_name = CStr::from_ptr(*names.add(i)).to_str().unwrap_or("");
             let r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index).try_run()?;
-            let typid = r_at.u32s_0;
-            let det_coll = r_at.b1;
+            let (typid, det_coll) = (r_at.u32s_0, r_at.b1);
             let ok_type = matches!(
                 typid,
                 INT2OID
@@ -249,7 +217,6 @@ unsafe fn f1_init_rel_impl(
                 return pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr());
             }
         }
-
         let sc = &*view.schema;
         for (i, col) in sift_pg_base::guard::opt_slice(sc.cols, n)
             .iter()
@@ -286,7 +253,6 @@ unsafe fn f1_init_rel_impl(
                 }
             }
         }
-
         relops_parse_key_cut_rs(
             index,
             view.schema,
@@ -298,11 +264,6 @@ unsafe fn f1_init_rel_impl(
         )
     }
 }
-
-/// Public C entrypoint `sift_f1_init_rel`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_f1_init_rel(
     index: *mut HostRel,
     r: *mut c_void,
@@ -311,11 +272,6 @@ pub unsafe extern "C" fn sift_f1_init_rel(
 ) {
     unsafe { pg_result(ptr::null_mut(), || f1_init_rel_impl(index, r, defs, names)) };
 }
-
-/// Public C entrypoint `sift_f1_stored_layout`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_f1_stored_layout(
     index: *mut HostRel,
     hash: *mut u32,
@@ -333,49 +289,44 @@ pub unsafe extern "C" fn sift_f1_stored_layout(
     }
     ok
 }
-
 unsafe fn f1_rekey_layout_impl(
     index: *mut HostRel,
     schema: *const SiftColSchema,
     cur_mcxt: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
-    let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
-        unsafe { dir_read_snap(index, 0, false, false)? };
-    let same_res: Result<bool, SiftError> = (|| {
-        let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries as usize) };
-        let mut same = true;
-        for e in entries {
-            if !same {
-                break;
+    unsafe {
+        let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
+            dir_read_snap(index, 0, false, false)?;
+        let same_res: Result<bool, SiftError> = (|| {
+            let entries = crate::guard::opt_slice(entries_ptr, nentries as usize);
+            let mut same = true;
+            for e in entries {
+                if !same {
+                    break;
+                }
+                if e.kind == SIFT_SEG_IMMUTABLE {
+                    let seg = cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)?;
+                    let mut r_sl = pg_leaf!(RootPredicate; i32s_0: 5, p0: ( (*seg).schema ).cast_mut(), p1: schema.cast_mut(), p2: index);
+                    let sl_res = r_sl.try_call();
+                    let close_r = cseg_close_impl(seg);
+                    sl_res?;
+                    close_r?;
+                    same = r_sl.b0;
+                }
             }
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)? };
-                let mut r_sl = pg_leaf!(RootPredicate; i32s_0: 5, p0: unsafe { (*seg).schema }.cast_mut(), p1: schema.cast_mut(), p2: index);
-                let sl_res = unsafe { r_sl.try_call() };
-                let close_r = unsafe { cseg_close_impl(seg) };
-                sl_res?;
-                close_r?;
-                same = r_sl.b0;
-            }
+            Ok(same)
+        })();
+        if !snap.is_null() {
+            crate::execution_kernels::sift_dir_free(snap);
         }
-        Ok(same)
-    })();
-    if !snap.is_null() {
-        unsafe { crate::execution_kernels::sift_dir_free(snap) };
+        if !same_res? {
+            return Ok(false);
+        }
+        let hash = (*schema).hash;
+        let _r_rk = pg_leaf!(RootStats; i32s_0: 2, p0: index, u32s_0: hash).try_run()?;
+        Ok(true)
     }
-    if !same_res? {
-        return Ok(false);
-    }
-    let hash = unsafe { (*schema).hash };
-    // SAFETY: caller upholds PG leaf call invariants.
-    let _r_rk = unsafe { pg_leaf!(RootStats; i32s_0: 2, p0: index, u32s_0: hash).try_run()? };
-    Ok(true)
 }
-
-/// Public C entrypoint `sift_f1_rekey_layout`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_f1_rekey_layout(
     index: *mut HostRel,
     schema: *const SiftColSchema,
@@ -393,19 +344,9 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
     }
     ok
 }
-
-/// Public C entrypoint `sift_f1_alter_check`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_f1_alter_check(index: *mut HostRel, _before: u64) {
     unsafe { pg_result(ptr::null_mut(), || relops_alter_check_rs(index)) };
 }
-
-/// Public C entrypoint `sift_f1_check_build_features`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -413,11 +354,6 @@ pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut HostRel, index:
         });
     }
 }
-
-/// Public C entrypoint `sift_col_pagg_hash`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_pagg_hash(index: *mut HostRel) -> u32 {
     let mut h = 0u32;

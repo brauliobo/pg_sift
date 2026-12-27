@@ -1,29 +1,18 @@
-//! Live C-ABI FFI exports replacing pure logic in:
-//! - `src/col/f2/preagg/cell_counts.c`
-//! - `src/col/f2/preagg/family_meta.c`
-//!
-//! PG section read / catalog upgrade / `nodeToString` remain in `src/col/f2/preagg/pg_bridge.c`.
-
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
 use sift_abi::pg::BLCKSZ;
-
 use sift_f2_preagg::assemble::gran_cell_count;
 use sift_f2_preagg::wire::{
     PreaggCubeDesc, PreaggGroupHdr, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES,
     SIFT_PREAGG_MAX_SKETCHES, WireLayout, detect_wire_layout,
 };
-
 const SIFT_PAG_CELL_COUNTS_MAGIC: u32 = 0x4343_4150; // "PACC"
 const SIFT_PAG_CELL_COUNTS_VERSION: u16 = 1;
-
 use crate::f2::consts::SIFT_PAG_FAMILY_META_MAGIC; // "PAFM"
 const SIFT_PAG_FAMILY_META_VERSION_1: u16 = 1;
-
 use crate::f2::consts::SIFT_PAG_FAMILY_META_VERSION;
-
 const SIFT_CFAM_CAL_DAY: u16 = 1 << 0;
 const SIFT_CFAM_CAL_WEEK: u16 = 1 << 1;
 const SIFT_CFAM_CAL_MONTH: u16 = 1 << 2;
@@ -33,15 +22,11 @@ const SIFT_CFAM_CAL_MINUTE: u16 = 1 << 5;
 const SIFT_CFAM_CAL_HOUR: u16 = 1 << 6;
 const SIFT_CFAM_CAL_DATE_SRC: u16 = 1 << 7;
 const SIFT_CFAM_CAL_TS_SRC: u16 = 1 << 8;
-
-use crate::f2::consts::{SIFT_CFAM_DICT_BASE_REF, SIFT_CFAM_DICT_IMAGE32, SIFT_CFAM_DICT_OWN};
-
-use crate::host::host_alloc_bytes;
-use crate::shared::SiftPreaggCubeDesc;
-
 use super::soa_pack::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
 use super::soa_read::host_alloc_copy;
-
+use crate::f2::consts::{SIFT_CFAM_DICT_BASE_REF, SIFT_CFAM_DICT_IMAGE32, SIFT_CFAM_DICT_OWN};
+use crate::host::host_alloc_bytes;
+use crate::shared::SiftPreaggCubeDesc;
 const SIFT_PAG_CUBE_META_VER1_SIZE: usize = 56;
 use crate::f2::consts::{SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY};
 use crate::f2::preagg::common::SIFT_PDIM_MONTH;
@@ -55,9 +40,7 @@ pub struct SiftPreaggCellCountsHdr {
     pub ngranules: u32,
     pub flags: u32,
 }
-
 const _: () = assert!(size_of::<SiftPreaggCellCountsHdr>() == 16);
-
 /// C-ABI mirror of `SiftPreaggGranCount` in `src/col/f2/preagg/ffi.h` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -66,9 +49,7 @@ pub struct SiftPreaggGranCount {
     pub min_block_cells: u16,
     pub prunable_dim_mask: u16,
 }
-
 const _: () = assert!(size_of::<SiftPreaggGranCount>() == 8);
-
 /// C-ABI mirror of `SiftPreaggFamilyMetaHdr` in `src/col/f2/preagg/ffi.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -83,9 +64,7 @@ pub struct SiftPreaggFamilyMetaHdr {
     pub predicate_hash: u64,
     pub total_stream_bytes: u64,
 }
-
 const _: () = assert!(size_of::<SiftPreaggFamilyMetaHdr>() == 32);
-
 /// C-ABI mirror of `SiftPreaggCubeMeta` in `src/col/f2/preagg/ffi.h` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -109,9 +88,7 @@ pub struct SiftPreaggCubeMeta {
     pub elem_count: u64,
     pub member_row_count: u64,
 }
-
 const _: () = assert!(size_of::<SiftPreaggCubeMeta>() == 72);
-
 /// C-ABI mirror of `SiftPreaggFamilyMeta` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -119,7 +96,6 @@ pub struct SiftPreaggFamilyMeta {
     pub hdr: SiftPreaggFamilyMetaHdr,
     pub cube: [SiftPreaggCubeMeta; SIFT_PREAGG_MAX_CUBES],
 }
-
 /// C-ABI mirror of `SiftPreaggRouteInput` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -132,7 +108,6 @@ pub struct SiftPreaggRouteInput {
     pub has_lookup: bool,
     pub uncovered_preds: i32,
 }
-
 /// C-ABI mirror of `SiftPreaggPart` in `src/col/f2/preagg/v2_read.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -147,11 +122,8 @@ pub struct SiftPreaggPartView {
     pub wire_layout: u32,
     pub read: *mut c_void,
 }
-
 use crate::f2::preagg::distinct::fmix64;
-
 use crate::host::maxalign64 as align8;
-
 #[inline]
 fn c_layout_to_rust(layout: u32) -> Option<WireLayout> {
     match layout {
@@ -162,7 +134,6 @@ fn c_layout_to_rust(layout: u32) -> Option<WireLayout> {
         _ => None,
     }
 }
-
 #[inline]
 fn cube_dict_domains(cd: &SiftPreaggCubeDesc, base_domains: u16) -> u16 {
     let mut dom = 0u16;
@@ -175,7 +146,6 @@ fn cube_dict_domains(cd: &SiftPreaggCubeDesc, base_domains: u16) -> u16 {
     }
     dom
 }
-
 #[inline]
 fn rust_cd_to_c(cd: &PreaggCubeDesc) -> SiftPreaggCubeDesc {
     SiftPreaggCubeDesc {
@@ -197,13 +167,11 @@ fn rust_cd_to_c(cd: &PreaggCubeDesc) -> SiftPreaggCubeDesc {
         bin_cut: cd.bin_cut,
     }
 }
-
 unsafe fn parse_pag_sec_hdr<'a>(
     pag_sec: *const c_void,
     pag_len: u64,
     len_out: *mut u64,
 ) -> Option<(&'a [u8], WireLayout, SiftPreaggSecHdr)> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(len_out, 0);
         if pag_sec.is_null() || (pag_len as usize) < size_of::<SiftPreaggSecHdr>() {
@@ -216,17 +184,11 @@ unsafe fn parse_pag_sec_hdr<'a>(
         Some((raw, layout, hdr))
     }
 }
-
-/// Serializes `SEC_PREAGG_CELL_COUNTS` from a complete `SEC_PREAGG` buffer.
-///
-/// # Safety
-/// `pag_sec` must hold `pag_len` readable bytes when non-null; `len_out` must be writable.
 pub(crate) unsafe extern "C" fn sift_preagg_cell_counts_serialize(
     pag_sec: *const c_void,
     pag_len: u64,
     len_out: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, pag_len, len_out) else {
             return ptr::null_mut();
@@ -262,7 +224,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_cell_counts_serialize(
             (&raw const cc_hdr).cast::<u8>(),
             size_of::<SiftPreaggCellCountsHdr>(),
         ));
-
         let dir_bytes = (ng + 1) * 4;
         for k in 0..nc {
             let off = (hdr.cubes_off as usize) + k * cd_size;
@@ -301,11 +262,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_cell_counts_serialize(
         dst.cast::<c_void>()
     }
 }
-
-/// Validates a `SEC_PREAGG_CELL_COUNTS` payload, optionally cross-checking against `pag_sec`.
-///
-/// # Safety
-/// `data` must hold `len` bytes when non-null; `pag_sec` must hold `pag_len` bytes when non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
     data: *const c_void,
@@ -313,7 +269,6 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
     pag_sec: *const c_void,
     pag_len: u64,
 ) -> bool {
-    // SAFETY: `data` holds `len` readable bytes when non-null.
     let Some(hdr) = (unsafe { super::read_sec_pod::<SiftPreaggCellCountsHdr>(data, len) }) else {
         return false;
     };
@@ -332,7 +287,6 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
     }
     if !pag_sec.is_null() && (pag_len as usize) >= size_of::<SiftPreaggSecHdr>() {
         let mut phdr = SiftPreaggSecHdr::default();
-        // SAFETY: `pag_sec` holds at least `size_of::<SiftPreaggSecHdr>()` bytes.
         unsafe {
             ptr::copy_nonoverlapping(
                 pag_sec.cast::<u8>(),
@@ -349,16 +303,10 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
     }
     true
 }
-
-/// Computes the calendar transform bitmask (`SIFT_CFAM_CAL_*`) of a cube descriptor.
-///
-/// # Safety
-/// `cd` must be valid.
 pub(crate) unsafe fn sift_preagg_cube_cal_transforms(cd: *const SiftPreaggCubeDesc) -> u16 {
     if cd.is_null() {
         return 0;
     }
-    // SAFETY: `cd` is valid.
     let c = unsafe { &*cd };
     let mut mask = 0u16;
     for d in 0..usize::from(c.ndims) {
@@ -389,16 +337,10 @@ pub(crate) unsafe fn sift_preagg_cube_cal_transforms(cd: *const SiftPreaggCubeDe
     }
     mask
 }
-
-/// Computes the order-independent canonical hash of `(dim_leaf, dim_kind)` pairs.
-///
-/// # Safety
-/// `cd` must be valid.
 pub(crate) unsafe fn sift_preagg_cube_dims_hash(cd: *const SiftPreaggCubeDesc) -> u64 {
     if cd.is_null() {
         return 0;
     }
-    // SAFETY: `cd` is valid.
     let c = unsafe { &*cd };
     let mut h = fmix64(u64::from(c.ndims).wrapping_add(0x9E37_79B9_7F4A_7C15));
     for d in 0..usize::from(c.ndims) {
@@ -407,11 +349,6 @@ pub(crate) unsafe fn sift_preagg_cube_dims_hash(cd: *const SiftPreaggCubeDesc) -
     }
     fmix64(h)
 }
-
-/// Computes the semantic state capability bitmask (`SIFT_CFAM_CAP_*`) of a cube.
-///
-/// # Safety
-/// `cd` must be valid.
 pub(crate) unsafe fn sift_preagg_cube_state_caps(
     cd: *const SiftPreaggCubeDesc,
     pag_flags: u32,
@@ -420,7 +357,6 @@ pub(crate) unsafe fn sift_preagg_cube_state_caps(
     if cd.is_null() {
         return 0;
     }
-    // SAFETY: `cd` is valid.
     let c = unsafe { &*cd };
     let rcd = PreaggCubeDesc {
         nmeasures: c.nmeasures,
@@ -431,11 +367,6 @@ pub(crate) unsafe fn sift_preagg_cube_state_caps(
     };
     sift_f2_preagg::spec::cube_state_caps(&rcd, pag_flags, ncond_streams)
 }
-
-/// Serializes `SEC_PREAGG_FAMILY_META` v2 from a `SEC_PREAGG` buffer.
-///
-/// # Safety
-/// `pag_sec` must hold `pag_len` bytes; `cube_elems` null or `ncubes` `u64`s; `len_out` writable.
 pub(crate) unsafe fn sift_preagg_family_meta_serialize(
     pag_sec: *const c_void,
     pag_len: u64,
@@ -447,7 +378,6 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
     member_rows: u64,
     len_out: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, pag_len, len_out) else {
             return ptr::null_mut();
@@ -467,7 +397,6 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
         } else {
             0
         };
-
         let mut r_cds = Vec::with_capacity(nc);
         let mut total_dist_cubes = 0u64;
         for k in 0..nc {
@@ -483,7 +412,6 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
             }
             r_cds.push(rcd);
         }
-
         let total_bytes =
             size_of::<SiftPreaggFamilyMetaHdr>() + nc * size_of::<SiftPreaggCubeMeta>();
         let buf = host_alloc_bytes(total_bytes, true);
@@ -502,7 +430,6 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
             total_stream_bytes: pag_len,
         };
         let cubes_out: &mut [SiftPreaggCubeMeta] = super::write_pod_and_tail(buf, &mhdr, nc);
-
         for (k, rcd) in r_cds.iter().enumerate() {
             let ccd = rust_cd_to_c(rcd);
             let (cell_count, cells_bytes) =
@@ -524,7 +451,6 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
             let cal_transforms = sift_preagg_cube_cal_transforms(&ccd);
             let state_caps = sift_preagg_cube_state_caps(&ccd, hdr.flags, ncond_preds);
             let dims_hash = sift_preagg_cube_dims_hash(&ccd);
-
             cubes_out[k] = SiftPreaggCubeMeta {
                 cube_idx: k as u8,
                 ndims: rcd.ndims,
@@ -550,23 +476,16 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
                 member_row_count: if elem_count > 0 { member_rows } else { 0 },
             };
         }
-
         sift_pg_base::guard::write_opt(len_out, total_bytes as u64);
         buf.cast::<c_void>()
     }
 }
-
-/// Decodes a `SEC_PREAGG_FAMILY_META` v1 or v2 buffer into `out`.
-///
-/// # Safety
-/// `raw` must hold `len` bytes when non-null; `out` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_family_meta_decode(
     raw: *const c_void,
     len: u64,
     out: *mut SiftPreaggFamilyMeta,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return false;
@@ -605,11 +524,6 @@ pub unsafe extern "C" fn sift_preagg_family_meta_decode(
         true
     }
 }
-
-/// Synthesizes `SiftPreaggFamilyMeta` from an opened legacy `SiftPreaggPart`.
-///
-/// # Safety
-/// `pp` null or valid; `out` valid and writable.
 pub unsafe fn sift_preagg_family_meta_synth(
     pp: *const SiftPreaggPartView,
     grain: u8,
@@ -617,7 +531,6 @@ pub unsafe fn sift_preagg_family_meta_synth(
     predicate_hash: u64,
     out: *mut SiftPreaggFamilyMeta,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return;
@@ -659,7 +572,6 @@ pub unsafe fn sift_preagg_family_meta_synth(
             let cal_transforms = sift_preagg_cube_cal_transforms(cd);
             let state_caps = sift_preagg_cube_state_caps(cd, p.hdr.flags, 0);
             let dims_hash = sift_preagg_cube_dims_hash(cd);
-
             dst.cube[k] = SiftPreaggCubeMeta {
                 cube_idx: k as u8,
                 ndims: cd.ndims,
@@ -687,11 +599,6 @@ pub unsafe fn sift_preagg_family_meta_synth(
         }
     }
 }
-
-/// Accumulates `src` family metadata into `dst`.
-///
-/// # Safety
-/// `dst` must be valid and writable; `src` null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_family_meta_accum(
     dst: *mut SiftPreaggFamilyMeta,
@@ -700,8 +607,6 @@ pub unsafe extern "C" fn sift_preagg_family_meta_accum(
     if dst.is_null() || src.is_null() {
         return;
     }
-    // SAFETY: `dst` and `src` are valid.
-    // SAFETY: `src` is valid.
     let (d, s) = unsafe { (&mut *dst, &*src) };
     if s.hdr.ncubes == 0 {
         return;
@@ -728,17 +633,11 @@ pub unsafe extern "C" fn sift_preagg_family_meta_accum(
         }
     }
 }
-
-/// Scales all count/byte fields in `fm` by `factor`.
-///
-/// # Safety
-/// `fm` must be valid and writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_family_meta_scale(fm: *mut SiftPreaggFamilyMeta, factor: f64) {
     if fm.is_null() {
         return;
     }
-    // SAFETY: `fm` is valid and writable.
     let m = unsafe { &mut *fm };
     m.hdr.total_stream_bytes = ((m.hdr.total_stream_bytes as f64) * factor) as u64;
     for k in 0..usize::from(m.hdr.ncubes) {
@@ -749,16 +648,10 @@ pub unsafe extern "C" fn sift_preagg_family_meta_scale(fm: *mut SiftPreaggFamily
         m.cube[k].member_row_count = ((m.cube[k].member_row_count as f64) * factor) as u64;
     }
 }
-
-/// Computes the unified cost-based cube routing score.
-///
-/// # Safety
-/// `cm` and `in_ptr` must be valid.
 pub unsafe fn sift_preagg_cube_route_cost(
     cm: *const SiftPreaggCubeMeta,
     r: &SiftPreaggRouteInput,
 ) -> f64 {
-    // SAFETY: `cm` is valid.
     let c = unsafe { &*cm };
     let sel = if r.granule_grain {
         r.selectivity.clamp(0.0, 1.0)

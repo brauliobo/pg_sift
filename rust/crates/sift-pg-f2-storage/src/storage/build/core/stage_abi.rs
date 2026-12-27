@@ -1,31 +1,23 @@
-//! Shared C-ABI mirrors, constants, and host-safe C hook imports for
-//! `build_ffi::{stage, stage_cursor, stage_merge}`.
-
-use core::ffi::{c_int, c_void};
-use core::sync::atomic::AtomicU32;
-pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
-pub use sift_abi::pg::BLCKSZ;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::CPendDelRec;
+pub use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::SIFT_CELL_INT;
 use crate::f2::storage::build::core::{CBuildRange, CStageSliceCursor};
 use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageChunkHdr, CStageDelHash};
 use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::l0::rowbuf::{CCell, CPartSpec, CRowBuf};
-
-pub use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
+use core::ffi::{c_int, c_void};
+use core::sync::atomic::AtomicU32;
+pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
+pub use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub const SIFT_STAGE_DIRECT_BUCKETS: usize = 64;
 pub const SIFT_STAGE_FANIN_CAP: usize = 64;
 pub const SIFT_STAGE_CURSOR_READAHEAD: usize = 262_144;
-
 pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
 pub const SIFT_STAGE_CHUNK_TARGET_RAW: u32 = 262_144;
 pub const STAGE_EPOCH_FANIN: c_int = 8;
 pub use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
-
 /* Stat field IDs for `sift_r3_st_stats_add` (SIFT_TESTING) */
 pub const STAT_BUF_FILE_SEEKS: c_int = 1;
 pub const STAT_CHUNKS_DECODED: c_int = 2;
@@ -34,7 +26,6 @@ pub const STAT_REDUCE_PASSES: c_int = 4;
 pub const STAT_VAL_PAYLOAD_DECODED: c_int = 5;
 pub const STAT_VAL_TEMP_BYTES: c_int = 6;
 pub const STAT_WRITE_PAYLOAD_ROWS: c_int = 7;
-
 /// C-ABI mirror of `StagePosition` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -43,7 +34,6 @@ pub struct CStagePosition {
     pub fileno: c_int,
     pub _pad: u32,
 }
-
 /// C-ABI mirror of `StageHead` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -55,7 +45,6 @@ pub struct CStageHead {
     pub spilled: u32,
     pub _pad: u32,
 }
-
 /// C-ABI mirror of `StageReduce` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -64,7 +53,6 @@ pub struct CStageReduce {
     pub end_fileno: [c_int; 2],
     pub end_offset: [i64; 2],
 }
-
 impl Default for CStageReduce {
     fn default() -> Self {
         Self {
@@ -74,7 +62,6 @@ impl Default for CStageReduce {
         }
     }
 }
-
 /// C-ABI mirror of `SiftF2StageSlice` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -98,7 +85,6 @@ pub struct CStageSlice {
     pub dp: u64,
     pub local_ptr: *mut c_void,
 }
-
 impl Default for CStageSlice {
     fn default() -> Self {
         Self {
@@ -123,7 +109,6 @@ impl Default for CStageSlice {
         }
     }
 }
-
 /// C-ABI mirror of `StageNode` header (80 bytes before flexible `data[]`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -131,7 +116,6 @@ pub struct CStageNode {
     pub slice: CStageSlice,
     pub next: u64,
 }
-
 /// C-ABI mirror of `SiftF2StageWorkerSlot` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -142,7 +126,6 @@ pub struct CStageWorkerSlot {
     pub p1_dp: u64,
     pub p1_len: usize,
 }
-
 /// C-ABI mirror of `SiftF2StageClaims` (272 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -152,7 +135,6 @@ pub struct CStageClaims {
     pub _pad: u32,
     pub order: u64,
 }
-
 /// C-ABI mirror of `StageSliceIter` (136 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -163,7 +145,6 @@ pub struct CStageSliceIter {
     pub file: *mut sift_abi::HostBufFile,
     pub slice: CStageSlice,
 }
-
 impl Default for CStageSliceIter {
     fn default() -> Self {
         Self {
@@ -175,7 +156,6 @@ impl Default for CStageSliceIter {
         }
     }
 }
-
 /// C-ABI mirror of `SiftLoserNode` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -186,7 +166,6 @@ pub struct CLoserNode {
     pub key_hi: u64,
     pub key_lo: u64,
 }
-
 /// C-ABI mirror of `SiftLoserTree` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -199,7 +178,6 @@ pub struct CLoserTree {
     pub keys_cover_order: bool,
     pub _pad: [u8; 7],
 }
-
 /// C-ABI mirror of `StageScratchSlab` (24 bytes before flexible `data[]`).
 #[repr(C)]
 #[derive(Debug)]
@@ -208,7 +186,6 @@ pub struct CStageScratchSlab {
     pub cap: usize,
     pub used: usize,
 }
-
 /// C-ABI mirror of `StageSliceCursorExt` (320 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -221,7 +198,6 @@ pub struct CStageSliceCursorExt {
     pub emit_ncols: c_int,
     pub _pad: u32,
 }
-
 /// C-ABI mirror of `SiftF2Stage` (680 bytes, or 688 bytes with `SIFT_TESTING`).
 #[repr(C)]
 #[derive(Debug)]
@@ -270,7 +246,6 @@ pub struct CF2Stage {
     #[cfg(feature = "testing")]
     pub stats: *mut c_void,
 }
-
 const _: () = assert!(core::mem::size_of::<CStagePosition>() == 16);
 const _: () = assert!(core::mem::size_of::<CStageHead>() == 48);
 const _: () = assert!(core::mem::size_of::<CStageReduce>() == 40);
@@ -286,29 +261,17 @@ const _: () = assert!(core::mem::size_of::<CStageScratchSlab>() == 24);
 const _: () = assert!(core::mem::size_of::<CF2Stage>() == 680);
 #[cfg(feature = "testing")]
 const _: () = assert!(core::mem::size_of::<CF2Stage>() == 688);
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn stage_cut_epoch_kind(st: &CF2Stage) -> c_int {
-    // SAFETY: `epoch_kind` is at offset 20 in `SiftCompactCut` (40 bytes).
     unsafe { *st.cut.as_ptr().add(20).cast::<c_int>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn stage_set_cut_epoch_kind(st: &mut CF2Stage, kind: c_int) {
-    // SAFETY: `epoch_kind` is at offset 20 in `SiftCompactCut`.
     unsafe { *st.cut.as_mut_ptr().add(20).cast::<c_int>() = kind };
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn spec_int_keys(spec: &CPartSpec) -> c_int {
     let mut n = 0;
-    // SAFETY: `sort_cols` and `kinds` are valid for `nsort` entries.
     unsafe {
         while n < spec.nsort
             && *spec.kinds.add(*spec.sort_cols.add(n as usize) as usize) == SIFT_CELL_INT as c_int
@@ -318,14 +281,12 @@ pub unsafe fn spec_int_keys(spec: &CPartSpec) -> c_int {
     }
     n
 }
-
 #[inline]
 pub fn stage_rowbuf_used(rb: &CRowBuf) -> u64 {
     let slot_alloc = (rb.max as u64) * (rb.row_slot_bytes as u64);
     let var_bytes = rb.mem_bytes.saturating_sub(slot_alloc);
     (rb.n as u64) * (rb.row_slot_bytes as u64) + var_bytes
 }
-
 pub use crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit as sift_r3_st_temp_file_limit;
 #[inline]
 pub fn sift_r3_st_mem_maint_kb() -> usize {
@@ -355,8 +316,8 @@ pub unsafe fn sift_r3_st_unique_order_matches_try(
 }
 #[inline]
 pub unsafe fn sift_r3_st_rel_cut(f: *const CF2Rel, cut_out: *mut u8) {
-    let c = unsafe { crate::f2::storage::part::prune::sift_f2_rel_cut(f.cast()) };
     unsafe {
+        let c = crate::f2::storage::part::prune::sift_f2_rel_cut(f.cast());
         core::ptr::copy_nonoverlapping(
             (&raw const c).cast::<u8>(),
             cut_out,
@@ -390,20 +351,22 @@ pub unsafe fn sift_r3_st_epoch_part_flag(cut: *const u8, epoch: i64) -> u32 {
 }
 #[inline]
 pub unsafe fn sift_r3_st_rowbuf_at_cap(rb: *const CRowBuf, extra: c_int) -> bool {
-    let max_rows = unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_row_cap() };
-    let max_elems = unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_elem_cap() } as u32;
-    let headroom = (max_elems / 16).min(1u32 << 20);
-    let r = unsafe { &*rb };
-    if i64::from(r.n) + i64::from(extra) >= max_rows {
-        return true;
-    }
-    for gi in 0..r.ngroups.max(0) as usize {
-        let g = unsafe { *r.groups.add(gi) } as usize;
-        if unsafe { *r.nelem.add(g) } >= max_elems.saturating_sub(headroom) {
+    unsafe {
+        let max_rows = crate::f2::storage::l0::rowbuf::sift_r3_rb_row_cap();
+        let max_elems = crate::f2::storage::l0::rowbuf::sift_r3_rb_elem_cap() as u32;
+        let headroom = (max_elems / 16).min(1u32 << 20);
+        let r = &*rb;
+        if i64::from(r.n) + i64::from(extra) >= max_rows {
             return true;
         }
+        for gi in 0..r.ngroups.max(0) as usize {
+            let g = (*r.groups.add(gi)) as usize;
+            if *r.nelem.add(g) >= max_elems.saturating_sub(headroom) {
+                return true;
+            }
+        }
+        false
     }
-    false
 }
 #[inline]
 pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(
@@ -478,7 +441,6 @@ pub unsafe fn sift_r3_st_unique_order_visit_try(
         )
     }
 }
-
 pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_st_buffile_close_slot, sift_r3_st_buffile_close_try,
     sift_r3_st_buffile_create_fileset_try, sift_r3_st_buffile_delete_fileset_try,
@@ -489,12 +451,10 @@ pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill, sift_r3_st_stats_first_claim,
     sift_r3_st_stats_set_cur,
 };
-
 #[inline]
 unsafe fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut sift_abi::HostMemCtx {
     unsafe { crate::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr) }
 }
-
 /* Re-exports of existing Rust C-ABI stage_slice functions we can call directly */
 pub use crate::f2::storage::build::stage_slice::exports::{
     sift_r3_stage_append_slice_perm, sift_r3_stage_del_hash_build, sift_r3_stage_stream_begin,
@@ -507,7 +467,6 @@ pub use crate::f2::storage::build::stage_slice::{
     STAGE_ENC_U8, STAGE_ENC_U16, STAGE_ENC_U32, STAGE_SLICE_MAGIC, sift_r3_stage_buffile_tell,
     sift_r3_stage_progress_spill,
 };
-
 /* Quiet helper for StageChunkHdr size check */
 const _: () = assert!(core::mem::size_of::<CStageChunkHdr>() == 20);
 const _: () = assert!(core::mem::size_of::<CStageDelHash>() == 24);

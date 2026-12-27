@@ -1,10 +1,23 @@
-//! Complete Rust migration of `bin_band`, `list_cube_run`, `read_summary`,
-//! `emit_row`, `push_row`, `add_row`, and row-building emitters previously in
-//! `pg_exec_bridge.c`, `pg_run.c`, `pg_hooks.c`, `pg_hooks_ext.c`, `pg_lookup.c`.
-
+use crate::f2::scope::common::{Datum, ScopeAggAccC};
+use crate::scope::exec::run::abi::{
+    CSiftScopeDimExt, SCOPE_COL_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS,
+};
+use crate::scope::exec::run::core::{
+    bucket_datum, bucket_ok, int_key_datum, scope_key_datum, switch_cx,
+};
+use crate::scope::exec::run::dim_fetch::{
+    dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check,
+};
+use crate::scope::exec::run::pg::{
+    list_const, list_nth, pg_mcxt_reset, pg_realloc, push_row_raw, scan_col_typid, scope_view,
+    scube_copy, state_tail,
+};
+pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
+use crate::shared::{
+    CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC,
+};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::{bin_band_agg_mask, bin_band_rows};
@@ -14,77 +27,41 @@ use sift_f2_agg::scope::merge_lookup::{
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_SKIP};
-
-use crate::f2::scope::common::{Datum, ScopeAggAccC};
-use crate::shared::CScopeSpec;
-use crate::shared::SiftMeasMaskC;
-use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeLeafAggC;
-use crate::shared::SiftScopeShapeC;
-
-use crate::scope::exec::run::abi::CSiftScopeDimExt;
-use crate::scope::exec::run::abi::SCOPE_COL_KEYS;
-use crate::scope::exec::run::abi::SIFT_SCOPE_DIM_JOIN_MAX_KEYS;
-use crate::scope::exec::run::core::bucket_datum;
-use crate::scope::exec::run::core::bucket_ok;
-use crate::scope::exec::run::core::int_key_datum;
-use crate::scope::exec::run::core::scope_key_datum;
-use crate::scope::exec::run::core::switch_cx;
-use crate::scope::exec::run::dim_fetch::dim_input_datum;
-use crate::scope::exec::run::dim_fetch::scope_acc_datum;
-use crate::scope::exec::run::dim_fetch::scope_agg_datum;
-use crate::scope::exec::run::dim_fetch::scope_col_check;
-use crate::scope::exec::run::pg::list_const;
-use crate::scope::exec::run::pg::list_nth;
-use crate::scope::exec::run::pg::pg_mcxt_reset;
-use crate::scope::exec::run::pg::pg_realloc;
-use crate::scope::exec::run::pg::push_row_raw;
-use crate::scope::exec::run::pg::scan_col_typid;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::scube_copy;
-use crate::scope::exec::run::pg::state_tail;
-
-pub use crate::scope::exec::run::summary_read::list_cube_run;
-pub use crate::scope::exec::run::summary_read::read_summary;
-
 const SCOPE_COL_BIN_BAND: i32 = 6;
-
 #[inline]
 pub(crate) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
     let w = (slot / 64) as usize;
     w < m.w.len() && ((m.w[w] >> (slot & 63)) & 1) != 0
 }
-
-// ---- 1. Row push & column helpers ----
-
 pub unsafe fn dim_push_row(
     st_ptr: *mut sift_abi::PgCustomScanState,
     v: &mut [Datum],
     n: &mut [bool],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let sp = unsafe { &*st.spec };
-    let ncols = sp.ncols.max(0) as usize;
-    for (i, &ci) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
-        .iter()
-        .enumerate()
-    {
-        if let Some((SCOPE_COL_PERIOD, lidx)) = scope_col_decode(ci) {
-            let p_list = unsafe { list_nth(sp.period_labels.cast(), st.period) };
-            let (cv, cn) = unsafe { list_const(p_list, lidx as i32) };
-            n[i] = cn;
-            v[i] = cv;
-        } else if ci == SCOPE_COL_MEMBER && !n[i] {
-            let typid = unsafe { scan_col_typid(st_ptr, i as i32, err) };
-            v[i] = int_key_datum(typid, v[i] as i64);
-        } else if ci == SCOPE_COL_KEY && sp.by_member && !n[i] {
-            v[i] = st.member_key_datum;
+    unsafe {
+        let st = state_tail(st_ptr);
+        let sp = &*st.spec;
+        let ncols = sp.ncols.max(0) as usize;
+        for (i, &ci) in sift_pg_base::guard::opt_slice(sp.col, ncols)
+            .iter()
+            .enumerate()
+        {
+            if let Some((SCOPE_COL_PERIOD, lidx)) = scope_col_decode(ci) {
+                let p_list = list_nth(sp.period_labels.cast(), st.period);
+                let (cv, cn) = list_const(p_list, lidx as i32);
+                n[i] = cn;
+                v[i] = cv;
+            } else if ci == SCOPE_COL_MEMBER && !n[i] {
+                let typid = scan_col_typid(st_ptr, i as i32, err);
+                v[i] = int_key_datum(typid, v[i] as i64);
+            } else if ci == SCOPE_COL_KEY && sp.by_member && !n[i] {
+                v[i] = st.member_key_datum;
+            }
         }
+        push_row_raw(st_ptr, v, n, err)
     }
-    unsafe { push_row_raw(st_ptr, v, n, err) }
 }
-
 pub unsafe fn emit_zero_row(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
@@ -92,28 +69,29 @@ pub unsafe fn emit_zero_row(
     include_keys_col: bool,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let ncols = sp.ncols.max(0) as usize;
-    let mut v = vec![0usize; ncols.max(1)];
-    let mut n = vec![false; ncols.max(1)];
-    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
-        .iter()
-        .enumerate()
-    {
-        let is_cnt = c >= 0 && {
-            let k = unsafe { (*sp.agg.add(c as usize)).kind };
-            k == SAGG_COUNT_STAR || k == SAGG_COUNT || k == SAGG_COUNT_DISTINCT
-        };
-        if is_cnt || (include_keys_col && c == SCOPE_COL_KEYS) {
-            v[i] = 0;
-        } else if c == SCOPE_COL_KEY {
-            v[i] = key;
-        } else {
-            n[i] = true;
+    unsafe {
+        let ncols = sp.ncols.max(0) as usize;
+        let mut v = vec![0usize; ncols.max(1)];
+        let mut n = vec![false; ncols.max(1)];
+        for (i, &c) in sift_pg_base::guard::opt_slice(sp.col, ncols)
+            .iter()
+            .enumerate()
+        {
+            let is_cnt = c >= 0 && {
+                let k = (*sp.agg.add(c as usize)).kind;
+                k == SAGG_COUNT_STAR || k == SAGG_COUNT || k == SAGG_COUNT_DISTINCT
+            };
+            if is_cnt || (include_keys_col && c == SCOPE_COL_KEYS) {
+                v[i] = 0;
+            } else if c == SCOPE_COL_KEY {
+                v[i] = key;
+            } else {
+                n[i] = true;
+            }
         }
+        dim_push_row(st_ptr, &mut v, &mut n, err)
     }
-    unsafe { dim_push_row(st_ptr, &mut v, &mut n, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn emit_dim_bucket_row(
     st_ptr: *mut sift_abi::PgCustomScanState,
@@ -132,68 +110,69 @@ unsafe fn emit_dim_bucket_row(
     aggs: &[ScopeAggAccC],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let ncols = sp.ncols.max(0) as usize;
-    let mut v = vec![0usize; ncols.max(1)];
-    let mut n = vec![false; ncols.max(1)];
-    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
-        .iter()
-        .enumerate()
-    {
-        if let Some(gr) = grp_rep {
-            if let Some((SCOPE_COL_MAP_KEY, mkidx)) = scope_col_decode(c) {
-                let mlist = unsafe { list_nth(sp.map_slot_vals.cast(), gr) };
-                let (mv, mn) = unsafe { list_const(mlist, mkidx as i32) };
-                n[i] = mn;
-                v[i] = mv;
-                continue;
-            }
-        }
-        if c == SCOPE_COL_KEY || c == SCOPE_COL_MEMBER {
-            v[i] = key;
-        } else if c == SCOPE_COL_MONTH {
-            v[i] = unsafe { bucket_datum(sp, grain, bucket, err)? };
-        } else if let Some((SCOPE_COL_DIM, didx)) = scope_col_decode(c) {
-            if grp_rep.is_none() && ext.is_none() {
-                let dg = unsafe { &*sp.dim_groups.add(didx) };
-                let (dv, dn) = unsafe { dim_input_datum(sc, dg.dim, dg.r#type, gkey, err)? };
-                v[i] = dv;
-                n[i] = dn;
-            } else {
-                n[i] = on[didx];
-                v[i] = ov[didx];
-            }
-        } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = scope_col_decode(c) {
-            if let Some(ex) = ext {
-                if !ex.cur_kr_vals.is_null() {
-                    n[i] = unsafe { *ex.cur_kr_nulls.add(kridx) };
-                    v[i] = unsafe { *ex.cur_kr_vals.add(kridx) };
+    unsafe {
+        let ncols = sp.ncols.max(0) as usize;
+        let mut v = vec![0usize; ncols.max(1)];
+        let mut n = vec![false; ncols.max(1)];
+        for (i, &c) in sift_pg_base::guard::opt_slice(sp.col, ncols)
+            .iter()
+            .enumerate()
+        {
+            if let Some(gr) = grp_rep {
+                if let Some((SCOPE_COL_MAP_KEY, mkidx)) = scope_col_decode(c) {
+                    let mlist = list_nth(sp.map_slot_vals.cast(), gr);
+                    let (mv, mn) = list_const(mlist, mkidx as i32);
+                    n[i] = mn;
+                    v[i] = mv;
+                    continue;
                 }
             }
-        } else if matches!(scope_col_decode(c), Some((SCOPE_COL_PERIOD, _))) {
-            n[i] = false;
-        } else if c >= 0 {
-            let a = unsafe { &*sp.agg.add(c as usize) };
-            let sf = if let Some(gr) = grp_rep {
-                let is_map = c < 32 && ((sp.map_agg_mask >> (c as u32)) & 1) != 0;
-                let use_att = if is_map {
-                    u32::from(sp.map_slots[gr as usize])
+            if c == SCOPE_COL_KEY || c == SCOPE_COL_MEMBER {
+                v[i] = key;
+            } else if c == SCOPE_COL_MONTH {
+                v[i] = bucket_datum(sp, grain, bucket, err)?;
+            } else if let Some((SCOPE_COL_DIM, didx)) = scope_col_decode(c) {
+                if grp_rep.is_none() && ext.is_none() {
+                    let dg = &*sp.dim_groups.add(didx);
+                    let (dv, dn) = dim_input_datum(sc, dg.dim, dg.r#type, gkey, err)?;
+                    v[i] = dv;
+                    n[i] = dn;
                 } else {
-                    a.arg.attno as u32
+                    n[i] = on[didx];
+                    v[i] = ov[didx];
+                }
+            } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = scope_col_decode(c) {
+                if let Some(ex) = ext {
+                    if !ex.cur_kr_vals.is_null() {
+                        n[i] = *ex.cur_kr_nulls.add(kridx);
+                        v[i] = *ex.cur_kr_vals.add(kridx);
+                    }
+                }
+            } else if matches!(scope_col_decode(c), Some((SCOPE_COL_PERIOD, _))) {
+                n[i] = false;
+            } else if c >= 0 {
+                let a = &*sp.agg.add(c as usize);
+                let sf = if let Some(gr) = grp_rep {
+                    let is_map = c < 32 && ((sp.map_agg_mask >> (c as u32)) & 1) != 0;
+                    let use_att = if is_map {
+                        u32::from(sp.map_slots[gr as usize])
+                    } else {
+                        a.arg.attno as u32
+                    };
+                    a.kind != SAGG_COUNT_STAR
+                        && a.kind != SAGG_COUNT_DISTINCT
+                        && mm_test(shape.float_meas, use_att)
+                } else {
+                    a.kind != SAGG_COUNT_STAR && mm_test(shape.float_meas, a.arg.attno as u32)
                 };
-                a.kind != SAGG_COUNT_STAR
-                    && a.kind != SAGG_COUNT_DISTINCT
-                    && mm_test(shape.float_meas, use_att)
-            } else {
-                a.kind != SAGG_COUNT_STAR && mm_test(shape.float_meas, a.arg.attno as u32)
-            };
-            let (dv, dn) = unsafe { scope_acc_datum(a, &aggs[c as usize], sf, has_rows, err)? };
-            v[i] = dv;
-            n[i] = dn;
+                let (dv, dn) = scope_acc_datum(a, &aggs[c as usize], sf, has_rows, err)?;
+                v[i] = dv;
+                n[i] = dn;
+            }
         }
+        dim_push_row(st_ptr, &mut v, &mut n, err)
     }
-    unsafe { dim_push_row(st_ptr, &mut v, &mut n, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_row_ext(
     st_ptr: *mut sift_abi::PgCustomScanState,
@@ -217,7 +196,6 @@ pub unsafe fn emit_row_ext(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_map_dim_bucket(
     st_ptr: *mut sift_abi::PgCustomScanState,
@@ -253,7 +231,6 @@ pub unsafe fn emit_map_dim_bucket(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_lookup_bucket(
     st_ptr: *mut sift_abi::PgCustomScanState,
@@ -272,72 +249,71 @@ pub unsafe fn emit_lookup_bucket(
     aggs: &[ScopeAggAccC],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let ncols = sp.ncols.max(0) as usize;
-    let mut v = vec![0usize; ncols.max(1)];
-    let mut n = vec![false; ncols.max(1)];
-    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
-        .iter()
-        .enumerate()
-    {
-        if c >= 0 {
-            let a = unsafe { &*sp.agg.add(c as usize) };
-            if a.kind == SAGG_COUNT_DISTINCT {
-                v[i] = aggs[c as usize].cnt as Datum;
-                n[i] = false;
-            } else {
-                let is_map = sp.map_each && c < 32 && ((sp.map_agg_mask >> (c as u32)) & 1) != 0;
-                let use_att = if is_map {
-                    u32::from(sp.map_slots[grp_rep as usize])
+    unsafe {
+        let ncols = sp.ncols.max(0) as usize;
+        let mut v = vec![0usize; ncols.max(1)];
+        let mut n = vec![false; ncols.max(1)];
+        for (i, &c) in sift_pg_base::guard::opt_slice(sp.col, ncols)
+            .iter()
+            .enumerate()
+        {
+            if c >= 0 {
+                let a = &*sp.agg.add(c as usize);
+                if a.kind == SAGG_COUNT_DISTINCT {
+                    v[i] = aggs[c as usize].cnt as Datum;
+                    n[i] = false;
                 } else {
-                    a.arg.attno as u32
-                };
-                let sf = a.kind != SAGG_COUNT_STAR && mm_test(float_meas, use_att);
-                let (val, isnull) =
-                    unsafe { scope_acc_datum(a, &aggs[c as usize], sf, true, err)? };
-                v[i] = val;
-                n[i] = isnull;
+                    let is_map =
+                        sp.map_each && c < 32 && ((sp.map_agg_mask >> (c as u32)) & 1) != 0;
+                    let use_att = if is_map {
+                        u32::from(sp.map_slots[grp_rep as usize])
+                    } else {
+                        a.arg.attno as u32
+                    };
+                    let sf = a.kind != SAGG_COUNT_STAR && mm_test(float_meas, use_att);
+                    let (val, isnull) = scope_acc_datum(a, &aggs[c as usize], sf, true, err)?;
+                    v[i] = val;
+                    n[i] = isnull;
+                }
+                continue;
             }
-            continue;
-        }
-        if c == SCOPE_COL_MONTH {
-            v[i] = unsafe { bucket_datum(sp, grain, bucket, err)? };
-        } else if c == SCOPE_COL_MEMBER {
-            v[i] = member_id as Datum;
-        } else if c == SCOPE_COL_KEY {
-            v[i] = key;
-        } else if let Some((kind, idx)) = scope_col_decode(c) {
-            match kind {
-                SCOPE_COL_LOOKUP => {
-                    n[i] = ln[idx];
-                    v[i] = lv[idx];
-                }
-                SCOPE_COL_DIM => {
-                    n[i] = dn[idx];
-                    v[i] = dv[idx];
-                }
-                SCOPE_COL_MAP_KEY => {
-                    let mlist = unsafe { list_nth(sp.map_slot_vals.cast(), grp_rep) };
-                    let (mv, mn) = unsafe { list_const(mlist, idx as i32) };
-                    n[i] = mn;
-                    v[i] = mv;
-                }
-                SCOPE_COL_KEY_REL_GROUP => {
-                    if let Some(ex) = ext {
-                        if !ex.cur_kr_vals.is_null() {
-                            n[i] = unsafe { *ex.cur_kr_nulls.add(idx) };
-                            v[i] = unsafe { *ex.cur_kr_vals.add(idx) };
+            if c == SCOPE_COL_MONTH {
+                v[i] = bucket_datum(sp, grain, bucket, err)?;
+            } else if c == SCOPE_COL_MEMBER {
+                v[i] = member_id as Datum;
+            } else if c == SCOPE_COL_KEY {
+                v[i] = key;
+            } else if let Some((kind, idx)) = scope_col_decode(c) {
+                match kind {
+                    SCOPE_COL_LOOKUP => {
+                        n[i] = ln[idx];
+                        v[i] = lv[idx];
+                    }
+                    SCOPE_COL_DIM => {
+                        n[i] = dn[idx];
+                        v[i] = dv[idx];
+                    }
+                    SCOPE_COL_MAP_KEY => {
+                        let mlist = list_nth(sp.map_slot_vals.cast(), grp_rep);
+                        let (mv, mn) = list_const(mlist, idx as i32);
+                        n[i] = mn;
+                        v[i] = mv;
+                    }
+                    SCOPE_COL_KEY_REL_GROUP => {
+                        if let Some(ex) = ext {
+                            if !ex.cur_kr_vals.is_null() {
+                                n[i] = *ex.cur_kr_nulls.add(idx);
+                                v[i] = *ex.cur_kr_vals.add(idx);
+                            }
                         }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
         }
+        dim_push_row(st_ptr, &mut v, &mut n, err)
     }
-    unsafe { dim_push_row(st_ptr, &mut v, &mut n, err) }
 }
-
-// ---- 2. Bin-band emission & map_each group emission ----
-
 unsafe fn fill_common_col(
     sp: &CScopeSpec,
     grain: u32,
@@ -359,7 +335,6 @@ unsafe fn fill_common_col(
     }
     Ok(true)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn bin_band_emit_leaf(
     st_ptr: *mut sift_abi::PgCustomScanState,
@@ -374,57 +349,64 @@ pub unsafe fn bin_band_emit_leaf(
     member_key_datum: Datum,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut emitted = false;
-    let ncols = sp.ncols.max(0) as usize;
-    for b in 0..(sp.nbin_bands.max(0) as usize) {
-        let bm = if map_slot_rep >= 0 {
-            sp.bin_band_masks[b] & 31
-        } else {
-            sp.bin_band_masks[b]
-        };
-        if bin_band_rows(&l.bin_n, l.nnull, bm) == 0 {
-            continue;
-        }
-        let mut v = vec![0usize; ncols.max(1)];
-        let mut n = vec![false; ncols.max(1)];
-        // SAFETY: `sp.col` covers the input range.
-        for (i, &ci) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
-            .iter()
-            .enumerate()
-        {
-            let dec = scope_col_decode(ci);
-            if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
-                let (bv, bn) = unsafe { list_const(sp.bin_band_vals, b as i32) };
-                n[i] = bn;
-                v[i] = bv;
-            } else if map_slot_rep >= 0 && matches!(dec, Some((SCOPE_COL_MAP_KEY, _))) {
-                let mkidx = dec.map_or(0, |(_, idx)| idx as i32);
-                let mlist = unsafe { list_nth(sp.map_slot_vals.cast(), map_slot_rep) };
-                let (mv, mn) = unsafe { list_const(mlist, mkidx) };
-                n[i] = mn;
-                v[i] = mv;
-            } else if matches!(dec, Some((SCOPE_COL_PERIOD, _))) {
-                n[i] = false;
-            } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = dec {
-                if !kr_vals.is_null() {
-                    n[i] = unsafe { *kr_nulls.add(kridx) };
-                    v[i] = unsafe { *kr_vals.add(kridx) };
-                }
-            } else if unsafe {
-                fill_common_col(sp, grain, key, month, member_key_datum, ci, &mut v[i], err)?
-            } {
-            } else if ci >= 0 {
-                let a = unsafe { &*sp.agg.add(ci as usize) };
-                let em = bin_band_agg_mask(bm, a.fclause, map_slot_rep, a.kind == SAGG_COUNT);
-                v[i] = bin_band_rows(&l.bin_n, l.nnull, em) as Datum;
+    unsafe {
+        let mut emitted = false;
+        let ncols = sp.ncols.max(0) as usize;
+        for b in 0..(sp.nbin_bands.max(0) as usize) {
+            let bm = if map_slot_rep >= 0 {
+                sp.bin_band_masks[b] & 31
+            } else {
+                sp.bin_band_masks[b]
+            };
+            if bin_band_rows(&l.bin_n, l.nnull, bm) == 0 {
+                continue;
             }
+            let mut v = vec![0usize; ncols.max(1)];
+            let mut n = vec![false; ncols.max(1)];
+            for (i, &ci) in sift_pg_base::guard::opt_slice(sp.col, ncols)
+                .iter()
+                .enumerate()
+            {
+                let dec = scope_col_decode(ci);
+                if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
+                    let (bv, bn) = list_const(sp.bin_band_vals, b as i32);
+                    n[i] = bn;
+                    v[i] = bv;
+                } else if map_slot_rep >= 0 && matches!(dec, Some((SCOPE_COL_MAP_KEY, _))) {
+                    let mkidx = dec.map_or(0, |(_, idx)| idx as i32);
+                    let mlist = list_nth(sp.map_slot_vals.cast(), map_slot_rep);
+                    let (mv, mn) = list_const(mlist, mkidx);
+                    n[i] = mn;
+                    v[i] = mv;
+                } else if matches!(dec, Some((SCOPE_COL_PERIOD, _))) {
+                    n[i] = false;
+                } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = dec {
+                    if !kr_vals.is_null() {
+                        n[i] = *kr_nulls.add(kridx);
+                        v[i] = *kr_vals.add(kridx);
+                    }
+                } else if fill_common_col(
+                    sp,
+                    grain,
+                    key,
+                    month,
+                    member_key_datum,
+                    ci,
+                    &mut v[i],
+                    err,
+                )? {
+                } else if ci >= 0 {
+                    let a = &*sp.agg.add(ci as usize);
+                    let em = bin_band_agg_mask(bm, a.fclause, map_slot_rep, a.kind == SAGG_COUNT);
+                    v[i] = bin_band_rows(&l.bin_n, l.nnull, em) as Datum;
+                }
+            }
+            dim_push_row(st_ptr, &mut v, &mut n, err)?;
+            emitted = true;
         }
-        unsafe { dim_push_row(st_ptr, &mut v, &mut n, err)? };
-        emitted = true;
+        Ok(emitted)
     }
-    Ok(emitted)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_map_each_group(
     st_ptr: *mut sift_abi::PgCustomScanState,
@@ -449,7 +431,6 @@ pub unsafe fn emit_map_each_group(
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sp.nbin_bands > 0 {
             let leaf_idx = if ngroups != sp.nmap_active {
@@ -559,9 +540,6 @@ pub unsafe fn emit_map_each_group(
         Ok(true)
     }
 }
-
-// ---- 3. `emit_row` & `add_row` ----
-
 fn row_keys(
     st: &crate::scope::exec::run::abi::CScopeStateTail,
     sp: &CScopeSpec,
@@ -575,7 +553,6 @@ fn row_keys(
         i64::from(c.row_count > 0)
     }
 }
-
 pub unsafe fn emit_row(
     st_ptr: *mut sift_abi::PgCustomScanState,
     key: Datum,
@@ -583,7 +560,6 @@ pub unsafe fn emit_row(
     c: &SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
@@ -748,7 +724,6 @@ pub unsafe fn emit_row(
         res
     }
 }
-
 pub unsafe fn add_row(
     st_ptr: *mut sift_abi::PgCustomScanState,
     c: &SiftScopeCubeAccC,
@@ -756,7 +731,6 @@ pub unsafe fn add_row(
     month: i32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
@@ -790,11 +764,9 @@ pub unsafe fn add_row(
                 st.cap_pending = new_cap;
             }
             let idx = st.npending as usize;
-
             scube_copy(st.pcubes.add(idx), c);
             *st.pkey.add(idx) = key;
             *st.pmonth.add(idx) = month;
-
             st.npending += 1;
             return Ok(());
         }
@@ -884,10 +856,8 @@ pub unsafe fn add_row(
             }
             Ok(())
         })();
-
         switch_cx(old.cast());
         pg_mcxt_reset(st.row_cx);
-
         res
     }
 }

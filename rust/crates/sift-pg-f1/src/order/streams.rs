@@ -1,36 +1,28 @@
-//! Format 1 key-cut merge stream eligibility probe (`src/col/f1/order/streams.c` cutover).
-
-use crate::common::host_out;
-use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::c_int;
-use core::ptr;
-use std::sync::Mutex;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED,
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
 };
 use crate::bm25::SiftSegEntry;
+use crate::common::host_out;
 use crate::core::SIFT_SB_PAGES;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_reset};
 use crate::order::sift_colk_row_cmp;
+use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::maint::decode_unit_impl;
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use std::sync::Mutex;
 const PROBE_CACHE: usize = 32;
-
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum CutOrder {
     Yes,
     No,
     Unknown,
 }
-
 #[derive(Copy, Clone, Default)]
 struct StreamProbeEntry {
     file: u32,
@@ -39,12 +31,10 @@ struct StreamProbeEntry {
     leaf: [c_int; SIFT_COL_CUT_MAX],
     ordered: bool,
 }
-
 struct ProbeCache {
     entries: [StreamProbeEntry; PROBE_CACHE],
     next: usize,
 }
-
 static PROBE_CACHE_STATE: Mutex<ProbeCache> = Mutex::new(ProbeCache {
     entries: [StreamProbeEntry {
         file: 0,
@@ -55,21 +45,17 @@ static PROBE_CACHE_STATE: Mutex<ProbeCache> = Mutex::new(ProbeCache {
     }; PROBE_CACHE],
     next: 0,
 });
-
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_test_cut_probes: i64;
     #[cfg(feature = "testing")]
     static mut sift_test_col_loose_inputs: bool;
 }
-
 use crate::leaf::segment_callbacks::{sift_r3_ord_index_cut, sift_r3_rel_locator};
-
 #[inline]
 fn seg_keyed(e: &SiftSegEntry) -> bool {
     (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED
 }
-
 fn cseg_cut_order(seg: &SiftColSegmentC, cut: &[c_int]) -> CutOrder {
     let e = &seg.entry;
     if !seg_keyed(e) || (e.flags & SIFT_SEG_BYTID) != 0 {
@@ -92,23 +78,19 @@ fn cseg_cut_order(seg: &SiftColSegmentC, cut: &[c_int]) -> CutOrder {
         CutOrder::Unknown
     }
 }
-
 unsafe fn probe_tid_order(
     seg: *mut SiftColSegmentC,
     cx: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let b = sift_cbatch_create(cx, s.schema);
         let want = vec![false; (*s.schema).ncols as usize];
-        let mut last = 0u32;
-        let mut ordered = true;
+        let (mut last, mut ordered) = (0u32, true);
         for u in 0..s.nsb {
             if !ordered {
                 break;
             }
-
             sift_cbatch_reset(b, 0);
             decode_unit_impl(
                 seg,
@@ -120,7 +102,6 @@ unsafe fn probe_tid_order(
                 ptr::null(),
                 ptr::null_mut(),
             )?;
-
             let nr = (*b).nrows;
             for r in 0..nr {
                 let blk = ((*(*b).keys.add(r as usize)) >> 16) as u32;
@@ -135,13 +116,11 @@ unsafe fn probe_tid_order(
         Ok(ordered)
     }
 }
-
 unsafe fn probe_key_order(
     seg: *mut SiftColSegmentC,
     leaf: &[c_int],
     cx: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let mut want = vec![false; (*s.schema).ncols as usize];
@@ -153,14 +132,11 @@ unsafe fn probe_key_order(
             sift_cbatch_create(cx, s.schema),
         ];
         let mut maxb: *const crate::core::SiftColBatchC = ptr::null();
-        let mut maxr = 0u32;
-        let mut ordered = true;
-        let mut cur = 0usize;
+        let (mut maxr, mut ordered, mut cur) = (0u32, true, 0usize);
         for u in 0..s.nsb {
             if !ordered {
                 break;
             }
-
             sift_cbatch_reset(b[cur], 0);
             decode_unit_impl(
                 seg,
@@ -172,14 +148,12 @@ unsafe fn probe_key_order(
                 ptr::null(),
                 ptr::null_mut(),
             )?;
-
             let c = b[cur];
             let nr = (*c).nrows;
             if nr == 0 {
                 continue;
             }
-            let mut lo = 0u32;
-            let mut hi = 0u32;
+            let (mut lo, mut hi) = (0u32, 0u32);
             for r in 1..nr {
                 if sift_colk_row_cmp(s.schema, leaf.as_ptr(), leaf.len() as c_int, c, r, c, lo) < 0
                 {
@@ -210,7 +184,6 @@ unsafe fn probe_key_order(
         Ok(ordered)
     }
 }
-
 fn probe_cached(file: u32, seg_gen: u64, leaf: &[c_int]) -> Option<bool> {
     let guard = PROBE_CACHE_STATE.lock().unwrap_or_else(|e| e.into_inner());
     for e in &guard.entries {
@@ -224,7 +197,6 @@ fn probe_cached(file: u32, seg_gen: u64, leaf: &[c_int]) -> Option<bool> {
     }
     None
 }
-
 fn probe_remember(file: u32, seg_gen: u64, leaf: &[c_int], ordered: bool) {
     let mut guard = PROBE_CACHE_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let idx = guard.next;
@@ -239,9 +211,6 @@ fn probe_remember(file: u32, seg_gen: u64, leaf: &[c_int], ordered: bool) {
     guard.entries[idx] = entry;
     guard.next = (idx + 1) % PROBE_CACHE;
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_colk_streams(
     stream: *mut bool,
     segs: *const *mut SiftColSegmentC,
@@ -251,7 +220,6 @@ pub unsafe fn sift_rs_colk_streams(
     cx: *mut HostMemCtx,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let probe_cx = host_out(ptr::null_mut(), |probe_cx, eb| {
@@ -275,8 +243,7 @@ pub unsafe fn sift_rs_colk_streams(
                     CutOrder::Yes => true,
                     CutOrder::No => false,
                     CutOrder::Unknown => {
-                        let mut db = 0u32;
-                        let mut file = 0u32;
+                        let (mut db, mut file) = (0u32, 0u32);
                         sift_r3_rel_locator(seg, &mut db, &mut file);
                         if let Some(ord) = probe_cached(file, sr.entry.seg_gen, leaf_sl) {
                             ord
@@ -311,11 +278,6 @@ pub unsafe fn sift_rs_colk_streams(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_colk_recorded`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_colk_recorded(
     index: *mut HostRel,
     sel: *const SiftSegEntry,
@@ -323,7 +285,6 @@ pub unsafe fn sift_rs_colk_recorded(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut cut = [0; SIFT_COL_CUT_MAX];

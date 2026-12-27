@@ -1,34 +1,21 @@
-//! Rust leaf wrappers & migrated orchestration for `f2_agg_pg_scope_ext.c`.
-
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
+use crate::f2::scope::common::Datum;
+use crate::f2::scope::exec::run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput};
+use crate::host::{
+    call_a, call_c, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch, sift_host_pg_mcxt_delete,
+};
+use crate::shared::{
+    A_MEM_TRACKER, A_REL_META, A_REL_OPEN_CLOSE, A_STORE_META, F2AggLeafArgs, SIFT_MEM_GEN_BLOCK,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
 use sift_abi::pg::INT4OID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
-use crate::f2::scope::common::Datum;
-use crate::f2::scope::exec::run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput};
-use crate::host::call_a;
-use crate::host::call_c;
-use crate::host::pg_mcxt_alloc;
-use crate::host::pg_mcxt_current;
-use crate::host::pg_mcxt_switch;
-use crate::host::sift_host_pg_mcxt_delete;
-use crate::shared::A_MEM_TRACKER;
-use crate::shared::A_REL_META;
-use crate::shared::A_REL_OPEN_CLOSE;
-use crate::shared::A_STORE_META;
-use crate::shared::F2AggLeafArgs;
-
-use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
-use crate::shared::SIFT_MEM_GEN_BLOCK;
-
+use sift_pg_f2_storage::storage::leaf;
 pub(crate) unsafe fn f2s_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { pg_mcxt_switch(cx) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_rel_op(
     op: i32,
@@ -152,7 +139,6 @@ pub(crate) unsafe fn f2s_pg_rel_op(
         }
     }
 }
-
 #[repr(C)]
 struct F2sVarFind {
     ninputs: c_int,
@@ -160,7 +146,6 @@ struct F2sVarFind {
     inputs: [CSiftScopeDerivedInput; 32],
     bad: bool,
 }
-
 pub(crate) unsafe fn f2s_pg_derived_init(
     css: *mut sift_abi::PgCustomScanState,
     de: *mut c_void,
@@ -230,11 +215,7 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     }
     SiftStatus::Ok
 }
-
-use crate::f2::scope::store::impact_members::CSiftF2MemberRow;
-
-use crate::f2::scope::store::impact_members::CSiftF2MemberRead;
-
+use crate::f2::scope::store::impact_members::{CSiftF2MemberRead, CSiftF2MemberRow};
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_live_key_members(
     base: *mut c_void,
@@ -249,7 +230,6 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
         *nout = 0;
@@ -326,7 +306,6 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                             km,
                         );
                         st = rm2.call(err);
-
                         pg_mcxt_switch(cx);
                         sift_host_pg_mcxt_delete(scx, ptr::null_mut());
                     }
@@ -340,10 +319,8 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                             );
                             let _ = sw.call(err);
                         }
-
                         pg_mcxt_switch(old);
                         *nout = r.total as i32;
-
                         if r.total > 0 {
                             let buf = pg_mcxt_alloc(
                                 ptr::null_mut(),
@@ -388,7 +365,6 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     call_a(A_MEM_TRACKER, &mut mu, ptr::null_mut());
                     mu.w[0] = 1;
                     call_a(A_MEM_TRACKER, &mut mu, ptr::null_mut());
-
                     pg_mcxt_switch(old);
                     sift_host_pg_mcxt_delete(cx, ptr::null_mut());
                 }

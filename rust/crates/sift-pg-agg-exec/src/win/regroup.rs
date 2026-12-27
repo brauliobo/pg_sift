@@ -1,22 +1,14 @@
-//! Thin FFI boundary for `src/agg/win/par.c` backed by `#![forbid(unsafe_code)]`
-//! `sift_agg_exec::win::regroup::WinRegroup`.
-
+use crate::abi::vec::CSiftStrView;
+use crate::common::make_strview;
+use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_agg_exec::win::regroup::{
     CELL_VALUE, RegroupOrdKey, VEC_STRVIEW, WinRegroup, regroup_fits, regroup_type_ok,
     seal_cell_states,
 };
 use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::abi::vec::CSiftStrView;
-use crate::common::make_strview;
-use crate::shared::exec_abi_vec::CSiftVec;
-
-/// C-ABI order key descriptor passed from `src/agg/win/par.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRegroupOrdKey {
@@ -25,16 +17,9 @@ pub struct CRegroupOrdKey {
     pub nulls_first: bool,
     pub non_c_coll: bool,
 }
-
-/// Checks whether a vector type is supported by partition regrouping.
 pub fn sift_rs_win_rg_type_ok(t: u32) -> bool {
     regroup_type_ok(t)
 }
-
-/// Evaluates `sift_win_regroup_fits` memory-fit heuristic.
-///
-/// # Safety
-/// `types` must cover `ncols` readable `u32` entries when `ncols > 0`.
 pub unsafe fn sift_rs_win_rg_fits(
     types: *const u32,
     ncols: c_int,
@@ -50,16 +35,10 @@ pub unsafe fn sift_rs_win_rg_fits(
     let ts = if ncols == 0 {
         &[]
     } else {
-        // SAFETY: `types` covers `ncols` elements.
         unsafe { slice::from_raw_parts(types, ncols as usize) }
     };
     regroup_fits(ts, n_part.max(0) as usize, rows, groups, keep, max_bytes)
 }
-
-/// Creates a Rust-owned `WinRegroup` handle.
-///
-/// # Safety
-/// `types[..ncols]` and `ord[..n_ord]` must be valid readable arrays.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_win_rg_new(
     types: *const u32,
@@ -72,7 +51,6 @@ pub unsafe fn sift_rs_win_rg_new(
     max_rows_limit: u64,
     max_groups_limit: u64,
 ) -> *mut WinRegroup {
-    // SAFETY: caller guarantees `types` and `ord` cover `ncols` and `n_ord`.
     let (ts, ords) = unsafe {
         let ts = if ncols <= 0 || types.is_null() {
             Vec::new()
@@ -105,23 +83,11 @@ pub unsafe fn sift_rs_win_rg_new(
     );
     Box::into_raw(Box::new(rg))
 }
-
-/// Drops a Rust-owned `WinRegroup` handle.
-///
-/// # Safety
-/// `p` must be null or returned by `sift_rs_win_rg_new`.
 pub unsafe extern "C" fn sift_rs_win_rg_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<WinRegroup>()) });
     }
 }
-
-/// Interns `(key, nulls)` into partition table and appends row cells from `cols`.
-/// Returns `true` on success, `false` if adding a new partition exceeded limits (must spill).
-///
-/// # Safety
-/// All pointers must be valid for `n_part` / `ncols` elements.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_win_rg_push_row(
     p: *mut WinRegroup,
@@ -133,27 +99,24 @@ pub unsafe fn sift_rs_win_rg_push_row(
     cells: *const *const u8,
     extra_datum_bytes: u64,
 ) -> bool {
-    // SAFETY: `p`, `key`, `nulls`, `states`, and `cells` cover their declared lengths.
-    let (rg, key_s, nulls_s, states_s, cells_s) = unsafe {
-        let rg = &mut *p;
-        let n_part = rg.n_part;
-        let ncols = rg.ncols;
-        (
-            rg,
-            slice::from_raw_parts(key, n_part),
-            slice::from_raw_parts(nulls, n_part),
-            slice::from_raw_parts(states, ncols),
-            slice::from_raw_parts(cells, ncols),
-        )
-    };
-    let Some(gid) = rg.group_of(key_s, nulls_s, genkey_bytes) else {
-        return false;
-    };
-    let mut raw_cells = [&[][..]; 64];
-    let mut str_slices = [&[][..]; 64];
-    let nc = rg.ncols;
-    // SAFETY: `cells_s[c]` points to valid cell bytes (`CSiftStrView` for `VEC_STRVIEW`).
     unsafe {
+        let (rg, key_s, nulls_s, states_s, cells_s) = {
+            let rg = &mut *p;
+            let (n_part, ncols) = (rg.n_part, rg.ncols);
+            (
+                rg,
+                slice::from_raw_parts(key, n_part),
+                slice::from_raw_parts(nulls, n_part),
+                slice::from_raw_parts(states, ncols),
+                slice::from_raw_parts(cells, ncols),
+            )
+        };
+        let Some(gid) = rg.group_of(key_s, nulls_s, genkey_bytes) else {
+            return false;
+        };
+        let mut raw_cells = [&[][..]; 64];
+        let mut str_slices = [&[][..]; 64];
+        let nc = rg.ncols;
         for c in 0..nc {
             if states_s[c] != CELL_VALUE {
                 continue;
@@ -165,18 +128,17 @@ pub unsafe fn sift_rs_win_rg_push_row(
                 raw_cells[c] = slice::from_raw_parts(cells_s[c], rg.esz[c]);
             }
         }
+        rg.push_row(
+            tag,
+            gid,
+            states_s,
+            &raw_cells[..nc],
+            &str_slices[..nc],
+            extra_datum_bytes,
+        );
+        true
     }
-    rg.push_row(
-        tag,
-        gid,
-        states_s,
-        &raw_cells[..nc],
-        &str_slices[..nc],
-        extra_datum_bytes,
-    );
-    true
 }
-
 pub(super) fn drain_to_spill(
     rg: &mut WinRegroup,
     mut put: impl FnMut(u64, *const u8, *const *const c_char) -> Result<(), SiftError>,
@@ -186,7 +148,6 @@ pub(super) fn drain_to_spill(
     let mut states = [0u8; 64];
     let mut svs = [CSiftStrView::empty(); 64];
     let mut ptrs = [ptr::null::<c_char>(); 64];
-
     for i in 0..n {
         for c in 0..nc {
             states[c] = rg.valid[c][i];
@@ -206,11 +167,6 @@ pub(super) fn drain_to_spill(
     rg.clear_for_spill();
     Ok(())
 }
-
-/// Emits the next `<= VEC_LEN` memory-buffered rows into caller-owned batch buffers.
-///
-/// # Safety
-/// All output buffers must cover `ncols` columns and `VEC_LEN` rows.
 pub unsafe fn sift_rs_win_rg_memory_batch(
     p: *mut WinRegroup,
     obuf: *const *mut u8,
@@ -218,59 +174,53 @@ pub unsafe fn sift_rs_win_rg_memory_batch(
     opart: *mut i64,
     otag: *mut u64,
 ) -> u32 {
-    // SAFETY: `p` and output arrays are valid per caller contract.
-    let rg = unsafe { &mut *p };
-    let rem = rg.nrows().saturating_sub(rg.pos);
-    let m = rem.min(VEC_LEN);
-    if m == 0 {
-        return 0;
-    }
-    let nc = rg.ncols;
-    let pos0 = rg.pos;
-    // SAFETY: writes `m` elements into `obuf[c]`, `ostate[c]`, `opart`, and `otag`.
     unsafe {
-        let obufs = slice::from_raw_parts(obuf, nc);
-        let ostates = slice::from_raw_parts(ostate, nc);
-        let opart_s = slice::from_raw_parts_mut(opart, m);
-        let otag_s = slice::from_raw_parts_mut(otag, m);
-        for c in 0..nc {
-            let esz = rg.esz[c];
-            let st_dst = slice::from_raw_parts_mut(ostates[c], m);
-            if rg.types[c] == VEC_STRVIEW {
-                let sv_dst = slice::from_raw_parts_mut(obufs[c].cast::<CSiftStrView>(), m);
-                for i in 0..m {
-                    let row = rg.order[pos0 + i] as usize;
-                    let st = rg.valid[c][row];
-                    st_dst[i] = st;
-                    sv_dst[i] = if st == CELL_VALUE {
-                        make_strview(rg.str_bytes_at(c, row))
-                    } else {
-                        CSiftStrView::empty()
-                    };
-                }
-            } else {
-                let dst = slice::from_raw_parts_mut(obufs[c], m * esz);
-                for i in 0..m {
-                    let row = rg.order[pos0 + i] as usize;
-                    st_dst[i] = rg.valid[c][row];
-                    dst[i * esz..(i + 1) * esz].copy_from_slice(rg.raw_cell_at(c, row));
+        let rg = &mut *p;
+        let rem = rg.nrows().saturating_sub(rg.pos);
+        let m = rem.min(VEC_LEN);
+        if m == 0 {
+            return 0;
+        }
+        let (nc, pos0) = (rg.ncols, rg.pos);
+        {
+            let obufs = slice::from_raw_parts(obuf, nc);
+            let ostates = slice::from_raw_parts(ostate, nc);
+            let opart_s = slice::from_raw_parts_mut(opart, m);
+            let otag_s = slice::from_raw_parts_mut(otag, m);
+            for c in 0..nc {
+                let esz = rg.esz[c];
+                let st_dst = slice::from_raw_parts_mut(ostates[c], m);
+                if rg.types[c] == VEC_STRVIEW {
+                    let sv_dst = slice::from_raw_parts_mut(obufs[c].cast::<CSiftStrView>(), m);
+                    for i in 0..m {
+                        let row = rg.order[pos0 + i] as usize;
+                        let st = rg.valid[c][row];
+                        st_dst[i] = st;
+                        sv_dst[i] = if st == CELL_VALUE {
+                            make_strview(rg.str_bytes_at(c, row))
+                        } else {
+                            CSiftStrView::empty()
+                        };
+                    }
+                } else {
+                    let dst = slice::from_raw_parts_mut(obufs[c], m * esz);
+                    for i in 0..m {
+                        let row = rg.order[pos0 + i] as usize;
+                        st_dst[i] = rg.valid[c][row];
+                        dst[i * esz..(i + 1) * esz].copy_from_slice(rg.raw_cell_at(c, row));
+                    }
                 }
             }
+            for i in 0..m {
+                let row = rg.order[pos0 + i] as usize;
+                opart_s[i] = i64::from(rg.gids[row]);
+                otag_s[i] = rg.tags[row];
+            }
         }
-        for i in 0..m {
-            let row = rg.order[pos0 + i] as usize;
-            opart_s[i] = i64::from(rg.gids[row]);
-            otag_s[i] = rg.tags[row];
-        }
+        rg.pos += m;
+        m as u32
     }
-    rg.pos += m;
-    m as u32
 }
-
-/// Advances spill-mode partition IDs across `m` rows from `peer_cols[..n_part]`.
-///
-/// # Safety
-/// `p`, `peer_cols[..n_part]` (each covering `m`), and `opart[..m]` must be valid.
 pub unsafe fn sift_rs_win_rg_spill_peers(
     p: *mut WinRegroup,
     peer_cols: *const *const i64,
@@ -281,7 +231,6 @@ pub unsafe fn sift_rs_win_rg_spill_peers(
     if m_u == 0 {
         return;
     }
-    // SAFETY: `p`, `peer_cols`, and `opart` cover their declared counts.
     let (rg, opart_s, cols) = unsafe {
         let rg = &mut *p;
         let ptrs = slice::from_raw_parts(peer_cols, rg.n_part);
@@ -294,11 +243,6 @@ pub unsafe fn sift_rs_win_rg_spill_peers(
     let np = rg.n_part;
     rg.advance_spill_peers(&cols[..np], m_u, opart_s);
 }
-
-/// Seals `ostate[..m]` into `valid`/`nan` bitmaps and initializes `ovec`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_win_rg_seal_vec(
     data: *mut c_void,
@@ -310,7 +254,6 @@ pub unsafe fn sift_rs_win_rg_seal_vec(
     nan_words: *mut u64,
     out_vec: *mut CSiftVec,
 ) {
-    // SAFETY: caller guarantees valid `ostate[..m]`, `valid_words[..VEC_WORDS]`, `nan_words`, `out_vec`.
     let (states, valid, nan, out) = unsafe {
         (
             slice::from_raw_parts(ostate, m as usize),

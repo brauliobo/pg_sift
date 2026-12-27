@@ -1,52 +1,27 @@
-//! Live Rust `join_plan_path` & CustomScan parallel/Grace Hash Join executor
-//! (replaces `agg_plan_join_join.c` and `join_plan_path` in `agg_plan_join_b.c`),
-//! backed directly by `#![forbid(unsafe_code)]` `sift_agg_exec::join_exec_driver`.
-
-use crate::plan::host::join as join_host;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_agg_exec::join_exec_driver::{
-    JoinExecDriver, decode_join_plan_ints, grow_side_buf_cap, join_type_label, next_active_row,
-};
-use sift_host::SiftError;
-
+use crate::abi::consts::MAX_ALLOC_SIZE;
 use crate::hooks::child_resno;
 use crate::hooks::{sift_dkey_free, sift_dkey_init, sift_dkey_reset};
 use crate::plan::consts::{INNER_VAR, OUTER_VAR};
+use crate::plan::host::join as join_host;
 use crate::plan::join::batch_pipe::{
     CSiftBatchEmitter, CSiftBatchPuller, CSiftPipeBatch, batch_emitter_free, batch_pull,
     batch_puller_free, batch_puller_init, batch_puller_reset, batch_register, pipe_batch_free,
     pipe_batch_init, pipe_batch_slot_at, sift_batch_unregister,
 };
 use crate::plan::join::grace::{CSiftGraceStats, CSiftJoinPair};
-use crate::plan::join::pg::ExprCbHeader;
-use crate::plan::join::pg::cscan_end_owned;
-use crate::plan::join::pg::list_append;
-use crate::plan::join::pg::list_append_int;
-use crate::plan::join::pg::list_concat;
-use crate::plan::join::pg::list_len;
-use crate::plan::join::pg::list_make_ints;
-use crate::plan::join::pg::list_make_ptrs;
-use crate::plan::join::pg::list_nth;
-use crate::plan::join::pg::list_nth_int;
-use crate::plan::join::pg::mcxt_delete;
-use crate::plan::join::pg::mcxt_reset;
-use crate::plan::join::pg::p_u64;
-use crate::plan::join::pg::pc_u64;
-use crate::plan::join::pg::pg_cfi;
-use crate::plan::join::pg::pg_copy_object;
-use crate::plan::join::pg::pg_expr_type;
-use crate::plan::join::pg::pg_node_tag;
-use crate::plan::join::pg::pg_own_box;
-use crate::plan::join::pg::pg_var_info;
-use crate::plan::join::pg::pump_pipe_batch;
-use crate::plan::join::pg::u64_p;
-use crate::plan::join::pg::u64_pm;
+use crate::plan::join::pg::{
+    ExprCbHeader, cscan_end_owned, list_append, list_append_int, list_concat, list_len,
+    list_make_ints, list_make_ptrs, list_nth, list_nth_int, mcxt_delete, mcxt_reset, p_u64, pc_u64,
+    pg_cfi, pg_copy_object, pg_expr_type, pg_node_tag, pg_own_box, pg_var_info, pump_pipe_batch,
+    u64_p, u64_pm,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_agg_exec::join_exec_driver::{
+    JoinExecDriver, decode_join_plan_ints, grow_side_buf_cap, join_type_label, next_active_row,
+};
+use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftBytes;
-
-use crate::abi::consts::MAX_ALLOC_SIZE;
-
 #[repr(C)]
 struct JoinRemap {
     hdr: ExprCbHeader,
@@ -54,12 +29,10 @@ struct JoinRemap {
     itlist: u64,
     only_inner: bool,
 }
-
 pub fn cb_mutate_remap_join_vars(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
     }
-    // SAFETY: `ctx` is a valid `*mut JoinRemap`.
     let rm = unsafe { &*ctx.cast::<JoinRemap>() };
     if pg_node_tag(n)? == 1 {
         let (_, _, ty, _, tm, co, _) = pg_var_info(n)?;
@@ -90,7 +63,6 @@ pub fn cb_mutate_remap_join_vars(ctx: *mut c_void, n: u64) -> Result<u64, SiftEr
     }
     join_host::mutate(n, ctx as usize as u64, 0, &[]).map(|v| v[0])
 }
-
 pub fn join_plan_path(
     _root: u64,
     _rel: u64,
@@ -196,7 +168,6 @@ pub fn join_plan_path(
     join_host::complex::tail::cost(0, 0, 6, &[tlist, 0, cp[3], custom_plans, tlist, cpriv, 0])
         .map(|v| v[0])
 }
-
 struct AggJoinState {
     own_slot: *mut c_void,
     node: u64,
@@ -237,7 +208,6 @@ struct AggJoinState {
     par_dsm: u64,
     par_stats_saved: bool,
 }
-
 fn load_side(
     cx: u64,
     slot: u64,
@@ -252,13 +222,11 @@ fn load_side(
         *buf = join_host::memory(*buf, *cap as u64, 6, &[cx])?[0];
     }
     if l > 0 {
-        // SAFETY: `*buf` has at least `l` writable bytes and `bytes` has `l` readable bytes.
         unsafe { ptr::copy_nonoverlapping(bytes, p_u64::<u8>(*buf), l) };
     }
     join_host::finish_slot(*buf, slot, 3, &[])?[0];
     Ok(())
 }
-
 fn join_eval_pair_qual(
     st: &mut AggJoinState,
     pair: &CSiftJoinPair,
@@ -302,15 +270,14 @@ fn join_eval_pair_qual(
     join_host::memory(old, 0, 2, &[])?[0];
     Ok(ok)
 }
-
 pub fn cb_gjoin_filter(ctx: *mut c_void, pair_ptr: u64) -> Result<u64, SiftError> {
-    // SAFETY: `ctx` is `AggJoinState*`, `pair_ptr` is `CSiftJoinPair*`.
-    let st = unsafe { &mut *ctx.cast::<AggJoinState>() };
-    let pair = unsafe { &*pc_u64::<CSiftJoinPair>(pair_ptr) };
-    let rq = st.resid_qual;
-    Ok(u64::from(join_eval_pair_qual(st, pair, rq)?))
+    unsafe {
+        let st = &mut *ctx.cast::<AggJoinState>();
+        let pair = &*pc_u64::<CSiftJoinPair>(pair_ptr);
+        let rq = st.resid_qual;
+        Ok(u64::from(join_eval_pair_qual(st, pair, rq)?))
+    }
 }
-
 fn project_pair_to_slot(
     st: &mut AggJoinState,
     pair: &CSiftJoinPair,
@@ -367,7 +334,6 @@ fn project_pair_to_slot(
                 join_host::complex::tail::execute(outer, i64::from(st.resno[i]) as u64, 2, &[])?;
             (g[0] as usize, g[1] != 0)
         };
-        // SAFETY: `i < nout <= natts`.
         unsafe {
             *vals.add(i) = v;
             *nulls.add(i) = n;
@@ -376,7 +342,6 @@ fn project_pair_to_slot(
     join_host::slot(out_slot, 0, 1)?[0];
     Ok(())
 }
-
 fn key_of_batch_row(
     st: &mut AggJoinState,
     r: u16,
@@ -406,7 +371,6 @@ fn key_of_batch_row(
         any_null |= isnull;
     }
     if any_null {
-        // SAFETY: `st.kb` is initialized.
         unsafe { sift_dkey_reset(&mut st.kb) };
         join_host::ext::tail::distinct(u64_pm(&mut st.kb), 0, 1, &[])?[0];
     } else {
@@ -423,7 +387,6 @@ fn key_of_batch_row(
     }
     Ok(any_null)
 }
-
 fn build_from_puller(
     st: &mut AggJoinState,
     to_dsm: bool,
@@ -434,7 +397,6 @@ fn build_from_puller(
     while batch_pull(&mut st.ipuller, &mut st.ibatch)? {
         let nrows = st.ibatch.nrows;
         let (all_active, mask_copy) = {
-            // SAFETY: `st.ibatch.sel` is valid.
             let sel = unsafe { &*st.ibatch.sel };
             (sel.all_active, sel.mask)
         };
@@ -469,14 +431,13 @@ fn build_from_puller(
     }
     Ok(())
 }
-
 pub fn cb_jpar_build(ctx: *mut c_void, to_dsm: bool, dsm_ok_ptr: u64) -> Result<(), SiftError> {
-    // SAFETY: `ctx` is `AggJoinState*`, `dsm_ok_ptr` is `*mut bool`.
-    let st = unsafe { &mut *ctx.cast::<AggJoinState>() };
-    let dsm_ok = unsafe { &mut *p_u64::<bool>(dsm_ok_ptr) };
-    build_from_puller(st, to_dsm, dsm_ok)
+    unsafe {
+        let st = &mut *ctx.cast::<AggJoinState>();
+        let dsm_ok = &mut *p_u64::<bool>(dsm_ok_ptr);
+        build_from_puller(st, to_dsm, dsm_ok)
+    }
 }
-
 fn join_start(st: &mut AggJoinState, estate: u64) -> Result<(), SiftError> {
     let mem_budget = if st.par_dsm != 0 {
         join_host::ext::worker(st.par_dsm, 0, 0, &[])?[0]
@@ -486,7 +447,6 @@ fn join_start(st: &mut AggJoinState, estate: u64) -> Result<(), SiftError> {
     let qcx = join_host::structs::tail::executor(estate, 0)?[0];
     st.cx = join_host::memory(qcx, u64_p(c"sift agg join".as_ptr()), 3, &[0])?[0];
     st.probe_cx = join_host::memory(st.cx, u64_p(c"sift agg join probe".as_ptr()), 3, &[0])?[0];
-    // SAFETY: `st.cx` is a valid `MemoryContext`.
     unsafe { sift_dkey_init(&mut st.kb, p_u64(st.cx)) };
     st.gj = join_host::ext::parallel_join(
         st.cx,
@@ -509,31 +469,28 @@ fn join_start(st: &mut AggJoinState, estate: u64) -> Result<(), SiftError> {
     join_host::ext::tail::source(st.gj, 0, 8, &[])?[0];
     Ok(())
 }
-
 fn join_probe_done(st: &mut AggJoinState) -> Result<(), SiftError> {
-    let gs = join_host::ext::parallel_join(st.gj, 0, 4, &[])?[0];
-    // SAFETY: `gs` is a valid `const CSiftGraceStats*`.
-    st.stats = unsafe { *pc_u64::<CSiftGraceStats>(gs) };
-    if st.par_dsm != 0 {
-        join_host::ext::tail::distinct(
-            st.par_dsm,
-            u64_p(&st.stats),
-            3,
-            &[u64::from(st.is_builder)],
-        )?[0];
+    unsafe {
+        let gs = join_host::ext::parallel_join(st.gj, 0, 4, &[])?[0];
+        st.stats = *pc_u64::<CSiftGraceStats>(gs);
+        if st.par_dsm != 0 {
+            join_host::ext::tail::distinct(
+                st.par_dsm,
+                u64_p(&st.stats),
+                3,
+                &[u64::from(st.is_builder)],
+            )?[0];
+        }
+        join_host::ext::tail::source(st.gj, 0, 10, &[])?[0];
+        st.gj = 0;
+        sift_dkey_free(&mut st.kb);
+        Ok(())
     }
-    join_host::ext::tail::source(st.gj, 0, 10, &[])?[0];
-    st.gj = 0;
-    // SAFETY: `st.kb` is initialized.
-    unsafe { sift_dkey_free(&mut st.kb) };
-    Ok(())
 }
-
 fn join_raw_next_pair(st: &mut AggJoinState, pair: &mut CSiftJoinPair) -> Result<bool, SiftError> {
     let mut ev = 0i32;
     loop {
         let (nr, all, mask_copy) = if st.drv.have_obatch {
-            // SAFETY: `st.obatch.sel` is valid.
             let sel = unsafe { &*st.obatch.sel };
             (st.obatch.nrows, sel.all_active, sel.mask)
         } else {
@@ -591,7 +548,6 @@ fn join_raw_next_pair(st: &mut AggJoinState, pair: &mut CSiftJoinPair) -> Result
         }
     }
 }
-
 fn join_next_pair(st: &mut AggJoinState, pair: &mut CSiftJoinPair) -> Result<bool, SiftError> {
     let pq = st.post_qual;
     while join_raw_next_pair(st, pair)? {
@@ -601,23 +557,22 @@ fn join_next_pair(st: &mut AggJoinState, pair: &mut CSiftJoinPair) -> Result<boo
     }
     Ok(false)
 }
-
 pub fn cb_join_batch_next(ctx: *mut c_void, out_ptr: u64) -> Result<u64, SiftError> {
-    // SAFETY: `ctx` is `AggJoinState*`, `out_ptr` is `CSiftPipeBatch*`.
-    let st = unsafe { &mut *ctx.cast::<AggJoinState>() };
-    let out = unsafe { &mut *p_u64::<CSiftPipeBatch>(out_ptr) };
-    let scan_slot = join_host::structs::tail::update_state(st.node, 0, 0)?[0];
-    let mut pair = CSiftJoinPair::default();
-    pump_pipe_batch(st.node, out, |ecxt| {
-        if !join_next_pair(st, &mut pair)? {
-            return Ok(0);
-        }
-        join_host::finish_node(ecxt, 0, 2, &[])?[0];
-        project_pair_to_slot(st, &pair, scan_slot)?;
-        Ok(scan_slot)
-    })
+    unsafe {
+        let st = &mut *ctx.cast::<AggJoinState>();
+        let out = &mut *p_u64::<CSiftPipeBatch>(out_ptr);
+        let scan_slot = join_host::structs::tail::update_state(st.node, 0, 0)?[0];
+        let mut pair = CSiftJoinPair::default();
+        pump_pipe_batch(st.node, out, |ecxt| {
+            if !join_next_pair(st, &mut pair)? {
+                return Ok(0);
+            }
+            join_host::finish_node(ecxt, 0, 2, &[])?[0];
+            project_pair_to_slot(st, &pair, scan_slot)?;
+            Ok(scan_slot)
+        })
+    }
 }
-
 fn join_reset(st: &mut AggJoinState) -> Result<(), SiftError> {
     if st.gj != 0 {
         join_host::ext::tail::source(st.gj, 0, 10, &[])?[0];
@@ -642,12 +597,9 @@ fn join_reset(st: &mut AggJoinState) -> Result<(), SiftError> {
     batch_puller_reset(&mut st.ipuller)?;
     Ok(())
 }
-
 pub fn cb_join_batch_reset(ctx: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `ctx` is a valid `AggJoinState*`.
     join_reset(unsafe { &mut *ctx.cast::<AggJoinState>() })
 }
-
 fn join_type_cstr(jt: u32) -> *const c_char {
     match join_type_label(jt) {
         "Left" => c"Left".as_ptr(),
@@ -658,13 +610,10 @@ fn join_type_cstr(jt: u32) -> *const c_char {
         _ => c"Inner".as_ptr(),
     }
 }
-
 pub fn join_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match op {
             1 => {
-                // join_begin
                 let plan = join_host::structs::tail::plan_state(node)?[1];
                 let p2 = join_host::structs::tail::scan(plan)?;
                 let priv_l = p2[3];
@@ -703,8 +652,7 @@ pub fn join_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                     &mut out_res[..nout_in],
                 )
                 .ok_or_else(|| SiftError::invariant("invalid hash join plan ints"))?;
-                let nkeys = hdr.nkeys as usize;
-                let nout = hdr.nout as usize;
+                let (nkeys, nout) = (hdr.nkeys as usize, hdr.nout as usize);
                 let mut ke0 = vec![0u64; nkeys.max(1)];
                 let mut ke1 = vec![0u64; nkeys.max(1)];
                 for k in 0..nkeys {
@@ -795,7 +743,6 @@ pub fn join_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 Ok(0)
             }
             2 => {
-                // join_next
                 let cs = join_host::structs::tail::update_state(node, 0, 0)?;
                 let st = &mut *p_u64::<AggJoinState>(cs[2]);
                 let mut pair = CSiftJoinPair::default();
@@ -819,13 +766,11 @@ pub fn join_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                         st.cx = 0;
                         st.probe_cx = 0;
                     }
-
                     batch_puller_free(&mut st.opuller);
                     batch_puller_free(&mut st.ipuller);
                     pipe_batch_free(&mut st.obatch)?;
                     pipe_batch_free(&mut st.ibatch)?;
                     batch_emitter_free(&mut st.emitter)?;
-
                     for &sl in &[st.oslot, st.islot, st.vslot[0], st.vslot[1]] {
                         join_host::finish_slot(sl, 0, 0, &[])?[0];
                     }
@@ -835,14 +780,12 @@ pub fn join_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 })
             }
             4 => {
-                // join_rescan
                 let cs = join_host::structs::tail::update_state(node, 0, 0)?;
                 join_reset(&mut *p_u64::<AggJoinState>(cs[2]))?;
                 join_host::ext::tail::result(node, 0, 8, &[])?[0];
                 Ok(0)
             }
             5 => {
-                // join_explain
                 let cs = join_host::structs::tail::update_state(node, 0, 0)?;
                 let st = &*pc_u64::<AggJoinState>(cs[2]);
                 join_host::explain(
@@ -887,13 +830,11 @@ pub fn join_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 Ok(0)
             }
             6 => {
-                // join_par_estimate
                 let cs = join_host::structs::tail::update_state(node, 0, 0)?;
                 let est = (&*pc_u64::<AggJoinState>(cs[2])).est_build_bytes;
                 join_host::ext::worker(est, flags as u64, 2, &[]).map(|v| v[0])
             }
             7 => {
-                // join_par_initialize
                 let cs = join_host::structs::tail::update_state(node, 0, 0)?;
                 let st = &mut *p_u64::<AggJoinState>(cs[2]);
                 join_host::ext::tail::distinct(b, st.est_build_bytes, 4, &[flags as u64])?[0];
@@ -902,7 +843,6 @@ pub fn join_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 Ok(0)
             }
             8 => {
-                // join_par_reinitialize
                 let cs = join_host::structs::tail::update_state(node, 0, 0)?;
                 let st = &mut *p_u64::<AggJoinState>(cs[2]);
                 join_host::ext::tail::distinct(b, 0, 5, &[])?[0];
@@ -911,14 +851,12 @@ pub fn join_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 Ok(0)
             }
             9 => {
-                // join_par_worker
                 let cs = join_host::structs::tail::update_state(node, 0, 0)?;
                 let st = &mut *p_u64::<AggJoinState>(cs[2]);
                 st.par_dsm = join_host::ext::worker(b, 0, 3, &[])?[0];
                 Ok(0)
             }
             10 => {
-                // join_par_shutdown
                 let cs = join_host::structs::tail::update_state(node, 0, 0)?;
                 let st = &mut *p_u64::<AggJoinState>(cs[2]);
                 if st.par_dsm == 0 {

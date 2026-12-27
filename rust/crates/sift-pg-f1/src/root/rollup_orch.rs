@@ -1,46 +1,32 @@
-//! Rust orchestration for Format 1 rollup census & cap reporting (`stale_segments`,
-//! `sift_col_caps`, `cube_left_out` from `src/col/f1/rollup.c`).
-
-use crate::leaf::helpers::create_context;
-use crate::pg::mcxt::host_mcxt_delete;
-use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
-use crate::seg::zone_prune::cseg_kinds_exact_impl;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_host::SiftError;
-
-use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::sift_cpg_mcxt_current;
-use crate::pagg::opt::{sift_cpagg_cal_missing, sift_cpagg_dim_ok};
-use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
-use crate::root::choices_cube_exports::sift_rs_col_format_caps;
-use crate::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_pre_stale};
-use crate::seg::sets_exports::sift_rs_cseg_set;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
-use crate::table::col::setsum::SiftCSetC;
-use crate::table::col::setsum_query::sift_cset_open;
-
 use crate::abi::bm::{SIFT_COL_FORMAT_ROWS, SIFT_COL_FORMAT_SETS};
 use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_SEG_SCOPE};
 use crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::consts::{SIFT_COL_FORMAT_PRESENCE, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_ROLLUPS};
+use crate::leaf::helpers::create_context;
+use crate::pagg::opt::{sift_cpagg_cal_missing, sift_cpagg_dim_ok};
+use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
+use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use crate::root::choices_cube_exports::sift_rs_col_format_caps;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl};
+use crate::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_pre_stale};
+use crate::seg::sets_exports::sift_rs_cseg_set;
+use crate::seg::zone_prune::cseg_kinds_exact_impl;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::setsum::SiftCSetC;
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS};
-
+use crate::table::col::setsum_query::sift_cset_open;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_host::SiftError;
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
 pub type LeafLabelFn =
     unsafe extern "C" fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
 pub type IsDoneFn =
     unsafe extern "C" fn(index: *mut sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
-
-/// Collects stale immutable segment generations for `sift.col_refresh()`.
-///
-/// # Safety
-/// `index`, `spec`, `segs[..nsegs]`, `gens_out[..nsegs]`, `n_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
     index: *mut sift_abi::HostRel,
@@ -53,7 +39,6 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
     gens_out: *mut u64,
     n_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cx = create_context(cur, c"sift_col refresh census", false)?;
@@ -103,11 +88,6 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
         Ok(())
     }
 }
-
-/// Computes and emits `sift_col_caps` choice notices directly in Rust.
-///
-/// # Safety
-/// All pointers must be valid per C-ABI contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_caps_run(
     index: *mut sift_abi::HostRel,
@@ -120,11 +100,9 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
     add_fn: ChoiceFn,
     ctx: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sp, ncols) = (&*spec, (*sc).ncols as usize);
-        let mut left = String::new();
-        let mut nleft = 0usize;
+        let (mut left, mut nleft) = (String::new(), 0usize);
         if !sp.fixed && !sp.off {
             for c in 0..ncols {
                 let mut have = false;
@@ -159,16 +137,13 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
         }
         let cur = sift_cpg_mcxt_current();
         let cx = create_context(cur, c"sift_col cap report", false)?;
-        let mut units = 0u32;
-        let mut sets_units = 0u32;
-        let mut pres_units = 0u32;
+        let (mut units, mut sets_units, mut pres_units) = (0u32, 0u32, 0u32);
         let mut rows_units = 0u32;
         let mut with_dim = [0u32; SIFT_PAGG_MAX_DIMS];
         let mut with_roll = [0u32; SIFT_PAGG_MAX_ROLLUPS];
         let mut bloom = [0u32; SIFT_COL_MAX_COLS];
         let mut no_set = [0u32; SIFT_COL_MAX_COLS];
         let mut no_pres = [0u32; SIFT_COL_MAX_COLS];
-
         let res = (|| -> Result<(), SiftError> {
             for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
                 if e.kind != SIFT_SEG_IMMUTABLE {
@@ -206,8 +181,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                             continue;
                         }
                         for u in 0..nsb {
-                            let mut len = 0u32;
-                            let mut blob = ptr::null();
+                            let (mut len, mut blob) = (0u32, ptr::null());
                             sift_rs_cseg_set(seg, l as c_int, u, &mut len, &mut blob)?;
                             let mut s = MaybeUninit::<SiftCSetC>::zeroed();
                             let open = !blob.is_null() && sift_cset_open(blob, len, s.as_mut_ptr());
@@ -315,7 +289,6 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     pos += 1;
                 }
                 pos += 1;
-
                 add_fn(
                     ctx,
                     flat.as_ptr().add(id_start).cast(),
@@ -341,7 +314,6 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     what.push_str(lbl);
                 }
                 what.push('\0');
-
                 add_fn(ctx, c"cube-columns-left-out".as_ptr(), what.as_ptr().cast());
             }
             Ok(())

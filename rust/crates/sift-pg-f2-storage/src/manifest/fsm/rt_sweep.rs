@@ -1,22 +1,3 @@
-//! Rust runtime orchestration for Format 2 FSM orphan sweep (`core/f2/fsm/sweep.c`),
-//! replacing `src/host_pg/core_f2_fsm_sweep_pg.c` completely.
-
-use core::ffi::{CStr, c_void};
-use core::mem::size_of;
-use core::ptr;
-use std::ffi::CString;
-
-use sift_abi::pg::INVALID_BUFFER;
-use sift_f2_fsm::pages::FsmRootPage;
-use sift_f2_fsm::sweep::{
-    OrphanHintSnapshot, OrphanHints, RelLocator, SweepAbortReason, SweepAccumulator, SweepPlan,
-    check_orphans_safe,
-};
-use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SiftFsmMetaPageData, SiftFsmSlab};
-use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
-use sift_host::SiftError;
-
 use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::core_io::sift_f2_block_label;
 use crate::f2::manifest::fsm::page::sift_fsm_root_seal;
@@ -38,48 +19,52 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_sweep_mcxt_leave, sift_f2_pg_sweep_unlock, sift_f2_pg_sweep_walk_try,
     sift_f2_pg_swept_clean_op, sift_f2_pg_xact_touch,
 };
+use core::ffi::{CStr, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
-
+use sift_abi::pg::INVALID_BUFFER;
+use sift_f2_fsm::pages::FsmRootPage;
+use sift_f2_fsm::sweep::{
+    OrphanHintSnapshot, OrphanHints, RelLocator, SweepAbortReason, SweepAccumulator, SweepPlan,
+    check_orphans_safe,
+};
+use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SiftFsmMetaPageData, SiftFsmSlab};
+use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+use sift_host::SiftError;
+use std::ffi::CString;
 const SIFT_NBLK_KINDS: usize = 22;
-
 #[inline]
 fn to_rel_loc(l: CRelFileLocator) -> RelLocator {
     RelLocator::new(l.spc_oid, l.db_oid, l.rel_number)
 }
-
 #[inline]
 fn orphan_hints_ref() -> Option<&'static OrphanHints> {
-    // SAFETY: `sift_f2_pg_orphan_hints_get` returns null or a pinned 1 kB DSM `OrphanHints`.
     unsafe { sift_f2_pg_orphan_hints_get().cast::<OrphanHints>().as_ref() }
 }
-
 #[inline]
 fn shm_life() -> u32 {
     orphan_hints_ref().map_or(0, OrphanHints::shm_life)
 }
-
 #[inline]
 fn rel_name_str(rel: *mut sift_abi::HostRel) -> &'static str {
-    // SAFETY: `sift_f2_pg_rel_name` returns a valid NUL-terminated relation name string.
-    let p = unsafe { sift_f2_pg_rel_name(rel) };
-    if p.is_null() {
-        return "";
+    unsafe {
+        let p = sift_f2_pg_rel_name(rel);
+        if p.is_null() {
+            return "";
+        }
+        CStr::from_ptr(p).to_str().unwrap_or("")
     }
-    // SAFETY: `p` is a valid C string from PostgreSQL relcache.
-    unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("")
 }
-
 #[inline]
 fn log_pg(level: i32, msg: &str) {
     if let Ok(c) = CString::new(msg) {
-        // SAFETY: `c.as_ptr()` is a valid NUL-terminated C string; `DEBUG1`/`LOG` never throws ERROR.
         unsafe { sift_f2_pg_log(level, c.as_ptr()) };
     }
 }
-
 #[inline]
 fn fsm_meta_ref(root: &[u8; BLCKSZ]) -> &SiftFsmMetaPageData {
-    // SAFETY: `SIFT_PAGE_DATA_OFFSET + size_of::<SiftFsmMetaPageData>() <= BLCKSZ` and aligned.
     unsafe {
         &*root
             .as_ptr()
@@ -87,53 +72,33 @@ fn fsm_meta_ref(root: &[u8; BLCKSZ]) -> &SiftFsmMetaPageData {
             .cast::<SiftFsmMetaPageData>()
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_swept_clean_forget`.
-///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator`.
 pub(crate) unsafe fn sift_fsm_swept_clean_forget(loc: *const CRelFileLocator) {
     if !loc.is_null() {
-        // SAFETY: `loc` is valid.
         unsafe { sift_f2_pg_swept_clean_op(loc, 0) };
     }
 }
-
 unsafe extern "C" fn alloc_xact_cb_rs(event: i32) {
     use sift_pg_base::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_PARALLEL_ABORT};
     let clear_only = !matches!(event, XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT);
-    // SAFETY: drains thread-local touched locators and notes orphans on abort.
     unsafe { sift_rs_fsm_alloc_touch_drain(clear_only, Some(note_orphans_rs_cb)) };
 }
-
 unsafe extern "C" fn alloc_subxact_cb_rs(is_abort: bool, my_subid: u32, parent_subid: u32) {
-    // SAFETY: updates thread-local touched locators for subxact commit/abort.
     unsafe {
         sift_rs_fsm_alloc_touch_subxact(is_abort, my_subid, parent_subid, Some(note_orphans_rs_cb))
     };
 }
-
 unsafe extern "C" fn alloc_exit_cb_rs(clear_only: bool) {
-    // SAFETY: drains remaining touched locators on backend exit.
     unsafe { sift_rs_fsm_alloc_touch_drain(clear_only, Some(note_orphans_rs_cb)) };
 }
-
 unsafe extern "C" fn note_orphans_rs_cb(loc: *const CRsRelLocator) {
-    // SAFETY: `CRsRelLocator` has identical layout to `CRelFileLocator`.
     unsafe { sift_fsm_note_orphans(loc.cast::<CRelFileLocator>()) };
 }
-
-/// Direct C-ABI export replacing `sift_fsm_track_alloc`.
-///
-/// # Safety
-/// `rel` may be null or a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_track_alloc(rel: *mut sift_abi::HostRel) {
     if rel.is_null() {
         return;
     }
     let _ = orphan_hints_ref();
-    // SAFETY: registers PG xact/subxact/exit callbacks once and reads transaction state.
     unsafe {
         sift_f2_pg_register_alloc_cbs(alloc_xact_cb_rs, alloc_subxact_cb_rs, alloc_exit_cb_rs);
         if sift_f2_pg_in_xact() {
@@ -144,7 +109,6 @@ pub unsafe extern "C" fn sift_fsm_track_alloc(rel: *mut sift_abi::HostRel) {
         sift_rs_fsm_alloc_touch_track(loc.cast::<CRsRelLocator>(), subid);
     }
 }
-
 fn orphan_hint_read(loc: CRelFileLocator) -> OrphanHintSnapshot {
     orphan_hints_ref().map_or(
         OrphanHintSnapshot {
@@ -154,14 +118,8 @@ fn orphan_hint_read(loc: CRelFileLocator) -> OrphanHintSnapshot {
         |t| t.read(to_rel_loc(loc)),
     )
 }
-
-/// Direct C-ABI export replacing `sift_fsm_note_orphans`.
-///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
-    // SAFETY: caller passes null or valid `RelFileLocator`.
     let Some(l) = (unsafe { loc.as_ref() }) else {
         return;
     };
@@ -169,19 +127,12 @@ pub unsafe extern "C" fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
         t.note_orphans(to_rel_loc(*l));
     }
 }
-
 fn orphan_hint_clear(loc: CRelFileLocator, snap: OrphanHintSnapshot) {
     if let Some(t) = orphan_hints_ref() {
         t.clear(to_rel_loc(loc), snap);
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_sweep_due`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub(crate) unsafe extern "C" fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pg_call_res(rel, || {
             let loc = *sift_f2_pg_rel_locator(rel);
@@ -201,22 +152,20 @@ pub(crate) unsafe extern "C" fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) 
         })
     }
 }
-
 fn lock_and_check_root(rel: *mut sift_abi::HostRel, lockmode: i32) -> Result<PgBuf, SiftError> {
-    let buf = PgBuf::read(rel, SIFT_FSM_BLKNO, lockmode)?;
-    unsafe { sift_f2_pg_page_expect_try(rel, buf.page, SIFT_FSM_BLKNO, SIFT_PT_FSM_META, 0, 0) }?;
-    // SAFETY: `buf.page` is a valid BLCKSZ locked buffer page.
-    let slice = unsafe { &*buf.page.cast::<[u8; BLCKSZ]>() };
-    let _ = FsmRootPage::decode(slice)?;
-    Ok(buf)
+    unsafe {
+        let buf = PgBuf::read(rel, SIFT_FSM_BLKNO, lockmode)?;
+        sift_f2_pg_page_expect_try(rel, buf.page, SIFT_FSM_BLKNO, SIFT_PT_FSM_META, 0, 0)?;
+        let slice = &*buf.page.cast::<[u8; BLCKSZ]>();
+        let _ = FsmRootPage::decode(slice)?;
+        Ok(buf)
+    }
 }
-
 fn mark_swept_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let _buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
     let root_buf = lock_and_check_root(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let root = x.register_owned(root_buf, 0)?;
-    // SAFETY: `root` is a writable BLCKSZ GenericXLog working copy of `SIFT_FSM_BLKNO`.
     unsafe {
         let m = &mut *root
             .add(SIFT_PAGE_DATA_OFFSET)
@@ -228,11 +177,6 @@ fn mark_swept_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     }
     x.finish()
 }
-
-/// Direct C-ABI export replacing `sift_fsm_mark_clean_init`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: *mut sift_abi::HostRel) {
     if sift_f2_pg_recovery() {
@@ -240,7 +184,6 @@ pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: *mut sift_abi::HostRel) {
     }
     pg_call_res(rel, || {
         mark_swept_inner(rel)?;
-        // SAFETY: records relation in clean-sweep HTAB.
         unsafe {
             let loc = sift_f2_pg_rel_locator(rel);
             sift_f2_pg_swept_clean_op(loc, 2);
@@ -248,7 +191,6 @@ pub unsafe extern "C" fn sift_fsm_mark_clean_init(rel: *mut sift_abi::HostRel) {
         Ok(())
     });
 }
-
 struct SweepPass {
     file: CRelFileLocator,
     nblocks: u32,
@@ -260,15 +202,12 @@ struct SweepPass {
     named: [u32; SIFT_NBLK_KINDS],
     why: Option<String>,
 }
-
 impl SweepPass {
     fn high_water(&self) -> u32 {
-        // SAFETY: `self.meta_bytes` holds a valid `SiftColMetaPageData` copied from `sift_col_meta_read`.
         unsafe { ptr::read_unaligned(self.meta_bytes.as_ptr().cast::<SiftColMetaPageData>()) }
             .high_water
     }
 }
-
 unsafe extern "C" fn sweep_emit_cb(
     ctx: *mut c_void,
     kind: u32,
@@ -276,7 +215,6 @@ unsafe extern "C" fn sweep_emit_cb(
     start: u32,
     nblocks: u32,
 ) {
-    // SAFETY: `ctx` is a valid `&mut SweepPass` passed to `sift_f2_pg_sweep_walk_try`.
     let s = unsafe { &mut *ctx.cast::<SweepPass>() };
     let k = kind as usize;
     if k < SIFT_NBLK_KINDS {
@@ -290,9 +228,7 @@ unsafe extern "C" fn sweep_emit_cb(
     }
     s.held.push((start, nblocks));
 }
-
 fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let file = *sift_f2_pg_rel_locator(rel);
         let nblocks = rel_nblocks(rel)?;
@@ -307,8 +243,7 @@ fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
             named: [0u32; SIFT_NBLK_KINDS],
             why: None,
         };
-        let mut slabs = CSiftFsmSlabDir::default();
-        let mut why_ptr = ptr::null();
+        let (mut slabs, mut why_ptr) = (CSiftFsmSlabDir::default(), ptr::null());
         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_f2_pg_sweep_walk_try(
                 rel,
@@ -378,9 +313,7 @@ fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
         Ok(pass)
     }
 }
-
 fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let loc = *sift_f2_pg_rel_locator(rel);
         let hint_snap = orphan_hint_read(loc);
@@ -426,8 +359,7 @@ fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
             );
             return Ok(0);
         }
-        let blocks = s.blocks;
-        let mut parts = Vec::new();
+        let (blocks, mut parts) = (s.blocks, Vec::new());
         for (k, &cnt) in s.named.iter().enumerate() {
             if cnt > 0 {
                 let lbl_ptr = sift_f2_block_label(k as u32);
@@ -472,58 +404,52 @@ fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
         Ok(blocks)
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_names_all_extents`.
 pub(crate) extern "C" fn sift_fsm_names_all_extents(_rel: *mut c_void) -> bool {
     true
 }
-
 pub(crate) fn sweep_orphans_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    if !unsafe { sift_f2_pg_rel_can_sweep(rel) } {
-        return Ok(0);
-    }
-    let mut had_rel = false;
-    let got = sift_pg_base::guard::host_out(false, |output, e| unsafe {
-        sift_f2_pg_sweep_lock_try(rel, &mut had_rel, output, e)
-    })?;
-    if !got {
-        return Ok(0);
-    }
-    struct SweepLockGuard {
-        rel: *mut sift_abi::HostRel,
-        had_rel: bool,
-    }
-    impl Drop for SweepLockGuard {
-        fn drop(&mut self) {
-            unsafe { sift_f2_pg_sweep_unlock(self.rel, self.had_rel, true) };
+    unsafe {
+        if !sift_f2_pg_rel_can_sweep(rel) {
+            return Ok(0);
         }
-    }
-    let _lock_guard = SweepLockGuard { rel, had_rel };
-    meta_pool_drain_inner(rel)?;
-    let mut old_cx = ptr::null_mut();
-    let sweep_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| unsafe {
-        sift_f2_pg_sweep_mcxt_enter_try(&mut old_cx, output, e)
-    })?;
-    struct SweepMcxtGuard {
-        old: *mut c_void,
-        cx: *mut c_void,
-    }
-    impl Drop for SweepMcxtGuard {
-        fn drop(&mut self) {
-            unsafe { sift_f2_pg_sweep_mcxt_leave(self.old.cast(), self.cx.cast()) };
+        let mut had_rel = false;
+        let got = sift_pg_base::guard::host_out(false, |output, e| {
+            sift_f2_pg_sweep_lock_try(rel, &mut had_rel, output, e)
+        })?;
+        if !got {
+            return Ok(0);
         }
+        struct SweepLockGuard {
+            rel: *mut sift_abi::HostRel,
+            had_rel: bool,
+        }
+        impl Drop for SweepLockGuard {
+            fn drop(&mut self) {
+                unsafe { sift_f2_pg_sweep_unlock(self.rel, self.had_rel, true) };
+            }
+        }
+        let _lock_guard = SweepLockGuard { rel, had_rel };
+        meta_pool_drain_inner(rel)?;
+        let mut old_cx = ptr::null_mut();
+        let sweep_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
+            sift_f2_pg_sweep_mcxt_enter_try(&mut old_cx, output, e)
+        })?;
+        struct SweepMcxtGuard {
+            old: *mut c_void,
+            cx: *mut c_void,
+        }
+        impl Drop for SweepMcxtGuard {
+            fn drop(&mut self) {
+                unsafe { sift_f2_pg_sweep_mcxt_leave(self.old.cast(), self.cx.cast()) };
+            }
+        }
+        let _mcxt_guard = SweepMcxtGuard {
+            old: old_cx,
+            cx: sweep_cx.cast(),
+        };
+        sweep_locked_inner(rel)
     }
-    let _mcxt_guard = SweepMcxtGuard {
-        old: old_cx,
-        cx: sweep_cx.cast(),
-    };
-    sweep_locked_inner(rel)
 }
-
-/// Direct C-ABI export replacing `sift_fsm_sweep_orphans`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_sweep_orphans(rel: *mut sift_abi::HostRel) -> u64 {
     if !unsafe { sift_f2_pg_rel_can_sweep(rel) } {

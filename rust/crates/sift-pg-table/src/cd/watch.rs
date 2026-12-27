@@ -1,14 +1,17 @@
-//! Thin C-ABI FFI shim for `src/table/f2/col_delta/watch.c` and
-//! `sift_col_delta_watch_read` / `sift_col_delta_walk_reverse` in `pg_bridge.c`.
-//!
-//! All watch head checksum, match, cover/set, incremental read, and reverse-walk
-//! state machines live in `#![forbid(unsafe_code)]` `sift_table_f2::col_delta::{watch, watch_exec}`.
-
+use crate::cd::bridge::CSiftColDeltaAnchor;
+use crate::cd::dir_cov_pg::{
+    CSiftColDeltaDirEntry as DirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
+    sift_cddir_entry_of_page, sift_cddir_entry_wanted, sift_cddir_page_span,
+};
+use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
+use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
+use crate::common::{host_call, host_err, sift_col_delta_check_link, sift_col_delta_page_check};
+use crate::host_helpers::{host_alloc, host_free};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_table_f2::col_delta::dir_cov::PAGE_DATA_OFF;
 use sift_table_f2::col_delta::watch_exec::{
     WalkAnchor, WalkReverseHost, WatchDirEntry, WatchReadHost, WatchSnapshot, run_walk_reverse,
@@ -17,19 +20,6 @@ use sift_table_f2::col_delta::watch_exec::{
 use sift_table_f2::col_delta::{
     WatchHeadSeenRaw, watch_compute_head_seen, watch_matches_fields, watch_page_used,
 };
-
-use crate::cd::dir_cov_pg::{
-    CSiftColDeltaDirEntry as DirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
-    sift_cddir_entry_of_page, sift_cddir_entry_wanted, sift_cddir_page_span,
-};
-use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
-use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
-use crate::host_helpers::{host_alloc, host_free};
-
-use crate::cd::bridge::CSiftColDeltaAnchor;
-use crate::common::{host_call, host_err, sift_col_delta_check_link, sift_col_delta_page_check};
-use sift_pg_base::guard::opt_slice;
-
 /// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,7 +32,6 @@ pub struct CSiftColDeltaWatchRead {
     pub last_blk: u32,
     pub skipped_bloom: u64,
 }
-
 #[inline]
 const fn to_raw_head(h: &CSiftColDeltaHeadSeen) -> WatchHeadSeenRaw {
     WatchHeadSeenRaw {
@@ -53,7 +42,6 @@ const fn to_raw_head(h: &CSiftColDeltaHeadSeen) -> WatchHeadSeenRaw {
         prev_blk: h.prev_blk,
     }
 }
-
 #[inline]
 const fn from_raw_head(h: WatchHeadSeenRaw) -> CSiftColDeltaHeadSeen {
     CSiftColDeltaHeadSeen {
@@ -65,7 +53,6 @@ const fn from_raw_head(h: WatchHeadSeenRaw) -> CSiftColDeltaHeadSeen {
         prev_blk: h.prev_blk,
     }
 }
-
 #[inline]
 const fn to_walk_anchor(a: &CSiftColDeltaAnchor) -> WalkAnchor {
     WalkAnchor {
@@ -77,11 +64,6 @@ const fn to_walk_anchor(a: &CSiftColDeltaAnchor) -> WalkAnchor {
         pad: a.pad,
     }
 }
-
-/// Checks whether `w` matches the given manifest/tail/anchor tuple.
-///
-/// # Safety
-/// `w` must be a valid `SiftColDeltaWatch`.
 pub unsafe extern "C" fn sift_rs_col_delta_watch_matches_fields(
     w: *const CSiftColDeltaWatch,
     manifest_blk: u32,
@@ -90,7 +72,6 @@ pub unsafe extern "C" fn sift_rs_col_delta_watch_matches_fields(
     delta_head_blkno: u32,
     npages: c_int,
 ) -> bool {
-    // SAFETY: caller guarantees `w` is valid when non-null.
     let Some(watch) = (unsafe { w.as_ref() }) else {
         return false;
     };
@@ -107,11 +88,6 @@ pub unsafe extern "C" fn sift_rs_col_delta_watch_matches_fields(
         npages,
     )
 }
-
-/// Covers the first `npages` of a chain up to byte `used` of page `head`.
-///
-/// # Safety
-/// `w` and `r` must be valid; `head` must point to an 8192-byte page.
 pub unsafe fn sift_col_delta_watch_cover(
     w: *mut CSiftColDeltaWatch,
     r: *const CSiftColDeltaWatchRead,
@@ -120,7 +96,6 @@ pub unsafe fn sift_col_delta_watch_cover(
     head: *const c_char,
     used: u32,
 ) {
-    // SAFETY: caller guarantees `w`, `r`, and `head` are valid when non-null.
     let (Some(watch), Some(read), page) = (unsafe {
         (
             w.as_mut(),
@@ -141,17 +116,11 @@ pub unsafe fn sift_col_delta_watch_cover(
     watch.head = from_raw_head(seen);
     watch.npages = npages;
 }
-
-/// Updates `w` to cover the entire chain read in `r` with `anchor_npages` pages.
-///
-/// # Safety
-/// `w` and `r` must be valid; `r.last` must point to an 8192-byte page.
 pub unsafe extern "C" fn sift_rs_col_delta_watch_set(
     w: *mut CSiftColDeltaWatch,
     anchor_npages: c_int,
     r: *const CSiftColDeltaWatchRead,
 ) {
-    // SAFETY: caller guarantees `w`, `r`, and `r.last` are valid when non-null.
     unsafe {
         let Some(read) = r.as_ref() else {
             return;
@@ -164,13 +133,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_watch_set(
         sift_col_delta_watch_cover(w, r, anchor_npages, read.last_blk, read.last, used);
     }
 }
-
-/// Releases the temporary page buffer held in `r` and zeroes `r`.
-///
-/// # Safety
-/// `r` must be a valid mutable `SiftColDeltaWatchRead`.
 pub unsafe fn sift_col_delta_watch_release(r: *mut CSiftColDeltaWatchRead) {
-    // SAFETY: caller guarantees `r` is valid and `r.last` was allocated via `palloc`/`host_alloc`.
     unsafe {
         let Some(read) = r.as_mut() else {
             return;
@@ -189,8 +152,6 @@ pub unsafe fn sift_col_delta_watch_release(r: *mut CSiftColDeltaWatchRead) {
         };
     }
 }
-
-/// Safe `SIFT_HOST_TRY`-wrapped callbacks for `sift_rs_watch_read_run`.
 pub type WatchReadPageTryFn = unsafe extern "C" fn(
     reader: *const CSiftColDeltaPageReader,
     blk: u32,
@@ -198,7 +159,6 @@ pub type WatchReadPageTryFn = unsafe extern "C" fn(
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 pub type WatchVisitTryFn = unsafe extern "C" fn(
     visit_fn: *mut c_void,
     arg: *mut c_void,
@@ -208,7 +168,6 @@ pub type WatchVisitTryFn = unsafe extern "C" fn(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 struct PgWatchReadHost {
     anchor: *const CSiftColDeltaAnchor,
     reader: *const CSiftColDeltaPageReader,
@@ -219,10 +178,8 @@ struct PgWatchReadHost {
     visit_arg: *mut c_void,
     last_buf: *mut c_char,
 }
-
 impl WatchReadHost for PgWatchReadHost {
     fn read_and_check_page(&mut self, blk: u32) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut why = ptr::null();
             host_call(|eb| (self.read_page_try)(self.reader, blk, self.last_buf, &mut why, eb))?;
@@ -232,20 +189,14 @@ impl WatchReadHost for PgWatchReadHost {
             Ok(sift_col_delta_page_check(self.last_buf.cast()).is_null())
         }
     }
-
     fn check_link(&self, depth: i32, prev_blk: u32) -> bool {
-        // SAFETY: `last_buf` holds an 8192-byte page.
         unsafe { sift_col_delta_check_link(self.last_buf.cast(), depth, prev_blk) }.is_null()
     }
-
     fn current_page(&self) -> &[u8] {
-        // SAFETY: `last_buf` is an allocated 8192-byte page buffer.
         unsafe { opt_slice(self.last_buf.cast::<u8>(), SIFT_RS_BLCKSZ) }
     }
-
     fn visit_current(&mut self, blk: u32, from_used: u32) -> Result<bool, SiftError> {
         let mut ok = false;
-        // SAFETY: `visit_try` wraps `visit(arg, blk, last_buf, from_used)` in `SIFT_HOST_TRY`.
         host_call(|eb| unsafe {
             (self.visit_try)(
                 self.visit_fn,
@@ -259,9 +210,7 @@ impl WatchReadHost for PgWatchReadHost {
         })?;
         Ok(ok)
     }
-
     fn entry_of_current_page(&self, blk: u32) -> WatchDirEntry {
-        // SAFETY: `last_buf` is a checked 8192-byte column-delta page; `prune` is null or valid.
         unsafe {
             let e = sift_cddir_entry_of_page(blk, self.last_buf);
             let wanted = sift_cddir_entry_wanted(&e, self.prune);
@@ -273,7 +222,6 @@ impl WatchReadHost for PgWatchReadHost {
             }
         }
     }
-
     fn read_indexed_entries(
         &mut self,
         start: i32,
@@ -283,7 +231,6 @@ impl WatchReadHost for PgWatchReadHost {
         let mut ents = ptr::null_mut();
         let mut why = ptr::null();
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: calls `sift_rs_cddir_read_dir_chain` directly.
         let st = unsafe {
             crate::guard::run_ffi(&mut eb, || {
                 sift_rs_cddir_read_dir_chain(
@@ -302,27 +249,22 @@ impl WatchReadHost for PgWatchReadHost {
             })
         };
         if !dir_blks.is_null() {
-            // SAFETY: `dir_blks` was allocated via `palloc`.
             unsafe { host_free(dir_blks) };
         }
         if st != SiftStatus::Ok {
             if !ents.is_null() {
-                // SAFETY: `ents` was allocated via `palloc`.
                 unsafe { host_free(ents) };
             }
             return Err(host_err(st, &eb));
         }
         if !why.is_null() || ents.is_null() {
             if !ents.is_null() {
-                // SAFETY: `ents` was allocated via `palloc`.
                 unsafe { host_free(ents) };
             }
             return Ok(None);
         }
-        // SAFETY: `anchor` is valid and `ents` has `anchor.npages` items.
         let npages = unsafe { (*self.anchor).npages as usize };
         let start_u = (start.max(0) as usize).min(npages);
-        // SAFETY: `ents` has `npages` readable items; `prune` is null or valid.
         let out: Vec<WatchDirEntry> = unsafe {
             let slice = opt_slice(ents, npages);
             slice[start_u..]
@@ -335,16 +277,10 @@ impl WatchReadHost for PgWatchReadHost {
                 })
                 .collect()
         };
-        // SAFETY: frees `ents` allocated by `sift_rs_cddir_read_dir_chain`.
         unsafe { host_free(ents) };
         Ok(Some(out))
     }
 }
-
-/// Executes the full `sift_col_delta_watch_read` state machine in `#![forbid(unsafe_code)]` Rust.
-///
-/// # Safety
-/// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_watch_read_run(
     manifest_blk: u32,
@@ -362,11 +298,9 @@ pub unsafe fn sift_rs_watch_read_run(
     r: *mut CSiftColDeltaWatchRead,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (anc, watch_ref, read_out, prune_part_gen, cached_opt) = {
-            let a = *anchor;
-            let wr = *w;
+            let (a, wr) = (*anchor, *w);
             *r = CSiftColDeltaWatchRead {
                 manifest_blk,
                 manifest_gen,
@@ -459,8 +393,6 @@ pub unsafe fn sift_rs_watch_read_run(
         }
     }
 }
-
-/// Safe `SIFT_HOST_TRY`-wrapped callbacks for `sift_rs_walk_reverse_run`.
 pub type WalkReadTryFn = unsafe extern "C" fn(
     reader: *const CSiftColDeltaPageReader,
     is_dir: bool,
@@ -469,7 +401,6 @@ pub type WalkReadTryFn = unsafe extern "C" fn(
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 pub type WalkRevVisitTryFn = unsafe extern "C" fn(
     visit_fn: *mut c_void,
     arg: *mut c_void,
@@ -477,7 +408,6 @@ pub type WalkRevVisitTryFn = unsafe extern "C" fn(
     depth: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 struct PgWalkReverseHost {
     reader: *const CSiftColDeltaPageReader,
     read_try: WalkReadTryFn,
@@ -485,12 +415,10 @@ struct PgWalkReverseHost {
     visit_fn: *mut c_void,
     visit_arg: *mut c_void,
 }
-
 impl WalkReverseHost for PgWalkReverseHost {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         crate::pg::check_interrupts()
     }
-
     fn read_dir_page(
         &mut self,
         blk: u32,
@@ -498,7 +426,6 @@ impl WalkReverseHost for PgWalkReverseHost {
         newest: bool,
         dir_buf: &mut [u8],
     ) -> Result<Result<(i32, i32), &'static CStr>, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut why = ptr::null();
             host_call(|eb| {
@@ -528,14 +455,12 @@ impl WalkReverseHost for PgWalkReverseHost {
             Ok(Ok((lo, hi)))
         }
     }
-
     fn read_data_page(
         &mut self,
         blk: u32,
         depth: i32,
         data_buf: &mut [u8],
     ) -> Result<Result<u32, &'static CStr>, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut why = ptr::null();
             host_call(|eb| {
@@ -567,9 +492,7 @@ impl WalkReverseHost for PgWalkReverseHost {
             Ok(Ok(prev))
         }
     }
-
     fn visit_reverse(&mut self, data_buf: &[u8], depth: i32) -> Result<(), SiftError> {
-        // SAFETY: `visit_try` wraps `visit(arg, data_buf, depth)` in `SIFT_HOST_TRY`.
         host_call(|eb| unsafe {
             (self.visit_try)(
                 self.visit_fn,
@@ -582,11 +505,6 @@ impl WalkReverseHost for PgWalkReverseHost {
         Ok(())
     }
 }
-
-/// Executes the full `sift_col_delta_walk_reverse` state machine in `#![forbid(unsafe_code)]` Rust.
-///
-/// # Safety
-/// `anchor`, `reader`, `why_out` must be valid pointers.
 pub unsafe fn sift_rs_walk_reverse_run(
     anchor: *const CSiftColDeltaAnchor,
     reader: *const CSiftColDeltaPageReader,
@@ -596,22 +514,22 @@ pub unsafe fn sift_rs_walk_reverse_run(
     visit_arg: *mut c_void,
     why_out: *mut *const c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `anchor` and `why_out` are valid.
-    let anc = unsafe {
-        *why_out = ptr::null();
-        to_walk_anchor(&*anchor)
-    };
-    let mut host = PgWalkReverseHost {
-        reader,
-        read_try,
-        visit_try,
-        visit_fn,
-        visit_arg,
-    };
-    let why = run_walk_reverse(&mut host, anc)?;
-    if let Some(msg) = why {
-        // SAFETY: `why_out` is writable and `msg` is a static C string.
-        unsafe { *why_out = msg.as_ptr() };
+    unsafe {
+        let anc = {
+            *why_out = ptr::null();
+            to_walk_anchor(&*anchor)
+        };
+        let mut host = PgWalkReverseHost {
+            reader,
+            read_try,
+            visit_try,
+            visit_fn,
+            visit_arg,
+        };
+        let why = run_walk_reverse(&mut host, anc)?;
+        if let Some(msg) = why {
+            *why_out = msg.as_ptr();
+        }
+        Ok(())
     }
-    Ok(())
 }

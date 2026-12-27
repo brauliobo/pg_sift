@@ -1,12 +1,3 @@
-//! Direct C-ABI entrypoints for FST1 streaming builder & reader
-//! (replaces FST section of `src/bm25/bridge/analyze.c`).
-
-use crate::query_api::checked_call;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::fst::{
     RsFstBuilder, sift_rs_fst_builder_add, sift_rs_fst_builder_buffered, sift_rs_fst_builder_bytes,
     sift_rs_fst_builder_drop, sift_rs_fst_builder_new, sift_rs_fst_builder_seal,
@@ -17,11 +8,13 @@ use crate::host::{
     host_alloc_zero_checked, pg_alloc, pg_mcxt_current, pg_pfree, pg_spool_close, pg_spool_write,
 };
 use crate::posblk::sift_rs_vec_u8_free;
+use crate::query_api::checked_call;
 use crate::query_api::{check_bm25, check_r3};
 use crate::{SiftFst, SiftQNode};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 const FST_FLUSH_CHUNK: usize = 4096;
-
 /// C-ABI mirror of `SiftFstHeader` in `src/bm25/dict/fst.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -30,11 +23,7 @@ pub struct CSiftFstHeader {
     pub version: u32,
     pub fst_bytes: u64,
 }
-
-/// C-ABI callback matching `SiftFstBlockCb` in `src/bm25/dict/fst.h`.
 pub type SiftFstBlockCbFn = Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>;
-
-/// Opaque `SiftFstBuilder` allocated in host memory context.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftFstBuilder {
@@ -42,10 +31,8 @@ pub struct CSiftFstBuilder {
     pub spool: *mut c_void,
     pub sw: *mut sift_pg_base::abi::engine::CStreamWriter,
 }
-
 use crate::dispatch::io::pos_sr_read_try;
 use crate::dispatch::sift_bm25_host_fst_block_cb_try;
-
 pub(crate) unsafe fn fst_flush_chunk_status(
     b: *mut CSiftFstBuilder,
     eb: *mut SiftErrBuf,
@@ -53,7 +40,6 @@ pub(crate) unsafe fn fst_flush_chunk_status(
     let mut ptr_u8 = ptr::null_mut();
     let mut len: usize = 0;
     let mut cap: usize = 0;
-    // SAFETY: drains buffered FST bytes and writes to `sw` or `spool`.
     unsafe {
         sift_rs_fst_builder_take_chunk((*b).rs, &mut ptr_u8, &mut len, &mut cap);
         let st = if len > 0 && !ptr_u8.is_null() {
@@ -69,15 +55,9 @@ pub(crate) unsafe fn fst_flush_chunk_status(
         st
     }
 }
-
-/// Begins a streaming FST builder writing to `sw` (`sift_fst_builder_stream`).
-///
-/// # Safety
-/// `sw` may be null (for spool-backed builders) or a valid `SiftStreamWriter`.
 pub unsafe fn sift_fst_builder_stream(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
 ) -> *mut CSiftFstBuilder {
-    // SAFETY: allocates zeroed `CSiftFstBuilder` in `CurrentMemoryContext`.
     unsafe {
         let b = host_alloc_zero_checked::<CSiftFstBuilder>(pg_mcxt_current());
         (*b).rs = sift_rs_fst_builder_new();
@@ -85,7 +65,6 @@ pub unsafe fn sift_fst_builder_stream(
         b
     }
 }
-
 pub(crate) unsafe fn fst_builder_add_status(
     b: *mut CSiftFstBuilder,
     term: *const c_char,
@@ -93,7 +72,6 @@ pub(crate) unsafe fn fst_builder_add_status(
     val: u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: adds term and flushes chunk if threshold reached.
     unsafe {
         crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_fst_builder_add(
             (*b).rs,
@@ -107,36 +85,18 @@ pub(crate) unsafe fn fst_builder_add_status(
         SiftStatus::Ok
     }
 }
-
-/// Adds `(term[..len], val)` to `b` (`sift_fst_builder_add`).
-///
-/// # Safety
-/// `b` and `term[..len]` must be valid.
 pub unsafe fn sift_fst_builder_add(
     b: *mut CSiftFstBuilder,
     term: *const c_char,
     len: c_int,
     val: u64,
 ) {
-    // SAFETY: delegates to status helper.
     unsafe { checked_call(|eb| fst_builder_add_status(b, term, len, val, eb)) };
 }
-
-/// Returns estimated total bytes of `b` (`sift_fst_builder_bytes`).
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_fst_builder_bytes(b: *const CSiftFstBuilder) -> u64 {
-    // SAFETY: `b` and `(*b).rs` are valid.
     unsafe { sift_rs_fst_builder_bytes((*b).rs) }
 }
-
-/// Aborts and frees `b` (`sift_fst_builder_abort`).
-///
-/// # Safety
-/// `b` must be valid and not reused after this call.
 pub(crate) unsafe extern "C" fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) {
-    // SAFETY: closes spool if owned, drops Rust builder, frees C struct.
     unsafe {
         if !(*b).spool.is_null() {
             pg_spool_close((*b).spool);
@@ -145,14 +105,8 @@ pub(crate) unsafe extern "C" fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) 
         pg_pfree(b);
     }
 }
-
-/// Seals and finishes a stream-backed FST builder (`sift_fst_builder_finish_stream`).
-///
-/// # Safety
-/// `b` must be valid and not reused after this call.
 pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: seals, flushes final chunk, drops builder, frees struct.
     let (st, bytes) = unsafe {
         sift_rs_fst_builder_seal((*b).rs);
         let st = fst_flush_chunk_status(b, &mut eb);
@@ -164,13 +118,7 @@ pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
     check_r3(st, &eb);
     bytes
 }
-
-/// Opens an in-memory FST payload (`sift_fst_open_mem`).
-///
-/// # Safety
-/// `data[..len]` and `mcxt` must be valid.
 pub unsafe fn sift_fst_open_mem(data: *const u8, len: u64, mcxt: *mut HostMemCtx) -> *mut SiftFst {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let fst = host_alloc_zero_checked::<SiftFst>(mcxt);
@@ -179,18 +127,12 @@ pub unsafe fn sift_fst_open_mem(data: *const u8, len: u64, mcxt: *mut HostMemCtx
         fst
     }
 }
-
-/// Opens an FST payload from a stream reader (`sift_fst_open_stream`).
-///
-/// # Safety
-/// `sr` and `mcxt` must be valid.
 pub(crate) unsafe fn sift_fst_open_stream(
     sr: *mut c_void,
     off: u64,
     len: u64,
     mcxt: *mut HostMemCtx,
 ) -> *mut SiftFst {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut raw = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
@@ -203,11 +145,6 @@ pub(crate) unsafe fn sift_fst_open_stream(
         sift_fst_open_mem(buf, len, mcxt)
     }
 }
-
-/// Intersects `fst` with an expansion leaf, invoking `cb(arg, block_id)` (`sift_fst_scan_blocks`).
-///
-/// # Safety
-/// `fst`, `leaf`, and `cb` must be valid.
 pub unsafe fn sift_fst_scan_blocks(
     fst: *const SiftFst,
     leaf: *const SiftQNode,
@@ -215,11 +152,8 @@ pub unsafe fn sift_fst_scan_blocks(
     cb: SiftFstBlockCbFn,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut blocks = ptr::null_mut();
-        let mut count: usize = 0;
-        let mut handled = false;
+        let (mut blocks, mut count, mut handled) = (ptr::null_mut(), 0usize, false);
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_rs_fst_scan_collect(
             fst,

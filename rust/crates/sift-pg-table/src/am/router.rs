@@ -1,35 +1,26 @@
-//! Live C-ABI table AM router (`sift_tbl_*`), backed by `sift-table-am::dispatch`.
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_table_am::dispatch::{
-    CatalogForgetTarget, TableFormatMajor, catalog_forget_targets, new_file_major,
-};
-
 use crate::common::{
     INVALID_OID, TABLE_ERR_WRONG_OBJECT_TYPE, cstr_str, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr,
     tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q_cstr};
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
+use sift_table_am::dispatch::{
+    CatalogForgetTarget, TableFormatMajor, catalog_forget_targets, new_file_major,
+};
 const ACCESS_EXCL_LOCK: i64 = 8;
+use crate::host::sift_new_relation_format_major;
 use sift_pg_base::abi::consts::SIFT_FMT_EMPTY;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::ACL_MAINTAIN;
-
-use crate::host::sift_new_relation_format_major;
-
 unsafe extern "C" {
     static sift_tbl_f1_ops: c_void;
     static sift_tbl_v2_ops: c_void;
-
 }
-
 #[inline]
 pub fn tbl_ops_ptr(major: u16) -> Result<*const c_void, SiftError> {
     crate::common::router_ops_or_err(
@@ -40,7 +31,6 @@ pub fn tbl_ops_ptr(major: u16) -> Result<*const c_void, SiftError> {
         "Install the pg_sift release that wrote the table.",
     )
 }
-
 pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
     for target in catalog_forget_targets(tier) {
         let (cat, key) = match target {
@@ -57,24 +47,12 @@ pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_ops_of_major`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_ops_of_major(major: u16) -> *const c_void {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_cptr(ptr::null_mut(), || tbl_ops_ptr(major)) }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_ops_for_new`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_ops_for_new() -> *const c_void {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_cptr(ptr::null_mut(), || {
             let major = sift_new_relation_format_major();
@@ -82,22 +60,10 @@ pub unsafe extern "C" fn sift_tbl_ops_for_new() -> *const c_void {
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_forget_catalogs`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread.
 pub unsafe fn sift_tbl_forget_catalogs(relid: u32, tier: bool) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_void(ptr::null_mut(), || forget_catalogs_impl(relid, tier)) };
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_dropping`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread.
 pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             for ops in [&raw const sift_tbl_f1_ops, &raw const sift_tbl_v2_ops] {
@@ -110,14 +76,8 @@ pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_new_file_ops` enforcing no-downgrade invariant.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *const c_void {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_cptr(rel, || {
             let from = crate::am::utility_pg::rewrite_source_impl(rel)?;
@@ -143,14 +103,8 @@ pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_require`.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_require(rel: *mut sift_abi::HostRel) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
             if !sift_tbl_is_table(rel) {
@@ -166,14 +120,8 @@ pub unsafe extern "C" fn sift_tbl_require(rel: *mut sift_abi::HostRel) {
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_open_verifiable`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::HostRel {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_ptr(ptr::null_mut(), || {
             let id = u64::from(crate::f2::pg::require_relation(relid)?);
@@ -185,14 +133,8 @@ pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_check`.
-///
-/// # Safety
-/// `ck` must be a valid `SiftCheck *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_check(ck: *mut c_void, relid: u32) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let r = crate::f2::pg::open_verifiable(relid)?;
@@ -208,13 +150,7 @@ pub unsafe extern "C" fn sift_tbl_check(ck: *mut c_void, relid: u32) {
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_is_f2`.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
 pub unsafe fn sift_tbl_is_f2(rel: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             if !sift_tbl_is_table(rel) {
@@ -225,29 +161,23 @@ pub unsafe fn sift_tbl_is_f2(rel: *mut sift_abi::HostRel) -> bool {
         })
     }
 }
-
 fn oid_is_f2_pair(relid: u32) -> Result<(bool, bool), SiftError> {
     let is_s = crate::f2::pg::is_sift_table(relid)?;
     let mut f2 = false;
     if is_s {
         let r = crate::f2::pg::open_table(relid, 0)?;
-        // SAFETY: `r` is a valid open PG `Relation`.
         f2 = unsafe { sift_tbl_is_table(r) }
             && crate::f2::tuple::resolve_major(r)? == u64::from(SIFT_FORMAT2_MAJOR);
         let _ = crate::f2::pg::close_table(r, 0);
     }
     Ok((f2, is_s))
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_is_f2_oid(relid: u32) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(ptr::null_mut(), || Ok(oid_is_f2_pair(relid)?.0)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_is_f1_oid(relid: u32) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let (f2, is_s) = oid_is_f2_pair(relid)?;
@@ -255,7 +185,6 @@ pub unsafe extern "C" fn sift_tbl_is_f1_oid(relid: u32) -> bool {
         })
     }
 }
-
 pub unsafe fn sift_tbl_paths_trg_notify(old_relid: u32, has_new: bool, new_relid: u32) {
     let notify = |id: u32| -> Result<(), SiftError> {
         if id == INVALID_OID || !crate::f2::pg::relation_exists(id)? {
@@ -272,7 +201,6 @@ pub unsafe fn sift_tbl_paths_trg_notify(old_relid: u32, has_new: bool, new_relid
         }
         Ok(())
     };
-    // SAFETY: runs path change notification inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             notify(old_relid)?;

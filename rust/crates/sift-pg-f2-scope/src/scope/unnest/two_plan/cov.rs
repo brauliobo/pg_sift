@@ -1,10 +1,3 @@
-//! Public `two_stream` coverage and arm-compatibility entrypoints (`can_add`, `cov`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
-
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two::outer::SIFT_AGG_MAX_KEYS;
 use crate::f2::scope::unnest::two_plan::bind::two_stream_bind_inner;
@@ -14,44 +7,41 @@ use crate::f2::scope::unnest::two_plan::{
     t_pg_fold_new, t_pg_node_natts, t_pg_slot_ops, t_pg_spine_rescan, t_pg_star_open_route,
     two_stream_arm_inner, two_stream_match_inner,
 };
-use crate::host::sift_rs_two_fold_arm;
-use crate::host::sift_rs_two_fold_values;
-use crate::host::sift_rs_two_hash_new;
-use crate::host::sift_two_fold_group as sift_rs_two_fold_group;
-use crate::host::sift_two_hash_close;
-use crate::host::sift_two_hash_left;
-use crate::host::sift_two_hash_spilled;
-use crate::host::sift_two_hash_unmatched;
-
+use crate::host::{
+    sift_rs_two_fold_arm, sift_rs_two_fold_values, sift_rs_two_hash_new,
+    sift_two_fold_group as sift_rs_two_fold_group, sift_two_hash_close, sift_two_hash_left,
+    sift_two_hash_spilled, sift_two_hash_unmatched,
+};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
 unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_void) -> bool {
-    let (keys, ops) = unsafe {
-        (
+    unsafe {
+        let (keys, ops) = (
             sift_r3_pg_list_nth(dim.cast(), 1),
             sift_r3_pg_list_nth(dim.cast(), 3),
-        )
-    };
-    *keys_out = keys;
-    if !unsafe { sift_r3_pg_list_nth(ops.cast(), 3) }.is_null() {
-        return false;
-    }
-    let nk = unsafe { sift_r3_pg_list_len(keys.cast()) };
-    for i in 0..nk {
-        let n = unsafe { sift_r3_pg_list_nth(keys.cast(), i) };
-        let mut ni = CUNodeInfo::default();
-        unsafe { u_pg_node_unpack(n, false, &mut ni) };
-        if ni.kind != UN_NODE_VAR || ni.i2 <= 0 || ni.i2 > nout {
+        );
+        *keys_out = keys;
+        if !sift_r3_pg_list_nth(ops.cast(), 3).is_null() {
             return false;
         }
+        let nk = sift_r3_pg_list_len(keys.cast());
+        for i in 0..nk {
+            let n = sift_r3_pg_list_nth(keys.cast(), i);
+            let mut ni = CUNodeInfo::default();
+            u_pg_node_unpack(n, false, &mut ni);
+            if ni.kind != UN_NODE_VAR || ni.i2 <= 0 || ni.i2 > nout {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
-
 unsafe fn close_stars(opened: &mut [*mut c_void; 32]) {
     for star in opened.iter_mut().filter(|s| !s.is_null()) {
         unsafe { sift_agg_star_close(core::mem::replace(star, ptr::null_mut())) };
     }
 }
-
 pub(crate) unsafe fn ts_can_add_inner(
     arms: *mut PgList,
     id_attnos: *mut PgList,
@@ -61,7 +51,6 @@ pub(crate) unsafe fn ts_can_add_inner(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         let n = if arms.is_null() {
@@ -133,15 +122,12 @@ pub(crate) unsafe fn ts_can_add_inner(
                 ok = false;
             }
         }
-
         u_pg_mcxt_ctx(old, 2);
         MemoryContextDelete(pcx);
         *ok_out = st == SiftStatus::Ok && ok;
-
         st
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_cov_inner(
     spec: *const c_void,
@@ -174,7 +160,6 @@ pub(crate) unsafe fn ts_cov_inner(
     fold_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *fold_out = ptr::null_mut();
         let n = if arms.is_null() {
@@ -224,8 +209,7 @@ pub(crate) unsafe fn ts_cov_inner(
                 plan.base_idx = a;
             }
         }
-        let mut d_inputs = ptr::null_mut();
-        let mut ok = false;
+        let (mut d_inputs, mut ok) = (ptr::null_mut(), false);
         let mut opened = [ptr::null_mut(); 32];
         let mut hash = shared_hash;
         let mut probe: *mut c_void = ptr::null_mut();

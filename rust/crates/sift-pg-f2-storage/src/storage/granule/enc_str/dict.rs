@@ -1,19 +1,14 @@
-//! Submodule `dict` of `granule_enc_str_ffi`.
-
+use super::*;
+use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 use sift_granule::granule_algo::{
     assign_dict_row_codes, count_nonnull_under_limit, dict_lookup_exact, str_total_bytes,
 };
 use sift_pg_base::host_result;
-
-use super::*;
-use crate::f2::storage::common::{raw_slice, raw_slice_mut};
-
 fn str_total(col: &CColIn, n: c_int) -> u64 {
     if col.kind != SIFT_CELL_STR as i32 || col.slen.is_null() || n <= 0 {
         return 0;
     }
     let nu = n as usize;
-    // SAFETY: `col.slen` and optional `col.isnull` hold `nu` entries.
     let (slens, isnull) = unsafe {
         (
             raw_slice(col.slen, nu),
@@ -26,11 +21,9 @@ fn str_total(col: &CColIn, n: c_int) -> u64 {
     };
     str_total_bytes(slens, isnull)
 }
-
 pub(crate) fn chunk_str_wide_impl(col: &CColIn, n: c_int) -> bool {
     str_total(col, n) >= SIFT_CHUNK_WIDE_STR_MIN
 }
-
 pub(crate) fn chunk_put_inline_impl(
     s: &mut CStringInfoData,
     sp: *mut CChunkSplices,
@@ -42,10 +35,8 @@ pub(crate) fn chunk_put_inline_impl(
     rf.enc |= SIFT_CENC_STR_INLINE;
     Ok(())
 }
-
 #[inline]
 unsafe fn splice_add(s: &CStringInfoData, sp: &mut CChunkSplices, p: *const c_char, len: u32) {
-    // SAFETY: caller ensures `sp` has room for another `CChunkSplice`.
     unsafe {
         let idx = sp.n as usize;
         *sp.v.add(idx) = CChunkSplice {
@@ -57,7 +48,6 @@ unsafe fn splice_add(s: &CStringInfoData, sp: &mut CChunkSplices, p: *const c_ch
         sp.bytes += len as u64;
     }
 }
-
 pub(crate) fn chunk_bytes_impl(
     s: &mut CStringInfoData,
     sp: *mut CChunkSplices,
@@ -67,36 +57,32 @@ pub(crate) fn chunk_bytes_impl(
     if sp.is_null() {
         sb_append_raw(s, p.cast::<u8>(), len as usize)
     } else {
-        // SAFETY: `sp` is valid.
         unsafe { splice_add(s, &mut *(sp), p, len) };
         Ok(())
     }
 }
-
 pub(crate) fn chunk_pad8_impl(
     s: &mut CStringInfoData,
     sp: *mut CChunkSplices,
 ) -> Result<(), SiftError> {
-    if sp.is_null() {
-        sb_pad8(s)
-    } else {
-        // SAFETY: `sp` is valid.
-        let total = (s.len as u64).wrapping_add(unsafe { (*sp).bytes });
-        let pad = (total.wrapping_neg() & 7) as u32;
-        if pad > 0 {
-            // SAFETY: `sp` is valid.
-            unsafe { splice_add(s, &mut *(sp), ptr::null(), pad) };
+    unsafe {
+        if sp.is_null() {
+            sb_pad8(s)
+        } else {
+            let total = (s.len as u64).wrapping_add((*sp).bytes);
+            let pad = (total.wrapping_neg() & 7) as u32;
+            if pad > 0 {
+                splice_add(s, &mut *(sp), ptr::null(), pad);
+            }
+            Ok(())
         }
-        Ok(())
     }
 }
-
 fn dict_enc_adopt_impl(
     col: &CColIn,
     n: c_int,
     ad: *const CGranulePartDict,
 ) -> Result<*mut CR3DictEnc, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if col.kind != SIFT_CELL_STR as i32
             || col.hint != SIFT_CHINT_AUTO
@@ -151,19 +137,15 @@ fn dict_enc_adopt_impl(
             *dp.add(j) = ad.bytes.add(o0 as usize);
             *dlen.add(j) = o1 - o0;
         }
-
         (*d).n = ad.n;
         (*d).p = dp;
         (*d).len = dlen;
         (*d).row_codes = row_codes;
         (*d).nrows = n;
-
         Ok(d)
     }
 }
-
 fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if col.kind != SIFT_CELL_STR as i32 || col.hint != SIFT_CHINT_AUTO {
             return Ok(ptr::null_mut());
@@ -215,26 +197,21 @@ fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftEr
         let mut rank = vec![0u32; ndu];
         for (i, &ord) in order.iter().enumerate() {
             let row = first[ord] as usize;
-
             *dp.add(i) = *col.s.add(row);
             *dlen.add(i) = *col.slen.add(row);
-
             rank[ord] = i as u32;
         }
         let row_codes = scope_alloc_t::<u32>(nu.max(1), false)?;
         let rc_s = raw_slice_mut(row_codes, nu);
         assign_dict_row_codes(isnull_opt, &code, &rank, rc_s);
-
         (*d).n = nd as u32;
         (*d).p = dp;
         (*d).len = dlen;
         (*d).row_codes = row_codes;
         (*d).nrows = n;
-
         Ok(d)
     }
 }
-
 fn chunk_put_spliced_impl(
     body: &mut CPartBuf,
     col: &CColIn,
@@ -242,7 +219,6 @@ fn chunk_put_spliced_impl(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut s = CStringInfoData {
             data: ptr::null_mut(),
@@ -277,7 +253,7 @@ fn chunk_put_spliced_impl(
                     "Keep fewer or smaller values per row.",
                 ));
             }
-            let mut at: u32 = 0;
+            let mut at = 0u32;
             for &entry in splices.iter().take(sp.n as usize) {
                 let chunk_len = (entry.at - at) as u64;
                 if chunk_len > 0 {
@@ -314,9 +290,6 @@ fn chunk_put_spliced_impl(
         r
     }
 }
-
-// ---- Non-throwing direct C exports ----
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_part_dict_max(nn: u64) -> u32 {
     if nn < 64 {
@@ -325,18 +298,10 @@ pub extern "C" fn sift_part_dict_max(nn: u64) -> u32 {
         (nn * 35 / 100).min(SIFT_DICT_PART_MAX as u64) as u32
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dict_find(d: *const CR3DictEnc, s: *const c_char, len: u32) -> u32 {
-    // SAFETY: caller passes a valid `SiftDictEnc` and `len`-byte string.
     dict_find_impl(unsafe { &*d }, s, len)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
-    // SAFETY: caller passes a valid `SiftColIn` for `n` rows.
     let c = unsafe { &*col };
     let mut total = str_total(c, n);
     for i in 0..n as usize {
@@ -344,38 +309,29 @@ pub unsafe fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
     }
     total
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_dict_enc_adopt(
     col: *const CColIn,
     n: c_int,
     ad: *const CGranulePartDict,
     out: *mut *mut CR3DictEnc,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid pointers.
-    let d = dict_enc_adopt_impl(unsafe { &*col }, n, ad)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = d };
-    Ok(())
+    unsafe {
+        let d = dict_enc_adopt_impl(&*col, n, ad)?;
+        *out = d;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dict_enc_build(
     col: *const CColIn,
     n: c_int,
     out: *mut *mut CR3DictEnc,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid pointers.
-    let d = dict_enc_build_impl(unsafe { &*col }, n)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = d };
-    Ok(())
+    unsafe {
+        let d = dict_enc_build_impl(&*col, n)?;
+        *out = d;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dict_code(
     d: *const CR3DictEnc,
     s: *const c_char,
@@ -383,20 +339,17 @@ pub unsafe fn sift_r3_dict_code(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: caller passes valid pointers.
-            let code = dict_code_impl(unsafe { &*d }, s, len)?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = code };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    unsafe {
+        {
+            let _f = || {
+                let code = dict_code_impl(&*d, s, len)?;
+                *out = code;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_chunk_put_spliced(
     body: *mut CPartBuf,
     col: *const CColIn,
@@ -404,28 +357,24 @@ pub(crate) unsafe fn sift_r3_chunk_put_spliced(
     rf: *mut CChunkRef,
     opt: *const CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { chunk_put_spliced_impl(&mut *body, &*col, n, &mut *rf, &*opt) }
 }
-
 pub(crate) fn dict_find_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> u32 {
-    // SAFETY: `s` has `len` readable bytes.
-    let needle = unsafe { slice_of(s, len) };
-    let mut lo = 0u32;
-    let mut hi = d.n;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: `mid < d.n`.
-        let cand = unsafe { slice_of(*d.p.add(mid as usize), *d.len.add(mid as usize)) };
-        match cand.cmp(needle) {
-            Ordering::Equal => return mid,
-            Ordering::Less => lo = mid + 1,
-            Ordering::Greater => hi = mid,
+    unsafe {
+        let needle = slice_of(s, len);
+        let (mut lo, mut hi) = (0u32, d.n);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let cand = slice_of(*d.p.add(mid as usize), *d.len.add(mid as usize));
+            match cand.cmp(needle) {
+                Ordering::Equal => return mid,
+                Ordering::Less => lo = mid + 1,
+                Ordering::Greater => hi = mid,
+            }
         }
+        u32::MAX
     }
-    u32::MAX
 }
-
 pub(crate) fn dict_code_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> Result<u32, SiftError> {
     let code = dict_find_impl(d, s, len);
     if code == u32::MAX {
@@ -435,7 +384,6 @@ pub(crate) fn dict_code_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> Resu
     }
     Ok(code)
 }
-
 pub(crate) fn chunk_put_str_impl(
     s: &mut CStringInfoData,
     col: &CColIn,
@@ -444,7 +392,6 @@ pub(crate) fn chunk_put_str_impl(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cold = tier_is_cold(opt.tier);
         let mut fixed = matches!(
@@ -525,8 +472,7 @@ pub(crate) fn chunk_put_str_impl(
                 (nd, first)
             };
             if nd > 0 {
-                let mut block_wins = false;
-                let mut mods: u16 = 0;
+                let (mut block_wins, mut mods) = (false, 0u16);
                 if cold && (nd as u64) * DICT_TRIAL_DIV > (nn as u64) {
                     let mut dict_sb = crate::f2::storage::granule::enc::sb_zeroed();
                     let mut block_sb = crate::f2::storage::granule::enc::sb_zeroed();

@@ -1,8 +1,6 @@
 use crate::leaf::vac::*;
 use sift_pg_base::host_result;
-
 pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let vr = &mut *ctx.cast::<VacRunCtx>();
         match op {
@@ -42,7 +40,6 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 vr.mbef = meta.manifest_version;
                 let mut cloc = CRelFileLocator::default();
                 let (mut rid, mut flags) = (0u32, 0u8);
-
                 sift_f2_pg_rel_info(vr.rel, &mut cloc, &mut rid, ptr::null_mut(), &mut flags);
                 let sloc = RelFileLocator {
                     spc_oid: cloc.spc_oid,
@@ -128,7 +125,6 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 c_op(6, &mut nb_io)?;
                 vr.vc.nblocks = nb_io.a;
                 vr.vc.parts_total = vr.entries.iter().map(|e| e.nparts as c_int).sum();
-
                 host_result!(sift_f2s3_chk_mcxt_create_try(
                     c"sift table vacuum partition".as_ptr(),
                     &mut vr.pcx
@@ -164,7 +160,6 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         ..Default::default()
                     },
                 )?;
-
                 sift_rs_f2_vac_batch_stats(
                     vr.vc.rs_batch,
                     &mut pending,
@@ -214,10 +209,8 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         Ok(vr.old_fx)
                     }
                 })();
-
                 sift_r3_mcxt_switch(oc);
                 pg_mcxt_reset(vr.pcx);
-
                 io.a = res?;
             }
             25 => {
@@ -225,7 +218,6 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let idxs = io.cp.cast::<i32>();
                 let defs = io.p.cast::<bool>();
                 wb.n = io.i0;
-
                 for j in 0..io.i0 as usize {
                     wb.entries[j] = vr.entries[*idxs.add(j) as usize];
                 }
@@ -250,7 +242,6 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     vr.kd,
                     &mut io.a,
                 );
-
                 sift_r3_mcxt_switch(oc);
                 pg_mcxt_reset(vr.pcx);
             }
@@ -305,7 +296,6 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     vr.ski,
                 );
                 io.b0 = idef || !vm_ok;
-
                 sift_rs_f2_vac_batch_stats(
                     vr.vc.rs_batch,
                     ptr::null_mut(),
@@ -449,7 +439,6 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 io.b0 = !vr.ski && !io.b0 && !sift_maint_step_spent(sift_f2_step_budget());
                 let meta = crate::leaf::read_col_meta(vr.rel)?;
                 let (mut td, mut nb) = (0u64, 0i32);
-
                 sift_rs_f2_vac_batch_stats(vr.vc.rs_batch, ptr::null_mut(), &mut td, &mut nb);
                 if td > 0 || meta.manifest_version != vr.mbef {
                     sift_col_meta_note_ok(vr.rel, SIFT_JOB_VACUUM, vr.t0, false);
@@ -483,13 +472,10 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     vr.pcx = ptr::null_mut();
                 }
                 vr.win_buf = None;
-
                 sift_rs_f2_vac_batch_free(vr.vc.rs_batch);
                 sift_f2_pin_cache_off(false);
-
                 if vr.vhold {
                     let mut rid = 0u32;
-
                     sift_f2_pg_rel_info(
                         vr.rel,
                         ptr::null_mut(),
@@ -509,54 +495,53 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             }
             _ => {}
         }
-
         Ok(())
     }
 }
-
 pub unsafe fn vac_dead_tids_try(
     vcp: *mut c_void,
     tids: *const u64,
     nt: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let vc = unsafe { &mut *vcp.cast::<VacCtx>() };
-    let mut mx = vc_max_t(vc.nindexes);
-    let mut i = 0u32;
-    while i < nt {
-        if mx == 0 {
-            let _ = sift_maint_step_can_write_est(
-                sift_f2_step_budget(),
-                tbl_vacuum_tid_cost(vc.nindexes),
-                false,
-            );
-            break;
-        }
-        i += unsafe { sift_rs_f2_vac_batch_push(vc.rs_batch, tids.add(i as usize), nt - i, mx) };
-        if i < nt {
-            if !vc_flush(vc, ptr::null())? {
+    unsafe {
+        let vc = &mut *vcp.cast::<VacCtx>();
+        let mut mx = vc_max_t(vc.nindexes);
+        let mut i = 0u32;
+        while i < nt {
+            if mx == 0 {
+                let _ = sift_maint_step_can_write_est(
+                    sift_f2_step_budget(),
+                    tbl_vacuum_tid_cost(vc.nindexes),
+                    false,
+                );
                 break;
             }
-            mx = vc_max_t(vc.nindexes);
+            i += sift_rs_f2_vac_batch_push(vc.rs_batch, tids.add(i as usize), nt - i, mx);
+            if i < nt {
+                if !vc_flush(vc, ptr::null())? {
+                    break;
+                }
+                mx = vc_max_t(vc.nindexes);
+            }
         }
+        let (mut ntids, mut tot, mut batches) = (0u32, 0u64, 0i32);
+        sift_rs_f2_vac_batch_stats(vc.rs_batch, &mut ntids, &mut tot, &mut batches);
+        if mx > 0 {
+            d2_op(
+                18,
+                &mut CSiftF2PgIo {
+                    a: 4,
+                    b: batches as u32,
+                    u0: tot + u64::from(ntids),
+                    u1: u64::from(ntids) * 8,
+                    u2: vc_max_b(),
+                    ..Default::default()
+                },
+            )?;
+        }
+        Ok(())
     }
-    let (mut ntids, mut tot, mut batches) = (0u32, 0u64, 0i32);
-    unsafe { sift_rs_f2_vac_batch_stats(vc.rs_batch, &mut ntids, &mut tot, &mut batches) };
-    if mx > 0 {
-        d2_op(
-            18,
-            &mut CSiftF2PgIo {
-                a: 4,
-                b: batches as u32,
-                u0: tot + u64::from(ntids),
-                u1: u64::from(ntids) * 8,
-                u2: vc_max_b(),
-                ..Default::default()
-            },
-        )?;
-    }
-    Ok(())
 }
-
 struct ChunkRunCtx {
     r: *mut c_void,
     s: *mut CSiftF2Store,
@@ -566,7 +551,6 @@ struct ChunkRunCtx {
     rl: *mut u64,
     err: Option<SiftError>,
 }
-
 unsafe extern "C" fn vc_chunk_run_cb(
     ctx: *mut c_void,
     gens: *const u64,
@@ -589,7 +573,6 @@ unsafe extern "C" fn vc_chunk_run_cb(
     *rl = rl.saturating_sub(wr);
     true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn vac_compact_chunks_try(
     r: *mut c_void,
@@ -603,28 +586,28 @@ pub unsafe fn vac_compact_chunks_try(
     ox_u: u64,
     rl: *mut u64,
 ) -> Result<(), SiftError> {
-    let mut inp = Vec::with_capacity(np.max(0) as usize);
-    for i in 0..np.max(0) as usize {
-        let d = unsafe { &*pts.cast::<CSiftPartDesc>().add(i) };
-        inp.push(CVacPartInput {
-            part_gen: d.part_gen,
-            nbytes: d.nbytes,
-            part_mem: unsafe { sift_vac_part_mem(ptr::from_ref(d).cast()) },
-            min_xid: d.min_xid,
-            key_lo: d.key_lo,
-            key_hi: d.key_hi,
-        });
-    }
-    let mut ctx = ChunkRunCtx {
-        r,
-        s: s.cast(),
-        e: e.cast(),
-        kd,
-        ox: ox_u,
-        rl,
-        err: None,
-    };
     unsafe {
+        let mut inp = Vec::with_capacity(np.max(0) as usize);
+        for i in 0..np.max(0) as usize {
+            let d = &*pts.cast::<CSiftPartDesc>().add(i);
+            inp.push(CVacPartInput {
+                part_gen: d.part_gen,
+                nbytes: d.nbytes,
+                part_mem: sift_vac_part_mem(ptr::from_ref(d).cast()),
+                min_xid: d.min_xid,
+                key_lo: d.key_lo,
+                key_hi: d.key_hi,
+            });
+        }
+        let mut ctx = ChunkRunCtx {
+            r,
+            s: s.cast(),
+            e: e.cast(),
+            kd,
+            ox: ox_u,
+            rl,
+            err: None,
+        };
         sift_rs_f2_vac_plan_chunks(
             if inp.is_empty() {
                 ptr::null()
@@ -639,13 +622,12 @@ pub unsafe fn vac_compact_chunks_try(
             Some(vc_chunk_run_cb),
             ptr::from_mut(&mut ctx).cast(),
         );
+        if let Some(err) = ctx.err {
+            return Err(err);
+        }
+        Ok(())
     }
-    if let Some(err) = ctx.err {
-        return Err(err);
-    }
-    Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_vac_stage(
     r: *mut c_void,
@@ -658,33 +640,34 @@ pub unsafe fn sift_vac_stage(
     pl: *mut bool,
     df: *mut bool,
 ) -> bool {
-    let mut vs = VacStageCtx {
-        rel: r.cast(),
-        st: s.cast(),
-        cand: unsafe { *c },
-        oldest: o.value,
-        raw_o: ro.value,
-        target: t.value,
-        pool: CSiftSpoolPool { budget: 0, used: 0 },
-        runs: unsafe { zeroed() },
-        entry: unsafe { zeroed() },
-        ver: 0,
-        ds: 0.0,
-        old_cx: ptr::null_mut(),
-        keep: ptr::null_mut(),
-        ord: ptr::null_mut(),
-        grp: ptr::null_mut(),
-        cur: unsafe { zeroed() },
-        pg: unsafe { zeroed() },
-        pk: 0,
-        b: None,
-        ord_at: 0,
-        ord_len: 0,
-        cur_it: unsafe { zeroed() },
-    };
-    unsafe { sift_vac_stage_run_c(r.cast(), ptr::from_mut(&mut vs).cast(), l, pl, df) }
+    unsafe {
+        let mut vs = VacStageCtx {
+            rel: r.cast(),
+            st: s.cast(),
+            cand: *c,
+            oldest: o.value,
+            raw_o: ro.value,
+            target: t.value,
+            pool: CSiftSpoolPool { budget: 0, used: 0 },
+            runs: zeroed(),
+            entry: zeroed(),
+            ver: 0,
+            ds: 0.0,
+            old_cx: ptr::null_mut(),
+            keep: ptr::null_mut(),
+            ord: ptr::null_mut(),
+            grp: ptr::null_mut(),
+            cur: zeroed(),
+            pg: zeroed(),
+            pk: 0,
+            b: None,
+            ord_at: 0,
+            ord_len: 0,
+            cur_it: zeroed(),
+        };
+        sift_vac_stage_run_c(r.cast(), ptr::from_mut(&mut vs).cast(), l, pl, df)
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_vac_settle(
     r: *mut c_void,
@@ -697,23 +680,24 @@ pub unsafe extern "C" fn sift_vac_settle(
     kd: bool,
     l: *mut u64,
 ) -> bool {
-    let mut sc = VacSettleCtx {
-        rel: r.cast(),
-        st: s.cast(),
-        cand: unsafe { *c },
-        old: o.value,
-        raw: rw.value,
-        tgt: t.value,
-        ag,
-        kd,
-        entry: unsafe { zeroed() },
-        pts: Vec::new(),
-        meta: Vec::new(),
-        shc: unsafe { zeroed() },
-    };
-    unsafe { sift_vac_settle_run_c(r.cast(), ptr::from_mut(&mut sc).cast(), kd, l) }
+    unsafe {
+        let mut sc = VacSettleCtx {
+            rel: r.cast(),
+            st: s.cast(),
+            cand: *c,
+            old: o.value,
+            raw: rw.value,
+            tgt: t.value,
+            ag,
+            kd,
+            entry: zeroed(),
+            pts: Vec::new(),
+            meta: Vec::new(),
+            shc: zeroed(),
+        };
+        sift_vac_settle_run_c(r.cast(), ptr::from_mut(&mut sc).cast(), kd, l)
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_vacuum_entry(
     r: *mut c_void,

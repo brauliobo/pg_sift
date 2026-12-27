@@ -1,30 +1,3 @@
-use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_f2_part::prune::SiftVariantExcSummary;
-use sift_f2_part::store::cover::PathCoverage;
-use sift_f2_part::store::cover::PathKey;
-use sift_f2_part::store::cover::paths_covered;
-use sift_f2_part::store::scan::JpathColMeta;
-use sift_f2_part::store::scan::cd_att_bloom;
-use sift_f2_part::store::scan::col_float8_all_bounded;
-use sift_f2_part::store::scan::col_tags_all_exact;
-use sift_f2_part::store::scan::find_jsonb_leaf_at;
-use sift_f2_part::store::scan::find_jsonb_map_value_leaf;
-use sift_f2_part::store::scan::float8_col_zones_bounded;
-use sift_f2_part::store::scan::is_value_leaf;
-use sift_f2_part::store::state::JpathLocalCache;
-use sift_f2_scope_store::list_meas::path_tag_exact;
-use sift_host::SiftError;
-
-use crate::f2::storage::abi::base::CGranuleDesc;
-use crate::f2::storage::abi::granule::CExcReader;
-use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRowBuf,
-};
-
 use super::scan::store_part_phys_impl;
 use super::types::{
     CPlanSnapshot, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_CELL_F8, SIFT_SEC_VARIANT_EXC,
@@ -32,34 +5,44 @@ use super::types::{
     run_store,
 };
 use super::{store_from_oid_impl, store_open_impl};
-use crate::storage::store::pg::pg_part_open_desc;
-use crate::storage::store::pg::pg_pin_exc;
-use crate::storage::store::pg::pg_pin_open;
-use crate::storage::store::pg::pg_pin_release;
-use crate::storage::store::pg::pg_pin_zones;
-
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::granule::CExcReader;
+use crate::f2::storage::abi::structs::{
+    CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRowBuf,
+};
+use crate::storage::store::pg::{
+    pg_part_open_desc, pg_pin_exc, pg_pin_open, pg_pin_release, pg_pin_zones,
+};
+use core::cell::RefCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_f2_part::prune::SiftVariantExcSummary;
+use sift_f2_part::store::cover::{PathCoverage, PathKey, paths_covered};
+use sift_f2_part::store::scan::{
+    JpathColMeta, cd_att_bloom, col_float8_all_bounded, col_tags_all_exact, find_jsonb_leaf_at,
+    find_jsonb_map_value_leaf, float8_col_zones_bounded, is_value_leaf,
+};
+use sift_f2_part::store::state::JpathLocalCache;
+use sift_f2_scope_store::list_meas::path_tag_exact;
+use sift_host::SiftError;
 thread_local! {
     static JPATH_LOCAL: RefCell<JpathLocalCache> = RefCell::new(JpathLocalCache::new());
 }
-
 #[inline]
 pub(crate) fn cstr_str<'a>(p: *const c_char) -> &'a str {
-    // SAFETY: caller provides null or a NUL-terminated C string.
     unsafe { crate::f2::storage::common::opt_cstr_str(p) }
 }
-
 use super::jsonb_key::{
     extract_bms, jpath_key_bytes, jpath_make_key, jpath_shm_lookup, jpath_shm_store,
     plan_unhydrated_tail_hash,
 };
-
 fn resolve_jsonb_leaf(
     st: *const CSiftF2Store,
     att: c_int,
     path: *const c_void,
     mode: c_int,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (sch, first) = {
             let s = &*st;
@@ -131,14 +114,12 @@ fn resolve_jsonb_leaf(
         Ok(res)
     }
 }
-
 fn path_granule_exact_impl(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
     exc: &SiftVariantExcSummary,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (ncols, gd) = ((*part).hdr.ncols as usize, dir.add(exc.granule as usize));
         let mut want = vec![false; ncols.max(1)];
@@ -170,7 +151,6 @@ fn path_granule_exact_impl(
         Ok(exact)
     }
 }
-
 fn part_paths_exact(
     rel: *mut sift_abi::HostRel,
     store: *const CSiftF2Store,
@@ -179,7 +159,6 @@ fn part_paths_exact(
     leaves: &[i32],
     strict_leaf: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let part = pg_part_open_desc(rel, d, part_id)?;
         let (sec_data, sec_len) =
@@ -227,7 +206,6 @@ fn part_paths_exact(
         Ok(true)
     }
 }
-
 fn part_float8_paths_bounded(
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
@@ -236,7 +214,6 @@ fn part_float8_paths_bounded(
     leaves: &[i32],
     limit: f64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let pin = pg_pin_open(rel, store, d, part_id)?;
         let res = (|| -> Result<bool, SiftError> {
@@ -284,7 +261,6 @@ fn part_float8_paths_bounded(
         res
     }
 }
-
 fn l0_paths_covered(
     rel: *mut sift_abi::HostRel,
     store: *const CSiftF2Store,
@@ -294,7 +270,6 @@ fn l0_paths_covered(
     limit: Option<f64>,
     strict_leaf: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (ncols, parent_ptr, spec_ptr) = {
             let st = &*store;
@@ -322,8 +297,7 @@ fn l0_paths_covered(
             u64::from(l0_head),
         )?;
         let rb = op_buffer.cast::<CSiftRowBuf>();
-        let budget = op_budget as usize;
-        let rb_ref = &*rb;
+        let (budget, rb_ref) = (op_budget as usize, &*rb);
         let rb_bytes = rb_ref.mem_bytes as usize;
         let mut ok = rb_bytes <= budget;
         for &leaf in leaves {
@@ -380,7 +354,6 @@ fn l0_paths_covered(
         Ok(ok)
     }
 }
-
 struct SealedHost<'a> {
     rel: *mut sift_abi::HostRel,
     is_table: bool,
@@ -394,27 +367,21 @@ struct SealedHost<'a> {
     had_tails: bool,
     key: JpathKey,
 }
-
 impl PathCoverage for SealedHost<'_> {
     fn local(&mut self) -> Result<Option<bool>, SiftError> {
         Ok(JPATH_LOCAL.with(|c| c.borrow().lookup(jpath_key_bytes(&self.key))))
     }
-
     fn shared(&mut self) -> Result<Option<bool>, SiftError> {
         jpath_shm_lookup(self.rel, &self.key)
     }
-
     fn keep_local(&mut self, covered: bool) -> Result<(), SiftError> {
         JPATH_LOCAL.with(|c| c.borrow_mut().store(jpath_key_bytes(&self.key), covered));
         Ok(())
     }
-
     fn keep_shared(&mut self, covered: bool) -> Result<(), SiftError> {
         jpath_shm_store(self.rel, &self.key, covered)
     }
-
     fn hydrate(&mut self) -> Result<usize, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let hy_hydrated = super::op_dispatch::hydrate_plan(
                 self.rel,
@@ -450,10 +417,8 @@ impl PathCoverage for SealedHost<'_> {
             Ok((*self.plan).npartitions.max(0) as usize)
         }
     }
-
     fn l0(&mut self, partition: usize) -> Result<Option<bool>, SiftError> {
         pg_check_interrupts()?;
-        // SAFETY: `self.plan` is hydrated and `partition < npartitions`.
         let (e, l0_head) = unsafe {
             let pl = &*self.plan;
             let ep = pl.partitions.add(partition);
@@ -486,14 +451,10 @@ impl PathCoverage for SealedHost<'_> {
         let _ = super::op_dispatch::reset_context(cx.cx);
         Ok(Some(res?))
     }
-
     fn nparts(&mut self, partition: usize) -> Result<usize, SiftError> {
-        // SAFETY: `self.plan` is hydrated and `partition < npartitions`.
         Ok(unsafe { (*(*self.plan).partlists.add(partition)).nparts.max(0) as usize })
     }
-
     fn part(&mut self, partition: usize, part: usize) -> Result<bool, SiftError> {
-        // SAFETY: `self.plan` is hydrated and indices are in range.
         let (e, tv, d, mver) = unsafe {
             let pl = &*self.plan;
             let ep = pl.partitions.add(partition);
@@ -507,7 +468,6 @@ impl PathCoverage for SealedHost<'_> {
             .ok_or_else(|| SiftError::invariant("missing sealed paths cx"))?;
         cx.switch_to();
         let res = (|| -> Result<bool, SiftError> {
-            // SAFETY: `d` and `tv` are valid pointers.
             let has_cd = unsafe { (*d).col_delta_blk != PG_INVALID_BLOCK || (*tv).has_col_delta };
             if has_cd {
                 let bl_bits = super::op_dispatch::att_bloom(
@@ -538,9 +498,7 @@ impl PathCoverage for SealedHost<'_> {
         let _ = super::op_dispatch::reset_context(cx.cx);
         res
     }
-
     fn still_current(&mut self) -> Result<bool, SiftError> {
-        // SAFETY: `self.plan` is valid.
         let pl = unsafe { &*self.plan };
         if pl.manifest_version != self.key.manifest_version
             || pl.total_rows != self.key.total_rows
@@ -557,7 +515,6 @@ impl PathCoverage for SealedHost<'_> {
         })
     }
 }
-
 fn sealed_paths(
     rel: *mut sift_abi::HostRel,
     is_table: bool,
@@ -565,71 +522,64 @@ fn sealed_paths(
     limit: Option<f64>,
     strict_leaf: c_int,
 ) -> Result<bool, SiftError> {
-    let info_recovery = unsafe { super::types::sift_store_recovery() };
-    let pend_pending = super::op_dispatch::stage_pending(rel)?;
-    let mut flushed = false;
-    if !info_recovery && pend_pending {
-        super::op_dispatch::flush_stage(rel)?;
-        flushed = true;
+    unsafe {
+        let info_recovery = super::types::sift_store_recovery();
+        let pend_pending = super::op_dispatch::stage_pending(rel)?;
+        let mut flushed = false;
+        if !info_recovery && pend_pending {
+            super::op_dispatch::flush_stage(rel)?;
+            flushed = true;
+        }
+        let pend2_pending = super::op_dispatch::stage_pending(rel)?;
+        if pend2_pending {
+            return Ok(false);
+        }
+        let store = if is_table || limit.is_some() {
+            store_open_impl(rel)?
+        } else {
+            ptr::null_mut()
+        };
+        let pl_op_plan = super::op_dispatch::cached_plan(rel, flushed)?;
+        let plan = pl_op_plan.cast::<CPlanSnapshot>();
+        let pl_ref = &*plan;
+        let (leaves, overflow) = extract_bms(paths)?;
+        let key_opt = jpath_make_key(
+            rel,
+            is_table,
+            store,
+            pl_ref,
+            &leaves,
+            overflow,
+            limit,
+            strict_leaf,
+        )?;
+        let path_key = match &key_opt {
+            None => PathKey::None,
+            Some(k) if k.has_l0 => PathKey::Local,
+            Some(_) => PathKey::Shared,
+        };
+        let mut host = SealedHost {
+            rel,
+            is_table,
+            leaves: &leaves,
+            limit,
+            strict_leaf,
+            store,
+            plan,
+            cx: None,
+            att_bloom: 0,
+            had_tails: !pl_ref.tails.is_null(),
+            key: key_opt.unwrap_or_default(),
+        };
+        paths_covered(&mut host, path_key)
     }
-    let pend2_pending = super::op_dispatch::stage_pending(rel)?;
-    if pend2_pending {
-        return Ok(false);
-    }
-    let store = if is_table || limit.is_some() {
-        store_open_impl(rel)?
-    } else {
-        ptr::null_mut()
-    };
-    let pl_op_plan = super::op_dispatch::cached_plan(rel, flushed)?;
-    let plan = pl_op_plan.cast::<CPlanSnapshot>();
-    // SAFETY: `plan` is valid.
-    let pl_ref = unsafe { &*plan };
-    let (leaves, overflow) = extract_bms(paths)?;
-    let key_opt = jpath_make_key(
-        rel,
-        is_table,
-        store,
-        pl_ref,
-        &leaves,
-        overflow,
-        limit,
-        strict_leaf,
-    )?;
-    let path_key = match &key_opt {
-        None => PathKey::None,
-        Some(k) if k.has_l0 => PathKey::Local,
-        Some(_) => PathKey::Shared,
-    };
-    let mut host = SealedHost {
-        rel,
-        is_table,
-        leaves: &leaves,
-        limit,
-        strict_leaf,
-        store,
-        plan,
-        cx: None,
-        att_bloom: 0,
-        had_tails: !pl_ref.tails.is_null(),
-        key: key_opt.unwrap_or_default(),
-    };
-    paths_covered(&mut host, path_key)
 }
-
-// ---- Public JSONB C-ABI exports ----
-
-/// # Safety
-/// `path` must be a valid PG `List` of `String`.
 pub(crate) unsafe fn sift_f2_jsonb_path_leaf(relid: u32, att: c_int, path: *const c_void) -> c_int {
     run_store(ptr::null_mut(), -1, || {
         let st = store_from_oid_impl(relid)?;
         resolve_jsonb_leaf(st, att, path, 0)
     })
 }
-
-/// # Safety
-/// `path` must be a valid PG `List` of `String`.
 pub unsafe extern "C" fn sift_f2_jsonb_member_leaf(
     relid: u32,
     att: c_int,
@@ -640,9 +590,6 @@ pub unsafe extern "C" fn sift_f2_jsonb_member_leaf(
         resolve_jsonb_leaf(st, att, path, 1)
     })
 }
-
-/// # Safety
-/// `path` must be a valid PG `List` of `String`.
 pub unsafe extern "C" fn sift_f2_jsonb_path_declared(
     relid: u32,
     is_table: bool,
@@ -657,9 +604,6 @@ pub unsafe extern "C" fn sift_f2_jsonb_path_declared(
         Ok(resolve_jsonb_leaf(st, att, path, 2)? != 0)
     })
 }
-
-/// # Safety
-/// `rel`, `part`, `dir`, `exc` must be valid.
 pub unsafe fn sift_f2_path_granule_exact(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
@@ -667,39 +611,33 @@ pub unsafe fn sift_f2_path_granule_exact(
     exc: *const SiftVariantExcSummary,
 ) -> bool {
     run_store(rel, false, || {
-        // SAFETY: `exc` is valid.
         path_granule_exact_impl(rel, part, dir, unsafe { &*exc })
     })
 }
-
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(
     rel: *mut sift_abi::HostRel,
     _is_table: bool,
 ) -> bool {
-    run_store(rel, false, || {
-        let pend_pending = super::op_dispatch::stage_pending(rel)?;
-        if pend_pending {
-            return Ok(false);
-        }
-        let pl_op_plan = super::op_dispatch::cached_plan(rel, false)?;
-        // SAFETY: `pl_op_plan` is a valid `CPlanSnapshot`.
-        let pl = unsafe { &*pl_op_plan.cast::<CPlanSnapshot>() };
-        let np = pl.npartitions.max(0) as usize;
-        if !pl.tails.is_null() {
-            let tails = unsafe { crate::guard::opt_slice(pl.tails, np) };
-            return Ok(tails.iter().all(|t| t.l0_head == PG_INVALID_BLOCK));
-        }
-        let parts = unsafe { crate::guard::opt_slice(pl.partitions, np) };
-        Ok(parts
-            .iter()
-            .all(|e| partentry_disk_tail_blk(e) == PG_INVALID_BLOCK))
-    })
+    unsafe {
+        run_store(rel, false, || {
+            let pend_pending = super::op_dispatch::stage_pending(rel)?;
+            if pend_pending {
+                return Ok(false);
+            }
+            let pl_op_plan = super::op_dispatch::cached_plan(rel, false)?;
+            let pl = &*pl_op_plan.cast::<CPlanSnapshot>();
+            let np = pl.npartitions.max(0) as usize;
+            if !pl.tails.is_null() {
+                let tails = crate::guard::opt_slice(pl.tails, np);
+                return Ok(tails.iter().all(|t| t.l0_head == PG_INVALID_BLOCK));
+            }
+            let parts = crate::guard::opt_slice(pl.partitions, np);
+            Ok(parts
+                .iter()
+                .all(|e| partentry_disk_tail_blk(e) == PG_INVALID_BLOCK))
+        })
+    }
 }
-
-/// # Safety
-/// `rel` and `paths` must be valid PG pointers.
 pub unsafe extern "C" fn sift_f2_jsonb_paths_exact(
     rel: *mut sift_abi::HostRel,
     is_table: bool,
@@ -707,9 +645,6 @@ pub unsafe extern "C" fn sift_f2_jsonb_paths_exact(
 ) -> bool {
     run_store(rel, false, || sealed_paths(rel, is_table, paths, None, -1))
 }
-
-/// # Safety
-/// `rel` and `paths` must be valid PG pointers.
 pub unsafe extern "C" fn sift_f2_jsonb_recordset_exact(
     rel: *mut sift_abi::HostRel,
     is_table: bool,
@@ -720,9 +655,6 @@ pub unsafe extern "C" fn sift_f2_jsonb_recordset_exact(
         sealed_paths(rel, is_table, paths, None, group_leaf)
     })
 }
-
-/// # Safety
-/// `rel` and `paths` must be valid PG pointers.
 pub unsafe extern "C" fn sift_f2_jsonb_float8_paths_bounded(
     rel: *mut sift_abi::HostRel,
     is_table: bool,
@@ -733,9 +665,6 @@ pub unsafe extern "C" fn sift_f2_jsonb_float8_paths_bounded(
         sealed_paths(rel, is_table, paths, Some(limit), -1)
     })
 }
-
-/// # Safety
-/// `SiftDictOps.has_dict32`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att: c_int) -> bool {
     if is_table {
@@ -751,9 +680,6 @@ pub unsafe extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att
         Ok(op_holds)
     })
 }
-
-/// # Safety
-/// `SiftJsonbOps.key_leaf`.
 pub unsafe extern "C" fn sift_rs_jsonb_key_leaf(
     relid: u32,
     _is_table: bool,
@@ -764,7 +690,6 @@ pub unsafe extern "C" fn sift_rs_jsonb_key_leaf(
         let lc_length =
             unsafe { super::types::sift_store_strings(path.cast_mut(), core::ptr::null_mut(), 0) };
         if lc_length > 1 {
-            // SAFETY: `path` is a valid PG `List` of `String`.
             return Ok(unsafe { sift_f2_jsonb_path_leaf(relid, att, path) });
         }
         let st = store_from_oid_impl(relid)?;

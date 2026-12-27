@@ -279,7 +279,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 #[derive(Debug, Default)]
 pub struct BufferPage {
     pub page: *mut c_void,
@@ -292,7 +291,6 @@ pub fn buffer_page(in_buffer: i32) -> Result<BufferPage, SiftError> {
     Ok(output)
 }
 pg_call!(blocks(in_relation: *mut sift_abi::HostRel) -> u32 => sift_table_pg_blocks);
-
 pg_call!(edit_begin(pageedit: *mut c_void, in_size: usize, in_buffer: i32) => sift_table_pg_edit_begin);
 pg_call!(edit_end(in_relation: *mut sift_abi::HostRel, pageedit: *mut c_void, in_number: i32) => sift_table_pg_edit_end);
 pg_call!(edit_extra(pageedit: *mut c_void, in_size: usize, in_size2: usize) => sift_table_pg_edit_extra);

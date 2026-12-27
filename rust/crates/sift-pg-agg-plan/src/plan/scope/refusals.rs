@@ -1,13 +1,9 @@
-//! Static C-string refusal helpers for scope planning (`plan_core` & `match_core`).
-
 use core::ffi::c_char;
-
 use sift_scope_plan::match_core::{
     WHY_ARM_KEY_TWICE, WHY_COLUMNS, WHY_JOIN, WHY_NOT_INNER_OR_SEMI, WHY_NOT_PLAIN_ARM,
     WHY_ONE_OF_TWO, WHY_VIEW_CHILD_SAMPLE,
 };
 use sift_scope_plan::plan_core::topk_refusal_why;
-
 pub fn static_cstr(s: &'static str) -> *const c_char {
     match s {
         x if x == WHY_COLUMNS => {
@@ -67,11 +63,9 @@ pub fn static_cstr(s: &'static str) -> *const c_char {
         _ => c"the statement returns a column the scan does not decode as it is stored".as_ptr(),
     }
 }
-
 pub fn sift_rs_scope_plan_topk_why(code: u8) -> *const c_char {
     static_cstr(topk_refusal_why(code))
 }
-
 pub fn sift_rs_scope_match_why(code: u8) -> *const c_char {
     let s = match code {
         0 => WHY_COLUMNS,

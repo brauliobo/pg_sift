@@ -1,55 +1,40 @@
-//! Run initialization (`unnest_open_run_inner`) for `unnest/run`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::f2::scope::unnest::dict_map::dict_open_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{col_index, nan_col, setup_cols};
 use crate::f2::scope::unnest::run::rows::setup_bq;
 use crate::f2::scope::unnest::run::{elem_col_in_distinct, sift_f2_unnest_scope_sink};
 use crate::f2::scope::unnest::where_eval::{elem_preds_inner, where_preds_inner};
-use crate::host::sift_agg_elem_int_bits;
-use crate::host::sift_agg_elem_read_type;
-use crate::host::sift_agg_group_exec_budget;
-use crate::host::sift_agg_vis_open;
-use crate::host::sift_clause_reads;
-use crate::host::sift_rs_r3_mem_init;
-use crate::shared::CSiftAggScanStats;
-use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftF2PullCol;
-use crate::shared::CSiftF2PullGroup;
-use crate::shared::CSiftF2PullMask;
-use crate::shared::CSiftF2PullSpec;
-use crate::shared::CSiftVec;
-use sift_abi::agg::SVEC_DICT32;
-use sift_abi::agg::SVEC_F64;
-use sift_abi::agg::SVEC_I64;
-
+use crate::host::{
+    sift_agg_elem_int_bits, sift_agg_elem_read_type, sift_agg_group_exec_budget, sift_agg_vis_open,
+    sift_clause_reads, sift_rs_r3_mem_init,
+};
+use crate::shared::{
+    CSiftAggScanStats, CSiftAggSpec, CSiftF2PullCol, CSiftF2PullGroup, CSiftF2PullMask,
+    CSiftF2PullSpec, CSiftVec,
+};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_vec::{VEC_LEN, VEC_WORDS};
 struct FactCbArg<'a> {
     u: *mut CUnRun,
     r: &'a CUnLeaves,
     err: *mut SiftErrBuf,
     st: SiftStatus,
 }
-
 unsafe extern "C" fn fact_index_cb(arg: *mut c_void, col: *const CSiftAggCol, mo: bool) -> c_int {
-    // SAFETY: `arg` points to `FactCbArg`.
-    let fa = unsafe { &mut *arg.cast::<FactCbArg<'_>>() };
-    if fa.st != SiftStatus::Ok {
-        return 0;
+    unsafe {
+        let fa = &mut *arg.cast::<FactCbArg<'_>>();
+        if fa.st != SiftStatus::Ok {
+            return 0;
+        }
+        let mut idx = 0i32;
+        fa.st = col_index(&mut *fa.u, fa.r, &*col, mo, &mut idx, fa.err);
+        idx
     }
-    let mut idx = 0i32;
-    fa.st = unsafe { col_index(&mut *fa.u, fa.r, &*col, mo, &mut idx, fa.err) };
-    idx
 }
-
-/// # Safety
-/// All pointers must be valid (`index`, `g`, `rows`, `keys`, `star` may be null where allowed).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn unnest_open_run_inner(
     u: &mut CUnRun,
@@ -65,7 +50,6 @@ pub(crate) unsafe fn unnest_open_run_inner(
     star: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(u as *mut CUnRun, 0, 1);
         u.host = if !index.is_null() {
@@ -215,9 +199,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 }
             }
             if !u.st[0].rec.is_null() {
-                if !x.late_where.is_null() {
-                    // Wait: let's set `need_val` in `u_pg_prep_in_estate` op 2!
-                }
+                if !x.late_where.is_null() {}
                 crate::try_status!(u_pg_prep_in_estate(
                     u.estate.cast(),
                     2,
@@ -431,7 +413,6 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 if jd.is_null() || jv.is_null() {
                     return status_from_err(err);
                 }
-
                 *u.jdata.add(i) = jd;
                 *u.jvalid.add(i) = jv.cast();
             }
@@ -490,7 +471,6 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 } else {
                     SVEC_F64
                 };
-
                 *ps.col.add(i) = CSiftF2PullCol {
                     leaf: c.leaf,
                     vec_type: vt,
@@ -544,8 +524,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             }
             u.ps = ps;
         }
-        let mut qs = UN_QUALS_PARTIAL;
-        let mut ps_copy = u.ps;
+        let (mut qs, mut ps_copy) = (UN_QUALS_PARTIAL, u.ps);
         crate::try_status!(where_preds_inner(
             u,
             &r,
@@ -559,8 +538,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u.where_preds = qs == UN_QUALS_EXACT;
         u.where_empty = qs == UN_QUALS_EMPTY;
         if !u.where_empty {
-            let mut nz = 0i32;
-            let mut z = ptr::null();
+            let (mut nz, mut z) = (0i32, ptr::null());
             crate::try_status!(u_pg_zone_tests(
                 spec_p, u.host, u.star, &mut nz, u.stats, &mut z, err
             ));

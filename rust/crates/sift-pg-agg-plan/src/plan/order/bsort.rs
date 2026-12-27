@@ -1,29 +1,21 @@
-//! Live Rust engine for `SiftBlockSort` (`src/agg/order/ffi.h`), replacing
-//! `src/agg/order/bsort.c` (736 LOC).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_planner::sort_layout::{
-    BSORT_EXACT_BLOCK, BSORT_INIT_ARENA, BSORT_INIT_ENTRIES, BSORT_K0_NULL_FLAG, BSORT_LEN_MASK,
-    BSORT_TAPE_BYTES, bsort_bytes_cmp_slices, bsort_bytes_prefix_k0, bsort_clamp_budget, maxalign,
-};
-
-use crate::c::sift_host_buffile_close;
-
 use super::bsort_merge::{
     bsort_heap_free_runs, bsort_merge_runs, bsort_spill_current_run, bsort_tape_close,
     bsort_try_prune_bound,
 };
 use super::bsort_sort::bsort_sort_in_memory;
-use crate::hooks::check_status;
-use sift_pg_core::st_try;
-
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
-
+use crate::c::sift_host_buffile_close;
+use crate::hooks::check_status;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::st_try;
+use sift_planner::sort_layout::{
+    BSORT_EXACT_BLOCK, BSORT_INIT_ARENA, BSORT_INIT_ENTRIES, BSORT_K0_NULL_FLAG, BSORT_LEN_MASK,
+    BSORT_TAPE_BYTES, bsort_bytes_cmp_slices, bsort_bytes_prefix_k0, bsort_clamp_budget, maxalign,
+};
 pub const BSORT_PHASE_GROW_RUN_BUFFER: u32 = 0;
 pub const BSORT_PHASE_RUN_ROOM: u32 = 1;
 pub const BSORT_PHASE_FINISH_RUN: u32 = 2;
@@ -35,21 +27,9 @@ pub const BSORT_PHASE_MERGE_GROUP: u32 = 7;
 pub const BSORT_PHASE_MATERIALIZE_RANDOM: u32 = 8;
 pub const BSORT_PHASE_MERGE_RUNS: u32 = 9;
 pub const BSORT_PHASE_READ_RANDOM_ROW: u32 = 10;
-
-pub use sift_pg_agg_exec::shared::plan::order_bsort::SiftBsRawCmp;
-
-pub use sift_pg_agg_exec::shared::plan::order_bsort::CSiftBsStats;
-
-pub use sift_pg_agg_exec::shared::plan::order_bsort::BsEntry;
-
-pub use sift_pg_agg_exec::shared::plan::order_bsort::BsRun;
-
-pub use sift_pg_agg_exec::shared::plan::order_bsort::BsTape;
-
-pub use sift_pg_agg_exec::shared::plan::order_bsort::BsMergeRun;
-
-pub use sift_pg_agg_exec::shared::plan::order_bsort::BsRandPos;
-
+pub use sift_pg_agg_exec::shared::plan::order_bsort::{
+    BsEntry, BsMergeRun, BsRandPos, BsRun, BsTape, CSiftBsStats, SiftBsRawCmp,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct BsRandHdr {
@@ -57,9 +37,6 @@ pub struct BsRandHdr {
     pub len: u32,
     pub prev_offset: i64,
 }
-
-pub use sift_pg_agg_exec::shared::plan::order_bsort::CSiftBlockSort;
-
 pub use crate::plan::order::host::{
     sift_apc_bsort_alloc, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell,
     sift_apc_bsort_clear_slot, sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_mem,
@@ -68,17 +45,15 @@ pub use crate::plan::order::host::{
     sift_apc_bsort_put_slot_extract, sift_apc_bsort_store_slot, sift_apc_bsort_tuple_cmp,
     sift_apc_bsort_tuple_free, sift_bsort_tuple_init,
 };
-
+pub use sift_pg_agg_exec::shared::plan::order_bsort::CSiftBlockSort;
 #[inline]
 pub unsafe fn bsort_memory(s: &mut CSiftBlockSort) -> u64 {
-    // SAFETY: `s.cx` is a valid PG MemoryContext.
     let used = unsafe { sift_apc_bsort_ctx_mem(s.cx) };
     if used > s.stats.peak_bytes {
         s.stats.peak_bytes = used;
     }
     used
 }
-
 #[inline]
 pub unsafe fn bsort_fits(s: &mut CSiftBlockSort, extra: u64) -> bool {
     let tape = if s.tape.data.is_null() {
@@ -86,14 +61,12 @@ pub unsafe fn bsort_fits(s: &mut CSiftBlockSort, extra: u64) -> bool {
     } else {
         0
     };
-    // SAFETY: `s.cx` is valid.
     let used = unsafe { bsort_memory(s) };
     used.saturating_add(extra)
         .saturating_add(tape)
         .saturating_add(BSORT_EXACT_BLOCK)
         <= s.budget
 }
-
 #[inline]
 pub unsafe fn bsort_alloc_in_cx(
     s: &mut CSiftBlockSort,
@@ -101,14 +74,13 @@ pub unsafe fn bsort_alloc_in_cx(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
-    let mut out = ptr::null_mut();
-    // SAFETY: `s.cx` is valid; C wrapper catches PG OOM inside `SIFT_HOST_TRY`.
-    check_status(unsafe { sift_apc_bsort_alloc(s.cx, bytes, zero, &mut out, err) })?;
-    // SAFETY: update peak bytes after allocation.
-    let _ = unsafe { bsort_memory(s) };
-    Ok(out.cast::<u8>())
+    unsafe {
+        let mut out = ptr::null_mut();
+        check_status(sift_apc_bsort_alloc(s.cx, bytes, zero, &mut out, err))?;
+        let _ = bsort_memory(s);
+        Ok(out.cast::<u8>())
+    }
 }
-
 #[inline]
 pub unsafe fn bsort_compare_rows(
     s: &mut CSiftBlockSort,
@@ -120,40 +92,46 @@ pub unsafe fn bsort_compare_rows(
     bk0: u64,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    if s.is_tuple {
-        let key = &s.first_key;
-        let anull = alen_flags & BSORT_K0_NULL_FLAG != 0;
-        let bnull = blen_flags & BSORT_K0_NULL_FLAG != 0;
-        if key.i32_key || key.i64_key || key.unsigned_key {
-            let order = if anull || bnull {
-                (anull ^ key.nulls_first).cmp(&(bnull ^ key.nulls_first))
-            } else {
-                let cmp = if key.i32_key {
-                    (ak0 as i32).cmp(&(bk0 as i32))
-                } else if key.i64_key {
-                    (ak0 as i64).cmp(&(bk0 as i64))
+    unsafe {
+        if s.is_tuple {
+            let key = &s.first_key;
+            let anull = alen_flags & BSORT_K0_NULL_FLAG != 0;
+            let bnull = blen_flags & BSORT_K0_NULL_FLAG != 0;
+            if key.i32_key || key.i64_key || key.unsigned_key {
+                let order = if anull || bnull {
+                    (anull ^ key.nulls_first).cmp(&(bnull ^ key.nulls_first))
                 } else {
-                    ak0.cmp(&bk0)
+                    let cmp = if key.i32_key {
+                        (ak0 as i32).cmp(&(bk0 as i32))
+                    } else if key.i64_key {
+                        (ak0 as i64).cmp(&(bk0 as i64))
+                    } else {
+                        ak0.cmp(&bk0)
+                    };
+                    if key.reverse { cmp.reverse() } else { cmp }
                 };
-                if key.reverse { cmp.reverse() } else { cmp }
-            };
-            if !order.is_eq() || (key.single && (anull || !key.abbreviated)) {
-                return Ok(order as i32);
+                if !order.is_eq() || (key.single && (anull || !key.abbreviated)) {
+                    return Ok(order as i32);
+                }
             }
+            let mut c: c_int = 0;
+            check_status(sift_apc_bsort_tuple_cmp(
+                s.tuple_ctx,
+                a,
+                ak0,
+                anull,
+                b,
+                bk0,
+                bnull,
+                &mut c,
+                err,
+            ))?;
+            return Ok(c);
         }
-        let mut c: c_int = 0;
-        // SAFETY: `tuple_ctx` and row pointers are valid; comparator runs in `SIFT_HOST_TRY`.
-        check_status(unsafe {
-            sift_apc_bsort_tuple_cmp(s.tuple_ctx, a, ak0, anull, b, bk0, bnull, &mut c, err)
-        })?;
-        return Ok(c);
-    }
-    let Some(cmp) = s.raw_cmp else {
-        return Ok(0);
-    };
-    // SAFETY: `raw_cmp` is a pure-C comparator over `a` and `b`.
-    let c = unsafe {
-        cmp(
+        let Some(cmp) = s.raw_cmp else {
+            return Ok(0);
+        };
+        let c = cmp(
             a,
             alen_flags & BSORT_LEN_MASK,
             ak0,
@@ -161,11 +139,10 @@ pub unsafe fn bsort_compare_rows(
             blen_flags & BSORT_LEN_MASK,
             bk0,
             s.raw_arg,
-        )
-    };
-    Ok(c)
+        );
+        Ok(c)
+    }
 }
-
 unsafe fn grow_run_buffer(
     s: &mut CSiftBlockSort,
     old: *mut u8,
@@ -173,7 +150,6 @@ unsafe fn grow_run_buffer(
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_GROW_RUN_BUFFER);
         let buf = bsort_alloc_in_cx(s, bytes, false, err)?;
@@ -186,22 +162,18 @@ unsafe fn grow_run_buffer(
         Ok(buf)
     }
 }
-
 unsafe fn run_room(
     s: &mut CSiftBlockSort,
     aligned: u64,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_RUN_ROOM);
         if s.nrows > 0 && s.nrows >= u64::from(s.run_rows) {
             bsort_spill_current_run(s, err)?;
         }
         let (entries, arena) = loop {
-            let mut extra = 0u64;
-            let mut entries = s.entries_cap;
-            let mut arena = s.arena_cap;
+            let (mut extra, mut entries, mut arena) = (0u64, s.entries_cap, s.arena_cap);
             if s.nrows == entries {
                 entries = if entries != 0 {
                     entries.saturating_mul(2)
@@ -251,7 +223,6 @@ unsafe fn run_room(
         Ok(())
     }
 }
-
 pub unsafe fn bsort_append_row(
     s: &mut CSiftBlockSort,
     k0: u64,
@@ -259,7 +230,6 @@ pub unsafe fn bsort_append_row(
     data: *const u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let len = len_flags & BSORT_LEN_MASK;
         let aligned = maxalign(u64::from(len));
@@ -270,14 +240,12 @@ pub unsafe fn bsort_append_row(
         if len > 0 {
             ptr::copy_nonoverlapping(data, s.arena.add(s.arena_used as usize), len as usize);
         }
-
         *s.entries.add(s.nrows as usize) = BsEntry {
             k0,
             off: s.arena_used,
             len_flags,
             pad: 0,
         };
-
         s.nrows += 1;
         s.arena_used += aligned;
         if aligned as u32 > s.row_bytes {
@@ -287,7 +255,6 @@ pub unsafe fn bsort_append_row(
         Ok(())
     }
 }
-
 unsafe fn bsort_alloc_common(
     parent: *mut c_void,
     budget: u64,
@@ -296,7 +263,6 @@ unsafe fn bsort_alloc_common(
     parallel_safe: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSiftBlockSort, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cx = ptr::null_mut();
         let mut run_rows: u32 = u32::MAX;
@@ -318,11 +284,6 @@ unsafe fn bsort_alloc_common(
         Ok(s)
     }
 }
-
-/// Pure-C raw byte comparator exported directly as `sift_bsort_bytes_cmp`.
-///
-/// # Safety
-/// `a` must be readable for `alen` bytes and `b` for `blen` bytes.
 pub unsafe extern "C" fn sift_bsort_bytes_cmp(
     a: *const u8,
     alen: u32,
@@ -332,8 +293,6 @@ pub unsafe extern "C" fn sift_bsort_bytes_cmp(
     bk0: u64,
     _arg: *mut c_void,
 ) -> c_int {
-    // SAFETY: caller guarantees `a` holds `alen as usize` readable elements when non-null.
-    // SAFETY: caller guarantees `b` holds `blen as usize` readable elements when non-null.
     let (sa, sb) = unsafe {
         (
             crate::guard::opt_slice(a, alen as usize),
@@ -342,11 +301,6 @@ pub unsafe extern "C" fn sift_bsort_bytes_cmp(
     };
     bsort_bytes_cmp_slices(sa, ak0, sb, bk0)
 }
-
-/// Begins a raw-byte `SiftBlockSort`.
-///
-/// # Safety
-/// `parent`, `out`, and `err` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bsort_begin_raw(
     parent: *mut c_void,
@@ -359,7 +313,6 @@ pub unsafe fn sift_rs_bsort_begin_raw(
     out: *mut *mut CSiftBlockSort,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match bsort_alloc_common(parent, budget, bound, random_access, parallel_safe, err) {
             Ok(s) => {
@@ -374,11 +327,6 @@ pub unsafe fn sift_rs_bsort_begin_raw(
         }
     }
 }
-
-/// Begins a tuple-mode `SiftBlockSort`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_bsort_begin_tuple(
     parent: *mut c_void,
@@ -394,7 +342,6 @@ pub unsafe fn sift_rs_bsort_begin_tuple(
     out: *mut *mut CSiftBlockSort,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = match bsort_alloc_common(parent, budget, bound, random_access, false, err) {
             Ok(p) => p,
@@ -422,20 +369,9 @@ pub unsafe fn sift_rs_bsort_begin_tuple(
         SiftStatus::Ok
     }
 }
-
-/// Sets the Top-K bound on an unfinished `SiftBlockSort`.
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe fn sift_bsort_set_bound(s: *mut CSiftBlockSort, bound: i64) {
-    // SAFETY: `s` is valid.
     unsafe { (*s).bound = bound };
 }
-
-/// Appends a raw record to `SiftBlockSort`.
-///
-/// # Safety
-/// `s`, `data` (if `len > 0`), and `err` must be valid.
 pub unsafe fn sift_rs_bsort_put_raw(
     s: *mut CSiftBlockSort,
     k0: u64,
@@ -443,51 +379,37 @@ pub unsafe fn sift_rs_bsort_put_raw(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &mut *s };
-    // SAFETY: appends raw row.
-    match unsafe { bsort_append_row(sr, k0, len & BSORT_LEN_MASK, data, err) } {
-        Ok(()) => SiftStatus::Ok,
-        Err(st) => st,
+    unsafe {
+        let sr = &mut *s;
+        match bsort_append_row(sr, k0, len & BSORT_LEN_MASK, data, err) {
+            Ok(()) => SiftStatus::Ok,
+            Err(st) => st,
+        }
     }
 }
-
-/// Appends a byte-ordered record to `SiftBlockSort`.
-///
-/// # Safety
-/// `s`, `data` (if `len > 0`), and `err` must be valid.
 pub unsafe fn sift_rs_bsort_put_bytes(
     s: *mut CSiftBlockSort,
     data: *const u8,
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `data` holds `len as usize` readable elements when non-null.
-    let bytes = unsafe { crate::guard::opt_slice(data, len as usize) };
-    let k0 = bsort_bytes_prefix_k0(bytes);
-    // SAFETY: forwards to raw put.
-    unsafe { sift_rs_bsort_put_raw(s, k0, data, len, err) }
+    unsafe {
+        let bytes = crate::guard::opt_slice(data, len as usize);
+        let k0 = bsort_bytes_prefix_k0(bytes);
+        sift_rs_bsort_put_raw(s, k0, data, len, err)
+    }
 }
-
-/// Appends a `TupleTableSlot` to a tuple-mode `SiftBlockSort`.
-///
-/// # Safety
-/// `s`, `slot`, and `err` must be valid.
 pub unsafe fn sift_rs_bsort_put_slot(
     s: *mut CSiftBlockSort,
     slot: *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &mut *s;
         if sr.bound == 0 {
             return SiftStatus::Ok;
         }
-        let mut k0 = 0u64;
-        let mut flags = 0u32;
-        let mut mt = ptr::null_mut();
-        let mut len = 0u32;
+        let (mut k0, mut flags, mut mt, mut len) = (0u64, 0u32, ptr::null_mut(), 0u32);
         st_try!(sift_apc_bsort_put_slot_extract(
             sr.tuple_ctx,
             sr.cx,
@@ -506,13 +428,7 @@ pub unsafe fn sift_rs_bsort_put_slot(
         }
     }
 }
-
-/// Finishes input and performs in-memory sort or external k-way merge.
-///
-/// # Safety
-/// `s` and `err` must be valid.
 pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &mut *s;
         if sr.finished {
@@ -563,14 +479,8 @@ pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
         }
     }
 }
-
-/// Ends and frees a `SiftBlockSort`.
-///
-/// # Safety
-/// `s` may be null or a valid `SiftBlockSort *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() {
             return;
@@ -590,42 +500,18 @@ pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
         sift_apc_bsort_ctx_delete(cx);
     }
 }
-
-/// Returns pointer to `SiftBsStats` inside `s`.
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe extern "C" fn sift_bsort_stats(s: *const CSiftBlockSort) -> *const CSiftBsStats {
-    // SAFETY: `s` is valid.
     unsafe { ptr::addr_of!((*s).stats) }
 }
-
-/// Returns whether `s` spilled any runs to disk.
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
-    // SAFETY: `s` is valid.
     unsafe { (*s).tape.nruns > 0 }
 }
-
-/// Returns total row count in `s`.
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
-    // SAFETY: `s` is valid.
     unsafe { (*s).total_rows }
 }
-
-/// Returns total spilled bytes in `s`.
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_spilled_bytes(s: *const CSiftBlockSort) -> u64 {
-    // SAFETY: `s` is valid.
     unsafe { (*s).spilled_bytes }
 }

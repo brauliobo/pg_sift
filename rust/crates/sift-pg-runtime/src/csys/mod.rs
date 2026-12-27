@@ -1,7 +1,3 @@
-//! All modules in this tree are gated behind `#[cfg(feature = "host-pg")]` and
-//! Keep PostgreSQL `PG_TRY`/`siglongjmp` strictly on the C side of the FFI
-//! Boundary via `SIFT_HOST_TRY` / `SIFT_RS_CALL`.
-
 pub mod dsmreg_entry;
 pub mod par_morsel;
 pub mod par_pool;

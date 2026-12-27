@@ -1,54 +1,4 @@
-//! Rust-migrated `agg/scan_table.c` cutover (`sift_f2_agg_scan_table*`, `sift_agg_fold_*`),
-//! eliminating `src/col/f2/agg/f2as_arms_hooks.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scan::table_dict_leaves_mask;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
-use crate::leaf::pg::CSiftStoreScanOpts;
-use crate::leaf::pg::rd_off;
-use crate::leaf::pg::sift_f2as_pg_agg_dict_leaves;
-use crate::leaf::pg::sift_f2as_pg_agg_ext_preds;
-use crate::leaf::pg::sift_f2as_pg_agg_fold_batch_begin;
-use crate::leaf::pg::sift_f2as_pg_agg_fold_slice;
-use crate::leaf::pg::sift_f2as_pg_agg_par_attach;
-use crate::leaf::pg::sift_f2as_pg_agg_preagg_setup;
-use crate::leaf::pg::sift_f2as_pg_agg_recheck_row;
-use crate::leaf::pg::sift_f2as_pg_agg_rows_bound_leaf;
-use crate::leaf::pg::sift_f2as_pg_agg_scan_end;
-use crate::leaf::pg::sift_f2as_pg_agg_scan_setup;
-use crate::leaf::pg::sift_f2as_pg_agg_scope_router;
-use crate::leaf::pg::sift_f2as_pg_agg_sink_fn;
-use crate::leaf::pg::sift_f2as_pg_agg_spec_distinct;
-use crate::leaf::pg::sift_f2as_pg_agg_star_joins_none;
-use crate::leaf::pg::sift_f2as_pg_agg_vet_slice;
-use crate::leaf::pg::sift_f2as_pg_agg_zone_tests;
-use crate::leaf::pg::sift_f2as_pg_call_chunk_fn;
-use crate::leaf::pg::sift_f2as_pg_col_rel;
-use crate::leaf::pg::sift_f2as_pg_err_raise;
-use crate::leaf::pg::sift_f2as_pg_part_dict_offer_fn;
-use crate::leaf::pg::sift_f2as_pg_preagg_try_granule_fn;
-use crate::leaf::pg::sift_f2as_pg_store_open;
-use crate::leaf::pg::sift_f2as_pg_store_scan_open;
-use crate::leaf::pg::sift_f2as_pg_store_scan_sink;
-use crate::leaf::pg::sift_f2as_pg_vet_begin;
-use crate::leaf::pg::sift_f2as_pg_vet_end;
-use crate::leaf::pg::wr_off;
-use crate::proj::host_store::CSiftStoreQuals;
-use crate::source::datum_sink::{
-    sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves,
-};
-use crate::source::qual_dim::sift_r3_rs_agg_dyn_preds;
-use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
-use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
-use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
-
 use crate::consts::{
     AGG_COL_SIZE, AGG_SCAN_SIZE, OFF_AC_CLS, OFF_AC_LEAF, OFF_AS_BS, OFF_AS_COLS, OFF_AS_EMIT,
     OFF_AS_GRANS, OFF_AS_GROUP, OFF_AS_HOST, OFF_AS_IS_TABLE, OFF_AS_MEMBERS, OFF_AS_NCOLS,
@@ -57,10 +7,35 @@ use crate::consts::{
     OFF_BS_ALL_ACT, OFF_BS_MASK, OFF_BS_NACT, OFF_COLREL_SCHEMA, OFF_SPEC_CPU_ROWS,
     OFF_SPEC_TID_RANGE, OFF_STATS_BATCHES, SCANKEY_SIZE, SIFT_VET_VM, SK_ROW_HEADER,
 };
+use crate::leaf::pg::{
+    CSiftStoreScanOpts, rd_off, sift_f2as_pg_agg_dict_leaves, sift_f2as_pg_agg_ext_preds,
+    sift_f2as_pg_agg_fold_batch_begin, sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_par_attach,
+    sift_f2as_pg_agg_preagg_setup, sift_f2as_pg_agg_recheck_row, sift_f2as_pg_agg_rows_bound_leaf,
+    sift_f2as_pg_agg_scan_end, sift_f2as_pg_agg_scan_setup, sift_f2as_pg_agg_scope_router,
+    sift_f2as_pg_agg_sink_fn, sift_f2as_pg_agg_spec_distinct, sift_f2as_pg_agg_star_joins_none,
+    sift_f2as_pg_agg_vet_slice, sift_f2as_pg_agg_zone_tests, sift_f2as_pg_call_chunk_fn,
+    sift_f2as_pg_col_rel, sift_f2as_pg_err_raise, sift_f2as_pg_part_dict_offer_fn,
+    sift_f2as_pg_preagg_try_granule_fn, sift_f2as_pg_store_open, sift_f2as_pg_store_scan_open,
+    sift_f2as_pg_store_scan_sink, sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end, wr_off,
+};
+use crate::proj::host_store::CSiftStoreQuals;
+use crate::source::datum_sink::{
+    sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves,
+};
+use crate::source::qual_dim::sift_r3_rs_agg_dyn_preds;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scan::table_dict_leaves_mask;
+use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_SCORE_ATTNO;
+use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
+use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const SIFT_AGG_SPEC_SIZE: usize = 26552;
 use sift_abi::col::SIFT_COL_CMP_IN;
-
 const OFF_AS_VET: usize = 56;
 const OFF_AS_PREAGG: usize = 240;
 const OFF_AS_LEAVES: usize = 5408;
@@ -68,20 +43,16 @@ const OFF_AS_RECHECK: usize = 5424;
 const OFF_AS_RECHECK_ARG: usize = 5432;
 const OFF_AS_NSTORE: usize = 5440;
 const OFF_AS_PUB: usize = 5448;
-
 const OFF_AC_ATTNO: usize = 4;
 const OFF_AC_SCALE: usize = 8;
 const OFF_AC_NAN_OK: usize = 28;
-
 const OFF_STATS_CHUNKS: usize = 544;
 const OFF_STATS_BRIDGE_TIDS: usize = 552;
 const OFF_BRIDGE_NTIDS: usize = 112;
-
 const OFF_SPEC_SCOPE_WEIGHTS: usize = 8;
 const OFF_SPEC_DERIVED_PREAGG: usize = 25936;
 const OFF_SPEC_TID_LO: usize = 26504;
 const OFF_SPEC_TID_HI: usize = 26512;
-
 const OFF_SW_COL_ATTNO: usize = 0;
 const OFF_SW_COL_TYPID: usize = 4;
 const OFF_SW_COL_SCALE: usize = 8;
@@ -92,12 +63,9 @@ const OFF_SW_BYVAL: usize = 78;
 const SW_ENT_SIZE: usize = 16;
 const OFF_SW_ENT_MEMBER: usize = 0;
 const OFF_SW_ENT_COUNT: usize = 8;
-
 const OFF_SK_FLAGS: usize = 0;
 const OFF_SK_ATTNO: usize = 4;
-
 const OFF_COLREL_FIRST: usize = 704;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CFoldCol {
@@ -106,102 +74,91 @@ struct CFoldCol {
     cls: c_int,
     scale: c_int,
 }
-
-/// Pure Rust export of `sift_f2_agg_unit_weights` (`scan_table.c`).
-///
-/// # Safety
-/// `w` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_f2_agg_unit_weights(w: *const c_void) -> bool {
-    if w.is_null() {
-        return false;
-    }
-    let entries = unsafe { rd_off::<*const u8>(w, OFF_SW_ENTRIES) };
-    if entries.is_null() {
-        return false;
-    }
-    let mask = unsafe { rd_off::<u32>(w, OFF_SW_MASK) };
-    for i in 0..=mask {
-        let count =
-            unsafe { rd_off::<u32>(entries.add((i as usize) * SW_ENT_SIZE), OFF_SW_ENT_COUNT) };
-        if count > 1 {
+    unsafe {
+        if w.is_null() {
             return false;
         }
+        let entries = { rd_off::<*const u8>(w, OFF_SW_ENTRIES) };
+        if entries.is_null() {
+            return false;
+        }
+        let mask = rd_off::<u32>(w, OFF_SW_MASK);
+        for i in 0..=mask {
+            let count = rd_off::<u32>(entries.add((i as usize) * SW_ENT_SIZE), OFF_SW_ENT_COUNT);
+            if count > 1 {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
-
-/// Pure Rust export of `sift_f2_agg_has_key` (`scan_table.c`).
-///
-/// # Safety
-/// `keys` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_f2_agg_has_key(
     keys: *const c_void,
     nkeys: c_int,
     attno: i16,
 ) -> bool {
-    let base = keys.cast::<u8>();
-    for i in 0..nkeys.max(0) as usize {
-        let k = unsafe { base.add(i * SCANKEY_SIZE).cast::<c_void>() };
-        let k_att = unsafe { rd_off::<i16>(k, OFF_SK_ATTNO) };
-        let k_flags = unsafe { rd_off::<c_int>(k, OFF_SK_FLAGS) };
-        if k_att == attno && (k_flags & SK_ROW_HEADER) == 0 {
-            return true;
+    unsafe {
+        let base = keys.cast::<u8>();
+        for i in 0..nkeys.max(0) as usize {
+            let k = base.add(i * SCANKEY_SIZE).cast::<c_void>();
+            let k_att = rd_off::<i16>(k, OFF_SK_ATTNO);
+            let k_flags = rd_off::<c_int>(k, OFF_SK_FLAGS);
+            if k_att == attno && (k_flags & SK_ROW_HEADER) == 0 {
+                return true;
+            }
         }
+        false
     }
-    false
 }
-
-/// Pure Rust export of `sift_agg_fold_cols` (`scan_table.c`).
-///
-/// # Safety
-/// `s`, `n` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_agg_fold_cols(s: *const c_void, n: *mut c_int) -> *const c_void {
     unsafe {
         *n = rd_off(s, OFF_AS_NSTORE);
         rd_off(s, OFF_AS_PUB)
     }
 }
-
 unsafe fn alloc_table_nan_leaves(s: *const c_void, nleaves: c_int) -> *mut bool {
-    let nl = nleaves.max(1) as usize;
-    let out = unsafe { host_alloc_in(ptr::null_mut(), nl, 1, true) }.cast::<bool>();
-    let ncols = unsafe { rd_off::<c_int>(s, OFF_AS_NCOLS) }.max(0) as usize;
-    let cols_base = unsafe { rd_off::<*const u8>(s, OFF_AS_COLS) };
-    for i in 0..ncols {
-        let cptr = unsafe { cols_base.add(i * AGG_COL_SIZE).cast::<c_void>() };
-        let leaf = unsafe { rd_off::<c_int>(cptr, OFF_AC_LEAF) };
-        if leaf >= 0 && (leaf as usize) < nl {
-            unsafe { *out.add(leaf as usize) = rd_off::<bool>(cptr, OFF_AC_NAN_OK) };
+    unsafe {
+        let nl = nleaves.max(1) as usize;
+        let out = host_alloc_in(ptr::null_mut(), nl, 1, true).cast::<bool>();
+        let ncols = (rd_off::<c_int>(s, OFF_AS_NCOLS)).max(0) as usize;
+        let cols_base = { rd_off::<*const u8>(s, OFF_AS_COLS) };
+        for i in 0..ncols {
+            let cptr = cols_base.add(i * AGG_COL_SIZE).cast::<c_void>();
+            let leaf = rd_off::<c_int>(cptr, OFF_AC_LEAF);
+            if leaf >= 0 && (leaf as usize) < nl {
+                *out.add(leaf as usize) = rd_off::<bool>(cptr, OFF_AC_NAN_OK);
+            }
         }
+        out
     }
-    out
 }
-
 unsafe fn alloc_table_dict_leaves(
     s: *const c_void,
     nleaves: c_int,
     err: *mut SiftErrBuf,
 ) -> *const bool {
-    let by_col = unsafe { sift_f2as_pg_agg_dict_leaves(s, err) };
-    return_on_error!(err, ptr::null());
-    let nl = nleaves.max(1) as usize;
-    let out = unsafe { host_alloc_in(ptr::null_mut(), nl, 1, true) }.cast::<bool>();
-    let ncols = unsafe { rd_off::<c_int>(s, OFF_AS_NCOLS) }.max(0) as usize;
-    let cols_base = unsafe { rd_off::<*const u8>(s, OFF_AS_COLS) };
-    let mut leaves = Vec::with_capacity(ncols);
-    let mut ok = Vec::with_capacity(ncols);
-    for i in 0..ncols {
-        let leaf = unsafe { rd_off::<c_int>(cols_base.add(i * AGG_COL_SIZE), OFF_AC_LEAF) };
-        leaves.push(leaf);
-        ok.push(unsafe { *by_col.add(i) });
+    unsafe {
+        let by_col = sift_f2as_pg_agg_dict_leaves(s, err);
+        return_on_error!(err, ptr::null());
+        let nl = nleaves.max(1) as usize;
+        let out = host_alloc_in(ptr::null_mut(), nl, 1, true).cast::<bool>();
+        let ncols = (rd_off::<c_int>(s, OFF_AS_NCOLS)).max(0) as usize;
+        let cols_base = { rd_off::<*const u8>(s, OFF_AS_COLS) };
+        let mut leaves = Vec::with_capacity(ncols);
+        let mut ok = Vec::with_capacity(ncols);
+        for i in 0..ncols {
+            let leaf = rd_off::<c_int>(cols_base.add(i * AGG_COL_SIZE), OFF_AC_LEAF);
+            leaves.push(leaf);
+            ok.push(*by_col.add(i));
+        }
+        let res = table_dict_leaves_mask(&leaves, &ok, nleaves.max(0) as usize);
+        for (idx, val) in res.into_iter().enumerate() {
+            *out.add(idx) = val;
+        }
+        out
     }
-    let res = table_dict_leaves_mask(&leaves, &ok, nleaves.max(0) as usize);
-    for (idx, val) in res.into_iter().enumerate() {
-        unsafe { *out.add(idx) = val };
-    }
-    out
 }
-
 unsafe fn table_merge_ext(
     spec: *const c_void,
     rel: *mut HostRel,
@@ -209,9 +166,8 @@ unsafe fn table_merge_ext(
     o: &mut CSiftStoreScanOpts,
     err: *mut SiftErrBuf,
 ) {
-    let mut ext = ptr::null_mut();
-    let mut next = 0i32;
     unsafe {
+        let (mut ext, mut next) = (ptr::null_mut(), 0i32);
         sift_f2as_pg_agg_ext_preds(
             spec,
             rel,
@@ -221,33 +177,33 @@ unsafe fn table_merge_ext(
             &mut next,
             err,
         );
+        if err_failed(err) || next <= 0 {
+            return;
+        }
+        let total = (o.npreds + next) as usize;
+        let all = (host_alloc_in(ptr::null_mut(), total * size_of::<CColPred>(), 8, false))
+            .cast::<CColPred>();
+        if o.npreds > 0 {
+            ptr::copy_nonoverlapping(o.preds, all, o.npreds as usize);
+        }
+        ptr::copy_nonoverlapping(ext, all.add(o.npreds as usize), next as usize);
+        o.preds = all;
+        o.npreds += next;
+        o.ext_recheck = true;
     }
-    if err_failed(err) || next <= 0 {
-        return;
-    }
-    let total = (o.npreds + next) as usize;
-    let all = unsafe { host_alloc_in(ptr::null_mut(), total * size_of::<CColPred>(), 8, false) }
-        .cast::<CColPred>();
-    if o.npreds > 0 {
-        unsafe { ptr::copy_nonoverlapping(o.preds, all, o.npreds as usize) };
-    }
-    unsafe { ptr::copy_nonoverlapping(ext, all.add(o.npreds as usize), next as usize) };
-    o.preds = all;
-    o.npreds += next;
-    o.ext_recheck = true;
 }
-
 unsafe fn table_set_bound(s: *const c_void, o: &mut CSiftStoreScanOpts) {
-    let col = unsafe { sift_f2as_pg_agg_rows_bound_leaf(s) };
-    if col >= 0 {
-        let rows = unsafe { rd_off::<*const c_void>(s, OFF_AS_ROWS) };
-        let cols_base = unsafe { rd_off::<*const u8>(s, OFF_AS_COLS) };
-        o.bound = unsafe { sift_agg_rows_bound(rows.cast()) };
-        o.bound_leaf =
-            unsafe { rd_off::<c_int>(cols_base.add((col as usize) * AGG_COL_SIZE), OFF_AC_LEAF) };
+    unsafe {
+        let col = sift_f2as_pg_agg_rows_bound_leaf(s);
+        if col >= 0 {
+            let rows = { rd_off::<*const c_void>(s, OFF_AS_ROWS) };
+            let cols_base = { rd_off::<*const u8>(s, OFF_AS_COLS) };
+            o.bound = sift_agg_rows_bound(rows.cast());
+            o.bound_leaf =
+                rd_off::<c_int>(cols_base.add((col as usize) * AGG_COL_SIZE), OFF_AC_LEAF);
+        }
     }
 }
-
 unsafe fn scope_table_unit_quals(
     s: *mut c_void,
     store: &CSiftF2Store,
@@ -255,7 +211,6 @@ unsafe fn scope_table_unit_quals(
     spec_buf: &mut Vec<u8>,
     quals_out: &mut CSiftStoreQuals,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = { rd_off::<*const c_void>(s, OFF_AS_SPEC) };
         let w = { rd_off::<*const c_void>(spec, OFF_SPEC_SCOPE_WEIGHTS) };
@@ -326,18 +281,15 @@ unsafe fn scope_table_unit_quals(
         if qn > 0 {
             ptr::copy_nonoverlapping(quals_out.preds.cast::<CColPred>(), preds, qn);
         }
-
         (*preds.add(qn)).col = leaf;
         (*preds.add(qn)).op = SIFT_COL_CMP_IN as c_int;
         (*preds.add(qn)).nvals = k as c_int;
         (*preds.add(qn)).vals = vals;
-
         quals_out.preds = preds.cast();
         quals_out.npreds = (qn + 1) as c_int;
         true
     }
 }
-
 unsafe fn scan_prune_inputs(
     o: &mut CSiftStoreScanOpts,
     spec: *const c_void,
@@ -346,17 +298,15 @@ unsafe fn scan_prune_inputs(
     stats: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let zones =
-        unsafe { sift_f2as_pg_agg_zone_tests(spec, rel.cast(), star, &mut o.nzones, stats, err) };
-    o.zones = zones.cast();
-    return_on_error!(err, false);
-    let preds = (&raw mut o.dyn_preds).cast();
-    let _ = unsafe { sift_r3_rs_agg_dyn_preds(spec, rel.cast(), &mut o.ndyn_preds, preds, err) };
-    !err_failed(err)
+    unsafe {
+        let zones = sift_f2as_pg_agg_zone_tests(spec, rel.cast(), star, &mut o.nzones, stats, err);
+        o.zones = zones.cast();
+        return_on_error!(err, false);
+        let preds = (&raw mut o.dyn_preds).cast();
+        let _ = sift_r3_rs_agg_dyn_preds(spec, rel.cast(), &mut o.ndyn_preds, preds, err);
+        !err_failed(err)
+    }
 }
-
-/// # Safety
-/// `s`, `rel`, `quals`, `snap`, `star`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
     s: *mut c_void,
     rel: *mut HostRel,
@@ -365,7 +315,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
     star: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         (|| {
             let store = sift_f2as_pg_store_open(rel, err);
@@ -382,18 +331,15 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
                     c"".as_ptr(),
                     err,
                 );
-
                 return;
             }
             let o_ptr = host_alloc_in(ptr::null_mut(), size_of::<CSiftStoreScanOpts>(), 8, true)
                 .cast::<CSiftStoreScanOpts>();
-
             wr_off(s, OFF_AS_HOST, rel);
             wr_off(s, OFF_AS_IS_TABLE, true);
             wr_off(s, OFF_AS_ROWS_REL, rel);
             wr_off(s, OFF_AS_ROWS_SNAP, snap);
             sift_f2as_pg_agg_scan_setup(s, (*(*store).schema).cols, (*store).att_first, star, err);
-
             return_on_error!(err);
             let mut nleaves = 0i32;
             let leaves = sift_f2_agg_scan_leaves(s, &mut nleaves);
@@ -428,9 +374,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
             }
             let emit = { rd_off::<*const c_void>(s, OFF_AS_EMIT) };
             let preagg = if !emit.is_null() && !tid_range && !sift_f2as_pg_agg_spec_distinct(spec) {
-                let mut sk = ptr::null();
-                let mut nsk = 0i32;
-                let mut pl = ptr::null();
+                let (mut sk, mut nsk, mut pl) = (ptr::null(), 0i32, ptr::null());
                 let pa = sift_f2as_pg_agg_preagg_setup(
                     s,
                     ptr::null_mut(),
@@ -459,16 +403,12 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
             o.gran_arg = preagg;
             let sc = sift_f2as_pg_store_scan_open(o, err);
             return_on_error!(err);
-
             wr_off(s, OFF_AS_STORE_SCAN, sc);
             wr_off(s, OFF_AS_UNSAT, !q.possible);
         })();
         err_status(err)
     }
 }
-
-/// # Safety
-/// All pointer arguments must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
     s: *mut c_void,
     rel: *mut HostRel,
@@ -481,7 +421,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
     chunk_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         (|| {
             let store = sift_f2as_pg_store_open(rel, err);
@@ -510,7 +449,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
                     c"".as_ptr(),
                     err,
                 );
-
                 return;
             }
             let spec = { rd_off::<*const c_void>(s, OFF_AS_SPEC) };
@@ -530,13 +468,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
             o.tid_range = tid_range;
             o.tid_lo = rd_off::<u64>(spec, OFF_SPEC_TID_LO);
             o.tid_hi = rd_off::<u64>(spec, OFF_SPEC_TID_HI);
-
             wr_off(s, OFF_AS_HOST, rel);
             wr_off(s, OFF_AS_IS_TABLE, true);
             wr_off(s, OFF_AS_ROWS_REL, rel);
             wr_off(s, OFF_AS_ROWS_SNAP, snap);
             sift_f2as_pg_agg_scan_setup(s, (*(*store).schema).cols, (*store).att_first, star, err);
-
             return_on_error!(err);
             let pipe = rd_off::<*mut c_void>(s, OFF_AS_PIPE);
             let reads =
@@ -611,10 +547,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
                 while sift_f2as_pg_call_chunk_fn(next_chunk, chunk_arg, &mut bridge, err) {
                     return_on_error!(err);
                     let ntids = rd_off::<u64>(bridge, OFF_BRIDGE_NTIDS);
-
                     *stats.byte_add(OFF_STATS_CHUNKS).cast::<u64>() += 1;
                     *stats.byte_add(OFF_STATS_BRIDGE_TIDS).cast::<u64>() += ntids;
-
                     o.bridge = bridge.cast();
                     sift_f2as_pg_store_scan_sink(&o, sink_fn, s, err);
                     return_on_error!(err);
@@ -628,9 +562,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
         err_status(err)
     }
 }
-
-/// # Safety
-/// All pointer arguments must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table(
     spec: *const c_void,
     g: *mut c_void,
@@ -645,12 +576,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table(
     chunk_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let router = unsafe { sift_f2as_pg_agg_scope_router(spec, err) };
-    sift_pg_base::try_status!(err_status(err));
-    // SAFETY: `CAggScan` is `#[repr(C, align(64))]` POD and zero-initializable.
-    let mut s_buf = Box::new(unsafe { core::mem::zeroed::<crate::scan::fill::CAggScan>() });
-    let s = ptr::from_mut(s_buf.as_mut()).cast::<c_void>();
     unsafe {
+        let router = sift_f2as_pg_agg_scope_router(spec, err);
+        sift_pg_base::try_status!(err_status(err));
+        let mut s_buf = Box::new(core::mem::zeroed::<crate::scan::fill::CAggScan>());
+        let s = ptr::from_mut(s_buf.as_mut()).cast::<c_void>();
         wr_off(s, OFF_AS_SPEC, spec);
         wr_off(s, OFF_AS_GROUP, g);
         wr_off(s, OFF_AS_STATS, stats);
@@ -660,9 +590,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table(
         )
     }
 }
-
-/// # Safety
-/// All pointer arguments must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
     spec: *const c_void,
     g: *mut c_void,
@@ -675,13 +602,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> *mut c_void {
             let s = host_alloc_in(ptr::null_mut(), AGG_SCAN_SIZE, 64, true);
             let is_table = index.is_null();
             let host = if is_table { heap } else { index };
-
             wr_off(s, OFF_AS_SPEC, spec);
             wr_off(s, OFF_AS_GROUP, g);
             wr_off(s, OFF_AS_STATS, stats);
@@ -691,7 +616,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
             wr_off(s, OFF_AS_IS_TABLE, is_table);
             wr_off(s, OFF_AS_ROWS_REL, heap);
             wr_off(s, OFF_AS_ROWS_SNAP, snap);
-
             let (cols, first) = if !is_table {
                 let cr = sift_f2as_pg_col_rel(index, false, ptr::null_mut(), err);
                 if err_failed(err) || cr.is_null() {
@@ -712,11 +636,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
                 }
                 ((*(*st).schema).cols, (*st).att_first.cast_const())
             };
-
             sift_f2as_pg_agg_scan_setup(s, cols, first, ptr::null_mut(), err);
-
             return_on_error!(err, ptr::null_mut());
-
             sift_f2as_pg_vet_begin(
                 s.byte_add(OFF_AS_VET),
                 heap,
@@ -725,7 +646,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
                 ptr::null_mut(),
                 err,
             );
-
             return_on_error!(err, ptr::null_mut());
             let ncols = (rd_off::<c_int>(s, OFF_AS_NCOLS)).max(0) as usize;
             let pub_arr = host_alloc_in(
@@ -747,22 +667,16 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
                         cls: rd_off::<c_int>(cptr, OFF_AC_CLS),
                         scale: rd_off::<c_int>(cptr, OFF_AC_SCALE),
                     };
-
                     nstore += 1;
                 }
             }
-
             wr_off(s, OFF_AS_PUB, pub_arr);
             wr_off(s, OFF_AS_NSTORE, nstore);
-
             s
         })();
         finish_out(out, err, res)
     }
 }
-
-/// # Safety
-/// All pointer arguments must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
     s: *mut c_void,
     tid: *const u64,
@@ -775,7 +689,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
     vm_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         (|| {
             sift_f2as_pg_agg_fold_batch_begin(s, vm_trusted, vm_arg, err);
@@ -790,10 +703,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
             let mut off = 0i32;
             while off < total {
                 let n = (VEC_LEN as c_int).min(total - off);
-
                 *stats.add(OFF_STATS_BATCHES).cast::<u64>() += 1;
                 sift_f2as_pg_agg_vet_slice(s, ptr::null(), live, tid, SIFT_VET_VM, off, n, err);
-
                 return_on_error!(err);
                 if !maybe.is_null() {
                     let words = (n as usize).div_ceil(64).min(VEC_WORDS);
@@ -815,7 +726,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
                             }
                         }
                     }
-
                     wr_off(bs, OFF_BS_NACT, n_active);
                     wr_off(bs, OFF_BS_ALL_ACT, i32::from(n_active) == n);
                 }
@@ -829,9 +739,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
         err_status(err)
     }
 }
-
-/// # Safety
-/// `s`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_end(
     s: *mut c_void,
     err: *mut SiftErrBuf,
@@ -844,7 +751,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_end(
     }
     err_status(err)
 }
-
 pub(crate) use crate::source::part_reads::{
     f2agg_part_why, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
     sift_r3_rs_f2agg_zones,

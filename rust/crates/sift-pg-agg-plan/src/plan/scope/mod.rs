@@ -1,5 +1,3 @@
-//! `agg/plan/scope` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod col_keys;
 #[cfg(feature = "host-pg")]

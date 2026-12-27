@@ -1,67 +1,42 @@
-//! Rust implementation of `agg_exec_jsonb.c` (`jsonb_check`, `jsonb_exact`,
-//! `jsonb_exact_safe`, and `IleExactBridge` replacing `sift_jsonb_exact_pg_cb`).
-
-use super::native;
-use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
-use crate::ile::leaf;
-use crate::plan::host::pg::bms_free;
-use core::ffi::c_void;
-use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-
-use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
-use sift_agg_vexpr::ast::PgPtr;
-use sift_agg_vexpr::jsonb_exact::ConstSnap;
-use sift_agg_vexpr::jsonb_exact::ExactWalkAction;
-use sift_agg_vexpr::jsonb_exact::JsonbExactHost;
-use sift_agg_vexpr::jsonb_exact::check_cte_body_query;
-use sift_agg_vexpr::jsonb_exact::check_exact_expr_node;
-use sift_agg_vexpr::jsonb_exact::srf_group_path_matches;
-use sift_host::SiftError;
-
-use crate::guard::opt_slice;
-use crate::hooks::{pg_children_iter, pg_op};
-use crate::ile_pg_entry;
-use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
-use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
-
 use super::call_raises::node_raises_itself_impl;
+use super::native;
 use super::safety::{
     aggref_raises_impl, node_may_raise_impl, planned_expr_may_raise_impl,
     query_expr_may_raise_impl, query_qual_may_raise_impl,
 };
-use crate::ile::pg::TAG_COERCE_VIA_IO;
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_FUNCEXPR;
-use crate::ile::pg::TAG_NULLTEST;
-use crate::ile::pg::TAG_OPEXPR;
-use crate::ile::pg::TAG_QUERY;
-use crate::ile::pg::TAG_RANGETBLREF;
-use crate::ile::pg::TAG_SUBLINK;
-use crate::ile::pg::TAG_SUBPLAN;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::cstr_ref;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::nodes_equal;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::u64_ptr;
-
+use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::guard::opt_slice;
+use crate::hooks::{pg_children_iter, pg_op};
+use crate::ile::leaf;
+use crate::ile::pg::{
+    TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_QUERY,
+    TAG_RANGETBLREF, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, copy_object, cstr_ref, list_append,
+    list_len, list_nth, node_tag, nodes_equal, ptr_u64, u64_ptr,
+};
+use crate::ile_pg_entry;
+use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
+use crate::plan::host::pg::bms_free;
+use core::ffi::c_void;
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_JSONB,
     SIFT_COLT_TEXT,
 };
+use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
+use sift_agg_vexpr::ast::PgPtr;
+use sift_agg_vexpr::jsonb_exact::{
+    ConstSnap, ExactWalkAction, JsonbExactHost, check_cte_body_query, check_exact_expr_node,
+    srf_group_path_matches,
+};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
+use sift_pg_agg_exec::shared::fields;
 const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
 const TAG_SET_COMBINE_STMT: i32 = 41;
 const SET_COMBINE_UNION: u64 = 1;
-
 use super::jsonb::*;
 use crate::abi::consts::{RELKIND_PARTITIONED_TABLE, RTE_SUBQUERY, SAGG_E_RECORDSET, TEXTARRAYOID};
 /* ---- 2. jsonb_exact & jsonb_exact_safe ---- */
-
 fn has_non_zero_cost(n: *mut c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -79,7 +54,6 @@ fn has_non_zero_cost(n: *mut c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn indpred_checked_before(
     ir: *mut c_void,
     fact_varno: u32,
@@ -123,7 +97,6 @@ fn indpred_checked_before(
     }
     Ok(true)
 }
-
 pub fn exact_schema_covers_path_impl(
     ir: *mut c_void,
     ops: *const c_void,
@@ -134,7 +107,6 @@ pub fn exact_schema_covers_path_impl(
 ) -> Result<bool, SiftError> {
     let im = native::relation_raw(15, ptr_u64(ir), 0)?;
     let natts = im[2] as usize;
-    // SAFETY: `indkey.values` holds `indnatts` entries.
     let iks = unsafe { opt_slice(u64_ptr::<i16>(im[4]), natts) };
     let mut ind_att = -1i32;
     for (i, &k) in iks.iter().enumerate() {
@@ -178,7 +150,6 @@ pub fn exact_schema_covers_path_impl(
     }
     Ok(false)
 }
-
 fn index_exact_and_bounded(
     ir: *mut c_void,
     ix: u32,
@@ -280,7 +251,6 @@ fn index_exact_and_bounded(
     }
     Ok(!cx.bad)
 }
-
 pub fn rel_exact_bounded_impl(
     relid: u32,
     fact_varno: u32,
@@ -315,7 +285,6 @@ pub fn rel_exact_bounded_impl(
     leaf::close_table(heap, NO_LOCK as u64)?;
     Ok(ok)
 }
-
 pub unsafe extern "C" fn sift_agg_rel_exact_bounded(
     relid: u32,
     fact_varno: u32,
@@ -327,7 +296,6 @@ pub unsafe extern "C" fn sift_agg_rel_exact_bounded(
         rel_exact_bounded_impl(relid, fact_varno, arm_q, arm_quals, top)
     })
 }
-
 struct BodyWalk {
     top: *const c_void,
     stack: Vec<u64>,
@@ -335,7 +303,6 @@ struct BodyWalk {
     saw_raising: bool,
     ok: bool,
 }
-
 fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
     if n == 0 || !w.ok {
         return Ok(());
@@ -383,7 +350,6 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
     top: *const c_void,
     parents_top_first: *const sift_abi::PgList,
@@ -412,7 +378,6 @@ pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
         Ok(w.ok && w.saw_raising)
     })
 }
-
 fn open_exact_host(p: *const c_void) -> Result<*mut c_void, SiftError> {
     let pw = native::json_raw(0, ptr_u64(p), 0, 0, 0, 0, 0)?;
     let is_table = (pw[6] & 1) != 0;
@@ -430,7 +395,6 @@ fn open_exact_host(p: *const c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(host)
 }
-
 fn stream_recordset_exact(
     p: *const c_void,
     host: *mut c_void,
@@ -462,7 +426,6 @@ fn stream_recordset_exact(
     bms_free(ch)?;
     Ok(ok)
 }
-
 fn ext_stream(x: &CSiftAggExt, s: i32) -> &CSiftAggXElem {
     if s == 0 {
         &x.elem
@@ -470,7 +433,6 @@ fn ext_stream(x: &CSiftAggExt, s: i32) -> &CSiftAggXElem {
         &x.streams[(s - 1) as usize]
     }
 }
-
 pub unsafe extern "C" fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> bool {
     ile_pg_entry!(false, {
         if p.is_null() {
@@ -482,7 +444,6 @@ pub unsafe extern "C" fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> b
         if xp.is_null() || pw[7] == 0 || (pw[6] & 4) == 0 {
             return Ok(false);
         }
-        // SAFETY: `xp` is valid.
         let x = unsafe { &*xp };
         if !x.unnest || x.ntests == 0 {
             return Ok(false);
@@ -515,7 +476,6 @@ pub unsafe extern "C" fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> b
         Ok(ok)
     })
 }
-
 pub unsafe extern "C" fn sift_agg_test_dim_keys_exact_safe(p: *const c_void) -> bool {
     ile_pg_entry!(false, {
         if p.is_null() {
@@ -527,7 +487,6 @@ pub unsafe extern "C" fn sift_agg_test_dim_keys_exact_safe(p: *const c_void) -> 
         if xp.is_null() || p1[3] == 0 || pw[7] == 0 || (pw[6] & 4) == 0 {
             return Ok(false);
         }
-        // SAFETY: `xp` is valid.
         let x = unsafe { &*xp };
         if !x.unnest || x.ntests == 0 {
             return Ok(false);
@@ -550,9 +509,7 @@ pub unsafe extern "C" fn sift_agg_test_dim_keys_exact_safe(p: *const c_void) -> 
         Ok(ok)
     })
 }
-
 /* ---- IleExactBridge + sift_exact_expr_walker ---- */
-
 fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     if sub == 0 {
         return Ok(0);
@@ -579,7 +536,6 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-
 fn shallow_call_raises(n: *mut c_void) -> Result<bool, SiftError> {
     let tag = node_tag(n)?;
     if tag == TAG_FUNCEXPR || tag == TAG_OPEXPR {
@@ -600,11 +556,9 @@ fn shallow_call_raises(n: *mut c_void) -> Result<bool, SiftError> {
     }
     node_raises_itself_impl(n)
 }
-
 #[derive(Debug)]
 pub struct IleExactBridge(pub PgAstBridge);
 impl_pg_ast_host_forward!(IleExactBridge);
-
 impl JsonbExactHost for IleExactBridge {
     fn const_snap(&mut self, n: PgPtr) -> Result<ConstSnap, SiftError> {
         let kv = pg_op(11, n, 0, 0)?;
@@ -704,7 +658,6 @@ impl JsonbExactHost for IleExactBridge {
         path: PgPtr,
         is_srf: bool,
     ) -> Result<bool, SiftError> {
-        // SAFETY: `cx` points to `CExactQueryCx`.
         let c = unsafe { &*u64_ptr::<CExactQueryCx>(cx) };
         exact_schema_covers_path_impl(c.ir, c.ops, c.cs, att, u64_ptr(path), is_srf)
     }
@@ -725,7 +678,6 @@ impl JsonbExactHost for IleExactBridge {
         )
     }
 }
-
 fn exact_expr_walk(n: *mut c_void, cx: &mut CExactQueryCx) -> Result<(), SiftError> {
     if n.is_null() || cx.bad {
         return Ok(());

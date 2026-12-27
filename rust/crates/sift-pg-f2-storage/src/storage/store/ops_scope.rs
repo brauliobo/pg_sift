@@ -1,104 +1,90 @@
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_f2_part::store::ops::ScopeMemoKey;
-use sift_f2_part::store::ops::ScopePlanMemo;
-use sift_f2_part::store::ops::merge_scope_time_windows;
-use sift_f2_part::store::ops::twohop_dirty_lookup_pages_cost;
-use sift_host::SiftError;
-
-use crate::host::{sift_keymap_same_kind, sift_scope_word_type};
-
 use super::store_open_impl;
 use super::types::{
     CScopeMemberArrays, CSiftScopePlanSynopsis, CSiftScopeRouter, CSiftScopeSpan, PG_USECS_PER_DAY,
     SIFT_COLT_DATE, SIFT_DERIVED_READY, SIFT_SSYN_CLUSTERED, SIFT_SSYN_HAS_SUMMARY, run_store,
 };
-use crate::storage::store::pg::pg_close_rel;
-use crate::storage::store::pg::pg_errctx_pop;
-use crate::storage::store::pg::pg_errctx_push;
-use crate::storage::store::pg::pg_fresh_snap;
-use crate::storage::store::pg::pg_scope_l2_find;
-use crate::storage::store::pg::pg_synopsis_find_key;
-use crate::storage::store::pg::pg_synopsis_may_have_key;
-use crate::storage::store::pg::pg_unreg_snap;
-
+use crate::host::{sift_keymap_same_kind, sift_scope_word_type};
+use crate::storage::store::pg::{
+    pg_close_rel, pg_errctx_pop, pg_errctx_push, pg_fresh_snap, pg_scope_l2_find,
+    pg_synopsis_find_key, pg_synopsis_may_have_key, pg_unreg_snap,
+};
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_f2_part::store::ops::{
+    ScopeMemoKey, ScopePlanMemo, merge_scope_time_windows, twohop_dirty_lookup_pages_cost,
+};
+use sift_host::SiftError;
 const SCOPE_LAYOUT_BYTES: usize = 13216;
 use crate::f2::consts::SCOPE_META_BYTES;
-
 thread_local! {
     static SCOPE_MEMO: RefCell<ScopePlanMemo> = RefCell::new(ScopePlanMemo::new());
 }
-
 fn scope_layout_storage(
     rel: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
     out: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // `SiftF2ScopeLayout` and `SiftScopeLayout` have identical 13216-byte layouts.
     let _ = SCOPE_LAYOUT_BYTES;
     super::op_dispatch_meta::scope_layout(rel, summary, out, ord)
 }
-
 fn scope_time_span(
     rel: *mut sift_abi::HostRel,
     quals: *const c_void,
     nquals: c_int,
 ) -> Result<CSiftScopeSpan, SiftError> {
-    let s = store_open_impl(rel)?;
-    // SAFETY: `s` is valid.
-    let leaf = unsafe { c_int::from((*s).spec.time_cols[0]) - 1 };
-    if leaf < 0 {
-        return Ok(CSiftScopeSpan {
-            all: true,
-            ..Default::default()
-        });
+    unsafe {
+        let s = store_open_impl(rel)?;
+        let leaf = c_int::from((*s).spec.time_cols[0]) - 1;
+        if leaf < 0 {
+            return Ok(CSiftScopeSpan {
+                all: true,
+                ..Default::default()
+            });
+        }
+        let (attno, col_type) = {
+            let d = &*(*(*s).schema).cols.add(leaf as usize);
+            (c_int::from(d.attno), c_int::from(d.r#type))
+        };
+        let unit = if col_type == c_int::from(SIFT_COLT_DATE) {
+            PG_USECS_PER_DAY
+        } else {
+            1
+        };
+        let cap = nquals.max(1) as usize;
+        let mut los = vec![0i64; cap];
+        let mut his = vec![0i64; cap];
+        let (op_valid, op_windows) = super::op_dispatch_meta::windows(
+            rel,
+            s,
+            quals.cast_mut(),
+            attno,
+            nquals,
+            leaf as u64,
+            los.as_mut_ptr().cast(),
+            his.as_mut_ptr().cast(),
+        )?;
+        if !op_valid {
+            return Ok(CSiftScopeSpan::default());
+        }
+        let nw = op_windows as usize;
+        let wins: Vec<(i64, i64)> = los[..nw]
+            .iter()
+            .copied()
+            .zip(his[..nw].iter().copied())
+            .collect();
+        let (lo, hi, hi_open, all) = merge_scope_time_windows(&wins, unit);
+        Ok(CSiftScopeSpan {
+            lo,
+            hi,
+            hi_open,
+            all,
+            pad: [0; 6],
+        })
     }
-    // SAFETY: `s.schema.cols` covers `leaf`.
-    let (attno, col_type) = unsafe {
-        let d = &*(*(*s).schema).cols.add(leaf as usize);
-        (c_int::from(d.attno), c_int::from(d.r#type))
-    };
-    let unit = if col_type == c_int::from(SIFT_COLT_DATE) {
-        PG_USECS_PER_DAY
-    } else {
-        1
-    };
-    let cap = nquals.max(1) as usize;
-    let mut los = vec![0i64; cap];
-    let mut his = vec![0i64; cap];
-    let (op_valid, op_windows) = super::op_dispatch_meta::windows(
-        rel,
-        s,
-        quals.cast_mut(),
-        attno,
-        nquals,
-        leaf as u64,
-        los.as_mut_ptr().cast(),
-        his.as_mut_ptr().cast(),
-    )?;
-    if !op_valid {
-        return Ok(CSiftScopeSpan::default());
-    }
-    let nw = op_windows as usize;
-    let wins: Vec<(i64, i64)> = los[..nw]
-        .iter()
-        .copied()
-        .zip(his[..nw].iter().copied())
-        .collect();
-    let (lo, hi, hi_open, all) = merge_scope_time_windows(&wins, unit);
-    Ok(CSiftScopeSpan {
-        lo,
-        hi,
-        hi_open,
-        all,
-        pad: [0; 6],
-    })
 }
-
 fn with_scope_meta<F>(base_oid: u32, summary_oid: u32, ord: c_int, f: F) -> Result<bool, SiftError>
 where
     F: FnOnce(*mut c_void, *const c_void) -> Result<bool, SiftError>,
@@ -147,7 +133,6 @@ where
     }
     Ok(ok)
 }
-
 fn load_fresh_scope_synopsis(
     summary_oid: u32,
     ord: c_int,
@@ -186,7 +171,6 @@ fn load_fresh_scope_synopsis(
     crate::storage::store::pg::pg_close_index(summary.cast());
     res
 }
-
 fn scope_memo_stamp(nkeys: c_int) -> Result<Option<(u64, u64, u32)>, SiftError> {
     if nkeys < 0 {
         return Ok(None);
@@ -203,7 +187,6 @@ fn scope_memo_stamp(nkeys: c_int) -> Result<Option<(u64, u64, u32)>, SiftError> 
     };
     Ok(Some((mp_plan, ri_generation as u64, ri_command as u32)))
 }
-
 fn memo_key(base_oid: u32, summary_oid: u32, ord: c_int, ks: &[i64]) -> ScopeMemoKey {
     ScopeMemoKey {
         base_oid,
@@ -212,20 +195,12 @@ fn memo_key(base_oid: u32, summary_oid: u32, ord: c_int, ks: &[i64]) -> ScopeMem
         keys: ks.to_vec(),
     }
 }
-
-// ---- Vtable callbacks exported to `f2_store_pg.c` ----
-
-/// # Safety
-/// `SiftScopeOps.readable`.
 pub unsafe extern "C" fn sift_rs_scope_readable(rel: *mut sift_abi::HostRel) -> bool {
     run_store(rel, false, || {
         let op_scoped = super::op_dispatch_meta::scoped(rel)?;
         Ok(op_scoped)
     })
 }
-
-/// # Safety
-/// `SiftScopeOps.layout`.
 pub unsafe extern "C" fn sift_rs_scope_layout(
     rel: *mut sift_abi::HostRel,
     ord: c_int,
@@ -235,9 +210,6 @@ pub unsafe extern "C" fn sift_rs_scope_layout(
         scope_layout_storage(rel, rel.cast(), ord, out)
     })
 }
-
-/// # Safety
-/// `SiftScopeOps.derived_layout`.
 pub unsafe extern "C" fn sift_rs_scope_derived_layout(
     base: *mut c_void,
     summary: *mut c_void,
@@ -247,15 +219,9 @@ pub unsafe extern "C" fn sift_rs_scope_derived_layout(
         scope_layout_storage(base.cast(), summary, 0, out)
     })
 }
-
-/// # Safety
-/// `SiftScopeOps.key_codes`.
 pub unsafe extern "C" fn sift_rs_scope_key_codes(key_type: u32, typid: u32) -> bool {
     sift_keymap_same_kind(key_type, typid) || (sift_scope_word_type(key_type) && typid == key_type)
 }
-
-/// # Safety
-/// `SiftScopeOps.key_members`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_scope_key_members(
     heap: *mut sift_abi::HostRel,
@@ -273,60 +239,57 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
     out: *mut CScopeMemberArrays,
     router: *mut *const c_void,
 ) {
-    run_store(rel, (), || {
-        let mut errctx = [0u8; super::types::SIFT_ERRCTX_BYTES];
-        pg_errctx_push(&mut errctx, rel)?;
-        let res = (|| -> Result<(), SiftError> {
-            let (kc_distinct, kc_map, kc_values) = super::op_dispatch_meta::scope_codes(
-                rel.cast(),
-                keys.cast_mut().cast(),
-                ord,
-                nkeys,
-                u64::from(key_type),
-            )?;
-            let (km, codes, n) = (kc_map, kc_values.cast::<i64>(), kc_distinct as u32);
-            super::op_dispatch_meta::key_members(
-                heap,
-                rel,
-                snap,
-                km,
-                codes.cast(),
-                out.cast(),
-                ord,
-                u64::from(n),
-                u64::from(member_type),
-                by_key,
-            )?;
-            let count = if by_key { n as usize } else { 1 };
-            for i in 0..count {
-                // SAFETY: `router` and `out` hold `count` entries.
-                unsafe { router.add(i).write(ptr::null()) };
-                let (on, om) = unsafe { ((*out.add(i)).n, (*out.add(i)).member) };
-                if on > 0 && !om.is_null() {
-                    let span = scope_time_span(rel, quals, nquals)?;
-                    let br_router = super::op_dispatch_meta::build_router(
-                        rel,
-                        snap,
-                        unsafe { codes.add(i) }.cast(),
-                        km,
-                        (&raw const span).cast_mut().cast(),
-                        ord,
-                        if by_key { 1 } else { u64::from(n) },
-                        cx.cast(),
-                    )?;
-                    // SAFETY: `router` covers `i`.
-                    unsafe { router.add(i).write(br_router.cast_const()) };
+    unsafe {
+        run_store(rel, (), || {
+            let mut errctx = [0u8; super::types::SIFT_ERRCTX_BYTES];
+            pg_errctx_push(&mut errctx, rel)?;
+            let res = (|| -> Result<(), SiftError> {
+                let (kc_distinct, kc_map, kc_values) = super::op_dispatch_meta::scope_codes(
+                    rel.cast(),
+                    keys.cast_mut().cast(),
+                    ord,
+                    nkeys,
+                    u64::from(key_type),
+                )?;
+                let (km, codes, n) = (kc_map, kc_values.cast::<i64>(), kc_distinct as u32);
+                super::op_dispatch_meta::key_members(
+                    heap,
+                    rel,
+                    snap,
+                    km,
+                    codes.cast(),
+                    out.cast(),
+                    ord,
+                    u64::from(n),
+                    u64::from(member_type),
+                    by_key,
+                )?;
+                let count = if by_key { n as usize } else { 1 };
+                for i in 0..count {
+                    router.add(i).write(ptr::null());
+                    let (on, om) = ((*out.add(i)).n, (*out.add(i)).member);
+                    if on > 0 && !om.is_null() {
+                        let span = scope_time_span(rel, quals, nquals)?;
+                        let br_router = super::op_dispatch_meta::build_router(
+                            rel,
+                            snap,
+                            codes.add(i).cast(),
+                            km,
+                            (&raw const span).cast_mut().cast(),
+                            ord,
+                            if by_key { 1 } else { u64::from(n) },
+                            cx.cast(),
+                        )?;
+                        router.add(i).write(br_router.cast_const());
+                    }
                 }
-            }
-            Ok(())
-        })();
-        pg_errctx_pop(&mut errctx);
-        res
-    });
+                Ok(())
+            })();
+            pg_errctx_pop(&mut errctx);
+            res
+        });
+    }
 }
-
-/// # Safety
-/// `SiftScopeOps.upper_paths`.
 pub unsafe extern "C" fn sift_rs_scope_upper_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
@@ -337,9 +300,6 @@ pub unsafe extern "C" fn sift_rs_scope_upper_paths(
         super::op_dispatch_meta::upper_paths(root.cast(), input_rel, output_rel, extra)
     });
 }
-
-/// # Safety
-/// `SiftScopeOps.topk_paths`.
 pub unsafe extern "C" fn sift_rs_scope_topk_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
@@ -349,9 +309,6 @@ pub unsafe extern "C" fn sift_rs_scope_topk_paths(
         super::op_dispatch_meta::topk_paths(root.cast(), input_rel, output_rel)
     });
 }
-
-/// # Safety
-/// `SiftScopeOps.route_key`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_scope_route_key(
     root: *mut c_void,
@@ -378,9 +335,6 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
         )
     })
 }
-
-/// # Safety
-/// `SiftScopeOps.route_member`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_scope_route_member(
     root: *mut c_void,
@@ -403,9 +357,6 @@ pub unsafe extern "C" fn sift_rs_scope_route_member(
         )
     })
 }
-
-/// # Safety
-/// `SiftScopeOps.key_rows`.
 pub unsafe extern "C" fn sift_rs_scope_key_rows(
     base_oid: u32,
     summary_oid: u32,
@@ -414,78 +365,75 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
     nkeys: c_int,
     rows: *mut u64,
 ) -> bool {
-    run_store(ptr::null_mut(), false, || {
-        // SAFETY: `rows` is writable; `keys` holds `nkeys` elements.
-        unsafe { rows.write(0) };
-        if summary_oid == 0 {
-            return Ok(false);
-        }
-        let ks = unsafe { crate::guard::opt_slice(keys, nkeys.max(0) as usize) };
-        let mut syn = MaybeUninit::<CSiftScopePlanSynopsis>::zeroed();
-        // SAFETY: zero-initialized POD struct.
-        let syn_ref = unsafe { syn.assume_init_mut() };
-        if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
-            let mut total = 0u64;
-            for &k in ks {
-                let fk_p = pg_synopsis_find_key(syn_ref, k)?;
-                if !fk_p.is_null() {
-                    // SAFETY: `fk_p` is a valid `CSiftScopePlanSynopsisKey`.
-                    total += unsafe { (*fk_p).row_count };
-                } else {
-                    if pg_synopsis_may_have_key(syn_ref, k)? {
-                        total += syn_ref.median_key_rows;
-                    }
-                }
-            }
-            // SAFETY: `rows` is writable.
-            unsafe { rows.write(total) };
-            return Ok(true);
-        }
-        let stamp = scope_memo_stamp(nkeys)?;
-        if let Some((epoch, inval, cid)) = stamp {
-            let mk = memo_key(base_oid, summary_oid, ord, ks);
-            if let Some((ok, r)) =
-                SCOPE_MEMO.with(|m| m.borrow_mut().lookup_rows(epoch, &mk, inval, cid))
-            {
-                // SAFETY: `rows` is writable.
-                unsafe { rows.write(r) };
-                return Ok(ok);
-            }
-        }
-        let mut total = 0u64;
-        let ok = with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
-            let snap = pg_fresh_snap()?;
-            if snap.is_null() {
+    unsafe {
+        run_store(ptr::null_mut(), false, || {
+            rows.write(0);
+            if summary_oid == 0 {
                 return Ok(false);
             }
-            let res = (|| -> Result<bool, SiftError> {
-                let unch_unchanged =
-                    super::op_dispatch_meta::pairs_unchanged(owner, meta.cast_mut(), snap, ord)?;
-                if !unch_unchanged {
-                    return Ok(false);
-                }
+            let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
+            let mut syn = MaybeUninit::<CSiftScopePlanSynopsis>::zeroed();
+            let syn_ref = syn.assume_init_mut();
+            if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
+                let mut total = 0u64;
                 for &k in ks {
-                    if let Some(rc) = pg_scope_l2_find(meta, k)? {
-                        total += rc;
+                    let fk_p = pg_synopsis_find_key(syn_ref, k)?;
+                    if !fk_p.is_null() {
+                        total += (*fk_p).row_count;
+                    } else {
+                        if pg_synopsis_may_have_key(syn_ref, k)? {
+                            total += syn_ref.median_key_rows;
+                        }
                     }
                 }
-                Ok(true)
-            })();
-            pg_unreg_snap(snap);
-            res
-        })?;
-        // SAFETY: `rows` is writable.
-        unsafe { rows.write(total) };
-        if let Some((epoch, inval, cid)) = stamp {
-            let mk = memo_key(base_oid, summary_oid, ord, ks);
-            SCOPE_MEMO.with(|m| m.borrow_mut().store_rows(epoch, mk, inval, cid, ok, total));
-        }
-        Ok(ok)
-    })
+                rows.write(total);
+                return Ok(true);
+            }
+            let stamp = scope_memo_stamp(nkeys)?;
+            if let Some((epoch, inval, cid)) = stamp {
+                let mk = memo_key(base_oid, summary_oid, ord, ks);
+                if let Some((ok, r)) =
+                    SCOPE_MEMO.with(|m| m.borrow_mut().lookup_rows(epoch, &mk, inval, cid))
+                {
+                    rows.write(r);
+                    return Ok(ok);
+                }
+            }
+            let mut total = 0u64;
+            let ok = with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
+                let snap = pg_fresh_snap()?;
+                if snap.is_null() {
+                    return Ok(false);
+                }
+                let res = (|| -> Result<bool, SiftError> {
+                    let unch_unchanged = super::op_dispatch_meta::pairs_unchanged(
+                        owner,
+                        meta.cast_mut(),
+                        snap,
+                        ord,
+                    )?;
+                    if !unch_unchanged {
+                        return Ok(false);
+                    }
+                    for &k in ks {
+                        if let Some(rc) = pg_scope_l2_find(meta, k)? {
+                            total += rc;
+                        }
+                    }
+                    Ok(true)
+                })();
+                pg_unreg_snap(snap);
+                res
+            })?;
+            rows.write(total);
+            if let Some((epoch, inval, cid)) = stamp {
+                let mk = memo_key(base_oid, summary_oid, ord, ks);
+                SCOPE_MEMO.with(|m| m.borrow_mut().store_rows(epoch, mk, inval, cid, ok, total));
+            }
+            Ok(ok)
+        })
+    }
 }
-
-/// # Safety
-/// `SiftScopeOps.topk_window_in_reach`.
 pub unsafe extern "C" fn sift_rs_scope_topk_window_in_reach(
     base_oid: u32,
     summary_oid: u32,
@@ -511,9 +459,6 @@ pub unsafe extern "C" fn sift_rs_scope_topk_window_in_reach(
         Ok(in_reach)
     })
 }
-
-/// # Safety
-/// `SiftScopeOps.key_summary_state`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
     base_oid: u32,
@@ -525,7 +470,6 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
     dirty_members: *mut c_int,
     dirty_lookup_pages: *mut f64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         run_store(ptr::null_mut(), false, || {
             let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
@@ -539,13 +483,11 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
                         break;
                     }
                 }
-
                 published.write(pub_v);
                 dirty_members.write(0);
                 if !dirty_lookup_pages.is_null() {
                     dirty_lookup_pages.write(0.0);
                 }
-
                 return Ok(true);
             }
             let stamp = scope_memo_stamp(nkeys)?;
@@ -559,7 +501,6 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
                     if !dirty_lookup_pages.is_null() {
                         dirty_lookup_pages.write(v.dirty_lookup_pages);
                     }
-
                     return Ok(v.ok);
                 }
             }
@@ -614,13 +555,11 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
                 }
                 res
             })?;
-
             published.write(pub_v);
             dirty_members.write(dm_v);
             if !dirty_lookup_pages.is_null() {
                 dirty_lookup_pages.write(pages_v);
             }
-
             if let Some((epoch, inval, cid)) = stamp {
                 let mk = memo_key(base_oid, summary_oid, ord, ks);
                 SCOPE_MEMO.with(|m| {
@@ -632,9 +571,6 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
         })
     }
 }
-
-/// # Safety
-/// `SiftScopeOps.route_share_est`.
 pub unsafe extern "C" fn sift_rs_scope_route_share_est(
     summary_oid: u32,
     ord: c_int,
@@ -642,7 +578,6 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
     nkeys: c_int,
     share_out: *mut f64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nkeys <= 0 {
             return false;
@@ -674,7 +609,6 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
         })
     }
 }
-
 fn build_router_common(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
@@ -701,9 +635,6 @@ fn build_router_common(
     let op_router = r?;
     Ok(op_router.cast_const())
 }
-
-/// # Safety
-/// `SiftScopeOps.build_router`.
 pub unsafe extern "C" fn sift_rs_scope_build_router(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
@@ -717,9 +648,6 @@ pub unsafe extern "C" fn sift_rs_scope_build_router(
         build_router_common(index, summary, ord, snap, keys, nkeys, cx, false)
     })
 }
-
-/// # Safety
-/// `SiftScopeOps.build_member_router`.
 pub unsafe extern "C" fn sift_rs_scope_build_member_router(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
@@ -733,9 +661,6 @@ pub unsafe extern "C" fn sift_rs_scope_build_member_router(
         build_router_common(index, summary, ord, snap, members, nmembers, cx, true)
     })
 }
-
-/// # Safety
-/// `SiftScopeOps.probe_members`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_scope_probe_members(
     index: *mut sift_abi::HostRel,
@@ -763,15 +688,11 @@ pub unsafe extern "C" fn sift_rs_scope_probe_members(
         Ok(op_found)
     })
 }
-
-/// # Safety
-/// `SiftScopeOps.router_counts`.
 pub unsafe extern "C" fn sift_rs_scope_router_counts(
     r: *const CSiftScopeRouter,
     kept: *mut i64,
     total: *mut i64,
 ) {
-    // SAFETY: `r`, `kept`, `total` are valid pointers.
     unsafe {
         kept.write((*r).kept as i64);
         total.write(i64::from((*r).n));

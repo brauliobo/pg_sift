@@ -1,77 +1,53 @@
-//! Pure-Rust COW root, extent store/read/move, and object-write runtime
-//! orchestration (replaces 100% of `src/host_pg/f2_scope_pg_cow_root.c`).
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::ffi::CSiftSecDirEntry;
-use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
-#[cfg(feature = "testing")]
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::c::{sift_host_alloc, sift_host_free};
-use sift_pg_base::pg::frame::pg_rs_call;
-
-use crate::scope::store::SIFT_PAGE_PAYLOAD;
-use crate::scope::store::SIFT_SCOPE_EXTENT_BIT;
-use crate::scope::store::chunk::cow::CScopeCowDir;
-use crate::scope::store::chunk::cow::CScopeCowSpan;
-use crate::scope::store::chunk::cow::sift_rs_f2b_cow_copy_spans;
-use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::chunk::tree_types::CScopeChunkTreeHdr;
-use crate::scope::store::chunk::tree_types::CScopePackedRange;
-use crate::scope::store::cow::root::CScopeChunkExtent;
-use crate::scope::store::cow::root::sift_rs_f2b_cow_logical_to_phys;
-use crate::scope::store::cow::root::sift_rs_f2b_cow_root_crc;
-use crate::scope::store::dj_rt::sift_pg_col_meta_upgrade_minor;
-use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_validate_root_hdr;
-use crate::scope::store::impact_members::CScopeKeyRangeChunk;
-use crate::scope::store::pack_open::CSiftManifestScopeRef;
-use crate::scope::store::pack_open::sift_rs_f2b_scope_file_read;
-use crate::scope::store::pack_open::sift_rs_f2b_scope_file_seek;
-use crate::scope::store::pg_leaf::sift_host_pg_mcxt_delete;
-#[cfg(feature = "testing")]
-use crate::scope::store::pg_leaf::sift_pg_chunk_stats_add;
-use crate::scope::store::pg_leaf::sift_pg_col_meta_caps;
-use crate::scope::store::pg_leaf::sift_pg_invariant_fail;
-use crate::scope::store::pg_leaf::sift_pg_maint_can_write_since;
-use crate::scope::store::pg_leaf::sift_pg_manifest_new_gen;
-use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
-use crate::scope::store::pg_leaf::sift_pg_part_open;
-use crate::scope::store::pg_leaf::sift_pg_part_read_sec_bytes;
-use crate::scope::store::pg_leaf::sift_pg_part_write_cost;
-use crate::scope::store::pg_leaf::sift_pg_seg_corrupt;
-use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
-use crate::scope::store::types::CPartHeaderData;
-use crate::scope::store::types::CScopeWrite;
-use crate::scope::store::types::CSecInput;
-use crate::scope::store::types::CSiftExtent;
-#[cfg(feature = "testing")]
-use crate::scope::store::types::CSiftPart;
-use crate::scope::store::types::extent_slots;
-use crate::scope::store::types::payload_pages;
-use crate::scope::store::types::sift_pg_buffile_close;
-use crate::scope::store::types::sift_pg_buffile_create_temp;
-use crate::scope::store::types::sift_pg_buffile_write;
-use crate::scope::store::types::sift_pg_col_meta_compat_flags;
-use crate::scope::store::types::sift_pg_maint_step_active;
-use crate::scope::store::types::sift_pg_maint_step_spent;
-use crate::scope::store::types::sift_pg_meta_is_f2;
-use crate::scope::store::types::sift_pg_rel_nblocks;
-
-use crate::f2::scope::common::{
-    SIFT_SCOPE_COW_TARGET_PACKED, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
-};
-
 use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SMETA_L1_MEAS_ONLY};
 use crate::f2::scope::common::{
     SEC_SCOPE_CHUNK, SIFT_F21_L1_MEAS_ONLY, SIFT_F23_PAIR_JOURNAL, SIFT_F23_SCOPE_NATIVE,
     SIFT_F24_SMP2, SIFT_F25_SCOPE_OPT_SPLIT, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_NATIVE_V3,
 };
+use crate::f2::scope::common::{
+    SIFT_SCOPE_COW_TARGET_PACKED, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
+};
+use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_copy_spans};
+use crate::scope::store::chunk::tree_types::{
+    CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange,
+};
+use crate::scope::store::cow::root::{
+    CScopeChunkExtent, sift_rs_f2b_cow_logical_to_phys, sift_rs_f2b_cow_root_crc,
+};
+use crate::scope::store::dj_rt::sift_pg_col_meta_upgrade_minor;
+use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_validate_root_hdr;
+use crate::scope::store::impact_members::CScopeKeyRangeChunk;
+use crate::scope::store::pack_open::{
+    CSiftManifestScopeRef, sift_rs_f2b_scope_file_read, sift_rs_f2b_scope_file_seek,
+};
+use crate::scope::store::pg_leaf::sift_host_pg_mcxt_delete;
+#[cfg(feature = "testing")]
+use crate::scope::store::pg_leaf::sift_pg_chunk_stats_add;
+use crate::scope::store::pg_leaf::{
+    sift_pg_col_meta_caps, sift_pg_invariant_fail, sift_pg_maint_can_write_since,
+    sift_pg_manifest_new_gen, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_read_sec_bytes,
+    sift_pg_part_write_cost, sift_pg_seg_corrupt,
+};
+use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
+#[cfg(feature = "testing")]
+use crate::scope::store::types::CSiftPart;
+use crate::scope::store::types::{CPartHeaderData, CScopeWrite, CSecInput, CSiftExtent};
+use crate::scope::store::types::{
+    extent_slots, payload_pages, sift_pg_buffile_close, sift_pg_buffile_create_temp,
+    sift_pg_buffile_write, sift_pg_col_meta_compat_flags, sift_pg_maint_step_active,
+    sift_pg_maint_step_spent, sift_pg_meta_is_f2, sift_pg_rel_nblocks,
+};
+use crate::scope::store::{SIFT_PAGE_PAYLOAD, SIFT_SCOPE_EXTENT_BIT};
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::ffi::CSiftSecDirEntry;
+use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
+#[cfg(feature = "testing")]
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
 const F2B_ROOT_MAGIC: u32 = 0x5343_5232;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct RootHdr {
@@ -82,7 +58,6 @@ pub(crate) struct RootHdr {
     pub owner_gen: u64,
     pub first_gen: u64,
 }
-
 pub(crate) struct PackedOut {
     pub bytes: Vec<u8>,
     pub file: *mut sift_abi::HostBufFile,
@@ -97,7 +72,6 @@ pub(crate) struct PackedOut {
     pub nspans: u32,
     pub cap: u32,
 }
-
 impl PackedOut {
     pub(crate) fn new(
         limit: u64,
@@ -119,7 +93,6 @@ impl PackedOut {
             cap: 0,
         }
     }
-
     pub(crate) unsafe fn close(&mut self, unwind: bool, err: *mut SiftErrBuf) {
         if !self.file.is_null() {
             let _ = unsafe { sift_pg_buffile_close(&mut self.file, unwind, err) };
@@ -136,7 +109,6 @@ impl PackedOut {
         }
     }
 }
-
 pub(crate) unsafe extern "C" fn pmark_cb(arg: *mut c_void, mut off: u64, mut len: u64, tag: u16) {
     let o = unsafe { &mut *arg.cast::<PackedOut>() };
     while len > 0 {
@@ -190,7 +162,6 @@ pub(crate) unsafe extern "C" fn pmark_cb(arg: *mut c_void, mut off: u64, mut len
         len -= tk;
     }
 }
-
 pub(crate) unsafe extern "C" fn pmark_reused_cb(
     arg: *mut c_void,
     oo: u64,
@@ -222,7 +193,6 @@ pub(crate) unsafe extern "C" fn pmark_reused_cb(
     }
     ok
 }
-
 pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, len: u64) {
     let o = unsafe { &mut *arg.cast::<PackedOut>() };
     unsafe {
@@ -258,7 +228,6 @@ pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, 
         });
     }
 }
-
 pub(crate) unsafe extern "C" fn pread_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     let o = unsafe { &mut *arg.cast::<PackedOut>() };
     let ph = unsafe {
@@ -281,7 +250,6 @@ pub(crate) unsafe extern "C" fn pread_cb(arg: *mut c_void, off: u64, len: u64, d
         }
     }
 }
-
 pub(crate) unsafe extern "C" fn pwrite_at_cb(
     arg: *mut c_void,
     off: u64,
@@ -310,11 +278,9 @@ pub(crate) unsafe extern "C" fn pwrite_at_cb(
         }
     }
 }
-
 pub(crate) unsafe extern "C" fn spent_cb() -> bool {
     sift_pg_maint_step_spent()
 }
-
 pub(crate) unsafe extern "C" fn file_read_fill_cb(
     arg: *mut c_void,
     off: u64,
@@ -327,14 +293,12 @@ pub(crate) unsafe extern "C" fn file_read_fill_cb(
         });
     }
 }
-
 #[inline]
 pub(crate) fn fits_inl(l: u64) -> bool {
     let aligned = (l + 7) & !7;
     aligned
         <= (SIFT_PAGE_PAYLOAD - size_of::<CPartHeaderData>() - size_of::<CSiftSecDirEntry>()) as u64
 }
-
 #[inline]
 pub(crate) unsafe fn part_cost(rel: *mut HostRel, l: u64, inl: bool) -> u64 {
     let np = if inl { 0 } else { payload_pages(l) };
@@ -343,7 +307,6 @@ pub(crate) unsafe fn part_cost(rel: *mut HostRel, l: u64, inl: bool) -> u64 {
             / size_of::<CSiftExtent>()) as u32;
     unsafe { sift_pg_part_write_cost(rel, np, ninline) }
 }
-
 #[inline]
 unsafe fn ne_cost(rel: *mut HostRel, off: u64, len: u64) -> u64 {
     if len == 0 || (off & SIFT_SCOPE_EXTENT_BIT) != 0 {
@@ -352,7 +315,6 @@ unsafe fn ne_cost(rel: *mut HostRel, off: u64, len: u64) -> u64 {
         unsafe { part_cost(rel, len, fits_inl(len)) }
     }
 }
-
 pub(crate) unsafe fn enable_meas_only(
     rel: *mut HostRel,
     fl: u32,
@@ -397,7 +359,6 @@ pub(crate) unsafe fn enable_meas_only(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn read_root_hdr(
     rel: *mut HostRel,
     part_ptr: *const sift_pg_col::host::types::CSiftPart,
@@ -405,7 +366,6 @@ pub(crate) unsafe fn read_root_hdr(
     out: *mut *mut CScopeChunkExtent,
     err: *mut SiftErrBuf,
 ) -> Result<RootHdr, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (part, se) = (&*part_ptr, &*sec);
         if se.len < size_of::<RootHdr>() as u64 {
@@ -486,13 +446,11 @@ pub(crate) unsafe fn read_root_hdr(
         Ok(h)
     }
 }
-
 #[repr(C)]
 struct PSlice {
     pk: *const CScopeWrite,
     st: u64,
 }
-
 unsafe extern "C" fn fill_slice_cb(a: *mut c_void, o: u64, l: u64, d: *mut c_char) {
     let s = unsafe { &*a.cast::<PSlice>() };
     let pk = unsafe { &*s.pk };
@@ -500,7 +458,6 @@ unsafe extern "C" fn fill_slice_cb(a: *mut c_void, o: u64, l: u64, d: *mut c_cha
         unsafe { rfn(pk.arg, s.st + o, l, d.cast()) };
     }
 }
-
 #[cfg(feature = "testing")]
 unsafe fn note_part_blocks(p_ptr: *const CSiftPart) {
     let p = unsafe { &*p_ptr };
@@ -510,7 +467,6 @@ unsafe fn note_part_blocks(p_ptr: *const CSiftPart) {
     }
     sift_pg_chunk_stats_add(11, b * (BLCKSZ as u64));
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn store_extent(
     rel: *mut HostRel,
@@ -524,7 +480,6 @@ unsafe fn store_extent(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if len == 0 {
             *off = 0;
@@ -539,7 +494,6 @@ unsafe fn store_extent(
             if !ok {
                 return sift_pg_invariant_fail(c"invalid scope chunk reuse".as_ptr(), err);
             }
-
             let src = *(*old_ptr).extents.add(pv as usize);
             *ex.add(sl as usize) = CScopeChunkExtent {
                 chunk_gen: src.chunk_gen,
@@ -547,7 +501,6 @@ unsafe fn store_extent(
                 header_blk: src.header_blk,
                 extent_count: src.extent_count,
             };
-
             #[cfg(feature = "testing")]
             {
                 sift_pg_chunk_stats_add(9, 1);
@@ -611,7 +564,6 @@ unsafe fn store_extent(
                     note_part_blocks(pt);
                 }
                 let total_ext = (*pt).hdr.total_extents;
-
                 *ex.add(sl as usize) = CScopeChunkExtent {
                     chunk_gen: rf.meta_gen,
                     len,
@@ -629,14 +581,12 @@ unsafe fn store_extent(
         SiftStatus::Ok
     }
 }
-
 #[repr(C)]
 struct RootOut {
     hdr: RootHdr,
     exts: *mut CScopeChunkExtent,
     pk: *const CScopeWrite,
 }
-
 unsafe extern "C" fn fill_root_cb(
     a: *mut c_void,
     mut off: u64,
@@ -679,7 +629,6 @@ unsafe extern "C" fn fill_root_cb(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn write_root_object(
     rel: *mut HostRel,
@@ -695,7 +644,6 @@ pub(crate) unsafe fn write_root_object(
     ref_out: *mut CSiftManifestScopeRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nch = usize::from(tree.nchunks);
         let mut chs = vec![core::mem::zeroed::<CScopeKeyRangeChunk>(); nch];
@@ -730,7 +678,6 @@ pub(crate) unsafe fn write_root_object(
         let rfn = (*pk).read.unwrap();
         let wfn = (*pk).write_at.unwrap();
         let pk_arg = (*pk).arg;
-
         rfn(
             pk_arg,
             tree.chunks_off,
@@ -748,7 +695,6 @@ pub(crate) unsafe fn write_root_object(
                 orng.as_mut_ptr().cast(),
             );
         }
-
         if sift_pg_maint_step_active() {
             let mut cost =
                 part_cost(rel, sec_len, false) + ne_cost(rel, tree.reserved[0], tree.reserved[1]);
@@ -772,10 +718,12 @@ pub(crate) unsafe fn write_root_object(
             crate::try_status!(sift_pg_manifest_new_gen(rel, 1, &mut gen_id, err));
         }
         rt.hdr.owner_gen = gen_id;
-        let st = sift_pg_manifest_new_gen(rel, u64::from(nextents), &mut rt.hdr.first_gen, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(sift_pg_manifest_new_gen(
+            rel,
+            u64::from(nextents),
+            &mut rt.hdr.first_gen,
+            err
+        ));
         let mut exts = vec![CScopeChunkExtent::default(); nextents as usize];
         rt.exts = exts.as_mut_ptr();
         let (mut _is_sc, mut mn, mut _ext, mut f25_ok) = (false, 0u16, false, false);
@@ -815,14 +763,12 @@ pub(crate) unsafe fn write_root_object(
                 err,
             ));
         }
-
         wfn(
             pk_arg,
             tree.chunks_off,
             chs.as_ptr().cast(),
             (nch * size_of::<CScopeKeyRangeChunk>()) as u64,
         );
-
         for (i, a) in aux.iter_mut().enumerate() {
             let alen = a[1];
             crate::try_status!(store_extent(
@@ -867,7 +813,6 @@ pub(crate) unsafe fn write_root_object(
                     err,
                 ));
             }
-
             wfn(
                 pk_arg,
                 oat,
@@ -886,7 +831,6 @@ pub(crate) unsafe fn write_root_object(
                 return SiftStatus::ErrCorruptIndex;
             }
         }
-
         wfn(
             pk_arg,
             0,

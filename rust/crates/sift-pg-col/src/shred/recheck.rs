@@ -1,23 +1,8 @@
-//! Live C-ABI cutover for `src/col/shred/recheck.c` (`sift_shred_recheck_*`).
-//!
-//! Handles recheck routing, JSON cast/text-IO dispatch, recordset poisoning, and
-//! error capture in Rust; delegates PG `InputFunctionCallSafe`, `fmgr_info`,
-//! `errsave`, `format_type_be`, and `JsonbToCString` to tiny `SIFT_HOST_TRY`
-//! hooks.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
-
-use sift_abi::HostMemCtx;
-#[cfg(feature = "testing")]
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 #[cfg(feature = "testing")]
 use crate::c::sift_host_alloc;
 use crate::c::sift_host_free;
 use crate::host::types::CSiftShredSpec;
+use crate::{common::SRC_JSONCAST, common::SRC_TEXTIO};
 use crate::{
     shred::abi::CSiftShred, shred::abi::SIFT_SHRED_BOOL, shred::abi::SIFT_SHRED_FLOAT4,
     shred::abi::SIFT_SHRED_FLOAT8, shred::abi::SIFT_SHRED_INT2, shred::abi::SIFT_SHRED_INT4,
@@ -36,13 +21,16 @@ use crate::{
     shred::pg::CR3JsonbVal, shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL,
     shred::pg::JBV_NUMERIC, shred::pg::JBV_STRING,
 };
-
-use crate::{common::SRC_JSONCAST, common::SRC_TEXTIO};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
+#[cfg(feature = "testing")]
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SRG_RECORDSET: u8 = 1;
-
 const ERRCODE_INVALID_PARAM_TAG: c_int = 1;
 const ERRCODE_NUMERIC_OUT_OF_RANGE_TAG: c_int = 2;
-
 /// C-ABI mirror of `SiftShredRecheck` in `src/col/shred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,9 +43,7 @@ pub struct CSiftShredRecheck {
     pub poison_grp: c_int,
     pub err_cx: *mut HostMemCtx,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftShredRecheck>() == 56);
-
 #[cfg(feature = "testing")]
 use crate::shred::host::sift_r3_recheck_init_fmgr;
 use crate::{
@@ -67,7 +53,6 @@ use crate::{
     shred::host::sift_r3_recheck_json_null_cast_raises, shred::host::sift_r3_recheck_numeric_int8,
     shred::host::sift_r3_recheck_save_error, shred::host::sift_r3_recheck_value_text,
 };
-
 fn leaf_type(t: c_int) -> u32 {
     match t {
         SIFT_SHRED_INT2 => INT2OID,
@@ -77,38 +62,32 @@ fn leaf_type(t: c_int) -> u32 {
         _ => FLOAT8OID,
     }
 }
-
 unsafe fn keep_error(rc: &mut CSiftShredRecheck, edata: *mut sift_abi::PgErrorData) {
     if rc.err.is_null() {
         rc.err = edata.cast();
     }
 }
-
 fn save_error(rc: &mut CSiftShredRecheck, code_tag: c_int, msg: &str) -> Result<(), SiftError> {
-    let mut buf = Vec::with_capacity(msg.len() + 1);
-    buf.extend_from_slice(msg.as_bytes());
-    buf.push(0);
-    // SAFETY: `sift_r3_recheck_save_error` saves ErrorData in `rc.err_cx`.
-    let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_recheck_save_error(rc.err_cx, code_tag, buf.as_ptr().cast(), output, eb)
-    })?;
-    // SAFETY: `rc` is valid.
-    unsafe { keep_error(rc, edata) };
-    Ok(())
+    unsafe {
+        let mut buf = Vec::with_capacity(msg.len() + 1);
+        buf.extend_from_slice(msg.as_bytes());
+        buf.push(0);
+        let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_save_error(rc.err_cx, code_tag, buf.as_ptr().cast(), output, eb)
+        })?;
+        keep_error(rc, edata);
+        Ok(())
+    }
 }
-
 unsafe fn convert(
     sh: *mut CSiftShred,
     rc: &mut CSiftShredRecheck,
     col: c_int,
     text: *mut c_char,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ty = (*(*rc.spec).cols.add(col as usize)).ty;
-        let mut ok = false;
-        let mut ival = 0i64;
-        let mut fval = 0.0f64;
+        let (mut ok, mut ival, mut fval) = (false, 0i64, 0.0f64);
         let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_recheck_input_call_safe(
                 rc.in_fns, col, ty, rc.err_cx, text, &mut ok, &mut ival, &mut fval, output, eb,
@@ -120,7 +99,6 @@ unsafe fn convert(
             if grp >= 0 && *rc.grp.add(grp as usize) == SRG_RECORDSET {
                 rc.poison_grp = grp;
             }
-
             return Ok(false);
         }
         match ty {
@@ -135,9 +113,7 @@ unsafe fn convert(
         Ok(true)
     }
 }
-
 fn format_type_string(to: u32) -> Result<String, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_recheck_format_type(to, output, eb)
@@ -147,9 +123,7 @@ fn format_type_string(to: u32) -> Result<String, SiftError> {
         Ok(s)
     }
 }
-
 fn cast_error(rc: &mut CSiftShredRecheck, v: &CR3JsonbVal, to: u32) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let kind = match v.ty {
             JBV_STRING => "string",
@@ -168,7 +142,6 @@ fn cast_error(rc: &mut CSiftShredRecheck, v: &CR3JsonbVal, to: u32) -> Result<()
         save_error(rc, ERRCODE_INVALID_PARAM_TAG, &msg)
     }
 }
-
 unsafe fn cast_number(
     sh: *mut CSiftShred,
     rc: &mut CSiftShredRecheck,
@@ -176,7 +149,6 @@ unsafe fn cast_number(
     num: *const c_void,
     to: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if to == FLOAT4OID || to == FLOAT8OID {
             let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -204,14 +176,12 @@ unsafe fn cast_number(
         Ok(true)
     }
 }
-
 unsafe fn recheck_leaf(
     sh: *mut CSiftShred,
     v: &CR3JsonbVal,
     rc: &mut CSiftShredRecheck,
     col: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mode, ty) = (
             *rc.col.add(col as usize),
@@ -240,24 +210,20 @@ unsafe fn recheck_leaf(
         if !is_textual(ty) {
             return convert(sh, rc, col, text);
         }
-
         let len = CStr::from_ptr(text).to_bytes().len() as c_int;
         (*sh).any_length = true;
         let res = shred_string_impl(sh, text, len);
         sift_host_free(text);
         (*sh).any_length = false;
         res?;
-
         Ok(true)
     }
 }
-
 pub unsafe fn recheck_value_impl(
     sh: *mut CSiftShred,
     v: &CR3JsonbVal,
     rc_ptr: *mut CSiftShredRecheck,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rc = &mut *rc_ptr;
         let arr = v.ty == JBV_BINARY && sift_r3_jb_container_is_array(v.ptr);
@@ -285,7 +251,6 @@ pub unsafe fn recheck_value_impl(
                         ERRCODE_INVALID_PARAM_TAG,
                         "argument of jsonb_to_recordset must be an array of objects",
                     )?;
-
                     rc.poison_grp = id;
                 }
                 shred_null_impl(sh)?;
@@ -295,13 +260,11 @@ pub unsafe fn recheck_value_impl(
                 if arr || *rc.grp.add(id as usize) != SRG_RECORDSET {
                     return Ok(false);
                 }
-
                 save_error(
                     rc,
                     ERRCODE_INVALID_PARAM_TAG,
                     "cannot call jsonb_to_recordset on a non-array",
                 )?;
-
                 if v.ty != JBV_NULL {
                     return Ok(false);
                 }
@@ -312,9 +275,7 @@ pub unsafe fn recheck_value_impl(
         }
     }
 }
-
 pub unsafe fn recheck_settle_impl(sh: *mut CSiftShred, rc: *mut CSiftShredRecheck) {
-    // SAFETY: caller guarantees valid `sh` and `rc`.
     unsafe {
         if (*rc).poison_grp >= 0 {
             sift_shred_poison(sh);
@@ -322,16 +283,12 @@ pub unsafe fn recheck_settle_impl(sh: *mut CSiftShred, rc: *mut CSiftShredRechec
         }
     }
 }
-
-/// # Safety
-/// `mcxt` valid `MemoryContext`; `spec` valid; `out` writable.
 #[cfg(feature = "testing")]
 pub unsafe fn sift_rs_shred_recheck_create(
     mcxt: *mut HostMemCtx,
     spec: *const CSiftShredSpec,
     out: *mut *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let rc_ptr = sift_host_alloc(
@@ -371,7 +328,6 @@ pub unsafe fn sift_rs_shred_recheck_create(
         let in_fns = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, output, eb)
         })?;
-
         *rc_ptr = CSiftShredRecheck {
             spec,
             col,
@@ -382,18 +338,13 @@ pub unsafe fn sift_rs_shred_recheck_create(
             err_cx,
         };
         *out = rc_ptr;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// `rc` must be a valid `SiftShredRecheck`.
 pub unsafe fn sift_shred_recheck_begin(rc: *mut CSiftShredRecheck) {
     if rc.is_null() {
         return;
     }
-    // SAFETY: resets `rc.err_cx` and clears per-document error/poison state.
     unsafe {
         sift_r3_memctx_reset((*rc).err_cx);
         (*rc).err = ptr::null_mut();

@@ -1,5 +1,4 @@
 use super::*;
-
 unsafe fn spec_row_delta_info(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
 ) -> (
@@ -10,9 +9,7 @@ unsafe fn spec_row_delta_info(
 ) {
     let mut spec_shape = SiftScopeShapeC::default();
     let mut bin_cut: *const [f64; 2] = ptr::null();
-    let mut taken_src = ptr::null();
-    let mut moves = false;
-    // SAFETY: reads spec row-delta fields.
+    let (mut taken_src, mut moves) = (ptr::null(), false);
     unsafe {
         sift_f2a_spec_row_delta_info(
             spec,
@@ -24,37 +21,37 @@ unsafe fn spec_row_delta_info(
     }
     (spec_shape, bin_cut, taken_src, moves)
 }
-
 unsafe fn with_l2_and_psub(
     old: *const SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
     on_loaded: impl FnOnce(&mut SiftKeySubStateC, *mut c_void) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: `p` is valid.
-    let pr = unsafe { &*p };
-    let mut l2 = MaybeUninit::<SiftKeySubStateC>::zeroed();
-    let mut lok = false;
-    // SAFETY: loads L2 state.
-    let st = unsafe {
-        sift_rs_f2a_scope_load_l2_state(old, pr.old, pr.old_ord, l2.as_mut_ptr(), &mut lok, err)
-    };
-    if !st.is_ok() || !lok {
-        return st;
+    unsafe {
+        let pr = &*p;
+        let mut l2 = MaybeUninit::<SiftKeySubStateC>::zeroed();
+        let mut lok = false;
+        let st = sift_rs_f2a_scope_load_l2_state(
+            old,
+            pr.old,
+            pr.old_ord,
+            l2.as_mut_ptr(),
+            &mut lok,
+            err,
+        );
+        if !st.is_ok() || !lok {
+            return st;
+        }
+        let mut l2 = l2.assume_init();
+        let mut psub = ptr::null_mut();
+        let st = sift_rs_f2a_psub_begin(old, p, pr.old_ord, &l2, &mut psub, err);
+        if !st.is_ok() {
+            sift_scope_sub_state_free(&mut l2);
+            return st;
+        }
+        on_loaded(&mut l2, psub)
     }
-    // SAFETY: `l2` is initialized when `lok` is true.
-    let mut l2 = unsafe { l2.assume_init() };
-    let mut psub = ptr::null_mut();
-    // SAFETY: starts partition subtract context.
-    let st = unsafe { sift_rs_f2a_psub_begin(old, p, pr.old_ord, &l2, &mut psub, err) };
-    if !st.is_ok() {
-        // SAFETY: frees `l2`.
-        unsafe { sift_scope_sub_state_free(&mut l2) };
-        return st;
-    }
-    on_loaded(&mut l2, psub)
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn finish_patch_plan(
     job: *mut crate::cube::abi::RustRefreshJob,
@@ -71,7 +68,6 @@ unsafe fn finish_patch_plan(
     hit_granules: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut status = SiftStatus::Ok;
         if ok {
@@ -115,13 +111,11 @@ unsafe fn finish_patch_plan(
                 }
             }
             pfree(patched);
-
             if !status.is_ok() {
                 return Err(status);
             }
             return Ok(false);
         }
-
         sift_scope_keep_l2(p, l2);
         let pr = &mut *p;
         pr.patched_nodes = patched;
@@ -150,11 +144,6 @@ unsafe fn finish_patch_plan(
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_scope_take_rows`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     old: *const SiftScopeMetaC,
@@ -171,7 +160,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_row_delta(8);
         let (oldr, dr, pr) = {
@@ -188,12 +176,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
         {
             return SiftStatus::Ok;
         }
-
         with_l2_and_psub(old, p, err, |l2, psub| {
-            let mut sub_granules = ptr::null_mut();
-            let mut new_l0_slices = 0u32;
+            let (mut sub_granules, mut new_l0_slices) = (ptr::null_mut(), 0u32);
             sift_f2a_refresh_job_row_delta_info(job, &mut sub_granules, &mut new_l0_slices);
-
             let mut dl = Delta {
                 spec_shape,
                 bin_cut,
@@ -215,7 +200,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
                 sift_scope_sub_state_free(l2);
                 return st;
             }
-
             let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
             let raw_u32_slice = |p: *const u32, n: u32| -> &[u32] {
                 if n > 0 && !p.is_null() {
@@ -251,7 +235,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn run_l1_patch_loop(
     job: *mut crate::cube::abi::RustRefreshJob,
@@ -274,7 +257,6 @@ unsafe fn run_l1_patch_loop(
         &mut [bool; 4],
     ) -> Result<bool, SiftStatus>,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let patched = palloc(
             (l1_count as usize).max(1) * size_of::<SiftKeyNodeRecC>(),
@@ -283,8 +265,7 @@ unsafe fn run_l1_patch_loop(
         .cast::<SiftKeyNodeRecC>();
         let mut loss = [SiftScopeSubLossC::default(); 4];
         let mut time_lost = [false; 4];
-        let mut found = 0u32;
-        let mut ok = true;
+        let (mut found, mut ok) = (0u32, true);
         let mut step_err = SiftStatus::Ok;
         for i in 0..l1_count {
             if !ok {
@@ -327,7 +308,6 @@ unsafe fn run_l1_patch_loop(
             );
             return Err(step_err);
         }
-
         finish_patch_plan(
             job,
             old,
@@ -345,7 +325,6 @@ unsafe fn run_l1_patch_loop(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn patch_mem_node(
     dl: &mut Delta,
@@ -363,7 +342,6 @@ unsafe fn patch_mem_node(
     next_new_sid: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
             return Ok(false);
@@ -378,7 +356,6 @@ unsafe fn patch_mem_node(
         let mut grans: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
         let mut ok = true;
         let mut status = SiftStatus::Ok;
-
         for gref in refs.iter_mut().take(nd.nrefs as usize) {
             if !ok || !status.is_ok() {
                 break;
@@ -413,7 +390,6 @@ unsafe fn patch_mem_node(
             if !status.is_ok() {
                 sift_scube_free(slice.as_mut_ptr());
                 sift_scope_sub_state_free(&mut g_st);
-
                 break;
             }
             let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
@@ -424,15 +400,13 @@ unsafe fn patch_mem_node(
                 sift_f2a_mcxt_delete(gran_cx);
                 sift_scube_free(slice.as_mut_ptr());
                 sift_scope_sub_state_free(&mut g_st);
-
                 break;
             }
             if !dl.sub_granules.is_null() {
                 *dl.sub_granules += 1;
             }
             let rb = rows.as_rows();
-            let mut live_rows = 0u32;
-            let mut rem_rows = 0u32;
+            let (mut live_rows, mut rem_rows) = (0u32, 0u32);
             for r in 0..rb.n {
                 let ri = r as usize;
                 if !rb.excluded.is_null() {
@@ -471,7 +445,6 @@ unsafe fn patch_mem_node(
             if !status.is_ok() {
                 sift_scube_free(slice.as_mut_ptr());
                 sift_scope_sub_state_free(&mut g_st);
-
                 break;
             }
             if live_rows == 0 {
@@ -502,7 +475,6 @@ unsafe fn patch_mem_node(
             }
             *found += 1;
         }
-
         apply_node_patch_and_sub(
             old,
             nd,
@@ -521,18 +493,12 @@ unsafe fn patch_mem_node(
             &mut ok,
             err,
         );
-
         if !status.is_ok() {
             return Err(status);
         }
         Ok(ok)
     }
 }
-
-/// FFI entrypoint for `sift_scope_patch_membership`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     old: *const SiftScopeMetaC,
@@ -547,15 +513,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         if d.is_null() || nhits == 0 || src.is_null() {
             return SiftStatus::Ok;
         }
         let (oldr, dr, pr) = (&*old, &*d, &mut *p);
-        let mut has_rows_cb = false;
-        let mut has_cube_cb = false;
+        let (mut has_rows_cb, mut has_cube_cb) = (false, false);
         sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb);
         if dr.rows_only
             || dr.nmembers == 0
@@ -574,14 +538,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                 return SiftStatus::Ok;
             }
         }
-
         with_l2_and_psub(old, p, err, |l2, psub| {
             let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(spec);
-            let mut sub_granules = ptr::null_mut();
-            let mut cur_new_l0 = 0u32;
+            let (mut sub_granules, mut cur_new_l0) = (ptr::null_mut(), 0u32);
             sift_f2a_refresh_job_row_delta_info(job, &mut sub_granules, &mut cur_new_l0);
             let mut next_new_sid = oldr.hdr.nl0_slices + cur_new_l0;
-
             let mut dl = Delta {
                 spec_shape,
                 bin_cut,
@@ -598,7 +559,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                 slices: Vec::new(),
                 sub_granules,
             };
-
             let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
             let hits_s = core::slice::from_raw_parts(hits, nhits as usize);
             let gone = sift_dset_gone_dirty(d);
@@ -649,13 +609,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
         })
     }
 }
-
-/// C-ABI export for `sift_scope_free_taken`.
-///
-/// # Safety
-/// `p` must be valid.
 pub unsafe fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_row_delta(9);
         let pr = &mut *p;
@@ -663,22 +617,15 @@ pub unsafe fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
         for i in 0..(pr.nslices as usize) {
             pfree((*slices.add(i)).bytes.cast::<c_void>());
         }
-
         pfree(pr.slices);
         pfree(pr.taken);
     }
 }
-
-/// C-ABI export for `sift_scope_slice_swaps`.
-///
-/// # Safety
-/// `plans` must be valid for `nplans` entries.
 pub unsafe fn sift_scope_slice_swaps(
     plans: *const SiftCubeKeyPlanC,
     nplans: u32,
     nl0: u32,
 ) -> *mut *const SiftSliceSwapC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_row_delta(10);
         let swap = palloc(

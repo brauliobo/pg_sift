@@ -2,9 +2,7 @@
 use super::*;
 use crate::plan::host::client::list_length;
 use crate::plan::host::inlines::{read_fields, scalar_array};
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{invoke, pg};
 pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;
     let [k, sub, _, _] = io.i;
@@ -106,7 +104,6 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             _ => {
                 let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
                 let ps_buf = pg::alloc(crate::plan::host::client::struct_size(SZ_SIFTAGGSPEC))?;
-                // SAFETY: `sp` is valid `*const SiftAggSpec` copied into `ps_buf`.
                 unsafe {
                     ptr::copy_nonoverlapping(
                         sp.cast::<u8>(),
@@ -181,7 +178,6 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 pa = FD_PATH_PARALLEL_AWARE,
                 ps = FD_PATH_PARALLEL_SAFE
             );
-            // SAFETY: `sift_ap_s1_cb(2/3)` return static `&sift_hybrid_*_plan_methods`.
             let meth = unsafe { sift_ap_s1_cb(if sub != 0 { 3 } else { 2 }) };
             fd_set_batch(
                 cs,
@@ -230,7 +226,6 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 let [opno, coll] = fd_batch(u2p(a1), [FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID]);
                 let oa = pg::operator_info(opno)?;
                 let arr = pg::make_or_copy(19, core::ptr::null_mut())?;
-                // ARRAY_SUBLINK == 6
                 fd_set_batch(
                     arr,
                     [
@@ -273,7 +268,6 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     return Ok(0);
                 }
                 let m = fd_get(u2p(a0), FD_CUSTOMSCAN_METHODS);
-                // SAFETY: `sift_ap_s1_cb(2/3)` return static `&sift_hybrid_*_plan_methods`.
                 let (m1, m2) = unsafe { (p2u(sift_ap_s1_cb(2)), p2u(sift_ap_s1_cb(3))) };
                 Ok(u64::from(m == m1 || m == m2))
             }

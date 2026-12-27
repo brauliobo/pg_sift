@@ -1,5 +1,3 @@
-//! Columnar scope declaration, host hooks, journal, construction, staleness, and trampolines.
-
 pub mod decl;
 pub mod declaration;
 mod ffi;

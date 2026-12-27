@@ -1,31 +1,21 @@
-//! C-ABI FFI cutover for `src/col/f2/sink/ext_image.c` (`col/f2/sink/ext_int.h`):
-//! - `sift_f2_pull_image_elems`
-//! - `sift_f2_pull_image_group`
-
+use crate::consts::ARRAY_END;
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_pull_image_finish, sift_f2e_pg_pull_image_view,
     sift_f2e_pg_pull_read_and_patch_images,
 };
+use crate::sink::slice::make_strview;
+use crate::source::predicate_sets::CSiftArrImg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
-use sift_vec::VEC_PAD;
-
-use crate::sink::slice::make_strview;
-use crate::source::predicate_sets::CSiftArrImg;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftStrView, SVEC_I64, SVEC_STRVIEW};
-use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
-
-use crate::consts::ARRAY_END;
 use sift_pg_base::abi::consts::SIFT_ARR_TEXT;
+use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
+use sift_vec::VEC_PAD;
 const ARRAY_NULL: i32 = 1;
-
 /// C-ABI mirror of `SiftStrCell` (`src/col/granule/granule.h`).
 pub use sift_pg_base::abi::sift_types::CSiftStrCell;
-
-/// Extracted `SiftF2Pull` fields for image-array group decoding.
 #[derive(Copy, Clone, Debug)]
 pub struct CPullImageView {
     pub n: u32,
@@ -33,15 +23,11 @@ pub struct CPullImageView {
     pub image_kind: u32,
     pub poison: *mut u64,
 }
-
 use sift_pg_agg_exec::sift_host_alloc_huge;
-
 #[inline]
 unsafe fn bit_set(bits: *mut u64, i: u32) {
-    // SAFETY: caller guarantees `i >> 6` is within `bits`.
     unsafe { *bits.add((i >> 6) as usize) |= 1u64 << (i & 63) };
 }
-
 unsafe fn put_elems(
     img: &CSiftStrCell,
     kind: u32,
@@ -50,7 +36,6 @@ unsafe fn put_elems(
     sval: *mut CSiftStrView,
     valid: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a = CSiftArrImg {
             p: ptr::null(),
@@ -61,9 +46,7 @@ unsafe fn put_elems(
             nullmap: ptr::null(),
             kind: 0,
         };
-        let mut ep = ptr::null();
-        let mut elen = 0u32;
-        let mut v = 0i64;
+        let (mut ep, mut elen, mut v) = (ptr::null(), 0u32, 0i64);
         let _ = sift_arr_img_open(
             ptr::from_mut(&mut a).cast(),
             kind,
@@ -89,7 +72,6 @@ unsafe fn put_elems(
         step == ARRAY_END
     }
 }
-
 unsafe fn load_pull_image_view(p: *mut c_void, g: c_int) -> CPullImageView {
     let mut iv = CPullImageView {
         n: 0,
@@ -97,23 +79,15 @@ unsafe fn load_pull_image_view(p: *mut c_void, g: c_int) -> CPullImageView {
         image_kind: 0,
         poison: ptr::null_mut(),
     };
-    // SAFETY: non-throwing accessor.
     unsafe { sift_f2e_pg_pull_image_view(p, g, &mut iv) };
     iv
 }
-
-/// Decodes elements from detoasted array images `img[0..p->n]` for pull group `g`
-/// (`sift_f2_pull_image_elems`).
-///
-/// # Safety
-/// `p`, `img`, and `tag` must be valid for `p->n` rows.
 pub unsafe fn sift_f2_pull_image_elems(
     p: *mut c_void,
     g: c_int,
     img: *const CSiftStrCell,
     tag: *const u8,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() {
             return;
@@ -122,7 +96,6 @@ pub unsafe fn sift_f2_pull_image_elems(
         let n = iv.n;
         let words = n.div_ceil(64);
         let text = iv.image_kind == SIFT_ARR_TEXT;
-
         use crate::common::host_alloc_typed;
         let (lengths, offsets, blocks, doc_valid) = (
             host_alloc_typed::<u32>(ptr::null_mut(), (n as usize) + 1, 4, true),
@@ -133,12 +106,10 @@ pub unsafe fn sift_f2_pull_image_elems(
         if lengths.is_null() || offsets.is_null() || blocks.is_null() || doc_valid.is_null() {
             return;
         }
-
         let (imgs, tags) = (
             sift_pg_base::guard::opt_slice(img, n as usize),
             sift_pg_base::guard::opt_slice(tag, n as usize),
         );
-
         let mut total = 0u32;
         for r in 0..n as usize {
             *offsets.add(r) = total;
@@ -165,10 +136,8 @@ pub unsafe fn sift_f2_pull_image_elems(
                 bit_set(iv.poison, r as u32);
                 continue;
             }
-
             bit_set(doc_valid, r as u32);
             *lengths.add(r) = a.nitems;
-
             total += a.nitems;
         }
         *offsets.add(n as usize) = total;
@@ -176,7 +145,6 @@ pub unsafe fn sift_f2_pull_image_elems(
             let idx = (b.saturating_mul(64)).min(n) as usize;
             *blocks.add(b as usize) = *offsets.add(idx);
         }
-
         let elem_w = if text {
             size_of::<CSiftStrView>()
         } else {
@@ -191,7 +159,6 @@ pub unsafe fn sift_f2_pull_image_elems(
         if data.is_null() || valid.is_null() {
             return;
         }
-
         for (r, img_cell) in imgs.iter().enumerate().take(n as usize) {
             let is_doc = ((*doc_valid.add(r >> 6)) >> (r & 63)) & 1 != 0;
             if is_doc {
@@ -208,22 +175,13 @@ pub unsafe fn sift_f2_pull_image_elems(
                 }
             }
         }
-
         let child_type = if text { SVEC_STRVIEW } else { SVEC_I64 };
-
         sift_f2e_pg_pull_image_finish(
             p, g, n, total, doc_valid, blocks, lengths, offsets, data, valid, child_type,
         );
     }
 }
-
-/// Reads granule image strings + tags, applies col_delta patches, and decodes elements
-/// (`sift_f2_pull_image_group`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull`.
 pub unsafe fn sift_f2_pull_image_group(p: *mut c_void, g: c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() {
             return;
@@ -236,7 +194,6 @@ pub unsafe fn sift_f2_pull_image_group(p: *mut c_void, g: c_int) {
         if img.is_null() || tag.is_null() {
             return;
         }
-
         sift_f2e_pg_pull_read_and_patch_images(
             p,
             iv.leaf,

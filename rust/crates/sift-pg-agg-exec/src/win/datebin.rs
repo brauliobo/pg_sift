@@ -1,36 +1,21 @@
-//! Live C-ABI exports for `src/agg/engine.h`, replacing `src/agg/win/datebin.c` (994 LOC).
-//!
-//! Covers `sift_datebin_*`, `sift_numavg_exact`, and the control-flow-inverted `SiftWinx`
-//! streaming window executor backed by `sift-agg-exec` and `sift_host_buffile_*` (zero
-//! PG callbacks or `siglongjmp` unwinds across Rust frames).
-
+use crate::abi::vec::{CSiftBatchSel, CSiftI128, CSiftInterval16};
+use crate::shared::exec_abi_vec::CSiftVec;
 use crate::sweep::state::SDB_OK;
+use crate::win::tseries::{CSiftDateBin, sift_datebin_batch_run, sift_datebin_row};
 use core::ffi::{c_char, c_int};
 use sift_agg_exec::numavg_exact_pg;
 use sift_agg_vexpr::{END_TS_US, MIN_TS_US, USECS_PER_DAY};
-
-use crate::abi::vec::{CSiftBatchSel, CSiftI128, CSiftInterval16};
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::win::tseries::{CSiftDateBin, sift_datebin_batch_run, sift_datebin_row};
-
 const SDB_ORIGIN_RANGE: u32 = 1;
 const SDB_STRIDE_MONTHS: u32 = 2;
 const SDB_INTERVAL_RANGE: u32 = 3;
 const SDB_STRIDE_NOT_POSITIVE: u32 = 4;
 const SDB_TS_RANGE: u32 = 5;
-
 pub const SWX_ROW_NUMBER: u32 = 0;
 pub const SWX_RANK: u32 = 1;
-pub use crate::consts::SWX_AVG;
-pub use crate::consts::SWX_COUNT;
-pub use crate::consts::SWX_COUNT_STAR;
-pub use crate::consts::SWX_FIRST_VALUE;
-pub use crate::consts::SWX_LAG;
-pub use crate::consts::SWX_LEAD;
-pub use crate::consts::SWX_MIN;
-pub use crate::consts::SWX_SUM;
-pub use crate::consts::SWX_VAR_POP;
-
+pub use crate::consts::{
+    SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN, SWX_SUM,
+    SWX_VAR_POP,
+};
 /// C-ABI mirror of `SiftNumAvg` (`src/agg/engine.h`, size 32, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -42,13 +27,7 @@ pub struct CSiftNumAvg {
     pub scale: i32,
     pub _pad1: u32,
 }
-
-pub use crate::win::tseries::CSiftWinVarF64;
-
-pub use crate::win::tseries::CSiftWinVarInt;
-
-pub use crate::win::tseries::CSiftWinVarExact;
-
+pub use crate::win::tseries::{CSiftWinVarExact, CSiftWinVarF64, CSiftWinVarInt};
 /// C-ABI mirror of `SiftWinxVal` (`src/agg/engine.h`, size 144, align 16).
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default)]
@@ -63,7 +42,6 @@ pub struct CSiftWinxVal {
     pub avg: CSiftNumAvg,
     pub var: CSiftWinVarExact,
 }
-
 /// C-ABI mirror of `SiftWinxFunc` (`src/agg/engine.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,7 +56,6 @@ pub struct CSiftWinxFunc {
     pub def_i: i64,
     pub def_f: f64,
 }
-
 /// C-ABI mirror of `SiftWinxSpec` (`src/agg/engine.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,7 +69,6 @@ pub struct CSiftWinxSpec {
     pub func: *const CSiftWinxFunc,
     pub max_pending: u64,
 }
-
 /// C-ABI mirror of `SiftWinxBatch` (`src/agg/engine.h`, size 56).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -105,7 +81,6 @@ pub struct CSiftWinxBatch {
     pub tag: *const u64,
     pub mask: *const u64,
 }
-
 /// C-ABI mirror of `SiftWinxStats` (`src/agg/engine.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -115,12 +90,10 @@ pub struct CSiftWinxStats {
     pub max_pending: u64,
     pub partitions: u64,
 }
-
 #[inline]
 const fn ts_finite(t: i64) -> bool {
     t != i64::MIN && t != i64::MAX
 }
-
 #[inline]
 fn calendar_date_timestamp(day: i64) -> Option<i64> {
     if day == i64::from(i32::MIN) {
@@ -133,14 +106,7 @@ fn calendar_date_timestamp(day: i64) -> Option<i64> {
         Some(day * USECS_PER_DAY)
     }
 }
-
-/// Initializes `SiftDateBin` (`sift_datebin_init`).
-///
-/// # Safety
-/// `b` and `stride` must be valid pointers.
 pub unsafe fn sift_datebin_init(b: *mut CSiftDateBin, stride: *const CSiftInterval16, origin: i64) {
-    // SAFETY: `b` and `stride` are valid.
-    // SAFETY: `stride` is valid.
     let (db, iv) = unsafe { (&mut *b, &*stride) };
     db.origin = origin;
     db.date_source = false;
@@ -164,18 +130,12 @@ pub unsafe fn sift_datebin_init(b: *mut CSiftDateBin, stride: *const CSiftInterv
         }
     }
 }
-
-/// Evaluates `date_bin` on one timestamp (`sift_datebin_one`).
-///
-/// # Safety
-/// `b` and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_datebin_one(
     b: *const CSiftDateBin,
     mut ts: i64,
     out: *mut i64,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let db = &*b;
         if db.date_source {
@@ -216,11 +176,6 @@ pub unsafe extern "C" fn sift_datebin_one(
         st
     }
 }
-
-/// Evaluates `date_bin` over a batch (`sift_datebin_batch`).
-///
-/// # Safety
-/// `b`, `bs`, `in_v`, `out`, and `err_row` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_datebin_batch(
     b: *const CSiftDateBin,
@@ -229,7 +184,6 @@ pub unsafe extern "C" fn sift_datebin_batch(
     out: *mut i64,
     err_row: *mut u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let db = &*b;
         if db.stride_status == SDB_OK && !db.date_source && !db.out_date {
@@ -258,8 +212,6 @@ pub unsafe extern "C" fn sift_datebin_batch(
         SDB_OK
     }
 }
-
-/// Returns the PostgreSQL error message for `SiftDateBinStatus` (`sift_datebin_message`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_datebin_message(s: u32) -> *const c_char {
     match s {
@@ -273,9 +225,6 @@ pub extern "C" fn sift_datebin_message(s: u32) -> *const c_char {
         _ => c"".as_ptr(),
     }
 }
-
-/// Exact 128-bit numeric average matching PG's `select_div_scale` (`sift_numavg_exact`).
-///
 pub fn sift_numavg_exact(
     sum: CSiftI128,
     count: u64,

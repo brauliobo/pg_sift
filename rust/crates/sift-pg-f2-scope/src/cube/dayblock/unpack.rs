@@ -9,7 +9,6 @@ pub(crate) unsafe fn sparse_read_and_put_day(
     any_slot: *mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut day_cube = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
         if !sparse_read_day_inner(c, sh, vf, day_id, want, day_cube.as_mut_ptr(), err)? {
@@ -25,16 +24,13 @@ pub(crate) unsafe fn sparse_read_and_put_day(
         Ok(true)
     }
 }
-
 use super::*;
-
 unsafe fn sday_read_cube(
     t: &SiftScopeDayTableC,
     bytes: &[u8],
     cube: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !scube_read_slice(bytes, true, true, cube, err)? {
             return Ok(false);
@@ -46,14 +42,12 @@ unsafe fn sday_read_cube(
         Ok(false)
     }
 }
-
 unsafe fn wire_day_merge(
     c: &mut WireCurC,
     dst: *mut SiftScopeDayTableC,
     day: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let clen = c.get_var();
         if c.bad || clen > c.avail() as u64 {
@@ -78,7 +72,6 @@ unsafe fn wire_day_merge(
         SiftStatus::Ok
     }
 }
-
 unsafe fn wire_days_merge(
     c: &mut WireCurC,
     dst: *mut SiftScopeDayTableC,
@@ -90,12 +83,10 @@ unsafe fn wire_days_merge(
             break;
         }
         let day = wire_unzig(c.get_var()) as i32;
-        // SAFETY: merges single day.
         crate::try_status!(unsafe { wire_day_merge(c, dst, day, err) });
     }
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn day_walk_inner(
     bytes: *const c_char,
@@ -108,7 +99,6 @@ unsafe fn day_walk_inner(
     dst: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) != 0
         {
@@ -124,8 +114,7 @@ unsafe fn day_walk_inner(
         let mut c = WireCurC::from_raw(raw_slice.as_ptr().cast::<c_char>(), raw_slice.len());
         if (entry.flags & SIFT_DAYBLOCK_SPARSE) != 0 {
             let mstart = sift_scope_day_of(sift_scope_month_start(entry.month_id));
-            let mut sh = SiftScopeShapeC::default();
-            let mut vf = 0u8;
+            let (mut sh, mut vf) = (SiftScopeShapeC::default(), 0u8);
             if sparse_read_header_inner(&mut c, &mut sh, &mut vf) {
                 for d in 0..31u32 {
                     if c.bad {
@@ -206,11 +195,6 @@ unsafe fn day_walk_inner(
         Ok(!c.bad && c.p == c.end)
     }
 }
-
-/// FFI entrypoint for `sift_dayblock_unpack_mask`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
     bytes: *const c_char,
     entry: &SiftScopeDayBlockEntryC,
@@ -220,7 +204,6 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match day_walk_inner(
             bytes,
@@ -241,11 +224,6 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
         }
     }
 }
-
-/// FFI entrypoint for `sift_dayblock_unpack_days`.
-///
-/// # Safety
-/// Pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
     bytes: *const c_char,
@@ -257,7 +235,6 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match day_walk_inner(
             bytes,
@@ -278,17 +255,11 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
         }
     }
 }
-
-/// FFI entrypoint for `sift_l1_days_write`.
-///
-/// # Safety
-/// `days` (may be null) and `out` must be valid.
 pub unsafe fn sift_rs_f2a_l1_days_write(
     days: *const SiftScopeDayTableC,
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if days.is_null() {
             return SiftStatus::Ok;
@@ -298,12 +269,10 @@ pub unsafe fn sift_rs_f2a_l1_days_write(
             return SiftStatus::Ok;
         }
         sift_sday_sort(days);
-        let mut dense_raw = Vec::new();
-        let mut cb = Vec::new();
+        let (mut dense_raw, mut cb) = (Vec::new(), Vec::new());
         crate::try_status!(write_dense_days_vec(dr, &mut dense_raw, &mut cb, err));
         let mut dense_out = Vec::new();
         lz4_wrap_write_alg_vec(&dense_raw, 0, &mut dense_out);
-
         if !sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed) {
             let vf = sparse_analyze_inner(dr, 0, dr.n);
             let mut sp_raw = Vec::new();
@@ -328,7 +297,6 @@ pub unsafe fn sift_rs_f2a_l1_days_write(
         si_append(out, &dense_out, err)
     }
 }
-
 unsafe fn write_dense_days_vec(
     dr: &SiftScopeDayTableC,
     raw: &mut Vec<u8>,
@@ -339,7 +307,6 @@ unsafe fn write_dense_days_vec(
     for i in 0..dr.n {
         cb.clear();
         crate::try_status!(sday_write_cube_vec(dr, i, cb, err));
-        // SAFETY: `i < dr.n`.
         let did = unsafe { (*dr.e.add(i as usize)).day_id };
         put_var(raw, wire_zig(i64::from(did)));
         put_var(raw, cb.len() as u64);
@@ -347,11 +314,6 @@ unsafe fn write_dense_days_vec(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_l1_days_read`.
-///
-/// # Safety
-/// `bytes`, `dst`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_l1_days_read(
     bytes: *const c_char,
     len: u32,
@@ -359,15 +321,12 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if len == 0 {
             *ok_out = true;
             return SiftStatus::Ok;
         }
-        let mut raw = ptr::null_mut();
-        let mut rlen = 0u32;
-        let mut owned = false;
+        let (mut raw, mut rlen, mut owned) = (ptr::null_mut(), 0u32, false);
         let mut is_sparse = false;
         let ok = match lz4_wrap_read_ex_inner(
             bytes,
@@ -388,8 +347,7 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
         let mut c = WireCurC::from_raw(raw, rlen as usize);
         let mut status = SiftStatus::Ok;
         if is_sparse {
-            let mut sh = SiftScopeShapeC::default();
-            let mut vf = 0u8;
+            let (mut sh, mut vf) = (SiftScopeShapeC::default(), 0u8);
             if sparse_read_header_inner(&mut c, &mut sh, &mut vf) {
                 let n = c.get_var();
                 let mut day_id = 0i64;
@@ -435,11 +393,6 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_l1_excl_write`.
-///
-/// # Safety
-/// `all`, `months`, `days`, and `out` must be valid (`all` may be null).
 pub unsafe fn sift_rs_f2a_l1_excl_write(
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
@@ -447,7 +400,6 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if all.is_null() {
             return SiftStatus::Ok;
@@ -456,12 +408,10 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
         if ar.row_count == 0 {
             return SiftStatus::Ok;
         }
-        let mut raw = Vec::new();
-        let mut cb = Vec::new();
+        let (mut raw, mut cb) = (Vec::new(), Vec::new());
         crate::try_status!(scube_write_ex_vec(&mut cb, ar, ptr::null_mut(), 2, err));
         put_var(&mut raw, cb.len() as u64);
         raw.extend_from_slice(&cb);
-
         sift_smonth_sort(months);
         let mr = &*months;
         put_var(&mut raw, u64::from(mr.n));
@@ -479,17 +429,14 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
             put_var(&mut raw, cb.len() as u64);
             raw.extend_from_slice(&cb);
         }
-
         sift_sday_sort(days);
         let dr = &*days;
         crate::try_status!(write_dense_days_vec(dr, &mut raw, &mut cb, err));
-
         let mut wrapped = Vec::new();
         lz4_wrap_write_alg_vec(&raw, 0, &mut wrapped);
         si_append(out, &wrapped, err)
     }
 }
-
 pub(crate) unsafe fn l1_excl_fold_inner(
     bytes: *const c_char,
     len: u32,
@@ -498,11 +445,8 @@ pub(crate) unsafe fn l1_excl_fold_inner(
     days: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut raw = ptr::null_mut();
-        let mut rlen = 0u32;
-        let mut owned = false;
+        let (mut raw, mut rlen, mut owned) = (ptr::null_mut(), 0u32, false);
         let ok = lz4_wrap_read_ex_inner(
             bytes,
             len,
@@ -543,7 +487,6 @@ pub(crate) unsafe fn l1_excl_fold_inner(
             }
         }
         c.p = c.p.add(alen as usize);
-
         let nm = c.get_var();
         let mut mshape = SiftScopeShapeC::default();
         let mut status = SiftStatus::Ok;
@@ -615,11 +558,6 @@ pub(crate) unsafe fn l1_excl_fold_inner(
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_l1_excl_fold`.
-///
-/// # Safety
-/// Pointers must be valid (`all`, `months` may be null).
 pub unsafe fn sift_rs_f2a_l1_excl_fold(
     bytes: *const c_char,
     len: u32,
@@ -629,21 +567,16 @@ pub unsafe fn sift_rs_f2a_l1_excl_fold(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointers are valid.
-    match unsafe { l1_excl_fold_inner(bytes, len, all, months, days, err) } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+    unsafe {
+        match l1_excl_fold_inner(bytes, len, all, months, days, err) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
-/// FFI entrypoint for `sift_l1_excl_read`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_l1_excl_read(
     bytes: *const c_char,
     len: u32,
@@ -653,11 +586,9 @@ pub unsafe fn sift_rs_f2a_l1_excl_read(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_smonth_init(months);
         sift_sday_init(days);
-
         match l1_excl_fold_inner(bytes, len, all, months, days, err) {
             Ok(true) => {
                 *ok_out = true;
@@ -667,23 +598,16 @@ pub unsafe fn sift_rs_f2a_l1_excl_read(
                 sift_smonth_free(months);
                 sift_sday_free(days);
                 *ok_out = false;
-
                 SiftStatus::Ok
             }
             Err(st) => {
                 sift_smonth_free(months);
                 sift_sday_free(days);
-
                 st
             }
         }
     }
 }
-
-/// FFI entrypoint for `sift_dayblock_unpack_to_table`.
-///
-/// # Safety
-/// `bytes`, `entry`, `dst`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(
     bytes: *const c_char,
     entry: *const SiftScopeDayBlockEntryC,
@@ -691,7 +615,6 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let er = &*entry;
         let res = if (er.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
@@ -728,37 +651,28 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(
         }
     }
 }
-
-/// # Safety
-/// `a` must be valid.
 pub(crate) unsafe fn sift_scube_flatten_leaves(a: *mut SiftScopeCubeAccC) {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    if ar.shape.ndims == 0 && ar.shape.nrollups == 0 && ar.shape.ndsets == 0 {
-        return;
+    unsafe {
+        let ar = &mut *a;
+        if ar.shape.ndims == 0 && ar.shape.nrollups == 0 && ar.shape.ndsets == 0 {
+            return;
+        }
+        let flat = SiftScopeShapeC {
+            nmeas: ar.shape.nmeas,
+            float_meas: ar.shape.float_meas,
+            bin_meas: ar.shape.bin_meas,
+            minmax: ar.shape.minmax,
+            ..SiftScopeShapeC::default()
+        };
+        sift_scube_free_tables(a);
+        ar.shape = flat;
     }
-    let flat = SiftScopeShapeC {
-        nmeas: ar.shape.nmeas,
-        float_meas: ar.shape.float_meas,
-        bin_meas: ar.shape.bin_meas,
-        minmax: ar.shape.minmax,
-        ..SiftScopeShapeC::default()
-    };
-    // SAFETY: releases dims, rollups, and dsets.
-    unsafe { sift_scube_free_tables(a) };
-    ar.shape = flat;
 }
-
-/// FFI entrypoint for `sift_scube_merge_leaves`.
-///
-/// # Safety
-/// `dst` and `src` must be valid.
 pub unsafe fn sift_rs_f2a_scube_merge_leaves(
     dst: *mut SiftScopeCubeAccC,
     src_in: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut wide = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
         let mut tmp = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();

@@ -1,15 +1,3 @@
-//! Rust helpers draining bulk-delete orchestration out of `src/col/f2/del/bulk_pg_ext.c`
-//! into safe `sift_f2_l0::del_route` + direct calls to existing `del_ops_ffi`/`delvec_ffi`/`f2_part_ffi`
-//! Rust implementations.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::del_route::{
-    count_unresolved, dv_delta_updated_section_flags, lf_view_raced, part_may_hold_dels,
-};
-
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::common::{
     err_from_buf, limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge,
@@ -30,9 +18,12 @@ use crate::f2::storage::l0::delvec::{
     sift_r3_dv_image_read,
 };
 use crate::f2::storage::part::base::sift_r3_part_open_desc;
-
-/// # Safety
-/// `recs` and `done` must hold `n` valid entries when `n > 0`.
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::del_route::{
+    count_unresolved, dv_delta_updated_section_flags, lf_view_raced, part_may_hold_dels,
+};
 pub unsafe fn sift_rs_del_part_may_hold(
     recs: *const CPendDelRec,
     n: c_int,
@@ -41,22 +32,19 @@ pub unsafe fn sift_rs_del_part_may_hold(
     tid_max: u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let nu = n.max(0) as usize;
-    // SAFETY: `recs` and `done` hold `nu` entries.
-    let (rs, ds) = unsafe { (raw_slice(recs, nu), raw_slice(done, nu)) };
-    let tids: Vec<u64> = rs.iter().map(|r| r.tid).collect();
-    let may = part_may_hold_dels(&tids, ds, tid_min, tid_max);
-    // SAFETY: `out` is null-checked before writing.
     unsafe {
-        if let Some(p) = out.as_mut() {
-            *p = may;
+        let nu = n.max(0) as usize;
+        let (rs, ds) = (raw_slice(recs, nu), raw_slice(done, nu));
+        let tids: Vec<u64> = rs.iter().map(|r| r.tid).collect();
+        let may = part_may_hold_dels(&tids, ds, tid_min, tid_max);
+        {
+            if let Some(p) = out.as_mut() {
+                *p = may;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// Combines pending and incoming delete records, unpairs update pairs, and drops aborted XIDs.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_del_combine_recs(
     pend: *const CPendDelRec,
@@ -69,7 +57,6 @@ pub unsafe fn sift_rs_del_combine_recs(
     running_out: &mut *mut bool,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let total = (n_in as i64) + (npend as i64);
         if total >= i64::from(i32::MAX) {
@@ -86,7 +73,6 @@ pub unsafe fn sift_rs_del_combine_recs(
         let recs_ptr = scope_alloc_huge(rec_bytes)?.cast::<CPendDelRec>();
         let np = npend.max(0) as usize;
         let ni = n_in.max(0) as usize;
-
         let dst = raw_slice_mut(recs_ptr, tot_u);
         if np > 0 {
             dst[..np].copy_from_slice(raw_slice(pend, np));
@@ -94,7 +80,6 @@ pub unsafe fn sift_rs_del_combine_recs(
         if ni > 0 {
             dst[np..np + ni].copy_from_slice(raw_slice(recs_in, ni));
         }
-
         let mut unp = 0;
         sift_r3_pend_del_unpair(recs_ptr, tot_u as c_int, 0, keep_out, nkeep_out, &mut unp)?;
         let run_ptr =
@@ -107,9 +92,6 @@ pub unsafe fn sift_rs_del_combine_recs(
         Ok(())
     }
 }
-
-/// # Safety
-/// Allocates and fills unresolved waiting delete records (`unresolved_waiting`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     recs: *const CPendDelRec,
@@ -121,25 +103,23 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     out_ptr: &mut *mut CPendDelRec,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let nu = n.max(0) as usize;
-    // SAFETY: `done` holds `nu` booleans.
-    let nun = count_unresolved(unsafe { raw_slice(done, nu) });
-    if nun == 0 {
-        *out_n = 0;
-        return Ok(());
+    unsafe {
+        let nu = n.max(0) as usize;
+        let nun = count_unresolved(raw_slice(done, nu));
+        if nun == 0 {
+            *out_n = 0;
+            return Ok(());
+        }
+        let keep_all =
+            budget_spent || (wait & (SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)) != 0;
+        let buf =
+            scope_alloc_huge(nun * core::mem::size_of::<CPendDelRec>())?.cast::<CPendDelRec>();
+        let cnt = sift_r3_del_unresolved_waiting(recs, n, done, running, keep_all, buf);
+        *out_ptr = buf;
+        *out_n = cnt;
+        Ok(())
     }
-    let keep_all =
-        budget_spent || (wait & (SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)) != 0;
-    let buf = scope_alloc_huge(nun * core::mem::size_of::<CPendDelRec>())?.cast::<CPendDelRec>();
-    // SAFETY: filters unresolved waiting records into `buf`.
-    let cnt = unsafe { sift_r3_del_unresolved_waiting(recs, n, done, running, keep_all, buf) };
-    *out_ptr = buf;
-    *out_n = cnt;
-    Ok(())
 }
-
-/// # Safety
-/// Opens part + granule dir + existing DV image and locates delete marks (`locate_part_dels`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_del_locate_part(
     rel: *mut HostRel,
@@ -156,7 +136,6 @@ pub unsafe fn sift_rs_del_locate_part(
     unaborted_out: &mut bool,
     nm_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut part = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
@@ -171,21 +150,18 @@ pub unsafe fn sift_rs_del_locate_part(
         }
         let ng = *part.byte_add(48).cast::<u32>();
         let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
-
         let dir_bytes = raw_slice(dir.cast::<u8>(), (ng as usize) * 64);
         let dst = raw_slice_mut(grows, ng as usize);
         for (g, slot) in dst.iter_mut().enumerate() {
             let off = g * 64 + 12;
             *slot = u16::from_ne_bytes([dir_bytes[off], dir_bytes[off + 1]]);
         }
-
         let dv_blk = *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF);
         let mut dead = ptr::null_mut();
         if dv_blk != INVALID_BLOCK_NUMBER {
             sift_r3_dv_image_read(rel, d, grows, unaborted_out, &mut dead)?;
         }
         let mut nm = 0;
-
         sift_r3_del_locate(
             rel,
             part,
@@ -198,18 +174,13 @@ pub unsafe fn sift_rs_del_locate_part(
             rm,
             &mut nm,
         )?;
-
         *ngranules_out = ng;
         *grows_out = grows;
         *dead_out = dead.cast_const();
         *nm_out = nm;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Applies an in-place DV delta append and updates `updated[*nupdated]` if section flags changed.
 pub unsafe fn sift_rs_del_apply_dv_delta(
     rel: *mut HostRel,
     d: *const CPartDesc,
@@ -217,31 +188,28 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
     updated: *mut CPartDesc,
     nupdated: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: writes DV delta tail via Rust `delvec_ffi`.
-    let st = unsafe { sift_r3_dv_write_delta(rel, d, append, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
-    // SAFETY: reads `section_flags` from `d` and appends modified copy to `updated` if needed.
     unsafe {
-        let cur = *desc_u32_mut(d.cast_mut(), DESC_SEC_FLAGS_OFF);
-        if let Some(next_flags) =
-            dv_delta_updated_section_flags(cur, sflags, SIFT_PART_DESC_DV_META.into())
-        {
-            let idx = *nupdated as usize;
-            let dst = updated.add(idx);
-            ptr::copy_nonoverlapping(d.cast::<u8>(), dst.cast::<u8>(), 312);
-            *desc_u32_mut(dst, DESC_SEC_FLAGS_OFF) = next_flags;
-            *nupdated = (idx + 1) as c_int;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_r3_dv_write_delta(rel, d, append, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
+        let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
+        {
+            let cur = *desc_u32_mut(d.cast_mut(), DESC_SEC_FLAGS_OFF);
+            if let Some(next_flags) =
+                dv_delta_updated_section_flags(cur, sflags, SIFT_PART_DESC_DV_META.into())
+            {
+                let idx = *nupdated as usize;
+                let dst = updated.add(idx);
+                ptr::copy_nonoverlapping(d.cast::<u8>(), dst.cast::<u8>(), 312);
+                *desc_u32_mut(dst, DESC_SEC_FLAGS_OFF) = next_flags;
+                *nupdated = (idx + 1) as c_int;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// Pure scalar check for lock-free bulk delete view race validation.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_del_lf_raced(
     now_manifest_blk: u32,
@@ -283,7 +251,6 @@ pub unsafe fn sift_rs_del_lf_raced(
         now_cd_appends,
         v_cd_appends,
     );
-    // SAFETY: `raced_out` is null-checked by `write_opt`.
     unsafe { crate::f2::storage::common::write_opt(raced_out, r) };
     Ok(())
 }

@@ -1,31 +1,22 @@
-//! Thin C-ABI FFI bridge for `src/col/f2/preagg/cond_stream.c`, backed by
-//! `#![forbid(unsafe_code)]` `sift-f2-preagg::cond_stream`.
-
+use super::distinct::SiftDictEnc;
+use super::plan::{SIFT_CELL_STR, SiftColIn};
+use crate::f2::preagg::common::SIFT_PCOND_EQ;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::mem::size_of;
-
 use sift_f2_preagg::cond_stream::{
     CondOp, CondPred, CondTerm, CondValKind, SIFT_PREAGG_COND_MAX_TERMS, SIFT_PREAGG_COND_STR_MAX,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-use super::distinct::SiftDictEnc;
-use super::plan::{SIFT_CELL_STR, SiftColIn};
-
-use crate::f2::preagg::common::SIFT_PCOND_EQ;
 const SIFT_PCOND_NE: u8 = 2;
 const SIFT_PCOND_LT: u8 = 3;
 const SIFT_PCOND_LE: u8 = 4;
 const SIFT_PCOND_GT: u8 = 5;
 const SIFT_PCOND_GE: u8 = 6;
-use crate::f2::preagg::common::{SIFT_PCOND_ISNULL, SIFT_PCOND_NOTNULL};
-
 use crate::f2::preagg::common::SIFT_PCOND_VAL_I64;
+use crate::f2::preagg::common::{SIFT_PCOND_ISNULL, SIFT_PCOND_NOTNULL};
 const SIFT_PCOND_VAL_F64: u8 = 2;
 const SIFT_PCOND_VAL_STR: u8 = 3;
-
 /// C-ABI mirror of `SiftPreaggCondTerm` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -37,9 +28,7 @@ pub struct SiftPreaggCondTerm {
     pub val_i64: i64,
     pub str_val: [u8; SIFT_PREAGG_COND_STR_MAX],
 }
-
 const _: () = assert!(size_of::<SiftPreaggCondTerm>() == 80);
-
 /// C-ABI mirror of `SiftPreaggCondPred` (336 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -49,9 +38,7 @@ pub struct SiftPreaggCondPred {
     pub pad: [u8; 7],
     pub terms: [SiftPreaggCondTerm; SIFT_PREAGG_COND_MAX_TERMS],
 }
-
 const _: () = assert!(size_of::<SiftPreaggCondPred>() == 336);
-
 fn op_from_u8(op: u8) -> CondOp {
     match op {
         SIFT_PCOND_EQ => CondOp::Eq,
@@ -64,7 +51,6 @@ fn op_from_u8(op: u8) -> CondOp {
         _ => CondOp::NotNull,
     }
 }
-
 fn vk_from_u8(vk: u8) -> CondValKind {
     match vk {
         SIFT_PCOND_VAL_I64 => CondValKind::I64,
@@ -73,7 +59,6 @@ fn vk_from_u8(vk: u8) -> CondValKind {
         _ => CondValKind::None,
     }
 }
-
 fn pred_to_safe(p: &SiftPreaggCondPred) -> CondPred {
     let n = usize::from(p.nterms).min(SIFT_PREAGG_COND_MAX_TERMS);
     let terms = p.terms[..n]
@@ -98,7 +83,6 @@ fn pred_to_safe(p: &SiftPreaggCondPred) -> CondPred {
         terms,
     }
 }
-
 #[inline]
 fn cmp_ord(ord: Ordering, op: u8) -> bool {
     match op {
@@ -111,7 +95,6 @@ fn cmp_ord(ord: Ordering, op: u8) -> bool {
         _ => false,
     }
 }
-
 #[inline]
 fn cmp_f64(a: f64, op: u8, b: f64) -> bool {
     if a.is_nan() || b.is_nan() {
@@ -126,7 +109,6 @@ fn cmp_f64(a: f64, op: u8, b: f64) -> bool {
     };
     cmp_ord(ord, op)
 }
-
 #[inline]
 fn filter_bm(bm: &mut [u64], mut keep: impl FnMut(usize) -> bool) {
     for (wi, w) in bm.iter_mut().enumerate() {
@@ -140,13 +122,7 @@ fn filter_bm(bm: &mut [u64], mut keep: impl FnMut(usize) -> bool) {
         }
     }
 }
-
-/// Sorts terms canonically and computes `pred->pred_hash`.
-///
-/// # Safety
-/// `pred` must be valid and writable.
 pub(crate) unsafe fn sift_preagg_cond_canonicalize(pred: *mut SiftPreaggCondPred) {
-    // SAFETY: `pred` is valid and writable per caller contract.
     let Some(p) = (unsafe { pred.as_mut() }) else {
         return;
     };
@@ -163,26 +139,17 @@ pub(crate) unsafe fn sift_preagg_cond_canonicalize(pred: *mut SiftPreaggCondPred
         dst.str_val[..src.str_val.len()].copy_from_slice(&src.str_val);
     }
 }
-
-/// Returns true iff two canonicalized `SiftPreaggCondPred`s are identical.
-///
-/// # Safety
-/// `a` and `b` must be valid.
 pub(crate) unsafe fn sift_preagg_cond_pred_equal(
     a: *const SiftPreaggCondPred,
     b: *const SiftPreaggCondPred,
 ) -> bool {
-    // SAFETY: `a` and `b` are valid per caller contract.
-    let (Some(pa), Some(pb)) = (unsafe { a.as_ref() }, unsafe { b.as_ref() }) else {
-        return false;
-    };
-    pa.pred_hash == pb.pred_hash && pred_to_safe(pa) == pred_to_safe(pb)
+    unsafe {
+        let (Some(pa), Some(pb)) = (a.as_ref(), b.as_ref()) else {
+            return false;
+        };
+        pa.pred_hash == pb.pred_hash && pred_to_safe(pa) == pred_to_safe(pb)
+    }
 }
-
-/// Evaluates `pred` across `nrows` rows of `cols`, writing matching row bits to `bits`.
-///
-/// # Safety
-/// `pred`, `cols`, `bits` (holding `(nrows + 63) / 64` `u64`s), and optional `dicts`/`selected` must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_cond_eval_batch(
     pred: *const SiftPreaggCondPred,
     cols: *const SiftColIn,
@@ -191,7 +158,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_cond_eval_batch(
     selected: *const bool,
     bits: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nrows.max(0) as usize;
         if n == 0 || pred.is_null() || cols.is_null() || bits.is_null() {
@@ -211,7 +177,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_cond_eval_batch(
         if let Some(s) = sel {
             filter_bm(bm, |r| s[r]);
         }
-
         let nterms = usize::from(p.nterms).min(SIFT_PREAGG_COND_MAX_TERMS);
         for t in &p.terms[..nterms] {
             if !bm.iter().any(|&w| w != 0) {

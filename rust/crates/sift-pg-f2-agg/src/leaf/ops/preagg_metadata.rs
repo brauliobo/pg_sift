@@ -1,48 +1,37 @@
+use crate::consts::NOT_EXPR;
+use crate::preagg::core::abi::{CPgEnvState, CPgNodeView, CPgRelInfo};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::preagg::core::abi::{CPgEnvState, CPgNodeView, CPgRelInfo};
 use sift_pg_agg_plan::plan::bridge::support::sift_agg_class;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
-use sift_pg_f2_storage::storage::leaf::A_REL_META;
-use sift_pg_f2_storage::storage::leaf::A_REL_OPEN_CLOSE;
-use sift_pg_f2_storage::storage::leaf::A_STAT_PHASE;
-use sift_pg_f2_storage::storage::leaf::A_STORE_META;
-use sift_pg_f2_storage::storage::leaf::A_STR_NODE;
-use sift_pg_f2_storage::storage::leaf::A_TYPE_OP;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::call_b;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
-use sift_pg_f2_storage::storage::leaf::pg_pfree;
-
-use crate::consts::NOT_EXPR;
-
 use sift_pg_col::am::host_b::sift_r3_pred_key_value_try;
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
+use sift_pg_f2_storage::storage::leaf::{
+    A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs,
+    call_a, call_b, pg_mcxt_alloc, pg_pfree,
+};
 pub(crate) fn sift_pg_pp_note_stat(which: c_int) {
-    let mut a = F2AggLeafArgs::default();
-    if which >= 100 && which < 111 {
-        a.s[0] = which - 70; // 30..40 in unified phase_visit table
-        unsafe { call_a(A_STAT_PHASE, &mut a, ptr::null_mut()) };
-    } else if which == 6 {
-        a.w[0] = 4;
-        a.s[0] = 18; // stored_opens
-        a.u[0] = 1;
-        unsafe { call_a(A_STAT_PHASE, &mut a, ptr::null_mut()) };
-    } else if (0..=5).contains(&which) {
-        a.w[0] = 7;
-        a.s[0] = which;
-        unsafe { call_a(A_STAT_PHASE, &mut a, ptr::null_mut()) };
+    unsafe {
+        let mut a = F2AggLeafArgs::default();
+        if which >= 100 && which < 111 {
+            a.s[0] = which - 70; // 30..40 in unified phase_visit table
+            call_a(A_STAT_PHASE, &mut a, ptr::null_mut());
+        } else if which == 6 {
+            a.w[0] = 4;
+            a.s[0] = 18; // stored_opens
+            a.u[0] = 1;
+            call_a(A_STAT_PHASE, &mut a, ptr::null_mut());
+        } else if (0..=5).contains(&which) {
+            a.w[0] = 7;
+            a.s[0] = which;
+            call_a(A_STAT_PHASE, &mut a, ptr::null_mut());
+        }
     }
 }
-
 pub(crate) fn sift_pg_pp_env(o: &mut CPgEnvState) {
     let a = unsafe { leaf::primitives::Catalog230::default().query() };
     *o = CPgEnvState {
@@ -60,22 +49,18 @@ pub(crate) fn sift_pg_pp_env(o: &mut CPgEnvState) {
         in_recovery: a.flag4,
     };
 }
-
 pub(crate) unsafe fn pg_string_value(node: *mut c_void) -> *const c_char {
     let args = F2AggLeafArgs::default().ptrs((node,));
     unsafe { args.qa(A_STR_NODE).p[0].cast() }
 }
-
 pub(crate) unsafe fn copy_relname(name: *const c_char, err: *mut SiftErrBuf) -> *mut c_char {
     let args = F2AggLeafArgs::ws(2, 0).ptrs((name.cast_mut(),));
     unsafe { args.ptr_a(A_STR_NODE, err) }
 }
-
 pub(crate) unsafe fn copy_predicate(pred: *mut c_void, err: *mut SiftErrBuf) -> *mut c_void {
     let args = F2AggLeafArgs::ws(4, 0).ptrs((pred,));
     unsafe { args.ptr_a(A_STR_NODE, err) }
 }
-
 pub(crate) unsafe fn veto_append(
     veto: *mut c_void,
     oid: u32,
@@ -88,14 +73,12 @@ pub(crate) unsafe fn veto_append(
     let (status, result) = unsafe { args.run_b(107, err) };
     if status.is_ok() { result.p[0] } else { veto }
 }
-
 pub(crate) unsafe fn sift_preagg_stored_oid_allowed(oid: u32, veto: *const c_void) -> bool {
     let args = F2AggLeafArgs::ws(0, 56)
         .ws_arr([0, oid])
         .ptrs((veto.cast_mut(),));
     unsafe { args.qb(107).b[0] }
 }
-
 pub(crate) unsafe fn sift_pg_pp_rel_info(
     rel: *mut HostRel,
     read_nblocks: bool,
@@ -136,7 +119,6 @@ pub(crate) unsafe fn sift_pg_pp_rel_info(
         indpred: r1.arg1,
     };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_rel_op(
     op: c_int,
@@ -147,7 +129,6 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
     s1: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a = F2AggLeafArgs::default();
         match op {
@@ -249,73 +230,72 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
         }
     }
 }
-
 pub(crate) unsafe fn sift_pg_pp_node_view(
     n: *const c_void,
     strip_relabel: bool,
     o: &mut CPgNodeView,
 ) {
-    unsafe { ptr::write_bytes(o, 0, 1) };
-    let a = unsafe { node_view(n.cast_mut(), strip_relabel) };
-    let ov = &mut *o;
-    let (k, fl, opno, coll, sub, args, inner): (
-        u8,
-        bool,
-        u32,
-        u32,
-        c_int,
-        *const c_void,
-        *const c_void,
-    ) = match a.kind {
-        3 => (1, false, a.operator_id, a.collation, 0, a.args, ptr::null()),
-        7 => (
-            2,
-            a.use_or,
-            a.operator_id,
-            a.collation,
-            0,
-            a.args,
-            ptr::null(),
-        ),
-        5 => (3, a.row_test, 0, 0, a.test_kind, ptr::null(), a.args),
-        6 => {
-            let is_not = a.bool_op == NOT_EXPR;
-            (
-                if is_not { 8 } else { 4 },
-                false,
+    unsafe {
+        ptr::write_bytes(o, 0, 1);
+        let a = node_view(n.cast_mut(), strip_relabel);
+        let ov = &mut *o;
+        let (k, fl, opno, coll, sub, args, inner): (
+            u8,
+            bool,
+            u32,
+            u32,
+            c_int,
+            *const c_void,
+            *const c_void,
+        ) = match a.kind {
+            3 => (1, false, a.operator_id, a.collation, 0, a.args, ptr::null()),
+            7 => (
+                2,
+                a.use_or,
+                a.operator_id,
+                a.collation,
                 0,
-                0,
-                a.bool_op,
                 a.args,
-                if is_not { a.first } else { ptr::null() },
-            )
-        }
-        1 | 2 | 9 => {
-            ov.typid = a.type_id;
-            if a.kind == 1 {
-                (ov.kind, ov.varno, ov.subkind, ov.varlevelsup) =
-                    (5, a.varno, a.attno, a.levels_up);
-            } else if a.kind == 2 {
-                (ov.kind, ov.flag, ov.constval) = (6, a.is_null, a.value);
-            } else {
-                (ov.kind, ov.flag, ov.subkind) =
-                    (7, a.param_kind == 0 || a.param_kind == 1, a.param_kind);
+                ptr::null(),
+            ),
+            5 => (3, a.row_test, 0, 0, a.test_kind, ptr::null(), a.args),
+            6 => {
+                let is_not = a.bool_op == NOT_EXPR;
+                (
+                    if is_not { 8 } else { 4 },
+                    false,
+                    0,
+                    0,
+                    a.bool_op,
+                    a.args,
+                    if is_not { a.first } else { ptr::null() },
+                )
             }
-            return;
-        }
-        _ => return,
-    };
-    ov.kind = k;
-    ov.flag = fl;
-    ov.opno = opno;
-    ov.collid = coll;
-    ov.subkind = sub;
-    ov.args = args;
-    ov.inner = inner;
+            1 | 2 | 9 => {
+                ov.typid = a.type_id;
+                if a.kind == 1 {
+                    (ov.kind, ov.varno, ov.subkind, ov.varlevelsup) =
+                        (5, a.varno, a.attno, a.levels_up);
+                } else if a.kind == 2 {
+                    (ov.kind, ov.flag, ov.constval) = (6, a.is_null, a.value);
+                } else {
+                    (ov.kind, ov.flag, ov.subkind) =
+                        (7, a.param_kind == 0 || a.param_kind == 1, a.param_kind);
+                }
+                return;
+            }
+            _ => return,
+        };
+        ov.kind = k;
+        ov.flag = fl;
+        ov.opno = opno;
+        ov.collid = coll;
+        ov.subkind = sub;
+        ov.args = args;
+        ov.inner = inner;
+    }
 }
-
 pub use sift_pg_f2_scope::shared::CSiftPreaggDictPred;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_expr_leaf(
     op: c_int,
@@ -327,7 +307,6 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
     out1: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a = F2AggLeafArgs::default();
         match op {
@@ -350,7 +329,6 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 let mut st_a =
                     leaf::primitives::AggQualPrivateStrategy::new(10, fam, a0, op == 1 || lim == 0);
                 if op == 3 && lim == 0 {
-                    // Only private strategy
                     let mut pr = leaf::primitives::AggQualPrivateStrategy {
                         oid0: 10,
                         oid1: fam,
@@ -408,7 +386,6 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 if vs.is_null() {
                     pg_pfree(da.arg0);
                     pg_pfree(da.arg1);
-
                     return false;
                 }
                 let is_text = sift_agg_class(a0) == SAGG_C_TEXT as c_int;
@@ -421,7 +398,6 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                         {
                             pg_pfree(da.arg0);
                             pg_pfree(da.arg1);
-
                             return false;
                         }
                         let vr = &mut *dst;
@@ -430,10 +406,8 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                             if cp.is_null() {
                                 pg_pfree(da.arg0);
                                 pg_pfree(da.arg1);
-
                                 return false;
                             }
-
                             ptr::copy_nonoverlapping(
                                 vr.v.s.cast::<u8>(),
                                 cp.cast::<u8>(),
@@ -444,12 +418,10 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                         nv += 1;
                     }
                 }
-
                 pg_pfree(da.arg0);
                 pg_pfree(da.arg1);
                 *out0.cast::<*mut SiftColValue>() = vs;
                 *out1 = nv;
-
                 true
             }
             6 => {
@@ -459,7 +431,6 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                     return false;
                 }
                 let vu = node_view(a.p[0], false);
-
                 *out1.cast::<CSiftPreaggDictPred>() = CSiftPreaggDictPred {
                     node: out0,
                     attno: vu.attno as i16,
@@ -468,7 +439,6 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                     collid: vu.collation,
                     leaf: -1,
                 };
-
                 true
             }
             7 => {
@@ -525,12 +495,9 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                 } else {
                     mc.arg0
                 };
-                // Replace `lsecond(ca)` in-place: `List.elements[1].ptr_value` (PG List: tag:4,len:4,max:4,pad:4,elements:ptr).
-
                 let elems = *nu.args.cast::<u8>().add(16).cast::<*mut *mut c_void>();
                 *elems.add(1) = replacement;
                 *out1.cast::<*mut c_void>() = node;
-
                 true
             }
             _ => {

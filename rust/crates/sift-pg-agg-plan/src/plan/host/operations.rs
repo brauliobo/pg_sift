@@ -2,9 +2,7 @@ use super::client::SiftApArgs;
 use super::{exec, scope};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
 pub(crate) type Operation = fn(&mut SiftApArgs) -> Result<(), SiftError>;
-
 macro_rules! pg_operation {
     ($name:ident, $ffi:ident) => {
         unsafe extern "C" {
@@ -12,12 +10,10 @@ macro_rules! pg_operation {
         }
         #[inline]
         pub(crate) fn $name(a: &mut SiftApArgs) -> Result<(), SiftError> {
-            // SAFETY: the planner owns the arguments and the host traps PostgreSQL errors.
             unsafe { sift_pg_base::host_result!($ffi(a)) }
         }
     };
 }
-
 pg_operation!(pg_unnest_plan, sift_ap_unnest_plan);
 #[inline]
 pub(crate) fn unnest_plan(a: &mut SiftApArgs) -> Result<(), SiftError> {

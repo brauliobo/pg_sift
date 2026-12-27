@@ -1,13 +1,9 @@
-//! C-ABI throwing exports for `granule_part_ffi::read`.
-
 mod tail;
 #[cfg(feature = "testing")]
 pub(crate) use self::tail::sift_r3_part_tid_ends;
 pub use self::tail::{
     sift_r3_part_read_nonnull_rows, sift_r3_part_read_tstride, sift_r3_part_read_vers,
 };
-use sift_pg_base::host_result;
-
 use super::read::*;
 use super::*;
 use crate::c::sift_host_check_interrupts;
@@ -32,29 +28,20 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-// ---- Throwing C entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
+use sift_pg_base::host_result;
 pub unsafe fn sift_r3_part_dicts(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut *const CPartDicts,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = part_dicts_impl(rel, part)? };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_dict_strings(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: &mut *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ds = part_dicts_impl(rel, part)?;
         if ds.is_null() {
@@ -77,14 +64,10 @@ pub unsafe fn sift_r3_part_dict_strings(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_dicts_verify(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ds = part_dicts_impl(rel, part)?;
         if ds.is_null() {
@@ -134,7 +117,6 @@ pub unsafe fn sift_r3_part_dicts_verify(
                     }
                 } else {
                     let mut bytes = vec![0u8; (e.len as usize).max(1)];
-
                     crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                         rel,
                         part,
@@ -151,18 +133,13 @@ pub unsafe fn sift_r3_part_dicts_verify(
                 }
                 Ok(())
             })();
-
             let _ = sift_r3_mcxt_switch(old);
             sift_r3_rb_ctx_delete(cx);
-
             res?;
         }
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_dict_load(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -171,43 +148,37 @@ pub unsafe fn sift_r3_part_dict_load(
     out: *mut *const CPartDict,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = part_dict_load_impl(rel, part, col, kind)? };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            *out = part_dict_load_impl(rel, part, col, kind)?;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_codec_dicts(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut *const CPartDicts,
 ) -> Result<(), SiftError> {
-    let ds = part_dicts_impl(rel, part)?;
-    if !ds.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let dsr = unsafe { &*ds };
-        for d in unsafe { sift_pg_base::guard::opt_slice(dsr.d, dsr.n as usize) } {
-            let _ = part_dict_load_impl(rel, part, d.col as c_int, d.kind.into())?;
+    unsafe {
+        let ds = part_dicts_impl(rel, part)?;
+        if !ds.is_null() {
+            let dsr = &*ds;
+            for d in sift_pg_base::guard::opt_slice(dsr.d, dsr.n as usize) {
+                let _ = part_dict_load_impl(rel, part, d.col as c_int, d.kind.into())?;
+            }
         }
+        *out = ds;
+        Ok(())
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = ds };
-    Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_granule_dir(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut *mut CGranuleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut len = 0u64;
@@ -227,22 +198,15 @@ pub unsafe fn sift_r3_part_granule_dir(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_gdesc(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     g: u32,
     out: *mut CGranuleDesc,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = part_read_gdesc_impl(rel, part, g)? };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_granule_into(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -253,9 +217,6 @@ pub unsafe fn sift_r3_part_read_granule_into(
 ) -> Result<(), SiftError> {
     read_granule_into_impl(rel, part, g, want, d, rec)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_granule_cols(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -264,7 +225,6 @@ pub unsafe fn sift_r3_part_read_granule_cols(
     desc: *mut CGranuleDesc,
     out: *mut *mut c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = part_read_gdesc_impl(rel, part, g)?;
         let gs = sift_r3_del_part_section(part, SEC_GRANULES);
@@ -276,16 +236,11 @@ pub unsafe fn sift_r3_part_read_granule_cols(
         let cx = sift_r3_mcxt_current();
         let rec = alloc_in(cx, gd_data_len(&d) as usize, false, true)?.cast::<c_char>();
         read_granule_into_impl(rel, part, g, want, &d, rec)?;
-
         *desc = d;
         *out = rec;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_lazy_granule_open_desc(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -293,14 +248,12 @@ pub unsafe fn sift_r3_lazy_granule_open_desc(
     gd: *const CGranuleDesc,
     lg: *mut CLazyGranule,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lg = &mut *lg;
         let gs = sift_r3_del_part_section(part, SEC_GRANULES);
         lazy_granule_init(part, gs, g, gd, lg)?;
         let cx = sift_r3_mcxt_current();
         lg.rec = alloc_in(cx, gd_data_len(gd) as usize, false, true)?.cast::<c_char>();
-
         sift_r3_gp_part_read_bytes_try(rel, part, lg.base, lg.prefix_len as u64, lg.rec.cast())?;
         if !sift_part_granule_head_ok(lg.part.cast(), lg.rec, &lg.gd) {
             return Err(corrupt_err(format!(
@@ -310,9 +263,6 @@ pub unsafe fn sift_r3_lazy_granule_open_desc(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_lazy_granule_open_batch(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -321,7 +271,6 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
     n: c_int,
     batch: *mut CLazyGranule,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gs = sift_r3_del_part_section(part, SEC_GRANULES);
         let nu = n as usize;
@@ -345,7 +294,6 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
                     len: b.prefix_len,
                     dst_off: 0,
                 };
-
                 host_result!(sift_r3_gp_part_read_ranges_try(
                     rel,
                     part,
@@ -361,8 +309,7 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
                 }
                 from += 1;
             } else {
-                let mut total = 0usize;
-                let mut to = from;
+                let (mut total, mut to) = (0usize, from);
                 let mut prefixes = Vec::with_capacity(nu - from);
                 while to < nu {
                     let g = *granules.add(to);
@@ -380,7 +327,6 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
                     to += 1;
                 }
                 let records = scope_alloc(total.max(1), false)?.cast::<c_char>();
-
                 host_result!(sift_r3_gp_part_read_ranges_try(
                     rel,
                     part,
@@ -405,9 +351,6 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_lazy_granule_load(
     rel: *mut HostRel,
     lg: *mut CLazyGranule,
@@ -415,13 +358,9 @@ pub unsafe fn sift_r3_lazy_granule_load(
     n: c_int,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = lazy_load_impl(rel, &mut *lg, chunks, n)? };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_lazy_granule_load_framed(
     rel: *mut HostRel,
     lg: *mut CLazyGranule,
@@ -432,7 +371,6 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
     sparse_decodes: *mut u64,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lg = &mut *lg;
         if rows.is_null() || nrows <= 0 || n <= 0 {
@@ -474,13 +412,11 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
                         bytes += tr.len as u64;
                     }
                     let mut fhdr = CChunkFrameHdr::default();
-
                     ptr::copy_nonoverlapping(
                         lg.rec.add(r.off as usize).cast::<u8>(),
                         (&raw mut fhdr).cast::<u8>(),
                         8,
                     );
-
                     if fhdr.frame_rows == GRANULE_FRAME_ROWS && fhdr.nframes == nframes {
                         let foff = lg.rec.add(r.off as usize + 8).cast::<u32>();
                         let mut run_start = nframes;

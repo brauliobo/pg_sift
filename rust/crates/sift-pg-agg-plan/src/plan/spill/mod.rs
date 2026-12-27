@@ -1,5 +1,3 @@
-//! `agg/plan/spill` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod host;
 #[cfg(feature = "host-pg")]

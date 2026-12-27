@@ -1,9 +1,3 @@
-//! Lateral `jsonb_each(map)` scope summary helpers, backed by
-//! `#![forbid(unsafe_code)]` `sift_scope_plan::map_each_core` and `scope_lookup_map_rt`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::{CScopePlan, SCOPE_LAYOUT_MEAS};
 use crate::plan::common::write_opt;
@@ -14,13 +8,12 @@ use crate::plan::scope::lookup_map::map_each::{
 };
 use crate::plan::scope::pg_leaf::{expr_eq, lappend, list_len, list_nth, p2u, scope_pg_call, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
+use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_host::SiftError;
-use sift_scope_plan::map_each::MapMeasCand;
-use sift_scope_plan::map_each::finalize_map_each;
-use sift_scope_plan::map_each::map_bin_cmp_mask;
-use sift_scope_plan::map_each::prepare_map_slots;
-
-/// Candidate measure descriptor for `prepare_map_slots`.
+use sift_scope_plan::map_each::{
+    MapMeasCand, finalize_map_each, map_bin_cmp_mask, prepare_map_slots,
+};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftRsMapMeasCand {
     pub cut0: f64,
@@ -32,7 +25,6 @@ pub struct SiftRsMapMeasCand {
     pub has_bin: bool,
     pub matches_group: bool,
 }
-
 pub unsafe fn sift_agg_scope_map_rel_fn(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
@@ -43,8 +35,7 @@ pub unsafe fn sift_agg_scope_map_rel_fn(
 ) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        let mut col = 0i32;
-        let mut is_text = false;
+        let (mut col, mut is_text) = (0i32, false);
         ok = fn_rel_path(
             root,
             rel,
@@ -74,7 +65,6 @@ pub unsafe fn sift_agg_scope_map_rel_fn(
     })();
     ok
 }
-
 fn find_in_expr_list(
     list: *const c_void,
     target: *const c_void,
@@ -87,7 +77,6 @@ fn find_in_expr_list(
     }
     Ok(None)
 }
-
 pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut c_void) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -106,7 +95,6 @@ pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut c_void) 
     })();
     ok
 }
-
 pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut c_void) -> c_int {
     let mut col = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -129,9 +117,7 @@ pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut c_void
     })();
     col
 }
-
 pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
@@ -217,7 +203,6 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
         ok
     }
 }
-
 fn eval_map_bin_filter_rec(
     p: *const CScopePlan,
     n: *const c_void,
@@ -260,11 +245,6 @@ fn eval_map_bin_filter_rec(
         _ => None,
     })
 }
-
-/// Direct C-ABI export of `sift_agg_scope_map_bin_filter` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// `p`, `n`, and `mask` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_scope_map_bin_filter(
     p: *const CScopePlan,
     n: *const c_void,
@@ -281,7 +261,6 @@ pub unsafe extern "C" fn sift_agg_scope_map_bin_filter(
         })
     }
 }
-
 pub unsafe fn sift_agg_scope_map_each_prepare(p: *mut CScopePlan) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {

@@ -1,53 +1,30 @@
-//! Live C-ABI replacement for `src/agg/window.c` (981 LOC) + `src/agg/win/rolling.h`.
-//!
-//! Streaming partition-frontier window executor (`SiftWindowExec`, opaque in `agg/window.h`).
-//! Handles `ROW_NUMBER`, `RANK`, `DENSE_RANK`, `LAG`, `LEAD`, `FIRST_VALUE`, `COUNT(*)`,
-//! `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, bounded/custom `ROWS BETWEEN` sliding windows,
-//! `RANGE` peer groups with `BufFile` spill, partition Top-K skip, `DISTINCT ON` first/last,
-//! and delegates general/whole-partition frames to `SiftWinFrameBuf`.
-
+use crate::consts::FLOAT4OID;
+use crate::shared::exec_abi_vec::CSiftVec;
 pub use crate::win::frame::{
     sift_win_frame_dict_stats, sift_win_frame_draining, sift_win_frame_free, sift_win_frame_reset,
     sift_win_needs_frame_buf,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_exec::numavg_exact_pg;
 use sift_vec::VEC_WORDS;
-
-use crate::consts::FLOAT4OID;
-use crate::shared::exec_abi_vec::CSiftVec;
-
 pub const SIFT_WIN_MAX_OFFSET: i64 = 4096;
 pub use crate::consts::SIFT_WIN_NO_LIMIT;
 pub const SIFT_WIN_FRAME_UNBOUNDED: i32 = i32::MIN;
-
-pub use crate::consts::SWIN_DENSE_RANK;
-pub use crate::consts::SWIN_FIRST_VALUE;
-pub use crate::consts::SWIN_LAG;
-pub use crate::consts::SWIN_LEAD;
-pub use crate::consts::SWIN_RANK;
-pub use crate::consts::SWIN_ROW_NUMBER;
+pub use crate::consts::{
+    SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_RANK, SWIN_ROW_NUMBER,
+};
 pub const SWIN_LAST_VALUE: u32 = 6;
 pub const SWIN_NTH_VALUE: u32 = 7;
 pub const SWIN_NTILE: u32 = 8;
 pub const SWIN_PERCENT_RANK: u32 = 9;
 pub const SWIN_CUME_DIST: u32 = 10;
-pub use crate::consts::SWIN_AVG;
-pub use crate::consts::SWIN_COUNT;
-pub use crate::consts::SWIN_COUNT_STAR;
-pub use crate::consts::SWIN_MAX;
-pub use crate::consts::SWIN_MIN;
-pub use crate::consts::SWIN_SUM;
-
+pub use crate::consts::{SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_MAX, SWIN_MIN, SWIN_SUM};
 pub const SWIN_MODE_WINDOW: u32 = 0;
 pub const SWIN_MODE_DISTINCT_FIRST: u32 = 1;
 pub const SWIN_MODE_DISTINCT_LAST: u32 = 2;
-
 pub use sift_abi::ffi::CSiftI128 as CWinI128;
-
 /// C-ABI mirror of `SiftWinNum` (size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -56,14 +33,12 @@ pub struct CSiftWinNum {
     pub coef_hi: i32,
     pub scale: i32,
 }
-
 /// C-ABI mirror of `SiftWinVal` union (size 16, align 16).
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinVal {
     pub raw: [u64; 2],
 }
-
 impl CSiftWinVal {
     #[inline]
     pub fn from_i64(x: i64) -> Self {
@@ -97,7 +72,6 @@ impl CSiftWinVal {
         }
     }
 }
-
 /// C-ABI mirror of `SiftWinFuncSpec` (size 80, align 16).
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug)]
@@ -121,7 +95,6 @@ pub struct CSiftWinFuncSpec {
     pub arg_scale: i16,
     pub _pad3: [u8; 10],
 }
-
 /// C-ABI mirror of `SiftWinTopK` (size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -131,7 +104,6 @@ pub struct CSiftWinTopK {
     pub func: i32,
     pub k: i64,
 }
-
 /// C-ABI mirror of `SiftWinFrame` (size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -143,7 +115,6 @@ pub struct CSiftWinFrame {
     pub start_off: i64,
     pub end_off: i64,
 }
-
 /// C-ABI mirror of `SiftWindowSpec` (size 96).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -160,7 +131,6 @@ pub struct CSiftWindowSpec {
     pub offset: u64,
     pub limit: u64,
 }
-
 /// C-ABI mirror of `SiftWinBatch` (size 56).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -173,7 +143,6 @@ pub struct CSiftWinBatch {
     pub tag: *const u64,
     pub mask: *const u64,
 }
-
 /// C-ABI mirror of `SiftWinStats` (size 56).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -186,11 +155,9 @@ pub struct CSiftWinStats {
     pub dict_hits: u64,
     pub dict_entries: u64,
 }
-
 pub type WinNextFn = unsafe extern "C" fn(*mut c_void, *mut CSiftWinBatch) -> bool;
 pub type WinSkipFn = unsafe extern "C" fn(*mut c_void, *const i64, *const bool);
 pub type WinEmitFn = unsafe extern "C" fn(*mut c_void, *const u8);
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct RollingState {
@@ -206,7 +173,6 @@ pub struct RollingState {
     pub sum_i: i128,
     pub sum_f: f64,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct FuncState {
@@ -223,8 +189,6 @@ pub struct FuncState {
     pub hist_null: *mut u8,
     pub roll: RollingState,
 }
-
-/// Opaque PG-context-allocated `SiftWindowExec`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftWindowExec {
@@ -237,7 +201,6 @@ pub struct CSiftWindowExec {
     pub src: *mut c_void,
     pub emit: Option<WinEmitFn>,
     pub emit_arg: *mut c_void,
-
     pub has_cur: bool,
     pub cur_part: *mut i64,
     pub cur_ord: *mut i64,
@@ -270,7 +233,6 @@ pub struct CSiftWindowExec {
     pub seen: u64,
     pub done: bool,
     pub st: CSiftWinStats,
-
     pub col: *mut i64,
     pub colv: *mut u64,
     pub sel: *mut u16,
@@ -282,24 +244,20 @@ pub struct CSiftWindowExec {
     pub pos: u16,
     pub eof: bool,
 }
-
 pub use crate::leaf::{
     sift_r3_win_call_emit, sift_r3_win_call_next, sift_r3_win_call_skip, sift_r3_win_f8_add_slow,
     sift_r3_win_frame_create, sift_r3_win_frame_finish, sift_r3_win_frame_next,
     sift_r3_win_frame_push,
 };
-
 #[inline]
 pub const fn is_range_func(f: &CSiftWinFuncSpec) -> bool {
     f.kind >= SWIN_COUNT_STAR && f.range_frame
 }
-
 #[inline]
 pub const fn win_row_size(nfuncs: i32) -> usize {
     let raw = 16 + (nfuncs as usize) * (size_of::<CSiftWinVal>() + 2);
     (raw + 15) & !15
 }
-
 #[inline]
 pub unsafe fn win_f8_add(
     fn_spec: &CSiftWinFuncSpec,
@@ -314,7 +272,6 @@ pub unsafe fn win_f8_add(
         }
     }
     let mut out = 0.0f64;
-    // SAFETY: trampoline wraps PG `sift_f8_add` in `SIFT_HOST_TRY`.
     let st = unsafe {
         sift_r3_win_f8_add_slow(
             fn_spec.kind == SWIN_AVG,
@@ -327,11 +284,6 @@ pub unsafe fn win_f8_add(
     };
     if st.is_ok() { Ok(out) } else { Err(st) }
 }
-
-/// Computes PG-exact integer `AVG` scaled coefficient (`sift_win_avg_integer`).
-///
-/// # Safety
-/// `out` must be a valid writable pointer.
 pub unsafe extern "C" fn sift_win_avg_integer(
     sum: CWinI128,
     count: u64,
@@ -346,7 +298,6 @@ pub unsafe extern "C" fn sift_win_avg_integer(
         return false;
     }
     let coef = if a.neg { a.mag.wrapping_neg() } else { a.mag };
-    // SAFETY: `out` is a valid writable `CSiftWinNum`.
     unsafe {
         *out = CSiftWinNum {
             coef_lo: coef as u64,

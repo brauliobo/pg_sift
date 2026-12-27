@@ -1,103 +1,50 @@
-//! Thin C-ABI FFI shims backed by `#![forbid(unsafe_code)]` `sift_f2_fsm::ops_helpers`
-//! replacing C state machines in `src/core/f2/fsm/{fsm,reclaim,chain,sweep}.c` and
-//! `src/core/f2/block_walk.c`.
-
+use crate::manifest::{CSiftExtent, in_slice, page_mut, page_ref};
 use core::{ptr, slice};
-
-use sift_f2_fsm::ops::append_mvcc_release_in_buf;
-use sift_f2_fsm::ops::apply_promoted_to_root;
-use sift_f2_fsm::ops::build_slab_dir_index;
-use sift_f2_fsm::ops::check_root_page_buf;
-use sift_f2_fsm::ops::compact_queue_page_buf;
-use sift_f2_fsm::ops::find_slab_in_sorted;
-use sift_f2_fsm::ops::fits_bounded_repack;
-use sift_f2_fsm::ops::fsm_xid_matured;
-use sift_f2_fsm::ops::init_chain_page_buf;
-use sift_f2_fsm::ops::init_list_page_buf;
-use sift_f2_fsm::ops::pop_list_head_in_buf;
-use sift_f2_fsm::ops::seal_chain_page_buf;
-use sift_f2_fsm::ops::seal_root_page_buf;
+use sift_f2_fsm::ops::{
+    append_mvcc_release_in_buf, apply_promoted_to_root, build_slab_dir_index, check_root_page_buf,
+    compact_queue_page_buf, find_slab_in_sorted, fits_bounded_repack, fsm_xid_matured,
+    init_chain_page_buf, init_list_page_buf, pop_list_head_in_buf, seal_chain_page_buf,
+    seal_root_page_buf,
+};
 use sift_f2_fsm::wire::{
     SiftFsmExtent, SiftFsmMetaPageData, SiftFsmRootV2, SiftFsmSlab, high_water_check,
 };
 use sift_host::{BlockNo, ExtentRange};
-
-use crate::manifest::CSiftExtent;
-use crate::manifest::in_slice;
-use crate::manifest::page_mut;
-use crate::manifest::page_ref;
-
-/// Direct C-ABI export replacing `sift_fsm_root_seal` (`core/f2/fsm/ffi.h`).
-///
-/// # Safety
-/// `page` points to `BLCKSZ` writable bytes.
 pub(crate) unsafe extern "C" fn sift_fsm_root_seal(page: *mut u8) {
-    // SAFETY: caller provides a writable `BLCKSZ` page buffer.
     if let Ok(buf) = unsafe { page_mut(page, "sift_fsm_root_seal") } {
         seal_root_page_buf(buf);
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_slab_page_seal` (`core/f2/fsm/ffi.h`).
-///
-/// # Safety
-/// `page` points to `BLCKSZ` writable bytes.
 pub(crate) unsafe extern "C" fn sift_fsm_slab_page_seal(page: *mut u8) {
-    // SAFETY: caller provides a writable `BLCKSZ` page buffer.
     if let Ok(buf) = unsafe { page_mut(page, "sift_fsm_slab_page_seal") } {
         seal_chain_page_buf(buf);
     }
 }
-
-/// Live `chain.c:chain_page_new` page formatter.
-///
-/// # Safety
-/// `page` points to `BLCKSZ` writable bytes; `err` valid or null.
 pub unsafe fn sift_rs_fsm_init_chain_page(
     page: *mut u8,
     start: u32,
     nblocks: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a writable `BLCKSZ` page buffer.
     let buf = unsafe { page_mut(page, "sift_rs_fsm_init_chain_page") }?;
     init_chain_page_buf(buf, BlockNo::new(start), nblocks)
 }
-
-/// Live `fsm.c:sift_fsm_init_list_page`.
-///
-/// # Safety
-/// `page` points to `BLCKSZ` writable bytes.
 pub unsafe extern "C" fn sift_rs_fsm_init_list_page(
     page: *mut u8,
     size_class: u16,
     flags: u16,
     next_blk: u32,
 ) {
-    // SAFETY: caller provides a writable `BLCKSZ` page buffer.
     if let Ok(buf) = unsafe { page_mut(page, "sift_rs_fsm_init_list_page") } {
         init_list_page_buf(buf, size_class, flags, next_blk);
     }
 }
-
-/// Live `fsm.c:sift_fsm_check_root`.
-///
-/// # Safety
-/// `page` points to `BLCKSZ` readable bytes; `err` valid or null.
 pub unsafe fn sift_rs_fsm_check_root(page: *const u8) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a readable `BLCKSZ` page buffer.
     let buf = unsafe { page_ref(page, "sift_rs_fsm_check_root") }?;
     check_root_page_buf(buf)
 }
-
-/// Live `fsm.c:sift_fsm_high_water_check`.
 pub fn sift_rs_fsm_high_water_check(start: u32, n: u32) -> Result<(), sift_host::SiftError> {
     high_water_check(BlockNo::new(start), n)
 }
-
-/// Live `fsm.c:sift_fsm_pop_class_in` page pop & seal.
-///
-/// # Safety
-/// `page` writable `BLCKSZ`; `out_ext`, `out_emptied`, `out_next_blk` writable; `err` valid.
 pub unsafe fn sift_rs_fsm_pop_list_head(
     page: *mut u8,
     cls: u16,
@@ -105,21 +52,19 @@ pub unsafe fn sift_rs_fsm_pop_list_head(
     out_emptied: &mut bool,
     out_next_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `page` is writable `BLCKSZ` and outputs are writable.
-    let buf = unsafe { page_mut(page, "sift_rs_fsm_pop_list_head") }?;
-    let (ext, emptied_next) = pop_list_head_in_buf(buf, cls)?;
-    // SAFETY: caller provides valid output pointers.
     unsafe {
-        *out_ext = ext;
-        *out_emptied = emptied_next.is_some();
-        if let Some(nb) = emptied_next {
-            *out_next_blk = nb;
+        let buf = page_mut(page, "sift_rs_fsm_pop_list_head")?;
+        let (ext, emptied_next) = pop_list_head_in_buf(buf, cls)?;
+        {
+            *out_ext = ext;
+            *out_emptied = emptied_next.is_some();
+            if let Some(nb) = emptied_next {
+                *out_next_blk = nb;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Live `reclaim.c:xid_matured`.
 pub fn sift_rs_fsm_xid_matured(
     safexid: u64,
     exclusive: bool,
@@ -137,27 +82,15 @@ pub fn sift_rs_fsm_xid_matured(
         lag,
     )
 }
-
-/// Live `reclaim.c:fits_repack`.
-///
-/// # Safety
-/// `m` is null or a valid `SiftFsmMetaPageData`.
 pub unsafe fn sift_rs_fsm_fits_repack(m: *const SiftFsmMetaPageData) -> bool {
-    // SAFETY: caller passes null or valid `SiftFsmMetaPageData`.
     unsafe { m.as_ref() }.is_some_and(fits_bounded_repack)
 }
-
-/// Live `reclaim.c:compact_queue`.
-///
-/// # Safety
-/// `page` writable `BLCKSZ`; `eligible` holds `SIFT_FSM_PAGE_CAP` writable bools; `out_more` & `err` valid.
 pub unsafe fn sift_rs_fsm_compact_queue(
     page: *mut u8,
     eligible: *mut bool,
     eligible_len: usize,
     out_more: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `page` is writable `BLCKSZ` and `eligible` holds `eligible_len` writable bools.
     let (buf, elig) = unsafe {
         (
             page_mut(page, "sift_rs_fsm_compact_queue")?,
@@ -168,11 +101,6 @@ pub unsafe fn sift_rs_fsm_compact_queue(
     *out_more = more;
     Ok(())
 }
-
-/// Live `reclaim.c:sift_fsm_release_mvcc_in`.
-///
-/// # Safety
-/// `root_page` & `head_page` writable `BLCKSZ`; `ext` holds `n` readable `CSiftExtent`s; `err` valid.
 pub unsafe fn sift_rs_fsm_release_mvcc_in(
     root_page: *mut u8,
     head_page: *mut u8,
@@ -180,7 +108,6 @@ pub unsafe fn sift_rs_fsm_release_mvcc_in(
     n: i32,
     safexid: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `root_page` and `head_page` are writable `BLCKSZ` buffers; `ext` holds `n` readable entries.
     let (root_buf, head_buf, slice) = unsafe {
         (
             page_mut(root_page, "sift_rs_fsm_release_mvcc_in")?,
@@ -194,11 +121,6 @@ pub unsafe fn sift_rs_fsm_release_mvcc_in(
     }
     append_mvcc_release_in_buf(root_buf, head_buf, &ranges, safexid)
 }
-
-/// Live `reclaim.c:promote_entries` post-push accounting.
-///
-/// # Safety
-/// All pointers valid for `n` promoted slots and `q_nentries` queue extents.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_apply_promoted(
     meta: *mut SiftFsmMetaPageData,
@@ -212,7 +134,6 @@ pub unsafe fn sift_rs_fsm_apply_promoted(
     if n <= 0 || meta.is_null() || v2.is_null() || q_extents.is_null() {
         return;
     }
-    // SAFETY: caller provides valid writable `meta`, `v2`, `q_extents[0..q_nentries]`, and `n` slots/pieces.
     unsafe {
         let q = slice::from_raw_parts_mut(q_extents, q_nentries as usize);
         let sl: Vec<usize> = slice::from_raw_parts(slots, n as usize)
@@ -226,11 +147,6 @@ pub unsafe fn sift_rs_fsm_apply_promoted(
         apply_promoted_to_root(&mut *meta, &mut *v2, q, &sl, &blks);
     }
 }
-
-/// Live `chain.c:index_slabs` sorting and bitmap builder.
-///
-/// # Safety
-/// `slabs[0..n]`, `on[0..n]`, `chain_hosts[0..n]`, `has_free_bits[0..words]`, `has_partial_bits[0..words]` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_index_slabs(
     slabs: *mut *mut SiftFsmSlab,
@@ -248,7 +164,6 @@ pub unsafe fn sift_rs_fsm_index_slabs(
         *out_lowest_partial = -1;
         return;
     }
-    // SAFETY: caller provides valid arrays of length `n` and bitmap words of length `words`.
     unsafe {
         let slab_ptrs = slice::from_raw_parts_mut(slabs, n as usize);
         let on_s = slice::from_raw_parts_mut(on, n as usize);
@@ -270,16 +185,10 @@ pub unsafe fn sift_rs_fsm_index_slabs(
         *out_lowest_partial = low_p;
     }
 }
-
-/// Live `chain.c:sift_fsm_dir_find`.
-///
-/// # Safety
-/// `slab_ptrs` holds `n` valid pointers to `SiftFsmSlab` sorted by ascending `start`.
 pub unsafe fn sift_rs_fsm_dir_find(slab_ptrs: *const *const SiftFsmSlab, n: u32, blk: u32) -> i32 {
     if slab_ptrs.is_null() || n == 0 {
         return -1;
     }
-    // SAFETY: `slab_ptrs` holds `n` valid `SiftFsmSlab` pointers.
     let ranges: Vec<(u32, u32)> = unsafe {
         slice::from_raw_parts(slab_ptrs, n as usize)
             .iter()

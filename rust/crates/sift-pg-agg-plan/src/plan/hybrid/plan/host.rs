@@ -1,7 +1,4 @@
-//! `HybPlanHost` implementation for `S1HybPlanHost`.
-
 use super::*;
-
 impl HybPlanHost for S1HybPlanHost {
     fn shape_ok(&mut self, for_agg: bool) -> Result<(bool, i32, bool, bool), SiftError> {
         let out = s1_ast_6(
@@ -26,7 +23,6 @@ impl HybPlanHost for S1HybPlanHost {
             (out[0] & 4) != 0,
         ))
     }
-
     fn rel_indexes(&mut self) -> Result<Vec<HybIndexMeta>, SiftError> {
         let ixl = s1_ast_6(50, [self.root, self.rel, self.out, self.rte, 0, 0], 0, 0)?[3];
         let n = pg_op(1, ixl, 0, 0)? as usize;
@@ -44,7 +40,6 @@ impl HybPlanHost for S1HybPlanHost {
         }
         Ok(out)
     }
-
     fn rel_restrictions(&mut self) -> Result<Vec<HybRiInfo>, SiftError> {
         let brl = s1_ast_6(50, [self.root, self.rel, 0, 0, 0, 0], 4, 0)?[3];
         let n = pg_op(1, brl, 0, 0)? as usize;
@@ -70,7 +65,6 @@ impl HybPlanHost for S1HybPlanHost {
         }
         Ok(out)
     }
-
     fn match_clause(
         &mut self,
         clause: HybPtr,
@@ -86,7 +80,6 @@ impl HybPlanHost for S1HybPlanHost {
         let hp = has_param_tree(q)?;
         Ok(Some((HybPtr(q), rt, is_const_nn, hp)))
     }
-
     fn or_args(&mut self, clause: HybPtr) -> Result<Vec<HybPtr>, SiftError> {
         let args = pg_op(14, clause.0, 0, 1)?;
         let n = pg_op(1, args, 0, 0)? as usize;
@@ -96,7 +89,6 @@ impl HybPlanHost for S1HybPlanHost {
         }
         Ok(out)
     }
-
     fn and_conjuncts(&mut self, expr: HybPtr) -> Result<(Vec<HybPtr>, bool), SiftError> {
         let ls = if pg_op(9, expr.0, 0, 0)? == 6 && pg_op(14, expr.0, 0, 0)? == 0 {
             pg_op(14, expr.0, 0, 1)?
@@ -113,7 +105,6 @@ impl HybPlanHost for S1HybPlanHost {
         }
         Ok((out, any_bad))
     }
-
     fn open_table_store(&mut self) -> Result<(bool, u32), SiftError> {
         let r = s1_ast_6(50, [self.rte, self.scratch, 0, 0, 0, 0], 5, 0)?;
         self.is_table = (r[0] & 1) != 0;
@@ -121,17 +112,14 @@ impl HybPlanHost for S1HybPlanHost {
         self.tbl_relid = r[1] as u32;
         Ok((self.is_table, self.tbl_relid))
     }
-
     fn open_col_index(&mut self, ix: HybPtr) -> Result<HybPtr, SiftError> {
         let oid = s1_ast_6(50, [ix.0, 0, 0, 0, 0, 0], 1, 0)?[0] & 0xffff_ffff;
         Ok(HybPtr(s1_exec_6(20, [oid, 0, 0, 0, 0, 0], 4, 1)?[0]))
     }
-
     fn close_col_index(&mut self, rel: HybPtr) -> Result<(), SiftError> {
         let _ = s1_exec_6(20, [0, 0, rel.0, 0, 0, 0], 4, 4)?;
         Ok(())
     }
-
     fn count_held_vars(
         &mut self,
         col_ix: HybPtr,
@@ -185,7 +173,6 @@ impl HybPlanHost for S1HybPlanHost {
         }
         Ok((held, n_need))
     }
-
     fn push_qual(
         &mut self,
         is_table: bool,
@@ -238,7 +225,6 @@ impl HybPlanHost for S1HybPlanHost {
             Ok(HybPushRes::default())
         }
     }
-
     fn key_set_cap(&mut self, saop: HybPtr) -> Result<i32, SiftError> {
         let param = if saop.0 != 0 {
             pg_op(2, pg_op(27, saop.0, 0, 1)?, 0, 1)?
@@ -249,11 +235,9 @@ impl HybPlanHost for S1HybPlanHost {
         let wm = s1_ast_6(50, [0; 6], 7, 0)?[0] as i64;
         Ok(hyb_key_set_cap(has_lim, lim, wm))
     }
-
     fn has_score_exprs(&mut self) -> Result<bool, SiftError> {
         Ok((s1_ast_6(50, [self.root, self.rel, self.scratch, 0, 0, 0], 7, 3)?[0] & 2) != 0)
     }
-
     fn scan_order_and_limit(
         &mut self,
         has_quals: bool,
@@ -269,7 +253,6 @@ impl HybPlanHost for S1HybPlanHost {
         let skip = !has_quals && !rk && sbs && lim > 0;
         Ok((rk, sbs, k, skip))
     }
-
     #[allow(clippy::too_many_arguments)]
     fn build_est_input(
         &mut self,
@@ -470,7 +453,6 @@ impl HybPlanHost for S1HybPlanHost {
             random_page_cost: gio.f[2],
         })
     }
-
     fn eval_costs(
         &mut self,
         c: &HybEstCalc,
@@ -525,7 +507,6 @@ impl HybPlanHost for S1HybPlanHost {
             both_apply: hybrid_both_apply(&est),
         })
     }
-
     fn can_parallel_scan(
         &mut self,
         disjunct: bool,
@@ -550,7 +531,6 @@ impl HybPlanHost for S1HybPlanHost {
         let cheapest = min_path_cost(self.root, self.rel)?;
         Ok((ok, cheapest))
     }
-
     #[allow(clippy::too_many_arguments)]
     fn emit_scan_path(
         &mut self,
@@ -595,7 +575,6 @@ impl HybPlanHost for S1HybPlanHost {
         let _ = s1_ast(50, &mut io)?;
         Ok(())
     }
-
     fn compile_agg(
         &mut self,
         is_table: bool,
@@ -623,7 +602,6 @@ impl HybPlanHost for S1HybPlanHost {
                 nsets: 0,
             });
         }
-        // SAFETY: `r[1]` is valid `CSiftAggSpec*` inside `scratch`.
         let sp = unsafe { &*(r[1] as usize as *const CSiftAggSpec) };
         let info = s1_ast_6(50, [self.root, self.rel, self.extra, 0, 0, 0], 4, 0)?;
         let sc_out = score_outside(info[1], self.relid)?
@@ -657,7 +635,6 @@ impl HybPlanHost for S1HybPlanHost {
             nsets: sp.nsets,
         })
     }
-
     fn agg_cost_inputs(
         &mut self,
         rows_bm25: f64,
@@ -689,12 +666,10 @@ impl HybPlanHost for S1HybPlanHost {
             (gio.out[2] & 0xffff_ffff) as i32,
         ))
     }
-
     fn refuse_search(&mut self) -> Result<(), SiftError> {
         let _ = s1_ast_6(50, [0; 6], 12, -1)?;
         Ok(())
     }
-
     #[allow(clippy::too_many_arguments)]
     fn emit_agg_path(
         &mut self,

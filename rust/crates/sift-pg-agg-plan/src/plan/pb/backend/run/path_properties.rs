@@ -1,10 +1,8 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
 use crate::plan::host::inlines::{copy_string, read_fields};
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
+use crate::plan::host::{invoke, pg};
 use crate::plan::pb::backend::run::*;
-
 pub(crate) struct WhyRow {
     pub(crate) store: *mut c_void,
     pub(crate) desc: *mut c_void,
@@ -135,7 +133,6 @@ pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {
     invoke::call!(sift_stats_refusal, void_u32_int, why as u64, (-1i64) as u64)?;
     Ok(())
 }
-
 pub(crate) fn scope_context(previous: *mut c_void) -> Result<*mut c_void, SiftError> {
     invoke::call!(sift_xact_touch, void)?;
     let g0 = crate::plan::host::snapshot::planner_settings();
@@ -143,7 +140,6 @@ pub(crate) fn scope_context(previous: *mut c_void) -> Result<*mut c_void, SiftEr
     if cur != previous {
         let _ = pg::on_reset(cur, pb_cb(0), cur)?;
     }
-
     Ok(cur)
 }
 pub(crate) fn touch_transaction() -> Result<(), SiftError> {
@@ -187,7 +183,6 @@ pub(crate) fn note_candidate(note: *mut c_void) -> Result<(*mut c_void, u32), Si
         note,
         [FD_SIFTREFUSALNOTE_SLUG, FD_SIFTREFUSALNOTE_CANDIDATE_OID],
     );
-
     Ok((u2p(sl), co as u32))
 }
 pub(crate) fn scope_planned(plan: *mut c_void, whole: bool) -> Result<bool, SiftError> {
@@ -211,7 +206,6 @@ pub(crate) fn explain_row(
     op_d(1, 4, ap)?;
     Ok(())
 }
-
 pub(crate) fn clear_memo(
     context: *mut c_void,
     slot: *mut c_void,
@@ -290,13 +284,11 @@ pub(crate) fn publish_legs(
     op_d(2, 7, ap)?;
     Ok(())
 }
-
 pub(crate) fn materialize_scope(
     all: *mut c_void,
     view: *mut c_void,
     columns: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: `view` is a valid `*const SiftRsScopeSpecView`.
     let vw = unsafe { &*view.cast::<SiftRsScopeSpecView>() };
     let sp = pg::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?;
     let kn = p2u(copy_string(vw.key_name.cast_mut().cast())?);
@@ -353,14 +345,16 @@ pub(crate) fn scope_message(
     query: *mut c_void,
     pairs: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let s0 = unsafe { core::ffi::CStr::from_ptr(query.cast()) }
-        .to_str()
-        .unwrap_or("");
-    let s1 = unsafe { core::ffi::CStr::from_ptr(pairs.cast()) }
-        .to_str()
-        .unwrap_or("");
-    let msg = format!("_scope: {s0} -> {s1}\0");
-    Ok(copy_string(msg.as_ptr().cast_mut().cast())?)
+    unsafe {
+        let s0 = core::ffi::CStr::from_ptr(query.cast())
+            .to_str()
+            .unwrap_or("");
+        let s1 = core::ffi::CStr::from_ptr(pairs.cast())
+            .to_str()
+            .unwrap_or("");
+        let msg = format!("_scope: {s0} -> {s1}\0");
+        Ok(copy_string(msg.as_ptr().cast_mut().cast())?)
+    }
 }
 pub(crate) fn column_scope(index: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(u2p(invoke::call!(
@@ -384,7 +378,6 @@ pub(crate) fn memo_matches(slot: *mut c_void, context: *mut c_void) -> Result<bo
     let ap = SiftApArgs::default().ptrs((slot, context));
     Ok(op_d(2, 8, ap)?.u[0] != 0)
 }
-
 pub(crate) fn parallel_workers(
     rel: *mut sift_abi::HostRelOptInfo,
     index: *mut c_void,
@@ -429,7 +422,6 @@ pub(crate) fn partial_path(
     pg::add_partial_path(rel.cast(), par)?;
     Ok(())
 }
-
 pub(crate) fn secured(
     root: *mut c_void,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -442,7 +434,6 @@ pub(crate) fn has_score(
 ) -> Result<bool, SiftError> {
     Ok(invoke::call!(score_exprs, ptr_ptr_ptr, p2u(root), p2u(rel))? != 0)
 }
-
 pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {
     use crate::plan::bridge::pt::PtRestHost;
     use crate::plan::pb::rules_cte;
@@ -625,12 +616,10 @@ pub(crate) fn place_keys(
     }
     Ok(ok)
 }
-
 pub(crate) fn shift_date(base: *mut c_void, shift: *mut c_void) -> Result<*mut c_void, SiftError> {
     let op = pg::lookup_operator(1082, 23, 0, c"+".as_ptr().cast_mut().cast())?;
     pg::make_op(op, 1082, 0, base, shift, 0, 0, 1)
 }
-
 pub(crate) fn freg_own(
     context: *mut c_void,
     registry: *mut c_void,
@@ -639,18 +628,15 @@ pub(crate) fn freg_own(
     let ap = SiftApArgs::default().ptrs((context, registry, drop_fn));
     Ok(op_d(1, 8, ap)?.p[0])
 }
-
 pub(crate) fn card_ensure_col(stats: *mut c_void, col: u64) -> Result<(), SiftError> {
     let ap = SiftApArgs::default().ptrs((stats,)).with_u(&[0, 0, col]);
     op_d(4, 6, ap)?;
     Ok(())
 }
-
 pub(crate) fn refuse_init_pg() -> Result<(), SiftError> {
     op_d(1, 5, SiftApArgs::default())?;
     Ok(())
 }
-
 pub(crate) fn plan_qual_sel(
     stmt: *mut c_void,
     qual: *mut c_void,

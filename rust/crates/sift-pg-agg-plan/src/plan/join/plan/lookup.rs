@@ -1,15 +1,4 @@
-//! Lookup and rows-paths planning for `agg_plan_join_plan.c`.
-
-use crate::plan::host::join as join_host;
-use core::ffi::{c_int, c_void};
-
-use sift_cost::join_plan::{
-    ROLE_FACT, ROLE_NONE, join_add_total_cost, join_int_key, join_key_prune_eligible,
-    validate_join_shape,
-};
-use sift_cost::star::plan::star_allow_row_tests;
-use sift_host::SiftError;
-
+use super::*;
 use crate::hooks::{
     date_ts_pair, join_add_result, join_charge_and_lift, join_collect_lateral, join_cut_rels,
     join_dim_rel_ok, join_dim_rel_passes, join_fact_needs_elem, join_key_prune_one,
@@ -19,34 +8,26 @@ use crate::hooks::{
 use crate::plan::abi::join::{
     CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
-use crate::plan::join::pg::bms_free;
-use crate::plan::join::pg::bms_is_member;
-use crate::plan::join::pg::bms_members;
-use crate::plan::join::pg::bms_num_members;
-use crate::plan::join::pg::list_append;
-use crate::plan::join::pg::list_len;
-use crate::plan::join::pg::list_nth;
-use crate::plan::join::pg::p_u64;
-use crate::plan::join::pg::pc_u64;
-use crate::plan::join::pg::pg_call;
-use crate::plan::join::pg::pg_call_ret;
-use crate::plan::join::pg::pg_expr_type;
-use crate::plan::join::pg::pg_node_tag;
-use crate::plan::join::pg::pg_plain_var;
-use crate::plan::join::pg::pg_pull_varnos;
-use crate::plan::join::pg::pg_var_info;
-use crate::plan::join::pg::u64_p;
-use crate::plan::join::pg::u64_pm;
+use crate::plan::host::join as join_host;
+use crate::plan::join::pg::{
+    bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, list_nth, p_u64,
+    pc_u64, pg_call, pg_call_ret, pg_expr_type, pg_node_tag, pg_plain_var, pg_pull_varnos,
+    pg_var_info, u64_p, u64_pm,
+};
 use crate::plan::join::push::push_small_side;
 use crate::plan::join::shape::{
     join_chain_dims, join_demotes_lateral_fact, join_dim_lookup_cost, join_elem_keys_late,
     join_elem_nest_ok, join_guessed_keys, join_lookup_cost, join_make_dims, join_one_dim,
     join_outer_covered_ok, join_rows_shape_ok, join_skew_keys,
 };
+use core::ffi::{c_int, c_void};
+use sift_cost::join_plan::{
+    ROLE_FACT, ROLE_NONE, join_add_total_cost, join_int_key, join_key_prune_eligible,
+    validate_join_shape,
+};
+use sift_cost::star::plan::star_allow_row_tests;
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
-
-use super::*;
-
 fn shape_ok(
     root: u64,
     base: u64,
@@ -151,7 +132,6 @@ fn shape_ok(
     }
     Ok(validate_join_shape(&ir, &rvars))
 }
-
 fn shape_of(
     root: u64,
     input_rel: u64,
@@ -171,7 +151,6 @@ fn shape_of(
         return Ok(false);
     }
     let (fact, elem, rte, series) = (sh.fact, sh.elem, sh.rte, sh.series);
-    // SAFETY: zero-initialized `CSiftAggJoinShape` is valid.
     *sh = unsafe { core::mem::zeroed() };
     sh.fact = fact;
     sh.elem = elem;
@@ -180,7 +159,6 @@ fn shape_of(
     let in_relids = join_host::structs::relation(input_rel)?[1];
     Ok(join_one_dim(root, in_relids, sh)? && shape_ok(root, base, output_rel, extra, sh, rows)?)
 }
-
 fn plan_dims(root: u64, sh: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
     let frelid = (join_host::structs::relation(u64_pm(sh.fact))?[0] >> 32) as u32;
     let nd = sh.nd.max(0) as usize;
@@ -234,7 +212,6 @@ fn plan_dims(root: u64, sh: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
     join_host::ext::tail::pg_expression(root, u64_pm(sh), 5, &[])?[0];
     Ok(())
 }
-
 #[derive(Copy, Clone)]
 struct JoinStmt {
     input_rel: u64,
@@ -246,7 +223,6 @@ struct JoinStmt {
     lift_rows: f64,
     cut: u64,
 }
-
 fn has_join_conds(x: &CSiftAggExt) -> bool {
     if !x.resid.is_null() || !x.jexpr.is_null() || !x.kexpr.is_null() {
         return true;
@@ -258,154 +234,158 @@ fn has_join_conds(x: &CSiftAggExt) -> bool {
     }
     false
 }
-
 pub fn cb_join_compile(arg: *mut c_void, p: u64) -> Result<u64, SiftError> {
-    // SAFETY: `arg` is a valid `*const JoinStmt` from `try_fact`.
-    let js = unsafe { &*arg.cast::<JoinStmt>() };
-    // SAFETY: `js.sh` is a valid `*const CSiftAggJoinShape`.
-    let sh = unsafe { &*js.sh };
-    let p3 = join_host::structs::tail::aggregate_flags(p)?;
-    let allow_tests = star_allow_row_tests(
-        js.topk,
-        (p3[0] & 1) != 0,
-        ((p3[0] >> 3) & 1) != 0,
-        ((p3[0] >> 4) & 1) != 0,
-    );
-    join_host::ext::tail::set_element(p, js.input_rel, 2, &[(p3[0] >> 5) & 1, u64_p(sh.sub_qual)])?
-        [0];
-    if !join_seed_dims(p, u64_p(sh), js.extra, allow_tests)? {
-        return Ok(0);
-    }
-    let compiled = if js.topk > 0 {
-        join_rows_quiet(p, u64_p(sh))?
-            && join_host::ext::plan_inputs(p, u64::from(js.topk), 5, &[])?[0] != 0
-    } else {
-        join_host::ext::plan_inputs(p, js.extra, 4, &[js.group_exprs])?[0] != 0
-    };
-    if !compiled || !join_seed_resid(p, u64_p(sh))? {
-        return Ok(0);
-    }
-    let x_ptr = join_host::structs::tail::aggregate_plan(p)?[3];
-    // SAFETY: `x_ptr` is a valid `CSiftAggExt*`.
-    let x = unsafe { &*pc_u64::<CSiftAggExt>(x_ptr) };
-    if has_join_conds(x)
-        && join_host::ext::ordered_quals(p, 0, 7, &[])?[0] == 0
-        && join_host::ext::query_errors(p, u64::from(SIFT_AGG_REFUSE_JSON_ORDER), 8, &[0])?[0] == 0
-    {
-        return Ok(0);
-    }
-    if !join_raise_order_ok(p, u64_p(sh), js.cut)? {
-        return Ok(0);
-    }
-    Ok(u64::from(
-        !x.unnest || join_host::ext::unnest_tests(p, 0, 0, &[])?[0] != 0,
-    ))
-}
-
-pub fn cb_join_add(arg: *mut c_void, p: u64) -> Result<(), SiftError> {
-    // SAFETY: `arg` is a valid `*const JoinStmt` from `try_fact`.
-    let js = unsafe { &*arg.cast::<JoinStmt>() };
-    // SAFETY: `js.sh` is a valid `*const CSiftAggJoinShape`.
-    let sh = unsafe { &*js.sh };
-    let p0 = join_host::structs::tail::aggregate_plan(p)?;
-    let p1 = join_host::structs::tail::element_plan(p)?;
-    let (xt0, xs) = join_lookup_cost(p0[0], sh, js.input_rel)?;
-    let mut children = 0u64;
-    let nd = sh.nd.max(0) as usize;
-    let mut ctot = [0.0f64; SIFT_STAR_MAX_DIMS];
-    let mut cdim = [0.0f64; SIFT_STAR_MAX_DIMS];
-    let frelid = (join_host::structs::relation(u64_pm(sh.fact))?[0] >> 32) as u32;
-    join_host::ext::tail::set_element(p, 1.0f64.to_bits(), 4, &[0])?[0];
-    for d in 0..nd {
-        let jd = &sh.dim[d];
-        let child =
-            join_host::ext::dimension_paths(p, d as u64, 2, &[u64_pm(jd.rel), u64_pm(jd.path)])?[0];
-        children = list_append(children, child)?;
-        ctot[d] = f64::from_bits(join_host::structs::tail::path_costs(child)?[2]);
-        cdim[d] = if js.topk > 0 {
-            f64::from_bits(join_host::ext::join_rules(p0[0], child, 3, &[u64_pm(sh.fact)])?[0])
+    unsafe {
+        let js = &*arg.cast::<JoinStmt>();
+        let sh = &*js.sh;
+        let p3 = join_host::structs::tail::aggregate_flags(p)?;
+        let allow_tests = star_allow_row_tests(
+            js.topk,
+            (p3[0] & 1) != 0,
+            ((p3[0] >> 3) & 1) != 0,
+            ((p3[0] >> 4) & 1) != 0,
+        );
+        join_host::ext::tail::set_element(
+            p,
+            js.input_rel,
+            2,
+            &[(p3[0] >> 5) & 1, u64_p(sh.sub_qual)],
+        )?[0];
+        if !join_seed_dims(p, u64_p(sh), js.extra, allow_tests)? {
+            return Ok(0);
+        }
+        let compiled = if js.topk > 0 {
+            join_rows_quiet(p, u64_p(sh))?
+                && join_host::ext::plan_inputs(p, u64::from(js.topk), 5, &[])?[0] != 0
         } else {
-            0.0
+            join_host::ext::plan_inputs(p, js.extra, 4, &[js.group_exprs])?[0] != 0
         };
-        if join_key_prune_eligible(
-            jd.lateral,
-            jd.mode as u8,
-            !sh.elem.is_null(),
-            !jd.on.is_null(),
-        ) {
-            for k in 0..jd.nkeys.max(0) as usize {
-                let fvar = if jd.kexpr[k].is_null() {
-                    pg_plain_var(u64_p(jd.probe[k]))?
-                } else {
-                    0
-                };
-                if fvar != 0
-                    && pg_var_info(fvar)?.0 == frelid
-                    && !jd.key[k].is_null()
-                    && bms_is_member(u64_pm(jd.rels), pg_var_info(u64_p(jd.key[k]))?.0)?
-                {
-                    join_key_prune_one(p, fvar, u64_pm(jd.rel), u64_p(jd.key[k]))?;
+        if !compiled || !join_seed_resid(p, u64_p(sh))? {
+            return Ok(0);
+        }
+        let x_ptr = join_host::structs::tail::aggregate_plan(p)?[3];
+        let x = &*pc_u64::<CSiftAggExt>(x_ptr);
+        if has_join_conds(x)
+            && join_host::ext::ordered_quals(p, 0, 7, &[])?[0] == 0
+            && join_host::ext::query_errors(p, u64::from(SIFT_AGG_REFUSE_JSON_ORDER), 8, &[0])?[0]
+                == 0
+        {
+            return Ok(0);
+        }
+        if !join_raise_order_ok(p, u64_p(sh), js.cut)? {
+            return Ok(0);
+        }
+        Ok(u64::from(
+            !x.unnest || join_host::ext::unnest_tests(p, 0, 0, &[])?[0] != 0,
+        ))
+    }
+}
+pub fn cb_join_add(arg: *mut c_void, p: u64) -> Result<(), SiftError> {
+    unsafe {
+        let js = &*arg.cast::<JoinStmt>();
+        let sh = &*js.sh;
+        let p0 = join_host::structs::tail::aggregate_plan(p)?;
+        let p1 = join_host::structs::tail::element_plan(p)?;
+        let (xt0, xs) = join_lookup_cost(p0[0], sh, js.input_rel)?;
+        let mut children = 0u64;
+        let nd = sh.nd.max(0) as usize;
+        let mut ctot = [0.0f64; SIFT_STAR_MAX_DIMS];
+        let mut cdim = [0.0f64; SIFT_STAR_MAX_DIMS];
+        let frelid = (join_host::structs::relation(u64_pm(sh.fact))?[0] >> 32) as u32;
+        join_host::ext::tail::set_element(p, 1.0f64.to_bits(), 4, &[0])?[0];
+        for d in 0..nd {
+            let jd = &sh.dim[d];
+            let child = join_host::ext::dimension_paths(
+                p,
+                d as u64,
+                2,
+                &[u64_pm(jd.rel), u64_pm(jd.path)],
+            )?[0];
+            children = list_append(children, child)?;
+            ctot[d] = f64::from_bits(join_host::structs::tail::path_costs(child)?[2]);
+            cdim[d] = if js.topk > 0 {
+                f64::from_bits(join_host::ext::join_rules(p0[0], child, 3, &[u64_pm(sh.fact)])?[0])
+            } else {
+                0.0
+            };
+            if join_key_prune_eligible(
+                jd.lateral,
+                jd.mode as u8,
+                !sh.elem.is_null(),
+                !jd.on.is_null(),
+            ) {
+                for k in 0..jd.nkeys.max(0) as usize {
+                    let fvar = if jd.kexpr[k].is_null() {
+                        pg_plain_var(u64_p(jd.probe[k]))?
+                    } else {
+                        0
+                    };
+                    if fvar != 0
+                        && pg_var_info(fvar)?.0 == frelid
+                        && !jd.key[k].is_null()
+                        && bms_is_member(u64_pm(jd.rels), pg_var_info(u64_p(jd.key[k]))?.0)?
+                    {
+                        join_key_prune_one(p, fvar, u64_pm(jd.rel), u64_p(jd.key[k]))?;
+                    }
                 }
             }
         }
-    }
-    let in_rows = f64::from_bits(join_host::structs::relation_size(js.input_rel)?[0]);
-    if js.topk == 0 {
-        join_host::ext::tail::join_callbacks(p, in_rows.to_bits(), 4, &[])?[0];
-    } else {
-        join_host::ext::tail::join_callbacks(p, 0, 5, &[])?[0];
-    }
-    let elem_cost = if !sh.elem.is_null() {
-        if !sh.series.is_null() {
-            f64::from_bits(join_host::ext::unnest(in_rows.to_bits(), 0, 3, &[])?[0])
+        let in_rows = f64::from_bits(join_host::structs::relation_size(js.input_rel)?[0]);
+        if js.topk == 0 {
+            join_host::ext::tail::join_callbacks(p, in_rows.to_bits(), 4, &[])?[0];
         } else {
-            f64::from_bits(join_host::ext::unnest(p, js.input_rel, 4, &[])?[0])
+            join_host::ext::tail::join_callbacks(p, 0, 5, &[])?[0];
         }
-    } else {
-        0.0
-    };
-    let xt = join_add_total_cost(
-        xt0,
-        !sh.elem.is_null(),
-        elem_cost,
-        js.topk,
-        &ctot[..nd],
-        &cdim[..nd],
-    );
-    // SAFETY: `p1[0]` is `&p->spec`.
-    let sp_ext = unsafe { (&*pc_u64::<CSiftAggSpec>(p1[0])).ext };
-    let dead_dim_idx = if !sp_ext.is_null() && unsafe { (&*sp_ext).unnest } {
-        join_host::ext::ordered_quals(u64_pm(sp_ext), 0, 6, &[])?[0] as i64 as i32
-    } else {
-        -1
-    };
-    let (dead_tot, dead_start) = if dead_dim_idx >= 0 && (dead_dim_idx as usize) < nd {
-        join_dim_lookup_cost(p0[0], sh, js.input_rel, dead_dim_idx as usize)?
-    } else {
-        (0.0, 0.0)
-    };
-    join_host::ext::tail::set_element(
-        p,
-        js.lift_rows.to_bits(),
-        3,
-        &[
-            i64::from(dead_dim_idx) as u64,
-            dead_start.to_bits(),
-            dead_tot.to_bits(),
-        ],
-    )?[0];
-    join_add_result(
-        p,
-        js.topk,
-        js.extra,
-        js.group_exprs,
-        children,
-        xs,
-        xt,
-        in_rows,
-    )
+        let elem_cost = if !sh.elem.is_null() {
+            if !sh.series.is_null() {
+                f64::from_bits(join_host::ext::unnest(in_rows.to_bits(), 0, 3, &[])?[0])
+            } else {
+                f64::from_bits(join_host::ext::unnest(p, js.input_rel, 4, &[])?[0])
+            }
+        } else {
+            0.0
+        };
+        let xt = join_add_total_cost(
+            xt0,
+            !sh.elem.is_null(),
+            elem_cost,
+            js.topk,
+            &ctot[..nd],
+            &cdim[..nd],
+        );
+        let sp_ext = (&*pc_u64::<CSiftAggSpec>(p1[0])).ext;
+        let dead_dim_idx = if !sp_ext.is_null() && (&*sp_ext).unnest {
+            join_host::ext::ordered_quals(u64_pm(sp_ext), 0, 6, &[])?[0] as i64 as i32
+        } else {
+            -1
+        };
+        let (dead_tot, dead_start) = if dead_dim_idx >= 0 && (dead_dim_idx as usize) < nd {
+            join_dim_lookup_cost(p0[0], sh, js.input_rel, dead_dim_idx as usize)?
+        } else {
+            (0.0, 0.0)
+        };
+        join_host::ext::tail::set_element(
+            p,
+            js.lift_rows.to_bits(),
+            3,
+            &[
+                i64::from(dead_dim_idx) as u64,
+                dead_start.to_bits(),
+                dead_tot.to_bits(),
+            ],
+        )?[0];
+        join_add_result(
+            p,
+            js.topk,
+            js.extra,
+            js.group_exprs,
+            children,
+            xs,
+            xt,
+            in_rows,
+        )
+    }
 }
-
 fn try_fact(
     root: u64,
     output_rel: u64,
@@ -413,68 +393,69 @@ fn try_fact(
     elem: u64,
     stmt: &JoinStmt,
 ) -> Result<(), SiftError> {
-    // SAFETY: zero-initialized `CSiftAggJoinShape` is valid.
-    let mut sh: CSiftAggJoinShape = unsafe { core::mem::zeroed() };
-    sh.fact = p_u64(fact);
-    sh.elem = p_u64(elem);
-    let mut js = *stmt;
-    let base = join_host::ext::plan_inputs(root, js.input_rel, 0, &[])?[0];
-    note_try_fact();
-    if elem != 0 {
-        let ok_un = join_host::ext::unnest(root, fact, 0, &[elem, u64_pm(&mut sh.rte)])?[0] != 0;
-        let ok_ser = !ok_un
-            && join_host::ext::unnest(root, fact, 1, &[elem, u64_pm(&mut sh.series)])?[0] != 0;
-        if !ok_un && !ok_ser {
-            return Ok(());
-        }
-    }
-    if !shape_of(
-        root,
-        js.input_rel,
-        output_rel,
-        js.extra,
-        base,
-        &mut sh,
-        js.topk > 0,
-    )? || (js.topk > 0 && !join_rows_shape_ok(root, &sh)?)
-    {
-        return Ok(());
-    }
-    if js.topk == 0 {
-        let (ok, need_split) = join_prep_test_dim(root, output_rel, js.input_rel, u64_pm(&mut sh))?;
-        if !ok && need_split {
-            let (rte, series) = (sh.rte, sh.series);
-            // SAFETY: zero-initialized `CSiftAggJoinShape` is valid.
-            sh = unsafe { core::mem::zeroed() };
-            sh.fact = p_u64(fact);
-            sh.elem = p_u64(elem);
-            sh.rte = rte;
-            sh.series = series;
-            sh.split_semi = true;
-            if !shape_of(
-                root,
-                js.input_rel,
-                output_rel,
-                js.extra,
-                base,
-                &mut sh,
-                false,
-            )? {
+    unsafe {
+        let mut sh: CSiftAggJoinShape = core::mem::zeroed();
+        sh.fact = p_u64(fact);
+        sh.elem = p_u64(elem);
+        let mut js = *stmt;
+        let base = join_host::ext::plan_inputs(root, js.input_rel, 0, &[])?[0];
+        note_try_fact();
+        if elem != 0 {
+            let ok_un =
+                join_host::ext::unnest(root, fact, 0, &[elem, u64_pm(&mut sh.rte)])?[0] != 0;
+            let ok_ser = !ok_un
+                && join_host::ext::unnest(root, fact, 1, &[elem, u64_pm(&mut sh.series)])?[0] != 0;
+            if !ok_un && !ok_ser {
                 return Ok(());
             }
-            let _ = join_prep_test_dim(root, output_rel, js.input_rel, u64_pm(&mut sh))?;
         }
+        if !shape_of(
+            root,
+            js.input_rel,
+            output_rel,
+            js.extra,
+            base,
+            &mut sh,
+            js.topk > 0,
+        )? || (js.topk > 0 && !join_rows_shape_ok(root, &sh)?)
+        {
+            return Ok(());
+        }
+        if js.topk == 0 {
+            let (ok, need_split) =
+                join_prep_test_dim(root, output_rel, js.input_rel, u64_pm(&mut sh))?;
+            if !ok && need_split {
+                let (rte, series) = (sh.rte, sh.series);
+                sh = core::mem::zeroed();
+                sh.fact = p_u64(fact);
+                sh.elem = p_u64(elem);
+                sh.rte = rte;
+                sh.series = series;
+                sh.split_semi = true;
+                if !shape_of(
+                    root,
+                    js.input_rel,
+                    output_rel,
+                    js.extra,
+                    base,
+                    &mut sh,
+                    false,
+                )? {
+                    return Ok(());
+                }
+                let _ = join_prep_test_dim(root, output_rel, js.input_rel, u64_pm(&mut sh))?;
+            }
+        }
+        plan_dims(root, &mut sh)?;
+        let in_rows = f64::from_bits(join_host::structs::relation_size(js.input_rel)?[0]);
+        let guess = join_guessed_keys(root, &sh, in_rows)?;
+        let skew = join_skew_keys(root, &sh, in_rows)?;
+        js.lift_rows = join_charge_and_lift(fact, output_rel, guess, skew, in_rows, js.charge)?;
+        js.sh = &raw const sh;
+        join_host::ext::tail::join_callbacks(root, fact, 0, &[output_rel, u64_p(&js)])?[0];
+        Ok(())
     }
-    plan_dims(root, &mut sh)?;
-    let in_rows = f64::from_bits(join_host::structs::relation_size(js.input_rel)?[0]);
-    let guess = join_guessed_keys(root, &sh, in_rows)?;
-    let skew = join_skew_keys(root, &sh, in_rows)?;
-    js.lift_rows = join_charge_and_lift(fact, output_rel, guess, skew, in_rows, js.charge)?;
-    js.sh = &raw const sh;
-    join_host::ext::tail::join_callbacks(root, fact, 0, &[output_rel, u64_p(&js)])?[0];
-    Ok(())
 }
-
 fn try_facts(root: u64, output_rel: u64, js: &JoinStmt) -> Result<(), SiftError> {
     let base = join_host::ext::plan_inputs(root, js.input_rel, 0, &[])?[0];
     let nrels = bms_num_members(base)?;
@@ -524,24 +505,16 @@ fn try_facts(root: u64, output_rel: u64, js: &JoinStmt) -> Result<(), SiftError>
     bms_free(lat_non_subq)?;
     res
 }
-
-// ---- External C-ABI exports (6 symbols called by non-owned C files) ----
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_role(sh: *const CSiftAggJoinShape, v: *const c_void) -> c_int {
     pg_call_ret(ROLE_NONE, || join_role(u64_p(sh), u64_p(v)))
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_expr_role(sh: *const CSiftAggJoinShape, e: *const c_void) -> c_int {
     pg_call_ret(ROLE_NONE, || {
-        // SAFETY: caller passes valid `SiftAggJoinShape*`.
         expr_role_impl(unsafe { &*sh }, u64_p(e), false)
     })
 }
-
-/// # Safety
-/// `d` must be a valid writable `SiftAggJoinDim*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_add_key_expr_mode(
     d: *mut CSiftAggJoinDim,
@@ -553,7 +526,6 @@ pub unsafe extern "C" fn sift_agg_join_add_key_expr_mode(
     null_safe: bool,
 ) -> bool {
     pg_call_ret(false, || {
-        // SAFETY: caller guarantees `d` is valid and writable.
         add_key_expr_mode(
             unsafe { &mut *d },
             u64_p(probe),
@@ -565,7 +537,6 @@ pub unsafe extern "C" fn sift_agg_join_add_key_expr_mode(
         )
     })
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_unique_on_keys(
     root: *mut sift_abi::HostPlannerInfo,
@@ -573,7 +544,6 @@ pub extern "C" fn sift_agg_join_unique_on_keys(
 ) -> bool {
     pg_call_ret(false, || unique_on_keys(u64_pm(root), u64_p(d)))
 }
-
 pub extern "C" fn sift_agg_join_rows_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -595,7 +565,6 @@ pub extern "C" fn sift_agg_join_rows_paths(
         try_facts(u64_pm(root), u64_pm(output_rel), &stmt)
     });
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_lookup_paths(
     root: *mut sift_abi::HostPlannerInfo,

@@ -1,32 +1,23 @@
-//! Live C-ABI cutover replacing `src/col/f2/tier/io.c`, backed by
-//! `sift-f2-tier::store` and `sift-f2-tier::wire`.
-
+use crate::c::{sift_host_check_interrupts, sift_host_free};
+use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP, SIFT_TIER_CHUNK, SIFT_TIER_ETAG_LEN};
+use crate::f2::storage::common::{err_from_buf, pg_alloc_cur};
+use crate::f2::storage::tier::core::{
+    SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
+    SiftTierErrC, map_tier_status, write_tier_err,
+};
 use crate::f2::storage::tier::s3_open::sift_tier_s3_open;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_tier::store::{TierScheme, parse_uri};
+use sift_f2_tier::wire::key_ok;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_tier::store::{TierScheme, parse_uri};
-use sift_f2_tier::wire::key_ok;
-
-use crate::c::{sift_host_check_interrupts, sift_host_free};
-use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
-    SiftTierErrC, map_tier_status, write_tier_err,
-};
-
-use crate::f2::storage::common::{err_from_buf, pg_alloc_cur};
-
-use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP, SIFT_TIER_CHUNK, SIFT_TIER_ETAG_LEN};
-
 static TMP_SERIAL: AtomicU32 = AtomicU32::new(0);
-
 /// C-ABI mirror of `SiftTierObjInfo` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -34,9 +25,7 @@ pub struct CTierObjInfo {
     pub len: u64,
     pub etag: [c_char; SIFT_TIER_ETAG_LEN],
 }
-
 const _: () = assert!(size_of::<CTierObjInfo>() == 72);
-
 /// C-ABI mirror of `SiftTierRangeGet` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -46,9 +35,7 @@ pub struct CTierRangeGet {
     pub len: u64,
     pub dst: *mut c_void,
 }
-
 const _: () = assert!(size_of::<CTierRangeGet>() == 32);
-
 /// C-ABI mirror of `SiftTierListing` (20496 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -57,9 +44,7 @@ pub struct CTierListing {
     pub n: c_int,
     pub keys: [[c_char; KEY_SLOT_LEN]; LISTING_CAP],
 }
-
 const _: () = assert!(size_of::<CTierListing>() == 20496);
-
 /// C-ABI mirror of `SiftTierBackendOps` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -145,10 +130,7 @@ pub struct CTierBackendOps {
         Option<unsafe extern "C" fn(*mut CTierBackend, *mut c_void, *mut c_void) -> bool>,
     pub async_cancel: Option<unsafe extern "C" fn(*mut CTierBackend, *mut c_void)>,
 }
-
-// SAFETY: `CTierBackendOps` holds only immutable static C function pointers.
 unsafe impl Sync for CTierBackendOps {}
-
 /// C-ABI mirror of `SiftTierBackend` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -157,9 +139,7 @@ pub struct CTierBackend {
     pub is_local: bool,
     pub _pad: [u8; 7],
 }
-
 const _: () = assert!(size_of::<CTierBackend>() == 16);
-
 /// C-ABI mirror of `SiftTierOpen` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -169,9 +149,7 @@ pub struct CTierOpen {
     pub getenv_fn: Option<unsafe extern "C" fn(*const c_char) -> *const c_char>,
     pub curl_soname: *const c_char,
 }
-
 const _: () = assert!(size_of::<CTierOpen>() == 32);
-
 /// C-ABI mirror of `FileBe` (backend header + NUL-terminated root directory).
 #[repr(C)]
 #[derive(Debug)]
@@ -179,30 +157,23 @@ pub struct CFileBe {
     pub base: CTierBackend,
     pub dir: [u8; 480],
 }
-
 struct FileListCursor {
     iter: fs::ReadDir,
 }
-
 use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_tier_file_ops, sift_r3_tier_src_len, sift_r3_tier_src_read_try,
 };
-
 pub fn cstr_to_str<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() {
         return None;
     }
-    // SAFETY: caller passes a valid NUL-terminated C string.
     unsafe { CStr::from_ptr(p) }.to_str().ok()
 }
-
 fn file_be_dir(be: *const CTierBackend) -> String {
-    // SAFETY: `be` points to a `CFileBe` allocated by `sift_rs_tier_file_open`.
     let fb = unsafe { &*be.cast::<CFileBe>() };
     let end = fb.dir.iter().position(|&b| b == 0).unwrap_or(fb.dir.len());
     String::from_utf8_lossy(&fb.dir[..end]).into_owned()
 }
-
 fn join_object_path(dir: &str, key: &str) -> Option<String> {
     if !key_ok(key) {
         return None;
@@ -213,7 +184,6 @@ fn join_object_path(dir: &str, key: &str) -> Option<String> {
     }
     Some(full)
 }
-
 fn sync_parent_dir(path: &Path) {
     if let Some(parent) = path.parent()
         && let Ok(f) = File::open(parent)
@@ -221,7 +191,6 @@ fn sync_parent_dir(path: &Path) {
         let _ = f.sync_all();
     }
 }
-
 fn fill_etag(meta: &fs::Metadata, info: &mut CTierObjInfo) {
     info.len = meta.len();
     let tag = format!(
@@ -237,7 +206,6 @@ fn fill_etag(meta: &fs::Metadata, info: &mut CTierObjInfo) {
         *dst = b as c_char;
     }
 }
-
 fn map_io_err_code(e: &std::io::Error) -> i32 {
     if e.kind() == std::io::ErrorKind::NotFound {
         SIFT_TIER_E_NOT_FOUND
@@ -245,21 +213,10 @@ fn map_io_err_code(e: &std::io::Error) -> i32 {
         SIFT_TIER_E_IO
     }
 }
-
-/// Validates an object key against the tiering key alphabet and length bounds.
-///
-/// # Safety
-/// `key` must be a valid NUL-terminated C string.
 pub(crate) unsafe fn sift_tier_key_ok(key: *const c_char) -> bool {
     cstr_to_str(key).is_some_and(key_ok)
 }
-
-/// Validates a tier location URI (`file:///...`, `s3://...`, `r2://...`).
-///
-/// # Safety
-/// `uri` may be null or a valid NUL-terminated C string; `err` may be null or writable.
 pub(crate) unsafe fn sift_tier_uri_check(uri: *const c_char, err: &mut SiftTierErrC) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(s) = cstr_to_str(uri) else {
             return write_tier_err(err, SIFT_TIER_E_ARG, "the location is missing or too long");
@@ -270,13 +227,7 @@ pub(crate) unsafe fn sift_tier_uri_check(uri: *const c_char, err: &mut SiftTierE
         }
     }
 }
-
-/// Closes a listing cursor (Rust `FileListCursor` for local backends, `pfree` for S3).
-///
-/// # Safety
-/// `be` and `page` must be valid.
 pub(crate) unsafe fn sift_tier_list_close(be: *mut CTierBackend, page: *mut CTierListing) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (b, p) = (&*be, &mut *page);
         if !p.cursor.is_null() {
@@ -289,11 +240,6 @@ pub(crate) unsafe fn sift_tier_list_close(be: *mut CTierBackend, page: *mut CTie
         }
     }
 }
-
-/// `file://` backend PUT called via `SIFT_RS_CALL` so `src->read` errors propagate safely.
-///
-/// # Safety
-/// All pointers must be valid per `SiftTierBackendOps.put` contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_file_put(
     be: *mut CTierBackend,
@@ -304,7 +250,6 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dir = file_be_dir(be);
         let key_s = cstr_to_str(key).unwrap_or("");
@@ -314,7 +259,6 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
                 SIFT_TIER_E_ARG,
                 &format!("{key_s} is not an object name"),
             ));
-
             return Ok(());
         };
         let path = Path::new(&path_s);
@@ -326,7 +270,6 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
                 SIFT_TIER_E_IO,
                 &format!("the directory of object {key_s} cannot be made: {e}"),
             ));
-
             return Ok(());
         }
         let seq = TMP_SERIAL.fetch_add(1, Ordering::Relaxed);
@@ -344,14 +287,12 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
                     SIFT_TIER_E_IO,
                     &format!("{tmp_s} cannot be created: {e}"),
                 ));
-
                 return Ok(());
             }
         };
         let total = sift_r3_tier_src_len(src);
         let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(total.max(1)) as usize];
-        let mut off = 0u64;
-        let mut rc = SIFT_TIER_OK;
+        let (mut off, mut rc) = (0u64, SIFT_TIER_OK);
         while off < total && rc == SIFT_TIER_OK {
             let n = SIFT_TIER_CHUNK.min(total - off);
             let mut eb = SiftErrBuf::zeroed();
@@ -406,7 +347,6 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
         Ok(())
     }
 }
-
 fn resolve_file_obj<'a>(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -415,7 +355,6 @@ fn resolve_file_obj<'a>(
     let dir = file_be_dir(be);
     let key_s = cstr_to_str(key).unwrap_or("");
     let Some(path_s) = join_object_path(&dir, key_s) else {
-        // SAFETY: `err` is null or writable.
         return Err(unsafe {
             write_tier_err(
                 err,
@@ -426,18 +365,12 @@ fn resolve_file_obj<'a>(
     };
     Ok((path_s, key_s))
 }
-
-/// `file://` backend HEAD.
-///
-/// # Safety
-/// Pointers must be valid per `SiftTierBackendOps.head`.
 pub(crate) unsafe extern "C" fn sift_r3_file_head(
     be: *mut CTierBackend,
     key: *const c_char,
     info: *mut CTierObjInfo,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (path_s, key_s) = match resolve_file_obj(be, key, err) {
             Ok(v) => v,
@@ -452,38 +385,32 @@ pub(crate) unsafe extern "C" fn sift_r3_file_head(
         }
     }
 }
-
 fn read_exact_at(f: &File, key_s: &str, off: u64, dst: &mut [u8], err: *mut SiftTierErrC) -> c_int {
-    let mut got = 0usize;
-    while got < dst.len() {
-        match f.read_at(&mut dst[got..], off + got as u64) {
-            Ok(0) => {
-                // SAFETY: `err` is null or writable.
-                return unsafe {
-                    write_tier_err(
+    unsafe {
+        let mut got = 0usize;
+        while got < dst.len() {
+            match f.read_at(&mut dst[got..], off + got as u64) {
+                Ok(0) => {
+                    return write_tier_err(
                         err,
                         SIFT_TIER_E_CORRUPT,
                         &format!("object {key_s} ends before byte {}", off + got as u64),
-                    )
-                };
-            }
-            Ok(n) => got += n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => {
-                // SAFETY: `err` is null or writable.
-                return unsafe {
-                    write_tier_err(err, SIFT_TIER_E_IO, &format!("reading object {key_s}: {e}"))
-                };
+                    );
+                }
+                Ok(n) => got += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    return write_tier_err(
+                        err,
+                        SIFT_TIER_E_IO,
+                        &format!("reading object {key_s}: {e}"),
+                    );
+                }
             }
         }
+        SIFT_TIER_OK
     }
-    SIFT_TIER_OK
 }
-
-/// `file://` backend Range GET.
-///
-/// # Safety
-/// Pointers must be valid per `SiftTierBackendOps.get`.
 pub(crate) unsafe extern "C" fn sift_r3_file_get(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -492,7 +419,6 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get(
     dst: *mut c_void,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (path_s, key_s) = match resolve_file_obj(be, key, err) {
             Ok(v) => v,
@@ -511,11 +437,6 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get(
         read_exact_at(&f, key_s, off, buf, err)
     }
 }
-
-/// `file://` backend DELETE.
-///
-/// # Safety
-/// Pointers must be valid per `SiftTierBackendOps.del`.
 pub(crate) unsafe extern "C" fn sift_r3_file_del(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -528,7 +449,6 @@ pub(crate) unsafe extern "C" fn sift_r3_file_del(
     if let Err(e) = fs::remove_file(&path_s)
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        // SAFETY: `err` is null or writable.
         return unsafe {
             write_tier_err(
                 err,
@@ -540,11 +460,6 @@ pub(crate) unsafe extern "C" fn sift_r3_file_del(
     sync_parent_dir(Path::new(&path_s));
     SIFT_TIER_OK
 }
-
-/// `file://` backend LIST (called via `SIFT_RS_CALL` for interrupt checks).
-///
-/// # Safety
-/// Pointers must be valid per `SiftTierBackendOps.list`.
 pub(crate) unsafe fn sift_rs_tier_file_list(
     be: *mut CTierBackend,
     prefix: *const c_char,
@@ -552,7 +467,6 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dir_root = file_be_dir(be);
         let pref_s = cstr_to_str(prefix).unwrap_or("");
@@ -575,7 +489,6 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
                         SIFT_TIER_E_IO,
                         &format!("listing {pref_s}: {e}"),
                     ));
-
                     return Ok(());
                 }
             }
@@ -596,13 +509,11 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
                 }
                 Some(Err(e)) => {
                     sift_tier_list_close(be, page);
-
                     rc_out.write(write_tier_err(
                         tier_err,
                         SIFT_TIER_E_IO,
                         &format!("listing {pref_s}: {e}"),
                     ));
-
                     return Ok(());
                 }
                 Some(Ok(ent)) => {
@@ -635,18 +546,12 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
         Ok(())
     }
 }
-
-/// `file://` backend batched Range GET.
-///
-/// # Safety
-/// `gets` holds `n` entries; `be` and `err` valid.
 pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
     be: *mut CTierBackend,
     gets: *const CTierRangeGet,
     n: c_int,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n <= 0 || gets.is_null() {
             return SIFT_TIER_OK;
@@ -695,26 +600,14 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
         SIFT_TIER_OK
     }
 }
-
-/// `file://` backend close.
-///
-/// # Safety
-/// `be` was allocated in PG memory context by `sift_rs_tier_open`.
 pub(crate) unsafe extern "C" fn sift_r3_file_close(be: *mut CTierBackend) {
-    // SAFETY: `be` was allocated via `sift_host_alloc`.
     unsafe { sift_host_free(be) };
 }
-
-/// Opens a `file://`, `s3://`, or `r2://` tiering backend (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `o` must be valid; `tier_err` and `out_be` valid.
 pub(crate) unsafe fn sift_rs_tier_open(
     o: &CTierOpen,
     tier_err: *mut SiftTierErrC,
     out_be: *mut *mut CTierBackend,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         out_be.write(ptr::null_mut());
         let open_ref = &*o;

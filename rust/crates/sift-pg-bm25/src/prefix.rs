@@ -1,24 +1,3 @@
-//! Portable Rust replacement for `src/bm25/prefix.c` (deleted).
-//!
-//! Builds the in-memory posting union of a wide leaf (more terms than
-//! `sift.max_expansions`) across a segment's superblock range `[sb_lo, sb_hi]`,
-//! spilling to temporary BufFile partitions when postings exceed the gather budget.
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use std::collections::BTreeMap;
-
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
-
-use crate::SiftTermInfo;
-use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write,
-};
-
 use super::eval_abi::{
     eval_dict_scan_matcher, eval_postw_mem_add, eval_postw_mem_begin, eval_prefix_budget,
     eval_prefix_stat,
@@ -37,7 +16,18 @@ use super::segment::{
     seg_block_field_dl_rs, seg_corrupt, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs,
     sift_rs_r3_seg_nfields,
 };
-
+use crate::SiftTermInfo;
+use crate::c::{
+    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
+    sift_host_buffile_seek, sift_host_buffile_write,
+};
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use std::collections::BTreeMap;
 const SLOT_BITS: usize = 17;
 const SLOT_OFFS: u32 = 512;
 const UNION_SPARSE_MAX: usize = 2048;
@@ -48,21 +38,18 @@ const STAT_DICT_SCANS: c_int = 1;
 const STAT_WINDOWS: c_int = 2;
 const STAT_DIRECT: c_int = 3;
 const STAT_PEAK: c_int = 4;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct SpillRec {
     gid: u32,
     val: u32,
 }
-
 struct SpillPart {
     lo: u32,
     hi: u32,
     n: u64,
     file: *mut HostBufFile,
 }
-
 struct UnionCtx {
     seg: *mut CSiftSegment,
     m: *mut c_void,
@@ -94,27 +81,22 @@ struct UnionCtx {
     err: *mut SiftErrBuf,
     status: SiftStatus,
 }
-
 #[inline]
 fn slot_of(key: u64) -> u32 {
     let page = ((key >> 16) as u32) & ((SIFT_SB_PAGES as u32) - 1);
     let off = (key & 0xFFFF) as u32;
     page * SLOT_OFFS + off - 1
 }
-
 #[inline]
 fn gid_of(key: u64) -> u32 {
     (key >> (SIFT_SB_SHIFT + 16)) as u32
 }
-
 impl UnionCtx {
     #[inline]
     fn direct(&self) -> bool {
         self.from == self.to
     }
-
     unsafe fn check_key(&self, gid: u32, key: u64) -> Result<(), SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let (sb_lo, sb_hi) = ((*(*self.seg).hdr).sb_lo, (*(*self.seg).hdr).sb_hi);
             let off = (key & 0xFFFF) as u32;
@@ -128,7 +110,6 @@ impl UnionCtx {
             Ok(())
         }
     }
-
     fn acc_max(&mut self, slot: u32, tf: u8) {
         if self.acc.is_empty() {
             self.acc.resize(1 << SLOT_BITS, 0);
@@ -137,14 +118,11 @@ impl UnionCtx {
         self.acc[s] = if self.scoring { self.acc[s].max(tf) } else { 1 };
         self.dirty[s >> 12] |= 1u64 << ((s >> 6) & 63);
     }
-
     fn gather(&mut self, gid: u32, val: u32) {
         self.total += 1;
         self.sb.entry(gid).or_default().push(val);
     }
-
     unsafe fn add_posting(&mut self, gid: u32, key: u64, tf: u8) -> Result<(), SiftStatus> {
-        // SAFETY: forwarded from caller.
         unsafe { self.check_key(gid, key)? };
         if gid < self.from || gid > self.to {
             return Ok(());
@@ -158,7 +136,6 @@ impl UnionCtx {
         Ok(())
     }
 }
-
 fn spill_init(lo: u32, hi: u32) -> (Vec<SpillPart>, u32) {
     let span = hi - lo + 1;
     let w = span.div_ceil(SPILL_PARTS as u32);
@@ -176,7 +153,6 @@ fn spill_init(lo: u32, hi: u32) -> (Vec<SpillPart>, u32) {
     }
     (parts, w)
 }
-
 unsafe fn spill_write(
     p: &mut SpillPart,
     recs: &[SpillRec],
@@ -185,7 +161,6 @@ unsafe fn spill_write(
     if recs.is_empty() {
         return Ok(());
     }
-    // SAFETY: `sift_host_buffile_*` are non-longjmping portable host callbacks.
     unsafe {
         if p.file.is_null() {
             status_ok(sift_host_buffile_create_temp(false, &raw mut p.file, err))?;
@@ -201,19 +176,15 @@ unsafe fn spill_write(
     }
     Ok(())
 }
-
 fn spill_close_all(parts: &mut [SpillPart]) {
     for p in parts {
         if !p.file.is_null() {
-            // SAFETY: valid `HostBufFile`.
             unsafe { sift_host_buffile_close(p.file) };
             p.file = ptr::null_mut();
         }
     }
 }
-
 fn union_spill_start(u: &mut UnionCtx) -> Result<(), SiftStatus> {
-    // SAFETY: calls stat helper and `spill_write`.
     unsafe {
         eval_prefix_stat(STAT_PEAK, u.total);
         let (mut parts, w) = spill_init(u.from, u.to);
@@ -245,10 +216,8 @@ fn union_spill_start(u: &mut UnionCtx) -> Result<(), SiftStatus> {
     }
     Ok(())
 }
-
 fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftStatus> {
     let mut buf = [SpillRec::default(); SPILL_IO_CAP];
-    // SAFETY: `u.seg`, `u.tcxt`, and `info` are valid.
     unsafe {
         if (info.flags & SIFT_TERM_INLINE) != 0 {
             if !u.spilled && !u.direct() && (u.total + u64::from(info.df)) * 4 > u.budget {
@@ -335,14 +304,12 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftStatu
     }
     Ok(())
 }
-
 unsafe extern "C" fn union_term_cb(
     arg: *mut c_void,
     term: *const u8,
     len: c_int,
     info: *const SiftTermInfo,
 ) -> bool {
-    // SAFETY: `arg` points to `UnionCtx` on `sift_rs_r3_prefix_union_build` stack.
     unsafe {
         let u = &mut *arg.cast::<UnionCtx>();
         if u.status != SiftStatus::Ok {
@@ -369,9 +336,7 @@ unsafe extern "C" fn union_term_cb(
         true
     }
 }
-
 fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftStatus> {
-    // SAFETY: `u.seg` is valid and `u.keys`/`u.dl` have length >= `n`.
     unsafe {
         let mut dc = core::mem::zeroed::<CSiftDocChunk>();
         if !seg_docs_rs(&mut *u.seg, gid, &mut dc, u.err)? {
@@ -429,7 +394,6 @@ fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftStatus> {
     }
     Ok(())
 }
-
 fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
     let vals_opt = u.sb.remove(&gid);
     let has_vals = vals_opt.as_ref().is_some_and(|v| !v.is_empty());
@@ -465,7 +429,6 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
     } else if !u.acc.is_empty() {
         drain_acc(u, base);
     }
-    // SAFETY: `u.seg` is valid.
     unsafe {
         if seg_sb_dirty_rs(&mut *u.seg, gid, u.err)? {
             let mut k = 0usize;
@@ -517,7 +480,6 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
     }
     Ok(())
 }
-
 fn drain_acc(u: &mut UnionCtx, base: u64) {
     for w in 0..u.dirty.len() {
         let mut m = u.dirty[w];
@@ -539,10 +501,8 @@ fn drain_acc(u: &mut UnionCtx, base: u64) {
         }
     }
 }
-
 fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), SiftStatus> {
     let mut buf = [SpillRec::default(); SPILL_IO_CAP];
-    // SAFETY: checks stack depth and manipulates temp BufFiles safely.
     unsafe {
         let st = pg_check_stack(u.err);
         if st != SiftStatus::Ok {
@@ -620,7 +580,6 @@ fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), S
                     err: *mut SiftErrBuf,
                     mut f: impl FnMut(&SpillRec),
                 ) -> Result<(), SiftStatus> {
-                    // SAFETY: `sp.file` is open and `buf` holds `SPILL_IO_CAP` records.
                     unsafe {
                         while rem > 0 {
                             let n = (rem as usize).min(SPILL_IO_CAP);
@@ -665,9 +624,6 @@ fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), S
         res
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers for `seg`, `m`, `rf`, `mcxt`, `info`, and `out_blob`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
     seg: *mut CSiftSegment,
@@ -684,7 +640,6 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
     out_blob: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers; child contexts are always deleted on exit.
     unsafe {
         let mut cx = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
@@ -703,8 +658,7 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
         ptr::write_bytes(info, 0, 1);
         let mut lo: *const u8 = ptr::null();
         let mut hi: *const u8 = ptr::null();
-        let mut lolen = 0;
-        let mut hilen = 0;
+        let (mut lolen, mut hilen) = (0, 0);
         crate::dict_read_api::sift_matcher_bounds(
             m.cast(),
             (&raw mut lo).cast(),

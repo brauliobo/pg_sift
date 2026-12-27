@@ -1,17 +1,3 @@
-//! Core shredder state machine for `src/col/shred/shred.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::col::{
-    SIFT_COLTAG_ARRAY, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE,
-    SIFT_COLTAG_NUMBER, SIFT_COLTAG_OBJECT, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
-};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_shred::ShredType;
-use sift_shred::dec::int_fits as shred_int_fits;
-
 use crate::c::sift_host_free;
 #[cfg(feature = "host-pg")]
 use crate::shred::abi::SIFT_SHRED_FLOAT8;
@@ -41,13 +27,21 @@ use crate::{
     shred::abi::open_element, shred::abi::pay_ht_reset, shred::abi::pay_keep, shred::abi::regrow,
     shred::abi::release_large, shred::abi::shred_limit_u32, shred::abi::sift_test_no_roots,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLTAG_ARRAY, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE,
+    SIFT_COLTAG_NUMBER, SIFT_COLTAG_OBJECT, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
+};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_core::{
     shred_dec::SiftShredDec, shred_dec::sift_shred_dec_float, shred_dec::sift_shred_dec_integral,
     shred_dec::sift_shred_dec_parse,
 };
-
+use sift_shred::ShredType;
+use sift_shred::dec::int_fits as shred_int_fits;
 pub unsafe fn peek_target(sh: &CSiftShred) -> *const CSiftShredNode {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sh.nframes == 0 {
             if sh.root_done {
@@ -55,7 +49,6 @@ pub unsafe fn peek_target(sh: &CSiftShred) -> *const CSiftShredNode {
             }
             return (*sh.spec).root;
         }
-
         let f = &*sh.frames.add((sh.nframes - 1) as usize);
         if (*f.node).kind == N_OBJ {
             f.pending
@@ -66,9 +59,7 @@ pub unsafe fn peek_target(sh: &CSiftShred) -> *const CSiftShredNode {
         }
     }
 }
-
 pub unsafe fn list_set(sh: &mut CSiftShred, n: *const CSiftShredNode, st: u8, tag: u8) {
-    // SAFETY: `n` and group indices are valid for `sh.doc.grp`.
     unsafe {
         let p = ((*sh.doc.grp.add((*n).pgroup as usize)).n - 1) as usize;
         let gr = &mut *sh.doc.grp.add((*n).group as usize);
@@ -76,27 +67,24 @@ pub unsafe fn list_set(sh: &mut CSiftShred, n: *const CSiftShredNode, st: u8, ta
         *gr.ltag.add(p) = tag;
     }
 }
-
 unsafe fn list_overflow(
     sh: &mut CSiftShred,
     n: &CSiftShredNode,
     ev: *const c_void,
     tag: u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: `n` and group indices are valid.
-    let (group, p) = unsafe {
-        let p = (*sh.doc.grp.add(n.pgroup as usize)).n - 1;
-        let gr = &mut *sh.doc.grp.add(n.group as usize);
-        *gr.lstate.add(p as usize) = SIFT_SHRED_OVERFLOW;
-        *gr.ltag.add(p as usize) = tag;
-        (n.group, p)
-    };
-    // SAFETY: records payload for group overflow.
-    unsafe { pay_keep(sh, ev, -(1 + group), p, tag) }
+    unsafe {
+        let (group, p) = {
+            let p = (*sh.doc.grp.add(n.pgroup as usize)).n - 1;
+            let gr = &mut *sh.doc.grp.add(n.group as usize);
+            *gr.lstate.add(p as usize) = SIFT_SHRED_OVERFLOW;
+            *gr.ltag.add(p as usize) = tag;
+            (n.group, p)
+        };
+        pay_keep(sh, ev, -(1 + group), p, tag)
+    }
 }
-
 fn leaf_set(sh: &mut CSiftShred, n: &CSiftShredNode, st: u8, reason: u32, tag: u8) {
-    // SAFETY: `n.col` and `n.group` are valid.
     unsafe {
         let col = &mut *sh.doc.col.add(n.col as usize);
         let i = ((*sh.doc.grp.add(n.group as usize)).n - 1) as usize;
@@ -105,14 +93,12 @@ fn leaf_set(sh: &mut CSiftShred, n: &CSiftShredNode, st: u8, reason: u32, tag: u
         col.ovf |= reason;
     }
 }
-
 unsafe fn leaf_overflow(
     sh: &mut CSiftShred,
     n: *const CSiftShredNode,
     reason: u32,
     tag: u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: sets leaf state and records payload if `pay_fn` is installed.
     unsafe {
         leaf_set(sh, &*(n), SIFT_SHRED_OVERFLOW, reason, tag);
         let col_key = (*n).col;
@@ -121,18 +107,14 @@ unsafe fn leaf_overflow(
         pay_keep(sh, ev, col_key, slot, tag)
     }
 }
-
 fn text_kind(sh: &CSiftShred, t: &CSiftShredNode) -> u8 {
-    // SAFETY: `t` is valid.
     if t.ty == SIFT_SHRED_ASTEXT && sh.evtag != SIFT_COLTAG_STRING {
         sh.evtag
     } else {
         SIFT_COLTAG_UNKNOWN
     }
 }
-
 pub unsafe fn flag_leaves(sh: &mut CSiftShred, n: *const CSiftShredNode, reason: u32) {
-    // SAFETY: traverses finite spec node tree.
     unsafe {
         match (*n).kind {
             N_LEAF => (*sh.doc.col.add((*n).col as usize)).ovf |= reason,
@@ -145,14 +127,12 @@ pub unsafe fn flag_leaves(sh: &mut CSiftShred, n: *const CSiftShredNode, reason:
         }
     }
 }
-
 unsafe fn mark_overflow(
     sh: &mut CSiftShred,
     n: *const CSiftShredNode,
     reason: u32,
     tag: u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: traverses finite spec node tree.
     unsafe {
         match (*n).kind {
             N_LEAF => leaf_overflow(sh, n, reason, tag),
@@ -171,16 +151,13 @@ unsafe fn mark_overflow(
         }
     }
 }
-
 fn take_target(sh: &mut CSiftShred) -> Result<*const CSiftShredNode, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sh.nframes == 0 {
             let root = peek_target(sh);
             sh.root_done = true;
             return Ok(root);
         }
-
         let f_ptr = sh.frames.add((sh.nframes - 1) as usize);
         let n = (*f_ptr).node;
         if (*n).kind == N_OBJ {
@@ -192,8 +169,7 @@ fn take_target(sh: &mut CSiftShred) -> Result<*const CSiftShredNode, SiftError> 
             return Ok(ptr::null());
         }
         if sh.doc.nelems >= sh.limits.max_elems {
-            let ev = (*f_ptr).ev;
-            let evtag = (*f_ptr).evtag;
+            let (ev, evtag) = ((*f_ptr).ev, (*f_ptr).evtag);
             list_overflow(sh, &*(n), ev, evtag)?;
             flag_leaves(sh, (*n).elem, SIFT_SHRED_OVF_TRUNC);
             (*f_ptr).truncated = true;
@@ -210,9 +186,7 @@ fn take_target(sh: &mut CSiftShred) -> Result<*const CSiftShredNode, SiftError> 
         Ok((*n).elem)
     }
 }
-
 unsafe fn intern_key(sh: &mut CSiftShred, key: *const c_char, len: u32) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sh.dict_cx.is_null() {
             let dcx = ctx_create(sh.mcxt, c"sift shred keys", false, true)?;
@@ -239,9 +213,7 @@ unsafe fn intern_key(sh: &mut CSiftShred, key: *const c_char, len: u32) -> Resul
         Ok(code)
     }
 }
-
 unsafe fn scalar_in_object(sh: &mut CSiftShred, t: *const CSiftShredNode) -> Result<(), SiftError> {
-    // SAFETY: `sh.frames` valid when `nframes > 0`.
     unsafe {
         if sh.nframes > 0 && (*(*sh.frames.add((sh.nframes - 1) as usize)).node).kind != N_OBJ {
             let evtag = sh.evtag;
@@ -250,14 +222,12 @@ unsafe fn scalar_in_object(sh: &mut CSiftShred, t: *const CSiftShredNode) -> Res
     }
     Ok(())
 }
-
 unsafe fn leaf_text(
     sh: &mut CSiftShred,
     t: *const CSiftShredNode,
     s: *const c_char,
     len: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `t` and `sh.doc` are valid; `s` holds `len` readable bytes.
     unsafe {
         let ulen = len.max(0) as u32;
         if !is_textual((*t).ty) {
@@ -295,14 +265,12 @@ unsafe fn leaf_text(
         }
     }
 }
-
 unsafe fn leaf_number(
     sh: &mut CSiftShred,
     t: *const CSiftShredNode,
     text: *const c_char,
     len: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `t` and `sh.doc` are valid; `text` holds `len` bytes when non-null.
     unsafe {
         if (*t).ty == SIFT_SHRED_ASTEXT && !text.is_null() {
             return leaf_text(sh, t, text, len);
@@ -356,7 +324,6 @@ unsafe fn leaf_number(
         }
     }
 }
-
 pub unsafe fn shred_create_impl(
     spec: *const CSiftShredSpec,
     limits: *const CSiftShredLimits,
@@ -375,7 +342,6 @@ pub unsafe fn shred_create_impl(
     let res = (|| -> Result<*mut CSiftShred, SiftError> {
         let sh_ptr = alloc_in(cx, core::mem::size_of::<CSiftShred>(), true)?.cast::<CSiftShred>();
         sift_shred_init();
-        // SAFETY: `sh_ptr` is newly zeroed; `spec` is valid.
         unsafe {
             let sh = &mut *sh_ptr;
             sh.mcxt = cx;
@@ -410,9 +376,7 @@ pub unsafe fn shred_create_impl(
     }
     res
 }
-
 pub unsafe fn shred_begin_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe {
         let sh = &mut *sh;
         for i in 0..(sh.doc.npay as usize) {
@@ -443,13 +407,11 @@ pub unsafe fn shred_begin_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
         open_element(sh, 0, 0)
     }
 }
-
 pub unsafe fn shred_key_impl(
     sh: *mut CSiftShred,
     key: *const c_char,
     len: c_int,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller guarantees `sh` is inside an object/map frame and `key` has `len` bytes.
     unsafe {
         let sh = &mut *sh;
         let f_idx = (sh.nframes - 1) as usize;
@@ -487,9 +449,7 @@ pub unsafe fn shred_key_impl(
         })
     }
 }
-
 pub unsafe fn shred_enter_impl(sh: *mut CSiftShred, is_array: bool) -> Result<bool, SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe {
         let sh = &mut *sh;
         sh.evtag = if is_array {
@@ -528,13 +488,11 @@ pub unsafe fn shred_enter_impl(sh: *mut CSiftShred, is_array: bool) -> Result<bo
         Ok(true)
     }
 }
-
 #[cfg(feature = "host-pg")]
 unsafe fn shred_leaf_slot(
     sh: *mut CSiftShred,
     write: impl FnOnce(*mut crate::shred::abi::CSiftShredVal),
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe {
         let sh = &mut *sh;
         let t = take_target(sh)?;
@@ -547,21 +505,15 @@ unsafe fn shred_leaf_slot(
         Ok(())
     }
 }
-
 #[cfg(feature = "host-pg")]
 pub unsafe fn shred_value_i64_impl(sh: *mut CSiftShred, v: i64) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe { shred_leaf_slot(sh, |slot| (*slot).i = v) }
 }
-
 #[cfg(feature = "host-pg")]
 pub unsafe fn shred_value_f64_impl(sh: *mut CSiftShred, v: f64) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe { shred_leaf_slot(sh, |slot| (*slot).f = v) }
 }
-
 pub unsafe fn shred_null_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe {
         let sh = &mut *sh;
         sh.evtag = SIFT_COLTAG_UNKNOWN;
@@ -582,13 +534,11 @@ pub unsafe fn shred_null_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
         }
     }
 }
-
 unsafe fn shred_scalar_target(
     sh: *mut CSiftShred,
     evtag: u8,
     on_leaf: impl FnOnce(&mut CSiftShred, *const CSiftShredNode) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe {
         let sh = &mut *sh;
         sh.evtag = evtag;
@@ -605,9 +555,7 @@ unsafe fn shred_scalar_target(
         }
     }
 }
-
 pub unsafe fn shred_bool_impl(sh: *mut CSiftShred, b: bool) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe {
         shred_scalar_target(sh, SIFT_COLTAG_BOOLEAN, |sh, t| {
             if (*t).ty == SIFT_SHRED_ASTEXT {
@@ -628,13 +576,11 @@ pub unsafe fn shred_bool_impl(sh: *mut CSiftShred, b: bool) -> Result<(), SiftEr
         })
     }
 }
-
 pub unsafe fn shred_string_impl(
     sh: *mut CSiftShred,
     s: *const c_char,
     len: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh` and `s[..len]`.
     unsafe {
         let at_root = sift_shred_at_root(sh);
         let sh = &mut *sh;
@@ -657,10 +603,8 @@ pub unsafe fn shred_string_impl(
         }
     }
 }
-
 #[cfg(feature = "host-pg")]
 pub unsafe fn shred_number_range_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe {
         let sh = &mut *sh;
         sh.evtag = SIFT_COLTAG_NUMBER;
@@ -672,23 +616,19 @@ pub unsafe fn shred_number_range_impl(sh: *mut CSiftShred) -> Result<(), SiftErr
         Ok(())
     }
 }
-
 pub unsafe fn shred_number_impl(
     sh: *mut CSiftShred,
     text: *const c_char,
     len: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh` and `text[..len]` when non-null.
     unsafe {
         shred_scalar_target(sh, SIFT_COLTAG_NUMBER, |sh, t| {
             leaf_number(sh, t, text, len)
         })
     }
 }
-
 #[cfg(feature = "host-pg")]
 pub unsafe fn shred_number_i64_impl(sh: *mut CSiftShred, v: i64) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     unsafe {
         let t = peek_target(&*sh);
         (*sh).evtag = SIFT_COLTAG_NUMBER;
@@ -718,9 +658,7 @@ pub unsafe fn shred_number_i64_impl(sh: *mut CSiftShred, v: i64) -> Result<(), S
         }
     }
 }
-
 pub unsafe fn shred_finish_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `sh`.
     let nf = unsafe { (*sh).nframes };
     if nf != 0 {
         return Err(SiftError::Invariant {

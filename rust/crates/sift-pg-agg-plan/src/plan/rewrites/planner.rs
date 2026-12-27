@@ -1,10 +1,12 @@
-//! Thin C-ABI FFI bridge for `sift_planner::plan_rewrites` backing
-//! `src/agg/plan/{cols,qual,left_partials,pk_strip,rewrite,part,lateral_union,union_partial}.c`.
-
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::plan::bridge::support::host_alloc_in;
+use crate::plan::expr::numeric::sift_vn_derive_restore;
 use core::ffi::c_int;
 use core::ptr;
-
 use sift_host::SiftError;
+use sift_pg_agg_abi::agg::{CSiftAggRowOut, CSiftAggSpec};
+use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
+use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_planner::plan_rewrites::{
     rewrite::SIFT_AGG_ELSE_BYTES,
     rewrite_derive::{
@@ -12,13 +14,6 @@ use sift_planner::plan_rewrites::{
         encode_derive_spec,
     },
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::bridge::support::host_alloc_in;
-use crate::plan::expr::numeric::sift_vn_derive_restore;
-use sift_pg_agg_abi::agg::{CSiftAggRowOut, CSiftAggSpec};
-use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
-use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 fn col_to_rs(c: &CSiftAggCol) -> DeriveCol {
     let jflags = i32::from(c.jtype)
         | (i32::from(c.jsonb_cast) << 1)
@@ -34,7 +29,6 @@ fn col_to_rs(c: &CSiftAggCol) -> DeriveCol {
         jflags,
     }
 }
-
 fn col_from_rs(c: DeriveCol) -> CSiftAggCol {
     CSiftAggCol {
         attno: c.attno,
@@ -52,7 +46,6 @@ fn col_from_rs(c: DeriveCol) -> CSiftAggCol {
         collid: 0,
     }
 }
-
 fn item_to_rs(it: &CSiftAggTopKItem) -> SortItemSpec {
     SortItemSpec {
         pos: it.pos,
@@ -61,7 +54,6 @@ fn item_to_rs(it: &CSiftAggTopKItem) -> SortItemSpec {
         nulls_first: i32::from(it.nulls_first),
     }
 }
-
 fn item_from_rs(it: SortItemSpec) -> CSiftAggTopKItem {
     CSiftAggTopKItem {
         pos: it.pos,
@@ -70,13 +62,7 @@ fn item_from_rs(it: SortItemSpec) -> CSiftAggTopKItem {
         nulls_first: it.nulls_first != 0,
     }
 }
-
-/// Encodes `SiftAggSpec` derivations and tail fields into a Rust `Vec<i32>`.
-///
-/// # Safety
-/// `s` must point to a valid `SiftAggSpec`.
 pub unsafe fn derive_pack_rs(s: *const CSiftAggSpec) -> Result<Vec<i32>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() {
             return Ok(Vec::new());
@@ -137,13 +123,7 @@ pub unsafe fn derive_pack_rs(s: *const CSiftAggSpec) -> Result<Vec<i32>, SiftErr
         Ok(encode_derive_spec(&dps))
     }
 }
-
-/// Decodes `slice` into `SiftAggSpec` derivations and tail fields.
-///
-/// # Safety
-/// `s` must point to a valid writable `SiftAggSpec`.
 pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() {
             return Ok(());
@@ -218,11 +198,6 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
         Ok(())
     }
 }
-
-/// Deduplicates and appends a `SiftAggDerive` into `SiftAggSpec.derive`, returning 1-based index (0 if full).
-///
-/// # Safety
-/// `s` and `d` must be valid pointers to `SiftAggSpec` and `SiftAggDerive`.
 pub unsafe fn add_derive_rs(
     s: *mut CSiftAggSpec,
     d: *const CSiftAggDerive,
@@ -231,7 +206,6 @@ pub unsafe fn add_derive_rs(
     if s.is_null() || d.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees `s` is writable and `d` is readable.
     let (sp, dv) = unsafe { (&mut *s, &*d) };
     let n = usize::try_from(sp.nderive)
         .unwrap_or(0)
@@ -269,11 +243,6 @@ pub unsafe fn add_derive_rs(
     sp.nderive = (n + 1) as c_int;
     sp.nderive
 }
-
-/// Remaps a partition table's `att_first`/`att_nleaves`/`att_opfamily` arrays to parent attributes.
-///
-/// # Safety
-/// Input pointers must be valid for their counts; output pointers must be writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn remap_parent_schema_rs(
     natts: c_int,
@@ -286,7 +255,6 @@ pub unsafe fn remap_parent_schema_rs(
     out_nleaves: *mut *mut c_int,
     out_opfamily: *mut *mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = usize::try_from(natts).unwrap_or(0);
         let own_n = usize::try_from(own_natts).unwrap_or(0);
@@ -332,16 +300,10 @@ pub unsafe fn remap_parent_schema_rs(
         sift_pg_base::guard::write_opt(out_opfamily, pof);
     }
 }
-
-/// Populates a `SiftAggDerive` directly from the packed `u64` + `else_bytes` representation.
-///
-/// # Safety
-/// `d` must be a valid writable pointer to `CSiftAggDerive`.
 pub unsafe fn write_derive_rs(d: *mut CSiftAggDerive, u: &[u64], else_bytes: &[u8], n_cond: c_int) {
     if d.is_null() || u.len() < 7 {
         return;
     }
-    // SAFETY: caller guarantees `d` is a valid writable `CSiftAggDerive`.
     let dst = unsafe { &mut *d };
     let nc = usize::try_from(n_cond).unwrap_or(0).min(dst.cond.len());
     dst.kind = u[0] as u32;

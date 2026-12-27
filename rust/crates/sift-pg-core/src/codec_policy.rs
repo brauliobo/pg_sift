@@ -1,16 +1,9 @@
-//! C-ABI FFI exports for column compression policy (`src/col/codec/policy.c`),
-//! backed by `sift_codec::policy`.
-
+use crate::c::sift_host_alloc;
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_codec::policy::{CcAlg, CcMode, CcPolicy, policy_for_columns, validate_policy_list};
 use sift_host::SiftError;
-
-use crate::c::sift_host_alloc;
-
 /// C-ABI mirror of `SiftCcPolicy` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -22,7 +15,6 @@ pub struct SiftCcPolicy {
     pub encs: u16,
     pub fast_decode: u8,
 }
-
 impl From<CcPolicy> for SiftCcPolicy {
     fn from(p: CcPolicy) -> Self {
         Self {
@@ -35,7 +27,6 @@ impl From<CcPolicy> for SiftCcPolicy {
         }
     }
 }
-
 impl From<SiftCcPolicy> for CcPolicy {
     fn from(p: SiftCcPolicy) -> Self {
         let mode = match p.mode {
@@ -54,7 +45,6 @@ impl From<SiftCcPolicy> for CcPolicy {
         }
     }
 }
-
 const ERR_MORE_THAN_ONE_ALG: &CStr = c"more than one general-purpose algorithm";
 const ERR_LZ4_LEVEL: &CStr = c"lz4 level must be a number between 1 and 12";
 const ERR_ZSTD_LEVEL: &CStr = c"zstd level must be a number between 1 and 22";
@@ -64,7 +54,6 @@ const ERR_EMPTY: &CStr = c"empty compression";
 const ERR_NONE_COMBINED: &CStr = c"none cannot be combined with other compression settings";
 const ERR_MORE_THAN_ONE_DEF: &CStr = c"more than one default compression";
 const ERR_EMPTY_COL: &CStr = c"empty column name before '='";
-
 fn map_policy_err(err: &SiftError) -> *const c_char {
     let msg = match err {
         SiftError::InvalidParam { msg } => msg.as_str(),
@@ -81,29 +70,17 @@ fn map_policy_err(err: &SiftError) -> *const c_char {
         _ => ERR_UNKNOWN.as_ptr(),
     }
 }
-
-/// Initializes `*p` to the default `auto` compression policy.
-///
-/// # Safety
-/// `p` must point to writable `SiftCcPolicy`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_default(p: *mut SiftCcPolicy) {
     if !p.is_null() {
-        // SAFETY: caller guarantees `p` is writable.
         unsafe { ptr::write(p, SiftCcPolicy::from(CcPolicy::auto())) };
     }
 }
-
-/// Parses one compression policy string. Returns `NULL` on success or a static C error string.
-///
-/// # Safety
-/// `spec` must be a valid NUL-terminated C string; `p` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_parse(
     spec: *const c_char,
     p: *mut SiftCcPolicy,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !p.is_null() {
             ptr::write(p, SiftCcPolicy::from(CcPolicy::auto()));
@@ -125,17 +102,11 @@ pub unsafe extern "C" fn sift_cc_policy_parse(
         }
     }
 }
-
-/// Validates a semicolon-separated column policy list.
-///
-/// # Safety
-/// `spec` must be a valid NUL-terminated C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_validate_list(spec: *const c_char) -> *const c_char {
     if spec.is_null() {
         return ptr::null();
     }
-    // SAFETY: caller guarantees `spec` is NUL-terminated.
     let Ok(s) = unsafe { CStr::from_ptr(spec) }.to_str() else {
         return ERR_UNKNOWN.as_ptr();
     };
@@ -144,11 +115,6 @@ pub unsafe extern "C" fn sift_cc_policy_validate_list(spec: *const c_char) -> *c
         Err(ref e) => map_policy_err(e),
     }
 }
-
-/// Resolves policies for `ncols` columns in one pass over `spec`.
-///
-/// # Safety
-/// `spec` must be NUL-terminated; when `ncols > 0` and `policies` is non-null, `colnames` and `policies` must hold `ncols` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_for_columns(
     spec: *const c_char,
@@ -157,7 +123,6 @@ pub unsafe extern "C" fn sift_cc_policy_for_columns(
     policies: *mut SiftCcPolicy,
     def_out: *mut SiftCcPolicy,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !def_out.is_null() {
             ptr::write(def_out, SiftCcPolicy::from(CcPolicy::auto()));
@@ -200,28 +165,16 @@ pub unsafe extern "C" fn sift_cc_policy_for_columns(
         }
     }
 }
-
-/// Resolves the policy of one column from `spec`.
-///
-/// # Safety
-/// `spec` and `colname` must be NUL-terminated C strings; `p` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_for_column(
     spec: *const c_char,
     colname: *const c_char,
     p: *mut SiftCcPolicy,
 ) -> *const c_char {
-    // SAFETY: forwards validated arguments to `sift_cc_policy_for_columns`.
     unsafe { sift_cc_policy_for_columns(spec, &colname, 1, p, ptr::null_mut()) }
 }
-
-/// Formats `*p` into a `palloc`'d canonical C string.
-///
-/// # Safety
-/// `p` must point to a valid `SiftCcPolicy`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_name(p: *const SiftCcPolicy) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pol = if p.is_null() {
             CcPolicy::auto()
@@ -243,9 +196,7 @@ pub unsafe extern "C" fn sift_cc_policy_name(p: *const SiftCcPolicy) -> *mut c_c
         if out.is_null() {
             return ptr::null_mut();
         }
-
         sift_pg_base::guard::write_cstr(out, bytes.as_ref());
-
         out.cast::<c_char>()
     }
 }

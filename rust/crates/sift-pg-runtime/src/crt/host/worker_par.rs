@@ -1,13 +1,4 @@
-//! Rust orchestration and unified leaf adapters replacing `src/host_pg/core_worker_par.c`
-//! and `src/host_pg/core_worker_par_ext.c`.
-
 use super::pg;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64};
-
-use sift_abi::{HostParallelLeader, HostRel, SiftErrBuf, SiftStatus};
-
 use super::set_invariant;
 use crate::crt::dispatch::{
     sift_rs_r3_dispatch_count, sift_rs_r3_dispatch_rel_is_plain, sift_rs_r3_dispatch_subxact,
@@ -23,40 +14,35 @@ use crate::crt::worker::{
     sift_rs_r3_worker_release_self, sift_rs_r3_worker_started,
 };
 use crate::crt::{CRelFileLocator, pg_rs_call};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64};
+use sift_abi::{HostParallelLeader, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-
-// ---- Worker host adapters ----
-
 #[inline]
 pub(crate) fn sift_r3_host_worker_slots() -> *mut AtomicU64 {
     (crate::crt::host::leaf::q_rt::wrk_slots() as usize as *mut c_void).cast()
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_worker_refused() -> *mut AtomicU64 {
     (crate::crt::host::leaf::q_rt::wrk_refused() as usize as *mut c_void).cast()
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_worker_lease_ms() -> i32 {
     crate::crt::host::leaf::q_rt::wrk_lease_ms() as i32
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_worker_max_guc() -> i32 {
     unsafe { super::pg_syms::sift_max_maint_workers_val }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_worker_max_procs() -> i32 {
     unsafe { super::pg_syms::max_worker_processes }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_worker_bgw_type() -> *const c_char {
     unsafe { pg::sift_crt_pg_worker_type() }
 }
-
 pub(crate) unsafe fn sift_r3_host_worker_register_bgw(
     kind: i32,
     job_name: *const c_char,
@@ -82,7 +68,6 @@ pub(crate) unsafe fn sift_r3_host_worker_register_bgw(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_host_worker_log_refused(
     is_log: bool,
     for_index: bool,
@@ -110,44 +95,34 @@ pub(crate) unsafe fn sift_r3_host_worker_log_refused(
         }
     }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_worker_register_held_exit() {
     crate::crt::host::leaf::q_rt::wrk_reg_held_exit();
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_worker_queue_enter_io() {
     crate::crt::host::leaf::q_rt::wrk_queue_enter_io();
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_worker_nap_io(ms: i64) {
     if ms <= 0 {
         return;
     }
-    // SAFETY: waits on `MyLatch` with `SiftMaintenanceNap` and handles interrupts via `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::crt::small::sift_rs_r3_wait(0, ms, eb)
         });
     }
 }
-
-// ---- Worker direct C-ABI exports & callbacks ----
-
 pub(crate) fn sift_crt_worker_get_main(kind: c_int) -> CWorkerMainFn {
     sift_rs_r3_worker_get_main(kind)
 }
-
 pub(crate) fn sift_crt_worker_started(slot: c_int, claim: u64, kind: c_int) {
     sift_rs_r3_worker_started(slot, claim, kind);
 }
-
 pub(crate) fn sift_crt_worker_release_self() {
     sift_rs_r3_worker_release_self();
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
     unsafe {
@@ -158,7 +133,6 @@ pub unsafe extern "C" fn sift_worker_subject(index: *mut HostRel) -> *mut c_char
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_worker_subject_db() -> *mut c_char {
     unsafe {
@@ -169,7 +143,6 @@ pub unsafe extern "C" fn sift_worker_subject_db() -> *mut c_char {
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_worker_register(
     kind: c_int,
@@ -182,7 +155,6 @@ pub unsafe extern "C" fn sift_worker_register(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_worker_ok(index: *mut HostRel, job: c_int, start: i64) {
     unsafe {
@@ -191,23 +163,17 @@ pub unsafe extern "C" fn sift_worker_ok(index: *mut HostRel, job: c_int, start: 
         })
     };
 }
-
 pub unsafe fn sift_worker_init() {
     crate::crt::host::leaf::op_par::init_workers();
 }
-
-// ---- Parbuild host adapters & direct C-ABI exports ----
-
 #[inline]
 pub(crate) fn sift_r3_host_par_leader_participation() -> bool {
     unsafe { super::pg_syms::parallel_leader_participation }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_par_register_exit() {
     crate::crt::host::leaf::q_rt::par_reg_exit();
 }
-
 pub(crate) unsafe fn sift_r3_host_par_barrier_ptrs(
     b: *mut c_void,
     out_joined: &mut *mut AtomicU32,
@@ -220,17 +186,14 @@ pub(crate) unsafe fn sift_r3_host_par_barrier_ptrs(
         *out_aborted = ptrs[1].cast();
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_host_par_barrier_attach(b: *mut c_void) {
     unsafe { crate::crt::host::leaf::q_rt::par_bar_attach(b) };
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_host_par_barrier_detach(b: *mut c_void) {
     unsafe { crate::crt::host::leaf::q_rt::par_bar_detach(b) };
 }
-
 pub(crate) unsafe fn sift_r3_host_par_barrier_arrive_wait(
     b: *mut c_void,
     wait_event: u32,
@@ -238,17 +201,14 @@ pub(crate) unsafe fn sift_r3_host_par_barrier_arrive_wait(
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_arrive_wait(b, u64::from(wait_event), err) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_host_par_cv_broadcast(b: *mut c_void) {
     unsafe { crate::crt::host::leaf::q_rt::par_cv_bcast(b) };
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_host_par_cv_prepare(b: *mut c_void) {
     unsafe { crate::crt::host::leaf::q_rt::par_cv_prep(b) };
 }
-
 pub(crate) unsafe fn sift_r3_host_par_cv_sleep(
     b: *mut c_void,
     wait_event: u32,
@@ -256,19 +216,16 @@ pub(crate) unsafe fn sift_r3_host_par_cv_sleep(
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_sleep_joined(b, u64::from(wait_event), err) }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_par_cv_cancel() {
     crate::crt::host::leaf::q_rt::par_cv_cancel();
 }
-
 pub(crate) unsafe fn sift_r3_host_par_wait_workers_finish(
     pcxt: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_wait_workers(pcxt, err) }
 }
-
 pub(crate) unsafe fn sift_r3_host_par_launch_core(
     ldr: *mut HostParallelLeader,
     what: *const c_char,
@@ -283,11 +240,9 @@ pub(crate) unsafe fn sift_r3_host_par_launch_core(
         })
     }
 }
-
 pub(crate) fn sift_crt_par_members_exit() {
     sift_rs_r3_par_members_exit();
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut HostParallelLeader {
     unsafe {
@@ -298,7 +253,6 @@ pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut HostParallelLe
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_setup(
     ldr: *mut HostParallelLeader,
@@ -325,7 +279,6 @@ pub unsafe extern "C" fn sift_par_setup(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut HostParallelLeader) -> c_int {
     unsafe {
@@ -336,7 +289,6 @@ pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut HostParallelLeader) -
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_launch(
     ldr: *mut HostParallelLeader,
@@ -357,7 +309,6 @@ pub unsafe extern "C" fn sift_par_launch(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
     unsafe {
@@ -366,11 +317,9 @@ pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
         })
     };
 }
-
 pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
     unsafe { crate::crt::host::leaf::q_rt::terminate_workers(ldr, false) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_stop(ldr: *mut HostParallelLeader) {
     unsafe {
@@ -379,7 +328,6 @@ pub unsafe extern "C" fn sift_par_stop(ldr: *mut HostParallelLeader) {
         super::pg::sift_crt_pg_resume_interrupts();
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_end(ldr: *mut HostParallelLeader) {
     unsafe {
@@ -388,7 +336,6 @@ pub unsafe extern "C" fn sift_par_end(ldr: *mut HostParallelLeader) {
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_worker_begin(w: *mut c_void, toc: *mut c_void) {
     unsafe {
@@ -398,7 +345,6 @@ pub unsafe extern "C" fn sift_par_worker_begin(w: *mut c_void, toc: *mut c_void)
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_worker_end(w: *mut c_void) {
     unsafe {
@@ -407,12 +353,10 @@ pub unsafe extern "C" fn sift_par_worker_end(w: *mut c_void) {
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_init(b: *mut c_void) {
     unsafe { crate::crt::host::leaf::q_rt::par_bar_init(b) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_await(m: *mut CParMember, np: c_int, ev: u32) {
     unsafe {
@@ -421,7 +365,6 @@ pub unsafe extern "C" fn sift_par_barrier_await(m: *mut CParMember, np: c_int, e
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_arrive(m: *mut CParMember, ev: u32) -> bool {
     unsafe {
@@ -430,29 +373,22 @@ pub unsafe extern "C" fn sift_par_barrier_arrive(m: *mut CParMember, ev: u32) ->
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_barrier_lead(m: *mut CParMember, ev: u32) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_par_barrier_lead(m, ev, eb)) };
 }
-
-// ---- Dispatch & Ops host adapters & direct C-ABI exports ----
-
 #[inline]
 pub(crate) fn sift_r3_host_stmt_start_ts() -> i64 {
     unsafe { (super::pg_syms::GetCurrentStatementStartTimestamp() as u64) as i64 }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_is_xact_state() -> bool {
     unsafe { super::pg_syms::IsTransactionState() }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_register_syscache_cb(cacheid: i32) {
     crate::crt::host::leaf::q_rt::reg_syscache_cb(i64::from(cacheid));
 }
-
 pub(crate) fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: &mut bool) -> bool {
     let mut valid = false;
     let plain = unsafe {
@@ -462,72 +398,56 @@ pub(crate) fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: &mut bool) -
     *out_valid = valid;
     plain
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_ops_log_min_duration() -> i32 {
     unsafe { super::pg_syms::sift_log_min_duration }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_host_ops_emit_log(msg: *const c_char, hint: *const c_char) {
     unsafe { pg::sift_crt_pg_log(msg.cast(), core::ptr::null(), hint.cast()) };
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_ops_can_track_file() -> bool {
     crate::crt::host::leaf::q_rt::ops_can_track() != 0
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_host_ops_file_in_pending_deletes(loc: *const CRelFileLocator) -> bool {
     unsafe { crate::crt::host::leaf::q_rt::ops_in_pend_del(loc.cast()) != 0 }
 }
-
 pub(crate) fn sift_crt_dispatch_count() -> u64 {
     sift_rs_r3_dispatch_count()
 }
-
 pub(crate) fn sift_crt_dispatch_xact(ev: c_int, is_end: bool, is_pre_end: bool) {
     sift_rs_r3_dispatch_xact(ev, is_end, is_pre_end);
 }
-
 pub(crate) fn sift_crt_dispatch_subxact(ev: c_int, sub: u32, parent: u32) {
     sift_rs_r3_dispatch_subxact(ev, sub, parent);
 }
-
 pub(crate) fn sift_crt_dispatch_syscache(cacheid: c_int, hashval: u32) {
     sift_rs_r3_dispatch_syscache(cacheid, hashval);
 }
-
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_crt_dispatch_rel_is_plain(relid: u32) -> bool {
     sift_rs_r3_dispatch_rel_is_plain(relid)
 }
-
 pub(crate) extern "C" fn sift_crt_ops_xact_files_end(is_abort: bool) {
     sift_rs_r3_ops_xact_files_end(is_abort);
 }
-
 pub(crate) fn sift_crt_ops_subxact_files(is_abort: bool, sub: u32, parent: u32) {
     sift_rs_r3_ops_subxact_files(is_abort, sub, parent);
 }
-
 pub unsafe fn sift_dispatch_begin() {
     crate::crt::host::leaf::op_par::init_begin_dispatch();
 }
-
 pub unsafe fn sift_dispatch_end() {
     crate::crt::host::leaf::op_par::init_end_dispatch();
 }
-
 pub unsafe fn sift_index_retirement_begin() {
     crate::crt::host::leaf::q_rt::pg_index_retire_begin();
 }
-
 pub unsafe fn sift_ops_init() {
     crate::crt::host::leaf::op_par::init_ops();
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_maintain(relid: u32) {
     unsafe {
@@ -544,7 +464,6 @@ pub unsafe extern "C" fn sift_check_maintain(relid: u32) {
         });
     }
 }
-
 pub unsafe fn sift_maint_context(cb: *mut c_void, indexoid: u32) {
     unsafe { crate::crt::host::leaf::q_rt::maint_ctx_push(cb, i64::from(indexoid)) };
 }

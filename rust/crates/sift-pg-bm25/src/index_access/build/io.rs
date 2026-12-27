@@ -1,38 +1,28 @@
-//! Rust build run/unique-spool/extract RunIO orchestration.
-
-use crate::index_access::build::progress::extract_buffile_read_at_rs;
-use crate::index_access::guarded_call;
-use crate::index_access::host::build::BuildStorage;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_MAX_FIELDS;
-
-use crate::dispatch::io::pg_spool_delete;
-use crate::dispatch::io::pg_spool_open;
-use crate::dispatch::io::pg_spool_shared_named;
-use crate::dispatch::io::runs_spool_export;
+use crate::dispatch::io::{
+    pg_spool_delete, pg_spool_open, pg_spool_shared_named, runs_spool_export,
+};
 use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_switch, pg_spool_close, pg_spool_read, pg_spool_write,
 };
+use crate::index_access::build::progress::extract_buffile_read_at_rs;
+use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
-use crate::index_access::host::build::Bm25aRunMeta;
-use crate::index_access::host::build::bm25a_leaf_build;
+use crate::index_access::host::build::BuildStorage;
+use crate::index_access::host::build::{Bm25aRunMeta, bm25a_leaf_build};
 use crate::index_access::host::system::Bm25aCall;
 use crate::index_access::ranges_exec::{build_storage, check_st, rng_field};
-use crate::runs::entry::CRunHome as ApiRunHome;
-use crate::runs::entry::run_new_home;
-use crate::runs::entry::runs_run_note_term;
-use crate::runs::entry::sift_run_file;
+use crate::runs::entry::{CRunHome as ApiRunHome, run_new_home, runs_run_note_term, sift_run_file};
 use crate::runs::{
     CRunHome, CRunIO, CSiftRun, CSiftSpoolRef, io_put_attrs_rs, io_put_rs, io_varint_rs,
     sift_rs_r3_io_init_write, sift_rs_r3_run_finish, sift_rs_r3_run_sample,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_bm25::SIFT_MAX_FIELDS;
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct KeyRow {
@@ -41,7 +31,6 @@ struct KeyRow {
     off: u16,
     _pad: u16,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CBuildRun {
@@ -56,14 +45,12 @@ struct CBuildRun {
     dict: u64,
     sum_fdl: [u64; SIFT_MAX_FIELDS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CBuildPart {
     nruns: c_int,
     runs: CSiftSpoolRef,
 }
-
 #[inline]
 pub(crate) fn fmt_cstr_buf(buf: &mut [u8], args: core::fmt::Arguments<'_>) -> *const c_char {
     use core::fmt::Write;
@@ -83,14 +70,11 @@ pub(crate) fn fmt_cstr_buf(buf: &mut [u8], args: core::fmt::Arguments<'_>) -> *c
     buf[len] = 0;
     buf.as_ptr().cast()
 }
-
 #[inline]
 fn fmt_ufile(buf: &mut [u8; 40], s: c_int, p: c_int) -> *const c_char {
     fmt_cstr_buf(buf, format_args!("sift-unique-{s}-{p}"))
 }
-
 pub(crate) unsafe fn build_run_meta_rs(run: *const c_void, out: &mut Bm25aRunMeta) {
-    // SAFETY: `run` is a valid `CSiftRun` with `nfields` flexible `sum_fdl` entries.
     unsafe {
         let r = &*run.cast::<CSiftRun>();
         let m = &mut *out;
@@ -114,12 +98,9 @@ pub(crate) unsafe fn build_run_meta_rs(run: *const c_void, out: &mut Bm25aRunMet
         }
     }
 }
-
 pub(crate) unsafe fn build_run_set_level_rs(run: *mut c_void, level: i32) {
-    // SAFETY: `run` is a valid `CSiftRun`.
     unsafe { (*run.cast::<CSiftRun>()).level = level };
 }
-
 pub(crate) unsafe fn build_home_merge_progress_rs(
     home: *mut c_void,
     set_cb: bool,
@@ -128,7 +109,6 @@ pub(crate) unsafe fn build_home_merge_progress_rs(
     total_out: &mut u64,
     add_total: u64,
 ) {
-    // SAFETY: `home` is a valid `CRunHome`.
     unsafe {
         let h = &mut *home.cast::<CRunHome>();
         if set_cb {
@@ -140,9 +120,7 @@ pub(crate) unsafe fn build_home_merge_progress_rs(
         *total_out = h.merge_total;
     }
 }
-
 pub(crate) unsafe fn build_forget_file_rs(index: *mut HostRel) {
-    // SAFETY: `pg_rel_locator` returns `&index->rd_locator`.
     unsafe {
         let loc = crate::dispatch::live::pg_rel_locator(index);
         if !loc.is_null() {
@@ -154,7 +132,6 @@ pub(crate) unsafe fn build_forget_file_rs(index: *mut HostRel) {
         }
     }
 }
-
 pub(crate) unsafe fn build_par_hand_over_rs(
     shared: *mut c_void,
     part: *mut c_void,
@@ -162,7 +139,6 @@ pub(crate) unsafe fn build_par_hand_over_rs(
     runs: *mut *mut c_void,
     nruns: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: runs inside `SIFT_HOST_TRY` with zero live `Drop` locals.
     unsafe {
         guarded_call(|| {
             let BuildStorage { fs, arena, .. } = build_storage(shared);
@@ -202,14 +178,12 @@ pub(crate) unsafe fn build_par_hand_over_rs(
         })
     }
 }
-
 pub(crate) unsafe fn build_par_adopt_runs_rs(
     ldr: *mut sift_abi::HostParallelLeader,
     cxt: *mut sift_abi::HostMemCtx,
     emit: unsafe extern "C" fn(*mut c_void, *mut c_void),
     emit_ctx: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: waits for workers in C leaf op 38, then reads run manifests from spools in Rust.
     unsafe {
         guarded_call(|| {
             let mut a = Bm25aCall::new((ldr,));
@@ -275,7 +249,6 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_unique_spool_write_rs(
     shared: *mut c_void,
@@ -287,7 +260,6 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
     blk: u32,
     off: u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: runs inside `SIFT_HOST_TRY` with zero live `Drop` locals.
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
@@ -323,14 +295,12 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
         })
     }
 }
-
 pub(crate) unsafe fn build_unique_spool_export_rs(
     shared: *mut c_void,
     worker: c_int,
     part: c_int,
     spool: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: exports spool ref into `pk_slot(shared, worker, part)`.
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
@@ -345,7 +315,6 @@ pub(crate) unsafe fn build_unique_spool_export_rs(
         })
     }
 }
-
 pub(crate) unsafe fn build_unique_part_read_rs(
     shared: *mut c_void,
     source: c_int,
@@ -354,7 +323,6 @@ pub(crate) unsafe fn build_unique_part_read_rs(
     cb_ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads all `KeyRow`s from shared spool and deletes it.
     unsafe {
         guarded_status(err, || {
             let mut eb = SiftErrBuf::zeroed();
@@ -390,7 +358,6 @@ pub(crate) unsafe fn build_unique_part_read_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn extract_doc_run_io_rs(
     op: c_int,
@@ -415,7 +382,6 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
     io_slot: &mut *mut c_void,
     run_slot: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: executes run creation/emission/finish inside `SIFT_HOST_TRY` with zero `Drop` locals.
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
@@ -479,8 +445,7 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
                 }
                 if !pos_file.is_null() && pos_bytes > 0 {
                     let mut buf = [0u8; BLCKSZ];
-                    let mut off = 0i64;
-                    let mut left = pos_bytes;
+                    let (mut off, mut left) = (0i64, pos_bytes);
                     while left > 0 {
                         let n = (left as usize).min(BLCKSZ);
                         if let Err(s) = check_interrupts(&mut eb) {

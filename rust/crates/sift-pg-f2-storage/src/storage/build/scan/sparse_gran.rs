@@ -1,16 +1,4 @@
-//! L0 slab pruning, deferred leaf loading, and two-stage late-materialization
-//! granule execution (`sift_f2_slab_wanted`, `sift_f2_scan_run_granule`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_f2_l0::scan_algo::{
-    active_bitmap_init, apply_residual_verdicts, extract_mask_rows, filter_pdel_from_masks,
-    filter_pdel_live_only, subtract_dead_mask, time_stride_prune,
-};
-use sift_host::SiftError;
-
+use crate::f2::consts::SEC_GRANULE_TSTRIDE;
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPart};
 use crate::f2::storage::build::proj_scan::CTimeStride;
@@ -36,10 +24,15 @@ use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::host::{
     sift_f2_heap_verdict, sift_f2_row_verdict, sift_f2_scan_few_rows, sift_f2_scan_window,
 };
-
-use crate::f2::consts::SEC_GRANULE_TSTRIDE;
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
-
+use sift_f2_l0::scan_algo::{
+    active_bitmap_init, apply_residual_verdicts, extract_mask_rows, filter_pdel_from_masks,
+    filter_pdel_live_only, subtract_dead_mask, time_stride_prune,
+};
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Debug)]
 pub struct F2DeferredLoadCtx {
@@ -59,7 +52,6 @@ pub struct F2DeferredLoadCtx {
     pub gcx: *mut sift_abi::HostMemCtx,
     pub outer_cx: *mut sift_abi::HostMemCtx,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct F2GroupLoadCtx {
@@ -70,7 +62,6 @@ pub struct F2GroupLoadCtx {
     pub views: *mut CColView,
     pub n: c_int,
 }
-
 #[inline]
 pub(crate) unsafe fn gran_remaps(gm: *const c_void) -> bool {
     if gm.is_null() {
@@ -81,7 +72,6 @@ pub(crate) unsafe fn gran_remaps(gm: *const c_void) -> bool {
     };
     (bloom & crate::f2::storage::col_delta::cd_att_bit(0)) != 0
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_run_granule_impl(
     rel: *mut sift_abi::HostRel,
@@ -104,7 +94,6 @@ pub(crate) unsafe fn scan_run_granule_impl(
     stride_zone: *const SiftZone,
     outer_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut v: CGranuleView = zeroed();
         let mut gop = CScanOp {
@@ -144,7 +133,6 @@ pub(crate) unsafe fn scan_run_granule_impl(
             };
             pg_op(59, &mut vop)?;
             ncand = vop.n;
-
             *decided.add(vop.k as usize) = true;
             sift_scan_pg_gran_stat(s, GSTAT_POINT_ROWS, ncand.max(0) as u64);
         }
@@ -188,7 +176,6 @@ pub(crate) unsafe fn scan_run_granule_impl(
                     .collect();
                 let pruned =
                     time_stride_prune(&pairs, ppr.stride_lo, ppr.stride_hi, &mut active[..nwords]);
-
                 sift_scan_pg_stat(STAT_STRIDES_PRUNED, pruned);
                 crate::c::sift_host_free(sop.p0);
             }
@@ -205,7 +192,6 @@ pub(crate) unsafe fn scan_run_granule_impl(
             };
             pg_op(44, &mut sop)?;
         }
-
         let need_tids = !(info.flag(FLG_TIDS_UNNEEDED) && !pend_hit);
         let gm = sift_cdi_map_granule(ppr.cd_map.cast(), g);
         let has_cdi = !gm.is_null();
@@ -525,7 +511,6 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 outer_cx,
             );
         }
-
         emit_rows_mask(
             s,
             schema,

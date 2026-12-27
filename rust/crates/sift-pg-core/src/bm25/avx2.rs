@@ -1,41 +1,16 @@
-//! x86-64 AVX2 + BMI1/2 + POPCNT BM25 bitmap kernels backing `sift_kern_avx2`,
-//! replacing `src/bm25/bitmap/avx2.c`.
-
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-
+use crate::bm25::simd::{
+    EfPackArgs, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels,
+    andnot_wide_gen, ef_rank_inline, finish_postw_stats, grp_and_count_inline, grp_and2_inline,
+    grp_andnot_inline, grp_count_mask_inline, grp_or2_inline, grp_ranks_inline, grp_scan_tail,
+    grp_tids_inline, ld8, max_off_tail, nbits64, om_scan_tail, or_wide_gen, popcount_words_inline,
+    st8,
+};
 use core::arch::x86_64::*;
 use core::ffi::c_int;
 use core::slice;
-
-use crate::bm25::simd::EfPackArgs;
-use crate::bm25::simd::GrpScanOut;
-use crate::bm25::simd::PostwOut;
-use crate::bm25::simd::SIFT_GROUP_PAGES;
-use crate::bm25::simd::SIFT_GROUP_SHIFT;
-use crate::bm25::simd::SiftGrp;
-use crate::bm25::simd::SiftKernels;
-use crate::bm25::simd::andnot_wide_gen;
-use crate::bm25::simd::ef_rank_inline;
-use crate::bm25::simd::finish_postw_stats;
-use crate::bm25::simd::grp_and_count_inline;
-use crate::bm25::simd::grp_and2_inline;
-use crate::bm25::simd::grp_andnot_inline;
-use crate::bm25::simd::grp_count_mask_inline;
-use crate::bm25::simd::grp_or2_inline;
-use crate::bm25::simd::grp_ranks_inline;
-use crate::bm25::simd::grp_scan_tail;
-use crate::bm25::simd::grp_tids_inline;
-use crate::bm25::simd::ld8;
-use crate::bm25::simd::max_off_tail;
-use crate::bm25::simd::nbits64;
-use crate::bm25::simd::om_scan_tail;
-use crate::bm25::simd::or_wide_gen;
-use crate::bm25::simd::popcount_words_inline;
-use crate::bm25::simd::st8;
-
 #[inline(always)]
 unsafe fn and_wide_inline_avx2(d: *mut u8, a: *const u8, b: *const u8, w: u32) -> bool {
-    // SAFETY: called inside `#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]`.
     unsafe {
         let mut acc = _mm256_setzero_si256();
         let mut q = 0u32;
@@ -65,41 +40,39 @@ unsafe fn and_wide_inline_avx2(d: *mut u8, a: *const u8, b: *const u8, w: u32) -
         _mm256_testz_si256(acc, acc) == 0 || t != 0
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_popcount_avx2(p: *const u8, n: usize) -> u64 {
-    if n < 64 {
-        // SAFETY: caller guarantees `p[..n]`.
-        return unsafe { popcount_words_inline(p, n) };
-    }
-    // SAFETY: AVX2 enabled; `i + 32 <= n` keeps loads in bounds.
     unsafe {
-        let lut = _mm256_setr_epi8(
-            0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2,
-            3, 3, 4,
-        );
-        let low = _mm256_set1_epi8(0x0F);
-        let zero = _mm256_setzero_si256();
-        let mut acc = _mm256_setzero_si256();
-        let mut i = 0usize;
-        while i + 32 <= n {
-            let v = _mm256_loadu_si256(p.add(i).cast());
-            let c = _mm256_add_epi8(
-                _mm256_shuffle_epi8(lut, _mm256_and_si256(v, low)),
-                _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(v, 4), low)),
-            );
-            acc = _mm256_add_epi64(acc, _mm256_sad_epu8(c, zero));
-            i += 32;
+        if n < 64 {
+            return popcount_words_inline(p, n);
         }
-        let sum = (_mm256_extract_epi64(acc, 0) as u64)
-            .wrapping_add(_mm256_extract_epi64(acc, 1) as u64)
-            .wrapping_add(_mm256_extract_epi64(acc, 2) as u64)
-            .wrapping_add(_mm256_extract_epi64(acc, 3) as u64);
-        sum + popcount_words_inline(p.add(i), n - i)
+        {
+            let lut = _mm256_setr_epi8(
+                0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3,
+                2, 3, 3, 4,
+            );
+            let low = _mm256_set1_epi8(0x0F);
+            let zero = _mm256_setzero_si256();
+            let mut acc = _mm256_setzero_si256();
+            let mut i = 0usize;
+            while i + 32 <= n {
+                let v = _mm256_loadu_si256(p.add(i).cast());
+                let c = _mm256_add_epi8(
+                    _mm256_shuffle_epi8(lut, _mm256_and_si256(v, low)),
+                    _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(v, 4), low)),
+                );
+                acc = _mm256_add_epi64(acc, _mm256_sad_epu8(c, zero));
+                i += 32;
+            }
+            let sum = (_mm256_extract_epi64(acc, 0) as u64)
+                .wrapping_add(_mm256_extract_epi64(acc, 1) as u64)
+                .wrapping_add(_mm256_extract_epi64(acc, 2) as u64)
+                .wrapping_add(_mm256_extract_epi64(acc, 3) as u64);
+            sum + popcount_words_inline(p.add(i), n - i)
+        }
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_and2_avx2(
@@ -109,14 +82,12 @@ unsafe extern "C" fn bm25_and2_avx2(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees valid groups and output buffer.
     unsafe {
         grp_and2_inline(a, b, m, o, buf, |d, x, y, w| {
             and_wide_inline_avx2(d, x, y, w)
         })
     };
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_or2_avx2(
@@ -125,14 +96,12 @@ unsafe extern "C" fn bm25_or2_avx2(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees valid groups and output buffer.
     unsafe {
         grp_or2_inline(a, b, o, buf, |d, x, wx, y, wy, w| {
             or_wide_gen(d, x, wx, y, wy, w);
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_andnot_avx2(
@@ -141,35 +110,27 @@ unsafe extern "C" fn bm25_andnot_avx2(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees valid groups and output buffer.
     unsafe {
         grp_andnot_inline(a, b, o, buf, |d, x, y, wy, w| {
             andnot_wide_gen(d, x, y, wy, w)
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_and_count_avx2(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees valid groups.
     unsafe { grp_and_count_inline(a, b) }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_count_mask_avx2(g: *const SiftGrp, m: *const u64) -> u64 {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees valid group and optional mask.
     unsafe { grp_count_mask_inline(g, m, |p, n| bm25_popcount_avx2(p, n)) }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_tids_avx2(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees valid group and output buffer.
     unsafe { grp_tids_inline(g, m, out) }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_ranks_avx2(
@@ -177,14 +138,11 @@ unsafe extern "C" fn bm25_ranks_avx2(
     sub: *const SiftGrp,
     rank: *mut u32,
 ) -> u32 {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees valid groups and rank buffer.
     unsafe { grp_ranks_inline(src, sub, rank) }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_vop_avx2(o: *mut u64, a: *const u64, b: *const u64, n: usize, op: c_int) {
-    // SAFETY: AVX2 enabled; raw pointers allow aliasing (`o == a` or `o == b`).
     unsafe {
         crate::bm25_vop_vec_body!(
             o,
@@ -201,7 +159,6 @@ unsafe extern "C" fn bm25_vop_avx2(o: *mut u64, a: *const u64, b: *const u64, n:
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_ef_rank_avx2(
@@ -210,24 +167,19 @@ unsafe extern "C" fn bm25_ef_rank_avx2(
     h: u64,
     pos: *mut u64,
 ) -> u64 {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees `highs..end` and writable `pos`.
     unsafe { ef_rank_inline(highs, end, h, pos) }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_tids_below_avx2(t: *const u64, n: u32, lim: u64) -> u32 {
     if n == 0 || t.is_null() {
         return 0;
     }
-    // SAFETY: AVX2 enabled; caller guarantees `t[..n]`.
     unsafe { sift_simd::bm25::tids_below_avx2(slice::from_raw_parts(t, n as usize), lim) }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_max_off_avx2(t: *const u64, n: u32) -> u32 {
-    // SAFETY: AVX2 enabled; caller guarantees `t[..n]`.
     unsafe {
         let mask = _mm256_set1_epi64x(0xFFFF);
         let mut vmax = _mm256_set1_epi32(1);
@@ -245,7 +197,6 @@ unsafe extern "C" fn bm25_max_off_avx2(t: *const u64, n: u32) -> u32 {
         max_off_tail(t, i, n, _mm_cvtsi128_si32(m128) as u32)
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_grp_scan_avx2(
@@ -256,7 +207,6 @@ unsafe extern "C" fn bm25_grp_scan_avx2(
     npages: *mut u32,
     maxoff: *mut u32,
 ) {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees `t[..n]` and writable outputs.
     unsafe {
         let vgid = _mm256_set1_epi64x(i64::from(gid));
         let m_off = _mm256_set1_epi64x(0xFFFF);
@@ -298,7 +248,6 @@ unsafe extern "C" fn bm25_grp_scan_avx2(
         grp_scan_tail(t, j, n, gid, (np, mo, last), out);
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_ef_pack_avx2(
@@ -311,7 +260,6 @@ unsafe extern "C" fn bm25_ef_pack_avx2(
     highs: *mut u8,
 ) {
     let args = EfPackArgs::new(t, cnt, ob, x0, l, lows, highs);
-    // SAFETY: AVX2 enabled; `cnt <= SIFT_LIST_BLOCK` and caller guarantees `t, lows, highs`.
     unsafe {
         let vob = _mm_cvtsi32_si128(ob as i32);
         let vl = _mm_cvtsi32_si128(l as i32);
@@ -335,7 +283,6 @@ unsafe extern "C" fn bm25_ef_pack_avx2(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_om_scan_avx2(
@@ -344,7 +291,6 @@ unsafe extern "C" fn bm25_om_scan_avx2(
     count: *mut u32,
     maxbit: *mut u32,
 ) {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees `om[..nwords]` and writable outputs.
     unsafe {
         let (mut c, mut hi, mut k) = (0u32, 1u32, 0u32);
         while k + 4 <= nwords {
@@ -366,10 +312,8 @@ unsafe extern "C" fn bm25_om_scan_avx2(
         om_scan_tail(om, k, nwords, (c, hi), count, maxbit);
     }
 }
-
 #[inline(always)]
 fn hmax_u8_256(v: __m256i) -> u8 {
-    // SAFETY: called inside `#[target_feature(enable = "avx2")]`.
     unsafe {
         let m = _mm_max_epu8(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
         let m = _mm_max_epu8(m, _mm_srli_si128(m, 8));
@@ -378,10 +322,8 @@ fn hmax_u8_256(v: __m256i) -> u8 {
         _mm_cvtsi128_si32(_mm_max_epu8(m, _mm_srli_si128(m, 1))) as u8
     }
 }
-
 #[inline(always)]
 unsafe fn hmin_u16_256(v: __m256i) -> u16 {
-    // SAFETY: called inside `#[target_feature(enable = "avx2")]`.
     unsafe {
         let m = _mm_min_epu16(_mm256_castsi256_si128(v), _mm256_extracti128_si256(v, 1));
         let m = _mm_min_epu16(m, _mm_srli_si128(m, 8));
@@ -389,7 +331,6 @@ unsafe fn hmin_u16_256(v: __m256i) -> u16 {
         _mm_cvtsi128_si32(_mm_min_epu16(m, _mm_srli_si128(m, 2))) as u16
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_postw_stats_avx2(
@@ -400,7 +341,6 @@ unsafe extern "C" fn bm25_postw_stats_avx2(
     nnib: *mut u32,
     nesc: *mut u32,
 ) {
-    // SAFETY: AVX2+POPCNT enabled; caller guarantees `bound[..n]`, `tf[..n]`, and writable outputs.
     unsafe {
         let v1 = _mm256_set1_epi8(1);
         let v16 = _mm256_set1_epi8(16);
@@ -432,7 +372,6 @@ unsafe extern "C" fn bm25_postw_stats_avx2(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
 unsafe extern "C" fn bm25_bmw_minmax_avx2(
@@ -443,7 +382,6 @@ unsafe extern "C" fn bm25_bmw_minmax_avx2(
     max_tf: *mut u8,
     min_dl: *mut u16,
 ) {
-    // SAFETY: AVX2 enabled; caller guarantees `tf[..n]`, optional `dl[..n]`, and writable outputs.
     unsafe {
         crate::bm25_bmw_minmax_vec_body!(
             tf,
@@ -465,7 +403,6 @@ unsafe extern "C" fn bm25_bmw_minmax_avx2(
         );
     }
 }
-
 pub const AVX2_TABLE: SiftKernels = SiftKernels {
     popcount: bm25_popcount_avx2,
     and2: bm25_and2_avx2,

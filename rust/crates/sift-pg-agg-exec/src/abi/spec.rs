@@ -1,40 +1,29 @@
-//! Shared C-ABI struct mirrors for `execution_kernels` (`SiftAggScanStats`,
-//! `SiftAggExplainStats`, `SiftAggSpec`, `SiftAggExt`, `SiftAggPipe*`).
-//!
-//! All layouts are automatically verified against C headers by
-//! `scripts/check/rust-abi.py`.
-
-use crate::consts::SIFT_AGG_MAX_DERIVE;
-use crate::shared::exec_consts::SIFT_AMEM_COUNT;
-use core::ffi::{c_char, c_int, c_void};
-use sift_pg_base::abi::consts::SIFT_STAR_MAX_PAY;
-
-use sift_abi::HostMemCtx;
-use sift_vec::VEC_LEN;
-
 use crate::abi::vec::CSiftBatchSel;
+use crate::consts::SIFT_AGG_MAX_DERIVE;
+use crate::group::topk::CSiftAggTopKItem;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_consts::SIFT_AMEM_COUNT;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::vexpr::expr_str::CSiftAggDerive;
-
-use crate::group::topk::CSiftAggTopKItem;
-
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::HostMemCtx;
+use sift_pg_base::abi::consts::SIFT_STAR_MAX_PAY;
+use sift_vec::VEC_LEN;
 pub const SIFT_CACHE_CLS_COUNT: usize = 4;
 pub const SIFT_VET_NWHY: usize = 6;
 pub use crate::consts::SIFT_AGG_MAX_KEYS;
 pub const SIFT_AGG_MAX_DCOLS: usize = 8;
 pub const SIFT_AGG_MAX_FCOLS: usize = 128;
 pub const SIFT_AGG_MAX_TOPK_ITEMS: usize = 12;
-pub use sift_pg_base::abi::consts::SIFT_STAR_MAX_DIMS;
-pub use sift_pg_base::abi::consts::SIFT_STAR_MAX_KEYS;
+pub use sift_pg_base::abi::consts::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 pub const SIFT_AGG_RESID_COLS: usize = 16;
 pub const SIFT_AGG_SERIES_DIM: usize = SIFT_STAR_MAX_DIMS + 1;
 pub use crate::consts::SIFT_AGG_XTESTS;
-pub use sift_abi::agg::MAX_ELEMENT_COLUMNS as SIFT_AGG_XELEM_COLS;
-pub use sift_abi::agg::MAX_UNNEST_STREAMS as SIFT_AGG_XSTREAMS;
+pub use sift_abi::agg::{
+    MAX_ELEMENT_COLUMNS as SIFT_AGG_XELEM_COLS, MAX_UNNEST_STREAMS as SIFT_AGG_XSTREAMS,
+};
 pub const SIFT_AGG_XCMPS: usize = 4;
-
 /// C-ABI mirror of `SiftScanCacheStats` (`src/core/cachebudget.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,7 +31,6 @@ pub struct CSiftScanCacheStats {
     pub hits: [u64; SIFT_CACHE_CLS_COUNT],
     pub misses: [u64; SIFT_CACHE_CLS_COUNT],
 }
-
 /// C-ABI mirror of `SiftDeltaStats` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -60,7 +48,6 @@ pub struct CSiftDeltaStats {
     pub pages: u64,
     pub reason: [c_char; 40],
 }
-
 /// C-ABI mirror of `SiftAggScanStats` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -122,7 +109,6 @@ pub struct CSiftAggScanStats {
     pub xtest_elems_tested: u64,
     pub dim_probes: u64,
 }
-
 /// C-ABI mirror of `SiftAggExplainStats` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -212,7 +198,6 @@ pub struct CSiftAggExplainStats {
     pub xtest_elems_tested: u64,
     pub dim_probes: u64,
 }
-
 /// C-ABI mirror of `SiftAggCall` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -227,7 +212,6 @@ pub struct CSiftAggCall<Col = CSiftAggCol> {
     pub restype: u32,
     pub sep: *const c_void,
 }
-
 /// C-ABI mirror of `SiftAggBin` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -239,7 +223,6 @@ pub struct CSiftAggBin {
     pub out_date: bool,
     pub status: u32,
 }
-
 /// C-ABI mirror of `SiftAggRowOut` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -247,7 +230,6 @@ pub struct CSiftAggRowOut {
     pub from: u32,
     pub at: c_int,
 }
-
 /// C-ABI mirror of `SiftAggSpec` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -345,7 +327,6 @@ pub struct CSiftAggSpec<Key = *mut CSiftAggCol, Col = CSiftAggCol> {
     pub route: *mut c_void,
     pub exec: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftAggXSeries` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -356,7 +337,6 @@ pub struct CSiftAggXSeries {
     pub r#type: u32,
     pub left: bool,
 }
-
 /// C-ABI mirror of `SiftAggXDim` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -392,7 +372,6 @@ pub struct CSiftAggXDim {
     pub scope_ord: c_int,
     pub scope_keys: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftAggXElem` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -412,7 +391,6 @@ pub struct CSiftAggXElem {
     pub col_kind: [bool; SIFT_AGG_XELEM_COLS],
     pub col_valid_type: [u32; SIFT_AGG_XELEM_COLS],
 }
-
 /// C-ABI mirror of `SiftAggXCmp` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -423,7 +401,6 @@ pub struct CSiftAggXCmp {
     pub outer_type: u32,
     pub group: c_int,
 }
-
 /// C-ABI mirror of `SiftAggXTest` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -439,7 +416,6 @@ pub struct CSiftAggXTest {
     pub ncmps: c_int,
     pub cmp: [CSiftAggXCmp; SIFT_AGG_XCMPS],
 }
-
 /// C-ABI mirror of `SiftAggExt` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -486,7 +462,6 @@ pub struct CSiftAggExt {
     pub first_quals: *mut c_void,
     pub test_inits: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftAggPipeGate` (`src/agg/accumulator.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -508,7 +483,6 @@ pub struct CSiftAggPipeGate {
     pub joined_off: *const bool,
     pub derive_on: *const bool,
 }
-
 /// C-ABI mirror of `SiftAggPipeBatch` (`src/agg/pipe_int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -521,7 +495,6 @@ pub struct CSiftAggPipeBatch {
     pub own: CSiftBatchSel,
     pub bs: *mut CSiftBatchSel,
 }
-
 /// C-ABI mirror of `SiftAggPipe` (`src/agg/accumulator.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -576,7 +549,6 @@ pub struct CSiftAggPipe {
     pub rows_out: u64,
     pub dim_probes: u64,
 }
-
 #[inline]
 pub fn agg_col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
     a.attno == b.attno
@@ -591,7 +563,6 @@ pub fn agg_col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
         && a.slot == b.slot
         && a.derive == b.derive
 }
-
 #[cfg(feature = "host-pg")]
 impl CSiftAggPipeGate {
     #[inline]
@@ -616,7 +587,6 @@ impl CSiftAggPipeGate {
         }
     }
 }
-
 #[cfg(feature = "host-pg")]
 impl CSiftAggXElem {
     #[inline]
@@ -639,7 +609,6 @@ impl CSiftAggXElem {
         }
     }
 }
-
 #[cfg(feature = "host-pg")]
 impl CSiftAggXTest {
     #[inline]

@@ -1,7 +1,4 @@
-//! `sift-ffi` targets of the aggregate planner's host table: sys maint.
-
 use sift_pg_agg_plan::hooks::SysMaintHooks;
-
 pub const SYS_MAINT: SysMaintHooks = SysMaintHooks {
     host_async_request_try: crate::sys::maint::core::host_async_request_try,
     host_bulk_load_pending: crate::sys::maint::core::host_bulk_load_pending,

@@ -1,23 +1,12 @@
-//! Live C-ABI FFI exports replacing pure routing validation and budget helpers in
-//! `src/col/f2/lookup/route.c`.
-
-use crate::host::sift_f2_step_budget;
-use crate::host::sift_maint_step_active;
-use crate::host::sift_maint_step_spent;
+use crate::host::{sift_f2_step_budget, sift_maint_step_active, sift_maint_step_spent};
+use crate::host::{sift_rdep_validate, sift_rdep_validate_header};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-
-use crate::host::sift_rdep_validate;
-use crate::host::sift_rdep_validate_header;
-
 const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C; // "LKRT"
 const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
-
 pub use sift_pg_f2_storage::host::SiftPlanBudget;
-
 const _: () = assert!(size_of::<SiftPlanBudget>() == 24);
-
 /// C-ABI mirror of `SiftLookupRouteHdr` (104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -38,35 +27,20 @@ pub struct SiftLookupRouteHdr {
     pub view_hash: u32,
     pub pad: u32,
 }
-
 const _: () = assert!(size_of::<SiftLookupRouteHdr>() == 104);
-
 use crate::host::maxalign64 as align8;
-
-/// Charges `bytes` against a refresh planning budget and checks step budget exhaustion.
-///
-/// # Safety
-/// `budget` may be null or a valid writable `SiftPlanBudget`.
 pub unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) -> bool {
-    // SAFETY: `budget` is null or valid writable pointer.
     let Some(b) = (unsafe { budget.as_mut() }) else {
         return false;
     };
     b.spent = b.spent.wrapping_add(bytes);
-    // SAFETY: pure C getters reading backend step budget.
     let step_hit = { sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget()) };
     if (b.cap > 0 && b.spent >= b.cap) || step_hit {
         b.exhausted = true;
     }
     b.exhausted
 }
-
-/// Validates the header (and optional RDEP header) of a `SEC_LOOKUP_ROUTE` section.
-///
-/// # Safety
-/// `sec` must hold `len` readable bytes when non-null.
 pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) -> *const c_char {
-    // SAFETY: `sec` holds `len` readable bytes when non-null.
     let Some(h) = (unsafe { crate::preagg::read_sec_pod::<SiftLookupRouteHdr>(sec, len) }) else {
         return c"the lookup routing directory header is truncated".as_ptr();
     };
@@ -88,7 +62,6 @@ pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) ->
         {
             return c"the lookup routing reverse postings lie outside the section".as_ptr();
         }
-        // SAFETY: `rdep_off + rdep_len <= len` within `sec`.
         return unsafe {
             sift_rdep_validate_header(sec.byte_add(h.rdep_off as usize), u64::from(h.rdep_len))
         };
@@ -98,14 +71,8 @@ pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) ->
     }
     ptr::null()
 }
-
-/// Fully validates a `SEC_LOOKUP_ROUTE` section including sorted payload table and RDEP.
-///
-/// # Safety
-/// `sec` must hold `len` readable bytes when non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lookup_route_validate(sec: *const c_void, len: u64) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let err = sift_lookup_route_validate_header(sec, len);
         if !err.is_null() {

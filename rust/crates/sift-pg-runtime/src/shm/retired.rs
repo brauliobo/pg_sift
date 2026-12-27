@@ -1,28 +1,21 @@
-//! Live C-ABI cutover for `src/core/shm/lease_retired.c` (deleted).
-
-pub(crate) use crate::crt::host::shm::sift_shm_host_loc_hash;
-pub(crate) use crate::crt::host::shm::sift_shm_host_retired_ovf_attach;
-pub(crate) use crate::crt::host::shm::sift_shm_host_retired_shard;
-pub(crate) use crate::crt::host::shm::sift_shm_host_retired_view;
+use crate::abi::consts::SIFT_RETIRED_SHARDS;
+pub(crate) use crate::crt::host::shm::{
+    sift_shm_host_loc_hash, sift_shm_host_retired_ovf_attach, sift_shm_host_retired_shard,
+    sift_shm_host_retired_view,
+};
+use crate::pg::externs::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
+use crate::shm::dhash::{
+    sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_mutate, sift_shm_dhash_take,
+};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-
 use sift_shm::{RelFileLocator, fmix64, fold64};
-
-use crate::abi::consts::SIFT_RETIRED_SHARDS;
-use crate::pg::externs::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
-use crate::shm::dhash::sift_shm_dhash_delete;
-use crate::shm::dhash::sift_shm_dhash_delete_if;
-use crate::shm::dhash::sift_shm_dhash_mutate;
-use crate::shm::dhash::sift_shm_dhash_take;
-
 pub const SIFT_LEASE_PAGES: usize = 32;
 const SIFT_RETIRED_SLOTS: usize = 1024;
 const SIFT_RETIRED_PER_SHARD: usize = SIFT_RETIRED_SLOTS / SIFT_RETIRED_SHARDS;
 const SIFT_RETIRED_PROBES: usize = 32;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRetiredPool {
@@ -31,9 +24,7 @@ pub struct CRetiredPool {
     pub stamp: u32,
     pub pages: [u32; SIFT_LEASE_PAGES],
 }
-
 const _: () = assert!(size_of::<CRetiredPool>() == 148);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRetiredPoolsView {
@@ -42,13 +33,11 @@ pub struct CRetiredPoolsView {
     pub overflow_ctrl: *mut c_void,
     pub slots: *mut CRetiredPool,
 }
-
 #[repr(C)]
 struct CRetiredOverflowVal {
     n: i32,
     pages: [u32; SIFT_LEASE_PAGES],
 }
-
 #[repr(C)]
 struct CRetiredOvfPutCtx {
     overflow_count: *mut AtomicU32,
@@ -56,42 +45,33 @@ struct CRetiredOvfPutCtx {
     n: i32,
     discarded_self: bool,
 }
-
 #[inline]
 fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-
 #[inline]
 fn retired_hash64(loc: &RelFileLocator) -> u64 {
     let k = (u64::from(loc.db_oid) << 32) | u64::from(loc.spc_oid);
     fmix64(fold64(k, u64::from(loc.rel_number)))
 }
-
 #[inline]
 fn retired_shard_of(h: u32) -> usize {
     (h as usize) & (SIFT_RETIRED_SHARDS - 1)
 }
-
 #[inline]
 unsafe fn retired_slot_at(slots: *mut CRetiredPool, h: u32, p: usize) -> *mut CRetiredPool {
     let sh = retired_shard_of(h);
     let off = (((h >> 4) as usize) + p) & (SIFT_RETIRED_PER_SHARD - 1);
-    // SAFETY: `sh * SIFT_RETIRED_PER_SHARD + off < SIFT_RETIRED_SLOTS`.
     unsafe { slots.add(sh * SIFT_RETIRED_PER_SHARD + off) }
 }
-
 unsafe fn pools_view(pools: *mut c_void) -> CRetiredPoolsView {
     let mut v = core::mem::MaybeUninit::<CRetiredPoolsView>::zeroed();
-    // SAFETY: `sift_shm_host_retired_view` populates all pointer fields.
     unsafe {
         sift_shm_host_retired_view(pools, v.as_mut_ptr());
         v.assume_init()
     }
 }
-
 unsafe extern "C" fn retired_ovf_put_cb(val: *mut c_void, created: bool, arg: *mut c_void) {
-    // SAFETY: called under dhash exclusive shard lock with valid `val` and `arg`.
     unsafe {
         let v = &mut *val.cast::<CRetiredOverflowVal>();
         let ctx = &mut *arg.cast::<CRetiredOvfPutCtx>();
@@ -117,18 +97,13 @@ unsafe extern "C" fn retired_ovf_put_cb(val: *mut c_void, created: bool, arg: *m
         }
     }
 }
-
 unsafe extern "C" fn retired_ovf_match_db(
     key: *const c_void,
     _val: *const c_void,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: `key` is `RelFileLocator`, `arg` is `Oid` (`u32`).
     unsafe { (*key.cast::<RelFileLocator>()).db_oid == *arg.cast::<u32>() }
 }
-
-/// # Safety
-/// `pools`, `loc`, `pages`, and `discarded` must be valid.
 pub(crate) unsafe extern "C" fn sift_retired_pool_put(
     pools: *mut c_void,
     loc: *const RelFileLocator,
@@ -136,7 +111,6 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_put(
     n: i32,
     discarded: *mut RelFileLocator,
 ) -> bool {
-    // SAFETY: locks target shard, updates inline slot or spills to DSA overflow.
     unsafe {
         let v = pools_view(pools);
         let l = *loc;
@@ -145,13 +119,10 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_put(
         let mut sh_lock = ptr::null_mut();
         let mut sh_seq = ptr::null_mut::<u32>();
         sift_shm_host_retired_shard(pools, sh, &mut sh_lock, &mut sh_seq);
-
         let mut same: *mut CRetiredPool = ptr::null_mut();
         let mut empty: *mut CRetiredPool = ptr::null_mut();
         let mut zero: *mut CRetiredPool = ptr::null_mut();
-        let mut has_discarded = false;
-        let mut need_overflow = false;
-
+        let (mut has_discarded, mut need_overflow) = (false, false);
         sift_shm_host_lwlock_acq(sh_lock, true);
         for p in 0..SIFT_RETIRED_PROBES {
             let s = retired_slot_at(v.slots, h, p);
@@ -210,7 +181,6 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_put(
             need_overflow = true;
         }
         sift_shm_host_lwlock_rel(sh_lock);
-
         if need_overflow {
             let ovf_loc = sift_shm_host_retired_ovf_attach(pools, true);
             if !ovf_loc.is_null() {
@@ -242,15 +212,11 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_put(
         has_discarded
     }
 }
-
-/// # Safety
-/// `pools`, `loc`, and `pages` must be valid.
 pub(crate) unsafe extern "C" fn sift_retired_pool_take(
     pools: *mut c_void,
     loc: *const RelFileLocator,
     pages: *mut u32,
 ) -> i32 {
-    // SAFETY: checks inline shard then DSA overflow table.
     unsafe {
         let v = pools_view(pools);
         let l = *loc;
@@ -282,7 +248,6 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_take(
         ov.n
     }
 }
-
 unsafe fn take_inline_retired(
     pools: *mut c_void,
     v: &CRetiredPoolsView,
@@ -290,7 +255,6 @@ unsafe fn take_inline_retired(
     l: RelFileLocator,
     pages_out: Option<*mut u32>,
 ) -> i32 {
-    // SAFETY: caller validates `pools` and `loc`.
     unsafe {
         if (*v.count).load(Ordering::Relaxed) == 0 {
             return -1;
@@ -320,14 +284,10 @@ unsafe fn take_inline_retired(
         n
     }
 }
-
-/// # Safety
-/// `pools` and `loc` must be valid.
 pub(crate) unsafe extern "C" fn sift_retired_pool_forget(
     pools: *mut c_void,
     loc: *const RelFileLocator,
 ) {
-    // SAFETY: clears matching inline and DSA overflow entries.
     unsafe {
         let v = pools_view(pools);
         let l = *loc;
@@ -342,11 +302,7 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_forget(
         }
     }
 }
-
-/// # Safety
-/// `pools` must be valid.
 pub(crate) unsafe extern "C" fn sift_retired_pool_forget_db(pools: *mut c_void, db: u32) {
-    // SAFETY: scans all shards and DSA overflow for `db`.
     unsafe {
         let v = pools_view(pools);
         if (*v.count).load(Ordering::Relaxed) > 0 {

@@ -1,42 +1,19 @@
-//! Extension callbacks for `agg_plan_join_a.c`: rels (121..125), period (160..169),
-//! and test-dim ordering (220..226).
-
-use sift_host::SiftError;
-use sift_planner::join::order_plan::td_classify_above_join;
-use sift_planner::join::order_plan::td_schedule_dims;
-use sift_planner::join::pair_period::plan_bounds_range;
-
+use crate::abi::consts::DATEVAL_NOEND;
 use crate::csys::store::sift_store_ops_any;
+use crate::shm::agg_join::{JoinExtCtx, call_join};
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt;
 use sift_pg_agg_plan::plan::abi::join::{
     CSiftAggExistsTestDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS,
 };
-use sift_pg_agg_plan::plan::join::pg::OID_BOOL;
-use sift_pg_agg_plan::plan::join::pg::OID_DATE;
-use sift_pg_agg_plan::plan::join::pg::OID_TEXT;
-use sift_pg_agg_plan::plan::join::pg::jpg;
-use sift_pg_agg_plan::plan::join::pg::jpg_in;
-use sift_pg_agg_plan::plan::join::pg::jpg4;
-use sift_pg_agg_plan::plan::join::pg::list_append;
-use sift_pg_agg_plan::plan::join::pg::list_free;
-use sift_pg_agg_plan::plan::join::pg::list_len;
-use sift_pg_agg_plan::plan::join::pg::list_make_ptrs;
-use sift_pg_agg_plan::plan::join::pg::list_nth;
-use sift_pg_agg_plan::plan::join::pg::p_u64;
-use sift_pg_agg_plan::plan::join::pg::pc_u64;
-use sift_pg_agg_plan::plan::join::pg::pg_copy_object;
-use sift_pg_agg_plan::plan::join::pg::pg_equal;
-use sift_pg_agg_plan::plan::join::pg::pg_expr_type;
-use sift_pg_agg_plan::plan::join::pg::pg_node_tag;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::u64_pm;
-
-use crate::shm::agg_join::JoinExtCtx;
-use crate::shm::agg_join::call_join;
-
-use crate::abi::consts::DATEVAL_NOEND;
+use sift_pg_agg_plan::plan::join::pg::{
+    OID_BOOL, OID_DATE, OID_TEXT, jpg, jpg_in, jpg4, list_append, list_free, list_len,
+    list_make_ptrs, list_nth, p_u64, pc_u64, pg_copy_object, pg_equal, pg_expr_type, pg_node_tag,
+    u64_p, u64_pm,
+};
+use sift_planner::join::order_plan::{td_classify_above_join, td_schedule_dims};
+use sift_planner::join::pair_period::plan_bounds_range;
 const BT_EQ: i64 = 3;
-
 pub(crate) fn handle_rels_ext(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     match op {
@@ -129,7 +106,6 @@ pub(crate) fn handle_rels_ext(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4
     }
     Ok(out)
 }
-
 fn mk_cmp(ty: u32, strategy: i32, a: u64, b: u64) -> Result<u64, SiftError> {
     let opf = jpg4(503, u64::from(ty), 0, 1, &[])?[0];
     let opno = jpg_in(
@@ -143,7 +119,6 @@ fn mk_cmp(ty: u32, strategy: i32, a: u64, b: u64) -> Result<u64, SiftError> {
     let cb = pg_copy_object(b)?;
     jpg_in(502, opno, ca, 0, &[u64::from(OID_BOOL), cb, 0, 0, 0])
 }
-
 fn mk_range_call(ctor: u32, range: u32, lo: u64, hi: u64, flags: &[u8]) -> Result<u64, SiftError> {
     jpg_in(
         16,
@@ -153,11 +128,9 @@ fn mk_range_call(ctor: u32, range: u32, lo: u64, hi: u64, flags: &[u8]) -> Resul
         &[lo, hi, u64_p(flags.as_ptr())],
     )
 }
-
 fn mk_date(d: i32) -> Result<u64, SiftError> {
     jpg_in(14, u64::from(OID_DATE), 0, 1, &[4, d as i64 as u64, 0, 1])
 }
-
 fn build_bounds_range_ast(
     lo_of: u64,
     hi_of: u64,
@@ -230,7 +203,6 @@ fn build_bounds_range_ast(
     let _ = OID_TEXT;
     jpg_in(502, u64::from(range_oid), 0, 1, &arms)
 }
-
 pub(crate) fn handle_period_ext(
     ctx: JoinExtCtx,
     op: u32,
@@ -239,7 +211,6 @@ pub(crate) fn handle_period_ext(
     c: i32,
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -327,7 +298,6 @@ pub(crate) fn handle_period_ext(
         Ok(out)
     }
 }
-
 fn setop_is_union_all(n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -342,7 +312,6 @@ fn setop_is_union_all(n: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn nonjunk_tle_nth(tlist: u64, nth: i32) -> Result<u64, SiftError> {
     let mut k = 0i32;
     let n = list_len(tlist)?;
@@ -357,7 +326,6 @@ fn nonjunk_tle_nth(tlist: u64, nth: i32) -> Result<u64, SiftError> {
     }
     Ok(0)
 }
-
 fn pk_lead_matches_expr(pathkeys: u64, expr: u64) -> Result<bool, SiftError> {
     if pathkeys == 0 || expr == 0 {
         return Ok(false);
@@ -380,7 +348,6 @@ fn pk_lead_matches_expr(pathkeys: u64, expr: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
     let gp = call_join(120, &[root, upper])?;
     let r0 = jpg4(52, root, 0, 0, &[])?;
@@ -512,7 +479,6 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
     }
     Ok(if kept != 0 { kept } else { gp })
 }
-
 pub(crate) fn handle_td_ext(
     op: u32,
     a: u64,
@@ -522,7 +488,6 @@ pub(crate) fn handle_td_ext(
     in_i32: &[i32],
     io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {

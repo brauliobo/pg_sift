@@ -1,35 +1,27 @@
-//! Live C-ABI cutover replacing `src/col/f2/preagg/v2_stage.c`, backed by
-//! `sift-f2-preagg`.
-
+use crate::c::{
+    sift_host_colz_available, sift_host_colz_bound, sift_host_free, sift_host_lz4_compress,
+    sift_host_lz4_decompress, sift_host_zstd_compress, sift_host_zstd_decompress,
+};
+use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, pg_alloc_in};
+use crate::f2::storage::common::{part_buf_append, part_buf_free};
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
+use crate::host::{
+    SiftPreaggGranNulls, sift_preagg_cube_nulls, sift_preagg_soa_gran_pack,
+    sift_preagg_soa_should_use, sift_preagg_v2_assemble, sift_preagg_v2_assemble_packed,
+};
+use crate::host::{SiftPreaggPlan, sift_preagg_v2_bytes_fit};
 use crate::host::{sift_r3_memctx_delete, sift_r3_memctx_switch};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::compact::pack_granule;
 use sift_f2_preagg::wire::{PreaggCell, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, WireLayout};
 use sift_host::SiftError;
-
-use crate::c::{
-    sift_host_colz_available, sift_host_colz_bound, sift_host_free, sift_host_lz4_compress,
-    sift_host_lz4_decompress, sift_host_zstd_compress, sift_host_zstd_decompress,
-};
-use crate::f2::storage::abi::SiftPartBuf;
-use crate::f2::storage::common::{part_buf_append, part_buf_free};
-use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::host::SiftPreaggPlan;
-use crate::host::sift_preagg_v2_bytes_fit;
-use crate::host::{
-    SiftPreaggGranNulls, sift_preagg_cube_nulls, sift_preagg_soa_gran_pack,
-    sift_preagg_soa_should_use, sift_preagg_v2_assemble, sift_preagg_v2_assemble_packed,
-};
-
-use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
-use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, pg_alloc_in};
-
 /// C-ABI mirror of `SiftPreaggBudget` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -42,9 +34,7 @@ pub struct CPreaggBudget {
     pub slack: u64,
     pub cap: u64,
 }
-
 const _: () = assert!(size_of::<CPreaggBudget>() == 64);
-
 /// C-ABI mirror of `SiftPreaggBuild` (18104 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -79,27 +69,21 @@ pub struct CPreaggBuild {
     pub _pad_testing: u8,
     pub _pad2: [u8; 3],
 }
-
 const _: () = assert!(size_of::<CPreaggBuild>() == 18104);
-
 use crate::host::sift_preagg_v2_grow;
-
 #[inline]
 pub fn build_cube_bytes(b: &CPreaggBuild, k: usize) -> u64 {
     u64::from(b.ncells[k]) * u64::from(b.plan.cube[k].cell_size())
 }
-
 #[inline]
 fn tail_cells(b: &CPreaggBuild, k: usize, i: u32) -> *mut u8 {
-    // SAFETY: `b.first[k]` holds `b.ng + 1` entries and `i >= first[k][sealed]`.
-    let base_cell = unsafe { *b.first[k].add(b.sealed as usize) };
-    let off = u64::from(i - base_cell) * u64::from(b.plan.cube[k].cell_size());
-    // SAFETY: `off` lies inside `b.cells[k].data`.
-    unsafe { b.cells[k].data.add(off as usize) }
+    unsafe {
+        let base_cell = *b.first[k].add(b.sealed as usize);
+        let off = u64::from(i - base_cell) * u64::from(b.plan.cube[k].cell_size());
+        b.cells[k].data.add(off as usize)
+    }
 }
-
 fn colz_compress_run(alg: c_int, src: &[u8]) -> Result<Vec<u8>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let bound = sift_host_colz_bound(alg as u8, src.len());
         let mut dst = vec![0u8; bound.max(1)];
@@ -132,9 +116,7 @@ fn colz_compress_run(alg: c_int, src: &[u8]) -> Result<Vec<u8>, SiftError> {
         Ok(dst)
     }
 }
-
 fn colz_decompress_into(alg: c_int, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let st = if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
@@ -160,36 +142,33 @@ fn colz_decompress_into(alg: c_int, src: &[u8], dst: &mut [u8]) -> Result<(), Si
         Ok(())
     }
 }
-
 fn part_buf_reserve_cur(buf: &mut SiftPartBuf, need: u64) -> Result<(), SiftError> {
-    if need <= buf.cap {
-        return Ok(());
-    }
-    let mut ncap = if buf.cap == 0 { 64u64 } else { buf.cap };
-    while ncap < need {
-        ncap = ncap.saturating_mul(2);
-    }
-    let raw = pg_alloc_cur(ncap as usize, false)?;
-    if !buf.data.is_null() {
-        if buf.len > 0 {
-            // SAFETY: `buf.data` holds `buf.len` readable bytes.
-            unsafe { ptr::copy_nonoverlapping(buf.data, raw, buf.len as usize) };
+    unsafe {
+        if need <= buf.cap {
+            return Ok(());
         }
-        // SAFETY: `buf.data` was allocated in PG memory context.
-        unsafe { sift_host_free(buf.data) };
+        let mut ncap = if buf.cap == 0 { 64u64 } else { buf.cap };
+        while ncap < need {
+            ncap = ncap.saturating_mul(2);
+        }
+        let raw = pg_alloc_cur(ncap as usize, false)?;
+        if !buf.data.is_null() {
+            if buf.len > 0 {
+                ptr::copy_nonoverlapping(buf.data, raw, buf.len as usize);
+            }
+            sift_host_free(buf.data);
+        }
+        buf.data = raw;
+        buf.cap = ncap;
+        Ok(())
     }
-    buf.data = raw;
-    buf.cap = ncap;
-    Ok(())
 }
-
 pub(crate) fn stage_run_impl(
     alg: c_int,
     staged: &mut SiftPartBuf,
     cells: &[u8],
 ) -> Result<(), SiftError> {
     let comp = colz_compress_run(alg, cells)?;
-    // SAFETY: `staged` is a valid `SiftPartBuf`.
     if !unsafe { part_buf_append(staged, &comp) } {
         return Err(SiftError::Oom {
             msg: "out of memory".to_owned(),
@@ -198,9 +177,7 @@ pub(crate) fn stage_run_impl(
     }
     Ok(())
 }
-
 pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if b.stage_alg == c_int::from(SIFT_CC_ALG_NONE) || ng <= b.sealed {
             return Ok(());
@@ -231,20 +208,16 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
             b.sealed = ng;
             Ok(())
         })();
-
         let _ = sift_r3_memctx_switch(old);
-
         res
     }
 }
-
 pub(crate) fn build_granule_cells_impl(
     b: &CPreaggBuild,
     k: usize,
     g: u32,
     scratch: &mut SiftPartBuf,
 ) -> Result<*mut u8, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (f0, f1) = (
             *b.first[k].add(g as usize),
@@ -267,13 +240,10 @@ pub(crate) fn build_granule_cells_impl(
         Ok(scratch.data)
     }
 }
-
 fn sort_aos_cells(cells: &mut [u8], n: usize, csize: usize) {
     crate::f2::storage::lookup::raw_map::sort_cells_vec(cells, n, csize);
 }
-
 fn rank_granule(b: &CPreaggBuild, k: usize, cells: &mut [u8], n: usize) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cd = &b.plan.cube[k];
         let csize = cd.cell_size() as usize;
@@ -296,13 +266,11 @@ fn rank_granule(b: &CPreaggBuild, k: usize, cells: &mut [u8], n: usize) {
         sort_aos_cells(cells, n, csize);
     }
 }
-
 #[cfg(feature = "testing")]
 fn reverse_granule(cd: &SiftPreaggCubeDesc, cells: &mut [u8], n: usize) {
     let csize = cd.cell_size() as usize;
     let nd = usize::from(cd.ndims);
     for c in 0..n {
-        // SAFETY: cell header inside `cells`.
         let gh = unsafe {
             &mut *cells
                 .as_mut_ptr()
@@ -320,7 +288,6 @@ fn reverse_granule(cd: &SiftPreaggCubeDesc, cells: &mut [u8], n: usize) {
     }
     sort_aos_cells(cells, n, csize);
 }
-
 #[cfg(feature = "testing")]
 fn reverse_cube_desc(cd: &mut SiftPreaggCubeDesc) {
     let nd = usize::from(cd.ndims);
@@ -329,7 +296,6 @@ fn reverse_cube_desc(cd: &mut SiftPreaggCubeDesc) {
         cd.dim_kind.swap(d, nd - 1 - d);
     }
 }
-
 fn compact_gran_pack(
     cd: &SiftPreaggCubeDesc,
     cells: &[u8],
@@ -352,7 +318,6 @@ fn compact_gran_pack(
     }
     let mut wire = Vec::new();
     pack_granule(&r_cd, &parsed, &mut wire);
-    // SAFETY: `out` is a valid `SiftPartBuf`.
     if !unsafe { part_buf_append(out, &wire) } {
         return Err(SiftError::Oom {
             msg: "out of memory".to_owned(),
@@ -361,15 +326,8 @@ fn compact_gran_pack(
     }
     Ok(())
 }
-
 /* ---- Direct & SIFT_RS_CALL Entrypoints ---- */
-
-/// Selects the best available compression algorithm for staging preagg granules.
-///
-/// # Safety
-/// `b` must be valid writable `CPreaggBuild`.
 pub unsafe fn sift_preagg_v2_stage_granules(b: *mut CPreaggBuild) {
-    // SAFETY: `b` is valid and `sift_host_colz_available` is non-throwing.
     unsafe {
         (*b).stage_alg = if sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
             c_int::from(SIFT_CC_ALG_ZSTD)
@@ -380,11 +338,6 @@ pub unsafe fn sift_preagg_v2_stage_granules(b: *mut CPreaggBuild) {
         };
     }
 }
-
-/// Registers derived dictionary rank maps for finish-time remapping.
-///
-/// # Safety
-/// `b` must be valid; `rank` and `nrank` hold `n` entries (up to 2).
 pub(crate) unsafe fn sift_preagg_v2_rank_leaves(
     b: *mut CPreaggBuild,
     base: c_int,
@@ -392,34 +345,29 @@ pub(crate) unsafe fn sift_preagg_v2_rank_leaves(
     rank: *const *mut u32,
     nrank: *const u32,
 ) {
-    // SAFETY: `b` is valid writable `CPreaggBuild`.
-    let bld = unsafe { &mut *b };
-    bld.rank = rank;
-    bld.rank_base = base;
-    let nu = (n.max(0) as usize).min(2);
-    for i in 0..nu {
-        // SAFETY: `i < n` within `nrank`.
-        bld.rank_n[i] = unsafe { *nrank.add(i) };
-    }
-    let nc = bld.plan.ncubes.max(0) as usize;
-    for k in 0..nc {
-        let cd = &mut bld.plan.cube[k];
-        for d in 0..usize::from(cd.ndims) {
-            let idx = i32::from(cd.dim_leaf[d]) - base;
-            if idx >= 0 && idx < n {
-                bld.rank_dim[k][d] = idx as i8;
-                cd.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (idx as u16);
-            } else {
-                bld.rank_dim[k][d] = -1;
+    unsafe {
+        let bld = &mut *b;
+        bld.rank = rank;
+        bld.rank_base = base;
+        let nu = (n.max(0) as usize).min(2);
+        for i in 0..nu {
+            bld.rank_n[i] = *nrank.add(i);
+        }
+        let nc = bld.plan.ncubes.max(0) as usize;
+        for k in 0..nc {
+            let cd = &mut bld.plan.cube[k];
+            for d in 0..usize::from(cd.ndims) {
+                let idx = i32::from(cd.dim_leaf[d]) - base;
+                if idx >= 0 && idx < n {
+                    bld.rank_dim[k][d] = idx as i8;
+                    cd.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (idx as u16);
+                } else {
+                    bld.rank_dim[k][d] = -1;
+                }
             }
         }
     }
 }
-
-/// Checks whether the build plus `extra` bytes in cube `grown` fits PAG2 limits.
-///
-/// # Safety
-/// `b` and `dist` must be valid.
 pub unsafe fn sift_preagg_build_fits(
     b: *const CPreaggBuild,
     ng: u32,
@@ -428,7 +376,6 @@ pub unsafe fn sift_preagg_build_fits(
     extra: u64,
     ncells: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (bld, d) = (&*b, &*dist);
         let nc = bld.plan.ncubes.max(0) as usize;
@@ -436,7 +383,6 @@ pub unsafe fn sift_preagg_build_fits(
         for (k, slot) in bytes.iter_mut().enumerate().take(nc) {
             *slot = build_cube_bytes(bld, k) + if k as c_int == grown { extra } else { 0 };
         }
-
         sift_preagg_v2_bytes_fit(
             bld.plan.ncubes,
             bld.plan.cube.as_ptr(),
@@ -447,16 +393,12 @@ pub unsafe fn sift_preagg_build_fits(
         )
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_v2_finish_ng`.
 pub unsafe fn sift_rs_preagg_v2_finish_ng(
     b: *mut CPreaggBuild,
     ng: u32,
     len_out: *mut u64,
     out_sec: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_preagg_v2_grow(b, ng);
         let bld = &mut *b;
@@ -470,7 +412,6 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
         let rev = bld.reverse_dims;
         #[cfg(not(feature = "testing"))]
         let rev = false;
-
         let sec = if bld.sealed == 0 && bld.rank.is_null() && !rev {
             sift_preagg_v2_assemble(
                 bld.plan.ncubes,
@@ -522,9 +463,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                             reverse_granule(&cube[k], cells_s, n as usize);
                         }
                         let gn_ptr = nulls.add(k * (ng as usize) + (g as usize));
-
                         sift_preagg_cube_nulls(&cube[k], cells_ptr.cast(), n, gn_ptr);
-
                         if use_soa {
                             sift_preagg_soa_gran_pack(
                                 &cube[k],
@@ -540,7 +479,6 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                 }
             }
             part_buf_free(&mut scratch);
-
             sift_preagg_v2_assemble_packed(
                 bld.plan.ncubes,
                 cube.as_ptr(),
@@ -555,7 +493,6 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                 len_out,
             )
         };
-
         for k in 0..nc {
             if bld.cells[k].cap > (1u64 << 20) {
                 part_buf_free(&mut bld.cells[k]);

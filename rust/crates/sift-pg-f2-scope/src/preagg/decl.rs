@@ -1,15 +1,14 @@
-//! Thin C-ABI FFI bridge for `src/col/f2/preagg/decl.c`, backed by
-//! `#![forbid(unsafe_code)]` `sift-f2-preagg::{decl, path}`.
-
 use crate::f2::preagg::pdl::preagg::{
     sift_f2c_limit_preagg_dims, sift_f2c_limit_preagg_meas, sift_f2c_limit_preagg_rleaves,
 };
+use crate::guard::opt_slice;
+use crate::host::host_alloc_bytes;
+use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 pub use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
 };
-
 use sift_f2_preagg::decl::{
     DeclLimits, decl_disabled, is_cube_declared, parse_buckets, parse_decl,
 };
@@ -17,16 +16,9 @@ use sift_f2_preagg::path::{
     ColDef, ColKind, ColSchema, ColStore, ColType, PATH_FLAG_DERIVED, PATH_FLAG_LOSSY,
     PATH_FLAG_WIDE, bucket_check,
 };
-
-use crate::guard::opt_slice;
-use crate::host::host_alloc_bytes;
-use crate::shared::SiftPreaggCubeDesc;
-
 pub use sift_pg_col::host::types::{SIFT_PREAGG_MAX_RLEAVES, SiftPreaggDecl};
-
 const C_COLD_LOSSY: u16 = 0x0001;
 const C_COLD_DERIVED: u16 = 0x0020 | 0x0040;
-
 const C_COLT_BOOL: u8 = 1;
 const C_COLT_INT2: u8 = 2;
 const C_COLT_INT4: u8 = 3;
@@ -40,20 +32,12 @@ const C_COLT_DATE: u8 = 10;
 const C_COLT_TIMESTAMP: u8 = 11;
 const C_COLT_TIMESTAMPTZ: u8 = 12;
 const C_COLT_UUID: u8 = 13;
-
 /// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
 pub use crate::abi::sift_types::SiftColDef;
-
 /// C-ABI mirror of `SiftColSchema` in `src/col/api/predicate.h`.
 pub use crate::shared::SiftColSchema;
-
-/// Allocates a NUL-terminated copy of `s` in the active host memory context.
-///
-/// # Safety
-/// Must be called on a host thread with an active memory context.
 pub(crate) fn host_alloc_cstr(s: &str) -> *const c_char {
     let bytes = s.as_bytes();
-    // SAFETY: allocates in host memory context and copies NUL-terminated bytes.
     unsafe {
         let dst = host_alloc_bytes(bytes.len() + 1, false);
         if dst.is_null() {
@@ -63,36 +47,18 @@ pub(crate) fn host_alloc_cstr(s: &str) -> *const c_char {
         dst.cast::<c_char>()
     }
 }
-
-/// Helper converting a C string pointer to `&[u8]` (empty if null).
-///
-/// # Safety
-/// `p` must be null or point to a valid NUL-terminated C string.
 pub(crate) unsafe fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
     if p.is_null() {
         &[]
     } else {
-        // SAFETY: caller guarantees `p` is NUL-terminated.
         unsafe { CStr::from_ptr(p).to_bytes() }
     }
 }
-
-/// Helper converting a C string pointer to `&str` (lossy fallback to empty on invalid UTF-8).
-///
-/// # Safety
-/// `p` must be null or point to a valid NUL-terminated C string.
 pub(crate) unsafe fn cstr_str<'a>(p: *const c_char) -> &'a str {
-    // SAFETY: `cstr_bytes` validates nullability.
     let b = unsafe { cstr_bytes(p) };
     core::str::from_utf8(b).unwrap_or("")
 }
-
-/// Converts a C `SiftColDef` to a safe `ColDef`.
-///
-/// # Safety
-/// `d.name` and `d.path` must be null or valid NUL-terminated C strings.
 pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
-    // SAFETY: `d.name` and `d.path` are null or NUL-terminated per caller contract.
     let (name_b, path_b) = unsafe { (cstr_bytes(d.name), cstr_bytes(d.path)) };
     let mut flags = 0u32;
     if (d.flags & C_COLD_DERIVED) != 0 {
@@ -142,13 +108,7 @@ pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
         is_map_key: false,
     }
 }
-
-/// Converts a C `SiftColSchema` into an owned safe `ColSchema`.
-///
-/// # Safety
-/// `s` must be null or point to a valid `SiftColSchema`.
 pub(crate) unsafe fn c_schema_to_safe(s: *const SiftColSchema) -> Option<ColSchema> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = s.as_ref()?;
         let n = sr.ncols.max(0) as usize;
@@ -157,30 +117,18 @@ pub(crate) unsafe fn c_schema_to_safe(s: *const SiftColSchema) -> Option<ColSche
         Some(ColSchema { cols })
     }
 }
-
 fn copy_slice_to_arr(src: &[i32], dst: &mut [c_int], count_out: &mut c_int) {
     let n = src.len().min(dst.len());
     dst[..n].copy_from_slice(&src[..n]);
     *count_out = n as c_int;
 }
-
-/// Returns true if the `preagg` option string is `"off"`.
-///
-/// # Safety
-/// `opt` must be null or a valid NUL-terminated C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_decl_disabled(opt: *const c_char) -> bool {
     if opt.is_null() {
         return false;
     }
-    // SAFETY: `opt` is NUL-terminated.
     decl_disabled(unsafe { cstr_bytes(opt) })
 }
-
-/// Parses a `preagg` reloption declaration into `SiftPreaggDecl`.
-///
-/// # Safety
-/// `opt` must be null or NUL-terminated; `schema` null or valid; `decl` and `off` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_decl_parse(
     opt: *const c_char,
@@ -189,7 +137,6 @@ pub unsafe extern "C" fn sift_preagg_decl_parse(
     decl: *mut SiftPreaggDecl,
     off: *mut bool,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (bytes, safe_schema, limits) = {
             ptr::write_bytes(decl, 0, 1);
@@ -218,28 +165,17 @@ pub unsafe extern "C" fn sift_preagg_decl_parse(
         }
     }
 }
-
-/// Validates that `cut[0..2]` are legal bucket cuts for leaf `d`.
-///
-/// # Safety
-/// `d`, `name`, and `cut` (2 `f64`s) must be valid.
 pub(crate) unsafe fn sift_preagg_bucket_check(
     d: *const SiftColDef,
     name: *const c_char,
     cut: *const f64,
 ) -> *const c_char {
-    // SAFETY: `d`, `name`, and `cut[0..2]` are valid per caller contract.
     let (col, nm, cuts) = unsafe { (c_col_to_safe(&*d), cstr_str(name), [*cut, *cut.add(1)]) };
     match bucket_check(&col, nm, cuts) {
         Ok(()) => ptr::null(),
         Err(e) => host_alloc_cstr(&e.to_string()),
     }
 }
-
-/// Parses a `buckets` reloption string into `decl->bleaf` / `decl->bcut`.
-///
-/// # Safety
-/// `opt` null or NUL-terminated; `schema` null or valid; `decl` valid and writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_buckets_parse(
     opt: *const c_char,
@@ -247,7 +183,6 @@ pub unsafe extern "C" fn sift_preagg_buckets_parse(
     strict: bool,
     decl: *mut SiftPreaggDecl,
 ) -> *const c_char {
-    // SAFETY: `decl` is writable; `opt` and `schema` are valid per caller contract.
     let (decl_ref, bytes, safe_schema, max_rl) = unsafe {
         let d = &mut *decl;
         d.nbuckets = 0;
@@ -272,41 +207,23 @@ pub unsafe extern "C" fn sift_preagg_buckets_parse(
         Err(msg) => host_alloc_cstr(&msg),
     }
 }
-
-/// Returns true iff `decl` declares any dimension, distinct column, rollup dim, or bucket.
-///
-/// # Safety
-/// `decl` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_decl_any(decl: *const SiftPreaggDecl) -> bool {
-    // SAFETY: `decl` is valid per caller contract.
     let d = unsafe { &*decl };
     d.ndims > 0 || d.ndist > 0 || d.nrdims > 0 || d.nbuckets > 0
 }
-
-/// Returns true iff `leaf` is declared as a distinct column in `decl`.
-///
-/// # Safety
-/// `decl` must be null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_decl_distinct(
     decl: *const SiftPreaggDecl,
     leaf: c_int,
 ) -> bool {
-    // SAFETY: `decl` is null or valid.
     let Some(d) = (unsafe { decl.as_ref() }) else {
         return false;
     };
     let n = (d.ndist.max(0) as usize).min(d.dist.len());
     d.dist[..n].contains(&leaf)
 }
-
-/// Returns true iff `leaf` is declared as a dimension (row or rollup) in `decl`.
-///
-/// # Safety
-/// `decl` must be null or valid.
 pub unsafe extern "C" fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool {
-    // SAFETY: `decl` is null or valid.
     let Some(d) = (unsafe { decl.as_ref() }) else {
         return false;
     };
@@ -314,29 +231,25 @@ pub unsafe extern "C" fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf:
     let nr = (d.nrdims.max(0) as usize).min(d.rdim.len());
     d.dim[..nd].contains(&leaf) || d.rdim[..nr].contains(&leaf)
 }
-
-/// Returns true iff cube `cd` was explicitly declared by `decl`.
-///
-/// # Safety
-/// `decl` must be null or valid; `cd` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cube_declared(
     decl: *const SiftPreaggDecl,
     cd: *const SiftPreaggCubeDesc,
 ) -> bool {
-    // SAFETY: `decl` is null or valid; `cd` is valid per caller contract.
-    let (Some(d), c) = (unsafe { decl.as_ref() }, unsafe { &*cd }) else {
-        return false;
-    };
-    let nr = (d.nrdims.max(0) as usize).min(d.rdim.len());
-    let nd = usize::from(c.ndims).min(c.dim_leaf.len());
-    is_cube_declared(
-        d.ndims,
-        d.ndist,
-        &d.rdim[..nr],
-        d.nbuckets,
-        c.flags,
-        c.bin_meas,
-        &c.dim_leaf[..nd],
-    )
+    unsafe {
+        let (Some(d), c) = (decl.as_ref(), &*cd) else {
+            return false;
+        };
+        let nr = (d.nrdims.max(0) as usize).min(d.rdim.len());
+        let nd = usize::from(c.ndims).min(c.dim_leaf.len());
+        is_cube_declared(
+            d.ndims,
+            d.ndist,
+            &d.rdim[..nr],
+            d.nbuckets,
+            c.flags,
+            c.bin_meas,
+            &c.dim_leaf[..nd],
+        )
+    }
 }

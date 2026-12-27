@@ -1,9 +1,8 @@
-//! C-ABI exports backing `src/col/f2/derived/inspect.c` (`sift-f2-derived::status`).
-
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::preagg::derived::abi::{SiftDerivedPartPlan, SiftDerivedRecord};
+use crate::shared::SiftPartDesc;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use std::collections::HashSet;
-
 use sift_f2_derived::ledger_ops::payload_slack_bytes;
 use sift_f2_derived::record::is_lookup_route_gen;
 pub(crate) use sift_f2_derived::status::SiftDerivedDirty;
@@ -11,27 +10,17 @@ use sift_f2_derived::status::{
     DiagSizes, DueInput, cached_diag_applies, maint_due, part_is_incremental, state_label,
     within_diag_budget,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::preagg::derived::abi::SiftDerivedPartPlan;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::shared::SiftPartDesc;
-
-/// # Safety
-/// `dirty` is writable and `part` readable.
+use std::collections::HashSet;
 pub(crate) unsafe fn sift_derived_dirty_add_part(
     dirty: *mut SiftDerivedDirty,
     part: *const SiftPartDesc,
 ) {
-    // SAFETY: both pointers are valid per the caller contract.
     let (dirty, part) = unsafe { (&mut *dirty, &*part) };
     dirty.add_part(part.ngranules, part.nrows, part.nbytes);
 }
-
 pub(crate) fn sift_derived_dirty_quiet(dirty: &SiftDerivedDirty) -> bool {
     dirty.quiet()
 }
-
 pub(crate) fn sift_derived_within_diag_budget(
     links: u64,
     base_partitions: u32,
@@ -47,7 +36,6 @@ pub(crate) fn sift_derived_within_diag_budget(
         epoch_pages,
     })
 }
-
 pub(crate) fn sift_derived_cached_diag_applies(
     ready: bool,
     dirty: &SiftDerivedDirty,
@@ -56,28 +44,20 @@ pub(crate) fn sift_derived_cached_diag_applies(
 ) -> bool {
     cached_diag_applies(ready, &*dirty, synced, base_version)
 }
-
-/// Whether a plan over `n` parts leaves some of the index in place.
-///
-/// # Safety
-/// `parts` covers `n` planned parts.
 pub(crate) unsafe fn sift_derived_plan_is_incremental(
     parts: *const SiftDerivedPartPlan,
     n: c_int,
     dirty_parts: u64,
 ) -> bool {
-    // SAFETY: `parts` covers `n` entries per the caller contract.
     let parts = unsafe { opt_slice(parts, n.max(0) as usize) };
     (!parts.is_empty() && dirty_parts < parts.len() as u64)
         || parts
             .iter()
             .any(|p| part_is_incremental(p.reuse, p.has_lineage, p.ngranules, p.dirty_granules))
 }
-
 pub(crate) fn sift_derived_lag_asks_refresh(dirty: &SiftDerivedDirty, scope: bool) -> bool {
     dirty.lag_asks_refresh(scope)
 }
-
 pub(crate) fn sift_derived_lag_asks_pairs(
     dirty: &SiftDerivedDirty,
     scope: bool,
@@ -85,11 +65,6 @@ pub(crate) fn sift_derived_lag_asks_pairs(
 ) -> bool {
     dirty.lag_asks_pairs(scope, needs_refresh)
 }
-
-/// Writes why the index lags into `out`; false when it does not.
-///
-/// # Safety
-/// `dirty` is readable, `lookup_label` is null or a C string and `out` covers `cap` bytes.
 pub(crate) unsafe fn sift_derived_lag_text(
     dirty: &SiftDerivedDirty,
     scope: bool,
@@ -99,23 +74,20 @@ pub(crate) unsafe fn sift_derived_lag_text(
     out: *mut c_char,
     cap: usize,
 ) -> bool {
-    // SAFETY: a non-null label is a NUL-terminated string.
-    let label = (!lookup_label.is_null()).then(|| unsafe { CStr::from_ptr(lookup_label) });
-    let label = label.and_then(|l| l.to_str().ok()).unwrap_or_default();
-    let text = dirty.lag_text(scope, needs_refresh, pairs_changed, label);
-    // SAFETY: `out` covers `cap` writable bytes.
-    let out = unsafe { opt_slice_mut(out.cast::<u8>(), cap) };
-    let Some((text, room)) = text.zip(out.len().checked_sub(1)) else {
-        return false;
-    };
-    let n = text.len().min(room);
-    out[..n].copy_from_slice(&text.as_bytes()[..n]);
-    out[n] = 0;
-    true
+    unsafe {
+        let label = (!lookup_label.is_null()).then(|| CStr::from_ptr(lookup_label));
+        let label = label.and_then(|l| l.to_str().ok()).unwrap_or_default();
+        let text = dirty.lag_text(scope, needs_refresh, pairs_changed, label);
+        let out = opt_slice_mut(out.cast::<u8>(), cap);
+        let Some((text, room)) = text.zip(out.len().checked_sub(1)) else {
+            return false;
+        };
+        let n = text.len().min(room);
+        out[..n].copy_from_slice(&text.as_bytes()[..n]);
+        out[n] = 0;
+        true
+    }
 }
-
-/// # Safety
-/// `dirty` is readable.
 pub(crate) unsafe fn sift_derived_maint_due(
     state: u8,
     lagging: bool,
@@ -135,32 +107,18 @@ pub(crate) unsafe fn sift_derived_maint_due(
         rel_blocks,
         tail_blocks,
     };
-    // SAFETY: `dirty` is readable per the caller contract.
     maint_due(input, unsafe { &*dirty }).map_or(ptr::null(), CStr::as_ptr)
 }
-
 pub(crate) fn sift_derived_state_label(state: u8, failures: u32, busy: bool) -> *const c_char {
     state_label(state, failures, busy).as_ptr()
 }
-
-/// Page slack of the payloads `records` name.
-///
-/// # Safety
-/// `records` covers `n` entries.
 pub(crate) unsafe fn sift_derived_slack_bytes(records: *const SiftDerivedRecord, n: c_int) -> u64 {
-    // SAFETY: `records` covers `n` entries per the caller contract.
     let records = unsafe { opt_slice(records, n.max(0) as usize) };
     records
         .iter()
         .map(|r| payload_slack_bytes(r.link.derived_gen, r.part.nbytes))
         .sum()
 }
-
-/// Stores the position of the first record of each distinct payload, the lookup routing
-/// directories included when `routes`.
-///
-/// # Safety
-/// `records` covers `n` entries and `out` room for `n` positions.
 pub(crate) unsafe fn sift_derived_payload_reps(
     records: *const SiftDerivedRecord,
     n: c_int,
@@ -168,7 +126,6 @@ pub(crate) unsafe fn sift_derived_payload_reps(
     out: *mut c_int,
 ) -> c_int {
     let len = n.max(0) as usize;
-    // SAFETY: `records` and `out` cover `n` entries per the caller contract.
     let (records, out) = unsafe { (opt_slice(records, len), opt_slice_mut(out, len)) };
     let mut seen = HashSet::with_capacity(len);
     let mut found = 0;

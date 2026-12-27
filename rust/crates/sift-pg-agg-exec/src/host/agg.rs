@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`'s agg side.
-
 crate::agg_exec_hooks! {
     agg: AggHooks;
     #[cfg(feature = "host-pg")] [] safe fn nan_next_mask(op: usize) -> u8;

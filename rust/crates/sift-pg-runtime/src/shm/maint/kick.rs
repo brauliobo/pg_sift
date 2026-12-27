@@ -1,72 +1,30 @@
-//! Live C-ABI cutover for `src/core/maint/sched_kick.c` and `src/core/maint/sched_dispatch.c` (deleted).
-
-use core::slice;
-use core::sync::atomic::Ordering;
-
 use crate::runtime::maint::sched::{CMaintWorkerSlot, sift_maint_rel_bucket};
-use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS};
-
-use crate::shm::maint::claim::can_borrow_fast;
-use crate::shm::maint::claim::kick_pool;
-use crate::shm::maint::claim::pick_paced;
-use crate::shm::maint::claim::pool_has_slot;
-use crate::shm::maint::claim::sift_maint_worker_for;
-use crate::shm::maint::claim::slot_is_derived_incr;
-use crate::shm::maint::claim::workers_taken;
+use crate::shm::maint::claim::{
+    can_borrow_fast, kick_pool, pick_paced, pool_has_slot, sift_maint_worker_for,
+    slot_is_derived_incr, workers_taken,
+};
 use crate::shm::maint::db::sift_maint_db_rescan_next;
 use crate::shm::maint::sched::sift_maint_enqueue;
-use crate::shm::maint::types::CMaintDeferDbs;
-use crate::shm::maint::types::CMaintFullView;
-use crate::shm::maint::types::CMaintHost;
-use crate::shm::maint::types::CMaintReq;
-use crate::shm::maint::types::CMaintTicket;
-use crate::shm::maint::types::PICK_BEST;
-use crate::shm::maint::types::PICK_STARVED;
-use crate::shm::maint::types::PICK_UNSERVED;
-use crate::shm::maint::types::SIFT_ENQ_COALESCED;
-use crate::shm::maint::types::SIFT_ENQ_UNAVAILABLE;
-use crate::shm::maint::types::SIFT_KICK_DEFERRED;
-use crate::shm::maint::types::SIFT_KICK_NONE;
-use crate::shm::maint::types::SIFT_KICK_NOSLOT;
-use crate::shm::maint::types::SIFT_KICK_SPAWNED;
-use crate::shm::maint::types::SIFT_KICK_WOKE;
-use crate::shm::maint::types::SIFT_MAINT_COALESCE_OCCUPANCY;
-use crate::shm::maint::types::SIFT_MAINT_FAIR_EVERY;
-use crate::shm::maint::types::SIFT_MAINT_LEASE_US;
-use crate::shm::maint::types::SIFT_MAINT_MODE_DYNAMIC;
-use crate::shm::maint::types::SIFT_MAINT_MODE_LAUNCHER;
-use crate::shm::maint::types::SIFT_MPOOL_FAST;
-use crate::shm::maint::types::SIFT_MPOOL_HEAVY;
-use crate::shm::maint::types::SIFT_TIER_P0;
-use crate::shm::maint::types::SIFT_TIER_P1;
-use crate::shm::maint::types::SIFT_TIER_P3;
-use crate::shm::maint::types::defer_has;
-use crate::shm::maint::types::fetch_full_view;
-use crate::shm::maint::types::load_u32;
-use crate::shm::maint::types::part_parallel;
-use crate::shm::maint::types::pool_of_tier;
-use crate::shm::maint::types::sift_maint_begin;
-use crate::shm::maint::types::sift_maint_due_soon_idx;
-use crate::shm::maint::types::sift_maint_end;
-use crate::shm::maint::types::sift_maint_has_due_p0;
-use crate::shm::maint::types::sift_maint_host_lock_shared;
-use crate::shm::maint::types::sift_maint_host_unlock;
-use crate::shm::maint::types::sift_maint_host_watch_wakes;
-use crate::shm::maint::types::sift_maint_needs_worker;
-use crate::shm::maint::types::sift_maint_pick;
-use crate::shm::maint::types::sift_maint_pick_derived_incr;
-use crate::shm::maint::types::sift_maint_reap;
-use crate::shm::maint::types::sift_maint_reap_due;
-use crate::shm::maint::types::sift_maint_runnable;
-use crate::shm::maint::types::sift_maint_worker_free;
-use crate::shm::maint::types::sift_maint_worker_starts_blocked;
-
+use crate::shm::maint::types::{
+    CMaintDeferDbs, CMaintFullView, CMaintHost, CMaintReq, CMaintTicket, PICK_BEST, PICK_STARVED,
+    PICK_UNSERVED, SIFT_ENQ_COALESCED, SIFT_ENQ_UNAVAILABLE, SIFT_KICK_DEFERRED, SIFT_KICK_NONE,
+    SIFT_KICK_NOSLOT, SIFT_KICK_SPAWNED, SIFT_KICK_WOKE, SIFT_MAINT_COALESCE_OCCUPANCY,
+    SIFT_MAINT_FAIR_EVERY, SIFT_MAINT_LEASE_US, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER,
+    SIFT_MPOOL_FAST, SIFT_MPOOL_HEAVY, SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P3, defer_has,
+    fetch_full_view, load_u32, part_parallel, pool_of_tier, sift_maint_begin,
+    sift_maint_due_soon_idx, sift_maint_end, sift_maint_has_due_p0, sift_maint_host_lock_shared,
+    sift_maint_host_unlock, sift_maint_host_watch_wakes, sift_maint_needs_worker, sift_maint_pick,
+    sift_maint_pick_derived_incr, sift_maint_reap, sift_maint_reap_due, sift_maint_runnable,
+    sift_maint_worker_free, sift_maint_worker_starts_blocked,
+};
+use core::slice;
+use core::sync::atomic::Ordering;
+use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS};
 unsafe fn ticket_free_locked(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
     t: CMaintTicket,
 ) {
-    // SAFETY: caller holds `m->lock` exclusively and `t.worker` is in range.
     unsafe {
         if t.worker >= 0 && (t.worker as usize) < MAX_WORKERS {
             let ws = &*v.worker.add(t.worker as usize);
@@ -76,7 +34,6 @@ unsafe fn ticket_free_locked(
         }
     }
 }
-
 fn reserve_locked(
     v: &CMaintFullView,
     db: u32,
@@ -89,7 +46,6 @@ fn reserve_locked(
         worker: -1,
         ..CMaintTicket::default()
     };
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let limit = effective_max.min(load_u32(v.max_workers) as i32);
         if load_u32(v.incompatible) != 0
@@ -127,14 +83,12 @@ fn reserve_locked(
         invalid
     }
 }
-
 unsafe fn reserve_over_shared_limit(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
     host: &CMaintHost,
     t: CMaintTicket,
 ) -> bool {
-    // SAFETY: caller does not hold `m->lock`; `other_workers` is non-throwing.
     unsafe {
         let other = host.other_workers.map_or(0, |f| f());
         let over = (load_u32(v.active_workers) as i32) + other > (load_u32(v.max_workers) as i32);
@@ -146,21 +100,17 @@ unsafe fn reserve_over_shared_limit(
         over
     }
 }
-
 unsafe fn effective_max_of(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
     host: &CMaintHost,
 ) -> i32 {
-    // SAFETY: `effective_max` is non-throwing.
     unsafe {
         host.effective_max
             .map_or_else(|| load_u32(v.max_workers) as i32, |f| f(m))
     }
 }
-
 fn has_lower_claim(v: &CMaintFullView, tier: u32) -> bool {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let nc = *v.nclaimed as usize;
         let claimed = slice::from_raw_parts(v.claimed, MAINT_SLOTS);
@@ -170,9 +120,7 @@ fn has_lower_claim(v: &CMaintFullView, tier: u32) -> bool {
             .any(|&si| u32::from(slots[usize::from(si)].tier) > tier)
     }
 }
-
 fn p0_blocked_by_lower(v: &CMaintFullView, now: i64) -> u32 {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         if *v.queued_tier.add(SIFT_TIER_P0 as usize) == 0 || !has_lower_claim(v, SIFT_TIER_P0) {
             return 0;
@@ -212,7 +160,6 @@ fn p0_blocked_by_lower(v: &CMaintFullView, now: i64) -> u32 {
         0
     }
 }
-
 fn collect_wakes(
     v: &CMaintFullView,
     db: u32,
@@ -223,7 +170,6 @@ fn collect_wakes(
     if db == skip {
         return 0;
     }
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let workers = slice::from_raw_parts(v.worker, MAX_WORKERS);
         let nc = *v.nclaimed as usize;
@@ -244,14 +190,12 @@ fn collect_wakes(
         n
     }
 }
-
 unsafe fn pool_needs_fast(
     m: *const sift_abi::HostMaintTable,
     v: &CMaintFullView,
     db: u32,
     now: i64,
 ) -> bool {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         if !sift_maint_has_due_p0(m, db, now) {
             return false;
@@ -262,9 +206,6 @@ unsafe fn pool_needs_fast(
             .any(|ws| ws.state != 0 && ws.pool == SIFT_MPOOL_FAST && (db == 0 || ws.db == db))
     }
 }
-
-/// # Safety
-/// `m` and `host` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_reserve(
     m: *mut sift_abi::HostMaintTable,
@@ -272,7 +213,6 @@ pub unsafe extern "C" fn sift_maint_worker_reserve(
     db: u32,
     tier: u32,
 ) -> CMaintTicket {
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
         let v = fetch_full_view(m);
@@ -290,16 +230,12 @@ pub unsafe extern "C" fn sift_maint_worker_reserve(
         }
     }
 }
-
-/// # Safety
-/// `m` and `host` must be valid.
 pub(crate) unsafe fn sift_maint_spawn_reserved(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     db: u32,
     t: CMaintTicket,
 ) -> bool {
-    // SAFETY: `host->spawn` is non-throwing; acquires writer bracket on `m`.
     unsafe {
         let ok = (*host).spawn.is_some_and(|f| f(db, t));
         let v = fetch_full_view(m);
@@ -313,48 +249,35 @@ pub(crate) unsafe fn sift_maint_spawn_reserved(
         ok
     }
 }
-
-/// # Safety
-/// `m` and `host` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_kick(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
 ) -> u32 {
-    // SAFETY: forwards to `sift_maint_kick_but`.
     unsafe { sift_maint_kick_but(m, host, 0) }
 }
-
-/// # Safety
-/// `m` and `host` must be valid.
 pub(crate) unsafe fn sift_maint_kick_but(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     skip: u32,
 ) -> u32 {
-    // SAFETY: `m` and `host` are valid; all host callbacks are non-throwing.
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
         let mut defer = CMaintDeferDbs {
             skip,
             ..CMaintDeferDbs::default()
         };
-        let mut busy = false;
-        let mut rescan = false;
-        let mut lower_claimed = false;
-        let mut chosen_incr = false;
-        let mut tier = SIFT_TIER_P0;
-        let mut res = SIFT_KICK_WOKE;
+        let (mut busy, mut rescan, mut lower_claimed) = (false, false, false);
+        let (mut chosen_incr, mut tier, mut res) = (false, SIFT_TIER_P0, SIFT_KICK_WOKE);
         let mut db = 0u32;
         let mut t = CMaintTicket {
             worker: -1,
             ..CMaintTicket::default()
         };
-        let mut j: i32 = -1;
+        let mut j = -1i32;
         let self_pid = (*host).self_pid.map_or(0, |f| f());
         let mut wake = [0i32; MAX_WORKERS];
         let mut nwake = 0usize;
-
         if sift_maint_worker_starts_blocked(m) {
             return SIFT_KICK_NONE;
         }
@@ -396,8 +319,7 @@ pub(crate) unsafe fn sift_maint_kick_but(
         if !rescan {
             let best_slot = &*v.slot.add(i as usize);
             nwake = collect_wakes(&v, best_slot.db, skip, self_pid, &mut wake);
-            let best_db = best_slot.db;
-            let best_tier = u32::from(best_slot.tier);
+            let (best_db, best_tier) = (best_slot.db, u32::from(best_slot.tier));
             let mw = load_u32(v.max_workers) as i32;
             let unserved_cold = mw < 2 || workers_taken(&v) + 1 < mw;
             let turn = (*v.spawn_seq)
@@ -419,7 +341,7 @@ pub(crate) unsafe fn sift_maint_kick_but(
                     );
                     j >= 0
                 };
-            let mut chosen: i32 = -1;
+            let mut chosen = -1i32;
             if !turn {
                 j = pick_paced(
                     m,
@@ -480,7 +402,6 @@ pub(crate) unsafe fn sift_maint_kick_but(
         }
         let has_worker = busy || (!rescan && j >= 0 && sift_maint_worker_for(m, db) >= 0);
         sift_maint_host_unlock(m);
-
         if rescan || j >= 0 {
             let db_deferred = !rescan
                 && (defer_has(Some(&defer), db)
@@ -565,9 +486,6 @@ pub(crate) unsafe fn sift_maint_kick_but(
         }
     }
 }
-
-/// # Safety
-/// `m`, `host`, and `req` must be valid (or `m` null).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_request(
     m: *mut sift_abi::HostMaintTable,
@@ -575,7 +493,6 @@ pub unsafe extern "C" fn sift_maint_request(
     mode: u32,
     req: *const CMaintReq,
 ) -> u32 {
-    // SAFETY: forwards to `sift_maint_enqueue` and `sift_maint_dispatch`.
     unsafe {
         let res = sift_maint_enqueue(m, host, req);
         if mode >= SIFT_MAINT_MODE_DYNAMIC
@@ -587,18 +504,12 @@ pub unsafe extern "C" fn sift_maint_request(
         res
     }
 }
-
-// ============================================================================
-// Dispatch & Handoff (`src/core/maint/sched_dispatch.c`)
-// ============================================================================
-
 unsafe fn kick_deferred(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     skip: u32,
     kick: u32,
 ) -> u32 {
-    // SAFETY: acquires shared lock on `m` then reserves/spawns.
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
         let defer = CMaintDeferDbs {
@@ -618,8 +529,7 @@ unsafe fn kick_deferred(
             return SIFT_KICK_NONE;
         }
         let s = &*v.slot.add(i as usize);
-        let db = s.db;
-        let tier = u32::from(s.tier);
+        let (db, tier) = (s.db, u32::from(s.tier));
         sift_maint_host_unlock(m);
         let t = sift_maint_worker_reserve(m, host, db, tier);
         if t.worker >= 0 && sift_maint_spawn_reserved(m, host, db, t) {
@@ -629,14 +539,12 @@ unsafe fn kick_deferred(
         }
     }
 }
-
 unsafe fn dispatch_one(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     mode: u32,
     skip: u32,
 ) -> u32 {
-    // SAFETY: `m` and `host` are valid.
     unsafe {
         let mut kick = sift_maint_kick_but(m, host, skip);
         if mode == SIFT_MAINT_MODE_DYNAMIC && (kick == SIFT_KICK_WOKE || kick == SIFT_KICK_NOSLOT) {
@@ -656,9 +564,6 @@ unsafe fn dispatch_one(
         kick
     }
 }
-
-/// # Safety
-/// `m`, `host`, and `ticket` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_handoff(
     m: *mut sift_abi::HostMaintTable,
@@ -669,7 +574,6 @@ pub unsafe extern "C" fn sift_maint_worker_handoff(
     procno: i32,
     yielded: bool,
 ) -> bool {
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let t = &mut *ticket;
         sift_maint_begin(m);
@@ -680,10 +584,7 @@ pub unsafe extern "C" fn sift_maint_worker_handoff(
         }
         sift_maint_worker_free(m, t.worker);
         sift_maint_end(m);
-        if !due {
-            return true;
-        }
-        if dispatch_one(m, host, SIFT_MAINT_MODE_DYNAMIC, db) == SIFT_KICK_SPAWNED {
+        if !due || dispatch_one(m, host, SIFT_MAINT_MODE_DYNAMIC, db) == SIFT_KICK_SPAWNED {
             return true;
         }
         let v = fetch_full_view(m);
@@ -709,9 +610,6 @@ pub unsafe extern "C" fn sift_maint_worker_handoff(
         true
     }
 }
-
-/// # Safety
-/// `m` and `host` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_dispatch(
     m: *mut sift_abi::HostMaintTable,
@@ -719,7 +617,6 @@ pub unsafe extern "C" fn sift_maint_dispatch(
     mode: u32,
     skip: u32,
 ) {
-    // SAFETY: `m` and `host` are valid.
     unsafe {
         let v = fetch_full_view(m);
         let launcher = if mode == SIFT_MAINT_MODE_LAUNCHER {

@@ -1,5 +1,4 @@
 use super::*;
-
 unsafe fn read_sec_hdr<T: Default>(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -20,24 +19,18 @@ unsafe fn read_sec_hdr<T: Default>(
         )));
     }
     let mut hdr = T::default();
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     unsafe { read_sec_raw(rel, part, sr, 0, sz as u64, (&raw mut hdr).cast::<u8>())? };
     Ok(hdr)
 }
-
 unsafe fn read_validated_blocked_hdr(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sr: &CSecDirEntry,
 ) -> Result<SiftSecBlockHdr, sift_host::SiftError> {
-    // SAFETY: reads blocked section header bytes from section offset 0.
     let hdr: SiftSecBlockHdr = unsafe { read_sec_hdr(rel, part, sr, false, "blocked")? };
     validate_blocked_hdr(sr, &hdr)?;
     Ok(hdr)
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_blocked_dir_open`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_dir_open(
     rel: *mut sift_abi::HostRel,
@@ -46,7 +39,6 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
     cx: *mut HostMemCtx,
     out_dir: *mut *mut CSecBlockDir,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*sec;
         let hdr_sz = core::mem::size_of::<SiftSecBlockHdr>();
@@ -59,7 +51,6 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
         }
         let dir = mem.cast::<CSecBlockDir>();
         let descs = dir.add(1).cast::<SiftSecBlockDesc>();
-
         (*dir).cx = cx;
         (*dir).hdr = hdr;
         (*dir).descs = descs;
@@ -72,11 +63,9 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
             descs_bytes as u64,
             descs.cast::<u8>(),
         )?;
-
         let mut hdr_check = hdr;
         hdr_check.dir_crc32c = 0;
         let mut hdr_bytes = [0u8; 32];
-
         ptr::copy_nonoverlapping(
             (&raw const hdr_check).cast::<u8>(),
             hdr_bytes.as_mut_ptr(),
@@ -126,9 +115,6 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_blocked_read_slice`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_read_slice(
     rel: *mut sift_abi::HostRel,
@@ -139,7 +125,6 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
     mut len: u64,
     dst: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sr, dr) = (&*sec, &mut *dir);
         if !range_within(off, len, dr.hdr.raw_len) {
@@ -156,19 +141,14 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
             let blk_raw = (*dr.descs.add(blk as usize)).raw_len;
             let take = len.min(u64::from(blk_raw - in_blk)) as usize;
             let data = cache_get(rel, part, sr, dr, blk)?;
-
             ptr::copy_nonoverlapping(data.add(in_blk as usize), out, take);
             out = out.add(take);
-
             off += take as u64;
             len -= take as u64;
         }
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_blocked_decompress_all`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_decompress_all(
     rel: *mut sift_abi::HostRel,
@@ -179,7 +159,6 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
     len_out: *mut u64,
     out_ptr: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sr, dr) = (&*sec, &*dir);
         let blk_sz = u64::from(dr.hdr.block_size);
@@ -198,22 +177,16 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
                 decode_one_block(rel, part, sr, dr, b, at)?;
             }
         }
-
         *len_out = dr.hdr.raw_len;
         *out_ptr = data.cast::<c_char>();
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_check_blocked_section`.
 pub unsafe fn sift_rs_part_check_blocked_section(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*sec;
         if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
@@ -249,16 +222,12 @@ pub unsafe fn sift_rs_part_check_blocked_section(
         res
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_part_decoded_size`.
 pub unsafe fn sift_rs_part_decoded_size(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     len_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*sec;
         if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
@@ -276,9 +245,6 @@ pub unsafe fn sift_rs_part_decoded_size(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_decompress_section`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_decompress_section(
     sec: *const CSecDirEntry,
@@ -287,7 +253,6 @@ pub unsafe fn sift_rs_part_decompress_section(
     len_out: *mut u64,
     out_ptr: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*sec;
         let ch_sz = core::mem::size_of::<SiftSecCompression>();
@@ -309,23 +274,17 @@ pub unsafe fn sift_rs_part_decompress_section(
                 sr.tag
             )));
         }
-
         *len_out = hdr.raw_len;
         *out_ptr = data.cast::<c_char>();
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_decompress_prefix`.
 pub unsafe fn sift_rs_part_decompress_prefix(
     sec: *const CSecDirEntry,
     stored: *const c_char,
     dst: *mut c_void,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*sec;
         let ch_sz = core::mem::size_of::<SiftSecCompression>();
@@ -348,9 +307,6 @@ pub unsafe fn sift_rs_part_decompress_prefix(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_part_prepare_sections`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_prepare_sections(
     secs: *mut CCrcSecInput,
@@ -360,7 +316,6 @@ pub unsafe fn sift_rs_part_prepare_sections(
     req_compat_out: *mut u64,
     cx_out: *mut *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = if nsec <= 0 || secs.is_null() {
             &mut []
@@ -426,16 +381,12 @@ pub unsafe fn sift_rs_part_prepare_sections(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_publish_caps`.
 pub unsafe fn sift_rs_part_publish_caps(
     rel: *mut sift_abi::HostRel,
     hdr_ver: u16,
     fmt21_flags: u32,
     req_compat: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut add_bits = req_compat;
         if (fmt21_flags & SIFT_PART_F21_WIDE) != 0 {
@@ -459,9 +410,7 @@ pub unsafe fn sift_rs_part_publish_caps(
         if rel.is_null() || add_bits == 0 || sift_f2d_rel_nblocks(rel) == 0 {
             return Ok(());
         }
-        let mut is_f2 = false;
-        let mut fmt_minor = 0u16;
-        let mut compat_flags = 0u64;
+        let (mut is_f2, mut fmt_minor, mut compat_flags) = (false, 0u16, 0u64);
         let f25_allowed = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_f2d_meta_read_f2(
                 rel,

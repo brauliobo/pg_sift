@@ -1,14 +1,5 @@
-//! Live C-ABI cutover replacing the merge & shared-codec builder of `src/col/f2/build/p1_codecs.c`.
-
 mod codec_build;
 pub use self::codec_build::sift_r3_p1_build_shared_codecs;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{
     sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes, sift_host_limit_get,
 };
@@ -37,7 +28,10 @@ use crate::f2::storage::common::{err_from_buf, invalid_err, scope_alloc, scope_f
 use crate::f2::storage::granule::enc::{sb_free, sb_init};
 use crate::f2::storage::granule::enc_str::sift_part_dict_max;
 use crate::f2::storage::l0::rowbuf::{CRowBuf, SIFT_CHINT_ASTEXT, sift_rowbuf_rows};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 struct MergeColState {
     kind: u8,
     hint: u8,
@@ -63,7 +57,6 @@ struct MergeColState {
     str_bytes: u64,
     f8: Vec<f64>,
 }
-
 fn merge_int_stats(
     m: &mut MergeColState,
     has_range: bool,
@@ -101,12 +94,10 @@ fn merge_int_stats(
         }
     }
 }
-
 fn merge_hll(dst: &mut [u64; 64], src: &[u64; 64]) {
     let d = dst.as_mut_ptr().cast::<u8>();
     let s = src.as_ptr().cast::<u8>();
     for i in 0..P1_HLL_REGS {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             if *s.add(i) > *d.add(i) {
                 *d.add(i) = *s.add(i);
@@ -114,24 +105,20 @@ fn merge_hll(dst: &mut [u64; 64], src: &[u64; 64]) {
         }
     }
 }
-
 fn copy_sample_str(src: *const c_char, len: u32) -> Result<*const c_char, SiftError> {
     if len == 0 {
         return Ok(c"".as_ptr());
     }
     let dst = scope_alloc(len as usize, false)?.cast::<u8>();
-    // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
     unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), dst, len as usize) };
     Ok(dst.cast::<c_char>().cast_const())
 }
-
 fn merge_from_local(
     mc: &mut [MergeColState],
     sum: &CP1WorkerSummary,
     str_cap: usize,
     f8_cap: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         for (c, m) in mc.iter_mut().enumerate().take(sum.ncols as usize) {
             let cs = &*sum.cols.add(c);
@@ -195,7 +182,6 @@ fn merge_from_local(
         Ok(())
     }
 }
-
 fn merge_from_blob(
     mc: &mut [MergeColState],
     ncols: usize,
@@ -205,7 +191,6 @@ fn merge_from_blob(
     str_cap: usize,
     f8_cap: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut p = blob.cast::<u8>();
         let end = p.add(len);
@@ -277,11 +262,9 @@ fn merge_from_blob(
                     let mut ob = [0u8; 4];
                     let mut lb = [0u8; 4];
                     let mut fb = [0u8; 8];
-
                     ptr::copy_nonoverlapping(doff_p.add(i * 4), ob.as_mut_ptr(), 4);
                     ptr::copy_nonoverlapping(dlen_p.add(i * 4), lb.as_mut_ptr(), 4);
                     ptr::copy_nonoverlapping(dfreq_p.add(i * 8), fb.as_mut_ptr(), 8);
-
                     let oi = u32::from_ne_bytes(ob) as usize;
                     let li = u32::from_ne_bytes(lb);
                     let fi = u64::from_ne_bytes(fb);
@@ -327,9 +310,7 @@ fn merge_from_blob(
         Ok(())
     }
 }
-
 pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cap = (d.n * 2).max(16).next_power_of_two();
         let mask = cap - 1;
@@ -351,12 +332,10 @@ pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<
         Ok(())
     }
 }
-
 fn build_shared_dict(
     m: &MergeColState,
     scol: &mut CP1ScopeCol,
 ) -> Result<*mut CR3DictEnc, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let acc = &m.dict_acc;
         if m.dict_overflow
@@ -397,7 +376,6 @@ fn build_shared_dict(
         for (i, &id) in order.iter().enumerate() {
             let len = *acc.dict_len.add(id);
             let sp = copy_sample_str(acc.dict_bytes.data.add(*acc.dict_off.add(id) as usize), len)?;
-
             *d.len.add(i) = len;
             *d.p.add(i) = sp;
             *scol.dict_freq.add(i) = *acc.dict_freq.add(id);

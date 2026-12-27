@@ -1,17 +1,6 @@
-//! Direct C-ABI entrypoints for `src/agg/ffi.h` (`sift_agg_gpu_*`).
-
-use crate::shared::pg::VexprHostOp;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call;
-
-use sift_abi::agg::{SAGG_C_TEXT, SVEC_I64};
-use sift_abi::pg::INT8OID;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::abi::pg_sys::sift_gpu_mode;
 use crate::abi::spec::CSiftAggSpec;
+use crate::consts::{SVX_ADD, SVX_DIV, SVX_MUL, SVX_SUB};
 use crate::gpu::dict::CSiftVkTopk;
 use crate::gpu::query_compile::GpuQueryBox;
 use crate::gpu::scan::sift_rs_gpu_explain;
@@ -29,25 +18,24 @@ use crate::host::{
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
 use crate::shared::externs::vector_leaf;
 use crate::shared::pg::CTgvIo;
+use crate::shared::pg::VexprHostOp;
 use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::shared::plan::node_gpu::CGpuRawGranule;
-use crate::shared::plan::node_gpu::CGpuTopkItem;
-use crate::shared::plan::node_gpu::CGpuVkTopk;
+use crate::shared::plan::node_gpu::{CGpuRawGranule, CGpuTopkItem, CGpuVkTopk};
 use crate::try_status;
 use crate::vexpr::compile::sift_vexpr_compile;
-
-use crate::consts::SVX_ADD;
-use crate::consts::SVX_DIV;
-use crate::consts::SVX_MUL;
-use crate::consts::SVX_SUB;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SAGG_C_TEXT, SVEC_I64};
+use sift_abi::pg::INT8OID;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
 unsafe fn gpu_format(
     q: &mut CSiftGpuQueryFull,
     is_table: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut supported = false;
-    // SAFETY: q owns the schema and output fields.
     let st = unsafe {
         crate::shared::externs::sift_gpu_pg_format(
             q.rel,
@@ -64,14 +52,12 @@ unsafe fn gpu_format(
     }
     Ok(supported)
 }
-
 unsafe fn granule_location(
     plan: *const CSiftGpuPlan,
     index: u32,
     eb: *mut SiftErrBuf,
 ) -> Result<(u64, u32), SiftStatus> {
     let (mut pid, mut generation, mut group) = (0, 0, 0);
-    // SAFETY: index is bounded by the plan's granule count.
     let st = unsafe {
         crate::shared::externs::sift_gpu_pg_locate(
             plan.cast_mut().cast(),
@@ -87,14 +73,12 @@ unsafe fn granule_location(
     }
     Ok((generation, group as u32))
 }
-
 unsafe fn covered_gens(
     plan: *const CSiftGpuPlan,
     cx: *mut HostMemCtx,
     n_out: &mut c_int,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut u64, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ngran = (*plan).ngran;
         let gens =
@@ -106,13 +90,11 @@ unsafe fn covered_gens(
         Ok(gens)
     }
 }
-
 unsafe fn covered_rows(
     gpu: &mut CSiftAggGpu,
     cx: *mut HostMemCtx,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (p, retry) = ((*gpu.run).plan.cast::<CSiftGpuPlan>(), (*gpu.run).retry);
         gpu.skip = covered_gens(p, cx, &mut gpu.nskip, eb)?;
@@ -138,17 +120,14 @@ unsafe fn covered_rows(
             sift_rs_gpu_drop_cpu_rows(handle);
             return Err(ost);
         }
-
         *filter = CSiftScanRowMask {
             rows: sift_rs_gpu_cpu_rows_cb,
             arg: handle.cast_const(),
         };
-
         gpu.cpu_rows = filter.cast();
         Ok(())
     }
 }
-
 unsafe fn agg_gpu_agg_inner(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
@@ -161,7 +140,6 @@ unsafe fn agg_gpu_agg_inner(
     gpu: *mut CSiftAggGpu,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sp, gr) = {
             ptr::write_bytes(gpu, 0, 1);
@@ -276,7 +254,6 @@ unsafe fn agg_gpu_agg_inner(
         }
         for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
             if a.kind != 0 && a.kind != 10 {
-                // sift_agg_kind_reads_column: anything other than SAGG_COUNT_STAR (0) and SAGG_GROUPING (10)
                 if g.slot_of_attno(c_int::from(a.arg.attno)) < 0 {
                     return Ok(ptr::null_mut());
                 }
@@ -318,7 +295,6 @@ unsafe fn agg_gpu_agg_inner(
             };
         }
         let mut tk = CGpuVkTopk::default();
-
         sift_rs_gpu_device_topk(
             having,
             sp.topk,
@@ -329,7 +305,6 @@ unsafe fn agg_gpu_agg_inner(
             ntk as c_int,
             &mut tk,
         );
-
         let mut comp_bytes = [0u8; 8];
         comp_bytes[..4].copy_from_slice(&tk.comp[0].to_ne_bytes());
         comp_bytes[4..8].copy_from_slice(&tk.comp[1].to_ne_bytes());
@@ -347,11 +322,6 @@ unsafe fn agg_gpu_agg_inner(
         Ok(groups)
     }
 }
-
-/// Direct C-ABI export of `sift_agg_gpu_agg` (`src/agg/ffi.h`).
-///
-/// # Safety
-/// All PostgreSQL pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_gpu_agg(
     spec: *const CSiftAggSpec,
@@ -365,7 +335,6 @@ pub unsafe fn sift_agg_gpu_agg(
     gpu: *mut CSiftAggGpu,
 ) -> *mut c_void {
     let mut out: *mut c_void = ptr::null_mut();
-    // SAFETY: executes inside `pg_rs_call` with zero live `Drop` locals.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             match agg_gpu_agg_inner(
@@ -381,7 +350,6 @@ pub unsafe fn sift_agg_gpu_agg(
     }
     out
 }
-
 #[derive(Default)]
 struct TopOrder {
     keys: i64,
@@ -394,7 +362,6 @@ struct TopOrder {
 }
 unsafe fn top_order(spec: *const c_void) -> TopOrder {
     let mut order = TopOrder::default();
-    // SAFETY: spec points to a live top-N descriptor.
     unsafe {
         crate::shared::externs::sift_gpu_pg_topn(
             spec.cast_mut(),
@@ -409,22 +376,17 @@ unsafe fn top_order(spec: *const c_void) -> TopOrder {
     };
     order
 }
-
-/// Direct C-ABI export of `sift_agg_gpu_topn_forced`.
-///
-/// # Safety
-/// `spec` must be a valid `SiftAggTopNSpec *`.
 pub unsafe fn sift_agg_gpu_topn_forced(spec: *const c_void) -> bool {
-    // SAFETY: spec is valid for the duration of this call.
-    let order = unsafe { top_order(spec) };
-    sift_rs_gpu_topn_forced(
-        unsafe { sift_gpu_mode },
-        order.keys as c_int,
-        order.ties,
-        order.typid as u32,
-    )
+    unsafe {
+        let order = top_order(spec);
+        sift_rs_gpu_topn_forced(
+            sift_gpu_mode,
+            order.keys as c_int,
+            order.ties,
+            order.typid as u32,
+        )
+    }
 }
-
 unsafe fn agg_gpu_topn_inner(
     spec: *const c_void,
     inp: *mut CSiftAggInput,
@@ -438,20 +400,15 @@ unsafe fn agg_gpu_topn_inner(
     dev: &mut CSiftAggTopNDevice,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gr = {
             ptr::write_bytes(gpu, 0, 1);
             &mut *gpu
         };
         let order = top_order(spec);
-        let nkeys = order.keys as c_int;
-        let with_ties = order.ties;
-        let key0_typid = order.typid as u32;
-        let key0_attno = order.att as c_int;
-        let rows = order.rows as u32;
-        let ord_desc = order.desc;
-        let ord_nf = order.nulls;
+        let (nkeys, with_ties) = (order.keys as c_int, order.ties);
+        let (key0_typid, key0_attno) = (order.typid as u32, order.att as c_int);
+        let (rows, ord_desc, ord_nf) = (order.rows as u32, order.desc, order.nulls);
         if sift_gpu_mode == SIFT_GPU_OFF || !sift_rs_gpu_topn_shape(nkeys, with_ties, key0_typid) {
             return Ok(false);
         }
@@ -487,8 +444,7 @@ unsafe fn agg_gpu_topn_inner(
             }
             g.in_arr[i].col = sl;
         }
-        let mut cand = ptr::null_mut();
-        let mut ncand: u32 = 0;
+        let (mut cand, mut ncand) = (ptr::null_mut(), 0u32);
         if !gpu_topn_run(
             &g.q,
             rows,
@@ -516,11 +472,6 @@ unsafe fn agg_gpu_topn_inner(
         Ok(true)
     }
 }
-
-/// Direct C-ABI export of `sift_agg_gpu_topn` (`src/agg/ffi.h`).
-///
-/// # Safety
-/// All PostgreSQL pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_gpu_topn(
     spec: *const c_void,
@@ -535,7 +486,6 @@ pub unsafe fn sift_agg_gpu_topn(
     dev: *mut CSiftAggTopNDevice,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: executes inside `pg_rs_call` with zero live `Drop` locals.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             match agg_gpu_topn_inner(
@@ -551,27 +501,19 @@ pub unsafe fn sift_agg_gpu_topn(
     }
     ok
 }
-
 unsafe extern "C" fn gpu_explain_emit_cb(
     a: *mut sift_abi::PgExplainState,
     label: *const c_char,
     val: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: emits EXPLAIN text property via shared `explain_text`.
     unsafe { explain_text(a, label, val, err) }
 }
-
-/// Direct C-ABI export of `sift_agg_gpu_explain` (`src/agg/ffi.h`).
-///
-/// # Safety
-/// `gpu` and `es` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_gpu_explain(
     gpu: *const CSiftAggGpu,
     es: *mut sift_abi::PgExplainState,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if gpu.is_null() {
             return;
@@ -583,7 +525,6 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(
         if !(*run).used && (*run).why[0] == 0 {
             return;
         }
-
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut em = CTgvIo::default();
             em.p[0] = es.cast();
@@ -609,16 +550,10 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(
         });
     }
 }
-
-/// Direct C-ABI export of `sift_agg_gpu_end` (`src/agg/ffi.h`).
-///
-/// # Safety
-/// `gpu` must be valid.
 pub unsafe fn sift_agg_gpu_end(gpu: *mut CSiftAggGpu) {
     if gpu.is_null() {
         return;
     }
-    // SAFETY: releases pinned GPU plan if present.
     unsafe {
         let run = (*gpu).run;
         if !run.is_null() && !(*run).plan.is_null() {

@@ -1,14 +1,3 @@
-//! Format 2 index host vtable callbacks (`f2_coldelta_pg_host.c`) and
-//! chain-overflow fallback restoration (`f2_coldelta_pg_fallback.c`).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-use sift_host::SiftError;
-
 use crate::f2::manifest::col_delta::sift_col_delta_decode_col;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartSpec};
@@ -23,9 +12,12 @@ use crate::f2::storage::l0::ops::CStageBy;
 use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_pop_update;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
 use crate::host::sift_col_shred_reset_keys;
-
-/// # Safety
-/// Caller upholds `SiftF2HostOps.filter_granule_vis` invariants.
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+use sift_host::SiftError;
 pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
     vis_ctx: *mut c_void,
     tidx: *const c_void,
@@ -33,55 +25,44 @@ pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
     nrows: u16,
     sel_mask: *mut u64,
 ) -> u16 {
-    // SAFETY: delegates to thin PG visibility filter leaf.
     unsafe { sift_cd_pg_vis_filter(vis_ctx, tidx, tids, nrows, sel_mask) }
 }
-
-/// # Safety
-/// Caller upholds `SiftF2HostOps.needs_heap_vet` invariants.
 pub unsafe extern "C" fn sift_rs_cd_host_needs_vet(
     _store: *const CSiftF2Store,
     meta: *const CMetaCommon,
 ) -> bool {
-    // SAFETY: `meta` points to valid `SiftColMetaPageData`.
     unsafe { ((*meta).compat_flags & CD_COMPAT_NATIVE_MVCC) == 0 }
 }
-
 fn copy_in_cx(cx: *mut HostMemCtx, src: *const u8, len: usize) -> Result<*mut u8, SiftError> {
     if src.is_null() {
         return Ok(ptr::null_mut());
     }
     let dst = pg_alloc_in(cx, len, false)?;
     if len > 0 {
-        // SAFETY: `dst` has at least `len` writable bytes; `src` has `len` readable bytes.
         unsafe { ptr::copy_nonoverlapping(src, dst, len) };
     }
     Ok(dst)
 }
-
 fn dup_cstr_in_cx(cx: *mut HostMemCtx, src: *const c_char) -> Result<*mut c_char, SiftError> {
-    let bytes = if src.is_null() {
-        b"".as_slice()
-    } else {
-        // SAFETY: `src` is a valid NUL-terminated C string.
-        unsafe { CStr::from_ptr(src) }.to_bytes()
-    };
-    let dst = pg_alloc_in(cx, bytes.len() + 1, true)?;
-    unsafe { sift_pg_base::guard::write_slice(dst, bytes.as_ref()) };
-    Ok(dst.cast::<c_char>())
+    unsafe {
+        let bytes = if src.is_null() {
+            b"".as_slice()
+        } else {
+            CStr::from_ptr(src).to_bytes()
+        };
+        let dst = pg_alloc_in(cx, bytes.len() + 1, true)?;
+        sift_pg_base::guard::write_slice(dst, bytes.as_ref());
+        Ok(dst.cast::<c_char>())
+    }
 }
-
 unsafe fn host_load_options_impl(
     rel: *mut HostRel,
     s: *mut CSiftF2Store,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut r_raw = ptr::null();
-        let mut f_raw = ptr::null();
-        let mut skip_s = ptr::null();
-        let mut tslice_s = ptr::null();
+        let (mut r_raw, mut f_raw, mut skip_s, mut tslice_s) =
+            (ptr::null(), ptr::null(), ptr::null(), ptr::null());
         let mut track = false;
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_cd_pg_host_load_info_try(
@@ -98,7 +79,6 @@ unsafe fn host_load_options_impl(
             return Err(err_from_buf(st, &eb));
         }
         let mut schema = ptr::null();
-
         sift_cd_pg_col_info(
             ptr::null_mut(),
             r_raw,
@@ -108,7 +88,6 @@ unsafe fn host_load_options_impl(
             ptr::null_mut(),
             ptr::null_mut(),
         );
-
         let (st_ref, f) = (&mut *s, &*f_raw);
         let empty = dup_cstr_in_cx(cx, ptr::null())?;
         st_ref.opts.key_order = empty;
@@ -135,7 +114,6 @@ unsafe fn host_load_options_impl(
         st_ref.time_unit = f.time_unit;
         st_ref.epoch_kind = f.epoch_kind;
         st_ref.epoch_mult = f.epoch_mult;
-
         let natts = st_ref.natts.max(0) as usize;
         let att_first =
             pg_alloc_in(cx, (natts + 1) * core::mem::size_of::<c_int>(), false)?.cast::<c_int>();
@@ -147,7 +125,6 @@ unsafe fn host_load_options_impl(
         for i in (0..nc).rev() {
             let a = (*(*schema).cols.add(i)).attno as usize;
             let mut is_json = false;
-
             sift_cd_pg_col_info(
                 ptr::null_mut(),
                 r_raw,
@@ -159,12 +136,10 @@ unsafe fn host_load_options_impl(
             );
             *leaf_attno.add(i) = a as i16;
             *att_first.add(a) = i as c_int;
-
             st_ref.has_jsonb = st_ref.has_jsonb || is_json;
         }
         st_ref.att_first = att_first;
         st_ref.leaf_attno = leaf_attno;
-
         st_ref.key_leaf =
             copy_in_cx(cx, f.key_leaf.cast(), nc * core::mem::size_of::<bool>())?.cast();
         st_ref.key_len = copy_in_cx(cx, f.key_len.cast(), nc * core::mem::size_of::<u16>())?.cast();
@@ -176,7 +151,6 @@ unsafe fn host_load_options_impl(
             if !kptr.is_null() {
                 let klen = (*f.key_len.add(i)) as usize;
                 let buf = pg_alloc_in(cx, klen + 1, true)?;
-
                 ptr::copy_nonoverlapping(kptr.cast::<u8>(), buf, klen);
                 *key_name.add(i) = buf.cast::<c_char>();
             }
@@ -185,7 +159,6 @@ unsafe fn host_load_options_impl(
         st_ref.has_keys = f.has_keys;
         st_ref.nkey = f.nkey;
         st_ref.key_cols = f.key_cols;
-
         let mut eb2 = SiftErrBuf::zeroed();
         let st2 = sift_cd_pg_part_spec_clone_try(&f.spec, cx, &mut st_ref.spec, &mut eb2);
         if st2 != SiftStatus::Ok {
@@ -208,28 +181,18 @@ unsafe fn host_load_options_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds `SiftF2HostOps.load_options` invariants.
 pub unsafe extern "C" fn sift_rs_cd_host_load_options(
     rel: *mut HostRel,
     s: *mut CSiftF2Store,
     cx: *mut HostMemCtx,
 ) {
-    run_pg(rel, || {
-        // SAFETY: caller upholds valid `rel`, `s`, `cx`.
-        unsafe { host_load_options_impl(rel, s, cx) }
-    });
+    run_pg(rel, || unsafe { host_load_options_impl(rel, s, cx) });
 }
-
-/// # Safety
-/// Caller upholds `SiftF2HostOps.reset_shred_keys` invariants.
 pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(
     rel: *mut HostRel,
     _store: *const CSiftF2Store,
 ) {
     let mut shred = ptr::null_mut();
-    // SAFETY: reads `sift_col_rel(rel)->shred` and resets keys in Rust.
     unsafe {
         sift_cd_pg_col_info(
             rel,
@@ -243,16 +206,12 @@ pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(
         sift_col_shred_reset_keys(shred.cast());
     }
 }
-
-/// # Safety
-/// Caller upholds `SiftF2HostOps.key_leaf` invariants.
 pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
     s: *const CSiftF2Store,
     attno: c_int,
     key: *const c_char,
     len: c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || key.is_null() || len < 0 {
             return -1;
@@ -276,43 +235,38 @@ pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
         -1
     }
 }
-
 unsafe fn record_new_tid(rec: *const u8) -> Result<u64, SiftError> {
-    // SAFETY: `rec` starts with a 32-byte `SiftColDeltaEntryHdr`.
-    let h = unsafe { ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>()) };
-    let mut p = unsafe { rec.add(core::mem::size_of::<SiftColDeltaEntryHdr>()) };
-    let end = unsafe { rec.add(h.rec_bytes as usize) };
-    let mut patch = CSiftColDeltaPatch::default();
-    for _ in 0..h.ncols {
-        // SAFETY: `sift_col_delta_decode_col` decodes within `[p, end)`.
-        p = unsafe { sift_col_delta_decode_col(p, end, &mut patch) };
-        if p.is_null() {
-            return Err(SiftError::invariant("invalid staged column delta record"));
+    unsafe {
+        let h = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>());
+        let mut p = rec.add(core::mem::size_of::<SiftColDeltaEntryHdr>());
+        let end = rec.add(h.rec_bytes as usize);
+        let mut patch = CSiftColDeltaPatch::default();
+        for _ in 0..h.ncols {
+            p = sift_col_delta_decode_col(p, end, &mut patch);
+            if p.is_null() {
+                return Err(SiftError::invariant("invalid staged column delta record"));
+            }
+            if patch.attnum == CD_ATT_TID_REMAP {
+                return Ok(patch.val_bits);
+            }
         }
-        if patch.attnum == CD_ATT_TID_REMAP {
-            return Ok(patch.val_bits);
-        }
+        Err(SiftError::invariant(
+            "staged column delta record missing TID remap",
+        ))
     }
-    Err(SiftError::invariant(
-        "staged column delta record missing TID remap",
-    ))
 }
-
 struct RestoreGuard {
     rc: *mut c_void,
 }
-
 impl Drop for RestoreGuard {
     fn drop(&mut self) {
         if !self.rc.is_null() {
             let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: closes PG executor state and heap relation.
             let _ = unsafe { sift_cd_pg_restore_close_try(self.rc, &mut eb) };
             self.rc = ptr::null_mut();
         }
     }
 }
-
 unsafe fn restore_rows_impl(
     index: *mut HostRel,
     st: *mut HostTransactionStage,
@@ -321,7 +275,6 @@ unsafe fn restore_rows_impl(
     mut lo: c_int,
     hi: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rc = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
@@ -376,22 +329,15 @@ unsafe fn restore_rows_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_restore_updates`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_restore_updates(
     index: *mut HostRel,
     st: *mut HostTransactionStage,
 ) {
-    run_pg(index, || {
-        // SAFETY: caller guarantees valid `index` and `st`.
-        unsafe { restore_rows_impl(index, st, ptr::null(), ptr::null(), 0, 0) }
+    run_pg(index, || unsafe {
+        restore_rows_impl(index, st, ptr::null(), ptr::null(), 0, 0)
     });
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_fallback`.
 pub unsafe fn sift_cdi_fallback(
     index: *mut HostRel,
     cd: *const CSiftColDeltaStage,
@@ -401,7 +347,6 @@ pub unsafe fn sift_cdi_fallback(
 ) {
     run_pg(index, || {
         let mut f_ptr = ptr::null();
-        // SAFETY: reads `sift_f2_rel(index)` and fetches stage via Rust `sift_r3_stage_get`.
         unsafe {
             sift_cd_pg_col_info(
                 index,

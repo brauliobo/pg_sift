@@ -1,65 +1,44 @@
-//! Live C-ABI exports for `src/agg/filter/ffi.h`, replacing `src/agg/filter/eval.c` (602 LOC).
-//!
-//! Backed by `sift_vec::float_ord::cmp_f64_pg` and `crate::shred::sift_like_shape_holds`.
-//! PG `SPK_NUM` numeric comparison/hashing calls `SIFT_HOST_TRY`-wrapped trampolines in
-//! `src/host_pg/agg_exec_shells.c` (zero `siglongjmp` across Rust frames).
-
-use core::cmp::Ordering;
-use core::ffi::c_int;
-use core::mem::{offset_of, size_of};
-use core::slice;
-
-use sift_abi::HostMemCtx;
-use sift_agg_exec::filter::ScalarCol;
-use sift_agg_exec::filter::cmp_i64;
-use sift_agg_exec::filter::eval_dict32_lut_mask;
-use sift_agg_exec::filter::eval_null_pred_mask;
-use sift_agg_exec::filter::eval_scalar_cmp_mask;
-use sift_agg_exec::filter::init_active_mask;
-use sift_agg_exec::filter::intersect_mask_live;
-use sift_agg_exec::filter::mark_all_valid_rows;
-use sift_agg_exec::filter::op_holds;
-use sift_simd::agg::f8_cmp;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
+use crate::abi::vec::CSiftGranuleDict;
 use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, host_alloc_in,
 };
 use crate::c::sift_host_hash_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
+use core::cmp::Ordering;
+use core::ffi::c_int;
+use core::mem::{offset_of, size_of};
+use core::slice;
+use sift_abi::HostMemCtx;
+use sift_agg_exec::filter::{
+    ScalarCol, cmp_i64, eval_dict32_lut_mask, eval_null_pred_mask, eval_scalar_cmp_mask,
+    init_active_mask, intersect_mask_live, mark_all_valid_rows, op_holds,
+};
+use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_core::shred::sift_like_shape_holds;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
-
-use crate::abi::vec::CSiftGranuleDict;
-
-use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
-
-// `SiftPredOp` (`src/agg/filter/ffi.h`).
+use sift_simd::agg::f8_cmp;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const FILTER_SPO_EQ: u32 = 0;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_GT;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_NE;
 const FILTER_SPO_GE: u32 = 5;
-use sift_abi::agg::SPO_LIKE;
-use sift_abi::agg::SPO_NOT_IN;
-#[allow(unused_imports)]
-use sift_pg_base::abi::consts::SPO_IN;
-#[allow(unused_imports)]
-use sift_pg_base::abi::consts::SPO_IS_NULL;
-#[allow(unused_imports)]
-use sift_pg_base::abi::consts::SPO_NOT_NULL;
-
-// `SiftPredKind` (`src/agg/filter/ffi.h`).
+use sift_abi::agg::{SPO_LIKE, SPO_NOT_IN};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPK_F64;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPK_INT;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPK_STR;
+#[allow(unused_imports)]
+use sift_pg_base::abi::consts::SPO_IN;
+#[allow(unused_imports)]
+use sift_pg_base::abi::consts::SPO_IS_NULL;
+#[allow(unused_imports)]
+use sift_pg_base::abi::consts::SPO_NOT_NULL;
 const SPK_NUM: u32 = 3;
 const SPK_WIDE: u32 = 4;
-
 /// C-ABI mirror of `SiftPredStr` (`src/agg/filter/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -67,7 +46,6 @@ pub struct CSiftPredStr {
     pub bytes: *const u8,
     pub len: u32,
 }
-
 /// C-ABI mirror of `SiftPredValue` (`src/agg/filter/ffi.h`, size 16, align 8).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -78,24 +56,19 @@ pub union CSiftPredValue {
     pub num: usize,
     pub wide_raw: [u64; 2],
 }
-
 impl core::fmt::Debug for CSiftPredValue {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        // SAFETY: debug formatting reads raw words.
         let raw = unsafe { self.wide_raw };
         write!(f, "CSiftPredValue({raw:?})")
     }
 }
-
 impl CSiftPredValue {
     #[inline]
     fn as_i128(&self) -> i128 {
-        // SAFETY: reads 16-byte little-endian `sift_w128`.
         let [lo, hi] = unsafe { self.wide_raw };
         i128::from(lo) | (i128::from(hi as i64) << 64)
     }
 }
-
 /// C-ABI mirror of `SiftInSet` (`src/agg/filter/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -109,7 +82,6 @@ pub struct CSiftInSet {
     pub has_null: bool,
     pub has_nan: bool,
 }
-
 /// C-ABI mirror of `SiftPred` (`src/agg/filter/ffi.h`, size 128).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -126,7 +98,6 @@ pub struct CSiftPred {
     pub set: CSiftInSet,
     pub empty_array: bool,
 }
-
 /// C-ABI mirror of `SiftClause` (`src/agg/filter/ffi.h`, size 2056).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -134,17 +105,13 @@ pub struct CSiftClause {
     pub npred: c_int,
     pub pred: [CSiftPred; SIFT_CLAUSE_MAX_PREDS],
 }
-
 use crate::abi::host_shims::{sift_host_numeric_cmp, sift_host_numeric_hash};
-
 #[inline]
 fn cmp_f64_i32(a: f64, b: f64) -> i32 {
     f8_cmp(a, b)
 }
-
 #[inline]
 fn str_cell<'a>(v: &CSiftVec, r: usize) -> &'a [u8] {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.r#type == SVEC_DICT32 {
             {
@@ -165,10 +132,8 @@ fn str_cell<'a>(v: &CSiftVec, r: usize) -> &'a [u8] {
         }
     }
 }
-
 #[inline]
 fn pred_value(v: &CSiftVec, r: usize, kind: u32) -> CSiftPredValue {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match kind {
             SPK_F64 => CSiftPredValue {
@@ -193,9 +158,7 @@ fn pred_value(v: &CSiftVec, r: usize, kind: u32) -> CSiftPredValue {
         }
     }
 }
-
 fn value_cmp(kind: u32, x: &CSiftPredValue, y: &CSiftPredValue) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match kind {
             SPK_INT => cmp_i64(x.i, y.i),
@@ -207,8 +170,7 @@ fn value_cmp(kind: u32, x: &CSiftPredValue, y: &CSiftPredValue) -> i32 {
             }
             SPK_NUM => sift_host_numeric_cmp(x.num, y.num),
             _ => {
-                let xs = x.s;
-                let ys = y.s;
+                let (xs, ys) = (x.s, y.s);
                 if xs.len != ys.len {
                     return cmp_i64(i64::from(xs.len), i64::from(ys.len));
                 }
@@ -228,9 +190,7 @@ fn value_cmp(kind: u32, x: &CSiftPredValue, y: &CSiftPredValue) -> i32 {
         }
     }
 }
-
 fn value_hash(kind: u32, v: &CSiftPredValue) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match kind {
             SPK_INT => {
@@ -263,14 +223,8 @@ fn value_hash(kind: u32, v: &CSiftPredValue) -> u32 {
         }
     }
 }
-
-/// Builds sorted array or open-addressed lookup table for `SiftInSet` (`sift_in_set_build`).
-///
-/// # Safety
-/// `set` and `cx` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_in_set_build(set: *mut CSiftInSet, cx: *mut HostMemCtx) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *set;
         let n = s.n as usize;
@@ -313,9 +267,7 @@ pub unsafe extern "C" fn sift_in_set_build(set: *mut CSiftInSet, cx: *mut HostMe
         }
     }
 }
-
 fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = s.n as usize;
         if n == 0 || s.values.is_null() {
@@ -335,8 +287,7 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
             }
             return false;
         }
-        let mut lo = 0usize;
-        let mut hi = n;
+        let (mut lo, mut hi) = (0usize, n);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let c = value_cmp(kind, value, &vals[mid]);
@@ -352,26 +303,18 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
         false
     }
 }
-
-/// Checks whether row `r` of vector `v` is in `set` (`sift_in_set_has_row`).
-///
-/// # Safety
-/// `set` and `v` must be valid pointers, and `r` a valid row of `v`.
 pub unsafe extern "C" fn sift_in_set_has_row(
     set: *const CSiftInSet,
     v: *const CSiftVec,
     r: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, vec) = (&*set, &*v);
         let val = pred_value(vec, r as usize, s.kind);
         in_set_has(s, &val)
     }
 }
-
 fn pred_holds(p: &CSiftPred, v: &CSiftVec, r: usize) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nan = if v.nan.is_null() {
             false
@@ -421,14 +364,11 @@ fn pred_holds(p: &CSiftPred, v: &CSiftVec, r: usize) -> bool {
         eq == (p.op == FILTER_SPO_EQ)
     }
 }
-
-/// Checks whether any predicate in `c` reads vector index `vec` (`sift_clause_reads`).
 pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
     let cl = &*c;
     let n = (cl.npred as usize).min(SIFT_CLAUSE_MAX_PREDS);
     cl.pred[..n].iter().any(|p| p.vec == vec)
 }
-
 #[inline]
 fn eval_dict32_fast(
     p: &CSiftPred,
@@ -440,7 +380,6 @@ fn eval_dict32_fast(
     neg: bool,
     is_set: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.dict.is_null() {
             return false;
@@ -507,11 +446,6 @@ fn eval_dict32_fast(
         true
     }
 }
-
-/// Evaluates `SiftClause` over `n_raw` rows of `vecs` (`sift_clause_eval`).
-///
-/// # Safety
-/// `c`, `vecs`, `active` (when non-null), and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_clause_eval(
     c: *const CSiftClause,
@@ -520,7 +454,6 @@ pub unsafe extern "C" fn sift_clause_eval(
     active: *const u64,
     out: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cl, n_rows, words, mut res) = {
             let cl = &*c;
@@ -531,7 +464,6 @@ pub unsafe extern "C" fn sift_clause_eval(
             init_active_mask(n_rows, act, &mut res);
             (cl, n_rows, words, res)
         };
-
         let npred = (cl.npred as usize).min(SIFT_CLAUSE_MAX_PREDS);
         let mut i = 0usize;
         while i < npred {
@@ -547,7 +479,6 @@ pub unsafe extern "C" fn sift_clause_eval(
                     let nan = (!v.nan.is_null()).then(|| slice::from_raw_parts(v.nan, words));
                     (v, valid, nan)
                 };
-
                 if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
                     eval_null_pred_mask(
                         words,
@@ -574,7 +505,6 @@ pub unsafe extern "C" fn sift_clause_eval(
                         matches!(p.op, SPO_IN | SPO_NOT_IN),
                     )
                 {
-                    // Handled by dict32 LUT fast path.
                 } else if nan.is_none()
                     && p.op <= FILTER_SPO_GE
                     && ((p.kind == SPK_INT
@@ -618,7 +548,6 @@ pub unsafe extern "C" fn sift_clause_eval(
                         }
                     }
                 }
-
                 if !(group != 0 && i < npred && cl.pred[i].group == group) {
                     break;
                 }
@@ -627,15 +556,9 @@ pub unsafe extern "C" fn sift_clause_eval(
                 break;
             }
         }
-
         slice::from_raw_parts_mut(out, VEC_WORDS).copy_from_slice(&res);
     }
 }
-
-/// Computes rows of `active` reaching predicate `idx` of `c` in left-to-right order (`sift_clause_pred_reach`).
-///
-/// # Safety
-/// `c`, `vecs`, `active` (when non-null), and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_clause_pred_reach(
     c: *const CSiftClause,
@@ -645,7 +568,6 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
     active: *const u64,
     out: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cl = &*c;
         let n_rows = (n_raw as usize).min(VEC_LEN);
@@ -668,12 +590,10 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
             sift_clause_eval(&prefix, vecs, n_raw, active, out);
         }
         if group_start < idx_u {
-            let mut or_pre = *cl;
-            let cnt = idx_u - group_start;
+            let (mut or_pre, cnt) = (*cl, idx_u - group_start);
             or_pre.npred = cnt as c_int;
             or_pre.pred[..cnt].copy_from_slice(&cl.pred[group_start..idx_u]);
             let mut or_true = [0u64; VEC_WORDS];
-
             sift_clause_eval(&or_pre, vecs, n_raw, out, or_true.as_mut_ptr());
             let dst = slice::from_raw_parts_mut(out, VEC_WORDS);
             for w in 0..words {
@@ -682,11 +602,6 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
         }
     }
 }
-
-/// Unions rows of `active` kept by any clause in `gates` (`sift_clause_union_rows`).
-///
-/// # Safety
-/// `clauses`, `vecs`, `active`, and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_clause_union_rows(
     clauses: *const CSiftClause,
@@ -697,7 +612,6 @@ pub unsafe extern "C" fn sift_clause_union_rows(
     all_true: u64,
     out: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (act, dst) = (
             slice::from_raw_parts(active, VEC_WORDS),
@@ -713,7 +627,6 @@ pub unsafe extern "C" fn sift_clause_union_rows(
             let ci = gates.trailing_zeros() as usize;
             gates &= gates - 1;
             bits.fill(0);
-
             sift_clause_eval(
                 clauses.add(ci),
                 vecs,
@@ -727,7 +640,6 @@ pub unsafe extern "C" fn sift_clause_union_rows(
         }
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftPredValue>() == 16);
     assert!(size_of::<CSiftInSet>() == 32);

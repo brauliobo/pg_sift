@@ -1,47 +1,31 @@
-//! Rust implementation of `agg_exec_inset_bounds.c` (`agg/inset/bounds_host.c`
-//! and `agg/exists_raise.c`), backed by `sift_col_am::bounds_eval` and
-//! `sift_agg_vexpr::exists_raise_ops`.
-
 use super::native;
+use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
+use crate::guard::cstr_or_empty;
+use crate::hooks::pg_op;
+use crate::ile::pg::{
+    TAG_CUSTOM_PATH, TAG_NEST_PATH, cstr_ref, expr_type, list_len, list_nth, node_tag, nodes_equal,
+    ptr_u64, u64_ptr,
+};
+use crate::ile_pg_entry;
+use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
+use crate::plan::bridge::ast::{
+    PgAstBridge, impl_lateral_keys_host_forward, impl_pg_ast_host_forward,
+};
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_char, c_int, c_void};
-use sift_pg_agg_exec::shared::fields;
-
 use sift_abi::pg::{INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_agg_vexpr::ast::PgPtr;
-use sift_agg_vexpr::exists_raise::ExistsDimSnap;
-use sift_agg_vexpr::exists_raise::ExistsRaiseHost;
-use sift_agg_vexpr::exists_raise::ExistsShapeSnap;
-use sift_agg_vexpr::exists_raise::keyed_dim_may_raise;
+use sift_agg_vexpr::exists_raise::{
+    ExistsDimSnap, ExistsRaiseHost, ExistsShapeSnap, keyed_dim_may_raise,
+};
 use sift_col_am::bounds_eval::{
     date_in_range_depth, run_date_op_safe, run_extract_date_range, run_int_const_in,
     run_int_op_overflows, run_interval_day_bounds, run_iso_date_cast_bounds, run_time_in_range,
     ts_safe_depth,
 };
 use sift_host::SiftError;
-
-use crate::guard::cstr_or_empty;
-use crate::hooks::pg_op;
-use crate::ile_pg_entry;
-use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
-use crate::plan::bridge::ast::{
-    PgAstBridge, impl_lateral_keys_host_forward, impl_pg_ast_host_forward,
-};
-
-use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
-use crate::ile::pg::TAG_CUSTOM_PATH;
-use crate::ile::pg::TAG_NEST_PATH;
-use crate::ile::pg::cstr_ref;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::nodes_equal;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::u64_ptr;
-
+use sift_pg_agg_exec::shared::fields;
 const BOUNDS_EXISTS_TAG_MEMOIZE_PATH: i32 = 72;
-
 use super::bounds::IleBoundsHost;
 use crate::abi::consts::{BMS_SINGLETON, SAGG_E_RECORDSET};
 use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
@@ -54,20 +38,6 @@ pub fn int_op_overflows_impl(
     let h = IleBoundsHost::new()?;
     run_int_op_overflows(&h, name, ptr_u64(args), ptr_u64(quals), ptr_u64(rtable))
 }
-
-pub unsafe fn agg_int_op_overflows(
-    name: *const c_char,
-    args: *mut c_void,
-    quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-) -> bool {
-    ile_pg_entry!(true, {
-        // SAFETY: `name` is a valid C string.
-        let nm = unsafe { cstr_or_empty(name) };
-        int_op_overflows_impl(nm, args, quals, rtable)
-    })
-}
-
 pub fn int_const_in_impl(
     n: *mut c_void,
     lo: i64,
@@ -77,12 +47,10 @@ pub fn int_const_in_impl(
     let h = IleBoundsHost::new()?;
     run_int_const_in(&h, ptr_u64(n), lo, hi, null_ok)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_int_const_in(n: *mut c_void, lo: i64, hi: i64, null_ok: bool) -> bool {
     ile_pg_entry!(false, { int_const_in_impl(n, lo, hi, null_ok) })
 }
-
 pub fn series_raises_impl(args: *mut c_void) -> Result<bool, SiftError> {
     let t = expr_type(list_nth(args, 0)?)?;
     if t != INT4OID && t != INT8OID {
@@ -95,40 +63,10 @@ pub fn series_raises_impl(args: *mut c_void) -> Result<bool, SiftError> {
     Ok(!int_const_in_impl(step, 1, i64::MAX, false)?
         && !int_const_in_impl(step, i64::MIN, -1, false)?)
 }
-
-pub unsafe fn agg_series_raises(args: *mut c_void) -> bool {
-    ile_pg_entry!(true, { series_raises_impl(args) })
-}
-
 pub fn iso_date_cast_bounds_impl(c: *const c_void) -> Result<Option<(i32, i32, bool)>, SiftError> {
     let h = IleBoundsHost::new()?;
     run_iso_date_cast_bounds(&h, ptr_u64(c))
 }
-
-pub unsafe fn agg_iso_date_cast_bounds(
-    c: *const c_void,
-    lo_out: *mut i32,
-    hi_out: *mut i32,
-    has_date: *mut bool,
-) -> bool {
-    ile_pg_entry!(false, {
-        let Some((lo, hi, any)) = iso_date_cast_bounds_impl(c)? else {
-            return Ok(false);
-        };
-        // SAFETY: out pointers are nullable or writable.
-        unsafe {
-            sift_pg_base::guard::write_opt(has_date, any);
-            if any && !lo_out.is_null() {
-                *lo_out = lo;
-            }
-            if any && !hi_out.is_null() {
-                *hi_out = hi;
-            }
-        }
-        Ok(true)
-    })
-}
-
 pub fn interval_day_bounds_impl(
     n: *mut c_void,
     rtable: *mut sift_abi::PgList,
@@ -137,7 +75,6 @@ pub fn interval_day_bounds_impl(
     let h = IleBoundsHost::new()?;
     run_interval_day_bounds(&h, ptr_u64(n), ptr_u64(rtable), ptr_u64(queries))
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_interval_day_bounds(
     n: *mut c_void,
@@ -147,7 +84,6 @@ pub unsafe extern "C" fn agg_interval_day_bounds(
     max_days: *mut i64,
 ) -> bool {
     ile_pg_entry!(false, {
-        // SAFETY: `min_days` and `max_days` are nullable or writable.
         Ok(unsafe {
             crate::ile::pg::write_opt_pair(
                 interval_day_bounds_impl(n, rtable, queries)?,
@@ -157,7 +93,6 @@ pub unsafe extern "C" fn agg_interval_day_bounds(
         })
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_date_in_range(
     n: *mut c_void,
@@ -181,7 +116,6 @@ pub unsafe extern "C" fn agg_date_in_range(
         )
     })
 }
-
 pub fn time_in_range_impl(
     n: *mut c_void,
     lo_us: i64,
@@ -201,7 +135,6 @@ pub fn time_in_range_impl(
         ptr_u64(rtable),
     )
 }
-
 pub unsafe fn agg_time_in_range(
     n: *mut c_void,
     lo_us: i64,
@@ -214,7 +147,6 @@ pub unsafe fn agg_time_in_range(
         time_in_range_impl(n, lo_us, hi_us, allow_inf, quals, rtable)
     })
 }
-
 pub fn ts_arg_safe_in_quals_impl(
     ts_arg: *const c_void,
     quals: *mut c_void,
@@ -233,19 +165,6 @@ pub fn ts_arg_safe_in_quals_impl(
         0,
     )
 }
-
-pub unsafe fn agg_ts_arg_safe_in_quals(
-    ts_arg: *const c_void,
-    quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
-    check_hi: bool,
-) -> bool {
-    ile_pg_entry!(false, {
-        ts_arg_safe_in_quals_impl(ts_arg, quals, rtable, queries, check_hi)
-    })
-}
-
 pub fn extract_date_range_impl(
     args: *mut c_void,
     quals: *mut c_void,
@@ -254,7 +173,6 @@ pub fn extract_date_range_impl(
     let h = IleBoundsHost::new()?;
     run_extract_date_range(&h, ptr_u64(args), ptr_u64(quals), ptr_u64(rtable))
 }
-
 pub unsafe fn agg_extract_date_range(
     args: *mut c_void,
     quals: *mut c_void,
@@ -263,13 +181,11 @@ pub unsafe fn agg_extract_date_range(
     hi: *mut i64,
 ) -> bool {
     ile_pg_entry!(false, {
-        // SAFETY: `lo` and `hi` are nullable or writable.
         Ok(unsafe {
             crate::ile::pg::write_opt_pair(extract_date_range_impl(args, quals, rtable)?, lo, hi)
         })
     })
 }
-
 pub fn date_op_safe_impl(
     name: &str,
     args: *mut c_void,
@@ -289,7 +205,6 @@ pub fn date_op_safe_impl(
         ignore_bc_trunc,
     )
 }
-
 pub unsafe fn agg_date_op_safe(
     name: *const c_char,
     args: *mut c_void,
@@ -299,14 +214,11 @@ pub unsafe fn agg_date_op_safe(
     ignore_bc_trunc: bool,
 ) -> bool {
     ile_pg_entry!(false, {
-        // SAFETY: `name` is a valid C string.
         let nm = unsafe { cstr_or_empty(name) };
         date_op_safe_impl(nm, args, quals, rtable, queries, ignore_bc_trunc)
     })
 }
-
 /* ---- 2. exists_raise (`sift_agg_keyed_dim_may_raise`) ---- */
-
 fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result<bool, SiftError> {
     if outer.r#fn != inner.r#fn || !nodes_equal(outer.array, inner.array)? {
         return Ok(false);
@@ -342,7 +254,6 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
     }
     Ok(true)
 }
-
 fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {
     let mut p = native::checked_ptr(
         2,
@@ -431,11 +342,9 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
         && native::bitmap_bool(in_relids, 1, u64::from(fn_rti))?
         && !native::bitmap_bool(out_relids, 1, u64::from(fn_rti))?)
 }
-
 struct IleExistsBridge(PgAstBridge);
 impl_pg_ast_host_forward!(IleExistsBridge);
 impl_lateral_keys_host_forward!(IleExistsBridge);
-
 impl ExistsRaiseHost for IleExistsBridge {
     fn kld_subroots(
         &mut self,
@@ -445,7 +354,6 @@ impl ExistsRaiseHost for IleExistsBridge {
         if (rw[7] as i32) < 3 {
             return Ok((0, 0, 0, 0));
         }
-        // SAFETY: `simple_rel_array` has at least 3 slots.
         let (r1, r2) = unsafe {
             let arr = u64_ptr::<*mut c_void>(rw[6]);
             (*arr.add(1), *arr.add(2))
@@ -498,7 +406,6 @@ impl ExistsRaiseHost for IleExistsBridge {
         elem_last_in_keys_plan(keys_root, fn_rti)
     }
     fn exists_shape_snap(&mut self, root: PgPtr, sh: PgPtr) -> Result<ExistsShapeSnap, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let s = &*u64_ptr::<CSiftAggJoinShape>(sh);
             let fact_relid = native::rel_info_raw(s.fact as *mut _)?[0] as u32;
@@ -551,7 +458,6 @@ impl ExistsRaiseHost for IleExistsBridge {
         }
     }
     fn exists_dim_snap(&mut self, sh: PgPtr, d: usize) -> Result<ExistsDimSnap, SiftError> {
-        // SAFETY: `sh` points to `CSiftAggJoinShape`.
         let jd = unsafe { &(*u64_ptr::<CSiftAggJoinShape>(sh)).dim[d] };
         Ok(ExistsDimSnap {
             rels: ptr_u64(jd.rels),
@@ -569,7 +475,6 @@ impl ExistsRaiseHost for IleExistsBridge {
         d: usize,
         left_rels: PgPtr,
     ) -> Result<bool, SiftError> {
-        // SAFETY: `sh` points to `CSiftAggJoinShape`.
         let jd = unsafe { &(*u64_ptr::<CSiftAggJoinShape>(sh)).dim[d] };
         for k in 0..(jd.nkeys.max(0) as usize) {
             let vnos = native::varnos_ptr(root as *mut _, (ptr_u64(jd.probe[k])) as *mut _)?;
@@ -597,10 +502,8 @@ impl ExistsRaiseHost for IleExistsBridge {
         Ok(cstr_ref(alias) == Some("_sift_ub"))
     }
     fn is_test_dim_elem(&mut self, sh: PgPtr, rel: PgPtr) -> Result<bool, SiftError> {
-        // SAFETY: `sh` points to `CSiftAggJoinShape`.
         let tds = unsafe { (*u64_ptr::<CSiftAggJoinShape>(sh)).test_dims };
         for i in 0..list_len(tds.cast())? {
-            // SAFETY: element is `CSiftAggExistsTestDim`.
             let td = unsafe { &*list_nth(tds.cast(), i)?.cast::<CSiftAggExistsTestDim>() };
             if ptr_u64(td.elem_rel) == rel {
                 return Ok(true);
@@ -635,7 +538,6 @@ impl ExistsRaiseHost for IleExistsBridge {
         Ok((w[0] != 0, w[2], w[1]))
     }
     fn mark_outer_covered(&mut self, sh: PgPtr) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let s = &mut *u64_ptr::<CSiftAggJoinShape>(sh);
             if !s.semi && !s.test_dims.is_null() {
@@ -652,7 +554,6 @@ impl ExistsRaiseHost for IleExistsBridge {
         }
     }
 }
-
 pub unsafe extern "C" fn sift_agg_keyed_dim_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *mut c_void,

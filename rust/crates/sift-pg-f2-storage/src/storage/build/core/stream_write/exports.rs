@@ -1,31 +1,18 @@
-//! Split submodule of `stream_write`.
-
 use super::*;
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_build_rowbuf_reset(rb: *mut CRowBuf) {
-    // SAFETY: `rb` is a valid `SiftRowBuf`.
     unsafe { build_rowbuf_reset_impl(rb) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_stream_flush_granule(
     w: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || stream_flush_granule_impl(CStreamPtr(w.cast())))
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_stream_push_cursor_row(
     w_raw: *mut c_void,
     cur_raw: *mut CStageSliceCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let w = CStreamPtr(w_raw.cast());
         let cur = &mut *cur_raw;
@@ -35,7 +22,6 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
         let mut need_flush = false;
         let grows = sift_r3_bs_granule_rows();
         let mut eb = SiftErrBuf::zeroed();
-
         for gi in 0..rb.ngroups as usize {
             let g = *rb.groups.add(gi) as usize;
             let e0 = *(*cur.cols.add(g)).estart.add(r) as u64;
@@ -55,7 +41,6 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
         {
             stream_flush_granule_impl(w)?;
         }
-
         if cur.del_at < cur.ndels {
             let del = *cur.dels.add(cur.del_at as usize);
             if del.row_idx == cur.row {
@@ -90,13 +75,11 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                 cur.del_at += 1;
             }
         }
-
         if rb.n >= rb.max {
             sift_r3_bs_cursor_emit_try(cur_raw, rb)?;
             *w.gbuf_str_bytes() += row_str;
             return Ok(());
         }
-
         let dst = rb.n as usize;
         *rb.tid.add(dst) = *cur.tid.add(r);
         *rb.xmin.add(dst) = if cur.all_frozen {
@@ -111,7 +94,6 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             rb.keys.add(dst).cast::<u8>(),
             SIFT_BOUND_BYTES,
         );
-
         unsafe fn copy_cursor_cell_to_rowbuf(
             rb: &mut CRowBuf,
             cv: &crate::f2::storage::build::core::CStageColView,
@@ -120,7 +102,6 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             dst_idx: usize,
             xpay_cap: usize,
         ) -> Result<(), SiftError> {
-            // SAFETY: `c < rb.ncols`, `src_idx` is valid in `cv`, `dst_idx` is valid in `rb`.
             unsafe {
                 let nu = cv.all_null || (!cv.isnull.is_null() && *cv.isnull.add(src_idx));
                 *(*rb.isnull.add(c)).add(dst_idx) = nu;
@@ -173,7 +154,6 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                 Ok(())
             }
         }
-
         for c in 0..rb.ncols as usize {
             if rowbuf_is_child(rb, c) {
                 continue;
@@ -181,7 +161,6 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             let cv = &*cur.cols.add(c);
             copy_cursor_cell_to_rowbuf(rb, cv, c, r, dst, rb.max as usize)?;
         }
-
         for gi in 0..rb.ngroups as usize {
             let g = *rb.groups.add(gi) as usize;
             let e0 = *(*cur.cols.add(g)).estart.add(r) as usize;
@@ -202,15 +181,11 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             *rb.nelem.add(g) = (edst + cnt) as u32;
             *(*rb.estart.add(g)).add(dst + 1) = *rb.nelem.add(g);
         }
-
         rb.n += 1;
         *w.gbuf_str_bytes() += row_str;
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_stream_begin(
     bs: *mut sift_abi::HostF2Build,
     part_idx: c_int,
@@ -220,7 +195,6 @@ pub unsafe fn sift_r3_part_stream_begin(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let cur_cx = sift_r3_mcxt_current();
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -234,7 +208,6 @@ pub unsafe fn sift_r3_part_stream_begin(
             let f = b.f();
             let spec = f2rel_spec(f);
             let nc = (*f).ncols.max(1);
-
             *w.bs() = bs.cast();
             *w.rel() = b.index().cast();
             *w.rel_info() = f;
@@ -252,12 +225,10 @@ pub unsafe fn sift_r3_part_stream_begin(
                 sift_r3_bs_allocset_create_try(cx, c"sift f2 stream granule".as_ptr(), output, eb)
             })?;
             *w.granule_cx() = gcx;
-
             let gbuf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_bs_rowbuf_new_try(spec, output, eb)
             })?;
             *w.gbuf() = gbuf;
-
             *w.chunk_bodies() =
                 scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
             *w.chunk_refs() = scope_alloc(
@@ -273,12 +244,10 @@ pub unsafe fn sift_r3_part_stream_begin(
                 buf_recycle((*w.chunk_bodies()).add(c))?;
             }
             buf_recycle(w.granule_enc())?;
-
             *w.est_rows() = est_rows;
             *w.est_pages() = payload_pages(est_bytes).max(64);
             *w.extlist_blk() = INVALID_BLOCK_NUMBER;
             *w.hdr_blk() = INVALID_BLOCK_NUMBER;
-
             let mut dummy: CRows = core::mem::zeroed();
             dummy.ncols = (*f).ncols;
             dummy.ncol_ids = (*spec).ncol_ids;
@@ -286,11 +255,9 @@ pub unsafe fn sift_r3_part_stream_begin(
             let mut rtypes = ptr::null();
             sift_r3_bs_range_zone_types_try(*w.rel(), &dummy, &mut rtypes)?;
             *w.range_types() = rtypes;
-
             let mut cstats = ptr::null_mut();
             sift_r3_bs_col_stats_begin_try((*f).ncols as u16, &mut cstats)?;
             *w.col_stats() = cstats;
-
             if !(*w.rel()).is_null() {
                 let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
                     sift_r3_saux_meta_minor(*w.rel(), output, eb)
@@ -310,7 +277,6 @@ pub unsafe fn sift_r3_part_stream_begin(
                     }
                 }
             }
-
             let has_km = sift_r3_bs_rel_key_spec(f, w.km_spec());
             *w.has_km_spec() = has_km;
             if has_km {
@@ -326,7 +292,6 @@ pub unsafe fn sift_r3_part_stream_begin(
                     }
                 }
             }
-
             let int_card = if !shared.is_null() {
                 shared_int_card(shared)
             } else {
@@ -342,7 +307,6 @@ pub unsafe fn sift_r3_part_stream_begin(
                 &mut drv,
             )?;
             *w.derived() = drv;
-
             *w.want_preagg() = (*spec).preagg;
             if *w.want_preagg() {
                 let grows = sift_r3_bs_granule_rows().max(1) as u64;
@@ -355,7 +319,6 @@ pub unsafe fn sift_r3_part_stream_begin(
                     begin_preagg_with_plan(w, shared_preagg_plan(shared))?;
                 }
             }
-
             let mut exp_trigram = false;
             if !(*spec).skip_decl.is_null() {
                 for c in 0..(*f).ncols as usize {
@@ -377,10 +340,8 @@ pub unsafe fn sift_r3_part_stream_begin(
                     *w.skip_tris() = scope_alloc((SIFT_TRIGRAM_SATURATE + 1) * 4, false)?.cast();
                 }
             }
-
             *w.want_point() = (*spec).ncol_ids == 0 && est_rows >= SIFT_POINT_MIN_ROWS;
             *w.pt_mem_cap() = (*w.budget() / 4).clamp(128 << 10, 64 << 20);
-
             if !(*spec).kll.is_null() && est_rows >= SIFT_AUX_KLL_MIN_ROWS as u64 {
                 ptr::copy_nonoverlapping(
                     (*spec).kll.cast::<u8>(),
@@ -403,11 +364,9 @@ pub unsafe fn sift_r3_part_stream_begin(
                 *w.kll() = kll;
                 *w.has_kll() = true;
             }
-
             let mut uf = ptr::null_mut();
             { sift_r3_bs_uniq_filter_begin_try(*w.rel(), est_rows, cx, &mut uf) }?;
             *w.uniq_filter() = uf;
-
             Ok(w_raw)
         })();
         sift_r3_mcxt_switch(cur_cx);
@@ -415,22 +374,14 @@ pub unsafe fn sift_r3_part_stream_begin(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_stream_set_epoch(w_raw: *mut c_void, flags: u32) {
-    // SAFETY: `w_raw` is a valid `SiftPartStreamWriter`.
     unsafe {
         let w = CStreamPtr(w_raw.cast());
         *w.split_epochs() = true;
         *w.extra_part_flags() = flags;
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         if w_raw.is_null() {
             return Ok(());

@@ -1,9 +1,13 @@
-//! Thin C-ABI FFI shims backed by `#![forbid(unsafe_code)]` `sift_f2_fsm::{slab_ops,sweep}`
-//! for `src/core/f2/fsm/{slab_reclaim.c,sweep.c,slab.c,chain.c,fsm.c}`.
-
+use crate::c::CAbiHost;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::manifest::fsm::ops::{CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim};
+use crate::manifest::fsm::tree::{read_list_page_copy, rehome_list_page, root_snapshot_copy};
+use crate::manifest::pg_io::CFsmCtx;
+use crate::manifest::{
+    opt_page_mut, page_mut, page_ref_and_out, req_mut, req_ref, require_rel, write_out_slice,
+};
 use core::cell::RefCell;
 use core::ffi::c_void;
-
 use sift_abi::HostRel;
 use sift_f2_fsm::pages::FsmRootPage;
 use sift_f2_fsm::slab::SlabDirectory;
@@ -20,33 +24,12 @@ use sift_f2_fsm::slab_reclaim::{
 use sift_f2_fsm::sweep::{AllocTouchTracker, RelLocator};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, SiftError};
-
-use crate::c::CAbiHost;
-use crate::guard::{opt_slice, opt_slice_mut};
-
-use crate::manifest::fsm::ops::CRsEmptyVictim;
-use crate::manifest::fsm::ops::CRsHostMovePlan;
-use crate::manifest::fsm::ops::CRsSuffixVictim;
-use crate::manifest::fsm::tree::read_list_page_copy;
-use crate::manifest::fsm::tree::rehome_list_page;
-use crate::manifest::fsm::tree::root_snapshot_copy;
-use crate::manifest::opt_page_mut;
-use crate::manifest::page_mut;
-use crate::manifest::page_ref_and_out;
-use crate::manifest::pg_io::CFsmCtx;
-use crate::manifest::req_mut;
-use crate::manifest::req_ref;
-use crate::manifest::require_rel;
-use crate::manifest::write_out_slice;
-
 thread_local! {
     static SPARSE_CURSORS: RefCell<SparseCursorCache> = const { RefCell::new(SparseCursorCache::new()) };
     static DRY_POOLS: RefCell<MetaPoolDryTable> = const { RefCell::new(MetaPoolDryTable::new()) };
     static ALLOC_TOUCHED: RefCell<AllocTouchTracker> = const { RefCell::new(AllocTouchTracker::new()) };
     static SLAB_MEMOS: RefCell<SlabMemoCache> = const { RefCell::new(SlabMemoCache::new()) };
 }
-
-/// C-ABI mutation outcome for `apply_empty_victim_on_pages`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CRsEmptyDropOut {
@@ -57,8 +40,6 @@ pub struct CRsEmptyDropOut {
     pub new_hw: u32,
     pub nblocks: u32,
 }
-
-/// C-ABI mutation outcome for `apply_suffix_victim_on_pages`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CRsSuffixTrimOut {
@@ -69,7 +50,6 @@ pub struct CRsSuffixTrimOut {
     pub trim_start: u32,
     pub trim_nblocks: u32,
 }
-
 /// C-ABI relation locator mirror (`RelFileLocator`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -78,13 +58,11 @@ pub struct CRsRelLocator {
     pub db_oid: u32,
     pub rel_number: u32,
 }
-
 impl From<CRsRelLocator> for RelLocator {
     fn from(r: CRsRelLocator) -> Self {
         Self::new(r.spc_oid, r.db_oid, r.rel_number)
     }
 }
-
 impl From<RelLocator> for CRsRelLocator {
     fn from(r: RelLocator) -> Self {
         Self {
@@ -94,7 +72,6 @@ impl From<RelLocator> for CRsRelLocator {
         }
     }
 }
-
 impl From<&CRsHostMovePlan> for HostMovePlan {
     fn from(p: &CRsHostMovePlan) -> Self {
         Self {
@@ -104,12 +81,6 @@ impl From<&CRsHostMovePlan> for HostMovePlan {
         }
     }
 }
-
-/// Validates and applies one planned empty-slab drop directly onto PG page buffers.
-///
-/// # Safety
-/// `root_page` is writable `BLCKSZ`; `owner_page` and `prev_page` are null or writable `BLCKSZ`;
-/// `victim`, `out`, and `err` are valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_apply_empty_victim(
     root_page: *mut u8,
@@ -120,7 +91,6 @@ pub unsafe fn sift_rs_fsm_apply_empty_victim(
     truncating: bool,
     out: &mut CRsEmptyDropOut,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let root_buf = page_mut(root_page, "sift_rs_fsm_apply_empty_victim")?;
         let owner_buf = opt_page_mut(owner_page, "owner_page")?;
@@ -147,11 +117,6 @@ pub unsafe fn sift_rs_fsm_apply_empty_victim(
         Ok(())
     }
 }
-
-/// Validates and applies one planned suffix trim directly onto PG page buffers.
-///
-/// # Safety
-/// `root_page` is writable `BLCKSZ`; `owner_page` is null or writable `BLCKSZ`; `victim`, `out`, `err` valid.
 pub unsafe fn sift_rs_fsm_apply_suffix_victim(
     root_page: *mut u8,
     owner_page: *mut u8,
@@ -159,7 +124,6 @@ pub unsafe fn sift_rs_fsm_apply_suffix_victim(
     hw: u32,
     out: &mut CRsSuffixTrimOut,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (root_buf, owner_buf) = (
             page_mut(root_page, "sift_rs_fsm_apply_suffix_victim")?,
@@ -188,11 +152,6 @@ pub unsafe fn sift_rs_fsm_apply_suffix_victim(
         Ok(())
     }
 }
-
-/// Checks whether a host-move target is still valid and returns `(target_idx, new_blk)`.
-///
-/// # Safety
-/// `owner_page` is readable `BLCKSZ`; `plan`, `out_valid`, `out_target_idx`, `out_new_blk`, `err` valid.
 pub unsafe fn sift_rs_fsm_validate_host_move(
     owner_page: *const u8,
     plan: *const CRsHostMovePlan,
@@ -200,7 +159,6 @@ pub unsafe fn sift_rs_fsm_validate_host_move(
     out_target_idx: &mut u32,
     out_new_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (obuf, v_dst) =
             page_ref_and_out(owner_page, out_valid, "sift_rs_fsm_validate_host_move")?;
@@ -222,11 +180,6 @@ pub unsafe fn sift_rs_fsm_validate_host_move(
         Ok(())
     }
 }
-
-/// Applies a validated chain host move to `root_page`, optional `prev_page`, and `new_page`.
-///
-/// # Safety
-/// All non-null page pointers must be valid `BLCKSZ` buffers; `plan`, `out_ok`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_apply_host_move(
     root_page: *mut u8,
@@ -238,7 +191,6 @@ pub unsafe fn sift_rs_fsm_apply_host_move(
     new_blk: u32,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (obuf, ok_dst) = page_ref_and_out(owner_page, out_ok, "sift_rs_fsm_apply_host_move")?;
         let hp = HostMovePlan::from(req_ref(plan, "sift_rs_fsm_apply_host_move")?);
@@ -257,17 +209,11 @@ pub unsafe fn sift_rs_fsm_apply_host_move(
         Ok(())
     }
 }
-
-/// Patches remaining `prev_blk` links in a C `EmptyVictim` array after unlinking `plan[from_idx]`.
-///
-/// # Safety
-/// `plan` holds `nplan` writable `CRsEmptyVictim` entries.
 pub(crate) unsafe extern "C" fn sift_rs_fsm_patch_plan_prev(
     plan: *mut CRsEmptyVictim,
     nplan: u32,
     from_idx: u32,
 ) {
-    // SAFETY: caller passes a valid array of `nplan` entries.
     let slice = unsafe { opt_slice_mut(plan, nplan as usize) };
     let idx = from_idx as usize;
     if idx >= slice.len() {
@@ -289,20 +235,17 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_patch_plan_prev(
         dst.prev_blk = src.prev_blk.as_u32();
     }
 }
-
 struct PgSparseHost {
     ctx: *mut c_void,
     rel: *mut HostRel,
     hw: u32,
 }
-
 impl SparseRehomeHost for PgSparseHost {
     fn root_lsn(&self) -> Result<u64, SiftError> {
         let mut buf = [0u8; BLCKSZ];
         root_snapshot_copy(self.rel, &mut buf)?;
         Ok(FsmRootPage::decode(&buf)?.page_lsn)
     }
-
     fn sparse_repack_floor(&self) -> Result<(u32, bool), SiftError> {
         let rel_h = require_rel(self.rel, "sparse_repack_floor")?;
         let mut buf = [0u8; BLCKSZ];
@@ -316,30 +259,21 @@ impl SparseRehomeHost for PgSparseHost {
             .map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32);
         Ok((floor, true))
     }
-
     fn list_head(&self, cls: i32) -> Result<u32, SiftError> {
         let mut buf = [0u8; BLCKSZ];
         root_snapshot_copy(self.rel, &mut buf)?;
         sparse_list_head_from_root(&buf, cls)
     }
-
     fn list_next(&self, cls: i32, blk: u32) -> Result<u32, SiftError> {
         let mut buf = [0u8; BLCKSZ];
         read_list_page_copy(self.rel, blk, cls, &mut buf)?;
         let lp = sift_f2_fsm::pages::FsmListPage::decode(&buf, cls as u16)?;
         Ok(lp.next_blk)
     }
-
     fn rehome_list_page(&self, cls: i32, prev: u32, blk: u32) -> Result<u32, SiftError> {
-        // SAFETY: `ctx` is a valid `FsmCtx *`.
         unsafe { rehome_list_page(&mut *self.ctx.cast::<CFsmCtx>(), cls, prev, blk) }
     }
 }
-
-/// Live `sift_fsm_rehome_sparse_lists` backed by `sift_f2_fsm::slab_ops::rehome_sparse_lists`.
-///
-/// # Safety
-/// `ctx` and `rel` are valid PG pointers; `loc`, `out_moved`, `out_scanned` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists(
     ctx: *mut c_void,
@@ -351,7 +285,6 @@ pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists(
     out_moved: &mut u32,
     out_scanned: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller passes valid pointers.
     let (l, m_dst, s_dst) = unsafe {
         (
             req_ref(loc, "sift_rs_fsm_rehome_sparse_lists")?,
@@ -373,11 +306,6 @@ pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists(
     *s_dst = scanned;
     Ok(())
 }
-
-/// Live `meta_batch_record` reserve evaluation (`slab.c`).
-///
-/// # Safety
-/// `root_page` is readable `BLCKSZ`; `out_limit` and `err` are writable.
 pub unsafe fn sift_rs_fsm_eval_meta_batch_take(
     root_page: *const u8,
     pool_lost: bool,
@@ -385,17 +313,11 @@ pub unsafe fn sift_rs_fsm_eval_meta_batch_take(
     pool_span: u32,
     out_limit: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a readable `BLCKSZ` root page and writable `out_limit`.
     let (buf, dst) =
         unsafe { page_ref_and_out(root_page, out_limit, "sift_rs_fsm_eval_meta_batch_take") }?;
     *dst = eval_meta_batch_take(buf, pool_lost, names_all_extents, pool_span)?;
     Ok(())
 }
-
-/// Live pool window expansion (`meta_batch_record` in `slab.c`).
-///
-/// # Safety
-/// `out` holds `out_cap` writable `u32`s; `out_n` and `err` are writable.
 pub unsafe fn sift_rs_fsm_expand_pool_window(
     lo: u32,
     mask: u32,
@@ -405,14 +327,8 @@ pub unsafe fn sift_rs_fsm_expand_pool_window(
     out_n: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let blks = expand_pool_window(lo, mask, pool_span);
-    // SAFETY: caller provides valid output buffer `out[0..out_cap]` and `out_n`.
     unsafe { write_out_slice(&blks, out, out_cap as usize, out_n, "expand_pool_window") }
 }
-
-/// Live `slab_set` page bit flip (`chain.c`).
-///
-/// # Safety
-/// `root_page` is writable `BLCKSZ`; `owner_chain_page` is null or writable `BLCKSZ`.
 pub unsafe fn sift_rs_fsm_slab_set_in_page(
     root_page: *mut u8,
     owner_chain_page: *mut u8,
@@ -420,37 +336,25 @@ pub unsafe fn sift_rs_fsm_slab_set_in_page(
     blk: u32,
     free: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides writable `BLCKSZ` page buffer(s).
-    let rbuf = unsafe { page_mut(root_page, "sift_rs_fsm_slab_set_in_page") }?;
-    let cbuf = if owner_chain_page.is_null() {
-        None
-    } else {
-        // SAFETY: non-null `owner_chain_page` points to writable `BLCKSZ` bytes.
-        Some(unsafe { page_mut(owner_chain_page, "owner_chain_page") }?)
-    };
-    slab_set_in_page(rbuf, cbuf, BlockNo::new(owner_blk), BlockNo::new(blk), free)
+    unsafe {
+        let rbuf = page_mut(root_page, "sift_rs_fsm_slab_set_in_page")?;
+        let cbuf = if owner_chain_page.is_null() {
+            None
+        } else {
+            Some(page_mut(owner_chain_page, "owner_chain_page")?)
+        };
+        slab_set_in_page(rbuf, cbuf, BlockNo::new(owner_blk), BlockNo::new(blk), free)
+    }
 }
-
-/// Live `MetaPoolDryTable` operations replacing `dry_pools[128]` in `fsm.c`.
-///
-/// # Safety
-/// `loc` must be null or point to a valid `CRsRelLocator`.
 pub unsafe fn sift_rs_fsm_meta_pool_forget(loc: *const CRsRelLocator) {
-    // SAFETY: caller passes a valid `CRsRelLocator` pointer (or null).
     if let Some(l) = unsafe { loc.as_ref() } {
         DRY_POOLS.with(|cell| cell.borrow_mut().forget((*l).into()));
     }
 }
-
-/// Checks whether a backend should retry refilling the meta pool (`fsm.c`).
-///
-/// # Safety
-/// `loc` must point to a valid `CRsRelLocator`.
 pub unsafe fn sift_rs_fsm_meta_pool_should_refill(
     loc: *const CRsRelLocator,
     retry_every: u32,
 ) -> bool {
-    // SAFETY: caller passes a valid `CRsRelLocator` pointer (or null).
     match unsafe { loc.as_ref() } {
         Some(l) => DRY_POOLS.with(|cell| {
             cell.borrow_mut()
@@ -459,33 +363,16 @@ pub unsafe fn sift_rs_fsm_meta_pool_should_refill(
         None => false,
     }
 }
-
-/// Marks a relation's meta pool as dry or wet (`fsm.c`).
-///
-/// # Safety
-/// `loc` must point to a valid `CRsRelLocator`.
 pub unsafe fn sift_rs_fsm_meta_pool_set_dry(loc: *const CRsRelLocator, dry: bool) {
-    // SAFETY: caller passes a valid `CRsRelLocator` pointer (or null).
     if let Some(l) = unsafe { loc.as_ref() } {
         DRY_POOLS.with(|cell| cell.borrow_mut().set_dry((*l).into(), dry));
     }
 }
-
-/// Live `AllocTouchTracker` FFI replacing `FsmAllocTouched` in `sweep.c`.
-///
-/// # Safety
-/// `loc` must point to a valid `CRsRelLocator`.
 pub unsafe fn sift_rs_fsm_alloc_touch_track(loc: *const CRsRelLocator, subid: u32) {
-    // SAFETY: caller passes a valid `CRsRelLocator` pointer.
     if let Some(l) = unsafe { loc.as_ref() } {
         ALLOC_TOUCHED.with(|cell| cell.borrow_mut().track((*l).into(), subid));
     }
 }
-
-/// Drains all tracked allocators on xact abort/exit and invokes `on_loc` for each (`sweep.c`).
-///
-/// # Safety
-/// `on_loc` must be a valid C callback or null.
 pub unsafe fn sift_rs_fsm_alloc_touch_drain(
     clear_only: bool,
     on_loc: Option<unsafe extern "C" fn(*const CRsRelLocator)>,
@@ -498,16 +385,10 @@ pub unsafe fn sift_rs_fsm_alloc_touch_drain(
     if let Some(cb) = on_loc {
         for loc in locs {
             let c_loc = CRsRelLocator::from(loc);
-            // SAFETY: caller provides a valid non-throwing C callback.
             unsafe { cb(&c_loc) };
         }
     }
 }
-
-/// Handles subtransaction commit/abort on `AllocTouchTracker` (`sweep.c`).
-///
-/// # Safety
-/// `on_abort` must be a valid C callback or null.
 pub unsafe fn sift_rs_fsm_alloc_touch_subxact(
     is_abort: bool,
     subid: u32,
@@ -519,7 +400,6 @@ pub unsafe fn sift_rs_fsm_alloc_touch_subxact(
         if let Some(cb) = on_abort {
             for loc in locs {
                 let c_loc = CRsRelLocator::from(loc);
-                // SAFETY: caller provides a valid non-throwing C callback.
                 unsafe { cb(&c_loc) };
             }
         }
@@ -527,23 +407,11 @@ pub unsafe fn sift_rs_fsm_alloc_touch_subxact(
         ALLOC_TOUCHED.with(|cell| cell.borrow_mut().commit_subxact(subid, parent_subid));
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_chain_memo_forget` (`core/f2/fsm/ffi.h`).
-///
-/// # Safety
-/// `loc` must be null or point to a valid `CRsRelLocator`.
 pub(crate) unsafe fn sift_fsm_chain_memo_forget(loc: *const CRsRelLocator) {
-    // SAFETY: caller passes null or valid `CRsRelLocator`.
     if let Some(l) = unsafe { loc.as_ref() } {
         SLAB_MEMOS.with(|cell| cell.borrow_mut().forget((*l).into()));
     }
 }
-
-/// Looks up cached chain slab owner for `blk` (`slab_owner` in `chain.c`).
-/// Returns `true` on cache hit (writing `out_owner` = owner block or `INVALID`), `false` on miss.
-///
-/// # Safety
-/// `loc` and `out_owner` must be valid pointers.
 pub unsafe fn sift_rs_fsm_chain_memo_find(
     loc: *const CRsRelLocator,
     head: u32,
@@ -551,24 +419,20 @@ pub unsafe fn sift_rs_fsm_chain_memo_find(
     blk: u32,
     out_owner: *mut u32,
 ) -> bool {
-    // SAFETY: caller passes valid `loc` and `out_owner`.
-    let (Some(l), Some(dst)) = (unsafe { loc.as_ref() }, unsafe { out_owner.as_mut() }) else {
-        return false;
-    };
-    SLAB_MEMOS.with(|cell| {
-        let borrow = cell.borrow();
-        let Some((addrs, _)) = borrow.lookup((*l).into(), head, stamp) else {
+    unsafe {
+        let (Some(l), Some(dst)) = (loc.as_ref(), out_owner.as_mut()) else {
             return false;
         };
-        *dst = find_slab_owner_in_addrs(addrs, blk).unwrap_or(BlockNo::INVALID.as_u32());
-        true
-    })
+        SLAB_MEMOS.with(|cell| {
+            let borrow = cell.borrow();
+            let Some((addrs, _)) = borrow.lookup((*l).into(), head, stamp) else {
+                return false;
+            };
+            *dst = find_slab_owner_in_addrs(addrs, blk).unwrap_or(BlockNo::INVALID.as_u32());
+            true
+        })
+    }
 }
-
-/// Stores refreshed chain slab bounds into `SLAB_MEMOS` (`memo_refresh` in `chain.c`).
-///
-/// # Safety
-/// `loc` is valid; `starts`, `ends`, `owners` hold `n` readable `u32`s.
 pub unsafe fn sift_rs_fsm_chain_memo_put(
     loc: *const CRsRelLocator,
     head: u32,
@@ -578,7 +442,6 @@ pub unsafe fn sift_rs_fsm_chain_memo_put(
     owners: *const u32,
     n: u32,
 ) {
-    // SAFETY: caller passes valid locator and parallel arrays of length `n`.
     let (l, s, e, o) = unsafe {
         let Some(l) = loc.as_ref() else {
             return;
@@ -601,17 +464,11 @@ pub unsafe fn sift_rs_fsm_chain_memo_put(
     }
     SLAB_MEMOS.with(|cell| cell.borrow_mut().put((*l).into(), head, stamp, addrs));
 }
-
-/// Reads cached `with_free` chain hint (`sift_fsm_slab_pick` in `chain.c`).
-///
-/// # Safety
-/// `loc` must be a valid pointer.
 pub unsafe fn sift_rs_fsm_chain_memo_with_free(
     loc: *const CRsRelLocator,
     head: u32,
     stamp: u64,
 ) -> u32 {
-    // SAFETY: caller passes a valid `loc`.
     let Some(l) = (unsafe { loc.as_ref() }) else {
         return 0;
     };
@@ -621,18 +478,12 @@ pub unsafe fn sift_rs_fsm_chain_memo_with_free(
             .map_or(0, |(_, wf)| wf)
     })
 }
-
-/// Updates cached `with_free` chain hint (`chain_pick` in `chain.c`).
-///
-/// # Safety
-/// `loc` must be a valid pointer.
 pub unsafe fn sift_rs_fsm_chain_memo_set_free(
     loc: *const CRsRelLocator,
     head: u32,
     stamp: u64,
     blk: u32,
 ) {
-    // SAFETY: caller passes a valid `loc`.
     if let Some(l) = unsafe { loc.as_ref() } {
         SLAB_MEMOS.with(|cell| {
             cell.borrow_mut()
@@ -640,11 +491,6 @@ pub unsafe fn sift_rs_fsm_chain_memo_set_free(
         });
     }
 }
-
-/// Live `fence_batch` page validation and epoch stamping (`struct_queue.c`).
-///
-/// # Safety
-/// `page` is writable `BLCKSZ`; `out_n`, `out_old_next`, `err` are writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_stamp_detached_page(
     page: *mut u8,
@@ -658,7 +504,6 @@ pub unsafe fn sift_rs_fsm_stamp_detached_page(
     out_n: *mut u32,
     out_old_next: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a writable `BLCKSZ` page and writable outputs.
     let (buf, n_dst, next_dst) = unsafe {
         let buf = page_mut(page, "sift_rs_fsm_stamp_detached_page")?;
         let (Some(n), Some(nx)) = (out_n.as_mut(), out_old_next.as_mut()) else {
@@ -682,17 +527,11 @@ pub unsafe fn sift_rs_fsm_stamp_detached_page(
     *next_dst = old_next;
     Ok(())
 }
-
-/// Live `reclaim_head` post-drain head page update (`struct_queue.c`).
-///
-/// # Safety
-/// `page` is writable `BLCKSZ`; `err` is null or writable.
 pub unsafe fn sift_rs_fsm_advance_struct_head(
     page: *mut u8,
     drained: u32,
     allow_head: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a writable `BLCKSZ` page.
     let buf = unsafe { page_mut(page, "sift_rs_fsm_advance_struct_head") }?;
     advance_struct_head_page(buf, drained, allow_head)
 }

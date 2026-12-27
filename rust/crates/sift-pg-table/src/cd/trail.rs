@@ -1,25 +1,16 @@
-//! Thin C-ABI FFI shim driving `#![forbid(unsafe_code)]`
-//! `sift_table_f2::col_delta::trail::TrailState` from `src/table/f2/col_delta/maint_pg.c`
-//! and `gc.h`.
-
+use crate::cd::bridge::CSiftColDeltaAnchor;
+use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry as DirEntry;
+pub use crate::cd::dir_cov_pg::CSiftExtent;
+use crate::common::{host_call, sift_col_delta_check_link};
+use crate::host_helpers::host_alloc;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_table_f2::col_delta::trail::{TrailHost, TrailState};
 use sift_table_f2::col_delta::watch_exec::WalkAnchor;
-
-use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry as DirEntry;
-use crate::host_helpers::host_alloc;
-
-use crate::cd::bridge::CSiftColDeltaAnchor;
-pub use crate::cd::dir_cov_pg::CSiftExtent;
-use crate::common::{host_call, sift_col_delta_check_link};
-use sift_pg_base::guard::opt_slice;
-
-/// Callback reading one column-delta block via `SiftColDeltaPageReader` under `SIFT_HOST_TRY`.
 pub type TrailReadBlkTryFn = unsafe extern "C" fn(
     ctx: *mut c_void,
     blk: u32,
@@ -27,24 +18,20 @@ pub type TrailReadBlkTryFn = unsafe extern "C" fn(
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 struct PgTrailHost {
     read_fn: TrailReadBlkTryFn,
     read_ctx: *mut c_void,
 }
-
 impl TrailHost for PgTrailHost {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         crate::pg::check_interrupts()
     }
-
     fn read_and_check_page(
         &mut self,
         blk: u32,
         dst: &mut [u8],
     ) -> Result<Option<&'static CStr>, SiftError> {
         let mut why = ptr::null();
-        // SAFETY: `read_fn` wraps `reader.read` in `SIFT_HOST_TRY`; `dst` is 8192 bytes.
         host_call(|eb| unsafe {
             (self.read_fn)(
                 self.read_ctx,
@@ -54,12 +41,9 @@ impl TrailHost for PgTrailHost {
                 eb,
             )
         })?;
-        // SAFETY: `dst` is an 8192-byte page and `why` is null or a static C string.
         Ok(unsafe { crate::common::finish_page_check(dst, why) })
     }
-
     fn check_link(&self, page: &[u8], depth: i32, prev_blk: u32) -> Option<&'static CStr> {
-        // SAFETY: `page` is an 8192-byte column-delta page; returned `why` is null or static C string.
         unsafe {
             let why = sift_col_delta_check_link(page.as_ptr(), depth, prev_blk);
             if why.is_null() {
@@ -70,11 +54,6 @@ impl TrailHost for PgTrailHost {
         }
     }
 }
-
-/// Allocates and finishes opening a `TrailState` handle (`trail_finish` in `maint_pg.c`).
-///
-/// # Safety
-/// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_trail_open(
     part_id: u64,
@@ -88,7 +67,6 @@ pub unsafe fn sift_rs_trail_open(
     out_handle: &mut *mut c_void,
     why_out: &mut *const c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `anchor`, `out_handle`, and `why_out` are valid.
     let (anc, ent_blks_opt, d_blks, pre_ref) = unsafe {
         *out_handle = ptr::null_mut();
         *why_out = ptr::null();
@@ -126,22 +104,11 @@ pub unsafe fn sift_rs_trail_open(
     *out_handle = Box::into_raw(trail).cast::<c_void>();
     Ok(())
 }
-
-/// Drops a `TrailState` handle.
-///
-/// # Safety
-/// `ptr` must be null or returned by `sift_rs_trail_open` and not yet freed.
 pub unsafe fn sift_rs_trail_free(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated by `Box::into_raw` in `sift_rs_trail_open`.
         let _ = unsafe { Box::from_raw(ptr.cast::<TrailState>()) };
     }
 }
-
-/// Reads page `from + idx` of `trail` into its internal buffer and returns a pointer + record count.
-///
-/// # Safety
-/// `ptr` and non-null output pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_trail_read_page(
     ptr: *mut c_void,
@@ -153,7 +120,6 @@ pub unsafe fn sift_rs_trail_read_page(
     first_seq_out: *mut u32,
     why_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(trail) = ptr.cast::<TrailState>().as_mut() else {
             return Ok(());
@@ -163,7 +129,6 @@ pub unsafe fn sift_rs_trail_read_page(
         match trail.read_page_at(&mut host, i)? {
             Ok(nrec) => {
                 let meta = trail.meta_at(i);
-
                 *why_out = ptr::null();
                 *page_out = trail.page_buf.as_ptr().cast::<c_char>();
                 sift_pg_base::guard::write_opt(nrec_out, nrec);
@@ -176,11 +141,6 @@ pub unsafe fn sift_rs_trail_read_page(
         Ok(())
     }
 }
-
-/// Returns summary metadata of `trail` (`npages`, `ndir`, `from`, `nrecords`, `head_gen`, `min_xid`, `prefix_held`).
-///
-/// # Safety
-/// `ptr` may be null; non-null output pointers must be writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_trail_info(
     ptr: *const c_void,
@@ -192,7 +152,6 @@ pub unsafe fn sift_rs_trail_info(
     min_xid_out: *mut u64,
     prefix_held_out: *mut bool,
 ) {
-    // SAFETY: caller guarantees `ptr` is null or valid and non-null outputs are writable.
     unsafe {
         let Some(t) = ptr.cast::<TrailState>().as_ref() else {
             sift_pg_base::guard::write_opt(npages_out, 0);
@@ -211,24 +170,12 @@ pub unsafe fn sift_rs_trail_info(
         sift_pg_base::guard::write_opt(prefix_held_out, t.prefix_held);
     }
 }
-
-/// Sets `trail.from` offset and returns `(blk, nrecords)` of page `idx` if queried.
-///
-/// # Safety
-/// `ptr` must be valid.
 pub unsafe fn sift_rs_trail_set_from(ptr: *mut c_void, from: c_int) {
-    // SAFETY: caller guarantees `ptr` is valid when non-null.
     if let Some(t) = unsafe { ptr.cast::<TrailState>().as_mut() } {
         t.from = from.max(0) as usize;
     }
 }
-
-/// Returns `trail.pages[idx].blk` or `InvalidBlockNumber`, and optionally `nrecords`.
-///
-/// # Safety
-/// `ptr` must be valid; `nrec_out` null or writable.
 pub unsafe fn sift_rs_trail_page_meta(ptr: *const c_void, idx: c_int, nrec_out: &mut u32) -> u32 {
-    // SAFETY: caller guarantees `ptr` is valid when non-null.
     let Some(t) = (unsafe { ptr.cast::<TrailState>().as_ref() }) else {
         return u32::MAX;
     };
@@ -238,29 +185,17 @@ pub unsafe fn sift_rs_trail_page_meta(ptr: *const c_void, idx: c_int, nrec_out: 
     *nrec_out = m.nrecords;
     m.blk
 }
-
-/// Returns `trail.dir_blks[idx]` or `InvalidBlockNumber`.
-///
-/// # Safety
-/// `ptr` must be valid when non-null.
 pub unsafe fn sift_rs_trail_dir_blk_at(ptr: *const c_void, idx: c_int) -> u32 {
-    // SAFETY: caller guarantees `ptr` is valid when non-null.
     unsafe { ptr.cast::<TrailState>().as_ref() }
         .and_then(|t| t.dir_blks.get(idx.max(0) as usize).copied())
         .unwrap_or(u32::MAX)
 }
-
-/// Allocates a `palloc` `SiftExtent[n]` for `trail.pages[from..from+count]` (or all pages if `count <= 0`).
-///
-/// # Safety
-/// `ptr` and `n_out` must be valid.
 pub unsafe fn sift_rs_trail_extents(
     ptr: *const c_void,
     from: c_int,
     count: c_int,
     n_out: &mut c_int,
 ) -> *mut CSiftExtent {
-    // SAFETY: caller guarantees `ptr` is valid and `n_out` is writable.
     unsafe {
         let Some(t) = ptr.cast::<TrailState>().as_ref() else {
             *n_out = 0;
@@ -293,13 +228,7 @@ pub unsafe fn sift_rs_trail_extents(
         buf
     }
 }
-
-/// Copies `trail.dir_blks` into a `palloc` `BlockNumber[]` (for `edit->struct_release`).
-///
-/// # Safety
-/// `ptr` and `ndir_out` must be valid.
 pub unsafe fn sift_rs_trail_copy_dir_blks(ptr: *const c_void, ndir_out: &mut c_int) -> *mut u32 {
-    // SAFETY: caller guarantees `ptr` is valid and `ndir_out` is writable.
     unsafe {
         let Some(t) = ptr.cast::<TrailState>().as_ref() else {
             *ndir_out = 0;

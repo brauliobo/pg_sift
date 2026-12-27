@@ -1,7 +1,4 @@
-//! Split submodule of `merge`.
-
 use super::*;
-
 pub(super) fn build_str_codec(
     sc: &mut CBuildSharedCodecs,
     m: &MergeColState,
@@ -10,7 +7,6 @@ pub(super) fn build_str_codec(
     compress_alg: c_int,
     framed: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let pc = &mut *sc.codecs;
         if m.str_p.len() < 64 || m.total_str_bytes < 4096 || m.non_null_count < 64 {
@@ -24,7 +20,6 @@ pub(super) fn build_str_codec(
         let mut fsst_est = u64::MAX;
         if avg_len < 64 {
             let t = scope_alloc(SIFT_FSST_SIZE, false)?;
-
             sift_fsst_train(
                 t,
                 m.str_p.as_ptr(),
@@ -32,7 +27,6 @@ pub(super) fn build_str_codec(
                 m.str_p.len() as c_int,
                 ptr::null_mut(),
             );
-
             let mut tmp = [0u8; 1024];
             let mut coded = 0u64;
             for (&sp, &sl) in m.str_p.iter().zip(m.str_len.iter()) {
@@ -140,7 +134,6 @@ pub(super) fn build_str_codec(
                         *pc.cdict.add(c) = cdict;
                         *pc.raw.add(c) = dict;
                         *pc.rawlen.add(c) = zlen as u32;
-
                         pc.nentries += 1;
                         return Ok(());
                     }
@@ -155,7 +148,6 @@ pub(super) fn build_str_codec(
         Ok(())
     }
 }
-
 pub(crate) fn p1_build_shared_codecs_impl(
     f: &CF2Rel,
     tier: c_int,
@@ -164,7 +156,6 @@ pub(crate) fn p1_build_shared_codecs_impl(
     blob_lens: *const usize,
     n: c_int,
 ) -> Result<*mut CBuildSharedCodecs, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let old = sift_r3_mcxt_current();
@@ -233,7 +224,6 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     }
                 })
                 .collect();
-
             let mut total_rows = 0u64;
             let mut preagg_rb: *mut CRowBuf = ptr::null_mut();
             for i in 0..n as usize {
@@ -256,7 +246,6 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     )?;
                 }
             }
-
             {
                 let _ = sift_r3_mcxt_switch(sc_cx.cast());
             }
@@ -269,19 +258,16 @@ pub(crate) fn p1_build_shared_codecs_impl(
             sc.dict_hash = scope_alloc(nc * core::mem::size_of::<CDictLookup>(), true)?.cast();
             sc.promos = scope_alloc(nc * core::mem::size_of::<CColPromo>(), true)?.cast();
             sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.cast();
-
             (*sc.codecs).ncols = f.ncols;
             (*sc.codecs).fsst = scope_alloc(nc * core::mem::size_of::<*mut c_void>(), true)?.cast();
             (*sc.codecs).cdict =
                 scope_alloc(nc * core::mem::size_of::<*mut c_void>(), true)?.cast();
             (*sc.codecs).raw = scope_alloc(nc * core::mem::size_of::<*mut u8>(), true)?.cast();
             (*sc.codecs).rawlen = scope_alloc(nc * 4, true)?.cast();
-
             sc.int_card = scope_alloc(nc, true)?.cast();
             sc.total_rows = total_rows;
             sc.non_null = scope_alloc(nc * 8, true)?.cast();
             sc.scope_cols = scope_alloc(nc * core::mem::size_of::<CP1ScopeCol>(), true)?.cast();
-
             for (c, m) in mc.iter().enumerate().take(f.ncols as usize) {
                 let scol = &mut *sc.scope_cols.add(c);
                 let ndv = p1_hll_estimate_impl(m.hll.as_ptr());
@@ -344,7 +330,6 @@ pub(crate) fn p1_build_shared_codecs_impl(
                         _tail: [0; 15],
                     };
                     let mut ok = false;
-
                     sift_r3_p1_promo_infer_try(
                         &col_in,
                         m.str_p.len() as c_int,
@@ -354,7 +339,6 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     if ok {
                         (*sc.promos.add(c)).col = c as u16;
                         *sc.dicts.add(c) = ptr::null_mut();
-
                         sc.npromo += 1;
                     }
                 }
@@ -385,7 +369,6 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     }
                 }
             }
-
             if !preagg_rb.is_null() && (*preagg_rb).n >= 64 {
                 let prb = &mut *preagg_rb;
                 let mut cols: Vec<CColIn> = vec![core::mem::zeroed(); nc];
@@ -436,7 +419,6 @@ pub(crate) fn p1_build_shared_codecs_impl(
             build_dictsec(sc, f, tier)?;
             Ok(sc_ptr)
         })();
-
         {
             let _ = sift_r3_mcxt_switch(old);
             sift_r3_p1_mem_delete_release(tmp.cast());
@@ -448,9 +430,6 @@ pub(crate) fn p1_build_shared_codecs_impl(
         res
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_p1_build_shared_codecs(
     f: *const CF2Rel,
     tier: c_int,
@@ -460,7 +439,6 @@ pub unsafe fn sift_r3_p1_build_shared_codecs(
     n: c_int,
     out: *mut *mut CBuildSharedCodecs,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sc = p1_build_shared_codecs_impl(&*f, tier, local_sums, blobs, blob_lens, n)?;
         *out = sc;

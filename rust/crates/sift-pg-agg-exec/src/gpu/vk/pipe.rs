@@ -1,9 +1,3 @@
-//! Vulkan pipelines, slots, device enumeration/open/close, and `sift_vk_test_dcol`
-//! replacing `src/agg/vk/{pipe,dev,test}.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
 #[allow(unused_imports)]
 use crate::gpu::vk::abi::{
     Buf, CTL_CAP, DEC_WGS, DJ_MAX, K_DEVICE, K_HOST, K_READBACK, K_REBAR, NSLOT, PL_FIXED, PL_N,
@@ -50,11 +44,9 @@ use crate::gpu::vk::abi::{
 };
 use crate::gpu::vk::fast::free_fast;
 use crate::gpu::vk::mem::{account_job_host, buf_free, buf_new, fail};
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
 const NBIND: usize = 12;
-
-// ---- Pipelines & slots (`agg/vk/pipe.c`) ----
-
 pub fn make_pipelines(vk: &mut SiftVk) -> bool {
     let mut bind = [VkDescriptorSetLayoutBinding {
         binding: 0,
@@ -97,7 +89,6 @@ pub fn make_pipelines(vk: &mut SiftVk) -> bool {
         initial_data_size: 0,
         p_initial_data: ptr::null(),
     };
-
     let (Some(mk_pc), Some(mk_dsl), Some(mk_pl), Some(mk_dp), Some(mk_sm), Some(mk_cp)) = (
         vk.fns.create_pipe_cache,
         vk.fns.create_dsl,
@@ -108,8 +99,6 @@ pub fn make_pipelines(vk: &mut SiftVk) -> bool {
     ) else {
         return false;
     };
-
-    // SAFETY: valid Vulkan device and create info structs.
     unsafe {
         let r = mk_pc(vk.dev, &pci, ptr::null(), &mut vk.pipeline_cache);
         if r != VK_SUCCESS {
@@ -168,7 +157,6 @@ pub fn make_pipelines(vk: &mut SiftVk) -> bool {
     }
     true
 }
-
 pub fn compute_pipeline_ci(
     module: VkHandle,
     layout: VkHandle,
@@ -192,7 +180,6 @@ pub fn compute_pipeline_ci(
         base_pipeline_index: 0,
     }
 }
-
 pub fn destroy_vk_obj(
     dev: VkHandle,
     handle: &mut VkHandle,
@@ -201,12 +188,10 @@ pub fn destroy_vk_obj(
     if !handle.is_null()
         && let Some(f) = destroy
     {
-        // SAFETY: valid device and Vulkan object handle.
         unsafe { f(dev, *handle, ptr::null()) };
     }
     *handle = VK_NULL;
 }
-
 pub fn release_host_vec<T>(vk: &mut SiftVk, v: &mut Vec<T>) {
     if !v.is_empty() {
         let cap = (v.len() * core::mem::size_of::<T>()) as i64;
@@ -214,7 +199,6 @@ pub fn release_host_vec<T>(vk: &mut SiftVk, v: &mut Vec<T>) {
         account_job_host(vk, -cap);
     }
 }
-
 pub fn free_pipelines(vk: &mut SiftVk) {
     free_fast(vk);
     let dev = vk.dev;
@@ -227,7 +211,6 @@ pub fn free_pipelines(vk: &mut SiftVk) {
     destroy_vk_obj(dev, &mut vk.pl, vk.fns.destroy_pl);
     destroy_vk_obj(dev, &mut vk.dsl, vk.fns.destroy_dsl);
 }
-
 pub fn bind_buffers(vk: &mut SiftVk) -> bool {
     vk.unbound = false;
     let Some(update_ds) = vk.fns.update_ds else {
@@ -270,12 +253,10 @@ pub fn bind_buffers(vk: &mut SiftVk) -> bool {
             w[i].dst_binding = i as u32;
             w[i].p_buffer_info = &bi[i];
         }
-        // SAFETY: valid device and initialized write descriptor sets.
         unsafe { update_ds(vk.dev, NBIND as u32, w.as_ptr(), 0, ptr::null()) };
     }
     true
 }
-
 pub fn ensure_work(vk: &mut SiftVk, slot_idx: usize) -> bool {
     if !vk.slot[slot_idx].work.b.is_null() {
         return true;
@@ -294,7 +275,6 @@ pub fn ensure_work(vk: &mut SiftVk, slot_idx: usize) -> bool {
     vk.slot[slot_idx].work = b;
     bind_buffers(vk)
 }
-
 pub fn ensure_res(vk: &mut SiftVk, mut words: u64) -> bool {
     if !vk.res.b.is_null() && words <= vk.res_words {
         return true;
@@ -312,7 +292,6 @@ pub fn ensure_res(vk: &mut SiftVk, mut words: u64) -> bool {
     buf_free(vk, &mut rinit);
     buf_free(vk, &mut rhost);
     vk.res_words = 0;
-
     if !buf_new(vk, &mut res, words * 8, st | tsrc | tdst, K_DEVICE)
         || !buf_new(vk, &mut rinit, words * 8, tsrc, K_HOST)
         || !buf_new(vk, &mut rhost, words * 8, tdst, K_READBACK)
@@ -328,7 +307,6 @@ pub fn ensure_res(vk: &mut SiftVk, mut words: u64) -> bool {
     vk.res_words = words;
     bind_buffers(vk)
 }
-
 fn alloc_buf_if_null(
     vk: &mut SiftVk,
     is_null: bool,
@@ -345,7 +323,6 @@ fn alloc_buf_if_null(
     }
     Some(Some(b))
 }
-
 pub fn slots_alloc(vk: &mut SiftVk) -> bool {
     let st = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     let tsrc = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
@@ -405,7 +382,6 @@ pub fn slots_alloc(vk: &mut SiftVk) -> bool {
     }
     bind_buffers(vk)
 }
-
 pub fn slots_release(vk: &mut SiftVk) {
     for k in 0..NSLOT {
         let mut bufs = [
@@ -436,7 +412,6 @@ pub fn slots_release(vk: &mut SiftVk) {
     release_host_vec(vk, &mut topn);
     vk.res_words = 0;
 }
-
 pub fn make_slots(vk: &mut SiftVk) -> bool {
     let fi = VkFenceCreateInfo {
         s_type: VK_STYPE_FENCE_CREATE_INFO,
@@ -485,7 +460,6 @@ pub fn make_slots(vk: &mut SiftVk) -> bool {
             ..ai_c
         };
         let check = |vk: &mut SiftVk, op: &str, r: i32| r == VK_SUCCESS || fail(vk, op, r);
-        // SAFETY: valid device and pool handles.
         unsafe {
             let r = alloc_cb(vk.dev, &ai_c, &mut vk.slot[k].ccb);
             if !check(vk, "vkAllocateCommandBuffers", r) {
@@ -518,7 +492,6 @@ pub fn make_slots(vk: &mut SiftVk) -> bool {
     }
     slots_alloc(vk)
 }
-
 pub fn free_slots(vk: &mut SiftVk) {
     slots_release(vk);
     let dev = vk.dev;

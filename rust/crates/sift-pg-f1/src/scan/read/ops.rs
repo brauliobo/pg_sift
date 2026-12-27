@@ -1,9 +1,6 @@
 use super::*;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::ffi::CItemPointerData;
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub(crate) unsafe fn sift_rs_col_read_idx(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -12,7 +9,6 @@ pub(crate) unsafe fn sift_rs_col_read_idx(
     vec: *mut SiftColVecC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let arena = src_field((*cu).src, CS_OFF_ARENA);
@@ -22,9 +18,6 @@ pub(crate) unsafe fn sift_rs_col_read_idx(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_read(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -32,7 +25,6 @@ pub unsafe extern "C" fn sift_rs_col_read(
     vec: *mut SiftColVecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let arena = src_field((*cu).src, CS_OFF_ARENA);
@@ -42,16 +34,9 @@ pub unsafe extern "C" fn sift_rs_col_read(
         }
     }
 }
-
-/// # Safety
-/// `unit` must be a valid `SiftColUnit`.
 pub unsafe fn sift_col_unit_lazy_dict(unit: &SiftColUnitC, on: bool) {
-    // SAFETY: Caller supplies a valid `unit`.
     unsafe { (*((*unit).priv_ptr as *mut ColUnitC)).dict_lazy = on };
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_unit_dict_match(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -61,7 +46,6 @@ pub unsafe fn sift_rs_col_unit_dict_match(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let res = (|| -> Result<bool, SiftStatus> {
@@ -102,9 +86,6 @@ pub unsafe fn sift_rs_col_unit_dict_match(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_unit_filter_inline_text(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -115,7 +96,6 @@ pub unsafe fn sift_rs_col_unit_filter_inline_text(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let res = (|| -> Result<bool, SiftStatus> {
@@ -141,9 +121,6 @@ pub unsafe fn sift_rs_col_unit_filter_inline_text(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_read_text(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -151,7 +128,6 @@ pub unsafe fn sift_rs_col_read_text(
     vec: *mut SiftColVecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let res = (|| -> Result<(), SiftStatus> {
@@ -174,13 +150,10 @@ pub unsafe fn sift_rs_col_read_text(
             let vo = vo_p as *mut u64;
             let mut c = core::mem::zeroed::<SiftColVecC>();
             read_sel_impl(cu, col, sel, arena, lazy, &mut c, err)?;
-            let mut sb_buf = ptr::null_mut();
-            let mut sb_len = 0usize;
-            let mut sb_cap = 0usize;
+            let (mut sb_buf, mut sb_len, mut sb_cap) = (ptr::null_mut(), 0usize, 0usize);
             let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY as usize];
             for k in 0..m {
-                let mut s = EMPTY_CSTR.as_ptr() as *const c_char;
-                let mut slen = 0u32;
+                let (mut s, mut slen) = (EMPTY_CSTR.as_ptr() as *const c_char, 0u32);
                 if !(!c.nulls.is_null() && bit_test(c.nulls, k)) {
                     let code = *c.codes.add(k as usize);
                     if lazy {
@@ -230,16 +203,12 @@ pub unsafe fn sift_rs_col_read_text(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_leaf_windowed(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -260,9 +229,6 @@ pub unsafe fn sift_rs_col_leaf_windowed(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_read_rows(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -272,10 +238,8 @@ pub unsafe fn sift_rs_col_read_rows(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let mut idx_p = ptr::null_mut();
+        let (cu, mut idx_p) = ((*unit).priv_ptr as *mut ColUnitC, ptr::null_mut());
         crate::try_status!(palloc_try(
             (m as usize).max(1) * size_of::<u32>(),
             &mut idx_p,
@@ -299,16 +263,12 @@ pub unsafe fn sift_rs_col_read_rows(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_lane_n(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -326,9 +286,6 @@ pub unsafe fn sift_rs_col_lane_n(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub(crate) unsafe fn sift_rs_col_read_lane(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -338,7 +295,6 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
     info: &mut SiftColLaneInfoC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let res = (|| -> Result<(), SiftStatus> {
@@ -430,16 +386,12 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_group_offsets(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut *const u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -456,15 +408,11 @@ pub unsafe extern "C" fn sift_rs_col_group_offsets(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_col_unit_ref(
     unit: *const SiftColUnitC,
     seg: *mut *mut sift_pg_col::host::types::SiftColSegmentC,
     u: &mut u32,
 ) -> bool {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *const ColUnitC;
         if (*cu).seg.is_null() {
@@ -475,9 +423,6 @@ pub unsafe fn sift_col_unit_ref(
         true
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_row_tids(
     unit: *const SiftColUnitC,
     ords: *const u32,
@@ -485,10 +430,8 @@ pub unsafe fn sift_rs_col_row_tids(
     tids: *mut CItemPointerData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let mut kp = ptr::null_mut();
+        let (cu, mut kp) = ((*unit).priv_ptr as *mut ColUnitC, ptr::null_mut());
         crate::try_status!(palloc_try(
             (n as usize).max(1) * size_of::<u64>(),
             &mut kp,
@@ -505,16 +448,12 @@ pub unsafe fn sift_rs_col_row_tids(
         st2
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_tids(
     unit: *const SiftColUnitC,
     sel: *const SiftColSelC,
     tids: *mut CItemPointerData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let nw = (*sel).n.div_ceil(64);
@@ -525,8 +464,7 @@ pub unsafe extern "C" fn sift_rs_col_tids(
                 &mut op,
                 err,
             ));
-            let ords = op as *mut u32;
-            let mut k = 0u32;
+            let (ords, mut k) = (op as *mut u32, 0u32);
             for w in 0..nw {
                 let mut x = *(*sel).bits.add(w as usize);
                 while x != 0 {
@@ -556,22 +494,17 @@ pub unsafe extern "C" fn sift_rs_col_tids(
         SiftStatus::Ok
     }
 }
-
 /// C-ABI mirror of `SiftColUnitIndex`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColUnitIndexC {
     pub v: SiftCUnitViewC,
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_unit_index(
     unit: *const SiftColUnitC,
     out: *mut *mut SiftColUnitIndexC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let v = &(*((*unit).priv_ptr as *const ColUnitC)).v;
         if v.keyed {
@@ -583,10 +516,8 @@ pub unsafe fn sift_rs_col_unit_index(
             sparse += crate::core::unit_read::sift_cunit_page_sparse_len(v, p) as usize;
         }
         let res = (|| -> Result<*mut SiftColUnitIndexC, SiftStatus> {
-            let mut ix_p = ptr::null_mut();
-            let mut rs_p = ptr::null_mut();
-            let mut mo_p = ptr::null_mut();
-            let mut sp_p = ptr::null_mut();
+            let (mut ix_p, mut rs_p) = (ptr::null_mut(), ptr::null_mut());
+            let (mut mo_p, mut sp_p) = (ptr::null_mut(), ptr::null_mut());
             check_status(palloc_try(size_of::<SiftColUnitIndexC>(), &mut ix_p, err))?;
             let rs_bytes = (v.npages as usize + 1) * size_of::<u32>();
             let mo_bytes = (v.npages as usize).max(1) * size_of::<u16>();
@@ -620,9 +551,6 @@ pub unsafe fn sift_rs_col_unit_index(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_unit_index_find(
     ix: *const SiftColUnitIndexC,
     sb: u32,
@@ -630,10 +558,8 @@ pub unsafe fn sift_rs_col_unit_index_find(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let mut row = 0u32;
-        let mut found = 0u32;
+        let (mut row, mut found) = (0u32, 0u32);
         crate::try_status!(cunit_find_rows_try(
             &(*ix).v,
             sb,

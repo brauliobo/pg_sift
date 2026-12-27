@@ -1,42 +1,12 @@
-//! Core root SQL tests (`cache`, `crash_point`, `filter`, `index_format`, `phase`,
-//! `part_lock`, `phases`, `catalog_write`, `ring`, `wal_conflict`), replacing
-//! `src/host_pg/core_test_root_pg.c`.
-
-use crate::crt::test::TestRelation;
-use crate::crt::test::TestRoot;
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::ffi::CItemPointerData;
-
 use crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
-use crate::crt::test::CtResult;
-use crate::crt::test::ct_err;
-use crate::crt::test::ct_err_code;
 use crate::crt::test::f1_store::close_rel;
-use crate::crt::test::fc_arg;
-use crate::crt::test::fc_array_raw;
-use crate::crt::test::fc_bool;
-use crate::crt::test::fc_fxid;
-use crate::crt::test::fc_i32;
-use crate::crt::test::fc_i64;
-use crate::crt::test::fc_jsonb;
-use crate::crt::test::fc_oid;
-use crate::crt::test::fc_text;
-use crate::crt::test::gucs::CRASH_POINT_NAMES;
-use crate::crt::test::gucs::crash_point_armed;
-use crate::crt::test::make_bool_array;
-use crate::crt::test::make_i64_array;
-use crate::crt::test::res_row;
-use crate::crt::test::sift_core_test_guc_var;
-use crate::crt::test::sift_ring_test_start;
-use crate::crt::test::srf_init;
-use crate::crt::test::srf_per_query_mcxt;
-use crate::crt::test::srf_put;
-use crate::crt::test::text_datum;
+use crate::crt::test::gucs::{CRASH_POINT_NAMES, crash_point_armed};
+use crate::crt::test::{
+    CtResult, ct_err, ct_err_code, fc_arg, fc_array_raw, fc_bool, fc_fxid, fc_i32, fc_i64,
+    fc_jsonb, fc_oid, fc_text, make_bool_array, make_i64_array, res_row, sift_core_test_guc_var,
+    sift_ring_test_start, srf_init, srf_per_query_mcxt, srf_put, text_datum,
+};
+use crate::crt::test::{TestRelation, TestRoot};
 use crate::crt::test_harnesses::{
     sift_rs_ring_test_clear, sift_rs_ring_test_count, sift_rs_ring_test_get,
     sift_rs_ring_test_note, sift_rs_ring_test_walk,
@@ -46,7 +16,12 @@ use crate::f1::store::ops::sift_wal_flush_inserted;
 use crate::pg::externs::kill;
 use crate::root::filter::{sift_filter_block, sift_filter_has, sift_filter_sb};
 use crate::root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
-
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::ffi::CItemPointerData;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 const PHASE_TABLE: &[(&str, i32)] = &[
     ("SIFT_TEST_PHASE_COL_BUILD_SCAN", 2),
     ("SIFT_TEST_PHASE_COL_BUILD_WRITE", 3),
@@ -143,56 +118,53 @@ const PHASE_TABLE: &[(&str, i32)] = &[
     ("SIFT_F2_GATE_BUILD_SCAN", 2),
     ("SIFT_F2_GATE_BUILD_WRITE", 3),
 ];
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_crash_point(cp: i32) {
-    if cp != crash_point_armed() {
-        return;
+    unsafe {
+        if cp != crash_point_armed() {
+            return;
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let tag = CRASH_POINT_NAMES
+            .get(cp as usize)
+            .copied()
+            .unwrap_or("unknown");
+        let _ = raise_ereport(
+            PG_ELEVEL_LOG,
+            0,
+            &format!("sift test: crash point {tag}"),
+            None,
+            None,
+            &mut eb,
+        );
+        sift_wal_flush_inserted();
+        use crate::abi::externs::getpid;
+        kill(getpid(), 9);
     }
-    let mut eb = SiftErrBuf::zeroed();
-    let tag = CRASH_POINT_NAMES
-        .get(cp as usize)
-        .copied()
-        .unwrap_or("unknown");
-    let _ = raise_ereport(
-        PG_ELEVEL_LOG,
-        0,
-        &format!("sift test: crash point {tag}"),
-        None,
-        None,
-        &mut eb,
-    );
-    unsafe { sift_wal_flush_inserted() };
-    use crate::abi::externs::getpid;
-
-    unsafe { kill(getpid(), 9) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ring_test_note(site: *const c_char, at: u32) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_ring_test_note(site, at)) };
 }
-
 fn filter_block_has(f: *const c_void, key: u64) -> bool {
-    let blk = (key >> 16) as u32;
-    let fs = unsafe { sift_filter_sb(f.cast(), blk >> SIFT_SB_SHIFT) };
-    if fs.is_null() {
-        return false;
-    }
-    let page = (blk as usize) & (SIFT_SB_PAGES - 1);
-    let off = ((key & 0xFFFF) as usize).saturating_sub(1);
-    let mut mask = [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
     unsafe {
+        let blk = (key >> 16) as u32;
+        let fs = sift_filter_sb(f.cast(), blk >> SIFT_SB_SHIFT);
+        if fs.is_null() {
+            return false;
+        }
+        let page = (blk as usize) & (SIFT_SB_PAGES - 1);
+        let off = ((key & 0xFFFF) as usize).saturating_sub(1);
+        let mut mask = [[0u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
         sift_filter_block(
             f.cast(),
             fs,
             (page / SIFT_BLK_PAGES) as i32,
             mask.as_mut_ptr(),
-        )
-    };
-    ((mask[page % SIFT_BLK_PAGES][off / 64] >> (off & 63)) & 1) != 0
+        );
+        ((mask[page % SIFT_BLK_PAGES][off / 64] >> (off & 63)) & 1) != 0
+    }
 }
-
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         77 => {

@@ -1,27 +1,19 @@
-//! Posting batch buffering and k-way sorted document merge.
-
+use super::io::{attr_cols, io_put_attrs_rs, io_put_rs, io_varint_rs};
+use super::reader::reader_next_doc_rs;
+use super::*;
+use crate::host::{check_interrupts, pg_alloc, pg_mcxt_current, pg_mem_sample, pg_repalloc};
 use crate::status::status_ok;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
-use std::collections::BinaryHeap;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::host::{check_interrupts, pg_alloc, pg_mcxt_current, pg_mem_sample, pg_repalloc};
-
-use super::io::{attr_cols, io_put_attrs_rs, io_put_rs, io_varint_rs};
-use super::reader::reader_next_doc_rs;
-use super::*;
-
+use std::collections::BinaryHeap;
 /* ---- Batch & Merge (`runs/merge.c`) ---- */
-
 pub(super) unsafe fn batch_flush_rs(
     bt: &mut CBatch,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `bt.pw` is valid when `bt.n > 0`.
     unsafe {
         if bt.n > 0 {
             let pos = if bt.haspos {
@@ -48,7 +40,6 @@ pub(super) unsafe fn batch_flush_rs(
     bt.poslen = 0;
     Ok(())
 }
-
 pub(super) unsafe fn put_run_posting_rs(
     bt: &mut CBatch,
     key: u64,
@@ -58,7 +49,6 @@ pub(super) unsafe fn put_run_posting_rs(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `bt.run` is non-null.
     unsafe {
         let run = &mut *bt.run;
         let delta = key.wrapping_sub(bt.prev);
@@ -75,7 +65,6 @@ pub(super) unsafe fn put_run_posting_rs(
     }
     Ok(())
 }
-
 pub(super) unsafe fn batch_put_rs(
     bt: &mut CBatch,
     key: u64,
@@ -85,7 +74,6 @@ pub(super) unsafe fn batch_put_rs(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller provides valid `bt` and `rec[0..len]` when `bt.haspos`.
     unsafe {
         if !bt.run.is_null() {
             return put_run_posting_rs(bt, key, tf, dl, rec, len, err);
@@ -140,11 +128,7 @@ pub(super) unsafe fn batch_put_rs(
     }
     Ok(())
 }
-
-/// # Safety
-/// `bt` must be valid.
 pub unsafe fn sift_rs_r3_batch_flush(bt: *mut CBatch, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller provides valid `bt`.
     unsafe {
         match batch_flush_rs(&mut *bt, err) {
             Ok(()) => SiftStatus::Ok,
@@ -152,9 +136,6 @@ pub unsafe fn sift_rs_r3_batch_flush(bt: *mut CBatch, err: *mut SiftErrBuf) -> S
         }
     }
 }
-
-/// # Safety
-/// `bt` and `rec` (when `bt.haspos`) must be valid.
 pub unsafe fn sift_rs_r3_batch_put(
     bt: *mut CBatch,
     key: u64,
@@ -164,7 +145,6 @@ pub unsafe fn sift_rs_r3_batch_put(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `bt`.
     unsafe {
         match batch_put_rs(&mut *bt, key, tf, dl, rec, len, err) {
             Ok(()) => SiftStatus::Ok,
@@ -172,7 +152,6 @@ pub unsafe fn sift_rs_r3_batch_put(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn out_docs_rs(
     mo: &mut CMergeOut,
@@ -186,7 +165,6 @@ unsafe fn out_docs_rs(
     n: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: slices have length >= `n`, `attrs` has `n * attr_cols(layout)` elements when `layout != 0`.
     unsafe {
         if !mo.sw.is_null() {
             let fdl_ptr = if nf > 0 { fdl.as_ptr() } else { ptr::null() };
@@ -223,7 +201,6 @@ unsafe fn out_docs_rs(
     }
     Ok(())
 }
-
 unsafe fn report_merge_docs_rs(
     mo: &CMergeOut,
     done: u64,
@@ -232,7 +209,6 @@ unsafe fn report_merge_docs_rs(
     if mo.home.is_null() {
         return Ok(());
     }
-    // SAFETY: `mo.home` is valid.
     unsafe {
         let home = &*mo.home;
         if let Some(cb) = home.progress
@@ -247,25 +223,21 @@ unsafe fn report_merge_docs_rs(
     }
     Ok(())
 }
-
 #[derive(Copy, Clone, Eq, PartialEq)]
 struct DocHeapItem {
     key: u64,
     rd: *mut CRunReader,
 }
-
 impl Ord for DocHeapItem {
     fn cmp(&self, other: &Self) -> Ordering {
         other.key.cmp(&self.key)
     }
 }
-
 impl PartialOrd for DocHeapItem {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
-
 pub(super) unsafe fn runs_merge_docs_rs(
     mo: &mut CMergeOut,
     rd: *mut CRunReader,
@@ -273,7 +245,6 @@ pub(super) unsafe fn runs_merge_docs_rs(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let nr = nruns.max(0) as usize;
-    // SAFETY: `rd` holds `nr` valid `CRunReader` structs.
     unsafe {
         let (layout, nf) = if nr > 0 {
             let r0 = &*rd;
@@ -291,15 +262,10 @@ pub(super) unsafe fn runs_merge_docs_rs(
         let mut dl = [0u16; BATCH];
         let mut fdl = [0u16; BATCH * SIFT_MAX_FIELDS];
         let mut nulls = [0u8; BATCH];
-
         let mut order: Vec<*mut CRunReader> = (0..nr).map(|i| rd.add(i)).collect();
         order.sort_by_key(|&p| (*p).klo);
-
         let mut heap: BinaryHeap<DocHeapItem> = BinaryHeap::with_capacity(nr);
-        let mut next = 0usize;
-        let mut n = 0usize;
-        let mut done = 0u64;
-
+        let (mut next, mut n, mut done) = (0usize, 0usize, 0u64);
         loop {
             while next < nr {
                 let top_key = heap.peek().map(|h| h.key);
@@ -331,7 +297,6 @@ pub(super) unsafe fn runs_merge_docs_rs(
             }
             dl[n] = top.ddl;
             n += 1;
-
             if reader_next_doc_rs(top, err)? {
                 heap.push(DocHeapItem {
                     key: top.dkey,
@@ -375,16 +340,12 @@ pub(super) unsafe fn runs_merge_docs_rs(
     }
     Ok(())
 }
-
-/// # Safety
-/// `mo` and `rd[0..nruns]` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_runs_merge_docs(
     mo: *mut CMergeOut,
     rd: *mut CRunReader,
     nruns: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         match runs_merge_docs_rs(&mut *mo, rd, nruns, err) {
             Ok(()) => SiftStatus::Ok,

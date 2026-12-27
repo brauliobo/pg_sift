@@ -1,27 +1,3 @@
-//! Parallel coordinator node (`SiftAggParNode`) lifecycle, estimation, initialization,
-//! row scanning, shutdown, and EXPLAIN stats (replaces Part 1 of `src/host_pg/agg_exec_par_node.c`).
-
-use core::ffi::{CStr, c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
-use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats};
-use crate::host::{sift_agg_par_strategy_name, sift_rs_par_add_u64s};
-use crate::par::dsm::sift_agg_par_dsm_block;
-use crate::scan::stats::{
-    CSiftAggParSummary, CSiftAggParWorkerStats, sift_agg_par_fold_stats,
-    sift_rs_par_summary_to_explain,
-};
-use crate::topn::rows::{
-    sift_agg_rows_bound, sift_agg_rows_set_shared_bound, sift_agg_rows_source,
-    sift_agg_rows_sync_bound,
-};
-use sift_pg_core::sys::runtime::shm_morsel::{sift_morsel_claim, sift_morsel_drain};
-
 use crate::abi::par::{
     CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParOwner, CSiftMorsel, PG_DEBUG1, PG_LOG,
     SAGG_P_ROWS,
@@ -32,31 +8,46 @@ use crate::abi::pg_leaves::{
     sift_agg_par_dsm_reinit, sift_par_budget_close, sift_par_budget_join, sift_par_budget_leave,
     test_phase_gate, u64_p,
 };
+use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats};
+use crate::host::{sift_agg_par_strategy_name, sift_rs_par_add_u64s};
 use crate::host::{
     sift_agg_star_close, sift_agg_star_map, sift_agg_star_reusable, sift_mem_allocset_exact_create,
     sift_mem_commit,
 };
+use crate::par::dsm::sift_agg_par_dsm_block;
 use crate::par::exec::{
     sift_agg_par_next, sift_agg_par_run_end, sift_agg_par_run_new, sift_agg_par_topk_end,
     sift_agg_par_topk_heap, sift_agg_par_topk_new, sift_agg_par_topk_next,
 };
 use crate::par::fold::{sift_agg_par_engine_end, sift_agg_par_engine_make};
+use crate::par::node::*;
 use crate::par::radix::{sift_par_coord_parts_spilled, sift_par_worker_attach_custom};
 use crate::par::units::{
     sift_agg_par_begin_unit, sift_agg_par_read_unit, sift_agg_par_reader,
     sift_agg_par_reader_close, sift_agg_par_unit_excluded,
 };
 use crate::pg::externs::{MemoryContextMemAllocated, parallel_leader_participation};
+use crate::scan::stats::{
+    CSiftAggParSummary, CSiftAggParWorkerStats, sift_agg_par_fold_stats,
+    sift_rs_par_summary_to_explain,
+};
+use crate::topn::rows::{
+    sift_agg_rows_bound, sift_agg_rows_set_shared_bound, sift_agg_rows_source,
+    sift_agg_rows_sync_bound,
+};
+use core::ffi::{CStr, c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-
-use crate::par::node::*;
-
+use sift_pg_core::sys::runtime::shm_morsel::{sift_morsel_claim, sift_morsel_drain};
 pub unsafe fn sift_agg_par_node_initialize(
     pn: *mut CSiftAggParNode,
     pcxt: *mut c_void,
     chunk: *mut c_void,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let gr = granules_of(pn);
@@ -94,13 +85,11 @@ pub unsafe fn sift_agg_par_node_initialize(
         });
     }
 }
-
 pub unsafe fn sift_agg_par_node_reinitialize(
     pn: *mut CSiftAggParNode,
     pcxt: *mut c_void,
     chunk: *mut c_void,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             par_node_end_inner(pn)?;
@@ -151,9 +140,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
         });
     }
 }
-
 pub unsafe fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chunk: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let h = sift_agg_par_dsm_block(chunk).cast::<CSiftAggParDsmHdr>();
@@ -177,13 +164,11 @@ pub unsafe fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chunk: *mut c_v
         });
     }
 }
-
 unsafe fn par_launched_inner(
     o: &mut CSiftAggParOwner,
     cx: *mut HostMemCtx,
     b: *mut crate::abi::par::CSiftParMemBudget,
 ) -> Result<(), SiftError> {
-    // SAFETY: closes budget admission after workers launch.
     unsafe {
         if o.launch.is_null() {
             return Ok(());
@@ -201,23 +186,19 @@ unsafe fn par_launched_inner(
     }
     Ok(())
 }
-
 pub unsafe extern "C" fn sift_agg_par_launched(
     o: *mut CSiftAggParOwner,
     cx: *mut HostMemCtx,
     b: *mut crate::abi::par::CSiftParMemBudget,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe { pwt_pg_entry(|| par_launched_inner(&mut *(o), cx, b)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_next(
     pn: *mut CSiftAggParNode,
     v: *mut u64,
     nl: *mut bool,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if (*(*pn).hdr).alone {
@@ -239,14 +220,9 @@ pub unsafe extern "C" fn sift_agg_par_node_next(
             let res = (|| -> Result<bool, SiftError> {
                 if (*pn).run.is_null() {
                     let eng = &raw mut (*pn).eng;
-                    let sp = (*pn).spec;
-                    let rcx = (*pn).run_cx;
-                    let tcx = (*pn).tuple_cx;
-                    let desc = (*pn).desc;
-                    let hdr = (*pn).hdr;
-                    let srcs = (*pn).sources;
-                    let star = (*pn).star;
-                    let snap = (*pn).snap;
+                    let (sp, rcx, tcx) = ((*pn).spec, (*pn).run_cx, (*pn).tuple_cx);
+                    let (desc, hdr, srcs) = ((*pn).desc, (*pn).hdr, (*pn).sources);
+                    let (star, snap) = ((*pn).star, (*pn).snap);
                     c_try(|| {
                         sift_agg_par_engine_make(eng, sp, rcx, tcx, desc, hdr, srcs, star, snap)
                     })?;
@@ -273,14 +249,12 @@ pub unsafe extern "C" fn sift_agg_par_node_next(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_rows(
     pn: *mut CSiftAggParNode,
     rows: *mut c_void,
     st: *mut CSiftAggScanStats,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let b = &raw mut (*(*pn).hdr).mem_budget;
@@ -366,9 +340,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
         });
     }
 }
-
 unsafe fn par_node_end_inner(pn: *mut CSiftAggParNode) -> Result<(), SiftError> {
-    // SAFETY: releases star, run, topk, engine, and `run_cx`.
     unsafe {
         if !(*pn).star.is_null() {
             let st = (*pn).star;
@@ -394,15 +366,11 @@ unsafe fn par_node_end_inner(pn: *mut CSiftAggParNode) -> Result<(), SiftError> 
     }
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_node_end(pn: *mut CSiftAggParNode) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe { pwt_pg_entry(|| par_node_end_inner(pn)) };
 }
-
 pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let h = (*pn).hdr;
@@ -483,12 +451,10 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
         });
     }
 }
-
 pub unsafe fn sift_agg_par_node_explain(
     par: *const CSiftAggParNode,
     ex: *mut CSiftAggExplainStats,
 ) {
-    // SAFETY: `par` and `ex` are valid.
     unsafe {
         let mut ps: CSiftAggParSummary = core::mem::zeroed();
         sift_agg_par_node_summary(par, &raw mut ps);

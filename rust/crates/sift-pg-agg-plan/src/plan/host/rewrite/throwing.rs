@@ -1,26 +1,15 @@
-//! Throwing `pg_try` backend for `agg::plan::host::rewrite`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::pg;
-use core::ffi::c_void;
-
-use sift_host::SiftError;
-
+use super::u2p;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{fd_set_batch, list_length, list_ptr};
 use crate::plan::host::fields::*;
-
-use super::u2p;
-
-/// Sets `NodeTag(p) = T_DistinctExpr` without needing a separate C op.
+use crate::plan::host::pg;
+use core::ffi::c_void;
+use sift_host::SiftError;
 pub fn set_distinct_tag(p: *mut c_void) {
     let t = sift_pg_sys::pg_layout().t_distinctexpr as u32;
-    // SAFETY: `p` is a valid PG `Node *` whose first field is `NodeTag` (`u32`).
     unsafe { *p.cast::<u32>() = t };
 }
-
-/// Initializes `CustomPath` (`pathtype = T_CustomScan`, `methods = c`, `custom_paths = d`).
 pub fn set_custom_path_init(p: *mut c_void, methods: u64, custom_paths: u64) {
     let t = sift_pg_sys::pg_layout().t_customscan as u32;
     fd_set_batch(
@@ -32,7 +21,6 @@ pub fn set_custom_path_init(p: *mut c_void, methods: u64, custom_paths: u64) {
         ],
     );
 }
-
 #[inline]
 pub(crate) fn is_const_list(n: u64) -> bool {
     let layout = sift_pg_sys::pg_layout();
@@ -46,7 +34,6 @@ pub(crate) fn is_const_list(n: u64) -> bool {
         ap_host::read::node_tag(list_ptr(elements.cast(), i as i64)) as i32 == layout.t_const
     })
 }
-
 pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| args.get(i).copied().unwrap_or(0);
     let mut out = [0u64; 4];

@@ -1,6 +1,3 @@
-//! C-ABI of the aggregate source kernels of `src/col/f2/agg/{bridge,member}.c`, backed by
-//! `sift_f2_agg::scan::{source_batch, map_match}`. None of them calls PostgreSQL.
-
 pub(crate) mod bridge;
 mod bridge_run;
 pub(crate) mod source;
@@ -8,32 +5,27 @@ mod source_run;
 pub(crate) mod topn;
 mod topn_abi;
 mod topn_scan;
-
+use crate::map::abi::make_str_view;
+use crate::source::pred::CColView;
 pub use bridge::*;
-pub use source::*;
-pub use topn::*;
-
 use core::ffi::{c_int, c_void};
 use core::slice;
-
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE};
+use sift_abi::format::SIFT_ZONE_NONE;
 use sift_f2_agg::scan::map_match::{MapRows, MapSlice, NO_ELEM, dict_code};
 use sift_f2_agg::scan::source_batch::{
     BoundTest, IntZone, SortCell, bound_tests, cmp_sort_cells, cover_valid, fill_valid,
     fill_values, mark_numeric_nans, set_bit, zone_excludes,
 };
 use sift_f2_agg::scan::{SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE};
-
-use crate::map::abi::make_str_view;
-use crate::source::pred::CColView;
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
-use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE};
-use sift_abi::format::SIFT_ZONE_NONE;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_agg_plan::plan::group::root::CSiftAggBound;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };
-
+pub use source::*;
+pub use topn::*;
 const _: () = {
     assert!(size_of::<CColView>() == 96);
     assert!(size_of::<SiftZone>() == 24);
@@ -42,37 +34,20 @@ const _: () = {
     assert!(size_of::<CSiftAggBound>() == 32);
     assert!(size_of::<CSiftGranuleDict>() == 40);
 };
-
-/// An empty slice for a zero length, so a NULL array of an empty input is accepted.
-///
-/// # Safety
-/// When `n > 0`, `p` must point to `n` initialized elements that nothing writes meanwhile.
 unsafe fn view<'a, T>(p: *const T, n: usize) -> &'a [T] {
     if n == 0 {
         &[]
     } else {
-        // SAFETY: the caller guarantees `n` readable elements.
         unsafe { slice::from_raw_parts(p, n) }
     }
 }
-
-/// # Safety
-/// As [`view`], and nothing else reads or writes the elements meanwhile.
 unsafe fn view_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T] {
     if n == 0 {
         &mut []
     } else {
-        // SAFETY: the caller guarantees `n` exclusive elements.
         unsafe { slice::from_raw_parts_mut(p, n) }
     }
 }
-
-/// Fills rows `k0 .. k0 + n` of a batch column of type `ty` from rows `r0 ..` of its leaf;
-/// false when a numeric leaf holds a number outside its typmod.
-///
-/// # Safety
-/// `v` covers `r0 + n` rows of the array `ty` reads; `data`, `valid` and `nan` cover
-/// `k0 + n` rows.
 pub(crate) unsafe fn source_fill_col_rust(
     v: *const CColView,
     r0: c_int,
@@ -87,7 +62,6 @@ pub(crate) unsafe fn source_fill_col_rust(
 ) -> bool {
     let (r0, n, k0) = (r0 as usize, n as usize, k0 as usize);
     let words = (k0 + n).div_ceil(64);
-    // SAFETY: the caller's contract; each array is read at `r0 + j` only for a row with a value.
     unsafe {
         let v = &*v;
         let isnull = view(v.isnull.add(r0), n);
@@ -134,12 +108,6 @@ pub(crate) unsafe fn source_fill_col_rust(
     }
     true
 }
-
-/// Fills rows `k0 ..` of a mask input: of a key leaf whether the row has the key, else
-/// whether its boolean is true (NULL for a NULL row).
-///
-/// # Safety
-/// `v` covers `r0 + n` rows; `bits` and `valid` cover `k0 + n` rows.
 pub(crate) unsafe fn source_fill_mask_rust(
     v: *const CColView,
     r0: c_int,
@@ -151,7 +119,6 @@ pub(crate) unsafe fn source_fill_mask_rust(
 ) {
     let (r0, n, k0) = (r0 as usize, n as usize, k0 as usize);
     let words = (k0 + n).div_ceil(64);
-    // SAFETY: the caller's contract.
     unsafe {
         let v = &*v;
         let bits = view_mut(bits, words);
@@ -167,11 +134,6 @@ pub(crate) unsafe fn source_fill_mask_rust(
         }
     }
 }
-
-/// Whether the zones of the leaves of the bounds rule out every row of granule `g`.
-///
-/// # Safety
-/// `bounds` and `zones` hold `nbounds` entries; a non-NULL zone array covers granule `g`.
 pub(crate) unsafe fn source_ruled_out_rust(
     bounds: *const CSiftAggBound,
     nbounds: c_int,
@@ -180,7 +142,6 @@ pub(crate) unsafe fn source_ruled_out_rust(
     nrows: u32,
 ) -> bool {
     let n = nbounds as usize;
-    // SAFETY: the caller's contract.
     unsafe {
         view(bounds, n).iter().zip(view(zones, n)).any(|(b, &z)| {
             if z.is_null() {
@@ -202,11 +163,6 @@ pub(crate) unsafe fn source_ruled_out_rust(
         })
     }
 }
-
-/// Widens `*lo ..= *hi` (empty when `*lo > *hi`) to the valid values of a column.
-///
-/// # Safety
-/// `data` and `valid` cover `n` rows.
 pub(crate) unsafe fn source_cover_rust(
     data: *const i64,
     valid: *const u64,
@@ -215,7 +171,6 @@ pub(crate) unsafe fn source_cover_rust(
     hi: &mut i64,
 ) {
     let n = n as usize;
-    // SAFETY: the caller's contract.
     unsafe {
         let mut range = (*lo <= *hi).then_some((*lo, *hi));
         cover_valid(view(data, n), view(valid, n.div_ceil(64)), &mut range);
@@ -224,11 +179,7 @@ pub(crate) unsafe fn source_cover_rust(
         }
     }
 }
-
-/// # Safety
-/// `v` is a leaf view covering row `r` with the array of its kind.
 fn sort_cell<'a>(v: &CColView, r: usize) -> SortCell<'a> {
-    // SAFETY: the caller's contract.
     unsafe {
         if *v.isnull.add(r) {
             return SortCell::Null;
@@ -240,11 +191,6 @@ fn sort_cell<'a>(v: &CColView, r: usize) -> SortCell<'a> {
         }
     }
 }
-
-/// Compares row `ra` of the leaves `a` with row `rb` of the leaves `b` by the key leaves.
-///
-/// # Safety
-/// `a` and `b` are indexed by leaf id and cover the rows; `key_cols` holds `nkey` leaf ids.
 pub(crate) unsafe fn source_cmp_rows_rust(
     a: *const CColView,
     ra: c_int,
@@ -253,7 +199,6 @@ pub(crate) unsafe fn source_cmp_rows_rust(
     key_cols: *const u16,
     nkey: c_int,
 ) -> c_int {
-    // SAFETY: the caller's contract.
     unsafe {
         view(key_cols, nkey as usize)
             .iter()
@@ -267,13 +212,6 @@ pub(crate) unsafe fn source_cmp_rows_rust(
             .map_or(0, |o| o as c_int)
     }
 }
-
-/// Writes the predicates of the bounds on leaves `cols`, their constants into `vals`;
-/// returns how many.
-///
-/// # Safety
-/// `bounds` and `cols` hold `nbounds` entries; `preds` has room for three of each bound and
-/// `vals`, zeroed, for as many.
 pub(crate) unsafe fn bound_preds_rust(
     bounds: *const CSiftAggBound,
     cols: *const c_int,
@@ -282,7 +220,6 @@ pub(crate) unsafe fn bound_preds_rust(
     vals: *mut SiftColValue,
 ) -> c_int {
     let mut n = 0usize;
-    // SAFETY: the caller's contract.
     unsafe {
         let bounds = view(bounds, nbounds as usize);
         for (b, &col) in bounds.iter().zip(view(cols, nbounds as usize)) {
@@ -313,17 +250,11 @@ pub(crate) unsafe fn bound_preds_rust(
     }
     n as c_int
 }
-
-/// The code of `name` in the dictionary, `UINT32_MAX` when no string of it is `name`.
-///
-/// # Safety
-/// `dict` is a valid dictionary and `name` holds `len` bytes.
 pub(crate) unsafe fn dict_code_rust(
     dict: *const CSiftGranuleDict,
     name: *const u8,
     len: u32,
 ) -> u32 {
-    // SAFETY: the caller's contract; `off` holds `n + 1` offsets into `bytes`.
     unsafe {
         let d = &*dict;
         let off = view(d.off, d.n as usize + 1);
@@ -331,15 +262,6 @@ pub(crate) unsafe fn dict_code_rust(
         dict_code(off, bytes, view(name, len as usize)).unwrap_or(NO_ELEM)
     }
 }
-
-/// The element of the map of each row of a slice that holds the key `name`, by its
-/// dictionary code `code` when the key leaf is read as codes. Returns the number of
-/// matched elements written to `elems`.
-///
-/// # Safety
-/// `parent_null` covers `nparents` rows and `offsets` one more; `keys` covers `nelems`
-/// elements; `mask` covers `n` rows and `off + n <= nparents`; `elem`, `lost` and `elems`
-/// hold `n` initialized entries.
 pub(crate) unsafe fn member_match_rust(
     parent_null: *const bool,
     offsets: *const u32,
@@ -359,7 +281,6 @@ pub(crate) unsafe fn member_match_rust(
     any: &mut bool,
 ) -> c_int {
     let (nparents, n) = (nparents as usize, n as usize);
-    // SAFETY: the caller's contract; a key's bytes are read only for a key that is there.
     unsafe {
         let keys = &*keys;
         let rows = MapRows {

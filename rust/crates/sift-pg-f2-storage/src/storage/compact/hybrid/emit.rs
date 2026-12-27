@@ -1,25 +1,3 @@
-//! FFI bridge for `sift-f2-compact::hybrid_emit_ops` and direct `SiftHybridIn` consumers
-//! backing `src/col/f2/compact/{hybrid_write,hybrid_splice,hybrid_dict,hybrid_point}.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_compact::hybrid_codecs::{
-    HybColStatsBuilder, PassPartColStat, hyb_granule_codec_bad, splice_key_marks_bytes,
-};
-use sift_f2_compact::hybrid_emit::EmitInPartMeta;
-use sift_f2_compact::hybrid_emit::EmitOutGranMeta;
-use sift_f2_compact::hybrid_emit::ExcRaw;
-use sift_f2_compact::hybrid_emit::RangeZoneRaw;
-use sift_f2_compact::hybrid_emit::RowVerRaw;
-use sift_f2_compact::hybrid_emit::TStrideRaw;
-use sift_f2_compact::hybrid_emit::ZoneRaw;
-use sift_f2_compact::hybrid_emit::assemble_emit_granule_meta;
-use sift_f2_compact::skip_splice::{SkipInPart, SkipOutGran, splice_skip_index_section};
-
-use sift_f2_wire::tags::SiftSectionTag;
-
 use crate::f2::storage::abi::base::{
     CCrcSecInput, CDictEnc, CGranuleDesc, CPartBuf, SEC_COMPACT_SOURCE_GENS,
     SEC_GRANULE_SOURCE_GENS, SEC_GRANULES, pg_alloc, sift_f2d_part_buf_append_try,
@@ -41,7 +19,18 @@ use crate::f2::storage::meta::mstats::{
 use crate::f2::storage::meta::mstats_build::sift_mstats_merge;
 use crate::f2::storage::meta::stats::{SiftColStatsC, sift_col_stats_get, sift_col_stats_open};
 use crate::guard::opt_slice;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_compact::hybrid_codecs::{
+    HybColStatsBuilder, PassPartColStat, hyb_granule_codec_bad, splice_key_marks_bytes,
+};
+use sift_f2_compact::hybrid_emit::{
+    EmitInPartMeta, EmitOutGranMeta, ExcRaw, RangeZoneRaw, RowVerRaw, TStrideRaw, ZoneRaw,
+    assemble_emit_granule_meta,
+};
+use sift_f2_compact::skip_splice::{SkipInPart, SkipOutGran, splice_skip_index_section};
+use sift_f2_wire::tags::SiftSectionTag;
 unsafe fn push_sec(
     secs: *mut CCrcSecInput,
     nsec_inout: &mut c_int,
@@ -49,7 +38,6 @@ unsafe fn push_sec(
     data: *const c_void,
     len: u64,
 ) {
-    // SAFETY: caller guarantees `secs` has spare capacity and `nsec_inout` is writable.
     unsafe {
         let idx = *nsec_inout as usize;
         *secs.add(idx) = CCrcSecInput {
@@ -66,7 +54,6 @@ unsafe fn push_sec(
         *nsec_inout += 1;
     }
 }
-
 /// C-ABI mirror of `SiftKeyMarks` (`src/col/f2/key/marks.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -87,7 +74,6 @@ pub struct CSiftKeyMarks {
     pub sub_off: *const u32,
     pub sub_base: *const u8,
 }
-
 /// Full C-ABI mirror of `SiftHybridIn` (`src/col/f2/journal.h`, 632 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -130,14 +116,8 @@ pub struct CSiftHybridIn {
     pub force_rewrite: bool,
     pub _pad4: [u8; 7],
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftKeyMarks>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftHybridIn>() == 632);
-
-/// Assembles `zones`, `excs`, `rz`, `tstride_off`, `tstrides`, and `vers` for `emit_subpart`.
-///
-/// # Safety
-/// `in_parts` holds `ngens`; `grans` holds `ng`; output pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
     in_parts: *const CSiftHybridIn,
@@ -153,7 +133,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
     tstrides_buf: *mut CPartBuf,
     vers_buf: *mut CPartBuf,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let null_out = zones_out.is_null()
             || excs_buf.is_null()
@@ -166,7 +145,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
         }
         let (np, nc, ngr) = (ngens.max(0) as usize, ncols.max(0) as usize, ng as usize);
         let (cins, cgrs) = (opt_slice(in_parts, np), opt_slice(grans, ngr));
-
         let mut ins_meta = Vec::with_capacity(np);
         for hin in cins {
             let zlen = nc.saturating_mul(hin.ngranules as usize);
@@ -218,7 +196,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
                 vers,
             });
         }
-
         let asm = assemble_emit_granule_meta(&ins_meta, &outs_meta, nc, has_tstride);
         let zbytes = asm.zones.len().max(1) * 24;
         let mut eb_alloc = SiftErrBuf::default();
@@ -235,10 +212,8 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
             ptr::copy_nonoverlapping(asm.zones.as_ptr(), zptr.cast::<ZoneRaw>(), asm.zones.len());
         }
         let toff_ptr = pg_dup_slice(&asm.tstride_off)?;
-
         *zones_out = zptr;
         *tstride_off_out = toff_ptr;
-
         let append_buf =
             |buf: *mut CPartBuf, ptr: *const u8, len: usize| -> Result<(), sift_host::SiftError> {
                 if len == 0 {
@@ -262,8 +237,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
         Ok(())
     }
 }
-
-/// Shared granule header codec-mismatch check (`hybrid_dict.c` & `hybrid.c`).
 pub(crate) fn check_granule_codec_bad_inner(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -271,7 +244,6 @@ pub(crate) fn check_granule_codec_bad_inner(
     cdiff: &[u8],
     nc: usize,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let gs = sift_f2d_part_section(part, SEC_GRANULES);
         let hdrlen = 16 + (nc + 1) * 16;
@@ -280,7 +252,6 @@ pub(crate) fn check_granule_codec_bad_inner(
         }
         let sec_off = (*gs).off;
         let mut hbuf = vec![0u8; hdrlen];
-
         sift_f2d_part_read_bytes_try(
             rel,
             part,
@@ -303,7 +274,6 @@ pub(crate) fn check_granule_codec_bad_inner(
         Ok(hyb_granule_codec_bad(&encs, &nn, cdiff))
     }
 }
-
 fn splice_marks(
     nkey_cols: u8,
     key_bytes: u8,
@@ -332,11 +302,6 @@ fn splice_marks(
     }
     splice_key_marks_bytes(nkey_cols, key_bytes, &key_los, &key_his, exact)
 }
-
-/// Complete `sift_hybrid_splice_skip_index` reading `CSiftHybridIn` + `CSiftHybridOutGran` directly.
-///
-/// # Safety
-/// All arrays match declared counts; output pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_hyb_splice_skip_full(
     in_parts: *const CSiftHybridIn,
@@ -357,7 +322,6 @@ pub unsafe fn sift_rs_hyb_splice_skip_full(
     status_out: *mut c_int,
     bad_part_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_ptr.is_null() || out_len.is_null() || status_out.is_null() || bad_part_out.is_null()
         {
@@ -414,7 +378,6 @@ pub unsafe fn sift_rs_hyb_splice_skip_full(
                 }
             })
             .collect();
-
         match splice_skip_index_section(
             &ips,
             dominant as usize,
@@ -447,23 +410,19 @@ pub unsafe fn sift_rs_hyb_splice_skip_full(
         Ok(())
     }
 }
-
 unsafe fn splice_col_stats(
     cins: &[CSiftHybridIn],
     cgrs: &[CSiftHybridOutGran],
     ncols: u16,
     dicts: *const *const CDictEnc,
 ) -> Result<(*mut u8, u64), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let np = cins.len();
         let ng = cgrs.len() as u32;
         let nc = usize::from(ncols);
         let cdicts = opt_slice(dicts, nc);
-
         let mut b = HybColStatsBuilder::new(nc, ng);
         let mut pass_g = vec![0u32; np];
-
         for og in cgrs {
             b.add_rows(u64::from(og.gd.nrows));
             if og.is_pass {
@@ -497,7 +456,6 @@ unsafe fn splice_col_stats(
                 }
             }
         }
-
         let mut mndv: Vec<SiftMStatsNdv> = (0..nc).map(|_| core::mem::zeroed()).collect();
         let mut has_mndv = vec![false; nc];
         for (p, hin) in cins.iter().enumerate() {
@@ -535,7 +493,6 @@ unsafe fn splice_col_stats(
                 }
             }
         }
-
         for c in 0..nc {
             if has_mndv[c] {
                 let est = sift_mstats_ndv_estimate(&mndv[c]);
@@ -551,19 +508,10 @@ unsafe fn splice_col_stats(
         if ptr.is_null() {
             return Err(oom_err());
         }
-
         sift_pg_base::guard::write_slice(ptr, wire.as_ref());
-
         Ok((ptr, wire.len() as u64))
     }
 }
-
-/// Combined aux-budget + section wiring (`SEC_KEY_MARKS`, `SEC_COL_STATS`, `SEC_MERGEABLE_STATS`,
-/// `SEC_SKIP_INDEX`, `SEC_GRANULE_SOURCE_GENS`/`SEC_COMPACT_SOURCE_GENS`) for `emit_subpart`
-/// (`hybrid_write.c`).
-///
-/// # Safety
-/// All arrays and pointers match `hybrid_write.c` caller invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
     in_parts: *const CSiftHybridIn,
@@ -591,7 +539,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
     skip_status_out: *mut c_int,
     skip_bad_part_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if secs.is_null()
             || nsec_inout.is_null()
@@ -612,7 +559,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             level: 0,
         };
         let nr32 = nrows.min(u64::from(u32::MAX)) as u32;
-
         sift_aux_begin(
             &mut aux,
             gtotal_plus_dict,
@@ -622,7 +568,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             ng,
             2,
         );
-
         let np = ngens.max(0) as usize;
         let (cins, cgrs) = (opt_slice(in_parts, np), opt_slice(grans, ng as usize));
         if let Some(wire) = splice_marks(nkey_cols, key_bytes, cins, cgrs) {
@@ -643,7 +588,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
                 }
             }
         }
-
         let (stats_ptr, stats_len) = splice_col_stats(cins, cgrs, ncols, dicts)?;
         if sift_aux_col_stats(&mut aux, stats_len) {
             push_sec(
@@ -655,7 +599,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             );
             *ext_flags_inout |= 1 << 2;
         }
-
         if np > 0 && cins.iter().all(|h| !h.ms_blob.is_null()) {
             let blobs: Vec<*const c_void> = cins.iter().map(|h| h.ms_blob.cast_const()).collect();
             let lens: Vec<u64> = cins.iter().map(|h| h.ms_len).collect();
@@ -674,15 +617,11 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
                 );
             }
         }
-
-        // 4) SEC_SKIP_INDEX
         let sbudget = sift_aux_skip_budget(&aux);
         let agg_cap = off_max.min(64 << 20);
         let auto_cap = sbudget.min(agg_cap);
         let exp_cap = sbudget.max(16 << 20).min(agg_cap).max(auto_cap);
-        let mut swire = ptr::null_mut();
-        let mut swlen = 0u64;
-
+        let (mut swire, mut swlen) = (ptr::null_mut(), 0u64);
         sift_rs_hyb_splice_skip_full(
             in_parts,
             ngens,
@@ -712,8 +651,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
                 swlen,
             );
         }
-
-        // 5) SEC_GRANULE_SOURCE_GENS / SEC_COMPACT_SOURCE_GENS
         if !has_fold && np > 0 {
             let total: u64 = cins.iter().map(|h| h.d.nrows).sum();
             if nrows == total {
@@ -724,7 +661,6 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
                 } else {
                     SEC_COMPACT_SOURCE_GENS
                 };
-
                 push_sec(
                     secs,
                     &mut *(nsec_inout),

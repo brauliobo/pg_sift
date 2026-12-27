@@ -1,6 +1,17 @@
-//! Live C-ABI cutover for `src/col/f1/reader_meta.c`.
-
+use crate::abi::src::SiftColIndexStatsC;
+use crate::abi::ws::{
+    SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COLSRC_MAX_LEAVES,
+    SiftColLeafMemoC, col_att_expr_try, col_index_meta_try, col_ovf_bit, def_arrlen_head,
+    def_arrlen_lane, def_is_image, def_lane_tested, def_shape, def_typid_try, index_meta_copy_try,
+    inval_counter, list_append_ptr_try, list_append_str_try, sift_col_plan_memo,
+    sift_r3_mcxt_switch, sift_scope_time_leaf, tupdesc_attname,
+};
 use crate::common::host_out;
+use crate::common::{invariant_err, pg_alloc_aligned as pg_alloc};
+use crate::core::f1_limit;
+use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
+use crate::seg::SiftColLeafStatsC;
+use crate::table::col::api::SiftColDef;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -11,41 +22,20 @@ use sift_abi::col::{
     SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
 use sift_abi::pg::NAMEDATALEN;
-use std::collections::HashMap;
-
 use sift_host::SiftError;
-
-use crate::abi::src::SiftColIndexStatsC;
-use crate::abi::ws::{
-    SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COLSRC_MAX_LEAVES,
-    SiftColLeafMemoC, col_att_expr_try, col_index_meta_try, col_ovf_bit, def_arrlen_head,
-    def_arrlen_lane, def_is_image, def_lane_tested, def_shape, def_typid_try, index_meta_copy_try,
-    inval_counter, list_append_ptr_try, list_append_str_try, sift_col_plan_memo,
-    sift_r3_mcxt_switch, sift_scope_time_leaf, tupdesc_attname,
-};
-use crate::common::invariant_err;
-use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::core::f1_limit;
-use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
-use crate::seg::SiftColLeafStatsC;
-use crate::table::col::api::SiftColDef;
-
+use std::collections::HashMap;
 #[derive(Default)]
 struct LayoutMemoCache {
     plan: u64,
     entries: HashMap<u32, (u64, *mut SiftSrcLayoutC)>,
 }
-
 thread_local! {
     static LAYOUT_MEMO: RefCell<LayoutMemoCache> = RefCell::new(LayoutMemoCache::default());
 }
-
 #[inline]
 fn leaf_wide(def: &SiftColDef) -> bool {
-    // SAFETY: `def` is a valid `SiftColDef`.
     def.lane == 0 && (def.lanes > 0 || unsafe { def_is_image(def) })
 }
-
 fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
     if leaf_wide(def) {
         return Ok(SCV_CODE);
@@ -70,18 +60,14 @@ fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
         ))),
     }
 }
-
 #[inline]
 fn leaf_hidden(def: &SiftColDef) -> bool {
-    // SAFETY: `def` is valid.
     (def.lane > 0 && !unsafe { def_arrlen_lane(def) }) || (def.flags & SIFT_COLD_FOUND) != 0
 }
-
 unsafe fn path_below(
     path_ptr: *const c_char,
     att_ptr: *const c_char,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (path, att) = (
             CStr::from_ptr(path_ptr).to_bytes(),
@@ -128,7 +114,6 @@ unsafe fn path_below(
         Ok(keys.cast())
     }
 }
-
 fn copy_cstr_buf(src: &[u8], dst: &mut [c_char; NAMEDATALEN]) {
     dst.fill(0);
     let n = src.len().min(NAMEDATALEN - 1);
@@ -136,36 +121,31 @@ fn copy_cstr_buf(src: &[u8], dst: &mut [c_char; NAMEDATALEN]) {
         dst[i] = b as c_char;
     }
 }
-
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
     if needle.is_empty() {
         return true;
     }
     haystack.windows(needle.len()).any(|w| w == needle)
 }
-
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
     }
     haystack.windows(needle.len()).position(|w| w == needle)
 }
-
 fn pg_strdup_bytes(bytes: &[u8]) -> Result<*const c_char, SiftError> {
-    // SAFETY: allocates in `CurrentMemoryContext`.
-    let dst = unsafe { pg_alloc(ptr::null_mut(), bytes.len() + 1, 1, false)? } as *mut u8;
-    // SAFETY: `dst` has `bytes.len() + 1` bytes.
-    unsafe { sift_pg_base::guard::write_cstr(dst, bytes.as_ref()) };
-    Ok(dst.cast())
+    unsafe {
+        let dst = (pg_alloc(ptr::null_mut(), bytes.len() + 1, 1, false)?) as *mut u8;
+        sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
+        Ok(dst.cast())
+    }
 }
-
 pub(crate) unsafe fn src_def_leaf_impl(
     cols: *const SiftColDef,
     i: c_int,
     desc: *const c_void,
     l: &mut SiftSrcLeafC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let def = &*cols.add(i as usize);
         let att_ptr = tupdesc_attname(desc.cast(), c_int::from(def.attno));
@@ -176,7 +156,6 @@ pub(crate) unsafe fn src_def_leaf_impl(
         } else {
             false
         };
-
         l.id = c_int::from(def.id);
         l.attno = c_int::from(def.attno);
         l.parent = c_int::from(def.parent);
@@ -205,7 +184,6 @@ pub(crate) unsafe fn src_def_leaf_impl(
         l.lossy = (def.flags & SIFT_COLD_LOSSY) != 0;
         l.astext = (def.flags & SIFT_COLD_ASTEXT) != 0;
         l.scope = (def.flags & SIFT_COLD_SCOPE) != 0;
-
         if def.kind == SIFT_COLK_GROUP {
             l.kind = if contains_bytes(path_bytes, b".*") {
                 SCL_OBJECT
@@ -258,23 +236,17 @@ pub(crate) unsafe fn src_def_leaf_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_src_def_leaf(
     cols: *const SiftColDef,
     i: c_int,
     desc: *const c_void,
     l: *mut SiftSrcLeafC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { src_def_leaf_impl(cols, i, desc, &mut *l) }
 }
-
 unsafe fn idx_layout_build(
     index: *mut sift_abi::HostRel,
 ) -> Result<*mut SiftSrcLayoutC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut heapoid, mut natts, mut ncols): (u32, c_int, c_int) = (0, 0, 0);
         let mut cols = ptr::null();
@@ -291,7 +263,6 @@ unsafe fn idx_layout_build(
         })?;
         let lay =
             pg_alloc(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), 8, true)? as *mut SiftSrcLayoutC;
-
         (*lay).heapoid = heapoid;
         (*lay).natts = natts;
         let mut attexprs: *mut c_void = ptr::null_mut();
@@ -311,24 +282,20 @@ unsafe fn idx_layout_build(
         for i in 0..ncols {
             src_def_leaf_impl(cols, i, tupdesc.cast(), &mut *leaf_arr.add(i as usize))?;
         }
-
         Ok(lay)
     }
 }
-
 pub(crate) unsafe fn f1_idx_layout_impl(
     index: *mut sift_abi::HostRel,
 ) -> Result<*mut SiftSrcLayoutC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut plan: u64 = 0;
+        let mut plan = 0u64;
         let cx = sift_col_plan_memo(&mut plan);
         if cx.is_null() {
             return idx_layout_build(index);
         }
         let oid = crate::col::pg_prim::sift_cpg_rel_oid(index);
         let inval = inval_counter();
-
         if let Some(hit) = LAYOUT_MEMO.with(|cell| {
             let mut cache = cell.borrow_mut();
             if cache.plan != plan {
@@ -343,7 +310,6 @@ pub(crate) unsafe fn f1_idx_layout_impl(
         }) {
             return Ok(hit);
         }
-
         let old = sift_r3_mcxt_switch(cx);
         let built = idx_layout_build(index);
         sift_r3_mcxt_switch(old);
@@ -359,31 +325,21 @@ pub(crate) unsafe fn f1_idx_layout_impl(
         Ok(lay)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_layout(
     index: *mut sift_abi::HostRel,
     out: *mut *mut SiftSrcLayoutC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let lay = unsafe { f1_idx_layout_impl(index)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = lay };
-    Ok(())
+    unsafe {
+        let lay = f1_idx_layout_impl(index)?;
+        *out = lay;
+        Ok(())
+    }
 }
-
 #[inline]
 fn max_layout_leaves() -> usize {
-    // SAFETY: static NUL-terminated limit name.
     let lim = f1_limit(c"layout_leaves", SIFT_COLSRC_MAX_LEAVES as i64);
     (lim.max(0) as usize).min(SIFT_COLSRC_MAX_LEAVES)
 }
-
-/// Direct C-ABI export of `sift_src_leaf_stats`.
-///
-/// # Safety
-/// `cols`, `ls`, `wovf`, `wjnull`, and `st` must be valid pointers for `ncols` leaves.
 pub unsafe fn sift_src_leaf_stats(
     cols: *const SiftColDef,
     ncols: c_int,
@@ -392,132 +348,127 @@ pub unsafe fn sift_src_leaf_stats(
     wjnull: *const bool,
     st: *mut SiftSrcStatsC,
 ) {
-    let max_leaves = max_layout_leaves();
-    let n = (ncols.max(0) as usize).min(max_leaves);
-    // SAFETY: `st` is valid writable memory.
-    let st = unsafe { &mut *st };
-
-    let ls_arr = ls_base as *const SiftColLeafStatsC;
-
-    for i in 0..n {
-        // SAFETY: `cols[i]` and `ls_arr[i]` are valid.
-        unsafe {
-            let def = &*cols.add(i);
-            let ls = &*ls_arr.add(i);
-
-            let nonnull = ls.nvals - ls.nnull;
-            st.ovf[i] = (ls.has_ovf || *wovf.add(i)) && def.col_type != SIFT_COLT_NUMERIC;
-            st.nokinds[i] = ls.nokinds;
-            st.null_frac[i] = if ls.nvals > 0.0 {
-                (ls.nnull / ls.nvals).min(1.0)
-            } else {
-                0.0
-            };
-            st.rootless[i] = if ls.nvals > 0.0 {
-                ls.rootless * ls.nnull / ls.nvals
-            } else {
-                ls.rootless
-            };
-            st.jnull[i] = ls.has_jnull || ls.nokinds || *wjnull.add(i);
-            if def.kind == SIFT_COLK_GROUP {
-                st.elems_per_row[i] = if ls.has_sum && ls.nvals > 0.0 {
-                    ls.sum / ls.nvals
+    unsafe {
+        let max_leaves = max_layout_leaves();
+        let n = (ncols.max(0) as usize).min(max_leaves);
+        let st = &mut *st;
+        let ls_arr = ls_base as *const SiftColLeafStatsC;
+        for i in 0..n {
+            {
+                let def = &*cols.add(i);
+                let ls = &*ls_arr.add(i);
+                let nonnull = ls.nvals - ls.nnull;
+                st.ovf[i] = (ls.has_ovf || *wovf.add(i)) && def.col_type != SIFT_COLT_NUMERIC;
+                st.nokinds[i] = ls.nokinds;
+                st.null_frac[i] = if ls.nvals > 0.0 {
+                    (ls.nnull / ls.nvals).min(1.0)
                 } else {
                     0.0
                 };
-                if ls.has_range && ls.max >= ls.min {
+                st.rootless[i] = if ls.nvals > 0.0 {
+                    ls.rootless * ls.nnull / ls.nvals
+                } else {
+                    ls.rootless
+                };
+                st.jnull[i] = ls.has_jnull || ls.nokinds || *wjnull.add(i);
+                if def.kind == SIFT_COLK_GROUP {
+                    st.elems_per_row[i] = if ls.has_sum && ls.nvals > 0.0 {
+                        ls.sum / ls.nvals
+                    } else {
+                        0.0
+                    };
+                    if ls.has_range && ls.max >= ls.min {
+                        st.min[i] = ls.min as f64;
+                        st.max[i] = ls.max as f64;
+                    } else {
+                        st.min[i] = 0.0;
+                        st.max[i] = 0.0;
+                    }
+                    continue;
+                }
+                if ls.set_units > 0.0 {
+                    st.set_cover[i] = ls.set_units / ls.set_sampled;
+                    st.set_keys[i] = ls.set_keys / ls.set_units;
+                }
+                st.head_cover[i] = if ls.nunits > 0.0 {
+                    (ls.head_units / ls.nunits).min(1.0)
+                } else {
+                    0.0
+                };
+                st.gord_free[i] = if ls.gord_rows + ls.gord_ends_rows > 0.0 {
+                    ls.gord_free_rows
+                } else {
+                    0.0
+                };
+                st.gord_cover[i] = if ls.nvals > 0.0 {
+                    ((ls.gord_rows - ls.gord_grp_rows + ls.gord_ends_rows + st.gord_free[i])
+                        / ls.nvals)
+                        .min(1.0)
+                } else {
+                    0.0
+                };
+                st.gord_coll[i] = ls.gord_coll;
+                st.gord_group[i] = if ls.nvals > 0.0
+                    && ls.gord_grp_rows > 0.0
+                    && ls.gord_grp_rows + ls.gord_free_rows >= 0.9 * ls.nvals
+                {
+                    ls.gord_gcol
+                } else {
+                    -1
+                };
+                if def.store == SIFT_COLS_STR && !ls.inl {
+                    st.ndistinct[i] = nonnull.min(f64::from(ls.dict_n));
+                } else if def.store == SIFT_COLS_INT
+                    && ls.has_range
+                    && nonnull > 0.0
+                    && !leaf_wide(def)
+                {
+                    let span = (ls.max as f64) - (ls.min as f64) + 1.0;
+                    st.ndistinct[i] = if span <= nonnull { span } else { 0.0 };
                     st.min[i] = ls.min as f64;
                     st.max[i] = ls.max as f64;
-                } else {
-                    st.min[i] = 0.0;
-                    st.max[i] = 0.0;
                 }
-                continue;
-            }
-            if ls.set_units > 0.0 {
-                st.set_cover[i] = ls.set_units / ls.set_sampled;
-                st.set_keys[i] = ls.set_keys / ls.set_units;
-            }
-            st.head_cover[i] = if ls.nunits > 0.0 {
-                (ls.head_units / ls.nunits).min(1.0)
-            } else {
-                0.0
-            };
-            st.gord_free[i] = if ls.gord_rows + ls.gord_ends_rows > 0.0 {
-                ls.gord_free_rows
-            } else {
-                0.0
-            };
-            st.gord_cover[i] = if ls.nvals > 0.0 {
-                ((ls.gord_rows - ls.gord_grp_rows + ls.gord_ends_rows + st.gord_free[i]) / ls.nvals)
-                    .min(1.0)
-            } else {
-                0.0
-            };
-            st.gord_coll[i] = ls.gord_coll;
-            st.gord_group[i] = if ls.nvals > 0.0
-                && ls.gord_grp_rows > 0.0
-                && ls.gord_grp_rows + ls.gord_free_rows >= 0.9 * ls.nvals
-            {
-                ls.gord_gcol
-            } else {
-                -1
-            };
-            if def.store == SIFT_COLS_STR && !ls.inl {
-                st.ndistinct[i] = nonnull.min(f64::from(ls.dict_n));
-            } else if def.store == SIFT_COLS_INT && ls.has_range && nonnull > 0.0 && !leaf_wide(def)
-            {
-                let span = (ls.max as f64) - (ls.min as f64) + 1.0;
-                st.ndistinct[i] = if span <= nonnull { span } else { 0.0 };
-                st.min[i] = ls.min as f64;
-                st.max[i] = ls.max as f64;
             }
         }
-    }
-
-    for i in 0..n {
-        // SAFETY: `ls_arr[i]` and `cols[i]` are valid.
-        unsafe {
-            let ls = &*ls_arr.add(i);
-            if st.ovf[i] && ls.novf > 0.0 {
-                let parent = (*cols.add(i)).parent;
-                let elems = if parent >= 0 {
-                    st.elems_per_row[parent as usize].max(1.0)
-                } else {
-                    1.0
-                };
-                let share = if ls.ovf_vals > 0.0 {
-                    (ls.ovf_slots / ls.ovf_vals * elems).min(1.0)
-                } else {
-                    1.0
-                };
-                st.unheld_rows[i] = st.nrows * (ls.novf / ls.nunits.max(1.0)) * share;
+        for i in 0..n {
+            {
+                let ls = &*ls_arr.add(i);
+                if st.ovf[i] && ls.novf > 0.0 {
+                    let parent = (*cols.add(i)).parent;
+                    let elems = if parent >= 0 {
+                        st.elems_per_row[parent as usize].max(1.0)
+                    } else {
+                        1.0
+                    };
+                    let share = if ls.ovf_vals > 0.0 {
+                        (ls.ovf_slots / ls.ovf_vals * elems).min(1.0)
+                    } else {
+                        1.0
+                    };
+                    st.unheld_rows[i] = st.nrows * (ls.novf / ls.nunits.max(1.0)) * share;
+                }
             }
         }
-    }
-
-    // stats_bygroup
-    for j in 0..n {
-        // SAFETY: `ls_arr[j]` and `ls_arr[giu]` are valid.
-        unsafe {
-            let ls_j = &*ls_arr.add(j);
-            let gi = ls_j.gord_gcol;
-            if ls_j.gord_grp_rows > 0.0 && gi >= 0 && (gi as usize) < n {
-                let giu = gi as usize;
-                let ls_g = &*ls_arr.add(giu);
-                if ls_g.nnull == 0.0
-                    && ls_j.gord_grp_rows + ls_j.gord_free_rows >= 0.999 * ls_g.nvals
-                {
-                    st.gord_bygroup[giu] = true;
-                    if ls_j.gord_free_rows > st.gord_free[giu] {
-                        st.gord_free[giu] = ls_j.gord_free_rows;
+        for j in 0..n {
+            {
+                let ls_j = &*ls_arr.add(j);
+                let gi = ls_j.gord_gcol;
+                if ls_j.gord_grp_rows > 0.0 && gi >= 0 && (gi as usize) < n {
+                    let giu = gi as usize;
+                    let ls_g = &*ls_arr.add(giu);
+                    if ls_g.nnull == 0.0
+                        && ls_j.gord_grp_rows + ls_j.gord_free_rows >= 0.999 * ls_g.nvals
+                    {
+                        st.gord_bygroup[giu] = true;
+                        if ls_j.gord_free_rows > st.gord_free[giu] {
+                            st.gord_free[giu] = ls_j.gord_free_rows;
+                        }
                     }
                 }
             }
         }
     }
 }
-
 unsafe fn fetch_col_index_meta(
     index: *mut sift_abi::HostRel,
 ) -> Result<
@@ -533,9 +484,7 @@ unsafe fn fetch_col_index_meta(
         leaves: ptr::null(),
         scope_leaves: ptr::null(),
     };
-
     let mut stats = SiftColIndexStatsC::default();
-    // SAFETY: `index` is valid; `stats` is 80-byte aligned `SiftColIndexStatsC`.
     let (ncols, cols) = host_out((0, ptr::null()), |(ncols, cols), eb| unsafe {
         col_index_meta_try(
             index,
@@ -548,12 +497,10 @@ unsafe fn fetch_col_index_meta(
     })?;
     Ok((memo, ncols, cols, stats))
 }
-
 pub(crate) unsafe fn f1_idx_stats_impl(
     index: *mut sift_abi::HostRel,
     st: *mut SiftSrcStatsC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (memo, ncols, cols, stats) = fetch_col_index_meta(index)?;
         ptr::write_bytes(st, 0, 1);
@@ -569,7 +516,6 @@ pub(crate) unsafe fn f1_idx_stats_impl(
             } else {
                 0.0
             };
-
         let max_leaves = max_layout_leaves();
         let n = (ncols.max(0) as usize).min(max_leaves);
         let mut wovf = [false; SIFT_COLSRC_MAX_LEAVES];
@@ -588,25 +534,17 @@ pub(crate) unsafe fn f1_idx_stats_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_stats(
     index: *mut sift_abi::HostRel,
     st: *mut SiftSrcStatsC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { f1_idx_stats_impl(index, st) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
     index: *mut sift_abi::HostRel,
     st: *mut SiftSrcStatsC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (memo, ncols, cols, stats) = fetch_col_index_meta(index)?;
         if memo.scope_leaves.is_null() {
@@ -625,7 +563,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
         };
         let wovf = [false; SIFT_COLSRC_MAX_LEAVES];
         let wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
-
         sift_src_leaf_stats(
             cols,
             ncols,
@@ -635,7 +572,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
             st,
         );
         *out = true;
-
         Ok(())
     }
 }

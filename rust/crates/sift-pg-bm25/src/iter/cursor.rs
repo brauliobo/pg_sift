@@ -1,12 +1,3 @@
-//! Per-segment codec cursor tree builders (`seg_cursor`, `seg_rank_cursor`).
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CIterCurs, CSegCurs, CSiftPlan, EN_ALL, EN_AND, EN_LEAF, EN_NOT,
     EN_NOTHING, EN_OR, eval_andnot_cursor, eval_cs_append, eval_op_cursor, eval_phrase_cursor,
@@ -14,7 +5,11 @@ use crate::eval_abi::{
 };
 use crate::host::{pg_alloc, pg_check_stack};
 use crate::liveness::sift_rs_r3_seg_live_cursor;
-
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 unsafe fn leaf_cursor_rs(
     p: &mut CSiftPlan,
     s: usize,
@@ -24,7 +19,6 @@ unsafe fn leaf_cursor_rs(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: `p.leaves`, `p.seg`, `cs`, `ic`, and `cx` are valid.
     unsafe {
         let l: &CEvalLeaf = &*p.leaves.add(leaf_idx);
         let nt = (*l.nterms.add(s)).max(0) as usize;
@@ -73,7 +67,6 @@ unsafe fn leaf_cursor_rs(
         Ok(orc)
     }
 }
-
 unsafe fn all_cursor_rs(
     p: &mut CSiftPlan,
     s: usize,
@@ -81,7 +74,6 @@ unsafe fn all_cursor_rs(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: `p.seg[s]` is valid.
     unsafe {
         let mut c = ptr::null_mut();
         status_ok(sift_rs_r3_seg_live_cursor(
@@ -96,7 +88,6 @@ unsafe fn all_cursor_rs(
         Ok(c)
     }
 }
-
 unsafe fn make_phrase_cursor_rs(
     p: &mut CSiftPlan,
     s: c_int,
@@ -107,7 +98,6 @@ unsafe fn make_phrase_cursor_rs(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: calls `eval_phrase_cursor`.
     unsafe {
         let mut c = ptr::null_mut();
         status_ok(eval_phrase_cursor(p, s, ph, kid, ic, cx, &raw mut c, err))?;
@@ -117,7 +107,6 @@ unsafe fn make_phrase_cursor_rs(
         Ok(c)
     }
 }
-
 pub(crate) unsafe fn seg_cursor_rs(
     p: &mut CSiftPlan,
     s: usize,
@@ -127,7 +116,6 @@ pub(crate) unsafe fn seg_cursor_rs(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: `n` is a valid `EvalNode` tree.
     unsafe {
         status_ok(pg_check_stack(err))?;
         let node = &*n;
@@ -161,10 +149,7 @@ pub(crate) unsafe fn seg_cursor_rs(
         let nch = node.nchild.max(0) as usize;
         let pos = crate::host::host_alloc_typed::<*mut c_void>(cx, nch + 1, false, false, err)?;
         let neg = crate::host::host_alloc_typed::<*mut c_void>(cx, nch.max(1), false, false, err)?;
-        let mut npos = 0usize;
-        let mut nneg = 0usize;
-        let mut dead = false;
-        let mut required = false;
+        let (mut npos, mut nneg, mut dead, mut required) = (0usize, 0usize, false, false);
         for &k in sift_pg_base::guard::opt_slice(node.child, nch) {
             let isnot = (*k).kind == EN_NOT && node.kind == EN_AND;
             required |= node.kind == EN_AND && !isnot;
@@ -223,13 +208,7 @@ pub(crate) unsafe fn seg_cursor_rs(
         Ok(c)
     }
 }
-
-// Exported directly as `iter_filter_sb`.
-
 /* ---- C-ABI entrypoints ---- */
-
-/// # Safety
-/// Caller provides valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_eval_seg_cursor(
     p: *mut CSiftPlan,
@@ -241,7 +220,6 @@ pub unsafe fn sift_rs_r3_eval_seg_cursor(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `seg_cursor_rs`.
     unsafe {
         match seg_cursor_rs(&mut *p, s as usize, n, cs, ic, cx, err) {
             Ok(c) => {
@@ -252,9 +230,6 @@ pub unsafe fn sift_rs_r3_eval_seg_cursor(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe fn sift_rs_r3_seg_rank_cursor(
     p: *mut CSiftPlan,
     s: c_int,
@@ -264,7 +239,6 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let plan = &mut *p;
         let root = match seg_cursor_rs(plan, s as usize, plan.root, cs, ic, cx, err) {

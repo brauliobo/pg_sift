@@ -1,20 +1,12 @@
-//! Thin C-ABI FFI bridge for `src/agg/join/series.h`, backed by
-//! `#![forbid(unsafe_code)]` `sift_planner::join_exec`.
-
+use crate::plan::common::{c_slice, c_slice_mut};
 use core::ptr;
+use sift_abi::agg::SVEC_I32;
 use sift_abi::pg::INT4OID;
+use sift_pg_agg_abi::vector::CSiftVec;
 pub use sift_pg_agg_exec::shared::plan::join_series::CSiftSeriesIn;
-
 use sift_planner::agg2::series_bounds;
 pub use sift_planner::join::exec::CSiftSeriesCursor;
 use sift_planner::join::exec::series_expand;
-
-use sift_abi::agg::SVEC_I32;
-use sift_pg_agg_abi::vector::CSiftVec;
-
-use crate::plan::common::{c_slice, c_slice_mut};
-
-/// Constructs a `SiftSeriesIn` for `type` (`INT4OID` or `INT8OID`) (`sift_series_in`).
 pub extern "C" fn sift_series_in(typid: u32, step: i64, left: bool) -> CSiftSeriesIn {
     let (min, max) = series_bounds(typid == INT4OID);
     CSiftSeriesIn {
@@ -28,14 +20,8 @@ pub extern "C" fn sift_series_in(typid: u32, step: i64, left: bool) -> CSiftSeri
         left,
     }
 }
-
-/// Reads an integer bound at row `r`, returning `None` if NULL.
-///
-/// # Safety
-/// `v` must be valid for row `r`.
 #[inline]
 unsafe fn value_at(v: *const CSiftVec, r: u32) -> Option<i64> {
-    // SAFETY: caller guarantees `v` is valid for row `r`.
     unsafe {
         let vec = &*v;
         if !vec.valid_at(r as usize) {
@@ -48,11 +34,6 @@ unsafe fn value_at(v: *const CSiftVec, r: u32) -> Option<i64> {
         })
     }
 }
-
-/// Expands at most `cap` lateral `generate_series` pairs (`sift_series_expand`).
-///
-/// # Safety
-/// `input`, `cur`, `row`, `val`, and `valid` must be valid pointers for their lengths.
 pub unsafe extern "C" fn sift_series_expand(
     input: *const CSiftSeriesIn,
     cur: *mut CSiftSeriesCursor,
@@ -61,7 +42,6 @@ pub unsafe extern "C" fn sift_series_expand(
     valid: *mut u64,
     cap: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (inp, c) = (&*input, &mut *cur);
         let n = u32::from(inp.n);

@@ -1,31 +1,3 @@
-//! Format 2 tail piece/scope/DV movement and preferred-extent rewrites
-//! (replaces the movement logic of `src/host_pg/f2_tail_pg.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::{SIFT_PARTLIST_CAP, SIFT_SCOPEDIR_CAP};
-use sift_f2_part::SIFT_EXTLIST_CAP;
-use sift_f2_wire::tail_plan::{Pick, Span};
-use sift_host::SiftError;
-
-use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
-use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
-use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{check_eb, err_from_buf};
-use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_stamp;
-use crate::f2::storage::l0::delvec::{CChainStamp, sift_r3_dv_extents};
-use crate::f2::storage::part::base::format_abi::CPartMove;
-use crate::f2::storage::root::pg_prims::{
-    PG_EXCLUSIVE_LOCK, PartChangeLockGuard, mf_find_entry, sift_f2_pg_mf_commit_update_try,
-};
-use crate::guard::opt_slice;
-use crate::host::sift_part_lock_release;
-
 use super::prims::{
     CTailItem, CTailPart, CTailRelSnap, HEADER_ONLY, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED,
     SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT,
@@ -37,28 +9,43 @@ use super::prims::{
     sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_rel_snap_try, sift_tail_invalidate,
     sift_tail_request_derived, tail_blocks_from,
 };
-
+use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
+use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
 use crate::f2::storage::abi::consts::SIFT_PART_COMPACT;
-
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::{check_eb, err_from_buf};
+use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_stamp;
+use crate::f2::storage::l0::delvec::{CChainStamp, sift_r3_dv_extents};
+use crate::f2::storage::part::base::format_abi::CPartMove;
+use crate::f2::storage::root::pg_prims::{
+    PG_EXCLUSIVE_LOCK, PartChangeLockGuard, mf_find_entry, sift_f2_pg_mf_commit_update_try,
+};
+use crate::guard::opt_slice;
+use crate::host::sift_part_lock_release;
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::{SIFT_PARTLIST_CAP, SIFT_SCOPEDIR_CAP};
+use sift_f2_part::SIFT_EXTLIST_CAP;
+use sift_f2_wire::tail_plan::{Pick, Span};
+use sift_host::SiftError;
 struct MetaMoveGuard(*mut c_void);
-
 impl Drop for MetaMoveGuard {
     fn drop(&mut self) {
-        // SAFETY: restores previous `meta_move_rel`.
         unsafe {
             let _ = sift_fsm_meta_move_set(self.0.cast());
         }
     }
 }
-
 struct PartCompactLockGuard {
     rel: *mut HostRel,
     part_id: u64,
 }
-
 impl Drop for PartCompactLockGuard {
     fn drop(&mut self) {
-        // SAFETY: releases non-throwing PG partition lock.
         unsafe {
             sift_part_lock_release(
                 self.rel,
@@ -69,29 +56,24 @@ impl Drop for PartCompactLockGuard {
         }
     }
 }
-
 struct TailDvMove {
     from: Vec<CExtent>,
     to: Vec<CExtent>,
     stamp: CChainStamp,
 }
-
 impl Default for TailDvMove {
     fn default() -> Self {
         Self {
             from: Vec::new(),
             to: Vec::new(),
-            // SAFETY: `CChainStamp` is POD.
             stamp: unsafe { zeroed() },
         }
     }
 }
-
 unsafe fn find_part(
     rel: *mut HostRel,
     it: &CTailItem,
 ) -> Result<Option<(CSiftPartitionEntry, CSiftPartDesc)>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let orig = &*it.entry;
         let Some(entry) = mf_find_entry(rel, orig.part_id, orig.key_lo.as_ptr())? else {
@@ -100,7 +82,6 @@ unsafe fn find_part(
         let mut left = SIFT_TAIL_LIST_PAGES;
         let mut np: c_int = 0;
         let mut parts_ptr = ptr::null_mut();
-
         sift_f2s3_tail_mf_parts_bounded_try(
             rel,
             &entry,
@@ -121,14 +102,11 @@ unsafe fn find_part(
         Ok(found.map(|d| (entry, d)))
     }
 }
-
 unsafe fn dv_stamp_try(rel: *mut HostRel, blk: u32) -> Result<CChainStamp, SiftError> {
     let mut stamp = CChainStamp::default();
-    // SAFETY: `sift_r3_dv_stamp` returns `SiftStatus` without longjmping.
     unsafe { sift_r3_dv_stamp(rel, blk, &mut stamp) }?;
     Ok(stamp)
 }
-
 unsafe fn alloc_pieces(
     rel: *mut HostRel,
     want: u64,
@@ -136,13 +114,11 @@ unsafe fn alloc_pieces(
     whole: Option<&Pick>,
     out: &mut [CExtent],
 ) -> Result<usize, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n: c_int = 0;
         let max = out.len() as c_int;
         let first_cut = whole.map_or(cut, |w| w.below_part);
         let exact = whole.is_none();
-
         sift_f2s3_tail_fsm_alloc_below_try(
             rel,
             want,
@@ -170,7 +146,6 @@ unsafe fn alloc_pieces(
         Ok(usize::try_from(n).unwrap_or(0))
     }
 }
-
 unsafe fn release_extents(rel: *mut HostRel, exts: &[CExtent]) -> Result<(), SiftError> {
     if exts.is_empty() {
         return Ok(());
@@ -181,21 +156,21 @@ unsafe fn release_extents(rel: *mut HostRel, exts: &[CExtent]) -> Result<(), Sif
         &eb,
     )
 }
-
 unsafe fn check_meta_room_or_release(
     rel: *mut HostRel,
     below: u32,
     pages: u32,
     to: &[CExtent],
 ) -> Result<bool, SiftError> {
-    let mut ok = false;
-    unsafe { sift_f2s3_tail_fsm_move_meta_below_try(rel, below, pages, &mut ok) }?;
-    if !ok {
-        unsafe { release_extents(rel, to)? };
+    unsafe {
+        let mut ok = false;
+        (sift_f2s3_tail_fsm_move_meta_below_try(rel, below, pages, &mut ok))?;
+        if !ok {
+            release_extents(rel, to)?;
+        }
+        Ok(ok)
     }
-    Ok(ok)
 }
-
 unsafe fn alloc_below_extents(
     rel: *mut HostRel,
     blocks: u64,
@@ -220,18 +195,15 @@ unsafe fn alloc_below_extents(
     check_eb(st, &eb)?;
     Ok(n)
 }
-
 unsafe fn move_dv(
     rel: *mut HostRel,
     planned: &CSiftPartDesc,
     cut: u32,
 ) -> Result<Option<TailDvMove>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut from_ptr = ptr::null_mut();
         let mut nfrom: c_int = 0;
         let mut eb = SiftErrBuf::zeroed();
-
         sift_r3_dv_extents(
             rel,
             core::ptr::from_ref(planned).cast(),
@@ -283,7 +255,6 @@ unsafe fn move_dv(
         Ok(Some(TailDvMove { from, to, stamp }))
     }
 }
-
 unsafe fn publish_move(
     rel: *mut HostRel,
     it: &CTailItem,
@@ -291,14 +262,12 @@ unsafe fn publish_move(
     mv: &CPartMove,
     dv: &TailDvMove,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let part_id = (*it.entry).part_id;
         let nfreed = usize::try_from(mv.nfreed).unwrap_or(0);
         let mut freed = Vec::with_capacity(nfreed + dv.from.len());
         freed.extend_from_slice(opt_slice(mv.freed, nfreed));
         freed.extend_from_slice(&dv.from);
-
         let matches = {
             let _lock = PartChangeLockGuard::acquire(rel, part_id)?;
             if let Some((entry, cur)) = find_part(rel, it)? {
@@ -339,14 +308,11 @@ unsafe fn publish_move(
                 false
             }
         };
-
         if !matches {
             let nmade = usize::try_from(mv.nmade).unwrap_or(0);
             let made = opt_slice(mv.made, nmade);
-
             release_extents(rel, made)?;
             release_extents(rel, &dv.to)?;
-
             return Ok(false);
         }
         let mut eb = SiftErrBuf::zeroed();
@@ -362,14 +328,12 @@ unsafe fn publish_move(
         Ok(true)
     }
 }
-
 unsafe fn move_pieces_locked(
     rel: *mut HostRel,
     it: &CTailItem,
     cut: u32,
     whole: Option<&Pick>,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((entry, planned)) = find_part(rel, it)? else {
             return Ok(PIECES_SKIPPED);
@@ -467,7 +431,6 @@ unsafe fn move_pieces_locked(
         Ok(if ok { PIECES_MOVED } else { PIECES_SKIPPED })
     }
 }
-
 unsafe fn move_scope(
     rel: *mut HostRel,
     kind: u32,
@@ -476,7 +439,6 @@ unsafe fn move_scope(
     cut: u32,
     whole: Option<&Pick>,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let stream = opt_slice(part.stream, usize::try_from(part.nstream).unwrap_or(0));
@@ -525,8 +487,7 @@ unsafe fn move_scope(
                 &mut eb,
             )
         } else if kind == TAIL_SCOPE_CHUNK {
-            let rblocks = it.scope_root_blocks;
-            let mut root_to = Vec::new();
+            let (rblocks, mut root_to) = (it.scope_root_blocks, Vec::new());
             if rblocks > 0 {
                 let rmax = rblocks.min(SIFT_TAIL_MAX_PIECES) as usize;
                 root_to.resize(rmax, zeroed());
@@ -537,7 +498,6 @@ unsafe fn move_scope(
                 }
                 root_to.truncate(nr);
             }
-
             sift_tail_f2_scope_move_chunk(
                 rel,
                 it.scope_ord,
@@ -580,8 +540,6 @@ unsafe fn move_scope(
         Ok(PIECES_MOVED)
     }
 }
-
-/// Copies pieces at or above `cut` below it without re-encoding.
 pub(super) unsafe fn tail_move_pieces(
     rel: *mut HostRel,
     kind: u32,
@@ -590,15 +548,13 @@ pub(super) unsafe fn tail_move_pieces(
     cut: u32,
     whole: Option<&Pick>,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let prev = sift_fsm_meta_move_set(rel);
         let _guard = MetaMoveGuard(prev);
         let res = if kind == TAIL_SCOPE || kind == TAIL_SCOPE_CHUNK {
             move_scope(rel, kind, it, part, cut, whole)
         } else {
-            let part_id = (*it.entry).part_id;
-            let mut got = false;
+            let (part_id, mut got) = ((*it.entry).part_id, false);
             let mut eb = SiftErrBuf::zeroed();
             let st = sift_f2s3_tail_compact_lock_try(rel, part_id, &mut got, &mut eb);
             if st != SiftStatus::Ok {
@@ -616,8 +572,6 @@ pub(super) unsafe fn tail_move_pieces(
         res
     }
 }
-
-/// Rewrites one holder into preferred extents below `pick.below_part` or `pick.below_cut`.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn tail_move_below(
     rel: *mut HostRel,
@@ -628,7 +582,6 @@ pub(super) unsafe fn tail_move_below(
     horizon: u64,
     keep_dead: bool,
 ) -> Result<(bool, bool), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let max = (span.blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES as u64 + 1) as usize;
         let mut ext: Vec<CExtent> = vec![zeroed(); max];
@@ -669,7 +622,6 @@ pub(super) unsafe fn tail_move_below(
         Ok((true, rewritten))
     }
 }
-
 unsafe extern "C" {
     fn sift_tail_transform_move_event(
         rel: *mut HostRel,

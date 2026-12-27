@@ -1,15 +1,6 @@
-//! Direct C-ABI replacement for `src/agg/hybrid/sel.c` backed by `sift_cost::granule_sel`.
-
 use core::slice;
-pub use sift_pg_agg_abi::plan_hybrid_sel::SiftGranuleSelC;
-
 use sift_cost::{GranuleSelKind, granule_sel_compose};
-
-/// Direct C-ABI replacement for `sift_granule_sel_compose` (`src/agg/hybrid/sel.c`).
-///
-/// # Safety
-/// `out` must be a valid writable pointer; non-null bitmap pointers must have
-/// at least `(nrows + 63) / 64` valid `u64` words.
+pub use sift_pg_agg_abi::plan_hybrid_sel::SiftGranuleSelC;
 pub unsafe extern "C" fn sift_granule_sel_compose(
     out: *mut SiftGranuleSelC,
     nrows: u32,
@@ -21,7 +12,6 @@ pub unsafe extern "C" fn sift_granule_sel_compose(
     derived_ok: bool,
     out_live: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(dst) = out.as_mut() else {
             return;
@@ -32,7 +22,6 @@ pub unsafe extern "C" fn sift_granule_sel_compose(
         let scope_s = (!scope_mask.is_null()).then(|| slice::from_raw_parts(scope_mask, words));
         let text_s = (!text_mask.is_null()).then(|| slice::from_raw_parts(text_mask, words));
         let out_live_s = (!out_live.is_null()).then(|| slice::from_raw_parts_mut(out_live, words));
-
         let res = granule_sel_compose(
             nrows,
             live_s,

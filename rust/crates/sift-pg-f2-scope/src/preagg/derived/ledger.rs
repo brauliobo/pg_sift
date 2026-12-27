@@ -1,11 +1,6 @@
-//! Operations for `src/col/f2/derived/{ledger,ledger_epochs}.c`
-//! via `#![forbid(unsafe_code)]` `sift-f2-derived::ledger_ops`.
-
+use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use sift_f2_derived::ledger_ops::{check_legacy_link_page_header, compute_ledger_publish_meta};
 use sift_f2_wire::epoch_wire::SiftDerivedEpoch as WireEpoch;
-
-use crate::preagg::derived::epochs::SiftDerivedEpoch;
-
 #[inline]
 pub(crate) fn to_wire_epoch(e: &SiftDerivedEpoch) -> WireEpoch {
     WireEpoch {
@@ -16,7 +11,6 @@ pub(crate) fn to_wire_epoch(e: &SiftDerivedEpoch) -> WireEpoch {
         settled: e.settled,
     }
 }
-
 #[inline]
 pub(crate) fn from_wire_epoch(e: WireEpoch) -> SiftDerivedEpoch {
     SiftDerivedEpoch {
@@ -27,9 +21,6 @@ pub(crate) fn from_wire_epoch(e: WireEpoch) -> SiftDerivedEpoch {
         settled: e.settled,
     }
 }
-
-/// Validates a legacy derived link page header (`check_header` in `ledger.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_derived_check_legacy_link_header(
     page_used: usize,
@@ -52,10 +43,6 @@ pub(crate) fn sift_rs_derived_check_legacy_link_header(
     );
     Ok(())
 }
-
-/// Computes updated metapage compat_flags, ro_compat_flags, and format_minor
-/// (`sift_derived_ledger_write_below` in `ledger.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_derived_ledger_publish_meta(
     compat_flags: &mut u64,

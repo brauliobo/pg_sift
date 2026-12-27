@@ -1,11 +1,9 @@
 use super::*;
-
 pub(super) unsafe fn stride_rows(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,
 ) -> *const CScopeRowsFull {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let slot_idx = s_ptr.offset_from((*p_ptr).s) as i32;
         let (dec_slot, dec_g, dec_rows) = (
@@ -33,17 +31,16 @@ pub(super) unsafe fn stride_rows(
         dec_rows
     }
 }
-
 unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const CTimeStride) -> u32 {
-    let p_ptr = arg.cast::<CScopeParts>();
-    let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-    let mut g = 0u32;
-    let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let (mut tc0, mut tc1, mut time_col) = (0i32, 0i32, 0i32);
-    unsafe { sift_pg_w5a_store_time_cols(p.store.cast(), &mut tc0, &mut tc1, &mut time_col) };
-    let (mut st, mut n) = (ptr::null_mut::<CTimeStride>(), 0i32);
     unsafe {
+        let p_ptr = arg.cast::<CScopeParts>();
+        let p = &*p_ptr;
+        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let mut g = 0u32;
+        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let (mut tc0, mut tc1, mut time_col) = (0i32, 0i32, 0i32);
+        sift_pg_w5a_store_time_cols(p.store.cast(), &mut tc0, &mut tc1, &mut time_col);
+        let (mut st, mut n) = (ptr::null_mut::<CTimeStride>(), 0i32);
         pg_rs_call(p.rel, |eb| {
             let cx = match ensure_parts_cx(p_ptr, OFF_PARTS_SCX, c"sift scope strides", eb) {
                 Ok(c) => c,
@@ -88,10 +85,9 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
             status
         });
         *out = st;
+        n.max(0) as u32
     }
-    n.max(0) as u32
 }
-
 unsafe extern "C" fn ent_owns_cb(
     arg: *mut c_void,
     member: i64,
@@ -102,7 +98,6 @@ unsafe extern "C" fn ent_owns_cb(
     unsafe { *owns_out = sift_f2s_owns(arg.cast(), member, key) };
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn ent_scan_stride(
     arg: *mut c_void,
     gidx: u32,
@@ -111,14 +106,14 @@ unsafe extern "C" fn ent_scan_stride(
     key: i64,
     out: *mut c_void,
 ) -> u32 {
-    let p_ptr = arg.cast::<CScopeParts>();
-    let mut g = 0u32;
-    let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let mut dead = ptr::null();
-    let nd = unsafe { sift_f2s_granule_excl(p_ptr, s, g, &mut dead) };
-    let r = unsafe { &*stride_rows(p_ptr, s, g) };
-    let mut n = 0u32;
     unsafe {
+        let p_ptr = arg.cast::<CScopeParts>();
+        let mut g = 0u32;
+        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let mut dead = ptr::null();
+        let nd = sift_f2s_granule_excl(p_ptr, s, g, &mut dead);
+        let r = &*stride_rows(p_ptr, s, g);
+        let mut n = 0u32;
         crate::pg_result((*p_ptr).rel, || {
             sift_rs_f2b_ent_scan_stride(
                 gidx,
@@ -139,39 +134,36 @@ unsafe extern "C" fn ent_scan_stride(
                 &mut n,
             )
         });
+        n
     }
-    n
 }
-
 unsafe extern "C" fn ent_any_dirty(arg: *mut c_void) -> bool {
     unsafe { (*arg.cast::<CScopeParts>()).any_dirty }
 }
-
 unsafe extern "C" fn ent_part_dirty(arg: *mut c_void, part_gen: u64) -> bool {
-    let p = arg.cast::<CScopeParts>();
-    let s = unsafe { sift_f2s_slot_of_gen(p, part_gen) };
-    !s.is_null() && unsafe { sift_f2s_slot_dirty(p, s.cast()) }
-}
-
-unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrows: *mut u32) -> u32 {
-    let p_ptr = arg.cast::<CScopeParts>();
-    let mut g = 0u32;
-    let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let mut rows = ptr::null();
     unsafe {
+        let p = arg.cast::<CScopeParts>();
+        let s = sift_f2s_slot_of_gen(p, part_gen);
+        !s.is_null() && sift_f2s_slot_dirty(p, s.cast())
+    }
+}
+unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrows: *mut u32) -> u32 {
+    unsafe {
+        let p_ptr = arg.cast::<CScopeParts>();
+        let mut g = 0u32;
+        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let mut rows = ptr::null();
         *nrows = u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows)
             - sift_f2s_absorbed_count(p_ptr, s.cast(), g);
         sift_f2s_granule_gone(p_ptr, s, g, &mut rows)
     }
 }
-
 unsafe extern "C" fn ent_dead_rows(
     arg: *mut c_void,
     gidx: u32,
     r_out: *mut CScopeRowsFull,
     map: *mut *const c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let (p, dcx_slot, dr_slot) = (
@@ -183,7 +175,6 @@ unsafe extern "C" fn ent_dead_rows(
             let p_cx = sift_pg_mcxt_of(p_ptr);
             let last = &*p.s.add((p.n - 1) as usize);
             let tot = (last.base + last.ng) as usize;
-
             pg_rs_call(p.rel, |eb| {
                 crate::try_status!(sift_pg_mcxt_create(
                     p_cx,
@@ -215,7 +206,6 @@ unsafe extern "C" fn ent_dead_rows(
             let nd = sift_f2s_granule_gone(p_ptr, s, g, &mut ords);
             let few = nd * 8 < u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows);
             let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-
             pg_rs_call(p.rel, |eb| {
                 gcx = match reset_parts_gcx(p_ptr, eb) {
                     Ok(c) => c,
@@ -253,12 +243,10 @@ unsafe extern "C" fn ent_dead_rows(
             let _ = sift_pg_mcxt_switch(old);
             *entry = gathered.cast();
         }
-
         *r_out = **entry;
         *map = ptr::null();
     }
 }
-
 unsafe extern "C" fn ent_granule_rows(
     arg: *mut c_void,
     gidx: u32,
@@ -266,13 +254,13 @@ unsafe extern "C" fn ent_granule_rows(
     dead: *mut *const u8,
     map: *mut *const c_void,
 ) {
-    let p_ptr = arg.cast::<CScopeParts>();
-    let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
-    let mut g = 0u32;
-    let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let mut ords = ptr::null();
-    let nd = unsafe { sift_f2s_granule_gone(p_ptr, s, g, &mut ords) };
     unsafe {
+        let p_ptr = arg.cast::<CScopeParts>();
+        let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
+        let mut g = 0u32;
+        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let mut ords = ptr::null();
+        let nd = sift_f2s_granule_gone(p_ptr, s, g, &mut ords);
         with_reset_gcx(p_ptr, || {
             (*r_ptr).want_extra = 0;
             *dead = ptr::null();
@@ -303,7 +291,6 @@ unsafe extern "C" fn ent_granule_rows(
         *map = ptr::null();
     }
 }
-
 unsafe extern "C" fn ent_granule_cube(
     arg: *mut c_void,
     gidx: u32,
@@ -311,7 +298,6 @@ unsafe extern "C" fn ent_granule_cube(
     out: *mut SiftScopeCubeAccC,
     map: *mut *const c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
@@ -319,7 +305,6 @@ unsafe extern "C" fn ent_granule_cube(
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         *map = ptr::null();
         let mut r: CScopeRowsFull = core::mem::zeroed();
-
         with_reset_gcx(p_ptr, || {
             decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, 0, &mut r)
         });
@@ -332,7 +317,6 @@ unsafe extern "C" fn ent_granule_cube(
             r.time_null,
             sel.as_mut_ptr(),
         );
-
         sift_scube_init(out, sc.shape);
         for &idx in sel.iter().take(nsel as usize) {
             sift_scube_add_row(out, &r, idx, ptr::null(), sc.bin_cut.as_ptr());
@@ -341,11 +325,9 @@ unsafe extern "C" fn ent_granule_cube(
             return true;
         }
         sift_scube_free(out);
-
         false
     }
 }
-
 unsafe extern "C" fn ent_ring_zone(
     arg: *mut c_void,
     gidx: u32,
@@ -353,22 +335,21 @@ unsafe extern "C" fn ent_ring_zone(
     min: *mut i64,
     max: *mut i64,
 ) -> bool {
-    let p_ptr = arg.cast::<CScopeParts>();
-    let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
-    let mut g = 0u32;
-    let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let idx = (ring - 1) as usize;
-    let z = unsafe { sift_f2s_slot_zone(p_ptr, s, sc.ring_leaf[idx], g) };
-    if (z.flags & SIFT_ZONE_NONE) != 0 {
-        return false;
-    }
     unsafe {
+        let p_ptr = arg.cast::<CScopeParts>();
+        let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
+        let mut g = 0u32;
+        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let idx = (ring - 1) as usize;
+        let z = sift_f2s_slot_zone(p_ptr, s, sc.ring_leaf[idx], g);
+        if (z.flags & SIFT_ZONE_NONE) != 0 {
+            return false;
+        }
         *min = scale_time_i64(z.lo_bits as i64, sc.ring_unit[idx]);
         *max = scale_time_i64(z.hi_bits as i64, sc.ring_unit[idx]);
+        true
     }
-    true
 }
-
 unsafe extern "C" fn ent_scan_ring(
     arg: *mut c_void,
     gidx: u32,
@@ -379,12 +360,12 @@ unsafe extern "C" fn ent_scan_ring(
     hi: i64,
     out: *mut c_void,
 ) -> u32 {
-    let p_ptr = arg.cast::<CScopeParts>();
-    let mut g = 0u32;
-    let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let mut gone = ptr::null();
-    let ng = unsafe { sift_f2s_granule_excl(p_ptr, s, g, &mut gone) };
     unsafe {
+        let p_ptr = arg.cast::<CScopeParts>();
+        let mut g = 0u32;
+        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+        let mut gone = ptr::null();
+        let ng = sift_f2s_granule_excl(p_ptr, s, g, &mut gone);
         with_reset_gcx(p_ptr, || {
             let mut r: CScopeRowsFull = core::mem::zeroed();
             r.want_extra = 1u8 << (ring - 1);
@@ -424,8 +405,6 @@ unsafe extern "C" fn ent_scan_ring(
         })
     }
 }
-
-/// Replaces `sift_f2s_entity` (`src/col/f2/scope/ent.c`).
 pub(crate) unsafe fn sift_f2s_entity(p_ptr: *mut CScopeParts) -> CScopeEntityFull {
     let p = unsafe { &*p_ptr };
     CScopeEntityFull {

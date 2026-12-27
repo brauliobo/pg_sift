@@ -1,15 +1,9 @@
 use super::*;
-
-/// FFI entrypoint for `sift_scope_meta_ensure_topk`.
-///
-/// # Safety
-/// `m` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
     m: *mut SiftScopeMetaC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &mut *m;
         let mut ok = true;
@@ -31,7 +25,6 @@ pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_checked_sec(
     objr: &SiftScopeSectionC,
@@ -59,11 +52,9 @@ unsafe fn open_checked_sec(
         return Ok(dst.len >= min_len);
     }
     let mut ok = false;
-    // SAFETY: validates section header/layout.
     crate::check_status(unsafe { check_fn(dst, &mut ok, err) })?;
     Ok(ok)
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_footer_table<T>(
     sec: &SiftScopeSectionC,
@@ -76,7 +67,6 @@ unsafe fn open_footer_table<T>(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut off = 0u64;
-    // SAFETY: validates section footer and resolves table offset.
     if !unsafe {
         footer_open(
             sec,
@@ -95,11 +85,6 @@ unsafe fn open_footer_table<T>(
     *ptr_out = table_at::<T>(sec.p, off);
     Ok(true)
 }
-
-/// FFI entrypoint for `sift_scope_meta_open_range`.
-///
-/// # Safety
-/// `m`, `obj`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     m: *mut SiftScopeMetaC,
     obj: *const SiftScopeSectionC,
@@ -107,15 +92,12 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(m, 0, 1);
         *ok_out = false;
-
         let (mr, objr) = (&mut *m, &*obj);
         let len = objr.len;
         let lazy = objr.p.is_null() && (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0;
-
         let tr_sz = size_of::<SiftScopeTrailerC>() as u64;
         if len < tr_sz {
             return SiftStatus::Ok;
@@ -224,7 +206,6 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 return SiftStatus::Ok;
             }
         }
-
         mr.len = len;
         mr.partmap = hdr_sec;
         mr.partmap.off += hdr_sz;
@@ -233,7 +214,6 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             mr.partmap.p = hdr_sec.p.wrapping_add(hdr_sz as usize);
         }
         mr.parts = table_at::<SiftScopePartMapEntryC>(mr.partmap.p, 0);
-
         if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_L0_SLICE, &mut mr.l0)
             || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_L1, &mut mr.l1)
             || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_TOPK, &mut mr.topk)
@@ -287,7 +267,6 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 Err(st) => return st,
             }
         }
-
         for (tag, dst) in [
             (SEC_SCOPE_DAYBLOCKS, &mut mr.dayblocks),
             (SEC_SCOPE_L2_YEAR, &mut mr.l2_year),
@@ -348,7 +327,6 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 &mut mr.part_contrib,
             );
         }
-
         if section_find(
             objr,
             tr.dir_off,
@@ -398,7 +376,6 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 }
             }
         }
-
         {
             let l0_hi = (mr.hdr.flags & SIFT_SMETA_L0_OFF64) != 0;
             let l1_hi = (mr.hdr.flags & SIFT_SMETA_L1_OFF64) != 0;
@@ -449,12 +426,10 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 return SiftStatus::Ok;
             }
         }
-
         let expect_kd = u64::from(mr.hdr.nkeys.div_ceil(SIFT_SCOPE_KEY_BLOCK)) * 8;
         if mr.keydir.len != expect_kd {
             return SiftStatus::Ok;
         }
-
         let mut topk_flags = 0u32;
         for d in dir {
             if d.tag == SEC_SCOPE_TOPK {
@@ -491,18 +466,15 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         }
     }
 }
-
 unsafe fn l2_find_ordinal(
     m: &SiftScopeMetaC,
     scope_key: i64,
     out: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nf = (m.keydir.len / 8) as u32;
-        let mut lo = 0u32;
-        let mut hi = nf;
+        let (mut lo, mut hi) = (0u32, nf);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let fence: i64 =
@@ -537,11 +509,6 @@ unsafe fn l2_find_ordinal(
         Ok(u32::MAX)
     }
 }
-
-/// FFI entrypoint for `sift_scope_l2_find_ord`.
-///
-/// # Safety
-/// `m` and `res_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
     m: *const SiftScopeMetaC,
     scope_key: i64,
@@ -550,7 +517,6 @@ pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
     res_out: *mut *const SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         let ord = match l2_find_ordinal(mr, scope_key, out, err) {
@@ -571,18 +537,12 @@ pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_root_ordinal`.
-///
-/// # Safety
-/// `m`, `r`, and `ord_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_root_ordinal(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ord_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, rr) = (&*m, &*r);
         match l2_find_ordinal(mr, rr.scope_key, ptr::null_mut(), err) {

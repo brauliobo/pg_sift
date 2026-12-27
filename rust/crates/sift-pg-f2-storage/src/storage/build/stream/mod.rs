@@ -1,21 +1,10 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/stream_aux.c`.
-
 pub use sift_abi::format::SIFT_F2_FMT_2_4;
 mod skip;
-use crate::storage::build::stream::skip::skip_stream_ensure_gcap;
-use crate::storage::build::stream::skip::stream_skip_add_impl;
-
+use crate::storage::build::stream::skip::{skip_stream_ensure_gcap, stream_skip_add_impl};
 pub mod point;
-pub use crate::storage::build::stream::point::*;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_limit_get, sift_host_realloc};
 use crate::f2::storage::abi::base::{CColIn, CPartBuf};
+pub use crate::f2::storage::abi::consts::{SIFT_KEY_COLS_MAX, SIFT_SKIP_NKINDS};
 use crate::f2::storage::abi::granule::{
     CStringInfoData, sift_f2d_gran_part_buf_pad8, sift_f2d_gran_part_buf_reset,
     sift_f2d_gran_sb_spaces,
@@ -38,8 +27,11 @@ use crate::f2::storage::part::marks::{
     CKeyVal, sift_f2_marks_add_granule_sub, sift_f2_marks_cell_val,
 };
 use crate::sketches::{sift_sbbf_hash_bytes, sift_sbbf_hash_i64, sift_sbbf_insert};
-
-pub use crate::f2::storage::abi::consts::{SIFT_KEY_COLS_MAX, SIFT_SKIP_NKINDS};
+pub use crate::storage::build::stream::point::*;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub const SIFT_SKIP_GRAN_NONE: u8 = 2;
 pub const SIFT_SKIP_GRAN_PRESENT: u8 = 0;
 pub const SIFT_SKIP_EXACT_MAX: usize = 16;
@@ -73,7 +65,6 @@ pub use crate::f2::storage::abi::consts::{SIFT_POINT_MIN_ROWS, SIFT_POINT_ROW_BI
 pub const SIFT_POINT_MAGIC: u32 = 1_146_375_760;
 pub const SIFT_POINT_VERSION: u16 = 2;
 pub use crate::f2::storage::abi::consts::{SIFT_PK_INT64, SIFT_PK_TEXT, SIFT_PK_UUID16};
-
 /// C-ABI mirror of `SkipStreamCol` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -89,7 +80,6 @@ pub struct CSkipStreamCol {
     pub gcap: u32,
     pub _pad1: u32,
 }
-
 /// C-ABI mirror of `PointStreamCol` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -103,7 +93,6 @@ pub struct CPointStreamCol {
     pub n: u32,
     pub cap: u32,
 }
-
 /// C-ABI mirror of `SiftSkipIntBitset64` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -111,7 +100,6 @@ pub struct CSkipIntBitset64 {
     pub base: i64,
     pub bits: u64,
 }
-
 /// C-ABI mirror of `SiftSkipColDesc` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -124,7 +112,6 @@ pub struct CSkipColDesc {
     pub meta_off: u32,
     pub data_off: u32,
 }
-
 /// C-ABI mirror of `SiftSkipIndexHeader` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -136,7 +123,6 @@ pub struct CSkipIndexHeader {
     pub ngranules: u32,
     pub _rest: [u32; 4],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPointHdr {
@@ -144,7 +130,6 @@ pub struct CPointHdr {
     pub version: u16,
     pub ncols: u16,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPointCol {
@@ -158,7 +143,6 @@ pub struct CPointCol {
     pub off_entries: u32,
     pub pad: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CSkipStreamCol>() == 56);
 const _: () = assert!(core::mem::size_of::<CPointStreamCol>() == 32);
 const _: () = assert!(core::mem::size_of::<CSkipIntBitset64>() == 16);
@@ -166,195 +150,155 @@ const _: () = assert!(core::mem::size_of::<CSkipColDesc>() == 16);
 const _: () = assert!(core::mem::size_of::<CSkipIndexHeader>() == 32);
 const _: () = assert!(core::mem::size_of::<CPointHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CPointCol>() == 32);
-
-/// Byte-offset accessor wrapper over `SiftPartStreamWriter` (3712 bytes).
 #[repr(transparent)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStreamWriterPtr(pub *mut u8);
-
 impl CStreamWriterPtr {
     #[inline]
     unsafe fn field<T>(&self, off: usize) -> *mut T {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.0.add(off).cast::<T>() }
     }
     #[inline]
     unsafe fn rel(&self) -> *mut c_void {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(8) }
     }
     #[inline]
     unsafe fn f(&self) -> &CF2Rel {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &**self.field::<*const CF2Rel>(16) }
     }
     #[inline]
     unsafe fn shared(&self) -> *const CBuildSharedCodecs {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(56) }
     }
     #[inline]
     unsafe fn cx(&self) -> *mut sift_abi::HostMemCtx {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(64) }
     }
     #[inline]
     unsafe fn gdata_bytes(&self) -> u64 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(416) }
     }
     #[inline]
     unsafe fn ngranules(&self) -> u32 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(472) }
     }
     #[inline]
     unsafe fn gcap(&self) -> u32 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(476) }
     }
     #[inline]
     unsafe fn total_rows(&self) -> u64 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(480) }
     }
     #[inline]
     unsafe fn km_spec_ptr(&self) -> *const u8 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(736) }
     }
     #[inline]
     unsafe fn km_ncols(&self) -> usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field::<u8>(736) as usize }
     }
     #[inline]
     unsafe fn has_km_spec(&self) -> bool {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(754) }
     }
     #[inline]
     unsafe fn km_builder(&self) -> *mut c_void {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(760) }
     }
     #[inline]
     unsafe fn km_broken<'a>(self) -> &'a mut bool {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(768) }
     }
     #[inline]
     unsafe fn has_prev_km<'a>(self) -> &'a mut bool {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(769) }
     }
     #[inline]
     unsafe fn prev_km(&self) -> *mut CKeyVal {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(776) }
     }
     #[inline]
     unsafe fn prev_km_buf<'a>(self) -> &'a mut CPartBuf {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1096) }
     }
     #[inline]
     unsafe fn want_skip(&self) -> bool {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(1120) }
     }
     #[inline]
     unsafe fn has_explicit_skip(&self) -> bool {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(1121) }
     }
     #[inline]
     unsafe fn skip_tab(&self) -> *mut u64 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(1128) }
     }
     #[inline]
     unsafe fn skip_tab_gen(&self) -> *mut u32 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(1136) }
     }
     #[inline]
     unsafe fn skip_gen<'a>(self) -> &'a mut u32 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1144) }
     }
     #[inline]
     unsafe fn skip_tri_tab(&self) -> *mut u32 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(1152) }
     }
     #[inline]
     unsafe fn skip_tris(&self) -> *mut u32 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(1160) }
     }
     #[inline]
     unsafe fn skip_streams<'a>(self) -> &'a mut *mut CSkipStreamCol {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1168) }
     }
     #[inline]
     unsafe fn nskip_streams<'a>(self) -> &'a mut c_int {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1176) }
     }
     #[inline]
     unsafe fn skip_cap<'a>(self) -> &'a mut c_int {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1180) }
     }
     #[inline]
     unsafe fn skip_sidx(&self) -> *mut c_int {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(1184) }
     }
     #[inline]
     unsafe fn skip_filter_bytes<'a>(self) -> &'a mut u64 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1192) }
     }
     #[inline]
     unsafe fn skip_explicit_bytes<'a>(self) -> &'a mut u64 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1200) }
     }
     #[inline]
     unsafe fn want_point(&self) -> bool {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(1208) }
     }
     #[inline]
     unsafe fn point_inited<'a>(self) -> &'a mut bool {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1209) }
     }
     #[inline]
     unsafe fn pt_cols(&self) -> *mut CPointStreamCol {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(1216) }
     }
     #[inline]
     unsafe fn npt_cols<'a>(self) -> &'a mut c_int {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1472) }
     }
     #[inline]
     unsafe fn pt_mem_used<'a>(self) -> &'a mut usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &mut *self.field(1480) }
     }
     #[inline]
     unsafe fn pt_mem_cap(&self) -> usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(1488) }
     }
 }
-
 #[inline]
 pub unsafe fn sift_r3_saux_meta_minor(
     rel: *mut HostRel,
@@ -370,7 +314,6 @@ pub unsafe fn sift_r3_saux_meta_minor(
     }
     st
 }
-
 #[inline]
 pub unsafe fn sift_r3_saux_part_buf_reserve(
     b: *mut CPartBuf,
@@ -410,7 +353,6 @@ pub unsafe fn sift_r3_saux_part_buf_reserve(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn sift_r3_saux_part_buf_free(b: *mut CPartBuf) {
     unsafe {
@@ -424,9 +366,7 @@ pub unsafe fn sift_r3_saux_part_buf_free(b: *mut CPartBuf) {
         };
     }
 }
-
 pub use crate::f2::storage::build::hooks::sift_f2d_aux_skip_budget as sift_r3_saux_skip_budget;
-
 #[inline]
 pub fn sift_r3_saux_skip_caps(budget: u64, off_max: u64, auto_cap: &mut u64, exp_cap: &mut u64) {
     let agg_cap = off_max.min(SIFT_AUX_SKIP_AGG_CAP);
@@ -435,7 +375,6 @@ pub fn sift_r3_saux_skip_caps(budget: u64, off_max: u64, auto_cap: &mut u64, exp
     *auto_cap = ac;
     *exp_cap = ec;
 }
-
 #[inline]
 pub unsafe fn sift_r3_saux_skip_write_section(
     out: *mut CPartBuf,
@@ -477,17 +416,14 @@ pub unsafe fn sift_r3_saux_skip_write_section(
         st
     }
 }
-
 #[inline]
 pub fn sift_r3_saux_point_col_bytes(n: u32) -> u64 {
     crate::f2::storage::part::point_dir::sift_point_col_bytes(n)
 }
-
 #[inline]
 pub fn sift_r3_saux_point_dir_fits(spent: u64, cost: u64, part_bytes: u64, out_len: c_int) -> bool {
     crate::f2::storage::part::point_dir::sift_point_dir_fits(spent, cost, part_bytes, out_len)
 }
-
 #[inline]
 pub unsafe fn sift_r3_saux_point_col_put(
     hashes: *mut u64,
@@ -501,36 +437,26 @@ pub unsafe fn sift_r3_saux_point_col_put(
     }
     Ok(())
 }
-
 const _: () = assert!(core::mem::size_of::<CKeyVal>() == 40);
-
 #[inline]
 fn f2rel_key_cols(f: &CF2Rel) -> *const u16 {
-    // `key_cols` is an inline `uint16[8]` array at offset 32 inside `SiftF2Rel`.
-    // SAFETY: `f` points to a valid `SiftF2Rel` (312 bytes) with `key_cols` at offset 32.
     unsafe { (f as *const CF2Rel).byte_add(32).cast::<u16>() }
 }
-
 #[inline]
 fn sbbf_nblocks(nd: u32, bpk: u32) -> u32 {
     let bits = (nd as u64).max(1) * (bpk as u64);
     let nb = bits.div_ceil(256);
     (nb as u32).max(1)
 }
-
 #[inline]
 fn skip_hash_trigram(t: u32) -> u64 {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_sbbf_hash_i64(t as i64) }
 }
-
 static EMPTY_BYTE: u8 = 0;
-
 fn km_save_prev(
     w: &CStreamWriterPtr,
     last: &[CKeyVal; SIFT_KEY_COLS_MAX],
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ncols = w.km_ncols();
         let mut off = [0u64; SIFT_KEY_COLS_MAX];
@@ -590,13 +516,11 @@ fn km_save_prev(
         Ok(())
     }
 }
-
 fn stream_km_add_impl(
     w: &CStreamWriterPtr,
     gcols: *const CColIn,
     cnt: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !w.has_km_spec() || *w.km_broken() {
             return Ok(());
@@ -650,7 +574,6 @@ fn stream_km_add_impl(
                 );
             }
         }
-
         sift_key_marks_add(
             w.km_builder().cast(),
             first.as_ptr().cast(),

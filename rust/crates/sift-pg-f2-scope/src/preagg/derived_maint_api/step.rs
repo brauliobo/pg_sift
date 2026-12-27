@@ -1,6 +1,23 @@
-//! Direct Rust orchestration for `sift_derived_refresh`, `sift_derived_needs_refresh`,
-//! `sift_derived_wants_restart`, `sift_derived_step`, and `sift_derived_maintain` (`refresh.c`).
-
+use super::super::derived_ledger_api::dir::{
+    derived_ledger_write_cost, sift_derived_ledger_read, sift_derived_ledger_write,
+    sift_derived_output_end, sift_derived_previous,
+};
+use super::super::derived_ledger_api::{
+    CDerivedOutput, derived_cert_changed, derived_preserve_validated, derived_same_records,
+};
+use super::super::derived_plan_api::{derived_epochs_sufficient, derived_report_telemetry};
+pub(crate) use super::maint_step::sift_derived_needs_refresh;
+use super::refresh::{
+    LAST_REFRESH_PAYLOAD_UNCHANGED, SCOPE_REFRESH_PHASE, SIFT_AM_PREAGG, SIFT_AM_PROJ,
+    SIFT_AM_SCOPE, SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY,
+    SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_READY, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED,
+    SIFT_MSTEP_DONE, SIFT_MSTEP_MORE, SIFT_PHASE_PUBLISH, build_parts_cb, checked_epochs_cb,
+    l1_parts_current_cb, sift_derived_list_view_end, sift_derived_ops, sift_derived_schedule,
+    sift_fsm_reclaim_maintenance, sift_host_derived_base_rel, sift_host_derived_capture_epochs_pg,
+    sift_host_derived_maint_skip_snapshot, sift_host_derived_ops_kind, sift_maint_set_phase,
+    sift_maint_stage, sift_maint_step_active, sift_spool_close, unchanged_sources_cb,
+};
+pub(super) use crate::f2::consts::MAINT_STEP_GONE;
 pub(super) use crate::f2::preagg::derived::maintenance::{
     sift_host_derived_refresh_finish_obs, sift_host_derived_scope_snapshot_begin,
     sift_host_derived_step_close, sift_host_derived_wants_restart_close,
@@ -45,60 +62,30 @@ pub(crate) use crate::f2::preagg::pdl::derived_run::{
 pub(crate) use crate::f2::scope::store::bridge_rt::{
     sift_f2s_bridge_build_begin, sift_f2s_bridge_build_end, sift_f2s_lineage_consumer_end,
 };
-pub(crate) use crate::host::sift_fsm_meta_pool_drain;
-pub(crate) use crate::host::sift_vacuum_snapshot_blocked;
+use crate::host::sift_horizon_read_unguard;
+pub(crate) use crate::host::{sift_fsm_meta_pool_drain, sift_vacuum_snapshot_blocked};
+use crate::preagg::derived::abi::{
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedResumeCursor,
+};
+use crate::preagg::derived::budget::sift_derived_step_cap;
+use crate::preagg::derived::demand::sift_derived_same_base;
+use crate::preagg::derived::refresh::{
+    sift_derived_defers_to_backpressure, sift_derived_effective_trigger,
+    sift_derived_needs_refresh_step, sift_derived_payload_unchanged, sift_derived_publish_needed,
+    sift_derived_schedule_due, sift_derived_watermark_stale,
+};
+use crate::shared::{CDerivedListBuildView, SiftPartDesc};
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
-
-use crate::host::sift_horizon_read_unguard;
-
-use crate::shared::CDerivedListBuildView;
-use crate::shared::SiftPartDesc;
-
-use super::super::derived_ledger_api::dir::{
-    derived_ledger_write_cost, sift_derived_ledger_read, sift_derived_ledger_write,
-    sift_derived_output_end, sift_derived_previous,
-};
-use super::super::derived_ledger_api::{
-    CDerivedOutput, derived_cert_changed, derived_preserve_validated, derived_same_records,
-};
-use super::super::derived_plan_api::{derived_epochs_sufficient, derived_report_telemetry};
-pub(crate) use super::maint_step::sift_derived_needs_refresh;
-use super::refresh::{
-    LAST_REFRESH_PAYLOAD_UNCHANGED, SCOPE_REFRESH_PHASE, SIFT_AM_PREAGG, SIFT_AM_PROJ,
-    SIFT_AM_SCOPE, SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY,
-    SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_READY, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED,
-    SIFT_MSTEP_DONE, SIFT_MSTEP_MORE, SIFT_PHASE_PUBLISH, build_parts_cb, checked_epochs_cb,
-    l1_parts_current_cb, sift_derived_list_view_end, sift_derived_ops, sift_derived_schedule,
-    sift_fsm_reclaim_maintenance, sift_host_derived_base_rel, sift_host_derived_capture_epochs_pg,
-    sift_host_derived_maint_skip_snapshot, sift_host_derived_ops_kind, sift_maint_set_phase,
-    sift_maint_stage, sift_maint_step_active, sift_spool_close, unchanged_sources_cb,
-};
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedResumeCursor;
-use crate::preagg::derived::budget::sift_derived_step_cap;
-use crate::preagg::derived::demand::sift_derived_same_base;
-use crate::preagg::derived::refresh::sift_derived_defers_to_backpressure;
-use crate::preagg::derived::refresh::sift_derived_effective_trigger;
-use crate::preagg::derived::refresh::sift_derived_needs_refresh_step;
-use crate::preagg::derived::refresh::sift_derived_payload_unchanged;
-use crate::preagg::derived::refresh::sift_derived_publish_needed;
-use crate::preagg::derived::refresh::sift_derived_schedule_due;
-use crate::preagg::derived::refresh::sift_derived_watermark_stale;
-
-pub(super) use crate::f2::consts::MAINT_STEP_GONE;
 const SIFT_F21_LOOKUP_REFS: u64 = 4_194_304;
 use crate::f2::preagg::common::SIFT_F24_DERIVED_PAYLOAD_SLICES;
 const SIFT_F24_CONTRIB_TREE: u64 = 35_184_372_088_832;
 use crate::abi::consts::SIFT_DTRIG_NONE;
 const SIFT_DTRIG_BASE_L0: u32 = 2;
 pub(super) use crate::f2::preagg::common::SIFT_DTRIG_MANUAL;
-
 pub use crate::shared::CManifestMaintainResult;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CRefreshMetaSnap {
@@ -109,7 +96,6 @@ pub(crate) struct CRefreshMetaSnap {
     pub shrink_blocked: u16,
     pub _pad: [u8; 6],
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStepOpen {
     pub heapoid: u32,
@@ -120,9 +106,7 @@ pub struct CStepOpen {
     pub status: c_int,
     pub _pad: i32,
 }
-
 pub(super) use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
-
 #[repr(C)]
 struct RefreshTryCtx {
     heap: *mut sift_abi::HostRel,
@@ -147,9 +131,7 @@ struct RefreshTryCtx {
     bridge_pin: c_int,
     lineage_consumer: c_int,
 }
-
 unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
-    // SAFETY: zero live `Drop` locals across PG calls inside `PG_TRY`.
     unsafe {
         let c = &mut *arg.cast::<RefreshTryCtx>();
         let build = &mut *c.build;
@@ -158,7 +140,6 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         let kind = sift_host_derived_ops_kind(c.ops.cast());
         let mut superseded = MaybeUninit::<SiftPartDesc>::zeroed().assume_init();
         let mut has_superseded = false;
-
         if c.base_rel.is_null() {
             build.ledger.header.derived_state = SIFT_DERIVED_DETACHED;
         } else if sift_derived_schedule_due(
@@ -189,8 +170,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
             build.ledger.header.synced_base_manifest_version = synced_ver;
             build.ledger.header.derived_state = SIFT_DERIVED_READY;
         } else if c.populate {
-            let mut mver = 0u64;
-            let mut trows = 0u64;
+            let (mut mver, mut trows) = (0u64, 0u64);
             if c.plan.is_null() {
                 c.plan = sift_host_derived_plan_get(c.base_rel, true, true, &mut mver, &mut trows);
             } else {
@@ -217,7 +197,6 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         } else {
             build.ledger.header.derived_state = SIFT_DERIVED_BUILDING;
         }
-
         let fast_current = !c.plan.is_null()
             && c.same
             && c.same_mode
@@ -236,7 +215,6 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
                         true,
                         build.unchanged,
                     )));
-
         if fast_current {
             if c.info.is_null() {
                 sift_host_derived_progress_phase(c"scan".as_ptr(), 0);
@@ -275,7 +253,6 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
             }
             return;
         }
-
         let scope_delta_only = kind == SIFT_AM_SCOPE
             && !c.plan.is_null()
             && build.ledger.header.synced_base_manifest_version
@@ -307,7 +284,6 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
             sift_host_derived_build_guard_disarm(c.build.cast());
             return;
         }
-
         let old = if c.same {
             c.previous.cast_const()
         } else {
@@ -329,8 +305,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         if kind == SIFT_AM_SCOPE && sift_maint_step_active() {
             build.publication_cost = derived_ledger_write_cost(c.index, c.previous);
         }
-        let mut parts = SIFT_MSTEP_DONE;
-        let mut scope = SIFT_MSTEP_DONE;
+        let (mut parts, mut scope) = (SIFT_MSTEP_DONE, SIFT_MSTEP_DONE);
         if !c.step.is_null()
             && !building
             && !c.base_rel.is_null()
@@ -490,9 +465,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn refresh_try_catch(arg: *mut c_void) {
-    // SAFETY: runs in `PG_CATCH` before `CopyErrorData`/`FlushErrorState`/`sift_error_rethrow`.
     unsafe {
         let c = &mut *arg.cast::<RefreshTryCtx>();
         let build = &mut *c.build;
@@ -515,11 +488,6 @@ unsafe extern "C" fn refresh_try_catch(arg: *mut c_void) {
         sift_host_derived_build_guard_catch_finish(c.build);
     }
 }
-
-/// Refreshes a derived index (`sift_derived_refresh`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_derived_refresh(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -529,7 +497,6 @@ pub(crate) unsafe fn sift_derived_refresh(
     step: *mut c_int,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_REFRESH);
-    // SAFETY: zero live `Drop` locals across PG_TRY/PG calls.
     unsafe {
         let ops = sift_derived_ops(index);
         if populate && sift_vacuum_snapshot_blocked() {
@@ -565,8 +532,7 @@ pub(crate) unsafe fn sift_derived_refresh(
             if sift_derived_same_base(&(*build).ledger.header, &previous.header)
                 && previous.header.derived_state == SIFT_DERIVED_READY
             {
-                let mut mver = 0u64;
-                let mut trows = 0u64;
+                let (mut mver, mut trows) = (0u64, 0u64);
                 plan = sift_host_derived_plan_get(base_rel, true, false, &mut mver, &mut trows);
                 if checked_epochs_cb(
                     index,
@@ -591,7 +557,6 @@ pub(crate) unsafe fn sift_derived_refresh(
         let same_mode = ((*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
             == (previous.header.link_mode == SIFT_DERIVED_GRANULE_LINKS);
         sift_host_derived_build_guard_init(build.cast(), index);
-
         let mut ctx = RefreshTryCtx {
             heap,
             index,

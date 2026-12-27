@@ -1,29 +1,13 @@
-//! Live C-ABI cutover for pair journal page summaries, directory pruning, header checks,
-//! and tombstone rewrite orchestration in `src/core/f1/tomb/{hdr.c, write.c}`, backed by
-//! `sift-maint::tomb_ops`.
-
+use crate::c::sift_host_free;
 use crate::common::host_out;
+use crate::guard::{opt_slice, run_ffi};
+use crate::lane::lane::{sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks};
 use crate::store::shims::{
     sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try,
     sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try,
     sift_f1tw_rewrite_finish_hdr_try, sift_f1tw_rewrite_flush_page_try, sift_f1tw_rewrite_keep_try,
     sift_f1tw_tomb_corrupt_try, sift_f1tw_unlock,
 };
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_host::SiftError;
-use sift_maint::tomb::PairJournalSummary;
-use sift_maint::tomb::SIFT_TOMB_CAP;
-use sift_maint::tomb::build_journal_summary;
-use sift_maint::tomb::tomb_chan_same;
-
-use crate::c::sift_host_free;
-use crate::guard::{opt_slice, run_ffi};
-use crate::lane::lane::{sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks};
 use crate::store::store::{sift_rs_f1_dir_reload, sift_rs_f1_store_new_gen};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::tomb::abi::{CSiftTombLog, CSiftTombWalk};
@@ -34,8 +18,14 @@ use crate::tomb::runtime::{
     sift_rs_f1_tomb_flatten, sift_rs_f1_tomb_sync, sift_tomb_find_seg, tomb_reset,
 };
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_host::SiftError;
+use sift_maint::tomb::{PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary, tomb_chan_same};
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_rs_call;
-
 /// C-ABI `PairJournalPageSummaryV1` matching `src/core/f1/tomb/tomb.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -49,9 +39,7 @@ pub struct CPairJournalPageSummaryV1 {
     pub flags: u32,
     pub tag_bits: [u64; 4],
 }
-
 const _: () = assert!(size_of::<CPairJournalPageSummaryV1>() == 56);
-
 impl CPairJournalPageSummaryV1 {
     #[inline]
     pub const fn to_rs(self) -> PairJournalSummary {
@@ -66,7 +54,6 @@ impl CPairJournalPageSummaryV1 {
             tag_bits: self.tag_bits,
         }
     }
-
     #[inline]
     pub const fn from_rs(s: PairJournalSummary) -> Self {
         Self {
@@ -81,7 +68,6 @@ impl CPairJournalPageSummaryV1 {
         }
     }
 }
-
 /// C-ABI `SiftTombChan` matching `src/core/f1/tomb/tomb.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -90,13 +76,7 @@ pub struct CSiftTombChan {
     pub base_xid: u32,
     pub witness: [u32; 2],
 }
-
 const _: () = assert!(size_of::<CSiftTombChan>() == 16);
-
-/// Direct C export: `tomb_journal_make_summary`.
-///
-/// # Safety
-/// When `n > 0`, `entries` must point to `n` readable `CSiftTomb` entries.
 pub unsafe fn tomb_journal_make_summary(
     block: u32,
     next: u32,
@@ -104,28 +84,22 @@ pub unsafe fn tomb_journal_make_summary(
     n: u32,
 ) -> CPairJournalPageSummaryV1 {
     sift_f1lt_visit_journal_summary();
-    // SAFETY: `entries` holds `n` readable entries when non-null.
     let sl = unsafe { opt_slice(entries, n as usize) };
     CPairJournalPageSummaryV1::from_rs(build_journal_summary(block, next, as_tomb_slice(sl)))
 }
-
-/// Evaluates `chan_same` (`src/core/f1/tomb/hdr.c`).
-///
-/// # Safety
-/// `old` and `neu` must point to valid `CSiftTombChan` values.
 pub unsafe extern "C" fn sift_rs_f1_tomb_chan_same(
     old: *const CSiftTombChan,
     neu: *const CSiftTombChan,
 ) -> bool {
-    // SAFETY: caller passes valid pointers.
-    let (Some(o), Some(n)) = (unsafe { old.as_ref() }, unsafe { neu.as_ref() }) else {
-        return false;
-    };
-    tomb_chan_same(
-        o.flags, o.base_xid, o.witness, n.flags, n.base_xid, n.witness,
-    )
+    unsafe {
+        let (Some(o), Some(n)) = (old.as_ref(), neu.as_ref()) else {
+            return false;
+        };
+        tomb_chan_same(
+            o.flags, o.base_xid, o.witness, n.flags, n.base_xid, n.witness,
+        )
+    }
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CRewriteState {
     pub(crate) hb: i32,
@@ -137,10 +111,8 @@ pub(crate) struct CRewriteState {
     pub(crate) np: u32,
     pub(crate) dnp: u32,
 }
-
 pub(crate) type TombKeepFn = unsafe extern "C" fn(*mut CSiftTomb, *mut c_void) -> bool;
 pub(crate) type TombKeepDvFn = unsafe extern "C" fn(*mut CSiftTomb, u32, *mut c_void) -> bool;
-
 fn rewrite_dv_inner(
     rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
@@ -166,7 +138,6 @@ fn rewrite_dv_inner(
         unsafe { tomb_reset(t, ptr::null()) };
         unsafe { sift_rs_f1_tomb_sync(rel, t, *dir_slot, true) }?;
         unsafe { sift_rs_f1_tomb_flatten(t) }?;
-
         let generation = host_out(0u64, |output, err| unsafe {
             sift_rs_f1_store_new_gen(rel, output, err)
         })?;
@@ -174,7 +145,6 @@ fn rewrite_dv_inner(
         let dv2 = host_out(false, |output, err| unsafe {
             sift_f1tw_prepare_dv2_try(rel, has_lineage, output, err)
         })?;
-
         let mut st = CRewriteState {
             hb: INVALID_BUFFER,
             prev: INVALID_BUFFER,
@@ -186,7 +156,6 @@ fn rewrite_dv_inner(
             dnp: 0,
         };
         unsafe { host_result!(sift_f1tw_rewrite_alloc_hdr_try(rel, generation, &mut st)) }?;
-
         let mut wk = unsafe { core::mem::zeroed::<CSiftTombWalk>() };
         unsafe { sift_rs_f1_tomb_walk_begin(&mut wk, t) }?;
         struct WalkEnd(*mut CSiftTombWalk);
@@ -196,13 +165,11 @@ fn rewrite_dv_inner(
             }
         }
         let _we = WalkEnd(&raw mut wk);
-
         let mut rec = [CSiftTomb::default(); SIFT_TOMB_CAP];
         let mut page_ents = Vec::<CSiftTomb>::with_capacity(SIFT_TOMB_CAP);
         let mut nrec = 0u32;
         let mut ent = ptr::null_mut();
         unsafe { sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent) }?;
-
         let mut kept = 0u64;
         let mut dec = false;
         let mut kpg = false;
@@ -244,11 +211,9 @@ fn rewrite_dv_inner(
             }?;
         }
         drop(_we);
-
         let fresh = host_out(CSiftSegEntry::default(), |output, err| unsafe {
             sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st, output, err)
         })?;
-
         let mut nb2: c_int = 0;
         let bl: *mut u32 = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_rs_f1_lane_blocks(rel, &old, &mut nb2, output, err)
@@ -276,7 +241,6 @@ fn rewrite_dv_inner(
             }
         }
         let _bd = BuiltDrop(built);
-
         sift_f1tw_unlock(rel, false);
         host_result!(sift_f1tw_lock_try(rel, true))?;
         unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt) }?;
@@ -294,7 +258,6 @@ fn rewrite_dv_inner(
             sift_f1tw_unlock(rel, true);
             continue;
         }
-
         let total_kept = host_out(kept, |output, eb| unsafe {
             sift_f1tw_rewrite_drain_and_publish_try(
                 rel, t, &old2, &fresh, built, nbuilt, kept, output, eb,
@@ -303,7 +266,6 @@ fn rewrite_dv_inner(
         return Ok(total_kept);
     }
 }
-
 fn call_rewrite_dv(
     rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
@@ -322,7 +284,6 @@ fn call_rewrite_dv(
     };
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_rewrite_dv(
     rel: *mut sift_abi::HostRel,
@@ -333,7 +294,6 @@ pub unsafe extern "C" fn sift_tomb_rewrite_dv(
 ) -> u64 {
     call_rewrite_dv(rel, t, keep, keep_dv, arg)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_rewrite(
     rel: *mut sift_abi::HostRel,

@@ -1,32 +1,19 @@
-//! Thin C-ABI shims driving keyspool, position cache/reader, and phrase-group
-//! filtering through `#![forbid(unsafe_code)]` `sift_bm25::posting::pos_driver`.
-
+use super::{cb_call_bytes, cb_call_unit, cb_missing, cb_status_ok};
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_int, c_void};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::pos_driver::{
     KeySpoolHost, KeySpoolReader, PosCache, PosIoHost, PosMeta, PosReaderState,
     filter_phrase_group, keyspool_add_all, keyspool_encode_list,
 };
 use sift_host::SiftError;
-
-use super::{cb_call_bytes, cb_call_unit, cb_missing, cb_status_ok};
-use crate::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::bm25::simd::SiftGrp;
-
-/// Opaque Rust handle for `KeySpoolReader`.
 #[derive(Debug)]
 pub struct RsKeySpoolRead(KeySpoolReader);
-
-/// Opaque Rust handle for per-cursor `PosCache`.
 #[derive(Debug)]
 pub struct RsPosCache(PosCache);
-
-/// Opaque Rust handle for `PosReaderState`.
 #[derive(Debug)]
 pub struct RsPosReader(PosReaderState);
-
-/// Host callbacks for keyspool I/O (`src/bm25/bridge/pos.c`).
 #[derive(Copy, Clone, Debug)]
 pub struct SiftKeySpoolOps {
     pub spool_write:
@@ -43,8 +30,6 @@ pub struct SiftKeySpoolOps {
     pub out_write:
         Option<unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut SiftErrBuf) -> SiftStatus>,
 }
-
-/// Host callbacks for position stream I/O (`src/bm25/bridge/pos.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPosIoOps {
@@ -53,8 +38,6 @@ pub struct SiftPosIoOps {
     >,
     pub on_ckpt_bytes: Option<unsafe extern "C" fn(u64)>,
 }
-
-/// C-ABI descriptor of a term's position stream (`PosMeta`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPosMetaC {
@@ -64,7 +47,6 @@ pub struct SiftPosMetaC {
     pub nck: u32,
     pub flags: u8,
 }
-
 impl From<SiftPosMetaC> for PosMeta {
     fn from(m: SiftPosMetaC) -> Self {
         Self {
@@ -76,75 +58,61 @@ impl From<SiftPosMetaC> for PosMeta {
         }
     }
 }
-
 struct KsAdapter {
     ctx: *mut c_void,
     ops: SiftKeySpoolOps,
 }
-
 impl KeySpoolHost for KsAdapter {
     fn spool_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         let cb = self.ops.spool_write.ok_or_else(|| SiftError::Invariant {
             msg: "missing spool_write".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C spool write in `PG_TRY`.
         let st = unsafe { cb(self.ctx, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(())
     }
-
     fn spool_read(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
         let cb = self.ops.spool_read.ok_or_else(|| SiftError::Invariant {
             msg: "missing spool_read".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C spool read in `PG_TRY`.
         let st = unsafe { cb(self.ctx, dst.as_mut_ptr(), dst.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(())
     }
-
     fn spool_rewind(&mut self) -> Result<(), SiftError> {
         cb_call_unit(self.ops.spool_rewind, self.ctx, "spool_rewind")
     }
-
     fn spool_len(&self) -> u64 {
         match self.ops.spool_len {
-            // SAFETY: non-throwing length query.
             Some(cb) => unsafe { cb(self.ctx) },
             None => 0,
         }
     }
-
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         cb_call_bytes(self.ops.sw_write, self.ctx, data, "sw_write")
     }
-
     fn tf_restarts_rewind(&mut self) -> Result<(), SiftError> {
         cb_call_unit(self.ops.tf_rewind, self.ctx, "tf_rewind")
     }
-
     fn tf_restarts_read(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
         let cb = self.ops.tf_read.ok_or_else(|| cb_missing("tf_read"))?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C spool read in `PG_TRY`.
         cb_status_ok(
             unsafe { cb(self.ctx, dst.as_mut_ptr(), dst.len(), &mut eb) },
             &eb,
         )
     }
-
     fn out_restarts_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         let cb = self.ops.out_write.ok_or_else(|| SiftError::Invariant {
             msg: "missing out_write".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C spool write in `PG_TRY`.
         let st = unsafe { cb(self.ctx, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -152,40 +120,29 @@ impl KeySpoolHost for KsAdapter {
         Ok(())
     }
 }
-
 struct PosAdapter {
     ctx: *mut c_void,
     ops: SiftPosIoOps,
 }
-
 impl PosIoHost for PosAdapter {
     fn read_pos(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
         let cb = self.ops.read_pos.ok_or_else(|| SiftError::Invariant {
             msg: "missing read_pos".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C `pos_read` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, off, dst.as_mut_ptr(), dst.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(())
     }
-
     fn on_ckpt_bytes(&mut self, bytes: u64) {
         if let Some(cb) = self.ops.on_ckpt_bytes {
-            // SAFETY: testing stats hook.
             unsafe { cb(bytes) };
         }
     }
 }
-
 /* ---- KeySpool FFI ---- */
-
-/// Encodes `keys[..n]` into the keyspool.
-///
-/// # Safety
-/// `ops`, `keys[..n]`, `last_io`, `maxoff_io` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ks_add(
     ctx: *mut c_void,
@@ -195,7 +152,6 @@ pub unsafe fn sift_rs_ks_add(
     last_io: *mut u64,
     maxoff_io: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
     let (ops_v, ks, last, maxoff) = unsafe {
         (
             *ops,
@@ -207,41 +163,25 @@ pub unsafe fn sift_rs_ks_add(
     let mut host = KsAdapter { ctx, ops: ops_v };
     keyspool_add_all(&mut host, ks, last, maxoff)
 }
-
-/// Opens a `RsKeySpoolRead` rewound to the start of the spool.
-///
-/// # Safety
-/// `ops`, `out` must be valid.
 pub unsafe fn sift_rs_ks_read_open(
     ctx: *mut c_void,
     ops: *const SiftKeySpoolOps,
     n: u32,
     out: *mut *mut RsKeySpoolRead,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ops` is valid.
-    let ops_v = unsafe { *ops };
-    let mut host = KsAdapter { ctx, ops: ops_v };
-    let r = KeySpoolReader::open(&mut host, n)?;
-    // SAFETY: `out` is writable.
-    unsafe { *out = Box::into_raw(Box::new(RsKeySpoolRead(r))) };
-    Ok(())
+    unsafe {
+        let ops_v = *ops;
+        let mut host = KsAdapter { ctx, ops: ops_v };
+        let r = KeySpoolReader::open(&mut host, n)?;
+        *out = Box::into_raw(Box::new(RsKeySpoolRead(r)));
+        Ok(())
+    }
 }
-
-/// Drops a `RsKeySpoolRead`.
-///
-/// # Safety
-/// `r` must be null or returned by `sift_rs_ks_read_open`.
 pub unsafe extern "C" fn sift_rs_ks_read_drop(r: *mut RsKeySpoolRead) {
     if !r.is_null() {
-        // SAFETY: `r` was allocated with `Box::into_raw`.
         drop(unsafe { Box::from_raw(r) });
     }
 }
-
-/// Reads the next superblock group of keys from `RsKeySpoolRead`.
-///
-/// # Safety
-/// `r`, `ops`, `keys_out`, `n_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ks_read_group(
     r: *mut RsKeySpoolRead,
@@ -251,7 +191,6 @@ pub unsafe fn sift_rs_ks_read_group(
     keys_cap: u32,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (rdr, ops_v, out_s) = (
             &mut (*r).0,
@@ -264,11 +203,6 @@ pub unsafe fn sift_rs_ks_read_group(
         Ok(())
     }
 }
-
-/// Encodes a keyspool as a LIST blob with optional Format 11 restarts.
-///
-/// # Safety
-/// `ops`, `len_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ks_encode_list(
     ctx: *mut c_void,
@@ -280,44 +214,30 @@ pub unsafe fn sift_rs_ks_encode_list(
     has_out_restarts: bool,
     len_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ops` is valid.
-    let ops_v = unsafe { *ops };
-    let mut host = KsAdapter { ctx, ops: ops_v };
-    let len = keyspool_encode_list(
-        &mut host,
-        n,
-        maxoff,
-        write_sw,
-        has_tf_restarts,
-        has_out_restarts,
-    )?;
-    // SAFETY: `len_out` is writable.
-    unsafe { *len_out = len };
-    Ok(())
+    unsafe {
+        let ops_v = *ops;
+        let mut host = KsAdapter { ctx, ops: ops_v };
+        let len = keyspool_encode_list(
+            &mut host,
+            n,
+            maxoff,
+            write_sw,
+            has_tf_restarts,
+            has_out_restarts,
+        )?;
+        *len_out = len;
+        Ok(())
+    }
 }
-
 /* ---- PosCache & PosReader FFI ---- */
-
-/// Allocates a `RsPosCache`.
 pub extern "C" fn sift_rs_pos_cache_new() -> *mut RsPosCache {
     Box::into_raw(Box::new(RsPosCache(PosCache::default())))
 }
-
-/// Drops a `RsPosCache`.
-///
-/// # Safety
-/// `c` must be null or returned by `sift_rs_pos_cache_new`.
 pub unsafe extern "C" fn sift_rs_pos_cache_drop(c: *mut RsPosCache) {
     if !c.is_null() {
-        // SAFETY: `c` was allocated with `Box::into_raw`.
         drop(unsafe { Box::from_raw(c) });
     }
 }
-
-/// Decodes positions for `rank` into a callback-reserved C buffer (`sift_post_positions`).
-///
-/// # Safety
-/// `cache`, `ops`, `meta`, `reserve_cb` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pos_get(
     cache: *mut RsPosCache,
@@ -329,7 +249,6 @@ pub unsafe fn sift_rs_pos_get(
     reserve_cb: Option<unsafe extern "C" fn(*mut c_void, u32) -> *mut u32>,
     out_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pc, ops_v, m) = (&mut (*cache).0, *ops, PosMeta::from(*meta));
         let inl = if (m.flags & 0x02) != 0 {
@@ -350,41 +269,25 @@ pub unsafe fn sift_rs_pos_get(
         Ok(())
     }
 }
-
-/// Opens a `RsPosReader`.
-///
-/// # Safety
-/// `meta` (and `inline_pos` when inline) must be valid.
 pub unsafe extern "C" fn sift_rs_pr_open(
     meta: *const SiftPosMetaC,
     inline_pos: *const u8,
 ) -> *mut RsPosReader {
-    // SAFETY: `meta` is valid.
-    let m = unsafe { PosMeta::from(*meta) };
-    let inl = if (m.flags & 0x02) != 0 {
-        // SAFETY: `inline_pos` is valid for `poslen` bytes.
-        unsafe { opt_slice(inline_pos, m.poslen as usize) }
-    } else {
-        &[]
-    };
-    Box::into_raw(Box::new(RsPosReader(PosReaderState::open(m, inl))))
+    unsafe {
+        let m = PosMeta::from(*meta);
+        let inl = if (m.flags & 0x02) != 0 {
+            opt_slice(inline_pos, m.poslen as usize)
+        } else {
+            &[]
+        };
+        Box::into_raw(Box::new(RsPosReader(PosReaderState::open(m, inl))))
+    }
 }
-
-/// Drops a `RsPosReader`.
-///
-/// # Safety
-/// `r` must be null or returned by `sift_rs_pr_open`.
 pub unsafe extern "C" fn sift_rs_pr_drop(r: *mut RsPosReader) {
     if !r.is_null() {
-        // SAFETY: `r` was allocated with `Box::into_raw`.
         drop(unsafe { Box::from_raw(r) });
     }
 }
-
-/// Reads next position record from `RsPosReader`.
-///
-/// # Safety
-/// `r`, `ops`, `ptr_out`, `len_out` must be valid.
 pub unsafe fn sift_rs_pr_next(
     r: *mut RsPosReader,
     ctx: *mut c_void,
@@ -392,22 +295,15 @@ pub unsafe fn sift_rs_pr_next(
     ptr_out: *mut *const u8,
     len_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `r` and `ops` are valid.
-    let (pr, ops_v) = unsafe { (&mut (*r).0, *ops) };
-    let mut host = PosAdapter { ctx, ops: ops_v };
-    let rec = pr.next_record(&mut host)?;
-    // SAFETY: output pointers are writable.
     unsafe {
+        let (pr, ops_v) = (&mut (*r).0, *ops);
+        let mut host = PosAdapter { ctx, ops: ops_v };
+        let rec = pr.next_record(&mut host)?;
         *ptr_out = rec.as_ptr();
         *len_out = rec.len() as u32;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Reads position record at `rank` from `RsPosReader`.
-///
-/// # Safety
-/// `r`, `ops`, `ptr_out`, `len_out` must be valid.
 pub unsafe fn sift_rs_pr_record(
     r: *mut RsPosReader,
     ctx: *mut c_void,
@@ -416,22 +312,15 @@ pub unsafe fn sift_rs_pr_record(
     ptr_out: *mut *const u8,
     len_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `r` and `ops` are valid.
-    let (pr, ops_v) = unsafe { (&mut (*r).0, *ops) };
-    let mut host = PosAdapter { ctx, ops: ops_v };
-    let rec = pr.record_at(&mut host, rank)?;
-    // SAFETY: output pointers are writable.
     unsafe {
+        let (pr, ops_v) = (&mut (*r).0, *ops);
+        let mut host = PosAdapter { ctx, ops: ops_v };
+        let rec = pr.record_at(&mut host, rank)?;
         *ptr_out = rec.as_ptr();
         *len_out = rec.len() as u32;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Checks checkpoint offset alignment for `rank` (`sift_post_pos_ckpt_ok`).
-///
-/// # Safety
-/// `r`, `ops`, `ok_out` must be valid.
 pub unsafe fn sift_rs_pr_ckpt_ok(
     r: *const RsPosReader,
     ctx: *mut c_void,
@@ -439,30 +328,18 @@ pub unsafe fn sift_rs_pr_ckpt_ok(
     rank: u32,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `r` and `ops` are valid.
-    let (pr, ops_v) = unsafe { (&(*r).0, *ops) };
-    let mut host = PosAdapter { ctx, ops: ops_v };
-    let ok = pr.ckpt_ok(&mut host, rank)?;
-    // SAFETY: `ok_out` is writable.
-    unsafe { *ok_out = ok };
-    Ok(())
+    unsafe {
+        let (pr, ops_v) = (&(*r).0, *ops);
+        let mut host = PosAdapter { ctx, ops: ops_v };
+        let ok = pr.ckpt_ok(&mut host, rank)?;
+        *ok_out = ok;
+        Ok(())
+    }
 }
-
-/// Returns remaining bytes/records (`sift_post_pos_rest`).
-///
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_rs_pr_rest(r: *const RsPosReader) -> u64 {
-    // SAFETY: `r` is valid.
     unsafe { (*r).0.rest() }
 }
-
 /* ---- Phrase Group Filter FFI ---- */
-
-/// Filters a posting group `g` by a doc-level phrase predicate callback into `dst_buf` / `out_grp`.
-///
-/// # Safety
-/// `g`, `dst_buf`, `pred_try`, `out_grp`, `matched_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_phrase_filter_group(
     g: *const SiftGrp,
@@ -474,7 +351,6 @@ pub unsafe fn sift_rs_phrase_filter_group(
     out_grp: *mut SiftGrp,
     matched_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gr = &*g;
         let cb = pred_try.ok_or_else(|| SiftError::Invariant {
@@ -484,15 +360,13 @@ pub unsafe fn sift_rs_phrase_filter_group(
         let bytes = np * (gr.w as usize);
         let (src, dst) = (opt_slice(gr.off, bytes), opt_slice_mut(dst_buf, bytes));
         let res = filter_phrase_group(gr.pages, gr.w as usize, src, dst, |page, off| {
-            let mut ok = false;
-            let mut eb = SiftErrBuf::default();
+            let (mut ok, mut eb) = (false, SiftErrBuf::default());
             let st = cb(pred_arg, page, off, &mut ok, &mut eb);
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));
             }
             Ok(ok)
         })?;
-
         match res {
             Some(pages) => {
                 *out_grp = SiftGrp {
@@ -507,16 +381,9 @@ pub unsafe fn sift_rs_phrase_filter_group(
             }
             None => *matched_out = false,
         }
-
         Ok(())
     }
 }
-
-/// Evaluates a 2-term or N-term phrase match using a zero-longjmp `get_pos_try` callback
-/// (`src/bm25/bridge/pos.c:phrase_match`).
-///
-/// # Safety
-/// `order[..nterms]`, `leaves`, `offs` (if non-null), `get_pos_try`, `matched_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_phrase_match_eval(
     ctx: *mut c_void,
@@ -535,7 +402,6 @@ pub unsafe fn sift_rs_phrase_match_eval(
     >,
     matched_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cb = get_pos_try.ok_or_else(|| SiftError::Invariant {
             msg: "missing get_pos_try".to_owned(),
@@ -543,8 +409,7 @@ pub unsafe fn sift_rs_phrase_match_eval(
         let nt = nterms.max(0) as usize;
         let ord = opt_slice(order, nt);
         let fetch = |leaf_idx: i32| -> Result<(*const u32, usize), SiftError> {
-            let mut ptr = core::ptr::null();
-            let mut len = 0u32;
+            let (mut ptr, mut len) = (core::ptr::null(), 0u32);
             let mut eb = SiftErrBuf::default();
             let st = cb(ctx, leaf_idx, &mut ptr, &mut len, &mut eb);
             if st != SiftStatus::Ok {

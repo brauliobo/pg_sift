@@ -1,14 +1,9 @@
-//! C-ABI FFI exports for Format 1 segment header mirror checksum, validation, and range lookup
-//! (`src/col/f1/portable.h`), replacing pure logic of `src/col/f1/seg/mirror.c`.
-
+use crate::consts::MIRROR_MAGIC;
 use crate::guard::opt_slice;
 use core::ffi::c_void;
 use core::slice;
-
-use crate::consts::MIRROR_MAGIC;
 const MIRROR_HDR_SIZE: usize = 24;
 const MIRROR_RANGE_SIZE: usize = 16;
-
 /// C-ABI mirror of `MirrorHeader` (`src/col/f1/portable.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -18,7 +13,6 @@ pub struct MirrorHeaderC {
     pub len: u64,
     pub sum: u64,
 }
-
 /// C-ABI mirror of `MirrorRange` (`src/col/f1/portable.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -27,7 +21,6 @@ pub struct MirrorRangeC {
     pub len: u32,
     pub at: u32,
 }
-
 #[inline]
 fn read_hdr(blk: &[u8]) -> MirrorHeaderC {
     MirrorHeaderC {
@@ -41,7 +34,6 @@ fn read_hdr(blk: &[u8]) -> MirrorHeaderC {
         ]),
     }
 }
-
 #[inline]
 fn read_range(blk: &[u8], i: u32) -> MirrorRangeC {
     let base = MIRROR_HDR_SIZE + (i as usize) * MIRROR_RANGE_SIZE;
@@ -65,27 +57,14 @@ fn read_range(blk: &[u8], i: u32) -> MirrorRangeC {
         ]),
     }
 }
-
 /// Multiplicative word hash of a segment mirror block (`seg_mirror_sum`).
-///
-/// # Safety
-/// `data` must hold `len` readable bytes when `len > 0`.
 pub unsafe extern "C" fn seg_mirror_sum(data: *const c_void, len: usize) -> u64 {
-    // SAFETY: caller guarantees `data` holds `len` readable bytes.
     let bytes = unsafe { opt_slice(data.cast::<u8>(), len) };
     sift_f1_store::seg_blocks::seg_mirror_sum(bytes)
 }
-
 /// Validates a mirror block attached to a segment header page.
-///
-/// Return codes:
 /// - `0`: no mirror present (`room < 24` or magic mismatch)
 /// - `1`: valid mirror attached
-/// - `-1`: header len/nranges malformed (`*out_hdr` filled)
-/// - `-2`: range `*out_bad_idx` lies outside stream or block
-///
-/// # Safety
-/// `blk` must hold `room` readable bytes; `out_hdr` and `out_bad_idx` must be writable.
 pub unsafe extern "C" fn sift_rs_mirror_validate(
     blk: *const u8,
     room: usize,
@@ -93,7 +72,6 @@ pub unsafe extern "C" fn sift_rs_mirror_validate(
     out_hdr: *mut MirrorHeaderC,
     out_bad_idx: *mut u32,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if blk.is_null() || room < MIRROR_HDR_SIZE {
             return 0;
@@ -125,11 +103,7 @@ pub unsafe extern "C" fn sift_rs_mirror_validate(
         1
     }
 }
-
 /// Binary-searches the mirror block for a range covering `[off, off + len)`.
-/// Returns true and writes the byte offset inside `blk` to `*out_at` if found.
-///
-/// # Safety
 /// `blk` must be a previously validated mirror block; `out_at` must be writable.
 pub unsafe extern "C" fn sift_rs_mirror_find(
     blk: *const u8,
@@ -137,7 +111,6 @@ pub unsafe extern "C" fn sift_rs_mirror_find(
     len: usize,
     out_at: *mut usize,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if blk.is_null() || out_at.is_null() {
             return false;
@@ -146,8 +119,7 @@ pub unsafe extern "C" fn sift_rs_mirror_find(
         let h = read_hdr(hdr_bytes);
         let total = h.len as usize;
         let raw = slice::from_raw_parts(blk, total);
-        let mut lo = 0u32;
-        let mut hi = h.nranges;
+        let (mut lo, mut hi) = (0u32, h.nranges);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let r = read_range(raw, mid);

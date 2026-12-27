@@ -1,27 +1,21 @@
-//! Format 1 spilling key-cut sorter (`src/col/f1/order/sort.c` cutover).
-
-use crate::common::host_out;
-use crate::pg::mcxt::host_mcxt_delete;
-use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
     sift_r3_mcxt_switch, sift_r3_si_init,
 };
+use crate::common::host_out;
 use crate::common::{check_host_st, zero_si};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free};
 use crate::order::crun_key;
+use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_VAR, SiftColSchema};
 use crate::table::col::gorder::StringInfoDataC;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const RANGE_SAMPLE_KEYS: usize = 65_536;
 const RANGE_SLACK: f64 = 2.0;
 const RANGE_MAX: f64 = 512.0;
@@ -30,7 +24,6 @@ const SORT_ENTRY: u64 = 24;
 use crate::consts::{SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN};
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::pg::BLCKSZ;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct SortKeysC {
@@ -38,7 +31,6 @@ pub struct SortKeysC {
     pub isnull: [bool; SIFT_COL_CUT_MAX + 1],
     pub ver: [u32; 2],
 }
-
 struct SortRanges {
     bounds: Vec<i64>,
     files: Vec<*mut c_void>,
@@ -46,7 +38,6 @@ struct SortRanges {
     next: usize,
     _scratch: Box<StringInfoDataC>,
 }
-
 struct SiftColSorterRust {
     schema: *const SiftColSchema,
     leaf: [c_int; SIFT_COL_CUT_MAX],
@@ -64,31 +55,25 @@ struct SiftColSorterRust {
     rcx: *mut HostMemCtx,
     rows: u64,
 }
-
-use crate::root::rowfile::{
-    order_rowfile_create as sift_r3_rowfile_create, order_rowfile_get as sift_r3_rowfile_get,
-    order_rowfile_seal as sift_r3_rowfile_seal, sift_rs_rowfile_close as sift_r3_rowfile_close,
-    sift_rs_rowfile_put as sift_r3_rowfile_put,
-};
-
 use crate::leaf::segment_callbacks::{
     sift_r3_sort_pg_begin, sift_r3_sort_pg_drop, sift_r3_sort_pg_next, sift_r3_sort_pg_pack_len,
     sift_r3_sort_pg_perform, sift_r3_sort_pg_put_tuple, sift_r3_sort_pg_ts_begin,
     sift_r3_sort_pg_ts_end, sift_r3_sort_read_keys, sift_r3_sort_row_init,
     sift_r3_sort_row_scope_patch, sift_r3_sort_spill_gate,
 };
-
+use crate::root::rowfile::{
+    order_rowfile_create as sift_r3_rowfile_create, order_rowfile_get as sift_r3_rowfile_get,
+    order_rowfile_seal as sift_r3_rowfile_seal, sift_rs_rowfile_close as sift_r3_rowfile_close,
+    sift_rs_rowfile_put as sift_r3_rowfile_put,
+};
 #[inline]
 fn next_pow2_u64(v: u64) -> u64 {
     if v <= 1 { 1 } else { v.next_power_of_two() }
 }
-
 fn cut_ranges(sorted: &[i64], nr: usize) -> Vec<i64> {
     let n = sorted.len();
     let share = (n / nr).max(1);
-    let mut held = 0usize;
-    let mut bounds = Vec::new();
-    let mut i = 0usize;
+    let (mut held, mut bounds, mut i) = (0usize, Vec::new(), 0usize);
     while i < n {
         let mut j = i;
         while j < n && sorted[j] == sorted[i] {
@@ -103,14 +88,12 @@ fn cut_ranges(sorted: &[i64], nr: usize) -> Vec<i64> {
     }
     bounds
 }
-
 fn range_of(bounds: &[i64], k: &SortKeysC) -> usize {
     if k.isnull[0] {
         return bounds.len();
     }
     bounds.partition_point(|&b| b < k.key[0])
 }
-
 unsafe fn build_row(
     s: &mut SiftColSorterRust,
     b: *const SiftColBatchC,
@@ -119,10 +102,8 @@ unsafe fn build_row(
     key: i64,
     kept: *const bool,
 ) -> SortKeysC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let br = &*b;
-        let mut k = SortKeysC::default();
+        let (br, mut k) = (&*b, SortKeysC::default());
         k.ver[0] = if br.hasver {
             *br.xmin.add(r as usize)
         } else {
@@ -166,17 +147,14 @@ unsafe fn build_row(
         k
     }
 }
-
 pub(crate) unsafe fn colsort_begin_impl(
     schema: *const SiftColSchema,
     leaf: *const c_int,
     nleaf: c_int,
     work_kb: c_int,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cur = sift_r3_mcxt_current();
-
         let mut rcx = ptr::null_mut();
         let mut pg_ts: *mut c_void = ptr::null_mut();
         let cx = host_out(ptr::null_mut(), |cx, eb| {
@@ -226,7 +204,6 @@ pub(crate) unsafe fn colsort_begin_impl(
         res
     }
 }
-
 unsafe fn put_row(
     s: &mut SiftColSorterRust,
     b: *const SiftColBatchC,
@@ -235,7 +212,6 @@ unsafe fn put_row(
     key: i64,
     kept: *const bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let k = build_row(s, b, r, scope_leaf, key, kept);
         let res = if let Some(ref mut rg) = s.ranges {
@@ -254,13 +230,11 @@ unsafe fn put_row(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn colsort_put_impl(
     ptr: *mut c_void,
     b: *const SiftColBatchC,
     r: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `put_row`, `null`.
     unsafe {
         put_row(
             &mut *ptr.cast::<SiftColSorterRust>(),
@@ -272,9 +246,7 @@ pub(crate) unsafe fn colsort_put_impl(
         )
     }
 }
-
 pub(crate) unsafe fn colsort_done_impl(ptr: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         sift_cbatch_row_free(&mut s.row);
@@ -287,9 +259,7 @@ pub(crate) unsafe fn colsort_done_impl(ptr: *mut c_void) -> Result<(), SiftError
         sift_r3_sort_pg_perform(s.pg_ts, s.rows)
     }
 }
-
 fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_sort_pg_ts_begin(s.pg_ts)?;
         let (rf, nrows) = {
@@ -320,7 +290,6 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
                     detail: String::new(),
                 });
             }
-
             sift_r3_sort_read_keys(
                 s.schema,
                 s.leaf.as_ptr(),
@@ -328,7 +297,6 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
                 &s.in_row,
                 &mut k,
             );
-
             sift_pg_base::host_result!(sift_r3_sort_pg_put_tuple(
                 s.pg_ts, s.schema, &s.in_row, &k, &mut s.buf
             ))?;
@@ -347,12 +315,10 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
         sift_r3_sort_pg_perform(s.pg_ts, 0)
     }
 }
-
 pub(crate) unsafe fn colsort_next_impl(
     ptr: *mut c_void,
     b: *mut SiftColBatchC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         loop {
@@ -371,9 +337,7 @@ pub(crate) unsafe fn colsort_next_impl(
         }
     }
 }
-
 pub(crate) unsafe fn colsort_end_impl(ptr: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ptr.is_null() {
             return Ok(());
@@ -393,16 +357,11 @@ pub(crate) unsafe fn colsort_end_impl(ptr: *mut c_void) -> Result<(), SiftError>
         host_mcxt_delete(s.cx)
     }
 }
-
 /* ---------- FFI entrypoints ---------- */
-
 pub fn sift_colsort_may_range(rows: u64, work_kb: c_int) -> bool {
     let per = (next_pow2_u64(TUPLE_OVERHEAD + 1) + SORT_ENTRY) as f64;
     (rows as f64) * per * RANGE_SLACK > f64::from(work_kb) * 1024.0
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_colsort_begin(
     schema: *const SiftColSchema,
     leaf: *const c_int,
@@ -410,14 +369,10 @@ pub unsafe fn sift_rs_colsort_begin(
     work_kb: c_int,
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_begin_impl`.
     let p = unsafe { colsort_begin_impl(schema, leaf, nleaf, work_kb)? };
     *out = p;
     Ok(())
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_colsort_put_scoped(
     s: *mut c_void,
     b: *const SiftColBatchC,
@@ -426,7 +381,6 @@ pub(crate) unsafe fn sift_rs_colsort_put_scoped(
     key: i64,
     kept: *const bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `put_row`.
     unsafe {
         put_row(
             &mut *s.cast::<SiftColSorterRust>(),
@@ -438,9 +392,6 @@ pub(crate) unsafe fn sift_rs_colsort_put_scoped(
         )
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_colsort_sample_put_scoped(
     ptr: *mut c_void,
     b: *const SiftColBatchC,
@@ -449,7 +400,6 @@ pub unsafe fn sift_rs_colsort_sample_put_scoped(
     key: i64,
     kept: *const bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         let k = build_row(s, b, r, scope_leaf, key, kept);
@@ -466,11 +416,7 @@ pub unsafe fn sift_rs_colsort_sample_put_scoped(
         Ok(())
     }
 }
-
-/// # Safety
-/// `ptr` must be valid.
 pub unsafe fn sift_rs_colsort_sample_end(ptr: *mut c_void, entries: u64) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *ptr.cast::<SiftColSorterRust>();
         if s.sampled > 0 {
@@ -527,17 +473,9 @@ pub unsafe fn sift_rs_colsort_sample_end(ptr: *mut c_void, entries: u64) -> Resu
         Ok(())
     }
 }
-
-/// # Safety
-/// `ptr` must be valid.
 pub unsafe fn sift_rs_colsort_done(ptr: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_done_impl`.
     unsafe { colsort_done_impl(ptr) }
 }
-
-/// # Safety
-/// `ptr` must be valid.
 pub unsafe fn sift_rs_colsort_end(ptr: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_end_impl`.
     unsafe { colsort_end_impl(ptr) }
 }

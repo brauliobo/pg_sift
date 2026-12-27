@@ -1,22 +1,14 @@
+use crate::scan::chunk_filter::sift_f2_cfilt_apply_res;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::scan::chunk_filter::sift_f2_cfilt_apply_res;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-use sift_pg_f2_storage::storage::leaf::A_REL_OPEN_CLOSE;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::pg_list_len;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
-
-// ---- Migrated `sift_agg_map_month_day_pair` & `sift_preagg_plan_layout_preds_ok` ----
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{
+    A_REL_OPEN_CLOSE, F2AggLeafArgs, call_a, pg_list_len, pg_list_nth,
+};
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_map_month_day_pair(
@@ -36,7 +28,6 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
     if rows <= 0.0 || spec.is_null() {
         return SiftStatus::Ok;
     }
-    // `spec->is_table` is in SiftAggSpec; read via spec_is_table or check base_idx.
     let spec_ref = unsafe {
         &*spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>()
     };
@@ -76,8 +67,6 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         }
         let ix = unsafe { pg_list_nth(indexes.cast(), i) };
         let mut ix_a = F2AggLeafArgs::default();
-        // `IndexOptInfo.indexoid` via leaf_a or preagg_proj; open directly by reading IndexOptInfo.
-        // `NodeTag` (4 bytes) + `indexoid` (Oid, 4 bytes) -> offset 4.
         let ix_oid = unsafe { *ix.cast::<u32>().add(1) };
         ix_a.w[0] = 1;
         ix_a.w[1] = ix_oid;
@@ -134,24 +123,17 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
                 continue;
             }
             let mut ap = leaf::primitives::Lappend::new(kept, entry);
-            let st = unsafe { ap.call(err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(unsafe { ap.call(err) });
             kept = ap.arg0;
         }
         unsafe { *veto_io = kept };
     }
-    // SAFETY: caller guarantees `cover_share_out` is writable when non-null.
     unsafe {
         sift_pg_base::guard::write_opt(cover_share_out, full_days / window_days);
         *out = month_oid;
     }
     SiftStatus::Ok
 }
-
-// ---- GranuleFilter callbacks migrated from `f2_agg_pg_f2e.c` ----
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
     ctx: *mut c_void,
@@ -187,15 +169,11 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
     let _nb = unsafe { leaf::preaggregate::Grans::new(ctx, bytes).query() };
     bytes
 }
-
 use sift_pg_f2_storage::storage::abi::granule::CChunkRef;
-
 #[inline]
 unsafe fn gran_chunk_ref(rec: *const u8, idx: usize) -> CChunkRef {
-    // `offsetof(SiftGranuleHeader, chunks) == 16`, `sizeof(SiftChunkRef) == 16`.
     unsafe { *rec.add(16).cast::<CChunkRef>().add(idx) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
     ctx: *mut c_void,
@@ -213,7 +191,6 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
     let lg_base = ga.value0;
     let prefix_len = ga.value1 as u32;
     let n = ga.index0.max(0) as usize;
-
     let sv = unsafe { leaf::preaggregate::Opaque::new(scan).query() };
     let preds: *const SiftColPred = sv.arg5.cast();
     let mut first = u64::MAX;
@@ -250,7 +227,6 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
     let _nb = unsafe { leaf::preaggregate::Grans::new(ctx, ld.value0).query() };
     true
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_gf_runnable(ctx: *mut c_void, _g: u32, slot: c_int) -> bool {
     let ga = unsafe { leaf::preaggregate::Rel::new(ctx).query() };
@@ -261,7 +237,6 @@ pub unsafe extern "C" fn sift_rs_f2_gf_runnable(ctx: *mut c_void, _g: u32, slot:
             && *ga.arg9.cast::<bool>().add(s)
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_gf_eval(
     ctx: *mut c_void,
@@ -271,7 +246,6 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
     active: *mut u64,
     nactive: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ga = leaf::preaggregate::Rel::new(ctx).query();
         let decided: *mut bool = ga.arg6.cast();
@@ -302,7 +276,6 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
         true
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_gf_chunk_len(ctx: *mut c_void, _g: u32, col: c_int) -> u32 {
     let ga = unsafe { leaf::preaggregate::Rel::new(ctx).query() };

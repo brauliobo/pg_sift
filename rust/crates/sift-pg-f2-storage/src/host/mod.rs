@@ -1,4 +1,3 @@
-//! Services supplied by the engine at initialization.
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
 #[cfg(feature = "host-pg")]
@@ -291,7 +290,6 @@ fn host() -> &'static F2StorageHost {
         None => unreachable!("F2StorageHost must be registered before storage runs"),
     }
 }
-
 #[cfg(feature = "host-pg")]
 use crate::consts::*;
 use sift_abi::format::SIFT_BOUND_BYTES;

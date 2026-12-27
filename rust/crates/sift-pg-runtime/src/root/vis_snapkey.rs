@@ -1,10 +1,6 @@
-//! MVCC snapshot visibility key helpers replacing `src/core/visibility/snapkey.c`.
-
 use core::mem::size_of;
 use core::ptr;
-
 pub use sift_pg_base::abi::engine::SiftSnapVisKey;
-
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct PgSnapFields {
@@ -18,9 +14,7 @@ pub(crate) struct PgSnapFields {
     pub(crate) xip: *const u32,
     pub(crate) subxip: *const u32,
 }
-
 use crate::crt::entry::pg_snap_read;
-
 #[inline]
 fn snap_nsub(f: &PgSnapFields) -> u32 {
     if f.suboverflowed && !f.recovery {
@@ -29,7 +23,6 @@ fn snap_nsub(f: &PgSnapFields) -> u32 {
         f.subxcnt.max(0) as u32
     }
 }
-
 unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
     if n == 0 {
         return true;
@@ -37,8 +30,6 @@ unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
     if a.is_null() || b.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `a` and `b` hold `n` readable `u32`s.
-    // SAFETY: caller guarantees `b` holds `n` readable `u32`s.
     let (sa, sb) = unsafe {
         (
             core::slice::from_raw_parts(a, n as usize),
@@ -47,31 +38,18 @@ unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
     };
     sa == sb
 }
-
-/// Returns byte size required to store the XIDs of `snap`.
-///
-/// # Safety
-/// `snap` must be a valid PostgreSQL `Snapshot` pointer.
 pub unsafe extern "C" fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize {
     if snap.is_null() {
         return 0;
     }
     let mut f = PgSnapFields::default();
-    // SAFETY: `pg_snap_read` reads fields of `SnapshotData` without longjmp.
     unsafe { pg_snap_read(snap, &mut f) };
     ((f.xcnt as usize) + (snap_nsub(&f) as usize)) * size_of::<u32>()
 }
-
-/// Copies `snap`'s XIDs into `xids` and returns its `SiftSnapVisKey`.
-///
-/// # Safety
-/// `snap` must be a valid `Snapshot`; when `sift_snap_vis_bytes(snap) > 0`, `xids` must
-/// have at least that many writable bytes.
 pub unsafe extern "C" fn sift_snap_vis_copy(
     snap: *const sift_abi::HostSnap,
     xids: *mut u32,
 ) -> SiftSnapVisKey {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut f = PgSnapFields::default();
         if !snap.is_null() {
@@ -96,16 +74,10 @@ pub unsafe extern "C" fn sift_snap_vis_copy(
         }
     }
 }
-
-/// Returns whether MVCC snapshot `snap` sees the same visibility set as `k`.
-///
-/// # Safety
-/// `k` must be a valid `SiftSnapVisKey`; `snap` may be null or a valid `Snapshot`.
 pub unsafe extern "C" fn sift_snap_vis_equal(
     k: *const SiftSnapVisKey,
     snap: *const sift_abi::HostSnap,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if k.is_null() || snap.is_null() {
             return false;
@@ -126,7 +98,6 @@ pub unsafe extern "C" fn sift_snap_vis_equal(
         {
             return false;
         }
-
         same_xids(key.xids, f.xip, key.xcnt)
             && (key.nsub == 0 || same_xids(key.xids.add(key.xcnt as usize), f.subxip, key.nsub))
     }

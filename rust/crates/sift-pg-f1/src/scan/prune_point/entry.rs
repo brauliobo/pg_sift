@@ -1,7 +1,6 @@
 use super::*;
 use crate::common::host_out;
 use sift_pg_base::host_result;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_group_tids_impl(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -14,13 +13,11 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
     hi: i64,
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(limit) = gorder_tids_ok(src, c, true) else {
             return Ok(false);
         };
-        let mut tids = ptr::null_mut();
-        let mut n: u32 = 0;
+        let (mut tids, mut n) = (ptr::null_mut(), 0u32);
         let ok = host_out(false, |output, err| {
             cseg_gorder_tids_group_try(
                 c.seg, col, gcol, group, lo, hi, limit, &mut tids, &mut n, output, err,
@@ -32,7 +29,6 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
         gorder_tids_adopt(src, c, i, keep, tids, n)
     }
 }
-
 pub(crate) unsafe fn scan_prune_set_tids_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -46,7 +42,6 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
         return Ok(false);
     }
     let seg = c.seg;
-    // SAFETY: queries gorder set TIDs and adopts them.
     unsafe {
         super::prune_gorder_tids_with(
             src,
@@ -62,7 +57,6 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
         )
     }
 }
-
 unsafe fn prune_keys(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -72,13 +66,11 @@ unsafe fn prune_keys(
     keys: &[i64],
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cseg_point_is_tid(seg, col) {
             return prune_point_tids(src, c, i, col, keys, keep);
         }
-        let mut rows = ptr::null_mut();
-        let mut nrows: u32 = 0;
+        let (mut rows, mut nrows) = (ptr::null_mut(), 0u32);
         let found = host_out(false, |output, err| {
             cseg_point_rows_try(
                 seg,
@@ -95,9 +87,7 @@ unsafe fn prune_keys(
             return Ok(false);
         }
         if !c.prow.is_null() {
-            let mut m = 0u32;
-            let mut a = 0u32;
-            let mut b = 0u32;
+            let (mut m, mut a, mut b) = (0u32, 0u32, 0u32);
             while a < c.nprow && b < nrows {
                 let (pa, rb) = (*c.prow.add(a as usize), *rows.add(b as usize));
                 if pa < rb {
@@ -143,7 +133,6 @@ unsafe fn prune_keys(
         Ok(true)
     }
 }
-
 pub(crate) unsafe fn scan_prune_places_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -152,7 +141,6 @@ pub(crate) unsafe fn scan_prune_places_impl(
     p: &SiftColPredC,
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let seg = c.seg;
         let (flags, nsb, sbdir) = {
@@ -208,12 +196,9 @@ pub(crate) unsafe fn scan_prune_places_impl(
         prune_keys(src, seg, c, i, col, &keys, keep)
     }
 }
-
 unsafe fn kept_units(nsb: u32, keep: *const u64) -> u32 {
-    let mut n = 0u32;
-    let mut w = 0u32;
+    let (mut n, mut w) = (0u32, 0u32);
     while u64::from(w) * 64 < u64::from(nsb) {
-        // SAFETY: `keep[w]` is valid.
         let mut word = unsafe { *keep.add(w as usize) };
         if (w + 1) * 64 > nsb {
             word &= (1u64 << (nsb % 64)) - 1;
@@ -223,7 +208,6 @@ unsafe fn kept_units(nsb: u32, keep: *const u64) -> u32 {
     }
     n
 }
-
 pub(crate) unsafe fn scan_prune_point_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -233,7 +217,6 @@ pub(crate) unsafe fn scan_prune_point_impl(
     t: &SiftCTestC,
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (schema, nsb, sbdir, flags) = {
             let sg = &*(seg as *const SiftColSegmentC);
@@ -277,14 +260,12 @@ pub(crate) unsafe fn scan_prune_point_impl(
         prune_keys(src, seg, c, i, col, &keys, keep)
     }
 }
-
 pub(crate) unsafe fn scan_point_count_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     p: &SiftColPredC,
     rows: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cseg_point_count(seg, p.col) == 0 || cseg_point_is_tid(seg, p.col) {
             return Ok(false);
@@ -304,8 +285,7 @@ pub(crate) unsafe fn scan_point_count_impl(
         if keys.len() != 1 {
             return Ok(false);
         }
-        let mut list = ptr::null_mut();
-        let mut n: u32 = 0;
+        let (mut list, mut n) = (ptr::null_mut(), 0u32);
         let found = host_out(false, |output, err| {
             cseg_point_rows_try(seg, p.col, keys.as_ptr(), 1, &mut list, &mut n, output, err)
         })?;

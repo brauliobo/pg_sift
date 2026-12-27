@@ -1,17 +1,9 @@
-//! Direct C-ABI entrypoints replacing `src/col/f2/drop/parts.c` (366 C LOC).
-
-pub(crate) use crate::host::sift_wal_snapshot_conflict;
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::format::{SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
+use crate::f2::consts::{SEC_VARIANT_EXC, SIFT_TTL_EXPIRED};
 use crate::f2::storage::abi::base::{
     CExtent, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
     sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
 };
+use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
@@ -24,25 +16,27 @@ use crate::f2::storage::l0::ops::stage::api::sift_stage_flush;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
 use crate::f2::storage::meta::ttl::{sift_ttl_classify, sift_ttl_plan_free};
 use crate::f2::storage::part::base::api::sift_part_read_section;
+use crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try;
+use crate::f2::storage::root::stor::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
 use crate::f2::storage::tier::build_anchor::{
     sift_tier_lock_compaction, sift_tier_lock_part, sift_tier_release_extents,
     sift_tier_unlock_compaction, sift_tier_unlock_part,
 };
+pub(crate) use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{
     sift_drop_add_tally, sift_drop_flag_parts, sift_drop_newest_xid, sift_drop_unique_granules,
     sift_drop_vm_ranges,
 };
-use sift_pg_core::sys::root::extent::SiftExtVec;
-
-use crate::f2::consts::{SEC_VARIANT_EXC, SIFT_TTL_EXPIRED};
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try;
 use crate::storage::compact::runner::pg_try::part_has_col_delta;
-use crate::storage::compact::runner::rust_deps::sift_f2_pin_open;
-use crate::storage::compact::runner::rust_deps::sift_fsm_reclaim;
-use crate::storage::compact::runner::rust_deps::sift_manifest_find_entry;
-
-use crate::f2::storage::root::stor::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
+use crate::storage::compact::runner::rust_deps::{
+    sift_f2_pin_open, sift_fsm_reclaim, sift_manifest_find_entry,
+};
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::format::{SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_core::sys::root::extent::SiftExtVec;
 unsafe extern "C" {
     #[link_name = "sift_manifest_read_range"]
     fn sift_manifest_read_range_raw(
@@ -50,26 +44,21 @@ unsafe extern "C" {
         lo: *const c_void,
         hi: *const c_void,
     ) -> CSiftManifestRead;
-
 }
-use crate::pg::externs::sift_tbl_is_table;
-
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2v_drop_dsm_wide_fail, sift_f2v_drop_finish_stats, sift_f2v_drop_vm_note_eligible,
 };
 pub use crate::host::sift_f2_scope_refresh;
-
-use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_drop_commit_manifest;
-use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_drop_read_anchor;
-use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_drop_reclaim_granule;
-use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_drop_store_has_reclaim;
-
+use crate::pg::externs::sift_tbl_is_table;
+use crate::storage::compact::runner::vac::pg_leaves::{
+    sift_f2v_drop_commit_manifest, sift_f2v_drop_read_anchor, sift_f2v_drop_reclaim_granule,
+    sift_f2v_drop_store_has_reclaim,
+};
 unsafe fn exception_granules(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     n: &mut c_int,
 ) -> *mut u32 {
-    // SAFETY: reads `SEC_VARIANT_EXC` and deduplicates granule indices.
     unsafe {
         let mut len = 0u64;
         let ex = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &mut len)
@@ -95,9 +84,6 @@ unsafe fn exception_granules(
         g
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_wide_extents`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_wide_extents(
     rel: *mut sift_abi::HostRel,
@@ -105,7 +91,6 @@ pub unsafe extern "C" fn sift_part_wide_extents(
     pin: *mut CSiftF2PartPin,
     v: *mut SiftExtVec,
 ) {
-    // SAFETY: collects wide extents across all exception granules of `pin`.
     unsafe {
         let mut ng: c_int = 0;
         let g = exception_granules(rel, (*pin).part, &mut ng);
@@ -118,9 +103,6 @@ pub unsafe extern "C" fn sift_part_wide_extents(
         pg_free(g);
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_drop_wide_extents`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_drop_wide_extents(
     rel: *mut sift_abi::HostRel,
@@ -133,7 +115,6 @@ pub unsafe fn sift_drop_wide_extents(
     release: &mut *mut CExtent,
     nrelease: c_int,
 ) -> c_int {
-    // SAFETY: opens each local dropped part and collects its wide extents into `release`.
     unsafe {
         let mut v = SiftExtVec {
             ext: (*release).cast(),
@@ -162,9 +143,6 @@ pub unsafe fn sift_drop_wide_extents(
         v.n
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_drop_clear_vm`.
 pub unsafe fn sift_drop_clear_vm(
     rel: *mut sift_abi::HostRel,
     parts: *const CSiftPartDesc,
@@ -172,7 +150,6 @@ pub unsafe fn sift_drop_clear_vm(
     gens: *const u64,
     ngens: c_int,
 ) {
-    // SAFETY: clears VM bits for vblocks covered by dropped parts.
     unsafe {
         if !sift_tbl_is_table(rel) {
             return;
@@ -186,7 +163,6 @@ pub unsafe fn sift_drop_clear_vm(
         pg_free(ranges);
     }
 }
-
 unsafe fn commit_partition(
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
@@ -196,7 +172,6 @@ unsafe fn commit_partition(
     res: *mut SiftDropResult,
     e: &CSiftPartitionEntry,
 ) {
-    // SAFETY: plans expired drops/marks, clears VM, commits manifest, tallies results.
     unsafe {
         let mut anchor = [0u8; 32];
         if ((*e).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
@@ -285,11 +260,6 @@ unsafe fn commit_partition(
         pg_free(parts);
     }
 }
-
-/// Core partition-drop orchestration called from `PG_FUNCTION_INFO_V1(sift_drop_parts_before)`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants.
 pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
@@ -297,7 +267,6 @@ pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
     cutoff: i64,
     horizon: u64,
 ) -> SiftDropResult {
-    // SAFETY: zero live `Drop` locals across throwing PG/manifest calls.
     unsafe {
         let mut res: SiftDropResult = zeroed();
         if sift_stage_has_pending(rel) {
@@ -369,9 +338,7 @@ pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
         res
     }
 }
-
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;
-
 #[inline]
 pub unsafe fn sift_manifest_read_parts(
     rel: *mut sift_abi::HostRel,
@@ -380,7 +347,6 @@ pub unsafe fn sift_manifest_read_parts(
 ) -> *mut CSiftPartDesc {
     unsafe { crate::host::sift_manifest_read_parts(rel.cast(), e.cast(), np_out).cast() }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_manifest_read_range(
     rel: *mut sift_abi::HostRel,

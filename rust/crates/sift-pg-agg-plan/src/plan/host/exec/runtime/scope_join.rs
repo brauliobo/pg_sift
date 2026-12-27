@@ -3,9 +3,7 @@
 use super::*;
 use crate::plan::host::client::{SiftApArgs, list_ptr, read};
 use crate::plan::host::inlines::read_fields;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{invoke, pg};
 pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let (sub, b) = (a.u[0], a.u[1]);
     let [p0, p1] = [p2u(a.p[0]), p2u(a.p[1])];
@@ -675,7 +673,6 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     );
     Ok(true)
 }
-
 pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let [p0, p1] = [p2u(a.p[0]), p2u(a.p[1])];
     let in_u = |i: usize| -> u64 {
@@ -798,7 +795,7 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         12 => {
             let ops = a.p[0];
             if a.i[0] == 0 {
-                let mut pidx: u32 = 0;
+                let mut pidx = 0u32;
                 let fp = fd_get(u2p(fd_get(ops, FD_SIFTSTOREOPS_CONN)), FD_SIFTCONNOPS_CONN);
                 let [a0, a1, a2, a3, a4] = core::array::from_fn(in_u);
                 a.i[0] = invoke::int_ptr_ptr_i16_u32_i16_ptr(

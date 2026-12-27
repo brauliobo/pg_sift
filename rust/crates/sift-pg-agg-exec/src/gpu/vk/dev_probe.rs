@@ -1,18 +1,11 @@
-//! Vulkan loader `dlopen`, device enumeration, PCIe link probing, and ranking (`agg/vk/dev.c`).
-
 use crate::gpu::vk::abi;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use std::fs;
-
 #[allow(unused_imports)]
 use crate::gpu::vk::abi::*;
 use crate::gpu::vk::mem::{cstr_to_str, sigs_block, sigs_restore, write_cstr, write_cstr_ptr};
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use std::fs;
 pub const MAXDEV: usize = 16;
-
-// ---- Device discovery, open, close (`agg/vk/dev.c`) ----
-
 #[derive(Debug)]
 pub struct Probe {
     pub pd: VkHandle,
@@ -22,7 +15,6 @@ pub struct Probe {
     pub subgroup: u32,
     pub shared_bytes: u32,
 }
-
 impl Default for Probe {
     fn default() -> Self {
         Self {
@@ -53,7 +45,6 @@ impl Default for Probe {
         }
     }
 }
-
 fn read_sysfs_f64(dir: &std::path::Path, file: &str) -> f64 {
     let Ok(s) = fs::read_to_string(dir.join(file)) else {
         return 0.0;
@@ -61,19 +52,16 @@ fn read_sysfs_f64(dir: &std::path::Path, file: &str) -> f64 {
     let tok = s.split_whitespace().next().unwrap_or("");
     tok.parse::<f64>().unwrap_or(0.0)
 }
-
 fn read_sysfs_u32(dir: &std::path::Path, file: &str) -> u32 {
     let Ok(s) = fs::read_to_string(dir.join(file)) else {
         return 0;
     };
     s.trim().parse::<u32>().unwrap_or(0)
 }
-
 fn link_gbps(gts: f64, width: u32) -> f64 {
     let coding = if gts <= 5.0 { 0.8 } else { 128.0 / 130.0 };
     gts * coding * f64::from(width) / 8.0 * 0.78
 }
-
 fn probe_link(d: &mut SiftVkDevInfo) {
     let dir = format!(
         "/sys/bus/pci/devices/{:04x}:{:02x}:{:02x}.{:x}",
@@ -97,7 +85,6 @@ fn probe_link(d: &mut SiftVkDevInfo) {
         d.pcie_gbps = link_gbps(cap, d.link_cur_width);
     }
 }
-
 fn type_rank(t: c_int) -> i32 {
     match t {
         2 => 0,
@@ -106,7 +93,6 @@ fn type_rank(t: c_int) -> i32 {
         _ => 3,
     }
 }
-
 fn better(a: &Probe, ia: usize, b: &Probe, ib: usize) -> bool {
     if a.info.usable != b.info.usable {
         return a.info.usable;
@@ -124,7 +110,6 @@ fn better(a: &Probe, ia: usize, b: &Probe, ib: usize) -> bool {
     }
     ia < ib
 }
-
 fn bus_matches(d: &SiftVkDevInfo, sel: &str) -> bool {
     if !d.pci {
         return false;
@@ -137,16 +122,13 @@ fn bus_matches(d: &SiftVkDevInfo, sel: &str) -> bool {
     };
     d.pci_bus == bus && d.pci_dev == dev
 }
-
 fn close_loader(vk: &mut SiftVk) {
     if !vk.lib.is_null() {
-        // SAFETY: closes `dlopen` handle that created no Vulkan instance.
         unsafe { dlclose(vk.lib) };
     }
     vk.lib = ptr::null_mut();
     vk.fns.gipa = None;
 }
-
 macro_rules! load_inst_fn {
     ($gipa:expr, $inst:expr, $name:literal, $ty:ty) => {{
         #[allow(unused_unsafe)]
@@ -155,9 +137,7 @@ macro_rules! load_inst_fn {
         __r
     }};
 }
-
 pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         const LOADERS: [&CStr; 3] = [
             c"libvulkan.so.1",
@@ -281,36 +261,32 @@ pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
         r == VK_SUCCESS
     }
 }
-
 fn has_ext(vk: &SiftVk, pd: VkHandle, name: &str) -> bool {
-    let Some(enum_ext) = vk.fns.enum_dev_exts else {
-        return false;
-    };
-    let mut n = 0u32;
-    // SAFETY: queries extension count for physical device.
-    unsafe { enum_ext(pd, ptr::null(), &mut n, ptr::null_mut()) };
-    let mut ep = vec![
-        VkExtensionProperties {
-            extension_name: [0; 256],
-            spec_version: 0,
+    unsafe {
+        let Some(enum_ext) = vk.fns.enum_dev_exts else {
+            return false;
         };
-        n.max(1) as usize
-    ];
-    // SAFETY: populates extension list for physical device.
-    unsafe { enum_ext(pd, ptr::null(), &mut n, ep.as_mut_ptr()) };
-    ep[..n as usize]
-        .iter()
-        .any(|e| cstr_to_str(&e.extension_name) == name)
+        let mut n = 0u32;
+        enum_ext(pd, ptr::null(), &mut n, ptr::null_mut());
+        let mut ep = vec![
+            VkExtensionProperties {
+                extension_name: [0; 256],
+                spec_version: 0,
+            };
+            n.max(1) as usize
+        ];
+        enum_ext(pd, ptr::null(), &mut n, ep.as_mut_ptr());
+        ep[..n as usize]
+            .iter()
+            .any(|e| cstr_to_str(&e.extension_name) == name)
+    }
 }
-
 fn probe_device(vk: &SiftVk, pd: VkHandle, p: &mut Probe) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         *p = Probe::default();
         p.pd = pd;
         p.pcibus = has_ext(vk, pd, "VK_EXT_pci_bus_info");
         p.budget = has_ext(vk, pd, "VK_EXT_memory_budget");
-
         let mut pci = VkPhysicalDevicePCIBusInfoPropertiesEXT {
             s_type: VK_STYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT,
             p_next: ptr::null_mut(),
@@ -339,14 +315,12 @@ fn probe_device(vk: &SiftVk, pd: VkHandle, p: &mut Probe) {
         let mut f11 = VkPhysicalDeviceVulkan11FeaturesRaw::zeroed(ptr::null_mut());
         let mut f12 = VkPhysicalDeviceVulkan12FeaturesRaw::zeroed((&raw mut f11).cast::<c_void>());
         let mut f2 = VkPhysicalDeviceFeatures2Raw::zeroed((&raw mut f12).cast::<c_void>());
-
         if let Some(f) = vk.fns.get_phys_props2 {
             f(pd, &mut p2);
         }
         if let Some(f) = vk.fns.get_phys_feats2 {
             f(pd, &mut f2);
         }
-
         let d = &mut p.info;
         let raw_name = p2.properties.device_name();
         let nul = raw_name
@@ -442,7 +416,6 @@ fn probe_device(vk: &SiftVk, pd: VkHandle, p: &mut Probe) {
         }
     }
 }
-
 pub fn choose(pr: &[Probe], sel: &str, allow_software: bool) -> i32 {
     let mut best: Option<usize> = None;
     let all_digits = !sel.is_empty() && sel.bytes().all(|b| b.is_ascii_digit());
@@ -476,52 +449,44 @@ pub fn choose(pr: &[Probe], sel: &str, allow_software: bool) -> i32 {
         best.map_or(-1, |i| i as i32)
     }
 }
-
 pub fn probe_all(vk: &SiftVk, pr: &mut Vec<Probe>, err: *mut c_char, errlen: usize) -> i32 {
-    let Some(enum_pd) = vk.fns.enum_phys_devs else {
-        write_cstr_ptr(err, errlen, "no Vulkan device");
-        return -1;
-    };
-    let mut n = 0u32;
-    // SAFETY: queries physical device count.
-    let r = unsafe { enum_pd(vk.inst, &mut n, ptr::null_mut()) };
-    if r != VK_SUCCESS || n == 0 {
-        write_cstr_ptr(err, errlen, "no Vulkan device");
-        return -1;
+    unsafe {
+        let Some(enum_pd) = vk.fns.enum_phys_devs else {
+            write_cstr_ptr(err, errlen, "no Vulkan device");
+            return -1;
+        };
+        let mut n = 0u32;
+        let r = enum_pd(vk.inst, &mut n, ptr::null_mut());
+        if r != VK_SUCCESS || n == 0 {
+            write_cstr_ptr(err, errlen, "no Vulkan device");
+            return -1;
+        }
+        let n = n.min(MAXDEV as u32);
+        let mut pd = [VK_NULL; MAXDEV];
+        let mut cnt = n;
+        if enum_pd(vk.inst, &mut cnt, pd.as_mut_ptr()) < 0 {
+            write_cstr_ptr(err, errlen, "vkEnumeratePhysicalDevices failed");
+            return -1;
+        }
+        pr.clear();
+        for &dev in &pd[..cnt as usize] {
+            let mut p = Probe::default();
+            probe_device(vk, dev, &mut p);
+            pr.push(p);
+        }
+        cnt as i32
     }
-    let n = n.min(MAXDEV as u32);
-    let mut pd = [VK_NULL; MAXDEV];
-    let mut cnt = n;
-    // SAFETY: fills up to `MAXDEV` physical device handles.
-    if unsafe { enum_pd(vk.inst, &mut cnt, pd.as_mut_ptr()) } < 0 {
-        write_cstr_ptr(err, errlen, "vkEnumeratePhysicalDevices failed");
-        return -1;
-    }
-    pr.clear();
-    for &dev in &pd[..cnt as usize] {
-        let mut p = Probe::default();
-        probe_device(vk, dev, &mut p);
-        pr.push(p);
-    }
-    cnt as i32
 }
-
 pub fn drop_instance(vk: &mut SiftVk) {
     let old = sigs_block();
     if !vk.inst.is_null()
         && let Some(f) = vk.fns.destroy_instance
     {
-        // SAFETY: destroys live Vulkan instance.
         unsafe { f(vk.inst, ptr::null()) };
     }
     vk.inst = VK_NULL;
     sigs_restore(&old);
 }
-
-/// Enumerates and ranks Vulkan devices (`sift_vk_list_devices`).
-///
-/// # Safety
-/// `out` (when `max > 0`), `chosen` (if non-null), `device` (if non-null), and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_list_devices(
     out: *mut SiftVkDevInfo,
@@ -532,7 +497,6 @@ pub unsafe extern "C" fn sift_vk_list_devices(
     err: *mut c_char,
     errlen: usize,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut vk = SiftVk::new_zeroed();
         if !open_instance(&mut vk, err, errlen) {

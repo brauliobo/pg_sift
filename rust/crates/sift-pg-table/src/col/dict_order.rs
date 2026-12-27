@@ -1,5 +1,5 @@
-//! Format 1 string dictionary sorting, binary search, and pattern matching (`dict/order.c`).
-
+use crate::col::dict::{SiftCDictC, SiftCSortedC, SiftColValueC, cdict_len, cdict_slice};
+use crate::host_helpers::host_alloc;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -9,18 +9,10 @@ use sift_abi::col::{
     SIFT_COL_CMP_SUFFIX,
 };
 use sift_pg_base::guard::opt_slice;
-
-use crate::col::dict::{SiftCDictC, SiftCSortedC, SiftColValueC, cdict_len, cdict_slice};
-use crate::host_helpers::host_alloc;
 use sift_pg_core::shred::{sift_like_find, sift_like_needle_borrow};
-
 const DICT_SORT_AFTER: u32 = 16;
 const DICT_SORT_AFTER_SHARED: u32 = 1;
 const DICT_SORT_MIN: u32 = 1024;
-/// Compares two byte slices in lexicographic byte order (`sift_cstr_cmp`).
-///
-/// # Safety
-/// `a` and `b` must be readable for `alen` and `blen` bytes respectively.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cstr_cmp(
     a: *const c_char,
@@ -28,8 +20,6 @@ pub unsafe extern "C" fn sift_cstr_cmp(
     b: *const c_char,
     blen: u32,
 ) -> c_int {
-    // SAFETY: `a` readable for `alen` bytes.
-    // SAFETY: `b` readable for `blen` bytes.
     let (sa, sb) = unsafe {
         (
             opt_slice(a.cast::<u8>(), alen as usize),
@@ -42,9 +32,6 @@ pub unsafe extern "C" fn sift_cstr_cmp(
         Ordering::Greater => 1,
     }
 }
-
-/// # Safety
-/// `s` readable for `len` bytes; `c` valid `SiftColValueC`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cstr_matches(
     op: c_int,
@@ -52,7 +39,6 @@ pub unsafe extern "C" fn sift_cstr_matches(
     len: u32,
     c: *const SiftColValueC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() {
             return false;
@@ -69,13 +55,7 @@ pub unsafe extern "C" fn sift_cstr_matches(
         }
     }
 }
-
-/// Sorts `d.sorted` in bytewise order of the dictionary's strings.
-///
-/// # Safety
-/// `d` must be a valid `SiftCDictC`.
 pub unsafe fn cdict_sort(d: *mut SiftCDictC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return;
@@ -94,22 +74,17 @@ pub unsafe fn cdict_sort(d: *mut SiftCDictC) {
         }
     }
 }
-
-/// # Safety
-/// `s` and `c` must be valid pointers.
 pub unsafe fn sift_csorted_bound(
     s: *const SiftCSortedC,
     c: *const SiftColValueC,
     after: bool,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || c.is_null() {
             return 0;
         }
         let (sr, cr) = (&*s, &*c);
-        let mut lo = 0u32;
-        let mut hi = sr.n;
+        let (mut lo, mut hi) = (0u32, sr.n);
         while lo < hi {
             let m = lo + (hi - lo) / 2;
             let mut len = 0u32;
@@ -125,9 +100,6 @@ pub unsafe fn sift_csorted_bound(
         lo
     }
 }
-
-/// # Safety
-/// `s`, `c`, `from`, `to` must be valid pointers.
 pub unsafe fn sift_csorted_range(
     s: *const SiftCSortedC,
     op: c_int,
@@ -135,7 +107,6 @@ pub unsafe fn sift_csorted_range(
     from: &mut u32,
     to: &mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || c.is_null() {
             return;
@@ -167,24 +138,18 @@ pub unsafe fn sift_csorted_range(
         *to = t;
     }
 }
-
 unsafe extern "C" fn mem_str(ctx: *const c_void, pos: u32, len: *mut u32) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &*ctx.cast::<SiftCDictC>();
         let code = *d.sorted.add(pos as usize);
         sift_cdict_str(d, code, len)
     }
 }
-
-/// # Safety
-/// `d` must have `d.sorted` populated; `s` must be readable for `len` bytes.
 pub unsafe extern "C" fn sift_cdict_find_ordered(
     d: *const SiftCDictC,
     s: *const c_char,
     len: u32,
 ) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return -1;
@@ -216,10 +181,6 @@ pub unsafe extern "C" fn sift_cdict_find_ordered(
         -1
     }
 }
-
-/// # Safety
-/// `out` must have `ceil(n / 64)` writable u64s; `off` has `n + 1` entries into `bytes`;
-/// `c` has `nvals` valid `SiftColValueC` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cstrs_contains(
     out: *mut u64,
@@ -230,7 +191,6 @@ pub unsafe extern "C" fn sift_cstrs_contains(
     c: *const SiftColValueC,
     nvals: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() || c.is_null() {
             return;
@@ -246,16 +206,13 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         let needle_bytes = opt_slice(c0.as_str_ptr(), c0.len as usize);
         let mut needle_buf = needle_bytes.to_vec();
         let mut nd = core::mem::MaybeUninit::zeroed();
-
         sift_like_needle_borrow(
             nd.as_mut_ptr(),
             needle_buf.as_mut_ptr(),
             needle_buf.len() as u32,
             fold,
         );
-
         let nd = nd.assume_init();
-
         let mut scratch = Vec::new();
         let (c1, c2) = if nvals >= 3 {
             let v1 = &*c.add(1);
@@ -274,7 +231,6 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         } else {
             (None, None)
         };
-
         for s_idx in 0..(n as usize) {
             let (o0, o1) = (*off.add(s_idx) as usize, *off.add(s_idx + 1) as usize);
             let slen = o1 - o0;
@@ -319,9 +275,6 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         }
     }
 }
-
-/// # Safety
-/// `d`, `c` (`nvals`), and `lut` (`ceil(d.n / 64)` u64s) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_match(
     d: *mut SiftCDictC,
@@ -330,7 +283,6 @@ pub unsafe extern "C" fn sift_cdict_match(
     nvals: c_int,
     lut: *mut u64,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || c.is_null() || lut.is_null() {
             return 0;
@@ -353,7 +305,6 @@ pub unsafe extern "C" fn sift_cdict_match(
         }
         if op as u32 == SIFT_COL_CMP_CONTAINS || op as u32 == SIFT_COL_CMP_ICONTAINS {
             sift_cstrs_contains(lut, dr.bytes.cast::<c_char>(), dr.off, dr.n, op, c, nvals);
-
             let words = core::slice::from_raw_parts(lut, nw);
             return words.iter().map(|w| w.count_ones()).sum();
         }
@@ -397,16 +348,12 @@ pub unsafe extern "C" fn sift_cdict_match(
         to - from
     }
 }
-
-/// # Safety
-/// `d` must be valid with `code < d.n`; `len` must be valid writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_str(
     d: *const SiftCDictC,
     code: u32,
     len: *mut u32,
 ) -> *const c_char {
-    // SAFETY: caller guarantees valid `d`, `code < d.n`, and writable `len`.
     unsafe {
         let dr = &*d;
         *len = cdict_len(dr, code);

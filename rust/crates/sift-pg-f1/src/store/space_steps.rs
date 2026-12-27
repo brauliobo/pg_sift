@@ -1,5 +1,3 @@
-//! Split companion module for `core_f1_space_ops.rs`.
-
 use crate::store::host::{InspectRuntime, StoreCallback, StoreColumn, StoreLock};
 use crate::store::space_relocation::prelude::*;
 use crate::store::space_relocation::{
@@ -7,7 +5,6 @@ use crate::store::space_relocation::{
     SpaceChainArg, SpaceShrinkArg, sift_maint_switch_segments,
 };
 use sift_pg_base::pg_leaf;
-
 pub unsafe fn space_step_cb_dispatch(
     which: u32,
     rel: *mut sift_abi::HostRel,
@@ -24,7 +21,6 @@ pub unsafe fn space_step_cb_dispatch(
         });
     }
 }
-
 pub(crate) fn wt_publish_switch(
     wt: *mut c_void,
     old_gen: u64,
@@ -51,19 +47,16 @@ pub(crate) fn wt_publish_switch(
     let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt, p1: ptr::from_ref(&chg).cast_mut());
     unsafe { pa.call(err) }
 }
-
 pub(crate) unsafe fn space_move_rs(
     rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     move_p: *mut CSpaceMove,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mv = &mut *move_p;
         let ops = sift_mops_of(rel);
-        let mut fresh = CSiftSegEntry::default();
-        let mut written = 0u64;
+        let (mut fresh, mut written) = (CSiftSegEntry::default(), 0u64);
         crate::try_status!(crate::guard::run_ffi(err, || {
             sift_rs_f1_store_relocate(
                 rel,
@@ -107,7 +100,6 @@ pub(crate) unsafe fn space_move_rs(
             crate::try_status!(sa.call(err));
         }
         let ndocs = (*mv.entry).ndocs;
-
         sift_log_maint(
             rel,
             c"relocated".as_ptr(),
@@ -118,18 +110,10 @@ pub(crate) unsafe fn space_move_rs(
         SiftStatus::Ok
     }
 }
-
-/// Clears the step's written count and returns its start time with an empty target entry.
 fn begin_space_step(written: &mut u64) -> (i64, CSiftSegEntry) {
     *written = 0;
-    // SAFETY: reads the server clock.
     (unsafe { GetCurrentTimestamp() }, CSiftSegEntry::default())
 }
-
-/// Logs a published space step of `entry` and succeeds.
-///
-/// # Safety
-/// `rel` and `entry` must be live.
 unsafe fn log_space_step(
     rel: *mut sift_abi::HostRel,
     what: &CStr,
@@ -137,7 +121,6 @@ unsafe fn log_space_step(
     entry: &CSiftSegEntry,
     fresh: &CSiftSegEntry,
 ) -> SiftStatus {
-    // SAFETY: forwarded from the caller.
     unsafe {
         sift_log_maint(
             rel,
@@ -149,17 +132,16 @@ unsafe fn log_space_step(
     };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn space_shift_rs(
     rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     shift_p: *mut CSpaceShift,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sh = unsafe { &mut *shift_p };
-    let (start, mut fresh) = begin_space_step(&mut sh.written);
-    crate::try_status!(unsafe {
-        crate::guard::run_ffi(err, || {
+    unsafe {
+        let sh = &mut *shift_p;
+        let (start, mut fresh) = begin_space_step(&mut sh.written);
+        crate::try_status!(crate::guard::run_ffi(err, || {
             sift_rs_f1_store_shift(
                 rel,
                 wt,
@@ -170,36 +152,35 @@ pub(crate) unsafe fn space_shift_rs(
                 &mut sh.nrelease,
                 &mut sh.written,
             )
-        })
-    });
-    if sh.written == 0 {
-        return SiftStatus::Ok;
+        }));
+        if sh.written == 0 {
+            return SiftStatus::Ok;
+        }
+        let old_gen = (*sh.entry).generation;
+        crate::try_status!(wt_publish_switch(
+            wt,
+            old_gen,
+            &fresh,
+            1,
+            sh.release,
+            sh.nrelease,
+            0,
+            0,
+            err
+        ));
+        log_space_step(rel, c"shifted", start, &*(sh.entry), &fresh)
     }
-    let old_gen = unsafe { (*sh.entry).generation };
-    crate::try_status!(wt_publish_switch(
-        wt,
-        old_gen,
-        &fresh,
-        1,
-        sh.release,
-        sh.nrelease,
-        0,
-        0,
-        err
-    ));
-    unsafe { log_space_step(rel, c"shifted", start, &*(sh.entry), &fresh) }
 }
-
 pub(crate) unsafe fn space_shrink_rs(
     rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     sh_p: *mut SpaceShrinkArg,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sh = unsafe { &mut *sh_p };
-    let (start, mut fresh) = begin_space_step(&mut sh.written);
-    crate::try_status!(unsafe {
-        crate::guard::run_ffi(err, || {
+    unsafe {
+        let sh = &mut *sh_p;
+        let (start, mut fresh) = begin_space_step(&mut sh.written);
+        crate::try_status!(crate::guard::run_ffi(err, || {
             sift_rs_f1_store_shrink(
                 rel,
                 wt,
@@ -211,50 +192,48 @@ pub(crate) unsafe fn space_shrink_rs(
                 &mut sh.nrelease,
                 &mut sh.written,
             )
-        })
-    });
-    if sh.written == 0 {
-        return SiftStatus::Ok;
-    }
-    let mut tp = pg_leaf!(InspectRuntime; n0: 6, i0: 5);
-    unsafe { tp.read() };
-    let old_gen = unsafe { (*sh.entry).generation };
-    crate::try_status!(wt_publish_switch(
-        wt,
-        old_gen,
-        &fresh,
-        1,
-        sh.release,
-        sh.nrelease,
-        sh.keep,
-        SIFT_CHAIN_BELOW_FALLBACK,
-        err,
-    ));
-    tp.i0 = 6;
-    unsafe {
+        }));
+        if sh.written == 0 {
+            return SiftStatus::Ok;
+        }
+        let mut tp = pg_leaf!(InspectRuntime; n0: 6, i0: 5);
+        tp.read();
+        let old_gen = (*sh.entry).generation;
+        crate::try_status!(wt_publish_switch(
+            wt,
+            old_gen,
+            &fresh,
+            1,
+            sh.release,
+            sh.nrelease,
+            sh.keep,
+            SIFT_CHAIN_BELOW_FALLBACK,
+            err,
+        ));
+        tp.i0 = 6;
         tp.read();
         log_space_step(rel, c"shrunk", start, &*(sh.entry), &fresh)
     }
 }
-
 pub(crate) unsafe fn space_chain_rs(
     wt: *mut c_void,
     sc_p: *mut SpaceChainArg,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = unsafe { &mut *sc_p };
-    sc.deferred = false;
-    let chg = CSiftDirChange {
-        chain_below: sc.keep,
-        chain_below_mode: SIFT_CHAIN_BELOW_DEFER,
-        chain_deferred: &mut sc.deferred,
-        extra: INVALID_BUFFER,
-        ..CSiftDirChange::default()
-    };
-    let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt, p1: ptr::from_ref(&chg).cast_mut());
-    unsafe { pa.call(err) }
+    unsafe {
+        let sc = &mut *sc_p;
+        sc.deferred = false;
+        let chg = CSiftDirChange {
+            chain_below: sc.keep,
+            chain_below_mode: SIFT_CHAIN_BELOW_DEFER,
+            chain_deferred: &mut sc.deferred,
+            extra: INVALID_BUFFER,
+            ..CSiftDirChange::default()
+        };
+        let mut pa = pg_leaf!(StoreLock; n0: 10, p0: wt, p1: ptr::from_ref(&chg).cast_mut());
+        pa.call(err)
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_step_pg_op(
     rel: *mut sift_abi::HostRel,
@@ -263,14 +242,15 @@ pub(crate) fn run_step_pg_op(
     done_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg_leaf!(StoreCallback; p1: arg, p0: rel, n1: step_id, n0: 13);
-    let st = unsafe { a.call(err) };
-    if st.is_ok() {
-        unsafe { *done_out = a.b0 };
+    unsafe {
+        let mut a = pg_leaf!(StoreCallback; p1: arg, p0: rel, n1: step_id, n0: 13);
+        let st = a.call(err);
+        if st.is_ok() {
+            *done_out = a.b0;
+        }
+        st
     }
-    st
 }
-
 pub unsafe fn f1s_run_move_step_rs(
     rel: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
@@ -305,7 +285,6 @@ pub unsafe fn f1s_run_move_step_rs(
     }
     st
 }
-
 fn run_step_with_written(
     rel: *mut sift_abi::HostRel,
     step_id: u32,
@@ -319,7 +298,6 @@ fn run_step_with_written(
     *written_out = *written;
     SiftStatus::Ok
 }
-
 pub unsafe fn f1s_run_shift_step_rs(
     rel: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
@@ -341,7 +319,6 @@ pub unsafe fn f1s_run_shift_step_rs(
     }
     st
 }
-
 pub unsafe fn f1s_run_shrink_step_rs(
     rel: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
@@ -351,26 +328,27 @@ pub unsafe fn f1s_run_shrink_step_rs(
     written_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut sh = SpaceShrinkArg {
-        entry,
-        keep,
-        budget,
-        release: ptr::null_mut(),
-        nrelease: 0,
-        written: 0,
-    };
-    let wp = ptr::from_ref(&sh.written);
-    run_step_with_written(
-        rel,
-        2,
-        ptr::from_mut(&mut sh).cast(),
-        unsafe { &*(wp) },
-        done_out,
-        unsafe { &mut *(written_out) },
-        err,
-    )
+    unsafe {
+        let mut sh = SpaceShrinkArg {
+            entry,
+            keep,
+            budget,
+            release: ptr::null_mut(),
+            nrelease: 0,
+            written: 0,
+        };
+        let wp = ptr::from_ref(&sh.written);
+        run_step_with_written(
+            rel,
+            2,
+            ptr::from_mut(&mut sh).cast(),
+            &*(wp),
+            done_out,
+            &mut *(written_out),
+            err,
+        )
+    }
 }
-
 pub unsafe fn f1s_run_chain_step_rs(
     rel: *mut sift_abi::HostRel,
     keep: u32,
@@ -388,7 +366,6 @@ pub unsafe fn f1s_run_chain_step_rs(
     }
     st
 }
-
 pub fn f1s_test_space_error_rs(old_hdr: u32, new_hdr: u32, err: *mut SiftErrBuf) -> SiftStatus {
     let mut qa = pg_leaf!(InspectRuntime; n0: 12);
     unsafe { qa.read() };

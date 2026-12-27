@@ -1,36 +1,26 @@
-//! C-ABI FFI exports for `SEC_ROW_PACK` (`RPK2` ver 1/2) row-pack codec
-//! (`src/table/f2/ffi.h`), replacing `src/table/f2/row/pack.c`.
-//! Backed by `sift-table-f2::row` constants and `sift-shred::hash::crc32c`.
-
+use crate::host_helpers::{si_append, si_reset};
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::align::align8;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::Host;
+use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
+use sift_pg_base::c::{
+    CAbiHost, sift_host_check_interrupts, sift_host_colz_available, sift_host_colz_bound,
+};
 use sift_shred::hash::crc32c;
 use sift_table_f2::row::{
     SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_INLINE_MAX, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS,
     SIFT_ROW_PACK_SAMPLE_BLOCKS, SIFT_ROW_PACK_SHARE_PERCENT, SIFT_ROW_PACK_VER,
     SIFT_RPACK_CODEC_LZ4, SIFT_RPACK_CODEC_RAW, SIFT_RPACK_FLAG_HAS_WIDE, SIFT_RPACK_FLAG_NONE,
 };
-
-use crate::host_helpers::{si_append, si_reset};
-use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
-use sift_pg_base::c::CAbiHost;
-use sift_pg_base::c::sift_host_check_interrupts;
-use sift_pg_base::c::sift_host_colz_available;
-use sift_pg_base::c::sift_host_colz_bound;
-
 pub const RPACK_NO_VALUE: u32 = u32::MAX;
-
 pub static BLOCKS_READ: AtomicU64 = AtomicU64::new(0);
 pub static ROWS_READ: AtomicU64 = AtomicU64::new(0);
 pub static EXTERNAL_CELLS: AtomicU64 = AtomicU64::new(0);
 static SHARE_PERCENT: AtomicI32 = AtomicI32::new(SIFT_ROW_PACK_SHARE_PERCENT as i32);
-
 /// C-ABI mirror of `SiftRowPackHdr` in `src/table/f2/ffi.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -45,7 +35,6 @@ pub struct SiftRowPackHdrC {
     pub dir_off: u32,
     pub data_off: u64,
 }
-
 /// C-ABI mirror of `SiftRowPackBlockEntry` in `src/table/f2/ffi.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -56,7 +45,6 @@ pub struct SiftRowPackBlockEntryC {
     pub nrows: u16,
     pub codec_flags: u16,
 }
-
 /// C-ABI mirror of `SiftRowPackBlockEntryV2` in `src/table/f2/ffi.h` (20 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -64,7 +52,6 @@ pub struct SiftRowPackBlockEntryV2C {
     pub base: SiftRowPackBlockEntryC,
     pub crc32c: u32,
 }
-
 /// C-ABI mirror of `SiftRowPackCol` in `src/table/f2/ffi.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -75,7 +62,6 @@ pub struct SiftRowPackColC {
     pub pad32: u32,
     pub base: i64,
 }
-
 /// C-ABI mirror of `SiftRowPackBlk` in `src/table/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -85,7 +71,6 @@ pub struct SiftRowPackBlkC {
     pub ncols: u16,
     pub pad: u16,
 }
-
 /// C-ABI mirror of `SiftRowPackRow` in `src/table/f2/row/pack.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,11 +81,9 @@ pub struct SiftRowPackRowC {
     pub row: *const u8,
     pub off: *mut u32,
 }
-
 /// C-ABI mirror of `SiftStrCell` in `src/col/granule/granule.h`.
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftStrCell as SiftStrCellC;
-
 /// C-ABI mirror of `SiftF2Cell` in `src/col/f2/part/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -111,9 +94,7 @@ pub struct SiftF2CellC {
     pub f: f64,
     pub s: SiftStrCellC,
 }
-
 pub use sift_pg_col::host::types::{SiftColInC, SiftDictEncC, SiftRowsHeadC};
-
 /// C-ABI mirror of `SiftRowPackCell` enum in `src/table/f2/ffi.h`.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -122,12 +103,10 @@ pub enum SiftRowPackCellC {
     Value = 1,
     External = 2,
 }
-
 #[inline]
 pub const fn null_bytes(ncols: usize) -> usize {
     ncols.div_ceil(8)
 }
-
 #[inline]
 pub fn column_valid(c: &SiftRowPackColC) -> bool {
     match u32::from(c.kind) {
@@ -137,7 +116,6 @@ pub fn column_valid(c: &SiftRowPackColC) -> bool {
         _ => false,
     }
 }
-
 #[inline]
 pub fn raw_len_max(ncols: usize, nrows: u32) -> u64 {
     let row = 8u64
@@ -146,7 +124,6 @@ pub fn raw_len_max(ncols: usize, nrows: u32) -> u64 {
         + (ncols as u64) * (2 + SIFT_ROW_PACK_INLINE_MAX as u64);
     (u64::from(nrows) + 1) * 4 + u64::from(nrows) * row
 }
-
 #[inline]
 fn block_entry_bytes(e: &SiftRowPackBlockEntryC) -> [u8; 16] {
     let mut b = [0u8; 16];
@@ -157,7 +134,6 @@ fn block_entry_bytes(e: &SiftRowPackBlockEntryC) -> [u8; 16] {
     b[14..16].copy_from_slice(&e.codec_flags.to_le_bytes());
     b
 }
-
 #[inline]
 pub fn block_crc(e: &SiftRowPackBlockEntryC, payload: &[u8]) -> u32 {
     let hdr = block_entry_bytes(e);
@@ -166,38 +142,33 @@ pub fn block_crc(e: &SiftRowPackBlockEntryC, payload: &[u8]) -> u32 {
     all.extend_from_slice(payload);
     crc32c(&all)
 }
-
 #[inline]
 fn col_is_null(col: &SiftColInC, r: usize) -> bool {
-    if col.isnull.is_null() {
-        return false;
-    }
-    // SAFETY: `r < nrows` within `col.isnull` and optional `col.tag`.
-    let isn = unsafe { *col.isnull.add(r) };
-    if !isn {
-        return false;
-    }
-    if col.tag.is_null() {
-        true
-    } else {
-        // SAFETY: `r < nrows` within `col.tag`.
-        unsafe { *col.tag.add(r) == 0 }
+    unsafe {
+        if col.isnull.is_null() {
+            return false;
+        }
+        let isn = *col.isnull.add(r);
+        if !isn {
+            return false;
+        }
+        if col.tag.is_null() {
+            true
+        } else {
+            *col.tag.add(r) == 0
+        }
     }
 }
-
 #[inline]
 fn col_tags_clear(col: &SiftColInC, nrows: usize) -> bool {
     if col.tag.is_null() {
         return true;
     }
-    // SAFETY: `col.tag` has `nrows` elements.
     let tags = unsafe { core::slice::from_raw_parts(col.tag, nrows) };
     tags.iter().all(|&t| t == 0)
 }
-
 #[inline]
 fn col_str_of(col: &SiftColInC, r: usize) -> (*const u8, u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !col.s.is_null() {
             ((*col.s.add(r)).cast::<u8>(), *col.slen.add(r))
@@ -208,14 +179,6 @@ fn col_str_of(col: &SiftColInC, r: usize) -> (*const u8, u32) {
         }
     }
 }
-
-/// Builds `SEC_ROW_PACK` (`RPK2` v2) into `out` (`StringInfo`).
-///
-/// Returns `SiftStatus::Ok` with `*built_out = true/false`, or propagates host interrupt/error.
-///
-/// # Safety
-/// `rows` must point to a valid `SiftRows`; `out` must be a valid `StringInfo`;
-/// `built_out` and `err` must be valid writable pointers.
 pub unsafe fn sift_rs_row_pack_build(
     rows: *const SiftRowsHeadC,
     granules_len: u64,
@@ -223,7 +186,6 @@ pub unsafe fn sift_rs_row_pack_build(
     built_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *built_out = false;
         if rows.is_null() || out.is_null() {
@@ -233,13 +195,11 @@ pub unsafe fn sift_rs_row_pack_build(
         if r.ncols <= 0 || r.ncols > i32::from(u16::MAX) || r.nrows <= 0 || r.cols.is_null() {
             return SiftStatus::Ok;
         }
-        let nrows = r.nrows as usize;
-        let ncols = r.ncols as usize;
+        let (nrows, ncols) = (r.nrows as usize, r.ncols as usize);
         let (col_ins, tids) = (
             core::slice::from_raw_parts(r.cols, ncols),
             core::slice::from_raw_parts(r.tid, nrows),
         );
-
         let mut cols = Vec::with_capacity(ncols);
         for col in col_ins {
             let mut pc = SiftRowPackColC {
@@ -273,7 +233,6 @@ pub unsafe fn sift_rs_row_pack_build(
             }
             cols.push(pc);
         }
-
         let nblocks = nrows.div_ceil(SIFT_ROW_PACK_ROWS);
         let meta_len = 32 + ncols * 16;
         let dir_off = align8(meta_len + 4);
@@ -282,16 +241,13 @@ pub unsafe fn sift_rs_row_pack_build(
         let mut entries: Vec<SiftRowPackBlockEntryV2C> = Vec::with_capacity(nblocks);
         let mut raw = Vec::new();
         let mut null_bm = vec![0u8; null_bytes(ncols)];
-        let mut has_wide = false;
-        let mut sampled = 0u64;
-        let mut built = true;
+        let (mut has_wide, mut sampled, mut built) = (false, 0u64, true);
         let lz4_avail = sift_host_colz_available(SIFT_CC_ALG_LZ4);
         let share_pct = if cfg!(feature = "testing") {
             SHARE_PERCENT.load(Ordering::Relaxed)
         } else {
             SIFT_ROW_PACK_SHARE_PERCENT as i32
         };
-
         for b in 0..nblocks {
             if !built {
                 break;
@@ -353,7 +309,6 @@ pub unsafe fn sift_rs_row_pack_build(
             for (idx, off) in offs.iter().enumerate() {
                 raw[idx * 4..idx * 4 + 4].copy_from_slice(&off.to_le_bytes());
             }
-
             let mut base = SiftRowPackBlockEntryC {
                 off_qwords: ((section.len() - data_off) / 8) as u32,
                 comp_len: raw.len() as u32,
@@ -361,8 +316,7 @@ pub unsafe fn sift_rs_row_pack_build(
                 nrows: n as u16,
                 codec_flags: SIFT_RPACK_CODEC_RAW,
             };
-            let mut comp_buf = Vec::new();
-            let mut use_comp = false;
+            let (mut comp_buf, mut use_comp) = (Vec::new(), false);
             if lz4_avail {
                 let cap = sift_host_colz_bound(SIFT_CC_ALG_LZ4, raw.len());
                 comp_buf.resize(cap, 0);
@@ -401,12 +355,10 @@ pub unsafe fn sift_rs_row_pack_build(
                 built = est <= lim;
             }
         }
-
         if !built {
             si_reset(out);
             return SiftStatus::Ok;
         }
-
         let flags = if has_wide {
             SIFT_RPACK_FLAG_HAS_WIDE
         } else {
@@ -434,7 +386,6 @@ pub unsafe fn sift_rs_row_pack_build(
             section[o..o + 16].copy_from_slice(&block_entry_bytes(&e2.base));
             section[o + 16..o + 20].copy_from_slice(&e2.crc32c.to_le_bytes());
         }
-
         let st = si_append(out, &section);
         if st.is_ok() {
             *built_out = true;
@@ -442,17 +393,10 @@ pub unsafe fn sift_rs_row_pack_build(
         st
     }
 }
-
-/// Testing hook: sets row-pack share percent and returns previous value.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_row_pack_set_policy(pct: c_int) -> c_int {
     SHARE_PERCENT.swap(pct, Ordering::Relaxed)
 }
-
-/// Testing hook: reads (and optionally resets) row-pack read counters.
-///
-/// # Safety
-/// Output pointers must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_row_pack_get_stats(
     reset: bool,
@@ -460,7 +404,6 @@ pub unsafe extern "C" fn sift_rs_row_pack_get_stats(
     rows_out: *mut u64,
     ext_out: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (b, r, e) = if reset {
             (
@@ -480,7 +423,6 @@ pub unsafe extern "C" fn sift_rs_row_pack_get_stats(
         sift_pg_base::guard::write_opt(ext_out, e);
     }
 }
-
 #[inline]
 const fn width_of(range: u64) -> u8 {
     if range <= u8::MAX as u64 {

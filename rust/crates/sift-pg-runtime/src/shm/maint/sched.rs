@@ -1,67 +1,30 @@
-//! Live C-ABI cutover for `src/core/maint/sched.c` and `src/core/maint/sched_purge.c` (deleted).
-
+use crate::runtime::maint::sched::{CMaintLive, CMaintSlot, sift_maint_rel_bucket};
+use crate::shm::maint::db::{sift_maint_db_mark_rescan, sift_maint_rel_held};
+use crate::shm::maint::jobs::{
+    sift_maint_request_score, sift_maint_request_tier, sift_maint_score,
+};
+use crate::shm::maint::snapshot::sift_maint_debounce;
+use crate::shm::maint::types::{
+    CMaintCursor, CMaintFullView, CMaintHost, CMaintRefused, CMaintReq, CMaintTally,
+    SIFT_ENQ_COALESCED, SIFT_ENQ_EVICTED, SIFT_ENQ_FULL, SIFT_ENQ_QUEUED, SIFT_ENQ_UNAVAILABLE,
+    SIFT_ENQ_UPGRADED, SIFT_MAINT_COALESCE_OCCUPANCY, SIFT_MAINT_COALESCED_SHARDS,
+    SIFT_MAINT_COMPACT_L2_REL_CAP, SIFT_MAINT_FREE_WORDS, SIFT_MAINT_HASH_SIZE,
+    SIFT_MAINT_L0_WATCHDOG_HITS, SIFT_MAINT_REFUSED, SIFT_MK_COMPACT_L2, SIFT_MK_COMPACT_PART,
+    SIFT_MK_DERIVED_REFRESH, SIFT_PHASE_QUEUED, SIFT_SKIP_UNSETTLED_DV, SIFT_SLOT_CLAIMED,
+    SIFT_SLOT_QUEUED, cursor_coalesce, fetch_full_view, is_l0_drain, load_u32, part_parallel,
+    refresh_debounce, refresh_merge, refresh_ready, sift_maint_begin, sift_maint_end,
+    sift_maint_evict_victim, sift_maint_heat_decay_due, sift_maint_host_my_procno,
+    sift_maint_host_watch_enqueued, sift_maint_idx_insert, sift_maint_idx_remove,
+    slot_is_building_fast,
+};
 use core::slice;
 use core::sync::atomic::{Ordering, fence};
-
-use crate::runtime::maint::sched::{CMaintLive, CMaintSlot, sift_maint_rel_bucket};
 use sift_maint::types::MAINT_SLOTS;
 use sift_shm::fmix64;
-
-use crate::shm::maint::db::sift_maint_db_mark_rescan;
-use crate::shm::maint::db::sift_maint_rel_held;
-use crate::shm::maint::jobs::sift_maint_request_score;
-use crate::shm::maint::jobs::sift_maint_request_tier;
-use crate::shm::maint::jobs::sift_maint_score;
-use crate::shm::maint::snapshot::sift_maint_debounce;
-use crate::shm::maint::types::CMaintCursor;
-use crate::shm::maint::types::CMaintFullView;
-use crate::shm::maint::types::CMaintHost;
-use crate::shm::maint::types::CMaintRefused;
-use crate::shm::maint::types::CMaintReq;
-use crate::shm::maint::types::CMaintTally;
-use crate::shm::maint::types::SIFT_ENQ_COALESCED;
-use crate::shm::maint::types::SIFT_ENQ_EVICTED;
-use crate::shm::maint::types::SIFT_ENQ_FULL;
-use crate::shm::maint::types::SIFT_ENQ_QUEUED;
-use crate::shm::maint::types::SIFT_ENQ_UNAVAILABLE;
-use crate::shm::maint::types::SIFT_ENQ_UPGRADED;
-use crate::shm::maint::types::SIFT_MAINT_COALESCE_OCCUPANCY;
-use crate::shm::maint::types::SIFT_MAINT_COALESCED_SHARDS;
-use crate::shm::maint::types::SIFT_MAINT_COMPACT_L2_REL_CAP;
-use crate::shm::maint::types::SIFT_MAINT_FREE_WORDS;
-use crate::shm::maint::types::SIFT_MAINT_HASH_SIZE;
-use crate::shm::maint::types::SIFT_MAINT_L0_WATCHDOG_HITS;
-use crate::shm::maint::types::SIFT_MAINT_REFUSED;
-use crate::shm::maint::types::SIFT_MK_COMPACT_L2;
-use crate::shm::maint::types::SIFT_MK_COMPACT_PART;
-use crate::shm::maint::types::SIFT_MK_DERIVED_REFRESH;
-use crate::shm::maint::types::SIFT_PHASE_QUEUED;
-use crate::shm::maint::types::SIFT_SKIP_UNSETTLED_DV;
-use crate::shm::maint::types::SIFT_SLOT_CLAIMED;
-use crate::shm::maint::types::SIFT_SLOT_QUEUED;
-use crate::shm::maint::types::cursor_coalesce;
-use crate::shm::maint::types::fetch_full_view;
-use crate::shm::maint::types::is_l0_drain;
-use crate::shm::maint::types::load_u32;
-use crate::shm::maint::types::part_parallel;
-use crate::shm::maint::types::refresh_debounce;
-use crate::shm::maint::types::refresh_merge;
-use crate::shm::maint::types::refresh_ready;
-use crate::shm::maint::types::sift_maint_begin;
-use crate::shm::maint::types::sift_maint_end;
-use crate::shm::maint::types::sift_maint_evict_victim;
-use crate::shm::maint::types::sift_maint_heat_decay_due;
-use crate::shm::maint::types::sift_maint_host_my_procno;
-use crate::shm::maint::types::sift_maint_host_watch_enqueued;
-use crate::shm::maint::types::sift_maint_idx_insert;
-use crate::shm::maint::types::sift_maint_idx_remove;
-use crate::shm::maint::types::slot_is_building_fast;
-
 #[inline]
 pub(crate) fn partition_key(kind: u32, part: u64) -> u64 {
     if part_parallel(kind, part) { part } else { 0 }
 }
-
 #[inline]
 pub(crate) fn key_hash(r: &CMaintReq) -> u32 {
     let mut x = ((u64::from(r.db) << 32) | u64::from(r.rel)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -70,12 +33,10 @@ pub(crate) fn key_hash(r: &CMaintReq) -> u32 {
     let h = (x >> 32) as u32;
     if h != 0 { h } else { 1 }
 }
-
 pub(crate) fn find_slot(v: &CMaintFullView, h: u32, r: &CMaintReq) -> i32 {
     let mask = SIFT_MAINT_HASH_SIZE - 1;
     let mut p = (h as usize) & mask;
     let rk = partition_key(r.kind, r.part_id);
-    // SAFETY: caller holds lock or seqlock on `m`; atomic load reads `hash_idx[p]` once.
     unsafe {
         let hash_idx = slice::from_raw_parts(v.hash_idx, SIFT_MAINT_HASH_SIZE);
         let khash = slice::from_raw_parts(v.khash, MAINT_SLOTS);
@@ -103,9 +64,7 @@ pub(crate) fn find_slot(v: &CMaintFullView, h: u32, r: &CMaintReq) -> i32 {
         }
     }
 }
-
 fn first_free(v: &CMaintFullView) -> i32 {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let bits = slice::from_raw_parts(v.free_bits, SIFT_MAINT_FREE_WORDS);
         for (w, &word) in bits.iter().enumerate() {
@@ -116,12 +75,9 @@ fn first_free(v: &CMaintFullView) -> i32 {
         -1
     }
 }
-
 fn slot_take(v: &CMaintFullView, i: i32, h: u32) {
     let mask = SIFT_MAINT_HASH_SIZE - 1;
-    let mut p = (h as usize) & mask;
-    let iu = i as usize;
-    // SAFETY: caller holds `m->lock` exclusively.
+    let (mut p, iu) = ((h as usize) & mask, i as usize);
     unsafe {
         let hash_idx = slice::from_raw_parts(v.hash_idx, SIFT_MAINT_HASH_SIZE);
         while hash_idx[p].load(Ordering::Relaxed) >= 0 {
@@ -132,11 +88,8 @@ fn slot_take(v: &CMaintFullView, i: i32, h: u32) {
         *v.free_bits.add(iu / 64) &= !(1u64 << (iu % 64));
     }
 }
-
 fn hash_remove(v: &CMaintFullView, i: i32) {
-    let mask = SIFT_MAINT_HASH_SIZE - 1;
-    let iu = i as usize;
-    // SAFETY: caller holds `m->lock` exclusively.
+    let (mask, iu) = (SIFT_MAINT_HASH_SIZE - 1, i as usize);
     unsafe {
         let hash_idx = slice::from_raw_parts(v.hash_idx, SIFT_MAINT_HASH_SIZE);
         let khash = slice::from_raw_parts(v.khash, MAINT_SLOTS);
@@ -160,9 +113,7 @@ fn hash_remove(v: &CMaintFullView, i: i32) {
         hash_idx[hole].store(-1, Ordering::Relaxed);
     }
 }
-
 unsafe fn remove_active(v: &CMaintFullView, s: &CMaintSlot, index: *mut u16, count: &mut u32) {
-    // SAFETY: caller holds `m->lock` exclusively and `s.active_pos < *count`.
     unsafe {
         let pos = usize::from(s.active_pos);
         *count -= 1;
@@ -171,14 +122,10 @@ unsafe fn remove_active(v: &CMaintFullView, s: &CMaintSlot, index: *mut u16, cou
         (*v.slot.add(usize::from(last))).active_pos = s.active_pos;
     }
 }
-
-/// # Safety
-/// `m` must be locked exclusively and `s` must point to a queued slot inside `m->slot`.
 pub(crate) unsafe extern "C" fn sift_maint_dequeue(
     m: *mut sift_abi::HostMaintTable,
     s: *mut CMaintSlot,
 ) {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
         let idx = s.offset_from(v.slot) as usize;
@@ -197,11 +144,7 @@ pub(crate) unsafe extern "C" fn sift_maint_dequeue(
         remove_active(&v, slot, v.queued, &mut *nq);
     }
 }
-
-/// # Safety
-/// `m` must be locked exclusively and `s` must point to a claimed slot inside `m->slot`.
 pub unsafe fn sift_maint_unclaim(m: *mut sift_abi::HostMaintTable, s: *mut CMaintSlot) {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
         let slot = &*s;
@@ -212,12 +155,8 @@ pub unsafe fn sift_maint_unclaim(m: *mut sift_abi::HostMaintTable, s: *mut CMain
         *v.live.add(*v.nclaimed as usize) = CMaintLive::default();
     }
 }
-
-/// # Safety
-/// `m` must be locked exclusively and `0 <= i < MAINT_SLOTS`.
 pub(crate) unsafe extern "C" fn sift_maint_slot_free(m: *mut sift_abi::HostMaintTable, i: i32) {
     let iu = i as usize;
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
         hash_remove(&v, i);
@@ -229,15 +168,11 @@ pub(crate) unsafe extern "C" fn sift_maint_slot_free(m: *mut sift_abi::HostMaint
         *v.free_bits.add(iu / 64) |= 1u64 << (iu % 64);
     }
 }
-
-/// # Safety
-/// `m` must be locked exclusively and `s` must point to a slot inside `m->slot`.
 pub unsafe fn sift_maint_requeue(
     m: *mut sift_abi::HostMaintTable,
     s: *mut CMaintSlot,
     not_before: i64,
 ) {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
         let idx = s.offset_from(v.slot) as usize;
@@ -267,7 +202,6 @@ pub unsafe fn sift_maint_requeue(
         sift_maint_idx_insert(m, idx as i32);
     }
 }
-
 unsafe fn refuse_req(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
@@ -277,7 +211,6 @@ unsafe fn refuse_req(
     now: i64,
     req_seq: u64,
 ) {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         sift_maint_db_mark_rescan(m, r.db);
         let nref = *v.nrefused as usize;
@@ -328,11 +261,7 @@ unsafe fn refuse_req(
         };
     }
 }
-
-/// # Safety
-/// `m` must be locked exclusively.
 pub(crate) unsafe extern "C" fn sift_maint_requeue_refused(m: *mut sift_abi::HostMaintTable) {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
         while *v.nrefused > 0 && first_free(&v) >= 0 {
@@ -360,9 +289,7 @@ pub(crate) unsafe extern "C" fn sift_maint_requeue_refused(m: *mut sift_abi::Hos
         }
     }
 }
-
 fn horizon_blocks(v: &CMaintFullView, i: usize, horizon: u64) -> bool {
-    // SAFETY: caller holds lock or seqlock on `m`.
     unsafe {
         let s = &*v.slot.add(i);
         let mark = *v.unsettled_horizon.add(i);
@@ -371,7 +298,6 @@ fn horizon_blocks(v: &CMaintFullView, i: usize, horizon: u64) -> bool {
             && (horizon == 0 || mark == 0 || horizon <= mark)
     }
 }
-
 unsafe fn slot_update_sched(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
@@ -381,7 +307,6 @@ unsafe fn slot_update_sched(
     enqueued_at: i64,
     not_before: i64,
 ) {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let s = &mut *v.slot.add(i as usize);
         let upgrade = score > s.score;
@@ -406,10 +331,8 @@ unsafe fn slot_update_sched(
         }
     }
 }
-
 unsafe fn collapse_slot_to_whole(m: *mut sift_abi::HostMaintTable, v: &CMaintFullView, i: i32) {
     let iu = i as usize;
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let s = *v.slot.add(iu);
         let r0 = CMaintReq {
@@ -455,9 +378,7 @@ unsafe fn collapse_slot_to_whole(m: *mut sift_abi::HostMaintTable, v: &CMaintFul
         }
     }
 }
-
 unsafe fn collapse_parallel(m: *mut sift_abi::HostMaintTable, v: &CMaintFullView) {
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let mut at = (*v.nqueued as i32) - 1;
         while at >= 0 && *v.npart_queued > 0 {
@@ -472,7 +393,6 @@ unsafe fn collapse_parallel(m: *mut sift_abi::HostMaintTable, v: &CMaintFullView
         }
     }
 }
-
 unsafe fn collapse_compact_l2_rel(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
@@ -481,11 +401,10 @@ unsafe fn collapse_compact_l2_rel(
     xid: u32,
 ) {
     let rb = sift_maint_rel_bucket(db, rel) as usize;
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let lim = *v.nqueued;
         for _ in 0..lim {
-            let mut victim: i32 = -1;
+            let mut victim = -1i32;
             let mut slot = *v.rel_head.add(rb);
             while slot >= 0 {
                 let su = slot as usize;
@@ -510,7 +429,6 @@ unsafe fn collapse_compact_l2_rel(
         }
     }
 }
-
 unsafe fn enqueue_locked(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
@@ -521,7 +439,6 @@ unsafe fn enqueue_locked(
     req_seq: u64,
 ) -> u32 {
     let mut eff = *r;
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         if eff.kind == SIFT_MK_COMPACT_PART {
             let mut slot = *v
@@ -594,8 +511,7 @@ unsafe fn enqueue_locked(
             }
         }
         if i >= 0 {
-            let iu = i as usize;
-            let mut delay_tightened = false;
+            let (iu, mut delay_tightened) = (i as usize, false);
             if eff.kind == SIFT_MK_DERIVED_REFRESH {
                 let cur_ref = (*v.part_key.add(iu)).refresh();
                 let prev_delay_ms = cur_ref.delay_ms as u32;
@@ -722,7 +638,6 @@ unsafe fn enqueue_locked(
         res
     }
 }
-
 unsafe fn covered(
     m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
@@ -730,7 +645,6 @@ unsafe fn covered(
     score: u32,
     now: i64,
 ) -> bool {
-    // SAFETY: seqlock read under even `seq` with acquire fences.
     unsafe {
         let seq = load_u32(v.seq);
         if (seq & 1) != 0 {
@@ -774,9 +688,6 @@ unsafe fn covered(
         true
     }
 }
-
-/// # Safety
-/// `m`, `host`, and `req` must be valid (or `m` null).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_enqueue(
     m: *mut sift_abi::HostMaintTable,
@@ -786,7 +697,6 @@ pub unsafe extern "C" fn sift_maint_enqueue(
     if m.is_null() {
         return SIFT_ENQ_UNAVAILABLE;
     }
-    // SAFETY: `m`, `host`, `req` are valid non-null pointers.
     unsafe {
         let r = &*req;
         let tier = sift_maint_request_tier(req);

@@ -1,10 +1,8 @@
-//! Operations for stateful derived directory,
-//! V4 leaf packing, claim scheduling, idle-tail relocation, and refresh logic
-//! in `src/col/f2/derived/*.c` via `#![forbid(unsafe_code)]` `sift-f2-derived`.
-
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::preagg::derived::abi::{DerivedBranchEntry, SiftDerivedRecord};
+use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use core::ffi::c_int;
 use core::mem::size_of;
-
 use sift_f2_derived::dir_codec::{
     TailExtent, batch_tail_meta_need, claim_worker_cap, compute_tree_shape_levels,
     compute_unchanged_source_gens, fence_compare, filter_retained_previous_gens,
@@ -12,22 +10,12 @@ use sift_f2_derived::dir_codec::{
     v3_branch_bsearch,
 };
 use sift_f2_derived::record::DerivedRecord;
+pub use sift_f2_part::extlist::SiftExtent as SiftExtentC;
 use sift_f2_wire::epoch_wire::{
     DerivedBranchEntry as WireBranchEntry, SiftDerivedEpoch as WireEpoch,
 };
 use sift_host::SiftError;
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-use crate::preagg::derived::abi::DerivedBranchEntry;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::epochs::SiftDerivedEpoch;
-
-pub use sift_f2_part::extlist::SiftExtent as SiftExtentC;
-
 const _: () = assert!(size_of::<SiftExtentC>() == 8);
-
-/// C-ABI output for one split claim (`plan_split_claims`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSplitClaimC {
@@ -35,7 +23,6 @@ pub struct SiftSplitClaimC {
     pub first: u32,
     pub end: u32,
 }
-
 #[inline]
 pub(crate) fn to_wire_branch(b: DerivedBranchEntry) -> WireBranchEntry {
     WireBranchEntry {
@@ -45,9 +32,7 @@ pub(crate) fn to_wire_branch(b: DerivedBranchEntry) -> WireBranchEntry {
         subtree_records: b.subtree_records,
     }
 }
-
 pub(crate) fn decode_c_record(rec: &SiftDerivedRecord) -> Result<DerivedRecord, SiftError> {
-    // SAFETY: `SiftDerivedRecord` is a 384-byte `#[repr(C)]` POD matching wire layout.
     let bytes = unsafe {
         opt_slice(
             core::ptr::from_ref(rec).cast::<u8>(),
@@ -56,11 +41,6 @@ pub(crate) fn decode_c_record(rec: &SiftDerivedRecord) -> Result<DerivedRecord, 
     };
     DerivedRecord::decode(bytes)
 }
-
-/// Computes derived directory tree levels and offsets (`sift_derived_tree_shape_levels`).
-///
-/// # Safety
-/// `count` and `offset` cover `max_levels` entries; `levels_out`, `npages_out` valid.
 pub(crate) unsafe fn sift_rs_derived_tree_shape_levels(
     fan: c_int,
     max_levels: c_int,
@@ -72,7 +52,6 @@ pub(crate) unsafe fn sift_rs_derived_tree_shape_levels(
 ) -> Result<(), sift_host::SiftError> {
     let ml = max_levels.max(0) as usize;
     let (cnt, off, levels, npages) = compute_tree_shape_levels(fan, ml, leaves)?;
-    // SAFETY: `count` and `offset` cover `ml` writable elements; outputs writable.
     unsafe {
         opt_slice_mut(count, ml).copy_from_slice(&cnt);
         opt_slice_mut(offset, ml).copy_from_slice(&off);
@@ -85,11 +64,6 @@ pub(crate) unsafe fn sift_rs_derived_tree_shape_levels(
     }
     Ok(())
 }
-
-/// Binary searches `entries[..n]` for `(src_gen, granule)`, writing index or `-1` into `out_idx`.
-///
-/// # Safety
-/// `entries` covers `n` elements; `out_idx` must be valid.
 pub(crate) unsafe fn sift_rs_derived_v3_branch_bsearch(
     entries: *const DerivedBranchEntry,
     n: c_int,
@@ -98,15 +72,11 @@ pub(crate) unsafe fn sift_rs_derived_v3_branch_bsearch(
     out_idx: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let nu = n.max(0) as usize;
-    // SAFETY: `entries` holds `nu` elements; `out_idx` is writable.
     let (raw, o) = unsafe { (opt_slice(entries, nu), &mut *out_idx) };
     let wire: Vec<WireBranchEntry> = raw.iter().copied().map(to_wire_branch).collect();
     *o = v3_branch_bsearch(&wire, src_gen, granule).map_or(-1, |idx| idx as c_int);
     Ok(())
 }
-
-/// Compares `(src_gen, granule)` against a cached leaf fence (`fence_compare`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_derived_fence_compare(
     first_gen: u64,
@@ -120,23 +90,15 @@ pub(crate) fn sift_rs_derived_fence_compare(
     *out_cmp = fence_compare(first_gen, first_gran, last_gen, last_end, src_gen, granule);
     Ok(())
 }
-
-/// Returns the index of the least-loaded worker (`least_loaded` in `schedule.c`).
-///
-/// # Safety
-/// `loads` covers `n` elements; `out_idx` must be valid.
 pub(crate) unsafe fn sift_rs_derived_least_loaded(
     loads: *const u64,
     n: c_int,
     out_idx: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `loads` covers `n` elements; `out_idx` is writable.
     let (sl, o) = unsafe { (opt_slice(loads, n.max(0) as usize), &mut *out_idx) };
     *o = least_loaded_worker(sl) as c_int;
     Ok(())
 }
-
-/// Computes the worker load cap for claim scheduling (`dispatch` in `schedule.c`).
 pub(crate) fn sift_rs_derived_claim_worker_cap(
     total_granules: u64,
     participants: c_int,
@@ -145,11 +107,6 @@ pub(crate) fn sift_rs_derived_claim_worker_cap(
     *out_cap = claim_worker_cap(total_granules, participants.max(0) as usize);
     Ok(())
 }
-
-/// Splits `ng` granules across `loads[..participants]`, updating `loads` and emitting claims.
-///
-/// # Safety
-/// `loads` covers `participants` elements; `out_claims` covers `participants` elements; `out_n` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_plan_split_claims(
     ng: u32,
@@ -161,7 +118,6 @@ pub(crate) unsafe fn sift_rs_derived_plan_split_claims(
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let np = participants.max(0) as usize;
-    // SAFETY: `loads` and `out_claims` cover `np` writable entries; `out_n` writable.
     let (load_sl, claim_sl, on) = unsafe {
         (
             opt_slice_mut(loads, np),
@@ -181,11 +137,6 @@ pub(crate) unsafe fn sift_rs_derived_plan_split_claims(
     *on = n as c_int;
     Ok(())
 }
-
-/// Slices `want` blocks sequentially from `to[..nto]` (`sift_derived_tail_take_extents`).
-///
-/// # Safety
-/// `to` covers `nto` entries; `out` covers `out_cap` entries; pointers are valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_tail_take_extents(
     to: *const SiftExtentC,
@@ -197,7 +148,6 @@ pub(crate) unsafe fn sift_rs_derived_tail_take_extents(
     out_cap: c_int,
     pnto: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointers are valid per caller contract.
     let (to_sl, at_ref, used_ref, out_sl, pnto_ref) = unsafe {
         (
             opt_slice(to, nto.max(0) as usize),
@@ -227,11 +177,6 @@ pub(crate) unsafe fn sift_rs_derived_tail_take_extents(
     *pnto_ref = n as c_int;
     Ok(())
 }
-
-/// Computes the highest exclusive block of a part (`sift_derived_part_hi_block`).
-///
-/// # Safety
-/// `extlist_pages` covers `nextlist_pages` entries when non-null; `out_hi` valid.
 pub(crate) unsafe fn sift_rs_derived_part_hi_block(
     header_blk: u32,
     stream_hi: u32,
@@ -239,7 +184,6 @@ pub(crate) unsafe fn sift_rs_derived_part_hi_block(
     nextlist_pages: c_int,
     out_hi: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `extlist_pages` holds `nextlist_pages` entries; `out_hi` writable.
     let (pages, o) = unsafe {
         (
             opt_slice(extlist_pages, nextlist_pages.max(0) as usize),
@@ -249,11 +193,6 @@ pub(crate) unsafe fn sift_rs_derived_part_hi_block(
     *o = part_hi_block(header_blk, stream_hi, pages);
     Ok(())
 }
-
-/// Computes metadata page requirement for tail relocation (`batch_meta_need` in `idle_tail.c`).
-///
-/// # Safety
-/// Input arrays cover `nparts` elements when `nparts > 0`; `out_meta` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_batch_meta_need(
     total_extents: *const u32,
@@ -268,7 +207,6 @@ pub(crate) unsafe fn sift_rs_derived_batch_meta_need(
     out_meta: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let np = nparts.max(0) as usize;
-    // SAFETY: input arrays cover `np` elements; `out_meta` writable.
     let (te, eo, im, om) = unsafe {
         (
             opt_slice(total_extents, np),
@@ -289,9 +227,6 @@ pub(crate) unsafe fn sift_rs_derived_batch_meta_need(
     );
     Ok(())
 }
-
-/// Computes the next shrunk cut block during idle-tail relocation (`idle_tail.c`).
-///
 pub(crate) fn sift_rs_derived_next_tail_cut(
     cut: u32,
     span_cut: u32,
@@ -312,11 +247,6 @@ pub(crate) fn sift_rs_derived_next_tail_cut(
     }
     Ok(())
 }
-
-/// Computes unchanged source generations by comparing sorted `previous` and `fresh` epochs (`refresh.c`).
-///
-/// # Safety
-/// Input arrays cover their lengths; `out_gens` covers `nfresh` entries; `out_n` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_unchanged_sources(
     previous: *const SiftDerivedEpoch,
@@ -328,7 +258,6 @@ pub(crate) unsafe fn sift_rs_derived_unchanged_sources(
     out_gens: *mut u64,
     out_n: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: input/output arrays match provided lengths per caller contract.
     let (prev_c, fresh_c, cd_sl, out_sl, on) = unsafe {
         (
             opt_slice(previous, nprev as usize),
@@ -353,11 +282,6 @@ pub(crate) unsafe fn sift_rs_derived_unchanged_sources(
     *on = n as u32;
     Ok(())
 }
-
-/// Filters `previous_gens` to indices that should be retained (`ledger_retain.c`).
-///
-/// # Safety
-/// Input arrays cover their counts; `out_indices` covers `nprev` entries; `out_n` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_filter_retained(
     current_gens: *const u64,
@@ -371,7 +295,6 @@ pub(crate) unsafe fn sift_rs_derived_filter_retained(
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let np = nprev.max(0) as usize;
-    // SAFETY: input/output slices match caller-provided counts.
     let (cur, prev, ret, out, on) = unsafe {
         (
             opt_slice(current_gens, ncur.max(0) as usize),

@@ -1,7 +1,4 @@
-//! Submodule `pairs` split from `scope_match_rt`.
-
 use super::*;
-
 pub fn paths_exclusive(legs: &[CSiftScopeLeg; 2]) -> Result<bool, SiftError> {
     let rel = cat(3, u64::from(legs[0].rel), 0, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
     let mut both = 0u64;
@@ -16,7 +13,6 @@ pub fn paths_exclusive(legs: &[CSiftScopeLeg; 2]) -> Result<bool, SiftError> {
     let _ = cat(3, rel, 6, 0, &[PG_LOCK_NO_LOCK])?;
     Ok(excl)
 }
-
 pub fn match_left_paths(q: u64, legs: &[CSiftScopeLeg; 2]) -> Result<u64, SiftError> {
     let q0 = pg(8, q, 0, 0)?;
     let q2 = pg(8, q, 0, 2)?;
@@ -72,8 +68,7 @@ pub fn match_left_paths(q: u64, legs: &[CSiftScopeLeg; 2]) -> Result<u64, SiftEr
     {
         return Ok(0);
     }
-    let mut on_via = 0u64;
-    let mut joined = false;
+    let (mut on_via, mut joined) = (0u64, false);
     let jq = scope_quals(ji[3])?;
     for i in 0..list_len(jq)? {
         let x = list_nth(jq, i)?;
@@ -111,7 +106,6 @@ pub fn match_left_paths(q: u64, legs: &[CSiftScopeLeg; 2]) -> Result<u64, SiftEr
     let te = cat(1, v, 8, 0, &[1])?[0];
     Ok(cat(1, rte_cp, 10, 0, &[pg(6, quals, 0, 4)?[0], list_make1(te)?])?[0])
 }
-
 pub fn member_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
     let e0 = pg(11, ec, 0, 0)?;
     let e1 = pg(11, ec, 0, 1)?;
@@ -121,88 +115,89 @@ pub fn member_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
         && (coll == 0 || pg(6, u64::from(coll), 0, 29)?[0] != 0)
         && list_member_oid(e1[0], opf)?)
 }
-
 pub fn joined_by_member(p: *const CScopePlan, fk: i16) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
-    let pl = unsafe { &*p };
-    let p_relids = pg(10, p2u(pl.pairs), 0, 3)?[1];
-    let f_relids = pg(10, p2u(pl.fact), 0, 3)?[1];
-    let f_id = pg(10, p2u(pl.fact), 0, 0)?[0];
-    let allowed = if pl.folded != 0 {
-        bms_add(bms_copy(p_relids)?, pl.folded as i32)?
-    } else {
-        p_relids
-    };
-    let ecs = pg(10, p2u(pl.root), 0, 1)?[0];
-    let mut found = false;
-    for i in 0..list_len(ecs)? {
-        let ec = list_nth(ecs, i)?;
-        let e0 = pg(11, ec, 0, 0)?;
-        let mems = e0[1];
-        let mut extra = 0i32;
-        for j in 0..list_len(mems)? {
-            let em_relids = pg(11, list_nth(mems, j)?, 0, 3)?[2];
-            if pl.folded != 0 && bms_is_member(pl.folded as i32, em_relids)? {
-                extra += 1;
-            } else {
-                for k in 0..pl.nlookup_rels as usize {
-                    let lr_id =
-                        pg(10, p2u(unsafe { (*pl.lookup_rels.add(k)).rel }), 0, 0)?[0] as i32;
-                    if bms_is_member(lr_id, em_relids)? {
-                        extra += 1;
-                        break;
+    unsafe {
+        let pl = &*p;
+        let p_relids = pg(10, p2u(pl.pairs), 0, 3)?[1];
+        let f_relids = pg(10, p2u(pl.fact), 0, 3)?[1];
+        let f_id = pg(10, p2u(pl.fact), 0, 0)?[0];
+        let allowed = if pl.folded != 0 {
+            bms_add(bms_copy(p_relids)?, pl.folded as i32)?
+        } else {
+            p_relids
+        };
+        let ecs = pg(10, p2u(pl.root), 0, 1)?[0];
+        let mut found = false;
+        for i in 0..list_len(ecs)? {
+            let ec = list_nth(ecs, i)?;
+            let e0 = pg(11, ec, 0, 0)?;
+            let mems = e0[1];
+            let mut extra = 0i32;
+            for j in 0..list_len(mems)? {
+                let em_relids = pg(11, list_nth(mems, j)?, 0, 3)?[2];
+                if pl.folded != 0 && bms_is_member(pl.folded as i32, em_relids)? {
+                    extra += 1;
+                } else {
+                    for k in 0..pl.nlookup_rels as usize {
+                        let lr_id = pg(10, p2u((*pl.lookup_rels.add(k)).rel), 0, 0)?[0] as i32;
+                        if bms_is_member(lr_id, em_relids)? {
+                            extra += 1;
+                            break;
+                        }
                     }
                 }
             }
-        }
-        if (e0[0] & (2 | 4)) == 0 && (pl.route || list_len(mems)? - extra == 2) {
-            let (mut has_fact, mut is_vars, mut has_folded, mut pairs_ty) =
-                (false, true, pl.folded_member_att == 0, 0u32);
-            for j in 0..list_len(mems)? {
-                let em_expr = pg(11, list_nth(mems, j)?, 0, 2)?[0];
-                let v = pg(6, em_expr, 0, 26)?[0];
-                if v == 0 || !bms_is_empty(pg(4, v, 0, 0)?[3])? {
-                    is_vars = false;
-                    break;
+            if (e0[0] & (2 | 4)) == 0 && (pl.route || list_len(mems)? - extra == 2) {
+                let (mut has_fact, mut is_vars, mut has_folded, mut pairs_ty) =
+                    (false, true, pl.folded_member_att == 0, 0u32);
+                for j in 0..list_len(mems)? {
+                    let em_expr = pg(11, list_nth(mems, j)?, 0, 2)?[0];
+                    let v = pg(6, em_expr, 0, 26)?[0];
+                    if v == 0 || !bms_is_empty(pg(4, v, 0, 0)?[3])? {
+                        is_vars = false;
+                        break;
+                    }
+                    let v0 = pg(4, v, 0, 0)?;
+                    has_fact |= v0[0] == f_id && v0[1] as i16 == fk;
+                    if pl.folded != 0
+                        && pl.folded_member_att != 0
+                        && v0[0] == u64::from(pl.folded)
+                        && v0[1] as i16 == pl.folded_member_att
+                    {
+                        has_folded = true;
+                    }
+                    if pairs_attno(p, u2p(v))? == pl.leg.member {
+                        pairs_ty = pg(4, v, 0, 1)?[0] as u32;
+                    }
                 }
-                let v0 = pg(4, v, 0, 0)?;
-                has_fact |= v0[0] == f_id && v0[1] as i16 == fk;
-                if pl.folded != 0
-                    && pl.folded_member_att != 0
-                    && v0[0] == u64::from(pl.folded)
-                    && v0[1] as i16 == pl.folded_member_att
+                if is_vars
+                    && has_fact
+                    && has_folded
+                    && pairs_ty != 0
+                    && member_equality(ec, pairs_ty)?
                 {
-                    has_folded = true;
-                }
-                if pairs_attno(p, u2p(v))? == pl.leg.member {
-                    pairs_ty = pg(4, v, 0, 1)?[0] as u32;
+                    found = true;
+                    continue;
                 }
             }
-            if is_vars && has_fact && has_folded && pairs_ty != 0 && member_equality(ec, pairs_ty)?
+            if !pl.route
+                && !((e0[0] & 2) != 0 && (e0[0] & 1) == 0)
+                && bms_overlap(e0[2], p_relids)?
+                && (bms_overlap(e0[2], f_relids)?
+                    || (pl.key_path.is_null() && !bms_is_subset(e0[2], allowed)?))
             {
-                found = true;
-                continue;
+                return Ok(false);
             }
         }
-        if !pl.route
-            && !((e0[0] & 2) != 0 && (e0[0] & 1) == 0)
-            && bms_overlap(e0[2], p_relids)?
-            && (bms_overlap(e0[2], f_relids)?
-                || (pl.key_path.is_null() && !bms_is_subset(e0[2], allowed)?))
-        {
-            return Ok(false);
-        }
+        Ok(found)
     }
-    Ok(found)
 }
-
 pub fn plain_table(rte: u64) -> Result<bool, SiftError> {
     let r0 = pg(9, rte, 0, 0)?;
     let r1 = pg(9, rte, 0, 1)?;
     let r2 = pg(9, rte, 0, 2)?;
     Ok((r0[0] & 0xF) == 5 && (r1[1] as u8) == b'r' && (r2[0] & 3) == 0 && (r0[0] & 32) == 0)
 }
-
 pub fn plain_relation(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -217,7 +212,6 @@ pub fn plain_relation(
         && r0[2] == 0
         && r3[2] == 0)
 }
-
 pub fn single_table_query(q: u64) -> Result<bool, SiftError> {
     let q0 = pg(8, q, 0, 0)?;
     if !plain_select(q, false, false)? || list_len(q0[1])? != 1 {
@@ -256,41 +250,41 @@ pub fn single_table_query(q: u64) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 pub fn cte_query(root: *mut sift_abi::HostPlannerInfo, rte: u64) -> Result<u64, SiftError> {
-    let r0 = pg(9, rte, 0, 0)?;
-    if (r0[0] & 0xF) != 3 || (r0[0] & 64) != 0 {
-        return Ok(0);
-    }
-    let mut cur = p2u(root);
-    let mut up = r0[2];
-    while up > 0 && cur != 0 {
-        cur = pg(10, cur, 0, 6)?[3];
-        up -= 1;
-    }
-    if cur == 0 {
-        return Ok(0);
-    }
-    let parse = pg(10, cur, 0, 6)?[0];
-    if parse == 0 {
-        return Ok(0);
-    }
-    let rname = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(pg(9, rte, 0, 2)?[2])) };
-    let ctes = pg(8, parse, 0, 1)?[1];
-    for i in 0..list_len(ctes)? {
-        let ci = pg(7, list_nth(ctes, i)?, 0, 25)?;
-        let cname = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(ci[0])) };
-        if cname == rname {
-            return Ok(if pg(6, ci[2], 0, 9)?[0] != 0 {
-                0
-            } else {
-                ci[2]
-            });
+    unsafe {
+        let r0 = pg(9, rte, 0, 0)?;
+        if (r0[0] & 0xF) != 3 || (r0[0] & 64) != 0 {
+            return Ok(0);
         }
+        let mut cur = p2u(root);
+        let mut up = r0[2];
+        while up > 0 && cur != 0 {
+            cur = pg(10, cur, 0, 6)?[3];
+            up -= 1;
+        }
+        if cur == 0 {
+            return Ok(0);
+        }
+        let parse = pg(10, cur, 0, 6)?[0];
+        if parse == 0 {
+            return Ok(0);
+        }
+        let rname = crate::guard::cstr_or_empty(u2p::<c_char>(pg(9, rte, 0, 2)?[2]));
+        let ctes = pg(8, parse, 0, 1)?[1];
+        for i in 0..list_len(ctes)? {
+            let ci = pg(7, list_nth(ctes, i)?, 0, 25)?;
+            let cname = crate::guard::cstr_or_empty(u2p::<c_char>(ci[0]));
+            if cname == rname {
+                return Ok(if pg(6, ci[2], 0, 9)?[0] != 0 {
+                    0
+                } else {
+                    ci[2]
+                });
+            }
+        }
+        Ok(0)
     }
-    Ok(0)
 }
-
 pub fn written_semi(n: u64, pairs_relid: u32) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -318,7 +312,6 @@ pub fn written_semi(n: u64, pairs_relid: u32) -> Result<bool, SiftError> {
     }
     Ok(written_semi(j[1], pairs_relid)? || written_semi(j[2], pairs_relid)?)
 }
-
 pub fn semi_joins(root: u64, pairs_relid: u32) -> Result<bool, SiftError> {
     let jinfo = pg(10, root, 0, 1)?[1];
     let sgl = bms_singleton(pairs_relid as i32)?;
@@ -333,9 +326,7 @@ pub fn semi_joins(root: u64, pairs_relid: u32) -> Result<bool, SiftError> {
     bms_free(sgl)?;
     Ok(hit)
 }
-
 pub fn match_pairs_joined_flags(p: *const CScopePlan) -> Result<(bool, bool, bool), SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let root = p2u(pl.root);
     let (pool, sjs) = pack_special_joins(pg(10, root, 0, 1)?[1])?;
@@ -346,7 +337,6 @@ pub fn match_pairs_joined_flags(p: *const CScopePlan) -> Result<(bool, bool, boo
     let ws = written_semi(jt, p_id)?;
     Ok((has_semi, has_outer, ws))
 }
-
 pub fn ec_column(ec: u64, rel: u32) -> Result<i16, SiftError> {
     let mut att = 0i16;
     let mems = pg(11, ec, 0, 0)?[1];
@@ -367,7 +357,6 @@ pub fn ec_column(ec: u64, rel: u32) -> Result<i16, SiftError> {
     }
     Ok(att)
 }
-
 pub fn match_covers(root: u64, a: u64, b: u64) -> Result<bool, SiftError> {
     let a0 = pg(10, a, 0, 0)?;
     let b0 = pg(10, b, 0, 0)?;
@@ -416,7 +405,6 @@ pub fn match_covers(root: u64, a: u64, b: u64) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 pub fn match_folded_semi_target(root: u64, rels: u64) -> Result<(u64, i32), SiftError> {
     let jinfo = pg(10, root, 0, 1)?[1];
     if list_len(jinfo)? != 1 {
@@ -437,12 +425,10 @@ pub fn match_folded_semi_target(root: u64, rels: u64) -> Result<(u64, i32), Sift
         Ok((0, m))
     }
 }
-
 pub fn match_is_semi_or_written(root: u64, rti: u32) -> Result<bool, SiftError> {
     let jt = pg(8, pg(10, root, 0, 6)?[0], 0, 0)?[2];
     Ok(semi_joins(root, rti)? || written_semi(jt, rti)?)
 }
-
 pub fn barrier_view_ok(root: u64, rel: u64) -> Result<bool, SiftError> {
     let r0 = pg(10, rel, 0, 0)?;
     let rte = rte_fetch(root, r0[0] as u32)?;
@@ -459,9 +445,7 @@ pub fn barrier_view_ok(root: u64, rel: u64) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 pub fn match_pairs_ok_eval(p: *const CScopePlan) -> Result<Option<(bool, u64, u64)>, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let rel = p2u(pl.pairs);
     let root = p2u(pl.root);
@@ -502,54 +486,53 @@ pub fn match_pairs_ok_eval(p: *const CScopePlan) -> Result<Option<(bool, u64, u6
         Ok(Some((false, pq, 0)))
     }
 }
-
 pub fn match_planned(
     p: *mut CScopePlan,
     legs: *const CSiftScopeLeg,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `p` and `legs` are valid.
-    let pl = unsafe { &mut *p };
-    let root = p2u(pl.root);
-    let pid = pg(10, p2u(pl.pairs), 0, 0)?[0] as u32;
-    let written = pg(9, rte_fetch(root, pid)?, 0, 0)?[1];
-    let mut why = ptr::null();
-    let mut ignored = ptr::null();
-    let q = unsafe { sift_agg_scope_match_two_paths(pl.pairs_raw, legs, pl.once, &mut why) };
-    let rel0 = unsafe { (*legs).rel };
-    if q.is_null()
-        && written != 0
-        && written != p2u(pl.pairs_raw)
-        && pg(8, written, 0, 1)?[0] != 0
-        && !unsafe { sift_agg_scope_match_two_paths(u2p(written), legs, pl.once, &mut ignored) }
-            .is_null()
-    {
-        let key = cat(5, written, 10, 3, &[p2u(legs)])?[0] as i64 as i16;
-        why = ptr::null();
-        let jt = pg(8, pg(10, root, 0, 6)?[0], 0, 0)?[2];
-        let jquals = scope_quals(pg(7, jt, 0, 13)?[1])?;
-        let psgl = bms_singleton(pid as i32)?;
-        for i in 0..list_len(jquals)? {
-            let c = list_nth(jquals, i)?;
-            let mut k = 0u64;
-            if bms_equal(pg(6, root, c, 5)?[0], psgl)? && !key_clause(c, pid as i32, key, &mut k)? {
-                let dp = cat(2, root, c, 0, &[1, 0, 0, 0, 0, 0, 0, 8])?[0];
-                let txt = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(dp)) };
-                why = cstr_to_pg(&format!(
-                    "the union of the two paths of the scope has another condition: {txt}"
-                ))?;
-                break;
+    unsafe {
+        let pl = &mut *p;
+        let root = p2u(pl.root);
+        let pid = pg(10, p2u(pl.pairs), 0, 0)?[0] as u32;
+        let written = pg(9, rte_fetch(root, pid)?, 0, 0)?[1];
+        let (mut why, mut ignored) = (ptr::null(), ptr::null());
+        let q = sift_agg_scope_match_two_paths(pl.pairs_raw, legs, pl.once, &mut why);
+        let rel0 = (*legs).rel;
+        if q.is_null()
+            && written != 0
+            && written != p2u(pl.pairs_raw)
+            && pg(8, written, 0, 1)?[0] != 0
+            && !(sift_agg_scope_match_two_paths(u2p(written), legs, pl.once, &mut ignored))
+                .is_null()
+        {
+            let key = cat(5, written, 10, 3, &[p2u(legs)])?[0] as i64 as i16;
+            why = ptr::null();
+            let jt = pg(8, pg(10, root, 0, 6)?[0], 0, 0)?[2];
+            let jquals = scope_quals(pg(7, jt, 0, 13)?[1])?;
+            let psgl = bms_singleton(pid as i32)?;
+            for i in 0..list_len(jquals)? {
+                let c = list_nth(jquals, i)?;
+                let mut k = 0u64;
+                if bms_equal(pg(6, root, c, 5)?[0], psgl)?
+                    && !key_clause(c, pid as i32, key, &mut k)?
+                {
+                    let dp = cat(2, root, c, 0, &[1, 0, 0, 0, 0, 0, 0, 8])?[0];
+                    let txt = crate::guard::cstr_or_empty(u2p::<c_char>(dp));
+                    why = cstr_to_pg(&format!(
+                        "the union of the two paths of the scope has another condition: {txt}"
+                    ))?;
+                    break;
+                }
             }
+            bms_free(psgl)?;
         }
-        bms_free(psgl)?;
+        if pl.why.is_null() && reads_rel(pl.pairs_raw, rel0)? {
+            pl.why = why;
+        }
+        Ok(q)
     }
-    if pl.why.is_null() && reads_rel(pl.pairs_raw, rel0)? {
-        pl.why = why;
-    }
-    Ok(q)
 }
-
 pub fn match_pairs_table_oid(p: *const CScopePlan) -> Result<u32, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let rte = if !pl.pairs_query.is_null() {
         list_nth(pg(8, p2u(pl.pairs_query), 0, 0)?[1], 0)?
@@ -559,9 +542,7 @@ pub fn match_pairs_table_oid(p: *const CScopePlan) -> Result<u32, SiftError> {
     };
     Ok(pg(9, rte, 0, 1)?[0] as u32)
 }
-
 pub fn match_refuse_flags(p: *const CScopePlan, leg0_rel: u32) -> Result<(bool, bool), SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let pid = pg(10, p2u(pl.pairs), 0, 0)?[0] as u32;
     let rte = rte_fetch(p2u(pl.root), pid)?;
@@ -583,20 +564,20 @@ pub fn match_refuse_flags(p: *const CScopePlan, leg0_rel: u32) -> Result<(bool, 
     }
     Ok((pairs_eq, only_bad))
 }
-
 pub fn match_set_join_why(p: *mut CScopePlan, fk: i16) -> Result<(), SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    if pl.why.is_null() {
-        let fid = pg(10, p2u(pl.fact), 0, 0)?[0] as u32;
-        let f_oid = pg(9, rte_fetch(p2u(pl.root), fid)?, 0, 1)?[0];
-        let a1 = cat(3, u64::from(pl.leg.rel), 3, 1, &[pl.leg.member as u64])?[0];
-        let a2 = cat(3, f_oid, 3, 1, &[fk as u64])?[0];
-        let s1 = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(a1)) };
-        let s2 = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(a2)) };
-        pl.why = cstr_to_pg(&format!(
-            "the join is not by the declared member column {s1} and the declared column {s2} of the scanned table"
-        ))?;
+    unsafe {
+        let pl = &mut *p;
+        if pl.why.is_null() {
+            let fid = pg(10, p2u(pl.fact), 0, 0)?[0] as u32;
+            let f_oid = pg(9, rte_fetch(p2u(pl.root), fid)?, 0, 1)?[0];
+            let a1 = cat(3, u64::from(pl.leg.rel), 3, 1, &[pl.leg.member as u64])?[0];
+            let a2 = cat(3, f_oid, 3, 1, &[fk as u64])?[0];
+            let s1 = crate::guard::cstr_or_empty(u2p::<c_char>(a1));
+            let s2 = crate::guard::cstr_or_empty(u2p::<c_char>(a2));
+            pl.why = cstr_to_pg(&format!(
+                "the join is not by the declared member column {s1} and the declared column {s2} of the scanned table"
+            ))?;
+        }
+        Ok(())
     }
-    Ok(())
 }

@@ -1,11 +1,5 @@
-//! Portable Rust replacement for `src/bm25/iter.c` (deleted).
-//!
-//! Builds per-segment codec cursor trees (`seg_cursor`, `seg_rank_cursor`) and
-//! iterates matching documents in heap page order (`SiftMatchIter`).
-
 mod cursor;
 mod match_iter;
-
 pub(crate) use cursor::seg_cursor_rs;
 pub use cursor::{sift_rs_r3_eval_seg_cursor, sift_rs_r3_seg_rank_cursor};
 pub use match_iter::{

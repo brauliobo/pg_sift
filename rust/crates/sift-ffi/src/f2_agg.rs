@@ -1,5 +1,4 @@
 use sift_pg_f2_agg::host::{F2AggHost, register_host};
-
 static TABLE: F2AggHost = F2AggHost {
     sift_cache_adopt_in: sift_pg_runtime::crt::host::cache_prog::sift_cache_adopt_in,
     sift_cache_delete_context: sift_pg_runtime::crt::cachebudget_ops::sift_cache_delete_context,
@@ -24,7 +23,6 @@ static TABLE: F2AggHost = F2AggHost {
     sift_xid_cache_init: sift_pg_runtime::crt::xid_cache::sift_xid_cache_init,
     zone_cover: sift_pg_runtime::root::zoneoff::zone_cover,
 };
-
 pub fn register() {
     register_host(&TABLE);
 }

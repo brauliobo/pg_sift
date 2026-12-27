@@ -1,5 +1,4 @@
 use sift_pg_f2_scope::host::{F2ScopeHost, register_host};
-
 static TABLE: F2ScopeHost = F2ScopeHost {
     desc_part_gen: crate::f2::agg::abi_readers::desc_part_gen,
     mcxt_register_cb: sift_pg_runtime::crt::entry::mcxt_register_cb,
@@ -186,7 +185,6 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_xid_horizon_status: sift_pg_runtime::crt::xid_cache::sift_xid_horizon_status,
     vqual_compile_inner: crate::f2::agg::preagg::core::pred_vqual::vqual_compile_inner,
 };
-
 pub(crate) fn register() {
     register_host(&TABLE);
 }

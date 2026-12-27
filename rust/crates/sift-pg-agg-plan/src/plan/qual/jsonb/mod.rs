@@ -1,11 +1,8 @@
-//! Full Rust implementation of `src/agg/qual/jsonb.c` (`agg_plan_qual_jsonb.c` 762 LOC),
-//! backed by `sift_ht::{jsonb_qual,jsonb_rules,jsonb_vars}`.
-
 #[cfg(feature = "host-pg")]
 pub mod eval;
-
-use core::ffi::{CStr, c_char, c_int};
-
+use crate::guard::opt_slice;
+use crate::hooks::{pg_bool, pg_children_iter, pg_node_list, pg_op};
+use crate::plan::consts::TAG_LIST;
 pub use crate::plan::consts::TAG_VAR;
 use crate::plan::consts::{
     AND_EXPR, F_JSONB_EXISTS, F_JSONB_OBJECT_FIELD_TEXT, F_TEXTEQ, OR_EXPR, SIFT_AGG_JVIRT_SPAN,
@@ -16,58 +13,38 @@ pub use crate::plan::consts::{
     TAG_OPEXPR,
 };
 use crate::plan::consts::{F_JSONB_TYPEOF, TAG_PARAM};
-use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLS_STR, SIFT_COLS_VAR};
-use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT8OID, JSONBOID, TEXTOID};
-use sift_host::SiftError;
-
-use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_children_iter, pg_node_list, pg_op};
-use crate::plan::s1::host::{
-    S1Io, pg_list_op, pg_make_const, pg_make_node, s1_ast_6, s1_ast_q, s1_bms, s1_exec_q,
-    s1_special_vars, s1_tree_mut,
-};
-use sift_abi::ffi::CSiftColDef;
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::exec_unnest_leaf::CSiftColSchema;
-
 use crate::plan::qual::contains::{contains_quals, map_contains, null_test_folded};
 use crate::plan::qual::jsonb_vars::{
     JqEvalOut, JqHost, JqLeafMeta, JqMutNodeInfo, JqNodeId, JqNodeView, JqVarsFlags, JqVarsHost,
     jq_eval, jq_vars_step, jsonb_doc_att, jsonb_spec_type_clash, jsonb_text_unambiguous,
 };
-
-use crate::plan::consts::TAG_LIST;
-pub use sift_pg_agg_exec::shared::plan::qual_jsonb::TAG_CASEEXPR;
-pub use sift_pg_agg_exec::shared::plan::qual_jsonb::TAG_COALESCE;
-pub use sift_pg_agg_exec::shared::plan::qual_jsonb::TAG_COERCEVIAIO;
-
+use crate::plan::s1::host::{
+    S1Io, pg_list_op, pg_make_const, pg_make_node, s1_ast_6, s1_ast_q, s1_bms, s1_exec_q,
+    s1_special_vars, s1_tree_mut,
+};
+use core::ffi::{CStr, c_char, c_int};
+use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLS_STR, SIFT_COLS_VAR};
+use sift_abi::ffi::CSiftColDef;
+use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT8OID, JSONBOID, TEXTOID};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_agg_abi::exec_unnest_leaf::CSiftColSchema;
+pub use sift_pg_agg_exec::shared::plan::qual_jsonb::{TAG_CASEEXPR, TAG_COALESCE, TAG_COERCEVIAIO};
 pub const IS_NOT_NULL_TEST: u64 = 1;
 pub const BOOL_IS_FALSE: u64 = 2;
 pub const BOOL_IS_NOT_TRUE: u64 = 1;
-
 #[allow(unused_imports)]
 pub use crate::abi::consts::C_COLLATION_OID;
 pub use crate::plan::consts::DEFAULT_COLLATION_OID;
 pub const COERCE_EXPLICIT_CALL: i64 = 0;
-
 const F_JSONB_EXTRACT_PATH: u32 = 3217;
-use crate::plan::consts::F_FLOAT4_JSONB;
-use crate::plan::consts::F_FLOAT8_JSONB;
-use crate::plan::consts::F_INT2_JSONB;
-use crate::plan::consts::F_INT4_JSONB;
-use crate::plan::consts::F_INT8_JSONB;
-pub use crate::plan::consts::F_JSONB_CONTAINED;
-pub use crate::plan::consts::F_JSONB_CONTAINS;
-pub use crate::plan::consts::F_JSONB_EQ;
-use crate::plan::consts::F_JSONB_EXISTS_ALL;
-use crate::plan::consts::F_JSONB_EXISTS_ANY;
-use crate::plan::consts::F_JSONB_EXTRACT_PATH_TEXT;
-use crate::plan::consts::F_NUMERIC_JSONB;
+use crate::plan::consts::{
+    F_FLOAT4_JSONB, F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_JSONB_EXISTS_ALL,
+    F_JSONB_EXISTS_ANY, F_JSONB_EXTRACT_PATH_TEXT, F_NUMERIC_JSONB,
+};
+pub use crate::plan::consts::{F_JSONB_CONTAINED, F_JSONB_CONTAINS, F_JSONB_EQ};
 const F_BOOL_JSONB: u32 = 3556;
-pub use crate::plan::consts::F_JSONB_PATH_EXISTS;
-pub use crate::plan::consts::F_JSONB_PATH_EXISTS_OPR;
-
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JB_VATT;
 #[allow(unused_imports)]
@@ -82,15 +59,14 @@ use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
 use crate::abi::consts::SIFT_AGG_JPRES_VATT;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_AGG_JTEXT_VATT;
-pub use crate::plan::consts::SIFT_AGG_IXPR_VATT_INT as SIFT_AGG_IXPR_VATT;
-pub use crate::plan::consts::SIFT_AGG_JTYPE_VATT;
 use crate::plan::consts::SIFT_AGG_PGX_INTS;
+pub use crate::plan::consts::{F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR};
+pub use crate::plan::consts::{SIFT_AGG_IXPR_VATT_INT as SIFT_AGG_IXPR_VATT, SIFT_AGG_JTYPE_VATT};
 use sift_abi::agg::JSON_LEAF_VIRTUAL_ATT as SIFT_AGG_JLEAF_VATT;
 const JQ_EXISTS: i64 = 1;
 const JQ_TYPE: i64 = 2;
 const JQ_LENGTH: i64 = 3;
 const MAX_TUPLE_ATTR: i16 = 1664;
-
 #[inline]
 fn jq_fn_tag(fnoid: u32) -> u8 {
     match fnoid {
@@ -109,7 +85,6 @@ fn jq_fn_tag(fnoid: u32) -> u8 {
         _ => 0,
     }
 }
-
 #[inline]
 pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
     d.store != SIFT_COLS_VAR
@@ -117,18 +92,15 @@ pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
         && d.lane == 0
         && (d.flags & SIFT_COLD_DERIVED) == 0
 }
-
 #[inline]
 pub fn col_def_is_present(d: &CSiftColDef) -> bool {
     let s = cstr_from_u64(d.path as usize as u64);
     s.len() > 8 && s.ends_with("#present")
 }
-
 #[inline]
 pub fn rel_leaves_schema(rel: u64) -> Result<*const CSiftColSchema, SiftError> {
     Ok(s1_ast_q(31, rel, 0, 0, 0, 1)?[3] as usize as *const CSiftColSchema)
 }
-
 #[inline]
 fn col_input_attno(c: &CSiftAggCol) -> i32 {
     if c.jmember > 0 {
@@ -156,7 +128,6 @@ fn col_input_attno(c: &CSiftAggCol) -> i32 {
     };
     base + c.jleaf - 1
 }
-
 #[derive(Default, Debug)]
 pub struct VarsState {
     pub rel: u64,
@@ -168,7 +139,6 @@ pub struct VarsState {
     pub member_arg: u64,
     unguarded_members: u64,
 }
-
 pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     if root == 0 {
         return Ok(false);
@@ -203,7 +173,6 @@ pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     let v = pg_op(5, e, 0, 0)?;
     if v == 0 || pg_op(9, v, 0, 0)? != TAG_VAR {
@@ -220,7 +189,6 @@ pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     }
     let att_info = s1_ast_6(31, [rel, 0, 0, 0, 0, 0], 1, 1)?;
     let is_table = ((ri[0] >> 32) & 1) != 0;
-    // SAFETY: slices returned by leaf op 31/2 are valid for their lengths.
     let res = unsafe {
         if is_table {
             let nleaves = opt_slice(att_info[0] as usize as *const c_int, att_info[1] as usize);
@@ -233,34 +201,27 @@ pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     };
     Ok((res > 0).then_some(res))
 }
-
 pub fn cstr_from_u64<'a>(p: u64) -> &'a str {
     if p == 0 {
         return "";
     }
-    // SAFETY: caller ensures `p` is a valid NUL-terminated C string.
     unsafe { CStr::from_ptr(p as usize as *const c_char) }
         .to_str()
         .unwrap_or("")
 }
-
 pub fn cstring_text_datum(s: &[u8]) -> Result<u64, SiftError> {
     Ok(s1_ast_q(31, s.as_ptr() as usize as u64, s.len() as u64, 0, 0, 3)?[0])
 }
-
 fn make_pg_string(s: &[u8]) -> Result<u64, SiftError> {
     Ok(s1_ast_q(31, s.as_ptr() as usize as u64, s.len() as u64, 0, 0, 4)?[0])
 }
-
 fn make_pg_int(v: i64) -> Result<u64, SiftError> {
     Ok(s1_ast_6(31, [0; 6], 5, v)?[0])
 }
-
 struct S1JqHost<'a> {
     rel: u64,
     vs: Option<&'a mut VarsState>,
 }
-
 impl JqHost for S1JqHost<'_> {
     fn inspect(&mut self, id: JqNodeId) -> Result<JqNodeView, SiftError> {
         let e = pg_op(5, id.0, 0, 0)?;
@@ -299,7 +260,6 @@ impl JqHost for S1JqHost<'_> {
                     v.flags = 1;
                 } else if v.typid == TEXTOID {
                     let s = s1_ast_q(31, e, 0, 0, 0, 8)?;
-                    // SAFETY: leaf returned readable C string pointer and length.
                     v.text = Some(
                         unsafe { opt_slice(s[0] as usize as *const u8, s[1] as usize) }.to_vec(),
                     );
@@ -391,23 +351,19 @@ impl JqHost for S1JqHost<'_> {
         }
         Ok(v)
     }
-
     fn list_node(&mut self, list: JqNodeId, idx: usize) -> Result<JqNodeId, SiftError> {
         Ok(JqNodeId(pg_op(2, list.0, 0, idx as i64)?))
     }
-
     fn array_text(&mut self, arr: JqNodeId, idx: usize) -> Result<Option<Vec<u8>>, SiftError> {
         let out = s1_ast_6(31, [arr.0, 0, 0, 0, 0, 0], 11, idx as i64)?;
         if out[0] == 0 {
             Ok(None)
         } else {
-            // SAFETY: leaf returned readable C string pointer and length.
             Ok(Some(
                 unsafe { opt_slice(out[1] as usize as *const u8, out[2] as usize) }.to_vec(),
             ))
         }
     }
-
     fn leaf_meta(
         &mut self,
         doc: JqNodeId,
@@ -476,7 +432,6 @@ impl JqHost for S1JqHost<'_> {
         })
     }
 }
-
 pub fn jq_run(
     mode: u8,
     flags: u8,
@@ -507,5 +462,4 @@ pub fn jq_run(
     };
     Ok(Some((p, col)))
 }
-
 pub use crate::plan::qual::jsonb::eval::dispatch;

@@ -1,5 +1,3 @@
-//! `agg/plan/hybrid` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod agg;
 #[cfg(feature = "host-pg")]

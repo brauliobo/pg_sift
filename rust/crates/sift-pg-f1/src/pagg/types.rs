@@ -1,6 +1,10 @@
-//! Shared C-ABI types, varint/zigzag codecs, calendar cell helpers (`preagg/calendar.c`),
-//! and monthly ID sets (`preagg/dsets.c`) for Format 1 pre-aggregates.
-
+pub(crate) use crate::abi::consts::SIFT_COL_MAX_COLS;
+pub(crate) use crate::consts::SIFT_PAGG_MAX_DIMS;
+use crate::core::bit_test;
+use crate::core::wide::SiftW128C;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::runs::SiftCPaggColC;
+use crate::table::host_helpers::{si_append, si_reset};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::slice;
@@ -9,15 +13,6 @@ use sift_abi::col::{
     SIFT_COLT_TIMESTAMPTZ,
 };
 use sift_abi::varint::put_varint;
-
-use crate::core::bit_test;
-use crate::core::wide::SiftW128C;
-use crate::table::col::api::{SiftColDef, SiftColSchema};
-use crate::table::col::runs::SiftCPaggColC;
-use crate::table::host_helpers::{si_append, si_reset};
-
-pub(crate) use crate::abi::consts::SIFT_COL_MAX_COLS;
-pub(crate) use crate::consts::SIFT_PAGG_MAX_DIMS;
 pub(crate) const SIFT_PAGG_SPEC_DIMS: usize = 32;
 pub(crate) use crate::consts::{SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS};
 pub(crate) const SIFT_PAGG_ROLLUP_TUPLES: u32 = 4096;
@@ -47,13 +42,11 @@ pub(crate) const PAGG_MINMAX: u8 = 0x02;
 pub(crate) const PAGG_MEASLEN: u8 = 0x80;
 pub(crate) const PAGG_MAX_TUPLES: u32 = 4096;
 pub(crate) const SIFT_CDSETS_LEAVES: c_int = 7;
-
 const PAGG_USECS_DAY: i64 = 86_400_000_000;
 const PAGG_EPOCH_DAYS: i64 = 10_957;
 const PAGG_TS_DAYS: i64 = 106_751_991;
 const PAGG_DATE_DAYS: i64 = 2_147_483_000;
 const DSETS_SPAN: i64 = 1i64 << 22;
-
 /// C-ABI mirror of `SiftCLeafAgg` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -63,7 +56,6 @@ pub struct SiftCLeafAggC {
     pub flags: u32,
     pub _pad: u32,
 }
-
 /// C-ABI mirror of `SiftCAgg` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -79,15 +71,11 @@ pub struct SiftCAggC {
     pub flags: u32,
     pub has_sums: bool,
 }
-
 pub use sift_pg_col::host::types::{
     SiftCPaggDimC, SiftCPaggRollupC, SiftCPaggSpecC, SiftCSuperLeafC,
 };
-
 const _: () = assert!(size_of::<SiftCSuperLeafC>() == 64);
-
 pub use crate::table::col::ktab::SiftCHistDimC;
-
 /// C-ABI mirror of `SiftCHist` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -95,7 +83,6 @@ pub struct SiftCHistC {
     pub ndims: c_int,
     pub dim: [SiftCHistDimC; SIFT_PAGG_MAX_DIMS],
 }
-
 /// C-ABI mirror of `SiftCRollup` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -118,7 +105,6 @@ pub struct SiftCRollupC {
     pub minf: [*mut f64; SIFT_PAGG_MAX_MEAS],
     pub maxf: [*mut f64; SIFT_PAGG_MAX_MEAS],
 }
-
 /// C-ABI mirror of `SiftCRollupNeed` measure slot.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -127,7 +113,6 @@ pub struct SiftCRollupNeedMeasC {
     pub sums: bool,
     pub minmax: bool,
 }
-
 /// C-ABI mirror of `SiftCRollupNeed` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -137,7 +122,6 @@ pub struct SiftCRollupNeedC {
     pub nmeas: c_int,
     pub meas: [SiftCRollupNeedMeasC; SIFT_PAGG_MAX_MEAS],
 }
-
 /// C-ABI mirror of `SiftCPaggCensus` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -148,17 +132,11 @@ pub struct SiftCPaggCensusC {
     pub mm: [u32; SIFT_PAGG_MAX_DIMS],
     pub roll: [u32; SIFT_PAGG_MAX_ROLLUPS],
 }
-
-// ============================================================================
-// LEB128 varint / zigzag / 128-bit helpers
-// ============================================================================
-
 #[inline]
 pub(crate) fn put_zz(out: &mut Vec<u8>, v: i64) {
     let u = ((v as u64) << 1) ^ ((v >> 63) as u64);
     put_varint(out, u);
 }
-
 #[inline]
 pub(crate) fn put_zz128(out: &mut Vec<u8>, v: i128) {
     let mut u = ((v as u128) << 1) ^ ((v >> 127) as u128);
@@ -168,7 +146,6 @@ pub(crate) fn put_zz128(out: &mut Vec<u8>, v: i128) {
     }
     out.push(u as u8);
 }
-
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct Rd<'a> {
     pub(crate) data: &'a [u8],
@@ -176,7 +153,6 @@ pub(crate) struct Rd<'a> {
     pub(crate) bad: bool,
     pub(crate) measlen: bool,
 }
-
 impl<'a> Rd<'a> {
     #[inline]
     pub(crate) fn new(data: &'a [u8]) -> Self {
@@ -187,12 +163,10 @@ impl<'a> Rd<'a> {
             measlen: false,
         }
     }
-
     #[inline]
     pub(crate) fn rem(&self) -> usize {
         self.data.len().saturating_sub(self.pos)
     }
-
     #[inline]
     pub(crate) fn get_byte(&mut self) -> Option<u8> {
         if self.pos < self.data.len() {
@@ -204,7 +178,6 @@ impl<'a> Rd<'a> {
             None
         }
     }
-
     #[inline]
     fn get_varint(&mut self, max_sh: u32) -> u128 {
         let mut u = 0u128;
@@ -225,30 +198,25 @@ impl<'a> Rd<'a> {
         self.bad = true;
         0
     }
-
     #[inline]
     pub(crate) fn get_u(&mut self) -> u64 {
         self.get_varint(70) as u64
     }
-
     #[inline]
     pub(crate) fn get_zz(&mut self) -> i64 {
         let u = self.get_u();
         ((u >> 1) as i64) ^ -((u & 1) as i64)
     }
-
     #[inline]
     pub(crate) fn get_zz128(&mut self) -> i128 {
         let u = self.get_varint(133);
         ((u >> 1) as i128) ^ -((u & 1) as i128)
     }
-
     pub(crate) unsafe fn read_nn_array(
         &mut self,
         mcxt: *mut sift_abi::HostMemCtx,
         n: usize,
     ) -> Option<(*mut u32, u32)> {
-        // SAFETY: allocates `n` u32s in `mcxt`.
         let ptr = unsafe {
             crate::table::host_helpers::host_alloc(mcxt, n * core::mem::size_of::<u32>(), 4, false)
         }
@@ -256,7 +224,6 @@ impl<'a> Rd<'a> {
         if ptr.is_null() {
             return None;
         }
-        // SAFETY: `ptr` has `n` writable u32s.
         let nns = unsafe { core::slice::from_raw_parts_mut(ptr, n) };
         let mut nnz = 0u32;
         for slot in nns.iter_mut() {
@@ -268,7 +235,6 @@ impl<'a> Rd<'a> {
         }
         Some((ptr, nnz))
     }
-
     #[inline]
     pub(crate) fn skip_u(&mut self, mut n: u32) {
         while n > 0 {
@@ -283,7 +249,6 @@ impl<'a> Rd<'a> {
             self.pos += 1;
         }
     }
-
     #[inline]
     pub(crate) fn skip_f8(&mut self, n: usize) -> bool {
         let need = n.saturating_mul(8);
@@ -294,26 +259,18 @@ impl<'a> Rd<'a> {
         true
     }
 }
-
 pub(crate) fn has_ovf(c: &SiftCPaggColC) -> bool {
     if c.ovf.is_null() || c.n == 0 {
         return false;
     }
     let nw = (c.n as usize).div_ceil(64);
-    // SAFETY: `c.ovf` covers `c.n` bits when non-null.
     let words = unsafe { slice::from_raw_parts(c.ovf, nw) };
     words.iter().any(|&w| w != 0)
 }
-
 #[inline]
 pub(crate) fn col_usable(c: &SiftCPaggColC, nrows: u32) -> bool {
     c.ready && c.n == nrows && !has_ovf(c)
 }
-
-// ============================================================================
-// Calendar cell math (`src/col/f1/preagg/calendar.c`)
-// ============================================================================
-
 #[inline]
 fn civil_days(mut y: i64, m: u32) -> i64 {
     if m <= 2 {
@@ -324,7 +281,6 @@ fn civil_days(mut y: i64, m: u32) -> i64 {
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5;
     era * 146_097 + (yoe * 365 + yoe / 4 - yoe / 100 + u64::from(doy)) as i64 - 719_468
 }
-
 #[inline]
 fn civil_month(mut z: i64) -> (i64, u32) {
     z += 719_468;
@@ -337,18 +293,15 @@ fn civil_month(mut z: i64) -> (i64, u32) {
     let y = (yoe as i64) + era * 400 + i64::from(m <= 2);
     (y, m)
 }
-
 #[inline]
 fn day_of(us: i64) -> i64 {
     let d = us / PAGG_USECS_DAY;
     if us % PAGG_USECS_DAY < 0 { d - 1 } else { d }
 }
-
 #[inline]
 fn cal_min() -> i64 {
     civil_days(-4712, 1) - PAGG_EPOCH_DAYS
 }
-
 #[inline]
 pub(crate) fn cal_cell(grain: i32, day: i64) -> i64 {
     if grain == SIFT_CAL_DAY {
@@ -357,13 +310,9 @@ pub(crate) fn cal_cell(grain: i32, day: i64) -> i64 {
     let (y, m) = civil_month(day + PAGG_EPOCH_DAYS);
     civil_days(y, if grain == SIFT_CAL_MONTH { m } else { 1 }) - PAGG_EPOCH_DAYS
 }
-
-/// First day (days since 2000-01-01) of the calendar cell holding `day` (`sift_cpagg_cal_cell`).
 pub fn sift_cpagg_cal_cell(grain: c_int, day: i64) -> i64 {
     cal_cell(grain, day)
 }
-
-/// Validates whether `key` is a valid calendar cell key for `(type, grain)` (`sift_cpagg_cal_key_ok`).
 pub fn sift_cpagg_cal_key_ok(col_type: c_int, grain: c_int, key: i64) -> bool {
     let lim = if col_type == i32::from(SIFT_COLT_DATE) {
         PAGG_DATE_DAYS
@@ -375,12 +324,10 @@ pub fn sift_cpagg_cal_key_ok(col_type: c_int, grain: c_int, key: i64) -> bool {
         && key <= lim
         && cal_cell(grain, key) == key
 }
-
 pub(crate) fn cal_type_inner(s: &SiftColSchema, c: usize) -> bool {
     if c >= (s.ncols.max(0) as usize) || s.cols.is_null() {
         return false;
     }
-    // SAFETY: `c < s.ncols`.
     let d = unsafe { &*s.cols.add(c) };
     (d.col_type == SIFT_COLT_DATE
         || d.col_type == SIFT_COLT_TIMESTAMP
@@ -388,35 +335,33 @@ pub(crate) fn cal_type_inner(s: &SiftColSchema, c: usize) -> bool {
         && d.store == SIFT_COLS_INT
         && d.parent < 0
 }
-
 pub(crate) fn cal_days_inner(c: &SiftCPaggColC, date: bool, nrows: u32, out: &mut [i64]) -> bool {
-    let lo = cal_min();
-    let hi = if date { PAGG_DATE_DAYS } else { PAGG_TS_DAYS };
-    for (i, slot) in out.iter_mut().take(nrows as usize).enumerate() {
-        // SAFETY: `c.nulls` covers `nrows` bits when non-null.
-        if unsafe { bit_test(c.nulls, i as u32) } {
-            *slot = 0;
-            continue;
+    unsafe {
+        let lo = cal_min();
+        let hi = if date { PAGG_DATE_DAYS } else { PAGG_TS_DAYS };
+        for (i, slot) in out.iter_mut().take(nrows as usize).enumerate() {
+            if bit_test(c.nulls, i as u32) {
+                *slot = 0;
+                continue;
+            }
+            let k = *c.key.add(i);
+            let is_inf = if date {
+                k == i64::from(i32::MIN) || k == i64::from(i32::MAX)
+            } else {
+                k == i64::MAX || k == i64::MIN
+            };
+            if is_inf {
+                return false;
+            }
+            let d = if date { k } else { day_of(k) };
+            if d < lo || d > hi {
+                return false;
+            }
+            *slot = d;
         }
-        // SAFETY: `c.key` holds `nrows` entries.
-        let k = unsafe { *c.key.add(i) };
-        let is_inf = if date {
-            k == i64::from(i32::MIN) || k == i64::from(i32::MAX)
-        } else {
-            k == i64::MAX || k == i64::MIN
-        };
-        if is_inf {
-            return false;
-        }
-        let d = if date { k } else { day_of(k) };
-        if d < lo || d > hi {
-            return false;
-        }
-        *slot = d;
+        true
     }
-    true
 }
-
 pub(crate) fn cal_cells_inner(
     c: &SiftCPaggColC,
     nrows: u32,
@@ -424,11 +369,8 @@ pub(crate) fn cal_cells_inner(
     days: &[i64],
     out: &mut [i64],
 ) {
-    let mut last_day = 0i64;
-    let mut last_cell = 0i64;
-    let mut have = false;
+    let (mut last_day, mut last_cell, mut have) = (0i64, 0i64, false);
     for i in 0..(nrows as usize) {
-        // SAFETY: `c.nulls` covers `nrows` bits when non-null.
         if unsafe { bit_test(c.nulls, i as u32) } {
             out[i] = 0;
             continue;
@@ -441,11 +383,6 @@ pub(crate) fn cal_cells_inner(
         out[i] = last_cell;
     }
 }
-
-/// Computes calendar cells for every row of `c` at `grain` (`sift_cpagg_cal_rows`).
-///
-/// # Safety
-/// `s`, `c`, and `cells[0..c.n]` must be valid.
 pub unsafe fn sift_cpagg_cal_rows(
     s: *const SiftColSchema,
     leaf: c_int,
@@ -453,7 +390,6 @@ pub unsafe fn sift_cpagg_cal_rows(
     c: *const SiftCPaggColC,
     cells: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || c.is_null() || cells.is_null() || leaf < 0 {
             return false;
@@ -470,60 +406,39 @@ pub unsafe fn sift_cpagg_cal_rows(
         true
     }
 }
-
-// ============================================================================
-// Monthly ID sets (`src/col/f1/preagg/dsets.c`)
-// ============================================================================
-
 #[inline]
 fn dsets_type_ok(d: &SiftColDef) -> bool {
     d.store == SIFT_COLS_INT
         && d.parent < 0
         && (d.col_type == SIFT_COLT_INT2 || d.col_type == SIFT_COLT_INT4)
 }
-
-/// Ordinal of `leaf` among monthly ID-set eligible columns, or `-1` (`sift_cdsets_ordinal`).
-///
-/// # Safety
-/// `s` must be valid and `0 <= leaf < s.ncols`.
 pub unsafe extern "C" fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_int) -> c_int {
-    if s.is_null() || leaf < 0 {
-        return -1;
-    }
-    // SAFETY: caller guarantees valid `s`.
-    let sr = unsafe { &*s };
-    let ncols = sr.ncols.max(0) as usize;
-    if (leaf as usize) >= ncols || sr.cols.is_null() {
-        return -1;
-    }
-    // SAFETY: `sr.cols` holds `ncols` entries.
-    let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
-    let mut n: c_int = 0;
-    for col in cols.iter().take(leaf as usize) {
-        if dsets_type_ok(col) {
-            n += 1;
+    unsafe {
+        if s.is_null() || leaf < 0 {
+            return -1;
+        }
+        let sr = &*s;
+        let ncols = sr.ncols.max(0) as usize;
+        if (leaf as usize) >= ncols || sr.cols.is_null() {
+            return -1;
+        }
+        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let mut n: c_int = 0;
+        for col in cols.iter().take(leaf as usize) {
+            if dsets_type_ok(col) {
+                n += 1;
+            }
+        }
+        if dsets_type_ok(&cols[leaf as usize]) && n < SIFT_CDSETS_LEAVES {
+            n
+        } else {
+            -1
         }
     }
-    if dsets_type_ok(&cols[leaf as usize]) && n < SIFT_CDSETS_LEAVES {
-        n
-    } else {
-        -1
-    }
 }
-
-/// Checks whether `leaf` is eligible for monthly ID sets (`sift_cdsets_leaf_ok`).
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe fn sift_cdsets_leaf_ok(s: *const SiftColSchema, leaf: c_int) -> bool {
-    // SAFETY: forwards caller contract to `sift_cdsets_ordinal`.
     unsafe { sift_cdsets_ordinal(s, leaf) >= 0 }
 }
-
-/// Builds monthly ID-set bitmaps for `leaf[0..nleaf]` over `cols` (`sift_cdsets_build`).
-///
-/// # Safety
-/// `s`, `cols`, `leaf[0..nleaf]`, and `out` (`StringInfo`) must be valid.
 pub unsafe extern "C" fn sift_cdsets_build(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
@@ -533,7 +448,6 @@ pub unsafe extern "C" fn sift_cdsets_build(
     nleaf: c_int,
     out: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return;
@@ -562,8 +476,7 @@ pub unsafe extern "C" fn sift_cdsets_build(
         if months.is_empty() {
             return;
         }
-        let nmonths = months.len() as u32;
-        let mut buf = Vec::new();
+        let (nmonths, mut buf) = (months.len() as u32, Vec::new());
         buf.extend_from_slice(&0u32.to_le_bytes());
         buf.extend_from_slice(&nmonths.to_le_bytes());
         buf.extend_from_slice(&(cal as u32).to_le_bytes());
@@ -625,11 +538,6 @@ pub unsafe extern "C" fn sift_cdsets_build(
         }
     }
 }
-
-/// Parses and validates monthly ID-set blob header and leaf list (`sift_cdsets_leaves`).
-///
-/// # Safety
-/// `s`, `b[0..len]`, `cal`, and `leaf[0..s.ncols]` must be valid.
 pub unsafe extern "C" fn sift_cdsets_leaves(
     s: *const SiftColSchema,
     b: *const u8,
@@ -637,7 +545,6 @@ pub unsafe extern "C" fn sift_cdsets_leaves(
     cal: *mut c_int,
     leaf: *mut c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || b.is_null() || cal.is_null() || leaf.is_null() || len < 16 {
             return -1;
@@ -652,8 +559,7 @@ pub unsafe extern "C" fn sift_cdsets_leaves(
             return -1;
         }
         *cal = cal_id as c_int;
-        let mut at = 16u64 + mbytes;
-        let mut prev = -1i32;
+        let (mut at, mut prev) = (16u64 + mbytes, -1i32);
         for i in 0..nleaf {
             if at + 16 > u64::from(len) {
                 return -1;

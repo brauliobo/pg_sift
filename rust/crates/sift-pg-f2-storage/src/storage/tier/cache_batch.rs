@@ -1,18 +1,3 @@
-//! Coalesced batch read and prime C-ABI shims split from `tier_cache_io_ffi.rs`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-
-use sift_f2_tier::cache::{TierReadReq, chunk_bytes_of, next_covered_chunk};
-use sift_f2_tier::cache_engine::{
-    BatchGetRange, CHUNK_TRAILER_LEN, copy_slice_into, prime_target_chunk, try_append_batch_get,
-};
-use sift_f2_tier::crypto::crc32c_extend;
-use sift_f2_tier::wire::{SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2, TierRefTail};
-
-use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
-use crate::f2::storage::tier::obj::SiftTierPartRefC;
-use crate::guard::{opt_slice, opt_slice_mut};
-
 use crate::f2::storage::tier::cache::{
     CSiftTierCache, PHASE_NEXT_CHUNK, PHASE_READ_BATCH, PHASE_SCATTER_CHUNK, check_interrupts,
     drop_entry, evict_for_quota, host_mut, record_fetched, sift_tier_phase_visit, sync_stats,
@@ -21,13 +6,18 @@ use crate::f2::storage::tier::cache_io::{
     be_get, be_get_batch, ensure_chunk_fd, lookup_chunk, serve_hit, sift_r3_be_has_get_batch,
     stage_push, store_chunk,
 };
+use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
 use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::upload::{CTierReadReq, CTierReadStage};
-
-/// Coalesced batch read through the local cache (staged when `stage != NULL`).
-///
-/// # Safety
-/// All pointers must be valid per `sift_tier_cache_read_batch_staged` contract.
+use crate::guard::{opt_slice, opt_slice_mut};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use sift_f2_tier::cache::{TierReadReq, chunk_bytes_of, next_covered_chunk};
+use sift_f2_tier::cache_engine::{
+    BatchGetRange, CHUNK_TRAILER_LEN, copy_slice_into, prime_target_chunk, try_append_batch_get,
+};
+use sift_f2_tier::crypto::crc32c_extend;
+use sift_f2_tier::wire::{SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2, TierRefTail};
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
     c: *mut CSiftTierCache,
@@ -40,11 +30,9 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_tier_phase_visit(PHASE_READ_BATCH);
         rc_out.write(SIFT_TIER_OK);
-
         let (cache, host, r) = (&mut *c, host_mut(c), &*ref_p);
         let creqs = opt_slice(reqs, nreqs.max(0) as usize);
         let treqs: Vec<TierReadReq> = creqs
@@ -86,24 +74,19 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
             let nxt = next_covered_chunk(&treqs, chunk_bytes, at);
             (nxt != u64::MAX).then_some(nxt)
         };
-
         let hi = r.obj_hash[0];
         let lo = r.obj_hash[1];
         let cb = cache.chunk_bytes;
-        let cb64 = u64::from(cb);
-        let mut scratch = Vec::new();
-        let mut hit_buf = Vec::new();
+        let (cb64, mut scratch, mut hit_buf) = (u64::from(cb), Vec::new(), Vec::new());
         let mut rc = SIFT_TIER_OK;
         let mut at = next_c(cb, 0);
         let has_batch = sift_r3_be_has_get_batch(be);
-
         while at.is_some() && rc == SIFT_TIER_OK {
             let mut plans: Vec<BatchGetRange> = Vec::new();
             let mut batch_bytes = 0u64;
             while let Some(cidx) = at {
                 check_interrupts()?;
-                let cidx32 = cidx as u32;
-                let off = cidx * cb64;
+                let (cidx32, off) = (cidx as u32, cidx * cb64);
                 let clen = chunk_bytes_of(cb, r.byte_len, cidx32);
                 if lookup_chunk(cache, host, hi, lo, r.byte_len, cidx32)? {
                     hit_buf.resize(clen as usize, 0);
@@ -191,11 +174,6 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
         Ok(())
     }
 }
-
-/// Primes the root/header chunks of `refs[0..n)` into the local cache.
-///
-/// # Safety
-/// `c`, `be`, `keys[0..n)`, `refs[0..n)`, `tier_err`, and `rc_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_cache_prime(
     c: *mut CSiftTierCache,
@@ -206,7 +184,6 @@ pub(crate) unsafe fn sift_rs_tier_cache_prime(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         rc_out.write(SIFT_TIER_OK);
         if !sift_r3_be_has_get_batch(be) {
@@ -215,7 +192,6 @@ pub(crate) unsafe fn sift_rs_tier_cache_prime(
         let (cache, host) = (&mut *c, host_mut(c));
         let count_in = n.max(0) as usize;
         let (kslice, rslice) = (opt_slice(keys, count_in), opt_slice(refs, count_in));
-
         let mut items: Vec<(usize, u32, u64, u32)> = Vec::new();
         let mut total_bytes = 0u64;
         for (i, r) in rslice.iter().enumerate() {

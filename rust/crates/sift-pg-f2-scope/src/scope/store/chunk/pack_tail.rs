@@ -1,43 +1,29 @@
-//! Auxiliary-stream packing and trailer patching for `ctree_pack_impl`
-//! (`src/col/f2/scope/chunk_pack.c`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::SiftErrBuf;
-use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_BULK_LEVEL, SIFT_SCOPE_CTREE_VER_OPT_SPLIT};
-use sift_host::SiftError;
-
-use crate::scope::store::CScopePlaneSpan;
-use crate::scope::store::CSiftScopeSection;
+use crate::f2::consts::{SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP};
+use crate::f2::scope::common::SEC_SCOPE_COW_MM;
 use crate::scope::store::chunk::em::sift_rs_f2b_em_pack;
-use crate::scope::store::chunk::opt_pack::sift_rs_f2b_pack_opt_dir;
-use crate::scope::store::chunk::opt_pack::sift_rs_f2b_pack_route_subs;
-use crate::scope::store::chunk::pack::SIFT_SCOPE_DERIVED_LEVEL;
-use crate::scope::store::chunk::pack::sift_f2b_hook_opt_stats_set;
-use crate::scope::store::chunk::pack::sift_f2b_hook_write_at_or_si;
-use crate::scope::store::chunk::pack::sift_f2b_hook_write_stopped;
-use crate::scope::store::chunk::pack::small_stream;
-use crate::scope::store::chunk::pack::stream_level;
+use crate::scope::store::chunk::opt_pack::{sift_rs_f2b_pack_opt_dir, sift_rs_f2b_pack_route_subs};
+use crate::scope::store::chunk::pack::{
+    SIFT_SCOPE_DERIVED_LEVEL, sift_f2b_hook_opt_stats_set, sift_f2b_hook_write_at_or_si,
+    sift_f2b_hook_write_stopped, small_stream, stream_level,
+};
 use crate::scope::store::chunk::pack_main::out_len_of;
 use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
 use crate::scope::store::chunk::part_plan::CSiftScopeSecEntry;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_add_len;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_mark_reused;
-use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::chunk::tree_types::CScopeChunkTreeHdr;
-use crate::scope::store::chunk::tree_types::CScopePackedRange;
-use crate::scope::store::chunk::tree_types::CScopeSubChunk;
-use crate::scope::store::chunk::tree_types::CScopeSubIndexPatch;
-use crate::scope::store::host_pfree;
+use crate::scope::store::chunk::planes_io::{
+    sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
+};
+use crate::scope::store::chunk::tree_types::{
+    CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange, CScopeSubChunk, CScopeSubIndexPatch,
+};
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
-use crate::scope::store::status_to_err;
-
-use crate::f2::consts::{SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP};
-use crate::f2::scope::common::SEC_SCOPE_COW_MM;
-
+use crate::scope::store::{CScopePlaneSpan, CSiftScopeSection, host_pfree, status_to_err};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_BULK_LEVEL, SIFT_SCOPE_CTREE_VER_OPT_SPLIT};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[allow(clippy::too_many_arguments)]
 fn pack_aux_subs(
     raw_obj: *const CSiftScopeSection,
@@ -58,7 +44,6 @@ fn pack_aux_subs(
     if raw_len == 0 {
         return Ok(true);
     }
-    // SAFETY: checks `out->stop`.
     if unsafe { sift_f2b_hook_write_stopped(out) } {
         return Ok(false);
     }
@@ -76,7 +61,6 @@ fn pack_aux_subs(
     } else {
         (old_off, old_len, old_start, old_raw_len)
     };
-    // SAFETY: direct Rust call to `sift_rs_f2b_pack_or_reuse_subs`.
     let st = unsafe {
         crate::guard::run_ffi(&mut eb, || {
             crate::scope::store::pack_par_opt::sift_rs_f2b_pack_or_reuse_subs(
@@ -109,16 +93,13 @@ fn pack_aux_subs(
     }
     Ok(true)
 }
-
 pub(crate) fn free_patches(patches: &mut Vec<CScopeSubIndexPatch>) {
     for p in patches.drain(..) {
         if !p.index.is_null() {
-            // SAFETY: `p.index` came from PG `palloc`.
             unsafe { host_pfree(p.index) };
         }
     }
 }
-
 pub(crate) struct PackTailArgs<'a> {
     pub(crate) raw_obj: *const CSiftScopeSection,
     pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -145,7 +126,6 @@ pub(crate) struct PackTailArgs<'a> {
     pub(crate) lazy_meta_off: u64,
     pub(crate) opt_dir_meta_off: u64,
 }
-
 pub(crate) fn pack_tail_and_patch(
     a: &PackTailArgs<'_>,
     cth: &mut CScopeChunkTreeHdr,
@@ -155,7 +135,6 @@ pub(crate) fn pack_tail_and_patch(
     monthmap: &mut CScopePackedRange,
     patches: &mut Vec<CScopeSubIndexPatch>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let raw_obj = a.raw_obj;
         let out = a.out;
@@ -186,7 +165,6 @@ pub(crate) fn pack_tail_and_patch(
         let mut em_len = 0u64;
         let mut dict_off = 0u64;
         let mut dict_len = 0u64;
-        // Section 4: route, dset, lazy_groups, opt_dir, em, dict, monthmap
         let stopped = || sift_f2b_hook_write_stopped(out);
         if route_raw_len > 0 && has_mark && !stopped() {
             let r_lvl = if !small_stream(route_raw_len) {
@@ -194,7 +172,6 @@ pub(crate) fn pack_tail_and_patch(
             } else {
                 stream_level(route_raw_len)
             };
-
             sift_rs_f2b_pack_route_subs(
                 raw_obj,
                 dir.as_ptr(),
@@ -266,7 +243,6 @@ pub(crate) fn pack_tail_and_patch(
                 .map(|d| (d.blob_off, d.blob_len, d.raw_off, d.raw_len))
                 .unwrap_or((0, 0, 0, 0));
             let mut patch = CScopeSubIndexPatch::default();
-
             crate::scope::store::pack_par_opt::sift_rs_f2b_pack_opt_subs(
                 raw_obj,
                 rng.raw_off,
@@ -352,7 +328,6 @@ pub(crate) fn pack_tail_and_patch(
         };
         if em_raw_len > 0 && has_mark {
             em_off = out_len_of(out);
-
             sift_rs_f2b_em_pack(
                 raw_obj,
                 em_start,
@@ -411,7 +386,6 @@ pub(crate) fn pack_tail_and_patch(
             }
             if !reused_mm {
                 let mut patch = CScopeSubIndexPatch::default();
-
                 crate::scope::store::pack_par::sift_rs_f2b_pack_subs_to(
                     raw_obj,
                     monthmap.raw_off,
@@ -434,7 +408,6 @@ pub(crate) fn pack_tail_and_patch(
                 if !patch.index.is_null() {
                     patches.push(patch);
                 }
-
                 sift_f2b_hook_write_mark(
                     out,
                     monthmap.blob_off,
@@ -442,7 +415,6 @@ pub(crate) fn pack_tail_and_patch(
                     SEC_SCOPE_COW_MM,
                 )?;
             }
-
             host_result!(sift_f2b_hook_write_at_or_si(
                 out,
                 monthmap_meta,
@@ -450,7 +422,6 @@ pub(crate) fn pack_tail_and_patch(
                 size_of::<CScopePackedRange>() as u64
             ))?;
         }
-
         cth.chunks_off = chunks_off;
         let patch_at = |off: u64, ptr_data: *const c_void, plen: u64| -> Result<(), SiftError> {
             let mut peb = SiftErrBuf::zeroed();
@@ -495,7 +466,6 @@ pub(crate) fn pack_tail_and_patch(
                 u64::from(p.nsub) * (size_of::<CScopeSubChunk>() as u64),
             )?;
         }
-
         #[cfg(feature = "testing")]
         {
             sift_f2b_hook_opt_stats_set(dset_rng.blob_len as i64, lazy_rng.blob_len as i64);
@@ -510,7 +480,6 @@ pub(crate) fn pack_tail_and_patch(
         }
         #[cfg(not(feature = "testing"))]
         let _ = sift_f2b_hook_opt_stats_set;
-
         free_patches(patches);
         Ok(true)
     }

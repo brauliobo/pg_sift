@@ -6,7 +6,6 @@ use sift_col_api::format::SIFT_COL_DICT_MAX_ENTRY;
 use sift_f1_store::f1_preagg::SIFT_PAGG_MAX_MEAS;
 #[cfg(feature = "host-pg")]
 use sift_shm::RelFileLocator;
-
 #[cfg(feature = "host-pg")]
 /// C-ABI layout matching `SiftKeyOrderItem` (`src/col/ffi.h`).
 #[repr(C)]
@@ -15,7 +14,6 @@ pub struct CSiftKeyOrderItem {
     pub name: *mut c_char,
     pub flags: u8,
 }
-
 /// C-ABI mirror of `SiftColSchema` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -33,7 +31,6 @@ pub struct SiftColSchema {
     pub children: *mut i16,
     pub hash: u32,
 }
-
 /// C-ABI mirror of `SiftCDict` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -65,8 +62,6 @@ pub struct SiftCDictC {
     pub lz4_blocks: bool,
     pub tsig: bool,
 }
-
-/// C-ABI layout of PostgreSQL `StringInfoData` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct StringInfoDataC {
@@ -75,7 +70,6 @@ pub struct StringInfoDataC {
     pub maxlen: i32,
     pub cursor: i32,
 }
-
 impl Default for StringInfoDataC {
     fn default() -> Self {
         Self {
@@ -86,7 +80,6 @@ impl Default for StringInfoDataC {
         }
     }
 }
-
 /// C-ABI mirror of `typedef __int128 sift_w128 __attribute__((aligned(8)))`.
 ///
 /// Two 64-bit integer eightbytes match SysV x86_64/AArch64 register passing and
@@ -97,7 +90,6 @@ pub struct SiftW128C {
     pub lo: u64,
     pub hi: i64,
 }
-
 impl SiftW128C {
     #[inline]
     pub fn from_i128(v: i128) -> Self {
@@ -106,13 +98,11 @@ impl SiftW128C {
             hi: (v >> 64) as i64,
         }
     }
-
     #[inline]
     pub fn to_i128(self) -> i128 {
         ((self.hi as i128) << 64) | i128::from(self.lo)
     }
 }
-
 /// C-ABI mirror of `SiftSegEntry` in `src/core/f1/page.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -130,7 +120,6 @@ pub struct SiftSegEntryC {
     pub sum_dl: u64,
     pub bytes: u64,
 }
-
 #[repr(C)]
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug, Default)]
@@ -145,7 +134,6 @@ pub struct CJrnlCoversInfo {
     pub track_ctid: bool,
     pub key_not_null_validated: bool,
 }
-
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -164,7 +152,6 @@ pub struct CServingCandInfo {
     pub in_service_major: u16,
     pub accepts_auto_key: bool,
 }
-
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -173,7 +160,6 @@ pub struct CSiftConnParent {
     pub index: u32,
     pub spec: *const CSiftConnSpec,
 }
-
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -183,7 +169,6 @@ pub struct CSiftConnSpec {
     pub parent_table: *mut c_char,
     pub parent_key: *mut c_char,
 }
-
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -192,7 +177,6 @@ pub struct CSiftConnSpecs {
     pub automatic: bool,
     pub c: [*mut CSiftConnSpec; 8],
 }
-
 #[repr(C)]
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug, Default)]
@@ -200,7 +184,6 @@ pub struct CParentKey {
     pub table: u32,
     pub att: i16,
 }
-
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -209,7 +192,6 @@ pub struct CVxidConflict {
     pub proc_number: c_int,
     pub local_xid: u32,
 }
-
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -217,7 +199,6 @@ pub struct CDefPair {
     pub name: *const c_char,
     pub val: *const c_char,
 }
-
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `ColKeys` (`src/col/ffi.h`).
 #[repr(C)]
@@ -234,7 +215,6 @@ pub struct CColKeys {
     pub key_leaf_arg: *const c_void,
     pub recheck: bool,
 }
-
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -251,7 +231,6 @@ pub struct CScanKeyView {
     pub att_typmod: i32,
     pub is_range_type: bool,
 }
-
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug)]
 pub struct CReloptDesc {
@@ -269,7 +248,6 @@ pub struct CReloptDesc {
     pub validator_id: c_int,
     pub lockmode: c_int,
 }
-
 #[cfg(feature = "host-pg")]
 /// Prefix of `SiftRows` in `src/col/granule/granule.h` needed by `sift_row_pack_build`.
 #[repr(C)]
@@ -282,7 +260,6 @@ pub struct SiftRowsHeadC {
     pub cmin: *const u32,
     pub cols: *const SiftColInC,
 }
-
 /// C-ABI mirror of `SiftColDict` in `src/col/api/source.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -303,7 +280,6 @@ pub struct SiftColDictC {
     >,
     pub gctx: *const c_void,
 }
-
 /// C-ABI mirror of `SiftColValue` in `src/col/api/leaf.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -317,16 +293,13 @@ pub struct SiftColValueC {
     pub xplen: u32,
     pub tag: u8,
 }
-
 impl SiftColValueC {
     #[inline]
     pub fn as_str_ptr(&self) -> *const u8 {
         self.v as *const u8
     }
 }
-
 pub const SIFT_KTAB_MEAS: usize = 2;
-
 /// C-ABI mirror of `SiftCDictLook` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -345,7 +318,6 @@ pub struct SiftCDictLookC {
         len: *mut u32,
     ) -> *const c_char,
 }
-
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColIn` in `src/col/granule/granule.h`.
 #[repr(C)]
@@ -370,7 +342,6 @@ pub struct SiftColInC {
     pub astext: bool,
     pub promo: *const c_void,
 }
-
 /// C-ABI mirror of `SiftCHistDim` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -389,7 +360,6 @@ pub struct SiftCHistDimC {
     pub min: [*mut i64; SIFT_PAGG_MAX_MEAS],
     pub max: [*mut i64; SIFT_PAGG_MAX_MEAS],
 }
-
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftDictEnc` in `src/col/granule/granule.h`.
 #[repr(C)]
@@ -401,13 +371,9 @@ pub struct SiftDictEncC {
     pub row_codes: *mut u32,
     pub nrows: c_int,
 }
-
 pub const DICT_BLOCK: usize = 64;
-
 pub const DICT_BLOCK_RAW_MAX: usize = DICT_BLOCK * (SIFT_COL_DICT_MAX_ENTRY + 1);
-
 pub const DICT_BLOCK_HEAD: usize = 4;
-
 /// C-ABI mirror of `SiftCPackPar` in `src/col/f1/portable.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -422,7 +388,6 @@ pub struct SiftCPackParC {
     pub pmul: u32,
     pub zero1: u32,
 }
-
 /// C-ABI mirror of `SiftCStrPos` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -431,7 +396,6 @@ pub struct SiftCStrPosC {
     pub pos: u32,
     pub olen: u32,
 }
-
 /// C-ABI mirror of `SiftCGOrdHdr` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -451,7 +415,6 @@ pub struct SiftCGOrdHdrC {
     pub gbits: u8,
     pub sbits: u8,
 }
-
 /// C-ABI mirror of `SiftCGOrdSeek` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -470,7 +433,6 @@ pub struct SiftCGOrdSeekC {
     pub kw: *const u8,
     pub am: *const u8,
 }
-
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub struct MapKey {
@@ -480,7 +442,5 @@ pub struct MapKey {
     pub granule: u32,
     pub mvcc: bool,
 }
-
 pub const SIFT_CGORD_SUBS: usize = 512 / SIFT_CGORD_SUB;
-
 pub const SIFT_CGORD_SUB: usize = 32;

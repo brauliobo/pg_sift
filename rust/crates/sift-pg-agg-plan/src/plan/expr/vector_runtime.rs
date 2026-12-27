@@ -1,28 +1,21 @@
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::hooks::{sift_col_nan_numeric, sift_col_w128_to_decimal};
+use crate::hooks::{sift_like_shape_holds, sift_like_test};
+use crate::hooks::{
+    sift_rs_vx_ext_str_concat, sift_rs_vx_ext_str_unary, sift_rs_vx_ext_substr_masks,
+};
+use crate::plan::expr::vector::{
+    sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte, sift_rs_vx_drop_dead,
+    sift_rs_vx_like_ascii_ic, sift_rs_vx_str_substr, sift_rs_vx_vword,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_agg_abi::host_rt::VexprHostOp;
-
 use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftI128;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ext::words_for_rows;
 use sift_col_am::vexpr_eval::cmp_op_holds;
-use sift_vec::VEC_WORDS;
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::hooks::sift_col_nan_numeric;
-use crate::hooks::sift_col_w128_to_decimal;
-use crate::hooks::{sift_like_shape_holds, sift_like_test};
-use crate::hooks::{
-    sift_rs_vx_ext_str_concat, sift_rs_vx_ext_str_unary, sift_rs_vx_ext_substr_masks,
-};
-use crate::plan::expr::vector::sift_rs_vx_before_fail;
-use crate::plan::expr::vector::sift_rs_vx_cmp_str_byte;
-use crate::plan::expr::vector::sift_rs_vx_drop_dead;
-use crate::plan::expr::vector::sift_rs_vx_like_ascii_ic;
-use crate::plan::expr::vector::sift_rs_vx_str_substr;
-use crate::plan::expr::vector::sift_rs_vx_vword;
 use sift_pg_agg_abi::core_vexpr::CSiftVecOp;
 use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::externs::{
@@ -33,24 +26,17 @@ use sift_pg_agg_abi::externs::{
 use sift_pg_agg_abi::f1_core_wide::SiftW128C;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
 use sift_pg_agg_abi::host_rt::CTgvIo;
-
+use sift_pg_agg_abi::host_rt::VexprHostOp;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape, SiftLikeVerdict};
-
+use sift_vec::VEC_WORDS;
 const E_HOST: u8 = 10;
-
-use sift_pg_agg_exec::vexpr::types::VEXPR_JSONB_TEXT;
-use sift_pg_agg_exec::vexpr::types::VEXPR_STR_CONCAT;
-use sift_pg_agg_exec::vexpr::types::VEXPR_STR_MATCH;
-use sift_pg_agg_exec::vexpr::types::VEXPR_STR_UNARY;
-
-use crate::plan::consts::VEXPR_FLAG_NEGATE;
-use sift_pg_agg_exec::vexpr::types::VEXPR_FLAG_STRICT;
-
-use crate::plan::consts::SIFT_LIKE_OTHER;
+use crate::plan::consts::{SIFT_LIKE_OTHER, VEXPR_FLAG_NEGATE};
+use sift_pg_agg_exec::vexpr::types::{
+    VEXPR_FLAG_STRICT, VEXPR_JSONB_TEXT, VEXPR_STR_CONCAT, VEXPR_STR_MATCH, VEXPR_STR_UNARY,
+};
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_CONTAINS;
-
 /// C-ABI mirror of `SiftVexprPat` (`src/agg/vexpr/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -67,43 +53,29 @@ pub struct CSiftVexprPat {
     pub litlen: u32,
     pub pat_text: *mut c_void,
 }
-
 #[inline]
 unsafe fn record_data_exception(f: *mut CVexprFail, host_err: *mut c_void) {
-    // SAFETY: `f` is valid and `f.at < f.row` on a data exception in an active row.
     let fr = unsafe { &mut *f };
     fr.host = host_err;
     fr.row = fr.at;
     fr.kind = E_HOST;
 }
-
-/// Converts a 128-bit scaled integer to a PG `NUMERIC` `Datum` (`vx_ext_numeric_from_i128`).
 pub unsafe fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
-    let mut text = [0u8; 64];
-    let w = SiftW128C { lo: v.lo, hi: v.hi };
-    // SAFETY: `text` has capacity 64 >= `SIFT_COL_W128_TEXT`.
-    unsafe { sift_col_w128_to_decimal(w, scale, text.as_mut_ptr().cast::<c_char>()) };
-    let mut out = 0usize;
-    // SAFETY: invokes `numeric_in` inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
+        let mut text = [0u8; 64];
+        let w = SiftW128C { lo: v.lo, hi: v.hi };
+        sift_col_w128_to_decimal(w, scale, text.as_mut_ptr().cast::<c_char>());
+        let mut out = 0usize;
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             sift_row_numeric(text.as_ptr().cast(), &mut out, eb)
         });
+        out
     }
-    out
 }
-
-/// Direct C-ABI export of `sift_agg_numeric_from_i128` (`src/agg/vexpr.h`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
-    // SAFETY: delegates to `vx_ext_numeric_from_i128`.
     unsafe { vx_ext_numeric_from_i128(v, scale) }
 }
-
-/// Vectorized PG `NUMERIC` arithmetic (`vx_ext_num_arith`).
-///
-/// # Safety
-/// All vector, bitmap, and `Fail` pointers must be valid for `n` rows.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn vx_ext_num_arith(
@@ -117,7 +89,6 @@ pub unsafe extern "C" fn vx_ext_num_arith(
     n: u16,
     f: *mut CVexprFail,
 ) {
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
@@ -131,7 +102,6 @@ pub unsafe extern "C" fn vx_ext_num_arith(
                 opt_slice((*b).data.cast::<usize>(), n as usize)
             };
             let out = opt_slice_mut((*d).data.cast::<usize>(), n as usize);
-
             let mut host_err: *mut c_void;
             'outer: for (w, &mw) in act_s.iter().enumerate() {
                 let mut m = mw;
@@ -141,7 +111,7 @@ pub unsafe extern "C" fn vx_ext_num_arith(
                     (*f).at = row as c_int;
                     let rhs = if row < y.len() { y[row] } else { 0 };
                     host_err = ptr::null_mut();
-                    let st = sift_row_arithmetic(
+                    sift_pg_base::try_status!(sift_row_arithmetic(
                         bcx.cast(),
                         code,
                         x[row],
@@ -149,11 +119,7 @@ pub unsafe extern "C" fn vx_ext_num_arith(
                         &mut out[row],
                         &mut host_err,
                         eb,
-                    );
-
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    ));
                     if !host_err.is_null() {
                         record_data_exception(f, host_err);
                         break 'outer;
@@ -165,11 +131,6 @@ pub unsafe extern "C" fn vx_ext_num_arith(
         });
     }
 }
-
-/// Vectorized cast to PG `NUMERIC` datum (`vx_ext_cast_to_datum`).
-///
-/// # Safety
-/// All vector and bitmap pointers must be valid for `n` rows.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vx_ext_cast_to_datum(
     bcx: *mut HostMemCtx,
@@ -180,17 +141,14 @@ pub unsafe extern "C" fn vx_ext_cast_to_datum(
     chk: *const u64,
     n: u16,
 ) {
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let chk_s = opt_slice(chk, nw);
             let out = opt_slice_mut((*d).data.cast::<usize>(), n as usize);
             let nan_ptr = (*a).nan;
-            let mut nan_d = 0usize;
-            let mut have_nan = false;
+            let (mut nan_d, mut have_nan) = (0usize, false);
             let mut text = [0u8; 64];
-
             let mut host_err = ptr::null_mut();
             for (w, &mw) in chk_s.iter().enumerate() {
                 let nb = if nan_ptr.is_null() {
@@ -212,14 +170,12 @@ pub unsafe extern "C" fn vx_ext_cast_to_datum(
                     } else if from == SVEC_I32 {
                         let v = *(*a).data.cast::<i32>().add(row);
                         let st = sift_row_int4(bcx.cast(), v, &mut out[row], &mut host_err, eb);
-
                         if st != SiftStatus::Ok {
                             return st;
                         }
                     } else if from == SVEC_I64 {
                         let v = *(*a).data.cast::<i64>().add(row);
                         let st = sift_row_int8(bcx.cast(), v, &mut out[row], &mut host_err, eb);
-
                         if st != SiftStatus::Ok {
                             return st;
                         }
@@ -235,17 +191,13 @@ pub unsafe extern "C" fn vx_ext_cast_to_datum(
                             SiftW128C { lo: v.lo, hi: v.hi }
                         };
                         sift_col_w128_to_decimal(w128, scale_from, text.as_mut_ptr().cast());
-                        let st = sift_row_parse(
+                        sift_pg_base::try_status!(sift_row_parse(
                             bcx.cast(),
                             text.as_ptr().cast(),
                             &mut out[row],
                             &mut host_err,
                             eb,
-                        );
-
-                        if st != SiftStatus::Ok {
-                            return st;
-                        }
+                        ));
                     }
                 }
             }
@@ -253,11 +205,6 @@ pub unsafe extern "C" fn vx_ext_cast_to_datum(
         });
     }
 }
-
-/// Vectorized PG `NUMERIC` comparison (`vx_ext_cmp_numeric`).
-///
-/// # Safety
-/// All vector and bitmap pointers must be valid for `n` rows.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vx_ext_cmp_numeric(
     a: *const CSiftVec,
@@ -267,7 +214,6 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
     n: u16,
     true_out: *mut u64,
 ) {
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
@@ -275,7 +221,6 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
             let r = opt_slice((*b).data.cast::<usize>(), n as usize);
             let act_s = opt_slice(act, nw);
             let out_s = opt_slice_mut(true_out, nw);
-
             let mut host_err = ptr::null_mut();
             for w in 0..nw {
                 out_s[w] = 0;
@@ -285,13 +230,14 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
                 while rows != 0 {
                     let bit = rows.trailing_zeros() as usize;
                     rows &= rows - 1;
-                    let row = 64 * w + bit;
-                    let mut order = 0;
-                    let st = sift_row_numeric_cmp(l[row], r[row], &mut order, &mut host_err, eb);
-
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    let (row, mut order) = (64 * w + bit, 0);
+                    sift_pg_base::try_status!(sift_row_numeric_cmp(
+                        l[row],
+                        r[row],
+                        &mut order,
+                        &mut host_err,
+                        eb
+                    ));
                     out_s[w] |= u64::from(cmp_op_holds(cmp, order)) << bit;
                 }
             }
@@ -299,11 +245,6 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
         });
     }
 }
-
-/// Vectorized string comparison with collation dispatch (`vx_ext_cmp_str`).
-///
-/// # Safety
-/// All vector, string view, and bitmap pointers must be valid for `n` rows.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn vx_ext_cmp_str(
@@ -317,7 +258,6 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
     n: u16,
     true_out: *mut u64,
 ) {
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut byte_fast = collid == 0;
@@ -346,7 +286,6 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
             let bcb = if bk { (*bc).as_bytes() } else { &[] };
             let act_s = opt_slice(act, nw);
             let out_s = opt_slice_mut(true_out, nw);
-
             let mut host_err = ptr::null_mut();
             for w in 0..nw {
                 let mut rows = act_s[w]
@@ -364,7 +303,7 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
                     let ab = av[row].as_bytes();
                     let bb = if bk { bcb } else { bv[row].as_bytes() };
                     let mut order = 0;
-                    let st = sift_row_string_cmp(
+                    sift_pg_base::try_status!(sift_row_string_cmp(
                         ab.as_ptr(),
                         ab.len() as c_int,
                         bb.as_ptr(),
@@ -373,11 +312,7 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
                         &mut order,
                         &mut host_err,
                         eb,
-                    );
-
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    ));
                     res |= u64::from(cmp_op_holds(cmp, order)) << bit;
                 }
                 out_s[w] = res;
@@ -386,14 +321,12 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
         });
     }
 }
-
 #[repr(C)]
 struct UnarySlowCtx {
     bcx: *mut HostMemCtx,
     collid: u32,
     host_err: *mut c_void,
 }
-
 unsafe extern "C" fn unary_slow_cb(
     arg: *mut c_void,
     s: *const u8,
@@ -403,9 +336,8 @@ unsafe extern "C" fn unary_slow_cb(
     out_len: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arg` points to stack-live `UnarySlowCtx`.
-    let u = unsafe { &mut *arg.cast::<UnarySlowCtx>() };
     unsafe {
+        let u = &mut *arg.cast::<UnarySlowCtx>();
         sift_row_case(
             u.bcx.cast(),
             s,
@@ -419,7 +351,6 @@ unsafe extern "C" fn unary_slow_cb(
         )
     }
 }
-
 #[inline]
 unsafe fn ext_own_reg(
     regs: *mut CSiftVec,
@@ -430,7 +361,6 @@ unsafe fn ext_own_reg(
     reg: usize,
     n: u16,
 ) -> *mut CSiftVec {
-    // SAFETY: `reg` is within register table bounds guaranteed by compiler.
     unsafe {
         let d = regs.add(reg);
         *d = CSiftVec {
@@ -452,7 +382,6 @@ unsafe fn ext_own_reg(
         d
     }
 }
-
 unsafe fn like_pg_fb_row(
     bcx: *mut HostMemCtx,
     pat: &CSiftVexprPat,
@@ -460,11 +389,8 @@ unsafe fn like_pg_fb_row(
     f: *mut CVexprFail,
     eb: *mut SiftErrBuf,
 ) -> Result<Option<bool>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut hit = false;
-
-        let mut host_err = ptr::null_mut();
+        let (mut hit, mut host_err) = (false, ptr::null_mut());
         let st = sift_row_like(
             bcx.cast(),
             sb.as_ptr(),
@@ -486,7 +412,6 @@ unsafe fn like_pg_fb_row(
         Ok(Some(hit))
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn run_str_match(
     bcx: *mut HostMemCtx,
@@ -499,7 +424,6 @@ unsafe fn run_str_match(
     f: *mut CVexprFail,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nw = words_for_rows(n);
         let pat = &*op.imm.ext.cast::<CSiftVexprPat>();
@@ -540,7 +464,6 @@ unsafe fn run_str_match(
                         &mut host_err,
                         eb,
                     );
-
                     sift_pg_base::try_status!(st);
                     if !host_err.is_null() {
                         record_data_exception(f, host_err);
@@ -561,7 +484,6 @@ unsafe fn run_str_match(
                         4 => SiftLikeShape::Equal,
                         _ => SiftLikeShape::Other,
                     };
-
                     sift_like_shape_holds(
                         sh,
                         (&raw const pat.nd).cast::<SiftLikeNeedle>(),
@@ -611,11 +533,6 @@ unsafe fn run_str_match(
         SiftStatus::Ok
     }
 }
-
-/// Vectorized extended string/JSONB/regex operation dispatcher (`vx_ext_op_run`).
-///
-/// # Safety
-/// All register, validity, scratch, op, and `Fail` pointers must be valid for `n` rows.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn vx_ext_op_run(
@@ -633,7 +550,6 @@ pub unsafe extern "C" fn vx_ext_op_run(
     m_k: *mut u64,
     f: *mut CVexprFail,
 ) {
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
@@ -705,7 +621,6 @@ pub unsafe extern "C" fn vx_ext_op_run(
                             &mut host_err,
                             eb,
                         );
-
                         if s != SiftStatus::Ok {
                             ret = s;
                             break 'jloop;

@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/dirty_sub.c`.
-//!
-//! Granule/slice subtraction and partial L1 node patching for `L1_MEAS_ONLY`
-//! incremental scope refresh.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_IMPURE, SIFT_L1_REL_OFF,
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_PURE_GRANULE, SIFT_SLA_BINS,
@@ -51,7 +40,10 @@ use crate::f2::cube::repair_plan::{
 use crate::f2::cube::route::sift_rs_f2a_scope_ent_route;
 use crate::f2::cube::row_delta::sift_scope_keep_l2;
 use crate::f2::cube::{palloc, pfree};
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 fn loss_or(dst: &mut SiftScopeSubLossC, src: &SiftScopeSubLossC) {
     dst.leaves = mm_or(dst.leaves, src.leaves);
@@ -61,9 +53,7 @@ fn loss_or(dst: &mut SiftScopeSubLossC, src: &SiftScopeSubLossC) {
     dst.float_groups = mm_or(dst.float_groups, src.float_groups);
     dst.time_lost |= src.time_lost;
 }
-
 use crate::f2::cube::cube::sub_month::float_cancelled as sub_float_cancelled;
-
 #[inline]
 pub(crate) fn gran_in_ranges(retired: &[SiftScopeGranRangeC], gidx: u32) -> bool {
     for r in retired {
@@ -73,7 +63,6 @@ pub(crate) fn gran_in_ranges(retired: &[SiftScopeGranRangeC], gidx: u32) -> bool
     }
     false
 }
-
 #[inline]
 fn ci128_sub(
     a: crate::f2::cube::abi::SiftCI128A8,
@@ -87,7 +76,6 @@ fn ci128_sub(
         hi: (r >> 64) as u64,
     }
 }
-
 #[inline]
 pub(crate) fn leaf_bin_sub(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
     if (l.zflags & SIFT_SLA_BINS) == 0 || (o.zflags & SIFT_SLA_BINS) == 0 {
@@ -98,7 +86,6 @@ pub(crate) fn leaf_bin_sub(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
         l.bin_n[b] = l.bin_n[b].wrapping_sub(o.bin_n[b]);
     }
 }
-
 unsafe fn sub_day_table(
     dst: *mut SiftScopeDayTableC,
     src: *const SiftScopeDayTableC,
@@ -106,7 +93,6 @@ unsafe fn sub_day_table(
     time_lost: Option<&mut bool>,
     widen_days: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if src.is_null() {
             return true;
@@ -115,12 +101,9 @@ unsafe fn sub_day_table(
         if sr.n == 0 {
             return true;
         }
-
         sift_sday_sort(dst);
         sift_sday_sort(src);
-
-        let mut tl = false;
-        let dnm = usize::from(dr.shape.nmeas);
+        let (mut tl, dnm) = (false, usize::from(dr.shape.nmeas));
         let snm = usize::from(sr.shape.nmeas);
         for se in sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) {
             let mut de_idx: Option<usize> = None;
@@ -188,8 +171,7 @@ unsafe fn sub_day_table(
                 leaf_bin_sub(dl, sl);
             }
             de.row_count = rem_rc;
-            let mut tnn = u64::from(de.time_nn);
-            let mut tlo = u64::from(de.time_min_cnt);
+            let (mut tnn, mut tlo) = (u64::from(de.time_nn), u64::from(de.time_min_cnt));
             let mut thi = u64::from(de.time_max_cnt);
             let lost = time_sub(
                 &mut de.has_time,
@@ -250,7 +232,6 @@ unsafe fn sub_day_table(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn add_leaves(
     all: *mut SiftScopeCubeAccC,
@@ -261,7 +242,6 @@ unsafe fn add_leaves(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_dirty_sub(0);
         for ag in sift_pg_base::guard::opt_slice(adds, n as usize) {
@@ -290,7 +270,6 @@ unsafe fn add_leaves(
         SiftStatus::Ok
     }
 }
-
 unsafe fn sub_cube_proj(
     dst: *mut SiftScopeCubeAccC,
     src: *const SiftScopeCubeAccC,
@@ -298,25 +277,20 @@ unsafe fn sub_cube_proj(
     as_l1: bool,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: `dst` and `src` are valid.
     let (dsh, ssh) = unsafe { (&(*dst).shape, &(*src).shape) };
     let mut mask = 0u32;
     if !as_l1 || shape_equal_ref(dsh, ssh) {
-        // SAFETY: subtracts `src` from `dst`.
         crate::check_status(unsafe {
             sift_rs_f2a_scube_sub_tracked(dst, src, need_all_mask(), loss, &mut mask, err)
         })?;
         return Ok(mask);
     }
-    // SAFETY: copies shallow struct view with zeroed dims/rollups/dsets.
     let mut proj = unsafe { *src };
     proj.shape = *dsh;
-    // SAFETY: all-zero `SiftScopeDimC` is valid empty dim.
     let empty_dim: crate::f2::cube::abi::SiftScopeDimC = unsafe { core::mem::zeroed() };
     proj.dim = [empty_dim; 8];
     proj.rollup = [empty_dim; 4];
     proj.dset = [ptr::null_mut(); 4];
-    // SAFETY: subtracts projected leaf cube.
     let st =
         unsafe { sift_rs_f2a_scube_sub_tracked(dst, &proj, need_all_mask(), loss, &mut mask, err) };
     if !st.is_ok() {
@@ -324,7 +298,6 @@ unsafe fn sub_cube_proj(
     }
     Ok(mask)
 }
-
 unsafe fn sub_month_table(
     dst: *mut SiftScopeMonthTableC,
     src: *const SiftScopeMonthTableC,
@@ -333,7 +306,6 @@ unsafe fn sub_month_table(
     as_l1: bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if src.is_null() {
             return Ok(true);
@@ -342,10 +314,8 @@ unsafe fn sub_month_table(
         if sr.n == 0 {
             return Ok(true);
         }
-
         sift_smonth_sort(dst);
         sift_smonth_sort(src);
-
         let mut tl = false;
         for sme in sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) {
             let dm = sift_smonth_find(dst, sme.month_id).cast_mut();
@@ -388,7 +358,6 @@ unsafe fn sub_month_table(
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn old_member_owned(
     old: *const SiftScopeMetaC,
@@ -400,7 +369,6 @@ unsafe fn old_member_owned(
     certain: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *certain = true;
         let oldr = &*old;
@@ -410,8 +378,7 @@ unsafe fn old_member_owned(
         }
         if (oldr.hdr.flags & SIFT_SMETA_CLUSTERED_11) != 0 && oldr.ent_route.len > 0 {
             let mut homes = [0i64; 4];
-            let mut nh = 0u32;
-            let mut kind = 0u32;
+            let (mut nh, mut kind) = (0u32, 0u32);
             crate::check_status(sift_rs_f2a_scope_ent_route(
                 old.cast::<c_void>(),
                 member,
@@ -460,11 +427,6 @@ unsafe fn old_member_owned(
         Ok(owns)
     }
 }
-
-/// FFI entrypoint for `sift_scope_fold_row`.
-///
-/// # Safety
-/// `dst` and `rows` must be valid.
 pub unsafe fn sift_rs_f2a_scope_fold_row(
     dst: *mut SiftKeySubStateC,
     rows: *const SiftScopeRowsC,
@@ -474,7 +436,6 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
     is_excl: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dr, rr) = (&mut *dst, &*rows);
         let (all, months, days) = if is_excl {
@@ -507,13 +468,10 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
         SiftStatus::Ok
     }
 }
-
 pub(crate) mod granule;
 pub(crate) mod patch;
 pub(crate) mod subtract;
-
+use granule::collect_granule_contrib;
 pub(crate) use granule::*;
 pub(crate) use patch::*;
 pub(crate) use subtract::*;
-
-use granule::collect_granule_contrib;

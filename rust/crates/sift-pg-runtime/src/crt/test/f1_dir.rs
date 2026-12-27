@@ -1,16 +1,4 @@
-//! Format 1 dirchain, live repair, and `sift_store_test` AM SQL tests
-//! (`#[cfg(feature = "testing")]`), replacing `src/host_pg/core_test_f1_pg.c`.
-
 pub(super) mod prelude {
-    pub(crate) use core::ffi::{c_int, c_void};
-    pub(crate) use core::ptr;
-    pub(crate) use std::collections::HashSet;
-
-    pub(crate) use sift_abi::format::SIFT_BOUND_BYTES;
-    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
-    pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_DIR_WIDE_MAX, SiftSegKind};
-
     pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::crt::pg_rs_call;
     pub(crate) use crate::crt::test::CtResult;
@@ -56,17 +44,22 @@ pub(super) mod prelude {
         sift_bound_push_i64, sift_bound_push_tid, sift_bound_tid, sift_bound_unpack,
         sift_prefix_range,
     };
+    pub(crate) use core::ffi::{c_int, c_void};
+    pub(crate) use core::ptr;
+    pub(crate) use sift_abi::format::SIFT_BOUND_BYTES;
+    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
+    pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_DIR_WIDE_MAX, SiftSegKind};
+    pub(crate) use std::collections::HashSet;
 }
 use crate::crt::test::f1_dir::prelude::*;
-pub(crate) use crate::crt::test::f1_dir_live::build_cb_push;
 pub(super) use crate::crt::test::f1_dir_live::run_live_repair;
-pub(crate) use crate::crt::test::f1_dir_live::run_test_ambuild;
-pub(crate) use crate::crt::test::f1_dir_live::run_test_ambuildempty;
-
+pub(crate) use crate::crt::test::f1_dir_live::{
+    build_cb_push, run_test_ambuild, run_test_ambuildempty,
+};
 pub(super) const ORD_BITS: usize = 6;
 pub(super) const ORD_DIGITS: usize = 4;
 pub(super) use crate::abi::consts::{SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED};
-
 #[repr(C)]
 pub(super) struct DirEditArg {
     pub(super) op: u8, // 0=ins,1=del,2=rev,3=part,4=bound,5=split,6=grow,7=merge,8=nest,9=set
@@ -76,18 +69,15 @@ pub(super) struct DirEditArg {
     pub(super) nnew: i32,
     pub(super) ord: *const i64,
 }
-
 #[repr(C)]
 pub(super) struct BuildState {
     pub(super) vals: Vec<i32>,
 }
-
 #[repr(C)]
 pub(super) struct PublishArg {
     pub(super) n: i32,
     pub(super) entries: *const CSiftSegEntry,
 }
-
 pub(super) const TWO_LEAVES: OrderCtxC = OrderCtxC {
     schema: ptr::null(),
     leaf: ptr::null(),
@@ -98,7 +88,6 @@ pub(super) const ONE_LEAF: OrderCtxC = OrderCtxC {
     leaf: ptr::null(),
     nleaf: 1,
 };
-
 pub(super) fn part_key(generation: u64) -> BoundKeyC {
     const SECOND: [i64; 3] = [i64::MIN, i64::MAX, 0];
     BoundKeyC {
@@ -113,7 +102,6 @@ pub(super) fn part_key(generation: u64) -> BoundKeyC {
         rows: 0,
     }
 }
-
 pub(super) fn ordinal_bound(o: i64, b: &mut SiftBound) {
     let mut d = [0i32; ORD_DIGITS];
     for (i, slot) in d.iter_mut().enumerate() {
@@ -138,27 +126,26 @@ pub(super) fn ordinal_bound(o: i64, b: &mut SiftBound) {
         }
     }
 }
-
 pub(super) fn bound_ordinal(b: &SiftBound) -> i64 {
-    let mut o = 0i64;
-    let mut tid = 0u64;
-    for i in 0..ORD_DIGITS - 1 {
-        let mut v = 0i64;
-        let part = if unsafe { sift_bound_comp(b, i as u32, &mut v) } == SiftComp::Value {
-            v + 8
+    unsafe {
+        let (mut o, mut tid) = (0i64, 0u64);
+        for i in 0..ORD_DIGITS - 1 {
+            let mut v = 0i64;
+            let part = if sift_bound_comp(b, i as u32, &mut v) == SiftComp::Value {
+                v + 8
+            } else {
+                0
+            };
+            o = (o << ORD_BITS) | part;
+        }
+        let t = if sift_bound_tid(b, &mut tid) {
+            tid as i64
         } else {
             0
         };
-        o = (o << ORD_BITS) | part;
+        (o << ORD_BITS) | t
     }
-    let t = if unsafe { sift_bound_tid(b, &mut tid) } {
-        tid as i64
-    } else {
-        0
-    };
-    (o << ORD_BITS) | t
 }
-
 pub(super) unsafe fn repartition(
     meta: *mut u8,
     dir: *mut u8,
@@ -217,7 +204,6 @@ pub(super) unsafe fn repartition(
         );
     }
 }
-
 pub(super) unsafe extern "C" fn edit_entries_cb(
     meta: *mut c_void,
     dir: *mut c_void,
@@ -231,8 +217,7 @@ pub(super) unsafe extern "C" fn edit_entries_cb(
         let nsegs_p = dp.add(4).cast::<u16>();
         let nsegs = ptr::read_unaligned(nsegs_p) as usize;
         let segs = dp.add(8).cast::<CSiftSegEntry>();
-        let pos = a.pos as usize;
-        let n = a.n as usize;
+        let (pos, n) = (a.pos as usize, a.n as usize);
         let ng_p = mp.add(24).cast::<u64>();
         let fill_runs = |start: usize, count: usize| {
             for i in 0..count {
@@ -287,7 +272,6 @@ pub(super) unsafe extern "C" fn edit_entries_cb(
         }
     }
 }
-
 pub(crate) fn dir_parts_srf_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     index: *mut sift_abi::HostRel,
@@ -304,7 +288,6 @@ pub(crate) fn dir_parts_srf_rs(
     srf_init(fcinfo, err)?;
     Ok(np)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_dir_parts_srf(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -326,7 +309,6 @@ pub unsafe extern "C" fn sift_test_dir_parts_srf(
     }
     np
 }
-
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         1 => run_dir_edit(fc, err).map(Some),
@@ -344,157 +326,159 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         _ => Err(ct_err("unknown f1_dir test id", err)),
     }
 }
-
 pub(super) fn run_dir_edit(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
-    let op_s = fc_text(fc.cast(), 1, err)?;
-    let pos = fc_i32(fc.cast(), 2, err)?;
-    let n = fc_i32(fc.cast(), 3, err)?;
-    let mut cur = ptr::null_mut();
-    let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut cur, err);
-    if !st.is_ok() {
-        let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
-        return Err(st);
-    }
-    let cur_nsegs = unsafe { (*cur).nsegs };
-    unsafe { sift_dir_free(cur) };
-    let op_code = match op_s.as_str() {
-        "ins" => Some(0u8),
-        "del" => Some(1),
-        "rev" => Some(2),
-        "part" => Some(3),
-        "bound" => Some(4),
-        "split" => Some(5),
-        "grow" => Some(6),
-        "merge" => Some(7),
-        "set" => Some(9),
-        "rechain" => Some(255),
-        _ => None,
-    };
-    let adds = matches!(op_s.as_str(), "ins" | "split" | "grow");
-    if op_s != "rechain"
-        && (pos < 0
-            || n < 0
-            || pos + if adds { 0 } else { n } > cur_nsegs
-            || (op_s != "ins" && adds && pos >= cur_nsegs))
-        || cur_nsegs + if adds { n } else { 0 } > SIFT_DIR_WIDE_MAX as i32
-    {
-        let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
-        return Err(ct_err(
-            &format!("directory edit {op_s} {pos} {n} does not fit {cur_nsegs} entries"),
-            err,
-        ));
-    }
-    let Some(code) = op_code else {
-        let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
-        return Err(ct_err(&format!("unknown directory edit \"{op_s}\""), err));
-    };
-    let mut arg = DirEditArg {
-        op: code,
-        pos,
-        n,
-        first_gen: 0,
-        nnew: 0,
-        ord: ptr::null(),
-    };
-    maint_lock(idx.cast(), false, err)?;
-    let st = if code == 255 {
-        let chg = CSiftDirChange {
-            chain_below: pos as u32,
-            extra: INVALID_BUFFER,
-            ..CSiftDirChange::default()
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
+        let op_s = fc_text(fc.cast(), 1, err)?;
+        let pos = fc_i32(fc.cast(), 2, err)?;
+        let n = fc_i32(fc.cast(), 3, err)?;
+        let mut cur = ptr::null_mut();
+        let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut cur, err);
+        if !st.is_ok() {
+            let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(st);
+        }
+        let cur_nsegs = (*cur).nsegs;
+        sift_dir_free(cur);
+        let op_code = match op_s.as_str() {
+            "ins" => Some(0u8),
+            "del" => Some(1),
+            "rev" => Some(2),
+            "part" => Some(3),
+            "bound" => Some(4),
+            "split" => Some(5),
+            "grow" => Some(6),
+            "merge" => Some(7),
+            "set" => Some(9),
+            "rechain" => Some(255),
+            _ => None,
         };
-        dir_update_rs(idx.cast(), &chg, err)
-    } else {
-        let chg = CSiftDirChange {
-            fn_cb: Some(edit_entries_cb),
-            arg: ptr::from_mut(&mut arg).cast(),
-            nadd: n,
-            extra: INVALID_BUFFER,
-            ..CSiftDirChange::default()
+        let adds = matches!(op_s.as_str(), "ins" | "split" | "grow");
+        if op_s != "rechain"
+            && (pos < 0
+                || n < 0
+                || pos + if adds { 0 } else { n } > cur_nsegs
+                || (op_s != "ins" && adds && pos >= cur_nsegs))
+            || cur_nsegs + if adds { n } else { 0 } > SIFT_DIR_WIDE_MAX as i32
+        {
+            let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(ct_err(
+                &format!("directory edit {op_s} {pos} {n} does not fit {cur_nsegs} entries"),
+                err,
+            ));
+        }
+        let Some(code) = op_code else {
+            let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(ct_err(&format!("unknown directory edit \"{op_s}\""), err));
         };
-        dir_update_rs(idx.cast(), &chg, err)
-    };
-    maint_unlock(idx.cast(), false);
-    close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
-    if !st.is_ok() {
-        return Err(st);
+        let mut arg = DirEditArg {
+            op: code,
+            pos,
+            n,
+            first_gen: 0,
+            nnew: 0,
+            ord: ptr::null(),
+        };
+        maint_lock(idx.cast(), false, err)?;
+        let st = if code == 255 {
+            let chg = CSiftDirChange {
+                chain_below: pos as u32,
+                extra: INVALID_BUFFER,
+                ..CSiftDirChange::default()
+            };
+            dir_update_rs(idx.cast(), &chg, err)
+        } else {
+            let chg = CSiftDirChange {
+                fn_cb: Some(edit_entries_cb),
+                arg: ptr::from_mut(&mut arg).cast(),
+                nadd: n,
+                extra: INVALID_BUFFER,
+                ..CSiftDirChange::default()
+            };
+            dir_update_rs(idx.cast(), &chg, err)
+        };
+        maint_unlock(idx.cast(), false);
+        close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
+        if !st.is_ok() {
+            return Err(st);
+        }
+        Ok(arg.first_gen)
     }
-    Ok(arg.first_gen)
 }
-
 pub(super) fn run_dir_list(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-    srf_init(fc.cast(), err)?;
-    let mut snap = ptr::null_mut();
-    let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
-    if !st.is_ok() {
-        let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-        return Err(st);
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
+        srf_init(fc.cast(), err)?;
+        let mut snap = ptr::null_mut();
+        let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
+        if !st.is_ok() {
+            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+            return Err(st);
+        }
+        let segs = (*snap).segs_slice();
+        for (i, s) in segs.iter().enumerate() {
+            let v = [i as u64, s.generation, s.ndocs];
+            let n = [false; 3];
+            srf_put(fc.cast(), &v, &n, err)?;
+        }
+        sift_dir_free(snap);
+        close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
     }
-    let segs = unsafe { (*snap).segs_slice() };
-    for (i, s) in segs.iter().enumerate() {
-        let v = [i as u64, s.generation, s.ndocs];
-        let n = [false; 3];
-        srf_put(fc.cast(), &v, &n, err)?;
-    }
-    unsafe { sift_dir_free(snap) };
-    close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
 }
-
 pub(super) fn run_dir_info(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-    let mut snap = ptr::null_mut();
-    let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
-    if !st.is_ok() {
-        let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-        return Err(st);
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
+        let mut snap = ptr::null_mut();
+        let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
+        if !st.is_ok() {
+            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+            return Err(st);
+        }
+        let s = &*snap;
+        let minor = u16::from_ne_bytes(s.meta[6..8].try_into().unwrap_or([0; 2]));
+        let mut top = 0u32;
+        for i in 0..s.nchain.max(0) as usize {
+            top = top.max(*s.chain.add(i));
+        }
+        let vals = [
+            u64::from(s.version),
+            s.nsegs as u64,
+            u64::from(s.nchain > 0),
+            s.nchain as u64,
+            u64::from(minor),
+            u64::from(top),
+        ];
+        let nulls = [false; 6];
+        sift_dir_free(snap);
+        close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)?;
+        tuple_row(fc.cast(), &vals, &nulls, err)
     }
-    let s = unsafe { &*snap };
-    let minor = u16::from_ne_bytes(s.meta[6..8].try_into().unwrap_or([0; 2]));
-    let mut top = 0u32;
-    for i in 0..s.nchain.max(0) as usize {
-        top = top.max(unsafe { *s.chain.add(i) });
-    }
-    let vals = [
-        u64::from(s.version),
-        s.nsegs as u64,
-        u64::from(s.nchain > 0),
-        s.nchain as u64,
-        u64::from(minor),
-        u64::from(top),
-    ];
-    let nulls = [false; 6];
-    unsafe { sift_dir_free(snap) };
-    close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)?;
-    tuple_row(fc.cast(), &vals, &nulls, err)
 }
-
 pub(super) fn run_dir_read_stale(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-    let mut snap = ptr::null_mut();
-    let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
-    if !st.is_ok() {
-        let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-        return Err(st);
-    }
-    let s = unsafe { &*snap };
-    if s.nchain == 0 {
-        let name = rel_name_string(idx.cast());
-        unsafe { sift_dir_free(snap) };
-        let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-        return Err(ct_err(
-            &format!("sift test: the directory of \"{name}\" is not chained"),
-            err,
-        ));
-    }
-    let (root, ver) = (unsafe { *s.chain }, u64::from(s.version) + 1);
-    unsafe { sift_dir_free(snap) };
-    let mut segs = ptr::null_mut();
-    let mut chain: CSiftDirChain = unsafe { core::mem::zeroed() };
-    let mut n = 0;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
+        let mut snap = ptr::null_mut();
+        let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
+        if !st.is_ok() {
+            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+            return Err(st);
+        }
+        let s = &*snap;
+        if s.nchain == 0 {
+            let name = rel_name_string(idx.cast());
+            sift_dir_free(snap);
+            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+            return Err(ct_err(
+                &format!("sift test: the directory of \"{name}\" is not chained"),
+                err,
+            ));
+        }
+        let (root, ver) = (*s.chain, u64::from(s.version) + 1);
+        sift_dir_free(snap);
+        let mut segs = ptr::null_mut();
+        let mut chain: CSiftDirChain = core::mem::zeroed();
+        let mut n = 0;
+        let st = crate::guard::run_ffi(err, || {
             sift_rs_f1_dirchain_read(
                 idx.cast(),
                 root,
@@ -505,70 +489,69 @@ pub(super) fn run_dir_read_stale(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRes
                 &mut chain,
                 &mut n,
             )
-        })
-    };
-    let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-    if st.is_ok() { Ok(()) } else { Err(st) }
-}
-
-pub(super) fn run_dir_parts(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-    let mut parts = ptr::null_mut();
-    let mut segs = ptr::null_mut();
-    let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, err)?;
-    for &p in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) } {
-        let g = unsafe { (*segs.add(p.first as usize)).generation };
-        srf_put(
-            fc.cast(),
-            &[u64::from(p.first), u64::from(p.n), p.lineage, g],
-            &[false; 4],
-            err,
-        )?;
-    }
-    close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
-}
-
-pub(super) fn run_dir_blocks(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-    let mut snap = ptr::null_mut();
-    let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
-    if !st.is_ok() {
+        });
         let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-        return Err(st);
+        if st.is_ok() { Ok(()) } else { Err(st) }
     }
-    srf_init(fc.cast(), err)?;
-    let s = unsafe { &*snap };
-    for (i, &blk) in unsafe { sift_pg_base::guard::opt_slice(s.chain, s.nchain.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        srf_put(fc.cast(), &[i as u64, u64::from(blk)], &[false; 2], err)?;
-    }
-    unsafe { sift_dir_free(snap) };
-    close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
 }
-
+pub(super) fn run_dir_parts(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
+        let (mut parts, mut segs) = (ptr::null_mut(), ptr::null_mut());
+        let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, err)?;
+        for &p in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
+            let g = (*segs.add(p.first as usize)).generation;
+            srf_put(
+                fc.cast(),
+                &[u64::from(p.first), u64::from(p.n), p.lineage, g],
+                &[false; 4],
+                err,
+            )?;
+        }
+        close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
+    }
+}
+pub(super) fn run_dir_blocks(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
+        let mut snap = ptr::null_mut();
+        let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
+        if !st.is_ok() {
+            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+            return Err(st);
+        }
+        srf_init(fc.cast(), err)?;
+        let s = &*snap;
+        for (i, &blk) in (sift_pg_base::guard::opt_slice(s.chain, s.nchain.max(0) as usize))
+            .iter()
+            .enumerate()
+        {
+            srf_put(fc.cast(), &[i as u64, u64::from(blk)], &[false; 2], err)?;
+        }
+        sift_dir_free(snap);
+        close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
+    }
+}
 pub(super) fn run_dir_part_bounds(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-    let mut parts = ptr::null_mut();
-    let mut segs = ptr::null_mut();
-    let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, err)?;
-    for &p in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) } {
-        let want = part_key(unsafe { (*segs.add(p.first as usize)).generation });
-        let mut b: SiftBound = unsafe { core::mem::zeroed() };
-        let stored = unsafe { sift_bound_unpack(p.lo.as_ptr(), &mut b) };
-        let mut got = BoundKeyC {
-            k: [0; 3],
-            nul: [false; 3],
-            has_tid: false,
-            tid: 0,
-            rows: 0,
-        };
-        let mut packed: SiftBound = unsafe { core::mem::zeroed() };
-        let mut first_leaf: SiftBound = unsafe { core::mem::zeroed() };
-        let mut lowest = got;
-        let mut bytes = [0u8; SIFT_BOUND_BYTES];
-        unsafe {
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
+        let (mut parts, mut segs) = (ptr::null_mut(), ptr::null_mut());
+        let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, err)?;
+        for &p in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
+            let want = part_key((*segs.add(p.first as usize)).generation);
+            let mut b: SiftBound = core::mem::zeroed();
+            let stored = sift_bound_unpack(p.lo.as_ptr(), &mut b);
+            let mut got = BoundKeyC {
+                k: [0; 3],
+                nul: [false; 3],
+                has_tid: false,
+                tid: 0,
+                rows: 0,
+            };
+            let mut packed: SiftBound = core::mem::zeroed();
+            let mut first_leaf: SiftBound = core::mem::zeroed();
+            let mut lowest = got;
+            let mut bytes = [0u8; SIFT_BOUND_BYTES];
             if stored {
                 sift_colk_bound_unpack(&TWO_LEAVES, ptr::from_ref(&b).cast(), &mut got);
             }
@@ -576,25 +559,26 @@ pub(super) fn run_dir_part_bounds(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
             sift_bound_pack(&packed, bytes.as_mut_ptr());
             sift_colk_bound_pack(&ONE_LEAF, &want, ptr::from_mut(&mut first_leaf).cast());
             sift_colk_bound_unpack(&TWO_LEAVES, ptr::from_ref(&first_leaf).cast(), &mut lowest);
+            let ok_exact = stored && got.k == want.k && got.nul == want.nul && bytes == p.lo;
+            let ok_low = lowest.k[0] == want.k[0]
+                && lowest.k[1] == i64::MIN
+                && !lowest.nul[0]
+                && !lowest.nul[1];
+            srf_put(
+                fc.cast(),
+                &[
+                    u64::from(p.first),
+                    u64::from(ok_exact),
+                    u64::from(ok_low),
+                    u64::from(stored),
+                ],
+                &[false; 4],
+                err,
+            )?;
         }
-        let ok_exact = stored && got.k == want.k && got.nul == want.nul && bytes == p.lo;
-        let ok_low =
-            lowest.k[0] == want.k[0] && lowest.k[1] == i64::MIN && !lowest.nul[0] && !lowest.nul[1];
-        srf_put(
-            fc.cast(),
-            &[
-                u64::from(p.first),
-                u64::from(ok_exact),
-                u64::from(ok_low),
-                u64::from(stored),
-            ],
-            &[false; 4],
-            err,
-        )?;
+        close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
     }
-    close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
 }
-
 pub(super) fn run_dir_nest(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
     let (ptr_raw, nnew) = fc_array_raw(fc.cast(), 3, err)?;
@@ -622,75 +606,73 @@ pub(super) fn run_dir_nest(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u6
     }
     Ok(arg.first_gen)
 }
-
 pub(super) fn run_dir_nested(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-    let mut parts = ptr::null_mut();
-    let mut segs = ptr::null_mut();
-    let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, err)?;
-    for (i, &p) in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        let mut b: SiftBound = unsafe { core::mem::zeroed() };
-        if !unsafe { sift_bound_unpack(p.lo.as_ptr(), &mut b) } {
-            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-            return Err(ct_err(
-                &format!("the bound of partition {i} is no bound"),
-                err,
-            ));
-        }
-        srf_put(
-            fc.cast(),
-            &[u64::from(p.first), u64::from(p.n), bound_ordinal(&b) as u64],
-            &[false; 3],
-            err,
-        )?;
-    }
-    close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
-}
-
-pub(super) fn run_dir_prefix(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-    let (d_raw, ndigits) = fc_array_raw(fc.cast(), 1, err)?;
-    let tid = fc_i64(fc.cast(), 2, err)?;
-    let mut snap = ptr::null_mut();
-    let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
-    if !st.is_ok() {
-        let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-        return Err(st);
-    }
-    #[repr(C)]
-    struct KeyRange {
-        keys: SiftRange,
-        shared: bool,
-        _pad: [u8; 7],
-    }
-    let mut prefix: SiftBound = unsafe { core::mem::zeroed() };
-    let mut kr = KeyRange {
-        keys: unsafe { core::mem::zeroed() },
-        shared: false,
-        _pad: [0; 7],
-    };
     unsafe {
-        sift_bound_clear(&mut prefix);
-        let dp = d_raw.cast::<i32>();
-        for i in 0..ndigits {
-            sift_bound_push_i64(&mut prefix, i64::from(*dp.add(i) - 8));
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
+        let (mut parts, mut segs) = (ptr::null_mut(), ptr::null_mut());
+        let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, err)?;
+        for (i, &p) in (sift_pg_base::guard::opt_slice(parts, np.max(0) as usize))
+            .iter()
+            .enumerate()
+        {
+            let mut b: SiftBound = core::mem::zeroed();
+            if !(sift_bound_unpack(p.lo.as_ptr(), &mut b)) {
+                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+                return Err(ct_err(
+                    &format!("the bound of partition {i} is no bound"),
+                    err,
+                ));
+            }
+            srf_put(
+                fc.cast(),
+                &[u64::from(p.first), u64::from(p.n), bound_ordinal(&b) as u64],
+                &[false; 3],
+                err,
+            )?;
         }
-        if tid >= 0 {
-            sift_bound_push_tid(&mut prefix, tid as u64);
-        }
-        sift_prefix_range(&prefix, 3, &mut kr.keys);
+        close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
     }
-    srf_init(fc.cast(), err)?;
-    let s = unsafe { &*snap };
-    let mut chain: CSiftDirChain = unsafe { core::mem::zeroed() };
-    let mut segs = ptr::null_mut();
-    let mut n = 0;
-    if s.nchain > 0 {
-        let st = unsafe {
-            crate::guard::run_ffi(err, || {
+}
+pub(super) fn run_dir_prefix(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
+        let (d_raw, ndigits) = fc_array_raw(fc.cast(), 1, err)?;
+        let tid = fc_i64(fc.cast(), 2, err)?;
+        let mut snap = ptr::null_mut();
+        let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
+        if !st.is_ok() {
+            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+            return Err(st);
+        }
+        #[repr(C)]
+        struct KeyRange {
+            keys: SiftRange,
+            shared: bool,
+            _pad: [u8; 7],
+        }
+        let mut prefix: SiftBound = core::mem::zeroed();
+        let mut kr = KeyRange {
+            keys: core::mem::zeroed(),
+            shared: false,
+            _pad: [0; 7],
+        };
+        {
+            sift_bound_clear(&mut prefix);
+            let dp = d_raw.cast::<i32>();
+            for i in 0..ndigits {
+                sift_bound_push_i64(&mut prefix, i64::from(*dp.add(i) - 8));
+            }
+            if tid >= 0 {
+                sift_bound_push_tid(&mut prefix, tid as u64);
+            }
+            sift_prefix_range(&prefix, 3, &mut kr.keys);
+        }
+        srf_init(fc.cast(), err)?;
+        let s = &*snap;
+        let mut chain: CSiftDirChain = core::mem::zeroed();
+        let (mut segs, mut n) = (ptr::null_mut(), 0);
+        if s.nchain > 0 {
+            let st = crate::guard::run_ffi(err, || {
                 sift_rs_f1_dirchain_read(
                     idx.cast(),
                     *s.chain,
@@ -701,88 +683,90 @@ pub(super) fn run_dir_prefix(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
                     &mut chain,
                     &mut n,
                 )
-            })
-        };
+            });
+            if !st.is_ok() {
+                sift_dir_free(snap);
+                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+                return Err(st);
+            }
+        }
+        for i in 0..n.max(0) as usize {
+            let g = (*segs.add(i)).generation;
+            srf_put(fc.cast(), &[g, chain.nblocks as u64], &[false; 2], err)?;
+        }
+        sift_dir_free(snap);
+        close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
+    }
+}
+pub(super) fn run_dir_check(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
+    unsafe {
+        let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
+        let mut snap = ptr::null_mut();
+        let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
         if !st.is_ok() {
-            unsafe { sift_dir_free(snap) };
             let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
             return Err(st);
         }
-    }
-    for i in 0..n.max(0) as usize {
-        let g = unsafe { (*segs.add(i)).generation };
-        srf_put(fc.cast(), &[g, chain.nblocks as u64], &[false; 2], err)?;
-    }
-    unsafe { sift_dir_free(snap) };
-    close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)
-}
-
-pub(super) fn run_dir_check(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
-    let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-    let mut snap = ptr::null_mut();
-    let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
-    if !st.is_ok() {
-        let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-        return Err(st);
-    }
-    let s = unsafe { &*snap };
-    let hwm = s.meta_u32(52);
-    let nchain = s.nchain;
-    let mut set = HashSet::new();
-    // SAFETY: `s.chain` covers the input range.
-    for &blk in unsafe { sift_pg_base::guard::opt_slice(s.chain, nchain.max(0) as usize) } {
-        if blk < FIRST_DATA_BLKNO || blk >= hwm {
-            unsafe { sift_dir_free(snap) };
-            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-            return Err(ct_err(
-                &format!("directory chain block {blk} lies outside [{FIRST_DATA_BLKNO}, {hwm})"),
-                err,
-            ));
-        }
-        if !set.insert(blk) {
-            unsafe { sift_dir_free(snap) };
-            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-            return Err(ct_err(
-                &format!("directory chain block {blk} appears twice"),
-                err,
-            ));
-        }
-    }
-    unsafe { sift_dir_free(snap) };
-    let mut mb = INVALID_BUFFER;
-    let st = lock_meta_rs(idx.cast(), PG_BUF_SHARE as i32, &mut mb, err);
-    if !st.is_ok() {
-        let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-        return Err(st);
-    }
-    let st = freelist_walk_rs(
-        idx.cast(),
-        mb,
-        |blk, exts, eb| {
-            if set.contains(&blk) {
+        let s = &*snap;
+        let hwm = s.meta_u32(52);
+        let nchain = s.nchain;
+        let mut set = HashSet::new();
+        for &blk in sift_pg_base::guard::opt_slice(s.chain, nchain.max(0) as usize) {
+            if blk < FIRST_DATA_BLKNO || blk >= hwm {
+                sift_dir_free(snap);
+                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
                 return Err(ct_err(
-                    &format!("free list page {blk} is a block of the directory chain"),
-                    eb,
+                    &format!(
+                        "directory chain block {blk} lies outside [{FIRST_DATA_BLKNO}, {hwm})"
+                    ),
+                    err,
                 ));
             }
-            for e in exts {
-                for b in e.start..e.start + e.nblocks {
-                    if set.contains(&b) {
-                        return Err(ct_err(
-                            &format!("block {b} of the directory chain is free"),
-                            eb,
-                        ));
+            if !set.insert(blk) {
+                sift_dir_free(snap);
+                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+                return Err(ct_err(
+                    &format!("directory chain block {blk} appears twice"),
+                    err,
+                ));
+            }
+        }
+        sift_dir_free(snap);
+        let mut mb = INVALID_BUFFER;
+        let st = lock_meta_rs(idx.cast(), PG_BUF_SHARE as i32, &mut mb, err);
+        if !st.is_ok() {
+            let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
+            return Err(st);
+        }
+        let st = freelist_walk_rs(
+            idx.cast(),
+            mb,
+            |blk, exts, eb| {
+                if set.contains(&blk) {
+                    return Err(ct_err(
+                        &format!("free list page {blk} is a block of the directory chain"),
+                        eb,
+                    ));
+                }
+                for e in exts {
+                    for b in e.start..e.start + e.nblocks {
+                        if set.contains(&b) {
+                            return Err(ct_err(
+                                &format!("block {b} of the directory chain is free"),
+                                eb,
+                            ));
+                        }
                     }
                 }
-            }
-            Ok(true)
-        },
-        err,
-    );
-    unsafe { UnlockReleaseBuffer(mb) };
-    close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)?;
-    if !st.is_ok() {
-        return Err(st);
+                Ok(true)
+            },
+            err,
+        );
+        UnlockReleaseBuffer(mb);
+        close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)?;
+        if !st.is_ok() {
+            return Err(st);
+        }
+        Ok(nchain as u64)
     }
-    Ok(nchain as u64)
 }

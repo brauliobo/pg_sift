@@ -1,15 +1,8 @@
-//! Direct C-ABI entrypoint & helpers replacing `src/col/f2/compact/hybrid.c` (632 C LOC).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{
     CColIn, CExtent, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt,
     sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_repalloc_huge,
 };
+use crate::f2::storage::abi::consts::{SIFT_KEY_BYTES_MAX, SIFT_TIER_COLD_L2};
 use crate::f2::storage::abi::structs::{
     CSiftColRemap, CSiftCompactCut, CSiftHybClassItem, CSiftHybridCtx, CSiftHybridOutGran,
     CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf, CSiftRows,
@@ -46,26 +39,24 @@ use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
 use crate::host::{sift_mem_delete_release, sift_mem_release_os, sift_mem_used};
+use crate::storage::compact::runner::hybrid::dict_api::{
+    sift_hybrid_build_dict_plan, sift_hybrid_remap_pass_granule,
+};
+use crate::storage::compact::runner::hybrid::emit_api::sift_hybrid_emit_side;
+use crate::storage::compact::runner::hybrid::encode_api::{
+    sift_hybrid_encode_slice, sift_hybrid_row_key_bytes,
+};
+use crate::storage::compact::runner::hybrid::write_api::sift_hybrid_pass_freeze_gd;
+use crate::storage::compact::runner::pg_try::{
+    CSiftCompactDead, SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void,
+    run_pg_call_out, sift_f2c_compact_visit, sift_f2c_interrupts_hold,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_core::sys::root::extent::{sift_ext_append, sift_ext_vec_drain};
-
-use crate::storage::compact::runner::hybrid::dict_api::sift_hybrid_build_dict_plan;
-use crate::storage::compact::runner::hybrid::dict_api::sift_hybrid_remap_pass_granule;
-use crate::storage::compact::runner::hybrid::emit_api::sift_hybrid_emit_side;
-use crate::storage::compact::runner::hybrid::encode_api::sift_hybrid_encode_slice;
-use crate::storage::compact::runner::hybrid::encode_api::sift_hybrid_row_key_bytes;
-use crate::storage::compact::runner::hybrid::write_api::sift_hybrid_pass_freeze_gd;
-use crate::storage::compact::runner::pg_try::CSiftCompactDead;
-use crate::storage::compact::runner::pg_try::SIFT_MAX_PART_LEVEL;
-use crate::storage::compact::runner::pg_try::compact_filter_row_tramp;
-use crate::storage::compact::runner::pg_try::pg_try;
-use crate::storage::compact::runner::pg_try::pg_try_void;
-use crate::storage::compact::runner::pg_try::run_pg_call_out;
-use crate::storage::compact::runner::pg_try::sift_f2c_compact_visit;
-use crate::storage::compact::runner::pg_try::sift_f2c_interrupts_hold;
-
-use crate::f2::storage::abi::consts::{SIFT_KEY_BYTES_MAX, SIFT_TIER_COLD_L2};
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CHybEpochItem {
@@ -76,20 +67,13 @@ pub struct CHybEpochItem {
     pub cross_granule: bool,
     pub _pad: [u8; 5],
 }
-
 const _: () = assert!(size_of::<CHybEpochItem>() == 24);
-
 pub(crate) use crate::storage::compact::runner::hybrid::init_api::hyb_class_helper_try;
-use crate::storage::compact::runner::hybrid::init_api::init_inputs;
-use crate::storage::compact::runner::hybrid::init_api::sift_f2c_mem_cx_allocated;
-use crate::storage::compact::runner::hybrid::init_api::sift_granule_open_part;
-use crate::storage::compact::runner::hybrid::init_api::sift_mem_allocset_create;
-use crate::storage::compact::runner::hybrid::init_api::sift_part_read_granule_into;
-use crate::storage::compact::runner::hybrid::init_api::sift_part_read_vers;
-use crate::storage::compact::runner::hybrid::init_api::sift_rows_granule_len;
-use crate::storage::compact::runner::pg_try::rowbuf_elem_cap;
-use crate::storage::compact::runner::pg_try::rowbuf_row_cap;
-
+use crate::storage::compact::runner::hybrid::init_api::{
+    init_inputs, sift_f2c_mem_cx_allocated, sift_granule_open_part, sift_mem_allocset_create,
+    sift_part_read_granule_into, sift_part_read_vers, sift_rows_granule_len,
+};
+use crate::storage::compact::runner::pg_try::{rowbuf_elem_cap, rowbuf_row_cap};
 unsafe fn decode_rewrites(
     hx: *mut CSiftHybridCtx,
     items: *mut CSiftHybClassItem,
@@ -97,7 +81,6 @@ unsafe fn decode_rewrites(
     res: *mut CSiftCompactResult,
     he: *mut SiftHybEpochs,
 ) -> Result<bool, SiftError> {
-    // SAFETY: decodes dirty/overlapping granules into per-epoch `SiftRowBuf` buckets.
     unsafe {
         let h = &mut *hx;
         let caller = sift_f2d_current_mcxt();
@@ -272,7 +255,6 @@ unsafe fn decode_rewrites(
         Ok(true)
     }
 }
-
 unsafe fn grow_out_grans(
     out: *mut CSiftHybridOutGran,
     cap: &mut u32,
@@ -283,7 +265,6 @@ unsafe fn grow_out_grans(
     }
     *cap *= 2;
     let mut eb = sift_abi::SiftErrBuf::default();
-    // SAFETY: huge-repallocs output granule descriptor array.
     unsafe {
         sift_f2d_repalloc_huge(
             out.cast(),
@@ -293,7 +274,6 @@ unsafe fn grow_out_grans(
         .cast()
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn emit_rew_range(
     hx: *mut CSiftHybridCtx,
@@ -306,7 +286,6 @@ unsafe fn emit_rew_range(
     cap: &mut u32,
     ng: &mut u32,
 ) {
-    // SAFETY: encodes contiguous rewrite rows `[*rpos, rto)` into output granules.
     unsafe {
         while *rpos < rto {
             (*rows).nrows = rto;
@@ -325,7 +304,6 @@ unsafe fn emit_rew_range(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn interleave_side(
     hx: *mut CSiftHybridCtx,
@@ -337,7 +315,6 @@ unsafe fn interleave_side(
     res: *mut CSiftCompactResult,
     ng_out: &mut u32,
 ) -> Result<*mut CSiftHybridOutGran, SiftError> {
-    // SAFETY: interleaves sorted rewrite rows and pass-through granules by key order.
     unsafe {
         sift_f2c_compact_visit(43);
         let h = &*hx;
@@ -462,9 +439,6 @@ unsafe fn interleave_side(
         Ok(out)
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_hybrid_write`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_hybrid_write(
     rel: *mut sift_abi::HostRel,
@@ -490,7 +464,6 @@ pub unsafe fn sift_compact_hybrid_write(
     out: *mut *mut CSiftPartDesc,
     nout: *mut c_int,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call_out(rel, false, || {
             let split = sift_epoch_cut_splits(cut.cast(), spec.cast());
@@ -526,7 +499,6 @@ pub unsafe fn sift_compact_hybrid_write(
             hx.derived = derived;
             hx.draft = draft.cast();
             let hx_ptr: *mut CSiftHybridCtx = &mut *hx;
-
             let cleanup_hcx = |he_opt: Option<&SiftHybEpochs>| {
                 if let Some(he) = he_opt {
                     let ep_items = he.items.cast::<CHybEpochItem>();
@@ -540,7 +512,6 @@ pub unsafe fn sift_compact_hybrid_write(
                 sift_f2d_mcxt_switch(old);
                 sift_mem_delete_release(hcx);
             };
-
             let init_ok = match init_inputs(hx_ptr, at, parts_in, deads) {
                 Ok(ok) => ok,
                 Err(e) => {
@@ -668,7 +639,6 @@ pub unsafe fn sift_compact_hybrid_write(
             )
             .cast::<CSiftPartDesc>();
             let mut made_n: c_int = 0;
-
             let emit_res: Result<(), SiftError> = (|| {
                 let ep_items = he.items.cast::<CHybEpochItem>();
                 for e in 0..he.nbuckets.max(0) as usize {

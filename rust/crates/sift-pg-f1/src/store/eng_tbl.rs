@@ -1,5 +1,3 @@
-//! Split companion module for `core_f1_eng.rs`.
-
 use crate::store::eng::prelude::*;
 use crate::store::eng::{
     COL_TEST_IS_NULL, COL_TEST_RANGE, COL_TEST_SET, CSiftTblSeg, PredKeys, SIFT_SEG_DIRTY,
@@ -10,7 +8,6 @@ use crate::store::host::{
     InspectLimits, InspectRuntime, InspectSnapshot, StoreCatalog, StoreColumn, StoreLock,
 };
 use sift_pg_base::pg_leaf;
-
 pub(crate) fn tbl_seg_load_rs(
     rel: *mut sift_abi::HostRel,
     seg: &mut CSiftTblSeg,
@@ -20,7 +17,6 @@ pub(crate) fn tbl_seg_load_rs(
     let mut a = pg_leaf!(StoreCatalog; n0: 9, p0: rel, p1: ptr::from_mut(seg), n2: 0);
     unsafe { a.call(err) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_load_vblock_in(
     rel: *mut sift_abi::HostRel,
@@ -31,9 +27,9 @@ pub unsafe extern "C" fn sift_tbl_load_vblock_in(
     gen_out: *mut u64,
     held: *mut bool,
 ) -> bool {
-    unsafe { *held = false };
-    let mut found = false;
     unsafe {
+        *held = false;
+        let mut found = false;
         pg_rs_call(rel, |eb| {
             for i in 0..nsegs.max(0) as usize {
                 let seg = &mut *segs.add(i);
@@ -67,10 +63,9 @@ pub unsafe extern "C" fn sift_tbl_load_vblock_in(
             }
             SiftStatus::Ok
         });
+        found
     }
-    found
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_lock_page(
     rel: *mut sift_abi::HostRel,
@@ -100,18 +95,17 @@ pub unsafe extern "C" fn sift_tbl_lock_page(
     }
     buf
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_rel: *mut c_void) {
-    if unsafe { RecoveryInProgress() } || rel_info(rel).is_temp {
-        return;
-    }
-    let mut qa = pg_leaf!(InspectRuntime; n0: 12);
-    unsafe { qa.read() };
-    if !qa.b0 {
-        return;
-    }
     unsafe {
+        if RecoveryInProgress() || rel_info(rel).is_temp {
+            return;
+        }
+        let mut qa = pg_leaf!(InspectRuntime; n0: 12);
+        qa.read();
+        if !qa.b0 {
+            return;
+        }
         pg_rs_call(rel, |eb| {
             let dir_p = match crate::store::host::tbl_refresh_dir_op(rel, st_rel, false, eb) {
                 Ok(v) => v,
@@ -124,8 +118,7 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                 sift_dir_free(snap);
                 return st;
             }
-            let segcx = ma.p2;
-            let mut wrote = false;
+            let (segcx, mut wrote) = (ma.p2, false);
             let mut err_st = SiftStatus::Ok;
             for e in (*snap).segs_slice() {
                 if e.kind != SiftSegKind::Immutable as u8 || (e.flags & SIFT_SEG_DIRTY) == 0 {
@@ -187,9 +180,7 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
         });
     }
 }
-
 /* ---- 5. `f1_pg_eng.c` wrappers ---- */
-
 pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut sift_abi::HostRel, pa: *mut c_void) {
     let mut spec = [0u8; 4096];
     unsafe {
@@ -200,17 +191,17 @@ pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut sift_abi::HostRel, pa: *
         sift_src_preagg_spec(spec.as_ptr().cast(), pa.cast());
     }
 }
-
 pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> c_int {
-    let mut qa = pg_leaf!(InspectRuntime; n0: 20, p0: index);
-    unsafe { qa.read() };
-    if !qa.b0 {
-        return -1;
+    unsafe {
+        let mut qa = pg_leaf!(InspectRuntime; n0: 20, p0: index);
+        qa.read();
+        if !qa.b0 {
+            return -1;
+        }
+        let (keys, _) = crate::store::host::col_rel_key_info(index);
+        *(keys.cast::<c_int>())
     }
-    let (keys, _) = crate::store::host::col_rel_key_info(index);
-    unsafe { *(keys.cast::<c_int>()) }
 }
-
 fn with_open_card_idx<F>(relid: u32, f: F)
 where
     F: FnOnce(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
@@ -228,7 +219,6 @@ where
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_card_leaf(relid: u32, col: c_int) -> c_int {
     let mut leaf = -1;
@@ -242,27 +232,26 @@ pub unsafe extern "C" fn sift_f1_card_leaf(relid: u32, col: c_int) -> c_int {
     });
     leaf
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_card_view(relid: u32, is_table: bool) -> *const c_void {
-    if is_table {
-        return ptr::null();
-    }
-    let mut view = ptr::null();
-    with_open_card_idx(relid, |idx, eb| {
-        let mut st_buf = vec![0u8; 13888];
-        let mut sa = pg_leaf!(StoreCatalog; n0: 18, p0: idx, p2: st_buf.as_mut_ptr());
-        let st = unsafe { sa.call(eb) };
-        if st.is_ok() {
-            view = unsafe {
-                sift_rs_f1_card_view(sa.p1.cast(), st_buf.as_ptr().cast(), sa.p3.cast()).cast()
-            };
+    unsafe {
+        if is_table {
+            return ptr::null();
         }
-        st
-    });
-    view
+        let mut view = ptr::null();
+        with_open_card_idx(relid, |idx, eb| {
+            let mut st_buf = vec![0u8; 13888];
+            let mut sa = pg_leaf!(StoreCatalog; n0: 18, p0: idx, p2: st_buf.as_mut_ptr());
+            let st = sa.call(eb);
+            if st.is_ok() {
+                view =
+                    sift_rs_f1_card_view(sa.p1.cast(), st_buf.as_ptr().cast(), sa.p3.cast()).cast();
+            }
+            st
+        });
+        view
+    }
 }
-
 pub unsafe fn wbuf_xst_of(x: u32) -> u8 {
     let cached = sift_rs_f1_wbuf_xst_cached(x);
     if cached != 0xFF {
@@ -277,12 +266,10 @@ pub unsafe fn wbuf_xst_of(x: u32) -> u8 {
     sift_rs_f1_wbuf_xst_store(x, st);
     st
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_made(index: u32) {
     sift_rs_f1_track_made_push(index, unsafe { GetCurrentCommandId(false) });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_made_before(
     index: u32,
@@ -292,7 +279,6 @@ pub unsafe extern "C" fn sift_col_track_made_before(
     unsafe { qa.read() };
     sift_rs_f1_track_made_before(index, qa.n0)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
     unsafe {
@@ -347,7 +333,6 @@ pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
         });
     }
 }
-
 pub(crate) unsafe extern "C" fn pred_keys_cb(
     leaf: c_int,
     arg: *const c_void,
@@ -373,8 +358,6 @@ pub(crate) unsafe extern "C" fn pred_keys_cb(
         *hi = i64::MAX;
         *null_out = false;
         let mut found = false;
-        // `SiftColPred` has `int col` at offset 0 and stride `sizeof(SiftColPred)` = 48? Let's verify!
-
         let pred_sz = size_of::<crate::core::ctest::SiftColPredC>();
         for i in 0..pk.npreds.max(0) as usize {
             let p = pk
@@ -398,7 +381,6 @@ pub(crate) unsafe extern "C" fn pred_keys_cb(
         found
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_key_range_by(
     index: *mut sift_abi::HostRel,
@@ -409,7 +391,6 @@ pub unsafe extern "C" fn sift_col_key_range_by(
     let (keys, nkeys) = crate::store::host::col_rel_key_info(index);
     unsafe { sift_rs_f1_key_range_build(keys.cast(), nkeys, Some(leaf_keys), arg, out.cast()) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_key_range(
     index: *mut sift_abi::HostRel,
@@ -424,13 +405,12 @@ pub unsafe extern "C" fn sift_col_key_range(
     };
     unsafe { sift_col_key_range_by(index, pred_keys_cb, ptr::from_ref(&pk).cast(), out) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge: *const c_void) {
-    let s = unsafe { &mut *s_ptr };
-    s.bridge = bridge;
-    if !bridge.is_null() && s.r#in.is_table {
-        unsafe {
+    unsafe {
+        let s = &mut *s_ptr;
+        s.bridge = bridge;
+        if !bridge.is_null() && s.r#in.is_table {
             pg_rs_call(ptr::null_mut(), |eb| {
                 let mut a = pg_leaf!(StoreCatalog; n0: 10, p0: s.rels.heap);
                 let st = a.call(eb);
@@ -439,12 +419,11 @@ pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge
                 }
                 st
             });
+        } else {
+            s.hot = ptr::null_mut();
         }
-    } else {
-        s.hot = ptr::null_mut();
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_bridge_unit(s_ptr: *mut SiftF1SrcC) -> bool {
     let mut ok = true;
@@ -463,9 +442,7 @@ pub unsafe extern "C" fn sift_f1_src_bridge_unit(s_ptr: *mut SiftF1SrcC) -> bool
     }
     ok
 }
-
 /* ---- Unified C -> Rust callbacks for `core_f1_pg.c` ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_pg_cb(
     id: u32,
@@ -475,14 +452,15 @@ pub unsafe extern "C" fn sift_rs_f1_pg_cb(
     _i0: i64,
     b0: bool,
 ) -> i64 {
-    if id < 4 {
-        unsafe { space_step_cb_dispatch(id, p0.cast(), p1, p2) };
-        0
-    } else {
-        unsafe { insp_cb_dispatch(id, p0, p1, p2, b0) }
+    unsafe {
+        if id < 4 {
+            space_step_cb_dispatch(id, p0.cast(), p1, p2);
+            0
+        } else {
+            insp_cb_dispatch(id, p0, p1, p2, b0)
+        }
     }
 }
-
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_rs_f1_tbl_cost_cb(
@@ -498,8 +476,7 @@ pub extern "C" fn sift_rs_f1_tbl_cost_cb(
     match id {
         0 => sift_rs_f1_tbl_window_distinct(a, b, flag),
         1 | 2 => {
-            let mut bu = c;
-            let mut fu = d;
+            let (mut bu, mut fu) = (c, d);
             unsafe { sift_rs_f1_tbl_add_col_price(a as u8, b, &mut bu, &mut fu) };
             if id == 1 { bu } else { fu }
         }

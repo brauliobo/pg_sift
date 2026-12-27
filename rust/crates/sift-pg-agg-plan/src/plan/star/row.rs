@@ -1,20 +1,10 @@
-//! Live Rust shape/type/period normalization helpers for `src/agg/star/ffi.h`,
-//! replacing the core logic of `src/agg/star/row.c` (224 LOC).
-
-use core::ffi::c_int;
-use sift_abi::pg::BOOLOID;
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::TIMESTAMPOID;
-
 use crate::plan::abi::star::{
     SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR, star_period,
 };
 use crate::plan::consts::SSC_INT;
+use core::ffi::c_int;
+use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, TIMESTAMPOID};
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-
-/// Returns byte width of an `SSC_INT` payload column in dense form (`sift_star_int_width`).
 pub fn sift_star_int_width(typid: u32) -> u8 {
     match typid {
         BOOLOID => 1,
@@ -23,24 +13,16 @@ pub fn sift_star_int_width(typid: u32) -> u8 {
         _ => 8,
     }
 }
-
-/// Maps PG type classification flags to `SiftStarCls` (`SSC_INT`, `SSC_F64`, `SSC_STR`).
 pub fn sift_rs_star_cls_from_flags(native: bool, typbyval: bool, agg_cls: u32) -> u32 {
     if !native {
         return if typbyval { SSC_INT } else { SSC_STR };
     }
-    // SAGG_C_F64 = 3, SAGG_C_TEXT = 5 (from src/agg/planning.h)
     match agg_cls {
         3 => SSC_F64,
         5 => SSC_STR,
         _ => SSC_INT,
     }
 }
-
-/// Builds a `SiftStarShape` from extracted `SiftAggXDim` fields.
-///
-/// # Safety
-/// `kcls`, `pcls`, `ftype`, `ktype`, `ptype`, and `sh_out` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_star_shape_build(
     mode: u32,
@@ -59,7 +41,6 @@ pub unsafe fn sift_rs_star_shape_build(
     pcls: *const u32,
     sh_out: *mut CSiftStarShape,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sh = CSiftStarShape {
             mode,
@@ -101,15 +82,9 @@ pub unsafe fn sift_rs_star_shape_build(
             sh.pcls[c] = *pcls.add(c);
             sh.pwidth[c] = sift_star_int_width(*ptype.add(c));
         }
-
         *sh_out = sh;
     }
 }
-
-/// Normalizes a deserialized PG range bound pair into closed inclusive `i64` bounds.
-///
-/// Returns `true` when the period is non-empty and sets `*lo_out`, `*hi_out`.
-///
 pub fn sift_rs_star_norm_period(
     lo_inf: bool,
     lo_inc: bool,

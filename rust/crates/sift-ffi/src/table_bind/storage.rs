@@ -1,5 +1,4 @@
 use sift_pg_table::host::StorageHost;
-
 pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     pg_free: crate::f2::storage::abi::base::pg_free,
@@ -12,19 +11,16 @@ pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     sift_cdi_fallback: crate::f2::storage::col_delta::host_fb::sift_cdi_fallback,
     #[cfg(feature = "host-pg")]
-    sift_cdi_locate_published: |index, store, a2, tid, loc, tail, range| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::col_delta::srv_stage::sift_cdi_locate_published(
-                index,
-                store,
-                a2,
-                tid,
-                loc,
-                tail,
-                range.cast(),
-            )
-        }
+    sift_cdi_locate_published: |index, store, a2, tid, loc, tail, range| unsafe {
+        crate::f2::storage::col_delta::srv_stage::sift_cdi_locate_published(
+            index,
+            store,
+            a2,
+            tid,
+            loc,
+            tail,
+            range.cast(),
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_defaults_add: crate::f2::storage::meta::defaults::sift_defaults_add,
@@ -47,19 +43,16 @@ pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     sift_f2_forget_file: crate::f2::storage::build::core::build::exports::sift_f2_forget_file,
     #[cfg(feature = "host-pg")]
-    sift_f2_granule_spans: |p_0, p_1, p_2, p_3, p_4, p_5, p_6| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::part::prune::ext::sift_f2_granule_spans(
-                p_0,
-                p_1,
-                p_2,
-                p_3,
-                p_4,
-                p_5.cast(),
-                p_6,
-            )
-        }
+    sift_f2_granule_spans: |p_0, p_1, p_2, p_3, p_4, p_5, p_6| unsafe {
+        crate::f2::storage::part::prune::ext::sift_f2_granule_spans(
+            p_0,
+            p_1,
+            p_2,
+            p_3,
+            p_4,
+            p_5.cast(),
+            p_6,
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_f2_key_plan: crate::f2::storage::part::marks::sift_f2_key_plan,
@@ -76,39 +69,31 @@ pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     sift_f2_store_cut: crate::f2::storage::part::prune::ext::sift_f2_store_cut,
     #[cfg(feature = "host-pg")]
-    sift_f2_store_morsel_stream: |s, lookup, arg| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::store::scan::sift_f2_store_morsel_stream(s.cast(), lookup, arg)
-        }
+    sift_f2_store_morsel_stream: |s, lookup, arg| unsafe {
+        crate::f2::storage::store::scan::sift_f2_store_morsel_stream(s.cast(), lookup, arg)
     },
     #[cfg(feature = "host-pg")]
     sift_f2_store_pack_row: crate::f2::storage::store::sift_f2_store_pack_row,
     #[cfg(feature = "host-pg")]
     sift_f2_store_rel: crate::f2::storage::part::marks::sift_f2_store_rel,
     #[cfg(feature = "host-pg")]
-    sift_f2_store_scan_close: |s| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_close(s.cast()) }
+    sift_f2_store_scan_close: |s| unsafe {
+        crate::f2::storage::store::scan::sift_f2_store_scan_close(s.cast())
     },
     #[cfg(feature = "host-pg")]
-    sift_f2_store_scan_morsel: |s, refp, first, n, sink, arg| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::store::scan::sift_f2_store_scan_morsel(
-                s.cast(),
-                refp.cast(),
-                first,
-                n,
-                sink,
-                arg,
-            )
-        }
+    sift_f2_store_scan_morsel: |s, refp, first, n, sink, arg| unsafe {
+        crate::f2::storage::store::scan::sift_f2_store_scan_morsel(
+            s.cast(),
+            refp.cast(),
+            first,
+            n,
+            sink,
+            arg,
+        )
     },
     #[cfg(feature = "host-pg")]
-    sift_f2_store_scan_open: |o| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_open(o).cast() }
+    sift_f2_store_scan_open: |o| unsafe {
+        crate::f2::storage::store::scan::sift_f2_store_scan_open(o).cast()
     },
     #[cfg(feature = "host-pg")]
     sift_f2_store_zones_exclude: crate::f2::storage::store::scan::sift_f2_store_zones_exclude,
@@ -136,32 +121,26 @@ pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     sift_part_section: crate::f2::storage::part::base::read::sift_part_section,
     #[cfg(feature = "host-pg")]
-    sift_r3_f2_validate_concurrent: |heap, index, info, snapshot, state, build, out_blocks, err| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::build::core::validate::sift_r3_f2_validate_concurrent(
-                heap,
-                index,
-                info,
-                snapshot,
-                state.cast(),
-                build.cast(),
-                out_blocks,
-                err,
-            )
-        }
+    sift_r3_f2_validate_concurrent: |heap, index, info, snapshot, state, build, out_blocks, err| unsafe {
+        crate::f2::storage::build::core::validate::sift_r3_f2_validate_concurrent(
+            heap,
+            index,
+            info,
+            snapshot,
+            state.cast(),
+            build.cast(),
+            out_blocks,
+            err,
+        )
     },
     #[cfg(feature = "host-pg")]
-    sift_r3_f2_validation_capture: |scan, ctx, out, err| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::build::core::validate::sift_r3_f2_validation_capture(
-                scan,
-                ctx,
-                out.cast(),
-                err,
-            )
-        }
+    sift_r3_f2_validation_capture: |scan, ctx, out, err| unsafe {
+        crate::f2::storage::build::core::validate::sift_r3_f2_validation_capture(
+            scan,
+            ctx,
+            out.cast(),
+            err,
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_r3_mcxt_current: crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current,
@@ -183,24 +162,20 @@ pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     sift_rs_granule_frame_f8: crate::f2::storage::granule::codes::sift_rs_granule_frame_f8,
     #[cfg(feature = "host-pg")]
-    sift_rs_granule_frame_ref: |v, col, row, ref_out, framed_out| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::granule::codes::sift_rs_granule_frame_ref(
-                v,
-                col,
-                row,
-                ref_out.cast(),
-                framed_out,
-            )
-        }
+    sift_rs_granule_frame_ref: |v, col, row, ref_out, framed_out| unsafe {
+        crate::f2::storage::granule::codes::sift_rs_granule_frame_ref(
+            v,
+            col,
+            row,
+            ref_out.cast(),
+            framed_out,
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_rs_granule_frame_str: crate::f2::storage::granule::codes::sift_rs_granule_frame_str,
     #[cfg(feature = "host-pg")]
-    sift_tier_pf_close: |pf| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::storage::tier::prefetch::sift_tier_pf_close(pf.cast()) }
+    sift_tier_pf_close: |pf| unsafe {
+        crate::f2::storage::tier::prefetch::sift_tier_pf_close(pf.cast())
     },
     #[cfg(feature = "host-pg")]
     sift_tier_pf_table_step: |rel,
@@ -212,7 +187,6 @@ pub(super) static TABLE: StorageHost = StorageHost {
                               cb_armed,
                               wanted,
                               wanted_arg| {
-        // SAFETY: the caller upholds the contract of the target.
         unsafe {
             crate::f2::storage::tier::remote_api::sift_tier_pf_table_step(
                 rel,

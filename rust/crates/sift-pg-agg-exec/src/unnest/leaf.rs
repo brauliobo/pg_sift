@@ -1,47 +1,3 @@
-//! Direct C-ABI exports and thin bridges for `src/agg/unnest/{jsonb,array_elem,late,
-//! month_shift,elem_quals,cells_two_dead}.c` and `src/agg/win/{runner,window}.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift_agg_exec::unnest_leaf`.
-
-use crate::par::wordsink::SAGG_SRC_ATTR;
-use crate::pg::externs::work_mem;
-use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLD_LOSSY;
-use sift_abi::col::SIFT_COLD_NOIMAGE;
-use sift_abi::col::SIFT_COLD_SHAPE;
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLT_VARLENA;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TEXTOID;
-use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
-
-use sift_agg_exec::unnest::leaf::LEAF_HELD_OIDS;
-use sift_agg_exec::unnest::leaf::date_is_month_start;
-use sift_agg_exec::unnest::leaf::elem_fn_oid;
-use sift_agg_exec::unnest::leaf::extract_unit_month_inv;
-use sift_agg_exec::unnest::leaf::image_arr_kind;
-use sift_agg_exec::unnest::leaf::month_unit_by_name;
-use sift_agg_exec::unnest::leaf::number_cast_read;
-use sift_agg_exec::unnest::leaf::numeric_cmp_op;
-use sift_agg_exec::unnest::leaf::path_has_hash_key;
-use sift_agg_exec::unnest::leaf::path_is_present;
-use sift_agg_exec::unnest::leaf::path_matches_map_group;
-use sift_agg_exec::unnest::leaf::path_matches_member_leaf;
-use sift_agg_exec::unnest::leaf::path_matches_unnest_group;
-use sift_agg_exec::unnest::leaf::unnest_input_of_joins;
-use sift_agg_exec::unnest::leaf::win_decode_frame_bits;
-use sift_agg_exec::unnest::leaf::win_encode_frame_bits;
-use sift_agg_exec::unnest::leaf::win_finish_total_cost;
-use sift_agg_exec::unnest::plan::leaf_holds_type;
-use sift_agg_exec::unnest::plan::month_unit_stride;
-use sift_agg_exec::unnest::plan::shift_date;
-use sift_agg_exec::unnest::plan::shift_interval_ok;
-
 use crate::abi::spec::{
     CSiftAggExt, CSiftAggSpec, CSiftAggXDim, CSiftAggXElem, SIFT_AGG_XELEM_COLS,
     SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
@@ -49,6 +5,8 @@ use crate::abi::spec::{
 use crate::abi::vec::SVEC_I64;
 use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_TEXT;
+use crate::par::wordsink::SAGG_SRC_ATTR;
+use crate::pg::externs::work_mem;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
@@ -56,15 +14,27 @@ use crate::unnest::plan::sift_agg_elem_late;
 use crate::win::datebin::CSiftWinxSpec;
 use crate::win::partsort::CSiftWinPsSpec;
 use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
+use core::ffi::{CStr, c_char, c_int};
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLD_LOSSY, SIFT_COLD_NOIMAGE, SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR,
+    SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_VARLENA,
+};
 use sift_abi::ffi::CSiftArrayLayout;
-
-use sift_pg_base::abi::consts::SIFT_AGG_ELEM_VATT;
-use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
-
 pub use sift_abi::ffi::CSiftColDef;
-
+use sift_abi::pg::{INT8OID, NUMERICOID, TEXTOID};
+use sift_agg_exec::unnest::leaf::{
+    LEAF_HELD_OIDS, date_is_month_start, elem_fn_oid, extract_unit_month_inv, image_arr_kind,
+    month_unit_by_name, number_cast_read, numeric_cmp_op, path_has_hash_key, path_is_present,
+    path_matches_map_group, path_matches_member_leaf, path_matches_unnest_group,
+    unnest_input_of_joins, win_decode_frame_bits, win_encode_frame_bits, win_finish_total_cost,
+};
+use sift_agg_exec::unnest::plan::{
+    leaf_holds_type, month_unit_stride, shift_date, shift_interval_ok,
+};
+use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
+use sift_pg_base::abi::consts::{SIFT_AGG_ELEM_VATT, SIFT_AGG_SCALE_DATUM};
 pub type CSiftColSchema = sift_pg_table::types::CSiftColSchema<CSiftColDef>;
-
 /// C-ABI mirror of `SiftAggLeaves` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -74,7 +44,6 @@ pub struct CSiftAggLeaves {
     pub nleaves: *const c_int,
     pub json: *const bool,
 }
-
 /// C-ABI mirror of PG `Interval` (`datatype/timestamp.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -83,7 +52,6 @@ pub struct CPgInterval {
     pub day: i32,
     pub month: i32,
 }
-
 /// C-ABI mirror of `SiftAggWinx` (`src/agg/win/x_glue.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -93,7 +61,6 @@ pub struct CSiftAggWinx {
     pub arg_typid: *mut u32,
     pub res_typid: *mut u32,
 }
-
 /// C-ABI mirror of `SiftAggWindowSpec` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -116,34 +83,24 @@ pub struct CSiftAggWindowSpec {
     pub empty: bool,
     pub ps: CSiftWinPsSpec,
 }
-
 #[inline]
 unsafe fn opt_cstr_bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
     if p.is_null() {
         None
     } else {
-        // SAFETY: caller provides a valid NUL-terminated C string.
         Some(unsafe { CStr::from_ptr(p) }.to_bytes())
     }
 }
-
 #[inline]
 const fn interval_is_finite(iv: &CPgInterval) -> bool {
     !((iv.month == i32::MAX && iv.day == i32::MAX && iv.time == i64::MAX)
         || (iv.month == i32::MIN && iv.day == i32::MIN && iv.time == i64::MIN))
 }
-
 /* ---- 1. Direct exports for jsonb.c & array_elem.c (0 C lines!) ---- */
-
-/// Direct C-ABI export of `sift_agg_leaf_holds` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `d` must point to a valid `SiftColDef`.
 pub unsafe fn sift_agg_leaf_holds(typid: u32, typmod: i32, d: *const CSiftColDef) -> bool {
     if d.is_null() {
         return false;
     }
-    // SAFETY: `d` is valid.
     let col = unsafe { &*d };
     leaf_holds_type(
         typid,
@@ -155,25 +112,17 @@ pub unsafe fn sift_agg_leaf_holds(typid: u32, typmod: i32, d: *const CSiftColDef
         col.col_type as u32,
     )
 }
-
-/// Direct C-ABI export of `sift_agg_leaf_oid` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `d` must point to a valid `SiftColDef`.
 pub unsafe fn sift_agg_leaf_oid(d: *const CSiftColDef) -> u32 {
     if d.is_null() {
         return 0;
     }
     for oid in LEAF_HELD_OIDS {
-        // SAFETY: `d` is valid.
         if unsafe { sift_agg_leaf_holds(oid, -1, d) } {
             return oid;
         }
     }
     0
 }
-
-/// Direct C-ABI export of `sift_agg_elem_vatt_col` (`src/agg/expr/pg.h`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_elem_vatt_col(attno: c_int, typid: u32) -> CSiftAggCol {
     let elem =
@@ -198,20 +147,16 @@ pub extern "C" fn sift_agg_elem_vatt_col(attno: c_int, typid: u32) -> CSiftAggCo
         jint: false,
     }
 }
-
 #[inline]
 fn att_leaf_range(lv: &CSiftAggLeaves, att: c_int) -> (*mut CSiftColDef, core::ops::Range<c_int>) {
-    // SAFETY: caller guarantees `lv` covers `att`.
     unsafe {
         let first = *lv.first.add(att as usize);
         let n = *lv.nleaves.add(att as usize);
         ((*lv.schema).cols, first..(first + n))
     }
 }
-
 #[inline]
 unsafe fn find_map_group(lv: &CSiftAggLeaves, att: c_int, mkey: *const c_char) -> c_int {
-    // SAFETY: caller guarantees `lv` covers `att` and `mkey` is null or C string.
     unsafe {
         if !*lv.json.add(att as usize) {
             return -1;
@@ -230,11 +175,6 @@ unsafe fn find_map_group(lv: &CSiftAggLeaves, att: c_int, mkey: *const c_char) -
         -1
     }
 }
-
-/// Direct C-ABI export of `sift_agg_unnest_group_of` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `r` and its schema/arrays must be valid for `att`; `key` is null or NUL-terminated.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_group_of(
     r: *const CSiftAggLeaves,
@@ -244,7 +184,6 @@ pub unsafe extern "C" fn sift_agg_unnest_group_of(
     if r.is_null() || att < 0 {
         return -1;
     }
-    // SAFETY: `r`, `r.schema`, `r.first`, `r.nleaves` cover `att`.
     unsafe {
         let (cols, range) = att_leaf_range(&*r, att);
         let key_opt = opt_cstr_bytes(key);
@@ -261,11 +200,6 @@ pub unsafe extern "C" fn sift_agg_unnest_group_of(
         group
     }
 }
-
-/// Direct C-ABI export of `sift_agg_unnest_member_leaf` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `r` must be valid for `att`; `name` must be NUL-terminated.
 pub unsafe fn sift_agg_unnest_member_leaf(
     r: *const CSiftAggLeaves,
     att: c_int,
@@ -275,7 +209,6 @@ pub unsafe fn sift_agg_unnest_member_leaf(
     if r.is_null() || name.is_null() || att < 0 {
         return -1;
     }
-    // SAFETY: `r` covers `att` and `name` is NUL-terminated.
     unsafe {
         let (cols, range) = att_leaf_range(&*r, att);
         let name_b = CStr::from_ptr(name).to_bytes();
@@ -291,7 +224,6 @@ pub unsafe fn sift_agg_unnest_member_leaf(
         -1
     }
 }
-
 unsafe fn seed_map_elem(
     r: *const CSiftAggLeaves,
     e: *mut CSiftAggXElem,
@@ -302,7 +234,6 @@ unsafe fn seed_map_elem(
     if r.is_null() || e.is_null() || att < 0 {
         return false;
     }
-    // SAFETY: `r` covers `att` and `e` is writable.
     unsafe {
         let lv = &*r;
         let grp = find_map_group(lv, att, mkey);
@@ -354,39 +285,22 @@ unsafe fn seed_map_elem(
         true
     }
 }
-
-/// Seeds `jsonb_each` / `jsonb_each_text` leaves (`seed_each` in `src/agg/unnest/jsonb.c`).
-///
-/// # Safety
-/// `r` and `e` must be valid; `mkey` is null or NUL-terminated.
 pub unsafe fn sift_rs_un_seed_each(
     r: *const CSiftAggLeaves,
     e: *mut CSiftAggXElem,
     mkey: *const c_char,
     att: c_int,
 ) -> bool {
-    // SAFETY: forwarded to `seed_map_elem`.
     unsafe { seed_map_elem(r, e, mkey, att, true) }
 }
-
-/// Seeds `jsonb_object_keys` leaf (`seed_object_keys` in `src/agg/unnest/jsonb.c`).
-///
-/// # Safety
-/// `r` and `e` must be valid; `mkey` is null or NUL-terminated.
 pub unsafe fn sift_rs_un_seed_object_keys(
     r: *const CSiftAggLeaves,
     e: *mut CSiftAggXElem,
     mkey: *const c_char,
     att: c_int,
 ) -> bool {
-    // SAFETY: forwarded to `seed_map_elem`.
     unsafe { seed_map_elem(r, e, mkey, att, false) }
 }
-
-/// Seeds `unnest(array)` leaves (`seed_unnest_array` in `src/agg/unnest/jsonb.c`).
-///
-/// # Safety
-/// `r` and `e` must be valid.
 pub unsafe fn sift_rs_un_seed_unnest_array(
     r: *const CSiftAggLeaves,
     e: *mut CSiftAggXElem,
@@ -397,7 +311,6 @@ pub unsafe fn sift_rs_un_seed_unnest_array(
     if r.is_null() || e.is_null() || att < 0 {
         return false;
     }
-    // SAFETY: `r` covers `att` and `e` is writable.
     unsafe {
         let lv = &*r;
         let first = *lv.first.add(att as usize);
@@ -438,16 +351,10 @@ pub unsafe fn sift_rs_un_seed_unnest_array(
             || (!is_table && el.group_leaf < 0 && sift_agg_image_elems_seed(r, e, elem_oid, att))
     }
 }
-
-/// Finds the `#present` leaf for attribute `att` (`sift_agg_unnest_doc_leaf`).
-///
-/// # Safety
-/// `r` must be valid for `att`.
 pub unsafe fn sift_rs_un_present_leaf(r: *const CSiftAggLeaves, att: c_int) -> c_int {
     if r.is_null() || att <= 0 {
         return -1;
     }
-    // SAFETY: `r` covers `att`.
     unsafe {
         let lv = &*r;
         let first = *lv.first.add(att as usize);
@@ -463,21 +370,13 @@ pub unsafe fn sift_rs_un_present_leaf(r: *const CSiftAggLeaves, att: c_int) -> c
         leaf
     }
 }
-
-/// Maps `funcid` to `SiftAggValueRead` (`number_cast_read` in `jsonb.c`).
 pub fn sift_rs_un_number_cast_read(funcid: u32) -> u32 {
     number_cast_read(funcid)
 }
-
-/// Adds or finds the kind slot for `jsonb_each` (`sift_agg_each_kind_slot` core).
-///
-/// # Safety
-/// `el` must be valid mutable `SiftAggXElem`.
 pub unsafe fn sift_rs_un_each_kind_slot(el: *mut CSiftAggXElem) -> c_int {
     if el.is_null() {
         return -1;
     }
-    // SAFETY: `el` is valid mutable `SiftAggXElem`.
     unsafe {
         let e = &mut *el;
         if e.group_leaf < 0 {
@@ -500,21 +399,13 @@ pub unsafe fn sift_rs_un_each_kind_slot(el: *mut CSiftAggXElem) -> c_int {
         at as c_int
     }
 }
-
-/// Direct C-ABI export of `sift_agg_elem_fn_oid` (`src/agg/expr/pg.h`).
 pub fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
     elem_fn_oid(elem_fn)
 }
-
-/// Direct C-ABI export of `sift_agg_elems_leaf` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `r` must be valid for `att` and `group`.
 pub unsafe fn sift_agg_elems_leaf(r: *const CSiftAggLeaves, att: c_int, group: c_int) -> c_int {
     if r.is_null() || att < 0 || group < 0 {
         return -1;
     }
-    // SAFETY: `r` covers `att` and `group`.
     unsafe {
         let lv = &*r;
         let cols = (*lv.schema).cols;
@@ -537,11 +428,6 @@ pub unsafe fn sift_agg_elems_leaf(r: *const CSiftAggLeaves, att: c_int, group: c
         -1
     }
 }
-
-/// Direct C-ABI export of `sift_agg_image_elems_seed` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `r` and `e` must be valid.
 pub unsafe fn sift_agg_image_elems_seed(
     r: *const CSiftAggLeaves,
     e: *mut CSiftAggXElem,
@@ -552,7 +438,6 @@ pub unsafe fn sift_agg_image_elems_seed(
     if kind == 0 || r.is_null() || e.is_null() || att < 0 {
         return false;
     }
-    // SAFETY: `r` covers `att` and `e` is writable.
     unsafe {
         let lv = &*r;
         let first = *lv.first.add(att as usize);
@@ -585,17 +470,11 @@ pub unsafe fn sift_agg_image_elems_seed(
         false
     }
 }
-
-/// Direct C-ABI export of `sift_agg_unnest_cardinality` (`src/agg/unnest/array_len.h`).
-///
-/// # Safety
-/// `layout` and `values[..layout.n_parents]` must be valid; `valid` may be null.
 pub unsafe fn sift_agg_unnest_cardinality(
     layout: *const CSiftArrayLayout,
     valid: *const u64,
     values: *mut i64,
 ) -> CSiftVec {
-    // SAFETY: caller provides valid `layout` and `values` buffer.
     unsafe {
         let lay = &*layout;
         let n = lay.n_parents as usize;
@@ -614,113 +493,69 @@ pub unsafe fn sift_agg_unnest_cardinality(
         v
     }
 }
-
 /* ---- 2. Direct exports for late.c, month_shift.c, elem_quals.c, cells_two_dead.c ---- */
-
-/// Direct C-ABI export of `sift_agg_late_col` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `x` must point to a valid `SiftAggExt`.
 pub unsafe fn sift_agg_late_col(x: *const CSiftAggExt, src: u32, slot: c_int) -> bool {
     if x.is_null() || src != SAGG_SRC_ELEM {
         return false;
     }
-    // SAFETY: `x` is valid.
     unsafe { sift_agg_elem_late(ptr::addr_of!((*x).elem), slot) }
 }
-
-/// Direct C-ABI export of `sift_agg_late_key` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `x` and `d` must be valid pointers with `k` in bounds.
 pub unsafe fn sift_agg_late_key(x: *const CSiftAggExt, d: &CSiftAggXDim, k: c_int) -> bool {
     if x.is_null() || k < 0 || (k as usize) >= SIFT_STAR_MAX_KEYS {
         return false;
     }
-    // SAFETY: `x` and `d` are valid.
     unsafe {
-        let dim = &*d;
-        let ku = k as usize;
+        let (dim, ku) = (&*d, k as usize);
         dim.kx[ku] == 0 && sift_agg_late_col(x, dim.fsrc[ku], dim.fslot[ku])
     }
 }
-
-/// Direct C-ABI export of `sift_agg_month_unit_stride` (`src/agg/expr/pg.h`).
 pub fn sift_agg_month_unit_stride(unit: u32) -> i64 {
     month_unit_stride(unit)
 }
-
-/// Direct C-ABI export of `sift_agg_shift_interval_ok` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `iv` must point to a valid `Interval`.
 pub unsafe fn sift_agg_shift_interval_ok(iv: *const CPgInterval) -> bool {
     if iv.is_null() {
         return false;
     }
-    // SAFETY: `iv` is valid.
     let v = unsafe { &*iv };
     shift_interval_ok(interval_is_finite(v), v.time, v.day, v.month)
 }
-
-/// Direct C-ABI export of `sift_agg_shift_date` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `iv` must be valid; `out` is null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_shift_date(
     d0: i32,
     iv: *const CPgInterval,
     out: *mut i32,
 ) -> bool {
-    if iv.is_null() {
-        return false;
+    unsafe {
+        if iv.is_null() {
+            return false;
+        }
+        let v = &*iv;
+        let Some(res) = shift_date(d0, interval_is_finite(v), v.time, v.day, v.month) else {
+            return false;
+        };
+        sift_pg_base::guard::write_opt(out, res);
+        true
     }
-    // SAFETY: `iv` is valid.
-    let v = unsafe { &*iv };
-    let Some(res) = shift_date(d0, interval_is_finite(v), v.time, v.day, v.month) else {
-        return false;
-    };
-    // SAFETY: caller guarantees `out` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(out, res) };
-    true
 }
-
-/// Maps `date_trunc` unit name to `SiftMonthUnit` (`match_month_trunc`).
-///
-/// # Safety
-/// `name` must be NUL-terminated; `out` writable.
 pub unsafe fn sift_rs_un_month_unit_by_name(name: *const c_char, out: &mut u32) -> bool {
     if name.is_null() {
         return false;
     }
-    // SAFETY: `name` is a valid C string and `out` is writable.
     let Some(u) = month_unit_by_name(unsafe { CStr::from_ptr(name) }.to_bytes()) else {
         return false;
     };
     *out = u;
     true
 }
-
-/// Checks whether an `EXTRACT`/`date_trunc` unit name is month-invariant.
-///
-/// # Safety
-/// `name` must be NUL-terminated.
 pub unsafe fn sift_rs_un_extract_unit_month_inv(name: *const c_char) -> bool {
     if name.is_null() {
         return false;
     }
-    // SAFETY: `name` is a valid C string.
     extract_unit_month_inv(unsafe { CStr::from_ptr(name) }.to_bytes())
 }
-
-/// Checks whether PG `DateADT` `d` is the 1st of its month (`date_is_month_start`).
 pub fn sift_rs_un_date_is_month_start(d: i32) -> bool {
     date_is_month_start(d)
 }
-
-/// Maps `numeric_*` comparison funcid to `SiftCmpOp` (`numeric_cmp_op` in `elem_quals.c`).
-///
 pub fn sift_rs_un_numeric_cmp_op(fid: u32, swapped: bool, op_out: &mut u32) -> bool {
     let Some(op) = numeric_cmp_op(fid, swapped) else {
         return false;
@@ -728,31 +563,19 @@ pub fn sift_rs_un_numeric_cmp_op(fid: u32, swapped: bool, op_out: &mut u32) -> b
     *op_out = op;
     true
 }
-
-/// Checks `input_of_joins` directly on `const SiftAggExt *` (`elem_quals.c`).
-///
-/// # Safety
-/// `x` must point to a valid `SiftAggExt`.
 pub unsafe fn sift_rs_un_input_of_joins(x: *const CSiftAggExt) -> bool {
     if x.is_null() {
         return true;
     }
-    // SAFETY: `x` is valid.
     let xe = unsafe { &*x };
     let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
     let modes: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
     unnest_input_of_joins(&modes[..nd])
 }
-
-/// Direct C-ABI export of `sift_agg_two_dim_deferred` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// `spec` may be null or valid.
 pub unsafe fn sift_agg_two_dim_deferred(spec: *const CSiftAggSpec, nsources: c_int) -> c_int {
     if spec.is_null() || nsources != 1 {
         return -1;
     }
-    // SAFETY: `spec` is valid.
     unsafe {
         let sp = &*spec;
         if sp.ext.is_null() || !(*sp.ext).unnest || sp.derived_list_preagg == 0 || sp.rows {
@@ -761,13 +584,7 @@ pub unsafe fn sift_agg_two_dim_deferred(spec: *const CSiftAggSpec, nsources: c_i
         crate::host::sift_agg_two_dead_left_dim(sp.ext)
     }
 }
-
 /* ---- 3. Direct exports for win/runner.c and win/window.c ---- */
-
-/// Direct C-ABI export of `sift_agg_window_partsort` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `spec` and `in_spec` must be valid pointers.
 pub unsafe fn sift_agg_window_partsort(
     spec: *mut CSiftAggWindowSpec,
     in_spec: *const CSiftAggInput,
@@ -775,7 +592,6 @@ pub unsafe fn sift_agg_window_partsort(
     if spec.is_null() || in_spec.is_null() {
         return;
     }
-    // SAFETY: `spec` and `in_spec` are valid; `work_mem` is a PG GUC int.
     unsafe {
         let sp = &mut *spec;
         let inp = &*in_spec;
@@ -826,7 +642,6 @@ pub unsafe fn sift_agg_window_partsort(
         }
     }
 }
-
 pub fn sift_rs_win_encode_frame_bits(
     has_frame: bool,
     mode: u32,
@@ -836,11 +651,6 @@ pub fn sift_rs_win_encode_frame_bits(
 ) -> c_int {
     win_encode_frame_bits(has_frame, mode, start_kind, end_kind, exclude)
 }
-
-/// Decodes `fbits` + `(start_off, end_off)` into `SiftWinFrame` (`sift_agg_window_spec`).
-///
-/// # Safety
-/// `fr_out` must be writable.
 pub unsafe fn sift_rs_win_decode_frame_bits(
     fbits: c_int,
     start_off: i64,
@@ -849,7 +659,6 @@ pub unsafe fn sift_rs_win_decode_frame_bits(
 ) -> bool {
     let (has_frame, mode, start_kind, end_kind, exclude) = win_decode_frame_bits(fbits);
     if has_frame && !fr_out.is_null() {
-        // SAFETY: `fr_out` is writable.
         unsafe {
             *fr_out = CSiftWinFrame {
                 mode,
@@ -863,7 +672,6 @@ pub unsafe fn sift_rs_win_decode_frame_bits(
     }
     has_frame
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_win_finish_total_cost(
     base_total: f64,

@@ -1,5 +1,3 @@
-//! Split submodule of `mod`.
-
 use super::*;
 use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_part_gen;
 use crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims;
@@ -26,14 +24,12 @@ use crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow;
 use crate::f2::storage::preagg::v2_stage::sift_rs_preagg_v2_finish_ng;
 use crate::host::sift_rs_f2_kll_add_section;
 use core::ptr;
-
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_stage_plan_claims_try(
     st: *const c_void,
     claims: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_f2_stage_plan_claims`.
     unsafe { sift_r3_f2_stage_plan_claims(st.cast(), claims.cast(), err) }
 }
 #[inline]
@@ -43,7 +39,6 @@ pub(crate) unsafe fn sift_r3_bs_stage_merge_try(
     claims: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_f2_stage_merge_{parallel,serial}`.
     unsafe {
         if !claims.is_null() {
             sift_r3_f2_stage_merge_parallel(st.cast(), bs, claims.cast(), err)
@@ -63,7 +58,6 @@ pub(crate) unsafe fn sift_r3_bs_del_route_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut blk = 0u32;
-    // SAFETY: forwards directly to Rust `sift_r3_del_route`.
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_r3_del_route(index, part_id, key_lo, recs, nrecs, spec.cast(), &mut blk)
@@ -72,7 +66,6 @@ pub(crate) unsafe fn sift_r3_bs_del_route_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_rowbuf_free(rb: *mut CRowBuf) {
-    // SAFETY: forwards directly to Rust `sift_rowbuf_free`.
     unsafe { sift_rowbuf_free(rb) }
 }
 #[inline]
@@ -94,7 +87,6 @@ pub(crate) unsafe fn sift_r3_bs_build_part_gen_try(
     out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_f2_build_part_gen`.
     unsafe { sift_r3_f2_build_part_gen(bs, range, out, err) }
 }
 #[inline]
@@ -102,7 +94,6 @@ pub(crate) unsafe fn sift_r3_bs_preagg_grow_try(
     pa: *mut c_void,
     new_cap: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_rs_preagg_v2_grow`.
     unsafe { sift_rs_preagg_v2_grow(pa.cast(), new_cap) }
 }
 #[inline]
@@ -112,7 +103,6 @@ pub(crate) unsafe fn sift_r3_bs_preagg_finish_ng_try(
     len_out: &mut u64,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_rs_preagg_v2_finish_ng`.
     unsafe { sift_rs_preagg_v2_finish_ng(pa.cast(), ng, len_out, out) }
 }
 #[inline]
@@ -122,7 +112,6 @@ pub(crate) unsafe fn sift_r3_bs_part_write_version_try(
     out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_part_write_version`.
     unsafe { crate::guard::run_ffi(err, || sift_r3_part_write_version(rel, fmt21_flags, out)) }
 }
 #[inline]
@@ -133,7 +122,6 @@ pub(crate) unsafe fn sift_r3_bs_granule_chunk_put_buf_try(
     c: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_rs_granule_chunk_put_buf`.
     unsafe { sift_rs_granule_chunk_put_buf(body, cref, gi, c, err) }
 }
 #[inline]
@@ -145,7 +133,6 @@ pub(crate) unsafe fn sift_r3_bs_granule_assemble_buf_try(
     out: *mut CGranuleDesc,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_rs_granule_assemble_buf`.
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_rs_granule_assemble_buf(enc, gi, bodies, refs, out)
@@ -203,7 +190,6 @@ pub(crate) unsafe fn sift_r3_bs_kll_add_section_try(
     secs: *mut CSecInput,
     nsec: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_rs_f2_kll_add_section`.
     unsafe { sift_rs_f2_kll_add_section(kll.cast(), secs.cast(), nsec) }
 }
 #[inline]
@@ -213,7 +199,6 @@ pub(crate) unsafe fn sift_r3_bs_uniq_filter_begin_try(
     cx: *mut sift_abi::HostMemCtx,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_rs_uniq_filter_begin`.
     unsafe { sift_rs_uniq_filter_begin(rel, est_rows, cx, out) }
 }
 #[inline]
@@ -223,7 +208,6 @@ pub(crate) unsafe fn sift_r3_bs_uniq_filter_add_try(
     nc: c_int,
     cnt: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_rs_uniq_filter_add_cols`.
     unsafe { sift_rs_uniq_filter_add_cols(uf, gcols.cast(), nc, cnt) }
 }
 #[allow(clippy::too_many_arguments)]
@@ -243,7 +227,6 @@ pub(crate) unsafe fn sift_r3_bs_part_encode_schema_try(
     defaults_stamp: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_part_encode_schema`.
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_r3_part_encode_schema(
@@ -272,7 +255,6 @@ pub(crate) unsafe fn sift_r3_bs_part_add_tstride_try(
     off: *const u32,
     tstride: *const CPartBuf,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_r3_part_add_tstride_section`.
     unsafe { sift_r3_part_add_tstride_section(secs, nsec, ng, off.cast_mut(), tstride) }
 }
 #[inline]
@@ -282,7 +264,6 @@ pub(crate) unsafe fn sift_r3_bs_part_write_try(
     out: *mut CPartDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_part_write`.
     unsafe { crate::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
 }
 #[inline]
@@ -294,7 +275,6 @@ pub(crate) unsafe fn sift_r3_bs_part_prepare_sections_try(
     req_compat: &mut u64,
     out: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_rs_part_prepare_sections`.
     unsafe {
         sift_rs_part_prepare_sections(secs.cast(), nsec, hdr_ver, fmt21_flags, req_compat, out)
     }
@@ -342,12 +322,9 @@ pub(crate) unsafe fn sift_r3_bs_part_publish_caps_try(
     fmt21_flags: u32,
     req_compat: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_rs_part_publish_caps`.
     unsafe { sift_rs_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat) }
 }
-
 pub(crate) use super::externs_rust::*;
-
 #[inline]
 pub unsafe fn sift_r3_bs_derived_abort(d: *mut c_void) {
     unsafe { sift_derived_list_abort(d) };
@@ -377,30 +354,30 @@ pub unsafe fn sift_r3_bs_part_zones_time_bounds(
     tmin: *mut i64,
     tmax: *mut i64,
 ) -> u32 {
-    let mut flags = 0u32;
-    for (s, &tc) in unsafe { sift_pg_base::guard::opt_slice(time_cols, SIFT_MANIFEST_TIME_COLS) }
-        .iter()
-        .enumerate()
-    {
-        if tc <= 0 {
-            continue;
-        }
-        let mut lo = i64::MAX;
-        let mut hi = i64::MIN;
-        for g in 0..ng as usize {
-            let z = unsafe { &*zones.add(((tc - 1) as usize) * zstride + g * (nc as usize)) };
-            if (z.flags & sift_abi::format::SIFT_ZONE_NONE) == 0 {
-                lo = lo.min(z.min);
-                hi = hi.max(z.max);
+    unsafe {
+        let mut flags = 0u32;
+        for (s, &tc) in sift_pg_base::guard::opt_slice(time_cols, SIFT_MANIFEST_TIME_COLS)
+            .iter()
+            .enumerate()
+        {
+            if tc <= 0 {
+                continue;
             }
-        }
-        unsafe {
+            let mut lo = i64::MAX;
+            let mut hi = i64::MIN;
+            for g in 0..ng as usize {
+                let z = &*zones.add(((tc - 1) as usize) * zstride + g * (nc as usize));
+                if (z.flags & sift_abi::format::SIFT_ZONE_NONE) == 0 {
+                    lo = lo.min(z.min);
+                    hi = hi.max(z.max);
+                }
+            }
             *tmin.add(s) = lo;
             *tmax.add(s) = hi;
+            flags |= sift_abi::format::SIFT_PART_FLAG_HAS_TIME0 << s;
         }
-        flags |= sift_abi::format::SIFT_PART_FLAG_HAS_TIME0 << s;
+        flags
     }
-    flags
 }
 pub unsafe fn sift_r3_bs_abort_release_quiet(
     cx: *mut sift_abi::HostMemCtx,
@@ -413,12 +390,10 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
     extlist_n: c_int,
     hdr_blk: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx);
-        let mut pages = ptr::null_mut();
-        let mut npages = 0;
+        let (mut pages, mut npages) = (ptr::null_mut(), 0);
         let mut eb = SiftErrBuf::zeroed();
         if extlist_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
             let mut ext_ign = ptr::null_mut();
@@ -472,7 +447,6 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
     hdr_blk: u32,
     part_gen: u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut part = ptr::null_mut();
@@ -504,13 +478,10 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
         }
     }
 }
-
 #[inline]
 unsafe fn sift_bulk_run_abort(run: *mut c_void) {
-    // SAFETY: forwards to canonical `f2_rt_bulk::sift_bulk_run_abort`.
     unsafe { crate::f2::manifest::rt::bulk::sift_bulk_run_abort(run.cast()) };
 }
-
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bs_alloc_grow_try, sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try,
     sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_extend_try, sift_r3_bs_bulk_run_end_try,
@@ -523,7 +494,6 @@ pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bs_needs_unique_sort_try, sift_r3_bs_preagg_add_granule_try,
     sift_r3_bs_preagg_begin_try, sift_r3_bs_shred_reset_keys_try,
 };
-
 #[inline]
 unsafe fn sift_derived_list_abort(d: *mut c_void) {
     unsafe { crate::f2::storage::lookup::build_read::finish::sift_derived_list_abort(d.cast()) };

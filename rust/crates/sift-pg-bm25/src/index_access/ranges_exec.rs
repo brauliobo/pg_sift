@@ -1,24 +1,12 @@
-//! Rust orchestration for parallel BM25 build ranges, FST streaming, and stitching.
-//! thin `SIFT_HOST_TRY` PG leaves for `SiftBuildShared` sync/fields and `shm_mq`.
-
 use super::index_support::{QueueEndpoint, attach_queue, receive_range, send_range};
-use crate::index_access::guarded_call;
-use crate::index_access::host::build::BuildStorage;
-use crate::planner_maintenance::pg_syms::shm_mq_detach;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_MAX_TERM_BYTES;
-
-use crate::bm25::sift_sw_begin_emit;
-use crate::bm25::sift_sw_begin_spool;
-use crate::dispatch::io::pg_spool_delete;
-use crate::dispatch::io::pg_spool_open;
-use crate::dispatch::io::pg_spool_shared_named;
-use crate::dispatch::io::runs_spool_export;
+use crate::bm25::{sift_sw_begin_emit, sift_sw_begin_spool};
+use crate::consts::{
+    KNOB_RANGE_BYTES, MAX_MERGE_FANIN, MAX_RANGES, RANGE_QUEUE_BYTES, RANGES_PER_PARTICIPANT,
+    WAIT_RANGE_FIN,
+};
+use crate::dispatch::io::{
+    pg_spool_delete, pg_spool_open, pg_spool_shared_named, runs_spool_export,
+};
 use crate::fst_api::{
     sift_fst_builder_add, sift_fst_builder_bytes, sift_fst_builder_finish_stream,
     sift_fst_builder_stream,
@@ -27,26 +15,30 @@ use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_mem_sample,
     pg_spool_close, pg_spool_read, pg_spool_seek,
 };
+use crate::index_access::build::io::fmt_cstr_buf;
+pub(crate) use crate::index_access::build::io::{
+    build_forget_file_rs, build_home_merge_progress_rs, build_par_adopt_runs_rs,
+    build_par_hand_over_rs, build_run_meta_rs, build_run_set_level_rs, build_unique_part_read_rs,
+    build_unique_spool_export_rs, build_unique_spool_write_rs, extract_doc_run_io_rs,
+};
 use crate::index_access::build::ranges::ranges_publish_impl;
+use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
-use crate::index_access::host::build::Bm25aRangesInfo;
-use crate::index_access::host::build::bm25a_leaf_ranges;
-use crate::index_access::host::build::bm25a_ranges_info;
-use crate::index_access::host::build::bm25a_ranges_wait_try;
-use crate::index_access::host::system::Bm25aCall;
-use crate::index_access::host::system::bm25a_mcxt_create_try;
-use crate::index_access::host::system::bm25a_phase_visit;
-use crate::index_access::host::system::bm25a_testing_knob;
-use crate::runs::cuts_api::sift_runs_cuts;
-use crate::runs::cuts_api::sift_runs_write_docs;
-use crate::runs::cuts_api::sift_runs_write_range;
-use crate::runs::entry::CSiftRunPlan;
-use crate::runs::entry::sift_merge_term_bytes;
-use crate::runs::entry::sift_runs_close;
-use crate::runs::entry::sift_runs_splittable;
-use crate::runs::segs_api::sift_seg_read_plan_add;
-use crate::runs::segs_api::sift_seg_read_plan_fits;
-use crate::runs::segs_api::sift_segs_write_range;
+use crate::index_access::host::build::BuildStorage;
+use crate::index_access::host::build::{
+    Bm25aRangesInfo, bm25a_leaf_ranges, bm25a_ranges_info, bm25a_ranges_wait_try,
+};
+use crate::index_access::host::system::{
+    Bm25aCall, bm25a_mcxt_create_try, bm25a_phase_visit, bm25a_testing_knob,
+};
+use crate::planner_maintenance::pg_syms::shm_mq_detach;
+use crate::runs::cuts_api::{sift_runs_cuts, sift_runs_write_docs, sift_runs_write_range};
+use crate::runs::entry::{
+    CSiftRunPlan, sift_merge_term_bytes, sift_runs_close, sift_runs_splittable,
+};
+use crate::runs::segs_api::{
+    sift_seg_read_plan_add, sift_seg_read_plan_fits, sift_segs_write_range,
+};
 use crate::runs::{CSiftRun, CSiftSpoolRef, CSiftTermCut, sift_runs_reader_mem};
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment, SIFT_TERM_INLINE, SIFT_TERM_POS};
 use crate::seg_api::{
@@ -59,43 +51,28 @@ use crate::writer::{
     CSiftSegmentWriter, sift_segw_range_postings, sift_segw_range_terms, sift_segw_spool,
 };
 use crate::{SiftSegEntry, SiftTermInfo};
-use sift_pg_core::sys::shm::bm25_runs::CSegReadPlan;
-
-pub(crate) use crate::index_access::build::io::build_forget_file_rs;
-pub(crate) use crate::index_access::build::io::build_home_merge_progress_rs;
-pub(crate) use crate::index_access::build::io::build_par_adopt_runs_rs;
-pub(crate) use crate::index_access::build::io::build_par_hand_over_rs;
-pub(crate) use crate::index_access::build::io::build_run_meta_rs;
-pub(crate) use crate::index_access::build::io::build_run_set_level_rs;
-pub(crate) use crate::index_access::build::io::build_unique_part_read_rs;
-pub(crate) use crate::index_access::build::io::build_unique_spool_export_rs;
-pub(crate) use crate::index_access::build::io::build_unique_spool_write_rs;
-pub(crate) use crate::index_access::build::io::extract_doc_run_io_rs;
-
-use crate::consts::{
-    KNOB_RANGE_BYTES, MAX_MERGE_FANIN, MAX_RANGES, RANGE_QUEUE_BYTES, RANGES_PER_PARTICIPANT,
-    WAIT_RANGE_FIN,
-};
-use crate::index_access::build::io::fmt_cstr_buf;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_bm25::SIFT_MAX_TERM_BYTES;
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_MEM_MIN_MAINT_BYTES;
-
+use sift_pg_core::sys::shm::bm25_runs::CSegReadPlan;
 const RANGE_MESSAGE_BYTES: usize = RANGE_QUEUE_BYTES / 2;
 const RANGE_BYTES: u64 = 512 * 1024;
 const WAIT_FST_FIN: c_int = 4;
 const WAIT_STREAM_DONE: c_int = 5;
 const VISIT_WRITE_TERMS: c_int = 16;
-
 #[cfg(feature = "testing")]
 thread_local! {
     static LAST_RUN_PLAN: core::cell::RefCell<Option<CSiftRunPlan>> =
         const { core::cell::RefCell::new(None) };
 }
-
 #[inline]
 fn fmt_rfile(buf: &mut [u8; 48], g: c_int, r: c_int, k: char) -> *const c_char {
     fmt_cstr_buf(buf, format_args!("sift-range-{g}-{r}-{k}"))
 }
-
 #[inline]
 unsafe fn open_range_spool(
     arena: *mut c_void,
@@ -115,7 +92,6 @@ unsafe fn open_range_spool(
     }
     sp
 }
-
 #[inline]
 pub(crate) unsafe fn mcxt_enter_small(
     name: *const c_char,
@@ -131,9 +107,7 @@ pub(crate) unsafe fn mcxt_enter_small(
         (cx.cast(), old.cast())
     }
 }
-
 pub(crate) use crate::query_api::check_r3 as check_st;
-
 #[inline]
 pub(crate) unsafe fn rng_field(
     sh: *mut c_void,
@@ -143,54 +117,43 @@ pub(crate) unsafe fn rng_field(
     let mut a = Bm25aCall::new((sh,)).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `bm25a_leaf_ranges(11, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
     let st = unsafe { bm25a_leaf_ranges(11, &mut a, &mut eb) };
     check_st(st, &eb);
     a
 }
-
 #[inline]
 pub(crate) unsafe fn build_storage(shared: *const c_void) -> BuildStorage {
     let mut storage = BuildStorage::default();
     unsafe { crate::index_access::host::build::bm25a_build_storage(shared, &mut storage) };
     storage
 }
-
 #[inline]
 fn queue_call<T: Copy + Default>(mut call: impl FnMut() -> T) -> T {
     let mut result = T::default();
     unsafe { crate::query_api::checked_call(|err| guarded_status(err, || result = call())) };
     result
 }
-
 #[inline]
 unsafe fn rwait_checked(sh: *mut c_void, kind: c_int, arg: c_int) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `bm25a_ranges_wait_try` is `SIFT_HOST_TRY`-guarded.
     let st = unsafe { bm25a_ranges_wait_try(sh, kind, arg, &mut eb) };
     check_st(st, &eb);
 }
-
 struct RangeSend {
     mq: *mut c_void,
     used: usize,
     buf: [u8; RANGE_MESSAGE_BYTES],
 }
-
 struct RangeRecv {
     mq: *mut c_void,
     left: usize,
     at: *const u8,
 }
-
 fn rsend_flush(s: &mut RangeSend) {
-    // SAFETY: sends buffered bytes over `shm_mq` via guarded C leaf.
     unsafe { queue_call(|| send_range(s.mq, &s.buf[..s.used])) };
     s.used = 0;
 }
-
 unsafe extern "C" fn rsend_bytes(arg: *mut c_void, data: *const c_void, mut len: usize) {
-    // SAFETY: `arg` points to a live `RangeSend` and `data[..len]` is readable.
     unsafe {
         let s = &mut *arg.cast::<RangeSend>();
         let mut p = data.cast::<u8>();
@@ -206,14 +169,12 @@ unsafe extern "C" fn rsend_bytes(arg: *mut c_void, data: *const c_void, mut len:
         }
     }
 }
-
 unsafe extern "C" fn rsend_term(
     arg: *mut c_void,
     t: *const u8,
     l: c_int,
     info: *const SiftTermInfo,
 ) {
-    // SAFETY: serializes term header and optional inline positions to `RangeSend`.
     unsafe {
         let b = l as u8;
         rsend_bytes(arg, (&raw const b).cast(), 1);
@@ -226,9 +187,7 @@ unsafe extern "C" fn rsend_term(
         }
     }
 }
-
 unsafe extern "C" fn rrecv_bytes(arg: *mut c_void, data: *mut c_void, mut len: usize) {
-    // SAFETY: `arg` points to a live `RangeRecv` and `data[..len]` is writable.
     unsafe {
         let r = &mut *arg.cast::<RangeRecv>();
         let mut d = data.cast::<u8>();
@@ -245,9 +204,7 @@ unsafe extern "C" fn rrecv_bytes(arg: *mut c_void, data: *mut c_void, mut len: u
         }
     }
 }
-
 unsafe fn rclose_ent(sh: *mut c_void, g: c_int, i: c_int, ent: *mut c_void) {
-    // SAFETY: closes `ent` spool and deletes it if last reader.
     unsafe {
         pg_spool_close(ent);
         let last = rng_field(sh, 7, |a| a.i[1] = i64::from(i)).b[0];
@@ -264,7 +221,6 @@ unsafe fn rclose_ent(sh: *mut c_void, g: c_int, i: c_int, ent: *mut c_void) {
         }
     }
 }
-
 unsafe fn rwrite_terms(
     sh: *mut c_void,
     idx: *mut HostRel,
@@ -272,7 +228,6 @@ unsafe fn rwrite_terms(
     rw: *mut CSiftSegmentWriter,
     budget: usize,
 ) {
-    // SAFETY: writes terms of range `i` from runs or segments into `rw`.
     unsafe {
         let mut rinfo = Bm25aRangesInfo::default();
         bm25a_ranges_info(sh, &mut rinfo);
@@ -387,7 +342,6 @@ unsafe fn rwrite_terms(
         }
     }
 }
-
 pub(crate) unsafe fn ranges_write_one_rs(
     sh: *mut c_void,
     idx: *mut HostRel,
@@ -395,7 +349,6 @@ pub(crate) unsafe fn ranges_write_one_rs(
     i: c_int,
     budget: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: encodes one term range into shared spools inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
@@ -432,9 +385,7 @@ pub(crate) unsafe fn ranges_write_one_rs(
         })
     }
 }
-
 pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<(), SiftError> {
-    // SAFETY: streams range entry spools into shared FST spool inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
@@ -518,13 +469,11 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
         })
     }
 }
-
 pub(crate) unsafe fn ranges_stream_worker_rs(
     sh: *mut c_void,
     idx: *mut HostRel,
     seg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: streams resident ranges over `shm_mq` inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
@@ -563,9 +512,7 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
         })
     }
 }
-
 pub(crate) unsafe fn ranges_stitch_plan_fits_rs(sh: *const c_void) -> bool {
-    // SAFETY: checks whether segment read plan fits leader budget.
     unsafe {
         let mut rinfo = Bm25aRangesInfo::default();
         bm25a_ranges_info(sh, &mut rinfo);
@@ -581,14 +528,12 @@ pub(crate) unsafe fn ranges_stitch_plan_fits_rs(sh: *const c_void) -> bool {
         sift_seg_read_plan_fits(&plan, cand)
     }
 }
-
 pub(crate) unsafe fn ranges_stitch_one_rs(
     sh: *mut c_void,
     sw: *mut c_void,
     g: c_int,
     i: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: adopts range `i` postings and entries into `sw` inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
@@ -642,7 +587,6 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
         })
     }
 }
-
 pub(crate) unsafe fn ranges_stitch_finish_rs(
     sh: *mut c_void,
     sw: *mut c_void,
@@ -650,7 +594,6 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
     external_fst: bool,
     entry_out: *mut SiftSegEntry,
 ) -> Result<(), SiftError> {
-    // SAFETY: finishes segment writer and adopts external FST spool if enabled.
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
@@ -684,7 +627,6 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ranges_prepare_write_rs(
     sh: *mut c_void,
@@ -699,7 +641,6 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
     splittable_out: &mut bool,
     plan_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: probes run splittability and computes term cuts inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_call(|| {
             let rs = runs.cast::<*mut CSiftRun>();
@@ -759,7 +700,6 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ranges_exec_write_rs(
     sh: *mut c_void,
@@ -779,7 +719,6 @@ pub(crate) unsafe fn ranges_exec_write_rs(
     entry: *mut SiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: orchestrates leader range writing/streaming/stitching inside `SIFT_HOST_TRY`.
     unsafe {
         guarded_status(err, || {
             let mut eb = SiftErrBuf::zeroed();

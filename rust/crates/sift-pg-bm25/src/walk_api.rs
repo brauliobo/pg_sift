@@ -1,14 +1,3 @@
-//! Direct C-ABI entrypoint for `sift_seg_walk` (replaces `src/bm25/bridge/walk.c`).
-
-use crate::query_api::checked_call;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_bm25::posting::tf::CGroupBounds;
-
 use crate::bitmap_api::cur_next as sift_next;
 use crate::chunk::sift_grp_tids;
 use crate::dict_api::CSiftDict;
@@ -34,6 +23,7 @@ use crate::posting_api::{
 };
 use crate::posting_tf_api::{sift_post_bounds, sift_post_check, sift_post_group_tf};
 use crate::query_api::check_r3;
+use crate::query_api::checked_call;
 use crate::seg_abi::{
     CDocCache, CDocMap, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT, SIFT_SB_PAGES,
     SIFT_SEGFMT_F21, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
@@ -47,14 +37,18 @@ use crate::walk_post::{
 };
 use crate::walk_verify_api::{verify_dead2, verify_live, verify_live2};
 use crate::{SiftAnalyzerConfig, SiftTermInfo};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_bm25::posting::tf::CGroupBounds;
 const SIFT_DICT_BLOCK: u64 = 32;
 use crate::consts::{
     SIFT_DF_CLASSES, SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_MAX_TERM_BYTES,
     SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_STEM_TS, SIFT_TERM_INLINE, SIFT_TERM_POS,
 };
 use crate::seg_abi::SIFT_SEC_DOCMAP;
-
 /// C-ABI mirror of `SiftSegStats` in `src/bm25/segment/segment.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -65,7 +59,6 @@ pub struct CSiftSegStats {
     pub cls: [SiftDfClassStats; SIFT_DF_CLASSES],
     pub parts: SiftPartStats,
 }
-
 /// C-ABI mirror of `SiftLiveHeaderData` in `src/core/f1/page.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -73,8 +66,6 @@ pub(super) struct CSiftLiveHeaderData {
     pub(super) nsb: u32,
     pub(super) ndead: u32,
 }
-
-/// C-ABI callback matching `SiftWalkVisit` in `src/bm25/segment/segment.h`.
 pub type SiftWalkVisitFn = Option<
     unsafe extern "C" fn(
         *mut c_void,
@@ -87,22 +78,16 @@ pub type SiftWalkVisitFn = Option<
         c_int,
     ),
 >;
-
-use crate::dispatch::io::pg_analyzer_cfg_from_index;
-pub(super) use crate::dispatch::io::pg_live2_bounds_header;
-pub(super) use crate::dispatch::io::pg_live2_dead_all;
-use crate::dispatch::io::pg_walk_visit_try;
-use crate::dispatch::io::seg_corrupt_msg;
-pub(super) use crate::dispatch::io::seg_live_copy;
-pub(super) use crate::dispatch::io::seg_live2_dirty;
-pub(super) use crate::dispatch::io::seg_live2_header;
-use crate::dispatch::io::seg_maint_budget;
-
+use crate::dispatch::io::{
+    pg_analyzer_cfg_from_index, pg_walk_visit_try, seg_corrupt_msg, seg_maint_budget,
+};
+pub(super) use crate::dispatch::io::{
+    pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty, seg_live2_header,
+};
 #[inline]
 pub(super) const fn typealign8(v: u64) -> u64 {
     (v + 7) & !7
 }
-
 pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::Arguments<'_>) -> ! {
     struct WalkBuf {
         b: [u8; 384],
@@ -122,7 +107,6 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
     };
     let _ = core::fmt::Write::write_fmt(&mut out, args);
     out.b[out.n] = 0;
-    // SAFETY: reports segment corruption error with zero live `Drop` locals.
     unsafe {
         checked_call(|eb| {
             seg_corrupt_msg(
@@ -135,14 +119,10 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
     };
     unreachable!()
 }
-
 pub(super) unsafe fn walk_corrupt(seg: *mut CSiftSegment, msg: &str) -> ! {
-    // SAFETY: delegates to `walk_corrupt_fmt`.
     unsafe { walk_corrupt_fmt(seg, format_args!("{msg}")) }
 }
-
 pub(super) unsafe fn dl_row_of(dm: *mut CDocMap, page: c_int, eb: &mut SiftErrBuf) -> *const u16 {
-    // SAFETY: expands row if compressed (dlcode != 0) or returns row pointer directly.
     unsafe {
         let p = page as usize;
         if (*dm).dlcode == 0 {
@@ -155,7 +135,6 @@ pub(super) unsafe fn dl_row_of(dm: *mut CDocMap, page: c_int, eb: &mut SiftErrBu
         (*dm).xdl.add((*(*dm).ix).xoff[p] as usize)
     }
 }
-
 pub(super) struct Walk {
     pub(super) seg: *mut CSiftSegment,
     pub(super) ref_s: CSiftScoreRef,
@@ -174,15 +153,12 @@ pub(super) struct Walk {
     pub(super) prevlen: c_int,
     pub(super) nslots: u32,
 }
-
 fn walk_docs(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: walks every SB in `docmap(seg)` and verifies doc counts & dl totals.
     unsafe {
-        let seg = w.seg;
-        let mut dm = ptr::null_mut();
+        let (seg, mut dm) = (w.seg, ptr::null_mut());
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
-        let mut sum: u64 = 0;
+        let mut sum = 0u64;
         for i in 0..i64::from((*dm).nsb) {
             check_r3(sift_rs_r3_load_sb(seg, dm, i, &mut eb), &eb);
             check_r3(sift_rs_r3_index_sb(seg, dm, &mut eb), &eb);
@@ -200,7 +176,7 @@ fn walk_docs(w: &mut Walk) {
                 };
                 if !row.is_null() {
                     let mut bad_off: c_int = 0;
-                    let mut bad_dl: u16 = 0;
+                    let mut bad_dl = 0u16;
                     let rb = sift_bm25::segment::dl_row_bytes((*dm).dlcode, ix.rowlen[p] as usize)
                         as u64;
                     (*w.st).parts.docmap_dl += rb;
@@ -238,7 +214,6 @@ fn walk_docs(w: &mut Walk) {
         }
     }
 }
-
 unsafe fn check_record(
     w: &mut Walk,
     pr: *mut crate::pos_api::CSiftPosReader,
@@ -249,11 +224,8 @@ unsafe fn check_record(
     tf: u8,
     dl: u16,
 ) {
-    // SAFETY: verifies one position record for `(term, rank, key, tf, dl)`.
     unsafe {
-        let mut reclen: u32 = 0;
-        let mut cnt: u32 = 0;
-        let mut last: u32 = 0;
+        let (mut reclen, mut cnt, mut last) = (0u32, 0u32, 0u32);
         let ckpt = sift_post_pos_ckpt_ok(pr, rank);
         let rec = sift_post_pos_next(pr, &mut reclen);
         let end = rec.add(reclen as usize);
@@ -281,7 +253,6 @@ unsafe fn check_record(
         }
     }
 }
-
 unsafe extern "C" fn walk_term_cb(
     arg: *mut c_void,
     term: *const c_char,
@@ -290,7 +261,6 @@ unsafe extern "C" fn walk_term_cb(
 ) -> bool {
     let w = arg.cast::<Walk>();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: walks and optionally verifies one dictionary term and all its postings.
     unsafe {
         let seg = (*w).seg;
         let old = pg_mcxt_switch((*w).tcxt);
@@ -359,8 +329,7 @@ unsafe extern "C" fn walk_term_cb(
         };
         let mut nb: c_int = 0;
         let b = sift_post_bounds(c, &mut nb);
-        let mut ng: u32 = 0;
-        let mut nrows: u32 = 0;
+        let (mut ng, mut nrows) = (0u32, 0u32);
         sift_post_group_stats(c, &mut ng, &mut nrows);
         sift_rs_walk_account_term(
             &raw mut (*(*w).st).parts,
@@ -374,8 +343,7 @@ unsafe extern "C" fn walk_term_cb(
             sift_post_fmt11_bytes(c),
         );
         let mut bi: c_int = 0;
-        let mut n: u32 = 0;
-        let mut prev: u64 = 0;
+        let (mut n, mut prev) = (0u32, 0u64);
         let cur = sift_post_cursor(c);
         let mut nf: c_int = 0;
         if (*w).verify {
@@ -419,7 +387,7 @@ unsafe extern "C" fn walk_term_cb(
                 sift_rs_r3_sbdocs_get(&raw mut (*w).dc, (*g).gid, &mut docs, &mut eb),
                 &eb,
             );
-            let mut bad_idx: u32 = 0;
+            let mut bad_idx = 0u32;
             let bad_rc = sift_rs_walk_check_tids((*w).tids, k, (*g).gid, n, prev, &mut bad_idx);
             if bad_rc == 1 {
                 let bt = *(*w).tids.add(bad_idx as usize);
@@ -455,8 +423,7 @@ unsafe extern "C" fn walk_term_cb(
                 (*w).ref_s.avgdl
             };
             for j in 0..(k as usize) {
-                let mut slot: u32 = 0;
-                let mut dl_v: u16 = 0;
+                let (mut slot, mut dl_v) = (0u32, 0u16);
                 let tid = *(*w).tids.add(j);
                 check_r3(
                     sift_rs_r3_sbdocs_raw(
@@ -503,8 +470,7 @@ unsafe extern "C" fn walk_term_cb(
                 }
             }
             if (*w).verify {
-                let mut b_idx: u32 = 0;
-                let mut b_ub: u8 = 0;
+                let (mut b_idx, mut b_ub) = (0u32, 0u8);
                 if !sift_rs_walk_verify_group_bounds(
                     (*w).ref_s.k1,
                     (*w).ref_s.b,
@@ -586,11 +552,6 @@ unsafe extern "C" fn walk_term_cb(
         true
     }
 }
-
-/// Walks and optionally verifies an entire BM25 segment (`sift_seg_walk`).
-///
-/// # Safety
-/// `seg`, `ref_p`, and `st` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_walk(
     seg: *mut CSiftSegment,
@@ -601,7 +562,6 @@ pub unsafe extern "C" fn sift_seg_walk(
     arg: *mut c_void,
 ) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: walks docmap, liveness, dictionary, postings, and optional field lengths.
     unsafe {
         ptr::write_bytes(st_out, 0, 1);
         let mut ref_s = *ref_p;

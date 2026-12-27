@@ -1,31 +1,18 @@
-//! Rust orchestration replacing the list, predicate executor, and tuplesort
-//! loops from `src/host_pg/f2_scope_pg_cfg_leaf.c`.
-
-use core::ffi::{CStr, c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::host::p_list_len;
-use crate::host::p_list_nth;
-use crate::shared::CColView;
-
-use crate::scope::store::cfg::structs::CChunkRef;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CGranuleView;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::host::{p_list_len, p_list_nth};
+use crate::scope::store::cfg::structs::{CChunkRef, CF2Store, CGranuleView, CScopeCfgFull};
 use crate::scope::store::map_cells::CSiftScopeMapMeasure;
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_list_append_int;
-use crate::scope::store::pg::phase_stats::sift_pg_col_value_lanes;
-use crate::scope::store::pg::phase_stats::sift_pg_list_has_int;
-use crate::scope::store::pg::phase_stats::sift_pg_store_is_table;
-use crate::scope::store::slot_abi::CScopeRowsFull;
-use crate::scope::store::slot_abi::CScopeSlotFull;
-use crate::scope::store::structs::CScopeParts;
-use crate::scope::store::structs::CScopeSlot;
-
+use crate::scope::store::pg::phase_stats::{
+    sift_pg_col_value_lanes, sift_pg_list_has_int, sift_pg_store_is_table,
+};
+use crate::scope::store::slot_abi::{CScopeRowsFull, CScopeSlotFull};
+use crate::scope::store::structs::{CScopeParts, CScopeSlot};
+use crate::shared::CColView;
+use core::ffi::{CStr, c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(C)]
 struct ScopePredicate {
     es: *mut c_void,
@@ -37,7 +24,6 @@ struct ScopePredicate {
     null_leaf: i32,
     want_null: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct VariantExcEntry {
@@ -47,9 +33,7 @@ struct VariantExcEntry {
     payload_off: u32,
 }
 const _: () = assert!(size_of::<VariantExcEntry>() == 8);
-
 /* ---- Indkey / List / Pull-Var / Map-Measure Matching ---- */
-
 pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att: i16) -> i32 {
     let mut a_p1 = core::ptr::null_mut();
     let _ =
@@ -62,7 +46,6 @@ pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att:
     }
     -1
 }
-
 pub(crate) unsafe fn sift_pg_list_has_str(list: *const c_void, s: *const c_char) -> bool {
     let target = unsafe { CStr::from_ptr(s) }.to_bytes();
     let n = p_list_len(list as usize as u64);
@@ -74,7 +57,6 @@ pub(crate) unsafe fn sift_pg_list_has_str(list: *const c_void, s: *const c_char)
     }
     false
 }
-
 pub(crate) unsafe fn sift_pg_pull_var_attnos(
     pred: *const c_void,
     atts_out: *mut *mut i32,
@@ -105,7 +87,6 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
         }
         for i in 0..n {
             let v = p_list_nth(vars as usize as u64, i) as usize as *mut c_void;
-
             unsafe {
                 *arr.add(i) = crate::scope::store::pg::reads::sift_f2s_pg_pull_var_attnos(v) as i32
             };
@@ -117,7 +98,6 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_mm_match_list(
     c: *const CScopeCfgFull,
     base_meas: i32,
@@ -131,7 +111,6 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
     for i in 0..n {
         let b = p_list_nth(ms as usize as u64, i);
         let p0 = p_list_nth(b, 0) as usize as *mut c_void;
-
         let sl = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_int_val(p0) as i32 };
         if sl < base_meas
             || sl >= cfg.shape.nmeas as i32
@@ -144,7 +123,6 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
         let m = unsafe { &(*cfg.map_meas).entry[(sl - base_meas) as usize] };
         let p1 = p_list_nth(b, 1) as usize as *mut c_void;
         let p2 = p_list_nth(b, 2) as usize as *mut c_void;
-
         let val_leaf_1 = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_int_val(p1) as i32 };
         let mut q2_p1 = core::ptr::null_mut();
         let key_str = unsafe {
@@ -164,9 +142,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
     }
     SiftStatus::Ok
 }
-
 /* ---- Predicate Executor Orchestration ---- */
-
 unsafe fn pred_lf(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
@@ -174,7 +150,6 @@ unsafe fn pred_lf(
     ph_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ph = -1i32;
         crate::try_status!(host_try_copy(err, || {
@@ -206,7 +181,6 @@ unsafe fn pred_lf(
         SiftStatus::Ok
     }
 }
-
 unsafe fn pred_null_match(
     p: &CScopeParts,
     nl: bool,
@@ -236,7 +210,6 @@ unsafe fn pred_null_match(
     *ok_out = res != 0;
     SiftStatus::Ok
 }
-
 unsafe fn pred_match(
     p: *mut CScopeParts,
     vws: *const CColView,
@@ -247,7 +220,6 @@ unsafe fn pred_match(
     mt_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &*(*p).predicate.cast::<ScopePredicate>();
         let mut ba_p2 = core::ptr::null_mut();
@@ -332,13 +304,11 @@ unsafe fn pred_match(
         st_q
     }
 }
-
 pub(crate) unsafe fn sift_pg_pred_init(
     p_in: *const CScopeParts,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
         let p = &*p_in;
@@ -350,7 +320,6 @@ pub(crate) unsafe fn sift_pg_pred_init(
             Ok(p) => p,
             Err(st) => return st,
         };
-
         let natts = crate::scope::store::pg::reads::sift_f2s_pg_rel_natts(p.heap.cast()) as usize;
         let leaves = crate::f2::scope::store::common::host_alloc_cur(
             (natts + 1) * size_of::<i32>(),
@@ -405,7 +374,6 @@ pub(crate) unsafe fn sift_pg_pred_init(
             if plain {
                 (*pr).null_leaf = lf;
                 (*pr).want_null = nt_u2 != 0;
-
                 is_nt = true;
             }
         }
@@ -430,7 +398,6 @@ pub(crate) unsafe fn sift_pg_pred_init(
                     err,
                 )
             );
-
             (*pr).null_leaf = -1;
             (*pr).es = ei_p2;
             (*pr).qual = ei_p3;
@@ -441,7 +408,6 @@ pub(crate) unsafe fn sift_pg_pred_init(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_pg_pred_want(
     p_in: *mut CScopeParts,
     s_in: *mut CScopeSlot,
@@ -465,7 +431,6 @@ pub(crate) unsafe fn sift_pg_pred_want(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_pred_slab(
     p_in: *mut CScopeParts,
     rb: *const c_void,
@@ -473,7 +438,6 @@ pub(crate) unsafe fn sift_pg_pred_slab(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = p_in;
         let pr_ptr = (*p).predicate.cast::<ScopePredicate>();
@@ -523,7 +487,6 @@ pub(crate) unsafe fn sift_pg_pred_slab(
         st
     }
 }
-
 pub(crate) unsafe fn sift_pg_pred_filter(
     p_in: *mut CScopeParts,
     s_in: *mut CScopeSlot,
@@ -533,7 +496,6 @@ pub(crate) unsafe fn sift_pg_pred_filter(
     any_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = p_in;
         let s = s_in;
@@ -720,9 +682,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
         SiftStatus::Ok
     }
 }
-
 /* ---- Tuplesort Orchestration ---- */
-
 pub(crate) unsafe fn sift_pg_mm_sort_begin(
     work_kb: i32,
     out: *mut *mut c_void,
@@ -740,7 +700,6 @@ pub(crate) unsafe fn sift_pg_mm_sort_begin(
         st
     }
 }
-
 pub(crate) unsafe fn sift_pg_mm_sort_put_rec(
     sort: *mut c_void,
     m: *const CSiftScopeMapMeasure,
@@ -756,7 +715,6 @@ pub(crate) unsafe fn sift_pg_mm_sort_put_rec(
         )
     }
 }
-
 pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
     sort: *mut c_void,
     im_out: *mut *mut CSiftScopeMapMeasure,
@@ -769,7 +727,6 @@ pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
         *ic_out = ptr::null_mut();
         *n_out = 0;
     }
-
     crate::try_status!(unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_tuplesort_performsort(sort, err)
     });
@@ -794,7 +751,6 @@ pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
         im.push(rec);
         ic.push(ga_u2);
     }
-
     crate::try_status!(unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_tuplesort_end(sort, err)
     });

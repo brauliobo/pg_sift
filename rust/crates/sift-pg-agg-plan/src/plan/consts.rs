@@ -1,5 +1,3 @@
-//! Shared C-ABI constants for `agg::plan`.
-
 pub use crate::abi::consts::{
     AGG_REFUSE_COST, AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, AGGKIND_NORMAL,
     BMS_SINGLETON, BTREE_AM_OID, END_TIMESTAMP, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ,
@@ -19,22 +17,11 @@ pub use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::par::SAGG_OUT_KEY;
 pub use sift_pg_agg_exec::consts::{PG_CATALOG_NAMESPACE, SVX_CONST, SVX_NULL};
-pub use sift_pg_agg_exec::shared::plan::consts::OUTER_VAR;
-pub use sift_pg_agg_exec::shared::plan::consts::PVC_RECURSE_PLACEHOLDERS;
-pub use sift_pg_agg_exec::shared::plan::consts::SDB_OK;
-pub use sift_pg_agg_exec::shared::plan::consts::SIFT_AGG_PGX_RELID;
-pub use sift_pg_agg_exec::shared::plan::consts::SSC_INT;
-pub use sift_pg_agg_exec::shared::plan::consts::SVD_NUM_EXPR;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_AGGREF;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_BOOLEXPR;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_CONST;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_FUNCEXPR;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_NULLTEST;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_OPEXPR;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_PARAM;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_PHV;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_VAR;
-pub use sift_pg_agg_exec::shared::plan::consts::TAG_WINDOWFUNC;
+pub use sift_pg_agg_exec::shared::plan::consts::{
+    OUTER_VAR, PVC_RECURSE_PLACEHOLDERS, SDB_OK, SIFT_AGG_PGX_RELID, SSC_INT, SVD_NUM_EXPR,
+    TAG_AGGREF, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM,
+    TAG_PHV, TAG_VAR, TAG_WINDOWFUNC,
+};
 pub use sift_pg_base::abi::engine::plan::{
     AGG_REFUSE_NO_SOURCE, CMD_SELECT, IS_NULL, JOIN_INNER, LIMIT_OPTION_COUNT, RELOPT_JOINREL,
     RELOPT_OTHER_MEMBER_REL,

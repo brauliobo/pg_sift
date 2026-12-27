@@ -18,12 +18,8 @@ pub mod reference_header;
 pub mod store_metadata;
 #[cfg(feature = "testing")]
 pub mod test_sql;
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
+#[cfg(feature = "testing")]
+use crate::pg_args::PgArgs as TestArgs;
 pub(crate) use crate::scope::store::pg::abs::*;
 pub(crate) use crate::scope::store::pg::bridge::*;
 pub(crate) use crate::scope::store::pg::lin::*;
@@ -34,10 +30,9 @@ pub(crate) use crate::scope::store::pg::pred::*;
 pub(crate) use crate::scope::store::pg::probe::*;
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::test_sql::sift_pg_w6a_md5_hex;
-
-#[cfg(feature = "testing")]
-use crate::pg_args::PgArgs as TestArgs;
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     pub(crate) fn sift_f2s_host_try(
         f: unsafe extern "C" fn(*mut c_void),
@@ -46,12 +41,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(crate) fn sift_f2s_phase_visit(id: u32);
 }
-
 pub(crate) use crate::host::sift_col_meta_read;
-
-/// Executes a closure statically verified to have zero `Drop` glue inside
-/// `SIFT_HOST_TRY`/`SIFT_HOST_CATCH` so any nested PG `ereport(ERROR)` is
-/// converted into `SiftStatus` + `SiftErrBuf` without crossing Rust `Drop` frames.
 #[inline]
 pub(crate) unsafe fn host_try_copy<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
     const { assert!(!core::mem::needs_drop::<F>()) };
@@ -62,23 +52,19 @@ pub(crate) unsafe fn host_try_copy<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> S
     let f = core::mem::ManuallyDrop::new(f);
     unsafe { sift_f2s_host_try(tramp::<F>, (&raw const f).cast_mut().cast(), err) }
 }
-
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) unsafe fn pg_t(op: u32, a: &mut TestArgs, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::scope::store::pg::test_sql::invoke(op, a, err) }
 }
-
 #[inline]
 pub(crate) fn pg_cur_mcxt() -> *mut HostMemCtx {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_current_memory_context() }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_close_share(rel: *mut HostRel) {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_table_close(rel.cast(), 1) };
 }
-
 #[inline]
 pub(crate) unsafe fn pg_alloc_raw<T>(
     n: usize,
@@ -95,17 +81,17 @@ pub(crate) unsafe fn pg_alloc_raw<T>(
         Ok(out)
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_alloc_copy<T: Copy>(
     src: &[T],
     err: *mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
-    let out = unsafe { pg_alloc_raw::<T>(src.len(), false, err) }?;
-    unsafe { sift_pg_base::guard::write_slice(out, src.as_ref()) };
-    Ok(out)
+    unsafe {
+        let out = (pg_alloc_raw::<T>(src.len(), false, err))?;
+        sift_pg_base::guard::write_slice(out, src.as_ref());
+        Ok(out)
+    }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     a: &[A],
@@ -133,7 +119,6 @@ pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn pg_cd_iter_init(
     it: &mut [u64; 9],
@@ -146,7 +131,6 @@ pub(crate) unsafe fn pg_cd_iter_init(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_open_keymap_rel(
     sub: u64,
@@ -159,7 +143,6 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     oid_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
         let mut a_i1: i64 = 0;
@@ -209,7 +192,6 @@ pub(crate) unsafe fn pg_open_keymap_rel(
         st2
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_copy_val<T>(val: &T, dst: *mut c_void) {
     unsafe {
@@ -220,7 +202,6 @@ pub(crate) unsafe fn pg_copy_val<T>(val: &T, dst: *mut c_void) {
         );
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
     src: &[T],
@@ -228,20 +209,19 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if src.is_empty() {
-        return SiftStatus::Ok;
-    }
-    let out = match unsafe { pg_alloc_copy(src, err) } {
-        Ok(p) => p,
-        Err(st) => return st,
-    };
     unsafe {
+        if src.is_empty() {
+            return SiftStatus::Ok;
+        }
+        let out = match pg_alloc_copy(src, err) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
         *ptr_out = out;
         *n_out = src.len() as u32;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn pg_mcxt_enter(
     parent: *mut HostMemCtx,

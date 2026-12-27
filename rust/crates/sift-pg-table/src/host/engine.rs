@@ -1,8 +1,5 @@
-//! Calls from the table code into the engine layer.
-
 use core::ffi::{c_char, c_void};
 use sift_abi::ffi::CItemPointerData;
-
 host_table! {
 engine EngineHost;
 #[allow(non_snake_case)]
@@ -47,11 +44,9 @@ c_unsafe fn sift_quar_table() -> *mut c_void;
 rs_safe fn slot_tid() -> usize;
 rs_unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8;
 }
-
 pub(crate) unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
     unsafe { (*tid).to_u64() }
 }
-
 pub(crate) unsafe fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
     unsafe { tid.write(CItemPointerData::from_u64(key)) }
 }

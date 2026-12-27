@@ -1,5 +1,4 @@
 use super::*;
-
 /// Exact C-ABI mirror of `SiftParThreadArenas` in `src/core/scan_types.h`.
 #[repr(C, align(128))]
 #[derive(Debug)]
@@ -8,7 +7,6 @@ pub struct CParThreadArenas {
     pub state: sift_pg_core::sys::runtime::shm_par::CShmArena,
     pub work: sift_pg_core::sys::runtime::shm_par::CShmArena,
 }
-
 /// Exact C-ABI mirror of `SiftParArenas` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -16,7 +14,6 @@ pub struct CParArenas {
     pub n: u32,
     pub w: [CParThreadArenas; sift_pg_base::abi::consts::SIFT_PAR_MAX_THREADS],
 }
-
 /// Exact C-ABI mirror of `SiftParRange` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -24,7 +21,6 @@ pub struct CParRange {
     pub lo: u32,
     pub hi: u32,
 }
-
 /// Exact C-ABI mirror of `SiftParCfg` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -34,7 +30,6 @@ pub struct CParCfg {
     pub items: u32,
     pub ring_slots: u32,
 }
-
 /// Exact C-ABI mirror of `SiftParOps` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,7 +46,5 @@ pub struct CParOps {
     pub finish: Option<FinishFn>,
     pub overflow_drain: Option<OverflowDrainFn>,
 }
-
 pub type SiftParJobFn = unsafe extern "C" fn(worker: c_int, ctx: *mut c_void);
-
 pub type SiftParStopFn = unsafe extern "C" fn(ctx: *mut c_void);

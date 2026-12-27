@@ -1,18 +1,11 @@
-//! Live Rust FFI implementations replacing:
-//! - `src/col/f2/scope/prebuilt.c`
-//! - `src/col/f2/scope/lineage.c`
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf};
-
 use super::{host_palloc, host_pfree, status_to_err};
 use crate::scope::store::lineage::remap::CSiftLineageGranMap;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_pg_base::host_result;
 const SIFT_CRC32C_POLY: u32 = 0x82F6_3B78;
 const SIFT_LINEAGE_MAGIC: u32 = 1_397_509_703;
 const SIFT_LINEAGE_VERSION: u16 = 1;
@@ -24,29 +17,13 @@ use crate::f2::consts::{
     SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_OVERFLOW,
 };
 use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
-
 #[cfg(feature = "testing")]
 static FAST_FLIP_STATS: [core::sync::atomic::AtomicI64; 3] =
     [const { core::sync::atomic::AtomicI64::new(0) }; 3];
-
-/// Exact C ABI layout of `SiftLineageLogHdr` (16 bytes).
-pub use crate::shared::CSiftLineageLogHdr;
-
-/// Exact C ABI layout of `SiftLineageEventHdr` (40 bytes).
-pub use crate::shared::CSiftLineageEventHdr;
-
-/// Exact C ABI layout of `SiftLineagePartRef` (32 bytes).
-pub use crate::shared::CSiftLineagePartRef;
-
-/// Exact C ABI layout of `SiftLineageFoldedRow` (24 bytes).
-pub use crate::shared::CSiftLineageFoldedRow;
-
-pub use sift_pg_f2_storage::host::CSiftLineageEvent;
-
-pub use sift_pg_f2_storage::host::CSiftLineageLog;
-
-pub use sift_pg_f2_storage::host::CSiftLineageFoldBuf;
-
+pub use crate::shared::{
+    CSiftLineageEventHdr, CSiftLineageFoldedRow, CSiftLineageLogHdr, CSiftLineagePartRef,
+};
+pub use sift_pg_f2_storage::host::{CSiftLineageEvent, CSiftLineageFoldBuf, CSiftLineageLog};
 const _: () = assert!(size_of::<CSiftLineageLogHdr>() == 16);
 const _: () = assert!(size_of::<CSiftLineageEventHdr>() == 40);
 const _: () = assert!(size_of::<CSiftLineagePartRef>() == 32);
@@ -54,20 +31,15 @@ const _: () = assert!(size_of::<CSiftLineageFoldedRow>() == 24);
 const _: () = assert!(size_of::<CSiftLineageEvent>() == 96);
 const _: () = assert!(size_of::<CSiftLineageLog>() == 40);
 const _: () = assert!(size_of::<CSiftLineageFoldBuf>() == 40);
-
-use crate::scope::store::lineage::rt::sift_f2b_hook_fold_buf_grow;
-use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_abort_run;
-use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_has_folded_run;
-use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_prune_run;
-use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_read_run;
-use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_retired_lossless_run;
-
+use crate::scope::store::lineage::rt::{
+    sift_f2b_hook_fold_buf_grow, sift_f2b_hook_lineage_abort_run,
+    sift_f2b_hook_lineage_has_folded_run, sift_f2b_hook_lineage_prune_run,
+    sift_f2b_hook_lineage_read_run, sift_f2b_hook_lineage_retired_lossless_run,
+};
 /* ---- 1. prebuilt.c ---- */
-
 #[inline]
 fn gf2_matrix_times(mat: &[u32; 32], mut vec: u32) -> u32 {
-    let mut sum = 0u32;
-    let mut i = 0usize;
+    let (mut sum, mut i) = (0u32, 0usize);
     while vec != 0 {
         if (vec & 1) != 0 {
             sum ^= mat[i];
@@ -77,15 +49,12 @@ fn gf2_matrix_times(mat: &[u32; 32], mut vec: u32) -> u32 {
     }
     sum
 }
-
 #[inline]
 fn gf2_matrix_square(square: &mut [u32; 32], mat: &[u32; 32]) {
     for (dst, &m) in square.iter_mut().zip(mat.iter()) {
         *dst = gf2_matrix_times(mat, m);
     }
 }
-
-/// Shift a CRC32C difference across `len` trailing zero bytes in O(log len) over GF(2).
 pub(crate) fn sift_rs_f2b_crc32c_shift_zeros(mut delta: u32, mut len: u64) -> u32 {
     if delta == 0 || len == 0 {
         return delta;
@@ -120,21 +89,14 @@ pub(crate) fn sift_rs_f2b_crc32c_shift_zeros(mut delta: u32, mut len: u64) -> u3
     }
     delta
 }
-
 #[cfg(feature = "testing")]
-/// Records fast-flip telemetry from `prebuilt` fast-flip path.
 pub(crate) fn sift_rs_f2b_fast_flip_note(spans: i64, bytes: i64) {
     use core::sync::atomic::Ordering::Relaxed;
     FAST_FLIP_STATS[0].fetch_add(1, Relaxed);
     FAST_FLIP_STATS[1].fetch_add(spans, Relaxed);
     FAST_FLIP_STATS[2].fetch_add(bytes, Relaxed);
 }
-
 #[cfg(feature = "testing")]
-/// Reads and optionally resets fast-flip stats for `sift_test_f2_fast_flip_stats`.
-///
-/// # Safety
-/// `out` must point to 3 writable `i64` values.
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_stats_get(reset: bool, out: *mut i64) {
     use core::sync::atomic::Ordering::Relaxed;
     let vals = if reset {
@@ -150,24 +112,17 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_stats_get(reset: bool, out: *mut i64)
             FAST_FLIP_STATS[2].load(Relaxed),
         ]
     };
-    // SAFETY: `out` has 3 writable `i64` elements.
     unsafe {
         *out = vals[0];
         *out.add(1) = vals[1];
         *out.add(2) = vals[2];
     }
 }
-
-pub(crate) use super::prebuilt_refresh::sift_f2b_hook_prebuildable_run as sift_rs_f2b_prebuildable;
-
-pub(crate) use super::prebuilt_refresh::sift_f2b_hook_validate_one_run as sift_rs_f2b_validate_one;
-
+pub(crate) use super::prebuilt_refresh::{
+    sift_f2b_hook_prebuildable_run as sift_rs_f2b_prebuildable,
+    sift_f2b_hook_validate_one_run as sift_rs_f2b_validate_one,
+};
 /* ---- 2. lineage.c ---- */
-
-/// Replaces `sift_f2s_lineage_fold_add` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// `buf` may be null or a valid `SiftLineageFoldBuf` pointer.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
     buf: *mut CSiftLineageFoldBuf,
@@ -177,7 +132,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
     old_row: u16,
     flags: u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if buf.is_null() {
             return Ok(());
@@ -205,7 +159,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
             b.rows = new_rows;
             b.cap = cap;
         }
-
         *b.rows.add(b.n as usize) = CSiftLineageFoldedRow {
             old_gen,
             tid,
@@ -213,35 +166,25 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
             old_row,
             flags,
         };
-
         b.n += 1;
         Ok(())
     }
 }
-
-/// Replaces `sift_f2s_lineage_parse_bytes` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// `raw` must cover `len` bytes; `log` and `ok_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
     raw: *mut u8,
     len: u64,
     log: *mut CSiftLineageLog,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(log, 0, 1);
         *ok_out = false;
-
         let hdr_sz = size_of::<CSiftLineageLogHdr>() as u64;
         if len < hdr_sz {
             return Ok(());
         }
         let mut hdr = CSiftLineageLogHdr::default();
-
         ptr::copy_nonoverlapping(raw, &raw mut hdr as *mut u8, hdr_sz as usize);
-
         if hdr.magic != SIFT_LINEAGE_MAGIC
             || hdr.version != SIFT_LINEAGE_VERSION
             || hdr.nevents > SIFT_LINEAGE_MAX_EVENTS
@@ -252,11 +195,9 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             if hdr_sz != len {
                 return Ok(());
             }
-
             (*log).hdr = hdr;
             (*log).raw = raw;
             *ok_out = true;
-
             return Ok(());
         }
         let nev = usize::from(hdr.nevents);
@@ -268,8 +209,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             | SIFT_LINEAGE_F_FOLDED_DELTA
             | SIFT_LINEAGE_F_OVERFLOW;
         let mut off = hdr_sz;
-        let mut prev_seq = 0u64;
-        let mut valid = true;
+        let (mut prev_seq, mut valid) = (0u64, true);
         let ev_hdr_sz = size_of::<CSiftLineageEventHdr>() as u64;
         for i in 0..nev {
             if len - off < ev_hdr_sz {
@@ -277,13 +217,11 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
                 break;
             }
             let mut eh = CSiftLineageEventHdr::default();
-
             ptr::copy_nonoverlapping(
                 raw.add(off as usize),
                 &raw mut eh as *mut u8,
                 ev_hdr_sz as usize,
             );
-
             off += ev_hdr_sz;
             let nfolded = u32::from(eh.nfolded_del) + u32::from(eh.nfolded_upd);
             if (eh.flags & !valid_ev_flags) != 0
@@ -336,8 +274,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
                 ptr::null_mut()
             };
             off += fold_bytes;
-
-            // Validate entries via unaligned reads (`raw` may have arbitrary alignment).
             let check_refs = |ptr: *const CSiftLineagePartRef, cnt: u16| -> bool {
                 (0..usize::from(cnt)).all(|j| ptr::read_unaligned(ptr.add(j)).pad == 0)
             };
@@ -374,7 +310,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
                 valid = false;
                 break;
             }
-
             let ev = &mut *events.add(i);
             ev.hdr = eh;
             ev.old_parts = old_parts;
@@ -386,54 +321,35 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             host_pfree(events as *mut c_void);
             return Ok(());
         }
-
         (*log).hdr = hdr;
         (*log).nevents = u32::from(hdr.nevents);
         (*log).events = events;
         (*log).raw = raw;
         *ok_out = true;
-
         Ok(())
     }
 }
-
-/// Replaces `sift_f2s_lineage_free` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// `log` may be null or a valid `SiftLineageLog` pointer.
 pub unsafe extern "C" fn sift_f2s_lineage_free(log: *mut CSiftLineageLog) {
     if log.is_null() {
         return;
     }
-    // SAFETY: frees `events` and `raw` if allocated and zeroes `log`.
     unsafe {
         host_pfree((*log).events as *mut c_void);
         host_pfree((*log).raw as *mut c_void);
         ptr::write_bytes(log, 0, 1);
     }
 }
-
-/// Replaces `sift_f2s_lineage_read` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_lineage_read(
     rel: *mut HostRel,
     log: *mut CSiftLineageLog,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: reads transform/lineage log inside `SIFT_HOST_TRY`.
     unsafe { host_result!(sift_f2b_hook_lineage_read_run(rel, log, ok_out)) }
 }
-
-pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_prepare_run as sift_rs_f2b_lineage_prepare;
-
-pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run;
-
-/// Replaces `sift_f2s_lineage_abort` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// `rel` must be valid (`prep` may be null).
+pub(crate) use crate::scope::store::lineage::rt::{
+    sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run,
+    sift_f2b_hook_lineage_prepare_run as sift_rs_f2b_lineage_prepare,
+};
 pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
     rel: *mut HostRel,
     prep: *mut c_void,
@@ -441,14 +357,8 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
     if prep.is_null() {
         return Ok(());
     }
-    // SAFETY: aborts prepared transform inside `SIFT_HOST_TRY`.
     unsafe { host_result!(sift_f2b_hook_lineage_abort_run(rel, prep)) }
 }
-
-/// Replaces `sift_f2s_lineage_has_folded` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// `rel`, `retired`, `folded_out` must be valid (`rows` may be null).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
     rel: *mut HostRel,
@@ -462,7 +372,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
         *folded_out = false;
         return Ok(());
     }
-    // SAFETY: scans transform/lineage log for folded events.
     unsafe {
         host_result!(sift_f2b_hook_lineage_has_folded_run(
             rel,
@@ -474,18 +383,12 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
         ))
     }
 }
-
-/// Replaces `sift_f2s_lineage_retired_lossless` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// All pointers must be valid (`diff` and `parts` may be null).
 pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
     rel: *mut HostRel,
     diff: *const CSiftF2PartDiff,
     parts: *const crate::scope::store::structs::CScopeParts,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if diff.is_null() {
             *ok_out = false;
@@ -496,28 +399,20 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
             *ok_out = false;
             return Ok(());
         }
-
         sift_pg_base::host_result!(sift_f2b_hook_lineage_retired_lossless_run(
             rel, diff, parts, ok_out
         ))
     }
 }
-
-pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_scope_dependents_run as sift_rs_f2b_scope_dependents;
-
-pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_foreach_summary_run as sift_rs_f2b_foreach_summary;
-
-pub(crate) use crate::scope::store::lineage::rt::sift_f2b_hook_commit_lineage_cas_run as sift_rs_f2b_commit_lineage_cas;
-
-/// Replaces `sift_f2s_lineage_prune` (`src/col/f2/scope/lineage.c`).
-///
-/// # Safety
-/// `rel` must be valid.
+pub(crate) use crate::scope::store::lineage::rt::{
+    sift_f2b_hook_commit_lineage_cas_run as sift_rs_f2b_commit_lineage_cas,
+    sift_f2b_hook_foreach_summary_run as sift_rs_f2b_foreach_summary,
+    sift_f2b_hook_scope_dependents_run as sift_rs_f2b_scope_dependents,
+};
 pub(crate) unsafe fn sift_rs_f2b_lineage_prune(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: prunes unreferenced lineage events inside `SIFT_HOST_TRY`.
     let st = unsafe { sift_f2b_hook_lineage_prune_run(rel, &mut eb) };
     let _ = slice::from_raw_parts::<u8>;
     status_to_err(st, &eb)

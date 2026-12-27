@@ -1,17 +1,13 @@
-use core::ffi::{c_char, c_int, c_void};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::rel::{CColDefInfo, CRelBuildCtx, CSiftCell, CSiftF2Rel};
-
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
 pub(super) fn sift_f2s3_meta_reg_seal_xact(unreg: bool) {
     unsafe {
         let _ = leaf::f2r_seal_callback(unreg, &mut SiftErrBuf::zeroed());
     }
 }
-
 pub(super) fn sift_f2s3_meta_run_seal_one_try(
     index_oid: u32,
     witness: u32,
@@ -94,18 +90,14 @@ pub(super) fn sift_f2s3_meta_run_seal_one_try(
             }
             Ok(())
         })();
-
         leaf::f2r_seal_close(heap, idx);
         res
     }
 }
-
 pub(super) unsafe fn sift_f2s3_meta_rel_id(rel: *mut HostRel) -> u32 {
     unsafe { leaf::f2r_rel_id(rel) }
 }
-
 pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_upgrade_apply_try as sift_f2s3_meta_upgrade_apply_try;
-
 pub(super) unsafe fn sift_f2s3_meta_maybe_24_info_try(
     rel: *mut HostRel,
     eligible_out: &mut bool,
@@ -118,13 +110,10 @@ pub(super) unsafe fn sift_f2s3_meta_maybe_24_info_try(
     *minor_out = c.minor;
     st
 }
-
 pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_read_direct_try as sift_f2s3_meta_read_direct_try;
-
 pub(super) fn sift_f2s3_relops_max_leaves() -> c_int {
     unsafe { leaf::f2r_max_leaves() }
 }
-
 pub(super) unsafe fn sift_f2s3_relops_init_rel_try(
     index: *mut HostRel,
     r: *mut c_void,
@@ -133,7 +122,6 @@ pub(super) unsafe fn sift_f2s3_relops_init_rel_try(
 ) -> SiftStatus {
     unsafe { leaf::f2r_parse_options(index, r, names, err) }
 }
-
 pub(super) unsafe fn sift_f2s3_relops_hook_try(
     index: *mut HostRel,
     relid_out: &mut u32,
@@ -146,7 +134,6 @@ pub(super) unsafe fn sift_f2s3_relops_hook_try(
     *subid_out = c.subid;
     st
 }
-
 pub(super) fn sift_f2s3_relops_write_hash_try(
     index_oid: u32,
     hash: u32,
@@ -161,14 +148,12 @@ pub(super) fn sift_f2s3_relops_write_hash_try(
                 idx.cast(),
                 hash,
             );
-
             leaf::f2r_index_close(idx.cast(), false);
             res?;
         }
         Ok(())
     }
 }
-
 pub(super) unsafe fn sift_f2s3_relops_stored_meta_try(
     index: *mut HostRel,
     has_out: &mut bool,
@@ -194,7 +179,6 @@ pub(super) unsafe fn sift_f2s3_relops_stored_meta_try(
         })
     }
 }
-
 pub(super) unsafe fn sift_f2s3_relops_rekey_hash_try(
     schema: *const c_void,
     attno: c_int,
@@ -210,7 +194,6 @@ pub(super) unsafe fn sift_f2s3_relops_rekey_hash_try(
     *schema_hash_out = c.original;
     st
 }
-
 pub(super) unsafe fn sift_f2s3_relops_take_leaves_try(
     index: *mut HostRel,
     holds_out: &mut bool,
@@ -223,14 +206,12 @@ pub(super) unsafe fn sift_f2s3_relops_take_leaves_try(
     *schema_hash_out = c.hash;
     st
 }
-
 pub(super) unsafe fn sift_f2s3_relops_inval_try(
     index: *mut HostRel,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { leaf::f2r_invalidate(index, err) }
 }
-
 pub(super) unsafe fn sift_f2s3_relops_alter_check_try(
     index: *mut HostRel,
     before: usize,
@@ -238,7 +219,6 @@ pub(super) unsafe fn sift_f2s3_relops_alter_check_try(
 ) -> SiftStatus {
     unsafe { leaf::f2r_reconcile(index, before, err) }
 }
-
 pub(super) unsafe fn sift_f2s3_relops_cur_ids(
     index: *mut HostRel,
     relid_out: &mut u32,
@@ -251,11 +231,9 @@ pub(super) unsafe fn sift_f2s3_relops_cur_ids(
         *subid_out = c.subid;
     }
 }
-
 pub(super) unsafe fn sift_f2s3_rel_def_info(d: *const c_void, out: *mut CColDefInfo) {
     unsafe { leaf::f2r_def_info(d, out.cast()) };
 }
-
 pub(super) unsafe fn sift_f2s3_rel_schema_col_info(
     schema: *const c_void,
     col: c_int,
@@ -263,7 +241,6 @@ pub(super) unsafe fn sift_f2s3_rel_schema_col_info(
 ) {
     unsafe { leaf::f2r_schema_def_info(schema, col, out.cast()) };
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CColValueWire {
@@ -278,40 +255,40 @@ struct CColValueWire {
     xplen: u32,
     tag: u8,
 }
-
 pub(super) unsafe fn sift_f2s3_rel_val_info(v: *const c_void, kind: i32, out: *mut CSiftCell) {
-    use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-    use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
-    let vr = unsafe { &*v.cast::<CColValueWire>() };
-    let mut cell = CSiftCell::default();
-    cell.isnull = vr.isnull;
-    cell.tag = if !vr.isnull {
-        vr.tag
-    } else if vr.overflow {
-        if vr.tag == SIFT_COLTAG_UNKNOWN {
-            SIFT_COLTAG_UNSURE
-        } else {
+    unsafe {
+        use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
+        use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
+        let vr = &*v.cast::<CColValueWire>();
+        let mut cell = CSiftCell::default();
+        cell.isnull = vr.isnull;
+        cell.tag = if !vr.isnull {
             vr.tag
+        } else if vr.overflow {
+            if vr.tag == SIFT_COLTAG_UNKNOWN {
+                SIFT_COLTAG_UNSURE
+            } else {
+                vr.tag
+            }
+        } else if vr.tag == SIFT_COLTAG_JNULL {
+            SIFT_COLTAG_JNULL
+        } else {
+            0
+        };
+        if vr.isnull {
+            cell.xp = vr.xp;
+            cell.xplen = vr.xplen;
+        } else if kind == SIFT_CELL_INT as i32 {
+            cell.i = vr.v as i64;
+        } else if kind == SIFT_CELL_F8 as i32 {
+            cell.f = f64::from_bits(vr.v);
+        } else {
+            cell.s = vr.v as usize as *const c_char;
+            cell.slen = vr.len;
         }
-    } else if vr.tag == SIFT_COLTAG_JNULL {
-        SIFT_COLTAG_JNULL
-    } else {
-        0
-    };
-    if vr.isnull {
-        cell.xp = vr.xp;
-        cell.xplen = vr.xplen;
-    } else if kind == SIFT_CELL_INT as i32 {
-        cell.i = vr.v as i64;
-    } else if kind == SIFT_CELL_F8 as i32 {
-        cell.f = f64::from_bits(vr.v);
-    } else {
-        cell.s = vr.v as usize as *const c_char;
-        cell.slen = vr.len;
+        *out = cell;
     }
-    unsafe { *out = cell };
 }
-
 pub(super) unsafe fn sift_f2s3_rel_scope_key_order_try(
     index: *mut HostRel,
     r: *const c_void,
@@ -320,7 +297,6 @@ pub(super) unsafe fn sift_f2s3_rel_scope_key_order_try(
 ) -> SiftStatus {
     unsafe { leaf::f2r_scope_order(index, r, out, err) }
 }
-
 pub(super) unsafe fn sift_f2s3_rel_build_prep_try(
     index: *mut HostRel,
     ctx_out: *mut CRelBuildCtx,
@@ -334,7 +310,6 @@ pub(super) unsafe fn sift_f2s3_rel_build_prep_try(
     *is_json_out = c.is_json;
     st
 }
-
 pub(super) unsafe fn sift_f2s3_rel_build_finish_try(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
@@ -342,7 +317,6 @@ pub(super) unsafe fn sift_f2s3_rel_build_finish_try(
 ) -> SiftStatus {
     unsafe { leaf::f2r_publish_rel(index, f.cast(), err) }
 }
-
 pub(super) fn sift_f2s3_rel_spec_sizes(
     preagg_sz: &mut usize,
     kll_sz: &mut usize,
@@ -356,7 +330,6 @@ pub(super) fn sift_f2s3_rel_spec_sizes(
         *colid_sz = c.identity;
     }
 }
-
 pub(super) unsafe fn sift_f2s3_rel_key_of_try(
     r: *const c_void,
     f: *const CSiftF2Rel,
@@ -399,7 +372,6 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_rel_make_row_try(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
@@ -428,9 +400,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
         ));
         let row_vals: *const CColValueWire = c.vals.cast();
         let row_elems: *const *const CColValueWire = c.elems.cast();
-        let schema = c.schema;
-        let tid_u64 = c.tid;
-        let ncols = (*f).ncols as usize;
+        let (schema, tid_u64, ncols) = (c.schema, c.tid, (*f).ncols as usize);
         for k in 0..ncols {
             if *(*f).parent.add(k) < 0 {
                 sift_f2s3_rel_val_info(row_vals.add(k).cast(), *(*f).kinds.add(k), cells.add(k));
@@ -439,7 +409,6 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
         if (*f).has_keys {
             let no_roots = c.no_roots;
             let mut docs: Vec<*mut c_void> = Vec::new();
-
             for k in 0..ncols {
                 if !*(*f).key_leaf.add(k) {
                     continue;
@@ -507,9 +476,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
         }
         #[cfg(feature = "testing")]
         if writing {
-            let det = c.det;
-            let mut leaves = 0u64;
-            let nkey = (*f).nkey as usize;
+            let (det, mut leaves, nkey) = (c.det, 0u64, (*f).nkey as usize);
             for k in 0..ncols {
                 if (0..nkey).any(|j| (*f).key_cols[j] as usize == k) {
                     continue;
@@ -537,7 +504,6 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -555,8 +521,7 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
         let mut c0 = leaf::RootBoundsSpec::default();
         sift_pg_base::try_status!(leaf::f2r_bounds_spec(index, &mut c0, err));
         let f: *const CSiftF2Rel = c0.f.cast();
-        let nsort = c0.nsort;
-        let key_sig = c0.key_sig;
+        let (nsort, key_sig) = (c0.nsort, c0.key_sig);
         let tcols = [c0.first_time, c0.second_time];
         let mut tvals = [core::mem::zeroed::<CColValueWire>(); 2];
         let mut tmask = 0u64;
@@ -602,7 +567,6 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn sift_f2s3_rel_stage_prep_try(
     index: *mut HostRel,
     f: *const CSiftF2Rel,
@@ -621,7 +585,6 @@ pub(super) unsafe fn sift_f2s3_rel_stage_prep_try(
     *tid_out = c.tid;
     st
 }
-
 pub(super) unsafe fn sift_f2s3_rel_stage_add_try(
     index: *mut HostRel,
     st_ptr: *mut sift_abi::HostTransactionStage,
@@ -645,7 +608,6 @@ pub(super) unsafe fn sift_f2s3_rel_stage_add_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_rel_holds_check_try(
     rel: *mut HostRel,
     entry: *const c_void,

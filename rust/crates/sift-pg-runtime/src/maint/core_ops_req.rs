@@ -1,24 +1,33 @@
-//! Rust replacement for `maint_core_pg.c`:
-//! Maintenance page locks,
-//! segment switch/replace/promote, F1 backoff, index open, worker request & stay loop.
-
-use crate::maint::pg;
-use crate::maint::pg::Request;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
-
-use sift_host::SiftError;
-
+use super::err_wrong_index;
+use super::pacer::sift_pacer_running_backends;
+use super::runtime::{sift_maint_table, sift_maint_wake_here};
+use super::vacuum::cut_free_end;
+use super::{
+    RELPERSISTENCE_TEMP, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_MODE_LAUNCHER, SIFT_WK_BM25_READ_PROMOTE,
+    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, fetch_shmem_ptrs, leaf_q, maint_opts, my_db_id,
+    now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr, sift_dir_free,
+    sift_maint_context,
+};
 use crate::crt::progress_ops::sift_progress_step;
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_stays};
 use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
+use crate::maint::core::{
+    CDirectoryHead, CMaintOpsHead, CMaintSwitch, CMetaPageHead, SIFT_META_FAILURES_MASK,
+    SIFT_STEP_DONE,
+};
+use crate::maint::pg;
+use crate::maint::pg::Request;
 use crate::shm::maint::kick::sift_maint_dispatch;
 use crate::shm::maint::sched::sift_maint_enqueue;
-use crate::shm::maint::types::CMaintReq;
-use crate::shm::maint::types::SIFT_ENQ_UNAVAILABLE;
-use crate::shm::maint::types::SIFT_MAINT_TIER_DEFAULT;
-use crate::shm::maint::types::SIFT_MK_BM25_MERGE;
+use crate::shm::maint::types::{
+    CMaintReq, SIFT_ENQ_UNAVAILABLE, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_BM25_MERGE,
+};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::engine::SIFT_STEP_FAILED;
+use sift_f1_store::wire::SIFT_DIR_WIDE_MAX;
+use sift_host::SiftError;
 use sift_pg_agg_plan::plan::bridge::support::err_limit;
 use sift_pg_agg_plan::plan::maint::entry::sift_mops_of;
 use sift_pg_agg_plan::plan::maint::orch::sift_rs_maint_add_written;
@@ -29,33 +38,11 @@ use sift_pg_agg_plan::plan::maint::step::{
     sift_rs_maint_eval_request_worker, sift_rs_maint_f1_backoff_ms, sift_rs_maint_f1_in_backoff,
     sift_rs_maint_stay_next_nap, sift_rs_maint_switch_segments,
 };
-
-use super::pacer::sift_pacer_running_backends;
-use super::runtime::{sift_maint_table, sift_maint_wake_here};
-use super::vacuum::cut_free_end;
-use super::{
-    RELPERSISTENCE_TEMP, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_MODE_LAUNCHER, SIFT_WK_BM25_READ_PROMOTE,
-    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, fetch_shmem_ptrs, leaf_q, maint_opts, my_db_id,
-    now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr, sift_dir_free,
-    sift_maint_context,
-};
-
-use super::err_wrong_index;
-use crate::maint::core::CDirectoryHead;
-use crate::maint::core::CMaintOpsHead;
-use crate::maint::core::CMaintSwitch;
-use crate::maint::core::CMetaPageHead;
-use crate::maint::core::SIFT_META_FAILURES_MASK;
-use crate::maint::core::SIFT_STEP_DONE;
-use sift_abi::engine::SIFT_STEP_FAILED;
-use sift_f1_store::wire::SIFT_DIR_WIDE_MAX;
-
 fn step_yields() -> Result<bool, SiftError> {
     let mut a = pg::CheckForInterrupts::default();
     a.execute()?;
     Ok(crate::crt::worker::sift_worker_should_yield(0))
 }
-
 fn begin_forced_steps() -> Result<(), SiftError> {
     let mut a = pg::TestWait::default();
     a.execute()?;
@@ -66,16 +53,13 @@ fn begin_forced_steps() -> Result<(), SiftError> {
     };
     b.execute()
 }
-
 /* ---- Segment switch & publish ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
     meta: *mut CMetaPageHead,
     dir: *mut CDirectoryHead,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pg_call(|| {
             let (m, d, sw) = (&mut *meta, &mut *dir, &*arg.cast::<CMaintSwitch>());
@@ -117,7 +101,6 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn replace_n(
     index: *mut sift_abi::HostRel,
@@ -136,7 +119,6 @@ fn replace_n(
     part_n: c_int,
     part_lo: *const c_void,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         pg_call(|| {
             let mut sw = CMaintSwitch {
@@ -192,7 +174,6 @@ fn replace_n(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_replace_partitions(
@@ -228,7 +209,6 @@ pub unsafe extern "C" fn sift_maint_replace_partitions(
         part_lo,
     );
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_promote_n(
     index: *mut sift_abi::HostRel,
@@ -260,7 +240,6 @@ pub unsafe extern "C" fn sift_maint_promote_n(
         ptr::null(),
     );
 }
-
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_replace(
@@ -293,37 +272,27 @@ pub unsafe extern "C" fn sift_maint_replace(
         ptr::null(),
     );
 }
-
 /* ---- Backoff helpers ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_kind_backoff_ms(meta: *const CMetaPageHead, p0: bool) -> i64 {
     let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
     let lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
-    // SAFETY: `meta` is valid.
     sift_rs_maint_f1_backoff_ms(unsafe { (*meta).flags }, nap, p0, lim)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn backoff_ms(meta: *const CMetaPageHead) -> i64 {
-    // SAFETY: `meta` is valid.
     unsafe { sift_maint_kind_backoff_ms(meta, false) }
 }
-
 pub unsafe fn sift_maint_in_kind_backoff(meta: *const CMetaPageHead, p0: bool) -> bool {
     let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
     let lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
-    // SAFETY: `meta` is valid.
     let m = unsafe { &*meta };
     sift_rs_maint_f1_in_backoff(now_ts(), m.maint_requested_at, m.flags, nap, p0, lim)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn in_backoff(meta: *const CMetaPageHead) -> bool {
-    // SAFETY: `meta` is valid.
     unsafe { sift_maint_in_kind_backoff(meta, false) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel) -> bool {
     let mut has = false;
@@ -333,25 +302,19 @@ pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel)
             ..Default::default()
         };
         a.execute()?;
-        // SAFETY: `a.arg2` holds `a.number1` segments.
         has = unsafe { sift_rs_maint_count_sealed(a.arg2.cast(), a.number1 as c_int) } > 0;
-        // SAFETY: `a.arg1` is a valid snapshot.
         unsafe { sift_dir_free(a.arg1) };
         Ok(())
     });
     has
 }
-
 pub unsafe extern "C" fn sift_mops_cut_free_end(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
 ) {
-    // SAFETY: `ops` and `index` are valid.
     unsafe { cut_free_end(ops, index, false) };
 }
-
 /* ---- Index open & worker stay helpers ---- */
-
 fn open_index_table_first(
     indexoid: u32,
     table_lock: c_int,
@@ -372,7 +335,6 @@ fn open_index_table_first(
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut sift_abi::HostRel {
     let mut out = ptr::null_mut();
@@ -382,7 +344,6 @@ pub unsafe extern "C" fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut
     });
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_try_open_index_under(
     indexoid: u32,
@@ -396,7 +357,6 @@ pub unsafe extern "C" fn sift_try_open_index_under(
     });
     out.cast()
 }
-
 fn mops_open_impl(
     ops: *const sift_abi::HostMaintOps,
     indexoid: u32,
@@ -411,7 +371,6 @@ fn mops_open_impl(
     };
     is_a.execute()?;
     if is_a.value0 == 0 {
-        // SAFETY: `ops->name` is a valid C string.
         let on = unsafe { CStr::from_ptr((*ops.cast::<CMaintOpsHead>()).name) }.to_string_lossy();
         return Err(err_wrong_index(idx.cast(), &format!("is not a {on} index")));
     }
@@ -422,7 +381,6 @@ fn mops_open_impl(
     ca.execute()?;
     Ok(idx.cast())
 }
-
 pub unsafe extern "C" fn sift_mops_open(
     ops: *const sift_abi::HostMaintOps,
     indexoid: u32,
@@ -435,7 +393,6 @@ pub unsafe extern "C" fn sift_mops_open(
     });
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_open_maintain(
     ops: *const sift_abi::HostMaintOps,
@@ -448,7 +405,6 @@ pub unsafe extern "C" fn sift_mops_open_maintain(
     });
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_register_worker_oid(
     indexoid: u32,
@@ -469,7 +425,6 @@ pub unsafe extern "C" fn sift_maint_register_worker_oid(
     });
     ok
 }
-
 pub unsafe extern "C" fn sift_maint_register_worker(
     index: *mut sift_abi::HostRel,
     kind: u32,
@@ -488,7 +443,6 @@ pub unsafe extern "C" fn sift_maint_register_worker(
     });
     ok
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool {
     let mut ok = false;
@@ -505,13 +459,11 @@ pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool
     });
     ok
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_schedule_f1_retry(
     index: *mut sift_abi::HostRel,
     not_before: i64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pers = leaf_q(2, index.cast(), ptr::null(), 16) as u8;
         if pers == RELPERSISTENCE_TEMP
@@ -546,12 +498,10 @@ pub unsafe extern "C" fn sift_maint_schedule_f1_retry(
         }
     }
 }
-
 pub(super) fn request_worker_impl(
     index: *mut sift_abi::HostRel,
     kind: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let now = now_ts();
         let stays = sift_worker_stays(kind as c_int);
@@ -623,7 +573,6 @@ pub(super) fn request_worker_impl(
         Ok(ra.value0 != 0)
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_request_worker(
     index: *mut sift_abi::HostRel,
@@ -636,19 +585,15 @@ pub unsafe extern "C" fn sift_maint_request_worker(
     });
     ok
 }
-
 pub fn sift_maint_busy(max_active: c_int) -> bool {
     max_active > 0 && sift_pacer_running_backends(my_db_id()) > max_active
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_connect(main_arg: usize, errctx: *mut c_void) -> u32 {
     let oid = main_arg as u32;
-    // SAFETY: `errctx` is caller's `ErrorContextCallback`.
     unsafe { sift_maint_context(errctx, oid) };
     oid
 }
-
 pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step: *const c_void) {
     pg_call(|| {
         let mut look = 100i64;
@@ -704,12 +649,10 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
         Ok(())
     });
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl14C([*const core::ffi::c_void; 6]);
 unsafe impl Sync for SiftFnTbl14C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_14_core_ops_req: SiftFnTbl14C = SiftFnTbl14C([
     sift_maint_promote_n as *const core::ffi::c_void,

@@ -1,14 +1,5 @@
-//! Format 1 build-time global-order and point-directory defaults
-//! (`src/col/f1/keycols/{gorder,point}.c` cutover).
-
-use crate::common::host_out;
-use core::ffi::c_int;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_host::SiftError;
-
 use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;
+use crate::common::host_out;
 use crate::host::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
 use crate::keycols::{
     auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, point_key_impl, scope_key_impl,
@@ -20,7 +11,10 @@ use crate::seg::dict::cdict_perm_bits;
 use crate::table::col::gorder::meta::{
     sift_cgord_leaf_numeric, sift_cgord_leaf_ok, sift_cgord_leaf_text, sift_cgord_leaf_time,
 };
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub const GORD_AUTO_ROWS: f64 = 100_000.0;
 pub const GORD_AUTO_DISTINCT: f64 = 1000.0;
 pub const GORD_AUTO_CORR: f64 = 0.99;
@@ -29,7 +23,6 @@ pub const GORD_KEYORDER_ENTITIES: f64 = 10.0;
 pub const SCOPE_KEY_DISTINCT: f64 = 4096.0;
 pub const SCOPE_KEY_DEPTH: f64 = 100.0;
 pub const SCOPE_KEY_RATIO: f64 = 8.0;
-
 pub(super) const GORD_AUTO_MAX: usize = 2;
 pub(super) const SIFT_CGORD_ENDS_LEAVES: usize = 8;
 pub(super) const GORD_TEXT_SPEEDUP: f64 = 300.0;
@@ -51,7 +44,6 @@ pub(crate) const CDICT_CODES_PCT: f64 = 75.0;
 pub(super) use crate::abi::bm::SIFT_CPOINT_BUILD_ROWS;
 pub(super) use crate::table::col::gorder::read::SIFT_CGORD_GRPENT;
 pub(super) use crate::table::col::gorder::seek::SIFT_CGORD_GRP_PACK_MIN;
-
 pub(super) const POINT_AUTO_FIXED: f64 = 170_000.0;
 pub(super) const POINT_AUTO_ROW: f64 = 5.0;
 pub(super) const POINT_AUTO_LOOKUP: f64 = 200_000.0;
@@ -64,7 +56,6 @@ pub(super) const POINT_AUTO_ORDER_ROW: f64 = 13.0;
 pub(super) const POINT_AUTO_MIN_SAVED_ORDERED: f64 = 500_000.0;
 pub(super) use crate::table::col::point::{SIFT_CPOINT_PK_BUCKET, SIFT_CPOINT_PK_RBITS};
 pub(super) use sift_abi::pg::BLCKSZ;
-
 #[derive(Copy, Clone, Default)]
 pub(super) struct GordCand {
     leaf: usize,
@@ -80,13 +71,10 @@ pub(super) struct GordCand {
     benefit: f64,
     nullfrac: f64,
 }
-
-pub(super) use crate::keycols::pg::sift_r3_kc_group_btree;
-pub(super) use crate::keycols::pg::sift_r3_kc_heap_tuples_est;
-pub(super) use crate::keycols::pg::sift_r3_kc_int_range_bits;
-pub(super) use crate::keycols::pg::sift_r3_kc_point_base_bytes;
-pub(super) use crate::keycols::pg::sift_r3_kc_text_loc_cmp;
-
+pub(super) use crate::keycols::pg::{
+    sift_r3_kc_group_btree, sift_r3_kc_heap_tuples_est, sift_r3_kc_int_range_bits,
+    sift_r3_kc_point_base_bytes, sift_r3_kc_text_loc_cmp,
+};
 pub(super) fn gord_table_row_bytes(rows: f64, ndist: f64, nullfrac: f64) -> f64 {
     let seg = rows.clamp(1.0, SIFT_CPOINT_BUILD_ROWS as f64);
     let groups = ndist * (1.0 - (-seg / ndist.max(1.0)).exp());
@@ -98,7 +86,6 @@ pub(super) fn gord_table_row_bytes(rows: f64, ndist: f64, nullfrac: f64) -> f64 
     };
     groups * per / seg
 }
-
 pub(super) fn group_named(gopt: &str, name: &str) -> bool {
     let (body, autolist) = auto_list_body(gopt);
     if !autolist {
@@ -107,7 +94,6 @@ pub(super) fn group_named(gopt: &str, name: &str) -> bool {
     let first = body.split([',', ';']).next().unwrap_or("").trim();
     first == name
 }
-
 pub(super) fn point_dir_bytes(rows: f64, range_bits: f64) -> f64 {
     let payload = rows.max(2.0).log2().ceil() + 1.0;
     let mut rem = f64::from(SIFT_CPOINT_PK_RBITS);
@@ -118,7 +104,6 @@ pub(super) fn point_dir_bytes(rows: f64, range_bits: f64) -> f64 {
     }
     (rem + payload) / 8.0 + 4.0 / SIFT_CPOINT_PK_BUCKET as f64
 }
-
 pub(super) fn list_len(list: Option<&str>) -> usize {
     let Some(s) = list else { return 0 };
     if s.is_empty() {
@@ -126,9 +111,7 @@ pub(super) fn list_len(list: Option<&str>) -> usize {
     }
     s.bytes().filter(|&b| b == b',').count() + 1
 }
-
 pub(crate) unsafe fn arrays_open(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let opt =
             get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
@@ -150,17 +133,14 @@ pub(crate) unsafe fn arrays_open(index: *mut sift_abi::HostRel) -> Result<bool, 
         )
     }
 }
-
 pub(crate) unsafe fn auto_gorder_impl(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     layout: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut ko_auto, mut kc_auto, mut dl_auto, mut rk_on, mut arrlen, mut has_scope) =
             (false, false, false, false, 0, false);
-
         sift_r3_kc_opt_flags(
             index,
             &mut ko_auto,
@@ -170,7 +150,6 @@ pub(crate) unsafe fn auto_gorder_impl(
             &mut arrlen,
             &mut has_scope,
         );
-
         if layout && ko_auto {
             set_opt(index, c"key_order", None)?;
         }
@@ -184,7 +163,6 @@ pub(crate) unsafe fn auto_gorder_impl(
             .unwrap_or_default();
         let kc = get_opt_string(crate::col::am::tramps::sift_col_options_key_cut(index))
             .unwrap_or_default();
-
         sift_r3_kc_opt_flags(
             index,
             &mut ko_auto,
@@ -194,7 +172,6 @@ pub(crate) unsafe fn auto_gorder_impl(
             &mut arrlen,
             &mut has_scope,
         );
-
         let keyorder = layout && ko.is_empty() && gopt != "off" && (kc_auto || kc == "off");
         if !arrays_open(index)? {
             return Ok(());
@@ -211,7 +188,6 @@ pub(crate) unsafe fn auto_gorder_impl(
         let index_bytes = est_idx + GORD_ROW_OVERHEAD;
         let rel = crate::leaf::pg::keycols_info(index)?;
         let ncols = (*rel.schema).ncols as usize;
-
         let mut cand: Vec<GordCand> = Vec::new();
         for c in 0..ncols {
             let d = &*(*rel.schema).cols.add(c);
@@ -293,7 +269,6 @@ pub(crate) unsafe fn auto_gorder_impl(
             }
             cand.push(gc);
         }
-
         cand.sort_unstable_by(|x, y| {
             y.time
                 .cmp(&x.time)
@@ -308,7 +283,6 @@ pub(crate) unsafe fn auto_gorder_impl(
                     }
                 })
         });
-
         let mut fit = vec![false; cand.len()];
         let mut gsel = vec![false; cand.len()];
         let mut timepick = false;
@@ -328,10 +302,8 @@ pub(crate) unsafe fn auto_gorder_impl(
             };
             timepick |= c.grouped && (fit[i] || c.time);
         }
-
         let mut grp: Option<usize> = None;
-        let mut gdist = 0.0f64;
-        let mut gdepth = 0.0f64;
+        let (mut gdist, mut gdepth) = (0.0f64, 0.0f64);
         if timepick
             && sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
                 >= i32::from(SIFT_COL_FORMAT_PRESENCE)
@@ -381,10 +353,8 @@ pub(crate) unsafe fn auto_gorder_impl(
                 }
             }
         }
-
         if let Some(g) = grp {
-            let mut bytes = 0.0f64;
-            let mut ngrouped = 0usize;
+            let (mut bytes, mut ngrouped) = (0.0f64, 0usize);
             for (i, c) in cand.iter().enumerate() {
                 if c.leaf == g && fit[i] {
                     bytes -= GORD_ENDS_BYTES;
@@ -416,17 +386,13 @@ pub(crate) unsafe fn auto_gorder_impl(
                 grp = None;
             }
         }
-
         let mut tkey: Option<usize> = None;
         let mut egrp: Option<usize> = None;
         if keyorder {
             let oldgrp = grp;
             let scope = scope_key_impl(heap, index, false)?;
             let mut ctime: Option<usize> = None;
-            let mut cnd = 0.0f64;
-            let mut best = 0.0f64;
-            let mut ecut = false;
-            let mut eclus = false;
+            let (mut cnd, mut best, mut ecut, mut eclus) = (0.0f64, 0.0f64, false, false);
             for c in 0..ncols {
                 let d = &*(*rel.schema).cols.add(c);
                 let hatt = sift_r3_kc_heap_attno(index, d);
@@ -485,8 +451,7 @@ pub(crate) unsafe fn auto_gorder_impl(
                 tkey = None;
             }
             if let (Some(tk), Some(_)) = (tkey, egrp) {
-                let mut bytes = GORD_GROUP_BYTES;
-                let mut knull = 0.0f64;
+                let (mut bytes, mut knull) = (GORD_GROUP_BYTES, 0.0f64);
                 for (i, c) in cand.iter().enumerate() {
                     if c.leaf == tk {
                         knull = c.nullfrac;
@@ -503,7 +468,6 @@ pub(crate) unsafe fn auto_gorder_impl(
                 }
             }
         }
-
         if let Some(tk) = tkey {
             let tk_name = {
                 let d = &*(*rel.schema).cols.add(tk);
@@ -526,11 +490,9 @@ pub(crate) unsafe fn auto_gorder_impl(
             }
             return set_opt(index, c"key_order", Some(&v));
         }
-
         let mut pick: Vec<usize> = Vec::new();
         let mut gonly: Vec<bool> = Vec::new();
-        let mut ntext = 0usize;
-        let mut nends = 0usize;
+        let (mut ntext, mut nends) = (0usize, 0usize);
         for (i, c) in cand.iter().enumerate() {
             let include = fit[i] || (grp.is_some() && c.time && c.grouped && gsel[i]);
             let room = if c.text {
@@ -603,5 +565,4 @@ pub(crate) unsafe fn auto_gorder_impl(
         set_opt(index, c"order_array_columns", Some(&v))
     }
 }
-
 pub use super::point_auto::*;

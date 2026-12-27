@@ -5,7 +5,6 @@ use crate::maint::pg::worker::*;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
 pub(crate) trait Request {
     unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus;
     fn execute(&mut self) -> Result<(), SiftError> {
@@ -21,7 +20,6 @@ macro_rules! request {
     let $a=self;
     unsafe { $call }
    }
-
   }
  };
 }

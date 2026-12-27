@@ -1,18 +1,7 @@
-//! Direct Rust implementations of `filter_tids_pg_try` and `vet_pg_try`
-//! (replacing `f1_pg_scan_ext.c` TID filtering and visibility vetting loops).
-
-use crate::common::host_out;
-use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::ws::{SiftColSelC, SiftColUnitC};
 use crate::col::pg_prim::sift_cpg_palloc;
+use crate::common::host_out;
+use crate::consts::MAX_HEAP_TUPLES_PER_PAGE;
 use crate::core::unit::{
     sift_rs_cunit_keyed_load, sift_rs_cunit_keyed_walk_batch, sift_rs_cunit_keyed_walk_begin,
     sift_rs_cunit_keyed_walk_end, sift_rs_cunit_page_offsets, sift_rs_cunit_page_offsets_all,
@@ -22,6 +11,11 @@ use crate::core::unit_read::{
     sift_rs_cunit_page_offmask_at,
 };
 use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC};
+#[cfg(feature = "testing")]
+use crate::leaf::scan_visibility::paranoid_report;
+use crate::leaf::scan_visibility::{
+    hf_taken_add, vis_counters_call, vis_filter_page_try, vis_stream_try,
+};
 use crate::scan::pg_filter::cs_ptr;
 use crate::scan::source::ops::sift_col_sel_count;
 use crate::scan::unit::seg::{
@@ -33,24 +27,21 @@ use crate::scan::{
     SIFT_CKEYED_BATCH, SiftColCountersC, SiftColVisibilityC, bit_clear, bit_set, bit_test, jitter,
     sift_col_marks_note,
 };
+use core::ffi::c_void;
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_core::sys::root::filter::{
     SiftFilter, SiftFilterSB, sift_filter_block, sift_filter_sb,
 };
-
-use crate::consts::MAX_HEAP_TUPLES_PER_PAGE;
-
-#[cfg(feature = "testing")]
-use crate::leaf::scan_visibility::paranoid_report;
-use crate::leaf::scan_visibility::{
-    hf_taken_add, vis_counters_call, vis_filter_page_try, vis_stream_try,
-};
-
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_test_col_paranoid: bool;
     static mut sift_col_vet_offsets: i64;
 }
-
 fn ckeyed_get(p: *const u8, left: u64, bit: u64, bits: u32) -> u32 {
     if bits == 0 {
         return 0;
@@ -69,7 +60,6 @@ fn ckeyed_get(p: *const u8, left: u64, bit: u64, bits: u32) -> u32 {
     };
     ((w >> sh) & mask) as u32
 }
-
 fn keyed_walk_offs(
     w: &SiftCKeyedWalkC,
     row: u32,
@@ -90,7 +80,6 @@ fn keyed_walk_offs(
     }
     Ok(())
 }
-
 fn sel_next(bits: *const u64, nw: u32, from: u32) -> u32 {
     let mut w = from >> 6;
     if w >= nw {
@@ -106,10 +95,6 @@ fn sel_next(bits: *const u64, nw: u32, from: u32) -> u32 {
     }
     w * 64 + m.trailing_zeros()
 }
-
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn filter_tids_pg_try(
     cu: *mut ColUnitC,
     filter_p: *const c_void,
@@ -299,7 +284,6 @@ pub(crate) unsafe fn filter_tids_pg_try(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-
 struct VetCursor {
     cu: *const ColUnitC,
     sel: *const SiftColSelC,
@@ -310,7 +294,6 @@ struct VetCursor {
     hi: u32,
     blk: u32,
 }
-
 impl VetCursor {
     fn next(&mut self) -> Result<bool, SiftError> {
         let (cu, sr) = unsafe { (&*self.cu, &*self.sel) };
@@ -341,7 +324,6 @@ impl VetCursor {
         Ok(false)
     }
 }
-
 unsafe extern "C" fn vet_stream_next(arg: *mut c_void) -> u32 {
     let c = unsafe { &mut *arg.cast::<VetCursor>() };
     match c.next() {
@@ -349,17 +331,12 @@ unsafe extern "C" fn vet_stream_next(arg: *mut c_void) -> u32 {
         _ => u32::MAX,
     }
 }
-
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn vet_pg_try(
     unit: *const SiftColUnitC,
     sel: *mut SiftColSelC,
     out_b: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let cu = (*unit).priv_ptr.cast::<ColUnitC>();
@@ -392,7 +369,6 @@ pub(crate) unsafe fn vet_pg_try(
             }
             if !few && cur.marked {
                 let source = &*src;
-
                 sift_col_marks_note(
                     source.index,
                     source.hfgen,
@@ -427,7 +403,6 @@ pub(crate) unsafe fn vet_pg_try(
             let mut npages = 0i32;
             let mut streamed = false;
             let mut offs = [0u16; MAX_HEAP_TUPLES_PER_PAGE as usize];
-
             loop {
                 if !streamed {
                     ahead.r = vcur.r;
@@ -524,7 +499,6 @@ pub(crate) unsafe fn vet_pg_try(
             if !vis.counters.is_null() {
                 let mut pages = 0i64;
                 vis_counters_call(vis, &mut pages);
-
                 (*cs_ptr::<SiftColCountersC>(src, CS_OFF_CNT)).heap_pages += pages as u64;
             }
             *out_b = sift_col_sel_count(sel) > 0;

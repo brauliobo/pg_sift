@@ -1,16 +1,12 @@
-//! C-ABI struct mirrors for `pull_prune_ffi`, verified by `scripts/check/rust-abi.py`.
-
-use crate::host::CSiftF2PullGroup;
-use crate::host::{CSiftF2PullCol, CSiftF2PullMask};
-use core::ffi::{c_char, c_int, c_void};
-
 use crate::f2::storage::abi::base::{
     CColDef, CColPred, CGranuleDesc, CSecDirEntry, CVariantExcSummary,
 };
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::{CSiftKeyPlan, CSiftPart};
 use crate::f2::storage::part::prune::{CF2KeySet, CF2Spans, CF2TimeWin};
-
+use crate::host::CSiftF2PullGroup;
+use crate::host::{CSiftF2PullCol, CSiftF2PullMask};
+use core::ffi::{c_char, c_int, c_void};
 /// C-ABI mirror of `SiftF2PullSpec` (`src/col/f2/part/ffi.h`, 168 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -46,7 +42,6 @@ pub struct CSiftF2PullSpec {
     pub _pad161: [u8; 7],
 }
 const _: () = assert!(core::mem::size_of::<CSiftF2PullSpec>() == 168);
-
 /// C-ABI mirror of `SiftF2PullStats` (`src/col/f2/part/ffi.h`, 224 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -73,7 +68,6 @@ pub struct CSiftF2PullStats {
     pub aio_batches: i64,
     pub aio_blocks: i64,
 }
-
 /// C-ABI mirror of `SiftCfiltPred` (`src/col/granule/filter.h`, 192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,7 +86,6 @@ pub struct CSiftCfiltPred {
     pub fsst_part: *mut c_void,
 }
 const _: () = assert!(core::mem::size_of::<CSiftCfiltPred>() == 192);
-
 /// C-ABI mirror of `SiftDaymask` (`src/col/f2/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -105,9 +98,7 @@ pub struct CSiftDaymask {
     pub is_usec: bool,
     pub _pad0: [u8; 5],
 }
-
 pub use sift_abi::ffi::CSiftArrayLayout;
-
 /// C-ABI mirror of `SiftColPrune` (`src/col/api/source.h`, 104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -135,7 +126,6 @@ pub struct CSiftColPrune {
     pub safe_lo: i64,
     pub safe_hi: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLazyGranule {
@@ -147,7 +137,6 @@ pub struct CSiftLazyGranule {
     pub prefix_len: u32,
     pub nchunks: u32,
 }
-
 /// C-ABI mirror of `SiftF2PullPrune` (`src/col/f2/ffi.h`, 3616 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -199,7 +188,6 @@ pub struct CSiftF2PullPrune {
     pub dm_lo: i64,
     pub dm_hi: i64,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftF2PullSpec>() == 168);
 const _: () = assert!(core::mem::size_of::<CSiftF2PullStats>() == 224);
 const _: () = assert!(core::mem::size_of::<CSiftCfiltPred>() == 192);

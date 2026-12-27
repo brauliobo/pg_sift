@@ -1,56 +1,25 @@
-//! Rust-backed SQL test harnesses for `sift._test_window*` and `sift._test_vexpr*`
-//! (`#[cfg(feature = "testing")]`), replacing `agg_exec_tests_b.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-use std::sync::Mutex;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_F64, SVEC_I32, SVEC_I64};
-
+use crate::consts::{
+    SIFT_WIN_NO_LIMIT, SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_DENSE_RANK, SWIN_FIRST_VALUE,
+    SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM,
+};
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::test::pg::{
+    TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_string, form_tuple, init_srf, make_text_array,
+    pg_cur_mcxt, pg_datum_fmt, pg_raise, pg_work_mem_kb, read_bool_arr, read_f64_arr, read_i64_arr,
+    read_text_arr, srf_put,
+};
 use crate::win::stream_abi::{
     CSiftWinBatch, CSiftWinFuncSpec, CSiftWinStats, CSiftWinVal, CSiftWindowSpec,
 };
 use crate::win::stream_step::{
     sift_rs_window_create, sift_rs_window_step, sift_window_free, sift_window_stats,
 };
-
-use crate::test::pg::TestResult;
-use crate::test::pg::fc_arg;
-use crate::test::pg::fc_bool;
-use crate::test::pg::fc_i32;
-use crate::test::pg::fc_i64;
-use crate::test::pg::fc_string;
-use crate::test::pg::form_tuple;
-use crate::test::pg::init_srf;
-use crate::test::pg::make_text_array;
-use crate::test::pg::pg_cur_mcxt;
-use crate::test::pg::pg_datum_fmt;
-use crate::test::pg::pg_raise;
-use crate::test::pg::pg_work_mem_kb;
-use crate::test::pg::read_bool_arr;
-use crate::test::pg::read_f64_arr;
-use crate::test::pg::read_i64_arr;
-use crate::test::pg::read_text_arr;
-use crate::test::pg::srf_put;
-
-use crate::consts::SIFT_WIN_NO_LIMIT;
-
-use crate::consts::SWIN_AVG;
-use crate::consts::SWIN_COUNT;
-use crate::consts::SWIN_COUNT_STAR;
-use crate::consts::SWIN_DENSE_RANK;
-use crate::consts::SWIN_FIRST_VALUE;
-use crate::consts::SWIN_LAG;
-use crate::consts::SWIN_LEAD;
-use crate::consts::SWIN_MAX;
-use crate::consts::SWIN_MIN;
-use crate::consts::SWIN_RANK;
-use crate::consts::SWIN_ROW_NUMBER;
-use crate::consts::SWIN_SUM;
-
+use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_F64, SVEC_I32, SVEC_I64};
+use std::sync::Mutex;
 #[derive(Copy, Clone, Default)]
 struct LastWinStats {
     rows_in: u64,
@@ -61,7 +30,6 @@ struct LastWinStats {
     granules_read: i64,
     granules_total: i64,
 }
-
 static LAST_WIN_STATS: Mutex<LastWinStats> = Mutex::new(LastWinStats {
     rows_in: 0,
     rows_looked: 0,
@@ -71,9 +39,6 @@ static LAST_WIN_STATS: Mutex<LastWinStats> = Mutex::new(LastWinStats {
     granules_read: 0,
     granules_total: 0,
 });
-
-// ---- 1. Window SQL test harness ----
-
 struct WinSrcState {
     n: usize,
     pos: usize,
@@ -111,78 +76,75 @@ struct WinSrcState {
     av: CSiftVec,
     afv: CSiftVec,
 }
-
 unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bool {
-    // SAFETY: `p` points to our pinned `WinSrcState`, `out` is a writable `CSiftWinBatch`.
-    let s = unsafe { &mut *p.cast::<WinSrcState>() };
-    let len = if s.granule != 0 { s.granule } else { s.batch };
-    if s.pos >= s.n {
-        return false;
-    }
-    let n = len.min(s.n - s.pos);
-    s.pvalid.fill(0);
-    s.ovalid.fill(0);
-    s.avalid.fill(0);
-    s.afvalid.fill(0);
-    s.mask.fill(0);
-    for i in 0..n {
-        let r = s.pos + i;
-        s.p32[i] = s.part[r] as i32;
-        s.o32[i] = s.ord[r] as i32;
-        s.p64[i] = if s.keys_i32 {
-            s.p32[i] as i64
-        } else {
-            s.part[r]
-        };
-        s.o64[i] = if s.keys_i32 {
-            s.o32[i] as i64
-        } else {
-            s.ord[r]
-        };
-        s.a64[i] = s.arg[r];
-        s.f64v[i] = s.argf[r];
-        if !s.pn[r] {
-            s.pvalid[i >> 6] |= 1u64 << (i & 63);
-        }
-        if !s.on[r] {
-            s.ovalid[i >> 6] |= 1u64 << (i & 63);
-        }
-        if !s.an[r] {
-            s.avalid[i >> 6] |= 1u64 << (i & 63);
-        }
-        if !s.afn[r] {
-            s.afvalid[i >> 6] |= 1u64 << (i & 63);
-        }
-        let active = s.act.as_ref().map_or(true, |a| a[r]);
-        if active {
-            s.mask[i >> 6] |= 1u64 << (i & 63);
-        }
-        s.tag[i] = r as u64;
-    }
-    s.pv.len = n as u16;
-    s.ov.len = n as u16;
-    s.av.len = n as u16;
-    s.afv.len = n as u16;
-    s.pv.data = if s.keys_i32 {
-        s.p32.as_mut_ptr().cast()
-    } else {
-        s.p64.as_mut_ptr().cast()
-    };
-    s.ov.data = if s.keys_i32 {
-        s.o32.as_mut_ptr().cast()
-    } else {
-        s.o64.as_mut_ptr().cast()
-    };
-    s.av.data = s.a64.as_mut_ptr().cast();
-    s.afv.data = s.f64v.as_mut_ptr().cast();
-    s.pv.valid = s.pvalid.as_mut_ptr();
-    s.ov.valid = s.ovalid.as_mut_ptr();
-    s.av.valid = s.avalid.as_mut_ptr();
-    s.afv.valid = s.afvalid.as_mut_ptr();
-    // SAFETY: `out` is a valid writable `CSiftWinBatch`; `part`/`ord`/`arg` point to arrays owned by `sift_rs_window_step`.
-    let b = unsafe { &mut *out };
-    b.n = n as u16;
     unsafe {
+        let s = &mut *p.cast::<WinSrcState>();
+        let len = if s.granule != 0 { s.granule } else { s.batch };
+        if s.pos >= s.n {
+            return false;
+        }
+        let n = len.min(s.n - s.pos);
+        s.pvalid.fill(0);
+        s.ovalid.fill(0);
+        s.avalid.fill(0);
+        s.afvalid.fill(0);
+        s.mask.fill(0);
+        for i in 0..n {
+            let r = s.pos + i;
+            s.p32[i] = s.part[r] as i32;
+            s.o32[i] = s.ord[r] as i32;
+            s.p64[i] = if s.keys_i32 {
+                s.p32[i] as i64
+            } else {
+                s.part[r]
+            };
+            s.o64[i] = if s.keys_i32 {
+                s.o32[i] as i64
+            } else {
+                s.ord[r]
+            };
+            s.a64[i] = s.arg[r];
+            s.f64v[i] = s.argf[r];
+            if !s.pn[r] {
+                s.pvalid[i >> 6] |= 1u64 << (i & 63);
+            }
+            if !s.on[r] {
+                s.ovalid[i >> 6] |= 1u64 << (i & 63);
+            }
+            if !s.an[r] {
+                s.avalid[i >> 6] |= 1u64 << (i & 63);
+            }
+            if !s.afn[r] {
+                s.afvalid[i >> 6] |= 1u64 << (i & 63);
+            }
+            let active = s.act.as_ref().map_or(true, |a| a[r]);
+            if active {
+                s.mask[i >> 6] |= 1u64 << (i & 63);
+            }
+            s.tag[i] = r as u64;
+        }
+        s.pv.len = n as u16;
+        s.ov.len = n as u16;
+        s.av.len = n as u16;
+        s.afv.len = n as u16;
+        s.pv.data = if s.keys_i32 {
+            s.p32.as_mut_ptr().cast()
+        } else {
+            s.p64.as_mut_ptr().cast()
+        };
+        s.ov.data = if s.keys_i32 {
+            s.o32.as_mut_ptr().cast()
+        } else {
+            s.o64.as_mut_ptr().cast()
+        };
+        s.av.data = s.a64.as_mut_ptr().cast();
+        s.afv.data = s.f64v.as_mut_ptr().cast();
+        s.pv.valid = s.pvalid.as_mut_ptr();
+        s.ov.valid = s.ovalid.as_mut_ptr();
+        s.av.valid = s.avalid.as_mut_ptr();
+        s.afv.valid = s.afvalid.as_mut_ptr();
+        let b = &mut *out;
+        b.n = n as u16;
         *b.part = &s.pv;
         *b.ord = &s.ov;
         for (f, &(u0, u1)) in s.use_arg.iter().enumerate() {
@@ -194,39 +156,37 @@ unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bo
                 ptr::null()
             };
         }
-    }
-    b.tag = s.tag.as_ptr();
-    b.mask = s.mask.as_ptr();
-    s.pos += n;
-    if s.granule != 0 {
-        s.granules_read += 1;
-    }
-    true
-}
-
-unsafe extern "C" fn wsrc_skip_cb(p: *mut c_void, part_key: *const i64, part_nulls: *const bool) {
-    // SAFETY: `p` points to `WinSrcState`, `part_key` and `part_nulls` have at least 1 entry.
-    let s = unsafe { &mut *p.cast::<WinSrcState>() };
-    if s.granule == 0 || unsafe { *part_nulls } {
-        return;
-    }
-    let pk = unsafe { *part_key };
-    while s.pos < s.n {
-        let g = s.pos / s.granule;
-        if s.pk_has_null[g] || s.pk_min[g] != pk || s.pk_max[g] != pk {
-            break;
+        b.tag = s.tag.as_ptr();
+        b.mask = s.mask.as_ptr();
+        s.pos += n;
+        if s.granule != 0 {
+            s.granules_read += 1;
         }
-        s.pos = s.n.min((g + 1) * s.granule);
+        true
     }
 }
-
+unsafe extern "C" fn wsrc_skip_cb(p: *mut c_void, part_key: *const i64, part_nulls: *const bool) {
+    unsafe {
+        let s = &mut *p.cast::<WinSrcState>();
+        if s.granule == 0 || *part_nulls {
+            return;
+        }
+        let pk = *part_key;
+        while s.pos < s.n {
+            let g = s.pos / s.granule;
+            if s.pk_has_null[g] || s.pk_min[g] != pk || s.pk_max[g] != pk {
+                break;
+            }
+            s.pos = s.n.min((g + 1) * s.granule);
+        }
+    }
+}
 struct WinEmitCtx {
     rsi: *mut c_void,
     funcs: Vec<CSiftWinFuncSpec>,
     err: *mut SiftErrBuf,
     failed: bool,
 }
-
 pub fn fmt_scaled_i128(raw: i128, scale: usize) -> String {
     if scale == 0 {
         return raw.to_string();
@@ -250,7 +210,6 @@ pub fn fmt_scaled_i128(raw: i128, scale: usize) -> String {
     }
     out
 }
-
 fn fmt_win_val(f: &CSiftWinFuncSpec, v: CSiftWinVal, err: *mut SiftErrBuf) -> TestResult<String> {
     let is_f64 = f.arg_type == SVEC_F64
         && matches!(
@@ -275,9 +234,7 @@ fn fmt_win_val(f: &CSiftWinFuncSpec, v: CSiftWinVal, err: *mut SiftErrBuf) -> Te
         Ok(v.as_i64().to_string())
     }
 }
-
 unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ctx = &mut *arg.cast::<WinEmitCtx>();
         if ctx.failed {
@@ -326,10 +283,8 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
         }
     }
 }
-
 fn parse_win_func(text: &str, err: *mut SiftErrBuf) -> TestResult<(CSiftWinFuncSpec, bool, bool)> {
     let toks: Vec<&str> = text.split(':').take(6).collect();
-    // SAFETY: zeroed `CSiftWinFuncSpec` is valid.
     let mut f: CSiftWinFuncSpec = unsafe { MaybeUninit::zeroed().assume_init() };
     f.arg_type = SVEC_I64;
     f.offset = 1;
@@ -348,10 +303,7 @@ fn parse_win_func(text: &str, err: *mut SiftErrBuf) -> TestResult<(CSiftWinFuncS
         "max" => SWIN_MAX,
         other => return Err(pg_raise(0, &format!("unknown function \"{other}\""), err)),
     };
-    let mut use_arg = false;
-    let mut use_argf = false;
-    let mut rows = false;
-    let mut nnum = 0;
+    let (mut use_arg, mut use_argf, mut rows, mut nnum) = (false, false, false, 0);
     for &tk in toks.iter().skip(1) {
         if tk == "*" {
             f.kind = SWIN_COUNT_STAR;
@@ -378,12 +330,10 @@ fn parse_win_func(text: &str, err: *mut SiftErrBuf) -> TestResult<(CSiftWinFuncS
     f.range_frame = !rows;
     Ok((f, use_arg, use_argf))
 }
-
 pub fn run_window(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rsi = init_srf(fcinfo, err)?;
         let (part, pn) = read_i64_arr(fcinfo, 0, err)?;
@@ -431,7 +381,6 @@ pub fn run_window(
         } else {
             (fc_i32(fcinfo, 12, err)?.max(0) as usize).min(SIFT_VEC_LEN)
         };
-
         let np = part.len();
         let mut funcs = Vec::with_capacity(ftexts.len());
         let mut use_arg = Vec::with_capacity(ftexts.len());
@@ -440,9 +389,7 @@ pub fn run_window(
             funcs.push(f);
             use_arg.push((u0, u1));
         }
-        let mut pk_min = Vec::new();
-        let mut pk_max = Vec::new();
-        let mut pk_has_null = Vec::new();
+        let (mut pk_min, mut pk_max, mut pk_has_null) = (Vec::new(), Vec::new(), Vec::new());
         let granules_total = if granule != 0 {
             let ng = np.div_ceil(granule);
             for g in 0..ng {
@@ -517,7 +464,6 @@ pub fn run_window(
         }
         spec.offset = offset;
         spec.limit = limit;
-
         let mut emit_ctx = Box::new(WinEmitCtx {
             rsi,
             funcs,
@@ -569,7 +515,6 @@ pub fn run_window(
         Ok((0, false))
     }
 }
-
 pub fn run_window_stats(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,

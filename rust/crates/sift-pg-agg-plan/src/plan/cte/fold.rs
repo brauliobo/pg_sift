@@ -1,19 +1,5 @@
-//! Safe Rust adapter for `sift-plan-ir::cte_fold_driver`, backed by
-//! Rust-owned `FoldedCache`, `pl_cte_leaf`, `pl_cte_tree`, and direct Rust calls
-//! (zero C fold dispatcher).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::cte;
-use crate::plan::host::pg;
-use sift_host::SiftError;
-use sift_plan_ir::cte::body_driver::run_groups_raise;
-use sift_plan_ir::cte::fold_driver::CteFoldHost;
-use sift_plan_ir::cte::fold_driver::run_folded_query;
-use sift_plan_ir::pg_ast::PgPtr;
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::pg_contain_volatile;
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
     FD_CVIO_ARG, FD_CVIO_RETTYPE, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT,
     FD_Q_LIMIT_OFF, FD_Q_RTABLE, FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS,
@@ -29,8 +15,12 @@ use crate::plan::cte::tree::{
     walk_expr,
 };
 use crate::plan::host::client::read;
-
-/// Rust context passed through `run_query_own_raises` as `rw: PgPtr`.
+use crate::plan::host::cte;
+use crate::plan::host::pg;
+use sift_host::SiftError;
+use sift_plan_ir::cte::body_driver::run_groups_raise;
+use sift_plan_ir::cte::fold_driver::{CteFoldHost, run_folded_query};
+use sift_plan_ir::pg_ast::PgPtr;
 #[derive(Debug)]
 pub struct OwnRaisesCxRs {
     pub owner: u64,
@@ -38,7 +28,6 @@ pub struct OwnRaisesCxRs {
     pub name_ptr: u64,
     pub stack_list: u64,
 }
-
 pub fn folded_query_cached_rs(cache: u64, q: u64) -> Result<u64, SiftError> {
     if let Some(Some(f)) = with_folded_cache_mut(cache, |fc| fc.entries.get(&q).map(|e| e.folded)) {
         return Ok(f);
@@ -58,7 +47,6 @@ pub fn folded_query_cached_rs(cache: u64, q: u64) -> Result<u64, SiftError> {
     });
     Ok(folded)
 }
-
 impl CteFoldHost for PgCteHost {
     fn spine_fold_blocked(&mut self, n: PgPtr, depth: i32) -> Result<bool, SiftError> {
         let p = n.0;
@@ -67,7 +55,6 @@ impl CteFoldHost for PgCteHost {
             || pg_contain_volatile(n)?
             || !no_sql_func(p)?)
     }
-
     fn has_user_func(&mut self, n: PgPtr, stop_at_query: bool) -> Result<bool, SiftError> {
         let jbo = pg::lookup_procedure(0)?.json_builder as u32;
         walk_expr(n.0, true, &mut |x| {
@@ -118,12 +105,10 @@ impl CteFoldHost for PgCteHost {
             Ok(WalkCtrl::Recurse)
         })
     }
-
     fn eval_consts_caught(&mut self, n: PgPtr) -> Result<Option<PgPtr>, SiftError> {
         let o = pg::evaluate_node(0, n.0 as *mut _)?;
         Ok((o.ok != 0).then_some(PgPtr(o.node as u64)))
     }
-
     fn query_fold_list3(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
         let p = q.0;
         Ok(PgPtr(p_list_make3(
@@ -132,7 +117,6 @@ impl CteFoldHost for PgCteHost {
             fd_get(p, FD_Q_HAVING),
         )?))
     }
-
     fn rte_fold_list5(&mut self, rte: PgPtr) -> Result<PgPtr, SiftError> {
         let r = rte.0;
         let (vl, fn_, sq, ts, tf) = (
@@ -147,7 +131,6 @@ impl CteFoldHost for PgCteHost {
         }
         Ok(PgPtr(p_list_make5(vl, fn_, sq, ts, tf)?))
     }
-
     fn rte_finish_folded(&mut self, rte: PgPtr, parts: PgPtr) -> Result<PgPtr, SiftError> {
         let rte_sz = (pred(151, 0, 0, 0)? >> 48) & 0xffff;
         let frte = pred(64, rte_sz, 0, 0)?;
@@ -159,7 +142,6 @@ impl CteFoldHost for PgCteHost {
         fd_set(frte, FD_RTE_TABLEFUNC, p_list_nth(parts.0, 4))?;
         Ok(PgPtr(frte))
     }
-
     fn query_finish_folded(
         &mut self,
         q: PgPtr,
@@ -176,7 +158,6 @@ impl CteFoldHost for PgCteHost {
         fd_set(fq, FD_Q_RTABLE, p_ptrs_to_list(&raw)?)?;
         Ok(PgPtr(fq))
     }
-
     fn rte_has_top_jsonb_srf(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
         let rtf = p_list_nth(fd_get(rte.0, FD_RTE_FUNCS), 0);
         let fe = fd_get(rtf, FD_RTF_EXPR);
@@ -186,7 +167,6 @@ impl CteFoldHost for PgCteHost {
         let fid = read::func_id(fe);
         Ok((cte::procedure_flags(fid)? & 16) != 0)
     }
-
     fn own_raises_lookup(
         &mut self,
         cache: PgPtr,
@@ -203,7 +183,6 @@ impl CteFoldHost for PgCteHost {
         })
         .flatten())
     }
-
     fn own_raises_store(
         &mut self,
         cache: PgPtr,
@@ -230,7 +209,6 @@ impl CteFoldHost for PgCteHost {
         });
         Ok(())
     }
-
     fn prepare_own_raises_chk(
         &mut self,
         f: PgPtr,
@@ -242,7 +220,6 @@ impl CteFoldHost for PgCteHost {
         let mut free_rt = false;
         let chk = if needs_copy {
             let c = pred(63, f.0, 0, 0)?;
-            // SAFETY: `rw` points to a valid `OwnRaisesCxRs` on the Rust stack.
             let ctx = unsafe { &*(rw.0 as usize as *const OwnRaisesCxRs) };
             let tail = pred(80, ctx.stack_list, 1, 0)?;
             crate::ile::jsonb::strip_srfs(c, tail, ctx.owner, ctx.body, ctx.name_ptr)?;
@@ -272,7 +249,6 @@ impl CteFoldHost for PgCteHost {
         fd_set(nq, FD_Q_JOINTREE, 0)?;
         Ok((PgPtr(chk), PgPtr(nq), free_rt))
     }
-
     fn rte_exprs_may_raise(&mut self, no_quals: PgPtr, rte: PgPtr) -> Result<bool, SiftError> {
         let r = rte.0;
         for &fld in &[
@@ -289,7 +265,6 @@ impl CteFoldHost for PgCteHost {
         }
         Ok(false)
     }
-
     fn own_raises_pre_scan(
         &mut self,
         f: PgPtr,
@@ -299,7 +274,6 @@ impl CteFoldHost for PgCteHost {
         direct: u32,
         can_prove_quiet: bool,
     ) -> Result<bool, SiftError> {
-        // SAFETY: `rw` points to a valid `OwnRaisesCxRs` on the Rust stack.
         let ctx = unsafe { &*(rw.0 as usize as *const OwnRaisesCxRs) };
         if run_groups_raise(
             self,
@@ -328,7 +302,6 @@ impl CteFoldHost for PgCteHost {
         p_list_free(l5);
         Ok(qr)
     }
-
     fn own_raises_post_scan(
         &mut self,
         chk: PgPtr,
@@ -341,7 +314,6 @@ impl CteFoldHost for PgCteHost {
         }
         postagg_raises(chk.0, skip_tlist, rest_only, float_fold)
     }
-
     fn cleanup_own_raises_chk(
         &mut self,
         chk: PgPtr,

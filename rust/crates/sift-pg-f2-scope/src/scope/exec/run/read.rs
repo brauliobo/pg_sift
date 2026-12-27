@@ -1,36 +1,24 @@
-use core::ffi::c_void;
-
-use sift_abi::{HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::exec_ext::ScopeSpanC;
-use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
-
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{Datum, ScopeAggAccC};
 use crate::f2::scope::exec::map_each::EntMonthInfo;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::shared::CScopeSpec;
-use crate::shared::SiftMeasMaskC;
-use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeShapeC;
-
-use crate::scope::exec::run::abi::CSiftScopeDimExt;
-use crate::scope::exec::run::abi::SIFT_SMETA_EM_DAY_MASKS;
-use crate::scope::exec::run::abi::SIFT_SMETA_ENTITY_MONTH;
-use crate::scope::exec::run::abi::to_f2b_span;
-use crate::scope::exec::run::dim_fetch::read_cube;
-use crate::scope::exec::run::dim_fetch::window_month_cube;
-use crate::scope::exec::run::exec::add_row;
-use crate::scope::exec::run::exec::emit_map_dim_bucket;
-use crate::scope::exec::run::exec::emit_map_each_group;
-use crate::scope::exec::run::exec::emit_zero_row;
-use crate::scope::exec::run::pg::const_lists_equal;
-use crate::scope::exec::run::pg::scope_key_cube;
-use crate::scope::exec::run::pg::scope_root_at_or_find;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::scube_dset_ids;
+use crate::scope::exec::run::abi::{
+    CSiftScopeDimExt, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, to_f2b_span,
+};
+use crate::scope::exec::run::dim_fetch::{read_cube, window_month_cube};
+use crate::scope::exec::run::exec::{
+    add_row, emit_map_dim_bucket, emit_map_each_group, emit_zero_row,
+};
+use crate::scope::exec::run::pg::{
+    const_lists_equal, scope_key_cube, scope_root_at_or_find, scope_view, scube_dset_ids,
+};
 use crate::scope::exec::run::time_member::read_ent_cube;
-
+use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
+use core::ffi::c_void;
+use sift_abi::{HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::exec_ext::ScopeSpanC;
+use sift_f2_agg::two_scope::ScopeMonthWindowC;
+use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_window_month_cube(
     sc: *mut HostScope,
@@ -43,18 +31,19 @@ pub(crate) unsafe fn pg_scope_window_month_cube(
     got: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut inex = unsafe { *inexact };
-    let res = unsafe { window_month_cube(sc, key, *q, &*w, mo, out, &mut inex, err) };
-    unsafe { *inexact |= inex };
-    match res {
-        Ok(g) => {
-            *got = g;
-            SiftStatus::Ok
+    unsafe {
+        let mut inex = *inexact;
+        let res = window_month_cube(sc, key, *q, &*w, mo, out, &mut inex, err);
+        *inexact |= inex;
+        match res {
+            Ok(g) => {
+                *got = g;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_scope_add_row_cb(
     _fn_p: *const c_void,
     arg: *mut PgCustomScanState,
@@ -68,7 +57,6 @@ pub(crate) unsafe fn pg_scope_add_row_cb(
         Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_scope_key_cube_all(
     sc: *mut HostScope,
     key: i64,
@@ -78,21 +66,21 @@ pub(crate) unsafe fn pg_scope_key_cube_all(
     got: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut q2 = unsafe { *q };
-    q2.month = SIFT_SCOPE_NO_MONTH;
-    let mut ex = false;
-    match unsafe { scope_key_cube(sc, key, &q2, out, &mut ex, err) } {
-        Ok(g) => {
-            *exact = ex;
-            *got = g;
-            SiftStatus::Ok
+    unsafe {
+        let mut q2 = *q;
+        q2.month = SIFT_SCOPE_NO_MONTH;
+        let mut ex = false;
+        match scope_key_cube(sc, key, &q2, out, &mut ex, err) {
+            Ok(g) => {
+                *exact = ex;
+                *got = g;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) use crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys;
-
 pub(crate) unsafe fn pg_scope_root_at_or_find(
     sc: *const HostScope,
     by_idx: bool,
@@ -102,23 +90,21 @@ pub(crate) unsafe fn pg_scope_root_at_or_find(
     found: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { scope_root_at_or_find(sc, by_idx, arg, scratch.cast::<SiftScopeL2RootC>(), err) }
-    {
-        Ok(Some(k)) => {
-            unsafe {
+    unsafe {
+        match scope_root_at_or_find(sc, by_idx, arg, scratch.cast::<SiftScopeL2RootC>(), err) {
+            Ok(Some(k)) => {
                 *key_out = k;
                 *found = true;
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Ok(None) => {
+                *found = false;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Ok(None) => {
-            unsafe { *found = false };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_read_cube_cb(
     sc: *mut HostScope,
@@ -131,40 +117,43 @@ pub(crate) unsafe fn pg_scope_read_cube_cb(
     got: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut inex = unsafe { *inexact };
-    let res = unsafe { read_cube(sc, root.cast(), key, *q, &*w, out, &mut inex, err) };
-    unsafe { *inexact |= inex };
-    match res {
-        Ok(g) => {
-            *got = g;
-            SiftStatus::Ok
+    unsafe {
+        let mut inex = *inexact;
+        let res = read_cube(sc, root.cast(), key, *q, &*w, out, &mut inex, err);
+        *inexact |= inex;
+        match res {
+            Ok(g) => {
+                *got = g;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: *const CScopeSpec, i: i32, j: i32) -> bool {
-    let msv = unsafe { (*sp).map_slot_vals };
-    unsafe { const_lists_equal(msv, i, j) }
-}
-
-pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const HostScope, out: &mut EntMonthInfo) {
-    if sc.is_null() {
-        *out = EntMonthInfo::default();
-        return;
+    unsafe {
+        let msv = (*sp).map_slot_vals;
+        const_lists_equal(msv, i, j)
     }
-    let sv = unsafe { scope_view(sc) };
-    let m = unsafe { &*sv.meta };
-    *out = EntMonthInfo {
-        has_entity: !sv.parts.is_null(),
-        has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len > 0,
-        has_em_days: (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0,
-        need_summary_excl: sv.need_summary_excl(),
-        has_live_changes: !sv.parts.is_null()
-            && (sv.nchanged > 0 || sv.any_dirty() || !sv.added.is_null()),
-    };
 }
-
+pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const HostScope, out: &mut EntMonthInfo) {
+    unsafe {
+        if sc.is_null() {
+            *out = EntMonthInfo::default();
+            return;
+        }
+        let sv = scope_view(sc);
+        let m = &*sv.meta;
+        *out = EntMonthInfo {
+            has_entity: !sv.parts.is_null(),
+            has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len > 0,
+            has_em_days: (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0,
+            need_summary_excl: sv.need_summary_excl(),
+            has_live_changes: !sv.parts.is_null()
+                && (sv.nchanged > 0 || sv.any_dirty() || !sv.added.is_null()),
+        };
+    }
+}
 pub(crate) unsafe fn pg_scope_dset_ids(
     cube: *const SiftScopeCubeAccC,
     d: u32,
@@ -178,7 +167,6 @@ pub(crate) unsafe fn pg_scope_dset_ids(
     *ids = p;
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_em_day_presence(
     sc: *const HostScope,
@@ -195,9 +183,9 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
     hit: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sv = unsafe { scope_view(sc) };
-    let mut any_row = false;
     unsafe {
+        let sv = scope_view(sc);
+        let mut any_row = false;
         crate::f2::cube::ent_month_day::sift_rs_f2a_scope_entity_month_day_presence(
             sv.meta.cast(),
             id,
@@ -217,7 +205,6 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_em_month_presence(
     sc: *const HostScope,
@@ -233,8 +220,8 @@ pub(crate) unsafe fn pg_scope_em_month_presence(
     hit: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sv = unsafe { scope_view(sc) };
     unsafe {
+        let sv = scope_view(sc);
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_presence(
             sv.meta,
             id,
@@ -252,7 +239,6 @@ pub(crate) unsafe fn pg_scope_em_month_presence(
         )
     }
 }
-
 pub(crate) unsafe fn emit_empty_map(
     sp: *const CScopeSpec,
     key: Datum,
@@ -266,7 +252,6 @@ pub(crate) unsafe fn emit_empty_map(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn pg_scope_emit_zero_map(
     sp: *const CScopeSpec,
     key: Datum,
@@ -279,7 +264,6 @@ pub(crate) unsafe fn pg_scope_emit_zero_map(
         Err(st) => st,
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_emit_map_each_group(
     sc: *mut HostScope,
@@ -306,9 +290,9 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
     emitted_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut inex = unsafe { *inexact };
-    let res = unsafe {
-        emit_map_each_group(
+    unsafe {
+        let mut inex = *inexact;
+        let res = emit_map_each_group(
             arg,
             sc,
             &*sp,
@@ -330,32 +314,32 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
             member_key_datum,
             &mut inex,
             err,
-        )
-    };
-    unsafe { *inexact |= inex };
-    match res {
-        Ok(em) => {
-            *emitted_out = em;
-            SiftStatus::Ok
+        );
+        *inexact |= inex;
+        match res {
+            Ok(em) => {
+                *emitted_out = em;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_scope_dim_filter_and_group_dims(
     sp_p: *const CScopeSpec,
     fdims: *mut i32,
     gdims: *mut i32,
 ) {
-    let sp = unsafe { &*sp_p };
-    for f in 0..(sp.ndim_filters.max(0) as usize) {
-        unsafe { *fdims.add(f) = (*sp.dim_filters.add(f)).dim };
-    }
-    for i in 0..(sp.ngroup_dims.max(0) as usize) {
-        unsafe { *gdims.add(i) = (*sp.dim_groups.add(i)).dim };
+    unsafe {
+        let sp = &*sp_p;
+        for f in 0..(sp.ndim_filters.max(0) as usize) {
+            *fdims.add(f) = (*sp.dim_filters.add(f)).dim;
+        }
+        for i in 0..(sp.ngroup_dims.max(0) as usize) {
+            *gdims.add(i) = (*sp.dim_groups.add(i)).dim;
+        }
     }
 }
-
 pub(crate) unsafe fn pg_scope_prepare_gone(
     sc: *mut HostScope,
     span: ScopeSpanC,
@@ -373,7 +357,6 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
     sc: *mut HostScope,
@@ -391,7 +374,6 @@ pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
         Err(st) => st,
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
     sp_p: *const CScopeSpec,
@@ -408,17 +390,17 @@ pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
     arg: *mut PgCustomScanState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sp = unsafe { &*sp_p };
-    let ext = unsafe { ext_p.as_ref() };
-    let ov_sl = unsafe { crate::guard::opt_slice(ov, sp.ngroup_dims.max(0) as usize) };
-    let on_sl = unsafe { crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize) };
-    let aggs_sl = unsafe { crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize) };
-    match unsafe {
-        emit_map_dim_bucket(
+    unsafe {
+        let sp = &*sp_p;
+        let ext = ext_p.as_ref();
+        let ov_sl = crate::guard::opt_slice(ov, sp.ngroup_dims.max(0) as usize);
+        let on_sl = crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize);
+        let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
+        match emit_map_dim_bucket(
             arg, sp, ext, shape, key, bucket, grain, grp_rep, ov_sl, on_sl, aggs_sl, err,
-        )
-    } {
-        Ok(()) => SiftStatus::Ok,
-        Err(st) => st,
+        ) {
+            Ok(()) => SiftStatus::Ok,
+            Err(st) => st,
+        }
     }
 }

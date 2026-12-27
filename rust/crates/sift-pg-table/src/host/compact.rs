@@ -1,12 +1,9 @@
-//! Calls from the table code into the compact layer.
-
 use crate::types::{
     CSiftCompactBatch, CSiftCompactCut, CSiftCompactGroup, CSiftCompactPolicy, CSiftCompactResult,
     CSiftMaintWindow, CSiftPartitionEntry,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel};
-
 host_table! {
 compact CompactHost;
 rs_unsafe fn sift_col_meta_note_ok(rel: *mut HostRel, job: c_int, start: i64, is_flush: bool);

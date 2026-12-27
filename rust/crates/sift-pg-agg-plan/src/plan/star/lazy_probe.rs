@@ -1,37 +1,24 @@
-//! Live C-ABI cutover for `src/agg/star/lazy_probe.c` (859 LOC):
-//! memo hash table, EState shared cache, string arena, key extraction/hashing,
-//! sorted miss batching, range coalescing, and match scatter.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-
-use sift_abi::HostMemCtx;
-use sift_planner::runtime_layout::{
-    lazy_grow_exceeds_budget, lazy_range_can_extend, lazy_should_reset_budget,
-};
-
 use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR,
     star_hash_bytes64, star_mix64,
 };
-use crate::plan::bridge::support::bit_at;
-use crate::plan::bridge::support::host_alloc_in;
-use crate::plan::bridge::support::host_free_ptr;
-use crate::plan::bridge::support::host_realloc_ptr;
+use crate::plan::bridge::support::{bit_at, host_alloc_in, host_free_ptr, host_realloc_ptr};
 use crate::plan::star::exec::{sift_rs_star_dim_free_buffers, sift_star_dim_init};
 use crate::plan::star::probe::sift_star_dict_hash;
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I32, SVEC_I64};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
+use sift_planner::runtime_layout::{
+    lazy_grow_exceeds_budget, lazy_range_can_extend, lazy_should_reset_budget,
+};
 pub const LAZY_MEMO_INIT: u32 = 64;
-
 pub use sift_abi::ffi::CItemPointerData;
-
 /// C-ABI mirror of `LazyMemoKey` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -40,7 +27,6 @@ pub struct CLazyMemoKey {
     pub soff: [u32; SIFT_STAR_MAX_KEYS],
     pub slen: [u32; SIFT_STAR_MAX_KEYS],
 }
-
 /// C-ABI mirror of `LazyMemoEntry` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -51,9 +37,7 @@ pub struct CLazyMemoEntry {
     pub _pad: [u8; 3],
     pub key: CLazyMemoKey,
 }
-
 const _: () = assert!(size_of::<CLazyMemoEntry>() == 144);
-
 /// C-ABI mirror of `LazySharedEnt` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -70,10 +54,7 @@ pub struct CLazySharedEnt {
     pub pay_off: [u32; SIFT_STAR_MAX_PAY],
     pub pay_len: [u32; SIFT_STAR_MAX_PAY],
 }
-
 const _: () = assert!(size_of::<CLazySharedEnt>() == 424);
-
-/// Compact pointer view into `SiftStarLazy` + optional `LazyShared` filled by C host.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLazyProbeView {
@@ -106,7 +87,6 @@ pub struct CLazyProbeView {
     pub sh_arena_cap: *mut u64,
     pub sh_budget: u64,
 }
-
 #[inline]
 unsafe fn arena_put_bytes(
     cx: *mut HostMemCtx,
@@ -119,10 +99,8 @@ unsafe fn arena_put_bytes(
     if len == 0 {
         return 0;
     }
-    // SAFETY: caller guarantees `arena`, `used`, `cap` are valid writable pointers.
     unsafe {
-        let cur_used = *used;
-        let cur_cap = *cap;
+        let (cur_used, cur_cap) = (*used, *cap);
         if cur_used + u64::from(len) > cur_cap {
             let ncap = (cur_cap * 2).max(cur_used + u64::from(len));
             let np = if (*arena).is_null() {
@@ -139,7 +117,6 @@ unsafe fn arena_put_bytes(
         off
     }
 }
-
 unsafe fn grow_open_table<E: Copy>(
     cx: *mut HostMemCtx,
     table_ptr: *mut *mut E,
@@ -147,11 +124,9 @@ unsafe fn grow_open_table<E: Copy>(
     is_used: fn(&E) -> bool,
     hash_of: fn(&E) -> u64,
 ) {
-    // SAFETY: `table_ptr` and `cap_ptr` point to valid power-of-two table metadata.
     unsafe {
         let old_cap = *cap_ptr;
-        let ncap = old_cap * 2;
-        let src = *table_ptr;
+        let (ncap, src) = (old_cap * 2, *table_ptr);
         let dst = host_alloc_in(cx, ncap as usize * size_of::<E>(), true).cast::<E>();
         let mask = ncap - 1;
         for &e in sift_pg_base::guard::opt_slice(src, old_cap as usize) {
@@ -171,19 +146,13 @@ unsafe fn grow_open_table<E: Copy>(
         *cap_ptr = ncap;
     }
 }
-
 fn memo_grow(v: &CLazyProbeView) {
-    // SAFETY: `v.memo` and `v.memo_cap` are valid pointers to `SiftStarLazy` fields.
     unsafe { grow_open_table(v.cx, v.memo, v.memo_cap, |e| e.used, |e| e.hash) };
 }
-
 fn shared_grow(v: &CLazyProbeView) {
-    // SAFETY: `v.sh_ht` and `v.sh_cap` are valid pointers when `v.sh_present`.
     unsafe { grow_open_table(v.sh_cx, v.sh_ht, v.sh_cap, |e| e.used, |e| e.hash) };
 }
-
 unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
-    // SAFETY: `d` and `v` pointers are valid.
     unsafe {
         let mut sh = (*d).shape;
         sh.budget = v.orig_budget;
@@ -217,13 +186,10 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
         *v.memo_arena_used = 0;
     }
 }
-
 #[inline]
 unsafe fn strview_make(ptr_b: *const c_char, len: u32) -> CSiftStrView {
-    // SAFETY: delegates to shared `unnest_pairs::strview_from_ptr`.
     unsafe { crate::plan::unnest::pairs_api::strview_from_ptr(ptr_b, len) }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn probe_open_slot<E>(
     ht: *mut E,
@@ -240,7 +206,6 @@ unsafe fn probe_open_slot<E>(
 ) -> u32 {
     let mask = cap - 1;
     let mut at = (hash as u32) & mask;
-    // SAFETY: caller guarantees `ht` holds `cap` entries and has at least one free slot.
     unsafe {
         while is_used(&*ht.add(at as usize))
             && (hash_of(&*ht.add(at as usize)) != hash
@@ -251,7 +216,6 @@ unsafe fn probe_open_slot<E>(
     }
     at
 }
-
 #[inline]
 unsafe fn lazy_key_eq(
     nkeys: usize,
@@ -261,7 +225,6 @@ unsafe fn lazy_key_eq(
     ivals: &[i64; SIFT_STAR_MAX_KEYS],
     svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for k in 0..nkeys {
             if u32::from(kcls[k]) == SSC_STR {
@@ -283,7 +246,6 @@ unsafe fn lazy_key_eq(
         true
     }
 }
-
 #[inline]
 unsafe fn fill_memo_key(
     v: &CLazyProbeView,
@@ -295,7 +257,6 @@ unsafe fn fill_memo_key(
     ivals: &[i64; SIFT_STAR_MAX_KEYS],
     svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for k in 0..v.nkeys as usize {
             if u32::from(v.key_cls[k]) == SSC_STR {
@@ -308,21 +269,18 @@ unsafe fn fill_memo_key(
         }
     }
 }
-
 #[inline]
 fn vec_int_at(vec: &CSiftVec, r: usize) -> i64 {
-    match vec.r#type {
-        // SAFETY: `vec.data` has at least `r + 1` elements of `i32`.
-        SVEC_I32 => i64::from(unsafe { *vec.data.cast::<i32>().add(r) }),
-        // SAFETY: `vec.data` has at least `r + 1` elements of `i64`.
-        SVEC_I64 => unsafe { *vec.data.cast::<i64>().add(r) },
-        _ => 0,
+    unsafe {
+        match vec.r#type {
+            SVEC_I32 => i64::from(*vec.data.cast::<i32>().add(r)),
+            SVEC_I64 => *vec.data.cast::<i64>().add(r),
+            _ => 0,
+        }
     }
 }
-
 #[inline]
 fn vec_str_at(vec: &CSiftVec, r: usize) -> CSiftStrView {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if vec.r#type == SVEC_DICT32 {
             let gd = &*vec.dict.cast::<CSiftGranuleDict>();
@@ -335,9 +293,7 @@ fn vec_str_at(vec: &CSiftVec, r: usize) -> CSiftStrView {
         }
     }
 }
-
 fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ka, kb, arena) = {
             let memo = *v.memo;
@@ -368,13 +324,7 @@ fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
         Ordering::Equal
     }
 }
-
-/// Checks if the lazy memo table should be reset before probing a batch.
-///
-/// # Safety
-/// `v` and `d` must be valid pointers.
 pub unsafe fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: *mut CSiftStarDim) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let reset = lazy_should_reset_budget(
             (*d).bytes,
@@ -389,13 +339,6 @@ pub unsafe fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: *mut CSiftStarD
         }
     }
 }
-
-/// Probes one chunk `[base, base + chunk)` against the memo hash table, inserts misses,
-/// and sorts `unique_slots[0..*nunique_out]` in B-tree index order.
-/// Returns hits already resolved from the memo table.
-///
-/// # Safety
-/// All pointers must be valid for their respective chunk sizes.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_lazy_probe_chunk(
     view: &CLazyProbeView,
@@ -410,14 +353,9 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
     unique_slots: *mut u32,
     nunique_out: &mut u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let probe = &*p;
-        let nkeys = view.nkeys as usize;
-        let mut hits = 0u32;
-        let mut npending = 0usize;
-        let mut nunique = 0usize;
-
+        let (probe, nkeys) = (&*p, view.nkeys as usize);
+        let (mut hits, mut npending, mut nunique) = (0u32, 0usize, 0usize);
         if u64::from(*view.memo_used + chunk) * 10 >= u64::from(*view.memo_cap) * 7 {
             if lazy_grow_exceeds_budget(
                 (*d).bytes,
@@ -432,7 +370,6 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
                 memo_grow(view);
             }
         }
-
         for i in 0..chunk {
             let r = base + i;
             *match_out.add(r as usize) = 0;
@@ -441,9 +378,7 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
             }
             let mut ivals = [0i64; SIFT_STAR_MAX_KEYS];
             let mut svals = [CSiftStrView::empty(); SIFT_STAR_MAX_KEYS];
-            let mut hash = 0u64;
-            let mut any_null = false;
-
+            let (mut hash, mut any_null) = (0u64, false);
             for k in 0..nkeys {
                 let kv = &*probe.key[k];
                 if !kv.valid_at(r as usize) {
@@ -520,29 +455,21 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
                 npending += 1;
             }
         }
-
         if nunique > 1 {
             let slice_u = slice::from_raw_parts_mut(unique_slots, nunique);
             slice_u.sort_unstable_by(|&a, &b| cmp_miss_slots(view, a, b));
         }
-
         *npending_out = npending as u32;
         *nunique_out = nunique as u32;
         hits
     }
 }
-
-/// Extracts key values from memo slot `slot` into `ivals` and `svals`.
-///
-/// # Safety
-/// `v`, `ivals`, and `svals` must be valid pointers.
 pub unsafe fn sift_rs_lazy_extract_slot_keys(
     v: &CLazyProbeView,
     slot: u32,
     ivals: *mut i64,
     svals: *mut CSiftStrView,
 ) {
-    // SAFETY: caller guarantees valid pointers.
     unsafe {
         let view = &*v;
         let ent = &*(*view.memo).add(slot as usize);
@@ -562,16 +489,6 @@ pub unsafe fn sift_rs_lazy_extract_slot_keys(
         }
     }
 }
-
-/// Probes the EState shared cache for `(hash, ivals, svals)`.
-/// Returns:
-/// - `0`: cache miss
-/// - `1`: cached miss (`found == false`, caller sets `row = 0`)
-/// - `2`: cached hit with all needed payloads already populated in `row_out`
-/// - `3`: cached hit, missing payloads need heap fetch from `ent_out`
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_lazy_shared_probe(
     v: *const CLazyProbeView,
     hash: u64,
@@ -580,7 +497,6 @@ pub unsafe fn sift_rs_lazy_shared_probe(
     ent_out: *mut *mut CLazySharedEnt,
     row_out: *mut CSiftStarRow,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let view = &*v;
         if !view.sh_present {
@@ -591,11 +507,9 @@ pub unsafe fn sift_rs_lazy_shared_probe(
             &*ivals.cast::<[i64; SIFT_STAR_MAX_KEYS]>(),
             &*svals.cast::<[CSiftStrView; SIFT_STAR_MAX_KEYS]>(),
         );
-
         let cap = *view.sh_cap;
         let mask = cap - 1;
-        let ht = *view.sh_ht;
-        let arena = *view.sh_arena;
+        let (ht, arena) = (*view.sh_ht, *view.sh_arena);
         let mut at = (hash as u32) & mask;
         while (*ht.add(at as usize)).used
             && ((*ht.add(at as usize)).hash != hash
@@ -653,11 +567,6 @@ pub unsafe fn sift_rs_lazy_shared_probe(
         2
     }
 }
-
-/// Fills remaining cached payloads from `ent` into `row` (skipping bits in `filled_mask`) and keys.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_lazy_shared_finish_row(
     v: *const CLazyProbeView,
     ent: *const CLazySharedEnt,
@@ -666,10 +575,8 @@ pub unsafe fn sift_rs_lazy_shared_finish_row(
     filled_mask: u32,
     row_out: &mut CSiftStarRow,
 ) {
-    // SAFETY: all pointers are valid.
     unsafe {
-        let view = &*v;
-        let e = &*ent;
+        let (view, e) = (&*v, &*ent);
         let row = &mut *row_out;
         let arena = *view.sh_arena;
         for k in 0..view.nkeys as usize {
@@ -704,23 +611,16 @@ pub unsafe fn sift_rs_lazy_shared_finish_row(
         }
     }
 }
-
-/// Caches one fetched payload column `p` into shared entry `ent`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_lazy_shared_put_pay(
     v: *const CLazyProbeView,
     ent: *mut CLazySharedEnt,
     p: c_int,
     row: *const CSiftStarRow,
 ) {
-    // SAFETY: all pointers are valid.
     unsafe {
         let view = &*v;
         let e = &mut *ent;
-        let r = &*row;
-        let pi = p as usize;
+        let (r, pi) = (&*row, p as usize);
         let sp = view.shared_pay_map[pi] as usize;
         e.pay_null[sp] = r.pay_null[pi];
         if !r.pay_null[pi] {
@@ -741,11 +641,6 @@ pub unsafe fn sift_rs_lazy_shared_put_pay(
         e.pay_valid |= 1u32 << sp;
     }
 }
-
-/// Inserts or updates a lookup result in the EState shared cache (`shared_store`).
-///
-/// # Safety
-/// All non-null pointers must be valid.
 pub unsafe fn sift_rs_lazy_shared_store(
     v: *const CLazyProbeView,
     hash: u64,
@@ -755,7 +650,6 @@ pub unsafe fn sift_rs_lazy_shared_store(
     row: *const CSiftStarRow,
     tid: *const CItemPointerData,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let view = &*v;
         if !view.sh_present {
@@ -766,7 +660,6 @@ pub unsafe fn sift_rs_lazy_shared_store(
             &*ivals.cast::<[i64; SIFT_STAR_MAX_KEYS]>(),
             &*svals.cast::<[CSiftStrView; SIFT_STAR_MAX_KEYS]>(),
         );
-
         let cap_bytes =
             *view.sh_arena_cap + u64::from(*view.sh_cap) * size_of::<CLazySharedEnt>() as u64;
         if cap_bytes >= view.sh_budget {
@@ -826,12 +719,6 @@ pub unsafe fn sift_rs_lazy_shared_store(
         }
     }
 }
-
-/// Computes the exclusive end index for a coalesced B-tree range probe starting at `u`
-/// inside `uncached[0..nuncached]`. Returns `u + 1` if no range coalescing applies.
-///
-/// # Safety
-/// `v` and `uncached[0..nuncached]` must be valid.
 pub unsafe fn sift_rs_lazy_range_end(
     view: &CLazyProbeView,
     uncached: *const u32,
@@ -843,14 +730,11 @@ pub unsafe fn sift_rs_lazy_range_end(
     }
     let nkeys = view.nkeys as usize;
     let last_k = view.col_to_key[nkeys - 1] as usize;
-    // SAFETY: `uncached[u..nuncached]` hold valid memo indices.
     unsafe {
-        let memo = *view.memo;
-        let arena = *view.memo_arena;
+        let (memo, arena) = (*view.memo, *view.memo_arena);
         let k0 = &(*memo.add(*uncached.add(u as usize) as usize)).key;
         let start_v = k0.ival[last_k];
-        let mut prev_v = start_v;
-        let mut end = u;
+        let (mut prev_v, mut end) = (start_v, u);
         while end + 1 < nuncached {
             let kn = &(*memo.add(*uncached.add((end + 1) as usize) as usize)).key;
             let mut prefix_eq = true;
@@ -887,12 +771,6 @@ pub unsafe fn sift_rs_lazy_range_end(
         end + 1
     }
 }
-
-/// Scatters resolved memo rows into `match_out` for `pending_row/pending_slot[0..npending]`.
-/// Returns number of non-zero matches scattered.
-///
-/// # Safety
-/// All pointers must be valid for their respective counts.
 pub unsafe fn sift_rs_lazy_probe_scatter(
     v: &CLazyProbeView,
     pending_row: *const u32,
@@ -901,7 +779,6 @@ pub unsafe fn sift_rs_lazy_probe_scatter(
     match_out: *mut u32,
 ) -> u32 {
     let mut hits = 0u32;
-    // SAFETY: all pointers are valid.
     unsafe {
         let memo = *v.memo;
         for i in 0..npending as usize {

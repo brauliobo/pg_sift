@@ -1,59 +1,29 @@
-//! Thin C-ABI FFI shims for `src/col/f1/build/pg_choices.c`,
-//! `src/col/f1/rollup.c` (`sift_col_caps`), and `src/col/f1_engine/{pg_preagg_a.c,pg_preagg_b.c}`,
-//! backed by `#![forbid(unsafe_code)]` `sift_f1_col::{choices_logic,cube_logic}`.
-
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char, c_int};
-
 use sift_f1_col::choices_logic::{
     ChoiceSummaryItem, after_auto, choice_kind_bit, filter_point_tid_list, format_choices_notice,
     format_col_caps, select_order_minor, split_auto_paths,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-/// Helper: copies `s` (with trailing NUL) into `dst[..cap]`, returning required bytes (`s.len() + 1`).
-///
-/// # Safety
-/// `dst` must cover `cap` writable bytes when non-null.
 unsafe fn write_cstr(s: &str, dst: *mut c_char, cap: usize) -> usize {
     let bytes = s.as_bytes();
     let need = bytes.len() + 1;
     if !dst.is_null() && cap >= need {
-        // SAFETY: `dst` covers at least `need` writable bytes.
         let out = unsafe { opt_slice_mut(dst.cast::<u8>(), need) };
         out[..bytes.len()].copy_from_slice(bytes);
         out[bytes.len()] = 0;
     }
     need
 }
-
-/// Helper: converts nullable C string pointer to `&str`.
-///
-/// # Safety
-/// `p` must be null or a valid NUL-terminated UTF-8/ASCII C string.
 unsafe fn opt_cstr<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() {
         return None;
     }
-    // SAFETY: `p` is a valid NUL-terminated C string.
     unsafe { CStr::from_ptr(p) }.to_str().ok()
 }
-
-/// Maps choice kind C string to `SIFT_CHOICE_*` bit.
-///
-/// # Safety
-/// `kind` must be null or a valid NUL-terminated C string.
 pub(crate) unsafe extern "C" fn sift_rs_ch_kind_bit(kind: *const c_char) -> c_int {
-    // SAFETY: `kind` is a valid C string when non-null.
     choice_kind_bit(unsafe { opt_cstr(kind) }.unwrap_or(""))
 }
-
-/// Returns pointer offset past `"auto:"` + leading spaces, or `-1` if absent/empty.
-///
-/// # Safety
-/// `opt` must be null or a valid NUL-terminated C string.
 pub(crate) unsafe extern "C" fn sift_rs_ch_after_auto_off(opt: *const c_char) -> c_int {
-    // SAFETY: `opt` is a valid C string when non-null.
     let Some(s) = (unsafe { opt_cstr(opt) }) else {
         return -1;
     };
@@ -62,12 +32,6 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_after_auto_off(opt: *const c_char) ->
         None => -1,
     }
 }
-
-/// Splits auto-discovered paths into JSONB paths and array elements (`pg_choices.c:d_paths`).
-/// Writes required buffer sizes (`len + 1`) to `js_need_out` and `ar_need_out`.
-///
-/// # Safety
-/// `paths` is a valid C string; output buffers cover their stated capacities when non-null.
 pub(crate) unsafe extern "C" fn sift_rs_ch_split_paths(
     paths: *const c_char,
     js_buf: *mut c_char,
@@ -77,35 +41,25 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_split_paths(
     ar_cap: usize,
     ar_need_out: *mut usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let raw = opt_cstr(paths).unwrap_or("");
         let (js, ar) = split_auto_paths(raw);
-
         *js_need_out = write_cstr(&js, js_buf, js_cap);
         *ar_need_out = write_cstr(&ar, ar_buf, ar_cap);
     }
 }
-
-/// Filters `row_key` out of `point_tid_columns` list (`pg_choices.c:d_point_tid`).
-/// Returns required buffer size (`len + 1`).
-///
-/// # Safety
-/// `list` and optional `row_key` are valid C strings; `out` covers `cap` bytes when non-null.
 pub(crate) unsafe extern "C" fn sift_rs_ch_filter_point_tid(
     list: *const c_char,
     row_key: *const c_char,
     out: *mut c_char,
     cap: usize,
 ) -> usize {
-    // SAFETY: input strings valid when non-null.
-    let (ls, rk) = unsafe { (opt_cstr(list).unwrap_or(""), opt_cstr(row_key)) };
-    let shown = filter_point_tid_list(ls, rk);
-    // SAFETY: `out` covers `cap` bytes when non-null.
-    unsafe { write_cstr(&shown, out, cap) }
+    unsafe {
+        let (ls, rk) = (opt_cstr(list).unwrap_or(""), opt_cstr(row_key));
+        let shown = filter_point_tid_list(ls, rk);
+        write_cstr(&shown, out, cap)
+    }
 }
-
-/// Selects global-order format minor (`pg_choices.c:order_minor`).
 pub(crate) fn sift_rs_ch_order_minor(
     has_seek: bool,
     has_perm: bool,
@@ -114,12 +68,6 @@ pub(crate) fn sift_rs_ch_order_minor(
 ) -> c_int {
     select_order_minor(has_seek, has_perm, has_compact, has_ends)
 }
-
-/// Formats `(head, detail)` notice strings for `sift_r3_ch_choices_say`.
-/// Returns `true` iff non-action choices exist; writes required sizes (`len + 1`) to `*_need_out`.
-///
-/// # Safety
-/// Arrays cover `n` valid C string pointers; output buffers cover stated capacities.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_ch_format_notice(
     name: *const c_char,
@@ -134,7 +82,6 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_format_notice(
     detail_cap: usize,
     detail_need_out: *mut usize,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n.max(0) as usize;
         let (nm, kbs, chs, vls) = (
@@ -158,19 +105,11 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_format_notice(
         let Some((head, detail)) = format_choices_notice(nm, &items) else {
             return false;
         };
-
         *head_need_out = write_cstr(&head, head_buf, head_cap);
         *detail_need_out = write_cstr(&detail, detail_buf, detail_cap);
-
         true
     }
 }
-
-/// Formats `sift_col_caps` report entries as NUL-separated `id\0val\0...\0\0` bytes.
-/// Returns required buffer size (`>= 1`).
-///
-/// # Safety
-/// All arrays must be valid for their stated lengths; `out_buf[..out_cap]` writable when non-null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_format_caps(
     units: u32,
@@ -195,7 +134,6 @@ pub(crate) unsafe fn sift_rs_col_format_caps(
     out_buf: *mut c_char,
     out_cap: usize,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nd = ndims.max(0) as usize;
         let nc = ncols.max(0) as usize;

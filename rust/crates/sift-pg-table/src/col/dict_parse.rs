@@ -1,13 +1,3 @@
-//! Format 1 string dictionary wire parser (`dict/parse.c`).
-
-use core::ffi::c_void;
-use core::ptr;
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_codec::decode_strs;
-use sift_col_api::format::SIFT_COL_DICT_MAX_ENTRY;
-
 use crate::col::dict::{DICT_MINCAP, SiftCDictC, sift_cdict_create, sift_cdict_plain_valid};
 use crate::col::dict_ser::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_BLOCKS, DICT_FLAGS, DICT_HASHED,
@@ -15,11 +5,15 @@ use crate::col::dict_ser::{
     DICT_STRS, count_head, count_nb, hash_slots, perm_bits, perm_bytes, unpack_u32_bit,
 };
 use crate::host_helpers::{host_alloc, host_free, write_err};
-use sift_pg_base::c::CAbiHost;
-use sift_pg_base::c::sift_host_colz_available;
-use sift_pg_base::c::sift_host_lz4_decompress;
-use sift_pg_base::c::sift_host_zstd_decompress;
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_codec::decode_strs;
+use sift_col_api::format::SIFT_COL_DICT_MAX_ENTRY;
+use sift_pg_base::c::{
+    CAbiHost, sift_host_colz_available, sift_host_lz4_decompress, sift_host_zstd_decompress,
+};
 unsafe fn adopt_dict(
     mcxt: *mut HostMemCtx,
     n: u32,
@@ -27,7 +21,6 @@ unsafe fn adopt_dict(
     bytes: *mut u8,
     nbytes: usize,
 ) -> *mut SiftCDictC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if off.is_null() || bytes.is_null() {
             return ptr::null_mut();
@@ -40,10 +33,8 @@ unsafe fn adopt_dict(
             return ptr::null_mut();
         }
         let d = &mut *d_ptr;
-
         host_free(d.off);
         host_free(d.bytes);
-
         d.n = n;
         d.cap = n.max(DICT_MINCAP);
         d.off = off;
@@ -59,7 +50,6 @@ unsafe fn adopt_dict(
         d_ptr
     }
 }
-
 unsafe fn parse_blocks(
     mcxt: *mut HostMemCtx,
     p: &[u8],
@@ -67,7 +57,6 @@ unsafe fn parse_blocks(
     used: *mut usize,
     err: *mut SiftErrBuf,
 ) -> *mut SiftCDictC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hashed = (form_raw & DICT_HASHED) != 0;
         let packed = (form_raw & DICT_PERM_PACKED) != 0;
@@ -132,19 +121,15 @@ unsafe fn parse_blocks(
                 return ptr::null_mut();
             }
         }
-
         let off = host_alloc(mcxt, (n.max(DICT_MINCAP) as usize + 1) * 4, 4, false).cast::<u32>();
         let bytes = host_alloc(mcxt, (nbytes as usize).max(256), 1, false).cast::<u8>();
         if off.is_null() || bytes.is_null() {
             host_free(off);
             host_free(bytes);
-
             return ptr::null_mut();
         }
         let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
-        let mut pos = 0usize;
-        let mut ok = true;
-
+        let (mut pos, mut ok) = (0usize, true);
         for b in 0..nblk {
             if !ok {
                 break;
@@ -170,7 +155,6 @@ unsafe fn parse_blocks(
                     } else {
                         "dictionary block requires LZ4 compression"
                     };
-
                     host_free(off);
                     host_free(bytes);
                     write_err(
@@ -180,7 +164,6 @@ unsafe fn parse_blocks(
                         "",
                         "Rebuild pg_sift with liblz4/libzstd support.",
                     );
-
                     return ptr::null_mut();
                 }
                 let mut de_eb = SiftErrBuf::zeroed();
@@ -207,7 +190,6 @@ unsafe fn parse_blocks(
                 ok = false;
                 src_slice = &[];
             }
-
             if ok {
                 let (payload, sum) = if fixed != 0 {
                     if rawlen != cnt * (fixed as usize) {
@@ -243,7 +225,6 @@ unsafe fn parse_blocks(
                 }
             }
         }
-
         let d_ptr = if ok && pos == nbytes as usize {
             *off.add(n as usize) = pos as u32;
             adopt_dict(mcxt, n, off, bytes, nbytes as usize)
@@ -253,7 +234,6 @@ unsafe fn parse_blocks(
         if d_ptr.is_null() {
             host_free(off);
             host_free(bytes);
-
             return ptr::null_mut();
         }
         let d = &mut *d_ptr;
@@ -295,31 +275,22 @@ unsafe fn parse_blocks(
         d_ptr
     }
 }
-
 unsafe fn alloc_dict_arrays(
     mcxt: *mut HostMemCtx,
     n: u32,
     nbytes: usize,
 ) -> Option<(*mut u32, *mut u8)> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let off = host_alloc(mcxt, (n.max(DICT_MINCAP) as usize + 1) * 4, 4, false).cast::<u32>();
         let bytes = host_alloc(mcxt, nbytes.max(256), 1, false).cast::<u8>();
         if off.is_null() || bytes.is_null() {
             host_free(off);
             host_free(bytes);
-
             return None;
         }
         Some((off, bytes))
     }
 }
-
-/// Non-longjmping Rust backing for `sift_cdict_parse` (`src/col/f1/portable.h`).
-///
-/// # Safety
-/// `mcxt` must be null or valid; `data` must be readable for `len` bytes; `used`
-/// and `err` must be null or valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cdict_parse(
     mcxt: *mut HostMemCtx,
@@ -328,7 +299,6 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
     used: *mut usize,
     err: *mut SiftErrBuf,
 ) -> *mut SiftCDictC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if data.is_null() || len < DICT_HEAD {
             return ptr::null_mut();
@@ -353,12 +323,10 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
             let Some((off, bytes)) = alloc_dict_arrays(mcxt, n, nbytes) else {
                 return ptr::null_mut();
             };
-
             ptr::copy_nonoverlapping(offs_v.as_ptr(), off, n_us + 1);
             if nbytes > 0 {
                 ptr::copy_nonoverlapping(bytes_v.as_ptr(), bytes, nbytes.min(bytes_v.len()));
             }
-
             sift_pg_base::guard::write_opt(used, len);
             return adopt_dict(mcxt, n, off, bytes, nbytes);
         }
@@ -379,12 +347,10 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
         let Some((off, bytes)) = alloc_dict_arrays(mcxt, n, nbytes) else {
             return ptr::null_mut();
         };
-
         ptr::copy_nonoverlapping(body.as_ptr(), off.cast::<u8>(), off_bytes_len);
         if nbytes > 0 {
             ptr::copy_nonoverlapping(body.as_ptr().add(off_bytes_len), bytes, nbytes);
         }
-
         sift_pg_base::guard::write_opt(used, DICT_HEAD + off_bytes_len + nbytes);
         adopt_dict(mcxt, n, off, bytes, nbytes)
     }

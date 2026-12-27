@@ -1,17 +1,12 @@
-//! C-ABI FFI exports for `SKP2` skip-index join & budget-enforced merging
-//! (`src/col/skip/join.c`), backed by `sift_granule::skip`.
-
+use crate::f2::storage::codec::core::export_vec_buf;
+use crate::f2::storage::common::corrupt_data;
 use core::ffi::c_int;
 use core::slice;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::{
     SKIP_DESC_EXPLICIT, SKIP_GRAN_NONE, SKIP_MAGIC, SKIP_VERSION, SkipColDesc, SkipIndexHeader,
     SkipIndexReader, skip_param_joins,
 };
-
-use crate::f2::storage::codec::core::export_vec_buf;
-use crate::f2::storage::common::corrupt_data;
 #[derive(Copy, Clone)]
 struct JoinKey {
     col: u16,
@@ -20,13 +15,6 @@ struct JoinKey {
     param: u16,
     seq: u32,
 }
-
-/// Joins `n` per-part `SEC_SKIP_INDEX` sections in granule order, enforcing
-/// `(auto_cap, exp_cap, off_max)` budget caps identically to `src/col/skip/join.c`.
-///
-/// # Safety
-/// `secs`, `sec_lens`, and `ngranules` each hold `n` entries; each non-null `secs[i]`
-/// holds `sec_lens[i]` readable bytes; `wrote_out` and `out_*` are writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_skip_join(
     secs: *const *const u8,
@@ -43,7 +31,6 @@ pub(crate) unsafe fn sift_rs_skip_join(
     out_cap: &mut usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             *wrote_out = false;
@@ -57,13 +44,10 @@ pub(crate) unsafe fn sift_rs_skip_join(
                 slice::from_raw_parts(sec_lens, n_parts),
                 slice::from_raw_parts(ngranules, n_parts),
             );
-
-            let mut total_ng = 0u64;
-            let mut any = false;
+            let (mut total_ng, mut any) = (0u64, false);
             let mut readers: Vec<Option<(&[u8], SkipIndexReader<'_>)>> =
                 Vec::with_capacity(n_parts);
             let mut keys: Vec<JoinKey> = Vec::new();
-
             for i in 0..n_parts {
                 total_ng += u64::from(ngs[i]);
                 if sec_ptrs[i].is_null() || lens[i] == 0 {
@@ -91,7 +75,6 @@ pub(crate) unsafe fn sift_rs_skip_join(
             }
             let total_ng_usize = usize::try_from(total_ng)
                 .map_err(|_| corrupt_data("skip join granule count overflow"))?;
-
             keys.sort_by(|a, b| {
                 a.col
                     .cmp(&b.col)
@@ -109,17 +92,14 @@ pub(crate) unsafe fn sift_rs_skip_join(
                     dedup.push(k);
                 }
             }
-
             let nkeys = dedup.len();
             let at = (SkipIndexHeader::SIZE + nkeys * SkipColDesc::SIZE) as u64;
             let meta = (((total_ng + 1) * 4 + total_ng) + 7) & !7;
             let mut auto_used = 0u64;
             let mut kept_descs: Vec<SkipColDesc> = Vec::with_capacity(nkeys);
             let mut body: Vec<u8> = Vec::new();
-
             let mut off = vec![0u32; total_ng_usize + 1];
             let mut flags = vec![0u8; total_ng_usize];
-
             for k in &dedup {
                 let is_exp = (k.flags & SKIP_DESC_EXPLICIT) != 0;
                 let body_len = body.len() as u64;
@@ -138,12 +118,9 @@ pub(crate) unsafe fn sift_rs_skip_join(
                     (auto_cap - (at + auto_used + meta))
                         .min(off_max.min(exp_cap) - (at + body_len + meta))
                 };
-
                 let mut data: Vec<u8> = Vec::new();
-                let mut g0 = 0usize;
-                let mut fit = true;
+                let (mut g0, mut fit) = (0usize, true);
                 off[0] = 0;
-
                 for (i, r_opt) in readers.iter().enumerate() {
                     let ng = ngs[i] as usize;
                     let matched_entry = r_opt.as_ref().and_then(|(bytes, r)| {
@@ -156,7 +133,6 @@ pub(crate) unsafe fn sift_rs_skip_join(
                             })
                             .map(|d| (*bytes, *d))
                     });
-
                     if let Some((bytes, desc)) = matched_entry {
                         let meta_off = desc.meta_off as usize;
                         let data_off = desc.data_off as usize;
@@ -235,12 +211,10 @@ pub(crate) unsafe fn sift_rs_skip_join(
                 }
                 body.extend_from_slice(&data);
             }
-
             if kept_descs.is_empty() {
                 export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
                 return Ok(());
             }
-
             let shift = ((nkeys - kept_descs.len()) * SkipColDesc::SIZE) as u32;
             for d in &mut kept_descs {
                 d.meta_off -= shift;

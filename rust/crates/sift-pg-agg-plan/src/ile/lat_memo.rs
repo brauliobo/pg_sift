@@ -1,13 +1,19 @@
-//! Rust implementation of `agg_exec_lat_memo.c` (`lateral_memo` + `exists_rel`
-//! plain RTE_RELATION dimension builder), backed by `sift_agg_vexpr::lateral_memo_ops`
-//! and `sift_planner::exists_rel_plan`.
-
+use super::lat_keys::subquery_rte_impl;
 use super::native;
 use crate::abi::consts::RTE_SUBQUERY;
+use crate::hooks::{pg_children_iter, pg_op};
 use crate::ile::leaf;
-use crate::ile::pg::raise_cte_level;
-use crate::ile::pg::remap_var;
-use crate::ile::pg::set_join_quals;
+use crate::ile::pg::{
+    MutAction, TAG_AGGREF, TAG_CUSTOM_PATH, TAG_FUNCEXPR, TAG_NEST_PATH, TAG_PLACEHOLDER_VAR,
+    TAG_PROJECTION_PATH, TAG_SUBLINK, TAG_VAR, TAG_WINFUNC, copy_object, list_append, list_len,
+    list_nth, mcxt_switch, node_tag, ptr_u64, tree_mutate, u64_ptr,
+};
+use crate::ile::pg::{raise_cte_level, remap_var, set_join_quals};
+use crate::ile_pg_entry;
+use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
+use crate::plan::dim::lateral_memo::{
+    CLatDimPlan, CLatKeyedPlan, lat_memo_with_reg, sift_rs_lat_memo_gone,
+};
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::{
     FD_FUNCEXPR_LOCATION, FD_QUERY_JOINTREE, FD_QUERY_LIMITOFFSET, FD_QUERY_RTABLE,
@@ -16,49 +22,16 @@ use crate::plan::host::fields::{
 use crate::plan::host::pg::bms_free;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_agg_vexpr::lateral_memo::SIFT_DEFERRED_LOC_BASE;
-use sift_pg_agg_exec::shared::fields;
-
 use sift_abi::pg::INT8OID;
 use sift_agg_vexpr::ast::PgPtr;
-use sift_agg_vexpr::lateral_memo::LatKeyedPlanSnap;
-use sift_agg_vexpr::lateral_memo::LateralMemoHost;
-use sift_agg_vexpr::lateral_memo::memo_find_dim;
-use sift_agg_vexpr::lateral_memo::memo_plan_keyed;
-use sift_agg_vexpr::lateral_memo::memo_put_dim;
-use sift_host::SiftError;
-
-use crate::hooks::{pg_children_iter, pg_op};
-use crate::ile_pg_entry;
-use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
-use crate::plan::dim::lateral_memo::{
-    CLatDimPlan, CLatKeyedPlan, lat_memo_with_reg, sift_rs_lat_memo_gone,
+use sift_agg_vexpr::lateral_memo::{
+    LatKeyedPlanSnap, LateralMemoHost, SIFT_DEFERRED_LOC_BASE, memo_find_dim, memo_plan_keyed,
+    memo_put_dim,
 };
-
-use super::lat_keys::subquery_rte_impl;
-use crate::ile::pg::MutAction;
-use crate::ile::pg::TAG_AGGREF;
-use crate::ile::pg::TAG_CUSTOM_PATH;
-use crate::ile::pg::TAG_FUNCEXPR;
-use crate::ile::pg::TAG_NEST_PATH;
-use crate::ile::pg::TAG_PLACEHOLDER_VAR;
-use crate::ile::pg::TAG_PROJECTION_PATH;
-use crate::ile::pg::TAG_SUBLINK;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::TAG_WINFUNC;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::mcxt_switch;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::tree_mutate;
-use crate::ile::pg::u64_ptr;
-
+use sift_host::SiftError;
+use sift_pg_agg_exec::shared::fields;
 const LAT_MEMO_TAG_HASH_PATH: i32 = 74;
 const LAT_MEMO_TAG_MERGE_PATH: i32 = 75;
-
 /// C-ABI mirror of `SiftAggLatLevels` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -68,7 +41,6 @@ pub struct CSiftAggLatLevels {
     pub up2: bool,
     pub deeper: bool,
 }
-
 /// C-ABI mirror of `SiftAggLatLift` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -76,7 +48,6 @@ pub struct CSiftAggLatLift {
     pub map: *const u32,
     pub ok: bool,
 }
-
 pub fn lat_levels_walk(n: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
@@ -109,32 +80,17 @@ pub fn lat_levels_walk(n: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(), 
     }
     Ok(())
 }
-
 pub fn lat_levels_query(q: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(), SiftError> {
     for ch in pg_children_iter(ptr_u64(q), 1, 0, false)? {
         lat_levels_walk(u64_ptr(ch), r)?;
     }
     Ok(())
 }
-
-pub unsafe fn sift_agg_lat_levels_walker(n: *mut c_void, r: *mut CSiftAggLatLevels) -> bool {
-    ile_pg_entry!(false, {
-        // SAFETY: caller passes valid `r`.
-        lat_levels_walk(n, unsafe { &mut *r })?;
-        Ok(false)
-    })
-}
-
 pub fn lat_levels_of_impl(n: *mut c_void) -> Result<CSiftAggLatLevels, SiftError> {
     let mut r = CSiftAggLatLevels::default();
     lat_levels_walk(n, &mut r)?;
     Ok(r)
 }
-
-pub unsafe fn sift_agg_lat_levels_of(n: *mut c_void) -> CSiftAggLatLevels {
-    ile_pg_entry!(CSiftAggLatLevels::default(), { lat_levels_of_impl(n) })
-}
-
 pub fn lat_lift_columns_impl(
     n: *mut c_void,
     map: *const u32,
@@ -160,7 +116,6 @@ pub fn lat_lift_columns_impl(
         let vno = (vv & 0xffff) as usize;
         let lup = ((vv >> 32) & 0xffff) as u32;
         if !map.is_null() && lup == 1 {
-            // SAFETY: `map` covers `vno`.
             let mapped = unsafe { *map.add(vno) };
             ok &= mapped != 0;
             remap_var(v, Some(u64::from(mapped)), None, Some(0));
@@ -171,19 +126,7 @@ pub fn lat_lift_columns_impl(
     })?;
     Ok((res, ok))
 }
-
-pub unsafe fn sift_agg_lat_lift_columns(n: *mut c_void, l: *mut CSiftAggLatLift) -> *mut c_void {
-    ile_pg_entry!(ptr::null_mut(), {
-        // SAFETY: caller provides valid `l`.
-        let lr = unsafe { &mut *l };
-        let (res, ok) = lat_lift_columns_impl(n, lr.map)?;
-        lr.ok &= ok;
-        Ok(res)
-    })
-}
-
 /* ---- MemoBridge replacing `sift_lat_memo_pg_cb` ---- */
-
 fn path_has_func_scan(p: *const c_void) -> Result<bool, SiftError> {
     if p.is_null() {
         return Ok(false);
@@ -214,7 +157,6 @@ fn path_has_func_scan(p: *const c_void) -> Result<bool, SiftError> {
         }
     }
 }
-
 fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     let rtable = u64_ptr::<c_void>(pg_op(21, ptr_u64(keys), 0, 0)?);
     let n = list_len(rtable)? as usize;
@@ -292,7 +234,6 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     set_join_quals(sub, ptr_u64(sq_node));
     let zero_c = native::constant_ptr(u64::from(INT8OID), -1i32 as i64 as u64, 0, 8, 0, 0, 1)?;
     fd_set(sub, FD_QUERY_LIMITOFFSET, ptr_u64(zero_c));
-
     let mut sub_tl: *mut sift_abi::PgList = ptr::null_mut();
     let mut mutate_outer = |node: *mut sift_abi::PgList| -> Result<*mut c_void, SiftError> {
         tree_mutate(node.cast(), false, 0, |cur| {
@@ -395,11 +336,9 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     fd_set(keys, FD_QUERY_JOINTREE, ptr_u64(ojt));
     Ok(true)
 }
-
 #[derive(Debug)]
 pub struct IleMemoBridge(pub PgAstBridge);
 impl_pg_ast_host_forward!(IleMemoBridge);
-
 impl LateralMemoHost for IleMemoBridge {
     fn root_glob_cxt(&mut self, root: PgPtr) -> Result<(PgPtr, PgPtr), SiftError> {
         let glob = fields::planner(root)[2];
@@ -517,7 +456,6 @@ impl LateralMemoHost for IleMemoBridge {
         Ok(false)
     }
 }
-
 pub fn lateral_memo_find_dim_impl(
     root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
@@ -547,7 +485,6 @@ pub fn lateral_memo_find_dim_impl(
     })?;
     match res {
         Some((ok, plan)) => {
-            // SAFETY: caller provides writable `out` and `ok_out`.
             unsafe {
                 if ok && !out.is_null() {
                     *out = CLatDimPlan {
@@ -562,7 +499,6 @@ pub fn lateral_memo_find_dim_impl(
         None => Ok(false),
     }
 }
-
 pub unsafe fn sift_agg_lateral_memo_find_dim(
     root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
@@ -581,7 +517,6 @@ pub unsafe fn sift_agg_lateral_memo_find_dim(
         )
     })
 }
-
 pub fn lateral_memo_put_dim_impl(
     root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
@@ -593,7 +528,6 @@ pub fn lateral_memo_put_dim_impl(
     plan: *const CLatDimPlan,
 ) -> Result<(), SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
-    // SAFETY: `plan` is valid when non-null.
     let snap = if plan.is_null() {
         sift_agg_vexpr::lateral_memo::LatDimPlanSnap::default()
     } else {
@@ -618,7 +552,6 @@ pub fn lateral_memo_put_dim_impl(
         )
     })
 }
-
 pub unsafe fn sift_agg_lateral_memo_put_dim(
     root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
@@ -633,7 +566,6 @@ pub unsafe fn sift_agg_lateral_memo_put_dim(
         lateral_memo_put_dim_impl(root, dq, ix_oid, attrs, unread, ranked, ok, plan)
     })
 }
-
 pub fn lateral_memo_plan_keyed_impl(
     root: *mut sift_abi::HostPlannerInfo,
     kq: *mut c_void,
@@ -663,7 +595,6 @@ pub fn lateral_memo_plan_keyed_impl(
         return Ok(false);
     }
     if !out.is_null() {
-        // SAFETY: `out` is writable.
         unsafe {
             *out = CLatKeyedPlan {
                 planned: u64_ptr(p.planned),
@@ -675,7 +606,6 @@ pub fn lateral_memo_plan_keyed_impl(
     }
     Ok(true)
 }
-
 pub unsafe fn sift_agg_lateral_memo_plan_keyed(
     root: *mut sift_abi::HostPlannerInfo,
     kq: *mut c_void,
@@ -690,12 +620,9 @@ pub unsafe fn sift_agg_lateral_memo_plan_keyed(
         lateral_memo_plan_keyed_impl(root, kq, keys, attrs, aliasname, build_sup, sup_arg, out)
     })
 }
-
 /* ---- 2. exists_rel (`sift_agg_exists_plain_rel_dim`) ---- */
-
 pub use super::exists_rel::exists_plain_rel_dim_impl;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION};
-
 fn outer_join_tree(
     out_from: *mut sift_abi::PgList,
     out_quals: *mut sift_abi::PgList,

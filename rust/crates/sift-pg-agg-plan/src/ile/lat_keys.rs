@@ -1,7 +1,18 @@
+use super::keys_src::{CSiftAggKey, rel_unique_on_impl};
 use super::native;
+use super::safety::{agg_node_alone, node_may_raise_impl, outer_refs_node_impl};
+use crate::abi::consts::{RTE_RELATION, RTE_SUBQUERY};
+use crate::hooks::pg_op;
 use crate::ile::leaf;
-use crate::ile::pg::raise_cte_level;
-use crate::ile::pg::remap_var;
+use crate::ile::pg::{
+    MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE,
+    TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_INDEX_PATH, TAG_JSON_EXPR, TAG_NULLTEST,
+    TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_QUERY, TAG_SCALAR_ARRAY_OP, TAG_SUBLINK,
+    TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, copy_object, expr_type, index_opt_keys, list_append,
+    list_copy, list_len, list_nth, node_tag, opexpr_binary, ptr_u64, tree_mutate, u64_ptr,
+};
+use crate::ile::pg::{raise_cte_level, remap_var};
+use crate::plan::bridge::ast::PgAstBridge;
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::{
     FD_QUERY_DISTINCTCLAUSE, FD_QUERY_GROUPCLAUSE, FD_QUERY_JOINTREE, FD_QUERY_RTABLE,
@@ -10,69 +21,22 @@ use crate::plan::host::fields::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FIRST_NORMAL_OID};
-use sift_agg_vexpr::lateral_keys::key_rels;
-use sift_agg_vexpr::lateral_keys::key_ties;
-use sift_agg_vexpr::lateral_keys::keys_order;
-use sift_agg_vexpr::lateral_keys::keys_query;
-use sift_agg_vexpr::lateral_keys::keys_rows;
-use sift_agg_vexpr::lateral_keys::outer_cols_match;
+use sift_agg_vexpr::lateral_keys::{
+    key_rels, key_ties, keys_order, keys_query, keys_rows, outer_cols_match,
+};
 use sift_host::SiftError;
-
-use crate::abi::consts::{RTE_RELATION, RTE_SUBQUERY};
-use crate::hooks::pg_op;
-use crate::plan::bridge::ast::PgAstBridge;
-
-use super::keys_src::{CSiftAggKey, rel_unique_on_impl};
-use super::safety::{agg_node_alone, node_may_raise_impl, outer_refs_node_impl};
-use crate::ile::pg::MutAction;
-use crate::ile::pg::TAG_AGGREF;
-use crate::ile::pg::TAG_BOOL_TEST;
-use crate::ile::pg::TAG_BOOLEXPR;
-use crate::ile::pg::TAG_CASE_EXPR;
-use crate::ile::pg::TAG_COALESCE;
-use crate::ile::pg::TAG_COERCE_VIA_IO;
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_FUNCEXPR;
-use crate::ile::pg::TAG_INDEX_PATH;
-use crate::ile::pg::TAG_JSON_EXPR;
-use crate::ile::pg::TAG_NULLTEST;
-use crate::ile::pg::TAG_OPEXPR;
-use crate::ile::pg::TAG_PARAM;
-use crate::ile::pg::TAG_PLACEHOLDER_VAR;
-use crate::ile::pg::TAG_QUERY;
-use crate::ile::pg::TAG_SCALAR_ARRAY_OP;
-use crate::ile::pg::TAG_SUBLINK;
-use crate::ile::pg::TAG_SUBPLAN;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::TAG_WINFUNC;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::index_opt_keys;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_copy;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::opexpr_binary;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::tree_mutate;
-use crate::ile::pg::u64_ptr;
-
+use sift_pg_agg_exec::shared::fields;
 const LAT_KEYS_TAG_RTE: i32 = 25;
 const LAT_KEYS_TAG_ROW_CMP: i32 = 26;
 const LAT_KEYS_TAG_MINMAX: i32 = 27;
 const LAT_KEYS_TAG_NULLIF: i32 = 29;
 const TAG_FIELD_SELECT: i32 = 52;
-
 fn same_col(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
     let va = pg_op(10, ptr_u64(a), 0, 0)?;
     let vb = pg_op(10, ptr_u64(b), 0, 0)?;
     Ok((va & 0xffff_ffff) == (vb & 0xffff_ffff))
 }
-
 fn walk_outer_cols(
     n: *mut c_void,
     cols: &mut *mut sift_abi::PgList,
@@ -112,7 +76,6 @@ fn walk_outer_cols(
     }
     Ok(())
 }
-
 pub fn outer_cols_impl(sub: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut cols = ptr::null_mut();
     let mut ok = true;
@@ -121,7 +84,6 @@ pub fn outer_cols_impl(sub: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(if ok { cols.cast() } else { ptr::null_mut() })
 }
-
 pub fn outer_cols_match_impl(
     cols: *mut sift_abi::PgList,
     probes: *mut sift_abi::PgList,
@@ -129,7 +91,6 @@ pub fn outer_cols_match_impl(
     let mut h = PgAstBridge;
     outer_cols_match(&mut h, ptr_u64(cols), ptr_u64(probes))
 }
-
 fn mutate_key_cols(
     node: *mut c_void,
     is_query: bool,
@@ -152,14 +113,12 @@ fn mutate_key_cols(
         Ok(MutAction::Recurse)
     })
 }
-
 pub fn key_cols_query_impl(
     sub: *const c_void,
     cols: *mut sift_abi::PgList,
 ) -> Result<*mut c_void, SiftError> {
     mutate_key_cols(copy_object(sub)?, true, cols, 1)
 }
-
 pub fn lift_outer_cols_impl(sub: *const c_void, map: *const u32) -> Result<*mut c_void, SiftError> {
     let mut ok = true;
     let q = tree_mutate(copy_object(sub)?, true, 0, |n| {
@@ -171,7 +130,6 @@ pub fn lift_outer_cols_impl(sub: *const c_void, map: *const u32) -> Result<*mut 
         let vno = (vv & 0xffff) as usize;
         let lup = ((vv >> 32) & 0xffff) as u32;
         if lup == 1 {
-            // SAFETY: caller provides `map` covering valid range table indices.
             let mapped = unsafe { *map.add(vno) };
             ok &= mapped != 0;
             remap_var(v, Some(u64::from(mapped)), None, None);
@@ -187,14 +145,12 @@ pub fn lift_outer_cols_impl(sub: *const c_void, map: *const u32) -> Result<*mut 
     })?;
     Ok(if ok { q } else { ptr::null_mut() })
 }
-
 pub fn key_cols_impl(
     n: *mut c_void,
     cols: *mut sift_abi::PgList,
 ) -> Result<*mut c_void, SiftError> {
     mutate_key_cols(n, false, cols, 0)
 }
-
 pub fn subquery_rte_impl(
     sub: *mut c_void,
     name: *const c_char,
@@ -227,7 +183,6 @@ pub fn subquery_rte_impl(
         0,
     )
 }
-
 pub fn remap_columns_impl(
     n: *mut c_void,
     map: *const u32,
@@ -243,7 +198,6 @@ pub fn remap_columns_impl(
                 let vv = pg_op(10, ptr_u64(v), 0, 0)?;
                 let vno = (vv & 0xffff) as usize;
                 let lup = ((vv >> 32) & 0xffff) as u32;
-                // SAFETY: caller provides `map` covering `vno`.
                 let mapped = unsafe { *map.add(vno) };
                 ok &= lup == 0 && mapped != 0;
                 remap_var(v, Some(u64::from(mapped)), None, None);
@@ -265,7 +219,6 @@ pub fn remap_columns_impl(
     })?;
     Ok((out, ok))
 }
-
 pub fn keys_query_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
@@ -281,7 +234,6 @@ pub fn keys_query_impl(
         ptr_u64(cols),
     )?))
 }
-
 pub fn keys_order_impl(
     q: *mut c_void,
     cols: *mut sift_abi::PgList,
@@ -299,7 +251,6 @@ pub fn keys_order_impl(
         ptr_u64(scan),
     )
 }
-
 pub fn keys_rows_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
@@ -308,7 +259,6 @@ pub fn keys_rows_impl(
     let mut h = PgAstBridge;
     keys_rows(&mut h, ptr_u64(root), ptr_u64(rels), ptr_u64(cols))
 }
-
 pub fn key_rels_impl(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *const c_void,
@@ -324,7 +274,6 @@ pub fn key_rels_impl(
         ptr_u64(cols),
     )?))
 }
-
 pub fn key_ties_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
@@ -332,7 +281,6 @@ pub fn key_ties_impl(
     let mut h = PgAstBridge;
     Ok(u64_ptr(key_ties(&mut h, ptr_u64(root), ptr_u64(rels))?))
 }
-
 pub fn gated_probe_impl(
     probe: *const c_void,
     gates: *mut sift_abi::PgList,
@@ -356,7 +304,6 @@ pub fn gated_probe_impl(
     )?
     .cast_const())
 }
-
 pub fn classify_expr_kind(n: *const c_void) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
@@ -393,7 +340,6 @@ pub fn classify_expr_kind(n: *const c_void) -> Result<u64, SiftError> {
         _ => 0,
     })
 }
-
 pub fn filter_dim_keys_unique(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -410,7 +356,6 @@ pub fn filter_dim_keys_unique(
     let mut h = bitmap(both.cast()).next(-1);
     while h >= 0 {
         if h < arr_sz {
-            // SAFETY: `h < simple_rel_array_size`.
             let hr = unsafe { *arr.add(h as usize) };
             if !hr.is_null() {
                 let ji = u64_ptr::<c_void>(native::rel_info_raw(hr as *mut _)?[7]);
@@ -523,7 +468,6 @@ pub fn filter_dim_keys_unique(
     }
     Ok(!keys.is_empty() && (semi_mode || (is_plain_rel && rel_unique_on_impl(rel, &keys)?)))
 }
-
 fn keys_rte(
     root: *mut sift_abi::HostPlannerInfo,
     q: *mut c_void,
@@ -582,7 +526,6 @@ fn keys_rte(
     fd_set(rte, FD_RANGETBLENTRY_FUNCTIONS, ptr_u64(fns));
     Ok(if ok { rte } else { ptr::null_mut() })
 }
-
 pub fn keys_query_build(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut sift_abi::PgList,
@@ -633,7 +576,6 @@ pub fn keys_query_build(
         let vv = pg_op(10, ptr_u64(cv), 0, 0)?;
         let vno = (vv & 0xffff) as usize;
         let vatt = ((vv >> 16) & 0xffff) as i16;
-        // SAFETY: `map` covers `vno`.
         let mapped = unsafe { *map.add(vno) };
         let mv = native::var_ptr(
             u64::from(mapped),
@@ -664,7 +606,6 @@ pub fn keys_query_build(
     fd_set(q, FD_QUERY_DISTINCTCLAUSE, ptr_u64(dcl));
     Ok(q)
 }
-
 pub fn keys_order_apply(
     q: *mut c_void,
     cols: *mut sift_abi::PgList,
@@ -684,7 +625,6 @@ pub fn keys_order_apply(
     }
     let ix5 = native::join_path_raw(1, ptr_u64(ix), 0, 0, 0, 0, 0, 0, 0)?;
     let nk = ix5[1] as usize;
-    // SAFETY: `sortopfamily`, `reverse_sort`, `nulls_first`, `indexcollations`, `indexkeys` (`int *`) have `nk` entries.
     let (sopfs, revs, nfirsts, colls, ikeys) = unsafe {
         (
             crate::guard::opt_slice(u64_ptr::<u32>(sfw[0]), nk),
@@ -733,9 +673,8 @@ pub fn keys_order_apply(
                 if opno != 0
                     && pg_op(25, u64::from(opno), u64::from(sopfs[c]), 14)? as i32
                         == BTEQUAL_STRATEGY_NUMBER
-                    && !native::operand_bool(2,ptr_u64(rhs),0,0,core::ptr::null_mut())?
+                    && !native::operand_bool(2, ptr_u64(rhs), 0, 0, core::ptr::null_mut())?
                     && !outer_refs_node_impl(rhs, 0)?
-                    // SAFETY: calls our own `agg_node_alone`.
                     && unsafe { agg_node_alone(rhs) }
                 {
                     fixed = true;
@@ -793,7 +732,6 @@ pub fn keys_order_apply(
     }
     Ok(())
 }
-
 pub use super::root_pg_cb::ile_root_pg_cb;
 use crate::abi::consts::PARAM_EXTERN;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION, RTE_VALUES};

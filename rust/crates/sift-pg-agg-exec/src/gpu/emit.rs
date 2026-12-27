@@ -1,13 +1,17 @@
-//! Live C-ABI exports for `src/agg/ext.h`, replacing `src/agg/gpu/emit.c` (428 LOC).
-//!
-//! Pure Vulkan compute bytecode emitter (`sift_gpu_emit_init`, `sift_gpu_emit_agg`,
-//! `sift_gpu_emit_topn`) with zero PG callbacks.
-
 use crate::abi::misc::sift_agg_exact_float;
+use crate::abi::spec::CSiftAggSpec;
+use crate::abi::vec::{
+    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
+};
+use crate::c::sift_host_limit_get;
+use crate::vexpr::types::{
+    CSiftVecOp, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B,
+    VEXPR_FLAG_DISTINCT, VEXPR_LOAD_COL, VEXPR_LOAD_CONST, VEXPR_MASK_CONST, VEXPR_MASK_IN,
+    VEXPR_MOD, VEXPR_SKIP_IF_EMPTY,
+};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
     SIFT_CELL_F8, SIFT_CELL_STR,
@@ -16,19 +20,6 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
     VARCHAROID,
 };
-
-use crate::abi::spec::CSiftAggSpec;
-use crate::abi::vec::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
-};
-use crate::c::sift_host_limit_get;
-
-use crate::vexpr::types::{
-    CSiftVecOp, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B,
-    VEXPR_FLAG_DISTINCT, VEXPR_LOAD_COL, VEXPR_LOAD_CONST, VEXPR_MASK_CONST, VEXPR_MASK_IN,
-    VEXPR_MOD, VEXPR_SKIP_IF_EMPTY,
-};
-
 const MAX_OPS: usize = 64;
 const MAX_REGS: u32 = 16;
 const MAX_SLOTS: u32 = 32;
@@ -40,21 +31,14 @@ use crate::consts::{
     SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8, SIFT_VK_T_F64, SIFT_VK_T_I32,
     SIFT_VK_T_I64, SVF_EPOCH,
 };
-
 const SIFT_VK_ACT_MASK_NOT: u32 = 14;
 const SIFT_VK_ACT_ACT_AND: u32 = 21;
 const SIFT_VK_ACT_IN_SET: u32 = 40;
-
 const SIFT_VK_T_NUM: u32 = 2;
-
 const SIFT_VK_AK_COUNT: u8 = 1;
 const SIFT_VK_AK_SUM_I: u8 = 2;
-
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
-
-// Standard PG built-in type OIDs for `sift_agg_class`.
-
 /// C-ABI mirror of `SiftGpuEmit` (`src/agg/ext.h`, size 67776).
 #[repr(C)]
 #[derive(Debug)]
@@ -72,15 +56,11 @@ pub struct CSiftGpuEmit {
     pub dist_reg: c_int,
     pub why: *const c_char,
 }
-
+use crate::abi::win_topn::CSiftStoreSchema;
+use crate::gpu::wire::CSiftVkAgg;
 /// C-ABI mirror of `SiftGpuIn` (`src/agg/ext.h`, size 24).
 #[allow(unused_imports)]
 use crate::shared::col_f2_gpu_plan::CSiftGpuIn;
-
-use crate::gpu::wire::CSiftVkAgg;
-
-use crate::abi::win_topn::CSiftStoreSchema;
-
 /// C-ABI mirror of `SiftGpuQuery` (`src/agg/ext.h`, size 736).
 #[repr(C)]
 struct CSiftGpuQuery {
@@ -103,12 +83,9 @@ struct CSiftGpuQuery {
     sort: *const CSiftVexprProg,
     _pad5: [u8; 48],
 }
-
 use crate::gpu::wire::CSiftVkJob;
-
 #[inline]
 fn query_slot(q: &CSiftGpuQuery, attno: i32) -> i32 {
-    // SAFETY: `attno` is a valid attribute index into `q.sch.att_first`.
     let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
     for c in 0..q.ncols {
         if q.leaf[c as usize] == leaf {
@@ -117,34 +94,28 @@ fn query_slot(q: &CSiftGpuQuery, attno: i32) -> i32 {
     }
     -1
 }
-
 #[inline]
 fn col_is_float(q: &CSiftGpuQuery, slot: i32) -> bool {
     let leaf = q.leaf[slot as usize] as usize;
-    // SAFETY: `leaf` is a valid leaf index into `q.sch.leaf_kinds`.
     unsafe { *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_F8 }
 }
-
 #[inline]
 fn slot_is_text(q: &CSiftGpuQuery, slot: i32) -> bool {
     if slot < 0 {
         return false;
     }
     let leaf = q.leaf[slot as usize] as usize;
-    // SAFETY: `leaf` is a valid leaf index.
     unsafe {
         *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_STR
             && *q.sch.leaf_hints.add(leaf) == SIFT_CHINT_AUTO
     }
 }
-
 #[inline]
 fn fail(b: &mut CSiftGpuEmit, msg: &'static CStr) {
     if b.why.is_null() {
         b.why = msg.as_ptr();
     }
 }
-
 #[inline]
 fn reg_new(b: &mut CSiftGpuEmit) -> u32 {
     let r = b.nregs;
@@ -154,7 +125,6 @@ fn reg_new(b: &mut CSiftGpuEmit) -> u32 {
     }
     r.min(MAX_REGS - 1)
 }
-
 #[inline]
 fn slot_new(b: &mut CSiftGpuEmit) -> u32 {
     let s = b.nmasks;
@@ -164,7 +134,6 @@ fn slot_new(b: &mut CSiftGpuEmit) -> u32 {
     }
     s.min(MAX_SLOTS - 1)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn raw_op(
     b: &mut CSiftGpuEmit,
@@ -197,7 +166,6 @@ fn raw_op(
     b.ops[idx + 7] = 0;
     Some(idx)
 }
-
 fn col_reg(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, slot: i32) -> u32 {
     if slot < 0 || slot >= q.ncols {
         fail(
@@ -233,7 +201,6 @@ fn col_reg(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, slot: i32) -> u32 {
     }
     b.col_reg[su] as u32
 }
-
 fn type_of(b: &mut CSiftGpuEmit, t: u32) -> u32 {
     match t {
         SVEC_BOOL | SVEC_I32 => SIFT_VK_T_I32,
@@ -249,21 +216,18 @@ fn type_of(b: &mut CSiftGpuEmit, t: u32) -> u32 {
         }
     }
 }
-
 const OPERANDS: [&[u8; 4]; VEXPR_MOD as usize] = [
     b"RC--", b"R---", b"R---", b"RR--", b"RRR-", b"RRR-", b"RRR-", b"RRR-", b"RR--", b"RR--",
     b"SRR-", b"SR--", b"SSS-", b"SSS-", b"SS--", b"SC--", b"S---", b"R---", b"RR--", b"RR-S",
     b"SA--", b"SAS-", b"SAS-", b"SAS-", b"SAR-", b"A---", b"RR--", b"RR--", b"RR--", b"SS-S",
     b"S---", b"SS--", b"SAS-",
 ];
-
 #[derive(Copy, Clone)]
 struct Rename {
     roff: u32,
     soff: u32,
     act: u32,
 }
-
 #[inline]
 const fn rename_field(kind: u8, v: u32, m: &Rename) -> u32 {
     match kind {
@@ -285,9 +249,7 @@ const fn rename_field(kind: u8, v: u32, m: &Rename) -> u32 {
         _ => v,
     }
 }
-
 fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut f = [
             u32::from(o.dst),
@@ -360,7 +322,6 @@ fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) 
         );
     }
 }
-
 fn emit_prog(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, p: &CSiftVexprProg, act: u32) -> u32 {
     let m = Rename {
         roff: b.nregs,
@@ -398,7 +359,6 @@ fn emit_prog(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, p: &CSiftVexprProg, act: u
         &m,
     )
 }
-
 fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
     let r = col_reg(b, q, inp.col);
     let slot = slot_new(b);
@@ -406,7 +366,6 @@ fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
     if inp.n == 0 || u64::from(b.npool) + 2 * u64::from(inp.n) > POOL_WORDS as u64 {
         fail(b, c"an empty IN list, or one that does not fit the program");
     } else {
-        // SAFETY: `inp.vals` has `inp.n` readable `i64`s.
         let mut s = unsafe { slice::from_raw_parts(inp.vals, inp.n as usize) }.to_vec();
         s.sort_unstable();
         s.dedup();
@@ -442,15 +401,12 @@ fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
     );
     neg_s
 }
-
 fn emit_where(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery) -> u8 {
     let mut w = 0u32;
     if !q.r#where.is_null() {
-        // SAFETY: `q.where` is non-null and valid.
         w = emit_prog(b, q, unsafe { &*q.r#where }, 0);
     }
     for i in 0..q.nin.max(0) as usize {
-        // SAFETY: `q.in[i]` is valid.
         let s = unsafe { emit_in(b, q, &*q.r#in.add(i)) };
         let both = if w == 0 { s } else { slot_new(b) };
         if w != 0 {
@@ -460,7 +416,6 @@ fn emit_where(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery) -> u8 {
     }
     if w == 0 { SIFT_VK_NONE8 } else { w as u8 }
 }
-
 unsafe fn emit_value(
     b: &mut CSiftGpuEmit,
     q: &CSiftGpuQuery,
@@ -474,7 +429,6 @@ unsafe fn emit_value(
         *is_float = slot >= 0 && col_is_float(q, slot);
         return col_reg(b, q, slot);
     }
-    // SAFETY: `p` is valid.
     let prog = unsafe { &*p };
     if prog.out_is_bool || prog.out_type == SVEC_NUM128 {
         fail(
@@ -485,13 +439,11 @@ unsafe fn emit_value(
     *is_float = prog.out_type == SVEC_F64;
     emit_prog(b, q, prog, act)
 }
-
 fn agg_kind_of(b: &mut CSiftGpuEmit, kind: u32, is_float: bool) -> u8 {
     match kind {
         SAGG_COUNT_STAR => SIFT_VK_AK_COUNT_STAR,
         SAGG_COUNT => SIFT_VK_AK_COUNT,
         SAGG_SUM | SAGG_AVG => {
-            // SAFETY: reads PG GUC boolean `sift_agg_exact_float`.
             if is_float && sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed) {
                 fail(
                     b,
@@ -524,14 +476,8 @@ fn agg_kind_of(b: &mut CSiftGpuEmit, kind: u32, is_float: bool) -> u8 {
         }
     }
 }
-
-/// Initializes a `SiftGpuEmit` builder (`sift_gpu_emit_init`).
-///
-/// # Safety
-/// `e` must be a valid writable `CSiftGpuEmit` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_emit_init(e: *mut CSiftGpuEmit) {
-    // SAFETY: zeroes `e` and sets sentinel defaults.
     unsafe {
         ptr::write_bytes(e, 0, 1);
         let b = &mut *e;
@@ -541,18 +487,12 @@ pub unsafe extern "C" fn sift_gpu_emit_init(e: *mut CSiftGpuEmit) {
         b.col_reg.fill(-1);
     }
 }
-
-/// Emits Vulkan aggregate job program (`sift_gpu_emit_agg`).
-///
-/// # Safety
-/// `e`, `q_raw`, and `job_raw` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_emit_agg(
     e: *mut CSiftGpuEmit,
     q_raw: *const c_void,
     job_raw: *mut c_void,
 ) -> *const c_char {
-    // SAFETY: `e`, `q_raw`, `job_raw`, and `q.spec` are valid pointers.
     let (b, q, job, spec) = unsafe {
         let q = &*q_raw.cast::<CSiftGpuQuery>();
         (&mut *e, q, &mut *job_raw.cast::<CSiftVkJob>(), &*q.spec)
@@ -568,13 +508,11 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
     } else {
         u32::from(where_slot)
     };
-
     let mut na = 0u32;
     for (a, call) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs as usize) }
         .iter()
         .enumerate()
     {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
             let (kind, attno) = (call.kind, call.arg.attno);
             let (arg_p, filt_p) = (q.arg[a], q.filter[a]);
@@ -639,7 +577,6 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
         }
     }
     job.naggs = na;
-
     for (i, col) in unsafe { sift_pg_base::guard::opt_slice(spec.key, nkeys as usize) }
         .iter()
         .enumerate()
@@ -669,14 +606,12 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
             );
         }
         let mut is_f = false;
-        // SAFETY: emits group key register.
         let reg = unsafe { emit_value(b, q, kp, attno, act0, &mut is_f) };
         if is_f {
             fail(b, c"a group key that is a float");
         }
         job.key_reg[i] = reg as u8;
     }
-
     job.nkeys = nkeys as u32;
     job.ncols = q.ncols as u32;
     job.nops = b.nops;
@@ -685,11 +620,6 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
     job.pool = b.pool.as_ptr();
     b.why
 }
-
-/// Emits Vulkan Top-N job program (`sift_gpu_emit_topn`).
-///
-/// # Safety
-/// `e`, `q_raw`, and `job_raw` must be valid pointers.
 pub unsafe extern "C" fn sift_gpu_emit_topn(
     e: *mut CSiftGpuEmit,
     q_raw: *const c_void,
@@ -698,7 +628,6 @@ pub unsafe extern "C" fn sift_gpu_emit_topn(
     desc: bool,
     nulls_first: bool,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (b, q, job) = (
             &mut *e,
@@ -731,7 +660,6 @@ pub unsafe extern "C" fn sift_gpu_emit_topn(
         b.why
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftGpuEmit>() == 67776);
     assert!(offset_of!(CSiftGpuEmit, nops) == 2048);
@@ -739,12 +667,10 @@ const _: () = {
     assert!(offset_of!(CSiftGpuEmit, why) == 67768);
     assert!(size_of::<CSiftGpuIn>() == 24);
     assert!(size_of::<CSiftVkAgg>() == 3);
-
     assert!(size_of::<CSiftStoreSchema>() == 64);
     assert!(offset_of!(CSiftStoreSchema, att_first) == 24);
     assert!(offset_of!(CSiftStoreSchema, leaf_kinds) == 48);
     assert!(offset_of!(CSiftStoreSchema, leaf_hints) == 56);
-
     assert!(size_of::<CSiftGpuQuery>() == 736);
     assert!(offset_of!(CSiftGpuQuery, sch) == 24);
     assert!(offset_of!(CSiftGpuQuery, spec) == 104);
@@ -758,7 +684,6 @@ const _: () = {
     assert!(offset_of!(CSiftGpuQuery, arg) == 424);
     assert!(offset_of!(CSiftGpuQuery, filter) == 552);
     assert!(offset_of!(CSiftGpuQuery, sort) == 680);
-
     assert!(size_of::<CSiftVkJob>() == 296);
     assert!(offset_of!(CSiftVkJob, ncols) == 4);
     assert!(offset_of!(CSiftVkJob, nops) == 24);

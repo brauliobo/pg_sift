@@ -1,25 +1,17 @@
-//! `s1_ast` op 30 (`s1_qual_leaf_op`) and op 31 (`s1_jsonb_leaf_op`) over `ap_host`.
-
 #[cfg(feature = "host-pg")]
 pub mod jsonb;
-
-use crate::plan::host::inlines::{host_op, pack, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{op_d, p2u, u2p};
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_batch, fd_get, fd_set, fd_set_batch, list_ptr, node_tags, read,
     struct_size,
 };
 use crate::plan::host::fields::*;
+use crate::plan::host::inlines::{host_op, pack, read_fields};
+use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::s1::host::S1Io;
-
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 /// Mirrors `Lit` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -30,22 +22,16 @@ pub struct ApLit {
     num: *mut c_void,
     b: bool,
 }
-
-use crate::hooks::sift_store_ops_any;
-use crate::hooks::sift_store_ops_for_oid;
-use crate::hooks::sift_vexpr_ctx_new;
+use crate::hooks::{sift_store_ops_any, sift_store_ops_for_oid, sift_vexpr_ctx_new};
 use crate::ile::safety_pred::agg_node_has_param;
 use crate::ile::util::sift_agg_input_holds;
-use crate::plan::expr::lower::sift_agg_input_add_text;
-use crate::plan::expr::lower::sift_agg_input_add_var;
-use crate::plan::expr::lower::sift_agg_input_init_info;
-use crate::plan::pb::exports::join::sift_agg_calendar_step;
-use crate::plan::pb::exports::join::sift_agg_step_open;
+use crate::plan::expr::lower::{
+    sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info,
+};
+use crate::plan::pb::exports::join::{sift_agg_calendar_step, sift_agg_step_open};
 use crate::plan::pb::exports::sift_text_qual_of;
 use crate::plan::qual::exports::sift_agg_qual_private_strategy;
-
 pub use crate::plan::s1::qual::jsonb::jsonb_leaf;
-
 pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let sub = io.i[0];
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -213,7 +199,6 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             );
             let dst = pg::alloc((((nstd as usize + a3 as usize).max(1)) * sk_sz) as u64)?;
             let drt = pg::alloc((((nrt as usize + a4 as usize).max(1)) * rt_sz) as u64)?;
-            // SAFETY: `sk`/`rt` hold `nstd`/`nrt` initialized structs from `ExecIndexBuildScanKeys`.
             unsafe {
                 if nstd > 0 {
                     ptr::copy_nonoverlapping(
@@ -238,7 +223,6 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(p2u(dst))
         }
         28 => {
-            // SAFETY: `a0` points to writable `SiftAggSplitQuals` (zero-init matching C `{.text = NIL}`).
             fd_set(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT, 0);
             fd_set(u2p(a0), FD_SIFTAGGSPLITQUALS_HAS_MACHINE, 0);
             Ok(0)
@@ -276,7 +260,6 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 let strat = invoke::call!(sift_agg_qual_private_strategy, int_u32_u32, opno, opf)?;
                 let aty = pg::expression_info(arg)?;
                 let k = u2p(a3 + (i1 as u64) * sk_sz);
-                // SAFETY: `k` points to a writable `ScanKeyData` slot.
                 unsafe { ptr::write_bytes(k.cast::<u8>(), 0, sk_sz as usize) };
                 fd_set_batch(
                     k,

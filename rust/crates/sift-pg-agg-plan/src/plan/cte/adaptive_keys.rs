@@ -1,26 +1,6 @@
-//! Safe Rust implementation of adaptive key-cardinality routing
-//! (`sift_agg_adaptive_branch`, `sift_agg_try_adaptive_key_plan`, `build_adaptive_query`)
-//! and `probe_once` relation-stats hook state machine.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::host::client::read;
-use crate::plan::host::cte;
-use crate::plan::host::pg;
-
-use core::sync::atomic::Ordering;
-
-use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
-use sift_cost::plan_tail::adaptive_keys::run_try_adaptive_key_plan;
-
-use sift_host::SiftError;
-use sift_plan_ir::cte::projection_driver::run_prune_materialized_outputs;
-use sift_plan_ir::cte::scan_driver::run_move_readers;
-use sift_plan_ir::pg_ast::PgPtr;
-use sift_planner::analytical_plan::adaptive_branch_from_alias;
-
 use crate::plan::bridge::pg_ast::PgCteHost;
+use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::leaf::{
     ADAPTIVE_ROUTING_ACTIVE, FD_ALIAS_NAME, FD_APP_PLANS, FD_CSCAN_PLANS, FD_CTE_MAT, FD_CTE_NAME,
     FD_CTE_QUERY, FD_CTE_REFCOUNT, FD_CTESCAN_ID, FD_IDXOPT_HYPO, FD_IDXOPT_INDPRED,
@@ -43,11 +23,19 @@ use crate::plan::cte::leaf::{
     p_list_vec, pred, pred_full, with_cstr,
 };
 use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
-
+use crate::plan::host::client::read;
+use crate::plan::host::{cte, pg};
+use core::sync::atomic::Ordering;
+use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
+use sift_cost::plan_tail::adaptive_keys::run_try_adaptive_key_plan;
+use sift_host::SiftError;
+use sift_plan_ir::cte::projection_driver::run_prune_materialized_outputs;
+use sift_plan_ir::cte::scan_driver::run_move_readers;
+use sift_plan_ir::pg_ast::PgPtr;
+use sift_planner::analytical_plan::adaptive_branch_from_alias;
 const ADAPTIVE_ROUTE_CTE_BASE: &str = "_sift_key_route";
 const ADAPTIVE_SMALL_ALIAS: &str = "_sift_small";
 const ADAPTIVE_LARGE_ALIAS: &str = "_sift_large";
-
 pub fn adaptive_branch_rs(root: u64) -> u32 {
     if !is_adaptive_routing_active() || root == 0 {
         return 0;
@@ -82,13 +70,11 @@ pub fn adaptive_branch_rs(root: u64) -> u32 {
     }
     0
 }
-
 fn cte_name_used(ctes: u64, name: &str) -> bool {
     p_list_vec(ctes)
         .into_iter()
         .any(|cte| crate::plan::cte::leaf::cstr_eq_str(fd_get(cte, FD_CTE_NAME), name))
 }
-
 fn unique_route_cte_name(plain_q: u64, alt_q: u64) -> Option<String> {
     let pc = fd_get(plain_q, FD_Q_CTES);
     let ac = fd_get(alt_q, FD_Q_CTES);
@@ -103,7 +89,6 @@ fn unique_route_cte_name(plain_q: u64, alt_q: u64) -> Option<String> {
     }
     None
 }
-
 fn shift_lifted_cte_levels(node: u64, lifted: &[String], depth: i32) -> Result<(), SiftError> {
     if node == 0 {
         return Ok(());
@@ -136,7 +121,6 @@ fn shift_lifted_cte_levels(node: u64, lifted: &[String], depth: i32) -> Result<(
     }
     Ok(())
 }
-
 fn tle_resname_node(tle: u64) -> Result<u64, SiftError> {
     let rn = fd_get(tle, FD_TE_RESNAME);
     if rn != 0 {
@@ -145,7 +129,6 @@ fn tle_resname_node(tle: u64) -> Result<u64, SiftError> {
         with_cstr("c", |s| pred(135, s, 0, 0))
     }
 }
-
 fn make_cte_rte_from_query(ctename: &str, cte_q: u64, ctelevelsup: u32) -> Result<u64, SiftError> {
     let rte = pred(120, 0, 0, 0)?;
     fd_set(rte, FD_RTE_KIND, PG_RTE_CTE)?;
@@ -172,7 +155,6 @@ fn make_cte_rte_from_query(ctename: &str, cte_q: u64, ctelevelsup: u32) -> Resul
     fd_set(rte, FD_RTE_EREF, eref)?;
     Ok(rte)
 }
-
 fn make_route_cte(route_name: &str, key_cte: u64, threshold: i64) -> Result<u64, SiftError> {
     let key_q = fd_get(key_cte, FD_CTE_QUERY);
     let key_name = cstr_u64(fd_get(key_cte, FD_CTE_NAME));
@@ -197,12 +179,10 @@ fn make_route_cte(route_name: &str, key_cte: u64, threshold: i64) -> Result<u64,
         make_int_const(INT8OID, false, threshold)?,
     )?;
     fd_set(probe_q, FD_Q_LIMIT_OPT, PG_LIMIT_COUNT)?;
-
     let sl = pred(122, 0, 0, 0)?;
     fd_set(sl, FD_SL_TYPE, PG_SL_EXISTS)?;
     fd_set(sl, FD_SL_SUBSELECT, probe_q)?;
     fd_set(sl, FD_SL_LOC, (-1i32) as i64 as u64)?;
-
     let route_q = pred(119, 0, 0, 0)?;
     fd_set(route_q, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
     fd_set(route_q, FD_Q_HAS_SUBLINKS, 1)?;
@@ -212,7 +192,6 @@ fn make_route_cte(route_name: &str, key_cte: u64, threshold: i64) -> Result<u64,
         FD_Q_TLIST,
         p_lappend(0, make_tle(sl, 1, Some("use_scan"), false)?)?,
     )?;
-
     let rcte = pred(121, 0, 0, 0)?;
     let rnm = with_cstr(route_name, |s| pred(65, s, 0, 0))?;
     fd_set(rcte, FD_CTE_NAME, rnm)?;
@@ -226,7 +205,6 @@ fn make_route_cte(route_name: &str, key_cte: u64, threshold: i64) -> Result<u64,
     )?;
     Ok(rcte)
 }
-
 fn make_route_sublink(route_name: &str) -> Result<u64, SiftError> {
     let rte = pred(120, 0, 0, 0)?;
     fd_set(rte, FD_RTE_KIND, PG_RTE_CTE)?;
@@ -244,7 +222,6 @@ fn make_route_sublink(route_name: &str) -> Result<u64, SiftError> {
         pred(82, 0, (-1i32) as i64 as u64, 0)?,
     )?;
     fd_set(rte, FD_RTE_COLCOLLS, pred(83, 0, 0, 0)?)?;
-
     let sub = pred(119, 0, 0, 0)?;
     fd_set(sub, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
     fd_set(sub, FD_Q_RTABLE, p_lappend(0, rte)?)?;
@@ -259,20 +236,16 @@ fn make_route_sublink(route_name: &str) -> Result<u64, SiftError> {
         FD_Q_TLIST,
         p_lappend(0, make_tle(v, 1, Some("use_scan"), false)?)?,
     )?;
-
     let sl = pred(122, 0, 0, 0)?;
     fd_set(sl, FD_SL_TYPE, PG_SL_EXPR)?;
     fd_set(sl, FD_SL_SUBSELECT, sub)?;
     fd_set(sl, FD_SL_LOC, (-1i32) as i64 as u64)?;
     Ok(sl)
 }
-
 fn wrap_arm_query(inner: u64, alias_name: &str, gate_qual: u64) -> Result<u64, SiftError> {
     let arm = pred(119, 0, 0, 0)?;
     let rte = pred(120, 0, 0, 0)?;
-    let mut colnames = 0u64;
-    let mut tlist = 0u64;
-    let mut attno = 0i16;
+    let (mut colnames, mut tlist, mut attno) = (0u64, 0u64, 0i16);
     for tle in p_list_vec(read::query_target_list(inner)) {
         if read::tle_resjunk(tle) != 0 {
             continue;
@@ -314,7 +287,6 @@ fn wrap_arm_query(inner: u64, alias_name: &str, gate_qual: u64) -> Result<u64, S
     fd_set(arm, FD_Q_TLIST, tlist)?;
     Ok(arm)
 }
-
 fn make_setop_arm_rte(arm: u64, alias_name: &str) -> Result<u64, SiftError> {
     let rte = pred(120, 0, 0, 0)?;
     let mut colnames = 0u64;
@@ -339,7 +311,6 @@ fn make_setop_arm_rte(arm: u64, alias_name: &str) -> Result<u64, SiftError> {
     fd_set(rte, FD_RTE_IN_FROM, 0)?;
     Ok(rte)
 }
-
 fn build_adaptive_query(
     plain_q: u64,
     alt_q: u64,
@@ -369,7 +340,6 @@ fn build_adaptive_query(
         lifted_ctes,
         make_route_cte(&route_name, key_cte, threshold)?,
     )?;
-
     let small_q = pred(63, plain_q, 0, 0)?;
     let large_q = pred(63, alt_q, 0, 0)?;
     for q in [small_q, large_q] {
@@ -397,13 +367,11 @@ fn build_adaptive_query(
         ADAPTIVE_LARGE_ALIAS,
         make_route_sublink(&route_name)?,
     )?;
-
     let setop = pred(123, 0, 0, 0)?;
     fd_set(setop, FD_SET_COMBINE_OP, PG_SET_COMBINE_UNION)?;
     fd_set(setop, FD_SET_COMBINE_ALL, 1)?;
     fd_set(setop, FD_SET_COMBINE_LARG, pred(138, 1, 0, 0)?)?;
     fd_set(setop, FD_SET_COMBINE_RARG, pred(138, 2, 0, 0)?)?;
-
     let adaptive = pred(119, 0, 0, 0)?;
     fd_set(adaptive, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
     fd_set(adaptive, FD_Q_QUERY_ID, fd_get(plain_q, FD_Q_QUERY_ID))?;
@@ -413,7 +381,6 @@ fn build_adaptive_query(
     fd_set(adaptive, FD_Q_RTABLE, p_lappend(p_lappend(0, r1)?, r2)?)?;
     fd_set(adaptive, FD_Q_JOINTREE, pred(131, 0, 0, 0)?)?;
     fd_set(adaptive, FD_Q_SETOPS, setop)?;
-
     let (mut ct, mut cm, mut cc, mut out_tl) = (0u64, 0u64, 0u64, 0u64);
     let mut attno = 0i16;
     for tle in p_list_vec(read::query_target_list(plain_q)) {
@@ -465,7 +432,6 @@ fn build_adaptive_query(
     fd_set(adaptive, FD_Q_LIMIT_OPT, fd_get(plain_q, FD_Q_LIMIT_OPT))?;
     Ok(adaptive)
 }
-
 fn adaptive_ext(
     ac_ptr: u64,
     op: u32,
@@ -559,7 +525,6 @@ fn adaptive_ext(
     }
     Ok(out)
 }
-
 pub fn try_adaptive_key_plan_rs(
     ac_ptr: u64,
     parse: u64,
@@ -571,11 +536,6 @@ pub fn try_adaptive_key_plan_rs(
     let host = PtRestHost::new(&_ext);
     run_try_adaptive_key_plan(&host, parse, alt_snap, plain, rewritten)
 }
-
-// =========================================================================
-// Probe-once relation stats hook state machine (replaces agg_plan_pl_cte_b.c)
-// =========================================================================
-
 pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
     let already = PROBE_ONCE.with(|p| p.borrow().active);
     if already {
@@ -594,11 +554,9 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
     });
     Ok(true)
 }
-
 pub fn probe_once_open_rs() -> bool {
     PROBE_ONCE.with(|p| p.borrow().active)
 }
-
 pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
     let prev = PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
@@ -619,7 +577,6 @@ pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 fn rel_for_rte_rs(root: u64, rte: u64) -> u64 {
     if root == 0 {
         return 0;
@@ -640,7 +597,6 @@ fn rel_for_rte_rs(root: u64, rte: u64) -> u64 {
     }
     0
 }
-
 fn shadow_rel_for_rs(relid: u32, root: u64, rel: u64, mcxt: u64) -> Result<u64, SiftError> {
     let existing = PROBE_ONCE.with(|p| {
         p.borrow().probed.get(&relid).and_then(|pr| {
@@ -693,7 +649,6 @@ fn shadow_rel_for_rs(relid: u32, root: u64, rel: u64, mcxt: u64) -> Result<u64, 
     });
     Ok(sh)
 }
-
 pub fn probe_once_stats_hook_rs(
     root: u64,
     rte: u64,

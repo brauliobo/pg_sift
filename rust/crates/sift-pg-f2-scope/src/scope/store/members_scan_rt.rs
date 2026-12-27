@@ -1,25 +1,3 @@
-//! Pure-Rust member-mask skip probing and member-batch cube scanning
-//! (replaces `sift_pg_member_mask_probe` and `sift_pg_members_cubes_scan`
-//! previously in `src/host_pg/f2_scope_pg_cfg_leaf.c`).
-
-pub(crate) use crate::scope::store::pg::sift_pg_mc_gran_spans;
-pub(crate) use crate::scope::store::pg::sift_pg_mc_key_plan;
-pub(crate) use crate::scope::store::pg::sift_pg_mc_skip_open;
-pub(crate) use crate::scope::store::pg::sift_pg_mc_skip_probe;
-pub(crate) use crate::scope::store::pg::sift_pg_mc_spans_release;
-pub(crate) use crate::scope::store::pg::sift_pg_mc_zone_verdict;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::f2::cube::abi::SiftScopeCubeAccC;
-use crate::f2::cube::cube::sift_scube_free;
-use crate::host::sift_f2_part_meets_time;
-use crate::shared::CF2TimeWin;
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::caches::CSiftScopeSpan;
 use super::ent_rt::sift_f2s_decode_cols;
 use super::hooks_exec2::sift_rs_f2b_match_member_batch;
@@ -36,13 +14,23 @@ use super::slot_meta_rt::{
     sift_f2s_granule_excl, sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone,
 };
 use super::structs::CScopeParts;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::f2::cube::abi::SiftScopeCubeAccC;
+use crate::f2::cube::cube::sift_scube_free;
+use crate::f2::scope::common::{SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, SIFT_SCOPE_MEMBERS_BATCH};
+use crate::host::sift_f2_part_meets_time;
+use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 use crate::scope::store::over::core::span_has;
 use crate::scope::store::over::exec::sift_rs_f2b_span_meets_scaled;
-
-use crate::f2::scope::common::{SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, SIFT_SCOPE_MEMBERS_BATCH};
-
+pub(crate) use crate::scope::store::pg::{
+    sift_pg_mc_gran_spans, sift_pg_mc_key_plan, sift_pg_mc_skip_open, sift_pg_mc_skip_probe,
+    sift_pg_mc_spans_release, sift_pg_mc_zone_verdict,
+};
+use crate::shared::CF2TimeWin;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CColVal {
@@ -53,14 +41,8 @@ pub struct CColVal {
     pub _pad25: [u8; 23],
 }
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
-
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
-
-use crate::f2::scope::store::ent_cb_rt::sift_scube_init;
-
-use crate::f2::scope::store::ent_cb_rt::sift_scube_add_row;
-
-/// Pure-Rust `SIFT_HOST_TRY`-safe replacement for `sift_pg_member_mask_probe`.
+use crate::f2::scope::store::ent_cb_rt::{sift_scube_add_row, sift_scube_init};
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn member_mask_probe_rust(
     p_ptr: *mut CScopeParts,
@@ -169,8 +151,6 @@ pub(crate) unsafe fn member_mask_probe_rust(
     let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb_del) };
     status
 }
-
-/// Pure-Rust replacement for `sift_pg_members_cubes_scan` (runs at top level under `pg_rs_call`).
 pub(crate) unsafe fn members_cubes_scan_rust(
     p_ptr: *mut CScopeParts,
     members: *const i64,
@@ -179,7 +159,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
     ws: *const bool,
     out: *mut SiftScopeCubeAccC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*p_ptr;
         let (sc, store) = (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>());
@@ -235,7 +214,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
         let mut plan_buf = [0u64; 171];
         let mut kp_ok = false;
         let mut cx = ptr::null_mut();
-
         pg_rs_call(p.rel, |eb| {
             crate::try_status!(sift_pg_mcxt_create(
                 out_cx.cast(),
@@ -257,7 +235,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                 eb,
             )
         });
-
         if kp_ok {
             let def = (*store.schema)
                 .cols
@@ -283,7 +260,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                     let mut used_spans = false;
                     if s.map.is_null() {
                         used_spans = true;
-
                         pg_rs_call(p.rel, |eb| {
                             sift_pg_mc_gran_spans(
                                 p.rel,
@@ -301,7 +277,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                     if ns > 0 {
                         let (mut sk, mut q, mut skip_all) =
                             (ptr::null_mut(), ptr::null_mut(), false);
-
                         pg_rs_call(p.rel, |eb| {
                             sift_pg_mc_skip_open(
                                 p.rel,
@@ -318,7 +293,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                 eb,
                             )
                         });
-
                         if !skip_all {
                             let gdir = if mem.is_null() {
                                 sift_f2s_slot_gdir(p_ptr, s_ptr)
@@ -347,7 +321,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                             sift_f2s_slot_zone(p_ptr, s_ptr, sc.member_leaf, g);
                                         let nrows = (*gdir.add(g as usize)).nrows;
                                         let mut is_none = false;
-
                                         pg_rs_call(p.rel, |eb| {
                                             sift_pg_mc_zone_verdict(
                                                 def,
@@ -361,14 +334,12 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                                 eb,
                                             )
                                         });
-
                                         if is_none {
                                             continue;
                                         }
                                     }
                                     if !q.is_null() {
                                         let mut pruned = false;
-
                                         pg_rs_call(p.rel, |eb| {
                                             sift_pg_mc_skip_probe(
                                                 p.rel,
@@ -387,7 +358,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                     let mut gn = ptr::null();
                                     let ngn = sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gn);
                                     let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-
                                     pg_rs_call(p.rel, |eb| match reset_parts_gcx(p_ptr, eb) {
                                         Ok(c) => {
                                             gcx = c;
@@ -395,10 +365,8 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                         }
                                         Err(st) => st,
                                     });
-
                                     let g_old = sift_pg_mcxt_switch(gcx);
                                     let mut r: CScopeRowsFull = core::mem::zeroed();
-
                                     sift_f2s_decode_cols(
                                         p_ptr,
                                         s_ptr,
@@ -435,7 +403,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                             SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_MEMBER,
                                             &mut r,
                                         );
-
                                         zeros.resize(nr as usize, 0u8);
                                         r.member = sm.as_ptr();
                                         r.member_null = zeros.as_ptr();
@@ -479,8 +446,6 @@ pub(crate) unsafe fn members_cubes_scan_rust(
         }
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_members_cubes` (`src/col/f2/scope/ent_batch.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
     arg: *mut crate::scope::store::structs::CScopeParts,
     members: *const i64,
@@ -489,35 +454,34 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
     out_ptr: *mut c_void,
     has: *mut bool,
 ) {
-    let p_ptr = arg;
-    let total = n as usize;
-    let out = out_ptr.cast::<SiftScopeCubeAccC>();
-    let mut first = 0usize;
-    while first < total {
-        let chunk = (total - first).min(SIFT_SCOPE_MEMBERS_BATCH);
-        let mut handled = false;
-        let mut ws_buf: Vec<bool> = Vec::new();
-        let mut has_ws = false;
-        unsafe {
-            let rel = (*p_ptr).rel;
-            pg_rs_call(rel, |eb| {
-                super::maps_rt::members_cubes_try_em_or_route(
-                    arg,
-                    members.add(first),
-                    chunk as u32,
-                    span,
-                    out.add(first),
-                    has.add(first),
-                    &mut handled,
-                    &mut ws_buf,
-                    &mut has_ws,
-                    eb,
-                )
-            });
-        }
-        if !handled {
-            let ws_ptr = if has_ws { ws_buf.as_ptr() } else { ptr::null() };
-            unsafe {
+    unsafe {
+        let (p_ptr, total) = (arg, n as usize);
+        let out = out_ptr.cast::<SiftScopeCubeAccC>();
+        let mut first = 0usize;
+        while first < total {
+            let chunk = (total - first).min(SIFT_SCOPE_MEMBERS_BATCH);
+            let mut handled = false;
+            let mut ws_buf: Vec<bool> = Vec::new();
+            let mut has_ws = false;
+            {
+                let rel = (*p_ptr).rel;
+                pg_rs_call(rel, |eb| {
+                    super::maps_rt::members_cubes_try_em_or_route(
+                        arg,
+                        members.add(first),
+                        chunk as u32,
+                        span,
+                        out.add(first),
+                        has.add(first),
+                        &mut handled,
+                        &mut ws_buf,
+                        &mut has_ws,
+                        eb,
+                    )
+                });
+            }
+            if !handled {
+                let ws_ptr = if has_ws { ws_buf.as_ptr() } else { ptr::null() };
                 members_cubes_scan_rust(
                     p_ptr,
                     members.add(first),
@@ -535,12 +499,10 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
                     }
                 }
             }
+            first += SIFT_SCOPE_MEMBERS_BATCH;
         }
-        first += SIFT_SCOPE_MEMBERS_BATCH;
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_member_cube` (`src/col/f2/scope/ent_batch.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_member_cube(
     arg: *mut crate::scope::store::structs::CScopeParts,
     member: i64,

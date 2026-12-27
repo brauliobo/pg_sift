@@ -1,24 +1,12 @@
-//! Live C-ABI cutover for `src/col/f2/kll/sql.c` (`sift_approx_percentile`,
-//! `sift_approx_quantiles`).
-//!
-//! All fraction validation, target-resolution orchestration, sketch vs exact
-//! routing, exact SQL query construction (`value_expr`), and sketch quantile
-//! extraction live in Rust; PG catalog/ACL/SPI/manifest-walk/visibility hooks
-//! run through the PostgreSQL storage interface.
-
+use crate::c::sift_host_free;
+use crate::{f2::kll::SIFT_KLL_K_DEFAULT, f2::kll::sift_f2_kll_type_ok};
 use core::ffi::{CStr, c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::pg::{DATEOID, INVALID_OID, TIMESTAMPOID, TIMESTAMPTZOID};
-
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
-
-use crate::c::sift_host_free;
-use crate::{f2::kll::SIFT_KLL_K_DEFAULT, f2::kll::sift_f2_kll_type_ok};
 use sift_pg_core::kll_wire::sift_kll_quantiles;
 use sift_pg_core::{kll::SiftKll, kll::sift_kll_free, kll::sift_kll_init};
-
-/// Extracted target metadata for `sift.approx_percentile` / `sift.approx_quantiles`.
 #[derive(Copy, Clone, Debug)]
 pub struct CR3KllTarget {
     pub heap: u32,
@@ -28,20 +16,16 @@ pub struct CR3KllTarget {
     pub leaf: c_int,
     pub typid: u32,
 }
-
 #[inline]
 fn sift_r3_kll_sql_current_cx() -> *mut HostMemCtx {
-    // SAFETY: delegates to canonical `sift_f2d_current_mcxt`.
     unsafe { crate::host::f2_store::sift_f2d_current_mcxt() }
 }
-
 use crate::{
     host::f2_store::sift_r3_kll_sql_can_sketch, host::f2_store::sift_r3_kll_sql_exec_exact,
     host::f2_store::sift_r3_kll_sql_heap_qualname, host::f2_store::sift_r3_kll_sql_index_sketch,
     host::f2_store::sift_r3_kll_sql_out_of_range, host::f2_store::sift_r3_kll_sql_quote_ident,
     host::f2_store::sift_r3_kll_sql_resolve_target, host::f2_store::sift_r3_kll_sql_type_mismatch,
 };
-
 fn value_expr(typid: u32, col: &str) -> (String, String) {
     match typid {
         DATEOID => (
@@ -61,17 +45,6 @@ fn value_expr(typid: u32, col: &str) -> (String, String) {
         _ => (format!("({col})::float8"), String::new()),
     }
 }
-
-/// Core implementation for `sift.approx_percentile` and `sift.approx_quantiles`.
-///
-/// Output tags (`mode_out`):
-/// - `0`: return SQL NULL
-/// - `1`: return sketch results written into `out_vals[0..np]`
-/// - `2`: return exact Datum written into `*exact_out`
-///
-/// # Safety
-/// `col` and optional `where_sql` are NUL-terminated C strings; `ps` holds `np`
-/// doubles; `out_vals` holds `np` writable doubles; output pointers are writable.
 pub unsafe fn sift_rs_approx_quantile(
     relid: u32,
     col: *const c_char,
@@ -84,7 +57,6 @@ pub unsafe fn sift_rs_approx_quantile(
     exact_out: &mut usize,
     mode_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let ps_slice = if np == 0 {
@@ -115,7 +87,6 @@ pub unsafe fn sift_rs_approx_quantile(
             *mode_out = 1;
             return Ok(());
         }
-
         if where_sql.is_null() && target.index != INVALID_OID {
             let mut can = false;
             sift_r3_kll_sql_can_sketch(target.heap, &mut can)?;
@@ -143,17 +114,13 @@ pub unsafe fn sift_rs_approx_quantile(
                 }
             }
         }
-
-        // Exact fallback via SPI `percentile_disc`
         let mut qcol = ptr::null();
         sift_r3_kll_sql_quote_ident(target.colname, &mut qcol)?;
         let qcol_s = CStr::from_ptr(qcol).to_string_lossy();
-
         let mut qrel = ptr::null_mut();
         sift_r3_kll_sql_heap_qualname(target.heap, &mut qrel)?;
         let qrel_s = CStr::from_ptr(qrel).to_string_lossy().into_owned();
         sift_host_free(qrel);
-
         let where_s = if where_sql.is_null() {
             "true".to_owned()
         } else {
@@ -164,7 +131,6 @@ pub unsafe fn sift_rs_approx_quantile(
             "SELECT pg_catalog.percentile_disc($1) WITHIN GROUP (ORDER BY v) FROM (SELECT {expr} AS v FROM {qrel_s} WHERE ({where_s}){finite}) s WHERE v < 'Infinity'::float8 AND v > '-Infinity'::float8\0"
         );
         let mut found = false;
-
         sift_r3_kll_sql_exec_exact(
             query.as_ptr().cast(),
             scalar,

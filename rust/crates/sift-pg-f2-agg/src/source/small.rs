@@ -1,26 +1,16 @@
-//! C-ABI FFI cutover for clean root `src/col/f2/agg/` modules:
-//! - `src/col/f2/agg/format.c`
-//! - `src/col/f2/agg/preagg_plan_price.c`
-//! - `src/col/f2/agg/two_preagg_l0.c`
-//! - `src/col/f2/agg/two_preagg_derived_mvcc.c`
-
+use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
+use crate::leaf::pg::{rd_off, wr_off};
+use crate::preagg::cost_hdr::CRelFileLocator;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::{
     MvccEntryVerdict, SlabPullColKey, eval_mvcc_cache_entry, find_slab_pull_col,
     find_slab_pull_mask, mvcc_from_xid, xid_precedes,
 };
-
-use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
-use crate::leaf::pg::rd_off;
-use crate::leaf::pg::wr_off;
-use crate::preagg::cost_hdr::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
-
 const TWO_PREAGG_CTX_SIZE: usize = 123360;
 const OFF_TWO_U: usize = 8;
 const OFF_UNRUN_PS: usize = 43320;
@@ -28,19 +18,13 @@ const OFF_DLP_HDR: usize = 24;
 const OFF_DLP_WHERE: usize = 288;
 const OFF_DLP_MVCC_CACHED: usize = 402;
 const OFF_SNAP_XMIN: usize = 4;
-
 const PART_OPEN_COST: f64 = 1000.0;
 const SIFT_CACHED_OPEN_OPS: f64 = 7000.0;
 const TWO_MVCC_CACHE_MAX: usize = 64;
-use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_LIST_BYPASS_ONLY;
-
-pub use sift_pg_f2_storage::host::CSiftF2PullCol;
-
-pub use sift_pg_f2_storage::host::CSiftF2PullMask;
-
 /// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vexpr.h`).
 pub use sift_pg_agg_exec::vexpr_eval::CSiftVexprMaskIn;
-
+pub use sift_pg_f2_storage::host::{CSiftF2PullCol, CSiftF2PullMask};
+use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_LIST_BYPASS_ONLY;
 /// C-ABI mirror of `TwoSlabArmMap` (`src/col/f2/agg/scan_int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -50,10 +34,7 @@ pub struct CTwoSlabArmMap {
     pub col: *mut CSiftVec,
     pub masks: *mut CSiftVexprMaskIn,
 }
-
 pub use sift_pg_f2_storage::host::CSiftF2ExtBatch;
-
-/// Extracted metadata of `SiftDerivedListPart` for MVCC cache lookup (`two_preagg_derived_mvcc.c`).
 #[derive(Copy, Clone, Debug)]
 struct DlpMvccInfo {
     flags: u16,
@@ -78,8 +59,6 @@ struct DlpMvccInfo {
     where_ptr: *const c_char,
     snap_xmin: u32,
 }
-
-/// Heap-allocated entry stored in PostgreSQL `List *cache` (`TwoMvccCacheEntry`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CTwoMvccCacheEntry {
@@ -106,7 +85,6 @@ struct CTwoMvccCacheEntry {
     snap: *mut sift_abi::HostSnap,
     ok: bool,
 }
-
 /// Prefix of `SiftF2PullSpec` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -117,26 +95,25 @@ pub struct CPullSpecHeader {
     pub mask: *mut CSiftF2PullMask,
     pub ngroups: c_int,
 }
-
 use crate::leaf::scan_api::{
     sift_f2as_pg_cpu_operator_cost, sift_f2as_pg_dlp_mvcc_ok, sift_f2as_pg_dlp_unlock,
     sift_f2as_pg_phase, sift_f2as_pg_price_preagg_setup, sift_f2as_pg_two_fanout_arm,
     sift_r3_pg_list_append_in, sift_r3_pg_list_len, sift_r3_pg_list_nth,
     sift_r3_pg_preagg_probe_first_granule, sift_r3_pg_unlock_rel_oid,
 };
-
 #[inline]
 unsafe fn read_two_ctx_pull_spec(ctxs: *const c_void, idx: c_int) -> CPullSpecHeader {
-    let ctx = unsafe { ctxs.cast::<u8>().add((idx as usize) * TWO_PREAGG_CTX_SIZE) };
-    let u = unsafe { rd_off::<*const u8>(ctx, OFF_TWO_U) };
-    let ps = unsafe { u.add(OFF_UNRUN_PS).cast::<CPullSpecHeader>() };
-    unsafe { *ps }
+    unsafe {
+        let ctx = ctxs.cast::<u8>().add((idx as usize) * TWO_PREAGG_CTX_SIZE);
+        let u = { rd_off::<*const u8>(ctx, OFF_TWO_U) };
+        let ps = u.add(OFF_UNRUN_PS).cast::<CPullSpecHeader>();
+        *ps
+    }
 }
-
 #[inline]
 unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const sift_abi::HostSnap) -> DlpMvccInfo {
-    let h = unsafe { dlp.cast::<u8>().add(OFF_DLP_HDR).cast::<c_void>() };
     unsafe {
+        let h = dlp.cast::<u8>().add(OFF_DLP_HDR).cast::<c_void>();
         DlpMvccInfo {
             flags: rd_off(h, 6),
             entity_relid: rd_off(h, 8),
@@ -162,30 +139,22 @@ unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const sift_abi::HostSnap
         }
     }
 }
-
-/// Direct export of `sift_agg_preagg_open_cost` (`preagg_plan_price.c`).
-///
-/// # Safety
-/// `rel` must be a valid `RelOptInfo *`.
 pub unsafe fn sift_agg_preagg_open_cost(rel: *const c_void, open_cost: f64) -> f64 {
-    let cpu_op = unsafe { sift_f2as_pg_cpu_operator_cost() };
-    let rows = if rel.is_null() {
-        0.0
-    } else {
-        unsafe { sift_pg_sys::pg_relopt_rows(rel.cast()) }
-    };
-    let extra = if open_cost > SIFT_CACHED_OPEN_OPS * cpu_op && rows < 256.0 {
-        open_cost
-    } else {
-        0.0
-    };
-    PART_OPEN_COST * cpu_op + extra
+    unsafe {
+        let cpu_op = sift_f2as_pg_cpu_operator_cost();
+        let rows = if rel.is_null() {
+            0.0
+        } else {
+            sift_pg_sys::pg_relopt_rows(rel.cast())
+        };
+        let extra = if open_cost > SIFT_CACHED_OPEN_OPS * cpu_op && rows < 256.0 {
+            open_cost
+        } else {
+            0.0
+        };
+        PART_OPEN_COST * cpu_op + extra
+    }
 }
-
-/// Rust worker behind `sift_agg_price_preagg` (`preagg_plan_price.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -199,17 +168,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: f64 = 'body: {
             sift_pg_base::guard::write_opt(scale_out, 1.0);
-            let mut rows = 0.0f64;
-            let mut scan_rows = 1.0f64;
-            let mut has_derived = false;
-            let mut open_cost = 0.0f64;
-            let mut startup = 0.0f64;
-            let mut emit = 0.0f64;
-
+            let (mut rows, mut scan_rows, mut has_derived) = (0.0f64, 1.0f64, false);
+            let (mut open_cost, mut startup, mut emit) = (0.0f64, 0.0f64, 0.0f64);
             sift_f2as_pg_price_preagg_setup(
                 root.cast(),
                 rel.cast(),
@@ -226,7 +189,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
                 &mut emit,
                 err,
             );
-
             if err_failed(err) || !has_derived {
                 break 'body input_rows;
             }
@@ -234,18 +196,14 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_price_preagg(
             let scan_work = (startup - open_cost).max(0.0);
             let new_startup = sift_agg_preagg_open_cost(rel.cast(), open_cost) + scan_work * scale;
             let new_total = new_startup + emit;
-
             sift_pg_sys::pg_path_set_costs(path.cast(), new_startup, new_total);
-
             sift_pg_base::guard::write_opt(scale_out, scale);
             input_rows.min(rows).min((input_rows * scale).max(groups))
         };
         finish_out(out, err, _res)
     }
 }
-
 unsafe fn slab_arm_buffers<T>(cx: *mut HostMemCtx, n: usize) -> (*mut c_int, *mut T) {
-    // SAFETY: the arm owns both buffers in cx, and fills every index before use.
     unsafe {
         (
             host_alloc_in(cx, n * size_of::<c_int>(), 4, false).cast(),
@@ -253,11 +211,6 @@ unsafe fn slab_arm_buffers<T>(cx: *mut HostMemCtx, n: usize) -> (*mut c_int, *mu
         )
     }
 }
-
-/// Direct export of `two_preagg_prepare_slab_fanout` (`two_preagg_l0.c`).
-///
-/// # Safety
-/// Pointers must be valid for `narms` arms.
 pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
     ctxs: *const c_void,
     active: *const bool,
@@ -268,7 +221,6 @@ pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
     smap: *mut CTwoSlabArmMap,
     slab_shared: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ctxs.is_null()
             || active.is_null()
@@ -282,7 +234,6 @@ pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
         let lps = &mut *lead_ps;
         let mut max_cols = lps.ncols.max(0) as usize;
         let mut max_masks = lps.nmasks.max(0) as usize;
-
         for i in 0..narms.max(0) {
             if i == lead_idx || !*active.add(i as usize) {
                 continue;
@@ -293,7 +244,6 @@ pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
                 max_masks += hdr.nmasks.max(0) as usize;
             }
         }
-
         let mut col_keys: Vec<SlabPullColKey> = Vec::with_capacity(max_cols);
         let mut mask_leaves: Vec<i32> = Vec::with_capacity(max_masks);
         let widened = widen_pull_array(
@@ -316,7 +266,6 @@ pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
         if !widened {
             return;
         }
-
         for i in 0..narms.max(0) {
             if i == lead_idx || !*active.add(i as usize) {
                 continue;
@@ -368,7 +317,6 @@ pub(crate) unsafe extern "C" fn two_preagg_prepare_slab_fanout(
         }
     }
 }
-
 fn read_pull_spec_hdr(ctxs: *const c_void, arm: c_int) -> CPullSpecHeader {
     let _hdr = CPullSpecHeader {
         ncols: 0,
@@ -379,7 +327,6 @@ fn read_pull_spec_hdr(ctxs: *const c_void, arm: c_int) -> CPullSpecHeader {
     };
     unsafe { read_two_ctx_pull_spec(ctxs, arm) }
 }
-
 unsafe fn widen_pull_array<T: Copy, K>(
     cx: *mut HostMemCtx,
     old_ptr: &mut *mut T,
@@ -389,7 +336,6 @@ unsafe fn widen_pull_array<T: Copy, K>(
     keys: &mut Vec<K>,
     key_of: impl Fn(&T) -> K,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if max_n == 0 {
             return true;
@@ -407,11 +353,6 @@ unsafe fn widen_pull_array<T: Copy, K>(
         true
     }
 }
-
-/// Rust worker behind `two_preagg_fanout_slab_batch` (`two_preagg_l0.c`).
-///
-/// # Safety
-/// Pointers must be valid for `narms` arms.
 pub(crate) unsafe extern "C" fn sift_r3_rs_two_fanout_slab_batch(
     ctxs: *mut c_void,
     narms: c_int,
@@ -422,7 +363,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_two_fanout_slab_batch(
     b: *const CSiftF2ExtBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         'body: {
             if ctxs.is_null() || smap.is_null() || slab_shared.is_null() || b.is_null() {
@@ -450,9 +390,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_two_fanout_slab_batch(
                 let mut view = batch;
                 view.col = am.col;
                 view.masks = am.masks;
-
                 sift_f2as_pg_two_fanout_arm(ctxs, i, lead_idx, arms, am.col_idx, &view, err);
-
                 if err_failed(err) {
                     break 'body;
                 }
@@ -461,12 +399,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_two_fanout_slab_batch(
         err_status(err)
     }
 }
-
 #[inline]
 const fn rfl_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-
 unsafe fn cstr_opt_eq(a: *const c_char, b: *const c_char) -> bool {
     if a.is_null() != b.is_null() {
         return false;
@@ -474,10 +410,8 @@ unsafe fn cstr_opt_eq(a: *const c_char, b: *const c_char) -> bool {
     if a.is_null() {
         return true;
     }
-    // SAFETY: both pointers are valid NUL-terminated C strings.
     unsafe { CStr::from_ptr(a) == CStr::from_ptr(b) }
 }
-
 unsafe fn mvcc_entry_matches(
     e: &CTwoMvccCacheEntry,
     info: &DlpMvccInfo,
@@ -512,14 +446,8 @@ unsafe fn mvcc_entry_matches(
     {
         return false;
     }
-    // SAFETY: compares optional NUL-terminated WHERE strings.
     unsafe { cstr_opt_eq(e.where_ptr, info.where_ptr) }
 }
-
-/// Rust worker behind `sift_derived_list_mvcc_cached` (`two_preagg_derived_mvcc.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
     cache: *mut *mut c_void,
     cache_cx: *mut HostMemCtx,
@@ -528,7 +456,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = 'body: {
             sift_f2as_pg_phase(5);
@@ -547,11 +474,9 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
             } else {
                 mvcc_from_xid(info.snap_xmin, info.lookup_stamp_xmin)
             };
-
             let list = *cache;
             let len = sift_r3_pg_list_len(list.cast()).max(0) as usize;
             let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
-
             for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
                 let e_ptr =
                     sift_r3_pg_list_nth(list.cast(), i as c_int).cast::<CTwoMvccCacheEntry>();
@@ -581,7 +506,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
                     MvccEntryVerdict::NoMatch => {}
                 }
             }
-
             let ok = sift_f2as_pg_dlp_mvcc_ok(dlp, snap, err);
             if err_failed(err) {
                 break 'body false;
@@ -596,10 +520,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
                         ex.lookup_from = lookup_from;
                     }
                 }
-
                 sift_f2as_pg_dlp_unlock(dlp, err);
                 wr_off(dlp, OFF_DLP_MVCC_CACHED, true);
-
                 break 'body !err_failed(err);
             }
             if len < TWO_MVCC_CACHE_MAX {
@@ -616,7 +538,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
                     } else {
                         ptr::null_mut()
                     };
-
                     *ent_ptr = CTwoMvccCacheEntry {
                         entity_relid: info.entity_relid,
                         entity_jrnl_oid: info.entity_jrnl_oid,
@@ -648,7 +569,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
                         err,
                     )
                     .cast();
-
                     if !err_failed(err) && ok {
                         wr_off(dlp, OFF_DLP_MVCC_CACHED, true);
                     }
@@ -659,16 +579,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
         finish_out(out, err, _res)
     }
 }
-
-/// Rust worker behind `sift_derived_list_close_mvcc_cache` (`two_preagg_derived_mvcc.c`).
-///
-/// # Safety
-/// `mvcc_cache` must be null or a valid PG `List *`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
     mvcc_cache: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         'body: {
             if mvcc_cache.is_null() {
@@ -685,7 +599,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
                 if !e.ok {
                     continue;
                 }
-
                 sift_r3_pg_unlock_rel_oid(e.lookup_jrnl_oid, err);
                 if err_failed(err) {
                     break 'body;
@@ -707,7 +620,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
         err_status(err)
     }
 }
-
 pub unsafe extern "C" fn sift_r3_rs_preagg_probe_first_granule(
     heap: *mut HostRel,
     base: *mut c_void,

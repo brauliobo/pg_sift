@@ -1,28 +1,18 @@
-//! Direct Rust replacements for ping-pong and duplicate C hooks formerly in
-//! `src/host_pg/f2_storage_pg_hooks.c` (re-exported from `f2d_storage_ffi::abi`
-//! so every existing caller compiles unchanged without touching other shards).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::{
     CDv, CGranuleDesc, CPartBuf, CPartDesc, CRowVer, CSecDirEntry,
 };
-
 pub(crate) use crate::pg::externs::sift_r3_host_read_next_fxid;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
 #[inline]
 pub unsafe fn sift_f2d_hash_bytes_ext(data: *const u8, len: c_int, seed: u64) -> u64 {
     unsafe { crate::c::sift_host_hash_bytes_ext(data, len.max(0) as usize, seed) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_read_next_fxid() -> u64 {
     unsafe { sift_r3_host_read_next_fxid() }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_try(
     rel: *mut HostRel,
@@ -38,7 +28,6 @@ pub unsafe fn sift_f2d_part_read_sec_try(
         )
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_bytes_try(
     rel: *mut HostRel,
@@ -55,7 +44,6 @@ pub unsafe fn sift_f2d_part_read_sec_bytes_try(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_kept_try(
@@ -73,9 +61,7 @@ pub unsafe fn sift_f2d_part_read_sec_kept_try(
         )
     }
 }
-
 pub use crate::f2::storage::part::base::read::sift_r3_part_read_bytes as sift_f2d_part_read_bytes_try;
-
 #[inline]
 pub unsafe fn sift_f2d_part_open_desc_try(
     rel: *mut HostRel,
@@ -88,7 +74,6 @@ pub unsafe fn sift_f2d_part_open_desc_try(
         crate::f2::storage::part::base::sift_r3_part_open_desc(rel, desc, part_id, out_part, err)
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_part_section(
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -96,10 +81,8 @@ pub unsafe fn sift_f2d_part_section(
 ) -> *const CSecDirEntry {
     unsafe { crate::f2::storage::part::base::read::sift_part_section(part, tag) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_page_init_packed(page: *mut u8) {
-    // `SIFT_PT_PACKED_PART == 43` (`src/core/sift.h`).
     unsafe {
         crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part(
             page.cast(),
@@ -109,7 +92,6 @@ pub unsafe fn sift_f2d_page_init_packed(page: *mut u8) {
         );
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_page_seal_used(page: *mut u8, used: u32) {
     unsafe {
@@ -117,17 +99,14 @@ pub unsafe fn sift_f2d_page_seal_used(page: *mut u8, used: u32) {
         crate::f2::storage::part::base::format_abi::sift_r3_pf_page_seal(page.cast());
     }
 }
-
 #[inline]
 pub fn sift_f2d_colz_available(alg: c_int) -> bool {
     crate::host::sift_colz_available(alg)
 }
-
 #[inline]
 pub fn sift_f2d_colz_bound(alg: c_int, raw_len: usize) -> usize {
     crate::host::sift_colz_bound(alg, raw_len)
 }
-
 #[inline]
 pub unsafe fn sift_f2d_colz_compress(
     alg: c_int,
@@ -139,7 +118,6 @@ pub unsafe fn sift_f2d_colz_compress(
 ) -> usize {
     unsafe { crate::host::sift_colz_compress(alg, level, src.cast(), slen, dst.cast(), cap) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_colz_decompress(
     alg: c_int,
@@ -150,7 +128,6 @@ pub unsafe fn sift_f2d_colz_decompress(
 ) -> bool {
     unsafe { crate::host::sift_colz_decompress(alg, src.cast(), slen, dst.cast(), raw_len) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_colz_decompress_prefix(
     alg: c_int,
@@ -161,12 +138,10 @@ pub unsafe fn sift_f2d_colz_decompress_prefix(
 ) -> bool {
     unsafe { crate::host::sift_colz_decompress_prefix(alg, src.cast(), slen, dst.cast(), want_len) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_limit_skip_off_max() -> u64 {
     unsafe { crate::c::sift_host_limit_get(c"skip_off_max".as_ptr(), i64::from(u32::MAX)) as u64 }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_part_buf_append_try(
     buf: *mut CPartBuf,
@@ -186,29 +161,23 @@ pub unsafe fn sift_f2d_part_buf_append_try(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn sift_f2d_undecided(def: *const c_void, pred: *const c_void) -> bool {
     unsafe { crate::host::sift_f2_undecided(def.cast(), pred.cast()) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_collation_undecided(pred: *const c_void) -> bool {
     unsafe { crate::host::sift_f2_collation_undecided(pred.cast()) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_aux_skip_budget(aux: *const c_void) -> u64 {
     unsafe { crate::f2::storage::meta::aux_budget::sift_aux_skip_budget(aux.cast()) }
 }
-
 pub use crate::f2::storage::build::stream::sift_r3_saux_skip_caps as sift_f2d_aux_skip_caps;
-
 #[inline]
 pub unsafe fn sift_f2d_aux_bloom_ok(aux: *const c_void, ndict: u64) -> bool {
     unsafe { crate::f2::storage::meta::aux_budget::sift_aux_bloom_ok(aux.cast(), ndict) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_aux_trigram_ok(
     aux: *const c_void,
@@ -225,9 +194,7 @@ pub unsafe fn sift_f2d_aux_trigram_ok(
         )
     }
 }
-
 pub use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_f2d_part_read_tids_try;
-
 #[inline]
 pub unsafe fn sift_f2d_part_granule_dir_try(
     rel: *mut HostRel,
@@ -235,16 +202,15 @@ pub unsafe fn sift_f2d_part_granule_dir_try(
     out_ptr: *mut *mut CGranuleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut gdir = ptr::null_mut();
-    let st = unsafe {
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
+    unsafe {
+        let mut gdir = ptr::null_mut();
+        let st = crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
             rel, part, &mut gdir, err,
-        )
-    };
-    unsafe { *out_ptr = gdir };
-    st
+        );
+        *out_ptr = gdir;
+        st
+    }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_part_read_vers_try(
     rel: *mut HostRel,
@@ -265,7 +231,6 @@ pub unsafe fn sift_f2d_part_read_vers_try(
     *out_ptr = vers;
     st
 }
-
 #[inline]
 pub unsafe fn sift_f2d_pin_granule_tids_try(
     rel: *mut HostRel,
@@ -280,12 +245,10 @@ pub unsafe fn sift_f2d_pin_granule_tids_try(
         })
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_cache_room(bytes: u64) -> bool {
     unsafe { crate::f2::storage::l0::gbuf::sift_cache_room(bytes as usize) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_point_dir_open_try(
     rel: *mut HostRel,
@@ -303,24 +266,19 @@ pub unsafe fn sift_f2d_point_dir_open_try(
     *out_ptr = pd.cast();
     st
 }
-
 pub use crate::f2::storage::l0::ops::href::sift_r3_l0h_xid_fxid_at as sift_f2d_xid_fxid_at;
-
 #[inline]
 pub unsafe fn sift_f2d_xid_cache_init(cache: *mut c_void, snap: *const sift_abi::HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(cache.cast(), snap.cast_mut()) };
 }
-
 #[inline]
 pub unsafe fn sift_f2d_xid_horizon_status(hc: *mut c_void, xid: u32) -> c_int {
     unsafe { crate::host::sift_xid_horizon_status(hc.cast(), xid) }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_pdel_idx_build(tids: *const u64, n: c_int) -> *mut c_void {
     unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids, n).cast() }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_dv_read_try(
     rel: *mut HostRel,
@@ -330,8 +288,7 @@ pub unsafe fn sift_f2d_dv_read_try(
     out_dv: &mut *mut CDv,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut slen = 0u32;
-    let mut dv = ptr::null_mut();
+    let (mut slen, mut dv) = (0u32, ptr::null_mut());
     let st = unsafe {
         crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::delvec::sift_r3_dv_read_stream(
@@ -342,16 +299,12 @@ pub unsafe fn sift_f2d_dv_read_try(
     *out_dv = dv;
     st
 }
-
 pub use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule as sift_f2d_dv_granule;
-
 /* ---- xform / marks / l0 / root / point_dir / prune / build_tier_anchor direct-Rust hooks ---- */
-
 #[inline]
 fn sift_r3_host_now_us() -> i64 {
     unsafe { crate::pg::externs::sift_r3_host_now_us() }
 }
-
 #[inline]
 pub unsafe fn sift_f2d_key_tuple_cmp(
     spec: *const crate::f2::storage::part::marks::CKeySpec,
@@ -657,7 +610,6 @@ pub unsafe fn sift_f2d_strinfo_len(out: *const c_void) -> c_int {
 }
 #[inline]
 pub unsafe fn sift_f2d_strinfo_data(out: *mut c_void) -> *mut u8 {
-    // `StringInfoData::data` is the first field (`*mut c_char`).
     unsafe { *out.cast::<*mut u8>() }
 }
 #[inline]

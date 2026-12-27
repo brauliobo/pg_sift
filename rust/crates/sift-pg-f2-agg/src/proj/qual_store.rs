@@ -1,16 +1,8 @@
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use std::ffi::CString;
-
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use sift_abi::col::{
-    SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER, SIFT_COLTAG_UNSURE,
+use crate::common::{get_rel_relkind, pfree, sift_col_index_stale};
+use crate::consts::{
+    ERRCODE_INVALID_PARAMETER_VALUE, ERRCODE_UNDEFINED_COLUMN, RELKIND_INDEX, RELKIND_MATVIEW,
+    RELKIND_RELATION, SIFT_CCM_LAYER, SIFT_CCM_NONE, SIFT_CHINT_NUM64, SIFT_FORMAT2_MAJOR,
 };
-use sift_abi::pg::{BLCKSZ, FLOAT4OID};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_attr_info, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_palloc_in, f2_pstrdup,
     f2_rel_close, f2_rel_fields, f2_rel_open, f2_type_oid, ptr_off_mut, rd_off,
@@ -19,9 +11,19 @@ use crate::leaf::pg_req::{
     sift_f2as_numeric_leaf, sift_f2as_parse_scope, sift_f2as_policy, sift_f2as_raise_error,
     sift_f2as_schema_create, sift_f2as_skip_decl, sift_f2as_type_oid, wr_off,
 };
+pub use crate::proj::am::*;
 pub use crate::proj::qual::*;
-use crate::source::store_schema::sift_f2_attr_lossless_str;
-use crate::source::store_schema::sift_f2_store_attr_leaves;
+use crate::source::store_schema::{sift_f2_attr_lossless_str, sift_f2_store_attr_leaves};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
+use sift_abi::col::{
+    SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER, SIFT_COLTAG_UNSURE,
+};
+use sift_abi::pg::{BLCKSZ, FLOAT4OID};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -29,16 +31,8 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::root::rel::rel::{sift_f2_def_hint, sift_f2_def_kind};
 use sift_pg_f2_storage::storage::store::sift_f2_leaf_is_path;
 use sift_pg_table::am::router::sift_tbl_is_f2_oid;
-
-use crate::consts::{
-    ERRCODE_INVALID_PARAMETER_VALUE, ERRCODE_UNDEFINED_COLUMN, RELKIND_INDEX, RELKIND_MATVIEW,
-    RELKIND_RELATION, SIFT_CCM_LAYER, SIFT_CCM_NONE, SIFT_CHINT_NUM64, SIFT_FORMAT2_MAJOR,
-};
-
-use crate::common::{get_rel_relkind, pfree, sift_col_index_stale};
-pub use crate::proj::am::*;
+use std::ffi::CString;
 /* ---- store/schema.c direct PG functions ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_num64_cell(
     d: usize,
@@ -77,7 +71,6 @@ pub unsafe extern "C" fn sift_f2_num64_cell(
         });
     }
 }
-
 pub unsafe fn sift_r3_pg_store_num64_datum(k: i64, sc: u8, err: *mut SiftErrBuf) -> u64 {
     let mut r = SiftF2AsPgReq::default().i(1, i32::from(sc)).i64v(0, k);
     if unsafe { sift_f2as_key_numeric(&mut r, err) } != SiftStatus::Ok {
@@ -85,7 +78,6 @@ pub unsafe fn sift_r3_pg_store_num64_datum(k: i64, sc: u8, err: *mut SiftErrBuf)
     }
     r.u64s[0]
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
     let mut out = 0usize;
@@ -97,7 +89,6 @@ pub unsafe extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
     }
     out
 }
-
 pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
     p: *const c_char,
     len: u32,
@@ -116,7 +107,6 @@ pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
         crate::common::err_status(eb)
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_num64_exception_datum(
     p: *const c_char,
@@ -131,7 +121,6 @@ pub unsafe extern "C" fn sift_f2_num64_exception_datum(
     }
     out as usize
 }
-
 pub unsafe fn sift_r3_rs_store_scopes_inner(
     rel: *mut HostRel,
     s: *mut c_void,
@@ -209,7 +198,6 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(
         crate::common::err_status(eb)
     }
 }
-
 pub unsafe fn sift_r3_rs_store_hydrate_inner(
     rel: *mut HostRel,
     s: *mut c_void,
@@ -486,23 +474,23 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
         crate::common::err_status(eb)
     }
 }
-
 /* ---- SiftStoreOps vtable Rust implementations ---- */
-
 pub unsafe extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> bool {
-    let rk = unsafe { get_rel_relkind(relid) };
-    if is_table {
-        (rk == RELKIND_RELATION as core::ffi::c_char || rk == RELKIND_MATVIEW as core::ffi::c_char)
-            && unsafe { sift_tbl_is_f2_oid(relid) }
-    } else if rk == RELKIND_INDEX as core::ffi::c_char {
-        let mut r = SiftF2AsPgReq::sub(8).u(0, relid);
-        unsafe { pg_rs_call(ptr::null_mut(), |eb| f2_op_err(3, &mut r, eb)) };
-        r.i32s[1] == SIFT_FORMAT2_MAJOR && !unsafe { sift_col_index_stale(relid) }
-    } else {
-        false
+    unsafe {
+        let rk = get_rel_relkind(relid);
+        if is_table {
+            (rk == RELKIND_RELATION as core::ffi::c_char
+                || rk == RELKIND_MATVIEW as core::ffi::c_char)
+                && sift_tbl_is_f2_oid(relid)
+        } else if rk == RELKIND_INDEX as core::ffi::c_char {
+            let mut r = SiftF2AsPgReq::sub(8).u(0, relid);
+            pg_rs_call(ptr::null_mut(), |eb| f2_op_err(3, &mut r, eb));
+            r.i32s[1] == SIFT_FORMAT2_MAJOR && !sift_col_index_stale(relid)
+        } else {
+            false
+        }
     }
 }
-
 pub unsafe extern "C" fn sift_r3_rs_f2_schema(
     relid: u32,
     is_table: bool,
@@ -591,7 +579,6 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
     }
     true
 }
-
 pub unsafe extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_int {
     let mut lf = -1;
     unsafe {
@@ -618,7 +605,6 @@ pub unsafe extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_in
     }
     lf
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct F2AsStatsMemo {
@@ -628,7 +614,6 @@ struct F2AsStatsMemo {
     _pad: u32,
     stats: [u8; 40],
 }
-
 pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *mut c_void) -> bool {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -638,8 +623,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *m
             }
             let cx = hr.p[0];
             let ht = hr.p[1];
-            let mut inval = 0u64;
-            let mut cid = 0u32;
+            let (mut inval, mut cid) = (0u64, 0u32);
             if !ht.is_null() {
                 let mut fr = SiftF2AsPgReq::sub(14).p(0, ht).u(0, relid).b(0, is_table);
                 if f2_op_err(4, &mut fr, eb) != SiftStatus::Ok {
@@ -731,23 +715,23 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *m
     }
     true
 }
-
 pub unsafe extern "C" fn sift_r3_rs_f2_open(
     es: *mut c_void,
     in_p: *const c_void,
     q: *const c_void,
     s: bool,
 ) -> *mut c_void {
-    let is_table: bool = unsafe { rd_off(in_p, 4) };
-    let mut r =
-        SiftF2AsPgReq::sub(13)
-            .b(0, is_table)
-            .b(1, s)
-            .ptrs((es, in_p.cast_mut(), q.cast_mut()));
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| f2_op_err(11, &mut r, eb)) };
-    r.p[3]
+    unsafe {
+        let is_table: bool = rd_off(in_p, 4);
+        let mut r =
+            SiftF2AsPgReq::sub(13)
+                .b(0, is_table)
+                .b(1, s)
+                .ptrs((es, in_p.cast_mut(), q.cast_mut()));
+        pg_rs_call(ptr::null_mut(), |eb| f2_op_err(11, &mut r, eb));
+        r.p[3]
+    }
 }
-
 pub unsafe extern "C" fn sift_r3_rs_f2_cached_open(relid: u32) -> bool {
     let mut c = false;
     unsafe {

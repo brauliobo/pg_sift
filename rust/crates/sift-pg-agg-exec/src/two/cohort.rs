@@ -1,16 +1,9 @@
-//! Thin C-ABI exports for two-level cohort execution (`src/agg/two/ffi.h`),
-//! backed by `#![forbid(unsafe_code)]` `sift_agg_two::cohort_exec`.
-
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_int;
-
 use sift_agg_two::cohort_exec::{
     cohort_effective_dead_dim, cohort_non_stream_fold_action, cohort_plan_stream,
     cohort_star_route_shareable,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-/// Checks whether two cohort arms have compatible star + route metadata.
 pub extern "C" fn sift_rs_two_cohort_star_route_ok(
     lead_has_star: bool,
     cand_has_star: bool,
@@ -36,8 +29,6 @@ pub extern "C" fn sift_rs_two_cohort_star_route_ok(
         cand_route_dim,
     )
 }
-
-/// Computes effective `dead_left_dim` for `sift_two_arm_star_open`.
 pub extern "C" fn sift_rs_two_effective_dead_dim(
     dead_left_dim: c_int,
     guard_blocks: bool,
@@ -51,11 +42,6 @@ pub extern "C" fn sift_rs_two_effective_dead_dim(
         lookup_skip_unsafe,
     )
 }
-
-/// Computes streaming positions for cohort arms (`stream_pos[..max_pos]`).
-///
-/// # Safety
-/// `handled` and `needs_stream` must cover `ncohort`; `stream_pos` must cover `max_pos`.
 pub unsafe extern "C" fn sift_rs_two_cohort_plan_stream(
     ok_multi: bool,
     cohort_stream_ok: bool,
@@ -66,7 +52,6 @@ pub unsafe extern "C" fn sift_rs_two_cohort_plan_stream(
     max_pos: c_int,
     nstream_out: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (h, ns, sp) = (
             opt_slice(handled, ncohort.max(0) as usize),
@@ -78,8 +63,6 @@ pub unsafe extern "C" fn sift_rs_two_cohort_plan_stream(
         any
     }
 }
-
-/// Returns the non-streaming cohort `TwoFold` finalization action (`0=Keep, 1=Drop, 2=CommitAndClear`).
 pub extern "C" fn sift_rs_two_cohort_fold_action(
     fold_was_null: bool,
     fold_non_null: bool,

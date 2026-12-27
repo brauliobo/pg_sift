@@ -1,39 +1,20 @@
+use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
+use crate::scope::exec::run::abi::CSiftScopeDimExt;
+use crate::scope::exec::run::core::switch_cx;
+use crate::scope::exec::run::exec::{emit_lookup_bucket, emit_zero_row};
+use crate::scope::exec::run::pg::{
+    child_next, css_meta, cstring_to_text, datum_copy, eq2_coll, hash1_coll, init_and_eval_expr,
+    list_nth, list_str, pg_mcxt_create, pg_mcxt_delete, scope_dict_text, scope_view, slot_col,
+    type_ops,
+};
+use crate::scope::exec::run::time_member::read_member;
+use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
 use sift_abi::pg::TEXTOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::{SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
-
-use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
-use crate::shared::CScopeSpec;
-use crate::shared::SiftMeasMaskC;
-use crate::shared::SiftScopeCubeAccC;
-
-use crate::scope::exec::run::abi::CSiftScopeDimExt;
-use crate::scope::exec::run::core::switch_cx;
-use crate::scope::exec::run::exec::emit_lookup_bucket;
-use crate::scope::exec::run::exec::emit_zero_row;
-use crate::scope::exec::run::pg::child_next;
-use crate::scope::exec::run::pg::css_meta;
-use crate::scope::exec::run::pg::cstring_to_text;
-use crate::scope::exec::run::pg::datum_copy;
-use crate::scope::exec::run::pg::eq2_coll;
-use crate::scope::exec::run::pg::hash1_coll;
-use crate::scope::exec::run::pg::init_and_eval_expr;
-use crate::scope::exec::run::pg::list_nth;
-use crate::scope::exec::run::pg::list_str;
-use crate::scope::exec::run::pg::pg_mcxt_create;
-use crate::scope::exec::run::pg::pg_mcxt_delete;
-use crate::scope::exec::run::pg::scope_dict_text;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::slot_col;
-use crate::scope::exec::run::pg::type_ops;
-use crate::scope::exec::run::time_member::read_member;
-
-// ---- Lookup PG context & replacements (100% Rust-owned, replaces `pg_lookup.c`) ----
-
 struct LookupGrpType {
     coll: Oid,
     typlen: i16,
@@ -41,7 +22,6 @@ struct LookupGrpType {
     eq: *mut c_void,
     hash: *mut c_void,
 }
-
 pub(crate) struct LookupPgCtx {
     lcx: *mut sift_abi::HostMemCtx,
     layout: sift_vec::scope_plan::spec_codec::ScopeInputLayout,
@@ -54,7 +34,6 @@ pub(crate) struct LookupPgCtx {
     out_byval: Vec<bool>,
     expr_at: i32,
 }
-
 pub(crate) unsafe fn pg_lookup_ctx_new(
     css: *mut sift_abi::PgCustomScanState,
     sp: *const CScopeSpec,
@@ -96,38 +75,39 @@ pub(crate) unsafe fn pg_lookup_ctx_new(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn pg_lookup_ctx_free(ptr: *mut LookupPgCtx) {
-    if !ptr.is_null() {
-        let ctx = unsafe { Box::from_raw(ptr) };
-        unsafe { pg_mcxt_delete(ctx.lcx) };
+    unsafe {
+        if !ptr.is_null() {
+            let ctx = Box::from_raw(ptr);
+            pg_mcxt_delete(ctx.lcx);
+        }
     }
 }
-
 pub(crate) unsafe fn pg_lookup_map_keys_init(
     ptr: *mut LookupPgCtx,
     sp_p: *const CScopeSpec,
     out: *mut Datum,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (ctx, sp) = unsafe { (&*ptr, &*sp_p) };
-    let old = unsafe { switch_cx(ctx.lcx) };
-    let mut st = SiftStatus::Ok;
-    for s in 0..(sp.nmap_active.max(0) as usize) {
-        let entry = unsafe { list_nth(sp.map_meas.cast(), s as i32) };
-        let (s_p, s_len) = unsafe { list_str(entry, 2) };
-        match unsafe { cstring_to_text(s_p, s_len as i32, err) } {
-            Ok(d) => unsafe { *out.add(s) = d },
-            Err(e) => {
-                st = e;
-                break;
+    unsafe {
+        let (ctx, sp) = (&*ptr, &*sp_p);
+        let old = switch_cx(ctx.lcx);
+        let mut st = SiftStatus::Ok;
+        for s in 0..(sp.nmap_active.max(0) as usize) {
+            let entry = list_nth(sp.map_meas.cast(), s as i32);
+            let (s_p, s_len) = list_str(entry, 2);
+            match cstring_to_text(s_p, s_len as i32, err) {
+                Ok(d) => *out.add(s) = d,
+                Err(e) => {
+                    st = e;
+                    break;
+                }
             }
         }
+        switch_cx(old.cast());
+        st
     }
-    unsafe { switch_cx(old.cast()) };
-    st
 }
-
 pub(crate) unsafe fn pg_lookup_begin_table(
     ptr: *mut c_void,
     css: *mut sift_abi::PgCustomScanState,
@@ -171,7 +151,6 @@ pub(crate) unsafe fn pg_lookup_begin_table(
     *ok_out = ok;
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_lookup_next_row(
     ptr: *mut LookupPgCtx,
@@ -188,7 +167,6 @@ pub(crate) unsafe fn pg_lookup_next_row(
     status_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ctx, sp) = (&*ptr, &*sp_p);
         let lk = &*sp.lookups.add(k as usize);
@@ -228,7 +206,6 @@ pub(crate) unsafe fn pg_lookup_next_row(
                     if *used_bytes + ksz > budget {
                         return Ok(-1);
                     }
-
                     *used_bytes += ksz;
                     *tk.add(j) = copied;
                 }
@@ -262,7 +239,6 @@ pub(crate) unsafe fn pg_lookup_next_row(
         }
     }
 }
-
 pub(crate) unsafe fn pg_lookup_init_groups(
     ptr: *mut LookupPgCtx,
     css: *mut sift_abi::PgCustomScanState,
@@ -272,36 +248,36 @@ pub(crate) unsafe fn pg_lookup_init_groups(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (ctx, sp) = unsafe { (&mut *ptr, &*sp_p) };
-    let cm = unsafe { css_meta(css) };
-    let old = unsafe { switch_cx(ctx.lcx) };
-    let res = (|| -> Result<bool, SiftStatus> {
-        let ng = sp.nlookup_groups.max(0) as usize;
-        ctx.groups.clear();
-        for lg in unsafe { sift_pg_base::guard::opt_slice(sp.lookup_groups, ng) } {
-            let (eq, hash, typlen, typbyval, ok) = unsafe { type_ops(lg.r#type, err)? };
-            if lg.is_key && !ok {
-                return Ok(false);
+    unsafe {
+        let (ctx, sp) = (&mut *ptr, &*sp_p);
+        let cm = css_meta(css);
+        let old = switch_cx(ctx.lcx);
+        let res = (|| -> Result<bool, SiftStatus> {
+            let ng = sp.nlookup_groups.max(0) as usize;
+            ctx.groups.clear();
+            for lg in sift_pg_base::guard::opt_slice(sp.lookup_groups, ng) {
+                let (eq, hash, typlen, typbyval, ok) = type_ops(lg.r#type, err)?;
+                if lg.is_key && !ok {
+                    return Ok(false);
+                }
+                ctx.groups.push(LookupGrpType {
+                    coll: lg.coll,
+                    typlen,
+                    typbyval,
+                    eq,
+                    hash,
+                });
             }
-            ctx.groups.push(LookupGrpType {
-                coll: lg.coll,
-                typlen,
-                typbyval,
-                eq,
-                hash,
-            });
-        }
-        for (s, lg) in unsafe { sift_pg_base::guard::opt_slice(sp.lookup_groups, ng) }
-            .iter()
-            .enumerate()
-        {
-            if !unsafe { (*sp.lookups.add(lg.lookup as usize)).left } || lg.has_map_key {
-                continue;
-            }
-            let ne = unsafe { list_nth(cm.expr_list.cast(), ctx.expr_at) };
-            ctx.expr_at += 1;
-            let (val, isnull, _) = unsafe { init_and_eval_expr(cm.ps, ne, cm.ec, err)? };
-            unsafe {
+            for (s, lg) in sift_pg_base::guard::opt_slice(sp.lookup_groups, ng)
+                .iter()
+                .enumerate()
+            {
+                if !((*sp.lookups.add(lg.lookup as usize)).left) || lg.has_map_key {
+                    continue;
+                }
+                let ne = list_nth(cm.expr_list.cast(), ctx.expr_at);
+                ctx.expr_at += 1;
+                let (val, isnull, _) = init_and_eval_expr(cm.ps, ne, cm.ec, err)?;
                 *nn_out.add(s) = isnull;
                 *nv_out.add(s) = if isnull {
                     0
@@ -309,19 +285,18 @@ pub(crate) unsafe fn pg_lookup_init_groups(
                     datum_copy(val, ctx.groups[s].typbyval, ctx.groups[s].typlen, err)?.0
                 };
             }
+            Ok(true)
+        })();
+        switch_cx(old.cast());
+        match res {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Ok(true)
-    })();
-    unsafe { switch_cx(old.cast()) };
-    match res {
-        Ok(ok) => {
-            *ok_out = ok;
-            SiftStatus::Ok
-        }
-        Err(st) => st,
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_lookup_eval_map_null(
     ptr: *mut LookupPgCtx,
@@ -333,31 +308,32 @@ pub(crate) unsafe fn pg_lookup_eval_map_null(
     n_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ctx = unsafe { &mut *ptr };
-    let cm = unsafe { css_meta(css) };
-    let old = unsafe { switch_cx(ctx.lcx) };
-    let ne = unsafe { list_nth(cm.expr_list.cast(), ctx.expr_at) };
-    ctx.expr_at += 1;
-    let res = unsafe { init_and_eval_expr(cm.ps, ne, cm.ec, err) }.and_then(|(val, isnull, _)| {
-        let g = &ctx.groups[s as usize];
-        let v = if isnull {
-            0
-        } else {
-            unsafe { datum_copy(val, g.typbyval, g.typlen, err)?.0 }
-        };
-        Ok((v, isnull))
-    });
-    unsafe { switch_cx(old.cast()) };
-    match res {
-        Ok((v, n)) => {
-            *v_out = v;
-            *n_out = n;
-            SiftStatus::Ok
+    unsafe {
+        let ctx = &mut *ptr;
+        let cm = css_meta(css);
+        let old = switch_cx(ctx.lcx);
+        let ne = list_nth(cm.expr_list.cast(), ctx.expr_at);
+        ctx.expr_at += 1;
+        let res = init_and_eval_expr(cm.ps, ne, cm.ec, err).and_then(|(val, isnull, _)| {
+            let g = &ctx.groups[s as usize];
+            let v = if isnull {
+                0
+            } else {
+                datum_copy(val, g.typbyval, g.typlen, err)?.0
+            };
+            Ok((v, isnull))
+        });
+        switch_cx(old.cast());
+        match res {
+            Ok((v, n)) => {
+                *v_out = v;
+                *n_out = n;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_lookup_text_hash(
     ptr: *const LookupPgCtx,
     coll: Oid,
@@ -365,16 +341,17 @@ pub(crate) unsafe fn pg_lookup_text_hash(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ctx = unsafe { &*ptr };
-    match unsafe { hash1_coll(ctx.text_hash, coll, v, err) } {
-        Ok(h) => {
-            *out = h;
-            SiftStatus::Ok
+    unsafe {
+        let ctx = &*ptr;
+        match hash1_coll(ctx.text_hash, coll, v, err) {
+            Ok(h) => {
+                *out = h;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_lookup_text_eq(
     ptr: *const LookupPgCtx,
     coll: Oid,
@@ -383,16 +360,17 @@ pub(crate) unsafe fn pg_lookup_text_eq(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ctx = unsafe { &*ptr };
-    match unsafe { eq2_coll(ctx.text_eq, coll, a, b, err) } {
-        Ok(eq) => {
-            *out = eq;
-            SiftStatus::Ok
+    unsafe {
+        let ctx = &*ptr;
+        match eq2_coll(ctx.text_eq, coll, a, b, err) {
+            Ok(eq) => {
+                *out = eq;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_lookup_group_hash(
     ptr: *const LookupPgCtx,
     s: i32,
@@ -400,16 +378,17 @@ pub(crate) unsafe fn pg_lookup_group_hash(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let g = &unsafe { &*ptr }.groups[s as usize];
-    match unsafe { hash1_coll(g.hash, g.coll, v, err) } {
-        Ok(h) => {
-            *out = h;
-            SiftStatus::Ok
+    unsafe {
+        let g = &(&*ptr).groups[s as usize];
+        match hash1_coll(g.hash, g.coll, v, err) {
+            Ok(h) => {
+                *out = h;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_lookup_group_eq(
     ptr: *const LookupPgCtx,
     s: i32,
@@ -418,16 +397,17 @@ pub(crate) unsafe fn pg_lookup_group_eq(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let g = &unsafe { &*ptr }.groups[s as usize];
-    match unsafe { eq2_coll(g.eq, g.coll, a, b, err) } {
-        Ok(eq) => {
-            *out = eq;
-            SiftStatus::Ok
+    unsafe {
+        let g = &(&*ptr).groups[s as usize];
+        match eq2_coll(g.eq, g.coll, a, b, err) {
+            Ok(eq) => {
+                *out = eq;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_lookup_dict_text(
     sc: *const sift_abi::HostScope,
     code: u32,
@@ -435,21 +415,22 @@ pub(crate) unsafe fn pg_lookup_dict_text(
     found: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sv = unsafe { scope_view(sc) };
-    match unsafe { scope_dict_text(sv.meta, code, err) } {
-        Ok(Some(d)) => {
-            *out = d;
-            *found = true;
-            SiftStatus::Ok
+    unsafe {
+        let sv = scope_view(sc);
+        match scope_dict_text(sv.meta, code, err) {
+            Ok(Some(d)) => {
+                *out = d;
+                *found = true;
+                SiftStatus::Ok
+            }
+            Ok(None) => {
+                *found = false;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Ok(None) => {
-            *found = false;
-            SiftStatus::Ok
-        }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pg_lookup_emit_zero(
     sp: *const CScopeSpec,
     key: Datum,
@@ -462,7 +443,6 @@ pub(crate) unsafe fn pg_lookup_emit_zero(
         Err(st) => st,
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_lookup_emit_bucket(
     sp_p: *const CScopeSpec,
@@ -482,24 +462,23 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
     arg: *mut sift_abi::PgCustomScanState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sp = unsafe { &*sp_p };
-    let ext = unsafe { ext_p.as_ref() };
-    let dv_sl = unsafe { crate::guard::opt_slice(dv, sp.ngroup_dims.max(0) as usize) };
-    let dn_sl = unsafe { crate::guard::opt_slice(dn, sp.ngroup_dims.max(0) as usize) };
-    let lv_sl = unsafe { crate::guard::opt_slice(lv, sp.nlookup_groups.max(0) as usize) };
-    let ln_sl = unsafe { crate::guard::opt_slice(ln, sp.nlookup_groups.max(0) as usize) };
-    let aggs_sl = unsafe { crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize) };
-    match unsafe {
-        emit_lookup_bucket(
+    unsafe {
+        let sp = &*sp_p;
+        let ext = ext_p.as_ref();
+        let dv_sl = crate::guard::opt_slice(dv, sp.ngroup_dims.max(0) as usize);
+        let dn_sl = crate::guard::opt_slice(dn, sp.ngroup_dims.max(0) as usize);
+        let lv_sl = crate::guard::opt_slice(lv, sp.nlookup_groups.max(0) as usize);
+        let ln_sl = crate::guard::opt_slice(ln, sp.nlookup_groups.max(0) as usize);
+        let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
+        match emit_lookup_bucket(
             arg, sp, ext, key, grain, float_meas, grp_rep, bucket, member_id, dv_sl, dn_sl, lv_sl,
             ln_sl, aggs_sl, err,
-        )
-    } {
-        Ok(()) => SiftStatus::Ok,
-        Err(st) => st,
+        ) {
+            Ok(()) => SiftStatus::Ok,
+            Err(st) => st,
+        }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_read_member_cb(
     sc: *mut sift_abi::HostScope,
@@ -515,26 +494,23 @@ pub(crate) unsafe fn pg_scope_read_member_cb(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut kr = unsafe { *keys_read };
-    let mut inex = unsafe { *inexact };
-    let mut cb = |c: &SiftScopeCubeAccC, eid: i64, mo: i32, _eb: *mut SiftErrBuf| {
-        unsafe { cb_fn(cb_arg, c, eid, mo) };
-        Ok(())
-    };
-    let res = unsafe {
-        read_member(
-            sc, &*sp, grain, &*w, key, None, None, &mut kr, &mut inex, fallback, &mut cb, err,
-        )
-    };
     unsafe {
+        let (mut kr, mut inex) = (*keys_read, *inexact);
+        let mut cb = |c: &SiftScopeCubeAccC, eid: i64, mo: i32, _eb: *mut SiftErrBuf| {
+            cb_fn(cb_arg, c, eid, mo);
+            Ok(())
+        };
+        let res = read_member(
+            sc, &*sp, grain, &*w, key, None, None, &mut kr, &mut inex, fallback, &mut cb, err,
+        );
         *keys_read = kr;
         *inexact |= inex;
-    }
-    match res {
-        Ok(ok) => {
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+        match res {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }

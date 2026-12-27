@@ -1,13 +1,16 @@
-//! Live C-ABI FFI cutover for `src/col/f2/agg/scope/run_map_each.c`.
-//!
-//! Covers `sift_f2_scope_build_slot_groups`, `sift_f2_scope_can_ent_month_dist`,
-//! `sift_f2_scope_map_each_emit`, `sift_f2_scope_map_dim_acc`,
-//! `sift_f2_scope_read_ent_cube`, `sift_f2_scope_ent_dim_view`,
-//! `sift_f2_scope_dim_setup`, and `sift_f2_scope_map_dim_emit`.
-
+use crate::f2::scope::common::{DIST_FALLBACK_MAX_MEMBERS, SIFT_SCOPE_LAYOUT_MEAS};
+use crate::f2::scope::common::{
+    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, apply_merge_view, check_interrupts,
+    leaf_to_merge_view, read_agg_desc, read_spec_info,
+};
+use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
+use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
+use crate::shared::{
+    SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
+    SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeShapeC,
+};
 use core::ffi::c_void;
 use core::{ptr, slice};
-
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
 use sift_f2_agg::scope::merge_lookup::{
@@ -15,24 +18,6 @@ use sift_f2_agg::scope::merge_lookup::{
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
-
-use crate::f2::scope::common::{
-    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, apply_merge_view, check_interrupts,
-    leaf_to_merge_view, read_agg_desc, read_spec_info,
-};
-use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
-use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
-use crate::shared::SiftMeasMaskC;
-use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeDimC;
-use crate::shared::SiftScopeGroupBinsC;
-use crate::shared::SiftScopeGroupExtC;
-use crate::shared::SiftScopeGroupMC;
-use crate::shared::SiftScopeLeafAggC;
-use crate::shared::SiftScopeShapeC;
-
-use crate::f2::scope::common::{DIST_FALLBACK_MAX_MEMBERS, SIFT_SCOPE_LAYOUT_MEAS};
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct EntMonthInfo {
     pub has_entity: bool,
@@ -41,19 +26,12 @@ pub struct EntMonthInfo {
     pub need_summary_excl: bool,
     pub has_live_changes: bool,
 }
-
 pub(crate) use crate::f2::scope::exec::run::execution::*;
-
-/// Direct live export of `sift_f2_scope_build_slot_groups`.
-///
-/// # Safety
-/// `sp`, `slot_grp`, and `grp_rep` must be valid pointers.
 pub unsafe fn sift_f2_scope_build_slot_groups(
     sp: *const c_void,
     slot_grp: *mut i32,
     grp_rep: *mut i32,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, ptr::null(), &mut info);
@@ -74,27 +52,18 @@ pub unsafe fn sift_f2_scope_build_slot_groups(
             }
             if found < 0 {
                 found = ng;
-
                 *grp_rep.add(ng as usize) = i;
-
                 ng += 1;
             }
-
             *slot_grp.add(i as usize) = found;
         }
         ng
     }
 }
-
-/// Direct live export of `sift_f2_scope_ent_dim_view`.
-///
-/// # Safety
-/// `sp` and `ec` must be valid pointers.
 pub unsafe fn sift_f2_scope_ent_dim_view(
     sp: *const c_void,
     ec: *const SiftScopeCubeAccC,
 ) -> *const SiftScopeDimC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sp.is_null() || ec.is_null() {
             return ptr::null();
@@ -125,11 +94,6 @@ pub unsafe fn sift_f2_scope_ent_dim_view(
         if (*esd).overflow { ptr::null() } else { esd }
     }
 }
-
-/// Direct live export of `sift_f2_scope_dim_setup` (zero PG throws).
-///
-/// # Safety
-/// All pointers must be valid (`ext` may be null).
 pub unsafe fn sift_f2_scope_dim_setup(
     sp: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -139,7 +103,6 @@ pub unsafe fn sift_f2_scope_dim_setup(
     dim_slot: *mut i32,
     has_dist_out: &mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, ptr::null(), &mut info);
@@ -196,8 +159,7 @@ pub unsafe fn sift_f2_scope_dim_setup(
         if needs_mm && !c.shape.minmax {
             return false;
         }
-        let mut sd = ptr::null();
-        let mut nk = 0u32;
+        let (mut sd, mut nk) = (ptr::null(), 0u32);
         let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
         if !sift_f2_scope_select_dim(
             cube,
@@ -212,29 +174,20 @@ pub unsafe fn sift_f2_scope_dim_setup(
         }
         let mut fdims = vec![0i32; info.ndim_filters.max(0) as usize];
         let mut gdims = vec![0i32; info.ngroup_dims.max(0) as usize];
-
         pg_scope_dim_filter_and_group_dims(
             sp.cast(),
             crate::nullable_mut(&mut fdims),
             crate::nullable_mut(&mut gdims),
         );
-
         if !check_dim_slots_present(&ds, &fdims, &gdims, &agg_fclauses, !ext.is_null()) {
             return false;
         }
-
         *sd_out = sd;
         *nk_out = nk;
         ptr::copy_nonoverlapping(ds.as_ptr(), dim_slot, SIFT_SCOPE_DIMS_CAP);
-
         true
     }
 }
-
-/// Direct live export of `sift_f2_scope_map_dim_acc` (zero PG throws).
-///
-/// # Safety
-/// All pointers must be valid (`ext`, `ge`, `gb` may be null when unused).
 pub unsafe fn sift_f2_scope_map_dim_acc(
     sp: *const c_void,
     sc: *const HostScope,
@@ -252,7 +205,6 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
     has_rows: &mut bool,
     inexact: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, sc, &mut info);
@@ -301,35 +253,30 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
                 bin_cnt,
             ) {
                 *inexact = true;
-
                 return;
             }
-
             *aggs.add(j as usize) = ScopeAggAccC::from_state(st);
         }
     }
 }
-
 fn read_exact_dset_count(
     c: &SiftScopeCubeAccC,
     slot: u32,
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<Option<u64>, SiftStatus> {
-    let idx = slot as usize;
-    // SAFETY: `c.dset[idx]` checked non-null before dereference.
-    let ovf = !c.dset[idx].is_null() && unsafe { (*c.dset[idx]).overflow };
-    if c.shape.ndsets <= slot as u8 || ovf {
-        *inexact = true;
-        return Ok(None);
+    unsafe {
+        let idx = slot as usize;
+        let ovf = !c.dset[idx].is_null() && (*c.dset[idx]).overflow;
+        if c.shape.ndsets <= slot as u8 || ovf {
+            *inexact = true;
+            return Ok(None);
+        }
+        let (mut n, mut ids) = (0u32, ptr::null());
+        crate::check_status(pg_scope_dset_ids(c, slot, &mut n, &mut ids, err))?;
+        Ok(Some(u64::from(n)))
     }
-    let mut n = 0u32;
-    let mut ids = ptr::null();
-    // SAFETY: computes distinct count under `SIFT_HOST_TRY`.
-    crate::check_status(unsafe { pg_scope_dset_ids(c, slot, &mut n, &mut ids, err) })?;
-    Ok(Some(u64::from(n)))
 }
-
 #[allow(clippy::too_many_arguments)]
 fn accumulate_presence_dist(
     ids: &[i64],
@@ -350,10 +297,8 @@ fn accumulate_presence_dist(
 ) -> Result<bool, SiftStatus> {
     for &id in ids {
         check_interrupts(err)?;
-        let mut present = SiftMeasMaskC::default();
-        let mut skip = SiftMeasMaskC::default();
-        let mut unknown = false;
-        let mut hit = false;
+        let (mut present, mut skip) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
+        let (mut unknown, mut hit) = (false, false);
         crate::check_status(probe(id, &mut present, &mut skip, &mut unknown, &mut hit))?;
         if !hit {
             if unknown {
@@ -374,11 +319,6 @@ fn accumulate_presence_dist(
     }
     Ok(true)
 }
-
-/// Live C-ABI cutover of `sift_f2_scope_can_ent_month_dist`.
-///
-/// # Safety
-/// All pointers must be valid (`w` may be null).
 pub unsafe fn sift_rs_scope_can_ent_month_dist(
     sp: *const c_void,
     sc: *mut HostScope,
@@ -393,7 +333,6 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, sc, &mut info);
@@ -426,26 +365,22 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 fn mm_any(m: SiftMeasMaskC) -> bool {
     (m.w[0] | m.w[1]) != 0
 }
-
 #[inline]
 fn mm_and(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC {
         w: [a.w[0] & b.w[0], a.w[1] & b.w[1]],
     }
 }
-
 #[inline]
 fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC {
         w: [a.w[0] | b.w[0], a.w[1] | b.w[1]],
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn compute_map_each_dist(
     sc: *mut HostScope,
@@ -462,19 +397,14 @@ fn compute_map_each_dist(
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut grp_masks = [SiftMeasMaskC::default(); SIFT_SCOPE_LAYOUT_MEAS];
         let mut grp_idx = [0usize; SIFT_SCOPE_LAYOUT_MEAS];
-        let mut ngrps = 0usize;
-        let mut need_mask = SiftMeasMaskC::default();
+        let (mut ngrps, mut need_mask) = (0usize, SiftMeasMaskC::default());
         let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
-
         for (g, gdist_slot) in grp_dist.iter_mut().enumerate().take(ngroups) {
             let mut gm = SiftMeasMaskC::default();
-            let mut any_zero_nnull = false;
-            let mut nslots_in_g = 0usize;
-            let mut only_attno = -1i32;
+            let (mut any_zero_nnull, mut nslots_in_g, mut only_attno) = (false, 0usize, -1i32);
             for (s, &sg) in slot_grp.iter().enumerate().take(nmap) {
                 let attno = usize::from(info.map_slots[s]);
                 let nnull = (*c.leaf.add(attno)).nnull;
@@ -541,8 +471,7 @@ fn compute_map_each_dist(
                 return Ok(false);
             }
             let (d_lo, d_hi) = drange.unwrap_or((0, 0));
-            let mut ids_ptr = ptr::null();
-            let mut nent = 0u32;
+            let (mut ids_ptr, mut nent) = (ptr::null(), 0u32);
             crate::check_status(pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr, err))?;
             let ids = if nent > 0 && !ids_ptr.is_null() {
                 slice::from_raw_parts(ids_ptr, nent as usize)
@@ -577,7 +506,6 @@ fn compute_map_each_dist(
                 },
             );
         };
-
         let ids = if prep.nent > 0 && !prep.ids_ptr.is_null() {
             slice::from_raw_parts(prep.ids_ptr, prep.nent as usize)
         } else {
@@ -611,11 +539,6 @@ fn compute_map_each_dist(
         )
     }
 }
-
-/// Live C-ABI cutover of `sift_f2_scope_map_each_emit`.
-///
-/// # Safety
-/// All pointers must be valid (`kr_vals`/`kr_nulls` may be null).
 pub unsafe fn sift_rs_scope_map_each_emit(
     sc: *mut HostScope,
     sp: *const c_void,
@@ -634,7 +557,6 @@ pub unsafe fn sift_rs_scope_map_each_emit(
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, sc, &mut info);
@@ -693,15 +615,13 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 Err(st) => return st,
             }
         }
-
         let mut emitted = false;
         for g in 0..ngroups {
             let mut syn_leaf = SiftScopeLeafAggC::default();
             let mut syn = SiftScopeCubeAccC::default();
             syn.leaf = &raw mut syn_leaf;
             let mut use_attno = i32::from(info.map_slots[grp_rep[g] as usize]);
-            let mut nslots_in_g = 0i32;
-            let mut have_rows = false;
+            let (mut nslots_in_g, mut have_rows) = (0i32, false);
             let mut dst_view = leaf_to_merge_view(&syn_leaf);
             for (s, &sg) in slot_grp.iter().enumerate().take(nmap) {
                 let attno = usize::from(info.map_slots[s]);

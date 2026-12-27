@@ -1,20 +1,11 @@
 use super::*;
-
-pub use sift_pg_f2_storage::host::CSiftF2PullGroup;
-
-pub use sift_pg_f2_storage::host::CSiftF2ElemStream;
-
-pub use sift_pg_f2_storage::host::CSiftF2PullCol;
-
-pub use sift_pg_f2_storage::host::CSiftF2PullMask;
-
-pub use sift_pg_f2_storage::host::CSiftF2ExtBatch;
-
 pub use sift_pg_agg_plan::plan::abi::unnest::{
     CPgInterval as CInterval, CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, CSiftTwoExtPlan,
     CSiftTwoKeyPlan,
 };
-
+pub use sift_pg_f2_storage::host::{
+    CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullGroup, CSiftF2PullMask,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CUnnestCoverage {
@@ -33,5 +24,4 @@ pub struct CUnnestCoverage {
     pub hmask: u32,
     pub _pad2: u32,
 }
-
 pub use self::CUnnestCoverage as CSiftTwoCoverage;

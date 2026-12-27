@@ -1,46 +1,35 @@
-//! BM25 SIFT_TESTING SQL harnesses and build memory/phase-gate test hooks
-//! (migrated from `src/host_pg/bm25_seg_test.c` and `src/host_pg/bm25_test.c`).
-
-use super::hook_dispatch;
-use super::host;
-use super::sql_workers;
-use crate::planner_maintenance::write_buffer;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
-use sift_host::SiftError;
-
 use super::seg_sql::{kind_name_cstr, meta_ref_from_snap, open_seg_rs, seg_walk_op, with_srf_segs};
 use super::wbuf::wbuf_rotate;
 use super::{COL_CSTR, COL_I32, COL_I64, COL_RAW, pg_emit_row, pg_result_row};
+use super::{hook_dispatch, host, sql_workers};
 use crate::SiftTermInfo;
 use crate::blob::sift_blob_check;
 use crate::consts::{PG_BLCKSZ_U64, SIFT_MAX_OFFSET, SIFT_TERM_INLINE, SIFT_TERM_POS};
 use crate::dispatch::io::pg_dir_segs;
-use crate::dispatch::pg_mcxt_reset;
-use crate::dispatch::pg_mcxt_switch;
 use crate::dispatch::seg::seg_sr_read;
+use crate::dispatch::{pg_mcxt_reset, pg_mcxt_switch};
 use crate::guard::opt_slice;
 use crate::liveness::sift_rs_r3_seg_lookup;
+use crate::planner_maintenance::write_buffer;
 use crate::seg_abi::{CSiftAttrBlock, CSiftDocChunk, SIFT_BLK_PAGES, SIFT_SB_PAGES};
 use crate::segment::{
     attr_block_get, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr, sift_rs_r3_seg_docs_next,
     sift_rs_r3_seg_page, sift_seg_close,
 };
 use crate::walk_api::CSiftSegStats;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
+use sift_host::SiftError;
 const SIFT_TERM_POS2: u8 = 0x10;
-
 /* ---- Segment test SQL functions (`bm25_seg_test.c`) ---- */
-
 struct PostEmitArg {
     fcinfo: *mut sift_abi::HostCallInfo,
     seg_gen: u64,
     err: Option<SiftError>,
 }
-
 unsafe extern "C" fn test_emit_post_cb(
     arg: *mut c_void,
     term: *const c_char,
@@ -51,258 +40,265 @@ unsafe extern "C" fn test_emit_post_cb(
     dls: *const u16,
     n: c_int,
 ) {
-    let po = unsafe { &mut *arg.cast::<PostEmitArg>() };
-    if po.err.is_some() {
-        return;
-    }
-    let mut tbuf = [0u8; 256];
-    let tl = (len.max(0) as usize).min(255);
-    unsafe { ptr::copy_nonoverlapping(term.cast::<u8>(), tbuf.as_mut_ptr(), tl) };
-    tbuf[tl] = 0;
-    let (ks, ts, ds) = unsafe {
-        (
+    unsafe {
+        let po = &mut *arg.cast::<PostEmitArg>();
+        if po.err.is_some() {
+            return;
+        }
+        let mut tbuf = [0u8; 256];
+        let tl = (len.max(0) as usize).min(255);
+        ptr::copy_nonoverlapping(term.cast::<u8>(), tbuf.as_mut_ptr(), tl);
+        tbuf[tl] = 0;
+        let (ks, ts, ds) = (
             opt_slice(keys, n.max(0) as usize),
             opt_slice(tfs, n.max(0) as usize),
             opt_slice(dls, n.max(0) as usize),
-        )
-    };
-    const TEST_EMIT_POST_CB_KINDS: [u8; 5] = [COL_I64, COL_CSTR, COL_RAW, COL_I32, COL_I32];
-    let nulls = [false; 5];
-    for i in 0..ks.len() {
-        let blk = (ks[i] >> 16) as u32;
-        let tid = CItemPointerData {
-            bi_hi: (blk >> 16) as u16,
-            bi_lo: blk as u16,
-            ip_posid: (ks[i] & 0xFFFF) as u16,
-        };
-        let vals = [
-            po.seg_gen,
-            tbuf.as_ptr() as usize as u64,
-            (&raw const tid) as usize as u64,
-            u64::from(ts[i]),
-            u64::from(ds[i]),
-        ];
-        if let Err(e) = pg_emit_row(po.fcinfo, &TEST_EMIT_POST_CB_KINDS, &vals, &nulls) {
-            po.err = Some(e);
-            return;
+        );
+        const TEST_EMIT_POST_CB_KINDS: [u8; 5] = [COL_I64, COL_CSTR, COL_RAW, COL_I32, COL_I32];
+        let nulls = [false; 5];
+        for i in 0..ks.len() {
+            let blk = (ks[i] >> 16) as u32;
+            let tid = CItemPointerData {
+                bi_hi: (blk >> 16) as u16,
+                bi_lo: blk as u16,
+                ip_posid: (ks[i] & 0xFFFF) as u16,
+            };
+            let vals = [
+                po.seg_gen,
+                tbuf.as_ptr() as usize as u64,
+                (&raw const tid) as usize as u64,
+                u64::from(ts[i]),
+                u64::from(ds[i]),
+            ];
+            if let Err(e) = pg_emit_row(po.fcinfo, &TEST_EMIT_POST_CB_KINDS, &vals, &nulls) {
+                po.err = Some(e);
+                return;
+            }
         }
     }
 }
-
 pub(crate) fn sql_test_postings(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
-        let score_ref = meta_ref_from_snap(snap.cast());
-        for e in segs {
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
+    unsafe {
+        with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
+            let score_ref = meta_ref_from_snap(snap.cast());
+            for e in segs {
+                if e.kind != SIFT_SEG_IMMUTABLE {
+                    continue;
+                }
+                let seg = open_seg_rs(index.cast(), e, cxt.cast(), false)?;
+                let mut st = MaybeUninit::<CSiftSegStats>::zeroed().assume_init();
+                let mut po = PostEmitArg {
+                    fcinfo,
+                    seg_gen: e.seg_gen,
+                    err: None,
+                };
+                let wr = seg_walk_op(
+                    seg,
+                    &score_ref,
+                    false,
+                    &mut st,
+                    Some(test_emit_post_cb),
+                    (&raw mut po).cast(),
+                );
+                sift_seg_close(seg);
+                wr?;
+                if let Some(err) = po.err {
+                    return Err(err);
+                }
+                pg_mcxt_reset(cxt.cast());
             }
-            let seg = open_seg_rs(index.cast(), e, cxt.cast(), false)?;
-            let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
-            let mut po = PostEmitArg {
-                fcinfo,
-                seg_gen: e.seg_gen,
-                err: None,
-            };
-            let wr = seg_walk_op(
-                seg,
-                &score_ref,
-                false,
-                &mut st,
-                Some(test_emit_post_cb),
-                (&raw mut po).cast(),
-            );
-            unsafe { sift_seg_close(seg) };
-            wr?;
-            if let Some(err) = po.err {
-                return Err(err);
-            }
-            unsafe { pg_mcxt_reset(cxt.cast()) };
-        }
-        Ok(())
-    })
+            Ok(())
+        })
+    }
 }
-
 pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    const SQL_TEST_SEGMENT_PARTS_KINDS: [u8; 4] = [COL_I64, COL_CSTR, COL_I64, COL_I64];
-    with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
-        let score_ref = meta_ref_from_snap(snap.cast());
-        for e in segs {
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
+    unsafe {
+        const SQL_TEST_SEGMENT_PARTS_KINDS: [u8; 4] = [COL_I64, COL_CSTR, COL_I64, COL_I64];
+        with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
+            let score_ref = meta_ref_from_snap(snap.cast());
+            for e in segs {
+                if e.kind != SIFT_SEG_IMMUTABLE {
+                    continue;
+                }
+                let old = pg_mcxt_switch(cxt.cast());
+                let mut st = MaybeUninit::<CSiftSegStats>::zeroed().assume_init();
+                let mut live_npages = 0u32;
+                let wr = open_seg_rs(index.cast(), e, cxt.cast(), false).and_then(|seg| {
+                    live_npages = (*(*seg).hdr).live_npages;
+                    let r = seg_walk_op(seg, &score_ref, false, &mut st, None, ptr::null_mut());
+                    sift_seg_close(seg);
+                    r
+                });
+                pg_mcxt_switch(old);
+                wr?;
+                let (p, live) = (st.parts, u64::from(live_npages) * PG_BLCKSZ_U64);
+                let rows: [(&CStr, u64, u64); 21] = [
+                    (c"docmap: dl rows", p.docmap_dl, e.ndocs),
+                    (c"docmap: present docs", p.docmap_presence, e.ndocs),
+                    (c"docmap: INCLUDE values", p.docmap_attr, 0),
+                    (c"docmap: SB directory", p.docmap_dir, 0),
+                    (c"postings: LIST codec", p.list_codec, 0),
+                    (c"postings: GROUPED directory", p.grouped_dir, 0),
+                    (c"postings: GROUPED containers", p.grouped_payload, 0),
+                    (c"postings: group scores", p.gscore, 0),
+                    (c"postings: block bounds", p.blkbound, 0),
+                    (c"postings: tf L1 bits", p.tf_l1, 0),
+                    (c"postings: tf nibbles", p.tf_nib, 0),
+                    (c"postings: tf escapes", p.tf_esc, 0),
+                    (c"postings: alignment", p.align_pad, 0),
+                    (c"postings: position checkpoints", p.pos_ckpt, 0),
+                    (c"postings: position records", p.pos_records, 0),
+                    (c"dict: term suffixes", p.dict_terms, st.nterms),
+                    (c"dict: entries", p.dict_entries, st.nterms),
+                    (
+                        c"dict: inline keys and tf",
+                        p.dict_inline_keys,
+                        p.inline_terms,
+                    ),
+                    (c"dict: inline positions", p.dict_inline_pos, 0),
+                    (c"dict: block headers", p.dict_blocks, 0),
+                    (c"dict: index and root", p.dictidx, 0),
+                ];
+                let mut known = live;
+                for (name, bytes, items) in rows {
+                    known += bytes;
+                    let vals = [e.seg_gen, name.as_ptr() as usize as u64, bytes, items];
+                    pg_emit_row(
+                        fcinfo,
+                        &SQL_TEST_SEGMENT_PARTS_KINDS,
+                        &vals,
+                        &[false, false, false, items == 0],
+                    )?;
+                }
+                for (name, bytes) in [
+                    (c"live pages", live),
+                    (
+                        c"other (page headers, segment header, unused end)",
+                        e.bytes.wrapping_sub(known),
+                    ),
+                    (c"segment total", e.bytes),
+                ] {
+                    let vals = [e.seg_gen, name.as_ptr() as usize as u64, bytes, 0];
+                    pg_emit_row(
+                        fcinfo,
+                        &SQL_TEST_SEGMENT_PARTS_KINDS,
+                        &vals,
+                        &[false, false, false, true],
+                    )?;
+                }
+                pg_mcxt_reset(cxt.cast());
             }
-            let old = unsafe { pg_mcxt_switch(cxt.cast()) };
-            let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
-            let mut live_npages = 0u32;
-            let wr = open_seg_rs(index.cast(), e, cxt.cast(), false).and_then(|seg| {
-                live_npages = unsafe { (*(*seg).hdr).live_npages };
-                let r = seg_walk_op(seg, &score_ref, false, &mut st, None, ptr::null_mut());
-                unsafe { sift_seg_close(seg) };
-                r
-            });
-            unsafe { pg_mcxt_switch(old) };
-            wr?;
-            let p = st.parts;
-            let live = u64::from(live_npages) * PG_BLCKSZ_U64;
-            let rows: [(&CStr, u64, u64); 21] = [
-                (c"docmap: dl rows", p.docmap_dl, e.ndocs),
-                (c"docmap: present docs", p.docmap_presence, e.ndocs),
-                (c"docmap: INCLUDE values", p.docmap_attr, 0),
-                (c"docmap: SB directory", p.docmap_dir, 0),
-                (c"postings: LIST codec", p.list_codec, 0),
-                (c"postings: GROUPED directory", p.grouped_dir, 0),
-                (c"postings: GROUPED containers", p.grouped_payload, 0),
-                (c"postings: group scores", p.gscore, 0),
-                (c"postings: block bounds", p.blkbound, 0),
-                (c"postings: tf L1 bits", p.tf_l1, 0),
-                (c"postings: tf nibbles", p.tf_nib, 0),
-                (c"postings: tf escapes", p.tf_esc, 0),
-                (c"postings: alignment", p.align_pad, 0),
-                (c"postings: position checkpoints", p.pos_ckpt, 0),
-                (c"postings: position records", p.pos_records, 0),
-                (c"dict: term suffixes", p.dict_terms, st.nterms),
-                (c"dict: entries", p.dict_entries, st.nterms),
-                (
-                    c"dict: inline keys and tf",
-                    p.dict_inline_keys,
-                    p.inline_terms,
-                ),
-                (c"dict: inline positions", p.dict_inline_pos, 0),
-                (c"dict: block headers", p.dict_blocks, 0),
-                (c"dict: index and root", p.dictidx, 0),
-            ];
-            let mut known = live;
-            for (name, bytes, items) in rows {
-                known += bytes;
-                let vals = [e.seg_gen, name.as_ptr() as usize as u64, bytes, items];
-                pg_emit_row(
-                    fcinfo,
-                    &SQL_TEST_SEGMENT_PARTS_KINDS,
-                    &vals,
-                    &[false, false, false, items == 0],
-                )?;
-            }
-            for (name, bytes) in [
-                (c"live pages", live),
-                (
-                    c"other (page headers, segment header, unused end)",
-                    e.bytes.wrapping_sub(known),
-                ),
-                (c"segment total", e.bytes),
-            ] {
-                let vals = [e.seg_gen, name.as_ptr() as usize as u64, bytes, 0];
-                pg_emit_row(
-                    fcinfo,
-                    &SQL_TEST_SEGMENT_PARTS_KINDS,
-                    &vals,
-                    &[false, false, false, true],
-                )?;
-            }
-            unsafe { pg_mcxt_reset(cxt.cast()) };
-        }
-        Ok(())
-    })
+            Ok(())
+        })
+    }
 }
-
 pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    const SQL_TEST_ATTR_DUMP_KINDS: [u8; 6] =
-        [COL_I64, COL_I64, COL_I32, COL_I32, COL_CSTR, COL_I64];
-    const SEGMENT_COLUMN_NAMES: [&CStr; 3] = [c"value", c"null", c"unknown"];
-    with_srf_segs(fcinfo, None, |index, _snap, cxt, _fm, segs| {
-        for e in segs {
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            let old = unsafe { pg_mcxt_switch(cxt.cast()) };
-            let sr = open_seg_rs(index.cast(), e, cxt.cast(), false).and_then(|seg| {
-                let mut nc = 0i32;
-                let r = (|| -> Result<(), SiftError> {
-                    host_status!(sift_rs_r3_seg_attr_ncols, seg, &raw mut nc)?;
-                    if nc <= 0 {
-                        return Ok(());
-                    }
-                    let mut sb = unsafe { (*(*seg).hdr).sb_lo };
-                    let mut dc = unsafe { MaybeUninit::<CSiftDocChunk>::zeroed().assume_init() };
-                    let mut ab = unsafe { MaybeUninit::<CSiftAttrBlock>::zeroed().assume_init() };
-                    loop {
-                        let mut ok = false;
-                        host_status!(sift_rs_r3_seg_docs_next, seg, sb, &raw mut dc, &raw mut ok)?;
-                        if !ok {
-                            break;
+    unsafe {
+        const SQL_TEST_ATTR_DUMP_KINDS: [u8; 6] =
+            [COL_I64, COL_I64, COL_I32, COL_I32, COL_CSTR, COL_I64];
+        const SEGMENT_COLUMN_NAMES: [&CStr; 3] = [c"value", c"null", c"unknown"];
+        with_srf_segs(fcinfo, None, |index, _snap, cxt, _fm, segs| {
+            for e in segs {
+                if e.kind != SIFT_SEG_IMMUTABLE {
+                    continue;
+                }
+                let old = pg_mcxt_switch(cxt.cast());
+                let sr = open_seg_rs(index.cast(), e, cxt.cast(), false).and_then(|seg| {
+                    let mut nc = 0i32;
+                    let r = (|| -> Result<(), SiftError> {
+                        host_status!(sift_rs_r3_seg_attr_ncols, seg, &raw mut nc)?;
+                        if nc <= 0 {
+                            return Ok(());
                         }
-                        for pg in 0..SIFT_SB_PAGES {
-                            if ((dc.pagemask[pg / 64] >> (pg % 64)) & 1) == 0 {
-                                continue;
-                            }
-                            let mut pres = [0u64; SIFT_OFFMASK_WORDS];
-                            let mut pok = false;
+                        let mut sb = (*(*seg).hdr).sb_lo;
+                        let mut dc = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
+                        let mut ab = MaybeUninit::<CSiftAttrBlock>::zeroed().assume_init();
+                        loop {
+                            let mut ok = false;
                             host_status!(
-                                sift_rs_r3_seg_page,
+                                sift_rs_r3_seg_docs_next,
                                 seg,
-                                &raw const dc,
-                                pg as c_int,
-                                pres.as_mut_ptr(),
-                                ptr::null_mut(),
-                                &raw mut pok
+                                sb,
+                                &raw mut dc,
+                                &raw mut ok
                             )?;
-                            if !pok {
-                                continue;
+                            if !ok {
+                                break;
                             }
-                            for col in 0..nc {
+                            for pg in 0..SIFT_SB_PAGES {
+                                if ((dc.pagemask[pg / 64] >> (pg % 64)) & 1) == 0 {
+                                    continue;
+                                }
+                                let mut pres = [0u64; SIFT_OFFMASK_WORDS];
+                                let mut pok = false;
                                 host_status!(
-                                    sift_rs_r3_seg_block_attr,
+                                    sift_rs_r3_seg_page,
                                     seg,
                                     &raw const dc,
-                                    (pg / SIFT_BLK_PAGES) as c_int,
-                                    1u32 << (pg % SIFT_BLK_PAGES),
-                                    col,
-                                    &raw mut ab
+                                    pg as c_int,
+                                    pres.as_mut_ptr(),
+                                    ptr::null_mut(),
+                                    &raw mut pok
                                 )?;
-                                for off in 1..=SIFT_MAX_OFFSET {
-                                    if ((pres[(off - 1) / 64] >> ((off - 1) % 64)) & 1) == 0 {
-                                        continue;
+                                if !pok {
+                                    continue;
+                                }
+                                for col in 0..nc {
+                                    host_status!(
+                                        sift_rs_r3_seg_block_attr,
+                                        seg,
+                                        &raw const dc,
+                                        (pg / SIFT_BLK_PAGES) as c_int,
+                                        1u32 << (pg % SIFT_BLK_PAGES),
+                                        col,
+                                        &raw mut ab
+                                    )?;
+                                    for off in 1..=SIFT_MAX_OFFSET {
+                                        if ((pres[(off - 1) / 64] >> ((off - 1) % 64)) & 1) == 0 {
+                                            continue;
+                                        }
+                                        let (st, val) = attr_block_get(
+                                            &ab,
+                                            pg % SIFT_BLK_PAGES,
+                                            (off - 1) as c_int,
+                                        );
+                                        let name = SEGMENT_COLUMN_NAMES[(st as usize).min(2)];
+                                        let vals = [
+                                            e.seg_gen,
+                                            u64::from(dc.sb) * (SIFT_SB_PAGES as u64) + (pg as u64),
+                                            off as u64,
+                                            col as u64,
+                                            name.as_ptr() as usize as u64,
+                                            val as u64,
+                                        ];
+                                        let nulls = [false, false, false, false, false, st != 0];
+                                        pg_mcxt_switch(old);
+                                        let er = pg_emit_row(
+                                            fcinfo,
+                                            &SQL_TEST_ATTR_DUMP_KINDS,
+                                            &vals,
+                                            &nulls,
+                                        );
+                                        pg_mcxt_switch(cxt.cast());
+                                        er?;
                                     }
-                                    let (st, val) = attr_block_get(
-                                        &ab,
-                                        pg % SIFT_BLK_PAGES,
-                                        (off - 1) as c_int,
-                                    );
-                                    let name = SEGMENT_COLUMN_NAMES[(st as usize).min(2)];
-                                    let vals = [
-                                        e.seg_gen,
-                                        u64::from(dc.sb) * (SIFT_SB_PAGES as u64) + (pg as u64),
-                                        off as u64,
-                                        col as u64,
-                                        name.as_ptr() as usize as u64,
-                                        val as u64,
-                                    ];
-                                    let nulls = [false, false, false, false, false, st != 0];
-                                    unsafe { pg_mcxt_switch(old) };
-                                    let er = pg_emit_row(
-                                        fcinfo,
-                                        &SQL_TEST_ATTR_DUMP_KINDS,
-                                        &vals,
-                                        &nulls,
-                                    );
-                                    unsafe { pg_mcxt_switch(cxt.cast()) };
-                                    er?;
                                 }
                             }
+                            sb = dc.sb + 1;
                         }
-                        sb = dc.sb + 1;
-                    }
-                    Ok(())
-                })();
-                unsafe { sift_seg_close(seg) };
-                r
-            });
-            unsafe { pg_mcxt_switch(old) };
-            sr?;
-            unsafe { pg_mcxt_reset(cxt.cast()) };
-        }
-        Ok(())
-    })
+                        Ok(())
+                    })();
+                    sift_seg_close(seg);
+                    r
+                });
+                pg_mcxt_switch(old);
+                sr?;
+                pg_mcxt_reset(cxt.cast());
+            }
+            Ok(())
+        })
+    }
 }
-
 pub(crate) fn sql_test_segment_formats(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), SiftError> {
@@ -322,7 +318,6 @@ pub(crate) fn sql_test_segment_formats(
         Ok(())
     })
 }
-
 pub(crate) fn sql_test_bm25_upgrade_format(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
@@ -340,14 +335,12 @@ pub(crate) fn sql_test_bm25_upgrade_format(
     unsafe { *out = u64::from(upgraded) };
     Ok(())
 }
-
 pub(crate) fn sql_test_blob_op(
     id: i32,
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     isnull: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if id == 0 {
             let a = host::blob_arg(fcinfo)?;
@@ -359,7 +352,6 @@ pub(crate) fn sql_test_blob_op(
                 *isnull = true;
             } else {
                 let d = hook_dispatch::text_datum(det.cast_mut().cast())?;
-
                 *out = d;
                 *isnull = false;
             }
@@ -435,7 +427,6 @@ pub(crate) fn sql_test_blob_op(
                 Some(d) => {
                     *out = d;
                     *isnull = false;
-
                     return Ok(());
                 }
                 None => {
@@ -451,14 +442,11 @@ pub(crate) fn sql_test_blob_op(
         let r = write_buffer::blob_stats(fcinfo)?;
         const BLOB_STATS_KINDS: [u8; 2] = [COL_I64, COL_I64];
         let d = pg_result_row(fcinfo, &BLOB_STATS_KINDS, &[r.posts, r.total], &[false; 2])?;
-
         *out = d;
         *isnull = false;
-
         Ok(())
     }
 }
-
 #[cfg(feature = "testing")]
 pub(crate) use super::segment_diagnostics::{
     mem_clear_rs, mem_sample_rs, mem_track_rs, mem_watch_gone_rs, mem_watch_rs, test_merge_term_rs,

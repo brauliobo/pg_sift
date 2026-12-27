@@ -1,27 +1,13 @@
-//! Consolidated C-ABI FFI for `src/host_pg/agg_plan_unnest_pairs_host.c`
-//! month-column calendar caching and timestamp truncation, plus crate-internal
-//! batch/strview helpers used directly by Rust (`execution_kernels`, `star_lazy_probe`).
-
+use crate::plan::common::SiftRsF6OpReq;
+use crate::plan::consts::{MONTH_CACHE_LEN, SIFT_GATHER_NONE};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
-
-use sift_planner::runtime_layout::{calendar_date_to_ts, calendar_trunc, unnest_month_hash_slot};
-
-use crate::plan::common::SiftRsF6OpReq;
 use sift_abi::agg::{SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
-use crate::plan::consts::MONTH_CACHE_LEN;
-use crate::plan::consts::SIFT_GATHER_NONE;
-
-/// Initializes `bs` with all rows `[0, m)` active (`bs_set_all`).
-///
-/// # Safety
-/// `bs` must be writable and `m <= 2048`.
+use sift_planner::runtime_layout::{calendar_date_to_ts, calendar_trunc, unnest_month_hash_slot};
 pub unsafe fn sift_rs_un_bs_set_all(bs: *mut CSiftBatchSel, m: u32) {
-    // SAFETY: `bs` is valid and `m <= SIFT_VEC_LEN`.
     unsafe {
         let b = &mut *bs;
         b.mask = [0u64; SIFT_VEC_WORDS];
@@ -34,10 +20,8 @@ pub unsafe fn sift_rs_un_bs_set_all(bs: *mut CSiftBatchSel, m: u32) {
         b.has_sel = false;
     }
 }
-
 #[inline]
 pub unsafe fn strview_from_ptr(p: *const c_char, len: u32) -> CSiftStrView {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sv = CSiftStrView::empty();
         sv.len = len;
@@ -49,17 +33,11 @@ pub unsafe fn strview_from_ptr(p: *const c_char, len: u32) -> CSiftStrView {
             ptr::copy_nonoverlapping(p.cast::<u8>(), dst, len as usize);
         } else {
             ptr::copy_nonoverlapping(p.cast::<u8>(), sv.prefix.as_mut_ptr(), 4);
-
             sv.u = CSiftStrViewTail { ptr: p };
         }
         sv
     }
 }
-
-/// Gathers dictionary-encoded codes from `src` into a dense `SVEC_STRVIEW` output.
-///
-/// # Safety
-/// All pointers must be valid for `n <= SIFT_VEC_LEN` rows.
 pub unsafe fn sift_rs_un_gather_dict_strview(
     out: *mut CSiftVec,
     out_valid: *mut u64,
@@ -68,7 +46,6 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
     idx: *const u32,
     n: u32,
 ) {
-    // SAFETY: caller guarantees all pointers are valid.
     unsafe {
         let s = &*src;
         let gd = &*s.dict.cast::<CSiftGranuleDict>();
@@ -107,11 +84,6 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
         };
     }
 }
-
-/// Emits parent row numbers `pidx[0..m]` into a dense `SVEC_I64` vector.
-///
-/// # Safety
-/// All pointers must be valid for `m <= SIFT_VEC_LEN` elements.
 pub unsafe fn sift_rs_un_emit_row_numbers(
     pidx: *const u32,
     out_data: *mut c_void,
@@ -119,7 +91,6 @@ pub unsafe fn sift_rs_un_emit_row_numbers(
     outv: *mut CSiftVec,
     m: u32,
 ) {
-    // SAFETY: caller guarantees valid pointers for `m` elements.
     unsafe {
         let rows = out_data.cast::<i64>();
         for i in 0..m as usize {
@@ -143,13 +114,9 @@ pub unsafe fn sift_rs_un_emit_row_numbers(
         };
     }
 }
-
-/// # Safety
-/// Caller guarantees cache arrays cover `MONTH_CACHE_LEN`.
 fn month_cache_probe_op(r: &mut SiftRsF6OpReq) -> u64 {
     let at = unnest_month_hash_slot(r.i32[0]);
     let stride = r.i64[0];
-    // SAFETY: caller guarantees cache pointers are valid for `MONTH_CACHE_LEN`.
     unsafe {
         let keys = r.pm[0].cast::<i32>();
         let cstride = r.pm[1].cast::<i64>();
@@ -166,13 +133,7 @@ fn month_cache_probe_op(r: &mut SiftRsF6OpReq) -> u64 {
     }
     0
 }
-
-/// Consolidated dispatcher replacing 5 `sift_rs_un_*` `#[no_mangle]` exports.
-///
-/// # Safety
-/// `req` must be a valid writable pointer whose fields match the op's contract.
 pub unsafe fn sift_rs_un_pairs_op(op: u32, req: *mut SiftRsF6OpReq) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(r) = req.as_mut() else {
             return 0;
@@ -187,7 +148,6 @@ pub unsafe fn sift_rs_un_pairs_op(op: u32, req: *mut SiftRsF6OpReq) -> u64 {
                 let n = r.i32[0];
                 let stride = r.i64[0];
                 let date_source = (r.u32[0] & 1) != 0;
-
                 let s = &*src;
                 let sdata = s.data.cast::<i64>();
                 ptr::write_bytes(dst_valid, 0, SIFT_VEC_WORDS);
@@ -211,7 +171,6 @@ pub unsafe fn sift_rs_un_pairs_op(op: u32, req: *mut SiftRsF6OpReq) -> u64 {
                         *dst_data.add(row) = out_val;
                     }
                 }
-
                 1
             }
             _ => 0,

@@ -1,8 +1,20 @@
-//! Day/week grain execution (`read_days_or_weeks`) and COUNT(DISTINCT)
-//! member-level fallback (`dist_check`), split from `time_member.rs`.
-
+use super::abi::{
+    DIST_FALLBACK_MAX_MEMBERS, SCOPE_FCLAUSE_DIST_DIM, SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_GONE_ABORT,
+    SIFT_SCOPE_MEMBERS_BATCH, SIFT_SMETA_ENTITY_MONTH, to_f2b_span,
+};
+use super::time_member::{key_months, take_cube};
+use crate::f2::cube::abi::SiftScopeL2RootC;
+use crate::f2::scope::common::{Datum, check_interrupts};
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::over::core::CSiftF2sSink;
+use crate::scope::exec::run::core::{bucket_datum, bucket_ok, date_utc_bucket_safe};
+use crate::scope::exec::run::pg::{
+    f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_key_cube,
+    scope_root_ordinal_checked, scope_view, scope_window_cube, scube_distinct, scube_dset_ids,
+    scube_flatten_leaves, scube_free, scube_merge, scube_take_out,
+};
+use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
 use core::ptr;
-
 use sift_abi::pg::{DATEOID, INT8OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::{GRAIN_DAY, GRAIN_WEEK};
@@ -12,60 +24,24 @@ use sift_f2_cube::shape::{
     SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, scope_day_end, scope_day_of, scope_day_start,
     scope_month_end, scope_month_first,
 };
-
-use crate::f2::cube::abi::SiftScopeL2RootC;
-use crate::f2::scope::common::{Datum, check_interrupts};
-use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::f2::scope::store::over::core::CSiftF2sSink;
-use crate::shared::CScopeSpec;
-use crate::shared::ExecCSiftAggCall as CSiftAggCall;
-use crate::shared::SiftScopeCubeAccC;
-
-use super::abi::{
-    DIST_FALLBACK_MAX_MEMBERS, SCOPE_FCLAUSE_DIST_DIM, SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_GONE_ABORT,
-    SIFT_SCOPE_MEMBERS_BATCH, SIFT_SMETA_ENTITY_MONTH, to_f2b_span,
-};
-use super::time_member::{key_months, take_cube};
-use crate::scope::exec::run::core::bucket_datum;
-use crate::scope::exec::run::core::bucket_ok;
-use crate::scope::exec::run::core::date_utc_bucket_safe;
-use crate::scope::exec::run::pg::f2s_pg_entity_op;
-use crate::scope::exec::run::pg::pg_pfree;
-use crate::scope::exec::run::pg::scope_entity_month_cube;
-use crate::scope::exec::run::pg::scope_key_cube;
-use crate::scope::exec::run::pg::scope_root_ordinal_checked;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::scope_window_cube;
-use crate::scope::exec::run::pg::scube_distinct;
-use crate::scope::exec::run::pg::scube_dset_ids;
-use crate::scope::exec::run::pg::scube_flatten_leaves;
-use crate::scope::exec::run::pg::scube_free;
-use crate::scope::exec::run::pg::scube_merge;
-use crate::scope::exec::run::pg::scube_take_out;
-
 const SIFT_SCOPE_DAY_GROUP_MAX: i64 = 4096;
 use crate::f2::scope::common::{
     SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
 };
-
 #[inline]
 const fn scope_week_day(day: i32) -> i32 {
     let rem = (day + 5).rem_euclid(7);
     day - rem
 }
-
 struct SinkGuard(CSiftF2sSink);
-
 impl Drop for SinkGuard {
     fn drop(&mut self) {
-        // SAFETY: the guard owns the day array and every cube not taken from it.
         unsafe {
             self.0.clear_days();
             crate::scope::store::host_pfree(self.0.day);
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_days_or_weeks<F>(
     sc: *mut sift_abi::HostScope,
@@ -82,7 +58,6 @@ pub(super) unsafe fn read_days_or_weeks<F>(
 where
     F: FnMut(&SiftScopeCubeAccC, i64, i32, *mut SiftErrBuf) -> Result<(), SiftStatus>,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         const SAFE_MIN: i64 = -200_000_000_000_000_000;
         const SAFE_MAX: i64 = 9_000_000_000_000_000_000;
@@ -213,7 +188,6 @@ where
         let mut pend_bucket = 0i32;
         let mut in_days = 0u64;
         let mut ret_st = SiftStatus::Ok;
-
         'outer: for &mo in &months {
             if !ok {
                 break;
@@ -311,10 +285,8 @@ where
                         } else {
                             Ok(ok)
                         };
-
                         scube_free(gc);
                         pg_pfree(gc);
-
                         match take_res {
                             Ok(tok) => ok = tok,
                             Err(s) => {
@@ -323,7 +295,6 @@ where
                                     pg_pfree(ac);
                                 }
                                 scube_free(&mut acc);
-
                                 ret_st = s;
                                 break 'outer;
                             }
@@ -452,7 +423,6 @@ where
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dist_check(
     sc: *mut sift_abi::HostScope,
@@ -466,7 +436,6 @@ pub unsafe fn dist_check(
     val_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = a.arg.attno;
         if c.row_count == 0 {
@@ -613,8 +582,7 @@ pub unsafe fn dist_check(
                 if rem.is_empty() {
                     break;
                 }
-                let mut next_rem = Vec::new();
-                let mut from = 0usize;
+                let (mut next_rem, mut from) = (Vec::new(), 0usize);
                 while from < rem.len() {
                     let nb = SIFT_SCOPE_MEMBERS_BATCH.min(rem.len() - from);
                     check_interrupts(err)?;

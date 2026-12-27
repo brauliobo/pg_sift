@@ -1,14 +1,3 @@
-//! Page-streaming evaluation and ungrouped count paths (`sift_eval_pages`, `sift_eval_count`).
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use crate::eval_abi::{
     CSiftFilterSB, CSiftPageMatch, CSiftPlan, EN_LEAF, eval_call_page_fn, eval_call_page_step,
     eval_call_verify, eval_count_gate, eval_doc_pass, eval_vis_filter_page, eval_vis_sb_mask,
@@ -26,7 +15,12 @@ use crate::seg_abi::{
     SIFT_SEG_DIRTY, pc64, seg_sr_release, sift_block_sb,
 };
 use crate::segment::seg_sb_dirty_rs;
-
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
 pub(super) type VerifyFn = Option<
     unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut c_void) -> bool,
 >;
@@ -41,7 +35,6 @@ pub(super) type GroupVerifyFn = unsafe extern "C" fn(
 pub(super) type PageFn = Option<unsafe extern "C" fn(*mut c_void, u32, *const u64)>;
 pub(super) type PageStepFn = Option<unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool>;
 pub(super) type NextRangeFn = Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>;
-
 pub(super) struct CountCtx {
     pub(super) plan: *mut CSiftPlan,
     pub(super) vis: *mut c_void,
@@ -51,7 +44,6 @@ pub(super) struct CountCtx {
     pub(super) sb: u32,
     pub(super) allvis: [u64; SIFT_PAGEMASK_WORDS],
 }
-
 fn offmask_popcount(m: &[u64; SIFT_OFFMASK_WORDS]) -> c_int {
     let mut n = 0u32;
     for &w in m {
@@ -59,7 +51,6 @@ fn offmask_popcount(m: &[u64; SIFT_OFFMASK_WORDS]) -> c_int {
     }
     n as c_int
 }
-
 unsafe fn allvisible(
     cc: &mut CountCtx,
     sb: u32,
@@ -67,12 +58,10 @@ unsafe fn allvisible(
 ) -> Result<[u64; SIFT_PAGEMASK_WORDS], SiftStatus> {
     if sb != cc.sb {
         cc.sb = sb;
-        // SAFETY: `cc.vis` is valid.
         status_ok(unsafe { eval_vis_sb_mask(cc.vis, sb, cc.allvis.as_mut_ptr(), err) })?;
     }
     Ok(cc.allvis)
 }
-
 pub(super) unsafe fn visible_offsets(
     cc: &mut CountCtx,
     blk: u32,
@@ -80,7 +69,6 @@ pub(super) unsafe fn visible_offsets(
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     let page = (blk as usize) & (SIFT_SB_PAGES - 1);
-    // SAFETY: forwarded to `allvisible` / `eval_vis_filter_page`.
     unsafe {
         let av = allvisible(cc, sift_block_sb(blk), err)?;
         if ((av[page / 64] >> (page % 64)) & 1) != 0 {
@@ -97,18 +85,15 @@ pub(super) unsafe fn visible_offsets(
         Ok(out)
     }
 }
-
 unsafe fn recheck_page(
     cc: &mut CountCtx,
     pm: &mut CSiftPageMatch,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    // SAFETY: `cc.plan` and `cc.tmpcx` are valid.
     unsafe {
         let attrs = (*cc.plan).nattrs > 0;
         let mut sure = [0u64; SIFT_OFFMASK_WORDS];
-        let mut any = 0u64;
-        let mut n = 0;
+        let (mut any, mut n) = (0u64, 0);
         for (wd, sw) in sure.iter_mut().enumerate() {
             *sw = if pm.recheck {
                 pm.sure[wd]
@@ -155,7 +140,6 @@ unsafe fn recheck_page(
         Ok(n)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn verify_candidate_in_tmpcx(
     tmpcx: *mut sift_abi::HostMemCtx,
@@ -166,11 +150,9 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
     err: *mut SiftErrBuf,
     on_doc: impl FnOnce(*mut c_void, &mut bool) -> SiftStatus,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: switches into `tmpcx` and always restores/resets it.
     unsafe {
         let old = pg_mcxt_switch(tmpcx);
-        let mut doc = ptr::null_mut();
-        let mut ok = false;
+        let (mut doc, mut ok) = (ptr::null_mut(), false);
         let st = if let Some(vcb) = verify {
             eval_call_verify(vcb, arg, tid, doc_needed, &raw mut doc, &raw mut ok, err)
         } else {
@@ -189,7 +171,6 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
         Ok(ok)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_pages_rs(
     plan: *mut CSiftPlan,
@@ -203,7 +184,6 @@ unsafe fn eval_pages_rs(
     next_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
-    // SAFETY: `plan` and `vis` are valid.
     unsafe {
         let tmpcx = crate::host::host_mcxt_create(pg_mcxt_current(), c"sift count", false, err)?;
         let mut cc = CountCtx {
@@ -271,7 +251,6 @@ unsafe fn eval_pages_rs(
         Ok(n)
     }
 }
-
 unsafe fn count_group_rs(
     cc: &mut CountCtx,
     seg: *mut CSiftSegment,
@@ -280,7 +259,6 @@ unsafe fn count_group_rs(
     delta: bool,
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
-    // SAFETY: `seg` and `g` are valid.
     unsafe {
         let av = allvisible(cc, g.gid, err)?;
         let mut want = [0u64; 4];
@@ -355,9 +333,7 @@ unsafe fn count_group_rs(
         Ok(n)
     }
 }
-
 unsafe fn count_by_df(plan: &CSiftPlan, err: *mut SiftErrBuf) -> Result<i64, SiftStatus> {
-    // SAFETY: `plan.root`, `plan.leaves`, `plan.seg` are valid.
     unsafe {
         if (*plan.root).kind != EN_LEAF || !plan.filter.is_null() {
             return Ok(-1);
@@ -385,7 +361,6 @@ unsafe fn count_by_df(plan: &CSiftPlan, err: *mut SiftErrBuf) -> Result<i64, Sif
         Ok(n)
     }
 }
-
 unsafe fn count_visible_rs(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
@@ -393,7 +368,6 @@ unsafe fn count_visible_rs(
     next_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
-    // SAFETY: `plan` and `vis` are valid.
     unsafe {
         status_ok(eval_count_gate(err))?;
         let mut cc = CountCtx {
@@ -465,11 +439,7 @@ unsafe fn count_visible_rs(
         }
     }
 }
-
 /* ---- C-ABI entrypoints ---- */
-
-/// # Safety
-/// Caller provides valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_r3_eval_pages(
     plan: *mut CSiftPlan,
@@ -485,7 +455,6 @@ pub unsafe extern "C" fn sift_rs_r3_eval_pages(
     out_n: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         if range_copy {
             let mut range = *plan;
@@ -522,9 +491,6 @@ pub unsafe extern "C" fn sift_rs_r3_eval_pages(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_r3_eval_count_ranges(
     plan: *mut CSiftPlan,
@@ -536,7 +502,6 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_ranges(
     out_n: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let p = &*plan;
         let r = if !p.heap && p.bridge.is_null() && p.npleaf == 0 && p.nmhit == 0 && p.nattrs == 0 {

@@ -1,12 +1,3 @@
-//! Direct Rust orchestration and C-ABI entrypoints for Format 1 table
-//! maintenance, promotion, settle, vacuum helpers, and bulk load lifecycle.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_host::SiftError;
-
 use super::core_orch::{
     CF1CoreOp, SIFT_TBL_ACT_INSERT, SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC, SIFT_TOMB_LOCK, TM_OK,
     TM_UPDATED, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, core_op, tbl_rel_impl, tomb_claim_rs,
@@ -18,7 +9,10 @@ use crate::dml::promote_gscan::{CF1DirSegMeta, sift_rs_f1_promote_sealed};
 use crate::table::common::{
     TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
 #[derive(Copy, Clone, Debug)]
 pub struct CF1MaintOp {
     pub p0: *mut c_void,
@@ -31,7 +25,6 @@ pub struct CF1MaintOp {
     pub b1: bool,
     pub _pad: [u8; 2],
 }
-
 impl Default for CF1MaintOp {
     fn default() -> Self {
         Self {
@@ -47,12 +40,10 @@ impl Default for CF1MaintOp {
         }
     }
 }
-
 #[inline]
 fn maint_op(op: c_int, io: &mut CF1MaintOp) -> Result<(), SiftError> {
     crate::dml::aux_bulk::maint_op_impl(op, io)
 }
-
 fn promote_sealed_impl(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -67,8 +58,7 @@ fn promote_sealed_impl(
     maint_op(1, &mut prep)?;
     let pctx = prep.p0;
     let metas = prep.p1.cast::<CF1DirSegMeta>();
-    let nsegs = prep.i0;
-    let pressure = prep.b0;
+    let (nsegs, pressure) = (prep.i0, prep.b0);
     let mut promoted: c_int = 0;
     let res = unsafe {
         sift_rs_f1_promote_sealed(pctx, metas, nsegs, oldest, vacuum, pressure, &mut promoted)
@@ -85,7 +75,6 @@ fn promote_sealed_impl(
     res?;
     Ok(promoted)
 }
-
 fn with_f1_maint_lock(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -112,7 +101,6 @@ fn with_f1_maint_lock(
     let _ = maint_op(4, &mut uio);
     res
 }
-
 pub(crate) fn promote_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -123,7 +111,6 @@ pub(crate) fn promote_rs(
         promote_sealed_impl(rel, st, oldest, vacuum)
     })
 }
-
 pub(crate) fn settle_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -144,28 +131,19 @@ pub(crate) fn settle_rs(
         Ok(p)
     })
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_promote`.
-///
-/// # Safety
-/// `rel` and `st` must be valid pointers.
 pub unsafe fn sift_tbl_promote(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
     oldest: u32,
     vacuum: bool,
 ) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || promote_rs(rel, st, oldest, vacuum)) }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_bulk_load_pending`.
 pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
     let ld = sift_rs_f1_load_reg_find(relid);
     if ld.is_null() {
         return false;
     }
-    // SAFETY: reads `ld->refused` via host op.
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let mut io = CF1MaintOp {
@@ -177,14 +155,11 @@ pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_bulk_load_publish`.
 pub fn sift_tbl_bulk_load_publish(relid: u32) {
     let ld = sift_rs_f1_load_reg_find(relid);
     if ld.is_null() {
         return;
     }
-    // SAFETY: flushes and drops pending load if not refused.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let mut io = CF1MaintOp {
@@ -195,11 +170,6 @@ pub fn sift_tbl_bulk_load_publish(relid: u32) {
         });
     }
 }
-
-/// Direct Rust implementation for `tbl_tuple_lock`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
@@ -213,7 +183,6 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
     fl: u8,
     tmfd: *mut c_void,
 ) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             let st = tbl_rel_impl(rel)?;
@@ -283,11 +252,6 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
         })
     }
 }
-
-/// Direct Rust implementation for `tbl_comp_spec`.
-///
-/// # Safety
-/// `rel` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(
     rel: *mut sift_abi::HostRel,
@@ -295,7 +259,6 @@ pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(
     _tok: u32,
     ok: bool,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
             let st = tbl_rel_impl(rel)?;

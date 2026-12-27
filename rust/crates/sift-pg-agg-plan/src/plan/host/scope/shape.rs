@@ -1,108 +1,78 @@
-//! Rust handlers for slimmed `agg_plan_pg_bridge.c` ops `300..=303`
-//! (`ap_d_unnest_plan`, `ap_d_pl_cte_pred`, `ap_d_pl_cte_cols`, `ap_d_pl_cte_host`).
 #![cfg(feature = "host-pg")]
-
-use crate::hooks::sift_col_eq_pred;
-use crate::plan::host::inlines::{extern_param, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{p2u, u2p};
+use crate::hooks::sift_col_eq_pred;
+use crate::hooks::{
+    sift_agg_placeholder_is_expr, sift_dkey_datum_type, sift_store_ops_for_oid,
+    sift_text_bytes_equal,
+};
+use crate::ile::call_raises_ops::{agg_query_derives_raising, agg_type_user_compared};
+use crate::ile::exists_split::{
+    sift_agg_exists_filters_late, sift_agg_exists_split_values, sift_agg_exists_test_dim_of,
+    sift_agg_exists_test_dim_of_sp,
+};
+use crate::ile::jsonb::{
+    sift_agg_has_jsonb_srf, sift_agg_quiet_param, sift_agg_strip_safe_json_casts,
+};
+use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
+use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
+use crate::ile::safety::{
+    agg_aggref_raises, agg_aggref_trans_raises, agg_planned_rinfos_may_raise,
+};
+use crate::ile::unique_key::{sift_agg_rel_unique_on, sift_agg_unique_key};
+use crate::ile::util::sift_agg_rel_card_view;
+use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
+use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed};
+use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
+use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
+use crate::plan::fuse::exec_safety::{agg_lookup_skip_unsafe, sift_agg_subplan_is_quiet};
 use crate::plan::host::client::{
     SiftApArgs, fd_addr, fd_batch, fd_get, fd_set_batch, list_length, list_ptr, read, struct_size,
 };
+use crate::plan::host::externs::IndexGetRelation;
 use crate::plan::host::fields::*;
-
-use crate::hooks::sift_agg_placeholder_is_expr;
-use crate::hooks::sift_dkey_datum_type;
-use crate::hooks::sift_store_ops_for_oid;
-use crate::hooks::sift_text_bytes_equal;
-use crate::ile::call_raises_ops::agg_query_derives_raising;
-use crate::ile::call_raises_ops::agg_type_user_compared;
-use crate::ile::exists_split::sift_agg_exists_filters_late;
-use crate::ile::exists_split::sift_agg_exists_split_values;
-use crate::ile::exists_split::sift_agg_exists_test_dim_of;
-use crate::ile::exists_split::sift_agg_exists_test_dim_of_sp;
-use crate::ile::jsonb::sift_agg_has_jsonb_srf;
-use crate::ile::jsonb::sift_agg_quiet_param;
-use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
-use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
-use crate::ile::keys_src::sift_agg_plan_bind;
-use crate::ile::keys_src::sift_agg_rel_sources_alloc;
-use crate::ile::safety::agg_aggref_raises;
-use crate::ile::safety::agg_aggref_trans_raises;
-use crate::ile::safety::agg_planned_rinfos_may_raise;
-use crate::ile::unique_key::sift_agg_rel_unique_on;
-use crate::ile::unique_key::sift_agg_unique_key;
-use crate::ile::util::sift_agg_rel_card_view;
-use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
-use crate::plan::bridge::shells_spill::sift_agg_elems_rte;
-use crate::plan::bridge::shells_spill::sift_agg_elems_seed;
-use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
-use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
-use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
-use crate::plan::fuse::exec_safety::sift_agg_subplan_is_quiet;
-use crate::plan::node::datum::sift_agg_key_generic;
-use crate::plan::node::datum::type_generic;
-use crate::plan::pb::exports::card::sift_agg_cte_root;
-use crate::plan::pb::exports::card::sift_agg_native_read_cost;
-use crate::plan::pb::exports::card::sift_cte_resolve_values_rtes;
-use crate::plan::pb::exports::card::sift_gset_having_safe;
-use crate::plan::pb::exports::card::sift_gset_strip_bounded_arith;
-use crate::plan::pb::exports::join::sift_agg_scope_spec_unpack;
-use crate::plan::pb::exports::join::sift_agg_tests_split;
-use crate::plan::pb::exports::sift_agg_arm_refused_rows;
-use crate::plan::pb::exports::sift_agg_const_array_len;
-use crate::plan::pb::exports::sift_agg_group_exprs_of;
-use crate::plan::pb::exports::sift_agg_plan_base_relids;
-use crate::plan::pb::exports::sift_agg_plan_fact_ok;
-use crate::plan::pb::exports::sift_agg_plan_query_ok;
-use crate::plan::pb::exports::sift_agg_refuse;
-use crate::plan::qual::exports::sift_agg_doc_chain;
-use crate::plan::qual::exports::sift_agg_json_member;
-use crate::plan::qual::exports::sift_agg_json_text_unambiguous;
-use crate::plan::qual::exports::sift_agg_rel_leaves;
-use crate::plan::qual::filter::sift_agg_doc_present_var;
-use crate::plan::qual::filter::sift_agg_guarded_qual;
-use crate::plan::qual::scan_bounds::sift_agg_cells_month_key_ok;
-use crate::plan::qual::scan_bounds::sift_agg_cells_vqual_dict_var;
-use crate::plan::qual::scan_bounds::sift_agg_table_elems_seed;
-use crate::plan::qual::scan_bounds::sift_agg_two_const_double;
+use crate::plan::host::inlines::{extern_param, read_fields};
+use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::node::datum::{sift_agg_key_generic, type_generic};
+use crate::plan::pb::exports::card::{
+    sift_agg_cte_root, sift_agg_native_read_cost, sift_cte_resolve_values_rtes,
+    sift_gset_having_safe, sift_gset_strip_bounded_arith,
+};
+use crate::plan::pb::exports::join::{sift_agg_scope_spec_unpack, sift_agg_tests_split};
+use crate::plan::pb::exports::{
+    sift_agg_arm_refused_rows, sift_agg_const_array_len, sift_agg_group_exprs_of,
+    sift_agg_plan_base_relids, sift_agg_plan_fact_ok, sift_agg_plan_query_ok, sift_agg_refuse,
+};
+use crate::plan::qual::exports::{
+    sift_agg_doc_chain, sift_agg_json_member, sift_agg_json_text_unambiguous, sift_agg_rel_leaves,
+};
+use crate::plan::qual::filter::{sift_agg_doc_present_var, sift_agg_guarded_qual};
+use crate::plan::qual::scan_bounds::{
+    sift_agg_cells_month_key_ok, sift_agg_cells_vqual_dict_var, sift_agg_table_elems_seed,
+    sift_agg_two_const_double,
+};
 use crate::plan::rewrites::plan::sift_agg_add_join_path;
-use crate::plan::s1::exports::sift_agg_case_count_pred;
-use crate::plan::s1::exports::sift_agg_pgexpr_exec;
-use crate::plan::s1::exports::sift_vn_rewrite_aggs_opts;
-use crate::plan::s1::exports::sift_vn_rewrite_target_opts;
+use crate::plan::s1::exports::{
+    sift_agg_case_count_pred, sift_agg_pgexpr_exec, sift_vn_rewrite_aggs_opts,
+    sift_vn_rewrite_target_opts,
+};
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
 use crate::plan::spill::ht::genkey_supported;
-use crate::plan::star::plan::sift_agg_star_column;
-use crate::plan::star::plan::sift_agg_star_joined_col;
+use crate::plan::star::plan::{sift_agg_star_column, sift_agg_star_joined_col};
 use crate::plan::tail::key_push::sift_agg_distinct_tests;
 use crate::plan::tail::lateral_arms::sift_agg_is_lateral_arm_case;
 use crate::plan::tail::placeholder::sift_agg_cte_drop_restated;
-use crate::plan::tail::rows_out::sift_agg_placeholder_above_join;
-use crate::plan::tail::rows_out::sift_agg_placeholder_values;
+use crate::plan::tail::rows_out::{sift_agg_placeholder_above_join, sift_agg_placeholder_values};
 use crate::plan::unnest::elements::sift_agg_elem_reads_as_vars;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_vatt;
 use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
-use safety_pred::agg_cte_query_may_raise;
-use safety_pred::agg_cte_query_may_raise_except;
-use safety_pred::agg_node_alone;
-use safety_pred::agg_node_quiet;
-use safety_pred::agg_op_strategy;
-use safety_pred::agg_query_dropped_may_raise;
-use safety_pred::agg_query_has_outer_refs;
-use safety_pred::agg_unplanned_node_may_raise;
-use safety_pred::initplan_of;
-use safety_pred::initplan_ok;
-
-use crate::plan::host::externs::IndexGetRelation;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use safety_pred::{
+    agg_cte_query_may_raise, agg_cte_query_may_raise_except, agg_node_alone, agg_node_quiet,
+    agg_op_strategy, agg_query_dropped_may_raise, agg_query_has_outer_refs,
+    agg_unplanned_node_may_raise, initplan_of, initplan_ok,
+};
+use sift_host::SiftError;
 pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     match sub {
@@ -318,7 +288,6 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         },
         12 => {
             let [p0, p1, p2, p3] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
-
             let pair = |target| invoke::ptr_ptr_ptr(target, p0, p1).map(u2p);
             match a.u[1] {
                 11 => a.p[0] = u2p(invoke::call!(sift_agg_exists_split_values, ptr_ptr, p0)?),
@@ -472,7 +441,6 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let [p1, p2, p3, p4] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
     a.u[0] = match a.u[0] {
@@ -572,7 +540,6 @@ pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     };
     Ok(true)
 }
-
 pub fn cte_columns(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let [p, co, e] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2])];
     a.u[0] = match a.u[0] {
@@ -610,7 +577,6 @@ pub fn cte_columns(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     };
     Ok(true)
 }
-
 pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     match a.u[0] {
         0 => {
@@ -692,5 +658,4 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 use crate::ile::safety_pred;

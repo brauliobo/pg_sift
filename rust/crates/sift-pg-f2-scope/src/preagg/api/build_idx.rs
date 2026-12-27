@@ -1,5 +1,3 @@
-//! Direct Rust orchestration replacing `src/col/f2/preagg/build_index.c`.
-
 #[inline]
 unsafe fn sift_host_preagg_serialize_dv(dv: *const c_void, len_out: *mut u32) -> *mut c_char {
     unsafe { crate::f2::preagg::pdl::preagg::sift_host_preagg_serialize_dv(dv.cast(), len_out) }
@@ -21,7 +19,6 @@ unsafe fn sift_host_preagg_serialize_packed_dv(
     }
 }
 use crate::host::sift_granule_state_ensure_compat;
-
 #[inline]
 pub(crate) unsafe fn sift_part_write(
     rel: *mut sift_abi::HostRel,
@@ -45,26 +42,6 @@ pub(crate) unsafe fn sift_dicts_section(
         ))
     }
 }
-use crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
-
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
-};
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
-use crate::c::sift_host_free;
-use crate::host::sift_deps_writer_has_rdep;
-use crate::shared::CDerivedListBuildView;
-use crate::shared::CPartIn;
-use crate::shared::CSecInput;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPartDesc;
-
 use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::derived_ledger_api::{
     CDerivedOutput, record_granule_span, record_is_slice, record_range_slice, sift_derived_append,
@@ -82,44 +59,48 @@ use super::abi::{
 use super::build_cd::{sift_preagg_try_fold_cd_delta, sift_preagg_try_fold_dv_delta};
 use super::build_cube::sift_preagg_build_cube_exec;
 use super::cd_stamp::sift_preagg_cd_serialize;
-use crate::preagg::api::am::sift_preagg_dv_slice;
-use crate::preagg::api::am::sift_preagg_f24_append_sections;
-use crate::preagg::api::am::sift_preagg_index_source_current;
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-use crate::preagg::derived::budget::sift_derived_progress_carried;
-use sift_f2_preagg::merge_plan::{compute_carried_slice_flags, compute_write_cube_plan};
-
+use crate::c::sift_host_free;
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
+use crate::f2::preagg::common::sift_manifest_new_gen;
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
+};
 use crate::f2::preagg::common::{
     SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
     SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_LDEP_HDR_HAS_RDEP,
     SIFT_PREAGG_GRANULE,
 };
-
-use crate::f2::preagg::common::sift_manifest_new_gen;
+use crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written;
+use crate::host::sift_deps_writer_has_rdep;
+use crate::preagg::api::am::{
+    sift_preagg_dv_slice, sift_preagg_f24_append_sections, sift_preagg_index_source_current,
+};
+use crate::preagg::derived::abi::{
+    SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart,
+};
+use crate::preagg::derived::budget::sift_derived_progress_carried;
+use crate::shared::{CDerivedListBuildView, CPartIn, CSecInput, SiftPartBuf, SiftPartDesc};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_preagg::merge_plan::{compute_carried_slice_flags, compute_write_cube_plan};
 #[inline]
 pub unsafe fn sift_uncommitted_guard_track_part(
     guard: *mut sift_abi::HostBuildGuard,
     part: *const SiftPartDesc,
     pid: u32,
 ) {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), pid) }
 }
-
-/// Writes a derived preagg payload part and tracks it in the uncommitted guard (`sift_preagg_write_payload`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_preagg_write_payload(
     index: *mut sift_abi::HostRel,
     part_in: &mut CPartIn,
     record: &mut SiftDerivedRecord,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         (*part_in).bulk_tail = true;
         let pgen = sift_manifest_new_gen(index, 1);
@@ -139,25 +120,15 @@ pub unsafe fn sift_preagg_write_payload(
         }
     }
 }
-
-/// Serializes a `SiftDv` using the current horizon (`sift_preagg_serialize_dv`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_preagg_serialize_dv(dv: *const c_void, len: &mut u32) -> *mut c_char {
-    // SAFETY: delegates horizon open + serialize to PG leaf.
     unsafe { sift_host_preagg_serialize_dv(dv, len) }
 }
-
-/// Checks if `[start, end)` is clean in `dirty_bits`.
 pub(super) unsafe fn range_clean_in_plan(dirty_bits: *const u64, start: u32, end: u32) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RANGE_CLEAN_IN_PLAN);
     let words = (!dirty_bits.is_null())
         .then(|| unsafe { crate::guard::opt_slice(dirty_bits, (end as usize).div_ceil(64)) });
     sift_f2_preagg::merge_plan::range_clean_in_plan(words, start, end)
 }
-
-/// Emits a carried slice of `reuse` over `[run_start, run_end)`.
 pub(super) unsafe fn emit_carried_slice(
     reuse: *const SiftDerivedRecord,
     record: SiftDerivedRecord,
@@ -167,10 +138,8 @@ pub(super) unsafe fn emit_carried_slice(
     certify: bool,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let rr = &*reuse;
-        let span = run_end - run_start;
+        let (rr, span) = (&*reuse, run_end - run_start);
         let rlen = record_granule_span(rr);
         let full = run_start == rr.granule && span == rlen;
         let mut kept = *rr;
@@ -202,8 +171,6 @@ pub(super) unsafe fn emit_carried_slice(
         (*build).reused_batches += 1;
     }
 }
-
-/// Writes one built preagg cube payload + auxiliary sections.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn write_cube(
     index: *mut sift_abi::HostRel,
@@ -223,7 +190,6 @@ pub(super) unsafe fn write_cube(
     member_rows: u64,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let granularity = (*spec).granularity;
         let has_lookup = !(*spec).lookup.decl.is_null();
@@ -277,8 +243,7 @@ pub(super) unsafe fn write_cube(
                 pin.nsections += 1;
             }
             if !cd_digests.is_null() || !input_dv.is_null() {
-                let mut cd_len = 0u64;
-                let mut has_cd = false;
+                let (mut cd_len, mut has_cd) = (0u64, false);
                 let cd_data = sift_preagg_cd_serialize(
                     cd_digests,
                     input_dv,
@@ -352,7 +317,6 @@ pub(super) unsafe fn write_cube(
                 && has_partials;
             let has_rdep = has_deps
                 && if !partials.data.is_null() {
-                    // SiftLookupDepsHdr.flags is u16 at offset 6
                     (partials.data.byte_add(6).cast::<u16>().read() & SIFT_LDEP_HDR_HAS_RDEP) != 0
                 } else {
                     sift_deps_writer_has_rdep(partials.fill_arg.cast())
@@ -386,11 +350,6 @@ pub(super) unsafe fn write_cube(
         sift_derived_append(build.cast(), &record);
     }
 }
-
-/// Builds or incrementally folds a source part for a preagg index (`sift_preagg_index_part`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_preagg_index_part(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -399,7 +358,6 @@ pub unsafe extern "C" fn sift_preagg_index_part(
     source: *const SiftDerivedSourcePart,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let part = &(*source).part;
         let spec = opaque.cast::<CPreaggIndexSpec>();
@@ -423,7 +381,6 @@ pub unsafe extern "C" fn sift_preagg_index_part(
         };
         let mut record = init_source_record(part, has_dv, unsettled);
         (*build).resume_granule = 0;
-
         if (*source).patched && (*cbase).rel == heap && granularity == SIFT_PREAGG_GLOBAL {
             record.link.flags |= SIFT_DERIVED_SRC_PATCHED;
             sift_derived_append(build.cast(), &record);
@@ -504,9 +461,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
         );
     }
 }
-
 fn init_source_record(part: &SiftPartDesc, has_dv: bool, unsettled: bool) -> SiftDerivedRecord {
-    // SAFETY: `SiftDerivedRecord` is a POD `#[repr(C)]` struct.
     let mut record = unsafe { MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init() };
     record.link.src_gen = part.part_gen;
     record.link.src_ndead = if unsettled || !has_dv {
@@ -522,11 +477,6 @@ fn init_source_record(part: &SiftPartDesc, has_dv: bool, unsettled: bool) -> Sif
     };
     record
 }
-
-/// Builds a granule range `[first, end)` for a preagg index (`sift_preagg_build_range`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_build_range(
     heap: *mut sift_abi::HostRel,
@@ -539,7 +489,6 @@ pub(crate) unsafe fn sift_preagg_build_range(
     build: *mut SiftDerivedBuildPrefix,
     sink: *const c_void,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let part = &(*source).part;
         let has_dv = part.dv_blk != INVALID_BLOCK_NUMBER;

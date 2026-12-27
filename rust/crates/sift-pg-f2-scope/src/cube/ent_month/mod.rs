@@ -1,17 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/ent_month.c`.
-//!
-//! Entity-month accumulator (`SiftEntityMonthAcc`) with HLL sparse-cardinality
-//! rejection, LZ4/ZSTD-framed BufFile spills, base-N run compaction, and
-//! k-way heap merge into `SEC_SCOPE_ENTITY_MONTH`.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};
-
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::{
     sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
     sift_host_buffile_write, sift_host_check_interrupts, sift_host_colz_available,
@@ -61,11 +47,15 @@ use crate::f2::cube::{
     palloc, palloc_huge, palloc_in, pfree, repalloc_huge, repalloc_or_alloc, set_err,
 };
 use crate::host::sift_host_current_mcxt;
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};
+use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod finish;
 pub(crate) mod run_writer;
 pub(crate) mod spill;
-
 pub(crate) use finish::{
     sift_rs_f2a_em_add_row_map, sift_rs_f2a_em_finish, sift_rs_f2a_em_fold_granule,
 };
@@ -73,31 +63,25 @@ pub(crate) use run_writer::{
     sift_em_drop, sift_em_set_part, sift_em_set_shard, sift_em_share, sift_rs_f2a_em_begin,
     sift_rs_f2a_em_flush_frame, sift_rs_f2a_em_frame_next, sift_rs_f2a_em_rehash,
 };
-pub use spill::sift_rs_f2a_em_spill;
-
 use sift_abi::pg::BLCKSZ;
+pub use spill::sift_rs_f2a_em_spill;
 const EM_HLL_BITS: u32 = 11;
 const EM_FRAME_BLK: usize = 64 * 1024;
-
 use crate::f2::consts::EM_CHECK_STRIDE;
 const EM_FAN_IN: usize = 32;
-
 use crate::f2::consts::EM_PART_MEM;
 use crate::f2::cube::common::SIFT_ENT_MONTH_MIN_ROWS;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct EmFrameHdr {
     raw_len: u32,
     comp_len: u32,
 }
-
 #[inline]
 fn mm_clear(m: &mut crate::f2::cube::abi::SiftMeasMaskC, bit: u32) {
     m.w[(bit / 64) as usize] &= !(1u64 << (bit % 64));
 }
-
 #[inline]
 fn em_u32_cnt(v: u64) -> u32 {
     if v <= u64::from(u32::MAX) {
@@ -106,22 +90,18 @@ fn em_u32_cnt(v: u64) -> u32 {
         0
     }
 }
-
 #[inline]
 pub(crate) const fn slot_dim_slot(h: &EmSlotHdrC) -> u32 {
     h.bitfield & ((1u32 << 30) - 1)
 }
-
 #[inline]
 pub(crate) fn set_slot_dim_slot(h: &mut EmSlotHdrC, val: u32) {
     h.bitfield = (h.bitfield & !((1u32 << 30) - 1)) | (val & ((1u32 << 30) - 1));
 }
-
 #[inline]
 const fn slot_has_time(h: &EmSlotHdrC) -> bool {
     (h.bitfield & (1u32 << 30)) != 0
 }
-
 #[inline]
 fn set_slot_has_time(h: &mut EmSlotHdrC, v: bool) {
     if v {
@@ -130,12 +110,10 @@ fn set_slot_has_time(h: &mut EmSlotHdrC, v: bool) {
         h.bitfield &= !(1u32 << 30);
     }
 }
-
 #[inline]
 fn em_slot_width(a: &SiftEntityMonthAccC) -> usize {
     a.slot_size + (a.ndim_all as usize) * size_of::<SiftScopeDimC>()
 }
-
 #[inline]
 fn em_mem_used(a: &SiftEntityMonthAccC) -> usize {
     (a.cap as usize) * em_slot_width(a)
@@ -143,13 +121,11 @@ fn em_mem_used(a: &SiftEntityMonthAccC) -> usize {
         + a.dim_bytes
         + (a.nparts as usize) * EM_PART_MEM
 }
-
 #[inline]
 fn em_hash(k: &EmKeyC) -> u32 {
     let h = em_hash64(k);
     (h ^ (h >> 32)) as u32
 }
-
 #[inline]
 fn em_hll_add(hll: &mut [u8; EM_HLL_M], h: u64) {
     let reg = (h >> (64 - EM_HLL_BITS)) as usize;
@@ -163,14 +139,12 @@ fn em_hll_add(hll: &mut [u8; EM_HLL_M], h: u64) {
         hll[reg] = rho;
     }
 }
-
 fn em_hll_union(a: &mut SiftEntityMonthAccC) {
     sift_f2a_phase_visit_em(0);
     if a.shared_hll.is_null() {
         return;
     }
     for i in 0..EM_HLL_M {
-        // SAFETY: `a.shared_hll` has `EM_HLL_M` atomic bytes.
         let reg = unsafe { &*a.shared_hll.add(i).cast::<AtomicU8>() };
         let mut v = reg.load(AtomicOrd::Relaxed);
         while v < a.hll[i] {
@@ -184,68 +158,52 @@ fn em_hll_union(a: &mut SiftEntityMonthAccC) {
         }
     }
 }
-
 #[inline]
 fn em_too_sparse(a: &SiftEntityMonthAccC) -> bool {
     a.max_entries != u32::MAX
-        // SAFETY: `a.hll` spans `EM_HLL_M` bytes.
         && unsafe { sift_em_hll_estimate(a.hll.as_ptr()) }
             > f64::from(a.max_entries) + f64::from(a.max_entries / 4)
 }
-
 #[inline]
 fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> *mut c_char {
-    // SAFETY: `idx < a.cap`.
     unsafe { a.slots.add((idx as usize) * a.slot_size) }
 }
-
 #[inline]
 unsafe fn em_slot_leaves(slot: *mut c_char) -> *mut EmLeafC {
-    // SAFETY: leaves follow `EmSlotHdrC`.
     unsafe { slot.add(size_of::<EmSlotHdrC>()).cast::<EmLeafC>() }
 }
-
 #[inline]
 unsafe fn em_slot_dmasks(a: &SiftEntityMonthAccC, slot: *mut c_char) -> *mut u32 {
-    // SAFETY: day masks follow leaves.
     unsafe {
         slot.add(size_of::<EmSlotHdrC>() + usize::from(a.shape.nmeas) * size_of::<EmLeafC>())
             .cast::<u32>()
     }
 }
-
 #[inline]
 unsafe fn em_slot_bins(a: &SiftEntityMonthAccC, slot: *mut c_char, bslot: i8) -> *mut u64 {
     let dm_n = (usize::from(a.shape.nmeas) + 1) & !1usize;
     let base = size_of::<EmSlotHdrC>()
         + usize::from(a.shape.nmeas) * size_of::<EmLeafC>()
         + dm_n * size_of::<u32>();
-    // SAFETY: bin counters follow 8-byte-aligned day masks.
     unsafe { slot.add(base).cast::<u64>().add((bslot as usize) * 5) }
 }
-
 #[inline]
 fn em_slot_dims(a: &SiftEntityMonthAccC, dim_slot: u32) -> *mut SiftScopeDimC {
-    // SAFETY: `dim_slot < a.cap`.
     unsafe { a.slot_dims.add((dim_slot as usize) * (a.ndim_all as usize)) }
 }
-
 fn em_release_dims(a: &mut SiftEntityMonthAccC, free_arr: bool) {
     if !a.slot_dims.is_null() {
         let total = (a.n as usize) * (a.ndim_all as usize);
         for i in 0..total {
-            // SAFETY: `i < a.n * a.ndim_all`.
             unsafe { sift_sdim_release(a.slot_dims.add(i)) };
         }
     }
     a.dim_bytes = 0;
     if free_arr && !a.slot_dims.is_null() {
-        // SAFETY: frees `a.slot_dims`.
         unsafe { pfree(a.slot_dims) };
         a.slot_dims = ptr::null_mut();
     }
 }
-
 fn em_time_add(h: &mut EmSlotHdrC, lo: i64, hi: i64, nn: u64, lo_c: u64, hi_c: u64) {
     let mut ht = slot_has_time(h);
     let mut tnn = u64::from(h.time_nn);
@@ -270,7 +228,6 @@ fn em_time_add(h: &mut EmSlotHdrC, lo: i64, hi: i64, nn: u64, lo_c: u64, hi_c: u
     h.time_min_cnt = em_u32_cnt(tlo);
     h.time_max_cnt = em_u32_cnt(thi);
 }
-
 #[inline]
 fn ci128_add_i64(a: &mut crate::f2::cube::abi::SiftCI128A8, v: i64) {
     let cur = (u128::from(a.hi) << 64) | u128::from(a.lo);
@@ -278,7 +235,6 @@ fn ci128_add_i64(a: &mut crate::f2::cube::abi::SiftCI128A8, v: i64) {
     a.lo = res as u64;
     a.hi = (res >> 64) as u64;
 }
-
 #[inline]
 fn ci128_add(a: &mut crate::f2::cube::abi::SiftCI128A8, b: crate::f2::cube::abi::SiftCI128A8) {
     let x = (u128::from(a.hi) << 64) | u128::from(a.lo);
@@ -287,7 +243,6 @@ fn ci128_add(a: &mut crate::f2::cube::abi::SiftCI128A8, b: crate::f2::cube::abi:
     a.lo = res as u64;
     a.hi = (res >> 64) as u64;
 }
-
 unsafe fn em_slot_to_cube(
     a: &mut SiftEntityMonthAccC,
     slot: *const c_char,
@@ -295,7 +250,6 @@ unsafe fn em_slot_to_cube(
     leaf: *mut SiftScopeLeafAggC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::try_status!(sift_rs_f2a_scube_view(dst, a.shape, leaf, err));
         let (h, el, dr) = (
@@ -355,11 +309,6 @@ unsafe fn em_slot_to_cube(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_slot_add_row`.
-///
-/// # Safety
-/// `a`, `slot`, and `r` must be valid; `map` may be null.
 pub unsafe fn sift_rs_f2a_em_slot_add_row(
     a: *mut SiftEntityMonthAccC,
     slot: *mut c_char,
@@ -368,7 +317,6 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ar, h, el, rr) = (
             &mut *a,
@@ -467,7 +415,6 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
         SiftStatus::Ok
     }
 }
-
 unsafe fn add_slot_bins(
     a: &SiftEntityMonthAccC,
     slot: *mut c_char,
@@ -476,15 +423,12 @@ unsafe fn add_slot_bins(
     bin_slot: i8,
     bin_n: &[u64; 5],
 ) {
-    // SAFETY: updates 5 bin counters.
     let bn = unsafe { em_slot_bins(a, slot, bin_slot) };
     for (b, &cnt) in bin_n.iter().enumerate() {
-        // SAFETY: `b < 5`.
         unsafe { *bn.add(b) += cnt };
     }
     mm_set(&mut h.bin_mask, m);
 }
-
 unsafe fn em_slot_add_cube(
     a: &mut SiftEntityMonthAccC,
     slot: *mut c_char,
@@ -493,7 +437,6 @@ unsafe fn em_slot_add_cube(
     track_day: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (h, el) = (&mut *slot.cast::<EmSlotHdrC>(), em_slot_leaves(slot));
         let sh = a.shape;

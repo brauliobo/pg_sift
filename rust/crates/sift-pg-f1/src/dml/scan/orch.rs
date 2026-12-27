@@ -1,14 +1,3 @@
-//! Direct Rust orchestration and C-ABI entrypoints for Format 1 table scans
-//! and group scans (`sift_tbl_scan_*`, `sift_tbl_gscan_*`, `sift_tbl_tuple_*`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::dml::fetch::{sift_rs_f1_latest_tid, sift_rs_f1_scan_analyze_tup};
 use crate::dml::promote_gscan::sift_rs_f1_gnav_step;
 use crate::dml::scan::{
@@ -17,7 +6,12 @@ use crate::dml::scan::{
 };
 use crate::table::common::{rs_out, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[derive(Copy, Clone, Debug)]
 pub struct CF1ScanHostOp {
     pub p0: *mut c_void,
@@ -28,7 +22,6 @@ pub struct CF1ScanHostOp {
     pub b0: bool,
     pub _pad: [u8; 3],
 }
-
 impl Default for CF1ScanHostOp {
     fn default() -> Self {
         Self {
@@ -42,12 +35,10 @@ impl Default for CF1ScanHostOp {
         }
     }
 }
-
 use crate::dml::gscan_exec::{GscanState, gscan_rel_nav_rs};
 use crate::dml::leaf::Q_F1_SCAN_FIELDS;
 use crate::dml::scan::io::scan_host_op_impl;
 use crate::table::f2::leaf::tbl_q_ptr;
-
 #[inline]
 fn scan_rel_rs(scan: *mut c_void) -> (*mut c_void, *mut c_void) {
     (
@@ -55,20 +46,12 @@ fn scan_rel_rs(scan: *mut c_void) -> (*mut c_void, *mut c_void) {
         tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 4),
     )
 }
-
 #[inline]
 fn scan_host_op(op: c_int, io: &mut CF1ScanHostOp) -> Result<(), SiftError> {
     scan_host_op_impl(op, io)
 }
-
 /* ---- SiftTblGroupScan navigation ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_gscan_seek_end`.
-///
-/// # Safety
-/// `g` must be a valid `SiftTblGroupScan`.
 pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
-    // SAFETY: reads `g->rel` and `g->nav`, then invokes Rust navigator inside `SiftFfiFrame`.
     unsafe {
         let (rel, nav) = gscan_rel_nav_rs(g);
         let _ = rs_out(rel, false, |out, eb| {
@@ -76,13 +59,7 @@ pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_gscan_next`.
-///
-/// # Safety
-/// `g` and `rv` must be valid pointers.
 pub(crate) unsafe fn sift_tbl_gscan_next(g: *mut GscanState, rv: *mut c_void) -> bool {
-    // SAFETY: invokes Rust navigator inside `SiftFfiFrame`.
     unsafe {
         let (rel, nav) = gscan_rel_nav_rs(g);
         rs_out(rel, false, |out, eb| {
@@ -90,13 +67,7 @@ pub(crate) unsafe fn sift_tbl_gscan_next(g: *mut GscanState, rv: *mut c_void) ->
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_gscan_prev`.
-///
-/// # Safety
-/// `g` and `rv` must be valid pointers.
 pub(crate) unsafe fn sift_tbl_gscan_prev(g: *mut GscanState, rv: *mut c_void) -> bool {
-    // SAFETY: invokes Rust navigator inside `SiftFfiFrame`.
     unsafe {
         let (rel, nav) = gscan_rel_nav_rs(g);
         rs_out(rel, false, |out, eb| {
@@ -104,20 +75,13 @@ pub(crate) unsafe fn sift_tbl_gscan_prev(g: *mut GscanState, rv: *mut c_void) ->
         })
     }
 }
-
 /* ---- F1 TableScanDesc entrypoints ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_scan_set_tidrange`.
-///
-/// # Safety
-/// `scan`, `mintid`, and `maxtid` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
     scan: *mut c_void,
     mintid: *const CItemPointerData,
     maxtid: *const CItemPointerData,
 ) {
-    // SAFETY: extracts `s->rs` and sets tid range in Rust.
     unsafe {
         let (_rel, rs) = scan_rel_rs(scan);
         sift_rs_f1_scan_set_tidrange(
@@ -127,18 +91,12 @@ pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
         );
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_scan_getnextslot`.
-///
-/// # Safety
-/// `scan` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
     scan: *mut c_void,
     direction: c_int,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
-    // SAFETY: pushes errctx via host op, invokes Rust scan engine, pops errctx.
     unsafe {
         let (rel, rs) = scan_rel_rs(scan);
         tbl_pg_val(rel.cast(), || {
@@ -160,7 +118,6 @@ pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
         })
     }
 }
-
 unsafe fn run_with_scan_ctx(
     scan: *mut c_void,
     enter_op: c_int,
@@ -168,7 +125,6 @@ unsafe fn run_with_scan_ctx(
     restore_cxt: bool,
     f: impl FnOnce(*mut c_void, *mut bool, *mut SiftErrBuf) -> SiftStatus,
 ) -> bool {
-    // SAFETY: fetches scan metadata, pushes host guard, invokes callback, pops guard.
     unsafe {
         let (rel, rs) = scan_rel_rs(scan);
         tbl_pg_val(rel.cast(), || {
@@ -190,17 +146,11 @@ unsafe fn run_with_scan_ctx(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_scan_sample_next_block`.
-///
-/// # Safety
-/// `scan` and `scanstate` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
     scan: *mut c_void,
     scanstate: *mut c_void,
 ) -> bool {
-    // SAFETY: switches to rowcxt and pushes errctx, runs Rust sampler, restores both.
     unsafe {
         run_with_scan_ctx(scan, 3, 4, true, |rs, found, eb| {
             crate::guard::run_ffi(eb, || {
@@ -209,18 +159,12 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_scan_sample_next_tuple`.
-///
-/// # Safety
-/// `scan`, `scanstate`, and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
     scan: *mut c_void,
     scanstate: *mut c_void,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let (rel, rs) = scan_rel_rs(scan);
         rs_out(rel.cast(), false, |out, eb| {
@@ -230,11 +174,6 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
         })
     }
 }
-
-/// Normalized C-ABI target for PG17/18/19 `sift_tbl_scan_analyze_next_tuple`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     scan: *mut c_void,
@@ -242,7 +181,6 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     deadrows: *mut f64,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
-    // SAFETY: pushes errctx, invokes Rust analyze tuple step, pops errctx.
     unsafe {
         run_with_scan_ctx(scan, 5, 2, false, |rs, found, eb| {
             crate::guard::run_ffi(eb, || {
@@ -251,17 +189,11 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_tuple_get_latest_tid`.
-///
-/// # Safety
-/// `scan` and `tid` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_tuple_get_latest_tid(
     scan: *mut c_void,
     tid: *mut CItemPointerData,
 ) {
-    // SAFETY: invokes Rust latest-TID walker inside `SiftFfiFrame`.
     unsafe {
         let (rel, _rs) = scan_rel_rs(scan);
         tbl_pg_void(rel.cast(), || {

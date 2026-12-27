@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn rebuild_affected_em(
     job: *const crate::cube::abi::RustRefreshJob,
@@ -13,15 +12,13 @@ unsafe fn rebuild_affected_em(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         let has_time = sinfo.time_leaf >= 0;
         let dual = (sinfo.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let filt = (sinfo.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
         let cur_cx = sift_host_current_mcxt();
-        let mut em_cx = ptr::null_mut();
-        let mut gcx = ptr::null_mut();
+        let (mut em_cx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
         crate::try_status!(sift_f2a_allocset_create(
             cur_cx,
             c"scope refresh em".as_ptr(),
@@ -33,7 +30,6 @@ unsafe fn rebuild_affected_em(
             sift_f2a_mcxt_delete(em_cx);
             return st;
         }
-
         let mut acc = ptr::null_mut();
         let st = sift_rs_f2a_em_begin(
             em_cx,
@@ -48,11 +44,8 @@ unsafe fn rebuild_affected_em(
             sift_f2a_mcxt_delete(em_cx);
             return st;
         }
-
-        let mut has_rows = false;
-        let mut has_cube = false;
+        let (mut has_rows, mut has_cube) = (false, false);
         sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube);
-
         let mut status = SiftStatus::Ok;
         let mut aborted_no_rows = false;
         for (w, &bits_init) in scan_bits.iter().enumerate() {
@@ -128,7 +121,6 @@ unsafe fn rebuild_affected_em(
                                     sift_f2a_gran_source_rows_direct(src, g, rows, &mut map, err);
                                 if status.is_ok() {
                                     let rb = rows.as_rows();
-
                                     sift_f2a_rjob_add_stats(
                                         job.cast_mut(),
                                         0,
@@ -170,10 +162,8 @@ unsafe fn rebuild_affected_em(
                         }
                     }
                 }
-
                 sift_f2a_mcxt_switch(prev_cx);
                 sift_f2a_mcxt_reset(gcx);
-
                 if !status.is_ok() || aborted_no_rows {
                     break;
                 }
@@ -182,19 +172,15 @@ unsafe fn rebuild_affected_em(
                 break;
             }
         }
-
         if !status.is_ok() || aborted_no_rows {
             sift_em_drop(acc);
             sift_f2a_mcxt_delete(em_cx);
-
             return status;
         }
-
         let st = sift_rs_f2a_scpool_init(out_pool, cur_cx, pool_inline, err);
         if !st.is_ok() {
             sift_em_drop(acc);
             sift_f2a_mcxt_delete(em_cx);
-
             return st;
         }
         let mut wr = crate::f2::cube::pool_writer(out_pool, false);
@@ -210,7 +196,6 @@ unsafe fn rebuild_affected_em(
         st
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn finish_em_merge_into_pool(
     sinfo: &SiftRefreshSpecInfoC,
@@ -224,7 +209,6 @@ unsafe fn finish_em_merge_into_pool(
     err: *mut SiftErrBuf,
     merge_fn: impl FnOnce(&[SiftScopeSectionC], *mut SiftScopeWriteC) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut extras = Vec::with_capacity(2);
         if have_rebuilt {
@@ -245,13 +229,11 @@ unsafe fn finish_em_merge_into_pool(
             }
             return st;
         }
-
         (*out_pool).borrow_source = if !sinfo.output.is_null() {
             (*sinfo.output).borrow_source
         } else {
             ptr::null()
         };
-
         let mut em_wr = crate::f2::cube::pool_writer(out_pool, true);
         let st = merge_fn(&extras, &mut em_wr);
         if have_rebuilt {
@@ -263,11 +245,6 @@ unsafe fn finish_em_merge_into_pool(
         st
     }
 }
-
-/// FFI entrypoint for `sift_refresh_part_local_em`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
     job: *const crate::cube::abi::RustRefreshJob,
@@ -280,7 +257,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
@@ -331,7 +307,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
                 return st;
             }
         }
-
         finish_em_merge_into_pool(
             &sinfo,
             fresh,
@@ -362,11 +337,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
         )
     }
 }
-
-/// FFI entrypoint for `sift_refresh_partial_em`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     job: *const crate::cube::abi::RustRefreshJob,
@@ -379,7 +349,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
@@ -411,15 +380,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
                 );
             }
         }
-
         let mut old_entries = 0u32;
         crate::try_status!(sift_rs_f2a_em_nentries(
             &oldr.entity_month,
             &mut old_entries,
             err
         ));
-        let mut affected = Vec::new();
-        let mut cok = false;
+        let (mut affected, mut cok) = (Vec::new(), false);
         let st = em_collect_affected_ents(&snap, fresh, added_grans, &mut affected, &mut cok, err);
         if !st.is_ok() || !cok {
             return st;
@@ -431,7 +398,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         {
             return SiftStatus::Ok;
         }
-
         let mut rebuilt_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
         let mut have_rebuilt = false;
         if !affected.is_empty() {
@@ -468,7 +434,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
                 return SiftStatus::Ok;
             }
         }
-
         finish_em_merge_into_pool(
             &sinfo,
             fresh,
@@ -497,5 +462,4 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         )
     }
 }
-
 /* ---- In-place section patching (sift_refresh_try_patch) ---- */

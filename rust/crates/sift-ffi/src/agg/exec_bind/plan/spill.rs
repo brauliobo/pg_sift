@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanSpillHooks;
-
 pub const PLAN_SPILL: PlanSpillHooks = PlanSpillHooks {
     #[cfg(feature = "host-pg")]
     sift_genkey_free: crate::agg::plan::spill::ht::sift_genkey_free,

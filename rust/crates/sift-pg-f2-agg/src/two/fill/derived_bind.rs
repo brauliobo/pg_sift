@@ -1,16 +1,4 @@
-//! Two-level preagg derived/stored cube binding, payload binding, and month/day combination.
-
 use super::derived::*;
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_f2_agg::two_preagg::derived_bind::{
-    BindAggItem, BindDimsInput, NnCheckCubeCand, bind_derived_agg_item, bind_derived_dims,
-};
-
 use crate::common::err_failed;
 use crate::preagg::dist::{
     sift_agg_preagg_bind_dist_attr, sift_agg_preagg_dist_score, sift_agg_preagg_elem_bind_cube,
@@ -34,16 +22,21 @@ use crate::two::core::pg::{
     sift_f2pg_two_part_cube_stats, sift_f2pg_two_stored_residual,
 };
 use crate::two::core::spine::two_preagg_bind_jexpr_part;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
 use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_BIN_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_MINMAX,
     STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG, STWO_AGG_FACT_AVG, STWO_AGG_FACT_NONNULL,
 };
+use sift_f2_agg::two_preagg::derived_bind::{
+    BindAggItem, BindDimsInput, NnCheckCubeCand, bind_derived_agg_item, bind_derived_dims,
+};
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-
 unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind, err: *mut SiftErrBuf) {
-    // SAFETY: `ctx.pcx` is active current memory context when called from `bind_cubes`.
     unsafe {
         let bind =
             sift_f2pg_two_mcxt_alloc(ptr::null_mut(), size_of::<CTwoPartBind>(), 0, false, err)
@@ -60,7 +53,6 @@ unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind, err: *m
         *at = bind;
     }
 }
-
 unsafe fn bind_dims(
     ctx: &CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -70,7 +62,6 @@ unsafe fn bind_dims(
     nf_covered: &mut c_int,
 ) -> bool {
     *nf_covered = 0;
-    // SAFETY: `ctx`, `o`, `cd` are valid.
     unsafe {
         let is_map = sift_agg_preagg_fn_map((*(*ctx.inner_spec).ext).elem.r#fn);
         let cdr = &*cd;
@@ -148,7 +139,6 @@ unsafe fn bind_dims(
         pb.pbind.nf_dim < 0 || pb.pbind.nf_want != 2
     }
 }
-
 unsafe fn bind_aggs(
     ctx: &CTwoPreaggCtx,
     o: &CSiftF2GranOffer,
@@ -156,7 +146,6 @@ unsafe fn bind_aggs(
     cd: *const CSiftPreaggCubeDesc,
     pb: &mut CTwoPartBind,
 ) -> bool {
-    // SAFETY: `ctx`, `o`, `dict`, `cd` are valid.
     unsafe {
         let e = &(*(*ctx.inner_spec).ext).elem;
         let fact_agg_blocked = pb.elem_only
@@ -262,7 +251,6 @@ unsafe fn bind_aggs(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn bind_cubes(
     ctx: &mut CTwoPreaggCtx,
@@ -277,7 +265,6 @@ pub(super) unsafe fn bind_cubes(
     if pp.is_null() {
         return false;
     }
-    // SAFETY: `ctx`, `o`, `dict`, `pp` are valid.
     unsafe {
         let offer = &*o;
         let rdim = if ctx.range_dim >= 0 {

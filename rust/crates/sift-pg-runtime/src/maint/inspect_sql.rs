@@ -1,41 +1,3 @@
-//! Rust replacement for `maint_inspect_host.c`:
-//! Maintenance
-//! inspection SQL functions (`sift_maint_queue`, `sift_maint_pacer`,
-//! `sift_maint_worker_blocker_sql`, `sift_maint_blocker`, `sift_rel_observability`,
-//! `sift_runtime_capabilities`, `sift_maint_rss`, `sift_maint_history`),
-//! `sift_maint_worker_blocker`, and `sift_maint_collect_blockers`.
-
-use crate::maint::pg;
-use crate::maint::pg::Request;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
-
-use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, OIDOID, TEXTOID, TIMESTAMPTZOID};
-use sift_host::SiftError;
-
-use crate::crt::memtrack::{
-    sift_mem_heap_free_bytes, sift_mem_maint_kb, sift_mem_rss_anon_bytes, sift_mem_trim_os,
-};
-use crate::crt::progress::sift_progress_last;
-use crate::crt::progress_sql::sift_progress_sum;
-use crate::csys::sql_api::{sift_api_am_name, sift_api_shrink_blocked_by};
-use crate::shm::maint::jobs::sift_maint_job_name;
-use crate::shm::maint::jobs::sift_maint_phase_name;
-use crate::shm::maint::snapshot::sift_maint_outcome_name;
-use crate::shm::maint::snapshot::sift_maint_skip_name;
-use crate::shm::maint::snapshot::sift_maint_snapshot;
-use crate::shm::maint::types::CMaintRow;
-use crate::shm::maint::types::CMaintStatus;
-use crate::table::am::wal::sift_tbl_rmgr_active;
-use sift_pg_agg_plan::plan::maint::inspect::{
-    CMaintDiag, CMaintHistoryEntry, CMaintObsView, CMaintRelObs, SIFT_MAINT_HISTORY_SLOTS,
-    sift_maint_obs_read, sift_rs_maint_capacity_blocker, sift_rs_maint_derived_trigger_name,
-    sift_rs_maint_history_collect, sift_rs_maint_pacer_mode_name, sift_rs_maint_pool_name,
-    sift_rs_maint_rebuild_reasons, sift_rs_maint_tally_summary, sift_rs_maint_worker_blocker_fmt,
-};
-use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_launcher_preloaded;
-
 use super::pace_crash::sift_maint_standby_blocks_tail;
 use super::pacer::{CPacerSnapshot, sift_pacer_snapshot};
 use super::runtime::{sift_maint_blocker_reason, sift_maint_diag, sift_maint_table};
@@ -46,10 +8,34 @@ use super::{
     sift_may_read_stats, sift_vm_rmgr_active,
 };
 use crate::abi::consts::REGCLASSOID;
-
+use crate::crt::memtrack::{
+    sift_mem_heap_free_bytes, sift_mem_maint_kb, sift_mem_rss_anon_bytes, sift_mem_trim_os,
+};
+use crate::crt::progress::sift_progress_last;
+use crate::crt::progress_sql::sift_progress_sum;
+use crate::csys::sql_api::{sift_api_am_name, sift_api_shrink_blocked_by};
+use crate::maint::pg;
+use crate::maint::pg::Request;
+use crate::shm::maint::jobs::{sift_maint_job_name, sift_maint_phase_name};
+use crate::shm::maint::snapshot::{
+    sift_maint_outcome_name, sift_maint_skip_name, sift_maint_snapshot,
+};
+use crate::shm::maint::types::{CMaintRow, CMaintStatus};
+use crate::table::am::wal::sift_tbl_rmgr_active;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, OIDOID, TEXTOID, TIMESTAMPTZOID};
+use sift_host::SiftError;
+use sift_pg_agg_plan::plan::maint::inspect::{
+    CMaintDiag, CMaintHistoryEntry, CMaintObsView, CMaintRelObs, SIFT_MAINT_HISTORY_SLOTS,
+    sift_maint_obs_read, sift_rs_maint_capacity_blocker, sift_rs_maint_derived_trigger_name,
+    sift_rs_maint_history_collect, sift_rs_maint_pacer_mode_name, sift_rs_maint_pool_name,
+    sift_rs_maint_rebuild_reasons, sift_rs_maint_tally_summary, sift_rs_maint_worker_blocker_fmt,
+};
+use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_launcher_preloaded;
 const SIFT_MHIST_MANUAL: u8 = 1;
 const SIFT_MHIST_HAS_BLOCKS: u8 = 2;
-
 const HISTORY_TYPES: [u32; 19] = [
     REGCLASSOID,
     TEXTOID,
@@ -71,7 +57,6 @@ const HISTORY_TYPES: [u32; 19] = [
     TEXTOID,
     TEXTOID,
 ];
-
 const OBS_TYPES: [u32; 11] = [
     INT8OID,
     INT8OID,
@@ -85,10 +70,8 @@ const OBS_TYPES: [u32; 11] = [
     INT8OID,
     INT8OID,
 ];
-
 pub unsafe fn host_obs_view(m: *mut sift_abi::HostMaintTable, out: *mut CMaintObsView) {
     let p = fetch_shmem_ptrs(m);
-    // SAFETY: `out` is writable and `p` holds exact pointers from `sift_maint_shmem_ptrs`.
     unsafe {
         *out = CMaintObsView {
             rel_obs: p[59].cast(),
@@ -108,18 +91,15 @@ pub unsafe fn host_obs_view(m: *mut sift_abi::HostMaintTable, out: *mut CMaintOb
         };
     }
 }
-
 pub fn host_phase_visit_obs(which: c_int) {
     let _ = leaf_q(3, (which as usize) as *const c_void, ptr::null(), 15);
 }
-
 pub unsafe fn host_rss_sample(
     budget_out: *mut u64,
     rss_before_out: *mut u64,
     cache_bytes_out: *mut u64,
     heap_free_out: *mut u64,
 ) {
-    // SAFETY: out pointers are writable.
     unsafe {
         *budget_out = (sift_mem_maint_kb() as u64) * 1024;
         *rss_before_out = sift_mem_rss_anon_bytes();
@@ -127,16 +107,13 @@ pub unsafe fn host_rss_sample(
         *heap_free_out = sift_mem_heap_free_bytes() as u64;
     }
 }
-
 pub fn host_rss_trim(full_trim: bool) -> u64 {
     if full_trim {
-        // SAFETY: discards cache entries.
         unsafe { sift_cache_discard_all() };
     }
     sift_mem_trim_os();
     sift_mem_rss_anon_bytes()
 }
-
 pub fn host_rss_log(before: u64, after: u64, released: u64, budget: u64) {
     pg_call(|| {
         let mut a = pg::SiftDamageOtherData {
@@ -150,14 +127,12 @@ pub fn host_rss_log(before: u64, after: u64, released: u64, budget: u64) {
         a.execute()
     });
 }
-
 pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
     let _ = leaf_q(3, 5usize as *const c_void, ptr::null(), 15);
     let h = sift_progress_last();
     if h.is_null() {
         return;
     }
-    // SAFETY: `h` and `e` are valid.
     unsafe {
         let hist = &*h;
         let ent = &mut *e;
@@ -189,7 +164,6 @@ pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
         }
     }
 }
-
 pub fn host_rel_am_id(rel: u32) -> u8 {
     let mut am_id = 0u8;
     pg_call(|| {
@@ -207,13 +181,10 @@ pub fn host_rel_am_id(rel: u32) -> u8 {
     });
     am_id
 }
-
 pub fn host_now() -> i64 {
     now_ts()
 }
-
 /* ---- Helpers for PG text/row/SRF building ---- */
-
 fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
     let mut a = pg::CstringToText {
         arg0: (p.cast_mut()).cast(),
@@ -222,7 +193,6 @@ fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
     a.execute()?;
     Ok(a.value0 as usize)
 }
-
 fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
     let pointers = (fc, v.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
     if op == 1 {
@@ -244,7 +214,6 @@ fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usi
         Ok(row.value0 as usize)
     }
 }
-
 fn check_stats_row(
     fc: *mut c_void,
     types: &[u32],
@@ -264,24 +233,19 @@ fn check_stats_row(
     a.execute()?;
     Ok(a.value0 != 0)
 }
-
 fn queue_copy(rows: *mut CMaintRow, status: &mut CMaintStatus) -> c_int {
     let m = sift_maint_table();
     *status = CMaintStatus::default();
     if m.is_null() {
         0
     } else {
-        // SAFETY: `m`, `rows`, `status` are valid.
         unsafe { sift_maint_snapshot(m, server_host_ptr(), rows, status) }
     }
 }
-
 /* ---- Exported C helpers ---- */
-
 pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char {
     let mut buf: [c_char; 256] = [0; 256];
     let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
-    // SAFETY: `diag` and `buf` are valid.
     if unsafe {
         sift_rs_maint_worker_blocker_fmt(
             diag,
@@ -306,13 +270,11 @@ pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_cha
     });
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_collect_blockers(
     rel: *mut sift_abi::HostRel,
     out: *mut usize,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n = 0usize;
         pg_call(|| {
@@ -349,11 +311,8 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(
         n as c_int
     }
 }
-
 /* ---- Unified SQL Entrypoint Dispatcher (`sift_rs_maint_sql`) ---- */
-
 fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         const MAINT_STATUS_TYPES: [u32; 28] = [
             INT4OID,
@@ -410,7 +369,6 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
                 continue;
             }
             let (mut committed, mut idle, mut ended) = (0u64, 0u64, 0u64);
-
             sift_rs_maint_tally_summary(
                 q.tally.outcome.as_ptr(),
                 &mut committed,
@@ -467,9 +425,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
         Ok(0)
     }
 }
-
 fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let _ = leaf_q(3, 3usize as *const c_void, ptr::null(), 15);
         let mut args = [0u64; 4];
@@ -577,10 +533,8 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
         Ok(0)
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if which == 8 {
             return super::step_drain_ops::sql_f2_or_f1_maint(fc.cast(), c"sift.promote()", false);
@@ -662,8 +616,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                         });
                     }
                     let m = sift_maint_table();
-                    let mut obs = CMaintRelObs::default();
-                    let mut next_run = 0i64;
+                    let (mut obs, mut next_run) = (CMaintRelObs::default(), 0i64);
                     if !m.is_null() {
                         let _ = sift_maint_obs_read(m, my_db_id(), relid, &mut obs, &mut next_run);
                     }

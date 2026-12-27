@@ -1,5 +1,4 @@
 use super::*;
-
 pub(super) struct SbldPcontribInfo {
     pub(super) track: bool,
     pub(super) has_part_ids: bool,
@@ -21,14 +20,11 @@ pub(super) struct SbldPcontribInfo {
     pub(super) nactive: u32,
     pub(super) keys: *mut *mut KeyAccC,
 }
-
 pub(super) unsafe fn sbld_pcontrib_info(
     b: *mut crate::cube::abi::RustScopeBuild,
 ) -> SbldPcontribInfo {
-    // SAFETY: POD/pointer fields initialized immediately by `sift_f2a_sbld_pcontrib_info`.
     let mut info: SbldPcontribInfo = unsafe { core::mem::zeroed() };
     info.time_leaf = -1;
-    // SAFETY: reads `SiftScopeBuild` pcontrib state.
     unsafe {
         sift_f2a_sbld_pcontrib_info(
             b,
@@ -55,11 +51,6 @@ pub(super) unsafe fn sbld_pcontrib_info(
     }
     info
 }
-
-/// FFI entrypoint for `sift_sbld_pcontrib_fold_key`.
-///
-/// # Safety
-/// `b`, `k`, `out_pcw` (or null), and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -69,7 +60,6 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     *ok_out = false;
-    // SAFETY: reads `SiftScopeBuild` pcontrib state.
     let SbldPcontribInfo {
         shape,
         time_leaf,
@@ -82,7 +72,6 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     if !pcw_ready {
         return SiftStatus::Ok;
     }
-    // SAFETY: records phase visit and borrows `k`.
     let kr = unsafe {
         sift_f2a_phase_visit_pcontrib(9);
         &mut *k
@@ -91,24 +80,20 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
     let mut lo = 0u32;
     let mut hi = 0u32;
-    // SAFETY: finds entry range for `kr.ord`.
     let st =
         unsafe { sift_rs_f2a_pcontrib_key_range(pcw_sec, pcw_hdr, kr.ord, &mut lo, &mut hi, err) };
     if !st.is_ok() || lo == hi {
         return st;
     }
     let esz = size_of::<SiftScopePartContribEntryC>() as u64;
-    // SAFETY: `pcw_hdr` is valid.
     let dir_off = unsafe { (*pcw_hdr).dir_off };
     for i in lo..hi {
-        // SAFETY: reads entry `i`.
         let e: SiftScopePartContribEntryC = match unsafe {
             crate::f2::cube::read_pod(pcw_sec, dir_off + u64::from(i) * esz, err)
         } {
             Ok(v) => v,
             Err(st) => return st,
         };
-        // SAFETY: views contribution bytes.
         let (owned, bytes) = match unsafe {
             crate::f2::cube::bytes_view(pcw_sec, e.cube_off, u64::from(e.cube_len), err)
         } {
@@ -117,7 +102,6 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
         };
         let mut ex = ptr::null_mut();
         let mut fok = false;
-        // SAFETY: folds blob into `k`.
         let st = unsafe {
             sift_rs_f2a_pcontrib_fold_blob(
                 bytes,
@@ -133,18 +117,15 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
                 err,
             )
         };
-        // SAFETY: frees view copy.
         unsafe { pfree(owned) };
         if !st.is_ok() {
             if !ex.is_null() {
-                // SAFETY: frees `ex`.
                 unsafe { sift_pcontrib_free_excl(&mut ex) };
             }
             return st;
         }
         if !fok {
             if !ex.is_null() {
-                // SAFETY: frees `ex`.
                 unsafe { sift_pcontrib_free_excl(&mut ex) };
             }
             return set_err(
@@ -154,35 +135,27 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             );
         }
         if !ex.is_null() {
-            // SAFETY: ensures `kr.excl` exists and merges `ex`.
             let st = unsafe { sift_f2a_sbld_ensure_excl(b, k, err) };
             if !st.is_ok() {
-                // SAFETY: frees `ex`.
                 unsafe { sift_pcontrib_free_excl(&mut ex) };
                 return st;
             }
-            // SAFETY: merges `ex` into `kr.excl`.
             let (kex, exr) = unsafe { (&mut *kr.excl, &*ex) };
-            // SAFETY: merges all.
             let mut mst = unsafe { scube_merge_inner(&mut kex.all, &exr.all, ptr::null(), err) };
             if mst.is_ok() {
-                // SAFETY: merges months.
                 mst = unsafe {
                     sift_rs_f2a_smonth_merge(&mut kex.months, shape, &exr.months, ptr::null(), err)
                 };
             }
             if mst.is_ok() {
-                // SAFETY: merges days.
                 mst = unsafe {
                     sift_rs_f2a_sday_merge(&mut kex.days, shape, &exr.days, ptr::null(), err)
                 };
             }
-            // SAFETY: frees `ex`.
             unsafe { sift_pcontrib_free_excl(&mut ex) };
             crate::try_status!(mst);
         }
         if !out_pcw.is_null() && hi - lo >= 2 {
-            // SAFETY: copies contribution into `out_pcw`.
             crate::try_status!(unsafe {
                 sift_rs_f2a_pcw_copy_section(
                     out_pcw, key_ord, e.part_id, pcw_sec, e.cube_off, e.cube_len, err,
@@ -190,7 +163,6 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             });
         }
     }
-    // SAFETY: sorts `k`'s tables.
     unsafe {
         sift_smonth_sort(&kr.l2_months);
         sift_sday_sort(&kr.l2_days);
@@ -202,17 +174,11 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_sbld_part_switch`.
-///
-/// # Safety
-/// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_part_switch(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let SbldPcontribInfo {
             has_part_ids,
@@ -245,18 +211,12 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_pcontrib_prepare`.
-///
-/// # Safety
-/// `b` and `out_pcw` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
     b: *mut crate::cube::abi::RustScopeBuild,
     out_pcw: *mut SiftPartContribWriterC,
     pool_limit: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(out_pcw, 0, 1);
         let SbldPcontribInfo {
@@ -321,11 +281,6 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_pcontrib_merge_sources`.
-///
-/// # Safety
-/// `job`, `pcw`, and `out_sec` must be valid.
 pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     job: *const c_void,
     pcw: *mut SiftPartContribWriterC,
@@ -333,7 +288,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     out_sec: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(out_sec, 0, 1);
         let mut nsrc = 0u32;
@@ -362,7 +316,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
             return SiftStatus::Ok;
         }
         sift_f2a_phase_visit_pcontrib(11);
-
         let has_time = time_leaf >= 0;
         let dual = (m0_flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let ns = nsrc as usize;
@@ -379,14 +332,12 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                 return st;
             }
         }
-
         let mcxt = sift_host_current_mcxt();
         let st = sift_rs_f2a_pcw_init_budget(pcw, mcxt, pool_limit, pool_budget, err);
         if !st.is_ok() {
             pfree(metas.cast_mut());
             return st;
         }
-
         let sources = sift_pg_base::guard::opt_slice(metas, ns);
         let mut dst_ord = 0u32;
         let mut status = SiftStatus::Ok;
@@ -450,13 +401,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, true, out_sec, err)
     }
 }
-
-/// C-ABI export for `sift_refresh_all_parts_dirty`.
-///
-/// # Safety
-/// `job` must be valid.
 pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRefreshJob) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         struct DirtyPartsInfo {
             parts: *const SiftScopePartMapEntryC,
@@ -474,7 +419,6 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRef
                 dirty_part_ids,
                 ndirty_part_ids,
             } = &mut info;
-
             sift_f2a_refresh_job_dirty_parts_info(
                 job,
                 parts,
@@ -509,11 +453,6 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRef
         true
     }
 }
-
-/// FFI entrypoint for `sift_plan_drops_part_local`.
-///
-/// # Safety
-/// `old`, `spec`, `p`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_plan_drops_part_local(
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
@@ -522,7 +461,6 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = {
             *ok_out = false;
@@ -536,7 +474,6 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
             return SiftStatus::Ok;
         }
         sift_f2a_phase_visit_pcontrib(13);
-
         let n = l1_count as usize;
         let mut node_pids = vec![0u64; n];
         let mut dparts: Vec<u64> = Vec::with_capacity(n);
@@ -615,7 +552,6 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
                 if !ke.is_null() {
                     sift_pcontrib_free_excl(&mut ke);
                 }
-
                 return st;
             }
             pr.kept_cube = kc;
@@ -623,7 +559,6 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
             pr.kept_days = kd;
             pr.kept_excl = ke;
         }
-
         for (i, &pid) in node_pids.iter().enumerate() {
             if dparts.binary_search(&pid).is_ok() {
                 *pr.dirty_node.add(i) = true;

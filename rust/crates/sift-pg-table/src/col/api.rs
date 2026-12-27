@@ -1,48 +1,34 @@
-//! C-ABI FFI exports for `col/api/ident.h`, `col/api/schema.h`, and `col/arr_img.h`,
-//! replacing `src/col/api/ident.c`, `src/col/schema.c`, and `src/col/arr_img.c`.
-//! Backed by `sift-col-api`.
-
+use crate::host_helpers::{
+    cstr_bytes, host_alloc, host_limit, host_strdup_bytes, si_append, write_err,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::align::align8_u64;
 use sift_abi::bytes::u32_at;
-use sift_abi::col::SIFT_COLT_BYTEA;
 pub use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::col::SIFT_COLT_ENUM;
-use sift_abi::col::SIFT_COLT_TIME;
 pub use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLS_VAR,
 };
+use sift_abi::col::{SIFT_COLT_BYTEA, SIFT_COLT_ENUM, SIFT_COLT_TIME};
 pub use sift_abi::col::{SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8};
 use sift_abi::col::{SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY};
 pub use sift_abi::col::{SIFT_COLT_NUMERIC, SIFT_COLT_TEXT};
 pub use sift_abi::col::{SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
 use sift_abi::col::{SIFT_COLT_TIMETZ, SIFT_COLT_UUID, SIFT_COLT_VARLENA};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::varint::align4;
 use sift_col_api::format::SIFT_CONN_MAX_CONNECTIONS;
-use sift_pg_base::guard::opt_slice;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_api::format::{SIFT_COL_MAX_LANES, SIFT_COL_MAX_SCALE};
 use sift_col_api::ident::ident_take;
 use sift_col_api::schema::{
     SCHEMA_MAGIC, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE, SIFT_COLD_CODED, SIFT_COLD_DERIVED,
     SIFT_COLD_FOUND, SIFT_COLD_NET, SIFT_COLD_SCOPE, SIFT_COLD_SHAPE,
 };
-
-use crate::host_helpers::{
-    cstr_bytes, host_alloc, host_limit, host_strdup_bytes, si_append, write_err,
-};
 pub use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::c::sift_host_hash_bytes;
-
-// ============================================================================
-// 1. C-ABI mirrors of `SiftColDef`, `SiftColSchema`, `SiftArrImg`
-// ============================================================================
-
+use sift_pg_base::guard::opt_slice;
 pub use sift_pg_col::host::types::SiftColSchema;
-
 /// C-ABI mirror of `SiftArrImg` in `src/col/arr_img.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,7 +41,6 @@ pub struct SiftArrImg {
     pub nullmap: *const u8,
     pub kind: u32,
 }
-
 /// C-ABI mirror of `SiftArrStep` in `src/col/arr_img.h`.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -65,33 +50,16 @@ pub enum SiftArrStep {
     Null = 1,
     Value = 2,
 }
-
 pub const SIFT_COLT_END: u8 = 23;
-
 const SIFT_TBL_F2_MAX_COLS: i64 = 1600;
 use sift_abi::col::SIFT_COL_MAX_WIDE_SCALE;
 use sift_pg_base::abi::consts_shared::SIFT_SCOPE_MAX;
-
-// ============================================================================
-// 2. `col/api/ident.c` -> `sift_rs_ident_take`
-// ============================================================================
-
-/// Non-longjmping Rust backing for `sift_ident_take` (`src/col/api/predicate.h`).
-///
-/// Advances `*pp` to the stop delimiter (or NUL) and returns a `palloc`'d
-/// NUL-terminated identifier. On syntax error (unclosed quote or trailing tokens),
-/// populates `err` with `TABLE_ERR_INVALID_PARAM` and returns null.
-///
-/// # Safety
-/// `pp` must point to a valid NUL-terminated C string pointer; `stops` must be a
-/// valid NUL-terminated C string; `err` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ident_take(
     pp: *mut *const c_char,
     stops: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pp.is_null() {
             return ptr::null_mut();
@@ -101,7 +69,6 @@ pub unsafe extern "C" fn sift_rs_ident_take(
             return ptr::null_mut();
         }
         let (raw, stop_bytes) = (cstr_bytes(start_ptr), cstr_bytes(stops));
-
         if let (Ok(input_str), Ok(stops_str)) =
             (core::str::from_utf8(raw), core::str::from_utf8(stop_bytes))
         {
@@ -118,8 +85,6 @@ pub unsafe extern "C" fn sift_rs_ident_take(
                 }
             }
         }
-
-        // Raw-byte fallback for non-UTF8 database encodings (matches `ident.c` byte-for-byte).
         let mut pos = 0usize;
         while pos < raw.len() && raw[pos].is_ascii_whitespace() {
             pos += 1;
@@ -176,26 +141,17 @@ pub unsafe extern "C" fn sift_rs_ident_take(
         host_strdup_bytes(ptr::null_mut(), &out)
     }
 }
-
-// ============================================================================
-// 3. `col/schema.c` -> `sift_cschema_*`
-// ============================================================================
-
 #[inline]
 pub unsafe fn def_has_path(d: &SiftColDef) -> bool {
-    // SAFETY: caller guarantees valid `d.path`.
     !unsafe { cstr_bytes(d.path) }.is_empty()
 }
-
 #[inline]
 pub unsafe fn def_has_kinds(d: &SiftColDef) -> bool {
-    // SAFETY: caller guarantees valid `d.path`.
     d.store != SIFT_COLS_VAR
         && unsafe { def_has_path(d) }
         && d.lane == 0
         && (d.flags & SIFT_COLD_DERIVED) == 0
 }
-
 #[inline]
 pub fn def_is_image(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA
@@ -205,7 +161,6 @@ pub fn def_is_image(d: &SiftColDef) -> bool {
         || (d.store == SIFT_COLS_STR
             && (d.col_type == SIFT_COLT_UUID || d.col_type == SIFT_COLT_BYTEA))
 }
-
 #[inline]
 pub fn def_needs_wide(d: &SiftColDef) -> bool {
     d.lanes > 0
@@ -216,7 +171,6 @@ pub fn def_needs_wide(d: &SiftColDef) -> bool {
         || d.col_type == SIFT_COLT_ENUM
         || def_is_image(d)
 }
-
 #[inline]
 pub const fn col_shape_of(lane: u8, col_type: u8, flags: u16, lanes: u8) -> u8 {
     if lane != 0 || col_type != SIFT_COLT_VARLENA || (flags & SIFT_COLD_SHAPE) == 0 {
@@ -230,25 +184,20 @@ pub const fn col_shape_of(lane: u8, col_type: u8, flags: u16, lanes: u8) -> u8 {
         0
     }
 }
-
 #[inline]
 pub fn def_shape(d: &SiftColDef) -> u8 {
     col_shape_of(d.lane, d.col_type, d.flags, d.lanes)
 }
-
 fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
     let max_cols = host_limit(c"tbl_f2_columns", SIFT_TBL_F2_MAX_COLS);
     let max_wide = host_limit(c"wide_digits", i64::from(SIFT_COL_MAX_WIDE_SCALE));
     let max_int = host_limit(c"int_digits", i64::from(SIFT_COL_MAX_SCALE));
     let max_scope = host_limit(c"scope_max", SIFT_SCOPE_MAX as i64);
-
     let n = defs.len();
     if n < 1 || (n as i64) > max_cols {
         return Some("the number of leaves is out of range");
     }
-    let mut nconn = 0usize;
-    let mut nscope = 0usize;
-
+    let (mut nconn, mut nscope) = (0usize, 0usize);
     for (i, d) in defs.iter().enumerate() {
         if (d.flags & SIFT_COLD_FOUND) != 0 {
             nconn += 1;
@@ -271,7 +220,6 @@ fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
         if d.store == SIFT_COLS_VAR && (d.kind != SIFT_COLK_SCALAR || d.parent != -1) {
             return Some("a variable-length leaf is a top level scalar");
         }
-        // SAFETY: caller guarantees `d.path` is a valid NUL-terminated C string.
         let path_len = unsafe { cstr_bytes(d.path) }.len();
         if path_len > usize::from(u16::MAX) {
             return Some("leaf path too long");
@@ -335,9 +283,7 @@ fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
     }
     None
 }
-
 fn push_disk_def(out: &mut Vec<u8>, d: &SiftColDef, with_flags: bool) {
-    // SAFETY: caller guarantees `d.path` is a valid C string.
     let path = unsafe { cstr_bytes(d.path) };
     let flags = if with_flags { d.flags } else { 0 };
     out.extend_from_slice(&d.id.to_le_bytes());
@@ -353,18 +299,14 @@ fn push_disk_def(out: &mut Vec<u8>, d: &SiftColDef, with_flags: bool) {
     out.push(d.lane);
     out.extend_from_slice(path);
 }
-
 fn schema_hash_c(defs: &[SiftColDef]) -> u32 {
     let mut buf = Vec::with_capacity(defs.len() * 24);
     for d in defs {
         push_disk_def(&mut buf, d, false);
     }
-    // SAFETY: `buf` is readable for `buf.len()` bytes; host hash is infallible.
     unsafe { sift_host_hash_bytes(buf.as_ptr(), buf.len()) }
 }
-
 unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut SiftColSchema {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = defs.len();
         let s = host_alloc(mcxt, core::mem::size_of::<SiftColSchema>(), 8, true)
@@ -379,7 +321,6 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
         let sr = &mut *s;
         sr.ncols = n as c_int;
         sr.cols = cols;
-
         for (i, d) in defs.iter().enumerate() {
             let mut copy = *d;
             copy.path = host_strdup_bytes(mcxt, cstr_bytes(d.path));
@@ -400,7 +341,6 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
             sr.coded |= (d.flags & SIFT_COLD_CODED) != 0;
         }
         sr.hash = schema_hash_c(defs);
-
         if sr.ngroups > 0 {
             let mut child_off = vec![0i16; n + 1];
             let mut nchild = 0usize;
@@ -430,7 +370,6 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
             if !c_off.is_null() && !c_ch.is_null() {
                 ptr::copy_nonoverlapping(child_off.as_ptr(), c_off, n + 1);
                 sift_pg_base::guard::write_slice(c_ch, children.as_ref());
-
                 sr.child_off = c_off;
                 sr.children = c_ch;
             }
@@ -438,12 +377,6 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
         s
     }
 }
-
-/// Non-longjmping Rust backing for `sift_cschema_create` (`src/col/api/predicate.h`).
-///
-/// # Safety
-/// `mcxt` must be null or a valid host `MemoryContext`; when `n > 0`, `defs` must
-/// point to `n` valid `SiftColDef` entries; `err` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cschema_create(
     mcxt: *mut HostMemCtx,
@@ -451,7 +384,6 @@ pub unsafe extern "C" fn sift_rs_cschema_create(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> *mut SiftColSchema {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let slice = opt_slice(defs, n.max(0) as usize);
         if let Some(why) = schema_check_c(slice) {
@@ -462,43 +394,26 @@ pub unsafe extern "C" fn sift_rs_cschema_create(
         schema_build_c(mcxt, slice)
     }
 }
-
 unsafe fn schema_count_flag(s: *const SiftColSchema, flag: u16) -> c_int {
-    if s.is_null() {
-        return 0;
+    unsafe {
+        if s.is_null() {
+            return 0;
+        }
+        let sr = &*s;
+        if sr.ncols <= 0 || sr.cols.is_null() {
+            return 0;
+        }
+        let cols = core::slice::from_raw_parts(sr.cols, sr.ncols as usize);
+        cols.iter().filter(|d| (d.flags & flag) != 0).count() as c_int
     }
-    // SAFETY: caller guarantees valid `s` and `s.cols` of length `s.ncols`.
-    let sr = unsafe { &*s };
-    if sr.ncols <= 0 || sr.cols.is_null() {
-        return 0;
-    }
-    // SAFETY: `sr.cols` has `sr.ncols` elements.
-    let cols = unsafe { core::slice::from_raw_parts(sr.cols, sr.ncols as usize) };
-    cols.iter().filter(|d| (d.flags & flag) != 0).count() as c_int
 }
-
-/// # Safety
-/// `s` must point to a valid `SiftColSchema`.
 pub unsafe fn sift_cschema_nconn(s: *const SiftColSchema) -> c_int {
-    // SAFETY: caller guarantees valid `s`.
     unsafe { schema_count_flag(s, SIFT_COLD_FOUND) }
 }
-
-/// # Safety
-/// `s` must point to a valid `SiftColSchema`.
 pub unsafe fn sift_cschema_nscope(s: *const SiftColSchema) -> c_int {
-    // SAFETY: caller guarantees valid `s`.
     unsafe { schema_count_flag(s, SIFT_COLD_SCOPE) }
 }
-
-/// # Safety
-/// `s` must point to a valid `SiftColSchema`; `out` must be a valid `StringInfo`.
-/// Serializes `SiftColSchema` into a newly allocated byte vector (for Rust callers).
-///
-/// # Safety
-/// `s` must be null or a valid `SiftColSchema` pointer.
 pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() {
             return Vec::new();
@@ -520,31 +435,25 @@ pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
         buf
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cschema_serialize(s: *const SiftColSchema, out: *mut c_void) {
-    if s.is_null() || out.is_null() {
-        return;
+    unsafe {
+        if s.is_null() || out.is_null() {
+            return;
+        }
+        let buf = cschema_serialize_vec(s);
+        if buf.is_empty() {
+            return;
+        }
+        let _ = si_append(out, &buf);
     }
-    // SAFETY: caller guarantees valid `s`.
-    let buf = unsafe { cschema_serialize_vec(s) };
-    if buf.is_empty() {
-        return;
-    }
-    // SAFETY: `out` is a valid `StringInfo`.
-    let _ = unsafe { si_append(out, &buf) };
 }
-
-/// # Safety
-/// `mcxt` must be null or a valid host `MemoryContext`; `data` must be readable
-/// for `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cschema_parse(
     mcxt: *mut HostMemCtx,
     data: *const c_void,
     len: usize,
 ) -> *mut SiftColSchema {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if data.is_null() || len < 12 {
             return ptr::null_mut();
@@ -609,11 +518,6 @@ pub unsafe extern "C" fn sift_cschema_parse(
         schema_build_c(mcxt, &defs)
     }
 }
-
-// ============================================================================
-// 4. `col/arr_img.c` -> `sift_arr_img_open`, `sift_arr_img_next`
-// ============================================================================
-
 const ARR_HDR: u64 = 16;
 const ARR_MAXDIM: i32 = 6;
 const ARR_OID_TEXT: u32 = 25;
@@ -622,7 +526,6 @@ const ARR_OID_INT4: u32 = 23;
 const ARR_OID_INT8: u32 = 20;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
-
 #[inline]
 fn elem_type_ok(kind: u32, oid: u32) -> bool {
     if kind == SIFT_ARR_TEXT {
@@ -633,89 +536,84 @@ fn elem_type_ok(kind: u32, oid: u32) -> bool {
         oid == ARR_OID_INT8
     }
 }
-
-/// # Safety
-/// `a` must be valid writable; `img` must be readable for `img_len` bytes.
 pub unsafe extern "C" fn sift_arr_img_open(
     a: *mut SiftArrImg,
     kind: u32,
     img: *const u8,
     img_len: u32,
 ) -> bool {
-    if cfg!(target_endian = "big") || a.is_null() || img.is_null() || u64::from(img_len) < ARR_HDR {
-        return false;
-    }
-    // SAFETY: caller guarantees `img` is readable for `img_len` bytes.
-    let bytes = unsafe { core::slice::from_raw_parts(img, img_len as usize) };
-    if (bytes[0] & 3) != 0 {
-        return false;
-    }
-    let vl = u64::from(u32_at(bytes, 0) >> 2);
-    if vl < ARR_HDR || vl > u64::from(img_len) {
-        return false;
-    }
-    let ndim = u32_at(bytes, 4) as i32;
-    let dataoff = u32_at(bytes, 8) as i32;
-    let elemtype = u32_at(bytes, 12);
-    if !(0..=ARR_MAXDIM).contains(&ndim) || !elem_type_ok(kind, elemtype) {
-        return false;
-    }
-    // SAFETY: `a` is valid writable.
-    let out = unsafe { &mut *a };
-    *out = SiftArrImg {
-        p: img,
-        len: vl,
-        pos: 0,
-        idx: 0,
-        nitems: 0,
-        nullmap: ptr::null(),
-        kind,
-    };
-    if ndim == 0 {
-        return true;
-    }
-    let hdr = ARR_HDR + 8 * (ndim as u64);
-    if hdr > vl {
-        return false;
-    }
-    let mut nitems = 1u64;
-    for d in 0..(ndim as usize) {
-        let dim = u32_at(bytes, ARR_HDR as usize + 4 * d) as i32;
-        if dim < 0 {
+    unsafe {
+        if cfg!(target_endian = "big")
+            || a.is_null()
+            || img.is_null()
+            || u64::from(img_len) < ARR_HDR
+        {
             return false;
         }
-        let Some(prod) = nitems.checked_mul(dim as u64) else {
+        let bytes = core::slice::from_raw_parts(img, img_len as usize);
+        if (bytes[0] & 3) != 0 {
             return false;
+        }
+        let vl = u64::from(u32_at(bytes, 0) >> 2);
+        if vl < ARR_HDR || vl > u64::from(img_len) {
+            return false;
+        }
+        let ndim = u32_at(bytes, 4) as i32;
+        let dataoff = u32_at(bytes, 8) as i32;
+        let elemtype = u32_at(bytes, 12);
+        if !(0..=ARR_MAXDIM).contains(&ndim) || !elem_type_ok(kind, elemtype) {
+            return false;
+        }
+        let out = &mut *a;
+        *out = SiftArrImg {
+            p: img,
+            len: vl,
+            pos: 0,
+            idx: 0,
+            nitems: 0,
+            nullmap: ptr::null(),
+            kind,
         };
-        if prod > i32::MAX as u64 {
+        if ndim == 0 {
+            return true;
+        }
+        let hdr = ARR_HDR + 8 * (ndim as u64);
+        if hdr > vl {
             return false;
         }
-        nitems = prod;
-    }
-    out.nitems = nitems as u32;
-    if dataoff != 0 {
-        if dataoff < 0 || (dataoff as u64) < hdr + nitems.div_ceil(8) || (dataoff as u64) > vl {
-            return false;
+        let mut nitems = 1u64;
+        for d in 0..(ndim as usize) {
+            let dim = u32_at(bytes, ARR_HDR as usize + 4 * d) as i32;
+            if dim < 0 {
+                return false;
+            }
+            let Some(prod) = nitems.checked_mul(dim as u64) else {
+                return false;
+            };
+            if prod > i32::MAX as u64 {
+                return false;
+            }
+            nitems = prod;
         }
-        // SAFETY: `hdr <= vl <= img_len`.
-        out.nullmap = unsafe { img.add(hdr as usize) };
-        out.pos = dataoff as u64;
-    } else {
-        out.pos = align8_u64(hdr);
+        out.nitems = nitems as u32;
+        if dataoff != 0 {
+            if dataoff < 0 || (dataoff as u64) < hdr + nitems.div_ceil(8) || (dataoff as u64) > vl {
+                return false;
+            }
+            out.nullmap = img.add(hdr as usize);
+            out.pos = dataoff as u64;
+        } else {
+            out.pos = align8_u64(hdr);
+        }
+        true
     }
-    true
 }
-
-/// # Safety
-/// `a` must be initialized by `sift_arr_img_open`; output pointers (`p`, `len`, `v`)
-/// must be valid writable pointers for the respective element kind.
 pub unsafe extern "C" fn sift_arr_img_next(
     a: *mut SiftArrImg,
     p: *mut *const u8,
     len: *mut u32,
     v: *mut i64,
 ) -> SiftArrStep {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.is_null() {
             return SiftArrStep::Bad;
@@ -734,7 +632,6 @@ pub unsafe extern "C" fn sift_arr_img_next(
         }
         st.idx += 1;
         let bytes = core::slice::from_raw_parts(st.p, st.len as usize);
-
         if st.kind == SIFT_ARR_TEXT {
             if st.pos < st.len && bytes[st.pos as usize] == 0 {
                 st.pos = align4(st.pos);
@@ -766,14 +663,11 @@ pub unsafe extern "C" fn sift_arr_img_next(
             if st.pos + total > st.len {
                 return SiftArrStep::Bad;
             }
-
             *p = st.p.add(pos + hdr_len);
             *len = (total as u32) - (hdr_len as u32);
-
             st.pos += total;
             return SiftArrStep::Value;
         }
-
         let w: u64 = if st.kind == SIFT_ARR_INT4 { 4 } else { 8 };
         if st.pos + w > st.len {
             return SiftArrStep::Bad;

@@ -1,31 +1,18 @@
-//! Live C-ABI FFI exports replacing `src/col/f2/preagg/distinct.c`.
-
+use super::distinct::{
+    SIFT_PDIST_MULT_SAT, SiftDictEnc, SiftPreaggDistIter, SiftPreaggDistinct, SiftPreaggSetWriter,
+    dist_grow, dist_mult_ptr, dist_probe, dist_slots_ptr, mult_add, sift_preagg_dist_iter_init,
+    sift_preagg_dist_iter_next,
+};
+use crate::host::{host_alloc_bytes, host_free_ptr, part_buf_append};
+use crate::shared::{SiftPartBuf, SiftPreaggDistRef};
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_f2_preagg::wire::{
     SIFT_PAG_DIST_BM_BITS, SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE,
     SIFT_PDIST_C_FIXED, SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED,
     SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW,
     SIFT_PDIST_U32_LIST, put_varint, varint_len, zigzag,
 };
-
-use crate::host::host_alloc_bytes;
-use crate::host::host_free_ptr;
-use crate::host::part_buf_append;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPreaggDistRef;
-
-use super::distinct::{
-    SIFT_PDIST_MULT_SAT, SiftDictEnc, SiftPreaggDistIter, SiftPreaggDistinct, SiftPreaggSetWriter,
-    dist_grow, dist_mult_ptr, dist_probe, dist_slots_ptr, mult_add, sift_preagg_dist_iter_init,
-    sift_preagg_dist_iter_next,
-};
-
-/// Inserts `(v, count)` into a mutable `SiftPreaggDistinct` accumulator.
-///
-/// # Safety
-/// `a` must be valid and writable; `dict` must be null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_distinct_add(
     a: *mut SiftPreaggDistinct,
@@ -33,7 +20,6 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
     dict: *const SiftDictEnc,
     count: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let acc = &mut *a;
         if let Some(d) = dict.as_ref() {
@@ -107,20 +93,12 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
             *dist_slots_ptr(acc).add(slot) = acc.n + 1;
         }
         let idx = usize::from(acc.n);
-
         *dist_mult_ptr(acc).add(idx) = count;
         *acc.vals.add(idx) = v;
-
         acc.n += 1;
     }
 }
-
-/// Begins a multi-pass integer set write into `dist`.
-///
-/// # Safety
-/// `w` and `dist` must be valid.
 pub(crate) unsafe fn sift_preagg_set_begin(w: &mut SiftPreaggSetWriter, dist: *mut SiftPartBuf) {
-    // SAFETY: `dist` is valid per caller contract.
     let off = unsafe { (*dist).len as u32 };
     *w = SiftPreaggSetWriter {
         dist,
@@ -144,20 +122,12 @@ pub(crate) unsafe fn sift_preagg_set_begin(w: &mut SiftPreaggSetWriter, dist: *m
         fixed: false,
     };
 }
-
 fn set_put_varint(dist: &mut SiftPartBuf, v: u64) {
     let mut tmp = Vec::with_capacity(10);
     put_varint(&mut tmp, v);
-    // SAFETY: `dist` is valid.
     let _ = unsafe { part_buf_append(dist, &tmp) };
 }
-
-/// Feeds one ascending `(value, mult)` entry to the active pass of `w`.
-///
-/// # Safety
-/// `w` and `w.dist` must be valid.
 pub(crate) fn sift_preagg_set_put(sw: &mut SiftPreaggSetWriter, value: i64, mult: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let i = sw.i;
         sw.i += 1;
@@ -205,9 +175,7 @@ pub(crate) fn sift_preagg_set_put(sw: &mut SiftPreaggSetWriter, value: i64, mult
         sw.last = value;
     }
 }
-
 fn set_finish(sw: &mut SiftPreaggSetWriter, mode: u8) -> bool {
-    // SAFETY: `sw.dist` is valid.
     let dist_len = unsafe { (*sw.dist).len };
     let len = dist_len - u64::from(sw.r.off);
     debug_assert!(len <= u64::from(u16::MAX));
@@ -215,13 +183,7 @@ fn set_finish(sw: &mut SiftPreaggSetWriter, mode: u8) -> bool {
     sw.r.len = len as u16;
     false
 }
-
-/// Advances `w` to its next encoding pass, returning true if another pass is needed.
-///
-/// # Safety
-/// `w` and `w.dist` must be valid.
 pub(crate) fn sift_preagg_set_next_pass(sw: &mut SiftPreaggSetWriter) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let fixed_bytes = sw.n * (size_of::<i64>() as u32);
         let two_bit = sw.saturated || sw.all_one;
@@ -292,11 +254,6 @@ pub(crate) fn sift_preagg_set_next_pass(sw: &mut SiftPreaggSetWriter) -> bool {
         true
     }
 }
-
-/// Retracts sorted `taken[..ntaken]` from an integer distinct set, writing the remainder to `out`.
-///
-/// # Safety
-/// All pointers must be valid; `bytes` covers `ref_ptr.len`; `taken` holds `ntaken` `i64`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_distinct_retract(
     out: *mut SiftPartBuf,
@@ -307,7 +264,6 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
     kept: *mut SiftPreaggDistRef,
     saturated: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let taken_s = crate::guard::opt_slice(taken, ntaken as usize);
         let mut w = SiftPreaggSetWriter::zeroed();
@@ -317,9 +273,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
             if !sift_preagg_dist_iter_init(&mut it, ref_ptr, bytes) {
                 return false;
             }
-            let mut t = 0usize;
-            let mut v = 0i64;
-            let mut m = 0u32;
+            let (mut t, mut v, mut m) = (0usize, 0i64, 0u32);
             while sift_preagg_dist_iter_next(&mut it, &mut v, &mut m) {
                 let mut k = 0u32;
                 while t < taken_s.len() && taken_s[t] == v {
@@ -351,18 +305,12 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
         true
     }
 }
-
-/// Serializes a `SiftPreaggDistinct` accumulator into `dist` and returns its `SiftPreaggDistRef`.
-///
-/// # Safety
-/// `dist` and `a` must be valid; `dict` must be null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_distinct_write(
     dist: *mut SiftPartBuf,
     a: *mut SiftPreaggDistinct,
     dict: *const SiftDictEnc,
 ) -> SiftPreaggDistRef {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dbuf, acc) = (&mut *dist, &mut *a);
         let mut r = SiftPreaggDistRef {
@@ -455,18 +403,12 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
         r
     }
 }
-
-/// Remaps a dictionary-coded distinct set through `dict->row_codes`.
-///
-/// # Safety
-/// `dist`, `ref_ptr`, `dict`, and `dict->row_codes` must be valid; `bytes` covers `ref_ptr.len`.
 pub unsafe fn sift_preagg_distinct_remap(
     dist: *mut SiftPartBuf,
     ref_ptr: *const SiftPreaggDistRef,
     bytes: *const u8,
     dict: *const SiftDictEnc,
 ) -> SiftPreaggDistRef {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (r, d) = (*ref_ptr, &*dict);
         let mut remapped = SiftPreaggDistinct {

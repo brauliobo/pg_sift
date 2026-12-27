@@ -1,50 +1,31 @@
-//! Pinned backend cache slots and context-bound registry replacing `src/core/cache_slot.c`.
-
+use crate::root::cache::lru::{
+    DListNode, dlist_delete, dlist_head_node, dlist_is_empty, dlist_push_tail,
+};
+use crate::root::host_alloc_in;
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
-pub use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
-
 use sift_abi::HostMemCtx;
-
-use crate::root::cache::lru::{
-    DListNode, dlist_delete, dlist_head_node, dlist_is_empty, dlist_push_tail,
-};
-use crate::root::host_alloc_in;
-
-/// Testing counter tracking victim inspections (`src/core/ffi.h`).
+pub use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_victim_visits: AtomicU64 = AtomicU64::new(0);
-
-pub use sift_pg_f2_scope::shared::SiftPinLru;
-
-pub use sift_pg_f2_scope::shared::SiftCacheSlot;
-
-pub use sift_pg_f2_scope::shared::SiftPinCache;
-
-pub use sift_pg_f2_scope::shared::SiftCachePin;
-
+pub use sift_pg_f2_scope::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache, SiftPinLru};
 #[repr(C)]
 struct SiftSlotPin {
     pin: SiftCachePin,
     cache: *mut SiftPinCache,
     slot: *mut SiftCacheSlot,
 }
-
 use crate::crt::entry::mcxt_register_cb;
-
 #[inline]
 unsafe fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {
-    // SAFETY: `i` is within `0..c.n` and `c.slots` has `c.n * c.stride` bytes.
     unsafe { c.slots.cast::<u8>().add((i as usize) * c.stride) }.cast::<SiftCacheSlot>()
 }
-
 #[inline]
 unsafe fn lru_add(q: &mut SiftPinLru, node: *mut DListNode, held: bool) {
-    // SAFETY: `q` and `node` are valid writable pointers.
     unsafe {
         let target = if held {
             ptr::addr_of_mut!(q.held)
@@ -54,18 +35,14 @@ unsafe fn lru_add(q: &mut SiftPinLru, node: *mut DListNode, held: bool) {
         dlist_push_tail(target, node);
     }
 }
-
 #[inline]
 unsafe fn lru_move(q: *mut SiftPinLru, node: *mut DListNode, held: bool) {
-    // SAFETY: `node` is linked and `q` is valid.
     unsafe {
         dlist_delete(node);
         lru_add(&mut *(q), node, held);
     }
 }
-
 unsafe extern "C" fn release_slot(arg: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if arg.is_null() {
             return;
@@ -85,18 +62,10 @@ unsafe extern "C" fn release_slot(arg: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn pin_gone(arg: *mut c_void) {
-    // SAFETY: `arg` points to a valid `SiftCachePin`.
     unsafe { sift_pin_cache_unpin(arg.cast::<SiftCachePin>()) };
 }
-
-/// Drops slot `s` from `c`, or marks it stale if currently pinned.
-///
-/// # Safety
-/// `c` and `s` must be valid pointers.
 pub unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() || s.is_null() {
             return;
@@ -120,11 +89,6 @@ pub unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
         ptr::write_bytes(s.cast::<u8>(), 0, cache.stride);
     }
 }
-
-/// Returns the least recently used unpinned slot of `c`, or null.
-///
-/// # Safety
-/// `c` must be a valid `SiftPinCache`.
 pub unsafe extern "C" fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut SiftCacheSlot {
     #[cfg(feature = "testing")]
     {
@@ -133,7 +97,6 @@ pub unsafe extern "C" fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut Sif
     if c.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `c` is valid; `node` is at offset 0 of `SiftCacheSlot`.
     unsafe {
         let elig = ptr::addr_of_mut!((*c).lru.eligible);
         if dlist_is_empty(elig) {
@@ -143,44 +106,27 @@ pub unsafe extern "C" fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut Sif
         }
     }
 }
-
-/// Returns the tick of the oldest unpinned slot in `ctx`, or `u64::MAX`.
-///
-/// # Safety
-/// `ctx` must point to a valid `SiftPinCache`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_cache_oldest(ctx: *mut c_void) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = sift_pin_cache_victim(ctx.cast::<SiftPinCache>());
         if s.is_null() { u64::MAX } else { (*s).used }
     }
 }
-
-/// Evicts one unpinned victim from `ctx`.
-///
-/// # Safety
-/// `ctx` must point to a valid `SiftPinCache`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_cache_evict_one(ctx: *mut c_void) -> bool {
-    let c = ctx.cast::<SiftPinCache>();
-    // SAFETY: `c` is a valid `SiftPinCache`.
-    let s = unsafe { sift_pin_cache_victim(c) };
-    if !s.is_null() {
-        // SAFETY: drops victim slot.
-        unsafe { sift_pin_cache_drop(c, s) };
-        true
-    } else {
-        false
+    unsafe {
+        let c = ctx.cast::<SiftPinCache>();
+        let s = sift_pin_cache_victim(c);
+        if !s.is_null() {
+            sift_pin_cache_drop(c, s);
+            true
+        } else {
+            false
+        }
     }
 }
-
-/// Drops all slots in `ctx`.
-///
-/// # Safety
-/// `ctx` must point to a valid `SiftPinCache`.
 pub unsafe fn sift_pin_cache_drop_all(ctx: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = ctx.cast::<SiftPinCache>();
         if c.is_null() {
@@ -193,17 +139,11 @@ pub unsafe fn sift_pin_cache_drop_all(ctx: *mut c_void) {
         }
     }
 }
-
-/// Drops every in-use slot in `c` for which `hit(s, arg)` returns true.
-///
-/// # Safety
-/// `c` must be a valid `SiftPinCache` and `hit` must be a valid predicate callback.
 pub unsafe fn sift_pin_cache_drop_if(
     c: *mut SiftPinCache,
     hit: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool,
     arg: *const c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() {
             return;
@@ -217,20 +157,13 @@ pub unsafe fn sift_pin_cache_drop_if(
         }
     }
 }
-
-/// Sums allocated bytes across all slots of `ctx`.
-///
-/// # Safety
-/// `ctx` must point to a valid `SiftPinCache`.
 pub unsafe fn sift_pin_cache_bytes(ctx: *mut c_void) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = ctx.cast::<SiftPinCache>();
         if c.is_null() {
             return 0;
         }
-        let cache = &*c;
-        let mut bytes = 0usize;
+        let (cache, mut bytes) = (&*c, 0usize);
         for i in 0..cache.n {
             let cx = (*slot_at(cache, i)).cx;
             bytes = bytes.wrapping_add(crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx));
@@ -238,13 +171,7 @@ pub unsafe fn sift_pin_cache_bytes(ctx: *mut c_void) -> usize {
         bytes
     }
 }
-
-/// Claims a vacant slot from `c`, evicting the oldest unpinned victim if full.
-///
-/// # Safety
-/// `c` must be a valid `SiftPinCache`.
 pub unsafe fn sift_pin_cache_claim(c: *mut SiftPinCache) -> *mut SiftCacheSlot {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() {
             return ptr::null_mut();
@@ -263,32 +190,20 @@ pub unsafe fn sift_pin_cache_claim(c: *mut SiftPinCache) -> *mut SiftCacheSlot {
         s
     }
 }
-
-/// Drops any existing entries matching `same(s, key)` and claims a vacant slot.
-///
-/// # Safety
-/// `c` must be valid and `same` must be a valid predicate callback.
 pub unsafe extern "C" fn sift_pin_cache_replace(
     c: *mut SiftPinCache,
     same: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool,
     key: *const c_void,
 ) -> *mut SiftCacheSlot {
-    // SAFETY: delegates to `sift_pin_cache_drop_if` and `sift_pin_cache_claim`.
     unsafe {
         sift_pin_cache_drop_if(c, same, key);
         sift_pin_cache_claim(c)
     }
 }
-
-/// Updates `s.used` and moves `s` to the tail of its LRU queue.
-///
-/// # Safety
-/// `c` and `s` must be valid pointers.
 pub unsafe extern "C" fn sift_pin_cache_touch(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
     if c.is_null() || s.is_null() {
         return;
     }
-    // SAFETY: `c` and `s` are valid.
     unsafe {
         (*s).used = crate::crt::cachebudget_evict::sift_cache_tick();
         lru_move(
@@ -298,11 +213,6 @@ pub unsafe extern "C" fn sift_pin_cache_touch(c: *mut SiftPinCache, s: *mut Sift
         );
     }
 }
-
-/// Initializes a freshly claimed slot `s` as in-use with context `cx`.
-///
-/// # Safety
-/// `c` and `s` must be valid pointers; `cx` must be null or a valid `MemoryContext`.
 pub unsafe fn sift_pin_cache_fill(
     c: *mut SiftPinCache,
     s: *mut SiftCacheSlot,
@@ -311,7 +221,6 @@ pub unsafe fn sift_pin_cache_fill(
     if c.is_null() || s.is_null() {
         return;
     }
-    // SAFETY: `c` and `s` are valid.
     unsafe {
         *s = SiftCacheSlot {
             node: DListNode {
@@ -331,11 +240,6 @@ pub unsafe fn sift_pin_cache_fill(
         );
     }
 }
-
-/// Registers a `SiftCachePin` reset callback on `reader`.
-///
-/// # Safety
-/// `pin` and `reader` must be valid pointers.
 pub(crate) unsafe fn sift_cache_pin_register(
     pin: *mut SiftCachePin,
     reader: *mut HostMemCtx,
@@ -345,24 +249,17 @@ pub(crate) unsafe fn sift_cache_pin_register(
     if pin.is_null() {
         return;
     }
-    // SAFETY: initializes `pin` and registers PG reset callback.
     unsafe {
         (*pin).release = release;
         (*pin).arg = arg;
         mcxt_register_cb(reader, ptr::addr_of_mut!((*pin).cb), pin_gone, pin.cast());
     }
 }
-
-/// Pins slot `s` to `reader`'s `MemoryContext`.
-///
-/// # Safety
-/// `c`, `s`, and `reader` must be valid pointers.
 pub unsafe fn sift_pin_cache_pin(
     c: *mut SiftPinCache,
     s: *mut SiftCacheSlot,
     reader: *mut HostMemCtx,
 ) -> *mut SiftCachePin {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin = host_alloc_in(
             reader,
@@ -374,7 +271,6 @@ pub unsafe fn sift_pin_cache_pin(
         if pin.is_null() {
             return ptr::null_mut();
         }
-
         (*pin).cache = c;
         (*pin).slot = s;
         sift_cache_pin_register(
@@ -388,18 +284,13 @@ pub unsafe fn sift_pin_cache_pin(
         ptr::addr_of_mut!((*pin).pin)
     }
 }
-
-/// Unpins `pin` idempotently.
-///
-/// # Safety
-/// `pin` must be null or a valid `SiftCachePin`.
 pub unsafe fn sift_pin_cache_unpin(pin: *mut SiftCachePin) {
-    // SAFETY: caller guarantees `pin` is null or valid.
-    let Some(p) = (unsafe { pin.as_mut() }) else {
-        return;
-    };
-    if let Some(release) = p.release.take() {
-        // SAFETY: invokes registered release callback once.
-        unsafe { release(p.arg) };
+    unsafe {
+        let Some(p) = pin.as_mut() else {
+            return;
+        };
+        if let Some(release) = p.release.take() {
+            release(p.arg);
+        }
     }
 }

@@ -1,8 +1,5 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan abi unnest).
-
 use core::ffi::c_void;
 use core::ptr;
-
 /// C-ABI mirror of `SiftAggInCol` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -17,7 +14,6 @@ pub struct CSiftAggInCol {
     pub jsonb_cast: bool,
     pub jint: bool,
 }
-
 impl Default for CSiftAggInCol {
     fn default() -> Self {
         Self {

@@ -1,16 +1,11 @@
-//! C-ABI FFI exports for Format 1 point directories (`src/col/f1/portable.h`),
-//! replacing `src/col/f1/point.c`.
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-use sift_abi::hash::fmix64;
-use sift_abi::varint::put_varint;
-
 use crate::col::api::SiftColSchema;
 use crate::col::runs::resolve_auto_leaf_list_c;
 use crate::col::setsum::sift_cset_leaf_ok;
 use crate::host_helpers::si_append;
-
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::hash::fmix64;
+use sift_abi::varint::put_varint;
 pub const SIFT_CPOINT_TID_LIST: u64 = 0x8000;
 pub const SIFT_CPOINT_EMPTY: u64 = u64::MAX;
 pub const SIFT_CPOINT_LIST: u64 = 1u64 << 31;
@@ -18,14 +13,11 @@ pub const SIFT_CPOINT_DENSE: u64 = 0x7FFF_FFFF;
 pub const SIFT_CPOINT_PK_BUCKET: u32 = 64;
 pub const SIFT_CPOINT_PK_RBITS: u32 = 16;
 const SIFT_CPOINT_PK_RUN: u32 = 1024;
-
 pub use sift_pg_col::host::types::SiftCPackParC;
-
 #[inline]
 const fn cpoint_tid_code(key: u64) -> u64 {
     ((key >> 16) << 9) | (key & 0xFFFF)
 }
-
 #[inline]
 const fn cpoint_pos(hash: u64, nslots: u32, exact: bool) -> u32 {
     if exact {
@@ -34,12 +26,10 @@ const fn cpoint_pos(hash: u64, nslots: u32, exact: bool) -> u32 {
         ((hash >> 32) as u32) & (nslots - 1)
     }
 }
-
 #[inline]
 const fn cpoint_next(p: u32, nslots: u32) -> u32 {
     if p + 1 == nslots { 0 } else { p + 1 }
 }
-
 #[inline]
 fn cpoint_slots(n: u32, exact: bool) -> u32 {
     let mut s = 16u64;
@@ -52,12 +42,10 @@ fn cpoint_slots(n: u32, exact: bool) -> u32 {
     }
     s as u32
 }
-
 #[inline]
 const fn log2_floor(x: u64) -> u32 {
     63 - x.leading_zeros()
 }
-
 #[inline]
 fn pk_put(buf: &mut [u8], at: u64, v: u64) {
     let byte_off = (at / 8) as usize;
@@ -74,10 +62,8 @@ fn pk_put(buf: &mut [u8], at: u64, v: u64) {
     w |= v << (at % 8);
     buf[byte_off..byte_off + 8].copy_from_slice(&w.to_le_bytes());
 }
-
 fn pk_maxrun(e: &[(i64, u64)], rbits: u32) -> u32 {
-    let mut most = 0u32;
-    let mut i = 0usize;
+    let (mut most, mut i) = (0u32, 0usize);
     while i < e.len() {
         let bk = (e[i].0 as u64) >> rbits;
         let mut j = i + 1;
@@ -89,16 +75,12 @@ fn pk_maxrun(e: &[(i64, u64)], rbits: u32) -> u32 {
     }
     most
 }
-
-/// # Safety
-/// `opt`, `s`, `names`, `leaf` must be valid (with `s` optionally null).
 pub unsafe fn sift_cpoint_spec_parse(
     opt: *const c_char,
     s: *const SiftColSchema,
     names: *const *const c_char,
     leaf: *mut bool,
 ) -> *const c_char {
-    // SAFETY: caller guarantees valid pointers.
     unsafe {
         resolve_auto_leaf_list_c(
             opt,
@@ -116,32 +98,22 @@ pub unsafe fn sift_cpoint_spec_parse(
         )
     }
 }
-
-/// # Safety
-/// `opt` must be null or a valid NUL-terminated C string.
 pub unsafe fn sift_cpoint_syntax(opt: *const c_char) -> *const c_char {
-    // SAFETY: null schema checks syntax only.
     unsafe { sift_cpoint_spec_parse(opt, ptr::null(), ptr::null(), ptr::null_mut()) }
 }
-
 pub extern "C" fn sift_cpoint_hash(key: i64) -> u64 {
     fmix64(key as u64)
 }
-
-/// # Safety
-/// `par` must be a valid pointer to `SiftCPackParC`.
 pub unsafe extern "C" fn sift_cpoint_pk_bytes(par: *const SiftCPackParC, n: u32) -> u64 {
     if par.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees valid `par`.
     let p = unsafe { *par };
     let dir_bytes = ((u64::from(p.nbuckets) + 1) * 4 + 7) & !7u64;
     let body_bits = u64::from(n) * u64::from(p.rbits + p.pbits);
     let body_bytes = (body_bits.div_ceil(8) + 7) & !7u64;
     dir_bytes + body_bytes
 }
-
 fn pk_build(
     e: &mut [(i64, u64)],
     maxcode: u64,
@@ -198,19 +170,15 @@ fn pk_build(
             return None;
         }
     }
-    // SAFETY: `&par` is a valid stack struct.
     let bytes = unsafe { sift_cpoint_pk_bytes(&par, n) };
     if limit > 0 && bytes >= limit {
         return None;
     }
     let dirbytes = (((u64::from(par.nbuckets) + 1) * 4 + 7) & !7u64) as usize;
     let mut buf = vec![0u8; (bytes as usize) + 16];
-    let mut keys = 0u32;
-    let mut b = 0u32;
-    let mut at = 0u64;
+    let (mut keys, mut b, mut at) = (0u32, 0u32, 0u64);
     let rbits = u32::from(par.rbits);
     let rmask = (1u64 << rbits) - 1;
-
     for i in 0..e.len() {
         let bk = ((e[i].0 as u64) >> rbits) as u32;
         while b <= bk {
@@ -233,7 +201,6 @@ fn pk_build(
     buf.truncate(bytes as usize);
     Some((par, buf, keys))
 }
-
 fn pk_try(e: &[(i64, u64)], nk: u32, tid: bool) -> Option<(SiftCPackParC, Vec<u8>, u32, u32, u32)> {
     let n = e.len() as u32;
     let mut old = u64::from(cpoint_slots(nk, true)) * 8;
@@ -278,7 +245,6 @@ fn pk_try(e: &[(i64, u64)], nk: u32, tid: bool) -> Option<(SiftCPackParC, Vec<u8
     let words = (buf.len() / 4) as u32;
     Some((par, buf, n, nkeys, words))
 }
-
 fn row_list(lists: &mut Vec<u8>, slice: &[(i64, u64)]) -> u64 {
     let payload = SIFT_CPOINT_LIST | ((lists.len() / 4) as u64);
     lists.extend_from_slice(&(slice.len() as u32).to_le_bytes());
@@ -287,11 +253,9 @@ fn row_list(lists: &mut Vec<u8>, slice: &[(i64, u64)]) -> u64 {
     }
     payload
 }
-
 fn delta_list(lists: &mut Vec<u8>, slice: &[(i64, u64)], tid: bool) -> u64 {
     let word = (lists.len() / 4) as u64;
-    let mut body = Vec::new();
-    let mut prev = 0u64;
+    let (mut body, mut prev) = (Vec::new(), 0u64);
     for &(_, v) in slice {
         let code = if tid { cpoint_tid_code(v) } else { v };
         put_varint(&mut body, code.wrapping_sub(prev));
@@ -309,7 +273,6 @@ fn delta_list(lists: &mut Vec<u8>, slice: &[(i64, u64)], tid: bool) -> u64 {
         SIFT_CPOINT_LIST | word
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn point_build(
     key: *const i64,
@@ -326,7 +289,6 @@ unsafe fn point_build(
     words_out: &mut u32,
     nrows_out: *mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let is_tid = !tid.is_null();
         let mut e: Vec<(i64, u64)> = Vec::with_capacity(n as usize);
@@ -345,9 +307,7 @@ unsafe fn point_build(
         if dense > 0 {
             e.dedup();
         }
-        let mut nk = 0u32;
-        let mut nr = 0u32;
-        let mut i = 0usize;
+        let (mut nk, mut nr, mut i) = (0u32, 0u32, 0usize);
         while i < e.len() {
             let mut j = i + 1;
             while j < e.len() && e[j].0 == e[i].0 {
@@ -368,15 +328,12 @@ unsafe fn point_build(
         {
             sift_pg_base::guard::write_opt(par, pk_par);
             let _ = si_append(out, &pk_buf);
-
             *nslots_out = ns;
             *nkeys_out = nkeys;
             *words_out = words;
             *nrows_out = e.len() as u32;
-
             return;
         }
-
         if dense > 0 {
             let mut fp = Vec::with_capacity(nk as usize);
             let mut idx = 0usize;
@@ -394,15 +351,12 @@ unsafe fn point_build(
                 *nkeys_out = 0;
                 *words_out = 0;
                 *nrows_out = 0;
-
                 return;
             }
         }
-
         let nslots = cpoint_slots(nk, exact);
         let mut table = vec![SIFT_CPOINT_EMPTY; nslots as usize];
-        let mut lists = Vec::new();
-        let mut idx = 0usize;
+        let (mut lists, mut idx) = (Vec::new(), 0usize);
         while idx < e.len() {
             let mut j = idx + 1;
             while j < e.len() && e[j].0 == e[idx].0 {
@@ -432,7 +386,6 @@ unsafe fn point_build(
             };
             idx = j;
         }
-
         let words = (lists.len() / 4) as u32;
         let mut out_bytes = Vec::with_capacity((nslots as usize) * 8 + lists.len() + 4);
         for &slot in &table {
@@ -443,16 +396,12 @@ unsafe fn point_build(
             out_bytes.extend_from_slice(&[0u8; 4]);
         }
         let _ = si_append(out, &out_bytes);
-
         *nslots_out = nslots;
         *nkeys_out = nk;
         *words_out = words;
         *nrows_out = nr;
     }
 }
-
-/// # Safety
-/// `key` and `row` must have `n` readable entries; `par`, `out`, and count pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpoint_build(
     key: *const i64,
@@ -468,7 +417,6 @@ pub unsafe fn sift_cpoint_build(
     words: &mut u32,
     nrows: &mut u32,
 ) {
-    // SAFETY: caller upholds preconditions.
     unsafe {
         point_build(
             key,
@@ -487,9 +435,6 @@ pub unsafe fn sift_cpoint_build(
         );
     }
 }
-
-/// # Safety
-/// `key` and `tid` must have `n` readable entries; `par`, `out`, and count pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_cpoint_build_tids(
     key: *const i64,
@@ -504,7 +449,6 @@ pub unsafe extern "C" fn sift_cpoint_build_tids(
     words: *mut u32,
 ) {
     let mut nrows = 0u32;
-    // SAFETY: caller upholds preconditions.
     unsafe {
         point_build(
             key,

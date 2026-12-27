@@ -1,15 +1,10 @@
-//! Live C-ABI cutover for `src/col/f2/compact/corr_row.c`.
-
-use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::CSiftRowBuf;
-
+use core::ffi::{c_char, c_void};
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_pg_base::pg::frame::pg_result;
 const SIFT_TRANSFORM_CORR_CAP: u32 = 2_097_152;
 const SIFT_XFORM_CORR_PREAGG_SUB: u16 = 4;
 const SIFT_XFORM_CORR_PREAGG_ADD: u16 = 5;
@@ -20,7 +15,6 @@ const SIFT_CORR_VAL_NULL: u8 = 1;
 const SIFT_CORR_VAL_GROUP: u8 = 2;
 const SIFT_CORR_VAL_CHILD: u8 = 4;
 const SIFT_CORR_ROW_F_HAS_ELEMS: u16 = 1;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTransformCorrection {
@@ -35,7 +29,6 @@ pub struct CTransformCorrection {
     pub payload_off: u32,
     pub payload_len: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct CCorrRowHdr {
@@ -43,7 +36,6 @@ struct CCorrRowHdr {
     flags: u16,
     str_bytes: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct CCorrVal {
@@ -53,7 +45,6 @@ struct CCorrVal {
     str_len: u32,
     val: i64,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCorrRowBuf {
@@ -68,8 +59,6 @@ pub struct CCorrRowBuf {
     pub enabled: bool,
     pub _pad: [u8; 6],
 }
-
-/// Rust-owned snapshot of a `SiftRowBuf` before column-delta folding.
 #[derive(Debug)]
 pub struct CorrSnap {
     n: usize,
@@ -82,44 +71,33 @@ pub struct CorrSnap {
     s_cols: Vec<Vec<Vec<u8>>>,
     isnull: Vec<Option<Vec<bool>>>,
 }
-
 const _: () = assert!(core::mem::size_of::<CTransformCorrection>() == 40);
 const _: () = assert!(core::mem::size_of::<CCorrRowHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CCorrVal>() == 16);
 const _: () = assert!(core::mem::size_of::<CCorrRowBuf>() == 48);
-
-use crate::f2::storage::build::pruning_hooks::sift_f2d_current_memctx;
-
 use crate::f2::storage::build::delta_hooks::sift_f2d_corr_row_enabled_try;
-
+use crate::f2::storage::build::pruning_hooks::sift_f2d_current_memctx;
 use crate::f2::storage::root::stor::sift_f2d_fold_folds_granule;
-
 #[inline]
 fn corr_kind_ok(k: i32) -> bool {
     k == (SIFT_CELL_INT as i32) || k == (SIFT_CELL_F8 as i32) || k == (SIFT_CELL_STR as i32)
 }
-
 #[inline]
 const fn corr_payload_stride(total: u32) -> u32 {
     (total + 7) & !7
 }
-
 #[inline]
 unsafe fn bits_dead(dead: *const *const u64, granule: u32, row: u16) -> bool {
     if dead.is_null() {
         return false;
     }
-    // SAFETY: `dead[granule]` is null or bitmask pointer.
     let gbits = unsafe { *dead.add(granule as usize) };
     if gbits.is_null() {
         return false;
     }
-    // SAFETY: `row >> 6` is within granule bitmask.
     ((unsafe { *gbits.add(usize::from(row >> 6)) } >> (row & 63)) & 1) != 0
 }
-
 fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if buf.overflow {
             return false;
@@ -185,7 +163,6 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
         true
     }
 }
-
 fn push_corr_record(
     buf: &mut CCorrRowBuf,
     hdr: CCorrRowHdr,
@@ -196,7 +173,6 @@ fn push_corr_record(
     kind: u16,
     flags: u16,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let total = 8u32 + (vals.len() as u32) * 16 + (strs.len() as u32);
         let stride = corr_payload_stride(total);
@@ -204,7 +180,6 @@ fn push_corr_record(
             return;
         }
         let off = buf.payload_len;
-
         let dst = buf.payload.add(off as usize);
         ptr::write_unaligned(dst.cast::<CCorrRowHdr>(), hdr);
         if !vals.is_empty() {
@@ -232,7 +207,6 @@ fn push_corr_record(
         buf.ncorrs += 1;
     }
 }
-
 struct RowBufPtrs {
     ncols: usize,
     kinds: *const i32,
@@ -244,10 +218,8 @@ struct RowBufPtrs {
     parent: *const i16,
     estart: *const *const u32,
 }
-
 impl RowBufPtrs {
     unsafe fn from_raw(rb: *const c_void) -> Self {
-        // SAFETY: `rb` points to a valid `SiftRowBuf`.
         let r = unsafe { &*rb.cast::<CSiftRowBuf>() };
         Self {
             ncols: r.ncols as usize,
@@ -262,7 +234,6 @@ impl RowBufPtrs {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn finish_corr_row(
     buf: &mut CCorrRowBuf,
@@ -285,7 +256,6 @@ fn finish_corr_row(
     };
     push_corr_record(buf, hdr, vals, strs, src_gen, granule, kind, flags);
 }
-
 #[inline]
 fn make_corr_val(leaf: usize, ck: i32, base_f: u8, is_n: bool) -> CCorrVal {
     CCorrVal {
@@ -296,7 +266,6 @@ fn make_corr_val(leaf: usize, ck: i32, base_f: u8, is_n: bool) -> CCorrVal {
         val: 0,
     }
 }
-
 unsafe fn emit_row_from_rb(
     buf: &mut CCorrRowBuf,
     rb: *const c_void,
@@ -306,7 +275,6 @@ unsafe fn emit_row_from_rb(
     kind: u16,
     flags: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !buf.enabled || buf.overflow {
             return;
@@ -322,7 +290,6 @@ unsafe fn emit_row_from_rb(
             parent,
             estart,
         } = RowBufPtrs::from_raw(rb);
-
         let mut hdr_flags = 0u16;
         let mut vals: Vec<CCorrVal> = Vec::with_capacity(ncols);
         let mut strs: Vec<u8> = Vec::new();
@@ -389,7 +356,6 @@ unsafe fn emit_row_from_rb(
         finish_corr_row(buf, hdr_flags, &vals, &strs, src_gen, granule, kind, flags);
     }
 }
-
 fn emit_row_from_snap(
     buf: &mut CCorrRowBuf,
     snap: &CorrSnap,
@@ -455,22 +421,14 @@ fn emit_row_from_snap(
     }
     finish_corr_row(buf, hdr_flags, &vals, &strs, src_gen, granule, kind, flags);
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_corr_row_init`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_corr_row_init`.
 pub unsafe fn sift_corr_row_init(p_0: *mut CCorrRowBuf, p_1: *mut c_void, p_2: *mut HostMemCtx) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_1.cast(), || sift_rs_corr_row_init(p_0, p_1.cast(), p_2)) };
 }
-
 pub unsafe fn sift_rs_corr_row_init(
     buf: *mut CCorrRowBuf,
     rel: *mut HostRel,
     cx: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(buf, 0, 1);
         let use_cx = if !cx.is_null() {
@@ -481,16 +439,11 @@ pub unsafe fn sift_rs_corr_row_init(
         let enabled = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_f2d_corr_row_enabled_try(rel, output, eb)
         })?;
-
         (*buf).cx = use_cx;
         (*buf).enabled = enabled;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// `buf`, `one`, and `dead` are nullable/valid pointers.
 pub unsafe fn sift_corr_row_capture_dead(
     buf: *mut CCorrRowBuf,
     one: *const c_void,
@@ -499,7 +452,6 @@ pub unsafe fn sift_corr_row_capture_dead(
     r0: u32,
     dead: *const *const u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if buf.is_null() || one.is_null() || dead.is_null() {
             return;
@@ -524,9 +476,6 @@ pub unsafe fn sift_corr_row_capture_dead(
         }
     }
 }
-
-/// # Safety
-/// `buf`, `one`, and `fold` are nullable/valid pointers.
 pub unsafe fn sift_corr_row_snapshot_before_fold(
     buf: *const CCorrRowBuf,
     one: *const c_void,
@@ -534,7 +483,6 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
     granule: u32,
     fold: *mut c_void,
 ) -> *mut CorrSnap {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if buf.is_null() || one.is_null() {
             return ptr::null_mut();
@@ -559,7 +507,6 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
             estart: est_p,
         } = RowBufPtrs::from_raw(one);
         let nel_p = (*one.cast::<CSiftRowBuf>()).nelem.cast_const();
-
         let kinds = slice::from_raw_parts(kinds_p, ncols).to_vec();
         let parent = if !par_p.is_null() {
             Some(slice::from_raw_parts(par_p, ncols).to_vec())
@@ -639,7 +586,6 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
         }))
     }
 }
-
 unsafe fn val_changed(
     snap: &CorrSnap,
     after: *const c_void,
@@ -647,7 +593,6 @@ unsafe fn val_changed(
     ia: usize,
     ib: usize,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(nlc) = snap.isnull[c].as_ref() else {
             return false;
@@ -682,9 +627,7 @@ unsafe fn val_changed(
         snap.i_cols[c][ia] != *ai.add(ib)
     }
 }
-
 unsafe fn row_changed(snap: &CorrSnap, after: *const c_void, r: usize) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &*after.cast::<CSiftRowBuf>();
         let aest = ar.estart.cast::<*const u32>();
@@ -739,9 +682,6 @@ unsafe fn row_changed(snap: &CorrSnap, after: *const c_void, r: usize) -> bool {
         false
     }
 }
-
-/// # Safety
-/// `snap` was returned by `sift_corr_row_snapshot_before_fold` (or null).
 pub unsafe fn sift_corr_row_diff_after_fold(
     buf: *mut CCorrRowBuf,
     snap: *mut CorrSnap,
@@ -751,7 +691,6 @@ pub unsafe fn sift_corr_row_diff_after_fold(
     r0: u32,
     dead: *const *const u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if snap.is_null() {
             return;
@@ -777,7 +716,6 @@ pub unsafe fn sift_corr_row_diff_after_fold(
                         SIFT_XFORM_CORR_PREAGG_SUB,
                         SIFT_XFORM_CORR_F_CD,
                     );
-
                     emit_row_from_rb(
                         br,
                         after,
@@ -792,11 +730,7 @@ pub unsafe fn sift_corr_row_diff_after_fold(
         }
     }
 }
-
-/// # Safety
-/// `d` points to `SiftTransformDraft`; `buf` points to `CCorrRowBuf`.
 pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || buf.is_null() {
             return;
@@ -826,7 +760,6 @@ pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
             ptr::read_unaligned(d.add(120).cast::<*mut CTransformCorrection>()),
             ptr::read_unaligned(d.add(128).cast::<*mut u8>()),
         );
-
         let mut eb = SiftErrBuf::zeroed();
         let corrs_bytes = (new_nc as usize) * core::mem::size_of::<CTransformCorrection>();
         let new_corrs = if !old_corrs.is_null() {
@@ -851,7 +784,6 @@ pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
         } else {
             pg_alloc(ptr::null_mut(), new_pb.max(1) as usize, false)
         };
-
         ptr::write_unaligned(d.add(120).cast::<*mut CTransformCorrection>(), new_corrs);
         ptr::write_unaligned(d.add(128).cast::<*mut u8>(), new_pay);
         if br.payload_len > 0 {

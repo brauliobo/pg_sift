@@ -1,10 +1,8 @@
-//! Live C-ABI cutover for `src/core/shm/dhash.c` (deleted).
-
 use crate::abi::consts::SIFT_DHASH_SHARDS;
-pub(crate) use crate::crt::host::shm::sift_shm_host_dhash_ctrl_view;
-pub(crate) use crate::crt::host::shm::sift_shm_host_dhash_shard_view;
-pub(crate) use crate::crt::host::shm::sift_shm_host_dsa_detach;
-pub(crate) use crate::crt::host::shm::sift_shm_host_mcxt_delete;
+pub(crate) use crate::crt::host::shm::{
+    sift_shm_host_dhash_ctrl_view, sift_shm_host_dhash_shard_view, sift_shm_host_dsa_detach,
+    sift_shm_host_mcxt_delete,
+};
 use crate::pg::externs::{
     sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free,
     sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
@@ -15,11 +13,9 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::align::align_up;
-
 const SIFT_DHASH_INIT_BUCKETS: u32 = 64;
 const SIFT_DHASH_MAX_BUCKETS: u32 = 65536;
 const DSA_HANDLE_INVALID: u32 = 0;
-
 #[repr(C)]
 struct DHashNode {
     self_dp: u64,
@@ -28,13 +24,9 @@ struct DHashNode {
     refcount: AtomicU32,
     pad: u32,
 }
-
 const _: () = assert!(size_of::<DHashNode>() == 32);
-
-pub use sift_pg_table::types::CDHashLocal;
-
 pub use sift_pg_f2_storage::host::CDHashPin;
-
+pub use sift_pg_table::types::CDHashLocal;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDHashShardView {
@@ -43,7 +35,6 @@ pub struct CDHashShardView {
     pub nbuckets: *mut u32,
     pub entries: *mut u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDHashCtrlView {
@@ -55,81 +46,60 @@ pub struct CDHashCtrlView {
     pub dsa_handle: *mut u32,
     pub maxalign: usize,
 }
-
 type InitValFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
-pub(crate) use sift_pg_table::types::MatchFn;
-pub(crate) use sift_pg_table::types::MutateFn;
-pub(crate) use sift_pg_table::types::VisitFn;
-
+pub(crate) use sift_pg_table::types::{MatchFn, MutateFn, VisitFn};
 #[inline]
 fn key_off(maxalign: usize) -> usize {
     align_up(size_of::<DHashNode>(), maxalign)
 }
-
 #[inline]
 fn val_off(cv: &CDHashCtrlView) -> usize {
     key_off(cv.maxalign) + align_up(cv.key_size as usize, cv.maxalign)
 }
-
 #[inline]
 fn node_bytes(cv: &CDHashCtrlView) -> usize {
     val_off(cv) + align_up(cv.val_size as usize, cv.maxalign)
 }
-
 #[inline]
 unsafe fn node_key(cv: &CDHashCtrlView, n: *mut DHashNode) -> *mut u8 {
-    // SAFETY: node allocation includes `key_off + key_size`.
     unsafe { n.cast::<u8>().add(key_off(cv.maxalign)) }
 }
-
 #[inline]
 unsafe fn node_val(cv: &CDHashCtrlView, n: *mut DHashNode) -> *mut u8 {
-    // SAFETY: node allocation includes `val_off + val_size`.
     unsafe { n.cast::<u8>().add(val_off(cv)) }
 }
-
 #[inline]
 fn shard_idx(hash: u64) -> usize {
     (hash as usize) & (SIFT_DHASH_SHARDS - 1)
 }
-
 #[inline]
 fn bucket_idx(hash: u64, nbuckets: u32) -> usize {
     ((hash >> 6) as usize) & ((nbuckets as usize) - 1)
 }
-
 unsafe fn ctrl_view(ctrl: *mut c_void) -> CDHashCtrlView {
     let mut cv = core::mem::MaybeUninit::<CDHashCtrlView>::zeroed();
-    // SAFETY: `sift_shm_host_dhash_ctrl_view` fills all fields.
     unsafe {
         sift_shm_host_dhash_ctrl_view(ctrl, cv.as_mut_ptr());
         cv.assume_init()
     }
 }
-
 unsafe fn shard_view(ctrl: *mut c_void, s: usize) -> CDHashShardView {
     let mut sv = core::mem::MaybeUninit::<CDHashShardView>::zeroed();
-    // SAFETY: `s < SIFT_DHASH_SHARDS`.
     unsafe {
         sift_shm_host_dhash_shard_view(ctrl, s as u32, sv.as_mut_ptr());
         sv.assume_init()
     }
 }
-
 unsafe fn node_decref(area: *mut c_void, dp: u64, n: &mut DHashNode) {
-    // SAFETY: `n` is a live `DHashNode` in `area`.
     unsafe {
         if n.refcount.fetch_sub(1, Ordering::AcqRel) == 1 {
             sift_shm_host_dsa_free(area.cast(), dp);
         }
     }
 }
-
 unsafe fn ensure_buckets(area: *mut c_void, sh: &CDHashShardView) -> bool {
-    // SAFETY: caller holds shard lock exclusively.
     unsafe {
-        let cur_dp = *sh.buckets_dp;
-        let cur_nb = *sh.nbuckets;
+        let (cur_dp, cur_nb) = (*sh.buckets_dp, *sh.nbuckets);
         let new_nb = if cur_dp != INVALID_DSA_POINTER {
             if *sh.entries < cur_nb * 2 || cur_nb >= SIFT_DHASH_MAX_BUCKETS {
                 return true;
@@ -164,10 +134,8 @@ unsafe fn ensure_buckets(area: *mut c_void, sh: &CDHashShardView) -> bool {
         true
     }
 }
-
 #[inline]
 unsafe fn key_equal(nkey: *const u8, key: *const u8, ks: usize) -> bool {
-    // SAFETY: both byte ranges cover the configured key size, with no alignment requirement.
     unsafe {
         match ks {
             12 => {
@@ -183,7 +151,6 @@ unsafe fn key_equal(nkey: *const u8, key: *const u8, ks: usize) -> bool {
         }
     }
 }
-
 #[inline(always)]
 unsafe fn find_locked(
     area: *mut c_void,
@@ -192,10 +159,8 @@ unsafe fn find_locked(
     key: *const c_void,
     hash: u64,
 ) -> *mut DHashNode {
-    // SAFETY: caller holds shard lock (shared or exclusive).
     unsafe {
-        let bdp = *sh.buckets_dp;
-        let nb = *sh.nbuckets;
+        let (bdp, nb) = (*sh.buckets_dp, *sh.nbuckets);
         if bdp == INVALID_DSA_POINTER || nb == 0 {
             return ptr::null_mut();
         }
@@ -213,9 +178,7 @@ unsafe fn find_locked(
         ptr::null_mut()
     }
 }
-
 unsafe fn evict_one(area: *mut c_void, sh: &CDHashShardView, b: usize) {
-    // SAFETY: caller holds shard lock exclusively and `buckets_dp` is valid.
     unsafe {
         let nb = *sh.nbuckets as usize;
         let buckets = sift_shm_host_dsa_addr(area.cast(), *sh.buckets_dp).cast::<u64>();
@@ -233,16 +196,12 @@ unsafe fn evict_one(area: *mut c_void, sh: &CDHashShardView, b: usize) {
         }
     }
 }
-
-/// # Safety
-/// `loc` and `key` must be valid; `out_val` may be null.
 pub unsafe fn sift_shm_dhash_lookup_copy(
     loc: *mut CDHashLocal,
     key: *const c_void,
     hash: u64,
     out_val: *mut c_void,
 ) -> bool {
-    // SAFETY: acquires shared shard lock.
     unsafe {
         let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
             return false;
@@ -256,9 +215,6 @@ pub unsafe fn sift_shm_dhash_lookup_copy(
         found
     }
 }
-
-/// # Safety
-/// `loc` and `key` must be valid; `visit_fn` must be non-throwing.
 pub unsafe fn sift_shm_dhash_visit(
     loc: *mut CDHashLocal,
     key: *const c_void,
@@ -266,7 +222,6 @@ pub unsafe fn sift_shm_dhash_visit(
     visit_fn: VisitFn,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: acquires shared shard lock.
     unsafe {
         let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
             return false;
@@ -281,13 +236,11 @@ pub unsafe fn sift_shm_dhash_visit(
         !n.is_null()
     }
 }
-
 unsafe fn open_shard_locked(
     loc: *mut CDHashLocal,
     hash: u64,
     exclusive: bool,
 ) -> Option<(*mut c_void, CDHashCtrlView, CDHashShardView)> {
-    // SAFETY: caller guarantees valid `loc`.
     unsafe {
         let l = &*loc;
         if l.area.is_null() || l.ctrl.is_null() {
@@ -299,7 +252,6 @@ unsafe fn open_shard_locked(
         Some((l.area, cv, sh))
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn mutate_impl(
     loc: *mut CDHashLocal,
@@ -311,14 +263,12 @@ unsafe fn mutate_impl(
     arg: *mut c_void,
     created: *mut bool,
 ) -> bool {
-    // SAFETY: acquires exclusive shard lock.
     unsafe {
         sift_pg_base::guard::write_opt(created, false);
         let Some((area, cv, sh)) = open_shard_locked(loc, hash, true) else {
             return false;
         };
-        let l = &*loc;
-        let _ = area;
+        let (l, _) = (&*loc, area);
         let mut node = find_locked(l.area, &cv, &sh, key, hash);
         let mut is_new = false;
         if node.is_null() {
@@ -354,9 +304,6 @@ unsafe fn mutate_impl(
         true
     }
 }
-
-/// # Safety
-/// `loc` and `key` must be valid; `mutate_fn` must be non-throwing.
 pub unsafe fn sift_shm_dhash_mutate(
     loc: *mut CDHashLocal,
     key: *const c_void,
@@ -366,7 +313,6 @@ pub unsafe fn sift_shm_dhash_mutate(
     arg: *mut c_void,
     created: *mut bool,
 ) -> bool {
-    // SAFETY: forwards to `mutate_impl`.
     unsafe {
         mutate_impl(
             loc,
@@ -380,9 +326,6 @@ pub unsafe fn sift_shm_dhash_mutate(
         )
     }
 }
-
-/// # Safety
-/// `loc` and `key` must be valid; `mutate_fn` must be non-throwing.
 pub unsafe fn sift_shm_dhash_insert_capped(
     loc: *mut CDHashLocal,
     key: *const c_void,
@@ -391,7 +334,6 @@ pub unsafe fn sift_shm_dhash_insert_capped(
     mutate_fn: MutateFn,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: forwards to `mutate_impl`.
     unsafe {
         mutate_impl(
             loc,
@@ -405,16 +347,12 @@ pub unsafe fn sift_shm_dhash_insert_capped(
         )
     }
 }
-
-/// # Safety
-/// `loc` and `key` must be valid; `out_val` may be null.
 pub(crate) unsafe extern "C" fn sift_shm_dhash_take(
     loc: *mut CDHashLocal,
     key: *const c_void,
     hash: u64,
     out_val: *mut c_void,
 ) -> bool {
-    // SAFETY: acquires exclusive shard lock.
     unsafe {
         let l = &*loc;
         if l.area.is_null() || l.ctrl.is_null() {
@@ -454,9 +392,6 @@ pub(crate) unsafe extern "C" fn sift_shm_dhash_take(
         removed
     }
 }
-
-/// # Safety
-/// `loc`, `key`, and `pin` must be valid; `init_fn` must be non-throwing.
 pub unsafe fn sift_shm_dhash_pin_or_insert(
     loc: *mut CDHashLocal,
     key: *const c_void,
@@ -466,7 +401,6 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
     pin: *mut CDHashPin,
     created: *mut bool,
 ) -> bool {
-    // SAFETY: shared fast-path lookup then exclusive insert.
     unsafe {
         *pin = CDHashPin {
             node_dp: INVALID_DSA_POINTER,
@@ -476,8 +410,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
         let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
             return false;
         };
-        let l = &*loc;
-        let _ = area;
+        let (l, _) = (&*loc, area);
         let node = find_locked(l.area, &cv, &sh, key, hash);
         if !node.is_null() {
             (*node).refcount.fetch_add(1, Ordering::Relaxed);
@@ -487,7 +420,6 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
             return true;
         }
         sift_shm_host_lwlock_rel(sh.lock);
-
         sift_shm_host_lwlock_acq(sh.lock, true);
         if !ensure_buckets(l.area, &sh) {
             sift_shm_host_lwlock_rel(sh.lock);
@@ -527,14 +459,10 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
         true
     }
 }
-
-/// # Safety
-/// `loc` and `pin` may be null or valid.
 pub unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
     if pin.is_null() {
         return;
     }
-    // SAFETY: clears pin and decrefs node if area attached.
     unsafe {
         let p = &mut *pin;
         if p.node_dp == INVALID_DSA_POINTER {
@@ -549,22 +477,14 @@ pub unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
         }
     }
 }
-
-/// # Safety
-/// `loc` and `key` must be valid.
 pub unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const c_void, hash: u64) -> bool {
-    // SAFETY: delegates to `sift_shm_dhash_take`.
     unsafe { sift_shm_dhash_take(loc, key, hash, ptr::null_mut()) }
 }
-
-/// # Safety
-/// `loc` must be valid and `match_fn` must be non-throwing.
 pub unsafe fn sift_shm_dhash_delete_if(
     loc: *mut CDHashLocal,
     match_fn: MatchFn,
     arg: *mut c_void,
 ) -> u64 {
-    // SAFETY: walks all 64 shards under exclusive shard locks.
     unsafe {
         let l = &*loc;
         if l.area.is_null() || l.ctrl.is_null() {
@@ -604,11 +524,7 @@ pub unsafe fn sift_shm_dhash_delete_if(
         removed
     }
 }
-
-/// # Safety
-/// `loc` must point to a valid `SiftShmDHashLocal`.
 pub unsafe fn sift_shm_dhash_detach(loc: *mut CDHashLocal) {
-    // SAFETY: coordinates last-user teardown across `dsa.lock` and all 64 shards.
     unsafe {
         let l = &mut *loc;
         if l.area.is_null() || l.ctrl.is_null() {
@@ -628,7 +544,6 @@ pub unsafe fn sift_shm_dhash_detach(loc: *mut CDHashLocal) {
             return;
         }
         sift_shm_host_lwlock_rel(cv.dsa_lock);
-
         for s in 0..SIFT_DHASH_SHARDS {
             let sh = shard_view(l.ctrl, s);
             sift_shm_host_lwlock_acq(sh.lock, true);

@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/native_v3_read.c`.
-//!
-//! Format 2.3 on-demand partition cube readers over `SEC_SCOPE_KEY_PART_ROUTE`
-//! (`0x0422`) and `SEC_SCOPE_PART_CUBES` (`0x041D`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_PCONTRIB_FLAG_BOUNDS, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH, ScopeKeyPartEntryC,
     ScopeKeyPartRouteHdrC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeL1NodeC,
@@ -32,9 +21,10 @@ use crate::f2::cube::part_contrib_codec::{
     pcontrib_hdr_size, pcontrib_key_range_inner, pcontrib_load_cold_inner, pcontrib_read_hdr_inner,
 };
 use crate::f2::cube::{palloc, pfree};
-
-/// Parses `nmonths` `(month_id: i32, len: u32, payload: [u8; len])` entries from `bytes`,
-/// returning `Ok(false)` on truncation, trailing bytes, or early stop from `on_entry`.
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) fn for_each_month_blob_entry(
     bytes: &[u8],
     nmonths: u32,
@@ -49,21 +39,13 @@ pub(crate) fn for_each_month_blob_entry(
         pos += 4;
         let clen = u32::from_ne_bytes(bytes[pos..pos + 4].try_into().unwrap_or([0; 4])) as usize;
         pos += 4;
-        if pos + clen > bytes.len() {
-            return Ok(false);
-        }
-        if !on_entry(mid, &bytes[pos..pos + clen])? {
+        if pos + clen > bytes.len() || !on_entry(mid, &bytes[pos..pos + clen])? {
             return Ok(false);
         }
         pos += clen;
     }
     Ok(pos == bytes.len())
 }
-
-/// Resolves a key ordinal's contribution span via `sift_rs_f2a_v3_contrib_span`.
-///
-/// # Safety
-/// `m` and `err` must be valid.
 pub(crate) unsafe fn v3_contrib_span_info(
     m: *const crate::cube::abi::SiftScopeMetaC,
     ord: u32,
@@ -78,12 +60,8 @@ pub(crate) unsafe fn v3_contrib_span_info(
     ),
     SiftStatus,
 > {
-    let mut blob_sec = ptr::null();
-    let mut dir_off = 0u64;
-    let mut is_v3 = false;
-    let mut lo = 0u32;
+    let (mut blob_sec, mut dir_off, mut is_v3, mut lo) = (ptr::null(), 0u64, false, 0u32);
     let mut hi = 0u32;
-    // SAFETY: resolves partition contribution span.
     let st = unsafe {
         query::sift_rs_f2a_v3_contrib_span(
             m,
@@ -102,7 +80,6 @@ pub(crate) unsafe fn v3_contrib_span_info(
         Err(st)
     }
 }
-
 pub(super) unsafe fn with_v3_months_slice<T>(
     part_cubes: *const crate::cube::abi::SiftScopeSectionC,
     bh: &SiftScopePartContribBlobHdrC,
@@ -110,7 +87,6 @@ pub(super) unsafe fn with_v3_months_slice<T>(
     err: *mut SiftErrBuf,
     f: impl FnOnce(&[u8]) -> Result<T, SiftStatus>,
 ) -> Result<T, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (owned, mb) = crate::f2::cube::bytes_view(
             part_cubes,
@@ -126,27 +102,23 @@ pub(super) unsafe fn with_v3_months_slice<T>(
         res
     }
 }
-
 pub(crate) mod query;
-
 pub use query::{sift_rs_f2a_v3_contrib_entry_at, sift_rs_f2a_v3_load_cold};
 pub(crate) use query::{v3_contrib_entry_at_inner, v3_contrib_span_inner};
-
 unsafe fn v3_merge_cube_acc(
     dst: *mut SiftScopeCubeAccC,
     have: &mut bool,
     src: &SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !*have {
-        // SAFETY: initializes `dst` with `src.shape`.
-        crate::try_status!(unsafe { scube_init_inner(dst, src.shape, err) });
-        *have = true;
+    unsafe {
+        if !*have {
+            crate::try_status!(scube_init_inner(dst, src.shape, err));
+            *have = true;
+        }
+        scube_merge_inner(dst, src, ptr::null(), err)
     }
-    // SAFETY: merges `src` into `dst`.
-    unsafe { scube_merge_inner(dst, src, ptr::null(), err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn v3_foreach_key_blob_bounds<F>(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -166,15 +138,13 @@ where
         *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus>,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(15);
         let mut hdr = ScopeKeyPartRouteHdrC::default();
         if !v3_route_read_hdr_inner(m, &mut hdr, err)? {
             return Ok(false);
         }
-        let mut lo = 0u32;
-        let mut hi = 0u32;
+        let (mut lo, mut hi) = (0u32, 0u32);
         crate::check_status(v3_route_key_range_inner(
             m, &hdr, key_ord, &mut lo, &mut hi, err,
         ))?;
@@ -234,7 +204,6 @@ where
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn v3_blob_month_cube(
     months_bytes: &[u8],
@@ -247,7 +216,6 @@ unsafe fn v3_blob_month_cube(
     have: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(16);
         for_each_month_blob_entry(months_bytes, nmonths, |mid, slice| {
@@ -273,7 +241,6 @@ unsafe fn v3_blob_month_cube(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn v3_key_cube_common(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -288,7 +255,6 @@ unsafe fn v3_key_cube_common(
     out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut have = false;
         let res = v3_foreach_key_blob_bounds(
@@ -350,11 +316,6 @@ unsafe fn v3_key_cube_common(
         }
     }
 }
-
-/// FFI entrypoint for `sift_v3_key_cube_needs`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -366,7 +327,6 @@ pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(17);
         let filt = month != SIFT_SCOPE_NO_MONTH;
@@ -381,11 +341,6 @@ pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
         }
     }
 }
-
-/// FFI entrypoint for `sift_v3_key_year_cube`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_key_year_cube(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -395,7 +350,6 @@ pub unsafe fn sift_rs_f2a_v3_key_year_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lo_m = (year - 2000) * 12;
         let hi_m = lo_m + 11;
@@ -410,7 +364,6 @@ pub unsafe fn sift_rs_f2a_v3_key_year_cube(
         }
     }
 }
-
 unsafe fn v3_fold_excl_blobs(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -420,7 +373,6 @@ unsafe fn v3_fold_excl_blobs(
     days_out: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: iterates blobs of `key_ord`.
     unsafe {
         v3_foreach_key_blob_bounds(
             m,
@@ -437,9 +389,7 @@ unsafe fn v3_fold_excl_blobs(
                     + u64::from(bh.all_len)
                     + u64::from(bh.months_len)
                     + u64::from(bh.days_len);
-                let mut owned = ptr::null_mut();
-                let mut eb = ptr::null();
-                // SAFETY: views excl blob bytes.
+                let (mut owned, mut eb) = (ptr::null_mut(), ptr::null());
                 let st = sift_f2a_bytes_view(
                     part_cubes.cast(),
                     off,
@@ -455,45 +405,36 @@ unsafe fn v3_fold_excl_blobs(
                 let mut em = core::mem::MaybeUninit::<SiftScopeMonthTableC>::zeroed();
                 let mut ed = core::mem::MaybeUninit::<SiftScopeDayTableC>::zeroed();
                 let mp = if months_out.is_null() {
-                    // SAFETY: initializes temporary month table.
                     sift_smonth_init(em.as_mut_ptr());
                     em.as_mut_ptr()
                 } else {
                     months_out
                 };
                 let dp = if days_out.is_null() {
-                    // SAFETY: initializes temporary day table.
                     sift_sday_init(ed.as_mut_ptr());
                     ed.as_mut_ptr()
                 } else {
                     days_out
                 };
-                // SAFETY: folds excluded blob.
                 let fold_res = l1_excl_fold_inner(eb, bh.excl_len, ea.as_mut_ptr(), mp, dp, err);
                 if !owned.is_null() {
-                    // SAFETY: frees view buffer.
                     pfree(owned);
                 }
                 if months_out.is_null() {
-                    // SAFETY: frees temporary month table.
                     sift_smonth_free(em.as_mut_ptr());
                 }
                 if days_out.is_null() {
-                    // SAFETY: frees temporary day table.
                     sift_sday_free(ed.as_mut_ptr());
                 }
                 let ok = fold_res?;
                 if !ok {
                     return Ok(false);
                 }
-                // SAFETY: `ea` was initialized on `Ok(true)`.
                 let mut ea = ea.assume_init();
                 let mut st = SiftStatus::Ok;
                 if !all_out.is_null() {
-                    // SAFETY: merges into `all_out`.
                     st = v3_merge_cube_acc(all_out, &mut *have_all, &ea, err);
                 }
-                // SAFETY: frees `ea`.
                 sift_scube_free(&mut ea);
                 if !st.is_ok() {
                     return Err(st);
@@ -503,7 +444,6 @@ unsafe fn v3_fold_excl_blobs(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn v3_days_scan(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -516,7 +456,6 @@ unsafe fn v3_days_scan(
     has_arr: *mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(18);
         if lo_day > hi_day {

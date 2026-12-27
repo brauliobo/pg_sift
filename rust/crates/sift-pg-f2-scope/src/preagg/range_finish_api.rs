@@ -1,27 +1,3 @@
-//! Direct C-ABI entrypoints replacing:
-//! - `src/col/f2/preagg/index_range.c` (`sift_preagg_merge_ranges`)
-//! - `src/col/f2/preagg/build_write_ranges.c` (`sift_preagg_write_ranges`)
-//! - `src/col/f2/preagg/spec_inputs.c` (`sift_preagg_spec_mark_inputs`)
-//! - `src/col/f2/preagg/merge_index_finish.c` (`sift_preagg_index_finish`)
-
-use crate::f2::preagg::overlay::sift_preagg_global_keep_root;
-use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
-use crate::host::sift_f2_store_attr_leaves;
-pub(crate) use crate::host::sift_meta_resolve_minor;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use sift_abi::format::SIFT_F2_FMT_2_4;
-
-use sift_f2_preagg::global_finish::SiftGlobalTally;
-
-use crate::host::host_alloc_bytes;
-use crate::shared::CPartIn;
-use crate::shared::CSecDirEntry;
-use crate::shared::CSecInput;
-use crate::shared::CSiftPart;
-use crate::shared::SiftPartDesc;
-
 use super::api::CPreaggMergePart;
 use super::api::build_idx::sift_preagg_write_payload;
 use super::api::cd_stamp::sift_preagg_rollup_partials;
@@ -44,14 +20,23 @@ use super::overlay::{
     sift_preagg_global_partial_carries, sift_preagg_global_step, sift_preagg_global_tally_add,
 };
 use super::plan::SiftPreaggPlan;
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-
+use crate::f2::preagg::overlay::sift_preagg_global_keep_root;
+use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
+use crate::host::host_alloc_bytes;
+use crate::host::sift_f2_store_attr_leaves;
+pub(crate) use crate::host::sift_meta_resolve_minor;
+use crate::preagg::derived::abi::{
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
+};
+use crate::shared::{CPartIn, CSecDirEntry, CSecInput, CSiftPart, SiftPartDesc};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_f2_preagg::global_finish::SiftGlobalTally;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
-
+use crate::f2::consts::{SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_SEC_FLAG_INLINE};
 use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GLOBAL_GEN, SIFT_PREAGG_GLOBAL, SIFT_PSTREAM_MERGE_ONLY,
 };
@@ -59,18 +44,12 @@ use crate::f2::preagg::common::{
     SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS,
     SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_PREAGG_GRANULE,
 };
-
-use crate::f2::consts::{SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_SEC_FLAG_INLINE};
-
 const SIFT_GLOBAL_DROP: c_int = 0;
 const SIFT_GLOBAL_REUSE: c_int = 1;
 const SIFT_GLOBAL_SUBTRACT_MEMBERS: c_int = 2;
 const SIFT_GLOBAL_SUBTRACT_ROWS: c_int = 3;
-
 const FIRST_LOW_INVALID_HEAP_ATTR: c_int = -7;
-
 type RangeReadFn = unsafe extern "C" fn(*const c_void, c_int) -> *const c_void;
-
 /// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/ffi.h`, 56 bytes).
 #[repr(C)]
 struct SiftPreaggMergePartC {
@@ -83,9 +62,7 @@ struct SiftPreaggMergePartC {
     remap: *const c_void,
     remap_arg: *const c_void,
 }
-
 const _: () = assert!(size_of::<SiftPreaggMergePartC>() == 48);
-
 #[repr(C)]
 struct RangeInputs {
     index: *mut sift_abi::HostRel,
@@ -94,7 +71,6 @@ struct RangeInputs {
     arg: *const c_void,
     ncols: c_int,
 }
-
 /// C-ABI mirror of `SiftDerivedBase` (`src/col/f2/derived/derived.h`, 32 bytes).
 #[repr(C)]
 struct SiftDerivedBaseC {
@@ -103,7 +79,6 @@ struct SiftDerivedBaseC {
     leaf: *mut i16,
     required: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/preagg/ffi.h`, prefix).
 #[repr(C)]
 struct SiftDerivedOutputPrefix {
@@ -111,7 +86,6 @@ struct SiftDerivedOutputPrefix {
     sort: *mut c_void,
     pending: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/journal.h`).
 #[repr(C)]
 struct SiftPreaggDvStateC {
@@ -120,7 +94,6 @@ struct SiftPreaggDvStateC {
     cap: c_int,
     deltas: *mut c_void,
 }
-
 #[derive(Default)]
 struct PreaggSpecInfo {
     granularity: c_int,
@@ -130,7 +103,6 @@ struct PreaggSpecInfo {
     plan: *const SiftPreaggPlan,
     input_leaves_ptr: *mut *mut sift_abi::PgBitmapset,
 }
-
 unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, core::mem::zeroed(), |d: &mut SiftPartDesc| {
@@ -138,7 +110,6 @@ unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) 
         })
     }
 }
-
 unsafe fn sift_part_in_memory(
     rel: *mut sift_abi::HostRel,
     part_in: *const CPartIn,
@@ -146,10 +117,8 @@ unsafe fn sift_part_in_memory(
 ) -> *const sift_pg_col::host::types::CSiftPart {
     unsafe { crate::host::sift_part_in_memory(rel, part_in, desc.cast()).cast_const() }
 }
-
 #[inline]
 unsafe fn read_spec_info(spec: *const c_void) -> PreaggSpecInfo {
-    // SAFETY: `spec` points to `CPreaggIndexSpec`.
     unsafe {
         let s = spec.cast::<super::api::abi::CPreaggIndexSpec>();
         PreaggSpecInfo {
@@ -162,17 +131,13 @@ unsafe fn read_spec_info(spec: *const c_void) -> PreaggSpecInfo {
         }
     }
 }
-
 unsafe extern "C" {
-
     fn bms_add_range(
         a: *mut sift_abi::PgBitmapset,
         lower: c_int,
         upper: c_int,
     ) -> *mut sift_abi::PgBitmapset;
-
 }
-
 use crate::f2::preagg::common::{bms_add_member, bms_next_member};
 #[inline]
 unsafe fn sift_uncommitted_guard_track_part(
@@ -180,20 +145,15 @@ unsafe fn sift_uncommitted_guard_track_part(
     part: *const SiftPartDesc,
     part_id: u32,
 ) {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe {
         crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), part_id)
     }
 }
 use crate::f2::preagg::common::sift_manifest_new_gen;
-
-use sift_pg_core::sys::runtime::spool::sift_spool_len;
-use sift_pg_core::sys::runtime::spool::sift_spool_rewind;
-use sift_pg_core::sys::runtime::spool::sift_spool_seek;
-use sift_pg_core::sys::runtime::spool::sift_spool_spilled;
-
+use sift_pg_core::sys::runtime::spool::{
+    sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled,
+};
 unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> CPreaggMergePart {
-    // SAFETY: `arg` points to stack `RangeInputs`, `at` is in bounds; zero live `Drop` locals.
     unsafe {
         let inputs = &*arg.cast::<RangeInputs>();
         let range = &*inputs.ranges.add(at as usize);
@@ -220,11 +180,6 @@ unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> CPreaggMerg
         }
     }
 }
-
-/// Merges staged preagg ranges into one section (`sift_preagg_merge_ranges`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_preagg_merge_ranges(
     index: *mut sift_abi::HostRel,
     spec: *const c_void,
@@ -234,7 +189,6 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
     arg: *const c_void,
     len: &mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let info = read_spec_info(spec);
         let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32
@@ -259,7 +213,6 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
         } else {
             info.granularity
         };
-
         sift_preagg_merge_inputs(
             read_range_cb,
             (&raw const inputs).cast::<c_void>(),
@@ -272,7 +225,6 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
         )
     }
 }
-
 unsafe fn write_one_range(
     index: *mut sift_abi::HostRel,
     part: &SiftPartDesc,
@@ -282,7 +234,6 @@ unsafe fn write_one_range(
     partials: CSecInput,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
         let gran_links = (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
@@ -326,11 +277,6 @@ unsafe fn write_one_range(
         sift_derived_append(build.cast(), &record);
     }
 }
-
-/// Writes merged or per-range preagg payloads (`sift_preagg_write_ranges`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_write_ranges(
     index: *mut sift_abi::HostRel,
@@ -342,7 +288,6 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
     arg: *const c_void,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (info, part, link_mode, first_gran_rows) = (
             read_spec_info(spec),
@@ -352,7 +297,6 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
         );
         let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
         let mut wp = SiftWriteRangesPlanC::default();
-
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_plan_write_ranges(
                 info.granularity as u8,
@@ -363,7 +307,6 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
                 &mut wp,
             )
         });
-
         let mut whole = SiftPreaggRangeC {
             granule_rows: first_gran_rows,
             rows: part.nrows,
@@ -409,14 +352,8 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
         }
     }
 }
-
-/// Marks input leaves required by a `SiftPreaggIndexSpec` (`sift_preagg_spec_mark_inputs`).
-///
-/// # Safety
-/// `spec` and `base` must be valid.
 pub(crate) unsafe fn sift_preagg_spec_mark_inputs(spec: *mut c_void, base: *const c_void) {
     f2c_phase_visit(F2C_PV_MARK_INPUTS);
-    // SAFETY: reads spec/plan/base metadata and updates PG `Bitmapset` with zero live `Drop` locals.
     unsafe {
         let info = read_spec_info(spec);
         let plan = &*info.plan;
@@ -467,11 +404,6 @@ pub(crate) unsafe fn sift_preagg_spec_mark_inputs(spec: *mut c_void, base: *cons
         *info.input_leaves_ptr = leaves;
     }
 }
-
-/// Finalizes global / lookup preagg index ledgers (`sift_preagg_index_finish`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_finish(
     index: *mut sift_abi::HostRel,
@@ -480,7 +412,6 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
     build: *mut SiftDerivedBuildPrefix,
 ) {
     f2c_phase_visit(F2C_PV_PREAGG_INDEX_FINISH);
-    // SAFETY: reads `spec` and `build` with zero live `Drop` locals.
     unsafe {
         let info = read_spec_info(opaque);
         if info.has_lookup {
@@ -641,7 +572,6 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                         let new_gen = sift_manifest_new_gen(index, 1);
                         record.link.derived_gen = new_gen;
                         part_in.part_gen = new_gen;
-                        // `_pad3` byte 0 is `bool compress_sections` in `SiftPartIn`.
                         part_in._pad3 = 1;
                         record.part = sift_part_write(index, &part_in);
                         #[cfg(feature = "testing")]

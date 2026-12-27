@@ -1,5 +1,3 @@
-//! Scope unnest execution and parallel stream FFI (`f2::scope::unnest`).
-
 pub mod arms;
 pub mod core;
 pub mod dict_map;

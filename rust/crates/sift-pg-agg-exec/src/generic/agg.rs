@@ -1,10 +1,8 @@
+use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_char, c_int, c_void};
-
-use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 const AGGGEN_GROUP_BYTES: f64 = 128.0;
 const GEN_TMP_ROW_BYTES: usize = 1 << 20;
-
 /// C-ABI mirror of `PctF8Rec` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -13,7 +11,6 @@ pub struct CPctF8Rec {
     pub pad: u32,
     pub val: f64,
 }
-
 /// C-ABI mirror of `TdBandGroup`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -27,12 +24,10 @@ pub struct CTdBandGroup {
     pub below: i64,
     pub nvals: u32,
 }
-
 const _: () = {
     assert!(core::mem::size_of::<CPctF8Rec>() == 16);
     assert!(core::mem::size_of::<CTdBandGroup>() == 56);
 };
-
 #[inline]
 fn f8_cmp_ord(a: f64, b: f64) -> Ordering {
     if a.is_nan() {
@@ -51,8 +46,6 @@ fn f8_cmp_ord(a: f64, b: f64) -> Ordering {
         Ordering::Equal
     }
 }
-
-/// Pure NaN-last float8 comparator matching `f8_cmp_pure`.
 pub fn gen_f8_cmp(a: f64, b: f64) -> c_int {
     match f8_cmp_ord(a, b) {
         Ordering::Less => -1,
@@ -60,11 +53,6 @@ pub fn gen_f8_cmp(a: f64, b: f64) -> c_int {
         Ordering::Greater => 1,
     }
 }
-
-/// Raw block-sort comparator for `PctF8Rec` (`cmp_pct_f8`), passed by pointer to `sift_bsort_begin_raw`.
-///
-/// # Safety
-/// `pa`, `pb` must point to 16-byte `CPctF8Rec` records; `arg` must point to a `bool` (`desc`).
 pub unsafe extern "C" fn gen_cmp_pct_f8(
     pa: *const u8,
     _la: u32,
@@ -77,11 +65,9 @@ pub unsafe extern "C" fn gen_cmp_pct_f8(
     if ak0 != bk0 {
         return if ak0 < bk0 { -1 } else { 1 };
     }
-    // SAFETY: caller passes pointers to `CPctF8Rec` and `bool desc`.
     let (desc, va, vb) = unsafe {
         let d = *arg.cast::<bool>();
-        let mut a = 0.0f64;
-        let mut b = 0.0f64;
+        let (mut a, mut b) = (0.0f64, 0.0f64);
         core::ptr::copy_nonoverlapping(pa.add(8), (&raw mut a).cast::<u8>(), 8);
         core::ptr::copy_nonoverlapping(pb.add(8), (&raw mut b).cast::<u8>(), 8);
         (d, a, b)
@@ -89,11 +75,6 @@ pub unsafe extern "C" fn gen_cmp_pct_f8(
     let c = gen_f8_cmp(va, vb);
     if desc { -c } else { c }
 }
-
-/// Checks whether a `pg_catalog` aggregate's transition state grows unboundedly with group size.
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated C string.
 pub unsafe fn gen_unbounded_builtin(name: *const c_char) -> bool {
     const GROWING: [&str; 16] = [
         "array_agg",
@@ -116,12 +97,9 @@ pub unsafe fn gen_unbounded_builtin(name: *const c_char) -> bool {
     if name.is_null() {
         return false;
     }
-    // SAFETY: caller passes valid NUL-terminated string.
     let s = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
     GROWING.contains(&s)
 }
-
-/// Checks whether non-spillable generic aggregate groups fit `hash_mem_limit`.
 pub fn gen_fits(
     has_gen: bool,
     groups: f64,
@@ -137,13 +115,9 @@ pub fn gen_fits(
         && groups * ((slot_sz + 1) as f64 + f64::from(naggs) * (acc_sz as f64) + AGGGEN_GROUP_BYTES)
             <= hash_mem_limit as f64
 }
-
-/// Checks whether an `AggAcc.n` flags word carries an initialized non-null state.
 pub fn gen_carries_value(acc_n: i64) -> bool {
     (acc_n & AGGGEN_INIT) != 0 && (acc_n & AGGGEN_NULL) == 0
 }
-
-/// Computes temporary per-row memory reset threshold for `agg_gen_fold`.
 pub fn gen_tmp_reset_thresh(limit: u64) -> usize {
     if limit != u64::MAX {
         GEN_TMP_ROW_BYTES.min(((limit / 8) as usize).max(32 * 1024))
@@ -151,8 +125,6 @@ pub fn gen_tmp_reset_thresh(limit: u64) -> usize {
         GEN_TMP_ROW_BYTES
     }
 }
-
-/// Computes per-sort `work_mem` share in KiB.
 pub fn gen_sort_share_kb(work_mem_kb: c_int, n_sorted: c_int) -> c_int {
     (work_mem_kb / n_sorted.max(1)).max(64)
 }

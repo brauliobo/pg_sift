@@ -1,17 +1,6 @@
-//! Live C-ABI FFI cutover for `src/col/f2/agg/unnest/two_stream.c`.
-//!
-//! Owns `StreamFold` (per-arm cell hash tables, open-addressing rehashing, rollup DAG
-//! `finish_fact`, `stream_serial`, `stream_batch`, and `stream_scan`) in Rust while
-//! delegating PG executor/spine/explain calls to `SIFT_HOST_TRY`-guarded leaf hooks.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::unnest::parallel_streams::two_stream_mix64;
-
 use crate::f2::scope::common::Datum;
+use crate::f2::scope::common::STREAM_HASH_MIN;
+pub(crate) use crate::f2::scope::common::STREAM_INIT_CELLS;
 use crate::f2::scope::unnest::two::outer::{
     CStreamParContResult, CStreamParValue, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
     sift_rs_two_stream_outer_emit, sift_two_stream_outer_add_words, sift_two_stream_outer_can_fit,
@@ -19,18 +8,18 @@ use crate::f2::scope::unnest::two::outer::{
 };
 use crate::f2::scope::unnest::two::par_fold::CStreamParPlanInfo;
 use crate::shared::CSiftVec;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::unnest::parallel_streams::two_stream_mix64;
 use sift_pg_base::abi::sift_types::CAggAcc;
-
-use crate::f2::scope::common::STREAM_HASH_MIN;
-pub(crate) use crate::f2::scope::common::STREAM_INIT_CELLS;
-
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct StreamCell {
     pub(crate) key: [Datum; SIFT_AGG_MAX_KEYS],
     pub(crate) valid: u32,
     pub(crate) acc: [CAggAcc; STREAM_MAX_AGGS],
 }
-
 #[derive(Debug)]
 pub(crate) struct StreamArmCells {
     pub(crate) cells: Vec<StreamCell>,
@@ -38,7 +27,6 @@ pub(crate) struct StreamArmCells {
     pub(crate) ht: Vec<u32>,
     pub(crate) ht_dirty: bool,
 }
-
 impl StreamArmCells {
     pub(crate) fn new() -> Self {
         Self {
@@ -48,7 +36,6 @@ impl StreamArmCells {
             ht_dirty: false,
         }
     }
-
     fn reset(&mut self) {
         self.cells.clear();
         if self.ht_dirty {
@@ -57,7 +44,6 @@ impl StreamArmCells {
         }
     }
 }
-
 pub(crate) struct StreamFoldState {
     pub(crate) plan: *const c_void,
     pub(crate) info: CStreamParPlanInfo,
@@ -88,13 +74,11 @@ pub(crate) struct StreamFoldState {
     pub(crate) err: *mut SiftErrBuf,
     pub(crate) cb_status: SiftStatus,
 }
-
 pub(crate) use crate::f2::scope::unnest::two_plan::driver::{
     ts_can_add_inner, ts_cov_inner, ts_emit_par_row, ts_finalize_cell, ts_first_row_id,
     ts_fold_output, ts_genkeys_prep, ts_scan_driver, ts_serial_rows,
 };
 pub(crate) use crate::f2::scope::unnest::two_plan::t_pg_explain;
-
 #[inline]
 fn hash_cell_key(key: &[Datum; SIFT_AGG_MAX_KEYS], valid: u32, compare: u32) -> u64 {
     let mut h = two_stream_mix64(u64::from(valid));
@@ -108,7 +92,6 @@ fn hash_cell_key(key: &[Datum; SIFT_AGG_MAX_KEYS], valid: u32, compare: u32) -> 
     }
     h
 }
-
 #[inline]
 fn cell_keys_match(
     c: &StreamCell,
@@ -129,7 +112,6 @@ fn cell_keys_match(
     }
     true
 }
-
 impl StreamFoldState {
     fn arm_rehash(&mut self, arm: usize, new_ht_cap: usize) -> bool {
         let id_mask = !(1u32 << (self.info.base_id as u32));
@@ -153,7 +135,6 @@ impl StreamFoldState {
         self.cell_bytes = self.cell_bytes - old_bytes + new_bytes;
         true
     }
-
     pub(crate) fn find_cell(
         &mut self,
         arm: usize,
@@ -242,9 +223,7 @@ impl StreamFoldState {
         }
         Some(idx)
     }
-
     pub(crate) fn finish_fact(&mut self) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if self.cb_status != SiftStatus::Ok {
                 return;
@@ -285,7 +264,6 @@ impl StreamFoldState {
                     }
                 }
             }
-
             if !self.outer.is_null() {
                 let mut total_cells = 0u32;
                 for a in 0..narms {
@@ -366,7 +344,6 @@ impl StreamFoldState {
                     self.outer_fact = 0;
                 }
             }
-
             for a in 0..narms {
                 if ((self.active_arms >> a) & 1) != 0 {
                     for c in 0..self.arms[a].cells.len() {
@@ -410,7 +387,6 @@ impl StreamFoldState {
             self.have_fact = false;
         }
     }
-
     fn fold_output(
         &mut self,
         a: i32,
@@ -439,7 +415,6 @@ impl StreamFoldState {
             )
         }
     }
-
     pub(crate) fn emit_par_row(
         &mut self,
         a: i32,

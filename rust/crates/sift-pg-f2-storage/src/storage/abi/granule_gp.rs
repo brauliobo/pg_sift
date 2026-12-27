@@ -1,5 +1,9 @@
-//! Shared C-ABI mirrors and arena/host-safe hooks for (`src/col/granule/*`).
-
+use crate::f2::storage::abi::base::{CColIn, CColPred};
+use crate::f2::storage::abi::granule::{
+    CChunk, CChunkRef, CExcHeader, CFsstChunk, CGranuleDict, CGranulePartDict, CGranuleView,
+    CStringInfoData,
+};
+use crate::shred::SiftLikeNeedle;
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_abi::agg::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL,
@@ -19,130 +23,94 @@ pub use sift_abi::col::{
 pub use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS,
 };
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::f2::storage::abi::base::{CColIn, CColPred};
-use crate::f2::storage::abi::granule::{
-    CChunk, CChunkRef, CExcHeader, CFsstChunk, CGranuleDict, CGranulePartDict, CGranuleView,
-    CStringInfoData,
-};
-use crate::shred::SiftLikeNeedle;
-use sift_pg_core::sys::simd::agg_kern::SiftStrView;
-
 pub use sift_pg_col::host::types::{
     CArena, CArenaErr, CArenaScope, CArrayLayout, CCTest, CCfiltPred, CFsstHashSlot, CFsstNeedle,
     CFsstPredCache, CGranVecCursor, CR3ColDef, CR3DictEnc, CR3DictPredCache, CSiftVec, CStrMemo,
     CStrMemoEnt, CStrOwn, CVariantExcEntry, CVariantExcStream, SIFT_STR_MEMO_MAX,
 };
-
+use sift_pg_core::sys::simd::agg_kern::SiftStrView;
 #[inline]
 pub(crate) fn col_in_key_leaf(col: &CColIn) -> bool {
     col._pad1 != 0
 }
-
 #[inline]
 pub(crate) fn col_in_xpay(col: &CColIn) -> *const *const c_char {
     col._res0.cast()
 }
-
 #[inline]
 pub(crate) fn col_in_xplen(col: &CColIn) -> *const u32 {
     col._res1.cast()
 }
-
 #[inline]
 pub(crate) fn col_in_promo(col: &CColIn) -> *const c_void {
     let mut raw = [0u8; 8];
     raw.copy_from_slice(&col._tail[7..15]);
     usize::from_ne_bytes(raw) as *const c_void
 }
-
 #[inline]
 pub(crate) fn view_hdr_chunks(v: &CGranuleView) -> *const CChunkRef {
-    // SAFETY: `SiftGranuleHeader` is immediately followed by flexible `chunks[]`.
     unsafe { v.hdr.add(1).cast::<CChunkRef>() }
 }
-
 #[inline]
 pub(crate) fn chunk_zeroed() -> CChunk {
-    // SAFETY: all-zero `CChunk` is valid (null pointers, zero ints).
     unsafe { core::mem::zeroed() }
 }
-
 #[inline]
 pub(crate) fn fsst_chunk_zeroed() -> CFsstChunk {
-    // SAFETY: all-zero `CFsstChunk` is valid.
     unsafe { core::mem::zeroed() }
 }
-
 #[inline]
 pub(crate) fn granule_dict_zeroed() -> CGranuleDict {
-    // SAFETY: all-zero `CGranuleDict` is valid.
     unsafe { core::mem::zeroed() }
 }
-
 #[inline]
 pub(crate) fn like_needle_zeroed() -> SiftLikeNeedle {
-    // SAFETY: all-zero `SiftLikeNeedle` is valid before `sift_like_needle_borrow`.
     unsafe { core::mem::zeroed() }
 }
-
 #[inline]
 pub(crate) fn chunk_raw(c: &CChunk) -> *const c_char {
     c._raw.cast_const().cast::<c_char>()
 }
-
 #[inline]
 pub(crate) fn chunk_set_raw(c: &mut CChunk, p: *const c_char) {
     c._raw = p.cast_mut().cast();
 }
-
 #[inline]
 pub(crate) fn chunk_exc_len(c: &CChunk) -> u32 {
     (c._f48 as usize) as u32
 }
-
 #[inline]
 pub(crate) fn chunk_set_exc_len(c: &mut CChunk, len: u32) {
     c._f48 = (len as usize) as *mut c_void;
 }
-
 #[inline]
 pub(crate) fn chunk_keyp(c: &CChunk) -> *const CKeyPresentHdr {
     c._f56.cast_const().cast::<CKeyPresentHdr>()
 }
-
 #[inline]
 pub(crate) fn chunk_set_keyp(c: &mut CChunk, p: *const CKeyPresentHdr) {
     c._f56 = p.cast_mut().cast();
 }
-
 #[inline]
 pub(crate) fn part_dict_zstd(pd: &CGranulePartDict) -> *const c_void {
     pd._tail
 }
-
 pub const SIFT_CHUNK_RAW_MAX: u32 = 1_073_741_815;
 pub use crate::f2::storage::abi::consts::SIFT_CHUNK_WIDE_STR_MIN;
 pub const SIFT_DICT_GRANULE_MAX: u32 = 65536;
-
 pub use crate::f2::consts::SIFT_DICT_PART_MAX;
 pub const SIFT_EXC_SPARSE_MAX: u32 = 511;
 pub const SIFT_EXC_MASK_WORDS: usize = 128;
 pub const SIFT_EXC_MASK_MIN_ROWS: i32 = 2048;
-
 pub use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
-
+pub use crate::f2::storage::abi::consts::SIFT_CHUNK_OWN_RAW;
 pub use crate::f2::storage::abi::consts::{
     SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
     SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
 };
-
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_OWN_RAW;
 pub const SIFT_CHUNK_OWN_VALID: u8 = 2;
 pub const SIFT_CHUNK_OWN_EXC: u8 = 4;
-
 pub use crate::abi::consts::{SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE};
 pub use crate::f2::storage::abi::consts::{
     SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_MASK, SIFT_ENC_PART_DICT,
@@ -150,7 +118,6 @@ pub use crate::f2::storage::abi::consts::{
 pub const SIFT_ENC_KEY_EQ_VALID: u16 = 8192;
 pub const SIFT_ENC_KEY_HAS_MASK: u16 = 16384;
 pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_ENC_KEY_ANY};
-
 pub const SIFT_CENC_INT_FOR: u16 = 2;
 pub const SIFT_CENC_INT_DELTA: u16 = 3;
 pub const SIFT_CENC_INT_CONST: u16 = 4;
@@ -171,92 +138,67 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_CENC_FIXED16, SIFT_CENC_KEY_PRESENT, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
 };
 pub const SIFT_CENC_ALP_RD: u16 = 25;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_PROMO;
-
 pub use crate::abi::consts::SIFT_CHINT_F4;
+pub use crate::abi::consts::{SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 pub use crate::f2::consts::{SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST};
+pub use crate::f2::storage::abi::consts::SIFT_CCM_LAYER;
+pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_PROMO;
 pub use crate::f2::storage::abi::consts::{
     SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64, SIFT_CHINT_NUM128,
     SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
 };
-
-pub use crate::abi::consts::{SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
-
-pub use crate::f2::storage::abi::consts::SIFT_CCM_LAYER;
-
 pub const SIFT_CCN_CONST: u8 = 1;
 pub const SIFT_CCN_FORBIT: u8 = 2;
 pub const SIFT_CCN_DELTA: u8 = 4;
 pub const SIFT_CCN_RLE: u8 = 5;
 pub const SIFT_CCN_ALP: u8 = 7;
 pub const SIFT_CCN_WRAP: u8 = 8;
-
 pub const SIFT_CC_INT: i32 = 0;
 pub const SIFT_CC_F4: i32 = 1;
 pub const SIFT_CC_F8: i32 = 2;
-
 pub const SVAR_JSONB_SCALAR: u8 = 0;
 pub const SVAR_JSONB_DOC: u8 = 2;
-
 pub const SIFT_KP_ARRAY16: u16 = 1;
 pub const SIFT_KP_NEG_ARRAY16: u16 = 2;
 pub const SIFT_KP_BITMAP: u16 = 3;
-
 pub const SIFT_ALP_RD_DICT: usize = 8;
 pub const SIFT_ALP_RD_MIN_LEFT: i32 = 8;
 pub const SIFT_ALP_RD_MAX_LEFT: i32 = 16;
 pub const SIFT_ALPRD_HAS_EXC: u8 = 1;
 pub const SIFT_ALPRD_MAX_TZ: u32 = 48;
-
+pub use crate::f2::consts::{SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_WORDS};
 pub use crate::f2::storage::abi::consts::{
     SIFT_CFILT_ALL_FALSE, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
 };
-
-pub use crate::f2::consts::SIFT_CFILT_WORDS;
-
-pub use crate::f2::consts::SIFT_CFILT_DENSE_WORDS;
-
 pub const SIFT_CF_FALSE: c_int = 0;
 pub const SIFT_CF_TRUE: c_int = 1;
 pub const SIFT_CFT_SET: c_int = 4;
 pub const SIFT_CFT_MEMBER: c_int = 6;
-
 pub const FILTER_NONE: c_int = 0;
 pub const FILTER_NONNULL: c_int = 1;
 pub const FILTER_RANGE: c_int = 2;
 pub const FILTER_NOT_RANGE: c_int = 3;
 pub const FILTER_SET: c_int = 7;
 pub const FILTER_NOT_SET: c_int = 8;
-
 pub const SIFT_LIKE_YES: c_int = 1;
 pub const SIFT_LIKE_MAYBE: c_int = 2;
-
 pub use crate::f2::storage::abi::consts::{SIFT_SEL_SLACK, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-
 pub const SIFT_MASK_ALL_ZERO: c_int = 0;
-
-pub use crate::f2::consts::SIFT_MASK_ALL_ONE;
-
-pub use crate::f2::consts::SIFT_MASK_BITS;
-
-pub use crate::f2::consts::SIFT_CFSTAT_PACKED_PASSES;
+pub use crate::f2::consts::{SIFT_CFSTAT_PACKED_PASSES, SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
 pub const SIFT_CFSTAT_FULL_DECODED_ARRAYS: c_int = 1;
 pub const SIFT_CFSTAT_BLOCKS_TOUCHED: c_int = 2;
 pub const SIFT_CFSTAT_BLOCKS_DECODED: c_int = 3;
 pub const SIFT_CFSTAT_BLOCKS_SKIPPED: c_int = 4;
 pub const SIFT_CFSTAT_EMPTY_MASK_EVALS: c_int = 5;
 pub const SIFT_CFSTAT_DICT_RECHECK_EMITTED: c_int = 6;
-
 #[inline]
 pub fn tier_is_cold(tier: c_int) -> bool {
     tier >= SIFT_TIER_WARM_L1
 }
-
 #[inline]
 pub fn cc_cap32(n: u32) -> usize {
     (n as usize).div_ceil(32) * 32 + 16
 }
-
 #[inline]
 pub fn vec_cell_size(t: c_int) -> usize {
     match t as u32 {
@@ -267,7 +209,6 @@ pub fn vec_cell_size(t: c_int) -> usize {
         _ => 16,
     }
 }
-
 #[inline]
 pub fn exc_kind(tag: u8) -> u8 {
     if tag == SIFT_COLTAG_OBJECT || tag == SIFT_COLTAG_ARRAY || tag == SIFT_COLTAG_NONE {
@@ -276,7 +217,6 @@ pub fn exc_kind(tag: u8) -> u8 {
         SVAR_JSONB_SCALAR
     }
 }
-
 #[inline]
 pub fn exc_mask_bytes(flags: u16) -> usize {
     if (flags & 1) != 0 {
@@ -285,7 +225,6 @@ pub fn exc_mask_bytes(flags: u16) -> usize {
         0
     }
 }
-
 #[inline]
 pub fn exc_block_len(h: &CExcHeader) -> u64 {
     let hdr = core::mem::size_of::<CExcHeader>() as u64;
@@ -297,7 +236,6 @@ pub fn exc_block_len(h: &CExcHeader) -> u64 {
             + crate::f2::storage::common::maxalign_u64(h.payload_bytes as u64)
     }
 }
-
 /// C-ABI mirror of `SiftCcInfo` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -313,7 +251,6 @@ pub struct CCcInfo {
     pub bytes: u32,
     pub _pad2: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CKeyPresentHdr {
@@ -321,7 +258,6 @@ pub struct CKeyPresentHdr {
     pub count: u16,
     pub npresent: u32,
 }
-
 /// C-ABI mirror of `SiftAlpRd` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -339,7 +275,6 @@ pub struct CAlpRd {
     pub dict: [u16; SIFT_ALP_RD_DICT],
     pub _pad: u32,
 }
-
 impl Default for CAlpRd {
     fn default() -> Self {
         Self {
@@ -358,7 +293,6 @@ impl Default for CAlpRd {
         }
     }
 }
-
 /// C-ABI mirror of `SiftChunkSplice` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -367,7 +301,6 @@ pub struct CChunkSplice {
     pub len: u32,
     pub p: *const c_char,
 }
-
 /// C-ABI mirror of `SiftChunkSplices` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -377,7 +310,6 @@ pub struct CChunkSplices {
     pub _pad: c_int,
     pub bytes: u64,
 }
-
 /// C-ABI mirror of `SiftCfTest` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -393,7 +325,6 @@ pub struct CCfTest {
     pub nmember: u32,
     pub _pad2: u32,
 }
-
 pub use crate::f2::storage::root::stor::sift_r3_cf_cc_note;
 pub use sift_pg_col::gran::host::{
     sift_r3_alloc_aligned, sift_r3_alp_put_try, sift_r3_arena_enter, sift_r3_arena_fill_err,
@@ -404,7 +335,6 @@ pub use sift_pg_col::gran::host::{
     sift_r3_f2_str_verdict_try, sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try,
     sift_r3_mask_to_sel16, sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
 };
-
 unsafe extern "C" {
     #[link_name = "sift_cfstr_memo_active"]
     fn sift_cfstr_memo_active_raw() -> *const c_void;
@@ -417,32 +347,18 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 pub use crate::host::{sift_cc_close, sift_cc_rs_handle};
-
-/// Typed wrapper over `sift_cfstr_memo_active` matching `f2d_storage_ffi`'s `*const c_void` extern.
-///
-/// # Safety
-/// Must be called on the PostgreSQL backend thread.
 #[inline]
 pub unsafe fn sift_cfstr_memo_active() -> *mut CStrMemo {
     unsafe { sift_cfstr_memo_active_raw().cast::<CStrMemo>().cast_mut() }
 }
-
 pub use crate::codec_policy::sift_cc_policy_default;
 pub use crate::f2::storage::codec::granule_float::{sift_alp_npatch, sift_f8_est_alp};
-
 pub use crate::host::sift_colz_decompress;
-
-/// # Safety
-/// Caller upholds `sift_f2_undecided` invariants.
 #[inline]
 pub unsafe fn sift_f2_undecided(def: *const CR3ColDef, p: *const CColPred) -> bool {
     unsafe { crate::host::sift_f2_undecided(def.cast(), p.cast()) }
 }
-
-/// # Safety
-/// Caller upholds `sift_fsst_train` invariants.
 #[inline]
 pub unsafe fn sift_fsst_train(
     t: *mut c_void,
@@ -453,16 +369,10 @@ pub unsafe fn sift_fsst_train(
 ) {
     unsafe { crate::codec::sift_fsst_train(t.cast(), p, len, nn as u32, permille) }
 }
-
-/// # Safety
-/// Caller upholds `sift_fsst_encode` invariants.
 #[inline]
 pub unsafe fn sift_fsst_encode(t: *const c_void, s: *const c_char, len: u32, out: *mut u8) -> u32 {
     unsafe { crate::codec::sift_fsst_encode(t.cast(), s, len, out) }
 }
-
-/// # Safety
-/// Caller upholds `sift_fsst_encode_safe_prefix` invariants.
 #[inline]
 pub unsafe fn sift_fsst_encode_safe_prefix(
     t: *const c_void,
@@ -473,63 +383,42 @@ pub unsafe fn sift_fsst_encode_safe_prefix(
 ) -> u32 {
     unsafe { crate::codec::sift_fsst_encode_safe_prefix(t.cast(), s, len, out, raw_out) }
 }
-
-/// # Safety
-/// Caller upholds `sift_fsst_decode` invariants.
 #[inline]
 pub unsafe fn sift_fsst_decode(t: *const c_void, coded: *const u8, len: u32, out: *mut u8) -> u32 {
     unsafe { crate::codec::sift_fsst_decode(t.cast(), coded, len, out) }
 }
-
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn sift_r3_mcxt_current() -> *mut sift_abi::HostMemCtx {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { crate::host::sift_cpg_mcxt_current() }
 }
-
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn sift_r3_mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { crate::host::sift_cpg_mcxt_switch(cx) }
 }
-
-/// Constructs an inline/pointer `SiftStrView` matching `sift_vstr_make`.
 #[inline]
 pub fn vstr_make(p: *const c_char, len: u32) -> SiftStrView {
-    let mut prefix = [0u8; 4];
-    let u = if len > 12 {
-        if !p.is_null() {
-            // SAFETY: caller guarantees `p` has at least `len > 12` readable bytes.
-            let pfx = unsafe { core::slice::from_raw_parts(p.cast::<u8>(), 4) };
-            prefix.copy_from_slice(pfx);
-        }
-        (p as usize) as u64
-    } else if len > 0 && !p.is_null() {
-        let mut inline_bytes = [0u8; 12];
-        // SAFETY: caller guarantees `p` has `len <= 12` readable bytes.
-        let src = unsafe { core::slice::from_raw_parts(p.cast::<u8>(), len as usize) };
-        inline_bytes[..len as usize].copy_from_slice(src);
-        prefix.copy_from_slice(&inline_bytes[0..4]);
-        let mut tail = [0u8; 8];
-        tail.copy_from_slice(&inline_bytes[4..12]);
-        u64::from_ne_bytes(tail)
-    } else {
-        0
-    };
-    SiftStrView { len, prefix, u }
+    unsafe {
+        let mut prefix = [0u8; 4];
+        let u = if len > 12 {
+            if !p.is_null() {
+                let pfx = core::slice::from_raw_parts(p.cast::<u8>(), 4);
+                prefix.copy_from_slice(pfx);
+            }
+            (p as usize) as u64
+        } else if len > 0 && !p.is_null() {
+            let mut inline_bytes = [0u8; 12];
+            let src = core::slice::from_raw_parts(p.cast::<u8>(), len as usize);
+            inline_bytes[..len as usize].copy_from_slice(src);
+            prefix.copy_from_slice(&inline_bytes[0..4]);
+            let mut tail = [0u8; 8];
+            tail.copy_from_slice(&inline_bytes[4..12]);
+            u64::from_ne_bytes(tail)
+        } else {
+            0
+        };
+        SiftStrView { len, prefix, u }
+    }
 }
-
-/// Compresses `src[..src_len]` into `dst[..dst_cap]` via `sift_host_{lz4,zstd}_compress`,
-/// returning the compressed byte length or `0` on failure / unavailable codec.
-///
-/// # Safety
-/// `src` must be readable for `src_len` bytes and `dst` writable for `dst_cap` bytes.
 #[inline]
 pub unsafe fn host_colz_compress(
     alg: c_int,
@@ -539,7 +428,6 @@ pub unsafe fn host_colz_compress(
     dst: *mut c_void,
     dst_cap: usize,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut out_len = 0usize;
         let mut eb = SiftErrBuf::zeroed();

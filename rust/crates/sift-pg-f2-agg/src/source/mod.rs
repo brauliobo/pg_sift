@@ -1,5 +1,3 @@
-//! Format 2 analytical source readers, predicates, datum sinks, store planning, and totals.
-
 pub mod check_aux_api;
 pub mod check_sections;
 pub mod col_delta;

@@ -1,39 +1,32 @@
-//! Rust migration of `src/col/f2/agg/bridge.c` (part 1):
-//! ABI mirrors, parallel morsel cursor, key/time/zone pruning setup, `F2Eval` API,
-//! and `sift_f2_agg_index_open`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
-pub(crate) use sift_pg_agg_abi::f2::agg_scan_batch::CSiftSourceParState;
-
-use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
-use sift_abi::col::SIFT_COL_CMP_IN;
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use super::bridge_run::{
     batch_finish, batch_reset, bridge_close_cb, bridge_fetch_cb, bridge_next_cb, fill_rows,
 };
 use super::{bound_preds_rust, source_ruled_out_rust};
 use crate::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
+pub(crate) use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS};
 use crate::scan::fill::SIFT_VEC_ALIGN;
-use crate::scan::fill::pg_scan::get_typlenbyval_pg;
-use crate::scan::fill::pg_scan::mcxt_switch;
-use crate::scan::fill::pg_scan::pg_estate_info;
-use crate::scan::fill::pg_scan::sift_f2_key_leaf;
-use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
+use crate::scan::fill::pg_scan::{
+    get_typlenbyval_pg, mcxt_switch, pg_estate_info, sift_f2_key_leaf, sift_f2agg_mcxt_create,
+};
 use crate::scan::fill::scan::CSiftParPartRef;
 use crate::scan::fill::scan::setup::col_def_value_lanes;
 use crate::source::pred::CColView;
 use crate::source::table_arms::{sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_zones};
 use crate::stats::card_mstats::card::CSiftPlanSnapshot;
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
+use sift_abi::col::SIFT_COL_CMP_IN;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+pub(crate) use sift_pg_agg_abi::f2::agg_scan_batch::CSiftSourceParState;
 use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_exec::inset::CSiftAggInSet;
+pub(crate) use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 use sift_pg_agg_exec::sip::sift_sip_probe_granule;
 use sift_pg_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
@@ -52,28 +45,19 @@ use sift_pg_f2_storage::storage::part::prune::{
 };
 use sift_pg_f2_storage::storage::root::entry::{sift_f2_spec_key_sig, sift_f2_staged_index};
 use sift_pg_table::col::api::SiftColSchema;
-
-pub(crate) use crate::consts::F2_MAX_SCAN_BOUNDS;
-pub(crate) use crate::consts::SIFT_AGG_MAX_COLS;
-pub(crate) use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const SIFT_AGG_MAX_INSETS: usize = 4;
 use crate::consts::SIFT_COL_MAX_LANES;
-use sift_pg_f2_storage::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
-
-use sift_pg_f2_storage::consts::SIFT_KEY_PLAN_EMPTY;
-pub(crate) use sift_pg_f2_storage::consts::{SIFT_PAR_PART_L0_SLAB, SIFT_VET_VM};
-use sift_pg_f2_storage::storage::abi::consts::SIFT_VEC_PAD;
-
+pub(crate) use sift_pg_agg_exec::abi::win_topn::CSiftAggSkipStats;
+pub(crate) use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftF2TimeWin;
 /// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vec.h`, 16 bytes).
 pub(crate) use sift_pg_agg_exec::vexpr_eval::CSiftVexprMaskIn;
-
-pub(crate) use sift_pg_agg_exec::abi::win_topn::CSiftAggSkipStats;
-
-pub(crate) use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftF2TimeWin;
-
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/ffi.h`, 136 bytes).
 pub(crate) use sift_pg_base::abi::sift_types::CSiftF2Spans;
-
+use sift_pg_f2_storage::consts::SIFT_KEY_PLAN_EMPTY;
+pub(crate) use sift_pg_f2_storage::consts::{SIFT_PAR_PART_L0_SLAB, SIFT_VET_VM};
+use sift_pg_f2_storage::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
+use sift_pg_f2_storage::storage::abi::consts::SIFT_VEC_PAD;
 /// C-ABI mirror of `F2MorselCursor` (`src/col/f2/agg/scan_int.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -81,7 +65,6 @@ pub(crate) struct CF2MorselCursor {
     pub r#ref: u32,
     pub base: u64,
 }
-
 /// C-ABI mirror of `SiftAggVexpr` (`src/agg/vexpr.h`, 41616 bytes).
 #[repr(C)]
 #[allow(missing_debug_implementations)]
@@ -95,7 +78,6 @@ pub struct F2ScanQuals {
     pub nsets: c_int,
     pub _set: [u8; 96],
 }
-
 /// C-ABI mirror of `F2AggCtx` (`src/col/f2/agg/ffi.h`, 1336 bytes).
 #[repr(C)]
 pub(crate) struct CF2AggCtx {
@@ -110,7 +92,6 @@ pub(crate) struct CF2AggCtx {
     pub staged_px: *const c_void,
     pub _tail: [u8; 1264],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftColRelPrefix {
@@ -119,7 +100,6 @@ pub struct CSiftColRelPrefix {
     pub _pad1: [u8; 688],
     pub first: *const c_int,
 }
-
 /// C-ABI mirror of `F2AggPart` (`src/col/f2/agg/ffi.h`, 128 bytes).
 #[repr(C)]
 pub(crate) struct CF2AggPart {
@@ -130,7 +110,6 @@ pub(crate) struct CF2AggPart {
     pub ngranules: u32,
     pub _tail: [u8; 4],
 }
-
 /// C-ABI mirror of `F2AggGran` (`src/col/f2/agg/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -140,7 +119,6 @@ pub struct CF2AggGran {
     pub tid: *mut u64,
     pub live: *mut u64,
 }
-
 const _: () = {
     assert!(size_of::<CSiftAggSkipStats>() == 24);
     assert!(size_of::<CSiftF2TimeWin>() == 40);
@@ -158,7 +136,6 @@ const _: () = {
     assert!(offset_of!(CF2AggPart, ngranules) == 120);
     assert!(size_of::<CF2AggGran>() == 32);
 };
-
 #[repr(C)]
 pub(super) struct F2Run {
     pub part: *mut CF2AggPart,
@@ -178,7 +155,6 @@ pub(super) struct F2Run {
     pub zones: *mut *mut SiftZone,
     pub sip_zones: *mut SiftZone,
 }
-
 #[repr(C)]
 pub(crate) struct CF2Src {
     pub base: CSiftAggSource,
@@ -236,7 +212,6 @@ pub(crate) struct CF2Src {
     pub(super) par_px: *const sift_abi::HostPendingIndex,
     pub(super) par_have_px: bool,
 }
-
 #[inline]
 pub(crate) const fn agg_in_vec(
     ic: &CSiftAggInCol,
@@ -264,22 +239,15 @@ pub(crate) const fn agg_in_vec(
         typbyval: datum && typbyval,
     }
 }
-
-/// Lock-free work-stealing parallel morsel claim (`sift_f2_agg_morsel_next`).
-///
-/// # Safety
-/// `c`, `par`, and `g` must be valid pointers.
 pub(crate) unsafe fn morsel_next_impl(
     c: *mut CF2MorselCursor,
     par: *const CSiftSourceParState,
     g: &mut u32,
 ) -> *const CSiftParPartRef {
-    // SAFETY: `par.next_unit` is an atomic u64 in DSM; `par.refs` covers `par.nrefs`.
     unsafe {
         let atom = &*(*par).next_unit.cast::<AtomicU64>();
         let u = atom.fetch_add(1, Ordering::Relaxed);
-        let nrefs = (*par).nrefs;
-        let stride = (*par).ref_bytes as usize;
+        let (nrefs, stride) = ((*par).nrefs, (*par).ref_bytes as usize);
         while (*c).r#ref < nrefs {
             let pref = (*par)
                 .refs
@@ -296,10 +264,8 @@ pub(crate) unsafe fn morsel_next_impl(
         ptr::null()
     }
 }
-
 #[inline]
 pub(super) fn par_part_entry(pref: &CSiftParPartRef) -> CSiftPartitionEntry {
-    // SAFETY: `CSiftPartitionEntry` is a C POD struct.
     let mut e: CSiftPartitionEntry = unsafe { core::mem::zeroed() };
     e.part_id = pref.part_id;
     e.key_lo = pref.key_lo;
@@ -310,7 +276,6 @@ pub(super) fn par_part_entry(pref: &CSiftParPartRef) -> CSiftPartitionEntry {
     e.manifest_blk = pref.manifest_blk;
     e
 }
-
 #[inline]
 const fn elem_size(t: u32) -> usize {
     match t {
@@ -320,20 +285,16 @@ const fn elem_size(t: u32) -> usize {
         _ => size_of::<i64>(),
     }
 }
-
 #[inline]
 unsafe fn alloc_bm(cx: *mut HostMemCtx) -> *mut u64 {
-    // SAFETY: allocates a zeroed `VEC_WORDS` bitmap in `cx`.
     unsafe { host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true).cast::<u64>() }
 }
-
 pub(super) unsafe fn load_run_zones(
     s: *mut CF2Src,
     r: *mut F2Run,
     owner: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s`, `r.part`, `owner` are valid.
     unsafe {
         let nb = (*s).quals.nbounds.max(0) as usize;
         (*r).zones = host_alloc_in(owner, nb.max(1) * size_of::<*mut SiftZone>(), 8, true)
@@ -363,9 +324,7 @@ pub(super) unsafe fn load_run_zones(
         }
     }
 }
-
 pub(super) unsafe fn granule_skipped(s: *mut CF2Src, r: *const F2Run, g: u32) -> bool {
-    // SAFETY: `r.part` covers granule `g`.
     unsafe {
         let nrows = (*(*(*r).part).dir.add(g as usize)).nrows as u32;
         if eval_ruled_out(s, (*r).zones.cast(), g, nrows) {
@@ -387,9 +346,7 @@ pub(super) unsafe fn granule_skipped(s: *mut CF2Src, r: *const F2Run, g: u32) ->
         false
     }
 }
-
 unsafe fn key_set_init(s: *mut CF2Src, err: *mut SiftErrBuf) {
-    // SAFETY: `s.c.f` and `s.quals` are valid.
     unsafe {
         let f = &*(*(*s).c).f;
         let mut preds = [SiftColPred {
@@ -474,22 +431,16 @@ unsafe fn key_set_init(s: *mut CF2Src, err: *mut SiftErrBuf) {
         }
     }
 }
-
 pub(crate) unsafe fn eval_entry_meets_keys(
     s: *const CF2Src,
     e: *const CSiftPartitionEntry,
 ) -> bool {
-    // SAFETY: `s` and `e` are valid.
     unsafe { (*s).possible && sift_f2_entry_overlaps(e.cast(), (*s).keys.as_ptr().cast()) }
 }
-
 pub(crate) unsafe fn eval_part_meets_keys(s: *const CF2Src, d: *const CSiftPartDesc) -> bool {
-    // SAFETY: `s` and `d` are valid.
     unsafe { (*s).possible && sift_f2_part_overlaps(d.cast(), (*s).keys.as_ptr().cast()) }
 }
-
 pub(crate) unsafe fn eval_slab_wanted(s: *const CF2Src, tv: *const CSiftPartTailView) -> bool {
-    // SAFETY: `s` and `tv` are valid.
     unsafe {
         if !(*s).possible {
             return false;
@@ -504,42 +455,30 @@ pub(crate) unsafe fn eval_slab_wanted(s: *const CF2Src, tv: *const CSiftPartTail
         )
     }
 }
-
 pub(crate) unsafe fn eval_skips(s: *mut CF2Src) -> *mut CSiftAggSkipStats {
-    // SAFETY: `s` is valid.
     unsafe { ptr::addr_of_mut!((*s).skips) }
 }
-
 pub(crate) unsafe fn eval_leaves(s: *const CF2Src, n: *mut c_int) -> *const c_int {
-    // SAFETY: `s` and `n` are valid.
     unsafe {
         *n = (*s).nleaves;
         (*s).leaves.as_ptr()
     }
 }
-
 pub(crate) unsafe fn eval_window(s: *const CF2Src) -> *const CSiftF2TimeWin {
-    // SAFETY: `s` is valid.
     unsafe { ptr::addr_of!((*s).win) }
 }
-
 pub(crate) unsafe fn eval_bound_leaf(s: *const CF2Src, b: c_int) -> c_int {
-    // SAFETY: `b` is in bounds of `bound_leaf`.
     unsafe { (*s).bound_leaf[b as usize] }
 }
-
 pub(crate) unsafe fn eval_nbounds(s: *const CF2Src) -> c_int {
-    // SAFETY: `s` is valid.
     unsafe { (*s).quals.nbounds }
 }
-
 pub(crate) unsafe fn eval_ruled_out(
     s: *const CF2Src,
     zones: *const *const SiftZone,
     g: u32,
     nrows: u32,
 ) -> bool {
-    // SAFETY: forwards validated arrays to `source_ruled_out_rust`.
     unsafe {
         source_ruled_out_rust(
             (*s).quals.bound.as_ptr(),
@@ -550,9 +489,7 @@ pub(crate) unsafe fn eval_ruled_out(
         )
     }
 }
-
 unsafe fn leaves_of(s: *mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
-    // SAFETY: `s`, `r`, `f` are valid.
     unsafe {
         let defs = (*r.schema).cols;
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
@@ -608,9 +545,7 @@ unsafe fn leaves_of(s: *mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
         };
     }
 }
-
 unsafe fn time_window_init(s: *mut CF2Src) {
-    // SAFETY: `s.c.f` and `s.quals` are valid.
     unsafe {
         let f = &*(*(*s).c).f;
         for b in 0..((*s).quals.nbounds.max(0) as usize) {
@@ -630,7 +565,6 @@ unsafe fn time_window_init(s: *mut CF2Src) {
         }
     }
 }
-
 pub(crate) unsafe fn eval_new_impl(
     cx: *mut HostMemCtx,
     c: *mut CF2AggCtx,
@@ -639,7 +573,6 @@ pub(crate) unsafe fn eval_new_impl(
     sorted: bool,
     err: *mut SiftErrBuf,
 ) -> *mut CF2Src {
-    // SAFETY: allocates `CF2Src` in `cx` and initializes vectors and key bounds.
     unsafe {
         let old = mcxt_switch(cx);
         let s = host_alloc_in(cx, size_of::<CF2Src>(), 8, true).cast::<CF2Src>();
@@ -698,7 +631,6 @@ pub(crate) unsafe fn eval_new_impl(
         s
     }
 }
-
 pub(crate) unsafe fn eval_rows_impl(
     s: *mut CF2Src,
     g: &CF2AggGran,
@@ -706,7 +638,6 @@ pub(crate) unsafe fn eval_rows_impl(
     pass: *mut u64,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: `s`, `g`, `cand`, `pass` are valid for `g.n`.
     unsafe {
         let mut total = 0u32;
         let total_words = (g.n.max(0) as usize).div_ceil(64);
@@ -715,8 +646,7 @@ pub(crate) unsafe fn eval_rows_impl(
         while r0 < g.n {
             let n = (VEC_LEN as c_int).min(g.n - r0);
             let words = (n as usize).div_ceil(64);
-            let w0 = (r0 as usize) / 64;
-            let mut any = 0u64;
+            let (w0, mut any) = ((r0 as usize) / 64, 0u64);
             for w in 0..words {
                 any |= *cand.add(w0 + w);
             }
@@ -754,11 +684,6 @@ pub(crate) unsafe fn eval_rows_impl(
         total
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_index_open` (called by `f2as_store_hooks.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_index_open` in `col/f2/agg/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_index_open(
     estate: *mut sift_abi::PgExecutorState,
@@ -767,7 +692,6 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
     sorted: bool,
 ) -> *mut CSiftAggSource {
     let mut out = ptr::null_mut();
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let (qcx, snap) = pg_estate_info(estate, eb);

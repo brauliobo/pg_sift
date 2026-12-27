@@ -1,14 +1,13 @@
-//! Scope holder collection for Format 2 tail rehoming.
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_wire::tail_plan::Extent;
-use sift_host::SiftError;
-
+use super::collect::{
+    admit_holder, inline_extents_of, movable_part, part_blocks_try, part_open_try, tail_add,
+};
+use super::prims::{
+    CTail, CTailItem, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_HELD, SIFT_SCOPEREF_LINEAGE,
+    SIFT_SCOPEREF_LIVE, TAIL_SCOPE, TAIL_SCOPE_CHUNK, sift_f2s3_chk_mcxt_create_try,
+    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mf_scopes_try, sift_f2s3_tail_scope_extent_open_try,
+    sift_f2s3_tail_scope_root_read_try, sift_f2s3_tail_xform_root_try,
+};
+use crate::f2::consts::{SEC_SCOPE_ROOT, SEC_TRANSFORM_EVENT};
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
@@ -16,26 +15,18 @@ use crate::f2::storage::compact::xform::ops::sift_f2_pg_xform_root_free;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::guard::opt_slice;
-
-use super::prims::{
-    CTail, CTailItem, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_HELD, SIFT_SCOPEREF_LINEAGE,
-    SIFT_SCOPEREF_LIVE, TAIL_SCOPE, TAIL_SCOPE_CHUNK, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mf_scopes_try, sift_f2s3_tail_scope_extent_open_try,
-    sift_f2s3_tail_scope_root_read_try, sift_f2s3_tail_xform_root_try,
-};
-
-use crate::f2::consts::{SEC_SCOPE_ROOT, SEC_TRANSFORM_EVENT};
-
-use super::collect::{
-    admit_holder, inline_extents_of, movable_part, part_blocks_try, part_open_try, tail_add,
-};
-
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_wire::tail_plan::Extent;
+use sift_host::SiftError;
 pub(super) unsafe fn add_scopes(
     rel: *mut HostRel,
     t: &mut CTail,
     high_water: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut nrefs: c_int = 0;
@@ -127,7 +118,6 @@ pub(super) unsafe fn add_scopes(
                                         ci.scope_header = de.header_blk;
                                         ci.inline_extents = inline_extents_of(&*ep);
                                         let mv = movable_part(t, ep);
-
                                         tail_add(rel, t, TAIL_SCOPE_CHUNK, ci, cext, cn, mv)?;
                                     }
                                     Ok(())
@@ -142,8 +132,7 @@ pub(super) unsafe fn add_scopes(
                     }
                 } else if !root.is_null() {
                     let old2 = sift_f2s3_chk_mcxt_switch(t.scan);
-                    let mut chunks_ptr = ptr::null_mut();
-                    let mut count = 0u32;
+                    let (mut chunks_ptr, mut count) = (ptr::null_mut(), 0u32);
                     let st = sift_f2s3_tail_scope_root_read_try(
                         rel,
                         part,
@@ -191,7 +180,6 @@ pub(super) unsafe fn add_scopes(
                             if st != SiftStatus::Ok {
                                 sift_f2s3_chk_mcxt_switch(old2);
                                 pg_mcxt_delete(tmp_cx);
-
                                 return Err(err_from_buf(st, &eb));
                             }
                         }
@@ -203,7 +191,6 @@ pub(super) unsafe fn add_scopes(
                             (*t.resume).chunk = j + 1;
                             sift_f2s3_chk_mcxt_switch(old2);
                             pg_mcxt_delete(tmp_cx);
-
                             return Ok(());
                         }
                         let (cext, cn) = if resuming {
@@ -214,7 +201,6 @@ pub(super) unsafe fn add_scopes(
                                 Err(err) => {
                                     sift_f2s3_chk_mcxt_switch(old2);
                                     pg_mcxt_delete(tmp_cx);
-
                                     return Err(err);
                                 }
                             }
@@ -226,10 +212,8 @@ pub(super) unsafe fn add_scopes(
                         ci.inline_extents = inline_extents_of(&*chunk);
                         let mv = movable_part(t, chunk);
                         let add_res = tail_add(rel, t, TAIL_SCOPE_CHUNK, ci, cext, cn, mv);
-
                         sift_f2s3_chk_mcxt_switch(t.scan);
                         pg_mcxt_delete(tmp_cx);
-
                         add_res?;
                     }
                     sift_f2s3_chk_mcxt_switch(old2);

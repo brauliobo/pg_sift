@@ -1,17 +1,3 @@
-//! Multi-rel scope strategy drivers (`dim_compose`, `map_each`, `lookup`),
-//! backed by `#![forbid(unsafe_code)]`
-//! `sift_scope_plan::{scope_drivers, dim_core, map_each_core}` and direct
-//! `SIFT_HOST_TRY`-guarded Rust helpers (zero C-side orchestration shims).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_STAR};
-use sift_host::SiftError;
-use sift_scope_plan::dim::make_arr_fclause;
-use sift_scope_plan::map_each::map_val_type_ok;
-use sift_scope_plan::scope_drivers::{MultiRelTryHost, drive_multi_rel_pair_search};
-
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::{
     CScopeDimRel, CScopeLookupRel, CScopePlan, CSiftScopeSemi, plain_agg_col,
@@ -37,46 +23,44 @@ use crate::plan::scope::pg_leaf::{
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_STAR};
+use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
-
+use sift_scope_plan::dim::make_arr_fclause;
+use sift_scope_plan::map_each::map_val_type_ok;
+use sift_scope_plan::scope_drivers::{MultiRelTryHost, drive_multi_rel_pair_search};
 const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 use crate::plan::consts::OID_INT8;
-
 #[inline]
 fn rel_joininfo_empty(rel: *const c_void) -> Result<bool, SiftError> {
     Ok(pg(10, p2u(rel), 0, 3)?[2] == 0)
 }
-
 #[inline]
 fn map_fact_lateral_ok(fact: *const c_void, map_rel: *const c_void) -> Result<bool, SiftError> {
     let fact_rti = pg(10, p2u(fact), 0, 0)?[0] as i32;
     let lat = pg(10, p2u(map_rel), 0, 0)?[2];
     bms_is_member(fact_rti, lat)
 }
-
 #[inline]
 fn scan_exact_float() -> Result<bool, SiftError> {
     Ok((guc_snapshot()?.0 & 16) != 0)
 }
-
 struct ScratchPlan(*mut CScopePlan);
-
 impl ScratchPlan {
     const fn empty() -> Self {
         Self(ptr::null_mut())
     }
-
     fn acquire_zeroed(&mut self) -> Result<*mut CScopePlan, SiftError> {
         if self.0.is_null() {
             self.0 = pg_alloc_typed::<CScopePlan>(1, true)?;
         } else {
-            // SAFETY: `self.0` is an owned PG-allocated `CScopePlan`.
             unsafe { ptr::write_bytes(self.0, 0, 1) };
         }
         Ok(self.0)
     }
 }
-
 impl Drop for ScratchPlan {
     fn drop(&mut self) {
         if !self.0.is_null() {
@@ -84,7 +68,6 @@ impl Drop for ScratchPlan {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn attach_dim_rels_and_check_ji(
     p: *mut CScopePlan,
@@ -97,36 +80,33 @@ fn attach_dim_rels_and_check_ji(
     pi: i32,
     require_nonzero: bool,
 ) -> Result<bool, SiftError> {
-    let n = rs.len().saturating_sub(2);
-    // SAFETY: `p` is a valid writable `CScopePlan`.
-    unsafe { (*p).dim_rels = pg_alloc_typed::<CScopeDimRel>(n, true)? };
-    let mut dim_relids = ptr::null_mut();
-    let mut dims_ok = true;
-    for (di, &rti) in rs.iter().enumerate() {
-        if (di as i32) != fi && (di as i32) != pi {
-            let dr = u2p(rel_at(p2u(root), rti)?);
-            if !add_dim_rel(p, dr, out, extra, &mut dim_relids)? {
-                dims_ok = false;
-                break;
+    unsafe {
+        let n = rs.len().saturating_sub(2);
+        (*p).dim_rels = pg_alloc_typed::<CScopeDimRel>(n, true)?;
+        let (mut dim_relids, mut dims_ok) = (ptr::null_mut(), true);
+        for (di, &rti) in rs.iter().enumerate() {
+            if (di as i32) != fi && (di as i32) != pi {
+                let dr = u2p(rel_at(p2u(root), rti)?);
+                if !add_dim_rel(p, dr, out, extra, &mut dim_relids)? {
+                    dims_ok = false;
+                    break;
+                }
             }
         }
+        let ndims = (*p).ndim_rels;
+        let ok = dims_ok
+            && (!require_nonzero || ndims > 0)
+            && scope_facts_joininfo_ok(p2u(root), p2u(fact), p2u(dim_relids))?;
+        bms_free(p2u(dim_relids))?;
+        Ok(ok)
     }
-    // SAFETY: `p` is valid readable `CScopePlan`.
-    let ndims = unsafe { (*p).ndim_rels };
-    let ok = dims_ok
-        && (!require_nonzero || ndims > 0)
-        && scope_facts_joininfo_ok(p2u(root), p2u(fact), p2u(dim_relids))?;
-    bms_free(p2u(dim_relids))?;
-    Ok(ok)
 }
-
 fn compile_and_emit_summary(
     p: *mut CScopePlan,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `p`, `extra`, `out` are valid PG planner pointers.
     if !unsafe { sift_agg_scope_compile_summary_rel(p, extra, out) } {
         return Ok(false);
     }
@@ -136,7 +116,6 @@ fn compile_and_emit_summary(
     res?;
     Ok(true)
 }
-
 fn init_pair_plan(
     scratch: &mut ScratchPlan,
     scope: *const c_void,
@@ -151,7 +130,6 @@ fn init_pair_plan(
         return Ok(None);
     }
     let p = scratch.acquire_zeroed()?;
-    // SAFETY: `p` is freshly zeroed and writable.
     unsafe {
         (*p).scope = scope;
         (*p).root = root;
@@ -160,7 +138,6 @@ fn init_pair_plan(
     }
     Ok(Some((p, fact, pairs)))
 }
-
 #[allow(clippy::too_many_arguments)]
 fn init_semi_pair_plan(
     scratch: &mut ScratchPlan,
@@ -182,7 +159,6 @@ fn init_semi_pair_plan(
     } else {
         false
     };
-    // SAFETY: `p` and `semi` are valid PG planner pointers.
     unsafe {
         if check_outer {
             (*p).outer = is_outer;
@@ -197,7 +173,6 @@ fn init_semi_pair_plan(
     }
     Ok(Some((p, fact, pairs)))
 }
-
 #[inline]
 fn try_bool(err: &mut Option<SiftError>, f: impl FnOnce() -> Result<bool, SiftError>) -> bool {
     if err.is_some() {
@@ -211,7 +186,6 @@ fn try_bool(err: &mut Option<SiftError>, f: impl FnOnce() -> Result<bool, SiftEr
         }
     }
 }
-
 struct PairSearchHost<'a, FFact, FPair> {
     rtis: &'a [i32],
     scratch: ScratchPlan,
@@ -219,7 +193,6 @@ struct PairSearchHost<'a, FFact, FPair> {
     fact_fn: FFact,
     pair_fn: FPair,
 }
-
 impl<FFact, FPair> MultiRelTryHost for PairSearchHost<'_, FFact, FPair>
 where
     FFact: FnMut(i32) -> Result<bool, SiftError>,
@@ -228,19 +201,16 @@ where
     fn rel_count(&self) -> i32 {
         self.rtis.len() as i32
     }
-
     fn fact_ok(&mut self, fi: i32) -> bool {
         let rti = self.rtis[fi as usize];
         try_bool(&mut self.err, || (self.fact_fn)(rti))
     }
-
     fn try_pair(&mut self, fi: i32, pi: i32) -> bool {
         let scratch = &mut self.scratch;
         let pair_fn = &mut self.pair_fn;
         try_bool(&mut self.err, || pair_fn(scratch, fi, pi))
     }
 }
-
 fn run_pair_search(
     rtis: &[i32],
     fact_fn: impl FnMut(i32) -> Result<bool, SiftError>,
@@ -259,11 +229,6 @@ fn run_pair_search(
     }
     Ok(ok)
 }
-
-/// Internal driver for `sift_agg_scope_try_dim_compose`.
-///
-/// # Safety
-/// All pointers must be valid PG planner pointers.
 pub unsafe fn sift_agg_scope_try_dim_compose(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
@@ -271,7 +236,6 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
     out: *mut c_void,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
             let (mut rtis, mut nr) = (ptr::null_mut(), 0);
@@ -305,20 +269,13 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
         })
     }
 }
-
-/// Internal driver for `sift_agg_scope_compile_arr_filter`.
-///
-/// # Safety
-/// `p`, `filter`, and `fclause_out` must be valid pointers.
 pub unsafe fn sift_agg_scope_compile_arr_filter(
     p: *mut CScopePlan,
     filter: *const c_void,
     fclause_out: *mut c_int,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
-            // SAFETY: caller passes valid `ScopePlan` and writable `fclause_out`.
             let (Some(plan), Some(fc_slot)) = (p.as_mut(), fclause_out.as_mut()) else {
                 return Ok(false);
             };
@@ -334,11 +291,6 @@ pub unsafe fn sift_agg_scope_compile_arr_filter(
         })
     }
 }
-
-/// Internal driver for `sift_agg_scope_try_map_each`.
-///
-/// # Safety
-/// All pointers must be valid PG planner pointers.
 pub unsafe fn sift_agg_scope_try_map_each(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
@@ -347,7 +299,6 @@ pub unsafe fn sift_agg_scope_try_map_each(
     extra: *mut sift_abi::PgGroupPathExtra,
     semi: *const CSiftScopeSemi,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
             let (mut map_rel, mut period_rel, mut rtis) =
@@ -394,21 +345,14 @@ pub unsafe fn sift_agg_scope_try_map_each(
         })
     }
 }
-
-/// Internal driver for `sift_agg_scope_map_each_agg`.
-///
-/// # Safety
-/// `p`, `written`, `a`, and `g` must be valid PG planner pointers.
 pub unsafe fn sift_agg_scope_map_each_agg(
     p: *mut CScopePlan,
     written: *mut c_void,
     a: *mut c_void,
     g: *mut CSiftAggCall,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
-            // SAFETY: caller passes valid `ScopePlan` and `SiftAggCall`.
             let (Some(plan), Some(call)) = (p.as_mut(), g.as_mut()) else {
                 return Ok(false);
             };
@@ -533,11 +477,6 @@ pub unsafe fn sift_agg_scope_map_each_agg(
         })
     }
 }
-
-/// Internal driver for `sift_agg_scope_try_deferred_lookup`.
-///
-/// # Safety
-/// All pointers must be valid PG planner pointers.
 pub unsafe fn sift_agg_scope_try_deferred_lookup(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
@@ -546,7 +485,6 @@ pub unsafe fn sift_agg_scope_try_deferred_lookup(
     extra: *mut sift_abi::PgGroupPathExtra,
     semi: *const CSiftScopeSemi,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
             let (mut map_rel, mut period_rel, mut rtis, mut sj_ctx) =
@@ -608,20 +546,13 @@ pub unsafe fn sift_agg_scope_try_deferred_lookup(
         })
     }
 }
-
-/// Internal driver for `sift_agg_scope_compile_lookup_group`.
-///
-/// # Safety
-/// `p`, `g`, and `slot_out` must be valid pointers.
 pub unsafe fn sift_agg_scope_compile_lookup_group(
     p: *mut CScopePlan,
     g: *mut c_void,
     slot_out: *mut c_int,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
-            // SAFETY: caller passes valid `ScopePlan` and writable `slot_out`.
             let (Some(plan), Some(slot_ref)) = (p.as_ref(), slot_out.as_mut()) else {
                 return Ok(false);
             };

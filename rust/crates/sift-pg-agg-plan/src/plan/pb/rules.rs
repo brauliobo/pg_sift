@@ -1,23 +1,5 @@
-//! Replaces `src/host_pg/plan_bridge_rules.c`:
-//! arm normal-cost notes, TID bounds, aggregate kind classification,
-//! 23-pass CTE rewrite scheduler, grouping-sets constant keys,
-//! `sift_pt_list_dispatch`, `<> ALL` / `HAVING <-> WHERE` / shared-fact-reduce shims.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-use sift_abi::agg::{SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_MAX, SAGG_MIN, SAGG_STRING_AGG};
-use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
-
-use sift_host::SiftError;
-use sift_plan_ir::{
-    agg_kind_from_catalog_name, agg_kind_takes, agg_kind_takes_col, tid_column_first, tid_narrow,
-};
-use sift_planner::path_cost_at_k;
-
 use super::misc_plan::is_agg_path_rs;
 use super::refuse::{arm_cost_note_rs, arms_noted};
 use super::{
@@ -25,18 +7,26 @@ use super::{
     PB_TAG_PROJ_PATH as TAG_PROJ_PATH, TAG_GATHER_PATH, bms_membership, list_len, list_nth,
     list_nth_oid, node_tag, pg_lappend,
 };
-use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
-
 use crate::plan::consts::{
     AGGKIND_NORMAL, BMS_SINGLETON, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ,
     F_INT4EQ_WORD as F_INT4EQ, F_INT8EQ_WORD as F_INT8EQ, F_SUM_FLOAT4, F_SUM_FLOAT8,
     PG_CATALOG_NAMESPACE, RELOPT_BASEREL, SELF_ITEM_POINTER_ATTNO,
 };
+use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
+use crate::plan::host::pg;
+use core::cell::RefCell;
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
+use sift_abi::agg::{SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_MAX, SAGG_MIN, SAGG_STRING_AGG};
+use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
+use sift_host::SiftError;
+use sift_plan_ir::{
+    agg_kind_from_catalog_name, agg_kind_takes, agg_kind_takes_col, tid_column_first, tid_narrow,
+};
+use sift_planner::path_cost_at_k;
 const SIFT_AGG_TID_END: u64 = 1u64 << 48;
 #[allow(unused_imports)]
 use crate::abi::consts::TIDOID;
-
-// PG operator / function OIDs (stable built-ins)
 const TID_EQ_OP: u32 = 387;
 const TID_LT_OP: u32 = 2799;
 const TID_LE_OP: u32 = 2801;
@@ -55,23 +45,16 @@ const F_INT2LT: u64 = 64;
 const F_INT4LT: u64 = 66;
 const F_INT8LT: u64 = 469;
 const F_STRING_AGG_TEXT_TEXT: u64 = 3538;
-
-// ============================================================================
-// 1. Arm Normal-Cost Notes
-// ============================================================================
-
 struct NormalState {
     cx: *mut c_void,
     rels: Vec<(*const sift_abi::HostRelOptInfo, f64)>,
 }
-
 thread_local! {
     static NORMAL_RELS: RefCell<NormalState> = RefCell::new(NormalState {
         cx: ptr::null_mut(),
         rels: Vec::new(),
     });
 }
-
 pub fn on_normal_rels_reset(arg: *mut c_void) {
     NORMAL_RELS.with(|r| {
         let mut st = r.borrow_mut();
@@ -81,7 +64,6 @@ pub fn on_normal_rels_reset(arg: *mut c_void) {
         }
     });
 }
-
 pub fn path_is_agg_rs(mut p: *const c_void) -> bool {
     loop {
         match node_tag(p) {
@@ -94,16 +76,12 @@ pub fn path_is_agg_rs(mut p: *const c_void) -> bool {
         }
     }
 }
-
-/// Direct C-ABI replacement for `sift_agg_path_is_agg`.
 pub fn sift_agg_path_is_agg(p: *const c_void) -> bool {
     path_is_agg_rs(p)
 }
-
 fn pathlist_normal_cost(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
     let ri = query::rel_info(rel.cast_mut().cast());
-    let pathlist = ri.paths;
-    let mut c = -1.0;
+    let (pathlist, mut c) = (ri.paths, -1.0);
     for i in 0..list_len(pathlist.cast()) {
         let path = list_nth(pathlist.cast(), i);
         if path_is_agg_rs(path) {
@@ -117,7 +95,6 @@ fn pathlist_normal_cost(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
     }
     c
 }
-
 pub fn note_normal_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<(), SiftError> {
     if !arms_noted() {
         return Ok(());
@@ -147,7 +124,6 @@ pub fn note_normal_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<(), SiftEr
     });
     Ok(())
 }
-
 pub fn normal_cost_rs(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
     let c = pathlist_normal_cost(rel, k);
     if c < 0.0 && k < 0.0 && arms_noted() {
@@ -161,14 +137,12 @@ pub fn normal_cost_rs(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
     }
     c
 }
-
 pub fn arm_plan_note_rs(
     arm: *const c_char,
     p: *const c_void,
     scan: f64,
     join_rows: f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let pa = backend::sift_range::read_estimate(p.cast_mut(), join_rows)?;
         if !arms_noted() {
@@ -182,7 +156,6 @@ pub fn arm_plan_note_rs(
         let key_runs = pa.key_runs;
         let key_share = pa.key_share;
         let why_p = pa.reason.cast::<c_char>();
-
         let mut note = String::new();
         if has_scan {
             let rname_p = pg::relation_name(idx_oid)?.cast::<core::ffi::c_char>();
@@ -203,11 +176,6 @@ pub fn arm_plan_note_rs(
         arm_cost_note_rs(arm_s, scan, &note)
     }
 }
-
-// ============================================================================
-// 2. TID Bounds
-// ============================================================================
-
 fn tid_op_code(opno: u32) -> u8 {
     match opno {
         TID_EQ_OP => 1,
@@ -218,7 +186,6 @@ fn tid_op_code(opno: u32) -> u8 {
         _ => 0,
     }
 }
-
 fn tid_bound(relid: u32, clause: *const c_void) -> Option<(u8, u64)> {
     if node_tag(clause) != TAG_OPEXPR {
         return None;
@@ -258,13 +225,11 @@ fn tid_bound(relid: u32, clause: *const c_void) -> Option<(u8, u64)> {
     let code = tid_column_first(tid_op_code(oi.op_or_result_type as u32), left);
     if code == 0 { None } else { Some((code, key)) }
 }
-
 pub fn tid_bounds_rs(
     relid: u32,
     clauses: *const sift_abi::PgList,
 ) -> Result<(bool, u64, u64, *mut c_void), SiftError> {
-    let mut bounded = false;
-    let mut lo = 0u64;
+    let (mut bounded, mut lo) = (false, 0u64);
     let mut hi = SIFT_AGG_TID_END;
     let mut rest: *mut c_void = ptr::null_mut();
     for i in 0..list_len(clauses.cast()) {
@@ -280,30 +245,24 @@ pub fn tid_bounds_rs(
     }
     Ok((bounded, lo, hi, rest))
 }
-
 pub fn tid_qual_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftError> {
     let api = query::node_fields::aggplan_info(p);
-    let root = api.root;
-    let rel = api.rel;
-    let xseed = api.seed;
+    let (root, rel, xseed) = (api.root, api.rel, api.seed);
     let in_filter = (api.flags & 1) != 0;
     let batch_ok = (api.flags & 2) != 0;
     let xseed_unnest = (api.flags & 4) != 0;
     let xseed_ndims = api.dimensions;
-
     let pi = query::planner_info(root.cast());
     let narrows = if !xseed.is_null() && xseed_unnest {
         xseed_ndims == 0 && batch_ok
     } else {
         !xseed.is_null() || bms_membership(pi.base_rels) == BMS_SINGLETON
     };
-
     let reli = query::rel_info(rel.cast());
     let relid = reli.relid as u32;
     let rta = query::planner_rt(root.cast(), relid as u64);
     let rti = query::rte_info(rta);
     let inh = (rti.flags & 1) != 0;
-
     let rii = query::restrict_info(ri.cast_mut());
     if inh || !narrows || in_filter || reli.kind != RELOPT_BASEREL {
         return Ok(false);
@@ -323,11 +282,6 @@ pub fn tid_qual_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftError>
     query::node_fields::set_tid_range(api.spec, tid_lo, tid_hi);
     Ok(true)
 }
-
-// ============================================================================
-// 3. Aggregate Kind Classification
-// ============================================================================
-
 fn float_special_factor(n: *const c_void) -> Result<bool, SiftError> {
     if node_tag(n) != TAG_CONST {
         return Ok(!(pg::ast_has_vars(n.cast_mut())? != 0)); // !contain_var_clause
@@ -339,7 +293,6 @@ fn float_special_factor(n: *const c_void) -> Result<bool, SiftError> {
     let x = ci.float;
     Ok(!x.is_finite() || x == 0.0)
 }
-
 pub fn float_factor_sum_rs(a: *const c_void) -> Result<bool, SiftError> {
     let ai = query::tail::aggref_info(a.cast_mut());
     if ai.function != F_SUM_FLOAT4 && ai.function != F_SUM_FLOAT8 {
@@ -361,7 +314,6 @@ pub fn float_factor_sum_rs(a: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(float_special_factor(list_nth(oi.args, 0))? || float_special_factor(list_nth(oi.args, 1))?)
 }
-
 fn distinct_int_extrema(a: *const c_void) -> Result<Option<u32>, SiftError> {
     let ai = query::tail::aggref_info(a.cast_mut());
     let aggfnoid = ai.function;
@@ -402,9 +354,7 @@ fn distinct_int_extrema(a: *const c_void) -> Result<Option<u32>, SiftError> {
     }
     Ok(Some(k))
 }
-
 pub fn agg_kind_rs(a: *const c_void, kind_out: *mut u32) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ai = query::tail::aggref_info(a.cast_mut());
         let aggfnoid = ai.function;
@@ -415,7 +365,6 @@ pub fn agg_kind_rs(a: *const c_void, kind_out: *mut u32) -> Result<bool, SiftErr
         let aggdistinct = ai.distinct;
         let aggfilter = ai.filter;
         let aggargtypes = ai.arg_types;
-
         let name_p = pg::function_info(aggfnoid)?
             .name
             .cast::<core::ffi::c_char>(); // get_func_name
@@ -465,7 +414,6 @@ pub fn agg_kind_rs(a: *const c_void, kind_out: *mut u32) -> Result<bool, SiftErr
         Ok(false)
     }
 }
-
 pub fn agg_kind_with_const_rs(a: *const c_void, g: *mut c_void) -> Result<bool, SiftError> {
     let ai = query::tail::aggref_info(a.cast_mut());
     if ai.function != F_STRING_AGG_TEXT_TEXT || !ai.order.is_null() || !ai.distinct.is_null() {
@@ -479,7 +427,6 @@ pub fn agg_kind_with_const_rs(a: *const c_void, g: *mut c_void) -> Result<bool, 
     backend::sift_range::set_call_kind(g, sep, SAGG_STRING_AGG as u64)?;
     Ok(true)
 }
-
 pub fn agg_kind_takes_rs(kind: u32, typid: u32) -> Result<bool, SiftError> {
     let ca = backend::sift_range::type_features(None, typid as u64)?;
     Ok(agg_kind_takes(
@@ -492,15 +439,11 @@ pub fn agg_kind_takes_rs(kind: u32, typid: u32) -> Result<bool, SiftError> {
         (ca.flags & 2) != 0,
     ))
 }
-
 pub fn agg_kind_takes_col_rs(a: *const c_void, check_path_avg: bool) -> Result<bool, SiftError> {
     let ci = query::node_fields::agg_call_info(a.cast_mut());
-    let kind = ci.kind as u32;
-    let typid = ci.arg_type as u32;
-    let jleaf = ci.json_leaf as i32;
+    let (kind, typid, jleaf) = (ci.kind as u32, ci.arg_type as u32, ci.json_leaf as i32);
     let gf = query::guc_flags();
     let exact_float = (gf.flags & (1 << 5)) != 0;
-
     let ca = backend::sift_range::type_features(Some(a.cast_mut()), typid as u64)?;
     Ok(agg_kind_takes_col(
         kind,

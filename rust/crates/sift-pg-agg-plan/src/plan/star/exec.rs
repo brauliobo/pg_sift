@@ -1,38 +1,28 @@
-//! Live C-ABI exports for `src/agg/engine.h`, replacing `src/agg/star/exec.c` (552 LOC).
-
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_cost::star::dim_cost::star_dense_est_calc;
-use sift_cost::star::dim_cost::star_hash_table_bytes;
-use sift_cost::star::dim_cost::star_min_hash_bytes_calc;
-use sift_cost::star::dim_cost::star_table_est_calc;
-
 use crate::c::{sift_host_check_interrupts, sift_host_interrupt_pending, sift_host_limit_get};
 use crate::hooks::sift_distinct_f64_bits;
-
 use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, maxalign,
     star_dense_bits, star_dense_row, star_dense_shape, star_mix64, star_pay_null, star_period,
     star_preserves_dim, star_row_null_key, star_rows_equal,
 };
-use crate::plan::bridge::support::host_alloc_in;
-use crate::plan::bridge::support::host_free_ptr;
-use crate::plan::bridge::support::host_realloc_ptr;
+use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr};
 use crate::plan::consts::{MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SSC_INT};
 use crate::plan::star::dense::{
     arena_grown_of, sift_star_dense_finish, sift_star_dense_free, sift_star_dense_next,
     sift_star_dense_put, sift_star_dense_reserve,
 };
 use crate::plan::star::push::sift_star_keep_exact;
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_cost::star::dim_cost::{
+    star_dense_est_calc, star_hash_table_bytes, star_min_hash_bytes_calc, star_table_est_calc,
+};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
-
 #[inline]
 const fn ncols_of(sh: &CSiftStarShape) -> usize {
     (sh.nkeys + sh.npay) as usize
 }
-
 #[inline]
 const fn cls_of(sh: &CSiftStarShape, c: usize) -> u32 {
     if c < sh.nkeys as usize {
@@ -41,7 +31,6 @@ const fn cls_of(sh: &CSiftStarShape, c: usize) -> u32 {
         sh.pcls[c - sh.nkeys as usize]
     }
 }
-
 fn table_bytes(sh: &CSiftStarShape, cap: u32, nrows: u32, arena_cap: u64, ht_cap: u32) -> u64 {
     star_hash_table_bytes(
         sh.nkeys as usize,
@@ -55,17 +44,11 @@ fn table_bytes(sh: &CSiftStarShape, cap: u32, nrows: u32, arena_cap: u64, ht_cap
         ht_cap,
     )
 }
-
-/// Initializes a `SiftStarDim` for `shape` (`sift_star_dim_init`).
-///
-/// # Safety
-/// `d_ptr` and `shape_ptr` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_init(
     d_ptr: *mut CSiftStarDim,
     shape_ptr: *const CSiftStarShape,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(d_ptr, 0, 1);
         let (d, shape) = (&mut *d_ptr, *shape_ptr);
@@ -82,13 +65,7 @@ pub unsafe extern "C" fn sift_star_dim_init(
         d.hull_max = i64::MIN;
     }
 }
-
-/// Minimum hash-table bytes for 1 row (`sift_star_min_hash_bytes`).
-///
-/// # Safety
-/// `sh_ptr` must be valid.
 pub unsafe extern "C" fn sift_star_min_hash_bytes(sh_ptr: *const CSiftStarShape) -> u64 {
-    // SAFETY: `sh_ptr` is valid.
     let sh = unsafe { &*sh_ptr };
     star_min_hash_bytes_calc(
         sh.nkeys as usize,
@@ -98,17 +75,11 @@ pub unsafe extern "C" fn sift_star_min_hash_bytes(sh_ptr: *const CSiftStarShape)
         star_period(sh.mode),
     )
 }
-
-/// Planner estimate of hash-form bytes (`sift_star_table_est`).
-///
-/// # Safety
-/// `sh_ptr` must be valid.
 pub unsafe extern "C" fn sift_star_table_est(
     sh_ptr: *const CSiftStarShape,
     nrows: f64,
     str_bytes: f64,
 ) -> f64 {
-    // SAFETY: `sh_ptr` is valid.
     let sh = unsafe { &*sh_ptr };
     star_table_est_calc(
         sh.nkeys as usize,
@@ -120,18 +91,12 @@ pub unsafe extern "C" fn sift_star_table_est(
         str_bytes,
     )
 }
-
-/// Planner estimate of dense-form bytes, or -1 if ineligible (`sift_star_dense_est`).
-///
-/// # Safety
-/// `sh_ptr` must be valid.
 pub unsafe fn sift_star_dense_est(
     sh: &CSiftStarShape,
     nrows: f64,
     span: f64,
     str_bytes: f64,
 ) -> f64 {
-    // SAFETY: static C string for `sift_host_limit_get`.
     let limit =
         unsafe { sift_host_limit_get(c"lookup_dense_max".as_ptr(), i64::from(u32::MAX / 2)) };
     star_dense_est_calc(
@@ -146,12 +111,9 @@ pub unsafe fn sift_star_dense_est(
         str_bytes,
     )
 }
-
 fn grow_to(d: &mut CSiftStarDim, cap: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let sh = d.shape;
-        let csz = cap as usize;
+        let (sh, csz) = (d.shape, cap as usize);
         for c in 0..ncols_of(&sh) {
             d.col[c] = if d.col[c].is_null() {
                 host_alloc_in(ptr::null_mut(), csz * 8, false).cast()
@@ -179,10 +141,8 @@ fn grow_to(d: &mut CSiftStarDim, cap: u32) {
         d.cap = cap;
     }
 }
-
 #[inline]
 unsafe fn alloc_or_realloc<T>(p: *mut T, bytes: usize) -> *mut T {
-    // SAFETY: allocates or grows `p` in `CurrentMemoryContext`.
     unsafe {
         if p.is_null() {
             host_alloc_in(ptr::null_mut(), bytes, false).cast()
@@ -191,9 +151,7 @@ unsafe fn alloc_or_realloc<T>(p: *mut T, bytes: usize) -> *mut T {
         }
     }
 }
-
 unsafe fn arena_put(d: &mut CSiftStarDim, p: *const core::ffi::c_char, len: u32) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let off = maxalign(d.arena_used);
         let cap = arena_grown_of(d, u64::from(len));
@@ -216,7 +174,6 @@ unsafe fn arena_put(d: &mut CSiftStarDim, p: *const core::ffi::c_char, len: u32)
         off
     }
 }
-
 unsafe fn put_cell(
     d: &mut CSiftStarDim,
     c: usize,
@@ -226,33 +183,25 @@ unsafe fn put_cell(
     len: u32,
     isnull: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = i as usize;
-
         *d.null[c].add(idx) = u8::from(isnull);
-
         let cls = cls_of(&d.shape, c);
         if cls == SSC_STR {
             let off = if isnull { 0 } else { arena_put(d, p, len) };
-
             *d.col[c].add(idx) = off;
             *d.len[c].add(idx) = if isnull { 0 } else { len };
         } else if !isnull && c < d.shape.nkeys as usize && cls == SSC_F64 {
             let f = f64::from_bits(v as u64);
-
             *d.col[c].add(idx) = sift_distinct_f64_bits(f);
         } else {
             *d.col[c].add(idx) = if isnull { 0 } else { v as u64 };
         }
     }
 }
-
 fn hash_add(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let sh = d.shape;
-        let mut strs = 0u64;
+        let (sh, mut strs) = (d.shape, 0u64);
         for k in 0..(sh.nkeys as usize) {
             if sh.kcls[k] == SSC_STR && !row.key_null[k] {
                 strs += u64::from(row.key_len[k]);
@@ -309,11 +258,9 @@ fn hash_add(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool {
         }
         if star_period(sh.mode) {
             let ok = !row.lo_null && !row.hi_null;
-
             *d.lo.add(row_i as usize) = row.lo;
             *d.hi.add(row_i as usize) = row.hi;
             *d.period_ok.add(row_i as usize) = u8::from(ok);
-
             if ok {
                 d.hull_min = d.hull_min.min(row.lo);
                 d.hull_max = d.hull_max.max(row.hi);
@@ -329,9 +276,7 @@ fn hash_add(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool {
         true
     }
 }
-
 fn leave_dense(d: &mut CSiftStarDim) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let limit = d.shape.budget.min(MAX_ALLOC_SIZE);
         let old_bytes = d.bytes;
@@ -352,8 +297,7 @@ fn leave_dense(d: &mut CSiftStarDim) -> bool {
             cap *= 2;
         }
         let hash_slots = table_bytes(&h.shape, cap, d.nrows, 0, 0);
-        let hash_total = hash_slots + d.arena_cap;
-        let overlap = old_bytes + hash_slots;
+        let (hash_total, overlap) = (hash_slots + d.arena_cap, old_bytes + hash_slots);
         if hash_total > limit || overlap > limit {
             return false;
         }
@@ -362,13 +306,10 @@ fn leave_dense(d: &mut CSiftStarDim) -> bool {
         while s < u64::from(d.dcap) {
             let i = h.nrows as usize;
             h.nrows += 1;
-
             *h.null[0].add(i) = 0;
             *h.col[0].add(i) = d.dbase.wrapping_add(s as i64) as u64;
-
             for c in 0..(h.shape.npay as usize) {
                 let isnull = star_pay_null(d, c, s as u32);
-
                 *h.null[1 + c].add(i) = u8::from(isnull);
                 *h.col[1 + c].add(i) = if isnull {
                     0
@@ -401,17 +342,11 @@ fn leave_dense(d: &mut CSiftStarDim) -> bool {
         true
     }
 }
-
-/// Appends one row to `d`, returning false if it would exceed budget (`sift_star_dim_add`).
-///
-/// # Safety
-/// `d_ptr` and `row_ptr` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_add(
     d_ptr: *mut CSiftStarDim,
     row_ptr: *const CSiftStarRow,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (d, row) = (&mut *d_ptr, &*row_ptr);
         let dense_reserved = d.dense && sift_star_dense_reserve(d, row);
@@ -431,20 +366,13 @@ pub unsafe extern "C" fn sift_star_dim_add(
         hash_add(d, row)
     }
 }
-
-/// Computes hash of 0-based row `i` in `d` (`sift_star_row_hash`).
-///
-/// # Safety
-/// `d_ptr` must be valid for row `i`.
 pub unsafe extern "C" fn sift_star_row_hash(d_ptr: *const CSiftStarDim, i: u32) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &*d_ptr;
         if d.dense {
             return star_mix64(star_mix64(d.dbase.wrapping_add(i64::from(i)) as u64));
         }
-        let idx = i as usize;
-        let mut h = 0u64;
+        let (idx, mut h) = (i as usize, 0u64);
         for k in 0..(d.shape.nkeys as usize) {
             let is_null = *d.null[k].add(idx) != 0;
             let kh = if is_null {
@@ -457,16 +385,13 @@ pub unsafe extern "C" fn sift_star_row_hash(d_ptr: *const CSiftStarDim, i: u32) 
         h
     }
 }
-
 #[derive(Copy, Clone)]
 struct PeriodEntry {
     lo: i64,
     hi: i64,
     row: u32,
 }
-
 fn range_index(d: &mut CSiftStarDim) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ps: Vec<PeriodEntry> = Vec::with_capacity(d.nrows as usize);
         for i in 0..d.nrows {
@@ -488,23 +413,19 @@ fn range_index(d: &mut CSiftStarDim) {
         }
         d.rng_size = rng_size;
         let n_alloc = (nrng as usize).max(1);
-
         d.rng_ord = host_alloc_in(ptr::null_mut(), n_alloc * 4, false).cast();
         d.rng_lo = host_alloc_in(ptr::null_mut(), n_alloc * 8, false).cast();
         d.rng_hi = host_alloc_in(ptr::null_mut(), n_alloc * 8, false).cast();
         d.rng_max = host_alloc_in(ptr::null_mut(), 2 * (rng_size as usize) * 8, false).cast();
-
         d.rng_disjoint = true;
         for i in 0..(rng_size as usize) {
             let v = if i < ps.len() { ps[i].hi } else { i64::MIN };
-
             *d.rng_max.add((rng_size as usize) + i) = v;
         }
         for i in 0..ps.len() {
             *d.rng_ord.add(i) = ps[i].row;
             *d.rng_lo.add(i) = ps[i].lo;
             *d.rng_hi.add(i) = ps[i].hi;
-
             d.rng_disjoint &= i + 1 == ps.len() || ps[i].hi < ps[i + 1].lo;
         }
         for i in (1..(rng_size as usize)).rev() {
@@ -514,9 +435,7 @@ fn range_index(d: &mut CSiftStarDim) {
         }
     }
 }
-
 fn key_index_room(d: &mut CSiftStarDim) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cap = (u64::from(d.ht_cap) * 2).max(16);
         if !d.head.is_null() && u64::from(d.ht_cap) >= 2 * u64::from(d.nrows) {
@@ -525,12 +444,10 @@ fn key_index_room(d: &mut CSiftStarDim) {
         while cap < 2 * u64::from(d.nrows) {
             cap *= 2;
         }
-
         host_free_ptr(d.head);
         d.head = ptr::null_mut();
         d.ht_cap = cap as u32;
         d.head = host_alloc_in(ptr::null_mut(), (d.ht_cap as usize) * 4, true).cast();
-
         d.bytes = table_bytes(&d.shape, d.cap, d.nrows, d.arena_cap, d.ht_cap);
         d.peak_bytes = d.peak_bytes.max(d.bytes);
         let mask = d.ht_cap - 1;
@@ -539,14 +456,11 @@ fn key_index_room(d: &mut CSiftStarDim) {
             while *d.head.add(slot as usize) != 0 {
                 slot = (slot + 1) & mask;
             }
-
             *d.head.add(slot as usize) = i + 1;
         }
     }
 }
-
 fn keep_new_key(d: &mut CSiftStarDim, arena_used: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let i = d.nrows - 1;
         key_index_room(d);
@@ -566,20 +480,13 @@ fn keep_new_key(d: &mut CSiftStarDim, arena_used: u64) {
             }
             slot = (slot + 1) & mask;
         }
-
         *d.head.add(slot as usize) = i + 1;
     }
 }
-
-/// Adds distinct keys of `row` (ignoring payload) (`sift_star_dim_add_key`).
-///
-/// # Safety
-/// `d_ptr` and `row_ptr` must be valid.
 pub unsafe extern "C" fn sift_star_dim_add_key(
     d_ptr: *mut CSiftStarDim,
     row_ptr: *const CSiftStarRow,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (d, row) = (&mut *d_ptr, &*row_ptr);
         let arena_used = d.arena_used;
@@ -598,18 +505,10 @@ pub unsafe extern "C" fn sift_star_dim_add_key(
         added
     }
 }
-
-/// Finishes building `d`'s hash or range index, handling pending PG interrupts via
-/// `sift_host_check_interrupts` (which runs `CHECK_FOR_INTERRUPTS()` inside `SIFT_HOST_TRY`
-/// so benign signals like `PROCSIG_PARALLEL_MESSAGE` are processed without aborting the loop).
-///
-/// # Safety
-/// `d_ptr` and `err` must be valid pointers.
 pub unsafe fn sift_rs_star_dim_finish(
     d_ptr: *mut CSiftStarDim,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &mut *d_ptr;
         if star_preserves_dim(d.shape.mode) {
@@ -638,12 +537,9 @@ pub unsafe fn sift_rs_star_dim_finish(
             ht_cap *= 2;
         }
         d.ht_cap = ht_cap;
-
         d.head = host_alloc_in(ptr::null_mut(), (ht_cap as usize) * 4, true).cast();
         d.next = host_alloc_in(ptr::null_mut(), (d.nrows as usize).max(1) * 4, true).cast();
-
-        let mask = ht_cap - 1;
-        let mut inserted = 0u32;
+        let (mask, mut inserted) = (ht_cap - 1, 0u32);
         for i in (0..d.nrows).rev() {
             if (i & 1023) == 0 && sift_host_interrupt_pending() {
                 crate::try_status!(sift_host_check_interrupts(err));
@@ -655,10 +551,7 @@ pub unsafe fn sift_rs_star_dim_finish(
             let mut slot = (sift_star_row_hash(d, i) as u32) & mask;
             loop {
                 let cur = *d.head.add(slot as usize);
-                if cur == 0 {
-                    break;
-                }
-                if star_rows_equal(d, cur - 1, i) {
+                if cur == 0 || star_rows_equal(d, cur - 1, i) {
                     break;
                 }
                 slot = (slot + 1) & mask;
@@ -678,11 +571,6 @@ pub unsafe fn sift_rs_star_dim_finish(
         SiftStatus::Ok
     }
 }
-
-/// Constructs a non-owning view of `table` with remapped payload columns (`sift_star_dim_view`).
-///
-/// # Safety
-/// `view_ptr`, `table_ptr`, `sh_ptr`, and `pay_of` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_view(
     view_ptr: *mut CSiftStarDim,
@@ -690,7 +578,6 @@ pub unsafe extern "C" fn sift_star_dim_view(
     sh_ptr: *const CSiftStarShape,
     pay_of: *const c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (view, table, sh) = (&mut *view_ptr, &*table_ptr, &*sh_ptr);
         *view = *table;
@@ -709,16 +596,9 @@ pub unsafe extern "C" fn sift_star_dim_view(
         }
     }
 }
-
-/// Frees all host-allocated buffers of `d` (caller closes `d.lazy` first) and zeroes `d`.
-///
-/// # Safety
-/// `d_ptr` must be valid.
 pub unsafe fn sift_rs_star_dim_free_buffers(d_ptr: *mut CSiftStarDim) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &mut *d_ptr;
-
         for c in 0..ncols_of(&d.shape) {
             host_free_ptr(d.col[c]);
             host_free_ptr(d.null[c]);

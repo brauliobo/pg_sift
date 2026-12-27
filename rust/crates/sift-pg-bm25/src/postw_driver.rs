@@ -1,23 +1,14 @@
-//! Thin C-ABI shim for `SiftPostingWriter` (`src/bm25/bridge/{postw.c,postw_spool.c}`)
-//! backed by `#![forbid(unsafe_code)]` `sift_bm25::posting::postw_driver`.
-
+use super::{SiftTermInfo, cb_call_bytes, cb_call_unit, cb_missing, cb_status_ok};
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
-use crate::guard::{opt_slice, opt_slice_mut};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::bitmap::ContainerType;
 use sift_bm25::posting::postw_driver::{EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot};
 use sift_host::SiftError;
-
-use super::{SiftTermInfo, cb_call_bytes, cb_call_unit, cb_missing, cb_status_ok};
-
-/// Opaque Rust handle owning `PostwDriver`.
 #[derive(Debug)]
 pub struct RsPostw(PostwDriver);
-
-/// Host callbacks supplied by `src/bm25/bridge/{postw.c,postw_spool.c}`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPostwHostOps {
@@ -92,7 +83,6 @@ pub struct SiftPostwHostOps {
         ) -> SiftStatus,
     >,
 }
-
 fn meta_to_c(m: &EmittedTermMeta, inline_pos: *const u8) -> SiftTermInfo {
     SiftTermInfo {
         df: m.df,
@@ -110,24 +100,19 @@ fn meta_to_c(m: &EmittedTermMeta, inline_pos: *const u8) -> SiftTermInfo {
         slot: 0,
     }
 }
-
 struct PwHost {
     ctx: *mut c_void,
     ops: SiftPostwHostOps,
 }
-
 impl PostwHost for PwHost {
     fn blob_max(&self, fmt64: bool) -> u64 {
-        // SAFETY: pure host limit getter.
         self.ops
             .blob_max
             .map_or(u64::MAX, |cb| unsafe { cb(fmt64) })
     }
-
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         if let Some(cb) = self.ops.check_interrupts {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: wraps `CHECK_FOR_INTERRUPTS` in `PG_TRY`.
             let st = unsafe { cb(&mut eb) };
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));
@@ -135,25 +120,20 @@ impl PostwHost for PwHost {
         }
         Ok(())
     }
-
     fn sw_tell(&self) -> u64 {
-        // SAFETY: non-throwing tell query.
         self.ops.sw_tell.map_or(0, |cb| unsafe { cb(self.ctx) })
     }
-
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         let cb = self.ops.sw_write.ok_or_else(|| SiftError::Invariant {
             msg: "missing sw_write".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_sw_write` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(())
     }
-
     fn sw_write_spool(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
         let cb = self
             .ops
@@ -162,14 +142,12 @@ impl PostwHost for PwHost {
                 msg: "missing sw_write_spool".to_owned(),
             })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_sw_write_spool` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, slot as c_int, false, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(())
     }
-
     fn sw_write_spool32(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
         let cb = self
             .ops
@@ -178,14 +156,12 @@ impl PostwHost for PwHost {
                 msg: "missing sw_write_spool".to_owned(),
             })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_sw_write_spool32` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, slot as c_int, true, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(())
     }
-
     fn spool_init(
         &mut self,
         pool_budget: usize,
@@ -200,7 +176,6 @@ impl PostwHost for PwHost {
             .spool_init
             .ok_or_else(|| cb_missing("spool_init"))?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `TermSpool` creation in `PG_TRY`.
         cb_status_ok(
             unsafe {
                 cb(
@@ -217,7 +192,6 @@ impl PostwHost for PwHost {
             &eb,
         )
     }
-
     fn spool_open_slot(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
         let cb = self
             .ops
@@ -226,65 +200,52 @@ impl PostwHost for PwHost {
                 msg: "missing spool_open_slot".to_owned(),
             })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_spool_pool` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, slot as c_int, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(())
     }
-
     fn spool_write(&mut self, slot: SpoolSlot, data: &[u8]) -> Result<(), SiftError> {
         let cb = self.ops.spool_write.ok_or_else(|| SiftError::Invariant {
             msg: "missing spool_write".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_spool_write` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, slot as c_int, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(())
     }
-
     fn spool_close(&mut self, slot: SpoolSlot) {
         if let Some(cb) = self.ops.spool_close {
-            // SAFETY: closes spool slot if open.
             unsafe { cb(self.ctx, slot as c_int) };
         }
     }
-
     fn spool_finish_cleanup(&mut self) {
         if let Some(cb) = self.ops.spool_cleanup {
-            // SAFETY: frees `TermSpool`.
             unsafe { cb(self.ctx) };
         }
     }
-
     fn ks_add(&mut self, keys: &[u64]) -> Result<(), SiftError> {
         let cb = self.ops.ks_add.ok_or_else(|| SiftError::Invariant {
             msg: "missing ks_add".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_keyspool_add` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, keys.as_ptr(), keys.len() as u32, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(())
     }
-
     fn ks_spilled(&self) -> bool {
-        // SAFETY: non-throwing spilled check.
         self.ops
             .ks_spilled
             .is_some_and(|cb| unsafe { cb(self.ctx) })
     }
-
     fn ks_spool_gate(&mut self) -> Result<(), SiftError> {
         if let Some(cb) = self.ops.ks_gate {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: wraps `SIFT_BM25_SPOOL_GATE` in `PG_TRY`.
             let st = unsafe { cb(self.ctx, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));
@@ -292,25 +253,21 @@ impl PostwHost for PwHost {
         }
         Ok(())
     }
-
     fn ks_read_begin(&mut self) -> Result<(), SiftError> {
         cb_call_unit(self.ops.ks_read_begin, self.ctx, "ks_read_begin")
     }
-
     fn ks_read_group(&mut self, out: &mut [u64]) -> Result<usize, SiftError> {
         let cb = self.ops.ks_read_group.ok_or_else(|| SiftError::Invariant {
             msg: "missing ks_read_group".to_owned(),
         })?;
         let mut k = 0u32;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_keyspool_group` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, out.as_mut_ptr(), &mut k, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(k as usize)
     }
-
     fn ks_encode_list(
         &mut self,
         write_sw: bool,
@@ -325,21 +282,17 @@ impl PostwHost for PwHost {
             })?;
         let mut len = 0u64;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_keyspool_list(_restarts)` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, write_sw, has_tf, has_out, &mut len, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         Ok(len)
     }
-
     fn ks_close(&mut self) {
         if let Some(cb) = self.ops.ks_close {
-            // SAFETY: closes keyspool.
             unsafe { cb(self.ctx) };
         }
     }
-
     fn rawfile_reset_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         cb_call_bytes(
             self.ops.rawfile_reset_write,
@@ -348,11 +301,9 @@ impl PostwHost for PwHost {
             "rawfile_reset_write",
         )
     }
-
     fn rawfile_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         cb_call_bytes(self.ops.rawfile_write, self.ctx, data, "rawfile_write")
     }
-
     fn rawfile_stream_to_pos(&mut self, rawlen: usize, n: u32) -> Result<usize, SiftError> {
         let cb = self
             .ops
@@ -360,18 +311,14 @@ impl PostwHost for PwHost {
             .ok_or_else(|| cb_missing("rawfile_stream_pos"))?;
         let mut added = 0usize;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_posblk_stream` in `PG_TRY`.
         cb_status_ok(unsafe { cb(self.ctx, rawlen, n, &mut added, &mut eb) }, &eb)?;
         Ok(added)
     }
-
     fn rawfile_close(&mut self) {
         if let Some(cb) = self.ops.rawfile_close {
-            // SAFETY: closes temporary raw BufFile if open.
             unsafe { cb(self.ctx) };
         }
     }
-
     fn on_header(
         &mut self,
         info: &mut EmittedTermMeta,
@@ -383,7 +330,6 @@ impl PostwHost for PwHost {
         let mut cinfo = meta_to_c(info, inline_pos.map_or(ptr::null(), |s| s.as_ptr()));
         let mut handled = false;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps header callback in `PG_TRY`.
         let st = unsafe { cb(self.ctx, &mut cinfo, &mut handled, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -391,7 +337,6 @@ impl PostwHost for PwHost {
         info.post_off = cinfo.post_off;
         Ok(handled)
     }
-
     fn read_pos_source(&mut self, dst: &mut [u8]) -> Result<usize, SiftError> {
         let cb = self
             .ops
@@ -401,7 +346,6 @@ impl PostwHost for PwHost {
             })?;
         let mut got = 0usize;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `SiftPositionRead` callback in `PG_TRY`.
         let st = unsafe { cb(self.ctx, dst.as_mut_ptr(), dst.len(), &mut got, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -409,11 +353,6 @@ impl PostwHost for PwHost {
         Ok(got)
     }
 }
-
-/// Allocates a `RsPostw`.
-///
-/// # Safety
-/// `avgdl_ref[..SIFT_MAX_FIELDS]` must be readable.
 pub unsafe extern "C" fn sift_rs_pw_new(
     has_sw: bool,
     k1: f32,
@@ -423,7 +362,6 @@ pub unsafe extern "C" fn sift_rs_pw_new(
     grouped_min: u32,
 ) -> *mut RsPostw {
     let mut refs = [0.0f32; SIFT_MAX_FIELDS];
-    // SAFETY: `avgdl_ref` has `SIFT_MAX_FIELDS` entries.
     refs.copy_from_slice(unsafe { opt_slice(avgdl_ref, SIFT_MAX_FIELDS) });
     Box::into_raw(Box::new(RsPostw(PostwDriver::new(
         has_sw,
@@ -434,33 +372,15 @@ pub unsafe extern "C" fn sift_rs_pw_new(
         grouped_min,
     ))))
 }
-
-/// Drops a `RsPostw`.
-///
-/// # Safety
-/// `w` must be null or returned by `sift_rs_pw_new`.
 pub unsafe extern "C" fn sift_rs_pw_drop(w: *mut RsPostw) {
     if !w.is_null() {
-        // SAFETY: `w` was allocated via `Box::into_raw`.
         drop(unsafe { Box::from_raw(w) });
     }
 }
-
-/// Configures options on `RsPostw`.
-///
-/// # Safety
-/// `w` must be valid.
 pub unsafe extern "C" fn sift_rs_pw_set_field(w: *mut RsPostw, field: c_int) {
-    // SAFETY: `w` is valid.
     unsafe { (*w).0.set_field(field) };
 }
-
-/// Sets a boolean/integer flag on `RsPostw` (`which`: 0=posblk, 1=f21, 2=fmt11, 3=pack, 4=expect, 5=spool).
-///
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_rs_pw_set_opt(w: *mut RsPostw, which: c_int, val: u64) {
-    // SAFETY: `w` is valid.
     let d = unsafe { &mut (*w).0 };
     match which {
         0 => d.posblk = true,
@@ -472,11 +392,6 @@ pub unsafe fn sift_rs_pw_set_opt(w: *mut RsPostw, which: c_int, val: u64) {
         _ => {}
     }
 }
-
-/// Appends postings to `RsPostw` (`sift_postw_add`).
-///
-/// # Safety
-/// All slices, `ops` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pw_add(
     w: *mut RsPostw,
@@ -489,7 +404,6 @@ pub unsafe fn sift_rs_pw_add(
     pos: *const u8,
     poslen: *const u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n.max(0) as usize;
         let (d, ops_v, ks, tfs, dls) = (
@@ -511,11 +425,6 @@ pub unsafe fn sift_rs_pw_add(
         d.add(&mut host, ks, tfs, dls, pos_opt, pl_opt)
     }
 }
-
-/// Appends a streaming-position posting to `RsPostw` (`sift_postw_add_source`).
-///
-/// # Safety
-/// `w`, `ops`, `prefix[..len]` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pw_add_source(
     w: *mut RsPostw,
@@ -527,16 +436,10 @@ pub unsafe fn sift_rs_pw_add_source(
     prefix: *const u8,
     len: usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
     let (d, ops_v, pfx) = unsafe { (&mut (*w).0, *ops, opt_slice(prefix, len)) };
     let mut host = PwHost { ctx, ops: ops_v };
     d.add_source(&mut host, key, tf, dl, pfx)
 }
-
-/// Emits the current term to stream/header (`sift_postw_end_term` / `sift_postw_emit_term`).
-///
-/// # Safety
-/// `w`, `ops`, `info_out`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_pw_end_term(
     w: *mut RsPostw,
     ctx: *mut c_void,
@@ -544,29 +447,24 @@ pub unsafe extern "C" fn sift_rs_pw_end_term(
     info_out: *mut SiftTermInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `w` and `ops` are valid.
-        let (d, ops_v) = unsafe { (&mut (*w).0, *ops) };
-        let mut host = PwHost { ctx, ops: ops_v };
-        let meta = d.end_term(&mut host)?;
-        let inl_pos = if (meta.flags & 0x08) != 0 && (meta.flags & 0x02) != 0 {
-            d.inline_pos_buf.as_ptr()
-        } else {
-            ptr::null()
+    unsafe {
+        let _f = || {
+            let (d, ops_v) = (&mut (*w).0, *ops);
+            let mut host = PwHost { ctx, ops: ops_v };
+            let meta = d.end_term(&mut host)?;
+            let inl_pos = if (meta.flags & 0x08) != 0 && (meta.flags & 0x02) != 0 {
+                d.inline_pos_buf.as_ptr()
+            } else {
+                ptr::null()
+            };
+            if !info_out.is_null() {
+                *info_out = meta_to_c(&meta, inl_pos);
+            }
+            Ok(())
         };
-        if !info_out.is_null() {
-            // SAFETY: `info_out` is non-null and writable.
-            unsafe { *info_out = meta_to_c(&meta, inl_pos) };
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Encodes the current term in memory and copies the blob via `alloc_cb` (`sift_postw_end_term_mem`).
-///
-/// # Safety
-/// `w`, `ops`, `info_out`, `alloc_cb`, `blob_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_pw_end_term_mem(
     w: *mut RsPostw,
@@ -577,7 +475,6 @@ pub unsafe fn sift_rs_pw_end_term_mem(
     alloc_arg: *mut sift_abi::HostMemCtx,
     blob_out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (d, ops_v) = (&mut (*w).0, *ops);
         let mut host = PwHost { ctx, ops: ops_v };
@@ -598,10 +495,8 @@ pub unsafe fn sift_rs_pw_end_term_mem(
         } else {
             ptr::null()
         };
-
         *info_out = meta_to_c(&meta, inl_pos);
         *blob_out = blob_ptr;
-
         d.term_done(&mut host);
         Ok(())
     }

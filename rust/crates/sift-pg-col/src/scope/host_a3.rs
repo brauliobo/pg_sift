@@ -10,7 +10,6 @@ use crate::host::agg::sift_scope_word_type;
 use crate::host::f1::{sift_col_row_key_on, sift_conn_integer_type};
 use crate::ks::ks_dep_scan;
 use crate::leaves::access;
-
 use crate::scope::declaration::{
     col_is_text, cstr_lossy, notice, raise, read_spec, sift_scope_max_multiplicity,
 };
@@ -25,7 +24,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::SiftColDef;
 use std::ffi::CString;
 use std::format;
-
 pub(super) unsafe fn resolve_precheck(
     arg_heap: *mut c_void,
     arg_index: *mut sift_abi::HostRel,
@@ -36,11 +34,9 @@ pub(super) unsafe fn resolve_precheck(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (heap, idx) = (arg_heap, arg_index);
-    let mut count = 0;
-    let mut spec_ptr = ptr::null_mut();
+    let (mut count, mut spec_ptr) = (0, ptr::null_mut());
     crate::try_status!(unsafe { ffi::sift_sc_spec(idx, -1, &mut count, &mut spec_ptr, eb) });
-    let sp_n = i64::from(count);
-    let mut origin = 0u32;
+    let (sp_n, mut origin) = (i64::from(count), 0u32);
     if sp_n > 0 {
         crate::try_status!(unsafe {
             sift_rs_col_swap_origin(heap.cast(), idx, false, &mut origin, eb)
@@ -98,7 +94,6 @@ pub(super) unsafe fn sync_edges(
     let idx_oid = unsafe { sift_cpg_rel_oid(rel) };
     let karr = arg_keep.cast::<u32>();
     let mut keep = std::vec::Vec::new();
-    // SAFETY: `karr` covers the input range.
     for &v in unsafe { sift_pg_base::guard::opt_slice(karr, arg_count as usize) } {
         if !keep.contains(&v) {
             keep.push(v);
@@ -184,8 +179,7 @@ pub(super) unsafe fn record_limits(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = arg_index;
-    let mut count = 0;
-    let mut spec_ptr = ptr::null_mut();
+    let (mut count, mut spec_ptr) = (0, ptr::null_mut());
     crate::try_status!(unsafe { ffi::sift_sc_spec(idx, -1, &mut count, &mut spec_ptr, eb) });
     let n = i64::from(count);
     let mut txt = std::string::String::new();
@@ -215,7 +209,7 @@ pub(super) unsafe fn alter_check_major(
     arg_index: *mut sift_abi::HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut mc_res: u64 = 0;
+    let mut mc_res = 0u64;
     crate::try_status!(unsafe { access::sift_cm_major(arg_index.cast(), &mut mc_res, eb) });
     if mc_res as u16 != COL_FORMAT2_MAJOR {
         return unsafe {
@@ -255,7 +249,6 @@ pub(super) unsafe fn scope_text_columns(
         Ok(spec) => spec,
         Err(st) => return st,
     };
-
     *out_key_text = match unsafe { col_is_text(idx, s_ptr, true, eb) } {
         Ok(v) => v,
         Err(s) => return s,
@@ -272,7 +265,6 @@ pub(super) unsafe fn stamp_key_of(
     out_stamp: &mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = arg_index;
         let s_ptr = match scope_spec(idx, arg_ordinal, eb) {
@@ -299,7 +291,6 @@ pub(super) unsafe fn stamp_key_of(
             }
         }
         *out_stamp = sift_scope_word_type(ty) && !sift_conn_integer_type(ty);
-
         SiftStatus::Ok
     }
 }
@@ -310,7 +301,6 @@ pub(super) unsafe fn init_scope_leaf(
     arg_column: i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = arg_index;
         let defs = arg_defs.cast::<SiftColDef>();
@@ -351,7 +341,6 @@ pub(super) unsafe fn init_scope_leaf(
             &mut pbuf,
             eb,
         ));
-
         ptr::copy_nonoverlapping(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
         *pbuf.cast::<u8>().add(pstr.len()) = 0;
         let n = arg_column as c_int;
@@ -365,7 +354,6 @@ pub(super) unsafe fn init_scope_leaf(
         d.col_type = SIFT_COLT_INT8;
         d.path = pbuf.cast();
         *defs.add(n as usize) = d;
-
         SiftStatus::Ok
     }
 }
@@ -377,7 +365,6 @@ pub(super) unsafe fn scope_kept_data(
     out_count: &mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = arg_index;
         let s_ptr = match scope_spec(idx, arg_ordinal, eb) {
@@ -387,11 +374,9 @@ pub(super) unsafe fn scope_kept_data(
         let sv = read_spec(s_ptr, 0);
         *out_has_cols = sv.has_cols;
         if sv.has_cols {
-            let mut names = ptr::null_mut();
-            let mut count = 0;
+            let (mut names, mut count) = (ptr::null_mut(), 0);
             crate::try_status!(ffi::sift_sc_names(sv.cols_list, &mut names, &mut count, eb));
-            let nc = count as usize;
-            let mut arr_p = ptr::null_mut();
+            let (nc, mut arr_p) = (count as usize, ptr::null_mut());
             let st = sift_cpg_palloc(
                 sift_cpg_mcxt_current().cast(),
                 (nc + 1) * 2,
@@ -465,7 +450,6 @@ pub(super) unsafe fn check_dup_hop_err(
     arg_hop: i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
         let (kn, rn, ra, rb) = (
@@ -474,7 +458,6 @@ pub(super) unsafe fn check_dup_hop_err(
             cstr_lossy(sv.a),
             cstr_lossy(sv.b),
         );
-
         raise(
             2,
             &format!("scope \"{kn}\": the declaration reads \"{rn}\" ({ra}, {rb}) twice"),

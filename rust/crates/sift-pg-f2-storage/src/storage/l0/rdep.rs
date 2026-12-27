@@ -1,24 +1,16 @@
-//! C-ABI FFI exports for Format 2.4 shared reverse dependency postings builder & varint helpers
-//! (`src/col/f2/ffi.h`), replacing the write side of `src/col/f2/rdep.c` together with `rdep_read.rs`
-//! and backed by `sift_f2_part::rdep`.
-
+use crate::c::sift_host_free;
+use crate::f2::storage::common::{host_alloc_raw, host_grow_copy};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
-
 use sift_abi::HostMemCtx;
 use sift_f2_part::rdep::{
     RdepDirHdr, RdepEntry, SIFT_RDEP_ENC_BITMAP, SIFT_RDEP_ENC_DELTA, SIFT_RDEP_ENC_RUNS,
     SIFT_RDEP_ENC_SINGLETON, SIFT_RDEP_MAGIC, SIFT_RDEP_VERSION, encode_composite_key,
     rdep_i64_key, varint_put,
 };
-
-use crate::c::sift_host_free;
-use crate::f2::storage::common::{host_alloc_raw, host_grow_copy};
-
 const RDEP_MAX_CANON_KEY: usize = u16::MAX as usize;
 const RDEP_BITMAP_MAX_BITS: u32 = 1u32 << 24;
-
 /// C-ABI mirror of `SiftRdepRec` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -31,7 +23,6 @@ pub struct SiftRdepRec {
     pub domain: u8,
     pub pad: u8,
 }
-
 /// C-ABI mirror of `SiftRdepBuilder` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -46,9 +37,7 @@ pub struct SiftRdepBuilder {
     pub max_bytes: u64,
     pub overflow: bool,
 }
-
 use crate::f2::storage::abi::granule::maxalign64 as rup8_u64;
-
 #[inline]
 const fn varint_size(mut v: u64) -> u64 {
     let mut n = 1u64;
@@ -58,7 +47,6 @@ const fn varint_size(mut v: u64) -> u64 {
     }
     n
 }
-
 #[inline]
 pub(crate) fn cmp_rdep_tuple(
     a: (u8, u64, u64, u16, &[u8]),
@@ -76,19 +64,14 @@ pub(crate) fn cmp_rdep_tuple(
             }
         })
 }
-
 #[inline]
 unsafe fn opt_c_bytes<'a>(p: *const c_char, len: u32) -> Option<&'a [u8]> {
     if p.is_null() {
         None
     } else {
-        // SAFETY: caller guarantees non-null `p` holds `len` readable bytes.
         Some(unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) })
     }
 }
-
-/// # Safety
-/// Non-null `p0`/`p1`/`p2` must hold `len0`/`len1`/`len2` readable bytes; `dst` must hold `dst_cap` writable bytes.
 pub unsafe fn sift_rdep_encode_composite(
     p0: *const c_char,
     len0: u32,
@@ -99,7 +82,6 @@ pub unsafe fn sift_rdep_encode_composite(
     dst: *mut c_char,
     dst_cap: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dst.is_null() {
             return 0;
@@ -119,14 +101,10 @@ pub unsafe fn sift_rdep_encode_composite(
         encoded.len() as u32
     }
 }
-
-/// # Safety
-/// `b` must point to a valid writable `SiftRdepBuilder`.
 pub unsafe fn sift_rdep_builder_init(b: *mut SiftRdepBuilder, cx: *mut HostMemCtx, max_bytes: u64) {
     if b.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid `b`.
     unsafe {
         *b = SiftRdepBuilder {
             cx,
@@ -141,11 +119,7 @@ pub unsafe fn sift_rdep_builder_init(b: *mut SiftRdepBuilder, cx: *mut HostMemCt
         };
     }
 }
-
-/// # Safety
-/// `b` must point to an initialized `SiftRdepBuilder`.
 pub unsafe fn sift_rdep_builder_free(b: *mut SiftRdepBuilder) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return;
@@ -170,7 +144,6 @@ pub unsafe fn sift_rdep_builder_free(b: *mut SiftRdepBuilder) {
         };
     }
 }
-
 fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     if b.nrecs < b.rcap {
         return true;
@@ -187,7 +160,6 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     }
     let old_bytes = (b.nrecs as usize) * core::mem::size_of::<SiftRdepRec>();
     let new_bytes = (next as usize) * core::mem::size_of::<SiftRdepRec>();
-    // SAFETY: grows `b.recs` inside `b.cx` without longjmp.
     let new_ptr = unsafe { host_grow_copy(b.cx, b.recs.cast(), old_bytes, new_bytes, 8) };
     if new_ptr.is_null() {
         b.overflow = true;
@@ -197,9 +169,6 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     b.rcap = next;
     true
 }
-
-/// # Safety
-/// `b` must point to an initialized `SiftRdepBuilder`.
 pub unsafe fn sift_rdep_add_hash(
     b: *mut SiftRdepBuilder,
     domain: u8,
@@ -207,7 +176,6 @@ pub unsafe fn sift_rdep_add_hash(
     key_hash: u64,
     slice_id: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return;
@@ -218,7 +186,6 @@ pub unsafe fn sift_rdep_add_hash(
         }
         let idx = builder.nrecs as usize;
         builder.nrecs += 1;
-
         *builder.recs.add(idx) = SiftRdepRec {
             binding_id,
             key_hash,
@@ -230,9 +197,6 @@ pub unsafe fn sift_rdep_add_hash(
         };
     }
 }
-
-/// # Safety
-/// `b` must point to an initialized `SiftRdepBuilder`.
 pub unsafe fn sift_rdep_add_i64(
     b: *mut SiftRdepBuilder,
     domain: u8,
@@ -240,12 +204,8 @@ pub unsafe fn sift_rdep_add_i64(
     key: i64,
     slice_id: u32,
 ) {
-    // SAFETY: delegates to `sift_rdep_add_hash` with order-preserving unsigned key.
     unsafe { sift_rdep_add_hash(b, domain, binding_id, rdep_i64_key(key), slice_id) };
 }
-
-/// # Safety
-/// `b` must be initialized; non-null `p0`/`p1`/`p2` must hold `len0`/`len1`/`len2` readable bytes.
 pub unsafe fn sift_rdep_add_composite(
     b: *mut SiftRdepBuilder,
     domain: u8,
@@ -259,7 +219,6 @@ pub unsafe fn sift_rdep_add_composite(
     len2: u32,
     slice_id: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return;
@@ -315,7 +274,6 @@ pub unsafe fn sift_rdep_add_composite(
             builder.keys_cap = next;
         }
         let off = builder.keys_len as u32;
-
         let _ = sift_rdep_encode_composite(
             p0,
             len0,
@@ -326,11 +284,9 @@ pub unsafe fn sift_rdep_add_composite(
             builder.keys.add(off as usize),
             need as u32,
         );
-
         builder.keys_len += need;
         let idx = builder.nrecs as usize;
         builder.nrecs += 1;
-
         *builder.recs.add(idx) = SiftRdepRec {
             binding_id,
             key_hash,
@@ -342,7 +298,6 @@ pub unsafe fn sift_rdep_add_composite(
         };
     }
 }
-
 fn next_run(slices: &[u32], i_io: &mut usize) -> (u32, u32) {
     let mut i = *i_io;
     let start = slices[i];
@@ -354,7 +309,6 @@ fn next_run(slices: &[u32], i_io: &mut usize) -> (u32, u32) {
     *i_io = i + 1;
     (start, end)
 }
-
 fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
     let n = slices.len();
     if n == 1 {
@@ -367,10 +321,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
     for i in 1..n {
         delta_sz += varint_size(u64::from(slices[i] - slices[i - 1] - 1));
     }
-    let mut nruns = 0u32;
-    let mut rbody = 0u64;
-    let mut prev_end = 0u32;
-    let mut i = 0usize;
+    let (mut nruns, mut rbody, mut prev_end, mut i) = (0u32, 0u64, 0u32, 0usize);
     while i < n {
         let (start, end) = next_run(slices, &mut i);
         let gap = if nruns == 0 {
@@ -383,12 +334,10 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
         nruns += 1;
     }
     let runs_sz = varint_size(u64::from(nruns)) + rbody;
-
     let base = slices[0];
     let nbits = (slices[n - 1] - base) + 1;
     let nbytes = nbits.div_ceil(8);
     let bm_sz = varint_size(u64::from(base)) + varint_size(u64::from(nbits)) + u64::from(nbytes);
-
     let start_off = pbuf.len();
     entry.post_off = start_off as u32;
     crate::host::f2c_phase_visit(35);
@@ -406,9 +355,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
     } else if runs_sz <= delta_sz {
         entry.enc = SIFT_RDEP_ENC_RUNS;
         varint_put(pbuf, u64::from(nruns));
-        let mut prev = 0u32;
-        let mut r = 0u32;
-        let mut pos = 0usize;
+        let (mut prev, mut r, mut pos) = (0u32, 0u32, 0usize);
         while pos < n {
             let (start, end) = next_run(slices, &mut pos);
             let gap = if r == 0 { start } else { start - prev - 1 };
@@ -428,15 +375,11 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
         entry.post_len = delta_sz as u32;
     }
 }
-
-/// # Safety
-/// `b` must be initialized; `len_out` must be a valid writable `u64`.
 pub unsafe fn sift_rdep_builder_finish(
     b: *mut SiftRdepBuilder,
     max_slice: u32,
     len_out: &mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *len_out = 0;
         if b.is_null() {
@@ -462,12 +405,10 @@ pub unsafe fn sift_rdep_builder_finish(
                 .then_with(|| x.slice_id.cmp(&y.slice_id))
             });
         }
-
         let mut entries: Vec<RdepEntry> = Vec::with_capacity(64);
         let mut kbuf: Vec<u8> = Vec::new();
         let mut pbuf: Vec<u8> = Vec::new();
         let mut slices: Vec<u32> = Vec::with_capacity(64);
-
         let mut i = 0usize;
         while i < recs.len() {
             let first = recs[i];
@@ -519,7 +460,6 @@ pub unsafe fn sift_rdep_builder_finish(
             encode_posting(&slices, &mut e, &mut pbuf);
             entries.push(e);
         }
-
         let entries_off = RdepDirHdr::WIRE_SIZE as u64;
         let key_data_off = entries_off + (entries.len() as u64) * (RdepEntry::WIRE_SIZE as u64);
         let post_data_off = rup8_u64(key_data_off + (kbuf.len() as u64));
@@ -527,7 +467,6 @@ pub unsafe fn sift_rdep_builder_finish(
         if total > u64::from(u32::MAX) {
             return ptr::null_mut();
         }
-
         let out_ptr = host_alloc_raw(ptr::null_mut(), total as usize, 8, true);
         if out_ptr.is_null() {
             return ptr::null_mut();

@@ -1,29 +1,21 @@
-//! Superblock search, narrow DL row expansion, and per-field DL block readers.
-
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::docmap::{docdir_rank, docmap_rs, docref_rs, index_sb_rs, load_sb_rs, sb_bit_dirty};
+use super::{seg_corrupt, seg_read_rs, window_grow};
 use crate::seg_abi::{
     CDocMap, CSiftDocChunk, CSiftFieldDlRef, CSiftSegment, SIFT_BLK_PAGES, SIFT_DOCDIR_WINDOW,
     SIFT_SB_PAGES, dl_row_bytes,
 };
-
-use super::docmap::{docdir_rank, docmap_rs, docref_rs, index_sb_rs, load_sb_rs, sb_bit_dirty};
-use super::{seg_corrupt, seg_read_rs, window_grow};
-
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sb_search_rs(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
     sb: u32,
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
-    let mut lo = 0i64;
-    let mut hi = i64::from(dm.nsb);
-    // SAFETY: `dm.dir` holds `SIFT_DOCDIR_WINDOW` entries when uncached and `dir_first < nsb`.
+    let (mut lo, mut hi) = (0i64, i64::from(dm.nsb));
     unsafe {
         if seg.uncached && dm.dir_first < dm.nsb {
             let end = (dm.dir_first + SIFT_DOCDIR_WINDOW).min(dm.nsb);
@@ -49,13 +41,11 @@ pub(crate) unsafe fn sb_search_rs(
     }
     Ok(lo)
 }
-
 pub(crate) unsafe fn loaded_rs(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CDocMap, SiftStatus> {
-    // SAFETY: `seg` and `dc` are valid.
     unsafe {
         let dm = &mut *docmap_rs(seg, err)?;
         if dm.cur < 0 || dm.current.sb != dc.sb {
@@ -68,23 +58,19 @@ pub(crate) unsafe fn loaded_rs(
         Ok(dm)
     }
 }
-
 pub(crate) unsafe fn indexed_rs(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CDocMap, SiftStatus> {
-    // SAFETY: forwarded from caller.
     unsafe {
         let dm = &mut *loaded_rs(seg, dc, err)?;
         index_sb_rs(seg, dm, err)?;
         Ok(dm)
     }
 }
-
 #[inline]
 unsafe fn expand_dl_scalar(dst: *mut u16, src: *const u8, n: usize, code: c_int) {
-    // SAFETY: the indexed row spans the encoded bytes and has n reserved output slots.
     let (bytes, slots) = unsafe {
         (
             crate::guard::opt_slice(src, dl_row_bytes(code, n)),
@@ -98,13 +84,11 @@ unsafe fn expand_dl_scalar(dst: *mut u16, src: *const u8, n: usize, code: c_int)
         slot.write(value);
     }
 }
-
 pub(crate) unsafe fn expand_row_rs(
     dm: &mut CDocMap,
     page: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `dm.ix` is valid and `page < SIFT_SB_PAGES`.
     unsafe {
         if (dm.xslots as usize) > dm.xcap {
             let need = (dm.xslots as usize).max(4096);
@@ -131,13 +115,11 @@ pub(crate) unsafe fn expand_row_rs(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn dl_row_rs(
     dm: &mut CDocMap,
     page: usize,
     err: *mut SiftErrBuf,
 ) -> Result<*const u16, SiftStatus> {
-    // SAFETY: `dm.ix` is valid and `page` is present.
     unsafe {
         if dm.dlcode == 0 {
             return Ok((*dm.ix).rows[page].cast());
@@ -148,14 +130,12 @@ pub(crate) unsafe fn dl_row_rs(
         Ok(dm.xdl.add((*dm.ix).xoff[page] as usize))
     }
 }
-
 pub(crate) unsafe fn seg_docs_next_rs(
     seg: &mut CSiftSegment,
     sb: u32,
     dc: &mut CSiftDocChunk,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `seg` is valid.
     unsafe {
         let dm = &mut *docmap_rs(seg, err)?;
         let i = if dm.cur >= 0 && sb == dm.current.sb + 1 {
@@ -175,31 +155,27 @@ pub(crate) unsafe fn seg_docs_next_rs(
         Ok(true)
     }
 }
-
 pub(crate) unsafe fn seg_docs_rs(
     seg: &mut CSiftSegment,
     sb: u32,
     dc: &mut CSiftDocChunk,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: forwarded from caller.
     Ok(unsafe { seg_docs_next_rs(seg, sb, dc, err)? } && dc.sb == sb)
 }
-
 pub(crate) unsafe fn seg_sb_dirty_rs(
     seg: &mut CSiftSegment,
     sb: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `seg.hdr` is valid.
-    let (lo, hi) = unsafe { ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi) };
-    if sb < lo || sb > hi {
-        return Ok(false);
+    unsafe {
+        let (lo, hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
+        if sb < lo || sb > hi {
+            return Ok(false);
+        }
+        sb_bit_dirty(seg, sb, err)
     }
-    // SAFETY: forwarded to `sb_bit_dirty`.
-    unsafe { sb_bit_dirty(seg, sb, err) }
 }
-
 pub(crate) unsafe fn seg_page_rs(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
@@ -208,7 +184,6 @@ pub(crate) unsafe fn seg_page_rs(
     dl: *mut *const u16,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `seg` and `dc` are valid.
     unsafe {
         let dm = &mut *indexed_rs(seg, dc, err)?;
         if ((dm.pagemask[page / 64] >> (page % 64)) & 1) == 0 {
@@ -234,7 +209,6 @@ pub(crate) unsafe fn seg_page_rs(
         Ok(true)
     }
 }
-
 pub(crate) unsafe fn seg_block_field_dl_rs(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
@@ -244,7 +218,6 @@ pub(crate) unsafe fn seg_block_field_dl_rs(
     rows: *mut *const u16,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `seg`, `dc`, and `rows[0..SIFT_BLK_PAGES]` are valid.
     unsafe {
         let dm = &mut *indexed_rs(seg, dc, err)?;
         let all = field_rows_rs(seg, dm, f, err)?;
@@ -260,7 +233,6 @@ pub(crate) unsafe fn seg_block_field_dl_rs(
     }
     Ok(())
 }
-
 unsafe fn field_rows_rs(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
@@ -270,7 +242,6 @@ unsafe fn field_rows_rs(
     if dm.fxsb[f] == dm.cur {
         return Ok(dm.fxdl[f]);
     }
-    // SAFETY: `dm.ft` and `dm.ix` are valid.
     unsafe {
         let need = (dm.xslots as usize) + 16;
         if need > dm.fxcap[f] {
@@ -287,8 +258,7 @@ unsafe fn field_rows_rs(
             )?;
             dm.fxdl[f] = raw.cast();
         }
-        let ft = &*dm.ft;
-        let mut fref = CSiftFieldDlRef::default();
+        let (ft, mut fref) = (&*dm.ft, CSiftFieldDlRef::default());
         let ref_off = ft.fdir_off
             + ((dm.cur as u64) * u64::from(ft.nfields) + (f as u64))
                 * (size_of::<CSiftFieldDlRef>() as u64);
@@ -315,8 +285,7 @@ unsafe fn field_rows_rs(
                 err,
             ));
         }
-        let ix = &*dm.ix;
-        let mut bytes = 0u64;
+        let (ix, mut bytes) = (&*dm.ix, 0u64);
         for p in 0..SIFT_SB_PAGES {
             if !ix.rows[p].is_null() {
                 bytes += dl_row_bytes(c_int::from(fref.dlcode), ix.rowlen[p] as usize) as u64;

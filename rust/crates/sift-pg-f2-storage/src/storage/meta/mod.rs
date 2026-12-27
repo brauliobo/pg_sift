@@ -1,5 +1,3 @@
-//! Format 2 metadata, keys, stats, TTL, UX, and planner helpers.
-
 pub mod aux_budget;
 pub mod daymask;
 #[cfg(feature = "host-pg")]

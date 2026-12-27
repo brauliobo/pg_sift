@@ -1,35 +1,19 @@
-//! Thin C-ABI FFI shim for `src/table/f2/col_delta/foreign.c`.
-//!
-//! Run-length coalescing, tail merge, settled-writer pruning, newest-first
-//! writer scanning, and LRU ordering live in `#![forbid(unsafe_code)]`
-//! `sift_table_f2::col_delta::foreign`.
-//!
-//! When PG host ops are registered (via `sift_rs_foreign_set_host_ops`), each
-//! `ForeignLog`'s run array allocates inside its own `SiftBackendCacheContext`
-//! child context and requests `sift_cache_room` before growing, preserving
-//! exact `foreign.c` budget & RSS accounting (including `6a467ef3c5`).
-
+pub use crate::cd::compact::CSiftColDeltaEntryHdr;
+use crate::col_delta_abi::CSiftColDeltaWatch;
+use crate::host_helpers::{host_alloc, host_free};
 use core::cell::{Cell, RefCell};
 use core::ffi::c_int;
 use core::mem::{align_of, size_of};
 use core::ptr;
-use std::collections::HashMap;
-
 use sift_abi::HostMemCtx;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::{
     ForeignEntryHdr, ForeignKey, ForeignRun, lru_remove, lru_touch, merge_runs_tail,
     retain_runs_in_place, scan_matching_runs,
 };
-
-pub use crate::cd::compact::CSiftColDeltaEntryHdr;
-use crate::col_delta_abi::CSiftColDeltaWatch;
-use crate::host_helpers::{host_alloc, host_free};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
+use std::collections::HashMap;
 const INITIAL_RUN_CAP: usize = 8;
-
-/// Host cache-context callbacks registered by PostgreSQL at `_PG_init`.
 #[derive(Copy, Clone, Debug)]
 pub struct CForeignHostOps {
     pub shared_cx: unsafe extern "C" fn() -> *mut HostMemCtx,
@@ -37,7 +21,6 @@ pub struct CForeignHostOps {
     pub reset_cx: unsafe extern "C" fn(),
     pub cache_room: unsafe extern "C" fn(bytes: usize) -> bool,
 }
-
 impl From<&CSiftColDeltaEntryHdr> for ForeignEntryHdr {
     #[inline]
     fn from(h: &CSiftColDeltaEntryHdr) -> Self {
@@ -55,7 +38,6 @@ impl From<&CSiftColDeltaEntryHdr> for ForeignEntryHdr {
         }
     }
 }
-
 impl From<ForeignEntryHdr> for CSiftColDeltaEntryHdr {
     #[inline]
     fn from(h: ForeignEntryHdr) -> Self {
@@ -73,7 +55,6 @@ impl From<ForeignEntryHdr> for CSiftColDeltaEntryHdr {
         }
     }
 }
-
 enum ForeignRuns {
     Pg {
         ptr: *mut ForeignRun,
@@ -82,7 +63,6 @@ enum ForeignRuns {
     },
     Rust(Vec<ForeignRun>),
 }
-
 impl ForeignRuns {
     fn new(host: Option<CForeignHostOps>) -> Self {
         if host.is_some() {
@@ -95,7 +75,6 @@ impl ForeignRuns {
             Self::Rust(Vec::new())
         }
     }
-
     #[inline]
     fn len(&self) -> usize {
         match self {
@@ -103,29 +82,20 @@ impl ForeignRuns {
             Self::Rust(v) => v.len(),
         }
     }
-
     #[inline]
     fn as_slice(&self) -> &[ForeignRun] {
         match self {
-            Self::Pg { ptr, len, .. } => {
-                // SAFETY: `ptr` has `len` initialized `ForeignRun` elements when non-null.
-                unsafe { opt_slice(*ptr, *len) }
-            }
+            Self::Pg { ptr, len, .. } => unsafe { opt_slice(*ptr, *len) },
             Self::Rust(v) => v.as_slice(),
         }
     }
-
     #[inline]
     fn as_mut_slice(&mut self) -> &mut [ForeignRun] {
         match self {
-            Self::Pg { ptr, len, .. } => {
-                // SAFETY: `ptr` has `len` initialized `ForeignRun` elements when non-null.
-                unsafe { opt_slice_mut(*ptr, *len) }
-            }
+            Self::Pg { ptr, len, .. } => unsafe { opt_slice_mut(*ptr, *len) },
             Self::Rust(v) => v.as_mut_slice(),
         }
     }
-
     #[inline]
     fn needs_grow_bytes(&self) -> Option<usize> {
         match self {
@@ -136,7 +106,6 @@ impl ForeignRuns {
             _ => None,
         }
     }
-
     fn push(&mut self, run: ForeignRun, host: Option<CForeignHostOps>) -> bool {
         let mut grew = false;
         match self {
@@ -147,7 +116,6 @@ impl ForeignRuns {
                     };
                     let new_cap = (*cap * 2).max(INITIAL_RUN_CAP);
                     let need = new_cap * size_of::<ForeignRun>();
-                    // SAFETY: `cache_room` already ran outside `FOREIGN` borrow; allocates in shared `foreign_cx`.
                     let new_ptr = unsafe {
                         let cx = (ops.shared_cx)();
                         if cx.is_null() {
@@ -170,7 +138,6 @@ impl ForeignRuns {
                     *cap = new_cap;
                     grew = true;
                 }
-                // SAFETY: `*len < *cap` and `*ptr` is valid for `*cap` elements.
                 unsafe { ptr::write((*ptr).add(*len), run) };
                 *len += 1;
             }
@@ -178,18 +145,15 @@ impl ForeignRuns {
         }
         grew
     }
-
     fn retain(&mut self, f: impl FnMut(&ForeignRun) -> bool) {
         match self {
             Self::Pg { ptr, len, .. } => {
-                // SAFETY: `ptr` has `*len` initialized elements when non-null.
                 let slice = unsafe { opt_slice_mut(*ptr, *len) };
                 *len = retain_runs_in_place(slice, f);
             }
             Self::Rust(v) => v.retain(f),
         }
     }
-
     fn clear_for_reset(&mut self, host: Option<CForeignHostOps>) {
         match self {
             Self::Pg { ptr, len, cap } => {
@@ -201,7 +165,6 @@ impl ForeignRuns {
                     let old_ptr = *ptr;
                     *ptr = ptr::null_mut();
                     *cap = 0;
-                    // SAFETY: frees oversized run array in `foreign_cx`.
                     unsafe {
                         host_free(old_ptr);
                         (ops.resync_cx)();
@@ -214,7 +177,6 @@ impl ForeignRuns {
             }
         }
     }
-
     fn release_pg(&mut self, host: Option<CForeignHostOps>) {
         if let Self::Pg { ptr, len, cap } = self {
             let old_ptr = *ptr;
@@ -224,7 +186,6 @@ impl ForeignRuns {
             if !old_ptr.is_null()
                 && let Some(ops) = host
             {
-                // SAFETY: frees run array in `foreign_cx`.
                 unsafe {
                     host_free(old_ptr);
                     (ops.resync_cx)();
@@ -233,7 +194,6 @@ impl ForeignRuns {
         }
     }
 }
-
 struct ForeignLog {
     watch: CSiftColDeltaWatch,
     appends: u64,
@@ -245,7 +205,6 @@ struct ForeignLog {
     maxspan: u32,
     tick: u64,
 }
-
 impl ForeignLog {
     fn new(host: Option<CForeignHostOps>) -> Self {
         Self {
@@ -260,14 +219,12 @@ impl ForeignLog {
             tick: 0,
         }
     }
-
     fn reset(&mut self, host: Option<CForeignHostOps>) {
         self.runs.clear_for_reset(host);
         self.seq = 0;
         self.maxspan = 0;
         self.watch.npages = 0;
     }
-
     fn keep(&mut self, h: &ForeignEntryHdr, seq: u64, host: Option<CForeignHostOps>) -> bool {
         if let Some(last) = self.runs.as_mut_slice().last_mut()
             && last.continues(h, seq)
@@ -281,14 +238,12 @@ impl ForeignLog {
         grew
     }
 }
-
 #[derive(Default)]
 struct ForeignCache {
     logs: HashMap<ForeignKey, ForeignLog>,
     lru: Vec<ForeignKey>,
     active: Option<ForeignKey>,
 }
-
 impl ForeignCache {
     fn drop_key(&mut self, key: ForeignKey, host: Option<CForeignHostOps>) {
         if self.active == Some(key) {
@@ -302,34 +257,20 @@ impl ForeignCache {
             let _ = core::mem::take(&mut self.logs);
             let _ = core::mem::take(&mut self.lru);
             if let Some(ops) = host {
-                // SAFETY: resets empty `foreign_cx` to reclaim AllocSet blocks.
                 unsafe { (ops.reset_cx)() };
             }
         }
     }
 }
-
 thread_local! {
     static FOREIGN_HOST: Cell<Option<CForeignHostOps>> = const { Cell::new(None) };
     static FOREIGN: RefCell<ForeignCache> = RefCell::new(ForeignCache::default());
 }
-
-/// Registers PG cache-context callbacks for `cd_foreign`.
-///
-/// # Safety
-/// `ops` must be null or point to a valid `CForeignHostOps`.
 pub unsafe fn sift_rs_foreign_set_host_ops(ops: *const CForeignHostOps) {
-    // SAFETY: caller guarantees `ops` is null or readable.
     let val = unsafe { ops.as_ref() }.copied();
     FOREIGN_HOST.with(|c| c.set(val));
 }
-
-/// Drops all foreign column-delta logs belonging to `loc`.
-///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator` pointer.
 pub unsafe fn sift_col_delta_foreign_forget(loc: *const RelFileLocator) {
-    // SAFETY: caller guarantees `loc` is valid when non-null.
     let Some(&target) = (unsafe { loc.as_ref() }) else {
         return;
     };
@@ -342,8 +283,6 @@ pub unsafe fn sift_col_delta_foreign_forget(loc: *const RelFileLocator) {
         }
     });
 }
-
-/// Returns the oldest evictable tick (`u64::MAX` when none).
 pub fn sift_rs_foreign_oldest(used_in_xact: unsafe extern "C" fn(u64) -> bool) -> u64 {
     FOREIGN.with(|cell| {
         let Ok(fc) = cell.try_borrow() else {
@@ -351,7 +290,6 @@ pub fn sift_rs_foreign_oldest(used_in_xact: unsafe extern "C" fn(u64) -> bool) -
         };
         for &k in &fc.lru {
             if let Some(l) = fc.logs.get(&k) {
-                // SAFETY: `used_in_xact` is a non-throwing PG cache-tick check.
                 if fc.active != Some(k) || !unsafe { used_in_xact(l.tick) } {
                     return l.tick;
                 }
@@ -360,8 +298,6 @@ pub fn sift_rs_foreign_oldest(used_in_xact: unsafe extern "C" fn(u64) -> bool) -
         u64::MAX
     })
 }
-
-/// Evicts the least recently used evictable foreign log.
 pub fn sift_rs_foreign_evict_one(used_in_xact: unsafe extern "C" fn(u64) -> bool) -> bool {
     let host = FOREIGN_HOST.with(Cell::get);
     FOREIGN.with(|cell| {
@@ -369,10 +305,9 @@ pub fn sift_rs_foreign_evict_one(used_in_xact: unsafe extern "C" fn(u64) -> bool
             return false;
         };
         let victim = fc.lru.iter().copied().find(|&k| {
-            fc.logs.get(&k).is_some_and(|l| {
-                // SAFETY: `used_in_xact` is a non-throwing PG cache-tick check.
-                fc.active != Some(k) || !unsafe { used_in_xact(l.tick) }
-            })
+            fc.logs
+                .get(&k)
+                .is_some_and(|l| fc.active != Some(k) || !unsafe { used_in_xact(l.tick) })
         });
         if let Some(k) = victim {
             fc.drop_key(k, host);
@@ -382,12 +317,6 @@ pub fn sift_rs_foreign_evict_one(used_in_xact: unsafe extern "C" fn(u64) -> bool
         }
     })
 }
-
-/// Opens/activates the foreign log for `(loc, part_id, part_gen, granule)`, prunes settled
-/// runs against `tx_xmin`, and returns whether the log must re-follow the chain.
-///
-/// # Safety
-/// `loc` and `watch_out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_foreign_prepare(
     loc: *const RelFileLocator,
     part_id: u64,
@@ -402,7 +331,6 @@ pub unsafe extern "C" fn sift_rs_foreign_prepare(
     need_follow_out: *mut bool,
     sorted_out: *mut c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(&l) = loc.as_ref() else {
             return;
@@ -433,7 +361,6 @@ pub unsafe extern "C" fn sift_rs_foreign_prepare(
                 }
                 log.tick = tick;
                 let need_meta = !primary || !log.counted || log.appends != appends;
-
                 sift_pg_base::guard::write_opt(watch_out, log.watch);
                 sift_pg_base::guard::write_opt(need_follow_out, need_meta);
                 if !sorted_out.is_null() {
@@ -443,7 +370,6 @@ pub unsafe extern "C" fn sift_rs_foreign_prepare(
         });
     }
 }
-
 pub extern "C" fn sift_rs_foreign_begin_follow() {
     FOREIGN.with(|cell| {
         let mut fc = cell.borrow_mut();
@@ -454,11 +380,6 @@ pub extern "C" fn sift_rs_foreign_begin_follow() {
         }
     });
 }
-
-/// Resets the active foreign log and writes its cleared watch to `watch_out`.
-///
-/// # Safety
-/// `watch_out` must be null or writable.
 pub unsafe extern "C" fn sift_rs_foreign_reset_active(watch_out: *mut CSiftColDeltaWatch) {
     let host = FOREIGN_HOST.with(Cell::get);
     FOREIGN.with(|cell| {
@@ -467,12 +388,10 @@ pub unsafe extern "C" fn sift_rs_foreign_reset_active(watch_out: *mut CSiftColDe
             && let Some(log) = fc.logs.get_mut(&k)
         {
             log.reset(host);
-            // SAFETY: caller guarantees `watch_out` is writable when non-null.
             unsafe { sift_pg_base::guard::write_opt(watch_out, log.watch) };
         }
     });
 }
-
 pub fn sift_rs_foreign_advance_seq(delta: u64) {
     FOREIGN.with(|cell| {
         let mut fc = cell.borrow_mut();
@@ -483,13 +402,7 @@ pub fn sift_rs_foreign_advance_seq(delta: u64) {
         }
     });
 }
-
-/// Appends one decoded record header to the active foreign log (coalescing into runs).
-///
-/// # Safety
-/// `h` must be a valid `CSiftColDeltaEntryHdr` pointer.
 pub unsafe extern "C" fn sift_rs_foreign_keep(h: *const CSiftColDeltaEntryHdr) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(hdr_ref) = h.as_ref() else {
             return;
@@ -526,12 +439,6 @@ pub unsafe extern "C" fn sift_rs_foreign_keep(h: *const CSiftColDeltaEntryHdr) {
         }
     }
 }
-
-/// Finalizes a follow pass on the active foreign log: updates watch, merges newly added runs,
-/// and updates appends/counted/tick metadata.
-///
-/// # Safety
-/// `watch` may be null (if not followed) or valid.
 pub unsafe extern "C" fn sift_rs_foreign_finish(
     followed: bool,
     sorted: c_int,
@@ -546,7 +453,6 @@ pub unsafe extern "C" fn sift_rs_foreign_finish(
             && let Some(log) = fc.logs.get_mut(&k)
         {
             if followed {
-                // SAFETY: `watch` is valid when `followed` is true and non-null.
                 if let Some(&w) = unsafe { watch.as_ref() } {
                     log.watch = w;
                 }
@@ -559,12 +465,6 @@ pub unsafe extern "C" fn sift_rs_foreign_finish(
         }
     });
 }
-
-/// Emits matching headers for `tid` from the active foreign log in newest-first `seq` order,
-/// invoking `emit(emit_ctx, &hdr)` until `emit` returns true (stop) or all matches end.
-///
-/// # Safety
-/// `emit` must not longjmp across Rust frames.
 pub unsafe extern "C" fn sift_rs_foreign_scan_writers(
     tid: u64,
     emit: unsafe extern "C" fn(
@@ -585,18 +485,11 @@ pub unsafe extern "C" fn sift_rs_foreign_scan_writers(
     });
     for &h in hdrs.as_slice() {
         let ch = crate::cd::compact::CSiftColDeltaEntryHdr::from(h);
-        // SAFETY: `emit` is a non-throwing C writer accumulator.
         if unsafe { emit(emit_ctx, &ch) } {
             break;
         }
     }
 }
-
-/// Scans records on `page` from `from_used` for `(part_gen, granule)` with `xmin >= tx_xmin`,
-/// advancing `seq` for skipped records and coalescing kept headers into the active foreign log.
-///
-/// # Safety
-/// `page` must point to an 8192-byte column-delta page; `xid_precedes` must not longjmp.
 pub unsafe extern "C" fn sift_rs_foreign_visit_page_recs(
     page: *const core::ffi::c_char,
     from_used: u32,
@@ -605,7 +498,6 @@ pub unsafe extern "C" fn sift_rs_foreign_visit_page_recs(
     tx_xmin: u32,
     xid_precedes: unsafe extern "C" fn(u32, u32) -> bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         use crate::host::{
             sift_col_delta_rec_rows, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next,
@@ -614,7 +506,6 @@ pub unsafe extern "C" fn sift_rs_foreign_visit_page_recs(
         use sift_abi::SIFT_RS_BLCKSZ;
         use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
         use sift_host::SIFT_PAGE_DATA_OFFSET;
-
         let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
         if buf.is_empty() {
             return;
@@ -636,8 +527,7 @@ pub unsafe extern "C" fn sift_rs_foreign_visit_page_recs(
                 sift_rs_foreign_advance_seq(u64::from(rows));
             } else {
                 let mut recs: CSiftColDeltaRecs = core::mem::MaybeUninit::zeroed().assume_init();
-                let mut rec_ptr = ptr::null();
-                let mut row = SiftColDeltaEntryHdr::default();
+                let (mut rec_ptr, mut row) = (ptr::null(), SiftColDeltaEntryHdr::default());
                 sift_col_delta_recs_init_hdrs(
                     &mut recs,
                     buf.as_ptr().add(off),
@@ -659,7 +549,6 @@ pub unsafe extern "C" fn sift_rs_foreign_visit_page_recs(
                     sift_rs_foreign_keep(&ch);
                 }
             }
-
             off += rec_bytes;
         }
     }

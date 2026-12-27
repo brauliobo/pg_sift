@@ -1,60 +1,40 @@
-//! Format 1 scope metapage floor and precheck sampling
-//! (`src/col/f1/scope/{floor,sample}.c` cutover).
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
     SiftConnStampC, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
     sift_r3_mcxt_switch,
 };
 use crate::bm25::SiftSegEntry;
+use crate::common::host_out;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
     SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end,
     sift_rs_scope_fill_expand, sift_scope_fill_stamps, sift_scope_stamp_older,
 };
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
-use crate::seg::core::sift_r3_dir_segs;
-
+use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SCOPE_SAMPLE_MIN_BLOCKS: u32 = 2048;
 const SCOPE_SAMPLE_RUNS: usize = 32;
 const SCOPE_SAMPLE_RUN_BLOCKS: u32 = 8;
 const SCOPE_SAMPLE_SIGMAS: f64 = 3.5;
 const SCOPE_SAMPLE_SEED: u64 = 42;
-
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_scope_sample_blocks: c_int;
 }
-
-use crate::conn::pg::dispatch::sift_r3_dir_read_full;
-use crate::conn::pg::dispatch::sift_r3_dir_segs_raw;
-use crate::conn::pg::dispatch::sift_r3_meta_floor_get;
-use crate::conn::pg::dispatch::sift_r3_meta_floor_put;
-use crate::conn::pg::dispatch::sift_r3_pg_prng_range;
-use crate::conn::pg::dispatch::sift_r3_pg_prng_seed;
-use crate::conn::pg::dispatch::sift_r3_scope_carry_info;
-use crate::conn::pg::dispatch::sift_r3_scope_dir_update_lower;
-use crate::conn::pg::dispatch::sift_r3_scope_dir_update_put;
-use crate::conn::pg::dispatch::sift_r3_scope_precheck_info;
-use crate::conn::pg::dispatch::sift_r3_scope_precheck_minor_err;
-use crate::conn::pg::dispatch::sift_r3_scope_sample_check_refuse;
-use crate::conn::pg::dispatch::sift_r3_scope_sample_close;
-use crate::conn::pg::dispatch::sift_r3_scope_sample_open;
-use crate::conn::pg::dispatch::sift_r3_scope_sample_run;
-
+use crate::conn::pg::dispatch::{
+    sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put,
+    sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
+    sift_r3_scope_dir_update_lower, sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info,
+    sift_r3_scope_precheck_minor_err, sift_r3_scope_sample_check_refuse,
+    sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
+};
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
     segs.iter()
         .any(|e| e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0)
 }
-
 unsafe fn lowered(
     meta: *const c_void,
     entities: bool,
@@ -62,7 +42,6 @@ unsafe fn lowered(
     s: usize,
 ) -> ([SiftConnStampC; SIFT_SCOPE_JOURNALS], bool) {
     let mut now = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_meta_floor_get`.
     unsafe { sift_r3_meta_floor_get(meta, s as c_int, now.as_mut_ptr()) };
     let mut out = now;
     let nj = mine.nj[s] as usize;
@@ -76,81 +55,56 @@ unsafe fn lowered(
     let changed = out != now;
     (out, changed)
 }
-
-/// Pure C-ABI export for `sift_scope_floor_get`.
-///
-/// # Safety
-/// `meta` and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_floor_get(
     meta: *const c_void,
     scope: c_int,
     out: *mut SiftConnStampC,
 ) {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_meta_floor_get`.
     unsafe { sift_r3_meta_floor_get(meta, scope, out) };
 }
-
-/// Callback body for `sift_scope_floor_lower`'s directory update.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
     meta: *mut c_void,
     dir: *const c_void,
     mine: *const SiftScopeStampsC,
 ) {
-    let mut nsegs: c_int = 0;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_segs_raw`.
-    let segs_ptr = unsafe { sift_r3_dir_segs_raw(dir, &mut nsegs) };
-    let segs = if nsegs <= 0 {
-        &[][..]
-    } else {
-        // SAFETY: `segs_ptr` is valid and readable for the slice length.
-        unsafe { core::slice::from_raw_parts(segs_ptr, nsegs as usize) }
-    };
-    let entities = has_entities(segs);
-    // SAFETY: `mine` is valid and properly aligned per caller contract.
-    let mr = unsafe { &*mine };
-    for s in 0..(mr.n as usize) {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lowered`.
-        let (next, _) = unsafe { lowered(meta, entities, mr, s) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_meta_floor_put`.
-        unsafe { sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr()) };
+    unsafe {
+        let mut nsegs: c_int = 0;
+        let segs_ptr = sift_r3_dir_segs_raw(dir, &mut nsegs);
+        let segs = if nsegs <= 0 {
+            &[][..]
+        } else {
+            core::slice::from_raw_parts(segs_ptr, nsegs as usize)
+        };
+        let entities = has_entities(segs);
+        let mr = &*mine;
+        for s in 0..(mr.n as usize) {
+            let (next, _) = lowered(meta, entities, mr, s);
+            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
+        }
     }
 }
-
-/// Callback body for `sift_scope_floor_after_build`'s directory update.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
     meta: *mut c_void,
     fs: *const SiftScopeStampsC,
 ) {
-    // SAFETY: `fs` is valid and properly aligned per caller contract.
-    let fr = unsafe { &*fs };
-    for s in 0..(fr.n as usize) {
-        let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-        let nj = fr.nj[s] as usize;
-        next[..nj].copy_from_slice(&fr.stamp[s][..nj]);
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_meta_floor_put`.
-        unsafe { sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr()) };
+    unsafe {
+        let fr = &*fs;
+        for s in 0..(fr.n as usize) {
+            let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+            let nj = fr.nj[s] as usize;
+            next[..nj].copy_from_slice(&fr.stamp[s][..nj]);
+            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
+        }
     }
 }
-
-/// FFI entrypoint for `sift_scope_floor_lower`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_floor_lower(
     index: *mut HostRel,
     mine: *const SiftScopeStampsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut dir = ptr::null_mut();
@@ -165,8 +119,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
                 core::slice::from_raw_parts(segs_ptr, nsegs as usize)
             };
             let entities = has_entities(segs);
-            let mr = &*mine;
-            let mut change = false;
+            let (mr, mut change) = (&*mine, false);
             for s in 0..(mr.n as usize) {
                 change |= lowered(meta, entities, mr, s).1;
             }
@@ -179,9 +132,6 @@ pub unsafe fn sift_rs_scope_floor_lower(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_scope_floor_raise(
     meta: *mut c_void,
     dir: *const c_void,
@@ -189,7 +139,6 @@ pub unsafe fn sift_scope_floor_raise(
     ents: *const u64,
     nents: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nsegs: c_int = 0;
         let segs_ptr = sift_r3_dir_segs_raw(dir, &mut nsegs);
@@ -220,40 +169,31 @@ pub unsafe fn sift_scope_floor_raise(
         }
     }
 }
-
 pub(crate) fn create_temp_mcxt(
     name: &'static core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    // SAFETY: creates a child AllocSet under CurrentMemoryContext.
-    let cur = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: `cur` and `name` are valid.
-    host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_r3_mcxt_create(cur, name.as_ptr(), false, output, err)
-    })
+    unsafe {
+        let cur = sift_r3_mcxt_current();
+        host_out(ptr::null_mut(), |output, err| {
+            sift_r3_mcxt_create(cur, name.as_ptr(), false, output, err)
+        })
+    }
 }
-
 pub(crate) fn with_switched_mcxt<T>(
     name: &'static core::ffi::CStr,
     f: impl FnOnce(*mut HostMemCtx) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cx = create_temp_mcxt(name)?;
         let old = sift_r3_mcxt_switch(cx);
         let res = f(cx);
-
         sift_r3_mcxt_switch(old);
         let mut eb = SiftErrBuf::zeroed();
         let _ = sift_r3_mcxt_delete(cx, &mut eb);
-
         res
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         with_switched_mcxt(c"sift_col scope floor", |cx| {
             let mut dir = ptr::null_mut();
@@ -261,7 +201,6 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
                 sift_r3_dir_read_full(index, &mut dir, output, err)
             })?;
             let mut fs = SiftScopeStampsC::default();
-
             sift_pg_base::host_result!(sift_r3_scope_carry_info(
                 index,
                 &mut fs.n,
@@ -310,14 +249,10 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
         })
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_precheck(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let (nscopes, nblocks): (c_int, _) = host_out((0, 0u32), |(nscopes, nblocks), eb| {
@@ -358,16 +293,13 @@ pub unsafe fn sift_rs_scope_precheck(
             let mut nulls: *mut u64 = ptr::null_mut();
             let mut row: *mut u32 = ptr::null_mut();
             let mut key: *mut i64 = ptr::null_mut();
-            let mut fkcap = 0u32;
-            let mut rowcap = 0u32;
+            let (mut fkcap, mut rowcap) = (0u32, 0u32);
             let run_res = (|| -> Result<(), SiftError> {
                 for s in 0..(nscopes as usize) {
                     let mut prng = [0u64; 2];
                     sift_r3_pg_prng_seed(prng.as_mut_ptr(), SCOPE_SAMPLE_SEED);
                     let mut runs = [(0u32, 0u32); SCOPE_SAMPLE_RUNS];
-                    let mut n = 0usize;
-                    let mut rows_sum = 0.0f64;
-                    let mut entries_sum = 0.0f64;
+                    let (mut n, mut rows_sum, mut entries_sum) = (0usize, 0.0f64, 0.0f64);
                     for _ in 0..SCOPE_SAMPLE_RUNS {
                         let start = sift_r3_pg_prng_range(
                             prng.as_mut_ptr(),
@@ -416,15 +348,13 @@ pub unsafe fn sift_rs_scope_precheck(
                     if n < SCOPE_SAMPLE_RUNS / 2 {
                         continue;
                     }
-                    let ratio = entries_sum / rows_sum;
-                    let mut resid = 0.0f64;
+                    let (ratio, mut resid) = (entries_sum / rows_sum, 0.0f64);
                     for &(rn, en) in &runs[..n] {
                         let diff = f64::from(en) - ratio * f64::from(rn);
                         resid += diff * diff;
                     }
                     let nf = n as f64;
                     let se = (resid / (nf * (nf - 1.0))).sqrt() / (rows_sum / nf);
-
                     sift_r3_scope_sample_check_refuse(
                         index,
                         s as c_int,

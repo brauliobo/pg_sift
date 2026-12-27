@@ -1,11 +1,7 @@
-//! C-ABI FFI exports backed by `sift-f2-derived`, replacing:
-//! - `src/col/f2/proj/fresh.c`
-//! - `src/col/f2/proj/overlay.c`
-//! - `src/col/f2/lookup/deps_refs.c` (pool parser, pooled/verbatim ref iter, pooled validator)
-
+use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER, SiftPartDesc};
+use crate::f2::storage::common::{read_u32_le, read_u64_le};
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
-
 use sift_f2_derived::proj::{
     ProjColumn, ProjHostVis, ProjKey, ProjLink, ProjOverlay, ProjServe, ProjServeIn, ProjSpec,
     ProjVisIn, ProjWhy, SIFT_PROJ_MAX_COLS, proj_link_of, proj_spec_uses, proj_vis_class,
@@ -13,14 +9,6 @@ use sift_f2_derived::proj::{
 use sift_f2_derived::rdep::{svarint_get, varint_get};
 use sift_f2_derived::record::PartDesc;
 use sift_f2_wire::tags::{SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_DV_SETTLED};
-
-use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER, SiftPartDesc};
-use crate::f2::storage::common::{read_u32_le, read_u64_le};
-
-// ============================================================================
-// 1. proj/fresh.c & proj/overlay.c (`sift_proj_*`)
-// ============================================================================
-
 /// C-ABI mirror of `SiftProjParts` in `src/col/f2/proj/proj.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -30,9 +18,7 @@ pub struct SiftProjParts {
     pub links: *mut ProjLink,
     pub nlinks: c_int,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftProjParts>() == 32);
-
 /// C-ABI mirror of `SiftProjColumn` in `src/col/f2/proj/proj.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -44,9 +30,7 @@ pub struct SiftProjColumn {
     pub boolean: bool,
     pub usable: bool,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftProjColumn>() == 16);
-
 /// C-ABI mirror of `SiftProjColumns` in `src/col/f2/proj/proj.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -54,9 +38,7 @@ pub struct SiftProjColumns {
     pub n: c_int,
     pub col: *const SiftProjColumn,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftProjColumns>() == 16);
-
 /// C-ABI mirror of `SiftProjKey` in `src/col/f2/proj/proj.h` (6 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -66,9 +48,7 @@ pub struct SiftProjKey {
     pub nulls_first: bool,
     pub notnull: bool,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftProjKey>() == 6);
-
 /// C-ABI mirror of `SiftProjSpec` in `src/col/f2/proj/proj.h` (268 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -79,9 +59,7 @@ pub struct SiftProjSpec {
     pub ninclude: c_int,
     pub include: [i16; SIFT_PROJ_MAX_COLS],
 }
-
 const _: () = assert!(core::mem::size_of::<SiftProjSpec>() == 268);
-
 /// C-ABI mirror of `SiftProjVisIn` in `src/col/f2/proj/proj.h` (7 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -94,9 +72,7 @@ pub struct SiftProjVisIn {
     pub has_envelope: bool,
     pub dirty_vm: bool,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftProjVisIn>() == 7);
-
 /// C-ABI mirror of `SiftProjServeIn` in `src/col/f2/proj/proj.h` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -109,9 +85,7 @@ pub struct SiftProjServeIn {
     pub proj_att_bloom: u64,
     pub proj_key_bloom: u64,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftProjServeIn>() == 48);
-
 /// C-ABI mirror of `SiftProjPartServe` in `src/col/f2/proj/proj.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -120,9 +94,7 @@ pub struct SiftProjPartServe {
     pub why: u8,
     pub proj_gen: u64,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftProjPartServe>() == 16);
-
 /// Minimal prefix of `SiftPendDelIndex` (`tid_min` at 0, `tid_max` at 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -130,7 +102,6 @@ pub struct SiftPendDelHead {
     pub tid_min: u64,
     pub tid_max: u64,
 }
-
 #[inline]
 fn c_part_to_derived(d: &SiftPartDesc) -> PartDesc {
     PartDesc {
@@ -158,7 +129,6 @@ fn c_part_to_derived(d: &SiftPartDesc) -> PartDesc {
         ..PartDesc::default()
     }
 }
-
 #[inline]
 const fn vis_to_u32(v: ProjHostVis) -> u32 {
     match v {
@@ -169,7 +139,6 @@ const fn vis_to_u32(v: ProjHostVis) -> u32 {
         ProjHostVis::SortInsSettled => 4,
     }
 }
-
 #[inline]
 const fn u32_to_vis(v: u32) -> ProjHostVis {
     match v {
@@ -180,7 +149,6 @@ const fn u32_to_vis(v: u32) -> ProjHostVis {
         _ => ProjHostVis::Unsettled,
     }
 }
-
 #[inline]
 const fn serve_to_u8(s: ProjServe) -> u8 {
     match s {
@@ -189,7 +157,6 @@ const fn serve_to_u8(s: ProjServe) -> u8 {
         ProjServe::Overlay => 2,
     }
 }
-
 #[inline]
 const fn why_to_u8(w: ProjWhy) -> u8 {
     match w {
@@ -201,44 +168,35 @@ const fn why_to_u8(w: ProjWhy) -> u8 {
         ProjWhy::WhereExc => 5,
     }
 }
-
-/// # Safety
-/// `p` must point to a valid `SiftProjParts` with `nlinks >= 0` sorted links.
 pub unsafe fn sift_proj_link_of(p: *const SiftProjParts, src_gen: u64) -> *const ProjLink {
-    // SAFETY: caller passes a valid `SiftProjParts` pointer.
-    let Some(pr) = (unsafe { p.as_ref() }) else {
-        return ptr::null();
-    };
-    if pr.nlinks <= 0 || pr.links.is_null() {
-        return ptr::null();
+    unsafe {
+        let Some(pr) = p.as_ref() else {
+            return ptr::null();
+        };
+        if pr.nlinks <= 0 || pr.links.is_null() {
+            return ptr::null();
+        }
+        let links = slice::from_raw_parts(pr.links, pr.nlinks as usize);
+        proj_link_of(links, src_gen).map_or(ptr::null(), ptr::from_ref)
     }
-    // SAFETY: `pr.links` holds `pr.nlinks` readable `ProjLink` entries.
-    let links = unsafe { slice::from_raw_parts(pr.links, pr.nlinks as usize) };
-    proj_link_of(links, src_gen).map_or(ptr::null(), ptr::from_ref)
 }
-
-/// # Safety
-/// `base` and `link` must point to valid `SiftPartDesc` and `ProjLink` structs.
 pub unsafe fn sift_proj_dv_unchanged(base: *const SiftPartDesc, link: *const ProjLink) -> bool {
-    // SAFETY: caller passes valid pointers.
-    let (Some(b), Some(l)) = (unsafe { base.as_ref() }, unsafe { link.as_ref() }) else {
-        return false;
-    };
-    let dv_gen = if b.dv_blk == INVALID_BLOCK_NUMBER {
-        0
-    } else {
-        b.dv_gen
-    };
-    let open_to_tail =
-        b.dv_blk != INVALID_BLOCK_NUMBER && (u32::from(b.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0;
-    l.src_dv_gen == dv_gen && u64::from(l.src_ndead) == b.ndead && !open_to_tail
+    unsafe {
+        let (Some(b), Some(l)) = (base.as_ref(), link.as_ref()) else {
+            return false;
+        };
+        let dv_gen = if b.dv_blk == INVALID_BLOCK_NUMBER {
+            0
+        } else {
+            b.dv_gen
+        };
+        let open_to_tail = b.dv_blk != INVALID_BLOCK_NUMBER
+            && (u32::from(b.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0;
+        l.src_dv_gen == dv_gen && u64::from(l.src_ndead) == b.ndead && !open_to_tail
+    }
 }
-
-/// # Safety
-/// `in_ptr` must point to a valid `SiftProjVisIn`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_vis_class(in_ptr: *const SiftProjVisIn) -> u32 {
-    // SAFETY: caller passes a valid `SiftProjVisIn` pointer.
     let Some(i) = (unsafe { in_ptr.as_ref() }) else {
         return 0;
     };
@@ -252,12 +210,8 @@ pub unsafe extern "C" fn sift_proj_vis_class(in_ptr: *const SiftProjVisIn) -> u3
         dirty_vm: i.dirty_vm,
     }))
 }
-
-/// # Safety
-/// `in_ptr` must point to a valid `SiftProjServeIn` whose `base` is non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_serve_part(in_ptr: *const SiftProjServeIn) -> SiftProjPartServe {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(i) = in_ptr.as_ref() else {
             return SiftProjPartServe {
@@ -292,15 +246,11 @@ pub unsafe extern "C" fn sift_proj_serve_part(in_ptr: *const SiftProjServeIn) ->
         }
     }
 }
-
-/// # Safety
-/// `s`, `cols`, and `used` (length `cols.n`) must be valid.
 pub unsafe fn sift_proj_spec_uses(
     s: *const SiftProjSpec,
     cols: *const SiftProjColumns,
     used: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(sr), Some(cr)) = (s.as_ref(), cols.as_ref()) else {
             return;
@@ -344,24 +294,17 @@ pub unsafe fn sift_proj_spec_uses(
         dst.copy_from_slice(&bits);
     }
 }
-
-/// # Safety
-/// `base` must point to a valid `SiftPartDesc`; `px` is null or points to a valid `SiftPendDelIndex`.
 pub unsafe fn sift_proj_part_meets_pend(
     base: *const SiftPartDesc,
     px: *const SiftPendDelHead,
 ) -> bool {
-    // SAFETY: caller passes valid `base` and optional `px`.
-    let (Some(b), Some(p)) = (unsafe { base.as_ref() }, unsafe { px.as_ref() }) else {
-        return false;
-    };
-    !(b.tid_max != 0 && (b.tid_max < p.tid_min || b.tid_min > p.tid_max))
+    unsafe {
+        let (Some(b), Some(p)) = (base.as_ref(), px.as_ref()) else {
+            return false;
+        };
+        !(b.tid_max != 0 && (b.tid_max < p.tid_min || b.tid_min > p.tid_max))
+    }
 }
-
-// ============================================================================
-// 2. lookup/deps_refs.c (LDEP v2 string pool & pooled/verbatim ref iteration)
-// ============================================================================
-
 /// C-ABI mirror of `SiftDepsRefRec` in `src/col/f2/ffi.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -372,9 +315,7 @@ pub struct SiftDepsRefRec {
     pub out: [*const c_char; 2],
     pub out_len: [u32; 2],
 }
-
 const _: () = assert!(core::mem::size_of::<SiftDepsRefRec>() == 56);
-
 /// C-ABI mirror of `SiftDepsRefIter` in `src/col/f2/ffi.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -388,11 +329,7 @@ pub struct SiftDepsRefIter {
     pub pool_offs: *const u32,
     pub pool_bytes: *const c_char,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftDepsRefIter>() == 56);
-
-/// # Safety
-/// `sec` must point to a valid `LDEP` buffer of at least `dir_end + data_bytes` bytes.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_deps_pool_parse(
@@ -405,54 +342,52 @@ pub unsafe extern "C" fn sift_deps_pool_parse(
     offs_out: *mut *const u32,
     bytes_out: *mut *const c_char,
 ) -> *const c_char {
-    if sec.is_null() || data_bytes < 16 {
-        return c"the lookup dependencies string pool trailer is truncated".as_ptr();
-    }
-    let Some(trailer_off) = dir_end.checked_add(data_bytes - 16) else {
-        return c"the lookup dependencies string pool bounds are invalid".as_ptr();
-    };
-    let total = trailer_off.saturating_add(16);
-    // SAFETY: caller guarantees `sec` covers `dir_end + data_bytes` readable bytes.
-    let buf = unsafe { slice::from_raw_parts(sec.cast::<u8>(), total as usize) };
-    let toff = trailer_off as usize;
-    let pool_off = read_u64_le(buf, toff);
-    let pool_len = read_u64_le(buf, toff + 8);
-    if pool_off < dir_end
-        || (pool_off & 3) != 0
-        || pool_len < 8
-        || pool_off > trailer_off
-        || pool_len > trailer_off - pool_off
-        || pool_off + pool_len != trailer_off
-    {
-        return c"the lookup dependencies string pool bounds are invalid".as_ptr();
-    }
-    let poff = pool_off as usize;
-    let nstrings = read_u32_le(buf, poff);
-    if u64::from(nstrings) > (pool_len - 4) / 4 - 1 {
-        return c"the lookup dependencies string pool offset table is truncated".as_ptr();
-    }
-    let hdr_bytes = 4u64 + (u64::from(nstrings) + 1) * 4;
-    let str_bytes = pool_len - hdr_bytes;
-    let offs_start = poff + 4;
-    let read_off = |idx: u32| -> u32 {
-        let o = offs_start + (idx as usize) * 4;
-        u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]])
-    };
-    if read_off(0) != 0 || u64::from(read_off(nstrings)) != str_bytes {
-        return c"the lookup dependencies string pool offsets are inconsistent".as_ptr();
-    }
-    if check_monotonic {
-        let mut prev = 0u32;
-        for i in 0..nstrings {
-            let next = read_off(i + 1);
-            if prev > next {
-                return c"the lookup dependencies string pool offsets are not monotonic".as_ptr();
-            }
-            prev = next;
-        }
-    }
-    // SAFETY: optional output pointers are checked non-null; derived pointers stay inside `sec`.
     unsafe {
+        if sec.is_null() || data_bytes < 16 {
+            return c"the lookup dependencies string pool trailer is truncated".as_ptr();
+        }
+        let Some(trailer_off) = dir_end.checked_add(data_bytes - 16) else {
+            return c"the lookup dependencies string pool bounds are invalid".as_ptr();
+        };
+        let total = trailer_off.saturating_add(16);
+        let buf = slice::from_raw_parts(sec.cast::<u8>(), total as usize);
+        let toff = trailer_off as usize;
+        let pool_off = read_u64_le(buf, toff);
+        let pool_len = read_u64_le(buf, toff + 8);
+        if pool_off < dir_end
+            || (pool_off & 3) != 0
+            || pool_len < 8
+            || pool_off > trailer_off
+            || pool_len > trailer_off - pool_off
+            || pool_off + pool_len != trailer_off
+        {
+            return c"the lookup dependencies string pool bounds are invalid".as_ptr();
+        }
+        let poff = pool_off as usize;
+        let nstrings = read_u32_le(buf, poff);
+        if u64::from(nstrings) > (pool_len - 4) / 4 - 1 {
+            return c"the lookup dependencies string pool offset table is truncated".as_ptr();
+        }
+        let hdr_bytes = 4u64 + (u64::from(nstrings) + 1) * 4;
+        let (str_bytes, offs_start) = (pool_len - hdr_bytes, poff + 4);
+        let read_off = |idx: u32| -> u32 {
+            let o = offs_start + (idx as usize) * 4;
+            u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]])
+        };
+        if read_off(0) != 0 || u64::from(read_off(nstrings)) != str_bytes {
+            return c"the lookup dependencies string pool offsets are inconsistent".as_ptr();
+        }
+        if check_monotonic {
+            let mut prev = 0u32;
+            for i in 0..nstrings {
+                let next = read_off(i + 1);
+                if prev > next {
+                    return c"the lookup dependencies string pool offsets are not monotonic"
+                        .as_ptr();
+                }
+                prev = next;
+            }
+        }
         sift_pg_base::guard::write_opt(pool_off_out, pool_off);
         sift_pg_base::guard::write_opt(nstrings_out, nstrings);
         if !offs_out.is_null() {
@@ -461,12 +396,9 @@ pub unsafe extern "C" fn sift_deps_pool_parse(
         if !bytes_out.is_null() {
             *bytes_out = sec.byte_add(poff + (hdr_bytes as usize)).cast::<c_char>();
         }
+        ptr::null()
     }
-    ptr::null()
 }
-
-/// # Safety
-/// `it` must point to a valid `SiftDepsRefIter`; `refs_ptr` must be valid for `refs_len` bytes.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_deps_ref_iter_init(
@@ -479,7 +411,6 @@ pub unsafe extern "C" fn sift_deps_ref_iter_init(
     pool_offs: *const u32,
     pool_bytes: *const c_char,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if it.is_null() {
             return;
@@ -490,7 +421,6 @@ pub unsafe extern "C" fn sift_deps_ref_iter_init(
         } else {
             start.add(refs_len as usize)
         };
-
         *it = SiftDepsRefIter {
             ptr: start,
             end,
@@ -503,7 +433,6 @@ pub unsafe extern "C" fn sift_deps_ref_iter_init(
         };
     }
 }
-
 unsafe fn deps_pool_lookup(
     code: u64,
     nstrings: u32,
@@ -512,35 +441,31 @@ unsafe fn deps_pool_lookup(
     p_out: &mut *const c_char,
     len_out: &mut u32,
 ) -> bool {
-    if code == 0 {
-        *p_out = ptr::null();
-        *len_out = u32::MAX;
-        return true;
+    unsafe {
+        if code == 0 {
+            *p_out = ptr::null();
+            *len_out = u32::MAX;
+            return true;
+        }
+        if code > u64::from(nstrings) || offs.is_null() || bytes.is_null() {
+            return false;
+        }
+        let id = (code - 1) as usize;
+        let (start, end) = (*offs.add(id), *offs.add(id + 1));
+        if end < start {
+            return false;
+        }
+        *p_out = bytes.add(start as usize);
+        *len_out = end - start;
+        true
     }
-    if code > u64::from(nstrings) || offs.is_null() || bytes.is_null() {
-        return false;
-    }
-    let id = (code - 1) as usize;
-    // SAFETY: `id < nstrings`, so `offs[id]` and `offs[id + 1]` are within the validated offset table.
-    let (start, end) = unsafe { (*offs.add(id), *offs.add(id + 1)) };
-    if end < start {
-        return false;
-    }
-    // SAFETY: `start` is within the validated string pool byte slice.
-    *p_out = unsafe { bytes.add(start as usize) };
-    *len_out = end - start;
-    true
 }
-
-/// # Safety
-/// `it`, `rec`, and `corrupt` must be valid pointers; `it` was initialized by `sift_deps_ref_iter_init`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_deps_ref_iter_next(
     it: *mut SiftDepsRefIter,
     rec: *mut SiftDepsRefRec,
     corrupt: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::host::f2c_phase_visit(34);
         if it.is_null() || rec.is_null() || corrupt.is_null() {
@@ -560,7 +485,6 @@ pub unsafe extern "C" fn sift_deps_ref_iter_next(
         };
         let rem_len = (it_r.end as usize) - (it_r.ptr as usize);
         let rem = slice::from_raw_parts(it_r.ptr, rem_len);
-
         if it_r.pooled {
             let mut pos = 0usize;
             crate::host::f2c_phase_visit(36);
@@ -608,8 +532,6 @@ pub unsafe extern "C" fn sift_deps_ref_iter_next(
             }
             return true;
         }
-
-        // Verbatim `SiftDerivedListRef` (24 bytes): fk (i64), key_len[2] (u32), out_len[2] (u32).
         if rem.len() < 24 {
             *cor_r = true;
             return false;
@@ -655,9 +577,6 @@ pub unsafe extern "C" fn sift_deps_ref_iter_next(
         true
     }
 }
-
-/// # Safety
-/// `refs_ptr` must be valid for `refs_len` readable bytes when `refs_len > 0`.
 pub unsafe fn sift_deps_pooled_refs_validate(
     refs_ptr: *const c_char,
     refs_len: u32,
@@ -670,7 +589,6 @@ pub unsafe fn sift_deps_pooled_refs_validate(
     if refs_ptr.is_null() {
         return c"a pooled lookup dependencies ref record is truncated".as_ptr();
     }
-    // SAFETY: caller guarantees `refs_ptr` holds `len` readable bytes.
     let buf = unsafe { slice::from_raw_parts(refs_ptr.cast::<u8>(), len) };
     let mut pos = 0usize;
     while pos < buf.len() {

@@ -1,26 +1,8 @@
-//! Direct Rust cutover for `src/col/f2/agg/map_preagg_contract.c`
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::contract_emit`.
-
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_exceeds_budget, sift_pg_map_filter_eq_str, sift_pg_map_load_part_dict,
     sift_pg_map_read_projected, sift_pg_map_where_eq_str,
 };
 pub(crate) mod plan;
-pub(crate) use plan::*;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_f2_agg::map_preagg::contract_emit::{
-    AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_NO_MATCHING_CUBE, PlanMapAgg, SAGG_COUNT_ROWS,
-    SAGG_COUNT_STAR, SAGG_GROUPING, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, elem_cube_beats_raw,
-    elem_live_probe_work, enum_cube_ready, plan_cube_matches_map_core, select_best_plan_cube,
-};
-use sift_f2_agg::map_preagg::kmap::{
-    enum_aggs_count_only, enum_dict_all_collision_free, enum_hash_collision_free, enum_hash_count,
-};
-
 use crate::common::{err_failed, host_alloc_in};
 use crate::map::abi::{CMapBind, CMapPreagg, CMapPreaggPart, CMapPreaggStored, cube_info};
 use crate::map::dim::sift_agg_map_budget_note_reject;
@@ -36,10 +18,20 @@ use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::star_read::CSiftPreaggReadSpec;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+pub(crate) use plan::*;
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_f2_agg::map_preagg::contract_emit::{
+    AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_NO_MATCHING_CUBE, PlanMapAgg, SAGG_COUNT_ROWS,
+    SAGG_COUNT_STAR, SAGG_GROUPING, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, elem_cube_beats_raw,
+    elem_live_probe_work, enum_cube_ready, plan_cube_matches_map_core, select_best_plan_cube,
+};
+use sift_f2_agg::map_preagg::kmap::{
+    enum_aggs_count_only, enum_dict_all_collision_free, enum_hash_collision_free, enum_hash_count,
+};
 use sift_pg_base::guard::opt_slice;
-
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_WIRE_SOA;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapCubeCoverage {
@@ -47,7 +39,6 @@ pub struct CMapCubeCoverage {
     pub cal_aligned: bool,
     pub refuse: u32,
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CMapEnumBindCtx {
     pub nn_col: i32,
@@ -62,30 +53,25 @@ pub struct CMapEnumBindCtx {
     pub enum_direct: bool,
     pub enum_group_col: i32,
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPartDict {
     pub n: u32,
     pub off: *const u32,
     pub bytes: *const u8,
 }
-
 #[inline]
 pub(crate) const fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
     if cd.bin_meas != 0 { 24 } else { 0 }
 }
-
 #[inline]
 const fn pag_fact_off(cd: &CSiftPreaggCubeDesc) -> usize {
     144 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd)
 }
-
 unsafe fn load_enum_dict<'a>(
     o: *const CSiftF2GranOffer,
     enum_leaf: c_int,
     err: *mut SiftErrBuf,
 ) -> Option<(&'a [u32], &'a [u8], *const c_void)> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut dict = CMapPartDict {
             n: 0,
@@ -98,17 +84,11 @@ unsafe fn load_enum_dict<'a>(
             return None;
         }
         let nd = dict.n as usize;
-
         let offs = opt_slice(dict.off, nd + 1);
         let blen = offs.get(nd).copied().unwrap_or(0) as usize;
         Some((offs, opt_slice(dict.bytes, blen), raw_pd))
     }
 }
-
-/// Evaluates all candidate cubes for `sift_agg_map_preagg_plan_match`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 unsafe fn map_plan_match_cubes_rs(
     actx: &PlanAstCtx,
@@ -125,19 +105,16 @@ unsafe fn map_plan_match_cubes_rs(
     cov_out: *mut CMapCubeCoverage,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = ncubes.max(0) as usize;
         let ne = nelem.max(0) as usize;
         let (cs, eleaves) = (opt_slice(cubes, nc), opt_slice(elem_leaves, ne));
         let is_map = want_kind == SIFT_PCUBE_ELEMENTS;
-
         let mut matched = vec![false; nc];
         let mut refuses = vec![AGG_REFUSE_DERIVED_SHAPE; nc];
         let mut dim_directs = vec![true; nc];
         let mut grains = vec![255u8; nc];
         let mut costs = vec![f64::MAX; nc];
-
         for (k, cd) in cs.iter().enumerate() {
             return_on_error!(err, false);
             if (cd.flags & SIFT_PCUBE_KIND) != want_kind || (is_map && cd.ndims < 1) {
@@ -168,7 +145,6 @@ unsafe fn map_plan_match_cubes_rs(
             grains[k] = gr;
             costs[k] = co;
         }
-
         match select_best_plan_cube(&matched, &refuses, &grains, &costs) {
             Ok(best) => {
                 sift_pg_base::guard::write_opt(matched_cube, best as c_int);
@@ -179,7 +155,6 @@ unsafe fn map_plan_match_cubes_rs(
                         refuse: 0,
                     };
                 }
-
                 true
             }
             Err(refuse) => {
@@ -191,11 +166,6 @@ unsafe fn map_plan_match_cubes_rs(
         }
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_read_soa_gran`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_read_soa_gran_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -203,11 +173,9 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
     gran: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `m`, `o`, `cd`, `gran` valid.
     unsafe {
         let mr = &mut *m;
-        let pb = &mr.pb;
-        let ce = mr.cur_cache;
+        let (pb, ce) = (&mr.pb, mr.cur_cache);
         let rel = if !pb.stored.is_null() {
             (*pb.stored.cast::<CMapPreaggStored>()).index
         } else {
@@ -236,9 +204,7 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         if err_failed(err) || dir_rej {
             return false;
         }
-        let mut budget_exceeded = false;
-        let mut all_blocks = false;
-        let mut wlen = 0u64;
+        let (mut budget_exceeded, mut all_blocks, mut wlen) = (false, false, 0u64);
         let mut work = 0.0f64;
         rspec.budget_exceeded = &mut budget_exceeded;
         rspec.slice_wlen = &mut wlen;
@@ -261,11 +227,6 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dense_rejects`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_dense_rejects_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -276,7 +237,6 @@ pub(crate) unsafe fn map_dense_rejects_rs(
     if cd.is_null() {
         return false;
     }
-    // SAFETY: `m`, `o`, `cd` valid.
     unsafe {
         let mr = &mut *m;
         let pb = &mr.pb;
@@ -326,18 +286,12 @@ pub(crate) unsafe fn map_dense_rejects_rs(
         )
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_live_budget_rejects`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_live_budget_rejects_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `m`, `o`, `cd` valid.
     unsafe {
         let mr = &mut *m;
         let pb = &mr.pb;
@@ -379,9 +333,7 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
         let base_rows = (*o).nrows();
         let live_probe = elem_live_probe_work(base_rows, live_dirty);
         let mut lspec = rspec;
-        let mut wlen = 0u64;
-        let mut work = 0.0f64;
-        let mut all_blocks = false;
+        let (mut wlen, mut work, mut all_blocks) = (0u64, 0.0f64, false);
         lspec.bound_mask = 0;
         lspec.max_stored_work = (rspec.max_stored_work - live_probe).max(0.001);
         lspec.slice_wlen = &mut wlen;
@@ -411,7 +363,6 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn set_pb_enum(
     pb: *mut CMapBind,
@@ -422,7 +373,6 @@ unsafe fn set_pb_enum(
     enum_dict: *const c_void,
     hashes: Option<&[u64]>,
 ) {
-    // SAFETY: `pb` valid; allocation uses `host_alloc_in` in CurrentMemoryContext.
     unsafe {
         let pbr = &mut *pb;
         pbr.enum_nn = enum_nn;
@@ -448,11 +398,6 @@ unsafe fn set_pb_enum(
         pbr.enum_direct = true;
     }
 }
-
-/// Direct Rust implementation of `sift_agg_map_enum_{filters,where,group}_bind`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn map_enum_bind_rs(
     mode: u8,
@@ -464,7 +409,6 @@ pub(crate) unsafe fn map_enum_bind_rs(
     ectx: &CMapEnumBindCtx,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() || cd.is_null() || m.is_null() || pb.is_null() {
             return false;
@@ -479,7 +423,6 @@ pub(crate) unsafe fn map_enum_bind_rs(
         let na = ec.naggs.max(0) as usize;
         let (kinds, fclauses) = (opt_slice(ec.agg_kinds, na), opt_slice(ec.agg_fclause, na));
         let enum_leaf = c_int::from(cdr.enum_leaf);
-
         match mode {
             0 => {
                 if ec.nfilters <= 0 || ec.nfilters > 64 {
@@ -494,8 +437,7 @@ pub(crate) unsafe fn map_enum_bind_rs(
                     .enumerate()
                     .take(ec.nfilters as usize)
                 {
-                    let mut sp = ptr::null();
-                    let mut slen = 0u32;
+                    let (mut sp, mut slen) = (ptr::null(), 0u32);
                     if !sift_pg_map_filter_eq_str(
                         mr.spec.cast(),
                         o,
@@ -521,9 +463,7 @@ pub(crate) unsafe fn map_enum_bind_rs(
                         agg_hashes[j] = clause_hash[(fc - 1) as usize];
                     }
                 }
-
                 set_pb_enum(pb, need_nn, false, 0, -1, ptr::null(), Some(&agg_hashes));
-
                 true
             }
             1 => {
@@ -536,8 +476,7 @@ pub(crate) unsafe fn map_enum_bind_rs(
                 if or.offer_leaf(raw_leaf) != enum_leaf {
                     return false;
                 }
-                let mut sp = ptr::null();
-                let mut slen = 0u32;
+                let (mut sp, mut slen) = (ptr::null(), 0u32);
                 if !sift_pg_map_where_eq_str(mr.eev, col, &mut sp, &mut slen, err)
                     || err_failed(err)
                 {
@@ -550,9 +489,7 @@ pub(crate) unsafe fn map_enum_bind_rs(
                 let Some(th) = enum_hash_collision_free(offs, bytes, val) else {
                     return false;
                 };
-
                 set_pb_enum(pb, need_nn, true, th, -1, ptr::null(), None);
-
                 true
             }
             2 => {
@@ -575,20 +512,13 @@ pub(crate) unsafe fn map_enum_bind_rs(
                 if !enum_dict_all_collision_free(offs, bytes) {
                     return false;
                 }
-
                 set_pb_enum(pb, need_nn, false, 0, col, raw_pd, None);
-
                 true
             }
             _ => false,
         }
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_enum_hash_count`.
-///
-/// # Safety
-/// `cd` and `grp` must be valid pointers to a per-fact enum cube cell.
 pub(crate) unsafe fn sift_agg_map_enum_hash_count(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
@@ -598,7 +528,6 @@ pub(crate) unsafe fn sift_agg_map_enum_hash_count(
     if cd.is_null() || grp.is_null() {
         return 0;
     }
-    // SAFETY: `cd` and `grp` are valid and hold per-fact enum section.
     unsafe {
         let cdr = &*cd;
         let base = grp.cast::<u8>();
@@ -613,11 +542,6 @@ pub(crate) unsafe fn sift_agg_map_enum_hash_count(
         enum_hash_count(hashes, cnts, nn, th)
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_enum_count`.
-///
-/// # Safety
-/// `pb`, `cd`, and `grp` must be valid pointers.
 pub(crate) unsafe fn map_enum_count_rs(
     pb: *const CMapBind,
     cd: *const CSiftPreaggCubeDesc,
@@ -627,7 +551,6 @@ pub(crate) unsafe fn map_enum_count_rs(
     if pb.is_null() || cd.is_null() || grp.is_null() {
         return 0;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let pbr = &*pb;
         if j < 0 {
@@ -645,5 +568,4 @@ pub(crate) unsafe fn map_enum_count_rs(
         }
     }
 }
-
 pub(crate) use crate::leaf::ops::sift_pg_map_elem_eval_open;

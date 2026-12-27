@@ -1,26 +1,18 @@
-//! Direct C-ABI entrypoints for parallel BM25 scan/rank coordination
-//! (replaces `sift_par_*` in `src/bm25/bridge/eval_par_host.c`).
-
+use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, set_err};
+use crate::query_api::check_r3;
 use crate::query_api::checked_call;
+use crate::rank_abi::CSiftParHit;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
+use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, set_err};
-use crate::query_api::check_r3;
-use crate::rank_abi::CSiftParHit;
 use sift_pg_core::sys::shm::bm25_eval_par::{
     sift_rs_par_cas_claim, sift_rs_par_estimate, sift_rs_par_morsel_size, sift_rs_par_next_range,
     sift_rs_par_next_task, sift_rs_par_next_units, sift_rs_par_units_claimed,
 };
-
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
 const LATE: c_int = -1;
 const SIFT_PAR_STREAM_CHUNK: usize = 512;
-
 /// C-ABI mirror of `SiftPar` in `src/bm25/parallel.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -29,10 +21,8 @@ pub struct CSiftPar {
     pub area: *mut c_void,
     pub slot: c_int,
 }
-
 /// C-ABI mirrors of `SiftFilterSB` and `SiftFilter` in `src/core/filter.h`.
 pub use crate::eval_abi::{CSiftFilter, CSiftFilterSB};
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct ParFilterHdr {
@@ -42,47 +32,19 @@ struct ParFilterHdr {
     lossy_pages: i64,
     tuples: i64,
 }
-
-/// C-ABI callback matching `SiftParNextFn` in `src/bm25/parallel.h`.
 pub type SiftParNextCb =
     Option<unsafe extern "C" fn(*mut c_void, *mut CSiftParHit, c_int) -> c_int>;
-/// C-ABI callback matching `SiftParEmitFn` in `src/bm25/parallel.h`.
 pub type SiftParEmitCb = Option<unsafe extern "C" fn(*mut c_void, *const CSiftParHit) -> bool>;
-
-use crate::dispatch::par::par_atomic_ptr;
-use crate::dispatch::par::par_attach_raw;
-use crate::dispatch::par::par_call_emit_try;
-use crate::dispatch::par::par_call_next_try;
-use crate::dispatch::par::par_claim_wbuf_raw;
-use crate::dispatch::par::par_dsa_alloc_try;
-use crate::dispatch::par::par_filter_publish_raw;
-use crate::dispatch::par::par_filter_wait_raw;
-use crate::dispatch::par::par_finish_raw;
-use crate::dispatch::par::par_get_bind_raw;
-use crate::dispatch::par::par_init_raw;
-use crate::dispatch::par::par_nattached;
-use crate::dispatch::par::par_nplanned;
-use crate::dispatch::par::par_nslots;
-use crate::dispatch::par::par_range_ptrs;
-use crate::dispatch::par::par_reinit_free;
-use crate::dispatch::par::par_set_bind_try;
-use crate::dispatch::par::par_slot_info;
-use crate::dispatch::par::par_slot_layout;
-use crate::dispatch::par::par_slot_publish_try;
-use crate::dispatch::par::par_stream_alloc_slot_try;
-use crate::dispatch::par::par_stream_consume_chunk;
-use crate::dispatch::par::par_stream_is_done;
-use crate::dispatch::par::par_stream_mark_eof;
-use crate::dispatch::par::par_stream_publish_chunk;
-use crate::dispatch::par::par_stream_set_done;
-use crate::dispatch::par::par_stream_wait_consumed;
-use crate::dispatch::par::par_stream_wait_ready;
-use crate::dispatch::par::par_theta_load;
-use crate::dispatch::par::par_theta_raise;
-use crate::dispatch::par::par_units_attach_raw;
-use crate::dispatch::par::par_units_grow_try;
-use crate::dispatch::par::par_units_publish_raw;
-
+use crate::dispatch::par::{
+    par_atomic_ptr, par_attach_raw, par_call_emit_try, par_call_next_try, par_claim_wbuf_raw,
+    par_dsa_alloc_try, par_filter_publish_raw, par_filter_wait_raw, par_finish_raw,
+    par_get_bind_raw, par_init_raw, par_nattached, par_nplanned, par_nslots, par_range_ptrs,
+    par_reinit_free, par_set_bind_try, par_slot_info, par_slot_layout, par_slot_publish_try,
+    par_stream_alloc_slot_try, par_stream_consume_chunk, par_stream_is_done, par_stream_mark_eof,
+    par_stream_publish_chunk, par_stream_set_done, par_stream_wait_consumed, par_stream_wait_ready,
+    par_theta_load, par_theta_raise, par_units_attach_raw, par_units_grow_try,
+    par_units_publish_raw,
+};
 #[inline]
 fn par_hit_before(a: &CSiftParHit, b: &CSiftParHit) -> bool {
     if a.score != b.score {
@@ -91,26 +53,17 @@ fn par_hit_before(a: &CSiftParHit, b: &CSiftParHit) -> bool {
         a.key < b.key
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_par_estimate(nworkers: c_int) -> usize {
-    let mut off: usize = 0;
-    let mut sz: usize = 0;
+    let (mut off, mut sz) = (0usize, 0usize);
     par_slot_layout(&mut off, &mut sz);
     sift_rs_par_estimate(off, sz, nworkers)
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_init(sh: *mut c_void, nworkers: c_int, nsb: u32) {
     let morsel = sift_rs_par_morsel_size(i64::from(nsb), nworkers + 1);
-    // SAFETY: initializes host `SiftParShared` sync primitives.
     unsafe { par_init_raw(sh, nworkers, nsb, morsel) };
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_reinit(
     sh: *mut c_void,
@@ -118,15 +71,11 @@ pub unsafe extern "C" fn sift_par_reinit(
     nworkers: c_int,
     nsb: u32,
 ) {
-    // SAFETY: frees existing DSA pointers and reinitializes `sh`.
     unsafe {
         par_reinit_free(sh, area);
         sift_par_init(sh, nworkers, nsb);
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_set_bind(
     sh: *mut c_void,
@@ -134,23 +83,14 @@ pub unsafe extern "C" fn sift_par_set_bind(
     data: *const c_void,
     len: usize,
 ) {
-    // SAFETY: allocates DSA buffer and copies bind payload.
     unsafe { checked_call(|eb| par_set_bind_try(sh, area, data, len, eb)) };
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize) -> *const c_void {
-    // SAFETY: delegates to host DSA address lookup.
     unsafe { par_get_bind_raw(par, len) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_attach(par: *mut CSiftPar) {
-    // SAFETY: claims participant slot under spinlock and verifies bound.
     unsafe {
         let slot = par_attach_raw(par);
         if slot >= par_nslots((*par).sh) {
@@ -164,31 +104,18 @@ pub unsafe extern "C" fn sift_par_attach(par: *mut CSiftPar) {
         }
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_next_range(arg: *mut c_void, lo: *mut u32, hi: *mut u32) -> bool {
     let par = arg.cast::<CSiftPar>();
-    let mut next_ptr = ptr::null();
-    let mut morsel: u32 = 0;
-    let mut nsb: u32 = 0;
-    // SAFETY: delegates atomic morsel claim to Rust.
+    let (mut next_ptr, mut morsel, mut nsb) = (ptr::null(), 0u32, 0u32);
     unsafe {
         par_range_ptrs((*par).sh, &mut next_ptr, &mut morsel, &mut nsb);
         sift_rs_par_next_range(next_ptr.cast(), morsel, nsb, lo, hi)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_units_claim(par: *mut CSiftPar) -> bool {
-    // SAFETY: atomic CAS on `units_state`.
     unsafe { sift_rs_par_cas_claim(par_atomic_ptr((*par).sh, 1).cast()) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_next_units(
     par: *mut CSiftPar,
@@ -196,7 +123,6 @@ pub unsafe extern "C" fn sift_par_next_units(
     lo: *mut i64,
     hi: *mut i64,
 ) -> bool {
-    // SAFETY: atomic morsel claim on `next`.
     unsafe {
         (*par).slot != LATE
             && sift_rs_par_next_units(
@@ -208,21 +134,13 @@ pub unsafe extern "C" fn sift_par_next_units(
             )
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_next_task(par: *mut CSiftPar, ntasks: i64, task: *mut i64) -> bool {
-    // SAFETY: atomic task claim on `next`.
     unsafe {
         (*par).slot != LATE
             && sift_rs_par_next_task(par_atomic_ptr((*par).sh, 0).cast(), ntasks, task)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_units_claimed(par: *const CSiftPar, nunit: i64) -> i64 {
-    // SAFETY: reads claimed units count.
     unsafe {
         sift_rs_par_units_claimed(
             par_atomic_ptr((*par).sh, 0).cast(),
@@ -231,34 +149,19 @@ pub unsafe fn sift_par_units_claimed(par: *const CSiftPar, nunit: i64) -> i64 {
         )
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_filter_claim(par: *mut CSiftPar) -> bool {
-    // SAFETY: atomic CAS on `filter_state`.
     unsafe { sift_rs_par_cas_claim(par_atomic_ptr((*par).sh, 2).cast()) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_theta(par: *const CSiftPar) -> f32 {
-    // SAFETY: loads atomic theta bound.
     unsafe { par_theta_load((*par).sh) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_raise_theta(par: *mut CSiftPar, theta: f32) {
-    // SAFETY: raises atomic theta bound monotonically.
     unsafe {
         if theta > par_theta_load((*par).sh) {
             par_theta_raise((*par).sh, theta);
         }
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_units_grow(
     par: *mut CSiftPar,
     ncur: i64,
@@ -266,37 +169,20 @@ pub unsafe fn sift_par_units_grow(
     width: usize,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
-    // SAFETY: grows shared DSA units array.
     unsafe { checked_call(|eb| par_units_grow_try(par, ncur, ncap, width, &mut out, eb)) };
     out
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_units_publish(par: *mut CSiftPar, nunit: i64) {
-    // SAFETY: publishes units and broadcasts CV.
     unsafe { par_units_publish_raw(par, nunit) };
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_units_attach(par: *mut CSiftPar, nunit: *mut i64) -> *mut c_void {
-    // SAFETY: sleeps on CV until units ready and returns DSA address.
     unsafe { par_units_attach_raw(par, nunit) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_claim_wbuf(par: *mut CSiftPar) -> bool {
-    // SAFETY: claims write-buffer scoring slot under spinlock.
     unsafe { par_claim_wbuf_raw(par) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: serializes `SiftFilter` into DSA and broadcasts CV.
     unsafe {
         let sbbytes = ((*f).nsb as usize) * size_of::<CSiftFilterSB>();
         let rowbytes = ((*f).nrow as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>();
@@ -307,8 +193,7 @@ pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter)
             lossy_pages: (*f).lossy_pages,
             tuples: (*f).tuples,
         };
-        let mut dp: u64 = 0;
-        let mut dst_raw = ptr::null_mut();
+        let (mut dp, mut dst_raw) = (0u64, ptr::null_mut());
         let st = par_dsa_alloc_try(
             (*par).area.cast(),
             size_of::<ParFilterHdr>() + sbbytes + rowbytes,
@@ -340,16 +225,12 @@ pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter)
         par_filter_publish_raw(par, dp);
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_filter_attach(
     par: *mut CSiftPar,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftFilter {
     let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates `CSiftFilter` view pointing into shared DSA buffer.
     unsafe {
         check_r3(
             pg_alloc(
@@ -379,12 +260,8 @@ pub unsafe fn sift_par_filter_attach(
         f
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_publish(par: *mut CSiftPar, hits: *const CSiftParHit, n: i64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let st = if (*par).slot == LATE {
@@ -395,29 +272,22 @@ pub unsafe extern "C" fn sift_par_publish(par: *mut CSiftPar, hits: *const CSift
         check_r3(st, &eb);
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_finish(par: *mut CSiftPar) -> bool {
-    // SAFETY: increments finished count and claims emitter role if last.
     unsafe { (*par).slot != LATE && par_finish_raw(par, false) }
 }
-
 pub(crate) unsafe fn par_collect_status(
     par: *mut CSiftPar,
     n_out: *mut i64,
     hits_out: *mut *mut CSiftParHit,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: collects all published hits into a single host-allocated array.
     unsafe {
         let natt = par_nattached((*par).sh);
-        let mut total: i64 = 0;
+        let mut total = 0i64;
         for i in 0..natt {
-            let mut nh: i64 = 0;
-            let mut strm = false;
-            let mut addr = ptr::null();
+            let mut nh = 0i64;
+            let (mut strm, mut addr) = (false, ptr::null());
             par_slot_info(par, i, &mut nh, &mut strm, &mut addr);
             total += nh;
         }
@@ -431,11 +301,10 @@ pub(crate) unsafe fn par_collect_status(
             eb,
         ));
         let all = raw.cast::<CSiftParHit>();
-        let mut off: i64 = 0;
+        let mut off = 0i64;
         for i in 0..natt {
-            let mut nh: i64 = 0;
-            let mut strm = false;
-            let mut addr = ptr::null();
+            let mut nh = 0i64;
+            let (mut strm, mut addr) = (false, ptr::null());
             par_slot_info(par, i, &mut nh, &mut strm, &mut addr);
             if nh > 0 {
                 ptr::copy_nonoverlapping(addr, all.add(off as usize), nh as usize);
@@ -447,17 +316,12 @@ pub(crate) unsafe fn par_collect_status(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_collect(par: *mut CSiftPar, n: *mut i64) -> *mut CSiftParHit {
     let mut hits = ptr::null_mut();
-    // SAFETY: delegates to status helper.
     unsafe { checked_call(|eb| par_collect_status(par, n, &mut hits, eb)) };
     hits
 }
-
 pub(crate) unsafe fn par_stream_finish_status(
     par: *mut CSiftPar,
     next: SiftParNextCb,
@@ -465,7 +329,6 @@ pub(crate) unsafe fn par_stream_finish_status(
     emitter_out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: non-emitter workers stream bounded hit chunks through DSA to the emitter.
     unsafe {
         if (*par).slot == LATE {
             *emitter_out = false;
@@ -483,8 +346,7 @@ pub(crate) unsafe fn par_stream_finish_status(
             &mut buf,
             eb,
         ));
-        let sh = (*par).sh;
-        let slot = (*par).slot;
+        let (sh, slot) = ((*par).sh, (*par).slot);
         loop {
             if par_stream_is_done(sh) {
                 par_stream_mark_eof(sh, slot);
@@ -505,18 +367,13 @@ pub(crate) unsafe fn par_stream_finish_status(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_par_needs_stream(par: *const CSiftPar, max_hits: i64) -> bool {
-    // SAFETY: checks whether any slot is streaming or total published hits exceed `max_hits`.
     unsafe {
         let natt = par_nattached((*par).sh);
-        let mut total: i64 = 0;
+        let mut total = 0i64;
         for i in 0..natt {
-            let mut nh: i64 = 0;
-            let mut strm = false;
-            let mut addr = ptr::null();
+            let mut nh = 0i64;
+            let (mut strm, mut addr) = (false, ptr::null());
             par_slot_info(par, i, &mut nh, &mut strm, &mut addr);
             if strm {
                 return true;
@@ -526,7 +383,6 @@ pub unsafe fn sift_par_needs_stream(par: *const CSiftPar, max_hits: i64) -> bool
         total > max_hits
     }
 }
-
 struct ParMergeSrc {
     kind: u8,
     slot: c_int,
@@ -534,7 +390,6 @@ struct ParMergeSrc {
     pos: i64,
     n: i64,
 }
-
 unsafe fn par_src_refill(
     par: *mut CSiftPar,
     src: &mut ParMergeSrc,
@@ -543,7 +398,6 @@ unsafe fn par_src_refill(
     self_buf: *mut CSiftParHit,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if src.pos < src.n {
             return Ok(true);
@@ -574,8 +428,7 @@ unsafe fn par_src_refill(
                 par_stream_consume_chunk((*par).sh, src.slot);
                 src.n = 0;
             }
-            let mut buf = ptr::null();
-            let mut n: i64 = 0;
+            let (mut buf, mut n) = (ptr::null(), 0i64);
             if !par_stream_wait_ready(par, src.slot, &mut buf, &mut n) {
                 return Ok(false);
             }
@@ -586,9 +439,7 @@ unsafe fn par_src_refill(
         }
     }
 }
-
 fn heap_sift_down(heap: &mut [usize], mut i: usize, srcs: &[ParMergeSrc]) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = heap.len();
         loop {
@@ -596,8 +447,7 @@ fn heap_sift_down(heap: &mut [usize], mut i: usize, srcs: &[ParMergeSrc]) {
             if l >= n {
                 break;
             }
-            let r = l + 1;
-            let mut best = l;
+            let (r, mut best) = (l + 1, l);
             if r < n {
                 let (hr, hl) = (
                     &*srcs[heap[r]].buf.add(srcs[heap[r]].pos as usize),
@@ -619,7 +469,6 @@ fn heap_sift_down(heap: &mut [usize], mut i: usize, srcs: &[ParMergeSrc]) {
         }
     }
 }
-
 pub(crate) unsafe fn par_merge_stream_status(
     par: *mut CSiftPar,
     self_next: SiftParNextCb,
@@ -628,7 +477,6 @@ pub(crate) unsafe fn par_merge_stream_status(
     emit_arg: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: k-way heap merge across streaming and published slots.
     unsafe {
         let natt = par_nattached((*par).sh).max(0) as usize;
         let mut self_buf_raw = ptr::null_mut();
@@ -647,9 +495,8 @@ pub(crate) unsafe fn par_merge_stream_status(
         let mut heap: Vec<usize> = Vec::with_capacity(natt);
         let mut status = SiftStatus::Ok;
         for i in 0..natt {
-            let mut nh: i64 = 0;
-            let mut strm = false;
-            let mut addr = ptr::null();
+            let mut nh = 0i64;
+            let (mut strm, mut addr) = (false, ptr::null());
             par_slot_info(par, i as c_int, &mut nh, &mut strm, &mut addr);
             let mut src = if (i as c_int) == (*par).slot && self_next.is_some() {
                 ParMergeSrc {

@@ -1,13 +1,5 @@
-//! Rust orchestration for `SiftScopeStale` refresh balance and floor staleness (`col_scope_journal.c`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, HostRel, HostSnap};
-use sift_host::SiftError;
-
 use crate::host::f2::sift_rs_f2b_journal_floor_changed;
+use crate::host::types::MAINT_HALF;
 use crate::{pg_prim::register_box_drop, pg_prim::sift_cpg_mcxt_disarm_drop};
 use crate::{
     scope::journal::ACCESS_SHARE_LOCK, scope::journal::SIFT_CONN_OK,
@@ -16,18 +8,18 @@ use crate::{
     scope::journal::journals_changed, scope::journal::journals_open,
     scope::journal::take_journals_loop,
 };
-
-use crate::host::types::MAINT_HALF;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 /* ---- SiftScopeStale ---- */
-
 struct StaleScopeEntry {
     j: ScopeJournals,
     now: [SiftConnStampC; SIFT_SCOPE_JOURNALS],
     vouches: bool,
     members: f64,
 }
-
 struct ScopeStaleState {
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -37,17 +29,11 @@ struct ScopeStaleState {
     drop_slot: *mut c_void,
     entries: Vec<StaleScopeEntry>,
 }
-
 unsafe extern "C" fn drop_stale_state(p: *mut c_void) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p.cast::<ScopeStaleState>()) });
     }
 }
-
-/// `sift_scope_stale_begin` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_stale_begin(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
@@ -112,7 +98,6 @@ pub unsafe fn sift_rs_scope_stale_begin(
     }
     Ok(())
 }
-
 fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError> {
     let mut vouch_mask = 0u64;
     for (i, e) in st.entries.iter().enumerate() {
@@ -144,11 +129,6 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
     super::host_b2::refresh_price(rows, entries, entry_columns, &mut pc_price);
     Ok((paid, MAINT_HALF * pc_price))
 }
-
-/// `sift_scope_refresh_balance` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_refresh_balance(
     st_p: *mut c_void,
     paid_out: &mut u64,
@@ -160,16 +140,10 @@ pub unsafe fn sift_rs_scope_refresh_balance(
     *half_out = half;
     Ok(())
 }
-
-/// `sift_scope_floor_stale` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_floor_stale(
     st_p: *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = &mut *st_p.cast::<ScopeStaleState>();
         if st.floored == 0 {
@@ -198,7 +172,6 @@ pub unsafe fn sift_rs_scope_floor_stale(
                         continue;
                     }
                     let mut stamp = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-
                     host_result!(super::host_b2::scope_floor_get(
                         st.index.cast(),
                         stamp.as_mut_ptr().cast(),
@@ -256,11 +229,6 @@ pub unsafe fn sift_rs_scope_floor_stale(
         Ok(())
     }
 }
-
-/// `sift_scope_stale_end` in Rust.
-///
-/// # Safety
-/// `st_p` must be valid.
 pub unsafe fn sift_rs_scope_stale_end(st_p: *mut c_void) -> Result<(), SiftError> {
     if st_p.is_null() {
         return Ok(());

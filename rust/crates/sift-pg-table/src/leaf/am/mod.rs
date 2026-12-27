@@ -1,23 +1,9 @@
-//! Direct Rust replacement for `src/host_pg/table_f2_am_pg.c`.
-
 use crate::common::CSiftTblF2Bulk;
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_close, sift_spool_len, sift_spool_pool, sift_spool_read, sift_spool_rewind,
     sift_spool_seek, sift_spool_write,
 };
 mod ops;
-pub use crate::leaf::am::ops::*;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::HostRel;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::pg::{BLCKSZ, FROZEN_XID};
-use sift_host::SiftError;
-
 use crate::am::vm_recycle::sift_tbl_vm_recycle_drop_rel;
 use crate::am::wal::check_publication_res;
 use crate::cd::foreign::sift_col_delta_foreign_forget;
@@ -25,7 +11,6 @@ use crate::common::{INVALID_BLOCK_NUMBER, SNAPSHOT_ANY};
 use crate::f2::api_cache::sift_f2_gcache_forget;
 use crate::f2::api_slot_vac::sift_vac_runs_finish_rs;
 use crate::f2::defaults_paths::sift_rs_tbl_f2_check_ncols;
-
 use crate::f2::vac_dml_scan::{
     CStrayRange, CVacItemMeta, CVacSpoolIo, sift_rs_f2_bound_key_inc, sift_rs_f2_val_bmp_clear,
     sift_rs_f2_val_bmp_free, sift_rs_f2_val_bmp_mark, sift_rs_f2_val_bmp_new,
@@ -38,41 +23,43 @@ use crate::host::{
     sift_r3_stage_flush_with_deletes, sift_shm_manifest_invalidate, sift_tbl_vm_fractions,
     sift_tbl_vm_lease_release, sift_xact_touch, sift_xact_track_file, store_open_impl,
 };
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::FIRST_NORMAL_XID;
-use crate::leaf::SIFT_TBL_ROWS_PER_VBLOCK;
-use crate::leaf::c_op;
-use crate::leaf::sift_f2_pg_point;
-use crate::leaf::sift_f2_pg_slot_tid;
-use crate::leaf::sift_f2_pg_xid_flags;
+pub use crate::leaf::am::ops::*;
+use crate::leaf::{
+    CSiftF2PgIo, FIRST_NORMAL_XID, SIFT_TBL_ROWS_PER_VBLOCK, c_op, sift_f2_pg_point,
+    sift_f2_pg_slot_tid, sift_f2_pg_xid_flags,
+};
 use crate::lock::tier1::sift_tbl_rowlock_drop_rel;
 use crate::row::orch::{sift_row_state_at, sift_row_version_at};
 use crate::types::{CPendDelRec, CSiftPartitionEntry, CSiftSourcePage};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::HostRel;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::pg::{BLCKSZ, FROZEN_XID};
+use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::sift_host_free;
 use sift_pg_core::sys::shm::tbl_vac_runs::sift_rs_vac_key_cmp;
-
 const SIFT_TBL_PROGRESS_ROWS: i64 = 4096;
 use crate::common::SIFT_PART_CHANGE;
 use crate::types::RELPERSISTENCE_TEMP;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 const SIFT_COMPACT_STRAY_BYTES: u64 = 16384;
-use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
-
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
-use crate::leaf::scan::sift_tbl_f2_scan_judge_alive;
-use crate::leaf::scan::sift_tbl_f2_scan_location;
-use crate::leaf::scan::sift_tbl_f2_scan_row_alive;
-use crate::leaf::scan::sift_tbl_f2_scan_saw_col_delta;
-
+use crate::leaf::scan::{
+    sift_tbl_f2_scan_judge_alive, sift_tbl_f2_scan_location, sift_tbl_f2_scan_row_alive,
+    sift_tbl_f2_scan_saw_col_delta,
+};
+use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct DeadVer {
     key: [u8; SIFT_BOUND_BYTES],
     rec: CPendDelRec,
 }
-
 struct RewriteState {
     _old: *mut c_void,
     oldest: u32,
@@ -84,11 +71,9 @@ struct RewriteState {
     vacuumed: f64,
     recently_dead: f64,
 }
-
 pub fn dml_blcksz() -> c_int {
     BLCKSZ as c_int
 }
-
 unsafe fn forget_file(rel: *mut HostRel) {
     let sloc = crate::leaf::rel_locator(rel);
     unsafe {
@@ -98,7 +83,6 @@ unsafe fn forget_file(rel: *mut HostRel) {
         sift_tbl_vm_recycle_drop_rel(&sloc);
     }
 }
-
 pub unsafe fn am_set_new_filelocator_try(
     rel: *mut HostRel,
     nl: *const c_void,
@@ -150,7 +134,6 @@ pub unsafe fn am_set_new_filelocator_try(
     }
     Ok(())
 }
-
 pub unsafe fn am_truncate_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { forget_file(rel) };
     let sloc = crate::leaf::rel_locator(rel);
@@ -183,24 +166,24 @@ pub unsafe fn am_truncate_try(rel: *mut HostRel) -> Result<(), sift_host::SiftEr
     )?;
     Ok(())
 }
-
 pub unsafe fn am_copy_data_try(
     rel: *mut HostRel,
     nl: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
-    unsafe { forget_file(rel) };
-    c_op(
-        5,
-        &mut CSiftF2PgIo {
-            p0: rel.cast(),
-            cp0: nl,
-            ..Default::default()
-        },
-    )?;
-    Ok(())
+    unsafe {
+        sift_r3_stage_flush_with_deletes(rel)?;
+        forget_file(rel);
+        c_op(
+            5,
+            &mut CSiftF2PgIo {
+                p0: rel.cast(),
+                cp0: nl,
+                ..Default::default()
+            },
+        )?;
+        Ok(())
+    }
 }
-
 pub unsafe fn am_estimate_size_try(
     rel: *mut HostRel,
     aw: *mut i32,
@@ -231,7 +214,6 @@ pub unsafe fn am_estimate_size_try(
     }
     Ok(())
 }
-
 fn xid_precedes(a: u32, b: u32) -> Result<bool, SiftError> {
     let mut io = CSiftF2PgIo {
         a,
@@ -241,14 +223,12 @@ fn xid_precedes(a: u32, b: u32) -> Result<bool, SiftError> {
     c_op(7, &mut io)?;
     Ok(io.b0)
 }
-
 fn rw_seen_all(oldest: u32, x: u32) -> Result<bool, SiftError> {
     if x < FIRST_NORMAL_XID {
         return Ok(true);
     }
     xid_precedes(x, oldest)
 }
-
 fn rw_same_xact(a: u32, b: u32) -> Result<bool, SiftError> {
     if a == b {
         return Ok(true);
@@ -268,9 +248,7 @@ fn rw_same_xact(a: u32, b: u32) -> Result<bool, SiftError> {
     c_op(8, &mut io_b)?;
     Ok(io_a.a == io_b.a)
 }
-
 fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = r.bulk.rel;
         sift_r3_stage_flush(rel)?;
@@ -326,10 +304,8 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
                 recs.len() as c_int,
                 spec,
             );
-
             sift_part_lock_release(rel, e.part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
             sift_del_route_finish(rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
-
             i = j;
         }
         r.recently_dead += r.dead.len() as f64;
@@ -337,7 +313,6 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn rw_put_ver(
     r: &mut RewriteState,
     sl: *mut sift_abi::HostSlot,
@@ -382,7 +357,6 @@ fn rw_put_ver(
     });
     Ok(())
 }
-
 pub(super) fn scan_next_slot(
     sc: *mut sift_abi::HostScan,
     sl: *mut sift_abi::HostSlot,
@@ -399,9 +373,7 @@ pub(super) fn scan_next_slot(
     crate::leaf::check_interrupts()?;
     Ok(true)
 }
-
 fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<RewriteState, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4).min(MAX_ALLOC_SIZE);
         let mut r = RewriteState {
@@ -423,7 +395,6 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
         let s_nt = store_open_impl(nt.cast())?;
         let s_ot = store_open_impl(ot.cast())?;
         crate::leaf::ddl::ddl_adopt_layout_try(nt, s_nt.cast(), s_ot.cast())?;
-
         crate::leaf::dml::dml_bulk_begin_try(ptr::from_mut(&mut r.bulk).cast(), nt.cast())?;
         let mut sl_io = CSiftF2PgIo {
             p0: ot,

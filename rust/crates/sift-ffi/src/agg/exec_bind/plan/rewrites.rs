@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanRewritesHooks;
-
 pub const PLAN_REWRITES: PlanRewritesHooks = PlanRewritesHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_add_path: crate::agg::plan::rewrites::path_build::sift_agg_add_path,

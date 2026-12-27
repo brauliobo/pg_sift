@@ -1,29 +1,20 @@
-//! Live C-ABI cutover replacing `src/col/f2/rowbuf/{rowbuf,cluster}.c`.
-
 pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_KEY_ORDER_MAX};
 pub mod api;
 pub mod buf;
 pub mod buf_granule;
 pub mod cluster;
 pub mod cluster_run;
-
-pub(crate) use buf::*;
-pub use buf_granule::*;
-pub use cluster_run::*;
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::CColIn;
-use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
-
 pub use crate::f2::storage::abi::consts::{
     FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, SIFT_MANIFEST_TIME_COLS,
 };
-
+use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
 pub use crate::f2::storage::l0::batch_codec::CCell;
-
+pub(crate) use buf::*;
+pub use buf_granule::*;
+pub use cluster_run::*;
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::{SiftErrBuf, SiftStatus};
 impl Default for CCell {
     fn default() -> Self {
         Self {
@@ -41,7 +32,6 @@ impl Default for CCell {
         }
     }
 }
-
 /// C-ABI mirror of `SiftPartSpec` (176 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -76,9 +66,7 @@ pub struct CPartSpec {
     pub _pad4: u32,
     pub spec_gen: u64,
 }
-
 pub use sift_pg_table::types::CRowBuf;
-
 /// C-ABI mirror of `SiftClusterGate` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -88,7 +76,6 @@ pub struct CClusterGate {
     pub moved: bool,
     pub _pad: [u8; 3],
 }
-
 /// C-ABI mirror of `SiftGranuleKeyRange` (160 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -98,14 +85,10 @@ pub struct CGranuleKeyRange {
     pub plo: [u8; SIFT_BOUND_BYTES],
     pub phi: [u8; SIFT_BOUND_BYTES],
 }
-
-pub use crate::f2::storage::compact::dict::CCodeMap;
-
+pub use crate::f2::storage::abi::base::CRowVer;
 /// C-ABI mirror of `SiftColRemap` (40 bytes).
 pub use crate::f2::storage::abi::structs::CSiftColRemap as CColRemap;
-
-pub use crate::f2::storage::abi::base::CRowVer;
-
+pub use crate::f2::storage::compact::dict::CCodeMap;
 /// C-ABI mirror of `SiftRows` (320 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -164,31 +147,23 @@ pub struct CRows {
     pub _pad8: u32,
     pub admission: *const c_void,
 }
-
 const _: () = assert!(core::mem::size_of::<CCell>() == 56);
 const _: () = assert!(core::mem::size_of::<CPartSpec>() == 176);
-
 const _: () = assert!(core::mem::size_of::<CClusterGate>() == 12);
 const _: () = assert!(core::mem::size_of::<CGranuleKeyRange>() == 160);
 const _: () = assert!(core::mem::size_of::<CCodeMap>() == 16);
 const _: () = assert!(core::mem::size_of::<CColRemap>() == 40);
 const _: () = assert!(core::mem::size_of::<CRows>() == 320);
-
 #[inline]
 pub(crate) fn rowbuf_is_child(rb: &CRowBuf, c: usize) -> bool {
-    // SAFETY: `rb.parent` has `rb.ncols` entries when non-null.
     !rb.parent.is_null() && unsafe { *rb.parent.add(c) } >= 0
 }
-
 #[inline]
 pub(crate) fn rowbuf_is_group(rb: &CRowBuf, c: usize) -> bool {
-    // SAFETY: `rb.estart` has `rb.ncols` entries when non-null.
     !rb.estart.is_null() && !unsafe { *rb.estart.add(c) }.is_null()
 }
-
 #[inline]
 pub(crate) fn spec_int_keys(spec: &CPartSpec) -> c_int {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut n = 0;
         while n < spec.nsort {
@@ -201,27 +176,14 @@ pub(crate) fn spec_int_keys(spec: &CPartSpec) -> c_int {
         n
     }
 }
-
-/// Resets a PostgreSQL `MemoryContext` via canonical `host_pg/primitives.c`.
-///
-/// # Safety
-/// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[inline]
 pub unsafe extern "C" fn sift_r3_rb_ctx_reset(cx: *mut sift_abi::HostMemCtx) {
-    // SAFETY: delegates to canonical `sift_host_pg_mcxt_reset`.
     unsafe { crate::f2::storage::common::pg_mcxt_reset(cx) };
 }
-
-/// Deletes a PostgreSQL `MemoryContext` via canonical `host_pg/primitives.c`.
-///
-/// # Safety
-/// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[inline]
 pub unsafe extern "C" fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx) {
-    // SAFETY: delegates to canonical `sift_host_pg_mcxt_delete`.
     unsafe { crate::f2::storage::common::pg_mcxt_delete(cx) };
 }
-
 #[inline]
 unsafe fn sift_r3_host_alloc_exact_cx(
     parent: *mut sift_abi::HostMemCtx,
@@ -231,18 +193,12 @@ unsafe fn sift_r3_host_alloc_exact_cx(
 ) -> SiftStatus {
     unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name, out, err) }
 }
-
-/// Creates a PG AllocSet context with exact block sizes in `CurrentMemoryContext`.
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated C string; `err` must be valid.
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_create_exact(
     name: *const c_char,
     err: &mut SiftErrBuf,
 ) -> *mut sift_abi::HostMemCtx {
     let mut cx = core::ptr::null_mut();
-    // SAFETY: `sift_r3_host_alloc_exact_cx` runs under `SIFT_HOST_TRY`.
     let st = unsafe {
         let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
         sift_r3_host_alloc_exact_cx(cur, name, &mut cx, err)
@@ -253,25 +209,14 @@ pub unsafe fn sift_r3_rb_ctx_create_exact(
         core::ptr::null_mut()
     }
 }
-
-/// Creates a PG AllocSet context under `parent`.
-///
-/// # Safety
-/// `parent` must be a valid PG `MemoryContext`; `name` a C string; `err` valid.
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_create(
     parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::HostMemCtx {
-    // SAFETY: delegates to `sift_f2d_mcxt_create` (`SIFT_HOST_TRY`-guarded).
     unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err) }
 }
-
-/// Allocates `bytes` in PG `MemoryContext` `cx` (supports huge and zeroed allocations).
-///
-/// # Safety
-/// `cx` must be null or a valid PG `MemoryContext`; `err` valid.
 #[inline]
 pub unsafe fn sift_r3_rb_alloc(
     cx: *mut sift_abi::HostMemCtx,
@@ -280,26 +225,13 @@ pub unsafe fn sift_r3_rb_alloc(
     _huge: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: `sift_f2d_alloc_huge` uses `MemoryContextAllocHuge` under `SIFT_HOST_TRY`.
     unsafe { crate::f2::storage::abi::base::sift_f2d_alloc_huge(cx, bytes, zero, err) }
 }
-
 pub use crate::f2::storage::abi::base::sift_f2d_repalloc_huge as sift_r3_rb_repalloc_huge;
-
-/// Initializes a `SiftStrArena` in Rust.
-///
-/// # Safety
-/// `arena` must point to writable `CStrArena`; `cx` must be a valid `MemoryContext`.
 #[inline]
 pub unsafe fn sift_r3_rb_str_arena_init(arena: *mut c_void, cx: *mut sift_abi::HostMemCtx) {
-    // SAFETY: direct Rust call to `sift_str_arena_init`.
     unsafe { crate::f2::storage::root::entry::sift_str_arena_init(arena.cast(), cx) };
 }
-
-/// Copies a string into a `SiftStrArena` in Rust.
-///
-/// # Safety
-/// `arena`, `s`, `out`, `err` must satisfy the `SiftStrArena` C-ABI contract.
 #[inline]
 pub unsafe fn sift_r3_rb_str_arena_copy(
     arena: *mut c_void,
@@ -307,46 +239,22 @@ pub unsafe fn sift_r3_rb_str_arena_copy(
     len: u32,
     out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: direct Rust call to `sift_str_arena_copy`.
     let p = unsafe { crate::f2::storage::root::entry::sift_str_arena_copy(arena.cast(), s, len) };
     *out = p;
     Ok(())
 }
-
-/// Returns the effective `rowbuf_rows` limit.
-///
-/// # Safety
-/// Safe to call from PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_rb_row_cap() -> i64 {
-    // SAFETY: reads `rowbuf_rows` limit via `sift_host_limit_get`.
     unsafe { crate::c::sift_host_limit_get(c"rowbuf_rows".as_ptr(), 26_843_545) }
 }
-
-/// Returns the effective `rowbuf_elems` limit.
-///
-/// # Safety
-/// Safe to call from PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_rb_elem_cap() -> u64 {
-    // SAFETY: reads `rowbuf_elems` limit via `sift_host_limit_get`.
     unsafe { crate::c::sift_host_limit_get(c"rowbuf_elems".as_ptr(), 134_217_727) as u64 }
 }
-
-/// Returns the effective `f2_granule_rows` limit.
-///
-/// # Safety
-/// Safe to call from PostgreSQL backend context.
 #[inline]
 pub unsafe extern "C" fn sift_r3_rb_granule_rows() -> c_int {
-    // SAFETY: reads `f2_granule_rows` limit via `sift_host_limit_get`.
     unsafe { crate::c::sift_host_limit_get(c"f2_granule_rows".as_ptr(), 8192) as c_int }
 }
-
-/// Converts a scaled `int64` numeric into a PostgreSQL varlena `Datum` pointer and byte length.
-///
-/// # Safety
-/// `out_ptr`, `out_len`, and `err` must be valid writable pointers.
 #[inline]
 pub unsafe fn sift_r3_rb_num64_datum_try(
     v: i64,
@@ -355,7 +263,6 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
     out_len: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut d = 0u64;
         sift_pg_base::try_status!(crate::host::sift_r3_rs_num64_datum(v, scale, &mut d, err));
@@ -374,11 +281,6 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
         SiftStatus::Ok
     }
 }
-
-/// Encodes `tids[0..n)` directly in Rust and appends the encoded chunk body to PG `StringInfo`.
-///
-/// # Safety
-/// `s`, `tids`, `rf`, `opt`, and `err` must uphold the C-ABI contract of `sift_chunk_put_tids`.
 #[inline]
 pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     s: *mut CStringInfoData,
@@ -388,11 +290,9 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     o: &CChunkOpts,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
         use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};
-
         let mut ptr = core::ptr::null_mut();
         let mut len: usize = 0;
         let mut cap: usize = 0;

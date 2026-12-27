@@ -1,33 +1,23 @@
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
-use sift_abi::pg::BOOLOID;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::map::contract::CMapPartDict;
-use crate::preagg::core::abi::CSiftPreaggIndexSpec;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::preagg::source_preds::CSiftPreaggBindLayout;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-use sift_pg_f2_storage::storage::leaf::A_REL_OPEN_CLOSE;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::pg_bms_free;
-use sift_pg_f2_storage::storage::leaf::pg_list_free;
-use sift_pg_f2_storage::storage::leaf::pg_list_len;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-
 use crate::consts::{
     FIRST_LOW_INVALID_HEAP_ATTNUM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT, SIFT_AM_PREAGG,
     SIFT_DICT_KIND_STR, SPK_STR, SPO_EQ,
 };
+use crate::map::contract::CMapPartDict;
+use crate::preagg::core::abi::CSiftPreaggIndexSpec;
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::source_preds::CSiftPreaggBindLayout;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::BOOLOID;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::pg::pg_special_vars;
-
-// ---- Migrated loops & logic from `f2_agg_pg_f2e_map.c` ----
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
+use sift_pg_f2_storage::storage::leaf::{
+    A_REL_OPEN_CLOSE, F2AggLeafArgs, call_a, pg_bms_free, pg_list_free, pg_list_len, pg_list_nth,
+};
 pub(crate) unsafe fn sift_pg_map_veto_has_cost_exceeds(veto_list: *const c_void) -> bool {
     let n = unsafe { pg_list_len(veto_list.cast()) };
     for i in 0..n {
@@ -42,7 +32,6 @@ pub(crate) unsafe fn sift_pg_map_veto_has_cost_exceeds(veto_list: *const c_void)
     }
     false
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
     st: *const c_void,
@@ -81,7 +70,6 @@ pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
     };
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_pull_quals_attnos(
     index: *mut HostRel,
     fact_quals: *mut c_void,
@@ -122,7 +110,6 @@ pub(crate) unsafe fn sift_pg_map_pull_quals_attnos(
     unsafe { pg_bms_free(attnos.cast()) };
     n
 }
-
 pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     stored_inputs: *const sift_abi::PgBitmapset,
     store: *const S,
@@ -136,8 +123,6 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
         return stored_inputs;
     }
     let mut rel = cp.arg0;
-    // `SiftF2Store`: read schema/ncols/leaf_attno from `store` via `CSiftF2StoreView` or `store_open`!
-    // Look at `CSiftF2Store`: `schema: *const SiftColSchema` (at offset 0? Let's use `preagg_core_ffi::abi::CSiftF2StoreView`!).
     let st = unsafe { &*store.cast::<crate::preagg::core::abi::CSiftF2StoreView>() };
     let sc = unsafe { &*st.schema };
     let cols: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef = sc.cols;
@@ -179,34 +164,35 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
         rel.cast()
     }
 }
-
 pub(crate) unsafe fn sift_pg_map_notnull_elem_var(quals: *const c_void) -> c_int {
-    if unsafe { pg_list_len(quals.cast()) } != 1 {
-        return -1;
-    }
-    let a = unsafe { node_view(pg_list_nth(quals.cast(), 0), false) };
-    if a.kind != 5 || a.row_test || a.test_kind != 1 {
-        return -1; // NullTest, !argisrow, IS_NOT_NULL (1)
-    }
-    let v = unsafe { node_view(a.args, false) };
-    let (_, _, index_var) = pg_special_vars();
-    if v.kind != 1 || v.varno != (index_var as i32) {
-        return -1;
-    }
-    v.attno - SIFT_AGG_ELEM_VATT
-}
-
-pub(crate) unsafe fn sift_pg_map_on_const_true(on: *const c_void) -> bool {
-    let n = unsafe { pg_list_len(on.cast()) };
-    for i in 0..n {
-        let a = unsafe { node_view(pg_list_nth(on.cast(), i), false) };
-        if a.kind != 2 || a.is_null || a.type_id != BOOLOID || a.value == 0 {
-            return false;
+    unsafe {
+        if pg_list_len(quals.cast()) != 1 {
+            return -1;
         }
+        let a = node_view(pg_list_nth(quals.cast(), 0), false);
+        if a.kind != 5 || a.row_test || a.test_kind != 1 {
+            return -1; // NullTest, !argisrow, IS_NOT_NULL (1)
+        }
+        let v = node_view(a.args, false);
+        let (_, _, index_var) = pg_special_vars();
+        if v.kind != 1 || v.varno != (index_var as i32) {
+            return -1;
+        }
+        v.attno - SIFT_AGG_ELEM_VATT
     }
-    true
 }
-
+pub(crate) unsafe fn sift_pg_map_on_const_true(on: *const c_void) -> bool {
+    unsafe {
+        let n = pg_list_len(on.cast());
+        for i in 0..n {
+            let a = node_view(pg_list_nth(on.cast(), i), false);
+            if a.kind != 2 || a.is_null || a.type_id != BOOLOID || a.value == 0 {
+                return false;
+            }
+        }
+        true
+    }
+}
 pub(crate) unsafe fn sift_pg_map_host_schema(
     host: *mut c_void,
     is_table: bool,
@@ -226,9 +212,7 @@ pub(crate) unsafe fn sift_pg_map_host_schema(
     *first_out = a.arg2.cast();
     a.arg1.cast()
 }
-
 pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pg = &*pg_v.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
         if !pg.econtext.is_null() {
@@ -250,7 +234,6 @@ pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
         }
     }
 }
-
 unsafe fn map_cal_align_walk(
     node: *const c_void,
     first: *const c_int,
@@ -275,7 +258,6 @@ unsafe fn map_cal_align_walk(
                     (None, None)
                 };
                 if let (Some(v), Some(c)) = (v, c) {
-                    // DATEOID=1082, F_DATE_EQ=1086, LT=1087, LE=1088, GT=1089, GE=1090
                     let att = v.attno;
                     if !c.is_null
                         && c.type_id == 1082
@@ -325,7 +307,6 @@ unsafe fn map_cal_align_walk(
         _ => true,
     }
 }
-
 pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
     quals: *const c_void,
     first: *const c_int,
@@ -334,7 +315,6 @@ pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
 ) -> bool {
     unsafe { map_cal_align_walk(quals, first, target_leaf, err) }
 }
-
 pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     lst: *const c_void,
     is_fact_idx: bool,
@@ -388,7 +368,6 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     }
     n
 }
-
 pub(crate) unsafe fn sift_pg_map_load_part_dict(
     o: *const CSiftF2GranOffer,
     leaf: c_int,
@@ -415,7 +394,6 @@ pub(crate) unsafe fn sift_pg_map_load_part_dict(
     *raw_out = pd.arg0;
     true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     spec_v: *const c_void,
@@ -461,7 +439,6 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     *len_out = pi.w[3];
     true
 }
-
 pub(crate) unsafe fn sift_pg_map_where_eq_str(
     eev: *const c_void,
     col: c_int,
@@ -477,7 +454,6 @@ pub(crate) unsafe fn sift_pg_map_where_eq_str(
     *len_out = a.oid1;
     a.flag0
 }
-
 pub(crate) unsafe fn sift_pg_map_bind_filter_clause<C>(
     spec_v: *const c_void,
     f: c_int,
@@ -505,7 +481,6 @@ pub(crate) unsafe fn sift_pg_map_bind_filter_clause<C>(
         unsafe { inv.call(err) };
     }
 }
-
 pub(crate) unsafe fn sift_pg_map_spec_probe_meta(
     base: *mut c_void,
     base_oid: &mut u32,
@@ -518,7 +493,6 @@ pub(crate) unsafe fn sift_pg_map_spec_probe_meta(
     *inval = env.value0;
     *cid = env.oid0;
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
     heap_v: *mut c_void,
@@ -607,7 +581,6 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
     unsafe { cl.call(err) };
     ok
 }
-
 pub(crate) unsafe fn sift_pg_map_stored_candidates(
     heap: *mut HostRel,
     preferred: u32,
@@ -630,7 +603,6 @@ pub(crate) unsafe fn sift_pg_map_stored_candidates(
     unsafe { pg_list_free(oids.cast()) };
     n
 }
-
 pub(crate) unsafe fn sift_pg_map_two_finish_dead_lookup<U, S, X>(
     u: *mut U,
     spec: *const S,
@@ -648,7 +620,6 @@ pub(crate) unsafe fn sift_pg_map_two_finish_dead_lookup<U, S, X>(
     );
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_pull_only_granule<U>(
     u: *mut U,
     o: *const CSiftF2GranOffer,
@@ -662,7 +633,6 @@ pub(crate) unsafe fn sift_pg_map_pull_only_granule<U>(
     );
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_inline_ok(o: *const CSiftF2GranOffer) -> bool {
     let a = unsafe { leaf::preaggregate::F2Rel::new(o.cast_mut().cast()).query() };
     a.flag0

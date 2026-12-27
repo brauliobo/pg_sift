@@ -1,9 +1,5 @@
-//! Thin C-ABI FFI shims bridging `src/col/f2/derived/schedule.c` and
-//! `src/col/f2/derived/idle_tail.c` to `#![forbid(unsafe_code)]`
-//! `sift-f2-derived::schedule_exec`.
-
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_int;
-
 use sift_f2_derived::schedule_exec::{
     IdleTailPartMeta, ScheduleVisitState, clamp_refresh_telemetry, classify_live_tail_page,
     compute_span_cut, live_tail_part_owns_hw, part_touches_tail, plan_idle_tail_candidates,
@@ -11,14 +7,6 @@ use sift_f2_derived::schedule_exec::{
     schedule_skip_level0, schedule_visit_part, tail_attempt_budget_ok, tail_attempt_write_pages,
     tail_cut_precheck,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-// ---------------------------------------------------------------------------
-// 1. schedule.c shims
-// ---------------------------------------------------------------------------
-
-/// Compares `(ak, gran_a)` vs `(bk, gran_b)` (`record_order` in `schedule.c`).
 pub(crate) extern "C" fn sift_derived_record_order_cmp(
     ak: u64,
     gran_a: u32,
@@ -27,12 +15,9 @@ pub(crate) extern "C" fn sift_derived_record_order_cmp(
 ) -> c_int {
     record_order_cmp(ak, gran_a, bk, gran_b)
 }
-
-/// Checks whether a level-0 descriptor is skipped by `visit_parts` (`schedule.c`).
 pub(crate) fn sift_derived_schedule_skip_level0(level: u8, nrows: u64, flags: u32) -> bool {
     schedule_skip_level0(level, nrows, flags)
 }
-
 /// C-ABI mirror of [`ScheduleVisitState`] for `visit_parts` (`schedule.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -49,7 +34,6 @@ pub struct SiftScheduleVisitStateC {
     pub dispatch: bool,
     pub pad: [u8; 2],
 }
-
 impl SiftScheduleVisitStateC {
     fn to_state(self) -> ScheduleVisitState {
         ScheduleVisitState {
@@ -65,7 +49,6 @@ impl SiftScheduleVisitStateC {
             dispatch: self.dispatch,
         }
     }
-
     fn apply_state(&mut self, s: ScheduleVisitState) {
         self.consumed = s.consumed;
         self.split = s.split;
@@ -77,11 +60,6 @@ impl SiftScheduleVisitStateC {
         self.unordered = s.unordered;
     }
 }
-
-/// Advances schedule visit state for one non-skipped source part (`visit_parts`).
-///
-/// # Safety
-/// `st` and `sort_key_out` are writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_schedule_visit_part(
     st: &mut SiftScheduleVisitStateC,
@@ -96,7 +74,6 @@ pub(crate) unsafe fn sift_derived_schedule_visit_part(
     let mut s = c.to_state();
     let res = schedule_visit_part(&mut s, part_gen, nrows, nbytes, ngranules, dv_blk);
     c.apply_state(s);
-    // SAFETY: `sort_key_out` is writable (or null).
     unsafe {
         if let Some(sk) = sort_key_out.as_mut() {
             *sk = res.sort_key;
@@ -104,8 +81,6 @@ pub(crate) unsafe fn sift_derived_schedule_visit_part(
     }
     res.action as u8
 }
-
-/// C-ABI output for `sift_derived_schedule_plan_run` (`schedule.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScheduleRunPlanC {
@@ -115,9 +90,6 @@ pub struct SiftScheduleRunPlanC {
     pub use_sort: bool,
     pub pad: u8,
 }
-
-/// Plans schedule eligibility, `derived_state`, parallel worker count, and output sort mode.
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_schedule_plan_run(
     nparts: c_int,
@@ -148,9 +120,6 @@ pub(crate) fn sift_derived_schedule_plan_run(
         pad: 0,
     };
 }
-
-/// Clamps telemetry counters and ORs defer reasons (`sift_derived_report_telemetry`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_clamp_telemetry(
     candidate_granules: u64,
@@ -171,15 +140,6 @@ pub(crate) fn sift_derived_clamp_telemetry(
     *dg_out = t.decoded_granules;
     *defer_out = t.defer_reasons;
 }
-
-// ---------------------------------------------------------------------------
-// 2. idle_tail.c shims
-// ---------------------------------------------------------------------------
-
-/// Checks whether a part touches blocks `>= cut` (`sift_derived_part_touches_tail`).
-///
-/// # Safety
-/// `extlist_pages` covers `nextlist_pages` entries when non-null.
 pub(crate) unsafe fn sift_derived_part_touches_tail_rs(
     header_blk: u32,
     stream_tail_blocks: u64,
@@ -187,11 +147,9 @@ pub(crate) unsafe fn sift_derived_part_touches_tail_rs(
     nextlist_pages: c_int,
     cut: u32,
 ) -> bool {
-    // SAFETY: `extlist_pages` covers `nextlist_pages` entries.
     let pages = unsafe { opt_slice(extlist_pages, nextlist_pages.max(0) as usize) };
     part_touches_tail(header_blk, stream_tail_blocks, pages, cut)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_tail_cut_precheck(
     available: u64,
@@ -212,7 +170,6 @@ pub(crate) fn sift_derived_tail_cut_precheck(
         pieces_pct,
     )
 }
-
 pub(crate) fn sift_derived_compute_span_cut(
     hw: u32,
     reusable: u64,
@@ -221,7 +178,6 @@ pub(crate) fn sift_derived_compute_span_cut(
 ) -> u32 {
     compute_span_cut(hw, reusable, min_blocks, move_blocks)
 }
-
 pub(crate) fn sift_derived_reclaim_pct_due(
     blocks: u64,
     nblocks: u32,
@@ -230,8 +186,6 @@ pub(crate) fn sift_derived_reclaim_pct_due(
 ) -> bool {
     reclaim_pct_due(blocks, nblocks, min_blocks, pct)
 }
-
-/// C-ABI per-part metadata for `sift_derived_plan_idle_tail_cands` (`idle_tail.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftIdleTailCandC {
@@ -241,12 +195,6 @@ pub struct SiftIdleTailCandC {
     pub is_live_part: bool,
     pub pad: [u8; 2],
 }
-
-/// Classifies candidate parts touching `[cut, hw)`, raising `cut` past immovable parts
-/// and applying single-live-part fast-path selection (`sift_derived_move_idle_tail`).
-///
-/// # Safety
-/// `cands` and `kept_idx_out` cover `ncands`; `cut_io` and `nkept_out` are writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
     cands: *const SiftIdleTailCandC,
@@ -258,35 +206,34 @@ pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
     kept_idx_out: *mut c_int,
     nkept_out: &mut c_int,
 ) -> bool {
-    let n = ncands.max(0) as usize;
-    // SAFETY: `cands` covers `n`; `cut_io` is readable/writable.
-    let (raw, cur_cut) = unsafe { (opt_slice(cands, n), *cut_io) };
-    let metas: Vec<IdleTailPartMeta> = raw
-        .iter()
-        .map(|c| IdleTailPartMeta {
-            part_gen: c.part_gen,
-            hi_block: c.hi_block,
-            is_immovable: c.is_immovable,
-            is_live_part: c.is_live_part,
-        })
-        .collect();
-    let Some(plan) =
-        plan_idle_tail_candidates(&metas, live_part_tail_blocks, cur_cut, hw, min_blocks)
-    else {
-        return false;
-    };
-    // SAFETY: outputs are writable and `kept_idx_out` covers `n >= plan.kept_indices.len()`.
     unsafe {
-        *cut_io = plan.cut;
-        let ko = opt_slice_mut(kept_idx_out, plan.kept_indices.len());
-        for (dst, &idx) in ko.iter_mut().zip(plan.kept_indices.iter()) {
-            *dst = idx as c_int;
+        let n = ncands.max(0) as usize;
+        let (raw, cur_cut) = (opt_slice(cands, n), *cut_io);
+        let metas: Vec<IdleTailPartMeta> = raw
+            .iter()
+            .map(|c| IdleTailPartMeta {
+                part_gen: c.part_gen,
+                hi_block: c.hi_block,
+                is_immovable: c.is_immovable,
+                is_live_part: c.is_live_part,
+            })
+            .collect();
+        let Some(plan) =
+            plan_idle_tail_candidates(&metas, live_part_tail_blocks, cur_cut, hw, min_blocks)
+        else {
+            return false;
+        };
+        {
+            *cut_io = plan.cut;
+            let ko = opt_slice_mut(kept_idx_out, plan.kept_indices.len());
+            for (dst, &idx) in ko.iter_mut().zip(plan.kept_indices.iter()) {
+                *dst = idx as c_int;
+            }
+            *nkept_out = plan.kept_indices.len() as c_int;
         }
-        *nkept_out = plan.kept_indices.len() as c_int;
+        true
     }
-    true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) extern "C" fn sift_derived_tail_attempt_budget_ok(
     want_meta: u32,
@@ -301,7 +248,6 @@ pub(crate) extern "C" fn sift_derived_tail_attempt_budget_ok(
         want_meta, meta_slab, hw, cut, min_blocks, want_data, reusable,
     )
 }
-
 pub(crate) fn sift_derived_tail_attempt_write_pages(
     want_data: u64,
     nparts: c_int,
@@ -309,11 +255,6 @@ pub(crate) fn sift_derived_tail_attempt_write_pages(
 ) -> u64 {
     tail_attempt_write_pages(want_data, nparts, dir_meta)
 }
-
-/// Classifies the tail page at `hw - 1` (`live_tail_part` in `idle_tail.c`).
-///
-/// # Safety
-/// `dir_blocks` covers `ndir`; `rec_gens` covers `nrecs`; `rec_idx_out` is writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_classify_live_tail_page(
     ptype: u16,
@@ -326,7 +267,6 @@ pub(crate) unsafe fn sift_derived_classify_live_tail_page(
     nrecs: c_int,
     rec_idx_out: &mut c_int,
 ) -> u8 {
-    // SAFETY: slices cover declared lengths.
     let (db, rg) = unsafe {
         (
             opt_slice(dir_blocks, ndir.max(0) as usize),
@@ -337,11 +277,6 @@ pub(crate) unsafe fn sift_derived_classify_live_tail_page(
     *rec_idx_out = idx as c_int;
     action as u8
 }
-
-/// Checks whether an opened part owns the tail page `(ptype, hw)` (`live_tail_part`).
-///
-/// # Safety
-/// `extlist_pages` covers `nextlist_pages` entries when non-null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_live_tail_part_owns_hw(
     ptype: u16,
@@ -353,17 +288,11 @@ pub(crate) unsafe fn sift_derived_live_tail_part_owns_hw(
     extlist_pages: *const u32,
     nextlist_pages: c_int,
 ) -> bool {
-    // SAFETY: `extlist_pages` covers `nextlist_pages`.
     let pages = unsafe { opt_slice(extlist_pages, nextlist_pages.max(0) as usize) };
     live_tail_part_owns_hw(
         ptype, hw, is_packed, is_remote, stream_hi, header_blk, pages,
     )
 }
-
-/// Prechecks `derived_tail_pinned` and returns deduplicated record indices to inspect.
-///
-/// # Safety
-/// `dir_blocks` covers `ndir`; `rec_gens`/`rec_hdrs`/`check_idx_out` cover `nrecs`; `ncheck_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_precheck_tail_pinned(
     derived_state: u8,
@@ -376,7 +305,6 @@ pub(crate) unsafe fn sift_derived_precheck_tail_pinned(
     check_idx_out: *mut c_int,
     ncheck_out: &mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nr = nrecs.max(0) as usize;
         let (db, rg, rh) = (
@@ -385,13 +313,11 @@ pub(crate) unsafe fn sift_derived_precheck_tail_pinned(
             opt_slice(rec_hdrs, nr),
         );
         let res = precheck_tail_pinned(derived_state, db, rg, rh, cut);
-
         let co = opt_slice_mut(check_idx_out, res.check_indices.len());
         for (dst, &idx) in co.iter_mut().zip(res.check_indices.iter()) {
             *dst = idx as c_int;
         }
         *ncheck_out = res.check_indices.len() as c_int;
-
         res.already_pinned
     }
 }

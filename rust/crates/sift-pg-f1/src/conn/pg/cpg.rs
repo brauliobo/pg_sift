@@ -1,45 +1,28 @@
+use crate::abi::bm::SIFT_SEG_IMMUTABLE;
+use crate::abi::consts::{
+    DEPENDENCY_NORMAL, RELKIND_RELATION, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
+};
+use crate::abi::engine::CErrCtx;
+use crate::abi::pg_req::ERRCODE_FEATURE_NOT_SUPPORTED;
 use crate::abi::pg_req::{
     ParallelBuild, RootArgument, RootDescriptor, RootDirectory, RootFormat, RootOptions,
     RootPredicate,
 };
-use crate::leaf::pg;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_host::SiftError;
-
-use crate::abi::bm::SIFT_SEG_IMMUTABLE;
-use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::ERRCODE_FEATURE_NOT_SUPPORTED;
-
 use crate::bm25::SiftSegEntry;
 use crate::build::pg::choices_par::col_final_name_impl;
-
 use crate::col::scope::journal::sift_rs_scope_journal_tagatt;
 use crate::col::track::swap::sift_rs_col_swap_origin;
 use crate::common::check_host_st;
 use crate::conn::SiftConnSpecC;
 use crate::conn::decl::sift_conn_integer_type;
 use crate::conn::driver::sift_rs_conn_enable;
-use crate::conn::pg::io::SiftDependScanC;
-use crate::conn::pg::io::check_key;
-use crate::conn::pg::io::conn_children_vec;
-use crate::conn::pg::io::conn_depend_impl;
-use crate::conn::pg::io::conn_index_column_impl;
-use crate::conn::pg::io::conn_rel_info;
-use crate::conn::pg::io::conn_relation_oid_impl;
-use crate::conn::pg::io::conn_specs_impl;
-use crate::conn::pg::io::conn_text_impl;
-use crate::conn::pg::io::has_sift_index;
-use crate::conn::pg::io::journal_lineage;
-use crate::conn::pg::io::journal_make;
-use crate::conn::pg::io::opt_connect;
-use crate::conn::pg::io::quote_ident;
+use crate::conn::pg::io::{
+    SiftDependScanC, check_key, conn_children_vec, conn_depend_impl, conn_index_column_impl,
+    conn_rel_info, conn_relation_oid_impl, conn_specs_impl, conn_text_impl, has_sift_index,
+    journal_lineage, journal_make, opt_connect, quote_ident,
+};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
+use crate::leaf::pg;
 use crate::root::am::flush_held_impl;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, cstr_of, cur_mcxt, dir_read_snap, index_close, index_open,
@@ -54,18 +37,19 @@ use crate::table::col_am::conn::{
 use crate::table::col_am::lock::sift_rs_col_drain_writers;
 use crate::tomb::tomb::sift_tomb_is_seg;
 use crate::wbuf::batches::sift_rs_cwbuf_inserted_since;
-
-use crate::abi::consts::{
-    DEPENDENCY_NORMAL, RELKIND_RELATION, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
-};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::col::SIFT_COLD_FOUND;
-
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 crate::col::build_request!(ReadSpecs {
     arg0: *mut c_void, arg1: *mut c_void
 } |c| {
     c.arg1 = unsafe { conn_specs_impl(c.arg0)? }.cast();
 });
-
 crate::col::build_request!(ParentRelations {
     number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
     arg3: *mut c_void, arg4: *mut c_void
@@ -109,7 +93,6 @@ crate::col::build_request!(ParentRelations {
     c.arg3 = tbls.cast();
     c.arg4 = idxs.cast();
 });
-
 crate::col::build_request!(OpenParent {
     flag0: bool, arg0: *mut c_void, value0: u64, value1: u64
 } |c| {
@@ -139,7 +122,6 @@ crate::col::build_request!(OpenParent {
     let _ = unsafe { index_close(pindex, NO_LOCK) };
     step_res?;
 });
-
 crate::col::build_request!(DropParents {
     number0: i64, arg0: *mut c_void, arg1: *mut c_void
 } |c| {
@@ -151,16 +133,13 @@ crate::col::build_request!(DropParents {
         scan: ptr::null_mut(),
         dependents: false,
     };
-    // SAFETY: caller upholds PG leaf call invariants.
     let _rb = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: ptr::from_mut(&mut scan), u32s_0: child, b0: false).try_run()? };
     let mut stale = Vec::new();
     let scan_res = (|| -> Result<(), SiftError> {
         while let Some(e) = unsafe { scan.next_edge()? } {
             if e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && !keep.contains(&e.rel) {
-                // SAFETY: caller upholds PG leaf call invariants.
                 let rci = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b1: true).try_run()? };
                 if rci.b0 {
-                    // SAFETY: caller upholds PG leaf call invariants.
                     let rsj = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b2: true).try_run()? };
                     if !rsj.b0 {
                         stale.push(e.rel);
@@ -179,26 +158,22 @@ crate::col::build_request!(DropParents {
         unsafe { ru.try_call()? };
     }
 });
-
 crate::col::build_request!(OpenTable {
     arg0: *mut c_void, arg1: *mut c_void
 } |c| {
     let im = unsafe { rel_meta_info(c.arg0.cast())? };
     c.arg1 = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)?.cast() };
 });
-
 crate::col::build_request!(CloseTable {
     arg0: *mut c_void
 } |c| {
     unsafe { table_close(c.arg0.cast(), NO_LOCK)? };
 });
-
 crate::col::build_request!(CheckIndex {
     number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
 } |c| {
     let index = c.arg0;
     let im = unsafe { rel_meta_info(index.cast())? };
-    // SAFETY: caller upholds PG leaf call invariants.
     let ran = unsafe { pg_leaf!(RootFormat; i32s_0: 10, u32s_0: im.indrelid, p0: c.arg1).try_run()? };
     let col = unsafe { conn_index_column_impl(index.cast(), ran.i32s_2 as i16)? };
     c.number0 = i64::from(col);
@@ -210,7 +185,6 @@ crate::col::build_request!(CheckIndex {
         c.arg2 = unsafe { pstrdup(cf.as_ptr())? }.cast();
     }
 });
-
 crate::col::build_request!(ConnectionKeys {
     flag0: bool, number0: i64, number1: i64, number2: i64,
     arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, value0: u64,
@@ -219,7 +193,6 @@ crate::col::build_request!(ConnectionKeys {
     let (heap, index) = (c.arg0, c.arg1);
     let s = unsafe { &*c.arg2.cast::<SiftConnSpecC>() };
     let hm = unsafe { rel_meta_info(heap.cast())? };
-    // SAFETY: caller upholds PG leaf call invariants.
     let raf = unsafe { pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hm.oid, p0: s.fk).try_run()? };
     let fk_col = unsafe { conn_index_column_impl(index.cast(), raf.i32s_2 as i16)? };
     let ok_fk = i64::from(fk_col) == c.number0;
@@ -237,7 +210,6 @@ crate::col::build_request!(ConnectionKeys {
     };
     c.flag0 = ok;
     if ok {
-        // SAFETY: caller upholds PG leaf call invariants.
         let rd = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index).try_run()? };
         let cols_ptr = rd.p1.cast::<SiftColDef>();
         let ncols = rd.i32s_3 as usize;
@@ -273,7 +245,6 @@ crate::col::build_request!(ConnectionKeys {
         c.value1 = u64::from(srv);
     }
 });
-
 crate::col::build_request!(ParentInfo {
     flag0: bool, number0: i64, arg0: *mut c_void, arg1: *mut c_void,
     arg2: *mut c_void
@@ -292,7 +263,6 @@ crate::col::build_request!(ParentInfo {
         im.is_col_index && hm.is_heap_am && if ob.is_empty() { cr.b2 } else { ob == b"auto" };
     c.flag0 = enable;
     if enable {
-        // SAFETY: caller upholds PG leaf call invariants.
         let rfks = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: heap).try_run()? };
         let fks = rfks.p1;
         let n = unsafe { list_len(fks.cast()) };
@@ -310,14 +280,12 @@ crate::col::build_request!(ParentInfo {
         c.arg2 = arr;
     }
 });
-
 crate::col::build_request!(ForeignKey {
     flag0: bool, flag1: bool, number0: i64, arg0: *mut c_void,
     arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void,
     arg5: *mut c_void
 } |c| {
     let (heap, index, fk) = (c.arg0, c.arg1, c.arg2);
-    // SAFETY: caller upholds PG leaf call invariants.
     let rfk = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 1, p0: fk).try_run()? };
     if !rfk.b0 {
         return Err(SiftError::Invariant {
@@ -358,11 +326,8 @@ crate::col::build_request!(ForeignKey {
             }
             if why.is_null() {
                 say = true;
-                // SAFETY: caller upholds PG leaf call invariants.
                 let rht = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(fkatt), p0: heap).try_run()? };
-                // SAFETY: caller upholds PG leaf call invariants.
                 let rpt = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(key), p0: parent).try_run()? };
-                // SAFETY: caller upholds PG leaf call invariants.
                 let rfm = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0: index).try_run()? };
                 let mut srv = 0u32;
                 let mut eb2 = SiftErrBuf::zeroed();
@@ -426,7 +391,6 @@ crate::col::build_request!(ForeignKey {
     }
     res_fk?;
 });
-
 crate::col::build_request!(LogConnection {
     flag0: bool, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
 } |c| {
@@ -444,7 +408,6 @@ crate::col::build_request!(LogConnection {
          pg_notice(&msg, None, None)? ;
     } else {
         let cm = cstr_of(&msg);
-
         {
             {
                 let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
@@ -452,7 +415,6 @@ crate::col::build_request!(LogConnection {
         };
     }
 });
-
 crate::col::build_request!(ExplainConnection {
     arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
 } |c| {
@@ -469,7 +431,6 @@ crate::col::build_request!(ExplainConnection {
     let cnm = unsafe { CStr::from_ptr(c.arg1.cast()) }
         .to_str()
         .unwrap_or("");
-
         pg_notice(
             &format!(
                 "sift_col index \"{inm}\" connected to {qpt}({qpk}) through foreign key \"{cnm}\""
@@ -477,17 +438,13 @@ crate::col::build_request!(ExplainConnection {
             None,
             Some("connect = 'off' on the index turns it off."),
         )?;
-
 });
-
 crate::col::build_request!(SetOptions {
     arg0: *mut c_void, arg1: *mut c_void
 } |c| {
     let dup = unsafe { pstrdup(c.arg1.cast())? };
-    // SAFETY: caller upholds PG leaf call invariants.
     let _r = unsafe { pg_leaf!(RootFormat; i32s_0: 16, p0: c.arg0, p2: c"connect".as_ptr().cast_mut(), p3: dup).try_run()? };
 });
-
 crate::col::build_request!(CheckKey {
     flag0: bool, flag1: bool, number0: i64, arg0: *mut c_void,
     arg1: *mut c_void
@@ -501,7 +458,6 @@ crate::col::build_request!(CheckKey {
     c.flag0 = !ch.is_empty();
     c.flag1 = (c.number0 as i16) == 0 || cr.i32s_3 != 0;
 });
-
 crate::col::build_request!(CreateJournal {
     flag0: bool, number0: i64, arg0: *mut c_void, arg1: *mut c_void,
     value0: u64
@@ -514,7 +470,6 @@ crate::col::build_request!(CreateJournal {
         unsafe { sift_rs_col_drain_writers(hm.oid, SHARE_LOCK, &mut eb2) },
         &eb2,
     )?;
-    // SAFETY: caller upholds PG leaf call invariants.
     let _rlk = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 0, u32s_0: hm.oid).try_run()? };
     let trim = if c.flag0 {
         let rsn = unsafe { pg::scan_register_snapshot(false) }?;
@@ -532,7 +487,6 @@ crate::col::build_request!(CreateJournal {
     unsafe { sift_errctx_pop(&mut ctx) };
     c.value0 = mk_res?;
 });
-
 crate::col::build_request!(DirectorySnapshot {
     number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
     value0: u64
@@ -543,7 +497,6 @@ crate::col::build_request!(DirectorySnapshot {
     unsafe { sift_errctx_push(&mut ctx, im.oid) };
     let r = (|| -> Result<(*mut c_void, *const SiftSegEntry, c_int, u64), SiftError> {
         flush_held_impl()?;
-        // SAFETY: caller upholds PG leaf call invariants.
         let rsnap = unsafe { pg_leaf!(RootDirectory; i32s_0: 0, p0: index).try_run()? };
         Ok((rsnap.p1, rsnap.p2.cast(), rsnap.i32s_2, rsnap.u64s_1))
     })();
@@ -554,7 +507,6 @@ crate::col::build_request!(DirectorySnapshot {
     c.number0 = i64::from(nsegs);
     c.value0 = inserted;
 });
-
 crate::col::build_request!(FreeDirectory {
     arg0: *mut c_void
 } |c| {
@@ -562,14 +514,11 @@ crate::col::build_request!(FreeDirectory {
         unsafe { crate::execution_kernels::sift_dir_free(c.arg0) };
     }
 });
-
 crate::col::build_request!(EnableArgs {
     arg0: *mut c_void
 } |c| {
-    // SAFETY: caller upholds PG leaf call invariants.
     let _r = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: c.arg0, b5: true).try_run()? };
 });
-
 crate::col::build_request!(ReadDirectory {
     number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
 } |c| {
@@ -580,21 +529,17 @@ crate::col::build_request!(ReadDirectory {
     c.number0 = i64::from(nsegs);
     c.arg2 = unsafe { cur_mcxt() }.cast();
 });
-
 crate::col::build_request!(StampInfo {
     number0: i64, number1: i64, number2: i64, arg0: *mut c_void
 } |c| {
     let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0: c.arg0, i32s_3: c.number0 as i32, i64s_0: c.number1, i64s_1: c.number2);
     unsafe { r.try_call()? };
 });
-
 crate::col::build_request!(StampUpdate {
     arg0: *mut c_void, value0: u64
 } |c| {
-    // SAFETY: caller upholds PG leaf call invariants.
     let _r = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 2, p0: c.arg0, u32s_0: c.value0 as u32).try_run()? };
 });
-
 crate::col::build_request!(TrackSegment {
     arg0: *mut c_void, arg1: *mut c_void, value0: u64, value1: u64
 } |c| {
@@ -606,7 +551,6 @@ crate::col::build_request!(TrackSegment {
         return Ok(());
     }
     if e.kind == SIFT_SEG_IMMUTABLE {
-        // SAFETY: caller upholds PG leaf call invariants.
         let rx = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 4, p0: c.arg1).try_run()? };
         let follows = rx.b0 && ((rx.u32s_1.wrapping_sub(xmin)) as i32) > 0;
         c.value1 = if !rx.b0 || follows { e.ndocs } else { 0 };
@@ -616,7 +560,6 @@ crate::col::build_request!(TrackSegment {
             let _ = rwb.try_call();
         };
         if rwb.b0 {
-            // SAFETY: caller upholds PG leaf call invariants.
             let rcr = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()? };
             let mut ins = 0u64;
             unsafe {
@@ -632,8 +575,6 @@ crate::col::build_request!(TrackSegment {
         }
     }
 });
-
-/// Public C entrypoint `sift_conn_connect`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_connect(
     child_index: *mut c_void,
@@ -662,38 +603,37 @@ pub unsafe extern "C" fn sift_conn_connect(
         });
     }
 }
-
 pub(crate) unsafe fn conn_build_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), SiftError> {
-    let im = unsafe { rel_meta_info(index)? };
-    let mut children = conn_children_vec(im.oid)?;
-    if children.is_empty() {
-        let mut swap = 0u32;
-        let mut eb2 = SiftErrBuf::zeroed();
-        check_host_st(
-            unsafe { sift_rs_col_swap_origin(heap, index, false, &mut swap, &mut eb2) },
-            &eb2,
-        )?;
-        if swap != 0 {
-            children = conn_children_vec(swap)?;
-        }
-    }
-    if !children.is_empty() && unsafe { sift_col_track_on(index) } {
-        unsafe { check_key(heap, index)? };
-        let mut tag_att = 0i16;
-        for ch in children {
-            if tag_att == 0 {
-                unsafe { sift_rs_scope_journal_tagatt(ch, heap, index, &mut tag_att) }?;
+    unsafe {
+        let im = rel_meta_info(index)?;
+        let mut children = conn_children_vec(im.oid)?;
+        if children.is_empty() {
+            let mut swap = 0u32;
+            let mut eb2 = SiftErrBuf::zeroed();
+            check_host_st(
+                sift_rs_col_swap_origin(heap, index, false, &mut swap, &mut eb2),
+                &eb2,
+            )?;
+            if swap != 0 {
+                children = conn_children_vec(swap)?;
             }
         }
-        let _ = unsafe { journal_make(index, 0, tag_att)? };
+        if !children.is_empty() && sift_col_track_on(index) {
+            check_key(heap, index)?;
+            let mut tag_att = 0i16;
+            for ch in children {
+                if tag_att == 0 {
+                    (sift_rs_scope_journal_tagatt(ch, heap, index, &mut tag_att))?;
+                }
+            }
+            let _ = journal_make(index, 0, tag_att)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Public C entrypoint `sift_conn_relation_oid`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_relation_oid(
     index_table: u32,
@@ -711,8 +651,6 @@ pub unsafe extern "C" fn sift_conn_relation_oid(
     }
     out
 }
-
-/// Public C entrypoint `sift_conn_text`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_text(s: *const SiftConnSpecC) -> *mut c_char {
     let mut out = ptr::null_mut();

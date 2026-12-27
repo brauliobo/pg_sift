@@ -1,26 +1,14 @@
-//! Portable C-ABI FFI exports for `src/agg/vec.h`, replacing
-//! `src/agg/filter_adapt.c` and matching `sift_vec::adapt::AdaptiveFilter`
-//! directly in place on borrowed C slices with zero heap allocations.
-
+use crate::c::sift_host_alloc;
+use crate::plan::common::{c_slice, c_slice_mut};
 use core::ffi::c_int;
 use core::mem::{align_of, size_of};
 use core::ptr;
-
 use sift_abi::SiftErrBuf;
+pub use sift_pg_f2_storage::host::{SiftAdaptiveFilter, SiftConjunctInit, SiftConjunctState};
 use sift_vec::adapt::{
     AFILT_ALPHA, AFILT_EPOCH, AFILT_EXPLORE, AFILT_HYSTERESIS, AFILT_SAMPLE, AFILT_W_IO_COLD,
     AFILT_W_IO_WARM, AFILT_WARMUP, AFILT_WINDOW, CostClass, cost_class_ns,
 };
-
-use crate::c::sift_host_alloc;
-use crate::plan::common::{c_slice, c_slice_mut};
-
-pub use sift_pg_f2_storage::host::SiftConjunctInit;
-
-pub use sift_pg_f2_storage::host::SiftConjunctState;
-
-pub use sift_pg_f2_storage::host::SiftAdaptiveFilter;
-
 #[inline]
 fn slot_rank(st: &[SiftConjunctState], order: &[c_int], pos: usize, w_io: f64) -> f64 {
     let s = &st[order[pos] as usize];
@@ -30,8 +18,6 @@ fn slot_rank(st: &[SiftConjunctState], order: &[c_int], pos: usize, w_io: f64) -
     let io = if shared_col { 0.0 } else { s.io };
     (s.cpu + w_io * io) / (1.0 - s.pass).max(0.01)
 }
-
-/// Sorts each non-barrier segment by rank with hysteresis and clusters same-column conjuncts.
 fn reorder_and_cluster(
     st: &[SiftConjunctState],
     order: &mut [c_int],
@@ -77,8 +63,6 @@ fn reorder_and_cluster(
         a = b.max(a + 1);
     }
 }
-
-/// Nanoseconds per row prior for a `SiftCostClass` (`sift_cost_class_ns`).
 pub extern "C" fn sift_cost_class_ns(c: c_int) -> f64 {
     let cls = match c {
         0 => CostClass::Const,
@@ -93,18 +77,12 @@ pub extern "C" fn sift_cost_class_ns(c: c_int) -> f64 {
     };
     cost_class_ns(cls)
 }
-
-/// Initializes `af` with `n` conjunct priors allocated from the host `CurrentMemoryContext`.
-///
-/// # Safety
-/// `af` must be a valid writable pointer; `init` must be valid for `n` items when `n > 0`.
 pub unsafe extern "C" fn sift_afilt_init(
     af: *mut SiftAdaptiveFilter,
     init: *const SiftConjunctInit,
     n: c_int,
     io_cold: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(af_ref) = af.as_mut() else {
             return;
@@ -129,7 +107,6 @@ pub unsafe extern "C" fn sift_afilt_init(
             &mut eb,
         )
         .cast::<SiftConjunctState>();
-
         let n_u = n.max(0) as usize;
         let (cur, seg_start, seg_end) = if order.is_null() {
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
@@ -153,7 +130,6 @@ pub unsafe extern "C" fn sift_afilt_init(
         sift_afilt_reset(af, init, io_cold);
     }
 }
-
 struct AfiltBufs<'a> {
     order: &'a mut [c_int],
     cur: &'a mut [c_int],
@@ -161,11 +137,6 @@ struct AfiltBufs<'a> {
     seg_end: &'a mut [c_int],
     st: &'a mut [SiftConjunctState],
 }
-
-/// Borrows the five disjoint `af.n`-element buffers of `af` as mutable slices.
-///
-/// # Safety
-/// `af` must hold valid non-overlapping buffers of length `af.n` when non-null.
 fn borrow_bufs(af: &mut SiftAdaptiveFilter) -> Option<AfiltBufs<'_>> {
     let n = af.n.max(0) as usize;
     if n == 0
@@ -177,7 +148,6 @@ fn borrow_bufs(af: &mut SiftAdaptiveFilter) -> Option<AfiltBufs<'_>> {
     {
         return None;
     }
-    // SAFETY: `af` owns disjoint `order`, `cur`, `seg_start`, `seg_end`, `st` buffers of `n`.
     Some(unsafe {
         AfiltBufs {
             order: c_slice_mut(af.order, n),
@@ -188,17 +158,11 @@ fn borrow_bufs(af: &mut SiftAdaptiveFilter) -> Option<AfiltBufs<'_>> {
         }
     })
 }
-
-/// Resets `af` with fresh priors (`sift_afilt_reset`).
-///
-/// # Safety
-/// `af` must be initialized; `init` must point to `af.n` readable items when `af.n > 0`.
 pub unsafe fn sift_afilt_reset(
     af: *mut SiftAdaptiveFilter,
     init: *const SiftConjunctInit,
     io_cold: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(af_ref) = af.as_mut() else {
             return;
@@ -209,7 +173,6 @@ pub unsafe fn sift_afilt_reset(
         af_ref.granules_seen = 0;
         af_ref.n_reorders = 0;
         af_ref.window = 0xFFFF;
-
         let n = af_ref.n.max(0) as usize;
         let inits = c_slice(init, n);
         if inits.is_empty() {
@@ -253,32 +216,15 @@ pub unsafe fn sift_afilt_reset(
         bufs.cur.copy_from_slice(bufs.order);
     }
 }
-
-/// Returns the conjunct evaluation order for the next granule (`sift_afilt_order`).
-///
-/// # Safety
-/// `af` must point to an initialized `SiftAdaptiveFilter`.
 pub unsafe extern "C" fn sift_afilt_order(af: *const SiftAdaptiveFilter) -> *const c_int {
-    // SAFETY: caller passes a valid readable `SiftAdaptiveFilter`.
     unsafe { af.as_ref() }.map_or(ptr::null(), |f| f.cur.cast_const())
 }
-
-/// Returns whether CPU time should be sampled on the upcoming granule (`sift_afilt_sample_cpu`).
-///
-/// # Safety
-/// `af` must point to an initialized `SiftAdaptiveFilter`.
 pub unsafe extern "C" fn sift_afilt_sample_cpu(af: *const SiftAdaptiveFilter) -> bool {
-    // SAFETY: caller passes a valid readable `SiftAdaptiveFilter`.
     let Some(f) = (unsafe { af.as_ref() }) else {
         return false;
     };
     f.granules_seen < AFILT_WARMUP || f.granules_seen.is_multiple_of(AFILT_SAMPLE)
 }
-
-/// Records measured conjunct stats on a granule (`sift_afilt_record`).
-///
-/// # Safety
-/// `af` must point to an initialized `SiftAdaptiveFilter`.
 pub unsafe extern "C" fn sift_afilt_record(
     af: *mut SiftAdaptiveFilter,
     slot: c_int,
@@ -288,42 +234,36 @@ pub unsafe extern "C" fn sift_afilt_record(
     io_bytes: u32,
     granule_rows: u32,
 ) {
-    // SAFETY: caller passes a valid mutable `SiftAdaptiveFilter`.
-    let Some(af_ref) = (unsafe { af.as_mut() }) else {
-        return;
-    };
-    if slot < 0 || slot >= af_ref.n || rows_in == 0 || af_ref.st.is_null() {
-        return;
-    }
-    // SAFETY: `0 <= slot < af_ref.n` and `af_ref.st` holds `af_ref.n` elements.
-    let s = unsafe { &mut *af_ref.st.add(slot as usize) };
-    let blend = |old: f64, sample: f64, seen: bool| {
-        if seen {
-            old + AFILT_ALPHA * (sample - old)
-        } else {
-            sample
+    unsafe {
+        let Some(af_ref) = af.as_mut() else {
+            return;
+        };
+        if slot < 0 || slot >= af_ref.n || rows_in == 0 || af_ref.st.is_null() {
+            return;
         }
-    };
-    let r_in = f64::from(rows_in);
-    s.pass = blend(s.pass, f64::from(rows_out) / r_in, s.seen);
-    if cpu_ns > 0.0 {
-        s.cpu = blend(s.cpu, cpu_ns / r_in, s.seen_cpu);
-        s.seen_cpu = true;
+        let s = &mut *af_ref.st.add(slot as usize);
+        let blend = |old: f64, sample: f64, seen: bool| {
+            if seen {
+                old + AFILT_ALPHA * (sample - old)
+            } else {
+                sample
+            }
+        };
+        let r_in = f64::from(rows_in);
+        s.pass = blend(s.pass, f64::from(rows_out) / r_in, s.seen);
+        if cpu_ns > 0.0 {
+            s.cpu = blend(s.cpu, cpu_ns / r_in, s.seen_cpu);
+            s.seen_cpu = true;
+        }
+        if io_bytes > 0 && granule_rows > 0 {
+            s.io = blend(s.io, f64::from(io_bytes) / f64::from(granule_rows), s.seen);
+        }
+        s.seen = true;
+        s.total_rows_in += u64::from(rows_in);
+        s.total_rows_out += u64::from(rows_out);
     }
-    if io_bytes > 0 && granule_rows > 0 {
-        s.io = blend(s.io, f64::from(io_bytes) / f64::from(granule_rows), s.seen);
-    }
-    s.seen = true;
-    s.total_rows_in += u64::from(rows_in);
-    s.total_rows_out += u64::from(rows_out);
 }
-
-/// Records that conjunct `slot` was skipped on a granule (`sift_afilt_skipped`).
-///
-/// # Safety
-/// `af` must point to an initialized `SiftAdaptiveFilter`.
 pub unsafe extern "C" fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(af_ref) = af.as_mut() else {
             return;
@@ -331,42 +271,25 @@ pub unsafe extern "C" fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c
         if slot < 0 || slot >= af_ref.n || af_ref.st.is_null() {
             return;
         }
-
         (*af_ref.st.add(slot as usize)).total_skipped += 1;
     }
 }
-
-/// Returns whether the next granule should be read densely (`sift_afilt_dense`).
-///
-/// # Safety
-/// `af` must point to an initialized `SiftAdaptiveFilter`.
 pub unsafe extern "C" fn sift_afilt_dense(af: *const SiftAdaptiveFilter) -> bool {
-    // SAFETY: caller passes a valid readable `SiftAdaptiveFilter`.
     let Some(f) = (unsafe { af.as_ref() }) else {
         return false;
     };
     f.window.count_ones() * 2 >= AFILT_WINDOW
 }
-
-/// Completes a granule and updates ordering / exploration schedule (`sift_afilt_granule_done`).
-///
-/// # Safety
-/// `af` must point to an initialized `SiftAdaptiveFilter`.
 pub unsafe extern "C" fn sift_afilt_granule_done(af: *mut SiftAdaptiveFilter, survived: bool) {
-    // SAFETY: caller passes a valid mutable `SiftAdaptiveFilter`.
     let Some(af_ref) = (unsafe { af.as_mut() }) else {
         return;
     };
     af_ref.window = (af_ref.window << 1) | u32::from(survived);
     af_ref.granules_seen += 1;
     af_ref.explore_slot = -1;
-
-    let granules_seen = af_ref.granules_seen;
-    let io_cold = af_ref.io_cold;
-    let mut n_reorders = af_ref.n_reorders;
-    let mut explore_cursor = af_ref.explore_cursor;
+    let (granules_seen, io_cold) = (af_ref.granules_seen, af_ref.io_cold);
+    let (mut n_reorders, mut explore_cursor) = (af_ref.n_reorders, af_ref.explore_cursor);
     let mut explore_slot = -1;
-
     if let Some(bufs) = borrow_bufs(af_ref) {
         let n = bufs.st.len();
         let should_resort = granules_seen == AFILT_WARMUP

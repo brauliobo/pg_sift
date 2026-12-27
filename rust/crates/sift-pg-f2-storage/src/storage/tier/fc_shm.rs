@@ -1,11 +1,10 @@
-//! Thin C-ABI shims bridging `src/col/f2/tier/filecache.c`
-//! to `#![forbid(unsafe_code)]` `sift-f2-tier::fc_shm`.
-
+use crate::f2::storage::abi::{ESRCH, LOCK_EX, LOCK_NB, flock};
+use crate::f2::storage::common::check_interrupts;
+use crate::f2::storage::tier::cache::{CFcEvicted, kill};
+use crate::f2::storage::tier::nvmeseg::CFcLoc;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
-use std::fs::{self, File};
-use std::os::unix::io::AsRawFd;
-
 use sift_f2_tier::cache::parse_hex_shard;
 use sift_f2_tier::fc_shm::{
     FC_DIR_CAP, FC_DIR_COUNT, FcDirState, FcLoc, FcSlotState, fc_dir_ready_op,
@@ -14,14 +13,8 @@ use sift_f2_tier::fc_shm::{
     fc_shard_remove_seg, fc_shard_unpin,
 };
 use sift_f2_tier::nvmeseg::parse_tmp_pid;
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-use crate::f2::storage::abi::{ESRCH, LOCK_EX, LOCK_NB, flock};
-use crate::f2::storage::common::check_interrupts;
-use crate::f2::storage::tier::cache::{CFcEvicted, kill};
-use crate::f2::storage::tier::nvmeseg::CFcLoc;
-
+use std::fs::{self, File};
+use std::os::unix::io::AsRawFd;
 /// C-ABI mirror of `FcSlot` (`src/col/f2/tier/filecache.c`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -41,9 +34,7 @@ pub struct CFcSlot {
     pub dir_id: u8,
     pub pad: [u8; 2],
 }
-
 const _: () = assert!(size_of::<CFcSlot>() == 64);
-
 /// C-ABI mirror of `FcDirEntry` (`src/col/f2/tier/filecache.c`, 512 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -59,9 +50,7 @@ pub struct CFcDirEntry {
     pub path: [c_char; FC_DIR_CAP],
     pub _pad1: [u8; 4],
 }
-
 const _: () = assert!(size_of::<CFcDirEntry>() == 512);
-
 fn slot_to_state(s: &CFcSlot) -> FcSlotState {
     FcSlotState {
         dir_hash: s.dir_hash,
@@ -78,7 +67,6 @@ fn slot_to_state(s: &CFcSlot) -> FcSlotState {
         dir_id: s.dir_id,
     }
 }
-
 fn state_to_slot(st: &FcSlotState) -> CFcSlot {
     CFcSlot {
         dir_hash: st.dir_hash,
@@ -97,7 +85,6 @@ fn state_to_slot(st: &FcSlotState) -> CFcSlot {
         pad: [0; 2],
     }
 }
-
 fn fill_evicted(
     dirs: &[CFcDirEntry],
     dir_id: u8,
@@ -122,7 +109,6 @@ fn fill_evicted(
     }
     out
 }
-
 fn dir_to_state(d: &CFcDirEntry) -> FcDirState {
     let mut path = [0u8; FC_DIR_CAP];
     for (dst, &src) in path.iter_mut().zip(d.path.iter()) {
@@ -139,7 +125,6 @@ fn dir_to_state(d: &CFcDirEntry) -> FcDirState {
         path,
     }
 }
-
 fn write_dir_state(dst: &mut CFcDirEntry, st: &FcDirState) {
     dst.dir_hash = st.dir_hash;
     dst.in_use = st.in_use;
@@ -152,12 +137,6 @@ fn write_dir_state(dst: &mut CFcDirEntry, st: &FcDirState) {
         *d = s as c_char;
     }
 }
-
-/// Dispatches locked directory-table operations (`op`: 0=register, 1=ready, 2=recover_begin,
-/// 3=recover_advance, 4=recover_end, 5=get_active, 6=set_active, 7=next_seg).
-///
-/// # Safety
-/// Caller holds `dir_lock` appropriately; `dirs` holds `FC_DIR_COUNT` entries.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_dir_op(
     dirs: *mut CFcDirEntry,
@@ -171,12 +150,10 @@ pub(crate) unsafe fn sift_rs_fc_dir_op(
     bool_out: *mut bool,
     u32_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cdirs = opt_slice_mut(dirs, FC_DIR_COUNT);
         let mut st: Vec<FcDirState> = cdirs.iter().map(dir_to_state).collect();
-        let mut bres = false;
-        let mut ures = 0u32;
+        let (mut bres, mut ures) = (false, 0u32);
         match op {
             0 => {
                 let pb = if path.is_null() {
@@ -206,22 +183,15 @@ pub(crate) unsafe fn sift_rs_fc_dir_op(
                 write_dir_state(dst, src);
             }
         }
-
         if !bool_out.is_null() {
             bool_out.write(bres);
         }
         if !u32_out.is_null() {
             u32_out.write(ures);
         }
-
         Ok(())
     }
 }
-
-/// Pins a chunk in a locked FileCache SHM shard (`sift_fc_shm_pin_loc`).
-///
-/// # Safety
-/// Caller holds the shard `LWLock` exclusively; `slots` has `nslots` elements.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_shm_pin_locked(
     slots: *mut CFcSlot,
@@ -234,14 +204,12 @@ pub(crate) unsafe fn sift_rs_fc_shm_pin_locked(
     loc_out: *mut CFcLoc,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cslots = opt_slice_mut(slots, nslots as usize);
         let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
         let (_, home) = fc_route(dir_hash, hi, lo, idx);
         let mut clk = *clock;
         let res = fc_shard_pin_loc(&mut st, &mut clk, home, dir_hash, hi, lo, idx);
-
         clock.write(clk);
         for (dst, src) in cslots.iter_mut().zip(st.iter()) {
             *dst = state_to_slot(src);
@@ -259,15 +227,9 @@ pub(crate) unsafe fn sift_rs_fc_shm_pin_locked(
         } else {
             found_out.write(false);
         }
-
         Ok(())
     }
 }
-
-/// Unpins a chunk in a locked FileCache SHM shard (`sift_fc_shm_unpin`).
-///
-/// # Safety
-/// Caller holds the shard `LWLock` exclusively; `slots` and `dirs` are valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
     slots: *mut CFcSlot,
@@ -280,7 +242,6 @@ pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
     unlink_out: *mut CFcEvicted,
     do_unlink_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cslots, cdirs) = (
             opt_slice_mut(slots, nslots as usize),
@@ -289,7 +250,6 @@ pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
         let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
         let (_, home) = fc_route(dir_hash, hi, lo, idx);
         let ev = fc_shard_unpin(&mut st, home, dir_hash, hi, lo, idx);
-
         for (dst, src) in cslots.iter_mut().zip(st.iter()) {
             *dst = state_to_slot(src);
         }
@@ -303,15 +263,9 @@ pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
         } else {
             do_unlink_out.write(false);
         }
-
         Ok(())
     }
 }
-
-/// Inserts a chunk into a locked FileCache SHM shard with LRU eviction (`sift_fc_shm_insert_loc`).
-///
-/// # Safety
-/// Caller holds the shard `LWLock` exclusively; all pointers are valid per contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
     slots: *mut CFcSlot,
@@ -332,7 +286,6 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
     nev_out: *mut c_int,
     gen_delta_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cslots, cdirs, l) = (
             opt_slice_mut(slots, nslots as usize),
@@ -363,7 +316,6 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
             budget_bytes,
             max_ev,
         );
-
         clock.write(clk);
         total_entries.write(te);
         total_bytes.write(tb);
@@ -380,15 +332,9 @@ pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
         }
         nev_out.write(evs.len() as c_int);
         gen_delta_out.write(delta);
-
         Ok(())
     }
 }
-
-/// Removes one chunk from a locked FileCache SHM shard (`sift_fc_shm_remove`).
-///
-/// # Safety
-/// Caller holds the shard `LWLock` exclusively.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_shm_remove_locked(
     slots: *mut CFcSlot,
@@ -402,7 +348,6 @@ pub(crate) unsafe fn sift_rs_fc_shm_remove_locked(
     unlink_now_out: *mut bool,
     gen_delta_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cslots = opt_slice_mut(slots, nslots as usize);
         let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
@@ -410,7 +355,6 @@ pub(crate) unsafe fn sift_rs_fc_shm_remove_locked(
         let (mut te, mut tb) = (*total_entries, *total_bytes);
         let (unlink_now, delta) =
             fc_shard_remove(&mut st, &mut te, &mut tb, home, dir_hash, hi, lo, idx);
-
         total_entries.write(te);
         total_bytes.write(tb);
         for (dst, src) in cslots.iter_mut().zip(st.iter()) {
@@ -418,15 +362,9 @@ pub(crate) unsafe fn sift_rs_fc_shm_remove_locked(
         }
         unlink_now_out.write(unlink_now);
         gen_delta_out.write(delta);
-
         Ok(())
     }
 }
-
-/// Removes all slots belonging to `(dir_hash, seg_id)` from one locked shard.
-///
-/// # Safety
-/// Caller holds the shard `LWLock` exclusively.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_shm_remove_seg_locked(
     slots: *mut CFcSlot,
@@ -437,32 +375,23 @@ pub(crate) unsafe fn sift_rs_fc_shm_remove_seg_locked(
     seg_id: u32,
     gen_delta_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cslots = opt_slice_mut(slots, nslots as usize);
         let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
         let (mut te, mut tb) = (*total_entries, *total_bytes);
         let delta = fc_shard_remove_seg(&mut st, &mut te, &mut tb, dir_hash, seg_id);
-
         total_entries.write(te);
         total_bytes.write(tb);
         for (dst, src) in cslots.iter_mut().zip(st.iter()) {
             *dst = state_to_slot(src);
         }
         gen_delta_out.write(delta);
-
         Ok(())
     }
 }
-
-/// Sweeps dead `.tmp.<pid>` files across hex shard subdirectories (`sift_fc_sweep_dead_tmp_files`).
-///
-/// # Safety
-/// `dir` is a valid NUL-terminated C string.
 pub(crate) unsafe fn sift_rs_fc_sweep_dead_tmp(
     dir: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dir.is_null() {
             return Ok(());

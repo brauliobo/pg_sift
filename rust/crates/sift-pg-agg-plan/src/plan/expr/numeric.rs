@@ -1,37 +1,25 @@
-//! Thin C-ABI shim for `src/agg/expr/pg.h`, backed by safe `sift_agg_vexpr::num_affine`.
-
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::plan::common::set_err;
+use crate::plan::consts::SVD_NUM_EXPR;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-
+use sift_abi::agg::SVEC_NUM256;
+use sift_abi::agg::{SVEC_NUM64, SVEC_NUM128};
+use sift_abi::ffi::CSiftI128;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::num_affine::{
     AFFINE_MAX_FACTORS, AffineCol, DeriveVecBits, affine_is_proper_prefix, combine_derive_validity,
     decode_i256_mag, eval_affine_64, eval_affine_128, eval_affine_256, i128_to_mag, limbs_to_i128,
     parse_scaled_numeric, pow10_i64_exact,
 };
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use sift_abi::agg::{SVEC_NUM64, SVEC_NUM128};
-use sift_abi::ffi::CSiftI128;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-
-use crate::plan::common::set_err;
-
-use crate::plan::consts::SVD_NUM_EXPR;
-use sift_abi::agg::SVEC_NUM256;
-
+use sift_vec::{VEC_LEN, VEC_WORDS};
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug)]
 struct CSiftI256 {
     l: [u64; 4],
 }
-
-/// Parses a PostgreSQL `numeric_out` string into `(val, scale)` with `<= 18` digits.
-///
-/// # Safety
-/// `s` must be a valid NUL-terminated C string; `v_out` and `scale_out` must be writable.
 pub unsafe fn sift_rs_vn_parse_scaled(
     s: *const c_char,
     v_out: &mut i64,
@@ -40,7 +28,6 @@ pub unsafe fn sift_rs_vn_parse_scaled(
     if s.is_null() {
         return false;
     }
-    // SAFETY: `s` is a valid NUL-terminated C string.
     let bytes = unsafe { core::ffi::CStr::from_ptr(s) }.to_bytes();
     let Some((v, scale)) = parse_scaled_numeric(bytes) else {
         return false;
@@ -49,13 +36,7 @@ pub unsafe fn sift_rs_vn_parse_scaled(
     *scale_out = scale;
     true
 }
-
-/// Restores column scales into `d->cond[i].scale` after unpack (`sift_vn_derive_restore`).
-///
-/// # Safety
-/// `d` must be a valid writable `CSiftAggDerive`.
 pub unsafe extern "C" fn sift_vn_derive_restore(d: *mut CSiftAggDerive) {
-    // SAFETY: `d` is valid.
     let dr = unsafe { &mut *d };
     if dr.kind != SVD_NUM_EXPR {
         return;
@@ -66,17 +47,11 @@ pub unsafe extern "C" fn sift_vn_derive_restore(d: *mut CSiftAggDerive) {
     }
     dr.src = dr.cond[0];
 }
-
-/// Checks whether `a` is a proper factor prefix of `b` (`sift_vn_prefix_of`).
-///
-/// # Safety
-/// `a` and `b` must be valid `CSiftAggDerive` pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vn_prefix_of(
     a: *const CSiftAggDerive,
     b: *const CSiftAggDerive,
 ) -> bool {
-    // SAFETY: `a` and `b` are valid.
     let (da, db) = unsafe { (&*a, &*b) };
     if da.kind != SVD_NUM_EXPR || db.kind != SVD_NUM_EXPR {
         return false;
@@ -94,11 +69,8 @@ pub unsafe extern "C" fn sift_vn_prefix_of(
         &db.else_bytes,
     )
 }
-
 #[inline]
 fn vec_bits<'a>(v: &'a CSiftVec, words: usize) -> DeriveVecBits<'a> {
-    // SAFETY: caller guarantees `v.valid` (when `!v.all_valid`) and `v.nan` (when non-null)
-    // cover at least `words` readable `u64` words.
     unsafe {
         DeriveVecBits {
             valid: (!v.all_valid).then(|| opt_slice(v.valid, words)),
@@ -106,11 +78,6 @@ fn vec_bits<'a>(v: &'a CSiftVec, words: usize) -> DeriveVecBits<'a> {
         }
     }
 }
-
-/// Evaluates `SVD_NUM_EXPR` for batch `bs` (`sift_rs_vn_derive`).
-///
-/// # Safety
-/// All pointers must be valid for the batch dimensions (`bs->n_raw <= VEC_LEN`).
 pub unsafe fn sift_rs_vn_derive(
     d: *const CSiftAggDerive,
     cond: *const *mut CSiftVec,
@@ -120,13 +87,11 @@ pub unsafe fn sift_rs_vn_derive(
     o: *mut CSiftVxOut,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dr, bsel, out) = (&*d, &*bs, &mut *o);
         let n = (bsel.n_raw as usize).min(VEC_LEN);
         let words = n.div_ceil(64);
         let scale = dr.aux as i16;
-
         if bsel.n_active == 0 {
             out.valid = [0u64; VEC_WORDS];
             out.vec = CSiftVec {
@@ -146,7 +111,6 @@ pub unsafe fn sift_rs_vn_derive(
             };
             return SiftStatus::Ok;
         }
-
         let nf = (dr.ncond - nprefix).clamp(0, AFFINE_MAX_FACTORS as c_int) as usize;
         let cond_ptrs = opt_slice(cond, dr.ncond.max(0) as usize);
         let mut facs = [AffineCol { x: &[], k: 0, m: 0 }; AFFINE_MAX_FACTORS];
@@ -155,7 +119,6 @@ pub unsafe fn sift_rs_vn_derive(
             nan: None,
         }; AFFINE_MAX_FACTORS + 1];
         let mut nused = 0usize;
-
         for (i, fac) in facs.iter_mut().enumerate().take(nf) {
             let c = nprefix as usize + i;
             let cv = &*cond_ptrs[c];
@@ -169,13 +132,11 @@ pub unsafe fn sift_rs_vn_derive(
             used[nused] = vec_bits(cv, words);
             nused += 1;
         }
-
         let pre_ref = prefix.as_ref();
         if let Some(pv) = pre_ref {
             used[nused] = vec_bits(pv, words);
             nused += 1;
         }
-
         let (all_valid, has_nan) =
             combine_derive_validity(&used[..nused], n, &mut out.valid, &mut out.nan);
         let mut todo = [0u64; VEC_WORDS];
@@ -205,7 +166,6 @@ pub unsafe fn sift_rs_vn_derive(
             typlen: 0,
             typbyval: false,
         };
-
         if pre_ref.is_none_or(|p| p.r#type == SVEC_NUM64) {
             let pre64 = pre_ref.map(|p| opt_slice(p.data.cast::<i64>(), n));
             let out64 = opt_slice_mut(out.data.cast::<i64>(), n);
@@ -213,7 +173,6 @@ pub unsafe fn sift_rs_vn_derive(
                 return SiftStatus::Ok;
             }
         }
-
         out.vec.r#type = SVEC_NUM128;
         if pre_ref.is_none_or(|p| p.r#type != SVEC_NUM256) {
             let (pre64, pre128, out128) = {
@@ -244,7 +203,6 @@ pub unsafe fn sift_rs_vn_derive(
                 return SiftStatus::Ok;
             }
         }
-
         let (pre64, pre128, pre256, out256) = {
             let p64 = pre_ref
                 .filter(|p| p.r#type != SVEC_NUM128 && p.r#type != SVEC_NUM256)

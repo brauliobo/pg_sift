@@ -1,5 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/l0/shard_dir.c`.
-
 mod apply;
 pub mod scan;
 pub(crate) use self::apply::{note_flush_dir_impl, shard_apply_impl};
@@ -10,14 +8,6 @@ pub use self::scan::{
     sift_r3_l0_dir_create, sift_r3_l0_dir_promote, sift_r3_l0_dir_read, sift_r3_l0_flush_publish,
     sift_r3_l0_flush_seal, sift_r3_l0_scan, sift_r3_l0_shard_apply, sift_r3_l0_shm_load,
 };
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::common::{corrupt_err, err_from_buf};
 use crate::f2::storage::l0::ops::href::{
@@ -34,18 +24,19 @@ use crate::f2::storage::l0::ops::{
 };
 use crate::f2::storage::l0::uniq::{CL0HeapRef, CL0ShardDirData, CRelFileLocator};
 use crate::f2::storage::part::base::format_abi::{sift_r3_pf_page_data, sift_r3_pf_page_seal};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SIFT_L0_SHARD_DIR_MAGIC: u32 = 0x4C30_5344;
 use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
 const SIFT_L0_HOT_SLOTS: usize = 2048;
 const SIFT_L0_HOT_PROBES: usize = 32;
 const SIFT_L0_PAGE_DATA_OFFSET: usize = 24;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
-
 use crate::f2::consts::SIFT_PEND_DEL_CAP;
-use crate::f2::storage::abi::consts::SIFT_PEND_DEL_SEALED;
+use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_ROW_COMPACT, SIFT_PEND_DEL_SEALED};
 const CHAIN_PAGES_MAX: u32 = u16::MAX as u32 + 1;
-
 /// C-ABI mirror of `SiftL0PageIO` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,7 +52,6 @@ pub struct CL0PageIO {
     pub read_lock: Option<unsafe extern "C" fn(*mut c_void, u32, u16) -> *const c_char>,
     pub read_unlock: Option<unsafe extern "C" fn(*mut c_void, u32)>,
 }
-
 /// C-ABI mirror of `SiftL0ScanVisitor` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -75,7 +65,6 @@ pub struct CL0ScanVisitor {
     pub stop: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
     pub ctx: *mut c_void,
 }
-
 impl Default for CL0ScanVisitor {
     fn default() -> Self {
         Self {
@@ -90,7 +79,6 @@ impl Default for CL0ScanVisitor {
         }
     }
 }
-
 /// C-ABI mirror of `SiftL0ShardShm` (128 bytes).
 #[repr(C, align(128))]
 #[derive(Debug)]
@@ -109,7 +97,6 @@ pub struct CL0ShardShm {
     pub active: AtomicU32,
     pub _pad1: [u32; 2],
 }
-
 /// C-ABI mirror of `SiftL0Flush` (56 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -125,12 +112,10 @@ pub struct CL0Flush {
     pub flush_now_pages: u32,
     pub _pad1: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CL0PageIO>() == 80);
 const _: () = assert!(core::mem::size_of::<CL0ScanVisitor>() == 64);
 const _: () = assert!(core::mem::size_of::<CL0ShardShm>() == 128);
 const _: () = assert!(core::mem::size_of::<CL0Flush>() == 56);
-
 #[inline]
 pub(crate) unsafe fn sift_r3_l0s_gc_lock_shards(
     gc: *mut c_void,
@@ -139,13 +124,11 @@ pub(crate) unsafe fn sift_r3_l0s_gc_lock_shards(
     nshards: u32,
     held: *mut u32,
 ) -> u32 {
-    // SAFETY: forwards directly to Rust `sift_l0_gc_lock_shards`.
     unsafe {
         crate::f2::storage::l0::gc_retire::sift_l0_gc_lock_shards(gc, loc, part_id, nshards, held)
     }
 }
 pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_unlock_shards as sift_r3_l0s_gc_unlock_shards;
-
 #[inline]
 pub unsafe fn sift_r3_l0s_shm_lock_init(lock: *mut c_void, tranche: c_int) {
     unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock, tranche) };
@@ -154,7 +137,6 @@ pub use crate::f2::storage::build::core::build::{
     sift_r3_bld_lwlock_acquire as sift_r3_l0s_shm_lock,
     sift_r3_bld_lwlock_release as sift_r3_l0s_shm_unlock,
 };
-
 #[inline]
 pub unsafe fn sift_l0_dir_totals(
     io: *const CL0PageIO,
@@ -198,16 +180,13 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
         })
     }
 }
-
 pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0s_call_anchor_try, sift_r3_l0s_visit_after_try, sift_r3_l0s_visit_batch_try,
     sift_r3_l0s_visit_dels_try, sift_r3_l0s_visit_page_try, sift_r3_l0s_visit_refs_try,
     sift_r3_l0s_visit_slab_try, sift_r3_l0s_visit_stop_try,
 };
-
 #[inline]
 fn page_init_payload(pg: *mut c_char) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let special = *pg.byte_add(16).cast::<u16>() as usize;
         ptr::write_bytes(
@@ -218,13 +197,10 @@ fn page_init_payload(pg: *mut c_char) {
         *pg.byte_add(12).cast::<u16>() = SIFT_L0_PAGE_DATA_OFFSET as u16;
     }
 }
-
 fn slab_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         page_init_payload(pg);
         let sl = sift_r3_pf_page_data(pg).cast::<u8>();
-
         *pg.byte_add(12).cast::<u16>() =
             (SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize) as u16;
         *sl.cast::<u32>() = SIFT_L0_SLAB_MAGIC;
@@ -236,24 +212,18 @@ fn slab_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
         *sl.add(32).cast::<u64>() = 0;
     }
 }
-
 fn slab_seal(pg: *mut c_char) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let sl = sift_r3_pf_page_data(pg).cast::<u8>();
-
         let fp = sl.add(4).cast::<u16>();
         *fp = (*fp | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
         sift_r3_pf_page_seal(pg);
     }
 }
-
 fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         slab_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
         let sl = sift_r3_pf_page_data(pg).cast::<u8>();
-
         *sl.add(4).cast::<u16>() = SIFT_L0_SLAB_SHARD_DIR;
         *sl.add(24).cast::<u64>() = floor;
         *pg.byte_add(12).cast::<u16>() += core::mem::size_of::<CL0ShardDirData>() as u16;
@@ -264,7 +234,6 @@ fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
         );
     }
 }
-
 fn dir_fresh(nshards: u32, dgen: u64, draining: u32, dir_flags: u16) -> CL0ShardDirData {
     let mut d = CL0ShardDirData {
         dir_magic: SIFT_L0_SHARD_DIR_MAGIC,
@@ -272,7 +241,6 @@ fn dir_fresh(nshards: u32, dgen: u64, draining: u32, dir_flags: u16) -> CL0Shard
         ..CL0ShardDirData::default()
     };
     let dp = (&raw mut d).cast::<u8>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *dp.add(6).cast::<u16>() = dir_flags | SIFT_L0_DIR_PD_PAGES;
         d.dir_gen = dgen;
@@ -284,31 +252,29 @@ fn dir_fresh(nshards: u32, dgen: u64, draining: u32, dir_flags: u16) -> CL0Shard
     }
     d
 }
-
 fn dir_write(
     io: *const CL0PageIO,
     blk: u32,
     d: &CL0ShardDirData,
     floor: u64,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_l0h_io_rec_begin_try(io, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let rc = sift_r3_l0h_io_rec_begin_try(io, &mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        let pg = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
+            sift_r3_l0h_io_rec_page_try(io, blk, SIFT_PT_L0_SLAB, true, out, err)
+        })?;
+        dir_format(pg, d, floor);
+        let rc = sift_r3_l0h_io_rec_done_try(io, &mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        Ok(())
     }
-    let pg = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| unsafe {
-        sift_r3_l0h_io_rec_page_try(io, blk, SIFT_PT_L0_SLAB, true, out, err)
-    })?;
-    dir_format(pg, d, floor);
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_l0h_io_rec_done_try(io, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    Ok(())
 }
-
 fn alloc_shards(
     io: *const CL0PageIO,
     d: &mut CL0ShardDirData,
@@ -316,7 +282,6 @@ fn alloc_shards(
     nshards: usize,
     href: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let dp = core::ptr::from_mut(d).cast::<u8>();
@@ -362,9 +327,7 @@ fn alloc_shards(
         Ok(())
     }
 }
-
 fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut pg = ptr::null();
         let mut eb = SiftErrBuf::zeroed();
@@ -387,26 +350,24 @@ fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, Sift
         Ok(d)
     }
 }
-
 fn shm_install(shm: &CL0ShardShm, dir_blk: u32, d: &CL0ShardDirData) {
-    let dp = core::ptr::from_ref(d).cast::<u8>();
-    for s in 0..8usize {
-        shm.tail[s].store(d.slab_tail[s], Ordering::Relaxed);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pd_t = unsafe { *dp.add(104 + s * 4).cast::<u32>() };
-        shm.pd_tail[s].store(pd_t, Ordering::Relaxed);
+    unsafe {
+        let dp = core::ptr::from_ref(d).cast::<u8>();
+        for s in 0..8usize {
+            shm.tail[s].store(d.slab_tail[s], Ordering::Relaxed);
+            let pd_t = *dp.add(104 + s * 4).cast::<u32>();
+            shm.pd_tail[s].store(pd_t, Ordering::Relaxed);
+        }
+        let dflags = *dp.add(6).cast::<u16>();
+        shm.nshards.store(d.nshards as u32, Ordering::Relaxed);
+        shm.heapref.store(
+            u32::from((dflags & SIFT_L0_DIR_HEAPREF) != 0),
+            Ordering::Relaxed,
+        );
+        fence(Ordering::SeqCst);
+        shm.dir_blk.store(dir_blk, Ordering::Release);
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dflags = unsafe { *dp.add(6).cast::<u16>() };
-    shm.nshards.store(d.nshards as u32, Ordering::Relaxed);
-    shm.heapref.store(
-        u32::from((dflags & SIFT_L0_DIR_HEAPREF) != 0),
-        Ordering::Relaxed,
-    );
-    fence(Ordering::SeqCst);
-    shm.dir_blk.store(dir_blk, Ordering::Release);
 }
-
 #[inline]
 fn key_hash(loc: &CRelFileLocator, part_id: u64) -> u32 {
     let mut h = (((loc.rel_number as u64) << 32) | (loc.db_oid as u64))
@@ -416,7 +377,6 @@ fn key_hash(loc: &CRelFileLocator, part_id: u64) -> u32 {
     h ^= h >> 33;
     h as u32
 }
-
 #[inline]
 fn pin_at(e: &CL0ShardShm, g: u32) -> bool {
     e.active.fetch_add(1, Ordering::SeqCst);
@@ -426,7 +386,6 @@ fn pin_at(e: &CL0ShardShm, g: u32) -> bool {
     e.active.fetch_sub(1, Ordering::SeqCst);
     false
 }
-
 fn key_take(e: &mut CL0ShardShm, loc: &CRelFileLocator, part_id: u64) -> bool {
     let g = e.claimed.load(Ordering::Relaxed);
     e.claimed.store(g | 1, Ordering::SeqCst);
@@ -442,7 +401,6 @@ fn key_take(e: &mut CL0ShardShm, loc: &CRelFileLocator, part_id: u64) -> bool {
     e.claimed.store(g.wrapping_add(2).max(2), Ordering::Release);
     true
 }
-
 fn chain_step(walked: &mut u32, blk: u32) -> Result<(), SiftError> {
     *walked += 1;
     if *walked > CHAIN_PAGES_MAX {
@@ -451,36 +409,30 @@ fn chain_step(walked: &mut u32, blk: u32) -> Result<(), SiftError> {
         )));
     }
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_host_check_interrupts(&mut eb) };
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
     Ok(())
 }
-
 fn scan_unlock(io: *const CL0PageIO, v: &CL0ScanVisitor, blk: u32) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-    if v.after_page.is_some() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0s_visit_after_try(v, blk) }?;
+    unsafe {
+        sift_r3_l0h_io_rdunlock(io, blk);
+        if v.after_page.is_some() {
+            sift_r3_l0s_visit_after_try(v, blk)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 fn visit_stop(v: &CL0ScanVisitor) -> Result<bool, SiftError> {
     if v.stop.is_none() {
         return Ok(false);
     }
     let mut st = false;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0s_visit_stop_try(v, &mut st) }?;
     Ok(st)
 }
-
 fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let lower = (*pg.byte_add(12).cast::<u16>()) as usize;
         let first = SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize;
@@ -520,17 +472,14 @@ fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError
         Ok(true)
     }
 }
-
 fn scan_slab_chain(
     io: *const CL0PageIO,
     tail: u32,
     v: &CL0ScanVisitor,
     first_pg: *const c_char,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut walked = 0u32;
-        let mut blk = tail;
+        let (mut walked, mut blk) = (0u32, tail);
         let mut eb = SiftErrBuf::zeroed();
         while blk != INVALID_BLOCK_NUMBER {
             let pg = if !first_pg.is_null() && walked == 0 {
@@ -592,12 +541,9 @@ fn scan_slab_chain(
         Ok(true)
     }
 }
-
 fn scan_pd_chain(io: *const CL0PageIO, tail: u32, v: &CL0ScanVisitor) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut walked = 0u32;
-        let mut blk = tail;
+        let (mut walked, mut blk) = (0u32, tail);
         let mut eb = SiftErrBuf::zeroed();
         while blk != INVALID_BLOCK_NUMBER {
             let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {

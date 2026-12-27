@@ -1,18 +1,11 @@
-//! C-ABI FFI exports for KLL quantile queries, `KLL1` wire encoding/decoding,
-//! `SEC_KLL` (`KLS1`) sections, and `sketches = '...'` option parsing.
-
+use crate::kll::{SiftKll, SiftKllSecIn, SiftKllSpecCol, kll_alloc_in, kll_total_cap};
 use core::ffi::c_char;
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_sketches::kll::{
     KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, KllSecInput, KllSpecCol,
     sec_build, sec_check, sec_find,
 };
-
-use crate::kll::{SiftKll, SiftKllSecIn, SiftKllSpecCol, kll_alloc_in, kll_total_cap};
-
 const KLL_CRC32C_TABLE: [u32; 256] = {
     let mut table = [0u32; 256];
     let mut i = 0usize;
@@ -28,12 +21,10 @@ const KLL_CRC32C_TABLE: [u32; 256] = {
     }
     table
 };
-
 #[inline]
 const fn kll_align8(n: u32) -> u32 {
     (n + 7) & !7
 }
-
 fn kll_crc32c_with_hole(data: &[u8], hdr: usize, crc_off: usize) -> u32 {
     let mut crc = !0u32;
     for &b in &data[..crc_off] {
@@ -50,7 +41,6 @@ fn kll_crc32c_with_hole(data: &[u8], hdr: usize, crc_off: usize) -> u32 {
     }
     !crc
 }
-
 fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
     let nlevels = usize::from(s.nlevels);
     let nitems = s.lvl[nlevels] - s.lvl[0];
@@ -73,7 +63,6 @@ fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
     buf[32..40].copy_from_slice(&s.rng.to_le_bytes());
     buf[40..48].copy_from_slice(&s.parity_bits.to_le_bytes());
     buf[48..52].copy_from_slice(&nitems.to_le_bytes());
-
     let mut item_off = pre;
     for h in 0..nlevels {
         let lo = s.lvl[h] as usize;
@@ -83,7 +72,6 @@ fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
         if c == 0 {
             continue;
         }
-        // SAFETY: `s.items[lo..lo+c]` is valid for readable doubles.
         let lvl_slice = unsafe { slice::from_raw_parts(s.items.add(lo), c) };
         if h == 0 && !s.l0_sorted && c > 1 {
             let mut sorted = lvl_slice.to_vec();
@@ -103,9 +91,7 @@ fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
     buf[52..56].copy_from_slice(&crc.to_le_bytes());
     len as u32
 }
-
 fn kll_to_rust(s: &SiftKll) -> Option<Kll> {
-    // SAFETY: `s` is a valid initialized `SiftKll`.
     let wlen = unsafe { sift_kll_wire_size(s) } as usize;
     let mut buf = vec![0u8; wlen];
     let written = kll_encode_slice(s, &mut buf) as usize;
@@ -114,9 +100,6 @@ fn kll_to_rust(s: &SiftKll) -> Option<Kll> {
     }
     Kll::decode(&buf).ok()
 }
-
-/// # Safety
-/// `s` must be initialized; `ps` and `out` must hold `np` doubles when `np > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_quantiles(
     s: *const SiftKll,
@@ -124,7 +107,6 @@ pub unsafe extern "C" fn sift_kll_quantiles(
     np: u32,
     out: *mut f64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || (np > 0 && (ps.is_null() || out.is_null())) {
             return false;
@@ -146,44 +128,29 @@ pub unsafe extern "C" fn sift_kll_quantiles(
         true
     }
 }
-
-/// # Safety
-/// `s` must point to an initialized `SiftKll`.
 pub unsafe extern "C" fn sift_kll_wire_size(s: *const SiftKll) -> u32 {
     if s.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees valid initialized `s`.
     let sk = unsafe { &*s };
     let nitems = sk.lvl[usize::from(sk.nlevels)] - sk.lvl[0];
     KLL_WIRE_HDR_LEN as u32 + kll_align8(2 * u32::from(sk.nlevels)) + 8 * nitems
 }
-
-/// # Safety
-/// `s` must be initialized; `out` must hold `cap` writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_encode(s: *const SiftKll, out: *mut u8, cap: u32) -> u32 {
     if s.is_null() || out.is_null() {
         return 0;
     }
-    // SAFETY: `out` is valid for `cap` writable bytes; `s` is initialized.
     unsafe { kll_encode_slice(&*s, slice::from_raw_parts_mut(out, cap as usize)) }
 }
-
-/// # Safety
-/// `blob` must be valid for `len` readable bytes when `len > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_check(blob: *const u8, len: u32) -> bool {
     if blob.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `blob` is valid for `len` readable bytes.
     let bytes = unsafe { slice::from_raw_parts(blob, len as usize) };
     Kll::check_blob(bytes).is_ok()
 }
-
-/// # Safety
-/// `s` must point to writable `SiftKll` storage; `blob` must be valid for `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_decode(
     s: *mut SiftKll,
@@ -191,7 +158,6 @@ pub unsafe extern "C" fn sift_kll_decode(
     len: u32,
     cxt: *mut HostMemCtx,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || blob.is_null() {
             return false;
@@ -215,10 +181,8 @@ pub unsafe extern "C" fn sift_kll_decode(
         if items.is_null() {
             return false;
         }
-
         let mut lvl = [0u32; KLL_MAX_LEVELS + 1];
-        let mut pos = cap - nitems;
-        let mut off = pre;
+        let (mut pos, mut off) = (cap - nitems, pre);
         for (l, slot) in lvl.iter_mut().enumerate().take(nlevels) {
             let cnt_off = KLL_WIRE_HDR_LEN + 2 * l;
             let c = usize::from(u16::from_le_bytes([bytes[cnt_off], bytes[cnt_off + 1]]));
@@ -231,7 +195,6 @@ pub unsafe extern "C" fn sift_kll_decode(
             }
         }
         lvl[nlevels] = pos;
-
         ptr::write(
             s,
             SiftKll {
@@ -252,20 +215,15 @@ pub unsafe extern "C" fn sift_kll_decode(
                 items,
             },
         );
-
         true
     }
 }
-
-/// # Safety
-/// `input` must point to `n` valid `SiftKllSecIn` entries; `len` must be valid writable storage.
 pub unsafe extern "C" fn sift_kll_sec_build(
     input: *const SiftKllSecIn,
     n: u32,
     cxt: *mut HostMemCtx,
     len: *mut u32,
 ) -> *mut u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 || input.is_null() || len.is_null() {
             return ptr::null_mut();
@@ -296,27 +254,18 @@ pub unsafe extern "C" fn sift_kll_sec_build(
         if out.is_null() {
             return ptr::null_mut();
         }
-
         sift_pg_base::guard::write_slice(out, sec.as_ref());
         *len = sec.len() as u32;
-
         out
     }
 }
-
-/// # Safety
-/// `sec` must be valid for `len` readable bytes when `len > 0`.
 pub unsafe extern "C" fn sift_kll_sec_check(sec: *const u8, len: u32) -> bool {
     if sec.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `sec` is valid for `len` readable bytes.
     let bytes = unsafe { slice::from_raw_parts(sec, len as usize) };
     sec_check(bytes).is_ok()
 }
-
-/// # Safety
-/// `sec` must be valid for `len` bytes; `blob`, `bloblen`, `n` must be valid writable pointers.
 pub unsafe fn sift_kll_sec_find(
     sec: *const u8,
     len: u32,
@@ -326,31 +275,25 @@ pub unsafe fn sift_kll_sec_find(
     bloblen: &mut u32,
     n: &mut u64,
 ) -> bool {
-    if sec.is_null() || blob.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `sec` is valid for `len` readable bytes.
-    let bytes = unsafe { slice::from_raw_parts(sec, len as usize) };
-    let Ok(Some(entry)) = sec_find(bytes, col, granule) else {
-        return false;
-    };
-    // SAFETY: `entry.blob` borrows from `bytes`; output pointers are valid.
     unsafe {
+        if sec.is_null() || blob.is_null() {
+            return false;
+        }
+        let bytes = slice::from_raw_parts(sec, len as usize);
+        let Ok(Some(entry)) = sec_find(bytes, col, granule) else {
+            return false;
+        };
         *blob = entry.blob.as_ptr();
         *bloblen = entry.blob.len() as u32;
         *n = entry.n;
+        true
     }
-    true
 }
-
-/// # Safety
-/// `c` must be valid; `c->name` valid for `c->len` bytes; `name` must be a NUL-terminated C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_spec_col_is(
     c: *const SiftKllSpecCol,
     name: *const c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() || name.is_null() {
             return false;
@@ -391,7 +334,6 @@ pub unsafe extern "C" fn sift_kll_spec_col_is(
         i == raw_bytes.len() && j == target_bytes.len()
     }
 }
-
 fn kll_spec_err_cstr(msg: &str) -> *const c_char {
     match msg {
         "a column takes only the parameter k, as name(k=200)" => {
@@ -421,10 +363,6 @@ fn kll_spec_err_cstr(msg: &str) -> *const c_char {
         _ => c"invalid sketches option".as_ptr(),
     }
 }
-
-/// # Safety
-/// `opt` must be a NUL-terminated C string; `n` must be valid writable storage;
-/// if `cols` is non-null, it must have space for `cap` `SiftKllSpecCol` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_kll_spec_parse(
     opt: *const c_char,
@@ -432,7 +370,6 @@ pub unsafe extern "C" fn sift_kll_spec_parse(
     cap: u32,
     n: *mut u32,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if opt.is_null() || n.is_null() {
             return c"expected hll(...) or kll(...)".as_ptr();
@@ -450,7 +387,6 @@ pub unsafe extern "C" fn sift_kll_spec_parse(
                     let store = parsed.len().min(cap as usize);
                     for (i, item) in parsed.iter().take(store).enumerate() {
                         let off = item.raw_name.as_ptr() as usize - base;
-
                         ptr::write(
                             cols.add(i),
                             SiftKllSpecCol {

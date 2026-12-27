@@ -1,14 +1,8 @@
-//! The planner's calls into `sift-ffi`, as a typed table registered once at load.
-
 use std::sync::OnceLock;
-
 static HOST: OnceLock<&'static AggPlanHost> = OnceLock::new();
-
-/// Installs the table; later calls keep the first one.
 pub fn register(host: &'static AggPlanHost) {
     HOST.get_or_init(|| host);
 }
-
 #[inline]
 fn host() -> &'static AggPlanHost {
     match HOST.get() {
@@ -18,8 +12,6 @@ fn host() -> &'static AggPlanHost {
         ),
     }
 }
-
-/// Declares one group of hooks: its table struct and a forwarding function per entry.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! agg_plan_hooks {
@@ -31,11 +23,9 @@ macro_rules! agg_plan_hooks {
         pub struct $table {
             $($(#[$meta])* pub $name: $($qual)* fn($($ty),*) $(-> $ret)?,)*
         }
-
         $($crate::agg_plan_hook!($kind [$($qual)*] $group $(#[$meta])* $name($($arg: $ty),*) $(-> $ret)?);)*
     };
 }
-
 #[doc(hidden)]
 #[macro_export]
 macro_rules! agg_plan_hook {
@@ -43,10 +33,7 @@ macro_rules! agg_plan_hook {
         $(#[$meta])*
         #[inline]
         #[allow(clippy::too_many_arguments)]
-        /// # Safety
-        /// The contract of the `sift-ffi` function registered under this name.
         pub $($qual)* fn $name($($arg: $ty),*) $(-> $ret)? {
-            // SAFETY: forwards the caller's contract to the registered function.
             unsafe { ($crate::hooks::host().$group.$name)($($arg),*) }
         }
     };
@@ -59,7 +46,6 @@ macro_rules! agg_plan_hook {
         }
     };
 }
-
 mod acc;
 mod acc_group;
 mod acc_unnest;
@@ -83,7 +69,6 @@ mod vector_exec;
 mod vector_exec_bounds;
 mod vector_exec_sip;
 mod vector_exec_vexpr;
-
 pub use crate::hooks::exec_window::*;
 pub use crate::hooks::pg::*;
 pub use crate::hooks::sys::crt::*;
@@ -117,8 +102,6 @@ pub use vector_exec::*;
 pub use vector_exec_bounds::*;
 pub use vector_exec_sip::*;
 pub use vector_exec_vexpr::*;
-
-/// Every `sift-ffi` function the planner and ILE call.
 #[derive(Clone, Copy, Debug)]
 pub struct AggPlanHost {
     pub f1: F1Hooks,
@@ -132,7 +115,6 @@ pub struct AggPlanHost {
     pub sys_shm_agg: SysShmAggHooks,
     pub sys_shm_agg_exports: SysShmAggExportsHooks,
 }
-
 #[inline]
 pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, sift_host::SiftError> {
     use crate::plan::host::client::{list_length, list_ptr, node_tags, read};

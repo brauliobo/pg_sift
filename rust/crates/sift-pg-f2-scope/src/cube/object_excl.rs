@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/object_excl.c`.
-//!
-//! Exclusion section (`SEC_SCOPE_EXCL`) binary search readers for per-key,
-//! month, year, day-range, and ring exclusion masks.
-
-use core::cmp::Ordering;
-use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DUAL_EXCL, SiftMeasMaskC,
     SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeExclFooterC, SiftScopeExclKeyC,
@@ -21,7 +9,11 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cubewire::scube_read_ext_inner;
 use crate::f2::cube::palloc;
-
+use core::cmp::Ordering;
+use core::ffi::c_void;
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 fn legacy_need(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     let all = SiftMeasMaskC {
@@ -37,7 +29,6 @@ fn legacy_need(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
         dim_bins,
     }
 }
-
 unsafe fn excl_find_key(
     excl_sec: *const crate::cube::abi::SiftScopeSectionC,
     key_ord: u32,
@@ -45,7 +36,6 @@ unsafe fn excl_find_key(
     ek: &mut SiftScopeExclKeyC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((slen, tail)) =
             crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl_sec, err)?
@@ -82,7 +72,6 @@ unsafe fn excl_find_key(
         Ok(false)
     }
 }
-
 unsafe fn excl_find_cell<T: Copy>(
     excl_sec: *const crate::cube::abi::SiftScopeSectionC,
     base: u64,
@@ -92,7 +81,6 @@ unsafe fn excl_find_cell<T: Copy>(
     cell: &mut T,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sz = size_of::<T>() as u64;
         let mut lo = 0u32;
@@ -107,13 +95,11 @@ unsafe fn excl_find_cell<T: Copy>(
                 err,
             ))?;
             let mut kb = [0u8; 4];
-
             ptr::copy_nonoverlapping(
                 ptr::from_ref(cell).cast::<u8>().add(key_at),
                 kb.as_mut_ptr(),
                 4,
             );
-
             let k = i32::from_ne_bytes(kb);
             match k.cmp(&key) {
                 Ordering::Equal => return Ok(true),
@@ -124,12 +110,10 @@ unsafe fn excl_find_cell<T: Copy>(
         Ok(false)
     }
 }
-
 enum ExclLookup {
     Done(SiftStatus),
     Found(ExclReadCtx, SiftScopeExclFooterC, SiftScopeExclKeyC),
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn excl_lookup_key(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -140,7 +124,6 @@ unsafe fn excl_lookup_key(
     err: *mut SiftErrBuf,
     v3_fallback: impl FnOnce() -> SiftStatus,
 ) -> ExclLookup {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut is_pl = false;
         let st = sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl, err);
@@ -174,11 +157,6 @@ unsafe fn excl_lookup_key(
         ExclLookup::Found(ctx, ft, ek)
     }
 }
-
-/// FFI entrypoint for `sift_scope_excl_cube_mask_stored`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_excl_cube_mask_stored(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -188,7 +166,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube_mask_stored(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ctx, ft, ek) = match excl_lookup_key(m, key_ord, need, out, ok_out, err, || {
             sift_f2a_v3_excl_cube(m, key_ord, month, need.distinct, out, ok_out, err)
@@ -204,7 +181,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube_mask_stored(
         }
         let mc_base = ft.months_off
             + u64::from(ek.month_dir_off) * (size_of::<SiftScopeExclMonthCellC>() as u64);
-
         ctx.read_cell::<SiftScopeExclMonthCellC>(
             (mc_base, u32::from(ek.nmonths)),
             (offset_of!(SiftScopeExclMonthCellC, month_id), month),
@@ -212,7 +188,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube_mask_stored(
         )
     }
 }
-
 struct ExclReadCtx {
     m: *const crate::cube::abi::SiftScopeMetaC,
     excl_sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -221,7 +196,6 @@ struct ExclReadCtx {
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 }
-
 impl ExclReadCtx {
     unsafe fn read_cell<T: Copy + Default>(
         &self,
@@ -229,7 +203,6 @@ impl ExclReadCtx {
         key: (usize, i32),
         cube_span: fn(&T) -> (u64, u32),
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut cell = T::default();
             let found = match excl_find_cell(
@@ -249,7 +222,6 @@ impl ExclReadCtx {
                 return SiftStatus::Ok;
             }
             let (coff, clen) = cube_span(&cell);
-
             crate::f2::cube::write_ok_status(
                 scube_read_ext_inner(
                     self.m,
@@ -265,11 +237,6 @@ impl ExclReadCtx {
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_excl_cube`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_excl_cube(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -279,7 +246,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates through `SIFT_HOST_TRY` to `sift_scope_excl_cube_mask`.
     unsafe {
         sift_f2a_scope_excl_cube_mask(
             m,
@@ -292,11 +258,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_excl_year_cube_mask_stored`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -306,7 +267,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ctx, ft, ek) = match excl_lookup_key(m, key_ord, need, out, ok_out, err, || {
             sift_f2a_v3_excl_year_cube(m, key_ord, year, need.distinct, out, ok_out, err)
@@ -316,7 +276,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
         };
         let yc_base =
             ft.years_off + u64::from(ek.year_dir_off) * (size_of::<SiftScopeYearCellC>() as u64);
-
         ctx.read_cell::<SiftScopeYearCellC>(
             (yc_base, u32::from(ek.nyears)),
             (offset_of!(SiftScopeYearCellC, year), year),
@@ -324,11 +283,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_excl_year_cube`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -338,7 +292,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates through `SIFT_HOST_TRY`.
     unsafe {
         sift_f2a_scope_excl_year_cube_mask(
             m,
@@ -351,11 +304,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_excl_dayrange_cube_stored`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -365,7 +313,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut is_pl = false;
         crate::try_status!(sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl, err));
@@ -412,11 +359,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
         st
     }
 }
-
-/// FFI entrypoint for `sift_scope_excl_days_cubes_stored`.
-///
-/// # Safety
-/// `m`, `day`, `has`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -428,7 +370,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut is_pl = false;
         crate::try_status!(sift_f2a_v3_key_is_part_local(m, key_ord, &mut is_pl, err));
@@ -462,7 +403,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-
         sift_f2a_dayblocks_range_read(
             excl_sec,
             ft.dayblocks_off,
@@ -478,11 +418,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_excl_months`.
-///
-/// # Safety
-/// `m`, `months`, and `n_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_excl_months(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
@@ -490,7 +425,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *months = ptr::null_mut();
         *n_out = 0;
@@ -530,11 +464,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_ring_excl_mask_ord`.
-///
-/// # Safety
-/// `m` and `mask_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
     m: *const crate::cube::abi::SiftScopeMetaC,
     ord: u32,
@@ -542,7 +471,6 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
     mask_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *mask_out = 0;
         let mut excl_sec = ptr::null();
@@ -568,11 +496,6 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask_ord(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_ring_excl_mask`.
-///
-/// # Safety
-/// `m`, `r`, and `mask_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_ring_excl_mask(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const c_void,
@@ -580,7 +503,6 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask(
     mask_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *mask_out = 0;
         let mut excl_sec = ptr::null();

@@ -1,9 +1,4 @@
 use super::*;
-
-/// FFI entrypoint for `sift_scope_node_gross_cube`.
-///
-/// # Safety
-/// `m`, `n`, `q`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
@@ -12,7 +7,6 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, nr, qr) = (&*m, &*n, &*q);
         let mut have = false;
@@ -41,8 +35,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                 u64::from(nr.excl_off)
             };
             if eoff <= mr.l1.len && u64::from(nr.excl_len) <= mr.l1.len - eoff {
-                let mut owned = ptr::null_mut();
-                let mut bytes = ptr::null();
+                let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
                 let st = sift_f2a_bytes_view(
                     ptr::from_ref(&mr.l1),
                     eoff,
@@ -94,11 +87,9 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                             }
                         }
                     }
-
                     sift_scube_free(ea.as_mut_ptr());
                     sift_smonth_free(em.as_mut_ptr());
                     sift_sday_free(ed.as_mut_ptr());
-
                     if !mst.is_ok() {
                         if have {
                             sift_scube_free(out);
@@ -112,11 +103,6 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_key_gross_cube`.
-///
-/// # Safety
-/// `m`, `r`, `q`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -125,7 +111,6 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, qr) = (&*m, &*q);
         let need = query_need_mask(qr);
@@ -179,7 +164,6 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn node_live(
     m: *const SiftScopeMetaC,
@@ -196,7 +180,6 @@ unsafe fn node_live(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut have = false;
         crate::check_status(sift_rs_f2a_scope_node_gross_cube(
@@ -240,12 +223,10 @@ unsafe fn node_live(
                     if !st.is_ok() {
                         sift_scube_free(rebuilt.as_mut_ptr());
                         sift_scube_free(out);
-
                         return Err(st);
                     }
                 }
             }
-
             sift_scube_free(out);
             *out = rebuilt.assume_init();
         }
@@ -256,7 +237,6 @@ unsafe fn node_live(
         Ok(false)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn sum_nodes(
     m: *const SiftScopeMetaC,
@@ -271,13 +251,11 @@ unsafe fn sum_nodes(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         let l1_meas = (mr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
         let l1_ok = l1_can_serve(mr, q);
         let mut at = 0usize;
-
         for n in 0..r.l1_count {
             let nd = match crate::f2::cube::scope_node_at_val(m, r.l1_first + n, err) {
                 Ok(v) => v,
@@ -366,7 +344,6 @@ unsafe fn sum_nodes(
         SiftStatus::Ok
     }
 }
-
 unsafe fn gone_taken_out(
     m: *const SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -376,43 +353,43 @@ unsafe fn gone_taken_out(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut gone = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    let mut what = 0u32;
-    // SAFETY: calls `e->gone_cube` via `SIFT_HOST_TRY`.
-    crate::check_status(unsafe {
-        sift_f2a_ent_gone_cube(e, r.scope_key, q.month, gone.as_mut_ptr(), &mut what, err)
-    })?;
-    st_out.aborted = what == SIFT_GONE_ABORT;
-    if what == SIFT_GONE_NONE as u32 {
-        return Ok(true);
-    }
-    if what == SIFT_GONE_ROWS as u32 {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
-        unsafe {
-            let mut ok = false;
-            let st = sift_rs_f2a_scope_cube_take_out(out, gone.as_ptr(), q, &mut ok, err);
-            st_out.dead_total = (*gone.as_ptr()).row_count;
-            sift_scube_free(gone.as_mut_ptr());
-            if !st.is_ok() {
-                return Err(st);
-            }
-            if ok {
-                return Ok(true);
-            }
-            sift_scube_free(out);
-            let mut dummy = false;
-            crate::check_status(sift_rs_f2a_scope_key_gross_cube(
-                m, r, q, out, &mut dummy, err,
-            ))?;
+    unsafe {
+        let mut gone = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut what = 0u32;
+        crate::check_status(sift_f2a_ent_gone_cube(
+            e,
+            r.scope_key,
+            q.month,
+            gone.as_mut_ptr(),
+            &mut what,
+            err,
+        ))?;
+        st_out.aborted = what == SIFT_GONE_ABORT;
+        if what == SIFT_GONE_NONE as u32 {
+            return Ok(true);
         }
+        if what == SIFT_GONE_ROWS as u32 {
+            {
+                let mut ok = false;
+                let st = sift_rs_f2a_scope_cube_take_out(out, gone.as_ptr(), q, &mut ok, err);
+                st_out.dead_total = (*gone.as_ptr()).row_count;
+                sift_scube_free(gone.as_mut_ptr());
+                if !st.is_ok() {
+                    return Err(st);
+                }
+                if ok {
+                    return Ok(true);
+                }
+                sift_scube_free(out);
+                let mut dummy = false;
+                crate::check_status(sift_rs_f2a_scope_key_gross_cube(
+                    m, r, q, out, &mut dummy, err,
+                ))?;
+            }
+        }
+        Ok(false)
     }
-    Ok(false)
 }
-
-/// FFI entrypoint for `sift_scope_object_cube_live`.
-///
-/// # Safety
-/// `m`, `r`, `q`, `e`, `out`, `st_out`, and `has_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     m: *const SiftScopeMetaC,
@@ -424,7 +401,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (rr, qr, str_mut) = {
             *st_out = SiftScopeDeltaStatsC::default();
@@ -438,8 +414,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
         if !have {
             return SiftStatus::Ok;
         }
-        let mut has_any_dirty = false;
-        let mut any_dirty = true;
+        let (mut has_any_dirty, mut any_dirty) = (false, true);
         let st = sift_f2a_ent_any_dirty(e, &mut has_any_dirty, &mut any_dirty, err);
         if !st.is_ok() {
             sift_scube_free(out);
@@ -465,7 +440,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             sift_scube_free(out);
             return SiftStatus::Ok;
         }
-
         let mut nrefs = 0u32;
         let st = sift_rs_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs, err);
         if !st.is_ok() {
@@ -519,19 +493,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
                 want = Some(wvec);
             }
         }
-
         str_mut.clean = true;
-        let mut prev = 0u64;
-        let mut dirty = false;
-        let mut total = 0u64;
+        let (mut prev, mut dirty, mut total) = (0u64, false, 0u64);
         for w in 0..nwant {
             let i = match &ords {
                 Some(ov) => ov[w] as usize,
                 None => w,
             };
-            let mut gen_val = 0u64;
-            let mut id = 0u32;
-            let mut found = false;
+            let (mut gen_val, mut id, mut found) = (0u64, 0u32, false);
             let st = sift_rs_f2a_scope_gidx_part(
                 m,
                 refs[i].global_granule_idx,

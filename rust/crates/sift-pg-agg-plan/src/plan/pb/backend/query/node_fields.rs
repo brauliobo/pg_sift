@@ -2,10 +2,7 @@
 use super::*;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::read_fields;
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, pg};
 pub fn restriction(p0: *mut c_void) -> *mut c_void {
     u2p(fd_get(p0, FD_INDEXCLAUSE_RINFO))
 }
@@ -267,13 +264,10 @@ pub fn sift_id_check(p0: *mut c_void, u0: u64) -> u64 {
         _ => (inspect::method_flags(p0) >> 7) & 1,
     }
 }
-
 pub fn count_specs() {
-    // SAFETY: the counter is local to the current backend.
     unsafe { crate::plan::host::snapshot::sift_ap_count_specs() }
 }
 pub fn count_legs() {
-    // SAFETY: the counter is local to the current backend.
     unsafe { crate::plan::host::snapshot::sift_ap_count_legs() }
 }
 pub fn memo_ring(ring: *mut c_void) -> (*mut c_void, usize, usize) {
@@ -461,7 +455,6 @@ pub fn agg_call_info(p0: *mut c_void) -> AggCallInfo {
 pub fn mem_context_info(p0: *mut sift_abi::HostRelOptInfo) -> *mut c_void {
     pg::chunk_context(p0.cast())
 }
-
 pub fn set_target_expr(p: *mut c_void, expr: *mut c_void) {
     fd_set(p, FD_TARGETENTRY_EXPR, p2u(expr))
 }

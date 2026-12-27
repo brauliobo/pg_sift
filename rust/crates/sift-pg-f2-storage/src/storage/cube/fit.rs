@@ -1,59 +1,42 @@
-//! C-ABI FFI exports for `src/col/f2/cube/object_fit.c` and
-//! `src/col/f2/cube/tstride.c`, part 2 of 2 (with `cube.rs`).
-
+use crate::f2::consts::{SIFT_GRANULE_STRIDES, SIFT_TSTRIDE_ROWS};
+#[cfg(feature = "host-pg")]
+use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
 #[cfg(feature = "host-pg")]
 use crate::host::sift_scope_key_cube_mask_stored;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use crate::host::sift_scope_key_dayrange_cube_stored;
 use core::ffi::c_char;
 use core::{ptr, slice};
-
 use sift_f2_wire::meas_mask::get_varint;
 #[cfg(feature = "host-pg")]
 use sift_f2_wire::meas_mask::put_varint_vec;
-
-#[cfg(feature = "host-pg")]
-use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
-
-use crate::f2::consts::{SIFT_GRANULE_STRIDES, SIFT_TSTRIDE_ROWS};
 const TSTRIDE_HAS_EMPTY: u8 = 1;
-
 /// C-ABI mirror of `SiftTimeStride` (16 bytes).
 pub use crate::abi::sift_types::CTimeStride as SiftTimeStrideC;
-
 /// C-ABI mirror of `StringInfoData`.
 pub use crate::host::StringInfoDataC;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftScopeMetaOpaque {
     _private: [u8; 0],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftScopeL2RootOpaque {
     _private: [u8; 0],
 }
-
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     fn sift_scope_meta_fit(m: *const SiftScopeMetaOpaque, a: *mut SiftScopeCubeAccC);
 }
-
 /* ---- 1. object_fit.c ---- */
-
 #[cfg(feature = "host-pg")]
 unsafe fn fitted(m: *const SiftScopeMetaOpaque, ok: bool, out: *mut SiftScopeCubeAccC) -> bool {
     if ok {
-        // SAFETY: `m` and `out` are valid.
         unsafe { sift_scope_meta_fit(m, out) };
     }
     ok
 }
-
-/// # Safety
-/// Forwards caller preconditions to `sift_scope_key_cube_mask_stored`.
 #[cfg(feature = "host-pg")]
 pub unsafe fn sift_scope_key_cube_mask(
     m: *const SiftScopeMetaOpaque,
@@ -62,7 +45,6 @@ pub unsafe fn sift_scope_key_cube_mask(
     need: SiftScopeNeedMaskC,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-    // SAFETY: delegates to stored reader then widens to current meta.
     unsafe {
         fitted(
             m,
@@ -71,9 +53,6 @@ pub unsafe fn sift_scope_key_cube_mask(
         )
     }
 }
-
-/// # Safety
-/// Forwards caller preconditions to `sift_scope_key_dayrange_cube_stored`.
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 pub unsafe fn sift_scope_key_dayrange_cube(
     m: *const SiftScopeMetaOpaque,
@@ -82,7 +61,6 @@ pub unsafe fn sift_scope_key_dayrange_cube(
     hi_day: i32,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-    // SAFETY: delegates to stored reader then widens.
     unsafe {
         fitted(
             m,
@@ -91,26 +69,21 @@ pub unsafe fn sift_scope_key_dayrange_cube(
         )
     }
 }
-
 /* ---- 2. tstride.c ---- */
-
 #[cfg(feature = "host-pg")]
 #[inline]
 const fn zig64(v: i64) -> u64 {
     ((v as u64) << 1) ^ ((v >> 63) as u64)
 }
-
 #[inline]
 const fn unzig64(v: u64) -> i64 {
     ((v >> 1) ^ 0u64.wrapping_sub(v & 1)) as i64
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
 const fn bit_width(v: u64) -> u32 {
     if v == 0 { 0 } else { 64 - v.leading_zeros() }
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
 const fn gcd64(mut a: u64, mut b: u64) -> u64 {
@@ -121,12 +94,10 @@ const fn gcd64(mut a: u64, mut b: u64) -> u64 {
     }
     a
 }
-
 #[inline]
 const fn bits_bytes(nvalues: u64, width: u32) -> usize {
     (nvalues * (width as u64)).div_ceil(8) as usize
 }
-
 #[cfg(feature = "host-pg")]
 fn bits_put(buf: &mut [u8], pos: &mut u64, mut v: u64, mut width: u32) {
     while width > 0 {
@@ -139,10 +110,8 @@ fn bits_put(buf: &mut [u8], pos: &mut u64, mut v: u64, mut width: u32) {
         *pos += u64::from(take);
     }
 }
-
 fn bits_get(buf: &[u8], pos: &mut u64, width: u32) -> u64 {
-    let mut v = 0u64;
-    let mut got = 0u32;
+    let (mut v, mut got) = (0u64, 0u32);
     while got < width {
         let at = (*pos & 7) as u32;
         let take = (width - got).min(8 - at);
@@ -153,17 +122,12 @@ fn bits_get(buf: &[u8], pos: &mut u64, width: u32) -> u64 {
     }
     v
 }
-
-/// # Safety
-/// `time` holds `nrows` i64s; `time_null` is null or holds `nrows` u8s; `out` holds
-/// `ceil(nrows / 256)` writable `SiftTimeStrideC` entries.
 pub unsafe fn sift_tstride_build(
     time: *const i64,
     time_null: *const u8,
     nrows: u32,
     out: *mut SiftTimeStrideC,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nrows == 0 || out.is_null() {
             return 0;
@@ -199,7 +163,6 @@ pub unsafe fn sift_tstride_build(
         ns
     }
 }
-
 #[cfg(feature = "host-pg")]
 fn encode_tstride_block(out: &mut Vec<u8>, st: &[SiftTimeStrideC]) {
     let n = st.len().min(SIFT_GRANULE_STRIDES);
@@ -208,7 +171,6 @@ fn encode_tstride_block(out: &mut Vec<u8>, st: &[SiftTimeStrideC]) {
     let mut sp = [0u64; SIFT_GRANULE_STRIDES];
     let mut mask = [0u8; SIFT_GRANULE_STRIDES / 8];
     let mut has_empty = false;
-
     for i in 0..n {
         let empty = st[i].time_min > st[i].time_max;
         if empty {
@@ -228,9 +190,7 @@ fn encode_tstride_block(out: &mut Vec<u8>, st: &[SiftTimeStrideC]) {
             base = d[i] as i64;
         }
     }
-    let mut unit = 0u64;
-    let mut maxd = 0u64;
-    let mut maxs = 0u64;
+    let (mut unit, mut maxd, mut maxs) = (0u64, 0u64, 0u64);
     for dv in d.iter_mut().take(n).skip(1) {
         *dv = dv.wrapping_sub(base as u64);
         unit = gcd64(unit, *dv);
@@ -243,7 +203,6 @@ fn encode_tstride_block(out: &mut Vec<u8>, st: &[SiftTimeStrideC]) {
     unit = unit.max(1);
     let wd = bit_width(maxd / unit);
     let ws = bit_width(maxs / unit);
-
     put_varint_vec(out, n as u64);
     out.push(if has_empty { TSTRIDE_HAS_EMPTY } else { 0 });
     if has_empty {
@@ -265,9 +224,6 @@ fn encode_tstride_block(out: &mut Vec<u8>, st: &[SiftTimeStrideC]) {
     }
     out.extend_from_slice(&bits[..pos.div_ceil(8) as usize]);
 }
-
-/// # Safety
-/// `out` must be a valid PG `StringInfo`; `nstrides` and `strides` hold `ngranules` entries.
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tstride_write(
@@ -276,7 +232,6 @@ pub unsafe extern "C" fn sift_tstride_write(
     nstrides: *const u32,
     strides: *const *const SiftTimeStrideC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return;
@@ -294,7 +249,6 @@ pub unsafe extern "C" fn sift_tstride_write(
         }
         let data_len = body.len() as u32;
         offs.push(data_len);
-
         let mut sec = Vec::with_capacity(8 + offs.len() * 4 + body.len() + 16);
         sec.extend_from_slice(&ngranules.to_le_bytes());
         sec.extend_from_slice(&data_len.to_le_bytes());
@@ -308,7 +262,6 @@ pub unsafe extern "C" fn sift_tstride_write(
         while sec.len() % 8 != 0 {
             sec.push(0);
         }
-
         crate::pg::externs::appendBinaryStringInfo(
             out.cast(),
             sec.as_ptr().cast(),
@@ -316,7 +269,6 @@ pub unsafe extern "C" fn sift_tstride_write(
         );
     }
 }
-
 fn decode_tstride_block(src: &[u8], out: &mut [SiftTimeStrideC]) -> Option<u32> {
     let mut off = 0usize;
     let (n_u64, adv) = get_varint(src).ok()?;
@@ -342,8 +294,7 @@ fn decode_tstride_block(src: &[u8], out: &mut [SiftTimeStrideC]) -> Option<u32> 
     if off + 2 > src.len() {
         return None;
     }
-    let wd = u32::from(src[off]);
-    let ws = u32::from(src[off + 1]);
+    let (wd, ws) = (u32::from(src[off]), u32::from(src[off + 1]));
     off += 2;
     let (m0_zig, adv) = get_varint(&src[off..]).ok()?;
     off += adv;
@@ -351,7 +302,6 @@ fn decode_tstride_block(src: &[u8], out: &mut [SiftTimeStrideC]) -> Option<u32> 
     off += adv;
     let (unit, adv) = get_varint(&src[off..]).ok()?;
     off += adv;
-
     let mut cur = unzig64(m0_zig);
     let base = unzig64(base_zig);
     if wd > 64 || ws > 64 || unit == 0 || (n == 1 && wd != 0) {
@@ -390,9 +340,6 @@ fn decode_tstride_block(src: &[u8], out: &mut [SiftTimeStrideC]) -> Option<u32> 
     }
     Some(n as u32)
 }
-
-/// # Safety
-/// `p` must be readable for `len` bytes; `out` must hold `SIFT_GRANULE_STRIDES` entries; `n` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tstride_read(
     p: *const c_char,
@@ -401,7 +348,6 @@ pub unsafe extern "C" fn sift_tstride_read(
     out: *mut SiftTimeStrideC,
     n: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() || out.is_null() || n.is_null() || len < 8 {
             return false;

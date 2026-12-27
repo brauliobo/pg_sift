@@ -1,38 +1,22 @@
-//! Rust migration of `src/col/f2/agg/scan_filter.c`:
-//! Per-granule FILTER zone proofs, elided-slice materialization, star-join pipe late-raise
-//! attribution, and cut_equi pre-filtering.
-
+use crate::common::{err_failed, err_status, host_free_ptr};
+use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
+use crate::scan::fill::member::member_raise_expr_impl;
+use crate::scan::fill::pg_scan::{
+    mcxt_switch, pg_list_len, pg_list_nth, sift_pg_sf_batch_op, sift_pg_sf_bind_gates,
+    sift_pg_sflt_pipe_op,
+};
+use crate::scan::fill::scan::bin_keys_impl;
+use crate::scan::fill::{
+    CAggDerived, CAggRaises, CAggScan, CAggSliceFill, F2ScanBatch, SIFT_AGG_SCORE_ATTNO,
+    col_raises_impl, ensure_col_leaves_impl, fill_one_col_impl, raise_at_impl, raise_row_impl,
+    spec_fvec,
+};
+use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::agg_topn::clause_groups_all_true;
 use sift_f2_agg::scan::fill_engine::{SAGG_STAGE_GROUP_FILTER, col_is_elided};
-use sift_vec::VEC_WORDS;
-
-use crate::common::{err_failed, err_status, host_free_ptr};
-use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
-use crate::scan::fill::CAggDerived;
-use crate::scan::fill::CAggRaises;
-use crate::scan::fill::CAggScan;
-use crate::scan::fill::CAggSliceFill;
-use crate::scan::fill::F2ScanBatch;
-use crate::scan::fill::SIFT_AGG_SCORE_ATTNO;
-use crate::scan::fill::col_raises_impl;
-use crate::scan::fill::ensure_col_leaves_impl;
-use crate::scan::fill::fill_one_col_impl;
-use crate::scan::fill::member::member_raise_expr_impl;
-use crate::scan::fill::pg_scan::mcxt_switch;
-use crate::scan::fill::pg_scan::pg_list_len;
-use crate::scan::fill::pg_scan::pg_list_nth;
-use crate::scan::fill::pg_scan::sift_pg_sf_batch_op;
-use crate::scan::fill::pg_scan::sift_pg_sf_bind_gates;
-use crate::scan::fill::pg_scan::sift_pg_sflt_pipe_op;
-use crate::scan::fill::raise_at_impl;
-use crate::scan::fill::raise_row_impl;
-use crate::scan::fill::scan::bin_keys_impl;
-use crate::scan::fill::spec_fvec;
-use crate::source::pred::CColView;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggPipe, CSiftAggPipeBatch, CSiftAggPipeGate, CSiftAggXDim,
 };
@@ -44,24 +28,20 @@ use sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause;
 use sift_pg_agg_plan::plan::star::probe::sift_star_apply;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-
+use sift_vec::VEC_WORDS;
 const CLAUSE_MAX_PREDS: usize = 32;
-
 use crate::consts::SAGG_J_SEMI_EQUI;
 use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
-
 #[inline]
 const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
     xd.kx[k] == 0
 }
-
 unsafe fn pred_zone_all_true(
     s: &CAggScan,
     b: *const F2ScanBatch,
     pred: *const CSiftPred,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `s`, `b`, `pred` are valid.
     unsafe {
         let mut leaf: c_int = 0;
         if !sift_agg_filter_pred_zone_leaf(
@@ -102,7 +82,6 @@ unsafe fn pred_zone_all_true(
         )
     }
 }
-
 unsafe fn clause_zone_all_true(
     s: *const CAggScan,
     b: *const F2ScanBatch,
@@ -117,18 +96,15 @@ unsafe fn clause_zone_all_true(
     let mut ok = [false; CLAUSE_MAX_PREDS];
     for p in 0..n {
         groups[p] = cl.pred[p].group;
-        // SAFETY: `s`, `b`, `cl.pred[p]` are valid.
         ok[p] = unsafe { pred_zone_all_true(&*(s), b, ptr::addr_of!(cl.pred[p]), err) };
         return_on_error!(err, false);
     }
     clause_groups_all_true(&groups[..n], &ok[..n])
 }
-
 unsafe fn mark_vec_non_filter(s: *mut CAggScan, v: *const CSiftVec) {
     if v.is_null() {
         return;
     }
-    // SAFETY: `s.cols` and `s.derived` cover `ncols`/`nderived`.
     unsafe {
         let sr = &mut *s;
         for k in 0..(sr.ncols.max(0) as usize) {
@@ -160,13 +136,7 @@ unsafe fn mark_vec_non_filter(s: *mut CAggScan, v: *const CSiftVec) {
         }
     }
 }
-
-/// Initializes per-granule FILTER zone proof metadata (`sift_f2_agg_filter_proof_setup`).
-///
-/// # Safety
-/// `s` and `err` must be valid.
 pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
-    // SAFETY: `s` and `s.spec` are live.
     unsafe {
         let sr = &mut *s;
         let spec = &*sr.spec;
@@ -259,18 +229,11 @@ pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan, err: *mut SiftErr
         }
     }
 }
-
-/// Evaluates provable FILTER clauses against the active batch's granule zones
-/// (`sift_f2_agg_batch_prove_filters`, called by `scan_int.h:sift_f2_agg_batch_begin`).
-///
-/// # Safety
-/// `s` and `b` (when non-null) must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *const F2ScanBatch) {
     if s.is_null() {
         return;
     }
-    // SAFETY: `s` is non-null.
     unsafe {
         (*s).batch_filter_all_true = 0;
         if (*s).fclause_provable == 0
@@ -282,8 +245,7 @@ pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *c
             return;
         }
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut mask = 0u64;
-            let mut rem = (*s).fclause_provable;
+            let (mut mask, mut rem) = (0u64, (*s).fclause_provable);
             while rem != 0 {
                 let f = rem.trailing_zeros() as usize;
                 rem &= rem - 1;
@@ -297,17 +259,10 @@ pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *c
         });
     }
 }
-
-/// Callback invoked by `sift_agg_group_set_row_prepare` to materialize zone-proof-elided columns
-/// (`sift_f2_agg_fill_elided_slice`).
-///
-/// # Safety
-/// `arg` must be a valid `CAggSliceFill` pointer.
 pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
     if arg.is_null() {
         return;
     }
-    // SAFETY: `arg` points to a valid `CAggSliceFill`; `pg_rs_call` catches PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let f = &*arg.cast::<CAggSliceFill>();
@@ -352,7 +307,6 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
         });
     }
 }
-
 #[repr(C)]
 struct LateRow {
     s: *mut CAggScan,
@@ -362,9 +316,7 @@ struct LateRow {
     off: c_int,
     i: c_int,
 }
-
 unsafe extern "C" fn raise_late_row_cb(arg: *const c_void, k: c_int) {
-    // SAFETY: called from PG inside `sift_agg_pipe_run_gated`; `pg_rs_call` rethrows into PG.
     unsafe {
         let lr = &*arg.cast::<LateRow>();
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -380,14 +332,12 @@ unsafe extern "C" fn raise_late_row_cb(arg: *const c_void, k: c_int) {
         });
     }
 }
-
 unsafe fn vec_raising(
     s: *const CAggScan,
     r: *const CAggRaises,
     v: *const CSiftVec,
     i: c_int,
 ) -> c_int {
-    // SAFETY: `s.cols` and `s.derived` cover `ncols`/`nderived`.
     unsafe {
         let sr = &*s;
         for k in 0..(sr.ncols.max(0) as usize) {
@@ -408,14 +358,12 @@ unsafe fn vec_raising(
         -1
     }
 }
-
 unsafe fn derived_raising(
     s: *const CAggScan,
     r: *const CAggRaises,
     dv: *const CAggDerived,
     i: c_int,
 ) -> c_int {
-    // SAFETY: `dv` and its sub-pointers are valid.
     unsafe {
         let dvr = &*dv;
         let mut k = if dvr.src.is_null() {
@@ -445,10 +393,8 @@ unsafe fn derived_raising(
         k
     }
 }
-
 #[inline]
 unsafe fn slot_raising(s: *const CAggScan, r: *const CAggRaises, slot: c_int, i: c_int) -> c_int {
-    // SAFETY: `s.pipe` and `s.fact` are valid for piped scans.
     unsafe {
         let p = &*(*s).pipe.cast::<CSiftAggPipe>();
         if slot >= 0 && slot < p.nfact {
@@ -458,7 +404,6 @@ unsafe fn slot_raising(s: *const CAggScan, r: *const CAggRaises, slot: c_int, i:
         }
     }
 }
-
 unsafe fn conds_raising(
     s: *const CAggScan,
     r: *const CAggRaises,
@@ -467,7 +412,6 @@ unsafe fn conds_raising(
     i: c_int,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut atts = [0i32; 64];
         let n = sift_pg_sflt_pipe_op(
@@ -493,10 +437,8 @@ unsafe fn conds_raising(
         -1
     }
 }
-
 #[inline]
 fn col_lazy_jexpr(s: &CAggScan, k: c_int) -> bool {
-    // SAFETY: `k` is bounds-checked.
     unsafe {
         k >= 0
             && (*s.cols.add(k as usize)).jmember > 0
@@ -504,17 +446,13 @@ fn col_lazy_jexpr(s: &CAggScan, k: c_int) -> bool {
             && (*(*s.cols.add(k as usize)).member).length
     }
 }
-
 unsafe extern "C" fn late_any_slot_raising_cb(arg: *const c_void, slot: c_int) -> c_int {
-    // SAFETY: `arg` points to `LateRow`.
     unsafe {
         let lr = &*arg.cast::<LateRow>();
         slot_raising(lr.s, lr.r, slot, lr.i)
     }
 }
-
 unsafe extern "C" fn late_make_expr_cb(arg: *const c_void, k: c_int) -> *mut c_void {
-    // SAFETY: `arg` points to `LateRow`; `pg_rs_call` propagates any PG error cleanly.
     unsafe {
         let lr = &*arg.cast::<LateRow>();
         if !col_lazy_jexpr(&*(lr.s), k) {
@@ -535,13 +473,11 @@ unsafe extern "C" fn late_make_expr_cb(arg: *const c_void, k: c_int) -> *mut c_v
         out
     }
 }
-
 unsafe extern "C" fn raise_late_jexpr_cb(
     arg: *const c_void,
     p: *mut CSiftAggPipe,
     b: *mut CSiftAggPipeBatch,
 ) {
-    // SAFETY: invoked from `sift_agg_pipe_run_gated`; `pg_rs_call` propagates PG errors.
     unsafe {
         let lr = &*arg.cast::<LateRow>();
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -559,27 +495,21 @@ unsafe extern "C" fn raise_late_jexpr_cb(
         });
     }
 }
-
 #[repr(C)]
 struct ScanRaiseCtx {
     s: *const CAggScan,
     r: *const CAggRaises,
     i: c_int,
 }
-
 unsafe extern "C" fn scan_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_int {
-    // SAFETY: `arg` points to `ScanRaiseCtx`.
     unsafe {
         let c = &*arg.cast::<ScanRaiseCtx>();
         slot_raising(c.s, c.r, slot, c.i)
     }
 }
-
 fn join_derive(s: &CAggScan, joined: &mut [bool], slot: c_int) {
-    // SAFETY: `s.derived` covers `s.nderived`.
     unsafe {
-        let nc = s.ncols;
-        let nd = s.nderived;
+        let (nc, nd) = (s.ncols, s.nderived);
         let mut dv = if slot >= nc && slot < nc + nd {
             s.derived.add((slot - nc) as usize)
         } else {
@@ -594,9 +524,7 @@ fn join_derive(s: &CAggScan, joined: &mut [bool], slot: c_int) {
         }
     }
 }
-
 unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *mut SiftErrBuf) {
-    // SAFETY: `s`, `s.spec.ext`, `s.pipe` are valid.
     unsafe {
         let sr = &*s;
         let spec = &*sr.spec;
@@ -636,11 +564,6 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
         bin_keys_impl(s, &none, err);
     }
 }
-
-/// Evaluates a single raising row through a star-join pipe (`sift_f2_agg_pipe_raise_row`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_pipe_raise_row`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pipe_raise_row_impl(
     s: *mut CAggScan,
@@ -652,7 +575,6 @@ pub(crate) unsafe fn pipe_raise_row_impl(
     i: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `s`, `r`, `s.pipe`, `s.spec.ext` are valid.
     unsafe {
         let lr = LateRow {
             s,
@@ -682,7 +604,6 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         let mut g: CSiftAggPipeGate = core::mem::zeroed();
         g.raise = raise_late_row_cb as *const c_void;
         g.raise_arg = ptr::addr_of!(lr).cast();
-
         for d in 0..(x.ndims.max(0) as usize) {
             let xd = &x.dim[d];
             let mut k = -1;
@@ -718,8 +639,6 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             g.first[d_idx] = pos;
             g.first_col[d_idx] = fcol;
         }
-
-        // groups_raising: jexpr_raising + key_slot + arg_slot + rows
         let mut lazy_jexpr = false;
         let mut gcol: c_int = -1;
         {
@@ -820,17 +739,11 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         g.raise_groups
     }
 }
-
-/// Pre-filters batch rows by equi/semi dimensions (`sift_f2_agg_cut_equi_filter`).
-///
-/// # Safety
-/// `s` and `err` must be valid.
 pub(crate) unsafe fn cut_equi_filter_impl(
     s: *mut CAggScan,
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `s`, `s.pipe`, `s.spec.ext` are valid.
     unsafe {
         let p = &mut *(*s).pipe.cast::<CSiftAggPipe>();
         let x = &*(*(*s).spec).ext;

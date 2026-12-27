@@ -1,9 +1,6 @@
-//! PG constants and C-ABI struct mirrors for `pdl_pg`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-
 /* ---- PG & Sift constants (prefixed to avoid no-sift-abi-redecl collisions) ---- */
 pub(crate) const PDL_ERR_FEATURE_NOT_SUPPORTED: u64 = 1088;
 pub(crate) const PDL_ERR_INVALID_PARAM: u64 = 50_856_066;
@@ -24,28 +21,23 @@ pub(crate) const PDL_ERR_CAT_DATA: i32 = 130;
 pub(crate) const PDL_ERR_CAT_FEAT: i32 = 1088;
 pub(crate) const PDL_ERR_CAT_SCHEMA: i32 = 1411;
 pub(crate) const PDL_ERR_CAT_CATALOG: i32 = 1283;
-
 pub(crate) const PDL_ELEVEL_ERROR: i64 = 21;
 pub(crate) const PDL_ELEVEL_WARNING: i64 = 19;
 pub(crate) const PDL_ELEVEL_NOTICE: i64 = 18;
-
 pub(crate) const PDL_NO_LOCK: u64 = 0;
 pub(crate) const PDL_ACCESS_SHARE_LOCK: u64 = 1;
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) const PDL_ROW_EXCL_LOCK: u64 = 3;
 pub(crate) const PDL_SHARE_UPDATE_EXCL_LOCK: u64 = 4;
 pub(crate) const PDL_SHARE_LOCK: u64 = 5;
-
 pub(crate) const PDL_RELKIND_RELATION: u64 = b'r' as u64;
 pub(crate) const PDL_RELKIND_INDEX: u64 = b'i' as u64;
 pub(crate) const PDL_RELKIND_PART_INDEX: u64 = b'I' as u64;
 pub(crate) const PDL_RELPERSISTENCE_TEMP: u64 = b't' as u64;
 pub(crate) const PDL_FIRST_LOW_ATTNO: i32 = -7;
-
 pub(crate) const PDL_AM_PROJ: i32 = 5;
 pub(crate) const PDL_AM_PREAGG: i32 = 6;
 pub(crate) const PDL_AM_SCOPE: i32 = 7;
-
 pub(crate) const PDL_DERIVED_ASYNC: i32 = 1;
 pub(crate) const PDL_DERIVED_MANUAL: i32 = 3;
 pub(crate) const PDL_SKIP_VACUUM: u64 = 1;
@@ -59,29 +51,23 @@ pub(crate) const PDL_DTRIG_BASE_L0: u32 = 2;
 pub(crate) const PDL_DTRIG_LOOKUP_JOURNAL: u32 = 3;
 pub(crate) const PDL_REFRESH_BUILDING_FAST: u8 = 1;
 pub(crate) const PDL_REFRESH_BUILDING_SCOPE: u8 = 2;
-
 pub(crate) const PDL_PREAGG_PART: i32 = 0;
 pub(crate) const PDL_PREAGG_GRANULE: i32 = 1;
-
 pub(crate) const PDL_MSTEP_DONE: i32 = 0;
 pub(crate) const PDL_MSTEP_BUSY: i32 = 2;
 pub(crate) const PDL_MSTEP_GONE: i32 = 5;
-
 pub(crate) const PDL_DERIVED_BUILDING: u8 = 1;
 pub(crate) const PDL_DERIVED_READY: u8 = 2;
 pub(crate) const PDL_DERIVED_DETACHED: u8 = 3;
 pub(crate) const PDL_DERIVED_STALE: u8 = 4;
 pub(crate) const PDL_DERIVED_PART_1TO1: u8 = 1;
 pub(crate) const PDL_DERIVED_GRANULE_LINKS: u8 = 3;
-
 pub(crate) const PDL_AGG_REFUSE_UNLINKED: u64 = 16;
 pub(crate) const PDL_AGG_REFUSE_DETACHED: u64 = 17;
 pub(crate) const PDL_AGG_REFUSE_STALE: u64 = 18;
-
 pub(crate) const PDL_BASE_L0_PUBLISHED: i32 = 2;
 pub(crate) const PDL_BASE_COMPRESSED: i32 = 4;
 pub(crate) const PDL_BASE_REBUILT: i32 = 8;
-
 pub(crate) const PDL_LOOKUP_OK: i32 = 0;
 pub(crate) const PDL_LOOKUP_BUSY: i32 = 1;
 pub(crate) const PDL_LOOKUP_BIND: i32 = 2;
@@ -90,7 +76,6 @@ pub(crate) const PDL_LOOKUP_JOURNAL: i32 = 4;
 pub(crate) const PDL_LOOKUP_SNAPSHOT: i32 = 5;
 pub(crate) const PDL_LOOKUP_PROBE: i32 = 6;
 pub(crate) const PDL_LOOKUP_CACHE: i32 = 7;
-
 pub(crate) const PDL_HEAP_TABLE_AM_OID: u64 = 2;
 pub(crate) const PDL_PG_CATALOG_NS: u64 = 11;
 pub(crate) const PDL_ANUM_INDPRS: i64 = 20;
@@ -104,7 +89,6 @@ pub(crate) const PDL_BTEQUAL_STRAT: i64 = 3;
 pub(crate) const PDL_SK_SEARCHARRAY: i64 = 0x0020;
 pub(crate) const PDL_SUBXACT_ROLLBACK: u64 = 1;
 pub(crate) const PDL_DEPENDENCY_NORMAL: u8 = b'n';
-
 pub(crate) const PDL_BOOLOID: u32 = 16;
 pub(crate) const PDL_INT8OID: u32 = 20;
 pub(crate) const PDL_INT2OID: u32 = 21;
@@ -113,15 +97,12 @@ pub(crate) const PDL_TEXTOID: u32 = 25;
 pub(crate) const PDL_VARCHAROID: u32 = 1043;
 pub(crate) const PDL_DATEOID: u32 = 1082;
 pub(crate) const PDL_REGCLASSOID: u32 = 2205;
-
 pub(crate) const PDL_JID_OK: i32 = 0;
 pub(crate) const PDL_JID_AMBIGUOUS: i32 = 3;
 pub(crate) const PDL_JID_CONFLICT: i32 = 4;
 pub(crate) const PDL_CONN_OK: u64 = 0;
 pub(crate) const PDL_CONN_TRIMMED: u64 = 4;
-
 /* ---- ABI mirrors of Sift structs specific to pdl_pg ---- */
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPdlDerivedOptions {
@@ -137,7 +118,6 @@ pub struct CPdlDerivedOptions {
 const _: () = assert!(size_of::<CPdlDerivedOptions>() == 48);
 const _: () = assert!(offset_of!(CPdlDerivedOptions, base) == 32);
 const _: () = assert!(offset_of!(CPdlDerivedOptions, refresh) == 40);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPdlPreaggIndexOptions {
@@ -154,7 +134,6 @@ pub struct CPdlPreaggIndexOptions {
 const _: () = assert!(size_of::<CPdlPreaggIndexOptions>() == 80);
 const _: () = assert!(offset_of!(CPdlPreaggIndexOptions, list_lookup) == 64);
 const _: () = assert!(offset_of!(CPdlPreaggIndexOptions, granularity) == 76);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPdlRefreshPolicy {
@@ -167,7 +146,6 @@ pub struct CPdlRefreshPolicy {
 }
 const _: () = assert!(size_of::<CPdlRefreshPolicy>() == 32);
 const _: () = assert!(offset_of!(CPdlRefreshPolicy, flags) == 24);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPdlMetaPeek {
@@ -179,7 +157,6 @@ pub struct CPdlMetaPeek {
     pub used: u32,
 }
 const _: () = assert!(size_of::<CPdlMetaPeek>() == 20);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPdlJournalIdentity {
@@ -190,7 +167,6 @@ pub struct CPdlJournalIdentity {
     pub _pad1: u16,
 }
 const _: () = assert!(size_of::<CPdlJournalIdentity>() == 16);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPdlDependEdge {
@@ -201,7 +177,6 @@ pub struct CPdlDependEdge {
     pub _pad: [u8; 3],
 }
 const _: () = assert!(size_of::<CPdlDependEdge>() == 16);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlListLookupResolved {
@@ -228,7 +203,6 @@ const _: () = assert!(offset_of!(CPdlListLookupResolved, unique) == 32);
 const _: () = assert!(offset_of!(CPdlListLookupResolved, fk) == 52);
 const _: () = assert!(offset_of!(CPdlListLookupResolved, qual) == 72);
 const _: () = assert!(offset_of!(CPdlListLookupResolved, where_str) == 96);
-
 impl Default for CPdlListLookupResolved {
     fn default() -> Self {
         Self {
@@ -252,13 +226,10 @@ impl Default for CPdlListLookupResolved {
         }
     }
 }
-
 pub use sift_pg_f2_storage::host::CPdlLookupKey;
 const _: () = assert!(size_of::<CPdlLookupKey>() == 40);
-
 pub use sift_pg_f2_storage::host::CPdlLookupEntry;
 const _: () = assert!(size_of::<CPdlLookupEntry>() == 80);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlPathMeasure {
@@ -268,7 +239,6 @@ pub struct CPdlPathMeasure {
     pub _pad: [u8; 3],
 }
 const _: () = assert!(size_of::<CPdlPathMeasure>() == 16);
-
 impl Default for CPdlPathMeasure {
     fn default() -> Self {
         Self {
@@ -279,7 +249,6 @@ impl Default for CPdlPathMeasure {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlPathSpec {
@@ -298,7 +267,6 @@ pub struct CPdlPathSpec {
     pub list_lookup: *const c_void,
 }
 const _: () = assert!(size_of::<CPdlPathSpec>() == 88);
-
 impl Default for CPdlPathSpec {
     fn default() -> Self {
         Self {
@@ -318,7 +286,6 @@ impl Default for CPdlPathSpec {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlPaths {
@@ -333,7 +300,6 @@ pub struct CPdlPaths {
     pub bypass: c_int,
 }
 const _: () = assert!(size_of::<CPdlPaths>() == 104);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlColDef {
@@ -357,7 +323,6 @@ const _: () = assert!(offset_of!(CPdlColDef, attno) == 8);
 const _: () = assert!(offset_of!(CPdlColDef, path) == 16);
 const _: () = assert!(offset_of!(CPdlColDef, lanes) == 25);
 const _: () = assert!(offset_of!(CPdlColDef, lane) == 26);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPdlDerivedListHdr {
@@ -397,13 +362,11 @@ const _: () = assert!(size_of::<CPdlDerivedListHdr>() == 168);
 const _: () = assert!(offset_of!(CPdlDerivedListHdr, fk_leaf) == 104);
 const _: () = assert!(offset_of!(CPdlDerivedListHdr, where_str_len) == 136);
 const _: () = assert!(offset_of!(CPdlDerivedListHdr, preagg_off) == 156);
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[inline]
 pub(crate) fn sift_derived_meta_has_dir_rs(compat_flags: u64) -> bool {
     (compat_flags & ((1u64 << 17) | (1u64 << 30) | (1u64 << 59))) != 0
 }
-
 #[inline]
 pub(crate) fn sift_preagg_trunc_stride_rs(kind: i32) -> i64 {
     use crate::f2::consts::STRIDES;

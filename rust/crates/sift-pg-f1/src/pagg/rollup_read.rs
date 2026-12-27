@@ -1,16 +1,3 @@
-//! C-ABI FFI exports for Format 1 rollup reading and preagg byte-for-byte verification
-//! (`src/col/f1/portable.h`), replacing `src/col/f1/preagg_read/{rollup.c,check.c}`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
-
-use sift_abi::HostMemCtx;
-use sift_f1_store::enc::{
-    SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS,
-};
-
 use crate::core::wide::SiftW128C;
 use crate::pagg::build::{build_cube_vecs, build_excepts_vecs};
 use crate::pagg::read::{decode_cube_owned, need_meas_idx, read_dir};
@@ -23,7 +10,14 @@ use crate::pagg::types::{
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, si_append};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
+use sift_f1_store::enc::{
+    SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS,
+};
 struct OwnedRollupHead {
     list: i32,
     nt: u32,
@@ -31,77 +25,74 @@ struct OwnedRollupHead {
     dims: Vec<i16>,
     meas: Vec<i16>,
 }
-
 fn need_dim(need: Option<&SiftCRollupNeedC>, leaf: i16) -> bool {
     match need {
         None => true,
         Some(n) => n.dim[..n.ndims as usize].contains(&leaf),
     }
 }
-
 fn read_rollup_head(s: &SiftColSchema, rd: &mut Rd<'_>) -> Option<OwnedRollupHead> {
-    if rd.rem() < 3 {
-        return None;
-    }
-    let ndims = usize::from(rd.get_byte()?);
-    let raw_nm = rd.get_byte()?;
-    let measlen = (raw_nm & PAGG_MEASLEN) != 0;
-    rd.measlen = measlen;
-    let nmeas = usize::from(raw_nm & !PAGG_MEASLEN);
-    let nt = rd.get_u() as u32;
-    if ndims == 0
-        || ndims > SIFT_PAGG_MAX_RDIMS
-        || nmeas > SIFT_PAGG_MAX_MEAS
-        || nt == 0
-        || nt > PAGG_MAX_TUPLES
-    {
-        return None;
-    }
-    let mut dims = Vec::with_capacity(ndims);
-    let mut list = -1i32;
-    for j in 0..ndims {
-        let l = rd.get_u();
-        if rd.bad || l >= (s.ncols as u64) {
+    unsafe {
+        if rd.rem() < 3 {
             return None;
         }
-        // SAFETY: `l < s.ncols`.
-        let parent = i32::from(unsafe { (*s.cols.add(l as usize)).parent });
-        if j > 0 && list != parent {
+        let ndims = usize::from(rd.get_byte()?);
+        let raw_nm = rd.get_byte()?;
+        let measlen = (raw_nm & PAGG_MEASLEN) != 0;
+        rd.measlen = measlen;
+        let nmeas = usize::from(raw_nm & !PAGG_MEASLEN);
+        let nt = rd.get_u() as u32;
+        if ndims == 0
+            || ndims > SIFT_PAGG_MAX_RDIMS
+            || nmeas > SIFT_PAGG_MAX_MEAS
+            || nt == 0
+            || nt > PAGG_MAX_TUPLES
+        {
             return None;
         }
-        list = parent;
-        dims.push(l as i16);
-    }
-    let max_nt = if list < 0 {
-        SIFT_PAGG_ROWS_CELLS
-    } else {
-        SIFT_PAGG_ROLLUP_TUPLES
-    };
-    if nt > max_nt {
-        return None;
-    }
-    let mut meas = Vec::with_capacity(nmeas);
-    for _ in 0..nmeas {
-        let l = rd.get_u();
-        if rd.bad || l >= (s.ncols as u64) {
+        let mut dims = Vec::with_capacity(ndims);
+        let mut list = -1i32;
+        for j in 0..ndims {
+            let l = rd.get_u();
+            if rd.bad || l >= (s.ncols as u64) {
+                return None;
+            }
+            let parent = i32::from((*s.cols.add(l as usize)).parent);
+            if j > 0 && list != parent {
+                return None;
+            }
+            list = parent;
+            dims.push(l as i16);
+        }
+        let max_nt = if list < 0 {
+            SIFT_PAGG_ROWS_CELLS
+        } else {
+            SIFT_PAGG_ROLLUP_TUPLES
+        };
+        if nt > max_nt {
             return None;
         }
-        // SAFETY: `l < s.ncols`.
-        let parent = i32::from(unsafe { (*s.cols.add(l as usize)).parent });
-        if parent != list {
-            return None;
+        let mut meas = Vec::with_capacity(nmeas);
+        for _ in 0..nmeas {
+            let l = rd.get_u();
+            if rd.bad || l >= (s.ncols as u64) {
+                return None;
+            }
+            let parent = i32::from((*s.cols.add(l as usize)).parent);
+            if parent != list {
+                return None;
+            }
+            meas.push(l as i16);
         }
-        meas.push(l as i16);
+        Some(OwnedRollupHead {
+            list,
+            nt,
+            measlen,
+            dims,
+            meas,
+        })
     }
-    Some(OwnedRollupHead {
-        list,
-        nt,
-        measlen,
-        dims,
-        meas,
-    })
 }
-
 fn validate_rollup_owned(s: &SiftColSchema, blob: &[u8]) -> Option<OwnedRollupHead> {
     let mut rd = Rd::new(blob);
     let head = read_rollup_head(s, &mut rd)?;
@@ -136,7 +127,6 @@ fn validate_rollup_owned(s: &SiftColSchema, blob: &[u8]) -> Option<OwnedRollupHe
         counts.push(c);
     }
     for &ml in meas {
-        // SAFETY: `ml < s.ncols`.
         let store = unsafe { (*s.cols.add(ml as usize)).store };
         let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
         let mend = if rd.measlen {
@@ -212,11 +202,6 @@ fn validate_rollup_owned(s: &SiftColSchema, blob: &[u8]) -> Option<OwnedRollupHe
     }
     Some(head)
 }
-
-/// Decodes a rollup blob keeping only columns requested in `need` (`sift_cpagg_rollup_decode_need`).
-///
-/// # Safety
-/// `s`, `blob[0..len]`, `mcxt`, optional `need`, and `r` must be valid.
 pub unsafe fn sift_cpagg_rollup_decode_need(
     s: *const SiftColSchema,
     blob: *const u8,
@@ -225,7 +210,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
     need: *const SiftCRollupNeedC,
     r: *mut SiftCRollupC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || r.is_null() {
             return false;
@@ -241,7 +225,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
             slice::from_raw_parts(blob, len as usize),
             need.as_ref(),
         );
-
         let mut rd = Rd::new(raw);
         let Some(head) = read_rollup_head(sr, &mut rd) else {
             return false;
@@ -260,7 +243,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         for (m, &ml) in meas.iter().enumerate() {
             rr.meas[m] = ml;
         }
-
         for (j, &dl) in dims.iter().enumerate() {
             let Some(any) = rd.get_byte() else {
                 return false;
@@ -314,7 +296,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 *slot = prev;
             }
         }
-
         let cnt_ptr = host_alloc(mcxt, nt * size_of::<u32>(), 4, false).cast::<u32>();
         if cnt_ptr.is_null() {
             return false;
@@ -324,7 +305,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         for slot in counts.iter_mut() {
             *slot = rd.get_u() as u32;
         }
-
         for (m, &ml) in meas.iter().enumerate() {
             let store = (*sr.cols.add(ml as usize)).store;
             let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
@@ -354,7 +334,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
             } else {
                 None
             };
-
             let mut nnz = 0u32;
             if want {
                 let Some((nn_ptr, nnz_read)) = rd.read_nn_array(mcxt, nt) else {
@@ -369,7 +348,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                     }
                 }
             }
-
             if fl {
                 if rd.rem() < nt * 8 {
                     return false;
@@ -380,7 +358,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                         return false;
                     }
                     rr.sumf[m] = sf_ptr;
-
                     ptr::copy_nonoverlapping(
                         rd.data.as_ptr().add(rd.pos),
                         sf_ptr.cast::<u8>(),
@@ -402,7 +379,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                     *slot = SiftW128C::from_i128(rd.get_zz128());
                 }
             }
-
             if !want_mm {
                 if fl {
                     if !rd.skip_f8((nnz as usize) * 2) {
@@ -434,14 +410,12 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 rr.min[m] = mn;
                 rr.max[m] = mx;
             }
-
             if let Some(end) = mend
                 && rd.pos != end
             {
                 return false;
             }
         }
-
         if rd.bad || rd.pos != raw.len() {
             return false;
         }
@@ -472,11 +446,6 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         true
     }
 }
-
-/// Decodes a complete rollup blob (`sift_cpagg_rollup_decode`).
-///
-/// # Safety
-/// `s`, `blob[0..len]`, `mcxt`, and `r` must be valid.
 pub unsafe fn sift_cpagg_rollup_decode(
     s: *const SiftColSchema,
     blob: *const u8,
@@ -484,14 +453,8 @@ pub unsafe fn sift_cpagg_rollup_decode(
     mcxt: *mut HostMemCtx,
     r: *mut SiftCRollupC,
 ) -> bool {
-    // SAFETY: forwards to `sift_cpagg_rollup_decode_need`.
     unsafe { sift_cpagg_rollup_decode_need(s, blob, len, mcxt, ptr::null(), r) }
 }
-
-/// Projects a decoded rollup onto one dimension `leaf` (`sift_cpagg_rollup_dim`).
-///
-/// # Safety
-/// `s`, `r`, `mcxt`, and `out` must be valid.
 pub unsafe fn sift_cpagg_rollup_dim(
     _s: *const SiftColSchema,
     r: *const SiftCRollupC,
@@ -499,7 +462,6 @@ pub unsafe fn sift_cpagg_rollup_dim(
     mcxt: *mut HostMemCtx,
     out: *mut SiftCHistDimC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if r.is_null() || out.is_null() {
             return false;
@@ -530,7 +492,6 @@ pub unsafe fn sift_cpagg_rollup_dim(
             }
             a.cmp(&b)
         });
-
         o.key = host_alloc(mcxt, nt * size_of::<i64>(), 8, true).cast::<i64>();
         o.count = host_alloc(mcxt, nt * size_of::<u32>(), 4, true).cast::<u32>();
         for m in 0..(rr.nmeas as usize) {
@@ -543,7 +504,6 @@ pub unsafe fn sift_cpagg_rollup_dim(
                 o.sumf[m] = host_alloc(mcxt, nt * size_of::<f64>(), 8, true).cast::<f64>();
             }
         }
-
         let mut ng = 0usize;
         for (i, &t) in ord.iter().enumerate() {
             let nul = !isnull_j.is_null() && *isnull_j.add(t) != 0;
@@ -558,10 +518,8 @@ pub unsafe fn sift_cpagg_rollup_dim(
                 ng += 1;
             }
             let g = ng - 1;
-
             *o.key.add(g) = *key_j.add(t);
             *o.count.add(g) += *rr.count.add(t);
-
             for m in 0..(rr.nmeas as usize) {
                 let r_nn = *rr.nn[m].add(t);
                 let o_nn = *o.nn[m].add(g);
@@ -585,7 +543,6 @@ pub unsafe fn sift_cpagg_rollup_dim(
         true
     }
 }
-
 pub(crate) fn leaves_inner(
     s: &SiftColSchema,
     blob: &[u8],
@@ -628,11 +585,6 @@ pub(crate) fn leaves_inner(
     }
     true
 }
-
-/// Marks leaves referenced by cube & element blobs in `need[0..s.ncols]` (`sift_cpagg_leaves`).
-///
-/// # Safety
-/// `s`, `need[0..s.ncols]`, and byte slices must be valid.
 pub unsafe extern "C" fn sift_cpagg_leaves(
     s: *const SiftColSchema,
     blob: *const u8,
@@ -641,7 +593,6 @@ pub unsafe extern "C" fn sift_cpagg_leaves(
     elen: u32,
     need: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || need.is_null() {
             return false;
@@ -656,14 +607,12 @@ pub unsafe extern "C" fn sift_cpagg_leaves(
         leaves_inner(sr, cb, eb, ns)
     }
 }
-
 fn spec_of_blobs(
     s: &SiftColSchema,
     blob: &[u8],
     eblob: &[u8],
     format: i32,
 ) -> Option<SiftCPaggSpecC> {
-    // SAFETY: zero-initialized plain C struct.
     let mut spec: SiftCPaggSpecC = unsafe { core::mem::zeroed() };
     spec.fixed = true;
     spec.rfixed = true;
@@ -723,7 +672,6 @@ fn spec_of_blobs(
     }
     Some(spec)
 }
-
 unsafe fn read_minmax_pair<T: Copy, F>(
     rd: &mut Rd<'_>,
     mcxt: *mut HostMemCtx,
@@ -734,7 +682,6 @@ unsafe fn read_minmax_pair<T: Copy, F>(
 where
     F: FnMut(&mut Rd<'_>) -> Option<T>,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mn_ptr =
             host_alloc(mcxt, nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
@@ -757,7 +704,6 @@ where
         Some((mn_ptr, mx_ptr))
     }
 }
-
 type CheckCtx<'a> = (
     &'a SiftColSchema,
     &'a [SiftCPaggColC],
@@ -765,7 +711,6 @@ type CheckCtx<'a> = (
     &'a [u8],
     SiftCPaggSpecC,
 );
-
 unsafe fn open_check_ctx<'a>(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
@@ -775,29 +720,21 @@ unsafe fn open_check_ctx<'a>(
     elen: u32,
     format: c_int,
 ) -> Option<CheckCtx<'a>> {
-    if s.is_null() || cols.is_null() {
-        return None;
-    }
-    // SAFETY: caller guarantees valid `s`, `cols`, `blob`, `eblob`.
-    let sr = unsafe { &*s };
-    let ncols = sr.ncols.max(0) as usize;
-    // SAFETY: `cols` holds `ncols` entries.
-    let cslice = unsafe { slice::from_raw_parts(cols, ncols) };
-    // SAFETY: `blob` and `eblob` hold `len` and `elen` readable bytes.
-    let (cb, eb) = unsafe {
-        (
+    unsafe {
+        if s.is_null() || cols.is_null() {
+            return None;
+        }
+        let sr = &*s;
+        let ncols = sr.ncols.max(0) as usize;
+        let cslice = slice::from_raw_parts(cols, ncols);
+        let (cb, eb) = (
             crate::core::slice_or_empty(blob, len),
             crate::core::slice_or_empty(eblob, elen),
-        )
-    };
-    let spec = spec_of_blobs(sr, cb, eb, format)?;
-    Some((sr, cslice, cb, eb, spec))
+        );
+        let spec = spec_of_blobs(sr, cb, eb, format)?;
+        Some((sr, cslice, cb, eb, spec))
+    }
 }
-
-/// Rebuilds preagg blobs matching stored schema/dims/rollups (`sift_cpagg_cube_like`).
-///
-/// # Safety
-/// All pointers must be valid per `src/col/f1/portable.h`.
 pub unsafe extern "C" fn sift_cpagg_cube_like(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
@@ -810,32 +747,27 @@ pub unsafe extern "C" fn sift_cpagg_cube_like(
     out: *mut c_void,
     eout: *mut c_void,
 ) -> bool {
-    if s.is_null() || cols.is_null() || out.is_null() {
-        return false;
+    unsafe {
+        if s.is_null() || cols.is_null() || out.is_null() {
+            return false;
+        }
+        let Some((sr, cslice, cb, eb, spec)) =
+            open_check_ctx(s, cols, blob, len, eblob, elen, format)
+        else {
+            return false;
+        };
+        let (again, eagain) =
+            build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0 && !eout.is_null());
+        if !again.is_empty() {
+            let _ = si_append(out, &again);
+        }
+        if elen > 0 && !eout.is_null() && !eagain.is_empty() {
+            let _ = si_append(eout, &eagain);
+        }
+        let _ = (cb, eb);
+        true
     }
-    // SAFETY: caller guarantees valid `s`, `cols`, `blob`, `eblob`.
-    let Some((sr, cslice, cb, eb, spec)) =
-        (unsafe { open_check_ctx(s, cols, blob, len, eblob, elen, format) })
-    else {
-        return false;
-    };
-    let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0 && !eout.is_null());
-    if !again.is_empty() {
-        // SAFETY: `out` is a valid `StringInfo`.
-        let _ = unsafe { si_append(out, &again) };
-    }
-    if elen > 0 && !eout.is_null() && !eagain.is_empty() {
-        // SAFETY: `eout` is a valid `StringInfo`.
-        let _ = unsafe { si_append(eout, &eagain) };
-    }
-    let _ = (cb, eb);
-    true
 }
-
-/// Verifies stored cube & element blobs byte-for-byte against unit columns (`sift_cpagg_check`).
-///
-/// # Safety
-/// All pointers must be valid per `src/col/f1/portable.h`.
 pub unsafe extern "C" fn sift_cpagg_check(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
@@ -846,7 +778,6 @@ pub unsafe extern "C" fn sift_cpagg_check(
     elen: u32,
     format: c_int,
 ) -> bool {
-    // SAFETY: caller guarantees valid `s`, `cols`, `blob`, `eblob`.
     let Some((sr, cslice, cb, eb, spec)) =
         (unsafe { open_check_ctx(s, cols, blob, len, eblob, elen, format) })
     else {
@@ -855,11 +786,6 @@ pub unsafe extern "C" fn sift_cpagg_check(
     let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0);
     again.as_slice() == cb && eagain.as_slice() == eb
 }
-
-/// Verifies stored exception blobs byte-for-byte (`sift_cpagg_check_excepts`).
-///
-/// # Safety
-/// All pointers must be valid per `src/col/f1/portable.h`.
 pub unsafe extern "C" fn sift_cpagg_check_excepts(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
@@ -875,7 +801,6 @@ pub unsafe extern "C" fn sift_cpagg_check_excepts(
     xeblob: *const u8,
     xelen: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if xlen == 0 {
             return xelen == 0;

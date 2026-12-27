@@ -1,9 +1,3 @@
-//! Rust orchestration for `col_delta` chain_out, latest_of, modify_verdict,
-//! disk_abort/finish, and fold/trail helpers.
-
-use core::ffi::c_void;
-use core::ptr;
-
 use crate::cd::api::{sift_col_delta_carry_end, sift_col_delta_carry_feed};
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaCompactPlan, CSiftColDeltaPageSource, CSiftColDeltaRemap,
@@ -12,48 +6,32 @@ use crate::cd::compact::{
 use crate::cd::epq::CSiftColDeltaLast;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::host::sift_col_delta_batch_free;
-use sift_pg_core::sys::common::CFullTransactionId;
-
 use crate::leaf::cd_disk::cd_disk_release_and_free;
-use crate::leaf::cd_exec::cd_chain_out_alloc;
-use crate::leaf::cd_exec::cd_chain_out_append_page;
-use crate::leaf::cd_exec::cd_chain_out_disk_ptr;
-use crate::leaf::cd_exec::cd_chain_out_drop;
-use crate::leaf::cd_exec::cd_chain_out_prep_feed;
-use crate::leaf::cd_exec::cd_chain_out_take_carry;
-use crate::leaf::cd_exec::cd_latest_of_into;
-use crate::leaf::cd_exec::cd_modify_verdict_into;
-
+use crate::leaf::cd_exec::{
+    cd_chain_out_alloc, cd_chain_out_append_page, cd_chain_out_disk_ptr, cd_chain_out_drop,
+    cd_chain_out_prep_feed, cd_chain_out_take_carry, cd_latest_of_into, cd_modify_verdict_into,
+};
+use core::ffi::c_void;
+use core::ptr;
+use sift_pg_core::sys::common::CFullTransactionId;
 unsafe extern "C" fn chain_out_page_cb(ctx: *mut c_void, p: *mut CSiftColDeltaBatch) {
-    // SAFETY: appends batch page via disk writer and frees batch.
     unsafe {
         cd_chain_out_append_page(ctx, p);
         sift_col_delta_batch_free(p);
     }
 }
-
-/// Direct C-ABI entrypoint `sift_col_delta_chain_out_begin`.
-///
-/// # Safety
-/// `r`, `e`, and `a` must be valid.
 pub unsafe fn sift_col_delta_chain_out_begin(
     r: *mut c_void,
     e: *const c_void,
     a: &mut CSiftColDeltaAnchor,
 ) -> *mut c_void {
     let mut carry_slot = ptr::null_mut();
-    // SAFETY: allocates `SiftColDeltaChainOut` in PG context and attaches Rust carry.
     unsafe {
         let o = cd_chain_out_alloc(r, e, a, chain_out_page_cb, &mut carry_slot);
         *carry_slot = sift_col_delta_carry_begin(chain_out_page_cb, o).cast();
         o
     }
 }
-
-/// Direct C-ABI entrypoint `sift_col_delta_chain_out_feed`.
-///
-/// # Safety
-/// Pointers must match `sift_col_delta_chain_out_feed` C signature.
 pub unsafe fn sift_col_delta_chain_out_feed(
     o: *mut c_void,
     p: *const CSiftColDeltaCompactPlan,
@@ -61,19 +39,12 @@ pub unsafe fn sift_col_delta_chain_out_feed(
     next: CFullTransactionId,
     rm: *const CSiftColDeltaRemap,
 ) {
-    // SAFETY: reserves page generations and feeds carry.
     unsafe {
         let carry = cd_chain_out_prep_feed(o, (*s).npages, next).cast::<SiftColDeltaCarryRs>();
         sift_col_delta_carry_feed(carry, p, s, next, rm);
     }
 }
-
-/// Direct C-ABI entrypoint `sift_col_delta_chain_out_seal`.
-///
-/// # Safety
-/// `o` must be valid.
 pub unsafe fn sift_col_delta_chain_out_seal(o: *mut c_void) {
-    // SAFETY: takes carry pointer and seals carry.
     unsafe {
         let carry = cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
         if !carry.is_null() {
@@ -81,13 +52,7 @@ pub unsafe fn sift_col_delta_chain_out_seal(o: *mut c_void) {
         }
     }
 }
-
-/// Direct C-ABI entrypoint `sift_col_delta_chain_out_free`.
-///
-/// # Safety
-/// `o` must be valid.
 pub unsafe fn sift_col_delta_chain_out_free(o: *mut c_void) {
-    // SAFETY: frees unsealed carry if present and frees `o`.
     unsafe {
         let carry = cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
         if !carry.is_null() {
@@ -96,42 +61,19 @@ pub unsafe fn sift_col_delta_chain_out_free(o: *mut c_void) {
         cd_chain_out_drop(o);
     }
 }
-
-/// Direct C-ABI entrypoint `sift_col_delta_chain_out_disk`.
-///
-/// # Safety
-/// `o` must be valid.
 pub unsafe fn sift_col_delta_chain_out_disk(o: *mut c_void) -> *mut c_void {
-    // SAFETY: returns `&o->d`.
     unsafe { cd_chain_out_disk_ptr(o) }
 }
-
-/// Direct C-ABI entrypoint `sift_col_delta_disk_abort`.
-///
-/// # Safety
-/// `d` may be null or a valid `SiftColDeltaDiskChain *`.
 pub unsafe fn sift_col_delta_disk_abort(d: *mut c_void) {
     if !d.is_null() {
-        // SAFETY: releases uncommitted allocated blocks quietly and frees tracked arrays.
         unsafe { cd_disk_release_and_free(d, true) };
     }
 }
-
-/// Direct C-ABI entrypoint `sift_col_delta_disk_finish`.
-///
-/// # Safety
-/// `d` may be null or a valid `SiftColDeltaDiskChain *`.
 pub unsafe fn sift_col_delta_disk_finish(d: *mut c_void) {
     if !d.is_null() {
-        // SAFETY: releases replaced blocks quietly and frees tracked arrays.
         unsafe { cd_disk_release_and_free(d, false) };
     }
 }
-
-/// Direct C-ABI entrypoint `sift_col_delta_latest_of`.
-///
-/// # Safety
-/// `r` and `l` must be valid.
 pub unsafe fn sift_col_delta_latest_of(
     r: *mut c_void,
     l: *const c_void,
@@ -142,15 +84,9 @@ pub unsafe fn sift_col_delta_latest_of(
         xid: 0,
         cid: 0,
     };
-    // SAFETY: reads latest column-delta writer for `(r, l, t)`.
     unsafe { cd_latest_of_into(r, l, t, &mut last) };
     last
 }
-
-/// Helper for `sift_col_delta_modify_verdict` writing into caller's `SiftColDeltaVerdict *`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_tbl_cd_modify_verdict_into(
     r: *mut c_void,
     l: *const c_void,
@@ -159,7 +95,6 @@ pub unsafe fn sift_tbl_cd_modify_verdict_into(
     s: *mut c_void,
     out: *mut c_void,
 ) {
-    // SAFETY: reads latest writer and judges modify verdict.
     unsafe {
         let last = sift_col_delta_latest_of(r, l, t);
         cd_modify_verdict_into(r, l, t, c, s, &last, out);

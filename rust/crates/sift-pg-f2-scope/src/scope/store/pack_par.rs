@@ -1,35 +1,27 @@
-//! Parallel chunk packing workers and core sub-chunk packers replacing the first
-//! half of `src/col/f2/scope/pack_par.c`.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use core::{ptr, slice};
-use sift_pg_base::host_result;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_PLANES};
-use sift_f2_wire::page::crc32c;
-use sift_host::SiftError;
-
 use super::{CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, host_palloc};
 use crate::c::{sift_host_colz_bound, sift_host_interrupt_pending, sift_host_zstd_compress};
 use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
 use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
 use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_meta;
-use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::chunk::tree_types::CScopeSubChunk;
-use crate::scope::store::chunk::tree_types::CScopeSubIndexPatch;
-
+use crate::scope::store::chunk::tree_types::{
+    CScopeChunkReader, CScopeSubChunk, CScopeSubIndexPatch,
+};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::{ptr, slice};
 pub(crate) use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_PLANES};
+use sift_f2_wire::page::crc32c;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(crate) const SIFT_SCOPE_PACK_WINDOW_MAX: usize = 64 << 20;
-
 pub(crate) use super::pg_leaf::{
     sift_f2b_hook_log_pub_live, sift_pg_pack_budget as sift_f2b_hook_pack_budget,
     sift_pg_pack_threads as sift_f2b_hook_pack_threads,
     sift_pg_par_pool_run as sift_f2b_hook_par_pool_run,
 };
-
 #[inline]
 pub(crate) fn par_raw_read(
     s: *const CSiftScopeSection,
@@ -39,16 +31,13 @@ pub(crate) fn par_raw_read(
     if dst.is_empty() {
         return Ok(());
     }
-    // SAFETY: `s` is a valid `const SiftScopeSection *`.
     let sec = unsafe { &*s };
     if !sec.p.is_null() {
-        // SAFETY: `sec.p` covers `off..off+dst.len()`.
         unsafe { ptr::copy_nonoverlapping(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len()) };
         return Ok(());
     }
     unsafe { super::read_section_into(s, off, dst.len() as u64, dst.as_mut_ptr().cast()) }
 }
-
 #[derive(Copy, Clone, Default)]
 pub(crate) struct PackedSub {
     pub(crate) len: u32,
@@ -57,7 +46,6 @@ pub(crate) struct PackedSub {
     pub(crate) planes: bool,
     pub(crate) reused: bool,
 }
-
 impl PackedSub {
     pub(crate) fn payload<'a>(
         &self,
@@ -73,7 +61,6 @@ impl PackedSub {
         }
     }
 }
-
 pub(crate) struct PackWindow {
     pub(crate) raw: *const u8,
     pub(crate) start: u64,
@@ -94,13 +81,11 @@ pub(crate) struct PackWindow {
     pub(crate) next: AtomicU32,
     pub(crate) stop: AtomicBool,
 }
-
 #[inline]
 pub(crate) fn queue_next(next: &AtomicU32, stop: &AtomicBool, n: u32, thread: i32) -> Option<u32> {
     if stop.load(Ordering::Relaxed) {
         return None;
     }
-    // SAFETY: single volatile load on leader thread (`thread == 0`).
     if thread == 0 && unsafe { sift_host_interrupt_pending() } {
         stop.store(true, Ordering::Relaxed);
         return None;
@@ -108,9 +93,7 @@ pub(crate) fn queue_next(next: &AtomicU32, stop: &AtomicBool, n: u32, thread: i3
     let i = next.fetch_add(1, Ordering::Relaxed);
     (i < n).then_some(i)
 }
-
 fn pack_one(w: &PackWindow, thread: i32, i: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u32;
         let off = i * chunk_b;
@@ -118,7 +101,6 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
         let raw_ptr = w.raw.add(off as usize);
         let raw_slice = slice::from_raw_parts(raw_ptr, len as usize);
         let crc = crc32c(raw_slice);
-
         if !w.old_idx.is_null() {
             let g = w.base_sub + i;
             if g < w.old_nsub {
@@ -145,12 +127,10 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
                         planes: false,
                         reused: true,
                     };
-
                     return;
                 }
             }
         }
-
         let planes_ptr = if w.planes.is_null() {
             ptr::null_mut()
         } else {
@@ -188,7 +168,6 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
         } else {
             0
         };
-
         *w.subs.add(i as usize) = PackedSub {
             len,
             clen: out_clen,
@@ -198,29 +177,22 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
         };
     }
 }
-
 unsafe extern "C" fn pack_stop_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to live `PackWindow`.
     let w = unsafe { &*(arg.cast::<PackWindow>()) };
     w.stop.store(true, Ordering::Relaxed);
 }
-
 unsafe extern "C" fn pack_loop_cb(thread: i32, arg: *mut c_void) {
-    // SAFETY: `arg` points to live `PackWindow`.
     let w = unsafe { &*(arg.cast::<PackWindow>()) };
     while let Some(i) = queue_next(&w.next, &w.stop, w.nsub, thread) {
         pack_one(w, thread, i);
     }
 }
-
 pub(crate) fn pack_slots(count: u32, cap: usize, planes: bool) -> u32 {
     let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
     let slot = cap + size_of::<PackedSub>() + SIFT_SCOPE_CHUNK_BYTES * if planes { 2 } else { 1 };
     (count as usize).min((budget / slot).max(1)) as u32
 }
-
 pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         w.next.store(0, Ordering::Relaxed);
         w.stop.store(false, Ordering::Relaxed);
@@ -228,7 +200,6 @@ pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), S
             pack_loop_cb(0, core::ptr::from_mut(w).cast());
             return Ok(());
         }
-
         host_result!(sift_f2b_hook_par_pool_run(
             nthreads,
             pack_loop_cb,
@@ -237,7 +208,6 @@ pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), S
         ))
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_sub(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -251,7 +221,6 @@ pub(crate) fn emit_sub(
     crc: u32,
 ) -> Result<CScopeSubChunk, SiftError> {
     let (mut sub_abs_off, mut has_mark, mut has_mark_reused, mut _rr) = (0u64, false, false, false);
-    // SAFETY: reads `out` metadata.
     unsafe {
         sift_f2b_hook_write_meta(
             out,
@@ -298,7 +267,6 @@ pub(crate) fn emit_sub(
         crc,
     })
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pack_subs_core(
     raw_obj: *const CSiftScopeSection,
@@ -312,7 +280,6 @@ pub(crate) fn pack_subs_core(
     raw_crc_out: *mut u32,
     patch: *mut CScopeSubIndexPatch,
 ) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
         let nsub64 = if raw_len == 0 {
@@ -335,7 +302,6 @@ pub(crate) fn pack_subs_core(
         let idx_bytes = (nsub.max(1) as usize) * size_of::<CScopeSubChunk>();
         let index_ptr = host_palloc(idx_bytes, true)?.cast::<CScopeSubChunk>();
         let index = slice::from_raw_parts_mut(index_ptr, nsub.max(1) as usize);
-
         let mut raw = vec![0u8; (wsubs as usize) * SIFT_SCOPE_CHUNK_BYTES];
         let mut slots = vec![0u8; (wsubs as usize) * cap];
         let mut planes = if nspans > 0 {
@@ -350,7 +316,6 @@ pub(crate) fn pack_subs_core(
         } else {
             Vec::new()
         };
-
         let (base_off, idx_off): (u64, u64);
         let mut si_len = 0u64;
         if !wr_out.is_null() {
@@ -383,7 +348,6 @@ pub(crate) fn pack_subs_core(
             idx_off = 4;
             si_len = init_bytes;
         }
-
         let mut first = 0u32;
         while first < nsub {
             crate::pg::check_interrupts()?;
@@ -453,7 +417,6 @@ pub(crate) fn pack_subs_core(
             }
             first += wsubs;
         }
-
         if !raw_crc_out.is_null() {
             let crc_val = if nsub == 1 {
                 index[0].crc
@@ -491,11 +454,6 @@ pub(crate) fn pack_subs_core(
         Ok(si_len)
     }
 }
-
-/// Replaces `sift_scope_pack_subs_to` (`src/col/f2/scope/pack_par.c`).
-///
-/// # Safety
-/// All non-optional pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_pack_subs_to(
     raw_obj: *const CSiftScopeSection,
     start: u64,
@@ -523,8 +481,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_subs_to(
     *plen_out = plen;
     Ok(())
 }
-
-/// Replaces `sift_scope_pack_par_ready` (`src/col/f2/scope/pack_par.c`).
 pub(crate) fn sift_scope_pack_par_ready(nitems: u32) -> bool {
     sift_f2b_hook_pack_threads(nitems) >= 2
 }

@@ -1,10 +1,5 @@
 use super::lookup::{decode_part_to_acc, mw_copy_part_verbatim};
 use super::*;
-
-/// FFI entrypoint for `sift_mpost_merge_sources`.
-///
-/// # Safety
-/// `job`, `out_pool`, `out_sec`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     job: *const c_void,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
@@ -12,20 +7,15 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_mpost_read(6);
         ptr::write_bytes(out_sec, 0, 1);
         *ok_out = true;
-
         let mut nsrc = 0u32;
         let mut srcs: *const *const c_void = ptr::null();
         let mut metas: *const *const SiftScopeMetaC = ptr::null();
-        let mut part_source = ptr::null();
-        let mut has_part_source = false;
-        let mut parts = ptr::null();
-        let mut part_ids = ptr::null();
-        let mut nparts = 0u32;
+        let (mut part_source, mut has_part_source) = (ptr::null(), false);
+        let (mut parts, mut part_ids, mut nparts) = (ptr::null(), ptr::null(), 0u32);
         crate::try_status!(sift_f2a_merge_job_mpost_info(
             job.cast(),
             &mut nsrc,
@@ -57,7 +47,6 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             free_job_tmp(srcs, metas);
             return SiftStatus::Ok;
         }
-
         let mut acc = MaybeUninit::<SiftMpostAccC>::zeroed();
         let mut budget = SiftScopePoolBudgetC {
             used: 0,
@@ -72,11 +61,9 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             return st;
         }
         let acc = acc.assume_init_mut();
-
         let psz = size_of::<SiftMemberPostPartC>() as u64;
         let mut ok = true;
         let mut status = SiftStatus::Ok;
-
         for s in 0..(nsrc as usize) {
             if !ok || !status.is_ok() {
                 break;
@@ -143,7 +130,6 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                     nspans: 0,
                     pad1: 0,
                 };
-
                 sift_mpost_build_layout(
                     sp.part_id,
                     mp.as_ptr(),
@@ -151,7 +137,6 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                     mr.hdr.nparts,
                     &mut spl,
                 );
-
                 match decode_part_to_acc(&mr.member_postings, &sh, &sp, &spl, msrc, acc, err) {
                     Ok(v) => ok = v,
                     Err(st) => status = st,
@@ -159,7 +144,6 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                 pfree(spl.spans);
             }
         }
-
         if status.is_ok() && ok {
             status = sift_rs_f2a_mpost_finish_source(
                 acc,
@@ -180,7 +164,6 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
         SiftStatus::Ok
     }
 }
-
 unsafe fn decode_meta_part(
     m: *const SiftScopeMetaC,
     pid: u64,
@@ -189,7 +172,6 @@ unsafe fn decode_meta_part(
     acc: *mut SiftMpostAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = {
             sift_f2a_phase_visit_mpost_read(7);
@@ -219,11 +201,6 @@ unsafe fn decode_meta_part(
         res
     }
 }
-
-/// FFI entrypoint for `sift_mpost_refresh_merge`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     old: *const SiftScopeMetaC,
     fresh: *const SiftScopeMetaC,
@@ -233,7 +210,6 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (oldr, freshr) = {
             sift_f2a_phase_visit_mpost_read(8);
@@ -243,8 +219,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         };
         let has_old = oldr.member_postings.len > 0;
         let has_fresh = freshr.member_postings.len > 0;
-        let mut oh = SiftMemberPostHdrC::default();
-        let mut fh = SiftMemberPostHdrC::default();
+        let (mut oh, mut fh) = (SiftMemberPostHdrC::default(), SiftMemberPostHdrC::default());
         let check_and_read_hdr =
             |sec: &SiftScopeSectionC, hdr: &mut SiftMemberPostHdrC| -> Result<bool, SiftStatus> {
                 let mut chk = false;
@@ -268,9 +243,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                 Err(st) => return st,
             }
         }
-        let mut parts = ptr::null();
-        let mut part_ids = ptr::null();
-        let mut nparts = 0u32;
+        let (mut parts, mut part_ids, mut nparts) = (ptr::null(), ptr::null(), 0u32);
         sift_f2a_refresh_job_mpost_info(job, &mut parts, &mut part_ids, &mut nparts);
         if (!has_old && !has_fresh) || nparts == 0 {
             *ok_out = true;
@@ -281,9 +254,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             *ok_out = true;
             return SiftStatus::Ok;
         }
-
-        let mut out_limit = 0u64;
-        let mut out_shared = ptr::null_mut();
+        let (mut out_limit, mut out_shared) = (0u64, ptr::null_mut());
         sift_f2a_scpool_meta(out_pool, &mut out_limit, &mut out_shared);
         let mut w = MaybeUninit::<SiftMpostWriterC>::zeroed();
         let mcxt = sift_host_current_mcxt();
@@ -295,7 +266,6 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             err
         ));
         let w = w.assume_init_mut();
-
         let psz = size_of::<SiftMemberPostPartC>() as u64;
         let find_part = |sec: &SiftScopeSectionC,
                          h: &SiftMemberPostHdrC,
@@ -320,7 +290,6 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         };
         let mut ok = true;
         let mut status = SiftStatus::Ok;
-
         for &pid in &live_pids {
             if !ok || !status.is_ok() {
                 break;
@@ -349,7 +318,6 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             } else {
                 false
             };
-
             let mut new_pl = SiftMpostLayoutC {
                 part_id: 0,
                 gen_hash: 0,
@@ -365,7 +333,6 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             } else {
                 0
             };
-
             let verbatim_src = if in_old
                 && op.ngranules == new_pl.ngranules
                 && op.part_gen_hash == new_pl.gen_hash
@@ -474,7 +441,6 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             }
             pfree(new_pl.spans);
         }
-
         if status.is_ok() && ok && w.nparts > 0 {
             status = sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec, err);
         }

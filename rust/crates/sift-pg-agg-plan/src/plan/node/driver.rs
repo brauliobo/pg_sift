@@ -1,33 +1,16 @@
-//! Thin C-ABI state-machine driver for `src/agg/exec.c`, backed by
-//! `#![forbid(unsafe_code)]` `sift_agg_vexpr::exec_ops`.
-//!
-//! All PostgreSQL-throwing calls go through the C host switch (`SIFT_HOST_TRY` in
-//! `src/agg/exec.c`) so zero `siglongjmp` unwinds ever cross a Rust stack frame.
-
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::plan::consts::SAGG_OUT_KEY;
+use crate::plan::fuse::cohort::cohort_owner;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
-use sift_agg_vexpr::exec::FoldStatsInput;
-use sift_agg_vexpr::exec::agg_fusable_ok;
-use sift_agg_vexpr::exec::arm_budget_share;
-use sift_agg_vexpr::exec::compute_stat_deltas;
-use sift_agg_vexpr::exec::exec_source_count;
-use sift_agg_vexpr::exec::fusable_source_ok;
-use sift_agg_vexpr::exec::partition_fused_arms;
-use sift_agg_vexpr::exec::rank_star_arms;
-use sift_agg_vexpr::exec::rows_skip_for_spec;
+use sift_agg_vexpr::exec::{
+    FoldStatsInput, agg_fusable_ok, arm_budget_share, compute_stat_deltas, exec_source_count,
+    fusable_source_ok, partition_fused_arms, rank_star_arms, rows_skip_for_spec,
+};
 use sift_host::SiftError;
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::fuse::cohort::cohort_owner;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
-
-use crate::plan::consts::SAGG_OUT_KEY;
-
 pub use sift_pg_agg_exec::scan::stats::CSiftAggParSummary;
-
-/// C-ABI argument block for the C host switch (`SIFT_HOST_TRY` in `src/agg/exec.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CExecArgs {
@@ -46,7 +29,6 @@ pub struct CExecArgs {
     pub flag_b: bool,
     pub flag_c: bool,
 }
-
 impl Default for CExecArgs {
     fn default() -> Self {
         Self {
@@ -67,7 +49,6 @@ impl Default for CExecArgs {
         }
     }
 }
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum ExecNodeOp {
@@ -96,36 +77,30 @@ pub enum ExecNodeOp {
     Rescan = 24,
     ParEstimate = 25,
 }
-
 use crate::plan::node::scan::exec_host;
-
 #[inline]
 fn exec_op(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
     exec_host(op, a)
 }
-
-/// Computes `star_open_rank` directly from `CSiftAggSpec`.
 #[inline]
 unsafe fn spec_star_rank(spec: *const CSiftAggSpec, has_star: bool) -> i32 {
-    if !has_star || spec.is_null() {
-        return -1;
+    unsafe {
+        if !has_star || spec.is_null() {
+            return -1;
+        }
+        let ext = (*spec).ext;
+        if ext.is_null() {
+            return -1;
+        }
+        let xr = &*ext;
+        let ndims = (xr.ndims.max(0) as usize).min(xr.dim.len());
+        let mut npay = 0i32;
+        for d in &xr.dim[..ndims] {
+            npay += d.npay;
+        }
+        npay
     }
-    // SAFETY: `spec` is valid when non-null.
-    let ext = unsafe { (*spec).ext };
-    if ext.is_null() {
-        return -1;
-    }
-    // SAFETY: `ext` is valid when non-null; `ndims <= SIFT_STAR_MAX_DIMS`.
-    let xr = unsafe { &*ext };
-    let ndims = (xr.ndims.max(0) as usize).min(xr.dim.len());
-    let mut npay = 0i32;
-    for d in &xr.dim[..ndims] {
-        npay += d.npay;
-    }
-    npay
 }
-
-/// Pure eligibility helper reading `CSiftAggSpec` directly (`agg_fusable` + `fusable_source`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn exec_fusable_spec(
     spec: *const CSiftAggSpec,
@@ -135,36 +110,34 @@ pub unsafe fn exec_fusable_spec(
     has_unnest_arms: bool,
     has_star: bool,
 ) -> bool {
-    // SAFETY: `spec` is null-checked before reading.
-    let Some(sp) = (unsafe { spec.as_ref() }) else {
-        return false;
-    };
-    let has_ext = !sp.ext.is_null();
-    // SAFETY: `sp.ext` is valid when non-null.
-    let unnest = has_ext && unsafe { (*sp.ext).unnest };
-    let src_ok = fusable_source_ok(
-        has_ext,
-        unnest,
-        sp.nparts,
-        sp.is_table,
-        has_unnest_arms,
-        has_star,
-    );
-    agg_fusable_ok(
-        is_par_worker,
-        nsources,
-        sp.part_finish,
-        sp.tid_range,
-        !sp.scope_weights.is_null(),
-        fuse_arm_ok,
-        src_ok,
-        sp.text_indexoid != 0,
-        sp.rows,
-        sp.topk,
-    )
+    unsafe {
+        let Some(sp) = spec.as_ref() else {
+            return false;
+        };
+        let has_ext = !sp.ext.is_null();
+        let unnest = has_ext && (*sp.ext).unnest;
+        let src_ok = fusable_source_ok(
+            has_ext,
+            unnest,
+            sp.nparts,
+            sp.is_table,
+            has_unnest_arms,
+            has_star,
+        );
+        agg_fusable_ok(
+            is_par_worker,
+            nsources,
+            sp.part_finish,
+            sp.tid_range,
+            !sp.scope_weights.is_null(),
+            fuse_arm_ok,
+            src_ok,
+            sp.text_indexoid != 0,
+            sp.rows,
+            sp.topk,
+        )
+    }
 }
-
-/// Projects row Top-N output columns (`agg_next_row` non-batch path).
 pub unsafe fn exec_project_row_out(
     spec: *const CSiftAggSpec,
     rows: *const c_void,
@@ -173,7 +146,6 @@ pub unsafe fn exec_project_row_out(
     values: *mut u64,
     isnull: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(sp) = spec.as_ref() else {
             return;
@@ -190,15 +162,12 @@ pub unsafe fn exec_project_row_out(
                 vals[i] = crate::hooks::sift_agg_rows_key(rows, o.at, &mut nulls[i]);
             } else {
                 let at = o.at.max(0) as usize;
-
                 vals[i] = *totals.add(at);
                 nulls[i] = *totals_null.add(at);
             }
         }
     }
 }
-
-/// Drives `agg_begin` (`src/agg/exec.c`).
 pub fn exec_begin_run(
     st: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -211,7 +180,6 @@ pub fn exec_begin_run(
         ..CExecArgs::default()
     };
     exec_op(ExecNodeOp::BeginInit as u32, &mut a)?;
-    // SAFETY: `a.ptr_b` is the unpacked `CSiftAggSpec`.
     let sp = unsafe { &*a.ptr_b.cast::<CSiftAggSpec>() };
     let nsources = exec_source_count(sp.parts_none, sp.nparts);
     let mut s = CExecArgs {
@@ -266,8 +234,6 @@ pub fn exec_begin_run(
     };
     exec_op(ExecNodeOp::BeginStarAndTail as u32, &mut fin)
 }
-
-/// Drives `exec_agg_bind_params` (`src/agg/exec.c`).
 pub fn exec_bind_params_run(st: *mut c_void) -> Result<(), SiftError> {
     let mut a = CExecArgs {
         st,
@@ -275,7 +241,6 @@ pub fn exec_bind_params_run(st: *mut c_void) -> Result<(), SiftError> {
     };
     exec_op(ExecNodeOp::BindParams as u32, &mut a)
 }
-
 fn run_fused_inner(
     st: *mut c_void,
     cohort: *mut c_void,
@@ -301,7 +266,6 @@ fn run_fused_inner(
             ..CExecArgs::default()
         };
         exec_op(ExecNodeOp::FusedInfo as u32, &mut q)?;
-        // SAFETY: `q.ptr_b` is `owner->spec` (`*const CSiftAggSpec`).
         ranks[i] = unsafe { spec_star_rank(q.ptr_b.cast::<CSiftAggSpec>(), q.flag_c) };
         detached[i] = q.flag_b;
     }
@@ -378,7 +342,6 @@ fn run_fused_inner(
         &mut run_a,
     )
 }
-
 fn run_rows_inner(
     st: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -417,8 +380,6 @@ fn run_rows_inner(
     };
     exec_op(ExecNodeOp::RunRowsFinish as u32, &mut fin)
 }
-
-/// Drives `agg_run` + `agg_run_scan` + `agg_run_fused` + `agg_run_rows` (`src/agg/exec.c`).
 pub fn exec_run_run(
     st: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -426,7 +387,6 @@ pub fn exec_run_run(
     let mut p0 = CExecArgs::default();
     exec_op(ExecNodeOp::PacerBegin as u32, &mut p0)?;
     let (sampled, t0) = (p0.flag_a, p0.i64_a);
-
     let mut prep = CExecArgs {
         st,
         ptr_a: estate.cast(),
@@ -459,8 +419,6 @@ pub fn exec_run_run(
             exec_op(ExecNodeOp::RunSingleAndTopk as u32, &mut tk)
         })
     };
-
-    // SAFETY: `prep.ptr_b` is the saved PG MemoryContext.
     unsafe { sift_r3_mcxt_switch(prep.ptr_b.cast::<sift_abi::HostMemCtx>()) };
     scan_res?;
     if sampled {
@@ -472,14 +430,11 @@ pub fn exec_run_run(
     }
     Ok(())
 }
-
-/// Drives `agg_end` + `agg_fold_stats` + `agg_run_end` (`src/agg/exec.c`).
 pub unsafe fn exec_end_run(
     st: *mut c_void,
     stats: *const CSiftAggScanStats,
     ran: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `ps` is zero-initialized POD matching `SiftAggParSummary`.
     let mut ps: CSiftAggParSummary = unsafe { core::mem::zeroed() };
     let mut cs = CExecArgs {
         st,
@@ -488,7 +443,6 @@ pub unsafe fn exec_end_run(
         ..CExecArgs::default()
     };
     exec_op(ExecNodeOp::EndStatsAndTeardown as u32, &mut cs)?;
-    // SAFETY: `stats` is a valid readable `CSiftAggScanStats`.
     let s = unsafe { &*stats };
     let inp = FoldStatsInput {
         ran,
@@ -545,8 +499,6 @@ pub unsafe fn exec_end_run(
     };
     exec_op(ExecNodeOp::EndStatsAndTeardown as u32, &mut td)
 }
-
-/// Drives `agg_rescan` (`src/agg/exec.c`).
 pub fn exec_rescan_run(st: *mut c_void) -> Result<(), SiftError> {
     let mut a = CExecArgs {
         st,
@@ -554,8 +506,6 @@ pub fn exec_rescan_run(st: *mut c_void) -> Result<(), SiftError> {
     };
     exec_op(ExecNodeOp::Rescan as u32, &mut a)
 }
-
-/// Drives `agg_par_estimate` (`src/agg/exec.c`).
 pub fn exec_par_estimate_run(st: *mut c_void, pcxt: *mut c_void) -> Result<usize, SiftError> {
     let mut a = CExecArgs {
         st,

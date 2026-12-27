@@ -1,33 +1,24 @@
-//! C-ABI FFI exports for `SiftKeyPlan` builder (`src/col/f2/key/plan.h`),
-//! part 1 of 2 (with `key_plan_probe.rs`), replacing `src/col/f2/key/plan.c`.
-
-use core::cmp::Ordering;
-use core::{ptr, slice};
-
-use sift_f2_wire::key_marks::enc::{
-    SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEY_VALUE_TAG, SIFT_KEYCOL_DESC, SiftKeyCol,
-    SiftKeyKind, SiftKeySpec,
-};
-
 use crate::c::sift_host_mem_budget_bytes;
 use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
 use crate::f2::storage::common::{host_palloc, host_repalloc};
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val, sift_key_val_cmp};
-
+use core::cmp::Ordering;
+use core::{ptr, slice};
+use sift_f2_wire::key_marks::enc::{
+    SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEY_VALUE_TAG, SIFT_KEYCOL_DESC, SiftKeyCol,
+    SiftKeyKind, SiftKeySpec,
+};
 pub const SIFT_KEY_PLAN_MAX_RANGES: usize = 16;
-
 pub use crate::f2::storage::abi::consts::{
     SIFT_KEY_PRED_EQ, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LE, SIFT_KEY_PRED_LT,
 };
 pub(crate) const SIFT_KEY_PRED_BETWEEN: u8 = 6;
-pub(crate) use crate::f2::storage::abi::consts::{
-    SIFT_KEY_PRED_IN, SIFT_KEY_PRED_ISNULL, SIFT_KEY_PRED_NOTNULL, SIFT_KEY_PRED_PREFIX,
-};
-
 pub use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
 pub use crate::f2::storage::abi::SIFT_KEY_PLAN_EMPTY;
 pub use crate::f2::storage::abi::consts::SIFT_KEY_PLAN_FULL;
-
+pub(crate) use crate::f2::storage::abi::consts::{
+    SIFT_KEY_PRED_IN, SIFT_KEY_PRED_ISNULL, SIFT_KEY_PRED_NOTNULL, SIFT_KEY_PRED_PREFIX,
+};
 /// C-ABI mirror of `SiftKeyPred` in `src/col/f2/key/plan.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -38,7 +29,6 @@ pub struct SiftKeyPredC {
     pub nvals: i32,
     pub vals: *const SiftKeyValC,
 }
-
 /// C-ABI mirror of `SiftMarkRange` in `src/col/f2/key/plan.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -49,7 +39,6 @@ pub struct SiftMarkRangeC {
     pub has_hi: bool,
     pub hi_exact: bool,
 }
-
 impl Default for SiftMarkRangeC {
     fn default() -> Self {
         Self {
@@ -61,7 +50,6 @@ impl Default for SiftMarkRangeC {
         }
     }
 }
-
 /// C-ABI mirror of `SiftKeyLeadPlan` in `src/col/f2/key/plan.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -71,7 +59,6 @@ pub struct SiftKeyLeadPlan {
     pub col: SiftKeyCol,
     pub row: SiftMarkRangeC,
 }
-
 /// C-ABI mirror of `SiftKeyPlan` in `src/col/f2/key/plan.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -85,7 +72,6 @@ pub struct SiftKeyPlanC {
     pub prefix_cols: i32,
     pub range_col: bool,
 }
-
 #[derive(Clone, Default)]
 struct ColCon {
     set: Option<Vec<*const SiftKeyValC>>,
@@ -100,14 +86,12 @@ struct ColCon {
     nan: bool,
     empty: bool,
 }
-
 #[derive(Copy, Clone)]
 pub(crate) struct Bound {
     pub(crate) b: [u8; SIFT_KEY_BYTES_MAX as usize],
     pub(crate) len: u32,
     pub(crate) trunc: bool,
 }
-
 impl Default for Bound {
     fn default() -> Self {
         Self {
@@ -117,7 +101,6 @@ impl Default for Bound {
         }
     }
 }
-
 fn bound_put(s: &SiftKeySpec, x: &mut Bound, byte: u8) {
     if x.len < u32::from(s.key_bytes) {
         x.b[x.len as usize] = byte;
@@ -126,11 +109,9 @@ fn bound_put(s: &SiftKeySpec, x: &mut Bound, byte: u8) {
         x.trunc = true;
     }
 }
-
 pub(crate) unsafe fn bound_enc(s: &SiftKeySpec, x: &mut Bound, col: usize, v: *const SiftKeyValC) {
     let kb = u32::from(s.key_bytes);
     if x.len < kb {
-        // SAFETY: `x.b[x.len..kb]` is valid writable storage; `v` is valid.
         let written = unsafe {
             sift_key_enc_val(
                 &s.cols[col],
@@ -145,7 +126,6 @@ pub(crate) unsafe fn bound_enc(s: &SiftKeySpec, x: &mut Bound, col: usize, v: *c
         x.trunc = true;
     }
 }
-
 pub(crate) fn bound_succ(x: &mut Bound) -> bool {
     if x.trunc {
         return true;
@@ -159,23 +139,18 @@ pub(crate) fn bound_succ(x: &mut Bound) -> bool {
     x.b[(x.len - 1) as usize] += 1;
     true
 }
-
 pub(crate) fn bound_image(s: &SiftKeySpec, x: &Bound, out: &mut [u8; SIFT_KEY_BYTES_MAX as usize]) {
     let kb = usize::from(s.key_bytes);
     out[..kb].fill(0);
     out[..x.len as usize].copy_from_slice(&x.b[..x.len as usize]);
 }
-
 unsafe fn cmp_val(c: &SiftKeyCol, a: *const SiftKeyValC, b: *const SiftKeyValC) -> i32 {
-    // SAFETY: forwards caller's valid pointers to `sift_key_val_cmp`.
     unsafe { sift_key_val_cmp(c, a, b) }
 }
-
 unsafe fn tighten_lo(c: &SiftKeyCol, k: &mut ColCon, v: *const SiftKeyValC, incl: bool) {
     let r = if k.lo.is_null() {
         1
     } else {
-        // SAFETY: `k.lo` and `v` are valid `SiftKeyValC` pointers.
         unsafe { cmp_val(c, v, k.lo) }
     };
     if r > 0 || (r == 0 && !incl && k.lo_incl) {
@@ -183,12 +158,10 @@ unsafe fn tighten_lo(c: &SiftKeyCol, k: &mut ColCon, v: *const SiftKeyValC, incl
         k.lo_incl = incl;
     }
 }
-
 unsafe fn tighten_hi(c: &SiftKeyCol, k: &mut ColCon, v: *const SiftKeyValC, incl: bool) {
     let r = if k.hi.is_null() {
         -1
     } else {
-        // SAFETY: `k.hi` and `v` are valid `SiftKeyValC` pointers.
         unsafe { cmp_val(c, v, k.hi) }
     };
     if r < 0 || (r == 0 && !incl && k.hi_incl) {
@@ -196,9 +169,7 @@ unsafe fn tighten_hi(c: &SiftKeyCol, k: &mut ColCon, v: *const SiftKeyValC, incl
         k.hi_incl = incl;
     }
 }
-
 unsafe fn add_set(c: &SiftKeyCol, k: &mut ColCon, vals: *const SiftKeyValC, n: i32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut vs: Vec<*const SiftKeyValC> = Vec::with_capacity(n.max(0) as usize);
         for i in 0..n.max(0) {
@@ -238,9 +209,7 @@ unsafe fn add_set(c: &SiftKeyCol, k: &mut ColCon, vals: *const SiftKeyValC, n: i
         }
     }
 }
-
 unsafe fn starts_with(v: *const SiftKeyValC, pfx: *const SiftKeyValC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (vr, pr) = (&*v, &*pfx);
         if vr.len < pr.len {
@@ -256,9 +225,7 @@ unsafe fn starts_with(v: *const SiftKeyValC, pfx: *const SiftKeyValC) -> bool {
         vs == ps
     }
 }
-
 fn add_pred(s: &SiftKeySpec, k: &mut ColCon, p: &SiftKeyPredC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &s.cols[usize::from(p.col)];
         k.nan = (k.npreds == 0 || k.nan) && p.nan;
@@ -301,52 +268,54 @@ fn add_pred(s: &SiftKeySpec, k: &mut ColCon, p: &SiftKeyPredC) {
         }
     }
 }
-
 fn settle(c: &SiftKeyCol, k: &mut ColCon) {
-    if k.is_null
-        && (k.set.is_some() || !k.lo.is_null() || !k.hi.is_null() || k.not_null || !k.pfx.is_null())
-    {
-        k.empty = true;
-    }
-    if !k.lo.is_null() && !k.hi.is_null() {
-        // SAFETY: `k.lo` and `k.hi` are valid non-null `SiftKeyValC`.
-        let r = unsafe { cmp_val(c, k.lo, k.hi) };
-        if r > 0 || (r == 0 && !(k.lo_incl && k.hi_incl)) {
+    unsafe {
+        if k.is_null
+            && (k.set.is_some()
+                || !k.lo.is_null()
+                || !k.hi.is_null()
+                || k.not_null
+                || !k.pfx.is_null())
+        {
             k.empty = true;
         }
-    }
-    if let Some(set) = k.set.as_mut() {
-        let mut kept = Vec::with_capacity(set.len());
-        for &v in set.iter() {
-            let rl = if k.lo.is_null() {
-                1
-            } else {
-                // SAFETY: `v` and `k.lo` are valid.
-                unsafe { cmp_val(c, v, k.lo) }
-            };
-            let rh = if k.hi.is_null() {
-                -1
-            } else {
-                // SAFETY: `v` and `k.hi` are valid.
-                unsafe { cmp_val(c, v, k.hi) }
-            };
-            // SAFETY: `v` and `k.pfx` are valid text values when non-null.
-            let pfx_ok = k.pfx.is_null() || unsafe { starts_with(v, k.pfx) };
-            if (rl > 0 || (rl == 0 && k.lo_incl)) && (rh < 0 || (rh == 0 && k.hi_incl)) && pfx_ok {
-                kept.push(v);
+        if !k.lo.is_null() && !k.hi.is_null() {
+            let r = cmp_val(c, k.lo, k.hi);
+            if r > 0 || (r == 0 && !(k.lo_incl && k.hi_incl)) {
+                k.empty = true;
             }
         }
-        *set = kept;
-        if set.is_empty() {
-            k.empty = true;
+        if let Some(set) = k.set.as_mut() {
+            let mut kept = Vec::with_capacity(set.len());
+            for &v in set.iter() {
+                let rl = if k.lo.is_null() {
+                    1
+                } else {
+                    cmp_val(c, v, k.lo)
+                };
+                let rh = if k.hi.is_null() {
+                    -1
+                } else {
+                    cmp_val(c, v, k.hi)
+                };
+                let pfx_ok = k.pfx.is_null() || { starts_with(v, k.pfx) };
+                if (rl > 0 || (rl == 0 && k.lo_incl))
+                    && (rh < 0 || (rh == 0 && k.hi_incl))
+                    && pfx_ok
+                {
+                    kept.push(v);
+                }
+            }
+            *set = kept;
+            if set.is_empty() {
+                k.empty = true;
+            }
+        } else if !k.pfx.is_null() && (!k.lo.is_null() || !k.hi.is_null()) {
+            tighten_lo(c, k, k.pfx, true);
+            k.pfx = ptr::null();
         }
-    } else if !k.pfx.is_null() && (!k.lo.is_null() || !k.hi.is_null()) {
-        // SAFETY: `k.pfx` is valid.
-        unsafe { tighten_lo(c, k, k.pfx, true) };
-        k.pfx = ptr::null();
     }
 }
-
 pub(crate) fn plan_ranges_mut(plan: &mut SiftKeyPlanC) -> *mut SiftMarkRangeC {
     if !plan.extra.is_null() {
         plan.extra
@@ -354,18 +323,14 @@ pub(crate) fn plan_ranges_mut(plan: &mut SiftKeyPlanC) -> *mut SiftMarkRangeC {
         plan.range.as_mut_ptr()
     }
 }
-
 pub(crate) fn plan_range(plan: &SiftKeyPlanC, i: usize) -> &SiftMarkRangeC {
     if !plan.extra.is_null() {
-        // SAFETY: `plan.extra` holds at least `plan.n` entries.
         unsafe { &*plan.extra.add(i) }
     } else {
         &plan.range[i]
     }
 }
-
 fn emit(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, lo: Option<&Bound>, hi: Option<&Bound>) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let limit = if plan.extra.is_null() {
             SIFT_KEY_PLAN_MAX_RANGES as i32
@@ -404,13 +369,10 @@ fn emit(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, lo: Option<&Bound>, hi: Option
         if r.has_lo && r.has_hi && r.hi_exact && r.lo[..kb] >= r.hi[..kb] {
             return;
         }
-
         ptr::write(plan_ranges_mut(plan).add(plan.n as usize), r);
-
         plan.n += 1;
     }
 }
-
 fn emit_prefix(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, p: &Bound) {
     if p.trunc {
         emit(s, plan, Some(p), Some(p));
@@ -420,7 +382,6 @@ fn emit_prefix(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, p: &Bound) {
         emit(s, plan, Some(p), if has_hi { Some(&hi) } else { None });
     }
 }
-
 fn emit_null(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, prefix: &Bound, col: usize) {
     let mut p = *prefix;
     let null_val = SiftKeyValC {
@@ -430,26 +391,20 @@ fn emit_null(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, prefix: &Bound, col: usiz
         p: ptr::null(),
         len: 0,
     };
-    // SAFETY: `null_val` is valid.
     unsafe {
         bound_enc(s, &mut p, col, &null_val);
         emit_prefix(s, plan, &p);
     }
 }
-
 fn emit_range(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, prefix: &Bound, col: usize, k: &ColCon) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &s.cols[col];
         let desc = (c.flags & SIFT_KEYCOL_DESC) != 0;
-        let mut lo = *prefix;
-        let mut hi = *prefix;
-        let mut have_hi = true;
+        let (mut lo, mut hi, mut have_hi) = (*prefix, *prefix, true);
         let vlow = if desc { k.hi } else { k.lo };
         let vhigh = if desc { k.lo } else { k.hi };
         let low_incl = if desc { k.hi_incl } else { k.lo_incl };
         let high_incl = if desc { k.lo_incl } else { k.hi_incl };
-
         if prefix.trunc {
             emit(s, plan, Some(prefix), Some(prefix));
             return;
@@ -487,7 +442,6 @@ fn emit_range(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, prefix: &Bound, col: usi
         emit(s, plan, Some(&lo), if have_hi { Some(&hi) } else { None });
     }
 }
-
 fn mark_range_cmp(x: &SiftMarkRangeC, y: &SiftMarkRangeC) -> Ordering {
     x.has_lo.cmp(&y.has_lo).then_with(|| {
         if x.has_lo {
@@ -497,12 +451,10 @@ fn mark_range_cmp(x: &SiftMarkRangeC, y: &SiftMarkRangeC) -> Ordering {
         }
     })
 }
-
 fn order_ranges(plan: &mut SiftKeyPlanC) {
     if plan.n <= 0 {
         return;
     }
-    // SAFETY: `plan_ranges_mut(plan)` holds `plan.n` initialized `SiftMarkRangeC`.
     let ranges = unsafe { slice::from_raw_parts_mut(plan_ranges_mut(plan), plan.n as usize) };
     ranges.sort_by(mark_range_cmp);
     let mut n = 0usize;
@@ -528,17 +480,13 @@ fn order_ranges(plan: &mut SiftKeyPlanC) {
     }
     plan.n = n as i32;
 }
-
 fn has_range(k: &ColCon) -> bool {
     !k.lo.is_null() || !k.hi.is_null() || k.not_null || !k.pfx.is_null()
 }
-
 fn range_depth(spec: &SiftKeySpec, con: &[ColCon], first: usize) -> usize {
-    // SAFETY: `sift_host_mem_budget_bytes(1, 1, 1)` returns `work_mem * 1024` (infallible).
     let wm_bytes = unsafe { sift_host_mem_budget_bytes(1, 1, 1) };
     let budget = PG_MAX_ALLOC_SIZE.min(wm_bytes) / (2 * core::mem::size_of::<SiftMarkRangeC>());
-    let mut count = 1usize;
-    let mut col = first;
+    let (mut count, mut col) = (1usize, first);
     while col < usize::from(spec.ncols) {
         if con[col].is_null {
             col += 1;
@@ -553,7 +501,6 @@ fn range_depth(spec: &SiftKeySpec, con: &[ColCon], first: usize) -> usize {
     }
     col
 }
-
 fn emit_ranges(
     spec: &SiftKeySpec,
     plan: &mut SiftKeyPlanC,
@@ -562,7 +509,6 @@ fn emit_ranges(
     col: usize,
     depth: usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if col == usize::from(spec.ncols) || prefix.trunc {
             emit_prefix(spec, plan, &prefix);
@@ -594,20 +540,17 @@ fn emit_ranges(
                 p: ptr::null(),
                 len: 0,
             };
-
             bound_enc(spec, &mut prefix, col, &null_val);
             emit_ranges(spec, plan, con, prefix, col + 1, depth);
         } else if let Some(set) = k.set.as_ref() {
             for &val_ptr in set {
                 let mut point = prefix;
-
                 bound_enc(spec, &mut point, col, val_ptr);
                 emit_ranges(spec, plan, con, point, col + 1, depth);
             }
         }
     }
 }
-
 unsafe fn build_ranges(
     spec: &SiftKeySpec,
     preds: *const SiftKeyPredC,
@@ -615,7 +558,6 @@ unsafe fn build_ranges(
     first: usize,
     plan: &mut SiftKeyPlanC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *plan = SiftKeyPlanC {
             state: SIFT_KEY_PLAN_EMPTY,
@@ -657,10 +599,6 @@ unsafe fn build_ranges(
         }
     }
 }
-
-/// # Safety
-/// `spec` and `plan` must be valid; `preds` valid for `npreds` when `npreds > 0`;
-/// `vals` valid for `nvals` entries (lifetime outlives `plan`).
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_key_plan_build_in(
     spec: *const SiftKeySpec,
@@ -670,7 +608,6 @@ pub(crate) unsafe fn sift_key_plan_build_in(
     nvals: u32,
     plan: *mut SiftKeyPlanC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if spec.is_null() || plan.is_null() {
             return;
@@ -707,15 +644,11 @@ pub(crate) unsafe fn sift_key_plan_build_in(
                         row: SiftMarkRangeC::default(),
                     },
                 );
-
                 pl.lead = lp;
             }
         }
     }
 }
-
-/// # Safety
-/// `spec` and `plan` must be valid; `preds` valid for `npreds` when `npreds > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_plan_build(
     spec: *const SiftKeySpec,
@@ -726,6 +659,5 @@ pub unsafe extern "C" fn sift_key_plan_build(
     if spec.is_null() || plan.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid `spec` and `plan`.
     unsafe { build_ranges(&*spec, preds, npreds, 0, &mut *plan) };
 }

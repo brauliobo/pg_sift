@@ -1,20 +1,15 @@
-//! Rust orchestration for Format 1 change-tracking, DV batching, trigger rows,
-//! orphan worker/SHM, and direct C-ABI exports (replacing `f1_pg_track.c` and
-//! `f1_pg_track_drop.c`).
-
-use crate::leaf::helpers::cpg_out;
-use crate::leaf::pg;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use std::ffi::CString;
-
-use sift_abi::{HostF1Log, HostRel, SiftErrBuf, SiftStatus};
-
+pub(super) use crate::abi::consts::{
+    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, ERRCODE_FEATURE_NOT_SUPPORTED,
+    ERRCODE_INSUFFICIENT_PRIVILEGE, PG_NOTICE, ROW_EXCLUSIVE_LOCK, SHARE_LOCK,
+    SHARE_UPDATE_EXCLUSIVE_LOCK,
+};
+pub(super) use crate::abi::consts_shared::PG_ERROR;
 use crate::col::pg_prim::{
     sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_now_ts, sift_cpg_rel_close, sift_cpg_rel_indrelid,
     sift_cpg_rel_kind, sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_tomb_append,
     sift_cpg_tomb_set_chan, sift_cpg_xid_state,
 };
+pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 use crate::col::track::hear::{
     sift_rs_col_hear_create, sift_rs_col_hear_drop_all, sift_rs_col_hear_find,
     sift_rs_col_hear_plan, sift_rs_col_hear_read, sift_rs_col_hear_tables,
@@ -23,23 +18,19 @@ use crate::col::track::swap::{
     sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make,
     sift_rs_col_swap_origin_evidence, sift_rs_col_track_deaf,
 };
-
+use crate::leaf::helpers::cpg_out;
+use crate::leaf::pg;
+pub(super) use crate::store::host::SIFT_TOMB_LOCK_BLKNO;
 use crate::table::col_am::lock::sift_rs_col_drain_writers;
 use crate::track::{HearC, INVALID_OID, SIFT_TOMB_DELETE, SiftTombChanC, oid_is_valid};
-
-pub(super) use crate::abi::consts::{
-    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, ERRCODE_FEATURE_NOT_SUPPORTED,
-    ERRCODE_INSUFFICIENT_PRIVILEGE, PG_NOTICE, ROW_EXCLUSIVE_LOCK, SHARE_LOCK,
-    SHARE_UPDATE_EXCLUSIVE_LOCK,
-};
-pub(super) use crate::abi::consts_shared::PG_ERROR;
-pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
-pub(super) use crate::store::host::SIFT_TOMB_LOCK_BLKNO;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostF1Log, HostRel, SiftErrBuf, SiftStatus};
+use std::ffi::CString;
 pub(super) const ORPHAN_SHM_SLOTS: usize = 64;
 pub(super) const ORPHAN_PENDING_XIDS: usize = 8;
 pub(super) const ORPHAN_CLAIM_LEASE_US: i64 = 30 * 1_000_000;
 pub(super) const ERRCODE_TRIGGER_PROTOCOL: u32 = crate::abi::consts::ERRCODE_TRIGGER_VIOLATED;
-
 #[repr(C)]
 pub(super) struct OrphanDbSlotC {
     pub(crate) db: u32,
@@ -53,14 +44,12 @@ pub(super) struct OrphanDbSlotC {
     pub(crate) nxids: c_int,
     pub(crate) _pad: u32,
 }
-
 #[repr(C)]
 pub(super) struct OrphanShmC {
     pub(crate) lock: u8,
     pub(crate) _pad: [u8; 7],
     pub(crate) slots: [OrphanDbSlotC; ORPHAN_SHM_SLOTS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct HearPlanC {
@@ -69,7 +58,6 @@ pub(super) struct HearPlanC {
     pub(crate) drop: *mut c_void,
     pub(crate) bad: bool,
 }
-
 impl Default for HearPlanC {
     fn default() -> Self {
         Self {
@@ -80,7 +68,6 @@ impl Default for HearPlanC {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(super) struct SwapOriginC {
@@ -94,7 +81,6 @@ pub(super) struct SwapOriginC {
     pub(crate) per_event_shape: bool,
     pub(crate) first_trigger: u32,
 }
-
 #[inline]
 pub(super) unsafe fn ereport_b2(
     elevel: i32,
@@ -121,93 +107,69 @@ pub(super) unsafe fn ereport_b2(
     }
     .0
 }
-
-// =========================================================================
-// `sift_r3_trk_*` drop-in replacements (replacing `f1_pg_track.c`)
-// =========================================================================
-
 pub(crate) unsafe fn sift_r3_trk_current_xid(out: &mut u32, eb: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: direct `col_pg_prim` call.
     unsafe { sift_cpg_cur_xid(out, eb) }
 }
-
 pub(crate) unsafe fn sift_r3_trk_stmt_cid(out: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus {
     let call = unsafe { pg::raw::col_stmt_cid(eb) };
-    // SAFETY: valid out pointer.
     unsafe { cpg_out(call, out, |c| c as u32) }
 }
-
 #[inline]
 pub(crate) fn sift_r3_trk_xid_is_current(xid: u32) -> bool {
     unsafe { pg::transaction_id_is_current_transaction_id(u64::from(xid)) != 0 }
 }
-
 #[inline]
 pub(crate) fn sift_r3_trk_xid_state(xid: u32) -> c_int {
-    // SAFETY: direct `col_pg_prim` call.
     unsafe { sift_cpg_xid_state(xid) }
 }
-
 #[inline]
 pub(crate) fn sift_r3_trk_recovery_in_progress() -> bool {
     unsafe { pg::recovery_in_progress() != 0 }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_is_heap_am(rel: *mut HostRel) -> bool {
     unsafe { pg::relam(rel) != 0 }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_rel_nblocks(
     rel: *mut HostRel,
     out: *mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct `col_pg_prim` call.
     unsafe { sift_cpg_rel_nblocks(rel, out, eb) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_index_is_valid(index: *mut HostRel) -> bool {
     unsafe { pg::indisvalid(index.cast()) != 0 }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_index_ready(index: *mut HostRel) -> bool {
     unsafe { pg::index_ready(index.cast()) != 0 }
 }
-
 pub(crate) fn sift_r3_trk_index_get_relation(indexoid: u32) -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::index_get_relation(u64::from(indexoid), false) }?;
     Ok(c as u32)
 }
-
 #[inline]
 pub(crate) fn sift_r3_trk_now_us() -> i64 {
     unsafe { sift_cpg_now_ts() }
 }
-
 #[inline]
 pub(crate) fn sift_r3_trk_naptime_ms() -> i32 {
     unsafe { pg::trk_naptime_ms() as i32 }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_async_maint_ok(index: *mut HostRel) -> bool {
     unsafe { pg::is_parallel_worker(index.cast()) != 0 }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_track_deaf(
     heap: *mut HostRel,
     out_why: *mut *const c_char,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust `sift_rs_col_track_deaf`.
     unsafe { crate::guard::run_ffi(eb, || sift_rs_col_track_deaf(heap, out_why)) }
 }
-
 pub(crate) unsafe fn sift_r3_trk_check_rowkey_valid(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -215,10 +177,8 @@ pub(crate) unsafe fn sift_r3_trk_check_rowkey_valid(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let call = unsafe { pg::raw::track_info(index.cast(), heap, eb) };
-    // SAFETY: valid out pointer.
     unsafe { cpg_out(call, out_ok, |c| c != 0) }
 }
-
 pub(crate) unsafe fn sift_r3_trk_log_get(
     index: *mut HostRel,
     header_only: bool,
@@ -238,13 +198,11 @@ pub(crate) unsafe fn sift_r3_trk_log_get(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_r3_trk_log_create(
     index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::col_log_create(index.cast()) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_log_set_chan(
     index: *mut HostRel,
@@ -254,14 +212,12 @@ pub(crate) unsafe fn sift_r3_trk_log_set_chan(
 ) -> SiftStatus {
     unsafe { sift_cpg_tomb_set_chan(index, log.cast(), chan.cast(), eb) }
 }
-
 pub(crate) unsafe fn sift_r3_trk_log_read_chan(
     log: *const HostF1Log,
     out_chan: *mut SiftTombChanC,
 ) {
     unsafe { pg::dvecs(log.cast_mut(), out_chan.cast()) };
 }
-
 pub(crate) unsafe fn sift_r3_trk_hear_channel(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -274,14 +230,12 @@ pub(crate) unsafe fn sift_r3_trk_hear_channel(
     let heapoid = unsafe { sift_cpg_rel_oid(heap) };
     unsafe { sift_rs_col_hear_read(heapoid, index, trigs, out_h.cast(), eb) }
 }
-
 pub(crate) unsafe fn sift_r3_trk_baseline(
     index: *mut HostRel,
     heap: *mut HostRel,
     log: *mut HostF1Log,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::pg_value!(pg::raw::track_wait(eb));
         let mut nblocks = 0u32;
@@ -337,7 +291,6 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
         out_st
     }
 }
-
 pub(crate) unsafe fn sift_r3_trk_repack_witness(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -362,7 +315,6 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
     let mut out_st = SiftStatus::Ok;
     let rk = unsafe { sift_cpg_rel_kind(orig.cast()) } as u8;
     if rk == b'i' && unsafe { sift_cpg_rel_indrelid(orig.cast()) } == oheap {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
             let ctid = crate::track::sift_col_track_ctid(orig.cast());
             let mut trigs = ptr::null_mut();
@@ -385,7 +337,6 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
     unsafe { sift_cpg_rel_close(orig.cast(), ACCESS_SHARE_LOCK) };
     out_st
 }
-
 pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -410,7 +361,6 @@ pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
     }
     st
 }
-
 pub(crate) unsafe fn sift_r3_trk_install_triggers(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -418,7 +368,6 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
     out_made: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut may = false;
         crate::try_status!(crate::guard::run_ffi(eb, || {
@@ -494,7 +443,6 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
         SiftStatus::Ok
     }
 }
-
 unsafe fn trk_index_notice(
     index: *mut HostRel,
     msg_tail: &str,
@@ -509,7 +457,6 @@ unsafe fn trk_index_notice(
     let hint = hint_tail(&iref);
     unsafe { ereport_b2(PG_NOTICE, 0, &msg, None, Some(&hint), eb) }
 }
-
 pub(crate) unsafe fn sift_r3_trk_notice_concurrent_incomplete(
     index: *mut HostRel,
     eb: *mut SiftErrBuf,
@@ -527,7 +474,6 @@ pub(crate) unsafe fn sift_r3_trk_notice_concurrent_incomplete(
         )
     }
 }
-
 pub(crate) unsafe fn sift_r3_trk_notice_ctid_queue(
     index: *mut HostRel,
     eb: *mut SiftErrBuf,
@@ -545,7 +491,6 @@ pub(crate) unsafe fn sift_r3_trk_notice_ctid_queue(
         )
     }
 }
-
 pub(crate) unsafe fn sift_r3_trk_request_rearm(
     index: *mut HostRel,
     eb: *mut SiftErrBuf,
@@ -555,7 +500,6 @@ pub(crate) unsafe fn sift_r3_trk_request_rearm(
     }
     unsafe { pg::raw::maint_enqueue_here(index.cast(), eb) }.0
 }
-
 pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -571,7 +515,6 @@ pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
     crate::try_status!(unsafe { sift_rs_col_hear_find(index, ctid, &mut trigs, eb) });
     let mut plan = HearPlanC::default();
     let st = unsafe { sift_rs_col_hear_plan(heap, index, trigs, (&raw mut plan).cast(), eb) };
-
     let mut eb2 = SiftErrBuf::zeroed();
     let _ = unsafe { pg::raw::list_free_deep(trigs, &mut eb2).0 };
     if st == SiftStatus::Ok {
@@ -579,7 +522,6 @@ pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
     }
     st
 }
-
 pub(crate) unsafe fn sift_r3_trk_rearmable(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -613,7 +555,6 @@ pub(crate) unsafe fn sift_r3_trk_rearmable(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_r3_trk_rearm_apply(
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -629,7 +570,6 @@ pub(crate) unsafe fn sift_r3_trk_rearm_apply(
     });
     unsafe { sift_rs_col_hear_apply(heap, index, (&raw const plan).cast(), out_ok, eb) }
 }
-
 pub(crate) use super::orphan_queue::*;
 pub(crate) use super::orphan_worker::*;
 pub(crate) use super::row_changes::*;

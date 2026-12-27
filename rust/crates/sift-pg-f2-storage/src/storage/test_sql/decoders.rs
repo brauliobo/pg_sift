@@ -1,20 +1,5 @@
-//! SQL test harnesses for `decoders` (`sift_test_dec_*`).
-
-use core::ffi::{c_char, c_int};
-use core::mem::{offset_of, size_of, zeroed};
-use core::{ptr, slice};
-
-use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData};
-use sift_f2_part::point_dir::{PointCol, PointHdr};
-use sift_f2_part::tid::{TidHashHdr, TidHashSlotV2};
-use sift_f2_wire::page::crc32c;
-use sift_host::SiftError;
-use sift_table_f2::blob::SiftTblBlobRefHdr;
-use sift_table_f2::row::pack::{SiftRowPackBlockEntry, SiftRowPackCol, SiftRowPackHdr};
-
+use crate::abi::consts::{SEC_ROW_PACK, SEC_SCHEMA, SEC_TID_HASH};
+use crate::f2::consts::SEC_POINT;
 use crate::f2::storage::abi::base::{CExtent, SEC_PREAGG, SIFT_CELL_INT};
 use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CGranuleHeader, CGranuleView, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED,
@@ -39,10 +24,19 @@ use crate::f2::storage::test_sql::host::{
 use crate::host::sift_rs_tbl_blob_read;
 use crate::host::{sift_colz_bound, sift_colz_compress};
 use crate::host::{sift_row_pack_cell, sift_rs_row_pack_row};
-
-use crate::abi::consts::{SEC_ROW_PACK, SEC_SCHEMA, SEC_TID_HASH};
-use crate::f2::consts::SEC_POINT;
-
+use core::ffi::{c_char, c_int};
+use core::mem::{offset_of, size_of, zeroed};
+use core::{ptr, slice};
+use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData};
+use sift_f2_part::point_dir::{PointCol, PointHdr};
+use sift_f2_part::tid::{TidHashHdr, TidHashSlotV2};
+use sift_f2_wire::page::crc32c;
+use sift_host::SiftError;
+use sift_table_f2::blob::SiftTblBlobRefHdr;
+use sift_table_f2::row::pack::{SiftRowPackBlockEntry, SiftRowPackCol, SiftRowPackHdr};
 const F2T_ROW_PACK_MAGIC: u32 = 0x5250_4B32;
 const F2T_ROW_PACK_VER_1: u16 = 1;
 const F2T_ROW_PACK_ROWS: u16 = 64;
@@ -50,7 +44,6 @@ const F2T_RPACK_CODEC_RAW: u16 = 0;
 const F2T_RPACK_CODEC_LZ4: u16 = 1;
 const F2T_TBL_BLOB_MAGIC: u32 = 0x424C_4F42;
 const F2T_BLOB_FLAG_LZ4: u16 = 1;
-
 use crate::f2::consts::F2T_CC_ALG_LZ4;
 const F2T_CENC_INT_CONST: u16 = 4;
 const F2T_CENC_STR_INLINE: u16 = 6;
@@ -62,25 +55,20 @@ use crate::f2::storage::abi::consts::{
     F2T_POINT_MAGIC, F2T_POINT_NO_LEAF, F2T_POINT_ROW_BITS, F2T_POINT_VERSION,
 };
 const F2T_L0_COMPACT_HDR: u32 = 16;
-
 #[repr(C)]
 struct CL0BatchHdrHead {
     nrows: u16,
     flags: u16,
     bytes: u32,
 }
-
 #[repr(C)]
 struct CL0SlabPageHead {
     _words: [u64; 5],
 }
-
 fn push_pod<T: Copy>(buf: &mut Vec<u8>, v: &T) {
-    // SAFETY: `T` is a `#[repr(C)]` POD struct; copy its raw byte representation.
     let s = unsafe { slice::from_raw_parts((&raw const *v).cast::<u8>(), size_of::<T>()) };
     buf.extend_from_slice(s);
 }
-
 fn make_sec(tag: u16, data: &[u8]) -> CSecInput {
     CSecInput {
         tag,
@@ -94,7 +82,6 @@ fn make_sec(tag: u16, data: &[u8]) -> CSecInput {
         fill_arg: ptr::null_mut(),
     }
 }
-
 fn write_part_desc(
     rel: *mut HostRel,
     ncols: u16,
@@ -103,7 +90,6 @@ fn write_part_desc(
     secs: &[CSecInput],
 ) -> Result<(CSiftPartDesc, *mut CSiftPart), SiftError> {
     let pgen = manifest_new_gen(rel, 1)?;
-    // SAFETY: `CPartIn` is POD.
     let mut pin: CPartIn = unsafe { zeroed() };
     pin.part_id = 1;
     pin.part_gen = pgen;
@@ -117,7 +103,6 @@ fn write_part_desc(
     let part = part_open_rs(rel, d.header_blk, pgen, 1)?;
     Ok((d, part))
 }
-
 fn commit_add_part(rel: *mut HostRel, d: &CSiftPartDesc) -> Result<(), SiftError> {
     let lo = [0u8; SIFT_BOUND_BYTES];
     let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
@@ -136,16 +121,12 @@ fn commit_add_part(rel: *mut HostRel, d: &CSiftPartDesc) -> Result<(), SiftError
     )?;
     Ok(())
 }
-
 fn check_keys_call(rel: *mut HostRel) -> Result<(), SiftError> {
     let mut c = F2tCall::default().p(0, rel);
     host_call(117, &mut c)
 }
-
 /* ---- Subtransaction test cases ---- */
-
 fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let kinds: [u8; 4] = [
             SIFT_CELL_INT as u8,
@@ -247,9 +228,8 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
         Ok(())
     }
 }
-
 fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
-    let stored_len: u32 = 16;
+    let stored_len = 16u32;
     let raw_len: u32 = match mode {
         1 => 65536,
         2 => (PG_MAX_ALLOC_SIZE as u32) + 1,
@@ -287,13 +267,11 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     bc.p[2] = page_bytes.as_ptr().cast_mut().cast();
     bc.u[1] = u64::from(stored_len);
     host_call(26, &mut bc)?;
-
     let mut unaligned = Vec::with_capacity(ref_bytes.len() + 1);
     unaligned.push(0u8);
     unaligned.extend_from_slice(&ref_bytes);
     let cx = pg_xact_ctx(0)?.cur_cx;
     let mut out_datum = 0usize;
-    // SAFETY: `sift_rs_tbl_blob_read` returns `SiftStatus`.
     unsafe {
         sift_rs_tbl_blob_read(
             rel,
@@ -304,7 +282,6 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
         )
     }
 }
-
 fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranuleView) {
     let h = CGranuleHeader {
         magic: 0,
@@ -321,70 +298,62 @@ fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranul
     push_pod(&mut out, &cref);
     out.extend_from_slice(payload);
     out.extend(core::iter::repeat_n(b' ', 64));
-    // SAFETY: `CGranuleView` is POD.
     let mut v: CGranuleView = unsafe { zeroed() };
     v.rec = out.as_ptr().cast();
     v.len = (out.len() - 64) as u32;
     v.hdr = out.as_ptr().cast();
     (out, v)
 }
-
 fn chunk_case(mode: i32) -> Result<(), SiftError> {
-    let mut payload = Vec::new();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `CChunk` is POD.
-    let mut ck: CChunk = unsafe { zeroed() };
-    match mode {
-        0 => {
-            let raw = 100usize << 20;
-            let zeros = vec![0u8; raw];
-            let cap = sift_colz_bound(F2T_CC_ALG_LZ4 as c_int, raw);
-            let mut z = vec![0u8; cap];
-            // SAFETY: `sift_colz_compress` is safe over `zeros` and `z`.
-            let zl = unsafe {
-                sift_colz_compress(
+    unsafe {
+        let mut payload = Vec::new();
+        let mut eb = SiftErrBuf::zeroed();
+        let mut ck: CChunk = zeroed();
+        match mode {
+            0 => {
+                let raw = 100usize << 20;
+                let zeros = vec![0u8; raw];
+                let cap = sift_colz_bound(F2T_CC_ALG_LZ4 as c_int, raw);
+                let mut z = vec![0u8; cap];
+                let zl = sift_colz_compress(
                     F2T_CC_ALG_LZ4 as c_int,
                     0,
                     zeros.as_ptr().cast(),
                     raw,
                     z.as_mut_ptr().cast(),
                     cap,
-                )
-            };
-            let hdr = [F2T_CC_ALG_LZ4, raw as u32];
-            push_pod(&mut payload, &hdr);
-            payload.extend_from_slice(&z[..zl]);
-            let cref = CChunkRef {
-                off: 0,
-                len: payload.len() as u32,
-                enc: F2T_CENC_INT_CONST,
-                flags: SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_ALL_VALID,
-                nnonnull: 2,
-            };
-            let (_buf, v) = view_of(&payload, cref, 2);
-            unsafe { sift_r3_chunk_open(&v, 1, &mut ck) }?;
-            // SAFETY: `sift_chunk_close` frees chunk resources.
-            unsafe { sift_chunk_close(&mut ck) };
-            Ok(())
-        }
-        1 => {
-            let offs = [0u32, 4, 0xFFFF_FF00];
-            push_pod(&mut payload, &offs);
-            payload.extend(core::iter::repeat_n(b' ', 4));
-            let cref = CChunkRef {
-                off: 0,
-                len: payload.len() as u32,
-                enc: F2T_CENC_STR_INLINE,
-                flags: SIFT_CHUNK_ALL_VALID,
-                nnonnull: 2,
-            };
-            let (_buf, v) = view_of(&payload, cref, 2);
-            unsafe { sift_r3_chunk_open(&v, 1, &mut ck) }?;
-            let mut p: [*const c_char; 4] = [ptr::null(); 4];
-            let mut len = [0u32; 4];
-            // SAFETY: `sift_r3_chunk_strs_own` returns `SiftStatus`.
-            let st = unsafe {
-                crate::guard::run_ffi(&mut eb, || {
+                );
+                let hdr = [F2T_CC_ALG_LZ4, raw as u32];
+                push_pod(&mut payload, &hdr);
+                payload.extend_from_slice(&z[..zl]);
+                let cref = CChunkRef {
+                    off: 0,
+                    len: payload.len() as u32,
+                    enc: F2T_CENC_INT_CONST,
+                    flags: SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_ALL_VALID,
+                    nnonnull: 2,
+                };
+                let (_buf, v) = view_of(&payload, cref, 2);
+                (sift_r3_chunk_open(&v, 1, &mut ck))?;
+                sift_chunk_close(&mut ck);
+                Ok(())
+            }
+            1 => {
+                let offs = [0u32, 4, 0xFFFF_FF00];
+                push_pod(&mut payload, &offs);
+                payload.extend(core::iter::repeat_n(b' ', 4));
+                let cref = CChunkRef {
+                    off: 0,
+                    len: payload.len() as u32,
+                    enc: F2T_CENC_STR_INLINE,
+                    flags: SIFT_CHUNK_ALL_VALID,
+                    nnonnull: 2,
+                };
+                let (_buf, v) = view_of(&payload, cref, 2);
+                (sift_r3_chunk_open(&v, 1, &mut ck))?;
+                let mut p: [*const c_char; 4] = [ptr::null(); 4];
+                let mut len = [0u32; 4];
+                let st = crate::guard::run_ffi(&mut eb, || {
                     sift_r3_chunk_strs_own(
                         &ck,
                         0,
@@ -393,31 +362,28 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                         len.as_mut_ptr(),
                         ptr::null_mut(),
                     )
-                })
-            };
-            // SAFETY: always close chunk even on error.
-            unsafe { sift_chunk_close(&mut ck) };
-            check_st(st, &eb)
+                });
+                sift_chunk_close(&mut ck);
+                check_st(st, &eb)
+            }
+            2 => {
+                payload.extend(core::iter::repeat_n(b' ', 16));
+                let cref = CChunkRef {
+                    off: 0,
+                    len: payload.len() as u32,
+                    enc: F2T_CENC_INT_CONST,
+                    flags: 0,
+                    nnonnull: 16,
+                };
+                let (_buf, v) = view_of(&payload, cref, 60000);
+                (sift_r3_chunk_open(&v, 1, &mut ck))?;
+                sift_chunk_close(&mut ck);
+                Ok(())
+            }
+            _ => Err(err_msg("no such case")),
         }
-        2 => {
-            payload.extend(core::iter::repeat_n(b' ', 16));
-            let cref = CChunkRef {
-                off: 0,
-                len: payload.len() as u32,
-                enc: F2T_CENC_INT_CONST,
-                flags: 0,
-                nnonnull: 16,
-            };
-            let (_buf, v) = view_of(&payload, cref, 60000);
-            unsafe { sift_r3_chunk_open(&v, 1, &mut ck) }?;
-            // SAFETY: `sift_chunk_close` frees chunk resources.
-            unsafe { sift_chunk_close(&mut ck) };
-            Ok(())
-        }
-        _ => Err(err_msg("no such case")),
     }
 }
-
 fn schema_nsort_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let mut schema = [0u8; 512];
     let hdr = [2u16, mode as u16];
@@ -428,7 +394,6 @@ fn schema_nsort_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     commit_add_part(rel, &d)?;
     check_keys_call(rel)
 }
-
 #[inline]
 fn tid_hash_mix(tid: u64) -> u64 {
     let mut x = tid;
@@ -438,7 +403,6 @@ fn tid_hash_mix(tid: u64) -> u64 {
     x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     x ^ (x >> 33)
 }
-
 fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let tid = 12345u64;
     let h = tid_hash_mix(tid);
@@ -479,7 +443,6 @@ fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     };
     check_st(st, &eb)
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPreaggCaseBytes {
@@ -487,10 +450,8 @@ struct CPreaggCaseBytes {
     cube: CSiftPreaggCubeDesc,
     gran_dir: [u32; 2],
 }
-
 fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let ngranules = if mode == 1 { u32::MAX } else { 1 };
-    // SAFETY: `CPreaggCaseBytes` is POD.
     let mut bytes: CPreaggCaseBytes = unsafe { zeroed() };
     bytes.hdr.magic = F2T_PREAGG_MAGIC;
     bytes.hdr.version = F2T_PREAGG_VERSION;
@@ -509,8 +470,6 @@ fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let mut pc = F2tCall::default().ptrs((rel, part));
     host_call(100, &mut pc)
 }
-
-/// Dispatched from `f2t_subxact_cb` inside `sift_run_in_subxact(..., SIFT_SUBXACT_ROLLBACK)`.
 pub fn dispatch_subxact(
     kind: i32,
     rel: *mut HostRel,
@@ -527,7 +486,6 @@ pub fn dispatch_subxact(
         _ => Err(err_msg("no such decoder subxact case")),
     }
 }
-
 fn run_rel_subxact(
     fcinfo: *mut sift_abi::HostCallInfo,
     kind: i32,
@@ -537,43 +495,33 @@ fn run_rel_subxact(
     let mode = arg_i32(fcinfo, 1)?;
     Ok(SqlRet::Datum(run_subxact(kind, rel.raw(), mode, check)?))
 }
-
 /* ---- SQL handlers ---- */
-
 pub fn sql_dec_row_pack(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 0, false)
 }
-
 pub fn sql_dec_row_pack_check(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 0, true)
 }
-
 pub fn sql_dec_blob(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 1, false)
 }
-
 pub fn sql_dec_chunk(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let mode = arg_i32(fcinfo, 0)?;
     Ok(SqlRet::Datum(run_subxact(2, ptr::null_mut(), mode, false)?))
 }
-
 pub fn sql_dec_schema_nsort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 3, false)
 }
-
 pub fn sql_dec_tid_hash(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 4, false)
 }
-
 pub fn sql_dec_preagg(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     run_rel_subxact(fcinfo, 5, false)
 }
-
 pub fn sql_dec_meta_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let delta = arg_i64(fcinfo, 1)?;
     let pin = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
-    // SAFETY: `pin.data` points to `SiftColMetaPageData` on the exclusively locked metapage.
     unsafe {
         let meta = &mut *pin.data.cast::<SiftColMetaPageData>();
         meta.total_rows = meta.total_rows.wrapping_add(delta as u64);
@@ -582,7 +530,6 @@ pub fn sql_dec_meta_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
     pin.finish(true, false, Some(used), false)?;
     Ok(SqlRet::Void)
 }
-
 fn find_first_part(
     rel: *mut HostRel,
     only_dv: bool,
@@ -598,13 +545,11 @@ fn find_first_part(
     }
     Err(err_msg("no such part"))
 }
-
 pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     if arg_i32(fcinfo, 1)? == 0 {
         let (entry, pd) = find_first_part(rel.raw(), false)?;
         let part = part_open_desc_rs(rel.raw(), &pd, entry.part_id as u32)?;
-        // SAFETY: `part` is a valid opened `CSiftPart`.
         let (is_packed, header_blk) = unsafe { ((*part).is_packed, (*part).header_blk) };
         let ext = if is_packed {
             CExtent {
@@ -629,9 +574,7 @@ pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
     }
     Ok(SqlRet::Void)
 }
-
 pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let mode = arg_i32(fcinfo, 1)?;
@@ -664,7 +607,6 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             }
             let blk = slab_blk.ok_or_else(|| err_msg("no micro-slab"))?;
             let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
-
             let b = &mut *pin
                 .data
                 .add(size_of::<CL0SlabPageHead>())
@@ -674,63 +616,60 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             } else {
                 b.bytes = F2T_L0_COMPACT_HDR + 8;
             }
-
             pin.finish(true, false, None, false)?;
         }
         Ok(SqlRet::Void)
     }
 }
-
 pub fn sql_dec_section(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mode = arg_i32(fcinfo, 1)?;
-    let mut schema = [0u16; 8];
-    schema[0] = 2;
-    schema[1] = 1;
-    // SAFETY: `[u16; 8]` reinterpreted as 16 bytes.
-    let sb = unsafe { slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16) };
-
-    let mut pt = Vec::new();
-    let phdr = PointHdr {
-        magic: F2T_POINT_MAGIC,
-        version: F2T_POINT_VERSION,
-        ncols: 1,
-    };
-    let pcol = PointCol {
-        leaves: [0, F2T_POINT_NO_LEAF, F2T_POINT_NO_LEAF, F2T_POINT_NO_LEAF],
-        nleaves: 1,
-        key_kind: 0,
-        log2_buckets: 1,
-        pad: 0,
-        flags: 0,
-        nentries: 1,
-        off_buckets: (size_of::<PointHdr>() + size_of::<PointCol>()) as u32,
-        off_entries: (size_of::<PointHdr>() + size_of::<PointCol>() + 3 * size_of::<u32>()) as u32,
-    };
-    let buckets = [0u32, u32::from(mode == 0), if mode == 0 { 7 } else { 1 }];
-    let entry: u32 = if mode == 0 {
-        0
-    } else {
-        1u32 << F2T_POINT_ROW_BITS
-    };
-    push_pod(&mut pt, &phdr);
-    push_pod(&mut pt, &pcol);
-    push_pod(&mut pt, &buckets);
-    push_pod(&mut pt, &entry);
-
-    let preagg = [if mode == 3 { 7u32 } else { 0u32 }, 0u32];
-    // SAFETY: `[u32; 2]` as bytes.
-    let preagg_b = unsafe { slice::from_raw_parts(preagg.as_ptr().cast::<u8>(), 8) };
-    let sec1 = if mode < 2 {
-        make_sec(SEC_POINT, &pt)
-    } else {
-        make_sec(
-            SEC_PREAGG,
-            if mode == 2 { &preagg_b[..4] } else { preagg_b },
-        )
-    };
-    let secs = [make_sec(SEC_SCHEMA, sb), sec1];
-    let (d, _) = write_part_desc(rel.raw(), 2, 0, 1, &secs)?;
-    commit_add_part(rel.raw(), &d)?;
-    Ok(SqlRet::Void)
+    unsafe {
+        let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+        let mode = arg_i32(fcinfo, 1)?;
+        let mut schema = [0u16; 8];
+        schema[0] = 2;
+        schema[1] = 1;
+        let sb = slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16);
+        let mut pt = Vec::new();
+        let phdr = PointHdr {
+            magic: F2T_POINT_MAGIC,
+            version: F2T_POINT_VERSION,
+            ncols: 1,
+        };
+        let pcol = PointCol {
+            leaves: [0, F2T_POINT_NO_LEAF, F2T_POINT_NO_LEAF, F2T_POINT_NO_LEAF],
+            nleaves: 1,
+            key_kind: 0,
+            log2_buckets: 1,
+            pad: 0,
+            flags: 0,
+            nentries: 1,
+            off_buckets: (size_of::<PointHdr>() + size_of::<PointCol>()) as u32,
+            off_entries: (size_of::<PointHdr>() + size_of::<PointCol>() + 3 * size_of::<u32>())
+                as u32,
+        };
+        let buckets = [0u32, u32::from(mode == 0), if mode == 0 { 7 } else { 1 }];
+        let entry: u32 = if mode == 0 {
+            0
+        } else {
+            1u32 << F2T_POINT_ROW_BITS
+        };
+        push_pod(&mut pt, &phdr);
+        push_pod(&mut pt, &pcol);
+        push_pod(&mut pt, &buckets);
+        push_pod(&mut pt, &entry);
+        let preagg = [if mode == 3 { 7u32 } else { 0u32 }, 0u32];
+        let preagg_b = slice::from_raw_parts(preagg.as_ptr().cast::<u8>(), 8);
+        let sec1 = if mode < 2 {
+            make_sec(SEC_POINT, &pt)
+        } else {
+            make_sec(
+                SEC_PREAGG,
+                if mode == 2 { &preagg_b[..4] } else { preagg_b },
+            )
+        };
+        let secs = [make_sec(SEC_SCHEMA, sb), sec1];
+        let (d, _) = write_part_desc(rel.raw(), 2, 0, 1, &secs)?;
+        commit_add_part(rel.raw(), &d)?;
+        Ok(SqlRet::Void)
+    }
 }

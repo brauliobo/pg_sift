@@ -1,5 +1,4 @@
 use super::*;
-
 struct RdepLookupCtx<'a> {
     sec: &'a SiftScopeSectionC,
     hdr: &'a SiftMemberPostHdrC,
@@ -14,13 +13,7 @@ struct RdepLookupCtx<'a> {
     status: SiftStatus,
     err: SiftErrBuf,
 }
-
-/// Callback invoked by `sift_rdep_lookup_i64` for each candidate partition index.
-///
-/// # Safety
-/// `arg` must point to a valid `RdepLookupCtx`.
 pub unsafe extern "C" fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &mut *arg.cast::<RdepLookupCtx<'_>>();
         if !c.ok || !c.status.is_ok() {
@@ -67,11 +60,6 @@ pub unsafe extern "C" fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) 
         }
     }
 }
-
-/// FFI entrypoint for `sift_mpost_lookup_parts`.
-///
-/// # Safety
-/// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
     old: *const SiftScopeMetaC,
@@ -86,7 +74,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oldr = {
             sift_f2a_phase_visit_mpost_read(3);
@@ -96,8 +83,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
         if oldr.member_postings.len == 0 {
             return SiftStatus::Ok;
         }
-        let mut h = SiftMemberPostHdrC::default();
-        let mut nb = 0u64;
+        let (mut h, mut nb) = (SiftMemberPostHdrC::default(), 0u64);
         match mpost_read_hdr(&oldr.member_postings, &mut h, Some(&mut nb), err) {
             Ok(true) => {}
             Ok(false) => {
@@ -122,7 +108,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
         let mut ok = true;
         let psz = size_of::<SiftMemberPostPartC>() as u64;
         let mut prev_pid = 0u64;
-
         if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 && h.nparts > 0 {
             let np = h.nparts as usize;
             let mut phdrs = vec![SiftMemberPostPartC::default(); np];
@@ -186,7 +171,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 if (phdrs[pi].flags & SIFT_MPOST_PART_COARSE) != 0 {
                     continue;
                 }
-
                 sift_mpost_build_layout(
                     phdrs[pi].part_id,
                     parts,
@@ -354,7 +338,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 pfree(pl.spans);
             }
         }
-
         if ok {
             if !covered.is_null() {
                 for (e, &sc) in stage_cov.iter().enumerate() {
@@ -371,7 +354,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn mw_copy_part_verbatim(
     w: &mut SiftMpostWriterC,
@@ -382,7 +364,6 @@ pub(super) unsafe fn mw_copy_part_verbatim(
     new_base: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_mpost_read(4);
         let mut dst = *sp;
@@ -416,13 +397,10 @@ pub(super) unsafe fn mw_copy_part_verbatim(
         } else {
             w.nblocks - dst.block_first
         };
-
         crate::f2::cube::pg_vec_push(&mut w.parts, &mut w.nparts, &mut w.pcap, 16, dst);
-
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn decode_part_to_acc(
     src: &SiftScopeSectionC,
     sh: &SiftMemberPostHdrC,
@@ -432,7 +410,6 @@ pub(super) unsafe fn decode_part_to_acc(
     acc: *mut SiftMpostAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_mpost_read(5);
         if (sp.flags & SIFT_MPOST_PART_COARSE) != 0 {

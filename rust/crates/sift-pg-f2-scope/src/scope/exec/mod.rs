@@ -1,5 +1,3 @@
-//! Scope query execution, planning, and two-scope FFI (`f2::scope::exec`).
-
 pub mod core;
 pub mod cte_left;
 pub mod dimension_filter;

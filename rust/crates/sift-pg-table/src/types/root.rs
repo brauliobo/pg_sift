@@ -1,24 +1,19 @@
-//! Types the table code shares with the root layer of `sift-ffi`.
-
 use crate::types::{CChainStamp, CSiftPartitionEntry};
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::{CRelFileLocator, CSiftManifestScopeRef};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPlanCardPart {
     pub part_gen: u64,
     pub header_blk: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPlanTailStats {
     pub addr_frac: f64,
     pub has_l0: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CShmIndexMeta {
@@ -43,7 +38,6 @@ pub struct CShmIndexMeta {
     pub l0_count_plus_one: u64,
     pub vm_total_vblocks: u64,
 }
-
 /// Exact C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -93,15 +87,12 @@ pub struct CSiftPlanSnapshot {
     pub parts_fp: u64,
     pub visibility_fp: u64,
 }
-
 unsafe extern "C" {
     pub fn sift_f2_pg_horizon_vac_begin_try(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
 }
-
 unsafe extern "C" {
     pub fn sift_f2_pg_vac_delay_point_try(err: *mut SiftErrBuf) -> SiftStatus;
 }
-
 #[derive(Clone, Debug)]
 pub struct SlabEnv {
     pub l0_head: u32,
@@ -113,14 +104,12 @@ pub struct SlabEnv {
     pub l0_known: bool,
     pub known: bool,
 }
-
 impl Default for crate::types::SlabEnv {
     fn default() -> Self {
         Self {
             l0_head: sift_abi::pg::INVALID_BLOCK_NUMBER,
             head: sift_abi::pg::INVALID_BLOCK_NUMBER,
             appends: 0,
-            // SAFETY: POD.
             stamp: unsafe { core::mem::zeroed() },
             tid_min: 0,
             tid_max: 0,
@@ -129,7 +118,6 @@ impl Default for crate::types::SlabEnv {
         }
     }
 }
-
 #[derive(Debug)]
 pub struct TidIndex {
     pub locator: CRelFileLocator,
@@ -146,7 +134,6 @@ pub struct TidIndex {
     pub visits: u32,
     pub bytes: usize,
 }
-
 impl crate::types::TidIndex {
     pub fn matches(&self, v: &crate::types::CSiftPlanSnapshot) -> bool {
         let np = usize::try_from(v.npartitions).unwrap_or(0);
@@ -161,7 +148,6 @@ impl crate::types::TidIndex {
         }
         true
     }
-
     pub fn visit<F: FnMut(&sift_f2_part::tid_locate::TidSlotC) -> bool>(
         &self,
         lo: u64,
@@ -193,7 +179,6 @@ impl crate::types::TidIndex {
                 } else {
                     let left = node * 2;
                     let right = left + 1;
-                    // Push left first, then right, so rightmost (latest tid_min) pops first.
                     if left < self.tree_max.len() && self.tree_max[left] >= lo {
                         stack[sp] = left;
                         sp += 1;
@@ -222,7 +207,6 @@ impl crate::types::TidIndex {
         false
     }
 }
-
 #[derive(Debug)]
 pub struct TidScan {
     pub rel: *mut HostRel,

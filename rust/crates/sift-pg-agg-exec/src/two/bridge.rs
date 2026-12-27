@@ -1,14 +1,9 @@
-//! C-ABI bridge into `sift-agg-two` cohort partitioning & spine-uniqueness verification.
-
 use core::ffi::c_int;
 use core::slice;
-
 use sift_agg_exec::ChildId;
 use sift_agg_group::{AggCallSpec, GroupSpec};
 use sift_agg_two::{ArmExecMode, CohortArmMeta, partition_cohorts};
 use sift_vec::VecTag;
-
-/// Compact C-ABI arm descriptor for cohort partitioning (`sift_rs_two_partition_cohorts`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoArmMeta {
@@ -21,8 +16,6 @@ pub struct CTwoArmMeta {
     pub has_inner_distinct: bool,
     pub key_mask: u64,
 }
-
-/// Compact C-ABI cohort assignment emitted per arm.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CTwoCohortAssign {
@@ -30,22 +23,14 @@ pub struct CTwoCohortAssign {
     pub mode: u8,
     pub paired_partner: i32,
 }
-
 fn mask_to_sig(mask: u64) -> Vec<usize> {
-    let mut sig = Vec::new();
-    let mut m = mask;
+    let (mut sig, mut m) = (Vec::new(), mask);
     while m != 0 {
         sig.push(m.trailing_zeros() as usize);
         m &= m - 1;
     }
     sig
 }
-
-/// Partitions `arms[0..narms]` into execution cohorts using `sift_agg_two::partition_cohorts`.
-/// Writes one [`CTwoCohortAssign`] per arm into `out[0..narms]` and returns total cohorts.
-///
-/// # Safety
-/// `arms` and `out` must be valid for `narms` entries when `narms > 0`.
 pub unsafe extern "C" fn sift_rs_two_partition_cohorts(
     arms: *const CTwoArmMeta,
     narms: c_int,
@@ -57,15 +42,12 @@ pub unsafe extern "C" fn sift_rs_two_partition_cohorts(
         return 0;
     }
     let n = narms as usize;
-    // SAFETY: caller guarantees `arms` holds `n` readable entries.
-    // SAFETY: caller guarantees `out` holds `n` writable entries.
     let (src, dst) = unsafe {
         (
             slice::from_raw_parts(arms, n),
             slice::from_raw_parts_mut(out, n),
         )
     };
-
     let mut metas = Vec::with_capacity(n);
     for (idx, a) in src.iter().enumerate() {
         let mut meta = CohortArmMeta::new(idx, idx as ChildId, "");
@@ -78,14 +60,12 @@ pub unsafe extern "C" fn sift_rs_two_partition_cohorts(
         meta.key_signature = mask_to_sig(a.key_mask);
         metas.push(meta);
     }
-
     let mut spec = GroupSpec::new(Vec::new(), Vec::new());
     spec.aggs.push(if all_rollable {
         AggCallSpec::count_star()
     } else {
         AggCallSpec::count_distinct(0, VecTag::I64)
     });
-
     let cohorts = partition_cohorts(&metas, &spec, enable_paired_rollup);
     for slot in dst.iter_mut() {
         *slot = CTwoCohortAssign {

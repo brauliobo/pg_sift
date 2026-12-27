@@ -4,7 +4,6 @@ use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
 host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_f2d_current_mcxt() -> *mut HostMemCtx;

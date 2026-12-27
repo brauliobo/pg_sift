@@ -1,5 +1,3 @@
-//! The engine services `sift-pg-table` calls, bound to their implementations in this crate.
-
 mod compact;
 mod engine;
 mod f2;
@@ -11,9 +9,7 @@ mod root;
 mod storage;
 mod sys;
 mod sys_shm;
-
 use sift_pg_table::host::{TableHost, register_host};
-
 static HOST: TableHost = TableHost {
     compact: &crate::table_bind::compact::TABLE,
     engine: &crate::table_bind::engine::TABLE,
@@ -27,7 +23,6 @@ static HOST: TableHost = TableHost {
     sys: &crate::table_bind::sys::TABLE,
     sys_b: &crate::table_bind::sys_shm::TABLE,
 };
-
 pub(crate) fn register() {
     register_host(&HOST);
 }

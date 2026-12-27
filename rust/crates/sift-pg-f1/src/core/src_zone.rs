@@ -1,24 +1,16 @@
-//! C-ABI FFI exports for Format 1 scan prune-to-zone-predicate conversion (`src/col/f1/ffi.h`),
-//! replacing `src/col/f1/src_zone.c`.
-
-use crate::guard::opt_slice;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::HostMemCtx;
-
+use crate::consts::{SIFT_SRCZONE_MAX, SSN_ISNULL};
 use crate::core::ctest::{
     SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_NOTNULL,
     SiftColPredC,
 };
+use crate::guard::opt_slice;
 use crate::table::col::dict::SiftColValueC;
 use crate::table::host_helpers::host_alloc;
-
-use crate::consts::{SIFT_SRCZONE_MAX, SSN_ISNULL};
-
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
 pub use sift_pg_col::host::types::SiftColPruneC;
-
 /// C-ABI mirror of `SiftSrcPrune` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -34,7 +26,6 @@ pub struct SiftSrcPruneC {
     pub nulltest: c_int,
     pub strs: *mut SiftColValueC,
 }
-
 /// C-ABI mirror of `SiftSrcConst` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -43,7 +34,6 @@ pub struct SiftSrcConstC {
     pub isnull: bool,
     pub v: i64,
 }
-
 /// C-ABI mirror of `SiftSrcZoneTests` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,17 +45,14 @@ pub struct SiftSrcZoneTestsC {
     pub nzpred: c_int,
     pub zvals: [*const i64; SIFT_SRCZONE_MAX],
 }
-
 #[inline]
 unsafe fn leaf_of(col: *const c_int, leaf: c_int) -> c_int {
     if col.is_null() {
         leaf
     } else {
-        // SAFETY: `col` maps leaf indices per caller contract.
         unsafe { *col.add(leaf as usize) }
     }
 }
-
 #[inline]
 fn zone_npreds(z: &SiftSrcPruneC) -> usize {
     if z.nulltest != 0 || !z.strs.is_null() {
@@ -74,7 +61,6 @@ fn zone_npreds(z: &SiftSrcPruneC) -> usize {
         2
     }
 }
-
 fn make_pred(col: c_int, op: u32, nvals: c_int, vals: *const SiftColValueC) -> SiftColPredC {
     SiftColPredC {
         col,
@@ -85,7 +71,6 @@ fn make_pred(col: c_int, op: u32, nvals: c_int, vals: *const SiftColValueC) -> S
         exc_pass: false,
     }
 }
-
 fn zone_preds(
     cxt: *mut HostMemCtx,
     z: &SiftSrcPruneC,
@@ -93,7 +78,6 @@ fn zone_preds(
     vals: *mut SiftColValueC,
     out: &mut [SiftColPredC],
 ) -> usize {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !z.strs.is_null() {
             out[0] = make_pred(leaf, SIFT_COL_CMP_IN, z.nvals, z.strs);
@@ -108,10 +92,8 @@ fn zone_preds(
             out[0] = make_pred(leaf, op, 0, ptr::null());
             return 1;
         }
-
         (*vals).v = z.lo as usize;
         (*vals.add(1)).v = z.hi as usize;
-
         out[0] = make_pred(leaf, SIFT_COL_CMP_GE, 1, vals);
         out[1] = make_pred(leaf, SIFT_COL_CMP_LE, 1, vals.add(1));
         if z.nvals > 0 && !z.vals.is_null() {
@@ -127,9 +109,7 @@ fn zone_preds(
         2
     }
 }
-
 fn zone_preds_same(p: &[SiftColPredC], z: &SiftSrcPruneC, leaf: c_int, known: *const i64) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !z.strs.is_null() {
             return p[0].col == leaf && (p[0].op as u32) == SIFT_COL_CMP_IN && p[0].vals == z.strs;
@@ -166,37 +146,34 @@ fn zone_preds_same(p: &[SiftColPredC], z: &SiftSrcPruneC, leaf: c_int, known: *c
         true
     }
 }
-
 fn const_passes(z: &SiftSrcPruneC, c: *const SiftSrcConstC) -> bool {
-    if !z.strs.is_null() || c.is_null() {
-        return true;
+    unsafe {
+        if !z.strs.is_null() || c.is_null() {
+            return true;
+        }
+        let cr = &*c.add(z.leaf as usize);
+        if cr.unknown {
+            return true;
+        }
+        if z.nulltest != 0 {
+            return cr.isnull == (z.nulltest == SSN_ISNULL);
+        }
+        if cr.isnull || cr.v < z.lo || cr.v > z.hi {
+            return false;
+        }
+        if z.nvals <= 0 {
+            return true;
+        }
+        let zv = slice::from_raw_parts(z.vals, z.nvals as usize);
+        zv.contains(&cr.v)
     }
-    // SAFETY: `z.leaf` is a valid index into `c`.
-    let cr = unsafe { &*c.add(z.leaf as usize) };
-    if cr.unknown {
-        return true;
-    }
-    if z.nulltest != 0 {
-        return cr.isnull == (z.nulltest == SSN_ISNULL);
-    }
-    if cr.isnull || cr.v < z.lo || cr.v > z.hi {
-        return false;
-    }
-    if z.nvals <= 0 {
-        return true;
-    }
-    // SAFETY: `z.vals` holds `z.nvals` entries.
-    let zv = unsafe { slice::from_raw_parts(z.vals, z.nvals as usize) };
-    zv.contains(&cr.v)
 }
-
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum ZoneTree {
     Test,
     All,
     None,
 }
-
 fn zone_tree(
     cxt: *mut HostMemCtx,
     col: *const c_int,
@@ -204,7 +181,6 @@ fn zone_tree(
     z: &SiftSrcPruneC,
     out: &mut SiftColPruneC,
 ) -> ZoneTree {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         *out = SiftColPruneC {
             any: z.any,
@@ -264,12 +240,6 @@ fn zone_tree(
         }
     }
 }
-
-/// Converts `prune[0..nprune]` into flat zone predicates in `out` and junction trees in `z->zone`
-/// (`sift_srczone_preds`).
-///
-/// # Safety
-/// All pointers must be valid per `src/col/f1/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srczone_preds(
     z: *mut SiftSrcZoneTestsC,
@@ -280,7 +250,6 @@ pub unsafe extern "C" fn sift_srczone_preds(
     nprune: c_int,
     out: *mut SiftColPredC,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if z.is_null() || out.is_null() {
             return 0;
@@ -288,7 +257,6 @@ pub unsafe extern "C" fn sift_srczone_preds(
         let zr = &mut *z;
         let np = nprune.max(0) as usize;
         let pslice = opt_slice(prune, np);
-
         if zr.zfor != prune {
             zr.zfor = prune;
             zr.nzone = 0;
@@ -317,11 +285,9 @@ pub unsafe extern "C" fn sift_srczone_preds(
                     any: true,
                     ..SiftColPruneC::default()
                 };
-
                 zr.nzone = 1;
             }
         }
-
         if zr.zpred.is_null() {
             zr.zpred = host_alloc(cxt, SIFT_SRCZONE_MAX * size_of::<SiftColPredC>(), 8, true)
                 .cast::<SiftColPredC>();

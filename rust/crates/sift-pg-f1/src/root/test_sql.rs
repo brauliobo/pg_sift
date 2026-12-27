@@ -1,49 +1,38 @@
-//! `SIFT_TESTING` segment, partition, scope, and tombstone-log SQL inspection helpers
-//! (replaces loops in `src/col/f1/test/{core,scope,tomblog}.c`).
-
+use crate::abi::consts::SIFT_SEG_SCOPE;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_int4_array_datum, sift_cpg_tid_datum};
 use crate::common::host_out;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
+use crate::consts::{
+    SIFT_CGORD_CAP, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED,
+    SIFT_SEG_LSTATS, SIFT_SEG_ROOTS,
+};
+use crate::core::SiftCZoneC;
+use crate::root::verify_orch::SiftDirPartC;
+use crate::scan::cseg_unit_of_block;
+use crate::seg::SiftColSegmentC;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl};
+use crate::seg::dict_search_exports::{sift_rs_cseg_dict_count, sift_rs_cseg_dict_tsig};
+use crate::seg::gorder::core_exports::{sift_rs_cseg_gorder, sift_rs_cseg_gorder_chunk};
+use crate::seg::verify::sift_cseg_mirror_range;
+use crate::seg::zone_prune::sift_rs_cseg_zone;
+use crate::table::col::dict::SiftColValueC;
+use crate::track::SiftTombC;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_pg_base::host_result;
-
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftComp;
 use sift_host::SiftError;
-
-use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_int4_array_datum, sift_cpg_tid_datum};
-use crate::core::SiftCZoneC;
-use crate::root::verify_orch::SiftDirPartC;
-use crate::scan::cseg_unit_of_block;
-use crate::seg::SiftColSegmentC;
-use crate::seg::dict_search_exports::{sift_rs_cseg_dict_count, sift_rs_cseg_dict_tsig};
-use crate::seg::gorder::core_exports::sift_rs_cseg_gorder;
-use crate::seg::gorder::core_exports::sift_rs_cseg_gorder_chunk;
-use crate::seg::verify::sift_cseg_mirror_range;
-use crate::seg::zone_prune::sift_rs_cseg_zone;
-use crate::table::col::dict::SiftColValueC;
-use crate::track::SiftTombC;
+use sift_pg_base::host_result;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
-
-use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::consts::{
-    SIFT_CGORD_CAP, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED,
-    SIFT_SEG_LSTATS, SIFT_SEG_ROOTS,
-};
-
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
     host_out(0usize, |output, err| unsafe {
         sift_cpg_cstr_to_text(s.as_ptr().cast::<c_char>(), s.len() as c_int, output, err)
     })
 }
-
 use crate::common::put_row;
-
 fn with_open_seg<F>(
     index: *mut HostRel,
     e: *const SiftSegEntry,
@@ -53,19 +42,15 @@ fn with_open_seg<F>(
 where
     F: FnOnce(*mut SiftColSegmentC) -> Result<(), SiftError>,
 {
-    let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
-    let res = f(seg);
-    let cl = unsafe { cseg_close_impl(seg) };
-    res?;
-    cl
+    unsafe {
+        let seg = cseg_open_impl(index, e, mcxt)?;
+        let res = f(seg);
+        let cl = cseg_close_impl(seg);
+        res?;
+        cl
+    }
 }
-
-/// Dispatcher for immutable-segment inspection SRFs:
 /// `which`: 0=segment_keys, 1=cuts, 2=mirror, 3=dict_tsig, 4=dict_count,
-///          5=unit_of_block, 6=gorder, 7=scope_stamps, 8=scope_journal_stamps, 9=conn_stamps.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_seg_inspect(
     which: c_int,
@@ -81,7 +66,6 @@ pub unsafe fn sift_rs_test_seg_inspect(
     op_code: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut kv = if which == 6 {
@@ -178,7 +162,6 @@ pub unsafe fn sift_rs_test_seg_inspect(
                         }
                         3 => {
                             let (mut passed, mut total, mut signed_) = (0u32, 0u32, false);
-
                             sift_rs_cseg_dict_tsig(
                                 seg,
                                 leaf,
@@ -204,7 +187,6 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             cval.v = s_ptr as usize;
                             cval.len = s_len;
                             let (mut rows, mut counted) = (0u64, false);
-
                             sift_rs_cseg_dict_count(
                                 seg,
                                 leaf,
@@ -239,13 +221,11 @@ pub unsafe fn sift_rs_test_seg_inspect(
                         }
                         6 => {
                             let (mut entries, mut values, mut has) = (0u32, 0u32, false);
-
                             sift_rs_cseg_gorder(seg, leaf, &mut entries, &mut values, &mut has)?;
                             if has {
                                 let (mut c, mut base) = (0u32, 0u32);
                                 while base < entries {
                                     let mut m = 0u32;
-
                                     sift_rs_cseg_gorder_chunk(
                                         seg,
                                         leaf,
@@ -346,11 +326,6 @@ pub unsafe fn sift_rs_test_seg_inspect(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Rust implementation of `sift_test_col_part_bounds` loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_part_bounds(
     rsi: *mut c_void,
@@ -367,79 +342,74 @@ pub unsafe fn sift_rs_test_part_bounds(
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
 ) -> Result<(), SiftError> {
-    let nparts = np.max(0) as usize;
-    for k in 0..nparts {
-        let pk = unsafe { &*parts.add(k) };
-        let mut lo = MaybeUninit::<SiftBound>::zeroed();
-        let mut next = MaybeUninit::<SiftBound>::zeroed();
-        let has_next = k + 1 < nparts;
-        let lo_ok = unsafe { sift_bound_unpack(pk.lo.as_ptr(), lo.as_mut_ptr()) };
-        let next_ok = !has_next
-            || unsafe { sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), next.as_mut_ptr()) };
-        if !lo_ok || !next_ok {
-            return Err(SiftError::Invariant {
-                msg: "sift test: the bound of a partition is no bound".into(),
-            });
-        }
-        let lo_v = unsafe { lo.assume_init() };
-        let mut from_lo = true;
-        let mut below_next = true;
-        for e in pk.first..(pk.first + pk.n) {
-            with_open_seg(index, unsafe { segs.add(e as usize) }, mcxt, |seg| {
-                let mut ok2 = false;
-                let ok1 = host_out(false, |ok1, eb| unsafe {
-                    rows_within(seg, &lo_v, ptr::null(), ok1, eb)
-                })?;
-                unsafe {
-                    host_result!(rows_within(
+    unsafe {
+        let nparts = np.max(0) as usize;
+        for k in 0..nparts {
+            let pk = &*parts.add(k);
+            let mut lo = MaybeUninit::<SiftBound>::zeroed();
+            let mut next = MaybeUninit::<SiftBound>::zeroed();
+            let has_next = k + 1 < nparts;
+            let lo_ok = sift_bound_unpack(pk.lo.as_ptr(), lo.as_mut_ptr());
+            let next_ok = !has_next || {
+                sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), next.as_mut_ptr())
+            };
+            if !lo_ok || !next_ok {
+                return Err(SiftError::Invariant {
+                    msg: "sift test: the bound of a partition is no bound".into(),
+                });
+            }
+            let lo_v = lo.assume_init();
+            let (mut from_lo, mut below_next) = (true, true);
+            for e in pk.first..(pk.first + pk.n) {
+                with_open_seg(index, segs.add(e as usize), mcxt, |seg| {
+                    let mut ok2 = false;
+                    let ok1 = host_out(false, |ok1, eb| {
+                        rows_within(seg, &lo_v, ptr::null(), ok1, eb)
+                    })?;
+                    (host_result!(rows_within(
                         seg,
                         ptr::null(),
                         if has_next { next.as_ptr() } else { ptr::null() },
                         &mut ok2
-                    ))
-                }?;
-                from_lo &= ok1;
-                below_next &= ok2;
-                Ok(())
-            })?;
+                    )))?;
+                    from_lo &= ok1;
+                    below_next &= ok2;
+                    Ok(())
+                })?;
+            }
+            let mut text = String::new();
+            for c in 0..(SIFT_BOUND_COMPS as u32) {
+                let mut key = 0i64;
+                let kind = sift_bound_comp(&lo_v, c, &mut key);
+                if kind == SiftComp::None {
+                    break;
+                }
+                if c > 0 {
+                    text.push(',');
+                }
+                if kind == SiftComp::Null {
+                    text.push_str("NULL");
+                } else {
+                    text.push_str(&key.to_string());
+                }
+            }
+            let td = cstr_datum(&text)?;
+            put_row(
+                rsi,
+                [
+                    pk.first as usize,
+                    pk.n as usize,
+                    usize::from(lo_v.len == 0),
+                    usize::from(from_lo),
+                    usize::from(below_next),
+                    td,
+                ],
+                [false; 6],
+            )?;
         }
-        let mut text = String::new();
-        for c in 0..(SIFT_BOUND_COMPS as u32) {
-            let mut key = 0i64;
-            let kind = unsafe { sift_bound_comp(&lo_v, c, &mut key) };
-            if kind == SiftComp::None {
-                break;
-            }
-            if c > 0 {
-                text.push(',');
-            }
-            if kind == SiftComp::Null {
-                text.push_str("NULL");
-            } else {
-                text.push_str(&key.to_string());
-            }
-        }
-        let td = cstr_datum(&text)?;
-        put_row(
-            rsi,
-            [
-                pk.first as usize,
-                pk.n as usize,
-                usize::from(lo_v.len == 0),
-                usize::from(from_lo),
-                usize::from(below_next),
-                td,
-            ],
-            [false; 6],
-        )?;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Pure-Rust `page_tombs` binary-search helper for `sift_test_col_unit_tombs`.
-///
-/// # Safety
-/// `a[..na]` and `offmask[..5]` must be valid.
 pub unsafe extern "C" fn sift_rs_test_page_tombs(
     a: *const SiftTombC,
     na: u32,
@@ -448,38 +418,32 @@ pub unsafe extern "C" fn sift_rs_test_page_tombs(
     any_io: *mut u32,
     own_io: *mut u32,
 ) {
-    if a.is_null() || na == 0 {
-        return;
-    }
-    let slice = unsafe { core::slice::from_raw_parts(a, na as usize) };
-    let mask = unsafe { core::slice::from_raw_parts(offmask, SIFT_OFFMASK_WORDS) };
-    let mut l = slice.partition_point(|e| e.key < lo);
-    let hi = lo | 0xFFFF;
-    let mut any = unsafe { *any_io };
-    let mut own = unsafe { *own_io };
-    while l < slice.len() && slice[l].key <= hi {
-        if slice[l].xid != FROZEN_XID {
-            any += 1;
-            let off = (slice[l].key & 0xFFFF) as usize;
-            if off >= 1
-                && off <= 64 * SIFT_OFFMASK_WORDS
-                && ((mask[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0
-            {
-                own += 1;
-            }
-        }
-        l += 1;
-    }
     unsafe {
+        if a.is_null() || na == 0 {
+            return;
+        }
+        let slice = core::slice::from_raw_parts(a, na as usize);
+        let mask = core::slice::from_raw_parts(offmask, SIFT_OFFMASK_WORDS);
+        let mut l = slice.partition_point(|e| e.key < lo);
+        let hi = lo | 0xFFFF;
+        let (mut any, mut own) = (*any_io, *own_io);
+        while l < slice.len() && slice[l].key <= hi {
+            if slice[l].xid != FROZEN_XID {
+                any += 1;
+                let off = (slice[l].key & 0xFFFF) as usize;
+                if off >= 1
+                    && off <= 64 * SIFT_OFFMASK_WORDS
+                    && ((mask[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0
+                {
+                    own += 1;
+                }
+            }
+            l += 1;
+        }
         *any_io = any;
         *own_io = own;
     }
 }
-
-/// Pure-Rust sequence sort for `sift_test_col_log_entries`.
-///
-/// # Safety
-/// `all[..n]` must be writable.
 pub unsafe extern "C" fn sift_rs_test_sort_tombs_by_seq(all: *mut SiftTombC, n: u32) {
     if all.is_null() || n < 2 {
         return;

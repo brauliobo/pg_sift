@@ -1,17 +1,9 @@
-//! Dead-posting table scan/refresh, single-doc deletion, bulkdelete, and live-doc export.
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::pg::BLCKSZ;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::api::sift_rs_r3_seg_live_rank;
+use super::core::{
+    SIFT_DEAD_RECOUNT_PCT, delete_bits2, delete_ranks, grp_row, live2_rows_rs, live2_rs,
+    seg_page_live_rs,
+};
 use crate::SiftTermInfo;
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use crate::host::{check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset};
 use crate::seg_abi::{
     CItemPointerData, CSiftDocChunk, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData,
@@ -25,21 +17,20 @@ use crate::seg_abi::{
 use crate::segment::{
     docmap_rs, docref_rs, load_sb_rs, seg_corrupt, seg_docs_next_rs, seg_docs_rs, seg_page_rs,
 };
-
-use super::api::sift_rs_r3_seg_live_rank;
-use super::core::{
-    SIFT_DEAD_RECOUNT_PCT, delete_bits2, delete_ranks, grp_row, live2_rows_rs, live2_rs,
-    seg_page_live_rs,
-};
-
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- Dead-posting table scan (`count_dead` / `sift_seg_refresh_dead`) ---- */
-
 struct DeadGroup {
     sb: u32,
     rows: SiftGrp,
     buf: Vec<u64>,
 }
-
 struct DeadScanCtx {
     seg: *mut CSiftSegment,
     termcx: *mut sift_abi::HostMemCtx,
@@ -55,14 +46,12 @@ struct DeadScanCtx {
     err: *mut SiftErrBuf,
     status: SiftStatus,
 }
-
 unsafe extern "C" fn dead_term_cb(
     arg: *mut c_void,
     _term: *const u8,
     _len: c_int,
     info: *const SiftTermInfo,
 ) -> bool {
-    // SAFETY: `arg` points to `DeadScanCtx` on the stack of `scan_dead_rs`.
     unsafe {
         let ds = &mut *arg.cast::<DeadScanCtx>();
         if ds.status != SiftStatus::Ok {
@@ -142,12 +131,10 @@ unsafe extern "C" fn dead_term_cb(
         true
     }
 }
-
 fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftStatus> {
     ds.slot = 0;
     ds.is_last = last;
     ds.next_counts.clear();
-    // SAFETY: `ds.seg` is valid and `dead_term_cb` never longjmps.
     unsafe {
         let seg = &mut *ds.seg;
         let st = seg_dict_scan(
@@ -182,7 +169,6 @@ fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftStatus> {
     }
     Ok(())
 }
-
 unsafe fn scan_dead_rs(
     seg: &mut CSiftSegment,
     h: &CSiftLive2HeaderData,
@@ -190,7 +176,6 @@ unsafe fn scan_dead_rs(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `seg` and `h` are valid.
     unsafe {
         let l = seg_live_of(seg);
         let dm = &mut *docmap_rs(seg, err)?;
@@ -290,7 +275,6 @@ unsafe fn scan_dead_rs(
                 };
                 window_bytes += np * (rows.w as usize) + size_of::<DeadGroup>();
                 ds.groups.push(DeadGroup { sb, rows: g, buf });
-                // Re-point `rows.off` after push only if Vec moved? No: `buf` heap pointer is stable!
                 let _ = ds.groups.last().map(|dg| dg.buf.as_ptr());
                 seg_sr_release(&raw mut seg.sr);
                 check_interrupts(err)?;
@@ -304,16 +288,12 @@ unsafe fn scan_dead_rs(
         res
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_delete_key(
     seg: *mut CSiftSegment,
     key: u64,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         if s.fmt >= SIFT_SEGFMT_LIVEROWS {
@@ -410,47 +390,38 @@ pub unsafe extern "C" fn sift_rs_r3_seg_delete_key(
     }
     SiftStatus::Ok
 }
-
 unsafe fn save_dead_count(
     arg: *mut c_void,
     slot: u32,
     count: u32,
     _err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `arg` points to caller's `uint32 *dead` array.
     unsafe { *arg.cast::<u32>().add(slot as usize) = count };
     Ok(())
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_count_dead(
     seg: *mut CSiftSegment,
     h: *const CSiftLive2HeaderData,
     dead: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `scan_dead_rs`.
     unsafe {
         scan_dead_rs(&mut *seg, &*h, save_dead_count, dead.cast(), err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }
 }
-
 struct DeadWrite {
     live: CSiftLive,
     header: CSiftLive2HeaderData,
     counts: Vec<u32>,
 }
-
 unsafe fn write_dead_count(
     arg: *mut c_void,
     slot: u32,
     count: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `arg` points to `DeadWrite`.
     unsafe {
         let w = &mut *arg.cast::<DeadWrite>();
         let cap = w.counts.len() as u32;
@@ -469,15 +440,11 @@ unsafe fn write_dead_count(
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
     seg: *mut CSiftSegment,
     rf: *const CSiftScoreRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         if s.fmt < SIFT_SEGFMT_LIVEROWS {
@@ -516,9 +483,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
     seg: *mut CSiftSegment,
     cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
@@ -527,17 +491,13 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
     out_kept: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `seg`, `cb`, and output pointers.
     unsafe {
         let s = &mut *seg;
         let rows_mode = s.fmt >= SIFT_SEGFMT_LIVEROWS;
         let mut dead: Vec<u64> = Vec::new();
-        let mut removed = 0i64;
-        let mut kept = 0i64;
-        let mut sb = (*s.hdr).sb_lo;
-        let sb_hi = (*s.hdr).sb_hi;
+        let (mut removed, mut kept) = (0i64, 0i64);
+        let (mut sb, sb_hi) = ((*s.hdr).sb_lo, (*s.hdr).sb_hi);
         let mut dc = core::mem::zeroed::<CSiftDocChunk>();
-
         let res = (|| -> Result<(), SiftStatus> {
             while sb <= sb_hi && seg_docs_next_rs(s, sb, &mut dc, err)? {
                 let mut sums = CSiftLive2Dead::default();
@@ -679,15 +639,11 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_docs(
     seg: *mut CSiftSegment,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `seg` and `seg.hdr` are valid.
     unsafe {
         let s = &*seg;
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {

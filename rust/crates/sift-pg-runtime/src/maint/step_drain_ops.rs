@@ -1,29 +1,35 @@
-//! Rust replacement for `maint_step_host.c`:
-//! Step lock-waiter/cap-yield checks, `sift_maint_step`, error classification/handling,
-//! vacuum rel-hold PG hooks, ProcessUtility drain hook, worker build check, startup
-//! rescan worker, and SQL `sift.promote()` / `sift.merge()`.
-
+use super::init_bgw_signals_and_table;
+use super::pacer::sift_pacer_forget_db;
+use super::runtime::{sift_maint_table, sift_maint_wake_here};
+use super::sched::{sift_maint_reap, sift_maint_request_seq};
+use super::step_drain::{DRAIN_HOOKED, SIFT_GOAL_ANY, SIFT_STEP_DONE, VAC_HOOKED};
+use super::{
+    ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES,
+    fetch_shmem_ptrs, leaf_q, my_db_id, my_proc_num, now_ts, pg_call, recovery_in_progress, rel_id,
+    server_host_ptr, sift_dsm_code_id,
+};
+use crate::crt::dispatch::sift_xact_touch;
+use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
+use crate::csys::dsmreg_entry::sift_dsm_find_build;
+use crate::maint::core::{
+    CMaintOpsHead, sift_maint_lock, sift_maint_unlock, sift_mops_cut_free_end,
+    sift_mops_open_maintain,
+};
 use crate::maint::pg;
 use crate::maint::pg::Request;
+use crate::shm::maint::claim::{
+    sift_maint_db_purge, sift_maint_part_purge_vacuum, sift_maint_rel_purge_vacuum,
+};
+use crate::shm::maint::db::{
+    sift_maint_db_hold, sift_maint_db_release, sift_maint_db_workers, sift_maint_rel_claimed,
+    sift_maint_rel_hold, sift_maint_rel_release,
+};
+use crate::shm::maint::types::CMaintTicket;
+use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-
-use crate::crt::dispatch::sift_xact_touch;
-use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
-use crate::csys::dsmreg_entry::sift_dsm_find_build;
-use crate::shm::maint::claim::sift_maint_db_purge;
-use crate::shm::maint::claim::sift_maint_part_purge_vacuum;
-use crate::shm::maint::claim::sift_maint_rel_purge_vacuum;
-use crate::shm::maint::db::sift_maint_db_hold;
-use crate::shm::maint::db::sift_maint_db_release;
-use crate::shm::maint::db::sift_maint_db_workers;
-use crate::shm::maint::db::sift_maint_rel_claimed;
-use crate::shm::maint::db::sift_maint_rel_hold;
-use crate::shm::maint::db::sift_maint_rel_release;
-use crate::shm::maint::types::CMaintTicket;
-use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
 use sift_pg_agg_plan::plan::bridge::support::err_sqlstate;
 use sift_pg_agg_plan::plan::maint::entry::{promote_locked, sift_mops_of};
 use sift_pg_agg_plan::plan::maint::step::{
@@ -33,31 +39,12 @@ use sift_pg_agg_plan::plan::maint::step::{
     sift_rs_vac_holds_has, sift_rs_vac_holds_promote_subxact, sift_rs_vac_holds_push,
     sift_rs_vac_holds_set_seq,
 };
-
-use super::pacer::sift_pacer_forget_db;
-use super::runtime::{sift_maint_table, sift_maint_wake_here};
-use super::sched::{sift_maint_reap, sift_maint_request_seq};
-use super::{
-    ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES,
-    fetch_shmem_ptrs, leaf_q, my_db_id, my_proc_num, now_ts, pg_call, recovery_in_progress, rel_id,
-    server_host_ptr, sift_dsm_code_id,
-};
-use crate::maint::core::CMaintOpsHead;
-use crate::maint::core::sift_maint_lock;
-use crate::maint::core::sift_maint_unlock;
-use crate::maint::core::sift_mops_cut_free_end;
-use crate::maint::core::sift_mops_open_maintain;
-
-use super::init_bgw_signals_and_table;
-use super::step_drain::{DRAIN_HOOKED, SIFT_GOAL_ANY, SIFT_STEP_DONE, VAC_HOOKED};
 /* ---- 2. Vacuum rel-hold PG hooks ---- */
-
 fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
     if sift_rs_vac_holds_empty() {
         return;
     }
     let mut drained = [CBackendRelHold::default(); 16];
-    // SAFETY: `drained` has capacity 16.
     let n = unsafe { sift_rs_vac_holds_drain(min_subxid, drained.as_mut_ptr()) } as usize;
     let m = sift_maint_table();
     if n == 0 || m.is_null() {
@@ -82,7 +69,6 @@ fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
         wa.execute()
     });
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_rel_hold_xact_cb(kind: c_int, my_sub: u32, parent_sub: u32) {
     if sift_rs_vac_holds_empty() {
@@ -95,7 +81,6 @@ pub extern "C" fn sift_rs_maint_rel_hold_xact_cb(kind: c_int, my_sub: u32, paren
         _ => rel_hold_release_matching(false, my_sub),
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(
     m: *mut sift_abi::HostMaintTable,
@@ -104,7 +89,6 @@ pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(
     pg_call(|| {
         let db = my_db_id();
         let host = server_host_ptr();
-        // SAFETY: `m` and `host` are valid.
         while unsafe { sift_maint_rel_claimed(m, db, relid) } {
             let mut wa = pg::WaitEvent {
                 number1: 5,
@@ -112,13 +96,11 @@ pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(
                 ..Default::default()
             };
             wa.execute()?;
-            // SAFETY: `m` and `host` are valid.
             let _ = unsafe { sift_maint_reap(m, host) };
         }
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool {
     if relid == 0 || recovery_in_progress() || leaf_q(1, ptr::null(), ptr::null(), 8) != 0 {
@@ -147,7 +129,6 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff:
     }
     let host = server_host_ptr();
     let pno = my_proc_num();
-    // SAFETY: `m` and `host` are valid.
     if !unsafe { sift_maint_rel_hold(m, host, db, relid, pno) } {
         let _ = unsafe { sift_maint_reap(m, host) };
         if !unsafe { sift_maint_rel_hold(m, host, db, relid, pno) } {
@@ -166,21 +147,18 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff:
         ta.execute()
     });
     if capture_cutoff {
-        // SAFETY: `m` is valid.
         sift_rs_vac_holds_set_seq(held, unsafe { sift_maint_request_seq(m) });
     }
     true
 }
-
 pub unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void) {
-    let mut seq = 0u64;
-    // SAFETY: `&mut seq` is writable.
-    if unsafe { sift_rs_vac_holds_get_seq(my_db_id(), relid, &mut seq) } {
-        // SAFETY: `parts` is valid.
-        unsafe { sift_maint_part_purge_vacuum(sift_maint_table(), my_db_id(), relid, parts, seq) };
+    unsafe {
+        let mut seq = 0u64;
+        if sift_rs_vac_holds_get_seq(my_db_id(), relid, &mut seq) {
+            sift_maint_part_purge_vacuum(sift_maint_table(), my_db_id(), relid, parts, seq);
+        }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool) {
     let mut seq = 0u64;
@@ -190,7 +168,6 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, 
     }
     let m = sift_maint_table();
     if !m.is_null() {
-        // SAFETY: `m` is valid.
         unsafe {
             if succeeded {
                 sift_maint_rel_purge_vacuum(m, db, relid, seq);
@@ -200,9 +177,7 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, 
         sift_maint_wake_here();
     }
 }
-
 /* ---- 3. Utility Drain Hook ---- */
-
 pub fn sift_maint_wake_quiet() {
     pg_call(|| {
         let mut a = pg::MaintWakeHere {
@@ -212,19 +187,16 @@ pub fn sift_maint_wake_quiet() {
         a.execute()
     });
 }
-
 fn drain_release_one() -> bool {
     let mut db = 0u32;
     if !sift_rs_drain_stack_pop(&mut db) {
         return false;
     }
     if db != 0 {
-        // SAFETY: releases db hold.
         unsafe { sift_maint_db_release(sift_maint_table(), db) };
     }
     db != 0
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_drain_exit_cb() {
     let mut released = false;
@@ -235,7 +207,6 @@ pub extern "C" fn sift_rs_maint_drain_exit_cb() {
         sift_maint_wake_quiet();
     }
 }
-
 fn terminate_sift_workers(db: u32) -> c_int {
     let mut n: c_int = 0;
     super::visit_bgw_types(|act, s| {
@@ -246,10 +217,8 @@ fn terminate_sift_workers(db: u32) -> c_int {
     });
     n
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pg_call(|| {
             let pstmt = *uargs.cast::<*mut c_void>();
@@ -303,7 +272,6 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
                 if kind == 2 || kind == 3 {
                     sift_maint_db_purge(m, db);
                     sift_shm_manifest_invalidate_db(db);
-
                     if kind == 3 {
                         sift_pacer_forget_db(db);
                     }
@@ -321,16 +289,13 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
         });
     }
 }
-
 pub(crate) fn sift_maint_drain_install() {
     pg_call(|| {
         let mut a = pg::PrevUtility43::default();
         a.execute()
     });
 }
-
 /* ---- 4. Startup Rescan, Worker Build Check, SQL Promote & Merge ---- */
-
 pub unsafe fn sift_maint_spawn_dynamic(
     fn_name: *const c_char,
     name: *const c_char,
@@ -355,9 +320,7 @@ pub unsafe fn sift_maint_spawn_dynamic(
     });
     ok
 }
-
 pub fn sift_maint_check_worker_build() {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let extra = leaf_q(2, ptr::null(), ptr::null(), 11) as usize as *const c_char;
         let build = extra.add(SIFT_BGW_BUILD_OFFSET);
@@ -384,7 +347,6 @@ pub fn sift_maint_check_worker_build() {
         let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_startup_rescan_main() {
     let m = init_bgw_signals_and_table(1);
@@ -405,20 +367,16 @@ pub extern "C" fn sift_rs_maint_startup_rescan_main() {
         let mut a = pg::CommitTransactionCommand::default();
         a.execute()
     });
-    // SAFETY: `p[5]` is `&m->launcher`.
     let l = unsafe { (*fetch_shmem_ptrs(m)[5].cast::<AtomicU32>()).load(Ordering::Relaxed) };
     if l != 0 {
-        // SAFETY: wakes launcher procno.
         if let Some(wake) = unsafe { (*server_host_ptr()).wake } {
             unsafe { wake((l as i32) - 1) };
         }
     }
     let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
 }
-
 #[repr(C, align(8))]
 struct ErrCtxScratch([u8; 256]);
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_sql_promote(
     ops: *const sift_abi::HostMaintOps,
@@ -432,10 +390,8 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
             arg0: (c"sift.promote()".as_ptr().cast_mut()).cast(),
         };
         wa.execute()?;
-        // SAFETY: `ops` is valid.
         let index = unsafe { sift_mops_open_maintain(ops, args[2] as u32) };
         let mut ctx = ErrCtxScratch([0; 256]);
-        // SAFETY: locks, promotes, unlocks.
         unsafe {
             let _ = sift_maint_lock(index.cast(), true);
             sift_errctx_push((&raw mut ctx).cast(), rel_id(index));
@@ -451,13 +407,11 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
     });
     n as isize as usize
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_sql_merge(
     ops: *const sift_abi::HostMaintOps,
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n: c_int = 0;
         pg_call(|| {
@@ -505,11 +459,9 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
                     ia.execute()?;
                 }
             }
-
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index.cast());
             sift_mops_cut_free_end(ops, index.cast());
-
             let mut ca = pg::IndexClose {
                 arg0: (index),
                 number1: ROW_EXCLUSIVE_LOCK,
@@ -519,7 +471,6 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
         n as isize as usize
     }
 }
-
 fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host::SiftError> {
     let mut oa = pg::RelMustExist {
         value1: 0,
@@ -527,11 +478,9 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
     };
     oa.execute()?;
     let idx = oa.value1 as usize as *mut c_void;
-    // SAFETY: `idx` is valid.
     let ops = unsafe { sift_mops_of(idx.cast()) };
     if ops.is_null() {
         let rn = leaf_q(2, idx, ptr::null(), 17) as usize as *const c_char;
-        // SAFETY: `rn` is a valid C string.
         let rns = unsafe { CStr::from_ptr(rn) }.to_string_lossy().into_owned();
         let mut ca = pg::RelationClose {
             arg0: (idx),
@@ -552,7 +501,6 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
     ca.execute()?;
     Ok(ops.cast())
 }
-
 pub(super) fn sql_f2_or_f1_maint(
     fcinfo: *mut sift_abi::HostCallInfo,
     label: &'static CStr,
@@ -585,7 +533,6 @@ pub(super) fn sql_f2_or_f1_maint(
         ops = ops_of_oid(oid)?;
         Ok(())
     });
-    // SAFETY: `ops` and `fcinfo` are valid.
     unsafe {
         if is_merge {
             sift_mops_sql_merge(ops, fcinfo)

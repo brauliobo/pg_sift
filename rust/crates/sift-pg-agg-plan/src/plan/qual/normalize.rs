@@ -1,17 +1,8 @@
-//! Qual normalization, time-bounds extraction, JSONB cast raise-ordering safety,
-//! calendar grain chain algebra, `date_trunc` unit resolution, and aggregate
-//! kind/type compatibility FFI (`sift-plan-ir::qual`, `sift-planner::jsonb_safety`).
-
 use core::ffi::c_char;
 use core::slice;
-
-use sift_plan_ir::{TimeGrain, pg_oid};
-
 use sift_abi::agg::{CELL_DAY, CELL_MONTH, CELL_YEAR};
-
+use sift_plan_ir::{TimeGrain, pg_oid};
 pub const CELL_ALL: i32 = CELL_DAY | CELL_MONTH | CELL_YEAR;
-
-/// `date_trunc` stride encodings matching `src/core/runtime.h`.
 const DATEBIN_MINUTE: i64 = 60_000_000;
 const DATEBIN_HOUR: i64 = 3_600_000_000;
 const DATEBIN_DAY: i64 = 86_400_000_000;
@@ -19,52 +10,39 @@ const DATEBIN_MONTH: i64 = -1;
 const DATEBIN_WEEK: i64 = -2;
 const DATEBIN_QUARTER: i64 = -3;
 const DATEBIN_YEAR: i64 = -4;
-
-/// Resolves a `date_trunc` unit name into `SIFT_DATEBIN_*` stride microseconds
-/// (replaces `sift_agg_date_trunc_unit` table in `agg/plan/date_trunc.c`).
-///
-/// # Safety
-/// `name_ptr` must be valid for `name_len` bytes; `stride_out` must be valid.
 pub unsafe fn sift_rs_date_trunc_unit(
     name_ptr: *const c_char,
     name_len: usize,
     stride_out: *mut i64,
 ) -> bool {
-    if name_ptr.is_null() || name_len == 0 || stride_out.is_null() {
-        return false;
+    unsafe {
+        if name_ptr.is_null() || name_len == 0 || stride_out.is_null() {
+            return false;
+        }
+        let bytes = slice::from_raw_parts(name_ptr.cast::<u8>(), name_len);
+        let Ok(raw) = core::str::from_utf8(bytes) else {
+            return false;
+        };
+        let lower = raw.to_ascii_lowercase();
+        let stride = match lower.as_str() {
+            "microseconds" => 1,
+            "milliseconds" => 1_000,
+            _ => match TimeGrain::from_name(&lower) {
+                Some(TimeGrain::Second) => 1_000_000,
+                Some(TimeGrain::Minute) => DATEBIN_MINUTE,
+                Some(TimeGrain::Hour) => DATEBIN_HOUR,
+                Some(TimeGrain::Day) => DATEBIN_DAY,
+                Some(TimeGrain::Week) => DATEBIN_WEEK,
+                Some(TimeGrain::Month) => DATEBIN_MONTH,
+                Some(TimeGrain::Quarter) => DATEBIN_QUARTER,
+                Some(TimeGrain::Year) => DATEBIN_YEAR,
+                None => return false,
+            },
+        };
+        *stride_out = stride;
+        true
     }
-    // SAFETY: caller guarantees `name_ptr` is valid for `name_len` bytes.
-    let bytes = unsafe { slice::from_raw_parts(name_ptr.cast::<u8>(), name_len) };
-    let Ok(raw) = core::str::from_utf8(bytes) else {
-        return false;
-    };
-    let lower = raw.to_ascii_lowercase();
-    let stride = match lower.as_str() {
-        "microseconds" => 1,
-        "milliseconds" => 1_000,
-        _ => match TimeGrain::from_name(&lower) {
-            Some(TimeGrain::Second) => 1_000_000,
-            Some(TimeGrain::Minute) => DATEBIN_MINUTE,
-            Some(TimeGrain::Hour) => DATEBIN_HOUR,
-            Some(TimeGrain::Day) => DATEBIN_DAY,
-            Some(TimeGrain::Week) => DATEBIN_WEEK,
-            Some(TimeGrain::Month) => DATEBIN_MONTH,
-            Some(TimeGrain::Quarter) => DATEBIN_QUARTER,
-            Some(TimeGrain::Year) => DATEBIN_YEAR,
-            None => return false,
-        },
-    };
-    // SAFETY: caller guarantees `stride_out` is a valid writable pointer.
-    unsafe { *stride_out = stride };
-    true
 }
-
-/// Looks up `(keep, stays)` cell masks for a `date_trunc` (`is_field == false`)
-/// or `extract`/`date_part` (`is_field == true`) unit name
-/// (replaces `trunc_units` / `field_units` in `agg/qual/grain.c`).
-///
-/// # Safety
-/// `name_ptr` must be valid for `name_len` bytes; `keep_out` and `stays_out` must be valid.
 pub unsafe fn sift_rs_calendar_grain_unit(
     is_field: bool,
     name_ptr: *const c_char,
@@ -75,7 +53,6 @@ pub unsafe fn sift_rs_calendar_grain_unit(
     if name_ptr.is_null() || name_len == 0 {
         return false;
     }
-    // SAFETY: caller guarantees `name_ptr` is valid for `name_len` bytes.
     let bytes = unsafe { slice::from_raw_parts(name_ptr.cast::<u8>(), name_len) };
     let Ok(raw) = core::str::from_utf8(bytes) else {
         return false;
@@ -104,9 +81,6 @@ pub unsafe fn sift_rs_calendar_grain_unit(
     *stays_out = stays;
     true
 }
-
-/// Combines one calendar call step over an inner chain (`call_of` in `agg/qual/grain.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_calendar_grain_step(
     in_clock: u8,
@@ -128,10 +102,6 @@ pub fn sift_rs_calendar_grain_step(
     *out_stays = own_stays & arg_stays;
     true
 }
-
-/// Validates integer constant bounds for `jsonb_array_length` comparisons
-/// (`int4_const` in `agg/qual/jsonb_len.c`).
-///
 pub fn sift_rs_json_len_int4_const(typid: u32, val: i64, out_i32: &mut i32) -> bool {
     if !matches!(typid, pg_oid::INT2 | pg_oid::INT4 | pg_oid::INT8) {
         return false;

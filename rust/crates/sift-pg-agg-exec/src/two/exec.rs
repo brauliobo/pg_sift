@@ -1,19 +1,5 @@
-//! Rust CustomScan execution engine for Sift Two-Level Aggregate
-//! (replaces `src/host_pg/agg_exec_two_exec.c`, 966 LOC).
-
-use crate::abi::pg_leaves::list_len;
-use crate::abi::pg_leaves::list_nth_i32;
-use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg::TwoHostOp;
-use crate::shared::pg::VexprHostOp;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call;
-
-use sift_abi::{PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
-
 use super::ops_exec;
+use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_ptr};
 use crate::abi::pg_leaves::{mcxt_alloc, mcxt_cur};
 use crate::common::{pg_run, pg_run_void};
 use crate::group::summary::{
@@ -23,6 +9,7 @@ use crate::group::summary::{
 use crate::host::sift_two_stream_explain;
 use crate::host::{explain_int, explain_text, explain_uint, mcxt_delete};
 use crate::shared::pg::CTgvIo;
+use crate::shared::pg::{TwoHostOp, VexprHostOp};
 use crate::two::abi::{pg_hash_probe_each, state_tail, two_call, two_pg_ptr_call};
 use crate::two::fold::{
     TwoFold, sift_two_fold_cells, sift_two_fold_group, sift_two_fold_stream_parallel_batches,
@@ -33,34 +20,25 @@ use crate::two::plan_exports::{
     sift_rs_two_compute_dim_offsets, sift_rs_two_need_dim_slot, sift_rs_two_stream_fallback_ok,
 };
 use crate::two::preagg::two_run_preagg;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
 const TWOL_KEYS: c_int = 0;
 const TWOL_CELLS: c_int = 1;
 const TWOL_AGGS: c_int = 2;
-
-/// Direct C-ABI export of `sift_agg_two_input_states` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_input_states(node: *const PgCustomScanState) -> *mut c_void {
-    // SAFETY: reads `st->arms` directly from `TwoState` tail.
     unsafe { state_tail(node.cast_mut()).arms.cast() }
 }
-
-/// Direct C-ABI export of `sift_two_note_inner_group` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// `st_ptr` must be valid; `g` may be null.
 pub unsafe fn sift_two_note_inner_group(st_ptr: *mut PgCustomScanState, g: *const c_void) {
-    if g.is_null() {
-        return;
-    }
-    let st = unsafe { state_tail(st_ptr) };
-    let mut puts = 0u64;
-    let mut bytes = 0u64;
-    // SAFETY: reads group spill stats and memory directly in Rust.
     unsafe {
+        if g.is_null() {
+            return;
+        }
+        let st = state_tail(st_ptr);
+        let (mut puts, mut bytes) = (0u64, 0u64);
         sift_agg_group_spill_stats(g, &mut puts, &mut bytes);
         st.inner_spill_count += puts;
         st.inner_spill_bytes += bytes;
@@ -69,23 +47,17 @@ pub unsafe fn sift_two_note_inner_group(st_ptr: *mut PgCustomScanState, g: *cons
         st.inner_budget_bytes = st.inner_budget_bytes.max(sift_agg_group_budget(g));
     }
 }
-
-/// Direct C-ABI export of `sift_two_drop_fold` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// `st_ptr` must be a valid `TwoState *`.
 pub unsafe fn sift_two_drop_fold(st_ptr: *mut PgCustomScanState) -> *mut TwoFold {
-    let st = unsafe { state_tail(st_ptr) };
-    if !st.group.is_null() {
-        let _ = unsafe {
-            super::ops::free_group(st.group)
-                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
-        };
-        st.group = ptr::null_mut();
+    unsafe {
+        let st = state_tail(st_ptr);
+        if !st.group.is_null() {
+            let _ = super::ops::free_group(st.group)
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));
+            st.group = ptr::null_mut();
+        }
+        ptr::null_mut()
     }
-    ptr::null_mut()
 }
-
 pub unsafe fn two_open_fold_inner(
     st_ptr: *mut PgCustomScanState,
     eb: *mut SiftErrBuf,
@@ -102,16 +74,10 @@ pub unsafe fn two_open_fold_inner(
     st.group = unsafe { sift_two_fold_group(fold) };
     Ok(fold)
 }
-
-/// Direct C-ABI export of `sift_two_open_fold` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// `st_ptr` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_open_fold(st_ptr: *mut PgCustomScanState) -> *mut TwoFold {
     unsafe { two_pg_ptr_call(|eb| two_open_fold_inner(st_ptr, eb).map(|f| f.cast())) }.cast()
 }
-
 unsafe fn drain_inner_group_inner(
     st_ptr: *mut PgCustomScanState,
     sub: *mut c_void,
@@ -121,7 +87,6 @@ unsafe fn drain_inner_group_inner(
     fold: *mut TwoFold,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         super::ops::finish_group(igroup).map_err(|e| crate::guard::write_error(eb, &e))?;
         loop {
@@ -149,11 +114,6 @@ unsafe fn drain_inner_group_inner(
         Ok(())
     }
 }
-
-/// Direct C-ABI export of `sift_two_drain_inner_group` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// All PostgreSQL pointers must be valid.
 pub unsafe fn sift_two_drain_inner_group(
     st_ptr: *mut PgCustomScanState,
     sub: *mut c_void,
@@ -162,7 +122,6 @@ pub unsafe fn sift_two_drain_inner_group(
     hash: *mut CTwoHash,
     fold: *mut TwoFold,
 ) {
-    // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             match drain_inner_group_inner(st_ptr, sub, css, igroup, hash, fold, eb) {
@@ -172,25 +131,24 @@ pub unsafe fn sift_two_drain_inner_group(
         });
     }
 }
-
 unsafe fn sort_groups(
     st_ptr: *mut PgCustomScanState,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let n = list_len(st.sort.cast());
-    let mut att = Vec::with_capacity(n.max(1) as usize);
-    let mut op = Vec::with_capacity(n.max(1) as usize);
-    let mut coll = Vec::with_capacity(n.max(1) as usize);
-    let mut nf = Vec::with_capacity(n.max(1) as usize);
-    for i in 0..n {
-        let k = list_nth_ptr(st.sort.cast(), i);
-        att.push(list_nth_i32(k.cast(), 0) as i16);
-        op.push(list_nth_i32(k.cast(), 1) as u32);
-        coll.push(list_nth_i32(k.cast(), 2) as u32);
-        nf.push(list_nth_i32(k.cast(), 3) != 0);
-    }
     unsafe {
+        let st = state_tail(st_ptr);
+        let n = list_len(st.sort.cast());
+        let mut att = Vec::with_capacity(n.max(1) as usize);
+        let mut op = Vec::with_capacity(n.max(1) as usize);
+        let mut coll = Vec::with_capacity(n.max(1) as usize);
+        let mut nf = Vec::with_capacity(n.max(1) as usize);
+        for i in 0..n {
+            let k = list_nth_ptr(st.sort.cast(), i);
+            att.push(list_nth_i32(k.cast(), 0) as i16);
+            op.push(list_nth_i32(k.cast(), 1) as u32);
+            coll.push(list_nth_i32(k.cast(), 2) as u32);
+            nf.push(list_nth_i32(k.cast(), 3) != 0);
+        }
         super::ops_exec::sort_groups(
             st_ptr,
             att.as_ptr().cast_mut().cast(),
@@ -202,13 +160,11 @@ unsafe fn sort_groups(
         .map_err(|e| crate::guard::write_error(eb, &e))
     }
 }
-
 unsafe fn two_run(
     st_ptr: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let old_context =
@@ -250,9 +206,7 @@ unsafe fn two_run(
         res
     }
 }
-
 unsafe fn two_reset(st_ptr: *mut PgCustomScanState) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         if !st.sorted.is_null() {
@@ -294,20 +248,12 @@ unsafe fn two_reset(st_ptr: *mut PgCustomScanState) {
         let _ = crate::abi::pg_leaves::plan_op(11, &[0, crate::abi::pg_leaves::p_u64(st.fold_cx)]);
     }
 }
-
-// ---- `CustomExecMethods` Direct Rust Entrypoints ----
-
-/// `BeginCustomScan` for `Sift Two-Level Aggregate`.
-///
-/// # Safety
-/// All PostgreSQL executor pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_begin(
     node: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
     eflags: c_int,
 ) {
-    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
     pg_run_void(|| unsafe {
         let mut io = CTgvIo::default()
             .integers(&[1, i64::from(eflags)])
@@ -328,11 +274,6 @@ pub unsafe extern "C" fn sift_tgv_two_begin(
         Ok(())
     });
 }
-
-/// Callback invoked by `ExecScan` inside `sift_tgv_two_exec`.
-///
-/// # Safety
-/// `ss` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut PgCustomScanState) -> *mut c_void {
     unsafe {
@@ -350,11 +291,6 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut PgCustomScanState) -> *mut c
         })
     }
 }
-
-/// `ExecCustomScan` for `Sift Two-Level Aggregate`.
-///
-/// # Safety
-/// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut c_void) -> *mut c_void {
     pg_run(ptr::null_mut(), || {
@@ -364,55 +300,31 @@ pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut c_void) -> *mut c_void {
         Ok(tuple_slot)
     })
 }
-
-/// `EndCustomScan` for `Sift Two-Level Aggregate`.
-///
-/// # Safety
-/// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_end(node: *mut PgCustomScanState) {
-    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
     pg_run_void(|| unsafe {
         ops_exec::end_arms(node)?;
         two_reset(node);
         Ok(())
     });
 }
-
-/// `ShutdownCustomScan` for `Sift Two-Level Aggregate`.
-///
-/// # Safety
-/// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_shutdown(node: *mut PgCustomScanState) {
-    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
     pg_run_void(|| unsafe { ops_exec::shutdown_arms(node) });
 }
-
-/// `ReScanCustomScan` for `Sift Two-Level Aggregate`.
-///
-/// # Safety
-/// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_rescan(node: *mut PgCustomScanState) {
-    // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
     pg_run_void(|| unsafe {
         two_reset(node);
         ops_exec::rescan_arms(node)
     });
 }
-
-/// `ExplainCustomScan` for `Sift Two-Level Aggregate`.
-///
-/// # Safety
-/// `node`, `ancestors`, and `es` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_explain(
     node: *mut PgCustomScanState,
     _ancestors: *mut c_void,
     es: *mut sift_abi::PgExplainState,
 ) {
-    // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let st = state_tail(node);

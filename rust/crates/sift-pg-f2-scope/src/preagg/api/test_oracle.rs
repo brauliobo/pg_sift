@@ -1,6 +1,3 @@
-//! Pure-Rust preagg test oracle replacing ~540 LOC of oracle/tally logic
-//! previously in `src/host_pg/f2_preagg_pg_test.c` (`#[cfg(feature = "testing")]`).
-
 use crate::f2::preagg::pdl::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
 #[inline]
 unsafe fn sift_part_open(
@@ -24,54 +21,39 @@ unsafe fn sift_dv_read(
 unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CPart) -> *mut u16 {
     unsafe { crate::host::f2t_dir_rows(rel, p.cast()) }
 }
+use super::super::delta::SiftPreaggReadsC;
+use super::super::ops::SiftPartDictC;
+use super::abi::{CDv, CGranuleView, CPart, CStrCell};
+use super::delta_merge::sift_preagg_v2_subtract;
+use super::engine_v2::{sift_preagg_dist_read, sift_preagg_gran_read, sift_preagg_part_open};
+use crate::f2::consts::{
+    SIFT_GDESC_PREAGG_SKIP, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
+    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF,
+};
+use crate::f2::consts::{SIFT_PAG_DIST_LIST_MAX, SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
+use crate::f2::preagg::common::{
+    SIFT_DICT_KIND_STR, SIFT_PAG_NBINS, SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_DIMS,
+    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
+};
 use crate::f2::preagg::part::excl_union_u16 as sift_excl_union_u16;
-use crate::host::sift_dv_granule;
-use crate::host::sift_granule_part_dict;
+use crate::host::host_alloc_bytes;
+use crate::host::{sift_dv_granule, sift_granule_part_dict};
+use crate::preagg::api::am::sift_preagg_dist_values;
+use crate::shared::{
+    CPreaggGran, CPreaggPart, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc, SiftPreaggDistRef,
+    SiftPreaggGroupHdr, SiftPreaggMeasure,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{
     SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PDIM_DICT32,
     SIFT_PDIM_NULLFLAG,
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
-use crate::host::host_alloc_bytes;
-use crate::shared::CPreaggGran;
-use crate::shared::CPreaggPart;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPartDesc;
-use crate::shared::SiftPreaggCubeDesc;
-use crate::shared::SiftPreaggDistRef;
-use crate::shared::SiftPreaggGroupHdr;
-use crate::shared::SiftPreaggMeasure;
-
-use super::super::delta::SiftPreaggReadsC;
-use super::super::ops::SiftPartDictC;
-use super::abi::{CDv, CGranuleView, CPart, CStrCell};
-use super::delta_merge::sift_preagg_v2_subtract;
-use super::engine_v2::{sift_preagg_dist_read, sift_preagg_gran_read, sift_preagg_part_open};
-use crate::preagg::api::am::sift_preagg_dist_values;
-
-use crate::f2::consts::{
-    SIFT_GDESC_PREAGG_SKIP, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
-    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF,
-};
-use crate::f2::preagg::common::{
-    SIFT_DICT_KIND_STR, SIFT_PAG_NBINS, SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
-};
-
-use crate::f2::consts::SIFT_PAG_DIST_LIST_MAX;
-
-use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
-
-use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
 const SIFT_PREAGG_SPARSE_PRED_MAX: u16 = 128;
 const ORACLE_MAX_GROUPS: usize = 8192;
-
 #[inline]
 const fn sift_preagg_excl_ok(nrows: u32, nexcl: u32, ndead: u32, n_is_null_preds: u32) -> bool {
     let cap = if ndead == 0 && n_is_null_preds == 1 {
@@ -82,12 +64,10 @@ const fn sift_preagg_excl_ok(nrows: u32, nexcl: u32, ndead: u32, n_is_null_preds
     let pct = nrows * SIFT_PREAGG_DEAD_PCT as u32 / 100;
     nexcl <= if cap < pct { cap } else { pct }
 }
-
 #[inline]
 const fn sift_preagg_delta_ok(nrows: u32, ndead: u32) -> bool {
     sift_preagg_excl_ok(nrows, ndead, ndead, 0)
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CCheckTally {
@@ -101,7 +81,6 @@ pub struct CCheckTally {
     pub mismatched: c_int,
     pub _pad1: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggTally {
@@ -113,7 +92,6 @@ pub struct CPreaggTally {
     pub _pad0: u32,
     pub dead: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggIndexArg {
@@ -121,7 +99,6 @@ pub struct CPreaggIndexArg {
     pub nparts: c_int,
     pub dim: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CExclTally {
@@ -135,7 +112,6 @@ pub struct CExclTally {
     pub not_null: i64,
     pub overlap: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggExclArg {
@@ -143,7 +119,6 @@ pub struct CPreaggExclArg {
     pub dim: c_int,
     pub nullcol: c_int,
 }
-
 #[derive(Copy, Clone, Default)]
 struct OMeas {
     cnt: u64,
@@ -159,7 +134,6 @@ struct OMeas {
     ninf: bool,
     nonnan: bool,
 }
-
 #[derive(Copy, Clone)]
 struct OGrp {
     mask: u16,
@@ -169,7 +143,6 @@ struct OGrp {
     dv: [*mut i64; SIFT_PREAGG_MAX_DIST],
     nd: [c_int; SIFT_PREAGG_MAX_DIST],
 }
-
 struct OracleCols {
     nr: c_int,
     dim: [*mut i64; SIFT_PREAGG_MAX_DIMS],
@@ -180,9 +153,7 @@ struct OracleCols {
     dist: [*mut i64; SIFT_PREAGG_MAX_DIST],
     distnull: [*mut bool; SIFT_PREAGG_MAX_DIST],
 }
-
 use super::exec_read::sift_granule_open_part;
-
 #[inline]
 unsafe fn sift_granule_nonnull_rows(
     v: *const CGranuleView,
@@ -192,7 +163,6 @@ unsafe fn sift_granule_nonnull_rows(
 ) -> u16 {
     unsafe { crate::host::sift_granule_nonnull_rows(v.cast(), col, out, cap) }
 }
-
 #[inline]
 unsafe fn sift_part_read_nonnull_rows(
     rel: *mut sift_abi::HostRel,
@@ -206,7 +176,6 @@ unsafe fn sift_part_read_nonnull_rows(
         crate::host::sift_part_read_nonnull_rows(rel.cast(), p.cast(), gd.cast(), col, out, cap)
     }
 }
-
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 #[inline]
 unsafe fn sift_part_read_granule(
@@ -215,32 +184,26 @@ unsafe fn sift_part_read_granule(
     g: u32,
     gd: *mut CSiftGranuleDesc,
 ) -> *mut c_char {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe {
         crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd.cast())
     }
 }
 #[inline]
 unsafe fn sift_granule_chunk_len(v: *const CGranuleView, leaf: c_int) -> c_int {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_granule_chunk_len(v, leaf) }
 }
 #[inline]
 unsafe fn sift_granule_ints(v: *const CGranuleView, leaf: c_int, out: *mut i64, isnull: *mut bool) {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_granule_ints(v, leaf, out, isnull) }
 }
 #[inline]
 unsafe fn sift_granule_f8(v: *const CGranuleView, leaf: c_int, out: *mut f64, isnull: *mut bool) {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_granule_f8(v, leaf, out, isnull) }
 }
 #[inline]
 unsafe fn sift_granule_strs(v: *const CGranuleView, leaf: c_int, out: *mut CStrCell) {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_granule_strs(v, leaf, out.cast()) }
 }
-
 #[inline]
 pub(super) fn all_reads() -> SiftPreaggReadsC {
     SiftPreaggReadsC {
@@ -256,7 +219,6 @@ pub(super) fn all_reads() -> SiftPreaggReadsC {
         peak_bytes: ptr::null_mut(),
     }
 }
-
 #[inline]
 unsafe fn pag_group(
     cd: &SiftPreaggCubeDesc,
@@ -269,13 +231,10 @@ unsafe fn pag_group(
             .cast()
     }
 }
-
 #[inline]
 unsafe fn pag_measure(gh: *const SiftPreaggGroupHdr, m: usize) -> *const SiftPreaggMeasure {
-    // SAFETY: measures immediately follow `SiftPreaggGroupHdr`.
     unsafe { gh.add(1).cast::<SiftPreaggMeasure>().add(m) }
 }
-
 #[inline]
 unsafe fn pag_dist_ref(
     cd: &SiftPreaggCubeDesc,
@@ -288,7 +247,6 @@ unsafe fn pag_dist_ref(
     } else {
         1
     };
-    // SAFETY: the cube layout locates the distinct references.
     unsafe {
         gh.cast::<u8>()
             .add(cd.refs_offset())
@@ -296,16 +254,13 @@ unsafe fn pag_dist_ref(
             .add(d * nb + b)
     }
 }
-
 #[inline]
 fn sum_add_i128(lo: &mut u64, hi: &mut i64, x: i64) {
     let s = ((i128::from(*hi) << 64) | i128::from(*lo)).wrapping_add(i128::from(x));
     *lo = s as u64;
     *hi = (s >> 64) as i64;
 }
-
 unsafe fn dict_code(pd: &SiftPartDictC, p: *const c_char, len: u32) -> i64 {
-    // SAFETY: `pd` is a valid part dict.
     unsafe {
         for c in 0..(pd.n as usize) {
             let o0 = *pd.off.add(c);
@@ -324,7 +279,6 @@ unsafe fn dict_code(pd: &SiftPartDictC, p: *const c_char, len: u32) -> i64 {
         -1
     }
 }
-
 unsafe fn oracle_ints(
     v: *const CGranuleView,
     leaf: c_int,
@@ -333,7 +287,6 @@ unsafe fn oracle_ints(
     out: &mut *mut i64,
     isnull: &mut *mut bool,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let n = sift_granule_chunk_len(v, leaf);
         let cn = nr.max(n).max(1) as usize;
@@ -360,9 +313,7 @@ unsafe fn oracle_ints(
         }
     }
 }
-
 unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: *const CGranuleView, oc: &mut OracleCols) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let nr = oc.nr;
         for d in 0..usize::from(cd.ndims) {
@@ -408,9 +359,7 @@ unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: *const CGranuleView, oc: &mut 
         }
     }
 }
-
 fn omeas_add(a: &mut OMeas, cd: &SiftPreaggCubeDesc, m: usize, oc: &OracleCols, r: usize) {
-    // SAFETY: arrays cover `oc.nr`.
     unsafe {
         if *oc.mnull[m].add(r) {
             return;
@@ -461,9 +410,7 @@ fn omeas_add(a: &mut OMeas, cd: &SiftPreaggCubeDesc, m: usize, oc: &OracleCols, 
         a.nonnan = true;
     }
 }
-
 fn odist_add(g: &mut OGrp, d: usize, x: i64) {
-    // SAFETY: allocates in current PG context on first element.
     unsafe {
         let nd = g.nd[d] as usize;
         for i in 0..nd {
@@ -478,14 +425,12 @@ fn odist_add(g: &mut OGrp, d: usize, x: i64) {
         g.nd[d] += 1;
     }
 }
-
 unsafe fn oracle_groups(
     cd: &SiftPreaggCubeDesc,
     oc: &OracleCols,
     excluded: *const bool,
     ng: &mut usize,
 ) -> *mut OGrp {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let grp = host_alloc_bytes(ORACLE_MAX_GROUPS * size_of::<OGrp>(), true).cast::<OGrp>();
         let mut n = 0usize;
@@ -535,7 +480,6 @@ unsafe fn oracle_groups(
         grp
     }
 }
-
 #[inline]
 fn sift_f8_quiet(x: f64) -> f64 {
     if x.is_nan() {
@@ -544,7 +488,6 @@ fn sift_f8_quiet(x: f64) -> f64 {
         x
     }
 }
-
 fn meas_matches(pm: &SiftPreaggMeasure, o: &OMeas, is_float: bool) -> bool {
     if pm.count_nonnull != o.cnt {
         return false;
@@ -585,7 +528,6 @@ fn meas_matches(pm: &SiftPreaggMeasure, o: &OMeas, is_float: bool) -> bool {
     };
     val_ok && (!nonnan || min_f == o.fmin)
 }
-
 unsafe fn dist_matches(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -594,7 +536,6 @@ unsafe fn dist_matches(
     o: &OGrp,
     d: usize,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut vals = [0i64; SIFT_GRANULE_ROWS];
         let mut n = 0usize;
@@ -642,8 +583,6 @@ unsafe fn dist_matches(
         vals[..n] == want[..n]
     }
 }
-
-/// Computes cell mismatch count against the reference oracle (`sift_rs_test_preagg_cube_diff`).
 pub unsafe fn sift_rs_test_preagg_cube_diff(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,
@@ -652,7 +591,6 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
     v: &CGranuleView,
     excluded: *const bool,
 ) -> c_int {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cd = &(*pp).cube[k as usize];
         let mut oc = OracleCols {
@@ -669,7 +607,7 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
         let mut ng = 0usize;
         let grp = oracle_groups(cd, &oc, excluded, &mut ng);
         let mut bad: c_int = 0;
-        let mut cells: usize = 0;
+        let mut cells = 0usize;
         for c in 0..gran.ncells {
             let gh = pag_group(cd, gran.cells, c);
             if (*gh).row_count == 0 {
@@ -707,15 +645,12 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
         bad + (cells as c_int - ng as c_int).abs()
     }
 }
-
-/// Callback for `sift_test_preagg_v2_check` (`sift_rs_test_preagg_check_part`).
 pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
     arg: *mut c_void,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let t = &mut *arg.cast::<CCheckTally>();
         let p = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id as u32);
@@ -752,12 +687,10 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
         }
     }
 }
-
 fn dim_cube(pp: *const CPreaggPart, dim: c_int) -> c_int {
     if pp.is_null() {
         return -1;
     }
-    // SAFETY: `pp` is valid.
     unsafe {
         for k in 0..usize::from((*pp).hdr.ncubes) {
             let c = &(*pp).cube[k];
@@ -768,29 +701,26 @@ fn dim_cube(pp: *const CPreaggPart, dim: c_int) -> c_int {
     }
     -1
 }
-
 fn dead_rows(dv: Option<&CDv>, g: u32) -> &[u16] {
-    let Some(dv) = dv else { return &[] };
-    let Some(gran) = (unsafe { sift_dv_granule(dv, g).as_ref() }) else {
-        return &[];
-    };
-    unsafe { sift_pg_base::guard::opt_slice(gran.rows, gran.ndead as usize) }
+    unsafe {
+        let Some(dv) = dv else { return &[] };
+        let Some(gran) = sift_dv_granule(dv, g).as_ref() else {
+            return &[];
+        };
+        sift_pg_base::guard::opt_slice(gran.rows, gran.ndead as usize)
+    }
 }
-
 fn mark_dead(mask: &mut [bool], rows: &[u16]) {
     for &row in rows {
         mask[usize::from(row)] = true;
     }
 }
-
-/// Callback for `sift_test_f2_preagg_index` (`sift_rs_test_preagg_index_part`).
 pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
     arg: *mut c_void,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let a = &mut *arg.cast::<CPreaggIndexArg>();
         let p = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id as u32);
@@ -844,15 +774,12 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
         a.nparts += 1;
     }
 }
-
-/// Callback for `sift_test_f2_preagg_excl` (`sift_rs_test_preagg_excl_part`).
 pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd: *const SiftPartDesc,
     arg: *mut c_void,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let a = &mut *arg.cast::<CPreaggExclArg>();
         let p = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id as u32);

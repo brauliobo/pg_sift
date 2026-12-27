@@ -1,14 +1,10 @@
-use core::ffi::{c_int, c_void};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
-
 use crate::f2::storage::root::scan::pin_win::CPinSlot;
-
+use core::ffi::{c_int, c_void};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
     rel: *mut HostRel,
@@ -50,7 +46,6 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
     cx: *mut HostMemCtx,
@@ -107,7 +102,6 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
     cx: *mut HostMemCtx,
@@ -128,7 +122,6 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         let mut wmask = [false; 1024];
         let nc = usize::try_from(ncols).unwrap_or(0).min(wmask.len());
         core::ptr::copy_nonoverlapping(want, wmask.as_mut_ptr(), nc);
-
         host_result!(f2e_pin_reserve(
             cx,
             c_part.cast_mut().cast(),
@@ -154,7 +147,6 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             gd,
             &mut (*slot).view,
         )?;
-
         host_result!(f2e_pin_dicts(&raw mut (*slot).view, wmask.as_mut_ptr()))?;
         (*slot).part = c_part.cast();
         (*slot).granule = g;
@@ -179,7 +171,6 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         Ok(())
     }
 }
-
 pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
     rel: *mut HostRel,
     c_part: *const c_void,
@@ -222,20 +213,17 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
         Ok(())
     }
 }
-
 pub(super) unsafe fn sift_f2s3_pin_win_gran_len(pin: *const CSiftF2PartPin, g: u32) -> usize {
     let raw = unsafe { (*(*pin).gdir.add(g as usize)).data_len as usize };
     (raw + 7) & !7
 }
-
 pub(super) unsafe fn sift_f2s3_pin_slot_mask_and(
     dst: *mut u64,
     mask: *const u64,
     nrows: u16,
 ) -> u32 {
     let nw = usize::from(nrows).div_ceil(64);
-    let mut cnt = 0u32;
-    let tail_bits = usize::from(nrows) & 63;
+    let (mut cnt, tail_bits) = (0u32, usize::from(nrows) & 63);
     let last_mask = if tail_bits == 0 {
         u64::MAX
     } else {
@@ -253,7 +241,6 @@ pub(super) unsafe fn sift_f2s3_pin_slot_mask_and(
     }
     cnt
 }
-
 unsafe extern "C" {
     pub(super) fn sift_f2s3_pin_win_init_cx_try(
         w_ptr: *mut c_void,

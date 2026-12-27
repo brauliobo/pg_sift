@@ -1,21 +1,12 @@
-//! Rust orchestration replacing the loops and multi-step sequences from
-//! `f2_scope_pg_abs_leaf.c`, `f2_scope_pg_gran.c`, `f2_scope_pg_cfg_leaf.c`
-//! (granule/skip/keyset), and `f2_scope_pg_w5a_leaf.c` (preagg/href/rowbuf).
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
-use crate::shared::CColPred;
-
 use crate::scope::store::members_scan_rt::CColVal;
+use crate::scope::store::pg::abs::*;
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_part_dict_load;
 use crate::scope::store::slot_abi::CSiftZone;
-
-use crate::scope::store::pg::abs::*;
-
+use crate::shared::CColPred;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sift_pg_mc_gran_spans(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -39,12 +30,10 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
                 sp_buf.cast(),
                 mcxt,
             );
-            // SiftF2Spans.items is first pointer field of SiftF2Spans
             *items_out = *(sp_buf.cast::<*const [u32; 2]>());
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_mc_skip_open(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -59,7 +48,6 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
     skip_all_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *sk_out = ptr::null_mut();
         *q_out = ptr::null_mut();
@@ -92,7 +80,6 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
                 return SiftStatus::Ok;
             }
         }
-
         host_try_copy(err, || {
             let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
             ps.cx = ps_cx;
@@ -103,7 +90,6 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_mc_skip_probe(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -120,7 +106,6 @@ pub(crate) unsafe fn sift_pg_mc_skip_probe(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     def: *const c_void,
     lf: i32,

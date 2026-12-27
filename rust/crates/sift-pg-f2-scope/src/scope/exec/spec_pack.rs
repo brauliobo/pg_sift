@@ -1,40 +1,22 @@
-//! Full `ScopeSpec` <-> `Vec<i32>` codec FFI replacing `src/agg/scope/spec.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift_vec::scope_plan_ops::spec_codec`.
-
-use core::ffi::{c_char, c_int};
-use core::ptr;
-
-use sift_vec::scope_plan::spec_codec::ScopeSpecExtra;
-use sift_vec::scope_plan::spec_codec::ScopeSpecHeader;
-use sift_vec::scope_plan::spec_codec::SpecAggWire;
-use sift_vec::scope_plan::spec_codec::SpecCodecError;
-use sift_vec::scope_plan::spec_codec::SpecIntervalWire;
-use sift_vec::scope_plan::spec_codec::SpecKeyGroupWire;
-use sift_vec::scope_plan::spec_codec::SpecLcFilterWire;
-use sift_vec::scope_plan::spec_codec::SpecLookupGroupWire;
-use sift_vec::scope_plan::spec_codec::SpecLookupJoinWire;
-use sift_vec::scope_plan::spec_codec::SpecLookupKeyWire;
-use sift_vec::scope_plan::spec_codec::SpecTopkDimWire;
-use sift_vec::scope_plan::spec_codec::pack_spec_extra;
-use sift_vec::scope_plan::spec_codec::pack_spec_ints;
-use sift_vec::scope_plan::spec_codec::unpack_spec_extra;
-use sift_vec::scope_plan::spec_codec::unpack_spec_ints;
-
+use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::CSiftAggCall;
-
-use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use sift_vec::scope_plan::spec_codec::{
+    ScopeSpecExtra, ScopeSpecHeader, SpecAggWire, SpecCodecError, SpecIntervalWire,
+    SpecKeyGroupWire, SpecLcFilterWire, SpecLookupGroupWire, SpecLookupJoinWire, SpecLookupKeyWire,
+    SpecTopkDimWire, pack_spec_extra, pack_spec_ints, unpack_spec_extra, unpack_spec_ints,
+};
 const SIFT_SCOPE_LAYOUT_LC_STR: usize = 3;
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 const SCOPE_MAX_LC_FILTERS: usize = 16;
 use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
-
 pub use crate::f2::scope::exec::run::abi::{CPgInterval as CScopeInterval, CScopeTopkDim};
 pub use crate::shared::{
     CScopeKeyGroup, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin, CScopeLookupKey,
     CScopeSpec,
 };
-
 fn codec_err_cstr(e: SpecCodecError) -> *const c_char {
     match e {
         SpecCodecError::HeaderTooShort => c"corrupt packed scope spec header".as_ptr(),
@@ -50,7 +32,6 @@ fn codec_err_cstr(e: SpecCodecError) -> *const c_char {
         SpecCodecError::BodyTooShort => c"corrupt packed scope spec".as_ptr(),
     }
 }
-
 fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
     let h = ScopeSpecHeader {
         relid: s.relid,
@@ -91,7 +72,6 @@ fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
         summary_gen: s.summary_gen,
         offset: s.offset,
     };
-    // SAFETY: `s.col`, `s.bound_strat`, `s.agg` cover their declared counts when non-null.
     let (cols, bounds, aggs_raw) = unsafe {
         (
             opt_slice(s.col, s.ncols.max(0) as usize),
@@ -112,14 +92,12 @@ fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
         .collect();
     pack_spec_ints(&h, cols, bounds, &aggs)
 }
-
 fn to_key_group_wire(g: CScopeKeyGroup) -> SpecKeyGroupWire {
     SpecKeyGroupWire {
         typid: g.r#type,
         coll: g.coll,
     }
 }
-
 fn to_topk_dim_wire(d: &CScopeTopkDim) -> SpecTopkDimWire {
     SpecTopkDimWire {
         left: d.left,
@@ -129,7 +107,6 @@ fn to_topk_dim_wire(d: &CScopeTopkDim) -> SpecTopkDimWire {
         fk_type: d.fk_type,
     }
 }
-
 fn to_interval_wire(iv: &CScopeInterval) -> SpecIntervalWire {
     SpecIntervalWire {
         month: iv.month,
@@ -137,7 +114,6 @@ fn to_interval_wire(iv: &CScopeInterval) -> SpecIntervalWire {
         time: iv.time,
     }
 }
-
 fn to_lookup_join_wire(j: &CScopeLookupJoin) -> SpecLookupJoinWire {
     let nk = (j.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS);
     let mut keys = Vec::with_capacity(nk);
@@ -155,7 +131,6 @@ fn to_lookup_join_wire(j: &CScopeLookupJoin) -> SpecLookupJoinWire {
         keys,
     }
 }
-
 fn to_lookup_group_wire(g: &CScopeLookupGroup) -> SpecLookupGroupWire {
     SpecLookupGroupWire {
         typid: g.r#type,
@@ -166,7 +141,6 @@ fn to_lookup_group_wire(g: &CScopeLookupGroup) -> SpecLookupGroupWire {
         has_map_key: g.has_map_key,
     }
 }
-
 fn to_lc_filter_wire(f: CScopeListCubeFilter) -> SpecLcFilterWire {
     SpecLcFilterWire {
         str_idx: f.str_idx,
@@ -175,7 +149,6 @@ fn to_lc_filter_wire(f: CScopeListCubeFilter) -> SpecLcFilterWire {
         val_idx: f.val_idx,
     }
 }
-
 fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
     extra.nkey_rel_key_groups = s.nkey_rel_key_groups;
     extra.month_shifted = s.month_shifted;
@@ -204,9 +177,7 @@ fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
     extra.cover_scope_ord = s.cover_scope_ord;
     extra.cover_key = s.cover_key;
 }
-
 fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
-    // SAFETY: slice pointers match their counts on `s`.
     let (kr, td, ps, lk, lg) = unsafe {
         (
             opt_slice(
@@ -255,62 +226,41 @@ fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
     fill_extra_scalars(&mut extra, s);
     pack_spec_extra(&extra, s.nperiods)
 }
-
 #[inline]
 unsafe fn write_i32_vec(v: &[i32], dst: *mut i32, cap: c_int) -> c_int {
     if !dst.is_null() && cap > 0 {
-        // SAFETY: caller provides `cap` writable `i32` slots.
         let out = unsafe { opt_slice_mut(dst, cap as usize) };
         let n = v.len().min(out.len());
         out[..n].copy_from_slice(&v[..n]);
     }
     v.len() as c_int
 }
-
-/// Packs primary `ScopeSpec` ints into `dst[..cap]` (or returns needed length when `dst` is null).
-///
-/// # Safety
-/// `s` must be valid; `dst` must cover `cap` elements when non-null.
 pub unsafe extern "C" fn sift_rs_scope_spec_pack_prim(
     s: *const CScopeSpec,
     dst: *mut i32,
     cap: c_int,
 ) -> c_int {
-    // SAFETY: `s` is checked non-null; `dst` covers `cap`.
     unsafe {
         s.as_ref()
             .map_or(0, |r| write_i32_vec(&build_primary_vec(r), dst, cap))
     }
 }
-
-/// Packs extra `ScopeSpec` ints into `dst[..cap]` (returns `0` if extra is empty).
-///
-/// # Safety
-/// `s` must be valid; `dst` must cover `cap` elements when non-null.
 pub unsafe extern "C" fn sift_rs_scope_spec_pack_extra(
     s: *const CScopeSpec,
     dst: *mut i32,
     cap: c_int,
 ) -> c_int {
-    // SAFETY: `s` is checked non-null; `dst` covers `cap`.
     unsafe {
         s.as_ref()
             .map_or(0, |r| write_i32_vec(&build_extra_vec(r), dst, cap))
     }
 }
-
-/// Validates and unpacks primary `ScopeSpec` header fields; writes `[ncols, nlo+nhi, naggs]`
-/// to `counts_out[0..3]`. Returns NULL on success or static error diagnostic.
-///
-/// # Safety
-/// `ints`, `s`, and `counts_out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_hdr(
     ints: *const i32,
     n_ints: c_int,
     s: *mut CScopeSpec,
     counts_out: *mut c_int,
 ) -> *const c_char {
-    // SAFETY: caller provides valid slices and writable `s`/`counts_out`.
     unsafe {
         let sl = opt_slice(ints, n_ints.max(0) as usize);
         let (h, _, _, _) = match unpack_spec_ints(sl) {
@@ -363,11 +313,6 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_hdr(
         ptr::null()
     }
 }
-
-/// Unpacks primary `ScopeSpec` variable-length arrays into pre-allocated buffers.
-///
-/// # Safety
-/// `ints` must have passed `sift_rs_scope_spec_unpack_prim_hdr`; buffers must cover counts.
 pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_body(
     ints: *const i32,
     n_ints: c_int,
@@ -375,7 +320,6 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_body(
     bound_buf: *mut c_int,
     agg_buf: *mut CSiftAggCall,
 ) {
-    // SAFETY: caller allocated buffers sized from `sift_rs_scope_spec_unpack_prim_hdr`.
     unsafe {
         let sl = opt_slice(ints, n_ints.max(0) as usize);
         let Ok((_, cols, bounds, aggs)) = unpack_spec_ints(sl) else {
@@ -401,11 +345,6 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_body(
         }
     }
 }
-
-/// Validates and reads extra section array counts `[nkr, ntd, nps, nlk, nlg]`.
-///
-/// # Safety
-/// `ints` and `counts_out` (5 elements) must be valid.
 pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_counts(
     ints: *const i32,
     n_ints: c_int,
@@ -413,7 +352,6 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_counts(
     nperiods: c_int,
     counts_out: *mut c_int,
 ) -> *const c_char {
-    // SAFETY: caller provides valid slice and 5-element `counts_out`.
     unsafe {
         let sl = opt_slice(ints, n_ints.max(0) as usize);
         let ex = match unpack_spec_extra(sl, quals_len.max(0) as usize, nperiods) {
@@ -430,11 +368,6 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_counts(
         ptr::null()
     }
 }
-
-/// Populates `ScopeSpec` extra fields and pre-allocated arrays from validated `ints`.
-///
-/// # Safety
-/// `ints`, `s`, and pre-allocated buffers must match `sift_rs_scope_spec_unpack_extra_counts`.
 pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
     ints: *const i32,
     n_ints: c_int,
@@ -446,7 +379,6 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
     lk_buf: *mut CScopeLookupJoin,
     lg_buf: *mut CScopeLookupGroup,
 ) {
-    // SAFETY: caller validated `ints` and pre-allocated matching arrays.
     unsafe {
         let sp = &mut *s;
         let sl = opt_slice(ints, n_ints.max(0) as usize);

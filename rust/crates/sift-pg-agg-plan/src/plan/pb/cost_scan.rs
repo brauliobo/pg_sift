@@ -1,23 +1,5 @@
-//! Replaces section 5 of `src/host_pg/plan_bridge_cost.c`:
-//! scan, open, topk, distinct, key PG NDV, and two-level costing.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
-
-use sift_cost::{
-    agg_scan_cost_exact, distinct_sort_cost, key_pg_ndv, open_cost_exact, topk_offset_cost,
-    two_dim_floor_extra, two_shared_savings,
-};
-use sift_host::SiftError;
-use sift_plan_ir::PgCostParams;
-
-use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
-use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
 use super::{
     PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH, PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_PATH as TAG_INDEX_PATH,
@@ -25,31 +7,33 @@ use super::{
     PB_TAG_SORT_PATH as TAG_SORT_PATH, TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO, TAG_SUBQUERY_PATH,
     TAG_UNIQUE_PATH, bms_membership, list_len, list_nth, node_tag, pg_expr_walk,
 };
-use crate::plan::consts::{TAG_FUNCEXPR, TAG_OPEXPR};
-use crate::plan::pb::core::snapshot_cost_params;
-
+pub use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::{BMS_SINGLETON, BT_EQUAL_STRAT, SIFT_OPEN_OPS};
 use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SAGG_SRC_ATTR, SAGG_SRC_DIM, SVD_PG_EXPR};
-
-pub use crate::plan::abi::rewrite::CSiftAggCostIn;
-
-/// Direct C-ABI replacement for `sift_agg_topk_offset_cost` (non-throwing).
+use crate::plan::consts::{TAG_FUNCEXPR, TAG_OPEXPR};
+use crate::plan::host::pg;
+use crate::plan::pb::core::snapshot_cost_params;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
+use sift_cost::{
+    agg_scan_cost_exact, distinct_sort_cost, key_pg_ndv, open_cost_exact, topk_offset_cost,
+    two_dim_floor_extra, two_shared_savings,
+};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
+use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_plan_ir::PgCostParams;
 pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
     let p = PgCostParams::from(snapshot_cost_params());
     topk_offset_cost(n, k, page, &p)
 }
-
-/// Direct C-ABI replacement for `sift_agg_scan_cost` (non-throwing).
-///
-/// # Safety
-/// `inp`, `startup`, and `total` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_cost(
     inp: *const CSiftAggCostIn,
     startup: *mut f64,
     total: *mut f64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let i = &*inp;
         let p = PgCostParams::from(snapshot_cost_params());
@@ -67,7 +51,6 @@ pub unsafe extern "C" fn sift_agg_scan_cost(
             i.natts,
             &p,
         );
-
         if !startup.is_null() {
             *startup = cp.startup;
         }
@@ -76,15 +59,15 @@ pub unsafe extern "C" fn sift_agg_scan_cost(
         }
     }
 }
-
 pub fn range_prune_rs(indexoid: u32, quals: *const c_void) -> Result<f64, SiftError> {
     if quals.is_null() {
         return Ok(1.0);
     }
-    let ca = backend::sift_range::index_paths::range_prune(quals.cast_mut(), indexoid as u64)?;
-    Ok(ca)
+    Ok(backend::sift_range::index_paths::range_prune(
+        quals.cast_mut(),
+        indexoid as u64,
+    )?)
 }
-
 pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Result<f64, SiftError> {
     let (table, column) = if is_table {
         (u64::from(relid), i64::from(attno))
@@ -102,12 +85,11 @@ pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Resul
         0.0
     })
 }
-
 const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
 const SIFT_GEN_STATE_OPS: f64 = 3.5;
-use crate::plan::consts::INDEX_VAR_WORD as INDEX_VAR;
-use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
-
+use crate::plan::consts::{
+    INDEX_VAR_WORD as INDEX_VAR, SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID,
+};
 fn bms_add_att(bms: *mut sift_abi::PgBitmapset, attno: i32) -> Result<*mut c_void, SiftError> {
     if attno <= 0 {
         return Ok(bms.cast());
@@ -115,7 +97,6 @@ fn bms_add_att(bms: *mut sift_abi::PgBitmapset, attno: i32) -> Result<*mut c_voi
     let a = pg::bms_add_member(bms.cast(), (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)?;
     Ok(a)
 }
-
 fn bms_add_member_raw(
     bms: *mut sift_abi::PgBitmapset,
     member: i32,
@@ -123,7 +104,6 @@ fn bms_add_member_raw(
     let a = pg::bms_add_member(bms.cast(), member as i64)?;
     Ok(a)
 }
-
 fn pull_attnos_into(
     node: *mut c_void,
     varno: u64,
@@ -139,12 +119,10 @@ fn pull_attnos_into(
     let u = pg::bms_union(cols.cast(), a)?;
     Ok(u)
 }
-
 pub(super) fn spec_ncols_read_rs(spec: *const c_void) -> Result<i32, SiftError> {
     if spec.is_null() {
         return Ok(0);
     }
-    // SAFETY: caller provides a valid `SiftAggSpec *`.
     let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
     let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for &k in unsafe { sift_pg_base::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize) } {
@@ -165,7 +143,6 @@ pub(super) fn spec_ncols_read_rs(spec: *const c_void) -> Result<i32, SiftError> 
     let _ = pg::bms_free(cols.cast());
     Ok(n)
 }
-
 pub fn spec_cols_keys_derive_rs(
     root: *mut sift_abi::HostPlannerInfo,
     ix: *const sift_abi::HostIndexOptInfo,
@@ -181,7 +158,6 @@ pub fn spec_cols_keys_derive_rs(
     ),
     SiftError,
 > {
-    // SAFETY: caller provides valid `SiftAggSpec *`.
     let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
     let mut filter: *mut sift_abi::PgBitmapset = ptr::null_mut();
     let mut filter_leaves: *mut sift_abi::PgBitmapset = ptr::null_mut();
@@ -292,7 +268,6 @@ pub fn spec_cols_keys_derive_rs(
         derive_row,
     ))
 }
-
 pub(super) fn quals_sel_rs(
     root: *mut sift_abi::HostPlannerInfo,
     quals: *mut sift_abi::PgList,
@@ -322,7 +297,6 @@ pub(super) fn quals_sel_rs(
     )?;
     Ok(sa)
 }
-
 pub(super) fn aggs_row_cost_rs(
     root: *mut sift_abi::HostPlannerInfo,
     spec: *const c_void,
@@ -330,7 +304,6 @@ pub(super) fn aggs_row_cost_rs(
     if spec.is_null() {
         return Ok(0.0);
     }
-    // SAFETY: caller provides a valid `SiftAggSpec *`.
     let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
     let gc = query::guc_costs();
     let cpu_op = gc.operator_cost;
@@ -375,7 +348,6 @@ pub(super) fn aggs_row_cost_rs(
     }
     Ok(per_tuple + ops * cpu_op)
 }
-
 pub(super) fn distinct_sort_cost_rs(
     root: *mut sift_abi::HostPlannerInfo,
     group_rows: f64,
@@ -401,7 +373,6 @@ pub(super) fn distinct_sort_cost_rs(
     }
     Ok(cost)
 }
-
 fn cheap_native_path(
     rel: *const sift_abi::HostRelOptInfo,
     mut path: *const c_void,
@@ -454,7 +425,6 @@ fn cheap_native_path(
     }
     Ok(false)
 }
-
 fn row_search_walk(
     node: *mut c_void,
     match_op: u64,
@@ -481,7 +451,6 @@ fn row_search_walk(
         row_search_walk(child, match_op, match_fn, match_idx_fn)
     })
 }
-
 pub fn open_cost_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
@@ -493,12 +462,10 @@ pub fn open_cost_rs(
     let rli = query::rel_lists(rel.cast_mut().cast());
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
-
     let cheap_native = cheap_native_path(rel, ri.cheapest, is_table)?
         || (!qi.limit_count.is_null()
             && rli.cheapest_startup != ri.cheapest
             && cheap_native_path(rel, rli.cheapest_startup, is_table)?);
-
     let sp = backend::sift_range::index_paths::open_flags(root.cast(), spec.cast_mut())?;
     let has_route_sum = (sp.flags & 1) != 0;
     let is_unnest = (sp.flags & 2) != 0;
@@ -506,7 +473,6 @@ pub fn open_cost_rs(
     let is_map = (sp.flags & 8) != 0;
     let has_ext = (sp.flags & 16) != 0;
     let vqual = sp.quals;
-
     let cat = query::catalog_oids();
     let targeted_open = has_route_sum || (pi.query_level > 1 && is_unnest);
     let single_ok = pi.query_level == 1
@@ -518,7 +484,6 @@ pub fn open_cost_rs(
     let cached_ok = base_cached_ok
         && (targeted_open || single_ok)
         && !row_search_walk(vqual, cat.match_op, cat.match_func, cat.match_index)?;
-
     let cached = if cached_ok {
         let co = backend::sift_range::index_paths::cached_open(relid as u64, u64::from(is_table))?;
         co != 0
@@ -528,7 +493,6 @@ pub fn open_cost_rs(
     let gc = query::guc_costs();
     Ok(open_cost_exact(cached, is_map, gc.operator_cost))
 }
-
 pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
     let cap = list_len(arm_paths.cast());
     if cap <= 1 {
@@ -561,7 +525,6 @@ pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
     }
     two_shared_savings(&owns)
 }
-
 fn unwrap_dim_scan(mut p: *const c_void) -> *const c_void {
     while !p.is_null()
         && matches!(
@@ -579,7 +542,6 @@ fn unwrap_dim_scan(mut p: *const c_void) -> *const c_void {
     }
     p
 }
-
 pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64, SiftError> {
     let params = PgCostParams::from(snapshot_cost_params());
     let mut extra = 0.0f64;
@@ -630,56 +592,56 @@ pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64,
     }
     Ok(extra)
 }
-
 fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: *const CSiftAggXDim) -> bool {
-    if rel.is_null() || xd.is_null() {
-        return false;
-    }
-    let xd = unsafe { &*xd };
-    if xd.nkeys <= 0 {
-        return false;
-    }
-    let nk = xd.nkeys as usize;
-    for k in 0..nk {
-        if xd.kvarno[k] != 0 || xd.kres[k] != 0 || xd.kcol[k] <= 0 {
+    unsafe {
+        if rel.is_null() || xd.is_null() {
             return false;
         }
-    }
-    let ri = query::rel_info(rel.cast_mut().cast());
-    let ixlist = ri.indexes;
-    for i in 0..list_len(ixlist) {
-        let ix = list_nth(ixlist, i);
-        let ii = query::index_info(ix);
-        if ii.am != 403
-            || (!ii.predicate.is_null() && (ii.flags & 2) == 0)
-            || (ii.keys as usize) < nk
-        {
-            continue;
+        let xd = &*xd;
+        if xd.nkeys <= 0 {
+            return false;
         }
-        let ik = query::node_fields::index_keys(ix.cast());
-        let keys = ik.cast::<i16>();
-        if keys.is_null() {
-            continue;
-        }
-        let mut used = 0u32;
-        let mut matched = true;
+        let nk = xd.nkeys as usize;
         for k in 0..nk {
-            let mut found = false;
-            for c in 0..nk {
-                if (used & (1u32 << c)) == 0 && unsafe { *keys.add(c) } == xd.kcol[k] {
-                    used |= 1u32 << c;
-                    found = true;
+            if xd.kvarno[k] != 0 || xd.kres[k] != 0 || xd.kcol[k] <= 0 {
+                return false;
+            }
+        }
+        let ri = query::rel_info(rel.cast_mut().cast());
+        let ixlist = ri.indexes;
+        for i in 0..list_len(ixlist) {
+            let ix = list_nth(ixlist, i);
+            let ii = query::index_info(ix);
+            if ii.am != 403
+                || (!ii.predicate.is_null() && (ii.flags & 2) == 0)
+                || (ii.keys as usize) < nk
+            {
+                continue;
+            }
+            let ik = query::node_fields::index_keys(ix.cast());
+            let keys = ik.cast::<i16>();
+            if keys.is_null() {
+                continue;
+            }
+            let (mut used, mut matched) = (0u32, true);
+            for k in 0..nk {
+                let mut found = false;
+                for c in 0..nk {
+                    if (used & (1u32 << c)) == 0 && *keys.add(c) == xd.kcol[k] {
+                        used |= 1u32 << c;
+                        found = true;
+                        break;
+                    }
+                }
+                if !found {
+                    matched = false;
                     break;
                 }
             }
-            if !found {
-                matched = false;
-                break;
+            if matched {
+                return true;
             }
         }
-        if matched {
-            return true;
-        }
+        false
     }
-    false
 }

@@ -1,19 +1,3 @@
-//! Thin FFI shim for `src/col/f2/cube/absorbed.c` delegating validation,
-//! binary search, merging, and digest math to `#![forbid(unsafe_code)]`
-//! `sift_f2_cube::absorbed_alg`.
-
-use core::cmp::Ordering;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_cube::absorbed_alg::{
-    AbsorbedCellLike, AbsorbedDeltaLike, AbsorbedEntLike, absorbed_cells_digest,
-    absorbed_granule_cell_range, absorbed_span_rows, delta_lower_bound, ent_cmp, ent_lower_bound,
-    merge_sorted_u16_rows, validate_absorbed_deltas, validate_absorbed_rows,
-};
-
 use crate::f2::cube::abi::{
     SIFT_GRANULE_ROWS, SIFT_SCOPE_ABSORBED_DELTAS_MAGIC, SIFT_SCOPE_ABSORBED_MAGIC,
     SiftKeepPartFnC, SiftScopeAbsorbedC, SiftScopeAbsorbedCellC, SiftScopeAbsorbedDeltaC,
@@ -22,7 +6,16 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_write_pad, sift_f2a_section_len,
 };
 use crate::f2::cube::{align8_u64, palloc, repalloc_or_alloc, set_err};
-
+use core::cmp::Ordering;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_cube::absorbed_alg::{
+    AbsorbedCellLike, AbsorbedDeltaLike, AbsorbedEntLike, absorbed_cells_digest,
+    absorbed_granule_cell_range, absorbed_span_rows, delta_lower_bound, ent_cmp, ent_lower_bound,
+    merge_sorted_u16_rows, validate_absorbed_deltas, validate_absorbed_rows,
+};
 impl AbsorbedEntLike for SiftScopeAbsorbedEntC {
     #[inline]
     fn part_gen(&self) -> u64 {
@@ -41,7 +34,6 @@ impl AbsorbedEntLike for SiftScopeAbsorbedEntC {
         self.off
     }
 }
-
 impl AbsorbedDeltaLike for SiftScopeAbsorbedDeltaC {
     #[inline]
     fn part_gen(&self) -> u64 {
@@ -60,7 +52,6 @@ impl AbsorbedDeltaLike for SiftScopeAbsorbedDeltaC {
         self.n
     }
 }
-
 impl AbsorbedCellLike for SiftScopeAbsorbedCellC {
     #[inline]
     fn granule(&self) -> u32 {
@@ -83,9 +74,7 @@ impl AbsorbedCellLike for SiftScopeAbsorbedCellC {
         self.val
     }
 }
-
 use crate::guard::opt_slice;
-
 unsafe fn alloc_read_pair<A, B>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
@@ -95,7 +84,6 @@ unsafe fn alloc_read_pair<A, B>(
 ) -> SiftStatus {
     let a_bytes = n_a * (size_of::<A>() as u64);
     let b_bytes = n_b * (size_of::<B>() as u64);
-    // SAFETY: allocates arrays in `CurrentMemoryContext` and reads section bytes.
     unsafe {
         *out_a = palloc((n_a.max(1) as usize) * size_of::<A>(), false).cast::<A>();
         *out_b = palloc((n_b.max(1) as usize) * size_of::<B>(), false).cast::<B>();
@@ -120,7 +108,6 @@ unsafe fn alloc_read_pair<A, B>(
     }
     SiftStatus::Ok
 }
-
 unsafe fn read_and_validate_pair<A, B>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
@@ -129,7 +116,6 @@ unsafe fn read_and_validate_pair<A, B>(
     err: *mut SiftErrBuf,
     validate: impl FnOnce(&[A], &[B]) -> Result<(), &'static str>,
 ) -> SiftStatus {
-    // SAFETY: allocates and reads both arrays, then validates borrowed slices.
     let (sl_a, sl_b) = unsafe {
         crate::try_status!(alloc_read_pair(
             sec,
@@ -148,7 +134,6 @@ unsafe fn read_and_validate_pair<A, B>(
     }
     SiftStatus::Ok
 }
-
 unsafe fn write_hdr_and_pair<H, A, B>(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     hdr: &H,
@@ -158,7 +143,6 @@ unsafe fn write_hdr_and_pair<H, A, B>(
     n_b: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: writes header and pair of arrays via `SIFT_HOST_TRY`.
     unsafe {
         crate::try_status!(crate::f2::cube::write_pod_st(out, hdr, err));
         crate::try_status!(sift_f2a_scope_write(
@@ -170,7 +154,6 @@ unsafe fn write_hdr_and_pair<H, A, B>(
         sift_f2a_scope_write(out, b.cast::<c_void>(), n_b * (size_of::<B>() as u64), err)
     }
 }
-
 unsafe fn read_deltas(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     slen: u64,
@@ -178,12 +161,10 @@ unsafe fn read_deltas(
     out: &mut SiftScopeAbsorbedC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut h = SiftScopeAbsorbedDeltasHdrC::default();
         let hdr_sz = size_of::<SiftScopeAbsorbedDeltasHdrC>() as u64;
         let parts_at = at + hdr_sz;
-
         sift_f2a_phase_visit_row_delta(15);
         if slen >= parts_at {
             crate::try_status!(sift_f2a_bytes_read(
@@ -194,7 +175,6 @@ unsafe fn read_deltas(
                 err
             ));
         }
-
         let delta_bytes = u64::from(h.nparts) * (size_of::<SiftScopeAbsorbedDeltaC>() as u64);
         let cell_bytes = h
             .ncells
@@ -216,7 +196,6 @@ unsafe fn read_deltas(
         out.seen = h.seen;
         out.ndeltas = h.nparts;
         out.ncells = h.ncells;
-
         read_and_validate_pair(
             sec,
             parts_at,
@@ -231,7 +210,6 @@ unsafe fn read_deltas(
         )
     }
 }
-
 unsafe fn compact_kept<E: Copy, V>(
     entries: *mut E,
     nentries: u32,
@@ -242,9 +220,7 @@ unsafe fn compact_kept<E: Copy, V>(
     get_meta: fn(&E) -> (u64, u64, u64),
     set_off: fn(&mut E, u64),
 ) -> Result<(u32, u64), SiftStatus> {
-    let mut w = 0u32;
-    let mut vw = 0u64;
-    // SAFETY: compacts kept entries and backing value slices in place.
+    let (mut w, mut vw) = (0u32, 0u64);
     unsafe {
         for i in 0..nentries {
             let mut e = *entries.add(i as usize);
@@ -265,10 +241,8 @@ unsafe fn compact_kept<E: Copy, V>(
     }
     Ok((w, vw))
 }
-
 unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
     let new_n = (*n + 1) as usize;
-    // SAFETY: grows array and shifts trailing entries right by 1.
     unsafe {
         *arr = repalloc_or_alloc((*arr).cast::<c_void>(), new_n * size_of::<E>()).cast::<E>();
         let move_n = (*n - at) as usize;
@@ -279,17 +253,11 @@ unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
         *n += 1;
     }
 }
-
-/// FFI entrypoint for `sift_scope_absorbed_read`.
-///
-/// # Safety
-/// `sec` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_scope_absorbed_read(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     out: *mut SiftScopeAbsorbedC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut h = SiftScopeAbsorbedHdrC::default();
         let hdr_sz = size_of::<SiftScopeAbsorbedHdrC>() as u64;
@@ -332,7 +300,6 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
         }
         or.nentries = h.nentries;
         or.nrows = h.nrows;
-
         read_and_validate_pair(
             sec,
             hdr_sz,
@@ -343,17 +310,11 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_absorbed_write`.
-///
-/// # Safety
-/// `out` and `a` must be valid pointers.
 pub unsafe fn sift_rs_f2a_scope_absorbed_write(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     a: *const SiftScopeAbsorbedC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` is valid; writes headers and backing arrays via `SIFT_HOST_TRY`.
     unsafe {
         let ar = &*a;
         let h = SiftScopeAbsorbedHdrC {
@@ -391,16 +352,12 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
         )
     }
 }
-
-/// # Safety
-/// `n_out` must be valid; `a` may be null.
 pub(crate) unsafe fn sift_scope_absorbed_rows(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,
     granule: u32,
     n_out: *mut u32,
 ) -> *const u16 {
-    // SAFETY: `n_out` is valid; borrows `a.ent` when `a` is non-null.
     unsafe {
         *n_out = 0;
         if a.is_null() {
@@ -417,16 +374,12 @@ pub(crate) unsafe fn sift_scope_absorbed_rows(
         ar.rows.add(entries[i].off as usize)
     }
 }
-
-/// # Safety
-/// `a` may be null or valid.
 pub(crate) unsafe fn sift_scope_absorbed_span_rows(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,
     first: u32,
     count: u32,
 ) -> u64 {
-    // SAFETY: records phase visit and borrows `a.ent` when non-null.
     unsafe {
         sift_f2a_phase_visit_row_delta(20);
         if a.is_null() {
@@ -442,9 +395,6 @@ pub(crate) unsafe fn sift_scope_absorbed_span_rows(
         )
     }
 }
-
-/// # Safety
-/// `a` must be valid; `rows` must be readable for `n` elements when `n > 0`.
 pub(crate) unsafe fn sift_scope_absorbed_add(
     a: *mut SiftScopeAbsorbedC,
     part_gen: u64,
@@ -455,7 +405,6 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
     if a.is_null() {
         return;
     }
-    // SAFETY: records phase visits, merges sorted rows safely, updates PG arrays.
     unsafe {
         sift_f2a_phase_visit_row_delta(11);
         if n == 0 {
@@ -476,7 +425,6 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
         let old_rows = opt_slice(ar.rows.add(at as usize), had as usize);
         let add_rows = opt_slice(rows, n as usize);
         let merged = merge_sorted_u16_rows(old_rows, add_rows);
-
         let new_nrows = ar.nrows + u64::from(n);
         ar.rows = repalloc_or_alloc(
             ar.rows.cast::<c_void>(),
@@ -513,18 +461,12 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_absorbed_keep`.
-///
-/// # Safety
-/// `a` and `keep` must be valid.
 pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
     a: *mut SiftScopeAbsorbedC,
     keep: SiftKeepPartFnC,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: compacts kept absorbed row entries and delta entries in place.
     unsafe {
         sift_f2a_phase_visit_row_delta(12);
         let ar = &mut *a;
@@ -543,7 +485,6 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
         };
         ar.nentries = w;
         ar.nrows = rw;
-
         let (dw, cw) = match compact_kept(
             ar.deltas,
             ar.ndeltas,
@@ -562,9 +503,6 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `a` may be null or valid.
 pub unsafe fn sift_scope_absorbed_delta(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,
@@ -572,7 +510,6 @@ pub unsafe fn sift_scope_absorbed_delta(
     if a.is_null() {
         return ptr::null();
     }
-    // SAFETY: `a` is valid; binary-searches `deltas`.
     unsafe {
         sift_f2a_phase_visit_row_delta(16);
         let ar = &*a;
@@ -585,9 +522,6 @@ pub unsafe fn sift_scope_absorbed_delta(
         }
     }
 }
-
-/// # Safety
-/// `a` must be valid; `cells` must be readable for `n` entries when `n > 0`.
 pub(crate) unsafe extern "C" fn sift_scope_absorbed_set_cells(
     a: *mut SiftScopeAbsorbedC,
     part_gen: u64,
@@ -597,7 +531,6 @@ pub(crate) unsafe extern "C" fn sift_scope_absorbed_set_cells(
     if a.is_null() {
         return;
     }
-    // SAFETY: updates delta entry and cell slice for `part_gen`.
     unsafe {
         sift_f2a_phase_visit_row_delta(13);
         sift_f2a_phase_visit_row_delta(16);
@@ -671,16 +604,12 @@ pub(crate) unsafe extern "C" fn sift_scope_absorbed_set_cells(
         }
     }
 }
-
-/// # Safety
-/// `n_out` must be valid; `a` may be null.
 pub(crate) unsafe extern "C" fn sift_scope_absorbed_cells(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,
     granule: u32,
     n_out: *mut u32,
 ) -> *const SiftScopeAbsorbedCellC {
-    // SAFETY: looks up delta entry and binary-searches granule range in safe Rust.
     unsafe {
         sift_f2a_phase_visit_row_delta(17);
         *n_out = 0;

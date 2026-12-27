@@ -1,9 +1,5 @@
-//! Split implementation submodule for `star_lazy`.
-
 use super::*;
-
 pub fn lazy_shared_bind(lz: u64, estate: u64, budget: u64) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if estate == 0 {
             return Ok(());
@@ -18,9 +14,7 @@ pub fn lazy_shared_bind(lz: u64, estate: u64, budget: u64) -> Result<(), SiftErr
         let npay = (m8[0] & 0xffff_ffff) as usize;
         let pay_att_p = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 5)?[0] as usize as *const i16;
         let lz_snap = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 10)?[1];
-        let key = estate as usize;
-        let mut ptrs = Vec::new();
-        let mut found = false;
+        let (key, mut ptrs, mut found) = (estate as usize, Vec::new(), false);
         LAZY_SHARED_REGS.with(|cell| {
             if let Some((_, list)) = cell.borrow().iter().find(|(k, _)| *k == key) {
                 found = true;
@@ -48,9 +42,7 @@ pub fn lazy_shared_bind(lz: u64, estate: u64, budget: u64) -> Result<(), SiftErr
         for p in 0..npay {
             lz_cls[p] = ((s1_exec_6(22, [lz, p as u64, 0, 0, 0, 0], 4, 7)?[0] >> 16) & 0xff) as u8;
         }
-        let mut chosen = 0u64;
-        let mut hit = false;
-        let mut pay_mask = 0u32;
+        let (mut chosen, mut hit, mut pay_mask) = (0u64, false, 0u32);
         let mut pay_map = [0i8; STAR_MAX_PAY];
         for cand in ptrs {
             let c = &mut *(cand as *mut CLazyShared);
@@ -126,12 +118,10 @@ pub fn lazy_shared_bind(lz: u64, estate: u64, budget: u64) -> Result<(), SiftErr
         Ok(())
     }
 }
-
 #[inline]
 pub fn lazy_new_mcxt(parent: u64, name: &core::ffi::CStr) -> Result<u64, SiftError> {
     Ok(s1_exec_q(1, parent, name.as_ptr() as usize as u64, 0, 0, 4)?[0])
 }
-
 #[inline]
 pub fn lazy_trace_var_att(
     cur: u64,
@@ -150,7 +140,6 @@ pub fn lazy_trace_var_att(
         Ok(Some((v, vatt)))
     }
 }
-
 pub fn star_lazy_try(
     ps: u64,
     x_u64: u64,
@@ -161,7 +150,6 @@ pub fn star_lazy_try(
     cx: u64,
     dim_u64: u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if ps == 0 {
             return Ok(false);
@@ -204,7 +192,6 @@ pub fn star_lazy_try(
         }
         let pcx = lazy_new_mcxt(lzcx, c"sift star lazy probe")?;
         let estate = s1_exec_q(20, ps, 0, 0, 0, 15)?[0];
-        // Set `cx/dim_cx/probe_cx/snapshot/orig_budget` (`snapshot` fetched inside `star_lazy_init_ctx`).
         let _ = s1_exec_6(22, [lz, lzcx, cx, pcx, ps, budget], 4, 0)?;
         let _ = s1_exec_6(22, [lz, xd.npay as u64, 0, 0, 0, 0], 4, 6)?;
         let spec = &mut *(m1[1] as usize as *mut SiftRsLazySpecPrefix);
@@ -213,8 +200,7 @@ pub fn star_lazy_try(
             spec.key_cls[k] = kcls[k] as u8;
         }
         let pay_att_p = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 5)?[0] as usize as *mut i16;
-        let mut ok = false;
-        let mut heap = 0u64;
+        let (mut ok, mut heap) = (false, 0u64);
         if xd.probed {
             let (inner_v, outer_v, _) = s1_special_vars()?;
             let (inner16, outer16) = (inner_v & 0xffff, outer_v & 0xffff);
@@ -249,8 +235,7 @@ pub fn star_lazy_try(
                         };
                     let nest_params = s1_exec_6(22, [join, 0, 0, 0, 0, 0], 1, 2)?[1];
                     let nnp = pg_op(1, nest_params, 0, 0)? as i64;
-                    let mut quals = 0u64;
-                    let mut mk = 0u32;
+                    let (mut quals, mut mk) = (0u64, 0u32);
                     for qi in 0..(pg_op(1, iqo, 0, 0)? as i64) {
                         let q = pg_op(2, iqo, 0, qi)?;
                         let mut isk = false;
@@ -570,12 +555,10 @@ pub fn star_lazy_try(
         Ok(true)
     }
 }
-
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_lazy_close(lz: *mut c_void) {
     if !lz.is_null() {
-        // SAFETY: forwards to guarded Rust implementation.
         unsafe {
             s1_pg_call((), || {
                 let _ = s1_exec_6(22, [lz as usize as u64, 0, 0, 0, 0, 0], 3, 3)?;
@@ -584,13 +567,11 @@ pub unsafe extern "C" fn sift_star_lazy_close(lz: *mut c_void) {
         };
     }
 }
-
 #[cfg(feature = "host-pg")]
 pub unsafe extern "C" fn sift_star_lazy_same(a: *const c_void, b: *const c_void) -> bool {
     if a.is_null() || b.is_null() {
         return a == b;
     }
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(false, || {
             let sa = s1_exec_6(22, [a as usize as u64, 0, 0, 0, 0, 0], 3, 1)?[1] as usize
@@ -601,7 +582,6 @@ pub unsafe extern "C" fn sift_star_lazy_same(a: *const c_void, b: *const c_void)
         })
     }
 }
-
 #[cfg(feature = "host-pg")]
 pub unsafe extern "C" fn sift_star_lazy_same_pay(
     a: *const c_void,
@@ -612,7 +592,6 @@ pub unsafe extern "C" fn sift_star_lazy_same_pay(
     if a.is_null() || b.is_null() {
         return false;
     }
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(false, || {
             let (au, bu) = (a as usize as u64, b as usize as u64);

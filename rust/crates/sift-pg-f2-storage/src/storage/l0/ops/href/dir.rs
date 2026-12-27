@@ -1,11 +1,6 @@
-//! Split submodule of `href`.
-
 use crate::storage::l0::ops::href::*;
 use sift_pg_base::pg::frame::pg_result;
-
 pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
     let (r, sl) = unsafe {
         (
             &mut *ctx.cast::<DirReadCtx>(),
@@ -14,7 +9,6 @@ pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0He
     };
     r.refs.extend_from_slice(sl);
 }
-
 pub(crate) fn href_chain_read_impl(
     io: *const CL0PageIO,
     tail: u32,
@@ -24,7 +18,6 @@ pub(crate) fn href_chain_read_impl(
     why_out: *mut *const c_char,
     bad_blk_out: *mut u32,
 ) -> Result<*mut CL0HeapRef, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut apg = ptr::null();
@@ -34,7 +27,6 @@ pub(crate) fn href_chain_read_impl(
         }
         let is_dir = sift_l0_page_is_dir(apg);
         sift_r3_l0h_io_rdunlock(io, tail);
-
         if is_dir {
             let mut dr = DirReadCtx {
                 why: ptr::null(),
@@ -49,7 +41,6 @@ pub(crate) fn href_chain_read_impl(
                 ..CL0ScanVisitor::default()
             };
             l0_scan_impl(io, tail, &v, true)?;
-
             *why_out = dr.why;
             *bad_blk_out = dr.bad;
             *n_out = dr.refs.len() as u32;
@@ -63,7 +54,6 @@ pub(crate) fn href_chain_read_impl(
                 }
                 *pages_out = pbuf;
             }
-
             if !dr.why.is_null() {
                 return Ok(ptr::null_mut());
             }
@@ -77,15 +67,13 @@ pub(crate) fn href_chain_read_impl(
             }
             return Ok(rbuf);
         }
-
         let seg_max = (2 * SIFT_L0_SLAB_ADAPT_MAX_PAGES) as usize;
         let mut segs: Vec<(u32, Vec<CL0HeapRef>)> = Vec::with_capacity(16);
         let mut total = 0usize;
         let mut why: *const c_char = ptr::null();
         let mut blk = tail;
         while blk != INVALID_BLOCK_NUMBER && why.is_null() {
-            let cur = blk;
-            let mut pg = ptr::null();
+            let (cur, mut pg) = (blk, ptr::null());
             let rc = sift_r3_l0h_io_rdlock_try(io, cur, SIFT_PT_L0_SLAB, &mut pg, &mut eb);
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
@@ -111,7 +99,6 @@ pub(crate) fn href_chain_read_impl(
             }
             sift_r3_l0h_io_rdunlock(io, cur);
         }
-
         *why_out = why;
         if !npages_out.is_null() {
             *npages_out = segs.len() as u32;
@@ -123,7 +110,6 @@ pub(crate) fn href_chain_read_impl(
             }
             *pages_out = pbuf;
         }
-
         if !why.is_null() {
             *n_out = 0;
             return Ok(ptr::null_mut());
@@ -141,9 +127,6 @@ pub(crate) fn href_chain_read_impl(
         Ok(out)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_l0_href_chain_read(
     io: *const CL0PageIO,
     tail: u32,
@@ -156,15 +139,11 @@ pub unsafe extern "C" fn sift_r3_l0_href_chain_read(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = href_chain_read_impl(io, tail, n, pages, npages, why, bad_blk)? };
         Ok(())
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_href_submit(
     gc: *mut c_void,
@@ -185,7 +164,6 @@ pub unsafe fn sift_r3_l0_href_submit(
     while done < n {
         let take = (n - done).min(max_refs);
         let mut result = 0u32;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let rc = unsafe {
             sift_r3_l0h_gc_submit_href_try(
                 gc,
@@ -213,33 +191,20 @@ pub unsafe fn sift_r3_l0_href_submit(
     *out = SIFT_L0_GC_APPLIED;
     Ok(())
 }
-
 pub unsafe extern "C" fn sift_href_io_spare_fill(h: *mut c_void) {
     unsafe { pg_result(core::ptr::null_mut(), || sift_r3_href_io_spare_fill(h)) };
 }
-
 pub unsafe extern "C" fn sift_href_io_spare_release(h: *mut c_void) {
     unsafe { pg_result(core::ptr::null_mut(), || sift_r3_href_io_spare_release(h)) };
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_href_io_spare_fill(h: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0h_spare_fill_try(h) }?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_href_io_spare_release(h: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0h_spare_release_try(h) }?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_href_append(
     rel: *mut sift_abi::HostRel,
@@ -253,7 +218,6 @@ pub unsafe fn sift_r3_l0_href_append(
     flush_cold: bool,
     out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n > SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP as u32 {
             *out = SIFT_L0_NO_ROOM;
@@ -361,7 +325,6 @@ pub unsafe fn sift_r3_l0_href_append(
                 if !is_dir && is_href {
                     sift_r3_l0_part_lock_release(rel, part_id, 0);
                     sift_r3_l0h_note_cold_href_flush();
-
                     let mut fl = false;
                     sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, head, &mut fl)?;
                     continue;
@@ -405,9 +368,6 @@ pub unsafe fn sift_r3_l0_href_append(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_href_append_deleting(
     rel: *mut sift_abi::HostRel,
@@ -421,7 +381,6 @@ pub unsafe fn sift_r3_l0_href_append_deleting(
     ndel: c_int,
     out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_r3_l0h_append_deleting_try(
             rel, part_id, key_lo, key_hi, refs, n, bounds, dels, ndel, out,

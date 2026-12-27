@@ -1,36 +1,24 @@
-//! Live C-ABI exports for `src/agg/ffi.h`, replacing `src/agg/sweep.c` (544 LOC)
-//! and `src/agg/sweep_dist.c` (123 LOC).
-//!
-//! Covers zone-ordered unit planning, overlap peak estimation, binary band search,
-//! batch routing into band masks, lead column eligibility, and ordered-distinct
-//! eligibility checks in pure Rust.
-
-use crate::par::wordsink::SAGG_SRC_ATTR;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_agg_exec::par::exec::UnitZoneEntry;
-
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::abi::vec::CSiftBatchSel;
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::win::tseries::sift_datebin_row;
-
 use crate::abi::agg::CSiftAggBin;
 use crate::abi::spec::CSiftAggSpec;
+use crate::abi::vec::CSiftBatchSel;
 use crate::common::{agg_class_of_oid, int_width_of_oid, vec_int_at, vec_is_valid};
 use crate::consts::{
     SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX,
     SAGG_MIN, SAGG_SUM,
 };
+use crate::par::wordsink::SAGG_SRC_ATTR;
+use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-
+use crate::win::tseries::sift_datebin_row;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_agg_exec::par::exec::UnitZoneEntry;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const SWEEP_ACTIVE: usize = 64;
 const SWEEP_FAR: f64 = 1e30;
 const SIFT_PACK_MAX_BYTES: u32 = 12;
 use crate::consts::SIFT_PACK_MAX_KEYS;
 pub use crate::shared::plan::consts::SDB_OK;
-
 /// C-ABI mirror of `SiftAggSweepLead` (`src/agg/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -45,13 +33,11 @@ pub struct CSiftAggSweepLead {
     pub _pad1: [u8; 6],
     pub value_rows: f64,
 }
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 struct SweepPlace {
     tier: u8,
     u: u64,
 }
-
 impl SweepPlace {
     #[inline]
     fn cmp_place(self, other: Self) -> core::cmp::Ordering {
@@ -59,7 +45,6 @@ impl SweepPlace {
             .cmp(&other.tier)
             .then_with(|| self.u.cmp(&other.u))
     }
-
     #[inline]
     fn as_f64(self) -> f64 {
         if self.tier != 1 {
@@ -73,7 +58,6 @@ impl SweepPlace {
         }
     }
 }
-
 #[derive(Copy, Clone, Debug)]
 struct SweepUnit {
     ref_idx: u32,
@@ -87,15 +71,12 @@ struct SweepUnit {
     llo: f64,
     lhi: f64,
 }
-
 #[derive(Copy, Clone, Debug)]
 struct Piece {
     lo: f64,
     hi: f64,
     rows: f64,
 }
-
-/// Pure Rust zone-sweep planner and band router (`RsSweepPlan`).
 #[derive(Debug)]
 pub struct RsSweepPlan {
     desc: bool,
@@ -109,7 +90,6 @@ pub struct RsSweepPlan {
     next_row: [i16; VEC_LEN],
     seen: [u32; VEC_LEN],
 }
-
 impl RsSweepPlan {
     #[inline]
     fn value_place(&self, v: i64) -> SweepPlace {
@@ -119,7 +99,6 @@ impl RsSweepPlan {
             u: if self.desc { !u } else { u },
         }
     }
-
     #[inline]
     fn null_place(&self) -> SweepPlace {
         SweepPlace {
@@ -127,7 +106,6 @@ impl RsSweepPlan {
             u: 0,
         }
     }
-
     #[inline]
     fn band_of(&self, p: SweepPlace) -> usize {
         let mut lo = self.read;
@@ -143,22 +121,20 @@ impl RsSweepPlan {
         lo
     }
 }
-
 unsafe fn lead_value(bin: *const u8, v: i64) -> Option<i64> {
-    if bin.is_null() {
-        return Some(v);
-    }
-    // SAFETY: `bin` points to a valid `SiftAggBin`.
-    let b = unsafe { &*bin.cast::<CSiftAggBin>() };
-    let mut out = v;
-    // SAFETY: calls pure Rust `sift_datebin_row`.
-    if unsafe { sift_datebin_row(v, b.origin, b.stride_us, &mut out) } == SDB_OK {
-        Some(out)
-    } else {
-        None
+    unsafe {
+        if bin.is_null() {
+            return Some(v);
+        }
+        let b = &*bin.cast::<CSiftAggBin>();
+        let mut out = v;
+        if sift_datebin_row(v, b.origin, b.stride_us, &mut out) == SDB_OK {
+            Some(out)
+        } else {
+            None
+        }
     }
 }
-
 fn places_of(desc: bool, a: i64, b: i64) -> (SweepPlace, f64, f64) {
     let ua = (a as u64) ^ (1u64 << 63);
     let ub = (b as u64) ^ (1u64 << 63);
@@ -179,10 +155,8 @@ fn places_of(desc: bool, a: i64, b: i64) -> (SweepPlace, f64, f64) {
     let db = pb.as_f64();
     (lo, da.min(db), da.max(db))
 }
-
 fn sweep_pays(units: &mut [SweepUnit]) -> bool {
-    let mut zoned = 0u32;
-    let mut total = 0.0f64;
+    let (mut zoned, mut total) = (0u32, 0.0f64);
     for u in units.iter() {
         if u.exact && (u.rows + u.lrows) > 0 {
             zoned += 1;
@@ -213,9 +187,7 @@ fn sweep_pays(units: &mut [SweepUnit]) -> bool {
         hi: 0.0,
         rows: 0.0,
     }; SWEEP_ACTIVE];
-    let mut na = 0usize;
-    let mut held = 0.0f64;
-    let mut peak = 0.0f64;
+    let (mut na, mut held, mut peak) = (0usize, 0.0f64, 0.0f64);
     for i in 0..units.len() {
         let front = if i + 1 < units.len() {
             units[i + 1].lo.as_f64()
@@ -260,31 +232,24 @@ fn sweep_pays(units: &mut [SweepUnit]) -> bool {
     }
     peak * 2.0 <= total
 }
-
 unsafe fn wide_sweep_key(spec: *const u8) -> bool {
-    // SAFETY: `spec` points to a valid `SiftAggSpec`.
-    let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
-    if sp.nkeys > SIFT_PACK_MAX_KEYS as i32 {
-        return true;
-    }
-    let mut bytes = 0u32;
-    for i in 0..(sp.nkeys as usize) {
-        // SAFETY: `sp.key` covers `sp.nkeys` entries.
-        let t = unsafe { (*sp.key.add(i)).typid };
-        let w = u32::from(int_width_of_oid(t));
-        if w == 0 {
+    unsafe {
+        let sp = &*spec.cast::<CSiftAggSpec>();
+        if sp.nkeys > SIFT_PACK_MAX_KEYS as i32 {
             return true;
         }
-        bytes += w;
+        let mut bytes = 0u32;
+        for i in 0..(sp.nkeys as usize) {
+            let t = (*sp.key.add(i)).typid;
+            let w = u32::from(int_width_of_oid(t));
+            if w == 0 {
+                return true;
+            }
+            bytes += w;
+        }
+        bytes > SIFT_PACK_MAX_BYTES
     }
-    bytes > SIFT_PACK_MAX_BYTES
 }
-
-/// Builds a `RsSweepPlan` from parallel plan refs and per-granule zones (`sift_rs_sweep_plan_new`).
-/// Returns null when the sweep does not pay.
-///
-/// # Safety
-/// All pointers must cover their respective counts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_sweep_plan_new(
     spec_raw: *const c_void,
@@ -295,23 +260,18 @@ pub unsafe fn sift_rs_sweep_plan_new(
     n: u32,
     hash_budget: u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n < 2 {
             return ptr::null_mut();
         }
-        let lead = &*lead_raw;
-        let n_u = n as usize;
+        let (lead, n_u) = (&*lead_raw, n as usize);
         let mut units = Vec::with_capacity(n_u);
-        let mut total_rows = 0.0f64;
-        let mut most = 0u32;
-        let mut inexact_units = 0u32;
+        let (mut total_rows, mut most, mut inexact_units) = (0.0f64, 0u32, 0u32);
         let mut inexact_rows = 0u64;
         let null_p = SweepPlace {
             tier: if lead.nulls_first { 0 } else { 2 },
             u: 0,
         };
-
         for (i, z) in sift_pg_base::guard::opt_slice(zones, n_u)
             .iter()
             .enumerate()
@@ -379,7 +339,6 @@ pub unsafe fn sift_rs_sweep_plan_new(
             }
             units.push(u);
         }
-
         if lead.value_rows > f64::from(most) {
             return ptr::null_mut();
         }
@@ -420,23 +379,11 @@ pub unsafe fn sift_rs_sweep_plan_new(
         .cast()
     }
 }
-
-/// Drops a `RsSweepPlan` handle (`sift_rs_sweep_plan_drop`).
-///
-/// # Safety
-/// `p` must be null or returned by `sift_rs_sweep_plan_new`.
 pub unsafe extern "C" fn sift_rs_sweep_plan_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RsSweepPlan>()) });
     }
 }
-
-/// Partitions active rows of `bs` by lead value into per-band sub-selection masks
-/// (`sift_rs_sweep_route_batch`). Returns the number of distinct touched bands.
-///
-/// # Safety
-/// `p`, `bs`, `v`, `bands_out`, `masks_out` (`VEC_LEN * VEC_WORDS`), and `counts_out` must be valid.
 pub unsafe fn sift_rs_sweep_route_batch(
     p: *mut c_void,
     bs: *const CSiftBatchSel,
@@ -445,7 +392,6 @@ pub unsafe fn sift_rs_sweep_route_batch(
     masks_out: *mut u64,
     counts_out: *mut u16,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (plan, sel, vec) = (&mut *p.cast::<RsSweepPlan>(), &*bs, &*v);
         let mut n_seen = 0usize;
@@ -485,46 +431,27 @@ pub unsafe fn sift_rs_sweep_route_batch(
                 cnt += 1;
                 cur = i32::from(plan.next_row[cu]);
             }
-
             *bands_out.add(i) = b as u32;
             *counts_out.add(i) = cnt;
         }
         n_seen as u32
     }
 }
-
-/// Returns the next unit `(ref_idx, granule)` and advances `read` (`sift_rs_sweep_next_unit`).
-///
-/// # Safety
-/// `p`, `ref_out`, and `g_out` must be valid pointers.
 pub unsafe fn sift_rs_sweep_next_unit(p: *mut c_void, ref_out: *mut u32, g_out: *mut u32) -> bool {
-    // SAFETY: `p` is valid.
-    let plan = unsafe { &mut *p.cast::<RsSweepPlan>() };
-    if plan.read >= plan.units.len() {
-        return false;
-    }
-    let u = plan.units[plan.read];
-    // SAFETY: `ref_out` and `g_out` are writable.
     unsafe {
+        let plan = &mut *p.cast::<RsSweepPlan>();
+        if plan.read >= plan.units.len() {
+            return false;
+        }
+        let u = plan.units[plan.read];
         *ref_out = u.ref_idx;
         *g_out = u.g;
+        true
     }
-    true
 }
-
-/// Marks the current unit as read (`sift_rs_sweep_advance_read`).
-///
-/// # Safety
-/// `p` must be a valid `RsSweepPlan` handle.
 pub unsafe fn sift_rs_sweep_advance_read(p: *mut c_void) {
-    // SAFETY: `p` is valid.
     unsafe { (*p.cast::<RsSweepPlan>()).read += 1 };
 }
-
-/// Queries sweep plan metadata and band budget inputs (`sift_rs_sweep_band_meta`).
-///
-/// # Safety
-/// `p`, `est_open_out`, and `groups_est_out` must be valid pointers.
 pub unsafe fn sift_rs_sweep_band_meta(
     p: *const c_void,
     b: u32,
@@ -533,45 +460,37 @@ pub unsafe fn sift_rs_sweep_band_meta(
     est_open_out: *mut u32,
     groups_est_out: *mut u32,
 ) {
-    // SAFETY: `p` is valid.
-    let plan = unsafe { &*p.cast::<RsSweepPlan>() };
-    let bu = b as usize;
-    let n = plan.units.len() as u32;
-    let rem = n - emit;
-    let est_open = if bu == plan.read {
-        1
-    } else if plan.inexact_rows > 0 && plan.read < plan.units.len() && !plan.units[plan.read].exact
-    {
-        rem.min(plan.inexact_rows)
-    } else {
-        1
-    };
-    let groups_est = if bu == plan.read && plan.units[bu].exact {
-        (spec_groups_est / n.max(1)).min(plan.units[bu].rows + plan.units[bu].lrows)
-    } else {
-        0
-    };
-    // SAFETY: outputs are writable.
     unsafe {
+        let plan = &*p.cast::<RsSweepPlan>();
+        let (bu, n) = (b as usize, plan.units.len() as u32);
+        let rem = n - emit;
+        let est_open = if bu == plan.read {
+            1
+        } else if plan.inexact_rows > 0
+            && plan.read < plan.units.len()
+            && !plan.units[plan.read].exact
+        {
+            rem.min(plan.inexact_rows)
+        } else {
+            1
+        };
+        let groups_est = if bu == plan.read && plan.units[bu].exact {
+            (spec_groups_est / n.max(1)).min(plan.units[bu].rows + plan.units[bu].lrows)
+        } else {
+            0
+        };
         *est_open_out = est_open;
         *groups_est_out = groups_est;
     }
 }
-
-/// Returns total units / read count / total rows (`sift_rs_sweep_info`).
-///
-/// # Safety
-/// `p`, `n_out`, `read_out`, and `rows_out` must be valid pointers.
 pub unsafe fn sift_rs_sweep_info(
     p: *const c_void,
     n_out: *mut u32,
     read_out: *mut u32,
     rows_out: *mut f64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let plan = &*p.cast::<RsSweepPlan>();
-
         if !n_out.is_null() {
             *n_out = plan.units.len() as u32;
         }
@@ -579,18 +498,12 @@ pub unsafe fn sift_rs_sweep_info(
         sift_pg_base::guard::write_opt(rows_out, plan.total_rows);
     }
 }
-
-/// Checks if a column is an eligible integer/binned sweep lead (`sift_agg_sweep_lead_col`).
-///
-/// # Safety
-/// `spec_raw`, `c_raw`, and `lead_out` must be valid pointers.
 pub unsafe fn sift_agg_sweep_lead_col(
     spec_raw: *const c_void,
     c_raw: *const c_void,
     key: c_int,
     lead_out: *mut CSiftAggSweepLead,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spec, c) = (
             &*spec_raw.cast::<CSiftAggSpec>(),
@@ -632,60 +545,53 @@ pub unsafe fn sift_agg_sweep_lead_col(
         true
     }
 }
-
-/// Finds the single COUNT(DISTINCT) integer aggregate eligible for ordered-distinct sweep
-/// (`sift_rs_sweep_dist_agg`). Returns `-1` when ineligible.
-///
-/// # Safety
-/// `spec_raw` must be a valid `SiftAggSpec *`.
 pub unsafe fn sift_rs_sweep_dist_agg(
     spec_raw: *const c_void,
     has_ext: bool,
     par_strategy: c_int,
     any_generic_key: bool,
 ) -> c_int {
-    // SAFETY: caller guarantees `spec_raw` points to a valid `SiftAggSpec`.
-    let spec = unsafe { &*spec_raw.cast::<CSiftAggSpec>() };
-    let ok = spec.nsets == 0
-        && !has_ext
-        && spec.nparts == 0
-        && spec.topk == 0
-        && !spec.rows
-        && spec.text_indexoid == 0
-        && par_strategy == 0
-        && !any_generic_key;
-    if !ok {
-        return -1;
-    }
-    let nkeys = spec.nkeys as usize;
-    for i in 0..nkeys {
-        // SAFETY: `spec.key` covers `nkeys` entries.
-        let cls = agg_class_of_oid(unsafe { (*spec.key.add(i)).typid });
-        if cls != SAGG_C_I32 && cls != SAGG_C_I64 {
+    unsafe {
+        let spec = &*spec_raw.cast::<CSiftAggSpec>();
+        let ok = spec.nsets == 0
+            && !has_ext
+            && spec.nparts == 0
+            && spec.topk == 0
+            && !spec.rows
+            && spec.text_indexoid == 0
+            && par_strategy == 0
+            && !any_generic_key;
+        if !ok {
             return -1;
         }
-    }
-    let naggs = spec.naggs as usize;
-    let mut found = -1i32;
-    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs) }
-        .iter()
-        .enumerate()
-    {
-        if a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && found < 0 {
-            found = j as i32;
-        } else {
-            let oe = match a.kind {
-                SAGG_COUNT_STAR | SAGG_COUNT => true,
-                SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => {
-                    let cls = agg_class_of_oid(a.arg.typid);
-                    (cls == SAGG_C_I32 || cls == SAGG_C_I64) && a.arg.derive == 0
-                }
-                _ => false,
-            };
-            if !oe {
+        let nkeys = spec.nkeys as usize;
+        for i in 0..nkeys {
+            let cls = agg_class_of_oid((*spec.key.add(i)).typid);
+            if cls != SAGG_C_I32 && cls != SAGG_C_I64 {
                 return -1;
             }
         }
+        let (naggs, mut found) = (spec.naggs as usize, -1i32);
+        for (j, a) in sift_pg_base::guard::opt_slice(spec.agg, naggs)
+            .iter()
+            .enumerate()
+        {
+            if a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && found < 0 {
+                found = j as i32;
+            } else {
+                let oe = match a.kind {
+                    SAGG_COUNT_STAR | SAGG_COUNT => true,
+                    SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => {
+                        let cls = agg_class_of_oid(a.arg.typid);
+                        (cls == SAGG_C_I32 || cls == SAGG_C_I64) && a.arg.derive == 0
+                    }
+                    _ => false,
+                };
+                if !oe {
+                    return -1;
+                }
+            }
+        }
+        found
     }
-    found
 }

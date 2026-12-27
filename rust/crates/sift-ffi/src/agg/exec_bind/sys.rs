@@ -1,7 +1,4 @@
-//! sys targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::SysHooks;
-
 pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_cache_register: crate::sys::crt::cachebudget_evict::sift_cache_register,
@@ -14,11 +11,11 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_xact_touch: crate::sys::crt::dispatch::sift_xact_touch,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
     sift_errctx_pop: |a0| unsafe { crate::sys::crt::errctx_extlock::sift_errctx_pop(a0.cast()) },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_errctx_push: |a0, a1| unsafe { crate::sys::crt::errctx_extlock::sift_errctx_push(a0.cast(), a1) },
+    sift_errctx_push: |a0, a1| unsafe {
+        crate::sys::crt::errctx_extlock::sift_errctx_push(a0.cast(), a1)
+    },
     #[cfg(feature = "host-pg")]
     sift_explain_begin: crate::sys::crt::explain_json::sift_explain_begin,
     #[cfg(feature = "host-pg")]
@@ -44,49 +41,58 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(feature = "host-pg")]
     sift_morsel_init: crate::sys::crt::host::par::sift_morsel_init,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_par_arenas_create: |a0, a1, a2, a3, a4| unsafe { crate::sys::crt::host::par::sift_par_arenas_create(a0, a1, a2, a3, a4).cast() },
+    sift_par_arenas_create: |a0, a1, a2, a3, a4| unsafe {
+        crate::sys::crt::host::par::sift_par_arenas_create(a0, a1, a2, a3, a4).cast()
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_par_run: |a0, a1, a2, a3, a4| unsafe { crate::sys::crt::host::par::sift_par_run(a0.cast(), a1.cast(), a2, a3.cast(), a4) },
+    sift_par_run: |a0, a1, a2, a3, a4| unsafe {
+        crate::sys::crt::host::par::sift_par_run(a0.cast(), a1.cast(), a2, a3.cast(), a4)
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_progress_explain: |a0, a1, a2| unsafe { crate::sys::crt::host::prog_sql_emit::sift_progress_explain(a0, a1, a2.cast()) },
+    sift_progress_explain: |a0, a1, a2| unsafe {
+        crate::sys::crt::host::prog_sql_emit::sift_progress_explain(a0, a1, a2.cast())
+    },
     #[cfg(feature = "host-pg")]
     sift_mem_allocset_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_create,
     #[cfg(feature = "host-pg")]
-    sift_mem_allocset_exact_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,
+    sift_mem_allocset_exact_create:
+        crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_mem_commit: |a0, a1, a2| unsafe { crate::sys::crt::host::runtime_ext::sift_mem_commit(a0.cast(), a1, a2) },
+    sift_mem_commit: |a0, a1, a2| unsafe {
+        crate::sys::crt::host::runtime_ext::sift_mem_commit(a0.cast(), a1, a2)
+    },
     #[cfg(feature = "host-pg")]
     sift_shm_register_before_exit: crate::sys::crt::host::shm_budget::sift_shm_register_before_exit,
     #[cfg(feature = "host-pg")]
     sift_struct_epoch_hold: crate::sys::crt::host::shm::sift_struct_epoch_hold,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_store_ops_for_oid: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_ops_for_oid(a0, a1).cast() },
+    sift_store_ops_for_oid: |a0, a1| unsafe {
+        crate::sys::crt::host::store::sift_store_ops_for_oid(a0, a1).cast()
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_store_ops_require: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast() },
+    sift_store_ops_require: |a0, a1| unsafe {
+        crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast()
+    },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_store_order_ops: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_order_ops(a0, a1).cast() },
+    sift_store_order_ops: |a0, a1| unsafe {
+        crate::sys::crt::host::store::sift_store_order_ops(a0, a1).cast()
+    },
     #[cfg(feature = "host-pg")]
     sift_mem_budget_bytes: crate::sys::crt::memtrack::sift_mem_budget_bytes,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_mem_init_slice: |a0, a1, a2, a3, a4, a5| unsafe { crate::sys::crt::memtrack::sift_mem_init_slice(a0.cast(), a1, a2, a3, a4, a5) },
+    sift_mem_init_slice: |a0, a1, a2, a3, a4, a5| unsafe {
+        crate::sys::crt::memtrack::sift_mem_init_slice(a0.cast(), a1, a2, a3, a4, a5)
+    },
     #[cfg(feature = "host-pg")]
     sift_mem_raw_bytes: crate::sys::crt::memtrack::sift_mem_raw_bytes,
     #[cfg(feature = "host-pg")]
     sift_mem_release_os: crate::sys::crt::memtrack::sift_mem_release_os,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
     sift_mem_used: |a0| unsafe { crate::sys::crt::memtrack::sift_mem_used(a0.cast()) },
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_progress_finish: |a0| unsafe { crate::sys::crt::progress_ops::sift_progress_finish(a0).cast() },
+    sift_progress_finish: |a0| unsafe {
+        crate::sys::crt::progress_ops::sift_progress_finish(a0).cast()
+    },
     #[cfg(feature = "host-pg")]
     sift_progress_value: crate::sys::crt::progress_ops::sift_progress_value,
     #[cfg(feature = "host-pg")]

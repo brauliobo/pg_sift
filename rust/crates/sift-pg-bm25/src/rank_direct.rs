@@ -1,16 +1,12 @@
-//! Direct Rust-to-Rust BM25 calls replacing the former `rank_host.c` C bounces.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::SiftCur;
 use crate::bitmap_api::{sift_cur_peek_gid, sift_cur_peek_pages, sift_seek_eq};
 use crate::caches_api::{
     deadkeys_live_block_status, deadkeys_tighten_bound_status, sift_deadkeys_apply_bounds,
     sift_deadkeys_clear, sift_deadkeys_has_bounds,
 };
+use crate::consts::SIFT_KERN_PAD;
+use crate::dispatch::io::pg_block_tf_check_on;
+use crate::dispatch::stats::{pg_post_stats_pop, pg_post_stats_push};
 use crate::eval_abi::CSiftPlan;
 use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, set_err};
 use crate::livebounds_api::{sift_seg_apply_live_bounds, sift_seg_has_live_bounds};
@@ -26,14 +22,10 @@ use crate::posting_api::{
 use crate::posting_tf_api::{sift_post_block_tf, sift_post_bounds, sift_post_group_tf};
 use crate::rank_abi::{BlockMask, CSiftGroupBounds, CSiftParHit, CUnit};
 use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25::simd::SiftGrp;
-
-use crate::consts::SIFT_KERN_PAD;
-
-use crate::dispatch::io::pg_block_tf_check_on;
-use crate::dispatch::stats::pg_post_stats_pop;
-use crate::dispatch::stats::pg_post_stats_push;
-
 #[inline]
 pub(crate) unsafe fn rank_post_bounds(
     pc: *mut c_void,
@@ -41,11 +33,9 @@ pub(crate) unsafe fn rank_post_bounds(
     out: *mut *const CSiftGroupBounds,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call; `CGroupBounds` and `CSiftGroupBounds` have identical layout.
     unsafe { *out = sift_post_bounds(pc.cast(), n).cast() };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn rank_post_window_bound(
     pc: *mut c_void,
@@ -53,11 +43,9 @@ pub(crate) unsafe fn rank_post_window_bound(
     out: *mut *const CSiftGroupBounds,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = sift_post_window_bound(pc.cast(), i).cast() };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn rank_post_window_seek(
     pc: *mut c_void,
@@ -66,11 +54,9 @@ pub(crate) unsafe fn rank_post_window_seek(
     out: *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = sift_post_window_seek(pc.cast(), start, gid) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn rank_post_block_tf(
     pc: *mut c_void,
@@ -80,7 +66,6 @@ pub(crate) unsafe fn rank_post_block_tf(
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: decodes block TFs directly in Rust; optionally cross-checks under `SIFT_TESTING`.
     unsafe {
         sift_post_block_tf(pc.cast(), rank, cnt, dst);
         if pg_block_tf_check_on() {
@@ -108,7 +93,6 @@ pub(crate) unsafe fn rank_post_block_tf(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn rank_post_clone(
     pc: *mut c_void,
@@ -116,32 +100,25 @@ pub(crate) unsafe fn rank_post_clone(
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = sift_post_clone(pc.cast(), mcxt).cast() };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut c_void, kids: *const *mut c_void, k: c_int) {
-    // SAFETY: updates OR cursor kids array.
     unsafe {
         let c = orc.cast::<SiftCur>();
         ptr::copy_nonoverlapping(kids.cast::<*mut SiftCur>(), (*c).u.op.kid, k as usize);
         (*c).u.op.k = k;
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_cur_is_at_gid(pc: *mut c_void, gid: u32) -> bool {
-    // SAFETY: direct Rust cursor check.
     unsafe {
         let c = sift_post_cursor(pc.cast::<CSiftPostingCursor>());
         (*c).state == 1 && (*c).g.gid == gid
     }
 }
-
 unsafe fn cur_pages_match(c: *mut SiftCur, gid: u32, mask: *const u64) -> bool {
-    // SAFETY: checks page-mask overlap before seeking cursor `c`.
     unsafe {
         if (*c).cur_kind != 1 {
             return true;
@@ -159,7 +136,6 @@ unsafe fn cur_pages_match(c: *mut SiftCur, gid: u32, mask: *const u64) -> bool {
             || ((pbuf[0] & m[0]) | (pbuf[1] & m[1]) | (pbuf[2] & m[2]) | (pbuf[3] & m[3])) != 0
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_seek_eq_cand(
     c: *mut c_void,
@@ -168,7 +144,6 @@ pub(crate) unsafe fn rank_seek_eq_cand(
     out: *mut *const SiftGrp,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks candidate page mask before calling `sift_seek_eq`.
     unsafe {
         let cur = c.cast::<SiftCur>();
         let mut ok = true;
@@ -192,13 +167,10 @@ pub(crate) unsafe fn rank_seek_eq_cand(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn rank_has_live_bounds(seg: *mut CSiftSegment) -> bool {
-    // SAFETY: direct Rust call.
     unsafe { sift_seg_has_live_bounds(seg) || sift_deadkeys_has_bounds(seg) }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_apply_live_bounds(
     seg: *mut CSiftSegment,
@@ -207,7 +179,6 @@ pub(crate) unsafe fn rank_apply_live_bounds(
     disk: *const u8,
     out: *mut u8,
 ) -> bool {
-    // SAFETY: direct Rust call.
     unsafe {
         let persisted = sift_seg_apply_live_bounds(seg, post_off, gid, disk, out);
         if sift_deadkeys_apply_bounds(seg, post_off, gid, if persisted { out } else { disk }, out) {
@@ -216,7 +187,6 @@ pub(crate) unsafe fn rank_apply_live_bounds(
         persisted
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_deadkeys_clear(
     seg: *mut CSiftSegment,
@@ -224,10 +194,8 @@ pub(crate) unsafe fn rank_deadkeys_clear(
     b: c_int,
     res: *mut BlockMask,
 ) -> bool {
-    // SAFETY: direct Rust call.
     unsafe { sift_deadkeys_clear(seg, sb, b, (*res).as_mut_ptr()) }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rank_deadkeys_tighten(
@@ -247,9 +215,7 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
     out_bound: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut live_pages: u32 = 0;
-    let mut changed = false;
-    // SAFETY: computes live block mask and tightens bound directly in Rust.
+    let (mut live_pages, mut changed) = (0u32, false);
     unsafe {
         sift_pg_base::guard::write_opt(need_tf, false);
         let st1 = deadkeys_live_block_status(
@@ -307,7 +273,6 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
         )
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_doc_pass_score(
     plan: *mut CSiftPlan,
@@ -316,19 +281,14 @@ pub(crate) unsafe fn rank_doc_pass_score(
     out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = doc_pass(plan, doc, score) };
     SiftStatus::Ok
 }
-
 /* ---- Direct Rust parallel coordination calls ---- */
-
 #[inline]
 pub(crate) unsafe fn rank_par_nplanned(par: *const c_void) -> c_int {
-    // SAFETY: direct host read of `par->sh->nplanned`.
     unsafe { crate::dispatch::par::par_nplanned((*par.cast::<CSiftPar>()).sh) }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_par_units_grow(
     par: *mut c_void,
@@ -337,13 +297,11 @@ pub(crate) unsafe fn rank_par_units_grow(
     out: *mut *mut CUnit,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe {
         *out = sift_par_units_grow(par.cast(), cur_n, new_cap, core::mem::size_of::<CUnit>()).cast()
     };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn rank_par_publish(
     par: *mut c_void,
@@ -351,22 +309,18 @@ pub(crate) unsafe fn rank_par_publish(
     nhits: i64,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { sift_par_publish(par.cast(), hits, nhits) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn rank_par_finish(
     par: *mut c_void,
     out_emitter: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out_emitter = sift_par_finish(par.cast()) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn rank_par_stream_finish(
     par: *mut c_void,
@@ -375,10 +329,8 @@ pub(crate) unsafe fn rank_par_stream_finish(
     out_emitter: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { par_stream_finish_status(par.cast(), Some(next_cb), arg, out_emitter, err) }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_par_merge_stream(
     par: *mut c_void,
@@ -388,6 +340,5 @@ pub(crate) unsafe fn rank_par_merge_stream(
     emit_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { par_merge_stream_status(par.cast(), next_cb, next_arg, Some(emit_cb), emit_arg, err) }
 }

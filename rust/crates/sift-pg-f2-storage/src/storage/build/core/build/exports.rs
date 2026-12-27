@@ -1,16 +1,10 @@
-//! C-ABI exports for `build.rs`.
-
 use crate::storage::build::core::build::*;
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_part_gen(
     bs: *mut sift_abi::HostF2Build,
     range: c_int,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
         if (*b.stage()).is_null() || (*b_gens(b)).is_null() {
@@ -37,9 +31,7 @@ pub unsafe fn sift_r3_f2_build_part_gen(
         Ok(())
     })
 }
-
 pub fn sift_r3_f2_build_budget(nparticipants: c_int, noperators: c_int) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         crate::c::sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, nparticipants, noperators)
             as u64
@@ -47,7 +39,6 @@ pub fn sift_r3_f2_build_budget(nparticipants: c_int, noperators: c_int) -> u64 {
             / 4
     }
 }
-
 pub unsafe fn sift_r3_f2_build_begin(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -55,7 +46,6 @@ pub unsafe fn sift_r3_f2_build_begin(
     out: &mut *mut sift_abi::HostF2Build,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let bs_raw = scope_alloc(8432, true)?.cast::<u8>();
         let b = CBuildPtr(bs_raw);
@@ -109,9 +99,6 @@ pub unsafe fn sift_r3_f2_build_begin(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_scan(
     bs: *mut sift_abi::HostF2Build,
     info: *mut c_void,
@@ -121,7 +108,6 @@ pub unsafe fn sift_r3_f2_build_scan(
     out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
         let mut eb = SiftErrBuf::zeroed();
@@ -211,16 +197,12 @@ pub unsafe fn sift_r3_f2_build_scan(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_share(
     bs: *mut sift_abi::HostF2Build,
     hand: *mut CBuildHand,
     gens: &mut CBuildGens,
     commit_lock: *mut c_void,
 ) {
-    // SAFETY: `bs` is a valid `SiftF2Build`.
     unsafe {
         let b = CBuildPtr(bs.cast());
         *b_hand(b) = hand;
@@ -228,16 +210,12 @@ pub unsafe fn sift_r3_f2_build_share(
         *b_commit_lock(b) = commit_lock;
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_commit_hands(
     leader: *mut sift_abi::HostF2Build,
     hands: *const CBuildHand,
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(leader.cast());
         let all = scope_alloc(
@@ -269,42 +247,22 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
         res
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_tiny(bs: *const sift_abi::HostF2Build) -> bool {
-    // SAFETY: `bs` is valid.
     unsafe { *b_tiny(CBuildPtr(bs.cast_mut().cast())) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_note_tiny(bs: *mut sift_abi::HostF2Build, tiny: bool) {
-    // SAFETY: `bs` is valid.
     unsafe { *b_tiny(CBuildPtr(bs.cast())) |= tiny };
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_rows(bs: *const sift_abi::HostF2Build) -> u64 {
-    // SAFETY: `bs` is valid.
     unsafe { *b_rows(CBuildPtr(bs.cast_mut().cast())) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_parts_written(bs: *const sift_abi::HostF2Build) -> c_int {
-    // SAFETY: `bs` is valid.
     unsafe { *CBuildPtr(bs.cast_mut().cast()).parts_written() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_end(
     bs: *mut sift_abi::HostF2Build,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
         let mut freed = *b.budget() as usize;
@@ -326,33 +284,22 @@ pub unsafe fn sift_r3_f2_build_end(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_forget_file`.
 pub unsafe extern "C" fn sift_f2_forget_file(p_0: *mut sift_abi::HostRel) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_f2_forget_file(p_0, eb)
         })
     };
 }
-
 pub unsafe fn sift_r3_f2_forget_file(
     rel: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::zeroed();
         check_host(sift_r3_bld_forget_file_try(rel, &mut eb), &eb)
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -360,7 +307,6 @@ pub unsafe fn sift_r3_f2_ambuild(
     out_res: *mut *mut CIndexBuildResult,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let res_ptr = scope_alloc(core::mem::size_of::<CIndexBuildResult>(), true)?
             .cast::<CIndexBuildResult>();
@@ -381,7 +327,6 @@ pub unsafe fn sift_r3_f2_ambuild(
             ),
             &eb,
         )?;
-
         let mut bs_raw = ptr::null_mut();
         let body_res = (|| -> Result<(), SiftError> {
             let mut is_uniq = false;
@@ -415,7 +360,6 @@ pub unsafe fn sift_r3_f2_ambuild(
                 sift_r3_bld_ambuild_after_ranges_try(index, sample_cx, heap, &mut eb),
                 &eb,
             )?;
-
             let mut ran_par = false;
             check_host(
                 sift_r3_bld_par_run_try(heap, index, info, bs_raw, res_ptr, &mut ran_par, &mut eb),
@@ -513,7 +457,6 @@ pub unsafe fn sift_r3_f2_ambuild(
             sift_r3_bld_progress_build_phase(c"publish".as_ptr(), 0);
             Ok(())
         })();
-
         if let Err(e) = body_res {
             sift_r3_bld_stats_on_error();
             serial_end(bs_raw.cast(), outer, true);
@@ -535,20 +478,15 @@ pub unsafe fn sift_r3_f2_ambuild(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_f2_ambuildempty(
     index: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::zeroed();
         check_host(sift_r3_bld_ambuildempty_try(index, &mut eb), &eb)
     })
 }
-
 pub unsafe fn sift_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -560,7 +498,6 @@ pub unsafe fn sift_f2_ambuild(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {
     unsafe {
         crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {

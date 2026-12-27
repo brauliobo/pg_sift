@@ -1,15 +1,8 @@
-//! Thin FFI boundary for `src/agg/par/win_pg.c` backed by `#![forbid(unsafe_code)]`
-//! `sift_agg_exec::par::win_slots::ParWinSlotRing`.
-
+use crate::common::opt_slice;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_agg_exec::par::win_slots::{ParWinSlotRing, par_win_wanted};
 use sift_host::SiftError;
-
-use crate::common::opt_slice;
-
 /// C-ABI mirror of `SiftParWinItem` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -29,11 +22,6 @@ pub struct CParWinItem {
     pub res: *mut c_void,
     pub res_nulls: *mut bool,
 }
-
-/// Checks whether a window plan qualifies for parallel thread-pool execution (`sift_agg_par_win_wanted`).
-///
-/// # Safety
-/// Pointer arrays must cover their declared counts when count > 0.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_win_wanted(
     has_winx: bool,
@@ -50,7 +38,6 @@ pub unsafe fn sift_rs_par_win_wanted(
     func_ok: *const bool,
     func_range_frame: *const bool,
 ) -> bool {
-    // SAFETY: caller guarantees array slices cover their declared counts.
     unsafe {
         par_win_wanted(
             has_winx,
@@ -66,8 +53,6 @@ pub unsafe fn sift_rs_par_win_wanted(
         )
     }
 }
-
-/// Wrapper storing `ParWinSlotRing` plus per-slot pointer tables for C `SiftParWinItem`.
 #[derive(Debug)]
 struct RsParWinRing {
     ring: ParWinSlotRing,
@@ -76,11 +61,6 @@ struct RsParWinRing {
     arg_ptrs: Vec<Vec<*const i64>>,
     arg_null_ptrs: Vec<Vec<*const u8>>,
 }
-
-/// Creates a Rust-owned `RsParWinRing` handle.
-///
-/// # Safety
-/// `has_arg` must cover `nfuncs` entries when `nfuncs > 0`.
 pub unsafe fn sift_rs_par_win_ring_new(
     nslots: u32,
     n_part: c_int,
@@ -95,7 +75,6 @@ pub unsafe fn sift_rs_par_win_ring_new(
     let ha = if nf == 0 || has_arg.is_null() {
         Vec::new()
     } else {
-        // SAFETY: `has_arg` covers `nf` elements.
         unsafe { slice::from_raw_parts(has_arg, nf).to_vec() }
     };
     let ring = ParWinSlotRing::new(ns, np, no, ha);
@@ -108,48 +87,24 @@ pub unsafe fn sift_rs_par_win_ring_new(
     });
     Box::into_raw(state).cast()
 }
-
-/// Drops a `RsParWinRing` handle.
-///
-/// # Safety
-/// `p` must be null or returned by `sift_rs_par_win_ring_new`.
 pub unsafe extern "C" fn sift_rs_par_win_ring_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RsParWinRing>()) });
     }
 }
-
-/// Clears slot `slot_idx` for a fresh fill cycle.
-///
-/// # Safety
-/// `p` must be a valid `RsParWinRing` handle.
 pub unsafe fn sift_rs_par_win_slot_clear(p: *mut c_void, slot_idx: u32) {
-    // SAFETY: `p` is valid and `slot_idx < nslots`.
     let st = unsafe { &mut *p.cast::<RsParWinRing>() };
     st.ring.slots[slot_idx as usize].clear_for_fill();
 }
-
-/// Shrinks slot `slot_idx` if it grew past `2 * target`.
-///
-/// # Safety
-/// `p` must be a valid `RsParWinRing` handle.
 pub unsafe fn sift_rs_par_win_slot_shrink(p: *mut c_void, slot_idx: u32, target: u32) {
-    // SAFETY: `p` is valid and `slot_idx < nslots`.
     let st = unsafe { &mut *p.cast::<RsParWinRing>() };
     st.ring.slots[slot_idx as usize].shrink_if_oversized(target as usize);
 }
-
-/// Checks if `(part_vals, part_nulls)` begins a new partition.
-///
-/// # Safety
-/// `p`, `part_vals[..n_part]`, and `part_nulls[..n_part]` must be valid.
 pub unsafe fn sift_rs_par_win_starts_part(
     p: *const c_void,
     part_vals: *const i64,
     part_nulls: *const u8,
 ) -> bool {
-    // SAFETY: `p` and slices are valid.
     let (st, pv, pn) = unsafe {
         let st = &*p.cast::<RsParWinRing>();
         (
@@ -160,18 +115,12 @@ pub unsafe fn sift_rs_par_win_starts_part(
     };
     st.ring.starts_partition(pv, pn)
 }
-
-/// Records the start of a new partition on `slot_idx` and updates `prev`.
-///
-/// # Safety
-/// `p`, `part_vals[..n_part]`, and `part_nulls[..n_part]` must be valid.
 pub unsafe fn sift_rs_par_win_start_part(
     p: *mut c_void,
     slot_idx: u32,
     part_vals: *const i64,
     part_nulls: *const u8,
 ) {
-    // SAFETY: `p` and slices are valid.
     let (st, pv, pn) = unsafe {
         let st = &mut *p.cast::<RsParWinRing>();
         let np = st.ring.n_part;
@@ -184,11 +133,6 @@ pub unsafe fn sift_rs_par_win_start_part(
     st.ring.slots[slot_idx as usize].start_partition();
     st.ring.set_partition_key(pv, pn);
 }
-
-/// Pushes one row into `slot_idx` and returns `true` when `part_bytes > max_part_bytes` (must spill).
-///
-/// # Safety
-/// All arrays must cover `n_ord` / `nfuncs`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_win_push_row(
     p: *mut c_void,
@@ -201,11 +145,9 @@ pub unsafe fn sift_rs_par_win_push_row(
     row_bytes_step: u64,
     max_part_bytes: u64,
 ) -> bool {
-    // SAFETY: `p` and input slices cover `n_ord` / `nfuncs`.
     let (st, ov, on, av, an) = unsafe {
         let st = &mut *p.cast::<RsParWinRing>();
-        let no = st.ring.n_ord;
-        let nf = st.ring.nfuncs;
+        let (no, nf) = (st.ring.n_ord, st.ring.nfuncs);
         (
             st,
             if no == 0 {
@@ -235,16 +177,13 @@ pub unsafe fn sift_rs_par_win_push_row(
     st.ring.part_bytes += row_bytes_step;
     st.ring.part_bytes > max_part_bytes
 }
-
 pub(super) unsafe fn spill_trailing(
     p: *mut c_void,
     slot_idx: u32,
     mut put: impl FnMut(u64, *const i64, *const u8, *const i64, *const u8) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    // SAFETY: `p` is a valid `RsParWinRing` handle.
     let st = unsafe { &mut *p.cast::<RsParWinRing>() };
-    let no = st.ring.n_ord;
-    let nf = st.ring.nfuncs;
+    let (no, nf) = (st.ring.n_ord, st.ring.nfuncs);
     let slot = &mut st.ring.slots[slot_idx as usize];
     let from = slot.pstart[slot.nparts - 1] as usize;
     let end = slot.n;
@@ -274,38 +213,29 @@ pub(super) unsafe fn spill_trailing(
     slot.truncate_trailing_partition();
     Ok(())
 }
-
-/// Seals `slot_idx`, populates `item_out` pointers, and returns `slot.n`.
-///
-/// # Safety
-/// `p` and `item_out` must be valid pointers.
 pub unsafe fn sift_rs_par_win_seal_slot(
     p: *mut c_void,
     slot_idx: u32,
     item_out: *mut CParWinItem,
 ) -> u32 {
-    // SAFETY: `p` and `item_out` are valid.
-    let st = unsafe { &mut *p.cast::<RsParWinRing>() };
-    let idx = slot_idx as usize;
-    let nf = st.ring.nfuncs;
-    let no = st.ring.n_ord;
-    let slot = &mut st.ring.slots[idx];
-    slot.seal(nf);
-    for k in 0..no {
-        st.ord_ptrs[idx][k] = slot.ord[k].as_ptr();
-        st.ord_null_ptrs[idx][k] = slot.ord_null[k].as_ptr();
-    }
-    for f in 0..nf {
-        if st.ring.has_arg[f] {
-            st.arg_ptrs[idx][f] = slot.arg[f].as_ptr();
-            st.arg_null_ptrs[idx][f] = slot.arg_null[f].as_ptr();
-        } else {
-            st.arg_ptrs[idx][f] = ptr::null();
-            st.arg_null_ptrs[idx][f] = ptr::null();
-        }
-    }
-    // SAFETY: `item_out` is writable.
     unsafe {
+        let st = &mut *p.cast::<RsParWinRing>();
+        let (idx, nf, no) = (slot_idx as usize, st.ring.nfuncs, st.ring.n_ord);
+        let slot = &mut st.ring.slots[idx];
+        slot.seal(nf);
+        for k in 0..no {
+            st.ord_ptrs[idx][k] = slot.ord[k].as_ptr();
+            st.ord_null_ptrs[idx][k] = slot.ord_null[k].as_ptr();
+        }
+        for f in 0..nf {
+            if st.ring.has_arg[f] {
+                st.arg_ptrs[idx][f] = slot.arg[f].as_ptr();
+                st.arg_null_ptrs[idx][f] = slot.arg_null[f].as_ptr();
+            } else {
+                st.arg_ptrs[idx][f] = ptr::null();
+                st.arg_null_ptrs[idx][f] = ptr::null();
+            }
+        }
         *item_out = CParWinItem {
             n: slot.n as u32,
             nparts: slot.nparts as u32,
@@ -322,16 +252,10 @@ pub unsafe fn sift_rs_par_win_seal_slot(
             res: slot.res_raw.as_mut_ptr().cast(),
             res_nulls: slot.res_nulls.as_mut_ptr(),
         };
+        slot.n as u32
     }
-    slot.n as u32
 }
-
-/// Returns current buffered row count in `slot_idx`.
-///
-/// # Safety
-/// `p` must be a valid `RsParWinRing` handle.
 pub unsafe fn sift_rs_par_win_slot_n(p: *const c_void, slot_idx: u32) -> u32 {
-    // SAFETY: `p` is valid.
     let state = unsafe { &*p.cast::<RsParWinRing>() };
     state.ring.slots[slot_idx as usize].n as u32
 }

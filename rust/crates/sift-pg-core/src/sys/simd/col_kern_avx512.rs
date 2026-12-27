@@ -1,16 +1,4 @@
-//! x86-64 AVX-512 column kernels replacing `src/col/f1/kern/avx512.c`.
-
 #![cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-
-use core::arch::x86_64::*;
-use core::ffi::{c_char, c_void};
-use core::slice;
-
-use sift_simd::bits::{
-    bits_and_count_avx512, bits_count_avx512, bits_to_flags_avx512, bits_to_idx_avx512,
-};
-use sift_simd::codec::{zone_notnull_avx512, zone_range_avx512};
-
 use super::codec_kern::{cc_for_sel_u8_sc, cc_for_sel_u16_sc, cc_for_sel_u32_sc, zero_pad_bits};
 use super::codec_kern_avx2::cc_for_sel_u64_avx2;
 use super::codec_kern_avx512::{
@@ -23,13 +11,17 @@ use super::col_kern::{
     colk_tail, expand_parents_vec, str_contains_vec,
 };
 use super::col_kern_avx2::colk_int_stats_avx2;
-
+use core::arch::x86_64::*;
+use core::ffi::{c_char, c_void};
+use core::slice;
+use sift_simd::bits::{
+    bits_and_count_avx512, bits_count_avx512, bits_to_flags_avx512, bits_to_idx_avx512,
+};
+use sift_simd::codec::{zone_notnull_avx512, zone_range_avx512};
 #[inline(always)]
 fn lanes_mask(n: u32, i: u32, width: u32) -> u64 {
-    // SAFETY: called inside BMI2 target feature.
     unsafe { _bzhi_u64(u64::MAX, (n - i).min(width)) }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -41,7 +33,6 @@ unsafe extern "C" fn colk_lut_u8_avx512(
     bits: *mut u64,
 ) {
     let p = a.cast::<u8>();
-    // SAFETY: AVX-512 enabled.
     unsafe {
         let tlo = _mm512_broadcast_i32x4(_mm_loadu_si128(lutbits.cast()));
         let thi = _mm512_broadcast_i32x4(_mm_loadu_si128(lutbits.add(2).cast()));
@@ -63,7 +54,6 @@ unsafe extern "C" fn colk_lut_u8_avx512(
         zero_pad_bits(bits, n);
     }
 }
-
 #[inline(always)]
 unsafe fn lut_wide_avx512<T>(
     a: *const c_void,
@@ -73,13 +63,11 @@ unsafe fn lut_wide_avx512<T>(
     load16: impl Fn(__mmask16, *const T) -> __m512i,
 ) {
     let p = a.cast::<T>();
-    // SAFETY: called inside AVX-512 target feature.
     unsafe {
         let v1 = _mm512_set1_epi32(1);
         let v0 = _mm512_setzero_si512();
         for i in (0..n).step_by(64) {
-            let mut m = 0u64;
-            let mut j = 0u32;
+            let (mut m, mut j) = (0u64, 0u32);
             while j < 64 && i + j < n {
                 let k = lanes_mask(n, i + j, 16) as __mmask16;
                 let x = load16(k, p.add((i + j) as usize));
@@ -98,7 +86,6 @@ unsafe fn lut_wide_avx512<T>(
         zero_pad_bits(bits, n);
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -109,14 +96,12 @@ unsafe extern "C" fn colk_lut_u16_avx512(
     lutbits: *const u64,
     bits: *mut u64,
 ) {
-    // SAFETY: AVX-512 enabled.
     unsafe {
         lut_wide_avx512::<u16>(a, n, lutbits, bits, |k, src| {
             _mm512_cvtepu16_epi32(_mm256_maskz_loadu_epi16(k, src.cast()))
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -127,14 +112,12 @@ unsafe extern "C" fn colk_lut_u32_avx512(
     lutbits: *const u64,
     bits: *mut u64,
 ) {
-    // SAFETY: AVX-512 enabled.
     unsafe {
         lut_wide_avx512::<u32>(a, n, lutbits, bits, |k, src| {
             _mm512_maskz_loadu_epi32(k, src.cast())
         });
     }
 }
-
 #[inline(always)]
 unsafe fn bits_op_avx512(
     dst: *mut u64,
@@ -142,7 +125,6 @@ unsafe fn bits_op_avx512(
     nwords: u32,
     vop: impl Fn(__m512i, __m512i) -> __m512i,
 ) {
-    // SAFETY: called inside AVX-512 target feature.
     unsafe {
         let mut i = 0u32;
         while i + 8 <= nwords {
@@ -159,34 +141,27 @@ unsafe fn bits_op_avx512(
         }
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn colk_bits_and_avx512(dst: *mut u64, src: *const u64, nwords: u32) {
-    // SAFETY: AVX-512 enabled.
     unsafe { bits_op_avx512(dst, src, nwords, |a, b| _mm512_and_si512(a, b)) };
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn colk_bits_or_avx512(dst: *mut u64, src: *const u64, nwords: u32) {
-    // SAFETY: AVX-512 enabled.
     unsafe { bits_op_avx512(dst, src, nwords, |a, b| _mm512_or_si512(a, b)) };
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn colk_bits_andnot_avx512(dst: *mut u64, src: *const u64, nwords: u32) {
-    // SAFETY: AVX-512 enabled.
     unsafe { bits_op_avx512(dst, src, nwords, |a, b| _mm512_andnot_si512(b, a)) };
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -195,10 +170,8 @@ unsafe extern "C" fn colk_bits_count_avx512(a: *const u64, nwords: u32) -> u64 {
     if nwords == 0 {
         return 0;
     }
-    // SAFETY: AVX-512 enabled.
     unsafe { bits_count_avx512(slice::from_raw_parts(a, nwords as usize)) }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -207,7 +180,6 @@ unsafe extern "C" fn colk_bits_and_count_avx512(a: *const u64, b: *const u64, nw
     if nwords == 0 {
         return 0;
     }
-    // SAFETY: AVX-512 enabled.
     unsafe {
         bits_and_count_avx512(
             slice::from_raw_parts(a, nwords as usize),
@@ -215,7 +187,6 @@ unsafe extern "C" fn colk_bits_and_count_avx512(a: *const u64, b: *const u64, nw
         )
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -229,7 +200,6 @@ unsafe extern "C" fn colk_bits_to_idx_avx512(
     if nwords == 0 {
         return 0;
     }
-    // SAFETY: AVX-512 enabled; `idx` has capacity for all set bits + `SIFT_COL_IDXPAD`.
     unsafe {
         bits_to_idx_avx512(
             slice::from_raw_parts(bits, nwords as usize),
@@ -238,7 +208,6 @@ unsafe extern "C" fn colk_bits_to_idx_avx512(
         ) as u32
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -251,14 +220,12 @@ unsafe extern "C" fn colk_zone_range_avx512(
     hi: i64,
     keep: *mut u64,
 ) {
-    // SAFETY: AVX-512 enabled.
     unsafe {
         call_zone_range(mn, mx, n, lo, hi, keep, |a, b, l, h, k| {
             zone_range_avx512(a, b, l, h, k);
         });
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -269,13 +236,11 @@ unsafe extern "C" fn colk_zone_set_avx512(
     probe: *const u64,
     keep: *mut u64,
 ) {
-    // SAFETY: AVX-512 enabled.
     unsafe {
         let pr = _mm512_broadcast_i64x4(_mm256_loadu_si256(probe.cast()));
         let nw = n.div_ceil(64);
         for w in 0..nw {
-            let mut m = 0u64;
-            let mut g = 0u32;
+            let (mut m, mut g) = (0u64, 0u32);
             while g < 4 && w * 64 + g * 16 < n {
                 let u = w * 64 + g * 16;
                 let full = u + 16 <= n;
@@ -301,7 +266,6 @@ unsafe extern "C" fn colk_zone_set_avx512(
         }
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -312,14 +276,12 @@ unsafe extern "C" fn colk_zone_notnull_avx512(
     n: u32,
     keep: *mut u64,
 ) {
-    // SAFETY: AVX-512 enabled.
     unsafe {
         call_zone_notnull(nnull, nvals, n, keep, |a, b, k| {
             zone_notnull_avx512(a, b, k)
         })
     };
 }
-
 #[inline(always)]
 unsafe fn unpack16_avx512(
     g: *const u8,
@@ -331,7 +293,6 @@ unsafe fn unpack16_avx512(
     mask: __m512i,
     wide: bool,
 ) -> __m512i {
-    // SAFETY: called inside AVX-512 target feature; `g` has `SIFT_COL_PAD` slack.
     unsafe {
         let mut w = _mm512_castsi128_si512(_mm_loadu_si128(g.add(lb[0]).cast()));
         w = _mm512_inserti32x4::<1>(w, _mm_loadu_si128(g.add(lb[1]).cast()));
@@ -347,7 +308,6 @@ unsafe fn unpack16_avx512(
         _mm512_and_si512(v, mask)
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -373,7 +333,6 @@ unsafe extern "C" fn colk_unpack_avx512(src: *const u8, bits: u32, n: u32, dst: 
         ca[base..base + 4].copy_from_slice(&[byte, byte + 1, byte + 2, byte + 3]);
         cb[base..base + 4].copy_from_slice(&[byte + 1, byte + 2, byte + 3, byte + 4]);
     }
-    // SAFETY: AVX-512 enabled.
     unsafe {
         let va = _mm512_loadu_si512(ca.as_ptr().cast());
         let vb = _mm512_loadu_si512(cb.as_ptr().cast());
@@ -406,7 +365,6 @@ unsafe extern "C" fn colk_unpack_avx512(src: *const u8, bits: u32, n: u32, dst: 
         }
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -419,7 +377,6 @@ unsafe extern "C" fn colk_gather_stats_avx512(
     mn: *mut i64,
     mx: *mut i64,
 ) {
-    // SAFETY: AVX-512 enabled.
     unsafe {
         let mut vs = _mm512_setzero_si512();
         let mut vlo = _mm512_set1_epi64(i64::MAX);
@@ -446,7 +403,6 @@ unsafe extern "C" fn colk_gather_stats_avx512(
         *mx = _mm512_reduce_max_epi64(vhi);
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -455,7 +411,6 @@ unsafe extern "C" fn colk_bits_to_flags_avx512(bits: *const u64, n: u32, flags: 
     if n == 0 {
         return;
     }
-    // SAFETY: AVX-512 enabled.
     unsafe {
         bits_to_flags_avx512(
             slice::from_raw_parts(bits, (n as usize).div_ceil(64)),
@@ -464,13 +419,11 @@ unsafe extern "C" fn colk_bits_to_flags_avx512(bits: *const u64, n: u32, flags: 
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
 unsafe extern "C" fn colk_expand_parents_avx512(end: *const u32, np: u32, parent: *mut u32) {
-    // SAFETY: AVX-512 enabled; caller allocates `SIFT_COL_PAD` trailing bytes on `parent`.
     unsafe {
         expand_parents_vec::<__m512i, 16>(
             end,
@@ -481,7 +434,6 @@ unsafe extern "C" fn colk_expand_parents_avx512(end: *const u32, np: u32, parent
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -496,7 +448,6 @@ unsafe extern "C" fn colk_str_contains_avx512(
     fold: bool,
 ) {
     let ml = m as usize;
-    // SAFETY: AVX-512 enabled.
     unsafe {
         str_contains_vec::<64>(
             out,
@@ -521,7 +472,6 @@ unsafe extern "C" fn colk_str_contains_avx512(
         );
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -535,7 +485,6 @@ unsafe extern "C" fn colk_anc_match_avx512(
     bmax: u64,
     bits: *mut u64,
 ) {
-    // SAFETY: AVX-512 enabled.
     unsafe {
         let (vc, vf, vmin, vmax) = (
             _mm512_set1_epi64(c as i64),
@@ -568,7 +517,6 @@ unsafe extern "C" fn colk_anc_match_avx512(
         }
     }
 }
-
 #[inline(never)]
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vbmi,avx512vbmi2,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
@@ -582,7 +530,6 @@ unsafe extern "C" fn colk_anc_match32_avx512(
     bmax: u32,
     bits: *mut u64,
 ) {
-    // SAFETY: AVX-512 enabled.
     unsafe {
         anc_match_vec::<u32, 16>(
             a,
@@ -606,7 +553,6 @@ unsafe extern "C" fn colk_anc_match32_avx512(
         );
     }
 }
-
 pub(crate) const COL_TABLE_AVX512: SiftColKernels = SiftColKernels {
     range: [
         cc_range_u8_avx512,

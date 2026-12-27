@@ -1,5 +1,4 @@
 use super::*;
-
 fn encode_member_grans(
     dst: &mut Vec<u8>,
     run_tmp: &mut Vec<u8>,
@@ -17,8 +16,7 @@ fn encode_member_grans(
         return SiftStatus::Ok;
     }
     run_tmp.clear();
-    let mut nruns = 0u32;
-    let mut i = 0usize;
+    let (mut nruns, mut i) = (0u32, 0usize);
     while i < grans.len() {
         let start = grans[i];
         let prev_end = if i == 0 { 0 } else { grans[i - 1] + 1 };
@@ -55,25 +53,17 @@ fn encode_member_grans(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_mpost_mw_serialize`.
-///
-/// # Safety
-/// `w`, `out_pool`, and `out_sec` must be valid.
 pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
     w: *mut SiftMpostWriterC,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wr = &mut *w;
         let mut dsec = crate::f2::cube::empty_section();
         sift_f2a_scpool_section(wr.data.as_ptr().cast(), &mut dsec);
-
-        let mut rdep_buf = ptr::null_mut();
-        let mut rdep_len = 0u64;
+        let (mut rdep_buf, mut rdep_len) = (ptr::null_mut(), 0u64);
         if wr.nparts > 1 && wr.nblocks > 0 {
             crate::try_status!(sift_f2a_mpost_build_rdep(
                 w,
@@ -83,7 +73,6 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
                 err
             ));
         }
-
         let mut hdr = SiftMemberPostHdrC {
             magic: if wr.use_v2 {
                 SIFT_MPOST_V2_MAGIC
@@ -110,7 +99,6 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
             hdr.parts_off + u64::from(wr.nparts) * (size_of::<SiftMemberPostPartC>() as u64);
         hdr.data_off =
             hdr.blocks_off + u64::from(wr.nblocks) * (size_of::<SiftMemberPostBlockC>() as u64);
-
         let st = sift_f2a_scpool_append(
             out_pool,
             ptr::from_ref(&hdr).cast::<c_void>(),
@@ -176,27 +164,18 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_mpost_mw_close`.
-///
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_rs_f2a_mpost_mw_close(
     w: *mut SiftMpostWriterC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wr = &mut *w;
         let st = sift_f2a_scpool_close(wr.data.as_mut_ptr().cast(), false, err);
-
         pfree(wr.parts);
         pfree(wr.blocks);
-
         st
     }
 }
-
 struct PartBuildState {
     part: SiftMemberPostPartC,
     budget: u64,
@@ -211,7 +190,6 @@ struct PartBuildState {
     blk_prev: i64,
     blk_nmem: u16,
 }
-
 impl PartBuildState {
     fn new(
         w: &SiftMpostWriterC,
@@ -221,12 +199,10 @@ impl PartBuildState {
         chi: i64,
     ) -> Self {
         let base_granule = if pl.nspans > 0 {
-            // SAFETY: `pl.nspans > 0`.
             unsafe { (*pl.spans).global_base }
         } else {
             0
         };
-        // SAFETY: reads `w.data` length.
         let start_data_len = unsafe { sift_f2a_scpool_len((w.data.as_ptr()).cast()) };
         let mut part = SiftMemberPostPartC {
             part_id: pl.part_id,
@@ -260,9 +236,7 @@ impl PartBuildState {
             blk_nmem: 0,
         }
     }
-
     unsafe fn flush_block(&mut self, w: &mut SiftMpostWriterC, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if self.blk_nmem == 0 {
                 return SiftStatus::Ok;
@@ -272,7 +246,6 @@ impl PartBuildState {
                 if (cur_len - self.start_data_len) + (self.blk_buf.len() as u64) > self.budget {
                     self.over_budget = true;
                     w.nblocks = self.start_nblocks;
-
                     sift_f2a_scpool_set_len((w.data.as_mut_ptr()).cast(), self.start_data_len);
                 } else {
                     crate::try_status!(mw_push_block_inner(
@@ -290,7 +263,6 @@ impl PartBuildState {
             SiftStatus::Ok
         }
     }
-
     unsafe fn add_member(
         &mut self,
         w: &mut SiftMpostWriterC,
@@ -332,19 +304,16 @@ impl PartBuildState {
         ));
         self.blk_nmem += 1;
         if u32::from(self.blk_nmem) == SIFT_MPOST_BLOCK || self.blk_buf.len() >= 32768 {
-            // SAFETY: flushes full block.
             return unsafe { self.flush_block(w, err) };
         }
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn collect_pids_vec(
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
 ) -> Vec<u64> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_mpost(8);
         let mut ids = Vec::with_capacity(nparts as usize);
@@ -368,11 +337,6 @@ pub(crate) unsafe fn collect_pids_vec(
         ids
     }
 }
-
-/// FFI entrypoint for `sift_mpost_finish_ver`.
-///
-/// # Safety
-/// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     a: *mut SiftMpostAccC,
@@ -384,7 +348,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     out_sec: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = {
             sift_f2a_phase_visit_mpost(6);
@@ -398,7 +361,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         if live_pids.is_empty() {
             return SiftStatus::Ok;
         }
-
         let mut sorted = crate::f2::cube::empty_section();
         crate::try_status!(sift_f2a_scsort_finish(
             ar.recs.as_mut_ptr().cast::<c_void>(),
@@ -407,7 +369,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         ));
         let rsz = size_of::<SiftMpostRecC>() as u64;
         let nrecs = sorted.len / rsz;
-
         let mut out_limit = 0u64;
         let mut out_shared = ptr::null_mut();
         sift_f2a_scpool_meta(out_pool, &mut out_limit, &mut out_shared);
@@ -427,11 +388,9 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         ));
         let w = w.assume_init_mut();
         w.use_v2 = use_v2;
-
         let mut grans: Vec<u32> = Vec::with_capacity(64);
         let mut ri = 0u64;
         let mut status = SiftStatus::Ok;
-
         for &pid in &live_pids {
             let mut pl: SiftMpostLayoutC = core::mem::zeroed();
             sift_mpost_build_layout(pid, parts, part_ids, nparts, &mut pl);
@@ -443,7 +402,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
                 coarse.map_or(0, |c| c.member_lo),
                 coarse.map_or(0, |c| c.member_hi),
             );
-
             let read_rec = |idx: u64, dst: &mut SiftMpostRecC| -> SiftStatus {
                 crate::f2::cube::read_pod_into(ptr::from_ref(&sorted), idx * rsz, dst, err)
             };
@@ -508,7 +466,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
                     }
                     ps.part.block_count = w.nblocks - ps.part.block_first;
                 }
-
                 crate::f2::cube::pg_vec_push(&mut w.parts, &mut w.nparts, &mut w.pcap, 16, ps.part);
             }
             pfree(pl.spans);
@@ -516,7 +473,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
                 break;
             }
         }
-
         if status.is_ok() && w.nparts > 0 {
             status = sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec, err);
         }
@@ -529,11 +485,6 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         close_st
     }
 }
-
-/// FFI entrypoint for `sift_mpost_finish`.
-///
-/// # Safety
-/// All non-null pointers must be valid.
 pub unsafe fn sift_rs_f2a_mpost_finish(
     a: *mut SiftMpostAccC,
     parts: *const SiftScopePartMapEntryC,
@@ -543,16 +494,11 @@ pub unsafe fn sift_rs_f2a_mpost_finish(
     out_sec: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks format version GUC.
-    let v2 = unsafe { sift_f2a_mpost_write_v2() };
-    // SAFETY: forwards to `sift_rs_f2a_mpost_finish_ver`.
-    unsafe { sift_rs_f2a_mpost_finish_ver(a, parts, part_ids, nparts, v2, out_pool, out_sec, err) }
+    unsafe {
+        let v2 = sift_f2a_mpost_write_v2();
+        sift_rs_f2a_mpost_finish_ver(a, parts, part_ids, nparts, v2, out_pool, out_sec, err)
+    }
 }
-
-/// FFI entrypoint for `sift_mpost_finish_source`.
-///
-/// # Safety
-/// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
     a: *mut SiftMpostAccC,
@@ -564,11 +510,8 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
     out_sec: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut sparts = ptr::null_mut();
-        let mut sowners = ptr::null_mut();
-        let mut snparts = 0u32;
+        let (mut sparts, mut sowners, mut snparts) = (ptr::null_mut(), ptr::null_mut(), 0u32);
         let mut has_src = false;
         crate::try_status!(sift_f2a_mpost_collect_source_parts(
             src,
@@ -582,16 +525,11 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
             return sift_rs_f2a_mpost_finish(a, parts, part_ids, nparts, out_pool, out_sec, err);
         }
         let st = sift_rs_f2a_mpost_finish(a, sparts, sowners, snparts, out_pool, out_sec, err);
-
         pfree(sowners);
         pfree(sparts);
-
         st
     }
 }
-
-/// Helper used by C `sift_f2a_mpost_build_rdep` (skips one encoded granule list).
-///
 pub fn sift_f2a_mpost_skip_gran_list(cr: &mut WireCurC, is_v2: bool) -> bool {
     let tag = cr.get_var();
     if cr.bad {

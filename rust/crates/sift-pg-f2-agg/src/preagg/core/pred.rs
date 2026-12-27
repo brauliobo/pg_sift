@@ -1,9 +1,25 @@
-//! Complete Rust cutover of `src/col/f2/agg/preagg_pred.c`.
-
+use super::abi::{
+    CPartBind, CPgNodeView, SIFT_AGG_BQ_RELID, SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT,
+    SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JTEXT_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
+};
+use super::host::{
+    has_err, offer_leaf_of, pg_alloc_cur, pg_env, pg_list_len, pg_list_nth, run_pg_ret,
+    sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_expr_leaf, sift_pg_pp_rel_op,
+};
+pub(crate) use super::pred_vqual::{
+    sift_agg_preagg_vqual_compile, sift_agg_preagg_vqual_implied, sift_agg_preagg_vqual_month,
+    sift_agg_preagg_vqual_zone,
+};
+use super::{sift_agg_preagg_path_count, sift_agg_preagg_row_dim};
+use crate::consts::PREAGG_QUAL_MAX_LEAVES;
+pub(super) use crate::consts::{PQ_AND, PQ_PRED};
+use crate::preagg::elem::preds::{sift_agg_preagg_dim_passes, sift_agg_preagg_pred_on_dim};
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::scope::CSiftPreaggGroupHdr;
+use crate::preagg::time::{CSiftPreaggQual, sift_agg_preagg_time_bound_qual};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTIN,
@@ -14,69 +30,38 @@ use sift_abi::pg::{
 };
 use sift_f2_agg::map_preagg::contract_emit::{SAGG_C_TEXT, agg_class_for_oid};
 use sift_f2_agg::preagg_pred::{zone_all_float, zone_all_int};
-
-use super::abi::{
-    CPartBind, CPgNodeView, SIFT_AGG_BQ_RELID, SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT,
-    SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JTEXT_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
-};
-use super::host::{
-    has_err, offer_leaf_of, pg_alloc_cur, pg_env, pg_list_len, pg_list_nth, run_pg_ret,
-    sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_expr_leaf, sift_pg_pp_rel_op,
-};
-use super::{sift_agg_preagg_path_count, sift_agg_preagg_row_dim};
-use crate::preagg::elem::preds::{sift_agg_preagg_dim_passes, sift_agg_preagg_pred_on_dim};
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::preagg::scope::CSiftPreaggGroupHdr;
-use crate::preagg::time::{CSiftPreaggQual, sift_agg_preagg_time_bound_qual};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-
-pub(crate) use super::pred_vqual::{
-    sift_agg_preagg_vqual_compile, sift_agg_preagg_vqual_implied, sift_agg_preagg_vqual_month,
-    sift_agg_preagg_vqual_zone,
-};
-
-use crate::consts::PREAGG_QUAL_MAX_LEAVES;
-pub(super) use crate::consts::{PQ_AND, PQ_PRED};
 pub(super) const PQ_OR: u32 = 2;
 pub(super) use sift_pg_base::abi::consts::{BTEQUAL_STRAT, COL_STRAT_NE};
-
 #[inline]
 const fn int_pair(a: u32, b: u32) -> bool {
     matches!(a, INT2OID | INT4OID | INT8OID) && matches!(b, INT2OID | INT4OID | INT8OID)
 }
-
 #[inline]
 pub(crate) const fn vatt_is_json(att: c_int) -> bool {
     att >= SIFT_AGG_JVIRT_VATT
 }
-
 #[inline]
 pub(crate) const fn vatt_is_member(att: c_int) -> bool {
     att >= SIFT_AGG_JMEMBER_VATT
 }
-
 #[inline]
 pub(crate) const fn vatt_leaf(att: c_int) -> c_int {
     (att - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN
 }
-
 #[inline]
 const fn col_has_kinds(d: &SiftColDef) -> bool {
     d.lanes > 1
 }
-
 #[inline]
 pub(super) fn col_has_path(d: &SiftColDef) -> bool {
-    // SAFETY: `d.path` is null or NUL-terminated.
     !d.path.is_null() && unsafe { *d.path != 0 }
 }
-
 pub(super) use crate::preagg::core::cost_memo::nv as node_view;
-
 fn qual_var(n: *const c_void) -> Option<(CPgNodeView, c_int, bool)> {
     let v = node_view(n, true);
     if v.kind != 5 || v.varlevelsup != 0 {
@@ -115,17 +100,14 @@ fn qual_var(n: *const c_void) -> Option<(CPgNodeView, c_int, bool)> {
     }
     None
 }
-
 #[inline]
 fn types_compat(vtype: u32, ctype: u32) -> bool {
     ctype == vtype
         || int_pair(vtype, ctype)
         || (agg_class_for_oid(vtype) == SAGG_C_TEXT && agg_class_for_oid(ctype) == SAGG_C_TEXT)
 }
-
 unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual, err: *mut SiftErrBuf) -> bool {
     use sift_pg_f2_storage::consts::OPS;
-    // SAFETY: `op.args` is a PG List of OpExpr arguments.
     unsafe {
         if pg_list_len(op.args.cast()) != 2 {
             return false;
@@ -190,13 +172,11 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual, err: *mut Sift
         true
     }
 }
-
 pub(super) unsafe fn in_list_qual(
     sa: &CPgNodeView,
     q: &mut CSiftPreaggQual,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `sa.args` is a PG List of ScalarArrayOpExpr arguments.
     unsafe {
         if pg_list_len(sa.args.cast()) != 2 {
             return false;
@@ -271,14 +251,12 @@ pub(super) unsafe fn in_list_qual(
         true
     }
 }
-
 pub(crate) unsafe fn compile_qual_inner(
     clause: *const c_void,
     q: *mut CSiftPreaggQual,
     nleaves: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `q` and `nleaves` are valid writable pointers.
     unsafe {
         ptr::write_bytes(q, 0, 1);
         let nv = node_view(clause, false);
@@ -384,31 +362,23 @@ pub(crate) unsafe fn compile_qual_inner(
         true
     }
 }
-
-/// Direct C-ABI export of `sift_agg_preagg_compile_qual` (`src/col/f2/agg/preagg_pred.c`).
-///
-/// # Safety
-/// Pointers match `sift_agg_preagg_compile_qual`.
 pub unsafe extern "C" fn sift_agg_preagg_compile_qual(
     clause: *const c_void,
     q: *mut CSiftPreaggQual,
     nleaves: *mut c_int,
 ) -> bool {
-    // SAFETY: runs inside PG FFI frame and raises any PG error after drops finish.
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |eb| {
             compile_qual_inner(clause, q, nleaves, eb)
         })
     }
 }
-
 unsafe fn pred_dim(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     p: *const SiftColPred,
     col: c_int,
 ) -> c_int {
-    // SAFETY: `o`, `cd`, `p` are valid; `col` indexes schema cols.
     unsafe {
         let or = &*o;
         let leaf = offer_leaf_of(or, col);
@@ -424,20 +394,13 @@ unsafe fn pred_dim(
         -1
     }
 }
-
-/// Rust implementation of `sift_agg_preagg_qual_col`.
-///
-/// # Safety
-/// `pb`, `o`, `q` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_qual_col(
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
     q: *const CSiftPreaggQual,
 ) -> c_int {
-    // SAFETY: pointers are valid per contract.
     unsafe {
-        let or = &*o;
-        let qr = &*q;
+        let (or, qr) = (&*o, &*q);
         let ncols = (*or.schema).ncols;
         if qr.attno <= 0 {
             return if qr.pred.col >= 0 && qr.pred.col < ncols {
@@ -463,14 +426,12 @@ pub(crate) unsafe fn sift_agg_preagg_qual_col(
         if col >= 0 && col < ncols { col } else { -1 }
     }
 }
-
 unsafe fn bind_qual_node(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CPartBind,
     q: *const CSiftPreaggQual,
 ) -> bool {
-    // SAFETY: `o`, `cd`, `pb`, `q` are valid.
     unsafe {
         let qr = &*q;
         if qr.kind == PQ_PRED {
@@ -507,17 +468,11 @@ unsafe fn bind_qual_node(
         true
     }
 }
-
-/// Rust implementation of `sift_agg_preagg_bind_preds`.
-///
-/// # Safety
-/// `o`, `cd`, `pb` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_bind_preds(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut c_void,
 ) -> c_int {
-    // SAFETY: pointers are valid.
     unsafe {
         let or = &*o;
         let pbr = &mut *pb.cast::<CPartBind>();
@@ -538,65 +493,64 @@ pub(crate) unsafe fn sift_agg_preagg_bind_preds(
         score
     }
 }
-
 pub(super) unsafe fn zone_all(
     d: &SiftColDef,
     p: &SiftColPred,
     z: *const SiftZone,
     exceptions: bool,
 ) -> bool {
-    if z.is_null() || exceptions || !unsafe { sift_agg_preagg_row_dim(d) } || col_has_kinds(d) {
-        return false;
-    }
-    // SAFETY: `z` is non-null; `p.vals` covers `p.nvals`.
     unsafe {
-        let zr = &*z;
-        if zr.nnull != 0 {
+        if z.is_null() || exceptions || !sift_agg_preagg_row_dim(d) || col_has_kinds(d) {
             return false;
         }
-        for j in 0..(p.nvals.max(0) as usize) {
-            let v = &*p.vals.add(j);
-            if v.isnull || v.overflow {
+        {
+            let zr = &*z;
+            if zr.nnull != 0 {
                 return false;
             }
+            for j in 0..(p.nvals.max(0) as usize) {
+                let v = &*p.vals.add(j);
+                if v.isnull || v.overflow {
+                    return false;
+                }
+            }
+            if d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8 {
+                return p.nvals == 1
+                    && zone_all_float(
+                        p.op,
+                        (*p.vals).v.f,
+                        f64::from_bits(zr.min_bits),
+                        f64::from_bits(zr.max_bits),
+                        zr.flags,
+                        zr.nnull,
+                    );
+            }
+            if d.store != SIFT_COLS_INT || p.nvals <= 0 {
+                return false;
+            }
+            let n = p.nvals as usize;
+            let mut stack = [0i64; 32];
+            let mut heap = Vec::new();
+            let vals = if n <= stack.len() {
+                &mut stack[..n]
+            } else {
+                heap.resize(n, 0);
+                &mut heap[..n]
+            };
+            for (j, slot) in vals.iter_mut().enumerate() {
+                *slot = (*p.vals.add(j)).v.i;
+            }
+            zone_all_int(
+                p.op,
+                vals,
+                zr.min_bits as i64,
+                zr.max_bits as i64,
+                zr.flags,
+                zr.nnull,
+            )
         }
-        if d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8 {
-            return p.nvals == 1
-                && zone_all_float(
-                    p.op,
-                    (*p.vals).v.f,
-                    f64::from_bits(zr.min_bits),
-                    f64::from_bits(zr.max_bits),
-                    zr.flags,
-                    zr.nnull,
-                );
-        }
-        if d.store != SIFT_COLS_INT || p.nvals <= 0 {
-            return false;
-        }
-        let n = p.nvals as usize;
-        let mut stack = [0i64; 32];
-        let mut heap = Vec::new();
-        let vals = if n <= stack.len() {
-            &mut stack[..n]
-        } else {
-            heap.resize(n, 0);
-            &mut heap[..n]
-        };
-        for (j, slot) in vals.iter_mut().enumerate() {
-            *slot = (*p.vals.add(j)).v.i;
-        }
-        zone_all_int(
-            p.op,
-            vals,
-            zr.min_bits as i64,
-            zr.max_bits as i64,
-            zr.flags,
-            zr.nnull,
-        )
     }
 }
-
 pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
@@ -604,10 +558,8 @@ pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
     hdr: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `pb`, `o`, `hdr` are valid.
     unsafe {
-        let or = &*o;
-        let pbr = &*pb;
+        let (or, pbr) = (&*o, &*pb);
         let phys = offer_leaf_of(or, leaf);
         let d = &*(*or.schema).cols.add(leaf as usize);
         if !col_has_kinds(d) || !sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, phys) {
@@ -618,12 +570,10 @@ pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
         !has_err(err) && no_ovf
     }
 }
-
 pub(crate) unsafe fn sift_agg_preagg_preds_answerable(
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: `pb` and `o` are valid.
     unsafe {
         let pbr = &*pb.cast::<CPartBind>();
         let or = &*o;
@@ -646,7 +596,6 @@ pub(crate) unsafe fn sift_agg_preagg_preds_answerable(
         true
     }
 }
-
 unsafe fn qual_exact_node(
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
@@ -654,7 +603,6 @@ unsafe fn qual_exact_node(
     hdr: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `pb`, `o`, `q`, `hdr` are valid.
     unsafe {
         let qr = &*q;
         if qr.kind == PQ_PRED {
@@ -669,14 +617,12 @@ unsafe fn qual_exact_node(
         true
     }
 }
-
 pub(crate) unsafe fn sift_agg_preagg_quals_exact(
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
     hdr: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `pb`, `o`, `hdr` are valid.
     unsafe {
         let pbr = &*pb;
         for k in 0..(pbr.nquals.max(0) as usize) {
@@ -687,13 +633,11 @@ pub(crate) unsafe fn sift_agg_preagg_quals_exact(
         true
     }
 }
-
 unsafe fn qual_patched_node(
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
     q: *const CSiftPreaggQual,
 ) -> bool {
-    // SAFETY: `pb`, `o`, `q` are valid.
     unsafe {
         let qr = &*q;
         if qr.kind == PQ_PRED {
@@ -717,12 +661,10 @@ unsafe fn qual_patched_node(
         false
     }
 }
-
 pub(crate) unsafe fn sift_agg_preagg_quals_patched(
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: `pb` and `o` are valid.
     unsafe {
         let pbr = &*pb.cast::<CPartBind>();
         for k in 0..(pbr.nquals.max(0) as usize) {
@@ -733,14 +675,12 @@ pub(crate) unsafe fn sift_agg_preagg_quals_patched(
         true
     }
 }
-
 unsafe fn qual_passes(
     pb: &CPartBind,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     q: *const CSiftPreaggQual,
 ) -> bool {
-    // SAFETY: `cd`, `grp`, `q` are valid.
     unsafe {
         let qr = &*q;
         if qr.kind == PQ_PRED {
@@ -769,14 +709,12 @@ unsafe fn qual_passes(
         false
     }
 }
-
 pub(crate) unsafe fn sift_agg_preagg_cell_passes(
     pb: *const sift_abi::HostPreaggBlock,
     cd: *const CSiftPreaggCubeDesc,
     o: *const CSiftF2GranOffer,
     grp: *const CSiftPreaggGroupHdr,
 ) -> bool {
-    // SAFETY: pointers are valid.
     unsafe {
         let pbr = &*pb.cast::<CPartBind>();
         let or = &*o;

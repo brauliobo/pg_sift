@@ -1,17 +1,10 @@
-//! Rust orchestration for `sift.scope_stats` / `sift.scope_section_sizes` and
-//! remapped granule-source index lookup migrated out of `host_pg/f2_cube_pg*.c`.
-
+use super::abi::{F2aRemapRunC, SiftF2aPgArgs, SiftScopeMetaC, f2a_op};
+use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftManifestScopeRef;
-
-use super::abi::{F2aRemapRunC, SiftF2aPgArgs, SiftScopeMetaC, f2a_op};
-
-use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
-
 unsafe fn inspect_row(
     rsi: *mut c_void,
     rel: *mut HostRel,
@@ -20,7 +13,6 @@ unsafe fn inspect_row(
     section_sizes: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
         let mut a = SiftF2aPgArgs::new(
@@ -64,8 +56,6 @@ unsafe fn inspect_row(
         f2a_op(17, &mut ea, err)
     }
 }
-
-/// Rust entrypoint for `sift_scope_stats` and `sift_scope_section_sizes`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -76,7 +66,6 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     let mut a = SiftF2aPgArgs::default();
     a.p[..2].copy_from_slice(&[fcinfo.cast(), api_rel.as_mut_ptr().cast()]);
     a.b[0] = section_sizes;
-    // SAFETY: initializes SRF and opens relation via op 17/0.
     crate::try_status!(unsafe { f2a_op(17, &mut a, err) });
     let kind = a.n[1];
     let rsi = a.p[2];
@@ -97,25 +86,21 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
                 (&raw mut sref).cast(),
             ],
         );
-        // SAFETY: binds derived base and reads scope ref via op 17/1.
         res = unsafe { f2a_op(17, &mut ba, err) };
         heap = ba.p[2].cast();
         let base_rel = ba.p[3];
         vac_began = !base_rel.is_null();
         if res == SiftStatus::Ok && ba.b[0] {
-            // SAFETY: inspects the active scope summary row.
             res = unsafe { inspect_row(rsi, rel.cast(), base_rel, &sref, section_sizes, err) };
         }
     } else if kind == 2 {
         let mut ra = SiftF2aPgArgs::new(&[2], &[api_rel.as_mut_ptr().cast()]);
-        // SAFETY: reads manifest scope refs via op 17/2.
         res = unsafe { f2a_op(17, &mut ra, err) };
         if res == SiftStatus::Ok {
             let refs = ra.p[1].cast::<SiftManifestScopeRef>();
             let nref = ra.n[1] as usize;
             for &sref in unsafe { sift_pg_base::guard::opt_slice(refs, nref) } {
                 if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
-                    // SAFETY: inspects active scope summary row.
                     res = unsafe {
                         inspect_row(rsi, rel.cast(), ptr::null_mut(), &sref, section_sizes, err)
                     };
@@ -140,12 +125,9 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     )
     .flags(&[vac_began]);
     let mut ig = SiftErrBuf::zeroed();
-    // SAFETY: releases vacuum read guard, derived base, heap, and api_rel.
     let _ = unsafe { f2a_op(17, &mut ca, &mut ig) };
     res
 }
-
-/// Binary-searches `runs[0..nruns)` to map remapped granule `gidx` to old granule index.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
     runs: *const F2aRemapRunC,
@@ -153,7 +135,6 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
     gidx: u32,
     out_ok: *mut bool,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lo = crate::f2::cube::abi::pg::f2a_lower_bound(nruns, gidx, |m| {
             let r = *runs.add(m as usize);
@@ -170,8 +151,6 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
         0
     }
 }
-
-/// Computes the next contiguous remapped chunk for `member_mask`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_remap_mmask_step(
     runs: *const F2aRemapRunC,
@@ -180,7 +159,6 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_mmask_step(
     rem: u32,
     old_first_out: *mut u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lo = crate::f2::cube::abi::pg::f2a_lower_bound(nruns, abs_pos, |m| {
             let r = *runs.add(m as usize);

@@ -1,22 +1,7 @@
-//! Format 2 relation leaf metadata, row/key conversion, and L0 staging
-//! (replaces `src/host_pg/f2_root_pg_rel.c`).
-
-use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_part::rel_view::{
-    TimeLeafMetaC, cell_tag, def_hint, def_kind, def_map_key, def_top_key, parse_skip_decl,
-    select_time_leaves,
-};
-use sift_host::SiftError;
-
+pub use crate::abi::sift_types::CSiftCell;
 use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::consts::SIFT_STAGE_HEAP_REFS;
+pub use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::abi::structs::CSiftPartSpec;
 use crate::f2::storage::common::{
     check_eb, err_from_buf, pg_mcxt_reset, pg_rs_call, pg_rs_call_out,
@@ -26,14 +11,20 @@ use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_alloc_in_try,
 };
 use crate::guard::{opt_slice, run_ffi};
+use core::cell::RefCell;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_OBJECT};
-
-use crate::f2::storage::abi::consts::SIFT_STAGE_HEAP_REFS;
-
-pub use crate::abi::sift_types::CSiftCell;
-
-pub use crate::f2::storage::abi::structs::CSiftF2Rel;
-
+use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_part::rel_view::{
+    TimeLeafMetaC, cell_tag, def_hint, def_kind, def_map_key, def_top_key, parse_skip_decl,
+    select_time_leaves,
+};
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub(super) struct CColDefInfo {
@@ -53,7 +44,6 @@ pub(super) struct CColDefInfo {
     pub(super) path: *const c_char,
     pub(super) typid: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CRelColValue {
@@ -65,9 +55,7 @@ struct CRelColValue {
     xp: *const c_char,
     xplen: u32,
 }
-
 use sift_pg_table::types::CStageBy;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub(super) struct CRelBuildCtx {
@@ -88,12 +76,10 @@ pub(super) struct CRelBuildCtx {
     pub(super) epoch_kind: c_int,
     pub(super) epoch_mult: u32,
 }
-
 thread_local! {
     static STAGE_SCRATCH: RefCell<(Vec<CSiftCell>, Vec<*mut CSiftCell>)> =
         const { RefCell::new((Vec::new(), Vec::new())) };
 }
-
 use super::prims::{
     sift_f2s3_rel_build_finish_try, sift_f2s3_rel_build_prep_try, sift_f2s3_rel_def_info,
     sift_f2s3_rel_holds_check_try, sift_f2s3_rel_href_bounds_try, sift_f2s3_rel_key_of_try,
@@ -101,13 +87,11 @@ use super::prims::{
     sift_f2s3_rel_spec_sizes, sift_f2s3_rel_stage_add_try, sift_f2s3_rel_stage_prep_try,
     sift_f2s3_rel_val_info,
 };
-
 pub unsafe extern "C" fn sift_f2_def_kind(d: *const c_void) -> i32 {
     let mut info = CColDefInfo::default();
     unsafe { sift_f2s3_rel_def_info(d, &mut info) };
     def_kind(info.store)
 }
-
 pub unsafe extern "C" fn sift_f2_def_hint(d: *const c_void) -> u8 {
     let mut info = CColDefInfo::default();
     unsafe { sift_f2s3_rel_def_info(d, &mut info) };
@@ -120,7 +104,6 @@ pub unsafe extern "C" fn sift_f2_def_hint(d: *const c_void) -> u8 {
         info.is_present,
     )
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_key_order(
     index: *mut HostRel,
@@ -132,20 +115,20 @@ pub unsafe extern "C" fn sift_f2_scope_key_order(
         })
     }
 }
-
 fn def_top_key_info(info: &CColDefInfo) -> Option<(usize, usize)> {
-    if info.path.is_null() {
-        return None;
+    unsafe {
+        if info.path.is_null() {
+            return None;
+        }
+        let p_bytes = CStr::from_ptr(info.path).to_bytes();
+        let n_bytes = if info.name.is_null() {
+            None
+        } else {
+            Some(CStr::from_ptr(info.name).to_bytes())
+        };
+        def_top_key(info.parent, info.lane, info.flags, n_bytes, p_bytes)
     }
-    let p_bytes = unsafe { CStr::from_ptr(info.path) }.to_bytes();
-    let n_bytes = if info.name.is_null() {
-        None
-    } else {
-        Some(unsafe { CStr::from_ptr(info.name) }.to_bytes())
-    };
-    def_top_key(info.parent, info.lane, info.flags, n_bytes, p_bytes)
 }
-
 fn def_map_key_info(info: &CColDefInfo) -> bool {
     if info.path.is_null() {
         return false;
@@ -153,32 +136,29 @@ fn def_map_key_info(info: &CColDefInfo) -> bool {
     let p_bytes = unsafe { CStr::from_ptr(info.path) }.to_bytes();
     def_map_key(info.parent, p_bytes)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_def_top_key(
     d: *const c_void,
     key: *mut *const c_char,
     len: *mut c_int,
 ) -> bool {
-    let mut info = CColDefInfo::default();
-    unsafe { sift_f2s3_rel_def_info(d, &mut info) };
-    if let Some((off, klen)) = def_top_key_info(&info) {
-        unsafe {
+    unsafe {
+        let mut info = CColDefInfo::default();
+        sift_f2s3_rel_def_info(d, &mut info);
+        if let Some((off, klen)) = def_top_key_info(&info) {
             *key = info.path.add(off);
             *len = klen as c_int;
+            true
+        } else {
+            false
         }
-        true
-    } else {
-        false
     }
 }
-
 pub unsafe extern "C" fn sift_f2_def_map_key(d: *const c_void) -> bool {
     let mut info = CColDefInfo::default();
     unsafe { sift_f2s3_rel_def_info(d, &mut info) };
     def_map_key_info(&info)
 }
-
 pub(crate) unsafe fn alloc_in(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
@@ -188,7 +168,6 @@ pub(crate) unsafe fn alloc_in(
     unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, bytes.max(1), zero, &mut out) }?;
     Ok(out)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     unsafe {
@@ -196,8 +175,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::zeroed();
                 let mut ctx = CRelBuildCtx::default();
-                let mut defs_ptr = ptr::null_mut();
-                let mut is_json_ptr = ptr::null_mut();
+                let (mut defs_ptr, mut is_json_ptr) = (ptr::null_mut(), ptr::null_mut());
                 let st = sift_f2s3_rel_build_prep_try(
                     index,
                     &mut ctx,
@@ -217,7 +195,6 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 let snc = usize::try_from(ctx.schema_ncols).unwrap_or(0);
                 let defs = opt_slice(defs_ptr, snc);
                 let is_json = opt_slice(is_json_ptr, snc);
-
                 let f = alloc_in(cx, size_of::<CSiftF2Rel>(), true)?.cast::<CSiftF2Rel>();
                 let fr = &mut *f;
                 fr.ncols = ctx.ncols;
@@ -230,7 +207,6 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 fr.key_len = alloc_in(cx, n.max(1) * size_of::<u16>(), true)?.cast();
                 fr.key_attno = alloc_in(cx, n.max(1) * size_of::<i16>(), true)?.cast();
                 let mut map_key: *mut bool = ptr::null_mut();
-
                 for (i, d) in defs.iter().enumerate().take(n) {
                     *fr.parent.add(i) = d.parent;
                     fr.has_groups |= d.kind == SIFT_COLK_GROUP;
@@ -267,7 +243,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 for k in 0..nk {
                     let nm_p = ctx.ko_names[k];
                     let nm = CStr::from_ptr(nm_p).to_bytes();
-                    let mut found: i32 = -1;
+                    let mut found = -1i32;
                     for (i, d) in defs.iter().enumerate() {
                         if !d.path.is_null()
                             && *d.path == 0
@@ -304,7 +280,6 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                     }
                     fr.key_cols[k] = found as u16;
                 }
-
                 let mut skip_decl: *mut u8 = ptr::null_mut();
                 if !ctx.skip_opt.is_null() {
                     let opt_str = CStr::from_ptr(ctx.skip_opt).to_str().unwrap_or("");
@@ -340,7 +315,6 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                         }
                     }
                 }
-
                 let metas: Vec<TimeLeafMetaC> = defs
                     .iter()
                     .map(|d| {
@@ -418,20 +392,20 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
         })
     }
 }
-
 unsafe fn copy_opt(
     cx: *mut sift_abi::HostMemCtx,
     src: *const c_void,
     len: usize,
 ) -> Result<*mut c_void, SiftError> {
-    if src.is_null() || len == 0 {
-        return Ok(ptr::null_mut());
+    unsafe {
+        if src.is_null() || len == 0 {
+            return Ok(ptr::null_mut());
+        }
+        let dst = alloc_in(cx, len, false)?;
+        ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len);
+        Ok(dst)
     }
-    let dst = unsafe { alloc_in(cx, len, false)? };
-    unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len) };
-    Ok(dst)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_spec_clone_options(
     src: *const CSiftPartSpec,
@@ -441,9 +415,7 @@ pub unsafe extern "C" fn sift_part_spec_clone_options(
         pg_rs_call_out(ptr::null_mut(), *src, |out, eb| {
             run_ffi(eb, || {
                 let s = &*src;
-                let mut preagg_sz = 0usize;
-                let mut kll_sz = 0usize;
-                let mut colid_sz = 0usize;
+                let (mut preagg_sz, mut kll_sz, mut colid_sz) = (0usize, 0usize, 0usize);
                 sift_f2s3_rel_spec_sizes(&mut preagg_sz, &mut kll_sz, &mut colid_sz);
                 let nc = usize::try_from(s.ncols).unwrap_or(0);
                 let nci = usize::try_from(s.ncol_ids).unwrap_or(0);
@@ -460,7 +432,6 @@ pub unsafe extern "C" fn sift_part_spec_clone_options(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_leaf(
     f: *const CSiftF2Rel,
@@ -468,12 +439,12 @@ pub unsafe extern "C" fn sift_f2_key_leaf(
     key: *const c_char,
     len: c_int,
 ) -> c_int {
-    let fr = unsafe { &*f };
-    let nc = usize::try_from(fr.ncols).unwrap_or(0);
-    let klen = usize::try_from(len).unwrap_or(0);
-    let want = unsafe { opt_slice(key.cast::<u8>(), klen) };
-    for c in 0..nc {
-        unsafe {
+    unsafe {
+        let fr = &*f;
+        let nc = usize::try_from(fr.ncols).unwrap_or(0);
+        let klen = usize::try_from(len).unwrap_or(0);
+        let want = opt_slice(key.cast::<u8>(), klen);
+        for c in 0..nc {
             if *fr.key_leaf.add(c)
                 && i32::from(*fr.key_attno.add(c)) == attno
                 && usize::from(*fr.key_len.add(c)) == klen
@@ -482,10 +453,9 @@ pub unsafe extern "C" fn sift_f2_key_leaf(
                 return c as c_int;
             }
         }
+        -1
     }
-    -1
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_value_cell(kind: i32, v: *const c_void) -> CSiftCell {
     let mut cell = CSiftCell::default();
@@ -493,7 +463,6 @@ pub unsafe extern "C" fn sift_f2_value_cell(kind: i32, v: *const c_void) -> CSif
     let _ = (SIFT_CELL_INT, SIFT_CELL_F8, cell_tag);
     cell
 }
-
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_of(
@@ -511,40 +480,40 @@ pub unsafe extern "C" fn sift_f2_key_of(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_overflow_large_groups(
     schema: *const c_void,
     ncols: c_int,
     cells: *mut CSiftCell,
 ) {
-    let nc = usize::try_from(ncols).unwrap_or(0);
-    for g in 0..nc {
-        let cell = unsafe { &mut *cells.add(g) };
-        if cell.isnull || cell.i <= SIFT_GRANULE_ROWS as i64 {
-            continue;
-        }
-        let mut info = CColDefInfo::default();
-        unsafe { sift_f2s3_rel_schema_col_info(schema, g as c_int, &mut info) };
-        if info.kind != SIFT_COLK_GROUP {
-            continue;
-        }
-        cell.isnull = true;
-        cell.i = 0;
-        cell.tag = SIFT_COLTAG_ARRAY;
-        cell.xp = ptr::null();
-        cell.xplen = 0;
-        for c in (g + 1)..nc {
-            let mut cinfo = CColDefInfo::default();
-            unsafe { sift_f2s3_rel_schema_col_info(schema, c as c_int, &mut cinfo) };
-            if cinfo.parent == g as i16 && def_map_key_info(&cinfo) {
-                cell.tag = SIFT_COLTAG_OBJECT;
-                break;
+    unsafe {
+        let nc = usize::try_from(ncols).unwrap_or(0);
+        for g in 0..nc {
+            let cell = &mut *cells.add(g);
+            if cell.isnull || cell.i <= SIFT_GRANULE_ROWS as i64 {
+                continue;
+            }
+            let mut info = CColDefInfo::default();
+            sift_f2s3_rel_schema_col_info(schema, g as c_int, &mut info);
+            if info.kind != SIFT_COLK_GROUP {
+                continue;
+            }
+            cell.isnull = true;
+            cell.i = 0;
+            cell.tag = SIFT_COLTAG_ARRAY;
+            cell.xp = ptr::null();
+            cell.xplen = 0;
+            for c in (g + 1)..nc {
+                let mut cinfo = CColDefInfo::default();
+                sift_f2s3_rel_schema_col_info(schema, c as c_int, &mut cinfo);
+                if cinfo.parent == g as i16 && def_map_key_info(&cinfo) {
+                    cell.tag = SIFT_COLTAG_OBJECT;
+                    break;
+                }
             }
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_row(
@@ -566,7 +535,6 @@ pub unsafe extern "C" fn sift_f2_row(
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_write_row(
@@ -588,7 +556,6 @@ pub unsafe extern "C" fn sift_f2_write_row(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_href_row_bounds(
     index: *mut HostRel,
@@ -613,7 +580,6 @@ pub unsafe extern "C" fn sift_f2_href_row_bounds(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
     index: *mut HostRel,
@@ -638,7 +604,6 @@ pub unsafe extern "C" fn sift_f2_href_tuple_bounds(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_row(
     index: *mut HostRel,
@@ -647,14 +612,13 @@ pub unsafe extern "C" fn sift_f2_stage_row(
     heap_tid: *const c_void,
     mut by: CStageBy,
 ) {
-    let f = unsafe { sift_f2_rel(index) };
     unsafe {
+        let f = sift_f2_rel(index);
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::zeroed();
-                let mut col_rel = ptr::null();
-                let mut rowcxt = ptr::null_mut();
-                let mut stage = ptr::null_mut();
+                let (mut col_rel, mut rowcxt, mut stage) =
+                    (ptr::null(), ptr::null_mut(), ptr::null_mut());
                 let mut row_source: c_int = 0;
                 let mut tid = 0u64;
                 let st = sift_f2s3_rel_stage_prep_try(
@@ -788,7 +752,6 @@ pub unsafe extern "C" fn sift_f2_stage_row(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
     unsafe {

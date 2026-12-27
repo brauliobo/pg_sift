@@ -1,5 +1,3 @@
-//! Unified Format 2 storage, part, granule, L0, compaction, root, lookup, and tier FFI.
-
 pub mod abi;
 #[cfg(feature = "host-pg")]
 pub mod build;

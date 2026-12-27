@@ -1,35 +1,4 @@
-//! Split from `scan_ord_exec.rs` (emit_row, scan_sort_end/put, sorted_gettuple).
-
-//! Rust-migrated ordered-scan execution (`ord_sink`, `ord_cur_load`, `ord_slab_seek`,
-//! `ord_part_cursors`, `ord_begin_init`, `ord_emit_row`, `scan_prepare`, `scan_sort`),
-//! eliminating `f2as_hooks_ext.c`, `f2as_cursor_hooks.c`, and `f2as_stream_hooks.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostF2Scan, HostMemCtx, SiftErrBuf};
-use sift_f2_agg::scan::OrdWin;
-
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
-use crate::leaf::pg::CSiftLazyGranule;
-use crate::leaf::pg::rd_off;
-use crate::leaf::pg::sift_f2as_pg_cdi_map_patch;
-use crate::leaf::pg::sift_f2as_pg_lazy_gran_load;
-use crate::leaf::pg::sift_f2as_pg_lazy_gran_open;
-use crate::leaf::pg::sift_f2as_pg_ord_form_tuple;
-use crate::leaf::pg::sift_f2as_pg_scan_emit_tid;
-use crate::leaf::pg::sift_f2as_pg_scan_sort_drain_begin;
-use crate::leaf::pg::sift_f2as_pg_scan_sort_end_pg;
-use crate::leaf::pg::sift_f2as_pg_scan_sort_put_row;
-use crate::leaf::pg::sift_f2as_pg_view_datum_idx;
-use crate::leaf::pg::sift_r3_pg_mcxt_switch;
-use crate::leaf::pg::wr_off;
-use crate::scan::ord_cursor::{COrdRow, ord_cur_granule};
-use crate::source::pred::CColView;
-use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin};
-use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_payloads, sift_f2_decode_view};
-
 use crate::consts::{
     OFF_C_PCX_PP, OFF_C_PIN, OFF_C_SLAB_SORT, OFF_C_WIN, OFF_ORDROW_RET, OFF_OS_BYREF_LEAVES,
     OFF_OS_ITUP_OK, OFF_OS_MAT_CX, OFF_OS_MAT_VALID, OFF_OS_NBYREF_LEAVES, OFF_OS_REL,
@@ -37,16 +6,27 @@ use crate::consts::{
     OFF_S_ITUPDESC, OFF_S_NRET, OFF_S_ORD, OFF_S_RET_ATT, OFF_S_RET_LEAF, OFF_S_SORT,
     OFF_SCAN_OPAQUE,
 };
+use crate::leaf::pg::{
+    CSiftLazyGranule, rd_off, sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load,
+    sift_f2as_pg_lazy_gran_open, sift_f2as_pg_ord_form_tuple, sift_f2as_pg_scan_emit_tid,
+    sift_f2as_pg_scan_sort_drain_begin, sift_f2as_pg_scan_sort_end_pg,
+    sift_f2as_pg_scan_sort_put_row, sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch, wr_off,
+};
+use crate::scan::ord_cursor::{COrdRow, ord_cur_granule};
+use crate::source::pred::CColView;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostF2Scan, HostMemCtx, SiftErrBuf};
+use sift_f2_agg::scan::OrdWin;
+use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin};
+use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_payloads, sift_f2_decode_view};
 const OFF_SCAN_XS_WANT_ITUP: usize = 48;
-
 const OFF_OS_MAT_PART_GEN: usize = 696;
 const OFF_OS_MAT_G: usize = 704;
 const OFF_OS_MAT_LG: usize = 712;
 const OFF_OS_MAT_V: usize = 816;
-
 use crate::scan::ord_exec::ord_end_slabs_impl;
-
-/// Rust-migrated `ord_emit_row` (including lazy byref materialization).
 pub(crate) unsafe fn ord_emit_row_impl(
     scan: *mut HostF2Scan,
     os: *mut c_void,
@@ -56,7 +36,6 @@ pub(crate) unsafe fn ord_emit_row_impl(
     maybe: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let want_itup = rd_off::<bool>(scan, OFF_SCAN_XS_WANT_ITUP);
         if !want_itup {
@@ -95,7 +74,6 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 true,
                 err,
             );
-
             return;
         }
         let o = &*o_raw.cast::<COrdRow>();
@@ -132,7 +110,6 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 sift_host_pg_mcxt_reset(mcx, err);
                 return_on_error!(err);
                 let old = sift_r3_pg_mcxt_switch(mcx);
-
                 sift_f2as_pg_lazy_gran_open(
                     rel.cast(),
                     pin.part,
@@ -142,7 +119,6 @@ pub(crate) unsafe fn ord_emit_row_impl(
                     mat_v,
                     err,
                 );
-
                 let mut chunks = [0i32; 32];
                 for k in 0..nbyref {
                     chunks[k] = (*byref.add(k)) + 1;
@@ -158,7 +134,6 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 }
                 sift_r3_pg_mcxt_switch(old);
                 return_on_error!(err);
-
                 wr_off(os, OFF_OS_MAT_PART_GEN, pgen);
                 wr_off(os, OFF_OS_MAT_G, g);
                 wr_off(os, OFF_OS_MAT_VALID, true);
@@ -220,7 +195,6 @@ pub(crate) unsafe fn ord_emit_row_impl(
             sift_r3_pg_mcxt_switch(old);
             return_on_error!(err);
         }
-
         sift_f2as_pg_ord_form_tuple(
             scan,
             os,
@@ -234,23 +208,21 @@ pub(crate) unsafe fn ord_emit_row_impl(
         );
     }
 }
-
-/// Rust-migrated `scan_sort_end`.
 pub(crate) unsafe fn scan_sort_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {
-    let os = unsafe { rd_off::<*mut c_void>(s, OFF_S_ORD) };
-    if !os.is_null() {
-        unsafe { ord_end_slabs_impl(os, err) };
-    }
-    return_on_error!(err);
-    let sort_ptr = unsafe { rd_off::<*mut c_void>(s, OFF_S_SORT) };
-    if !sort_ptr.is_null() {
-        let put = unsafe { rd_off::<*mut c_void>(s, 2360) };
-        let get = unsafe { rd_off::<*mut c_void>(s, OFF_S_GET) };
-        unsafe { sift_f2as_pg_scan_sort_end_pg(sort_ptr, put, get, err) };
+    unsafe {
+        let os = rd_off::<*mut c_void>(s, OFF_S_ORD);
+        if !os.is_null() {
+            ord_end_slabs_impl(os, err);
+        }
+        return_on_error!(err);
+        let sort_ptr = rd_off::<*mut c_void>(s, OFF_S_SORT);
+        if !sort_ptr.is_null() {
+            let put = rd_off::<*mut c_void>(s, 2360);
+            let get = rd_off::<*mut c_void>(s, OFF_S_GET);
+            sift_f2as_pg_scan_sort_end_pg(sort_ptr, put, get, err);
+        }
     }
 }
-
-/// Rust-migrated `scan_sort_put` (called via `sift_r3_rs_f2_scan_sort_put`).
 pub(crate) unsafe fn scan_sort_put_impl(
     s: *mut c_void,
     schema: *const c_void,
@@ -260,23 +232,23 @@ pub(crate) unsafe fn scan_sort_put_impl(
     r: c_int,
     err: *mut SiftErrBuf,
 ) {
-    let key = (tid << 1) | u64::from(maybe);
-    let sort_ptr = unsafe { rd_off::<*mut c_void>(s, OFF_S_SORT) };
-    let nret = unsafe { rd_off::<c_int>(s, OFF_S_NRET) };
-    if sort_ptr.is_null()
-        && nret == 0
-        && unsafe { sift_pg_agg_exec::f2_bridge_stream::sift_f2_stream_put(s, key) }
-    {
-        return;
+    unsafe {
+        let key = (tid << 1) | u64::from(maybe);
+        let sort_ptr = rd_off::<*mut c_void>(s, OFF_S_SORT);
+        let nret = rd_off::<c_int>(s, OFF_S_NRET);
+        if sort_ptr.is_null()
+            && nret == 0
+            && sift_pg_agg_exec::f2_bridge_stream::sift_f2_stream_put(s, key)
+        {
+            return;
+        }
+        if sort_ptr.is_null() {
+            sift_f2as_pg_scan_sort_drain_begin(s, err);
+            return_on_error!(err);
+        }
+        sift_f2as_pg_scan_sort_put_row(s, schema, key, views, r, err);
     }
-    if sort_ptr.is_null() {
-        unsafe { sift_f2as_pg_scan_sort_drain_begin(s, err) };
-        return_on_error!(err);
-    }
-    unsafe { sift_f2as_pg_scan_sort_put_row(s, schema, key, views, r, err) };
 }
-
-/// Rust-migrated `ord_sorted_gettuple`.
 pub(crate) unsafe fn ord_sorted_gettuple_impl(
     scan: *mut HostF2Scan,
     dir: c_int,

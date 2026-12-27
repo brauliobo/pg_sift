@@ -1,9 +1,3 @@
-//! Shared-memory, maintenance, quarantine, and table/BM25 host FFI modules (`sys::shm`).
-//!
-//! Portable BM25 modules compile under both `host-pg` and `host-embed` (SQLite/MariaDB).
-//! PostgreSQL-only modules (`core/maint`, `core/shm`, `core/quarantine`, `table/f2`, `col/am`)
-//! are gated behind `#[cfg(feature = "host-pg")]`.
-
 #[cfg(feature = "host-pg")]
 pub mod agg_join;
 #[cfg(feature = "host-pg")]

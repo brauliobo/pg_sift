@@ -1,11 +1,6 @@
-//! C-ABI data shared by the aggregate planner and `sift-ffi` (externs).
-
-use core::ffi::c_char;
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_char, c_int, c_void};
 use sift_abi::SiftStatus;
 use sift_abi::{HostRel, SiftErrBuf};
-
 unsafe extern "C" {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
     pub fn BufFileTell(file: *mut c_void, fileno: *mut core::ffi::c_int, offset: *mut i64);
@@ -35,14 +30,34 @@ unsafe extern "C" {
         len_out: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-
 }
-
+pub use sift_pg_agg_exec::abi::externs::{
+    sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own,
+};
+pub use sift_pg_agg_exec::abi::pg_sys::{
+    DirectFunctionCall1Coll, ExecInitExpr, ExecStoreMinimalTuple, ExplainPropertyUInteger,
+    FunctionCall1Coll, FunctionCall2Coll, GetMemoryChunkSpace, TupleDescInitEntryCollation,
+    create_gather_path, datumCopy, datumEstimateSpace, datumGetSize, datumRestore, datumSerialize,
+    dsm_find_mapping, float_overflow_error, get_attname, getBaseType, numeric_int8, pstrdup,
+    sift_pwt_try_call,
+};
+pub use sift_pg_agg_exec::abi::state::sift_agg_state_tail;
+pub use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
+pub use sift_pg_agg_exec::shared::externs::{
+    sift_apc_rank_cxt_new, sift_gpu_pg_cursor, vector_leaf,
+};
+pub use sift_pg_agg_exec::two::ops::{
+    ExecStoreAllNullTuple, func_parallel, get_collation_isdeterministic,
+};
+pub use sift_pg_agg_exec::two::ops_exec::{
+    ExecGetResultType, ExecIndexEvalRuntimeKeys, TupleDescCopyEntry,
+};
+pub use sift_pg_base::abi::externs::MemoryContextDelete;
+pub use sift_pg_base::pg::externs::work_mem;
 pub use sift_pg_base::pg::externs::{
     BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset,
     get_func_name, get_hash_memory_limit, index_close, sift_rs_owned_drop, table_close,
 };
-
 pub use sift_pg_base::pg::server::{
     AllocSetContextCreateInternal, BufFileReadExact, BufFileSeek, BufFileWrite, CreateExprContext,
     CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool,
@@ -50,9 +65,8 @@ pub use sift_pg_base::pg::server::{
     MemoryContextAllocAligned, TupleDescInitEntry, cstring_to_text_with_len, estimate_num_groups,
     fmgr_info, get_func_namespace, index_open, table_open, table_slot_create,
 };
-
-pub use sift_pg_base::abi::externs::MemoryContextDelete;
-
+pub use sift_pg_bm25::pg_a::host::ranges::BufFileCreateTemp;
+pub use sift_pg_bm25::pg_a::host_a::sift_vis_nblocks;
 pub use sift_pg_bm25::pg_b::pg_syms::{
     BuildIndexInfo, CreateExecutorState, ExecEndNode, ExplainPropertyFloat, GetActiveSnapshot,
     GetDefaultOpClass, InitMaterializedSRF, PredicateLockRelation, RelationGetNumberOfBlocksInFork,
@@ -61,49 +75,10 @@ pub use sift_pg_bm25::pg_b::pg_syms::{
     tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap,
     tuplestore_end, tuplestore_puttupleslot, tuplestore_putvalues,
 };
-
-pub use sift_pg_bm25::pg_a::host_a::sift_vis_nblocks;
-
-pub use sift_pg_bm25::pg_a::host::ranges::BufFileCreateTemp;
-
-pub use sift_pg_agg_exec::abi::state::sift_agg_state_tail;
-
-pub use sift_pg_agg_exec::abi::pg_sys::{
-    DirectFunctionCall1Coll, ExecInitExpr, ExecStoreMinimalTuple, ExplainPropertyUInteger,
-    FunctionCall1Coll, FunctionCall2Coll, GetMemoryChunkSpace, TupleDescInitEntryCollation,
-    create_gather_path, datumCopy, datumEstimateSpace, datumGetSize, datumRestore, datumSerialize,
-    dsm_find_mapping, float_overflow_error, get_attname, getBaseType, numeric_int8, pstrdup,
-    sift_pwt_try_call,
-};
-
-pub use sift_pg_base::pg::externs::work_mem;
-
-pub use sift_pg_agg_exec::abi::externs::{
-    sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own,
-};
-
 pub use sift_pg_col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
-
-pub use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
-
-pub use sift_pg_table::types::sift_host_mcxt_register_cb;
-
-pub use sift_pg_agg_exec::two::ops::{
-    ExecStoreAllNullTuple, func_parallel, get_collation_isdeterministic,
-};
-
-pub use sift_pg_agg_exec::two::ops_exec::{
-    ExecGetResultType, ExecIndexEvalRuntimeKeys, TupleDescCopyEntry,
-};
-
 pub use sift_pg_table::f2::leaf_fast::ActiveSnapshotSet;
-
 pub use sift_pg_table::lock::ovf_hash::{dsa_free, dsa_get_address};
-
-pub use sift_pg_agg_exec::shared::externs::{
-    sift_apc_rank_cxt_new, sift_gpu_pg_cursor, vector_leaf,
-};
-
+pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 unsafe extern "C" {
     pub fn sift_row_arithmetic(
         ctx: *mut c_void,

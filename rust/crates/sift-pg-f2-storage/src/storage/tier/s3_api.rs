@@ -1,14 +1,6 @@
-//! Direct C-ABI vtable & limit entrypoints for S3/R2 tiered storage backend
-//! (replaces `src/col/f2/tier/s3_bridge.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
 use crate::c::sift_host_limit_get;
-use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
-
 use crate::f2::storage::abi::S3_PART_MIN;
+use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 pub use crate::f2::storage::tier::io::CTierBackendOps;
 use crate::f2::storage::tier::io::{CTierBackend, CTierListing, CTierObjInfo, CTierRangeGet};
 use crate::f2::storage::tier::s3::{
@@ -19,13 +11,12 @@ use crate::f2::storage::tier::s3_open::{
     sift_r3_s3_async_cancel, sift_r3_s3_async_step, sift_r3_s3_async_submit, sift_r3_s3_close,
     sift_rs_s3_async_pop, sift_rs_s3_list,
 };
-
-/// Returns the configured minimum S3 multipart chunk size (`sift_r3_s3_part_min`).
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 pub(crate) fn sift_r3_s3_part_min() -> u64 {
-    // SAFETY: `sift_host_limit_get` is an infallible static lookup.
     unsafe { sift_host_limit_get(c"s3_part_min".as_ptr(), S3_PART_MIN as i64) as u64 }
 }
-
 unsafe extern "C" fn s3_put_c(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -35,7 +26,6 @@ unsafe extern "C" fn s3_put_c(
     err: *mut SiftTierErrC,
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
-    // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_put(...))`.
     unsafe {
         pg_result(ptr::null_mut(), || {
             sift_rs_s3_put(be, key, src, sha256_hex, info, err, &mut rc)
@@ -43,7 +33,6 @@ unsafe extern "C" fn s3_put_c(
     }
     rc
 }
-
 unsafe extern "C" fn s3_head_c(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -51,7 +40,6 @@ unsafe extern "C" fn s3_head_c(
     err: *mut SiftTierErrC,
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
-    // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_head(...))`.
     unsafe {
         pg_result(ptr::null_mut(), || {
             sift_rs_s3_head(be, key, info, err, &mut rc)
@@ -59,7 +47,6 @@ unsafe extern "C" fn s3_head_c(
     }
     rc
 }
-
 unsafe extern "C" fn s3_get_c(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -69,7 +56,6 @@ unsafe extern "C" fn s3_get_c(
     err: *mut SiftTierErrC,
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
-    // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_get(...))`.
     unsafe {
         pg_result(ptr::null_mut(), || {
             sift_rs_s3_get(be, key, off, len, dst, err, &mut rc)
@@ -77,18 +63,15 @@ unsafe extern "C" fn s3_get_c(
     }
     rc
 }
-
 unsafe extern "C" fn s3_del_c(
     be: *mut CTierBackend,
     key: *const c_char,
     err: *mut SiftTierErrC,
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
-    // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_del(...))`.
     unsafe { pg_result(ptr::null_mut(), || sift_rs_s3_del(be, key, err, &mut rc)) };
     rc
 }
-
 unsafe extern "C" fn s3_list_c(
     be: *mut CTierBackend,
     prefix: *const c_char,
@@ -96,7 +79,6 @@ unsafe extern "C" fn s3_list_c(
     err: *mut SiftTierErrC,
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
-    // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_list(...))`.
     unsafe {
         pg_result(ptr::null_mut(), || {
             sift_rs_s3_list(be, prefix, page, err, &mut rc)
@@ -104,7 +86,6 @@ unsafe extern "C" fn s3_list_c(
     }
     rc
 }
-
 unsafe extern "C" fn s3_multipart_c(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -115,7 +96,6 @@ unsafe extern "C" fn s3_multipart_c(
     err: *mut SiftTierErrC,
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
-    // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_multipart(...))`.
     unsafe {
         pg_result(ptr::null_mut(), || {
             sift_rs_s3_multipart(be, key, src, crc, sha, info, err, &mut rc)
@@ -123,7 +103,6 @@ unsafe extern "C" fn s3_multipart_c(
     }
     rc
 }
-
 unsafe extern "C" fn s3_get_batch_c(
     be: *mut CTierBackend,
     gets: *const CTierRangeGet,
@@ -131,7 +110,6 @@ unsafe extern "C" fn s3_get_batch_c(
     err: *mut SiftTierErrC,
 ) -> c_int {
     let mut rc = SIFT_TIER_OK;
-    // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_get_batch(...))`.
     unsafe {
         pg_result(ptr::null_mut(), || {
             sift_rs_s3_get_batch(be, gets, n, err, &mut rc)
@@ -139,14 +117,12 @@ unsafe extern "C" fn s3_get_batch_c(
     }
     rc
 }
-
 unsafe extern "C" fn s3_async_pop_c(
     be: *mut CTierBackend,
     owner: *mut c_void,
     done: *mut c_void,
 ) -> bool {
     let mut popped = false;
-    // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_async_pop(...))`.
     unsafe {
         pg_result(ptr::null_mut(), || {
             sift_rs_s3_async_pop(be, owner, done.cast(), &mut popped)
@@ -154,7 +130,6 @@ unsafe extern "C" fn s3_async_pop_c(
     }
     popped
 }
-
 static S3_OPS: CTierBackendOps = CTierBackendOps {
     put: Some(s3_put_c),
     head: Some(s3_head_c),
@@ -169,8 +144,6 @@ static S3_OPS: CTierBackendOps = CTierBackendOps {
     async_pop: Some(s3_async_pop_c),
     async_cancel: Some(sift_r3_s3_async_cancel),
 };
-
-/// Returns the static S3/R2 backend operations vtable (`sift_r3_s3_ops`).
 pub(crate) fn sift_r3_s3_ops() -> *const CTierBackendOps {
     &S3_OPS
 }

@@ -1,14 +1,3 @@
-//! Live C-ABI FFI stage coalescing exports replacing
-//! `src/core/f2/col_delta/coalesce.c`.
-
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-
-use crate::c::{sift_host_alloc, sift_host_free};
-
 use super::col_delta_types::{
     CSiftCell, CSiftColDeltaCol, CSiftColDeltaPatch, CSiftColDeltaTarget, SIFT_CDCOL_IS_NULL,
     SIFT_CDCOL_KEY_ABSENT, SIFT_CDENT_FLAG_NOOP, SIFT_CDENT_FLAG_SUBXID, SIFT_CELL_F8,
@@ -16,11 +5,11 @@ use super::col_delta_types::{
     hdr_tid, sift_col_delta_decode_col, sift_col_delta_encode, sift_col_delta_stage_book,
 };
 pub use super::col_delta_types::{CSiftColDeltaStage, CSiftStageColDelta};
-
-// ============================================================================
-// 2. Stage Coalescing (replaces `src/core/f2/col_delta/coalesce.c`)
-// ============================================================================
-
+use crate::c::{sift_host_alloc, sift_host_free};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 fn col_of_patch(p: &CSiftColDeltaPatch) -> CSiftColDeltaCol {
     let kind = col_kind(p.flags);
     let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
@@ -47,12 +36,10 @@ fn col_of_patch(p: &CSiftColDeltaPatch) -> CSiftColDeltaCol {
         group_replace: false,
     }
 }
-
 unsafe fn decode_record_columns(
     rec: *const u8,
     cols: &mut [CSiftColDeltaCol; SIFT_COL_DELTA_MAX_COLS_PER_REC],
 ) -> Option<usize> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>());
         let mut p = rec.add(size_of::<SiftColDeltaEntryHdr>());
@@ -70,11 +57,6 @@ unsafe fn decode_record_columns(
         Some(n)
     }
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_merge_records` (`src/core/f2/col_delta/coalesce.c`).
-///
-/// # Safety
-/// `dst` must hold `cap` writable bytes; `first` and `second` must be valid records.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_merge_records(
     dst: *mut u8,
@@ -82,7 +64,6 @@ pub unsafe extern "C" fn sift_col_delta_merge_records(
     first: *const u8,
     second: *const u8,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dst.is_null() || first.is_null() || second.is_null() {
             return 0;
@@ -127,7 +108,6 @@ pub unsafe extern "C" fn sift_col_delta_merge_records(
         let flags = ((a.flags | b.flags) & !(SIFT_CDENT_FLAG_NOOP | SIFT_CDENT_FLAG_SUBXID))
             | if n == 0 { SIFT_CDENT_FLAG_NOOP } else { 0 }
             | (b.flags & SIFT_CDENT_FLAG_SUBXID);
-
         sift_col_delta_encode(
             dst,
             cap,
@@ -140,7 +120,6 @@ pub unsafe extern "C" fn sift_col_delta_merge_records(
         )
     }
 }
-
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
 struct StageOrder {
     part_id: u64,
@@ -151,13 +130,7 @@ struct StageOrder {
     xmin: u32,
     at: usize,
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_stage_coalesce` (`src/core/f2/col_delta/coalesce.c`).
-///
-/// # Safety
-/// `st` must point to a valid mutable `SiftColDeltaStage`.
 pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(stage) = st.as_mut() else {
             return 0;

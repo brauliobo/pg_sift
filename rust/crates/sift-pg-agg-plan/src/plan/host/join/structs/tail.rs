@@ -3,9 +3,7 @@ use super::*;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::{host_op, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, pg};
 pub fn index(a: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
     read_fields!(
@@ -146,9 +144,11 @@ pub fn costs() -> Result<[u64; 4], SiftError> {
 }
 pub fn settings() -> Result<[u64; 4], SiftError> {
     let settings = crate::plan::host::snapshot::planner_settings();
-    let fl = settings.flags;
-    let wm = settings.work_mem as u64;
-    let mpw = settings.max_workers as u64;
+    let (fl, wm, mpw) = (
+        settings.flags,
+        settings.work_mem as u64,
+        settings.max_workers as u64,
+    );
     let blksz = settings.block_size & 0xFFFF_FFFF;
     let g6 = crate::plan::host::snapshot::path_settings();
     let flags = (g6.flags & 1)
@@ -384,7 +384,6 @@ pub fn aggregate_flags(a: u64) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn attribute(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    // Read via helper in `ext::tupdesc_attr(a, b)`!
     Ok(super::super::ext::tupdesc_attr(a, b)?)
 }
 pub fn update_state(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
@@ -519,7 +518,6 @@ pub fn pair_source(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
     };
     Ok(out)
 }
-
 const JOIN_SIDES_FIELDS: [u16; 5] = [
     FD_SPECIALJOININFO_SYN_LEFTHAND,
     FD_SPECIALJOININFO_SYN_RIGHTHAND,

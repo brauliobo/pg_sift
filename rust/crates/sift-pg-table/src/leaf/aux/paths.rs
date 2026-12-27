@@ -1,22 +1,21 @@
 use crate::leaf::aux::*;
 use sift_pg_base::host_result;
-
 struct PthCollectCtx {
     allowed: Vec<String>,
     out: Vec<String>,
 }
-
 unsafe extern "C" fn pth_row_cb(
     ctx: *mut c_void,
     col_name: *const c_char,
     path_str: *const c_char,
 ) {
-    let (c, nm) = unsafe { (&mut *ctx.cast::<PthCollectCtx>(), cstr_str(col_name)) };
-    if c.allowed.iter().any(|a| a == nm) {
-        c.out.push(unsafe { cstr_str(path_str) }.to_owned());
+    unsafe {
+        let (c, nm) = (&mut *ctx.cast::<PthCollectCtx>(), cstr_str(col_name));
+        if c.allowed.iter().any(|a| a == nm) {
+            c.out.push(cstr_str(path_str).to_owned());
+        }
     }
 }
-
 pub unsafe fn pth_table_paths_try(
     rel: *mut sift_abi::HostRel,
     prid: u32,
@@ -65,13 +64,15 @@ pub unsafe fn pth_table_paths_try(
     *out = dup;
     Ok(())
 }
-
 unsafe extern "C" fn take_paths_opt_cb(name: *const c_char, val: *const c_char, arg: *mut c_void) {
-    if unsafe { cstr_str(name) } == "paths" {
-        unsafe { *arg.cast::<*const c_char>() = val };
+    unsafe {
+        if cstr_str(name) == "paths" {
+            {
+                *arg.cast::<*const c_char>() = val
+            };
+        }
     }
 }
-
 pub unsafe fn pth_option_val_try(
     prid: u32,
     ov: &mut *const c_char,
@@ -95,7 +96,6 @@ pub unsafe fn pth_option_val_try(
     *ov = v;
     Ok(())
 }
-
 pub unsafe fn pth_leaf_count_try(
     rel: *mut sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
@@ -130,7 +130,6 @@ pub unsafe fn pth_leaf_count_try(
     unsafe { *on = n };
     Ok(())
 }
-
 pub unsafe fn pth_validate_spec_try(
     rel: *mut sift_abi::HostRel,
     paths: *const c_char,
@@ -197,30 +196,30 @@ pub unsafe fn pth_validate_spec_try(
     *tot = res?;
     Ok(())
 }
-
 pub unsafe fn pth_leaf_meta(
     store_p: *const crate::types::CSiftF2Store,
     leaf: c_int,
     is_p: &mut bool,
     m: &mut CR3PathDefMeta,
 ) {
-    let s = unsafe { &*store_p };
-    let ip = leaf_is_path(s, leaf);
-    *is_p = ip;
-    if ip {
-        let d = unsafe { &*s.path_def.add(leaf as usize) };
-        *m = CR3PathDefMeta {
-            path: d.path,
-            name: d.name,
-            kind: d.kind,
-            store: d.store,
-            col_type: d.r#type,
-            flags: u32::from(d.flags),
-            parent: d.parent,
-        };
+    unsafe {
+        let s = &*store_p;
+        let ip = leaf_is_path(s, leaf);
+        *is_p = ip;
+        if ip {
+            let d = &*s.path_def.add(leaf as usize);
+            *m = CR3PathDefMeta {
+                path: d.path,
+                name: d.name,
+                kind: d.kind,
+                store: d.store,
+                col_type: d.r#type,
+                flags: u32::from(d.flags),
+                parent: d.parent,
+            };
+        }
     }
 }
-
 pub unsafe fn pth_changed_try(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { crate::leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
     let rid = crate::leaf::rel_id(rel);
@@ -228,7 +227,6 @@ pub unsafe fn pth_changed_try(rel: *mut sift_abi::HostRel) -> Result<(), sift_ho
     unsafe { sift_r3_stage_note_uncommitted_layout(rel) }?;
     Ok(())
 }
-
 pub unsafe fn pth_add_leaves_try(
     rel: *mut sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
@@ -275,13 +273,11 @@ pub unsafe fn pth_add_leaves_try(
     *nm = name;
     Ok(())
 }
-
 pub unsafe fn pth_ready_try(
     rel: *mut sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let store = &*store_p;
         let cur = sift_r3_mcxt_current();
@@ -330,10 +326,8 @@ pub unsafe fn pth_ready_try(
                     }
                     Ok(ready)
                 })();
-
                 sift_r3_mcxt_switch(old);
                 pg_mcxt_delete(tmp.cast());
-
                 if chk_res? {
                     sift_rs_f2_path_ready_put(store_p, d.part_gen);
                 } else {
@@ -345,9 +339,7 @@ pub unsafe fn pth_ready_try(
         Ok(())
     }
 }
-
 /* ---- Wide Blob host hooks ---- */
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn blob_read_extents_try(
     rel: *mut sift_abi::HostRel,
@@ -358,60 +350,61 @@ pub unsafe fn blob_read_extents_try(
     dst: *mut u8,
     done_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut done = 0u64;
-    let target = u64::from(slen);
-    // SAFETY: `exts` covers the input range.
-    for &ex in unsafe { sift_pg_base::guard::opt_slice(exts, usize::from(ne)) } {
-        for b in 0..ex.nblocks {
-            if done >= target {
-                break;
-            }
-            if ex.nblocks > INVALID_BLOCK_NUMBER - ex.start {
-                let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-                let msg = CString::new(format!(
-                    "a wide value of table \"{rname}\" has an extent past the last block"
-                ))
-                .unwrap_or_default();
-                unsafe { aux_damage_other_try(msg.as_ptr()) }?;
-            }
-            let blk = ex.start + b;
-            let n = (target - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
-            let mut buf = 0i32;
-            let mut page = ptr::null_mut();
-            unsafe { sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page) }?;
-            let exp = unsafe {
-                sift_f2_pg_page_expect_try(rel, page, blk, u16::from(SIFT_PT_DATA), page_gen, 0)
-            };
-            if let Err(e) = exp {
-                unsafe { sift_f2_pg_buf_unlock_release(buf) };
-                return Err(e);
-            }
-            let pd_lower = unsafe { *page.add(12).cast::<u16>() };
-            let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16));
-            if used < n {
-                unsafe { sift_f2_pg_buf_unlock_release(buf) };
-                let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-                let msg = CString::new(format!(
-                    "a wide value of table \"{rname}\" is longer than its page"
-                ))
-                .unwrap_or_default();
-                unsafe { aux_damage_other_try(msg.as_ptr()) }?;
-            }
-            unsafe {
+    unsafe {
+        let (mut done, target) = (0u64, u64::from(slen));
+        for &ex in sift_pg_base::guard::opt_slice(exts, usize::from(ne)) {
+            for b in 0..ex.nblocks {
+                if done >= target {
+                    break;
+                }
+                if ex.nblocks > INVALID_BLOCK_NUMBER - ex.start {
+                    let rname = cstr_str(sift_r3_host_rel_name(rel));
+                    let msg = CString::new(format!(
+                        "a wide value of table \"{rname}\" has an extent past the last block"
+                    ))
+                    .unwrap_or_default();
+                    aux_damage_other_try(msg.as_ptr())?;
+                }
+                let blk = ex.start + b;
+                let n = (target - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
+                let (mut buf, mut page) = (0i32, ptr::null_mut());
+                (sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
+                let exp = sift_f2_pg_page_expect_try(
+                    rel,
+                    page,
+                    blk,
+                    u16::from(SIFT_PT_DATA),
+                    page_gen,
+                    0,
+                );
+                if let Err(e) = exp {
+                    sift_f2_pg_buf_unlock_release(buf);
+                    return Err(e);
+                }
+                let pd_lower = *page.add(12).cast::<u16>();
+                let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16));
+                if used < n {
+                    sift_f2_pg_buf_unlock_release(buf);
+                    let rname = cstr_str(sift_r3_host_rel_name(rel));
+                    let msg = CString::new(format!(
+                        "a wide value of table \"{rname}\" is longer than its page"
+                    ))
+                    .unwrap_or_default();
+                    aux_damage_other_try(msg.as_ptr())?;
+                }
                 ptr::copy_nonoverlapping(
                     page.add(SIFT_PAGE_HDR_SIZE),
                     dst.add(done as usize),
                     n as usize,
                 );
                 sift_f2_pg_buf_unlock_release(buf);
+                done += u64::from(n);
             }
-            done += u64::from(n);
         }
+        *done_out = done;
+        Ok(())
     }
-    *done_out = done;
-    Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn blob_decompress_datum_try(
     rel: *mut sift_abi::HostRel,
@@ -422,43 +415,42 @@ pub unsafe fn blob_decompress_datum_try(
     cx: *mut sift_abi::HostMemCtx,
     out: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let raw = unsafe { sift_host_alloc(cx, ptr::null_mut(), rlen as usize, 8, false, &mut eb) };
-    if raw.is_null() {
-        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    if !is_lz4 {
-        unsafe { ptr::copy_nonoverlapping(stored, raw.cast(), rlen as usize) };
-    } else {
-        if !sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
-            return Err(raise_pg_err(
-                TABLE_ERR_FEATURE_NOT_SUPPORTED,
-                "wide blob requires LZ4 compression support",
-                None,
-                None,
-            ));
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let raw = sift_host_alloc(cx, ptr::null_mut(), rlen as usize, 8, false, &mut eb);
+        if raw.is_null() {
+            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
-        if !unsafe {
-            sift_colz_decompress(
+        if !is_lz4 {
+            ptr::copy_nonoverlapping(stored, raw.cast(), rlen as usize);
+        } else {
+            if !sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
+                return Err(raise_pg_err(
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                    "wide blob requires LZ4 compression support",
+                    None,
+                    None,
+                ));
+            }
+            if !(sift_colz_decompress(
                 c_int::from(SIFT_CC_ALG_LZ4),
                 stored.cast(),
                 slen as usize,
                 raw,
                 rlen as usize,
-            )
-        } {
-            let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-            let msg = CString::new(format!(
-                "a wide value of table \"{rname}\" does not decompress"
-            ))
-            .unwrap_or_default();
-            unsafe { aux_damage_other_try(msg.as_ptr()) }?;
+            )) {
+                let rname = cstr_str(sift_r3_host_rel_name(rel));
+                let msg = CString::new(format!(
+                    "a wide value of table \"{rname}\" does not decompress"
+                ))
+                .unwrap_or_default();
+                aux_damage_other_try(msg.as_ptr())?;
+            }
         }
+        *out = raw as usize;
+        Ok(())
     }
-    unsafe { *out = raw as usize };
-    Ok(())
 }
-
 pub unsafe fn blob_ext_vec_add_try(
     r: *mut c_void,
     e: *const CSiftExtent,

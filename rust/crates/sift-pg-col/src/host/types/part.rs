@@ -2,7 +2,6 @@
 use super::{CDictsEntry, CGranuleDesc};
 #[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int, c_void};
-
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftLazyGranule` (104 bytes).
 #[repr(C)]
@@ -16,7 +15,6 @@ pub struct CLazyGranule {
     pub prefix_len: u32,
     pub nchunks: u32,
 }
-
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartDict` (40 bytes).
 #[repr(C)]
@@ -31,7 +29,6 @@ pub struct CPartDict {
     pub fsst: *mut c_void,
     pub zstd_ddict: *mut c_void,
 }
-
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartDicts` (24 bytes).
 #[repr(C)]
@@ -42,13 +39,10 @@ pub struct CPartDicts {
     pub d: *mut CPartDict,
     pub dir: *mut CDictsEntry,
 }
-
 #[cfg(feature = "host-pg")]
 pub const SIFT_IOS_FULL_SEQ: c_int = 0;
-
 #[cfg(feature = "host-pg")]
 pub use super::CZone;
-
 #[cfg(feature = "host-pg")]
 impl CZone {
     #[inline]

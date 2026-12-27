@@ -1,12 +1,5 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use crate::plan::host::inlines::read_fields;
-use crate::plan::host::pg;
-use core::ffi::{CStr, c_char, c_void};
-
-use sift_host::SiftError;
-
 use super::{p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
@@ -14,7 +7,10 @@ use crate::plan::host::client::{
     read,
 };
 use crate::plan::host::fields::*;
-
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::pg;
+use core::ffi::{CStr, c_char, c_void};
+use sift_host::SiftError;
 pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
     match ty {
         1082 | 3912 | 23 | 3904 => i64::from(v as u32 as i32),
@@ -22,7 +18,6 @@ pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
         _ => v as i64,
     }
 }
-
 pub fn path_whole_sub(p: *const c_void, mode: u64) -> Result<u64, SiftError> {
     let ap = pg::unique_subpath(p.cast_mut())?;
     if !ap.is_null() {
@@ -47,7 +42,6 @@ pub fn path_whole_sub(p: *const c_void, mode: u64) -> Result<u64, SiftError> {
         _ => 0,
     })
 }
-
 pub fn jpg_plan_tag_code(plan_tag: u8) -> u64 {
     match plan_tag {
         17 => 1,  // SeqScan
@@ -68,7 +62,6 @@ pub fn jpg_plan_tag_code(plan_tag: u8) -> u64 {
         _ => 0,
     }
 }
-
 pub fn expression_type(a: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
     let ap = crate::plan::host::pg::expression_info(p)?;
@@ -303,7 +296,6 @@ pub fn cte(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
     let [cq, cn] = fd_batch(p, [FD_COMMONTABLEEXPR_CTEQUERY, FD_COMMONTABLEEXPR_CTENAME]);
     let eq = if b != 0 && cn != 0 {
-        // SAFETY: both `cn` and `b` are valid NUL-terminated C strings.
         unsafe {
             CStr::from_ptr(u2p(cn).cast::<c_char>()) == CStr::from_ptr(u2p(b).cast::<c_char>())
         }
@@ -495,7 +487,6 @@ pub fn relation_partitions(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
         rt,
     ])
 }
-
 const JOIN_QUERY_FLAGS_FIELDS: [u16; 8] = [
     FD_QUERY_COMMANDTYPE,
     FD_QUERY_HASAGGS,

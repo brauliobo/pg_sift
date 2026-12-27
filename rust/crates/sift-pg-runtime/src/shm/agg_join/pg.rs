@@ -1,26 +1,11 @@
-//! Core `JoinHost::pg` and shared extension opcode handlers (replaces `agg_plan_join_common.c`).
-
+use crate::shm::agg_join::{JoinExtCtx, call_join, exports};
 use sift_host::SiftError;
-use sift_planner::join::order_plan::join_side_whole;
-
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
-use sift_pg_agg_plan::plan::join::pg::bms_from_u32s;
-use sift_pg_agg_plan::plan::join::pg::bms_num_members;
-use sift_pg_agg_plan::plan::join::pg::jpg;
-use sift_pg_agg_plan::plan::join::pg::jpg_in;
-use sift_pg_agg_plan::plan::join::pg::jpg4;
-use sift_pg_agg_plan::plan::join::pg::list_len;
-use sift_pg_agg_plan::plan::join::pg::list_make_ptrs;
-use sift_pg_agg_plan::plan::join::pg::list_nth;
-use sift_pg_agg_plan::plan::join::pg::p_u64;
-use sift_pg_agg_plan::plan::join::pg::pc_u64;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::u64_pm;
-
-use crate::shm::agg_join::JoinExtCtx;
-use crate::shm::agg_join::call_join;
-use crate::shm::agg_join::exports;
-
+use sift_pg_agg_plan::plan::join::pg::{
+    bms_from_u32s, bms_num_members, jpg, jpg_in, jpg4, list_len, list_make_ptrs, list_nth, p_u64,
+    pc_u64, u64_p, u64_pm,
+};
+use sift_planner::join::order_plan::join_side_whole;
 fn bt_commute(s: i32) -> i32 {
     match s {
         1 => 5,
@@ -31,7 +16,6 @@ fn bt_commute(s: i32) -> i32 {
         _ => 0,
     }
 }
-
 fn image_key_type(t: u32) -> Result<bool, SiftError> {
     let info = jpg4(503, u64::from(t), 0, 0, &[])?;
     let len = info[0] as i64 as i16;
@@ -42,7 +26,6 @@ fn image_key_type(t: u32) -> Result<bool, SiftError> {
     }
     Ok(jpg(503, u64::from(t), 0, 3)? != 0)
 }
-
 fn shape_preserved_exists(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     if sh.sub_qual.is_null() {
         return Ok(false);
@@ -50,9 +33,7 @@ fn shape_preserved_exists(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     let ri = jpg4(49, u64_p(sh.sub_qual), 0, 0, &[])?;
     Ok(ri[0] != 0 && bms_num_members(ri[0])? > 0)
 }
-
 pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -281,7 +262,6 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
         Ok(out)
     }
 }
-
 pub(crate) fn handle_shared_ext(
     ctx: JoinExtCtx,
     op: u32,
@@ -327,15 +307,12 @@ pub(crate) fn handle_shared_ext(
         102 => {
             let relid = (jpg4(58, b, 0, 0, &[])?[0] >> 32) as u32;
             if c == 3 {
-                // RTE_FUNCTION
                 let rte1 = jpg4(504, a, u64::from(relid), 1, &[0])?;
                 out[0] = jpg(12, rte1[2], 0, 2)?;
             } else if c == 5 {
-                // RTE_VALUES
                 let rte1 = jpg4(504, a, u64::from(relid), 1, &[0])?;
                 out[0] = jpg(12, rte1[1], 0, 2)?;
             } else if c == 1 {
-                // RTE_SUBQUERY
                 let subroot = jpg4(61, b, 0, 0, &[])?[0];
                 if subroot != 0 {
                     let parse = jpg4(52, subroot, 0, 0, &[])?[0];
@@ -415,7 +392,6 @@ pub(crate) fn handle_shared_ext(
         106 => out[0] = jpg4(128, c as u64, 0, 0, &[])?[2],
         108 => {
             let relid = (jpg4(58, in_u64[0], 0, 0, &[])?[0] >> 32) as usize;
-            // SAFETY: `in_u64[3]` is the caller's `charge` array indexed by `relid`.
             let charged = unsafe { &mut *p_u64::<f64>(in_u64[3]).add(relid) };
             sift_pg_agg_plan::plan::join::push::charge_probes(
                 in_u64[0],

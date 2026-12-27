@@ -1,8 +1,5 @@
-//! Direct Rust orchestration replacing `src/col/f2/preagg/cd_stamp.c`.
-
-use crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt;
-
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt;
 #[inline]
 unsafe fn sift_host_preagg_cd_load_part(
     base_rel: *mut c_void,
@@ -71,9 +68,7 @@ unsafe fn sift_host_preagg_cd_part_dv_deser(
         .cast()
     }
 }
-use crate::host::sift_granule_state_read;
-use crate::host::sift_part_read_section;
-
+use crate::host::{sift_granule_state_read, sift_part_read_section};
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
     rel: *mut sift_abi::HostRel,
@@ -92,27 +87,6 @@ unsafe fn sift_granule_state_serialize(
     unsafe { crate::host::sift_granule_state_serialize(entries.cast(), count, hdr_flags, len_out) }
 }
 mod check;
-use crate::f2::preagg::derived_run::sift_host_derived_dv_gran_ndead;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::host::sift_dv_cov_check_stream;
-use crate::host::sift_dv_granule;
-use crate::host::sift_dvd_check_stream;
-pub(crate) use check::*;
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
-use sift_abi::ffi::CSiftGranuleDesc;
-
-use crate::c::sift_host_free;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_col_delta_gran_map;
-use crate::host::sift_granule_state_find;
-use crate::host::sift_granule_state_project_digest;
-use crate::host::sift_part_section;
-use crate::shared::CSecInput;
-
 use super::super::contrib_cd::{
     SiftGranuleStateC, SiftPreaggCdDigestC, sift_rs_preagg_cd_build_entries,
     sift_rs_preagg_cd_folded_gran_matches, sift_rs_preagg_cd_folded_header_check,
@@ -127,36 +101,40 @@ use super::super::distinct::SiftDictEnc;
 use super::super::merge::{SiftCompactLineageSrcC, SiftPreaggMergeDictsC};
 use super::delta_merge::{sift_preagg_merge_parts, sift_preagg_section_open};
 use super::{CPreaggMergePart, CPreaggSectionOpener};
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-
+use crate::c::sift_host_free;
 use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_GSTATE_HAS_DELTA,
 };
+use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
     SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
 };
+use crate::f2::preagg::derived_run::sift_host_derived_dv_gran_ndead;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::host::{
+    host_alloc_bytes, sift_col_delta_gran_map, sift_granule_state_find,
+    sift_granule_state_project_digest, sift_part_section,
+};
+use crate::host::{sift_dv_cov_check_stream, sift_dv_granule, sift_dvd_check_stream};
+use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
+use crate::shared::CSecInput;
+pub(crate) use check::*;
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
 const SIFT_GSTATE_HDR_APPLIED: u16 = 1u16 << 1;
-use crate::f2::preagg::common::{SIFT_DICT_KIND_STR, SIFT_PREAGG_PART};
-
 use crate::f2::preagg::api::build_read::sift_part_dict_load;
 use crate::f2::preagg::common::{
     MemoryContextDelete, bms_is_member, bms_next_member, sift_col_delta_part_map_free,
 };
-
+use crate::f2::preagg::common::{SIFT_DICT_KIND_STR, SIFT_PREAGG_PART};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-
 #[inline]
 pub(crate) fn cd_equal(a: SiftPreaggCdDigestC, b: SiftPreaggCdDigestC) -> bool {
     a.h0 == b.h0 && a.h1 == b.h1
 }
-
-/// Allocates per-granule CD digest array (`sift_preagg_cd_begin`).
-///
-/// # Safety
-/// `cd_map` may be null.
 pub(crate) unsafe extern "C" fn sift_preagg_cd_begin(
     cd_map: *const c_void,
     ng: u32,
@@ -165,7 +143,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_cd_begin(
     if cd_map.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: allocates in current PG MemoryContext.
     unsafe {
         host_alloc_bytes(
             (ng.max(1) as usize) * size_of::<SiftPreaggCdDigestC>(),
@@ -174,11 +151,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_cd_begin(
         .cast::<SiftPreaggCdDigestC>()
     }
 }
-
-/// Computes CD digest for one granule (`sift_preagg_cd_granule_digest`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
     gm: *const c_void,
@@ -186,14 +158,8 @@ pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
     inputs: *const sift_abi::PgBitmapset,
     store: *const c_void,
 ) -> SiftPreaggCdDigestC {
-    // SAFETY: delegates to Rust `exec_read::cd_granule_digest_exec`.
     unsafe { super::exec_read::cd_granule_digest_exec(gm.cast(), att_bloom, inputs, store.cast()) }
 }
-
-/// Reads CD granule state section for `record` (`sift_preagg_cd_read`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cd_read(
     index: *mut sift_abi::HostRel,
@@ -201,7 +167,6 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_READ);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if record.is_null() || ((*record).link.flags & SIFT_DERIVED_BATCH_CD) == 0 {
             return ptr::null_mut();
@@ -220,8 +185,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
         if legacy.is_null() {
             return ptr::null_mut();
         }
-        let mut upgraded = ptr::null_mut();
-        let mut ok = false;
+        let (mut upgraded, mut ok) = (ptr::null_mut(), false);
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_cd_upgrade_legacy(legacy.cast(), len, &mut upgraded, &mut ok)
         });
@@ -236,14 +200,8 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
         upgraded
     }
 }
-
-/// Extracts applied CD digest for `slot` (`sift_preagg_cd_slot`).
-///
-/// # Safety
-/// `sec` may be null.
 pub unsafe fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> SiftPreaggCdDigestC {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SLOT);
-    // SAFETY: `sift_granule_state_find` handles null `sec`.
     unsafe {
         let st = sift_granule_state_find(sec.cast(), slot).cast::<SiftGranuleStateC>();
         if st.is_null() || ((*st).flags & SIFT_GSTATE_HAS_DELTA) == 0 {
@@ -256,11 +214,6 @@ pub unsafe fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> SiftPreaggCd
         }
     }
 }
-
-/// Serializes CD + DV granule state section (`sift_preagg_cd_serialize`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_cd_serialize(
     digests: *const SiftPreaggCdDigestC,
@@ -273,7 +226,6 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
     len: &mut u64,
 ) -> *mut c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SERIALIZE);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         *len = 0;
         sift_pg_base::guard::write_opt(has_delta, false);
@@ -307,17 +259,11 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
         sec
     }
 }
-
-/// Checks if all prior derived records for `s` align with `s`'s DV state (`sift_preagg_dv_source_aligned`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     s: *const SiftCompactLineageSrcC,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if previous.is_null()
             || s.is_null()
@@ -326,8 +272,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
         {
             return false;
         }
-        let mut covered = 0u32;
-        let mut sum_ndead = 0u64;
+        let (mut covered, mut sum_ndead) = (0u32, 0u64);
         let mut seen_target = (*s).ndead == 0;
         let mut pos = sift_derived_lower(previous, (*s).src_gen);
         let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
@@ -360,8 +305,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
                     sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16,
                     &mut len,
                 );
-                let mut slice_ndead = 0u64;
-                let mut ok = false;
+                let (mut slice_ndead, mut ok) = (0u64, false);
                 if !hdr.is_null() {
                     let h = hdr.cast::<super::abi::CDvHeaderData>();
                     if len >= size_of::<super::abi::CDvHeaderData>() as u64
@@ -377,8 +321,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
                             slice_ndead = (*h).ndead_total;
                             ok = true;
                         } else {
-                            let mut base_len = 0u32;
-                            let mut ent_off = 0u32;
+                            let (mut base_len, mut ent_off) = (0u32, 0u32);
                             if sift_dvd_check_stream(
                                 hdr.cast(),
                                 len as u32,
@@ -415,11 +358,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_source_aligned(
         covered == (*s).ngranules && seen_target && sum_ndead == u64::from((*s).ndead)
     }
 }
-
-/// Checks if a prior derived record matches folded compaction CD/DV state (`sift_preagg_cd_folded_matches`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_cd_folded_matches(
     index: *mut sift_abi::HostRel,
@@ -434,7 +372,6 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
     dv_aligned: bool,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_FOLDED_MATCHES);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if r.is_null() {
             return false;
@@ -488,9 +425,7 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
             };
             let f_raw_has = !f.is_null() && ((*f).flags & SIFT_GSTATE_HAS_DELTA) != 0;
             let a_has = !a.is_null() && ((*a).flags & SIFT_GSTATE_HAS_DELTA) != 0;
-            let mut fh0 = 0u64;
-            let mut fh1 = 0u64;
-            let mut f_has = false;
+            let (mut fh0, mut fh1, mut f_has) = (0u64, 0u64, false);
             if f_raw_has {
                 if (*f).col_count > 0 {
                     f_has = sift_granule_state_project_digest(
@@ -528,11 +463,6 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
         ok
     }
 }
-
-/// Loads pruned column-delta part map (`sift_preagg_cd_load_part`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_cd_load_part(
     base: *mut c_void,
     plan: *const c_void,
@@ -541,14 +471,8 @@ pub(crate) unsafe fn sift_preagg_cd_load_part(
     ngranules: u32,
     att_bloom: u64,
 ) -> *mut c_void {
-    // SAFETY: delegates to PG leaf.
     unsafe { sift_host_preagg_cd_load_part(base, plan, part_id, part_gen, ngranules, att_bloom) }
 }
-
-/// Loads prior granule col-delta map at `applied.delta_cut` (`sift_preagg_cd_prior_granule`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
@@ -565,7 +489,6 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
     store: *const c_void,
     applied: SiftPreaggCdDigestC,
 ) -> *mut c_void {
-    // SAFETY: delegates to PG leaf.
     unsafe {
         sift_host_preagg_cd_prior_granule(
             base, entry, tail, version, part_gen, ngranules, g, snap, att_bloom, inputs, store,
@@ -573,15 +496,12 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
         )
     }
 }
-
-/// Opens `rec`'s derived part and reads `tag` section bytes.
 pub(crate) unsafe fn read_derived_part_section(
     index: *mut sift_abi::HostRel,
     rec: *const SiftDerivedRecord,
     tag: u16,
     len_out: &mut u64,
 ) -> (*mut sift_pg_col::host::types::CSiftPart, *mut c_void) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let part = sift_part_open_desc(index, &(*rec).part, SIFT_DERIVED_PART_ID);
         let data = sift_part_read_section(index, part, tag, len_out);

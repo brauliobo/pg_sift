@@ -1,22 +1,3 @@
-//! Pure-Rust DV-delta, slot-dirty, and gone-rowset runtime orchestration
-//! (split from `query_rt.rs`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::c::sift_host_free;
-use crate::f2::cube::abi::{
-    SiftScopeL2RootC, SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeReadMaskC,
-    SiftScopeRowsFullC, sift_f2a_scope_root_at,
-};
-use crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord;
-use crate::f2::cube::topk::{
-    sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_nmonths,
-};
-
 use super::caches::CSiftScopeSpan;
 use super::hot_cache::CSiftScopeNeedMask;
 use super::pg_leaf::sift_pg_mcxt_switch;
@@ -29,34 +10,44 @@ use super::query_rt::{
     sift_pg_part_swap_read_page, sift_pg_xs_add_gone,
 };
 use super::structs::{CScopeDv, CScopeDvDeltaEntry, CScopeParts, CScopeSlot};
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
+use crate::c::sift_host_free;
+use crate::f2::cube::abi::{
+    SiftScopeL2RootC, SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeReadMaskC,
+    SiftScopeRowsFullC, sift_f2a_scope_root_at,
+};
+use crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord;
+use crate::f2::cube::topk::{
+    sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_nmonths,
+};
+use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
 use crate::scope::store::over::core::sift_rs_f2b_keys_mask;
-use crate::scope::store::over::dv::sift_rs_f2b_dv_entry_rows;
-use crate::scope::store::over::dv::sift_rs_f2b_slot_dirty;
-
+use crate::scope::store::over::dv::{sift_rs_f2b_dv_entry_rows, sift_rs_f2b_slot_dirty};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 /* ---- DV entry / slot_dirty / gone orchestration ---- */
-
 pub(crate) unsafe fn sift_f2b_hook_dv_entry_rows(
     e_ptr: *const CScopeDvDeltaEntry,
     out_ptr: *mut SiftScopeRowsFullC,
 ) {
-    let e = unsafe { &*e_ptr };
-    let mut r: SiftScopeRowsFullC = unsafe { core::mem::zeroed() };
-    r.n = e.nrows;
-    r.member = e.member;
-    r.time = e.time;
-    r.time_null = e.time_null;
-    for d in 0..usize::from(e.ndims).min(SIFT_SCOPE_DIMS_CAP) {
-        r.dim[d] = e.dim[d];
+    unsafe {
+        let e = &*e_ptr;
+        let mut r: SiftScopeRowsFullC = core::mem::zeroed();
+        r.n = e.nrows;
+        r.member = e.member;
+        r.time = e.time;
+        r.time_null = e.time_null;
+        for d in 0..usize::from(e.ndims).min(SIFT_SCOPE_DIMS_CAP) {
+            r.dim[d] = e.dim[d];
+        }
+        for m in 0..usize::from(e.nmeas).min(SIFT_SCOPE_MEAS_CAP) {
+            r.meas[m] = e.meas[m];
+            r.meas_null[m] = e.meas_null[m];
+        }
+        ptr::write(out_ptr, r);
     }
-    for m in 0..usize::from(e.nmeas).min(SIFT_SCOPE_MEAS_CAP) {
-        r.meas[m] = e.meas[m];
-        r.meas_null[m] = e.meas_null[m];
-    }
-    unsafe { ptr::write(out_ptr, r) };
 }
-
 pub(crate) unsafe fn sift_f2b_hook_dv_info(
     dv_ptr: *const CScopeDv,
     prefix_ptr: *const CScopeDvDeltaEntry,
@@ -64,8 +55,8 @@ pub(crate) unsafe fn sift_f2b_hook_dv_info(
     nsel: &mut u32,
     sel: &mut *const u64,
 ) {
-    let dv = unsafe { &*dv_ptr };
     unsafe {
+        let dv = &*dv_ptr;
         *ndirty = dv.ndirty;
         if prefix_ptr.is_null() {
             *nsel = 0;
@@ -77,7 +68,6 @@ pub(crate) unsafe fn sift_f2b_hook_dv_info(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn copy_dims_meas_row(
     dst_dim: &[*mut i64],
@@ -105,7 +95,6 @@ pub(crate) unsafe fn copy_dims_meas_row(
         }
     }
 }
-
 fn copy_dv_row(out: &mut CScopeDvDeltaEntry, rows: &SiftScopeRowsFullC, i: usize) {
     let n = out.nrows as usize;
     out.nrows += 1;
@@ -129,7 +118,6 @@ fn copy_dv_row(out: &mut CScopeDvDeltaEntry, rows: &SiftScopeRowsFullC, i: usize
         );
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -145,80 +133,79 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
     out_ptr: *mut CScopeDvDeltaEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut prior: SiftScopeRowsFullC = unsafe { core::mem::zeroed() };
-    if !prefix.is_null() {
-        unsafe { sift_rs_f2b_dv_entry_rows(prefix, (&raw mut prior).cast()) };
-    }
-    let p = unsafe { &*p_ptr };
-    let mut r: SiftScopeRowsFullC = unsafe { core::mem::zeroed() };
-    r.want_filter = p.meta_excl_covered;
-    r.has_need = true;
-    r.need = unsafe { ptr::read((&raw const need).cast::<SiftScopeNeedMaskC>()) };
-    if nmissing > 0 {
-        let mut gcx = ptr::null_mut();
-        crate::try_status!(unsafe { sift_pg_over_gcx_reset(p_ptr, &mut gcx, err) });
-        let old = unsafe { sift_pg_mcxt_switch(gcx) };
-        let st =
-            unsafe { sift_pg_over_decode_rows(p_ptr, s_ptr, g, missing, nmissing, &mut r, err) };
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
-        sift_pg_base::try_status!(st);
-    }
-    let out = unsafe { &mut *out_ptr };
-    let mut j = 0usize;
-    for (i, &mi) in unsafe { sift_pg_base::guard::opt_slice(matches, ng as usize) }
-        .iter()
-        .enumerate()
-    {
-        let mut inc = mi >= 0;
-        if mi >= 0 {
-            copy_dv_row(out, &prior, mi as usize);
-        } else if mi == -1 {
-            let mnull = unsafe { *r.member_null.add(j) != 0 };
-            let excl = !r.excluded.is_null() && unsafe { *r.excluded.add(j) != 0 };
-            inc = !mnull && !excl;
-            if inc {
-                copy_dv_row(out, &r, j);
-            }
-            j += 1;
+    unsafe {
+        let mut prior: SiftScopeRowsFullC = core::mem::zeroed();
+        if !prefix.is_null() {
+            sift_rs_f2b_dv_entry_rows(prefix, (&raw mut prior).cast());
         }
-        if !out.selected.is_null() {
-            let rv = unsafe { *rows.add(i) };
-            let idx = out.nselected as usize;
-            out.nselected += 1;
-            unsafe {
+        let p = &*p_ptr;
+        let mut r: SiftScopeRowsFullC = core::mem::zeroed();
+        r.want_filter = p.meta_excl_covered;
+        r.has_need = true;
+        r.need = ptr::read((&raw const need).cast::<SiftScopeNeedMaskC>());
+        if nmissing > 0 {
+            let mut gcx = ptr::null_mut();
+            crate::try_status!(sift_pg_over_gcx_reset(p_ptr, &mut gcx, err));
+            let old = sift_pg_mcxt_switch(gcx);
+            let st = sift_pg_over_decode_rows(p_ptr, s_ptr, g, missing, nmissing, &mut r, err);
+            let _ = sift_pg_mcxt_switch(old);
+            sift_pg_base::try_status!(st);
+        }
+        let out = &mut *out_ptr;
+        let mut j = 0usize;
+        for (i, &mi) in (sift_pg_base::guard::opt_slice(matches, ng as usize))
+            .iter()
+            .enumerate()
+        {
+            let mut inc = mi >= 0;
+            if mi >= 0 {
+                copy_dv_row(out, &prior, mi as usize);
+            } else if mi == -1 {
+                let mnull = *r.member_null.add(j) != 0;
+                let excl = !r.excluded.is_null() && *r.excluded.add(j) != 0;
+                inc = !mnull && !excl;
+                if inc {
+                    copy_dv_row(out, &r, j);
+                }
+                j += 1;
+            }
+            if !out.selected.is_null() {
+                let rv = *rows.add(i);
+                let idx = out.nselected as usize;
+                out.nselected += 1;
                 *out.selected.add(idx) =
                     (((u64::from(g) << 16) | u64::from(rv)) << 1) | u64::from(inc);
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_hook_slot_dirty_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     dirty_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlot>()) };
-    if s.pruned {
-        unsafe { *dirty_out = false };
-        return SiftStatus::Ok;
+    unsafe {
+        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlot>());
+        if s.pruned {
+            *dirty_out = false;
+            return SiftStatus::Ok;
+        }
+        if s.dirty {
+            *dirty_out = true;
+            return SiftStatus::Ok;
+        }
+        let slot_idx = (s_ptr.cast::<CScopeSlot>().offset_from(p.s)) as i32;
+        let check_excl = (!p.gone_read || p.gone_span.all || !s.excl_zones.is_null())
+            && (slot_idx >= p.n || p.need_summary_excl);
+        if !check_excl {
+            *dirty_out = false;
+            return SiftStatus::Ok;
+        }
+        sift_pg_over_slot_excl(p_ptr, s_ptr, dirty_out, err)
     }
-    if s.dirty {
-        unsafe { *dirty_out = true };
-        return SiftStatus::Ok;
-    }
-    let slot_idx = unsafe { s_ptr.cast::<CScopeSlot>().offset_from(p.s) } as i32;
-    let check_excl = (!p.gone_read || p.gone_span.all || !s.excl_zones.is_null())
-        && (slot_idx >= p.n || p.need_summary_excl);
-    if !check_excl {
-        unsafe { *dirty_out = false };
-        return SiftStatus::Ok;
-    }
-    unsafe { sift_pg_over_slot_excl(p_ptr, s_ptr, dirty_out, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_gone_state(
     p_ptr: *const CScopeParts,
@@ -239,7 +226,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_state(
     *gl = p.gone_loaded;
     *gs = p.gone_span;
 }
-
 #[repr(C)]
 struct ZeroReadMask {
     n: u32,
@@ -247,14 +233,12 @@ struct ZeroReadMask {
     want: usize,
     kept: u64,
 }
-
 static NONE_RMASK: ZeroReadMask = ZeroReadMask {
     n: 0,
     pad: 0,
     want: 0,
     kept: 0,
 };
-
 pub(crate) unsafe fn sift_f2b_hook_gone_begin(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     nparts: &mut i32,
@@ -262,7 +246,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
     mask_out: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *p_ptr;
         let mut gone_cx = ptr::null_mut();
@@ -277,10 +260,8 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
         p.gone = ptr::null_mut();
         p.gone_many = false;
         crate::try_status!(sift_host_pg_mcxt_reset(gone_cx, err));
-
         *nparts = p.n;
         *max_out = sift_pg_over_overlay_cap(p_ptr);
-
         if !p.meta.is_null() && (p.nfkeys > 0 || !p.gone_span.all) {
             let mut m_ptr = ptr::null();
             crate::try_status!(crate::guard::run_ffi(err, || {
@@ -293,7 +274,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     idx: i32,
@@ -302,7 +282,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     ng_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *grans = ptr::null_mut();
         *ng_out = 0;
@@ -418,7 +397,6 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     total: u32,
@@ -427,20 +405,20 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     old_cx: &mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let gone_cx = unsafe { (*p_ptr).gone_cx };
-    let old = unsafe { sift_pg_mcxt_switch(gone_cx) };
-    *old_cx = old;
-    crate::try_status!(unsafe { sift_pg_over_rowset_new_room(p_ptr, total, rowset, err) });
-    let pg = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur(SIFT_PART_READ_PAGE_SIZE, true, err)
-    };
-    if pg.is_null() {
-        return SiftStatus::ErrOom;
+    unsafe {
+        let gone_cx = (*p_ptr).gone_cx;
+        let old = sift_pg_mcxt_switch(gone_cx);
+        *old_cx = old;
+        crate::try_status!(sift_pg_over_rowset_new_room(p_ptr, total, rowset, err));
+        let pg =
+            crate::f2::scope::store::common::host_alloc_cur(SIFT_PART_READ_PAGE_SIZE, true, err);
+        if pg.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        *page = pg;
+        SiftStatus::Ok
     }
-    *page = pg;
-    SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -452,27 +430,26 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr };
-    let s_ptr = unsafe { p.s.add(slot_idx as usize) };
-    let mut part = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, err) });
-    let mut gcx = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_over_gcx_reset(p_ptr, &mut gcx, err) });
-    let mut r: SiftScopeRowsFullC = unsafe { core::mem::zeroed() };
-    r.want_filter = p.meta_excl_covered;
-    let g_old = unsafe { sift_pg_mcxt_switch(gcx) };
-    let mut saved_rp = ptr::null_mut();
-    let mut saved_mask = 0u8;
-    unsafe { sift_pg_part_swap_read_page(part, page, 0, &mut saved_rp, &mut saved_mask) };
-    let st = unsafe { sift_pg_over_decode_rows(p_ptr, s_ptr.cast(), g, rows, n, &mut r, err) };
-    let mut dummy_rp = ptr::null_mut();
-    let mut dummy_m = 0u8;
-    unsafe { sift_pg_part_swap_read_page(part, saved_rp, saved_mask, &mut dummy_rp, &mut dummy_m) };
-    let _ = unsafe { sift_pg_mcxt_switch(g_old) };
-    sift_pg_base::try_status!(st);
-    unsafe { sift_pg_over_rowset_append_rows(rowset, &r, rows, n, err) }
+    unsafe {
+        let p = &*p_ptr;
+        let s_ptr = p.s.add(slot_idx as usize);
+        let mut part = ptr::null_mut();
+        crate::try_status!(sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, err));
+        let mut gcx = ptr::null_mut();
+        crate::try_status!(sift_pg_over_gcx_reset(p_ptr, &mut gcx, err));
+        let mut r: SiftScopeRowsFullC = core::mem::zeroed();
+        r.want_filter = p.meta_excl_covered;
+        let g_old = sift_pg_mcxt_switch(gcx);
+        let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
+        sift_pg_part_swap_read_page(part, page, 0, &mut saved_rp, &mut saved_mask);
+        let st = sift_pg_over_decode_rows(p_ptr, s_ptr.cast(), g, rows, n, &mut r, err);
+        let (mut dummy_rp, mut dummy_m) = (ptr::null_mut(), 0u8);
+        sift_pg_part_swap_read_page(part, saved_rp, saved_mask, &mut dummy_rp, &mut dummy_m);
+        let _ = sift_pg_mcxt_switch(g_old);
+        sift_pg_base::try_status!(st);
+        sift_pg_over_rowset_append_rows(rowset, &r, rows, n, err)
+    }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     rowset: *mut c_void,
@@ -482,37 +459,38 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
     ngran: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !page.is_null() {
-        unsafe { sift_host_free(page) };
-    }
-    let p = unsafe { &mut *p_ptr };
-    if !rowset.is_null() && ok {
-        let st = unsafe { sift_pg_over_rowset_finish(p_ptr, rowset, err) };
-        if st != SiftStatus::Ok {
-            if !old_cx.is_null() {
-                let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
-            }
-            return st;
+    unsafe {
+        if !page.is_null() {
+            sift_host_free(page);
         }
-        p.gone = rowset.cast();
+        let p = &mut *p_ptr;
+        if !rowset.is_null() && ok {
+            let st = sift_pg_over_rowset_finish(p_ptr, rowset, err);
+            if st != SiftStatus::Ok {
+                if !old_cx.is_null() {
+                    let _ = sift_pg_mcxt_switch(old_cx);
+                }
+                return st;
+            }
+            p.gone = rowset.cast();
+        }
+        if !old_cx.is_null() {
+            let _ = sift_pg_mcxt_switch(old_cx);
+        }
+        if !ok {
+            p.gone_many = true;
+        }
+        let gone_rows = if p.gone.is_null() {
+            0u64
+        } else {
+            u64::from((*p.gone).n)
+        };
+        sift_pg_xs_add_gone(gone_rows, u64::from(ngran));
+        p.gone_loaded = p.gone_span;
+        p.gone_read = true;
+        SiftStatus::Ok
     }
-    if !old_cx.is_null() {
-        let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
-    }
-    if !ok {
-        p.gone_many = true;
-    }
-    let gone_rows = if p.gone.is_null() {
-        0u64
-    } else {
-        u64::from(unsafe { (*p.gone).n })
-    };
-    sift_pg_xs_add_gone(gone_rows, u64::from(ngran));
-    p.gone_loaded = p.gone_span;
-    p.gone_read = true;
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     p_ptr: *const CScopeParts,
     key: i64,
@@ -522,48 +500,50 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     ms: &mut *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr };
-    *hm = !p.meta.is_null();
-    *kf = false;
-    *nm = 0;
-    *ms = ptr::null_mut();
-    if p.meta.is_null() {
-        return SiftStatus::Ok;
+    unsafe {
+        let p = &*p_ptr;
+        *hm = !p.meta.is_null();
+        *kf = false;
+        *nm = 0;
+        *ms = ptr::null_mut();
+        if p.meta.is_null() {
+            return SiftStatus::Ok;
+        }
+        let (mut sc, mut r) = (SiftScopeL2RootC::default(), ptr::null());
+        let st = sift_rs_f2a_scope_l2_find_ord(p.meta, key, &mut sc, ptr::null_mut(), &mut r, err);
+        if st != SiftStatus::Ok || r.is_null() {
+            return st;
+        }
+        *kf = true;
+        let mut nmonths = 0u32;
+        let st = sift_rs_f2a_scope_monthmap_nmonths(p.meta, r, &mut nmonths, err);
+        if st != SiftStatus::Ok || nmonths == 0 {
+            return st;
+        }
+        let mut bk = vec![SiftScopeMonthBucketC::default(); nmonths as usize];
+        let mut got = 0u32;
+        crate::try_status!(sift_rs_f2a_scope_monthmap_buckets(
+            p.meta,
+            r,
+            bk.as_mut_ptr(),
+            nmonths,
+            &mut got,
+            err
+        ));
+        let m_out =
+            (crate::f2::scope::store::common::host_alloc_cur((nmonths as usize) * 4, false, err))
+                .cast::<i32>();
+        if m_out.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        for (i, b) in bk.iter().enumerate() {
+            *m_out.add(i) = b.month_id;
+        }
+        *nm = nmonths;
+        *ms = m_out;
+        SiftStatus::Ok
     }
-    let mut sc = SiftScopeL2RootC::default();
-    let mut r = ptr::null();
-    let st = unsafe {
-        sift_rs_f2a_scope_l2_find_ord(p.meta, key, &mut sc, ptr::null_mut(), &mut r, err)
-    };
-    if st != SiftStatus::Ok || r.is_null() {
-        return st;
-    }
-    *kf = true;
-    let mut nmonths = 0u32;
-    let st = unsafe { sift_rs_f2a_scope_monthmap_nmonths(p.meta, r, &mut nmonths, err) };
-    if st != SiftStatus::Ok || nmonths == 0 {
-        return st;
-    }
-    let mut bk = vec![SiftScopeMonthBucketC::default(); nmonths as usize];
-    let mut got = 0u32;
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scope_monthmap_buckets(p.meta, r, bk.as_mut_ptr(), nmonths, &mut got, err)
-    });
-    let m_out = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur((nmonths as usize) * 4, false, err)
-    }
-    .cast::<i32>();
-    if m_out.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    for (i, b) in bk.iter().enumerate() {
-        unsafe { *m_out.add(i) = b.month_id };
-    }
-    *nm = nmonths;
-    *ms = m_out;
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
     p_ptr: *const CScopeParts,
     nk: &mut u32,
@@ -571,53 +551,51 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
     ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *nk = 0;
-    *ks = ptr::null_mut();
-    *ok = false;
-    let p = unsafe { &*p_ptr };
-    if p.nfkeys > 0 {
-        let bytes = (p.nfkeys as usize) * size_of::<i64>();
-        let buf = unsafe { crate::f2::scope::store::common::host_alloc_cur(bytes, false, err) }
-            .cast::<i64>();
-        if buf.is_null() {
-            return SiftStatus::ErrOom;
-        }
-        unsafe {
+    unsafe {
+        *nk = 0;
+        *ks = ptr::null_mut();
+        *ok = false;
+        let p = &*p_ptr;
+        if p.nfkeys > 0 {
+            let bytes = (p.nfkeys as usize) * size_of::<i64>();
+            let buf =
+                crate::f2::scope::store::common::host_alloc_cur(bytes, false, err).cast::<i64>();
+            if buf.is_null() {
+                return SiftStatus::ErrOom;
+            }
             ptr::copy_nonoverlapping(p.fkeys, buf, p.nfkeys as usize);
             *ks = buf;
             *nk = p.nfkeys;
             *ok = true;
+            return SiftStatus::Ok;
         }
-        return SiftStatus::Ok;
-    }
-    if !p.meta.is_null() {
-        let m_nkeys = unsafe { (*p.meta).hdr.nkeys };
-        if m_nkeys <= 256 {
-            let buf = if m_nkeys > 0 {
-                let b = unsafe {
-                    crate::f2::scope::store::common::host_alloc_cur(
+        if !p.meta.is_null() {
+            let m_nkeys = (*p.meta).hdr.nkeys;
+            if m_nkeys <= 256 {
+                let buf = if m_nkeys > 0 {
+                    let b = (crate::f2::scope::store::common::host_alloc_cur(
                         (m_nkeys as usize) * size_of::<i64>(),
                         false,
                         err,
-                    )
-                }
-                .cast::<i64>();
-                if b.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                for i in 0..m_nkeys {
-                    let mut sc = SiftScopeL2RootC::default();
-                    crate::try_status!(unsafe { sift_f2a_scope_root_at(p.meta, i, &mut sc, err) });
-                    unsafe { *b.add(i as usize) = sc.scope_key };
-                }
-                b
-            } else {
-                ptr::null_mut()
-            };
-            *nk = m_nkeys;
-            *ks = buf;
-            *ok = true;
+                    ))
+                    .cast::<i64>();
+                    if b.is_null() {
+                        return SiftStatus::ErrOom;
+                    }
+                    for i in 0..m_nkeys {
+                        let mut sc = SiftScopeL2RootC::default();
+                        crate::try_status!(sift_f2a_scope_root_at(p.meta, i, &mut sc, err));
+                        *b.add(i as usize) = sc.scope_key;
+                    }
+                    b
+                } else {
+                    ptr::null_mut()
+                };
+                *nk = m_nkeys;
+                *ks = buf;
+                *ok = true;
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

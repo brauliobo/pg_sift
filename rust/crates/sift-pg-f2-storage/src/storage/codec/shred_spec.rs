@@ -1,22 +1,15 @@
-//! C-ABI FFI exports for JSONB shredder path-spec parsing & deparsing
-//! (`src/col/shred/spec.c`), backed by `sift_shred::path::{parse_spec, parse_spec_one_level}`.
-
+use crate::c::{sift_host_alloc, sift_host_limit_get};
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_shred::{ShredNode, ShredSpec, SpecLimits, parse_spec_with_limits};
-
-use crate::c::{sift_host_alloc, sift_host_limit_get};
 pub use sift_pg_col::host::types::{
     CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec,
 };
-
+use sift_shred::{ShredNode, ShredSpec, SpecLimits, parse_spec_with_limits};
 fn host_alloc_zero(bytes: usize) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::default();
-    // SAFETY: allocates zeroed memory in `CurrentMemoryContext` with PG_TRY protection.
     let ptr = unsafe {
         sift_host_alloc(
             ptr::null_mut(),
@@ -35,16 +28,13 @@ fn host_alloc_zero(bytes: usize) -> Result<*mut c_void, SiftError> {
     }
     Ok(ptr)
 }
-
 fn host_dup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let bytes = s.as_bytes();
     let raw = host_alloc_zero(bytes.len() + 1)?.cast::<u8>();
     unsafe { sift_pg_base::guard::write_slice(raw, bytes.as_ref()) };
     Ok(raw.cast::<c_char>())
 }
-
 fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out = host_alloc_zero(core::mem::size_of::<CSiftShredNode>())?.cast::<CSiftShredNode>();
         let elem = match &node.elem {
@@ -60,7 +50,6 @@ fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, SiftError> 
             for (i, m) in node.members.iter().enumerate() {
                 let key = host_dup_str(&m.key)?;
                 let mnode = materialize_node(&m.node)?;
-
                 ptr::write(
                     arr.add(i),
                     CSiftShredMember {
@@ -72,7 +61,6 @@ fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, SiftError> 
             }
             arr
         };
-
         ptr::write(
             out,
             CSiftShredNode {
@@ -88,22 +76,17 @@ fn materialize_node(node: &ShredNode) -> Result<*mut CSiftShredNode, SiftError> 
                 members,
             },
         );
-
         Ok(out)
     }
 }
-
 fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out = host_alloc_zero(core::mem::size_of::<CSiftShredSpec>())?.cast::<CSiftShredSpec>();
-        let ncols = spec.cols.len();
-        let ngroups = spec.groups.len();
+        let (ncols, ngroups) = (spec.cols.len(), spec.groups.len());
         let cols = host_alloc_zero(ncols.max(1) * core::mem::size_of::<CSiftShredColDef>())?
             .cast::<CSiftShredColDef>();
         for (i, c) in spec.cols.iter().enumerate() {
             let name = host_dup_str(&c.name)?;
-
             ptr::write(
                 cols.add(i),
                 CSiftShredColDef {
@@ -129,7 +112,6 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
             for (i, &ch) in gd.children.iter().enumerate() {
                 *gch.add(i) = ch as c_int;
             }
-
             ptr::write(
                 groups.add(g),
                 CSiftShredGroupDef {
@@ -145,7 +127,6 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
         }
         let canonical = host_dup_str(&spec.canonical)?;
         let root = materialize_node(&spec.root)?;
-
         ptr::write(
             out,
             CSiftShredSpec {
@@ -158,35 +139,22 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
                 root,
             },
         );
-
         Ok(out)
     }
 }
-
-/// Returns the canonical deparsed string of a parsed `SiftShredSpec` (`sift_shred_spec_deparse`).
-///
-/// # Safety
-/// `spec` must point to a valid `SiftShredSpec`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_spec_deparse(spec: *const CSiftShredSpec) -> *const c_char {
     if spec.is_null() {
         return ptr::null();
     }
-    // SAFETY: caller passes a valid `SiftShredSpec`.
     unsafe { (*spec).canonical }
 }
-
-/// Binary-searches `n->members` by PostgreSQL JSONB `(len, bytes)` order (`find_member`).
-///
-/// # Safety
-/// `n` must point to a valid `SiftShredNode`; `key` holds `len` bytes; `pos` is null or writable.
 pub unsafe extern "C" fn find_member(
     n: *const CSiftShredNode,
     key: *const c_char,
     len: c_int,
     pos: *mut c_int,
 ) -> *mut CSiftShredMember {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n.is_null() {
             sift_pg_base::guard::write_opt(pos, 0);
@@ -199,8 +167,7 @@ pub unsafe extern "C" fn find_member(
         } else {
             slice::from_raw_parts(key.cast::<u8>(), len as usize)
         };
-        let mut lo = 0usize;
-        let mut hi = nm;
+        let (mut lo, mut hi) = (0usize, nm);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let m = &*node.members.add(mid);
@@ -226,18 +193,12 @@ pub unsafe extern "C" fn find_member(
         ptr::null_mut()
     }
 }
-
-/// Parses a shredder path spec into a `CurrentMemoryContext`-allocated `SiftShredSpec`.
-///
-/// # Safety
-/// `text` must be a valid NUL-terminated C string; `out_spec` is writable; `err` is null or writable.
 pub unsafe fn sift_rs_shred_spec_parse(
     text: *const c_char,
     one_level: bool,
     out_spec: *mut *mut CSiftShredSpec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if out_spec.is_null() {

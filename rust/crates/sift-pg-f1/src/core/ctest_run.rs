@@ -1,12 +1,3 @@
-//! C-ABI FFI exports for Format 1 chunk test execution (`sift_ctest_run`, `sift_ccodes_below`).
-
-use core::ffi::{c_char, c_int};
-use core::slice;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_codec::CcChunk;
-use sift_host::SiftError;
-
 use crate::c::CAbiHost;
 use crate::core::chunk::{decode_chunk_i64_inner, decode_strs_inner, istr_split_slice};
 use crate::core::ctest::{
@@ -22,11 +13,14 @@ use crate::core::{
     swar_popcount64, words_of,
 };
 use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
-
+use core::ffi::{c_char, c_int};
+use core::slice;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_codec::CcChunk;
+use sift_host::SiftError;
 const STRS_PREFIX_MAXIN: c_int = 16;
 const SET_RANGES_MAX: u32 = 8;
 const SPARSE_RATIO: u64 = 16;
-
 fn bits_fill(bits: &mut [u64], n: u32) {
     let cw = words_of(n);
     for (w, slot) in bits[..cw].iter_mut().enumerate() {
@@ -37,7 +31,6 @@ fn bits_fill(bits: &mut [u64], n: u32) {
         };
     }
 }
-
 #[inline]
 fn codec_maxval(c: &SiftCChunkC) -> u64 {
     if c.enc == SIFT_COLENC_CONST {
@@ -48,11 +41,9 @@ fn codec_maxval(c: &SiftCChunkC) -> u64 {
         (1u64 << c.bits) - 1
     }
 }
-
 fn chunk_range_inner(c: &SiftCChunkC, lo: i64, hi: i64, tmp: &mut [u64]) -> Result<(), SiftError> {
     tmp.fill(0);
     if c.enc == SIFT_COLENC_CC {
-        // SAFETY: `c.payload` holds `c.paylen` readable bytes.
         let pl = unsafe { slice::from_raw_parts(c.payload, c.paylen as usize) };
         let cc = CcChunk::open_rows(pl, false, c.n, &CAbiHost)?;
         return cc.filter(lo, hi, tmp);
@@ -82,9 +73,7 @@ fn chunk_range_inner(c: &SiftCChunkC, lo: i64, hi: i64, tmp: &mut [u64]) -> Resu
     }
     Ok(())
 }
-
 fn chunk_lut_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         tmp.fill(0);
         if c.enc == SIFT_COLENC_CONST {
@@ -118,9 +107,7 @@ fn chunk_lut_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<(
         Ok(())
     }
 }
-
 fn strs_match_inner(op: c_int, p: &SiftColPredC, set: *const SiftCStrSetC, s: &[u8]) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match op as u32 {
             SIFT_COL_CMP_EQ => {
@@ -133,7 +120,6 @@ fn strs_match_inner(op: c_int, p: &SiftColPredC, set: *const SiftCStrSetC, s: &[
         }
     }
 }
-
 fn istr_candidates(
     c: &SiftCChunkC,
     op: c_int,
@@ -147,7 +133,6 @@ fn istr_candidates(
     {
         return Ok(None);
     }
-    // SAFETY: `c.payload` holds `c.paylen` readable bytes.
     let pl = unsafe { slice::from_raw_parts(c.payload, c.paylen as usize) };
     let Some((pre, _)) = istr_split_slice(pl) else {
         return Ok(None);
@@ -156,9 +141,7 @@ fn istr_candidates(
     let nw = col_nwords(c.n);
     let mut cand = vec![0u64; nw];
     let k0 = if p.nvals > 0 && !p.vals.is_null() {
-        // SAFETY: `p.vals[0]` is valid.
         let c0 = unsafe { &*p.vals };
-        // SAFETY: `c0.v` holds `c0.len` bytes.
         str_prefix(unsafe { slice::from_raw_parts(c0.as_str_ptr(), c0.len as usize) })
     } else {
         0
@@ -168,7 +151,6 @@ fn istr_candidates(
         SIFT_COL_CMP_IN => {
             let mut one = vec![0u64; nw];
             for ci in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
-                // SAFETY: `ci.v` holds `ci.len` bytes.
                 let ki =
                     str_prefix(unsafe { slice::from_raw_parts(ci.as_str_ptr(), ci.len as usize) });
                 one.fill(0);
@@ -181,12 +163,10 @@ fn istr_candidates(
         SIFT_COL_CMP_LT | SIFT_COL_CMP_LE => cc.filter(i64::MIN, k0, &mut cand)?,
         SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => cc.filter(k0, i64::MAX, &mut cand)?,
         _ => {
-            // SAFETY: `p.vals[0]` is valid.
             let c0 = unsafe { &*p.vals };
             let mut pad = [0xFFu8; 8];
             let copy = (c0.len as usize).min(8);
             if copy > 0 {
-                // SAFETY: `c0.v` holds `copy` bytes.
                 let s = unsafe { slice::from_raw_parts(c0.as_str_ptr(), copy) };
                 pad[..copy].copy_from_slice(s);
             }
@@ -196,9 +176,7 @@ fn istr_candidates(
     }
     Ok(Some(cand))
 }
-
 fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         tmp.fill(0);
         let p = &*t.pred;
@@ -256,11 +234,6 @@ fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<
         Ok(())
     }
 }
-
-/// Rust backend for `sift_ccodes_below` (zero `longjmp` through Rust frames).
-///
-/// # Safety
-/// `codes` must hold `n` readable `u32`s when `n > 0`; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ccodes_below(
     codes: *const u32,
@@ -268,29 +241,25 @@ pub unsafe extern "C" fn sift_rs_ccodes_below(
     limit: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if codes.is_null() || n == 0 {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `codes` holds `n` readable u32s.
-        let s = unsafe { slice::from_raw_parts(codes, n as usize) };
-        if s.iter().any(|&v| v >= limit) {
-            return Err(SiftError::CorruptData {
-                msg: format!(
-                    "invalid column chunk: a code is past the table it indexes ({limit} entries)"
-                ),
-                detail: String::new(),
-            });
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            if codes.is_null() || n == 0 {
+                return Ok(());
+            }
+            let s = slice::from_raw_parts(codes, n as usize);
+            if s.iter().any(|&v| v >= limit) {
+                return Err(SiftError::CorruptData {
+                    msg: format!(
+                        "invalid column chunk: a code is past the table it indexes ({limit} entries)"
+                    ),
+                    detail: String::new(),
+                });
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Rust backend for `sift_cchunk_strs_length` (zero `longjmp` through Rust frames).
-///
-/// # Safety
-/// `c` must be valid; `bits` must hold `SIFT_COL_NWORDS(c.n)` writable words; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_strs_length(
     c: *const SiftCChunkC,
@@ -299,7 +268,6 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs_length(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if c.is_null() || bits.is_null() {
@@ -324,11 +292,6 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs_length(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Rust backend for `sift_ctest_run` (zero `longjmp` through Rust frames).
-///
-/// # Safety
-/// `t`, `c`, `bits` must be valid (`bits` has `SIFT_COL_NWORDS(c.n)` words); `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ctest_run(
     t: *const SiftCTestC,
@@ -336,7 +299,6 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if t.is_null() || c.is_null() || bits.is_null() {
@@ -359,7 +321,6 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
                         || (op as u32) == SIFT_COL_CMP_NOTIN
                         || (op as u32) == SIFT_COL_CMP_NOTCONTAINS
                 });
-
             match tr.kind {
                 COL_TEST_NONE => {
                     bslice.fill(0);
@@ -386,7 +347,6 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
                 }
                 _ => {}
             }
-
             if tr.kind != COL_TEST_STRS {
                 let mut m = 0u64;
                 for &word in &bslice[..cw] {
@@ -428,7 +388,6 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
                     return Ok(());
                 }
             }
-
             let mut tmp = vec![0u64; nw];
             if tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_NOT_RANGE {
                 chunk_range_inner(cr, tr.lo, tr.hi, &mut tmp)?;
@@ -474,7 +433,6 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
                     }
                 }
             }
-
             if negate {
                 for w in 0..nw {
                     bslice[w] &= !tmp[w];

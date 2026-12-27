@@ -1,12 +1,3 @@
-//! Direct Rust implementations replacing the 16 `src/host_pg/table_f2_*_pg.c`
-//! C middle-layer files.
-//!
-//! All orchestration, loops, bitmasks, visibility, VM sweep, caching, DML,
-//! scan/prune, slot-fetch, vacuum, col-delta, and row-lock logic lives here
-//! (and in `#![forbid(unsafe_code)]` `sift-table-f2` / `sift-table-am`),
-//! calling ONLY thin `SIFT_HOST_TRY`-guarded PG C-API leaf primitives in
-//! `src/host_pg/table_f2_pg*.c`.
-
 use crate::am::opts::sift_tbl_f2_load_options;
 use sift_pg_base::host_result;
 pub mod am;
@@ -32,22 +23,17 @@ pub mod slot_fetch;
 pub mod test_sql;
 pub mod vac;
 pub mod vm;
-
+use crate::types::CSiftF2Store;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::offset_of;
-
 use sift_abi::ffi::CRelFileLocator;
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_DV_SETTLED};
 pub use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::types::CSiftF2Store;
-
 pub const SIFT_TBL_ROWS_PER_VBLOCK: u32 = 291;
 pub use crate::common::{SIFT_PD_TID_SUCC, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED};
 pub const SIFT_XSTAT_SELF: i32 = 4;
-
 /// Mirror of `SiftTblTidPool` (`src/col/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,7 +47,6 @@ pub struct CSiftTblTidPool {
     pub _pad: u16,
 }
 const _: () = assert!(core::mem::size_of::<CSiftTblTidPool>() == 40);
-
 /// Prefix mirror of `SiftTblF2Extra` (`src/col/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -82,7 +67,6 @@ pub struct CSiftTblF2ExtraPrefix {
 }
 const _: () = assert!(offset_of!(CSiftTblF2ExtraPrefix, pool) == 0);
 const _: () = assert!(offset_of!(CSiftTblF2ExtraPrefix, initialized) == 40);
-
 /// Mirror of `SiftF2PackedTry` (`src/table/f2/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -95,20 +79,15 @@ pub struct CSiftF2PackedTry {
 }
 const _: () = assert!(core::mem::size_of::<CSiftF2PackedTry>() == 32);
 const _: () = assert!(offset_of!(CSiftF2PackedTry, found) == 24);
-
 /// Mirror of `SiftPendDelIndex` (`src/col/f2/del/pend.h`).
 #[allow(unused_imports)]
 pub use crate::types::CSiftPendDelIndex;
 const _: () = assert!(offset_of!(CSiftPendDelIndex, mask) == 28);
 const _: () = assert!(offset_of!(CSiftPendDelIndex, htab) == 32);
-
-/// Returns `*mut CSiftTblF2ExtraPrefix` from a `*const CSiftF2Store`.
 #[inline]
 pub unsafe fn tbl_extra(store: *const crate::types::CSiftF2Store) -> *mut CSiftTblF2ExtraPrefix {
     unsafe { (*store).host_data.cast() }
 }
-
-/// Pure Rust equivalent of `sift_pdel_idx_may_hit_granule`.
 #[inline]
 pub fn pdel_idx_may_hit_granule(
     px: &CSiftPendDelIndex,
@@ -116,22 +95,16 @@ pub fn pdel_idx_may_hit_granule(
 ) -> bool {
     ti.tid_max >= px.tid_min && ti.tid_min <= px.tid_max && (ti.blk_bloom & px.blk_bloom) != 0
 }
-
-/// Pure Rust equivalent of `sift_pdel_idx_has`.
 #[inline]
 pub unsafe fn pdel_idx_has(px: *const CSiftPendDelIndex, tid: u64) -> bool {
     unsafe { crate::host::sift_f2d_pdel_idx_has(px.cast(), tid) }
 }
-
-/// Pure Rust equivalent of `sift_dvd_part_takes`.
 #[inline]
 pub fn dvd_part_takes(d: &sift_pg_base::abi::sift_types::CSiftPartDesc) -> bool {
     d.dv_blk != crate::common::INVALID_BLOCK_NUMBER
         && (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
         && d.ndead > 0
 }
-
-/// Shared flat argument/result block for `sift_f2_pg_c_op_try`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PgIo {
@@ -154,17 +127,14 @@ pub struct CSiftF2PgIo {
     pub b1: bool,
     pub b2: bool,
 }
-
 impl Default for CSiftF2PgIo {
     fn default() -> Self {
         unsafe { core::mem::zeroed() }
     }
 }
-
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
     unsafe { host_result!(crate::host::sift_f2_pg_check_interrupts_try()) }
 }
-
 fn read_col_meta(
     rel: *mut HostRel,
 ) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
@@ -174,7 +144,6 @@ fn read_col_meta(
     )?;
     Ok(meta)
 }
-
 pub fn alloc_mcxt(
     parent: *mut sift_abi::HostMemCtx,
     name: &core::ffi::CStr,
@@ -188,7 +157,6 @@ pub fn alloc_mcxt(
     crate::leaf::dispatch::pg_call(129, &mut io)?;
     Ok(io.p3)
 }
-
 pub fn def_att_info(rel: *mut HostRel, att: c_int) -> Result<(u64, *const c_char), SiftError> {
     let mut flags = 0u64;
     let nm: *const c_char =
@@ -209,7 +177,6 @@ pub fn def_att_info(rel: *mut HostRel, att: c_int) -> Result<(u64, *const c_char
         })?;
     Ok((flags, nm))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn vm_call_u64_b(
     rel: *mut HostRel,
@@ -243,7 +210,6 @@ pub fn vm_call_u64_b(
     })?;
     Ok((out_u64, out_b))
 }
-
 pub fn stage_add_packed(
     rel: *mut HostRel,
     ts: *mut sift_abi::HostTransactionStage,
@@ -255,7 +221,6 @@ pub fn stage_add_packed(
 ) -> Result<(), SiftError> {
     unsafe { crate::host::sift_r3_stage_add(rel, ts, key, tid, by, cells.cast(), elems.cast()) }
 }
-
 pub unsafe fn cd_cb_read_try(
     fn_ptr: *mut c_void,
     ctx: *mut c_void,
@@ -278,7 +243,6 @@ pub unsafe fn cd_cb_read_try(
     }
     st
 }
-
 pub unsafe fn col_delta_part_map_ref(map: *mut c_void) -> *mut c_void {
     if !map.is_null() {
         let m = unsafe { &mut *map.cast::<crate::types::CSiftColDeltaPartMap>() };
@@ -293,7 +257,6 @@ pub unsafe fn col_delta_part_map_ref(map: *mut c_void) -> *mut c_void {
     }
     map
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_cb_bool_try(
     a: u32,
@@ -320,19 +283,13 @@ pub unsafe fn cd_cb_bool_try(
     }
     st
 }
-
-pub use crate::leaf::dispatch::c_op_dispatch as c_op;
-
-pub use crate::leaf::dispatch::d_op_dispatch as d_op;
-
-pub use crate::leaf::dispatch::d2_op_dispatch as d2_op;
-
+pub use crate::leaf::dispatch::{
+    c_op_dispatch as c_op, d_op_dispatch as d_op, d2_op_dispatch as d2_op,
+};
 pub fn lock_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     unsafe { host_result!(sift_f2_pg_lock_op_try(op, io)) }
 }
-
 pub use crate::leaf::dispatch::cd_op_dispatch as cd_op;
-
 fn hold_resource(kind: u32, resource: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut io = CSiftF2PgIo {
         a: kind,
@@ -342,21 +299,17 @@ fn hold_resource(kind: u32, resource: *mut c_void) -> Result<*mut c_void, SiftEr
     crate::leaf::dispatch::pg_call(125, &mut io)?;
     Ok(io.p2)
 }
-
 fn hold_gbuf_ref(gb: *mut c_void) -> Result<*mut c_void, SiftError> {
     hold_resource(2, gb)
 }
-
 #[inline]
 pub fn hold_gbuf_try(gb: *mut c_void) -> Result<*mut c_void, SiftError> {
     hold_resource(0, gb)
 }
-
 #[inline]
 pub fn hold_pin_try(pin: *mut c_void) -> Result<*mut c_void, SiftError> {
     hold_resource(1, pin)
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftF2HostOps {
@@ -386,11 +339,9 @@ pub struct CSiftF2HostOps {
 }
 unsafe impl Sync for CSiftF2HostOps {}
 const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 128);
-
 unsafe extern "C" fn tbl_reset_shred_keys_rs(_rel: *mut c_void, store: *const CSiftF2Store) {
     unsafe { crate::host::sift_col_shred_reset_keys((*store).paths) };
 }
-
 #[unsafe(no_mangle)]
 pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     host_kind: 1,
@@ -412,7 +363,6 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     reset_shred_keys: tbl_reset_shred_keys_rs as *const c_void,
     key_leaf: crate::f2::api_ddl::sift_tbl_f2_key_leaf_c as *const c_void,
 };
-
 pub unsafe fn sift_f2_pg_cd_op_try(
     op: c_int,
     io_p: *mut CSiftF2PgIo,
@@ -423,12 +373,10 @@ pub unsafe fn sift_f2_pg_cd_op_try(
     }
     unsafe { sift_f2_pg_c_op_try(230 + op, io_p, err) }
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_slot_tid(slot: *const sift_abi::HostSlot) -> u64 {
     unsafe { crate::leaf::dispatch::slot_pack_tid(slot) }
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_snap_info(
     s: *mut c_void,
@@ -440,12 +388,10 @@ pub unsafe fn sift_f2_pg_snap_info(
 ) {
     unsafe { crate::leaf::dispatch::snap_info_raw(s, snap_type, curcid, xmin, xmax, spec_tok) };
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_snap_set_dirty(s: *mut c_void, xmin: u32, xmax: u32, spec_tok: u32) {
     unsafe { crate::leaf::dispatch::snap_set_dirty_raw(s, xmin, xmax, spec_tok) };
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_point(name: *const c_char) {
     let mut io = CSiftF2PgIo {
@@ -455,7 +401,6 @@ pub unsafe fn sift_f2_pg_point(name: *const c_char) {
     };
     unsafe { sift_f2_pg_misc_op(&mut io) };
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_gate(phase: c_int) {
     let mut io = CSiftF2PgIo {
@@ -465,7 +410,6 @@ pub unsafe fn sift_f2_pg_gate(phase: c_int) {
     };
     unsafe { sift_f2_pg_misc_op(&mut io) };
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_phase_visit_tbl(which: c_int) {
     let mut io = CSiftF2PgIo {
@@ -475,7 +419,6 @@ pub unsafe fn sift_f2_pg_phase_visit_tbl(which: c_int) {
     };
     unsafe { sift_f2_pg_misc_op(&mut io) };
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_my_db() -> u32 {
     let mut io = CSiftF2PgIo {
@@ -485,7 +428,6 @@ pub unsafe fn sift_f2_pg_my_db() -> u32 {
     unsafe { sift_f2_pg_misc_op(&mut io) };
     io.b
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_top_xact_cx() -> *mut c_void {
     let mut io = CSiftF2PgIo {
@@ -495,7 +437,6 @@ pub unsafe fn sift_f2_pg_top_xact_cx() -> *mut c_void {
     unsafe { sift_f2_pg_misc_op(&mut io) };
     io.p1
 }
-
 #[inline]
 pub unsafe fn sift_f2_pg_module_version() -> *const c_char {
     let mut io = CSiftF2PgIo {
@@ -505,7 +446,6 @@ pub unsafe fn sift_f2_pg_module_version() -> *const c_char {
     unsafe { sift_f2_pg_misc_op(&mut io) };
     io.cp1.cast()
 }
-
 pub(crate) unsafe fn serializable_check(
     rel: *mut HostRel,
     snapshot: *mut c_void,
@@ -522,7 +462,6 @@ pub(crate) unsafe fn serializable_check(
         ))
     }
 }
-
 pub unsafe fn sift_f2_pg_ser_op_try(
     rel: *mut HostRel,
     s: *mut c_void,
@@ -544,7 +483,6 @@ pub unsafe fn sift_f2_pg_ser_op_try(
     }
     st
 }
-
 pub unsafe fn sift_f2_pg_sys_rel_gone_try(
     relid: u32,
     rnum: u32,
@@ -562,7 +500,6 @@ pub unsafe fn sift_f2_pg_sys_rel_gone_try(
     }
     st
 }
-
 pub unsafe fn sift_f2_pg_col_meta_shm_try(
     rel: *mut HostRel,
     tot: *mut u64,
@@ -587,7 +524,6 @@ pub unsafe fn sift_f2_pg_col_meta_shm_try(
     }
     st2
 }
-
 pub unsafe fn sift_f2_pg_pd_lock_page_try(
     rel: *mut HostRel,
     blk: u32,
@@ -607,7 +543,6 @@ pub unsafe fn sift_f2_pg_pd_lock_page_try(
     }
     st
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_pg_vm_op_try(
     rel: *mut HostRel,
@@ -648,7 +583,6 @@ pub unsafe fn sift_f2_pg_vm_op_try(
     }
     st
 }
-
 pub unsafe fn sift_f2_pg_upg_op_try(
     op: c_int,
     relid: u32,
@@ -658,7 +592,6 @@ pub unsafe fn sift_f2_pg_upg_op_try(
     out_u64: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let u0_in = if !out_u64.is_null() { *out_u64 } else { 0 };
         let mut io = CSiftF2PgIo {
@@ -679,7 +612,6 @@ pub unsafe fn sift_f2_pg_upg_op_try(
         st
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_pg_def_pth_op_try(
     op: c_int,
@@ -716,7 +648,6 @@ pub unsafe fn sift_f2_pg_def_pth_op_try(
     }
     st
 }
-
 unsafe extern "C" {
     pub fn sift_f2_pg_misc_op(io: *mut CSiftF2PgIo);
     pub fn sift_f2_pg_rel_info(

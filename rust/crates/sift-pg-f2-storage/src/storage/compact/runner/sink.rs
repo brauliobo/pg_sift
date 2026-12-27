@@ -1,13 +1,3 @@
-//! `SinkHost` and `GranuleHost` implementations for `PgCompact`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::format::SIFT_PART_FLAG_BUILT;
-use sift_f2_compact::sink::{FlushAt, GranuleHost, OutStat, RowsStat, SinkHost};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{
     pg_alloc, sift_f2d_alloc_huge, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
     sift_f2d_repalloc_huge,
@@ -39,15 +29,18 @@ use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
 use crate::guard::opt_slice;
 use crate::host::{sift_mem_release_os, sift_mem_used};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::format::SIFT_PART_FLAG_BUILT;
+use sift_f2_compact::sink::{FlushAt, GranuleHost, OutStat, RowsStat, SinkHost};
+use sift_host::SiftError;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
-
 impl SinkHost for PgCompact<'_> {
     type Rows = *mut c_void;
-
     fn new_rows(&mut self) -> Result<Self::Rows, SiftError> {
         let cx = self.job.cx;
         let mspec_ptr = &raw const self.job.mspec;
-        // SAFETY: creates rowbuf in `self.job.cx`.
         unsafe {
             pg_try(move || {
                 let old = sift_f2d_mcxt_switch(cx);
@@ -57,28 +50,20 @@ impl SinkHost for PgCompact<'_> {
             })
         }
     }
-
     fn free_rows(&mut self, rows: Self::Rows) -> Result<(), SiftError> {
-        // SAFETY: frees rowbuf.
         unsafe { pg_try_void(move || sift_rowbuf_free(rows.cast())) }
     }
-
     fn rows_stat(&self, rows: Self::Rows) -> RowsStat {
         let mut st = RowsStat::default();
-        // SAFETY: `rows` is a live `SiftRowBuf`.
         unsafe { sift_compact_rows_stat(rows.cast(), &mut st.n, &mut st.mem_bytes) };
         st
     }
-
     fn at_cap(&mut self, rows: Self::Rows, incoming_rows: i32) -> Result<bool, SiftError> {
-        // SAFETY: queries rowbuf cap.
         Ok(unsafe {
             crate::f2::storage::compact::runner::pg_try::rowbuf_at_cap(rows.cast(), incoming_rows)
         })
     }
-
     fn epoch_of_row(&mut self, rows: Self::Rows, row: i32) -> Result<i64, SiftError> {
-        // SAFETY: computes epoch of `row`.
         Ok(unsafe {
             sift_epoch_of_row(
                 self.job.cut.cast(),
@@ -88,7 +73,6 @@ impl SinkHost for PgCompact<'_> {
             )
         })
     }
-
     fn copy_run(
         &mut self,
         dst: Self::Rows,
@@ -100,7 +84,6 @@ impl SinkHost for PgCompact<'_> {
         let split = self.job.split;
         let cut = self.job.cut;
         let mspec_ptr = &raw const self.job.mspec;
-        // SAFETY: copies rows matching `epoch` and element cap from `src` to `dst`.
         unsafe {
             pg_try(move || {
                 let d = &mut *dst.cast::<CSiftRowBuf>();
@@ -139,19 +122,13 @@ impl SinkHost for PgCompact<'_> {
             })
         }
     }
-
     fn mem_used(&mut self) -> Result<usize, SiftError> {
-        // SAFETY: queries tracked memory bytes.
         Ok(unsafe { sift_mem_used(self.job.mem) })
     }
-
     fn merge_under(&mut self, rows: Self::Rows) -> Result<bool, SiftError> {
-        // SAFETY: checks merge cursor bound.
         Ok(unsafe { sift_compact_merge_under(self.job.merge, rows.cast()) })
     }
-
     fn write_part(&mut self, rows: Self::Rows, at: FlushAt) -> Result<OutStat, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let rb = rows.cast::<CSiftRowBuf>();
             let cx = self.job.cx;
@@ -193,13 +170,11 @@ impl SinkHost for PgCompact<'_> {
             };
             let d = write_res?;
             self.job.pending = d;
-
             let rb_n = (*rb).n as u64;
             let freed_rb = sift_f2c_mem_cx_allocated((*rb).cx, true);
             (*self.job.res).rows_out += rb_n;
             sift_rowbuf_free(rows.cast());
             sift_mem_release_os(freed_rb + freed_sc);
-
             pace_pay()?;
             Ok(OutStat {
                 nbytes: d.nbytes,
@@ -207,7 +182,6 @@ impl SinkHost for PgCompact<'_> {
             })
         }
     }
-
     fn push_output(&mut self, adopt_dicts: bool) -> Result<(), SiftError> {
         let rel = self.job.rel;
         let part_id = self.job.part_id as u32;
@@ -215,7 +189,6 @@ impl SinkHost for PgCompact<'_> {
         let out_pp = self.job.out;
         let nout_p = self.job.nout;
         let pending = self.job.pending;
-        // SAFETY: grows output array if needed, adopts dicts on first output, pushes `pending`.
         unsafe {
             if *nout_p == self.job.cap {
                 self.job.cap = (self.job.cap * 2).max(8);
@@ -249,14 +222,10 @@ impl SinkHost for PgCompact<'_> {
         }
         Ok(())
     }
-
     fn output_rows(&self, i: usize) -> u64 {
-        // SAFETY: `i < *self.job.nout`.
         unsafe { (*(*self.job.out).add(i)).nrows }
     }
-
     fn join_outputs(&mut self, slots: &[usize]) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let c_slots: Vec<c_int> = slots.iter().map(|&s| s as c_int).collect();
             let rel = self.job.rel;
@@ -269,7 +238,6 @@ impl SinkHost for PgCompact<'_> {
             let bounds_hold = self.job.bounds_hold;
             let horizon = crate::f2::storage::abi::base::sift_f2d_xid_horizon_value(self.job.hc);
             let res = self.job.res;
-
             pg_try_void(move || {
                 sift_compact_join_outputs(
                     rel,
@@ -286,9 +254,7 @@ impl SinkHost for PgCompact<'_> {
             })
         }
     }
-
     fn drop_empty_outputs(&mut self, from: usize) -> Result<(), SiftError> {
-        // SAFETY: drops empty outputs starting at `from`.
         unsafe {
             let mut es: CSiftEpochSink = zeroed();
             sift_compact_drop_dead_outputs(
@@ -301,16 +267,12 @@ impl SinkHost for PgCompact<'_> {
         Ok(())
     }
 }
-
 impl GranuleHost for PgCompact<'_> {
     fn merge_next(&mut self) -> Result<Option<usize>, SiftError> {
-        // SAFETY: queries next merge input index.
         let idx = unsafe { sift_compact_merge_next(self.job.merge) };
         Ok(usize::try_from(idx).ok())
     }
-
     fn add_source(&mut self, input: usize) -> Result<(), SiftError> {
-        // SAFETY: `input < ngens`.
         let ins = unsafe { &*self.job.ins.add(input) };
         self.job.sources.push(CSiftGranuleSource {
             part_gen: ins.d.part_gen,
@@ -320,30 +282,23 @@ impl GranuleHost for PgCompact<'_> {
         });
         Ok(())
     }
-
     fn begin_granule(&mut self, input: usize, g: u32) -> Result<u16, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             self.job.outer_cx = sift_f2d_mcxt_switch(self.job.granule_cx);
-
             vac_delay_point()?;
             pace_pay()?;
             Ok((*(*self.job.ins.add(input)).dir.add(g as usize)).nrows)
         }
     }
-
     fn settled_seed(&self, input: usize, g: u32, nrows: u16) -> Vec<u64> {
         let words = self.seeds(input)[g as usize];
-        // SAFETY: granule bitmap holds `ceil(nrows / 64)` u64s.
         unsafe { opt_slice(words, usize::from(nrows).div_ceil(64)) }.to_vec()
     }
-
     fn read_granule(&mut self, input: usize, g: u32) -> Result<i32, SiftError> {
         let rel = self.job.rel;
         let ins = unsafe { self.job.ins.add(input) };
         let view_ptr = &raw mut self.job.view;
         let vers_ptr = &raw mut self.job.vers;
-        // SAFETY: reads granule bytes and opens view + vers in `granule_cx`.
         unsafe {
             pg_try(move || {
                 let gd = (*ins).dir.add(g as usize);
@@ -358,14 +313,12 @@ impl GranuleHost for PgCompact<'_> {
             })
         }
     }
-
     fn probe_row_bytes(&mut self, input: usize) -> Result<usize, SiftError> {
         let mspec_ptr = &raw const self.job.mspec;
         let view_ptr = &raw const self.job.view;
         let vers = self.job.vers;
         let dm = self.job.dm;
         let ins = unsafe { self.job.ins.add(input) };
-        // SAFETY: probes up to 1024 rows to estimate row memory size.
         unsafe {
             pg_try(move || {
                 let probe = sift_rowbuf_new(mspec_ptr.cast());
@@ -387,13 +340,10 @@ impl GranuleHost for PgCompact<'_> {
             })
         }
     }
-
     fn row_counts(&self) -> (u64, u64) {
-        // SAFETY: reads result counters.
         let r = unsafe { &*self.job.res };
         (r.rows_in, r.dead_dropped + r.aborted_dropped)
     }
-
     fn take_slice(
         &mut self,
         input: usize,
@@ -413,7 +363,6 @@ impl GranuleHost for PgCompact<'_> {
         let nrel = self.job.nrel;
         let corr_ptr = &raw mut self.job.corr_buf;
         let fold = self.job.fold;
-        // SAFETY: extracts slice `[r0, r1)`, drops wide cols, captures corrections, applies folds.
         unsafe {
             pg_try(move || {
                 let prev = sift_f2d_mcxt_switch(cx);
@@ -468,7 +417,6 @@ impl GranuleHost for PgCompact<'_> {
             })
         }
     }
-
     fn filter_slice(
         &mut self,
         input: usize,
@@ -487,7 +435,6 @@ impl GranuleHost for PgCompact<'_> {
         let keep_dead = self.job.keep_dead;
         let merge = self.job.merge;
         let settled_ptr = settled.map_or(ptr::null_mut(), <[u64]>::as_mut_ptr);
-        // SAFETY: filters dead/aborted rows and feeds live rows into merge heap.
         unsafe {
             pg_try_void(move || {
                 let mut wide = SiftExtVec {
@@ -519,9 +466,7 @@ impl GranuleHost for PgCompact<'_> {
             })
         }
     }
-
     fn end_granule(&mut self, input: usize, g: u32, last: bool) -> Result<(), SiftError> {
-        // SAFETY: switches back to outer cx, triggers gate on last granule, resets `granule_cx`.
         unsafe {
             sift_f2d_mcxt_switch(self.job.outer_cx);
             let allocd = sift_f2c_mem_cx_allocated(self.job.granule_cx, false);
@@ -538,9 +483,7 @@ impl GranuleHost for PgCompact<'_> {
         }
         Ok(())
     }
-
     fn finish_input(&mut self, input: usize, done: bool) -> Result<(), SiftError> {
-        // SAFETY: marks merge input done and releases non-shared part blocks.
         unsafe {
             *(*self.job.merge).done.add(input) = done;
             let ins = self.job.ins.add(input);

@@ -1,7 +1,4 @@
-//! `sift-ffi` targets of the aggregate planner's host table: sys shm agg exports.
-
 use sift_pg_agg_plan::hooks::SysShmAggExportsHooks;
-
 pub const SYS_SHM_AGG_EXPORTS: SysShmAggExportsHooks = SysShmAggExportsHooks {
     batch_path_rows: crate::sys::shm::agg_join::exports::batch_path_rows,
     child_resno: crate::sys::shm::agg_join::exports::child_resno,

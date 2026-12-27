@@ -1,22 +1,16 @@
 pub use super::column_hooks::*;
 use super::*;
+pub use crate::col::fold_driver::{sift_srcfold_nranges, sift_srcfold_nsets};
 pub use crate::execution_kernels::{sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_mcxt_switch};
 pub use sift_pg_agg_exec::sift_host_current_mcxt;
-
-pub use crate::col::fold_driver::{sift_srcfold_nranges, sift_srcfold_nsets};
-
 #[inline]
 pub unsafe fn sift_col_plan_memo(plan_out: *mut u64) -> *mut HostMemCtx {
-    // SAFETY: forwarded to `col::am::tramps_c::sift_col_plan_memo`.
     unsafe { crate::col::am::tramps_c::sift_col_plan_memo(plan_out).cast() }
 }
-
 #[inline]
 pub unsafe fn sift_scope_time_leaf(cols: *const SiftColDef, ncols: c_int) -> c_int {
-    // SAFETY: forwarded to `col::scope::tramps::sift_scope_time_leaf`.
     unsafe { crate::col::scope::tramps::sift_scope_time_leaf(cols.cast(), ncols) }
 }
-
 pub(crate) use crate::leaf::reader_hooks::{
     allocset_create, col_att_expr_try, col_index_meta_try, col_maint_tick_try, col_scan_note_try,
     col_unit_bridge_may_try, col_unit_split_try, col_view_export_try, colw_alts_try,

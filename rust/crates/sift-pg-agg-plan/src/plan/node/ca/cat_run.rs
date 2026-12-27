@@ -1,6 +1,5 @@
 use crate::plan::node::ca::*;
 unsafe extern "C" {
-
     pub(super) fn sift_ca_numeric(
         arg0: *mut c_void,
         index0: i32,

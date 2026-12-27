@@ -1,23 +1,13 @@
-//! Submodule `exports` of `stage_slice_ffi`, delegating core algorithms to safe
-//! `sift_f2_l0::stage_slice`.
-
+use super::*;
 use sift_f2_l0::stage_slice::{
     stage_del_hash_fill, stage_del_hash_probe, stage_del_hash_size, stage_find_split_perm,
 };
 use sift_pg_base::host_result;
-
-use super::*;
-
-// ---- Non-throwing direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_del_hash_find(
     dh: *const CStageDelHash,
     tid: u64,
 ) -> *const CPendDelRec {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(dh) = dh.as_ref() else {
             return ptr::null();
@@ -30,9 +20,6 @@ pub unsafe extern "C" fn sift_stage_del_hash_find(
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_find_split_perm(
     rb: *const CRowBuf,
@@ -41,7 +28,6 @@ pub unsafe extern "C" fn sift_stage_find_split_perm(
     hi: c_int,
     bound: *const u8,
 ) -> c_int {
-    // SAFETY: `rb`, `perm`, and `bound` are valid for `[0..rb.n]` and `SIFT_BOUND_BYTES`.
     unsafe {
         let Some(rb_ref) = rb.as_ref() else {
             return lo;
@@ -57,11 +43,6 @@ pub unsafe extern "C" fn sift_stage_find_split_perm(
         stage_find_split_perm(keys, perm_s, lo.max(0) as usize, hi.max(0) as usize, &b_arr) as c_int
     }
 }
-
-// ---- Throwing entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_append_slice_perm(
     rb: *const CRowBuf,
     perm: *const c_int,
@@ -72,21 +53,16 @@ pub unsafe fn sift_r3_stage_append_slice_perm(
     out: *mut CStringInfoData,
     raw_len_out: *mut usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = append_slice_perm_impl(&*rb, perm, lo, hi, dels, ndels, &mut *out)?;
         *raw_len_out = l;
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_measure_slice(
     rb: *const CRowBuf,
     out_len: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `rb` is valid.
     let rb = unsafe { &*rb };
     if rb.n == 0 {
         *out_len = 0;
@@ -107,7 +83,6 @@ pub unsafe fn sift_r3_stage_measure_slice(
     *out_len = len;
     Ok(())
 }
-
 fn buffile_write_raw(
     out: *mut sift_abi::HostBufFile,
     data: *const u8,
@@ -115,9 +90,6 @@ fn buffile_write_raw(
 ) -> Result<(), SiftError> {
     unsafe { sift_pg_base::c::buffile_write(out, data, len) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_stream_begin(
     out: *mut sift_abi::HostBufFile,
     fileno: &mut c_int,
@@ -131,16 +103,12 @@ pub unsafe fn sift_r3_stage_stream_begin(
         ndels: 0,
     };
     sift_r3_stage_progress_spill(true);
-    // SAFETY: `out`, `fileno`, `offset` are caller-validated.
     unsafe { host_result!(sift_r3_stage_buffile_tell(out, fileno, offset)) }?;
     let sz = core::mem::size_of::<CStageSliceHdr>();
     buffile_write_raw(out, (&raw const shdr).cast(), sz)?;
     *written_out = sz;
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_stream_chunk(
     rb: *const CRowBuf,
     dels: *const CSliceStageDel,
@@ -148,15 +116,12 @@ pub unsafe fn sift_r3_stage_stream_chunk(
     out: *mut sift_abi::HostBufFile,
     written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `rb` is valid and `dels` holds `ndels` entries.
     let (rb_ref, del_s) = unsafe { (&*rb, raw_slice(dels, ndels.max(0) as usize)) };
     if rb_ref.n == 0 {
         *written_out = 0;
         return Ok(());
     }
-    let mut raw = Vec::new();
-    let mut comp_tmp = Vec::new();
-    let mut payload = Vec::new();
+    let (mut raw, mut comp_tmp, mut payload) = (Vec::new(), Vec::new(), Vec::new());
     let hdr = encode_chunk(
         rb_ref,
         None,
@@ -174,9 +139,6 @@ pub unsafe fn sift_r3_stage_stream_chunk(
     *written_out = hsz + payload.len();
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_stream_end(
     out: *mut sift_abi::HostBufFile,
     written_out: &mut usize,
@@ -188,27 +150,22 @@ pub unsafe fn sift_r3_stage_stream_end(
     *written_out = sz;
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_del_hash_build(
     ended: *const CPendDelRec,
     nended: c_int,
     out: *mut CStageDelHash,
 ) -> Result<(), sift_host::SiftError> {
-    let n = nended.max(0) as usize;
-    let size = stage_del_hash_size(n);
-    let slots_ptr = scope_alloc(size * 4, true)?.cast::<u32>();
-    // SAFETY: `slots_ptr` holds `size` zeroed `u32` entries; `ended` holds `n` records.
-    let (slots, recs) = unsafe { (raw_slice_mut(slots_ptr, size), raw_slice(ended, n)) };
-    stage_del_hash_fill(slots, recs.len(), |i| recs[i].tid);
-    // SAFETY: `out` is valid and writable.
     unsafe {
+        let n = nended.max(0) as usize;
+        let size = stage_del_hash_size(n);
+        let slots_ptr = scope_alloc(size * 4, true)?.cast::<u32>();
+        let (slots, recs) = (raw_slice_mut(slots_ptr, size), raw_slice(ended, n));
+        stage_del_hash_fill(slots, recs.len(), |i| recs[i].tid);
         *out = CStageDelHash {
             ended,
             slots: slots_ptr,
             mask: size - 1,
         };
+        Ok(())
     }
-    Ok(())
 }

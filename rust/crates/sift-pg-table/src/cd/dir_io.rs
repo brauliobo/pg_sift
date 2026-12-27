@@ -1,6 +1,4 @@
-//! Live C-ABI cutover for disk chain writer and directory I/O from
-//! `src/table/f2/col_delta/dir.c`.
-
+use crate::cd::compact::CSiftColDeltaBatch;
 use crate::cd::dir_cov_pg::{
     BLCKSZ, CSiftCdCovHdr, CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaDirHdr,
     CSiftColDeltaPageReader, ERR_LONG, ERR_SHORT, ERR_SPAN, SIFT_CDCOV_PAGE_CAP,
@@ -10,17 +8,14 @@ use crate::cd::dir_cov_pg::{
     sift_col_delta_check_link, sift_col_delta_page_check, sift_r3_cdd_extract_blk_try,
     sift_r3_cdd_page_payload_cap, sift_r3_cdd_read_page_try, sift_rs_decode_cd_page_prev_xids,
 };
+use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::pg_alloc_in;
+use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_LEAVES};
+use crate::leaf::cd_disk::{cdio_append_in_place_try, cdio_dir_newest_data_try};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_base::host_result;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::cd::compact::CSiftColDeltaBatch;
-use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_LEAVES};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_SCOPE;
 #[allow(unused_imports)]
@@ -35,10 +30,7 @@ use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_SCOPE;
 use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME0;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME1;
-
-use crate::leaf::cd_disk::cdio_append_in_place_try;
-use crate::leaf::cd_disk::cdio_dir_newest_data_try;
-
+use sift_pg_base::host_result;
 #[inline]
 const fn anchor_flags_of(page_flags: u16) -> u16 {
     (if (page_flags & SIFT_CDPG_DIRTY_TIME0) != 0 {
@@ -55,11 +47,6 @@ const fn anchor_flags_of(page_flags: u16) -> u16 {
         0
     })
 }
-
-/// Entrypoint for `sift_col_delta_disk_append_in_place`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_disk_append_in_place(
     d: *mut c_void,
     a_ptr: *const CSiftColDeltaAnchor,
@@ -67,7 +54,6 @@ pub unsafe fn sift_rs_col_delta_disk_append_in_place(
     next: u64,
     out_ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (a, b) = (&*a_ptr, &*b_ptr);
         let indexed = (a.flags & SIFT_CDLA_INDEXED_DIR) != 0;
@@ -97,11 +83,6 @@ pub unsafe fn sift_rs_col_delta_disk_append_in_place(
         Ok(())
     }
 }
-
-/// Computes merged XID range and tail anchor flag bits for `parts[0..n)`.
-///
-/// # Safety
-/// `parts`, `lo_out`, `hi_out`, and `tbits_out` must be valid pointers.
 pub unsafe fn sift_rs_cddir_parts_summary(
     parts: *const CSiftColDeltaBatch,
     n: c_int,
@@ -109,15 +90,12 @@ pub unsafe fn sift_rs_cddir_parts_summary(
     hi_out: &mut u64,
     tbits_out: &mut u16,
 ) {
-    let mut lo = 0u64;
-    let mut hi = 0u64;
-    let mut tbits = 0u16;
+    let (mut lo, mut hi, mut tbits) = (0u64, 0u64, 0u16);
     let _ = (
         core::mem::size_of::<CSiftColDeltaAnchor>(),
         ptr::null::<u8>(),
     );
     if !parts.is_null() && n > 0 {
-        // SAFETY: `parts` has `n` entries.
         let slice = unsafe { core::slice::from_raw_parts(parts, n as usize) };
         for p in slice {
             if p.min_xid != 0 && (lo == 0 || p.min_xid < lo) {
@@ -150,11 +128,6 @@ pub unsafe fn sift_rs_cddir_parts_summary(
     *hi_out = hi;
     *tbits_out = tbits;
 }
-
-/// Entrypoint for `sift_cddir_cov_batches_extract`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cddir_cov_batches_extract(
     rel: *mut HostRel,
     blks: *const u32,
@@ -164,11 +137,9 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
     ncov_out: &mut u32,
     cov_out: &mut *mut CSiftCdCoverage,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut all: Vec<CSiftCdCoverage> = Vec::with_capacity((n.max(0) as usize * 4).max(16));
         let mut tmp = [crate::cd::dir_cov_pg::CSiftCdCoverage::default(); SIFT_CDCOV_PAGE_CAP];
-
         for i in 0..n.max(0) {
             let ord = (first_ord + i as u32) as u16;
             let part = &*parts.add(i as usize);
@@ -183,7 +154,6 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
             } else {
                 let mut k_blk = 0u32;
                 let blk = *blks.add(i as usize);
-
                 sift_r3_cdd_extract_blk_try(
                     rel,
                     blk,
@@ -202,29 +172,27 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
         Ok(())
     }
 }
-
 fn merge_cov_to_pg(
     all: &mut [CSiftCdCoverage],
 ) -> Result<(u32, *mut CSiftCdCoverage), sift_host::SiftError> {
-    let nmerged = if all.is_empty() {
-        0
-    } else {
-        // SAFETY: sorts and merges coverage records in-place.
-        unsafe { sift_cddir_cov_sort_merge(all.as_mut_ptr(), all.len() as u32) }
-    };
-    let out_ptr = pg_alloc_in(
-        ptr::null_mut(),
-        (nmerged as usize).max(1) * size_of::<CSiftCdCoverage>(),
-        false,
-    )?
-    .cast::<CSiftCdCoverage>();
-    if nmerged > 0 {
-        // SAFETY: copies merged coverage into PG-allocated buffer.
-        unsafe { ptr::copy_nonoverlapping(all.as_ptr(), out_ptr, nmerged as usize) };
+    unsafe {
+        let nmerged = if all.is_empty() {
+            0
+        } else {
+            sift_cddir_cov_sort_merge(all.as_mut_ptr(), all.len() as u32)
+        };
+        let out_ptr = pg_alloc_in(
+            ptr::null_mut(),
+            (nmerged as usize).max(1) * size_of::<CSiftCdCoverage>(),
+            false,
+        )?
+        .cast::<CSiftCdCoverage>();
+        if nmerged > 0 {
+            ptr::copy_nonoverlapping(all.as_ptr(), out_ptr, nmerged as usize);
+        }
+        Ok((nmerged, out_ptr))
     }
-    Ok((nmerged, out_ptr))
 }
-
 unsafe fn read_cdd_page_checked(
     read_fn: unsafe extern "C" fn(*mut c_void, u32, *mut c_char) -> *const c_char,
     ctx: *mut c_void,
@@ -232,7 +200,6 @@ unsafe fn read_cdd_page_checked(
     page: &mut [u8],
     why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: reads page inside `SIFT_HOST_TRY`.
     unsafe {
         host_result!(sift_r3_cdd_read_page_try(
             read_fn,
@@ -243,11 +210,6 @@ unsafe fn read_cdd_page_checked(
         ))
     }
 }
-
-/// Entrypoint for `sift_cddir_cov_chunk_take`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cddir_cov_chunk_take(
     rel: *mut HostRel,
@@ -260,7 +222,6 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
     take_out: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let payload_cap = sift_r3_cdd_page_payload_cap();
@@ -268,7 +229,6 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
             while take > 1 {
                 let mut ncov = 0u32;
                 let mut cov = ptr::null_mut();
-
                 sift_rs_cddir_cov_batches_extract(
                     rel, blks, parts, take, first_ord, &mut ncov, &mut cov,
                 )?;
@@ -285,7 +245,6 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
                 crate::c::sift_host_free(cov);
                 take = (take / 2).max(1);
             }
-
             sift_rs_cddir_cov_batches_extract(rel, blks, parts, 1, first_ord, ncov_out, cov_out)?;
             *take_out = 1;
             Ok(())
@@ -293,11 +252,6 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Entrypoint for `sift_cddir_cov_promote_entries`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cddir_cov_promote_entries(
     head: u32,
@@ -310,24 +264,19 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
     max_xid: *mut u64,
     why_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut page = vec![0u8; BLCKSZ];
         let mut all: Vec<CSiftCdCoverage> = Vec::with_capacity((n.max(0) as usize * 8).max(16));
         let mut tmp = [crate::cd::dir_cov_pg::CSiftCdCoverage::default(); SIFT_CDCOV_PAGE_CAP];
         let rdr = &*reader;
-        let mut blk = head;
-        let mut why = ptr::null();
-
+        let (mut blk, mut why) = (head, ptr::null());
         for i in (0..n).rev() {
             read_cdd_page_checked(rdr.read, rdr.ctx, blk, &mut page, &mut why)?;
             let p_ptr = page.as_ptr().cast::<c_char>();
             if why.is_null() {
                 why = sift_col_delta_page_check(p_ptr.cast());
             }
-            let mut prev_blk = INVALID_BLOCK_NUMBER;
-            let mut p_min = 0u64;
-            let mut p_max = 0u64;
+            let (mut prev_blk, mut p_min, mut p_max) = (INVALID_BLOCK_NUMBER, 0u64, 0u64);
             sift_rs_decode_cd_page_prev_xids(p_ptr, &mut prev_blk, &mut p_min, &mut p_max);
             if why.is_null() {
                 let expect_prev = if i == 0 {
@@ -347,40 +296,28 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
                 SIFT_CDCOV_PAGE_CAP as u32,
             );
             *entries.add(i as usize) = sift_cddir_entry_of_page(blk, p_ptr);
-
             if *min_xid == 0 || (p_min != 0 && p_min < *min_xid) {
                 *min_xid = p_min;
             }
             if p_max > *max_xid {
                 *max_xid = p_max;
             }
-
             all.extend_from_slice(&tmp[..(k as usize).min(SIFT_CDCOV_PAGE_CAP)]);
             blk = prev_blk;
         }
-
         if !why.is_null() {
             *cov_out = ptr::null_mut();
             *ncov_out = 0;
             *why_out = why;
-
             return Ok(());
         }
         let (nmerged, out_ptr) = merge_cov_to_pg(&mut all)?;
-
         *ncov_out = nmerged;
         *cov_out = out_ptr;
         *why_out = ptr::null();
-
         Ok(())
     }
 }
-
-/// Shared implementation for `sift_cddir_chain_entries` and
-/// `sift_cddir_chain_entries_cov`.
-///
-/// # Safety
-/// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cddir_read_dir_chain(
     anchor_ptr: *const CSiftColDeltaAnchor,
@@ -395,7 +332,6 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
     cov_complete_out: *mut bool,
     why_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (anchor, reader) = (&*anchor_ptr, &*reader_ptr);
         let npages = c_int::from(anchor.npages);
@@ -416,7 +352,6 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
         let mut why: *const c_char = ptr::null();
         let mut filled = npages;
         let mut blk = anchor.delta_head_blkno;
-
         while filled > start && why.is_null() {
             sift_pg_base::pg::check_interrupts()?;
             if blk == INVALID_BLOCK_NUMBER {
@@ -466,7 +401,6 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             if !ent_ptr.is_null() {
                 crate::c::sift_host_free(ent_ptr);
             }
-
             *dir_blks_out = ptr::null_mut();
             *ndir_out = 0;
             if !cov_out.is_null() {
@@ -475,7 +409,6 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
                 *cov_complete_out = false;
             }
             *why_out = why;
-
             return Ok(());
         }
         let blks_pg = if dir_blks.is_empty() {
@@ -486,7 +419,6 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             sift_pg_base::guard::write_slice(p, dir_blks.as_ref());
             p
         };
-
         *dir_blks_out = blks_pg;
         *ndir_out = dir_blks.len() as c_int;
         if want_entries && !entries_out.is_null() {
@@ -521,7 +453,6 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             }
         }
         *why_out = ptr::null();
-
         Ok(())
     }
 }

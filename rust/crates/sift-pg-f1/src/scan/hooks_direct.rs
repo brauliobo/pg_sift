@@ -1,10 +1,5 @@
-//! Direct Rust forwarding replacing former `scan/pg.c` 2-hop C↔Rust bounces.
-
 use super::*;
 use crate::seg::hooks::seg_direct_status;
-
-/// # Safety
-/// Caller upholds `sift_rs_cseg_point_stream_open` pointer contracts.
 #[inline]
 pub unsafe fn cseg_point_stream_open_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -14,7 +9,6 @@ pub unsafe fn cseg_point_stream_open_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_point_stream_open`.
     unsafe {
         seg_direct_status(
             seg,
@@ -26,8 +20,6 @@ pub unsafe fn cseg_point_stream_open_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_point_stream_open_places` pointer contracts.
 #[inline]
 pub unsafe fn cseg_point_stream_open_places_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -37,7 +29,6 @@ pub unsafe fn cseg_point_stream_open_places_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_point_stream_open_places`.
     unsafe {
         seg_direct_status(
             seg,
@@ -49,8 +40,6 @@ pub unsafe fn cseg_point_stream_open_places_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_point_tids` pointer contracts.
 #[inline]
 pub unsafe fn cseg_point_tids_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -63,7 +52,6 @@ pub unsafe fn cseg_point_tids_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_point_tids`.
     unsafe {
         seg_direct_status(
             seg,
@@ -75,8 +63,6 @@ pub unsafe fn cseg_point_tids_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_point_rows` pointer contracts.
 #[inline]
 pub unsafe fn cseg_point_rows_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -88,7 +74,6 @@ pub unsafe fn cseg_point_rows_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_point_rows`.
     unsafe {
         seg_direct_status(
             seg,
@@ -98,8 +83,6 @@ pub unsafe fn cseg_point_rows_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_dict_places` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_places_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -111,7 +94,6 @@ pub unsafe fn cseg_dict_places_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_dict_places`.
     unsafe {
         seg_direct_status(
             seg,
@@ -123,8 +105,6 @@ pub unsafe fn cseg_dict_places_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_dict_codes` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_codes_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -134,7 +114,6 @@ pub unsafe fn cseg_dict_codes_try(
     keys: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_dict_codes`.
     unsafe {
         seg_direct_status(
             seg,
@@ -144,8 +123,6 @@ pub unsafe fn cseg_dict_codes_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_gorder_tids_group_range` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_tids_group_range_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -158,7 +135,6 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_gorder_tids_group_range`.
     unsafe {
         seg_direct_status(
             seg,
@@ -170,8 +146,6 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_gorder_tids_group` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_tids_group_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -186,7 +160,6 @@ pub unsafe fn cseg_gorder_tids_group_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_gorder_tids_group`.
     unsafe {
         seg_direct_status(
             seg,
@@ -198,8 +171,6 @@ pub unsafe fn cseg_gorder_tids_group_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_gorder_tids_keys` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_tids_keys_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -212,7 +183,6 @@ pub unsafe fn cseg_gorder_tids_keys_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_gorder_tids_keys`.
     unsafe {
         seg_direct_status(
             seg,
@@ -224,8 +194,6 @@ pub unsafe fn cseg_gorder_tids_keys_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_gorder_tids_groups` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_tids_groups_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -238,7 +206,6 @@ pub unsafe fn cseg_gorder_tids_groups_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_gorder_tids_groups`.
     unsafe {
         seg_direct_status(
             seg,
@@ -250,8 +217,6 @@ pub unsafe fn cseg_gorder_tids_groups_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_prune` pointer contracts.
 #[inline]
 pub unsafe fn cseg_prune_full_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -264,7 +229,6 @@ pub unsafe fn cseg_prune_full_try(
     sets: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_prune`.
     unsafe {
         seg_direct_status(
             seg,
@@ -274,8 +238,6 @@ pub unsafe fn cseg_prune_full_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_prune_sets` pointer contracts.
 #[inline]
 pub unsafe fn cseg_prune_sets_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -287,7 +249,6 @@ pub unsafe fn cseg_prune_sets_try(
     setcut: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_prune_sets`.
     unsafe {
         seg_direct_status(
             seg,
@@ -299,8 +260,6 @@ pub unsafe fn cseg_prune_sets_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_unit_fill` pointer contracts.
 #[inline]
 pub unsafe fn cseg_unit_fill_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -309,7 +268,6 @@ pub unsafe fn cseg_unit_fill_try(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_unit_fill`.
     unsafe {
         seg_direct_status(
             seg,
@@ -317,8 +275,6 @@ pub unsafe fn cseg_unit_fill_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_dict` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -326,7 +282,6 @@ pub unsafe fn cseg_dict_try(
     out: &mut *mut SiftCDictC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_dict`.
     unsafe {
         seg_direct_status(
             seg,
@@ -334,8 +289,6 @@ pub unsafe fn cseg_dict_try(
         )
     }
 }
-/// # Safety
-/// Caller upholds `sift_rs_cseg_dict_search` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_search_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -344,7 +297,6 @@ pub unsafe fn cseg_dict_search_try(
     out: &mut *mut SiftCDictC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_dict_search`.
     unsafe {
         seg_direct_status(
             seg,

@@ -1,32 +1,22 @@
-//! Live Rust C-ABI cutover for `src/agg/group/spill.c` (bytes, keys, own records, reset).
-
 use crate::abi::agg::CSiftHugeBytes;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
+use crate::abi::vec::{sift_host_alloc_huge, write_err_buf};
+use crate::c::sift_host_check_interrupts;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::hash::table::{InsertKey, ht_probe_insert, reserve, upsert_batch};
+use crate::spill::group_abi::*;
+use crate::spill::group_ops::sift_rs_group_mem_check;
 use crate::spill::rows_abi::AGG_RESET_RECYCLE;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_host::SiftError;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::abi::vec::{sift_host_alloc_huge, write_err_buf};
-use crate::c::sift_host_check_interrupts;
-use crate::spill::group_abi::*;
-use crate::spill::group_ops::sift_rs_group_mem_check;
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
+use sift_host::SiftError;
 pub unsafe extern "C" fn group_group_bytes(g: *const c_void) -> u64 {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let chunk = batch_chunk_cap_impl(g) as u32;
-        let tx_cap = (*g).tx.cap;
-        let code_cap = (*g).code_cap;
-        let gkeys = (*g).gkeys;
+        let (tx_cap, code_cap, gkeys) = ((*g).tx.cap, (*g).code_cap, (*g).gkeys);
         let wb_cap = (*g).wb.cap as u64;
         let agen = (*g).r#gen;
         let mut bytes = tx_cap
@@ -53,11 +43,8 @@ pub unsafe extern "C" fn group_group_bytes(g: *const c_void) -> u64 {
             } else {
                 let ht = &raw const (*set).ht;
                 bytes += ht_bytes(&*ht);
-                let count = (*ht).count;
-                let grow_at = (*ht).grow_at;
-                let capacity = (*ht).capacity;
-                let inline_ext = (*ht).inline_ext;
-                let ext_cap = (*ht).ext_cap;
+                let (count, grow_at, capacity) = ((*ht).count, (*ht).grow_at, (*ht).capacity);
+                let (inline_ext, ext_cap) = ((*ht).inline_ext, (*ht).ext_cap);
                 let ext_stride = (*ht).ext_stride;
                 if count + chunk > grow_at {
                     bytes += 2 * (capacity as u64) * (SIZEOF_SLOT64 + 1);
@@ -70,16 +57,11 @@ pub unsafe extern "C" fn group_group_bytes(g: *const c_void) -> u64 {
         bytes
     }
 }
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_dist_live_bytes(g: *const c_void) -> u64 {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let mut bytes: u64 = 0;
-        let nsets = (*g).nsets;
-        let ndist = (*g).ndist;
+        let mut bytes = 0u64;
+        let (nsets, ndist) = ((*g).nsets, (*g).ndist);
         for s in 0..nsets {
             let set = set_at(g, s);
             let dist = (*set).dstate.dist;
@@ -110,21 +92,14 @@ pub unsafe fn sift_rs_group_dist_live_bytes(g: *const c_void) -> u64 {
         bytes
     }
 }
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_dist_bytes(g: *const c_void) -> u64 {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let cur = sift_rs_group_dist_live_bytes(g.cast());
         let peak = (*g).dist_peak_bytes;
         peak.max(cur)
     }
 }
-
-/// # Safety
-/// All pointer arguments must be valid per the C-ABI contract.
 pub unsafe fn group_slot_keys(
     g: *const c_void,
     set: *const c_void,
@@ -136,22 +111,19 @@ pub unsafe fn group_slot_keys(
 ) {
     let set = set.cast::<CAggSet>();
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: Caller supplies valid pointers to SiftAggGroup, AggSet, slot, and output arrays.
     unsafe {
         *nulls = 0;
-        let nk = (*set).nk;
-        let kidx = (*set).kidx.as_ptr();
+        let (nk, kidx) = ((*set).nk, (*set).kidx.as_ptr());
         for i in 0..nk {
             let k = *kidx.add(i as usize);
             *str_in.add(k as usize) = SiftAggStrIn::default();
         }
-        let packed = (*set).packed;
-        let wide = (*set).wide;
+        let (packed, wide) = ((*set).packed, (*set).wide);
         if packed {
             let pack = (&raw const (*set).pack).cast::<c_void>();
             let skey = (&raw const (*s.cast::<CSiftAggSlot64>()).key).cast::<c_void>();
             for i in 0..nk {
-                let mut x: i64 = 0;
+                let mut x = 0i64;
                 if !sift_pack_get(pack.cast(), skey.cast(), i, &mut x) {
                     *nulls |= 1u64 << i;
                 }
@@ -164,7 +136,7 @@ pub unsafe fn group_slot_keys(
             *key.add(k0 as usize) = *skey;
             *nulls = u64::from(*skey.add(1) != 0);
         } else {
-            let mut wlen: u32 = 0;
+            let mut wlen = 0u32;
             let mut p = ht_wide_key(s, &mut wlen);
             let key_nulls: u64 = (*s.cast::<CSiftAggSlot64>()).key[1];
             *nulls = key_nulls;
@@ -175,7 +147,7 @@ pub unsafe fn group_slot_keys(
                     continue;
                 }
                 if sift_r3_sp_agg_class(key_typid(spec, k)) == (SAGG_C_TEXT as i32) {
-                    let mut n: u32 = 0;
+                    let mut n = 0u32;
                     ptr::copy_nonoverlapping(p, (&raw mut n).cast::<u8>(), 4);
                     *str_in.add(k as usize) = SiftAggStrIn {
                         p: p.add(4).cast::<c_char>(),
@@ -183,7 +155,7 @@ pub unsafe fn group_slot_keys(
                     };
                     p = p.add(4 + n as usize);
                 } else {
-                    let mut v: i64 = 0;
+                    let mut v = 0i64;
                     ptr::copy_nonoverlapping(p, (&raw mut v).cast::<u8>(), 8);
                     *key.add(k as usize) = v;
                     p = p.add(8);
@@ -192,7 +164,6 @@ pub unsafe fn group_slot_keys(
         }
     }
 }
-
 pub(crate) unsafe fn prepare_inline_key(
     g: *mut CSiftAggGroup,
     set: *const CAggSet,
@@ -246,7 +217,6 @@ pub(crate) unsafe fn group_slot_of(
     str_in: *const SiftAggStrIn,
     nulls: u64,
 ) -> Result<*mut CSiftAggSlot64, SiftError> {
-    // SAFETY: The set selects valid keys, and the group owns the scratch arrays.
     unsafe {
         reserve(&mut *ht, 1)?;
         let nk = (*set).nk as usize;
@@ -279,7 +249,6 @@ pub(crate) unsafe fn group_slot_of(
         Ok((*g).slots[0])
     }
 }
-
 pub(crate) unsafe fn group_keys_put(
     g: *mut CSiftAggGroup,
     set: *const CAggSet,
@@ -289,11 +258,9 @@ pub(crate) unsafe fn group_keys_put(
     out: *mut CSiftHugeBytes,
 ) -> Result<u64, sift_host::SiftError> {
     use crate::leaf::append_bytes;
-    // SAFETY: kidx names valid entries in both key arrays, and out owns its byte storage.
     unsafe {
         let mut hash = aggk_hash1(nulls);
-        let set = &*set;
-        let gkeys = (*g).gkeys;
+        let (set, gkeys) = (&*set, (*g).gkeys);
         for (i, &k) in set.kidx[..set.nk as usize].iter().enumerate() {
             if nulls & (1 << i) != 0 {
                 continue;
@@ -322,7 +289,6 @@ pub(crate) unsafe fn group_keys_put(
         Ok(hash)
     }
 }
-
 pub(crate) unsafe fn group_keys_take(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -330,7 +296,6 @@ pub(crate) unsafe fn group_keys_take(
     nulls: u64,
     p: *mut *const c_char,
 ) -> Result<*mut CSiftAggSlot64, SiftError> {
-    // SAFETY: The spill cursor points into a record encoded with this set's key types.
     unsafe {
         let mut at = *p;
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
@@ -357,9 +322,7 @@ pub(crate) unsafe fn group_keys_take(
         group_slot_of(g, set, ht, key.as_ptr(), strings.as_ptr(), nulls)
     }
 }
-
 unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
-    // SAFETY: ext points to a valid state block of g.
     unsafe {
         let spec = g.spec;
         let off: *const u32 = g.off;
@@ -382,14 +345,12 @@ unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
         -1
     }
 }
-
 unsafe fn record_text(
     g: &CSiftAggGroup,
     states: *const u8,
     mut base: *const c_char,
     i: i32,
 ) -> *const c_char {
-    // SAFETY: states and base point into a serialized own record.
     unsafe {
         let spec = g.spec;
         let off: *const u32 = g.off;
@@ -402,9 +363,7 @@ unsafe fn record_text(
         base
     }
 }
-
 unsafe fn set_from_shape(shape: *const c_void) -> *mut CAggSet {
-    // SAFETY: These spill callbacks receive the embedded CAggSet.shape.
     unsafe {
         shape
             .byte_sub(core::mem::offset_of!(CAggSet, shape))
@@ -412,9 +371,6 @@ unsafe fn set_from_shape(shape: *const c_void) -> *mut CAggSet {
             .cast()
     }
 }
-
-/// # Safety
-/// `sh`, `ht`, `put_fn`, `arg`, `err` must be valid per the C-ABI contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_group_own_flush(
     sh: *const c_void,
@@ -424,14 +380,10 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ht = ht.cast::<CSiftSaltedHT>();
-    // SAFETY: sh points to AggSet.shape; all PG calls go through SIFT_HOST_TRY trampolines.
     unsafe {
         let set = set_from_shape(sh);
         let owner = (*set).owner;
-        let g = owner;
-        let spec = (*owner).spec;
-        let stride = (*owner).stride;
-        let off = (*owner).off;
+        let (g, spec, stride, off) = (owner, (*owner).spec, (*owner).stride, (*owner).off);
         let agen = (*owner).r#gen;
         let naggs = (*(*owner).spec).naggs;
         let mut out_hb = core::mem::MaybeUninit::<CSiftHugeBytes>::uninit();
@@ -439,14 +391,13 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
         crate::try_status!(sift_r3_sp_hbytes_init_cur(out_ptr, err));
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
         let mut str_in = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
-        let cap = (*ht).capacity;
-        let slots = (*ht).slots;
+        let (cap, slots) = ((*ht).capacity, (*ht).slots);
         let mut idx = ht_next_occupied(&*ht, 0);
         while idx < cap {
             crate::try_status!(sift_host_check_interrupts(err));
             let s = slots.add(idx as usize).cast::<c_void>();
             let ext = ht_ext(ht, s.cast());
-            let mut nulls: u64 = 0;
+            let mut nulls = 0u64;
             group_slot_keys(
                 g.cast(),
                 set.cast(),
@@ -546,9 +497,6 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
         sift_r3_sp_hbytes_free(out_ptr, err)
     }
 }
-
-/// # Safety
-/// `sh`, `m`, `rec`, `err` must be valid per the C-ABI contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_group_own_merge(
     sh: *const c_void,
@@ -556,14 +504,13 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
     rec: *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: sh points to AggSet.shape; m points to SiftRecMerge; rec is an OWN_REC.
     unsafe {
         let set = set_from_shape(sh);
         let owner = (*set).owner;
         let stride = (*owner).stride;
         let agen = (*owner).r#gen;
         let naggs = (*(*owner).spec).naggs;
-        let mut nulls: u64 = 0;
+        let mut nulls = 0u64;
         ptr::copy_nonoverlapping(rec.add(16), (&raw mut nulls).cast::<u8>(), 8);
         let merge = &mut *m.cast::<crate::abi::vec::CSiftRecMerge>();
         let m_ht = merge.ht;
@@ -651,9 +598,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
         sift_rs_group_mem_check(owner.cast(), false, err)
     }
 }
-
 pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g points to a valid SiftAggGroup; all PG calls wrapped in SIFT_HOST_TRY.
     unsafe {
         if (*g).spilled {
             return Err(sift_host::SiftError::Invariant {
@@ -665,8 +610,7 @@ pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host
                 msg: "a state was recycled before its grouping sets were summed".into(),
             });
         }
-        let nsets = (*g).nsets;
-        let spec = (*g).spec;
+        let (nsets, spec) = ((*g).nsets, (*g).spec);
         let naggs = (*spec).naggs;
         for s in 0..nsets {
             let set = set_at_mut(g, s);
@@ -689,9 +633,6 @@ pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host
         Ok(())
     }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_reset_state(
     g: *mut c_void,
     mode: c_int,
@@ -699,12 +640,10 @@ pub unsafe fn sift_rs_group_reset_state(
 ) -> SiftStatus {
     unsafe { crate::common::status(native_group_reset_state(g.cast(), mode), err) }
 }
-
 pub(crate) unsafe fn native_group_reset_state(
     g: *mut CSiftAggGroup,
     mode: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let codes_in_flight = (*g).codes_in_flight;
         if mode != AGG_RESET_SPILL && codes_in_flight {
@@ -716,16 +655,13 @@ pub(crate) unsafe fn native_group_reset_state(
         if mode == AGG_RESET_RECYCLE as i32 {
             recycle_sets(g)?;
         } else if mode == AGG_RESET_EXPORT as i32 {
-            let fold = (*g).fold;
-            let fold_off = (*g).fold_off;
+            let (fold, fold_off) = ((*g).fold, (*g).fold_off);
             let folded = fold >= 0 && !fold_off;
-            let budget = (*g).budget;
-            let dist_budget = (*g).dist_budget;
+            let (budget, dist_budget) = ((*g).budget, (*g).dist_budget);
             let avail = budget.saturating_sub(dist_budget);
             let nsets = (*g).nsets;
             let div = if folded { 1 } else { nsets.max(1) } as u64;
-            let room = avail / div / 2;
-            let stride = (*g).stride;
+            let (room, stride) = (avail / div / 2, (*g).stride);
             let cap = prevpower2_32(
                 (SIFT_HT_MIN_SLOTS as u64)
                     .max((room / (SIZEOF_SLOT64 + 1 + stride as u64)).min(SIFT_SPILL_LOCAL_CAP))
@@ -762,22 +698,18 @@ pub(crate) unsafe fn native_group_reset_state(
         }
     }
 }
-
 pub unsafe fn values_reset(g: *mut CSiftAggGroup, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::common::status(native_values_reset(g), err) }
 }
-
 pub(crate) unsafe fn native_values_reset(
     g: *mut CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let nsets = (*g).nsets;
         for s in 0..nsets {
             let set = set_at(g, s);
             let cmp: *const c_void = (*set).cmp.cast();
-            let nk = (*set).nk;
-            let cnt = (*set).ht.count;
+            let (nk, cnt) = ((*set).nk, (*set).ht.count);
             if !cmp.is_null() || (nk > 0 && cnt > 0) {
                 return Ok(());
             }
@@ -785,15 +717,11 @@ pub(crate) unsafe fn native_values_reset(
         native_group_reset_state(g, AGG_RESET_SPILL)
     }
 }
-
-/// # Safety
-/// `sh`, `err` must be valid per the C-ABI contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_group_own_begin(
     sh: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: sh points to AggSet.shape.
     unsafe {
         let set = set_from_shape(sh);
         let owner = (*set).owner;
@@ -801,12 +729,8 @@ pub unsafe extern "C" fn sift_rs_group_own_begin(
         values_reset(g, err)
     }
 }
-
-/// # Safety
-/// `sh` must be valid per the C-ABI contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_group_own_held(sh: *const c_void) -> u64 {
-    // SAFETY: sh points to AggSet.shape.
     unsafe {
         let set = set_from_shape(sh);
         let owner = (*set).owner;

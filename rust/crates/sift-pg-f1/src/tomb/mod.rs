@@ -1,5 +1,3 @@
-//! Format 1 tombstone log, iterator, journal, verdict, and rewrite modules.
-
 pub mod abi;
 pub mod entry;
 pub mod iter;

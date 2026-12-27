@@ -1,27 +1,17 @@
-//! FFI bridge for `sift-f2-compact::root_cache::RootCache`
-//! backing `src/col/f2/compact/transform_root_cache.c`.
-
+use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, INVALID_BLOCK_NUMBER, pg_alloc};
 use crate::f2::storage::common::compact_visit;
+use crate::f2::storage::common::{invalid_err, oom_err};
+pub use crate::f2::storage::compact::xform::{CSiftTransformDirHdr, CSiftTransformRoot};
+use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
-use sift_f2_compact::visit::CompactVisit;
-
+pub use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_f2_compact::root_cache::{
     CacheExtent, PinnedRootRef, RelLocator, RootCache, RootPinId, ScopeRefKey,
 };
+use sift_f2_compact::visit::CompactVisit;
 use sift_f2_compact::xform_wire::RootParseErr;
-
-use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, INVALID_BLOCK_NUMBER, pg_alloc};
-use crate::f2::storage::common::{invalid_err, oom_err};
-use crate::guard::opt_slice;
-
-pub use sift_abi::ffi::CSiftManifestScopeRef;
-
-pub use crate::f2::storage::compact::xform::CSiftTransformRoot;
-
-pub use crate::f2::storage::compact::xform::CSiftTransformDirHdr;
-
 /// C-ABI mirror of `SiftTransformDirEntry` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -32,23 +22,18 @@ pub struct CSiftTransformDirEntry {
     pub flags: u32,
     pub manifest_after: u64,
 }
-
 pub use crate::f2::storage::compact::xform::CSiftTransformOutEntry;
-
 /// C-ABI mirror of `SiftTransformRootView` (96 bytes).
 pub use crate::f2::storage::compact::xform::CSiftTransformRootView;
-
 const _: () = assert!(core::mem::size_of::<CSiftManifestScopeRef>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftTransformRoot>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftTransformDirHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftTransformDirEntry>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftTransformOutEntry>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftTransformRootView>() == 96);
-
 thread_local! {
     static ROOT_CACHE: RefCell<RootCache> = RefCell::new(RootCache::new());
 }
-
 #[inline]
 fn to_locator(loc: &CRelFileLocator) -> RelLocator {
     RelLocator {
@@ -57,7 +42,6 @@ fn to_locator(loc: &CRelFileLocator) -> RelLocator {
         rel_number: loc.rel_number,
     }
 }
-
 #[inline]
 fn to_scope_key(r: &CSiftManifestScopeRef) -> ScopeRefKey {
     ScopeRefKey {
@@ -68,7 +52,6 @@ fn to_scope_key(r: &CSiftManifestScopeRef) -> ScopeRefKey {
         meta_gen: r.meta_gen,
     }
 }
-
 #[inline]
 fn from_scope_key(r: &ScopeRefKey) -> CSiftManifestScopeRef {
     CSiftManifestScopeRef {
@@ -79,11 +62,6 @@ fn from_scope_key(r: &ScopeRefKey) -> CSiftManifestScopeRef {
         meta_gen: r.meta_gen,
     }
 }
-
-/// Writes `PinnedRootRef` fields into `out` and optionally copies cached extents via `pg_alloc`.
-///
-/// # Safety
-/// `out` must be null or writable. `ext_out`/`next_out` must be null or writable.
 unsafe fn write_pinned_outputs(
     pinned: &PinnedRootRef<'_>,
     ref_out: *mut CSiftManifestScopeRef,
@@ -92,7 +70,6 @@ unsafe fn write_pinned_outputs(
     next_out: *mut c_int,
     pin_id_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         compact_visit(CompactVisit::PinRootEntry);
         if !ref_out.is_null() {
@@ -114,7 +91,6 @@ unsafe fn write_pinned_outputs(
                         nblocks: e.nblocks,
                     };
                 }
-
                 *ext_out = dst;
                 *next_out = n as c_int;
             } else {
@@ -123,8 +99,7 @@ unsafe fn write_pinned_outputs(
             }
         }
         if !view_out.is_null() {
-            let base = pinned.raw.as_ptr();
-            let l = pinned.layout;
+            let (base, l) = (pinned.raw.as_ptr(), pinned.layout);
             {
                 let mut root = CSiftTransformRoot::default();
                 ptr::copy_nonoverlapping(
@@ -161,25 +136,14 @@ unsafe fn write_pinned_outputs(
         Ok(())
     }
 }
-
-/// Returns the oldest evictable tick in the per-backend `RootCache`.
-///
-/// # Safety
-/// `tick_out` must be writable.
 pub(crate) unsafe fn sift_rs_rcache_oldest(tick_out: *mut u64) -> Result<(), sift_host::SiftError> {
     if tick_out.is_null() {
         return Err(invalid_err("null tick_out"));
     }
     let oldest = ROOT_CACHE.with(|c| c.borrow().oldest_evictable_tick());
-    // SAFETY: `tick_out` is non-null.
     unsafe { *tick_out = oldest };
     Ok(())
 }
-
-/// Evicts the oldest unpinned entry from the per-backend `RootCache`.
-///
-/// # Safety
-/// `evicted_out` must be writable.
 pub(crate) unsafe fn sift_rs_rcache_evict_one(
     evicted_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -187,15 +151,9 @@ pub(crate) unsafe fn sift_rs_rcache_evict_one(
         return Err(invalid_err("null evicted_out"));
     }
     let evicted = ROOT_CACHE.with(|c| c.borrow_mut().evict_one());
-    // SAFETY: `evicted_out` is non-null.
     unsafe { *evicted_out = evicted };
     Ok(())
 }
-
-/// Returns total cached bytes in the per-backend `RootCache`.
-///
-/// # Safety
-/// `bytes_out` must be writable.
 pub(crate) unsafe fn sift_rs_rcache_bytes(
     bytes_out: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
@@ -203,12 +161,9 @@ pub(crate) unsafe fn sift_rs_rcache_bytes(
         return Err(invalid_err("null bytes_out"));
     }
     let bytes = ROOT_CACHE.with(|c| c.borrow().total_bytes());
-    // SAFETY: `bytes_out` is non-null.
     unsafe { *bytes_out = bytes };
     Ok(())
 }
-
-/// Releases one pin on a cached `TransformRoot` entry.
 pub(crate) fn sift_rs_rcache_pin_release(
     pin_id: u64,
     tick: u64,
@@ -216,18 +171,10 @@ pub(crate) fn sift_rs_rcache_pin_release(
     ROOT_CACHE.with(|c| c.borrow_mut().release_pin(RootPinId(pin_id), tick));
     Ok(())
 }
-
-/// Direct C-ABI export of `sift_transform_root_cache_invalidate` (`transform_root_cache.c`).
-///
 pub fn sift_transform_root_cache_invalidate(locator: &CRelFileLocator) {
     let loc = to_locator(&*locator);
     ROOT_CACHE.with(|c| c.borrow_mut().invalidate(loc));
 }
-
-/// Repoints a cached entry after a root relocation, or invalidates on mismatch.
-///
-/// # Safety
-/// `locator`, `old_ref`, and `new_ref` must be non-null valid pointers.
 pub(crate) unsafe fn sift_rs_rcache_repoint(
     locator: *const CRelFileLocator,
     old_ref: *const CSiftManifestScopeRef,
@@ -236,7 +183,6 @@ pub(crate) unsafe fn sift_rs_rcache_repoint(
     if locator.is_null() || old_ref.is_null() || new_ref.is_null() {
         return Err(invalid_err("null repoint arg"));
     }
-    // SAFETY: pointers validated non-null above.
     let (loc, oref, nref) = unsafe { (&*locator, &*old_ref, &*new_ref) };
     ROOT_CACHE.with(|c| {
         c.borrow_mut().repoint(
@@ -249,11 +195,6 @@ pub(crate) unsafe fn sift_rs_rcache_repoint(
     });
     Ok(())
 }
-
-/// Fast-path cache lookup by `(locator, scope_dir_gen, scope_dir_blk)`.
-///
-/// # Safety
-/// Output pointers must be valid or null where optional.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_rcache_lookup_fast(
     locator: *const CRelFileLocator,
@@ -267,7 +208,6 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_fast(
     pin_id_out: &mut u64,
     hit_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if locator.is_null() || hit_out.is_null() {
             return Err(invalid_err("null lookup_fast arg"));
@@ -285,11 +225,6 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_fast(
         })
     }
 }
-
-/// Secondary cache lookup by `(locator, header_blk, meta_gen)`.
-///
-/// # Safety
-/// Output pointers must be valid or null where optional.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
     locator: *const CRelFileLocator,
@@ -305,7 +240,6 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
     pin_id_out: &mut u64,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if locator.is_null() {
             return Err(invalid_err("null lookup_ref arg"));
@@ -335,9 +269,6 @@ pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
         })
     }
 }
-
-/// Computes estimated entry bytes for `sift_cache_room` before installing.
-///
 pub(crate) fn sift_rs_rcache_est_bytes(
     raw_len: u64,
     nroot_ext: c_int,
@@ -347,13 +278,6 @@ pub(crate) fn sift_rs_rcache_est_bytes(
     *bytes_out = est;
     Ok(())
 }
-
-/// Validates and installs a `TransformRoot` byte slice into the per-backend `RootCache`.
-///
-/// `rc_out`: 0 = ok, 1 = bad magic/short, 2 = bad version (`*ver_out`), 3 = truncated, 4 = bad len.
-///
-/// # Safety
-/// `locator`, `sref`, `rc_out`, `ver_out` must be valid; `raw` must hold `raw_len` bytes when non-null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_rcache_install(
     locator: *const CRelFileLocator,
@@ -372,15 +296,12 @@ pub(crate) unsafe fn sift_rs_rcache_install(
     rc_out: *mut c_int,
     ver_out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if locator.is_null() || sref.is_null() || rc_out.is_null() || ver_out.is_null() {
             return Err(invalid_err("null rcache_install arg"));
         }
-
         *rc_out = 0;
         *ver_out = 0;
-
         if raw.is_null() || raw_len < core::mem::size_of::<CSiftTransformRoot>() as u64 {
             *rc_out = 1;
             return Ok(());
@@ -397,7 +318,6 @@ pub(crate) unsafe fn sift_rs_rcache_install(
                 nblocks: e.nblocks,
             })
             .collect();
-
         ROOT_CACHE.with(|c| {
             let mut cache = c.borrow_mut();
             match cache.install(
@@ -420,7 +340,6 @@ pub(crate) unsafe fn sift_rs_rcache_install(
                         ptr::null_mut(),
                         pin_id_out,
                     )?;
-
                     Ok(())
                 }
                 Ok(None) => Ok(()),
@@ -431,7 +350,6 @@ pub(crate) unsafe fn sift_rs_rcache_install(
                 Err(RootParseErr::UnsupportedVersion(v)) => {
                     *rc_out = 2;
                     *ver_out = v;
-
                     Ok(())
                 }
                 Err(RootParseErr::Truncated) => {

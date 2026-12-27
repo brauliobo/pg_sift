@@ -1,22 +1,5 @@
-//! Rust implementation of `tail_a` (`key_push`, `mark_join`, `filter`,
-//! `prednorm`, `union_buckets`), replacing `src/host_pg/agg_plan_pl_tail_a.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-
-use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
-use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
-use sift_host::SiftError;
-use sift_planner::plan_tail::freg_commit_slot;
-use sift_planner::plan_tail::is_xflag_vatt;
-use sift_planner::plan_tail::plan_presence_qual;
-
 use crate::hooks::sift_like_longest_run;
-use crate::plan::tail::plan::upsert_fcol_rs;
-
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, CSiftAggCompileSnap, REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_LIKE_INFIX_MIN,
@@ -25,46 +8,18 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, single_rel_query_impl, sort_clause_impl,
 };
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::bms_is_member;
-use crate::plan::bridge::pg::bms_make_singleton;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::lappend_int;
-use crate::plan::bridge::pg::lappend_oid;
-use crate::plan::bridge::pg::lcons;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make1_int;
-use crate::plan::bridge::pg::list_make1_oid;
-use crate::plan::bridge::pg::list_make2;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_nth_int;
-use crate::plan::bridge::pg::list_nth_oid;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_alias;
-use crate::plan::bridge::pg::make_and_qual;
-use crate::plan::bridge::pg::make_ands_explicit;
-use crate::plan::bridge::pg::make_bool_const;
-use crate::plan::bridge::pg::make_const;
-use crate::plan::bridge::pg::make_int4_const;
-use crate::plan::bridge::pg::make_int8_const;
-use crate::plan::bridge::pg::make_null_test;
-use crate::plan::bridge::pg::make_opclause;
-use crate::plan::bridge::pg::make_rtr;
-use crate::plan::bridge::pg::make_string_node;
-use crate::plan::bridge::pg::make_tlist_entry;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::pstrdup_bytes;
-use crate::plan::bridge::pg::rt_fetch;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::pg::{
+    bms_is_empty, bms_is_member, bms_make_singleton, copy_object, expr_type_mod_coll, lappend,
+    lappend_int, lappend_oid, lcons, list_len, list_make1, list_make1_int, list_make1_oid,
+    list_make2, list_nth, list_nth_int, list_nth_oid, list_to_vec, make_alias, make_and_qual,
+    make_ands_explicit, make_bool_const, make_const, make_int4_const, make_int8_const,
+    make_null_test, make_opclause, make_rtr, make_string_node, make_tlist_entry, make_var,
+    pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add,
+};
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::INDEX_VAR;
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -73,10 +28,16 @@ use crate::plan::qual::exports::{sift_agg_contains_quals, sift_agg_json_presence
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::rewrites::flat::run_key_eq;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
+use crate::plan::tail::plan::upsert_fcol_rs;
 use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
-
+use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
+use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
+use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
+use sift_host::SiftError;
+use sift_planner::plan_tail::{freg_commit_slot, is_xflag_vatt, plan_presence_qual};
 fn add_mark_group_key(g: u64, rti: u32, inner: u64) -> Result<u64, SiftError> {
     let mut tl = node_get(1, g, 0)[3];
     let resno = (list_len(tl) + 1) as i16;
@@ -99,7 +60,6 @@ fn add_mark_group_key(g: u64, rti: u32, inner: u64) -> Result<u64, SiftError> {
     node_set(1, g, 7, gc, 0);
     Ok(pg_try(28, &[u64::from(rti), key, 0, 0, 5])?[0])
 }
-
 #[allow(clippy::too_many_arguments)]
 fn build_grouped_sub(
     g: u64,
@@ -168,7 +128,6 @@ fn build_grouped_sub(
     node_set(15, rte, 8, make_alias(b"sift_mark", names)?, 0);
     Ok((on, mark_col))
 }
-
 fn unnest_left_join_impl(
     q: u64,
     sl: u64,
@@ -236,9 +195,7 @@ fn unnest_left_join_impl(
     node_set(19, mark, 0, bms_make_singleton(jrti)?, 0);
     Ok([make_null_test(mark, true, -1)?, 1, 0, 0])
 }
-
 fn presence_qual(p: *mut CAggPlan, c: u64) -> Result<u64, SiftError> {
-    // SAFETY: `p` is valid.
     let ap = unsafe { &*p };
     let is_bt = tag_of(c) == TAG_BOOL_TEST;
     let bt_type = if is_bt {
@@ -276,9 +233,7 @@ fn presence_qual(p: *mut CAggPlan, c: u64) -> Result<u64, SiftError> {
     )?;
     index_qual_impl(p, op)
 }
-
 fn filter_qual(p: *mut CAggPlan, c: u64) -> Result<u64, SiftError> {
-    // SAFETY: `p` is valid.
     let ap = unsafe { &*p };
     let on_elem = if !ap.elem_rel.is_null() {
         let erelid = (node_get(48, p2u(ap.elem_rel), 0)[0] & 0xFFFF) as i32;
@@ -302,7 +257,6 @@ fn filter_qual(p: *mut CAggPlan, c: u64) -> Result<u64, SiftError> {
     let jt = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), c, true, true)?;
     index_qual_impl(p, jt)
 }
-
 fn derived_qual(p: *mut CAggPlan, e: u64) -> Result<u64, SiftError> {
     if expr_type_mod_coll(e)?.0 != BOOLOID {
         return Ok(0);
@@ -311,7 +265,6 @@ fn derived_qual(p: *mut CAggPlan, e: u64) -> Result<u64, SiftError> {
     if !crate::plan::cte::cols_api::pg_derived_col_rs(p2u(p), e, false, p2u(&raw mut col))? {
         return Ok(0);
     }
-    // SAFETY: `p` is valid.
     let slot = upsert_fcol_rs(unsafe { &mut (*p).spec }, &col);
     if slot == 0 {
         return Ok(0);
@@ -321,7 +274,6 @@ fn derived_qual(p: *mut CAggPlan, e: u64) -> Result<u64, SiftError> {
     node_set(22, bt, 26, 0, 0);
     Ok(bt)
 }
-
 fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<u64, SiftError> {
     let snap_cell = core::cell::RefCell::new(unsafe {
         MaybeUninit::<CSiftAggCompileSnap>::zeroed().assume_init()
@@ -387,56 +339,56 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<u64, SiftE
     run_plan_tail_entry(entry, &host, &[clause], &mut out)?;
     Ok(out[0])
 }
-
 pub fn tests_bool_qual_impl(p: *mut CAggPlan, clause: u64) -> Result<u64, SiftError> {
     run_filter_pt(18, p, clause)
 }
-
 pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i32>, SiftError> {
-    let (ok, nf) = placeholder_values_impl(p, filter)?;
-    if !ok {
-        return Ok(None);
-    }
-    filter = nf;
-    let mut snap: CSiftAggCompileSnap = unsafe { MaybeUninit::zeroed().assume_init() };
-    let _ = invoke::compile_snapshot(p2u(p), p2u(&raw mut snap))?;
-    let orig = filter;
-    filter = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), orig, false, true)?;
-    let mut quals = run_filter_pt(19, p, filter)?;
-    let mut reg_res = if quals != 0 {
-        invoke::register_qual(p2u(p), quals)?
-    } else {
-        Default::default()
-    };
-    if quals == 0 || reg_res.ok == 0 {
-        crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
+    unsafe {
+        let (ok, nf) = placeholder_values_impl(p, filter)?;
+        if !ok {
+            return Ok(None);
+        }
+        filter = nf;
+        let mut snap: CSiftAggCompileSnap = MaybeUninit::zeroed().assume_init();
+        let _ = invoke::compile_snapshot(p2u(p), p2u(&raw mut snap))?;
+        let orig = filter;
         filter = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), orig, false, true)?;
-        let dq = derived_qual(p, filter)?;
-        quals = if dq != 0 { list_make1(dq)? } else { 0 };
-        reg_res = if quals != 0 {
+        let mut quals = run_filter_pt(19, p, filter)?;
+        let mut reg_res = if quals != 0 {
             invoke::register_qual(p2u(p), quals)?
         } else {
             Default::default()
         };
         if quals == 0 || reg_res.ok == 0 {
             crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
-            return Ok(None);
+            filter =
+                crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), orig, false, true)?;
+            let dq = derived_qual(p, filter)?;
+            quals = if dq != 0 { list_make1(dq)? } else { 0 };
+            reg_res = if quals != 0 {
+                invoke::register_qual(p2u(p), quals)?
+            } else {
+                Default::default()
+            };
+            if quals == 0 || reg_res.ok == 0 {
+                crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
+                return Ok(None);
+            }
         }
+        let ap = &mut *p;
+        let Some((append_new, fclause)) =
+            freg_commit_slot(reg_res.id as i64 as i32, ap.spec.nfilters)
+        else {
+            crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
+            return Ok(None);
+        };
+        if append_new {
+            ap.spec.filter = u2p(lappend(p2u(ap.spec.filter), quals)?);
+            ap.spec.nfilters += 1;
+        }
+        Ok(Some(fclause))
     }
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &mut *p };
-    let Some((append_new, fclause)) = freg_commit_slot(reg_res.id as i64 as i32, ap.spec.nfilters)
-    else {
-        crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
-        return Ok(None);
-    };
-    if append_new {
-        ap.spec.filter = u2p(lappend(p2u(ap.spec.filter), quals)?);
-        ap.spec.nfilters += 1;
-    }
-    Ok(Some(fclause))
 }
-
 fn build_or_saop_from_vals(
     key: u64,
     opno: u32,
@@ -505,7 +457,6 @@ fn build_or_saop_from_vals(
     let arrconst = make_const(arrtype, ctm, ccoll, -1, arr, false, false)?;
     crate::plan::bridge::pg::make_saop_node(opno, inputcollid, key, arrconst)
 }
-
 fn prednorm_ext(
     op: u32,
     a: u64,
@@ -567,14 +518,12 @@ fn prednorm_ext(
     }
     Ok(out)
 }
-
 pub fn implied_qual_impl(root: u64, clause: u64) -> Result<u64, SiftError> {
     let host = PtRestHost::new(&prednorm_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(11, &host, &[root, clause], &mut out)?;
     Ok(out[0])
 }
-
 fn build_key_filter_rs(
     key_var: u64,
     key_type: u32,
@@ -641,7 +590,6 @@ fn build_key_filter_rs(
     let arr_const = make_const(array_type, -1, key_coll, -1, arr, false, false)?;
     crate::plan::bridge::pg::make_saop_node(eq_op, key_coll, copy_object(key_var)?, arr_const)
 }
-
 fn build_values_and_join_rs(
     q: u64,
     set: u64,
@@ -678,7 +626,6 @@ fn build_values_and_join_rs(
         return Ok([0; 4]);
     }
     node_set(1, inner, 7, list_make1(sgc)?, 0);
-
     let rte_val = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
     node_set(15, rte_val, 0, 5, 0);
     node_set(15, rte_val, 5, 0, 1);
@@ -722,19 +669,16 @@ fn build_values_and_join_rs(
         vlists = lappend(vlists, row)?;
     }
     node_set(15, rte_val, 11, cc, vlists);
-
     let rte_sub = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
     node_set(15, rte_sub, 0, 2, 0);
     node_set(15, rte_sub, 1, inner, 0);
     node_set(15, rte_sub, 8, make_alias(b"_sift_ua", sub_names)?, 0);
     node_set(15, rte_sub, 5, 0, 1);
-
     let rte_join = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
     node_set(15, rte_join, 0, 3, 0);
     node_set(15, rte_join, 6, 1, 0);
     node_set(15, rte_join, 8, make_alias(b"unnamed_join", 0)?, 0);
     node_set(15, rte_join, 5, 0, 1);
-
     let on_eq = make_opclause(
         eq_op,
         BOOLOID,
@@ -743,18 +687,13 @@ fn build_values_and_join_rs(
         key_coll,
     )?;
     node_set(22, on_eq, 6, pg_try(70, &[u64::from(eq_op)])?[0], 0);
-
     let join = crate::plan::host::pg::make_or_copy(5, core::ptr::null_mut())? as u64;
     node_set(21, join, 4, 1, 3);
     node_set(21, join, 3, make_rtr(1)?, make_rtr(2)?);
     node_set(21, join, 2, on_eq, 0);
     Ok([rte_val, rte_sub, rte_join, join])
 }
-
-// ---- Exported C-ABI entrypoints ----
-
 pub unsafe extern "C" fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let host = PtRestHost::new(&|op, a, b, c, _, in_u64, _| {
@@ -770,31 +709,10 @@ pub unsafe extern "C" fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) 
         })
     }
 }
-
 pub unsafe fn sift_agg_tests_bool_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || tests_bool_qual_impl(p, p2u(clause))) })
 }
-
-pub unsafe fn sift_agg_compile_filter(
-    p: *mut CAggPlan,
-    filter: *mut c_void,
-    fclause: *mut c_int,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || match compile_filter_impl(p, p2u(filter))? {
-            Some(fc) => {
-                sift_pg_base::guard::write_opt(fclause, fc);
-                Ok(true)
-            }
-            None => Ok(false),
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(0u64, || {
             let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
@@ -804,21 +722,17 @@ pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_voi
         })
     })
 }
-
 pub unsafe fn sift_agg_implied_qual(
     root: *mut sift_abi::HostPlannerInfo,
     clause: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || implied_qual_impl(p2u(root), p2u(clause))) })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_normalize_or_membership(q: *mut c_void) {
     if !unsafe { crate::plan::bridge::ast_helpers::sift_agg_query_has_or(q) } {
         return;
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
             let host = PtRestHost::new(&prednorm_ext);
@@ -828,15 +742,12 @@ pub unsafe extern "C" fn sift_agg_normalize_or_membership(q: *mut c_void) {
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_union_buckets_rewrite(
     q: *mut c_void,
     max_arms: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(max_arms, 0);
-
         run_pg(false, || {
             let host = PtRestHost::new(&|op, a, b, c, d, in_u64, in_i32| {
                 if op == 1 {

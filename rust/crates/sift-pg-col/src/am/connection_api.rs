@@ -1,8 +1,3 @@
-use crate::leaves::access;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
 use crate::am::index_api::sift_col_is_index;
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
@@ -19,20 +14,21 @@ use crate::host::table::{
     sift_rs_col_build_rel, sift_rs_col_ops_of_major, sift_rs_col_option_error,
     sift_rs_col_sketch_validate, sift_rs_conn_route_alter, sift_rs_conn_route_check_parents,
 };
-
+use crate::leaves::access;
 use crate::scope::decl::sift_rs_scope_alter;
 use crate::scope::make::sift_rs_scope_journal_alter;
 use crate::track::hear::sift_rs_col_open_heap_briefly;
 use crate::track::swap::sift_rs_col_track_trigger_index;
 use crate::{pg_rs_call, pg_rs_call_out};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_core::codec_policy::{SiftCcPolicy, sift_cc_policy_for_columns};
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
-use sift_pg_core::sys::shm::col_track::CColTrackEntry;
-use sift_pg_core::sys::shm::col_track::sift_rs_col_track_get;
-
+use sift_pg_core::sys::shm::col_track::{CColTrackEntry, sift_rs_col_track_get};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut c_void, idx: *mut HostRel, m: u16) {
     unsafe {
@@ -49,9 +45,6 @@ pub unsafe extern "C" fn sift_conn_fill_none(
     unsafe { pg_rs_call(idx, |eb| conn_fill_none_try(idx, fcinfo, eb)) };
     0
 }
-
-// ---- Misc col_am_pg.c functions ----
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_attr_is_fk(heap: *mut HostRel, attno: i16) -> bool {
     unsafe {
@@ -60,7 +53,6 @@ pub unsafe extern "C" fn sift_attr_is_fk(heap: *mut HostRel, attno: i16) -> bool
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_attr_is_unique(heap: *mut HostRel, attno: i16) -> bool {
     unsafe {
@@ -89,7 +81,6 @@ pub unsafe extern "C" fn sift_attr_is_unique(heap: *mut HostRel, attno: i16) -> 
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_parse_compression(
     index: *mut HostRel,
@@ -125,7 +116,6 @@ pub unsafe extern "C" fn sift_col_parse_compression(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sketch_columns(
     sketches: *const c_char,
@@ -164,7 +154,6 @@ pub unsafe extern "C" fn sift_col_sketch_columns(
         })
     }
 }
-
 pub unsafe fn sift_col_alter_check(index: *mut HostRel, before: usize) {
     if !unsafe { sift_col_is_index(index) } {
         return;
@@ -184,7 +173,6 @@ pub unsafe fn sift_col_alter_check(index: *mut HostRel, before: usize) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
     unsafe { sift_col_row_key_check(index) };
@@ -229,7 +217,6 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
                     &mut rel,
                     eb
                 ));
-
                 access::sift_cm_set_cache(index.cast(), rel);
             }
             if (*(rel.cast::<CSiftColRel>())).stale {
@@ -252,7 +239,6 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     unsafe {
@@ -268,7 +254,6 @@ pub unsafe extern "C" fn sift_col_check(ck: *mut c_void, indexoid: u32, heapalli
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_reconcile(index: *mut HostRel) {
     unsafe {
@@ -281,13 +266,11 @@ pub unsafe extern "C" fn sift_col_track_reconcile(index: *mut HostRel) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             let mut flags = access::CmIndexFlags::default();
-
             let st = access::sift_cm_index_flags(indexoid, 0, &mut flags, eb);
             if st == SiftStatus::Ok {
                 *out = flags.live;
@@ -296,7 +279,6 @@ pub unsafe extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
         })
     }
 }
-
 pub unsafe fn col_track_entry_try(
     trigger: u32,
     err: *mut SiftErrBuf,
@@ -308,7 +290,6 @@ pub unsafe fn col_track_entry_try(
     }
     let served_cx = hc_res;
     let sq_p0: *mut c_void = ptr::null_mut();
-
     let sq_snapshot = unsafe { access::sift_cm_snapshot(sq_p0) };
     let mut needs = false;
     let mut generation = 0u64;
@@ -333,7 +314,6 @@ pub unsafe fn col_track_entry_try(
         }
         if idx_oid != 0 {
             let mut flags = access::CmIndexFlags::default();
-
             let st = unsafe { access::sift_cm_index_flags(idx_oid, 0, &mut flags, err) };
             if st != SiftStatus::Ok {
                 return Err(st);
@@ -395,7 +375,6 @@ pub unsafe fn col_track_entry_try(
     }
     Ok(entry)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_entry(trigger: u32) -> *mut CColTrackEntry {
     unsafe {
@@ -412,7 +391,6 @@ pub unsafe extern "C" fn sift_col_track_entry(trigger: u32) -> *mut CColTrackEnt
         )
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chain_root(
     memo: *mut CChainRootsPrefix,
@@ -423,7 +401,6 @@ pub unsafe extern "C" fn sift_chain_root(
     let blk = ((t.bi_hi as u32) << 16) | (t.bi_lo as u32);
     let off = t.ip_posid;
     let sq_p0: *mut c_void = ptr::null_mut();
-
     let sq_snapshot = unsafe { access::sift_cm_snapshot(sq_p0) };
     let cid = sq_snapshot.command as u32;
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
@@ -459,20 +436,17 @@ pub unsafe extern "C" fn sift_chain_root(
     let root = unsafe { *m.roots.as_ptr().add((off - 1) as usize) };
     if root != 0 { root } else { off }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_preagg(index: *mut HostRel) -> *const c_char {
     let (p, _) = unsafe { cm_opt_str_raw(index, 2) };
     if p.is_null() { c"".as_ptr() } else { p }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_options_paths(index: *mut HostRel) -> *const c_char {
     let (p, _) = unsafe { cm_opt_str_raw(index, 0) };
     let s = if p.is_null() { c"".as_ptr() } else { p };
     unsafe { crate::host::table::sift_rs_col_paths_strip(s) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {
     let mut out = false;
@@ -483,7 +457,6 @@ pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {
     }
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_end(s: *mut c_void) {
     unsafe {
@@ -492,7 +465,6 @@ pub unsafe extern "C" fn sift_ixscan_end(s: *mut c_void) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_memo(p: *mut u64) -> *mut c_void {
     unsafe {
@@ -501,7 +473,6 @@ pub unsafe extern "C" fn sift_col_plan_memo(p: *mut u64) -> *mut c_void {
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn xtime_bound(
     ct: u32,

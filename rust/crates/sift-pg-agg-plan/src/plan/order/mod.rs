@@ -1,5 +1,3 @@
-//! `agg/plan/order` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod bsort;
 #[cfg(feature = "host-pg")]

@@ -1,7 +1,3 @@
-//! Unified `agg_plan_pg_{a,b,c,d,e}.c` backend for `agg::plan::scope::pg_leaf`.
-//! Replaces `sift_scope_pg_cb`, `sift_pg_scope_cat`, and `sift_pg_scope_exec`
-//! from the retired `src/host_pg/agg_plan_pg_scope.c`.
-
 #[cfg(feature = "host-pg")]
 pub mod cat;
 #[cfg(feature = "host-pg")]
@@ -12,39 +8,24 @@ pub mod cat_walk;
 pub mod exec;
 #[cfg(feature = "host-pg")]
 pub mod nodes;
-
 use crate::plan::consts::LIMIT_OPTION_COUNT;
-use crate::plan::host::inlines::{host_op, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::pg;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
     SiftApArgs, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
+use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::{inspect, pg};
+use crate::plan::scope::pg::nodes::{scope_expr, scope_node, scope_struct};
+use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::plan::scope::pg::nodes::{scope_expr, scope_node, scope_struct};
-
 #[inline]
 pub fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
-
 pub use crate::pg::p2u;
-
-pub fn scope_tag_code(n: *const c_void) -> u64 {
-    if n.is_null() {
-        return 0;
-    }
-    let (_, ast, plan, path, _) = node_tags(n, false);
-    scope_code(ast, plan, path)
-}
-
 fn scope_code(ast: u8, plan: u8, path: u8) -> u64 {
     match ast {
         6 | 7 => u64::from(ast - 5),
@@ -116,7 +97,6 @@ fn scope_code(ast: u8, plan: u8, path: u8) -> u64 {
         },
     }
 }
-
 pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     match op {
@@ -440,7 +420,6 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                     rids = FD_EQUIVALENCECLASS_EC_RELIDS,
                     co = FD_EQUIVALENCECLASS_EC_COLLATION
                 );
-
                 out = [
                     u64::from(bk != 0) | (u64::from(hc != 0) << 1) | (u64::from(hv != 0) << 2),
                     inspect::parent_members(p)?,
@@ -472,11 +451,6 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
     }
     Ok(out)
 }
-
-/// Direct C-ABI export `sift_scope_pg_cb` invoked by `sift_scope_run` -> `sift_rs_scope_ops_run`.
-///
-/// # Safety
-/// `out` must point to 4 writable `u64`s; `err` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_pg_cb(
     ctx: *mut c_void,
@@ -487,13 +461,14 @@ pub unsafe extern "C" fn sift_scope_pg_cb(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let res = pg_raw_ap(ctx, op, a, b, c)?;
-        if !out.is_null() {
-            // SAFETY: caller passes a 4-element writable output array.
-            unsafe { ptr::copy_nonoverlapping(res.as_ptr(), out, 4) };
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let res = pg_raw_ap(ctx, op, a, b, c)?;
+            if !out.is_null() {
+                ptr::copy_nonoverlapping(res.as_ptr(), out, 4);
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

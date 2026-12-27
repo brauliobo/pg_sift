@@ -1,5 +1,3 @@
-//! Granule decoding and C-ABI exports for `rowbuf_ffi`.
-
 use super::buf::*;
 use super::*;
 use crate::f2::storage::abi::base::CColIn;
@@ -23,7 +21,6 @@ use sift_pg_base::guard::{opt_slice, write_slice};
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_pack, sift_bound_set_tid, sift_bound_unpack,
 };
-
 struct DecodedCol {
     nv: Vec<bool>,
     tv: Vec<u8>,
@@ -31,7 +28,6 @@ struct DecodedCol {
     fv: Vec<f64>,
     sv: Vec<CStrCell>,
 }
-
 fn decode_column(
     rb: &CRowBuf,
     v: &CGranuleView,
@@ -42,7 +38,6 @@ fn decode_column(
     code_map: *const CCodeMap,
     remap: *const CColRemap,
 ) -> Result<DecodedCol, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut len: c_int = 0;
         let mut eb = SiftErrBuf::zeroed();
@@ -152,7 +147,6 @@ fn decode_column(
         Ok(d)
     }
 }
-
 fn store_decoded(
     rb: &mut CRowBuf,
     c: usize,
@@ -163,7 +157,6 @@ fn store_decoded(
     pc: c_int,
     d: &DecodedCol,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let kind = unsafe { *rb.kinds.add(c) };
     for at in from..to {
         let au = at as usize;
@@ -190,7 +183,6 @@ fn store_decoded(
     }
     Ok(())
 }
-
 fn add_granule_rows(
     rb: &mut CRowBuf,
     v: &CGranuleView,
@@ -202,7 +194,6 @@ fn add_granule_rows(
     r1: c_int,
     want: *const bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let null_cell = CCell {
             isnull: true,
@@ -224,10 +215,8 @@ fn add_granule_rows(
         {
             let _ = sift_r3_mcxt_switch(tmp.cast());
         }
-
         let res: Result<(), SiftError> = (|| {
-            let n = (*v.hdr).nrows as c_int;
-            let cnt = r1 - r0;
+            let (n, cnt) = ((*v.hdr).nrows as c_int, r1 - r0);
             let base = rb.n as usize;
             reserve(rb, cnt)?;
             let mut tids = vec![0u64; n.max(1) as usize];
@@ -252,7 +241,6 @@ fn add_granule_rows(
                 }
             }
             drop(tids);
-
             let nc = rb.ncols as usize;
             let mut first: Vec<Option<Vec<u32>>> = vec![None; nc];
             for (c, first_c) in first.iter_mut().enumerate().take(nc) {
@@ -294,7 +282,6 @@ fn add_granule_rows(
                 }
                 crate::host::sift_mem_reset_release(col_cx.cast());
             }
-
             let ng = rb.ngroups as usize;
             let (groups, offsets) = (opt_slice(rb.groups, ng), opt_slice(rb.child_off, ng + 1));
             for (&group, children) in groups.iter().zip(offsets.windows(2)) {
@@ -365,7 +352,6 @@ fn add_granule_rows(
                 }
                 *rb.nelem.add(g) += total;
             }
-
             {
                 let _ = sift_r3_mcxt_switch(tmp.cast());
             }
@@ -390,7 +376,6 @@ fn add_granule_rows(
             rb.n += cnt;
             Ok(())
         })();
-
         {
             let _ = sift_r3_mcxt_switch(old);
             crate::host::sift_mem_delete_release(tmp.cast());
@@ -398,25 +383,14 @@ fn add_granule_rows(
         res
     }
 }
-
-// ---- Non-throwing direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_cell(rb: *const CRowBuf, c: c_int, idx: c_int) -> CCell {
-    // SAFETY: caller passes valid rowbuf, col, and row/elem idx.
     rowbuf_cell_impl(unsafe { &*rb }, c as usize, idx as usize)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rb = &mut *rb;
         let ru = r as usize;
-
         *rb.tid.add(ru) = tid;
         let mut b: SiftBound = core::mem::zeroed();
         let kp = (*rb.keys.add(ru)).as_mut_ptr();
@@ -425,16 +399,12 @@ pub unsafe extern "C" fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u6
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_rows(
     rb: *mut CRowBuf,
     cols: *mut CColIn,
     spec: *const CPartSpec,
 ) -> CRows {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (rb, spec) = (&*rb, &*spec);
         for c in 0..rb.ncols as usize {
@@ -464,7 +434,6 @@ pub unsafe extern "C" fn sift_rowbuf_rows(
             } else {
                 ptr::null()
             };
-
             *cols.add(c) = CColIn {
                 kind: *rb.kinds.add(c),
                 _pad0: 0,
@@ -516,47 +485,34 @@ pub unsafe extern "C" fn sift_rowbuf_rows(
         rows
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_free(rb: *mut CRowBuf) {
     if !rb.is_null() {
-        // SAFETY: deletes the rowbuf's memory context.
         unsafe { sift_r3_rb_ctx_delete((*rb).cx.cast()) };
     }
 }
-
-// ---- Throwing entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_rowbuf_new_named(
     spec: *const CPartSpec,
     name: *const c_char,
     out: *mut *mut CRowBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rb = rowbuf_new_named_impl(unsafe { &*spec }, name)?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = rb };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    unsafe {
+        {
+            let _f = || {
+                let rb = rowbuf_new_named_impl(&*spec, name)?;
+                *out = rb;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_rowbuf_reserve_child(
     rb: *mut CRowBuf,
     c: c_int,
     extra: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rb = &mut *rb;
         let parent = (*rb.parent.add(c as usize)) as usize;
@@ -564,9 +520,6 @@ pub unsafe fn sift_r3_rowbuf_reserve_child(
         reserve_elems(rb, c as usize, cur as u64 + extra as u64)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_rowbuf_add(
     rb: *mut CRowBuf,
     tid: u64,
@@ -577,7 +530,6 @@ pub unsafe fn sift_r3_rowbuf_add(
     cells: *const CCell,
     elem: *const *const CCell,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rb = &mut *rb;
         row_begin(rb, tid, xmin, cmin, subxid, key)?;
@@ -607,9 +559,6 @@ pub unsafe fn sift_r3_rowbuf_add(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_rowbuf_copy_row(
     dst: *mut CRowBuf,
     src: *const CRowBuf,
@@ -618,7 +567,6 @@ pub unsafe fn sift_r3_rowbuf_copy_row(
     cmin: u32,
     subxid: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dst, src) = (&mut *dst, &*src);
         let ru = r as usize;
@@ -657,9 +605,6 @@ pub unsafe fn sift_r3_rowbuf_copy_row(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_row_key(
     spec: *const CPartSpec,
     cells: *const CCell,
@@ -668,7 +613,6 @@ pub unsafe extern "C" fn sift_r3_row_key(
     key: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || pack_row_key(&*spec, cells, if has_tid { Some(tid) } else { None }, key);
@@ -676,9 +620,6 @@ pub unsafe extern "C" fn sift_r3_row_key(
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_rowbuf_add_granule_ex(
     rb: *mut CRowBuf,
     v: *const CGranuleView,
@@ -690,6 +631,5 @@ pub unsafe fn sift_r3_rowbuf_add_granule_ex(
     r1: c_int,
     want: *const bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { add_granule_rows(&mut *rb, &*v, vers, &*spec, code_map, remap, r0, r1, want) }
 }

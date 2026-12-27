@@ -1,8 +1,6 @@
 use super::run_writer::EmRunWriter;
 use super::*;
-
 pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = a.n as usize;
         if n <= 1 {
@@ -17,17 +15,14 @@ pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
             );
             em_key_cmp(ka, kb)
         });
-
         crate::f2::cube::permute_fixed_records(a.slots.cast::<u8>(), n, ssz, &order);
     }
 }
-
 unsafe fn em_fill_slots(
     a: &mut SiftEntityMonthAccC,
     w: &mut EmRunWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         a.last_valid = false;
         sort_slots_by_key(a);
@@ -61,7 +56,6 @@ unsafe fn em_fill_slots(
         SiftStatus::Ok
     }
 }
-
 struct EmCursor {
     acc: *mut SiftEntityMonthAccC,
     run_f: *mut *mut c_void,
@@ -74,7 +68,6 @@ struct EmCursor {
     in_f: EmFrameInC,
     valid: bool,
 }
-
 impl EmCursor {
     fn new(acc: *mut SiftEntityMonthAccC) -> Self {
         Self {
@@ -100,14 +93,11 @@ impl EmCursor {
             valid: false,
         }
     }
-
     unsafe fn close_run(&mut self) {
         if !self.run_f.is_null() {
-            // SAFETY: closes run file slot.
             unsafe { sift_f2a_buffile_close_slot(self.run_f) };
         }
         if !self.in_f.buf.is_null() {
-            // SAFETY: frees frame buffer.
             unsafe { pfree(self.in_f.buf) };
             self.in_f = EmFrameInC {
                 buf: ptr::null_mut(),
@@ -117,9 +107,7 @@ impl EmCursor {
             };
         }
     }
-
     unsafe fn next(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if self.valid && !self.run_f.is_null() {
                 sift_scube_free(self.cube.as_mut_ptr());
@@ -143,14 +131,12 @@ impl EmCursor {
                     self.leaf,
                     err
                 ));
-
                 sift_em_dm_from_slot(
                     slot.cast::<EmSlotHdrC>(),
                     em_slot_dmasks(ar, slot),
                     u32::from(ar.shape.nmeas),
                     &mut self.dm,
                 );
-
                 self.valid = true;
                 return SiftStatus::Ok;
             }
@@ -250,7 +236,6 @@ impl EmCursor {
         }
     }
 }
-
 fn em_heap_push(heap: &mut Vec<usize>, val: usize, cur: &[EmCursor]) {
     let mut i = heap.len();
     heap.push(val);
@@ -264,7 +249,6 @@ fn em_heap_push(heap: &mut Vec<usize>, val: usize, cur: &[EmCursor]) {
         }
     }
 }
-
 fn em_heap_sift_down(heap: &mut [usize], mut i: usize, cur: &[EmCursor]) {
     let n = heap.len();
     loop {
@@ -272,8 +256,7 @@ fn em_heap_sift_down(heap: &mut [usize], mut i: usize, cur: &[EmCursor]) {
         if l >= n {
             break;
         }
-        let r = l + 1;
-        let mut best = l;
+        let (r, mut best) = (l + 1, l);
         if r < n && em_key_cmp(&cur[heap[r]].k, &cur[heap[l]].k) == Ordering::Less {
             best = r;
         }
@@ -285,12 +268,10 @@ fn em_heap_sift_down(heap: &mut [usize], mut i: usize, cur: &[EmCursor]) {
         }
     }
 }
-
 pub(super) enum EmSink<'a> {
     Run(&'a mut EmRunWriter),
     Finish(&'a mut EmOutC, u32, *mut u32),
 }
-
 pub(super) unsafe fn em_merge(
     a: *mut SiftEntityMonthAccC,
     first: u32,
@@ -298,7 +279,6 @@ pub(super) unsafe fn em_merge(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         let nruns = (ar.nruns - first) as usize;
@@ -308,12 +288,10 @@ pub(super) unsafe fn em_merge(
         let mut heap: Vec<usize> = Vec::with_capacity(nc);
         let mut mem_leaf =
             [MaybeUninit::<SiftScopeLeafAggC>::zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
-
         if has_mem {
             ar.last_valid = false;
             sort_slots_by_key(ar);
         }
-
         let mut status = SiftStatus::Ok;
         for r in 0..nruns {
             let run = &mut ar.runs[(first as usize) + r];
@@ -345,9 +323,7 @@ pub(super) unsafe fn em_merge(
                 em_heap_push(&mut heap, mr, &cur);
             }
         }
-
-        let mut nout = 0u32;
-        let mut ok = true;
+        let (mut nout, mut ok) = (0u32, true);
         while status.is_ok() && ok && !heap.is_empty() {
             let best = cur[heap[0]].k;
             nout = nout.wrapping_add(1);
@@ -419,7 +395,6 @@ pub(super) unsafe fn em_merge(
             }
             sift_scube_free(acc.as_mut_ptr());
         }
-
         for c in &mut cur {
             if c.valid && !c.run_f.is_null() {
                 sift_scube_free(c.cube.as_mut_ptr());
@@ -430,13 +405,11 @@ pub(super) unsafe fn em_merge(
         status
     }
 }
-
 pub(super) unsafe fn em_write_run(
     a: *mut SiftEntityMonthAccC,
     first: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         let mut w = match EmRunWriter::begin(ar.frame_blk, err) {
@@ -462,14 +435,12 @@ pub(super) unsafe fn em_write_run(
         if !status.is_ok() {
             sift_f2a_buffile_close_unwind_slot(&mut w.run.f);
             w.cleanup_buffers();
-
             return status;
         }
         sift_f2a_em_spill_debug_log(w.run.f, w.run.n);
         if (first as usize) >= EM_MAX_RUNS {
             sift_f2a_buffile_close_slot(&mut w.run.f);
             w.cleanup_buffers();
-
             return set_err(
                 err,
                 SiftStatus::ErrInvariant,
@@ -483,16 +454,10 @@ pub(super) unsafe fn em_write_run(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_spill`.
-///
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_rs_f2a_em_spill(
     a: *mut SiftEntityMonthAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = {
             sift_f2a_phase_visit_em(1);
@@ -520,11 +485,9 @@ pub unsafe fn sift_rs_f2a_em_spill(
                 return SiftStatus::Ok;
             }
         }
-
         let old = sift_f2a_mcxt_switch(ar.mcxt);
         ar.spills += 1;
-        let mut count = ar.spills;
-        let fan = u64::from(ar.fan_in);
+        let (mut count, fan) = (ar.spills, u64::from(ar.fan_in));
         let first = if (count % fan) == 0 {
             ar.nruns - (ar.fan_in - 1)
         } else {

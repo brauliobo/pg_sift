@@ -1,24 +1,10 @@
-//! Direct Rust orchestration and C-ABI entrypoints for Format 1 table core
-//! lifecycle, relcache, version-map (`SiftTblVers`), row fetch, and DML
-//! (`sift_tbl_rel*`, `sift_tbl_vers_*`, `sift_tbl_f1_chain_end`, `sift_tbl_fetch_*`,
-//! `sift_tbl_f1_{insert,delete,update,lock}*`).
-
+use crate::abi::consts::SIFT_TBL_VER_ALL;
+pub(super) use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
 use crate::abi::consts::{
     SIFT_TOMB_UPDATE, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE,
 };
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
-use sift_f1_store::tomb::SIFT_TOMB_HOT;
-pub(crate) use sift_table_f1::core_gscan_engine::{TM_DELETED, TM_OK, TM_UPDATED};
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::abi::consts::SIFT_TBL_VER_ALL;
-pub(super) use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
 use crate::c::sift_host_limit_get;
+pub(super) use crate::consts::SIFT_TOMB_LOCK;
 use crate::dml::core_gscan::{sift_rs_f1_chain_end_step, sift_rs_f1_tomb_claim_eval};
 use crate::dml::gcache::{
     CSiftColVerSum as GcColVerSum, sift_rs_f1_gcache_vg_copy, sift_rs_f1_gcache_vg_get,
@@ -38,22 +24,26 @@ use crate::dml::wbuf::sift_rs_f1_tbl_ovf_piece;
 use crate::host::sift_cache_delete_context;
 use crate::host::{sift_cache_tick, sift_cache_used_in_xact};
 use crate::pg::externs::{sift_r3_host_rel_name, sift_r3_host_rel_oid};
+use crate::table::common::{LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK};
 use crate::table::common::{
     TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err, rs_out,
     tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
-
-pub(super) use crate::consts::SIFT_TOMB_LOCK;
-use crate::table::common::{LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK};
-use crate::table::leaf::dml::SIFT_TBL_ACT_DELETE;
 pub(super) use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
-use crate::table::leaf::dml::SIFT_TBL_ACT_UPDATE;
+use crate::table::leaf::dml::{SIFT_TBL_ACT_DELETE, SIFT_TBL_ACT_UPDATE};
 use crate::table::leaf::dml::{TU_ALL, TU_NONE};
 pub(super) use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f1_store::tomb::SIFT_TOMB_HOT;
+use sift_host::SiftError;
 pub(crate) use sift_pg_col::host::types::SIFT_TOMB_DELETE;
+pub(crate) use sift_table_f1::core_gscan_engine::{TM_DELETED, TM_OK, TM_UPDATED};
 pub(crate) const SIFT_SB_PAGES: u32 = crate::core::SIFT_SB_PAGES as u32;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CF1CoreOp {
@@ -71,7 +61,6 @@ pub struct CF1CoreOp {
     pub b1: bool,
     pub _pad: [u8; 2],
 }
-
 impl CF1CoreOp {
     fn relation(rel: *mut HostRel, st: *mut sift_abi::HostTableState) -> Self {
         Self {
@@ -81,7 +70,6 @@ impl CF1CoreOp {
         }
     }
 }
-
 #[inline]
 pub(super) fn zero_row_ver() -> CSiftTblRowVer {
     CSiftTblRowVer {
@@ -97,17 +85,13 @@ pub(super) fn zero_row_ver() -> CSiftTblRowVer {
         tuple: ptr::null_mut(),
     }
 }
-
 #[inline]
 pub(super) fn core_op(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftError> {
     crate::dml::core_dml::core_op_impl(op, io)
 }
-
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
-
 fn drain_f1_delete_queue() {
     let mut p = ptr::null_mut();
-    // SAFETY: pops contexts owned by the F1 relcache.
     unsafe {
         while sift_rs_f1_relcache_pop_delete(&mut p) {
             let mut io = CF1CoreOp {
@@ -118,18 +102,12 @@ fn drain_f1_delete_queue() {
         }
     }
 }
-
-/// Transaction-end callback registered for the Format 1 relcache.
-///
-/// # Safety
-/// Called by PostgreSQL xact callback machinery.
 pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
     if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
         return;
     }
     sift_rs_f1_relcache_xact_begin();
     let mut p = ptr::null_mut();
-    // SAFETY: pops contexts and live stores owned by the F1 relcache.
     unsafe {
         drain_f1_delete_queue();
         while sift_rs_f1_relcache_pop_keep(&mut p) {
@@ -141,24 +119,17 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut 
         }
     }
 }
-
-/// Process-exit callback registered for the Format 1 relcache.
 pub(crate) extern "C" fn sift_f1_tbl_cache_exit_cb(_code: c_int, _arg: usize) {
     sift_rs_f1_relcache_exit_begin();
     drain_f1_delete_queue();
 }
-
-/// Cache-budget oldest-tick callback for `table_f1_store`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_tbl_cache_oldest_cb(_ctx: *mut c_void) -> u64 {
     sift_rs_f1_relcache_oldest(Some(sift_cache_used_in_xact))
 }
-
-/// Cache-budget evict-one callback for `table_f1_store`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
     let mut cxt = ptr::null_mut();
-    // SAFETY: evicts one unused context and frees it via cache budget helper.
     unsafe {
         if !sift_rs_f1_relcache_evict(Some(sift_cache_used_in_xact), &mut cxt) {
             return false;
@@ -167,33 +138,20 @@ pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
     }
     true
 }
-
 /* ---- Direct C-ABI page/record helpers ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_ovf_piece`.
-///
-/// # Safety
-/// `page` must point to a `BLCKSZ`-byte page.
 pub unsafe fn sift_tbl_ovf_piece(page: *const u8, gen_id: u64) -> u32 {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), 0u32, |out, eb| {
             crate::guard::run_ffi(eb, || sift_rs_f1_tbl_ovf_piece(page, gen_id, out))
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_page_rec`.
-///
-/// # Safety
-/// `page` must point to a `BLCKSZ`-byte page.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_page_rec(
     page: *const u8,
     gen_id: u64,
     off: u32,
 ) -> *const c_void {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null::<u8>(), |out, eb| {
             sift_rs_f1_tbl_page_rec(page, gen_id, off, out, eb)
@@ -201,24 +159,11 @@ pub unsafe extern "C" fn sift_tbl_page_rec(
         .cast()
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vers_rowver`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_tbl_vers_rowver(vp: &CSiftTblVerPage, off: u32, xmin: &mut u32, cmin: &mut u32) {
-    // SAFETY: forwards to infallible Rust rowver reader.
     unsafe { sift_rs_f1_vers_rowver(vp, off, xmin, cmin) }
 }
-
 /* ---- Relcache & relation lifecycle ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_rel_invalidate`.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
 pub unsafe fn sift_tbl_rel_invalidate(rel: *mut HostRel) {
-    // SAFETY: invalidates cached F1 store state for `rel`.
     unsafe {
         tbl_pg_void(rel, || {
             let st = tbl_rel_impl(rel)?;
@@ -232,63 +177,48 @@ pub unsafe fn sift_tbl_rel_invalidate(rel: *mut HostRel) {
         });
     }
 }
-
 pub(super) fn tbl_rel_impl(rel: *mut HostRel) -> Result<*mut c_void, SiftError> {
-    let mut io = CF1CoreOp {
-        p0: rel.cast(),
-        ..Default::default()
-    };
-    core_op(4, &mut io)?;
-    if !io.b0 {
-        // SAFETY: returns valid NUL-terminated relation name.
-        let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-        return Err(raise_pg_err(
-            TABLE_ERR_FEATURE_NOT_SUPPORTED,
-            &format!(
-                "sift_table \"{rname}\" is a table of Format {}.0, which this function does not read",
-                io.u32_0
-            ),
-            Some("The function reads the segments of a sift_table of Format 1."),
-            Some("sift.parts, sift.space and sift.check describe a table of any format."),
-        ));
+    unsafe {
+        let mut io = CF1CoreOp {
+            p0: rel.cast(),
+            ..Default::default()
+        };
+        core_op(4, &mut io)?;
+        if !io.b0 {
+            let rname = cstr_str(sift_r3_host_rel_name(rel));
+            return Err(raise_pg_err(
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                &format!(
+                    "sift_table \"{rname}\" is a table of Format {}.0, which this function does not read",
+                    io.u32_0
+                ),
+                Some("The function reads the segments of a sift_table of Format 1."),
+                Some("sift.parts, sift.space and sift.check describe a table of any format."),
+            ));
+        }
+        if !TBL_CACHE_REG.swap(true, Ordering::Relaxed) {
+            let mut reg_io = CF1CoreOp::default();
+            core_op(5, &mut reg_io)?;
+        }
+        let tick = sift_cache_tick();
+        let (relid, relnumber, had_amcache, mut stp) = (io.u32_0, io.u32_1, io.b1, ptr::null_mut());
+        if sift_rs_f1_relcache_lookup(relid, relnumber, had_amcache, tick, &mut stp) {
+            return Ok(stp);
+        }
+        let mut alloc_io = CF1CoreOp {
+            p0: rel.cast(),
+            u32_0: relid,
+            u32_1: relnumber,
+            ..Default::default()
+        };
+        core_op(6, &mut alloc_io)?;
+        sift_rs_f1_relcache_install(relid, relnumber, tick, alloc_io.p1, alloc_io.p2.cast());
+        Ok(alloc_io.p1)
     }
-    if !TBL_CACHE_REG.swap(true, Ordering::Relaxed) {
-        let mut reg_io = CF1CoreOp::default();
-        core_op(5, &mut reg_io)?;
-    }
-    let tick = sift_cache_tick();
-    let relid = io.u32_0;
-    let relnumber = io.u32_1;
-    let had_amcache = io.b1;
-    let mut stp = ptr::null_mut();
-    // SAFETY: looks up existing relcache entry.
-    if unsafe { sift_rs_f1_relcache_lookup(relid, relnumber, had_amcache, tick, &mut stp) } {
-        return Ok(stp);
-    }
-    let mut alloc_io = CF1CoreOp {
-        p0: rel.cast(),
-        u32_0: relid,
-        u32_1: relnumber,
-        ..Default::default()
-    };
-    core_op(6, &mut alloc_io)?;
-    sift_rs_f1_relcache_install(relid, relnumber, tick, alloc_io.p1, alloc_io.p2.cast());
-    Ok(alloc_io.p1)
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_rel`.
-///
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
 pub unsafe fn sift_tbl_rel(rel: *mut HostRel) -> *mut c_void {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || tbl_rel_impl(rel)) }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f1_chain_end`.
-///
-/// # Safety
-/// All output pointers must be writable and `rel` valid.
 pub unsafe extern "C" fn sift_tbl_f1_chain_end(
     rel: *mut HostRel,
     tid: u64,
@@ -297,12 +227,10 @@ pub unsafe extern "C" fn sift_tbl_f1_chain_end(
     xmax: *mut u32,
     cmax: *mut u32,
 ) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             let st = tbl_rel_impl(rel)?;
-            let mut key = tid;
-            let mut have = false;
+            let (mut key, mut have) = (tid, false);
             *xmin = 0;
             *cmin = 0;
             *xmax = 0;
@@ -350,14 +278,11 @@ pub unsafe extern "C" fn sift_tbl_f1_chain_end(
         })
     }
 }
-
 /* ---- SiftTblVers owned in Rust ---- */
-
 struct F1VerGroup {
     sbs: Vec<u32>,
     sums: Vec<CSiftColVerSum>,
 }
-
 struct F1TblVersRs {
     rel: *mut HostRel,
     cxt: *mut sift_abi::HostMemCtx,
@@ -371,10 +296,8 @@ struct F1TblVersRs {
     xm: Vec<u32>,
     cm: Vec<u32>,
 }
-
 unsafe extern "C" fn f1_vers_drop_cb(arg: *mut c_void) {
     if !arg.is_null() {
-        // SAFETY: `arg` was allocated via `Box::into_raw` in `sift_tbl_vers_build`.
         let v = unsafe { Box::from_raw(arg.cast::<F1TblVersRs>()) };
         if !v.seg.is_null() {
             let _ = crate::dml::stor_direct::cseg_close(v.seg);
@@ -382,18 +305,12 @@ unsafe extern "C" fn f1_vers_drop_cb(arg: *mut c_void) {
         drop(v);
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vers_build`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_tbl_vers_build(
     rel: *mut HostRel,
     st: *mut sift_abi::HostTableState,
     dir: *const c_void,
     cxt: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             let mut io = CF1CoreOp {
@@ -477,11 +394,9 @@ pub unsafe fn sift_tbl_vers_build(
         })
     }
 }
-
 fn vers_find(v: &F1TblVersRs, sb: u32) -> Option<(usize, u32)> {
     for (i, grp) in v.groups.iter().enumerate() {
         let mut u = 0u32;
-        // SAFETY: `grp.sbs` has `grp.sbs.len()` sorted elements.
         if unsafe {
             sift_rs_f1_tbl_vers_bsearch(grp.sbs.as_ptr(), grp.sbs.len() as u32, sb, &mut u)
         } {
@@ -490,18 +405,12 @@ fn vers_find(v: &F1TblVersRs, sb: u32) -> Option<(usize, u32)> {
     }
     None
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vers_sb`.
-///
-/// # Safety
-/// `rel` and `snap` must be valid; `vers` may be null.
 pub unsafe fn sift_tbl_vers_sb(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     vers: *mut c_void,
     sb: u32,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if vers.is_null() {
             return SIFT_TBL_VER_ALL;
@@ -513,13 +422,7 @@ pub unsafe fn sift_tbl_vers_sb(
         }
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vers_page`.
-///
-/// # Safety
-/// `vers` may be null; `vp` must be writable.
 pub unsafe fn sift_tbl_vers_page(vers: *mut c_void, vblock: u32, vp: *mut CSiftTblVerPage) {
-    // SAFETY: zeroes output `vp` and reads version page via C leaf primitives.
     unsafe {
         ptr::write_bytes(vp, 0, 1);
         if vers.is_null() {
@@ -586,9 +489,7 @@ pub unsafe fn sift_tbl_vers_page(vers: *mut c_void, vblock: u32, vp: *mut CSiftT
         });
     }
 }
-
 /* ---- F1 DML orchestration (insert, delete, update, lock, new_loc, trunc) ---- */
-
 pub(super) fn tomb_claim_rs(
     rel: *mut HostRel,
     st: *mut sift_abi::HostTableState,
@@ -601,7 +502,6 @@ pub(super) fn tomb_claim_rs(
     del: &mut CSiftTblDel,
     rv: &mut CSiftTblRowVer,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut defrag_io = CF1CoreOp::relation(rel, st);
         core_op(16, &mut defrag_io)?;
@@ -646,9 +546,7 @@ pub(super) fn tomb_claim_rs(
                 ..Default::default()
             };
             core_op(18, &mut tio)?;
-            let mut tm = 0;
-            let mut succ = 0u64;
-            let mut wx = 0u32;
+            let (mut tm, mut succ, mut wx) = (0, 0u64, 0u32);
             let act = sift_rs_f1_tomb_claim_eval(
                 del.state,
                 del.xid,
@@ -717,7 +615,6 @@ pub(super) fn tomb_claim_rs(
         }
     }
 }
-
 fn prepare_modify_claim(
     rel: *mut HostRel,
     tid: *const CItemPointerData,
@@ -747,7 +644,6 @@ fn prepare_modify_claim(
         &mut rv,
     )?;
     if res == TM_OK && !cc.is_null() {
-        // SAFETY: `rel`, `st`, `cc`, and `rv` are valid pointers.
         if !unsafe { sift_tbl_visible(rel, st.cast(), cc, &rv) } {
             let mut uio = CF1CoreOp {
                 p0: rel.cast(),
@@ -761,11 +657,6 @@ fn prepare_modify_claim(
     }
     Ok((st.cast(), pio.b0, res, rv))
 }
-
-/// Direct Rust implementation for `tbl_tuple_delete`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
@@ -778,7 +669,6 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
     tmfd: *mut c_void,
     cp: bool,
 ) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             let (st, log, res, mut rv) = prepare_modify_claim(rel, tid, cid, cc, wait, tmfd)?;
@@ -813,11 +703,6 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
         })
     }
 }
-
-/// Direct Rust implementation for `tbl_tuple_update`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
@@ -832,7 +717,6 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
     lm: *mut c_int,
     ui: *mut c_int,
 ) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             let old = *otid;

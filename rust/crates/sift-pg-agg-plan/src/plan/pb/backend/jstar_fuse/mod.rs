@@ -1,52 +1,34 @@
-//! `PBO_JOIN_STAR_PG` (1023) and `PBO_QUAL_FUSE_PG` (1024) over `ap_host`.
-
 #[cfg(feature = "host-pg")]
 pub mod fuse;
 #[cfg(feature = "host-pg")]
 pub mod join_inputs;
-
-use crate::plan::host::inlines::{host_op, new_node, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{bridge, p2u, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
+use crate::hooks::{
+    sift_agg_join_is_sip_path, sift_agg_join_need_block, sift_agg_join_own_paths,
+    sift_agg_join_path_raises, sift_agg_join_scan_path, sift_agg_join_subquery_blocking,
+    sift_agg_join_whole_input, sift_agg_join_whole_input_block, sift_agg_pair_expr,
+    sift_agg_rels_have_index, sift_store_ops_for_oid, zone_is_utc,
+};
+use crate::ile::call_raises_ops::{agg_btree_pair_user_proc, agg_type_user_compared};
+use crate::ile::safety::{agg_planned_rinfos_may_raise, agg_rinfos_may_raise};
 use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
     node_tags, pull_vars, read,
 };
 use crate::plan::host::fields::*;
-use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
-
-use crate::hooks::sift_agg_join_is_sip_path;
-use crate::hooks::sift_agg_join_need_block;
-use crate::hooks::sift_agg_join_own_paths;
-use crate::hooks::sift_agg_join_path_raises;
-use crate::hooks::sift_agg_join_scan_path;
-use crate::hooks::sift_agg_join_subquery_blocking;
-use crate::hooks::sift_agg_join_whole_input;
-use crate::hooks::sift_agg_join_whole_input_block;
-use crate::hooks::sift_agg_pair_expr;
-use crate::hooks::sift_agg_rels_have_index;
-use crate::hooks::sift_store_ops_for_oid;
-use crate::hooks::zone_is_utc;
-use crate::ile::call_raises_ops::agg_btree_pair_user_proc;
-use crate::ile::call_raises_ops::agg_type_user_compared;
-use crate::ile::safety::agg_planned_rinfos_may_raise;
-use crate::ile::safety::agg_rinfos_may_raise;
+use crate::plan::host::inlines::{host_op, new_node, read_fields};
+use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::pb::exports::join::sift_agg_resolve_tz;
 use crate::plan::qual::filter::sift_agg_index_qual;
 use crate::plan::rewrites::plan::sift_agg_scan_paths;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
-use crate::plan::unnest::path::sift_agg_unnest_path_doc;
-use crate::plan::unnest::path::sift_agg_unnest_path_members;
-
+use crate::plan::unnest::path::{sift_agg_unnest_path_doc, sift_agg_unnest_path_members};
+use core::ffi::c_void;
+use core::ptr;
+use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
+use sift_host::SiftError;
 pub fn make_null_test(arg: *mut c_void, ntt: u64) -> Result<*mut c_void, SiftError> {
     let nt = new_node(
         9,
@@ -58,13 +40,11 @@ pub fn make_null_test(arg: *mut c_void, ntt: u64) -> Result<*mut c_void, SiftErr
     )?;
     Ok(nt)
 }
-
 pub fn member_flags(
     p: *mut c_void,
     c: *mut c_void,
     rs: *mut *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `rs` is valid writable `*mut *mut Expr`.
     unsafe { *rs = ptr::null_mut() };
     if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
         return Ok(ptr::null_mut());
@@ -90,7 +70,6 @@ pub fn member_flags(
     }
     Ok(fl)
 }
-
 pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, SiftError> {
     if !tb {
         let mut r2 = SiftApArgs::default();
@@ -119,7 +98,6 @@ pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, Sif
     let tc = pg::type_cache(ty, 0x200)?;
     Ok(tc.btree_family)
 }
-
 #[derive(Default)]
 pub(crate) struct NativeType {
     pub(crate) supported: u64,
@@ -128,14 +106,11 @@ pub(crate) struct NativeType {
 impl NativeType {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let ti = pg::type_len(a.type_id as u32)?;
         a.supported = u64::from(crate::plan::node::datum::type_native(a.type_id as u32)? || ti > 0);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct StarKeys {
     pub(crate) count: i64,
@@ -148,13 +123,10 @@ pub(crate) struct StarKeys {
 impl StarKeys {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         a.root = bridge::tail::star_keys(a.root, a.index, a.keys, a.node, a.mode, a.count)?;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct SeriesPlan {
     pub(crate) plan: *mut c_void,
@@ -166,7 +138,6 @@ pub(crate) struct SeriesPlan {
 impl SeriesPlan {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [p, sr, fn_] = [a.plan, a.relation, a.function];
         let [args, rt] = fd_batch(fn_, [FD_FUNCEXPR_ARGS, FD_FUNCEXPR_FUNCRESULTTYPE]);
         let sc = if list_length(u2p(args).cast()) == 3 {
@@ -206,7 +177,6 @@ impl SeriesPlan {
         }
         let root = fd_get(p, FD_AGGPLAN_ROOT);
         let rcol = fd_addr(xs, FD_SIFTAGGEXT_RCOL);
-
         for sd in 0..2 {
             let bd = u2p(list_ptr(u2p(args).cast(), sd));
             let e = u2p(invoke::call!(
@@ -255,11 +225,9 @@ impl SeriesPlan {
             );
         }
         a.accepted = 1;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct SeriesColumn {
     pub(crate) plan: *mut c_void,
@@ -270,7 +238,6 @@ pub(crate) struct SeriesColumn {
 impl SeriesColumn {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [p, v] = [a.plan, a.variable];
         let srel = u2p(fd_get(p, FD_AGGPLAN_SERIES_REL));
         let ok = !srel.is_null()
@@ -287,11 +254,9 @@ impl SeriesColumn {
             };
             unsafe { a.output.cast::<CSiftAggCol>().write(col) };
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct JoinInputs {
     pub(crate) root: *mut c_void,
@@ -302,7 +267,6 @@ pub(crate) struct JoinInputs {
 impl JoinInputs {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [rt, ot, ex] = [a.root, a.other.cast(), a.extra];
         let ctp = u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH));
         let sj = u2p(fd_get(ex, FD_JOINPATHEXTRADATA_SJINFO));
@@ -353,11 +317,9 @@ impl JoinInputs {
         }
         a.flags = 1;
         a.root = srel;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct SemiJoin {
     pub(crate) root: *mut c_void,
@@ -370,7 +332,6 @@ pub(crate) struct SemiJoin {
 impl SemiJoin {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [rt, jr, ot, rl, ex] = [a.root, a.join, a.other, a.relation, a.extra];
         let [rlist, sj] = fd_batch(
             ex,
@@ -521,11 +482,9 @@ impl SemiJoin {
             )?;
             pg::add_path(jr, hj)?;
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct RteSafety {
     pub(crate) root: *mut c_void,
@@ -539,7 +498,6 @@ pub(crate) struct RteSafety {
 impl RteSafety {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let rz = crate::ile::call_raises::rte_raises_itself_impl(a.relation.cast())?
             || crate::ile::safety_pred::planned_dim_may_raise_impl(a.root.cast(), a.entry)?
             || (a.flags != 0
@@ -549,11 +507,9 @@ impl RteSafety {
                     crate::ile::safety_pred::planned_dim_may_raise_impl(a.root.cast(), a.context)?
                 });
         a.raises = u64::from(rz);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct Equivalences {
     pub(crate) root: *mut c_void,
@@ -563,7 +519,6 @@ pub(crate) struct Equivalences {
 impl Equivalences {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [rt, rl] = [a.root, a.relation.cast()];
         let ecs = u2p(fd_get(rt, FD_PLANNERINFO_EQ_CLASSES));
         let (mut cl, mut rz) = (ptr::null_mut(), false);
@@ -648,7 +603,6 @@ impl Equivalences {
         }
         a.found =
             u64::from(rz || crate::ile::safety_pred::planned_dim_may_raise_impl(rt.cast(), cl)?);
-
         Ok(())
     }
 }

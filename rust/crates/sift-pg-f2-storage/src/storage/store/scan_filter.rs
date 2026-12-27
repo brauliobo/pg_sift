@@ -1,31 +1,15 @@
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use std::time::Instant;
-
-use sift_f2_part::prune::SiftVariantExcSummary;
-use sift_f2_part::store::filter::AttShape;
-use sift_f2_part::store::filter::BoundPred;
-use sift_f2_part::store::filter::DynGranule;
-use sift_f2_part::store::filter::DynQual;
-use sift_f2_part::store::filter::DynTest;
-use sift_f2_part::store::filter::DynZoneTypes;
-use sift_f2_part::store::filter::GranuleFacts;
-use sift_f2_part::store::filter::PartFilter;
-use sift_f2_part::store::filter::PartShape;
-use sift_f2_part::store::filter::PruneShape;
-use sift_f2_part::store::filter::SiftPruneLeaf;
-use sift_f2_part::store::filter::SkipAnswer;
-use sift_f2_part::store::filter::StorePrune;
-use sift_f2_part::store::filter::ZoneAnswer;
-use sift_f2_part::store::filter::prepare_part;
-use sift_f2_part::store::filter::prune_dyn_granule;
-use sift_f2_part::store::filter::prune_granule;
-use sift_f2_part::store::scan::dyn_granules_aligned_check;
-use sift_f2_part::store::state::PredChunkCand;
-use sift_f2_part::store::state::plan_whole_granule_chunks;
-use sift_host::SiftError;
-
+use super::op_dispatch::cmap_direct_col as sift_cmap_direct_col;
+use super::types::{
+    CSiftChunkRef, CSiftColDeltaGranMap, CSiftDictPredCache, CSiftDynPred, CSiftDynStats,
+    CSiftF2GranuleBuf, CSiftStorePart, CSiftStoreScan, PG_JSONBOID, PG_RELKIND_INDEX,
+    SIFT_BIND_CF_STR, SIFT_BIND_EXT_OP, SIFT_BIND_FSST_OP, SIFT_BIND_UNDECIDED,
+    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN,
+    SIFT_COL_CMP_PREFIX, SIFT_COL_PRUNE_BYTES, SIFT_COLS_INT, SIFT_DICT_KIND_FSST,
+    SIFT_DICT_KIND_STR, SIFT_DV_MASK_WORDS, SIFT_DYN_Z_HAS_FLOAT, SIFT_PART_F21_DYN_JSONB,
+    SIFT_PRED_SET_BYTES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, cd_att_bit, pg_alloc, pg_alloc0,
+    pg_mcxt_switch, pin_gdir,
+};
+use crate::f2::consts::{SIFT_DYNP_I64_EQ, SIFT_DYNP_STR_EQ};
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
@@ -40,37 +24,29 @@ use crate::f2::storage::meta::lazy::{SiftConjunctInit, SiftLfOps};
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::prune::{sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
-use crate::host::sift_f2_cfilt_apply_res;
-use crate::host::sift_f2_undecided;
 use crate::host::{CSiftStoreTimeWindow, sift_store_time_may_hold};
-
-use super::types::{
-    CSiftChunkRef, CSiftColDeltaGranMap, CSiftDictPredCache, CSiftDynPred, CSiftDynStats,
-    CSiftF2GranuleBuf, CSiftStorePart, CSiftStoreScan, PG_JSONBOID, PG_RELKIND_INDEX,
-    SIFT_BIND_CF_STR, SIFT_BIND_EXT_OP, SIFT_BIND_FSST_OP, SIFT_BIND_UNDECIDED,
-    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN,
-    SIFT_COL_CMP_PREFIX, SIFT_COL_PRUNE_BYTES, SIFT_COLS_INT, SIFT_DICT_KIND_FSST,
-    SIFT_DICT_KIND_STR, SIFT_DV_MASK_WORDS, SIFT_DYN_Z_HAS_FLOAT, SIFT_PART_F21_DYN_JSONB,
-    SIFT_PRED_SET_BYTES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, cd_att_bit, pg_alloc, pg_alloc0,
-    pg_mcxt_switch, pin_gdir,
+use crate::host::{sift_f2_cfilt_apply_res, sift_f2_undecided};
+use crate::storage::store::pg::{
+    pg_col_delta_granule, pg_dyn_subcol_zone, pg_gbuf_ensure_chunks, pg_part_dict_load, pg_pin_exc,
+    pg_pin_zones,
 };
-use crate::storage::store::pg::pg_col_delta_granule;
-use crate::storage::store::pg::pg_dyn_subcol_zone;
-use crate::storage::store::pg::pg_gbuf_ensure_chunks;
-use crate::storage::store::pg::pg_part_dict_load;
-use crate::storage::store::pg::pg_pin_exc;
-use crate::storage::store::pg::pg_pin_zones;
-
-use super::op_dispatch::cmap_direct_col as sift_cmap_direct_col;
-
-use crate::f2::consts::{SIFT_DYNP_I64_EQ, SIFT_DYNP_STR_EQ};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_f2_part::prune::SiftVariantExcSummary;
+use sift_f2_part::store::filter::{
+    AttShape, BoundPred, DynGranule, DynQual, DynTest, DynZoneTypes, GranuleFacts, PartFilter,
+    PartShape, PruneShape, SiftPruneLeaf, SkipAnswer, StorePrune, ZoneAnswer, prepare_part,
+    prune_dyn_granule, prune_granule,
+};
+use sift_f2_part::store::scan::dyn_granules_aligned_check;
+use sift_f2_part::store::state::{PredChunkCand, plan_whole_granule_chunks};
+use sift_host::SiftError;
+use std::time::Instant;
 #[inline]
 fn colop_is_ext(op: c_int) -> bool {
     op >= 19
 }
-
-/// Internal Rust entry for `sift_store_partition_dirty`.
 pub(crate) fn store_partition_dirty_impl(tv: &CSiftPartTailView, dirty: &mut [bool; 2]) {
     if !tv.has_col_delta {
         return;
@@ -79,15 +55,12 @@ pub(crate) fn store_partition_dirty_impl(tv: &CSiftPartTailView, dirty: &mut [bo
     dirty[0] = (cd.flags & SIFT_CDLA_DIRTY_TIME0) != 0;
     dirty[1] = (cd.flags & SIFT_CDLA_DIRTY_TIME1) != 0;
 }
-
-/// Internal Rust entry for `sift_store_partition_in_window`.
 pub(crate) fn store_partition_in_window_impl(
     s: &CSiftStoreScan,
     tv: &CSiftPartTailView,
     e: &CSiftPartitionEntry,
     dirty: &[bool; 2],
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let key_sig = sift_f2_spec_key_sig((&raw const (*s.store).spec));
         let slab_ok = sift_f2_l0_bounds_wanted(
@@ -110,101 +83,101 @@ pub(crate) fn store_partition_in_window_impl(
         sift_f2_entry_overlaps(core::ptr::from_ref(e).cast(), s.ks.as_ptr().cast())
     }
 }
-
-// ---- Stage 2 `SiftLazyFilter` callbacks ----
-
 pub(crate) struct StoreGranFilter {
     pub(crate) p: *mut CSiftStorePart,
     pub(crate) gb: *mut CSiftF2GranuleBuf,
     pub(crate) t0: Instant,
 }
-
 unsafe extern "C" fn store_gf_load_cols(
     ctx: *mut c_void,
     _g: u32,
     cols: *const c_int,
     ncols: c_int,
 ) -> u64 {
-    let gf = unsafe { &*(ctx.cast::<StoreGranFilter>()) };
-    let (r, rel, cs) = unsafe {
-        (
+    unsafe {
+        let gf = &*(ctx.cast::<StoreGranFilter>());
+        let (r, rel, cs) = (
             &*(*gf.p).r,
             (*(*(*gf.p).s).o).rel,
             crate::guard::opt_slice(cols, ncols.max(0) as usize),
-        )
-    };
-    let mut chunks = Vec::with_capacity(cs.len());
-    for &c in cs {
-        let pcol = if !r.phys.is_null() {
-            c_int::from(unsafe { *r.phys.add(c as usize) })
-        } else {
-            c
-        };
-        if pcol >= 0 {
-            chunks.push(pcol + 1);
+        );
+        let mut chunks = Vec::with_capacity(cs.len());
+        for &c in cs {
+            let pcol = if !r.phys.is_null() {
+                c_int::from(*r.phys.add(c as usize))
+            } else {
+                c
+            };
+            if pcol >= 0 {
+                chunks.push(pcol + 1);
+            }
         }
+        pg_gbuf_ensure_chunks(rel, gf.gb, &chunks).unwrap_or(0)
     }
-    pg_gbuf_ensure_chunks(rel, gf.gb, &chunks).unwrap_or(0)
 }
-
 unsafe extern "C" fn store_gf_load_whole(
     ctx: *mut c_void,
     _g: u32,
     dense: bool,
     bytes: *mut u64,
 ) -> bool {
-    let gf = unsafe { &*(ctx.cast::<StoreGranFilter>()) };
-    let (r, s, gb) = unsafe { (&*(*gf.p).r, &*(*gf.p).s, &*gf.gb) };
-    let o = unsafe { &*s.o };
-    let np = o.npreds.max(0) as usize;
-    let chunks_base = unsafe { gb.view.hdr.add(16).cast::<CSiftChunkRef>() };
-    let mut cands = Vec::with_capacity(np);
-    for k in 0..np {
-        let pcol = unsafe { (*r.phys_preds.add(k)).col };
-        let c = pcol + 1;
-        let already = !gb.chunk_slices.is_null()
-            && pcol >= 0
-            && !unsafe { (*gb.chunk_slices.add(c as usize)).is_null() };
-        let ok = unsafe { !*r.decided.add(k) && !*r.exceptions.add(k) && *r.cf_ok.add(k) }
-            && pcol >= 0
-            && !already;
-        if ok {
-            let cref = unsafe { &*chunks_base.add(c as usize) };
-            cands.push(PredChunkCand {
-                chunk_idx: c,
-                off: cref.off,
-                len: cref.len,
-                eligible: true,
-            });
-        } else {
-            cands.push(PredChunkCand {
-                chunk_idx: 0,
-                off: 0,
-                len: 0,
-                eligible: false,
-            });
+    unsafe {
+        let gf = &*(ctx.cast::<StoreGranFilter>());
+        let (r, s, gb) = (&*(*gf.p).r, &*(*gf.p).s, &*gf.gb);
+        let o = &*s.o;
+        let np = o.npreds.max(0) as usize;
+        let chunks_base = gb.view.hdr.add(16).cast::<CSiftChunkRef>();
+        let mut cands = Vec::with_capacity(np);
+        for k in 0..np {
+            let pcol = (*r.phys_preds.add(k)).col;
+            let c = pcol + 1;
+            let already = !gb.chunk_slices.is_null()
+                && pcol >= 0
+                && !((*gb.chunk_slices.add(c as usize)).is_null());
+            let ok = !*r.decided.add(k)
+                && !*r.exceptions.add(k)
+                && *r.cf_ok.add(k)
+                && pcol >= 0
+                && !already;
+            if ok {
+                let cref = &*chunks_base.add(c as usize);
+                cands.push(PredChunkCand {
+                    chunk_idx: c,
+                    off: cref.off,
+                    len: cref.len,
+                    eligible: true,
+                });
+            } else {
+                cands.push(PredChunkCand {
+                    chunk_idx: 0,
+                    off: 0,
+                    len: 0,
+                    eligible: false,
+                });
+            }
         }
+        let Some(want) = plan_whole_granule_chunks(&cands, gb.gran_base, gb.prefix_len, dense)
+        else {
+            return false;
+        };
+        if want.is_empty() {
+            return false;
+        }
+        let Ok(nbytes) = pg_gbuf_ensure_chunks(o.rel, gf.gb, &want) else {
+            return false;
+        };
+        bytes.write(nbytes);
+        true
     }
-    let Some(want) = plan_whole_granule_chunks(&cands, gb.gran_base, gb.prefix_len, dense) else {
-        return false;
-    };
-    if want.is_empty() {
-        return false;
-    }
-    let Ok(nbytes) = pg_gbuf_ensure_chunks(o.rel, gf.gb, &want) else {
-        return false;
-    };
-    unsafe { bytes.write(nbytes) };
-    true
 }
-
 unsafe extern "C" fn store_gf_runnable(ctx: *mut c_void, _g: u32, slot: c_int) -> bool {
-    let gf = unsafe { &*(ctx.cast::<StoreGranFilter>()) };
-    let r = unsafe { &*(*gf.p).r };
-    let k = slot as usize;
-    unsafe { !*r.decided.add(k) && !*r.exceptions.add(k) && *r.cf_ok.add(k) }
+    unsafe {
+        let gf = &*(ctx.cast::<StoreGranFilter>());
+        let r = &*(*gf.p).r;
+        let k = slot as usize;
+        !*r.decided.add(k) && !*r.exceptions.add(k) && *r.cf_ok.add(k)
+    }
 }
-
 unsafe extern "C" fn store_gf_eval(
     ctx: *mut c_void,
     _g: u32,
@@ -239,29 +212,28 @@ unsafe extern "C" fn store_gf_eval(
         )
     }
 }
-
 unsafe extern "C" fn store_gf_now_ns(ctx: *mut c_void) -> f64 {
     let gf = unsafe { &*(ctx.cast::<StoreGranFilter>()) };
     gf.t0.elapsed().as_nanos() as f64
 }
-
 unsafe extern "C" fn store_gf_chunk_len(ctx: *mut c_void, _g: u32, col: c_int) -> u32 {
-    let gf = unsafe { &*(ctx.cast::<StoreGranFilter>()) };
-    let r = unsafe { &*(*gf.p).r };
-    let pcol = if !r.phys.is_null() {
-        c_int::from(unsafe { *r.phys.add(col as usize) })
-    } else {
-        col
-    };
-    if pcol < 0 {
-        return 0;
-    }
     unsafe {
-        let chunks_base = (*gf.gb).view.hdr.add(16).cast::<CSiftChunkRef>();
-        (*chunks_base.add((pcol + 1) as usize)).len
+        let gf = &*(ctx.cast::<StoreGranFilter>());
+        let r = &*(*gf.p).r;
+        let pcol = if !r.phys.is_null() {
+            c_int::from(*r.phys.add(col as usize))
+        } else {
+            col
+        };
+        if pcol < 0 {
+            return 0;
+        }
+        {
+            let chunks_base = (*gf.gb).view.hdr.add(16).cast::<CSiftChunkRef>();
+            (*chunks_base.add((pcol + 1) as usize)).len
+        }
     }
 }
-
 static STORE_LF_OPS: SiftLfOps = SiftLfOps {
     load: Some(store_gf_load_cols),
     load_whole: Some(store_gf_load_whole),
@@ -270,9 +242,7 @@ static STORE_LF_OPS: SiftLfOps = SiftLfOps {
     chunk_len: Some(store_gf_chunk_len),
     runnable: Some(store_gf_runnable),
 };
-
 pub(crate) fn store_filter_compile(s: *mut CSiftStoreScan) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (o, schema, cx) = (&*(*s).o, &*(*(*s).store).schema, (*s).cx);
         let np = o.npreds.max(0) as usize;
@@ -307,10 +277,8 @@ pub(crate) fn store_filter_compile(s: *mut CSiftStoreScan) -> Result<(), SiftErr
                 0.05,
             );
         }
-
         (*s).cf = cf;
         (*s).cf_ok = cf_ok;
-
         crate::storage::store::filter::init_filter(
             (&raw mut (*s).lf).cast(),
             (&raw const STORE_LF_OPS).cast_mut().cast(),
@@ -320,13 +288,9 @@ pub(crate) fn store_filter_compile(s: *mut CSiftStoreScan) -> Result<(), SiftErr
         )
     }
 }
-
-// ---- `PartFilter` direct Rust implementation ----
-
 struct StorePartHost {
     p: *mut CSiftStorePart,
 }
-
 impl StorePartHost {
     fn load_pred_dict(
         &self,
@@ -346,10 +310,8 @@ impl StorePartHost {
         Ok((ppred, pg_part_dict_load(rel, part, pcol, kind)?))
     }
 }
-
 impl PartFilter for StorePartHost {
     fn bind(&mut self, pred: usize) -> Result<Option<BoundPred>, SiftError> {
-        // SAFETY: `p`, `p.s`, `p.r`, `p.pin` are valid.
         unsafe {
             let s = &*(*self.p).s;
             let r = &mut *(*self.p).r;
@@ -396,7 +358,6 @@ impl PartFilter for StorePartHost {
             }))
         }
     }
-
     fn load_dict(&mut self, pred: usize) -> Result<Option<u64>, SiftError> {
         let (ppred, dict_p) = self.load_pred_dict(pred, c_int::from(SIFT_DICT_KIND_STR))?;
         if dict_p.is_null() {
@@ -405,13 +366,11 @@ impl PartFilter for StorePartHost {
         let dp_cache =
             crate::storage::store::filter::prepare_dict(ppred.cast(), dict_p.cast_mut().cast())?;
         let dc = dp_cache.cast::<CSiftDictPredCache>();
-        // SAFETY: `dc` is a valid `SiftDictPredCache`.
         unsafe {
             (*(*(*self.p).r).cf.add(pred)).part = dc.cast();
             Ok(Some(u64::from((*dc).n_matches) + u64::from((*dc).n_maybe)))
         }
     }
-
     fn load_fsst(&mut self, pred: usize) -> Result<(), SiftError> {
         let (ppred, dict_p) = self.load_pred_dict(pred, SIFT_DICT_KIND_FSST as i32)?;
         if !dict_p.is_null() {
@@ -423,14 +382,12 @@ impl PartFilter for StorePartHost {
         }
         Ok(())
     }
-
     fn open_skip(&mut self) -> Result<bool, SiftError> {
         let (rel, part) = unsafe { ((*(*(*self.p).s).o).rel, (*(*self.p).pin).part) };
         let op_skip = crate::storage::store::filter::open_skip(rel, part)?;
         unsafe { (*(*self.p).r).skip = op_skip };
         Ok(!op_skip.is_null())
     }
-
     fn skip_query(&mut self, pred: usize) -> Result<(), SiftError> {
         let query = unsafe {
             let s = &*(*self.p).s;
@@ -447,7 +404,6 @@ impl PartFilter for StorePartHost {
         unsafe { (*(*self.p).r).sq.add(pred).write(query) };
         Ok(())
     }
-
     fn point_candidates(&mut self) -> Result<(), SiftError> {
         let (rel, pin, schema, preds, npreds, pcx, cands_ptr) = unsafe {
             let s = &*(*self.p).s;
@@ -480,7 +436,6 @@ impl PartFilter for StorePartHost {
         }
         Ok(())
     }
-
     fn seed_order(&mut self) -> Result<(), SiftError> {
         unsafe {
             let s = &mut *(*self.p).s;
@@ -496,9 +451,7 @@ impl PartFilter for StorePartHost {
         }
     }
 }
-
 pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (s, o, r, pcx) = (&*(*p).s, &*(*(*p).s).o, &mut *(*p).r, (*p).cx);
         let np = o.npreds.max(0) as usize;
@@ -541,9 +494,6 @@ pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, Sif
         res
     }
 }
-
-// ---- `DynGranule` direct Rust implementation ----
-
 struct StoreDynHost<'a> {
     rel: *mut sift_abi::HostRel,
     schema: *const CSiftColSchema,
@@ -552,13 +502,11 @@ struct StoreDynHost<'a> {
     patches: *const CSiftColDeltaGranMap,
     g: u32,
 }
-
 impl DynGranule for StoreDynHost<'_> {
     fn natts(&mut self) -> Result<i16, SiftError> {
         let ri_natts = unsafe { super::types::sift_store_natts(self.rel) };
         Ok(ri_natts as i16)
     }
-
     fn att_shape(&mut self, attno: i16) -> Result<AttShape, SiftError> {
         let ri_natts = unsafe { super::types::sift_store_natts(self.rel) };
         let natts = ri_natts.max(0) as usize;
@@ -573,7 +521,6 @@ impl DynGranule for StoreDynHost<'_> {
             AttShape::Other
         })
     }
-
     fn delta_hits(&mut self, attno: i16) -> Result<bool, SiftError> {
         if self.patches.is_null() {
             return Ok(false);
@@ -594,7 +541,6 @@ impl DynGranule for StoreDynHost<'_> {
         };
         Ok((unsafe { (*self.patches).attnum_bloom } & bloom) != 0)
     }
-
     fn subcol(&mut self, pred: usize) -> Result<Option<i32>, SiftError> {
         let d = &self.preds[pred];
         let op_subcol = crate::storage::store::filter::find_subcol(
@@ -604,7 +550,6 @@ impl DynGranule for StoreDynHost<'_> {
         )?;
         Ok((op_subcol >= 0).then_some(op_subcol))
     }
-
     fn zone(&mut self, subcol: i32) -> Result<Option<DynZoneTypes>, SiftError> {
         let zp = pg_dyn_subcol_zone(self.dp, subcol, self.g)?;
         if zp.is_null() {
@@ -616,26 +561,22 @@ impl DynGranule for StoreDynHost<'_> {
             has_float: (z.flags & SIFT_DYN_Z_HAS_FLOAT) != 0,
         }))
     }
-
     fn str_may_match(&mut self, pred: usize, subcol: i32) -> Result<bool, SiftError> {
         let zp = pg_dyn_subcol_zone(self.dp, subcol, self.g)?;
         let d = &self.preds[pred];
         Ok(unsafe { sift_dyn_skip_may_match_str(zp, d.str, d.slen) })
     }
-
     fn range_may_match(&mut self, pred: usize, subcol: i32) -> Result<bool, SiftError> {
         let zp = pg_dyn_subcol_zone(self.dp, subcol, self.g)?;
         let d = &self.preds[pred];
         Ok(unsafe { sift_dyn_zone_may_match_i64(zp, d.lo, d.hi) })
     }
-
     fn int_may_match(&mut self, pred: usize, subcol: i32) -> Result<bool, SiftError> {
         let zp = pg_dyn_subcol_zone(self.dp, subcol, self.g)?;
         let d = &self.preds[pred];
         Ok(unsafe { sift_dyn_skip_may_match_i64(zp, d.lo) })
     }
 }
-
 pub(crate) fn dyn_prune_granule_impl(
     rel: *mut sift_abi::HostRel,
     schema: *const CSiftColSchema,
@@ -695,9 +636,6 @@ pub(crate) fn dyn_prune_granule_impl(
         all_patched,
     )
 }
-
-// ---- `GranuleFacts` direct Rust implementation ----
-
 struct StorePruneHost {
     p: *mut CSiftStorePart,
     g: u32,
@@ -707,7 +645,6 @@ struct StorePruneHost {
     exc: *const SiftVariantExcSummary,
     nexc: c_int,
 }
-
 impl GranuleFacts for StorePruneHost {
     fn patch_bloom(&mut self) -> Result<Option<u64>, SiftError> {
         let (s, pin, rel) = unsafe { (&*(*self.p).s, (*self.p).pin, (*(*(*self.p).s).o).rel) };
@@ -717,14 +654,11 @@ impl GranuleFacts for StorePruneHost {
         self.nexc = nexc_v;
         Ok((!self.patches.is_null()).then(|| unsafe { (*self.patches).attnum_bloom }))
     }
-
     fn has_exception(&mut self, pred: usize) -> Result<bool, SiftError> {
         let pcol = unsafe { (*(*(*self.p).r).phys_preds.add(pred)).col };
         Ok(unsafe { sift_f2_exc_has(self.exc.cast(), self.nexc, self.g, pcol) })
     }
-
     fn zone_verdict(&mut self, pred: usize, has_exc: bool) -> Result<ZoneAnswer, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let (s, o, pin, pcol) = {
                 let s = &*(*self.p).s;
@@ -753,7 +687,6 @@ impl GranuleFacts for StorePruneHost {
             })
         }
     }
-
     fn zone_admits(&mut self, zone: usize) -> Result<bool, SiftError> {
         let (s, o, pin) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, (*self.p).pin) };
         let op_admitted = crate::storage::store::filter::zone_admits(
@@ -769,7 +702,6 @@ impl GranuleFacts for StorePruneHost {
         )?;
         Ok(op_admitted)
     }
-
     fn skip_probe(&mut self, pred: usize) -> Result<SkipAnswer, SiftError> {
         let (o, pin, r, pcol) = unsafe {
             let r = &*(*self.p).r;
@@ -802,7 +734,6 @@ impl GranuleFacts for StorePruneHost {
             SkipAnswer::MayMatch
         })
     }
-
     fn dyn_prune(&mut self) -> Result<StorePrune, SiftError> {
         let (s, o, pin) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, (*self.p).pin) };
         dyn_prune_granule_impl(
@@ -817,8 +748,6 @@ impl GranuleFacts for StorePruneHost {
         )
     }
 }
-
-// Verified below via C probe (`sizeof(SiftColPrune)`).
 pub(crate) fn store_granule_prune_impl(
     p: *mut CSiftStorePart,
     g: u32,
@@ -868,7 +797,6 @@ pub(crate) fn store_granule_prune_impl(
     };
     let res = prune_granule(&mut host, &shape, dec_slice, exc_slice)?;
     if count_stats && !o.grans.is_null() && !s.replaying {
-        // SAFETY: `o.grans` is writable.
         unsafe {
             match res {
                 StorePrune::Zone => (*o.grans).pruned_zone += 1,

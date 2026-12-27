@@ -1,7 +1,4 @@
-//! `sift-ffi` targets of the aggregate planner's host table: sys crt.
-
 use sift_pg_agg_plan::hooks::SysCrtHooks;
-
 pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     cachebudget_evict_sift_cache_limit_bytes:
         crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes,

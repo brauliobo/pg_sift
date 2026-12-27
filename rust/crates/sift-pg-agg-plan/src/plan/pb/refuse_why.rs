@@ -1,18 +1,5 @@
-//! Split from `pb/refuse.rs`: `plan_has`, `why_arms`, `sift.explain_why`,
-//! `sift.refusal_slugs`, and EXPLAIN (SIFT) note reconciliation.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_plan_ir::plan_arm_from_name;
-
-use crate::plan::ir::shape_refuse::{sift_agg_refusal_row, sift_rs_refuse_candidate_label};
-
 use super::misc_plan::{
     is_agg_scan_rs, plan_arm_rs, plan_top_arm_used_rs, stmt_collect_derived_rs,
 };
@@ -27,12 +14,16 @@ use super::{
     cstr_opt, list_len, list_nth, list_nth_oid, node_tag, pg_copy_object, pg_lappend,
     pg_mcxt_switch,
 };
-
 use crate::plan::consts::{
     AGG_REFUSE_COST, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_NONE, AGG_REFUSE_OTHER, AGG_REFUSE_SCOPE,
     AGG_REFUSE_WHERE, CMD_SELECT, PG_COST_FUZZ, RTE_RELATION_WORD as RTE_RELATION,
 };
-
+use crate::plan::host::pg;
+use crate::plan::ir::shape_refuse::{sift_agg_refusal_row, sift_rs_refuse_candidate_label};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_plan_ir::plan_arm_from_name;
 pub fn plan_has_rs(
     p: *const c_void,
     subplans: *const sift_abi::PgList,
@@ -49,7 +40,6 @@ pub fn plan_has_rs(
     let lefttree = pi.left;
     let righttree = pi.right;
     let init_plan = pi.init_plan;
-
     if tag == TAG_SUBQUERY_SCAN {
         let pe = query::tail::plan_extra(p.cast_mut());
         if plan_has_rs(pe.children, subplans, test)? {
@@ -57,7 +47,6 @@ pub fn plan_has_rs(
         }
     } else {
         let kids = backend::run::path_properties::extra_children(p.cast_mut())?;
-
         for i in 0..list_len(kids) {
             if plan_has_rs(list_nth(kids, i), subplans, test)? {
                 return Ok(true);
@@ -76,7 +65,6 @@ pub fn plan_has_rs(
     }
     plan_has_rs(righttree, subplans, test)
 }
-
 fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
     flush_trial_refusals()?;
     let arms_snap = REFUSE.with(|r| r.borrow().arms.clone());
@@ -97,12 +85,10 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
     let mut used_ams: Vec<u32> = Vec::new();
     let mut derived_done = false;
     let mut winners: Vec<ArmPrice> = Vec::new();
-
     if !ps.is_null() {
         let psi = query::tail::pstmt_info(ps.cast_mut());
         let plan_tree = psi.plan;
         let subplans = psi.subplans;
-
         for a in &mut top {
             if a.name == "scope" {
                 let planned = backend::run::path_properties::scope_planned(
@@ -140,7 +126,6 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
             }
         }
     }
-
     let explaining = REFUSE.with(|r| r.borrow().explaining);
     for a in &top {
         let priced = !a.scan.is_infinite() && !(!a.used && a.why_rows > a.scan_rows);
@@ -163,11 +148,9 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(!top.is_empty())
 }
-
 fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> {
     let cat = query::catalog_oids();
     let tbl_am = cat.table_am as u32;
-
     let psi = query::tail::pstmt_info(ps.cast_mut());
     let rtable = psi.rtable;
     for i in 0..list_len(rtable.cast()) {
@@ -202,7 +185,6 @@ fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> 
     }
     Ok(false)
 }
-
 fn reads_index(p: *const c_void, amoid: u32) -> Result<bool, SiftError> {
     let tag = node_tag(p);
     if tag == TAG_CUSTOM_SCAN {
@@ -216,7 +198,6 @@ fn reads_index(p: *const c_void, amoid: u32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn why_index_arm(
     raw: *mut c_void,
     sql: *const c_char,
@@ -283,7 +264,6 @@ fn why_index_arm(
             None,
         );
     }
-    // Re-plan with enable_seqscan = off inside GUC nest level
     let again = backend::run::tail::replan(
         raw,
         sql.cast_mut().cast(),
@@ -318,7 +298,6 @@ fn why_index_arm(
         None,
     )
 }
-
 fn why_select(
     raw: *mut c_void,
     sql: *const c_char,
@@ -330,7 +309,6 @@ fn why_select(
     let placed = backend::run::path_properties::scope_placed(ps.cast_mut())?;
     let placed_why = placed.cast::<c_char>();
     if !placed_why.is_null() {
-        // SAFETY: `sift_agg_scope_placed` returns a NUL-terminated string.
         let why_s = unsafe { cstr_opt(placed_why) }.unwrap_or("").to_string();
         REFUSE.with(|r| {
             let mut st = r.borrow_mut();
@@ -351,7 +329,6 @@ fn why_select(
         let (unread_ptr, planned) = backend::run::path_properties::scope_unread(ps.cast_mut())?;
         let unread_p = unread_ptr.cast::<c_char>();
         if !unread_p.is_null() {
-            // SAFETY: NUL-terminated string from `sift_agg_scope_unread`.
             let unread = unsafe { cstr_opt(unread_p) };
             report_arm(
                 "scope",
@@ -369,11 +346,9 @@ fn why_select(
     }
     Ok(())
 }
-
 pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     let [raw, sql, stmt, store, desc, cur_cx] = backend::run::tail::explain_input(fcinfo)?;
     let sql = sql.cast::<c_char>();
-
     let saved_explain = {
         let gf = query::guc_flags();
         (gf.flags & (1 << 8)) != 0
@@ -386,7 +361,6 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
         st.arms.clear();
     });
     sync_explain_flag(true);
-
     let run_res = (|| -> Result<(), SiftError> {
         if node_tag(stmt) == TAG_EXECUTESTMT {
             let ([eraw, qstr, stmt_list, ptypes, params, cplan, estate], nparams) =
@@ -408,7 +382,6 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
         } else {
             let again_raw = pg_copy_object(raw)?;
             let stmts = backend::run::tail::plan_queries(raw, sql.cast())?;
-
             for i in 0..list_len(stmts) {
                 let ps = list_nth(stmts, i);
                 let psi = query::tail::pstmt_info(ps);
@@ -419,7 +392,6 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
             Ok(())
         }
     })();
-
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         st.why_store = ptr::null_mut();
@@ -428,17 +400,14 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
     sync_explain_flag(saved_explain);
     run_res
 }
-
 pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     let (store, desc) = backend::run::path_properties::begin_explain(fcinfo)?;
-
     let mut i: c_int = 1;
     loop {
         let mut slug = ptr::null();
         let mut text = ptr::null();
         let mut action = ptr::null();
         let mut limit = false;
-        // SAFETY: local pointers are valid.
         if !unsafe {
             sift_agg_refusal_row(
                 i,
@@ -462,7 +431,6 @@ pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftE
     }
     Ok(())
 }
-
 pub fn explain_take_rs() -> Result<*mut c_void, SiftError> {
     explain_planned_rs(ptr::null())?;
     let (notes, cx, oids) = REFUSE.with(|r| {
@@ -485,8 +453,6 @@ pub fn explain_take_rs() -> Result<*mut c_void, SiftError> {
             let note = list_nth(notes, i);
             let (slug_ptr, coid) = backend::run::path_properties::note_candidate(note)?;
             let slug_p = slug_ptr.cast::<c_char>();
-
-            // SAFETY: `slug_p` is null or NUL-terminated.
             let is_cost = unsafe { cstr_opt(slug_p) } == Some("cost");
             if !(is_cost && coid != 0 && oids.contains(&coid)) {
                 kept = pg_lappend(kept, note)?;
@@ -497,7 +463,6 @@ pub fn explain_take_rs() -> Result<*mut c_void, SiftError> {
     let _ = pg_mcxt_switch(old);
     res
 }
-
 pub fn explain_planned_rs(ps: *const c_void) -> Result<(), SiftError> {
     let active = REFUSE.with(|r| {
         let st = r.borrow();
@@ -517,7 +482,6 @@ pub fn explain_planned_rs(ps: *const c_void) -> Result<(), SiftError> {
     });
     Ok(())
 }
-
 fn emit_arm(
     name: &str,
     why: u32,
@@ -528,7 +492,6 @@ fn emit_arm(
     arm: Option<&ArmPrice>,
     winner: Option<&ArmPrice>,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut slug_p = ptr::null();
         let mut base_p = ptr::null();
@@ -551,11 +514,9 @@ fn emit_arm(
                 st.notice,
             )
         });
-
         let slug = cstr_opt(slug_p);
         let mut base_text = cstr_opt(base_p).unwrap_or("");
         let action = cstr_opt(action_p);
-
         let mut owned_detail: Option<String> = detail_in.map(ToOwned::to_owned);
         if why == AGG_REFUSE_COST
             && let Some(a) = arm
@@ -591,7 +552,6 @@ fn emit_arm(
                 }
             }
         }
-
         let reason = if !has_why {
             None
         } else if let Some(ref d) = owned_detail {
@@ -599,7 +559,6 @@ fn emit_arm(
         } else {
             Some(base_text.to_string())
         };
-
         if !why_store.is_null() {
             let natts = query::node_fields::why_desc_natts(why_desc) as i32;
             let (cost_col, index_col) = match natts {
@@ -661,7 +620,6 @@ fn emit_arm(
                 linked_ratio: arm.map_or(-1.0, |a| a.linked_ratio),
             }
             .execute()?;
-
             REFUSE.with(|r| r.borrow_mut().explained = new_list);
         } else if !used
             && slug.is_some()
@@ -681,7 +639,6 @@ fn emit_arm(
         Ok(())
     }
 }
-
 pub fn report_arm(
     name: &str,
     why: u32,

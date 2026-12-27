@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/join.c`.
-//!
-//! Streaming per-key join (`sift_join_key_stream`, `sift_join_rec_copy_stream`),
-//! L1 node coalescing, ref rewriting, ring merge, and month-map re-indexing.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_L1_ALL_PURE, SIFT_L1_CELL_REL, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_IMPURE,
@@ -62,20 +51,19 @@ use crate::f2::cube::topk::{
 };
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree, set_err};
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod monthmap;
 pub(crate) mod stream;
-
 pub(crate) use stream::sift_rs_f2a_join_key_stream;
-
 const NO_ORD: u32 = u32::MAX;
 use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
-
 #[inline]
 const fn need_all() -> SiftScopeNeedMaskC {
     crate::f2::cube::delta::need_all_mask()
 }
-
 #[inline]
 pub(crate) const fn meas_only_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
     SiftScopeShapeC {
@@ -91,16 +79,12 @@ pub(crate) const fn meas_only_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
             crate::f2::cube::abi::SIFT_SCOPE_ROLLUPS_CAP],
     }
 }
-
 use crate::f2::cube::build::scope_independent_slices as independent_slices;
-
 use crate::f2::cube::dayblock_emit::ext_top2_key_min;
-
 #[inline]
 pub(crate) const fn block_fits(base: u32, blk_len: u32, off: u32, len: u32) -> bool {
     off >= base && (off - base) <= blk_len && len <= blk_len - (off - base)
 }
-
 #[inline]
 fn newest_cmp(a: &SiftScopeNewestC, b: &SiftScopeNewestC) -> core::cmp::Ordering {
     a.time
@@ -108,14 +92,12 @@ fn newest_cmp(a: &SiftScopeNewestC, b: &SiftScopeNewestC) -> core::cmp::Ordering
         .then_with(|| a.gidx.cmp(&b.gidx))
         .then_with(|| a.row_ord.cmp(&b.row_ord))
 }
-
 #[inline]
 fn src_needs_ref_rewrite(s: &SiftJoinSrcC, nd: &SiftScopeL1NodeC, ref_fn: *const c_void) -> bool {
     s.gidx_shift != 0
         || !s.part_gidx_map.is_null()
         || ((s.slice_base != 0 || !ref_fn.is_null()) && (nd.flags & SIFT_L1_HAS_IMPURE) != 0)
 }
-
 fn decode_refs_buf(
     p: *const c_char,
     len: u32,
@@ -123,12 +105,10 @@ fn decode_refs_buf(
     out: &mut [SiftScopeGranRefC],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: decodes `nrefs` granule references from `p[..len]`.
     unsafe {
         crate::f2::cube::decode_gran_refs(p, len, nrefs, out, "scope join: a damaged ref list", err)
     }
 }
-
 unsafe fn finish_node_refs(
     nr: &mut SiftKeyNodeRecC,
     blk: &StringInfoDataC,
@@ -177,9 +157,7 @@ unsafe fn finish_node_refs(
         let csz = size_of::<SiftScopeMonthCellC>();
         for i in 0..usize::from(nr.node.nmonths) {
             let mut c = SiftScopeMonthCellC::default();
-            // SAFETY: reads month cell `i` inside `copy`.
             let at = unsafe { copy.add((nr.node.month_dir_off as usize) + i * csz) };
-            // SAFETY: copies POD cell.
             unsafe {
                 ptr::copy_nonoverlapping(at.cast::<u8>(), ptr::from_mut(&mut c).cast::<u8>(), csz)
             };
@@ -189,7 +167,6 @@ unsafe fn finish_node_refs(
                     Ok(v) => v,
                     Err(st) => return st,
                 };
-            // SAFETY: writes updated cell back.
             unsafe {
                 ptr::copy_nonoverlapping(ptr::from_ref(&c).cast::<u8>(), at.cast::<u8>(), csz)
             };
@@ -214,7 +191,6 @@ unsafe fn finish_node_refs(
     nr.block_len = blk.len as u32;
     SiftStatus::Ok
 }
-
 unsafe fn rewrite_node_refs_buf(
     nr: &mut SiftKeyNodeRecC,
     src_blk: *const c_char,
@@ -222,7 +198,6 @@ unsafe fn rewrite_node_refs_buf(
     refs: &[SiftScopeGranRefC],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old_len = nr.node.ref_len;
         let mut blk = match encode_refs_si(refs, u32::from(nr.node.nrefs), err) {
@@ -246,13 +221,11 @@ unsafe fn rewrite_node_refs_buf(
         st
     }
 }
-
 unsafe fn encode_refs_si(
     refs: &[SiftScopeGranRefC],
     nrefs: u32,
     err: *mut SiftErrBuf,
 ) -> Result<StringInfoDataC, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut blk = crate::f2::cube::stringinfo_new(1024);
         let st = sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs, err);
@@ -263,18 +236,12 @@ unsafe fn encode_refs_si(
         Ok(blk)
     }
 }
-
-/// FFI entrypoint for `sift_join_node_refs`.
-///
-/// # Safety
-/// `nr` and `fn_ptr` must be valid.
 pub unsafe fn sift_rs_f2a_join_node_refs(
     nr: *mut SiftKeyNodeRecC,
     fn_ptr: *const c_void,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nrr = &mut *nr;
         let old_len = nrr.node.ref_len;
@@ -343,11 +310,6 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
         st
     }
 }
-
-/// FFI entrypoint for `sift_join_rec_copy_stream`.
-///
-/// # Safety
-/// `st`, `m`, and `root` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
     st: *mut SiftEmitStreamState,
@@ -358,7 +320,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
     ref_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, rr) = (&*m, &*root);
         if mr.topk_packed {
@@ -438,9 +399,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
         sift_rs_f2a_emit_stream_key_finish(st, rec, err)
     }
 }
-
 /* ---- Multi-source streaming key join ---- */
-
 #[derive(Copy, Clone)]
 struct NodeSrc {
     meta: *const SiftScopeMetaC,
@@ -449,7 +408,6 @@ struct NodeSrc {
     idx: u32,
     part_id: u64,
 }
-
 struct NodeLoaded {
     blk: *const c_char,
     blk_len: u32,
@@ -459,7 +417,6 @@ struct NodeLoaded {
     refs_decoded: bool,
     valid: bool,
 }
-
 impl NodeLoaded {
     fn new() -> Self {
         Self {
@@ -473,7 +430,6 @@ impl NodeLoaded {
         }
     }
 }
-
 unsafe fn ensure_refs(
     nl: &mut NodeLoaded,
     ns: &NodeSrc,
@@ -502,7 +458,6 @@ unsafe fn ensure_refs(
     nl.nrefs = u32::from(ns.nd.nrefs);
     for q in 0..(nl.nrefs as usize) {
         let mut rf = nl.refs[q];
-        // SAFETY: maps granule index through `s->part_gidx_map` / `gidx_shift`.
         rf.global_granule_idx = unsafe {
             sift_f2a_src_map_gidx(
                 s.part_gidx_map.cast::<u32>(),
@@ -516,7 +471,6 @@ unsafe fn ensure_refs(
         }
         if !ref_fn.is_null() {
             let mut mapped = rf;
-            // SAFETY: invokes `ref_fn` inside `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
                 sift_f2a_join_call_ref_fn(ref_fn, ref_arg, rf, &mut mapped, err)
             });
@@ -527,7 +481,6 @@ unsafe fn ensure_refs(
     nl.refs_decoded = true;
     SiftStatus::Ok
 }
-
 unsafe fn load_node(
     nl: &mut NodeLoaded,
     ns: &NodeSrc,
@@ -537,7 +490,6 @@ unsafe fn load_node(
     ref_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let patched = if !s.patched_nodes.is_null() {
             let p = &*s.patched_nodes.add(ns.idx as usize);

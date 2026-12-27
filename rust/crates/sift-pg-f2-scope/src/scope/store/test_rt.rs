@@ -1,21 +1,22 @@
-//! Pure-Rust helpers backing the `SIFT_TESTING` SQL inspection functions
-//! (replaces logic in `src/col/f2/scope/test.c`).
-
 #![cfg(feature = "testing")]
-
-use crate::scope::store::pg::sift_pg_manifest_read_range;
-use crate::scope::store::pg::sift_pg_plan_cache_get;
-use crate::scope::store::pg::sift_pg_rel_locator;
-use crate::scope::store::pg::sift_pg_w6a_md5_hex;
-use crate::scope::store::pg::sift_pg_w6a_plan_ensure_hydrated;
-use crate::scope::store::pg::sift_pg_w6a_si_append;
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-use std::fmt::Write as _;
-
-use sift_abi::pg::USECS_PER_DAY;
-
+use super::INVALID_BLOCK_NUMBER;
+use super::absorb_rt::sift_pg_f2_store_open;
+use super::build_rt::sift_scope_storage_build;
+use super::ent_cb_rt::sift_f2s_entity;
+use super::ent_rt::sift_f2s_parts_new;
+use super::named_parts::sift_f2s_named_parts;
+use super::ops_api::sift_f2s_parts_meta;
+use super::pg_leaf::sift_pg_stringinfo_init;
+use super::scope_open_rt::sift_f2s_cfg_rings_of;
+use super::slot_abi::{CPlanSnapshot, CScopeSlotFull};
+use super::storage_api::{
+    sift_scope_storage_open, sift_scope_storage_publish, sift_scope_storage_ref,
+};
+use super::structs::{CScopeHandle, CScopeParts};
+use crate::f2::consts::{
+    SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHS, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1,
+    SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_OFF64,
+};
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeGranRefC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthBucketC,
     SiftScopeMonthCellC, SiftScopeNeedMaskC, SiftScopeNewestC, SiftScopePairMapC,
@@ -33,53 +34,37 @@ use crate::f2::cube::route_api::{
     sift_scope_topk_get_ring,
 };
 use crate::f2::cube::topk::{sift_scope_ring_partial, sift_scope_ring_present};
+use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH};
 use crate::host::sift_scope_key_dayrange_cube;
-use sift_pg_base::pg::frame::pg_rs_call;
-
-use super::INVALID_BLOCK_NUMBER;
-use super::absorb_rt::sift_pg_f2_store_open;
-use super::build_rt::sift_scope_storage_build;
-use super::ent_cb_rt::sift_f2s_entity;
-use super::ent_rt::sift_f2s_parts_new;
-use super::named_parts::sift_f2s_named_parts;
-use super::ops_api::sift_f2s_parts_meta;
-use super::pg_leaf::sift_pg_stringinfo_init;
-use super::scope_open_rt::sift_f2s_cfg_rings_of;
-use super::slot_abi::{CPlanSnapshot, CScopeSlotFull};
-use super::storage_api::{
-    sift_scope_storage_open, sift_scope_storage_publish, sift_scope_storage_ref,
-};
-use super::structs::{CScopeHandle, CScopeParts};
-use crate::scope::store::abi::CScopeOptions;
-use crate::scope::store::abi::CScopeStorageFull;
-use crate::scope::store::abi::with_refreshes;
+use crate::scope::store::abi::{CScopeOptions, CScopeStorageFull, with_refreshes};
 use crate::scope::store::cfg::api::sift_f2s_cfg_options;
 use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::dims::rt::sift_f2s_dims_of;
 use crate::scope::store::over::rt::sift_f2s_overlay_open;
-use crate::scope::store::rt::scope_bytes_read as sift_scope_bytes_read;
-use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
-use crate::scope::store::types::CManifestRead;
-
-use crate::f2::consts::{
-    SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHS, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1,
-    SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_OFF64,
+use crate::scope::store::pg::sift_pg_manifest_read_range;
+use crate::scope::store::pg::{
+    sift_pg_plan_cache_get, sift_pg_rel_locator, sift_pg_w6a_md5_hex,
+    sift_pg_w6a_plan_ensure_hydrated, sift_pg_w6a_si_append,
 };
-use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH};
-
+use crate::scope::store::rt::{
+    scope_bytes_read as sift_scope_bytes_read, scope_root_at as sift_scope_root_at,
+};
+use crate::scope::store::types::CManifestRead;
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::USECS_PER_DAY;
+use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
+use std::fmt::Write as _;
 #[inline]
 unsafe fn sift_scope_am_owner(storage: *const CScopeStorageFull) -> *mut c_void {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::scope::common`.
     unsafe { crate::f2::scope::common::sift_scope_am_owner(storage.cast()) }
 }
-
 #[inline]
 unsafe fn sift_v3_part_owner_at(m: *const SiftScopeMetaC, i: u32) -> u64 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_v3_part_owner_at(m, i) }
 }
-
 #[inline]
 unsafe fn sift_v3_resolve_local(
     m: *const SiftScopeMetaC,
@@ -88,16 +73,12 @@ unsafe fn sift_v3_resolve_local(
     pgen: *mut u64,
     pgran: *mut u32,
 ) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_v3_resolve_local(m, owner, base_g, pgen, pgran) }
 }
-
 #[inline]
 unsafe fn sift_v3_unreachable_bytes(m: *const SiftScopeMetaC) -> u64 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_v3_unreachable_bytes(m) }
 }
-
 #[inline]
 unsafe fn sift_scope_cube_live(
     m: *const SiftScopeMetaC,
@@ -107,32 +88,24 @@ unsafe fn sift_scope_cube_live(
     out: *mut SiftScopeCubeAccC,
     st: *mut c_void,
 ) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_build::sift_scope_cube_live(m, r, q, ent, out, st.cast()) }
 }
-
 #[inline]
 unsafe fn sift_scope_ring_excl_mask(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
 ) -> u64 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_build::sift_scope_ring_excl_mask(m, r.cast(), ring) }
 }
-
 #[inline]
 unsafe fn sift_v3_key_months(m: *const SiftScopeMetaC, k: u32, out: *mut *mut i32) -> u32 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_v3_key_months(m, k, out) }
 }
-
 #[inline]
 unsafe fn sift_scube_write(d: *mut StringInfoDataC, c: *const SiftScopeCubeAccC) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_scube_write(d.cast(), c) }
 }
-
 fn si_append(d: &mut StringInfoDataC, bytes: &[u8]) {
     if !bytes.is_empty() {
         unsafe {
@@ -142,21 +115,18 @@ fn si_append(d: &mut StringInfoDataC, bytes: &[u8]) {
         };
     }
 }
-
 fn put_cube(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScopeL2RootC, month: i32) {
-    let mut c = SiftScopeCubeAccC::default();
-    if !unsafe { sift_scope_key_cube(m, r, month, &mut c) } {
-        return;
-    }
-    si_append(d, &month.to_ne_bytes());
     unsafe {
+        let mut c = SiftScopeCubeAccC::default();
+        if !(sift_scope_key_cube(m, r, month, &mut c)) {
+            return;
+        }
+        si_append(d, &month.to_ne_bytes());
         sift_scube_write(d, &c);
         sift_scube_free(&mut c);
     }
 }
-
 fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScopeL2RootC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nref = sift_scope_key_refs(m, r, ptr::null_mut());
         let nb = if sift_scope_monthmap_ngranules(m, r) == 0 {
@@ -194,9 +164,7 @@ fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScope
         }
     }
 }
-
 fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rbuf = SiftScopeL2RootC::default();
         let r = &*sift_scope_root_at(m, k, &mut rbuf);
@@ -226,7 +194,6 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
                 let mut cell = SiftScopeMonthCellC::default();
                 let off =
                     sift_f2a_l2_month_dir_off(r) + (i * size_of::<SiftScopeMonthCellC>()) as u64;
-
                 sift_scope_bytes_read(
                     &m.l2,
                     off,
@@ -290,46 +257,43 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
         put_month_granules(d, m, r);
     }
 }
-
-/// Rust core for `sift_test_f2_scope_digest`.
 pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *mut c_char) {
-    let m = &*m_ptr;
-    let mut d: StringInfoDataC = unsafe { core::mem::zeroed() };
     unsafe {
+        let m = &*m_ptr;
+        let mut d: StringInfoDataC = core::mem::zeroed();
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_pg_stringinfo_init((&raw mut d).cast(), eb)
-        })
-    };
-    let flags = m.hdr.flags
-        & !(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_LIST_CUBE);
-    let head = format!(
-        "{} {:x} {} {} {}|",
-        m.hdr.nkeys, flags, m.hdr.total_granules, m.hdr.nparts, m.ntopk_rings
-    );
-    si_append(&mut d, head.as_bytes());
-    for k in 0..m.hdr.nkeys {
-        put_key_digest(&mut d, m, k);
-    }
-    for sec in [
-        &m.ent_route,
-        &m.member_keys,
-        &m.pair_ckpt_v2,
-        &m.entity_month,
-    ] {
-        if sec.len > 0 {
-            let mut buf = vec![0u8; sec.len as usize];
-            unsafe { sift_scope_bytes_read(sec, 0, buf.len(), buf.as_mut_ptr().cast()) };
-            si_append(&mut d, &buf);
+        });
+        let flags = m.hdr.flags
+            & !(SIFT_SMETA_OFF64
+                | SIFT_SMETA_L0_OFF64
+                | SIFT_SMETA_L1_OFF64
+                | SIFT_SMETA_LIST_CUBE);
+        let head = format!(
+            "{} {:x} {} {} {}|",
+            m.hdr.nkeys, flags, m.hdr.total_granules, m.hdr.nparts, m.ntopk_rings
+        );
+        si_append(&mut d, head.as_bytes());
+        for k in 0..m.hdr.nkeys {
+            put_key_digest(&mut d, m, k);
         }
-    }
-    unsafe {
+        for sec in [
+            &m.ent_route,
+            &m.member_keys,
+            &m.pair_ckpt_v2,
+            &m.entity_month,
+        ] {
+            if sec.len > 0 {
+                let mut buf = vec![0u8; sec.len as usize];
+                sift_scope_bytes_read(sec, 0, buf.len(), buf.as_mut_ptr().cast());
+                si_append(&mut d, &buf);
+            }
+        }
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out, eb)
-        })
-    };
+        });
+    }
 }
-
-/// Rust core for `sift_test_f2_scope_info` formatting.
 pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(
     sc_ptr: *const CScopeHandle,
     out: &mut StringInfoDataC,
@@ -388,8 +352,6 @@ pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(
     );
     si_append(&mut *out, s.as_bytes());
 }
-
-/// Rust core for `sift_test_scope_storage` (returns false if an invariant fails with `err_out`).
 pub(crate) unsafe fn sift_rs_f2b_test_storage(
     storage_ptr: *const CScopeStorageFull,
     fact: *mut c_void,
@@ -400,7 +362,6 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
     out: &mut StringInfoDataC,
     err_msg_out: &mut *const c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let storage = &*storage_ptr;
         if do_build {
@@ -411,13 +372,10 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 core::mem::zeroed()
             };
             let mut parts: CManifestRead = core::mem::zeroed();
-
             pg_rs_call(storage.base.cast(), |eb| {
                 sift_pg_manifest_read_range(storage.base.cast(), &mut parts, eb)
             });
-
             let (store, mut cfg) = open_store_and_cfg(&storage, options_ptr);
-
             cfg.owner = sift_scope_am_owner(storage_ptr);
             let mut built = sift_scope_storage_build(
                 storage_ptr,
@@ -461,7 +419,6 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 sift_scube_free(&mut cube);
                 sift_scope_meta_close(&mut meta);
                 *err_msg_out = c"scope storage test could not read a level-0 cube".as_ptr();
-
                 return false;
             }
             slice_rows += slice.row_count;
@@ -513,14 +470,12 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             let _store: *mut c_void = ptr::null_mut();
             let mut plan = ptr::null();
             let (store, mut cfg) = open_store_and_cfg(&storage, options_ptr);
-
             pg_rs_call(storage.base.cast(), |eb| {
                 sift_pg_w4_plan_cache_get(storage.base.cast(), &mut plan, eb)
             });
             pg_rs_call(storage.base.cast(), |eb| {
                 sift_pg_w6a_plan_ensure_hydrated(storage.base.cast(), &mut plan, eb)
             });
-
             {
                 sift_f2s_cfg_rings_of(&mut cfg, store.cast(), &meta);
                 sift_f2s_dims_of(&mut cfg, store.cast(), &meta);
@@ -626,17 +581,13 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             }
         }
         json.push('}');
-
         si_append(&mut *out, json.as_bytes());
         sift_scube_free(&mut cube);
         sift_scope_meta_close(&mut meta);
-
         true
     }
 }
-
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
-
 pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
     m_ptr: &SiftScopeMetaC,
     out_i64: *mut i64,
@@ -682,14 +633,12 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
         o[9] = meta.len as i64;
     }
 }
-
 pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
     cx: *mut sift_abi::HostMemCtx,
     snap: *mut sift_abi::HostSnap,
     nparts: i32,
     ok_out: &mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nparts.max(0) as usize;
         let mut plan: CPlanSnapshot = core::mem::zeroed();
@@ -718,7 +667,6 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
             slots[i].d.part_gen = (i + 100) as u64;
             gens[i] = (i + 100) as u64;
         }
-
         super::slot_meta_rt::sift_f2s_stored_visibility(&mut parts, &plan);
         super::io_api::sift_f2s_bridge_mark_replacements(
             (&raw mut parts).cast(),
@@ -726,7 +674,6 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
             gens.as_ptr(),
             n as u32,
         );
-
         let mut ok = true;
         for i in 0..n {
             if !ok {
@@ -748,7 +695,6 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
                 ok = false;
                 break;
             }
-
             super::io_api::sift_f2s_bridge_mark_unnamed(
                 (&raw mut parts).cast(),
                 cx,
@@ -760,27 +706,27 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
         *ok_out = ok;
     }
 }
-
 unsafe fn open_store_and_cfg(
     storage: &CScopeStorageFull,
     options_ptr: *const CScopeOptions,
 ) -> (*mut sift_pg_table::types::CSiftF2Store, CScopeCfgFull) {
-    let mut store = ptr::null_mut();
-    // SAFETY: opens F2 store and populates `CScopeCfgFull` via `sift_f2s_cfg_options`.
-    let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     unsafe {
-        pg_rs_call(storage.base.cast(), |eb| {
-            sift_pg_f2_store_open(storage.base.cast(), &mut store, eb)
-        });
-        let _ = sift_f2s_cfg_options(
-            storage.base,
-            store,
-            0,
-            options_ptr.cast(),
-            (&raw mut cfg).cast(),
-            false,
-        );
-        cfg.summary = sift_pg_rel_locator(storage.summaries.cast());
+        let mut store = ptr::null_mut();
+        let mut cfg: CScopeCfgFull = core::mem::zeroed();
+        {
+            pg_rs_call(storage.base.cast(), |eb| {
+                sift_pg_f2_store_open(storage.base.cast(), &mut store, eb)
+            });
+            let _ = sift_f2s_cfg_options(
+                storage.base,
+                store,
+                0,
+                options_ptr.cast(),
+                (&raw mut cfg).cast(),
+                false,
+            );
+            cfg.summary = sift_pg_rel_locator(storage.summaries.cast());
+        }
+        (store, cfg)
     }
-    (store, cfg)
 }

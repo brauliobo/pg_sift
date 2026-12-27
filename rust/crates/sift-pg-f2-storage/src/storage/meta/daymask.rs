@@ -1,20 +1,14 @@
-//! C-ABI FFI exports for `SEC_TIME_DAYMASK` (`src/col/f2/ffi.h`),
-//! backed by `sift_f2_wire::daymask` and replacing `src/col/f2/daymask.c`.
-
+use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
+use crate::f2::storage::common::{
+    collect_c_blobs, host_palloc, host_palloc_copy, host_pfree, host_repalloc,
+};
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
-
 use sift_f2_wire::daymask::{
     Daymask, DaymaskBuilder, SIFT_DAYMASK_FLAG_USEC, SiftDaymaskGran, SiftDaymaskHdr,
     concat_daymasks,
 };
 use sift_f2_wire::tags::SiftSectionTag;
-
-use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
-use crate::f2::storage::common::{
-    collect_c_blobs, host_palloc, host_palloc_copy, host_pfree, host_repalloc,
-};
-
 /// C-ABI mirror of `SiftDayColIn` in `src/col/granule/granule.h` (prefix fields
 /// needed for daymask extraction).
 #[repr(C)]
@@ -28,7 +22,6 @@ pub struct SiftDayColIn {
     pub isnull: *const bool,
     pub tag: *const u8,
 }
-
 /// C-ABI mirror of `SiftDaymask` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,9 +33,7 @@ pub struct SiftDaymaskC {
     pub col: u16,
     pub is_usec: bool,
 }
-
 pub use sift_pg_col::host::types::{SiftDaymaskBuilder, SiftSecInputC};
-
 fn daymask_err_cstr(msg: &str) -> *const c_char {
     match msg {
         "the time daymask section is shorter than its header" => {
@@ -78,7 +69,6 @@ fn daymask_err_cstr(msg: &str) -> *const c_char {
         _ => c"the time daymask section is invalid".as_ptr(),
     }
 }
-
 fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
     let need = b.plen.saturating_add(extra);
     if need > PG_MAX_ALLOC_SIZE as u64 {
@@ -92,7 +82,6 @@ fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
         ncap = ncap.saturating_mul(2);
     }
     ncap = ncap.min(PG_MAX_ALLOC_SIZE as u64);
-    // SAFETY: allocates or grows `b.payload` in `CurrentMemoryContext`.
     let next = unsafe {
         if b.payload.is_null() {
             host_palloc(ncap as usize, false)
@@ -107,9 +96,6 @@ fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
     b.pcap = ncap;
     true
 }
-
-/// # Safety
-/// Allocates a `SiftDaymaskBuilder` in `CurrentMemoryContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_daymask_begin(col: u16, is_usec: bool) -> *mut SiftDaymaskBuilder {
     let b =
@@ -117,21 +103,16 @@ pub unsafe extern "C" fn sift_daymask_begin(col: u16, is_usec: bool) -> *mut Sif
     if b.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `b` is valid writable storage for `SiftDaymaskBuilder`.
     unsafe {
         (*b).col = col;
         (*b).is_usec = is_usec;
     }
     b
 }
-
-/// # Safety
-/// `b` must be null or a pointer returned by `sift_daymask_begin`.
 pub(crate) unsafe fn sift_daymask_free(b: *mut SiftDaymaskBuilder) {
     if b.is_null() {
         return;
     }
-    // SAFETY: `b` and its arrays were allocated in `CurrentMemoryContext`.
     unsafe {
         let br = &mut *b;
         host_pfree(br.grans);
@@ -139,17 +120,12 @@ pub(crate) unsafe fn sift_daymask_free(b: *mut SiftDaymaskBuilder) {
         host_pfree(b);
     }
 }
-
-/// # Safety
-/// `b` must be null or a valid `SiftDaymaskBuilder`; `col` must be null or a valid
-/// `SiftDayColIn` whose non-null arrays hold at least `nrows` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_daymask_add_granule(
     b: *mut SiftDaymaskBuilder,
     col: *const SiftDayColIn,
     nrows: i32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return;
@@ -170,7 +146,6 @@ pub unsafe extern "C" fn sift_daymask_add_granule(
             br.grans = next;
             br.gcap = ncap;
         }
-
         let mut single = DaymaskBuilder::new(br.col, br.is_usec);
         if col.is_null() || nrows <= 0 {
             single.add_granule_slices(&[], None, None);
@@ -194,7 +169,6 @@ pub unsafe extern "C" fn sift_daymask_add_granule(
                 single.add_granule_slices(vals, isnull, tags);
             }
         }
-
         let Ok(blob) = single.finish() else {
             return;
         };
@@ -205,13 +179,11 @@ pub unsafe extern "C" fn sift_daymask_add_granule(
         if !payload_slice.is_empty() {
             if reserve_payload(br, payload_slice.len() as u64) {
                 let off = br.plen;
-
                 ptr::copy_nonoverlapping(
                     payload_slice.as_ptr(),
                     br.payload.add(off as usize),
                     payload_slice.len(),
                 );
-
                 br.plen += payload_slice.len() as u64;
                 entry.data = off;
             } else {
@@ -221,17 +193,11 @@ pub unsafe extern "C" fn sift_daymask_add_granule(
                 entry.data = 0;
             }
         }
-
         ptr::write(br.grans.add(br.ng as usize), entry);
-
         br.ng += 1;
     }
 }
-
-/// # Safety
-/// `b` must be null or a pointer returned by `sift_daymask_begin`; `len` must be valid writable storage.
 pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: &mut u64) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             *len = 0;
@@ -264,7 +230,6 @@ pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: &mut u64) -> 
         }
         let mut hdr_bytes = [0u8; SiftDaymaskHdr::WIRE_SIZE];
         let _ = hdr.encode(&mut hdr_bytes);
-
         ptr::copy_nonoverlapping(hdr_bytes.as_ptr(), out, SiftDaymaskHdr::WIRE_SIZE);
         if gbytes > 0 && !grans_ptr.is_null() {
             ptr::copy_nonoverlapping(
@@ -282,19 +247,14 @@ pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: &mut u64) -> 
         }
         *len = total;
         sift_daymask_free(b);
-
         out.cast()
     }
 }
-
-/// # Safety
-/// `bp`, `secs`, and `nsec` must be valid pointers; `secs` must have capacity for `*nsec + 1`.
 pub unsafe extern "C" fn sift_daymask_add_section(
     bp: *mut *mut SiftDaymaskBuilder,
     secs: *mut SiftSecInputC,
     nsec: *mut i32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if bp.is_null() || secs.is_null() || nsec.is_null() {
             return;
@@ -326,16 +286,12 @@ pub unsafe extern "C" fn sift_daymask_add_section(
         }
     }
 }
-
-/// # Safety
-/// `blob` must be valid for `len` bytes when non-null; `dm` must point to writable `SiftDaymaskC`.
 pub unsafe fn sift_daymask_open(
     blob: *const c_void,
     len: u64,
     ngranules: u32,
     dm: *mut SiftDaymaskC,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if blob.is_null() || (len as usize) < SiftDaymaskHdr::WIRE_SIZE {
             return c"the time daymask section is shorter than its header".as_ptr();
@@ -370,14 +326,10 @@ pub unsafe fn sift_daymask_open(
         }
     }
 }
-
-/// # Safety
-/// `blob` must be valid for `len` readable bytes when non-null.
 pub unsafe fn sift_daymask_verify(blob: *const c_void, len: u64, ngranules: u32) -> *const c_char {
     if blob.is_null() || (len as usize) < SiftDaymaskHdr::WIRE_SIZE {
         return c"the time daymask section is shorter than its header".as_ptr();
     }
-    // SAFETY: caller guarantees `blob` is readable for `len` bytes.
     let bytes = unsafe { slice::from_raw_parts(blob.cast::<u8>(), len as usize) };
     match Daymask::verify(bytes, ngranules) {
         Ok(_) => ptr::null(),
@@ -388,16 +340,12 @@ pub unsafe fn sift_daymask_verify(blob: *const c_void, len: u64, ngranules: u32)
         }
     }
 }
-
-/// # Safety
-/// `blobs` and `lens` must hold `n` valid entries when `n > 0`; `len` must be valid writable storage.
 pub unsafe fn sift_daymask_concat(
     blobs: *const *const c_void,
     lens: *const u64,
     n: i32,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(slices) = collect_c_blobs(blobs, lens, n, SiftDaymaskHdr::WIRE_SIZE) else {
             return ptr::null_mut();
@@ -415,16 +363,12 @@ pub unsafe fn sift_daymask_concat(
         out.cast()
     }
 }
-
-/// # Safety
-/// `dm` must be null or point to a `SiftDaymaskC` initialized by `sift_daymask_open`.
 pub unsafe fn sift_daymask_overlaps(
     dm: *const SiftDaymaskC,
     g: u32,
     lo_val: i64,
     hi_val: i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dm.is_null() {
             return true;
@@ -433,11 +377,8 @@ pub unsafe fn sift_daymask_overlaps(
         if g >= d.ngranules || d.grans.is_null() {
             return true;
         }
-        // Reconstruct the contiguous section view starting at `grans - WIRE_SIZE` when
-        // `payload == grans + ngranules`, or directly check via `SiftDaymaskGran` + `payload`.
         let gbytes = (d.ngranules as usize) * SiftDaymaskGran::WIRE_SIZE;
         let grans_base = d.grans.cast::<u8>();
-        // `grans = blob + 24` and `payload = blob + 24 + gbytes`.
         let expected_payload = grans_base.add(gbytes);
         if d.payload == expected_payload {
             let total = SiftDaymaskHdr::WIRE_SIZE + gbytes + (d.payload_len as usize);
@@ -446,7 +387,6 @@ pub unsafe fn sift_daymask_overlaps(
                 return parsed.overlaps(g, lo_val, hi_val);
             }
         }
-        // Fallback if caller constructed a synthetic `SiftDaymask` with separate `grans`/`payload`.
         if lo_val > hi_val {
             return false;
         }

@@ -1,13 +1,6 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan abi star).
-
-use core::ffi::c_char;
-use core::ffi::c_int;
-use core::ffi::c_void;
-use sift_pg_base::abi::consts::SIFT_STAR_MAX_KEYS;
-use sift_pg_base::abi::consts::SIFT_STAR_MAX_PAY;
-
+use core::ffi::{c_char, c_int, c_void};
+use sift_pg_base::abi::consts::{SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY};
 pub const SIFT_STAR_COLS: usize = SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_PAY;
-
 /// C-ABI mirror of `SiftStarShape` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -29,7 +22,6 @@ pub struct CSiftStarShape {
     pub est_rows: u32,
     pub budget: u64,
 }
-
 /// C-ABI mirror of `SiftStarDim` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,8 +1,5 @@
-//! Split submodule of `stream_finish`.
-
 use super::*;
 use sift_pg_base::host_result;
-
 fn append_section(
     sections: &mut [CSecInput],
     count: &mut c_int,
@@ -20,9 +17,6 @@ fn append_section(
     };
     *count += 1;
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_stream_finish(
     w_raw: *mut c_void,
     ended_out: *mut *const CPendDelRec,
@@ -30,7 +24,6 @@ pub unsafe fn sift_r3_part_stream_finish(
     desc_out: &mut CPartDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let w = CStreamPtr(w_raw.cast());
         let old = sift_r3_mcxt_current();
@@ -58,13 +51,11 @@ pub unsafe fn sift_r3_part_stream_finish(
                 )
             };
             let dict_len = if has_dictsec { dictsec.len } else { 0 };
-
             stream_flush_granule_impl(w)?;
             if !ended_out.is_null() {
                 *ended_out = *w.ended();
             }
             *nended_out = *w.nended();
-
             let mut schema = CStringInfoData {
                 data: ptr::null_mut(),
                 len: 0,
@@ -145,7 +136,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     dict_len,
                 );
             }
-
             let mut fmt21_flags = 0u32;
             if (*w.vers()).len > 0 {
                 let allow_compact = if !(*w.rel()).is_null() {
@@ -182,7 +172,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                 (*w.tid_end()).cast(),
                 (ng as u64) * 4,
             );
-
             let mut pa_sec = ptr::null_mut();
             if !(*w.pa()).is_null() {
                 let mut pa_len = 0u64;
@@ -203,7 +192,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     *mut SiftErrBuf,
                 ) -> SiftStatus,
             ) -> Result<(), SiftError> {
-                // SAFETY: `slot` is valid; finishes and clears optional builder handle.
                 unsafe {
                     if !(*slot).is_null() {
                         let (slen, sdata) = sift_pg_base::guard::host_out(
@@ -218,7 +206,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     Ok(())
                 }
             }
-
             #[allow(clippy::too_many_arguments)]
             unsafe fn make_part_in(
                 w: CStreamPtr,
@@ -231,7 +218,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                 inline_extent_cap: c_int,
                 bulk_tail: bool,
             ) -> CPartIn {
-                // SAFETY: reads stream metadata fields from valid `w`.
                 unsafe {
                     CPartIn {
                         part_id: *w.part_id(),
@@ -253,7 +239,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     }
                 }
             }
-
             finish_optional_sec(
                 w.derived(),
                 ng,
@@ -310,7 +295,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     (*w.excs()).len,
                 );
             }
-
             let mut aux = [0u8; SIFT_AUX_BUDGET_SIZE];
             let inline_b = sift_r3_bs_part_inline_sec_bytes(secs.as_ptr(), nsec);
             sift_r3_bs_aux_begin(
@@ -322,7 +306,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                 ng,
                 *w.level(),
             );
-
             let mut marks = ptr::null_mut();
             let mut marks_len = 0u64;
             if !(*w.km_builder()).is_null() {
@@ -348,7 +331,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                 }
                 *w.km_builder() = ptr::null_mut();
             }
-
             for c in 0..nc as usize {
                 let seen = *(*w.dict_seen()).add(c);
                 if !seen.is_null() {
@@ -365,7 +347,6 @@ pub unsafe fn sift_r3_part_stream_finish(
             sift_r3_bs_col_stats_finish_try(*w.col_stats(), nc, ng, &mut stats_len, &mut statsec)?;
             *w.col_stats() = ptr::null_mut();
             let stats_in = sift_r3_bs_aux_col_stats(aux.as_mut_ptr().cast(), stats_len);
-
             let mut skipsec = CPartBuf {
                 data: ptr::null_mut(),
                 len: 0,
@@ -389,7 +370,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     skipsec.len,
                 );
             }
-
             let mut pointsec = CStringInfoData {
                 data: ptr::null_mut(),
                 len: 0,
@@ -411,7 +391,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                 );
             }
             sift_r3_bs_stream_point_free(w.0.cast());
-
             if *w.has_kll() && sift_r3_bs_aux_kll_k(aux.as_ptr().cast(), u16::MAX) > 0 {
                 let nsec_before = nsec;
                 { sift_r3_bs_kll_add_section_try(*w.kll(), secs.as_mut_ptr(), &mut nsec) }?;
@@ -459,7 +438,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     append_section(&mut secs, &mut nsec, SEC_UNIQUE_FILTER, 0, ufsec, uflen);
                 }
             }
-
             *w.time_flags() = sift_r3_bs_part_zones_time_bounds(
                 *w.zones(),
                 ng,
@@ -480,7 +458,6 @@ pub unsafe fn sift_r3_part_stream_finish(
             }) | SIFT_PART_FLAG_BUILT
                 | *w.time_flags()
                 | *w.extra_part_flags();
-
             let mut d: CPartDesc = core::mem::zeroed();
             if !*w.streaming_started() {
                 let pin = make_part_in(
@@ -534,7 +511,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     nsec,
                     SIFT_INLINE_EXTENT_RESERVE,
                 );
-
                 let mut tail_bytes = 0u64;
                 for sec in secs.iter().take(nsec as usize) {
                     if !sec.inline_in_header && sec.tag != SEC_GRANULES {
@@ -543,7 +519,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                 }
                 let tail_pages = payload_pages((*w.stream_buf()).len + tail_bytes + 8);
                 stream_pad8(w, true, tail_pages)?;
-
                 let mut inline_bytes = 0u32;
                 for i in 0..nsec as usize {
                     sift_r3_bs_part_secdir_init(&mut dir[i], &secs[i]);
@@ -652,7 +627,6 @@ pub unsafe fn sift_r3_part_stream_finish(
                     &mut d,
                 );
             }
-
             let d_bytes = (&raw mut d).cast::<u8>();
             *d_bytes.add(9) = (if !marks.is_null() {
                 SIFT_PART_EXT_KEY_MARKS
@@ -677,11 +651,7 @@ pub unsafe fn sift_r3_part_stream_finish(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
-    // SAFETY: `w_raw` is null or a valid `SiftPartStreamWriter`.
     unsafe {
         if w_raw.is_null() {
             return;
@@ -717,15 +687,11 @@ pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_stream_release_parts(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     descs: *const CPartDesc,
     nparts: c_int,
 ) {
-    // SAFETY: `descs` has `nparts` valid `CPartDesc` entries.
     unsafe { part_stream_release_parts_impl(rel, part_id, descs, nparts) }
 }

@@ -1,11 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::{copy_string, pack, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, operations, pg};
 #[derive(Default)]
 pub(crate) struct CloseScope {
     pub(crate) plan: *mut c_void,
@@ -13,19 +9,15 @@ pub(crate) struct CloseScope {
 impl CloseScope {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let [sum, irel] = fd_batch(sp, [FD_SCOPEPLAN_SUMMARY, FD_SCOPEPLAN_IREL]);
         if sum != 0 {
             pg::index_close(u2p(sum), 0)?;
         }
         pg::relation_close(u2p(irel), 0)?;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct FinishSummary {
     pub(crate) count: i64,
@@ -34,20 +26,16 @@ pub(crate) struct FinishSummary {
 impl FinishSummary {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let [sum, irel] = fd_batch(sp, [FD_SCOPEPLAN_SUMMARY, FD_SCOPEPLAN_IREL]);
         a.count = if sum != 0 {
             1
         } else {
             bridge::tail::scope_count(sp, u2p(irel))?
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct MarkerFlags {
     pub(crate) clause: *mut c_void,
@@ -57,10 +45,8 @@ pub(crate) struct MarkerFlags {
 impl MarkerFlags {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let mut st = SiftStatus::Ok;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: the callback receives live node, context and error pointers.
         let hm = unsafe { holds_marker_walk(a.clause, ptr::null_mut(), &mut st, &mut eb) };
         let im = is_marker(a.clause)?;
         *a = Self {
@@ -68,11 +54,9 @@ impl MarkerFlags {
             inside: u64::from(im),
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct MarkerNote {
     pub(crate) plan: *mut c_void,
@@ -81,7 +65,6 @@ pub(crate) struct MarkerNote {
 impl MarkerNote {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp_addr = fd_addr(a.plan, FD_AGGPLAN_SPEC);
         let mut mk = u2p(fd_get(sp_addr, FD_SIFTAGGSPEC_MARKER));
         if mk.is_null() {
@@ -92,11 +75,9 @@ impl MarkerNote {
         if fd_get(mk, FD_SIFTAGGMARKER_WHY) == 0 {
             fd_set(mk, FD_SIFTAGGMARKER_WHY, p2u(a.reason));
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct MarkerKeys {
     pub(crate) plan: *mut c_void,
@@ -107,7 +88,6 @@ pub(crate) struct MarkerKeys {
 impl MarkerKeys {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [p, f] = [a.plan, a.filter];
         read_fields!(
             p,
@@ -256,11 +236,9 @@ impl MarkerKeys {
             );
             a.flags = 1;
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct MarkerOrder {
     pub(crate) marker: *mut c_void,
@@ -268,7 +246,6 @@ pub(crate) struct MarkerOrder {
 impl MarkerOrder {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         read_fields!(
             a.marker,
             ord = FD_SIFTAGGMARKER_ORD,
@@ -293,11 +270,9 @@ impl MarkerOrder {
             mk_s1(left)?,
             core::ptr::null_mut(),
         )?;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct NewMarker {
     pub(crate) list: *mut sift_abi::PgList,
@@ -305,7 +280,6 @@ pub(crate) struct NewMarker {
 impl NewMarker {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let l = a.list;
         let m = pg::alloc_zero(64)?;
         let l0 = u2p(list_ptr(l, 0));
@@ -333,11 +307,9 @@ impl NewMarker {
         );
         fd_set(m, FD_SIFTAGGMARKER_LEFT, s_of(3));
         a.list = m.cast();
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct BindMarker {
     pub(crate) flags: i64,
@@ -347,13 +319,10 @@ pub(crate) struct BindMarker {
 impl BindMarker {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         bridge::tail::bind_marker(a.state, a.estate, a.flags)?;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct ExplainScopeMarker {
     pub(crate) marker: *mut c_void,
@@ -363,7 +332,6 @@ pub(crate) struct ExplainScopeMarker {
 impl ExplainScopeMarker {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [m, es] = [a.marker, a.explain.cast()];
         if m.is_null() {
             return Ok(());
@@ -422,11 +390,9 @@ impl ExplainScopeMarker {
         if left != 0 {
             exp_txt(c"Remaining Scope Filter", u2p(left))?;
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct MemberColumn {
     pub(crate) column: i64,
@@ -438,9 +404,7 @@ pub(crate) struct MemberColumn {
 impl MemberColumn {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let br = pg::ast_strip_relabel(a.expression);
         let is_v = !br.is_null() && node_tags(br, false).1 == 6;
         let ic = if is_v {
@@ -460,11 +424,9 @@ impl MemberColumn {
             index: pc,
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct MemberRollup {
     pub(crate) plan: *mut c_void,
@@ -472,14 +434,11 @@ pub(crate) struct MemberRollup {
 impl MemberRollup {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         fd_set(sp, FD_SCOPEPLAN_SPEC_MEMBER_ROLLUP, 1);
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct IndexLegs {
     pub(crate) count: i64,
@@ -490,7 +449,6 @@ pub(crate) struct IndexLegs {
 impl IndexLegs {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let io_a = pg::index_open(a.oid, 1)?;
         let buf = pg::alloc(192 * 8)?;
         let mut cnt = 0i64;
@@ -502,11 +460,9 @@ impl IndexLegs {
             count: cnt,
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct HasSubclass {
     pub(crate) found: u64,
@@ -515,14 +471,11 @@ pub(crate) struct HasSubclass {
 impl HasSubclass {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let ap = pg::has_subclass(a.oid)?;
         a.found = ap;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct JoinEquivalence {
     pub(crate) first: i64,
@@ -533,7 +486,6 @@ pub(crate) struct JoinEquivalence {
 impl JoinEquivalence {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let rt = a.root;
         a.root = ptr::null_mut();
         let ecs = u2p(fd_get(rt, FD_PLANNERINFO_EQ_CLASSES));
@@ -585,11 +537,9 @@ impl JoinEquivalence {
                 return Ok(());
             }
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct JoinList {
     pub(crate) root: *mut c_void,
@@ -598,7 +548,6 @@ pub(crate) struct JoinList {
 impl JoinList {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [ji, ab] = fd_batch(
             a.root,
             [FD_PLANNERINFO_JOIN_INFO_LIST, FD_PLANNERINFO_ALL_BASERELS],
@@ -607,11 +556,9 @@ impl JoinList {
             root: u2p(ji),
             aliases: u2p(ab).cast(),
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct JoinKind {
     pub(crate) relation: *mut sift_abi::PgBitmapset,
@@ -620,7 +567,6 @@ pub(crate) struct JoinKind {
 impl JoinKind {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [sr, jt] = fd_batch(
             a.relation.cast(),
             [
@@ -632,11 +578,9 @@ impl JoinKind {
             relation: u2p(sr).cast(),
             kind: jt,
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct JoinKeys {
     pub(crate) count: i64,
@@ -647,7 +591,6 @@ pub(crate) struct JoinKeys {
 impl JoinKeys {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let ecs = u2p(fd_get(a.root, FD_PLANNERINFO_EQ_CLASSES));
         for i in 0..list_length(ecs.cast()) as i64 {
             let ec = u2p(list_ptr(ecs.cast(), i));
@@ -678,7 +621,6 @@ impl JoinKeys {
             }
         }
         a.flags = 0;
-
         Ok(())
     }
 }

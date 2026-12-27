@@ -1,29 +1,8 @@
-//! FFI bridge for `transform_log.c` (`prepare_batch`, `write_root_part_merged`, `commit`/`abort`,
-//! `encode_inline`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_compact::visit::CompactVisit;
-use sift_f2_compact::xform_draft::draft_from_legacy_slng;
-use sift_f2_compact::xform_draft::encode_corr_section_wire;
-use sift_f2_compact::xform_draft::should_skip_noop_drafts;
-use sift_f2_compact::xform_wire::{
-    OutIdxEntry, build_root_part_wire, encode_event_wire_bytes, sort_out_idx_entries,
-};
-use sift_f2_wire::transform_log::{
-    SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SiftTransformColDigest,
-    SiftTransformCorrection, SiftTransformDict, SiftTransformPart, SiftTransformRun,
-    SiftTransformState,
-};
-use sift_host::SiftError;
-
+use crate::f2::consts::{SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT};
 use crate::f2::storage::abi::base::{
     CCrcSecInput, CExtent, INVALID_BLOCK_NUMBER, pg_free, sift_f2d_meta_upgrade_minor_try,
 };
+use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
 use crate::f2::storage::common::{compact_visit, err_from_buf, invalid_err};
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
@@ -40,17 +19,29 @@ use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
 use crate::guard::opt_slice;
-use crate::host::sift_f2s_release_made_quiet;
-use crate::host::sift_f2s_unnamed_named;
 use crate::host::{CSiftLineageLog, sift_f2s_lineage_free, sift_rs_f2b_lineage_read};
-
-use crate::f2::consts::{SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT};
-use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
+use crate::host::{sift_f2s_release_made_quiet, sift_f2s_unnamed_named};
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_compact::visit::CompactVisit;
+use sift_f2_compact::xform_draft::{
+    draft_from_legacy_slng, encode_corr_section_wire, should_skip_noop_drafts,
+};
+use sift_f2_compact::xform_wire::{
+    OutIdxEntry, build_root_part_wire, encode_event_wire_bytes, sort_out_idx_entries,
+};
+use sift_f2_wire::transform_log::{
+    SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SiftTransformColDigest,
+    SiftTransformCorrection, SiftTransformDict, SiftTransformPart, SiftTransformRun,
+    SiftTransformState,
+};
+use sift_host::SiftError;
 const SIFT_F23_TRANSFORM_LOG: u64 = 1 << 29;
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
-
 pub use sift_pg_table::types::CSiftTransformPrepared;
-
 /// Prefix mirror of `SiftU64Set` (`src/core/runtime.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -60,18 +51,14 @@ pub struct CSiftU64SetPrefix {
     pub mask: u64,
     pub n: u64,
 }
-
 const _: () =
     assert!(core::mem::size_of::<CSiftTransformOutEntry>() == core::mem::size_of::<OutIdxEntry>());
-
 use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
-
 #[inline]
 unsafe fn sift_manifest_new_gen(rel: *mut HostRel, count: u32) -> u64 {
     unsafe { crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen(rel, count) }
 }
-
 #[inline]
 unsafe fn sift_f2s_write_sections(
     rel: *mut HostRel,
@@ -94,21 +81,16 @@ unsafe fn sift_f2s_write_sections(
         )
     }
 }
-
 fn manifest_new_gen(rel: *mut HostRel) -> Result<u64, SiftError> {
-    // SAFETY: allocates manifest gen under `pg_try`.
     unsafe { pg_try(move || sift_manifest_new_gen(rel, 1)) }
 }
-
 fn write_lineage_sections(
     rel: *mut HostRel,
     secs: &[CCrcSecInput],
     meta_gen: u64,
     nrows: u32,
 ) -> Result<CSiftManifestScopeRef, SiftError> {
-    let sp = secs.as_ptr();
-    let n = secs.len() as c_int;
-    // SAFETY: writes lineage sections under `pg_try`.
+    let (sp, n) = (secs.as_ptr(), secs.len() as c_int);
     unsafe {
         pg_try(move || {
             let mut out = sift_f2s_write_sections(
@@ -125,7 +107,6 @@ fn write_lineage_sections(
         })
     }
 }
-
 fn part_open_and_blocks(
     rel: *mut HostRel,
     header_blk: u32,
@@ -142,15 +123,11 @@ fn part_open_and_blocks(
     let (exts, next) = part_blocks_raw_try(part)?;
     Ok((part, exts, next))
 }
-
 unsafe fn raw_wire_slice<'a, T>(p: *const c_void, n: u32) -> &'a [u8] {
-    // SAFETY: caller guarantees `p` holds `n` `T` values.
     unsafe { opt_slice(p.cast::<u8>(), (n as usize) * core::mem::size_of::<T>()) }
 }
-
 fn encode_draft_wire(d: &CSiftTransformDraft, seq: u64, m_before: u64, m_after: u64) -> Vec<u8> {
     compact_visit(CompactVisit::EncodeEventBytes);
-    // SAFETY: draft array pointers match their declared lengths and wire struct sizes.
     unsafe {
         let chunks = [
             raw_wire_slice::<SiftTransformPart>(d.srcs, d.nsrc),
@@ -180,7 +157,6 @@ fn encode_draft_wire(d: &CSiftTransformDraft, seq: u64, m_before: u64, m_after: 
         )
     }
 }
-
 fn make_sec_in(tag: u16, flags: u16, data: *const c_void, len: u64) -> CCrcSecInput {
     CCrcSecInput {
         tag,
@@ -194,7 +170,6 @@ fn make_sec_in(tag: u16, flags: u16, data: *const c_void, len: u64) -> CCrcSecIn
         fill_arg: ptr::null_mut(),
     }
 }
-
 fn write_one_event_part(
     rel: *mut HostRel,
     d: &CSiftTransformDraft,
@@ -217,8 +192,6 @@ fn write_one_event_part(
     ];
     let nsec = if d.ncorrections > 0 {
         let cb_len = (d.ncorrections as usize) * core::mem::size_of::<SiftTransformCorrection>();
-        // SAFETY: `d.corrs` holds `d.ncorrections` entries; `d.corr_payload` holds `d.corr_payload_bytes`.
-        // SAFETY: `d.corr_payload` holds `d.corr_payload_bytes`.
         let (cs_bytes, cp) = unsafe {
             (
                 opt_slice(d.corrs.cast::<u8>(), cb_len),
@@ -241,7 +214,6 @@ fn write_one_event_part(
     };
     write_lineage_sections(rel, &secs[..nsec], gen_val, d.nout)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_root_merged_inner(
     rel: *mut HostRel,
@@ -309,26 +281,18 @@ pub(crate) fn write_root_merged_inner(
     };
     Ok((sref, raw_p, wire.len() as u64))
 }
-
-/// Replaces `sift_transform_encode_inline` (`transform_log.c`).
-///
-/// # Safety
-/// `d` may be null; `raw_out` and `len_out` writable.
 pub(crate) unsafe fn sift_rs_xform_encode_inline_full(
     d: *mut CSiftTransformDraft,
     ngranules: u32,
     raw_out: *mut *mut c_void,
     len_out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if raw_out.is_null() || len_out.is_null() {
             return Err(invalid_err("null encode_inline out"));
         }
-
         *raw_out = ptr::null_mut();
         *len_out = 0;
-
         if d.is_null() {
             return Ok(());
         }
@@ -339,18 +303,11 @@ pub(crate) unsafe fn sift_rs_xform_encode_inline_full(
         (*dr.outs.cast::<SiftTransformPart>()).ngranules = ngranules;
         dr.embedded = true;
         let wire = encode_draft_wire(dr, 0, 0, 0);
-
         *raw_out = pg_dup_slice(&wire)?.cast();
         *len_out = wire.len() as u64;
-
         Ok(())
     }
 }
-
-/// Replaces `sift_transform_prepare_batch` (`transform_log.c`).
-///
-/// # Safety
-/// `drafts` holds `ndrafts` entries; `prep_out` writable.
 pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
     rel: *mut HostRel,
     drafts: *const CSiftTransformDraft,
@@ -359,7 +316,6 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
     has_dep: bool,
     prep_out: *mut CSiftTransformPrepared,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if prep_out.is_null() {
             return Err(invalid_err("null prep_out"));
@@ -377,15 +333,12 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         if should_skip_noop_drafts(has_consumers, has_dep, &summaries) {
             return Ok(());
         }
-
         let mut meta_buf = [0u8; 512];
         let (manifest_version, nscopes, scope_dir_blk, scope_dir_gen) =
             read_meta_dir_try(rel, &mut meta_buf)?;
         let mut eb = SiftErrBuf::default();
-
         let mut prev: CSiftTransformRootView = zeroed();
-        let mut old_ref = CSiftManifestScopeRef::default();
-        let mut old_ext = ptr::null_mut();
+        let (mut old_ref, mut old_ext) = (CSiftManifestScopeRef::default(), ptr::null_mut());
         let mut nold_ext: c_int = 0;
         let mut found_ref = false;
         let mut have_prev = rcache_lookup_try(
@@ -400,13 +353,10 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             &mut nold_ext,
             &mut found_ref,
         )?;
-        let mut next_seq = 1u64;
-        let mut retired_seq = 0u64;
-
+        let (mut next_seq, mut retired_seq) = (1u64, 0u64);
         let mut legacy_dir: Vec<CSiftTransformDirEntry> = Vec::new();
         let mut legacy_out: Vec<CSiftTransformOutEntry> = Vec::new();
         let mut new_events: Vec<CSiftManifestScopeRef> = Vec::with_capacity(nd);
-
         if have_prev {
             if nold_ext == 0 {
                 let (_, exts, n) = part_open_and_blocks(rel, old_ref.header_blk, old_ref.meta_gen)?;
@@ -517,7 +467,6 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                 }
             }
         }
-
         let prev_dir_sl = if have_prev {
             opt_slice(prev.dir, prev.dir_hdr.ndir as usize)
         } else {
@@ -533,7 +482,6 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         let mut new_dir = Vec::with_capacity(nd);
         let mut new_out_r: Vec<OutIdxEntry> = Vec::new();
         let mut any_col_lineage = false;
-
         let build_res = (|| -> Result<(CSiftManifestScopeRef, *mut u8, u64), SiftError> {
             for (i, d) in ds.iter().enumerate() {
                 any_col_lineage |= (d.flags & SIFT_XFORM_F_COL_LINEAGE) != 0 || d.ncol_digests > 0;
@@ -603,13 +551,11 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         })();
         sift_transform_root_free(&mut prev);
         let (root_ref, root_raw, root_raw_len) = build_res?;
-
         let evs_ptr = if new_events.is_empty() {
             ptr::null_mut()
         } else {
             pg_dup_slice(&new_events)?
         };
-
         *prep_out = CSiftTransformPrepared {
             active: true,
             _pad0: [0; 7],
@@ -623,32 +569,22 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             root_raw: root_raw.cast(),
             root_raw_len,
         };
-
         Ok(())
     }
 }
-
-/// Replaces `sift_transform_commit` + `sift_transform_abort` (`transform_log.c`).
-///
-/// # Safety
-/// `prep` may be null.
 pub(crate) unsafe fn sift_rs_xform_finish_prepared(
     rel: *mut HostRel,
     prep: *mut CSiftTransformPrepared,
     commit: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if prep.is_null() {
             return Ok(());
         }
         let p = &mut *prep;
         if p.active {
-            let mut sref_local = p.sref;
-            let new_evs = p.new_events;
-            let nnew_evs = p.nnew_events;
+            let (mut sref_local, new_evs, nnew_evs) = (p.sref, p.new_events, p.nnew_events);
             let sref_p = &raw mut sref_local;
-
             pg_try_void(move || {
                 if !commit {
                     sift_f2s_release_made_quiet(rel, sref_p, 1);
@@ -658,7 +594,6 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
                 }
                 sift_f2s_unnamed_named(rel);
             })?;
-
             if commit && !p.root_raw.is_null() {
                 let _ = rcache_install_try(
                     rel,
@@ -674,7 +609,6 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
             }
             p.active = false;
         }
-
         if !p.root_raw.is_null() {
             pg_free(p.root_raw);
         }
@@ -685,7 +619,6 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
             pg_free(p.old_ext);
         }
         *p = zeroed();
-
         Ok(())
     }
 }

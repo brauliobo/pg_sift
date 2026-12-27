@@ -18,19 +18,16 @@ macro_rules! pg_leaf {
         pub unsafe fn try_call(&mut self) -> Result<(), sift_host::SiftError> {
             unsafe { $crate::host_result!(self.call()) }
         }
-
         #[inline]
         pub unsafe fn try_run(mut self) -> Result<Self, sift_host::SiftError> {
             unsafe { self.try_call()? };
             Ok(self)
         }
-
         #[inline]
         pub unsafe fn run(mut self) -> Self {
             let _ = unsafe { self.call(&mut sift_abi::SiftErrBuf::zeroed()) };
             self
         }
-
         #[inline]
         pub unsafe fn with_status(mut self, err: *mut sift_abi::SiftErrBuf) -> (sift_abi::SiftStatus, Self) {
             (unsafe { self.call(err) }, self)
@@ -45,7 +42,6 @@ macro_rules! pg_leaf {
         pub struct $name {
             $(pub $field: $ty,)*
         }
-
         impl $name {
             $crate::pg_leaf!(@methods $method);
             #[inline]

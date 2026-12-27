@@ -1,20 +1,10 @@
-//! Internal Rust helpers for tier curl header/timeout parsing and per-backend
-//! `TierRefsCache` (replacing 10 retired `sift_rs_tier_*` micro-FFI exports).
-
-use core::cell::RefCell;
-use core::ffi::{c_char, c_long};
-use core::ptr;
-
-use sift_f2_tier::fc_shm::{CurlHeaderAction, curl_parse_header_line};
-
 use crate::f2::storage::tier::curl_policy::CSiftCurlReq;
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::guard::opt_slice;
-
-/// Parses one HTTP response header line into curl transfer reply fields (`curl_header_cb`).
-///
-/// # Safety
-/// `line` holds `len` readable bytes; out pointers and `r` are valid writable storage.
+use core::cell::RefCell;
+use core::ffi::{c_char, c_long};
+use core::ptr;
+use sift_f2_tier::fc_shm::{CurlHeaderAction, curl_parse_header_line};
 pub(crate) unsafe fn tier_curl_parse_hdr_raw(
     line: *const c_char,
     len: usize,
@@ -22,7 +12,6 @@ pub(crate) unsafe fn tier_curl_parse_hdr_raw(
     retry_after_s: *mut c_long,
     r: *mut CSiftCurlReq,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (bytes, req) = (opt_slice(line.cast::<u8>(), len), &mut *r);
         let text = core::str::from_utf8(bytes).unwrap_or("");
@@ -54,14 +43,12 @@ pub(crate) unsafe fn tier_curl_parse_hdr_raw(
             CurlHeaderAction::Etag(tag) => {
                 let tb = tag.as_bytes();
                 let n = tb.len().min(req.etag.len().saturating_sub(1));
-
                 ptr::copy_nonoverlapping(tb.as_ptr().cast::<c_char>(), req.etag.as_mut_ptr(), n);
                 req.etag[n] = 0;
             }
         }
     }
 }
-
 struct RefsCacheSlot {
     spc_oid: u32,
     db_oid: u32,
@@ -70,12 +57,10 @@ struct RefsCacheSlot {
     used: u64,
     refs: Vec<SiftTierPartRefC>,
 }
-
 struct TierRefsCache {
     slots: [Option<RefsCacheSlot>; 8],
     clock: u64,
 }
-
 impl TierRefsCache {
     const fn new() -> Self {
         Self {
@@ -83,7 +68,6 @@ impl TierRefsCache {
             clock: 0,
         }
     }
-
     fn find_match(
         &mut self,
         spc: u32,
@@ -106,7 +90,6 @@ impl TierRefsCache {
         }
         None
     }
-
     fn store(
         &mut self,
         spc: u32,
@@ -151,7 +134,6 @@ impl TierRefsCache {
             .as_ref()
             .map_or(ptr::null(), |s| s.refs.as_ptr())
     }
-
     fn forget(&mut self, spc: u32, db: u32, rel: u32) {
         for slot in &mut self.slots {
             if let Some(s) = slot
@@ -163,18 +145,15 @@ impl TierRefsCache {
             }
         }
     }
-
     fn clear(&mut self) {
         for slot in &mut self.slots {
             *slot = None;
         }
     }
 }
-
 thread_local! {
     static TIER_REFS_CACHE: RefCell<TierRefsCache> = const { RefCell::new(TierRefsCache::new()) };
 }
-
 pub(crate) fn refs_cache_get(
     spc: u32,
     db: u32,
@@ -188,7 +167,6 @@ pub(crate) fn refs_cache_get(
             .map_or(ptr::null(), <[SiftTierPartRefC]>::as_ptr)
     })
 }
-
 pub(crate) fn refs_cache_put(
     spc: u32,
     db: u32,
@@ -198,7 +176,6 @@ pub(crate) fn refs_cache_put(
 ) -> *const SiftTierPartRefC {
     TIER_REFS_CACHE.with(|c| c.borrow_mut().store(spc, db, rel, dir_gen, refs.to_vec()))
 }
-
 pub(crate) fn refs_cache_find(
     spc: u32,
     db: u32,
@@ -225,7 +202,6 @@ pub(crate) fn refs_cache_find(
         Some(nfound)
     })
 }
-
 pub(crate) fn refs_cache_forget(spc: u32, db: u32, rel: u32, clear_all: bool) {
     TIER_REFS_CACHE.with(|c| {
         let mut cache = c.borrow_mut();

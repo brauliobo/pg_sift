@@ -1,18 +1,4 @@
-//! Top-N table source, tournament winner heap-fetch batching, and row-batch heap fetching
-//! (replaces `src/host_pg/agg_exec_topn_batch.c`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_abi::{HostMemCtx, HostRel};
-use sift_agg_exec::unnest::plan::WinOrdItem;
-use sift_host::SiftError;
-
 use crate::abi::bridges::sift_rs_topn_sort_win_ord;
-use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
-use crate::topn::rows::sift_agg_rows_key;
-
 use crate::abi::entry::sift_agg_rows_next;
 use crate::abi::par::{
     SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_KEY, SAGG_OUT_TOTAL, SIFT_WIN_BATCH_CAP,
@@ -23,18 +9,23 @@ use crate::abi::pg_leaves::{
     mcxt_parent, mcxt_switch, node_fields, p_u64, pg_op, pg_type_len_byval, plan_op, pwt_pg_entry,
     sift_agg_spec_source_attno, table_open, table_slot_create, u64_p,
 };
+use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::win_topn::{
     CSiftAggScanSrc, CSiftAggTopNSource, CSiftTopNWinBatch, CSiftTopNWinRow,
 };
 use crate::host::sift_mem_allocset_create;
 use crate::pg::externs::{MemoryContextReset, table_close};
+use crate::topn::rows::sift_agg_rows_key;
 use crate::topn::tourn::sift_tourn_next;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_agg_exec::unnest::plan::WinOrdItem;
+use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-
 /* ---- 2. SiftTopNWinBatch ---- */
-
 pub unsafe fn sift_topn_win_batch_init(b: *mut CSiftTopNWinBatch, parent: *mut HostMemCtx) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             ptr::write_bytes(b, 0, 1);
@@ -44,9 +35,7 @@ pub unsafe fn sift_topn_win_batch_init(b: *mut CSiftTopNWinBatch, parent: *mut H
         });
     }
 }
-
 pub unsafe fn sift_topn_win_batch_reset(b: *mut CSiftTopNWinBatch) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if !(*b).mcx.is_null() {
@@ -60,9 +49,7 @@ pub unsafe fn sift_topn_win_batch_reset(b: *mut CSiftTopNWinBatch) {
         });
     }
 }
-
 pub unsafe fn sift_topn_win_batch_end(b: *mut CSiftTopNWinBatch) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if !(*b).min_slot.is_null() {
@@ -78,7 +65,6 @@ pub unsafe fn sift_topn_win_batch_end(b: *mut CSiftTopNWinBatch) {
         });
     }
 }
-
 pub unsafe fn sift_topn_win_batch_next(
     b: *mut CSiftTopNWinBatch,
     tourn: *mut c_void,
@@ -88,7 +74,6 @@ pub unsafe fn sift_topn_win_batch_next(
     indexoid: u32,
     slot: *mut c_void,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if (*b).at >= (*b).count {
@@ -183,9 +168,7 @@ pub unsafe fn sift_topn_win_batch_next(
         })
     }
 }
-
 /* ---- 3. SiftAggRowBatch ---- */
-
 #[derive(Copy, Clone)]
 struct DimFetchState {
     heap: *mut HostRel,
@@ -193,7 +176,6 @@ struct DimFetchState {
     key_idx: i32,
     is_heap: bool,
 }
-
 impl Default for DimFetchState {
     fn default() -> Self {
         Self {
@@ -204,7 +186,6 @@ impl Default for DimFetchState {
         }
     }
 }
-
 pub struct CSiftAggRowBatch {
     mcx: *mut HostMemCtx,
     nout: usize,
@@ -222,7 +203,6 @@ pub struct CSiftAggRowBatch {
     at: usize,
     eof: bool,
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_batch_new(
     parent: *mut HostMemCtx,
@@ -230,7 +210,6 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
     tlist: *const sift_abi::PgList,
     estate: *mut sift_abi::PgExecutorState,
 ) -> *mut CSiftAggRowBatch {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let old = mcxt_switch(parent);
@@ -248,8 +227,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                 let mut attno = vec![0i16; nout];
                 let mut dim_of_out = vec![-1i32; nout];
                 let mut dims = [DimFetchState::default(); SIFT_STAR_MAX_DIMS];
-                let mut has_fact_heap = false;
-                let mut has_dim_heap = false;
+                let (mut has_fact_heap, mut has_dim_heap) = (false, false);
                 let ntl = list_len(tlist) as usize;
                 for i in 0..ntl {
                     let te = list_nth_ptr(tlist, i as i32);
@@ -308,13 +286,11 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_batch_end(b: *mut CSiftAggRowBatch) {
     if b.is_null() {
         return;
     }
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let bx = Box::from_raw(b);
@@ -335,7 +311,6 @@ pub unsafe extern "C" fn sift_agg_row_batch_end(b: *mut CSiftAggRowBatch) {
         });
     }
 }
-
 unsafe fn fill_dim_batch(
     b: &mut CSiftAggRowBatch,
     d: usize,
@@ -356,7 +331,6 @@ unsafe fn fill_dim_batch(
             dn += 1;
         }
     }
-    // SAFETY: sorts by TID and fetches each heap block once.
     unsafe {
         let _ = sift_rs_topn_sort_win_ord(dord.as_mut_ptr(), dn as i32);
         let mut last_tid = u64::MAX;
@@ -406,7 +380,6 @@ unsafe fn fill_dim_batch(
         res
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fill_row_batch(
     b: &mut CSiftAggRowBatch,
@@ -418,7 +391,6 @@ unsafe fn fill_row_batch(
     snap: *mut sift_abi::HostSnap,
     stats: &mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
-    // SAFETY: drains up to 256 winners from `rows`, sorts fact/dim TIDs, and fetches columns.
     unsafe {
         c_try(|| MemoryContextReset(b.mcx))?;
         b.count = 0;
@@ -430,8 +402,7 @@ unsafe fn fill_row_batch(
             let mut dim_nulls = [[true; SIFT_WIN_BATCH_CAP]; SIFT_STAR_MAX_DIMS];
             let mut n = 0usize;
             while n < SIFT_WIN_BATCH_CAP {
-                let mut source = 0u32;
-                let mut addr = 0u64;
+                let (mut source, mut addr) = (0u32, 0u64);
                 if !c_try(|| sift_agg_rows_next(rows.cast(), &raw mut source, &raw mut addr))? {
                     b.eof = true;
                     break;
@@ -478,8 +449,7 @@ unsafe fn fill_row_batch(
             if b.has_fact_heap {
                 let _ = sift_rs_topn_sort_win_ord(fact_ord.as_mut_ptr(), n as i32);
                 for item in fact_ord.iter().take(n) {
-                    let p = item.pos as usize;
-                    let source = item.src;
+                    let (p, source) = (item.pos as usize, item.src);
                     let src = &*sources.add(source as usize);
                     if !src.fetch.is_null() {
                         let ok = pg_op(
@@ -531,7 +501,6 @@ unsafe fn fill_row_batch(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_batch_next(
@@ -546,7 +515,6 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
     stats: *mut CSiftAggScanStats,
     slot: *mut sift_abi::HostSlot,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let bx = &mut *b;

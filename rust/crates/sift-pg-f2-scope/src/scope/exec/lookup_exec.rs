@@ -1,14 +1,3 @@
-//! Live C-ABI FFI cutover for `sift_f2_scope_lookup_{emit,read_member}` (`scope/lookup.c`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::merge_lookup::SAGG_COUNT_DISTINCT;
-use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_SKIP};
-
 use crate::f2::scope::common::{
     Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts, read_agg_desc,
     read_spec_info, scope_rec_size, scope_rec_view,
@@ -28,10 +17,14 @@ use crate::f2::scope::exec::lookup_prep::{
 use crate::f2::scope::exec::map_each::{
     sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc,
 };
-use crate::shared::SiftMeasMaskC;
-use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeShapeC;
-
+use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::merge_lookup::SAGG_COUNT_DISTINCT;
+use sift_f2_agg::two_scope::ScopeMonthWindowC;
+use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_SKIP};
 impl LookupAccum {
     fn new(
         sp: *const c_void,
@@ -41,7 +34,6 @@ impl LookupAccum {
         grain: u32,
         inexact: &mut bool,
     ) -> Option<Self> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let ls_ptr = if ext.is_null() {
                 ptr::null()
@@ -109,7 +101,6 @@ impl LookupAccum {
             })
         }
     }
-
     fn next_map_gen(&mut self) -> u32 {
         self.map_gen = self.map_gen.wrapping_add(1);
         if self.map_gen == 0 {
@@ -120,7 +111,6 @@ impl LookupAccum {
         }
         self.map_gen
     }
-
     #[allow(clippy::too_many_arguments)]
     fn resolve_and_find_bucket(
         &mut self,
@@ -171,7 +161,6 @@ impl LookupAccum {
         self.lnulls = lnulls;
         b_res
     }
-
     #[allow(clippy::too_many_arguments)]
     fn accum_dim_slot(
         &mut self,
@@ -223,7 +212,6 @@ impl LookupAccum {
             }
             b.map_gen = map_gen;
         }
-        // SAFETY: pure Rust accumulation.
         unsafe {
             sift_f2_scope_map_dim_acc(
                 sp,
@@ -261,7 +249,6 @@ impl LookupAccum {
         }
         Ok(())
     }
-
     #[allow(clippy::too_many_arguments)]
     fn add_cube(
         &mut self,
@@ -277,7 +264,6 @@ impl LookupAccum {
         inexact: &mut bool,
         err: *mut SiftErrBuf,
     ) -> Result<(), SiftStatus> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let ls_ptr = pg_scope_ext_lookup_ptr(ext);
             if ls_ptr.is_null() {
@@ -468,7 +454,6 @@ impl LookupAccum {
             Ok(())
         }
     }
-
     fn emit_all(
         &self,
         sp: *const c_void,
@@ -477,7 +462,6 @@ impl LookupAccum {
         arg: *mut PgCustomScanState,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if self.buckets.is_empty() {
                 if crate::f2::scope::exec::run::abi::spec_is_scalar(sp.cast()) {
@@ -528,11 +512,6 @@ impl LookupAccum {
         }
     }
 }
-
-/// Live C-ABI cutover of `sift_f2_scope_lookup_emit`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_lookup_emit(
     sp: *const c_void,
     sc: *mut HostScope,
@@ -548,7 +527,6 @@ pub unsafe fn sift_rs_scope_lookup_emit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = ScopeSpecInfo::default();
-    // SAFETY: `sp` and `sc` are valid.
     unsafe { read_spec_info(sp, sc, &mut info) };
     let mut inex = false;
     let Some(mut acc) = LookupAccum::new(sp, &info, ext, key, grain, &mut inex) else {
@@ -576,7 +554,6 @@ pub unsafe fn sift_rs_scope_lookup_emit(
     }
     acc.emit_all(sp, ext, emit_fn, arg, err)
 }
-
 struct MemberLookupCbCtx {
     sp: *const c_void,
     info: ScopeSpecInfo,
@@ -590,14 +567,12 @@ struct MemberLookupCbCtx {
     err: *mut SiftErrBuf,
     cb_status: SiftStatus,
 }
-
 unsafe extern "C" fn member_lookup_trampoline(
     arg: *mut c_void,
     cube: *const SiftScopeCubeAccC,
     eid: i64,
     bucket: i32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ctx = &mut *arg.cast::<MemberLookupCbCtx>();
         if ctx.cb_status != SiftStatus::Ok {
@@ -610,7 +585,6 @@ unsafe extern "C" fn member_lookup_trampoline(
                 c"a bucket of the dates from 294277-01-01 on, which date_trunc raises on".as_ptr(),
             );
             *ctx.inexact = true;
-
             return;
         }
         let acc = &mut *ctx.acc;
@@ -620,15 +594,9 @@ unsafe extern "C" fn member_lookup_trampoline(
         ) {
             ctx.cb_status = st;
         }
-
         *ctx.inexact = inex;
     }
 }
-
-/// Live C-ABI cutover of `sift_f2_scope_lookup_read_member`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_lookup_read_member(
     sc: *mut HostScope,
     sp: *const c_void,
@@ -647,7 +615,6 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp, sc, &mut info);

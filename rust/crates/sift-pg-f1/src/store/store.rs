@@ -1,7 +1,6 @@
-//! Live C-ABI cutover for `src/core/f1/store/dirmemo.c` and the read/check/meta paths
-//! of `src/core/f1/store/store.c` (both deleted), backed by `sift-f1-store`.
-
 use crate::common::host_out;
+use crate::common::{err_from_buf, pg_alloc_u8 as pg_alloc};
+use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
 use crate::guard::opt_slice;
 use crate::store::shims::{
     sift_f1c_buf_page_info, sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register,
@@ -11,36 +10,28 @@ use crate::store::shims::{
     sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try, sift_f1c_recovery_in_progress,
     sift_f1c_rekey_layout_try, sift_f1c_rel_name, sift_f1c_rel_oid_file, with_buffer_unlocked,
 };
+use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
-use sift_pg_base::host_result;
-
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
     SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SIFT_DIRECTORY_BLKNO, SIFT_FORMAT_MAJOR,
     SIFT_FORMAT_MINOR_BM25_F21, SIFT_MAGIC, SiftPageType, SiftSegKind,
 };
 use sift_host::SiftError;
-
-use crate::common::err_from_buf;
-use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
-use crate::store::types::CSiftSegEntry;
-
+use sift_pg_base::host_result;
 const DIR_MEMO_SIZE: usize = 8;
 use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_META_BM25_64BIT};
 use crate::consts::SIFT_COL_META_FLAG;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftSbRange {
     pub lo: u32,
     pub hi: u32,
 }
-
 struct DirMemoSlot {
     index_oid: u32,
     rel_file: u32,
@@ -48,46 +39,37 @@ struct DirMemoSlot {
     version: u32,
     bytes: Vec<u8>,
 }
-
 #[derive(Default)]
 struct DirMemoCache {
     registered: bool,
     slots: [Option<DirMemoSlot>; DIR_MEMO_SIZE],
 }
-
 thread_local! {
     static DIR_MEMO: RefCell<DirMemoCache> = RefCell::new(DirMemoCache::default());
 }
-
 use crate::host::sift_cache_tick;
-
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `ok` and `eb` are valid stack locals.
     let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
     st == SiftStatus::Ok && ok
 }
-
 pub(crate) fn rel_name(index: *mut HostRel) -> String {
     let mut buf = [0u8; 128];
     sift_f1c_rel_name(index, buf.as_mut_ptr(), buf.len());
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
-
 pub(crate) fn store_corrupt(index: *mut HostRel, detail: String) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
     let st = crate::store::host::raise_store_corrupt(index, &detail, &mut eb);
     err_from_buf(st, &eb)
 }
-
 fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
     if ptype == SiftPageType::Live as u16 {
         let mut cmsg = detail.into_bytes();
         cmsg.push(0);
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: raises exact LIVE_CORRUPT error with hint via SIFT_HOST_TRY.
         let st = unsafe {
             sift_f1c_err_live_corrupt_try(index, cmsg.as_ptr().cast::<core::ffi::c_char>(), &mut eb)
         };
@@ -96,8 +78,6 @@ fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
         store_corrupt(index, detail)
     }
 }
-
-/// Callback for PG `SiftCacheKind.oldest` (`core_dir_memo`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dir_memo_oldest() -> u64 {
     DIR_MEMO.with(|cell| {
@@ -110,8 +90,6 @@ pub extern "C" fn sift_rs_f1_dir_memo_oldest() -> u64 {
             .unwrap_or(u64::MAX)
     })
 }
-
-/// Callback for PG `SiftCacheKind.evict` (`core_dir_memo`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dir_memo_evict() -> bool {
     DIR_MEMO.with(|cell| {
@@ -132,15 +110,8 @@ pub extern "C" fn sift_rs_f1_dir_memo_evict() -> bool {
         }
     })
 }
-
-/// Direct C export: `sift_dir_memo_drop`.
-///
-/// # Safety
-/// `index` must be a valid PG `Relation`.
 pub unsafe fn sift_dir_memo_drop(index: *mut HostRel) {
-    let mut oid = 0u32;
-    let mut file = 0u32;
-    // SAFETY: reads relation OID and relNumber.
+    let (mut oid, mut file) = (0u32, 0u32);
     unsafe { sift_f1c_rel_oid_file(index, &mut oid, &mut file) };
     DIR_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -155,17 +126,12 @@ pub unsafe fn sift_dir_memo_drop(index: *mut HostRel) {
         }
     });
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_dir_read_memo`.
 pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
     index: *mut HostRel,
     snap_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut oid = 0u32;
-        let mut file = 0u32;
+        let (mut oid, mut file) = (0u32, 0u32);
         sift_f1c_rel_oid_file(index, &mut oid, &mut file);
         let candidate_ver = DIR_MEMO.with(|cell| {
             let c = cell.borrow();
@@ -207,9 +173,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
                 }
             }
         }
-        let mut snap = ptr::null_mut();
-        let mut nbytes: usize = 0;
-        let mut ver: u32 = 0;
+        let (mut snap, mut nbytes, mut ver) = (ptr::null_mut(), 0usize, 0u32);
         let cacheable = host_out(false, |output, err| {
             sift_f1c_dir_read_raw_try(
                 index,
@@ -263,9 +227,6 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_dir_corpus_stats`.
 pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
     index: *mut HostRel,
     ndocs_out: *mut u64,
@@ -273,7 +234,6 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
     seg_bytes_out: *mut u64,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut snap = ptr::null_mut();
         sift_rs_f1_dir_read_memo(index, &mut snap)?;
@@ -281,10 +241,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
             *ok_out = false;
             return Ok(());
         }
-        let mut ndocs = 0u64;
-        let mut sum_dl = 0u64;
-        let mut nsegs = 0i32;
-        let mut segs_ptr = ptr::null();
+        let (mut ndocs, mut sum_dl, mut nsegs, mut segs_ptr) = (0u64, 0u64, 0i32, ptr::null());
         sift_f1c_dir_snap_info(snap, &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs_ptr);
         if ndocs == 0 || sum_dl == 0 {
             *ok_out = false;
@@ -292,18 +249,13 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
         }
         let segs = opt_slice(segs_ptr, nsegs.max(0) as usize);
         let bytes: u64 = segs.iter().map(|s| s.bytes).sum();
-
         *ndocs_out = ndocs;
         *sum_dl_out = sum_dl;
         *seg_bytes_out = bytes;
         *ok_out = true;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_dir_shared_sbs`.
 pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
     segs_ptr: *const CSiftSegEntry,
     nsegs: i32,
@@ -312,7 +264,6 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
     listed_out: *mut u64,
     shared_out: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let segs = opt_slice(segs_ptr, nsegs.max(0) as usize);
         let mut edges: Vec<(u64, i32)> = Vec::with_capacity(segs.len() * 2);
@@ -324,10 +275,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
         }
         edges.sort_unstable_by_key(|&(sb, _)| sb);
         let mut ranges: Vec<CSiftSbRange> = Vec::new();
-        let mut cover = 0i32;
-        let mut shared = 0u64;
-        let mut listed = 0u64;
-        let mut i = 0usize;
+        let (mut cover, mut shared, mut listed, mut i) = (0i32, 0u64, 0u64, 0usize);
         while i < edges.len() {
             let sb = edges[i].0;
             let before = cover;
@@ -369,77 +317,70 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_store_check_page`.
 pub(crate) unsafe fn sift_rs_f1_store_check_page(
     index: *mut HostRel,
     buf: i32,
     ptype: u16,
     generation: u64,
 ) -> Result<(), SiftError> {
-    {
-        let mut blkno = 0u32;
-        let mut page = [0u8; SIFT_BLCKSZ];
-        let mut layout_ok = false;
-        // SAFETY: copies locked page image and layout validity flag.
-        unsafe { sift_f1c_buf_page_info(buf, &mut blkno, page.as_mut_ptr(), &mut layout_ok) };
-        let (f_type, f_flags, f_part, f_gen) = if layout_ok {
-            let sp = &page[SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
-            (u16_at(sp, 0), u16_at(sp, 2), u32_at(sp, 4), u64_at(sp, 8))
-        } else {
-            (0, 0, 0, 0)
-        };
-        if layout_ok && f_type == ptype && f_gen == generation {
-            if f_flags == 0 && f_part == 0 {
-                return Ok(());
+    unsafe {
+        {
+            let mut blkno = 0u32;
+            let mut page = [0u8; SIFT_BLCKSZ];
+            let mut layout_ok = false;
+            sift_f1c_buf_page_info(buf, &mut blkno, page.as_mut_ptr(), &mut layout_ok);
+            let (f_type, f_flags, f_part, f_gen) = if layout_ok {
+                let sp = &page[SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
+                (u16_at(sp, 0), u16_at(sp, 2), u32_at(sp, 4), u64_at(sp, 8))
+            } else {
+                (0, 0, 0, 0)
+            };
+            if layout_ok && f_type == ptype && f_gen == generation {
+                if f_flags == 0 && f_part == 0 {
+                    return Ok(());
+                }
+                return Err(page_corrupt(
+                    index,
+                    ptype,
+                    format!(
+                        "Block {blkno}: the page flags ({f_flags}) or partition word ({f_part}) of the special space are not zero."
+                    ),
+                ));
             }
-            return Err(page_corrupt(
+            if sift_f1c_recovery_in_progress() && generation != 0 {
+                let found = with_buffer_unlocked(buf, || {
+                    host_out(false, |output, err| {
+                        sift_f1c_dir_has_page_try(index, generation, ptype, blkno, output, err)
+                    })
+                })?;
+                if !found {
+                    return Err(SiftError::Serialization {
+                        msg: "sift segment recycled during scan, retry".to_owned(),
+                    });
+                }
+            }
+            if !layout_ok {
+                let pd_lower = u16_at(&page, 12);
+                let pd_upper = u16_at(&page, 14);
+                let pd_special = u16_at(&page, 16);
+                return Err(page_corrupt(
+                    index,
+                    ptype,
+                    format!(
+                        "Block {blkno} has an invalid page layout (lower {pd_lower}, upper {pd_upper}, special {pd_special})."
+                    ),
+                ));
+            }
+            Err(page_corrupt(
                 index,
                 ptype,
                 format!(
-                    "Block {blkno}: the page flags ({f_flags}) or partition word ({f_part}) of the special space are not zero."
+                    "Block {blkno}: expected page type {ptype} generation {generation}, found type {f_type} generation {f_gen}."
                 ),
-            ));
+            ))
         }
-        if sift_f1c_recovery_in_progress() && generation != 0 {
-            let found = with_buffer_unlocked(buf, || {
-                host_out(false, |output, err| unsafe {
-                    sift_f1c_dir_has_page_try(index, generation, ptype, blkno, output, err)
-                })
-            })?;
-            if !found {
-                return Err(SiftError::Serialization {
-                    msg: "sift segment recycled during scan, retry".to_owned(),
-                });
-            }
-        }
-        if !layout_ok {
-            let pd_lower = u16_at(&page, 12);
-            let pd_upper = u16_at(&page, 14);
-            let pd_special = u16_at(&page, 16);
-            return Err(page_corrupt(
-                index,
-                ptype,
-                format!(
-                    "Block {blkno} has an invalid page layout (lower {pd_lower}, upper {pd_upper}, special {pd_special})."
-                ),
-            ));
-        }
-        Err(page_corrupt(
-            index,
-            ptype,
-            format!(
-                "Block {blkno}: expected page type {ptype} generation {generation}, found type {f_type} generation {f_gen}."
-            ),
-        ))
     }
 }
-
-/// Validates a metapage payload (`check_meta`).
-///
-/// # Safety
-/// Called via `SIFT_RS_CALL` from `core_store_pg.c` after `sift_store_check_page`.
 pub unsafe fn sift_rs_f1_check_meta_payload(
     index: *mut HostRel,
     page: *const u8,
@@ -449,7 +390,6 @@ pub unsafe fn sift_rs_f1_check_meta_payload(
     meta_full_size: u32,
     max_minor: u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `page` points to an 8 KiB PG page.
     let pg = unsafe { slice::from_raw_parts(page, SIFT_BLCKSZ) };
     let data = &pg[SIFT_PAGE_DATA_OFFSET..];
     let magic = u32_at(data, 0);
@@ -482,62 +422,52 @@ pub unsafe fn sift_rs_f1_check_meta_payload(
     }
     Ok(())
 }
-
-/// Validates a directory page payload (`check_dir`).
-///
-/// # Safety
-/// Called via `SIFT_RS_CALL` from `core_store_pg.c` after `sift_store_check_page`.
 pub unsafe extern "C" fn sift_rs_f1_check_dir_payload(
     index: *mut HostRel,
     page: *const u8,
     used: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `page` points to an 8 KiB PG page.
-        let pg = unsafe { slice::from_raw_parts(page, SIFT_BLCKSZ) };
-        let data = &pg[SIFT_PAGE_DATA_OFFSET..];
-        let nsegs = u16_at(data, 4);
-        let reserved = u16_at(data, 6);
-        let chained = (reserved & 1) != 0;
-        if (reserved & !1u16) != 0 || (chained && nsegs != 0) {
-            return Err(store_corrupt(
-                index,
-                format!("Directory holds {nsegs} segments with the flags {reserved}."),
-            ));
-        }
-        let expected_used = if chained {
-            12u32
-        } else {
-            8 + u32::from(nsegs) * (size_of::<CSiftSegEntry>() as u32)
-        };
-        if usize::from(nsegs) > SIFT_DIR_FLAT_MAX || used != expected_used {
-            return Err(store_corrupt(
-                index,
-                format!("Directory holds {nsegs} segments in {used} bytes."),
-            ));
-        }
-        if chained {
-            let root = u32_at(data, 8);
-            if root <= SIFT_DIRECTORY_BLKNO || root == u32::MAX {
+    unsafe {
+        let _f = || {
+            let pg = slice::from_raw_parts(page, SIFT_BLCKSZ);
+            let data = &pg[SIFT_PAGE_DATA_OFFSET..];
+            let nsegs = u16_at(data, 4);
+            let reserved = u16_at(data, 6);
+            let chained = (reserved & 1) != 0;
+            if (reserved & !1u16) != 0 || (chained && nsegs != 0) {
                 return Err(store_corrupt(
                     index,
-                    format!("The directory names the chain root {root}."),
+                    format!("Directory holds {nsegs} segments with the flags {reserved}."),
                 ));
             }
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            let expected_used = if chained {
+                12u32
+            } else {
+                8 + u32::from(nsegs) * (size_of::<CSiftSegEntry>() as u32)
+            };
+            if usize::from(nsegs) > SIFT_DIR_FLAT_MAX || used != expected_used {
+                return Err(store_corrupt(
+                    index,
+                    format!("Directory holds {nsegs} segments in {used} bytes."),
+                ));
+            }
+            if chained {
+                let root = u32_at(data, 8);
+                if root <= SIFT_DIRECTORY_BLKNO || root == u32::MAX {
+                    return Err(store_corrupt(
+                        index,
+                        format!("The directory names the chain root {root}."),
+                    ));
+                }
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Direct C export: `sift_dir_cap`.
-///
-/// # Safety
-/// `meta` must point to a valid `SiftMetaPageData`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_cap(meta: *const c_void) -> i32 {
-    // SAFETY: `flags` is at byte offset 20 of `SiftMetaPageData`.
     let flags = unsafe { ptr::read_unaligned(meta.byte_add(20).cast::<u32>()) };
     if (flags & SIFT_COL_META_FLAG) != 0 {
         SIFT_DIR_WIDE_MAX as i32
@@ -545,27 +475,19 @@ pub unsafe extern "C" fn sift_dir_cap(meta: *const c_void) -> i32 {
         sift_f1c_limit_max_segments(SIFT_DIR_POLICY_MAX as i64) as i32
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_dir_reload`.
 pub(crate) unsafe fn sift_rs_f1_dir_reload(
     index: *mut HostRel,
     slot: *mut *mut c_void,
     cxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: reloads directory snapshot into `cxt` under SIFT_HOST_TRY.
     unsafe { host_result!(sift_f1c_dir_reload_try(index, slot, cxt)) }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_store_meta_peek`.
 pub(crate) unsafe fn sift_rs_f1_store_meta_peek(
     index: *mut HostRel,
     hash_out: *mut u32,
     flags_out: *mut u32,
     written_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: peeks metapage hash/flags under SIFT_HOST_TRY.
     unsafe {
         sift_pg_base::host_result!(sift_f1c_meta_peek_try(
             index,
@@ -575,14 +497,10 @@ pub(crate) unsafe fn sift_rs_f1_store_meta_peek(
         ))
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_store_meta_upgrade_bm25_f21`.
 pub(crate) unsafe fn sift_rs_f1_store_meta_upgrade_bm25_f21(
     index: *mut HostRel,
     changed_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: updates metapage flags and format_minor under SIFT_HOST_TRY.
     unsafe {
         host_result!(sift_f1c_meta_upgrade_bm25_f21_try(
             index,
@@ -592,24 +510,17 @@ pub(crate) unsafe fn sift_rs_f1_store_meta_upgrade_bm25_f21(
         ))
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_store_rekey_layout`.
 pub(crate) unsafe fn sift_rs_f1_store_rekey_layout(
     index: *mut HostRel,
     hash: u32,
 ) -> Result<(), SiftError> {
     host_result!(sift_f1c_rekey_layout_try(index, hash))
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_new_gen`.
 pub unsafe fn sift_rs_f1_store_new_gen(
     index: *mut HostRel,
     gen_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || host_result!(sift_f1c_new_gen_try(index, gen_out));
         crate::guard::run_ffi(err, _f)

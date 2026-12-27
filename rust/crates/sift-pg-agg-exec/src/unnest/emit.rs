@@ -1,35 +1,16 @@
-//! Thin FFI bridges from `src/agg/unnest/pairs_host.c` to `#![forbid(unsafe_code)]`
-//! `sift_agg_exec::unnest_emit`.
-
-use core::ffi::{c_int, c_void};
-use core::slice;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest::emit::ArithErr;
-use sift_agg_exec::unnest::emit::ChunkStep;
-use sift_agg_exec::unnest::emit::UNNEST_GATHER_NONE;
-use sift_agg_exec::unnest::emit::UNNEST_VEC_DATUM;
-use sift_agg_exec::unnest::emit::UNNEST_VEC_STRVIEW;
-use sift_agg_exec::unnest::emit::UnnestPairBuf;
-use sift_agg_exec::unnest::emit::drive_unnest_chunk;
-use sift_agg_exec::unnest::emit::eval_arith_pairs;
-use sift_agg_exec::unnest::emit::unnest_count_keep_bits;
-use sift_agg_exec::unnest::emit::unnest_derive_clear;
-use sift_agg_exec::unnest::emit::unnest_prep_cells_sel;
-use sift_agg_exec::unnest::emit::unnest_propagate_derive_on;
-use sift_agg_exec::unnest::emit::unnest_slot_holds;
-use sift_agg_exec::unnest::emit::unnest_slot_raising;
-use sift_vec::VEC_WORDS;
-
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
 use crate::common::set_err;
 use crate::common::{make_strview, opt_slice};
 use crate::shared::exec_abi_vec::CSiftVec;
-
-/// Evaluates `SVD_ARITH` stack-machine bytecode for `m` rows (`sift_un_emit_arith_pairs`).
-///
-/// # Safety
-/// All pointer arrays must cover `nin`/`m`/`VEC_WORDS` entries.
+use core::ffi::{c_int, c_void};
+use core::slice;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_agg_exec::unnest::emit::{
+    ArithErr, ChunkStep, UNNEST_GATHER_NONE, UNNEST_VEC_DATUM, UNNEST_VEC_STRVIEW, UnnestPairBuf,
+    drive_unnest_chunk, eval_arith_pairs, unnest_count_keep_bits, unnest_derive_clear,
+    unnest_prep_cells_sel, unnest_propagate_derive_on, unnest_slot_holds, unnest_slot_raising,
+};
+use sift_vec::VEC_WORDS;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_emit_arith_pairs(
     m: u32,
@@ -45,7 +26,6 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
 ) -> SiftStatus {
     let m_u = m as usize;
     let nin_u = nin.max(0) as usize;
-    // SAFETY: caller guarantees valid slices for `obs_mask`, `cval`, `in_vecs`, `in_f64`, and outputs.
     let (obs_s, cval_s, f64_s, all_v, valid_s, f64_d, i64_d, out_d, out_v) = unsafe {
         let words = m_u.div_ceil(64);
         let obs_s = slice::from_raw_parts(obs_mask, words);
@@ -104,11 +84,6 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
         }
     }
 }
-
-/// Finds the first raising column read by `slot` (`slot_raising` in `pairs_host.c`).
-///
-/// # Safety
-/// `nin[..nderive]`, `ins[..nderive]`, and `read_ptrs[..ncols + 1]` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_slot_raising(
     ncols: c_int,
@@ -125,7 +100,6 @@ pub unsafe fn sift_rs_un_slot_raising(
     let nd = nderive.max(0) as usize;
     let mut read_err = [false; 129];
     let mut d_ins: [&[i32]; 64] = [&[]; 64];
-    // SAFETY: caller guarantees `read_ptrs[..nc+1]`, `nin[..nd]`, and `ins[..nd]` are valid.
     unsafe {
         if !read_ptrs.is_null() {
             let rps = slice::from_raw_parts(read_ptrs, (nc + 1).min(read_err.len()));
@@ -154,11 +128,6 @@ pub unsafe fn sift_rs_un_slot_raising(
         slot,
     )
 }
-
-/// Checks `slot_holds` predicate for late-pair gating.
-///
-/// # Safety
-/// `on` must cover `below` readable `bool` entries when `below > 0`.
 pub unsafe fn sift_rs_un_slot_holds(
     ncols: c_int,
     nel: c_int,
@@ -170,7 +139,6 @@ pub unsafe fn sift_rs_un_slot_holds(
     let on_s = if below <= 0 || on.is_null() {
         &[]
     } else {
-        // SAFETY: `on` covers `below` entries.
         unsafe { slice::from_raw_parts(on, below as usize) }
     };
     unnest_slot_holds(
@@ -182,11 +150,6 @@ pub unsafe fn sift_rs_un_slot_holds(
         below,
     )
 }
-
-/// Clears `on[k]` for derivations reading raising columns (`sift_un_derive_clear`).
-///
-/// # Safety
-/// `nin[..nderive]`, `ins[..nderive]`, `read_ptrs[..ncols + 1]`, and `on[..nderive]` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_derive_clear(
     ncols: c_int,
@@ -206,7 +169,6 @@ pub unsafe fn sift_rs_un_derive_clear(
     }
     let mut read_err = [false; 129];
     let mut d_ins: [&[i32]; 64] = [&[]; 64];
-    // SAFETY: caller guarantees valid slices for `read_ptrs`, `nin`, `ins`, and `on`.
     let on_s = unsafe {
         if !read_ptrs.is_null() {
             let rps = slice::from_raw_parts(read_ptrs, (nc + 1).min(read_err.len()));
@@ -234,11 +196,6 @@ pub unsafe fn sift_rs_un_derive_clear(
         on_s,
     );
 }
-
-/// Propagates `on[k]` backwards through derive dependencies (`sift_un_late_row_gate`).
-///
-/// # Safety
-/// `nin[..nderive]`, `ins[..nderive]`, and `on[..nderive]` must be valid.
 pub unsafe fn sift_rs_un_propagate_derive_on(
     ncols: c_int,
     nel: c_int,
@@ -252,7 +209,6 @@ pub unsafe fn sift_rs_un_propagate_derive_on(
         return;
     }
     let mut d_ins: [&[i32]; 64] = [&[]; 64];
-    // SAFETY: caller guarantees valid slices for `nin`, `ins`, and `on`.
     let on_s = unsafe {
         let nins = slice::from_raw_parts(nin, nd);
         let inps = slice::from_raw_parts(ins, nd);
@@ -271,11 +227,6 @@ pub unsafe fn sift_rs_un_propagate_derive_on(
         on_s,
     );
 }
-
-/// Prepares `eidx[0..m]` and `bs` mask/active counts for `sift_un_emit_cells`.
-///
-/// # Safety
-/// `keep[..ceil(m/64)]`, `eidx[..m]`, and `bs` must be valid.
 pub unsafe fn sift_rs_un_prep_cells_sel(
     m: u32,
     keep: *const u64,
@@ -284,7 +235,6 @@ pub unsafe fn sift_rs_un_prep_cells_sel(
 ) {
     let m_u = m as usize;
     let words = m_u.div_ceil(64);
-    // SAFETY: caller guarantees valid `keep`, `eidx`, and `bs`.
     let (keep_s, eidx_s, bs_ref) = unsafe {
         (
             if words == 0 {
@@ -306,15 +256,8 @@ pub unsafe fn sift_rs_un_prep_cells_sel(
     bs_ref.all_active = usize::from(n_active) == m_u;
     bs_ref.has_sel = false;
 }
-
 type FlushPairsFn = unsafe extern "C" fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
 type LatePairFn = unsafe extern "C" fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
-
-/// Drives `sift_un_emit_chunk` through safe Rust, invoking `SIFT_HOST_TRY`-wrapped C callbacks.
-///
-/// # Safety
-/// `pidx`/`eidx` cover `batch_cap`; `keep` (when non-null) covers `ceil(nel/64)`;
-/// `late` (when non-null) covers `nel`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_emit_chunk(
     nel: u32,
@@ -330,10 +273,8 @@ pub unsafe fn sift_rs_un_emit_chunk(
     count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let nel_u = nel as usize;
-        let cap_u = batch_cap as usize;
+        let (nel_u, cap_u) = (nel as usize, batch_cap as usize);
         let words = nel_u.div_ceil(64);
         let (keep_s, late_flags, pidx_s, eidx_s) = {
             let keep_s = (!keep.is_null() && words > 0).then(|| slice::from_raw_parts(keep, words));
@@ -378,7 +319,6 @@ pub unsafe fn sift_rs_un_emit_chunk(
         SiftStatus::Ok
     }
 }
-
 type PairDatumCopyFn =
     unsafe extern "C" fn(*mut c_void, c_int, u64, *mut u64, *mut SiftErrBuf) -> SiftStatus;
 type PairFlushFn = unsafe extern "C" fn(
@@ -390,11 +330,6 @@ type PairFlushFn = unsafe extern "C" fn(
     *mut SiftErrBuf,
 ) -> SiftStatus;
 type PairLateFn = unsafe extern "C" fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
-
-/// Allocates a Rust-owned `UnnestPairBuf`.
-///
-/// # Safety
-/// All arrays must cover `nel` readable elements.
 pub unsafe fn sift_rs_un_pair_buf_new(
     nel: c_int,
     types: *const u32,
@@ -404,7 +339,6 @@ pub unsafe fn sift_rs_un_pair_buf_new(
     typbyval: *const bool,
 ) -> *mut c_void {
     let n = nel.max(0) as usize;
-    // SAFETY: caller guarantees `n` readable entries per slice.
     let (ts, ws, tids, tl, tbv) = unsafe {
         (
             opt_slice(types, n),
@@ -416,31 +350,22 @@ pub unsafe fn sift_rs_un_pair_buf_new(
     };
     Box::into_raw(Box::new(UnnestPairBuf::new(ts, ws, tids, tl, tbv))).cast()
 }
-
-/// Drops a Rust-owned `UnnestPairBuf`.
-///
-/// # Safety
-/// `p` must be null or returned by `sift_rs_un_pair_buf_new`.
 pub unsafe extern "C" fn sift_rs_un_pair_buf_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was allocated by `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<UnnestPairBuf>()) });
     }
 }
-
 unsafe fn flush_pair_buf_inner(
     buf: &mut UnnestPairBuf,
     cb_ctx: *mut c_void,
     flush_fn: PairFlushFn,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if buf.n == 0 {
             return SiftStatus::Ok;
         }
-        let m = buf.n;
-        let nel = buf.nel;
+        let (m, nel) = (buf.n, buf.nel);
         let mut vecs = [CSiftVec {
             data: core::ptr::null_mut(),
             valid: core::ptr::null_mut(),
@@ -498,7 +423,6 @@ unsafe fn flush_pair_buf_inner(
         st
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn push_pair_buf_inner(
     buf: &mut UnnestPairBuf,
@@ -510,7 +434,6 @@ unsafe fn push_pair_buf_inner(
     copy_fn: PairDatumCopyFn,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if buf.is_full() {
             crate::try_status!(flush_pair_buf_inner(buf, cb_ctx, flush_fn, err));
@@ -519,8 +442,7 @@ unsafe fn push_pair_buf_inner(
             buf.push_none(row);
             return SiftStatus::Ok;
         }
-        let nel = buf.nel;
-        let ku = k as usize;
+        let (nel, ku) = (buf.nel, k as usize);
         let evs = slice::from_raw_parts(ev, nel);
         let mut col_valid = [false; 16];
         let mut copied_datums = [[0u8; 8]; 16];
@@ -563,11 +485,6 @@ unsafe fn push_pair_buf_inner(
         SiftStatus::Ok
     }
 }
-
-/// Flushes buffered cross-row pairs via `flush_fn`.
-///
-/// # Safety
-/// `p`, `flush_fn`, and `err` must be valid.
 pub unsafe fn sift_rs_un_pair_buf_flush(
     p: *mut c_void,
     cb_ctx: *mut c_void,
@@ -577,14 +494,8 @@ pub unsafe fn sift_rs_un_pair_buf_flush(
     if p.is_null() {
         return SiftStatus::Ok;
     }
-    // SAFETY: `p` is a valid `UnnestPairBuf`.
     unsafe { flush_pair_buf_inner(&mut *p.cast::<UnnestPairBuf>(), cb_ctx, flush_fn, err) }
 }
-
-/// Pushes one `(row, k)` pair into `UnnestPairBuf`, auto-flushing when full.
-///
-/// # Safety
-/// `p`, `ev` (when `k != SIFT_GATHER_NONE`), callbacks, and `err` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_pair_buf_push(
     p: *mut c_void,
@@ -596,7 +507,6 @@ pub unsafe fn sift_rs_un_pair_buf_push(
     copy_fn: PairDatumCopyFn,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `p` is a valid `UnnestPairBuf`.
     unsafe {
         push_pair_buf_inner(
             &mut *p.cast::<UnnestPairBuf>(),
@@ -610,11 +520,6 @@ pub unsafe fn sift_rs_un_pair_buf_push(
         )
     }
 }
-
-/// Drives `sift_un_emit_chunk_batched` over `0..nel`, flushing before late-error elements.
-///
-/// # Safety
-/// All pointers must cover their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_emit_chunk_batched(
     p: *mut c_void,
@@ -630,7 +535,6 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
     count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nel_u = nel as usize;
         let words = nel_u.div_ceil(64);

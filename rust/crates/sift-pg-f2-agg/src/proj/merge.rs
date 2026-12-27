@@ -1,10 +1,4 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/proj/merge.c` (`col/f2/agg/proj/merge.h`):
-//! - K-way sorted projection merge (`SiftProjMerge`), control-flow-inverted so
-//!   `SiftProjStream.next` callbacks run strictly in C (`f2e_pg_hooks.c`), never
-//!   allowing a PG `siglongjmp` across Rust frames.
-//! - Bounded Top-K heap for unsorted fallback rows (`SiftProjTopK`), using
-//!   PG_TRY-guarded `SiftMemTracker` hooks for work_mem budget enforcement.
-
+use crate::common::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, pg_f8_cmp};
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_topk_mem_alloc, sift_f2e_pg_topk_mem_end, sift_f2e_pg_topk_mem_new,
     sift_f2e_pg_topk_mem_pressure, sift_f2e_pg_topk_mem_would_exceed,
@@ -13,20 +7,15 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-
-use crate::common::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, pg_f8_cmp};
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::f2_proj::{
     CSiftCell, CSiftProjColumns, CSiftProjSpec, SIFT_CELL_F8, SIFT_CELL_STR, SIFT_PROJ_MAX_COLS,
 };
-
 use sift_pg_base::abi::consts::SIFT_MEM_EXACT_BLOCK;
 use sift_pg_base::abi::consts_shared::SIFT_MEM_HARD;
-
 /// C-ABI mirror of `SiftProjNextFn`.
 pub type SiftProjNextFn =
     Option<unsafe extern "C" fn(*mut c_void, *mut u64, *mut *const CSiftCell) -> bool>;
-
 /// C-ABI mirror of `SiftProjStream` (`src/col/f2/agg/proj/merge.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -34,7 +23,6 @@ pub struct CSiftProjStream {
     pub next: SiftProjNextFn,
     pub arg: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct Head {
@@ -42,7 +30,6 @@ struct Head {
     tid: u64,
     row: *const CSiftCell,
 }
-
 /// Opaque C struct `SiftProjMerge` (`src/col/f2/agg/proj/merge.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -56,7 +43,6 @@ pub struct SiftProjMerge {
     cap: c_int,
     advance: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct Kept {
@@ -64,7 +50,6 @@ struct Kept {
     cell: *mut CSiftCell,
     stale: bool,
 }
-
 /// Opaque C struct `SiftProjTopK` (`src/col/f2/agg/proj/merge.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -81,21 +66,16 @@ pub struct SiftProjTopK {
     sorted: bool,
     next: c_int,
 }
-
 #[cfg(feature = "testing")]
 use sift_pg_base::pg::externs::sift_f2e_pg_totals_phase_visit;
-
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) fn proj_phase_visit(which: c_int) {
-    // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
     unsafe { sift_f2e_pg_totals_phase_visit(which) };
 }
-
 #[cfg(not(feature = "testing"))]
 #[inline]
 fn proj_phase_visit(_which: c_int) {}
-
 #[inline]
 fn value_cmp(kind: u32, a: &CSiftCell, b: &CSiftCell) -> i32 {
     if kind == SIFT_CELL_F8 {
@@ -105,13 +85,11 @@ fn value_cmp(kind: u32, a: &CSiftCell, b: &CSiftCell) -> i32 {
         let sa = if a.slen == 0 {
             &[][..]
         } else {
-            // SAFETY: `a.s` is valid for `a.slen` bytes.
             unsafe { slice::from_raw_parts(a.s.cast::<u8>(), a.slen as usize) }
         };
         let sb = if b.slen == 0 {
             &[][..]
         } else {
-            // SAFETY: `b.s` is valid for `b.slen` bytes.
             unsafe { slice::from_raw_parts(b.s.cast::<u8>(), b.slen as usize) }
         };
         return match sa.cmp(sb) {
@@ -126,14 +104,12 @@ fn value_cmp(kind: u32, a: &CSiftCell, b: &CSiftCell) -> i32 {
         Ordering::Greater => 1,
     }
 }
-
 unsafe fn proj_order_cmp(
     spec: *const CSiftProjSpec,
     cols: *const CSiftProjColumns,
     a: *const CSiftCell,
     b: *const CSiftCell,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sp, cl) = (&*spec, &*cols);
         let nkeys = sp.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
@@ -156,25 +132,17 @@ unsafe fn proj_order_cmp(
         0
     }
 }
-
 #[inline]
 fn head_before(m: &SiftProjMerge, a: &Head, b: &Head) -> bool {
-    // SAFETY: `m.spec`, `m.cols`, `a.row`, `b.row` are valid.
     let c = unsafe { proj_order_cmp(m.spec, m.cols, a.row, b.row) };
     c < 0 || (c == 0 && a.tid < b.tid)
 }
-
-/// Allocates a new `SiftProjMerge` in `CurrentMemoryContext` (`sift_proj_merge_new`).
-///
-/// # Safety
-/// `spec` and `cols` must outlive the returned `SiftProjMerge`.
 pub(crate) unsafe fn sift_proj_merge_new(
     spec: &CSiftProjSpec,
     cols: *const CSiftProjColumns,
     limit: i64,
     capacity: c_int,
 ) -> *mut SiftProjMerge {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         proj_phase_visit(22);
         let m = host_alloc_in(ptr::null_mut(), size_of::<SiftProjMerge>(), 8, true)
@@ -190,7 +158,6 @@ pub(crate) unsafe fn sift_proj_merge_new(
             false,
         )
         .cast::<Head>();
-
         *m = SiftProjMerge {
             spec,
             cols,
@@ -201,15 +168,9 @@ pub(crate) unsafe fn sift_proj_merge_new(
             cap,
             advance: false,
         };
-
         m
     }
 }
-
-/// Pushes an already-primed stream head into `SiftProjMerge` (called by C trampoline `sift_proj_merge_add`).
-///
-/// # Safety
-/// `m` must be valid with `m.n < m.cap`; `row` must remain valid until the head advances.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_push(
     m: *mut SiftProjMerge,
@@ -217,7 +178,6 @@ pub unsafe extern "C" fn sift_rs_proj_merge_push(
     tid: u64,
     row: *const CSiftCell,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         proj_phase_visit(23);
         if m.is_null() {
@@ -242,19 +202,11 @@ pub unsafe extern "C" fn sift_rs_proj_merge_push(
         *mr.head.add(i) = h;
     }
 }
-
-/// Step 1 of control-flow-inverted `sift_proj_merge_next`:
-/// returns `0` (done/empty), `1` (yield current head immediately — no advance needed),
-/// or `2` (caller must invoke `src_out.next(...)` in C and then call `sift_rs_proj_merge_advance`).
-///
-/// # Safety
-/// `m` and `src_out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_step(
     m: *mut SiftProjMerge,
     src_out: *mut CSiftProjStream,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             return 0;
@@ -272,11 +224,6 @@ pub unsafe extern "C" fn sift_rs_proj_merge_step(
         1
     }
 }
-
-/// Step 2 of control-flow-inverted `sift_proj_merge_next`: restores heap after C called `src.next`.
-///
-/// # Safety
-/// `m` must be valid with `m.n > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_advance(
     m: *mut SiftProjMerge,
@@ -284,7 +231,6 @@ pub unsafe extern "C" fn sift_rs_proj_merge_advance(
     tid: u64,
     row: *const CSiftCell,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             return;
@@ -323,18 +269,12 @@ pub unsafe extern "C" fn sift_rs_proj_merge_advance(
         }
     }
 }
-
-/// Step 3 of control-flow-inverted `sift_proj_merge_next`: yields current head and increments `given`.
-///
-/// # Safety
-/// `m`, `tid`, and `row` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_take(
     m: *mut SiftProjMerge,
     tid: *mut u64,
     row: *mut *const CSiftCell,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             return false;
@@ -345,58 +285,36 @@ pub unsafe extern "C" fn sift_rs_proj_merge_take(
             return false;
         }
         let top = *mr.head;
-
         *tid = top.tid;
         *row = top.row;
-
         mr.given += 1;
         true
     }
 }
-
-/// Returns the `arg` of the current head source (`sift_proj_merge_source`).
-///
-/// # Safety
-/// `m` must be valid with `m.n > 0`.
 pub unsafe fn sift_proj_merge_source(m: *const SiftProjMerge) -> *mut c_void {
     if m.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `m` is valid and `m.n > 0`.
     let mr = unsafe { &*m };
     if mr.n <= 0 || mr.head.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `mr.head[0]` is valid.
     unsafe { (*mr.head).src.arg }
 }
-
-/// Frees a `SiftProjMerge` (`sift_proj_merge_free`).
-///
-/// # Safety
-/// `m` must be null or returned by `sift_proj_merge_new`.
 pub unsafe fn sift_proj_merge_free(m: *mut SiftProjMerge) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             return;
         }
         let head = (*m).head;
-
         host_free_ptr(head);
         host_free_ptr(m);
     }
 }
-
-// ============================================================================
-// Bounded Top-K heap (`SiftProjTopK`)
-// ============================================================================
-
 #[inline]
 const fn maxalign(bytes: usize) -> usize {
     (bytes + 7) & !7
 }
-
 #[inline]
 const fn allocation_growth(bytes: usize) -> usize {
     let g = maxalign(bytes).saturating_add(128);
@@ -406,10 +324,8 @@ const fn allocation_growth(bytes: usize) -> usize {
         SIFT_MEM_EXACT_BLOCK
     }
 }
-
 #[inline]
 fn kept_cmp(t: &SiftProjTopK, a: &Kept, b: &Kept) -> i32 {
-    // SAFETY: `t.spec`, `t.cols`, `a.cell`, `b.cell` are valid.
     let c = unsafe { proj_order_cmp(t.spec, t.cols, a.cell, b.cell) };
     if c != 0 {
         return c;
@@ -420,14 +336,11 @@ fn kept_cmp(t: &SiftProjTopK, a: &Kept, b: &Kept) -> i32 {
         Ordering::Greater => 1,
     }
 }
-
 #[inline]
 fn kept_worse(t: &SiftProjTopK, a: &Kept, b: &Kept) -> bool {
     kept_cmp(t, a, b) > 0
 }
-
 unsafe fn kept_heap_sift_down(heap: *mut Kept, mut i: usize, n: usize, t: &SiftProjTopK) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let item = *heap.add(i);
         loop {
@@ -448,9 +361,7 @@ unsafe fn kept_heap_sift_down(heap: *mut Kept, mut i: usize, n: usize, t: &SiftP
         *heap.add(i) = item;
     }
 }
-
 unsafe fn kept_heap_push(heap: *mut Kept, mut i: usize, item: Kept, t: &SiftProjTopK) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         while i > 0 {
             let p = (i - 1) / 2;
@@ -464,7 +375,6 @@ unsafe fn kept_heap_push(heap: *mut Kept, mut i: usize, item: Kept, t: &SiftProj
         *heap.add(i) = item;
     }
 }
-
 unsafe fn kept_copy(
     t: &SiftProjTopK,
     tid: u64,
@@ -472,7 +382,6 @@ unsafe fn kept_copy(
     bytes: usize,
     stale: bool,
 ) -> Option<Kept> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         proj_phase_visit(25);
         let cell = sift_f2e_pg_topk_mem_alloc(
@@ -485,9 +394,7 @@ unsafe fn kept_copy(
             return None;
         }
         let ncols = t.ncols.max(0) as usize;
-
         ptr::copy_nonoverlapping(row, cell, ncols);
-
         let mut next = cell.add(ncols).cast::<u8>();
         for c in 0..ncols {
             let (dst, src) = (&mut *cell.add(c), &*row.add(c));
@@ -505,18 +412,12 @@ unsafe fn kept_copy(
         Some(Kept { tid, cell, stale })
     }
 }
-
-/// Allocates a new `SiftProjTopK` (`sift_proj_topk_new`).
-///
-/// # Safety
-/// `spec` and `cols` must outlive the returned `SiftProjTopK`.
 pub unsafe fn sift_proj_topk_new(
     spec: &CSiftProjSpec,
     cols: *const CSiftProjColumns,
     ncols: c_int,
     limit: i64,
 ) -> *mut SiftProjTopK {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let t = host_alloc_in(ptr::null_mut(), size_of::<SiftProjTopK>(), 8, true)
             .cast::<SiftProjTopK>();
@@ -524,7 +425,6 @@ pub unsafe fn sift_proj_topk_new(
             return ptr::null_mut();
         }
         let mem_handle = sift_f2e_pg_topk_mem_new(SiftErrBuf::uninit_header().as_mut_ptr());
-
         *t = SiftProjTopK {
             mem_handle,
             over: mem_handle.is_null(),
@@ -538,15 +438,9 @@ pub unsafe fn sift_proj_topk_new(
             sorted: false,
             next: 0,
         };
-
         t
     }
 }
-
-/// Adds an unordered fallback row to `SiftProjTopK` (`sift_proj_topk_add`).
-///
-/// # Safety
-/// `t` and `row` (`t.ncols` cells) must be valid pointers.
 pub(crate) unsafe fn sift_proj_topk_add(
     t: *mut SiftProjTopK,
     tid: u64,
@@ -557,7 +451,6 @@ pub(crate) unsafe fn sift_proj_topk_add(
     if t.is_null() || row.is_null() {
         return false;
     }
-    // SAFETY: `t` is valid.
     let tr = unsafe { &mut *t };
     if tr.over || tr.limit == 0 {
         return !tr.over;
@@ -569,7 +462,6 @@ pub(crate) unsafe fn sift_proj_topk_add(
         stale,
     };
     if replace {
-        // SAFETY: `tr.n > 0`, so `tr.kept[0]` is valid.
         if unsafe { kept_cmp(tr, &probe, &*tr.kept) } >= 0 {
             return true;
         }
@@ -596,13 +488,11 @@ pub(crate) unsafe fn sift_proj_topk_add(
         tr.over = true;
         return false;
     }
-    // SAFETY: PG_TRY-guarded memory budget check.
     if unsafe { sift_f2e_pg_topk_mem_would_exceed(tr.mem_handle, extra) } {
         tr.over = true;
         return false;
     }
     if grow {
-        // SAFETY: PG_TRY-guarded tracked allocation in `tr.mem_handle`.
         let next = unsafe {
             sift_f2e_pg_topk_mem_alloc(
                 tr.mem_handle,
@@ -617,42 +507,29 @@ pub(crate) unsafe fn sift_proj_topk_add(
         }
         if !tr.kept.is_null() {
             if tr.n > 0 {
-                // SAFETY: `tr.kept` and `next` are disjoint; copies `tr.n` entries.
                 unsafe { ptr::copy_nonoverlapping(tr.kept, next, tr.n as usize) };
             }
-            // SAFETY: frees old `tr.kept`.
             unsafe { host_free_ptr(tr.kept) };
         }
         tr.kept = next;
         tr.cap = cap as c_int;
     }
-    // SAFETY: copies `row` into tracked allocation.
     let Some(copied) = (unsafe { kept_copy(tr, tid, row, bytes, stale) }) else {
         tr.over = true;
         return false;
     };
     if replace {
-        // SAFETY: `tr.kept[0].cell` was allocated by `kept_copy`.
         unsafe { host_free_ptr((*tr.kept).cell.cast::<c_void>()) };
-        // SAFETY: `tr.kept[0]` is valid.
         unsafe { *tr.kept = copied };
-        // SAFETY: `tr.n > 0` within `tr.kept`.
         unsafe { kept_heap_sift_down(tr.kept, 0, tr.n as usize, tr) };
     } else {
         let idx = tr.n as usize;
         tr.n += 1;
-        // SAFETY: `idx < tr.cap` within `tr.kept`.
         unsafe { kept_heap_push(tr.kept, idx, copied, tr) };
     }
-    // SAFETY: PG_TRY-guarded pressure check.
     tr.over = unsafe { sift_f2e_pg_topk_mem_pressure(tr.mem_handle, true) } == SIFT_MEM_HARD as u32;
     !tr.over
 }
-
-/// Checks whether `(tid, row)` can enter `SiftProjTopK` (`sift_proj_topk_accepts`).
-///
-/// # Safety
-/// `t` and `row` must be valid pointers.
 pub unsafe fn sift_proj_topk_accepts(
     t: *const SiftProjTopK,
     tid: u64,
@@ -661,7 +538,6 @@ pub unsafe fn sift_proj_topk_accepts(
     if t.is_null() || row.is_null() {
         return false;
     }
-    // SAFETY: `t` is valid.
     let tr = unsafe { &*t };
     if tr.limit == 0 {
         return false;
@@ -674,56 +550,35 @@ pub unsafe fn sift_proj_topk_accepts(
         cell: row.cast_mut(),
         stale: false,
     };
-    // SAFETY: `tr.n == tr.limit > 0`, so `tr.kept[0]` is valid.
     unsafe { kept_cmp(tr, &probe, &*tr.kept) < 0 }
 }
-
-/// Returns the current worst kept row when full, or null (`sift_proj_topk_worst`).
-///
-/// # Safety
-/// `t` must be valid.
 pub unsafe fn sift_proj_topk_worst(t: *const SiftProjTopK) -> *const CSiftCell {
     if t.is_null() {
         return ptr::null();
     }
-    // SAFETY: `t` is valid.
     let tr = unsafe { &*t };
     if tr.limit > 0 && i64::from(tr.n) == tr.limit && !tr.kept.is_null() {
-        // SAFETY: `tr.kept[0]` is valid.
         unsafe { (*tr.kept).cell }
     } else {
         ptr::null()
     }
 }
-
-/// Returns whether the last yielded row from `sift_proj_topk_stream` was stale (`sift_proj_topk_stale`).
-///
-/// # Safety
-/// `t` must be valid.
 pub unsafe fn sift_proj_topk_stale(t: *const SiftProjTopK) -> bool {
     if t.is_null() {
         return false;
     }
-    // SAFETY: `t` is valid.
     let tr = unsafe { &*t };
     if tr.next > 0 && !tr.kept.is_null() {
-        // SAFETY: `tr.next - 1 < tr.n` within `tr.kept`.
         unsafe { (*tr.kept.add((tr.next - 1) as usize)).stale }
     } else {
         false
     }
 }
-
-/// Yields the next sorted row from `SiftProjTopK` (`SiftProjStream::next`).
-///
-/// # Safety
-/// `arg`, `tid`, and `row` must be valid pointers.
 unsafe extern "C" fn topk_stream_next(
     arg: *mut c_void,
     tid: *mut u64,
     row: *mut *const CSiftCell,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let t = arg.cast::<SiftProjTopK>();
         if t.is_null() {
@@ -735,20 +590,12 @@ unsafe extern "C" fn topk_stream_next(
         }
         let k = *tr.kept.add(tr.next as usize);
         tr.next += 1;
-
         *tid = k.tid;
         *row = k.cell;
-
         true
     }
 }
-
-/// Sorts the kept rows in place and returns a `SiftProjStream` over them (`sift_proj_topk_stream`).
-///
-/// # Safety
-/// `t` must be valid.
 pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !t.is_null() {
             let tr = &mut *t;
@@ -774,13 +621,7 @@ pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
         }
     }
 }
-
-/// Releases the memory tracker and frees `SiftProjTopK` (`sift_proj_topk_free`).
-///
-/// # Safety
-/// `t` must be null or returned by `sift_proj_topk_new`.
 pub unsafe fn sift_proj_topk_free(t: *mut SiftProjTopK) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if t.is_null() {
             return;

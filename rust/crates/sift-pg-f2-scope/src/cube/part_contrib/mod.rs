@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/part_contrib.c`.
-//!
-//! Partition ownership lookups, per-(key, partition) contribution writer
-//! (`SiftPartContribWriter`), cursor streaming, merge-sources, and
-//! partition-local drop planning.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_PART_CONTRIB_MAGIC, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_META_VER_V3,
     SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NATIVE_V3,
@@ -48,10 +36,12 @@ use crate::f2::cube::part_contrib_codec::{
 };
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod flush;
 pub(crate) mod fold;
-
 pub(crate) use flush::{
     sift_rs_f2a_pcw_copy_key_filtered, sift_rs_f2a_pcw_finish, sift_rs_f2a_sbld_pcontrib_flush_key,
 };
@@ -59,24 +49,20 @@ pub use fold::{
     sift_refresh_all_parts_dirty, sift_rs_f2a_pcontrib_merge_sources, sift_rs_f2a_sbld_part_switch,
     sift_rs_f2a_sbld_pcontrib_fold_key, sift_rs_f2a_sbld_pcontrib_prepare,
 };
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_scope_fail_cold_contrib: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
-
 #[inline]
 fn is_native_v3(m: *const SiftScopeMetaC) -> bool {
     if m.is_null() {
         return false;
     }
-    // SAFETY: `m` is non-null.
     let mr = unsafe { &*m };
     mr.hdr.version == SIFT_SCOPE_META_VER_V3
         && (mr.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0
         && mr.part_dir.len >= size_of::<ScopeRootV3C>() as u64
 }
-
 #[inline]
 fn is_part_aligned(m: *const SiftScopeMetaC) -> bool {
     if is_native_v3(m) {
@@ -85,28 +71,20 @@ fn is_part_aligned(m: *const SiftScopeMetaC) -> bool {
     if m.is_null() {
         return false;
     }
-    // SAFETY: `m` is non-null.
     let mr = unsafe { &*m };
     (mr.hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0
         && mr.part_owner.len == u64::from(mr.hdr.nparts) * 8
 }
-
 #[inline]
 pub(crate) const fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {
     shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0
 }
-
-/// FFI entrypoint for `sift_scope_part_owner_at`.
-///
-/// # Safety
-/// `m` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_part_owner_at(
     m: *const SiftScopeMetaC,
     i: u32,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = 0;
         if is_native_v3(m) {
@@ -131,16 +109,10 @@ pub unsafe fn sift_rs_f2a_scope_part_owner_at(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_scope_parts_base_order`.
-///
-/// # Safety
-/// `parts` must be valid for `nparts` entries.
 pub unsafe fn sift_scope_parts_base_order(
     parts: *const SiftScopePartMapEntryC,
     nparts: u32,
 ) -> *mut u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nparts as usize;
         let order = palloc(n.max(1) * size_of::<u32>(), false).cast::<u32>();
@@ -155,11 +127,6 @@ pub unsafe fn sift_scope_parts_base_order(
         order
     }
 }
-
-/// C-ABI export for `sift_scope_part_id_in`.
-///
-/// # Safety
-/// `parts`, `order` (or null), and `owners` (or null) must be valid for `nparts`.
 pub unsafe fn sift_scope_part_id_in(
     parts: *const SiftScopePartMapEntryC,
     order: *const u32,
@@ -167,14 +134,12 @@ pub unsafe fn sift_scope_part_id_in(
     nparts: u32,
     gidx: u32,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if owners.is_null() || nparts == 0 {
             return 0;
         }
         sift_f2a_phase_visit_pcontrib(0);
-        let mut lo = 0u32;
-        let mut span = nparts;
+        let (mut lo, mut span) = (0u32, nparts);
         while span > 0 {
             let half = span >> 1;
             let mid = lo + half;
@@ -203,22 +168,15 @@ pub unsafe fn sift_scope_part_id_in(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_granule_part_id`.
-///
-/// # Safety
-/// `m` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_granule_part_id(
     m: *const SiftScopeMetaC,
     gidx: u32,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pcontrib(1);
         *out = 0;
-
         if is_native_v3(m) {
             return sift_rs_f2a_v3_granule_part_id(m, u64::from(gidx), out, err);
         }
@@ -229,12 +187,10 @@ pub unsafe fn sift_rs_f2a_scope_granule_part_id(
         if mr.hdr.nparts == 0 {
             return SiftStatus::Ok;
         }
-        let mut lo = 0u32;
-        let mut span = mr.hdr.nparts;
+        let (mut lo, mut span) = (0u32, mr.hdr.nparts);
         while span > 0 {
             let half = span >> 1;
-            let mid = lo + half;
-            let mut pe = SiftScopePartMapEntryC::default();
+            let (mid, mut pe) = (lo + half, SiftScopePartMapEntryC::default());
             crate::try_status!(sift_f2a_scope_part_at(m, mid, &mut pe, err));
             if pe.base_granule_idx + pe.ngranules <= gidx {
                 lo = mid + 1;
@@ -249,69 +205,54 @@ pub unsafe fn sift_rs_f2a_scope_granule_part_id(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_node_part_id`.
-///
-/// # Safety
-/// `m`, `nd` (or null), and `out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_node_part_id(
     m: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `out` is valid.
-    unsafe { *out = 0 };
-    if !is_part_aligned(m) || nd.is_null() {
-        return SiftStatus::Ok;
+    unsafe {
+        *out = 0;
+        if !is_part_aligned(m) || nd.is_null() {
+            return SiftStatus::Ok;
+        }
+        let ndr = &*nd;
+        if ndr.nrefs == 0 {
+            return SiftStatus::Ok;
+        }
+        if (ndr.nrefs as usize) > SIFT_SCOPE_L1_CAP {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope part owner: node exceeds SIFT_SCOPE_L1_CAP refs",
+            );
+        }
+        let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
+        let mut nr = 0u32;
+        crate::try_status!(sift_rs_f2a_scope_node_refs(
+            m,
+            nd,
+            refs.as_mut_ptr(),
+            &mut nr,
+            err
+        ));
+        sift_rs_f2a_scope_granule_part_id(m, refs[0].global_granule_idx, out, err)
     }
-    // SAFETY: `nd` is non-null.
-    let ndr = unsafe { &*nd };
-    if ndr.nrefs == 0 {
-        return SiftStatus::Ok;
-    }
-    if (ndr.nrefs as usize) > SIFT_SCOPE_L1_CAP {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope part owner: node exceeds SIFT_SCOPE_L1_CAP refs",
-        );
-    }
-    let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-    let mut nr = 0u32;
-    // SAFETY: decodes node refs.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scope_node_refs(m, nd, refs.as_mut_ptr(), &mut nr, err)
-    });
-    // SAFETY: maps first granule ref to partition id.
-    unsafe { sift_rs_f2a_scope_granule_part_id(m, refs[0].global_granule_idx, out, err) }
 }
-
-/// C-ABI export for `sift_u64_in_sorted`.
-///
-/// # Safety
-/// `v` must be valid for `n` sorted elements.
 pub unsafe fn sift_u64_in_sorted(v: *const u64, n: u32, x: u64) -> bool {
     sift_f2a_phase_visit_pcontrib(2);
     if v.is_null() || n == 0 {
         return false;
     }
-    // SAFETY: `v` has `n` sorted entries.
     let s = unsafe { core::slice::from_raw_parts(v, n as usize) };
     s.binary_search(&x).is_ok()
 }
-
-/// C-ABI export for `sift_u64_sort_dedup`.
-///
-/// # Safety
-/// `v` must be valid for `n` writable elements.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_u64_sort_dedup(v: *mut u64, n: u32) -> u32 {
     if n <= 1 {
         return n;
     }
     sift_f2a_phase_visit_pcontrib(3);
-    // SAFETY: `v` has `n` elements.
     let s = unsafe { core::slice::from_raw_parts_mut(v, n as usize) };
     s.sort_unstable();
     let mut u = 0usize;
@@ -323,13 +264,7 @@ pub unsafe extern "C" fn sift_u64_sort_dedup(v: *mut u64, n: u32) -> u32 {
     }
     u as u32
 }
-
-/// Comparator for `SiftScopePartContribEntryC` used by `SiftScopeSort`.
-///
-/// # Safety
-/// `a` and `b` must point to valid `SiftScopePartContribEntryC`.
 pub unsafe extern "C" fn sift_f2a_pcontrib_entry_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    // SAFETY: valid pointers.
     unsafe {
         crate::f2::cube::cmp_c_ptrs::<SiftScopePartContribEntryC>(a, b, |x, y| {
             x.key_ord
@@ -339,11 +274,6 @@ pub unsafe extern "C" fn sift_f2a_pcontrib_entry_cmp(a: *const c_void, b: *const
         })
     }
 }
-
-/// FFI entrypoint for `sift_pcw_init_budget`.
-///
-/// # Safety
-/// `w` and `cx` must be valid.
 pub unsafe fn sift_rs_f2a_pcw_init_budget(
     w: *mut SiftPartContribWriterC,
     cx: *mut HostMemCtx,
@@ -351,40 +281,39 @@ pub unsafe fn sift_rs_f2a_pcw_init_budget(
     mut budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and zeroes `w`.
-    let wr = unsafe {
-        sift_f2a_phase_visit_pcontrib(4);
-        ptr::write_bytes(w, 0, 1);
-        &mut *w
-    };
-    wr.cx = cx;
-    wr.pool_inline = pool_inline;
-    if budget.is_null() {
-        wr.local_budget = SiftScopePoolBudgetC {
-            used: 0,
-            peak: 0,
-            limit: pool_inline.max(8192),
-            live_cx: ptr::null_mut(),
+    unsafe {
+        let wr = {
+            sift_f2a_phase_visit_pcontrib(4);
+            ptr::write_bytes(w, 0, 1);
+            &mut *w
         };
-        budget = &mut wr.local_budget;
+        wr.cx = cx;
+        wr.pool_inline = pool_inline;
+        if budget.is_null() {
+            wr.local_budget = SiftScopePoolBudgetC {
+                used: 0,
+                peak: 0,
+                limit: pool_inline.max(8192),
+                live_cx: ptr::null_mut(),
+            };
+            budget = &mut wr.local_budget;
+        }
+        crate::try_status!(sift_f2a_pcw_pools_create(
+            cx,
+            pool_inline,
+            budget,
+            &mut wr.own_cx,
+            &mut wr.p,
+            err
+        ));
+        wr.inited = true;
+        SiftStatus::Ok
     }
-    // SAFETY: creates `own_cx`, `SiftPcwPools`, registers reset callback, and initializes blob_pool + entry_sort.
-    crate::try_status!(unsafe {
-        sift_f2a_pcw_pools_create(cx, pool_inline, budget, &mut wr.own_cx, &mut wr.p, err)
-    });
-    wr.inited = true;
-    SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_pcw_close`.
-///
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_rs_f2a_pcw_close(
     w: *mut SiftPartContribWriterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wr = &mut *w;
         if !wr.inited {
@@ -400,20 +329,14 @@ pub unsafe fn sift_rs_f2a_pcw_close(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_pcw_abort`.
-///
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_pcw_abort(w: *mut SiftPartContribWriterC) {
-    // SAFETY: `w` is valid.
-    let wr = unsafe { &*w };
-    if wr.inited && !wr.p.is_null() {
-        // SAFETY: unwind-closes pool BufFiles.
-        unsafe { sift_f2a_pcw_pools_abort(wr.p.cast()) };
+    unsafe {
+        let wr = &*w;
+        if wr.inited && !wr.p.is_null() {
+            sift_f2a_pcw_pools_abort(wr.p.cast());
+        }
     }
 }
-
 unsafe fn pcw_push_entry(
     wr: &mut SiftPartContribWriterC,
     key_ord: u32,
@@ -422,18 +345,16 @@ unsafe fn pcw_push_entry(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let e = SiftScopePartContribEntryC {
-        key_ord,
-        cube_len: len,
-        part_id,
-        cube_off: off,
-    };
-    let mut blob_pool = ptr::null_mut();
-    let mut dir_pool = ptr::null_mut();
-    let mut entry_sort = ptr::null_mut();
-    let mut sort_budget = ptr::null_mut();
-    // SAFETY: records phase visit and gets pool pointers.
     unsafe {
+        let e = SiftScopePartContribEntryC {
+            key_ord,
+            cube_len: len,
+            part_id,
+            cube_off: off,
+        };
+        let (mut blob_pool, mut dir_pool, mut entry_sort) =
+            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        let mut sort_budget = ptr::null_mut();
         sift_f2a_phase_visit_pcontrib(5);
         sift_f2a_pcw_pools_fields(
             wr.p.cast(),
@@ -442,25 +363,35 @@ unsafe fn pcw_push_entry(
             &mut entry_sort,
             &mut sort_budget,
         );
+        crate::try_status!(sift_f2a_scsort_put(
+            entry_sort,
+            ptr::from_ref(&e).cast::<c_void>(),
+            err
+        ));
+        wr.nentries += 1;
+        SiftStatus::Ok
     }
-    // SAFETY: inserts entry into sort.
-    crate::try_status!(unsafe {
-        sift_f2a_scsort_put(entry_sort, ptr::from_ref(&e).cast::<c_void>(), err)
-    });
-    wr.nentries += 1;
-    SiftStatus::Ok
 }
-
-fn blob_position(wr: &SiftPartContribWriterC) -> (*mut crate::cube::abi::SiftScopePoolC, u64) {
-    let (raw, _, _, _) = unsafe { flush::pcw_pools_fields(wr.p) };
-    let pool = raw.cast();
-    (pool, unsafe { sift_f2a_scpool_len(pool) })
+unsafe fn append_contribution(
+    w: *mut SiftPartContribWriterC,
+    key_ord: u32,
+    part_id: u64,
+    len: u32,
+    err: *mut SiftErrBuf,
+    append: impl FnOnce(*mut crate::cube::abi::SiftScopePoolC, u64) -> SiftStatus,
+) -> SiftStatus {
+    if len == 0 || part_id == 0 {
+        return SiftStatus::Ok;
+    }
+    unsafe {
+        let wr = &mut *w;
+        let (raw, _, _, _) = flush::pcw_pools_fields(wr.p);
+        let pool = raw.cast();
+        let off = sift_f2a_scpool_len(pool);
+        crate::try_status!(append(pool, u64::from(len)));
+        pcw_push_entry(wr, key_ord, part_id, off, len, err)
+    }
 }
-
-/// FFI entrypoint for `sift_pcw_add_bytes`.
-///
-/// # Safety
-/// `w` and `bytes` (for `len`) must be valid.
 pub unsafe fn sift_rs_f2a_pcw_add_bytes(
     w: *mut SiftPartContribWriterC,
     key_ord: u32,
@@ -469,24 +400,12 @@ pub unsafe fn sift_rs_f2a_pcw_add_bytes(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if len == 0 || part_id == 0 {
-        return SiftStatus::Ok;
+    unsafe {
+        append_contribution(w, key_ord, part_id, len, err, |pool, len| {
+            sift_f2a_scpool_append(pool, bytes.cast(), len, err)
+        })
     }
-    // SAFETY: `w` is valid.
-    let wr = unsafe { &mut *w };
-    let (blob_pool, off) = blob_position(wr);
-    // SAFETY: appends bytes to blob pool.
-    crate::try_status!(unsafe {
-        sift_f2a_scpool_append(blob_pool, bytes.cast::<c_void>(), u64::from(len), err)
-    });
-    // SAFETY: pushes directory entry.
-    unsafe { pcw_push_entry(wr, key_ord, part_id, off, len, err) }
 }
-
-/// FFI entrypoint for `sift_pcw_copy_section`.
-///
-/// # Safety
-/// `w` and `sec` must be valid.
 pub unsafe fn sift_rs_f2a_pcw_copy_section(
     w: *mut SiftPartContribWriterC,
     key_ord: u32,
@@ -496,26 +415,17 @@ pub unsafe fn sift_rs_f2a_pcw_copy_section(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if len == 0 || part_id == 0 {
-        return SiftStatus::Ok;
+    unsafe {
+        append_contribution(w, key_ord, part_id, len, err, |pool, len| {
+            sift_f2a_scpool_append_section(pool, sec.cast(), off, len, err)
+        })
     }
-    // SAFETY: `w` is valid.
-    let wr = unsafe { &mut *w };
-    let (blob_pool, dst_off) = blob_position(wr);
-    // SAFETY: streams section range into blob pool.
-    crate::try_status!(unsafe {
-        sift_f2a_scpool_append_section(blob_pool, sec.cast::<c_void>(), off, u64::from(len), err)
-    });
-    // SAFETY: pushes directory entry.
-    unsafe { pcw_push_entry(wr, key_ord, part_id, dst_off, len, err) }
 }
-
 unsafe fn pcontrib_cursor_key_at(
     cur: &SiftPcontribCursorC,
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sec = cur.dir_sec.cast::<c_void>();
         if cur.is_v3 {
@@ -535,55 +445,48 @@ unsafe fn pcontrib_cursor_key_at(
         }
     }
 }
-
-/// FFI entrypoint for `sift_pcontrib_cursor_init`.
-///
-/// # Safety
-/// `cur` and `m` (or null) must be valid.
 pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
     cur: *mut SiftPcontribCursorC,
     m: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zeroes `cur`.
-    let cr = unsafe {
-        ptr::write_bytes(cur, 0, 1);
-        &mut *cur
-    };
-    if m.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `m` is non-null.
-    let mr = unsafe { &*m };
-    cr.is_v3 = is_native_v3(m);
-    if cr.is_v3 {
-        cr.dir_sec = &mr.key_part_route;
-        cr.blob_sec = &mr.part_cubes;
-        let mut rhdr = ScopeKeyPartRouteHdrC::default();
-        let mut ok = false;
-        // SAFETY: reads v3 route header.
-        crate::try_status!(unsafe { sift_rs_f2a_v3_route_read_hdr(m, &mut rhdr, &mut ok, err) });
-        if ok {
-            cr.dir_off = rhdr.entries_off;
-            cr.nentries = rhdr.nentries;
+    unsafe {
+        let cr = {
+            ptr::write_bytes(cur, 0, 1);
+            &mut *cur
+        };
+        if m.is_null() {
+            return SiftStatus::Ok;
         }
-    } else {
-        cr.dir_sec = &mr.part_contrib;
-        cr.blob_sec = &mr.part_contrib;
-        let mut hdr = SiftScopePartContribHdrC::default();
-        let mut ok = false;
-        // SAFETY: reads legacy pcontrib header.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_pcontrib_read_hdr(ptr::from_ref(&mr.part_contrib), &mut hdr, &mut ok, err)
-        });
-        if ok {
-            cr.dir_off = hdr.dir_off;
-            cr.nentries = hdr.nentries;
+        let mr = &*m;
+        cr.is_v3 = is_native_v3(m);
+        if cr.is_v3 {
+            cr.dir_sec = &mr.key_part_route;
+            cr.blob_sec = &mr.part_cubes;
+            let (mut rhdr, mut ok) = (ScopeKeyPartRouteHdrC::default(), false);
+            crate::try_status!(sift_rs_f2a_v3_route_read_hdr(m, &mut rhdr, &mut ok, err));
+            if ok {
+                cr.dir_off = rhdr.entries_off;
+                cr.nentries = rhdr.nentries;
+            }
+        } else {
+            cr.dir_sec = &mr.part_contrib;
+            cr.blob_sec = &mr.part_contrib;
+            let (mut hdr, mut ok) = (SiftScopePartContribHdrC::default(), false);
+            crate::try_status!(sift_rs_f2a_pcontrib_read_hdr(
+                ptr::from_ref(&mr.part_contrib),
+                &mut hdr,
+                &mut ok,
+                err
+            ));
+            if ok {
+                cr.dir_off = hdr.dir_off;
+                cr.nentries = hdr.nentries;
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn pcontrib_cursor_span(
     cur: &mut SiftPcontribCursorC,
@@ -595,44 +498,44 @@ unsafe fn pcontrib_cursor_span(
     hi: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *blob_sec = cur.blob_sec;
-    *dir_off = cur.dir_off;
-    *is_v3 = cur.is_v3;
-    while cur.pos < cur.nentries {
-        if !cur.has_next {
-            // SAFETY: reads key ordinal at `cur.pos`.
-            cur.next_key_ord = match unsafe { pcontrib_cursor_key_at(cur, cur.pos, err) } {
+    unsafe {
+        *blob_sec = cur.blob_sec;
+        *dir_off = cur.dir_off;
+        *is_v3 = cur.is_v3;
+        while cur.pos < cur.nentries {
+            if !cur.has_next {
+                cur.next_key_ord = match pcontrib_cursor_key_at(cur, cur.pos, err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+                cur.has_next = true;
+            }
+            if cur.next_key_ord >= ord {
+                break;
+            }
+            cur.pos += 1;
+            cur.has_next = false;
+        }
+        *lo = cur.pos;
+        if cur.pos >= cur.nentries || cur.next_key_ord > ord {
+            *hi = cur.pos;
+            return SiftStatus::Ok;
+        }
+        cur.pos += 1;
+        cur.has_next = false;
+        while cur.pos < cur.nentries {
+            cur.next_key_ord = match pcontrib_cursor_key_at(cur, cur.pos, err) {
                 Ok(v) => v,
                 Err(st) => return st,
             };
             cur.has_next = true;
+            if cur.next_key_ord != ord {
+                break;
+            }
+            cur.pos += 1;
+            cur.has_next = false;
         }
-        if cur.next_key_ord >= ord {
-            break;
-        }
-        cur.pos += 1;
-        cur.has_next = false;
-    }
-    *lo = cur.pos;
-    if cur.pos >= cur.nentries || cur.next_key_ord > ord {
         *hi = cur.pos;
-        return SiftStatus::Ok;
+        SiftStatus::Ok
     }
-    cur.pos += 1;
-    cur.has_next = false;
-    while cur.pos < cur.nentries {
-        // SAFETY: reads next key ordinal.
-        cur.next_key_ord = match unsafe { pcontrib_cursor_key_at(cur, cur.pos, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        cur.has_next = true;
-        if cur.next_key_ord != ord {
-            break;
-        }
-        cur.pos += 1;
-        cur.has_next = false;
-    }
-    *hi = cur.pos;
-    SiftStatus::Ok
 }

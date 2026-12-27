@@ -1,34 +1,22 @@
-//! Live C-ABI FFI exports for `src/col/f2/agg/unnest/{xtest,rows,cols,member,path,json,where,two_stream_dates}.c`.
-
+use crate::shared::{CSiftStrView, CSiftVec};
 use core::ffi::c_void;
 use core::slice;
-
+use sift_abi::agg::SVEC_DICT32;
 use sift_f2_agg::two_scope::compute_bin_mask;
 use sift_f2_agg::unnest::exec::{
     SCMP_EQ, SCMP_NE, XTestConj, XTestEngine, XTestPart, active_elem_range, coalesce_active_spans,
     find_map_dict_code, or_jnull_chunk, two_stream_date_bounds, two_stream_trunc_unit_supported,
     unnest_any_parents,
 };
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::shared::CSiftStrView;
-use crate::shared::CSiftVec;
-use sift_abi::agg::SVEC_DICT32;
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
 pub use sift_pg_agg_plan::plan::abi::unnest::CSiftTwoBinPred as SiftTwoBinPredC;
-
-/// Direct live C-ABI export of `sift_f2_unnest_bin_mask` (`unnest/where.c`).
-///
-/// # Safety
-/// `cut`, `bp`, and `mask_out` must be valid pointers.
+use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub unsafe fn sift_f2_unnest_bin_mask(
     cut: *const f64,
     bp: *const SiftTwoBinPredC,
     keep: u8,
     mask_out: *mut u8,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cut.is_null() || bp.is_null() || mask_out.is_null() {
             return false;
@@ -39,13 +27,10 @@ pub unsafe fn sift_f2_unnest_bin_mask(
         let Some(m) = compute_bin_mask(c, &pred.op[..nc], &pred.val[..nc], pred.is_or, keep) else {
             return false;
         };
-
         *mask_out = m;
-
         true
     }
 }
-
 pub fn sift_rs_two_stream_date_bounds(
     month_day_min: i64,
     month_day_max: i64,
@@ -59,19 +44,12 @@ pub fn sift_rs_two_stream_date_bounds(
     *lo_out = lo;
     *hi_out = hi;
 }
-
-/// # Safety
-/// `name` must be valid for `len` bytes when `len > 0`.
 pub unsafe fn sift_rs_two_stream_trunc_unit_ok(name: *const u8, len: usize) -> bool {
     if name.is_null() || len == 0 {
         return false;
     }
-    // SAFETY: caller guarantees `name` holds `len` bytes.
     two_stream_trunc_unit_supported(unsafe { slice::from_raw_parts(name, len) })
 }
-
-/// # Safety
-/// `codes` and `valid` must be valid for indices `< hi`; `at_out` must be writable.
 pub unsafe fn sift_rs_unnest_find_map_dict(
     codes: *const u32,
     valid: *const u64,
@@ -88,7 +66,6 @@ pub unsafe fn sift_rs_unnest_find_map_dict(
         return true;
     }
     let hi_u = hi as usize;
-    // SAFETY: caller guarantees `codes[0..hi]` and `valid[0..ceil(hi/64)]` are readable.
     let (ok, at) = unsafe {
         find_map_dict_code(
             slice::from_raw_parts(codes, hi_u),
@@ -101,9 +78,6 @@ pub unsafe fn sift_rs_unnest_find_map_dict(
     *at_out = at;
     ok
 }
-
-/// # Safety
-/// `held` (`ceil(n_parents/64)` words), optional `doc_valid`, `offsets` (`n_parents + 1`), `lo_out`, `hi_out` must be valid.
 pub unsafe fn sift_rs_unnest_active_elem_range(
     held: *const u64,
     doc_valid: *const u64,
@@ -112,7 +86,6 @@ pub unsafe fn sift_rs_unnest_active_elem_range(
     lo_out: &mut u32,
     hi_out: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if held.is_null() || offsets.is_null() || n_parents == 0 {
             return false;
@@ -134,29 +107,18 @@ pub unsafe fn sift_rs_unnest_active_elem_range(
         true
     }
 }
-
-// ---- Rust-owned `XTestEngine` (`unnest/xtest.c`) ----
-
 pub fn sift_rs_xtest_new(ntests: i32) -> *mut c_void {
     Box::into_raw(Box::new(XTestEngine::new(ntests.max(0) as usize))).cast()
 }
-
-/// # Safety
-/// `ptr` must be null or returned by `sift_rs_xtest_new`.
 pub unsafe fn sift_rs_xtest_drop(ptr: *mut XTestEngine) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` came from `Box::into_raw`.
         drop(unsafe { Box::from_raw(ptr) });
     }
 }
-
-/// # Safety
-/// `ptr` must be a valid `XTestEngine`.
 pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut XTestEngine, k: i32, stream: i32, nparts: i32) {
     if ptr.is_null() || k < 0 || stream < 0 || nparts <= 0 {
         return;
     }
-    // SAFETY: `ptr` is a valid `XTestEngine`.
     let eng = unsafe { &mut *ptr };
     let ku = k as usize;
     if ku >= eng.items.len() {
@@ -167,9 +129,6 @@ pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut XTestEngine, k: i32, stream: i3
         .map(|_| XTestPart { conj: Vec::new() })
         .collect();
 }
-
-/// # Safety
-/// `ptr` must be a valid `XTestEngine`; `str_val` must hold `str_len` bytes when `is_text && str_len > 0`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_xtest_add_conj(
     ptr: *mut XTestEngine,
@@ -183,43 +142,38 @@ pub unsafe fn sift_rs_xtest_add_conj(
     str_len: u32,
     i64_val: i64,
 ) {
-    if ptr.is_null() || k < 0 || part_idx < 0 || vcol < 0 {
-        return;
+    unsafe {
+        if ptr.is_null() || k < 0 || part_idx < 0 || vcol < 0 {
+            return;
+        }
+        let eng = &mut *ptr;
+        let (ku, pu) = (k as usize, part_idx as usize);
+        if ku >= eng.items.len() || pu >= eng.items[ku].parts.len() {
+            return;
+        }
+        let sv = if is_text && !str_val.is_null() && str_len > 0 {
+            (slice::from_raw_parts(str_val, str_len as usize)).to_vec()
+        } else {
+            Vec::new()
+        };
+        eng.items[ku].parts[pu].conj.push(XTestConj {
+            vcol: vcol as usize,
+            kcol: (kcol >= 0).then_some(kcol as usize),
+            op,
+            is_text,
+            str_val: sv,
+            i64_val,
+            dict_gen: 0,
+            nmatch: 0,
+            match_code: 0,
+            lut: Vec::new(),
+        });
     }
-    // SAFETY: `ptr` is a valid `XTestEngine`.
-    let eng = unsafe { &mut *ptr };
-    let ku = k as usize;
-    let pu = part_idx as usize;
-    if ku >= eng.items.len() || pu >= eng.items[ku].parts.len() {
-        return;
-    }
-    let sv = if is_text && !str_val.is_null() && str_len > 0 {
-        // SAFETY: caller guarantees `str_val` holds `str_len` bytes.
-        unsafe { slice::from_raw_parts(str_val, str_len as usize) }.to_vec()
-    } else {
-        Vec::new()
-    };
-    eng.items[ku].parts[pu].conj.push(XTestConj {
-        vcol: vcol as usize,
-        kcol: (kcol >= 0).then_some(kcol as usize),
-        op,
-        is_text,
-        str_val: sv,
-        i64_val,
-        dict_gen: 0,
-        nmatch: 0,
-        match_code: 0,
-        lut: Vec::new(),
-    });
 }
-
-/// # Safety
-/// `ptr` must be a valid `XTestEngine`.
 pub unsafe fn sift_rs_xtest_item_commit(ptr: *mut XTestEngine, k: i32, active: bool) {
     if ptr.is_null() || k < 0 {
         return;
     }
-    // SAFETY: `ptr` is a valid `XTestEngine`.
     let eng = unsafe { &mut *ptr };
     let ku = k as usize;
     if ku >= eng.items.len() {
@@ -233,17 +187,12 @@ pub unsafe fn sift_rs_xtest_item_commit(ptr: *mut XTestEngine, k: i32, active: b
         eng.items[ku].parts.clear();
     }
 }
-
-/// # Safety
-/// `ptr` must be a valid `XTestEngine`.
 pub unsafe fn sift_rs_xtest_nactive(ptr: *const XTestEngine) -> i32 {
     if ptr.is_null() {
         return 0;
     }
-    // SAFETY: `ptr` is a valid `XTestEngine`.
     unsafe { (*ptr).nactive as i32 }
 }
-
 fn eval_conj_chunk_ffi(
     cj: &XTestConj,
     ev: &[CSiftVec],
@@ -251,7 +200,6 @@ fn eval_conj_chunk_ffi(
     cnt: usize,
     bits: &mut [u64; VEC_WORDS],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nwords = cnt.div_ceil(64);
         let vvec = &ev[cj.vcol];
@@ -265,7 +213,6 @@ fn eval_conj_chunk_ffi(
         } else {
             None
         };
-
         if let Some(d) = dict {
             let codes = slice::from_raw_parts(vvec.data.cast::<u32>().add(abs_at), cnt);
             cj.eval_dict_chunk(codes, d.n, vvalid, &mut bits[..nwords]);
@@ -295,7 +242,6 @@ fn eval_conj_chunk_ffi(
             let vals = slice::from_raw_parts(vvec.data.cast::<i64>().add(abs_at), cnt);
             cj.eval_i64_chunk(vals, vvalid, &mut bits[..nwords]);
         }
-
         if let Some(kcol) = cj.kcol {
             let kvec = &ev[kcol];
             let kinds = slice::from_raw_parts(kvec.data.cast::<i64>().add(abs_at), cnt);
@@ -308,13 +254,6 @@ fn eval_conj_chunk_ffi(
         }
     }
 }
-
-/// Evaluates one active `XTestItem` `k` over stream `(ev, offsets, n_parents, doc_valid)`,
-/// writing `yes_out[VEC_WORDS]` and `known_out[VEC_WORDS]` and incrementing `elems_tested_out`.
-/// Returns `true` if item `k` was active and evaluated.
-///
-/// # Safety
-/// All pointers must be valid for their declared sizes.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_xtest_eval_item(
     ptr: *mut XTestEngine,
@@ -329,7 +268,6 @@ pub unsafe fn sift_rs_xtest_eval_item(
     known_out: *mut u64,
     elems_tested_out: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ptr.is_null()
             || k < 0
@@ -361,7 +299,6 @@ pub unsafe fn sift_rs_xtest_eval_item(
         };
         let yes = &mut *yes_out.cast::<[u64; VEC_WORDS]>();
         let known = &mut *known_out.cast::<[u64; VEC_WORDS]>();
-
         let base = offs_in[0] & !63u32;
         let mut rel_offs = [0u32; VEC_LEN + 1];
         for p in 0..=np {
@@ -369,14 +306,11 @@ pub unsafe fn sift_rs_xtest_eval_item(
         }
         let hi_total = rel_offs[np];
         eng.reserve_keep((hi_total as usize).max(1));
-
         let nparts = eng.items[ku].parts.len();
         let mut prior = [0u64; VEC_WORDS];
         let mut scratch = [0u64; VEC_WORDS];
         let mut tested = 0u64;
-
         for p in 0..nparts {
-            // Prepare dicts for all conjuncts in part `p`.
             let mut always_false = false;
             for cj in &mut eng.items[ku].parts[p].conj {
                 let vvec = &evs[cj.vcol];
@@ -416,25 +350,20 @@ pub unsafe fn sift_rs_xtest_eval_item(
             coalesce_active_spans(&rel_offs, np, hi_total, pmask, dv_sl, &mut eng.spans);
             let pt = &eng.items[ku].parts[p];
             for &(span_lo, span_hi) in &eng.spans {
-                let mut at = span_lo as usize;
-                let shi = span_hi as usize;
+                let (mut at, shi) = (span_lo as usize, span_hi as usize);
                 while at < shi {
                     let cnt = VEC_LEN.min(shi - at);
                     let nwords = cnt.div_ceil(64);
                     let abs_at = (base as usize) + at;
                     tested += cnt as u64;
                     let mut acc = [0u64; VEC_WORDS];
-
                     eval_conj_chunk_ffi(&pt.conj[0], evs, abs_at, cnt, &mut acc);
-
                     for cj in pt.conj.iter().skip(1) {
                         if acc[..nwords].iter().all(|&w| w == 0) {
                             break;
                         }
                         let mut cbits = [0u64; VEC_WORDS];
-
                         eval_conj_chunk_ffi(cj, evs, abs_at, cnt, &mut cbits);
-
                         for w in 0..nwords {
                             acc[w] &= cbits[w];
                         }

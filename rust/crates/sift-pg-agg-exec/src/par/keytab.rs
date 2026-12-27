@@ -1,25 +1,12 @@
-//! Live C-ABI exports for `src/agg/par/keytab.h`, replacing `src/agg/par/keytab.c` (147 LOC).
-//!
-//! Thin FFI boundary delegating key hashing, rehashing, and open-addressed probing
-//! to `#![forbid(unsafe_code)]` `sift_agg_group::keytab_ops`.
-
-use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
-
-use sift_agg_group::keytab::KEY_HEAD_WORDS;
-use sift_agg_group::keytab::STR_NULL_LEN;
-use sift_agg_group::keytab::keytab_find_empty;
-use sift_agg_group::keytab::keytab_hash_key;
-use sift_agg_group::keytab::keytab_probe;
-use sift_agg_group::keytab::keytab_rehash_slots;
-use sift_agg_group::keytab::keytab_slot_of;
-
-use crate::group::cmp::CSiftArena;
-
 use crate::consts::{SIFT_ARENA_ALIGN, SIFT_KEYTAB_NONE};
+use crate::group::cmp::CSiftArena;
+use core::mem::{offset_of, size_of};
+use core::{ptr, slice};
+use sift_agg_group::keytab::{
+    KEY_HEAD_WORDS, STR_NULL_LEN, keytab_find_empty, keytab_hash_key, keytab_probe,
+    keytab_rehash_slots, keytab_slot_of,
+};
 const KEYTAB_FIRST: u32 = 32;
-
 /// C-ABI mirror of `SiftKeyShape` (`src/agg/par/keytab.h`, size 3).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -28,7 +15,6 @@ pub struct CSiftKeyShape {
     pub str_col: bool,
     pub npay: u8,
 }
-
 /// C-ABI mirror of `SiftTabKey` (`src/agg/par/keytab.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -38,7 +24,6 @@ pub struct CSiftTabKey {
     pub p: *const u8,
     pub len: u32,
 }
-
 /// C-ABI mirror of `SiftKeyTab` (`src/agg/par/keytab.h`, size 64).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -56,12 +41,6 @@ pub struct CSiftKeyTab {
     pub direct_n: u32,
     pub direct_lo: u64,
 }
-
-/// Hashes a worker key (`sift_key_hash`).
-///
-/// # Safety
-/// `sh`, `w` (when `sh.kw > 0`), and `p` (when `sh.str_col && len != STR_NULL_LEN && len > 0`)
-/// must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_hash(
     sh: *const CSiftKeyShape,
@@ -69,7 +48,6 @@ pub unsafe extern "C" fn sift_key_hash(
     p: *const u8,
     len: u32,
 ) -> u64 {
-    // SAFETY: caller guarantees `sh`, `w[..sh.kw]`, and `p[..len]` are readable.
     let (str_col, words, str_bytes) = unsafe {
         let s = &*sh;
         let words = if s.kw == 0 || w.is_null() {
@@ -88,9 +66,7 @@ pub unsafe extern "C" fn sift_key_hash(
     };
     keytab_hash_key(words, str_col, str_bytes)
 }
-
 fn slots_alloc(t: &mut CSiftKeyTab, scap: u32) -> bool {
-    // SAFETY: `t.a` is a valid worker arena; allocates zeroed slot array and rehashes existing entries.
     unsafe {
         let s = (*t.a)
             .alloc((scap as usize) * size_of::<u64>(), SIFT_ARENA_ALIGN, true)
@@ -110,10 +86,8 @@ fn slots_alloc(t: &mut CSiftKeyTab, scap: u32) -> bool {
     }
     true
 }
-
 fn ents_alloc(t: &mut CSiftKeyTab, ecap: u32) -> bool {
     let bytes = (ecap as usize) * (t.ew as usize) * size_of::<u64>();
-    // SAFETY: allocates new entry array in `t.a` and copies existing entries.
     unsafe {
         let e = (*t.a).alloc(bytes, SIFT_ARENA_ALIGN, false).cast::<u64>();
         if e.is_null() {
@@ -127,11 +101,6 @@ fn ents_alloc(t: &mut CSiftKeyTab, ecap: u32) -> bool {
     }
     true
 }
-
-/// Initializes a hashed `SiftKeyTab` in `a` (`sift_keytab_init`).
-///
-/// # Safety
-/// `t` and `a` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keytab_init(
     t: *mut CSiftKeyTab,
@@ -141,7 +110,6 @@ pub unsafe extern "C" fn sift_keytab_init(
 ) -> bool {
     let ew = (KEY_HEAD_WORDS as u32) + u32::from(sh.kw) + u32::from(sh.npay);
     let payoff = (KEY_HEAD_WORDS as u32) + u32::from(sh.kw);
-    // SAFETY: initializes `t` and allocates initial entry and slot tables in `a`.
     unsafe {
         let tab = &mut *t;
         *tab = CSiftKeyTab {
@@ -161,11 +129,6 @@ pub unsafe extern "C" fn sift_keytab_init(
         ents_alloc(tab, KEYTAB_FIRST) && slots_alloc(tab, 2 * KEYTAB_FIRST)
     }
 }
-
-/// Initializes a direct-indexed `SiftKeyTab` in `a` (`sift_keytab_init_direct`).
-///
-/// # Safety
-/// `t` and `a` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keytab_init_direct(
     t: *mut CSiftKeyTab,
@@ -174,7 +137,6 @@ pub unsafe extern "C" fn sift_keytab_init_direct(
     lo: i64,
     n: u32,
 ) -> bool {
-    // SAFETY: initializes `t`, allocates `n` direct entries, and zeroes them.
     unsafe {
         let tab = &mut *t;
         *tab = CSiftKeyTab {
@@ -202,7 +164,6 @@ pub unsafe extern "C" fn sift_keytab_init_direct(
     }
     true
 }
-
 fn grow(t: &mut CSiftKeyTab) -> bool {
     if t.count == t.ecap {
         if t.ecap > u32::MAX / 2 || !ents_alloc(t, t.ecap * 2) {
@@ -214,9 +175,7 @@ fn grow(t: &mut CSiftKeyTab) -> bool {
     }
     t.scap <= u32::MAX / 2 && slots_alloc(t, t.scap * 2)
 }
-
 unsafe fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
-    // SAFETY: copies string if non-borrowed, grows tables if needed, and writes new entry & slot.
     unsafe {
         let mut p = k.p;
         if !t.borrow && k.len > 0 && k.len != STR_NULL_LEN {
@@ -246,17 +205,11 @@ unsafe fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
         id
     }
 }
-
-/// Interns a pre-hashed key into `SiftKeyTab` (`sift_keytab_intern_hashed`).
-///
-/// # Safety
-/// `t` and `k` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keytab_intern_hashed(
     t: *mut CSiftKeyTab,
     k: *const CSiftTabKey,
 ) -> u32 {
-    // SAFETY: `t` and `k` are valid; probes open-addressed table and appends on miss.
     unsafe {
         let tab = &mut *t;
         let key = &*k;
@@ -281,7 +234,6 @@ pub unsafe extern "C" fn sift_keytab_intern_hashed(
         append(tab, key)
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftKeyShape>() == 3);
     assert!(size_of::<CSiftTabKey>() == 32);

@@ -1,14 +1,3 @@
-//! Candidate superblock iteration, leaf bound lookup, and `Unit` materialization/sorting.
-
-use crate::status::status_ok;
-use core::cmp::Ordering;
-use core::ffi::c_int;
-use core::ptr;
-use core::sync::atomic::Ordering as AtomOrd;
-use std::collections::BinaryHeap;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::eval_abi::{
     CEvalNode, CSiftFilter, CSiftPlan, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOT, EN_OR,
     eval_leaf_ub_weight,
@@ -22,7 +11,13 @@ use crate::rank_abi::{
 use crate::seg_abi::{
     SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, seg_sr_release,
 };
-
+use crate::status::status_ok;
+use core::cmp::Ordering;
+use core::ffi::c_int;
+use core::ptr;
+use core::sync::atomic::Ordering as AtomOrd;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use std::collections::BinaryHeap;
 #[derive(Copy, Clone, Eq, PartialEq)]
 struct MinGid {
     gid: u32,
@@ -41,7 +36,6 @@ impl PartialOrd for MinGid {
         Some(self.cmp(other))
     }
 }
-
 pub(crate) fn unit_cmp_rs(a: &CUnit, b: &CUnit) -> Ordering {
     if a.maxub != b.maxub {
         return if a.maxub > b.maxub {
@@ -52,7 +46,6 @@ pub(crate) fn unit_cmp_rs(a: &CUnit, b: &CUnit) -> Ordering {
     }
     a.gid.cmp(&b.gid).then_with(|| a.seg.cmp(&b.seg))
 }
-
 #[inline]
 fn lower_bound_u32(len: usize, sb: u32, sb_at: impl Fn(usize) -> u32) -> usize {
     let (mut lo, mut hi) = (0usize, len);
@@ -66,17 +59,12 @@ fn lower_bound_u32(len: usize, sb: u32, sb_at: impl Fn(usize) -> u32) -> usize {
     }
     lo
 }
-
 fn filter_first_sb(f: &CSiftFilter, sb: u32) -> i64 {
-    // SAFETY: `f.sb[0..f.nsb]` is sorted ascending by `sb`.
     lower_bound_u32(f.nsb.max(0) as usize, sb, |i| unsafe { (*f.sb.add(i)).sb }) as i64
 }
-
 fn bridge_first_sb(br: &CSiftTidBridge, sb: u32) -> u32 {
-    // SAFETY: `br.sbs[0..br.nsbs]` is sorted ascending by `sb`.
     lower_bound_u32(br.nsbs as usize, sb, |i| unsafe { (*br.sbs.add(i)).sb }) as u32
 }
-
 pub(crate) unsafe fn cand_sb_count_rs(
     f: *const CSiftFilter,
     br: *const CSiftTidBridge,
@@ -87,7 +75,6 @@ pub(crate) unsafe fn cand_sb_count_rs(
         return 0;
     }
     let mut n = u64::MAX;
-    // SAFETY: `f` and `br` are valid when non-null.
     unsafe {
         if !f.is_null() {
             let fr = &*f;
@@ -112,14 +99,12 @@ pub(crate) unsafe fn cand_sb_count_rs(
     }
     if n == u64::MAX { 0 } else { n }
 }
-
 pub(crate) unsafe fn cand_iter_init_rs(
     f: *const CSiftFilter,
     br: *const CSiftTidBridge,
     sb_lo: u32,
     sb_hi: u32,
 ) -> CandIter {
-    // SAFETY: `f` and `br` are valid when non-null.
     unsafe {
         let mut it = CandIter {
             flt: f,
@@ -147,13 +132,10 @@ pub(crate) unsafe fn cand_iter_init_rs(
         it
     }
 }
-
 pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
-    // SAFETY: `it.flt` and `it.br` are valid when non-null.
     unsafe {
         if !it.flt.is_null() && !it.br.is_null() {
-            let f = &*it.flt;
-            let b = &*it.br;
+            let (f, b) = (&*it.flt, &*it.br);
             while it.fi < f.nsb && it.bi < b.nsbs {
                 let fs = &*f.sb.add(it.fi as usize);
                 let bs = &*b.sbs.add(it.bi as usize);
@@ -186,8 +168,7 @@ pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
                 u32::MAX
             };
         if !it.flt.is_null() {
-            let f = &*it.flt;
-            let mut idx = it.fi as usize;
+            let (f, mut idx) = (&*it.flt, it.fi as usize);
             let sb = next_single(&mut idx, f.nsb.max(0) as usize, it.sb_hi, &|i| {
                 (*f.sb.add(i)).sb
             });
@@ -195,8 +176,7 @@ pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
             return sb;
         }
         if !it.br.is_null() {
-            let b = &*it.br;
-            let mut idx = it.bi as usize;
+            let (b, mut idx) = (&*it.br, it.bi as usize);
             let sb = next_single(&mut idx, b.nsbs as usize, it.sb_hi, &|i| (*b.sbs.add(i)).sb);
             it.bi = idx as u32;
             return sb;
@@ -204,13 +184,11 @@ pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
         u32::MAX
     }
 }
-
 pub(crate) unsafe fn term_bound_find_rs(
     t: &RkTerm,
     gid: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*const CSiftGroupBounds, SiftStatus> {
-    // SAFETY: `t.gb` or `t.pc` is valid.
     unsafe {
         let lo = if !t.gb.is_null() {
             let mut l: c_int = 0;
@@ -240,14 +218,12 @@ pub(crate) unsafe fn term_bound_find_rs(
         })
     }
 }
-
 #[inline]
 pub(crate) fn ub_accum_max(
     ub: &mut [f32; SIFT_BLKS_PER_SB],
     bb: &[u8; SIFT_BLKS_PER_SB],
     ubw: f32,
 ) {
-    // SAFETY: `sift_kern` is initialized and slices cover `SIFT_BLKS_PER_SB`.
     unsafe {
         let ub_accum = (*sift_kern.load(AtomOrd::Acquire)).ub_accum;
         let mut v = [0.0f32; SIFT_BLKS_PER_SB];
@@ -259,7 +235,6 @@ pub(crate) fn ub_accum_max(
         }
     }
 }
-
 pub(crate) unsafe fn leaf_bound_at_rs(
     p: &CSiftPlan,
     rs: &RankSeg,
@@ -269,7 +244,6 @@ pub(crate) unsafe fn leaf_bound_at_rs(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     ub.fill(0.0);
-    // SAFETY: `rs.term`, `p.leaves`, and `p.seg` are valid.
     unsafe {
         let first = rs.first[leaf];
         let nt = *(*p.leaves.add(leaf)).nterms.add(rs.s) as usize;
@@ -288,13 +262,11 @@ pub(crate) unsafe fn leaf_bound_at_rs(
         Ok(any)
     }
 }
-
 unsafe fn tree_present(
     p: &CSiftPlan,
     n: *const CEvalNode,
     ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>],
 ) -> bool {
-    // SAFETY: `n` and `p.leaves` are valid.
     unsafe {
         let node = &*n;
         match node.kind {
@@ -321,14 +293,12 @@ unsafe fn tree_present(
         }
     }
 }
-
 pub(crate) fn unit_make_rs(
     p: &CSiftPlan,
     s: usize,
     gid: u32,
     ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>],
 ) -> Option<CUnit> {
-    // SAFETY: `p.filter`, `p.bridge`, and `p.root` are valid.
     unsafe {
         let fs: *const crate::eval_abi::CSiftFilterSB = if !p.filter.is_null() {
             sift_pg_core::sys::root::filter::sift_filter_sb(p.filter.cast(), gid).cast()
@@ -385,14 +355,12 @@ pub(crate) fn unit_make_rs(
         Some(u)
     }
 }
-
 unsafe fn leaf_bounds_list(
     p: &CSiftPlan,
     rs: &RankSeg,
     leaf: usize,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>, SiftStatus> {
-    // SAFETY: `p.leaves`, `p.seg`, `rs.cs.leafpc` are valid.
     unsafe {
         let l = &*p.leaves.add(leaf);
         let nt = *l.nterms.add(rs.s) as usize;
@@ -404,8 +372,7 @@ unsafe fn leaf_bounds_list(
         let terms = *l.terms.add(rs.s);
         let ub_accum = (*sift_kern.load(AtomOrd::Acquire)).ub_accum;
         if nt == 1 {
-            let mut n = 0;
-            let mut g = ptr::null();
+            let (mut n, mut g) = (0, ptr::null());
             status_ok(rank_post_bounds(*pcs, &raw mut n, &raw mut g, err))?;
             let mut wt = 0.0f32;
             status_ok(eval_leaf_ub_weight(
@@ -514,12 +481,10 @@ unsafe fn leaf_bounds_list(
         Ok(out)
     }
 }
-
 pub(crate) unsafe fn rank_materialize_units_rs(
     r: &mut Ranker,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `r.plan` and `r.seg` are valid.
     unsafe {
         let p = &*r.plan;
         let nl = p.nleaves as usize;
@@ -633,12 +598,10 @@ pub(crate) unsafe fn rank_materialize_units_rs(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn rank_sort_units_rs(
     r: &mut Ranker,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `r.unit_ptr` covers `r.nunit` units once built.
     unsafe {
         if !r.units_built {
             rank_materialize_units_rs(r, err)?;

@@ -1,7 +1,4 @@
-//! Link-time `sift_host_*` C declarations and zero-sized `CAbiHost` adapter.
-
 use core::ffi::c_void;
-
 use sift_abi::{
     HostBuf, HostBufFile, HostMemCtx, HostMemTracker, HostRel, HostXlog, SIFT_BUF_LOCK_EXCLUSIVE,
     SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftHostBlockRead, SiftHostSliceCopy,
@@ -12,15 +9,12 @@ use sift_host::{
     BlockNo, Host, MAX_GENERIC_XLOG_PAGES, RelHandle, SiftError, TrackerHandle, XlogHandle,
     XlogImageMode,
 };
-
 const GENERIC_XLOG_FULL_IMAGE_FLAG: u32 = 1;
-
 struct CAbiXlogTx {
     xlog: *mut HostXlog,
     bufs: [HostBuf; MAX_GENERIC_XLOG_PAGES],
     len: usize,
 }
-
 #[inline]
 pub unsafe fn sift_host_free<T>(ptr: *mut T) {
     unsafe extern "C" {
@@ -28,11 +22,9 @@ pub unsafe fn sift_host_free<T>(ptr: *mut T) {
     }
     unsafe { sift_host_free(ptr.cast()) }
 }
-
 unsafe extern "C" {
     pub fn sift_host_interrupt_pending() -> bool;
     pub fn sift_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
-
     pub fn sift_host_alloc(
         cx: *mut HostMemCtx,
         tracker: *mut HostMemTracker,
@@ -50,7 +42,6 @@ unsafe extern "C" {
     pub fn sift_host_mem_pressure(tracker: *mut HostMemTracker, exact: bool) -> u8;
     pub fn sift_host_mem_budget_bytes(budget_class: u8, npart: i32, nops: i32) -> usize;
     pub fn sift_host_pin_heap();
-
     pub fn sift_host_buf_read(
         rel: *mut HostRel,
         blkno: u32,
@@ -86,7 +77,6 @@ unsafe extern "C" {
         expect_gen: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-
     pub fn sift_host_xlog_start(
         rel: *mut HostRel,
         out: *mut *mut HostXlog,
@@ -101,7 +91,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_host_xlog_finish(xlog: *mut HostXlog, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_host_xlog_abort(xlog: *mut HostXlog);
-
     pub fn sift_host_buffile_create_temp(
         inter_xact: bool,
         out: *mut *mut HostBufFile,
@@ -127,13 +116,11 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_host_buffile_close(f: *mut HostBufFile);
-
     pub fn sift_host_hash_bytes(data: *const u8, len: usize) -> u32;
     pub fn sift_host_hash_bytes_ext(data: *const u8, len: usize, seed: u64) -> u64;
     pub fn sift_host_hash_u32_ext(k: u32, seed: u64) -> u64;
     pub fn sift_host_colz_available(alg: u8) -> bool;
     pub fn sift_host_colz_bound(alg: u8, len: usize) -> usize;
-
     pub fn sift_host_stringinfo_append(
         si: *mut c_void,
         data: *const u8,
@@ -143,7 +130,6 @@ unsafe extern "C" {
     pub fn sift_host_stringinfo_reset(si: *mut c_void);
     pub fn sift_host_stringinfo_len(si: *const c_void) -> i32;
     pub fn sift_host_limit_get(name: *const core::ffi::c_char, def: i64) -> i64;
-
     pub fn sift_host_lz4_compress(
         src: *const u8,
         src_len: usize,
@@ -175,10 +161,8 @@ unsafe extern "C" {
         dst_len: usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-
     pub fn sift_host_log(level: u8, msg: *const u8, len: usize);
 }
-
 #[inline]
 fn c_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -189,62 +173,44 @@ fn c_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError>
         Err(SiftError::from_err_buf(st, &eb))
     }
 }
-
 #[inline]
 fn c_decompress(
     src: &[u8],
     dst: &mut [u8],
     f: unsafe extern "C" fn(*const u8, usize, *mut u8, usize, *mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), SiftError> {
-    // SAFETY: `src` and `dst` are valid non-overlapping byte slices.
     c_try(|eb| unsafe { f(src.as_ptr(), src.len(), dst.as_mut_ptr(), dst.len(), eb) })
 }
-
-/// Zero-sized production host that monomorphizes directly to C `sift_host_*` calls.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CAbiHost;
-
 impl Host for CAbiHost {
     #[inline]
     fn interrupt_pending(&self) -> bool {
-        // SAFETY: `sift_host_interrupt_pending` performs a single volatile load
-        // and never fails or longjmps.
         unsafe { sift_host_interrupt_pending() }
     }
-
     fn check_interrupts_slow(&self) -> Result<(), SiftError> {
-        // SAFETY: `eb` is a valid writable `SiftErrBuf`; callback uses `SIFT_HOST_TRY`.
         c_try(|eb| unsafe { sift_host_check_interrupts(eb) })
     }
-
     fn mem_pressure(&self, tracker: Option<TrackerHandle>, exact: bool) -> MemPressure {
         let ptr = tracker.map_or(core::ptr::null_mut(), TrackerHandle::as_raw);
-        // SAFETY: `ptr` is either null or a valid host `SiftMemTracker`.
         let raw = unsafe { sift_host_mem_pressure(ptr, exact) };
         MemPressure::from_u8(raw)
     }
-
     fn mem_budget_bytes(&self, class: BudgetClass, npart: i32, nops: i32) -> usize {
-        // SAFETY: pure budget query, infallible.
         unsafe { sift_host_mem_budget_bytes(class as u8, npart, nops) }
     }
-
     fn pin_heap(&self) {
-        // SAFETY: infallible `mallopt` / no-op on embedded hosts.
         unsafe { sift_host_pin_heap() }
     }
-
     fn read_page(
         &self,
         rel: RelHandle,
         blkno: u32,
         dst: &mut [u8; SIFT_RS_BLCKSZ],
     ) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut buf = HostBuf::INVALID;
             let mut eb = SiftErrBuf::zeroed();
-            // valid stack outputs. `sift_host_buf_read` wraps PG calls in `SIFT_HOST_TRY`.
             let st =
                 sift_host_buf_read(rel.as_raw(), blkno, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb);
             if !st.is_ok() {
@@ -255,30 +221,21 @@ impl Host for CAbiHost {
                     msg: "sift_host_buf_read returned OK with null page".to_owned(),
                 });
             }
-            // `buf.page` points to a pinned/locked `SIFT_RS_BLCKSZ`-byte page until released.
-
             core::ptr::copy_nonoverlapping(buf.page, dst.as_mut_ptr(), SIFT_RS_BLCKSZ);
             sift_host_buf_release(&mut buf);
-
             Ok(())
         }
     }
-
     #[inline]
     fn hash_bytes_ext(&self, data: &[u8], seed: u64) -> u64 {
-        // SAFETY: `data.as_ptr()` is valid for `data.len()` bytes; hash is infallible.
         unsafe { sift_host_hash_bytes_ext(data.as_ptr(), data.len(), seed) }
     }
-
     #[inline]
     fn hash_u32_ext(&self, k: u32, seed: u64) -> u64 {
-        // SAFETY: pure integer hash, infallible.
         unsafe { sift_host_hash_u32_ext(k, seed) }
     }
-
     fn lz4_compress(&self, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
         let mut out_len = 0usize;
-        // SAFETY: `src` and `dst` are valid non-overlapping byte slices.
         c_try(|eb| unsafe {
             sift_host_lz4_compress(
                 src.as_ptr(),
@@ -291,14 +248,11 @@ impl Host for CAbiHost {
         })
         .map(|()| out_len)
     }
-
     fn lz4_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         c_decompress(src, dst, sift_host_lz4_decompress)
     }
-
     fn zstd_compress(&self, src: &[u8], level: i32, dst: &mut [u8]) -> Result<usize, SiftError> {
         let mut out_len = 0usize;
-        // SAFETY: `src` and `dst` are valid non-overlapping byte slices.
         c_try(|eb| unsafe {
             sift_host_zstd_compress(
                 src.as_ptr(),
@@ -312,20 +266,15 @@ impl Host for CAbiHost {
         })
         .map(|()| out_len)
     }
-
     fn zstd_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         c_decompress(src, dst, sift_host_zstd_decompress)
     }
-
     fn log(&self, level: u8, msg: &str) {
-        // SAFETY: `msg.as_ptr()` is valid for `msg.len()` bytes; host log never raises ERROR.
         unsafe { sift_host_log(level, msg.as_ptr(), msg.len()) }
     }
-
     fn xlog_start(&self, rel: RelHandle) -> Result<XlogHandle, SiftError> {
         let mut hx: *mut HostXlog = core::ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `rel` is a valid host relation; `hx` and `eb` are valid stack outputs.
         let st = unsafe { sift_host_xlog_start(rel.as_raw(), &mut hx, &mut eb) };
         if !st.is_ok() {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -342,7 +291,6 @@ impl Host for CAbiHost {
         });
         Ok(XlogHandle(Box::into_raw(tx) as usize as u64))
     }
-
     fn xlog_stage_page(
         &self,
         xlog: XlogHandle,
@@ -351,7 +299,6 @@ impl Host for CAbiHost {
         mode: XlogImageMode,
         page: &[u8; SIFT_RS_BLCKSZ],
     ) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if xlog.0 == 0 {
                 return Err(SiftError::Invariant {
@@ -393,17 +340,13 @@ impl Host for CAbiHost {
                     msg: "sift_host_xlog_register returned OK with null page".to_owned(),
                 });
             }
-
             core::ptr::copy_nonoverlapping(page.as_ptr(), dst_page, SIFT_RS_BLCKSZ);
-
             tx.bufs[tx.len] = buf;
             tx.len += 1;
             Ok(())
         }
     }
-
     fn xlog_finish(&self, xlog: XlogHandle) -> Result<u64, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if xlog.0 == 0 {
                 return Err(SiftError::Invariant {
@@ -421,21 +364,17 @@ impl Host for CAbiHost {
             }
         }
     }
-
     fn xlog_abort(&self, xlog: XlogHandle) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if xlog.0 == 0 {
                 return;
             }
             let mut tx = Box::from_raw(xlog.0 as usize as *mut CAbiXlogTx);
-
             sift_host_xlog_abort(tx.xlog);
             sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32);
         }
     }
 }
-
 pub unsafe fn buffile_write(
     file: *mut HostBufFile,
     data: *const u8,
@@ -443,7 +382,6 @@ pub unsafe fn buffile_write(
 ) -> Result<(), SiftError> {
     unsafe { crate::host_result!(sift_host_buffile_write(file, data, len)) }
 }
-
 pub unsafe fn buffile_read_exact(
     file: *mut HostBufFile,
     dst: *mut u8,
@@ -451,7 +389,6 @@ pub unsafe fn buffile_read_exact(
 ) -> Result<(), SiftError> {
     unsafe { crate::host_result!(sift_host_buffile_read_exact(file, dst, len)) }
 }
-
 pub unsafe fn buffile_seek(
     file: *mut HostBufFile,
     fileno: i32,

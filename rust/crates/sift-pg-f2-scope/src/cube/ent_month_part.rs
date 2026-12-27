@@ -1,17 +1,5 @@
-//! Live Rust replacement for `src/col/f2/cube/ent_month_part.c`.
-//!
-//! Entity-month hash partitioning, partition replay/drain, part collapse,
-//! HLL cardinality estimation, and multi-entity granule row folding.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering as AtomicOrd};
-
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
-
 use crate::c::{sift_host_buffile_create_temp, sift_host_buffile_seek, sift_host_check_interrupts};
+use crate::f2::consts::{EM_CHECK_STRIDE, EM_PART_MEM};
 use crate::f2::cube::abi::{
     EmFrameInC, EmKeyC, EmPartFileC, EmSlotHdrC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP,
     SIFT_SCOPE_MEAS_CAP, SiftEntityMonthAccC, SiftScopeDictMapC, SiftScopeDimC, SiftScopeRowsFullC,
@@ -21,28 +9,25 @@ use crate::f2::cube::abi::{
     sift_f2a_em_test_note_slot_cache_hit, sift_f2a_gran_source_caps,
     sift_f2a_gran_source_rows_direct, sift_f2a_mcxt_switch,
 };
+use crate::f2::cube::common::{EM_HLL_M, SIFT_ENT_MONTH_MIN_ROWS};
 use crate::f2::cube::dirty::{mm_any, mm_set, mm_test, mm_zero};
 use crate::f2::cube::extrema::{dim_key_checked, mm_popcount};
 use crate::f2::cube::wire::{WireCurC, put_mm, put_u8, put_var, si_append, wire_unzig, wire_zig};
 use crate::f2::cube::{palloc, pfree, regrow_in, set_err};
-
-use crate::f2::cube::common::EM_HLL_M;
-use sift_abi::pg::BLCKSZ;
-
-use crate::f2::consts::EM_CHECK_STRIDE;
-
-use crate::f2::consts::EM_PART_MEM;
-use crate::f2::cube::common::SIFT_ENT_MONTH_MIN_ROWS;
-
 use crate::f2::preagg::distinct::fmix64;
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering as AtomicOrd};
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) const fn em_hash64(k: &EmKeyC) -> u64 {
     fmix64(k.entity_id as u64)
         ^ fmix64((((k.month_id as u32) as u64) << 1) | (k.is_excl as u64))
         ^ fmix64(k.part_id)
 }
-
 #[inline]
 pub(crate) fn em_key_cmp(x: &EmKeyC, y: &EmKeyC) -> Ordering {
     x.entity_id
@@ -51,7 +36,6 @@ pub(crate) fn em_key_cmp(x: &EmKeyC, y: &EmKeyC) -> Ordering {
         .then_with(|| x.is_excl.cmp(&y.is_excl))
         .then_with(|| x.part_id.cmp(&y.part_id))
 }
-
 #[inline]
 fn em_mem_used(a: &SiftEntityMonthAccC) -> usize {
     let slot_width = a.slot_size + (a.ndim_all as usize) * size_of::<SiftScopeDimC>();
@@ -60,7 +44,6 @@ fn em_mem_used(a: &SiftEntityMonthAccC) -> usize {
         + a.dim_bytes
         + (a.nparts as usize) * EM_PART_MEM
 }
-
 #[inline]
 fn em_cache_hit(a: &SiftEntityMonthAccC, k: &EmKeyC) -> *mut c_char {
     if a.last_valid
@@ -70,32 +53,21 @@ fn em_cache_hit(a: &SiftEntityMonthAccC, k: &EmKeyC) -> *mut c_char {
         && a.last_key.is_excl == k.is_excl
         && a.last_key.part_id == k.part_id
     {
-        // SAFETY: `a.last_idx < a.n`.
         unsafe { a.slots.add((a.last_idx as usize) * a.slot_size) }
     } else {
         ptr::null_mut()
     }
 }
-
-use crate::f2::cube::ent_month::slot_dim_slot;
-
-use crate::f2::cube::ent_month::set_slot_dim_slot;
-
-/// C-ABI export for `sift_em_live`.
-///
-/// # Safety
-/// `a` may be null or point to a valid `SiftEntityMonthAccC`.
+use crate::f2::cube::ent_month::{set_slot_dim_slot, slot_dim_slot};
 pub(crate) unsafe fn sift_em_live(a: *const SiftEntityMonthAccC) -> bool {
     if a.is_null() {
         return false;
     }
-    // SAFETY: `a` is non-null.
     let ar = unsafe { &*a };
     if ar.sparse {
         return false;
     }
     if !ar.abort_flag.is_null() {
-        // SAFETY: `abort_flag` points to an atomic `u32`.
         let flag = unsafe { &*ar.abort_flag.cast::<AtomicU32>() };
         if flag.load(AtomicOrd::Relaxed) != 0 {
             return false;
@@ -103,17 +75,11 @@ pub(crate) unsafe fn sift_em_live(a: *const SiftEntityMonthAccC) -> bool {
     }
     true
 }
-
-/// FFI entrypoint for `sift_em_aborted`.
-///
-/// # Safety
-/// `a` and `aborted_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_aborted(
     a: *mut SiftEntityMonthAccC,
     aborted_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::try_status!(sift_host_check_interrupts(err));
         let ar = &*a;
@@ -129,26 +95,14 @@ pub unsafe fn sift_rs_f2a_em_aborted(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_em_close_parts`.
-///
-/// # Safety
-/// `a` and `close_file` must be valid.
 pub unsafe fn sift_em_close_parts(a: *mut SiftEntityMonthAccC, close_file: *const c_void) {
-    // SAFETY: delegates BufFile closes to thin C trampoline.
     unsafe { sift_f2a_em_close_parts(a, close_file) };
 }
-
-/// FFI entrypoint for `sift_em_part_open`.
-///
-/// # Safety
-/// `a` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_part_open(
     a: *mut SiftEntityMonthAccC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         if ar.parted {
@@ -190,7 +144,6 @@ pub unsafe fn sift_rs_f2a_em_part_open(
         SiftStatus::Ok
     }
 }
-
 unsafe fn em_part_row(
     a: &mut SiftEntityMonthAccC,
     k: &EmKeyC,
@@ -199,7 +152,6 @@ unsafe fn em_part_row(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut valid = mm_zero();
         let mut skip = mm_zero();
@@ -208,11 +160,9 @@ unsafe fn em_part_row(
         let mut ts = 0i64;
         let mut values = [0i64; (SIFT_SCOPE_MEAS_CAP as usize) + SIFT_SCOPE_DIMS_CAP + 1];
         let mut n = 0usize;
-
         let h64 = em_hash64(k);
         let pidx = ((h64 >> (64 - a.parts[0].used)) as u32 & (a.nparts - 1)) as usize;
         let ri = row as usize;
-
         if k.part_id != 0 {
             flags |= 4;
             values[n] = k.part_id as i64;
@@ -257,13 +207,11 @@ unsafe fn em_part_row(
         if dims != 0 {
             flags |= 16;
         }
-
         let pf = &mut a.parts[pidx];
         let est_len = 72usize + n * 8;
         if (pf.frame.len as usize) + est_len >= BLCKSZ {
             crate::try_status!(sift_f2a_em_flush_frame(pf.f, &mut pf.frame, err));
         }
-
         let mut enc = Vec::with_capacity(est_len);
         put_u8(&mut enc, flags);
         put_var(&mut enc, wire_zig(k.entity_id));
@@ -290,11 +238,6 @@ unsafe fn em_part_row(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_add_row_key`.
-///
-/// # Safety
-/// `a`, `k`, and `r` must be valid.
 pub unsafe fn sift_rs_f2a_em_add_row_key(
     a: *mut SiftEntityMonthAccC,
     k: &EmKeyC,
@@ -303,7 +246,6 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ar, rr) = (&mut *a, &*r);
         let used = em_mem_used(ar);
@@ -347,17 +289,11 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_em_hll_estimate`.
-///
-/// # Safety
-/// `hll` must point to `EM_HLL_M` (2048) bytes.
 pub unsafe fn sift_em_hll_estimate(hll: *const u8) -> f64 {
     let m = EM_HLL_M as f64;
     let alpha = 0.7213 / (1.0 + 1.079 / m);
     let mut inv = 0.0f64;
     let mut zeros = 0u32;
-    // SAFETY: `hll` spans `EM_HLL_M` bytes.
     let s = unsafe { core::slice::from_raw_parts(hll, EM_HLL_M) };
     for &b in s {
         inv += 2.0f64.powi(-(i32::from(b)));
@@ -372,17 +308,11 @@ pub unsafe fn sift_em_hll_estimate(hll: *const u8) -> f64 {
         est
     }
 }
-
-/// FFI entrypoint for `sift_em_collapse_parts`.
-///
-/// # Safety
-/// `a` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_collapse_parts(
     a: *mut SiftEntityMonthAccC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = {
             *ok_out = false;
@@ -399,7 +329,6 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
         ar.cur_part_id = 0;
         ar.hll = ar.global_hll;
         ar.last_valid = false;
-
         if ar.n > 0 {
             let n = ar.n as usize;
             let ssz = ar.slot_size;
@@ -407,7 +336,6 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
                 (*ar.slots.add(i * ssz).cast::<EmSlotHdrC>()).k.part_id = 0;
             }
             crate::f2::cube::ent_month::spill::sort_slots_by_key(ar);
-
             let mut out = 0usize;
             for i in 0..n {
                 let cur = ar.slots.add(i * ssz);
@@ -434,7 +362,6 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
                     out += 1;
                 }
             }
-
             if !ar.slot_dims.is_null() {
                 let ndim = ar.ndim_all as usize;
                 let mut owner = vec![0u32; ar.cap as usize];
@@ -486,13 +413,11 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
         SiftStatus::Ok
     }
 }
-
 unsafe fn em_replay_row(
     a: *mut SiftEntityMonthAccC,
     in_f: &mut EmFrameInC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &*a;
         let mut c = WireCurC::from_raw(
@@ -538,7 +463,6 @@ unsafe fn em_replay_row(
             );
         }
         in_f.pos = ((c.p as usize) - (in_f.buf as usize)) as u32;
-
         let mut n = 0usize;
         let part_id = if (flags & 4) != 0 {
             let v = values[n] as u64;
@@ -554,7 +478,6 @@ unsafe fn em_replay_row(
             is_excl: flags & 1,
             pad: [0; 3],
         };
-
         let zero = 0i64;
         let is_null = 1u8;
         let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
@@ -583,16 +506,10 @@ unsafe fn em_replay_row(
         sift_rs_f2a_em_add_row_key(a, &k, rb, 0, ptr::null(), err)
     }
 }
-
-/// FFI entrypoint for `sift_em_drain_parts`.
-///
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_rs_f2a_em_drain_parts(
     a: *mut SiftEntityMonthAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         let mut in_f = EmFrameInC {
@@ -602,7 +519,6 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
             cap: 0,
         };
         let mut status = SiftStatus::Ok;
-
         while !ar.sparse {
             if ar.parted {
                 if ar.npend + ar.nparts > ar.pend_cap {
@@ -627,7 +543,6 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                 for p in 0..(ar.nparts as usize) {
                     pfree(ar.parts[p].frame.data.cast::<c_void>());
                     *ar.pend.add(ar.npend as usize) = ar.parts[p];
-
                     ar.npend += 1;
                 }
                 ar.parted = false;
@@ -684,18 +599,11 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
             in_f.pos = 0;
             in_f.len = 0;
         }
-
         pfree(in_f.buf);
         status
     }
 }
-
-/// C-ABI export for `sift_em_part_local_sparse`.
-///
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_em_part_local_sparse(a: *const SiftEntityMonthAccC) -> bool {
-    // SAFETY: `a` is valid.
     let ar = unsafe { &*a };
     if ar.max_entries == u32::MAX || ar.nparts_seen < 2 || ar.cur_part_id == 0 {
         return false;
@@ -703,7 +611,6 @@ pub unsafe fn sift_em_part_local_sparse(a: *const SiftEntityMonthAccC) -> bool {
     let mut rows = 0u64;
     let mut ents = 0u64;
     for i in 0..(ar.n as usize) {
-        // SAFETY: `i < ar.n`.
         let h = unsafe { &*ar.slots.add(i * ar.slot_size).cast::<EmSlotHdrC>() };
         if h.k.part_id != ar.cur_part_id {
             rows += h.row_count;
@@ -712,11 +619,6 @@ pub unsafe fn sift_em_part_local_sparse(a: *const SiftEntityMonthAccC) -> bool {
     }
     ents >= 16 && rows < ents * (SIFT_ENT_MONTH_MIN_ROWS / 2)
 }
-
-/// FFI entrypoint for `sift_em_fold_rows`.
-///
-/// # Safety
-/// `a`, `src`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_fold_rows(
     a: *mut SiftEntityMonthAccC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -726,7 +628,6 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         if !sift_em_live(a) {

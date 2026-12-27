@@ -1,5 +1,3 @@
-//! Format 1 index build (`src/col/f1/build/*.c` cutover).
-
 pub mod btree_reuse;
 pub mod choices;
 pub mod choices_driver;
@@ -12,35 +10,27 @@ pub mod pg;
 pub mod ranges;
 pub mod run;
 pub mod spill_orch;
-
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::AtomicI32;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};
-
 pub const SIFT_BUILD_SOURCE_AUTO: c_int = 0;
 pub const SIFT_BUILD_SOURCE_HEAP: c_int = 1;
-
 pub const COLB_HEAP: c_int = 0;
 pub const COLB_BTREE: c_int = 1;
 pub const COLB_OLD: c_int = 2;
-
 pub const COLB_HEAP_ROW_US: f64 = 8.4;
 pub const COLB_BTREE_ROW_US: f64 = 4.8;
 pub const COLB_OLD_ROW_US: f64 = 2.3;
-
 pub const SIFT_COL_PHASE_SCAN: i64 = 2;
 pub const SIFT_COL_PHASE_WRITE: i64 = 3;
 pub const PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE: i64 = 1;
-
 pub const SIFT_CHOICE_AUTO: c_int = 1;
 pub const SIFT_CHOICE_ADVICE: c_int = 2;
 pub const SIFT_CHOICE_CAP: c_int = 4;
 pub const SIFT_CHOICE_ALL: c_int = 15;
-
 #[unsafe(no_mangle)]
 pub static sift_col_build_source: AtomicI32 = AtomicI32::new(SIFT_BUILD_SOURCE_AUTO);
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_fail_sb: AtomicI32 = AtomicI32::new(0);
@@ -167,7 +157,6 @@ pub static sift_test_col_spill_bytes: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_spill_rows: AtomicI32 = AtomicI32::new(0);
-
 /// C-ABI mirror of `BtCosts` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -177,7 +166,6 @@ pub struct BtCostsC {
     pub measured: bool,
     pub _pad: [u8; 7],
 }
-
 /// C-ABI mirror of `ColRanges` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -188,6 +176,4 @@ pub struct ColRangesC {
     pub bound: *mut i64,
     pub single: *mut bool,
 }
-
-pub(crate) use crate::build::pg::ops::sift_r3_bld_init_meta;
-pub(crate) use crate::build::pg::ops::sift_r3_bld_publish_dir;
+pub(crate) use crate::build::pg::ops::{sift_r3_bld_init_meta, sift_r3_bld_publish_dir};

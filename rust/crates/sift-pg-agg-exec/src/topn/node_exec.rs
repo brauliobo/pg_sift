@@ -1,16 +1,3 @@
-//! Top-N CustomScan executor (`sift_rs_pwt_topn_*`, `sift_agg_topn_explain_fetches`)
-//! (replaces Part 1 of `src/host_pg/agg_exec_topn_node.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
-
-use crate::guard::run_ffi;
-use crate::host::{sift_errctx_pop, sift_errctx_push};
-use crate::host::{sift_explain_begin, sift_explain_end, sift_explain_int};
-
 use crate::abi::par::SIFT_TOURN_MAX_KEYS;
 use crate::abi::pg_leaves::{
     ExecInitExpr, ExplainPropertyText, c_try, fast, list_len, list_nth_ptr, node_fields, p_u64,
@@ -18,16 +5,21 @@ use crate::abi::pg_leaves::{
 };
 use crate::abi::win_topn::{CSiftAggGpu, CSiftAggSkipStats, CSiftAggTopNSource};
 use crate::gpu::query_api::sift_agg_gpu_explain;
+use crate::guard::run_ffi;
 use crate::host::{
     sift_agg_explain_count, sift_agg_explain_index, sift_bsort_rescan, sift_explain_resource,
     sift_progress_explain,
 };
+use crate::host::{sift_errctx_pop, sift_errctx_push};
+use crate::host::{sift_explain_begin, sift_explain_end, sift_explain_int};
 use crate::topn::batch::sift_topn_win_batch_next;
+use crate::topn::node::*;
 use crate::topn::plan::{sift_agg_topn_bound, sift_agg_topn_explain, sift_agg_topn_spec_unpack};
 use crate::topn::tourn::sift_tourn_stats;
-
-use crate::topn::node::*;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
     node: *mut c_void,
@@ -35,7 +27,6 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
     _eflags: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             #[cfg(feature = "testing")]
@@ -103,14 +94,12 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_next(
     ss: *mut c_void,
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let st = &mut *u64_p::<TopNState>(fast(16, p_u64(ss), 0, 0));
@@ -146,13 +135,11 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_next(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_end(
     node: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let p: *mut TopNState = u64_p(fast(16, p_u64(node), 0, 0));
@@ -165,13 +152,11 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_end(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_rescan(
     node: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let st = &mut *u64_p::<TopNState>(fast(16, p_u64(node), 0, 0));
@@ -192,9 +177,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_rescan(
         })
     }
 }
-
 pub unsafe fn sift_agg_topn_explain_fetches(es: *mut PgExplainState, n: u64) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let mut ln = [0u64; 16];
@@ -212,7 +195,6 @@ pub unsafe fn sift_agg_topn_explain_fetches(es: *mut PgExplainState, n: u64) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
     node: *mut c_void,
@@ -220,7 +202,6 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
     es: *mut PgExplainState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let st = &*u64_p::<TopNState>(fast(16, p_u64(node), 0, 0));

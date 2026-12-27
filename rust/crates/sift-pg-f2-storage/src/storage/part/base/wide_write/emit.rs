@@ -1,8 +1,5 @@
-//! Split submodule of `wide_write`.
-
 use super::*;
 use sift_pg_base::host_result;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn wide_write_impl(
     rel: *mut sift_abi::HostRel,
@@ -20,7 +17,6 @@ pub(crate) fn wide_write_impl(
     ninline_out: &mut u32,
     meta_out: &mut CWideMeta,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (_, gdir_sec) = find_sec_in(secs, *nsec, SEC_GRANULE_DIR)
             .ok_or_else(|| corrupt_err("Wide write: missing SEC_GRANULE_DIR"))?;
@@ -50,7 +46,6 @@ pub(crate) fn wide_write_impl(
         let holdoff = sift_r3_pf_holdoff_count();
         let mut bw: *mut c_void = ptr::null_mut();
         let mut run: *mut c_void = ptr::null_mut();
-
         let res = (|| -> Result<bool, SiftError> {
             let mut hdr_w = WideStreamWriter::new(SIFT_WIDE_STREAM_HDR);
             let mut col_w: Vec<WideStreamWriter> =
@@ -59,8 +54,6 @@ pub(crate) fn wide_write_impl(
             let mut gidx: Vec<CWideGranIdx> = Vec::with_capacity(ng as usize);
             let mut chunks: Vec<CWideChunkLoc> = Vec::new();
             let mut marks: Vec<CWideAdaptiveMark> = Vec::new();
-
-            // Pass 1a: stream non-granule sections into hdr_w
             let mut fbuf: Vec<u8> = Vec::new();
             for i in 0..(*nsec as usize) {
                 let s = *secs.add(i);
@@ -81,7 +74,6 @@ pub(crate) fn wide_write_impl(
                     let mut off = 0u64;
                     while off < s.len {
                         let take = (s.len - off).min(SIFT_WIDE_BLOCK_SIZE as u64) as usize;
-
                         host_result!(sift_r3_pf_call_fill_try(
                             fill,
                             s.fill_arg,
@@ -105,8 +97,6 @@ pub(crate) fn wide_write_impl(
                 }
             }
             nongran.sort_by_key(|x| x.virt_off);
-
-            // Pass 1b: stream granules into hdr_w + per-column streams
             let mut gran_crc = sift_r3_pf_crc_init();
             let mut gbuf: Vec<u8> = Vec::new();
             let mut cum_bytes = 0u64;
@@ -114,7 +104,6 @@ pub(crate) fn wide_write_impl(
             let mut row_cursor = 0u64;
             let mut mark_first_g = 0u32;
             let gran_sec_off = (*dir.add(gran_idx)).off;
-
             for g in 0..ng {
                 let rc = sift_host_check_interrupts(&mut eb);
                 if rc != SiftStatus::Ok {
@@ -127,7 +116,6 @@ pub(crate) fn wide_write_impl(
                     if gbuf.len() < dlen as usize {
                         gbuf.resize(dlen as usize, 0);
                     }
-
                     host_result!(sift_r3_pf_call_fill_try(
                         fill,
                         gran_sec.fill_arg,
@@ -213,7 +201,6 @@ pub(crate) fn wide_write_impl(
             }
             if gran_sec.fill.is_some() {
                 let fin = sift_r3_pf_crc_fin(gran_crc);
-
                 (*dir.add(gran_idx)).crc32c = if (gran_sec.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {
                     0
                 } else {
@@ -221,8 +208,6 @@ pub(crate) fn wide_write_impl(
                 };
             }
             drop(gbuf);
-
-            // Finalize stream headers & compute exact contiguous physical layout
             let mut shdrs = vec![CWideStreamHdr::default(); nstreams as usize + 1];
             let mut slocs = vec![CWideStreamLoc::default(); nstreams as usize + 1];
             let mut phys_cursor = 0u64;
@@ -250,7 +235,6 @@ pub(crate) fn wide_write_impl(
                 + (chunks.len() as u64) * core::mem::size_of::<CWideChunkLoc>() as u64
                 + (marks.len() as u64) * core::mem::size_of::<CWideAdaptiveMark>() as u64;
             let phys_bytes = idx_phys_off + idx_phys_len;
-
             let mut ih = CWideIdxHdr {
                 magic: SIFT_WIDE_IDX_MAGIC,
                 version: SIFT_WIDE_FORMAT_VER,
@@ -270,7 +254,6 @@ pub(crate) fn wide_write_impl(
             );
             fn crc_slice<T>(mut crc: u32, items: &[T]) -> u32 {
                 if !items.is_empty() {
-                    // SAFETY: `items` is contiguous POD data.
                     crc = unsafe {
                         sift_r3_pf_crc_comp(
                             crc,
@@ -287,7 +270,6 @@ pub(crate) fn wide_write_impl(
             icrc = crc_slice(icrc, &chunks);
             icrc = crc_slice(icrc, &marks);
             ih.crc32c = sift_r3_pf_crc_fin(icrc);
-
             *meta_out = CWideMeta {
                 magic: SIFT_WIDE_META_MAGIC,
                 version: SIFT_WIDE_FORMAT_VER,
@@ -309,7 +291,6 @@ pub(crate) fn wide_write_impl(
                 core::ptr::from_ref(meta_out).cast(),
                 core::mem::size_of::<CWideMeta>(),
             );
-
             insert_wide_sec(secs, dir, nsec, inline_bytes, meta_out);
             let fixed = core::mem::size_of::<CPartHeaderData>() as u32
                 + (*nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
@@ -374,7 +355,6 @@ pub(crate) fn wide_write_impl(
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-
             let mut wpe = WidePageEmitter {
                 part_gen: pin.part_gen,
                 part_id: pin.part_id,
@@ -393,7 +373,6 @@ pub(crate) fn wide_write_impl(
             }
             fn write_pod_slice<T>(wpe: &mut WidePageEmitter, items: &[T]) -> Result<(), SiftError> {
                 if !items.is_empty() {
-                    // SAFETY: `items` is contiguous POD data.
                     let b = unsafe {
                         core::slice::from_raw_parts(
                             items.as_ptr().cast(),
@@ -411,19 +390,16 @@ pub(crate) fn wide_write_impl(
             write_pod_slice(&mut wpe, &chunks)?;
             write_pod_slice(&mut wpe, &marks)?;
             wpe.flush_page()?;
-
             crate::f2::storage::part::base::format::bulk_finish_with_point(
                 bw,
                 run,
                 c"sift-part-wide-buffered",
             )?;
-
             crate::c::sift_host_free(bw);
             bw = ptr::null_mut();
             run = ptr::null_mut();
             Ok(true)
         })();
-
         if let Err(e) = res {
             if !bw.is_null() {
                 sift_r3_pf_bulk_abort(bw, run, holdoff);
@@ -432,22 +408,16 @@ pub(crate) fn wide_write_impl(
                 &mut spool.file,
                 true,
             );
-
             return Err(e);
         }
-
         crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(
             &mut spool.file,
             false,
         );
-
         let _ = sift_r3_mcxt_current();
         res
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_wide_write(
     rel: *mut sift_abi::HostRel,
@@ -467,7 +437,6 @@ pub unsafe extern "C" fn sift_r3_wide_write(
     admitted_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let ok = wide_write_impl(

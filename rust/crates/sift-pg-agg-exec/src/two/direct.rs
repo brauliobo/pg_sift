@@ -1,18 +1,3 @@
-//! Direct Rust implementations of PG-AST/executor helpers moved out of
-//! `host_pg/agg_exec_pg_group_spill.c`:
-//! - `sift_two_fold_direct_inputs`
-//! - `sift_two_fold_arm_projection_raises`
-//! - `sift_agg_pct_cont_of`, `sift_agg_pct_disc_of`
-//! - `sift_agg_rows_given_k`, `sift_agg_offset_value`, `sift_agg_rows_totals_new`
-//! - `sift_two_hash_unique_for_exprs`
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::HostMemCtx;
-use sift_abi::pg::{DATEOID, FLOAT8OID, JSONBOID, TEXTOID};
-use sift_host::SiftError;
-
 use crate::abi::pg_leaves::{
     c_try, fast, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, mcxt_cur, mcxt_switch, p_u64,
     pg_op, plan_op, pwt_pg_entry, u64_p,
@@ -28,23 +13,23 @@ use crate::host::sift_mem_allocset_create;
 use crate::leaf::{sift_r3_th_store_slot, spine_rows_equal};
 use crate::pg::externs::MemoryContextReset;
 use crate::shared::externs::{sift_ile_coercion, sift_ile_cost_params, sift_ile_state};
-use crate::shared::plan::consts::TAG_BOOLEXPR;
-use crate::shared::plan::consts::TAG_CONST;
-use crate::shared::plan::consts::TAG_FUNCEXPR;
-use crate::shared::plan::consts::TAG_NULLTEST;
-use crate::shared::plan::consts::TAG_OPEXPR;
-use crate::shared::plan::consts::TAG_VAR;
+use crate::shared::plan::consts::{
+    TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_VAR,
+};
 use crate::shared::plan::pb_gsets::F_FLOAT8EQ;
-use crate::shared::plan::qual_jsonb::TAG_CASEEXPR;
-use crate::shared::plan::qual_jsonb::TAG_COALESCE;
-use crate::shared::plan::qual_jsonb::TAG_COERCEVIAIO;
+use crate::shared::plan::qual_jsonb::{TAG_CASEEXPR, TAG_COALESCE, TAG_COERCEVIAIO};
 use crate::topn::rows::SIFT_AGG_ROWS_ALL;
 use crate::two::fold::{SiftVec, TwoDirectInput, TwoDirectTest, TwoFold, TwoIn};
 use crate::two::hash::CTwoHash;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::pg::{DATEOID, FLOAT8OID, JSONBOID, TEXTOID};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_core::sys::crt::host_cb::pg_op as host_op;
-
 const F_FLOAT8NE: u32 = 294;
 const F_FLOAT8LT: u32 = 295;
 const F_FLOAT8LE: u32 = 296;
@@ -53,10 +38,8 @@ const F_FLOAT8GE: u32 = 298;
 const F_PERCENTILE_DISC_FLOAT8_ANYELEMENT: u32 = 3972;
 const F_PERCENTILE_CONT_FLOAT8_FLOAT8: u32 = 3974;
 const PG_FLOAT8_LESS_OP: u32 = 672;
-
 const PG_INNER_VAR: i32 = -1;
 const PG_OUTER_VAR: i32 = -2;
-
 const BIN_PRED_IS_NULL: i32 = 0;
 const BIN_PRED_NOT_NULL: i32 = 1;
 const BIN_PRED_LT: i32 = 2;
@@ -65,16 +48,13 @@ const BIN_PRED_EQ: i32 = 4;
 const BIN_PRED_GE: i32 = 5;
 const BIN_PRED_GT: i32 = 6;
 const BIN_PRED_NE: i32 = 7;
-
 const HTAG_SUBQUERY_SCAN: u64 = 81;
-
 #[inline]
 pub(super) fn granule_rows() -> Result<f64, SiftError> {
     let mut costs = [0; 6];
     call_host(|_| unsafe { sift_ile_cost_params(costs.as_mut_ptr()) })?;
     Ok(f64::from_bits(costs[3]))
 }
-
 fn plan_field(node: u64, field: u64) -> Result<u64, SiftError> {
     let mut fields = [0; 4];
     unsafe {
@@ -82,7 +62,6 @@ fn plan_field(node: u64, field: u64) -> Result<u64, SiftError> {
     }?;
     Ok(fields[0])
 }
-
 #[inline]
 fn node_tag(n: u64) -> Result<u64, SiftError> {
     if n == 0 {
@@ -90,7 +69,6 @@ fn node_tag(n: u64) -> Result<u64, SiftError> {
     }
     host_op(9, n, 0, 0)
 }
-
 #[inline]
 fn strip_relabel(n: u64) -> Result<u64, SiftError> {
     if n == 0 {
@@ -98,31 +76,25 @@ fn strip_relabel(n: u64) -> Result<u64, SiftError> {
     }
     host_op(5, n, 0, 0)
 }
-
 #[inline]
 fn var_fields(v: u64) -> Result<(i32, i32, u32), SiftError> {
     let r = plan_op(0, &[0, v])?;
     Ok((r[0] as u32 as i32, r[1] as i32, r[3] as u32))
 }
-
 #[inline]
 fn const_fields(c: u64) -> Result<(u32, bool, u64), SiftError> {
     let r = plan_op(0, &[1, c])?;
     Ok((r[0] as u32, r[1] != 0, r[2]))
 }
-
 #[inline]
 fn pg_list_len(l: u64) -> i32 {
     if l == 0 { 0 } else { fast(7, l, 0, 0) as i32 }
 }
-
 #[inline]
 fn pg_list_nth(l: u64, idx: i32) -> u64 {
     fast(8, l, idx as u64, 0)
 }
-
 /* ---- 1. sift_two_fold_direct_inputs ---- */
-
 fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftError> {
     let tag = node_tag(n)?;
     let (mut val, op, cutoff);
@@ -199,7 +171,6 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
     };
     Ok(true)
 }
-
 fn direct_case(inp: &mut TwoDirectInput, c: u64, natts: i32) -> Result<u64, SiftError> {
     let carg = host_op(17, c, 0, 0)?;
     let cargs = host_op(17, c, 0, 1)?;
@@ -237,7 +208,6 @@ fn direct_case(inp: &mut TwoDirectInput, c: u64, natts: i32) -> Result<u64, Sift
     }
     strip_relabel(host_op(17, when, 0, 5)?)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_direct_inputs(
     inputs: *mut c_void,
@@ -334,9 +304,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
         })
     }
 }
-
 /* ---- 2. sift_two_fold_arm_projection_raises ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -> bool {
     unsafe {
@@ -355,9 +323,7 @@ pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -
         })
     }
 }
-
 /* ---- 3. sift_agg_pct_cont_of, sift_agg_pct_disc_of ---- */
-
 fn pct_frac_ok(a: u64) -> Result<bool, SiftError> {
     let r = crate::shared::fields::aggregate(a);
     let dargs = r[0];
@@ -376,7 +342,6 @@ fn pct_frac_ok(a: u64) -> Result<bool, SiftError> {
     let f = f64::from_bits(cval);
     Ok((0.0..=1.0).contains(&f))
 }
-
 unsafe fn agg_pct_of(
     a: *const c_void,
     expected_fnoid: u32,
@@ -402,17 +367,13 @@ unsafe fn agg_pct_of(
         Ok(true)
     }
 }
-
 pub unsafe extern "C" fn sift_agg_pct_cont_of(a: *const c_void, desc: *mut bool) -> bool {
     unsafe { pwt_pg_entry(|| agg_pct_of(a, F_PERCENTILE_CONT_FLOAT8_FLOAT8, true, desc)) }
 }
-
 pub unsafe extern "C" fn sift_agg_pct_disc_of(a: *const c_void, desc: *mut bool) -> bool {
     unsafe { pwt_pg_entry(|| agg_pct_of(a, F_PERCENTILE_DISC_FLOAT8_ANYELEMENT, false, desc)) }
 }
-
 /* ---- 4. sift_agg_rows_given_k, sift_agg_offset_value, sift_agg_rows_totals_new ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_void) -> u32 {
     unsafe {
@@ -441,7 +402,6 @@ pub unsafe extern "C" fn sift_agg_rows_given_k(count: *const c_void, ec: *mut c_
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_totals_new(
     cx: *mut HostMemCtx,
@@ -465,9 +425,7 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(
         })
     }
 }
-
 /* ---- 5. sift_two_hash_unique_for_exprs ---- */
-
 #[repr(C)]
 struct TwoHashPgHead {
     _cell_key: *mut c_void,
@@ -479,12 +437,10 @@ struct TwoHashPgHead {
     _match: *mut c_void,
     econtext: *mut sift_abi::PgExprContext,
 }
-
 #[inline]
 fn fold64(a: u64, b: u64) -> u64 {
     a.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(b)
 }
-
 #[inline]
 fn fmix64(mut k: u64) -> u64 {
     k ^= k >> 33;
@@ -493,7 +449,6 @@ fn fmix64(mut k: u64) -> u64 {
     k = k.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
     k ^ (k >> 33)
 }
-
 pub unsafe fn sift_two_hash_unique_for_exprs(
     h_in: *mut CTwoHash,
     exprs: *mut sift_abi::PgList,
@@ -522,7 +477,6 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 for k in 0..n {
                     let e = pg_list_nth(p_u64(exprs), k);
                     let typid = host_op(6, e, 0, 0)? as u32;
-                    // TYPECACHE_EQ_OPR_FINFO (0x20) | TYPECACHE_HASH_PROC_FINFO (0x80) = 0xA0
                     let tc = pg_op(4, &[u64::from(typid), 0xA0, 0, 0, 0])?;
                     let eq_oid = tc[1] as u32;
                     let hash_fi = u64_p::<c_void>(tc[5]);
@@ -540,8 +494,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                     if (*eq_copy.cast::<*const c_void>()).is_null() {
                         continue;
                     }
-                    let mut tl = 0i16;
-                    let mut bv = false;
+                    let (mut tl, mut bv) = (0i16, false);
                     c_try(|| get_typlenbyval(typid, &raw mut tl, &raw mut bv))?;
                     let ex = c_try(|| ExecInitExpr(u64_p(e), ptr::null_mut()))?;
                     es.push(ex);
@@ -555,13 +508,8 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 if nv == 0 {
                     return Ok(false);
                 }
-                let mut uniq = true;
-
-                let mut brows = Vec::new();
-                let mut chash = Vec::new();
-                let mut vals = Vec::new();
-                let mut nulls = Vec::new();
-                let mut ht = Vec::new();
+                let (mut uniq, mut brows, mut chash) = (true, Vec::new(), Vec::new());
+                let (mut vals, mut nulls, mut ht) = (Vec::new(), Vec::new(), Vec::new());
                 let mut next = Vec::new();
                 for b in 0..=h.mask {
                     if !uniq {
@@ -680,8 +628,6 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
         })
     }
 }
-
-/// Direct Rust C-ABI replacement for `sift_two_fold_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_new(
     spec: *const CSiftAggSpec,
@@ -692,7 +638,6 @@ pub unsafe extern "C" fn sift_two_fold_new(
 ) -> *mut TwoFold {
     unsafe { pwt_pg_entry(|| new_fold(spec, inputs, econtext, cx, desc)) }
 }
-
 pub(super) unsafe fn new_fold(
     spec: *const CSiftAggSpec,
     inputs: *mut sift_abi::PgList,
@@ -707,7 +652,6 @@ pub(super) unsafe fn new_fold(
     use crate::common::spec_nvec;
     use crate::consts::{SAGG_COUNT_STAR, SAGG_GROUPING};
     use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD};
-
     unsafe {
         let old = mcxt_switch(cx);
         let res = (|| -> Result<*mut TwoFold, SiftError> {

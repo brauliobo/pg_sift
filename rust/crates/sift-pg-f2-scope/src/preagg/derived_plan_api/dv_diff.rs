@@ -1,21 +1,3 @@
-//! Per-part dirty-plan evaluation & DV diffing (`dirty_plan.c` inner helpers).
-
-use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
-use crate::host::sift_maint_step_active;
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
-use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-
-use crate::c::sift_host_free;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_lookup_plan_part;
-use crate::shared::CDerivedListBuildView;
-use crate::shared::CLookupPartImpact;
-use crate::shared::CLookupPlanCtx;
-
 use super::super::derived_ledger_api::{
     record_granule_span, sift_derived_lower, sift_derived_next_record, sift_derived_record,
 };
@@ -25,19 +7,26 @@ use super::{
     derived_records_unsettled_carry_ok, derived_source_checked, sift_f2c_current_mem_ctx,
     sift_host_derived_ops_has_merge, sift_mem_allocset_create,
 };
-use crate::preagg::api::am::sift_preagg_validate_lookup;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedPartPlan;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedResumeCursor;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-use crate::preagg::derived::io_read::sift_rs_derived_full_part_dirty_rows;
-use crate::preagg::lookup::route::SiftPlanBudget;
-use crate::preagg::lookup::route::sift_plan_budget_charge;
-
+use crate::c::sift_host_free;
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS,
 };
+use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
+use crate::host::sift_maint_step_active;
+use crate::host::{host_alloc_bytes, sift_lookup_plan_part};
+use crate::preagg::api::am::sift_preagg_validate_lookup;
+use crate::preagg::derived::abi::{
+    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
+    SiftDerivedSourcePart,
+};
+use crate::preagg::derived::io_read::sift_rs_derived_full_part_dirty_rows;
+use crate::preagg::lookup::route::{SiftPlanBudget, sift_plan_budget_charge};
+use crate::shared::{CDerivedListBuildView, CLookupPartImpact, CLookupPlanCtx};
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
+use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 const SIFT_DREBUILD_NEW_PART: u16 = 1u16 << 0;
 const SIFT_DREBUILD_FULL_PART: u16 = 128;
 use crate::f2::preagg::common::{
@@ -49,15 +38,12 @@ use crate::f2::preagg::common::{
 };
 const SIFT_DDEFER_CURSOR: u16 = 4;
 const SIFT_DDEFER_UNSETTLED_CARRY: u16 = 1u16 << 3;
-
 #[inline]
 unsafe fn mark_range(bits: *mut u64, start: u32, count: u32) {
     for g in start..(start + count) {
-        // SAFETY: `bits` covers `start + count` bits.
         unsafe { *bits.add((g / 64) as usize) |= 1u64 << (g % 64) };
     }
 }
-
 #[inline]
 fn derived_dirty_rows(dead_rows: u64, affected_rows: u64, has_non_dead_dirty: bool) -> u64 {
     if has_non_dead_dirty {
@@ -66,7 +52,6 @@ fn derived_dirty_rows(dead_rows: u64, affected_rows: u64, has_non_dead_dirty: bo
         dead_rows
     }
 }
-
 #[inline]
 fn part_admit_bytes(pp: &SiftDerivedPartPlan) -> u64 {
     if pp.reuse || pp.unsettled_carry {
@@ -77,12 +62,10 @@ fn part_admit_bytes(pp: &SiftDerivedPartPlan) -> u64 {
         pp.candidate_bytes
     }
 }
-
 unsafe fn ledger_part_bytes(ledger: *const SiftDerivedLedger, src_gen: u64) -> u64 {
     if ledger.is_null() {
         return 0;
     }
-    // SAFETY: `ledger` is valid.
     unsafe {
         let mut bytes = 0u64;
         let mut pos = sift_derived_lower(ledger, src_gen);
@@ -93,12 +76,10 @@ unsafe fn ledger_part_bytes(ledger: *const SiftDerivedLedger, src_gen: u64) -> u
         bytes
     }
 }
-
 unsafe fn part_has_batch_cd(previous: *const SiftDerivedLedger, pgen: u64) -> bool {
     if previous.is_null() {
         return false;
     }
-    // SAFETY: `previous` is valid.
     unsafe {
         let mut pos = sift_derived_lower(previous, pgen);
         let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
@@ -110,7 +91,6 @@ unsafe fn part_has_batch_cd(previous: *const SiftDerivedLedger, pgen: u64) -> bo
         false
     }
 }
-
 unsafe fn plan_set_full_part(
     pp: *mut SiftDerivedPartPlan,
     source: *const SiftDerivedSourcePart,
@@ -118,7 +98,6 @@ unsafe fn plan_set_full_part(
     ng: u32,
     dirty_bits: *mut u64,
 ) {
-    // SAFETY: `pp` and `source` are valid.
     unsafe {
         sift_pg_base::guard::free_opt(dirty_bits);
         (*pp).dirty_granules = ng;
@@ -127,8 +106,7 @@ unsafe fn plan_set_full_part(
         } else {
             0
         };
-        let mut dr = 0u64;
-        let mut rr = (*pp).rebuild_reasons;
+        let (mut dr, mut rr) = (0u64, (*pp).rebuild_reasons);
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_full_part_dirty_rows(
                 !old.is_null(),
@@ -149,7 +127,6 @@ unsafe fn plan_set_full_part(
         (*pp).est_rewrite_bytes = (*source).part.nbytes;
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_one_part(
     heap: *mut sift_abi::HostRel,
@@ -175,7 +152,6 @@ unsafe fn plan_one_part(
     pp: *mut SiftDerivedPartPlan,
     matched_gens: *mut c_int,
 ) {
-    // SAFETY: zero live `Drop` locals across PG/ops calls.
     unsafe {
         let sr = &*source;
         let pgen = sr.part.part_gen;
@@ -333,9 +309,7 @@ unsafe fn plan_one_part(
             }
             let has_bcd = part_has_batch_cd(previous, pgen);
             MemoryContextSwitchTo(tmp.cast());
-            let mut dg = 0u32;
-            let mut cand_rows = 0u64;
-            let mut cand_bytes = 0u64;
+            let (mut dg, mut cand_rows, mut cand_bytes) = (0u32, 0u64, 0u64);
             diff_preagg_dv_bits(
                 heap,
                 index,
@@ -413,7 +387,6 @@ unsafe fn plan_one_part(
         let _ = BLCKSZ;
     }
 }
-
 pub(super) unsafe fn plan_accum_part(
     out: *mut CDerivedDirtyPlan,
     pp: *mut SiftDerivedPartPlan,
@@ -421,7 +394,6 @@ pub(super) unsafe fn plan_accum_part(
     before: bool,
     after: bool,
 ) {
-    // SAFETY: `out` and `pp` are valid.
     unsafe {
         let o = &mut *out;
         let p = &mut *pp;
@@ -456,7 +428,6 @@ pub(super) unsafe fn plan_accum_part(
         }
     }
 }
-
 unsafe fn plan_budget_full(
     out: *const CDerivedDirtyPlan,
     budget: *const SiftPlanBudget,
@@ -464,7 +435,6 @@ unsafe fn plan_budget_full(
     for_health: bool,
     in_window_done: c_int,
 ) -> bool {
-    // SAFETY: `out` and optional `budget` are valid.
     unsafe {
         if for_health || in_window_done == 0 || !(*out).has_work_after {
             return false;
@@ -478,7 +448,6 @@ unsafe fn plan_budget_full(
         sift_maint_step_active() && sift_host_derived_step_budget_spent()
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_defer_budget_part(
     index: *mut sift_abi::HostRel,
@@ -496,7 +465,6 @@ unsafe fn plan_defer_budget_part(
     out: *mut CDerivedDirtyPlan,
     matched_gens: *mut c_int,
 ) -> bool {
-    // SAFETY: all pointers valid per caller contract.
     unsafe {
         let sr = &*source;
         let pgen = sr.part.part_gen;
@@ -558,7 +526,6 @@ unsafe fn plan_defer_budget_part(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn plan_step_part(
     heap: *mut sift_abi::HostRel,
@@ -588,7 +555,6 @@ pub(super) unsafe fn plan_step_part(
     matched_gens: &mut c_int,
     in_window_done: &mut c_int,
 ) {
-    // SAFETY: delegates to `plan_defer_budget_part` or `plan_one_part` + `plan_accum_part`.
     unsafe {
         if !before && !after && plan_budget_full(out, budget, scan_cap, for_health, *in_window_done)
         {

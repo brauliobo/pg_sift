@@ -1,19 +1,3 @@
-//! Live C-ABI cutover replacing `src/core/f2/fsm/release_guard.c`.
-//!
-//! Release guard validation (`sift_fsm_release_guard`), quiet release unwind
-//! wrappers, and unified `SiftUncommittedGuard` tracking for write-then-commit
-//! paths.
-
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_PART_EXT_REMOTE;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_fsm::coalesce::release_guard_check_unheld;
-use sift_f2_fsm::wire::SiftFsmExtent;
-use sift_host::{BlockNo, ExtentRange, SiftError};
-
 use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::fsm::core::sift_rs_fsm_release_guard_check_batch;
 use crate::f2::manifest::fsm::rt_release::{
@@ -23,12 +7,17 @@ use crate::f2::manifest::fsm::rt_release::{
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::fsm::tree::{collect_held, release_quiet};
 use crate::f2::manifest::pg_io::sift_f2_pg_rel_locator;
-use crate::manifest::INVALID_BLOCK_NUMBER;
-use crate::manifest::sift_r3_current_mcxt;
-use crate::manifest::sift_r3_pfree;
-use crate::manifest::try_alloc;
-use crate::manifest::try_realloc;
-
+use crate::manifest::{
+    INVALID_BLOCK_NUMBER, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc,
+};
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_PART_EXT_REMOTE;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_fsm::coalesce::release_guard_check_unheld;
+use sift_f2_fsm::wire::SiftFsmExtent;
+use sift_host::{BlockNo, ExtentRange, SiftError};
 const SIFT_UNCOMMITTED_EXT_INLINE: usize = 8;
 const SIFT_UNCOMMITTED_PART_INLINE: usize = 4;
 const SIFT_PART_DESC_SIZE: usize = 312;
@@ -42,9 +31,7 @@ pub struct CSiftUncommittedPart {
     pub part_id: u32,
     pub _pad: u32,
 }
-
 const _: () = assert!(size_of::<CSiftUncommittedPart>() == 320);
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftUncommittedGuard {
@@ -61,7 +48,6 @@ pub struct CSiftUncommittedGuard {
     pub armed: bool,
     pub may_orphan: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFsmExtVec {
@@ -69,23 +55,16 @@ pub struct CFsmExtVec {
     pub n: usize,
     pub max: usize,
 }
-
-use crate::manifest::fm::sift_r3_fsm_release_part_quiet;
-use crate::manifest::fm::sift_r3_fsm_testing_assert_enabled;
-use crate::manifest::fm::sift_r3_hold_interrupts;
-use crate::manifest::fm::sift_r3_resume_interrupts;
-
-/// FFI entrypoint for `sift_fsm_release_guard`.
-///
-/// # Safety
-/// `rel`, `root`, `ext` must be valid; `err` valid or null.
+use crate::manifest::fm::{
+    sift_r3_fsm_release_part_quiet, sift_r3_fsm_testing_assert_enabled, sift_r3_hold_interrupts,
+    sift_r3_resume_interrupts,
+};
 pub unsafe fn sift_rs_fsm_release_guard(
     rel: *mut HostRel,
     root: *const u8,
     ext: *const CSiftExtent,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_rs_fsm_release_guard_check_batch(ext, n)?;
         if sift_r3_fsm_testing_assert_enabled() && n > 0 {
@@ -123,11 +102,6 @@ pub unsafe fn sift_rs_fsm_release_guard(
         Ok(())
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_release_quiet`.
-///
-/// # Safety
-/// `rel` and `ext` must be valid or null.
 pub unsafe extern "C" fn sift_fsm_release_quiet(
     rel: *mut HostRel,
     ext: *const CSiftExtent,
@@ -137,7 +111,6 @@ pub unsafe extern "C" fn sift_fsm_release_quiet(
     if rel.is_null() || n <= 0 {
         return;
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe {
         release_quiet(
             rel,
@@ -149,25 +122,14 @@ pub unsafe extern "C" fn sift_fsm_release_quiet(
         )
     };
 }
-
-/// Direct C-ABI export replacing `sift_fsm_release_blocks_quiet`.
-///
-/// # Safety
-/// `rel` and `blocks` must be valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_blocks_quiet(
     rel: *mut HostRel,
     blocks: *const u32,
     mut n: c_int,
 ) {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, blocks, &mut n) };
 }
-
-/// Direct C-ABI export replacing `sift_fsm_release_part_quiet`.
-///
-/// # Safety
-/// `rel` must be valid or null.
 pub unsafe fn sift_fsm_release_part_quiet(
     rel: *mut HostRel,
     header_blk: u32,
@@ -177,20 +139,13 @@ pub unsafe fn sift_fsm_release_part_quiet(
     if rel.is_null() || header_blk == INVALID_BLOCK_NUMBER {
         return;
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_fsm_release_part_quiet(rel, header_blk, part_gen, part_id) };
 }
-
-/// Direct C-ABI export replacing `sift_uncommitted_guard_init`.
-///
-/// # Safety
-/// `g` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_init(
     g: *mut CSiftUncommittedGuard,
     rel: *mut HostRel,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(g, 0, 1);
         let guard = &mut *g;
@@ -203,7 +158,6 @@ pub unsafe extern "C" fn sift_uncommitted_guard_init(
         guard.armed = true;
     }
 }
-
 unsafe fn reserve_inline_or_heap<T>(
     cx: *mut HostMemCtx,
     slot: &mut *mut T,
@@ -212,7 +166,6 @@ unsafe fn reserve_inline_or_heap<T>(
     cap: &mut c_int,
     add: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cur + add <= *cap {
             return Ok(());
@@ -233,9 +186,7 @@ unsafe fn reserve_inline_or_heap<T>(
         Ok(())
     }
 }
-
 fn reserve_extents(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftError> {
-    // SAFETY: grows `g.ext` inside `g.cx`.
     unsafe {
         reserve_inline_or_heap(
             g.cx,
@@ -247,9 +198,7 @@ fn reserve_extents(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftEr
         )
     }
 }
-
 fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftError> {
-    // SAFETY: grows `g.parts` inside `g.cx`.
     unsafe {
         reserve_inline_or_heap(
             g.cx,
@@ -261,17 +210,11 @@ fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftErro
         )
     }
 }
-
-/// FFI entrypoint for `sift_uncommitted_guard_alloc_meta`.
-///
-/// # Safety
-/// `rel` and `out_blk` must be valid; `g` valid or null.
 pub unsafe fn sift_rs_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,
     rel: *mut HostRel,
     out_blk: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !g.is_null() {
             reserve_extents(&mut *g, 1)?;
@@ -279,25 +222,21 @@ pub unsafe fn sift_rs_uncommitted_guard_alloc_meta(
         let blk = alloc_meta_page_top_inner(rel)?;
         if !g.is_null() {
             let guard = &mut *g;
-
             *guard.ext.add(guard.next as usize) = CSiftExtent {
                 start: blk,
                 nblocks: 1,
             };
-
             guard.next += 1;
         }
         *out_blk = blk;
         Ok(())
     }
 }
-
 unsafe fn track_extents_inner(
     g: *mut CSiftUncommittedGuard,
     ext: *const CSiftExtent,
     n: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if g.is_null() || ext.is_null() || n <= 0 {
             return Ok(());
@@ -309,47 +248,33 @@ unsafe fn track_extents_inner(
         guard.may_orphan = true;
         reserve_extents(guard, n)?;
         guard.may_orphan = false;
-
         ptr::copy_nonoverlapping(ext, guard.ext.add(guard.next as usize), n as usize);
-
         guard.next += n;
         Ok(())
     }
 }
-
-/// # Safety
-/// `g`, `ext`, `err` valid or null.
 pub unsafe fn sift_rs_uncommitted_guard_track_extents(
     g: *mut CSiftUncommittedGuard,
     ext: *const CSiftExtent,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { track_extents_inner(g, ext, n) }
 }
-
 #[inline]
 fn desc_u32(desc: &[u8; SIFT_PART_DESC_SIZE], off: usize) -> u32 {
     u32::from_ne_bytes([desc[off], desc[off + 1], desc[off + 2], desc[off + 3]])
 }
-
 #[inline]
 fn desc_u64(desc: &[u8; SIFT_PART_DESC_SIZE], off: usize) -> u64 {
     let mut b = [0u8; 8];
     b.copy_from_slice(&desc[off..off + 8]);
     u64::from_ne_bytes(b)
 }
-
-/// FFI entrypoint for `sift_uncommitted_guard_track_blocks`.
-///
-/// # Safety
-/// `g`, `blks` valid or null.
 pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
     g: *mut CSiftUncommittedGuard,
     blks: *const u32,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes null or valid `g` and `blks[0..n]`.
     let blk_slice = unsafe {
         if g.is_null() || blks.is_null() || n <= 0 || !(*g).armed {
             return Ok(());
@@ -362,17 +287,11 @@ pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
                 start: blk,
                 nblocks: 1,
             };
-            // SAFETY: `g` is valid and armed.
             unsafe { track_extents_inner(g, &e, 1)? };
         }
     }
     Ok(())
 }
-
-/// FFI entrypoint for `sift_uncommitted_guard_track_part`.
-///
-/// # Safety
-/// `g`, `d`, `err` valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
     g: *mut CSiftUncommittedGuard,
@@ -384,7 +303,6 @@ pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
         if g.is_null() || d.is_null() {
             return Ok(());
         }
-        // SAFETY: caller passes valid `g` and `d` pointing to `SIFT_PART_DESC_SIZE` bytes.
         let (guard, desc) = unsafe { (&mut *g, &*d.cast::<[u8; SIFT_PART_DESC_SIZE]>()) };
         if !guard.armed {
             return Ok(());
@@ -395,7 +313,6 @@ pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
             return Ok(());
         }
         guard.may_orphan = true;
-        // SAFETY: grows `guard.parts` and writes the new slot at `guard.nparts`.
         unsafe {
             reserve_parts(guard, 1)?;
             guard.may_orphan = false;
@@ -409,14 +326,10 @@ pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-
-/// # Safety
-/// `dst`, `src` valid or null.
 pub unsafe fn sift_rs_uncommitted_guard_transfer(
     dst: *mut CSiftUncommittedGuard,
     src: *mut CSiftUncommittedGuard,
 ) -> Result<(), SiftError> {
-    // SAFETY: validates `src`/`dst`, copies tracked extents/parts, and disarms `src`.
     unsafe {
         if src.is_null() || !(*src).armed {
             return Ok(());
@@ -446,17 +359,11 @@ pub unsafe fn sift_rs_uncommitted_guard_transfer(
     }
     Ok(())
 }
-
-/// Direct C-ABI export replacing `sift_uncommitted_guard_disarm`.
-///
-/// # Safety
-/// `g` must be valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_disarm(g: *mut CSiftUncommittedGuard) {
     if g.is_null() {
         return;
     }
-    // SAFETY: `g` is valid; frees any heap-allocated ext/parts buffers.
     unsafe {
         let guard = &mut *g;
         guard.armed = false;
@@ -473,17 +380,11 @@ pub unsafe extern "C" fn sift_uncommitted_guard_disarm(g: *mut CSiftUncommittedG
         guard.nparts = 0;
     }
 }
-
-/// Direct C-ABI export replacing `sift_uncommitted_guard_abort_quiet`.
-///
-/// # Safety
-/// `g` must be valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_abort_quiet(g: *mut CSiftUncommittedGuard) {
     if g.is_null() {
         return;
     }
-    // SAFETY: `g` is valid; quietly unwinds tracked extents and parts, then disarms.
     unsafe {
         let guard = &mut *g;
         if !guard.armed {
@@ -507,17 +408,11 @@ pub unsafe extern "C" fn sift_uncommitted_guard_abort_quiet(g: *mut CSiftUncommi
         sift_uncommitted_guard_disarm(g);
     }
 }
-
-/// Direct C-ABI export replacing `sift_uncommitted_guard_finish`.
-///
-/// # Safety
-/// `g` must be valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uncommitted_guard_finish(
     g: *mut CSiftUncommittedGuard,
     committed: bool,
 ) {
-    // SAFETY: holds interrupts across disarm/abort and resumes them.
     unsafe {
         sift_r3_hold_interrupts();
         if committed {

@@ -1,11 +1,4 @@
 use crate::am::relation_access::attribute_info;
-use crate::leaves::values;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::am::relation_access::{
     cm_pstrdup, cm_rel_info, sift_cpg_mcxt_switch, sift_cpg_palloc, sift_r3_raise_err_try,
 };
@@ -17,7 +10,7 @@ use crate::host::sys::{
 use crate::host::types::{
     CSiftShredSpec, SiftColShredAdapter, SlotData, SpecColInfo, SpecGroupInfo,
 };
-
+use crate::leaves::values;
 use crate::pg_rs_call_out;
 use crate::shred::abi::{CSiftShred, CSiftShredLimits};
 use crate::shred::exports::{
@@ -25,16 +18,18 @@ use crate::shred::exports::{
     sift_rs_shred_finish, sift_rs_shred_key, sift_rs_shred_null, sift_rs_shred_number,
     sift_rs_shred_string, sift_shred_in_row, sift_shred_leave, sift_shred_pay,
 };
-use crate::shred::pg::{CR3ArrElem, CR3JsonbVal, sift_rs_shred_array, sift_rs_shred_value_rc};
-use crate::shred::recheck::{CSiftShredRecheck, sift_shred_recheck_begin};
-
 use crate::shred::host::{
     SIFT_COL_PRESENT_NONE, SIFT_COL_PRESENT_NULLABLE, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY,
     SIFT_SHRED_RECHECK_BYTES, SIFT_SHRED_RECHECK_ELEMS, SIFT_SHRED_SKIP, SIFT_SHRED_STOP,
     sift_shred_pay_jsonb,
 };
+use crate::shred::pg::{CR3ArrElem, CR3JsonbVal, sift_rs_shred_array, sift_rs_shred_value_rc};
+use crate::shred::recheck::{CSiftShredRecheck, sift_shred_recheck_begin};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::pg::JSONBOID;
-
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_result;
 pub unsafe fn sift_r3_recheck_value_text(
     v: *const CR3JsonbVal,
     out: &mut *mut c_char,
@@ -47,29 +42,28 @@ pub unsafe fn sift_r3_recheck_value_text(
     }
     st
 }
-
 pub unsafe fn sift_r3_recheck_numeric_int8(num: *const c_void, err_flag: &mut bool) -> i64 {
     let mut c_b0: bool = false;
-    let mut c_i0: i64 = 0;
+    let mut c_i0 = 0i64;
     unsafe { values::sift_cm_recheck_numeric_int8(num as *mut c_void, &mut c_i0, &mut c_b0) };
     *err_flag = c_b0;
     c_i0
 }
-
 pub unsafe fn sift_flip7_jsonb_desc_attr_info(
     desc: *const c_void,
     attno: c_int,
     is_jsonb: &mut bool,
     is_array: &mut bool,
 ) -> *const c_char {
-    let aq = unsafe { attribute_info(desc as *mut c_void, attno as i16) };
-    let typid = aq.type_oid;
-    let qc_res = unsafe { values::sift_cm_jsonb_desc_attr_info(typid as u64) };
-    *is_jsonb = typid == JSONBOID;
-    *is_array = qc_res;
-    aq.name
+    unsafe {
+        let aq = attribute_info(desc as *mut c_void, attno as i16);
+        let typid = aq.type_oid;
+        let qc_res = values::sift_cm_jsonb_desc_attr_info(typid as u64);
+        *is_jsonb = typid == JSONBOID;
+        *is_array = qc_res;
+        aq.name
+    }
 }
-
 pub unsafe fn sift_flip7_jsonb_spec_parse(
     mcxt: *mut HostMemCtx,
     cleaned: *const c_char,
@@ -77,20 +71,19 @@ pub unsafe fn sift_flip7_jsonb_spec_parse(
     ngroups_out: &mut c_int,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
-    let mut spec = ptr::null_mut();
-    let st = unsafe { sift_rs_shred_spec_parse(cleaned, true, &mut spec, eb) };
-    unsafe { sift_cpg_mcxt_switch(old) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
     unsafe {
+        let old = sift_cpg_mcxt_switch(mcxt);
+        let mut spec = ptr::null_mut();
+        let st = sift_rs_shred_spec_parse(cleaned, true, &mut spec, eb);
+        sift_cpg_mcxt_switch(old);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
         *ncols_out = (*spec).ncols;
         *ngroups_out = (*spec).ngroups;
+        Ok(spec.cast())
     }
-    Ok(spec.cast())
 }
-
 pub unsafe fn sift_flip7_jsonb_spec_col(spec: *const c_void, c: c_int, out: &mut SpecColInfo) {
     let col = unsafe { &*(*spec.cast::<CSiftShredSpec>()).cols.add(c as usize) };
     *out = SpecColInfo {
@@ -99,7 +92,6 @@ pub unsafe fn sift_flip7_jsonb_spec_col(spec: *const c_void, c: c_int, out: &mut
         group: col.group,
     };
 }
-
 pub unsafe fn sift_flip7_jsonb_spec_group(spec: *const c_void, g: c_int, out: &mut SpecGroupInfo) {
     let grp = unsafe { &*(*spec.cast::<CSiftShredSpec>()).groups.add(g as usize) };
     *out = SpecGroupInfo {
@@ -109,90 +101,87 @@ pub unsafe fn sift_flip7_jsonb_spec_group(spec: *const c_void, g: c_int, out: &m
         cols: grp.cols,
     };
 }
-
 pub unsafe fn sift_flip7_jsonb_index_desc(
     index: *const c_void,
     natts_out: *mut c_int,
 ) -> *const c_void {
-    let info = unsafe { cm_rel_info(index.cast_mut().cast()) };
-    unsafe { *natts_out = info.natts as c_int };
-    info.desc
+    unsafe {
+        let info = cm_rel_info(index.cast_mut().cast());
+        *natts_out = info.natts as c_int;
+        info.desc
+    }
 }
-
 pub unsafe fn sift_flip7_jsonb_present_mask(
     index: *const c_void,
     which: c_int,
     no_present: bool,
 ) -> u32 {
-    if which == SIFT_COL_PRESENT_NONE || (which == SIFT_COL_PRESENT_NULLABLE && no_present) {
-        return 0;
-    }
-    let info = unsafe { cm_rel_info(index.cast_mut().cast()) };
-    let natts = (info.natts as usize).min(31);
-    let indkeys = info.keys;
-    let mut mask = 0u32;
-    for i in 0..natts {
-        let aq = unsafe { attribute_info(info.desc, (i + 1) as i16) };
-        if aq.type_oid != 3802 {
-            continue;
+    unsafe {
+        if which == SIFT_COL_PRESENT_NONE || (which == SIFT_COL_PRESENT_NULLABLE && no_present) {
+            return 0;
         }
-        let col = unsafe { *indkeys.add(i) };
-        let mut nl = true;
-        if which == SIFT_COL_PRESENT_NULLABLE && col != 0 {
-            let mut qc_res: bool = false;
-            unsafe {
+        let info = cm_rel_info(index.cast_mut().cast());
+        let natts = (info.natts as usize).min(31);
+        let (indkeys, mut mask) = (info.keys, 0u32);
+        for i in 0..natts {
+            let aq = attribute_info(info.desc, (i + 1) as i16);
+            if aq.type_oid != 3802 {
+                continue;
+            }
+            let col = *indkeys.add(i);
+            let mut nl = true;
+            if which == SIFT_COL_PRESENT_NULLABLE && col != 0 {
+                let mut qc_res: bool = false;
                 values::sift_cm_jsonb_present_mask(
                     u64::from(info.heap_oid),
                     i64::from(col),
                     &mut qc_res,
-                )
-            };
-            nl = qc_res;
+                );
+                nl = qc_res;
+            }
+            if nl {
+                mask |= 1u32 << (i + 1);
+            }
         }
-        if nl {
-            mask |= 1u32 << (i + 1);
-        }
+        mask
     }
-    mask
 }
-
 pub unsafe fn sift_flip7_jsonb_shred_ensure(
     mcxt: *mut HostMemCtx,
     spec: *mut c_void,
     keep_payloads: bool,
 ) -> *mut c_void {
-    let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
-    let mut sh = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    unsafe {
+        let old = sift_cpg_mcxt_switch(mcxt);
+        let (mut sh, mut eb) = (ptr::null_mut(), SiftErrBuf::default());
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_shred_create(spec.cast(), ptr::null(), true, &mut sh)
-        })
-    };
-    if st == SiftStatus::Ok && !sh.is_null() {
-        let sp = unsafe { &*spec.cast::<CSiftShredSpec>() };
-        for g in 1..sp.ngroups as usize {
-            if unsafe { (*sp.groups.add(g)).kind } == SIFT_SHRED_MAP {
-                let _ = unsafe {
-                    values::sift_cm_jsonb_shred_ensure({ (*sh).mcxt }.cast(), sh.cast(), &mut eb)
-                };
-                break;
+        });
+        if st == SiftStatus::Ok && !sh.is_null() {
+            let sp = &*spec.cast::<CSiftShredSpec>();
+            for g in 1..sp.ngroups as usize {
+                if (*sp.groups.add(g)).kind == SIFT_SHRED_MAP {
+                    let _ = values::sift_cm_jsonb_shred_ensure(
+                        { (*sh).mcxt }.cast(),
+                        sh.cast(),
+                        &mut eb,
+                    );
+                    break;
+                }
             }
+            if keep_payloads {
+                (*sh).pay_fn = Some(sift_shred_pay_jsonb);
+            }
+        } else {
+            sh = ptr::null_mut();
         }
-        if keep_payloads {
-            unsafe { (*sh).pay_fn = Some(sift_shred_pay_jsonb) };
-        }
-    } else {
-        sh = ptr::null_mut();
+        sift_cpg_mcxt_switch(old);
+        sh.cast()
     }
-    unsafe { sift_cpg_mcxt_switch(old) };
-    sh.cast()
 }
-
 pub unsafe fn sift_flip7_jsonb_shred_set_pay_fn(sh: *mut c_void) {
     unsafe { (*sh.cast::<CSiftShred>()).pay_fn = Some(sift_shred_pay_jsonb) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_flip7_jsonb_shred_row_fill(
     sh_p: *mut c_void,
@@ -206,20 +195,17 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
     rc: *mut c_void,
     text_out: &mut *const c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_cpg_mcxt_switch(mcxt);
         let sh = &mut *sh_p.cast::<CSiftShred>();
-        let saved_limits = sh.limits;
-        let saved_pay = sh.pay_fn;
+        let (saved_limits, saved_pay) = (sh.limits, sh.pay_fn);
         *text_out = ptr::null();
         if !rc.is_null() {
             sh.limits.max_elems = saved_limits.max_elems.max(SIFT_SHRED_RECHECK_ELEMS);
             sh.limits.max_bytes = saved_limits.max_bytes.max(SIFT_SHRED_RECHECK_BYTES);
             sh.pay_fn = None;
         }
-        let mut eb = SiftErrBuf::default();
-        let mut ok = true;
+        let (mut eb, mut ok) = (SiftErrBuf::default(), true);
         if !rc.is_null() {
             sift_shred_recheck_begin(rc.cast::<CSiftShredRecheck>());
         }
@@ -305,28 +291,28 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
         ok
     }
 }
-
 pub unsafe fn sift_flip7_jsonb_doc_slot(
     sh: *const c_void,
     col: c_int,
     idx: u32,
     out: &mut SlotData,
 ) {
-    let c = unsafe { &*(*sh.cast::<CSiftShred>()).doc.col.add(col as usize) };
-    let i = idx as usize;
     unsafe {
-        let val = *c.val.add(i);
-        *out = SlotData {
-            state: *c.state.add(i),
-            tag: *c.tag.add(i),
-            val_i: val.i,
-            val_f: val.f,
-            str_off: val.s.off,
-            str_len: val.s.len,
-        };
+        let c = &*(*sh.cast::<CSiftShred>()).doc.col.add(col as usize);
+        let i = idx as usize;
+        {
+            let val = *c.val.add(i);
+            *out = SlotData {
+                state: *c.state.add(i),
+                tag: *c.tag.add(i),
+                val_i: val.i,
+                val_f: val.f,
+                str_off: val.s.off,
+                str_len: val.s.len,
+            };
+        }
     }
 }
-
 pub unsafe fn sift_flip7_jsonb_doc_group_info(
     sh: *const c_void,
     grp: c_int,
@@ -334,29 +320,29 @@ pub unsafe fn sift_flip7_jsonb_doc_group_info(
     lstate_out: &mut u8,
     ltag_out: &mut u8,
 ) {
-    let g = unsafe { &*(*sh.cast::<CSiftShred>()).doc.grp.add(grp as usize) };
     unsafe {
+        let g = &*(*sh.cast::<CSiftShred>()).doc.grp.add(grp as usize);
         *n_out = g.n;
         *lstate_out = *g.lstate;
         *ltag_out = *g.ltag;
     }
 }
-
 pub unsafe fn sift_flip7_jsonb_doc_group_key(
     sh_p: *const c_void,
     grp: c_int,
     idx: u32,
     len_out: &mut u32,
 ) -> *const c_char {
-    let sh = unsafe { &*sh_p.cast::<CSiftShred>() };
-    let id = unsafe { *(*sh.doc.grp.add(grp as usize)).keyid.add(idx as usize) };
-    if id == SIFT_SHRED_NO_KEY {
-        ptr::null()
-    } else {
-        unsafe { crate::host::table::sift_cdict_str(sh.dict, id, len_out) }
+    unsafe {
+        let sh = &*sh_p.cast::<CSiftShred>();
+        let id = *(*sh.doc.grp.add(grp as usize)).keyid.add(idx as usize);
+        if id == SIFT_SHRED_NO_KEY {
+            ptr::null()
+        } else {
+            crate::host::table::sift_cdict_str(sh.dict, id, len_out)
+        }
     }
 }
-
 pub unsafe fn sift_flip7_jsonb_doc_pay(
     sh_p: *const c_void,
     key: i32,
@@ -364,12 +350,11 @@ pub unsafe fn sift_flip7_jsonb_doc_pay(
     len_out: &mut u32,
     tag_out: &mut u8,
 ) -> *const c_char {
-    let doc = unsafe { &(*sh_p.cast::<CSiftShred>()).doc };
-    unsafe { sift_shred_pay(doc, key, slot, len_out, tag_out) }
+    unsafe {
+        let doc = &(*sh_p.cast::<CSiftShred>()).doc;
+        sift_shred_pay(doc, key, slot, len_out, tag_out)
+    }
 }
-
-// ---- Public C-caller trampolines (previously in col_shred_pg.c & col_names.c) ----
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_create(
     spec: *const CSiftShredSpec,
@@ -434,26 +419,33 @@ pub unsafe fn col_shred_create_for_try(
     out: *mut *mut SiftColShredAdapter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut bad_key = [0; 256];
-    let a = match unsafe {
-        sift_rs_col_shred_create_for(mcxt, desc, natts, paths, bad_key.as_mut_ptr(), 256, eb)
-    } {
-        Ok(a) => a,
-        Err(st) => return st,
-    };
-    if a.is_null() {
-        let bk = unsafe { core::ffi::CStr::from_ptr(bad_key.as_ptr()) }.to_string_lossy();
-        let msg = std::ffi::CString::new(std::format!(
-            "the paths option names \"{bk}\", which is not a jsonb column of the index"
-        ))
-        .unwrap();
-        let hint = c"A path starts with the name of an indexed jsonb column.";
-        return unsafe { sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) };
+    unsafe {
+        let mut bad_key = [0; 256];
+        let a = match sift_rs_col_shred_create_for(
+            mcxt,
+            desc,
+            natts,
+            paths,
+            bad_key.as_mut_ptr(),
+            256,
+            eb,
+        ) {
+            Ok(a) => a,
+            Err(st) => return st,
+        };
+        if a.is_null() {
+            let bk = core::ffi::CStr::from_ptr(bad_key.as_ptr()).to_string_lossy();
+            let msg = std::ffi::CString::new(std::format!(
+                "the paths option names \"{bk}\", which is not a jsonb column of the index"
+            ))
+            .unwrap();
+            let hint = c"A path starts with the name of an indexed jsonb column.";
+            return sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb);
+        }
+        *out = a;
+        SiftStatus::Ok
     }
-    unsafe { *out = a };
-    SiftStatus::Ok
 }
-
 pub unsafe fn col_shred_create_try(
     mcxt: *mut HostMemCtx,
     index: *const c_void,
@@ -461,26 +453,24 @@ pub unsafe fn col_shred_create_try(
     out: &mut *mut SiftColShredAdapter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut desc = ptr::null();
-    let mut natts = 0;
-    let paths = unsafe { sift_rs_col_shred_index_paths(index, &mut desc, &mut natts) };
-    if paths.is_null() {
-        *out = ptr::null_mut();
-        return SiftStatus::Ok;
-    }
-    let dup = match unsafe { cm_pstrdup(paths, eb) } {
-        Ok(p) => p,
-        Err(s) => return s,
-    };
-    let mut a = ptr::null_mut();
-    crate::try_status!(unsafe { col_shred_create_for_try(mcxt, desc, natts, dup, &mut a, eb) });
     unsafe {
+        let (mut desc, mut natts) = (ptr::null(), 0);
+        let paths = sift_rs_col_shred_index_paths(index, &mut desc, &mut natts);
+        if paths.is_null() {
+            *out = ptr::null_mut();
+            return SiftStatus::Ok;
+        }
+        let dup = match cm_pstrdup(paths, eb) {
+            Ok(p) => p,
+            Err(s) => return s,
+        };
+        let mut a = ptr::null_mut();
+        crate::try_status!(col_shred_create_for_try(mcxt, desc, natts, dup, &mut a, eb));
         sift_rs_col_shred_add_present(a, present);
         *out = a;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shred_create_for(
     mcxt: *mut HostMemCtx,
@@ -494,7 +484,6 @@ pub unsafe extern "C" fn sift_col_shred_create_for(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shred_row_rc(
     a: *mut SiftColShredAdapter,
@@ -505,14 +494,14 @@ pub unsafe extern "C" fn sift_col_shred_row_rc(
     mcxt: *mut HostMemCtx,
     rc: *mut c_void,
 ) {
-    let mut frame = core::mem::MaybeUninit::<crate::host::types::CSiftFfiFrame>::uninit();
-    unsafe { crate::sift_ffi_frame_push(frame.as_mut_ptr(), ptr::null_mut()) };
-    let ok = unsafe { sift_rs_col_shred_row_rc(a, values, isnull, row.cast(), first, mcxt, rc) };
-    unsafe { crate::sift_ffi_frame_pop(frame.as_mut_ptr()) };
-    if !ok {
-        let saved = unsafe { (*frame.as_ptr()).saved_err };
-        if !saved.is_null() {
-            unsafe {
+    unsafe {
+        let mut frame = core::mem::MaybeUninit::<crate::host::types::CSiftFfiFrame>::uninit();
+        crate::sift_ffi_frame_push(frame.as_mut_ptr(), ptr::null_mut());
+        let ok = sift_rs_col_shred_row_rc(a, values, isnull, row.cast(), first, mcxt, rc);
+        crate::sift_ffi_frame_pop(frame.as_mut_ptr());
+        if !ok {
+            let saved = (*frame.as_ptr()).saved_err;
+            if !saved.is_null() {
                 crate::pg::externs::sift_pg_raise_status(
                     frame.as_mut_ptr().cast(),
                     SiftStatus::ErrInvalidParam,
@@ -522,7 +511,6 @@ pub unsafe extern "C" fn sift_col_shred_row_rc(
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shred_row(
     a: *mut SiftColShredAdapter,
@@ -534,20 +522,18 @@ pub unsafe extern "C" fn sift_col_shred_row(
 ) {
     unsafe { sift_col_shred_row_rc(a, values, isnull, row, first, mcxt, ptr::null_mut()) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_held_int(p: *const c_char, len: u32, out: *mut i64) -> bool {
-    let rc = unsafe { crate::shred::exports::sift_rs_shred_held_int(p, len, out) };
-    if rc < 0 {
-        unsafe {
+    unsafe {
+        let rc = crate::shred::exports::sift_rs_shred_held_int(p, len, out);
+        if rc < 0 {
             crate::pg_rs_call(ptr::null_mut(), |eb| {
                 values::sift_cm_shred_held_int(u64::from(len), eb)
             });
         }
+        rc > 0
     }
-    rc > 0
 }
-
 unsafe extern "C" {
     pub fn sift_r3_int8_out(v: i64, out: *mut *mut c_char, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_r3_arr_iter_next(
@@ -591,7 +577,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe extern "C" {
     pub fn sift_r3_arr_iter_begin(
         arr: *const c_void,

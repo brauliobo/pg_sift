@@ -1,15 +1,3 @@
-//! `src/col/f1/scan/gmem.c` live Rust implementation.
-
-use crate::scan::source::{src_field, src_field_mut};
-use core::cell::Cell;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{AtomicPtr, Ordering};
-use sift_abi::ffi::CRelFileLocator;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::abi::ws::{
     allocset_create, sift_host_current_mcxt, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
 };
@@ -17,6 +5,7 @@ use crate::c::sift_host_hash_bytes_ext;
 use crate::core::{SiftCValsC, SiftColBatchC};
 use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
 use crate::scan::gorder::{gmem_ranges_impl, gord_mem_text_impl, gorder_cx_impl};
+use crate::scan::source::{src_field, src_field_mut};
 use crate::scan::{
     CS_OFF_DVOV, CS_OFF_GB, CS_OFF_GFMEM, CS_OFF_GMEM, CS_OFF_MEM, CS_OFF_NGB, CS_OFF_NMEM,
     CS_OFF_NWTOK, CS_OFF_WTOK, ColGOrdMemC, ColMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF,
@@ -25,11 +14,16 @@ use crate::scan::{
     pfree_try, rel_locator_from_src, sift_cache_adopt_in,
 };
 use crate::wbuf::{SiftCWbufTokenC, cache_create_context_try, mcxt_mem_allocated};
-
+use core::cell::Cell;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicPtr, Ordering};
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 const GKEPT_N: usize = 8;
 const GKEPT_BYTES: usize = 16 << 20;
 const GPART_AFTER: c_int = 3;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct GOrdKept {
@@ -54,7 +48,6 @@ pub struct GOrdKept {
     refs: c_int,
     kept: bool,
 }
-
 struct GOrdPart {
     cx: *mut HostMemCtx,
     used: u64,
@@ -72,7 +65,6 @@ struct GOrdPart {
     pv: *mut GOrdPairC,
     pn: *mut GOrdPairC,
 }
-
 #[derive(Copy, Clone)]
 struct GDirect {
     db: u32,
@@ -82,7 +74,6 @@ struct GDirect {
     tok: u64,
     n: c_int,
 }
-
 static GKEPT_CXT: AtomicPtr<HostMemCtx> = AtomicPtr::new(ptr::null_mut());
 static GKEPT: [AtomicPtr<GOrdKept>; GKEPT_N] = [
     AtomicPtr::new(ptr::null_mut()),
@@ -107,13 +98,11 @@ thread_local! {
         })
     };
 }
-
 #[inline]
 pub(crate) unsafe fn gord_mem_batch(
     src: *const crate::abi::src::SiftColSourceC,
     i: c_int,
 ) -> *const SiftColBatchC {
-    // SAFETY: `src` is valid and `i < nmem + ngb`.
     unsafe {
         let nmem: c_int = src_field(src, CS_OFF_NMEM);
         if i < nmem {
@@ -123,9 +112,7 @@ pub(crate) unsafe fn gord_mem_batch(
         }
     }
 }
-
 pub(crate) unsafe fn gord_mem_rows_impl(src: *const crate::abi::src::SiftColSourceC) -> u64 {
-    // SAFETY: `src` is valid.
     unsafe {
         let total = src_field::<c_int>(src, CS_OFF_NMEM) + src_field::<c_int>(src, CS_OFF_NGB);
         let mut n = 0u64;
@@ -135,7 +122,6 @@ pub(crate) unsafe fn gord_mem_rows_impl(src: *const crate::abi::src::SiftColSour
         n
     }
 }
-
 unsafe fn gord_collect(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -147,7 +133,6 @@ unsafe fn gord_collect(
     pn: *mut GOrdPairC,
     nn: &mut u32,
 ) -> bool {
-    // SAFETY: Pointers are valid.
     unsafe {
         *nv = 0;
         *nn = 0;
@@ -192,7 +177,6 @@ unsafe fn gord_collect(
         true
     }
 }
-
 pub(crate) unsafe fn gord_mem_make_impl(
     leaf: c_int,
     gleaf: c_int,
@@ -204,7 +188,6 @@ pub(crate) unsafe fn gord_mem_make_impl(
     nn: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut ColGOrdMemC, SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         if nn > 1 {
             core::slice::from_raw_parts_mut(pn, nn as usize).sort_unstable();
@@ -225,20 +208,17 @@ pub(crate) unsafe fn gord_mem_make_impl(
         Ok(g)
     }
 }
-
 pub(crate) unsafe fn alloc_pair_scratch(
     nv: usize,
     nn: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut GOrdPairC, *mut GOrdPairC), SiftStatus> {
-    // SAFETY: allocates temporary `GOrdPairC` arrays via `palloc_typed`.
     unsafe {
         let pv = crate::common::palloc_typed::<GOrdPairC>(nv + 1, err)?;
         let pn = crate::common::palloc_typed::<GOrdPairC>(nn + 1, err)?;
         Ok((pv, pn))
     }
 }
-
 pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
     src: *const crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
@@ -253,7 +233,6 @@ pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
     ),
     SiftStatus,
 > {
-    // SAFETY: `src` and `cx` are valid.
     unsafe {
         let nmem: c_int = src_field(src, CS_OFF_NMEM);
         let mem: *const ColMemC = src_field(src, CS_OFF_MEM);
@@ -274,7 +253,6 @@ pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
         Ok((nmem, ncb, ncn, nwtok, ntok))
     }
 }
-
 unsafe fn gord_mem_num(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -284,13 +262,11 @@ unsafe fn gord_mem_num(
     mc: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         let n = gord_mem_rows_impl(src) as usize;
         let (pv, pn) = alloc_pair_scratch(n, n, err)?;
         let (pvp, pnp) = (pv.cast::<c_void>(), pn.cast::<c_void>());
-        let mut nv = 0u32;
-        let mut nn = 0u32;
+        let (mut nv, mut nn) = (0u32, 0u32);
         if !gord_collect(
             src,
             leaf,
@@ -312,13 +288,11 @@ unsafe fn gord_mem_num(
         Ok(true)
     }
 }
-
 fn gkept_victim() -> *mut GOrdKept {
     let mut victim: *mut GOrdKept = ptr::null_mut();
     for slot in &GKEPT {
         let k = slot.load(Ordering::Relaxed);
         if !k.is_null() {
-            // SAFETY: Non-null cache slot points to a live `GOrdKept`.
             unsafe {
                 if (*k).refs == 0 && (victim.is_null() || (*k).used < (*victim).used) {
                     victim = k;
@@ -328,19 +302,15 @@ fn gkept_victim() -> *mut GOrdKept {
     }
     victim
 }
-
 fn gpart_used() -> u64 {
     let p = GPART.load(Ordering::Relaxed);
     if p.is_null() {
         u64::MAX
     } else {
-        // SAFETY: Non-null `GPART` points to a live `GOrdPart`.
         unsafe { (*p).used }
     }
 }
-
 unsafe fn gkept_drop(k: *mut GOrdKept, _err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `k` is a live `GOrdKept`.
     unsafe {
         for slot in &GKEPT {
             if slot.load(Ordering::Relaxed) == k {
@@ -355,9 +325,7 @@ unsafe fn gkept_drop(k: *mut GOrdKept, _err: *mut SiftErrBuf) -> Result<(), Sift
         Ok(())
     }
 }
-
 unsafe fn gpart_free(_err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: Single-threaded PG backend.
     unsafe {
         let p = GPART.swap(ptr::null_mut(), Ordering::Relaxed);
         if !p.is_null() {
@@ -366,9 +334,7 @@ unsafe fn gpart_free(_err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
         Ok(())
     }
 }
-
 unsafe fn gkept_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftStatus> {
-    // SAFETY: Single-threaded PG backend.
     unsafe {
         let mut cxt = GKEPT_CXT.load(Ordering::Relaxed);
         if cxt.is_null() {
@@ -383,27 +349,18 @@ unsafe fn gkept_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftSta
         Ok(cxt)
     }
 }
-
-/// # Safety
-/// Called by the cache eviction callback from C.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_gkept_oldest() -> u64 {
     let victim = gkept_victim();
-    // SAFETY: `victim` is null or valid.
     let v_used = if victim.is_null() {
         u64::MAX
     } else {
-        // SAFETY: `victim` is valid and non-null per caller contract.
         unsafe { (*victim).used }
     };
     v_used.min(gpart_used())
 }
-
-/// # Safety
-/// Called by the cache eviction callback from C; returns the context to delete in C (or NULL).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_gkept_evict_pick(evicted: *mut bool) -> *mut HostMemCtx {
-    // SAFETY: Single-threaded PG backend.
     unsafe {
         let victim = gkept_victim();
         let p = GPART.load(Ordering::Relaxed);
@@ -431,9 +388,7 @@ pub unsafe extern "C" fn sift_rs_gkept_evict_pick(evicted: *mut bool) -> *mut Ho
         ptr::null_mut()
     }
 }
-
 unsafe extern "C" fn gkept_cb_release(arg: *mut c_void) {
-    // SAFETY: `arg` is a valid `GOrdKept`.
     unsafe {
         let k = arg as *mut GOrdKept;
         (*k).refs -= 1;
@@ -442,13 +397,11 @@ unsafe extern "C" fn gkept_cb_release(arg: *mut c_void) {
         }
     }
 }
-
 pub(crate) unsafe fn gkept_use_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     k: *mut GOrdKept,
     err: *mut SiftErrBuf,
 ) -> Result<*mut ColGOrdMemC, SiftStatus> {
-    // SAFETY: `src` and `k` are valid.
     unsafe {
         let gcx = gorder_cx_impl(src, err)?;
         check_status(sift_host_mcxt_register_cb(
@@ -462,9 +415,7 @@ pub(crate) unsafe fn gkept_use_impl(
         Ok((*k).g)
     }
 }
-
 unsafe fn gkept_named(src: *const crate::abi::src::SiftColSourceC) -> bool {
-    // SAFETY: `src` is valid.
     unsafe {
         !src_field::<*const SiftCWbufTokenC>(src, CS_OFF_WTOK).is_null()
             && src_field::<c_int>(src, CS_OFF_NWTOK) > 0
@@ -472,7 +423,6 @@ unsafe fn gkept_named(src: *const crate::abi::src::SiftColSourceC) -> bool {
             && src_field::<c_int>(src, CS_OFF_NGB) == 0
     }
 }
-
 unsafe fn gkept_find(
     src: *const crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -480,7 +430,6 @@ unsafe fn gkept_find(
     gval: i64,
     collid: u32,
 ) -> *mut GOrdKept {
-    // SAFETY: `src` is valid.
     unsafe {
         if !gkept_named(src) {
             return ptr::null_mut();
@@ -517,14 +466,12 @@ unsafe fn gkept_find(
         ptr::null_mut()
     }
 }
-
 unsafe fn gkept_extend_in(
     src: *mut crate::abi::src::SiftColSourceC,
     k: &mut GOrdKept,
     ncx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `src`, `k`, `ncx` are valid.
     unsafe {
         let g = k.g;
         if !(*g).ent.is_null() || !(*g).str_arr.is_null() {
@@ -551,8 +498,7 @@ unsafe fn gkept_extend_in(
             return Ok(fresh == 0);
         }
         let (pv, pn) = alloc_pair_scratch(fresh as usize, fresh as usize, err)?;
-        let mut nv = 0u32;
-        let mut nn = 0u32;
+        let (mut nv, mut nn) = (0u32, 0u32);
         if !gord_collect(src, k.leaf, k.gleaf, k.gval, cov, pv, &mut nv, pn, &mut nn) {
             return Ok(false);
         }
@@ -569,8 +515,7 @@ unsafe fn gkept_extend_in(
             }
             *add.add(d as usize) += 1;
         }
-        let nnull = (*g).n - (*g).nvals;
-        let newn = (*g).n + nv + nn;
+        let (nnull, newn) = ((*g).n - (*g).nvals, (*g).n + nv + nn);
         let nbstart = crate::common::alloc_zero_in_typed::<u32>(ncx, nb + 2, err)?;
         let nbdone = crate::common::alloc_zero_in_typed::<bool>(ncx, nb + 1, err)?;
         let nraw = crate::common::alloc_in_typed::<GOrdPairC>(
@@ -646,17 +591,14 @@ unsafe fn gkept_extend_in(
         Ok(true)
     }
 }
-
 unsafe fn gkept_extend(
     src: *mut crate::abi::src::SiftColSourceC,
     k: *mut GOrdKept,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `src` and `k` are valid.
     unsafe {
         let cur = sift_host_current_mcxt();
-        let mut ncx = ptr::null_mut();
-        let mut tmp = ptr::null_mut();
+        let (mut ncx, mut tmp) = (ptr::null_mut(), ptr::null_mut());
         check_status(cache_create_in_try(
             cur,
             c"sift cache write buffer order extension".as_ptr(),
@@ -679,6 +621,5 @@ unsafe fn gkept_extend(
         res
     }
 }
-
 mod part;
 pub(crate) use part::*;

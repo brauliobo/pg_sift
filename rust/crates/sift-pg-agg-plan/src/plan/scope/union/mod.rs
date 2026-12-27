@@ -1,31 +1,8 @@
-//! Rust planner & executor replacing `src/host_pg/agg_plan_scope_union_semi_probe.c`.
-//!
-//! Owns `UnionSemiProbeRt` inside PG's `es_query_cxt` via `sift_rs_own`, ensuring
-//! zero memory leaks even on query abort (`ereport(ERROR)`).
 #![allow(dead_code)]
-
 #[cfg(feature = "host-pg")]
 pub mod exec;
-
-use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_col_api::SIFT_SCOPE_JOURNALS;
-use sift_host::SiftError;
-use sift_scope_plan::union_probe::Membership;
-use sift_scope_plan::union_probe::check_union_probe_cost;
-use sift_scope_plan::union_probe::estimate_union_probe_rows;
-use sift_scope_plan::union_probe::find_index_attno;
-use sift_scope_plan::union_probe::i64_eq_func;
-use sift_scope_plan::union_probe::i64_fits_type;
-use sift_scope_plan::union_probe::member_lookup;
-use sift_scope_plan::union_probe::orient_union_semi_join;
-use sift_scope_plan::union_probe::plan_pair_probe;
-use sift_scope_plan::union_probe::probes_before_load;
-
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
+use crate::plan::consts::{OID_INT2, OID_INT4, OID_INT8};
 use crate::plan::join::lookup_found::CSiftConnKeys;
 use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;
 use crate::plan::scope::matching::{key_clause, scope_quals};
@@ -39,11 +16,17 @@ use crate::plan::scope::union_probe::{
     sift_agg_scope_match_union_probe, sift_agg_scope_union_probe_close,
     sift_agg_scope_union_probe_has_member, sift_agg_scope_union_probe_open, union_ix_cache_inval,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
 use sift_abi::ffi::CSiftConnStamp;
-
-use crate::plan::consts::OID_INT2;
-use crate::plan::consts::OID_INT4;
-use crate::plan::consts::OID_INT8;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_col_api::SIFT_SCOPE_JOURNALS;
+use sift_host::SiftError;
+use sift_scope_plan::union_probe::{
+    Membership, check_union_probe_cost, estimate_union_probe_rows, find_index_attno, i64_eq_func,
+    i64_fits_type, member_lookup, orient_union_semi_join, plan_pair_probe, probes_before_load,
+};
 const OID_OID: u32 = 26;
 use crate::abi::consts::BTREE_AM_OID;
 const ACCESS_METHOD_REL_ID: u64 = 2601;
@@ -52,7 +35,6 @@ const OPCLASS_REL_ID: u64 = 2616;
 const OPFAMILY_REL_ID: u64 = 2753;
 const RELATION_REL_ID: u64 = 1259;
 const UNION_MEMO_N: usize = 8;
-
 /// C-ABI mirror of `UnionMemberMemo` in `agg_plan_pg_scope.c`.
 #[repr(C)]
 #[derive(Debug)]
@@ -67,7 +49,6 @@ pub struct CUnionMemberMemo {
     n: u32,
     members: *mut i64,
 }
-
 #[derive(Debug)]
 pub struct UnionSemiProbeRt {
     outer_ps: u64,
@@ -83,20 +64,15 @@ pub struct UnionSemiProbeRt {
     probed: u64,
     recalled: bool,
 }
-
 unsafe extern "C" fn drop_union_probe_rt(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: allocated by `Box::into_raw` in `union_begin`.
         drop(unsafe { Box::from_raw(ptr.cast::<UnionSemiProbeRt>()) });
     }
 }
-
-/// Callback invoked from `agg_plan_pg_scope.c::union_ix_inval_cb`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_union_ix_cache_inval_cb() {
     union_ix_cache_inval();
 }
-
 #[inline]
 fn datum_to_i64(val: u64, typid: u32) -> Option<i64> {
     match typid {
@@ -106,7 +82,6 @@ fn datum_to_i64(val: u64, typid: u32) -> Option<i64> {
         _ => None,
     }
 }
-
 #[inline]
 fn i64_to_datum(v: i64, typid: u32) -> u64 {
     match typid {
@@ -116,9 +91,7 @@ fn i64_to_datum(v: i64, typid: u32) -> u64 {
         _ => 0,
     }
 }
-
 /* ---- Direct helpers called by `scope_union_probe.rs` ---- */
-
 pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut c_void, SiftError> {
     let ix = cat(3, u64::from(scope_ix), 2, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
     if ix == 0 {
@@ -131,7 +104,6 @@ pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut c_void, SiftError> {
     }
     Ok(u2p(ix))
 }
-
 pub fn union_find_rev_idx(
     relid: u32,
     lead_attno: i16,
@@ -167,11 +139,9 @@ pub fn union_find_rev_idx(
     let _ = cat(3, rel, 8, 0, &[PG_LOCK_ACCESS_SHARE])?;
     Ok(best)
 }
-
 pub fn union_init_qual(pred: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(u2p(exec(2, p2u(pred), 0, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0]))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn union_probe_pair(
     heap: *mut HostRel,
@@ -215,92 +185,90 @@ pub fn union_probe_pair(
     )?[0];
     Ok(found != 0)
 }
-
 pub fn union_probe_twohop(
     pr: *const CSiftScopeUnionProbe,
     member: i64,
     econtext: *mut sift_abi::PgExprContext,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `pr` is valid readable `CSiftScopeUnionProbe`.
-    let p = unsafe { &*pr };
-    if p.via_idx.is_null() {
-        return Ok(false);
-    }
-    let leg = &p.legs[1];
-    let meta = cat(3, p2u(p.via_idx), 4, 2, &[])?;
-    let nkey = ((meta[2] >> 8) & 0xFFFF) as usize;
-    let imem = if meta[3] != 0 {
-        let ik = unsafe { crate::guard::opt_slice(u2p::<i16>(meta[3]), nkey) };
-        find_index_attno(ik, leg.via_member)
-    } else {
-        0
-    };
-    let eq_fn = i64_eq_func(p.via_mtype);
-    if imem != 1 || eq_fn == 0 || !i64_fits_type(member, p.via_mtype) {
-        return Ok(false);
-    }
-    let r = exec(
-        3,
-        p2u(p.via_rel),
-        p2u(p.via_idx),
-        0,
-        &[
-            1,
-            imem as u64,
-            u64::from(eq_fn),
-            i64_to_datum(member, p.via_mtype),
+    unsafe {
+        let p = &*pr;
+        if p.via_idx.is_null() {
+            return Ok(false);
+        }
+        let leg = &p.legs[1];
+        let meta = cat(3, p2u(p.via_idx), 4, 2, &[])?;
+        let nkey = ((meta[2] >> 8) & 0xFFFF) as usize;
+        let imem = if meta[3] != 0 {
+            let ik = crate::guard::opt_slice(u2p::<i16>(meta[3]), nkey);
+            find_index_attno(ik, leg.via_member)
+        } else {
+            0
+        };
+        let eq_fn = i64_eq_func(p.via_mtype);
+        if imem != 1 || eq_fn == 0 || !i64_fits_type(member, p.via_mtype) {
+            return Ok(false);
+        }
+        let r = exec(
+            3,
+            p2u(p.via_rel),
+            p2u(p.via_idx),
             0,
-            0,
-            0,
-            p2u(snap),
-        ],
-    )?;
-    let (sc, slot) = (r[0], r[1]);
-    let mut found = false;
-    while exec(3, sc, slot, 0, &[0, 0, 0, 0, 0, 0, 0, 1])?[0] != 0 {
-        if !p.via_pred_state.is_null() && !econtext.is_null() {
-            let ok = exec(
-                2,
-                p2u(p.via_pred_state),
-                p2u(econtext),
+            &[
+                1,
+                imem as u64,
+                u64::from(eq_fn),
+                i64_to_datum(member, p.via_mtype),
                 0,
-                &[slot, 0, 0, 0, 0, 0, 0, 7],
-            )?[0];
-            if ok == 0 {
+                0,
+                0,
+                p2u(snap),
+            ],
+        )?;
+        let (sc, slot) = (r[0], r[1]);
+        let mut found = false;
+        while exec(3, sc, slot, 0, &[0, 0, 0, 0, 0, 0, 0, 1])?[0] != 0 {
+            if !p.via_pred_state.is_null() && !econtext.is_null() {
+                let ok = exec(
+                    2,
+                    p2u(p.via_pred_state),
+                    p2u(econtext),
+                    0,
+                    &[slot, 0, 0, 0, 0, 0, 0, 7],
+                )?[0];
+                if ok == 0 {
+                    continue;
+                }
+            }
+            let ga = exec(2, slot, 6, 2, &[leg.via_join as u64])?;
+            if ga[1] != 0 {
                 continue;
             }
+            let Some(via_val) = datum_to_i64(ga[0], p.via_vtype) else {
+                continue;
+            };
+            if union_probe_pair(
+                p.leg1_rel.cast(),
+                p.leg1_idx,
+                leg.member,
+                via_val,
+                p.l1_vtype,
+                leg.key,
+                p.target_key,
+                p.l1_ktype,
+                snap,
+            )? {
+                found = true;
+                break;
+            }
         }
-        let ga = exec(2, slot, 6, 2, &[leg.via_join as u64])?;
-        if ga[1] != 0 {
-            continue;
-        }
-        let Some(via_val) = datum_to_i64(ga[0], p.via_vtype) else {
-            continue;
-        };
-        if union_probe_pair(
-            p.leg1_rel.cast(),
-            p.leg1_idx,
-            leg.member,
-            via_val,
-            p.l1_vtype,
-            leg.key,
-            p.target_key,
-            p.l1_ktype,
-            snap,
-        )? {
-            found = true;
-            break;
-        }
+        let _ = exec(3, sc, slot, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?;
+        Ok(found)
     }
-    let _ = exec(3, sc, slot, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?;
-    Ok(found)
 }
-
 pub fn union_match_precheck(
     subq: *const c_void,
 ) -> Result<Option<(u32, bool, u64, u64, u32)>, SiftError> {
-    // Register syscache invalidation callbacks once and read catalog/inval state.
     let _ = cat(3, 0, 101, 4, &[])?;
     let ci = cat(3, 0, 100, 4, &[])?;
     let scope_am = ci[0] as u32;
@@ -315,7 +283,6 @@ pub fn union_match_precheck(
     let memo = cat(5, 0, 3, 2, &[])?;
     Ok(Some((scope_am, memo[0] != 0, memo[1], ci[2], ci[3] as u32)))
 }
-
 fn depend_refs_step(
     drel: u64,
     ref_class: u64,
@@ -334,7 +301,6 @@ fn depend_refs_step(
     }
     Ok(out)
 }
-
 pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
     let drel = cat(3, DEPEND_REL_ID, 0, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
     let opfams = cat(
@@ -359,15 +325,13 @@ pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
     list_free(cands)?;
     Ok(verified)
 }
-
 fn extract_union_key_const(
     matched: u64,
     leg: &CSiftScopeLeg,
 ) -> Result<Option<(i64, u32)>, SiftError> {
     let jt = pg(8, matched, 0, 0)?[2];
     let quals = scope_quals(pg(7, jt, 0, 13)?[1])?;
-    let mut kexpr = 0u64;
-    let mut found = false;
+    let (mut kexpr, mut found) = (0u64, false);
     for i in 0..list_len(quals)? {
         let mut k = 0u64;
         if !key_clause(list_nth(quals, i)?, 1, leg.key, &mut k)? {
@@ -389,46 +353,47 @@ fn extract_union_key_const(
     let ty = kc[1] as u32;
     Ok(datum_to_i64(kc[2], ty).map(|v| (v, ty)))
 }
-
 pub fn union_try_match_ix(
     subq: *const c_void,
     scope_am: u32,
     ix_oid: u32,
 ) -> Result<Option<(i32, i64, u32, u32)>, SiftError> {
-    let ix = cat(3, u64::from(ix_oid), 4, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
-    if ix == 0 {
-        return Ok(None);
-    }
-    let meta = cat(3, ix, 4, 2, &[])?;
-    let mut out = None;
-    if (meta[1] as u8) == b'i' && meta[0] as u32 == scope_am && (meta[2] & 1) != 0 {
-        let nspecs = cat(5, ix, 19, 4, &[])?[0] as i32;
-        let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
-        for ord in 0..nspecs {
-            let nlegs = cat(5, ix, 17, 4, &[ord as u64, p2u(legs.as_mut_ptr())])?[0] as i32;
-            if nlegs != 2 {
-                continue;
-            }
-            let mut why = ptr::null();
-            let matched =
-                unsafe { sift_agg_scope_match_two_paths(subq, legs.as_ptr(), true, &mut why) };
-            if matched.is_null() {
-                continue;
-            }
-            let Some((kv, kty)) = extract_union_key_const(p2u(matched), &legs[0])? else {
-                continue;
-            };
-            if legs[0].btree == 0
-                || legs[1].btree == 0
-                || legs[1].via_rel == 0
-                || union_find_rev_idx(legs[1].via_rel, legs[1].via_member, legs[1].via_pred)? == 0
-            {
-                continue;
-            }
-            out = Some((ord, kv, kty, legs[1].via_rel));
-            break;
+    unsafe {
+        let ix = cat(3, u64::from(ix_oid), 4, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
+        if ix == 0 {
+            return Ok(None);
         }
+        let meta = cat(3, ix, 4, 2, &[])?;
+        let mut out = None;
+        if (meta[1] as u8) == b'i' && meta[0] as u32 == scope_am && (meta[2] & 1) != 0 {
+            let nspecs = cat(5, ix, 19, 4, &[])?[0] as i32;
+            let mut legs: [CSiftScopeLeg; 2] = MaybeUninit::zeroed().assume_init();
+            for ord in 0..nspecs {
+                let nlegs = cat(5, ix, 17, 4, &[ord as u64, p2u(legs.as_mut_ptr())])?[0] as i32;
+                if nlegs != 2 {
+                    continue;
+                }
+                let mut why = ptr::null();
+                let matched = sift_agg_scope_match_two_paths(subq, legs.as_ptr(), true, &mut why);
+                if matched.is_null() {
+                    continue;
+                }
+                let Some((kv, kty)) = extract_union_key_const(p2u(matched), &legs[0])? else {
+                    continue;
+                };
+                if legs[0].btree == 0
+                    || legs[1].btree == 0
+                    || legs[1].via_rel == 0
+                    || union_find_rev_idx(legs[1].via_rel, legs[1].via_member, legs[1].via_pred)?
+                        == 0
+                {
+                    continue;
+                }
+                out = Some((ord, kv, kty, legs[1].via_rel));
+                break;
+            }
+        }
+        let _ = cat(3, ix, 8, 0, &[PG_LOCK_ACCESS_SHARE])?;
+        Ok(out)
     }
-    let _ = cat(3, ix, 8, 0, &[PG_LOCK_ACCESS_SHARE])?;
-    Ok(out)
 }

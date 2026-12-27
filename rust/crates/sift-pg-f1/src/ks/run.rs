@@ -1,12 +1,14 @@
-//! Live C-ABI cutover for `src/col/keystore/run.c` read/lookup/word-codes paths,
-//! backed by `sift-keystore`.
-
 use crate::common::host_out;
+use crate::common::{corrupt_other_err, err_from_buf};
+use crate::common::{pg_alloc_u8 as pg_alloc, pg_free};
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::ks::view::{
+    KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop,
+};
+use crate::store::types::CSiftSegEntry;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_base::host_result;
-
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::VRunHead;
 use sift_keystore::run_ops::{
@@ -14,73 +16,47 @@ use sift_keystore::run_ops::{
     word_slot_capacity,
 };
 use sift_keystore::view::RunKey;
-
-use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::pg_free;
-use crate::common::{corrupt_other_err, err_from_buf};
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::ks::view::{
-    KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop,
-};
-use crate::store::types::CSiftSegEntry;
-
+use sift_pg_base::host_result;
 pub(crate) use sift_pg_col::host::types::{
     CDICT_HEADER_U32S, CDictInfo, CDirSnapView, VRUN_HEAD_SIZE,
 };
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
-
 use crate::host::sift_member_hash_bytes;
-
 #[inline]
 pub unsafe fn sift_cdict_str(dict: *const c_void, code: u32, len_out: *mut u32) -> *const c_char {
-    // SAFETY: caller upholds `sift_cdict_str` pointer contract.
     unsafe { crate::table::col::dict_order::sift_cdict_str(dict.cast(), code, len_out) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_cdict_find_ordered(dict: *mut c_void, s: *const c_char, len: u32) -> i64 {
-    // SAFETY: caller upholds `sift_cdict_find_ordered` pointer contract.
     unsafe { crate::table::col::dict_order::sift_cdict_find_ordered(dict.cast(), s, len) }
 }
-
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `ok` and `eb` are valid stack locals.
     let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
     st == SiftStatus::Ok && ok
 }
-
 use crate::col::ks::{
     sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_dir_read_try,
     sift_ks_member_hash_bits, sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try,
     sift_ks_rel_info, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
 };
 pub(crate) use crate::col::ks::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
-
 use crate::pg::externs::sift_host_pg_mcxt_delete;
-
 pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: `cx` is null or valid `MemoryContext`; `sift_host_pg_mcxt_delete` uses `SIFT_HOST_TRY`.
     let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
 }
-
 pub(crate) fn rel_name(rel: *mut HostRel) -> String {
-    let mut oid = 0u32;
-    let mut file = 0u32;
+    let (mut oid, mut file) = (0u32, 0u32);
     let mut buf = [0u8; 128];
-    // SAFETY: reads relation identity and name into stack buffer.
     unsafe { sift_ks_rel_info(rel, &mut oid, &mut file, buf.as_mut_ptr(), buf.len()) };
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
-
 fn rel_key(rel: *mut HostRel, epoch: u64, generation: u64) -> RunKey {
-    let mut oid = 0u32;
-    let mut file = 0u32;
+    let (mut oid, mut file) = (0u32, 0u32);
     let mut buf = [0u8; 1];
-    // SAFETY: reads OID and relNumber.
     unsafe { sift_ks_rel_info(rel, &mut oid, &mut file, buf.as_mut_ptr(), 0) };
     RunKey {
         epoch,
@@ -89,11 +65,9 @@ fn rel_key(rel: *mut HostRel, epoch: u64, generation: u64) -> RunKey {
         rel_file: file,
     }
 }
-
 pub(crate) fn ks_corrupt(rel: *mut HostRel, what: &str) -> sift_host::SiftError {
     corrupt_other_err(format!("scope key store \"{}\": {what}", rel_name(rel)))
 }
-
 pub(crate) fn dir_runs(
     rel: *mut HostRel,
     segs: &[CSiftSegEntry],
@@ -101,19 +75,15 @@ pub(crate) fn dir_runs(
 ) -> Result<Vec<CSiftSegEntry>, sift_host::SiftError> {
     collect_epoch_runs(segs, epoch).map_err(|msg| ks_corrupt(rel, msg))
 }
-
 pub(crate) fn is_uninitialized(ks: &RsKeyStore) -> Result<bool, sift_host::SiftError> {
     if ks.total != 0 {
         return Ok(false);
     }
-    // SAFETY: SIFT_HOST_TRY-guarded check.
     host_out(false, |output, err| unsafe {
         sift_ks_rel_uninitialized_try(ks.rel, output, err)
     })
 }
-
 pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let empty = is_uninitialized(ks)?;
         let mut snap = CDirSnapView {
@@ -141,12 +111,10 @@ pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_hos
         Ok(snap)
     }
 }
-
 pub(crate) fn load_run(
     ks: &mut RsKeyStore,
     e: &CSiftSegEntry,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let key = rel_key(ks.rel, ks.epoch, e.generation);
         let cached = ks.get_cached(key);
@@ -199,30 +167,26 @@ pub(crate) fn load_run(
         Ok(dict)
     }
 }
-
 pub(crate) fn get_string(
     ks: &mut RsKeyStore,
     code: u32,
     len_out: &mut u32,
 ) -> Result<*const c_char, sift_host::SiftError> {
-    if u64::from(code) >= ks.total {
-        let snap = refresh_view(ks)?;
-        // SAFETY: frees directory snapshot.
-        unsafe { sift_ks_dir_free(snap.snap) };
+    unsafe {
+        if u64::from(code) >= ks.total {
+            let snap = refresh_view(ks)?;
+            sift_ks_dir_free(snap.snap);
+        }
+        if u64::from(code) >= ks.total {
+            return Err(ks_corrupt(ks.rel, "a code is past the codes of the store"));
+        }
+        let idx = find_run_for_code(&ks.runs, u64::from(code));
+        let e = ks.runs[idx];
+        let dict = load_run(ks, &e)?;
+        let local = (u64::from(code) - e.sum_dl) as u32;
+        Ok(sift_cdict_str(dict, local, len_out))
     }
-    if u64::from(code) >= ks.total {
-        return Err(ks_corrupt(ks.rel, "a code is past the codes of the store"));
-    }
-    let idx = find_run_for_code(&ks.runs, u64::from(code));
-    let e = ks.runs[idx];
-    let dict = load_run(ks, &e)?;
-    let local = (u64::from(code) - e.sum_dl) as u32;
-    // SAFETY: `dict` is valid and `local < dict.n`.
-    Ok(unsafe { sift_cdict_str(dict, local, len_out) })
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_open_epoch`.
 pub unsafe extern "C" fn sift_rs_ks_open_epoch(
     store: u32,
     lock: i32,
@@ -230,7 +194,6 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -246,7 +209,6 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
                     sift_rs_ks_view_drop(ks);
                     let mut eb3 = SiftErrBuf::zeroed();
                     let _ = sift_ks_close_rel_try(rel, view_cx, &mut eb3);
-
                     return Err(err_from_buf(st2, &eb2));
                 }
                 *out = ks;
@@ -256,70 +218,54 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
         }
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_close`.
 pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
-    if ks_ptr.is_null() {
-        return Ok(());
+    unsafe {
+        if ks_ptr.is_null() {
+            return Ok(());
+        }
+        let (rel, view_cx) = {
+            let ks = &*ks_ptr.cast::<RsKeyStore>();
+            (ks.rel, ks.view_cx)
+        };
+        host_result!(sift_ks_close_rel_try(rel, view_cx))
     }
-    // SAFETY: `ks_ptr` is a live `RsKeyStore` owned by `view_cx`.
-    let (rel, view_cx) = unsafe {
-        let ks = &*ks_ptr.cast::<RsKeyStore>();
-        (ks.rel, ks.view_cx)
-    };
-    // SAFETY: deletes `view_cx` (triggering `sift_rs_ks_view_drop`) and closes `rel`.
-    unsafe { host_result!(sift_ks_close_rel_try(rel, view_cx)) }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_refresh`.
 pub unsafe fn sift_rs_ks_refresh(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-    let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-    let snap = refresh_view(ks)?;
-    // SAFETY: frees snapshot.
-    unsafe { sift_ks_dir_free(snap.snap) };
-    Ok(())
+    unsafe {
+        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+        let snap = refresh_view(ks)?;
+        sift_ks_dir_free(snap.snap);
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_string`.
 pub unsafe fn sift_rs_ks_string(
     ks_ptr: *mut c_void,
     code: u32,
     len_out: *mut u32,
     str_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-    let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-    let mut len = 0u32;
-    let s = get_string(ks, code, &mut len)?;
-    // SAFETY: output pointers are valid.
     unsafe {
+        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+        let mut len = 0u32;
+        let s = get_string(ks, code, &mut len)?;
         *len_out = len;
         *str_out = s;
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_find_code`.
 pub unsafe fn sift_rs_ks_find_code(
     ks_ptr: *mut c_void,
     s: *const c_char,
     len: u32,
     code_out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ks = &mut *ks_ptr.cast::<RsKeyStore>();
         if !ks.has_runs {
             let snap = refresh_view(ks)?;
             sift_ks_dir_free(snap.snap);
         }
-        let nruns = ks.runs.len();
-        let mut found = -1i64;
+        let (nruns, mut found) = (ks.runs.len(), -1i64);
         for i in (0..nruns).rev() {
             let e = ks.runs[i];
             let d = load_run(ks, &e)?;
@@ -333,9 +279,6 @@ pub unsafe fn sift_rs_ks_find_code(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_word_codes`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_ks_word_codes(
     ks_ptr: *mut c_void,
@@ -349,7 +292,6 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
     room_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -381,14 +323,12 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
                     sift_ks_cdict_info(d, &mut info);
                     let cap_slots = word_slot_capacity(info.n);
                     let bytes = cap_slots * size_of::<u32>();
-
                     let pinned = ks.pinned_words();
                     let (mut slots, cached_bits) = pinned.unwrap_or((ptr::null_mut(), 0));
                     let mut kept_in_pin =
                         pinned.is_some() && !slots.is_null() && cached_bits == bits;
                     let dict_hash = |c: u32| -> u64 {
                         let mut slen = 0u32;
-
                         let s = sift_cdict_str(d, c, &mut slen);
                         sift_member_hash_bytes(s, slen)
                     };
@@ -410,7 +350,6 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
                             }
                         }
                     }
-
                     let slots_sl = opt_slice(slots, cap_slots);
                     let probe_res = probe_word_slots(
                         slots_sl,
@@ -441,7 +380,6 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
                             }
                             *(*out_ptr).add(nout as usize) = global_code;
                             *nout_ptr = nout + 1;
-
                             Ok(true)
                         },
                     );
@@ -452,17 +390,14 @@ pub unsafe extern "C" fn sift_rs_ks_word_codes(
                         room = false;
                     }
                 }
-
                 *all_matched_out = hits == nwords;
                 *room_out = room;
-
                 Ok(())
             };
             sift_pg_base::guard::run_ffi(err, _f)
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_run_cache_bytes(
     cdict_struct_bytes: usize,
@@ -471,7 +406,6 @@ pub extern "C" fn sift_rs_ks_run_cache_bytes(
 ) -> usize {
     sift_keystore::run_ops::run_cache_estimate_bytes(cdict_struct_bytes, n_codes, str_bytes)
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_is_store_rel(
     relkind: core::ffi::c_char,
@@ -480,9 +414,6 @@ pub extern "C" fn sift_rs_ks_is_store_rel(
 ) -> bool {
     sift_keystore::run_ops::is_keystore_rel(relkind as u8, relam, ks_am)
 }
-
-/// # Safety
-/// `cand` and `cur_name` must be valid NUL-terminated C strings.
 pub unsafe extern "C" fn sift_rs_ks_name_matches(
     was_nsp: u32,
     target_nsp: u32,
@@ -492,7 +423,6 @@ pub unsafe extern "C" fn sift_rs_ks_name_matches(
     if cand.is_null() || cur_name.is_null() {
         return false;
     }
-    // SAFETY: caller passes valid NUL-terminated C strings.
     let (a, b) = unsafe {
         (
             core::ffi::CStr::from_ptr(cand).to_str().unwrap_or(""),

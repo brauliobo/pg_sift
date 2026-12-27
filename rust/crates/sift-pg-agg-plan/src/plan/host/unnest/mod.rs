@@ -2,25 +2,19 @@
 pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
-
-use crate::plan::host::inlines::{pack, read_fields};
-use crate::plan::host::inspect;
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::plan::host::client::{fd_batch, fd_get, list_length, list_ptr, node_tags, read};
 use crate::plan::host::fields::*;
+use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::inspect;
 use crate::plan::unnest::host::SiftUnPgNode;
-
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_host::SiftError;
 #[inline]
 pub fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
-
 pub use crate::pg::p2u;
-
 fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
     let field_ptr = |id| u2p(fd_get(n, id));
     let plan_sk = match plan_tag {
@@ -124,7 +118,6 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
         out.tag = 44;
     }
 }
-
 pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, SiftError> {
     let mut out = SiftUnPgNode::default();
     if n.is_null() {
@@ -345,13 +338,11 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
     }
     Ok(out)
 }
-
 enum NodeField {
     Int(u16),
     Oid(u16),
     Ptr(u16),
 }
-
 fn decode<const N: usize>(
     n: *const c_void,
     out: &mut SiftUnPgNode,
@@ -376,7 +367,6 @@ fn decode<const N: usize>(
         }
     }
 }
-
 const UNNEST_QUERY_TREE_FIELDS: [u16; 8] = [
     FD_QUERY_COMMANDTYPE,
     FD_QUERY_JOINTREE,
@@ -423,7 +413,6 @@ const RTE_CONTENT_FIELDS: [u16; 8] = [
     FD_RANGETBLENTRY_ALIAS,
     FD_RANGETBLENTRY_EREF,
 ];
-
 use NodeField::*;
 const PARAM_NODE: [NodeField; 5] = [
     Int(FD_PARAM_PARAMKIND),

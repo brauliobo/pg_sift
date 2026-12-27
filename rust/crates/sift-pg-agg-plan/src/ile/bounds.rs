@@ -1,21 +1,5 @@
-//! Rust implementation of `agg_exec_inset_bounds.c` (`agg/inset/bounds_host.c`
-//! and `agg/exists_raise.c`), backed by `sift_col_am::bounds_eval` and
-//! `sift_agg_vexpr::exists_raise_ops`.
-
 use super::native;
 use crate::abi::consts::RTE_SUBQUERY;
-use crate::ile::leaf;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-
-use sift_abi::pg::{
-    BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, FIRST_NORMAL_OID, INT2OID, INT4OID,
-    INT8OID, INTERVALOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
-use sift_col_am::bounds_eval::{BoundsHost, IRange};
-use sift_host::SiftError;
-
 use crate::guard::opt_slice;
 use crate::hooks::{pg_bool, pg_i64, pg_op};
 use crate::hooks::{
@@ -24,28 +8,23 @@ use crate::hooks::{
     sift_rs_int_type_range, sift_rs_interval_day_bounds, sift_rs_parse_iso_date,
     sift_rs_trunc_unit_back_days, sift_rs_ts_apply_strat,
 };
+use crate::ile::leaf;
+use crate::ile::pg::{
+    TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_OPEXPR, TAG_SQL_VALUE_FUNC, TAG_VAR,
+    cstr_ref, expr_type, list_append, list_len, list_nth, node_tag, pg_free, ptr_u64, u64_ptr,
+};
 use crate::ile_pg_entry;
-
-use crate::ile::pg::TAG_COERCE_VIA_IO;
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_FUNCEXPR;
-use crate::ile::pg::TAG_LIST;
-use crate::ile::pg::TAG_OPEXPR;
-use crate::ile::pg::TAG_SQL_VALUE_FUNC;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::cstr_ref;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::pg_free;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::u64_ptr;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{
+    BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, FIRST_NORMAL_OID, INT2OID, INT4OID,
+    INT8OID, INTERVALOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
+};
+use sift_col_am::bounds_eval::{BoundsHost, IRange};
+use sift_host::SiftError;
+use sift_pg_agg_exec::shared::fields;
 const F_DATERANGE_DATE_DATE: u32 = 3941;
 const F_DATERANGE_DATE_DATE_TEXT: u32 = 3942;
-
 pub fn append_and_quals_impl(
     mut q: *mut sift_abi::PgList,
     n: *mut c_void,
@@ -68,14 +47,12 @@ pub fn append_and_quals_impl(
     }
     Ok(list_append(q, n)?.cast())
 }
-
 pub unsafe extern "C" fn agg_append_and_quals(
     q: *mut sift_abi::PgList,
     n: *mut c_void,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { append_and_quals_impl(q, n) })
 }
-
 pub fn const_iso_date_impl(n: *const c_void) -> Result<Option<(bool, i32)>, SiftError> {
     if n.is_null() || node_tag(n)? != TAG_CONST {
         return Ok(None);
@@ -94,27 +71,9 @@ pub fn const_iso_date_impl(n: *const c_void) -> Result<Option<(bool, i32)>, Sift
     }
     let tw = native::literal_raw(n as *mut _, 7, 0)?;
     let mut out = 0i32;
-    // SAFETY: `tw[0]` has `tw[1]` readable bytes from `DatumGetTextPP`.
     let ok = unsafe { sift_rs_parse_iso_date(u64_ptr(tw[0]), tw[1] as c_int, &mut out) };
     Ok(ok.then_some((false, out)))
 }
-
-pub unsafe fn agg_const_iso_date(n: *const c_void, out: *mut i32, is_null: *mut bool) -> bool {
-    ile_pg_entry!(false, {
-        let Some((nul, d)) = const_iso_date_impl(n)? else {
-            return Ok(false);
-        };
-        // SAFETY: `out` and `is_null` are nullable or writable.
-        unsafe {
-            if !nul && !out.is_null() {
-                *out = d;
-            }
-            sift_pg_base::guard::write_opt(is_null, nul);
-        }
-        Ok(true)
-    })
-}
-
 fn same_date_var(n: u64, v: u64) -> Result<bool, SiftError> {
     if node_tag(u64_ptr(n))? != TAG_VAR {
         return Ok(false);
@@ -131,8 +90,6 @@ fn same_date_var(n: u64, v: u64) -> Result<bool, SiftError> {
     let vn = leaf::nulling_rels(v)?;
     native::expression_bool(an, 7, vn)
 }
-
-/// Extracts the `vatt`-th column `Const` from a `VALUES` row, returning `(consttype, isnull, node)`.
 fn values_row_const(
     row: *mut sift_abi::PgList,
     vatt: i16,
@@ -147,7 +104,6 @@ fn values_row_const(
     let kv = pg_op(11, ptr_u64(c), 0, 0)?;
     Ok(Some((kv as u32, (kv >> 32) != 0, c)))
 }
-
 fn date_operand_bounds(
     other: u64,
     rtable: u64,
@@ -184,9 +140,7 @@ fn date_operand_bounds(
             }
             let mut dlo = i32::MAX;
             let mut dhi = i32::MIN;
-            let mut any = false;
-            let mut has_nb = false;
-            let mut has_ne = false;
+            let (mut any, mut has_nb, mut has_ne) = (false, false, false);
             for r in 0..list_len(vlists)? {
                 let Some((ty, isnull, c)) = values_row_const(list_nth(vlists, r)?.cast(), vatt)?
                 else {
@@ -222,7 +176,6 @@ fn date_operand_bounds(
         _ => Ok(None),
     }
 }
-
 fn cte_values_rows(v: u64, rtable: u64, queries: u64) -> Result<Option<(u64, i32)>, SiftError> {
     let mut vv = pg_op(10, v, 0, 0)?;
     let vno = (vv & 0xffff) as i32;
@@ -285,7 +238,6 @@ fn cte_values_rows(v: u64, rtable: u64, queries: u64) -> Result<Option<(u64, i32
     }
     Ok(None)
 }
-
 fn range_date_bounds(e: u64) -> Result<Option<(i32, i32, bool)>, SiftError> {
     if e == 0 {
         return Ok(None);
@@ -337,14 +289,12 @@ fn range_date_bounds(e: u64) -> Result<Option<(i32, i32, bool)>, SiftError> {
     }
     Ok(None)
 }
-
 #[derive(Debug)]
 pub struct IleBoundsHost {
     min_d: i32,
     max_date_d: i32,
     max_ts_d: i32,
 }
-
 impl IleBoundsHost {
     pub fn new() -> Result<Self, SiftError> {
         let w = native::time_limits_raw()?;
@@ -355,7 +305,6 @@ impl IleBoundsHost {
         })
     }
 }
-
 impl BoundsHost for IleBoundsHost {
     fn date_limits(&self) -> (i32, i32, i32) {
         (self.min_d, self.max_date_d, self.max_ts_d)
@@ -433,7 +382,6 @@ impl BoundsHost for IleBoundsHost {
             return Ok((0, 0));
         }
         let mut op = 0i32;
-        // SAFETY: `nm` is a valid palloc'd C string from `get_func_name`.
         let max = unsafe { sift_rs_int_op_parse(nm, &mut op) };
         pg_free(nm.cast())?;
         Ok((max, op))
@@ -442,23 +390,19 @@ impl BoundsHost for IleBoundsHost {
         let mut buf = name.as_bytes().to_vec();
         buf.push(0);
         let mut op = 0i32;
-        // SAFETY: `buf` is NUL-terminated.
         let max = unsafe { sift_rs_int_op_parse(buf.as_ptr().cast(), &mut op) };
         (max, op)
     }
     fn int_op_range(&self, op: i32, a: IRange, b: IRange, same_nv: bool) -> Option<IRange> {
         let (mut lo, mut hi) = (0i64, 0i64);
-        // SAFETY: stack pointers are valid.
         unsafe { sift_rs_int_op_range(op, a.lo, a.hi, b.lo, b.hi, same_nv, &mut lo, &mut hi) }
             .then_some(IRange { lo, hi })
     }
     fn int_type_range(&self, oid: u32) -> Option<IRange> {
         let (mut lo, mut hi) = (0i64, 0i64);
-        // SAFETY: stack pointers are valid.
         unsafe { sift_rs_int_type_range(oid, &mut lo, &mut hi) }.then_some(IRange { lo, hi })
     }
     fn int_narrow_by(&self, op: i32, right: bool, b: IRange, r: &mut IRange) {
-        // SAFETY: stack pointers are valid.
         unsafe { sift_rs_int_narrow_by(op, right, b.lo, b.hi, &mut r.lo, &mut r.hi) };
     }
     fn date_apply_strat(
@@ -473,7 +417,6 @@ impl BoundsHost for IleBoundsHost {
         dlo: &mut i32,
         dhi: &mut i32,
     ) {
-        // SAFETY: stack references are valid.
         unsafe {
             sift_rs_date_apply_strat(strat, blo, bhi, nb, ne, no_lo_inf, no_hi_inf, dlo, dhi);
         }
@@ -487,7 +430,6 @@ impl BoundsHost for IleBoundsHost {
         vlo: &mut i64,
         vhi: &mut i64,
     ) {
-        // SAFETY: stack references are valid.
         unsafe { sift_rs_ts_apply_strat(strat, ts, no_lo_inf, no_hi_inf, vlo, vhi) };
     }
     fn date_or_ts_safe(&self, typid: u32, val: i64, check_hi: bool) -> bool {
@@ -495,7 +437,6 @@ impl BoundsHost for IleBoundsHost {
     }
     fn date_pli_window(&self, is_mii: bool, delta: i32) -> Option<(i32, i32)> {
         let (mut lo, mut hi) = (0i32, 0i32);
-        // SAFETY: stack pointers are valid.
         unsafe { sift_rs_date_pli_window(is_mii, delta, &mut lo, &mut hi) }.then_some((lo, hi))
     }
     fn flatten_and_quals(&self, quals: u64) -> Result<Vec<u64>, SiftError> {
@@ -602,7 +543,6 @@ impl BoundsHost for IleBoundsHost {
         let nl = u64_ptr::<bool>(dw[1]);
         let cnt = dw[2] as usize;
         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-        // SAFETY: `el` and `nl` have length `cnt`.
         let (es, ns) = unsafe { (opt_slice(el, cnt), opt_slice(nl, cnt)) };
         for i in 0..cnt {
             if !ns[i] {
@@ -667,7 +607,6 @@ impl BoundsHost for IleBoundsHost {
             return Ok(None);
         }
         let (mut lo, mut hi) = (0i64, 0i64);
-        // SAFETY: stack out pointers are valid.
         let ok = unsafe {
             sift_rs_interval_day_bounds(
                 iw[1] as i64 as i32,
@@ -688,7 +627,6 @@ impl BoundsHost for IleBoundsHost {
             return Ok(-1);
         }
         let s = native::text_ptr(c as *mut _)?.cast::<c_char>();
-        // SAFETY: `s` is a valid C string from `TextDatumGetCString`.
         let r = unsafe { sift_rs_trunc_unit_back_days(s) };
         pg_free(s.cast())?;
         Ok(r)
@@ -696,7 +634,6 @@ impl BoundsHost for IleBoundsHost {
     fn extract_date_field(&self, c: u64) -> Result<Option<(i64, i64, bool)>, SiftError> {
         let s = native::text_ptr(c as *mut _)?.cast::<c_char>();
         let (mut lo, mut hi, mut noi) = (0i64, 0i64, false);
-        // SAFETY: `s` is a valid C string; out pointers are valid.
         let ok = unsafe { sift_rs_extract_date_field(s, &mut lo, &mut hi, &mut noi) };
         pg_free(s.cast())?;
         Ok(ok.then_some((lo, hi, noi)))
@@ -789,8 +726,6 @@ impl BoundsHost for IleBoundsHost {
             && (!check_hi || ((fl & 8) == 0 && sift_rs_date_or_ts_safe(et, w[3] as i64, true))))
     }
 }
-
 /* ---- Direct Rust C-ABI exports for int_bounds.h ---- */
-
 pub use super::bounds_exists::*;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION, RTE_VALUES};

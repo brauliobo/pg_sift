@@ -1,33 +1,20 @@
-//! Thin FFI bridges for `src/agg/unnest/test.c` and `src/agg/unnest/test_dim_exec.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift_agg_exec::unnest_test`.
-
-use crate::scan::gather::sift_gather_width;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::agg::SVEC_F64;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest::test::RowTestsScratch;
-use sift_agg_exec::unnest::test::advance_lookup_on_retry;
-use sift_agg_exec::unnest::test::apply_res_pred_to_keep;
-use sift_agg_exec::unnest::test::bitset_and_range;
-use sift_agg_exec::unnest::test::bitset_fill_range;
-use sift_agg_exec::unnest::test::bitset_or_range;
-use sift_agg_exec::unnest::test::build_matched_mask;
-use sift_agg_exec::unnest::test::dim_pay_vec_type_code;
-use sift_agg_exec::unnest::test::find_first_pass_or_late_err;
-use sift_agg_exec::unnest::test::init_chunk_mask;
-use sift_agg_exec::unnest::test::rebase_offsets;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::abi::spec::{CSiftAggExt, CSiftAggXCmp, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS};
 use crate::common::aggk;
 use crate::host::sift_unnest_any;
+use crate::scan::gather::sift_gather_width;
 use crate::scan::gather::sift_vec_gather;
 use crate::shared::exec_abi_vec::CSiftVec;
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::agg::SVEC_F64;
 use sift_abi::ffi::CSiftArrayLayout;
-
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_agg_exec::unnest::test::{
+    RowTestsScratch, advance_lookup_on_retry, apply_res_pred_to_keep, bitset_and_range,
+    bitset_fill_range, bitset_or_range, build_matched_mask, dim_pay_vec_type_code,
+    find_first_pass_or_late_err, init_chunk_mask, rebase_offsets,
+};
+use sift_vec::{VEC_LEN, VEC_WORDS};
 /// C-ABI mirror of `SiftAggStreamIn` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -36,7 +23,6 @@ pub struct CSiftAggStreamIn {
     pub doc_valid: *const u64,
     pub ev: *const CSiftVec,
 }
-
 type EvalStepCb = unsafe extern "C" fn(
     *mut c_void,
     c_int,
@@ -46,7 +32,6 @@ type EvalStepCb = unsafe extern "C" fn(
     *mut u64,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-
 type EvalPartCb = unsafe extern "C" fn(
     *mut c_void,
     c_int,
@@ -57,7 +42,6 @@ type EvalPartCb = unsafe extern "C" fn(
     *mut u64,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-
 type EvalOrArmCb = unsafe extern "C" fn(
     *mut c_void,
     c_int,
@@ -68,7 +52,6 @@ type EvalOrArmCb = unsafe extern "C" fn(
     *mut u64,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-
 type EvalDimCb = unsafe extern "C" fn(
     *mut c_void,
     c_int,
@@ -81,7 +64,6 @@ type EvalDimCb = unsafe extern "C" fn(
     *mut u64,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-
 type DimOnPredCb = unsafe extern "C" fn(
     *mut c_void,
     *const u64,
@@ -89,27 +71,14 @@ type DimOnPredCb = unsafe extern "C" fn(
     *mut *const usize,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-
-/// Allocates a Rust-owned `RowTestsScratch` buffer handle.
 pub fn sift_rs_un_row_tests_buf_new() -> *mut c_void {
     Box::into_raw(Box::new(RowTestsScratch::new())).cast()
 }
-
-/// Drops a Rust-owned `RowTestsScratch` buffer handle.
-///
-/// # Safety
-/// `p` must be null or returned by `sift_rs_un_row_tests_buf_new`.
 pub unsafe extern "C" fn sift_rs_un_row_tests_buf_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was created by `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RowTestsScratch>()) });
     }
 }
-
-/// Runs the chunked element-evaluation loop (`sift_agg_elem_eval`).
-///
-/// # Safety
-/// `ev`, `keep`, `step_cb`, and `err` must be valid; `active` is null or covers `ceil(hi/64)`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_elem_eval_chunks(
     nsteps: c_int,
@@ -122,7 +91,6 @@ pub unsafe fn sift_rs_un_elem_eval_chunks(
     step_cb: EvalStepCb,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if lo >= hi || keep.is_null() {
             return SiftStatus::Ok;
@@ -136,7 +104,6 @@ pub unsafe fn sift_rs_un_elem_eval_chunks(
             },
             slice::from_raw_parts_mut(keep, total_words),
         );
-
         let mut at = lo - (lo % 64);
         while at < hi {
             let mut chunk = [0u64; VEC_WORDS];
@@ -151,11 +118,6 @@ pub unsafe fn sift_rs_un_elem_eval_chunks(
         SiftStatus::Ok
     }
 }
-
-/// Evaluates comparison `cmp` over `[lo, hi)` between element vec `e` and gathered `outer` vec.
-///
-/// # Safety
-/// `buf`, `cmp`, `e`, `outer`, and `out` must be valid; `idx` is null or covers `hi` entries.
 unsafe fn eval_cmp_rows(
     buf: &mut RowTestsScratch,
     cmp: &CSiftAggXCmp,
@@ -166,7 +128,6 @@ unsafe fn eval_cmp_rows(
     hi: u32,
     out: &mut [u64],
 ) {
-    // SAFETY: `e` and `outer` are valid `SiftVec`s; `aggk()` is the static kernel table.
     unsafe {
         let ev = &*e;
         let kern = aggk();
@@ -222,8 +183,6 @@ unsafe fn eval_cmp_rows(
         }
     }
 }
-
-/// Evaluates comparisons and OR-groups for test `k` over `[lo, hi)` updating `buf.keep`.
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_keep_cmps(
     buf: &mut RowTestsScratch,
@@ -239,23 +198,21 @@ unsafe fn eval_keep_cmps(
     or_cb: EvalOrArmCb,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let xt = &x.test[k as usize];
-    let ncmps = xt.ncmps.max(0) as usize;
-    let par_ptr = if use_par {
-        buf.par.as_ptr()
-    } else {
-        ptr::null()
-    };
-
-    let apply_cmp_group = |buf: &mut RowTestsScratch, target_group: c_int, into_any: bool| {
-        for (c, &outer_c) in outer_cols.iter().enumerate().take(ncmps) {
-            let cmp = xt.cmp[c];
-            if cmp.group != target_group {
-                continue;
-            }
-            let mut arm = core::mem::take(&mut buf.arm);
-            // SAFETY: `ev` covers `cmp.elem`, `outer_c` is valid, `par_ptr` covers `hi`.
-            unsafe {
+    unsafe {
+        let xt = &x.test[k as usize];
+        let ncmps = xt.ncmps.max(0) as usize;
+        let par_ptr = if use_par {
+            buf.par.as_ptr()
+        } else {
+            ptr::null()
+        };
+        let apply_cmp_group = |buf: &mut RowTestsScratch, target_group: c_int, into_any: bool| {
+            for (c, &outer_c) in outer_cols.iter().enumerate().take(ncmps) {
+                let cmp = xt.cmp[c];
+                if cmp.group != target_group {
+                    continue;
+                }
+                let mut arm = core::mem::take(&mut buf.arm);
                 eval_cmp_rows(
                     buf,
                     &cmp,
@@ -266,32 +223,33 @@ unsafe fn eval_keep_cmps(
                     hi,
                     &mut arm,
                 );
+                if into_any {
+                    bitset_or_range(&mut buf.any, &arm, lo, hi);
+                } else {
+                    bitset_and_range(&mut buf.keep, &arm, lo, hi);
+                }
+                buf.arm = arm;
             }
-            if into_any {
-                bitset_or_range(&mut buf.any, &arm, lo, hi);
-            } else {
-                bitset_and_range(&mut buf.keep, &arm, lo, hi);
-            }
-            buf.arm = arm;
+        };
+        apply_cmp_group(buf, 0, false);
+        for g_idx in 0..n_ors {
+            bitset_fill_range(&mut buf.any, lo, hi, 0);
+            crate::try_status!(or_cb(
+                cb_ctx,
+                k,
+                g_idx,
+                ev,
+                lo,
+                hi,
+                buf.any.as_mut_ptr(),
+                err
+            ));
+            apply_cmp_group(buf, g_idx + 1, true);
+            bitset_and_range(&mut buf.keep, &buf.any, lo, hi);
         }
-    };
-    apply_cmp_group(buf, 0, false);
-    for g_idx in 0..n_ors {
-        bitset_fill_range(&mut buf.any, lo, hi, 0);
-        // SAFETY: invokes `SIFT_HOST_TRY`-wrapped C evaluator for OR-arm `g_idx`.
-        crate::try_status!(unsafe {
-            or_cb(cb_ctx, k, g_idx, ev, lo, hi, buf.any.as_mut_ptr(), err)
-        });
-        apply_cmp_group(buf, g_idx + 1, true);
-        bitset_and_range(&mut buf.keep, &buf.any, lo, hi);
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
-/// Full Rust driver for `sift_agg_row_tests_eval_mask` (`src/agg/unnest/test.c`).
-///
-/// # Safety
-/// All pointers must be valid for the declared `x.ntests` / `SIFT_VEC_WORDS` bounds.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_row_tests_eval_mask(
     buf_ptr: *mut c_void,
@@ -311,7 +269,6 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
     dim_cb: EvalDimCb,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if buf_ptr.is_null() || x_ptr.is_null() {
             return SiftStatus::Ok;
@@ -319,7 +276,6 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
         let (buf, x) = (&mut *buf_ptr.cast::<RowTestsScratch>(), &*x_ptr);
         let ntests = x.ntests.max(0) as usize;
         let mut par_of: c_int = -1;
-
         for k in 0..ntests {
             if ((test_mask >> k) & 1) == 0 {
                 continue;
@@ -333,7 +289,6 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
             let mut offsets = [0u32; VEC_LEN + 1];
             let src_offs = slice::from_raw_parts(src_lay.offsets, np_plus1);
             let (base, lo, hi) = rebase_offsets(src_offs, &mut offsets[..np_plus1]);
-
             let lay = CSiftArrayLayout {
                 n_parents: src_lay.n_parents,
                 n_elems: src_lay.n_elems,
@@ -342,10 +297,8 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                 offsets: offsets.as_ptr(),
             };
             let (yes_k, known_k) = ((*yes.add(k)).as_mut_ptr(), (*known.add(k)).as_mut_ptr());
-
             if lo == hi {
                 sift_unnest_any(&lay, ptr::null(), rows, st_in.doc_valid, yes_k, known_k);
-
                 continue;
             }
             buf.reserve(hi as usize);
@@ -389,7 +342,6 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                 };
             }
             let (np_k, no_k) = (*nparts.add(k), *n_ors.add(k));
-
             for i in 0..np_k {
                 crate::try_status!(part_cb(
                     cb_ctx,
@@ -435,7 +387,6 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                 } else {
                     buf.scratch.as_mut_ptr()
                 };
-
                 sift_unnest_any(
                     &lay,
                     buf.keep.as_ptr(),
@@ -451,13 +402,6 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
         SiftStatus::Ok
     }
 }
-
-/// Full Rust driver for `sift_agg_row_test_one` (`src/agg/unnest/test.c`).
-///
-/// Sets `*late_err_idx_out` to the failing element index (`-1` when no late error should be raised).
-///
-/// # Safety
-/// All pointers must be valid for their declared bounds.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_row_test_one(
     buf_ptr: *mut c_void,
@@ -479,7 +423,6 @@ pub unsafe fn sift_rs_un_row_test_one(
     late_err_idx_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *passed_out = false;
         *late_err_idx_out = -1;
@@ -489,7 +432,6 @@ pub unsafe fn sift_rs_un_row_test_one(
         let (buf, x) = (&mut *buf_ptr.cast::<RowTestsScratch>(), &*x_ptr);
         let xt = &x.test[k as usize];
         buf.reserve(nel as usize);
-
         let mut outer_cols = [ptr::null::<CSiftVec>(); SIFT_AGG_XCMPS];
         for (c, dst) in outer_cols
             .iter_mut()
@@ -504,7 +446,6 @@ pub unsafe fn sift_rs_un_row_test_one(
             let s = slice::from_raw_parts(late_ptrs, nel as usize);
             Some(s.iter().map(|p| !p.is_null()).collect())
         };
-
         for i in 0..nparts_k {
             crate::try_status!(part_cb(
                 cb_ctx,
@@ -557,16 +498,9 @@ pub unsafe fn sift_rs_un_row_test_one(
         SiftStatus::Ok
     }
 }
-
-/// Maps `(is_native, agg_class)` to `SiftVecType` (`dim_pay_vec_type` in `test_dim_exec.c`).
 pub fn sift_rs_un_dim_pay_vec_type(is_native: bool, agg_class: u32) -> u32 {
     dim_pay_vec_type_code(is_native, agg_class)
 }
-
-/// Runs the `filter_lookup_on` retry loop (`src/agg/unnest/test_dim_exec.c`).
-///
-/// # Safety
-/// `bs_mask`, `matches`, and `next_chain` (when `!dense`) must cover their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_dim_filter_on(
     cnt: u32,
@@ -579,7 +513,6 @@ pub unsafe fn sift_rs_un_dim_filter_on(
     eval_cb: DimOnPredCb,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let words = (cnt as usize).div_ceil(64).min(VEC_WORDS);
         if words == 0 || bs_mask.is_null() || matches.is_null() {
@@ -597,10 +530,8 @@ pub unsafe fn sift_rs_un_dim_filter_on(
         let mut obs_mask = [0u64; VEC_WORDS];
         let mut pending = build_matched_mask(bs_m, words, mat, &mut obs_mask);
         let mut truthy = [false; VEC_LEN];
-
         while pending != 0 {
-            let mut isnull_ptr = ptr::null();
-            let mut vals_ptr = ptr::null();
+            let (mut isnull_ptr, mut vals_ptr) = (ptr::null(), ptr::null());
             crate::try_status!(eval_cb(
                 cb_ctx,
                 obs_mask.as_ptr(),
@@ -628,11 +559,6 @@ pub unsafe fn sift_rs_un_dim_filter_on(
         SiftStatus::Ok
     }
 }
-
-/// Applies evaluated PG residual predicate `(isnull, vals)` to `keep` (`sift_agg_dim_test_eval`).
-///
-/// # Safety
-/// `keep`, `bs_mask`, `isnull`, and `vals` must cover their declared counts.
 pub unsafe fn sift_rs_un_dim_apply_res(
     keep: *mut u64,
     at_word: u32,
@@ -645,7 +571,6 @@ pub unsafe fn sift_rs_un_dim_apply_res(
     if words == 0 || keep.is_null() || bs_mask.is_null() || isnull.is_null() || vals.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid slices covering `at_word + words` and `cnt`.
     let (k_s, b_s, n_s, v_s) = unsafe {
         (
             slice::from_raw_parts_mut(keep, (at_word as usize) + words),

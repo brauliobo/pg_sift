@@ -1,5 +1,3 @@
-//! Calls from the table code into the storage layer.
-
 use crate::types::{
     CColDef, CColPred, CCompactCut, CDefaultVal, CF2KeySet, CF2TimeWin, CGranuleView, CPartDesc,
     CSchemaDefaults, CSecDirEntry, CSiftColDeltaGranMap, CSiftColDeltaStage, CSiftF2Loc,
@@ -8,7 +6,6 @@ use crate::types::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-
 host_table! {
 storage StorageHost;
 rs_unsafe fn pg_free(p: *mut c_void);

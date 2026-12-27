@@ -1,24 +1,16 @@
-//! Test GUC registration tables and crash point check/assign callbacks
-//! (`#[cfg(feature = "testing")]`), replacing the GUC arrays in
-//! `core_test_{root,f1_store,mem}_pg.c` and `f1_pg_eng.c`.
-
+use crate::abi::consts::GUC_UNIT_KB;
+use crate::abi::consts::{SIFT_DIR_FLAT_MAX, SIFT_DIR_POLICY_MAX};
 use crate::crt::test::TestMemory;
+use crate::crt::test::sift_core_test_guc_var;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::{AtomicI32, Ordering};
+use sift_abi::SiftErrBuf;
 use sift_pg_base::pg_leaf;
 use std::ffi::CString;
-
-use sift_abi::SiftErrBuf;
-
-use crate::abi::consts::{SIFT_DIR_FLAT_MAX, SIFT_DIR_POLICY_MAX};
-use crate::crt::test::sift_core_test_guc_var;
-
-use crate::abi::consts::GUC_UNIT_KB;
 const SIFT_GROUPED_MIN_DF: i32 = 8192;
 const SIFT_INLINE_MAX: i32 = 2;
 const SIFT_SEGFMT_FMT11_INT: i32 = sift_pg_bm25::seg_abi::SIFT_SEGFMT_FMT11 as i32;
 const SIFT_CONTRIB_MAX_LEVELS: i32 = 5;
-
 pub(crate) const CRASH_POINT_NAMES: &[&str] = &[
     "f2_col_delta_post_append_pre_commit",
     "f2_col_delta_fold_pre_p2",
@@ -31,55 +23,51 @@ pub(crate) const CRASH_POINT_NAMES: &[&str] = &[
     "f2_ttl_drop_pre_p2",
     "f2_ttl_drop_post_p2",
 ];
-
 static ARMED_CRASH_POINT: AtomicI32 = AtomicI32::new(-1);
-
 #[inline]
 pub(crate) fn crash_point_armed() -> i32 {
     ARMED_CRASH_POINT.load(Ordering::Relaxed)
 }
-
 unsafe extern "C" {
     fn guc_malloc(elevel: c_int, size: usize) -> *mut c_void;
 }
-
 pub(crate) unsafe fn crash_point_check_cb(
     newval: *mut *mut c_char,
     extra: *mut *mut c_void,
 ) -> bool {
-    let val = unsafe { CStr::from_ptr(*newval) }.to_str().unwrap_or("");
-    let id = if val.is_empty() {
-        -1i32
-    } else {
-        match CRASH_POINT_NAMES.iter().position(|&t| t == val) {
-            Some(i) => i as i32,
-            None => return false,
-        }
-    };
-    let p = unsafe { guc_malloc(15, 4) }.cast::<i32>();
-    if p.is_null() {
-        return false;
-    }
     unsafe {
+        let val = (CStr::from_ptr(*newval)).to_str().unwrap_or("");
+        let id = if val.is_empty() {
+            -1i32
+        } else {
+            match CRASH_POINT_NAMES.iter().position(|&t| t == val) {
+                Some(i) => i as i32,
+                None => return false,
+            }
+        };
+        let p = guc_malloc(15, 4).cast::<i32>();
+        if p.is_null() {
+            return false;
+        }
         *p = id;
         *extra = p.cast();
+        true
     }
-    true
 }
-
 pub(crate) unsafe fn guc_assign_cb(which: u32, extra: *const c_void) {
-    match which {
-        0 => unsafe { *sift_core_test_guc_var(120).cast::<i32>() = 0 },
-        1 => unsafe { *sift_core_test_guc_var(121).cast::<i32>() = 0 },
-        2 => {
-            if !extra.is_null() {
-                ARMED_CRASH_POINT.store(unsafe { *(extra.cast::<i32>()) }, Ordering::Relaxed);
+    unsafe {
+        match which {
+            0 => *sift_core_test_guc_var(120).cast::<i32>() = 0,
+            1 => *sift_core_test_guc_var(121).cast::<i32>() = 0,
+            2 => {
+                if !extra.is_null() {
+                    ARMED_CRASH_POINT.store(*(extra.cast::<i32>()), Ordering::Relaxed);
+                }
             }
+            _ => {}
         }
-        _ => {}
     }
 }
-
 fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &'static CStr, mut a: TestMemory) {
     let cn = CString::new(name).unwrap_or_default();
     let mut eb = SiftErrBuf::zeroed();
@@ -90,12 +78,10 @@ fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &'static CStr, mut a: TestM
     a.p1 = desc.as_ptr().cast_mut().cast();
     let _ = crate::crt::test::checked(unsafe { a.call(&mut eb) });
 }
-
 fn reg_bool(var_id: u32, name: &str, desc: &'static CStr, boot: bool) {
     let a = pg_leaf!(TestMemory; b0: boot);
     reg_guc(0, var_id, name, desc, a);
 }
-
 #[allow(clippy::too_many_arguments)]
 fn reg_int(
     var_id: u32,
@@ -110,16 +96,13 @@ fn reg_int(
     let a = pg_leaf!(TestMemory; n3: flags, n2: 0, n1: 0, n0: 0, u0: assign, i2: i64::from(hi), i1: i64::from(lo), i0: i64::from(boot));
     reg_guc(1, var_id, name, desc, a);
 }
-
 fn reg_real(var_id: u32, name: &str, desc: &'static CStr, boot: f64, lo: f64, hi: f64) {
     let a = pg_leaf!(TestMemory; u2: hi.to_bits(), u1: lo.to_bits(), u0: boot.to_bits());
     reg_guc(2, var_id, name, desc, a);
 }
-
 fn reg_string(var_id: u32, name: &str, desc: &'static CStr) {
     reg_guc(3, var_id, name, desc, TestMemory::default());
 }
-
 pub fn sift_crash_point_gucs() {
     reg_string(
         119,
@@ -127,7 +110,6 @@ pub fn sift_crash_point_gucs() {
         c"Testing: SIGKILL, the WAL flushed, at the first pass of the crash point of this tag (empty = none).",
     );
 }
-
 pub fn sift_store_test_init() {
     let bools: &[(u32, &str, &CStr)] = &[
         (
@@ -264,7 +246,6 @@ pub fn sift_store_test_init() {
         reg_int(id, n, d, b, lo, hi, 0, asg);
     }
 }
-
 pub fn sift_handler_test_gucs() {
     reg_int(
         51,
@@ -374,7 +355,6 @@ pub fn sift_handler_test_gucs() {
         reg_int(id, n, c"Testing GUC.", b, lo, hi, fl, 0);
     }
 }
-
 pub fn sift_memtrack_define_test_gucs() {
     reg_real(
         118,
@@ -403,7 +383,6 @@ pub fn sift_memtrack_define_test_gucs() {
         true,
     );
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_btree_test_gucs() {
     let ints: &[(u32, &str, i32, i32)] = &[

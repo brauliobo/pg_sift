@@ -1,15 +1,5 @@
-//! Direct C-ABI `#[unsafe(no_mangle)]` entrypoints backed by `pg_rs_call`,
-//! replacing the `SIFT_RS_CALL` trampolines previously in `src/host_pg/f2_agg_pg_f2as*.c`.
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-pub use crate::leaf::scan_callbacks::*;
-
-use sift_abi::HostMemCtx;
-use sift_pg_agg_exec::abi::par::CSiftParPlan;
-
 use crate::leaf::pg::CF2Batch;
+pub use crate::leaf::scan_callbacks::*;
 use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live_elem::sift_r3_rs_preagg_elem_patch_matches_group;
@@ -29,12 +19,14 @@ use crate::source::small::{
     sift_r3_rs_agg_price_preagg, sift_r3_rs_derived_list_close_mvcc_cache,
     sift_r3_rs_derived_list_mvcc_cached,
 };
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_pg_agg_exec::CSiftGranuleDict;
+use sift_pg_agg_exec::abi::par::CSiftParPlan;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-
 /* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
-
 pub unsafe extern "C" fn sift_agg_price_preagg(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -56,7 +48,6 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
     }
     r
 }
-
 pub unsafe fn sift_derived_list_mvcc_cached(
     cache: *mut *mut c_void,
     cache_cx: *mut HostMemCtx,
@@ -71,7 +62,6 @@ pub unsafe fn sift_derived_list_mvcc_cached(
     }
     r
 }
-
 pub(crate) unsafe fn sift_derived_list_close_mvcc_cache(mvcc_cache: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -79,12 +69,10 @@ pub(crate) unsafe fn sift_derived_list_close_mvcc_cache(mvcc_cache: *mut c_void)
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_sink(arg: *mut c_void, b: *const CF2Batch) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_agg_sink(arg, b, eb)) };
 }
-
 pub unsafe extern "C" fn sift_agg_scan_plan_stream(
     s: *mut c_void,
     r: *const c_void,
@@ -105,7 +93,6 @@ pub unsafe extern "C" fn sift_agg_scan_plan_stream(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_scan_morsel_stream(
     s: *mut c_void,
     l: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
@@ -122,7 +109,6 @@ pub unsafe extern "C" fn sift_agg_scan_morsel_stream(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
     s: *mut c_void,
     rf: Option<unsafe extern "C" fn(*mut c_void, u32, *mut HostMemCtx) -> *mut c_void>,
@@ -139,7 +125,6 @@ pub unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_scan_plan(
     s: *mut c_void,
     r: *const c_void,
@@ -151,7 +136,6 @@ pub unsafe extern "C" fn sift_agg_scan_plan(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut c_void, d: *const u64, n: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -159,7 +143,6 @@ pub unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut c_void, d: *const u6
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     spec: *const c_void,
@@ -178,7 +161,6 @@ pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     }
     r
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
     o: *const CSiftF2GranOffer,
@@ -193,9 +175,7 @@ pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
     }
     r
 }
-
 /* ---- proj_host_store / proj_ctx_key / proj_sort_ios / proj_sort_exec ---- */
-
 pub unsafe fn sift_f2_store_par_plan(s: *mut c_void, out: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -203,7 +183,6 @@ pub unsafe fn sift_f2_store_par_plan(s: *mut c_void, out: *mut c_void) {
         });
     }
 }
-
 pub unsafe extern "C" fn sift_f2_store_par_stream(
     s: *mut c_void,
     bytes: usize,
@@ -218,7 +197,6 @@ pub unsafe extern "C" fn sift_f2_store_par_stream(
     }
     r
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_compile_quals(
     r: *mut c_void,
@@ -234,7 +212,6 @@ pub unsafe extern "C" fn sift_f2_store_compile_quals(
         });
     }
 }
-
 pub(crate) unsafe extern "C" fn sift_f2_store_bind_quals(
     r: *mut c_void,
     st: *const sift_pg_table::types::CSiftF2Store,
@@ -247,7 +224,6 @@ pub(crate) unsafe extern "C" fn sift_f2_store_bind_quals(
         });
     }
 }
-
 pub(crate) unsafe fn sift_agg_proj_plan_rest_rows(
     h: CSiftAggProjHost,
     name: *const c_char,
@@ -261,7 +237,6 @@ pub(crate) unsafe fn sift_agg_proj_plan_rest_rows(
     }
     r
 }
-
 pub(crate) unsafe extern "C" fn sift_r3_pg_sort_part_next_cb(
     arg: *mut c_void,
     tid: *mut u64,
@@ -275,7 +250,6 @@ pub(crate) unsafe extern "C" fn sift_r3_pg_sort_part_next_cb(
     }
     r
 }
-
 pub unsafe extern "C" fn sift_r3_rs_f2_card_view(relid: u32, is_table: bool) -> *const c_void {
     let mut ctx = [0u64; 32];
     unsafe {

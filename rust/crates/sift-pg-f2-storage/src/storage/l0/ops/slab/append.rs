@@ -1,13 +1,6 @@
-//! Split submodule of `l0_ffi::slab`.
-
 use super::*;
 use sift_pg_base::host_result;
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_slab_read`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_read(
     p_0: *mut sift_abi::HostRel,
@@ -19,7 +12,6 @@ pub unsafe extern "C" fn sift_l0_slab_read(
     p_6: *mut *mut u32,
     p_7: *mut c_int,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_l0_slab_read_full(
@@ -39,9 +31,6 @@ pub unsafe extern "C" fn sift_l0_slab_read(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_slab_read_cols`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_read_cols(
     p_0: *mut sift_abi::HostRel,
@@ -52,7 +41,6 @@ pub unsafe extern "C" fn sift_l0_slab_read_cols(
     p_5: *mut sift_abi::HostSnap,
     p_6: *const bool,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_l0_slab_read_full(
@@ -72,7 +60,6 @@ pub unsafe extern "C" fn sift_l0_slab_read_cols(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -87,16 +74,13 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let first = BufGuard::read_share(rel, head)?;
             let is_dir = sift_l0_page_is_dir(first.page_ptr());
             let href = sift_f2_l0::l0_wire::slab_page_is_href(first.page());
-
             if href {
                 drop(first);
-
                 sift_r3_l0_href_read(
                     rel,
                     part_id,
@@ -140,7 +124,6 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
                 }
                 if !pages.is_null() {
                     let pbuf = scope_alloc(d.pages.len().max(1) * 4, false)?.cast::<u32>();
-
                     opt_slice_mut(pbuf, d.pages.len()).copy_from_slice(&d.pages);
                     *pages = pbuf;
                 }
@@ -171,7 +154,6 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
                 })?;
                 if !pages.is_null() {
                     let pbuf = scope_alloc(page_vec.len().max(1) * 4, false)?.cast::<u32>();
-
                     opt_slice_mut(pbuf, page_vec.len()).copy_from_slice(&page_vec);
                     *pages = pbuf;
                 }
@@ -183,7 +165,6 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 pub unsafe fn sift_r3_l0_slab_write_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -193,7 +174,6 @@ pub unsafe fn sift_r3_l0_slab_write_part(
     admission: *const CPartAdmission,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rb = &*rb_ptr.cast::<CRowBuf>();
         let tier = if rb.n >= SIFT_L0_TO_L1_DIRECT_ROWS {
@@ -221,7 +201,6 @@ pub unsafe fn sift_r3_l0_slab_write_part(
             let res: Result<(), SiftError> = (|| {
                 let _ = sift_rowbuf_sort(rb_ptr.cast(), spec.cast());
                 let mut moved = false;
-
                 sift_r3_rowbuf_cluster_ex(
                     rb_ptr.cast(),
                     spec.cast(),
@@ -249,7 +228,6 @@ pub unsafe fn sift_r3_l0_slab_write_part(
                 } else {
                     0u16
                 };
-
                 sift_r3_part_write_rows(
                     rel,
                     part_id as u32,
@@ -280,30 +258,23 @@ pub unsafe fn sift_r3_l0_slab_write_part(
         Ok(())
     }
 }
-
 struct EncodedBatchesGuard {
     sbufs: *mut c_void,
     recs: *mut *const c_char,
     lens: *mut u32,
     nrecs: c_int,
 }
-
 impl Drop for EncodedBatchesGuard {
     fn drop(&mut self) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if !self.sbufs.is_null() {
                 sift_r3_l0c_free_batches(self.sbufs, self.nrecs);
             }
-
             scope_free(self.recs);
             scope_free(self.lens);
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_slab_append(
     rel: *mut sift_abi::HostRel,
@@ -316,11 +287,9 @@ pub unsafe fn sift_r3_l0_slab_append(
     committed: &mut bool,
     out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut recs: *mut *const c_char = ptr::null_mut();
-        let mut lens = ptr::null_mut();
-        let mut sbufs = ptr::null_mut();
+        let (mut lens, mut sbufs) = (ptr::null_mut(), ptr::null_mut());
         let mut nrecs: c_int = 0;
         let mut ok = false;
         let mut eb = SiftErrBuf::zeroed();
@@ -365,9 +334,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                         return Err(err_from_buf(st_i, &eb));
                     }
                     let hot = if hot_ok {
-                        let mut applied = 0u32;
-                        let mut h = SIFT_L0_NOT_HOT;
-
+                        let (mut applied, mut h) = (0u32, SIFT_L0_NOT_HOT);
                         sift_r3_l0_hot_batches(
                             rel,
                             part_id,
@@ -392,7 +359,6 @@ pub unsafe fn sift_r3_l0_slab_append(
                     let mut busy = false;
                     sift_r3_l0_lock_busy(rel, part_id, &mut busy)?;
                     let mut locked = false;
-
                     sift_r3_l0_lock_range(
                         rel,
                         part_id,
@@ -483,7 +449,6 @@ pub unsafe fn sift_r3_l0_slab_append(
                         break;
                     }
                     let mut flushed = false;
-
                     sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, l0_head, &mut flushed)?;
                 }
                 if !ready {
@@ -526,9 +491,6 @@ pub unsafe fn sift_r3_l0_slab_append(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_slab_append_deleting(
     rel: *mut sift_abi::HostRel,
@@ -542,7 +504,6 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
     committed: &mut bool,
     out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_r3_l0c_slab_append_del_try(
             rel,
@@ -558,9 +519,6 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
         )
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_slab_publish(
     rel: *mut sift_abi::HostRel,
@@ -573,7 +531,6 @@ pub unsafe fn sift_r3_l0_slab_publish(
     started: *const u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         host_result!(sift_r3_l0c_slab_publish_try(
             rel, part_id, key_lo, spec, rb, pages, npages, started, out

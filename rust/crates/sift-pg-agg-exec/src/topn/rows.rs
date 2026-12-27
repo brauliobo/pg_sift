@@ -1,21 +1,4 @@
-//! Live C-ABI replacement for `src/agg/topn/rows.c` (733 LOC).
-//!
-//! Row Top-N heap / block-sort executor with dictionary code-range pruning,
-//! SIMD leading-key threshold filtering, and cross-worker atomic bound sync.
-
-use crate::par::wordsink::SAGG_SRC_ATTR;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-pub use sift_abi::agg::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
-use sift_pg_base::abi::consts::SAGG_SRC_DIM;
-pub use sift_pg_core::sys::runtime::shm_par::{
-    sift_bound_i64, sift_bound_key_i64, sift_bound_load, sift_bound_raise,
-};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_vec::VEC_WORDS;
-
+use crate::abi::spec::{CSiftAggSpec, agg_col_same};
 use crate::abi::vec::CSiftGranuleDict;
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView, SVEC_DICT32};
 use crate::c::sift_host_check_interrupts;
@@ -24,24 +7,29 @@ use crate::consts::{
     DATEOID, INT2OID, INT4OID, INT8OID, SIFT_AGG_MAX_KEYS, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
     VARCHAROID,
 };
+use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::abi::spec::{CSiftAggSpec, agg_col_same};
 use crate::topn::rows_filter::{code_range, simd_filter_key0};
 use crate::topn::topk_run::{
     CSiftAggTopKRun, sift_agg_topk_run_end, sift_agg_topk_run_worst, sift_rs_topk_run_finish,
     sift_rs_topk_run_new, sift_rs_topk_run_next, sift_rs_topk_run_put, sift_rs_topk_run_wants,
     sift_rs_topk_run_wants_compare,
 };
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+pub use sift_abi::agg::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::consts::SAGG_SRC_DIM;
+pub use sift_pg_core::sys::runtime::shm_par::{
+    sift_bound_i64, sift_bound_key_i64, sift_bound_load, sift_bound_raise,
+};
+use sift_vec::VEC_WORDS;
 const SHORT_TEXT_MAX: usize = 126;
 pub use crate::abi::par::SIFT_AGG_ROWS_ALL;
 const SIFT_AGG_ROWS_ADDR_BITS: u32 = 48;
 pub const SIFT_COLW_32: usize = 2;
-
 pub use crate::abi::win_topn::CSiftF2Bound;
-
-/// Opaque PG-context-allocated `SiftAggRows`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggRows {
@@ -66,7 +54,6 @@ pub struct CSiftAggRows {
     pub coded_out: u64,
     pub simd_pruned: u64,
 }
-
 #[repr(C)]
 struct RowCand {
     r: *const CSiftAggRows,
@@ -74,14 +61,12 @@ struct RowCand {
     row: u16,
     sbuf: [u8; SHORT_TEXT_MAX + 1],
 }
-
 #[repr(C)]
 struct DatumCand {
     r: *const CSiftAggRows,
     values: *const u64,
     isnull: *const bool,
 }
-
 pub use crate::common::sift_r3_mcxt_reset;
 pub use crate::leaf::{
     sift_r3_ps_collate_is_c, sift_r3_rows_cand_compare_fn, sift_r3_rows_datum_f4_wide,
@@ -89,12 +74,10 @@ pub use crate::leaf::{
     sift_r3_rows_key_datum, sift_r3_rows_sort_end, sift_r3_rows_sort_finish,
     sift_r3_rows_sort_next, sift_r3_rows_sort_put, sift_r3_rows_sort_skip, sift_r3_rows_text_datum,
 };
-
 #[inline]
 const fn text_type(typid: u32) -> bool {
     typid == TEXTOID || typid == VARCHAROID
 }
-
 #[inline]
 const fn bound_type(typid: u32) -> bool {
     matches!(
@@ -102,7 +85,6 @@ const fn bound_type(typid: u32) -> bool {
         INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
     )
 }
-
 #[inline]
 pub(super) const fn bound_value(typid: u32, d: u64) -> i64 {
     if typid == INT2OID {
@@ -113,14 +95,11 @@ pub(super) const fn bound_value(typid: u32, d: u64) -> i64 {
         d as i64
     }
 }
-
 #[inline]
 pub const fn one_key(spec: &CSiftAggSpec) -> bool {
     spec.ntopk == 1 && !spec.topk_ties
 }
-
 unsafe fn by_code(spec: &CSiftAggSpec) -> bool {
-    // SAFETY: inspects leading sort key column and collation.
     unsafe {
         let tk0 = spec.topk_item[0];
         let key0 = &*spec.key.add(tk0.pos as usize);
@@ -131,13 +110,7 @@ unsafe fn by_code(spec: &CSiftAggSpec) -> bool {
             && sift_r3_ps_collate_is_c(tk0.collid)
     }
 }
-
-/// Returns whether key `k` can be dictionary-code pruned for row Top-N.
-///
-/// # Safety
-/// `spec` must point to a valid `SiftAggSpec`.
 pub unsafe fn sift_agg_rows_code_key(spec: *const CSiftAggSpec, k: i32) -> bool {
-    // SAFETY: reads `spec->rows` and compares key `k` against leading sort key.
     unsafe {
         let spec = &*spec;
         if !spec.rows || !by_code(spec) {
@@ -147,31 +120,13 @@ pub unsafe fn sift_agg_rows_code_key(spec: *const CSiftAggSpec, k: i32) -> bool 
         agg_col_same(&*spec.key.add(k as usize), &*spec.key.add(tk0.pos as usize))
     }
 }
-
-/// Returns rows pruned using encoded dictionary sort keys.
-///
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_agg_rows_coded_out(r: *const CSiftAggRows) -> u64 {
-    // SAFETY: `r` is valid.
     unsafe { (*r).coded_out }
 }
-
-/// Returns rows pruned by SIMD leading-key threshold filtering.
-///
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_agg_rows_simd_pruned(r: *const CSiftAggRows) -> u64 {
-    // SAFETY: `r` is valid.
     unsafe { (*r).simd_pruned }
 }
-
-/// Returns the active granule-pruning bound, or null if unbounded.
-///
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_agg_rows_bound(r: *const CSiftAggRows) -> *const CSiftF2Bound {
-    // SAFETY: `r` is valid.
     unsafe {
         if (*r).bounded {
             &(*r).bound
@@ -180,22 +135,10 @@ pub unsafe fn sift_agg_rows_bound(r: *const CSiftAggRows) -> *const CSiftF2Bound
         }
     }
 }
-
-/// Attaches a cross-worker shared atomic bound to `r`.
-///
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_agg_rows_set_shared_bound(r: *mut CSiftAggRows, shared: *mut u64) {
-    // SAFETY: `r` is valid.
     unsafe { (*r).shared_bound = shared };
 }
-
-/// Synchronizes local Top-N bound with cross-worker `SiftAtomicBound`.
-///
-/// # Safety
-/// `r_ptr` must be valid.
 pub unsafe fn sift_agg_rows_sync_bound(r_ptr: *mut CSiftAggRows) {
-    // SAFETY: reads/raises atomic bound.
     unsafe {
         let r = &mut *r_ptr;
         if !r.bounded || r.shared_bound.is_null() {
@@ -225,39 +168,21 @@ pub unsafe fn sift_agg_rows_sync_bound(r_ptr: *mut CSiftAggRows) {
         }
     }
 }
-
-/// Sets the partition source tag bits for incoming rows.
-///
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_agg_rows_source(r: *mut CSiftAggRows, source: u32) {
-    // SAFETY: `r` is valid.
     unsafe { (*r).source = u64::from(source) << SIFT_AGG_ROWS_ADDR_BITS };
 }
-
-/// Returns the `key`-th sort column of the most recently popped winning row.
-///
-/// # Safety
-/// `r` and `isnull` must be valid pointers.
 pub unsafe fn sift_agg_rows_key(r: *const CSiftAggRows, key: i32, isnull: *mut bool) -> u64 {
-    // SAFETY: `key < SIFT_AGG_MAX_KEYS + 1`.
     unsafe {
         let rr = &*r;
         *isnull = rr.isnull[key as usize];
         rr.values[key as usize]
     }
 }
-
-/// Callback for `DatumCand` value lookup (`datum_value` / `put_value`).
-///
-/// # Safety
-/// `ctx` and `isnull` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_rows_datum_value_cb(
     ctx: *mut c_void,
     item: i32,
     isnull: *mut bool,
 ) -> u64 {
-    // SAFETY: reads `c.values[pos]` and `c.isnull[pos]`.
     unsafe {
         let c = &*ctx.cast::<DatumCand>();
         let tk = (*(*c.r).spec).topk_item[item as usize];
@@ -266,9 +191,7 @@ pub unsafe extern "C" fn sift_rs_rows_datum_value_cb(
         *c.values.add(pos)
     }
 }
-
 unsafe fn rows_keep(r: &mut CSiftAggRows, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: inserts `r.values`/`r.isnull` into heap or block sort.
     unsafe {
         if r.sort.is_null() {
             return sift_rs_topk_run_put(r.run, r.values.as_ptr(), r.isnull.as_ptr(), err);
@@ -284,24 +207,16 @@ unsafe fn rows_keep(r: &mut CSiftAggRows, err: *mut SiftErrBuf) -> SiftStatus {
         )
     }
 }
-
 #[inline]
 pub unsafe fn rows_worst(r: &CSiftAggRows, item: i32, value: &mut u64, isnull: &mut bool) -> bool {
-    // SAFETY: queries heap worst when not using unbounded sort.
     r.sort.is_null() && unsafe { sift_agg_topk_run_worst(r.run, item, value, isnull) }
 }
-
-/// Rust entrypoint for `sift_agg_rows_new`.
-///
-/// # Safety
-/// `spec`, `out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_rows_new(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
     out: *mut *mut CSiftAggRows,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates `CSiftAggRows` and initializes PG metadata / heap or sort.
     unsafe {
         let r_ptr =
             alloc_pg_bytes(cx, size_of::<CSiftAggRows>(), 8, true, err).cast::<CSiftAggRows>();
@@ -319,7 +234,6 @@ pub unsafe fn sift_rs_agg_rows_new(
             && key0.jmember == 0
             && bound_type(key0.typid);
         r.by_code = by_code(spec_ref);
-
         let mut tupdesc = ptr::null_mut();
         crate::try_status!(sift_r3_rows_init_pg(
             cx,
@@ -358,11 +272,6 @@ pub unsafe fn sift_rs_agg_rows_new(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_agg_rows_put`.
-///
-/// # Safety
-/// `r_ptr`, `values`, `isnull`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_rows_put(
     r_ptr: *mut CSiftAggRows,
     values: *const u64,
@@ -370,7 +279,6 @@ pub unsafe fn sift_rs_agg_rows_put(
     tid: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: checks heap threshold and stores row with packed `(tid | source)`.
     unsafe {
         let r = &mut *r_ptr;
         let mut c = DatumCand {
@@ -399,11 +307,6 @@ pub unsafe fn sift_rs_agg_rows_put(
         rows_keep(r, err)
     }
 }
-
-/// Rust entrypoint for `sift_agg_rows_update`.
-///
-/// # Safety
-/// `r_ptr`, `bs_ptr`, `keyvec`, `tid`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_rows_update(
     r_ptr: *mut CSiftAggRows,
     bs_ptr: *const CSiftBatchSel,
@@ -411,7 +314,6 @@ pub unsafe fn sift_rs_agg_rows_update(
     tid: *const u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: SIMD-filters batch against leading key, offers survivors, and syncs bound.
     unsafe {
         let r = &mut *r_ptr;
         let bs = &*bs_ptr;
@@ -437,7 +339,6 @@ pub unsafe fn sift_rs_agg_rows_update(
         let words = usize::from(bs.n_raw).div_ceil(64);
         let nkeys = (*r.spec).nkeys as usize;
         let cmp_fn = sift_r3_rows_cand_compare_fn();
-
         let mut fail = SiftStatus::Ok;
         'outer: for (w, &word) in mask_slice.iter().enumerate().take(words) {
             let mut bits = word;
@@ -515,8 +416,7 @@ pub unsafe fn sift_rs_agg_rows_update(
             return fail;
         }
         if r.bounded {
-            let mut worst = 0u64;
-            let mut worst_null = false;
+            let (mut worst, mut worst_null) = (0u64, false);
             let has_w = rows_worst(r, 0, &mut worst, &mut worst_null);
             r.bound.active = has_w && (!worst_null || r.bound.nulls_first);
             r.bound.worst_null = worst_null;
@@ -529,11 +429,6 @@ pub unsafe fn sift_rs_agg_rows_update(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_agg_rows_put_raw`.
-///
-/// # Safety
-/// `r_ptr`, `ival`, `str_p`, `slen`, `isnull`, `err` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_agg_rows_put_raw(
     r_ptr: *mut CSiftAggRows,
@@ -544,12 +439,10 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
     tid: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: converts raw values into datums and offers row to heap/sort.
     unsafe {
         let r = &mut *r_ptr;
         let old = crate::shared::externs::sift_cpg_mcxt_switch(r.tmp);
-        let nkeys = (*r.spec).nkeys as usize;
-        let keys = (*r.spec).key;
+        let (nkeys, keys) = ((*r.spec).nkeys as usize, (*r.spec).key);
         let mut st = SiftStatus::Ok;
         for i in 0..nkeys {
             let isn = *isnull.add(i);
@@ -601,16 +494,10 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
         st
     }
 }
-
-/// Rust entrypoint for `sift_agg_rows_finish`.
-///
-/// # Safety
-/// `r_ptr`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_rows_finish(
     r_ptr: *mut CSiftAggRows,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: finishes sort or top-K heap.
     unsafe {
         let r = &mut *r_ptr;
         if !r.sort.is_null() {
@@ -620,13 +507,7 @@ pub unsafe fn sift_rs_agg_rows_finish(
         }
     }
 }
-
-/// Releases heap/sort resources owned by `SiftAggRows`.
-///
-/// # Safety
-/// `r_ptr` must be valid.
 pub unsafe fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
-    // SAFETY: closes top-K run or block sort.
     unsafe {
         let r = &mut *r_ptr;
         if !r.run.is_null() {
@@ -640,11 +521,6 @@ pub unsafe fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
         r.sort = ptr::null_mut();
     }
 }
-
-/// Rust entrypoint for `sift_agg_rows_next`.
-///
-/// # Safety
-/// `r_ptr`, `source`, `tid`, `got_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_rows_next(
     r_ptr: *mut CSiftAggRows,
     source: *mut u32,
@@ -652,11 +528,9 @@ pub unsafe fn sift_rs_agg_rows_next(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pops next winning row and unpacks `(source, tid)`.
     unsafe {
         let r = &mut *r_ptr;
-        let nkeys = (*r.spec).nkeys as usize;
-        let mut got = false;
+        let (nkeys, mut got) = ((*r.spec).nkeys as usize, false);
         crate::try_status!(if r.sort.is_null() {
             crate::common::status(
                 sift_rs_topk_run_next(r.run, r.values.as_mut_ptr(), r.isnull.as_mut_ptr())
@@ -685,17 +559,11 @@ pub unsafe fn sift_rs_agg_rows_next(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_agg_rows_skip`.
-///
-/// # Safety
-/// `r_ptr`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_rows_skip(
     r_ptr: *mut CSiftAggRows,
     mut n: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: skips `n` rows in block sort or top-K heap.
     unsafe {
         let r = &mut *r_ptr;
         if !r.sort.is_null() {
@@ -717,11 +585,6 @@ pub unsafe fn sift_rs_agg_rows_skip(
     }
     SiftStatus::Ok
 }
-
-/// Used by C `cand_compare` trampoline to extract text bytes from `SVEC_DICT32`/`SVEC_STRVIEW`.
-///
-/// # Safety
-/// `v`, `ptr_out`, `len_out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_rows_text_at(
     v: *const CSiftVec,
@@ -729,7 +592,6 @@ pub unsafe extern "C" fn sift_rs_rows_text_at(
     ptr_out: *mut *const u8,
     len_out: *mut u32,
 ) {
-    // SAFETY: extracts byte pointer and length from `SVEC_DICT32` or `SVEC_STRVIEW`.
     unsafe {
         let vref = &*v;
         if vref.r#type == SVEC_DICT32 {

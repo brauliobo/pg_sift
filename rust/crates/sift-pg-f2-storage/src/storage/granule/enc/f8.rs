@@ -1,19 +1,13 @@
-//! Submodule `f8` of `granule_enc_ffi`.
-
 use super::*;
-use sift_pg_base::host_result;
-
 use sift_granule::enc::{F8Pick, choose_f8_picks};
-
+use sift_pg_base::host_result;
 struct F8Plan {
     primary: F8Pick,
     fallback: F8Pick,
     tz: u8,
     raw_cap: u64,
 }
-
 pub(super) fn wrap_alg(opt: &CChunkOpts) -> c_int {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if opt.alg < 0 {
             return 0;
@@ -37,14 +31,12 @@ pub(super) fn wrap_alg(opt: &CChunkOpts) -> c_int {
         }
     }
 }
-
 fn f8_est_alprd(ubits: &[u64], sn: u32, nn: u32, tz: u8) -> u64 {
     let mut best = u64::MAX;
     for lb in (SIFT_ALP_RD_MIN_LEFT..=SIFT_ALP_RD_MAX_LEFT).rev() {
         let mut val = [0u16; SIFT_F8_SAMPLE];
         let mut cnt = [0u32; SIFT_F8_SAMPLE];
-        let mut nv = 0usize;
-        let mut hits = 0u32;
+        let (mut nv, mut hits) = (0usize, 0u32);
         let rb = 64 - lb - tz as i32;
         if rb < 1 {
             continue;
@@ -87,25 +79,22 @@ fn f8_est_alprd(ubits: &[u64], sn: u32, nn: u32, tz: u8) -> u64 {
     }
     best
 }
-
 fn f8_take_sample(vals: *const f64, nn: u32, samp: &mut [f64], win: usize) -> u32 {
-    let cap = SIFT_F8_SAMPLE_WINS * win;
-    if (nn as usize) <= cap {
-        // SAFETY: `vals` has `nn` `f64`s.
-        unsafe { ptr::copy_nonoverlapping(vals, samp.as_mut_ptr(), nn as usize) };
-        return nn;
+    unsafe {
+        let cap = SIFT_F8_SAMPLE_WINS * win;
+        if (nn as usize) <= cap {
+            ptr::copy_nonoverlapping(vals, samp.as_mut_ptr(), nn as usize);
+            return nn;
+        }
+        for w in 0..SIFT_F8_SAMPLE_WINS {
+            let off = (((nn as u64 - win as u64) * (w as u64)) / (SIFT_F8_SAMPLE_WINS as u64 - 1))
+                as usize;
+            ptr::copy_nonoverlapping(vals.add(off), samp.as_mut_ptr().add(w * win), win);
+        }
+        cap as u32
     }
-    for w in 0..SIFT_F8_SAMPLE_WINS {
-        let off =
-            (((nn as u64 - win as u64) * (w as u64)) / (SIFT_F8_SAMPLE_WINS as u64 - 1)) as usize;
-        // SAFETY: `off + win <= nn`.
-        unsafe { ptr::copy_nonoverlapping(vals.add(off), samp.as_mut_ptr().add(w * win), win) };
-    }
-    cap as u32
 }
-
 fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if alg <= 0 || !sift_host_colz_available(alg as u8) {
             return u64::MAX;
@@ -131,56 +120,53 @@ fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
         }
     }
 }
-
 fn f8_select_plan(vals: *const f64, nn: u32, opt: &CChunkOpts, is_f4: bool) -> F8Plan {
-    let mut all_or: u64 = 0;
-    for i in 0..nn as usize {
-        // SAFETY: `vals` has `nn` `f64`s.
-        all_or |= unsafe { *vals.add(i) }.to_bits();
-    }
-    let tz = if all_or == 0 {
-        0
-    } else {
-        all_or.trailing_zeros().min(SIFT_ALPRD_MAX_TZ) as u8
-    };
-    let raw_cap = (nn as u64) * 8 * 95 / 100;
-    let mut samp = [0.0f64; SIFT_F8_SAMPLE];
-    let mut ubits = [0u64; SIFT_F8_SAMPLE];
-    let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_SAMPLE_WIN);
-    for i in 0..sn as usize {
-        ubits[i] = samp[i].to_bits();
-    }
-    let walg = if tier_is_cold(opt.tier) {
-        wrap_alg(opt)
-    } else {
-        0
-    };
-    // SAFETY: `sift_f8_est_alp` never longjmps.
-    let est_alp = unsafe { sift_f8_est_alp(samp.as_ptr(), sn, nn, is_f4) };
-    let est_rd = f8_est_alprd(&ubits, sn, nn, tz);
-    let est_bss = f8_est_bss(vals, nn, walg);
-    let (primary, fallback) = choose_f8_picks(est_alp, est_rd, est_bss, raw_cap, walg != 0);
-    F8Plan {
-        primary,
-        fallback,
-        tz,
-        raw_cap,
+    unsafe {
+        let mut all_or = 0u64;
+        for i in 0..nn as usize {
+            all_or |= (*vals.add(i)).to_bits();
+        }
+        let tz = if all_or == 0 {
+            0
+        } else {
+            all_or.trailing_zeros().min(SIFT_ALPRD_MAX_TZ) as u8
+        };
+        let raw_cap = (nn as u64) * 8 * 95 / 100;
+        let mut samp = [0.0f64; SIFT_F8_SAMPLE];
+        let mut ubits = [0u64; SIFT_F8_SAMPLE];
+        let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_SAMPLE_WIN);
+        for i in 0..sn as usize {
+            ubits[i] = samp[i].to_bits();
+        }
+        let walg = if tier_is_cold(opt.tier) {
+            wrap_alg(opt)
+        } else {
+            0
+        };
+        let est_alp = sift_f8_est_alp(samp.as_ptr(), sn, nn, is_f4);
+        let est_rd = f8_est_alprd(&ubits, sn, nn, tz);
+        let est_bss = f8_est_bss(vals, nn, walg);
+        let (primary, fallback) = choose_f8_picks(est_alp, est_rd, est_bss, raw_cap, walg != 0);
+        F8Plan {
+            primary,
+            fallback,
+            tz,
+            raw_cap,
+        }
     }
 }
-
 fn put_rd_bits(dst: *mut u8, at: u64, v: u64, w: i32) {
-    let shift = (at & 7) as i32;
-    let x = v << shift;
-    // SAFETY: caller sized `dst` with MAXALIGN padding.
-    let p = unsafe { dst.add((at >> 3) as usize) };
-    let mut j = 0;
-    while j * 8 < w + shift {
-        // SAFETY: `j < 8` and within `dst`.
-        unsafe { *p.add(j as usize) |= (x >> (8 * j)) as u8 };
-        j += 1;
+    unsafe {
+        let shift = (at & 7) as i32;
+        let x = v << shift;
+        let p = dst.add((at >> 3) as usize);
+        let mut j = 0;
+        while j * 8 < w + shift {
+            *p.add(j as usize) |= (x >> (8 * j)) as u8;
+            j += 1;
+        }
     }
 }
-
 fn put_alp_rd(
     s: &mut CStringInfoData,
     vals: *const f64,
@@ -188,7 +174,6 @@ fn put_alp_rd(
     tz: i32,
     raw_cap: u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `vals` has `nn` `f64`s.
     let val_slice = unsafe { core::slice::from_raw_parts(vals, nn as usize) };
     let Some(sel) = sift_codec::float::alprd_select_best(val_slice, tz as u8) else {
         return Ok(false);
@@ -204,8 +189,7 @@ fn put_alp_rd(
     let mut rights = vec![0u8; rlen];
     let mut exc_pos = Vec::with_capacity((nn as usize) / 16 + 1);
     let mut exc_left = Vec::with_capacity((nn as usize) / 16 + 1);
-    let dict = sel.dict;
-    let n_dict = sel.n_dict;
+    let (dict, n_dict) = (sel.dict, sel.n_dict);
     let rmask = if rb >= 64 { u64::MAX } else { (1u64 << rb) - 1 };
     for (i, &v) in val_slice.iter().enumerate() {
         let u = v.to_bits();
@@ -245,7 +229,6 @@ fn put_alp_rd(
     }
     Ok(true)
 }
-
 fn put_alp(
     s: &mut CStringInfoData,
     vals: *const f64,
@@ -254,7 +237,6 @@ fn put_alp(
     raw_cap: u64,
     is_f4: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let keys = scope_alloc_t::<i64>(nn.max(1) as usize, false)?;
         for i in 0..nn as usize {
@@ -297,27 +279,23 @@ fn put_alp(
         r
     }
 }
-
 #[repr(C)]
 struct BssFrames {
     vals: *const f64,
     alg: c_int,
 }
-
 unsafe extern "C" fn put_bss_frame_cb(
     frame: *mut CStringInfoData,
     first: c_int,
     cnt: c_int,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bf = &*arg.cast::<BssFrames>();
         let mut eb = SiftErrBuf::zeroed();
         let _ = sift_rs_frame_f8_put(frame, bf.vals.add(first as usize), cnt, bf.alg, &mut eb);
     }
 }
-
 fn put_f8_pick(
     s: &mut CStringInfoData,
     pick: F8Pick,
@@ -328,49 +306,48 @@ fn put_f8_pick(
     opt: &CChunkOpts,
     is_f4: bool,
 ) -> Result<bool, SiftError> {
-    match pick {
-        F8Pick::Alp => {
-            if !put_alp(s, vals, nn, opt, plan.raw_cap, is_f4)? {
-                return Ok(false);
+    unsafe {
+        match pick {
+            F8Pick::Alp => {
+                if !put_alp(s, vals, nn, opt, plan.raw_cap, is_f4)? {
+                    return Ok(false);
+                }
+                rf.enc |= SIFT_CENC_ALP;
+                Ok(true)
             }
-            rf.enc |= SIFT_CENC_ALP;
-            Ok(true)
-        }
-        F8Pick::AlpRd => {
-            if !put_alp_rd(s, vals, nn, plan.tz as i32, plan.raw_cap)? {
-                return Ok(false);
+            F8Pick::AlpRd => {
+                if !put_alp_rd(s, vals, nn, plan.tz as i32, plan.raw_cap)? {
+                    return Ok(false);
+                }
+                rf.enc |= SIFT_CENC_ALP_RD;
+                Ok(true)
             }
-            rf.enc |= SIFT_CENC_ALP_RD;
-            Ok(true)
-        }
-        F8Pick::Bss => {
-            if opt.framed {
-                let mut bf = BssFrames {
-                    vals,
-                    alg: wrap_alg(opt),
-                };
-                unsafe { sift_rs_frames_put(s, nn, put_bss_frame_cb, (&raw mut bf).cast()) }?;
-                rf.enc |= FLOAT_BYTE_STREAM_SPLIT | SIFT_ENC_FRAMED;
-                return Ok(true);
+            F8Pick::Bss => {
+                if opt.framed {
+                    let mut bf = BssFrames {
+                        vals,
+                        alg: wrap_alg(opt),
+                    };
+                    (sift_rs_frames_put(s, nn, put_bss_frame_cb, (&raw mut bf).cast()))?;
+                    rf.enc |= FLOAT_BYTE_STREAM_SPLIT | SIFT_ENC_FRAMED;
+                    return Ok(true);
+                }
+                let planes = scope_alloc((nn as usize) * 8, false)?.cast::<u8>();
+                sift_f2d_gran_bss_encode_f8(vals, nn as u32, planes);
+                let r = sb_append_raw(s, planes, (nn as usize) * 8);
+                scope_free(planes);
+                r?;
+                rf.enc |= FLOAT_BYTE_STREAM_SPLIT;
+                Ok(true)
             }
-            let planes = scope_alloc((nn as usize) * 8, false)?.cast::<u8>();
-            // SAFETY: `vals` has `nn` `f64`s and `planes` has `nn * 8` bytes.
-            unsafe { sift_f2d_gran_bss_encode_f8(vals, nn as u32, planes) };
-            let r = sb_append_raw(s, planes, (nn as usize) * 8);
-            // SAFETY: `planes` was allocated by `scope_alloc`.
-            unsafe { scope_free(planes) };
-            r?;
-            rf.enc |= FLOAT_BYTE_STREAM_SPLIT;
-            Ok(true)
-        }
-        F8Pick::Raw => {
-            sb_append_raw(s, vals.cast::<u8>(), (nn as usize) * 8)?;
-            rf.enc |= SIFT_CENC_FLOAT_RAW;
-            Ok(true)
+            F8Pick::Raw => {
+                sb_append_raw(s, vals.cast::<u8>(), (nn as usize) * 8)?;
+                rf.enc |= SIFT_CENC_FLOAT_RAW;
+                Ok(true)
+            }
         }
     }
 }
-
 pub(super) fn put_f8(
     s: &mut CStringInfoData,
     col: &CColIn,
@@ -379,30 +356,29 @@ pub(super) fn put_f8(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    // SAFETY: `col.f` and `col.isnull` cover `n` rows.
-    let vals = unsafe { super::pack_nonnull_col(col.f, col.isnull, n, nn)? };
-    let is_f4 = col.hint == SIFT_CHINT_F4;
-    let plan = if nn >= 8 {
-        f8_select_plan(vals, nn as u32, opt, is_f4)
-    } else {
-        F8Plan {
-            primary: F8Pick::Raw,
-            fallback: F8Pick::Raw,
-            tz: 0,
-            raw_cap: 0,
-        }
-    };
-    let r = (|| {
-        if !put_f8_pick(s, plan.primary, vals, nn, &plan, rf, opt, is_f4)? {
-            let _ = put_f8_pick(s, plan.fallback, vals, nn, &plan, rf, opt, is_f4)?;
-        }
-        Ok(())
-    })();
-    // SAFETY: `vals` was allocated by `scope_alloc_t`.
-    unsafe { scope_free(vals) };
-    r
+    unsafe {
+        let vals = super::pack_nonnull_col(col.f, col.isnull, n, nn)?;
+        let is_f4 = col.hint == SIFT_CHINT_F4;
+        let plan = if nn >= 8 {
+            f8_select_plan(vals, nn as u32, opt, is_f4)
+        } else {
+            F8Plan {
+                primary: F8Pick::Raw,
+                fallback: F8Pick::Raw,
+                tz: 0,
+                raw_cap: 0,
+            }
+        };
+        let r = (|| {
+            if !put_f8_pick(s, plan.primary, vals, nn, &plan, rf, opt, is_f4)? {
+                let _ = put_f8_pick(s, plan.fallback, vals, nn, &plan, rf, opt, is_f4)?;
+            }
+            Ok(())
+        })();
+        scope_free(vals);
+        r
+    }
 }
-
 pub(super) fn wrap_chunk(
     body: &mut CStringInfoData,
     alg: c_int,
@@ -410,7 +386,6 @@ pub(super) fn wrap_chunk(
     probe: bool,
     deep: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let min_len = if probe {
             SIFT_WRAP_HOT_MIN
@@ -463,30 +438,26 @@ pub(super) fn wrap_chunk(
         r
     }
 }
-
 #[inline]
 fn key_row_present(col: &CColIn, i: usize) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let isnull = !col.isnull.is_null() && unsafe { *col.isnull.add(i) };
-    let tag = if !col.tag.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *col.tag.add(i) }
-    } else {
-        0
-    };
-    !isnull || (tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE)
+    unsafe {
+        let isnull = !col.isnull.is_null() && *col.isnull.add(i);
+        let tag = if !col.tag.is_null() {
+            *col.tag.add(i)
+        } else {
+            0
+        };
+        !isnull || (tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE)
+    }
 }
-
 pub(super) fn put_key_present(
     s: &mut CStringInfoData,
     col: &CColIn,
     n: c_int,
     rf: &mut CChunkRef,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut npresent = 0i32;
-        let mut eq_valid = true;
+        let (mut npresent, mut eq_valid) = (0i32, true);
         let bitmap_bytes = ((n + 7) / 8) as u32;
         let present = scope_alloc(n.max(1) as usize, false)?.cast::<u8>();
         for i in 0..n as usize {
@@ -550,7 +521,6 @@ pub(super) fn put_key_present(
         r
     }
 }
-
 pub(super) fn wrappable(enc: u16) -> bool {
     if (enc & SIFT_ENC_FRAMED) != 0 {
         return false;
@@ -567,7 +537,6 @@ pub(super) fn wrappable(enc: u16) -> bool {
             | SIFT_CENC_BOOL_BITS
     )
 }
-
 pub(crate) fn chunk_put_unwrapped_impl(
     out: &mut CStringInfoData,
     sp: *mut CChunkSplices,
@@ -601,7 +570,6 @@ pub(crate) fn chunk_put_unwrapped_impl(
     } else {
         let mut promoted = false;
         if !col_in_promo(col).is_null() {
-            // SAFETY: `sift_rs_chunk_put_promo` is a pure Rust FFI function.
             unsafe { sift_rs_chunk_put_promo(out, col, n, nn, rf, opt, &mut promoted) }?;
         }
         if !promoted {
@@ -610,7 +578,6 @@ pub(crate) fn chunk_put_unwrapped_impl(
     }
     Ok(())
 }
-
 pub(crate) fn chunk_put_impl(
     body: &mut CStringInfoData,
     col: &CColIn,
@@ -642,24 +609,14 @@ pub(crate) fn chunk_put_impl(
     sb_free(&mut out);
     r
 }
-
-// ---- Non-throwing direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_policy_tier(pol: *mut SiftCcPolicy, tier: c_int, alg: c_int) {
-    // SAFETY: caller passes a valid `SiftCcPolicy`.
     cc_policy_tier_impl(unsafe { &mut *pol }, tier, alg);
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_key_row_present(isnull: bool, tag: u8) -> bool {
     !isnull || (tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_put_cc_ints(
     s: *mut CStringInfoData,
     vals: *const i64,
@@ -668,20 +625,17 @@ pub unsafe fn sift_r3_put_cc_ints(
     out_enc: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: caller passes valid pointers.
-            let e = put_cc_ints_impl(unsafe { &mut *s }, vals, n, unsafe { &*opt })?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_enc = e };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    unsafe {
+        {
+            let _f = || {
+                let e = put_cc_ints_impl(&mut *s, vals, n, &*opt)?;
+                *out_enc = e;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_chunk_put_int(
     s: *mut CStringInfoData,
     col: *const CColIn,
@@ -690,12 +644,8 @@ pub(crate) unsafe fn sift_r3_chunk_put_int(
     rf: *mut CChunkRef,
     opt: *const CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { chunk_put_int_impl(&mut *s, &*col, n, nn, &mut *rf, &*opt) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_chunk_put(
     body: *mut CStringInfoData,
     col: *const CColIn,
@@ -703,8 +653,5 @@ pub unsafe fn sift_r3_chunk_put(
     rf: *mut CChunkRef,
     opt: *const CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { chunk_put_impl(&mut *body, &*col, n, &mut *rf, &*opt) }
 }
-
-// Keep `c_char` import clean.

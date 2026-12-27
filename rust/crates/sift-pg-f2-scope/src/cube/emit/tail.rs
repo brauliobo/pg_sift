@@ -1,5 +1,4 @@
 use super::*;
-
 unsafe fn emit_sec_with(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
@@ -8,15 +7,16 @@ unsafe fn emit_sec_with(
     err: *mut SiftErrBuf,
     body: impl FnOnce() -> SiftStatus,
 ) -> SiftStatus {
-    let mut s = 0u64;
-    // SAFETY: begins section.
-    crate::try_status!(unsafe { sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s, err) });
-    crate::try_status!(body());
-    // SAFETY: ends section.
-    unsafe { sift_emit_end_section(out, dir, nsec, s) };
-    SiftStatus::Ok
+    unsafe {
+        let mut s = 0u64;
+        crate::try_status!(sift_rs_f2a_emit_begin_section(
+            out, dir, nsec, tag, &mut s, err
+        ));
+        crate::try_status!(body());
+        sift_emit_end_section(out, dir, nsec, s);
+        SiftStatus::Ok
+    }
 }
-
 unsafe fn emit_stream_sec(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
@@ -25,18 +25,12 @@ unsafe fn emit_stream_sec(
     sec: *const SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: begins section, streams body, ends section.
     unsafe {
         emit_sec_with(out, dir, nsec, tag, err, || {
             sift_rs_f2a_scope_stream_range(out, sec, 0, (*sec).len, err)
         })
     }
 }
-
-/// FFI entrypoint for `sift_emit_tail_sections`.
-///
-/// # Safety
-/// `out`, `dir`, `nsec`, `em`, and `hdr` must be valid; `keydir` and `opt` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
     out: *mut SiftScopeWriteC,
@@ -51,12 +45,9 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (emr, hr) = (&*em, &mut *hdr);
         let mut s = 0u64;
-
-        // 1. KEYDIR
         crate::try_status!(sift_rs_f2a_emit_begin_section(
             out,
             dir,
@@ -74,8 +65,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             ));
         }
         sift_emit_end_section(out, dir, nsec, s);
-
-        // 2. DIMS_META
         if emr.ndims_meta > 0 && !emr.dim_desc.is_null() {
             let dmh = SiftScopeDimsMetaHdrC {
                 ndims: emr.ndims_meta,
@@ -111,8 +100,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             }
             sift_emit_end_section(out, dir, nsec, s);
         }
-
-        // 3. MAP_MEAS, BASE_BINS, LIST_MEAS
         let mut buf = crate::f2::cube::stringinfo_new(1024);
         let mut emit_meta_buf =
             |tag: u16,
@@ -149,11 +136,8 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         }
         pfree(buf.data);
         crate::try_status!(st_meta);
-
-        // 4. DICT64 flag check
         if !emr.dict_src.is_null() {
-            let ds = &*emr.dict_src;
-            let mut total = 0u64;
+            let (ds, mut total) = (&*emr.dict_src, 0u64);
             for i in 0..ds.n {
                 total += u64::from(*ds.len.add(i as usize));
             }
@@ -163,17 +147,12 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 hr.flags &= !SIFT_SMETA_DICT64;
             }
         }
-
-        // 5. HDR + optional V3 PART_DIR
         let mut src_has_owners = false;
         if !emr.source.is_null() {
-            let mut _np = 0u32;
-            let mut _mg = 0u64;
-
+            let (mut _np, mut _mg) = (0u32, 0u64);
             sift_f2a_part_source_info(emr.source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
         }
         let has_owners = src_has_owners || !emr.part_owners.is_null();
-
         hr.magic = SIFT_SMETA_META_MAGIC;
         hr.version = if has_owners {
             SIFT_SCOPE_META_VER_V3
@@ -188,7 +167,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         hr.nkeys = nkeys;
         hr.nl1_nodes = nnodes;
         hr.nl0_slices = emr.l0_nentries;
-
         crate::try_status!(sift_rs_f2a_emit_begin_section(
             out,
             dir,
@@ -218,7 +196,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             });
         }
         sift_emit_end_section(out, dir, nsec, s);
-
         if has_owners {
             crate::try_status!(sift_rs_f2a_v3_emit_part_dir(
                 out,
@@ -229,8 +206,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 err,
             ));
         }
-
-        // 6. DICT
         crate::try_status!(sift_rs_f2a_emit_begin_section(
             out,
             dir,
@@ -264,8 +239,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             ));
         }
         sift_emit_end_section(out, dir, nsec, s);
-
-        // 7. ENTITY_MONTH
         if (hr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && emr.entity_month.len > 0 {
             crate::try_status!(emit_stream_sec(
                 out,
@@ -276,8 +249,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 err,
             ));
         }
-
-        // 8. ENT_ROUTE
         crate::try_status!(if emr.route_parts.len > 0 && !emr.route_merge {
             emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, err, || {
                 sift_rs_f2a_ent_route_write_parts(out, &emr.route_parts, hr.max_part_gen, err)
@@ -311,8 +282,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         } else {
             SiftStatus::Ok
         });
-
-        // 9. PAIR_CKPT_V2
         if emr.pair_ckpt_v2.len > 0 {
             crate::try_status!(emit_stream_sec(
                 out,
@@ -332,8 +301,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 || { sift_rs_f2a_pck2_write_pairs(out, emr.pairs, err) }
             ));
         }
-
-        // 10. MEMBER_POSTINGS
         if emr.member_postings.len > 0 {
             crate::try_status!(emit_stream_sec(
                 out,
@@ -344,8 +311,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 err,
             ));
         }
-
-        // 11. PART_CONTRIB / V3 PART_CUBES
         if emr.part_contrib.len > 0 {
             crate::try_status!(if has_owners {
                 sift_rs_f2a_v3_emit_part_cubes(
@@ -366,8 +331,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 )
             });
         }
-
-        // 12. ABSORBED
         if !emr.absorbed.is_null() {
             let ab = &*emr.absorbed;
             if ab.nentries > 0 || ab.seen != 0 {
@@ -381,8 +344,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 ));
             }
         }
-
-        // 13. LIST_CUBE
         if emr.list_cube.len > 0 {
             crate::try_status!(emit_stream_sec(
                 out,
@@ -393,8 +354,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 err
             ));
         }
-
-        // 14. OPT streams
         if !opt.is_null() {
             let is_v2 = (*opt).v2;
             if is_v2 {
@@ -416,8 +375,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 }
             }
         }
-
-        // 15. Directory + Trailer
         crate::try_status!(sift_f2a_scope_write_pad(out, err));
         let (nsc, dir_off) = (*nsec, (*out).len);
         let tr = SiftScopeTrailerC {

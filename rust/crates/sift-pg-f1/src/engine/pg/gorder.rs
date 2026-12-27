@@ -1,47 +1,41 @@
-use crate::abi::pg_req::{ParallelPlanner, RootDescriptor, RootPage};
-use crate::leaf::pg;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-#[cfg(feature = "testing")]
-use core::sync::atomic::{AtomicI64, Ordering};
-use sift_pg_base::pg_leaf;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::amscan::SiftOrdBoundC;
-use crate::amscan::pg::status_from_res;
-use crate::core::store_card::SiftSrcLayoutC;
-use crate::engine::gorder::GWalkHostCbs;
-use crate::root::pg_callbacks::{list_len, list_nth_ptr, rel_meta_info};
-use crate::scan::{SIFT_GORD_PIN_MAX, SiftColZoneTestC};
-use crate::store_run::sift_f1_att_leaf;
-use sift_pg_agg_exec::expr_str::CSiftAggCol;
-
-pub(crate) use sift_abi::pg::{
-    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
-
 pub(crate) use crate::abi::pg_req::{
     F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO, F1A_TAG_CONST as TAG_CONST,
     F1A_TAG_OPER_EXPR as TAG_OPER_EXPR, F1A_TAG_PARAM as TAG_PARAM,
     F1A_TAG_SAO_EXPR as TAG_SAO_EXPR, F1A_TAG_VAR as TAG_VAR,
 };
+use crate::abi::pg_req::{ParallelPlanner, RootDescriptor, RootPage};
 pub(crate) use crate::abi::ws::{COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SIFT_CRUN_HEAD_MAX};
+use crate::amscan::SiftOrdBoundC;
+use crate::amscan::pg::status_from_res;
+use crate::core::store_card::SiftSrcLayoutC;
 pub(crate) use crate::engine::BT_EQUAL;
+use crate::engine::gorder::GWalkHostCbs;
+use crate::leaf::pg;
+use crate::root::pg_callbacks::{list_len, list_nth_ptr, rel_meta_info};
 pub(crate) use crate::scan::SIFT_CORDER_MAX_ROWS;
+use crate::scan::{SIFT_GORD_PIN_MAX, SiftColZoneTestC};
+use crate::store_run::sift_f1_att_leaf;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::{AtomicI64, Ordering};
+use sift_abi::ffi::CItemPointerData;
+pub(crate) use sift_abi::pg::{
+    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
+};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_par::{SIFT_CMP_GT, SIFT_TOURN_MAX_KEYS};
 pub(crate) use sift_pg_agg_exec::compat::agg1_exec_ffi::SIFT_AGG_MAX_KEYS;
+use sift_pg_agg_exec::expr_str::CSiftAggCol;
+use sift_pg_base::pg_leaf;
 pub(crate) const GORD_ZONE_TESTS: usize = 8;
 pub(crate) const GORD_SCAN_MIN: u64 = 4096;
 pub(crate) const GORD_SCAN_MULT: u64 = 64;
-
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_col_gorder_answered: AtomicI64;
 }
-
 #[inline]
 pub(crate) fn gord_answered(yes: bool) {
     #[cfg(feature = "testing")]
@@ -51,7 +45,6 @@ pub(crate) fn gord_answered(yes: bool) {
     #[cfg(not(feature = "testing"))]
     let _ = yes;
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1GWalkShapeC {
@@ -67,7 +60,6 @@ pub struct SiftF1GWalkShapeC {
     pub clauses: *mut sift_abi::PgList,
     pub relid: u32,
 }
-
 #[derive(Copy, Clone, Default, Debug)]
 pub struct SiftF1GWinnersC {
     pub nkeys: c_int,
@@ -80,14 +72,12 @@ pub struct SiftF1GWinnersC {
     pub examined: u64,
     pub fetched: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRowsKeepC {
     pub cx: *mut HostMemCtx,
     pub state: *mut c_void,
 }
-
 #[repr(C)]
 pub(crate) struct SiftF1GOrdKeepC {
     pub cx: *mut HostMemCtx,
@@ -95,19 +85,16 @@ pub(crate) struct SiftF1GOrdKeepC {
     pub index: u32,
     pub snapshot: *mut sift_abi::HostSnap,
 }
-
 #[repr(C)]
 pub(crate) struct SiftStoreQualsC {
     pub clauses: *mut c_void,
     pub estate: *mut sift_abi::PgExecutorState,
 }
-
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct UCol {
     pub att: i16,
     pub typid: u32,
 }
-
 pub(crate) struct WalkHost {
     pub sh: *const SiftF1GWalkShapeC,
     pub lay: *const SiftSrcLayoutC,
@@ -137,17 +124,14 @@ pub(crate) struct WalkHost {
     pub fetch: *mut c_void,
     pub nblocks: u32,
 }
-
 #[inline]
 fn oid_is_int(t: u32) -> bool {
     t == INT2OID || t == INT4OID || t == INT8OID
 }
-
 #[inline]
 pub(crate) fn int_key_type(t: u32) -> bool {
     oid_is_int(t) || t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID
 }
-
 #[inline]
 fn key_of(t: u32, d: u64) -> i64 {
     match t {
@@ -156,7 +140,6 @@ fn key_of(t: u32, d: u64) -> i64 {
         _ => d as i64,
     }
 }
-
 #[inline]
 pub(crate) fn key_datum(t: u32, k: i64) -> usize {
     match t {
@@ -165,7 +148,6 @@ pub(crate) fn key_datum(t: u32, k: i64) -> usize {
         _ => k as usize,
     }
 }
-
 #[inline]
 fn bt_commute(strat: i32) -> i32 {
     match strat {
@@ -177,7 +159,6 @@ fn bt_commute(strat: i32) -> i32 {
         _ => 0,
     }
 }
-
 pub(crate) unsafe fn int_leaf(
     lay: *const SiftSrcLayoutC,
     index: *mut HostRel,
@@ -195,9 +176,7 @@ pub(crate) unsafe fn int_leaf(
     }
     Ok(-1)
 }
-
 pub(crate) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
     let r = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 1, u32s_0: opno, u32s_2: typid).try_run()?
     };
@@ -205,7 +184,6 @@ pub(crate) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
     let rs = unsafe { pg::get_op_opfamily_strategy(opno, opf) }?;
     Ok(rs as i32)
 }
-
 pub(crate) unsafe fn cmp_clause(
     n: *mut c_void,
     relid: u32,
@@ -240,7 +218,6 @@ pub(crate) unsafe fn cmp_clause(
         strat
     })
 }
-
 pub(crate) unsafe fn pin_values(
     n: *mut c_void,
     relid: u32,
@@ -285,7 +262,6 @@ pub(crate) unsafe fn pin_values(
     *att = vi.8 as i16;
     Ok(nel)
 }
-
 pub(crate) fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftError> {
     if p.ucol.iter().any(|u| u.att == att) {
         return Ok(true);
@@ -294,7 +270,6 @@ pub(crate) fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftError> {
     if leaf < 0 {
         return Ok(false);
     }
-    // SAFETY: caller upholds PG leaf call invariants.
     let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap).try_run()? };
     p.ucol.push(UCol {
         att,
@@ -303,7 +278,6 @@ pub(crate) fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftError> {
     p.ucol_leaf.push(leaf);
     Ok(true)
 }
-
 pub(crate) unsafe fn walk_shape_init(
     sh: &SiftF1GWalkShapeC,
     index: *mut HostRel,
@@ -316,7 +290,6 @@ pub(crate) unsafe fn walk_shape_init(
     {
         return Ok(None);
     }
-    // SAFETY: caller upholds PG leaf call invariants.
     let rnh = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 0, p0: sh.clauses, u32s_0: sh.relid)
             .try_run()?
@@ -335,7 +308,6 @@ pub(crate) unsafe fn walk_shape_init(
             return Ok(None);
         }
     }
-    // SAFETY: caller upholds PG leaf call invariants.
     let rlay = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: index, b0: false)
             .try_run()?
@@ -350,7 +322,6 @@ pub(crate) unsafe fn walk_shape_init(
     let coll = if text { sh.collid } else { 0 };
     Ok(Some((lay, leaf, hatt, coll)))
 }
-
 unsafe extern "C" fn gw_prepare_quals(
     hp: *mut c_void,
     grouped: c_int,
@@ -393,7 +364,6 @@ unsafe extern "C" fn gw_prepare_quals(
                         p.uquals &= ucol_add(p, att)?;
                     }
                 }
-                // SAFETY: caller upholds PG leaf call invariants.
                 let req = unsafe {
                     pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: rest)
                         .try_run()?
@@ -411,7 +381,6 @@ unsafe extern "C" fn gw_prepare_quals(
         eb,
     )
 }
-
 unsafe extern "C" fn gw_fetch_confirm(
     hp: *mut c_void,
     entry: *const CItemPointerData,
@@ -424,43 +393,39 @@ unsafe extern "C" fn gw_fetch_confirm(
     ok: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let p = unsafe { &mut *hp.cast::<WalkHost>() };
-            let found = unsafe { p.fetch_entry(&*entry, p.slot)? };
-            unsafe { *fetched = found };
-            if !found {
-                unsafe { *ok = false };
-                return Ok(());
-            }
-            // SAFETY: caller upholds PG leaf call invariants.
-            let rg = unsafe {
-                pg_leaf!(RootPage; i32s_0: 10, p0: p.slot, i32s_2: i32::from(p.heap_att))
-                    .try_run()?
-            };
-            let hnull = rg.b0;
-            let ans = if hnull != isnull || hnull {
-                hnull == isnull
-            } else if p.collid != 0 {
-                let rt = unsafe { pg::scan_datum_get_text_pp(rg.u64s_0) }?;
-                rt.1 == slen
-                    && unsafe {
-                        core::slice::from_raw_parts(rt.0.cast::<u8>(), slen as usize)
+    unsafe {
+        status_from_res(
+            (|| -> Result<(), SiftError> {
+                let p = &mut *hp.cast::<WalkHost>();
+                let found = p.fetch_entry(&*entry, p.slot)?;
+                *fetched = found;
+                if !found {
+                    *ok = false;
+                    return Ok(());
+                }
+                let rg = pg_leaf!(RootPage; i32s_0: 10, p0: p.slot, i32s_2: i32::from(p.heap_att))
+                    .try_run()?;
+                let hnull = rg.b0;
+                let ans = if hnull != isnull || hnull {
+                    hnull == isnull
+                } else if p.collid != 0 {
+                    let rt = pg::scan_datum_get_text_pp(rg.u64s_0)?;
+                    rt.1 == slen
+                        && core::slice::from_raw_parts(rt.0.cast::<u8>(), slen as usize)
                             == core::slice::from_raw_parts(str_p.cast::<u8>(), slen as usize)
-                    }
-            } else if !check {
-                true
-            } else {
-                let rik = unsafe { pg::int_key(p.typid, rg.u64s_0) }?;
-                rik == key
-            };
-            unsafe { *ok = ans };
-            Ok(())
-        })(),
-        eb,
-    )
+                } else if !check {
+                    true
+                } else {
+                    let rik = pg::int_key(p.typid, rg.u64s_0)?;
+                    rik == key
+                };
+                *ok = ans;
+                Ok(())
+            })(),
+            eb,
+        )
+    }
 }
-
 unsafe extern "C" fn gw_fetch_exact(
     hp: *mut c_void,
     entry: *const CItemPointerData,
@@ -468,43 +433,45 @@ unsafe extern "C" fn gw_fetch_exact(
     slot_out: *mut *mut sift_abi::HostSlot,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let (p, t) = unsafe { (&mut *hp.cast::<WalkHost>(), &*entry) };
-            let found = unsafe { p.fetch_entry(t, p.xslot)? };
-            unsafe { *fetched = found };
-            if !found {
-                let im = unsafe { rel_meta_info(p.index)? };
-                let blk = entry_block(t);
-                return Err(SiftError::Invariant {
-                    msg: format!(
-                        "the heap holds no row at the address ({blk},{}) of an exact entry of index {}",
-                        t.ip_posid, im.oid
-                    ),
-                });
-            }
-            unsafe { *slot_out = p.xslot.cast() };
-            Ok(())
-        })(),
-        eb,
-    )
+    unsafe {
+        status_from_res(
+            (|| -> Result<(), SiftError> {
+                let (p, t) = (&mut *hp.cast::<WalkHost>(), &*entry);
+                let found = p.fetch_entry(t, p.xslot)?;
+                *fetched = found;
+                if !found {
+                    let im = rel_meta_info(p.index)?;
+                    let blk = entry_block(t);
+                    return Err(SiftError::Invariant {
+                        msg: format!(
+                            "the heap holds no row at the address ({blk},{}) of an exact entry of index {}",
+                            t.ip_posid, im.oid
+                        ),
+                    });
+                }
+                *slot_out = p.xslot.cast();
+                Ok(())
+            })(),
+            eb,
+        )
+    }
 }
-
 unsafe extern "C" fn gw_eval_qual(
     hp: *mut c_void,
     sp: *mut c_void,
     pass: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*hp.cast::<WalkHost>() };
-    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: p.quals, p1: p.econtext, p2: if !sp.is_null() { sp } else { p.slot });
-    let res = unsafe { r.try_call() };
-    if res.is_ok() {
-        unsafe { *pass = r.b0 };
+    unsafe {
+        let p = &*hp.cast::<WalkHost>();
+        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: p.quals, p1: p.econtext, p2: if !sp.is_null() { sp } else { p.slot });
+        let res = r.try_call();
+        if res.is_ok() {
+            *pass = r.b0;
+        }
+        status_from_res(res, eb)
     }
-    status_from_res(res, eb)
 }
-
 unsafe extern "C" fn gw_fill_unit(
     hp: *mut c_void,
     lead_isnull: bool,
@@ -517,49 +484,50 @@ unsafe extern "C" fn gw_fill_unit(
     kk: u32,
     slot_out: *mut *mut sift_abi::HostSlot,
 ) {
-    let p = unsafe { &*hp.cast::<WalkHost>() };
-    let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: p.uslot);
-    let _ = unsafe { rs.try_call() };
-    let vals = rs.p1.cast::<usize>();
-    let nulls = rs.p2.cast::<bool>();
-    let natts = rs.i32s_2 as usize;
     unsafe {
-        ptr::write_bytes(nulls, 1, natts);
-        *nulls.add((p.heap_att - 1) as usize) = lead_isnull;
-        *vals.add((p.heap_att - 1) as usize) = if lead_isnull {
-            0
-        } else if p.collid != 0 {
-            let rt = pg::f4_datum(
-                0,
-                false,
-                0.0,
-                true,
-                lead_str.cast_mut().cast(),
-                lead_slen,
-                false,
-                0,
-            )
-            .unwrap_or_default();
-            rt as usize
-        } else {
-            key_datum(p.typid, lead_key)
-        };
-        for (c, uc) in p.ucol.iter().enumerate() {
-            let at = c * (m as usize) + (kk as usize);
-            let isn = *ust.add(at) == 2;
-            *nulls.add((uc.att - 1) as usize) = isn;
-            *vals.add((uc.att - 1) as usize) = if isn {
+        let p = &*hp.cast::<WalkHost>();
+        let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: p.uslot);
+        let _ = rs.try_call();
+        let vals = rs.p1.cast::<usize>();
+        let nulls = rs.p2.cast::<bool>();
+        let natts = rs.i32s_2 as usize;
+        {
+            ptr::write_bytes(nulls, 1, natts);
+            *nulls.add((p.heap_att - 1) as usize) = lead_isnull;
+            *vals.add((p.heap_att - 1) as usize) = if lead_isnull {
                 0
+            } else if p.collid != 0 {
+                let rt = pg::f4_datum(
+                    0,
+                    false,
+                    0.0,
+                    true,
+                    lead_str.cast_mut().cast(),
+                    lead_slen,
+                    false,
+                    0,
+                )
+                .unwrap_or_default();
+                rt as usize
             } else {
-                key_datum(uc.typid, *uv.add(at))
+                key_datum(p.typid, lead_key)
             };
+            for (c, uc) in p.ucol.iter().enumerate() {
+                let at = c * (m as usize) + (kk as usize);
+                let isn = *ust.add(at) == 2;
+                *nulls.add((uc.att - 1) as usize) = isn;
+                *vals.add((uc.att - 1) as usize) = if isn {
+                    0
+                } else {
+                    key_datum(uc.typid, *uv.add(at))
+                };
+            }
+            let mut rsv = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: p.uslot, b2: true);
+            let _ = rsv.try_call();
+            *slot_out = p.uslot.cast();
         }
-        let mut rsv = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: p.uslot, b2: true);
-        let _ = rsv.try_call();
-        *slot_out = p.uslot.cast();
     }
 }
-
 unsafe extern "C" fn gw_extract_keys(
     hp: *mut c_void,
     sp: *mut c_void,
@@ -567,18 +535,15 @@ unsafe extern "C" fn gw_extract_keys(
     nul: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let p = unsafe { &*hp.cast::<WalkHost>() };
-            let slot = if !sp.is_null() { sp } else { p.slot };
-            let nkeys = unsafe { (*p.sh).nkeys } as usize;
-            for j in 0..nkeys {
-                // SAFETY: caller upholds PG leaf call invariants.
-                let rg = unsafe {
-                    pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(p.att[j]))
-                        .try_run()?
-                };
-                unsafe {
+    unsafe {
+        status_from_res(
+            (|| -> Result<(), SiftError> {
+                let p = &*hp.cast::<WalkHost>();
+                let slot = if !sp.is_null() { sp } else { p.slot };
+                let nkeys = ((*p.sh).nkeys) as usize;
+                for j in 0..nkeys {
+                    let rg = pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(p.att[j]))
+                        .try_run()?;
                     *nul.add(j) = rg.b0;
                     *val.add(j) = if rg.b0 {
                         0
@@ -596,13 +561,12 @@ unsafe extern "C" fn gw_extract_keys(
                         rc as usize
                     };
                 }
-            }
-            Ok(())
-        })(),
-        eb,
-    )
+                Ok(())
+            })(),
+            eb,
+        )
+    }
 }
-
 unsafe extern "C" fn gw_lead_datum(
     hp: *mut c_void,
     isnull: bool,
@@ -612,26 +576,26 @@ unsafe extern "C" fn gw_lead_datum(
     val: *mut usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_res(
-        (|| -> Result<(), SiftError> {
-            let p = unsafe { &*hp.cast::<WalkHost>() };
-            let d = if isnull {
-                0
-            } else if p.collid != 0 {
-                let rt = unsafe {
-                    pg::f4_datum(0, false, 0.0, true, str_p.cast_mut().cast(), slen, false, 0)
-                }?;
-                rt as usize
-            } else {
-                key_datum(p.typid, key)
-            };
-            unsafe { *val = d };
-            Ok(())
-        })(),
-        eb,
-    )
+    unsafe {
+        status_from_res(
+            (|| -> Result<(), SiftError> {
+                let p = &*hp.cast::<WalkHost>();
+                let d = if isnull {
+                    0
+                } else if p.collid != 0 {
+                    let rt =
+                        pg::f4_datum(0, false, 0.0, true, str_p.cast_mut().cast(), slen, false, 0)?;
+                    rt as usize
+                } else {
+                    key_datum(p.typid, key)
+                };
+                *val = d;
+                Ok(())
+            })(),
+            eb,
+        )
+    }
 }
-
 pub(crate) static GW_CBS: GWalkHostCbs = GWalkHostCbs {
     prepare_quals: gw_prepare_quals,
     fetch_confirm: gw_fetch_confirm,
@@ -651,14 +615,12 @@ impl WalkHost {
         if blk >= self.nblocks {
             return Ok(false);
         }
-        // SAFETY: caller upholds PG leaf call invariants.
         let rf = unsafe {
             pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch, p1: self.snapshot, p2: slot, u32s_0: blk, u32s_1: u32::from(t.ip_posid)).try_run()?
         };
         Ok(rf.b0)
     }
 }
-
 fn entry_block(t: &CItemPointerData) -> u32 {
     (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo)
 }

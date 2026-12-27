@@ -1,42 +1,26 @@
-//! `SIFT_HOST_TRY`-guarded scan begin, index-tuple emission, and public C AM-scan
-//! entrypoints for Format 1.
-
-use crate::abi::pg_req::{RootPage, RootRelation};
-use crate::leaf::pg;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call_out;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::pg_rs_call;
+use crate::abi::pg_req::{RootPage, RootRelation};
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC};
-use crate::amscan::core::sift_rs_col_ambeginscan;
-use crate::amscan::core::sift_rs_col_amcanreturn;
-use crate::amscan::core::sift_rs_col_amendscan;
-use crate::amscan::core::sift_rs_col_ammarkpos;
-use crate::amscan::core::sift_rs_col_amrescan;
-use crate::amscan::core::sift_rs_col_amrestrpos;
-use crate::amscan::core::sift_rs_col_getbitmap_inner;
-use crate::amscan::core::sift_rs_col_gettuple_inner;
-use crate::amscan::pg::col_rel_scan_info;
-use crate::amscan::pg::fetch_heap_tuple;
-use crate::amscan::pg::form_index_tuple;
-use crate::amscan::pg::inv_err;
-use crate::amscan::pg::ord_index_rel;
-use crate::amscan::pg::scan_fields;
-use crate::amscan::pg::status_from_res;
-use crate::amscan::pg::tdesc_attr;
+use crate::amscan::core::{
+    sift_rs_col_ambeginscan, sift_rs_col_amcanreturn, sift_rs_col_amendscan, sift_rs_col_ammarkpos,
+    sift_rs_col_amrescan, sift_rs_col_amrestrpos, sift_rs_col_getbitmap_inner,
+    sift_rs_col_gettuple_inner,
+};
+use crate::amscan::pg::{
+    SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS,
+    SIFT_COLO_POINTS, SIFT_TOMB_DELETES, SIFT_TOMB_LOCK, UUID_LEN,
+};
+use crate::amscan::pg::{
+    col_rel_scan_info, fetch_heap_tuple, form_index_tuple, inv_err, ord_index_rel, scan_fields,
+    status_from_res, tdesc_attr,
+};
 use crate::amscan::{COL_LAZY_MAX, ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d, tid_to_key_d};
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::host::sift_index_known_out;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
+use crate::leaf::pg;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, mcxt_reset, mcxt_switch, palloc_cur, pfree, rel_meta_info, repalloc,
     table_open,
@@ -55,25 +39,21 @@ use crate::table::col_am::preds::sift_col_preds_keep;
 use crate::tomb::entry::sift_tomb_find;
 use crate::tomb::runtime::sift_tomb_empty;
 use crate::track::track::sift_rs_col_track_own;
-use sift_pg_col::types::sift_flip7_types_key_numeric;
-use sift_pg_col::types::sift_flip7_types_nan_numeric;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_DATE,
     SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
     SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
 };
+use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{TEXTOID, UUIDOID, VARCHAROID};
-
-use crate::amscan::pg::SIFT_COLO_NOCHECKS;
-use crate::amscan::pg::SIFT_COLO_NOWBUF;
-use crate::amscan::pg::SIFT_COLO_POINT_LAZY;
-use crate::amscan::pg::SIFT_COLO_POINT_TIDS;
-use crate::amscan::pg::SIFT_COLO_POINTS;
-use crate::amscan::pg::SIFT_TOMB_DELETES;
-use crate::amscan::pg::SIFT_TOMB_LOCK;
-use crate::amscan::pg::UUID_LEN;
-
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg_leaf;
+use sift_pg_col::types::{sift_flip7_types_key_numeric, sift_flip7_types_nan_numeric};
 unsafe fn am_scan_source(
     so: &mut ColScanOpaqueC,
     idx: *mut HostRel,
@@ -81,7 +61,6 @@ unsafe fn am_scan_source(
     flags: u32,
     keys: *const SiftKeyRangeC,
 ) -> Result<*mut crate::abi::src::SiftColSourceC, SiftError> {
-    // SAFETY: `so` and `idx` are valid; uses Rust `sift_rs_col_*` source APIs.
     unsafe {
         if !so.src.is_null() {
             let mut cur = false;
@@ -117,165 +96,164 @@ unsafe fn am_scan_source(
         Ok(so.src)
     }
 }
-
 pub(crate) unsafe fn scan_begin_pg_try(
     scan: *mut sift_abi::HostIndexScan,
     lazy: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let (so, idx, snap, _, _, nkeys, want_itup, is_mvcc) = unsafe { scan_fields(scan) };
-        let old = unsafe { mcxt_switch((*so).cxt) };
-        let body = (|| -> Result<(), SiftError> {
-            let (cols, first_src, _, _, _, natts, ncols, rowkey) =
-                unsafe { col_rel_scan_info(idx.cast())? };
-            let rm = unsafe { rel_meta_info(idx.cast())? };
-            // SAFETY: allocates arrays in `so->cxt` and initializes scan state.
-            unsafe {
-                let first_dst =
-                    palloc_cur((natts + 1) as usize * size_of::<c_int>(), false)?.cast::<c_int>();
-                ptr::copy_nonoverlapping(first_src, first_dst, (natts + 1) as usize);
-                (*so).first = first_dst;
-                (*so).natts = natts;
-                let defs_dst = palloc_cur(ncols as usize * size_of::<SiftColDef>(), false)?
-                    .cast::<SiftColDef>();
-                ptr::copy_nonoverlapping(cols, defs_dst, ncols as usize);
-                (*so).defs = defs_dst;
-                (*so).preds = palloc_cur(nkeys.max(1) as usize * size_of::<SiftColPredC>(), false)?
-                    .cast::<SiftColPredC>();
-                if (*so).heap.is_null() {
-                    (*so).heap = table_open(rm.indrelid, ACCESS_SHARE_LOCK)?;
-                }
-                pg::invalidate(idx)?;
-                let rp = pg::scan_preds(
-                    (*so).defs.cast(),
-                    ncols,
-                    (*so).first.cast(),
-                    idx,
-                    scan,
-                    (*so).preds.cast(),
-                )?;
-                let sat = rp.0;
-                let mut recheck = rp.1;
-                (*so).npreds = if sat {
-                    sift_col_preds_keep((*so).preds.cast(), nkeys)
-                } else {
-                    0
-                };
-                let mut wl: c_int = -1;
-                if !want_itup {
+    unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            let (so, idx, snap, _, _, nkeys, want_itup, is_mvcc) = scan_fields(scan);
+            let old = mcxt_switch((*so).cxt);
+            let body = (|| -> Result<(), SiftError> {
+                let (cols, first_src, _, _, _, natts, ncols, rowkey) =
+                    col_rel_scan_info(idx.cast())?;
+                let rm = rel_meta_info(idx.cast())?;
+                {
+                    let first_dst = palloc_cur((natts + 1) as usize * size_of::<c_int>(), false)?
+                        .cast::<c_int>();
+                    ptr::copy_nonoverlapping(first_src, first_dst, (natts + 1) as usize);
+                    (*so).first = first_dst;
+                    (*so).natts = natts;
+                    let defs_dst = palloc_cur(ncols as usize * size_of::<SiftColDef>(), false)?
+                        .cast::<SiftColDef>();
+                    ptr::copy_nonoverlapping(cols, defs_dst, ncols as usize);
+                    (*so).defs = defs_dst;
+                    (*so).preds =
+                        palloc_cur(nkeys.max(1) as usize * size_of::<SiftColPredC>(), false)?
+                            .cast::<SiftColPredC>();
+                    if (*so).heap.is_null() {
+                        (*so).heap = table_open(rm.indrelid, ACCESS_SHARE_LOCK)?;
+                    }
+                    pg::invalidate(idx)?;
+                    let rp = pg::scan_preds(
+                        (*so).defs.cast(),
+                        ncols,
+                        (*so).first.cast(),
+                        idx,
+                        scan,
+                        (*so).preds.cast(),
+                    )?;
+                    let (sat, mut recheck) = (rp.0, rp.1);
+                    (*so).npreds = if sat {
+                        sift_col_preds_keep((*so).preds.cast(), nkeys)
+                    } else {
+                        0
+                    };
+                    let mut wl: c_int = -1;
+                    if !want_itup {
+                        for i in 0..(*so).npreds {
+                            let pr = &*(*so).preds.add(i as usize);
+                            let def = &*(*so).defs.add(pr.col as usize);
+                            if sift_col_wbuf_lookup_ok(ptr::from_ref(def), ptr::from_ref(pr))
+                                && (wl < 0 || pr.nvals < (*(*so).preds.add(wl as usize)).nvals)
+                            {
+                                wl = i;
+                            }
+                        }
+                    }
+                    (*so).log = ptr::null_mut();
+                    if !pg::no_hide() && rowkey && is_mvcc {
+                        let mut log_p = ptr::null_mut();
+                        sift_rs_col_log(idx.cast(), true, &mut log_p)?;
+                        if !log_p.is_null()
+                            && !sift_tomb_empty(log_p.cast())
+                            && !sift_rs_col_track_own(log_p)
+                        {
+                            (*so).log = log_p;
+                        }
+                    }
+                    let flags = SIFT_COLO_NOCHECKS
+                        | SIFT_COLO_POINTS
+                        | if wl >= 0 { SIFT_COLO_NOWBUF } else { 0 }
+                        | if want_itup {
+                            0
+                        } else {
+                            SIFT_COLO_POINT_TIDS | if lazy { SIFT_COLO_POINT_LAZY } else { 0 }
+                        };
+                    let has_kr = sat
+                        && sift_col_key_range(
+                            idx.cast(),
+                            (*so).preds.cast(),
+                            (*so).npreds,
+                            ptr::addr_of_mut!((*so).keys).cast(),
+                        );
+                    let kr_ptr = if has_kr {
+                        ptr::addr_of!((*so).keys)
+                    } else {
+                        ptr::null()
+                    };
+                    (*so).src = am_scan_source(&mut *(so), idx.cast(), snap.cast(), flags, kr_ptr)?;
+                    if sat {
+                        let (mut wt, mut nw) = (ptr::null_mut(), 0u32);
+                        if wl >= 0 {
+                            sift_rs_col_wbuf_lookup(
+                                (*so).src,
+                                (*so).preds.add(wl as usize),
+                                (*so).cxt,
+                                &mut nw,
+                                &mut wt,
+                            )?;
+                        }
+                        pg::col_begin((*so).src, (*so).preds.cast(), (*so).npreds)?;
+                        let tids = sift_col_point_tids((*so).src, ptr::addr_of_mut!((*so).ndtids));
+                        if !tids.is_null() {
+                            let nt = (*so).ndtids as usize;
+                            let dst = palloc_cur(nt * size_of::<CItemPointerData>(), false)?
+                                .cast::<CItemPointerData>();
+                            for i in 0..nt {
+                                *dst.add(i) = key_to_tid_d(*tids.add(i));
+                            }
+                            (*so).dtids = dst;
+                            recheck = true;
+                        }
+                        if !wt.is_null() {
+                            let tot = ((*so).ndtids + nw) as usize * size_of::<CItemPointerData>();
+                            let dst = if (*so).dtids.is_null() {
+                                palloc_cur(tot, false)?
+                            } else {
+                                repalloc((*so).dtids.cast(), tot)?
+                            }
+                            .cast::<CItemPointerData>();
+                            ptr::copy_nonoverlapping(
+                                wt,
+                                dst.add((*so).ndtids as usize),
+                                nw as usize,
+                            );
+                            (*so).dtids = dst;
+                            (*so).ndtids += nw;
+                            recheck = true;
+                        }
+                        if sift_col_point_lazy((*so).src) {
+                            (*so).ltids = palloc_cur(
+                                COL_LAZY_MAX as usize * size_of::<CItemPointerData>(),
+                                false,
+                            )?
+                            .cast::<CItemPointerData>();
+                            recheck = true;
+                        }
+                    } else {
+                        (*so).unsat = true;
+                    }
                     for i in 0..(*so).npreds {
                         let pr = &*(*so).preds.add(i as usize);
-                        let def = &*(*so).defs.add(pr.col as usize);
-                        if sift_col_wbuf_lookup_ok(ptr::from_ref(def), ptr::from_ref(pr))
-                            && (wl < 0 || pr.nvals < (*(*so).preds.add(wl as usize)).nvals)
-                        {
-                            wl = i;
+                        if (*(*so).defs.add(pr.col as usize)).col_type == SIFT_COLT_NUMERIC {
+                            recheck = true;
                         }
                     }
+                    (*so).recheck = recheck;
+                    (*so).started = true;
                 }
-                (*so).log = ptr::null_mut();
-                if !pg::no_hide() && rowkey && is_mvcc {
-                    let mut log_p = ptr::null_mut();
-                    sift_rs_col_log(idx.cast(), true, &mut log_p)?;
-                    if !log_p.is_null()
-                        && !sift_tomb_empty(log_p.cast())
-                        && !sift_rs_col_track_own(log_p)
-                    {
-                        (*so).log = log_p;
-                    }
-                }
-                let flags = SIFT_COLO_NOCHECKS
-                    | SIFT_COLO_POINTS
-                    | if wl >= 0 { SIFT_COLO_NOWBUF } else { 0 }
-                    | if want_itup {
-                        0
-                    } else {
-                        SIFT_COLO_POINT_TIDS | if lazy { SIFT_COLO_POINT_LAZY } else { 0 }
-                    };
-                let has_kr = sat
-                    && sift_col_key_range(
-                        idx.cast(),
-                        (*so).preds.cast(),
-                        (*so).npreds,
-                        ptr::addr_of_mut!((*so).keys).cast(),
-                    );
-                let kr_ptr = if has_kr {
-                    ptr::addr_of!((*so).keys)
-                } else {
-                    ptr::null()
-                };
-                (*so).src = am_scan_source(&mut *(so), idx.cast(), snap.cast(), flags, kr_ptr)?;
-                if sat {
-                    let mut wt = ptr::null_mut();
-                    let mut nw: u32 = 0;
-                    if wl >= 0 {
-                        sift_rs_col_wbuf_lookup(
-                            (*so).src,
-                            (*so).preds.add(wl as usize),
-                            (*so).cxt,
-                            &mut nw,
-                            &mut wt,
-                        )?;
-                    }
-
-                    pg::col_begin((*so).src, (*so).preds.cast(), (*so).npreds)?;
-                    let tids = sift_col_point_tids((*so).src, ptr::addr_of_mut!((*so).ndtids));
-                    if !tids.is_null() {
-                        let nt = (*so).ndtids as usize;
-                        let dst = palloc_cur(nt * size_of::<CItemPointerData>(), false)?
-                            .cast::<CItemPointerData>();
-                        for i in 0..nt {
-                            *dst.add(i) = key_to_tid_d(*tids.add(i));
-                        }
-                        (*so).dtids = dst;
-                        recheck = true;
-                    }
-                    if !wt.is_null() {
-                        let tot = ((*so).ndtids + nw) as usize * size_of::<CItemPointerData>();
-                        let dst = if (*so).dtids.is_null() {
-                            palloc_cur(tot, false)?
-                        } else {
-                            repalloc((*so).dtids.cast(), tot)?
-                        }
-                        .cast::<CItemPointerData>();
-                        ptr::copy_nonoverlapping(wt, dst.add((*so).ndtids as usize), nw as usize);
-                        (*so).dtids = dst;
-                        (*so).ndtids += nw;
-                        recheck = true;
-                    }
-                    if sift_col_point_lazy((*so).src) {
-                        (*so).ltids = palloc_cur(
-                            COL_LAZY_MAX as usize * size_of::<CItemPointerData>(),
-                            false,
-                        )?
-                        .cast::<CItemPointerData>();
-                        recheck = true;
-                    }
-                } else {
-                    (*so).unsat = true;
-                }
-                for i in 0..(*so).npreds {
-                    let pr = &*(*so).preds.add(i as usize);
-                    if (*(*so).defs.add(pr.col as usize)).col_type == SIFT_COLT_NUMERIC {
-                        recheck = true;
-                    }
-                }
-                (*so).recheck = recheck;
-                (*so).started = true;
-            }
+                Ok(())
+            })();
+            mcxt_switch(old);
+            body?;
+            (pg::pgstat_count_index_scan(idx, (*so).src, scan))?;
             Ok(())
         })();
-        unsafe { mcxt_switch(old) };
-        body?;
-
-        // SAFETY: updates pgstat and scan note under `SIFT_HOST_TRY`.
-        unsafe { pg::pgstat_count_index_scan(idx, (*so).src, scan) }?;
-        Ok(())
-    })();
-    status_from_res(res, err)
+        status_from_res(res, err)
+    }
 }
-
 pub(crate) unsafe fn tomb_hides_pg_try(
     so: *mut ColScanOpaqueC,
     snap: *mut sift_abi::HostSnap,
@@ -283,27 +261,27 @@ pub(crate) unsafe fn tomb_hides_pg_try(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let mut n: c_int = 0;
-        // SAFETY: `so->log` is a valid `SiftTombLog`; `tid` is valid.
-        let ents = unsafe { sift_tomb_find((*so).log.cast(), tid_to_key_d(&*tid), &mut n) };
-        let mut hides = false;
-        for e in unsafe { sift_pg_base::guard::opt_slice(ents, n as usize) } {
-            if e.kind != SIFT_TOMB_LOCK {
-                let rv = unsafe { pg::tomb_verdict(snap, ptr::from_ref(e).cast_mut().cast()) }?;
-                if rv == SIFT_TOMB_DELETES {
-                    let _ = unsafe { pg::count_hidden() };
-                    hides = true;
-                    break;
+    unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            let mut n: c_int = 0;
+            let ents = sift_tomb_find((*so).log.cast(), tid_to_key_d(&*tid), &mut n);
+            let mut hides = false;
+            for e in sift_pg_base::guard::opt_slice(ents, n as usize) {
+                if e.kind != SIFT_TOMB_LOCK {
+                    let rv = pg::tomb_verdict(snap, ptr::from_ref(e).cast_mut().cast())?;
+                    if rv == SIFT_TOMB_DELETES {
+                        let _ = pg::count_hidden();
+                        hides = true;
+                        break;
+                    }
                 }
             }
-        }
-        *out = hides;
-        Ok(())
-    })();
-    status_from_res(res, err)
+            *out = hides;
+            Ok(())
+        })();
+        status_from_res(res, err)
+    }
 }
-
 pub(crate) unsafe fn tbm_add_tuples_try(
     tbm: *mut c_void,
     tids: *const CItemPointerData,
@@ -311,13 +289,11 @@ pub(crate) unsafe fn tbm_add_tuples_try(
     recheck: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: invokes `tbm_add_tuples` under `SIFT_HOST_TRY`.
     status_from_res(
         unsafe { pg::tbm_add_tuples(tbm, tids.cast_mut().cast(), ntids, recheck) },
         err,
     )
 }
-
 pub(crate) unsafe fn returns_str_pg(
     desc: *const c_void,
     a: c_int,
@@ -327,14 +303,12 @@ pub(crate) unsafe fn returns_str_pg(
     let (t, _, _, _) = unsafe { tdesc_attr(desc, a - 1, 0) };
     !json && nleaves == 1 && (t == TEXTOID || t == VARCHAROID || t == UUIDOID)
 }
-
 pub(crate) unsafe fn amcanreturn_pg_try(
     index: *mut HostRel,
     attno: c_int,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let mut ans = false;
@@ -369,9 +343,7 @@ pub(crate) unsafe fn amcanreturn_pg_try(
         status_from_res(res, err)
     }
 }
-
 fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, SiftError> {
-    // SAFETY: `v.voff` and `v.vbytes` hold valid offsets for row `k`.
     unsafe {
         let off0 = *v.voff.add(k) as usize;
         let off1 = *v.voff.add(k + 1) as usize;
@@ -400,9 +372,7 @@ fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, Si
         Ok(r as usize)
     }
 }
-
 fn am_vec_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, SiftError> {
-    // SAFETY: `v.i` or `v.f` is valid for row `k`.
     unsafe {
         match def.col_type {
             SIFT_COLT_INT2 => Ok((*v.i.add(k) as i16) as u16 as usize),
@@ -435,14 +405,12 @@ fn am_vec_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, Si
         }
     }
 }
-
 unsafe fn am_heap_str(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     attno: c_int,
     tid: &CItemPointerData,
 ) -> Result<(usize, bool), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (_, idx, snap, desc, _, _, _, _) = scan_fields(scan);
         let rm = rel_meta_info(idx.cast())?;
@@ -452,8 +420,7 @@ unsafe fn am_heap_str(
             return Ok((0, true));
         }
         let rg = pg_leaf!(RootPage; i32s_0: 10, p0:  (*so).slot , i32s_2: hattr).try_run()?;
-        let isn = rg.b0;
-        let mut v = rg.u64s_0 as usize;
+        let (isn, mut v) = (rg.b0, rg.u64s_0 as usize);
         if !isn {
             let rc = pg::f4_datum(
                 v as u64,
@@ -467,7 +434,6 @@ unsafe fn am_heap_str(
             )?;
             v = rc as usize;
         }
-
         {
             {
                 let _ = pg::exec_clear_tuple((*so).slot.cast());
@@ -476,9 +442,7 @@ unsafe fn am_heap_str(
         Ok((v, isn))
     }
 }
-
 unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize) {
-    // SAFETY: caller guarantees `dst` has room for `def.col_type`.
     unsafe {
         match def.col_type {
             SIFT_COLT_INT2 => {
@@ -507,13 +471,11 @@ unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize)
         }
     }
 }
-
 #[inline]
 unsafe fn bms_member(bms: *mut sift_abi::PgBitmapset, x: i32) -> bool {
     let r = unsafe { pg::bms_is_member(x, bms.cast()) };
     r
 }
-
 unsafe fn am_can_return_bool(index: *mut HostRel, attno: c_int) -> Result<bool, SiftError> {
     let mut ans = false;
     let mut eb = SiftErrBuf::zeroed();
@@ -521,77 +483,77 @@ unsafe fn am_can_return_bool(index: *mut HostRel, attno: c_int) -> Result<bool, 
     crate::common::check_host_st(st, &eb)?;
     Ok(ans)
 }
-
 unsafe fn am_fast_init(scan: *mut sift_abi::HostIndexScan) -> Result<(), SiftError> {
-    let (so, idx, _, desc, _, _, _, _) = unsafe { scan_fields(scan) };
-    let old = unsafe { mcxt_switch((*so).cxt) };
-    let body = (|| -> Result<(), SiftError> {
-        let vals = [0usize; INDEX_MAX_KEYS];
-        let mut chk = [0usize; INDEX_MAX_KEYS];
-        let mut nulls = [true; INDEX_MAX_KEYS];
-        // SAFETY: `so` is valid; initializes fast-path IndexTuple template in `so->cxt`.
-        unsafe {
-            (*so).nfast = 0;
-            (*so).fast = -1;
-            for a in 1..=(*so).natts {
-                if !am_can_return_bool(idx.cast(), a)?
-                    || ((*so).project && !bms_member((*so).want.cast(), a))
-                {
-                    continue;
-                }
-                let def = &*(*so).defs.add(*(*so).first.add(a as usize) as usize);
-                match def.col_type {
-                    SIFT_COLT_INT2
-                    | SIFT_COLT_INT4
-                    | SIFT_COLT_INT8
-                    | SIFT_COLT_BOOL
-                    | SIFT_COLT_DATE
-                    | SIFT_COLT_TIMESTAMP
-                    | SIFT_COLT_TIMESTAMPTZ
-                    | SIFT_COLT_FLOAT4
-                    | SIFT_COLT_FLOAT8 => {}
-                    _ => return Ok(()),
-                }
-                let (_, _, byval, _) = tdesc_attr(desc, a - 1, 0);
-                if !byval {
-                    return Ok(());
-                }
-                let nf = (*so).nfast as usize;
-                (*so).fatt[nf] = a;
-                (*so).nfast += 1;
-                nulls[(a - 1) as usize] = false;
-            }
-            let (ftup, mut off, fsz) = form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())?;
-            (*so).ftup = ftup;
-            let mut tmp = vec![0u8; fsz];
-            ptr::copy_nonoverlapping(ftup.cast::<u8>(), tmp.as_mut_ptr(), fsz);
-            for j in 0..(*so).nfast as usize {
-                let attno = (*so).fatt[j];
-                let (_, attlen, _, aligned) = tdesc_attr(desc, attno - 1, off);
-                off = aligned;
-                (*so).foff[j] = off as u16;
-                let fill = (j + 1) as u8;
-                ptr::write_bytes(tmp.as_mut_ptr().add(off), fill, attlen as usize);
-                ptr::write_bytes(
-                    ptr::addr_of_mut!(chk[(attno - 1) as usize]).cast::<u8>(),
-                    fill,
-                    size_of::<usize>(),
-                );
-                off += attlen as usize;
-            }
-            let (probe, _, psz) = form_index_tuple(desc, chk.as_ptr(), nulls.as_ptr())?;
-            if psz == fsz && core::slice::from_raw_parts(probe.cast::<u8>(), psz) == tmp.as_slice()
+    unsafe {
+        let (so, idx, _, desc, _, _, _, _) = scan_fields(scan);
+        let old = mcxt_switch((*so).cxt);
+        let body = (|| -> Result<(), SiftError> {
+            let vals = [0usize; INDEX_MAX_KEYS];
+            let mut chk = [0usize; INDEX_MAX_KEYS];
+            let mut nulls = [true; INDEX_MAX_KEYS];
             {
-                (*so).fast = 1;
+                (*so).nfast = 0;
+                (*so).fast = -1;
+                for a in 1..=(*so).natts {
+                    if !am_can_return_bool(idx.cast(), a)?
+                        || ((*so).project && !bms_member((*so).want.cast(), a))
+                    {
+                        continue;
+                    }
+                    let def = &*(*so).defs.add(*(*so).first.add(a as usize) as usize);
+                    match def.col_type {
+                        SIFT_COLT_INT2
+                        | SIFT_COLT_INT4
+                        | SIFT_COLT_INT8
+                        | SIFT_COLT_BOOL
+                        | SIFT_COLT_DATE
+                        | SIFT_COLT_TIMESTAMP
+                        | SIFT_COLT_TIMESTAMPTZ
+                        | SIFT_COLT_FLOAT4
+                        | SIFT_COLT_FLOAT8 => {}
+                        _ => return Ok(()),
+                    }
+                    let (_, _, byval, _) = tdesc_attr(desc, a - 1, 0);
+                    if !byval {
+                        return Ok(());
+                    }
+                    let nf = (*so).nfast as usize;
+                    (*so).fatt[nf] = a;
+                    (*so).nfast += 1;
+                    nulls[(a - 1) as usize] = false;
+                }
+                let (ftup, mut off, fsz) = form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())?;
+                (*so).ftup = ftup;
+                let mut tmp = vec![0u8; fsz];
+                ptr::copy_nonoverlapping(ftup.cast::<u8>(), tmp.as_mut_ptr(), fsz);
+                for j in 0..(*so).nfast as usize {
+                    let attno = (*so).fatt[j];
+                    let (_, attlen, _, aligned) = tdesc_attr(desc, attno - 1, off);
+                    off = aligned;
+                    (*so).foff[j] = off as u16;
+                    let fill = (j + 1) as u8;
+                    ptr::write_bytes(tmp.as_mut_ptr().add(off), fill, attlen as usize);
+                    ptr::write_bytes(
+                        ptr::addr_of_mut!(chk[(attno - 1) as usize]).cast::<u8>(),
+                        fill,
+                        size_of::<usize>(),
+                    );
+                    off += attlen as usize;
+                }
+                let (probe, _, psz) = form_index_tuple(desc, chk.as_ptr(), nulls.as_ptr())?;
+                if psz == fsz
+                    && core::slice::from_raw_parts(probe.cast::<u8>(), psz) == tmp.as_slice()
+                {
+                    (*so).fast = 1;
+                }
+                pfree(probe);
             }
-            pfree(probe);
-        }
-        Ok(())
-    })();
-    unsafe { mcxt_switch(old) };
-    body
+            Ok(())
+        })();
+        mcxt_switch(old);
+        body
+    }
 }
-
 pub(crate) unsafe fn fill_batch_itup_pg_try(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
@@ -601,7 +563,6 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let (_, idx, _, _, _, _, _, _) = unsafe { scan_fields(scan) };
-        // SAFETY: `so`, `unit`, and `sel` are valid.
         unsafe {
             if (*so).fast == 0 {
                 am_fast_init(scan)?;
@@ -673,108 +634,95 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
     })();
     status_from_res(res, err)
 }
-
 pub(crate) unsafe fn emit_tuple_pg_try(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let (_, _, _, desc, _, _, want_itup, _) = unsafe { scan_fields(scan) };
-        // SAFETY: `so` is valid and `so->pos < so->n`.
-        unsafe {
-            let tid = *(*so).tids.add((*so).pos as usize);
-            let blk = ((tid.bi_hi as u32) << 16) | (tid.bi_lo as u32);
-            let mut itup_ptr = ptr::null_mut();
-            if want_itup {
-                if (*so).funit {
-                    let k = (*so).pos as usize;
-                    let mut anynull = false;
-                    for j in 0..(*so).nfast as usize {
-                        let nl = (*so).fvec[j].nulls;
-                        anynull |= !nl.is_null() && ((*nl.add(k >> 6) >> (k & 63)) & 1) != 0;
-                    }
-                    if anynull {
-                        let mut vals = [0usize; INDEX_MAX_KEYS];
-                        let mut nulls = [true; INDEX_MAX_KEYS];
+    unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            let (_, _, _, desc, _, _, want_itup, _) = scan_fields(scan);
+            {
+                let tid = *(*so).tids.add((*so).pos as usize);
+                let blk = ((tid.bi_hi as u32) << 16) | (tid.bi_lo as u32);
+                let mut itup_ptr = ptr::null_mut();
+                if want_itup {
+                    if (*so).funit {
+                        let (k, mut anynull) = ((*so).pos as usize, false);
                         for j in 0..(*so).nfast as usize {
-                            let v = &(*so).fvec[j];
-                            let att0 = ((*so).fatt[j] - 1) as usize;
-                            let isn =
-                                !v.nulls.is_null() && ((*v.nulls.add(k >> 6) >> (k & 63)) & 1) != 0;
-                            nulls[att0] = isn;
-                            if !isn {
-                                let col = *(*so).first.add((*so).fatt[j] as usize) as usize;
-                                vals[att0] = am_vec_datum(&*(*so).defs.add(col), v, k)?;
-                            }
+                            let nl = (*so).fvec[j].nulls;
+                            anynull |= !nl.is_null() && ((*nl.add(k >> 6) >> (k & 63)) & 1) != 0;
                         }
+                        if anynull {
+                            let mut vals = [0usize; INDEX_MAX_KEYS];
+                            let mut nulls = [true; INDEX_MAX_KEYS];
+                            for j in 0..(*so).nfast as usize {
+                                let v = &(*so).fvec[j];
+                                let att0 = ((*so).fatt[j] - 1) as usize;
+                                let isn = !v.nulls.is_null()
+                                    && ((*v.nulls.add(k >> 6) >> (k & 63)) & 1) != 0;
+                                nulls[att0] = isn;
+                                if !isn {
+                                    let col = *(*so).first.add((*so).fatt[j] as usize) as usize;
+                                    vals[att0] = am_vec_datum(&*(*so).defs.add(col), v, k)?;
+                                }
+                            }
+                            if !(*so).itup.is_null() {
+                                pfree((*so).itup);
+                            }
+                            let (t, _, _) = form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())?;
+                            (*so).itup = t;
+                            itup_ptr = t;
+                        } else {
+                            for j in 0..(*so).nfast as usize {
+                                let col = *(*so).first.add((*so).fatt[j] as usize) as usize;
+                                am_fast_put(
+                                    (*so).ftup.cast::<u8>().add((*so).foff[j] as usize),
+                                    &*(*so).defs.add(col),
+                                    &(*so).fvec[j],
+                                    k,
+                                );
+                            }
+                            itup_ptr = (*so).ftup;
+                        }
+                    } else {
                         if !(*so).itup.is_null() {
                             pfree((*so).itup);
                         }
-                        let (t, _, _) = form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())?;
+                        let off = (*so).pos as usize * (*so).natts as usize;
+                        let (t, _, _) =
+                            form_index_tuple(desc, (*so).vals.add(off), (*so).nulls.add(off))?;
                         (*so).itup = t;
                         itup_ptr = t;
-                    } else {
-                        for j in 0..(*so).nfast as usize {
-                            let col = *(*so).first.add((*so).fatt[j] as usize) as usize;
-                            am_fast_put(
-                                (*so).ftup.cast::<u8>().add((*so).foff[j] as usize),
-                                &*(*so).defs.add(col),
-                                &(*so).fvec[j],
-                                k,
-                            );
-                        }
-                        itup_ptr = (*so).ftup;
                     }
-                } else {
-                    if !(*so).itup.is_null() {
-                        pfree((*so).itup);
-                    }
-                    let off = (*so).pos as usize * (*so).natts as usize;
-                    let (t, _, _) =
-                        form_index_tuple(desc, (*so).vals.add(off), (*so).nulls.add(off))?;
-                    (*so).itup = t;
-                    itup_ptr = t;
                 }
+                {
+                    let _ = pg::scan_tuple(
+                        scan,
+                        blk,
+                        u32::from(tid.ip_posid),
+                        (*so).recheck,
+                        want_itup,
+                        itup_ptr,
+                    );
+                };
             }
-
-            {
-                let _ = pg::scan_tuple(
-                    scan,
-                    blk,
-                    u32::from(tid.ip_posid),
-                    (*so).recheck,
-                    want_itup,
-                    itup_ptr,
-                );
-            };
-        }
-        Ok(())
-    })();
-    status_from_res(res, err)
+            Ok(())
+        })();
+        status_from_res(res, err)
+    }
 }
-
-/// Public C entrypoint `sift_col_ambeginscan`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_col_ambeginscan(
     index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             sift_rs_col_ambeginscan(index, nkeys, norderbys, out, eb)
         })
     }
 }
-
-/// Public C entrypoint `sift_col_amrescan`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_col_amrescan(
     scan: *mut sift_abi::HostIndexScan,
     keys: *const c_void,
@@ -782,55 +730,29 @@ pub unsafe extern "C" fn sift_col_amrescan(
     orderbys: *const c_void,
     norderbys: c_int,
 ) {
-    // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_col_amrescan(scan, keys, nkeys, orderbys, norderbys, eb)
         });
     }
 }
-
-/// Public C entrypoint `sift_col_amendscan`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_col_amendscan(scan: *mut sift_abi::HostIndexScan) {
-    // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amendscan(scan, eb)) };
 }
-
-/// Public C entrypoint `sift_col_amcanreturn`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {
-    // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             sift_rs_col_amcanreturn(index, attno, out, eb)
         })
     }
 }
-
-/// Public C entrypoint `sift_col_ammarkpos`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut sift_abi::HostIndexScan) {
-    // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_ammarkpos(scan, eb)) };
 }
-
-/// Public C entrypoint `sift_col_amrestrpos`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut sift_abi::HostIndexScan) {
-    // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amrestrpos(scan, eb)) };
 }
-
 unsafe fn scan_with_context(
     scan: *mut sift_abi::HostIndexScan,
     run: impl FnOnce(*mut SiftErrBuf) -> SiftStatus,
@@ -844,17 +766,11 @@ unsafe fn scan_with_context(
         sift_errctx_pop(&mut ctx);
     }
 }
-
-/// Public C entrypoint `sift_col_amgetbitmap`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_col_amgetbitmap(
     scan: *mut sift_abi::HostIndexScan,
     tbm: *mut c_void,
 ) -> i64 {
     let mut out = 0i64;
-    // SAFETY: `ctx` is POD (no `Drop`), matching C's `sift_errctx_push`/`pop` around `SIFT_RS_CALL`.
     unsafe {
         scan_with_context(scan, |eb| {
             sift_rs_col_getbitmap_inner(scan, tbm, &mut out, eb)
@@ -862,17 +778,11 @@ pub unsafe extern "C" fn sift_col_amgetbitmap(
     }
     out
 }
-
-/// Public C entrypoint `sift_col_amgettuple`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_col_amgettuple(
     scan: *mut sift_abi::HostIndexScan,
     dir: c_int,
 ) -> bool {
     let mut out = false;
-    // SAFETY: `ctx` is POD (no `Drop`), matching C's `sift_errctx_push`/`pop` around `SIFT_RS_CALL`.
     unsafe {
         scan_with_context(scan, |eb| {
             sift_rs_col_gettuple_inner(scan, dir, &mut out, eb)

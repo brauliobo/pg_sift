@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn coalesce_end_run(
     sp: &SiftBuildSpecSnapC,
@@ -16,7 +15,6 @@ unsafe fn coalesce_end_run(
     next_j_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let raw_n = ev_n + u32::from(!final_node.is_null());
         let mut first_nd = MaybeUninit::<NodeRecC>::zeroed();
@@ -29,24 +27,16 @@ unsafe fn coalesce_end_run(
             err,
         ));
         let first_nd = first_nd.assume_init();
-
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-        let mut nrefs = 0u32;
-        let mut j = start;
-        let mut mode = SIFT_COAL_MEM_RANGE;
+        let (mut nrefs, mut j, mut mode) = (0u32, start, SIFT_COAL_MEM_RANGE);
         let mut cmembers: *mut i64 = ptr::null_mut();
-        let mut ncmembers = 0u32;
-        let mut cmembers_cap = 0u32;
+        let (mut ncmembers, mut cmembers_cap) = (0u32, 0u32);
         let mut bloom: *mut c_char = ptr::null_mut();
-        let mut bloom_len = 0u32;
-        let mut bloom_members = 0u64;
-        let mut mcount_sum = 0u64;
-
+        let (mut bloom_len, mut bloom_members, mut mcount_sum) = (0u32, 0u64, 0u64);
         let mut c_all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
         let mut c_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
         let mut c_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
         let mut c_excl: *mut KeyExclAccC = ptr::null_mut();
-
         let st = {
             ptr::write_bytes(d, 0, 1);
             let st = scube_init_inner(c_all.as_mut_ptr(), sbld_l1_shape(sp), err);
@@ -58,7 +48,6 @@ unsafe fn coalesce_end_run(
             st
         };
         crate::try_status!(st);
-
         let mut status = SiftStatus::Ok;
         while status.is_ok() && j < raw_n {
             let mut node = MaybeUninit::<NodeRecC>::zeroed();
@@ -69,8 +58,7 @@ unsafe fn coalesce_end_run(
             let node = node.assume_init();
             let nd = &node.d;
             let member_end = nd.bloom_off + nd.bloom_len;
-            let mut owned = ptr::null_mut();
-            let mut members = ptr::null();
+            let (mut owned, mut members) = (ptr::null_mut(), ptr::null());
             status = sift_f2a_bytes_view(
                 ptr::from_ref(&cur.block),
                 0,
@@ -163,7 +151,6 @@ unsafe fn coalesce_end_run(
             j += 1;
             break;
         }
-
         if status.is_ok() {
             {
                 if sp.l1_full_shape {
@@ -209,7 +196,6 @@ unsafe fn coalesce_end_run(
                 );
             }
         }
-
         {
             if !cmembers.is_null() {
                 pfree(cmembers);
@@ -226,7 +212,6 @@ unsafe fn coalesce_end_run(
         status
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn encode_coalesced_l1(
     blk: *mut StringInfoDataC,
@@ -249,7 +234,6 @@ pub(crate) unsafe fn encode_coalesced_l1(
     top2_min: Option<u32>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_smonth_sort(c_months);
         if mode == SIFT_COAL_MEM_EXACT && !cmembers.is_null() && ncmembers > 1 {
@@ -278,7 +262,6 @@ pub(crate) unsafe fn encode_coalesced_l1(
         }
     }
 }
-
 unsafe fn raw_node_val(
     ev_nodes: *const SiftScopeSectionC,
     ev_n: u32,
@@ -286,28 +269,25 @@ unsafe fn raw_node_val(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> Result<NodeRecC, SiftStatus> {
-    let mut nr = MaybeUninit::<NodeRecC>::zeroed();
-    // SAFETY: `raw_node_at` initializes `nr`.
-    let st = unsafe { raw_node_at(ev_nodes, ev_n, final_node, idx, nr.assume_init_mut(), err) };
-    if st.is_ok() {
-        // SAFETY: initialized on success.
-        Ok(unsafe { nr.assume_init() })
-    } else {
-        Err(st)
+    unsafe {
+        let mut nr = MaybeUninit::<NodeRecC>::zeroed();
+        let st = raw_node_at(ev_nodes, ev_n, final_node, idx, nr.assume_init_mut(), err);
+        if st.is_ok() {
+            Ok(nr.assume_init())
+        } else {
+            Err(st)
+        }
     }
 }
-
 fn shift_end_node(cur: &mut EndNode, next: &mut EndNode) {
     core::mem::swap(cur, next);
     next.valid = false;
 }
-
 fn can_coal_pair(a: &NodeRecC, b: &NodeRecC, nrefs: u32) -> bool {
     a.part_id == b.part_id
         && a.part_gen == b.part_gen
         && (nrefs as usize) + usize::from(b.d.nrefs) <= SIFT_SCOPE_L1_CAP
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn emit_key_nodes_coalesced_stream(
     v: &SiftBuildViewC,
@@ -325,7 +305,6 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
     out_member_total: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_bld_phase_visit(2);
         let raw_n = ev_n + u32::from(!final_node.is_null());
@@ -339,9 +318,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         };
         let cur_cx = sift_host_current_mcxt();
         let mut coal_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
-        let mut have_coal = false;
-        let ordered = v.end_ordered;
-
+        let (mut have_coal, ordered) = (false, v.end_ordered);
         sift_scsort_init(
             ordered,
             cur_cx,
@@ -350,15 +327,11 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             sift_f2a_bld_coalesced_cmp_cb(),
             false,
         );
-
         let mut cur = EndNode::empty();
         let mut next = EndNode::empty();
-        let mut nout = 0u32;
-        let mut final_g = 0u32;
-        let mut mtotal = 0u64;
+        let (mut nout, mut final_g, mut mtotal) = (0u32, 0u32, 0u64);
         let mut status = SiftStatus::Ok;
         let indep = scope_independent_slices(sp.flags, sp.time_leaf);
-
         let mut j = 0u32;
         while status.is_ok() && j < raw_n {
             let nj = match raw_node_val(ev_nodes, ev_n, final_node, j, err) {
@@ -408,7 +381,6 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             } else if next.valid {
                 next.valid = false;
             }
-
             let mut item = CoalescedRec {
                 node: SiftScopeL1NodeC::default(),
                 block_off: 0,
@@ -418,8 +390,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 pad0: 0,
             };
             if can_coal {
-                let mut blk = StringInfoDataC::default();
-                let mut next_j = j;
+                let (mut blk, mut next_j) = (StringInfoDataC::default(), j);
                 status = coalesce_end_run(
                     sp,
                     l1_sec,
@@ -482,7 +453,6 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 nout += 1;
             }
         }
-
         let mut sorted = crate::f2::cube::empty_section();
         if status.is_ok() {
             status = sift_rs_f2a_scsort_finish(ordered, &mut sorted, err);
@@ -546,7 +516,6 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 final_g += u32::from(cn.node.nrefs);
             }
         }
-
         sift_scsort_close(ordered);
         if have_coal {
             if status.is_ok() {
@@ -555,7 +524,6 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                 sift_scpool_close_unwind(coal_pool.as_mut_ptr());
             }
         }
-
         if status.is_ok() {
             *out_nnodes = nout;
             *out_final = final_g;
@@ -564,7 +532,6 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         status
     }
 }
-
 pub(super) unsafe fn emit_node_direct(
     st: *mut SiftEmitStreamState,
     l1_sec: &SiftScopeSectionC,
@@ -574,7 +541,6 @@ pub(super) unsafe fn emit_node_direct(
     final_g: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nr = MaybeUninit::<SiftKeyNodeRecC>::zeroed().assume_init();
         nr.node = nd.d;
@@ -600,7 +566,6 @@ pub(super) unsafe fn emit_node_direct(
         s
     }
 }
-
 unsafe fn settle_tables(
     c: &mut SiftScopeCubeAccC,
     m: &mut SiftScopeMonthTableC,
@@ -608,7 +573,6 @@ unsafe fn settle_tables(
     sh: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: sorts or clears cube/month/day tables.
     unsafe {
         if (*c).row_count > 0 {
             sift_scube_sort(c);
@@ -629,51 +593,49 @@ unsafe fn settle_tables(
     }
     SiftStatus::Ok
 }
-
 pub(super) unsafe fn settle_key(
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sh = sp.shape;
-    let l1_sh = sbld_l1_shape(sp);
-    // SAFETY: `k` is valid.
-    let kr = unsafe { &mut *k };
-    if kr.nrefs > 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        crate::try_status!(unsafe {
-            settle_tables(
+    unsafe {
+        let sh = sp.shape;
+        let l1_sh = sbld_l1_shape(sp);
+        let kr = &mut *k;
+        if kr.nrefs > 0 {
+            crate::try_status!(settle_tables(
                 &mut kr.l1_all,
                 &mut kr.l1_months,
                 &mut kr.l1_days,
                 l1_sh,
                 err,
-            )
-        });
-        if !kr.l1_excl.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let e = unsafe { &mut *kr.l1_excl };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            crate::try_status!(unsafe {
-                settle_tables(&mut e.all, &mut e.months, &mut e.days, l1_sh, err)
-            });
+            ));
+            if !kr.l1_excl.is_null() {
+                let e = &mut *kr.l1_excl;
+                crate::try_status!(settle_tables(
+                    &mut e.all,
+                    &mut e.months,
+                    &mut e.days,
+                    l1_sh,
+                    err
+                ));
+            }
         }
+        crate::try_status!(settle_tables(
+            &mut kr.l2_all,
+            &mut kr.l2_months,
+            &mut kr.l2_days,
+            sh,
+            err
+        ));
+        if !kr.excl.is_null() {
+            let e = &mut *kr.excl;
+            return settle_tables(&mut e.all, &mut e.months, &mut e.days, sh, err);
+        }
+        SiftStatus::Ok
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::try_status!(unsafe {
-        settle_tables(&mut kr.l2_all, &mut kr.l2_months, &mut kr.l2_days, sh, err)
-    });
-    if !kr.excl.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let e = unsafe { &mut *kr.excl };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        return unsafe { settle_tables(&mut e.all, &mut e.months, &mut e.days, sh, err) };
-    }
-    SiftStatus::Ok
 }
-
 pub(super) unsafe fn release_key_acc(k: *mut KeyAccC) {
-    // SAFETY: frees all allocations owned by `k`.
     unsafe {
         sift_sbld_release_open_l1(k);
         sift_scube_free(&mut (*k).l2_all);
@@ -687,25 +649,18 @@ pub(super) unsafe fn release_key_acc(k: *mut KeyAccC) {
         pfree(k);
     }
 }
-
-/// FFI entrypoint for `sift_sbld_stream_room`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_stream_room(b: *mut crate::cube::abi::RustScopeBuild) -> u64 {
-    // SAFETY: computes per-pool stream budget.
-    let used = unsafe { sift_f2a_bld_mem_used(b) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let room = unsafe { sift_rs_f2a_sbld_room(b, used) };
-    ((room - used.min(room)) / SIFT_EMIT_STREAM_NPOOLS).max(BLCKSZ) as u64
+    unsafe {
+        let used = sift_f2a_bld_mem_used(b);
+        let room = sift_rs_f2a_sbld_room(b, used);
+        ((room - used.min(room)) / SIFT_EMIT_STREAM_NPOOLS).max(BLCKSZ) as u64
+    }
 }
-
 pub(super) unsafe fn update_stream_room(
     b: *mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     st: *mut SiftEmitStreamState,
 ) {
-    // SAFETY: computes available stream pool cap and shares across stream pools.
     unsafe {
         let total = sift_f2a_bld_mem_used(b) as u64;
         let room = sift_rs_f2a_sbld_room(b, total as usize) as u64;
@@ -721,7 +676,6 @@ pub(super) unsafe fn update_stream_room(
         sift_emit_stream_share_room(st, cap);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn end_next_key(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -735,7 +689,6 @@ pub(super) unsafe fn end_next_key(
     k_out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !raw.is_null() {
             return sift_rs_f2a_sbld_raw_next(b, raw, l1_sec, nodes, nnodes, k_out, err);
@@ -746,9 +699,7 @@ pub(super) unsafe fn end_next_key(
             return SiftStatus::Ok;
         }
         let k = *(*v.keys_ptr).add(ki as usize);
-        let k_ord = (*k).ord;
-        let first = *n;
-        let total_nodes = *v.nnodes;
+        let (k_ord, first, total_nodes) = ((*k).ord, *n, *v.nnodes);
         while *n < total_nodes && (*(*v.nodes_ptr).add(*n as usize)).pm_ord == k_ord {
             *n += 1;
         }

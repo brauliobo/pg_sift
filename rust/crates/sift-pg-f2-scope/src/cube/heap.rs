@@ -1,20 +1,14 @@
-//! Thin FFI shim for `src/col/f2/cube/heap.c` delegating heap and Top-K
-//! algorithms to `#![forbid(unsafe_code)]` `sift_f2_cube::heap_alg`.
-
+use crate::c::sift_host_stringinfo_append;
+use crate::f2::cube::abi::{SiftMaxHeapC, SiftScopeNewestC, SiftTopKHeapC, SiftTopKOrderC};
+use crate::f2::cube::{palloc, pfree, regrow_in, repalloc_or_alloc, set_err};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_cube::heap_alg::{
     MaxHeapView, TopKEntry, TopKNewest, TopKOrderView, newest_cmp, topk_depth, topk_encode_wire,
     topk_excl_mask, topk_insert_sift_up, topk_offer_full, topk_truncated, topk_wants,
 };
-
-use crate::c::sift_host_stringinfo_append;
-use crate::f2::cube::abi::{SiftMaxHeapC, SiftScopeNewestC, SiftTopKHeapC, SiftTopKOrderC};
-use crate::f2::cube::{palloc, pfree, regrow_in, repalloc_or_alloc, set_err};
-
 impl TopKEntry for SiftScopeNewestC {
     #[inline]
     fn as_newest(&self) -> TopKNewest {
@@ -24,7 +18,6 @@ impl TopKEntry for SiftScopeNewestC {
             row_ord: self.row_ord,
         }
     }
-
     #[inline]
     fn from_newest(v: TopKNewest) -> Self {
         Self {
@@ -34,13 +27,11 @@ impl TopKEntry for SiftScopeNewestC {
         }
     }
 }
-
 #[inline]
 unsafe fn order_view<'a>(order: *const SiftTopKOrderC) -> Option<TopKOrderView<'a>> {
     if order.is_null() {
         return None;
     }
-    // SAFETY: `order` is non-null and its `base`/`rank` arrays have `nparts` elements.
     unsafe {
         let o = &*order;
         if o.nparts == 0 || o.base.is_null() || o.rank.is_null() {
@@ -52,16 +43,12 @@ unsafe fn order_view<'a>(order: *const SiftTopKOrderC) -> Option<TopKOrderView<'
         })
     }
 }
-
-/// # Safety
-/// `h` must be valid; `size` must point to an array of at least `cap` `usize` values.
 pub unsafe fn sift_mheap_init(h: *mut SiftMaxHeapC, cap: u32, size: *const usize) {
     if h.is_null() {
         return;
     }
     let c = cap.max(1);
     let bytes = (c as usize) * size_of::<u32>();
-    // SAFETY: allocates `ord` and `pos` in `CurrentMemoryContext` and initializes `*h`.
     unsafe {
         let ord = palloc(bytes, false).cast::<u32>();
         let pos = palloc(bytes, false).cast::<u32>();
@@ -78,14 +65,10 @@ pub unsafe fn sift_mheap_init(h: *mut SiftMaxHeapC, cap: u32, size: *const usize
         };
     }
 }
-
-/// # Safety
-/// `h` must be initialized; `size` must be valid for `cap` entries.
 pub unsafe fn sift_mheap_grow(h: *mut SiftMaxHeapC, cap: u32, size: *const usize) {
     if h.is_null() {
         return;
     }
-    // SAFETY: `h` is non-null; grows `ord` and `pos` in `CurrentMemoryContext`.
     unsafe {
         let hr = &mut *h;
         hr.size = size;
@@ -103,27 +86,19 @@ pub unsafe fn sift_mheap_grow(h: *mut SiftMaxHeapC, cap: u32, size: *const usize
         hr.cap = cap;
     }
 }
-
-/// # Safety
-/// `h` must be initialized.
 pub unsafe fn sift_mheap_free(h: *mut SiftMaxHeapC) {
     if h.is_null() {
         return;
     }
-    // SAFETY: `h` is valid and its arrays were allocated in PG `MemoryContext`.
     unsafe {
         pfree((*h).ord);
         pfree((*h).pos);
     }
 }
-
-/// # Safety
-/// `h` must be initialized and `k < h.cap`.
 pub unsafe fn sift_mheap_set(h: *mut SiftMaxHeapC, k: u32) {
     if h.is_null() {
         return;
     }
-    // SAFETY: `h` is valid; `size`, `ord`, `pos` span `hr.cap` entries.
     let (hr, size, ord, pos) = unsafe {
         let hr = &mut *h;
         let cap = hr.cap as usize;
@@ -143,14 +118,10 @@ pub unsafe fn sift_mheap_set(h: *mut SiftMaxHeapC, k: u32) {
     hr.n = view.n;
     hr.cmps = view.cmps;
 }
-
-/// # Safety
-/// `h` must be initialized and `k < h.cap`.
 pub unsafe fn sift_mheap_remove(h: *mut SiftMaxHeapC, k: u32) {
     if h.is_null() {
         return;
     }
-    // SAFETY: `h` is valid; `size`, `ord`, `pos` span `hr.cap` entries.
     let (hr, size, ord, pos) = unsafe {
         let hr = &mut *h;
         let cap = hr.cap as usize;
@@ -170,29 +141,16 @@ pub unsafe fn sift_mheap_remove(h: *mut SiftMaxHeapC, k: u32) {
     hr.n = view.n;
     hr.cmps = view.cmps;
 }
-
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_mheap_top(h: *const SiftMaxHeapC) -> u32 {
     if h.is_null() {
         return u32::MAX;
     }
-    // SAFETY: `h` is valid; if `n > 0`, `ord[0]` is initialized.
     unsafe { if (*h).n == 0 { u32::MAX } else { *(*h).ord } }
 }
-
-/// # Safety
-/// `a` and `b` must be valid pointers to `SiftScopeNewestC`.
 pub unsafe fn sift_newest_cmp(a: *const SiftScopeNewestC, b: *const SiftScopeNewestC) -> i32 {
-    // SAFETY: caller passes valid pointers.
     let (ar, br) = unsafe { (&*a, &*b) };
     newest_cmp(&ar.as_newest(), &br.as_newest())
 }
-
-/// FFI entrypoint for `sift_topk_order_add` (returns invariant error on out-of-order base).
-///
-/// # Safety
-/// `o` must be valid; `cx` must be null or a valid `MemoryContext`.
 pub unsafe fn sift_rs_f2a_topk_order_add(
     o: *mut SiftTopKOrderC,
     cx: *mut HostMemCtx,
@@ -200,7 +158,6 @@ pub unsafe fn sift_rs_f2a_topk_order_add(
     rank: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `o` is valid; `base` and `rank` have `nparts` initialized entries up to `cap`.
     unsafe {
         let or = &mut *o;
         if or.nparts > 0 && *or.base.add(or.nparts as usize - 1) >= base {
@@ -223,30 +180,18 @@ pub unsafe fn sift_rs_f2a_topk_order_add(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_topk_truncated(h: *const SiftTopKHeapC) -> bool {
-    // SAFETY: `h` is valid.
     let hr = unsafe { &*h };
     topk_truncated(hr.invalid, hr.dropped, hr.depth)
 }
-
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_topk_invalidate(h: *mut SiftTopKHeapC) {
-    // SAFETY: `h` is valid.
     let hr = unsafe { &mut *h };
     hr.n = 0;
     hr.dropped = true;
     hr.invalid = true;
     hr.excl_bits = 0;
 }
-
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_topk_wants(h: *mut SiftTopKHeapC, time: i64) -> bool {
-    // SAFETY: `h` is valid; when `n > 0`, `hr.e` points to the root element.
     let (hr, root_time) = unsafe {
         let hr = &mut *h;
         let rt = if hr.n > 0 && !hr.e.is_null() {
@@ -258,9 +203,6 @@ pub unsafe fn sift_topk_wants(h: *mut SiftTopKHeapC, time: i64) -> bool {
     };
     topk_wants(hr.invalid, hr.n, hr.depth, root_time, &mut hr.dropped, time)
 }
-
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_topk_offer_excl(
     h: *mut SiftTopKHeapC,
     time: i64,
@@ -268,7 +210,6 @@ pub unsafe fn sift_topk_offer_excl(
     row_ord: u32,
     excl: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hr = &mut *h;
         if hr.invalid {
@@ -298,14 +239,10 @@ pub unsafe fn sift_topk_offer_excl(
         }
     }
 }
-
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_topk_release(h: *mut SiftTopKHeapC) {
     if h.is_null() {
         return;
     }
-    // SAFETY: `h` is valid; frees `hr.e` in PG `MemoryContext`.
     unsafe {
         let hr = &mut *h;
         pfree(hr.e);
@@ -315,11 +252,7 @@ pub unsafe fn sift_topk_release(h: *mut SiftTopKHeapC) {
         hr.excl_bits = 0;
     }
 }
-
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_topk_excl_mask(h: *const SiftTopKHeapC) -> u64 {
-    // SAFETY: `h` is valid; `hr.e` spans `hr.n` entries when non-empty.
     let (entries, excl_bits, ord) = unsafe {
         let hr = &*h;
         let sl = if hr.n == 0 || hr.e.is_null() {
@@ -331,11 +264,6 @@ pub unsafe fn sift_topk_excl_mask(h: *const SiftTopKHeapC) -> u64 {
     };
     topk_excl_mask(entries, excl_bits, ord)
 }
-
-/// FFI entrypoint for `sift_topk_write`.
-///
-/// # Safety
-/// `h`, `out`, and `n_out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_topk_write(
     h: *const SiftTopKHeapC,
     wide: bool,
@@ -343,27 +271,29 @@ pub unsafe fn sift_rs_f2a_topk_write(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `h` is valid; `hr.e` spans `hr.n` entries when non-empty.
-    let (entries, total_n, ord) = unsafe {
-        let hr = &*h;
-        let sl = if hr.n == 0 || hr.e.is_null() {
-            &[][..]
-        } else {
-            slice::from_raw_parts(hr.e, hr.n as usize)
+    unsafe {
+        let (entries, total_n, ord) = {
+            let hr = &*h;
+            let sl = if hr.n == 0 || hr.e.is_null() {
+                &[][..]
+            } else {
+                slice::from_raw_parts(hr.e, hr.n as usize)
+            };
+            (sl, hr.n, order_view(hr.order))
         };
-        (sl, hr.n, order_view(hr.order))
-    };
-    let mut encoded = Vec::new();
-    if let Err(msg) = topk_encode_wire(entries, ord, wide, &mut encoded) {
-        return set_err(err, SiftStatus::ErrInvariant, msg);
+        let mut encoded = Vec::new();
+        if let Err(msg) = topk_encode_wire(entries, ord, wide, &mut encoded) {
+            return set_err(err, SiftStatus::ErrInvariant, msg);
+        }
+        if !encoded.is_empty() {
+            crate::try_status!(sift_host_stringinfo_append(
+                out,
+                encoded.as_ptr(),
+                encoded.len(),
+                err
+            ));
+        }
+        sift_pg_base::guard::write_opt(n_out, total_n);
+        SiftStatus::Ok
     }
-    if !encoded.is_empty() {
-        // SAFETY: appends encoded wire bytes to PG `StringInfo` via `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe {
-            sift_host_stringinfo_append(out, encoded.as_ptr(), encoded.len(), err)
-        });
-    }
-    // SAFETY: caller guarantees `n_out` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(n_out, total_n) };
-    SiftStatus::Ok
 }

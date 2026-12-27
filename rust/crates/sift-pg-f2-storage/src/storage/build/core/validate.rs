@@ -1,13 +1,6 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/validate.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
-
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_check_interrupts, sift_host_limit_get, sift_host_mem_budget_bytes};
+use crate::f2::consts::{VALIDATE_QUEUE_BYTES, VALIDATE_STORE_KB};
+use crate::f2::storage::abi::consts::VALIDATE_BLOCKS_PER_WORD;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::build::{
     SIFT_BUDGET_MAINT_MEM, sift_r3_bld_progress_build_count, sift_r3_bld_small_allocset_try,
@@ -21,18 +14,16 @@ use crate::f2::storage::build::core::par::{
 use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
 use crate::f2::storage::common::{maxalign, scope_alloc, scope_free};
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
-
-use crate::f2::consts::VALIDATE_QUEUE_BYTES;
-use crate::f2::storage::abi::consts::VALIDATE_BLOCKS_PER_WORD;
-
-use crate::f2::consts::VALIDATE_STORE_KB;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const VALIDATE_STORE_PAYLOAD_KB: c_int = ((VALIDATE_STORE_KB - 64) / 2) as c_int;
 const VALIDATE_PARTICIPANT_KB: usize = 64 + 64 + 64 + 16;
-
 const SNAPSHOT_DATA_SIZE: usize = 104;
 const BUFFER_USAGE_SIZE: usize = 128;
 const WAL_USAGE_SIZE: usize = 32;
-
 /// C-ABI mirror of `ValidateIndexState` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,15 +33,12 @@ pub struct CValidateIndexState {
     pub _f16: u64,
     pub tups_inserted: f64,
 }
-
 /// C-ABI mirror of `SiftF2BuildSnapshot` header (8 bytes before flexible `snapshot[]`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CBuildSnapshot {
     pub bytes: usize,
 }
-
-/// Internal `ValidationPlan` header (48 bytes before flexible `words[]`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CValidationPlan {
@@ -66,8 +54,6 @@ pub struct CValidationPlan {
     pub selected: u32,
     pub _pad1: u32,
 }
-
-/// Internal `ValidationShared` header (72 bytes before flexible `build[]`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CValidationShared {
@@ -77,8 +63,6 @@ pub struct CValidationShared {
     pub scanned: AtomicU64,
     pub blocks: AtomicU64,
 }
-
-/// Internal `CandidateRows` state (32 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCandidateRows {
@@ -87,39 +71,29 @@ pub struct CCandidateRows {
     pub rows: *mut c_void,
     pub desc: *mut c_void,
 }
-
 const _: () = assert!(core::mem::size_of::<CValidateIndexState>() == 32);
 const _: () = assert!(core::mem::size_of::<CValidationPlan>() == 48);
 const _: () = assert!(core::mem::size_of::<CValidationShared>() == 72);
-
-use crate::f2::storage::build::core::build::run_status;
-
-use crate::f2::storage::build::core::build::check_host;
-
+use crate::f2::storage::build::core::build::{check_host, run_status};
 #[inline]
 fn plan_size(capacity: u32) -> usize {
     core::mem::size_of::<CValidationPlan>() + (capacity as usize) * 8
 }
-
 #[inline]
 fn window_size(plan: &CValidationPlan, start: u32) -> u32 {
     plan.capacity.min(plan.nwords - start)
 }
-
 #[inline]
 unsafe fn plan_words(plan: *mut CValidationPlan) -> *mut u64 {
-    // SAFETY: `words[]` follows `CValidationPlan` immediately.
     unsafe {
         plan.byte_add(core::mem::size_of::<CValidationPlan>())
             .cast::<u64>()
     }
 }
-
 #[inline]
 unsafe fn sift_r3_val_rel_nblocks(heap: *mut HostRel) -> u32 {
     unsafe { crate::f2::storage::abi::base::sift_f2d_rel_nblocks(heap) }
 }
-
 pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_val_cands_begin_try, sift_r3_val_cands_collect_try, sift_r3_val_cands_insert_end_try,
     sift_r3_val_capture_try, sift_r3_val_concurrent_scan_try, sift_r3_val_cv_broadcast,
@@ -134,12 +108,10 @@ pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_val_setup_par_try, sift_r3_val_snapshot_usage, sift_r3_val_worker_mq_attach_try,
     sift_r3_val_workers_try,
 };
-
 unsafe fn plan_validation(
     heap: *mut HostRel,
     spill: &mut c_int,
 ) -> Result<*mut CValidationPlan, SiftError> {
-    // SAFETY: `heap` is a valid Relation.
     unsafe {
         let nblocks = sift_r3_val_rel_nblocks(heap);
         let nwords = (nblocks as u64).div_ceil(64) as u32;
@@ -150,7 +122,6 @@ unsafe fn plan_validation(
         plan.capacity = capacity;
         sift_r3_par_spin_init(&mut plan.lock);
         sift_r3_val_cv_init(plan.ready.as_mut_ptr());
-
         let mut eb = SiftErrBuf::zeroed();
         if nwords > capacity {
             check_host(sift_r3_val_open_temp_try(spill, &mut eb), &eb)?;
@@ -200,14 +171,12 @@ unsafe fn plan_validation(
         Ok(plan_ptr)
     }
 }
-
 unsafe fn claim_word(
     plan_ptr: *mut CValidationPlan,
     spill: c_int,
     base_out: &mut u32,
     word_out: &mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `plan_ptr` is valid (local or shared memory).
     unsafe {
         let plan = &mut *plan_ptr;
         let mut waiting = false;
@@ -261,7 +230,6 @@ unsafe fn claim_word(
         }
     }
 }
-
 /* mode: 0 = insert_missing, 1 = send_candidate, 2 = keep_candidate */
 unsafe fn scan_candidates(
     heap: *mut HostRel,
@@ -274,22 +242,16 @@ unsafe fn scan_candidates(
     spill: c_int,
     total: &AtomicU64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `heap`, `index`, `snapshot`, `plan_ptr`, `build_snap` are valid.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
-        let mut slot = ptr::null_mut();
-        let mut moves = ptr::null_mut();
+        let (mut slot, mut moves) = (ptr::null_mut(), ptr::null_mut());
         check_host(
             sift_r3_val_scan_ctx_begin_try(heap, snapshot, &mut slot, &mut moves, &mut eb),
             &eb,
         )?;
-        let mut scan = ptr::null_mut();
-        let mut scanned = 0u64;
-        let mut completed = 0u32;
-
+        let (mut scan, mut scanned, mut completed) = (ptr::null_mut(), 0u64, 0u32);
         let res = (|| -> Result<(), SiftError> {
-            let mut base = 0u32;
-            let mut bits = 0u64;
+            let (mut base, mut bits) = (0u32, 0u64);
             while claim_word(plan_ptr, spill, &mut base, &mut bits)? {
                 let progress = bits.count_ones();
                 check_host(sift_host_check_interrupts(&mut eb), &eb)?;
@@ -301,8 +263,7 @@ unsafe fn scan_candidates(
                     } else {
                         VALIDATE_BLOCKS_PER_WORD
                     };
-                    let end = first + count;
-                    let mut cont = false;
+                    let (end, mut cont) = (first + count, false);
                     check_host(
                         sift_r3_val_scan_tidrange_try(
                             heap,
@@ -339,7 +300,6 @@ unsafe fn scan_candidates(
             }
             Ok(())
         })();
-
         sift_r3_par_spin_acquire(&mut (*plan_ptr).lock);
         (*plan_ptr).completed += completed;
         sift_r3_par_spin_release(&mut (*plan_ptr).lock);
@@ -348,7 +308,6 @@ unsafe fn scan_candidates(
         res
     }
 }
-
 fn validation_bytes(
     plan: &CValidationPlan,
     build: usize,
@@ -363,7 +322,6 @@ fn validation_bytes(
         + plan_size(plan.capacity)
         + (w + 1) * local;
     if w > 0 {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let qlen = unsafe { sift_r3_val_debug_query_len() };
         bytes += VALIDATE_STORE_KB * 1024
             + w * VALIDATE_QUEUE_BYTES
@@ -376,7 +334,6 @@ fn validation_bytes(
     }
     bytes
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn validate_parallel(
     heap: *mut HostRel,
@@ -390,7 +347,6 @@ unsafe fn validate_parallel(
     workers: c_int,
     worker_blocks: &mut u64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: all pointers are valid.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut ldr = ptr::null_mut();
@@ -445,7 +401,6 @@ unsafe fn validate_parallel(
             sift_r3_par_end(ldr);
             return Ok(0);
         }
-
         let mut c = CCandidateRows {
             cx: ptr::null_mut(),
             peak: 0,
@@ -475,7 +430,6 @@ unsafe fn validate_parallel(
             c.peak = sift_r3_p1_ctx_mem_allocated(c.cx);
             sift_r3_mcxt_switch(cur_cx);
             check_host(cres, &eb)?;
-
             let mut build_snap = ptr::null_mut();
             check_host(
                 sift_r3_val_restore_snap_try(build_raw, &mut build_snap, &mut eb),
@@ -511,18 +465,12 @@ unsafe fn validate_parallel(
         Ok(launched)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_concurrent_build_scan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
     p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
@@ -531,7 +479,6 @@ pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
         )
     }
 }
-
 pub unsafe fn sift_r3_f2_concurrent_build_scan(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -539,7 +486,6 @@ pub unsafe fn sift_r3_f2_concurrent_build_scan(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::zeroed();
         check_host(
@@ -548,53 +494,36 @@ pub unsafe fn sift_r3_f2_concurrent_build_scan(
         )
     })
 }
-
 pub unsafe extern "C" fn sift_r3_f2_validation_capture(
     scan: *mut c_void,
     ctx: *mut c_void,
     out: *mut *mut CBuildSnapshot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::zeroed();
         check_host(sift_r3_val_capture_try(scan, ctx, out, &mut eb), &eb)
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// Direct C-ABI entrypoint replacing `sift_f2_validation_heap_blocks`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_validation_heap_blocks`.
 pub unsafe extern "C" fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
     unsafe { sift_r3_f2_validation_heap_blocks(heap) }
 }
-
 pub(crate) unsafe fn sift_r3_f2_validation_heap_blocks(heap: *mut HostRel) -> u64 {
-    // SAFETY: `heap` is a valid Relation.
     unsafe { sift_r3_val_heap_blocks(heap) }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_rs_f2_validate_worker`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_validate_worker(p_0: *mut c_void, p_1: *mut c_void) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_f2_validate_worker(p_0, p_1, eb)
         })
     };
 }
-
 pub unsafe fn sift_r3_f2_validate_worker(
     seg: *mut c_void,
     toc: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut w: CParWorker = core::mem::zeroed();
         let mut eb = SiftErrBuf::zeroed();
@@ -643,7 +572,6 @@ pub unsafe fn sift_r3_f2_validate_worker(
         sres
     })
 }
-
 pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -654,19 +582,16 @@ pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
     out_blocks: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut buf_before = [0u8; BUFFER_USAGE_SIZE];
         let mut wal_before = [0u8; WAL_USAGE_SIZE];
         sift_r3_val_snapshot_usage(buf_before.as_mut_ptr(), wal_before.as_mut_ptr());
-
         let budget = sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1);
         let reference = sift_r3_val_est_snap_space(snapshot);
         let mut spill: c_int = -1;
         let plan_ptr = plan_validation(heap, &mut spill)?;
         let blocks_before = sift_r3_val_heap_blocks(heap);
-
         check_host(
             sift_r3_val_progress_start_try(index, (*plan_ptr).selected, &mut eb),
             &eb,
@@ -676,7 +601,6 @@ pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
             sift_r3_val_ins_begin_try(heap, index, info, state, &mut ins, &mut eb),
             &eb,
         )?;
-
         let mut workers = if (*plan_ptr).selected == 0 {
             0
         } else {
@@ -708,7 +632,6 @@ pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
                 hint: "Increase maintenance_work_mem for this build.".to_owned(),
             });
         }
-
         let mut worker_blocks = 0u64;
         if workers > 0 {
             workers = validate_parallel(

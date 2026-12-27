@@ -1,28 +1,16 @@
-//! Live Rust C-ABI cutover for `src/agg/group/spill.c` (spill triggers, TLHT, iterators).
-
 use crate::abi::vec::CSiftSaltedHT;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::spill::group::group_group_bytes;
 use crate::spill::group_abi::*;
-
+use core::ffi::c_void;
+use core::ptr;
 pub use group_batch_chunk_cap as sift_rs_group_batch_chunk_cap;
 pub use group_presize_room as sift_rs_group_presize_room;
 pub use group_spill_own as sift_rs_group_spill_own;
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub unsafe extern "C" fn group_states_spill(g: *const c_void) -> bool {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe { states_spill_impl(g.cast()) }
 }
-
-/// # Safety
-/// `g`, `set` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn group_presize_room(
     g: *const c_void,
     set: *const c_void,
@@ -30,14 +18,11 @@ pub unsafe extern "C" fn group_presize_room(
 ) -> u64 {
     let set = set.cast::<CAggSet>();
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g and set are valid pointers.
     unsafe {
         let sbytes = SIZEOF_SLOT64 + 1;
-        let inline_ext = (*set).ht.inline_ext;
-        let stride = (*g).stride;
+        let (inline_ext, stride) = ((*set).ht.inline_ext, (*g).stride);
         let per_group = sbytes + if inline_ext { 0 } else { stride as u64 };
-        let budget = (*g).budget;
-        let dist_budget = (*g).dist_budget;
+        let (budget, dist_budget) = ((*g).budget, (*g).dist_budget);
         let avail = budget.saturating_sub(dist_budget);
         let nsets = ((*g).nsets as u64).max(1);
         let cap_bytes = if budget == u64::MAX {
@@ -60,19 +45,12 @@ pub unsafe extern "C" fn group_presize_room(
         max_cap * SIFT_HT_MAX_LOAD_NUM / SIFT_HT_MAX_LOAD_DEN
     }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_mem_begin(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe { sift_r3_sp_mem_begin(g, states_spill_impl(g.cast()), err) }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_mem_check(
     g: *mut c_void,
     exact: bool,
@@ -80,12 +58,10 @@ pub unsafe extern "C" fn sift_rs_group_mem_check(
 ) -> SiftStatus {
     unsafe { crate::common::status(native_group_mem_check(g.cast(), exact), err) }
 }
-
 pub(crate) unsafe fn native_group_mem_check(
     g: *mut CSiftAggGroup,
     exact: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         if (*g).dist_put.is_some() {
             return Ok(());
@@ -93,15 +69,10 @@ pub(crate) unsafe fn native_group_mem_check(
         crate::leaf::spill_stream::sift_r3_sp_mem_check((&raw mut (*g).mt).cast::<c_void>(), exact)
     }
 }
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn group_spill_own(g: *mut c_void) {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let spec = (*g).spec;
-        let gkeys = (*g).gkeys;
+        let (spec, gkeys) = ((*g).spec, (*g).gkeys);
         let agen = (*g).r#gen;
         let values = !gkeys.is_null() || !agen.is_null() || calls(&*spec).iter().any(is_text_slot);
         if !values || (!agen.is_null() && !states_spill_impl(g)) {
@@ -114,22 +85,14 @@ pub unsafe extern "C" fn group_spill_own(g: *mut c_void) {
         }
     }
 }
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn group_batch_chunk_cap(g: *const c_void) -> u16 {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe { batch_chunk_cap_impl(g.cast()) }
 }
-
 unsafe fn tlht_eligible(g: *const CSiftAggGroup, set: *const CAggSet) -> bool {
-    // SAFETY: g and set are valid pointers.
     unsafe {
-        let budget = (*g).budget;
-        let dist_budget = (*g).dist_budget;
+        let (budget, dist_budget) = ((*g).budget, (*g).dist_budget);
         let avail = budget.saturating_sub(dist_budget);
-        let inline_ext = (*set).shape.inline_ext;
-        let stride = (*g).stride;
+        let (inline_ext, stride) = ((*set).shape.inline_ext, (*g).stride);
         let per_slot = SIZEOF_SLOT64 + 1 + if inline_ext { 0 } else { stride as u64 };
         let min_bytes =
             SIFT_TWOLEVEL_BUCKETS as u64 * SIFT_HT_MIN_SLOTS as u64 * per_slot + SIZEOF_TLHT;
@@ -152,7 +115,6 @@ unsafe fn tlht_eligible(g: *const CSiftAggGroup, set: *const CAggSet) -> bool {
             && avail >= min_bytes * 2
     }
 }
-
 unsafe fn group_try_twolevel(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -160,15 +122,12 @@ unsafe fn group_try_twolevel(
 ) -> SiftStatus {
     unsafe { crate::common::status(native_group_try_twolevel(g, set), err) }
 }
-
 pub(crate) unsafe fn native_group_try_twolevel(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g and set are valid pointers.
     unsafe {
-        let budget = (*g).budget;
-        let dist_budget = (*g).dist_budget;
+        let (budget, dist_budget) = ((*g).budget, (*g).dist_budget);
         let avail = budget.saturating_sub(dist_budget);
         if !(*set).tlht.is_null() || !tlht_eligible(g, set) {
             return Ok(());
@@ -187,12 +146,10 @@ pub(crate) unsafe fn native_group_try_twolevel(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn group_spill_twolevel(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g and set are valid pointers.
     unsafe {
         let target = spill_cache_budget(g) / 2;
         group_note_peak(g.cast());
@@ -204,18 +161,15 @@ pub(crate) unsafe fn group_spill_twolevel(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn release_set_text(
     g: *mut CSiftAggGroup,
     ht: *const CSiftSaltedHT,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g and ht are valid pointers.
     unsafe {
         let spec = (*g).spec;
         let calls = calls(&*spec);
         let offsets = sift_pg_base::guard::opt_slice((*g).off, calls.len());
-        let cap = (*ht).capacity;
-        let slots = (*ht).slots;
+        let (cap, slots) = ((*ht).capacity, (*ht).slots);
         let tx = (&raw mut (*g).tx).cast::<c_void>();
         for (call, &offset) in calls.iter().zip(offsets) {
             if !is_text_slot(call) {
@@ -240,12 +194,10 @@ pub(crate) unsafe fn release_set_text(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn native_group_spill_set(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g and set are valid pointers.
     unsafe {
         let cap = spill_local_cap(g);
         group_note_peak(g.cast());
@@ -298,15 +250,11 @@ pub(crate) unsafe fn native_group_spill_set(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn native_group_spill_sets(
     g: *mut CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
-        let fold_owed = (*g).fold_owed;
-        let fold_off = (*g).fold_off;
-        let nsets = (*g).nsets;
+        let (fold_owed, fold_off, nsets) = ((*g).fold_owed, (*g).fold_off, (*g).nsets);
         if fold_owed && !fold_off {
             let cap = spill_local_cap(g);
             let fold = (*g).fold;
@@ -330,20 +278,15 @@ pub(crate) unsafe fn native_group_spill_sets(
         }
     }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_spill_all(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(native_group_spill_all(g.cast()), err) }
 }
-
 pub(crate) unsafe fn native_group_spill_all(
     g: *mut CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         native_group_spill_sets(g)?;
         if (*g).own_recs {
@@ -352,9 +295,7 @@ pub(crate) unsafe fn native_group_spill_all(
         Ok(())
     }
 }
-
 unsafe fn group_payload(g: *const CSiftAggGroup) -> u64 {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let mut bytes = if (*g).own_recs { values_held(g) } else { 0 };
         let nsets = (*g).nsets;
@@ -362,8 +303,7 @@ unsafe fn group_payload(g: *const CSiftAggGroup) -> u64 {
             let set = set_at(g, s);
             if (*set).nk > 0 {
                 let ht = &raw const (*set).ht;
-                let ext_cap = (*ht).ext_cap;
-                let ext_stride = (*ht).ext_stride;
+                let (ext_cap, ext_stride) = ((*ht).ext_cap, (*ht).ext_stride);
                 let arena_cap = (*ht).arena_cap;
                 bytes += (ext_cap as u64) * (ext_stride as u64) + arena_cap;
             }
@@ -371,9 +311,7 @@ unsafe fn group_payload(g: *const CSiftAggGroup) -> u64 {
         bytes
     }
 }
-
 unsafe fn arena_full(g: *const CSiftAggGroup) -> bool {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let limit = sift_r3_sp_arena_limit();
         if limit < MAX_ALLOC_SIZE as u64 / 2 {
@@ -388,9 +326,7 @@ unsafe fn arena_full(g: *const CSiftAggGroup) -> bool {
         false
     }
 }
-
 unsafe fn in_local_tables(g: *const CSiftAggGroup) -> bool {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let cap = spill_local_cap(g);
         let chunk = batch_chunk_cap_impl(g) as u32;
@@ -408,9 +344,7 @@ unsafe fn in_local_tables(g: *const CSiftAggGroup) -> bool {
                 continue;
             }
             let ht = &raw const (*set).ht;
-            let hcap = (*ht).capacity;
-            let hcnt = (*ht).count;
-            let grow = (*ht).grow_at;
+            let (hcap, hcnt, grow) = ((*ht).capacity, (*ht).count, (*ht).grow_at);
             if hcap > cap || (hcap >= cap && hcnt + chunk > grow) {
                 return false;
             }
@@ -418,17 +352,12 @@ unsafe fn in_local_tables(g: *const CSiftAggGroup) -> bool {
         group_payload(g) <= spill_cache_budget(g) && !arena_full(g)
     }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_spill_if_over(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::common::status(native_group_spill_if_over(g.cast()), err) }
 }
-
 pub(crate) unsafe fn native_group_spill_if_over(
     g: *mut CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         group_note_peak(g.cast());
         native_group_mem_check(g, false)?;
@@ -470,16 +399,12 @@ pub(crate) unsafe fn native_group_spill_if_over(
         }
     }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_rows_if_over(
     g: *mut c_void,
     arena_cap: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let lim = (*g).budget.wrapping_sub((*g).dist_budget);
         if (*g).dist_put.is_some() {
@@ -510,19 +435,14 @@ pub unsafe extern "C" fn sift_rs_group_rows_if_over(
         }
     }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_spill_open(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         group_note_peak(g.cast());
-        let nsets = (*g).nsets;
-        let iter_budget = (*g).budget / 4 * 3;
+        let (nsets, iter_budget) = ((*g).nsets, (*g).budget / 4 * 3);
         for s in 0..nsets {
             let set = set_at_mut(g, s);
             if (*set).nk > 0 {
@@ -547,14 +467,12 @@ pub unsafe extern "C" fn sift_rs_group_spill_open(
         SiftStatus::Ok
     }
 }
-
 unsafe fn vec_row_bytes(
     v: *const c_void,
     r: u16,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: v is either null or a valid SiftVec.
     unsafe {
         if v.is_null() {
             *out = 0;
@@ -595,9 +513,6 @@ unsafe fn vec_row_bytes(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `g`, `set`, `keyvec`, `argvec`, `out_bytes`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_wide_row_bytes(
     g: *const c_void,
     set: *const c_void,
@@ -609,14 +524,12 @@ pub unsafe extern "C" fn sift_rs_group_wide_row_bytes(
 ) -> SiftStatus {
     let set = set.cast::<CAggSet>();
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: Caller supplies valid pointers to SiftAggGroup, AggSet, and vector arrays.
     unsafe {
-        let mut bytes: u64 = 0;
+        let mut bytes = 0u64;
         if (*set).wide {
-            let nk = (*set).nk;
-            let kidx = (*set).kidx.as_ptr();
+            let (nk, kidx) = ((*set).nk, (*set).kidx.as_ptr());
             for i in 0..nk {
-                let mut b: u64 = 0;
+                let mut b = 0u64;
                 crate::try_status!(vec_row_bytes(
                     *keyvec.add(*kidx.add(i as usize) as usize),
                     r,
@@ -630,7 +543,7 @@ pub unsafe extern "C" fn sift_rs_group_wide_row_bytes(
             let spec = (*g).spec;
             for (j, call) in calls(&*spec).iter().enumerate() {
                 if is_text_slot(call) || is_gen_call(call) {
-                    let mut b: u64 = 0;
+                    let mut b = 0u64;
                     crate::try_status!(vec_row_bytes(*argvec.add(j), r, &mut b, err));
                     bytes += b;
                 }
@@ -640,22 +553,16 @@ pub unsafe extern "C" fn sift_rs_group_wide_row_bytes(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `set`, `out_ht`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_spill_next(
     set: *mut c_void,
     out_ht: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: The planner passes a live set and writable output.
     unsafe { crate::common::status(spill_next(set.cast()).map(|ht| *out_ht = ht.cast()), err) }
 }
-
 pub(crate) unsafe fn spill_next(
     set: *mut CAggSet,
 ) -> Result<*const CSiftSaltedHT, sift_host::SiftError> {
-    // SAFETY: The iterator belongs to set and is valid until its next advance.
     unsafe {
         (*set).emit_at = 0;
         let it = (*set).it;

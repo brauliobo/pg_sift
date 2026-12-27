@@ -1,7 +1,4 @@
-//! Submodule split from `unnest_a.rs`.
-
-use crate::hooks::agg_class_of_oid;
-use crate::hooks::sift_col_numeric_key_exact;
+use crate::hooks::{agg_class_of_oid, sift_col_numeric_key_exact};
 use crate::hooks::{sift_rs_un_input_of_joins, sift_rs_un_numeric_cmp_op};
 use crate::plan::abi::unnest::{
     F_JSONB_NE, INDEX_VAR, IS_NOT_NULL, JBV_NULL, SAGG_V_NONE, SAGG_V_NUMERIC, SIFT_AGG_ELEM_VATT,
@@ -34,7 +31,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
-
 fn text_compares_bytes(n: *const c_void, coll: u32) -> Result<bool, SiftError> {
     if agg_class_of_oid(expr_type(n)?) != SAGG_C_TEXT {
         Ok(true)
@@ -42,9 +38,7 @@ fn text_compares_bytes(n: *const c_void, coll: u32) -> Result<bool, SiftError> {
         text_bytes_equal(coll)
     }
 }
-
 unsafe fn each_kind_var(p: *mut c_void, n: *const c_void) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `p` is valid `AggPlan`.
     let k = unsafe { each_kind_slot_inner(p, n)? };
     if k < 0 {
         Ok(ptr::null_mut())
@@ -52,7 +46,6 @@ unsafe fn each_kind_var(p: *mut c_void, n: *const c_void) -> Result<*mut c_void,
         make_var(INDEX_VAR as u32, SIFT_AGG_ELEM_VATT + k, INT8OID, -1, 0, 0)
     }
 }
-
 unsafe fn each_jnull_qual(
     p: *mut c_void,
     op_node: &crate::plan::unnest::host::SiftUnPgNode,
@@ -72,7 +65,6 @@ unsafe fn each_jnull_qual(
     if cn.tag != TAG_CONST || cn.i32s[2] != 0 || json_type_inner(cn.u64s[0])? != JBV_NULL {
         return Ok(ptr::null_mut());
     }
-    // SAFETY: `p` is valid.
     let k = unsafe { each_kind_slot_inner(p, other)? };
     if k < 0 {
         return Ok(ptr::null_mut());
@@ -88,13 +80,11 @@ unsafe fn each_jnull_qual(
         SIFT_ELEM_KIND_JNULL as u64,
     )
 }
-
 unsafe fn each_numeric_qual(
     p: *mut c_void,
     op_node: &crate::plan::unnest::host::SiftUnPgNode,
 ) -> Result<*mut c_void, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         if *pv.is_table || (*pv.xseed).is_null() || list_len(op_node.ptrs[0])? != 2 {
             return Ok(ptr::null_mut());
@@ -147,14 +137,12 @@ unsafe fn each_numeric_qual(
         unnest_cmp_pred_inner(1, FLOAT8OID, cmp as i32, (ival as f64).to_bits())
     }
 }
-
 pub unsafe fn elem_qual_inner(
     p: *mut c_void,
     clause: *mut c_void,
     allow_param: bool,
 ) -> Result<*mut c_void, SiftError> {
     let cn = node_inspect(clause)?;
-    // SAFETY: `p` is valid `AggPlan`.
     unsafe {
         if cn.tag == TAG_OPEXPR {
             let mut tests = each_jnull_qual(p, &cn)?;
@@ -254,34 +242,25 @@ pub unsafe fn elem_qual_inner(
         Ok(ptr::null_mut())
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_elem_qual`.
-///
-/// # Safety
-/// `p` and `clause` must be valid.
 pub unsafe extern "C" fn sift_agg_unnest_elem_qual(
     p: *const c_void,
     clause: *mut c_void,
 ) -> *mut c_void {
-    pg_call_ret(ptr::null_mut(), || {
-        // SAFETY: `p` is valid `AggPlan`.
-        unsafe { elem_qual_inner(p.cast_mut(), clause, false) }
+    pg_call_ret(ptr::null_mut(), || unsafe {
+        elem_qual_inner(p.cast_mut(), clause, false)
     })
 }
-
 unsafe extern "C" fn elem_cols_mut_cb(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<*mut c_void, SiftError> {
             if n.is_null() {
                 return Ok(ptr::null_mut());
             }
-
             let e = if node_inspect(n)?.tag == TAG_VAR {
                 ptr::null_mut()
             } else {
@@ -298,62 +277,60 @@ unsafe extern "C" fn elem_cols_mut_cb(
         cb_finish(res, n, st, err)
     }
 }
-
 unsafe fn elem_pg_step(p: *mut c_void, clause: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `elem_cols_mut_cb` uses `SIFT_HOST_TRY` leaves.
-    let mut_clause = unsafe { elem_cols_mut_cb(clause, p, &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
-    let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let mut r1 = requests::VectorExpr::default();
-        r1.i32s[0] = 6;
-        r1.arg0 = (*pv.root).cast();
-        r1.arg1 = mut_clause;
-        if r1.execute()?.u64s[0] == 0 {
-            return Ok(ptr::null_mut());
+        let mut st = SiftStatus::Ok;
+        let mut eb = SiftErrBuf::zeroed();
+        let mut_clause = elem_cols_mut_cb(clause, p, &mut st, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(crate::guard::err_from_buf(st, &eb));
         }
-        let mut r2 = requests::VectorExpr::default();
-        r2.i32s[0] = 7;
-        r2.arg0 = mut_clause;
-        if r2.execute()?.u64s[0] != 0 {
-            return Ok(ptr::null_mut());
-        }
-        let mut er = requests::RelationPaths::default();
-        er.arg0 = *pv.elem_rel;
-        let relid = er.execute()?.i32s[0] as u32;
-        let (vok, vars) = pgexpr_vars(mut_clause, relid, 0)?;
-        if !vok || vars.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let mut ints = ptr::null_mut();
-        for i in 0..list_len(vars)? {
-            let v_ptr = list_nth(vars, i)?;
-            let vn = node_inspect(v_ptr)?;
-            let e_node = if vn.i32s[1] >= SIFT_AGG_ELEM_VATT {
-                vn
-            } else {
-                let ev = elem_var(p, v_ptr, false)?;
-                if ev.is_null() {
-                    return Ok(ptr::null_mut());
-                }
-                node_inspect(ev)?
-            };
-            if !agg_type_native(vn.u32s[0])? {
+        let pv = agg_plan_view(p)?;
+        {
+            let mut r1 = requests::VectorExpr::default();
+            r1.i32s[0] = 6;
+            r1.arg0 = (*pv.root).cast();
+            r1.arg1 = mut_clause;
+            if r1.execute()?.u64s[0] == 0 {
                 return Ok(ptr::null_mut());
             }
-            ints = lappend_int(ints, e_node.i32s[1] - SIFT_AGG_ELEM_VATT)?;
-            ints = lappend_int(ints, vn.u32s[0] as i32)?;
+            let mut r2 = requests::VectorExpr::default();
+            r2.i32s[0] = 7;
+            r2.arg0 = mut_clause;
+            if r2.execute()?.u64s[0] != 0 {
+                return Ok(ptr::null_mut());
+            }
+            let mut er = requests::RelationPaths::default();
+            er.arg0 = *pv.elem_rel;
+            let relid = er.execute()?.i32s[0] as u32;
+            let (vok, vars) = pgexpr_vars(mut_clause, relid, 0)?;
+            if !vok || vars.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let mut ints = ptr::null_mut();
+            for i in 0..list_len(vars)? {
+                let v_ptr = list_nth(vars, i)?;
+                let vn = node_inspect(v_ptr)?;
+                let e_node = if vn.i32s[1] >= SIFT_AGG_ELEM_VATT {
+                    vn
+                } else {
+                    let ev = elem_var(p, v_ptr, false)?;
+                    if ev.is_null() {
+                        return Ok(ptr::null_mut());
+                    }
+                    node_inspect(ev)?
+                };
+                if !agg_type_native(vn.u32s[0])? {
+                    return Ok(ptr::null_mut());
+                }
+                ints = lappend_int(ints, e_node.i32s[1] - SIFT_AGG_ELEM_VATT)?;
+                ints = lappend_int(ints, vn.u32s[0] as i32)?;
+            }
+            let renum = pgexpr_renumber(mut_clause, relid, 0, vars)?;
+            list_make2(renum, ints)
         }
-        let renum = pgexpr_renumber(mut_clause, relid, 0, vars)?;
-        list_make2(renum, ints)
     }
 }
-
 pub unsafe fn unnest_elem_clause_exec_inner(
     cx: *mut sift_abi::HostMemCtx,
     quals: *const c_void,
@@ -364,7 +341,6 @@ pub unsafe fn unnest_elem_clause_exec_inner(
     col: *mut c_int,
     nvec: &mut c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: zero-initialized temporary `CSiftAggSpec`.
     unsafe {
         let mut tmp = core::mem::MaybeUninit::<CSiftAggSpec>::zeroed().assume_init();
         let mut r = requests::TupleExec::default();
@@ -386,13 +362,11 @@ pub unsafe fn unnest_elem_clause_exec_inner(
         Ok(true)
     }
 }
-
 unsafe fn elem_native_step(
     p: *mut c_void,
     clause: *mut c_void,
     late: &mut bool,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `p` is valid.
     unsafe {
         let q = elem_qual_inner(p, clause, false)?;
         if q.is_null() {
@@ -420,13 +394,11 @@ unsafe fn elem_native_step(
         Ok(q)
     }
 }
-
 fn agg_refused_elem(p: *mut c_void, detail: &CStr) -> Result<bool, SiftError> {
     let mut r0 = requests::PricePlan::default();
     r0.i32s[0] = 0;
     if r0.execute()?.u64s[0] != 0 {
         let pv = agg_plan_view(p)?;
-        // SAFETY: `pv.rel` is valid.
         let tuples = unsafe {
             let mut rr = requests::RelationPaths::default();
             rr.arg0 = *pv.rel;
@@ -442,10 +414,8 @@ fn agg_refused_elem(p: *mut c_void, detail: &CStr) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub unsafe fn unnest_elem_quals_inner(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         if (*pv.elem_rel).is_null() {
             return Ok(true);
@@ -454,9 +424,7 @@ pub unsafe fn unnest_elem_quals_inner(p: *mut c_void) -> Result<bool, SiftError>
         rr.arg0 = *pv.elem_rel;
         let br = rr.execute()?.arg3;
         let ordered = quals_in_order_inner(*pv.root, br)?;
-        let mut steps = ptr::null_mut();
-        let mut late = false;
-        let mut pg = false;
+        let (mut steps, mut late, mut pg) = (ptr::null_mut(), false, false);
         for i in 0..list_len(ordered)? {
             let ri = node_inspect(list_nth(ordered, i)?)?;
             let cl = ri.ptrs[0];

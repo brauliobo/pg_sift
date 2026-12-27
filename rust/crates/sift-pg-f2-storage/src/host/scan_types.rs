@@ -1,6 +1,5 @@
 use super::*;
 pub use sift_pg_col::host::types::CSiftLikeNeedle;
-
 /// Verified C-ABI mirror of `SiftF2Batch` (`col/f2/sink/sink.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -18,7 +17,6 @@ pub struct CF2Batch {
     pub leaf_zone: *const c_void,
     pub load_ctx: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF2AsPgReq {
@@ -30,7 +28,6 @@ pub struct SiftF2AsPgReq {
     pub i32s: [i32; 6],
     pub b: [bool; 6],
 }
-
 /// C-ABI mirror of `SiftPreaggPart` (`src/col/f2/preagg/v2.h`, 13512 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,7 +48,6 @@ pub struct CSiftPreaggPart {
     pub wire_layout: u32,
     pub _pad13504: [u8; 8],
 }
-
 /// C-ABI mirror of `SiftF2GranOffer` (`src/col/f2/part/ffi.h`, 168 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,8 +74,6 @@ pub struct CSiftF2GranOffer {
     pub phys: *const i16,
     pub rows_pass: bool,
 }
-
-/// The head of `SiftPartDesc` that the aggregate reads.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartDescHead {
@@ -89,7 +83,6 @@ pub struct CSiftPartDescHead {
     pub _pad: [u8; 46],
     pub nrows: u64,
 }
-
 /// C-ABI mirror of `SiftPreaggQual` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -109,7 +102,6 @@ pub struct CSiftPreaggQual {
     pub safe_lo: i64,
     pub safe_hi: i64,
 }
-
 /// C-ABI mirror of `SiftF2KeyRange` (`src/core/scan_types.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -122,7 +114,6 @@ pub struct CSiftF2KeyRange {
     pub ilo: i64,
     pub ihi: i64,
 }
-
 /// C-ABI mirror of `SiftF2KeySet` prefix (`src/core/scan_types.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -132,14 +123,12 @@ pub struct CSiftF2KeySetPrefix {
     pub tail: CSiftF2KeySetTail,
     pub n_in_vals: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union CSiftF2KeySetTail {
     pub in_vals: *const i64,
     pub overflow: *const CSiftF2KeyRange,
 }
-
 /// C-ABI mirror of `SiftF2ElemStream` (`ext.h`, 520 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -156,7 +145,6 @@ pub struct CSiftF2ElemStream {
     pub doc_valid: *const u64,
     pub gcx_gen: u64,
 }
-
 /// C-ABI mirror of `SiftF2PullGroup` (`ext.h`, 272 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -167,7 +155,6 @@ pub struct CSiftF2PullGroup {
     pub nchild: c_int,
     pub child: [CSiftF2PullCol; SIFT_F2_PULL_MAX_CHILD],
 }
-
 /// C-ABI mirror of `SiftAuxPart` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -181,7 +168,6 @@ pub struct CSiftAuxPart {
     pub derived_n: [u32; 2],
     pub compact_vers: bool,
 }
-
 /// C-ABI mirror of `SiftAuxSchema` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -192,7 +178,6 @@ pub struct CSiftAuxSchema {
     pub sort_flags: [u8; 8],
     pub ids: *const c_void,
 }
-
 /// C-ABI mirror of `SiftF2ExtBatch` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -207,7 +192,6 @@ pub struct CSiftF2ExtBatch {
     pub part: *const sift_pg_base::abi::sift_types::CSiftPartDesc,
     pub granule: u32,
 }
-
 /// C-ABI mirror of `SiftF2PullCol` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -222,14 +206,12 @@ pub struct CSiftF2PullCol {
     pub int_bits: u8,
     pub nan: bool,
 }
-
 /// C-ABI mirror of `SiftF2PullMask` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PullMask {
     pub leaf: c_int,
 }
-
 /// C-ABI mirror of `SiftStoreTimeWindow` (`src/col/f2/scan/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -238,6 +220,5 @@ pub struct CSiftStoreTimeWindow {
     pub lo: i64,
     pub hi: i64,
 }
-
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::types::{CSiftF2F2Bound as CSiftF2Bound, CSiftPredSet, SiftIinSet};

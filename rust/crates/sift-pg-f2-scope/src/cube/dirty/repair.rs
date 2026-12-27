@@ -1,6 +1,5 @@
 use super::*;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
 pub(crate) fn sift_scube_set_time(
     d: &mut SiftScopeCubeAccC,
     time_min: i64,
@@ -16,7 +15,6 @@ pub(crate) fn sift_scube_set_time(
     d.time_min_cnt = time_min_cnt;
     d.time_max_cnt = time_max_cnt;
 }
-
 fn apply_cube_meas_repair(
     dr: &mut SiftScopeCubeAccC,
     sr: &SiftScopeCubeAccC,
@@ -38,7 +36,6 @@ fn apply_cube_meas_repair(
         );
     }
 }
-
 fn repair_leaf_array(
     dst: &mut [SiftScopeLeafAggC],
     src: &[SiftScopeLeafAggC],
@@ -58,7 +55,6 @@ fn repair_leaf_array(
         }
     }
 }
-
 fn apply_month_table_repair(
     dr: &mut SiftScopeMonthTableC,
     src: &SiftScopeMonthTableC,
@@ -67,14 +63,12 @@ fn apply_month_table_repair(
     fix_time: bool,
 ) {
     for de in unsafe { opt_slice_mut(dr.e, dr.n as usize) } {
-        // SAFETY: finds matching month in `src`.
         let rm = unsafe { sift_smonth_find(src, de.month_id) };
         if let Some(rm) = unsafe { rm.as_ref() } {
             apply_cube_meas_repair(&mut de.cube, rm, nmeas, loss, fix_time);
         }
     }
 }
-
 fn apply_day_table_repair(
     dr: &mut SiftScopeDayTableC,
     sr: &SiftScopeDayTableC,
@@ -82,7 +76,6 @@ fn apply_day_table_repair(
     loss: &SiftScopeSubLossC,
     fix_time: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dn = usize::from(dr.shape.nmeas);
         let sn = usize::from(l1_sh.nmeas);
@@ -108,11 +101,6 @@ fn apply_day_table_repair(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_repair_l2_from_l1`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
     old: *const SiftScopeMetaC,
@@ -130,7 +118,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pr, l2r, la, lm, ld, le) =
             (&*p, &mut *l2, &*loss_all, &*loss_mo, &*loss_day, &*loss_ex);
@@ -147,16 +134,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             *ok_out = true;
             return SiftStatus::Ok;
         }
-
         let mut r_all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
         let mut r_mo = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
         let mut r_day = MaybeUninit::<SiftScopeDayTableC>::zeroed();
         let mut r_ex = MaybeUninit::<SiftKeySubStateC>::zeroed();
         crate::try_status!(scube_init_inner(r_all.as_mut_ptr(), l2r.l1_sh, err));
-
         sift_smonth_init(r_mo.as_mut_ptr());
         sift_sday_init(r_day.as_mut_ptr());
-
         let st = sift_rs_f2a_scope_sub_state_init(
             r_ex.as_mut_ptr(),
             l2r.l1_sh,
@@ -169,7 +153,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             sift_scube_free(r_all.as_mut_ptr());
             sift_smonth_free(r_mo.as_mut_ptr());
             sift_sday_free(r_day.as_mut_ptr());
-
             return st;
         }
         let (r_all, r_mo, r_day, r_ex) = (
@@ -178,12 +161,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             r_day.assume_init_mut(),
             r_ex.assume_init_mut(),
         );
-
         let mut seen_all = mm_zero();
         let mut ok = true;
         let mut status = SiftStatus::Ok;
         let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
-
         for i in 0..l1_count {
             if !ok || !status.is_ok() {
                 break;
@@ -195,10 +176,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             let mut n_mo = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
             let mut n_day = MaybeUninit::<SiftScopeDayTableC>::zeroed();
             let mut n_ex = MaybeUninit::<SiftKeySubStateC>::zeroed();
-
             sift_smonth_init(n_mo.as_mut_ptr());
             sift_sday_init(n_day.as_mut_ptr());
-
             status = sift_rs_f2a_scope_sub_state_init(
                 n_ex.as_mut_ptr(),
                 l2r.l1_sh,
@@ -352,12 +331,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                 }
                 sift_scube_free(na);
             }
-
             sift_smonth_free(n_mo.as_mut_ptr());
             sift_sday_free(n_day.as_mut_ptr());
             sift_scope_sub_state_free(n_ex.as_mut_ptr());
         }
-
         if status.is_ok() && ok {
             if need_all {
                 sift_scope_apply_repair(&mut l2r.all, r_all, &leaf_loss, seen_all);
@@ -385,24 +362,20 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             if need_ex && !r_ex.excl.is_null() {
                 let (lex, rex) = (&mut *l2r.excl, &*r_ex.excl);
                 let nm = u32::from(l2r.shape.nmeas);
-
                 apply_cube_meas_repair(&mut lex.all, &rex.all, nm, le, time_ex);
                 apply_month_table_repair(&mut lex.months, &rex.months, nm, le, time_ex);
                 apply_day_table_repair(&mut lex.days, &rex.days, l2r.l1_sh, le, time_ex);
             }
         }
-
         sift_scube_free(r_all);
         sift_smonth_free(r_mo);
         sift_sday_free(r_day);
         sift_scope_sub_state_free(r_ex);
-
         crate::try_status!(status);
         *ok_out = ok;
         SiftStatus::Ok
     }
 }
-
 unsafe fn cold_ensure_kept(
     shape: SiftScopeShapeC,
     has_time: bool,
@@ -411,29 +384,21 @@ unsafe fn cold_ensure_kept(
     days: *mut *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `all` is valid.
     if !unsafe { (*all).is_null() } {
         return SiftStatus::Ok;
     }
-    // SAFETY: allocates cube.
     let a = unsafe { palloc(size_of::<SiftScopeCubeAccC>(), false) }.cast::<SiftScopeCubeAccC>();
-    // SAFETY: initializes cube.
     let st = unsafe { scube_init_inner(a, shape, err) };
     if !st.is_ok() {
-        // SAFETY: frees `a`.
         unsafe { pfree(a) };
         return st;
     }
-    // SAFETY: stores `*all`.
     unsafe { *all = a };
     if has_time {
-        // SAFETY: allocates month and day tables.
         let m = unsafe { palloc(size_of::<SiftScopeMonthTableC>(), false) }
             .cast::<SiftScopeMonthTableC>();
-        // SAFETY: allocates day table.
         let d =
             unsafe { palloc(size_of::<SiftScopeDayTableC>(), false) }.cast::<SiftScopeDayTableC>();
-        // SAFETY: initializes and stores tables.
         unsafe {
             sift_smonth_init(m);
             sift_sday_init(d);
@@ -443,20 +408,13 @@ unsafe fn cold_ensure_kept(
     }
     SiftStatus::Ok
 }
-
 unsafe fn cold_ensure_excl(
     ex: *mut *mut SiftKeyExclC,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates and initializes `*ex` if absent.
     unsafe { crate::f2::cube::ensure_key_excl(ex, shape, err) }
 }
-
-/// FFI entrypoint for `sift_scope_fold_node_days`.
-///
-/// # Safety
-/// `m`, `nd`, `days`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_fold_node_days(
     m: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
@@ -465,7 +423,6 @@ pub unsafe fn sift_rs_f2a_scope_fold_node_days(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (_mr, ndr) = (&*m, &*nd);
         let len = if excl { ndr.excl_len } else { ndr.day_len };
@@ -501,11 +458,6 @@ pub unsafe fn sift_rs_f2a_scope_fold_node_days(
         st
     }
 }
-
-/// FFI entrypoint for `sift_pcontrib_fold_cold_l1`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_cold_l1(
     old: *const SiftScopeMetaC,
@@ -523,29 +475,24 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_cold_l1(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `old`, `r`, `ok_out` are valid.
     let (oldr, rr) = unsafe {
         *ok_out = false;
         (&*old, &*r)
     };
     let has_time = oldr.hdr.time_leaf >= 0;
     let dparts = if ndirty_parts > 0 && !dirty_parts.is_null() {
-        // SAFETY: `dirty_parts` has `ndirty_parts` entries.
         unsafe { core::slice::from_raw_parts(dirty_parts, ndirty_parts as usize) }
     } else {
         &[]
     };
     for i in 0..rr.l1_count {
         let mut nd = SiftScopeL1NodeC::default();
-        // SAFETY: reads L1 node.
         crate::try_status!(unsafe { sift_f2a_scope_node_at(old, rr.l1_first + i, &mut nd, err) });
         let mut pid = 0u64;
-        // SAFETY: gets partition id of node.
         crate::try_status!(unsafe { sift_f2a_scope_node_part_id(old, &nd, &mut pid, err) });
         if pid == 0 || dparts.binary_search(&pid).is_ok() {
             continue;
         }
-        // SAFETY: ensures kept accumulators exist.
         crate::try_status!(unsafe {
             cold_ensure_kept(shape, has_time, kept_all, kept_months, kept_days, err)
         });
@@ -554,13 +501,11 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_cold_l1(
             let mut nm = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
             let mut ndays = MaybeUninit::<SiftScopeDayTableC>::zeroed();
             let mut nex = MaybeUninit::<SiftKeySubStateC>::zeroed();
-            // SAFETY: zeroes `nex` and sets `shape`.
             unsafe {
                 ptr::write_bytes(nex.as_mut_ptr(), 0, 1);
                 (*nex.as_mut_ptr()).shape = shape;
             }
             let mut lok = false;
-            // SAFETY: loads L1 node state.
             let st = unsafe {
                 sift_rs_f2a_scope_load_l1_node_state(
                     old,
@@ -578,12 +523,9 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_cold_l1(
             if !st.is_ok() || !lok {
                 return st;
             }
-            // SAFETY: merges `na` into `*kept_all`.
             let st = unsafe { scube_merge_inner(*kept_all, na.as_ptr(), ptr::null(), err) };
-            // SAFETY: frees `na`.
             unsafe { sift_scube_free(na.as_mut_ptr()) };
             if !st.is_ok() {
-                // SAFETY: frees remaining temporaries.
                 unsafe {
                     sift_smonth_free(nm.as_mut_ptr());
                     sift_sday_free(ndays.as_mut_ptr());
@@ -591,53 +533,39 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_cold_l1(
                 }
                 return st;
             }
-            // SAFETY: checks `*kept_months`.
             let km = unsafe { *kept_months };
             let mut mst = SiftStatus::Ok;
             if !km.is_null() {
-                // SAFETY: merges `nm`.
                 mst = unsafe { sift_rs_f2a_smonth_merge(km, shape, nm.as_ptr(), ptr::null(), err) };
             }
-            // SAFETY: frees `nm`.
             unsafe { sift_smonth_free(nm.as_mut_ptr()) };
             if !mst.is_ok() {
-                // SAFETY: frees remaining temporaries.
                 unsafe {
                     sift_sday_free(ndays.as_mut_ptr());
                     sift_scope_sub_state_free(nex.as_mut_ptr());
                 }
                 return mst;
             }
-            // SAFETY: checks `*kept_days`.
             let kd = unsafe { *kept_days };
             if !kd.is_null() {
-                // SAFETY: merges `ndays`.
                 mst =
                     unsafe { sift_rs_f2a_sday_merge(kd, shape, ndays.as_ptr(), ptr::null(), err) };
             }
-            // SAFETY: frees `ndays`.
             unsafe { sift_sday_free(ndays.as_mut_ptr()) };
             if !mst.is_ok() {
-                // SAFETY: frees `nex`.
                 unsafe { sift_scope_sub_state_free(nex.as_mut_ptr()) };
                 return mst;
             }
-            // SAFETY: `nex` is valid.
             let nex_ex = unsafe { (*nex.as_ptr()).excl };
             if dual && !nex_ex.is_null() {
-                // SAFETY: ensures `*kept_excl`.
                 let st = unsafe { cold_ensure_excl(kept_excl, shape, err) };
                 if !st.is_ok() {
-                    // SAFETY: frees `nex`.
                     unsafe { sift_scope_sub_state_free(nex.as_mut_ptr()) };
                     return st;
                 }
-                // SAFETY: merges excl cubes/tables.
                 let (kex, ne) = unsafe { (&mut **kept_excl, &*nex_ex) };
-                // SAFETY: merges `all`.
                 mst = unsafe { scube_merge_inner(&mut kex.all, &ne.all, ptr::null(), err) };
                 if mst.is_ok() {
-                    // SAFETY: merges `months`.
                     mst = unsafe {
                         sift_rs_f2a_smonth_merge(
                             &mut kex.months,
@@ -649,21 +577,17 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_cold_l1(
                     };
                 }
                 if mst.is_ok() {
-                    // SAFETY: merges `days`.
                     mst = unsafe {
                         sift_rs_f2a_sday_merge(&mut kex.days, shape, &ne.days, ptr::null(), err)
                     };
                 }
-                // SAFETY: frees `nex`.
                 unsafe { sift_scope_sub_state_free(nex.as_mut_ptr()) };
                 crate::try_status!(mst);
             }
         } else if fold_days {
-            // SAFETY: checks `*kept_days`.
             let kd = unsafe { *kept_days };
             if !kd.is_null() {
                 let mut dok = false;
-                // SAFETY: folds primary node days.
                 let st =
                     unsafe { sift_rs_f2a_scope_fold_node_days(old, &nd, false, kd, &mut dok, err) };
                 if !st.is_ok() || !dok {
@@ -671,10 +595,8 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_cold_l1(
                 }
             }
             if dual && nd.excl_len > 0 && !kept_excl.is_null() {
-                // SAFETY: ensures `*kept_excl`.
                 crate::try_status!(unsafe { cold_ensure_excl(kept_excl, shape, err) });
                 let mut dok = false;
-                // SAFETY: folds excl node days.
                 let st = unsafe {
                     sift_rs_f2a_scope_fold_node_days(
                         old,
@@ -691,7 +613,6 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_cold_l1(
             }
         }
     }
-    // SAFETY: `ok_out` is valid.
     unsafe { *ok_out = true };
     SiftStatus::Ok
 }

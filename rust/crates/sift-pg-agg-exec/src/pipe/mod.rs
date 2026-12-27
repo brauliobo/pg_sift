@@ -13,11 +13,10 @@ pub mod pg_exec;
 #[cfg(feature = "host-pg")]
 pub mod sql;
 #[cfg(feature = "host-pg")]
+pub mod sql_host;
+#[cfg(feature = "host-pg")]
 pub mod stream_exec;
 #[cfg(feature = "host-pg")]
 pub mod stream_plan;
 #[cfg(feature = "host-pg")]
 pub mod stream_step;
-
-#[cfg(feature = "host-pg")]
-pub mod sql_host;

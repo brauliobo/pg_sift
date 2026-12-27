@@ -1,7 +1,4 @@
-//! Split submodule of `pdl_pg::preagg_core`.
-
 use crate::preagg::pdl::preagg::*;
-
 pub(crate) unsafe fn sift_host_with_stage_guard(
     index: *mut sift_abi::HostRel,
     target: *mut sift_abi::HostBuildGuard,
@@ -32,27 +29,21 @@ pub(crate) unsafe fn sift_host_with_stage_guard(
         }
     })
 }
-
 pub fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
     sift_pdl_current_context()
 }
-
 pub(crate) fn sift_f2c_limit_preagg_dims() -> c_int {
     sift_pdl_max_dims()
 }
-
 pub(crate) fn sift_f2c_limit_preagg_meas() -> c_int {
     sift_pdl_max_measures()
 }
-
 pub(crate) fn sift_f2c_limit_preagg_rleaves() -> c_int {
     sift_pdl_max_leaves()
 }
-
 pub fn sift_f2c_limit_preagg_off_max() -> u64 {
     sift_pdl_max_offset()
 }
-
 pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: *const c_void) -> u64 {
     if predicate.is_null() {
         return 0;
@@ -69,59 +60,46 @@ pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: *const c_void)
         Ok(fmix64(h) | 1)
     })
 }
-
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts as sift_host_preagg_check_interrupts;
-
 pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: *const c_char) -> ! {
     pg_call(|| sift_pdl_pg_fail_corrupt(msg.cast_mut().cast()));
     unreachable!()
 }
-
 #[cfg(feature = "testing")]
 pub(crate) fn sift_host_preagg_set_cancel_pending() {
     sift_pdl_cancel();
 }
-
 pub(crate) unsafe fn sift_host_preagg_repalloc(old: *mut c_void, bytes: usize) -> *mut c_void {
     pg_call_val(|| {
         let a = sift_pdl_pg_repalloc(old, bytes as u64)?;
         Ok(a as *mut c_void)
     })
 }
-
 pub(crate) unsafe fn sift_host_preagg_mem_commit(batch: *mut c_void, charge: u64) {
     pg_call(|| sift_pdl_pg_commit_memory(batch, charge));
 }
-
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_index_has_lookup as sift_host_preagg_index_has_lookup;
-
 pub(crate) fn sift_host_preagg_is_parallel_worker() -> bool {
     sift_pdl_parallel_worker() != 0
 }
-
 pub unsafe fn sift_r3_chunk_ctx(p: *const c_void) -> *mut c_void {
     sift_pdl_chunk_context(p)
 }
-
 pub unsafe fn sift_r3_memctx_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     pg_call_val(|| mcxt_switch(cx))
 }
-
 pub unsafe fn sift_r3_memctx_delete(cx: *mut sift_abi::HostMemCtx) {
     pg_call(|| mcxt_delete(cx));
 }
-
 pub(crate) fn sift_host_f25_write_allowed() -> bool {
     pg_call_val(|| {
         let a = sift_pdl_pg_f25_write_allowed();
         Ok(a != 0)
     })
 }
-
 pub(crate) fn sift_host_stat_add(kind: c_int, n: i64) {
     pg_call(|| sift_pdl_pg_stat_add(i64::from(kind), n));
 }
-
 pub(crate) unsafe fn sift_preagg_host_pending_rows(
     o: *const c_void,
     rows: *mut u16,
@@ -132,7 +110,6 @@ pub(crate) unsafe fn sift_preagg_host_pending_rows(
         Ok(a as u16)
     })
 }
-
 pub(crate) unsafe fn sift_preagg_host_unseen_rows(
     o: *const c_void,
     unseen: *mut u16,
@@ -143,11 +120,9 @@ pub(crate) unsafe fn sift_preagg_host_unseen_rows(
         Ok(a as c_int)
     })
 }
-
 pub(crate) fn sift_preagg_host_pending_mask_visit() {
     f2c_phase_visit(169);
 }
-
 pub(crate) unsafe fn sift_host_preagg_cd_load_part(
     base: *mut c_void,
     plan: *const crate::f2::preagg::derived_host_plan::CPlanSnapshot,
@@ -156,47 +131,47 @@ pub(crate) unsafe fn sift_host_preagg_cd_load_part(
     ngranules: u32,
     att_bloom: u64,
 ) -> *mut c_void {
-    pg_call_val(|| {
-        f2c_phase_visit(170);
-        if plan.is_null() || att_bloom == 0 {
-            return Ok(ptr::null_mut());
-        }
-        let p = unsafe { &*plan };
-        if p.tails.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        for (i, pe) in
-            unsafe { sift_pg_base::guard::opt_slice(p.partitions, p.npartitions as usize) }
+    unsafe {
+        pg_call_val(|| {
+            f2c_phase_visit(170);
+            if plan.is_null() || att_bloom == 0 {
+                return Ok(ptr::null_mut());
+            }
+            let p = &*plan;
+            if p.tails.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            for (i, pe) in (sift_pg_base::guard::opt_slice(p.partitions, p.npartitions as usize))
                 .iter()
                 .enumerate()
-        {
-            if (pe.part_id as u32) != part_id {
-                continue;
+            {
+                if (pe.part_id as u32) != part_id {
+                    continue;
+                }
+                let tv = &*p.tails.add(i);
+                if !tv.has_col_delta {
+                    return Ok(ptr::null_mut());
+                }
+                let snap = { crate::host::sift_vacuum_maint_snap(true) };
+                if snap.is_null() {
+                    return Ok(ptr::null_mut());
+                }
+                let a = sift_pdl_pg_tbl_f2_vis_begin(
+                    base,
+                    pe as *const _ as *mut c_void,
+                    tv as *const _ as *mut c_void,
+                    snap,
+                    part_gen,
+                    att_bloom,
+                    u64::from(ngranules),
+                    p.manifest_version,
+                )?;
+                return Ok(a);
             }
-            let tv = unsafe { &*p.tails.add(i) };
-            if !tv.has_col_delta {
-                return Ok(ptr::null_mut());
-            }
-            let snap = { crate::host::sift_vacuum_maint_snap(true) };
-            if snap.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let a = sift_pdl_pg_tbl_f2_vis_begin(
-                base,
-                pe as *const _ as *mut c_void,
-                tv as *const _ as *mut c_void,
-                snap,
-                part_gen,
-                att_bloom,
-                u64::from(ngranules),
-                p.manifest_version,
-            )?;
-            return Ok(a);
-        }
-        Ok(ptr::null_mut())
-    })
+            Ok(ptr::null_mut())
+        })
+    }
 }
-
 pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
     base: *mut c_void,
     entry: *const c_void,
@@ -243,7 +218,6 @@ pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
         Ok(a)
     })
 }
-
 pub(crate) unsafe fn sift_host_preagg_stamp_part(
     hdr: *const SiftDerivedListHdr,
     index: *mut sift_abi::HostRel,
@@ -270,7 +244,6 @@ pub(crate) unsafe fn sift_host_preagg_stamp_part(
         *out = dlp;
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPdlDvHeaderData {
@@ -291,7 +264,6 @@ struct CPdlDvHeaderData {
 }
 const _: () = assert!(size_of::<CPdlDvHeaderData>() == 72);
 const _: () = assert!(core::mem::offset_of!(CPdlDvHeaderData, ndead_total) == 48);
-
 pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
     index: *mut sift_abi::HostRel,
     part: *const CPart,
@@ -300,45 +272,46 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
     rows: u64,
     dir: *const c_void,
 ) -> *mut CDv {
-    pg_call_val(|| {
-        let mut grow = unsafe { (*part).hdr.granule_rows };
-        if grow < 1 || grow > PDL_GRANULE_ROWS {
-            let gr = sift_pdl_pg_f2_granule_rows();
-            grow = gr as u32;
-        }
-        let a = sift_pdl_pg_decode_dv(hdr.cast_mut(), dir.cast_mut(), len, rows, u64::from(grow))?;
-        let dv = a.1.cast::<CDv>();
-        let pgen = unsafe { (*part).hdr.part_gen };
-        if dv.is_null() {
-            let why = if a.0.is_null() {
-                std::borrow::Cow::Borrowed("")
-            } else {
-                // SAFETY: `a.0` is a NUL-terminated static/palloc error string from the deletion vector decoder.
-                unsafe { core::ffi::CStr::from_ptr(a.0.cast()) }.to_string_lossy()
-            };
-            let msg = format!("The packed pre-aggregate has an invalid deletion vector: {why}.\0");
-            sift_pdl_pg_seg_corrupt(index.cast(), msg.as_ptr().cast_mut().cast(), pgen)?;
-        }
-        let mut dead = 0u64;
-        let ndirty = unsafe { (*dv).ndirty };
-        for i in 0..(ndirty as usize) {
-            dead += unsafe { (*(*dv).gran.add(i)).ndead } as u64;
-        }
-        let ndead_total = unsafe { (*hdr.cast::<CPdlDvHeaderData>()).ndead_total };
-        if dead != ndead_total {
-            sift_pdl_pg_seg_corrupt(
-                index.cast(),
-                c"The packed pre-aggregate deletion vector has an inconsistent row count."
-                    .as_ptr()
-                    .cast_mut()
-                    .cast(),
-                pgen,
-            )?;
-        }
-        Ok(dv)
-    })
+    unsafe {
+        pg_call_val(|| {
+            let mut grow = (*part).hdr.granule_rows;
+            if grow < 1 || grow > PDL_GRANULE_ROWS {
+                let gr = sift_pdl_pg_f2_granule_rows();
+                grow = gr as u32;
+            }
+            let a =
+                sift_pdl_pg_decode_dv(hdr.cast_mut(), dir.cast_mut(), len, rows, u64::from(grow))?;
+            let dv = a.1.cast::<CDv>();
+            let pgen = (*part).hdr.part_gen;
+            if dv.is_null() {
+                let why = if a.0.is_null() {
+                    std::borrow::Cow::Borrowed("")
+                } else {
+                    core::ffi::CStr::from_ptr(a.0.cast()).to_string_lossy()
+                };
+                let msg =
+                    format!("The packed pre-aggregate has an invalid deletion vector: {why}.\0");
+                sift_pdl_pg_seg_corrupt(index.cast(), msg.as_ptr().cast_mut().cast(), pgen)?;
+            }
+            let (mut dead, ndirty) = (0u64, (*dv).ndirty);
+            for i in 0..(ndirty as usize) {
+                dead += ((*(*dv).gran.add(i)).ndead) as u64;
+            }
+            let ndead_total = (*hdr.cast::<CPdlDvHeaderData>()).ndead_total;
+            if dead != ndead_total {
+                sift_pdl_pg_seg_corrupt(
+                    index.cast(),
+                    c"The packed pre-aggregate deletion vector has an inconsistent row count."
+                        .as_ptr()
+                        .cast_mut()
+                        .cast(),
+                    pgen,
+                )?;
+            }
+            Ok(dv)
+        })
+    }
 }
-
 pub(crate) unsafe fn sift_host_preagg_serialize_dv(
     dv: *const CDv,
     len_out: *mut u32,
@@ -349,27 +322,27 @@ pub(crate) unsafe fn sift_host_preagg_serialize_dv(
         Ok(a.0.cast())
     })
 }
-
 pub(crate) unsafe fn sift_host_preagg_serialize_packed_dv(
     slice: *const CDv,
     dir_off: *const c_void,
     ndead_out: *mut u64,
     len_out: *mut u64,
 ) -> *mut c_void {
-    pg_call_val(|| {
-        let mut dead = 0u64;
-        if !slice.is_null() {
-            for i in 0..(unsafe { (*slice).ndirty } as usize) {
-                dead += unsafe { (*(*slice).gran.add(i)).ndead } as u64;
+    unsafe {
+        pg_call_val(|| {
+            let mut dead = 0u64;
+            if !slice.is_null() {
+                for i in 0..(((*slice).ndirty) as usize) {
+                    dead += ((*(*slice).gran.add(i)).ndead) as u64;
+                }
             }
-        }
-        unsafe { *ndead_out = dead };
-        let a = sift_pdl_pg_serialize_dv_chain(slice.cast_mut().cast(), dir_off.cast_mut())?;
-        unsafe { *len_out = a.1 };
-        Ok(a.0)
-    })
+            *ndead_out = dead;
+            let a = sift_pdl_pg_serialize_dv_chain(slice.cast_mut().cast(), dir_off.cast_mut())?;
+            *len_out = a.1;
+            Ok(a.0)
+        })
+    }
 }
-
 pub(crate) unsafe fn sift_host_preagg_cd_part_dv_deser(
     hdr: *const c_void,
     len: u64,
@@ -378,32 +351,35 @@ pub(crate) unsafe fn sift_host_preagg_cd_part_dv_deser(
     dir: *const sift_abi::ffi::CSiftGranuleDesc,
     ng: u32,
 ) -> *const CDv {
-    pg_call_val(|| {
-        if len < size_of::<CPdlDvHeaderData>() as u64 || len > u64::from(u32::MAX) {
-            return Ok(ptr::null());
-        }
-        let dh = unsafe { &*hdr.cast::<CPdlDvHeaderData>() };
-        if dh.ngranules != ng || dh.part_gen != src_gen || dh.dv_gen == 0 || dh.dv_gen > src_dv_gen
-        {
-            return Ok(ptr::null());
-        }
-        let h_dv_gen = dh.dv_gen;
-        let rows = palloc_pg((ng.max(1) as usize) * size_of::<u16>(), false)?.cast::<u16>();
-        for g in 0..(ng as usize) {
-            unsafe { *rows.add(g) = (*dir.add(g)).nrows };
-        }
-        let a = sift_pdl_pg_read_dv(hdr.cast_mut(), rows.cast(), len, src_gen, h_dv_gen)?;
-        Ok(a.cast())
-    })
+    unsafe {
+        pg_call_val(|| {
+            if len < size_of::<CPdlDvHeaderData>() as u64 || len > u64::from(u32::MAX) {
+                return Ok(ptr::null());
+            }
+            let dh = &*hdr.cast::<CPdlDvHeaderData>();
+            if dh.ngranules != ng
+                || dh.part_gen != src_gen
+                || dh.dv_gen == 0
+                || dh.dv_gen > src_dv_gen
+            {
+                return Ok(ptr::null());
+            }
+            let h_dv_gen = dh.dv_gen;
+            let rows = palloc_pg((ng.max(1) as usize) * size_of::<u16>(), false)?.cast::<u16>();
+            for g in 0..(ng as usize) {
+                *rows.add(g) = (*dir.add(g)).nrows;
+            }
+            let a = sift_pdl_pg_read_dv(hdr.cast_mut(), rows.cast(), len, src_gen, h_dv_gen)?;
+            Ok(a.cast())
+        })
+    }
 }
-
 pub(crate) unsafe fn sift_host_preagg_synopsis_allowed(index: *mut sift_abi::HostRel) -> bool {
     pg_call_val(|| {
         let a = sift_pdl_pg_f24_cost_synopsis_write_allowed();
         Ok(a != 0 && rel_am(index.cast()) == sift_pdl_preagg_am())
     })
 }
-
 pub(crate) unsafe fn sift_host_preagg_kll_open(
     heap: *mut sift_abi::HostRel,
     indexoid: u32,
@@ -413,63 +389,62 @@ pub(crate) unsafe fn sift_host_preagg_kll_open(
     binding_buf: *mut CDerivedBase,
     leaf_out: *mut c_int,
 ) -> bool {
-    pg_call_val(|| {
-        let baseoid = derived_base_oid_rs(heap, indexoid)?;
-        if baseoid == 0 {
-            return Ok(false);
-        }
-        let base = if baseoid == rel_oid(heap.cast()) {
-            heap
-        } else {
-            let b = sift_pdl_pg_try_index_open(u64::from(baseoid), PDL_ACCESS_SHARE_LOCK)?;
-            if b.is_null() {
+    unsafe {
+        pg_call_val(|| {
+            let baseoid = derived_base_oid_rs(heap, indexoid)?;
+            if baseoid == 0 {
                 return Ok(false);
             }
-            b.cast()
-        };
-        let index = sift_pdl_pg_try_index_open(u64::from(indexoid), PDL_ACCESS_SHARE_LOCK)?;
-        let mut pred_nonnil = false;
-        if !index.is_null() {
-            let pr = sift_pdl_pg_relation_get_index_predicate(index)?;
-            pred_nonnil = !pr.is_null();
-        }
-        if index.is_null()
-            || rel_indrelid(index) != rel_oid(heap.cast())
-            || (rel_indflags(index) & 1) == 0
-            || derived_kind_rs(rel_am(index)) != PDL_AM_PREAGG
-            || pred_nonnil
-        {
+            let base = if baseoid == rel_oid(heap.cast()) {
+                heap
+            } else {
+                let b = sift_pdl_pg_try_index_open(u64::from(baseoid), PDL_ACCESS_SHARE_LOCK)?;
+                if b.is_null() {
+                    return Ok(false);
+                }
+                b.cast()
+            };
+            let index = sift_pdl_pg_try_index_open(u64::from(indexoid), PDL_ACCESS_SHARE_LOCK)?;
+            let mut pred_nonnil = false;
             if !index.is_null() {
+                let pr = sift_pdl_pg_relation_get_index_predicate(index)?;
+                pred_nonnil = !pr.is_null();
+            }
+            if index.is_null()
+                || rel_indrelid(index) != rel_oid(heap.cast())
+                || (rel_indflags(index) & 1) == 0
+                || derived_kind_rs(rel_am(index)) != PDL_AM_PREAGG
+                || pred_nonnil
+            {
+                if !index.is_null() {
+                    sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
+                }
+                if base != heap {
+                    sift_pdl_pg_index_close(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
+                }
+                return Ok(false);
+            }
+            let bnd = derived_bound_rs(heap, index.cast(), base)?;
+            *binding_buf = bnd;
+            let leaf = if bnd.rel.is_null() {
+                -1
+            } else {
+                i32::from(*bnd.leaf.add(att as usize))
+            };
+            if bnd.rel.is_null() || leaf < 0 {
                 sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
+                if base != heap {
+                    sift_pdl_pg_index_close(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
+                }
+                return Ok(false);
             }
-            if base != heap {
-                sift_pdl_pg_index_close(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
-            }
-            return Ok(false);
-        }
-        let bnd = derived_bound_rs(heap, index.cast(), base)?;
-        unsafe { *binding_buf = bnd };
-        let leaf = if bnd.rel.is_null() {
-            -1
-        } else {
-            i32::from(unsafe { *bnd.leaf.add(att as usize) })
-        };
-        if bnd.rel.is_null() || leaf < 0 {
-            sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
-            if base != heap {
-                sift_pdl_pg_index_close(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
-            }
-            return Ok(false);
-        }
-        unsafe {
             *base_out = base.cast();
             *index_out = index.cast();
             *leaf_out = leaf;
-        }
-        Ok(true)
-    })
+            Ok(true)
+        })
+    }
 }
-
 pub(crate) unsafe fn sift_host_preagg_kll_close(
     heap: *mut sift_abi::HostRel,
     base: *mut c_void,

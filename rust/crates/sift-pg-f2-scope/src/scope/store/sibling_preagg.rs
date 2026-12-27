@@ -1,23 +1,14 @@
-//! Thin C-ABI FFI adapter for sibling preagg granule decoding, measure
-//! conversion, and scope open eligibility (`src/col/f2/scope/sibling_preagg.c`).
-
+use super::host_palloc;
+use crate::f2::cube::abi::SiftScopePreaggCellC;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::shared::{SiftCI128A8, SiftMeasMaskC, SiftScopeLeafAggC};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::sibling_preagg_exec::{
     DecodedLeafAgg, PreaggGranWireCfg, SCOPE_DIMS_CAP, SCOPE_MEAS_CAP, decode_preagg_gran_cells,
     decode_preagg_group_measures, sibling_scope_eligible,
 };
-
-use super::host_palloc;
-use crate::f2::cube::abi::SiftScopePreaggCellC;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::shared::SiftCI128A8;
-use crate::shared::SiftMeasMaskC;
-use crate::shared::SiftScopeLeafAggC;
-
-/// C ABI wire descriptor for `sift_rs_f2b_preagg_decode_gran`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct PreaggGranWireFfi {
@@ -42,7 +33,6 @@ pub struct PreaggGranWireFfi {
     pub meas_map: [i32; SCOPE_MEAS_CAP],
     pub meas_from_dim: [i32; SCOPE_MEAS_CAP],
 }
-
 #[inline]
 fn to_c_leaf(l: &DecodedLeafAgg) -> SiftScopeLeafAggC {
     SiftScopeLeafAggC {
@@ -63,11 +53,6 @@ fn to_c_leaf(l: &DecodedLeafAgg) -> SiftScopeLeafAggC {
         zflags: l.zflags,
     }
 }
-
-/// Replaces `sift_f2s_preagg_measures_to_leaves` in `sibling_preagg.c`.
-///
-/// # Safety
-/// `grp_bytes` must cover `grp_len` bytes, `meas_map` and `leaves_out` cover `nmeas` entries.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
     grp_bytes: *const u8,
@@ -78,7 +63,6 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
     extra_zflags: u8,
     leaves_out: *mut SiftScopeLeafAggC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid slices for `grp_len` and `nmeas`.
     let (raw, mmap, out) = unsafe {
         (
             opt_slice(grp_bytes, grp_len as usize),
@@ -94,12 +78,6 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
     }
     Ok(())
 }
-
-/// Validates and decodes an entire preagg granule (`gran->cells`) into an
-/// array of `SiftScopePreaggCell` allocated in the current PG memory context.
-///
-/// # Safety
-/// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
     raw_cells: *const u8,
@@ -113,7 +91,6 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
     cells_out: &mut *mut SiftScopePreaggCellC,
     ncells_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let total_bytes = (ncells as usize).saturating_mul(w.cell_size as usize);
         let raw = opt_slice(raw_cells, total_bytes);
@@ -177,11 +154,6 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
         Ok(())
     }
 }
-
-/// Validates sibling-preagg scope eligibility (`sift_f2s_sibling_preagg_open`).
-///
-/// # Safety
-/// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
     excl_leaf: i32,
@@ -205,7 +177,6 @@ pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
     map_val_out: &mut i32,
     map_mask_out: &mut SiftMeasMaskC,
 ) -> bool {
-    // SAFETY: slices bounded by caller-supplied lengths.
     let (dk, cp, mvl, mkl, ms) = unsafe {
         (
             opt_slice(dim_kinds, usize::from(ndims)),

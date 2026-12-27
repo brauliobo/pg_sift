@@ -1,7 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan par compute).
-
 use sift_vec::par_compute::ParArenaSizes;
-
 /// C-ABI mirror of `ParSizes` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -11,7 +8,6 @@ pub struct CParSizes {
     pub state_min: usize,
     pub state_want: usize,
 }
-
 impl From<ParArenaSizes> for CParSizes {
     #[inline]
     fn from(s: ParArenaSizes) -> Self {

@@ -1,51 +1,38 @@
-//! Live C-ABI cutover for pair-journal directory walk, journal validation, and lane
-//! iterator / bulkdelete operations (`src/core/f1/lane_tomb_pg*.c`), backed by `sift-maint::tomb_ops`.
-
 use crate::common::host_out;
+use crate::common::{invariant_err, pg_alloc_u8 as pg_alloc, pg_free};
+use crate::consts::SIFT_LANES;
+use crate::guard::opt_slice;
 use crate::guard::run_ffi;
+use crate::lane::lane::CSiftWbufHeaderData;
 use crate::store::shims::{
     sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try, sift_f1lt_jdir_read_page_try,
     sift_f1lt_journal_test_note, sift_f1lt_lane_blocks_try, sift_f1lt_lane_bulkdelete_page_try,
     sift_f1lt_lane_iter_copy_try, sift_f1lt_read_tomb_page_try, sift_f1lt_read_wbuf_hdr_try,
     sift_f1lt_rel_nblocks_try, sift_f1lt_visit_journal_phase,
 };
+use crate::store::types::CSiftSegEntry;
+use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
 use crate::tomb::tomb::CSiftTomb;
+use crate::tomb::tomb::as_tomb_slice;
+use crate::tomb::write::CPairJournalPageSummaryV1;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_pg_base::host_result;
-
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_maint::tomb::PjdirError;
-use sift_maint::tomb::SIFT_PAGE_PAYLOAD;
-use sift_maint::tomb::SIFT_TOMB_CAP;
-use sift_maint::tomb::build_journal_summary;
-use sift_maint::tomb::chain_step_is_cycle;
-use sift_maint::tomb::should_skip_journal_page;
-use sift_maint::tomb::validate_pjdir_header;
-
-use crate::common::invariant_err;
-use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::pg_free;
-use crate::consts::SIFT_LANES;
-use crate::guard::opt_slice;
-use crate::lane::lane::CSiftWbufHeaderData;
-use crate::store::types::CSiftSegEntry;
-use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
-use crate::tomb::tomb::as_tomb_slice;
-use crate::tomb::write::CPairJournalPageSummaryV1;
-
+use sift_maint::tomb::{
+    PjdirError, SIFT_PAGE_PAYLOAD, SIFT_TOMB_CAP, build_journal_summary, chain_step_is_cycle,
+    should_skip_journal_page, validate_pjdir_header,
+};
+use sift_pg_base::host_result;
 const JPAGES_SLOTS: usize = 512;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CJournalPageSlot {
     pub generation: u64,
     pub sum: CPairJournalPageSummaryV1,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftJournalPages {
@@ -56,7 +43,6 @@ pub struct CSiftJournalPages {
     pub _pad: u16,
     pub page: [CJournalPageSlot; JPAGES_SLOTS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftJournalWalk {
@@ -76,7 +62,6 @@ pub struct CSiftJournalWalk {
     pub pos: u32,
     pub read: CSiftTombPageRead,
 }
-
 /// C-ABI `SiftLaneIter` matching `src/core/f1/lane.h` (88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,28 +77,19 @@ pub struct CSiftLaneIter {
     pub skipped: bool,
     pub _pad: [u8; 7],
 }
-
 const _: () = assert!(size_of::<CSiftLaneIter>() == 88);
-
 const _: () = assert!(size_of::<CItemPointerData>() == 6);
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPjdirPageSnapshot {
     pub nrecs: u16,
     pub next: u32,
 }
-
 #[inline]
 fn jpages_store(pg: &mut CSiftJournalPages, generation: u64, sum: CPairJournalPageSummaryV1) {
     let sl = &mut pg.page[(sum.block as usize) % JPAGES_SLOTS];
     sl.generation = generation;
     sl.sum = sum;
 }
-
-/// Validates a pair-journal directory page header in safe Rust; raises `tomb_corrupt` on failure.
-///
-/// # Safety
-/// `rel` must be valid.
 pub unsafe fn sift_rs_f1_jdir_validate(
     rel: *mut HostRel,
     blk: u32,
@@ -136,9 +112,6 @@ pub unsafe fn sift_rs_f1_jdir_validate(
         )),
     }
 }
-
-/// # Safety
-/// `rel`, `log`, `cx`, `out` must be valid; `tag_bits` may be null.
 pub(crate) unsafe fn sift_rs_f1_journal_begin(
     rel: *mut HostRel,
     log: *mut CSiftTombLog,
@@ -147,7 +120,6 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
     cx: *mut c_void,
     out: *mut *mut CSiftJournalWalk,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f1lt_visit_journal_phase(0);
         let t = log.as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
@@ -174,8 +146,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
         if pg.dir_blk != INVALID_BLOCK_NUMBER
             && !(pg.dir_blk == t.dir_tail && pg.synced_published == t.published)
         {
-            let mut blk = pg.dir_blk;
-            let mut vis = 0u32;
+            let (mut blk, mut vis) = (pg.dir_blk, 0u32);
             let mut tmp_ents = [CPairJournalPageSummaryV1::default(); 150];
             while blk != INVALID_BLOCK_NUMBER {
                 host_result!(sift_f1lt_check_interrupts_try())?;
@@ -238,17 +209,11 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_journal_next`.
-///
-/// # Safety
-/// `walk`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_journal_next(
     walk: *mut CSiftJournalWalk,
     out: *mut *const CSiftTomb,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             sift_f1lt_visit_journal_phase(3);
@@ -325,7 +290,6 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                     sift_f1lt_journal_test_note(0, 0, 1);
                     continue;
                 }
-
                 host_result!(sift_f1lt_read_tomb_page_try(
                     w.rel,
                     w.generation,
@@ -358,49 +322,41 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
         run_ffi(err, _f)
     }
 }
-
 /* ---- Lane iterator & bulkdelete ---- */
-
-/// # Safety
-/// `it`, `index`, `entry` must be valid.
 pub(crate) unsafe fn sift_rs_f1_lane_iter_init(
     it: *mut CSiftLaneIter,
     index: *mut HostRel,
     entry: *const CSiftSegEntry,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `it` is valid.
-    let iter = unsafe { it.as_mut() }.ok_or_else(|| invariant_err("null lane iter"))?;
-    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-    let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| unsafe {
-        sift_f1lt_read_wbuf_hdr_try(index, entry, output, err)
-    })?;
-    *iter = CSiftLaneIter {
-        index,
-        entry,
-        head: [INVALID_BLOCK_NUMBER; SIFT_LANES],
-        lane: 0,
-        nextblk: INVALID_BLOCK_NUMBER,
-        blk: 0,
-        skip: None,
-        skip_arg: ptr::null_mut(),
-        skipped: false,
-        _pad: [0; 7],
-    };
-    for (dst, lane) in iter.head.iter_mut().zip(hdr.lanes.iter()) {
-        *dst = lane.head;
+    unsafe {
+        let iter = it.as_mut().ok_or_else(|| invariant_err("null lane iter"))?;
+        let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| {
+            sift_f1lt_read_wbuf_hdr_try(index, entry, output, err)
+        })?;
+        *iter = CSiftLaneIter {
+            index,
+            entry,
+            head: [INVALID_BLOCK_NUMBER; SIFT_LANES],
+            lane: 0,
+            nextblk: INVALID_BLOCK_NUMBER,
+            blk: 0,
+            skip: None,
+            skip_arg: ptr::null_mut(),
+            skipped: false,
+            _pad: [0; 7],
+        };
+        for (dst, lane) in iter.head.iter_mut().zip(hdr.lanes.iter()) {
+            *dst = lane.head;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// `it`, `dst` (`BLCKSZ` bytes), `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
     it: *mut CSiftLaneIter,
     dst: *mut u8,
     hdrsize: usize,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let iter = it.as_mut().ok_or_else(|| invariant_err("null lane iter"))?;
         let mut blk = iter.nextblk;
@@ -436,11 +392,6 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_lane_bulkdelete`.
-///
-/// # Safety
-/// All pointers and callbacks must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
     index: *mut HostRel,
@@ -462,7 +413,6 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
     removed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let seg = entry
@@ -488,7 +438,6 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
                     scratch
                 ))?;
                 let (mut live_page, mut rem_page) = (0i64, 0i64);
-
                 host_result!(sift_f1lt_lane_bulkdelete_page_try(
                     index,
                     blk,
@@ -507,14 +456,12 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
                 total_removed += rem_page;
                 host_result!(sift_f1lt_check_interrupts_try())?;
             }
-
             if let Some(o) = live_out.as_mut() {
                 *o = total_live;
             }
             if let Some(o) = removed_out.as_mut() {
                 *o = total_removed;
             }
-
             Ok(())
         };
         run_ffi(err, _f)

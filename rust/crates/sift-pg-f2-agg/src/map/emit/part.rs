@@ -1,20 +1,12 @@
-//! Partition cache, calendar/predicate checks, sorting, miss reporting, and preopen prep
-//! replacing `src/col/f2/agg/map_preagg_emit.c`.
-
+use crate::common::{err_failed, host_alloc_in};
+use crate::consts::SIFT_DATEBIN_MONTH;
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cell_counts_read, sift_pg_map_force_agg, sift_pg_map_gran_live_dirty,
     sift_pg_map_index_has_pred, sift_pg_map_list_len, sift_pg_map_part_open_desc,
     sift_pg_map_record_covers_offer, sift_pg_map_stored_implied_preds, sift_pg_map_stored_sort,
     sift_pg_map_veto_has_cost_exceeds,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::SVEC_STRVIEW;
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::map_preagg::contract_emit::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND};
-
-use crate::common::{err_failed, host_alloc_in};
+pub(crate) use crate::leaf::pg_context::sift_r3_pg_mcxt_switch;
 use crate::map::abi::{
     CMapCellCountsHdr, CMapCovReq, CMapPlanPredQuery, CMapPreagg, CMapPreaggStored,
     CMapStoredPartCache, SIFT_AGG_MAX_KEYS,
@@ -30,27 +22,19 @@ use crate::preagg::elem::range::{
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::source_preds::sift_rs_preagg_layout_cube_preds_ok;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::agg::SVEC_STRVIEW;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::map_preagg::contract_emit::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND};
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
-
-use crate::consts::SIFT_DATEBIN_MONTH;
 use sift_pg_f2_storage::consts::{SLUG_COL_DELTA, SLUG_COST_EXCEEDS, SLUG_NO_MATCHING_CUBE};
-
-pub(crate) use crate::leaf::pg_context::sift_r3_pg_mcxt_switch;
-
 unsafe extern "C" {
-
     pub(crate) fn MemoryContextDeleteChildren(cx: *mut sift_abi::HostMemCtx);
-
 }
-
-pub(crate) use sift_pg_base::pg::externs::MemoryContextReset;
-
-pub(crate) use sift_pg_base::pg::externs::MemoryContextDelete;
-
 pub(crate) use crate::common::sift_f2agg_mcxt_create;
-
 pub(crate) use crate::leaf::pg_context::bms_free;
-
+pub(crate) use sift_pg_base::pg::externs::{MemoryContextDelete, MemoryContextReset};
 #[inline]
 pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut c_void) {
     unsafe {
@@ -59,19 +43,12 @@ pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut c_void) {
         )
     };
 }
-
 #[inline]
 pub(crate) unsafe fn sift_derived_list_close(derived: *mut c_void) {
     unsafe { sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_close(derived.cast()) };
 }
-
-/// Pure Rust equivalent of `sift_pg_map_mcxt_reset`.
-///
-/// # Safety
-/// `cx` must be a valid `MemoryContext`.
 #[inline]
 pub(crate) unsafe fn sift_pg_map_mcxt_reset(cx: *mut sift_abi::HostMemCtx, delete_children: bool) {
-    // SAFETY: `cx` is a valid PG `MemoryContext`.
     unsafe {
         if delete_children {
             MemoryContextDeleteChildren(cx);
@@ -79,14 +56,8 @@ pub(crate) unsafe fn sift_pg_map_mcxt_reset(cx: *mut sift_abi::HostMemCtx, delet
         MemoryContextReset(cx);
     }
 }
-
-/// Pure Rust equivalent of `sift_derived_list_release`.
-///
-/// # Safety
-/// `derived_ptr` must be a valid writable pointer.
 #[inline]
 pub(crate) unsafe fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut c_void) {
-    // SAFETY: `derived_ptr` is valid.
     unsafe {
         let d = *derived_ptr;
         if !d.is_null() {
@@ -96,27 +67,14 @@ pub(crate) unsafe fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut c_v
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_map_bms_free(bms: *mut sift_abi::PgBitmapset) {
-    // SAFETY: `bms` is null or a valid PG `Bitmapset`.
     unsafe { bms_free(bms) };
 }
-
-/// Pure Rust equivalent of `sift_agg_map_part_cache_drop_derived`.
-///
-/// # Safety
-/// `ce` must be a valid mutable `CMapStoredPartCache`.
 #[inline]
 pub(crate) unsafe fn part_cache_drop_derived_rs(ce: *mut CMapStoredPartCache) {
-    // SAFETY: `ce` is valid.
     unsafe { sift_pg_map_derived_list_release(&mut (*ce).derived) };
 }
-
-/// Pure Rust equivalent of `sift_pg_me_preopen_prep` (`map_preagg_emit.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn preopen_prep_rs(
     m: *mut CMapPreagg,
@@ -130,14 +88,12 @@ pub(super) unsafe fn preopen_prep_rs(
     ncubes_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers validated by caller.
     unsafe {
         let mr = &mut *m;
         let or = &*o;
         let stored = &mut *stored_arg.cast::<CMapPreaggStored>();
         let cer = &mut *ce;
-        let dgen = (*rec).link.derived_gen;
-        let mut cd_bloom = stored.att_bloom;
+        let (dgen, mut cd_bloom) = ((*rec).link.derived_gen, stored.att_bloom);
         let mut cd_inputs = stored.inputs;
         if !or.patch.is_null() {
             map_cd_filter_rs(
@@ -201,18 +157,12 @@ pub(super) unsafe fn preopen_prep_rs(
         false
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_plan_calendar_ok` (`map_preagg_emit.c`).
-///
-/// # Safety
-/// `m`, `o`, `cd`, and `err` must be valid pointers.
 pub(crate) unsafe fn map_plan_calendar_ok_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `m`, `o`, `cd` are valid.
     unsafe {
         let mr = &mut *m;
         let or = &*o;
@@ -261,11 +211,6 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
         )
     }
 }
-
-/// Evaluates `sift_preagg_plan_layout_preds_ok` directly in Rust with `map_plan_calendar_ok_rs`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -275,7 +220,6 @@ pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
     reject_all_uncovered_without_zones: bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `m`, `o`, `layout` are valid.
     unsafe {
         if layout.is_null() || (*layout).ncubes <= 0 {
             return false;
@@ -310,18 +254,12 @@ pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
         false
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_stored_plan_preds_ok` (`map_preagg_emit.c`).
-///
-/// # Safety
-/// `m`, `o`, `stored_v`, and `err` must be valid pointers.
 pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     stored_v: *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers checked by caller.
     unsafe {
         let mr = &mut *m;
         let or = &*o;
@@ -334,8 +272,7 @@ pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
         } else {
             c_int::from(SIFT_PCUBE_KIND)
         };
-        let npred = (*mr.u).ps.npred;
-        let preds = (*mr.u).ps.pred;
+        let (npred, preds) = ((*mr.u).ps.npred, (*mr.u).ps.pred);
         let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
         if npred > 0 && !or.rows_pass && sift_pg_map_index_has_pred(stored.index) {
             implied = sift_pg_map_stored_implied_preds(
@@ -356,18 +293,12 @@ pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
         ok
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_part_cache_at` (`map_preagg_emit.c`).
-///
-/// # Safety
-/// `m`, `stored`, and `err` must be valid pointers.
 pub(crate) unsafe fn map_part_cache_at_rs(
     m: *mut CMapPreagg,
     stored: *mut c_void,
     idx: c_int,
     err: *mut SiftErrBuf,
 ) -> *mut CMapStoredPartCache {
-    // SAFETY: `m` is valid.
     unsafe {
         let mr = &mut *m;
         if mr.part_cache.is_null() || idx < 0 || idx >= mr.part_cache_n {
@@ -394,18 +325,12 @@ pub(crate) unsafe fn map_part_cache_at_rs(
         ce
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_sort_stored` (`map_preagg_emit.c`).
-///
-/// # Safety
-/// `m`, `heap`, `base`, and `err` must be valid pointers.
 pub(crate) unsafe fn map_sort_stored_rs(
     m: *mut CMapPreagg,
     heap: *mut HostRel,
     base: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `m` is valid.
     unsafe {
         let mr = &*m;
         let mut req_leaves = [0i32; SIFT_AGG_MAX_KEYS * 2 + 2];
@@ -460,17 +385,11 @@ pub(crate) unsafe fn map_sort_stored_rs(
         );
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_bind_part` (`map_preagg_emit.c`).
-///
-/// # Safety
-/// `m`, `o`, and `err` must be valid pointers.
 pub(crate) unsafe fn map_bind_part_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `m` and `o` are valid.
     unsafe {
         let mr = &mut *m;
         let nstored =
@@ -511,18 +430,12 @@ pub(crate) unsafe fn map_bind_part_rs(
         mr.part_preds.nf_want = 2;
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_note_miss` (`map_preagg_emit.c`).
-///
-/// # Safety
-/// `m` and `o` must be valid pointers; `miss_reason` may be null or a valid C string.
 pub(crate) unsafe fn map_note_miss_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     miss_reason: *const c_char,
     miss_fixable: bool,
 ) {
-    // SAFETY: `m` and `o` are valid.
     unsafe {
         let mr = &mut *m;
         let or = &*o;

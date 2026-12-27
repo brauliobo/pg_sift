@@ -1,12 +1,4 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_f2_agg::preagg::{
-    FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed,
-    strview_pack_inline, try_float_meas_acc, try_int_meas_acc, uuid_be_words,
-};
-use sift_vec::VEC_LEN;
-
+use super::*;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_MONTH, pag_month_first_day};
 use crate::preagg::filter::{
     sift_agg_preagg_cells_to, sift_agg_preagg_dist_to, sift_agg_preagg_fcols_put,
@@ -14,16 +6,19 @@ use crate::preagg::filter::{
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::totals::CAggAcc;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostPreaggBlock, SiftErrBuf};
+use sift_f2_agg::preagg::{
+    FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed,
+    strview_pack_inline, try_float_meas_acc, try_int_meas_acc, uuid_be_words,
+};
 use sift_pg_agg_exec::{
     CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID,
 };
-
-use super::*;
-use sift_abi::{HostPreaggBlock, SiftErrBuf};
-
+use sift_vec::VEC_LEN;
 #[inline]
 fn float_meas_input(pm: &CSiftPreaggMeasure) -> FloatMeasInput {
-    // SAFETY: caller guarantees `pm` holds float measure union variant.
     let f = unsafe { pm.u.f };
     FloatMeasInput {
         count_nonnull: pm.count_nonnull,
@@ -34,7 +29,6 @@ fn float_meas_input(pm: &CSiftPreaggMeasure) -> FloatMeasInput {
         max_f: f.max_f,
     }
 }
-
 #[inline]
 fn float_sum_lost(agg_kind: u32, is_float: bool, pm: &CSiftPreaggMeasure) -> bool {
     if !is_float {
@@ -42,17 +36,14 @@ fn float_sum_lost(agg_kind: u32, is_float: bool, pm: &CSiftPreaggMeasure) -> boo
     }
     float_sum_overflowed(agg_kind, true, float_meas_input(pm))
 }
-
 #[inline]
 unsafe fn write_meas_result(res: MeasAccResult, out: *mut CAggAcc) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match res {
             MeasAccResult::Direct { n, v0, v1 } => {
                 (*out).n = n;
                 (*out).v0 = v0;
                 (*out).v1 = v1;
-
                 true
             }
             MeasAccResult::FloatSum { hi, lo, n } => {
@@ -63,14 +54,12 @@ unsafe fn write_meas_result(res: MeasAccResult, out: *mut CAggAcc) -> bool {
         }
     }
 }
-
 unsafe fn try_meas_acc_inner(
     kind: u32,
     is_float: bool,
     pm: &CSiftPreaggMeasure,
     out: *mut CAggAcc,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = if !is_float {
             let im = pm.u.i;
@@ -98,26 +87,18 @@ unsafe fn try_meas_acc_inner(
         write_meas_result(res, out)
     }
 }
-
-/// Convert a `SiftPreaggMeasure` into an `AggAcc`; returns false on float sum overflow.
-///
-/// # Safety
-/// `a`, `pm`, and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_try_meas_acc(
     a: *const c_void,
     pm: *const CSiftPreaggMeasure,
     out: *mut CAggAcc,
 ) -> bool {
-    let mut kind = 0u32;
-    let mut is_float = false;
-    // SAFETY: `a` and `pm` are valid.
+    let (mut kind, mut is_float) = (0u32, false);
     unsafe {
         crate::abi_readers::cells_call_info(a, &mut kind, &mut is_float);
         try_meas_acc_inner(kind, is_float, &*pm, out)
     }
 }
-
 pub(super) unsafe fn cell_acc(
     pa: *const c_void,
     pb: *const HostPreaggBlock,
@@ -129,7 +110,6 @@ pub(super) unsafe fn cell_acc(
     naggs: c_int,
     out: *mut CAggAcc,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gr = &*grp;
         for j in 0..naggs {
@@ -225,10 +205,8 @@ pub(super) unsafe fn cell_acc(
         true
     }
 }
-
 #[inline]
 unsafe fn put_image(v: &mut CSiftVec, dict: *const CSiftKeyDict, key: i64, row: usize) {
-    // SAFETY: `dict` and `v` are valid.
     unsafe {
         let gd = &(*dict).d;
         let code = dict_code(key, gd);
@@ -255,9 +233,7 @@ unsafe fn put_image(v: &mut CSiftVec, dict: *const CSiftKeyDict, key: i64, row: 
         }
     }
 }
-
 pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) {
-    // SAFETY: `v.kb_*` pointers are valid.
     unsafe {
         *v.kb_n = 0;
         if !v.fc.is_null() && v.eval_fclause_mask != 0 {
@@ -295,7 +271,6 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) 
         }
     }
 }
-
 pub(super) unsafe fn kb_put(
     pa: *const c_void,
     pb: *const HostPreaggBlock,
@@ -303,7 +278,6 @@ pub(super) unsafe fn kb_put(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) {
-    // SAFETY: `v.kb_*` and `grp` are valid.
     unsafe {
         let r = *v.kb_n as usize;
         *v.kb_n += 1;
@@ -343,13 +317,11 @@ pub(super) unsafe fn kb_put(
         }
     }
 }
-
 unsafe fn kb_finish(
     pa: *mut c_void,
     pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
 ) -> *const *mut CSiftVec {
-    // SAFETY: `v.kb_*` are valid.
     unsafe {
         let n = *v.kb_n as u16;
         for i in 0..(v.nkeys as usize) {
@@ -375,14 +347,12 @@ unsafe fn kb_finish(
     }
     v.kb_vp as *const *mut CSiftVec
 }
-
 pub(super) unsafe fn cells_flush(
     pa: *mut c_void,
     pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
     acc: *const CAggAcc,
 ) {
-    // SAFETY: finishes batch, delivers to group, and resets key batch.
     unsafe {
         let keys = kb_finish(pa, pb, v);
         let n = *v.kb_n as u16;
@@ -395,11 +365,6 @@ pub(super) unsafe fn cells_flush(
         kb_reset(v, pb);
     }
 }
-
-/// Merge pre-computed cell accumulators into `pa->group` in `VEC_LEN` batches.
-///
-/// # Safety
-/// `pa`, `pb`, `gran`, `cells`, and `acc` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
     pa: *mut c_void,
@@ -409,7 +374,6 @@ pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
     ncells: c_int,
     acc: *const CAggAcc,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut v = CPreaggCellsView::default();
         sift_f2e_pg_cells_view(pa, pb, gran, &mut v);
@@ -431,11 +395,9 @@ pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
         }
     }
 }
-
 pub(super) struct DistSetVec {
     pub(super) vals: Vec<Vec<i64>>,
 }
-
 pub(super) unsafe fn read_dist(
     pa: *const c_void,
     pb: *const HostPreaggBlock,
@@ -446,13 +408,11 @@ pub(super) unsafe fn read_dist(
     ncells: c_int,
     j: c_int,
 ) -> Option<DistSetVec> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ai = CCellsAggInfo::default();
         sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
         let nc = ncells.max(0) as usize;
         let mut vals = Vec::with_capacity(nc);
-
         if ai.src == ASRC_DIM_DIST {
             let d = ai.idx as usize;
             for i in 0..nc {
@@ -466,7 +426,6 @@ pub(super) unsafe fn read_dist(
             }
             return Some(DistSetVec { vals });
         }
-
         let by_dict = preagg_dict_dim(ai.dist_kind);
         let mut refs: Vec<*const CSiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
         let mut payloads: Vec<*const u8> = vec![ptr::null(); nc.max(1)];
@@ -513,7 +472,6 @@ pub(super) unsafe fn read_dist(
         Some(DistSetVec { vals })
     }
 }
-
 #[inline]
 pub(super) unsafe fn dist_flush(
     pa: *mut c_void,
@@ -521,7 +479,6 @@ pub(super) unsafe fn dist_flush(
     v: &CPreaggCellsView,
     j: c_int,
 ) {
-    // SAFETY: finishes batch, delivers distinct values, resets batch.
     unsafe {
         let keys = kb_finish(pa, pb, v);
         let n = *v.kb_n as u16;
@@ -539,7 +496,6 @@ pub(super) unsafe fn dist_flush(
         kb_reset(v, pb);
     }
 }
-
 #[inline]
 pub(super) unsafe fn dist_put_val(
     pa: *const c_void,
@@ -551,7 +507,6 @@ pub(super) unsafe fn dist_put_val(
     val: i64,
     grp: *const CSiftPreaggGroupHdr,
 ) {
-    // SAFETY: puts distinct value into `dvec` and key row into `kb`.
     unsafe {
         let r = *v.kb_n as usize;
         if kind == SIFT_PDIM_IMAGE32 {
@@ -562,7 +517,6 @@ pub(super) unsafe fn dist_put_val(
         kb_put(pa, pb, v, cd, grp);
     }
 }
-
 pub(super) unsafe fn merge_dist(
     pa: *mut c_void,
     pb: *const HostPreaggBlock,
@@ -573,7 +527,6 @@ pub(super) unsafe fn merge_dist(
     j: c_int,
     sets: &DistSetVec,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ai = CCellsAggInfo::default();
         sift_f2e_pg_cells_agg_info(pa, pb, j, &mut ai);
@@ -589,7 +542,6 @@ pub(super) unsafe fn merge_dist(
         } else {
             SVEC_I64
         };
-
         *v.dvec = crate::common::make_sift_vec(
             v.ddata,
             ptr::null_mut(),
@@ -600,7 +552,6 @@ pub(super) unsafe fn merge_dist(
             ptr::null(),
         );
         kb_reset(v, pb);
-
         for i in 0..(ncells as usize) {
             if sift_pg_base::c::sift_host_interrupt_pending() {
                 let _ = sift_pg_base::c::sift_host_check_interrupts(
@@ -616,7 +567,6 @@ pub(super) unsafe fn merge_dist(
                 }
             }
         }
-
         if *v.kb_n > 0 {
             dist_flush(pa, pb, v, j);
         }

@@ -1,24 +1,18 @@
-//! C-ABI mirrors and full-view descriptor for `SiftMaintShmem` (`src/core/maint/ffi.h`).
-
 pub(crate) use crate::runtime::maint::pick::sift_maint_runnable;
-use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
-use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
-pub use sift_pg_agg_abi::sys::shm_maint::SIFT_MAINT_DEFER_STARVE_US;
-pub use sift_pg_agg_abi::sys::shm_maint::SIFT_MAINT_OUTCOMES;
-pub use sift_pg_agg_abi::sys::shm_maint::SIFT_SLOT_QUEUED;
-pub use sift_pg_agg_abi::sys::shm_maint::SIFT_TIER_P2;
-
 pub(crate) use crate::runtime::maint::sched::{
     CMaintDbDir, CMaintDbState, CMaintLive, CMaintRelHold, CMaintSlot, CMaintWorkerSlot,
     SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DB_DIR_WORDS, SIFT_MAINT_DBSTATE,
     SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_BUCKETS, SIFT_MAINT_REL_HOLDS,
     SIFT_REFRESH_BUILDING_FAST, SIFT_REFRESH_BUILDING_SCOPE,
 };
+use core::ffi::c_void;
+use core::mem::{offset_of, size_of};
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, PacerTier};
-
+pub use sift_pg_agg_abi::sys::shm_maint::{
+    SIFT_MAINT_DEFER_STARVE_US, SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED, SIFT_TIER_P2,
+};
 pub const SIFT_MAINT_DEFER_DBS_MAX: usize = 64;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintDeferDbs {
@@ -33,7 +27,6 @@ pub struct CMaintDeferDbs {
     pub _pad1: u32,
     pub ready_by: i64,
 }
-
 impl Default for CMaintDeferDbs {
     fn default() -> Self {
         Self {
@@ -50,7 +43,6 @@ impl Default for CMaintDeferDbs {
         }
     }
 }
-
 pub const SIFT_MAINT_HASH_SIZE: usize = 2 * MAINT_SLOTS;
 pub const SIFT_MAINT_FREE_WORDS: usize = MAINT_SLOTS / 64;
 pub const SIFT_MAINT_COALESCE_OCCUPANCY: u32 = (MAINT_SLOTS as u32 * 3) / 4;
@@ -73,7 +65,6 @@ pub const SIFT_MAINT_AGE_STEP: u64 = 1000;
 pub const SIFT_MAINT_AGED_MAX: u64 = 9999;
 pub const SIFT_MAINT_BACKOFF_MAX_MS: u64 = 3_600_000;
 pub const SIFT_MAINT_L0_BACKOFF_MAX_MS: u64 = 30_000;
-
 pub const SIFT_MK_PEND_DEL_FOLD: u32 = 2;
 pub const SIFT_MK_SCOPE_REFRESH: u32 = 4;
 pub const SIFT_MK_BM25_MERGE: u32 = 5;
@@ -82,29 +73,24 @@ pub const SIFT_MK_TAIL_SHRINK: u32 = 8;
 pub const SIFT_MK_COMPACT_L2_UINT: u32 = sift_pg_base::abi::consts::SIFT_MK_COMPACT_L2 as u32;
 pub use SIFT_MK_COMPACT_L2_UINT as SIFT_MK_COMPACT_L2;
 pub const SIFT_MK_L0_SETTLE: u32 = 13;
-
 pub const SIFT_SLOT_FREE: u8 = 0;
 pub const SIFT_SLOT_CLAIMED: u8 = 2;
-
 pub const SIFT_TIER_P0_UINT: u32 = sift_pg_base::abi::consts::SIFT_TIER_P0 as u32;
 pub use SIFT_TIER_P0_UINT as SIFT_TIER_P0;
 pub const SIFT_TIER_P1_UINT: u32 = sift_pg_base::abi::consts::SIFT_TIER_P1 as u32;
 pub use SIFT_TIER_P1_UINT as SIFT_TIER_P1;
 pub const SIFT_TIER_P3_UINT: u32 = sift_pg_base::abi::consts::SIFT_TIER_P3 as u32;
 pub use SIFT_TIER_P3_UINT as SIFT_TIER_P3;
-
 pub const SIFT_PHASE_QUEUED: u8 = 0;
 pub const SIFT_PHASE_SCAN: u8 = 1;
 pub const SIFT_PHASE_TRUNCATE: u8 = 4;
 pub const SIFT_PHASE_SCOPE_REFRESH: u8 = 11;
-
 pub const SIFT_ENQ_QUEUED: u32 = 0;
 pub const SIFT_ENQ_COALESCED: u32 = 1;
 pub const SIFT_ENQ_UPGRADED: u32 = 2;
 pub const SIFT_ENQ_EVICTED: u32 = 3;
 pub const SIFT_ENQ_FULL: u32 = 4;
 pub const SIFT_ENQ_UNAVAILABLE: u32 = 5;
-
 pub const SIFT_SKIP_UNSETTLED_DV: u32 = 3;
 pub const SIFT_SKIP_DB_CONNECT_BACKOFF: u32 = 5;
 pub const SIFT_SKIP_STORAGE_BACKPRESSURE: u32 = 10;
@@ -116,25 +102,17 @@ pub const SIFT_SKIP_BUDGET_EXHAUSTED: u32 = 17;
 pub const SIFT_SKIP_DEBOUNCE: u32 = 19;
 pub const SIFT_SKIP_PEER: u32 = 20;
 pub const SIFT_SKIP_N: u32 = 21;
-
 pub const SIFT_MAINT_MODE_LOCAL: u32 = 1;
-
 pub const SIFT_KICK_NONE: u32 = 0;
 pub const SIFT_KICK_WOKE: u32 = 1;
 pub const SIFT_KICK_NOSLOT: u32 = 3;
 pub const SIFT_KICK_DEFERRED: u32 = 4;
-
 pub const SIFT_MPOOL_FAST: u8 = 0;
 pub const SIFT_MPOOL_HEAVY: u8 = 1;
-
 pub use sift_pg_f2_storage::host::CRefreshPolicy;
-
 const _: () = assert!(size_of::<CRefreshPolicy>() == 32);
-
 pub use sift_pg_f2_storage::host::CMaintPartKey8;
-
 const _: () = assert!(size_of::<CMaintPartKey8>() == 40);
-
 #[inline]
 pub fn refresh_merge(prev: CRefreshPolicy, mut next: CRefreshPolicy) -> CRefreshPolicy {
     next.dirty = next.dirty.wrapping_add(prev.dirty);
@@ -150,19 +128,16 @@ pub fn refresh_merge(prev: CRefreshPolicy, mut next: CRefreshPolicy) -> CRefresh
     }
     next
 }
-
 #[inline]
 pub fn refresh_claimed(mut p: CRefreshPolicy) -> CRefreshPolicy {
     p.dirty = 0;
     p.trigger = f64::MAX;
     p
 }
-
 #[inline]
 pub fn refresh_ready(p: CRefreshPolicy) -> bool {
     (p.dirty as f64) >= p.trigger
 }
-
 #[inline]
 pub fn refresh_debounce(p: CRefreshPolicy, now: i64) -> i64 {
     if refresh_ready(p) || p.delay_ms == 0 {
@@ -171,22 +146,15 @@ pub fn refresh_debounce(p: CRefreshPolicy, now: i64) -> i64 {
         now.wrapping_add(i64::from(p.delay_ms) * 1000)
     }
 }
-
 pub use sift_pg_f2_storage::host::CMaintReq;
-
 const _: () = assert!(size_of::<CMaintReq>() == 104);
 const _: () = assert!(offset_of!(CMaintReq, part_key) == 64);
-
 pub use sift_pg_f2_storage::host::CMaintCursor;
-
 const _: () = assert!(size_of::<CMaintCursor>() == 56);
-
 pub use sift_pg_f2_storage::host::CMaintClaim;
-
 const _: () = assert!(size_of::<CMaintClaim>() == 192);
 const _: () = assert!(offset_of!(CMaintClaim, cursor) == 56);
 const _: () = assert!(offset_of!(CMaintClaim, first_due) == 184);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintTally {
@@ -198,9 +166,7 @@ pub struct CMaintTally {
     pub last: u8,
     pub _pad: [u8; 7],
 }
-
 const _: () = assert!(size_of::<CMaintTally>() == 56);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintRecent {
@@ -210,9 +176,7 @@ pub struct CMaintRecent {
     pub kind: u32,
     pub skip: u32,
 }
-
 const _: () = assert!(size_of::<CMaintRecent>() == 24);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintTicket {
@@ -221,9 +185,7 @@ pub struct CMaintTicket {
     pub pool: u8,
     pub session_launched: u8,
 }
-
 const _: () = assert!(size_of::<CMaintTicket>() == 8);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintRefused {
@@ -240,9 +202,7 @@ pub struct CMaintRefused {
     pub _pad0: u32,
     pub part_key: CMaintPartKey8,
 }
-
 const _: () = assert!(size_of::<CMaintRefused>() == 88);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintStats {
@@ -258,9 +218,7 @@ pub struct CMaintStats {
     pub spawn_failed: u64,
     pub lease_lapsed: u64,
 }
-
 const _: () = assert!(size_of::<CMaintStats>() == 88);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintStatus {
@@ -271,9 +229,7 @@ pub struct CMaintStatus {
     pub _pad: u32,
     pub stats: CMaintStats,
 }
-
 const _: () = assert!(size_of::<CMaintStatus>() == 120);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintJobErr {
@@ -284,9 +240,7 @@ pub struct CMaintJobErr {
     pub sqlstate: u32,
     pub detail: [u8; SIFT_MAINT_ERR_DETAIL_LEN],
 }
-
 const _: () = assert!(size_of::<CMaintJobErr>() == 168);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintRelState {
@@ -297,7 +251,6 @@ pub struct CMaintRelState {
     pub last_sqlstate: u32,
     pub err_detail: [u8; SIFT_MAINT_ERR_DETAIL_LEN],
 }
-
 impl Default for CMaintRelState {
     fn default() -> Self {
         Self {
@@ -310,9 +263,7 @@ impl Default for CMaintRelState {
         }
     }
 }
-
 const _: () = assert!(size_of::<CMaintRelState>() == 176);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintRow {
@@ -340,11 +291,9 @@ pub struct CMaintRow {
     pub first_due: i64,
     pub tally: CMaintTally,
 }
-
 const _: () = assert!(size_of::<CMaintRow>() == 216);
 const _: () = assert!(offset_of!(CMaintRow, live) == 64);
 const _: () = assert!(offset_of!(CMaintRow, tally) == 160);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintAdmission {
@@ -353,7 +302,6 @@ pub struct CMaintAdmission {
     pub derived_avail: i32,
     pub now: i64,
 }
-
 /// Exact C-ABI mirror of `SiftMaintHost`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -372,8 +320,6 @@ pub struct CMaintHost {
     pub effective_max: Option<unsafe extern "C" fn(*mut sift_abi::HostMaintTable) -> i32>,
     pub other_workers: Option<unsafe extern "C" fn() -> i32>,
 }
-
-/// Complete zero-copy pointer view of `SiftMaintShmem`, filled by `sift_maint_host_view`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintFullView {
@@ -429,7 +375,6 @@ pub struct CMaintFullView {
     pub job_errs: *mut CMaintJobErr,
     pub job_errs_next: *mut AtomicU32,
 }
-
 #[inline]
 pub fn fmix32(mut h: u32) -> u32 {
     h ^= h >> 16;
@@ -439,7 +384,6 @@ pub fn fmix32(mut h: u32) -> u32 {
     h ^= h >> 16;
     h
 }
-
 #[inline]
 pub const fn part_parallel(kind: u32, part_id: u64) -> bool {
     part_id != 0
@@ -452,12 +396,10 @@ pub const fn part_parallel(kind: u32, part_id: u64) -> bool {
                 | SIFT_MK_L0_SETTLE
         )
 }
-
 #[inline]
 pub const fn is_l0_drain(kind: u32) -> bool {
     kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD
 }
-
 #[inline]
 pub const fn skip_is_transient(why: u32) -> bool {
     matches!(
@@ -478,12 +420,10 @@ pub const fn skip_is_transient(why: u32) -> bool {
             | SIFT_SKIP_BUDGET_EXHAUSTED
     )
 }
-
 #[inline]
 pub const fn defer_starved(first_due: i64, now: i64) -> bool {
     now.wrapping_sub(first_due) >= SIFT_MAINT_DEFER_STARVE_US
 }
-
 #[inline]
 pub const fn fast_reserve(limit: i32) -> i32 {
     if limit >= 2 {
@@ -493,7 +433,6 @@ pub const fn fast_reserve(limit: i32) -> i32 {
         0
     }
 }
-
 #[inline]
 pub const fn pool_of_tier(tier: u32) -> u8 {
     if tier == SIFT_TIER_P0 {
@@ -502,13 +441,11 @@ pub const fn pool_of_tier(tier: u32) -> u8 {
         SIFT_MPOOL_HEAVY
     }
 }
-
 #[inline]
 pub fn slot_is_building_fast(slots: &[CMaintSlot], pkeys: &[CMaintPartKey8], idx: usize) -> bool {
     u32::from(slots[idx].kind) == SIFT_MK_DERIVED_REFRESH
         && (pkeys[idx].refresh().flags & SIFT_REFRESH_BUILDING_FAST) != 0
 }
-
 #[inline]
 pub fn cursor_coalesce(slot: &CMaintSlot, cursor: &mut CMaintCursor) {
     if cursor.compact != 0 || (u32::from(slot.kind) == SIFT_MK_TAIL_SHRINK && cursor.active) {
@@ -517,12 +454,10 @@ pub fn cursor_coalesce(slot: &CMaintSlot, cursor: &mut CMaintCursor) {
         *cursor = CMaintCursor::default();
     }
 }
-
 #[inline]
 pub fn db_state_blocks_ref(e: &CMaintDbState, now: i64) -> bool {
     e.holds > 0 || e.until > now
 }
-
 #[inline]
 pub fn defer_has(d: Option<&CMaintDeferDbs>, db: u32) -> bool {
     let Some(d) = d else { return false };
@@ -543,7 +478,6 @@ pub fn defer_has(d: Option<&CMaintDeferDbs>, db: u32) -> bool {
     }
     false
 }
-
 #[inline]
 pub fn defer_add(d: &mut CMaintDeferDbs, db: u32) {
     if defer_has(Some(d), db) {
@@ -564,35 +498,22 @@ pub fn defer_add(d: &mut CMaintDeferDbs, db: u32) {
         d.cold_exhausted = true;
     }
 }
-
-/// # Safety
-/// `m` must point to a valid `SiftMaintShmem`.
 #[inline]
 pub unsafe fn fetch_full_view(m: *mut sift_abi::HostMaintTable) -> CMaintFullView {
     let mut v = core::mem::MaybeUninit::<CMaintFullView>::zeroed();
-    // SAFETY: `sift_maint_host_view` initializes all pointer fields of `CMaintFullView`.
     unsafe {
         sift_maint_host_view(m, v.as_mut_ptr());
         v.assume_init()
     }
 }
-
-/// # Safety
-/// `p` must point to a valid initialized `AtomicU32`.
 #[inline]
 pub unsafe fn load_u32(p: *const AtomicU32) -> u32 {
-    // SAFETY: caller guarantees `p` points to an initialized atomic u32 in SHM.
     unsafe { (*p).load(Ordering::Relaxed) }
 }
-
-/// # Safety
-/// `p` must point to a valid initialized `AtomicU64`.
 #[inline]
 pub unsafe fn load_u64(p: *const AtomicU64) -> u64 {
-    // SAFETY: caller guarantees `p` points to an initialized atomic u64 in SHM.
     unsafe { (*p).load(Ordering::Relaxed) }
 }
-
 #[inline]
 pub const fn building_flag(is_scope: bool) -> u8 {
     if is_scope {
@@ -601,7 +522,6 @@ pub const fn building_flag(is_scope: bool) -> u8 {
         SIFT_REFRESH_BUILDING_FAST
     }
 }
-
 pub const DB_DIR_CAP: usize = SIFT_MAINT_DB_DIR_CAP;
 pub const DB_DIR_HASH: usize = SIFT_MAINT_DB_DIR_HASH;
 pub const DB_DIR_WORDS: usize = SIFT_MAINT_DB_DIR_WORDS;
@@ -609,7 +529,6 @@ pub const DBSTATE_CAP: usize = SIFT_MAINT_DBSTATE;
 pub const DBSTATE_HASH: usize = SIFT_MAINT_DBSTATE_HASH;
 pub const REL_BUCKETS: usize = SIFT_MAINT_REL_BUCKETS;
 pub const REL_HOLDS: usize = SIFT_MAINT_REL_HOLDS;
-
 pub use crate::abi::consts::{
     PICK_BEST, PICK_FAIR, PICK_STARVED, PICK_UNSERVED, SIFT_KICK_SPAWNED,
     SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER,

@@ -1,20 +1,13 @@
-//! C-ABI FFI exports for vertical 32x32 bit-packed compressed filter kernels
-//! (`sift_cf_for_vert`, `sift_cf_dict_vert`, `sift_cf_delta_vert`), replacing the
-//! vertical half of `src/col/granule/cfilt/kern.c`.
-
-use core::{ptr, slice};
-
 use crate::f2::storage::codec::cfilt::kern::range_width_u32;
 use crate::f2::storage::codec::cfilt::types::{
     SiftCfBounds, SiftCfKind, SiftCfResult, SiftCfTest, active_cf_simd, bitmap_has, bounds_verdict,
     cfstat_add, collect_set_offsets, finish_live, invert_bits, is_range, offset_window,
     preflight_bits_n, prepare_out_and_live, set_bitmap, test_to_rust, width_mask, words_of,
 };
-
+use core::{ptr, slice};
 const VROWS: u32 = 32;
 const VBLOCK: u32 = VROWS * 32;
 const VBLOCK_WORDS: usize = (VBLOCK / 64) as usize;
-
 /// C-ABI mirror of `SiftCfForVert` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -26,7 +19,6 @@ pub struct SiftCfForVert {
     pub range: SiftCfBounds,
     pub live: *const u64,
 }
-
 /// C-ABI mirror of `SiftCfDeltaVert` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,9 +32,7 @@ pub struct SiftCfDeltaVert {
     pub range: SiftCfBounds,
     pub live: *const u64,
 }
-
 unsafe fn cf_unpack_rows(src: *const u8, w: u32, rows: u32, dst: &mut [u32; VBLOCK as usize]) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
         for r in 0..rows {
@@ -68,7 +58,6 @@ unsafe fn cf_unpack_rows(src: *const u8, w: u32, rows: u32, dst: &mut [u32; VBLO
         }
     }
 }
-
 #[inline]
 fn vblock_is_live(live: Option<&[u64]>, blk: u32, n: u32) -> bool {
     let Some(lv) = live else {
@@ -78,15 +67,11 @@ fn vblock_is_live(live: Option<&[u64]>, blk: u32, n: u32) -> bool {
     let w1 = (w0 + VBLOCK_WORDS).min(words_of(n));
     lv[w0..w1].iter().any(|&w| w != 0)
 }
-
-/// # Safety
-/// `c`, `t`, and `out` (with `ceil(c.n / 64)` writable `u64`s) must be valid.
 pub unsafe extern "C" fn sift_cf_for_vert(
     c: *const SiftCfForVert,
     t: *const SiftCfTest,
     out: *mut u64,
 ) -> SiftCfResult {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() || t.is_null() {
             return SiftCfResult::Unsupported;
@@ -134,7 +119,6 @@ pub unsafe extern "C" fn sift_cf_for_vert(
         let rt = test_to_rust(test);
         let mut tmp = [0u32; VBLOCK as usize];
         let nblks = cf.n.div_ceil(VBLOCK);
-
         for blk in 0..nblks {
             if !vblock_is_live(live, blk, cf.n) {
                 cfstat_add(4, 1);
@@ -150,7 +134,6 @@ pub unsafe extern "C" fn sift_cf_for_vert(
             let w0 = (blk as usize) * VBLOCK_WORDS;
             let bout_nw = words_of(cnt);
             let bout = &mut out_slice[w0..w0 + bout_nw];
-
             if is_range(test) {
                 cf_unpack_rows(bsrc, bits, rows, &mut tmp);
                 let tmp_bytes =
@@ -164,11 +147,9 @@ pub unsafe extern "C" fn sift_cf_for_vert(
                     None => (test.member, u64::from(test.nmember - 1)),
                 };
                 cfstat_add(8, 1);
-
                 (active_cf_simd().vblock_bitmap)(bsrc, bits, rows, mb_ptr, mlim, bout.as_mut_ptr());
             } else if nvals > 0 {
                 cfstat_add(7, 1);
-
                 (active_cf_simd().vblock_set)(
                     bsrc,
                     bits,
@@ -185,7 +166,6 @@ pub unsafe extern "C" fn sift_cf_for_vert(
                 }
             }
         }
-
         if test.kind == SiftCfKind::NRange
             || ((bm.is_some() || nvals > 0) && test.kind == SiftCfKind::NSet)
         {
@@ -194,9 +174,6 @@ pub unsafe extern "C" fn sift_cf_for_vert(
         finish_live(out_slice, live, cf.n)
     }
 }
-
-/// # Safety
-/// `c`, `t`, and `out` (with `ceil(c.n / 64)` writable `u64`s) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_delta_vert(
     c: *const SiftCfDeltaVert,
@@ -206,7 +183,6 @@ pub unsafe extern "C" fn sift_cf_delta_vert(
     if c.is_null() || t.is_null() {
         return SiftCfResult::Unsupported;
     }
-    // SAFETY: caller guarantees valid `c` and `t`.
     let (dv, test) = unsafe { (&*c, &*t) };
     let bits = u32::from(dv.bits);
     if let Some(early) = preflight_bits_n(bits, 32, dv.n) {
@@ -228,7 +204,6 @@ pub unsafe extern "C" fn sift_cf_delta_vert(
     first.push(dv.first);
     let mut directed = asc || desc;
     for b in 1..nblks {
-        // SAFETY: caller guarantees `dv.check` holds `(nblks - 1) * 8` readable bytes.
         let v = unsafe {
             i64::from_le(ptr::read_unaligned(
                 dv.check.add(((b - 1) as usize) * 8).cast::<i64>(),
@@ -244,14 +219,11 @@ pub unsafe extern "C" fn sift_cf_delta_vert(
     } else {
         None
     };
-
-    // SAFETY: caller guarantees `out` and optional `dv.live` hold `words_of(dv.n)` words.
     let (out_slice, live) = unsafe { prepare_out_and_live(out, dv.live, dv.n) };
     let rt = test_to_rust(test);
     let fast = is_range(test) && test.lo <= test.hi;
     let span = (test.hi as u64).wrapping_sub(test.lo as u64);
     let mut tmp = [0u32; VBLOCK as usize];
-
     for b in 0..nblks {
         let from = b * VBLOCK;
         let cnt = VBLOCK.min(dv.n - from);
@@ -305,12 +277,10 @@ pub unsafe extern "C" fn sift_cf_delta_vert(
         cfstat_add(3, 1);
         if bits > 0 {
             let rows = cnt.div_ceil(32);
-            // SAFETY: block `b` lies within `dv.words`.
             let bsrc = unsafe {
                 dv.words
                     .add((b as usize) * (VROWS as usize) * (bits as usize) * 4)
             };
-            // SAFETY: `bsrc` holds `rows` packed rows of width `bits`.
             unsafe { cf_unpack_rows(bsrc, bits, rows, &mut tmp) };
         } else {
             tmp[..cnt as usize].fill(0);

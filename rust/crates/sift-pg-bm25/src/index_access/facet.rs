@@ -1,6 +1,6 @@
-//! `sift.facets()` orchestration, chunked match collection, forward/dictionary
-//! facet counting, and row-level security (RLS) batching.
-
+use crate::chunk::sift_grp_and_count;
+use crate::consts::{ERR_INVALID_PARAM, LIMIT_FACET_CHUNK_SBS};
+use crate::guard::opt_slice;
 use crate::index_access::facet_access::{
     facet_fwd_close_rs, facet_fwd_open_rs, facet_fwd_visit_rs, facet_rls_close_rs,
     facet_rls_spi_rs, facet_sort_kb_rs, facet_srf_init_rs,
@@ -11,6 +11,18 @@ use crate::index_access::facet_exec::{
     facet_fseg_post_close_rs, facet_fseg_post_open_rs, facet_fseg_probe_end_rs,
     facet_fseg_probe_sb_rs, facet_fseg_term_info_rs, facet_state_bind_rs, facet_state_open_rs,
 };
+use crate::index_access::facet_f2::{FacetBufferState, FacetReduceState, try_f2_facets};
+use crate::index_access::host::build::{
+    bm25a_facet_fseg_post_seek_try, bm25a_facet_open_check_try, bm25a_facet_rls_open_try,
+    bm25a_facet_rls_version_try, bm25a_facet_stat_inc, bm25a_facet_state_close,
+};
+use crate::index_access::host::system::{
+    Bm25aFuncArgs, bm25a_budget_check_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
+    bm25a_index_close, bm25a_limit, bm25a_mcxt_current, bm25a_mcxt_delete,
+    bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_phase_visit, bm25a_rel_nblocks_try,
+    bm25a_table_close, bm25a_text_slice, bm25a_work_mem_kb,
+};
+use crate::index_access::{check_interrupts, pg_ereport, status_from_err, with_mcxt};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -21,51 +33,19 @@ use sift_bm25::facet_logic::{forward_dict_threshold, qsb_lower_bound};
 use sift_bm25::mig_heavy::facet_rls::{QueuedPage, RlsHost, decide_batch};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-
-use crate::chunk::sift_grp_and_count;
-use crate::guard::opt_slice;
-use crate::index_access::facet_f2::{FacetBufferState, FacetReduceState, try_f2_facets};
-use crate::index_access::host::build::bm25a_facet_fseg_post_seek_try;
-use crate::index_access::host::build::bm25a_facet_open_check_try;
-use crate::index_access::host::build::bm25a_facet_rls_open_try;
-use crate::index_access::host::build::bm25a_facet_rls_version_try;
-use crate::index_access::host::build::bm25a_facet_stat_inc;
-use crate::index_access::host::build::bm25a_facet_state_close;
-use crate::index_access::host::system::Bm25aFuncArgs;
-use crate::index_access::host::system::bm25a_budget_check_try;
-use crate::index_access::host::system::bm25a_datum_detoast_text_try;
-use crate::index_access::host::system::bm25a_fcinfo_inspect;
-use crate::index_access::host::system::bm25a_index_close;
-use crate::index_access::host::system::bm25a_limit;
-use crate::index_access::host::system::bm25a_mcxt_current;
-use crate::index_access::host::system::bm25a_mcxt_delete;
-use crate::index_access::host::system::bm25a_mcxt_mem_allocated;
-use crate::index_access::host::system::bm25a_mcxt_reset;
-use crate::index_access::host::system::bm25a_phase_visit;
-use crate::index_access::host::system::bm25a_rel_nblocks_try;
-use crate::index_access::host::system::bm25a_table_close;
-use crate::index_access::host::system::bm25a_text_slice;
-use crate::index_access::host::system::bm25a_work_mem_kb;
-use crate::index_access::{check_interrupts, pg_ereport, status_from_err, with_mcxt};
 use sift_pg_core::bm25::simd::SiftGrp;
-
-use crate::consts::{ERR_INVALID_PARAM, LIMIT_FACET_CHUNK_SBS};
 const SIFT_FACET_RLS_BATCH: u32 = 4096;
-
 const STAT_BINDS: c_int = 0;
 const STAT_CHUNKS: c_int = 1;
 const STAT_SUPERBLOCKS: c_int = 2;
 const STAT_DICT_CHUNKS: c_int = 3;
 const STAT_TERMS: c_int = 4;
 const STAT_PEAK_BYTES: c_int = 5;
-
 const VISIT_FACET_RESULTS: c_int = 4;
 const VISIT_COUNT_FORWARD: c_int = 5;
 const VISIT_COUNT_DICT: c_int = 6;
 const VISIT_OPEN_STREAMS: c_int = 7;
-
 /* ---- Row-Level Security (RLS) batcher ---- */
-
 pub(crate) struct FacetRlsState<
     F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>,
 > {
@@ -76,7 +56,6 @@ pub(crate) struct FacetRlsState<
     pub stopped: bool,
     emit: F,
 }
-
 impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> FacetRlsState<F> {
     pub(crate) fn open(
         heap: *mut HostRel,
@@ -97,7 +76,6 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Facet
             emit,
         }))
     }
-
     fn decide(&mut self) -> Result<(), SiftError> {
         if self.pages.is_empty() {
             return Ok(());
@@ -139,7 +117,6 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Facet
         self.nbits = 0;
         Ok(())
     }
-
     pub(crate) fn queue_page(
         &mut self,
         blk: u32,
@@ -157,7 +134,6 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Facet
         }
         Ok(!self.stopped)
     }
-
     pub(crate) fn finish(mut self) -> Result<i64, SiftError> {
         if !self.stopped {
             self.decide()?;
@@ -168,7 +144,6 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Facet
         Ok(passed)
     }
 }
-
 impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Drop
     for FacetRlsState<F>
 {
@@ -179,9 +154,7 @@ impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> Drop
         }
     }
 }
-
 /* ---- Main FacetSession ---- */
-
 fn facet_budget_check(bytes: usize) -> Result<(), SiftError> {
     let wm = bm25a_work_mem_kb();
     unsafe {
@@ -194,7 +167,6 @@ fn facet_budget_check(bytes: usize) -> Result<(), SiftError> {
         ))
     }
 }
-
 fn view_to_grp(st: &FacetChunkState, v: ViewRef) -> Option<SiftGrp> {
     match v {
         ViewRef::Empty => None,
@@ -220,7 +192,6 @@ fn view_to_grp(st: &FacetChunkState, v: ViewRef) -> Option<SiftGrp> {
         }),
     }
 }
-
 struct FacetSession {
     mcxt: *mut sift_abi::HostMemCtx,
     chunkcx: *mut sift_abi::HostMemCtx,
@@ -240,7 +211,6 @@ struct FacetSession {
     counted: i64,
     chunk_sbs: u32,
 }
-
 fn build_view_for(
     fc: &mut FacetChunkState,
     fsegs: *mut c_void,
@@ -248,44 +218,44 @@ fn build_view_for(
     sb_idx: usize,
     check_budget: bool,
 ) -> Result<(Option<LiveView>, bool, usize), SiftError> {
-    let wm = bm25a_work_mem_kb().max(0) as usize;
-    let mut probed = false;
-    let res = fc.build_live_view(
-        sb_idx,
-        wm,
-        check_budget,
-        |sb| {
-            let mut rc = -1i32;
-            unsafe { facet_fseg_probe_sb_rs(fsegs, seg as c_int, sb, &mut rc) }?;
-            probed = rc > 0;
-            Ok(match rc {
-                x if x < 0 => None,
-                0 => Some(false),
-                _ => Some(true),
-            })
-        },
-        |page| {
-            let mut live = [0u64; 8];
-            unsafe { facet_fseg_page_live_rs(fsegs, seg as c_int, page, live.as_mut_ptr()) }?;
-            Ok(live)
-        },
-    );
-    if probed {
-        unsafe { facet_fseg_probe_end_rs(fsegs, seg as c_int) };
+    unsafe {
+        let wm = bm25a_work_mem_kb().max(0) as usize;
+        let mut probed = false;
+        let res = fc.build_live_view(
+            sb_idx,
+            wm,
+            check_budget,
+            |sb| {
+                let mut rc = -1i32;
+                (facet_fseg_probe_sb_rs(fsegs, seg as c_int, sb, &mut rc))?;
+                probed = rc > 0;
+                Ok(match rc {
+                    x if x < 0 => None,
+                    0 => Some(false),
+                    _ => Some(true),
+                })
+            },
+            |page| {
+                let mut live = [0u64; 8];
+                (facet_fseg_page_live_rs(fsegs, seg as c_int, page, live.as_mut_ptr()))?;
+                Ok(live)
+            },
+        );
+        if probed {
+            facet_fseg_probe_end_rs(fsegs, seg as c_int);
+        }
+        let (lv, is_q, need) = res?;
+        if !check_budget && lv.is_some() {
+            facet_budget_check(fc.mem_bytes())?;
+        }
+        Ok((lv, is_q, need))
     }
-    let (lv, is_q, need) = res?;
-    if !check_budget && lv.is_some() {
-        facet_budget_check(fc.mem_bytes())?;
-    }
-    Ok((lv, is_q, need))
 }
-
 impl FacetSession {
     fn sample(&self) {
         let bytes = unsafe { bm25a_mcxt_mem_allocated(self.mcxt, true) } + self.fc.mem_bytes();
         bm25a_facet_stat_inc(STAT_PEAK_BYTES, bytes as u64);
     }
-
     fn ensure_reduce(&mut self, partial: bool, source_kb: c_int) -> Result<(), SiftError> {
         if self.reduce.is_none() {
             self.reduce = Some(FacetReduceState::begin(
@@ -298,7 +268,6 @@ impl FacetSession {
         }
         Ok(())
     }
-
     fn emit_term(&mut self, term: &[u8], count: i64) -> Result<(), SiftError> {
         self.counted += count;
         if let Some(r) = self.reduce.as_mut() {
@@ -306,7 +275,6 @@ impl FacetSession {
         }
         Ok(())
     }
-
     fn prepare_fsegs(&mut self, fst: *mut c_void, dir_nsegs: c_int) -> Result<(), SiftError> {
         let cap = dir_nsegs.max(1) as usize;
         let mut dirty_flags = vec![false; cap];
@@ -339,7 +307,6 @@ impl FacetSession {
         }
         Ok(())
     }
-
     fn count_forward(&mut self, fst: *mut c_void) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_COUNT_FORWARD);
         let mut fwd = ptr::null_mut();
@@ -374,11 +341,9 @@ impl FacetSession {
         unsafe { facet_fwd_close_rs(fwd) };
         res
     }
-
     fn count_dict(&mut self, fst: *mut c_void, dir_nsegs: c_int) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_COUNT_DICT);
         bm25a_facet_stat_inc(STAT_DICT_CHUNKS, 1);
-
         let cutoff = if self.fc.chunk_cut {
             self.fc.cutoff_sb
         } else {
@@ -482,7 +447,6 @@ impl FacetSession {
             },
         )
     }
-
     fn want_forward(&self, fst: *mut c_void, lo_sb: u32) -> Result<bool, SiftError> {
         let hblks = if self.fc.chunk_cut {
             let nb = unsafe { bm25a_rel_nblocks_try(self.heap) }?;
@@ -504,7 +468,6 @@ impl FacetSession {
         unsafe { facet_dict_terms_rs(self.findex, fst, thresh, &mut dterms) }?;
         Ok(thresh < dterms)
     }
-
     fn collect_matches(
         &mut self,
         plan: *mut c_void,
@@ -524,7 +487,6 @@ impl FacetSession {
                 facet_budget_check(fc.mem_bytes())?;
                 Ok(true)
             })?;
-
             struct PageCtx<'a> {
                 cb: &'a mut dyn FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>,
                 err: Option<SiftError>,
@@ -545,7 +507,6 @@ impl FacetSession {
                     }
                 }
             }
-
             let mut page_fn = |blk: u32, mask: &[u64; SIFT_OFFMASK_WORDS]| {
                 if let Some(r) = rls.as_mut() {
                     r.queue_page(blk, mask)
@@ -591,7 +552,6 @@ impl FacetSession {
         unsafe { bm25a_mcxt_delete(collectcx) };
         res
     }
-
     fn run(&mut self, query: &[u8], nulls: bool) -> Result<(), SiftError> {
         bm25a_phase_visit(VISIT_FACET_RESULTS);
         with_mcxt(self.mcxt, || {
@@ -615,7 +575,6 @@ impl FacetSession {
             let mut dir_nsegs = 0;
             let mut grand_total = 0i64;
             let mut lo_sb = 0u32;
-
             let loop_res = (|| {
                 loop {
                     self.collect_matches(plan, snap, lo_sb)?;
@@ -645,10 +604,8 @@ impl FacetSession {
                         };
                         self.ensure_reduce(true, skb)?;
                     }
-
                     bm25a_facet_stat_inc(STAT_CHUNKS, 1);
                     bm25a_facet_stat_inc(STAT_SUPERBLOCKS, nqsb);
-
                     grand_total += self.total;
                     let count_res = if use_forward {
                         with_mcxt(self.chunkcx, || self.count_forward(fst))
@@ -677,7 +634,6 @@ impl FacetSession {
                 }
                 Ok(())
             })();
-
             self.buffer.close();
             if !fst.is_null() {
                 unsafe { bm25a_facet_state_close(fst) };
@@ -695,9 +651,7 @@ impl FacetSession {
         })
     }
 }
-
 fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         facet_srf_init_rs(fcinfo)?;
         let mut args = Bm25aFuncArgs::default();
@@ -725,12 +679,10 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
         let (mut qp, mut ql) = (ptr::null(), 0);
         bm25a_text_slice(q_text, &mut qp, &mut ql);
         let query_bytes = opt_slice(qp, ql.max(0) as usize).to_vec();
-
         let cur_cx = bm25a_mcxt_current();
         let mcxt = super::create_child_mcxt(cur_cx, c"sift facets", true)?;
         let chunkcx = super::create_child_mcxt(mcxt, c"sift facet chunk", true)?;
         let tmpcx = super::create_child_mcxt(mcxt, c"sift facet value", true)?;
-
         let (mut index, mut findex, mut heap) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let open_res = host_result!(bm25a_facet_open_check_try(
             fcinfo,
@@ -744,7 +696,6 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
             bm25a_mcxt_delete(mcxt);
             return Err(e);
         }
-
         let run_res = (|| {
             if lim == 0 {
                 return Ok(());
@@ -783,16 +734,13 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
             };
             sess.run(&query_bytes, nulls)
         })();
-
         bm25a_table_close(heap, true);
         bm25a_index_close(findex.cast(), true);
         bm25a_index_close(index, true);
-
         bm25a_mcxt_delete(mcxt);
         run_res
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_facet_counts(
     fcinfo: *mut sift_abi::HostCallInfo,

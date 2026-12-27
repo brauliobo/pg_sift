@@ -1,19 +1,5 @@
-//! Format 1 xstamp, dirpart, key-cut order bounds, table/col net refresh,
-//! source vet/bridge, and misc engine wrappers, replacing `f1_pg.c` and
-//! `f1_pg_eng.c`.
-
 pub(crate) mod prelude {
     #![allow(unused_imports)]
-    pub(crate) use core::ffi::{c_int, c_void};
-    pub(crate) use core::mem::size_of;
-    pub(crate) use core::ptr;
-
-    pub(crate) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-    pub(crate) use sift_abi::col::SIFT_COLS_STR;
-    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
-    pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SiftSegKind};
-
     pub(crate) use crate::abi::src::SiftF1SrcC;
     pub(crate) use crate::abi::ws::{SiftAggBatchC, SiftColUnitC, SiftF1RelC};
     pub(crate) use crate::c::sift_host_alloc;
@@ -53,16 +39,22 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::space_relocation::{insp_cb_dispatch, space_step_cb_dispatch};
     pub(crate) use crate::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
     pub(crate) use crate::tomb::entry::sift_xid_state;
+    pub(crate) use core::ffi::{c_int, c_void};
+    pub(crate) use core::mem::size_of;
+    pub(crate) use core::ptr;
+    pub(crate) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+    pub(crate) use sift_abi::col::SIFT_COLS_STR;
+    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
+    pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SiftSegKind};
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
     pub(crate) use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp};
     pub(crate) use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
 }
 use self::prelude::*;
+pub(crate) use crate::store::eng_tbl::tbl_seg_load_rs;
 use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog, StoreColumn};
 use sift_pg_base::pg_leaf;
-
-pub(crate) use crate::store::eng_tbl::tbl_seg_load_rs;
-
 pub(crate) const F1_SLICE_POINTS: usize = 8;
 pub(crate) const SIFT_XSTAMP_OPEN_MAX: usize = 64;
 pub(crate) const SIFT_XID_COMMITTED: u32 = 1;
@@ -78,7 +70,6 @@ pub(crate) const SIFT_STAT_ROWS_DIRTY: u32 = 6;
 pub(crate) const STORE_MAINTENANCE_REQUESTS: u32 = 7;
 pub(crate) use crate::abi::consts::SIFT_WRITE_SHARED;
 pub(crate) use crate::consts::{COL_TEST_IS_NULL, COL_TEST_RANGE, COL_TEST_SET};
-
 /// C-ABI `SiftXWait` (264 bytes, `src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -88,7 +79,6 @@ pub struct CSiftXWait {
     pub xid: [u32; SIFT_XSTAMP_OPEN_MAX],
 }
 const _: () = assert!(size_of::<CSiftXWait>() == 264);
-
 /// C-ABI `SiftCZone` (80 bytes, `src/col/f1/portable.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -104,21 +94,17 @@ pub(crate) struct CSiftCZone {
     pub(crate) set: [u64; 4],
 }
 const _: () = assert!(size_of::<CSiftCZone>() == 80);
-
 pub use crate::dml::leaf::CSiftTblSeg;
-
 #[repr(C)]
 pub(crate) struct PredKeys {
     pub(crate) index: *mut sift_abi::HostRel,
     pub(crate) preds: *const u8,
     pub(crate) npreds: c_int,
 }
-
 #[inline]
 pub(crate) fn xid_is_normal(x: u32) -> bool {
     x >= 3
 }
-
 #[inline]
 pub(crate) fn xid_retreat(x: &mut u32) {
     *x = x.wrapping_sub(1);
@@ -126,7 +112,6 @@ pub(crate) fn xid_retreat(x: &mut u32) {
         *x = x.wrapping_sub(1);
     }
 }
-
 #[inline]
 pub(crate) fn seg_xstamp_from_fields(
     flags: u16,
@@ -154,38 +139,35 @@ pub(crate) fn seg_xstamp_from_fields(
         }
     }
 }
-
 #[inline]
 pub(crate) fn seg_xstamp_of(e: &CSiftSegEntry) -> SiftXStampC {
     seg_xstamp_from_fields(e.flags, e.reserved, e.pad, e.sum_dl)
 }
-
 /* ---- 1. XStamp (`col/f1/ffi.h`) ---- */
-
 pub unsafe fn sift_xstamp_make(w_ptr: *mut CSiftXWait) -> SiftXStampC {
-    let w = unsafe { &mut *w_ptr };
-    let mut kept = 0usize;
-    for i in 0..w.n.max(0) as usize {
-        let x = w.xid[i];
-        match unsafe { sift_xid_state(x) } {
-            SIFT_XID_COMMITTED => {}
-            SIFT_XID_OPEN => {
-                w.xid[kept] = x;
-                kept += 1;
+    unsafe {
+        let w = &mut *w_ptr;
+        let mut kept = 0usize;
+        for i in 0..w.n.max(0) as usize {
+            let x = w.xid[i];
+            match sift_xid_state(x) {
+                SIFT_XID_COMMITTED => {}
+                SIFT_XID_OPEN => {
+                    w.xid[kept] = x;
+                    kept += 1;
+                }
+                _ => return sift_xstamp_pack(0, ptr::null(), 0),
             }
-            _ => return unsafe { sift_xstamp_pack(0, ptr::null(), 0) },
         }
+        w.n = kept as c_int;
+        sift_xstamp_pack(w.top, w.xid.as_ptr(), kept as c_int)
     }
-    w.n = kept as c_int;
-    unsafe { sift_xstamp_pack(w.top, w.xid.as_ptr(), kept as c_int) }
 }
-
 pub unsafe fn sift_xstamp_settle(s: &mut SiftXStampC) -> bool {
     if !xid_is_normal(s.next) {
         return false;
     }
-    let mut x = s.base;
-    let mut i = 0usize;
+    let (mut x, mut i) = (s.base, 0usize);
     while i < SIFT_XSTAMP_OPEN_MAX && (s.open >> i) != 0 {
         if ((s.open >> i) & 1) != 0 {
             match unsafe { sift_xid_state(x) } {
@@ -202,33 +184,30 @@ pub unsafe fn sift_xstamp_settle(s: &mut SiftXStampC) -> bool {
     }
     true
 }
-
 pub unsafe fn sift_xstamp_inputs(in_segs: *const CSiftSegEntry, n: c_int) -> SiftXStampC {
-    let mut all = SiftXStampC {
-        next: 0,
-        base: 0,
-        open: 0,
-    };
-    for i in 0..n.max(0) as usize {
-        let mut s = seg_xstamp_of(unsafe { &*in_segs.add(i) });
-        if !unsafe { sift_xstamp_settle(&mut s) }
-            || (i > 0 && !unsafe { sift_xstamp_union(&mut all, &s) })
-        {
-            return SiftXStampC {
-                next: 0,
-                base: 0,
-                open: 0,
-            };
+    unsafe {
+        let mut all = SiftXStampC {
+            next: 0,
+            base: 0,
+            open: 0,
+        };
+        for i in 0..n.max(0) as usize {
+            let mut s = seg_xstamp_of(&*in_segs.add(i));
+            if !(sift_xstamp_settle(&mut s)) || (i > 0 && !(sift_xstamp_union(&mut all, &s))) {
+                return SiftXStampC {
+                    next: 0,
+                    base: 0,
+                    open: 0,
+                };
+            }
+            if i == 0 {
+                all = s;
+            }
         }
-        if i == 0 {
-            all = s;
-        }
+        all
     }
-    all
 }
-
 /* ---- 2. Dirpart arrange & parts read (`core/f1/dirpart.h`) ---- */
-
 pub(crate) unsafe fn dirpart_arrange_rs(
     index: *mut sift_abi::HostRel,
     e: *const c_void,
@@ -258,7 +237,6 @@ pub(crate) unsafe fn dirpart_arrange_rs(
     *ng_out = ng;
     SiftStatus::Ok
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_parts_read(
     index: *mut sift_abi::HostRel,
@@ -290,15 +268,12 @@ pub unsafe extern "C" fn sift_dir_parts_read(
         sift_dirchain_parts(&chain, parts)
     }
 }
-
 /* ---- 3. Key-cut order bounds & unit aim (`col/f1/order/bound.h`) ---- */
-
 pub(crate) fn cseg_meta_query(seg: *mut c_void) -> (*mut c_void, *mut c_int, u32, i32, usize) {
     let mut a = pg_leaf!(InspectRuntime; n0: 15, p0: seg);
     unsafe { a.read() };
     (a.p1, a.p2.cast(), a.n1, a.n2 as i32, a.n3 as usize)
 }
-
 pub(crate) fn cseg_zone_rs(
     seg: *mut c_void,
     col: i32,
@@ -310,7 +285,6 @@ pub(crate) fn cseg_zone_rs(
         pg_leaf!(StoreCatalog; n0: 3, p0: seg, p1: ptr::from_mut(z), i0: i64::from(col), n1: u);
     unsafe { a.call(err) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_segment_bound(
     seg: *mut c_void,
@@ -353,45 +327,44 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
     }
     found
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_rows_within(
     seg: *mut c_void,
     lo: *const SiftBound,
     hi: *const SiftBound,
 ) -> bool {
-    let (_, _, _, ncut, _) = cseg_meta_query(seg);
-    let mut first: SiftBound = unsafe { core::mem::zeroed() };
-    let mut last: SiftBound = unsafe { core::mem::zeroed() };
-    if !unsafe { sift_colk_segment_bound(seg, false, &mut first) }
-        || !unsafe { sift_colk_segment_bound(seg, true, &mut last) }
-    {
-        return true;
-    }
-    let c = if hi.is_null() {
-        -1
-    } else {
-        unsafe { sift_bound_cmp(&last, hi) }
-    };
-    (lo.is_null() || unsafe { sift_bound_cmp(&first, lo) } >= 0)
-        && if ncut <= SIFT_BOUND_COMPS as c_int {
-            c < 0
-        } else {
-            c <= 0
+    unsafe {
+        let (_, _, _, ncut, _) = cseg_meta_query(seg);
+        let mut first: SiftBound = core::mem::zeroed();
+        let mut last: SiftBound = core::mem::zeroed();
+        if !(sift_colk_segment_bound(seg, false, &mut first))
+            || !(sift_colk_segment_bound(seg, true, &mut last))
+        {
+            return true;
         }
+        let c = if hi.is_null() {
+            -1
+        } else {
+            sift_bound_cmp(&last, hi)
+        };
+        (lo.is_null() || { sift_bound_cmp(&first, lo) } >= 0)
+            && if ncut <= SIFT_BOUND_COMPS as c_int {
+                c < 0
+            } else {
+                c <= 0
+            }
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_first_unit(
     ctx: *const OrderCtxC,
     seg: *mut c_void,
     lo: *const BoundKeyC,
 ) -> u32 {
-    let (_, _, nsb, _, _) = cseg_meta_query(seg);
-    let (leaf0, lo_nul0, lo_k0) = unsafe { (*(*ctx).leaf, (*lo).nul[0], (*lo).k[0]) };
-    let mut a = 0u32;
-    let mut b = nsb;
     unsafe {
+        let (_, _, nsb, _, _) = cseg_meta_query(seg);
+        let (leaf0, lo_nul0, lo_k0) = (*(*ctx).leaf, (*lo).nul[0], (*lo).k[0]);
+        let (mut a, mut b) = (0u32, nsb);
         pg_rs_call(ptr::null_mut(), |eb| {
             while a < b {
                 let mid = a + (b - a) / 2;
@@ -405,10 +378,9 @@ pub unsafe extern "C" fn sift_colk_first_unit(
             }
             SiftStatus::Ok
         });
+        a
     }
-    a
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_slice_bounds(
     ctx: *const OrderCtxC,
@@ -511,7 +483,6 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
     }
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_unit_head(
     ctx: *const OrderCtxC,
@@ -519,9 +490,9 @@ pub unsafe extern "C" fn sift_colk_unit_head(
     u: u32,
     bk: *mut BoundKeyC,
 ) {
-    let (schema, _, _, _, _) = cseg_meta_query(seg);
-    let zl = unsafe { (*ctx).nleaf.max(0) as usize }.min(2);
     unsafe {
+        let (schema, _, _, _, _) = cseg_meta_query(seg);
+        let zl = ((*ctx).nleaf.max(0) as usize).min(2);
         *bk = BoundKeyC {
             k: [i64::MIN; 3],
             nul: [false; 3],
@@ -553,17 +524,14 @@ pub unsafe extern "C" fn sift_colk_unit_head(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_aim_rows(index: *mut sift_abi::HostRel) -> u32 {
-    let mut qa = InspectLimits::default();
-    unsafe { qa.read() };
-    let mut n = qa.i2 as u32;
-    let max_unit = qa.i3 as f64;
-    let sb_pages = qa.n2 as f64;
-    if n == 0 {
-        let indrelid = rel_info(index).indrelid;
-        unsafe {
+    unsafe {
+        let mut qa = InspectLimits::default();
+        qa.read();
+        let (mut n, max_unit, sb_pages) = (qa.i2 as u32, qa.i3 as f64, qa.n2 as f64);
+        if n == 0 {
+            let indrelid = rel_info(index).indrelid;
             pg_rs_call(index, |eb| {
                 let mut sa = pg_leaf!(StoreCatalog; n0: 0, n1: indrelid);
                 let st = sa.call(eb);
@@ -578,18 +546,17 @@ pub unsafe extern "C" fn sift_colk_aim_rows(index: *mut sift_abi::HostRel) -> u3
                 st
             });
         }
+        n
     }
-    n
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colk_heap_sbs(index: *mut sift_abi::HostRel) -> u64 {
-    let mut qa = InspectLimits::default();
-    unsafe { qa.read() };
-    let sb_pages = u64::from(qa.n2).max(1);
-    let indrelid = rel_info(index).indrelid;
-    let mut sbs = 0u64;
     unsafe {
+        let mut qa = InspectLimits::default();
+        qa.read();
+        let sb_pages = u64::from(qa.n2).max(1);
+        let indrelid = rel_info(index).indrelid;
+        let mut sbs = 0u64;
         pg_rs_call(index, |eb| {
             let mut sa = pg_leaf!(StoreCatalog; n0: 0, n1: indrelid);
             let st = sa.call(eb);
@@ -598,46 +565,39 @@ pub unsafe extern "C" fn sift_colk_heap_sbs(index: *mut sift_abi::HostRel) -> u6
             }
             st
         });
+        sbs
     }
-    sbs
 }
-
 pub unsafe fn sift_colk_run_rows(
     index: *mut sift_abi::HostRel,
     in_batches: *const *mut c_void,
     n: c_int,
 ) -> u32 {
-    let aim = unsafe { sift_colk_aim_rows(index) };
-    if aim > 0 || n <= 0 {
-        return aim;
+    unsafe {
+        let aim = sift_colk_aim_rows(index);
+        if aim > 0 || n <= 0 {
+            return aim;
+        }
+        let mut qa = InspectLimits::default();
+        qa.read();
+        let (max_unit, mut rows) = (qa.i3 as u64, 0u64);
+        for i in 0..n as usize {
+            rows += u64::from(ptr::read_unaligned(
+                (*in_batches.add(i)).byte_add(20).cast::<u32>(),
+            ));
+        }
+        (rows / n as u64).min(max_unit) as u32
     }
-    let mut qa = InspectLimits::default();
-    unsafe { qa.read() };
-    let max_unit = qa.i3 as u64;
-    let mut rows = 0u64;
-    for i in 0..n as usize {
-        // `SiftColBatch.nrows` is `uint32` at offset 20 (`src/col/f1/portable.h`).
-        rows += u64::from(unsafe {
-            ptr::read_unaligned((*in_batches.add(i)).byte_add(20).cast::<u32>())
-        });
-    }
-    (rows / n as u64).min(max_unit) as u32
 }
-
 /* ---- 4. Scope paid, col unit net, F1 rel open/close, table vblock/net (`f1_pg.c` section 6) ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_paid(_index: *mut c_void, meta: *const u8, ord: c_int) -> u64 {
-    // `SiftMetaPageData.scope_paid` starts at offset 592 (check: 672 - 48 - 32 = 592).
     unsafe { ptr::read_unaligned(meta.add(592 + ord as usize * 8).cast::<u64>()) }
 }
-
 pub fn sift_scope_paid_pending(_index: u32) -> bool {
     false
 }
-
 pub extern "C" fn sift_scope_paid_flush(_index: *mut c_void) {}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_int {
     let mut res = -1;
@@ -648,8 +608,7 @@ pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_
             if !st.is_ok() || a.b0 {
                 return st;
             }
-            let nrows = a.n3;
-            let mut nd = a.n2;
+            let (nrows, mut nd) = (a.n3, a.n2);
             if !a.b1 {
                 a.b2 = true;
                 crate::try_status!(a.call(eb));
@@ -663,7 +622,6 @@ pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_
     }
     res
 }
-
 pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
     let mut nd = 0u32;
     unsafe {
@@ -678,7 +636,6 @@ pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
     }
     nd
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
     let mut owns = false;
@@ -705,7 +662,6 @@ pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
     }
     owns
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1RelC {
     let mut r = SiftF1RelC {
@@ -733,11 +689,10 @@ pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1R
     }
     r
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_rel_close(r: *const SiftF1RelC) {
-    let rr = unsafe { *r };
     unsafe {
+        let rr = *r;
         pg_rs_call(ptr::null_mut(), |eb| {
             if rr.heap != rr.rel {
                 let mut ca = pg_leaf!(StoreCatalog; n0: 21, p0: rr.heap, i0: STORE_NO_LOCK);

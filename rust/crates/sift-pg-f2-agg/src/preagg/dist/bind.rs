@@ -1,10 +1,4 @@
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-
+use super::*;
 use crate::common::host_alloc_in;
 use crate::preagg::elem::{
     CSiftPreaggPredBind, sift_agg_preagg_pred_on_dim, sift_agg_preagg_pred_partial_month_dim,
@@ -16,14 +10,12 @@ use crate::preagg::elem_month::{
     pag_date_month, pag_floor_div, pag_month_first_day,
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
-
-use super::*;
-
-/// Initializes a `SiftPreaggElemBind` for an element/list preagg scan (`sift_agg_preagg_elem_bind_init`).
-///
-/// # Safety
-/// `eb`, `spec`, and `o` must be valid pointers; `rdim` may be null.
 pub unsafe extern "C" fn sift_agg_preagg_elem_bind_init(
     eb: *mut CSiftPreaggElemBind,
     spec: *const c_void,
@@ -32,17 +24,14 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_init(
     range_leaf: c_int,
     npred: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if eb.is_null() || o.is_null() {
             return false;
         }
-
         ptr::write_bytes(eb, 0, 1);
         (*eb).vq_month_dim = -1;
         (*eb).range_month_dim = -1;
         (*eb).month_key_dim = -1;
-
         let ebr = &mut *eb;
         ebr.pred_dim = host_alloc_in(
             ptr::null_mut(),
@@ -70,19 +59,12 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_init(
         true
     }
 }
-
-/// Extracts the calendar month id from cell `grp`'s dimension `dim` (`sift_agg_preagg_cell_month`).
-///
-/// # Safety
-/// `cd` and `grp` must be valid pointers with `0 <= dim < SIFT_PREAGG_MAX_DIMS`.
 pub unsafe extern "C" fn sift_agg_preagg_cell_month(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     dim: c_int,
 ) -> i32 {
     let d = dim as usize;
-    // SAFETY: `cd` and `grp` are valid.
-    // SAFETY: `cd` is valid.
     let (key, kind) = unsafe { ((*grp).keys[d], (*cd).dim_kind[d]) };
     if kind == SIFT_PDIM_MONTH {
         key as i32
@@ -92,9 +74,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cell_month(
         pag_date_month(pag_floor_div(key, SIFT_DATEBIN_DAY) as i32)
     }
 }
-
 const CAL_VAL_CACHE_LEN: usize = 32;
-
 #[derive(Copy, Clone)]
 struct CalValCacheEntry {
     key: i64,
@@ -104,7 +84,6 @@ struct CalValCacheEntry {
     kind_ds: u8,
     state: u8, // 0 = empty, 1 = None, 2 = non-finite, 3 = finite (`d0` valid)
 }
-
 impl CalValCacheEntry {
     const fn empty() -> Self {
         Self {
@@ -117,13 +96,10 @@ impl CalValCacheEntry {
         }
     }
 }
-
 thread_local! {
-    /// Direct-mapped pure-math cache for `(key, stride, kind, date_source) -> (trunc_ts, d0)`.
     static CAL_VAL_CACHE: RefCell<[CalValCacheEntry; CAL_VAL_CACHE_LEN]> =
         const { RefCell::new([CalValCacheEntry::empty(); CAL_VAL_CACHE_LEN]) };
 }
-
 #[inline(never)]
 fn cal_value_compute_and_cache(
     slot: usize,
@@ -158,11 +134,6 @@ fn cal_value_compute_and_cache(
     });
     (state, trunc_ts, d0)
 }
-
-/// Fast inline helper for `sift_agg_preagg_cal_value`.
-///
-/// # Safety
-/// `cd`, `grp`, and `out` must be valid pointers.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cal_value_inner(
@@ -175,7 +146,6 @@ pub(crate) unsafe fn cal_value_inner(
     check_tz: bool,
     out: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cd.is_null() || grp.is_null() || out.is_null() || dim < 0 {
             return false;
@@ -222,12 +192,6 @@ pub(crate) unsafe fn cal_value_inner(
         true
     }
 }
-
-/// Computes the truncated calendar value for cell `grp` on dimension `dim`
-/// (`sift_agg_preagg_cal_value`).
-///
-/// # Safety
-/// `cd`, `grp`, and `out` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_cal_value(
     cd: *const CSiftPreaggCubeDesc,
@@ -239,15 +203,8 @@ pub unsafe extern "C" fn sift_agg_preagg_cal_value(
     check_tz: bool,
     out: *mut i64,
 ) -> bool {
-    // SAFETY: forwards to `cal_value_inner`.
     unsafe { cal_value_inner(cd, grp, dim, stride, typid, date_source, check_tz, out) }
 }
-
-/// Evaluates a date comparison predicate against whole calendar month `month_id`
-/// (`sift_agg_preagg_month_pred_verdict`).
-///
-/// # Safety
-/// `p` must be a valid `SiftColPred` pointer.
 pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
     p: *const SiftColPred,
     month_id: i32,
@@ -257,10 +214,8 @@ pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
     }
     let lo = i64::from(pag_month_first_day(month_id));
     let hi = i64::from(pag_month_first_day(month_id + 1)) - 1;
-    // SAFETY: `p` is non-null.
     let pr = unsafe { &*p };
     let c = if pr.nvals > 0 && !pr.vals.is_null() {
-        // SAFETY: `pr.vals[0]` holds integer date value.
         unsafe { (*pr.vals).v.i }
     } else {
         0
@@ -305,11 +260,6 @@ pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
         _ => ZoneVerdict::ZMaybe,
     }
 }
-
-/// Finds the finest refining calendar dimension for `phys_leaf` (`sift_agg_preagg_find_cal_dim`).
-///
-/// # Safety
-/// `o` and `cd` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_preagg_find_cal_dim(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -319,87 +269,78 @@ pub unsafe extern "C" fn sift_agg_preagg_find_cal_dim(
     origin: i64,
     date_source: bool,
 ) -> c_int {
-    if cd.is_null() || phys_leaf < 0 {
-        return -1;
-    }
-    // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
-    let mut best = -1i32;
-    let mut best_rank = 99i32;
-
-    for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
-        let kind = cdr.dim_kind[d];
-        let rank = cal_dim_rank(kind);
-        if c_int::from(cdr.dim_leaf[d]) != phys_leaf || rank >= best_rank {
-            continue;
+    unsafe {
+        if cd.is_null() || phys_leaf < 0 {
+            return -1;
         }
-        let ok = if kind == SIFT_PDIM_INT64 {
-            if raw_leaf >= 0 && !o.is_null() {
-                // SAFETY: `o.schema.cols[raw_leaf]` is valid.
-                let t = unsafe { (*(*(*o).schema).cols.add(raw_leaf as usize)).col_type };
-                if date_source {
-                    t == SIFT_COLT_DATE
-                } else {
-                    t == SIFT_COLT_TIMESTAMP || t == SIFT_COLT_TIMESTAMPTZ
-                }
-            } else {
-                date_source
+        let cdr = &*cd;
+        let (mut best, mut best_rank) = (-1i32, 99i32);
+        for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
+            let kind = cdr.dim_kind[d];
+            let rank = cal_dim_rank(kind);
+            if c_int::from(cdr.dim_leaf[d]) != phys_leaf || rank >= best_rank {
+                continue;
             }
-        } else if kind == SIFT_PDIM_MONTH {
-            date_source && origin == 0 && trunc_refines(SIFT_DATEBIN_MONTH, target_stride)
-        } else {
-            let stride = trunc_stride(kind);
-            stride != 0
-                && trunc_is_date(kind) == date_source
-                && trunc_refines(stride, target_stride)
-                && (origin == 0 || (stride > 0 && target_stride > 0 && origin % stride == 0))
-        };
-        if ok {
-            best = d as i32;
-            best_rank = rank;
+            let ok = if kind == SIFT_PDIM_INT64 {
+                if raw_leaf >= 0 && !o.is_null() {
+                    let t = (*(*(*o).schema).cols.add(raw_leaf as usize)).col_type;
+                    if date_source {
+                        t == SIFT_COLT_DATE
+                    } else {
+                        t == SIFT_COLT_TIMESTAMP || t == SIFT_COLT_TIMESTAMPTZ
+                    }
+                } else {
+                    date_source
+                }
+            } else if kind == SIFT_PDIM_MONTH {
+                date_source && origin == 0 && trunc_refines(SIFT_DATEBIN_MONTH, target_stride)
+            } else {
+                let stride = trunc_stride(kind);
+                stride != 0
+                    && trunc_is_date(kind) == date_source
+                    && trunc_refines(stride, target_stride)
+                    && (origin == 0 || (stride > 0 && target_stride > 0 && origin % stride == 0))
+            };
+            if ok {
+                best = d as i32;
+                best_rank = rank;
+            }
         }
+        best
     }
-    best
 }
-
 pub(super) fn vqual_cell_verdict(
     vq: &CSiftPreaggVqual,
     cd: &CSiftPreaggCubeDesc,
     grp: &CSiftPreaggGroupHdr,
     dim: c_int,
 ) -> ZoneVerdict {
-    let d = dim as usize;
-    let kind = cd.dim_kind[d];
-    if is_date_day_dim(kind) {
-        if kind == SIFT_PDIM_DATE_DAY && !ts_finite(grp.keys[d]) {
-            return ZoneVerdict::ZMaybe;
-        }
-        let day = cell_day(cd, grp, d);
-        if day == i32::MIN || day == i32::MAX {
-            return ZoneVerdict::ZMaybe;
-        }
-        let day64 = i64::from(day);
-        for s in 0..vq.nspans.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
-            if day64 >= vq.lo[s] && day64 <= vq.hi[s] {
-                return ZoneVerdict::ZAll;
+    unsafe {
+        let d = dim as usize;
+        let kind = cd.dim_kind[d];
+        if is_date_day_dim(kind) {
+            if kind == SIFT_PDIM_DATE_DAY && !ts_finite(grp.keys[d]) {
+                return ZoneVerdict::ZMaybe;
             }
+            let day = cell_day(cd, grp, d);
+            if day == i32::MIN || day == i32::MAX {
+                return ZoneVerdict::ZMaybe;
+            }
+            let day64 = i64::from(day);
+            for s in 0..vq.nspans.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
+                if day64 >= vq.lo[s] && day64 <= vq.hi[s] {
+                    return ZoneVerdict::ZAll;
+                }
+            }
+            return ZoneVerdict::ZNone;
         }
-        return ZoneVerdict::ZNone;
+        if kind == SIFT_PDIM_DATE_MONTH && !ts_finite(grp.keys[d]) {
+            return ZoneVerdict::ZMaybe;
+        }
+        let mid = sift_agg_preagg_cell_month(cd, grp, dim);
+        sift_agg_preagg_vqual_month(ptr::from_ref(vq).cast::<c_void>(), mid)
     }
-    if kind == SIFT_PDIM_DATE_MONTH && !ts_finite(grp.keys[d]) {
-        return ZoneVerdict::ZMaybe;
-    }
-    // SAFETY: `cd` and `grp` are valid references.
-    let mid = unsafe { sift_agg_preagg_cell_month(cd, grp, dim) };
-    // SAFETY: `vq` is valid.
-    unsafe { sift_agg_preagg_vqual_month(ptr::from_ref(vq).cast::<c_void>(), mid) }
 }
-
-/// Binds predicates, calendar keys, range dim, and vqual dims onto cube `cd`
-/// (`sift_agg_preagg_elem_bind_cube`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_elem_bind_cube`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
     o: *const CSiftF2GranOffer,
@@ -412,14 +353,12 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
     eb: *mut CSiftPreaggElemBind,
     score_io: *mut c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() || cd.is_null() || pbind.is_null() || eb.is_null() || score_io.is_null() {
             return;
         }
         let (or, cdr, pbr, ebr) = (&*o, &*cd, &*pbind, &mut *eb);
         let score = &mut *score_io;
-
         let target_stride = if ebr.cal_stride != 0 {
             ebr.cal_stride
         } else {
@@ -432,7 +371,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
         };
         let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let cols = (*or.schema).cols;
-
         for k in 0..npred.max(0) as usize {
             *ebr.pred_dim.add(k) = -1;
             let nf_set = *pbr.pred_nf_dim.add(k) >= 0;
@@ -486,10 +424,8 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
                 };
             }
         }
-
         ebr.range_month_dim = if range_leaf >= 0 {
             let rphys = or.offer_leaf(range_leaf);
-
             sift_agg_preagg_find_cal_dim(o, cd, range_leaf, rphys, SIFT_DATEBIN_MONTH, 0, true)
         } else {
             -1
@@ -501,10 +437,8 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
         {
             *score += 50;
         }
-
         ebr.month_key_dim = if month_leaf >= 0 {
             let mphys = or.offer_leaf(month_leaf);
-
             sift_agg_preagg_find_cal_dim(o, cd, month_leaf, mphys, target_stride, 0, date_source)
         } else {
             -1
@@ -512,7 +446,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
         if month_leaf >= 0 && ebr.month_key_dim < 0 {
             *score += 50;
         }
-
         if !ebr.vq.is_null() {
             let vqr = &*ebr.vq;
             ebr.vq_month_dim = if !vqr.always_true && !ebr.vq_implied && vqr.vartype == DATEOID {
@@ -563,12 +496,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
         }
     }
 }
-
-/// Checks whether a missing calendar key dimension is constant over the granule's zone
-/// (`sift_agg_preagg_elem_cal_ok`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_elem_cal_ok`.
 pub unsafe extern "C" fn sift_agg_preagg_elem_cal_ok(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
@@ -578,13 +505,11 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_cal_ok(
     has_const_month: *mut bool,
     const_month: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() || pbind.is_null() || eb.is_null() {
             return false;
         }
         let (or, pbr, ebr) = (&*o, &*pbind, &mut *eb);
-
         if month_leaf < 0 || ebr.month_key_dim >= 0 {
             return true;
         }
@@ -621,8 +546,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_cal_ok(
         } else {
             true
         };
-        let zmin = z.min_bits as i64;
-        let zmax = z.max_bits as i64;
+        let (zmin, zmax) = (z.min_bits as i64, z.max_bits as i64);
         let (ts0, ts1) = if date_source {
             if zmin < SIFT_PAG_MONTH_DAY_MIN || zmax > SIFT_PAG_MONTH_DAY_MAX {
                 return false;

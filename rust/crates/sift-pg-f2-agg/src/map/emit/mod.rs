@@ -1,26 +1,8 @@
-//! Direct C-ABI FFI cutover for `src/col/f2/agg/map_preagg_emit.c`
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::{emit_cost, contract_emit}`.
-
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cell_count_get, sift_pg_map_eval_jexpr, sift_pg_map_gran_wire_len,
 };
 pub(crate) mod budget;
 pub(crate) mod part;
-
-pub use budget::*;
-pub(crate) use part::*;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_f2_agg::map_preagg::contract_emit::{
-    SIFT_PDIM_INT64, elem_cube_per_cell, elem_raw_budget,
-};
-use sift_f2_agg::map_preagg::emit_cost::{
-    map_match_fraction, map_read_spec_agg_masks, map_time_fraction,
-};
-use sift_vec::VEC_WORDS;
-
 use crate::common::{err_failed, err_status};
 pub(crate) use crate::map::abi::cube_info;
 use crate::map::abi::{CMapBind, CMapPreagg, SIFT_PREAGG_VQUAL_MAX_SPANS};
@@ -31,19 +13,28 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::soa::sift_agg_preagg_apply_pred_bound;
 pub(crate) use crate::preagg::soa::sift_agg_preagg_tighten_bound;
 use crate::two::star_read::CSiftPreaggReadSpec;
+pub use budget::*;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+pub(crate) use part::*;
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::map_preagg::contract_emit::{
+    SIFT_PDIM_INT64, elem_cube_per_cell, elem_raw_budget,
+};
+use sift_f2_agg::map_preagg::emit_cost::{
+    map_match_fraction, map_read_spec_agg_masks, map_time_fraction,
+};
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 pub(crate) use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-
+use sift_vec::VEC_WORDS;
 const SIFT_PREAGG_FILTERED_CELL_SHARE: f64 = 0.28;
 pub(crate) use crate::consts::SIFT_GVIS_PER_ROW;
 use crate::consts::{
     MJ_SRC_ATTR, MJ_SRC_KDIM, MJ_SRC_LDIM, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, SIFT_PSCOPE_NONE,
 };
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggGranCount {
@@ -51,18 +42,11 @@ pub struct CPreaggGranCount {
     pub min_block_cells: u16,
     pub prunable_dim_mask: u16,
 }
-
 use crate::map::cover::combine::zone_has_int_range;
-
-/// Direct C-ABI export of `sift_agg_map_dim_emit_prep`.
-///
-/// # Safety
-/// `m` must be a valid `SiftAggMapPreagg *`.
 pub(crate) unsafe fn sift_agg_map_dim_emit_prep(m: *mut CMapPreagg, n: u32) {
     if m.is_null() {
         return;
     }
-    // SAFETY: `m` and `m.u` are valid live scan state.
     unsafe {
         let mr = &mut *m;
         let em = &(*mr.u).em;
@@ -91,16 +75,10 @@ pub(crate) unsafe fn sift_agg_map_dim_emit_prep(m: *mut CMapPreagg, n: u32) {
         }
     }
 }
-
-/// Direct C-ABI export of `sift_agg_map_dim_build_keys`.
-///
-/// # Safety
-/// `m` must be a valid `SiftAggMapPreagg *`.
 pub(crate) unsafe fn sift_agg_map_dim_build_keys(m: *mut CMapPreagg, n: u32) {
     if m.is_null() {
         return;
     }
-    // SAFETY: `m`, `m.spec`, `m.u` are valid live scan state.
     unsafe {
         let mr = &mut *m;
         let em = &(*mr.u).em;
@@ -153,16 +131,10 @@ pub(crate) unsafe fn sift_agg_map_dim_build_keys(m: *mut CMapPreagg, n: u32) {
         }
     }
 }
-
-/// Direct C-ABI export of `sift_agg_map_dim_batch_reset`.
-///
-/// # Safety
-/// `m` must be a valid `SiftAggMapPreagg *`.
 pub unsafe fn sift_agg_map_dim_batch_reset(m: *mut CMapPreagg) {
     if m.is_null() {
         return;
     }
-    // SAFETY: `m` and `m.u` are valid live scan state.
     unsafe {
         let mr = &mut *m;
         let em = &(*mr.u).em;
@@ -192,62 +164,57 @@ pub unsafe fn sift_agg_map_dim_batch_reset(m: *mut CMapPreagg) {
         }
     }
 }
-
-/// Rust implementation of `sift_agg_map_dim_eval_jexpr`.
-///
-/// # Safety
-/// `m`, `bs`, and `err` must be valid.
 pub(crate) unsafe fn map_dim_eval_jexpr_rs(
     m: *mut CMapPreagg,
     bs: *const CSiftBatchSel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = {
-        let _f = || {
-            if m.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `m`, `m.u`, `bs` are valid.
-            unsafe {
-                let mr = &mut *m;
-                let em = &(*mr.u).em;
-                let dc = &mut mr.dim_ctx;
-                for j in 0..(dc.njexpr.max(0) as usize) {
-                    let mj = &mut dc.jexpr[j];
-                    let mut ins: [*const CSiftVec; 256] = [ptr::null(); 256];
-                    for (c, islot) in ins
-                        .iter_mut()
-                        .enumerate()
-                        .take(mj.nin.clamp(0, 256) as usize)
-                    {
-                        *islot = match mj.src_kind[c] {
-                            MJ_SRC_ATTR => *em.out.add(mj.pay[c] as usize),
-                            MJ_SRC_LDIM => ptr::addr_of!(dc.lvec[mj.pay[c] as usize]),
-                            MJ_SRC_KDIM => ptr::addr_of!(dc.kvec[mj.pay[c] as usize]),
-                            _ => ptr::addr_of!(mr.ev[0]),
-                        };
-                    }
-                    sift_pg_map_eval_jexpr(
-                        mj.pg,
-                        ins.as_ptr(),
-                        bs,
-                        ptr::addr_of_mut!(mj.out_vec).cast::<c_void>(),
-                        err,
-                    );
-                    return_on_error!(err, Ok(()));
-                    if !mj.is_jexpr {
-                        let dst_idx = (em.ncols + em.nel + mj.idx) as usize;
-                        *em.out.add(dst_idx) = ptr::addr_of_mut!(mj.out_vec);
+    unsafe {
+        let _ = {
+            let _f = || {
+                if m.is_null() {
+                    return Ok(());
+                }
+                {
+                    let mr = &mut *m;
+                    let em = &(*mr.u).em;
+                    let dc = &mut mr.dim_ctx;
+                    for j in 0..(dc.njexpr.max(0) as usize) {
+                        let mj = &mut dc.jexpr[j];
+                        let mut ins: [*const CSiftVec; 256] = [ptr::null(); 256];
+                        for (c, islot) in ins
+                            .iter_mut()
+                            .enumerate()
+                            .take(mj.nin.clamp(0, 256) as usize)
+                        {
+                            *islot = match mj.src_kind[c] {
+                                MJ_SRC_ATTR => *em.out.add(mj.pay[c] as usize),
+                                MJ_SRC_LDIM => ptr::addr_of!(dc.lvec[mj.pay[c] as usize]),
+                                MJ_SRC_KDIM => ptr::addr_of!(dc.kvec[mj.pay[c] as usize]),
+                                _ => ptr::addr_of!(mr.ev[0]),
+                            };
+                        }
+                        sift_pg_map_eval_jexpr(
+                            mj.pg,
+                            ins.as_ptr(),
+                            bs,
+                            ptr::addr_of_mut!(mj.out_vec).cast::<c_void>(),
+                            err,
+                        );
+                        return_on_error!(err, Ok(()));
+                        if !mj.is_jexpr {
+                            let dst_idx = (em.ncols + em.nel + mj.idx) as usize;
+                            *em.out.add(dst_idx) = ptr::addr_of_mut!(mj.out_vec);
+                        }
                     }
                 }
-            }
-            Ok(())
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    err_status(err)
+        err_status(err)
+    }
 }
-
 fn apply_time_spans_impl(
     m: &mut CMapPreagg,
     cd: &CSiftPreaggCubeDesc,
@@ -263,11 +230,9 @@ fn apply_time_spans_impl(
     let kind = u32::from(cd.dim_kind[d as usize]);
     let mut all_lo = i64::MAX;
     let mut all_hi = i64::MIN;
-    // SAFETY: `m` is valid and `span_lo/span_hi` hold `SIFT_PREAGG_VQUAL_MAX_SPANS` elements.
     unsafe {
         for s in 0..ns {
-            let mut lo = 0i64;
-            let mut hi = 0i64;
+            let (mut lo, mut hi) = (0i64, 0i64);
             if !sift_agg_preagg_date_span_to_dim(kind, src_lo[s], src_hi[s], &mut lo, &mut hi) {
                 return;
             }
@@ -285,7 +250,6 @@ fn apply_time_spans_impl(
         }
     }
 }
-
 pub(crate) unsafe fn map_time_frac_impl(
     m: *mut CMapPreagg,
     pb: *const CMapBind,
@@ -293,7 +257,6 @@ pub(crate) unsafe fn map_time_frac_impl(
     use_gran_zone: bool,
     err: *mut SiftErrBuf,
 ) -> (f64, bool) {
-    // SAFETY: `m`, `pb` (if non-null), and `o` are live.
     unsafe {
         let vq = if !pb.is_null() {
             (*pb).eb.vq
@@ -326,8 +289,7 @@ pub(crate) unsafe fn map_time_frac_impl(
         } else {
             return (1.0, false);
         }
-        let mut z = SiftZone::default();
-        let mut has_z = false;
+        let (mut z, mut has_z) = (SiftZone::default(), false);
         if !o.gd.is_null() && !pb.is_null() && !(*pb).eb.vq_zones.is_null() {
             let vz = &*(*pb).eb.vq_zones.add(o.g as usize);
             if zone_has_int_range(vz) {
@@ -355,14 +317,12 @@ pub(crate) unsafe fn map_time_frac_impl(
         )
     }
 }
-
 pub(crate) unsafe fn map_match_frac_impl(
     m: *mut CMapPreagg,
     pb: *const CMapBind,
     o: &CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> f64 {
-    // SAFETY: `m` and `o` are live.
     unsafe {
         let (tf, _) = map_time_frac_impl(m, pb, o, true, err);
         return_on_error!(err, 1.0);
@@ -387,11 +347,6 @@ pub(crate) unsafe fn map_match_frac_impl(
         )
     }
 }
-
-/// Rust implementation of `sift_agg_map_build_read_spec`.
-///
-/// # Safety
-/// All pointers match `sift_agg_map_build_read_spec`.
 pub(crate) unsafe fn map_build_read_spec_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -404,7 +359,6 @@ pub(crate) unsafe fn map_build_read_spec_rs(
             if m.is_null() || o.is_null() || cd.is_null() || spec.is_null() {
                 return Ok(());
             }
-            // SAFETY: pointers checked non-null.
             unsafe {
                 let mr = &mut *m;
                 let or = &*o;
@@ -653,7 +607,6 @@ pub(crate) unsafe fn map_build_read_spec_rs(
     };
     err_status(err)
 }
-
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_force_agg, sift_pg_map_list_len, sift_pg_map_veto_has_cost_exceeds,
 };

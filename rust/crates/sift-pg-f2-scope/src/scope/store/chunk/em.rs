@@ -1,36 +1,22 @@
-//! Live Rust FFI implementation replacing `src/col/f2/scope/chunk_em.c`.
-
+use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
+use crate::scope::store::chunk::planes_io::{
+    bytes_read, le_u16, le_u32, le_u64, sift_f2b_hook_chunk_stats_add, sift_f2b_hook_cow_has_range,
+    sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow, sift_f2b_hook_write_meta,
+};
+use crate::scope::store::{
+    CScopeEmSpan, CSiftScopeEntityMonthEntry, CSiftScopeSection, SEC_SCOPE_COW_CHUNK,
+    SEC_SCOPE_COW_EM, SIFT_SCOPE_CHUNK_BYTES,
+};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_f2_scope_store::chunk_wire::{ScopeEmSpan, decode_em_span};
 use sift_host::SiftError;
-
-use crate::scope::store::CScopeEmSpan;
-use crate::scope::store::CSiftScopeEntityMonthEntry;
-use crate::scope::store::CSiftScopeSection;
-use crate::scope::store::SEC_SCOPE_COW_CHUNK;
-use crate::scope::store::SEC_SCOPE_COW_EM;
-use crate::scope::store::SIFT_SCOPE_CHUNK_BYTES;
-use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
-use crate::scope::store::chunk::planes_io::bytes_read;
-use crate::scope::store::chunk::planes_io::le_u16;
-use crate::scope::store::chunk::planes_io::le_u32;
-use crate::scope::store::chunk::planes_io::le_u64;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_chunk_stats_add;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_cow_has_range;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_ctree_em_info;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_ctree_has_cow;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_meta;
-
 const EM_MEMBER_RANGE: u64 = 64;
 const EM_ENTRY_SIZE: usize = size_of::<CSiftScopeEntityMonthEntry>();
 const EM_ENTRY_WINDOW: u32 = (SIFT_SCOPE_CHUNK_BYTES / EM_ENTRY_SIZE) as u32;
 const SIFT_SCOPE_BULK_LEVEL: i32 = 3;
-
 /* ---- chunk_em.c ---- */
-
 #[inline]
 fn wire_put_var(dst: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
@@ -39,17 +25,14 @@ fn wire_put_var(dst: &mut Vec<u8>, mut v: u64) {
     }
     dst.push(v as u8);
 }
-
 #[inline]
 fn wire_zig(v: i64) -> u64 {
     ((v as u64) << 1) ^ ((v >> 63) as u64)
 }
-
 #[inline]
 fn member_range(member: i64) -> u64 {
     ((member as u64) ^ (1u64 << 63)) / EM_MEMBER_RANGE
 }
-
 struct EmPackCtx<'a> {
     raw: *const CSiftScopeSection,
     old_ctree: *mut c_void,
@@ -66,28 +49,23 @@ struct EmPackCtx<'a> {
     tag: u16,
     spans: Vec<CScopeEmSpan>,
 }
-
 impl<'a> EmPackCtx<'a> {
     fn out_len(&self) -> u64 {
         let mut len = 0u64;
         let mut hm = false;
         let mut hmr = false;
         let mut rr = false;
-        // SAFETY: `self.out` is a valid `SiftScopeWrite *`.
         unsafe { sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr) };
         len
     }
-
     fn out_has_mark_reused(&self) -> bool {
         let mut len = 0u64;
         let mut hm = false;
         let mut hmr = false;
         let mut rr = false;
-        // SAFETY: `self.out` is a valid `SiftScopeWrite *`.
         unsafe { sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr) };
         hmr
     }
-
     fn old_span_at(
         &self,
         old_raw_off: u64,
@@ -102,7 +80,6 @@ impl<'a> EmPackCtx<'a> {
             None
         }
     }
-
     fn old_entry_by_cube(&self, old_cube_base: u64, raw_len: u32) -> Option<CScopeEmSpan> {
         if self.old_ent_lo >= self.old_ent_hi {
             return None;
@@ -116,7 +93,6 @@ impl<'a> EmPackCtx<'a> {
             None
         }
     }
-
     fn try_reuse_span(
         &mut self,
         old_s: Option<CScopeEmSpan>,
@@ -146,7 +122,6 @@ impl<'a> EmPackCtx<'a> {
         });
         Ok(true)
     }
-
     fn emit_span(
         &mut self,
         raw_off: u64,
@@ -203,7 +178,6 @@ impl<'a> EmPackCtx<'a> {
         sift_f2b_hook_chunk_stats_add(2, 1);
         Ok(())
     }
-
     fn find_source(&self, off: u64, len: u64) -> Option<u64> {
         if self.old_ctree.is_null() || self.old_spans.is_empty() {
             return None;
@@ -212,7 +186,6 @@ impl<'a> EmPackCtx<'a> {
             crate::cube::pool::sift_scpool_find_source(self.raw.cast(), off, len, self.old_ctree)
         }
     }
-
     fn emit_raw(&mut self, mut lo: u64, hi: u64, is_cube: bool) -> Result<(), SiftError> {
         let max_step = (16 * SIFT_SCOPE_CHUNK_BYTES) as u64;
         while lo < hi {
@@ -234,7 +207,6 @@ impl<'a> EmPackCtx<'a> {
         }
         Ok(())
     }
-
     fn entry_at(
         &self,
         entries_off: u64,
@@ -257,7 +229,6 @@ impl<'a> EmPackCtx<'a> {
             part_slot: le_u32(&buf, 28),
         })
     }
-
     fn check_or_mark_old(&self, old_s: &CScopeEmSpan, mark: bool) -> Result<bool, SiftError> {
         let abs_off = self.old_em_off + old_s.blob_off;
         let len = u64::from(old_s.blob_len);
@@ -267,22 +238,11 @@ impl<'a> EmPackCtx<'a> {
             );
         }
         let mut ok = false;
-        crate::scope::store::call_eb(|eb| {
-            // SAFETY: `sift_f2b_hook_cow_has_range` guards the C call in `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_cow_has_range(
-                    self.old_ctree.cast(),
-                    abs_off,
-                    len,
-                    self.tag,
-                    &mut ok,
-                    eb,
-                )
-            }
+        crate::scope::store::call_eb(|eb| unsafe {
+            sift_f2b_hook_cow_has_range(self.old_ctree.cast(), abs_off, len, self.tag, &mut ok, eb)
         })?;
         Ok(ok)
     }
-
     fn encode_em_entry(
         encoded: &mut Vec<u8>,
         e: CSiftScopeEntityMonthEntry,
@@ -297,7 +257,6 @@ impl<'a> EmPackCtx<'a> {
         *member = cur;
         *month = i64::from(e.month_id);
     }
-
     fn emit_entries(
         &mut self,
         cubes_off: u64,
@@ -362,7 +321,6 @@ impl<'a> EmPackCtx<'a> {
         }
         Ok(())
     }
-
     fn try_reuse_whole_em(&mut self, section_len: u64) -> Result<bool, SiftError> {
         if self.old_ctree.is_null()
             || !self.old_has_cow
@@ -412,7 +370,6 @@ impl<'a> EmPackCtx<'a> {
         }
         Ok(true)
     }
-
     fn finish(
         &mut self,
         mut entries_end: u64,
@@ -446,11 +403,6 @@ impl<'a> EmPackCtx<'a> {
         Ok(self.out_len() - self.packed_start)
     }
 }
-
-/// Replaces `sift_scope_em_pack` (`src/col/f2/scope/chunk_em.c`).
-///
-/// # Safety
-/// `raw`, `out`, `bytes_out` must be valid pointers; `old_ctree` may be null.
 pub(crate) unsafe fn sift_rs_f2b_em_pack(
     raw: *const CSiftScopeSection,
     start: u64,
@@ -461,11 +413,8 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     bytes_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut old_em_start = 0u64;
-        let mut old_em_off = 0u64;
-        let mut old_spans_ptr = ptr::null();
+        let (mut old_em_start, mut old_em_off, mut old_spans_ptr) = (0u64, 0u64, ptr::null());
         let mut old_nspans = 0u32;
         let old_has_cow = if !old_ctree.is_null() {
             sift_f2b_hook_ctree_em_info(
@@ -484,13 +433,8 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         } else {
             &[]
         };
-        let mut packed_start = 0u64;
-        let mut hm = false;
-        let mut hmr = false;
-        let mut rr = false;
-
+        let (mut packed_start, mut hm, mut hmr, mut rr) = (0u64, false, false, false);
         sift_f2b_hook_write_meta(out, &mut packed_start, &mut hm, &mut hmr, &mut rr);
-
         let mut ctx = EmPackCtx {
             raw,
             old_ctree,
@@ -528,9 +472,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         let nentries = le_u32(&hdr, 4);
         let entries_off = le_u64(&hdr, 24);
         let cubes_off = le_u64(&hdr, 32);
-        let mut cube_start = 0u64;
-        let mut cubes_end = 0u64;
-        let mut range = 0u64;
+        let (mut cube_start, mut cubes_end, mut range) = (0u64, 0u64, 0u64);
         for i in 0..nentries {
             let e = ctx.entry_at(entries_off, i)?;
             let bucket = member_range(e.entity_id);
@@ -554,19 +496,11 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         Ok(())
     }
 }
-
-/// Replaces `sift_scope_em_decode` (`src/col/f2/scope/chunk_em.c`) directly via
-/// `sift_f2_scope_store::chunk_wire::decode_em_span`.
-///
-/// # Safety
-/// `s`, `encoded` (`s.encoded_len` bytes), and `entries` (`s.raw_len / 32` entries)
-/// must be valid pointers.
 pub unsafe fn sift_scope_em_decode(
     s: *const CScopeEmSpan,
     encoded: *const u8,
     entries: *mut CSiftScopeEntityMonthEntry,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || (encoded.is_null() && entries.is_null()) {
             return false;

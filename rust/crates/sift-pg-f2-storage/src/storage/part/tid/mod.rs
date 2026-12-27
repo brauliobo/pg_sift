@@ -1,17 +1,3 @@
-//! Live C-ABI cutover for `src/col/f2/tid/dir.c` and `src/col/f2/tid/hash.c`,
-//! backed by `sift_f2_part::tid`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_part::tid::{
-    SIFT_TID_HASH_FLAG_RPACK, SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_MIN_ROWS, SIFT_TID_HASH_V2_LOAD,
-    SIFT_TID_HASH_VER_V2, SIFT_TID_HASH_VER_V3, TidHashHdr, TidHashSlotV2, TidHashSlotV3,
-    tid_hash_bucket, tid_hash_fp, tid_hash_log2,
-};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CGranuleDesc, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_TID_HASH, SIFT_GRANULE_ROWS, pg_alloc,
@@ -24,35 +10,34 @@ use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftRows};
 use crate::f2::storage::common::{
     corrupt_data_err, corrupt_err, err_from_buf, oom_err, unsupported_err,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::sync::atomic::{AtomicU64, Ordering};
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_part::tid::{
+    SIFT_TID_HASH_FLAG_RPACK, SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_MIN_ROWS, SIFT_TID_HASH_V2_LOAD,
+    SIFT_TID_HASH_VER_V2, SIFT_TID_HASH_VER_V3, TidHashHdr, TidHashSlotV2, TidHashSlotV3,
+    tid_hash_bucket, tid_hash_fp, tid_hash_log2,
+};
 const GRANULE_BITS: u32 = 16;
 const GRANULE_MASK: u64 = (1u64 << GRANULE_BITS) - 1;
 const CHECK_CHUNK: usize = 2048;
-
 #[repr(C)]
 struct CTidDir {
     n: u64,
     entry: *mut u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTidHashHit {
     pub row_idx: u32,
     pub granule_id: u32,
 }
-
-pub use sift_pg_col::host::types::CTidHashBuild;
-
 pub use crate::f2::storage::l0::del::delete::CTidHashProbe;
-
+pub use sift_pg_col::host::types::CTidHashBuild;
 pub use sift_pg_table::types::CTidHashMatchFn;
-
 static TID_HASH_LOOKUPS: AtomicU64 = AtomicU64::new(0);
 static TID_HASH_GRANULES: AtomicU64 = AtomicU64::new(0);
-
-/// Reads and optionally resets TID hash lookup stats for `sift_test_f2_tid_hash_stats`.
-///
 #[cfg(feature = "testing")]
 pub(crate) fn sift_rs_tid_hash_stats(reset: bool, lookups_out: &mut u64, granules_out: &mut u64) {
     let l = TID_HASH_LOOKUPS.load(Ordering::Relaxed);
@@ -64,17 +49,13 @@ pub(crate) fn sift_rs_tid_hash_stats(reset: bool, lookups_out: &mut u64, granule
     *lookups_out = l;
     *granules_out = g;
 }
-
 #[inline]
 unsafe fn restore_offsets(start: *mut u32, nb: u32) {
-    // SAFETY: `start` has `nb + 1` u32 entries.
     unsafe {
         ptr::copy(start, start.add(1), nb as usize);
         *start = 0;
     }
 }
-
-/// Returns byte size of one TID hash slot for `version`.
 pub fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
     if version == SIFT_TID_HASH_VER_V3 {
         core::mem::size_of::<TidHashSlotV3>() as u64
@@ -82,16 +63,12 @@ pub fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
         core::mem::size_of::<TidHashSlotV2>() as u64
     }
 }
-
-/// # Safety
-/// `len` is writable.
 pub unsafe fn sift_tid_hash_alloc(
     nrows: u64,
     ng: u32,
     rpack: bool,
     len: *mut u64,
 ) -> *mut TidHashHdr {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let log2_buckets = tid_hash_log2(nrows, SIFT_TID_HASH_V2_LOAD).min(30);
         let nb = 1u64 << log2_buckets;
@@ -121,16 +98,11 @@ pub unsafe fn sift_tid_hash_alloc(
             log2_buckets,
             nrows: nrows as u32,
         };
-
         ptr::write(hdr, h);
         ptr::write_bytes(hdr.add(1).cast::<u8>(), 0, start_bytes as usize);
-
         hdr
     }
 }
-
-/// # Safety
-/// `rows`, `gstart`, and `len` are valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_build(
     rows: *const c_void,
@@ -140,16 +112,12 @@ pub unsafe extern "C" fn sift_tid_hash_build(
     rpack: bool,
     len: *mut u64,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rows.is_null() || gstart.is_null() || ng <= 0 {
             return ptr::null_mut();
         }
         let r = &*rows.cast::<CSiftRows>();
-        let nrows = r.nrows;
-        let tids_ptr = r.tid;
-        let nsort = r.nsort;
-        let ncol_ids = r.ncol_ids;
+        let (nrows, tids_ptr, nsort, ncol_ids) = (r.nrows, r.tid, r.nsort, r.ncol_ids);
         if level == 0
             || (nsort == 0 && !rpack)
             || ncol_ids == 0
@@ -186,7 +154,6 @@ pub unsafe extern "C" fn sift_tid_hash_build(
                 .skip(gs[g] as usize)
             {
                 let b = tid_hash_bucket(tid, h.log2_buckets) as usize;
-
                 push_tid_slot(
                     is_v3,
                     start,
@@ -202,7 +169,6 @@ pub unsafe extern "C" fn sift_tid_hash_build(
         hdr.cast::<c_char>()
     }
 }
-
 #[inline]
 unsafe fn push_tid_slot(
     is_v3: bool,
@@ -213,7 +179,6 @@ unsafe fn push_tid_slot(
     granule_id: u32,
     fp16: u16,
 ) {
-    // SAFETY: `bucket < nb` and `pos < total_rows`; `slots_base` is aligned to `TidHashSlotV{2,3}`.
     unsafe {
         let pos = *start.add(bucket) as usize;
         *start.add(bucket) = (pos + 1) as u32;
@@ -239,9 +204,6 @@ unsafe fn push_tid_slot(
         }
     }
 }
-
-/// # Safety
-/// `b` and `len` are writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_build_begin(
     b: *mut CTidHashBuild,
@@ -249,7 +211,6 @@ pub unsafe extern "C" fn sift_tid_hash_build_begin(
     ng: u32,
     len: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hdr = sift_tid_hash_alloc(nrows, ng, false, len);
         let cap = (nrows.max(1)) as usize;
@@ -268,19 +229,14 @@ pub unsafe extern "C" fn sift_tid_hash_build_begin(
             &mut eb,
         )
         .cast::<u16>();
-
         (*b).hdr = hdr;
         (*b).bkt = bkt;
         (*b).fp = fp;
         (*b).pos = 0;
     }
 }
-
-/// # Safety
-/// `b` is initialized and `tids` holds `n` readable u64s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *const u64, n: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() || tids.is_null() || n == 0 {
             return;
@@ -294,25 +250,19 @@ pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *c
         for &tid in ts {
             let p = br.pos as usize;
             let bkt = tid_hash_bucket(tid, log2_b);
-
             *br.bkt.add(p) = bkt;
             *br.fp.add(p) = tid_hash_fp(tid);
             *start.add((bkt + 1) as usize) += 1;
-
             br.pos += 1;
         }
     }
 }
-
-/// # Safety
-/// `b` is initialized and `dir` holds `ng` readable `SiftGranuleDesc`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_build_end(
     b: *mut CTidHashBuild,
     dir: *const CGranuleDesc,
     ng: u32,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let br = &mut *b;
         let h = *br.hdr;
@@ -331,66 +281,58 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
         for (g, gd) in gslice.iter().enumerate() {
             for p in gd.row_base..(gd.row_base + u64::from(gd.nrows)) {
                 let (bk, fp) = (*br.bkt.add(p as usize) as usize, *br.fp.add(p as usize));
-
                 push_tid_slot(is_v3, start, slots_base, bk, p as u32, g as u32, fp);
             }
         }
-
         pg_free(br.bkt.cast::<c_void>());
         pg_free(br.fp.cast::<c_void>());
         restore_offsets(start, nb);
-
         br.hdr.cast::<c_char>()
     }
 }
-
 unsafe fn read_hdr_impl(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     se: *const CSecDirEntry,
     nrows: u64,
 ) -> Result<TidHashHdr, sift_host::SiftError> {
-    if se.is_null() {
-        return Err(corrupt_err("sift: a part lacks its address hash directory"));
-    }
-    let mut hdr = TidHashHdr::default();
     unsafe {
-        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+        if se.is_null() {
+            return Err(corrupt_err("sift: a part lacks its address hash directory"));
+        }
+        let mut hdr = TidHashHdr::default();
+        (crate::f2::storage::part::base::read::part_read_section_bytes_impl(
             rel,
             part,
             se,
             0,
             core::mem::size_of::<TidHashHdr>() as u64,
             (&raw mut hdr).cast::<c_void>(),
-        )
-    }?;
-    if hdr.magic == SIFT_TID_HASH_MAGIC && hdr.version == 1 {
-        return Err(unsupported_err(
-            "sift: TID hash v1 is retired",
-            "REINDEX the index to rebuild it in Format 2.3.",
-        ));
+        ))?;
+        if hdr.magic == SIFT_TID_HASH_MAGIC && hdr.version == 1 {
+            return Err(unsupported_err(
+                "sift: TID hash v1 is retired",
+                "REINDEX the index to rebuild it in Format 2.3.",
+            ));
+        }
+        let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
+        let expect_len = (core::mem::size_of::<TidHashHdr>() as u64)
+            + ((1u64 << hdr.log2_buckets.min(31)) + 1) * 4
+            + nrows * slot_bytes;
+        if hdr.magic != SIFT_TID_HASH_MAGIC
+            || (hdr.version != SIFT_TID_HASH_VER_V2 && hdr.version != SIFT_TID_HASH_VER_V3)
+            || u64::from(hdr.nrows) != nrows
+            || hdr.log2_buckets == 0
+            || hdr.log2_buckets > 30
+            || { (*se).len } != expect_len
+        {
+            return Err(corrupt_err(
+                "sift: an address hash directory is not the size of its part",
+            ));
+        }
+        Ok(hdr)
     }
-    let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
-    let expect_len = (core::mem::size_of::<TidHashHdr>() as u64)
-        + ((1u64 << hdr.log2_buckets.min(31)) + 1) * 4
-        + nrows * slot_bytes;
-    if hdr.magic != SIFT_TID_HASH_MAGIC
-        || (hdr.version != SIFT_TID_HASH_VER_V2 && hdr.version != SIFT_TID_HASH_VER_V3)
-        || u64::from(hdr.nrows) != nrows
-        || hdr.log2_buckets == 0
-        || hdr.log2_buckets > 30
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        || unsafe { (*se).len } != expect_len
-    {
-        return Err(corrupt_err(
-            "sift: an address hash directory is not the size of its part",
-        ));
-    }
-    Ok(hdr)
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_read_header`.
 pub unsafe fn sift_rs_tid_hash_read_header(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -398,21 +340,17 @@ pub unsafe fn sift_rs_tid_hash_read_header(
     nrows: u64,
     hdr_out: *mut TidHashHdr,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let hdr = unsafe { read_hdr_impl(rel, part, se, nrows)? };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe { *hdr_out = hdr };
-    Ok(())
+    unsafe {
+        let hdr = read_hdr_impl(rel, part, se, nrows)?;
+        *hdr_out = hdr;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_tid_hash_check`.
 pub unsafe fn sift_rs_tid_hash_check(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     nrows: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let se = sift_f2d_part_section(part, SEC_TID_HASH);
         let hdr = read_hdr_impl(rel, part, se, nrows)?;
@@ -421,13 +359,10 @@ pub unsafe fn sift_rs_tid_hash_check(
         let hdr_sz = core::mem::size_of::<TidHashHdr>() as u64;
         let entries_at = hdr_sz + (nb + 1) * 4;
         let ngranules = (*part).hdr.ngranules;
-
         let mut starts = [0u32; CHECK_CHUNK];
-        let mut prev = 0u32;
-        let mut at = 0u64;
+        let (mut prev, mut at) = (0u32, 0u64);
         while at < nb + 1 {
             let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
-
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                 rel,
                 part,
@@ -451,7 +386,6 @@ pub unsafe fn sift_rs_tid_hash_check(
                 "sift: an address hash directory holds {prev} entries for the {nrows} rows of its part"
             )));
         }
-
         let mut raw_buf = vec![0u8; CHECK_CHUNK * core::mem::size_of::<TidHashSlotV3>()];
         at = 0;
         while at < nrows {
@@ -461,7 +395,6 @@ pub unsafe fn sift_rs_tid_hash_check(
             if ist != SiftStatus::Ok {
                 return Err(err_from_buf(ist, &ieb));
             }
-
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                 rel,
                 part,
@@ -492,6 +425,5 @@ pub unsafe fn sift_rs_tid_hash_check(
         Ok(())
     }
 }
-
 mod hash_probe;
 pub use hash_probe::*;

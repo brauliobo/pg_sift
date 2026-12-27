@@ -1,22 +1,15 @@
-//! Planner cost extraction, ordered/address path generation, and rel-info hooks
-//! for Format 1 AM scan.
-
+use crate::abi::pg_req::{
+    F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO, F1A_TAG_CONST as TAG_CONST,
+    F1A_TAG_NULL_TEST as TAG_NULL_TEST, F1A_TAG_OPER_EXPR as TAG_OPER_EXPR,
+    F1A_TAG_SAO_EXPR as TAG_SAO_EXPR,
+};
 use crate::abi::pg_req::{ParallelWorker, RootOptions};
-use crate::leaf::pg;
-use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::amscan::cost_ranges::{CostPlanInC, CostQualC};
-
 use crate::col::scope::make::sift_rs_scope_journal_managed;
 use crate::common::check_host_st;
+use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
 use crate::host::sift_rs_col_is_scope_journal;
+use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, index_close, index_open, list_free, list_len, list_nth_ptr, mcxt_switch,
@@ -25,20 +18,18 @@ use crate::root::pg_callbacks::{
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::table::col_am::preds::sift_rs_col_handed_sel;
 use crate::table::col_am::rel::sift_rs_col_plan_memo;
-
-use crate::abi::pg_req::{
-    F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO, F1A_TAG_CONST as TAG_CONST,
-    F1A_TAG_NULL_TEST as TAG_NULL_TEST, F1A_TAG_OPER_EXPR as TAG_OPER_EXPR,
-    F1A_TAG_SAO_EXPR as TAG_SAO_EXPR,
-};
-use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
+use core::cell::RefCell;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_col_am::preds::COL_STRAT_LIKE;
-
+use sift_host::SiftError;
+use sift_pg_base::pg_leaf;
 const COL_STRAT_STARTS_WITH: i32 = 8;
 const SIFT_COST_COL_US_PER_UNIT: f64 = 1.75;
 const F1_CGORD_OL_WHOLE: u8 = 1;
-
 #[derive(Copy, Clone)]
 struct SetMemoEntry {
     arr: *mut u8,
@@ -46,7 +37,6 @@ struct SetMemoEntry {
     keys: *mut i64,
     nkeys: c_int,
 }
-
 impl Default for SetMemoEntry {
     fn default() -> Self {
         Self {
@@ -57,13 +47,11 @@ impl Default for SetMemoEntry {
         }
     }
 }
-
 struct SetMemoState {
     entries: [SetMemoEntry; 4],
     used: usize,
     memo_plan: u64,
 }
-
 thread_local! {
     static SET_MEMO: RefCell<SetMemoState> = RefCell::new(SetMemoState {
         entries: [SetMemoEntry::default(); 4],
@@ -71,7 +59,6 @@ thread_local! {
         memo_plan: 0,
     });
 }
-
 #[derive(Copy, Clone)]
 pub(super) struct CostEnv {
     pub seq_page_cost: f64,
@@ -82,7 +69,6 @@ pub(super) struct CostEnv {
     pub enable_agg: bool,
     pub col_am_oid: u32,
 }
-
 pub(super) fn cost_env() -> CostEnv {
     let r = unsafe { pg::col_am_oid() }.unwrap_or_default();
     CostEnv {
@@ -95,29 +81,23 @@ pub(super) fn cost_env() -> CostEnv {
         col_am_oid: r.7,
     }
 }
-
 pub(super) unsafe fn is_scope_journal_rel(rel: *mut HostRel) -> Result<bool, SiftError> {
-    let rk = unsafe { opt_str(rel, 0) };
-    // SAFETY: caller upholds PG leaf call invariants.
-    let rc =
-        unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel).try_run()? };
-    let conn = rc.p1.cast::<c_char>();
-    // SAFETY: `rk` and `conn` are valid NUL-terminated strings or null.
-    Ok(unsafe { sift_rs_col_is_scope_journal(rk, conn) })
+    unsafe {
+        let rk = opt_str(rel, 0);
+        let rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel).try_run()?;
+        let conn = rc.p1.cast::<c_char>();
+        Ok(sift_rs_col_is_scope_journal(rk, conn))
+    }
 }
-
 pub(super) fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
     let mut out = false;
-    // SAFETY: `sift_rs_scope_journal_managed` runs in Rust under `ffi_guard`.
     unsafe { sift_rs_scope_journal_managed(oid, &mut out) }?;
     Ok(out)
 }
-
 pub(super) unsafe fn bms_next(bms: *mut sift_abi::PgBitmapset, prev: i32) -> i32 {
     let r = unsafe { pg::bms_next_member(bms.cast(), prev) };
     r
 }
-
 pub(super) unsafe fn pull_varattnos(
     bm: *mut c_void,
     node: *mut sift_abi::PgNode,
@@ -126,25 +106,19 @@ pub(super) unsafe fn pull_varattnos(
     let r = unsafe { pg::pull_varattnos(bm, node.cast(), varno) }?;
     Ok(r)
 }
-
 pub(super) unsafe fn node_inspect(node: *mut sift_abi::PgNode) -> pg::NodeInfo {
     let r = unsafe { pg::inspect_node(node.cast()) }.unwrap_or_default();
     r
 }
-
 fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut plan: u64 = 0;
-        let mut cx = ptr::null_mut();
+        let (mut plan, mut cx) = (0u64, ptr::null_mut());
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_rs_col_plan_memo(&mut plan, &mut cx, &mut eb);
         check_host_st(st, &eb)?;
-
         let ra = pg::datum_get_array_type_p(const_datum, false)?;
         let arr_ptr = ra.0.cast::<u8>();
         let arr_sz = ra.2 as usize;
-
         if !cx.is_null() {
             let hit = SET_MEMO.with(|cell| {
                 let mut st = cell.borrow_mut();
@@ -167,12 +141,10 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
                 return Ok(pair);
             }
         }
-
         let rd = pg::datum_get_array_type_p(const_datum, true)?;
         let el = rd.4.cast::<usize>();
         let nl = rd.5.cast::<bool>();
         let n = rd.6.max(0) as usize;
-
         let alloc_cx = if !cx.is_null() {
             cx
         } else {
@@ -182,7 +154,6 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
         let vals_res = palloc_cur(n.max(1) * size_of::<i64>(), false);
         mcxt_switch(old);
         let vals = vals_res?.cast::<i64>();
-
         let mut m = 0usize;
         for j in 0..n {
             if !*nl.add(j) {
@@ -200,7 +171,6 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
             core::slice::from_raw_parts_mut(vals, m).sort_unstable();
         }
         let _ = pg::count_sorts();
-
         if !cx.is_null() {
             let need_save = SET_MEMO.with(|cell| cell.borrow().used < 4);
             if need_save {
@@ -227,7 +197,6 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
         Ok((vals, m as c_int))
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn clause_range(
     root: *mut sift_abi::HostPlannerInfo,
@@ -242,7 +211,6 @@ unsafe fn clause_range(
     *hi = i64::MAX;
     *set = ptr::null();
     *nset = 0;
-
     let ni = unsafe { node_inspect(clause.cast()) };
     let tag = ni.0;
     if tag != TAG_OPER_EXPR && tag != TAG_SAO_EXPR {
@@ -252,7 +220,6 @@ unsafe fn clause_range(
     let args = ni.3;
     let (left, right0) = unsafe { (list_nth_ptr(args.cast(), 0), list_nth_ptr(args.cast(), 1)) };
     let mut strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
-
     let re = unsafe { pg::estimate_expression_value(root, right0) }?;
     let right = re;
     let ri = unsafe { node_inspect(right.cast()) };
@@ -267,7 +234,6 @@ unsafe fn clause_range(
     } else {
         unsafe { pg::get_element_type(ctype) }?
     };
-
     let rx = unsafe { pg::xtime_pair(ltype, rtype, false, 0, 0) }?;
     if rx.0 {
         if tag != TAG_OPER_EXPR {
@@ -282,7 +248,6 @@ unsafe fn clause_range(
         apply_bound(strat, v, lo, hi);
         return Ok(true);
     }
-
     if tag == TAG_OPER_EXPR {
         let v = match ctype {
             INT2OID => (cval as i16) as i64,
@@ -293,7 +258,6 @@ unsafe fn clause_range(
         apply_bound(strat, v, lo, hi);
         return Ok(true);
     }
-
     let ra = unsafe { pg::datum_get_array_type_p(cval, false) }?;
     let et = ra.1;
     if strat != BT_EQUAL
@@ -309,55 +273,53 @@ unsafe fn clause_range(
     *nset = nk;
     Ok(true)
 }
-
 unsafe fn prefix_clause(args: *mut sift_abi::PgList, strategy: i32) -> Result<bool, SiftError> {
-    if strategy != i32::from(COL_STRAT_LIKE) && strategy != COL_STRAT_STARTS_WITH {
-        return Ok(false);
-    }
-    if unsafe { list_len(args) } != 2 {
-        return Ok(false);
-    }
-    let snd = unsafe { list_nth_ptr(args, 1) };
-    let ci = unsafe { node_inspect(snd.cast()) };
-    if ci.0 != TAG_CONST || ci.4 || ci.1 != TEXTOID {
-        return Ok(false);
-    }
-    let rt = unsafe { pg::scan_datum_get_text_pp(ci.6) }?;
-    let len = rt.1 as usize;
-    if len == 0 {
-        return Ok(false);
-    }
-    if strategy == COL_STRAT_STARTS_WITH {
-        return Ok(true);
-    }
-    // SAFETY: `len > 0` so first byte is readable.
-    let b0 = unsafe { *rt.0.cast::<u8>() };
-    Ok(b0 != b'%' && b0 != b'_' && b0 != b'\\')
-}
-
-fn ios_var_columns(ii_r: &pg::IndexInfo, rel_r: &pg::RelationInfo) -> Result<c_int, SiftError> {
-    let relid = rel_r.6;
-    let mut used = unsafe { pull_varattnos(ptr::null_mut(), rel_r.0.cast(), relid)? };
-    let nri = unsafe { list_len(rel_r.1.cast()) };
-    for i in 0..nri {
-        let ri = unsafe { list_nth_ptr(rel_r.1.cast(), i) };
-        let rri = unsafe { pg::pseudoconstant(ri) };
-        used = unsafe { pull_varattnos(used, rri.0.cast(), relid)? };
-    }
-    let nk = ii_r.9;
-    let keys = ii_r.3;
-    let colls = ii_r.4.cast::<u32>();
-    let mut n = 0;
-    for col in 0..nk as usize {
-        // SAFETY: `col < nk`.
-        let (coll, k) = unsafe { (*colls.add(col), *keys.add(col)) };
-        if coll != 0 && unsafe { pg::bms_is_member(k - FIRST_LOW_INVALID_ATTNO, used) } {
-            n += 1;
+    unsafe {
+        if strategy != i32::from(COL_STRAT_LIKE) && strategy != COL_STRAT_STARTS_WITH {
+            return Ok(false);
         }
+        if list_len(args) != 2 {
+            return Ok(false);
+        }
+        let snd = list_nth_ptr(args, 1);
+        let ci = node_inspect(snd.cast());
+        if ci.0 != TAG_CONST || ci.4 || ci.1 != TEXTOID {
+            return Ok(false);
+        }
+        let rt = pg::scan_datum_get_text_pp(ci.6)?;
+        let len = rt.1 as usize;
+        if len == 0 {
+            return Ok(false);
+        }
+        if strategy == COL_STRAT_STARTS_WITH {
+            return Ok(true);
+        }
+        let b0 = *rt.0.cast::<u8>();
+        Ok(b0 != b'%' && b0 != b'_' && b0 != b'\\')
     }
-    Ok(n)
 }
-
+fn ios_var_columns(ii_r: &pg::IndexInfo, rel_r: &pg::RelationInfo) -> Result<c_int, SiftError> {
+    unsafe {
+        let relid = rel_r.6;
+        let mut used = pull_varattnos(ptr::null_mut(), rel_r.0.cast(), relid)?;
+        let nri = list_len(rel_r.1.cast());
+        for i in 0..nri {
+            let ri = list_nth_ptr(rel_r.1.cast(), i);
+            let rri = pg::pseudoconstant(ri);
+            used = pull_varattnos(used, rri.0.cast(), relid)?;
+        }
+        let (nk, keys) = (ii_r.9, ii_r.3);
+        let colls = ii_r.4.cast::<u32>();
+        let mut n = 0;
+        for col in 0..nk as usize {
+            let (coll, k) = (*colls.add(col), *keys.add(col));
+            if coll != 0 && pg::bms_is_member(k - FIRST_LOW_INVALID_ATTNO, used) {
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+}
 pub(crate) unsafe fn sift_cpg_amcost_range_sel(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
@@ -370,7 +332,6 @@ pub(crate) unsafe fn sift_cpg_amcost_range_sel(
     let rrel = unsafe { pg::scan_relation_info(rii.0, false, core::ptr::null_mut()) };
     let mut lst = ptr::null_mut();
     for i in 0..nris as usize {
-        // SAFETY: `i < nris`.
         lst = unsafe { pg::scan_lappend(lst, *ris.add(i)) }?;
     }
     let mut rs: f64 = Default::default();
@@ -384,26 +345,22 @@ pub(crate) unsafe fn sift_cpg_amcost_range_sel(
     *out_sel = rs;
     Ok(())
 }
-
 pub(crate) unsafe fn sift_cpg_amcost_extract(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
     loop_count: f64,
     out: &mut CostPlanInC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let env = cost_env();
         let rp = pg::path_info(path);
         let rii = pg::index_info(rp.0, false, false);
         let rrel = pg::scan_relation_info(rii.0, false, core::ptr::null_mut());
-
         let indexoid = rii.7;
         let irel = index_open(indexoid, ACCESS_SHARE_LOCK)?;
         let close_on_err = |irel: *mut c_void| {
             let _ = index_close(irel.cast(), ACCESS_SHARE_LOCK);
         };
-
         let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel);
         let cr_check = (|| -> Result<bool, SiftError> {
             if is_scope_journal_rel(irel)? || scope_journal_managed(indexoid)? {
@@ -424,14 +381,12 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             }
             Ok(false) => {}
         }
-
         let mut irel_open = true;
         let inner = (|| -> Result<(), SiftError> {
             let rgc = pg::genericcostestimate(root, path, loop_count)?;
             let mut num_index_tuples = rgc.0;
             let mut index_sel = rgc.1;
             let num_sa_scans = rgc.2;
-
             let mut handed = 0.0f64;
             let mut eb = SiftErrBuf::zeroed();
             let st = sift_rs_col_handed_sel(root.cast(), path, false, &mut handed, &mut eb);
@@ -440,7 +395,6 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                 num_index_tuples *= handed / index_sel;
             }
             index_sel = handed;
-
             let scale = env.cpu_operator_cost / 0.0025 / SIFT_COST_COL_US_PER_UNIT;
             let o = &mut *out;
             o.scale = scale;
@@ -456,7 +410,6 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             o.nkeycolumns = rii.9;
             o.is_index_scan = rp.6;
             o.is_index_only = rp.7;
-
             let scandir = rp.8;
             let pathkeys = rp.4;
             if scandir != 0 && !pathkeys.is_null() {
@@ -491,7 +444,6 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                 irel_open = false;
                 return Ok(());
             }
-
             let nk = rii.9 as usize;
             let first_copy = palloc_cur((nk + 1) * size_of::<c_int>(), false)?.cast::<c_int>();
             ptr::copy_nonoverlapping(rcr.p7.cast::<c_int>(), first_copy, nk + 1);
@@ -502,13 +454,11 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             o.z = z0.cast();
             index_close(irel, ACCESS_SHARE_LOCK)?;
             irel_open = false;
-
             o.ios_var_cols = if o.is_index_only {
                 ios_var_columns(&rii, &rrel)?
             } else {
                 0
             };
-
             let rroot = pg::query_info(root);
             let ic_list = rp.1;
             let nic = list_len(ic_list.cast());
@@ -527,7 +477,6 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     }
                 }
             }
-
             let mut total_q = 0usize;
             for i in 0..nic {
                 let ic = list_nth_ptr(ic_list.cast(), i);
@@ -628,7 +577,6 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         Ok(())
     }
 }
-
 fn apply_bound(strat: i32, v: i64, lo: &mut i64, hi: &mut i64) {
     match strat {
         BT_LESS => *hi = v.saturating_sub(1),

@@ -1,11 +1,3 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_cells.c` (`col/f2/agg/preagg_internal.h`):
-//! - `sift_agg_preagg_try_meas_acc`
-//! - `sift_agg_preagg_merge_cells`
-//! - `sift_agg_preagg_fold_cells`
-//!
-//! `sift_agg_preagg_meas_acc` stays a 4-line C wrapper in the host hooks file
-//! so `float_overflow_error()` never `siglongjmp`s across Rust frames.
-
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_cond_lookup, sift_f2e_pg_cells_dist_batch_read,
     sift_f2e_pg_cells_ensure_fold_bufs, sift_f2e_pg_cells_f64_sum_acc,
@@ -16,16 +8,6 @@ pub(crate) use crate::leaf::ops::{
 };
 mod acc;
 mod fold;
-
-pub use acc::*;
-pub(crate) use fold::*;
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_vec::VEC_WORDS;
-
 use crate::preagg::dist::bind::sift_agg_preagg_cell_month;
 use crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
 use crate::preagg::elem::range::{
@@ -35,6 +17,11 @@ use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
 use crate::preagg::filter::SiftPreaggFcols;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::preagg::soa::fold::sift_agg_preagg_fold_soa;
+pub use acc::*;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+pub(crate) use fold::*;
 use sift_abi::agg::{SAGG_AVG, SAGG_C_F64, SAGG_COUNT_STAR, SAGG_SUM};
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_IMAGE32,
@@ -42,29 +29,23 @@ use sift_abi::format::{
 };
 use sift_abi::pg::UUIDOID;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
-
+use sift_vec::VEC_WORDS;
 const ASRC_ROWS: u32 = 0;
-use crate::consts::{ASRC_COND_STREAM, ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS};
-
+use crate::consts::SIFT_PAG_NBINS;
 use crate::consts::SIFT_PDIM_DATE_MONTH;
-
+use crate::consts::{ASRC_COND_STREAM, ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS};
 use crate::consts::{
     SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C,
     SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_MODE_MASK,
     SIFT_PDIST_OVERFLOW,
 };
-
-use crate::consts::SIFT_PAG_NBINS;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
 const SIFT_PAG_BINS_SIZE: usize = 24;
 const SIFT_PAG_ELEM_ENUM_SIZE: usize = 48;
 const SIFT_PAG_ENUM_NN_SIZE: usize = 16;
-
 use crate::consts::{SIFT_PSCOPE_NONE, SIFT_STAR_MAX_DIMS};
-use sift_pg_base::abi::consts::{SAGG_J_RANGE_SMALL, SIFT_STAR_MAX_KEYS};
-
 use sift_pg_base::abi::consts::AGGGEN_INIT;
-
+use sift_pg_base::abi::consts::{SAGG_J_RANGE_SMALL, SIFT_STAR_MAX_KEYS};
 /// C-ABI mirror of `SiftPreaggMeasure` (`src/col/f2/preagg/v2.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -74,7 +55,6 @@ pub struct CSiftPreaggMeasure {
     pub scale_or_special: u32,
     pub u: CSiftPreaggMeasureU,
 }
-
 impl core::fmt::Debug for CSiftPreaggMeasure {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("CSiftPreaggMeasure")
@@ -83,21 +63,17 @@ impl core::fmt::Debug for CSiftPreaggMeasure {
             .finish()
     }
 }
-
-/// Union payload of `SiftPreaggMeasure`.
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union CSiftPreaggMeasureU {
     pub i: CSiftPreaggMeasI,
     pub f: CSiftPreaggMeasF,
 }
-
 impl core::fmt::Debug for CSiftPreaggMeasureU {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("CSiftPreaggMeasureU")
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftPreaggMeasI {
@@ -106,7 +82,6 @@ pub struct CSiftPreaggMeasI {
     pub min_i: i64,
     pub max_i: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftPreaggMeasF {
@@ -115,10 +90,8 @@ pub struct CSiftPreaggMeasF {
     pub min_f: f64,
     pub max_f: f64,
 }
-
 const _: () = assert!(size_of::<CSiftPreaggMeasure>() == 48);
 const _: () = assert!(size_of::<CSiftPreaggGroupHdr>() == 144);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftPreaggDistRef {
@@ -127,9 +100,7 @@ pub struct CSiftPreaggDistRef {
     pub mode: u8,
     pub count: u8,
 }
-
 const _: () = assert!(size_of::<CSiftPreaggDistRef>() == 8);
-
 /// C-ABI mirror of `SiftPreaggSketchRef` (`src/col/f2/preagg/v2.h`, 8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -137,10 +108,7 @@ pub struct CSiftPreaggSketchRef {
     pub off: u32,
     pub len: u32,
 }
-
 const _: () = assert!(size_of::<CSiftPreaggSketchRef>() == 8);
-
-/// Extracted view of `SiftAggPreagg` + `PartBind` + `SiftPreaggGran` for `preagg_cells.rs`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggCellsView {
@@ -176,7 +144,6 @@ pub struct CPreaggCellsView {
     pub gran_pruned_all: bool,
     pub gran_soa: *const c_void,
 }
-
 impl Default for CPreaggCellsView {
     fn default() -> Self {
         Self {
@@ -214,8 +181,6 @@ impl Default for CPreaggCellsView {
         }
     }
 }
-
-/// Extracted `AggBind` + `SiftAggCall` for aggregate `j`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCellsAggInfo {
     pub src: u32,
@@ -228,30 +193,23 @@ pub struct CCellsAggInfo {
     pub arg_class: u32,
     pub agg_call: *const c_void,
 }
-
 use crate::preagg::core::pred::sift_agg_preagg_cell_passes;
 use sift_pg_f2_scope::preagg::api::am::sift_preagg_dist_values;
-
 #[inline]
 fn f8_quiet(nan: f64) -> f64 {
     f64::from_bits(nan.to_bits() | 0x0008_0000_0000_0000)
 }
-
 #[inline]
 fn f8_inf_nan() -> f64 {
     core::hint::black_box(f64::INFINITY) - core::hint::black_box(f64::INFINITY)
 }
-
 #[inline]
 fn pm_nan(pm: &CSiftPreaggMeasure) -> f64 {
-    // SAFETY: caller ensures float measure.
     let sh = unsafe { pm.u.f.sum_hi };
     if sh.is_nan() { sh } else { f64::NAN }
 }
-
 #[inline]
 fn pm_nan_sum(pm: &CSiftPreaggMeasure) -> f64 {
-    // SAFETY: caller ensures float measure.
     let (sl, fallback) = unsafe { (pm.u.f.sum_lo, pm_nan(pm)) };
     let nan = if sl.is_nan() { sl } else { fallback };
     if pm.count_nonnull == 1 {
@@ -260,14 +218,11 @@ fn pm_nan_sum(pm: &CSiftPreaggMeasure) -> f64 {
         f8_quiet(nan)
     }
 }
-
 #[inline]
 fn pm_nan_avg(pm: &CSiftPreaggMeasure) -> f64 {
-    // SAFETY: caller ensures float measure.
     let (mf, fallback) = unsafe { (pm.u.f.max_f, pm_nan_sum(pm)) };
     f8_quiet(if mf.is_nan() { mf } else { fallback })
 }
-
 #[inline]
 fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
     if cd.bin_meas != 0 {
@@ -276,7 +231,6 @@ fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
         0
     }
 }
-
 #[inline]
 fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
     let a = if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
@@ -291,7 +245,6 @@ fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
     };
     a + b
 }
-
 #[inline]
 fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     if (cd.flags & SIFT_PCUBE_PER_FACT) != 0 {
@@ -303,7 +256,6 @@ fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
         0
     }
 }
-
 #[inline]
 fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
     (cd.ndistinct as usize)
@@ -313,7 +265,6 @@ fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
             1
         }
 }
-
 #[inline]
 fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
     size_of::<CSiftPreaggGroupHdr>()
@@ -323,31 +274,26 @@ fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
         + pag_cell_ndist(cd) * size_of::<CSiftPreaggDistRef>()
         + (cd.nsketches as usize) * size_of::<CSiftPreaggSketchRef>()
 }
-
 #[inline]
 unsafe fn pag_group(
     cd: &CSiftPreaggCubeDesc,
     cells: *const c_void,
     i: u32,
 ) -> *const CSiftPreaggGroupHdr {
-    // SAFETY: `i` is a valid cell index within `cells`.
     unsafe {
         cells
             .byte_add((i as usize) * pag_cell_size(cd))
             .cast::<CSiftPreaggGroupHdr>()
     }
 }
-
 #[inline]
 unsafe fn pag_measure(grp: *const CSiftPreaggGroupHdr, m: c_int) -> *const CSiftPreaggMeasure {
-    // SAFETY: `m < cd.nmeasures`.
     unsafe {
         grp.byte_add(size_of::<CSiftPreaggGroupHdr>())
             .cast::<CSiftPreaggMeasure>()
             .add(m as usize)
     }
 }
-
 #[inline]
 unsafe fn pag_dist(
     cd: &CSiftPreaggCubeDesc,
@@ -355,7 +301,6 @@ unsafe fn pag_dist(
     d: c_int,
 ) -> *const CSiftPreaggDistRef {
     let nd = pag_cell_ndist(cd);
-    // SAFETY: `d < nd`.
     unsafe {
         grp.byte_add(pag_cell_size(cd))
             .cast::<CSiftPreaggDistRef>()
@@ -363,14 +308,12 @@ unsafe fn pag_dist(
             .add(d as usize)
     }
 }
-
 #[inline]
 unsafe fn pag_sketch(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     s: c_int,
 ) -> *const CSiftPreaggSketchRef {
-    // SAFETY: `s < cd.nsketches`.
     unsafe {
         pag_dist(cd, grp, 0)
             .cast::<CSiftPreaggSketchRef>()
@@ -378,7 +321,6 @@ unsafe fn pag_sketch(
             .add(s as usize)
     }
 }
-
 #[inline]
 fn pag_dist_integer(mode: u8) -> bool {
     matches!(
@@ -391,12 +333,10 @@ fn pag_dist_integer(mode: u8) -> bool {
             | SIFT_PDIST_I64_COUNTED
     )
 }
-
 #[inline]
 fn preagg_dict_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32
 }
-
 #[inline]
 pub(crate) fn dict_code(key: i64, d: &CSiftGranuleDict) -> u32 {
     if d.n == 0 {

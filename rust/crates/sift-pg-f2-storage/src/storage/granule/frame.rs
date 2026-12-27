@@ -1,12 +1,3 @@
-//! Live C-ABI cutover for `src/col/granule/enc_frame.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-use sift_pg_base::host_result;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::{
     sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress,
 };
@@ -22,11 +13,14 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_scope_alloc_huge, sift_f2d_scope_free,
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err, unsupported_err};
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
 const FRAME_HDR_BYTES: u32 = 8;
-
 pub type CFramePutFn =
     unsafe extern "C" fn(out: *mut CStringInfoData, start: c_int, cnt: c_int, arg: *mut c_void);
-
 pub type CFrameCcFn = unsafe extern "C" fn(
     cc: *mut c_void,
     cnt: u32,
@@ -35,25 +29,18 @@ pub type CFrameCcFn = unsafe extern "C" fn(
     dense: *mut u64,
     arg: *mut c_void,
 ) -> c_int;
-
-/// # Safety
-/// `c` points to a readable `SiftChunk`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_framed(c: *const CChunk) -> bool {
     if c.is_null() {
         return false;
     }
-    // SAFETY: `c` is readable.
     let cr = unsafe { &*c };
     if cr.ref_.is_null() {
         return false;
     }
-    // SAFETY: `cr.ref_` is non-null.
     (unsafe { (*cr.ref_).enc } & SIFT_ENC_FRAMED) != 0
 }
-
 fn frame_at(c: &CChunk, f: u32) -> Result<(*const u8, u32, c_int), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.body_len < FRAME_HDR_BYTES {
             return Err(corrupt_err(
@@ -95,9 +82,7 @@ fn frame_at(c: &CChunk, f: u32) -> Result<(*const u8, u32, c_int), sift_host::Si
         Ok((body.add((table + lo) as usize), hi - lo, cnt))
     }
 }
-
 fn frame_str_blob(c: &CChunk, f: u32) -> Result<(*const u8, u32, c_int), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (p, avail, cnt) = frame_at(c, f)?;
         if avail < 8 {
@@ -114,16 +99,12 @@ fn frame_str_blob(c: &CChunk, f: u32) -> Result<(*const u8, u32, c_int), sift_ho
         Ok((p.add(8), blen, cnt))
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frames_put`.
 pub(crate) unsafe fn sift_rs_frames_put(
     s: *mut CStringInfoData,
     nn: c_int,
     put_fn: CFramePutFn,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nframes = (nn.max(0) as u32).div_ceil(GRANULE_FRAME_ROWS);
         let mut off = vec![0u32; (nframes as usize) + 1];
@@ -176,9 +157,6 @@ pub(crate) unsafe fn sift_rs_frames_put(
         res
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frame_strs`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_frame_strs(
     c: *const CChunk,
@@ -187,7 +165,6 @@ pub(crate) unsafe fn sift_rs_frame_strs(
     bytes: *mut *mut c_char,
     cnt_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (blob, blen, cnt) = frame_str_blob(&*c, f)?;
         let mut eb = SiftErrBuf::zeroed();
@@ -199,9 +176,6 @@ pub(crate) unsafe fn sift_rs_frame_strs(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frames_strs`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_frames_strs(
     c: *const CChunk,
@@ -211,7 +185,6 @@ pub(crate) unsafe fn sift_rs_frames_strs(
     len: *mut u32,
     bytes_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if k1 <= k0 {
             return Ok(());
@@ -261,7 +234,6 @@ pub(crate) unsafe fn sift_rs_frames_strs(
             for k in lo..hi {
                 let ku = k as usize;
                 let dst_i = (base + k - k0) as usize;
-
                 *p.add(dst_i) = all.add((at as usize) + (off[ku] as usize));
                 *len.add(dst_i) = off[ku + 1] - off[ku];
             }
@@ -273,9 +245,6 @@ pub(crate) unsafe fn sift_rs_frames_strs(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frames_strs_sel`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_frames_strs_sel(
     c: *const CChunk,
@@ -284,7 +253,6 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
     p: *mut *const c_char,
     len: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cnt_n = n.max(0) as usize;
         if cnt_n == 0 {
@@ -311,12 +279,10 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
                     if k >= fcnt as u32 {
                         return Err(corrupt_err("sift: a string rank is past its frame"));
                     }
-
                     let o0 = *off.add(k as usize);
                     let o1 = *off.add((k as usize) + 1);
                     *p.add(i) = bytes.add(o0 as usize);
                     *len.add(i) = o1 - o0;
-
                     i += 1;
                 }
                 Ok(())
@@ -327,15 +293,11 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frames_block_strs`.
 pub(crate) unsafe fn sift_rs_frames_block_strs(
     c: *const CChunk,
     offs: *mut *mut u32,
     bytes: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nn = (*c).nnonnull as usize;
         let mut p_arr: Vec<*const c_char> = vec![ptr::null(); nn.max(1)];
@@ -371,17 +333,12 @@ pub(crate) unsafe fn sift_rs_frames_block_strs(
         } else {
             0
         };
-
         *o.add(nn) = end_off;
         *offs = o;
         *bytes = all.cast::<c_char>();
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frame_f8_put`.
 pub(crate) unsafe fn sift_rs_frame_f8_put(
     s: *mut CStringInfoData,
     vals: *const f64,
@@ -389,7 +346,6 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
     alg: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let raw_bytes = (cnt.max(0) as usize) * 8;
@@ -421,7 +377,6 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 unsafe fn for_each_frame_slice(
     cr: &CChunk,
     k0: c_int,
@@ -442,19 +397,14 @@ unsafe fn for_each_frame_slice(
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_frames_f8`.
 pub(crate) unsafe fn sift_rs_frames_f8(
     c: *const CChunk,
     k0: c_int,
     k1: c_int,
     out: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cr = &*c;
-
         for_each_frame_slice(cr, k0, k1, |p, len, cnt, base, lo, hi| {
             if len < 12 {
                 return Err(corrupt_err(
@@ -514,16 +464,12 @@ pub(crate) unsafe fn sift_rs_frames_f8(
         })
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frames_f8_sel`.
 pub(crate) unsafe fn sift_rs_frames_f8_sel(
     c: *const CChunk,
     idx: *const u32,
     m: c_int,
     out: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cnt_m = m.max(0) as usize;
         if cnt_m == 0 {
@@ -549,19 +495,14 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frames_ints`.
 pub(crate) unsafe fn sift_rs_frames_ints(
     c: *const CChunk,
     k0: c_int,
     k1: c_int,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cr = &*c;
-
         for_each_frame_slice(cr, k0, k1, |p, len, cnt, base, lo, hi| {
             {
                 sift_f2d_gran_cc_blob_ints_try(
@@ -576,9 +517,6 @@ pub(crate) unsafe fn sift_rs_frames_ints(
         })
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frames_ints_sel`.
 pub(crate) unsafe fn sift_rs_frames_ints_sel(
     c: *const CChunk,
     idx: *const u32,
@@ -589,7 +527,6 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
     if cnt_m == 0 {
         return Ok(());
     }
-    // SAFETY: `c` and `idx` are valid.
     let (cr, islice) = unsafe { (&*c, slice::from_raw_parts(idx, cnt_m)) };
     let mut fbuf = [0i64; GRANULE_FRAME_ROWS as usize];
     let mut i = 0usize;
@@ -597,7 +534,6 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
         let frame = islice[i] / GRANULE_FRAME_ROWS;
         let base = frame * GRANULE_FRAME_ROWS;
         let (p, len, cnt) = frame_at(cr, frame)?;
-        // SAFETY: decodes frame `frame` integers into `fbuf`.
         unsafe {
             sift_f2d_gran_cc_blob_ints_try(p.cast::<c_char>(), len, cnt, 0, cnt, fbuf.as_mut_ptr())
         }?;
@@ -606,16 +542,12 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
             if k >= cnt as u32 {
                 return Err(corrupt_err("sift: an integer rank is past its frame"));
             }
-            // SAFETY: `i < cnt_m`.
             unsafe { *out.add(i) = fbuf[k as usize] };
             i += 1;
         }
     }
     Ok(())
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_frames_int_filter`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_frames_int_filter(
     c: *const CChunk,
@@ -625,7 +557,6 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
     arg: *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cr = &*c;
         let nn = cr.nnonnull as u32;

@@ -1,15 +1,5 @@
-//! `SIFT_HOST_TRY`-safe FFI wrappers around `src/host_pg/agg_plan_pg_pl_rest.c`
-//! and external C planner function pointers (never invoked directly from Rust!).
-
 #![cfg(feature = "host-pg")]
-
 pub use crate::hooks::sift_agg_pgexpr_item;
-pub use crate::hooks::sift_agg_preagg_has_elem_distinct;
-pub use crate::hooks::sift_agg_price_preagg;
-pub use crate::hooks::sift_agg_threads_price;
-pub use crate::hooks::sift_is_score_expr;
-pub use crate::hooks::sift_scope_journal_managed;
-pub use crate::hooks::xtime_bound;
 pub use crate::hooks::{sift_agg_col_order_ok, sift_text_bytes_equal};
 pub use crate::hooks::{sift_agg_gen_compile, sift_agg_gen_fits};
 pub use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
@@ -22,6 +12,10 @@ pub use crate::hooks::{
     sift_agg_par_rows_serial_why,
 };
 pub use crate::hooks::{sift_agg_part_prune_at_start, sift_agg_part_prune_plan};
+pub use crate::hooks::{
+    sift_agg_preagg_has_elem_distinct, sift_agg_price_preagg, sift_agg_threads_price,
+    sift_is_score_expr, sift_scope_journal_managed, xtime_bound,
+};
 pub use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_desc, sift_agg_topn_explain};
 pub use crate::hooks::{sift_default_btree_opclass, sift_explain_index};
 pub use crate::hooks::{
@@ -62,6 +56,7 @@ pub use crate::ile::util::{
     sift_agg_force_price, sift_agg_rel_owned, sift_agg_rel_row_frac, sift_agg_rel_sorted_by,
     sift_list_hash, sift_node_hash,
 };
+pub use crate::pg::p2u;
 pub use crate::plan::bridge::shells_spill::sift_agg_unnest_length_vars;
 pub use crate::plan::cte::exports::{
     sift_agg_derived_col, sift_agg_doc_nulls_as_presence, sift_agg_gen_raises,
@@ -90,23 +85,15 @@ pub use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 pub use crate::plan::order::latest::{sift_agg_grouped_topk, sift_agg_topk_limit};
 pub use crate::plan::pb::core::sift_agg_cold_share;
 pub use crate::plan::pb::cost_scan::{sift_agg_scan_cost, sift_agg_topk_offset_cost};
-pub use crate::plan::pb::exports::card::sift_agg_aggs_row_cost;
-pub use crate::plan::pb::exports::card::sift_agg_clause_prune;
-pub use crate::plan::pb::exports::card::sift_agg_compile_text;
-pub use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
-pub use crate::plan::pb::exports::card::sift_agg_open_cost;
-pub use crate::plan::pb::exports::card::sift_agg_quals_sel;
-pub use crate::plan::pb::exports::card::sift_agg_reads_other_score;
-pub use crate::plan::pb::exports::card::sift_agg_reported_groups;
-pub use crate::plan::pb::exports::card::sift_agg_scan_price;
-pub use crate::plan::pb::exports::card::sift_agg_score_col;
-pub use crate::plan::pb::exports::card::sift_agg_sets_groups;
-pub use crate::plan::pb::exports::card::sift_agg_source_group_path;
-pub use crate::plan::pb::exports::card::sift_agg_spec_ncols_read;
-pub use crate::plan::pb::exports::card::sift_agg_text_qual;
-pub use crate::plan::pb::exports::join::sift_agg_marker_joins;
-pub use crate::plan::pb::exports::join::sift_agg_marker_take;
-pub use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
+pub use crate::plan::pb::exports::card::{
+    sift_agg_aggs_row_cost, sift_agg_clause_prune, sift_agg_compile_text,
+    sift_agg_distinct_sort_cost, sift_agg_open_cost, sift_agg_quals_sel,
+    sift_agg_reads_other_score, sift_agg_reported_groups, sift_agg_scan_price, sift_agg_score_col,
+    sift_agg_sets_groups, sift_agg_source_group_path, sift_agg_spec_ncols_read, sift_agg_text_qual,
+};
+pub use crate::plan::pb::exports::join::{
+    sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals,
+};
 pub use crate::plan::pb::exports::{
     sift_agg_agg_kind, sift_agg_agg_kind_with_constant, sift_agg_arm_plan_note,
     sift_agg_arm_priced_spill, sift_agg_arm_refused_by, sift_agg_arm_refused_rows,
@@ -155,16 +142,11 @@ pub use crate::plan::unnest::plan_cost::{
     sift_agg_unnest_floor_groups, sift_agg_unnest_native_wins, sift_agg_unnest_rows,
     sift_agg_unnest_upper_paths,
 };
-
-pub use crate::pg::p2u;
-
 #[inline]
 pub fn u2p<T>(u: u64) -> *mut T {
     u as usize as *mut T
 }
-
+pub use crate::plan::bridge::pg::*;
 pub use crate::plan::host::rewrite::node_get;
 pub use crate::plan::host::rewrite::node_set::node_set;
 pub use crate::plan::host::rewrite::throwing::pg_try;
-
-pub use crate::plan::bridge::pg::*;

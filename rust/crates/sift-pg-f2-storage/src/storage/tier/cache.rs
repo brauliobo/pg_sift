@@ -1,20 +1,22 @@
-//! Thin C-ABI shims bridging `src/col/f2/tier/cache.c` to
-//! `#![forbid(unsafe_code)]` `sift-f2-tier::cache_engine`.
-
+pub use crate::f2::storage::abi::ESRCH;
+pub(crate) use crate::f2::storage::abi::{
+    AcquireExternalFD, LOCK_EX, LOCK_NB, ReleaseExternalFD, flock, sift_tier_phase_visit,
+};
+pub use crate::f2::storage::common::check_interrupts;
 pub(crate) use crate::f2::storage::tier::cache_api::{
     sift_tier_cache_quota_add, sift_tier_quota_recalibrate, sift_tier_quota_total,
+};
+pub(crate) use crate::f2::storage::tier::core::{
+    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SiftTierErrC, write_tier_err,
 };
 pub(crate) use crate::f2::storage::tier::fc_api::{
     sift_fc_directory_ready, sift_fc_shm_insert_loc, sift_fc_shm_pin_loc, sift_fc_shm_register_dir,
     sift_fc_shm_remove, sift_fc_shm_unpin, sift_fc_sweep_dead_tmp_files,
 };
+use crate::f2::storage::tier::nvmeseg::{CFcLoc, nvme_recover_incremental_rs};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use std::fs::{self, DirBuilder, File};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::os::unix::io::AsRawFd;
-
 use sift_f2_tier::cache::{
     chunk_hash, format_chunk_path, parse_chk_filename, parse_hex_shard, quota_evict_local_cap,
 };
@@ -25,25 +27,14 @@ use sift_f2_tier::cache_engine::{
 use sift_f2_tier::crypto::fnv1a_dir_hash;
 use sift_f2_tier::nvmeseg::parse_tmp_pid;
 use sift_host::SiftError;
-
-pub(crate) use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SiftTierErrC, write_tier_err,
-};
-
-use crate::f2::storage::tier::nvmeseg::{CFcLoc, nvme_recover_incremental_rs};
-
-pub use crate::f2::storage::abi::ESRCH;
-pub(crate) use crate::f2::storage::abi::{
-    AcquireExternalFD, LOCK_EX, LOCK_NB, ReleaseExternalFD, flock, sift_tier_phase_visit,
-};
-pub use crate::f2::storage::common::check_interrupts;
-
+use std::fs::{self, DirBuilder, File};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::io::AsRawFd;
 pub(crate) const PHASE_CACHE_PUBLISH: c_int = 1;
 pub(crate) const PHASE_RECOVER_DIR: c_int = 2;
 pub(crate) const PHASE_NEXT_CHUNK: c_int = 3;
 pub(crate) const PHASE_SCATTER_CHUNK: c_int = 4;
 pub(crate) const PHASE_READ_BATCH: c_int = 5;
-
 /// C-ABI mirror of `SiftTierCacheStats` (`src/col/f2/tier/ffi.h`, 72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -58,9 +49,7 @@ pub struct CTierCacheStats {
     pub coalesced_batches: u64,
     pub shared_hits: u64,
 }
-
 const _: () = assert!(size_of::<CTierCacheStats>() == 72);
-
 /// C-ABI mirror of `struct SiftTierCache` (`src/col/f2/tier/ffi.h`, 608 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -79,10 +68,7 @@ pub struct CSiftTierCache {
     pub _pad: [u8; 2],
     pub st: CTierCacheStats,
 }
-
 const _: () = assert!(size_of::<CSiftTierCache>() == 608);
-
-/// C-ABI layout of `SiftFcEvicted` (512 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFcEvicted {
@@ -94,9 +80,7 @@ pub struct CFcEvicted {
     pub seg_id: u32,
     pub _pad: u32,
 }
-
 const _: () = assert!(size_of::<CFcEvicted>() == 512);
-
 impl Default for CFcEvicted {
     fn default() -> Self {
         Self {
@@ -110,13 +94,10 @@ impl Default for CFcEvicted {
         }
     }
 }
-
-/// Rust-owned state attached to `CSiftTierCache.engine`.
 pub(crate) struct TierCacheHost {
     pub engine: TierCacheEngine,
     pub files: [Option<File>; CACHE_FDS],
 }
-
 impl TierCacheHost {
     fn new(budget: u64, chunk_bytes: u32) -> Self {
         Self {
@@ -124,14 +105,11 @@ impl TierCacheHost {
             files: core::array::from_fn(|_| None),
         }
     }
-
     pub(crate) fn close_fd_slot(&mut self, slot_idx: usize) {
         if self.files[slot_idx].take().is_some() {
-            // SAFETY: balances `AcquireExternalFD` called when installing the file.
             unsafe { ReleaseExternalFD() };
         }
     }
-
     pub(crate) fn close_all_fds(&mut self) {
         let _ = self.engine.drain_fds();
         for i in 0..CACHE_FDS {
@@ -139,15 +117,12 @@ impl TierCacheHost {
         }
     }
 }
-
 impl Drop for TierCacheHost {
     fn drop(&mut self) {
         self.close_all_fds();
     }
 }
-
 pub(crate) use crate::pg::externs::kill;
-
 pub(crate) fn c_dir_str(dir: &[c_char; 480]) -> String {
     let bytes: Vec<u8> = dir
         .iter()
@@ -156,14 +131,9 @@ pub(crate) fn c_dir_str(dir: &[c_char; 480]) -> String {
         .collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
-
-/// # Safety
-/// `c` must be a valid `CSiftTierCache` with non-null `engine`.
 pub(crate) unsafe fn host_mut<'a>(c: *mut CSiftTierCache) -> &'a mut TierCacheHost {
-    // SAFETY: `c.engine` is a live `Box<TierCacheHost>` owned by `c`.
     unsafe { &mut *(*c).engine.cast::<TierCacheHost>() }
 }
-
 pub(crate) fn sync_stats(c: &mut CSiftTierCache, engine: &TierCacheEngine) {
     c.st.hits = engine.stats.hits;
     c.st.misses = engine.stats.misses;
@@ -175,7 +145,6 @@ pub(crate) fn sync_stats(c: &mut CSiftTierCache, engine: &TierCacheEngine) {
     c.st.coalesced_batches = engine.stats.coalesced_batches;
     c.st.shared_hits = engine.shared_hits;
 }
-
 pub(crate) fn unlink_evicted_victim(v: &CFcEvicted) {
     if v.dir[0] == 0 || v.seg_id > 0 {
         return;
@@ -188,14 +157,12 @@ pub(crate) fn unlink_evicted_victim(v: &CFcEvicted) {
     );
     let _ = fs::remove_file(path);
 }
-
 pub(crate) fn fc_shm_unpin_unlink(dir_hash: u64, hi: u64, lo: u64, idx: u32) {
     let mut vic = CFcEvicted::default();
     if sift_fc_shm_unpin(dir_hash, hi, lo, idx, &mut vic) {
         unlink_evicted_victim(&vic);
     }
 }
-
 pub(crate) fn drop_entry(c: &mut CSiftTierCache, host: &mut TierCacheHost, key: ChunkKey) {
     let fd_slot = host.engine.find_fd(key).map(|(s, _)| s);
     let Some((e, _)) = host.engine.remove(key) else {
@@ -214,13 +181,11 @@ pub(crate) fn drop_entry(c: &mut CSiftTierCache, host: &mut TierCacheHost, key: 
         let path = format_chunk_path(&dir, e.key.0, e.key.1, e.key.2);
         if fs::remove_file(path).is_ok() {
             let delta = -((u64::from(e.bytes) + CHUNK_TRAILER_LEN) as i64);
-            // SAFETY: non-throwing DSM quota update.
             unsafe { sift_tier_cache_quota_add(c, delta) };
         }
     }
     sync_stats(c, &host.engine);
 }
-
 pub(crate) fn publish_entry(c: &mut CSiftTierCache, host: &mut TierCacheHost, e: CacheEntry) {
     let mut victims = [CFcEvicted::default(); 16];
     let loc = CFcLoc {
@@ -229,7 +194,6 @@ pub(crate) fn publish_entry(c: &mut CSiftTierCache, host: &mut TierCacheHost, e:
         seg_off: e.seg_off,
         payload_crc: e.payload_crc,
     };
-    // SAFETY: non-throwing SHM insert + phase visit counter.
     let nv = unsafe {
         let n = sift_fc_shm_insert_loc(
             c.dir_hash,
@@ -256,7 +220,6 @@ pub(crate) fn publish_entry(c: &mut CSiftTierCache, host: &mut TierCacheHost, e:
     }
     sync_stats(c, &host.engine);
 }
-
 pub(crate) fn adopt_peer(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
@@ -276,7 +239,6 @@ pub(crate) fn adopt_peer(
     }
     false
 }
-
 pub(crate) fn evict_down_to(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
@@ -293,19 +255,15 @@ pub(crate) fn evict_down_to(
     sync_stats(c, &host.engine);
     Ok(())
 }
-
 pub(crate) fn tmp_file_is_dead(name: &str) -> bool {
     match parse_tmp_pid(name) {
         Some(pid) if pid > 0 => {
-            // SAFETY: `kill(pid, 0)` probes liveness without sending a signal.
             let rc = unsafe { kill(pid as c_int, 0) };
             rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(ESRCH)
         }
         _ => true,
     }
 }
-
-/// Filters a directory entry: skips overly long paths and unlinks dead `.tmp.` files.
 pub(crate) fn next_non_tmp_entry(dir: &str, ent: &fs::DirEntry) -> Option<(String, String)> {
     let name = ent.file_name();
     let name_s = name.to_str()?;
@@ -321,10 +279,7 @@ pub(crate) fn next_non_tmp_entry(dir: &str, ent: &fs::DirEntry) -> Option<(Strin
     }
     Some((name_s.to_owned(), path))
 }
-
-/// Opens `dir` and acquires a blocking `LOCK_EX` flock, recording `SIFT_TIER_E_IO` on failure.
 pub(crate) fn lock_cache_dir_ex(dir: &str, tier_err: *mut SiftTierErrC) -> Option<File> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let root = match File::open(dir) {
             Ok(f) => f,
@@ -353,7 +308,6 @@ pub(crate) fn lock_cache_dir_ex(dir: &str, tier_err: *mut SiftTierErrC) -> Optio
         Some(root)
     }
 }
-
 fn adopt_shard(
     dir: &str,
     chunk_bytes: u32,
@@ -394,7 +348,6 @@ fn adopt_shard(
     }
     Ok(())
 }
-
 fn adopt_shards(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
@@ -421,12 +374,10 @@ fn adopt_shards(
     host.engine.adopt_found_chunks(&mut found);
     sync_stats(c, &host.engine);
     if initial {
-        // SAFETY: non-throwing DSM quota recalibration.
         unsafe { sift_tier_quota_recalibrate(c, host.engine.stats.resident_bytes) };
     }
     evict_for_quota(c, host, 0, false)
 }
-
 pub(crate) fn sync_directory(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
@@ -434,7 +385,6 @@ pub(crate) fn sync_directory(
 ) -> Result<(), SiftError> {
     let dir = c_dir_str(&c.dir);
     if let Ok(root) = File::open(&dir) {
-        // SAFETY: non-blocking exclusive flock on open directory fd.
         if unsafe { flock(root.as_raw_fd(), LOCK_EX | LOCK_NB) } == 0 {
             adopt_shards(c, host, initial)?;
             host.engine.unsynced_bytes = 0;
@@ -442,34 +392,32 @@ pub(crate) fn sync_directory(
     }
     evict_for_quota(c, host, 0, false)
 }
-
 pub(crate) fn evict_for_quota(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
     extra_bytes: u64,
     allow_sync: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: non-throwing DSM quota read.
-    let total = unsafe { sift_tier_quota_total(c) };
-    let Some(local_cap) = quota_evict_local_cap(
-        total,
-        host.engine.stats.resident_bytes,
-        c.budget,
-        extra_bytes,
-    ) else {
-        return Ok(());
-    };
-    evict_down_to(c, host, local_cap)?;
-    // SAFETY: non-throwing DSM quota read.
-    let after = unsafe { sift_tier_quota_total(c) };
-    if allow_sync && after.saturating_add(extra_bytes) > c.budget {
-        sync_directory(c, host, true)?;
-        let cap = c.budget.saturating_sub(extra_bytes);
-        evict_down_to(c, host, cap)?;
+    unsafe {
+        let total = sift_tier_quota_total(c);
+        let Some(local_cap) = quota_evict_local_cap(
+            total,
+            host.engine.stats.resident_bytes,
+            c.budget,
+            extra_bytes,
+        ) else {
+            return Ok(());
+        };
+        evict_down_to(c, host, local_cap)?;
+        let after = sift_tier_quota_total(c);
+        if allow_sync && after.saturating_add(extra_bytes) > c.budget {
+            sync_directory(c, host, true)?;
+            let cap = c.budget.saturating_sub(extra_bytes);
+            evict_down_to(c, host, cap)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 pub(crate) fn record_fetched(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
@@ -482,13 +430,11 @@ pub(crate) fn record_fetched(
     }
     Ok(())
 }
-
 fn recover_directory(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
     tier_err: *mut SiftTierErrC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: phase visit counter.
     unsafe { sift_tier_phase_visit(PHASE_RECOVER_DIR) };
     if c.persistent {
         return nvme_recover_incremental_rs(c, tier_err);
@@ -510,11 +456,6 @@ fn recover_directory(
     }
     Ok(true)
 }
-
-/// Initializes a freshly allocated `CSiftTierCache` and attaches `TierCacheHost`.
-///
-/// # Safety
-/// `c` and `dir` are valid; `tier_err` and `ok_out` are valid writable pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_cache_init(
     c: *mut CSiftTierCache,
@@ -525,7 +466,6 @@ pub(crate) unsafe fn sift_rs_tier_cache_init(
     tier_err: *mut SiftTierErrC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ok_out.write(false);
         let dir_s = if dir.is_null() {
@@ -588,16 +528,10 @@ pub(crate) unsafe fn sift_rs_tier_cache_init(
         Ok(())
     }
 }
-
-/// Destroys the Rust `TierCacheHost` attached to `c`, closing all open FDs.
-///
-/// # Safety
-/// `c` is null or a valid `CSiftTierCache`.
 pub(crate) unsafe fn tier_cache_destroy_rs(c: *mut CSiftTierCache) {
     if c.is_null() {
         return;
     }
-    // SAFETY: `c` is valid; `engine` is null or a `Box<TierCacheHost>` from `sift_rs_tier_cache_init`.
     unsafe {
         let eng = (*c).engine;
         if !eng.is_null() {

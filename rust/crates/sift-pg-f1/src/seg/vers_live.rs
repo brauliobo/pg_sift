@@ -1,23 +1,12 @@
-//! Format 1 segment versions (`vers.c`), liveness audit/repair (`live.c`),
-//! shared-keystore dict ref (`dict_ref.c`), dict block cache (`dictkeep.c`),
-//! and testing span hooks (`test.c`).
-
-use crate::common::host_out;
-use crate::seg::core::seg_read_impl;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_COL_FORMAT_VERS, SIFT_SEC_DOCMAP, SIFT_SEG_VERS, VERS_MAGIC, VU_FROZEN, VU_VEC,
     VersHeaderC, VersUnitC,
 };
 use crate::common::check_host_st;
+use crate::common::host_out;
 use crate::core::ver::sift_cver_decode;
 use crate::host::sift_cseg_dict_peek;
+use crate::seg::core::seg_read_impl;
 use crate::seg::{
     DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX, DICT_LZ4_COST, DICT_READ_COST, DICT_ZSTD_COST,
     DictLookC, LOOK_KEEP, LookKeptC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SiftColSegmentC,
@@ -30,10 +19,13 @@ use crate::table::col::dict::{
     SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid,
 };
 use crate::table::host_helpers::{host_alloc, host_realloc};
-
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_host::SiftError;
 const BOFF_WIN: u32 = 256;
 use crate::abi::consts::MAX_ALLOC_SIZE;
-
 /// C-ABI mirror of `SiftColVerSum` (20 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -45,30 +37,20 @@ pub struct SiftColVerSumC {
     pub xmin_hi: u32,
     pub cmin_hi: u32,
 }
-
 /* ---------- vers.c ---------- */
-
 #[inline]
 fn vers_tag(seg: &SiftColSegmentC) -> bool {
     seg.entry.format < SIFT_COL_FORMAT_VERS && seg.entry.reserved != 0
 }
-
-/// Direct pure C-ABI export for `sift_cseg_vers`.
-///
-/// # Safety
-/// `seg` must be a valid `SiftColSegmentC` pointer.
 pub unsafe fn sift_cseg_vers(seg: *const SiftColSegmentC) -> bool {
-    // SAFETY: caller guarantees valid `seg` and `seg.priv_ptr`.
     unsafe {
         let s = &*seg;
         vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && (*s.priv_ptr).vers_len > 0)
     }
 }
-
 pub(crate) unsafe fn vers_units_impl(
     seg: *mut SiftColSegmentC,
 ) -> Result<*const VersUnitC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *seg;
         let pv = &mut *s.priv_ptr;
@@ -94,7 +76,6 @@ pub(crate) unsafe fn vers_units_impl(
             )));
         }
         let vu: *mut VersUnitC = host_alloc(s.mcxt, dirsz.max(1), 8, false).cast();
-
         seg_read_impl(
             seg,
             at + (size_of::<VersHeaderC>() as u64),
@@ -122,15 +103,11 @@ pub(crate) unsafe fn vers_units_impl(
         Ok(vu)
     }
 }
-
-/// # Safety
-/// `seg`, `xmin_lo`, `xmin_hi` must be valid pointers.
 pub unsafe fn sift_rs_cseg_ver_range(
     seg: *mut SiftColSegmentC,
     xmin_lo: *mut u32,
     xmin_hi: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         if vers_tag(s) {
@@ -138,22 +115,17 @@ pub unsafe fn sift_rs_cseg_ver_range(
             *xmin_hi = s.entry.reserved;
         } else {
             let _ = vers_units_impl(seg)?;
-
             *xmin_lo = (*s.priv_ptr).vmin;
             *xmin_hi = (*s.priv_ptr).vmax;
         }
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `sum` must be valid pointers.
 pub unsafe fn sift_rs_cseg_ver_sum(
     seg: *mut SiftColSegmentC,
     u: u32,
     sum: *mut SiftColVerSumC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out = &mut *sum;
         *out = SiftColVerSumC::default();
@@ -178,16 +150,12 @@ pub unsafe fn sift_rs_cseg_ver_sum(
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `xmin`, `cmin` must be valid pointers.
 pub unsafe fn sift_rs_cseg_ver_unit(
     seg: *mut SiftColSegmentC,
     u: u32,
     xmin: *mut u32,
     cmin: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let sbref = &*s.sbdir.add(u as usize);
@@ -224,58 +192,45 @@ pub unsafe fn sift_rs_cseg_ver_unit(
                 return Ok(());
             }
         }
-
         ptr::write_bytes(xmin, 0, n as usize);
         ptr::write_bytes(cmin, 0, n as usize);
-
         Ok(())
     }
 }
-
 /* ---------- live.c ---------- */
-
 fn seg_live_units(seg: &SiftColSegmentC) -> Vec<SiftLiveUnitC> {
-    // SAFETY: `seg.hdr` and `seg.sbdir` cover `seg.nsb`.
-    let sb_lo = unsafe { (*seg.hdr).sb_lo };
-    let mut out = Vec::with_capacity(seg.nsb as usize);
-    for r in unsafe { sift_pg_base::guard::opt_slice(seg.sbdir, seg.nsb as usize) } {
-        out.push(SiftLiveUnitC {
-            sbidx: r.id.wrapping_sub(sb_lo),
-            nrows: r.nrows,
-            rank_base: r.rank_base,
-        });
+    unsafe {
+        let sb_lo = (*seg.hdr).sb_lo;
+        let mut out = Vec::with_capacity(seg.nsb as usize);
+        for r in sift_pg_base::guard::opt_slice(seg.sbdir, seg.nsb as usize) {
+            out.push(SiftLiveUnitC {
+                sbidx: r.id.wrapping_sub(sb_lo),
+                nrows: r.nrows,
+                rank_base: r.rank_base,
+            });
+        }
+        out
     }
-    out
 }
-
-/// # Safety
-/// `seg`, `a`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_live_audit(
     seg: *mut SiftColSegmentC,
     a: &mut SiftLiveAuditC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid.
-    let units = unsafe { seg_live_units(&*seg) };
-    // SAFETY: invokes `sift_live_audit` under `SIFT_HOST_TRY`.
-    unsafe { sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, a) }
+    unsafe {
+        let units = seg_live_units(&*seg);
+        sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, a)
+    }
 }
-
-/// # Safety
-/// `seg`, `a`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_live_repair(
     seg: *mut SiftColSegmentC,
     a: &mut SiftLiveAuditC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid.
-    let units = unsafe { seg_live_units(&*seg) };
-    // SAFETY: invokes `sift_live_repair` under `SIFT_HOST_TRY`.
-    unsafe { sift_r3_live_repair(seg, units.as_ptr(), units.len() as u32, a) }
+    unsafe {
+        let units = seg_live_units(&*seg);
+        sift_r3_live_repair(seg, units.as_ptr(), units.len() as u32, a)
+    }
 }
-
-/// # Safety
-/// `seg` and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_live_verify(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a = SiftLiveAuditC::default();
         let units = seg_live_units(&*seg);
@@ -304,11 +259,7 @@ pub unsafe fn sift_rs_cseg_live_verify(seg: *mut SiftColSegmentC) -> Result<(), 
         Ok(())
     }
 }
-
 /* ---------- dict_ref.c ---------- */
-
-/// # Safety
-/// `seg`, `mcxt`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_seg_dict_ref_load(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -317,7 +268,6 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
     mcxt: *mut HostMemCtx,
     out: &mut *mut SiftCDictC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut head = [0u32; 5];
         seg_read_impl(seg, at, size_of::<[u32; 5]>(), head.as_mut_ptr().cast())?;
@@ -333,18 +283,15 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
             )));
         }
         let mut packed = vec![0u8; (nbytes as usize) + size_of::<u64>()];
-
         seg_read_impl(
             seg,
             at + (size_of::<[u32; 5]>() as u64),
             nbytes as usize,
             packed.as_mut_ptr(),
         )?;
-
         let ks = host_out(ptr::null_mut(), |output, err| {
             sift_r3_keystore_open_epoch(head[3], head[4], output, err)
         })?;
-
         let d = sift_cdict_plain_begin(mcxt, head[1]);
         let mut all: Vec<u8> = Vec::new();
         let read_res = (|| -> Result<(), SiftError> {
@@ -371,7 +318,6 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
         let close_st = crate::guard::run_ffi(&mut eb2, || sift_r3_keystore_close(ks));
         read_res?;
         check_host_st(close_st, &eb2)?;
-
         *(*d).off.add(head[1] as usize) = all.len() as u32;
         if !sift_cdict_plain_bytes(d, mcxt, all.len() as u64) {
             return Err(seg_corrupt(format!(
@@ -390,11 +336,8 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
         Ok(())
     }
 }
-
 /* ---------- dictkeep.c ---------- */
-
 fn look_boff(l: &mut DictLookC, b: u32) -> Result<[u32; 2], SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if l.boffw.is_null() || b < l.boffw_b0 || b + 1 >= l.boffw_b0 + l.boffw_n {
             let nblk = u64::from(l.n).div_ceil(DICT_BLOCK as u64);
@@ -412,7 +355,6 @@ fn look_boff(l: &mut DictLookC, b: u32) -> Result<[u32; 2], SiftError> {
                 )
                 .cast();
             }
-
             seg_read_impl(
                 l.seg,
                 l.boff_at + u64::from(b) * (size_of::<u32>() as u64),
@@ -427,9 +369,7 @@ fn look_boff(l: &mut DictLookC, b: u32) -> Result<[u32; 2], SiftError> {
         Ok([*l.boffw.add(idx), *l.boffw.add(idx + 1)])
     }
 }
-
 pub(crate) fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cnt = (DICT_BLOCK as u32).min(l.n - b * (DICT_BLOCK as u32));
         let o = look_boff(l, b)?;
@@ -532,11 +472,7 @@ pub(crate) fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), SiftError>
         Ok(())
     }
 }
-
-/// # Safety
-/// `l` and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = &mut *l;
         let cnt = ((DICT_BLOCK as u32).min(l.n - b * (DICT_BLOCK as u32))) as usize;
@@ -590,17 +526,11 @@ pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), S
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_dict_inplace`.
-///
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_dict_inplace(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = &*s.priv_ptr;

@@ -1,45 +1,29 @@
-//! Pure-Rust snapshot overlay rowset, unnamed-part/slab ingestion, and
-//! partition pruning runtime (replaces 100% of `src/col/f2/scope/over.c`).
-
 #![allow(private_interfaces)]
-
 use super::*;
-use crate::scope::store::Phase;
-use crate::scope::store::pg::sift_pg_w4_xs_fallback;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::SiftStatus;
-use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
-
 use crate::c::sift_host_realloc;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rmask_want_span;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
-
+use crate::scope::store::Phase;
 use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::cfg::structs::sift_pg_store_is_table;
-use crate::scope::store::delta::api::sift_f2s_added_keyset;
-use crate::scope::store::delta::api::sift_f2s_keys_mask;
-use crate::scope::store::delta::api::sift_f2s_slot_pending;
+use crate::scope::store::cfg::structs::{CScopeCfgFull, sift_pg_store_is_table};
+use crate::scope::store::delta::api::{
+    sift_f2s_added_keyset, sift_f2s_keys_mask, sift_f2s_slot_pending,
+};
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::ent_rt::sift_f2s_decode_cols;
 use crate::scope::store::mem_repl_rt::sift_f2s_replacements;
-use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::over::core::sift_f2s_pend_need_mask;
-use crate::scope::store::over::core::span_empty;
-use crate::scope::store::over::delta_rt::sift_f2s_added_part_cached;
-use crate::scope::store::over::delta_rt::sift_f2s_added_slab_cached;
-use crate::scope::store::over::delta_rt::sift_f2s_cache_added_part;
-use crate::scope::store::over::exec::sift_rs_f2b_filter_added_granule;
-use crate::scope::store::over::exec::sift_rs_f2b_live_granule_rows;
-use crate::scope::store::over::exec::sift_rs_f2b_slab_bounds_meets_span;
-use crate::scope::store::over::exec::sift_rs_f2b_span_meets_scaled;
-use crate::scope::store::over::rowset::sift_rs_f2b_entry_meets_span;
-use crate::scope::store::over::rowset::sift_rs_f2b_rowset_put_rows;
+use crate::scope::store::over::core::{CSiftMeasMask, sift_f2s_pend_need_mask, span_empty};
+use crate::scope::store::over::delta_rt::{
+    sift_f2s_added_part_cached, sift_f2s_added_slab_cached, sift_f2s_cache_added_part,
+};
+use crate::scope::store::over::exec::{
+    sift_rs_f2b_filter_added_granule, sift_rs_f2b_live_granule_rows,
+    sift_rs_f2b_slab_bounds_meets_span, sift_rs_f2b_span_meets_scaled,
+};
+use crate::scope::store::over::rowset::{
+    sift_rs_f2b_entry_meets_span, sift_rs_f2b_rowset_put_rows,
+};
+use crate::scope::store::pg::sift_pg_w4_xs_fallback;
 use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
@@ -59,10 +43,14 @@ use crate::scope::store::slot_rt::{
     sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put,
 };
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
-use crate::scope::store::types::CGenMap;
-use crate::scope::store::types::CManifestRead;
-use crate::scope::store::types::sift_pg_meta_map;
-
+use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_meta_map};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftStatus;
+use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn added_part_granule(
     a_ptr: *mut CScopeRowSetFull,
     p_ptr: *mut CScopeParts,
@@ -201,14 +189,12 @@ pub(crate) unsafe fn added_part_granule(
     let _ = gr;
     true
 }
-
 pub(crate) unsafe fn add_unnamed_slot(
     p_ptr: *mut CScopeParts,
     d: *const CSiftPartDesc,
     part_id: u64,
     dead: *const c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut part = ptr::null_mut();
         let ng = if (*d).ngranules == 0 {
@@ -225,7 +211,6 @@ pub(crate) unsafe fn add_unnamed_slot(
         let p = &mut *p_ptr;
         if p.n + p.nadd == p.cap {
             let nc = (p.cap * 2).max(16);
-
             pg_rs_call(p.rel, |eb| {
                 let ns = sift_host_realloc(
                     p.s.cast(),
@@ -243,7 +228,6 @@ pub(crate) unsafe fn add_unnamed_slot(
         }
         let sl = p.s.add((p.n + p.nadd) as usize);
         p.nadd += 1;
-
         ptr::write_bytes(sl, 0, 1);
         (*sl).part_gen = (*d).part_gen;
         (*sl).part_id = part_id;
@@ -253,14 +237,11 @@ pub(crate) unsafe fn add_unnamed_slot(
         (*sl).bridge_dead = dead;
     }
 }
-
-/// Replaces `sift_f2s_overlay_open` (`src/col/f2/scope/over.c`).
 pub(crate) unsafe fn sift_f2s_overlay_open(
     p_ptr: *mut CScopeParts,
     plan_ptr: *const CPlanSnapshot,
     m_ptr: *const SiftScopeMetaC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let plan = &*plan_ptr;
         let mr = CManifestRead {
@@ -271,11 +252,8 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             _rest: 0,
         };
         let cap = sift_f2s_overlay_cap(p_ptr);
-
         *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_OVERLAY) = true;
         sift_f2s_parts_visibility_begin(p_ptr, plan_ptr);
-
-        // add_unnamed_parts
         let mut named = CGenMap {
             gen_arr: ptr::null_mut(),
             val_arr: ptr::null_mut(),
@@ -306,7 +284,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                 add_unnamed_slot(p_ptr, &b.desc, b.part_id, b.dead);
             }
         }
-        // load_partitions
         Phase::LoadPartitions.visit();
         let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
@@ -337,7 +314,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             mask: 0,
             _pad: 0,
         };
-
         let rs_arr = {
             let mut ptr_r: *mut bool = ptr::null_mut();
             pg_rs_call(p.rel, |eb| {
@@ -356,7 +332,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         for k in 0..mr_n {
             sift_f2s_gen_map_put(&mut part_at, (*mr.entries.add(k)).part_id + 1, k as u32);
         }
-
         let mask = if have_mask {
             let mk = sift_f2s_keys_mask(p_ptr, &p.added_span);
             for i in 0..(p.n + p.nadd) as usize {
@@ -436,7 +411,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             }
             let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
             let mut idx = ptr::null();
-
             pg_rs_call(p.rel, |eb| {
                 crate::try_status!(sift_pg_w5a_pending_dead_head(
                     p.rel,
@@ -453,7 +427,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             });
             *px_part.add(k) = idx;
             *px_built.add(k) = true;
-
             npend += ndead.max(0) as u64;
             ok = npend <= cap;
         }
@@ -509,7 +482,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                         continue;
                     }
                     let mut vers: *mut [u32; 2] = ptr::null_mut();
-
                     pg_rs_call(p.rel, |eb| {
                         let gcx = match reset_parts_gcx(p_ptr, eb) {
                             Ok(c) => c,
@@ -520,7 +492,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                         let _ = sift_pg_mcxt_switch(old);
                         rs
                     });
-
                     for r in 0..usize::from((*dir.add(g as usize)).nrows) {
                         if unseen > budget {
                             break;
@@ -545,7 +516,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         if !sift_f2s_replacements(p_ptr, cap, eligible) {
             return false;
         }
-        // part_paths_exact
         let list_meas = *parts_field::<CSiftMeasMask>(p_ptr, OFF_PARTS_LIST_MEAS);
         if p.path_meas.any()
             || p.map_meas.any()
@@ -585,7 +555,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                 }
             }
         }
-        // added_open
         let p_cx = sift_pg_mcxt_of(p_ptr);
         let old = sift_pg_mcxt_switch(p_cx);
         let mut a = p.added.cast::<CScopeRowSetFull>();
@@ -633,10 +602,8 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                     if !in_sp {
                         continue;
                     }
-
                     (*a).cur_slot = i;
                     (*a).cur_g = g;
-
                     if !added_part_granule(a, p_ptr, sl, g, &mut checked) {
                         aok = false;
                         break;
@@ -672,7 +639,6 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             sift_f2s_rowset_finish(p_ptr, a);
         }
         let _ = sift_pg_mcxt_switch(old);
-
         (*p_ptr).added = if aok && !a.is_null() && (*a).n > 0 {
             a.cast()
         } else {

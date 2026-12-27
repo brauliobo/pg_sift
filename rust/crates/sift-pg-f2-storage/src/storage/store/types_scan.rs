@@ -1,8 +1,4 @@
-//! C-ABI scan/filter/views struct mirrors for Format 2.0 store scans.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-
+use super::types::{CPlanSnapshot, SIFT_DV_MASK_WORDS};
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
     CColView, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc,
@@ -11,60 +7,44 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::build::scan::types::{CSiftCfiltPred, CSiftF2Spans, CSiftPointCands};
 use crate::f2::storage::meta::lazy::SiftLazyFilter;
 use crate::f2::storage::part::prune::CF2TimeWin;
-
-use super::types::{CPlanSnapshot, SIFT_DV_MASK_WORDS};
-
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
 pub use sift_pg_table::common::CSiftF2ColMap;
 const _: () = assert!(size_of::<CSiftF2ColMap>() == 72);
 const _: () = assert!(offset_of!(CSiftF2ColMap, phys_col) == 16);
 const _: () = assert!(offset_of!(CSiftF2ColMap, old_scale) == 32);
 const _: () = assert!(offset_of!(CSiftF2ColMap, phys_kind) == 40);
 const _: () = assert!(offset_of!(CSiftF2ColMap, missing_cell) == 64);
-
 /// Mirror of `SiftStrCell` (16 bytes).
 pub use crate::abi::sift_types::CSiftStrCell;
 const _: () = assert!(size_of::<CSiftStrCell>() == 16);
-
-pub use crate::f2::storage::abi::{CSiftChunkRef, CSiftDynStats, CSiftDynZone};
-
 /// Mirror of `SiftGranuleView` (64 bytes).
 pub use crate::f2::storage::abi::granule::CGranuleView as CSiftGranuleView;
+pub use crate::f2::storage::abi::{CSiftChunkRef, CSiftDynStats, CSiftDynZone};
 const _: () = assert!(size_of::<CSiftGranuleView>() == 64);
 const _: () = assert!(offset_of!(CSiftGranuleView, hdr) == 16);
-
-pub use sift_pg_table::types::CSiftF2GranuleBuf;
-
 /// Mirror of `SiftColDeltaGranMap` (40 bytes).
 pub use crate::f2::storage::col_delta::delta_reader::CSiftColDeltaGranMap;
+pub use sift_pg_table::types::CSiftF2GranuleBuf;
 const _: () = assert!(size_of::<CSiftColDeltaGranMap>() == 40);
-
 /// Mirror of `SiftColDeltaPatch` (16 bytes).
 pub use crate::abi::sift_types::CSiftColDeltaPatch;
 const _: () = assert!(size_of::<CSiftColDeltaPatch>() == 16);
-
 /// Mirror of `SiftPartDict` (40 bytes).
 pub use crate::f2::storage::abi::base::CPartDict as CSiftPartDict;
 const _: () = assert!(size_of::<CSiftPartDict>() == 40);
 const _: () = assert!(offset_of!(CSiftPartDict, n) == 4);
-
 /// Mirror of `SiftGranuleDict` (40 bytes).
 pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
-
-pub use sift_pg_table::types::CSiftDictPredCache;
-
-pub use sift_pg_table::types::CSiftDynPred;
-
 /// Mirror of `SiftTidBridge` (240 bytes).
 pub use crate::bm25::eval_abi::CSiftTidBridge;
+pub use sift_pg_table::types::{CSiftDictPredCache, CSiftDynPred};
 const _: () = assert!(size_of::<CSiftTidBridge>() == 240);
-
-pub use sift_pg_table::types::CSiftTblVis;
-
 /// Mirror of `dlist_node` / `dlist_head` (16 bytes).
 pub use crate::abi::sift_types::CDlistNode;
+pub use sift_pg_table::types::CSiftTblVis;
 const _: () = assert!(size_of::<CDlistNode>() == 16);
-
 /// Mirror of `MemoryContextCallback` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -74,7 +54,6 @@ pub struct CMemCtxCallback {
     pub next: *mut CMemCtxCallback,
 }
 const _: () = assert!(size_of::<CMemCtxCallback>() == 24);
-
 /// Mirror of `RowVis` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -82,9 +61,7 @@ pub struct CRowVis {
     pub granule: Option<unsafe extern "C" fn(*mut CSiftStorePart)>,
     pub row: Option<unsafe extern "C" fn(*mut CSiftStorePart, u16) -> bool>,
 }
-
 pub use sift_pg_table::types::CSiftStoreScanOpts;
-
 /// Mirror of `SiftStoreScan` (4528 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -131,7 +108,6 @@ const _: () = assert!(size_of::<CSiftStoreScan>() == 4528);
 const _: () = assert!(offset_of!(CSiftStoreScan, lf) == 4264);
 const _: () = assert!(offset_of!(CSiftStoreScan, view) == 4496);
 const _: () = assert!(offset_of!(CSiftStoreScan, pxs) == 4520);
-
 /// Mirror of `SiftPartRead` (3632 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -188,7 +164,6 @@ const _: () = assert!(size_of::<CSiftPartRead>() == 3632);
 const _: () = assert!(offset_of!(CSiftPartRead, cands) == 424);
 const _: () = assert!(offset_of!(CSiftPartRead, dead) == 544);
 const _: () = assert!(offset_of!(CSiftPartRead, order) == 3616);
-
 /// Mirror of `SiftStorePart` (128 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -210,7 +185,6 @@ pub struct CSiftStorePart {
 }
 const _: () = assert!(size_of::<CSiftStorePart>() == 128);
 const _: () = assert!(offset_of!(CSiftStorePart, rank) == 120);
-
 pub use crate::f2::storage::root::scan::par_host::CSiftParPartRef;
 const _: () = assert!(size_of::<CSiftParPartRef>() == 456);
 const _: () = assert!(offset_of!(CSiftParPartRef, desc) == 16);
@@ -219,8 +193,6 @@ const _: () = assert!(offset_of!(CSiftParPartRef, manifest_ver) == 344);
 const _: () = assert!(offset_of!(CSiftParPartRef, g_base) == 392);
 const _: () = assert!(offset_of!(CSiftParPartRef, pd_head) == 408);
 const _: () = assert!(offset_of!(CSiftParPartRef, cd_view_off) == 452);
-
-/// Internal state of a parallel morsel participant (`MorselPart`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CMorselPart {

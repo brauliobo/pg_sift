@@ -1,22 +1,3 @@
-//! FFI bridge for `sift-f2-compact::vac_request` backing
-//! `src/col/f2/vacuum/{request,seal,plan}.c`.
-
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_compact::vac::request::AskedKey;
-use sift_f2_compact::vac::request::MaintReqQueue;
-use sift_f2_compact::vac::request::SealPartSummary;
-use sift_f2_compact::vac::request::VacSealHost;
-use sift_f2_compact::vac::request::apply_settle_or_seal_parts;
-use sift_f2_compact::vac::request::find_hopeless_light_groups;
-use sift_f2_compact::vac::request::scan_unsealed_parts;
-use sift_f2_compact::vac::request::select_settled_l0_indices;
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{PgFreePtr, err_from_buf, invalid_err};
@@ -31,7 +12,16 @@ use crate::f2::storage::root::pg_prims::{
 };
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::sift_xid_horizon_init;
-
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_compact::vac::request::{
+    AskedKey, MaintReqQueue, SealPartSummary, VacSealHost, apply_settle_or_seal_parts,
+    find_hopeless_light_groups, scan_unsealed_parts, select_settled_l0_indices,
+};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result;
 /// C-ABI mirror of `SiftVacSealable` (`src/col/f2/vacuum/int.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -40,25 +30,15 @@ pub struct CSiftVacSealable {
     pub header_blk: u32,
     pub _pad: u32,
 }
-
 pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactGroup;
-
 const _: () = assert!(core::mem::size_of::<CSiftVacSealable>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftCompactGroup>() == 24);
-
 use crate::f2::storage::compact::runner::vac::req_plan_api::vac_maint_enq_one_try;
 use crate::host::sift_maint_req_merge;
-
 thread_local! {
     static REQ_QUEUE: RefCell<MaintReqQueue> = RefCell::new(MaintReqQueue::new());
 }
-
 /* ---- 1. vacuum/request.c ---- */
-
-/// Inserts or merges a maintenance request into the per-backend transaction queue.
-///
-/// # Safety
-/// `req_bytes` must hold `req_size` bytes of a `SiftMaintReq`.
 pub(crate) unsafe fn sift_rs_vac_req_push(
     db: u32,
     rel: u32,
@@ -68,7 +48,6 @@ pub(crate) unsafe fn sift_rs_vac_req_push(
     req_size: usize,
     inserted_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if req_bytes.is_null() || req_size == 0 {
             return Err(invalid_err("null req_bytes"));
@@ -85,13 +64,6 @@ pub(crate) unsafe fn sift_rs_vac_req_push(
         Ok(())
     }
 }
-
-/// Drains the per-backend transaction queue on COMMIT / PREPARE / ABORT (`ask_queue`).
-///
-/// `mode`: 0 = abort (clear only), 1 = commit, 2 = prepare.
-///
-/// # Safety
-/// Always safe to call on a PG backend thread.
 pub(crate) fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
     if mode == 0 {
         REQ_QUEUE.with(|q| q.borrow_mut().clear_all());
@@ -100,7 +72,6 @@ pub(crate) fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
     let items = REQ_QUEUE.with(|q| q.borrow_mut().drain_all());
     let is_prepare = mode == 2;
     for mut item in items {
-        // SAFETY: enqueues `item.raw` directly in Rust via `vac_maint_enq_one_try`.
         unsafe {
             vac_maint_enq_one_try(
                 item.raw.as_mut_ptr().cast(),
@@ -112,22 +83,15 @@ pub(crate) fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
-/// Direct C-ABI export of `sift_f2_vac_clear_asked_rel` (`vacuum/request.c`).
 pub(crate) fn sift_f2_vac_clear_asked_rel(relid: u32) {
     REQ_QUEUE.with(|q| q.borrow_mut().clear_rel(relid));
 }
-
-/// Direct C-ABI export of `sift_f2_vac_asked` (`vacuum/request.c`).
 #[cfg(feature = "testing")]
 pub(crate) fn sift_f2_vac_asked(relid: u32, kind: c_int) -> c_int {
     REQ_QUEUE.with(|q| q.borrow().count_asked(relid, kind))
 }
-
 /* ---- 2. Direct Rust vacuum/seal.c (replaces src/col/f2/vacuum/seal.c) ---- */
-
 use sift_abi::format::SIFT_PART_FLAG_ALL_VISIBLE;
-
 struct RustSealHost<'a> {
     rel: *mut HostRel,
     part_id: u32,
@@ -140,21 +104,17 @@ struct RustSealHost<'a> {
     release: *mut CExtent,
     nrelease: c_int,
 }
-
 impl Drop for RustSealHost<'_> {
     fn drop(&mut self) {
         if !self.release.is_null() {
-            // SAFETY: `self.release` was PG-allocated by `sift_r3_dv_settle_part`.
             unsafe { pg_free(self.release) };
             self.release = ptr::null_mut();
         }
     }
 }
-
 impl VacSealHost for RustSealHost<'_> {
     fn try_seal_part(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let mut out = false;
-        // SAFETY: direct Rust-to-Rust call to `sift_rs_part_try_seal`.
         unsafe {
             sift_rs_part_try_seal(
                 self.rel,
@@ -166,22 +126,17 @@ impl VacSealHost for RustSealHost<'_> {
         }?;
         Ok(out)
     }
-
     fn dv_refresh_and_settle_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let mut cur = self.work[part_idx];
         let mut len_out = 0u32;
-        // SAFETY: direct Rust-to-Rust call to `sift_r3_dv_refresh_desc` and `sift_dv_settle_due`.
         unsafe { sift_r3_dv_refresh_desc(self.rel, &mut cur, &mut len_out) }?;
-        // SAFETY: pure Rust predicate on `CPartDesc`.
         let due = unsafe { sift_dv_settle_due(&cur, self.dv_horizon) };
         if due {
             self.work[part_idx] = cur;
         }
         Ok(due)
     }
-
     fn dv_settle_part(&mut self, part_idx: usize) -> Result<(), SiftError> {
-        // SAFETY: direct Rust-to-Rust call to `sift_r3_dv_settle_part`.
         unsafe {
             sift_r3_dv_settle_part(
                 self.rel,
@@ -194,22 +149,17 @@ impl VacSealHost for RustSealHost<'_> {
         }?;
         Ok(())
     }
-
     fn seal_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
-        // SAFETY: pure Rust predicate on `CPartDesc`.
         Ok(unsafe { sift_part_seal_due(&self.work[part_idx], self.dv_horizon) })
     }
-
     fn mark_all_visible(&mut self, part_idx: usize) {
         self.work[part_idx].flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16;
     }
-
     fn record_update(&mut self, part_idx: usize) {
         self.expect.push(self.parts[part_idx]);
         self.update.push(self.work[part_idx]);
     }
 }
-
 fn summarize_parts(parts: &[CPartDesc]) -> Vec<SealPartSummary> {
     parts
         .iter()
@@ -221,7 +171,6 @@ fn summarize_parts(parts: &[CPartDesc]) -> Vec<SealPartSummary> {
         })
         .collect()
 }
-
 #[allow(clippy::too_many_arguments)]
 fn settle_or_seal_parts_impl(
     rel: *mut HostRel,
@@ -233,7 +182,6 @@ fn settle_or_seal_parts_impl(
     seal_hc: *mut c_void,
     prechecked: &[(u64, u32)],
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !all && gens.is_empty() {
             return Ok(());
@@ -287,51 +235,49 @@ fn settle_or_seal_parts_impl(
         Ok(())
     }
 }
-
 fn seal_one_partition(
     rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
     horizon: u64,
     hc: *mut c_void,
 ) -> Result<bool, SiftError> {
-    vac_delay_point()?;
-    // SAFETY: reads part descriptors for `entry`.
-    let (parts_ptr, np) = unsafe { mf_read_parts(rel, entry)? };
-    let _parts_guard = PgFreePtr(parts_ptr.cast());
-    // SAFETY: `parts_ptr` holds `np` entries.
-    let parts = unsafe { opt_slice(parts_ptr, np.max(0) as usize) };
-    let sums = summarize_parts(parts);
-    let mut host = RustSealHost {
-        rel,
-        part_id: entry.part_id as u32,
-        dv_horizon: horizon,
-        hc,
-        parts,
-        work: parts.to_vec(),
-        update: Vec::new(),
-        expect: Vec::new(),
-        release: ptr::null_mut(),
-        nrelease: 0,
-    };
-    let scan = scan_unsealed_parts(&mut host, &sums)?;
-    drop(host);
-    drop(_parts_guard);
-    if scan.needs_commit {
-        settle_or_seal_parts_impl(
+    unsafe {
+        vac_delay_point()?;
+        let (parts_ptr, np) = mf_read_parts(rel, entry)?;
+        let _parts_guard = PgFreePtr(parts_ptr.cast());
+        let parts = opt_slice(parts_ptr, np.max(0) as usize);
+        let sums = summarize_parts(parts);
+        let mut host = RustSealHost {
             rel,
-            entry,
-            true,
-            &[],
-            true,
-            horizon,
-            ptr::null_mut(),
-            &scan.sealable,
-        )?;
+            part_id: entry.part_id as u32,
+            dv_horizon: horizon,
+            hc,
+            parts,
+            work: parts.to_vec(),
+            update: Vec::new(),
+            expect: Vec::new(),
+            release: ptr::null_mut(),
+            nrelease: 0,
+        };
+        let scan = scan_unsealed_parts(&mut host, &sums)?;
+        drop(host);
+        drop(_parts_guard);
+        if scan.needs_commit {
+            settle_or_seal_parts_impl(
+                rel,
+                entry,
+                true,
+                &[],
+                true,
+                horizon,
+                ptr::null_mut(),
+                &scan.sealable,
+            )?;
+        }
+        pace_pay()?;
+        Ok(scan.all_settled)
     }
-    pace_pay()?;
-    Ok(scan.all_settled)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn settle_or_seal_parts_entry(
     rel: *mut HostRel,
@@ -345,7 +291,6 @@ fn settle_or_seal_parts_entry(
     prechecked: *const CSiftVacSealable,
     nprechecked: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `cand`, `gens`, and `prechecked` satisfy caller C-ABI contracts.
     let (c, gs, pcs) = unsafe {
         (
             &*cand,
@@ -360,23 +305,19 @@ fn settle_or_seal_parts_entry(
     let pre_pairs: Vec<(u64, u32)> = pcs.iter().map(|s| (s.part_gen, s.header_blk)).collect();
     settle_or_seal_parts_impl(rel, c, all, gs, settle_dv, dv_horizon, seal_hc, &pre_pairs)
 }
-
 fn seal_parts_entry(
     rel: *mut HostRel,
     horizon: u64,
     target: *const CSiftPartitionEntry,
     settled_version: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let _vguard = VacReadGuard::begin(rel)?;
         let mut hc_buf = [0u64; 66];
-
         sift_xid_horizon_init(
             hc_buf.as_mut_ptr().cast(),
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },
         );
-
         let hc_ptr = hc_buf.as_mut_ptr().cast::<c_void>();
         if target.is_null() {
             let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
@@ -405,11 +346,6 @@ fn seal_parts_entry(
         Ok(())
     }
 }
-
-/// Direct C-ABI export replacing `sift_f2_vac_settle_or_seal_parts` (`src/col/f2/vacuum/seal.c`).
-///
-/// # Safety
-/// `rel`, `cand`, `gens`, and `prechecked` must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_vac_settle_or_seal_parts(
     rel: *mut HostRel,
@@ -423,7 +359,6 @@ pub unsafe fn sift_f2_vac_settle_or_seal_parts(
     prechecked: *const CSiftVacSealable,
     nprechecked: c_int,
 ) {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call`.
     unsafe {
         pg_result(rel, || {
             settle_or_seal_parts_entry(
@@ -441,33 +376,20 @@ pub unsafe fn sift_f2_vac_settle_or_seal_parts(
         });
     }
 }
-
-/// Direct C-ABI export replacing `sift_f2_vac_seal_parts` (`src/col/f2/vacuum/seal.c`).
-///
-/// # Safety
-/// `rel`, optional `target`, and optional `settled_version` must be valid per C contract.
 pub unsafe fn sift_f2_vac_seal_parts(
     rel: *mut HostRel,
     horizon: u64,
     target: *const CSiftPartitionEntry,
     settled_version: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(settled_version, 0);
-
         pg_result(rel, || {
             seal_parts_entry(rel, horizon, target, settled_version)
         });
     }
 }
-
 /* ---- 3. vacuum/plan.c ---- */
-
-/// Filters `parts[0..np)` to settled L0 + non-L0 subset (`select_settled_l0` in `plan.c`).
-///
-/// # Safety
-/// `parts` and `settled` hold `np` entries; output pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
     parts: *const CSiftPartDesc,
@@ -479,7 +401,6 @@ pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
     crowded_out: *mut bool,
     applied_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (f_out, nf_out, cr_out, ap_out) = (
             filtered_out.as_mut(),
@@ -510,11 +431,6 @@ pub(crate) unsafe fn sift_rs_vac_filter_settled_l0(
         Ok(())
     }
 }
-
-/// Drops hopeless single-part unsettled groups in `SIFT_COMPACT_LIGHT` mode (`plan.c`).
-///
-/// # Safety
-/// `groups` holds `*ngroups_inout` entries; `parts` and `settled` hold `np` entries.
 pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
     mode: c_int,
     compact_flags: u8,
@@ -524,7 +440,6 @@ pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
     settled: *const bool,
     np: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ngroups_inout.is_null() {
             return Err(invalid_err("null ngroups_inout"));

@@ -1,26 +1,11 @@
-//! C-ABI FFI exports for HyperLogLog (`src/col/hll.h`), replacing `src/col/hll.c`.
-//!
-//! Backed by `sift_sketches::hll` (wire format, validation, hashing, cardinality)
-//! and `sift_simd::hll` (AVX2/AVX-512/NEON/scalar register merge, zero count,
-//! and 6-bit packing).
-
+use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLD_DERIVED;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLS_VAR;
-use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::col::SIFT_COLT_INT2;
-use sift_abi::col::SIFT_COLT_INT4;
-use sift_abi::col::SIFT_COLT_INT8;
-use sift_abi::col::SIFT_COLT_TEXT;
-use sift_abi::col::SIFT_COLT_TIMESTAMP;
-use sift_abi::col::SIFT_COLT_TIMESTAMPTZ;
-use sift_abi::col::SIFT_COLT_UUID;
-
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLD_DERIVED, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
+    SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT,
+    SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
+};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_simd::hll::{hll_count_zeros, hll_merge_max, hll_merge_packed6, hll_pack_6bit};
 use sift_sketches::hll::{
@@ -28,11 +13,7 @@ use sift_sketches::hll::{
     HLL_MAX_RANK, HLL_P, HLL_SPARSE_LIMIT, Hll, estimate_from_rank_counts, hash_bytes, hash_i32,
     hash_i64,
 };
-
-use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
-
 const LINEAR_CUTOVER: f64 = 3.5;
-
 /// C-ABI mirror of `SiftHll` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -43,10 +24,8 @@ pub struct SiftHll {
     pub e: *mut u32,
     pub r: *mut u8,
 }
-
 /// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
 pub use crate::abi::sift_types::SiftColDef;
-
 /// C-ABI mirror of `SiftCPaggCol` in `src/col/api/leaf.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -60,7 +39,6 @@ pub struct SiftCPaggCol {
     pub lo: i64,
     pub hi: i64,
 }
-
 /// Leading C-ABI fields of `SiftCDict` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -71,12 +49,10 @@ pub struct SiftCDictHead {
     pub off: *const u32,
     pub bytes: *const u8,
 }
-
 #[inline]
 const fn pack_ent(reg: u32, rank: u32) -> u32 {
     (reg << 6) | rank
 }
-
 #[inline]
 unsafe fn hll_alloc_in(
     cxt: *mut HostMemCtx,
@@ -85,16 +61,13 @@ unsafe fn hll_alloc_in(
     zero: bool,
 ) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_alloc` allocates in the caller's MemoryContext without longjmping.
     unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, zero, &mut eb) }
 }
-
 fn compact(h: &mut SiftHll) {
     if h.n <= 1 || h.e.is_null() {
         return;
     }
     let len = h.n as usize;
-    // SAFETY: `h.e` holds `h.n` initialized entries.
     let entries = unsafe { slice::from_raw_parts_mut(h.e, len) };
     entries.sort_unstable();
     let mut d = 0usize;
@@ -107,9 +80,7 @@ fn compact(h: &mut SiftHll) {
     }
     h.n = d as u32;
 }
-
 fn densify(h: &mut SiftHll) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !h.r.is_null() {
             return;
@@ -138,9 +109,7 @@ fn densify(h: &mut SiftHll) {
         h.cap = 0;
     }
 }
-
 fn put(h: &mut SiftHll, reg: u32, rank: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !h.r.is_null() {
             if (reg as usize) < HLL_M {
@@ -194,21 +163,13 @@ fn put(h: &mut SiftHll, reg: u32, rank: u32) {
         }
     }
 }
-
-/// No-op: `sift_simd::hll` dispatches directly off `sift_simd::cpu_state()`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_hll_simd_init() {}
-
-/// Initializes an empty `SiftHll` bound to `cxt`.
-///
-/// # Safety
-/// `h` must point to writable `SiftHll` storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_init(h: *mut SiftHll, cxt: *mut HostMemCtx) {
     if h.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `h` points to writable `SiftHll`.
     unsafe {
         ptr::write(
             h,
@@ -222,11 +183,6 @@ pub unsafe extern "C" fn sift_hll_init(h: *mut SiftHll, cxt: *mut HostMemCtx) {
         );
     }
 }
-
-/// Inserts a 64-bit hash into `h`.
-///
-/// # Safety
-/// `h` must be an initialized `SiftHll`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_add(h: *mut SiftHll, hash: u64) {
     if h.is_null() {
@@ -239,17 +195,10 @@ pub unsafe extern "C" fn sift_hll_add(h: *mut SiftHll, hash: u64) {
     } else {
         u32::from(HLL_MAX_RANK)
     };
-    // SAFETY: caller guarantees `h` is initialized.
     unsafe { put(&mut *h, reg, rank) };
 }
-
-/// Merges `o` into `h`.
-///
-/// # Safety
-/// `h` and `o` must be initialized `SiftHll` structs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_merge(h: *mut SiftHll, o: *const SiftHll) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() || o.is_null() {
             return;
@@ -271,14 +220,8 @@ pub unsafe extern "C" fn sift_hll_merge(h: *mut SiftHll, o: *const SiftHll) {
         }
     }
 }
-
-/// Merges a validated wire-format HLL blob into `h`.
-///
-/// # Safety
-/// `h` must be initialized and `blob` must have passed `sift_hll_check`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_merge_blob(h: *mut SiftHll, blob: *const u8) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() || blob.is_null() {
             return;
@@ -305,14 +248,8 @@ pub unsafe extern "C" fn sift_hll_merge_blob(h: *mut SiftHll, blob: *const u8) {
         }
     }
 }
-
-/// Estimates distinct cardinality, rounded (`0` for an empty sketch).
-///
-/// # Safety
-/// `h` must be an initialized `SiftHll`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() {
             return 0;
@@ -320,7 +257,6 @@ pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
         let h = &mut *h;
         let m_f = HLL_M as f64;
         let mut cnt = [0u32; HLL_MAX_RANK as usize + 1];
-
         if !h.r.is_null() {
             let regs = slice::from_raw_parts(h.r, HLL_M);
             let zeros = hll_count_zeros(regs);
@@ -350,19 +286,11 @@ pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
                 }
             }
         }
-
         estimate_from_rank_counts(&cnt) as i64
     }
 }
-
-/// Encodes `h` in canonical wire format into `out[..cap]`.
-/// Returns bytes written (`0` if empty or `cap` insufficient).
-///
-/// # Safety
-/// `h` must be initialized; `out` must point to `cap` writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap: u32) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() || out.is_null() {
             return 0;
@@ -404,7 +332,6 @@ pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap:
         dst[2] = 0;
         dst[3] = 0;
         dst[4..8].copy_from_slice(&n.to_le_bytes());
-
         if is_list {
             let mut pos = HLL_HDR_LEN;
             if !h.r.is_null() {
@@ -434,52 +361,30 @@ pub unsafe extern "C" fn sift_hll_encode_buf(h: *mut SiftHll, out: *mut u8, cap:
         total as u32
     }
 }
-
-/// Validates a wire-format HLL blob.
-///
-/// # Safety
-/// When `len > 0`, `blob` must point to `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_check(blob: *const u8, len: u32) -> bool {
     if blob.is_null() || (len as usize) < HLL_HDR_LEN {
         return false;
     }
-    // SAFETY: caller guarantees `blob` has `len` readable bytes.
     let bytes = unsafe { slice::from_raw_parts(blob, len as usize) };
     Hll::check_blob(bytes).is_ok()
 }
-
-/// Hashes a 32-bit integer using the host's extended hash (seed 0).
 pub fn sift_hll_hash_i32(v: i32) -> u64 {
     hash_i32(&CAbiHost, v)
 }
-
-/// Hashes a 64-bit integer with PG cross-type folding (seed 0).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_hll_hash_i64(v: i64) -> u64 {
     hash_i64(&CAbiHost, v)
 }
-
-/// Hashes `len` bytes at `p` using the host's extended hash (seed 0).
-///
-/// # Safety
-/// When `len > 0`, `p` must point to `len` readable bytes.
 pub unsafe fn sift_hll_hash_bytes(p: *const c_void, len: c_int) -> u64 {
     if len <= 0 || p.is_null() {
         return hash_bytes(&CAbiHost, &[]);
     }
-    // SAFETY: caller guarantees `p` holds `len` readable bytes.
     let bytes = unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) };
     hash_bytes(&CAbiHost, bytes)
 }
-
-/// Returns whether leaf `d` is eligible for an HLL sketch.
-///
-/// # Safety
-/// `d` must point to a valid `SiftColDef` (and `d.path` must be a valid C string if non-null).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hll_leaf_ok(_s: *const c_void, d: *const SiftColDef) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return false;
@@ -505,33 +410,23 @@ pub unsafe extern "C" fn sift_hll_leaf_ok(_s: *const c_void, d: *const SiftColDe
         }
     }
 }
-
 #[inline]
 unsafe fn bits_any(bits: *const u64, n: u32) -> bool {
     if bits.is_null() || n == 0 {
         return false;
     }
     let nwords = (n as usize).div_ceil(64);
-    // SAFETY: caller guarantees `bits` has at least `nwords` readable u64s.
     let words = unsafe { slice::from_raw_parts(bits, nwords) };
     words.iter().any(|&w| w != 0)
 }
-
 #[inline]
 unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
     if bits.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `bits` covers bit index `i`.
     let word = unsafe { *bits.add((i >> 6) as usize) };
     ((word >> (i & 63)) & 1) != 0
 }
-
-/// Builds and encodes the canonical wire HLL sketch for one unit column into `out[..cap]`.
-/// Returns bytes written (`0` if not ready, overflowed, empty, or `cap` too small).
-///
-/// # Safety
-/// `def`, `c`, and (for STR store) `dict` must point to valid C structs; `out` must hold `cap` writable bytes.
 pub unsafe fn sift_hll_build_buf(
     def: *const SiftColDef,
     c: *const SiftCPaggCol,
@@ -539,17 +434,12 @@ pub unsafe fn sift_hll_build_buf(
     out: *mut u8,
     cap: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if def.is_null() || c.is_null() || out.is_null() {
             return 0;
         }
-        let def_ref = &*def;
-        let col = &*c;
-        if !col.ready {
-            return 0;
-        }
-        if bits_any(col.ovf, col.n) {
+        let (def_ref, col) = (&*def, &*c);
+        if !col.ready || bits_any(col.ovf, col.n) {
             return 0;
         }
         let wide = matches!(

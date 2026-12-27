@@ -1,6 +1,5 @@
 use core::ffi::c_void;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-
 #[derive(Default)]
 #[repr(C)]
 pub(super) struct PreparedScan {
@@ -18,7 +17,6 @@ pub(super) struct PreparedScan {
     pub(super) npreds: i32,
     pub(super) heard_xmin: u64,
 }
-
 unsafe extern "C" {
     pub(super) fn f2e_parallel_wanted(
         rel: *mut HostRel,

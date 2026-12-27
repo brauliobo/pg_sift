@@ -1,6 +1,3 @@
-//! C-ABI FFI exports for Format 1 `sift_table` planner cost formulas (`src/table/f1/ffi.h`),
-//! replacing the arithmetic core of `src/table/f1/cost.c`.
-
 use crate::consts::MAX_HEAP_TUPLES_PER_PAGE;
 const SIFT_TBL_COST_UNIT_US: f64 = 10.0;
 const SIFT_TBL_F1_BUILD_US: f64 = 0.15;
@@ -13,14 +10,11 @@ const SIFT_TBL_F1_NUMBER_US: f64 = 1.5;
 const SIFT_TBL_F1_STRING_US: f64 = 0.2;
 const SIFT_TBL_F1_UNIT_BLOCK_US: f64 = 22.0;
 const SIFT_TBL_F1_UNIT_FETCH_US: f64 = 650.0;
-
 #[inline]
 fn touched_blocks(tuples: f64, rows: f64) -> f64 {
     let blocks = (tuples / MAX_HEAP_TUPLES_PER_PAGE as f64).ceil().max(1.0);
     blocks * (1.0 - (1.0 - 1.0 / blocks).powf(rows))
 }
-
-/// Computes expected distinct values of one attribute in a page window.
 pub extern "C" fn sift_rs_f1_tbl_window_distinct(
     stadistinct: f64,
     tuples: f64,
@@ -41,11 +35,6 @@ pub extern "C" fn sift_rs_f1_tbl_window_distinct(
         nd * (1.0 - (1.0 - 1.0 / nd).powf(window))
     }
 }
-
-/// Accumulates one column's block/fetch vector decode microseconds (`kind`: 0=fixed, 1=string, 2=other).
-///
-/// # Safety
-/// `block_us` and `fetch_us` must be writable.
 pub unsafe extern "C" fn sift_rs_f1_tbl_add_col_price(
     kind: u8,
     distinct: f64,
@@ -63,14 +52,11 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_add_col_price(
         }
         _ => (SIFT_TBL_F1_UNIT_BLOCK_US, SIFT_TBL_F1_UNIT_FETCH_US),
     };
-    // SAFETY: caller guarantees `block_us` and `fetch_us` are writable.
     unsafe {
         *block_us += db;
         *fetch_us += df;
     }
 }
-
-/// Computes Format 1 `sift_table` index-scan or index-only-scan fetch price.
 pub extern "C" fn sift_rs_f1_tbl_index_price(
     is_ios: bool,
     allvisfrac: f64,
@@ -91,14 +77,10 @@ pub extern "C" fn sift_rs_f1_tbl_index_price(
         + ordered * touched_blocks(tuples, rows) * block_us)
         / SIFT_TBL_COST_UNIT_US
 }
-
-/// Computes Format 1 `sift_table` bitmap-scan fetch price.
 pub extern "C" fn sift_rs_f1_tbl_bitmap_price(tuples: f64, rows: f64, block_us: f64) -> f64 {
     (touched_blocks(tuples, rows) * (SIFT_TBL_F1_BLOCK_US + block_us) + rows * SIFT_TBL_F1_BUILD_US)
         / SIFT_TBL_COST_UNIT_US
 }
-
-/// Computes Format 1 `sift_table` sequential scan row-build cost surcharge.
 pub extern "C" fn sift_rs_f1_tbl_seq_cost_add(
     rel_tuples: f64,
     path_rows: f64,

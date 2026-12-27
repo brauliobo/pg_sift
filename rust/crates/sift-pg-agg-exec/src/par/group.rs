@@ -1,52 +1,38 @@
-//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/group.c` (786 LOC).
-//!
-//! 100% pure Rust compute-thread parallel grouped aggregation: zero PG allocations,
-//! zero `ereport`, zero C shell needed.
-
 use crate::abi::agg::CSiftParArenas;
-use crate::par::distinct::SIFT_ERR_WORK_MEM;
-use crate::par::distinct::SIFT_PAR_GROUP_KEY_WORDS;
+use crate::consts::SIFT_RADIX_BITS;
+use crate::group::cmp::{
+    CSiftArena, CSiftCompact, cmp_init, cmp_intern_reserve, cmp_reserve, sstr_put,
+};
+use crate::par::distinct::{SIFT_ERR_WORK_MEM, SIFT_PAR_GROUP_KEY_WORDS};
+use crate::par::group_dict::{DictWorker, fold_dict_batch, seal_dict_fast, take_dict_batch_hint};
+use crate::par::group_key::{
+    CSiftParGroupKey, CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, pgk_add, pgk_batch_bytes,
+    pgk_cmp, pgk_put, pgk_slot_row, pgk_word_rec_size,
+};
+use crate::par::rows::CSiftParTopK;
+use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::agg::SIFT_STR_NULL;
+use sift_ht::hash::hash1;
 use sift_pg_core::sys::runtime::shm_par::{
     sift_err_fill, sift_par_topk_offer, sift_radix_mark, sift_radix_publish,
     sift_radix_reserve_flush, sift_radix_rewind,
 };
-
-use sift_ht::hash::hash1;
-
-use crate::group::cmp::{
-    CSiftArena, CSiftCompact, cmp_init, cmp_intern_reserve, cmp_reserve, sstr_put,
-};
-use crate::par::group_key::{
-    CSiftParGroupKey, CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, pgk_add, pgk_batch_bytes,
-    pgk_cmp, pgk_put, pgk_slot_row, pgk_word_rec_size,
-};
-use crate::par::tseries::CSiftErr;
-
-use crate::par::group_dict::{DictWorker, fold_dict_batch, seal_dict_fast, take_dict_batch_hint};
-use crate::par::rows::CSiftParTopK;
-
-use crate::consts::SIFT_RADIX_BITS;
 pub const SIFT_RADIX_PARTS: usize = 1 << SIFT_RADIX_BITS;
 use crate::consts::SIFT_RADIX_LINE;
 const SIFT_RADIX_BLOCK_FIRST: u64 = 4096;
 use crate::abi::par::SIFT_PAR_GROUP_BY_KEY;
 use crate::consts::SIFT_PAR_GROUP_LOW;
 pub use crate::consts::SIFT_PAR_GROUP_MAX_KEYS;
-pub use sift_pg_base::abi::consts::PG_CACHE_LINE_SIZE;
-pub use sift_pg_base::abi::consts::SIFT_ARENA_ALIGN;
+pub use sift_pg_base::abi::consts::{PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN};
 pub const TAB_FIRST: u64 = 256;
 const TAB_PART_MAX: u64 = 16_384;
 const WORDS_CHUNK: usize = 32;
 pub const FOLD_CHUNK: usize = 16;
-
-pub use sift_pg_core::sys::runtime::arena::SIFT_ERR_INVALID_PARAM;
-pub use sift_pg_core::sys::runtime::arena::SIFT_ERR_UNSUPPORTED;
-
+pub use sift_pg_core::sys::runtime::arena::{SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED};
 /// C-ABI mirror of `SiftRadixStream` (`src/core/sift.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,7 +41,6 @@ pub struct CSiftRadixStream {
     pub tail: *mut c_void,
     pub nrec: u64,
 }
-
 /// C-ABI mirror of `SiftRadixOut` (`src/core/sift.h`, size 5760, align 64).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
@@ -67,14 +52,12 @@ pub struct CSiftRadixOut {
     pub _pad: [u8; 48],
     pub line: [[u8; SIFT_RADIX_LINE]; SIFT_RADIX_PARTS],
 }
-
 /// C-ABI mirror of `SiftRadixMark` (`src/core/sift.h`, size 5448).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRadixMark {
     pub raw: [u8; 5448],
 }
-
 type GroupFillFn = unsafe extern "C" fn(
     *mut c_void,
     c_int,
@@ -86,7 +69,6 @@ type GroupFillFn = unsafe extern "C" fn(
 ) -> bool;
 type GroupEmitFn = unsafe extern "C" fn(*mut c_void, c_int, *const CSiftParGroupRow);
 type GroupOverflowFn = unsafe extern "C" fn(*mut c_void, *const c_void, u32);
-
 /// C-ABI mirror of `SiftParGroupBatch` (`src/agg/par/ffi.h`, size 1040).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -97,7 +79,6 @@ pub struct CSiftParGroupBatch {
     pub str_vals: [*const CSiftStrRef; SIFT_PAR_GROUP_MAX_KEYS],
     pub arg: [*const u64; 64],
 }
-
 /// C-ABI mirror of `SiftParGroupHooks` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -107,7 +88,6 @@ pub struct CSiftParGroupHooks {
     pub overflow: Option<GroupOverflowFn>,
     pub arg: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftTopEnt {
@@ -115,7 +95,6 @@ pub struct SiftTopEnt {
     pub count: u64,
     pub words: [u64; 0],
 }
-
 #[repr(C, align(64))]
 #[derive(Debug)]
 pub struct GroupWorker {
@@ -127,14 +106,12 @@ pub struct GroupWorker {
     pub tk: CSiftParTopK,
     pub dict: DictWorker,
 }
-
 #[repr(C, align(64))]
 #[derive(Debug)]
 pub struct DoneFlag {
     pub v: AtomicBool,
     pub _pad: [u8; 63],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftParGroup {
@@ -149,15 +126,12 @@ pub struct CSiftParGroup {
     pub merge: CSiftArena,
     pub w: *mut GroupWorker,
 }
-
 #[inline]
 pub const fn radix_part(h: u64) -> u32 {
     (h >> (64 - SIFT_RADIX_BITS)) as u32
 }
-
 #[inline]
 pub unsafe fn radix_fits(o: &CSiftRadixOut, bytes: u64) -> bool {
-    // SAFETY: `o.arena` is valid.
     let a = unsafe { &*o.arena };
     let free = (a.cap - a.used) as u64;
     if bytes > free / 2 {
@@ -168,37 +142,31 @@ pub unsafe fn radix_fits(o: &CSiftRadixOut, bytes: u64) -> bool {
         + blocks * (16 + SIFT_ARENA_ALIGN as u64)
         + (SIFT_RADIX_PARTS as u64) * u64::from(o.block_max)
 }
-
 #[inline]
 pub unsafe fn radix_reserve(o: &mut CSiftRadixOut, p: u32, len: u32) -> *mut c_void {
-    let pu = p as usize;
-    let fill = usize::from(o.fill[pu]);
-    if (len as usize) > SIFT_RADIX_LINE - fill {
-        // SAFETY: flushes line into block stream.
-        return unsafe { sift_radix_reserve_flush(ptr::from_mut(o).cast(), p, len) };
+    unsafe {
+        let pu = p as usize;
+        let fill = usize::from(o.fill[pu]);
+        if (len as usize) > SIFT_RADIX_LINE - fill {
+            return sift_radix_reserve_flush(ptr::from_mut(o).cast(), p, len);
+        }
+        o.fill[pu] = (fill + len as usize) as u8;
+        o.st[pu].nrec += 1;
+        o.line[pu].as_mut_ptr().add(fill).cast()
     }
-    o.fill[pu] = (fill + len as usize) as u8;
-    o.st[pu].nrec += 1;
-    // SAFETY: `fill < SIFT_RADIX_LINE`.
-    unsafe { o.line[pu].as_mut_ptr().add(fill).cast() }
 }
-
 #[inline]
 pub const fn is_str_key(sp: &CSiftParGroupSpec, j: usize) -> bool {
     ((sp.strs >> j) & 1) != 0
 }
-
 #[inline]
 pub const fn minmax_mask(sp: &CSiftParGroupSpec) -> u64 {
     sp.min_i64 | sp.max_i64 | sp.min_f64 | sp.max_f64
 }
-
 #[inline]
 unsafe fn cmp_count(c: &CSiftCompact, s: *const u64) -> u64 {
-    // SAFETY: `s` covers `c.cw`.
     (unsafe { *s.add(c.cw as usize) }) >> (c.cshift as u32)
 }
-
 #[inline]
 pub fn words_hash(k: &[u64], nk: usize, cnt_hi: bool) -> u64 {
     if nk == 1 {
@@ -214,14 +182,11 @@ pub fn words_hash(k: &[u64], nk: usize, cnt_hi: bool) -> u64 {
     }
     h
 }
-
 #[inline]
 pub fn fail_mem(err: *mut CSiftErr, msg: &'static core::ffi::CStr) -> bool {
-    // SAFETY: fills `SiftErr`.
     unsafe { sift_err_fill(err.cast(), SIFT_ERR_WORK_MEM, 0, 0, msg.as_ptr()) };
     false
 }
-
 #[derive(Debug)]
 pub struct GroupWalk {
     pub g: *mut CSiftParGroup,
@@ -229,12 +194,10 @@ pub struct GroupWalk {
     pub from: *mut CSiftCompact,
     pub to: *mut CSiftCompact,
 }
-
 pub unsafe fn table_each(
     wk: &GroupWalk,
     mut f: impl FnMut(&GroupWalk, &CSiftParGroupRow) -> bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &*wk.from;
         let sp = &(*wk.g).sp;
@@ -256,13 +219,11 @@ pub unsafe fn table_each(
         true
     }
 }
-
 unsafe fn radix_whole(
     out: *mut CSiftRadixOut,
     wk: &GroupWalk,
     f: impl FnMut(&GroupWalk, &CSiftParGroupRow) -> bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut m = CSiftRadixMark { raw: [0; 5448] };
         sift_radix_mark(out.cast(), (&raw mut m).cast());
@@ -273,9 +234,7 @@ unsafe fn radix_whole(
         false
     }
 }
-
 unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &mut *g.w.add(t);
         let wk = GroupWalk {
@@ -296,13 +255,11 @@ unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bo
                 c"parallel aggregation: the arena of a thread has no room for a batch",
             );
         }
-
         ptr::write_bytes(
             w.local.tab,
             0,
             (w.local.cap as usize) * (w.local.sw as usize),
         );
-
         w.local.null_group.fill(0);
         w.local.count = 0;
         w.radix = true;
@@ -310,14 +267,12 @@ unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bo
         true
     }
 }
-
 unsafe fn batch_room(
     g: &mut CSiftParGroup,
     t: usize,
     b: &CSiftParGroupBatch,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut strbytes = 0usize;
         let bytes = pgk_batch_bytes(&g.sp, ptr::from_ref(b), &mut strbytes);
@@ -358,16 +313,11 @@ unsafe fn batch_room(
             )
     }
 }
-
 fn scatter_words(g: &CSiftParGroup, w: &mut GroupWorker, b: &CSiftParGroupBatch) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let nk = g.sp.nk as usize;
-        let nsum = g.sp.nsum as usize;
+        let (nk, nsum) = (g.sp.nk as usize, g.sp.nsum as usize);
         let words = (pgk_word_rec_size(&g.sp, false) / 8) as usize;
-        let cnt_hi = w.local.cnt_hi;
-        let n_rows = b.n as usize;
-        let mut base = 0usize;
+        let (cnt_hi, n_rows, mut base) = (w.local.cnt_hi, b.n as usize, 0usize);
         while base < n_rows {
             let m = WORDS_CHUNK.min(n_rows - base);
             let mut h = [0u64; WORDS_CHUNK];
@@ -403,9 +353,7 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupWorker, b: &CSiftParGroupBatch)
         true
     }
 }
-
 fn fold_batch(g: &mut CSiftParGroup, t: usize, b: &CSiftParGroupBatch) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &mut *g.w.add(t);
         let sp = &g.sp;
@@ -414,8 +362,7 @@ fn fold_batch(g: &mut CSiftParGroup, t: usize, b: &CSiftParGroupBatch) -> bool {
         }
         let mut r: CSiftParGroupRow = core::mem::zeroed();
         r.count = 1;
-        let nk = sp.nk as usize;
-        let nsum = sp.nsum as usize;
+        let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
         for i in 0..(b.n as usize) {
             for j in 0..nk {
                 if is_str_key(sp, j) {
@@ -439,7 +386,6 @@ fn fold_batch(g: &mut CSiftParGroup, t: usize, b: &CSiftParGroupBatch) -> bool {
         true
     }
 }
-
 pub unsafe extern "C" fn group_phase1(
     vg: *mut c_void,
     t: c_int,
@@ -449,7 +395,6 @@ pub unsafe extern "C" fn group_phase1(
     done: *mut u32,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
         *done = 0;
@@ -477,7 +422,6 @@ pub unsafe extern "C" fn group_phase1(
                         0,
                         c"parallel aggregation: a batch that fits did not fit".as_ptr(),
                     );
-
                     false
                 })
         };
@@ -485,10 +429,8 @@ pub unsafe extern "C" fn group_phase1(
         ok
     }
 }
-
 #[inline]
 pub unsafe fn top_ent_key(sp: &CSiftParGroupSpec, e: &SiftTopEnt) -> CSiftParGroupKey {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !e.candidate.is_null() {
             let r = &*e.candidate;
@@ -508,10 +450,8 @@ pub unsafe fn top_ent_key(sp: &CSiftParGroupSpec, e: &SiftTopEnt) -> CSiftParGro
         }
     }
 }
-
 #[inline]
 fn metric_of(sp: &CSiftParGroupSpec, e: &SiftTopEnt) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sp.order == SIFT_PAR_GROUP_BY_KEY {
             return 0;
@@ -527,13 +467,11 @@ fn metric_of(sp: &CSiftParGroupSpec, e: &SiftTopEnt) -> i64 {
         *sum.add(usize::from(sp.order - 1)) as i64
     }
 }
-
 pub unsafe extern "C" fn ent_better(
     a: *const c_void,
     b: *const c_void,
     ctx: *const c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sp, x, y) = (
             &*ctx.cast::<CSiftParGroupSpec>(),
@@ -548,7 +486,6 @@ pub unsafe extern "C" fn ent_better(
         pgk_cmp(sp, top_ent_key(sp, x), top_ent_key(sp, y)) < 0
     }
 }
-
 #[inline]
 pub fn top_ent_bytes(sp: &CSiftParGroupSpec) -> usize {
     let base = offset_of!(SiftTopEnt, words) + (usize::from(sp.nk) + usize::from(sp.nsum)) * 8;
@@ -559,13 +496,11 @@ pub fn top_ent_bytes(sp: &CSiftParGroupSpec) -> usize {
         base
     }
 }
-
 pub unsafe extern "C" fn ent_store(
     dst: *mut c_void,
     cand: *const c_void,
     tk_ptr: *mut sift_pg_core::sys::runtime::shm_par::CParTopK,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
         let tk = &mut *tk_ptr;
@@ -574,8 +509,7 @@ pub unsafe extern "C" fn ent_store(
             &*(*cand.cast::<SiftTopEnt>()).candidate,
             &mut *dst.cast::<SiftTopEnt>(),
         );
-        let nk = sp.nk as usize;
-        let nsum = sp.nsum as usize;
+        let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
         let words = e.words.as_mut_ptr();
         let sum = words.add(nk);
         if sp.strs != 0 {
@@ -607,18 +541,14 @@ pub unsafe extern "C" fn ent_store(
                 }
             }
         }
-
         ptr::copy_nonoverlapping(r.key.as_ptr(), words, nk);
         ptr::copy_nonoverlapping(r.sum.as_ptr(), sum, nsum);
-
         e.candidate = ptr::null();
         e.count = r.count;
         true
     }
 }
-
 pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &mut *wk.g;
         if g.sp.topk != 0 {
@@ -634,7 +564,6 @@ pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
             });
         }
         let fin_ptr = ptr::from_mut(&mut (*g.w.add(wk.t)).fin);
-
         radix_whole(fin_ptr, wk, |wki, r| {
             let gi = &mut *wki.g;
             let wi = &mut *gi.w.add(wki.t);
@@ -642,7 +571,6 @@ pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
         })
     }
 }
-
 pub unsafe fn tab_open(
     g: &CSiftParGroup,
     tab: &mut CSiftCompact,
@@ -654,12 +582,9 @@ pub unsafe fn tab_open(
     let cap = (groups.min(TAB_PART_MAX) * 2)
         .max(TAB_FIRST)
         .next_power_of_two();
-    // SAFETY: initializes compact table in `work` arena.
     unsafe { cmp_init(tab, cap) }
 }
-
 pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSiftErr) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
         let tu = t as usize;
@@ -673,9 +598,7 @@ pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSif
         ok
     }
 }
-
 pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut CSiftErr) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
         *nparts = 0;
@@ -687,12 +610,10 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
         if g.radix.load(Ordering::Relaxed) {
             *nparts = SIFT_RADIX_PARTS as u32;
             sift_radix_publish();
-
             return true;
         }
         let work = &raw mut (*g.ar).w[0].work;
-        let mark = (*work).used;
-        let mut groups = 0u64;
+        let (mark, mut groups) = ((*work).used, 0u64);
         for t in 0..(g.nw as usize) {
             groups = groups.max((*g.w.add(t)).local.count);
         }

@@ -1,27 +1,13 @@
-//! Dimension initialization, lookup validation, joined expressions, and teardown
-//! replacing `src/col/f2/agg/map_preagg_dim.c`.
-
+use super::jexpr::{add_attr_slot_ex, init_jexpr};
+use super::{map_add_req_leaf_rs, map_select_in_pred_rs};
+use crate::common::{err_failed, host_alloc_in};
+use crate::consts::{SAGG_J_SEMI_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_base_type, sift_pg_map_close_owned_pgexpr, sift_pg_map_host_schema,
     sift_pg_map_list_nth, sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr,
     sift_pg_map_month_invariant_derive, sift_pg_map_notnull_elem_var, sift_pg_map_on_const_true,
     sift_pg_map_pgexpr_of, sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
 };
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::{
-    SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SVEC_DATUM,
-    SVEC_I64,
-};
-use sift_abi::pg::{DATEOID, TEXTOID, VARCHAROID};
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use super::jexpr::{add_attr_slot_ex, init_jexpr};
-use super::{map_add_req_leaf_rs, map_select_in_pred_rs};
-use crate::common::{err_failed, host_alloc_in};
 use crate::map::abi::{CMapDimCtx, CMapPreagg, CMapUnRun, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_PAY};
 use crate::map::kmap::{
     kdim_attr_type_ok_rs, sift_agg_kmap_dim_keys_unique, sift_agg_map_dim_kmap_keys_ok,
@@ -29,6 +15,15 @@ use crate::map::kmap::{
 };
 use crate::map_helpers::map_key_bin;
 use crate::preagg::dist::verify::sift_agg_preagg_dim_filter_ok;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{
+    SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SVEC_DATUM,
+    SVEC_I64,
+};
+use sift_abi::pg::{DATEOID, TEXTOID, VARCHAROID};
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
@@ -38,56 +33,38 @@ use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarDim, SSC_INT, SSC_STR};
 use sift_pg_agg_plan::plan::qual::scan_keys::sift_agg_cells_month_key_ok;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
-
-use crate::consts::{SAGG_J_SEMI_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 use sift_pg_f2_storage::storage::store::op_dispatch_scan::list_free;
-
+use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 unsafe fn sift_agg_cells_attr_input_ok(col: *const CSiftAggCol) -> bool {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_attr_input_ok(col) }
 }
-
 #[inline]
 unsafe fn sift_agg_pgexpr_exec(node: *const c_void) -> bool {
     unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec(node) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_map_cells_attr_input_ok(col: *const CSiftAggCol) -> bool {
-    // SAFETY: non-throwing C helper.
     unsafe { sift_agg_cells_attr_input_ok(col) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_map_cells_month_key_ok(spec: *const CSiftAggSpec, idx: c_int) -> bool {
-    // SAFETY: non-throwing C helper.
     unsafe { sift_agg_cells_month_key_ok(spec, idx) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
-    // SAFETY: non-throwing PG list free.
     unsafe { list_free(list) };
 }
-
 #[inline]
 pub(super) unsafe fn sift_pg_map_pgexpr_exec(node: *const c_void) -> bool {
-    // SAFETY: non-throwing C helper.
     unsafe { sift_agg_pgexpr_exec(node) }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_notnull_col`.
-///
-/// # Safety
-/// `spec` must be a valid `CSiftAggSpec` pointer.
 pub(crate) unsafe fn map_notnull_col_rs(spec: *const CSiftAggSpec) -> c_int {
-    // SAFETY: `spec` and `spec.ext` are valid.
     unsafe {
         let sr = &*spec;
         let x = &*sr.ext;
@@ -115,7 +92,6 @@ pub(crate) unsafe fn map_notnull_col_rs(spec: *const CSiftAggSpec) -> c_int {
         col
     }
 }
-
 fn kdim_key_ok(
     u: &CMapUnRun,
     xd: &CSiftAggXDim,
@@ -127,7 +103,6 @@ fn kdim_key_ok(
     if xd.kx[k] != 0 {
         return false;
     }
-    // SAFETY: `u.pipe`, `u.cols`, and PG `getBaseType` calls are valid.
     unsafe {
         if xd.fsrc[k] == SAGG_SRC_ELEM {
             *is_elem_out = true;
@@ -159,14 +134,11 @@ fn kdim_key_ok(
         false
     }
 }
-
 fn dim_kdim_ok(u: &CMapUnRun, d: usize, kdim_out: &mut c_int) -> bool {
-    // SAFETY: `u.pipe` and `u.x` are valid.
     unsafe {
         let dim = &*(*u.pipe).dim[d].cast::<CSiftStarDim>();
         let xd = &(*u.x).dim[d];
-        let mut e0 = false;
-        let mut e1 = false;
+        let (mut e0, mut e1) = (false, false);
         if *kdim_out >= 0
             || dim.dense
             || dim.shape.mode != SAGG_J_LEFT_EQUI
@@ -189,7 +161,6 @@ fn dim_kdim_ok(u: &CMapUnRun, d: usize, kdim_out: &mut c_int) -> bool {
         true
     }
 }
-
 unsafe fn dim_ok(
     m: *mut CMapPreagg,
     u: &CMapUnRun,
@@ -198,7 +169,6 @@ unsafe fn dim_ok(
     kdim_out: &mut c_int,
     mdim_out: &mut c_int,
 ) -> bool {
-    // SAFETY: `u.pipe`, `u.x`, `u.cols` are valid.
     unsafe {
         let p = &*u.pipe;
         let dim_p = p.dim[d];
@@ -275,9 +245,7 @@ unsafe fn dim_ok(
         true
     }
 }
-
 unsafe fn rdim_intervals_finite(dim: *const CSiftStarDim, iv_pay: c_int) -> bool {
-    // SAFETY: `dim` is a valid `CSiftStarDim`.
     unsafe {
         let nr = (*dim).nrows;
         for r in 0..nr {
@@ -292,7 +260,6 @@ unsafe fn rdim_intervals_finite(dim: *const CSiftStarDim, iv_pay: c_int) -> bool
         true
     }
 }
-
 unsafe fn init_dim_vecs(
     u: &CMapUnRun,
     dim_idx: c_int,
@@ -300,7 +267,6 @@ unsafe fn init_dim_vecs(
     vecs: &mut [CSiftVec; SIFT_STAR_MAX_PAY],
     valids: &mut [*mut u64; SIFT_STAR_MAX_PAY],
 ) {
-    // SAFETY: `u.x`, `u.pipe` valid; allocations use `host_alloc_in`.
     unsafe {
         let x = &*u.x;
         let npay = x.dim[dim_idx as usize]
@@ -336,7 +302,6 @@ unsafe fn init_dim_vecs(
         }
     }
 }
-
 fn set_map_shifted_month(
     mr: &mut CMapPreagg,
     key_idx: c_int,
@@ -353,13 +318,11 @@ fn set_map_shifted_month(
     mr.dim_ctx.month_iv_pay = iv_pay;
     mr.dim_ctx.month_const_iv = const_iv;
 }
-
 fn sort_in_vals(dc: &mut CMapDimCtx, p: &SiftColPred) {
     let nv = p.nvals.max(0) as usize;
     if nv == 0 {
         return;
     }
-    // SAFETY: allocates in CurrentMemoryContext via `host_alloc_in` and reads `p.vals[..nv]`.
     unsafe {
         let mut tmp: Vec<i64> = opt_slice(p.vals, nv).iter().map(|v| v.v.i).collect();
         tmp.sort_unstable();
@@ -378,17 +341,10 @@ fn sort_in_vals(dc: &mut CMapDimCtx, p: &SiftColPred) {
         }
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dim_init` (`map_preagg_dim.c`).
-///
-/// # Safety
-/// `m` and `err` must be valid pointers.
 pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `m`, `m.u`, `m.spec` are valid.
     unsafe {
         let mr = &mut *m;
-        let u = &*mr.u;
-        let spec = &*mr.spec;
+        let (u, spec) = (&*mr.u, &*mr.spec);
         let mut mdim: c_int = -1;
         mr.dim_ctx.ldim = -1;
         mr.dim_ctx.ldim_req = -1;
@@ -402,14 +358,12 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
         mr.dim_ctx.month_jexpr_idx = -1;
         mr.dim_ctx.month_date_slot = -1;
         mr.dim_ctx.month_iv_pay = -1;
-
         let ndims = (*u.x).ndims.max(0) as usize;
         for d in 0..ndims {
             if !mr.list_ext.is_null() && d as c_int == (*mr.list_ext).dead_left_dim {
                 continue;
             }
-            let mut ldim = mr.dim_ctx.ldim;
-            let mut kdim = mr.dim_ctx.kdim;
+            let (mut ldim, mut kdim) = (mr.dim_ctx.ldim, mr.dim_ctx.kdim);
             let ok = dim_ok(m, u, d, &mut ldim, &mut kdim, &mut mdim);
             mr.dim_ctx.ldim = ldim;
             mr.dim_ctx.kdim = kdim;
@@ -674,13 +628,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dim_close` (`map_preagg_dim.c`).
-///
-/// # Safety
-/// `m` must be a valid `CMapPreagg` pointer.
 pub(crate) unsafe fn map_dim_close_rs(m: *mut CMapPreagg) {
-    // SAFETY: `m` is valid.
     unsafe {
         let dc = &mut (*m).dim_ctx;
         for j in 0..(dc.njexpr.clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize) {

@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/refresh.c`.
-//!
-//! Incremental scope summary refresh entrypoints (`sift_scope_refresh_dirty`,
-//! `sift_scope_refresh_parts`, `sift_scope_refresh_combined`), dirty-granule
-//! discovery, part retirement/compaction planning, and touched-key discovery.
-
-use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_SCOPE_L1_CAP, SIFT_SMETA_CODED_MEM, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_MULTISET,
     SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftEntHomeC, SiftRefreshJobSnapC,
@@ -44,39 +32,42 @@ use crate::f2::cube::part_contrib::{sift_scope_parts_base_order, sift_u64_sort_d
 use crate::f2::cube::row_delta::{sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows};
 use crate::f2::cube::{palloc, palloc_huge, pfree, set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::c_void;
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) unsafe fn load_node_and_hits(
     key_old: *const SiftScopeMetaC,
     idx: u32,
     d: *const SiftScopeDirtyC,
     err: *mut SiftErrBuf,
 ) -> Result<(SiftScopeL1NodeC, bool), SiftStatus> {
-    // SAFETY: reads L1 node `idx`.
-    let nd = unsafe { crate::f2::cube::scope_node_at_val(key_old, idx, err)? };
-    if usize::from(nd.nrefs) > SIFT_SCOPE_L1_CAP {
-        let msg = format!("scope refresh: a node of {} refs", nd.nrefs);
-        return Err(set_err(err, SiftStatus::ErrInvariant, &msg));
+    unsafe {
+        let nd = crate::f2::cube::scope_node_at_val(key_old, idx, err)?;
+        if usize::from(nd.nrefs) > SIFT_SCOPE_L1_CAP {
+            let msg = format!("scope refresh: a node of {} refs", nd.nrefs);
+            return Err(set_err(err, SiftStatus::ErrInvariant, &msg));
+        }
+        let mut hits = false;
+        if !d.is_null() {
+            let dr = &*d;
+            crate::check_status(sift_rs_f2a_scope_node_hits_any(
+                key_old,
+                &nd,
+                dr.members,
+                dr.nmembers,
+                &mut hits,
+                err,
+            ))?;
+        }
+        Ok((nd, hits))
     }
-    let mut hits = false;
-    if !d.is_null() {
-        // SAFETY: `d` is non-null; checks if node hits any dirty member.
-        let dr = unsafe { &*d };
-        // SAFETY: checks if node hits dirty members.
-        crate::check_status(unsafe {
-            sift_rs_f2a_scope_node_hits_any(key_old, &nd, dr.members, dr.nmembers, &mut hits, err)
-        })?;
-    }
-    Ok((nd, hits))
 }
-
 pub(crate) mod combined;
 pub(crate) mod dirty;
-
 const GRANULE_ROW_CAP: usize = 1 << 14;
-
 fn in_ranges(r: &[SiftScopeGranRangeC], g: u32) -> bool {
-    let mut lo = 0usize;
-    let mut hi = r.len();
+    let (mut lo, mut hi) = (0usize, r.len());
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         if r[mid].hi <= g {
@@ -87,11 +78,9 @@ fn in_ranges(r: &[SiftScopeGranRangeC], g: u32) -> bool {
     }
     lo < r.len() && g >= r[lo].lo && g < r[lo].hi
 }
-
 fn union_sorted(a: &[u32], b: &[u32]) -> Vec<u32> {
     let mut out = Vec::with_capacity(a.len() + b.len());
-    let mut i = 0usize;
-    let mut j = 0usize;
+    let (mut i, mut j) = (0usize, 0usize);
     while i < a.len() || j < b.len() {
         let v = if j == b.len() || (i < a.len() && a[i] <= b[j]) {
             let x = a[i];
@@ -108,7 +97,6 @@ fn union_sorted(a: &[u32], b: &[u32]) -> Vec<u32> {
     }
     out
 }
-
 unsafe fn key_pairs(
     pm: *const SiftScopePairMapC,
     keys: &[i64],
@@ -116,7 +104,6 @@ unsafe fn key_pairs(
     sub_out: &mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pmr = &*pm;
         if !pmr.probe.is_null() {
@@ -130,8 +117,7 @@ unsafe fn key_pairs(
         }
         let nk = pmr.nkeys as usize;
         let mut asked = vec![false; nk.max(1)];
-        let mut a = 0usize;
-        let mut b = 0usize;
+        let (mut a, mut b) = (0usize, 0usize);
         while a < nk && b < keys.len() {
             let sk = *pmr.scope_keys.add(a);
             if sk < keys[b] {
@@ -173,51 +159,40 @@ unsafe fn key_pairs(
                         member: mid,
                         key: *pmr.scope_keys.add(ord),
                     };
-
                     k += 1;
                 }
             }
         }
-
         *sub_out = sift_spm_build(pairs, n, multiset);
         pfree(pairs);
-
         SiftStatus::Ok
     }
 }
-
 #[derive(Copy, Clone)]
 struct MemberKey {
     member: i64,
     k: u32,
 }
-
 struct MpostHitCtx {
     all: *const MemberKey,
     nall: usize,
     pairs: Vec<u64>,
 }
-
-/// Callback invoked by `sift_mpost_lookup_parts` during `granules_hit`.
-///
-/// # Safety
-/// `arg` must point to a valid `MpostHitCtx`.
 pub unsafe extern "C" fn sift_rs_f2a_refresh_mpost_hit(arg: *mut c_void, member: i64, gidx: u32) {
-    // SAFETY: records phase visit and borrows `c`.
-    let c = unsafe {
-        sift_f2a_phase_visit_refresh(2);
-        &mut *arg.cast::<MpostHitCtx>()
-    };
-    // SAFETY: `c.all` spans `c.nall` sorted `MemberKey`s.
-    let slice = unsafe { core::slice::from_raw_parts(c.all, c.nall) };
-    let mut j = slice.partition_point(|mk| mk.member < member);
-    while j < slice.len() && slice[j].member == member {
-        c.pairs
-            .push((u64::from(gidx) << 32) | u64::from(slice[j].k));
-        j += 1;
+    unsafe {
+        let c = {
+            sift_f2a_phase_visit_refresh(2);
+            &mut *arg.cast::<MpostHitCtx>()
+        };
+        let slice = core::slice::from_raw_parts(c.all, c.nall);
+        let mut j = slice.partition_point(|mk| mk.member < member);
+        while j < slice.len() && slice[j].member == member {
+            c.pairs
+                .push((u64::from(gidx) << 32) | u64::from(slice[j].k));
+            j += 1;
+        }
     }
 }
-
 fn hits_add(hits: &mut [Vec<u32>], last: &mut [u32], k: usize, g: u32) {
     if last[k] == g + 1 {
         return;
@@ -225,7 +200,6 @@ fn hits_add(hits: &mut [Vec<u32>], last: &mut [u32], k: usize, g: u32) {
     last[k] = g + 1;
     hits[k].push(g);
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn granules_hit(
     old: *const SiftScopeMetaC,
@@ -239,7 +213,6 @@ unsafe fn granules_hit(
     hits: &mut [Vec<u32>],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oldr = {
             sift_f2a_phase_visit_refresh(3);
@@ -259,7 +232,6 @@ unsafe fn granules_hit(
         }
         all.sort_unstable_by(|a, b| a.member.cmp(&b.member).then_with(|| a.k.cmp(&b.k)));
         let mut last = vec![0u32; (ndirty as usize).max(1)];
-
         let mut members: Vec<i64> = Vec::new();
         if !all.is_empty() && (coded || oldr.member_postings.len > 0) {
             for mk in &all {
@@ -268,7 +240,6 @@ unsafe fn granules_hit(
                 }
             }
         }
-
         let mut ctx = MpostHitCtx {
             all: all.as_ptr(),
             nall: all.len(),
@@ -301,7 +272,6 @@ unsafe fn granules_hit(
             }
             ctx.pairs.sort_unstable();
         }
-
         let mut runs = if coded && ndirty > 0 {
             vec![SiftEntHomeC::default(); GRANULE_ROW_CAP]
         } else {
@@ -318,8 +288,7 @@ unsafe fn granules_hit(
             for o in 0..(nparts as usize) {
                 let e = (*order.add(o)) as usize;
                 let pe = &*parts.add(e);
-                let base = pe.base_granule_idx;
-                let ng = pe.ngranules;
+                let (base, ng) = (pe.base_granule_idx, pe.ngranules);
                 while mi < ctx.pairs.len() && ((ctx.pairs[mi] >> 32) as u32) < base {
                     hits_add(
                         hits,
@@ -332,8 +301,7 @@ unsafe fn granules_hit(
                 if pe.part_gen == 0 || ng == 0 || (has_covered && covered[e]) {
                     continue;
                 }
-                let mut keep = Vec::new();
-                let mut has_keep = false;
+                let (mut keep, mut has_keep) = (Vec::new(), false);
                 if !runs.is_empty() && !members.is_empty() {
                     keep.resize(ng as usize, false);
                     status = sift_f2a_gran_source_member_mask(
@@ -412,7 +380,6 @@ unsafe fn granules_hit(
         status
     }
 }
-
 unsafe fn held_granules_hit(
     spec_held: *const c_void,
     dirty: *const SiftScopeDirtyC,
@@ -423,7 +390,6 @@ unsafe fn held_granules_hit(
     off_out: &mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_refresh(4);
         *held_out = ptr::null_mut();
@@ -455,7 +421,6 @@ unsafe fn held_granules_hit(
         SiftStatus::Ok
     }
 }
-
 unsafe fn resolve_old_key(
     old: *const SiftScopeMetaC,
     key: i64,
@@ -465,35 +430,41 @@ unsafe fn resolve_old_key(
     meta_out: &mut *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *meta_out = ptr::null();
-    // SAFETY: `old` is valid.
-    let ov = unsafe { (*old).delta_overlay };
-    if !ov.is_null() {
-        let mut found_p = ptr::null();
-        // SAFETY: looks up key in delta overlay.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scope_l2_find_ord(ov, key, buf, ord, &mut found_p, err)
-        });
-        if !found_p.is_null() {
-            // SAFETY: `from_ov` is valid.
-            unsafe { *from_ov = true };
-            *meta_out = ov;
-            return SiftStatus::Ok;
+    unsafe {
+        *meta_out = ptr::null();
+        let ov = (*old).delta_overlay;
+        if !ov.is_null() {
+            let mut found_p = ptr::null();
+            crate::try_status!(sift_rs_f2a_scope_l2_find_ord(
+                ov,
+                key,
+                buf,
+                ord,
+                &mut found_p,
+                err
+            ));
+            if !found_p.is_null() {
+                *from_ov = true;
+                *meta_out = ov;
+                return SiftStatus::Ok;
+            }
         }
+        *from_ov = false;
+        let mut found_p = ptr::null();
+        crate::try_status!(sift_rs_f2a_scope_l2_find_ord(
+            old,
+            key,
+            buf,
+            ord,
+            &mut found_p,
+            err
+        ));
+        if !found_p.is_null() {
+            *meta_out = old;
+        }
+        SiftStatus::Ok
     }
-    // SAFETY: `from_ov` is valid.
-    unsafe { *from_ov = false };
-    let mut found_p = ptr::null();
-    // SAFETY: looks up key in `old`.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scope_l2_find_ord(old, key, buf, ord, &mut found_p, err)
-    });
-    if !found_p.is_null() {
-        *meta_out = old;
-    }
-    SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_dirty_key(
     old: *const SiftScopeMetaC,
@@ -509,7 +480,6 @@ unsafe fn plan_dirty_key(
     job: *mut crate::cube::abi::RustRefreshJob,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (oldr, dr, pr) = (&*old, &*d, &mut *p);
         let meas_only = (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
@@ -531,12 +501,10 @@ unsafe fn plan_dirty_key(
         };
         if !pr.old.is_null() {
             let l1c = pr.old_root.l1_count;
-
             pr.dirty_node = palloc((l1c as usize).max(1), true).cast::<bool>();
             if meas_only {
                 pr.dirty_refs = palloc((l1c as usize).max(1) * 8, true).cast::<u64>();
             }
-
             if meas_only {
                 let mut took = false;
                 let st = sift_rs_f2a_scope_take_rows(

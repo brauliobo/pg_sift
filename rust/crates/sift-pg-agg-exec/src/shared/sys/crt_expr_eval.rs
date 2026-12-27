@@ -1,13 +1,8 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (sys crt expr eval).
-
 use crate::shared::f2::two::CSiftAggPgIn;
 use crate::shared::plan::expr_coalesce::CSiftValCache;
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use sift_col_am::expr_eval::VEC_LEN;
-
 pub const MAX_COLS: usize = 256;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCoalesceArg {
@@ -16,7 +11,6 @@ pub struct CSiftCoalesceArg {
     pub in_idx: c_int,
     pub constval: usize,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCoalescePlan {
@@ -25,14 +19,12 @@ pub struct CSiftCoalescePlan {
     pub nargs: c_int,
     pub arg: [CSiftCoalesceArg; MAX_COLS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggStep {
     pub us: i64,
     pub zone: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPgExpr {

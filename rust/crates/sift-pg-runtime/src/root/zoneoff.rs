@@ -1,25 +1,15 @@
-//! Thin C-ABI shim for timezone piecewise-constant offset table (`sift_col_am::zoneoff`).
-
+use crate::crt::entry::{tz_is_utc, tz_local_offset, tz_next_dst};
+use crate::guard::opt_slice;
+use crate::root::host_alloc_in;
 use core::ffi::c_void;
 use core::mem::{align_of, size_of};
-pub use sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff;
-
 use sift_abi::HostMemCtx;
 use sift_col_am::zoneoff::{
     SECS_PER_DAY, UNIX_TO_PG_SECS, USECS_PER_DAY, USECS_PER_SEC, cover_window, floor_secs,
     zone_local_offset_in, zone_piece,
 };
-
-use crate::guard::opt_slice;
-
-use crate::root::host_alloc_in;
-
-use crate::crt::entry::tz_is_utc;
-use crate::crt::entry::tz_local_offset;
-use crate::crt::entry::tz_next_dst;
-
+pub use sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff;
 fn zone_push(z: &mut ZoneOff, from: i64, off: i64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if z.n == z.cap {
             let new_cap = if z.cap > 0 { z.cap * 2 } else { 16 };
@@ -32,71 +22,48 @@ fn zone_push(z: &mut ZoneOff, from: i64, off: i64) {
             z.cap = new_cap;
         }
         let idx = z.n as usize;
-
         *z.from.add(idx) = from;
         *z.off.add(idx) = off;
-
         z.n += 1;
     }
 }
-
 unsafe fn offset_at_secs(tz: *const c_void, unix_secs: i64) -> i64 {
-    let mut before = 0i64;
-    let mut boundary = 0i64;
-    // SAFETY: calls PG `pg_next_dst_boundary` via C shim.
+    let (mut before, mut boundary) = (0i64, 0i64);
     let _r = unsafe { tz_next_dst(tz, unix_secs, &mut before, &mut boundary) };
     before
 }
-
 unsafe fn changes_after(tz: *const c_void, unix_secs: i64) -> bool {
-    // SAFETY: `tz` is valid.
-    let first = unsafe { offset_at_secs(tz, unix_secs) };
-    for quarter in 1..=4i64 {
-        // SAFETY: `tz` is valid.
-        if unsafe { offset_at_secs(tz, unix_secs + quarter * 91 * SECS_PER_DAY) } != first {
-            return true;
+    unsafe {
+        let first = offset_at_secs(tz, unix_secs);
+        for quarter in 1..=4i64 {
+            if offset_at_secs(tz, unix_secs + quarter * 91 * SECS_PER_DAY) != first {
+                return true;
+            }
         }
+        false
     }
-    false
 }
-
-/// Allocates a `ZoneOff` cache for timezone `tz` in `cxt`.
-///
-/// # Safety
-/// `cxt` must be null or a valid host `MemoryContext`; `tz` must be a valid `pg_tz`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zone_open(cxt: *mut HostMemCtx, tz: *const c_void) -> *mut ZoneOff {
-    // SAFETY: allocates zeroed `ZoneOff` in `cxt`.
-    let z_ptr = unsafe { host_alloc_in(cxt, size_of::<ZoneOff>(), align_of::<ZoneOff>(), true) }
-        .cast::<ZoneOff>();
-    // SAFETY: `z_ptr` is null or newly allocated.
-    if let Some(z) = unsafe { z_ptr.as_mut() } {
-        z.tz = tz;
-        z.cxt = cxt;
-        z.lo = i64::MAX;
-        z.hi = i64::MIN;
-        z.reach = i64::MAX;
+    unsafe {
+        let z_ptr = (host_alloc_in(cxt, size_of::<ZoneOff>(), align_of::<ZoneOff>(), true))
+            .cast::<ZoneOff>();
+        if let Some(z) = z_ptr.as_mut() {
+            z.tz = tz;
+            z.cxt = cxt;
+            z.lo = i64::MAX;
+            z.hi = i64::MIN;
+            z.reach = i64::MAX;
+        }
+        z_ptr
     }
-    z_ptr
 }
-
-/// Returns true iff `tz` has constant zero offset at every instant.
-///
-/// # Safety
-/// `tz` must be a valid `pg_tz`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zone_is_utc(tz: *const c_void) -> bool {
-    // SAFETY: calls PG `pg_get_timezone_offset`.
     unsafe { tz_is_utc(tz) }
 }
-
-/// Ensures `z` holds constant-offset pieces covering `[lo, hi]` with safety margin.
-///
-/// # Safety
-/// `z` must be a valid `ZoneOff`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(z) = z.as_mut() else {
             return;
@@ -111,8 +78,7 @@ pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
         z.reach = i64::MAX;
         loop {
             let at = floor_secs(t) + UNIX_TO_PG_SECS;
-            let mut before = 0i64;
-            let mut boundary = 0i64;
+            let (mut before, mut boundary) = (0i64, 0i64);
             let r = tz_next_dst(z.tz, at, &mut before, &mut boundary);
             if r < 0 {
                 break;
@@ -129,13 +95,7 @@ pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
         }
     }
 }
-
-/// Returns the UTC offset (in microseconds) of instant `t`.
-///
-/// # Safety
-/// `z` must be a valid covered `ZoneOff`.
 pub unsafe extern "C" fn zone_offset_at(z: *const ZoneOff, t: i64) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(z) = z.as_ref() else {
             return 0;
@@ -149,13 +109,7 @@ pub unsafe extern "C" fn zone_offset_at(z: *const ZoneOff, t: i64) -> i64 {
         }
     }
 }
-
-/// Returns the UTC offset (in microseconds) for local timestamp `local`.
-///
-/// # Safety
-/// `z` must be a valid covered `ZoneOff`.
 pub unsafe fn zone_local_offset(z: *const ZoneOff, local: i64) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(z) = z.as_ref() else {
             return 0;

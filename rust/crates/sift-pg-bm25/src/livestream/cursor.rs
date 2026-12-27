@@ -1,14 +1,9 @@
-//! Cursor-based live segment merge reader (`CSiftSegCursor`) and live stats.
-
-use crate::status::status_ok;
-use core::ffi::c_int;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::doccache::{doccache_init_rs, sbdocs_get_rs};
+use super::stream::{stream_group_tf, stream_live_count, stream_slice_add, work_new_rs};
+use super::{
+    CSiftSegCursor, CSiftSegReaders, STREAM_SLICES, doccache_release, sift_seg_cursor_close,
+};
 use crate::SiftTermInfo;
-
 use crate::host::{
     check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
     pg_mcxt_switch, set_err,
@@ -21,15 +16,12 @@ use crate::seg_abi::{
     seg_post_pos_record, sift_field_term,
 };
 use crate::segment::{seg_docs_next_rs, seg_page_rs, sift_seg_release_sb};
-
-use super::doccache::{doccache_init_rs, sbdocs_get_rs};
-use super::stream::{stream_group_tf, stream_live_count, stream_slice_add, work_new_rs};
-use super::{
-    CSiftSegCursor, CSiftSegReaders, STREAM_SLICES, doccache_release, sift_seg_cursor_close,
-};
-
+use crate::status::status_ok;
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) fn term_close(c: &mut CSiftSegCursor) {
-    // SAFETY: `c.pool` and `c.s.w` are valid when non-null.
     unsafe {
         if !c.s.w.is_null() {
             pg_mcxt_reset((*c.s.w).tcxt);
@@ -42,12 +34,10 @@ pub(super) fn term_close(c: &mut CSiftSegCursor) {
         c.pr = ptr::null_mut();
     }
 }
-
 pub(super) unsafe fn term_open(
     c: &mut CSiftSegCursor,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `c.pool` is valid.
     unsafe {
         let pool = &mut *c.pool;
         let w = if !pool.free.is_null() {
@@ -83,9 +73,6 @@ pub(super) unsafe fn term_open(
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
     seg: *mut CSiftSegment,
     pool: *mut CSiftSegReaders,
@@ -94,7 +81,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
     out: *mut *mut CSiftSegCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let mut cxt = ptr::null_mut();
         crate::try_status!(pg_mcxt_create(
@@ -147,9 +133,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_cursor_doc(
     c: *mut CSiftSegCursor,
     key: *mut u64,
@@ -158,7 +141,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_doc(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let c = &mut *c;
         let seg = &mut *c.s.seg;
@@ -259,9 +241,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_doc(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_cursor_term(
     c: *mut CSiftSegCursor,
     term: *mut *const u8,
@@ -270,7 +249,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_term(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let c = &mut *c;
         if !c.s.w.is_null() {
@@ -317,9 +295,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_term(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_r3_seg_cursor_posting(
     c: *mut CSiftSegCursor,
@@ -331,7 +306,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_posting(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let c = &mut *c;
         if c.s.w.is_null() {
@@ -395,8 +369,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_posting(
             };
             c.rank += added;
         }
-        let sw = &*c.s.w;
-        let ri = c.ri as usize;
+        let (sw, ri) = (&*c.s.w, c.ri as usize);
         *key = *sw.keys.add(ri);
         *tf = *sw.tf.add(ri);
         *dl = *sw.dl.add(ri);
@@ -414,16 +387,12 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_posting(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_stats(
     seg: *mut CSiftSegment,
     ndocs: *mut u64,
     sum_dl: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let s = &mut *seg;
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 || s.fmt >= SIFT_SEGFMT_LIVEROWS {
@@ -440,13 +409,9 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_stats(
             &raw mut c,
             err
         ));
-        let mut n = 0u64;
-        let mut sum = 0u64;
+        let (mut n, mut sum) = (0u64, 0u64);
         loop {
-            let mut key = 0u64;
-            let mut dl = 0u16;
-            let mut fdl = ptr::null();
-            let mut ok = false;
+            let (mut key, mut dl, mut fdl, mut ok) = (0u64, 0u16, ptr::null(), false);
             let st = sift_rs_r3_seg_cursor_doc(
                 c,
                 &raw mut key,

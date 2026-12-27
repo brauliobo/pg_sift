@@ -1,29 +1,14 @@
-//! Internal Rust helpers for `view_api.rs` backed by `#![forbid(unsafe_code)]`
-//! `sift_f2_part::rel_view`.
-
-use core::ffi::c_int;
-
 use crate::guard::{opt_slice, opt_slice_mut};
+use core::ffi::c_int;
 use sift_f2_part::rel_view::{collect_exc_rows, expand_keyp_mask};
-
-/// Expands a `SiftMaskState` key-present bitmap into `dst[0..cnt]` (`sift_f2_decode_keyp`).
-///
-/// # Safety
-/// `mask` holds `(cnt + 63) / 64` `u64`s when `state == 2`; `dst` holds `cnt` `bool`s.
 pub unsafe fn sift_f2rs_expand_keyp_mask(state: c_int, mask: *const u64, cnt: u16, dst: *mut bool) {
     {
         let n = usize::from(cnt);
         let words = n.div_ceil(64);
-        // SAFETY: slices match `words` and `n`.
         let (m, d) = unsafe { (opt_slice(mask, words), opt_slice_mut(dst, n)) };
         expand_keyp_mask(state, m, n, d);
     }
 }
-
-/// Scatters values into the destination rows.
-///
-/// # Safety
-/// `rows` and `vals` hold `n` readable items; `dst` holds `dst_len` writable items.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn scatter<T: Copy>(
     rows: *const u16,
@@ -35,7 +20,6 @@ pub(crate) unsafe fn scatter<T: Copy>(
     {
         let len = usize::try_from(n).unwrap_or(0);
         let dlen = usize::try_from(dst_len).unwrap_or(0);
-        // SAFETY: slices match caller-provided counts.
         let (rs, vs, d) = unsafe {
             (
                 opt_slice(rows, len),
@@ -46,18 +30,12 @@ pub(crate) unsafe fn scatter<T: Copy>(
         sift_f2_part::rel_view::scatter_copy(rs, vs, d);
     }
 }
-
-/// Collects exception-payload row indices (`sift_f2_decode_payloads`).
-///
-/// # Safety
-/// `isnull`, `tags`, and `rows_out` hold `n` entries.
 pub unsafe fn sift_f2rs_collect_exc_rows(
     isnull: *const bool,
     tags: *const u8,
     n: c_int,
     rows_out: *mut u32,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let len = usize::try_from(n).unwrap_or(0);
         let found = collect_exc_rows(opt_slice(isnull, len), opt_slice(tags, len));

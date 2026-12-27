@@ -1,9 +1,4 @@
-//! Split submodule of `read_exports`.
-
 use super::*;
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_nonnull_rows(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -13,7 +8,6 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
     cap: u16,
     out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gs = sift_r3_del_part_section(part, SEC_GRANULES);
         if col < 0 || (col as u16) >= part_ncols(part) || !sift_part_granule_fits(part, gs, gdesc) {
@@ -24,7 +18,6 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
         let hdrlen = part_granule_hdrlen(part);
         let mut hdr = vec![0u8; hdrlen as usize];
         let mut eb = SiftErrBuf::zeroed();
-
         sift_r3_gp_part_read_bytes_try(
             rel,
             part,
@@ -65,7 +58,6 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             let data_len = gd_data_len(gdesc);
             let rec = alloc_in(cx, data_len as usize, false, true)?.cast::<c_char>();
             ptr::copy_nonoverlapping(hdr.as_ptr(), rec.cast::<u8>(), hdrlen as usize);
-
             sift_r3_gp_part_read_bytes_try(
                 rel,
                 part,
@@ -101,7 +93,6 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             )?;
         }
         let mut cnt = 0u16;
-
         sift_r3_chunk_nonnull_rows(
             &r,
             bytes.as_ptr().cast(),
@@ -115,13 +106,11 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
         Ok(())
     }
 }
-
 pub(super) fn vers_before(
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,
 ) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let a = &mut *part_aux(part)?;
         if a.vers_base.is_null() {
@@ -141,9 +130,6 @@ pub(super) fn vers_before(
         Ok(*a.vers_base.add(g as usize))
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_vers(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -151,7 +137,6 @@ pub unsafe fn sift_r3_part_read_vers(
     g: u32,
     out: *mut *mut CRowVer,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dg = dir.add(g as usize);
         let fl = gd_flags(dg);
@@ -195,7 +180,6 @@ pub unsafe fn sift_r3_part_read_vers(
                     ));
                 }
                 let mut hbuf = [0; 16];
-
                 crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                     rel,
                     part,
@@ -213,7 +197,6 @@ pub unsafe fn sift_r3_part_read_vers(
                 }
                 let pal_bytes = (h.palette_n as u64) * 8;
                 let pal = alloc_in(a.cx, pal_bytes as usize, false, false)?.cast::<CRowVer>();
-
                 crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                     rel,
                     part,
@@ -243,7 +226,6 @@ pub unsafe fn sift_r3_part_read_vers(
                     )));
                 }
                 packed.resize((nbytes as usize).max(1), 0u8);
-
                 crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                     rel,
                     part,
@@ -280,7 +262,6 @@ pub unsafe fn sift_r3_part_read_vers(
             )));
         }
         let res = scope_alloc((nr as usize).max(1) * 8, false)?.cast::<CRowVer>();
-
         crate::f2::storage::part::base::read::part_read_section_bytes_impl(
             rel,
             part,
@@ -293,9 +274,6 @@ pub unsafe fn sift_r3_part_read_vers(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_r3_part_tid_ends(
     rel: *mut sift_abi::HostRel,
@@ -305,9 +283,6 @@ pub(crate) unsafe fn sift_r3_part_tid_ends(
     *out = part_tid_ends_impl(rel, part)?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_tstride(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -315,7 +290,6 @@ pub unsafe fn sift_r3_part_read_tstride(
     n_out: *mut c_int,
     out: *mut *mut CTimeStride,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sec = sift_r3_del_part_section(part, SEC_GRANULE_TSTRIDE);
         if sec.is_null() {
@@ -325,7 +299,6 @@ pub unsafe fn sift_r3_part_read_tstride(
         let a = &mut *part_aux(part)?;
         if a.tstride_off.is_null() {
             let mut h = CTStrideHeader::default();
-
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                 rel,
                 part,
@@ -344,7 +317,6 @@ pub unsafe fn sift_r3_part_read_tstride(
                 ));
             }
             let mut off = vec![0u32; h.ngranules as usize + 1];
-
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                 rel,
                 part,
@@ -367,7 +339,6 @@ pub unsafe fn sift_r3_part_read_tstride(
             a.tstride_off = kept_off;
             if h.total_strides > 0 && h.total_strides <= 4096 {
                 let mut vals = ptr::null_mut();
-
                 sift_r3_gp_part_read_sec_kept_try(
                     rel,
                     part,
@@ -405,10 +376,8 @@ pub unsafe fn sift_r3_part_read_tstride(
                 res.cast(),
             )?;
         }
-
         *n_out = cnt as c_int;
         *out = res;
-
         Ok(())
     }
 }

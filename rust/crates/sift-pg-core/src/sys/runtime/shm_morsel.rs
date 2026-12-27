@@ -1,11 +1,6 @@
-//! C-ABI FFI exports for guided 32-lane work-stealing `SiftMorselQueue`
-//! (`src/core/scan_types.h` -> `sift-shm::morsel`).
-
 use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
 use sift_shm::morsel::{MORSEL_LANES, atomic_raise_u64, drain_lane_atomic, morsel_run};
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMorsel {
@@ -14,14 +9,12 @@ pub struct CMorsel {
     pub n: u32,
     pub stolen: bool,
 }
-
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CMorselLane {
     pub cursor: AtomicU32,
     pub end: u32,
 }
-
 /// Exact C-ABI layout matching `SiftMorselQueue` in `src/core/scan_types.h`
 /// (`PG_CACHE_LINE_SIZE == 128`):
 /// - `lanes` at offset 128 (32 * 128 = 4096 bytes -> ends at 4224)
@@ -42,7 +35,6 @@ pub struct CMorselQueue {
     pub topn_theta: AtomicU64,
     pub part_start: [u32; 0],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMorselLanePlan {
@@ -54,47 +46,38 @@ pub struct CMorselLanePlan {
     pub next_lane: u32,
     pub ends: [u32; MORSEL_LANES],
 }
-
 #[inline]
 unsafe fn morsel_part_start(q: *const CMorselQueue, idx: u32) -> u32 {
-    // SAFETY: `q.part_start` has `n_parts + 1` trailing elements; raw `addr_of!` avoids zero-sized retag.
     unsafe {
         *core::ptr::addr_of!((*q).part_start)
             .cast::<u32>()
             .add(idx as usize)
     }
 }
-
 #[inline]
 unsafe fn morsel_part_of(q: *const CMorselQueue, g: u32) -> u32 {
-    let mut lo = 0u32;
-    // SAFETY: `q` is valid and `part_start[0..=n_parts]` is non-decreasing.
-    let mut hi = unsafe { (*q).n_parts };
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        // SAFETY: `mid < hi <= n_parts`.
-        if unsafe { morsel_part_start(q, mid) } <= g {
-            lo = mid;
-        } else {
-            hi = mid;
+    unsafe {
+        let (mut lo, mut hi) = (0u32, (*q).n_parts);
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
+            if morsel_part_start(q, mid) <= g {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
         }
+        lo
     }
-    lo
 }
-
-/// # Safety
-/// `q` must be valid; `lane_ends` must hold `q.n_lanes` elements.
 pub unsafe fn sift_morsel_set_lanes(q: *mut CMorselQueue, lane_ends: *const u32) {
     if q.is_null() || lane_ends.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `q` and `lane_ends[..n_lanes]` are valid.
     unsafe {
         let n_lanes = ((*q).n_lanes as usize).min(MORSEL_LANES);
         let total = (*q).total;
         let ends = slice::from_raw_parts(lane_ends, n_lanes);
-        let mut mask = 0u32;
-        let mut lo = 0u32;
+        let (mut mask, mut lo) = (0u32, 0u32);
         for (l, &raw_end) in ends.iter().enumerate() {
             let hi = if l + 1 == n_lanes {
                 total
@@ -112,9 +95,6 @@ pub unsafe fn sift_morsel_set_lanes(q: *mut CMorselQueue, lane_ends: *const u32)
         (*q).steal_hint.store(0, Ordering::Release);
     }
 }
-
-/// # Safety
-/// `p` must be a valid writable `SiftMorselLanePlan`.
 pub unsafe fn sift_morsel_lane_plan_init(
     p: *mut CMorselLanePlan,
     n_lanes: u32,
@@ -124,7 +104,6 @@ pub unsafe fn sift_morsel_lane_plan_init(
     if p.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `p` is valid.
     unsafe {
         *p = CMorselLanePlan {
             n_lanes: n_lanes.clamp(1, MORSEL_LANES as u32),
@@ -137,14 +116,10 @@ pub unsafe fn sift_morsel_lane_plan_init(
         };
     }
 }
-
-/// # Safety
-/// `p` must be initialized by `sift_morsel_lane_plan_init`.
 pub unsafe fn sift_morsel_lane_plan_add(p: *mut CMorselLanePlan, ngranules: u32, work: u64) {
     if p.is_null() || ngranules == 0 {
         return;
     }
-    // SAFETY: caller guarantees `p` is valid.
     let plan = unsafe { &mut *p };
     if plan.total_work == 0 {
         return;
@@ -174,37 +149,27 @@ pub unsafe fn sift_morsel_lane_plan_add(p: *mut CMorselLanePlan, ngranules: u32,
     plan.cum_g = plan.cum_g.saturating_add(ngranules);
     plan.cum_w = plan.cum_w.saturating_add(w);
 }
-
-/// # Safety
-/// `p` and `q` must be valid pointers.
 pub unsafe fn sift_morsel_lane_plan_finish(p: *mut CMorselLanePlan, q: *mut CMorselQueue) {
-    if p.is_null() || q.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `p` and `q` are valid.
-    let plan = unsafe { &mut *p };
-    let n_lanes = (plan.n_lanes as usize).clamp(1, MORSEL_LANES);
-    if plan.total_work == 0 {
-        for l in 0..n_lanes {
-            plan.ends[l] = (u64::from(plan.total) * ((l + 1) as u64) / (n_lanes as u64)) as u32;
+    unsafe {
+        if p.is_null() || q.is_null() {
+            return;
         }
-    } else {
-        while (plan.next_lane as usize) < n_lanes {
-            plan.ends[(plan.next_lane - 1) as usize] = plan.total;
-            plan.next_lane += 1;
+        let plan = &mut *p;
+        let n_lanes = (plan.n_lanes as usize).clamp(1, MORSEL_LANES);
+        if plan.total_work == 0 {
+            for l in 0..n_lanes {
+                plan.ends[l] = (u64::from(plan.total) * ((l + 1) as u64) / (n_lanes as u64)) as u32;
+            }
+        } else {
+            while (plan.next_lane as usize) < n_lanes {
+                plan.ends[(plan.next_lane - 1) as usize] = plan.total;
+                plan.next_lane += 1;
+            }
+            plan.ends[n_lanes - 1] = plan.total;
         }
-        plan.ends[n_lanes - 1] = plan.total;
+        sift_morsel_set_lanes(q, plan.ends.as_ptr());
     }
-    // SAFETY: `plan.ends` holds at least `q.n_lanes` elements.
-    unsafe { sift_morsel_set_lanes(q, plan.ends.as_ptr()) };
 }
-
-/// Initializes a `SiftMorselQueue` without calling PG `ereport`.
-/// Returns `false` iff total granules exceed `u32::MAX`.
-///
-/// # Safety
-/// `q` must have room for `n_parts + 1` trailing `part_start` entries; `granules` has `n_parts` entries;
-/// `work` is null or has `n_parts` entries.
 pub unsafe fn sift_rs_morsel_init_weighted(
     q: *mut CMorselQueue,
     n_parts: u32,
@@ -215,10 +180,8 @@ pub unsafe fn sift_rs_morsel_init_weighted(
     if q.is_null() || n_participants == 0 {
         return false;
     }
-    // SAFETY: caller guarantees `q.part_start` has `n_parts + 1` writable u32s and `granules`/`work` valid.
     unsafe {
-        let mut total = 0u64;
-        let mut total_work = 0u64;
+        let (mut total, mut total_work) = (0u64, 0u64);
         let ps = core::ptr::addr_of_mut!((*q).part_start).cast::<u32>();
         for p in 0..(n_parts as usize) {
             *ps.add(p) = total as u32;
@@ -239,7 +202,6 @@ pub unsafe fn sift_rs_morsel_init_weighted(
         let n_lanes = n_participants.min(MORSEL_LANES as u32);
         (*q).n_lanes = n_lanes;
         (*q).topn_theta.store(0, Ordering::Relaxed);
-
         if !work.is_null() && total_work > 0 && n_lanes > 1 {
             let mut plan = CMorselLanePlan {
                 n_lanes: 0,
@@ -265,14 +227,12 @@ pub unsafe fn sift_rs_morsel_init_weighted(
         true
     }
 }
-
 unsafe fn morsel_lane_claim(
     q: *mut CMorselQueue,
     lane_idx: usize,
     sharers: u32,
     m: *mut CMorsel,
 ) -> bool {
-    // SAFETY: `q` is valid and `lane_idx < MORSEL_LANES`.
     unsafe {
         let lane = &(*q).lanes[lane_idx];
         let end = lane.end;
@@ -299,20 +259,15 @@ unsafe fn morsel_lane_claim(
         false
     }
 }
-
 #[inline]
 unsafe fn morsel_mark_empty(q: *mut CMorselQueue, l: u32) {
     let bit = 1u32 << l;
-    // SAFETY: `q` is valid.
     unsafe {
         if ((*q).active_mask.load(Ordering::Acquire) & bit) != 0 {
             (*q).active_mask.fetch_and(!bit, Ordering::AcqRel);
         }
     }
 }
-
-/// # Safety
-/// `q` must be initialized; `m` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_morsel_claim(
     q: *mut CMorselQueue,
@@ -322,7 +277,6 @@ pub unsafe extern "C" fn sift_morsel_claim(
     if q.is_null() || m.is_null() {
         return false;
     }
-    // SAFETY: `q` and `m` are valid per contract.
     unsafe {
         let n_lanes = (*q).n_lanes;
         if n_lanes == 0 || (*q).total == 0 {
@@ -361,14 +315,10 @@ pub unsafe extern "C" fn sift_morsel_claim(
         }
     }
 }
-
-/// # Safety
-/// `q` must be initialized.
 pub unsafe fn sift_morsel_drain(q: *mut CMorselQueue) -> u32 {
     if q.is_null() {
         return 0;
     }
-    // SAFETY: `q` is valid and `n_lanes <= MORSEL_LANES`.
     unsafe {
         let n_lanes = ((*q).n_lanes as usize).min(MORSEL_LANES);
         let mut drained = 0u32;
@@ -380,24 +330,16 @@ pub unsafe fn sift_morsel_drain(q: *mut CMorselQueue) -> u32 {
         drained
     }
 }
-
-/// # Safety
-/// `q` must be initialized.
 pub unsafe fn sift_morsel_theta_load(q: *mut CMorselQueue) -> u64 {
     if q.is_null() {
         return 0;
     }
-    // SAFETY: `q` is valid.
     unsafe { (*q).topn_theta.load(Ordering::Relaxed) }
 }
-
-/// # Safety
-/// `q` must be initialized.
 pub unsafe fn sift_morsel_theta_raise(q: *mut CMorselQueue, bits: u64) {
     if q.is_null() {
         return;
     }
-    // SAFETY: `q` is valid.
     let atom = unsafe { &(*q).topn_theta };
     let _ = atomic_raise_u64(atom, bits);
 }

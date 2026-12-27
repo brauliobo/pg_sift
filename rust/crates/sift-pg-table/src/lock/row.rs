@@ -1,13 +1,3 @@
-//! Live C-ABI cutover for `src/table/f2/lock/row.c`, backed by `sift-table-f2::lock`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-
-use sift_shm::RelFileLocator;
-use sift_table_f2::lock::RowLockEntry;
-
 use crate::common::{
     CSiftMxMembers, LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, SIFT_PD_TID_MASK,
     TABLE_ERR_LOCK_NOT_AVAILABLE, TABLE_ERR_SERIALIZATION_FAILURE, TM_BEING_MODIFIED, TM_DELETED,
@@ -18,16 +8,18 @@ use crate::lock::tier1::{
     sift_rowlock_release_new, sift_rowlock_release_tier1, sift_tbl_rowlock_lower,
     tbl_rowlock_acquire_impl, tbl_rowlock_mark_updated_impl,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::externs::sift_r3_host_rel_name;
+use sift_shm::RelFileLocator;
+use sift_table_f2::lock::RowLockEntry;
 const TM_INVISIBLE: c_int = 1;
 const TM_WOULD_BLOCK: c_int = 6;
-
 const LOCK_TUPLE_KEY_SHARE: c_int = 0;
 const LOCK_WAIT_ERROR: c_int = 2;
-
 use crate::common::TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS;
 pub const TUPLE_LOCK_FLAG_FIND_LAST_VERSION: u8 = 1 << 1;
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftRowLockResult {
     pub result: c_int,
@@ -38,7 +30,6 @@ pub struct CSiftRowLockResult {
     pub added: bool,
     pub prev_mode: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CItemPointer {
@@ -46,26 +37,22 @@ pub struct CItemPointer {
     pub blkid_lo: u16,
     pub posid: u16,
 }
-
 impl CItemPointer {
     #[inline]
     pub fn block(self) -> u32 {
         (u32::from(self.blkid_hi) << 16) | u32::from(self.blkid_lo)
     }
-
     #[inline]
     fn eq_ip(self, other: Self) -> bool {
         self.blkid_hi == other.blkid_hi
             && self.blkid_lo == other.blkid_lo
             && self.posid == other.posid
     }
-
     #[inline]
     fn pack(self) -> u64 {
         let blk = (u64::from(self.blkid_hi) << 16) | u64::from(self.blkid_lo);
         (blk << 16) | u64::from(self.posid)
     }
-
     #[inline]
     fn unpack(tid: u64) -> Self {
         let blk = (tid >> 16) as u32;
@@ -76,29 +63,14 @@ impl CItemPointer {
         }
     }
 }
-
-use crate::leaf::lock::esc_rel_ids as sift_r3_esc_rel_ids;
-use crate::leaf::lock::lrow_2pc_probe_try;
-use crate::leaf::lock::lrow_ctid_moved_parts;
-use crate::leaf::lock::lrow_cur_xid_try;
-use crate::leaf::lock::lrow_drop_overflow_try;
-use crate::leaf::lock::lrow_fetch_and_ack_try;
-use crate::leaf::lock::lrow_isolation_xact_snap;
-use crate::leaf::lock::lrow_latest_snap_try;
-use crate::leaf::lock::lrow_locked_result_try;
-use crate::leaf::lock::lrow_part_count_try;
-use crate::leaf::lock::lrow_stage_flush_try;
-use crate::leaf::lock::lrow_state_and_res_try;
-use crate::leaf::lock::lrow_tmfd_ctid;
-use crate::leaf::lock::lrow_tmfd_set_ctid;
-use crate::leaf::lock::lrow_tmfd_set_mod;
-use crate::leaf::lock::lrow_tmfd_set_traversed;
-use crate::leaf::lock::lrow_tmfd_set_upd_del;
-use crate::leaf::lock::lrow_tmfd_xmax;
-use crate::leaf::lock::lrow_tmfd_zero;
-use crate::leaf::lock::lrow_xact_wait_try;
-
-// Keep unused imports / constants referenced cleanly
+use crate::leaf::lock::{
+    esc_rel_ids as sift_r3_esc_rel_ids, lrow_2pc_probe_try, lrow_ctid_moved_parts,
+    lrow_cur_xid_try, lrow_drop_overflow_try, lrow_fetch_and_ack_try, lrow_isolation_xact_snap,
+    lrow_latest_snap_try, lrow_locked_result_try, lrow_part_count_try, lrow_stage_flush_try,
+    lrow_state_and_res_try, lrow_tmfd_ctid, lrow_tmfd_set_ctid, lrow_tmfd_set_mod,
+    lrow_tmfd_set_traversed, lrow_tmfd_set_upd_del, lrow_tmfd_xmax, lrow_tmfd_zero,
+    lrow_xact_wait_try,
+};
 const _: () = {
     let _ = (
         TM_INVISIBLE,
@@ -106,23 +78,21 @@ const _: () = {
         core::mem::size_of::<CSiftMxMembers>(),
     );
 };
-
 fn tier1_result(lr: &CSiftRowLockResult, tid: u64, tmfd: *mut c_void) -> c_int {
-    if lr.result == TM_UPDATED || lr.result == TM_DELETED {
-        let t = if lr.result == TM_UPDATED {
-            lr.updated_tid
-        } else {
-            tid
-        };
-        // SAFETY: updates `tmfd->ctid` and `tmfd->xmax`.
-        unsafe { lrow_tmfd_set_upd_del(tmfd, t, lr.xid) };
-    } else if lr.result == TM_BEING_MODIFIED || lr.result == TM_SELF_MODIFIED {
-        // SAFETY: updates `tmfd->xmax` and `tmfd->cmax`.
-        unsafe { lrow_tmfd_set_mod(tmfd, lr.xid, lr.cid) };
+    unsafe {
+        if lr.result == TM_UPDATED || lr.result == TM_DELETED {
+            let t = if lr.result == TM_UPDATED {
+                lr.updated_tid
+            } else {
+                tid
+            };
+            lrow_tmfd_set_upd_del(tmfd, t, lr.xid);
+        } else if lr.result == TM_BEING_MODIFIED || lr.result == TM_SELF_MODIFIED {
+            lrow_tmfd_set_mod(tmfd, lr.xid, lr.cid);
+        }
+        lr.result
     }
-    lr.result
 }
-
 #[allow(clippy::too_many_arguments)]
 fn lock_entry_or_partition(
     rel: *mut sift_abi::HostRel,
@@ -135,7 +105,6 @@ fn lock_entry_or_partition(
     reread: &mut bool,
     took: &mut CSiftRowLockResult,
 ) -> Result<c_int, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut lr = CSiftRowLockResult {
             result: TM_OK,
@@ -173,7 +142,6 @@ fn lock_entry_or_partition(
             return Ok(tier1_result(&lr, tid, tmfd));
         }
         lrow_part_count_try(rel, &mut nparts)?;
-
         esc_promote_impl(
             rel,
             part_id,
@@ -188,7 +156,6 @@ fn lock_entry_or_partition(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn lock_held(
     rel: *mut sift_abi::HostRel,
@@ -200,15 +167,12 @@ fn lock_held(
     reread: &mut bool,
     took: &mut CSiftRowLockResult,
 ) -> Result<c_int, sift_host::SiftError> {
-    let mut loc = RelFileLocator::default();
-    let mut dbid = 0u32;
-    let mut relid = 0u32;
-    // SAFETY: reads `Relation` locator and lockRelId fields.
-    unsafe { sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid) };
-    let mut res = TM_OK;
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     unsafe {
-        lrow_2pc_probe_try(
+        let mut loc = RelFileLocator::default();
+        let (mut dbid, mut relid) = (0u32, 0u32);
+        sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
+        let mut res = TM_OK;
+        (lrow_2pc_probe_try(
             rel,
             dbid,
             relid,
@@ -216,38 +180,41 @@ fn lock_held(
             mode,
             tmfd,
             &mut res,
+        ))?;
+        let mut covered = false;
+        if res == TM_OK {
+            res = (esc_before_row_lock_impl(
+                rel,
+                part_id,
+                mode,
+                wait_policy,
+                &mut covered,
+                reread,
+                tmfd,
+            ))?;
+        }
+        if res != TM_OK || *reread || covered {
+            return Ok(res);
+        }
+        lock_entry_or_partition(
+            rel,
+            &loc,
+            tid,
+            part_id,
+            mode,
+            wait_policy,
+            tmfd,
+            reread,
+            took,
         )
-    }?;
-    let mut covered = false;
-    if res == TM_OK {
-        // SAFETY: checks escalation coverage directly in Rust.
-        res = unsafe {
-            esc_before_row_lock_impl(rel, part_id, mode, wait_policy, &mut covered, reread, tmfd)
-        }?;
     }
-    if res != TM_OK || *reread || covered {
-        return Ok(res);
-    }
-    lock_entry_or_partition(
-        rel,
-        &loc,
-        tid,
-        part_id,
-        mode,
-        wait_policy,
-        tmfd,
-        reread,
-        took,
-    )
 }
-
 fn drop_holder(
     rel: *mut sift_abi::HostRel,
     tid: u64,
     part_id: u64,
     took: &CSiftRowLockResult,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let keep = if took.added { -1 } else { took.prev_mode };
         lrow_drop_overflow_try(rel, tid, keep)?;
@@ -259,7 +226,6 @@ fn drop_holder(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn lock_row_impl(
     rel: *mut sift_abi::HostRel,
@@ -274,7 +240,6 @@ fn lock_row_impl(
     waited: &mut bool,
     locked: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let waiting_for = CItemPointer::unpack(tid);
         let delta_snap = if judge_delta && mode != LOCK_TUPLE_KEY_SHARE {
@@ -284,11 +249,9 @@ fn lock_row_impl(
         };
         lrow_tmfd_zero(tmfd);
         *waited = false;
-
         loop {
             sift_pg_base::pg::check_interrupts()?;
-            let mut part_id = 0u64;
-            let mut res = TM_OK;
+            let (mut part_id, mut res) = (0u64, TM_OK);
             lrow_state_and_res_try(rel, tid, initial, cid, tmfd, &mut part_id, &mut res)?;
             initial = ptr::null();
             let mut reread = false;
@@ -337,11 +300,6 @@ fn lock_row_impl(
         }
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_lock_for_modify`.
-///
-/// # Safety
-/// All pointers must match `sift_tbl_f2_lock_for_modify` ABI.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_tbl_f2_lock_for_modify(
     rel: *mut sift_abi::HostRel,
@@ -355,7 +313,6 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
     waited: &mut bool,
     locked: *mut c_void,
 ) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             let eff_snap = if !snap.is_null() {
@@ -379,11 +336,6 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_record_update`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_tbl_f2_record_update(
     rel: *mut sift_abi::HostRel,
     old_tid: u64,
@@ -391,25 +343,18 @@ pub unsafe fn sift_tbl_f2_record_update(
     xid: u32,
     cid: u32,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
             tbl_rowlock_mark_updated_impl(rel, old_tid, new_tid, xid, cid, false, false)
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_record_delete`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_tbl_f2_record_delete(
     rel: *mut sift_abi::HostRel,
     tid: u64,
     cid: u32,
     changing_part: bool,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
             let mut xid = 0u32;
@@ -418,11 +363,6 @@ pub unsafe fn sift_tbl_f2_record_delete(
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_tuple_lock`.
-///
-/// # Safety
-/// All pointers must match `TableAmRoutine.tuple_lock` ABI.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
@@ -436,14 +376,11 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
     flags: u8,
     tmfd: *mut c_void,
 ) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             host_result!(lrow_stage_flush_try(rel))?;
             let mut cur = *tid;
-            let mut traversed = false;
-            let mut at_latest = false;
-
+            let (mut traversed, mut at_latest) = (false, false);
             loop {
                 let mut waited = false;
                 let res = lock_row_impl(

@@ -1,10 +1,13 @@
-//! Live C-ABI FFI exports replacing pure logic in `src/col/f2/lookup/deps.c`,
-//! backed by `sift-f2-derived::lookup`.
-
+use crate::c::{sift_host_hash_bytes, sift_host_hash_bytes_ext};
+use crate::host::{host_alloc_bytes, host_free_ptr, sift_deps_pool_parse};
+use crate::preagg::{
+    F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT, F2C_PV_LDEP_MAP_HASH,
+    F2C_PV_LDEP_RANGE_OVERLAP, F2C_PV_LDEP_SORT_UNIQUE, F2C_PV_LDEP_V2_CONTAINS,
+    F2C_PV_LDEP_V2_POOL_PARSE, F2C_PV_LDEP_VEC_PUSH, f2c_phase_visit,
+};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
-
 use sift_f2_derived::lookup::{
     SIFT_KJ_SPEC_ENC_TAG, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64,
     SIFT_LDEP_CODEC_NONE, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY,
@@ -13,63 +16,28 @@ use sift_f2_derived::lookup::{
     SIFT_LDEP_SLOT_HAS_REFS, SIFT_LDEP_SLOT_MAP_COMPLETE, SIFT_LOOKUP_DEPS_MAGIC,
     SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2, ldep_unpack_bits, make_lookup_spec,
 };
-
-use crate::c::{sift_host_hash_bytes, sift_host_hash_bytes_ext};
-use crate::host::host_alloc_bytes;
-use crate::host::host_free_ptr;
-use crate::host::sift_deps_pool_parse;
-
-use crate::preagg::F2C_PV_LDEP_BLOOM;
-use crate::preagg::F2C_PV_LDEP_GRAN_FINISH;
-use crate::preagg::F2C_PV_LDEP_INTERSECT;
-use crate::preagg::F2C_PV_LDEP_MAP_HASH;
-use crate::preagg::F2C_PV_LDEP_RANGE_OVERLAP;
-use crate::preagg::F2C_PV_LDEP_SORT_UNIQUE;
-use crate::preagg::F2C_PV_LDEP_V2_CONTAINS;
-use crate::preagg::F2C_PV_LDEP_V2_POOL_PARSE;
-use crate::preagg::F2C_PV_LDEP_VEC_PUSH;
-use crate::preagg::f2c_phase_visit;
-
 const SIFT_KJ_SPEC_MASK: u32 = 0x00FF_FFFF;
 use crate::f2::consts::{SIFT_DERIVED_LIST_DEPS, SIFT_KJ_MULTI_SPEC};
-
 pub use sift_pg_f2_storage::host::SiftLookupDepsHdr;
-
 const _: () = assert!(size_of::<SiftLookupDepsHdr>() == 32);
-
 pub use sift_pg_f2_storage::host::SiftLookupDepsSlot;
-
 const _: () = assert!(size_of::<SiftLookupDepsSlot>() == 64);
-
 pub use sift_pg_f2_storage::host::SiftDerivedGranDeps;
-
 const _: () = assert!(size_of::<SiftDerivedGranDeps>() == 40);
-
-pub use sift_pg_f2_storage::host::SiftGranDepsBuf;
-
-pub use sift_pg_f2_storage::host::SiftConnKeys;
-
+pub use sift_pg_f2_storage::host::{SiftConnKeys, SiftGranDepsBuf};
 const _: () = assert!(size_of::<SiftConnKeys>() == 40);
 const _: () = assert!(offset_of!(SiftConnKeys, n) == 24);
-
 pub use sift_pg_f2_storage::host::SiftLookupDirtyView;
-
 const _: () = assert!(size_of::<SiftLookupDirtyView>() == 136);
 const _: () = assert!(offset_of!(SiftLookupDirtyView, entity_ids) == 40);
 const _: () = assert!(offset_of!(SiftLookupDirtyView, map_hashes) == 80);
 const _: () = assert!(offset_of!(SiftLookupDirtyView, entity_bloom_union) == 120);
-
-pub use sift_pg_f2_storage::host::SiftDerivedListRefSpan;
-
-pub use sift_pg_f2_storage::host::SiftDerivedListHdr;
-
+pub use sift_pg_f2_storage::host::{SiftDerivedListHdr, SiftDerivedListRefSpan};
 const _: () = assert!(size_of::<SiftDerivedListHdr>() == 168);
 const _: () = assert!(offset_of!(SiftDerivedListHdr, flags) == 6);
 const _: () = assert!(offset_of!(SiftDerivedListHdr, lk_attr_attnum) == 124);
 const _: () = assert!(offset_of!(SiftDerivedListHdr, lk_key_attnum) == 126);
-
 pub use sift_pg_f2_storage::host::SiftDerivedListPart;
-
 const _: () = assert!(size_of::<SiftDerivedListPart>() == 408);
 const _: () = assert!(offset_of!(SiftDerivedListPart, hdr) == 24);
 const _: () = assert!(offset_of!(SiftDerivedListPart, dependent) == 296);
@@ -78,16 +46,13 @@ const _: () = assert!(offset_of!(SiftDerivedListPart, deps_v2_len) == 344);
 const _: () = assert!(offset_of!(SiftDerivedListPart, deps_pool_nstrings) == 352);
 const _: () = assert!(offset_of!(SiftDerivedListPart, rdep_data) == 376);
 const _: () = assert!(offset_of!(SiftDerivedListPart, deps_loaded) == 405);
-
 pub use crate::host::maxalign64 as align8;
-
 #[inline]
 pub(crate) const fn deps_spec_valid(spec: u64) -> bool {
     (spec >> 48) == SIFT_KJ_SPEC_ENC_TAG
         && ((spec >> 32) & 0xFFFF) != 0
         && ((spec >> 16) & 0xFFFF) != 0
 }
-
 #[inline]
 const fn deps_codec_valid(codec: u16, version: u16, is_fk: bool) -> bool {
     codec == SIFT_LDEP_CODEC_NONE
@@ -95,18 +60,15 @@ const fn deps_codec_valid(codec: u16, version: u16, is_fk: bool) -> bool {
         || codec == SIFT_LDEP_CODEC_BLOOM_ONLY
         || (is_fk && version == SIFT_LOOKUP_DEPS_VERSION_V2 && codec == SIFT_LDEP_CODEC_PACKED_OFF)
 }
-
 #[inline]
 fn deps_range_ok(off: u32, bytes: u64, dir_end: u64, len: u64) -> bool {
     bytes == 0
         || (u64::from(off) >= dir_end && u64::from(off) <= len && bytes <= len - u64::from(off))
 }
-
 #[inline]
 pub(crate) fn ldep_packed_bytes(n: u32, bw: u8) -> u64 {
     1 + (u64::from(n) * u64::from(bw)).div_ceil(8)
 }
-
 #[inline]
 pub(crate) fn ldep_load_i64_elem(base: &[u8], fk_min: i64, bw: u8, packed: bool, idx: u32) -> i64 {
     if !packed {
@@ -128,7 +90,6 @@ pub(crate) fn ldep_load_i64_elem(base: &[u8], fk_min: i64, bw: u8, packed: bool,
     let delta = ldep_unpack_bits(&base[1..], (idx as usize) * usize::from(bw), bw);
     (fk_min as u64).wrapping_add(delta) as i64
 }
-
 fn sets_intersect_impl(a: &[u8], fk_min: i64, bw: u8, packed: bool, na: u32, b: &[i64]) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_INTERSECT);
     if na == 0 || b.is_empty() {
@@ -137,8 +98,7 @@ fn sets_intersect_impl(a: &[u8], fk_min: i64, bw: u8, packed: bool, na: u32, b: 
     let nb = b.len() as u32;
     if nb <= na / 8 {
         for &target in b {
-            let mut l = 0u32;
-            let mut r = na;
+            let (mut l, mut r) = (0u32, na);
             while l < r {
                 let m = l + (r - l) / 2;
                 if ldep_load_i64_elem(a, fk_min, bw, packed, m) < target {
@@ -153,8 +113,7 @@ fn sets_intersect_impl(a: &[u8], fk_min: i64, bw: u8, packed: bool, na: u32, b: 
         }
         return false;
     }
-    let mut i = 0u32;
-    let mut j = 0usize;
+    let (mut i, mut j) = (0u32, 0usize);
     while i < na && j < b.len() {
         let av = ldep_load_i64_elem(a, fk_min, bw, packed, i);
         let bv = b[j];
@@ -169,25 +128,17 @@ fn sets_intersect_impl(a: &[u8], fk_min: i64, bw: u8, packed: bool, na: u32, b: 
     }
     false
 }
-
 fn range_overlaps_sorted(keys: &[i64], lo: i64, hi: i64) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_RANGE_OVERLAP);
-    if keys.is_empty() || lo > hi {
-        return false;
-    }
-    if keys[keys.len() - 1] < lo || keys[0] > hi {
+    if keys.is_empty() || lo > hi || keys[keys.len() - 1] < lo || keys[0] > hi {
         return false;
     }
     let pos = keys.partition_point(|&v| v < lo);
     pos < keys.len() && keys[pos] <= hi
 }
-
 fn bloom_may_match(bloom: u64, keys: &[i64], union_mask: u64) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_BLOOM);
-    if bloom == 0 || keys.is_empty() {
-        return false;
-    }
-    if union_mask != 0 && (bloom & union_mask) == 0 {
+    if bloom == 0 || keys.is_empty() || (union_mask != 0 && (bloom & union_mask) == 0) {
         return false;
     }
     if keys.len() > 32 {
@@ -201,11 +152,9 @@ fn bloom_may_match(bloom: u64, keys: &[i64], union_mask: u64) -> bool {
     }
     false
 }
-
 fn sorted_i64_contains(a: &[u8], n: u32, target: i64) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_V2_CONTAINS);
-    let mut l = 0u32;
-    let mut r = n;
+    let (mut l, mut r) = (0u32, n);
     while l < r {
         let m = l + (r - l) / 2;
         let v = ldep_load_i64_elem(a, 0, 0, false, m);
@@ -217,14 +166,9 @@ fn sorted_i64_contains(a: &[u8], n: u32, target: i64) -> bool {
     }
     l < n && ldep_load_i64_elem(a, 0, 0, false, l) == target
 }
-
 fn conn_keys_slice<'a>(k: &SiftConnKeys) -> &'a [i64] {
-    {
-        // SAFETY: `k.keys` holds `k.n` sorted `i64`s.
-        unsafe { crate::guard::opt_slice(k.keys, k.n as usize) }
-    }
+    unsafe { crate::guard::opt_slice(k.keys, k.n as usize) }
 }
-
 pub(crate) fn deps_slot_validate(
     sec: &[u8],
     s: &SiftLookupDepsSlot,
@@ -317,25 +261,17 @@ pub(crate) fn deps_slot_validate(
     }
     None
 }
-
-/// Computes the deterministic 24-bit signature of a mapping table's key columns.
 pub extern "C" fn sift_lookup_spec_sig(lk_attr: i16, key0: i16, key1: i16) -> u32 {
     let mut buf = [0u8; 6];
     buf[0..2].copy_from_slice(&lk_attr.to_le_bytes());
     buf[2..4].copy_from_slice(&key0.to_le_bytes());
     buf[4..6].copy_from_slice(&key1.to_le_bytes());
-    // SAFETY: `sift_host_hash_bytes` is a pure non-throwing PG Jenkins hash.
     let mut sig = unsafe { sift_host_hash_bytes(buf.as_ptr(), buf.len()) } & SIFT_KJ_SPEC_MASK;
     if sig == 0 || sig == SIFT_KJ_MULTI_SPEC {
         sig = 1;
     }
     sig
 }
-
-/// Computes the deterministic 64-bit hash of a composite mapping probe key.
-///
-/// # Safety
-/// Each non-null `p*` must hold `len*` readable bytes.
 pub unsafe fn sift_map_key_hash(
     spec_sig: u32,
     p0: *const c_char,
@@ -345,7 +281,6 @@ pub unsafe fn sift_map_key_hash(
     p2: *const c_char,
     len2: u32,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2c_phase_visit(F2C_PV_LDEP_MAP_HASH);
         let sig_b = spec_sig.to_le_bytes();
@@ -362,8 +297,6 @@ pub unsafe fn sift_map_key_hash(
         h
     }
 }
-
-/// Computes the 64-bit 2-bit bloom filter mask for `val`.
 pub(crate) fn sift_lookup_bloom_mask(val: u64) -> u64 {
     let mut h1 = val ^ (val >> 33);
     h1 = h1.wrapping_mul(0xff51_afd7_ed55_8ccd);
@@ -372,11 +305,6 @@ pub(crate) fn sift_lookup_bloom_mask(val: u64) -> u64 {
     h2 ^= h2 >> 33;
     (1u64 << (h1 & 63)) | (1u64 << (h2 & 63))
 }
-
-/// Checks whether granule `g` of `dlp` is provably unaffected by `dirty`.
-///
-/// # Safety
-/// `dlp`, `refs_off`, and `corrupt` must be valid; `dirty` null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lookup_deps_pruned(
     dlp: *const SiftDerivedListPart,
@@ -385,11 +313,9 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
     refs_off: *mut u64,
     corrupt: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *refs_off = 0;
         *corrupt = false;
-
         let p = &*dlp;
         if !p.deps_v2_hdr.is_null() {
             let dh = &*p.deps_v2_hdr;
@@ -483,8 +409,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
             let Some(dv) = dirty.as_ref() else {
                 return false;
             };
-            let mut entity_hit = false;
-            let mut map_hit = false;
+            let (mut entity_hit, mut map_hit) = (false, false);
             if !dv.entity_unchanged {
                 if !dv.entity_exact
                     || dv.entity_unkeyed_add
@@ -547,7 +472,6 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
             }
             return !entity_hit && !map_hit;
         }
-
         if (p.hdr.flags & SIFT_DERIVED_LIST_DEPS) == 0 || p.refs.is_null() || p.ref_data.is_null() {
             return false;
         }
@@ -559,15 +483,12 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
         let span_bytes =
             slice::from_raw_parts(p.ref_data.add(rspan.off as usize), rspan.len as usize);
         let mut deps = SiftDerivedGranDeps::default();
-
         ptr::copy_nonoverlapping(
             span_bytes.as_ptr(),
             (&raw mut deps).cast::<u8>(),
             size_of::<SiftDerivedGranDeps>(),
         );
-
-        let fks_size = u64::from(deps.n_fks) * 8;
-        let maps_size = u64::from(deps.n_maps) * 8;
+        let (fks_size, maps_size) = (u64::from(deps.n_fks) * 8, u64::from(deps.n_maps) * 8);
         let need = (size_of::<SiftDerivedGranDeps>() as u64) + fks_size + maps_size;
         if need > u64::from(rspan.len) {
             *corrupt = true;
@@ -579,8 +500,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
         };
         let fk_off = size_of::<SiftDerivedGranDeps>();
         let map_off = fk_off + (fks_size as usize);
-        let mut entity_hit = false;
-        let mut map_hit = false;
+        let (mut entity_hit, mut map_hit) = (false, false);
         if !dv.entity_unchanged {
             if !dv.entity_exact || dv.entity_unkeyed_add {
                 return false;
@@ -619,9 +539,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
         !entity_hit && !map_hit
     }
 }
-
 unsafe fn deps_vec_push(arr: &mut *mut i64, n: &mut u32, cap: &mut u32, val: i64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2c_phase_visit(F2C_PV_LDEP_VEC_PUSH);
         if *n == *cap {
@@ -638,34 +556,22 @@ unsafe fn deps_vec_push(arr: &mut *mut i64, n: &mut u32, cap: &mut u32, val: i64
         *n += 1;
     }
 }
-
-/// Appends an entity FK to a `SiftGranDepsBuf`.
-///
-/// # Safety
-/// `buf` must be valid and writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gran_deps_add_fk(buf: *mut SiftGranDepsBuf, fk: i64) {
-    // SAFETY: `buf` is valid and writable.
-    let b = unsafe { &mut *buf };
-    // SAFETY: active PG memory context.
-    unsafe { deps_vec_push(&mut b.fks, &mut b.n_fks, &mut b.cap_fks, fk) };
+    unsafe {
+        let b = &mut *buf;
+        deps_vec_push(&mut b.fks, &mut b.n_fks, &mut b.cap_fks, fk);
+    }
 }
-
-/// Appends a map hash to a `SiftGranDepsBuf`.
-///
-/// # Safety
-/// `buf` must be valid and writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gran_deps_add_map(buf: *mut SiftGranDepsBuf, map_hash: i64) {
-    // SAFETY: `buf` is valid and writable.
-    let b = unsafe { &mut *buf };
-    // SAFETY: active PG memory context.
-    unsafe { deps_vec_push(&mut b.maps, &mut b.n_maps, &mut b.cap_maps, map_hash) };
+    unsafe {
+        let b = &mut *buf;
+        deps_vec_push(&mut b.maps, &mut b.n_maps, &mut b.cap_maps, map_hash);
+    }
 }
-
 unsafe fn sort_dedup_i64_raw(ptr_i64: *mut i64, n: &mut u32) {
     if *n > 1 && !ptr_i64.is_null() {
-        // SAFETY: caller guarantees `ptr_i64` holds `*n` mutable i64s.
         let s = unsafe { slice::from_raw_parts_mut(ptr_i64, *n as usize) };
         s.sort_unstable();
         let mut w = 0usize;
@@ -678,22 +584,15 @@ unsafe fn sort_dedup_i64_raw(ptr_i64: *mut i64, n: &mut u32) {
         *n = w as u32;
     }
 }
-
-/// Sorts, deduplicates, and summarizes `buf` into `hdr`, returning encoded header + arrays bytes.
-///
-/// # Safety
-/// `buf` and `hdr` must be valid and writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gran_deps_finish(
     buf: *mut SiftGranDepsBuf,
     hdr: *mut SiftDerivedGranDeps,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2c_phase_visit(F2C_PV_LDEP_GRAN_FINISH);
         let (b, h) = (&mut *buf, &mut *hdr);
         *h = SiftDerivedGranDeps::default();
-
         if b.n_fks > 1 && !b.fks.is_null() {
             f2c_phase_visit(F2C_PV_LDEP_SORT_UNIQUE);
         }
@@ -718,17 +617,11 @@ pub unsafe extern "C" fn sift_gran_deps_finish(
         (size_of::<SiftDerivedGranDeps>() as u64) + u64::from(b.n_fks) * 8 + u64::from(b.n_maps) * 8
     }
 }
-
-/// Checks whether granule `g` of `dlp` records `map_hash`.
-///
-/// # Safety
-/// `dlp` must be valid.
 pub(crate) unsafe fn sift_lookup_deps_has_map(
     dlp: *const SiftDerivedListPart,
     g: u32,
     map_hash: i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*dlp;
         if !p.deps_v2_slots.is_null() {

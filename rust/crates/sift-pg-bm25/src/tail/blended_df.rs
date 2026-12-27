@@ -1,16 +1,4 @@
-//! Blended DF dictionary merging and deferred top-term selection for wide leaves.
-
-use crate::status::status_ok;
-use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-use std::collections::BinaryHeap;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::SiftTermInfo;
-
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_MAX_MAX,
     eval_dict_iter_next_skipping, eval_matcher_match, eval_max_expansions, eval_mtab_count,
@@ -22,9 +10,14 @@ use crate::seg_abi::{
     CSiftSegment, SIFT_MAX_TERM_BYTES, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_dict_iter_new,
     seg_sr_release,
 };
-
+use crate::status::status_ok;
+use core::cmp::Ordering;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use std::collections::BinaryHeap;
 /* ---- Wide blended DF & top-term selection ---- */
-
 pub(crate) unsafe fn tail_wbuf_terms_rs(
     l: &CEvalLeaf,
     out: *mut *mut CLeafTerm,
@@ -33,7 +26,6 @@ pub(crate) unsafe fn tail_wbuf_terms_rs(
     if l.mtab.is_null() {
         return Ok(0);
     }
-    // SAFETY: `l.mtab` is valid HTAB; `out` has room for `count` pointers.
     unsafe {
         let count = eval_mtab_count(l.mtab).max(0) as usize;
         if count == 0 {
@@ -77,14 +69,12 @@ pub(crate) unsafe fn tail_wbuf_terms_rs(
         Ok(got as c_int)
     }
 }
-
 struct TopItem {
     term: Vec<u8>,
     mb: u8,
     ldf: f64,
     info: Vec<SiftTermInfo>,
 }
-
 fn top_beats(mb: u8, ldf: f64, term: &[u8], other: &TopItem) -> bool {
     if mb != other.mb {
         return mb > other.mb;
@@ -94,7 +84,6 @@ fn top_beats(mb: u8, ldf: f64, term: &[u8], other: &TopItem) -> bool {
     }
     term < other.term.as_slice()
 }
-
 impl PartialEq for TopItem {
     fn eq(&self, other: &Self) -> bool {
         self.mb == other.mb && self.ldf == other.ldf && self.term == other.term
@@ -103,7 +92,6 @@ impl PartialEq for TopItem {
 impl Eq for TopItem {}
 impl Ord for TopItem {
     fn cmp(&self, other: &Self) -> Ordering {
-        // Min-heap of best terms: worst term sits on top of BinaryHeap.
         if top_beats(self.mb, self.ldf, &self.term, other) {
             Ordering::Less
         } else if top_beats(other.mb, other.ldf, &other.term, self) {
@@ -118,7 +106,6 @@ impl PartialOrd for TopItem {
         Some(self.cmp(other))
     }
 }
-
 struct WideAcc {
     ndocs: f64,
     max_df: f64,
@@ -127,7 +114,6 @@ struct WideAcc {
     n: u64,
     saturated: bool,
 }
-
 impl WideAcc {
     fn add(&mut self, df: f64) {
         if self.n == 0 {
@@ -159,7 +145,6 @@ impl WideAcc {
             .min(self.ndocs)
     }
 }
-
 struct TermStream {
     seg: *mut CSiftSegment,
     it: *mut c_void,
@@ -170,7 +155,6 @@ struct TermStream {
     ldf: f64,
     info: SiftTermInfo,
 }
-
 unsafe fn stream_next(
     ts: &mut TermStream,
     l: &CEvalLeaf,
@@ -189,7 +173,6 @@ unsafe fn stream_next(
         }
         return Ok(());
     }
-    // SAFETY: `ts.seg`, `ts.it`, and `l.m` are valid.
     unsafe {
         let skipper = if crate::dict_read_api::sift_matcher_skips(l.m.cast()) {
             l.m
@@ -198,8 +181,7 @@ unsafe fn stream_next(
         };
         let dirty = ((*ts.seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         loop {
-            let mut tptr = ptr::null();
-            let mut tlen = 0;
+            let (mut tptr, mut tlen) = (ptr::null(), 0);
             let mut info = core::mem::zeroed::<SiftTermInfo>();
             let mut ok = false;
             status_ok(eval_dict_iter_next_skipping(
@@ -244,7 +226,6 @@ unsafe fn stream_next(
         }
     }
 }
-
 pub(crate) unsafe fn tail_wide_blended_df_rs(
     p: &CSiftPlan,
     l: &mut CEvalLeaf,
@@ -263,12 +244,10 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
     };
     let mut heap_top: BinaryHeap<TopItem> = BinaryHeap::new();
     let top_cap = tt_opt.as_ref().map_or(0, |t| t.e.max(0) as usize);
-    // SAFETY: `p.seg[0..ns]` and `l` are valid.
     unsafe {
         let mut lo: *const u8 = ptr::null();
         let mut hi: *const u8 = ptr::null();
-        let mut lolen = 0;
-        let mut hilen = 0;
+        let (mut lolen, mut hilen) = (0, 0);
         crate::dict_read_api::sift_matcher_bounds(
             l.m.cast(),
             (&raw mut lo).cast(),
@@ -333,7 +312,6 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             ldf: 0.0,
             info: core::mem::zeroed(),
         });
-
         let res = (|| -> Result<(), SiftStatus> {
             for (idx, ts) in streams.iter_mut().enumerate() {
                 let (h, hl) = if idx < ns {
@@ -483,7 +461,6 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
         Ok(acc.result())
     }
 }
-
 pub(crate) unsafe fn tail_weigh_top_rs(
     p: &CSiftPlan,
     l: &mut CEvalLeaf,
@@ -491,7 +468,6 @@ pub(crate) unsafe fn tail_weigh_top_rs(
     nterms: Option<&mut u64>,
     err: *mut SiftErrBuf,
 ) -> Result<f64, SiftStatus> {
-    // SAFETY: allocates top-term arrays and calls `tail_wide_blended_df_rs`.
     unsafe {
         tt.e = eval_max_expansions().clamp(1, WIDE_MAX_MAX);
         tt.n = 0;
@@ -515,7 +491,6 @@ pub(crate) unsafe fn tail_weigh_top_rs(
         tail_wide_blended_df_rs(p, l, Some(tt), nterms, err)
     }
 }
-
 pub(crate) unsafe fn tail_top_install_rs(
     p: &CSiftPlan,
     l: &mut CEvalLeaf,
@@ -523,7 +498,6 @@ pub(crate) unsafe fn tail_top_install_rs(
     w: f32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `tt.t[0..tt.n]` is valid.
     unsafe {
         let nt = tt.n.max(0) as usize;
         let items = slice::from_raw_parts_mut(tt.t, nt);

@@ -1,28 +1,19 @@
-//! Live Rust FFI implementations replacing:
-//! - `src/col/f2/scope/added_keys.c`
-//! - `src/col/f2/scope/added.c`
-
-use core::cmp::Reverse;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
-
 use super::caches::CSiftScopeSpan;
 use super::map_cells::sift_host_pg_mcxt_delete;
 use super::{host_palloc, host_pfree, status_to_err};
 pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
-use crate::scope::store::over::core::CSiftF2ScopeCell;
-use crate::scope::store::over::core::CSiftScopeNewest;
-use crate::scope::store::over::core::sift_f2b_hook_key_runs;
-use crate::scope::store::over::core::span_empty;
+use crate::scope::store::over::core::{
+    CSiftF2ScopeCell, CSiftScopeNewest, sift_f2b_hook_key_runs, span_empty,
+};
 use crate::scope::store::over::dv::sift_f2b_hook_sc_parts;
+use core::cmp::Reverse;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
 const ADDED_MAX_MAX: usize = 4096;
 const SIFT_F2S_OWN_IN_MAX: usize = 65536;
-
-/// Exact C ABI layout of `SiftF2ScopeAdded` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2ScopeAdded {
@@ -32,27 +23,17 @@ pub struct CSiftF2ScopeAdded {
     pub row: u32,
     pub pad: u32,
 }
-
 const _: () = assert!(size_of::<CSiftF2ScopeAdded>() == 24);
-
 use super::query_rt::{
     sift_f2b_hook_added_rowset, sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys,
 };
-use crate::scope::store::delta::rt::sift_f2b_hook_added_cells_group;
-use crate::scope::store::delta::rt::sift_f2b_hook_added_keys_info;
-use crate::scope::store::delta::rt::sift_f2b_hook_added_keyset_info;
-use crate::scope::store::delta::rt::sift_f2b_hook_added_keyset_member_apply;
-use crate::scope::store::delta::rt::sift_f2b_hook_added_keyset_member_pm;
-use crate::scope::store::delta::rt::sift_f2b_hook_added_keyset_time;
-use crate::scope::store::delta::rt::sift_f2b_hook_added_run_time_null;
-use crate::scope::store::delta::rt::sift_f2b_hook_added_top_ring_info;
-
+use crate::scope::store::delta::rt::{
+    sift_f2b_hook_added_cells_group, sift_f2b_hook_added_keys_info,
+    sift_f2b_hook_added_keyset_info, sift_f2b_hook_added_keyset_member_apply,
+    sift_f2b_hook_added_keyset_member_pm, sift_f2b_hook_added_keyset_time,
+    sift_f2b_hook_added_run_time_null, sift_f2b_hook_added_top_ring_info,
+};
 /* ---- 1. added_keys.c ---- */
-
-/// Replaces `sift_f2s_added_keyset` (`src/col/f2/scope/added_keys.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_added_keyset(
     p: *mut c_void,
     mr: *const c_void,
@@ -61,16 +42,12 @@ pub unsafe fn sift_rs_f2b_added_keyset(
     empty: *mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *empty = false;
         *ok_out = false;
-
         let (mut nkey, mut key_col0, mut time_leaf, mut member_leaf) = (0i32, -1i32, -1i32, -1i32);
-        let mut time_unit = 1i64;
-        let mut added_span = CSiftScopeSpan::default();
+        let (mut time_unit, mut added_span) = (1i64, CSiftScopeSpan::default());
         let mut can_member_prune = false;
-
         sift_f2b_hook_added_keyset_info(
             p.cast(),
             f,
@@ -82,7 +59,6 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             &mut added_span,
             &mut can_member_prune,
         );
-
         if nkey == 0 {
             return Ok(());
         }
@@ -129,12 +105,10 @@ pub unsafe fn sift_rs_f2b_added_keyset(
                     eb,
                 )
             })?;
-
             if !ok {
                 *empty = true;
             }
             *ok_out = ok;
-
             return Ok(());
         }
         if can_member_prune {
@@ -178,16 +152,13 @@ pub unsafe fn sift_rs_f2b_added_keyset(
                     &mut any
                 ))?;
             }
-
             *empty = !any;
             *ok_out = any;
         }
         Ok(())
     }
 }
-
 /* ---- 2. added.c ---- */
-
 fn heap_offer(h: &mut Vec<i64>, cap: usize, t: i64) {
     if h.len() == cap {
         if t <= h[0] {
@@ -219,17 +190,11 @@ fn heap_offer(h: &mut Vec<i64>, cap: usize, t: i64) {
     }
     h[i] = t;
 }
-
-/// Replaces `sift_f2_scope_added_null_time` (`src/col/f2/scope/added.c`).
-///
-/// # Safety
-/// `sc`, `has_null_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_added_null_time(
     sc: *mut HostScope,
     key: i64,
     has_null_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = sift_f2b_hook_sc_parts(sc.cast());
         let added = sift_f2b_hook_added_rowset(p);
@@ -237,7 +202,6 @@ pub unsafe fn sift_rs_f2b_added_null_time(
             *has_null_out = false;
             return Ok(());
         }
-
         let (nruns, runs) =
             sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
                 sift_f2b_hook_key_runs(p, added, key, nruns, runs, eb)
@@ -246,7 +210,6 @@ pub unsafe fn sift_rs_f2b_added_null_time(
         for &run in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
             let (mut first, mut last) = (0u32, 0u32);
             let mut time_null = ptr::null();
-
             sift_f2b_hook_added_run_time_null(
                 added.cast(),
                 run,
@@ -254,7 +217,6 @@ pub unsafe fn sift_rs_f2b_added_null_time(
                 &mut last,
                 &mut time_null,
             );
-
             if !time_null.is_null() && last > first {
                 let sl = core::slice::from_raw_parts(
                     time_null.add(first as usize),
@@ -266,14 +228,11 @@ pub unsafe fn sift_rs_f2b_added_null_time(
                 }
             }
         }
-
         host_pfree(runs as *mut c_void);
         *has_null_out = has_null;
-
         Ok(())
     }
 }
-
 fn read_added_keys_info(
     p: *const crate::scope::store::structs::CScopeParts,
 ) -> (u32, usize, *const u8, u32, *const i64, *const u32) {
@@ -285,7 +244,6 @@ fn read_added_keys_info(
         ptr::null::<i64>(),
         ptr::null::<u32>(),
     );
-    // SAFETY: reads key_edits and added rowset key table.
     unsafe {
         sift_f2b_hook_added_keys_info(
             p, &mut out.0, &mut out.1, &mut out.2, &mut out.3, &mut out.4, &mut out.5,
@@ -293,18 +251,12 @@ fn read_added_keys_info(
     }
     out
 }
-
-/// Replaces `sift_f2_scope_added_keys` (`src/col/f2/scope/added.c`).
-///
-/// # Safety
-/// `sc`, `keys`, `n_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_added_keys(
     sc: *const HostScope,
     keys: &mut *mut i64,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             *keys = ptr::null_mut();
@@ -334,21 +286,14 @@ pub unsafe fn sift_rs_f2b_added_keys(
             buf.sort_unstable();
             buf.dedup();
             let out = host_palloc(buf.len() * size_of::<i64>(), false)? as *mut i64;
-
             sift_pg_base::guard::write_slice(out, buf.as_ref());
             *keys = out;
             *n_out = buf.len() as u32;
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Replaces `sift_f2_scope_added_top_ring` (`src/col/f2/scope/added.c`).
-///
-/// # Safety
-/// `sc`, `out`, `count_out`, and `err` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_added_top_ring(
     sc: *const HostScope,
@@ -360,7 +305,6 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
     out: &mut *mut CSiftF2ScopeAdded,
     count_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
         *count_out = 0;
@@ -378,7 +322,6 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
             ptr::null(),
             ptr::null(),
         );
-
         sift_f2b_hook_added_top_ring_info(
             p.cast(),
             ring,
@@ -390,7 +333,6 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
             &mut g,
             &mut row,
         );
-
         if ring < 0 || (ring > 0 && ring >= nrings) {
             *count_out = u32::MAX;
             return Ok(());
@@ -398,7 +340,6 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         if val.is_null() {
             return Ok(());
         }
-
         let (nruns, runs) =
             sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
                 sift_f2b_hook_key_runs(p, a, key, nruns, runs, eb)
@@ -468,11 +409,6 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         Ok(())
     }
 }
-
-/// Replaces `sift_f2_scope_added_cells` (`src/col/f2/scope/added.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_added_cells(
     sc: *mut HostScope,
     rows: *const CSiftF2ScopeAdded,
@@ -481,7 +417,6 @@ pub unsafe fn sift_rs_f2b_added_cells(
     nleaves: i32,
     cells: *mut CSiftF2ScopeCell,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = sift_f2b_hook_sc_parts(sc.cast());
         let n = nrows.max(0) as usize;

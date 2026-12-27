@@ -1,5 +1,4 @@
 use super::*;
-
 /// Prefix of PG `IndexBulkDeleteResult` (`access/genam.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -13,7 +12,6 @@ pub struct CIndexBulkDeleteResult {
     pub pages_deleted: u32,
     pub pages_free: u32,
 }
-
 /// Prefix of PG `IndexVacuumInfo` (`access/genam.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,12 +1,9 @@
-//! Calls from the table code into the l0 layer.
-
 use crate::types::{
     CChainStamp, CDvGran, CDvXmaxEntry, CPartDesc, CPendDelRec, CRowBuf, CStageBy, CStageDel,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 host_table! {
 l0 L0Host;
 rs_unsafe fn sift_cache_adopt_in_raw(cx: *mut sift_abi::HostMemCtx, parent: *mut sift_abi::HostMemCtx);

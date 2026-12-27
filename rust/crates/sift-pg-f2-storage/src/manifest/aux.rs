@@ -1,10 +1,6 @@
-//! Live C-ABI FFI exports backed by `sift-f2-manifest` + `CAbiHost` for
-//! `ScopeDir` (`SCPD`), `TierDir` (`TRDR`/`TRDI`), `PartTail` (`PTAL` ver 1/2),
-//! and `PackOwners` (`POWN`), replacing `src/core/f2/manifest/scopedir.c` and
-//! cutting over core tier/tail/owner operations.
-
+use super::{CSiftPartTailView, page_mut, page_ref, require_rel};
+use crate::c::{CAbiHost, sift_host_alloc};
 use core::{ptr, slice};
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::meta::MetaPage;
 use sift_f2_manifest::part_tail::{decode_part_tail_page, l0_bounds_contains, l0_bounds_widen};
@@ -16,12 +12,7 @@ use sift_f2_manifest::wire::{
     SiftColMetaPageData, SiftL0Bounds, SiftManifestScopeRef, SiftTierPartRef,
 };
 use sift_host::{BlockNo, SiftError};
-
-use super::{CSiftPartTailView, page_mut, page_ref, require_rel};
-use crate::c::{CAbiHost, sift_host_alloc};
-
 fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if items.is_empty() {
             return Ok(ptr::null_mut());
@@ -47,45 +38,29 @@ fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
         Ok(dst)
     }
 }
-
 unsafe fn require_rel_meta<'a>(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
     fn_name: &str,
 ) -> Result<(sift_host::RelHandle, &'a SiftColMetaPageData), SiftError> {
     let rel_h = require_rel(rel, fn_name)?;
-    // SAFETY: caller passes a valid `SiftColMetaPageData`.
     let m = unsafe { meta.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
         msg: format!("{fn_name}: meta pointer must not be null"),
     })?;
     Ok((rel_h, m))
 }
-
 unsafe fn write_host_vec<T: Copy>(
     items: &[T],
     out_ptr: *mut *mut T,
     out_len: *mut i32,
 ) -> Result<(), SiftError> {
     let ptr_out = host_alloc_copy(items)?;
-    // SAFETY: caller validated `out_ptr` and `out_len` are non-null and writable.
     unsafe {
         *out_ptr = ptr_out;
         *out_len = items.len() as i32;
     }
     Ok(())
 }
-
-// ============================================================================
-// 1. ScopeDir (`src/core/f2/manifest/scopedir.c`)
-// ============================================================================
-
-/// Live `read_scope_chain` / `sift_manifest_read_scopes` backed by `sift-f2-manifest::scopedir`.
-///
-/// Allocates `out_refs` and optional `out_blocks` in PG's `CurrentMemoryContext`.
-///
-/// # Safety
-/// `rel` and `meta` must be valid; `out_refs` and `out_nscopes` must be writable;
-/// `out_blocks`, `out_nblocks`, `out_pages` are optional.
 pub unsafe fn sift_rs_scopedir_read(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
@@ -95,7 +70,6 @@ pub unsafe fn sift_rs_scopedir_read(
     out_nblocks: *mut i32,
     out_pages: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_refs.is_null() || out_nscopes.is_null() {
             return Err(SiftError::InvalidParam {
@@ -115,37 +89,29 @@ pub unsafe fn sift_rs_scopedir_read(
         Ok(())
     }
 }
-
-/// Live `sift_manifest_scopedir_from` backed by `scope_dir_has_blocks_from`.
-///
-/// # Safety
-/// `rel` must be valid; `out` must be writable; `err` null or writable.
 pub unsafe extern "C" fn sift_rs_scopedir_from(
     rel: *mut HostRel,
     lo: u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if out.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_scopedir_from: out pointer must not be null".to_owned(),
-            });
-        }
-        let rel_h = require_rel(rel, "sift_rs_scopedir_from")?;
-        let meta = MetaPage::read(&CAbiHost, rel_h, None, false)?;
-        let has_high = scope_dir_has_blocks_from(&CAbiHost, rel_h, &meta.data, BlockNo::new(lo))?;
-        // SAFETY: `out` is non-null and writable.
-        unsafe { *out = has_high };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            if out.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_rs_scopedir_from: out pointer must not be null".to_owned(),
+                });
+            }
+            let rel_h = require_rel(rel, "sift_rs_scopedir_from")?;
+            let meta = MetaPage::read(&CAbiHost, rel_h, None, false)?;
+            let has_high =
+                scope_dir_has_blocks_from(&CAbiHost, rel_h, &meta.data, BlockNo::new(lo))?;
+            *out = has_high;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Formats one sealed `SCPD` page via `sift-f2-manifest::scopedir::format_scope_dir_page`.
-///
-/// # Safety
-/// `img` must be a writable BLCKSZ buffer; `refs` holds `n` readable entries.
 pub unsafe fn sift_rs_scopedir_format_page(
     img: *mut u8,
     generation: u64,
@@ -154,28 +120,22 @@ pub unsafe fn sift_rs_scopedir_format_page(
     refs: *const SiftManifestScopeRef,
     n: i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `img` is a writable BLCKSZ page buffer.
-    let page = unsafe { page_mut(img, "sift_rs_scopedir_format_page") }?;
-    let slice = if n <= 0 || refs.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `refs` holds `n` readable entries.
-        unsafe { slice::from_raw_parts(refs, n as usize) }
-    };
-    format_scope_dir_page(
-        page,
-        generation,
-        manifest_version,
-        BlockNo::new(next_blk),
-        slice,
-    )
+    unsafe {
+        let page = page_mut(img, "sift_rs_scopedir_format_page")?;
+        let slice = if n <= 0 || refs.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(refs, n as usize)
+        };
+        format_scope_dir_page(
+            page,
+            generation,
+            manifest_version,
+            BlockNo::new(next_blk),
+            slice,
+        )
+    }
 }
-
-/// Merges `updates` into `existing` with optional `expect` CAS check, returning a
-/// PG-allocated merged array when applied.
-///
-/// # Safety
-/// Slice pointers must match their lengths when > 0; output pointers must be writable.
 pub unsafe fn sift_rs_scopedir_merge(
     existing: *const SiftManifestScopeRef,
     nexisting: i32,
@@ -187,7 +147,6 @@ pub unsafe fn sift_rs_scopedir_merge(
     out_merged: *mut *mut SiftManifestScopeRef,
     out_nmerged: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_merged.is_null() {
             return Err(SiftError::InvalidParam {
@@ -219,7 +178,6 @@ pub unsafe fn sift_rs_scopedir_merge(
             Some(merged) => {
                 let changed = merged.as_slice() != ex;
                 let ptr_out = host_alloc_copy(&merged)?;
-
                 *out_applied = true;
                 *out_changed = changed;
                 *out_merged = ptr_out;
@@ -229,60 +187,41 @@ pub unsafe fn sift_rs_scopedir_merge(
         Ok(())
     }
 }
-
-// ============================================================================
-// 2. TierDir (`src/core/f2/manifest/tierdir.c`)
-// ============================================================================
-
-/// Live `sift_manifest_read_tier` backed by `sift-f2-manifest::tierdir::read_tier_dir`.
-///
-/// # Safety
-/// `rel`, `meta`, `out_refs`, `out_ntier` must be valid; `err` null or writable.
 pub unsafe fn sift_rs_tierdir_read(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
     out_refs: *mut *mut SiftTierPartRef,
     out_ntier: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    if out_refs.is_null() || out_ntier.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_tierdir_read: output pointers must not be null".to_owned(),
-        });
+    unsafe {
+        if out_refs.is_null() || out_ntier.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_tierdir_read: output pointers must not be null".to_owned(),
+            });
+        }
+        let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_read")?;
+        let res = read_tier_dir(&CAbiHost, rel_h, m)?;
+        write_host_vec(&res.refs, out_refs, out_ntier)
     }
-    // SAFETY: `rel` and `meta` validated per caller contract.
-    let (rel_h, m) = unsafe { require_rel_meta(rel, meta, "sift_rs_tierdir_read") }?;
-    let res = read_tier_dir(&CAbiHost, rel_h, m)?;
-    // SAFETY: output pointers checked non-null above.
-    unsafe { write_host_vec(&res.refs, out_refs, out_ntier) }
 }
-
-/// Live `sift_manifest_tier_blocks` backed by `sift-f2-manifest::tierdir::read_tier_dir`.
-///
-/// # Safety
-/// `rel`, `meta`, `out_blocks`, `out_nblocks` must be valid; `err` null or writable.
 pub unsafe fn sift_rs_tierdir_blocks(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
     out_blocks: *mut *mut u32,
     out_nblocks: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    if out_blocks.is_null() || out_nblocks.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_tierdir_blocks: output pointers must not be null".to_owned(),
-        });
+    unsafe {
+        if out_blocks.is_null() || out_nblocks.is_null() {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_tierdir_blocks: output pointers must not be null".to_owned(),
+            });
+        }
+        let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_blocks")?;
+        let res = read_tier_dir(&CAbiHost, rel_h, m)?;
+        let blks: Vec<u32> = res.blocks.iter().map(|b| b.as_u32()).collect();
+        write_host_vec(&blks, out_blocks, out_nblocks)
     }
-    // SAFETY: `rel` and `meta` validated per caller contract.
-    let (rel_h, m) = unsafe { require_rel_meta(rel, meta, "sift_rs_tierdir_blocks") }?;
-    let res = read_tier_dir(&CAbiHost, rel_h, m)?;
-    let blks: Vec<u32> = res.blocks.iter().map(|b| b.as_u32()).collect();
-    // SAFETY: output pointers checked non-null above.
-    unsafe { write_host_vec(&blks, out_blocks, out_nblocks) }
 }
-
-/// Live `sift_manifest_find_tier` backed by `sift-f2-manifest::tierdir::find_tier`.
-///
-/// # Safety
-/// `rel`, `meta`, `out_found` must be valid; `out_ref` and `out_pages` optional.
 pub unsafe fn sift_rs_tierdir_find(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
@@ -291,7 +230,6 @@ pub unsafe fn sift_rs_tierdir_find(
     out_found: *mut bool,
     out_pages: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_found.is_null() {
             return Err(SiftError::InvalidParam {
@@ -312,11 +250,6 @@ pub unsafe fn sift_rs_tierdir_find(
         Ok(())
     }
 }
-
-/// Live `sift_manifest_find_tier_batch` backed by `sift-f2-manifest::tierdir::find_tier_batch`.
-///
-/// # Safety
-/// `part_gens` holds `n` u64s; `out_refs` and `out_found` hold `n` writable slots when non-null.
 pub unsafe fn sift_rs_tierdir_find_batch(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
@@ -327,7 +260,6 @@ pub unsafe fn sift_rs_tierdir_find_batch(
     out_pages: *mut i32,
     out_hits: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_hits.is_null() {
             return Err(SiftError::InvalidParam {
@@ -361,11 +293,6 @@ pub unsafe fn sift_rs_tierdir_find_batch(
         Ok(())
     }
 }
-
-// ============================================================================
-// 3. PartTail (`src/core/f2/manifest/tail.c`)
-// ============================================================================
-
 fn zero_l0_bounds() -> SiftL0Bounds {
     SiftL0Bounds {
         time_min: [0, 0],
@@ -376,17 +303,11 @@ fn zero_l0_bounds() -> SiftL0Bounds {
         key_sig: 0,
     }
 }
-
-/// Direct C-ABI export replacing `sift_l0_bounds_widen` (`src/core/f2/manifest/tail.c`).
-///
-/// # Safety
-/// `cur` and `add` must point to valid `SiftL0Bounds` (or be null).
 pub unsafe fn sift_l0_bounds_widen(
     has_existing: bool,
     cur: *const SiftL0Bounds,
     add: *const SiftL0Bounds,
 ) -> SiftL0Bounds {
-    // SAFETY: caller passes valid `SiftL0Bounds` pointers (or null).
     let (cur_ref, add_ref) = unsafe { (cur.as_ref(), add.as_ref()) };
     if !has_existing {
         return add_ref.copied().unwrap_or_else(zero_l0_bounds);
@@ -411,42 +332,31 @@ pub unsafe fn sift_l0_bounds_widen(
     }
     out
 }
-
-/// Direct C-ABI export replacing `sift_l0_bounds_contains` (`src/core/f2/manifest/tail.c`).
-///
-/// # Safety
-/// `cur` and `add` must point to valid `SiftL0Bounds`.
 pub unsafe fn sift_l0_bounds_contains(cur: *const SiftL0Bounds, add: *const SiftL0Bounds) -> bool {
-    // SAFETY: caller passes valid `SiftL0Bounds` pointers (or null).
     match unsafe { (cur.as_ref(), add.as_ref()) } {
         (Some(c), Some(a)) => l0_bounds_contains(c, a),
         _ => false,
     }
 }
-
-/// Direct C-ABI export replacing `sift_part_tail_decode_page` (`src/core/f2/manifest/tail.c`).
-///
-/// # Safety
-/// `page` must be a readable BLCKSZ page; `out` must be a writable `CSiftPartTailView`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_decode_page(
     page: *const u8,
     blk: u32,
     out: *mut CSiftPartTailView,
 ) {
-    if out.is_null() {
-        return;
-    }
-    // SAFETY: `page` is a readable BLCKSZ page buffer.
-    let Ok(buf) = (unsafe { page_ref(page, "sift_part_tail_decode_page") }) else {
-        return;
-    };
-    let Ok(reader) = sift_f2_wire::page::PageReader::open(buf) else {
-        return;
-    };
-    let part_id = reader.opaque().part_id;
-    if let Ok(tv) = decode_part_tail_page(buf, BlockNo::new(blk), part_id) {
-        // SAFETY: `out` is non-null and writable per caller contract.
-        unsafe { *out = CSiftPartTailView::from(tv) };
+    unsafe {
+        if out.is_null() {
+            return;
+        }
+        let Ok(buf) = page_ref(page, "sift_part_tail_decode_page") else {
+            return;
+        };
+        let Ok(reader) = sift_f2_wire::page::PageReader::open(buf) else {
+            return;
+        };
+        let part_id = reader.opaque().part_id;
+        if let Ok(tv) = decode_part_tail_page(buf, BlockNo::new(blk), part_id) {
+            *out = CSiftPartTailView::from(tv);
+        }
     }
 }

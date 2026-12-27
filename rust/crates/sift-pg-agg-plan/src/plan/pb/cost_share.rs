@@ -1,37 +1,24 @@
-//! Split from `pb/cost.rs`: key-share, off-key selectivity/pruning,
-//! integer stat spans, and cost call dispatcher.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use crate::plan::pb::range::range_join_strip_var;
-use core::ffi::c_int;
-use core::ffi::c_void;
-use core::ptr;
-use sift_abi::pg::{INT4OID, INT8OID};
-
-use sift_host::SiftError;
-
 use super::card::const_array_len_rs;
 use super::cost::{
     card_group_estimate_rs, card_leaf_rs, cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs,
     lookups_guess_rs,
 };
-
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
     PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_next_member, list_len, list_member_ptr, list_nth,
     node_tag, pg_copy_object, pg_lappend,
 };
-use crate::plan::consts::{TAG_CONST, TAG_OPEXPR};
-
 use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use crate::plan::consts::{F_EQSEL, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE};
-
-// ============================================================================
-// 4. Key-Share & Stat Span Helpers
-// ============================================================================
-
+use crate::plan::consts::{TAG_CONST, TAG_OPEXPR};
+use crate::plan::host::pg;
+use crate::plan::pb::range::range_join_strip_var;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{INT4OID, INT8OID};
+use sift_host::SiftError;
 fn same_var(n: *const c_void, vno: u32, vatt: i16) -> bool {
     let a = range_join_strip_var(n);
     if a.is_null() {
@@ -40,7 +27,6 @@ fn same_var(n: *const c_void, vno: u32, vatt: i16) -> bool {
     let vi = query::var_info(a.cast_mut());
     vi.varno as u32 == vno && vi.attno as i16 == vatt
 }
-
 fn const_keys_clause(
     ri: *const c_void,
     vno: u32,
@@ -73,7 +59,6 @@ fn const_keys_clause(
     }
     Ok(if keys > 0.0 { Some((c, keys)) } else { None })
 }
-
 fn cte_keys_clause(
     root: *mut sift_abi::HostPlannerInfo,
     dim: *mut sift_abi::HostRelOptInfo,
@@ -132,7 +117,6 @@ fn cte_keys_clause(
     }
     Ok(None)
 }
-
 fn subquery_limit(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
@@ -142,8 +126,7 @@ fn subquery_limit(
     }
     let ri = query::rel_info(rel.cast_mut().cast());
     if ri.kind == RELOPT_JOINREL {
-        let mut best = -1.0f64;
-        let mut r = -1;
+        let (mut best, mut r) = (-1.0f64, -1);
         loop {
             r = bms_next_member(ri.relids, r);
             if r < 0 {
@@ -182,7 +165,6 @@ fn subquery_limit(
         -1.0
     }
 }
-
 pub(super) fn join_key_share_rs(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut sift_abi::HostRelOptInfo,
@@ -211,7 +193,6 @@ pub(super) fn join_key_share_rs(
     let sa = pg::variable_stats(root.cast(), fvar.cast_mut(), 0, 0.0)?;
     Ok(((keys / sa.distinct_count.max(1.0)).min(1.0), keys))
 }
-
 fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut c_void, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid;
@@ -227,7 +208,6 @@ fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut c
     }
     Ok(rest)
 }
-
 pub(super) fn off_key_sel_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -269,7 +249,6 @@ pub(super) fn off_key_sel_rs(
         pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
     Ok(sa.min(cap))
 }
-
 pub fn off_key_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -285,7 +264,6 @@ pub fn off_key_prune_rs(
     let prune = index_prune_rs(root, rel, ix, rest.cast())?.min(cap);
     Ok((prune, sel))
 }
-
 pub fn stat_int_span_rs(
     root: *mut sift_abi::HostPlannerInfo,
     v: *const c_void,
@@ -303,7 +281,6 @@ pub fn stat_int_span_rs(
         Ok(None)
     }
 }
-
 pub(super) fn base_lead_att(
     relid: u32,
     table: bool,
@@ -332,7 +309,6 @@ pub(super) fn stat_int_span(
         stats.default_estimate != 0,
     ))
 }
-
 pub(super) fn export_lookups_guess(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -350,18 +326,15 @@ pub(super) fn export_lookups_guess(
         ir,
     )?)
 }
-
 pub(super) fn export_cte_root(r: *mut c_void, t: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(cte_root_rs(r.cast(), t))
 }
-
 pub(super) fn export_card_leaf(
     ix: *mut sift_abi::HostIndexOptInfo,
     c: c_int,
 ) -> Result<i64, SiftError> {
     Ok(card_leaf_rs(ix, i64::from(c) as i32)? as i64)
 }
-
 pub(super) fn export_card_group_est(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
@@ -371,7 +344,6 @@ pub(super) fn export_card_group_est(
 ) -> Result<f64, SiftError> {
     Ok(card_group_estimate_rs(r.cast(), l, ix, g.cast(), rw)?)
 }
-
 pub(super) fn export_group_spill_cost(
     s: *mut c_void,
     nb: *mut f64,
@@ -380,7 +352,6 @@ pub(super) fn export_group_spill_cost(
 ) -> Result<f64, SiftError> {
     Ok(group_spill_cost_rs(s, g, r, nb)?)
 }
-
 pub(super) fn export_lookup_keys_guess(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,

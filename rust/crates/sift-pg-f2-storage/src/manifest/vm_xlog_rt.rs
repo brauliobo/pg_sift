@@ -1,31 +1,4 @@
-//! Format 2 XLog / RMGR orchestration (PartTail, MfInit, VM) and `SIFT_TESTING`
-//! SQL test helpers, migrated from `core_f2_prog_vm_pg.c` and `core_f2_mf_xlog_pg.c`.
-
 #![allow(clippy::missing_safety_doc)]
-
-#[cfg(feature = "testing")]
-use crate::manifest::core_f2::Cf2MetaRead;
-#[cfg(feature = "testing")]
-use crate::manifest::core_f2::Cf2OpenRelation;
-#[cfg(feature = "testing")]
-use core::ffi::c_char;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::AtomicU64;
-#[cfg(feature = "testing")]
-use sift_pg_base::pg_leaf;
-
-#[cfg(feature = "testing")]
-use sift_abi::SiftErrBuf;
-#[cfg(feature = "testing")]
-use sift_abi::SiftStatus;
-use sift_abi::pg::INVALID_BUFFER;
-use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
-#[cfg(feature = "testing")]
-use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFSET};
-use sift_host::SiftError;
-
 use super::core_walk_meta::{sift_rs_vm_filter_set, sift_rs_vm_redo_set};
 #[cfg(feature = "testing")]
 use super::pg_io::BUFFER_LOCK_SHARE;
@@ -34,14 +7,33 @@ use crate::f2::manifest::tail_xlog::{
     CSiftXlPartTailSet, sift_part_tail_apply, sift_rs_part_tail_check_redo_page,
     sift_rs_part_tail_desc, sift_rs_part_tail_parse,
 };
+#[cfg(feature = "testing")]
+use crate::manifest::core_f2::Cf2MetaRead;
+#[cfg(feature = "testing")]
+use crate::manifest::core_f2::Cf2OpenRelation;
 use crate::manifest::core_f2::*;
-use crate::manifest::core_io::sift_rs_vm_page_bits;
-use crate::manifest::core_io::sift_rs_vm_page_clear;
-use crate::manifest::core_io::sift_rs_vm_page_clear_words;
-use crate::manifest::core_io::sift_rs_vm_page_nonzero_words;
-use crate::manifest::core_io::sift_rs_vm_page_or;
+use crate::manifest::core_io::{
+    sift_rs_vm_page_bits, sift_rs_vm_page_clear, sift_rs_vm_page_clear_words,
+    sift_rs_vm_page_nonzero_words, sift_rs_vm_page_or,
+};
+#[cfg(feature = "testing")]
+use core::ffi::c_char;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::AtomicU64;
+#[cfg(feature = "testing")]
+use sift_abi::SiftErrBuf;
+#[cfg(feature = "testing")]
+use sift_abi::SiftStatus;
 use sift_abi::ffi::CRelFileLocator;
-
+use sift_abi::pg::INVALID_BUFFER;
+use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
+#[cfg(feature = "testing")]
+use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFSET};
+use sift_host::SiftError;
+#[cfg(feature = "testing")]
+use sift_pg_base::pg_leaf;
 const SIFT_RMGR_ID: u8 = 142;
 const SIFT_XLOG_VM_SET: u8 = 0x10;
 const SIFT_XLOG_VM_CLEAR: u8 = 0x20;
@@ -49,9 +41,7 @@ const SIFT_XLOG_MF_INIT: u8 = 0x70;
 const SIFT_XLOG_PART_TAIL_SET: u8 = 0x90;
 const SIFT_VM_WORDS_PER_PAGE: usize = (SIFT_RS_BLCKSZ - 24) / 8;
 const VISIBILITYMAP_VALID_BITS: u8 = 0x03;
-
 /* ---- XLog / RMGR orchestration (PartTail, MfInit, VM) ---- */
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftXlVmSet {
@@ -62,7 +52,6 @@ struct CSiftXlVmSet {
     flags: u8,
     pad: u8,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftXlVmClear {
@@ -71,7 +60,6 @@ struct CSiftXlVmClear {
     flags: u8,
     pad: [u8; 3],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftXlMfInit {
@@ -80,14 +68,11 @@ struct CSiftXlMfInit {
     pad: [u16; 3],
 }
 const _: () = assert!(core::mem::size_of::<CSiftXlMfInit>() == 24);
-
 use crate::f2::manifest::core_f2_wrap::sift_f2_pg_buf_page as buf_page;
-
 #[inline]
 unsafe fn page_is_new(page: *const u8) -> bool {
     u16::from_ne_bytes(unsafe { *page.add(14).cast::<[u8; 2]>() }) == 0
 }
-
 pub(crate) unsafe fn part_tail_write_xlog_inner(
     rel: *mut HostRel,
     buf: i32,
@@ -137,7 +122,6 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
         Ok(())
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, image: *const u8) {
     pg_call_res(rel, || unsafe {
@@ -182,7 +166,6 @@ pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, ima
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_apply_set(
     rel: *mut HostRel,
@@ -262,7 +245,6 @@ pub unsafe extern "C" fn sift_vm_apply_set(
         Ok(n > 0)
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblock: u32) -> bool {
     unsafe {
@@ -300,7 +282,6 @@ pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblo
         bits != 0
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_apply_clear_words(
     rel: *mut HostRel,
@@ -327,7 +308,6 @@ pub unsafe extern "C" fn sift_vm_apply_clear_words(
         LockBuffer(vmbuf, 0);
     }
 }
-
 unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
     let mut data = ptr::null();
     let mut len = 0u32;
@@ -367,19 +347,16 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[inline]
 unsafe fn redo_get(r: *mut c_void) -> (bool, *const c_void, u32) {
     let (mut data, mut len) = (ptr::null(), 0u32);
     let has_blk = unsafe { sift_cf2_redo_record(r, &mut data, &mut len) };
     (has_blk, data, len)
 }
-
 #[inline]
 unsafe fn redo_is(r: *mut c_void, info: u8) -> bool {
     unsafe { sift_cf2_redo_is(r, u32::from(info)) }
 }
-
 unsafe fn redo_mf_init(r: *mut c_void) -> Result<(), SiftError> {
     let (_, data, len) = unsafe { redo_get(r) };
     let hdr_sz = core::mem::size_of::<CSiftXlMfInit>();
@@ -420,7 +397,6 @@ unsafe fn redo_mf_init(r: *mut c_void) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
     let (has_blk, data, len) = unsafe { redo_get(r) };
     let hdr_sz = core::mem::size_of::<CSiftXlVmSet>();
@@ -495,7 +471,6 @@ unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 unsafe fn redo_vm_clear(r: *mut c_void) -> Result<(), SiftError> {
     let (_, data, len) = unsafe { redo_get(r) };
     let hdr_sz = core::mem::size_of::<CSiftXlVmClear>();
@@ -522,7 +497,6 @@ unsafe fn redo_vm_clear(r: *mut c_void) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cf2_vm_redo(r: *mut c_void) {
     pg_call_res(ptr::null_mut(), || unsafe {
@@ -541,7 +515,6 @@ pub unsafe extern "C" fn sift_rs_cf2_vm_redo(r: *mut c_void) {
         }
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cf2_vm_desc(out_buf: *mut c_void, r: *mut c_void) {
     unsafe {
@@ -611,9 +584,7 @@ pub unsafe extern "C" fn sift_rs_cf2_vm_desc(out_buf: *mut c_void, r: *mut c_voi
         sift_cf2_rt_xlog_desc_append(out_buf, s.as_ptr().cast());
     }
 }
-
 /* ---- SIFT_TESTING SQL dispatch ---- */
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cf2_test_sql(

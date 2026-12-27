@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: sys shm.
-
 crate::agg_plan_hooks! {
     sys_shm: SysShmHooks;
     [unsafe extern "C" ] unsafe fn sift_maint_db_mark_rescan(m: *mut sift_abi::HostMaintTable, db: u32);

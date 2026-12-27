@@ -1,8 +1,12 @@
+use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
+use crate::f2::storage::common::{err_from_buf, pg_rs_call};
+use crate::f2::storage::root::cache::{CPlanPartStats, sift_plan_cache_nparts};
+use crate::f2::storage::root::tail::prims::{SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk};
+use crate::guard::{opt_slice, run_ffi};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
-
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::cost_est::{
@@ -10,20 +14,11 @@ use sift_f2_wire::cost_est::{
     const_in_runs, estimate_parts_surv, is_integer_leaf, native_order_cols_match,
     point_cost_finish, point_cost_plan, scattered_in_mark_bound,
 };
-
-use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
-use crate::f2::storage::common::{err_from_buf, pg_rs_call};
-use crate::f2::storage::root::cache::{CPlanPartStats, sift_plan_cache_nparts};
-use crate::f2::storage::root::tail::prims::{SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk};
-use crate::guard::{opt_slice, run_ffi};
-
 const SIFT_COST_GRANULE_ROWS: f64 = 8192.0;
 use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_L1_COUNT_BIT, SIFT_PARTENTRY_L1_SHIFT};
-
 thread_local! {
     static COST_PART_CACHE: RefCell<CostPartCache> = const { RefCell::new(CostPartCache::new()) };
 }
-
 #[derive(Copy, Clone, Default, Debug)]
 pub(super) struct CAmCostPgInput {
     pub(super) locator: CRelFileLocator,
@@ -55,7 +50,6 @@ pub(super) struct CAmCostPgInput {
     pub(super) cpu_index_tuple_cost: f64,
     pub(super) lead_corr: f64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CScatteredInArg {
@@ -70,13 +64,11 @@ pub(super) struct CScatteredInArg {
     pub(super) list_vals: [i64; 256],
     pub(super) list_offs: [c_int; 8],
 }
-
 use super::prims::{
     sift_f2s3_cost_count_parts_try, sift_f2s3_cost_def_fields, sift_f2s3_cost_finish_close,
     sift_f2s3_cost_gather_try, sift_f2s3_cost_native_order_cols_try, sift_f2s3_cost_pages_fetched,
     sift_f2s3_cost_visit,
 };
-
 #[inline]
 fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
     if v < lo {
@@ -87,66 +79,63 @@ fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
         v
     }
 }
-
 unsafe fn cost_part_count(
     rel: *mut HostRel,
     loc: CRelFileLocator,
     version: u64,
 ) -> Result<CostPartStats, sift_host::SiftError> {
-    if let Some(s) = COST_PART_CACHE.with(|c| {
-        c.borrow()
-            .get(loc.spc_oid, loc.db_oid, loc.rel_number, version)
-    }) {
-        return Ok(s);
-    }
-    let mut ps = CPlanPartStats::default();
-    if unsafe { !sift_plan_cache_nparts(rel, version, &mut ps) } {
-        let mut ents = ptr::null_mut();
-        let mut nents: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
-        let st =
-            unsafe { sift_f2s3_cost_count_parts_try(rel, &mut ents, &mut nents, &mut ps, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+    unsafe {
+        if let Some(s) = COST_PART_CACHE.with(|c| {
+            c.borrow()
+                .get(loc.spc_oid, loc.db_oid, loc.rel_number, version)
+        }) {
+            return Ok(s);
         }
-        if nents > 0 && !ents.is_null() {
-            for e in unsafe { opt_slice(ents, nents as usize) } {
-                let l1 = if (e.flags & SIFT_PARTENTRY_L1_COUNT_BIT) != 0 {
-                    u64::from(e.flags >> SIFT_PARTENTRY_L1_SHIFT)
-                } else {
-                    0
-                };
-                let uncomp = u64::from(e.l0_count) + l1;
-                ps.nparts += u64::from(e.nparts);
-                ps.uncompacted += uncomp.min(u64::from(e.nparts));
-                let has_tail = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-                    partentry_disk_tail_blk(e) != INVALID_BLOCK_NUMBER
-                } else {
-                    e.l0_slab_blk != INVALID_BLOCK_NUMBER
-                };
-                if has_tail {
-                    ps.tails += 1;
+        let mut ps = CPlanPartStats::default();
+        if !sift_plan_cache_nparts(rel, version, &mut ps) {
+            let mut ents = ptr::null_mut();
+            let mut nents: c_int = 0;
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_f2s3_cost_count_parts_try(rel, &mut ents, &mut nents, &mut ps, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            if nents > 0 && !ents.is_null() {
+                for e in opt_slice(ents, nents as usize) {
+                    let l1 = if (e.flags & SIFT_PARTENTRY_L1_COUNT_BIT) != 0 {
+                        u64::from(e.flags >> SIFT_PARTENTRY_L1_SHIFT)
+                    } else {
+                        0
+                    };
+                    let uncomp = u64::from(e.l0_count) + l1;
+                    ps.nparts += u64::from(e.nparts);
+                    ps.uncompacted += uncomp.min(u64::from(e.nparts));
+                    let has_tail = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
+                        partentry_disk_tail_blk(e) != INVALID_BLOCK_NUMBER
+                    } else {
+                        e.l0_slab_blk != INVALID_BLOCK_NUMBER
+                    };
+                    if has_tail {
+                        ps.tails += 1;
+                    }
                 }
             }
+            if !ents.is_null() {
+                pg_free(ents);
+            }
         }
-        if !ents.is_null() {
-            unsafe { pg_free(ents) };
-        }
+        let stats = CostPartStats {
+            nparts: ps.nparts,
+            uncompacted: ps.uncompacted,
+            tails: ps.tails,
+        };
+        COST_PART_CACHE.with(|c| {
+            c.borrow_mut()
+                .put(loc.spc_oid, loc.db_oid, loc.rel_number, version, stats)
+        });
+        Ok(stats)
     }
-    let stats = CostPartStats {
-        nparts: ps.nparts,
-        uncompacted: ps.uncompacted,
-        tails: ps.tails,
-    };
-    COST_PART_CACHE.with(|c| {
-        c.borrow_mut()
-            .put(loc.spc_oid, loc.db_oid, loc.rel_number, version, stats)
-    });
-    Ok(stats)
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL `amcostestimate` C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
@@ -158,7 +147,6 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
     index_correlation: *mut f64,
     index_pages: *mut f64,
 ) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             run_ffi(eb, || {
@@ -302,16 +290,9 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
         });
     }
 }
-
-/// # Safety
-/// `d` must point to a valid `SiftColDef`.
 pub unsafe fn sift_f2_integer_leaf(d: *const c_void) -> bool {
-    let mut col_type = 0u8;
-    let mut path_empty = false;
-    let mut lane = 0u8;
-    let mut kind = 0u8;
+    let (mut col_type, mut path_empty, mut lane, mut kind) = (0u8, false, 0u8, 0u8);
     let mut flags = 0u16;
-    // SAFETY: reads fields from `SiftColDef`.
     unsafe {
         sift_f2s3_cost_def_fields(
             d,
@@ -324,12 +305,8 @@ pub unsafe fn sift_f2_integer_leaf(d: *const c_void) -> bool {
     };
     is_integer_leaf(col_type, path_empty, lane, kind, flags)
 }
-
-/// # Safety
-/// `index` must be a valid open PostgreSQL index `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bool {
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {

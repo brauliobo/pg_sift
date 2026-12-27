@@ -1,31 +1,25 @@
-//! Live C-ABI cutover for `src/table/f2/col_delta/point.c`.
-
 use crate::cd::dir_cov::{sift_cddir_cov_granule_dirty, sift_cddir_cov_mark_pages};
-pub use crate::cd::exec::CPointRecInfo;
-use crate::cd::exec::sift_rs_cdp_scan_page_postings;
-use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes};
-use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::hash::SIFT_FIB64;
-use sift_pg_base::host_result;
-use std::collections::{HashMap, VecDeque};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_shm::RelFileLocator;
-
 use crate::cd::dir_cov_pg::{
     BLCKSZ, CSiftCdCoverage, CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
     sift_cddir_entry_wanted, sift_cddir_page_span,
 };
+pub use crate::cd::exec::CPointRecInfo;
+use crate::cd::exec::sift_rs_cdp_scan_page_postings;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR};
-#[allow(unused_imports)]
-use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
-
+use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes};
 #[allow(unused_imports)]
 pub use crate::types::CSiftColDeltaTarget;
-
+use core::cell::RefCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::hash::SIFT_FIB64;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+#[allow(unused_imports)]
+use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
+use sift_pg_base::host_result;
+use sift_shm::RelFileLocator;
+use std::collections::{HashMap, VecDeque};
 #[derive(Copy, Clone, Debug, Default)]
 struct PointCursor {
     page_gen: u64,
@@ -33,20 +27,17 @@ struct PointCursor {
     prev: u32,
     left: u32,
 }
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 struct Posting {
     hash: u32,
     depth: u32,
     blk: u32,
 }
-
 #[derive(Clone, Debug)]
 struct PointRun {
     next: PointCursor,
     items: Vec<Posting>,
 }
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 struct RunKey {
     loc: RelFileLocator,
@@ -54,14 +45,12 @@ struct RunKey {
     blk: u32,
     left: u32,
 }
-
 #[derive(Debug, Default)]
 struct RunCache {
     map: HashMap<RunKey, PointRun>,
     order: VecDeque<RunKey>,
     bytes: usize,
 }
-
 impl RunCache {
     fn get(&mut self, key: &RunKey) -> Option<&PointRun> {
         if self.map.contains_key(key) {
@@ -70,7 +59,6 @@ impl RunCache {
             None
         }
     }
-
     fn remove(&mut self, key: &RunKey) -> Option<PointRun> {
         let removed = self.map.remove(key)?;
         self.bytes = self
@@ -78,7 +66,6 @@ impl RunCache {
             .saturating_sub(removed.items.len() * core::mem::size_of::<Posting>() + 64);
         Some(removed)
     }
-
     fn insert(&mut self, key: RunKey, run: PointRun, max_bytes: usize) {
         let sz = run.items.len() * core::mem::size_of::<Posting>() + 64;
         if sz > max_bytes || max_bytes == 0 {
@@ -99,11 +86,9 @@ impl RunCache {
         }
     }
 }
-
 thread_local! {
     static RUN_CACHE: RefCell<RunCache> = RefCell::new(RunCache::default());
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CPointTailView {
     pub anchor: CSiftColDeltaAnchor,
@@ -112,18 +97,11 @@ pub struct CPointTailView {
     pub ncd_cov: u32,
     pub cd_cov_complete: bool,
 }
-
-use crate::leaf::cd_exec::cdp_inc_v2_neg;
-use crate::leaf::cd_exec::cdp_load_dir_entries_try;
-use crate::leaf::cd_exec::cdp_note_build_run;
-use crate::leaf::cd_exec::cdp_note_matches;
-use crate::leaf::cd_exec::cdp_read_data_try;
-use crate::leaf::cd_exec::cdp_read_dir_head_try;
-use crate::leaf::cd_exec::cdp_rel_loc;
-use crate::leaf::cd_exec::cdp_tv_info;
-use crate::leaf::cd_exec::cdp_visit_page_try as sift_r3_cdp_visit_page_try;
-use crate::leaf::cd_exec::cdp_work_mem_kb;
-
+use crate::leaf::cd_exec::{
+    cdp_inc_v2_neg, cdp_load_dir_entries_try, cdp_note_build_run, cdp_note_matches,
+    cdp_read_data_try, cdp_read_dir_head_try, cdp_rel_loc, cdp_tv_info,
+    cdp_visit_page_try as sift_r3_cdp_visit_page_try, cdp_work_mem_kb,
+};
 #[inline]
 const fn fmix64(mut x: u64) -> u64 {
     x ^= x >> 33;
@@ -132,12 +110,10 @@ const fn fmix64(mut x: u64) -> u64 {
     x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     x ^ (x >> 33)
 }
-
 #[inline]
 const fn tid_hash(tid: u64) -> u32 {
     fmix64(tid >> 16) as u32
 }
-
 #[inline]
 fn row_hash(part_gen: u64, granule: u32, row: u16) -> u32 {
     fmix64(
@@ -146,7 +122,6 @@ fn row_hash(part_gen: u64, granule: u32, row: u16) -> u32 {
             .wrapping_add((u64::from(granule) << 16) | u64::from(row / 64)),
     ) as u32
 }
-
 #[inline]
 fn answered(reverse: bool, collector: *mut c_void, target: &CSiftColDeltaTarget) -> bool {
     if !collector.is_null() {
@@ -158,7 +133,6 @@ fn answered(reverse: bool, collector: *mut c_void, target: &CSiftColDeltaTarget)
         target.tid != 0
     }
 }
-
 fn read_data(
     rel: *mut HostRel,
     part_id: u32,
@@ -167,9 +141,7 @@ fn read_data(
     depth: u32,
     page: &mut [u8],
 ) -> Result<PointCursor, sift_host::SiftError> {
-    let mut page_gen = 0u64;
-    let mut prev = INVALID_BLOCK_NUMBER;
-    let mut left = 0u32;
+    let (mut page_gen, mut prev, mut left) = (0u64, INVALID_BLOCK_NUMBER, 0u32);
     unsafe {
         cdp_read_data_try(
             rel,
@@ -190,7 +162,6 @@ fn read_data(
         left,
     })
 }
-
 fn build_run(
     rel: *mut HostRel,
     loc: RelFileLocator,
@@ -200,7 +171,6 @@ fn build_run(
     key: RunKey,
     page: &mut [u8],
 ) -> Result<PointRun, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         cdp_note_build_run();
         let stop = cur.left & cur.left.saturating_sub(1);
@@ -209,7 +179,6 @@ fn build_run(
         let max_items = limit.saturating_sub(64) / core::mem::size_of::<Posting>();
         let mut items: Vec<Posting> = Vec::with_capacity(256);
         let mut run_next = cur;
-
         'outer: while cur.left > stop {
             sift_pg_base::pg::check_interrupts()?;
             let start = items.len();
@@ -291,7 +260,6 @@ fn build_run(
                 }
             }
         }
-
         items.sort_unstable_by(|a, b| a.hash.cmp(&b.hash).then_with(|| b.depth.cmp(&a.depth)));
         let run = PointRun {
             next: run_next,
@@ -304,7 +272,6 @@ fn build_run(
         Ok(run)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn match_run(
     rel: *mut HostRel,
@@ -318,7 +285,6 @@ fn match_run(
     collector: *mut c_void,
     page: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         cdp_note_matches();
         let mut lo = run.items.partition_point(|p| p.hash < q_hash);
@@ -331,7 +297,6 @@ fn match_run(
             if item.blk != last_blk {
                 sift_pg_base::pg::check_interrupts()?;
                 let _ = read_data(rel, part_id, ver, item.blk, item.depth, page)?;
-
                 host_result!(sift_r3_cdp_visit_page_try(
                     page.as_ptr().cast::<c_char>(),
                     reverse,
@@ -346,11 +311,6 @@ fn match_run(
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_col_delta_index_pages`.
-///
-/// # Safety
-/// `rel` and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_delta_index_pages(
     rel: *mut HostRel,
     part_id: u32,
@@ -358,41 +318,37 @@ pub unsafe fn sift_rs_col_delta_index_pages(
     added: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if sift_cache_limit_bytes() == 0 {
-            return Ok(());
-        }
-        // SAFETY: reads relation locator.
-        let loc = unsafe { cdp_rel_loc(rel) };
-        let mut page = vec![0u8; BLCKSZ];
-        let mut cur = read_data(rel, part_id, 0, head, 0, &mut page)?;
-        let stop = (cur.left as c_int - added).max(0) as u32;
-        while cur.left > stop {
-            let key = RunKey {
-                loc,
-                page_gen: cur.page_gen,
-                blk: cur.blk,
-                left: cur.left,
-            };
-            let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).map(|r| r.next));
-            let next = match cached {
-                Some(n) => n,
-                None => build_run(rel, loc, part_id, 0, cur, key, &mut page)?.next,
-            };
-            if next.left == cur.left {
-                break;
+    unsafe {
+        let _f = || {
+            if sift_cache_limit_bytes() == 0 {
+                return Ok(());
             }
-            cur = next;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            let loc = cdp_rel_loc(rel);
+            let mut page = vec![0u8; BLCKSZ];
+            let mut cur = read_data(rel, part_id, 0, head, 0, &mut page)?;
+            let stop = (cur.left as c_int - added).max(0) as u32;
+            while cur.left > stop {
+                let key = RunKey {
+                    loc,
+                    page_gen: cur.page_gen,
+                    blk: cur.blk,
+                    left: cur.left,
+                };
+                let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).map(|r| r.next));
+                let next = match cached {
+                    Some(n) => n,
+                    None => build_run(rel, loc, part_id, 0, cur, key, &mut page)?.next,
+                };
+                if next.left == cur.left {
+                    break;
+                }
+                cur = next;
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Entrypoint for `sift_col_delta_data_head`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_data_head(
     rel: *mut HostRel,
     part_id: u32,
@@ -407,11 +363,6 @@ pub unsafe fn sift_rs_col_delta_data_head(
     );
     Ok(())
 }
-
-/// Entrypoint for `sift_col_delta_point`.
-///
-/// # Safety
-/// All pointers must match `sift_col_delta_point` ABI.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_point(
     rel: *mut HostRel,
@@ -422,7 +373,6 @@ pub unsafe fn sift_rs_col_delta_point(
     ops: *const c_void,
     collector: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut tvi = CPointTailView {
             anchor: crate::cd::xlog::CSiftColDeltaAnchor::default(),
@@ -436,7 +386,6 @@ pub unsafe fn sift_rs_col_delta_point(
         let reverse = target.part_gen == 0;
         let indexed = tvi.anchor.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
         let mut head_blk = INVALID_BLOCK_NUMBER;
-
         if !reverse
             && tvi.anchor.npages > 0
             && (!tvi.cd_entries.is_null() || (tvi.anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
@@ -449,7 +398,6 @@ pub unsafe fn sift_rs_col_delta_point(
             let mut owned_cov = ptr::null_mut();
             let nent = c_int::from(tvi.anchor.npages);
             let mut handled = false;
-
             if ent.is_null() {
                 cdp_load_dir_entries_try(
                     rel,
@@ -467,7 +415,6 @@ pub unsafe fn sift_rs_col_delta_point(
             struct OwnedGuard(*mut CSiftColDeltaDirEntry, *mut CSiftCdCoverage);
             impl Drop for OwnedGuard {
                 fn drop(&mut self) {
-                    // SAFETY: frees temporary PG allocations.
                     unsafe {
                         crate::c::sift_host_free(self.0);
                         crate::c::sift_host_free(self.1);
@@ -475,7 +422,6 @@ pub unsafe fn sift_rs_col_delta_point(
                 }
             }
             let _og = OwnedGuard(owned_ent, owned_cov);
-
             head_blk = (*ent.add((nent - 1) as usize)).blkno;
             if cov_complete {
                 if !sift_cddir_cov_granule_dirty(cov, ncov, target.part_gen, target.granule_id) {
@@ -525,7 +471,6 @@ pub unsafe fn sift_rs_col_delta_point(
                             sift_pg_base::pg::check_interrupts()?;
                             let blk = (*ent.add(i as usize)).blkno;
                             let _ = read_data(rel, part_id, ver, blk, (i + 1) as u32, &mut page)?;
-
                             host_result!(sift_r3_cdp_visit_page_try(
                                 page.as_ptr().cast::<c_char>(),
                                 reverse,
@@ -542,7 +487,6 @@ pub unsafe fn sift_rs_col_delta_point(
                 return Ok(());
             }
         }
-
         let q_hash = if reverse {
             tid_hash(target.tid)
         } else {
@@ -561,7 +505,6 @@ pub unsafe fn sift_rs_col_delta_point(
             u32::from(tvi.anchor.npages),
             &mut page,
         )?;
-
         host_result!(sift_r3_cdp_visit_page_try(
             page.as_ptr().cast::<c_char>(),
             reverse,
@@ -596,7 +539,6 @@ pub unsafe fn sift_rs_col_delta_point(
             if next.left == cur.left {
                 sift_pg_base::pg::check_interrupts()?;
                 let n2 = read_data(rel, part_id, ver, cur.prev, cur.left, &mut page)?;
-
                 host_result!(sift_r3_cdp_visit_page_try(
                     page.as_ptr().cast::<c_char>(),
                     reverse,

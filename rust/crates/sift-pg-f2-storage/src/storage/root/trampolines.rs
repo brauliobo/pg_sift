@@ -1,20 +1,9 @@
-//! Direct C-ABI entrypoints replacing `src/col/f2/f2d_pg_trampolines.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
-use sift_f2_part::tid::TidHashHdr;
-
 use crate::f2::storage::abi::base::{
     CColDef, CColPred, CColPromo, CDictEnc, CDictPredCache, CExtent, CGranuleDesc, CPackedSlot,
     CPartBuf, CPartDesc, CRangeZone, CSecDirEntry, CVariantExcSummary,
 };
+use crate::f2::storage::abi::consts::SIFT_SKIP_MAY_MATCH;
 use crate::f2::storage::common::pg_rs_call_out;
-
 use crate::f2::storage::part::granule_state::{
     sift_rs_granule_state_ensure_compat, sift_rs_granule_state_read,
     sift_rs_granule_state_serialize_cols,
@@ -41,11 +30,12 @@ use crate::f2::storage::part::tid::{
     CTidHashHit, CTidHashMatchFn, CTidHashProbe, sift_rs_tid_hash_find, sift_rs_tid_hash_probe,
 };
 use crate::f2::storage::part::vis::{sift_rs_part_inserts_visible, sift_rs_part_try_seal};
-
-use crate::f2::storage::abi::consts::SIFT_SKIP_MAY_MATCH;
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_granule_state_serialize_cols`.
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
+use sift_f2_part::tid::TidHashHdr;
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub unsafe fn sift_granule_state_serialize_cols(
     entries: *const GranuleState,
     count: u32,
@@ -54,7 +44,6 @@ pub unsafe fn sift_granule_state_serialize_cols(
     hdr_flags: u16,
     len_out: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
             sift_rs_granule_state_serialize_cols(
@@ -63,42 +52,27 @@ pub unsafe fn sift_granule_state_serialize_cols(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_granule_state_serialize`.
 pub unsafe fn sift_granule_state_serialize(
     entries: *const GranuleState,
     count: u32,
     hdr_flags: u16,
     len_out: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: forwards to `sift_granule_state_serialize_cols` with empty cols.
     unsafe { sift_granule_state_serialize_cols(entries, count, ptr::null(), 0, hdr_flags, len_out) }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_granule_state_read`.
 pub unsafe fn sift_granule_state_read(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(rel, ptr::null_mut(), |out| {
             sift_rs_granule_state_read(rel, part, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_granule_state_ensure_compat`.
 pub unsafe fn sift_granule_state_ensure_compat(rel: *mut HostRel) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(rel, || sift_rs_granule_state_ensure_compat(rel)) };
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_pack_read`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pack_read(
     rel: *mut HostRel,
@@ -106,52 +80,36 @@ pub unsafe extern "C" fn sift_pack_read(
     bytes: *const c_char,
     len: *mut u32,
 ) -> *mut c_char {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
             sift_rs_pack_read(slot, bytes, len, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_prefer_extents`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_prefer_extents(
     rel: *mut HostRel,
     ext: *const CExtent,
     n: c_int,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(rel, || sift_rs_part_prefer_extents(rel, ext, n)) };
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_release_preferred`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_release_preferred(rel: *mut HostRel) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(rel, || sift_rs_part_release_preferred(rel)) };
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_inserts_visible`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_inserts_visible(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     snap: *const sift_abi::HostSnap,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
             sift_rs_part_inserts_visible(rel, part, snap, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_try_seal`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_try_seal(
     rel: *mut HostRel,
@@ -159,32 +117,24 @@ pub unsafe extern "C" fn sift_part_try_seal(
     d: *mut CPartDesc,
     hc: *mut c_void,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(rel, false, |out| {
             sift_rs_part_try_seal(rel, part_id, d, hc, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_pin`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_pin(
     rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u32,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
             sift_rs_f2_scan_pin(rel, d, part_id, out, eb)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_exc_blocks_part_pred`.
 pub unsafe fn sift_f2_exc_blocks_part_pred(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -194,70 +144,50 @@ pub unsafe fn sift_f2_exc_blocks_part_pred(
     nex: c_int,
     col: c_int,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(rel, false, |out| {
             sift_rs_f2_exc_blocks_part_pred(rel, part, def, pred, ex, nex, col, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_exc_has_wide_blob`.
 pub unsafe fn sift_f2_exc_has_wide_blob(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(rel, false, |out| {
             sift_rs_f2_exc_has_wide_blob(rel, part, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_exc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_exc(
     rel: *mut HostRel,
     pin: *mut c_void,
     nexc: *mut c_int,
 ) -> *const CVariantExcSummary {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(rel, ptr::null(), |out| {
             sift_rs_f2_pin_exc(rel, pin, nexc, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_zones`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_zones(
     rel: *mut HostRel,
     pin: *mut c_void,
     leaf: c_int,
 ) -> *const c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null(), |out| {
             sift_rs_f2_pin_zones(rel, pin, leaf, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_point`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_point(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_point(rel, pin, out)) }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_range_zone`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_range_zone(
     rel: *mut HostRel,
@@ -266,35 +196,23 @@ pub unsafe extern "C" fn sift_f2_pin_range_zone(
     col: c_int,
     type_oid: u32,
 ) -> *const CRangeZone {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(rel, ptr::null(), |out| {
             sift_rs_f2_pin_range_zone(rel, pin, g, col, type_oid, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_dyn`.
 pub unsafe fn sift_f2_pin_dyn(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_dyn(rel, pin, out)) }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_daymask`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_daymask(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(rel, ptr::null(), |out| {
             sift_rs_f2_pin_daymask(rel, pin, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_blocked_dir_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_blocked_dir_open(
     rel: *mut HostRel,
@@ -302,16 +220,12 @@ pub unsafe extern "C" fn sift_part_blocked_dir_open(
     sec: *const CSecDirEntry,
     cx: *mut HostMemCtx,
 ) -> *mut CSecBlockDir {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
             sift_rs_part_blocked_dir_open(rel, part, sec, cx, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_blocked_decompress_all`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_blocked_decompress_all(
     rel: *mut HostRel,
@@ -321,31 +235,23 @@ pub unsafe extern "C" fn sift_part_blocked_decompress_all(
     cx: *mut HostMemCtx,
     len: *mut u64,
 ) -> *mut c_char {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
             sift_rs_part_blocked_decompress_all(rel, part, sec, dir, cx, len, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_decoded_size`.
 pub unsafe fn sift_part_decoded_size(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(rel, 0u64, |out| {
             sift_rs_part_decoded_size(rel, part, sec, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_decompress_section`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_decompress_section(
     rel: *mut HostRel,
@@ -355,16 +261,12 @@ pub unsafe extern "C" fn sift_part_decompress_section(
     cx: *mut HostMemCtx,
     len: *mut u64,
 ) -> *mut c_char {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
             sift_rs_part_decompress_section(sec, stored, cx, len, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tid_hash_find`.
 pub unsafe fn sift_tid_hash_find(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -373,16 +275,12 @@ pub unsafe fn sift_tid_hash_find(
     cached: *mut TidHashHdr,
     hits: *mut *mut CTidHashHit,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, 0, |out| {
             sift_rs_tid_hash_find(rel, part, nrows, tid, cached, hits, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tid_hash_probe`.
 pub unsafe fn sift_tid_hash_probe(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -393,16 +291,12 @@ pub unsafe fn sift_tid_hash_probe(
     match_fn: CTidHashMatchFn,
     arg: *mut c_void,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
             sift_rs_tid_hash_probe(rel, part, dir, nrows, tid, probe, match_fn, arg)
         });
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_skip_build`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_build(
     rows: *const c_void,
@@ -413,42 +307,30 @@ pub unsafe extern "C" fn sift_skip_build(
     aux: *const c_void,
     out_buf: *mut CPartBuf,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
             sift_rs_skip_build(rows, gstart, ng, dicts, promos, aux, out_buf, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_skip_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_open(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut CSkipReader {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
             sift_rs_skip_open(rel, part, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_skip_check`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_check(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(rel, || sift_rs_skip_check(rel, part)) };
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_skip_query`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_query(
     r: *const CSkipReader,
@@ -457,16 +339,12 @@ pub unsafe extern "C" fn sift_skip_query(
     dict: *const CDictPredCache,
     ps: *mut c_void,
 ) -> *mut CSkipQuery {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
             sift_rs_skip_query(r, def, p, dict, ps, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_skip_probe_kind`.
 pub unsafe fn sift_skip_probe_kind(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -476,16 +354,12 @@ pub unsafe fn sift_skip_probe_kind(
     no_nulls: bool,
     kind_out: *mut c_int,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, SIFT_SKIP_MAY_MATCH, |out| {
             sift_rs_skip_probe_kind(rel, part, r, q, g, no_nulls, kind_out, out)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_skip_probe`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_probe(
     rel: *mut HostRel,
@@ -495,6 +369,5 @@ pub unsafe extern "C" fn sift_skip_probe(
     g: u32,
     no_nulls: bool,
 ) -> c_int {
-    // SAFETY: forwards to `sift_skip_probe_kind` with null `kind_out`.
     unsafe { sift_skip_probe_kind(rel, part, r, q, g, no_nulls, ptr::null_mut()) }
 }

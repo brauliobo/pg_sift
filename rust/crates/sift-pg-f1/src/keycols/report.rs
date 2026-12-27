@@ -1,18 +1,9 @@
-//! Format 1 build-time key column merge, rewrite, and report entrypoints.
-
-use crate::common::host_out;
-use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
 };
 use crate::bm25::SiftSegEntry;
+use crate::common::host_out;
 use crate::keycols::{
     SIFT_COL_AUTO_ADD_PCT, SIFT_COL_AUTO_KEEP_PCT, SIFT_CSET_BLOOM, SIFT_CSET_PLIST,
     SIFT_CSET_PRES, SIFT_CSET_RUNS, append_name, cstr_to_str, get_opt_string, key_shaped_impl,
@@ -20,37 +11,34 @@ use crate::keycols::{
     sift_r3_kc_ktab_spec, sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
-use crate::seg::core::sift_r3_dir_segs;
+use crate::pg::mcxt::host_mcxt_reset;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use crate::seg::core_exports::sift_rs_col_dir_read;
 use crate::seg::prune::sift_rs_cseg_pre_census;
 use crate::seg::sets::cseg_set_impl;
 use crate::seg::sets_exports::sift_rs_cseg_set_kinds;
 use crate::table::col::setsum::sift_cset_pres_leaf_ok;
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 unsafe fn try_lock_for_report(index: *mut HostRel) -> Result<bool, SiftError> {
-    if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
-        < i32::from(SIFT_COL_FORMAT_PRESENCE)
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_catalog_write_ok`.
-        || !unsafe { sift_catalog_write_ok() }
-    {
-        return Ok(false);
+    unsafe {
+        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
+            < i32::from(SIFT_COL_FORMAT_PRESENCE)
+            || !sift_catalog_write_ok()
+        {
+            return Ok(false);
+        }
+        Ok(sift_r3_kc_try_lock_heap(index)?)
     }
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
-    let locked = unsafe { sift_r3_kc_try_lock_heap(index) }?;
-    Ok(locked)
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_keys_merge(
     index: *mut HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             if !try_lock_for_report(index)? {
@@ -92,8 +80,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
                 sift_r3_kc_open_heap(index, false, &mut heap, output, err)
             })?;
             let mut list = String::new();
-            let mut added = false;
-            let ncols = (*rel.schema).ncols as usize;
+            let (mut added, ncols) = (false, (*rel.schema).ncols as usize);
             let pick_res = (|| -> Result<(), SiftError> {
                 for (c, &cubed_c) in cubed.iter().enumerate().take(ncols) {
                     let d = &*(*rel.schema).cols.add(c);
@@ -119,16 +106,12 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
         }
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_pagg_rewrite(
     index: *mut HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     spec: *mut SiftCPaggSpecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let rel = crate::leaf::pg::keycols_info(index)?;
@@ -155,8 +138,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
             let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
                 sift_r3_mcxt_create(cur, c"sift_col rewrite keys".as_ptr(), false, output, err)
             })?;
-            let ncols = (*rel.schema).ncols as usize;
-            let mut kept = false;
+            let (ncols, mut kept) = ((*rel.schema).ncols as usize, false);
             let scan_res = (|| -> Result<(), SiftError> {
                 for i in 0..(n as usize) {
                     let seg = cseg_open_impl(index, in_segs.add(i), cx)?;
@@ -189,11 +171,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         }
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let rel = crate::leaf::pg::keycols_info(index)?;
@@ -256,8 +234,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
             let _ = sift_r3_mcxt_delete(cx, ptr::null_mut());
             crate::execution_kernels::sift_dir_free(snap.cast());
             scan_res?;
-            let ncols = (*rel.schema).ncols as usize;
-            let mut kept = String::new();
+            let (ncols, mut kept) = ((*rel.schema).ncols as usize, String::new());
             let mut left = String::new();
             for l in 0..ncols {
                 if !spec.pres[l] {

@@ -1,26 +1,17 @@
-//! Direct Rust replacements for ping-pong and publish hooks formerly in
-//! `src/host_pg/f2_l0_pg_slab.c`.
-
+use super::{CPartAdmission, CPartDesc, sift_r3_l0_slab_write_part};
 use crate::host::sift_maint_active_workers;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use super::{CPartAdmission, CPartDesc, sift_r3_l0_slab_write_part};
-
 #[inline]
 pub unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::l0::uniq::CRelFileLocator) {
-    // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
     unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc) };
 }
-
 use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_manifest_publish_try;
 use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_sf_maint_here_available, sift_r3_sf_note_direct_l1,
 };
-
 #[inline]
 pub unsafe fn sift_r3_l0c_maint_available() -> bool {
     unsafe { sift_r3_sf_maint_here_available() }
@@ -33,7 +24,6 @@ pub fn sift_r3_l0c_maint_active_workers() -> c_int {
 pub unsafe fn sift_r3_l0c_note_direct_l1() {
     unsafe { sift_r3_sf_note_direct_l1() };
 }
-
 pub unsafe fn sift_r3_l0c_encode_batches_try(
     rows: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     recs_out: *mut *mut *const c_char,
@@ -43,14 +33,12 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *recs_out = ptr::null_mut();
         *lens_out = ptr::null_mut();
         *sbufs_out = ptr::null_mut();
         *nrecs_out = 0;
         *ok_out = false;
-
         let n = crate::f2::storage::l0::ops::rb_n(rows).max(0) as usize;
         let sbufs = crate::f2::storage::abi::base::pg_alloc(
             ptr::null_mut(),
@@ -61,19 +49,16 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
         if sbufs.is_null() {
             return SiftStatus::ErrOom;
         }
-        let mut nrecs = 0;
-        let mut ok = false;
+        let (mut nrecs, mut ok) = (0, false);
         let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(
                 rows, sbufs, &mut nrecs, &mut ok,
             )
         });
         sift_pg_base::try_status!(st);
-
         *sbufs_out = sbufs.cast();
         *nrecs_out = nrecs;
         *ok_out = ok;
-
         if ok && nrecs > 0 {
             let nr = nrecs as usize;
             let rp = crate::f2::storage::abi::base::pg_alloc(
@@ -90,18 +75,15 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
             for i in 0..nr {
                 let si =
                     &*(*sbufs.add(i)).cast::<crate::f2::storage::abi::granule::CStringInfoData>();
-
                 *rp.add(i) = si.data;
                 *lp.add(i) = si.len as u32;
             }
-
             *recs_out = rp;
             *lens_out = lp;
         }
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_r3_l0c_free_batches(sbufs: *mut c_void, nrecs: c_int) {
     if sbufs.is_null() {
         return;
@@ -120,7 +102,6 @@ pub unsafe fn sift_r3_l0c_free_batches(sbufs: *mut c_void, nrecs: c_int) {
     }
     unsafe { crate::c::sift_host_free(sbufs) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0c_slab_publish_try(
     rel: *mut HostRel,
@@ -134,7 +115,6 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut d: CPartDesc = core::mem::zeroed();
         let adm = CPartAdmission {
@@ -170,8 +150,7 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
                 .collect();
             let has_part = d.header_blk != INVALID_BLOCK_NUMBER;
             let key_sig = crate::f2::storage::root::entry::sift_f2_spec_key_sig(spec);
-            let mut committed = false;
-            let mut is_table = false;
+            let (mut committed, mut is_table) = (false, false);
             let st = sift_r3_l0c_manifest_publish_try(
                 rel,
                 part_id,

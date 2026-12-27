@@ -1,5 +1,3 @@
-//! Calls from the table code into the manifest layer.
-
 use crate::types::{
     CSiftColDeltaBatch, CSiftColDeltaCollector, CSiftColDeltaPartMap, CSiftColDeltaStage,
     CSiftF2Counts, CSiftFsmStats, CSiftManifestEdit, CSiftManifestWalk, CSiftPartTailView,
@@ -9,7 +7,6 @@ use crate::types::{
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 host_table! {
 manifest_b ManifestBHost;
 rs_unsafe fn sift_col_delta_stage_part_bytes(st: *const CSiftColDeltaStage, part_id: u64) -> u64;

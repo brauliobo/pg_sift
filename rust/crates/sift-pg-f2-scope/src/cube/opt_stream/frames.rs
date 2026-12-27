@@ -1,5 +1,4 @@
 use super::*;
-
 pub(crate) unsafe fn opt_stream_read_frame_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     expect_magic: u32,
@@ -10,7 +9,6 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             return Ok(false);
@@ -110,24 +108,17 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         }
         #[cfg(not(feature = "testing"))]
         let _ = count_stats;
-
         *buf_out = buf.cast::<c_char>();
         *len_out = flen;
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_opt_stream_verify`.
-///
-/// # Safety
-/// `sec` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_opt_stream_verify(
     sec: *const SiftScopeSectionC,
     expect_magic: u32,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (*sec).len == 0 {
             *ok_out = true;
@@ -142,8 +133,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        let mut off = 0u64;
-        let mut vok = false;
+        let (mut off, mut vok) = (0u64, false);
         crate::try_status!(sift_f2a_opt_stream_verify_ranges(
             sec.cast::<c_void>(),
             &ft,
@@ -156,33 +146,24 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_opt_dset_present_mask(a: *const SiftScopeCubeAccC) -> u8 {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &*a };
-    let mut mask = 0u8;
-    for d in 0..usize::from(ar.shape.ndsets) {
-        let ds = ar.dset[d];
-        if !ds.is_null() {
-            // SAFETY: `ds` is non-null.
-            let (ovf, n) = unsafe { ((*ds).overflow, (*ds).n) };
-            if ovf || n > 0 {
-                mask |= 1u8 << d;
+    unsafe {
+        let (ar, mut mask) = (&*a, 0u8);
+        for d in 0..usize::from(ar.shape.ndsets) {
+            let ds = ar.dset[d];
+            if !ds.is_null() {
+                let (ovf, n) = ((*ds).overflow, (*ds).n);
+                if ovf || n > 0 {
+                    mask |= 1u8 << d;
+                }
             }
         }
+        mask
     }
-    mask
 }
-
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_opt_group_present_mask(a: *const SiftScopeCubeAccC) -> u16 {
-    // SAFETY: `a` is valid.
     let ar = unsafe { &*a };
-    let mut mask = 0u16;
-    let ndims = usize::from(ar.shape.ndims);
+    let (mut mask, ndims) = (0u16, usize::from(ar.shape.ndims));
     let n = ndims + usize::from(ar.shape.nrollups);
     for i in 0..n {
         let d = if i < ndims {
@@ -196,29 +177,27 @@ pub unsafe fn sift_opt_group_present_mask(a: *const SiftScopeCubeAccC) -> u16 {
     }
     mask
 }
-
 pub(crate) fn put_one_dset_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: u32) {
-    let ds = a.dset[d as usize];
-    if !ds.is_null() {
-        // SAFETY: `ds` is non-null.
-        if unsafe { (*ds).overflow } {
-            put_var(out, u64::MAX);
-            return;
+    unsafe {
+        let ds = a.dset[d as usize];
+        if !ds.is_null() {
+            if (*ds).overflow {
+                put_var(out, u64::MAX);
+                return;
+            }
         }
-    }
-    let mut n = 0u32;
-    // SAFETY: normalizes and reads distinct ids.
-    let ids = unsafe { sift_scube_dset_ids(a, d, &mut n) };
-    put_var(out, u64::from(n));
-    let ids = unsafe { sift_pg_base::guard::opt_slice(ids, n as usize) };
-    if let Some((&first, rest)) = ids.split_first() {
-        put_var(out, wire_zig(first));
-        for (&prev, &value) in ids.iter().zip(rest) {
-            put_var(out, (value as u64).wrapping_sub(prev as u64));
+        let mut n = 0u32;
+        let ids = sift_scube_dset_ids(a, d, &mut n);
+        put_var(out, u64::from(n));
+        let ids = sift_pg_base::guard::opt_slice(ids, n as usize);
+        if let Some((&first, rest)) = ids.split_first() {
+            put_var(out, wire_zig(first));
+            for (&prev, &value) in ids.iter().zip(rest) {
+                put_var(out, (value as u64).wrapping_sub(prev as u64));
+            }
         }
     }
 }
-
 pub(crate) fn put_dset_frame_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, present_mask: u8) {
     put_u8(out, present_mask);
     sift_f2_cube::opt_frames::encode_masked_subframes(
@@ -228,16 +207,12 @@ pub(crate) fn put_dset_frame_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, prese
         |sub, d| put_one_dset_vec(sub, a, d as u32),
     );
 }
-
-/// # Safety
-/// `c` and `a` must be valid.
 pub unsafe fn sift_opt_get_one_dset(
     c: *mut WireCurC,
     a: *mut SiftScopeCubeAccC,
     d: u32,
     signed64: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cr = &mut *c;
         let n = cr.get_var();
@@ -286,7 +261,6 @@ pub unsafe fn sift_opt_get_one_dset(
         true
     }
 }
-
 pub(super) fn read_sub_lens(c: &mut WireCurC, mask: u16, n: u32, sub_len: &mut [u64]) -> bool {
     let mut nsub = 0usize;
     for i in 0..n {
@@ -300,19 +274,14 @@ pub(super) fn read_sub_lens(c: &mut WireCurC, mask: u16, n: u32, sub_len: &mut [
     }
     !c.bad
 }
-
 pub(super) fn slice_sub_frame(c: &mut WireCurC, sl: u64, sub: &mut WireCurC) -> bool {
     if sl > c.avail() as u64 {
         return false;
     }
     *sub = WireCurC::from_raw(c.p, sl as usize);
-    // SAFETY: `sl <= c.avail()`.
     c.p = unsafe { c.p.add(sl as usize) };
     true
 }
-
-/// # Safety
-/// `p` (for `len` bytes) and `a` must be valid.
 pub unsafe fn sift_opt_get_dset_frame(
     p: *const c_char,
     len: u32,
@@ -320,7 +289,6 @@ pub unsafe fn sift_opt_get_dset_frame(
     expect_mask: u8,
     want_mask: u8,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ndsets = u32::from((*a).shape.ndsets);
         let mut c = WireCurC::from_raw(p, len as usize);
@@ -342,7 +310,6 @@ pub unsafe fn sift_opt_get_dset_frame(
         )
     }
 }
-
 pub(super) fn for_each_masked_subframe(
     c: &mut WireCurC,
     mask: u16,
@@ -367,7 +334,6 @@ pub(super) fn for_each_masked_subframe(
     }
     !c.bad && c.p == c.end
 }
-
 pub(crate) fn put_dim_sparse_vec(
     out: &mut Vec<u8>,
     a: &SiftScopeCubeAccC,
@@ -376,7 +342,6 @@ pub(crate) fn put_dim_sparse_vec(
     float_bits: bool,
     ext_mode: u8,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ndims = u32::from(a.shape.ndims);
         let d_ptr: *const SiftScopeDimC = if i < ndims {
@@ -386,11 +351,9 @@ pub(crate) fn put_dim_sparse_vec(
         };
         sift_sdim_sort(&a.shape, d_ptr.cast_mut());
         let d = &*d_ptr;
-        let nk = u32::from(d.nk);
-        let ng = d.ngroups;
+        let (nk, ng) = (u32::from(d.nk), d.ngroups);
         let mask_bytes = (ng as usize).div_ceil(8);
         let mut nn_bits = vec![0u8; mask_bytes];
-
         if i >= ndims {
             let def = &a.shape.rollup[(i - ndims) as usize];
             put_u8(out, def.nd);
@@ -428,8 +391,7 @@ pub(crate) fn put_dim_sparse_vec(
             put_var(out, cnt);
         }
         for m in 0..u32::from(a.shape.nmeas) {
-            let mi = m as usize;
-            let mut nn_cnt = 0u32;
+            let (mi, mut nn_cnt) = (m as usize, 0u32);
             nn_bits.fill(0);
             for g in 0..ng {
                 let nn = (*rec_m_mut(dim_rec(&a.shape, d, g), nk).add(mi)).nn;

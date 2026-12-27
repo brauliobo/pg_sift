@@ -1,9 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::{pack, read_fields};
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{invoke, pg};
 #[derive(Default)]
 pub(crate) struct RangeClause {
     pub(crate) root: *mut c_void,
@@ -13,14 +11,12 @@ pub(crate) struct RangeClause {
 impl RangeClause {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [rt, rl, ri] = [a.root, a.relation, a.restriction];
         let [cl, ns] = fd_batch(ri, [FD_RESTRICTINFO_CLAUSE, FD_RESTRICTINFO_NORM_SELEC]);
         if f64::from_bits(ns) >= 0.0 || node_tags(u2p(cl), false).1 != 9 {
             return Ok(());
         }
         let [args, fnid] = fd_batch(u2p(cl), [FD_OPEXPR_ARGS, FD_OPEXPR_OPFUNCID]);
-        // F_ELEM_CONTAINED_BY_RANGE == 3860, F_RANGE_CONTAINS_ELEM == 3858
         if list_length(u2p(args).cast()) != 2 || (fnid != 3860 && fnid != 3858) {
             return Ok(());
         }
@@ -189,11 +185,9 @@ impl RangeClause {
         let ns_val = (tg / nrgs as f64).max(0.0).to_bits();
         fd_set(ri, FD_RESTRICTINFO_NORM_SELEC, ns_val);
         fd_set(ri, FD_RESTRICTINFO_OUTER_SELEC, ns_val);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct RangeStats {
     pub(crate) min: i64,
@@ -207,7 +201,6 @@ impl RangeStats {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let mut ap = SiftApArgs::default();
-
         pack!(ap, p = [a.relation], u[2] = [a.flags, a.column]);
         let r = op_d(4, 4, ap)?;
         *a = Self {
@@ -217,11 +210,9 @@ impl RangeStats {
             max: r.i[1],
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct RangeBound {
     pub(crate) low: i64,
@@ -233,7 +224,6 @@ pub(crate) struct RangeBound {
 impl RangeBound {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let (r, ft) = (a.constant, a.type_id);
         read_fields!(
             r,
@@ -292,11 +282,9 @@ impl RangeBound {
             high: hv,
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct MergeClause {
     pub(crate) count: i64,
@@ -307,7 +295,6 @@ pub(crate) struct MergeClause {
 impl MergeClause {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [rt, cl, mg] = [a.root, a.clause, a.merge];
         read_fields!(
             cl,
@@ -323,7 +310,6 @@ impl MergeClause {
         let ti = pg::type_layout(vt as u32)?;
         let mut uc = ptr::null_mut();
         for i in 0..a.count as usize {
-            // SAFETY: `mg` is `const SiftStarRange[a.count]` (`{ i64 lo, hi }`).
             let [lo, hi] = unsafe {
                 [
                     *mg.cast::<i64>().add(2 * i),
@@ -369,11 +355,9 @@ impl MergeClause {
             }
         }
         a.root = rf;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct RangeIndex {
     pub(crate) cost: f64,
@@ -390,7 +374,6 @@ pub(crate) struct RangeIndex {
 impl RangeIndex {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [rt, rl, ix, xd, vw] = [a.root, a.relation, a.metadata.cast(), a.details, a.view];
         let la = if !ix.is_null() && a.cost > 1.0 {
             invoke::call!(sift_agg_lead_heap_att, i16_ptr, p2u(ix))? as i64
@@ -668,11 +651,9 @@ impl RangeIndex {
                 }
             }
         }
-
         Ok(())
     }
 }
-
 fn range_clause(
     var: *mut c_void,
     op: u64,

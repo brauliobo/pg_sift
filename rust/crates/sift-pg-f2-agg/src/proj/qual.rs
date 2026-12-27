@@ -1,35 +1,31 @@
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::col::{
-    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-    SIFT_COLD_LOSSY, SIFT_COLS_INT,
-};
-use sift_abi::pg::DATEOID;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::leaf::pg_context::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
-use crate::leaf::pg_req::{
-    SiftF2AsPgReq, f2_op_strat, f2_palloc_in, f2_rel_close, ptr_off_mut, rd_off,
-    sift_f2as_card_view, sift_f2as_init_input, sift_f2as_node_info, sift_f2as_shape_test,
-    sift_f2as_time_bound, sift_f2as_type_cache, sift_f2as_type_oid, sift_f2as_zone_empty, wr_off,
-};
-use crate::source::qual_dim::sift_r3_rs_range_bound_limits;
-use sift_pg_f2_storage::storage::abi::base::CColDef;
-use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
-
 use crate::common::pfree;
 use crate::consts::{
     DATERANGEOID, F_LOWER_ANYRANGE, F_RANGE_CONTAINED_BY, F_RANGE_CONTAINS, F_RANGE_OVERLAPS,
     F_UPPER_ANYRANGE, RANGE_CONTAINS_ELEM_OID, SIFT_AGG_MAX_SETS, SIFT_COLW_R_CONTAINED,
     SIFT_COLW_R_CONTAINS, SIFT_COLW_R_ELEM, SIFT_COLW_R_OVERLAPS, TSRANGEOID, TSTZRANGEOID,
 };
+use crate::leaf::pg_context::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::leaf::pg_req::{
+    SiftF2AsPgReq, f2_op_strat, f2_palloc_in, f2_rel_close, ptr_off_mut, rd_off,
+    sift_f2as_card_view, sift_f2as_init_input, sift_f2as_node_info, sift_f2as_shape_test,
+    sift_f2as_time_bound, sift_f2as_type_cache, sift_f2as_type_oid, sift_f2as_zone_empty, wr_off,
+};
 pub use crate::map::dpred::*;
 pub use crate::scan::zones_dyn::*;
+use crate::source::qual_dim::sift_r3_rs_range_bound_limits;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::col::{
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COLD_LOSSY, SIFT_COLS_INT,
+};
+use sift_abi::pg::DATEOID;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_BQ_RELID;
+use sift_pg_f2_storage::storage::abi::base::CColDef;
+use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
+use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- 1. agg/range_qual.c ---- */
-
 #[inline]
 fn col_def_is_range_shape(d: &CColDef) -> bool {
     d.lane == 0
@@ -37,7 +33,6 @@ fn col_def_is_range_shape(d: &CColDef) -> bool {
         && (d.flags & 0x0004) != 0
         && (d.flags & 0x0010) == 0
 }
-
 #[inline]
 fn col_def_is_wide(d: &CColDef) -> bool {
     use sift_abi::col::*;
@@ -56,7 +51,6 @@ fn col_def_is_wide(d: &CColDef) -> bool {
         )
         || (d.store == SIFT_COLS_STR && matches!(d.r#type, SIFT_COLT_BYTEA | SIFT_COLT_UUID))
 }
-
 unsafe fn f2as_range_col(
     in_p: *const c_void,
     schema: &CSiftColSchema,
@@ -64,37 +58,38 @@ unsafe fn f2as_range_col(
     n: *const c_void,
     err: *mut SiftErrBuf,
 ) -> *const CColDef {
-    let mut nr = SiftF2AsPgReq::default().p(0, n.cast_mut());
-    if unsafe { sift_f2as_node_info(&mut nr, err) } != SiftStatus::Ok || nr.i32s[1] != 3 {
-        return ptr::null();
-    }
-    if nr.u32s[0] != SIFT_AGG_BQ_RELID
-        || nr.u32s[1] != 0
-        || !matches!(nr.u32s[2], DATERANGEOID | TSRANGEOID | TSTZRANGEOID)
-    {
-        return ptr::null();
-    }
-    let is_table: bool = unsafe { rd_off(in_p, 4) };
-    let nkeys: c_int = unsafe { rd_off(in_p, 8) };
-    for a in 0..nkeys.max(0) as usize {
-        let ka: i32 = if is_table {
-            (a + 1) as i32
-        } else {
-            i32::from(unsafe { rd_off::<i16>(in_p, 12 + a * 2) })
-        };
-        let fa = unsafe { *first.add(a + 1) };
-        if ka == nr.i32s[2] && fa >= 0 {
-            let d = unsafe { schema.cols.add(fa as usize) };
-            return if is_table || unsafe { col_def_is_range_shape(&*d) } {
-                d
-            } else {
-                ptr::null()
-            };
+    unsafe {
+        let mut nr = SiftF2AsPgReq::default().p(0, n.cast_mut());
+        if sift_f2as_node_info(&mut nr, err) != SiftStatus::Ok || nr.i32s[1] != 3 {
+            return ptr::null();
         }
+        if nr.u32s[0] != SIFT_AGG_BQ_RELID
+            || nr.u32s[1] != 0
+            || !matches!(nr.u32s[2], DATERANGEOID | TSRANGEOID | TSTZRANGEOID)
+        {
+            return ptr::null();
+        }
+        let is_table: bool = rd_off(in_p, 4);
+        let nkeys: c_int = rd_off(in_p, 8);
+        for a in 0..nkeys.max(0) as usize {
+            let ka: i32 = if is_table {
+                (a + 1) as i32
+            } else {
+                i32::from(rd_off::<i16>(in_p, 12 + a * 2))
+            };
+            let fa = *first.add(a + 1);
+            if ka == nr.i32s[2] && fa >= 0 {
+                let d = schema.cols.add(fa as usize);
+                return if is_table || { col_def_is_range_shape(&*d) } {
+                    d
+                } else {
+                    ptr::null()
+                };
+            }
+        }
+        ptr::null()
     }
-    ptr::null()
 }
-
 pub unsafe fn sift_r3_pg_agg_range_test(
     in_p: *const c_void,
     schema: *const c_void,
@@ -103,7 +98,6 @@ pub unsafe fn sift_r3_pg_agg_range_test(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut qr = SiftF2AsPgReq::default().p(0, q.cast_mut());
         if sift_f2as_node_info(&mut qr, err) != SiftStatus::Ok {
@@ -177,7 +171,6 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 let lane = i32::from((*d).id) + if upper { 2 } else { 1 };
                 let mut etr = SiftF2AsPgReq::default().i(1, 1).p(0, farg0);
                 let _ = sift_f2as_type_oid(&mut etr, err);
-
                 wr_off(values, 0, lv);
                 wr_off(values.add(48), 0, hv);
                 wr_off(p, 0, lane);
@@ -197,7 +190,6 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 wr_off(out, 8, 2);
                 wr_off(out, 32, if is_table { i32::from((*d).id) + 1 } else { 0 });
                 wr_off(out, 36, etr.u32s[1]);
-
                 return true;
             }
             let d = f2as_range_col(in_p, &*(schema.cast()), first, arg, err);
@@ -230,7 +222,6 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                     wr_off(out, 8, str_r.i32s[3]);
                     wr_off(out, 32, if is_table { i32::from((*d).id) + 1 } else { 0 });
                     wr_off(out, 36, etr.u32s[1]);
-
                     return true;
                 }
             }
@@ -265,14 +256,12 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 wr_off(out, 12, any);
                 wr_off(out, 24, kids);
                 wr_off(out, 16, n);
-
                 return true;
             }
         }
         false
     }
 }
-
 unsafe fn f2as_sample_admits(
     view: *const c_void,
     schema: *const CSiftColSchema,
@@ -280,34 +269,35 @@ unsafe fn f2as_sample_admits(
     g: u32,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let npreds: c_int = unsafe { rd_off(test, 8) };
-    let preds: *const u8 = unsafe { rd_off(test, 0) };
-    for k in 0..npreds.max(0) as usize {
-        let p = unsafe { preds.add(k * 32) };
-        let col: c_int = unsafe { rd_off(p, 0) };
-        let d = unsafe { (*schema).cols.add(col as usize) };
-        let mut r = SiftF2AsPgReq::default()
-            .i(1, col)
-            .i(2, col - i32::from(unsafe { (*d).lane }))
-            .u(0, g)
-            .p(0, view.cast_mut())
-            .p(1, d)
-            .p(2, p.cast_mut());
-        if unsafe { sift_f2as_zone_empty(&mut r, err) } != SiftStatus::Ok || r.b[0] {
-            return false;
+    unsafe {
+        let npreds: c_int = rd_off(test, 8);
+        let preds: *const u8 = rd_off(test, 0);
+        for k in 0..npreds.max(0) as usize {
+            let p = preds.add(k * 32);
+            let col: c_int = rd_off(p, 0);
+            let d = (*schema).cols.add(col as usize);
+            let mut r = SiftF2AsPgReq::default()
+                .i(1, col)
+                .i(2, col - i32::from((*d).lane))
+                .u(0, g)
+                .p(0, view.cast_mut())
+                .p(1, d)
+                .p(2, p.cast_mut());
+            if sift_f2as_zone_empty(&mut r, err) != SiftStatus::Ok || r.b[0] {
+                return false;
+            }
         }
-    }
-    let nkids: c_int = unsafe { rd_off(test, 16) };
-    let kids: *const u8 = unsafe { rd_off(test, 24) };
-    let any: bool = unsafe { rd_off(test, 12) };
-    for k in 0..nkids.max(0) as usize {
-        if unsafe { f2as_sample_admits(view, schema, kids.add(k * 104).cast(), g, err) } == any {
-            return any;
+        let nkids: c_int = rd_off(test, 16);
+        let kids: *const u8 = rd_off(test, 24);
+        let any: bool = rd_off(test, 12);
+        for k in 0..nkids.max(0) as usize {
+            if f2as_sample_admits(view, schema, kids.add(k * 104).cast(), g, err) == any {
+                return any;
+            }
         }
+        !any
     }
-    !any
 }
-
 pub unsafe extern "C" fn sift_f2_agg_range_prune(
     indexoid: u32,
     quals: *const sift_abi::PgList,
@@ -378,7 +368,6 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(
     }
     share
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_agg_time_bound_zones(
     spec: *const c_void,
@@ -390,7 +379,6 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
     n_io: *mut c_int,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vqual: *const c_void = rd_off(spec, 6888);
         let vqual_prune_n: c_int = rd_off(spec, 6896);
@@ -493,7 +481,6 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                 if crate::common::err_failed(err) {
                     return;
                 }
-
                 wr_off(p, 0, leaf);
                 wr_off(p, 4, SIFT_COL_CMP_IN);
                 wr_off(zpp, 0, p);
@@ -507,27 +494,22 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                 let mut np = 0usize;
                 if tb_has_lo {
                     let lo: i64 = rd_off(tb_p, 16);
-
                     wr_off(vals.add(np * 48), 0, lo);
                     wr_off(preds.add(np * 32), 0, leaf);
                     wr_off(preds.add(np * 32), 4, SIFT_COL_CMP_GE);
                     wr_off(preds.add(np * 32), 8, 1);
                     wr_off(preds.add(np * 32), 16, vals.add(np * 48));
-
                     np += 1;
                 }
                 if tb_has_hi {
                     let hi: i64 = rd_off(tb_p, 24);
-
                     wr_off(vals.add(np * 48), 0, hi);
                     wr_off(preds.add(np * 32), 0, leaf);
                     wr_off(preds.add(np * 32), 4, SIFT_COL_CMP_LT);
                     wr_off(preds.add(np * 32), 8, 1);
                     wr_off(preds.add(np * 32), 16, vals.add(np * 48));
-
                     np += 1;
                 }
-
                 wr_off(zpp, 0, preds);
                 wr_off(zpp, 8, np as c_int);
             } else {
@@ -557,7 +539,6 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                 wr_off(zpp, 88, if i >= vqual_prune_n { safe_lo } else { tb_slo });
                 wr_off(zpp, 96, if i >= vqual_prune_n { safe_hi } else { tb_shi });
             }
-
             let idx = *n_io as usize;
             ptr::copy_nonoverlapping(zp.as_ptr(), zones.cast::<u8>().add(idx * 104), 104);
             *n_io += 1;

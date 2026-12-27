@@ -1,15 +1,9 @@
 use super::*;
-
-/// Probe callback for `Pck2OverlayProbe.write_pck2`.
-///
-/// # Safety
-/// `arg` and `out` must be valid.
 pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
     arg: *mut CowOverlayState,
     out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*arg;
         if p.changed.is_empty() {
@@ -40,7 +34,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             ));
             return sift_f2a_scope_write_pad(out, err);
         }
-
         let mut pool = [0u64; 184];
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_f2a_scpool_init(
@@ -49,21 +42,15 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             SIFT_SCOPE_POOL_INLINE,
             err,
         ));
-
         let mut stage = SiftPck2StageC::default_empty();
         let mut dec = CowBlockBuf::new();
         let mut raw = Vec::new();
         let mut blocks: *mut SiftPairBlockV2C = ptr::null_mut();
-        let mut nblocks = 0u64;
-        let mut bcap = 0u64;
-        let mut any_mult = false;
-        let mut delta_members = 0i64;
-        let mut delta_pairs = 0i64;
-        let mut ci = 0usize;
+        let (mut nblocks, mut bcap, mut any_mult, mut delta_members) = (0u64, 0u64, false, 0i64);
+        let (mut delta_pairs, mut ci) = (0i64, 0usize);
         let mut ek: Vec<i64> = Vec::new();
         let mut em: Vec<u64> = Vec::new();
         let mut status = SiftStatus::Ok;
-
         for b in 0..p.h.nblocks {
             status = sift_host_check_interrupts(err);
             if !status.is_ok() {
@@ -89,7 +76,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 ci_end += 1;
             }
             if ci_end == ci {
-                // Untouched block: copy raw encoded bytes verbatim.
                 let mut out_blk = blk;
                 out_blk.data_off = sift_f2a_scpool_len((pool.as_ptr()).cast());
                 if blk.data_len > 0 {
@@ -107,7 +93,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 if (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0 {
                     any_mult = true;
                 }
-
                 if nblocks == bcap {
                     bcap = if bcap == 0 { 16 } else { bcap * 2 };
                     blocks = repalloc_or_alloc(
@@ -118,18 +103,14 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 }
                 *blocks.add(nblocks as usize) = out_blk;
                 nblocks += 1;
-
                 continue;
             }
-
             status = cow_decode_block(&p.sec, &p.h, b, &mut raw, &mut dec, err);
             if !status.is_ok() {
                 break;
             }
-            let mut oi = 0usize;
-            let mut cj = ci;
-            let mut new_mem = 0u64;
-            let mut new_pairs = 0u64;
+            let (mut oi, mut cj) = (0usize, ci);
+            let (mut new_mem, mut new_pairs) = (0u64, 0u64);
             while oi < (dec.nmembers as usize) || cj < ci_end {
                 if oi < (dec.nmembers as usize) && (cj == ci_end || dec.members[oi] < p.changed[cj])
                 {
@@ -195,10 +176,8 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             delta_pairs += (new_pairs as i64) - (dec.npairs as i64);
             ci = ci_end;
         }
-
         let final_members = ((p.h.nmembers as i64) + delta_members) as u64;
         let final_pairs = ((p.h.npairs as i64) + delta_pairs) as u64;
-
         crate::f2::cube::pair_ckpt::pck2_finish_and_cleanup(
             status,
             out,
@@ -214,17 +193,11 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
         )
     }
 }
-
-/// Probe callback for `Pck2OverlayProbe.materialize`.
-///
-/// # Safety
-/// `arg` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_cow_materialize(
     arg: *mut c_void,
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *arg.cast::<CowOverlayState>();
         if !p.has_mat {
@@ -240,15 +213,12 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
                 return st;
             }
             let mut sw = [0u64; 11];
-
             sift_f2a_scpool_write_init((sw.as_mut_ptr()).cast(), p.mat_pool.as_mut_ptr().cast());
-
             let st = sift_rs_f2a_cow_write_pck2(arg.cast(), sw.as_mut_ptr().cast(), err);
             if !st.is_ok() {
                 sift_f2a_mcxt_switch(oldcx);
                 return st;
             }
-
             sift_f2a_scpool_section(p.mat_pool.as_ptr().cast(), &mut p.mat_sec);
             p.has_mat = true;
             sift_f2a_mcxt_switch(oldcx);
@@ -256,13 +226,7 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
         sift_rs_f2a_pck2_pairmap(&p.mat_sec, out, err)
     }
 }
-
-/// Probe callback for `Pck2OverlayProbe.close`.
-///
-/// # Safety
-/// `arg` must be a `Box<CowOverlayState>` pointer.
 pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut p = Box::from_raw(arg);
         let mut eb = SiftErrBuf::zeroed();
@@ -274,11 +238,6 @@ pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
         }
     }
 }
-
-/// FFI entrypoint for `sift_pck2_overlay_pairmap`.
-///
-/// # Safety
-/// `s`, `changed` (for `nchanged`), and `out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
     s: *const SiftScopeSectionC,
@@ -289,11 +248,9 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
-        let mut h = SiftPairCkptV2HdrC::default();
-        let mut ok = false;
+        let (mut h, mut ok) = (SiftPairCkptV2HdrC::default(), false);
         let st = sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut ok, err);
         if !st.is_ok() || !ok {
             return st;
@@ -331,26 +288,18 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
         st
     }
 }
-
 /* ---- Touched-key discovery & node entity collection ---- */
-
 struct TouchedSet {
     seen: HashSet<i64>,
     status: SiftStatus,
     err: SiftErrBuf,
 }
-
-/// Callback invoked by `sift_pck2_walk_touched` for a single member.
-///
-/// # Safety
-/// `pm` and `arg` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2a_cow_touched_member_cb(
     pm: *const SiftScopePairMapC,
     m: i64,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ts = &mut *arg.cast::<TouchedSet>();
         if !ts.status.is_ok() {
@@ -365,18 +314,11 @@ pub unsafe extern "C" fn sift_f2a_cow_touched_member_cb(
         }
     }
 }
-
-/// Scan callback for `cow_touched_fallback_cb`.
-///
-/// # Safety
-/// `ctx` must point to a `TouchedSet`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2a_cow_add_key_cb(ctx: *mut c_void, _member: i64, key: i64) {
-    // SAFETY: `ctx` is valid.
     let ts = unsafe { &mut *ctx.cast::<TouchedSet>() };
     ts.seen.insert(key);
 }
-
 unsafe fn collect_cow_touched_keys(
     pm: *const SiftScopePairMapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -390,7 +332,6 @@ unsafe fn collect_cow_touched_keys(
         err: SiftErrBuf::zeroed(),
     };
     let ts_ptr = ptr::from_mut(&mut ts).cast::<c_void>();
-    // SAFETY: walks touched granules via `sift_pck2_walk_touched` and validates callback status.
     let st = unsafe {
         let w = sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr, err);
         crate::f2::cube::finish_cb_status(w, ts.status, &ts.err, err)
@@ -401,11 +342,6 @@ unsafe fn collect_cow_touched_keys(
         Err(st)
     }
 }
-
-/// FFI entrypoint for `sift_pck2_keys_touched`.
-///
-/// # Safety
-/// `pm`, `src`, `n`, and `keys_out` must be valid.
 pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     pm: *const SiftScopePairMapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -415,7 +351,6 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     keys_out: &mut *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *n = 0;
         if lo >= hi {
@@ -434,7 +369,6 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
         SiftStatus::Ok
     }
 }
-
 struct NodeEntCtx {
     old: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
@@ -446,14 +380,8 @@ struct NodeEntCtx {
     status: SiftStatus,
     err: SiftErrBuf,
 }
-
-/// Callback invoked for each candidate member during `sift_pck2_collect_node_ents`.
-///
-/// # Safety
-/// `ctx` must point to a valid `NodeEntCtx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64, _key: i64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &mut *ctx.cast::<NodeEntCtx>();
         if !c.status.is_ok() {
@@ -473,7 +401,6 @@ pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64,
         if !has {
             return;
         }
-
         if *c.n == *c.cap {
             let new_cap = if *c.cap == 0 { 64 } else { *c.cap * 2 };
             *c.ents =
@@ -484,11 +411,6 @@ pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64,
         *c.n += 1;
     }
 }
-
-/// FFI entrypoint for `sift_pck2_collect_node_ents`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
@@ -498,7 +420,6 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
     cap: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ndr, pmr) = (&*nd, &*pm);
         let mut c = NodeEntCtx {
@@ -530,7 +451,6 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             }
             return SiftStatus::Ok;
         }
-
         for_each_member_span_in_range(pmr, ndr.member_lo, ndr.member_hi, err, |sp| {
             sift_f2a_cow_node_ent_cb(ptr::from_mut(&mut c).cast::<c_void>(), sp.id, 0);
             crate::f2::cube::finish_cb_status(SiftStatus::Ok, c.status, &c.err, err)

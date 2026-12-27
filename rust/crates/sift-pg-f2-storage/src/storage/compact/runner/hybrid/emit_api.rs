@@ -1,23 +1,18 @@
-//! Subpart emission and side-split orchestration split from `hybrid_write_api.rs`.
-
-use crate::host::sift_maint_objects;
-use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::format::{
-    SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD, SIFT_PART_EXT_PREAGG, SIFT_PART_EXT_TID_HASH,
-    SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_UNFROZEN,
+use crate::abi::consts::{
+    SEC_GRANULES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_TID_HASH, SEC_TID_INDEX,
 };
-use sift_f2_wire::transform_log::SIFT_XFORM_F_COL_LINEAGE;
-
+use crate::f2::consts::{
+    SEC_COMPACT_LINEAGE, SEC_DERIVED_LIST, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_STATE,
+    SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_TID_OFFSETS, SEC_TRANSFORM_EVENT, SEC_VARIANT_EXC,
+    SEC_VERS, SEC_ZONES,
+};
 use crate::f2::storage::abi::base::{
     CCrcSecInput, CGranuleDesc, CPartBuf, SIFT_SEC_FLAG_REQUIRED, pg_alloc, pg_free,
     sift_f2d_alloc_huge, sift_f2d_format_version, sift_f2d_limit_skip_off_max,
     sift_f2d_mcxt_switch, sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try,
     sift_f2d_repalloc_huge,
 };
+use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 use crate::f2::storage::abi::structs::{
     CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc,
 };
@@ -35,40 +30,34 @@ use crate::f2::storage::compact::hybrid::ops::{
     sift_rs_hyb_choose_splits, sift_rs_hyb_emit_dir_layout,
 };
 use crate::f2::storage::compact::hybrid::splice::sift_hybrid_splice_preagg;
+pub use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
 use crate::f2::storage::granule::part::sift_part_add_section;
 use crate::f2::storage::l0::vers_codec::sift_vers_v2_maybe_compact;
 use crate::f2::storage::part::base::api::sift_part_read_section;
-
+use crate::host::sift_maint_objects;
 use crate::storage::compact::runner::hybrid::point_api::sift_hybrid_rebuild_point_dir;
-use crate::storage::compact::runner::hybrid::write_api::CSiftPartIn;
-use crate::storage::compact::runner::hybrid::write_api::HybFill;
-use crate::storage::compact::runner::hybrid::write_api::add_kll_section;
-use crate::storage::compact::runner::hybrid::write_api::hyb_fill_cb;
-use crate::storage::compact::runner::hybrid::write_api::hyb_fill_drop_rec;
-use crate::storage::compact::runner::hybrid::write_api::part_inline_sec_bytes;
-use crate::storage::compact::runner::hybrid::write_api::part_key_bounds;
-use crate::storage::compact::runner::pg_try::SIFT_MAX_PART_LEVEL;
-use crate::storage::compact::runner::pg_try::part_zones_time_bounds;
-use crate::storage::compact::runner::pg_try::run_pg_call;
+use crate::storage::compact::runner::hybrid::write_api::{
+    CSiftPartIn, HybFill, add_kll_section, hyb_fill_cb, hyb_fill_drop_rec, part_inline_sec_bytes,
+    part_key_bounds,
+};
+use crate::storage::compact::runner::pg_try::{
+    SIFT_MAX_PART_LEVEL, part_zones_time_bounds, run_pg_call,
+};
 use crate::storage::compact::runner::plan_api::sift_hybrid_lookup_splice;
-use crate::storage::compact::runner::xform_lineage_api::sift_compact_granule_state_build_hybrid;
-use crate::storage::compact::runner::xform_lineage_api::sift_compact_lineage_build_hybrid;
-use crate::storage::compact::runner::xform_lineage_api::sift_transform_draft_capture_hybrid;
+use crate::storage::compact::runner::xform_lineage_api::{
+    sift_compact_granule_state_build_hybrid, sift_compact_lineage_build_hybrid,
+    sift_transform_draft_capture_hybrid,
+};
 use crate::storage::compact::runner::xform_log_api::sift_transform_encode_inline;
-
-use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
-
-use crate::abi::consts::{
-    SEC_GRANULES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_TID_HASH, SEC_TID_INDEX,
+use core::ffi::c_int;
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::format::{
+    SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD, SIFT_PART_EXT_PREAGG, SIFT_PART_EXT_TID_HASH,
+    SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_UNFROZEN,
 };
-use crate::f2::consts::{
-    SEC_COMPACT_LINEAGE, SEC_DERIVED_LIST, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_STATE,
-    SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_TID_OFFSETS, SEC_TRANSFORM_EVENT, SEC_VARIANT_EXC,
-    SEC_VERS, SEC_ZONES,
-};
-
-pub use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
-
+use sift_f2_wire::transform_log::SIFT_XFORM_F_COL_LINEAGE;
+use sift_pg_base::pg::frame::pg_result;
 #[inline]
 unsafe fn sift_part_add_tstride_section(
     secs: *mut CCrcSecInput,
@@ -87,12 +76,10 @@ unsafe fn sift_part_add_tstride_section(
         )
     };
 }
-
 #[inline]
 unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, inp: *const CSiftPartIn) -> CSiftPartDesc {
     unsafe { crate::storage::compact::runner::rust_deps::sift_part_write(rel, inp.cast()) }
 }
-
 unsafe fn emit_subpart(
     hx: *const CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
@@ -100,7 +87,6 @@ unsafe fn emit_subpart(
     epoch_id: i64,
     res: *mut CSiftCompactResult,
 ) -> CSiftPartDesc {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call` and PG C calls.
     unsafe {
         let h = &*hx;
         let sp = &*h.spec;
@@ -569,14 +555,12 @@ unsafe fn emit_subpart(
         d
     }
 }
-
 unsafe fn append_emitted_part(
     hx: *mut CSiftHybridCtx,
     out: *mut *mut CSiftPartDesc,
     nout: *mut c_int,
     d: CSiftPartDesc,
 ) {
-    // SAFETY: grows `*out` in `hx->out_cx` when needed and appends `d`.
     unsafe {
         let h = &mut *hx;
         if h.out_cap > 0 && *nout >= h.out_cap {
@@ -603,9 +587,6 @@ unsafe fn append_emitted_part(
         *nout += 1;
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_emit_side`.
 pub unsafe fn sift_hybrid_emit_side(
     hx: *mut CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
@@ -615,11 +596,9 @@ pub unsafe fn sift_hybrid_emit_side(
     out: *mut *mut CSiftPartDesc,
     nout: *mut c_int,
 ) {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call` and `emit_subpart`.
     unsafe {
         let h = &*hx;
-        let km_ncols = h.km_spec_ncols;
-        let km_bytes = h.km_spec_key_bytes;
+        let (km_ncols, km_bytes) = (h.km_spec_ncols, h.km_spec_key_bytes);
         let lead_kind = if km_ncols > 0 { h._km_rest[0] } else { 0 };
         let mut cuts = [0u32; 64];
         let mut ncuts: c_int = 0;

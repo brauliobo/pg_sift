@@ -1,8 +1,3 @@
-//! Rust cutover of `src/core/cachebudget.c` (context creation, adoption, retirement, resync, charge, delete, free, hash destroy).
-
-use core::ffi::{c_char, c_void};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use super::cachebudget::{
     CACHE, CContainerSlot, CEntrySlot, alloc_tracking_slot, cache_sync_container,
     detach_tracked_entry, free_container, free_tracking_slot, register_container,
@@ -14,8 +9,8 @@ use super::cachebudget::{
 };
 use super::memtrack::CMemContextCallback;
 use crate::f1::scan::check_status;
-
-/// Returns the reserved slot and, once no slot is live, the tracking slab with the empty blocks it keeps.
+use core::ffi::{c_char, c_void};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) fn compact_tracking() {
     resolve_resets();
     let reserved = CACHE.with(|cell| {
@@ -38,11 +33,9 @@ pub(crate) fn compact_tracking() {
         core::mem::replace(&mut s.track_cx, core::ptr::null_mut())
     });
     if !idle_slab.is_null() {
-        // SAFETY: deletes `SiftCacheBudgetTrack`, which holds no live slot.
         unsafe { sift_r3_host_mcxt_delete(idle_slab) };
     }
 }
-
 pub(crate) fn root_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftStatus> {
     resolve_resets();
     let cur = CACHE.with(|c| c.borrow().cache_root);
@@ -50,41 +43,28 @@ pub(crate) fn root_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, Sift
         return Ok(cur);
     }
     let mut root = core::ptr::null_mut();
-    // SAFETY: creates `SiftBackendCacheContext` inside `SIFT_HOST_TRY`.
     check_status(unsafe { sift_r3_host_cache_create_root(&mut root, err) })?;
     CACHE.with(|c| c.borrow_mut().cache_root = root);
     let _ = register_container(root, err)?;
     Ok(root)
 }
-
-/// Fallible Rust core of `sift_cache_root_context`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_cache_root_context(
     out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match root_context(err) {
         Ok(cx) => {
-            // SAFETY: `out_cx` is writable.
             unsafe { *out_cx = cx };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
-/// Fallible Rust core of `sift_cache_create_context`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
     name: *const c_char,
     out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let root = match root_context(err) {
             Ok(r) => r,
@@ -93,7 +73,6 @@ pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
         let root_slot = CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             let slot = &raw mut s.inline_containers[0];
-
             if (*slot).cx == root && sift_r3_host_mcxt_firstchild(root) != (*slot).last_head {
                 Some(slot)
             } else {
@@ -113,7 +92,6 @@ pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
         CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             let slot = &raw mut s.inline_containers[0];
-
             if (*slot).cx == root && sift_r3_host_mcxt_firstchild(root) == cx {
                 (*slot).last_head = cx;
             }
@@ -122,17 +100,11 @@ pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
         SiftStatus::Ok
     }
 }
-
-/// Fallible Rust core of `sift_cache_adopt_in`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
     cx: *mut HostMemCtx,
     parent_in: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         resolve_resets();
         let parent = if !parent_in.is_null() {
@@ -143,7 +115,6 @@ pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
                 Err(st) => return st,
             }
         };
-
         let (self_c, self_te, old_ate, new_owner, new_ate, need_sync_new, need_reserve) = CACHE
             .with(|cell| {
                 let s = cell.borrow();
@@ -181,7 +152,6 @@ pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
                     need_reserve,
                 )
             });
-
         if need_sync_new && let Err(st) = cache_sync_container(new_owner, err) {
             return st;
         }
@@ -191,12 +161,10 @@ pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
                 Err(st) => return st,
             }
         }
-
         let mut free_c: *mut CContainerSlot = core::ptr::null_mut();
         let mut need_track_new = false;
         CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
-
             if !self_te.is_null() {
                 let own = (*self_te).owner;
                 if !own.is_null() && !(*own).cx.is_null() && (*own).last_head == cx {
@@ -253,7 +221,6 @@ pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
                 }
             }
         });
-
         if !free_c.is_null() {
             free_container(free_c);
         }
@@ -264,32 +231,22 @@ pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
         SiftStatus::Ok
     }
 }
-
-/// Fallible Rust core of `sift_cache_retire_context`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_cache_retire_context(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if cx.is_null() {
-        return SiftStatus::Ok;
+    unsafe {
+        if cx.is_null() {
+            return SiftStatus::Ok;
+        }
+        let mut retired = CACHE.with(|c| c.borrow().retired_root);
+        if retired.is_null() {
+            st_try!(sift_r3_host_cache_create_retired(&mut retired, err));
+            CACHE.with(|c| c.borrow_mut().retired_root = retired);
+        }
+        sift_rs_r3_cache_adopt_in(cx, retired, err)
     }
-    let mut retired = CACHE.with(|c| c.borrow().retired_root);
-    if retired.is_null() {
-        // SAFETY: creates `SiftCacheRetiredContext` inside `SIFT_HOST_TRY`.
-        st_try!(unsafe { sift_r3_host_cache_create_retired(&mut retired, err) });
-        CACHE.with(|c| c.borrow_mut().retired_root = retired);
-    }
-    // SAFETY: delegates to `sift_rs_r3_cache_adopt_in`.
-    unsafe { sift_rs_r3_cache_adopt_in(cx, retired, err) }
 }
-
-/// Fallible Rust core of `sift_cache_resync_context`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_cache_resync_context(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -310,7 +267,6 @@ pub unsafe extern "C" fn sift_rs_r3_cache_resync_context(
         let mut s = cell.borrow_mut();
         let te = s.ancestor_tracked_entry(cx);
         if !te.is_null() {
-            // SAFETY: `te` is valid.
             if !s.in_budget(unsafe { (*te).cx }) {
                 detach_tracked_entry(&mut s, te);
             } else {
@@ -321,7 +277,6 @@ pub unsafe extern "C" fn sift_rs_r3_cache_resync_context(
     });
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn uncharge_cb(_arg: *mut c_void) {
     CACHE.with(|cell| {
         let mut s = cell.borrow_mut();
@@ -329,11 +284,6 @@ unsafe extern "C" fn uncharge_cb(_arg: *mut c_void) {
         s.update_total();
     });
 }
-
-/// Replaces `sift_cache_charge` from `src/core/cachebudget.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_cache_charge(cx: *mut HostMemCtx) {
     CACHE.with(|cell| {
         let mut s = cell.borrow_mut();
@@ -343,18 +293,11 @@ pub unsafe fn sift_cache_charge(cx: *mut HostMemCtx) {
         s.charged_cb.arg = core::ptr::null_mut();
         s.charged_cb.next = core::ptr::null_mut();
         let cb_ptr: *mut CMemContextCallback = &mut *s.charged_cb;
-        // SAFETY: `charged_cb` is heap-boxed at a stable address.
         unsafe { sift_r3_host_mcxt_register_cb(cx, cb_ptr) };
     });
 }
-
-/// Replaces `sift_cache_delete_context` from `src/core/cachebudget.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cx.is_null() {
             return;
@@ -362,8 +305,7 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
         resolve_resets();
         let (was_evicting, prev_deleting, ate) = CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
-            let was_ev = s.evicting;
-            let prev_del = s.deleting_cx;
+            let (was_ev, prev_del) = (s.evicting, s.deleting_cx);
             let c = s.find_container_raw(cx);
             let te = if c.is_null() {
                 s.find_tracked_entry(cx)
@@ -400,32 +342,22 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
                 (was_ev, prev_del, ate)
             }
         });
-
         sift_r3_host_mcxt_delete(cx);
-
         CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             s.deleting_cx = prev_deleting;
             s.evicting = was_evicting;
-
             if !ate.is_null() && !(*ate).detached && !(*ate).cx.is_null() {
                 let _ = resync_entry(&mut s, ate);
             }
-
             s.update_total();
         });
     }
 }
-
-/// Fallible Rust core of `sift_cache_free`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_cache_free(
     ptr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         resolve_resets();
         let cx = sift_r3_host_mcxt_chunk_ctx(ptr);
@@ -437,16 +369,10 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_cache_free(
         SiftStatus::Ok
     }
 }
-
-/// Fallible Rust core of `sift_cache_destroy_hash`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_cache_destroy_hash(
     hash: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         resolve_resets();
         let (cx, survivor) = {

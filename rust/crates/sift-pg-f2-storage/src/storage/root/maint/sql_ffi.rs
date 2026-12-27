@@ -1,6 +1,5 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
 unsafe extern "C" {
     pub(crate) fn f2e_close(rel: *mut sift_abi::HostRel, is_index: bool, ctx: *mut c_void);
     pub(crate) fn f2e_verify(

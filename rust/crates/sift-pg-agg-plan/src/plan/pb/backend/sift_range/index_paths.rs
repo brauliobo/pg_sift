@@ -1,11 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::{pack, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, operations, pg};
 pub fn add_relation_paths(
     root: *mut c_void,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -30,14 +26,12 @@ pub fn add_relation_paths(
     )?;
     Ok(())
 }
-
 pub fn cardinality_leaf(column: i64, index_id: u64) -> Result<i64, SiftError> {
     Ok(i64::from(crate::ile::util::rel_card_leaf_impl(
         index_id as u32,
         column as i32,
     )?))
 }
-
 #[derive(Debug, Default)]
 pub struct CostSettingsResult {
     pub slot64_bytes: u64,
@@ -48,7 +42,6 @@ pub struct CostSettingsResult {
     pub aggregates: i64,
     pub hash_limit: f64,
 }
-
 pub fn cost_settings(spec: *mut c_void) -> Result<CostSettingsResult, SiftError> {
     let g7 = crate::plan::host::snapshot::store_settings();
     let hm = pg::hash_limit()?;
@@ -69,7 +62,6 @@ pub fn cost_settings(spec: *mut c_void) -> Result<CostSettingsResult, SiftError>
         hash_limit: hm as f64,
     })
 }
-
 pub fn can_use_index(
     root: *mut c_void,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -100,7 +92,6 @@ pub fn can_use_index(
                     tpr = FD_RELOPTINFO_ROOT_PARENT_RELIDS,
                     rids = FD_RELOPTINFO_RELIDS
                 );
-                // RELOPT_OTHER_MEMBER_REL == 2
                 crate::plan::host::client::bitmap(
                     u2p(fd_get(rt, FD_PLANNERINFO_ALL_BASERELS)).cast(),
                 )
@@ -110,7 +101,6 @@ pub fn can_use_index(
             },
     ))
 }
-
 pub fn index_selectivity(
     index: *mut sift_abi::HostIndexOptInfo,
     spec: *mut c_void,
@@ -125,11 +115,9 @@ pub fn index_selectivity(
     )?);
     bridge::tail::answer_fraction(ops, spec, clauses, ioid)
 }
-
 pub fn table_lead(relid: u64) -> Result<i64, SiftError> {
     Ok(invoke::call!(sift_agg_table_lead, i16_u32, relid)? as i64)
 }
-
 pub fn range_prune(quals: *mut c_void, index_id: u64) -> Result<f64, SiftError> {
     let ops = u2p(invoke::call!(
         sift_store_ops_for_oid,
@@ -139,25 +127,21 @@ pub fn range_prune(quals: *mut c_void, index_id: u64) -> Result<f64, SiftError> 
     )?);
     bridge::tail::prune_fraction(ops, quals, index_id)
 }
-
 pub fn note_qual_estimate(count: u64) -> Result<(), SiftError> {
     crate::plan::host::inlines::sift_stat_add(25, count as i64)?;
     Ok(())
 }
-
 pub fn may_own(access_method: u64) -> Result<u64, SiftError> {
     Ok(u64::from(sift_store_ops_may_own(
         access_method as u32,
         false,
     )))
 }
-
 #[derive(Debug, Default)]
 pub struct OpenFlagsResult {
     pub quals: *mut c_void,
     pub flags: u64,
 }
-
 pub fn open_flags(root: *mut c_void, spec: *mut c_void) -> Result<OpenFlagsResult, SiftError> {
     let [rt, sp] = [root, spec];
     read_fields!(
@@ -187,7 +171,6 @@ pub fn open_flags(root: *mut c_void, spec: *mut c_void) -> Result<OpenFlagsResul
             ef = FD_SIFTAGGEXT_ELEM_FN,
             gl = FD_SIFTAGGEXT_ELEM_GROUP_LEAF
         );
-        // SAGG_E_EACH == 7
         (u != 0, u != 0 && ef == 7 && (gl as i64) >= 0)
     } else {
         (false, false)
@@ -203,7 +186,6 @@ pub fn open_flags(root: *mut c_void, spec: *mut c_void) -> Result<OpenFlagsResul
             | (u64::from(sb) << 5),
     })
 }
-
 pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
     let ops = u2p(invoke::call!(
         sift_store_ops_for_oid,
@@ -225,14 +207,12 @@ pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
         0
     })
 }
-
 #[derive(Debug, Default)]
 pub struct DimensionPathsResult {
     pub spec: *mut c_void,
     pub paths: *mut sift_abi::PgList,
     pub count: i64,
 }
-
 pub fn dimension_paths(path: *mut c_void) -> Result<DimensionPathsResult, SiftError> {
     let result;
     let cp = path;
@@ -269,14 +249,12 @@ pub fn dimension_paths(path: *mut c_void) -> Result<DimensionPathsResult, SiftEr
     };
     Ok(result)
 }
-
 #[derive(Debug, Default)]
 pub struct DimensionAtResult {
     pub path: *mut c_void,
     pub dimension: *mut c_void,
     pub found: u64,
 }
-
 pub fn dimension_at(
     spec: *mut c_void,
     paths: *mut sift_abi::PgList,
@@ -288,7 +266,6 @@ pub fn dimension_at(
     let xdim_sz = (g3.store_sizes >> 16) & 0xFFFF;
     let xd = (p2u(fd_addr(ext, FD_SIFTAGGEXT_DIM)) + (position as u64) * xdim_sz) as usize
         as *mut c_void;
-
     let [pr, nk] = fd_batch(xd, [FD_SIFTAGGXDIM_PROBED, FD_SIFTAGGXDIM_NKEYS]);
     if pr == 0 && (nk as i64) > 0 {
         result = DimensionAtResult {
@@ -301,23 +278,19 @@ pub fn dimension_at(
     };
     Ok(result)
 }
-
 pub fn relation_flag(rel: *mut sift_abi::HostRelOptInfo) -> Result<u64, SiftError> {
     Ok(inspect::rel_flags(rel.cast()) & 1)
 }
-
 pub fn free_spec(spec: *mut c_void) -> Result<(), SiftError> {
     crate::plan::host::inlines::sift_agg_spec_free(spec)?;
     Ok(())
 }
-
 #[derive(Debug, Default)]
 pub struct PlanIndexResult {
     pub index: *mut sift_abi::HostIndexOptInfo,
     pub lock_key: i64,
     pub lift_rows: f64,
 }
-
 pub fn plan_index(plan: *mut c_void) -> Result<PlanIndexResult, SiftError> {
     let [ix, lr] = fd_batch(plan, [FD_AGGPLAN_INDEX, FD_AGGPLAN_LIFT_ROWS]);
     let lk = fd_get(fd_addr(plan, FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_LOCK_K);
@@ -327,14 +300,12 @@ pub fn plan_index(plan: *mut c_void) -> Result<PlanIndexResult, SiftError> {
         lift_rows: f64::from_bits(lr),
     })
 }
-
 pub fn visible_blocks(relid: u64) -> Result<f64, SiftError> {
     let rel = pg::table_open(relid, 0)?;
     let result = invoke::call!(sift_vis_nblocks, u32_ptr, p2u(rel))? as f64;
     pg::table_close(rel, 0)?;
     Ok(result)
 }
-
 pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, SiftError> {
     read_fields!(
         index.cast(),
@@ -365,13 +336,11 @@ pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, 
     }
     Ok(res)
 }
-
 pub fn has_param(node: *mut c_void) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety_pred::has_any_param_impl(
         node,
     )?))
 }
-
 #[derive(Debug, Default)]
 pub struct ColumnEstimateResult {
     pub kind: u64,
@@ -379,7 +348,6 @@ pub struct ColumnEstimateResult {
     pub distinct: f64,
     pub width: f64,
 }
-
 pub fn column_estimate(
     root: *mut c_void,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -417,7 +385,6 @@ pub fn column_estimate(
         return Ok(ColumnEstimateResult::default());
     }
     let ti = pg::type_is_array(ty as u32)?;
-    // Check type_is_range via TYPECACHE_RANGE_INFO (0x800)
     let rg = pg::type_cache(ty, 0x800)?;
     if rg.element_type != 0 {
         result = ColumnEstimateResult {
@@ -439,19 +406,15 @@ pub fn column_estimate(
     };
     Ok(result)
 }
-
 #[derive(Debug, Default)]
 pub struct JsonLeafResult {
     pub is_json: u64,
     pub leaf: i64,
     pub weight: f64,
 }
-
 pub fn json_leaf(spec: *mut c_void, attribute: i64) -> Result<JsonLeafResult, SiftError> {
-    let mut ap = SiftApArgs::default();
-    let at = attribute as i16;
+    let (mut ap, at) = (SiftApArgs::default(), attribute as i16);
     let js = crate::plan::host::inlines::sift_agg_vatt_is_json(at as i64);
-
     let mut jl = 0i64;
     if js && !spec.is_null() {
         let mut col = [0u64; 16];
@@ -466,7 +429,6 @@ pub fn json_leaf(spec: *mut c_void, attribute: i64) -> Result<JsonLeafResult, Si
         });
         jl = fd_get(col.as_ptr().cast(), FD_SIFTAGGCOL_JLEAF) as i64;
     }
-    // SIFT_AGG_JTEXT_VATT=0x6400, JF8=0x6800, JPRES=0x7000, JINT=0x7800, JMEMBER=0x7c00
     let two = at < 0x6400 || (at >= 0x6800 && at < 0x7000) || (at >= 0x7800 && at < 0x7c00);
     Ok(JsonLeafResult {
         is_json: u64::from(js),
@@ -474,7 +436,6 @@ pub fn json_leaf(spec: *mut c_void, attribute: i64) -> Result<JsonLeafResult, Si
         weight: if js { if two { 2.0 } else { 1.0 } } else { 0.0 },
     })
 }
-
 pub fn address_fraction(index_id: u64) -> Result<f64, SiftError> {
     Ok(f64::from_bits(invoke::call!(
         sift_agg_index_addr_frac,
@@ -482,13 +443,11 @@ pub fn address_fraction(index_id: u64) -> Result<f64, SiftError> {
         index_id
     )?))
 }
-
 #[derive(Debug, Default)]
 pub struct ExpressionCostResult {
     pub columns: *mut sift_abi::PgBitmapset,
     pub cost: f64,
 }
-
 pub fn expression_cost(
     root: *mut c_void,
     spec: *mut c_void,
@@ -503,7 +462,6 @@ pub fn expression_cost(
         cost: r.d[0],
     })
 }
-
 pub fn granule_cells(
     view: *mut c_void,
     index: *mut sift_abi::HostIndexOptInfo,
@@ -519,7 +477,6 @@ pub fn granule_cells(
         rows.to_bits()
     )?))
 }
-
 #[derive(Debug, Default)]
 pub struct ReadColumnsResult {
     pub filter: *mut sift_abi::PgBitmapset,
@@ -527,7 +484,6 @@ pub struct ReadColumnsResult {
     pub combined: *mut sift_abi::PgBitmapset,
     pub clauses: *mut sift_abi::PgList,
 }
-
 pub fn read_columns(
     rel: *mut sift_abi::HostRelOptInfo,
     index: *mut sift_abi::HostIndexOptInfo,
@@ -572,7 +528,6 @@ pub fn read_columns(
         clauses: bq.cast(),
     })
 }
-
 pub fn compatible_types(left: *mut c_void, right: *mut c_void) -> Result<u64, SiftError> {
     let t0 = pg::expression_info(left)?;
     let t1 = pg::expression_info(right)?;
@@ -580,11 +535,9 @@ pub fn compatible_types(left: *mut c_void, right: *mut c_void) -> Result<u64, Si
         t0.ty == t1.ty || crate::plan::host::inlines::sift_int_pair(t0.ty, t1.ty),
     ))
 }
-
 pub fn node_hash(node: *mut c_void) -> Result<u64, SiftError> {
     crate::ile::util::node_hash_impl(node)
 }
-
 pub fn base_clauses(
     index: *mut sift_abi::HostIndexOptInfo,
     quals: *mut c_void,

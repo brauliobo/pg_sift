@@ -1,5 +1,3 @@
-//! Submodule split from `cells_two_dead.rs`.
-
 use crate::plan::abi::unnest::{
     CSiftTwoDeadLookup, CSiftTwoDeadLookupPlan, F_JSONB_BUILD_OBJECT_ANY, INDEX_VAR, INNER_VAR,
     IS_NOT_NULL, IS_NULL, JOIN_INNER, LIMIT_OPTION_COUNT, OUTER_VAR, PARAM_EXEC, PARAM_EXTERN,
@@ -22,11 +20,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest::dead::bind_dead_lookup_attnums;
-use sift_agg_exec::unnest::dead::jexpr_injective_col_ok;
+use sift_agg_exec::unnest::dead::{bind_dead_lookup_attnums, jexpr_injective_col_ok};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
-
 fn target_var(
     plan: *const c_void,
     slot: i32,
@@ -44,7 +40,6 @@ fn target_var(
         Ok(None)
     }
 }
-
 fn lookup_child(ps: *mut c_void) -> Result<*mut c_void, SiftError> {
     let psn = node_inspect_hint(ps, 2)?;
     if psn.i32s[0] == 1 || psn.i32s[0] == 2 {
@@ -53,7 +48,6 @@ fn lookup_child(ps: *mut c_void) -> Result<*mut c_void, SiftError> {
         Ok(psn.ptrs[1])
     }
 }
-
 fn lookup_var(
     mut ps: *mut c_void,
     target: *const c_void,
@@ -102,7 +96,6 @@ fn lookup_var(
     }
     Ok(v)
 }
-
 unsafe extern "C" fn resolve_ios_vars_cb(
     node: *mut c_void,
     ctx: *mut c_void,
@@ -125,21 +118,17 @@ unsafe extern "C" fn resolve_ios_vars_cb(
         }
         mutator_recurse(node, resolve_ios_vars_cb as *mut c_void, ctx)
     })();
-    // SAFETY: `st` and `err` are valid C callback error slots.
     unsafe { cb_finish(res, node, st, err) }
 }
-
 fn resolve_ios_vars(qual: *mut c_void, indextlist: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `resolve_ios_vars_cb` uses `SIFT_HOST_TRY` leaves.
     let out = unsafe { resolve_ios_vars_cb(qual, indextlist, &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
     Ok(out)
 }
-
 fn foreign_qual(expr: *const c_void, rel: u32) -> Result<bool, SiftError> {
     if expr.is_null() {
         return Ok(false);
@@ -159,7 +148,6 @@ fn foreign_qual(expr: *const c_void, rel: u32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn collect_static_qual(
     out: &mut CSiftTwoDeadLookupPlan,
     qual: *mut c_void,
@@ -182,7 +170,6 @@ fn collect_static_qual(
     }
     Ok(true)
 }
-
 fn key_param(
     nest_params: *const c_void,
     expr: *const c_void,
@@ -202,7 +189,6 @@ fn key_param(
     }
     Ok(None)
 }
-
 fn collect_key_qual(
     out: &mut CSiftTwoDeadLookupPlan,
     root: *mut sift_abi::HostPlannerInfo,
@@ -261,7 +247,6 @@ fn collect_key_qual(
     }
     Ok(false)
 }
-
 fn inspect_dead_dim_plan(
     dim_ps: *mut c_void,
     fact: *const c_void,
@@ -371,7 +356,6 @@ fn inspect_dead_dim_plan(
         let dchild = lookup_child(distinct_ps)?;
         let (nkey, katt, keq, kcoll) = info.keys();
         for k in 0..nkey as usize {
-            // SAFETY: `k < nkey`.
             let (att, eqop, coll) = unsafe { (*katt.add(k), *keq.add(k), *kcoll.add(k)) };
             let Some(v) = lookup_var(dchild, inner, i32::from(att))? else {
                 return Ok(false);
@@ -447,11 +431,6 @@ fn inspect_dead_dim_plan(
     out.lookup_relid = rr.execute()?.u64s[0] as u32;
     Ok(true)
 }
-
-/// Exported C-ABI replacement for `sift_two_bind_dead_lookup_plan`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/cells_two.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
     dim_ptr: *const CSiftAggXDim,
@@ -460,66 +439,62 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
     lookup_ptr: *mut CSiftTwoDeadLookup,
     cx: *mut sift_abi::HostMemCtx,
 ) {
-    pg_call(|| {
-        // SAFETY: valid pointers.
-        unsafe {
-            let dim = &*dim_ptr;
-            let lookup = &mut *lookup_ptr;
-            if lookup.key_mask != (1u32 << (dim.nkeys as u32)) - 1 {
-                return Ok(());
-            }
-            let old = mcxt_switch(cx)?;
-            let mut scan = core::mem::MaybeUninit::<CSiftTwoDeadLookupPlan>::zeroed().assume_init();
-            let ok_res = inspect_dead_dim_plan(ps, fact, &mut scan);
-            let _ = mcxt_switch(old);
-            if !ok_res? {
-                return Ok(());
-            }
-            let nuk = list_len(scan.unique_keys.cast())? as usize;
-            let mut uks = Vec::with_capacity(nuk);
-            for i in 0..nuk {
-                uks.push(list_nth_int(scan.unique_keys.cast(), i as i32)?);
-            }
-            let mut bound = CSiftTwoDeadLookupPlan {
-                lookup_relid: 0,
-                out_attnum: [0; SIFT_STAR_MAX_PAY],
-                key_attnum: [0; SIFT_STAR_MAX_KEYS],
-                out_slot: [0; SIFT_STAR_MAX_PAY],
-                key_slot: [0; SIFT_STAR_MAX_KEYS],
-                static_quals: ptr::null_mut(),
-                unique_keys: ptr::null_mut(),
-                has_limit_one: false,
-                parameterized: false,
-            };
-            if !bind_dead_lookup_attnums(
-                lookup.key_mask,
-                dim.nkeys as usize,
-                dim.npay as usize,
-                dim.probed,
-                scan.parameterized,
-                scan.has_limit_one,
-                &dim.kcol,
-                &dim.pcol,
-                &scan.key_slot,
-                &scan.key_attnum,
-                &scan.out_slot,
-                &scan.out_attnum,
-                &uks,
-                &mut bound.key_attnum,
-                &mut bound.out_attnum,
-            ) {
-                return Ok(());
-            }
-            bound.lookup_relid = scan.lookup_relid;
-            bound.static_quals = scan.static_quals;
-            bound.has_limit_one = scan.has_limit_one;
-            bound.parameterized = scan.parameterized;
-            lookup.plan = bound;
-            Ok(())
+    pg_call(|| unsafe {
+        let dim = &*dim_ptr;
+        let lookup = &mut *lookup_ptr;
+        if lookup.key_mask != (1u32 << (dim.nkeys as u32)) - 1 {
+            return Ok(());
         }
+        let old = mcxt_switch(cx)?;
+        let mut scan = core::mem::MaybeUninit::<CSiftTwoDeadLookupPlan>::zeroed().assume_init();
+        let ok_res = inspect_dead_dim_plan(ps, fact, &mut scan);
+        let _ = mcxt_switch(old);
+        if !ok_res? {
+            return Ok(());
+        }
+        let nuk = list_len(scan.unique_keys.cast())? as usize;
+        let mut uks = Vec::with_capacity(nuk);
+        for i in 0..nuk {
+            uks.push(list_nth_int(scan.unique_keys.cast(), i as i32)?);
+        }
+        let mut bound = CSiftTwoDeadLookupPlan {
+            lookup_relid: 0,
+            out_attnum: [0; SIFT_STAR_MAX_PAY],
+            key_attnum: [0; SIFT_STAR_MAX_KEYS],
+            out_slot: [0; SIFT_STAR_MAX_PAY],
+            key_slot: [0; SIFT_STAR_MAX_KEYS],
+            static_quals: ptr::null_mut(),
+            unique_keys: ptr::null_mut(),
+            has_limit_one: false,
+            parameterized: false,
+        };
+        if !bind_dead_lookup_attnums(
+            lookup.key_mask,
+            dim.nkeys as usize,
+            dim.npay as usize,
+            dim.probed,
+            scan.parameterized,
+            scan.has_limit_one,
+            &dim.kcol,
+            &dim.pcol,
+            &scan.key_slot,
+            &scan.key_attnum,
+            &scan.out_slot,
+            &scan.out_attnum,
+            &uks,
+            &mut bound.key_attnum,
+            &mut bound.out_attnum,
+        ) {
+            return Ok(());
+        }
+        bound.lookup_relid = scan.lookup_relid;
+        bound.static_quals = scan.static_quals;
+        bound.has_limit_one = scan.has_limit_one;
+        bound.parameterized = scan.parameterized;
+        lookup.plan = bound;
+        Ok(())
     });
 }
-
 fn jexpr_build_obj_rcol(x: &CSiftAggExt, n: *const c_void) -> Result<c_int, SiftError> {
     let f = node_inspect(strip_relabel_const(n)?)?;
     if f.tag != TAG_FUNCEXPR
@@ -539,12 +514,10 @@ fn jexpr_build_obj_rcol(x: &CSiftAggExt, n: *const c_void) -> Result<c_int, Sift
     }
     Ok(v.i32s[1] - 1)
 }
-
 fn is_null_const(n: *const c_void) -> Result<bool, SiftError> {
     let ni = node_inspect(strip_relabel_const(n)?)?;
     Ok(ni.tag == TAG_CONST && ni.i32s[2] != 0)
 }
-
 pub unsafe fn jexpr_injective_dim_pay_inner(
     x_ptr: *const CSiftAggExt,
     jslot: c_int,
@@ -555,7 +528,6 @@ pub unsafe fn jexpr_injective_dim_pay_inner(
     if x_ptr.is_null() {
         return Ok(false);
     }
-    // SAFETY: `x_ptr` is valid.
     unsafe {
         let x = &*x_ptr;
         if jslot < 0 || jslot >= list_len(x.jexpr)? {
@@ -617,7 +589,6 @@ pub unsafe fn jexpr_injective_dim_pay_inner(
         Ok(true)
     }
 }
-
 fn elem_var_slot(n: *const c_void, vt: &mut u32) -> Result<c_int, SiftError> {
     let vn = node_inspect(strip_relabel_const(n)?)?;
     if vn.tag != TAG_VAR
@@ -630,7 +601,6 @@ fn elem_var_slot(n: *const c_void, vt: &mut u32) -> Result<c_int, SiftError> {
     *vt = vn.u32s[0];
     Ok(vn.i32s[1] - SIFT_AGG_ELEM_VATT)
 }
-
 pub fn elem_single_eq_slot_inner(s: *const c_void) -> Result<c_int, SiftError> {
     let sn = node_inspect(s)?;
     let mut vt = 0u32;

@@ -1,20 +1,3 @@
-//! Rust orchestration for Format 1 index build page flush, scope report, from-index wbuf
-//! conversion, and spill start (`f1_pg_build.c` / `f1_pg_build_btree.c`).
-
-use crate::common::host_out;
-use crate::leaf::helpers::create_context;
-use crate::pg::mcxt::host_mcxt_delete;
-use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use core::sync::atomic::Ordering;
-use sift_pg_base::host_result;
-use std::ffi::CString;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::bm25::SiftSegEntry;
 use crate::build::ColRangesC;
 use crate::build::open_orch::{
@@ -29,6 +12,11 @@ use crate::col::pg_prim::{
     sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_palloc, sift_cpg_pfree,
     sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_strinfo_init,
 };
+use crate::common::host_out;
+use crate::consts::{
+    SIFT_COL_FORMAT_TAGS, SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWS_FILE,
+    SIFT_SEG_ROOTS,
+};
 use crate::core::SiftColBatchC;
 use crate::core::batch::{
     SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset,
@@ -37,8 +25,10 @@ use crate::core::batch_copy::{
     sift_cbatch_kinds_exact, sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver,
 };
 use crate::core::order_bound::sift_colk_unit_rows;
+use crate::leaf::helpers::create_context;
 use crate::order::sift_rs_colk_write;
 use crate::pagg::types::SiftCPaggSpecC;
+use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::am::sift_col_format_minor;
 use crate::root::chunk_spool::{
     sift_rs_chunkplan_layer, sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes,
@@ -54,21 +44,22 @@ use crate::seg_write::{
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::wbuf::batches::sift_rs_cwbuf_batches;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_core::sys::root::extent::SiftExtent;
-
-use crate::consts::{
-    SIFT_COL_FORMAT_TAGS, SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWS_FILE,
-    SIFT_SEG_ROOTS,
-};
+use std::ffi::CString;
 const SIFT_CHUNKPLAN_ROWS: usize = 65536;
 use crate::abi::consts::PG_NOTICE;
-
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static mut sift_test_col_spool_est_bytes: c_int;
     static mut sift_test_col_spool_ranges: c_int;
 }
-
 fn emit_notice(msg: &str) -> Result<(), SiftError> {
     let cmsg = CString::new(msg).unwrap_or_default();
     unsafe {
@@ -80,11 +71,6 @@ fn emit_notice(msg: &str) -> Result<(), SiftError> {
         ))
     }
 }
-
-/// Checks whether rollup bytes are non-zero and emits the rollup size NOTICE (`colb_scope_say_rollup`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_colb_scope_say_rollup(
     index: *mut HostRel,
     fname: *const c_char,
@@ -94,41 +80,41 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
     nsegs: c_int,
     total_bytes: f64,
 ) -> Result<(), SiftError> {
-    let opt_s = unsafe { CStr::from_ptr(opt) }.to_str().unwrap_or("");
-    if opt_s.is_empty() || opt_s.eq_ignore_ascii_case("off") || opt_s.eq_ignore_ascii_case("auto") {
-        return Ok(());
-    }
-    let cols = opt_s
-        .strip_prefix("auto:")
-        .map(|r| r.trim_start_matches(' '))
-        .unwrap_or(opt_s);
-    let mut bytes = 0.0f64;
     unsafe {
-        crate::build::orch::sift_rs_colb_scope_rollup_bytes(index, mcxt, segs, nsegs, &mut bytes)
-    }?;
-    if bytes == 0.0 {
-        return Ok(());
+        let opt_s = CStr::from_ptr(opt).to_str().unwrap_or("");
+        if opt_s.is_empty()
+            || opt_s.eq_ignore_ascii_case("off")
+            || opt_s.eq_ignore_ascii_case("auto")
+        {
+            return Ok(());
+        }
+        let cols = opt_s
+            .strip_prefix("auto:")
+            .map(|r| r.trim_start_matches(' '))
+            .unwrap_or(opt_s);
+        let mut bytes = 0.0f64;
+        (crate::build::orch::sift_rs_colb_scope_rollup_bytes(
+            index, mcxt, segs, nsegs, &mut bytes,
+        ))?;
+        if bytes == 0.0 {
+            return Ok(());
+        }
+        let nm = CStr::from_ptr(fname).to_str().unwrap_or("");
+        let msg = if total_bytes >= 1_000_000.0 {
+            format!(
+                "sift_col index \"{nm}\": the rollup of the rows ({cols}) takes {:.1} MB of the index (+{:.1}%)",
+                bytes / 1e6,
+                100.0 * bytes / (total_bytes - bytes)
+            )
+        } else {
+            format!(
+                "sift_col index \"{nm}\": the rollup of the rows ({cols}) is kept in the units and key groups"
+            )
+        };
+        emit_notice(&msg)?;
+        Ok(())
     }
-    let nm = unsafe { CStr::from_ptr(fname) }.to_str().unwrap_or("");
-    let msg = if total_bytes >= 1_000_000.0 {
-        format!(
-            "sift_col index \"{nm}\": the rollup of the rows ({cols}) takes {:.1} MB of the index (+{:.1}%)",
-            bytes / 1e6,
-            100.0 * bytes / (total_bytes - bytes)
-        )
-    } else {
-        format!(
-            "sift_col index \"{nm}\": the rollup of the rows ({cols}) is kept in the units and key groups"
-        )
-    };
-    emit_notice(&msg)?;
-    Ok(())
 }
-
-/// Rust implementation of `flush_page` (sorts page rows by TID and routes to open or batch).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_flush_page(
     rows: *mut SiftColRowC,
@@ -141,50 +127,51 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
     flush_ctx: *mut c_void,
     pagecxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    if nrows <= 0 {
-        return Ok(());
+    unsafe {
+        if nrows <= 0 {
+            return Ok(());
+        }
+        let slice = core::slice::from_raw_parts_mut(rows, nrows as usize);
+        slice.sort_by_key(|r| {
+            let blk = (u32::from(r.tid.bi_hi) << 16) | u32::from(r.tid.bi_lo);
+            (blk, r.tid.ip_posid)
+        });
+        for row in slice.iter() {
+            let open = if open_io.is_null() {
+                ptr::null_mut()
+            } else {
+                *open_io
+            };
+            if !open.is_null() {
+                open_take_inner(&*open_env, &mut *open, row)?;
+                continue;
+            }
+            let blk = (u32::from(row.tid.bi_hi) << 16) | u32::from(row.tid.bi_lo);
+            let sb = blk >> sb_shift;
+            let mut b = *batch_io;
+            if (*b).nrows > 0 && (*b).sb != sb {
+                host_result!(flush_batch_cb(flush_ctx))?;
+                b = *batch_io;
+            }
+            if (*b).nrows == 0 && (*b).sb != sb {
+                sift_cbatch_reset(b, sb);
+            }
+            host_result!(sift_rs_cbatch_add_ver(b, row, 0, 0))?;
+        }
+        host_mcxt_reset(pagecxt)?;
+        host_result!(sift_cpg_check_interrupts())?;
+        Ok(())
     }
-    let slice = unsafe { core::slice::from_raw_parts_mut(rows, nrows as usize) };
-    slice.sort_by_key(|r| {
-        let blk = (u32::from(r.tid.bi_hi) << 16) | u32::from(r.tid.bi_lo);
-        (blk, r.tid.ip_posid)
-    });
-    for row in slice.iter() {
-        let open = if open_io.is_null() {
-            ptr::null_mut()
-        } else {
-            unsafe { *open_io }
-        };
-        if !open.is_null() {
-            unsafe { open_take_inner(&*open_env, &mut *open, row)? };
-            continue;
-        }
-        let blk = (u32::from(row.tid.bi_hi) << 16) | u32::from(row.tid.bi_lo);
-        let sb = blk >> sb_shift;
-        let mut b = unsafe { *batch_io };
-        if unsafe { (*b).nrows > 0 && (*b).sb != sb } {
-            unsafe { host_result!(flush_batch_cb(flush_ctx)) }?;
-            b = unsafe { *batch_io };
-        }
-        if unsafe { (*b).nrows == 0 && (*b).sb != sb } {
-            unsafe { sift_cbatch_reset(b, sb) };
-        }
-        unsafe { host_result!(sift_rs_cbatch_add_ver(b, row, 0, 0)) }?;
-    }
-    unsafe { host_mcxt_reset(pagecxt) }?;
-    unsafe { host_result!(sift_cpg_check_interrupts()) }?;
-    Ok(())
 }
-
 fn fmt_count(n: u64) -> String {
-    let mut buf = [0u8; 32];
-    unsafe { sift_rs_bld_count_text(n, buf.as_mut_ptr().cast(), buf.len()) };
-    unsafe { CStr::from_ptr(buf.as_ptr().cast()) }
-        .to_string_lossy()
-        .into_owned()
+    unsafe {
+        let mut buf = [0u8; 32];
+        sift_rs_bld_count_text(n, buf.as_mut_ptr().cast(), buf.len());
+        CStr::from_ptr(buf.as_ptr().cast())
+            .to_string_lossy()
+            .into_owned()
+    }
 }
-
-/// Rust implementation of `sift_rs_scope_refuse` error formatting.
 pub(crate) fn scope_refuse(
     what: &str,
     limit: f64,
@@ -210,7 +197,6 @@ pub(crate) fn scope_refuse(
     let per_row = (entries as f64) / (rows as f64);
     let est_s = if estimated { ", from a sample" } else { "" };
     use crate::store::host::{PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, raise_ereport};
-
     let msg = format!(
         "scope \"{what}\": {about}{eb1} entries for {about}{eb2} rows ({per_row:.2} per row{est_s}) is over the limit of {limit} entries a row{growth}"
     );
@@ -227,11 +213,6 @@ pub(crate) fn scope_refuse(
         Some(hint)
     ))
 }
-
-/// Checks multiplicity limit and emits scope build NOTICE (`sift_scope_report`).
-///
-/// # Safety
-/// `what` must be valid.
 pub unsafe fn sift_rs_colb_scope_report_msg(
     what: *const c_char,
     limit: f64,
@@ -264,11 +245,6 @@ pub unsafe fn sift_rs_colb_scope_report_msg(
     emit_notice(&msg)?;
     Ok(())
 }
-
-/// Rust implementation of `colb_old_build` write-buffer-to-segment conversion loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_colb_old_build_bufs(
     index: *mut HostRel,
@@ -299,7 +275,6 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
     rel_out: &mut *mut SiftExtent,
     nrel_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rel: Vec<SiftExtent> = Vec::new();
         let b1 = sift_rs_colb_budget(1);
@@ -310,7 +285,6 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 let mut nb: c_int = 0;
                 let mut bs: *mut *mut SiftColBatchC = ptr::null_mut();
                 let be = buffers.add(i);
-
                 sift_rs_cwbuf_batches(view.cast(), be.cast(), sc, run, &mut nb, &mut xw, &mut bs)?;
                 if nb > 0 {
                     let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
@@ -394,12 +368,6 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
         Ok(())
     }
 }
-
-/// Rust helper for `colb_spill_start` (probing open units, cutting ranges, making chunkplan/rowfiles,
-/// draining held batches, and emitting the NOTICE or limit error).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     index: *mut HostRel,

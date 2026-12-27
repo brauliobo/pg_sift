@@ -1,32 +1,21 @@
-//! Pure inline cell/layout/arithmetic/offset helpers for two-level preagg ABI.
-
-use core::ptr;
-
 use super::abi::*;
-
-use core::ffi::{c_char, c_int, c_void};
-
+pub(crate) use crate::map::contract::pag_bins_size;
 use crate::preagg::cells::{CSiftPreaggDistRef, CSiftPreaggMeasure};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_INT64,
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-use sift_pg_f2_scope::preagg::derived::abi::SiftConnStamp;
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLedger;
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::{SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord};
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggPart, CPreaggSpan};
-
-// ---- Pure inline cell / layout / arithmetic helpers ----
-
-pub(crate) use crate::map::contract::pag_bins_size;
-
 #[inline]
 pub const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
     let a = if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
@@ -41,12 +30,10 @@ pub const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
     };
     a + b
 }
-
 #[inline]
 pub const fn pag_fact_off(cd: &CSiftPreaggCubeDesc) -> usize {
     144 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd)
 }
-
 #[inline]
 pub const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     if (cd.flags & SIFT_PCUBE_PER_FACT) != 0 {
@@ -55,119 +42,82 @@ pub const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
         0
     }
 }
-
 pub(crate) use crate::map::dim::pag_cell_ndist;
-
 #[inline]
 pub const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
     pag_fact_off(cd) + pag_fact_size(cd) + pag_cell_ndist(cd) * 8 + (cd.nsketches as usize) * 8
 }
-
-/// # Safety
-/// `cells` must point to at least `(idx + 1) * pag_cell_size(cd)` bytes.
 #[inline]
 pub unsafe fn pag_group(
     cd: &CSiftPreaggCubeDesc,
     cells: *const c_void,
     idx: u32,
 ) -> *const CSiftPreaggGroupHdr {
-    // SAFETY: caller guarantees `idx` is within `cells`.
     unsafe {
         cells
             .byte_add(idx as usize * pag_cell_size(cd))
             .cast::<CSiftPreaggGroupHdr>()
     }
 }
-
-/// # Safety
-/// `grp` must be a valid cell for `cd` and `m < cd.nmeasures`.
 #[inline]
 pub unsafe fn pag_measure(grp: *const CSiftPreaggGroupHdr, m: c_int) -> *const CSiftPreaggMeasure {
-    // SAFETY: measures start at byte offset 144.
     unsafe {
         grp.byte_add(144 + (m as usize) * 48)
             .cast::<CSiftPreaggMeasure>()
     }
 }
-
-/// # Safety
-/// `grp` must be a valid per-fact cell for `cd`.
 #[inline]
 pub unsafe fn pag_fact_count(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> u64 {
-    // SAFETY: fact_count u64 sits at `pag_fact_off(cd)`.
     unsafe { *grp.byte_add(pag_fact_off(cd)).cast::<u64>() }
 }
-
-/// # Safety
-/// `grp` must be a valid per-fact cell for `cd` and `m < cd.nmeasures`.
 #[inline]
 pub unsafe fn pag_fact_meas(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     m: c_int,
 ) -> *const CSiftPreaggMeasure {
-    // SAFETY: per-fact measures sit right after the 8-byte fact_count.
     unsafe {
         grp.byte_add(pag_fact_off(cd) + 8 + (m as usize) * 48)
             .cast::<CSiftPreaggMeasure>()
     }
 }
-
-/// # Safety
-/// `grp` must be a valid cell with bins.
 #[inline]
 pub unsafe fn pag_bins(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> *const [u32; 5] {
-    // SAFETY: element bins sit right after element measures.
     unsafe {
         grp.byte_add(144 + (cd.nmeasures as usize) * 48)
             .cast::<[u32; 5]>()
     }
 }
-
-/// # Safety
-/// `grp` must be a valid per-fact cell with bins.
 #[inline]
 pub unsafe fn pag_fact_bins(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> *const [u32; 5] {
-    // SAFETY: fact bins sit right after fact measures.
     unsafe {
         grp.byte_add(pag_fact_off(cd) + 8 + (cd.nmeasures as usize) * 48)
             .cast::<[u32; 5]>()
     }
 }
-
-/// # Safety
-/// `grp` must be a valid per-fact cell with `SIFT_PCUBE_ELEM_ENUM`.
 #[inline]
 pub unsafe fn pag_fact_enum(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> *const CSiftPreaggElemEnum {
-    // SAFETY: enum struct sits after fact bins.
     unsafe {
         grp.byte_add(pag_fact_off(cd) + 8 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd))
             .cast::<CSiftPreaggElemEnum>()
     }
 }
-
-/// # Safety
-/// `grp` must be a valid per-fact cell with `SIFT_PCUBE_ELEM_ENUM_NN`.
 #[inline]
 pub unsafe fn pag_fact_enum_nn(
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> *const [u32; 4] {
-    // SAFETY: nn counts sit 48 bytes after `pag_fact_enum`.
     unsafe { pag_fact_enum(cd, grp).byte_add(48).cast::<[u32; 4]>() }
 }
-
-/// # Safety
-/// `grp` must be a valid cell for `cd` and `(d, b)` in bounds.
 #[inline]
 pub unsafe fn pag_dist_ref(
     cd: &CSiftPreaggCubeDesc,
@@ -181,19 +131,14 @@ pub unsafe fn pag_dist_ref(
     } else {
         d as usize
     };
-    // SAFETY: distinct refs follow sketches in cell layout.
     unsafe { grp.byte_add(base + slot * 8).cast::<CSiftPreaggDistRef>() }
 }
-
-/// # Safety
-/// `grp` must be a valid cell for `cd` and `pb`.
 #[inline]
 pub unsafe fn two_preagg_cell_fcnt(
     cd: &CSiftPreaggCubeDesc,
     pb: &CTwoPartBind,
     grp: *const CSiftPreaggGroupHdr,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pb.nn_meas >= 0 {
             let m = if pb.is_list {
@@ -213,7 +158,6 @@ pub unsafe fn two_preagg_cell_fcnt(
         }
     }
 }
-
 #[inline]
 pub const fn agg_class(typid: u32) -> u32 {
     match typid {
@@ -227,7 +171,6 @@ pub const fn agg_class(typid: u32) -> u32 {
         _ => TWO_SAGG_C_NONE,
     }
 }
-
 #[inline]
 pub const fn vec_cell_size(vtype: u32) -> usize {
     match vtype {
@@ -237,22 +180,18 @@ pub const fn vec_cell_size(vtype: u32) -> usize {
         _ => 8,
     }
 }
-
 #[inline]
 pub fn offer_leaf(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
     if o.phys.is_null() {
         leaf
     } else {
-        // SAFETY: `leaf` is a valid logical schema leaf index within `o.phys`.
         c_int::from(unsafe { *o.phys.add(leaf as usize) })
     }
 }
-
 #[inline]
 pub const fn zone_has_int_range(z: &CSiftZone) -> bool {
     (z.flags & 0x30) == 0 && (z.flags & 0x1) == 0
 }
-
 #[inline]
 pub const fn cell_day(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, dim: usize) -> i32 {
     let key = grp.keys[dim];
@@ -265,18 +204,15 @@ pub const fn cell_day(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, dim: 
     const DAY_US: i64 = 86_400_000_000;
     key.div_euclid(DAY_US) as i32
 }
-
 #[inline]
 pub const fn is_any_month_dim(kind: u8) -> bool {
     matches!(kind, 4 | 5 | 6 | 13 | 14)
 }
-
 #[inline]
 pub const fn stored_slot(record: *const SiftDerivedRecord, g: u32) -> u32 {
     if record.is_null() {
         return g;
     }
-    // SAFETY: checked non-null.
     let rec = unsafe { &*record };
     let off = if (rec.link.flags & TWO_DERIVED_PAYLOAD_SLICE) != 0 {
         rec.payload_slice & 0xFFFF
@@ -285,7 +221,6 @@ pub const fn stored_slot(record: *const SiftDerivedRecord, g: u32) -> u32 {
     };
     off.wrapping_add(g.wrapping_sub(rec.granule))
 }
-
 #[inline]
 pub const fn gran_nulls_all_have(gn: &SiftPreaggGranNulls, flags: u32, dim: c_int) -> bool {
     if (flags & TWO_PAG_HAS_DIM_NULLS_ZERO) == 0 || dim < 0 || dim >= 16 {
@@ -297,7 +232,6 @@ pub const fn gran_nulls_all_have(gn: &SiftPreaggGranNulls, flags: u32, dim: c_in
     }
     ((gn.pat[0] >> (dim as u32)) & 1) != 0
 }
-
 #[inline]
 pub const fn gran_nulls_none_have_mask(gn: &SiftPreaggGranNulls, flags: u32, mask: u16) -> bool {
     if (flags & TWO_PAG_HAS_DIM_NULLS_ANY) == 0 || gn.n == 0 {
@@ -305,7 +239,6 @@ pub const fn gran_nulls_none_have_mask(gn: &SiftPreaggGranNulls, flags: u32, mas
     }
     (gn.pat[1] & mask) == 0
 }
-
 #[inline]
 pub fn record_unit(
     stored: *const CSiftPreaggStored,
@@ -315,7 +248,6 @@ pub fn record_unit(
     if stored.is_null() || record.is_null() || desc.is_null() {
         return 0;
     }
-    // SAFETY: checked non-null.
     let (st, rec, d) = unsafe { (&*stored, &*record, &*desc) };
     if st.granularity == TWO_PREAGG_GRANULE || st.has_lookup {
         return 2;
@@ -358,7 +290,6 @@ pub fn record_unit(
     }
     0
 }
-
 #[inline]
 pub fn offer_reads_partials(
     stored: *const CSiftPreaggStored,
@@ -368,7 +299,6 @@ pub fn offer_reads_partials(
     if o.gd.is_null() || stored.is_null() || record.is_null() {
         return false;
     }
-    // SAFETY: checked non-null.
     let (st, rec, d) = unsafe { (&*stored, &*record, &*o.desc.cast::<CSiftPartDesc>()) };
     if st.has_lookup || (rec.link.flags & TWO_DERIVED_PART_PARTIALS) == 0 {
         return false;
@@ -389,7 +319,6 @@ pub fn offer_reads_partials(
             || !dv_cur
             || (rec.link.flags & TWO_DERIVED_BATCH_CD) != 0)
 }
-
 #[inline]
 pub fn record_covers_offer(
     stored: *const CSiftPreaggStored,
@@ -403,7 +332,6 @@ pub fn record_covers_offer(
         unit == 2 || unit == 3 || offer_reads_partials(stored, record, o)
     }
 }
-
 #[inline]
 pub fn dead_baked(
     stored: *const CSiftPreaggStored,
@@ -413,11 +341,9 @@ pub fn dead_baked(
     if stored.is_null() || record.is_null() {
         return false;
     }
-    // SAFETY: checked non-null.
     let rec = unsafe { &*record };
     (rec.link.flags & TWO_DERIVED_BATCH_DV) != 0 || offer_reads_partials(stored, record, o)
 }
-
 #[inline]
 pub fn conn_stamp_apply_cert(cert: &SiftConnStamp, cur: &mut SiftConnStamp, replace: bool) {
     let xid_prec = (cur.xmin.wrapping_sub(cert.xmin) as i32) < 0;
@@ -425,7 +351,6 @@ pub fn conn_stamp_apply_cert(cert: &SiftConnStamp, cur: &mut SiftConnStamp, repl
         *cur = *cert;
     }
 }
-
 #[inline]
 fn apply_lookup_stamp_pair(
     stamps: &[SiftConnStamp; 2],
@@ -436,7 +361,6 @@ fn apply_lookup_stamp_pair(
     conn_stamp_apply_cert(&stamps[0], entity_stamp, full);
     conn_stamp_apply_cert(&stamps[1], lookup_stamp, full);
 }
-
 #[inline]
 pub fn apply_lookup_cert(
     ledger: *const SiftDerivedLedger,
@@ -444,7 +368,6 @@ pub fn apply_lookup_cert(
     entity_stamp: &mut SiftConnStamp,
     lookup_stamp: &mut SiftConnStamp,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rec_flags = if record.is_null() {
             0
@@ -472,12 +395,10 @@ pub fn apply_lookup_cert(
         }
     }
 }
-
 #[inline]
 pub fn vstr_make(ptr: *const u8, len: u32) -> CTwoKeyValue {
     let mut kv = CTwoKeyValue::default();
     let dst = kv.words.as_mut_ptr().cast::<u8>();
-    // SAFETY: writing into our own 16-byte `CTwoKeyValue` stack slot.
     unsafe {
         dst.cast::<u32>().write(len);
         if len <= 12 {
@@ -493,11 +414,9 @@ pub fn vstr_make(ptr: *const u8, len: u32) -> CTwoKeyValue {
     }
     kv
 }
-
 #[inline]
 pub fn vstr_bytes(kv: &CTwoKeyValue) -> (*const u8, u32) {
     let base = kv.words.as_ptr().cast::<u8>();
-    // SAFETY: reading from 16-byte `CTwoKeyValue` in `SiftStrView` layout.
     unsafe {
         let len = base.cast::<u32>().read();
         let ptr = if len <= 12 {
@@ -508,19 +427,15 @@ pub fn vstr_bytes(kv: &CTwoKeyValue) -> (*const u8, u32) {
         (ptr, len)
     }
 }
-
 #[inline]
 pub unsafe fn preagg_span_ref(span: *mut CPreaggSpan) {
     if !span.is_null() {
-        // SAFETY: caller holds valid span pointer on main thread.
         unsafe { (*span).refs += 1 };
     }
 }
-
 #[inline]
 pub unsafe fn preagg_span_unref(span: *mut CPreaggSpan) {
     if !span.is_null() {
-        // SAFETY: caller holds valid span pointer on main thread.
         unsafe {
             (*span).refs -= 1;
             if (*span).refs == 0 {
@@ -532,7 +447,6 @@ pub unsafe fn preagg_span_unref(span: *mut CPreaggSpan) {
         }
     }
 }
-
 #[inline]
 pub fn physical_cost(
     cube_bytes: f64,
@@ -553,14 +467,12 @@ pub fn physical_cost(
     };
     empty_pen + base_work + io_work + est_cells + tie
 }
-
 #[inline]
 pub fn fallback_work(uncovered_nf: i32, elem_only: bool, extra_checks: i32, gran_rows: f64) -> f64 {
     (uncovered_nf as f64) * (gran_rows * 0.25)
         + if elem_only { gran_rows * 0.5 } else { 0.0 }
         + (extra_checks as f64) * (gran_rows * 0.02)
 }
-
 #[inline]
 pub fn reads_for_aggs(
     cd: &CSiftPreaggCubeDesc,
@@ -605,13 +517,10 @@ pub fn reads_for_aggs(
     }
     reads
 }
-
 use sift_pg_agg_plan::plan::consts::SSC_INT;
-
 #[inline]
 pub unsafe fn star_pay_null(dim: &CSiftStarDim, pay: usize, i: u32) -> bool {
     let iu = i as usize;
-    // SAFETY: matches `sift_star_pay_null` (`src/agg/star/dense.h`).
     unsafe {
         if dim.dense {
             ((*dim.dnull[pay].add(iu >> 6) >> (i & 63)) & 1) != 0
@@ -621,11 +530,9 @@ pub unsafe fn star_pay_null(dim: &CSiftStarDim, pay: usize, i: u32) -> bool {
         }
     }
 }
-
 #[inline]
 pub unsafe fn star_pay_bits(dim: &CSiftStarDim, pay: usize, i: u32) -> u64 {
     let iu = i as usize;
-    // SAFETY: matches `sift_star_pay_bits` / `sift_star_dense_bits` (`src/agg/star/dense.h`).
     unsafe {
         if dim.dense {
             let w = if dim.shape.pcls[pay] == SSC_INT && dim.shape.pwidth[pay] != 0 {
@@ -646,11 +553,9 @@ pub unsafe fn star_pay_bits(dim: &CSiftStarDim, pay: usize, i: u32) -> u64 {
         }
     }
 }
-
 #[inline]
 pub unsafe fn star_pay_len(dim: &CSiftStarDim, pay: usize, i: u32) -> u32 {
     let iu = i as usize;
-    // SAFETY: matches `sift_star_pay_len` (`src/agg/star/dense.h`).
     unsafe {
         if dim.dense {
             *dim.dlen[pay].add(iu)
@@ -660,124 +565,86 @@ pub unsafe fn star_pay_len(dim: &CSiftStarDim, pay: usize, i: u32) -> u32 {
         }
     }
 }
-
-// ---- Byte-exact accessors for `SiftDerivedListPart` (408 B) and `SiftDerivedListHdr` (168 B) ----
-
 #[inline]
 pub unsafe fn dlp_source(dlp: *const SiftDerivedListPart) -> *mut c_void {
-    // SAFETY: `offsetof(SiftDerivedListPart, source) == 8`.
     unsafe { *dlp.byte_add(8).cast::<*mut c_void>() }
 }
-
 #[inline]
 pub unsafe fn dlp_preagg(dlp: *const SiftDerivedListPart) -> *const CPreaggPart {
-    // SAFETY: `offsetof(SiftDerivedListPart, preagg) == 272`.
     unsafe { *dlp.byte_add(272).cast::<*const CPreaggPart>() }
 }
-
 #[inline]
 pub unsafe fn dlp_where(dlp: *const SiftDerivedListPart) -> *const c_char {
-    // SAFETY: `offsetof(SiftDerivedListPart, where) == 288`.
     unsafe { *dlp.byte_add(288).cast::<*const c_char>() }
 }
-
 #[inline]
 pub unsafe fn dlp_lookup_stale(dlp: *const SiftDerivedListPart) -> bool {
-    // SAFETY: `offsetof(SiftDerivedListPart, lookup_stale) == 401`.
     unsafe { *dlp.byte_add(401).cast::<bool>() }
 }
-
 #[inline]
 pub unsafe fn dlp_set_lookup_stale(dlp: *mut SiftDerivedListPart, v: bool) {
-    // SAFETY: `offsetof(SiftDerivedListPart, lookup_stale) == 401`.
     unsafe { *dlp.byte_add(401).cast::<bool>() = v };
 }
-
 #[inline]
 pub unsafe fn dlp_set_mvcc_cached(dlp: *mut SiftDerivedListPart, v: bool) {
-    // SAFETY: `offsetof(SiftDerivedListPart, mvcc_cached) == 402`.
     unsafe { *dlp.byte_add(402).cast::<bool>() = v };
 }
-
 #[inline]
 pub unsafe fn dlh_entity_stamp_mut(
     h: *mut sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
-    // SAFETY: `offsetof(SiftDerivedListHdr, entity_stamp) == 40`.
     unsafe { h.byte_add(40).cast::<SiftConnStamp>() }
 }
-
 #[inline]
 pub unsafe fn dlh_lookup_stamp_mut(
     h: *mut sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
-    // SAFETY: `offsetof(SiftDerivedListHdr, lookup_stamp) == 88`.
     unsafe { h.byte_add(88).cast::<SiftConnStamp>() }
 }
-
 #[inline]
 pub unsafe fn dlh_lookup_relid(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> u32 {
-    // SAFETY: `offsetof(SiftDerivedListHdr, lookup_relid) == 56`.
     unsafe { *(h as *const _ as *const u8).add(56).cast::<u32>() }
 }
-
 #[inline]
 pub unsafe fn dlh_fk_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> i32 {
-    // SAFETY: `offsetof(SiftDerivedListHdr, fk_leaf) == 104` (int16).
     i32::from(unsafe { *(h as *const _ as *const u8).add(104).cast::<i16>() })
 }
-
 #[inline]
 pub unsafe fn dlh_list_group1(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> i32 {
-    // SAFETY: `offsetof(SiftDerivedListHdr, list_group1) == 106` (uint16).
     i32::from(unsafe { *(h as *const _ as *const u8).add(106).cast::<u16>() })
 }
-
 #[inline]
 pub unsafe fn dlh_bypass_leaf(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> i32 {
-    // SAFETY: `offsetof(SiftDerivedListHdr, bypass_leaf) == 108` (int16).
     i32::from(unsafe { *(h as *const _ as *const u8).add(108).cast::<i16>() })
 }
-
 #[inline]
 pub unsafe fn dlh_n_out(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> usize {
-    // SAFETY: `offsetof(SiftDerivedListHdr, n_out) == 110` (uint16).
     usize::from(unsafe { *(h as *const _ as *const u8).add(110).cast::<u16>() }).min(2)
 }
-
 #[inline]
 pub unsafe fn dlh_raw_key_leaf(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> [i32; 2] {
-    // SAFETY: `offsetof(SiftDerivedListHdr, raw_key_leaf) == 112` (int16[2]).
     let a = unsafe { *(h as *const _ as *const u8).add(112).cast::<[i16; 2]>() };
     [i32::from(a[0]), i32::from(a[1])]
 }
-
 #[inline]
 pub unsafe fn dlh_out_attnum(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> [i16; 2] {
-    // SAFETY: `offsetof(SiftDerivedListHdr, out_attnum) == 116` (int16[2]).
     unsafe { *(h as *const _ as *const u8).add(116).cast::<[i16; 2]>() }
 }
-
-/// Copies pointers out of a PG `List *` into a `Vec<*mut c_void>`.
-///
-/// # Safety
-/// `list` must be null or a valid PostgreSQL `List *`.
 pub unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Vec<*mut c_void> {
     if list.is_null() {
         return Vec::new();
     }
     let mut buf = [ptr::null_mut::<c_void>(); 64];
-    // SAFETY: `sift_f2pg_two_list_copy` safely handles any valid PG `List *`.
     unsafe {
         let n = crate::two::core::pg::sift_f2pg_two_list_copy(
             list,
@@ -803,14 +670,8 @@ pub unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Vec<*mut c_void> {
         }
     }
 }
-
-/// Resolves key `i`'s plan entry (when `ctx.ext` is present) and key kind.
-///
-/// # Safety
-/// `ctx.plan` (and `ctx.ext` when non-null) must be valid pointers.
 #[inline]
 pub unsafe fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftTwoKeyPlan>, u8) {
-    // SAFETY: caller guarantees `ctx.plan` and optional `ctx.ext` are valid.
     unsafe {
         let key = if ctx.ext.is_null() {
             None
@@ -830,11 +691,6 @@ pub unsafe fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftT
         (key, kind)
     }
 }
-
-/// Invokes `sift_rs_preagg_elem_live_subtract` for `ctx.pb.stored` / `ctx.pb.record`.
-///
-/// # Safety
-/// `ctx`, `o`, `cd`, `dicts`, `reads`, `gran`, and `err` must be valid pointers.
 pub unsafe fn call_elem_live_subtract(
     ctx: &CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -844,7 +700,6 @@ pub unsafe fn call_elem_live_subtract(
     gran: &mut sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran,
     err: *mut sift_abi::SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller guarantees valid pointers; `stored` may be null.
     unsafe {
         let (att_bloom, inputs) = if !ctx.pb.stored.is_null() {
             ((*ctx.pb.stored).att_bloom, (*ctx.pb.stored).inputs)
@@ -863,14 +718,9 @@ pub unsafe fn call_elem_live_subtract(
             ptr::from_mut(gran).cast(),
             err,
         );
-        return !crate::common::err_failed(err) && sub_ok;
+        !crate::common::err_failed(err) && sub_ok
     }
 }
-
-/// Allocates `count` items of `T` in a PG `MemoryContext` via `sift_f2pg_two_mcxt_alloc`.
-///
-/// # Safety
-/// `cx` (when non-null) and `err` must be valid pointers.
 #[inline]
 pub unsafe fn alloc_typed_mcxt<T>(
     cx: *mut sift_abi::HostMemCtx,
@@ -879,7 +729,6 @@ pub unsafe fn alloc_typed_mcxt<T>(
     zero: bool,
     err: *mut sift_abi::SiftErrBuf,
 ) -> *mut T {
-    // SAFETY: delegates to `F2AGG_TRY`-guarded PG allocation wrapper.
     unsafe {
         crate::two::core::pg::sift_f2pg_two_mcxt_alloc(
             cx,
@@ -891,17 +740,11 @@ pub unsafe fn alloc_typed_mcxt<T>(
         .cast::<T>()
     }
 }
-
-/// Applies lookup certificate stamps from `stored`/`record` onto `dlp->hdr`.
-///
-/// # Safety
-/// `dlp` must be valid; `stored` and `record` may be null.
 pub unsafe fn apply_dlp_lookup_cert(
     dlp: *mut SiftDerivedListPart,
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
 ) {
-    // SAFETY: `dlp` is valid; `stored` and `record` are null-checked.
     unsafe {
         let ledger = if stored.is_null() {
             ptr::null()
@@ -916,11 +759,6 @@ pub unsafe fn apply_dlp_lookup_cert(
         );
     }
 }
-
-/// Applies lookup certificate stamps and checks MVCC/bypass freshness for a derived list part.
-///
-/// # Safety
-/// `mvcc_cache`, `cache_cx`, `dlp`, `snap`, and `err` must be valid pointers.
 pub unsafe fn check_derived_mvcc(
     mvcc_cache: &mut *mut c_void,
     cache_cx: *mut sift_abi::HostMemCtx,
@@ -930,7 +768,6 @@ pub unsafe fn check_derived_mvcc(
     snap: *mut sift_abi::HostSnap,
     err: *mut sift_abi::SiftErrBuf,
 ) -> bool {
-    // SAFETY: `dlp` is non-null; `stored` and `record` may be null.
     unsafe {
         apply_dlp_lookup_cert(dlp, stored, record);
         let mut mvcc_ok = false;

@@ -1,25 +1,14 @@
-//! Rust handlers for slimmed `agg_plan_pg_executor.c` ops `400..=406`
-//! (`recfn`, `unnest_exec`, `pg_exec`, `scope_exec`, `join_exec`).
-
-use crate::hooks::sift_agg_group_update_cells;
-use crate::hooks::sift_agg_pipe_cells;
-use crate::hooks::sift_scope_members;
+use crate::hooks::{sift_agg_group_update_cells, sift_agg_pipe_cells, sift_scope_members};
 use crate::hooks::{sift_scope_changed, sift_scope_take};
-use crate::plan::host::invoke;
-
-use crate::plan::host::pg;
+use crate::plan::host::{invoke, pg};
 #[cfg(feature = "host-pg")]
 pub mod scope_join;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{p2u, u2p};
 use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_set, struct_size};
 use crate::plan::host::fields::*;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Debug)]
 pub struct ScopeShow {
@@ -29,75 +18,42 @@ pub struct ScopeShow {
     d: i64,
     e: *const c_void,
 }
-
-use crate::hooks::cachebudget_evict_sift_cache_tick as sift_cache_tick;
-use crate::hooks::group_filter_invalidate;
-use crate::hooks::runtime_ext_sift_mem_allocset_exact_create as sift_mem_allocset_exact_create;
-use crate::hooks::sift_agg_group_takes_cells;
-use crate::hooks::sift_agg_par_run;
-use crate::hooks::sift_agg_pipe_new;
-use crate::hooks::sift_agg_pipe_run;
-use crate::hooks::sift_agg_pipe_semi;
-use crate::hooks::sift_agg_scope_member_key;
+use crate::hooks::{
+    cachebudget_evict_sift_cache_tick as sift_cache_tick, group_filter_invalidate,
+    runtime_ext_sift_mem_allocset_exact_create as sift_mem_allocset_exact_create,
+    sift_agg_group_takes_cells, sift_agg_par_run, sift_agg_pipe_new, sift_agg_pipe_run,
+    sift_agg_pipe_semi, sift_agg_scope_member_key,
+};
 use crate::plan::bridge::shells::sift_star_probe;
-use crate::plan::fuse::show::sift_agg_scope_show;
-use crate::plan::fuse::show::sift_agg_scope_show_scan;
-use crate::plan::group::node::sift_agg_group_finish;
-use crate::plan::group::node::sift_agg_group_free;
-use crate::plan::group::node::sift_agg_group_new;
-use crate::plan::group::node::sift_agg_group_next;
-use crate::plan::group::node::sift_agg_group_update;
+use crate::plan::fuse::show::{sift_agg_scope_show, sift_agg_scope_show_scan};
+use crate::plan::group::node::{
+    sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_next,
+    sift_agg_group_update,
+};
+use crate::plan::host::externs::{
+    CreateStandaloneExprContext, ExecPrepareExpr, ScanKeyInit, getTypeInputInfo,
+    index_getnext_slot, index_rescan, tuplestore_tuple_count,
+};
 use crate::plan::node::datum::vec_datum_res;
-use crate::plan::node::misc::sift_agg_exec_begin;
-use crate::plan::node::misc::sift_agg_exec_reset;
+use crate::plan::node::direct::tuplestore_gettupleslot;
+use crate::plan::node::misc::{sift_agg_exec_begin, sift_agg_exec_reset};
 use crate::plan::pb::exports::join::sift_agg_json_exception_read;
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
-use crate::plan::s1::exports::sift_agg_clause_bind;
-use crate::plan::s1::exports::sift_agg_clause_make_exec;
-use crate::plan::s1::exports::sift_agg_clause_make_params;
-use crate::plan::s1::exports::sift_agg_pgexpr_derive;
-use crate::plan::s1::exports::sift_agg_pgexpr_eval;
-use crate::plan::s1::exports::sift_agg_pgexpr_exec;
-use crate::plan::s1::exports::sift_agg_pgexpr_item;
-use crate::plan::s1::exports::sift_agg_pgexpr_of;
-use crate::plan::s1::exports::sift_agg_pgexpr_open;
-use crate::plan::s1::exports::sift_agg_pgexpr_plan_ok;
-use crate::plan::s1::exports::sift_agg_pgexpr_renumber;
-use crate::plan::s1::exports::sift_agg_pgexpr_vars;
-use crate::plan::s1::exports::sift_agg_pgexpr_vec_type;
+use crate::plan::s1::exports::{
+    sift_agg_clause_bind, sift_agg_clause_make_exec, sift_agg_clause_make_params,
+    sift_agg_pgexpr_derive, sift_agg_pgexpr_eval, sift_agg_pgexpr_exec, sift_agg_pgexpr_item,
+    sift_agg_pgexpr_of, sift_agg_pgexpr_open, sift_agg_pgexpr_plan_ok, sift_agg_pgexpr_renumber,
+    sift_agg_pgexpr_vars, sift_agg_pgexpr_vec_type,
+};
 use crate::plan::scope::route_plan::sift_agg_scope_router;
-use crate::plan::star::run_exports::sift_agg_star_attach;
-use crate::plan::star::run_exports::sift_agg_star_dim;
-
-use crate::plan::host::externs::CreateStandaloneExprContext;
-use crate::plan::host::externs::ExecPrepareExpr;
-use crate::plan::host::externs::ScanKeyInit;
-use crate::plan::host::externs::getTypeInputInfo;
-use crate::plan::host::externs::index_getnext_slot;
-use crate::plan::host::externs::index_rescan;
-use crate::plan::host::externs::tuplestore_tuple_count;
-use crate::plan::node::direct::tuplestore_gettupleslot;
-use sift_pg_agg_abi::externs::CreateTemplateTupleDesc;
-use sift_pg_agg_abi::externs::ExecDropSingleTupleTableSlot;
-use sift_pg_agg_abi::externs::ExecIndexEvalRuntimeKeys;
-use sift_pg_agg_abi::externs::ExplainPropertyBool;
-use sift_pg_agg_abi::externs::ExplainPropertyInteger;
-use sift_pg_agg_abi::externs::FreeExprContext;
-use sift_pg_agg_abi::externs::TupleDescInitEntry;
-use sift_pg_agg_abi::externs::TupleDescInitEntryCollation;
-use sift_pg_agg_abi::externs::fmgr_info;
-use sift_pg_agg_abi::externs::index_endscan;
-use sift_pg_agg_abi::externs::table_slot_create;
-use sift_pg_agg_abi::externs::tuplestore_end;
-
-use sift_pg_agg_abi::externs::tuplesort_begin_heap;
-use sift_pg_agg_abi::externs::tuplesort_end;
-use sift_pg_agg_abi::externs::tuplesort_gettupleslot;
-use sift_pg_agg_abi::externs::tuplesort_performsort;
-use sift_pg_agg_abi::externs::tuplesort_puttupleslot;
-
-use sift_pg_agg_abi::externs::ExplainPropertyUInteger;
-
+use crate::plan::star::run_exports::{sift_agg_star_attach, sift_agg_star_dim};
+use sift_pg_agg_abi::externs::{
+    CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExecIndexEvalRuntimeKeys,
+    ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyUInteger, FreeExprContext,
+    TupleDescInitEntry, TupleDescInitEntryCollation, fmgr_info, index_endscan, table_slot_create,
+    tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort,
+    tuplesort_puttupleslot, tuplestore_end,
+};
 unsafe extern "C" {
     fn sift_agg_pipe_gated(p: *mut c_void, gt: *const c_void, cb: *mut c_void, arg: *mut c_void);
     fn ExecPrepareQual(qs: *mut c_void, es: *mut c_void) -> *mut c_void;
@@ -109,10 +65,8 @@ unsafe extern "C" {
     fn construct_empty_array(ty: u32) -> *mut c_void;
     fn pg_detoast_datum(d: *mut c_void) -> *mut c_void;
 }
-
 use crate::plan::unnest::host::requests;
 pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let f = a.arg0;
         let k = a.i32s[0];
@@ -306,7 +260,6 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
         Ok(())
     }
 }
-
 pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError> {
     let k = a.i32s[0];
     a.u64s[0] = u64::from(a.u32s[0]);
@@ -434,7 +387,6 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
         }
         6 => a.arg0 = pg::pipe_filter(a.arg0, a.arg1, a.arg2)?,
         11 => {
-            // SAFETY: returns the static PostgreSQL error reader.
             a.arg0 = unsafe { pg::sift_ap_raise_reader() };
         }
         12 => pg::raise_error(a.arg0)?,
@@ -535,7 +487,6 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub fn prepare_qual(expr: u64, estate: u64) -> Result<u64, SiftError> {
     invoke::call!(ExecPrepareQual, ptr_ptr_ptr, expr, estate)
 }

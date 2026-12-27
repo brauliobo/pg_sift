@@ -1,32 +1,24 @@
-//! Pure Rust `SiftWinx` streaming window engine (`src/agg/engine.h`).
-
-use crate::spill::set::{read_bytes, rewind_file, temp_file, write_bytes};
-use crate::win::tseries::{
-    sift_winvar_f64_add, sift_winvar_f64_final, sift_winvar_int_add, sift_winvar_int_final,
-};
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-
-use sift_abi::HostBufFile;
-use sift_host::SiftError;
-
 use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128};
 use crate::c::sift_host_buffile_close;
-use crate::shared::exec_abi_vec::CSiftVec;
-
 use crate::common::f8_takes;
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::spill::set::{read_bytes, rewind_file, temp_file, write_bytes};
 use crate::win::datebin::{
     CSiftWinVarF64, CSiftWinVarInt, CSiftWinxBatch, CSiftWinxFunc, CSiftWinxSpec, CSiftWinxStats,
     CSiftWinxVal, SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN,
     SWX_RANK, SWX_ROW_NUMBER, SWX_SUM, SWX_VAR_POP, sift_numavg_exact,
 };
-
+use crate::win::tseries::{
+    sift_winvar_f64_add, sift_winvar_f64_final, sift_winvar_int_add, sift_winvar_int_final,
+};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostBufFile;
+use sift_host::SiftError;
 #[cold]
 fn range_error(message: &str) -> SiftError {
     crate::abi::pg_leaves::ereport_err(3, message, None, None)
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct WinxCell {
@@ -35,7 +27,6 @@ pub struct WinxCell {
     nan: bool,
     _pad: [u8; 6],
 }
-
 impl WinxCell {
     #[inline]
     fn from_i128(x: i128) -> Self {
@@ -47,12 +38,10 @@ impl WinxCell {
             _pad: [0; 6],
         }
     }
-
     #[inline]
     fn as_i128(self) -> i128 {
         ((u128::from(self.v[1]) << 64) | u128::from(self.v[0])) as i128
     }
-
     #[inline]
     fn null_cell() -> Self {
         Self {
@@ -61,7 +50,6 @@ impl WinxCell {
         }
     }
 }
-
 #[derive(Clone, Debug, Default)]
 pub struct WinxState {
     n: u64,
@@ -78,74 +66,54 @@ pub struct WinxState {
     have_first: bool,
     pub ring: Vec<WinxCell>,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct WinxKey {
     value: i64,
     null: bool,
 }
-
 #[inline]
 pub const fn winx_has_cell(k: u32) -> bool {
     k == SWX_LAG || k == SWX_LEAD
 }
-
 #[inline]
 const fn winx_is_state(k: u32) -> bool {
     k >= SWX_COUNT_STAR && !winx_has_cell(k)
 }
-
 #[inline]
 const fn winx_is_var(k: u32) -> bool {
     k >= SWX_VAR_POP
 }
-
 fn winx_ncells(funcs: &[CSiftWinxFunc]) -> usize {
     funcs.iter().filter(|f| winx_has_cell(f.kind)).count()
 }
-
 fn winx_row_bytes(funcs: &[CSiftWinxFunc]) -> u64 {
     (2 * size_of::<u64>() + size_of::<WinxCell>() * winx_ncells(funcs).max(1)) as u64
 }
-
-/// Computes `max_pending` for `SiftWinx` (`sift_winx_max_pending`).
-///
-/// # Safety
-/// `spec` must be valid with `spec.func` covering `spec.nfuncs`.
 pub unsafe fn sift_winx_max_pending(spec: *const CSiftWinxSpec, max_bytes: u64) -> u64 {
-    // SAFETY: `spec` and `spec.func` are valid.
     let funcs = unsafe { slice::from_raw_parts((*spec).func, (*spec).nfuncs as usize) };
     max_bytes / winx_row_bytes(funcs)
 }
-
-/// Checks whether LEAD lookahead fits `max_pending` (`sift_winx_lead_fits`).
-///
-/// # Safety
-/// `spec` must be valid with `spec.func` covering `spec.nfuncs`.
 pub unsafe fn sift_winx_lead_fits(spec: *const CSiftWinxSpec) -> bool {
-    // SAFETY: `spec` is valid.
-    let s = unsafe { &*spec };
-    // SAFETY: `s.func` covers `s.nfuncs`.
-    let funcs = unsafe { slice::from_raw_parts(s.func, s.nfuncs as usize) };
-    let mut max_lead = 0u32;
-    let mut any = false;
-    for f in funcs {
-        if f.kind == SWX_LEAD {
-            any = true;
-            max_lead = max_lead.max(f.offset);
+    unsafe {
+        let s = &*spec;
+        let funcs = slice::from_raw_parts(s.func, s.nfuncs as usize);
+        let (mut max_lead, mut any) = (0u32, false);
+        for f in funcs {
+            if f.kind == SWX_LEAD {
+                any = true;
+                max_lead = max_lead.max(f.offset);
+            }
         }
+        if !any {
+            return true;
+        }
+        let per_slot = (size_of::<u64>()
+            + size_of::<CSiftWinxVal>() * funcs.len()
+            + size_of::<WinxCell>() * winx_ncells(funcs)) as u64;
+        u64::from(max_lead + 1).saturating_mul(per_slot)
+            <= s.max_pending.saturating_mul(winx_row_bytes(funcs))
     }
-    if !any {
-        return true;
-    }
-    let per_slot = (size_of::<u64>()
-        + size_of::<CSiftWinxVal>() * funcs.len()
-        + size_of::<WinxCell>() * winx_ncells(funcs)) as u64;
-    u64::from(max_lead + 1).saturating_mul(per_slot)
-        <= s.max_pending.saturating_mul(winx_row_bytes(funcs))
 }
-
-/// Pure Rust streaming `SiftWinx` engine owned behind C wrapper.
 #[derive(Debug)]
 pub struct RsWinx {
     pub n_part: usize,
@@ -187,27 +155,22 @@ pub struct RsWinx {
     pub lcells: Vec<WinxCell>,
     pub cells: Vec<WinxCell>,
     pub res: Vec<CSiftWinxVal>,
-    // Pending emission queue for control-flow inversion (at most 1 emitted row per step).
     pub emit_ready: bool,
     pub emit_tag: u64,
     pub emit_buf: Vec<CSiftWinxVal>,
     pub need_int_check: bool,
 }
-
 impl Drop for RsWinx {
     fn drop(&mut self) {
         if !self.pspill.is_null() {
-            // SAFETY: closes owned `HostBufFile`.
             unsafe { sift_host_buffile_close(self.pspill) };
             self.pspill = ptr::null_mut();
         }
     }
 }
-
 impl RsWinx {
     #[inline]
     unsafe fn vec_i64(v_ptr: *const CSiftVec, r: usize) -> Option<i64> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let v = &*v_ptr;
             if !crate::common::vec_is_valid(v, r) {
@@ -220,16 +183,11 @@ impl RsWinx {
             })
         }
     }
-
     #[inline]
     unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
-        !v.nan.is_null()
-            // SAFETY: `v.nan` covers word `r >> 6`.
-            && ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
+        !v.nan.is_null() && ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
-
     unsafe fn cell_at(arg_type: u32, v_ptr: *const CSiftVec, r: usize) -> WinxCell {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let v = &*v_ptr;
             if Self::vec_nan_at(v, r) {
@@ -256,7 +214,6 @@ impl RsWinx {
             }
         }
     }
-
     fn default_cell(fn_spec: &CSiftWinxFunc) -> WinxCell {
         if fn_spec.arg_type != SVEC_F64 {
             WinxCell::from_i128(i128::from(fn_spec.def_i))
@@ -264,7 +221,6 @@ impl RsWinx {
             WinxCell::from_i128(i128::from(fn_spec.def_f.to_bits()))
         }
     }
-
     fn val_of_cell(arg_type: u32, c: WinxCell) -> CSiftWinxVal {
         let mut v = CSiftWinxVal {
             null: c.null,
@@ -288,7 +244,6 @@ impl RsWinx {
         }
         v
     }
-
     fn fill_state(&self, f: usize) -> Result<CSiftWinxVal, SiftError> {
         let fn_spec = &self.funcs[f];
         let s = &self.fs[f];
@@ -313,10 +268,8 @@ impl RsWinx {
                 v.null = s.n + s.nans < if is_sample { 2 } else { 1 };
                 v.nan = !v.null;
             } else if fn_spec.arg_type == SVEC_F64 {
-                // SAFETY: pure Rust FFI in `agg_exec_f2_ffi::tseries_win`.
                 v.null = !unsafe { sift_winvar_f64_final(&raw const s.vf, vk, &mut v.f) };
             } else {
-                // SAFETY: pure Rust FFI in `agg_exec_f2_ffi::tseries_win`.
                 let fits = unsafe { sift_winvar_int_final(&raw const s.vi, vk, &raw mut v.var) };
                 if !fits {
                     return Err(range_error(
@@ -378,9 +331,7 @@ impl RsWinx {
         }
         Ok(v)
     }
-
     pub unsafe fn row_fold(&mut self, r: usize) -> Result<(), SiftError> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let nf = self.funcs.len();
             for f in 0..nf {
@@ -476,7 +427,6 @@ impl RsWinx {
             Ok(())
         }
     }
-
     pub unsafe fn row_cells(&mut self, r: usize) {
         let j = self.part_idx - 1;
         let nf = self.funcs.len();
@@ -486,7 +436,6 @@ impl RsWinx {
                 continue;
             }
             let cidx = self.cell_of_func[f].max(0) as usize;
-            // SAFETY: `batch_arg[f]` is valid.
             let own = unsafe { Self::cell_at(fn_spec.arg_type, self.batch_arg[f], r) };
             if fn_spec.kind == SWX_LEAD || fn_spec.offset == 0 {
                 self.cells[cidx] = own;
@@ -505,7 +454,6 @@ impl RsWinx {
             }
         }
     }
-
     fn compute_row_result(
         &mut self,
         row_number: u64,
@@ -541,7 +489,6 @@ impl RsWinx {
         }
         Ok(())
     }
-
     pub fn lead_pop(&mut self) {
         let nf = self.funcs.len();
         let base = self.lhead * nf;
@@ -574,7 +521,6 @@ impl RsWinx {
         self.lhead = (self.lhead + 1) % self.lcap;
         self.lcount -= 1;
     }
-
     pub fn emit_row(
         &mut self,
         tag: u64,
@@ -611,7 +557,6 @@ impl RsWinx {
         self.lcount += 1;
         Ok(())
     }
-
     fn spill_row(&mut self, tag: u64, row_number: u64) -> Result<(), SiftError> {
         if self.pspill.is_null() {
             self.pspill = temp_file()?;
@@ -632,7 +577,6 @@ impl RsWinx {
         }
         Ok(())
     }
-
     pub fn flush_one(&mut self, until: u64) -> Result<bool, SiftError> {
         while self.pnext < self.npend && self.st.rows < until {
             let i = self.pnext;
@@ -642,7 +586,6 @@ impl RsWinx {
             self.emit_row(tag, num, false, Some(i))?;
         }
         if self.nspilled > 0 && self.st.rows < until && !self.spill_rewound {
-            // SAFETY: rewinds `self.pspill`.
             unsafe { rewind_file(self.pspill)? };
             self.spill_rewound = true;
         }
@@ -661,7 +604,6 @@ impl RsWinx {
             return Ok(false);
         }
         if !self.pspill.is_null() {
-            // SAFETY: closes temp BufFile.
             unsafe { sift_host_buffile_close(self.pspill) };
             self.pspill = ptr::null_mut();
         }
@@ -670,7 +612,6 @@ impl RsWinx {
         self.npend = 0;
         Ok(true)
     }
-
     pub fn pend_row(&mut self, tag: u64, row_number: u64) -> Result<(), SiftError> {
         if (self.npend as u64) >= self.max_pending {
             return self.spill_row(tag, row_number);
@@ -697,7 +638,6 @@ impl RsWinx {
         }
         Ok(())
     }
-
     pub fn new_partition(&mut self) {
         for s in &mut self.fs {
             let ring = core::mem::take(&mut s.ring);
@@ -712,10 +652,8 @@ impl RsWinx {
         self.dense = 1;
         self.st.partitions += 1;
     }
-
     pub unsafe fn keys_match(vecs: &[*const CSiftVec], prev: &[WinxKey], r: usize) -> bool {
         for (k, &vp) in vecs.iter().enumerate() {
-            // SAFETY: `vp` covers row `r`.
             match unsafe { Self::vec_i64(vp, r) } {
                 None => {
                     if !prev[k].null {
@@ -731,10 +669,8 @@ impl RsWinx {
         }
         true
     }
-
     pub unsafe fn read_keys(vecs: &[*const CSiftVec], dst: &mut [WinxKey], r: usize) {
         for (k, &vp) in vecs.iter().enumerate() {
-            // SAFETY: `vp` covers row `r`.
             match unsafe { Self::vec_i64(vp, r) } {
                 None => {
                     dst[k] = WinxKey {

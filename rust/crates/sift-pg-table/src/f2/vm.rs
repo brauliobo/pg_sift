@@ -1,15 +1,3 @@
-//! Live C-ABI cutover for `src/table/f2/vm/vm.c`, backed by `sift-table-am::vm_sweep`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_table_am::vm_plan::{SIFT_VM_WORDS_PER_PAGE, VmGapRange};
-use sift_table_am::vm_sweep::{
-    SIFT_VM_LOCK_SLOTS, VmMetaSnap, VmOrphanPrep, VmOrphanSeen, VmOrphanSweepState, VmPartDescInfo,
-    VmPartitionSnap, VmSweepHost, vm_horizon_xid, vm_orphan_prep, vm_vacuum_opts,
-};
-
 use crate::am::vm_clear_orphan::{
     CSiftVmOrphanSeen, sift_tbl_vm_orphan_clear, sift_tbl_vm_orphan_read,
 };
@@ -17,10 +5,17 @@ use crate::am::vm_recycle::{
     sift_tbl_vm_recycle_drain_runs, sift_tbl_vm_recycle_gen, sift_tbl_vm_recycle_resv_floor,
 };
 use crate::common::{tbl_pg_ptr, tbl_pg_val};
+use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::common::CFullTransactionId;
-
+use sift_table_am::vm_plan::{SIFT_VM_WORDS_PER_PAGE, VmGapRange};
+use sift_table_am::vm_sweep::{
+    SIFT_VM_LOCK_SLOTS, VmMetaSnap, VmOrphanPrep, VmOrphanSeen, VmOrphanSweepState, VmPartDescInfo,
+    VmPartitionSnap, VmSweepHost, vm_horizon_xid, vm_orphan_prep, vm_vacuum_opts,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CVmOrphanSeen {
@@ -28,14 +23,12 @@ pub struct CVmOrphanSeen {
     pub swept: bool,
     pub made: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct CVmClearRange {
     lo: u32,
     hi: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CVmMetaSnap {
@@ -46,7 +39,6 @@ pub struct CVmMetaSnap {
     pub pad: u32,
     pub changes: [u64; SIFT_VM_LOCK_SLOTS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CVmPartMeta {
@@ -61,7 +53,6 @@ pub struct CVmPartMeta {
     pub pad: [u8; 6],
     pub part_ptr: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVmPartSnap {
@@ -81,7 +72,6 @@ pub struct CVmPartSnap {
     pub npd: c_int,
     pub pad4: c_int,
 }
-
 fn part_desc(p: &CVmPartMeta) -> VmPartDescInfo {
     VmPartDescInfo {
         tid_min: p.tid_min,
@@ -95,7 +85,6 @@ fn part_desc(p: &CVmPartMeta) -> VmPartDescInfo {
         part_handle: p.part_ptr as usize,
     }
 }
-
 impl Default for CVmPartSnap {
     fn default() -> Self {
         Self {
@@ -117,7 +106,6 @@ impl Default for CVmPartSnap {
         }
     }
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CVmIo {
     pub a: u64,
@@ -144,7 +132,6 @@ pub struct CVmIo {
     pub cp1: *const c_void,
     pub seen: CVmOrphanSeen,
 }
-
 impl Default for CVmIo {
     fn default() -> Self {
         Self {
@@ -174,16 +161,11 @@ impl Default for CVmIo {
         }
     }
 }
-
-use crate::leaf::vm::vm_ctx_end;
-use crate::leaf::vm::vm_io_try as sift_r3_vm_io_try;
-
+use crate::leaf::vm::{vm_ctx_end, vm_io_try as sift_r3_vm_io_try};
 unsafe extern "C" fn tid_emit_trampoline(ctx: *mut c_void, tid: u64) {
-    // SAFETY: `ctx` points to active `&mut &mut dyn FnMut(u64)`.
     let cb = unsafe { &mut *(ctx.cast::<&mut dyn FnMut(u64)>()) };
     cb(tid);
 }
-
 unsafe extern "C" fn reap_check_trampoline(
     ctx: *const c_void,
     ip: *const CItemPointerData,
@@ -191,7 +173,6 @@ unsafe extern "C" fn reap_check_trampoline(
     if ctx.is_null() || ip.is_null() {
         return false;
     }
-    // SAFETY: `ctx` points to `&VmOrphanSweepState` and `ip` is a valid PG `ItemPointer`.
     let (sw, blk, off) = unsafe {
         let p = &*ip;
         (
@@ -202,7 +183,6 @@ unsafe extern "C" fn reap_check_trampoline(
     };
     sw.is_reaped(blk, off)
 }
-
 struct PgVmHost {
     rel: *mut sift_abi::HostRel,
     ctx: *mut c_void,
@@ -211,14 +191,11 @@ struct PgVmHost {
     stats: *mut *mut c_void,
     bstrategy: *mut c_void,
 }
-
 impl PgVmHost {
     fn io(&self, op: c_int, mut io: CVmIo) -> Result<CVmIo, SiftError> {
-        // SAFETY: `sift_r3_vm_io_try` runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_vm_io_try(self.rel, self.ctx, op, &mut io) }?;
         Ok(io)
     }
-
     fn new(
         rel: *mut sift_abi::HostRel,
         indexes: *mut *mut c_void,
@@ -237,12 +214,10 @@ impl PgVmHost {
         h.ctx = h.io(1, CVmIo::default())?.p0;
         Ok(h)
     }
-
     fn env_flags(&self) -> Result<(bool, bool, bool, bool, usize), SiftError> {
         let r = self.io(3, CVmIo::default())?;
         Ok((r.b0, r.b1, r.b2, r.b3, r.sz))
     }
-
     fn misc_op(&self, sub: c_int, arg: u64) -> Result<(u64, bool), SiftError> {
         let r = self.io(
             5,
@@ -255,20 +230,16 @@ impl PgVmHost {
         Ok((r.b, r.b0))
     }
 }
-
 impl Drop for PgVmHost {
     fn drop(&mut self) {
         if !self.ctx.is_null() {
-            // SAFETY: deletes temporary PG plan `MemoryContext` owned by `self`.
             unsafe { vm_ctx_end(self.ctx) };
             self.ctx = ptr::null_mut();
         }
     }
 }
-
 impl VmSweepHost for PgVmHost {
     type Err = SiftError;
-
     fn vm_active(&mut self) -> Result<bool, Self::Err> {
         Ok(self.env_flags()?.0)
     }
@@ -286,11 +257,9 @@ impl VmSweepHost for PgVmHost {
         Ok(())
     }
     fn recycle_gen(&mut self) -> Result<u64, Self::Err> {
-        // SAFETY: reads SHM recycle pool pop_gen directly in Rust.
         Ok(unsafe { sift_tbl_vm_recycle_gen(self.rel) })
     }
     fn orphan_read(&mut self) -> Result<VmOrphanSeen, Self::Err> {
-        // SAFETY: reads SHM orphan counter directly in Rust.
         let s = unsafe { sift_tbl_vm_orphan_read(self.rel) };
         Ok(VmOrphanSeen {
             orphans: s.orphans,
@@ -304,7 +273,6 @@ impl VmSweepHost for PgVmHost {
             swept: seen.swept,
             made: seen.made,
         };
-        // SAFETY: clears SHM orphan counter directly in Rust.
         Ok(unsafe { sift_tbl_vm_orphan_clear(self.rel, cs) })
     }
     fn mark_orphans(&mut self) -> Result<(), Self::Err> {
@@ -329,7 +297,6 @@ impl VmSweepHost for PgVmHost {
         })
     }
     fn recycle_drain_runs(&mut self) -> Result<(), Self::Err> {
-        // SAFETY: drains SHM recycle runs directly in Rust.
         unsafe { sift_tbl_vm_recycle_drain_runs(self.rel) };
         Ok(())
     }
@@ -338,7 +305,6 @@ impl VmSweepHost for PgVmHost {
         Ok(ok.then_some(floor))
     }
     fn recycle_resv_floor(&mut self, mut floor: u64) -> Result<u64, Self::Err> {
-        // SAFETY: clamps reservation floor directly in Rust.
         unsafe { sift_tbl_vm_recycle_resv_floor(self.rel, &mut floor) };
         Ok(floor)
     }
@@ -353,7 +319,6 @@ impl VmSweepHost for PgVmHost {
         Ok(())
     }
     fn check_interrupts(&mut self) -> Result<(), Self::Err> {
-        // SAFETY: checks PG interrupts inside `SIFT_HOST_TRY`.
         sift_pg_base::pg::check_interrupts()?;
         Ok(())
     }
@@ -374,7 +339,6 @@ impl VmSweepHost for PgVmHost {
                 ..Default::default()
             },
         )?;
-        // SAFETY: slices are populated by `op == 9` and valid for this call.
         let (parts_s, l0_s, pd_s) = unsafe {
             (
                 opt_slice(raw.parts, raw.nparts.max(0) as usize),
@@ -560,23 +524,15 @@ impl VmSweepHost for PgVmHost {
         Ok(())
     }
 }
-
-/// Direct C-ABI entrypoint `sift_vm_horizon_xid`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_vm_horizon_xid(fx: CFullTransactionId, next: CFullTransactionId) -> u32 {
     vm_horizon_xid(fx.value, next.value)
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_orphan_prep`.
-///
-/// # Safety
-/// `rel` and `seen` must be valid pointers.
 pub unsafe fn sift_tbl_vm_orphan_prep(
     rel: *mut sift_abi::HostRel,
     oldest: CFullTransactionId,
     seen: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_ptr(rel, || {
             let mut host =
@@ -596,11 +552,6 @@ pub unsafe fn sift_tbl_vm_orphan_prep(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_orphan_prep_reaped`.
-///
-/// # Safety
-/// `itemptr` must be valid; `prep` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_reaped(
     itemptr: *mut c_void,
@@ -609,7 +560,6 @@ pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_reaped(
     if itemptr.is_null() || prep.is_null() {
         return false;
     }
-    // SAFETY: `prep` was allocated by `sift_tbl_vm_orphan_prep`; `itemptr` is PG `ItemPointer`.
     let (p, ip) = unsafe {
         (
             &*(prep.cast::<VmOrphanPrep>()),
@@ -619,34 +569,17 @@ pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_reaped(
     let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
     p.sweep.is_reaped(blk, ip.ip_posid)
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_orphan_prep_complete`.
-///
-/// # Safety
-/// `prep` may be null.
 pub unsafe fn sift_tbl_vm_orphan_prep_complete(prep: *const c_void) -> bool {
     if prep.is_null() {
         return false;
     }
-    // SAFETY: `prep` was allocated by `sift_tbl_vm_orphan_prep`.
     unsafe { (*(prep.cast::<VmOrphanPrep>())).complete }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_orphan_prep_free`.
-///
-/// # Safety
-/// `prep` may be null or allocated by `sift_tbl_vm_orphan_prep`.
 pub unsafe fn sift_tbl_vm_orphan_prep_free(prep: *mut c_void) {
     if !prep.is_null() {
-        // SAFETY: `prep` was created via `Box::into_raw` in `sift_tbl_vm_orphan_prep`.
         let _ = unsafe { Box::from_raw(prep.cast::<VmOrphanPrep>()) };
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_vacuum_opts`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_tbl_vm_vacuum_opts(
     rel: *mut sift_abi::HostRel,
@@ -660,7 +593,6 @@ pub unsafe fn sift_tbl_vm_vacuum_opts(
     seen: CVmOrphanSeen,
     skip_indexes: bool,
 ) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
             let seen_v = VmOrphanSeen {

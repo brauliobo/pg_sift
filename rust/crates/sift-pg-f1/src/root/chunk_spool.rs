@@ -1,17 +1,4 @@
-use crate::common::host_out;
-use crate::leaf::helpers::create_context;
-use crate::pg::mcxt::host_mcxt_delete;
-use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
 use crate::codec_policy::{SiftCcPolicy, sift_cc_policy_parse};
-use sift_abi::format::SIFT_CC_ALG_NONE;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f1_col::spool_driver::{ChunkPlanState, ChunkSpoolIo, ChunkSpoolState, ColSpoolHost};
-use sift_host::SiftError;
-
 use crate::col::compress::sift_colz_available;
 use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
@@ -20,6 +7,7 @@ use crate::col::pg_prim::{
     sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_strinfo_enlarge, sift_cpg_strinfo_init,
     sift_host_pg_buffile_write, sift_host_pg_mcxt_reset,
 };
+use crate::common::host_out;
 use crate::core::batch::SiftColRowRefC;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
 use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
@@ -27,16 +15,23 @@ use crate::core::batch_unit::{sift_cbatch_reserve, sift_rs_cunit_decode};
 use crate::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SiftCUnitViewC, SiftColBatchC};
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
 use crate::table::col::dict_parse::sift_rs_cdict_parse;
 use crate::table::col::dict_ser::sift_cdict_serialize;
 use crate::table::col::gorder::StringInfoDataC;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::format::SIFT_CC_ALG_NONE;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f1_col::spool_driver::{ChunkPlanState, ChunkSpoolIo, ChunkSpoolState, ColSpoolHost};
+use sift_host::SiftError;
 const CHUNK_ROWS_MAX: u32 = 16384;
 use crate::abi::consts::SEEK_SET;
 use crate::consts::SIFT_COL_PAD;
-
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_test_col_spool_layer: c_int;
@@ -45,8 +40,6 @@ unsafe extern "C" {
     static sift_test_col_spool_unbounded: c_int;
     static mut sift_test_col_spool_used_rows: c_int;
 }
-
-/// Rust-owned `SiftChunkPlan` (lifetime tracked by PG `MemoryContext`).
 #[derive(Debug)]
 pub struct SiftChunkPlanRs {
     sc: *const SiftColSchema,
@@ -59,15 +52,11 @@ pub struct SiftChunkPlanRs {
     state: ChunkPlanState,
     drop_slot: *mut c_void,
 }
-
 impl Drop for SiftChunkPlanRs {
     fn drop(&mut self) {
-        // SAFETY: `scratch.data` was allocated by `initStringInfo` or is null.
         unsafe { sift_cpg_pfree(self.scratch.data.cast()) };
     }
 }
-
-/// Rust-owned `SiftChunkSpool`.
 #[derive(Debug)]
 pub struct SiftChunkSpoolRs {
     plan: *mut SiftChunkPlanRs,
@@ -84,60 +73,46 @@ pub struct SiftChunkSpoolRs {
     cur_ref: *const SiftColRowRefC,
     cur_dst: *mut SiftColBatchC,
 }
-
 unsafe extern "C" fn drop_plan_cb(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated via `Box::into_raw`.
         drop(unsafe { Box::from_raw(ptr.cast::<SiftChunkPlanRs>()) });
     }
 }
-
 unsafe extern "C" fn drop_spool_cb(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated via `Box::into_raw`.
         drop(unsafe { Box::from_raw(ptr.cast::<SiftChunkSpoolRs>()) });
     }
 }
-
 fn reset_strinfo(s: &mut StringInfoDataC) {
     if !s.data.is_null() {
-        // SAFETY: `s.data` is valid for at least 1 byte.
         unsafe { *s.data = 0 };
     }
     s.len = 0;
     s.cursor = 0;
 }
-
 fn put_chunk(file: *mut c_void, data: *const u8, len: u32) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if file.is_null() {
             return Ok(());
         }
-
         sift_pg_base::host_result!(sift_host_pg_buffile_write(
             file,
             (&raw const len).cast(),
             size_of::<u32>()
         ))?;
-
         sift_pg_base::host_result!(sift_host_pg_buffile_write(file, data.cast(), len as usize))
     }
 }
-
 fn create_spool_inner(
     parent: *mut HostMemCtx,
     plan: *mut SiftChunkPlanRs,
     counted: bool,
 ) -> Result<*mut SiftChunkSpoolRs, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut data = ptr::null_mut();
-        let mut file = ptr::null_mut();
+        let (mut data, mut file) = (ptr::null_mut(), ptr::null_mut());
         let cxt = host_out(ptr::null_mut(), |cxt, eb| {
             sift_cpg_mcxt_create(parent, c"sift_col spool".as_ptr(), true, cxt, eb)
         })?;
-
         sift_pg_base::host_result!(sift_cpg_mcxt_create(
             cxt,
             c"sift_col spool chunks".as_ptr(),
@@ -171,9 +146,7 @@ fn create_spool_inner(
         Ok(raw)
     }
 }
-
 fn close_spool_inner(s: *mut SiftChunkSpoolRs) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if s.is_null() {
             return Ok(());
@@ -187,17 +160,13 @@ fn close_spool_inner(s: *mut SiftChunkSpoolRs) -> Result<(), SiftError> {
         host_mcxt_delete(cxt)
     }
 }
-
 struct SpoolIo<'a>(&'a mut SiftChunkSpoolRs);
-
 impl SpoolIo<'_> {
     fn open_batch_raw(&mut self, rows: u32) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let p = &*self.0.plan;
             let ncols = p.str_cols.len();
             let old = sift_cpg_mcxt_switch(self.0.data);
-
             let b = sift_cbatch_create(self.0.data, p.sc);
             (*b).keyed = true;
             sift_cbatch_reserve(b, rows);
@@ -209,28 +178,22 @@ impl SpoolIo<'_> {
                 }
             }
             let _ = sift_cpg_mcxt_switch(old);
-
             Ok(())
         }
     }
 }
-
 impl ChunkSpoolIo for SpoolIo<'_> {
     fn open_batch(&mut self, rows: u32) -> Result<(), SiftError> {
         self.open_batch_raw(rows)
     }
-
     fn batch_nrows(&self) -> u32 {
         if self.0.batch.is_null() {
             0
         } else {
-            // SAFETY: `batch` is a valid `SiftColBatchC`.
             unsafe { (*self.0.batch).nrows }
         }
     }
-
     fn batch_add_rows(&mut self, off: u32, take: u32) -> Result<(), SiftError> {
-        // SAFETY: `batch` and `cur_ref[off..off+take]` are valid.
         unsafe {
             sift_pg_base::host_result!(sift_rs_cbatch_add_scoped_rows(
                 self.0.batch,
@@ -243,9 +206,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             ))
         }
     }
-
     fn flush_chunk(&mut self) -> Result<u32, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let b = self.0.batch;
             if b.is_null() || (*b).nrows == 0 {
@@ -312,47 +273,36 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             })?;
             let len = (p.scratch.len as usize - start) as u32;
             put_chunk(self.0.file, p.scratch.data.cast::<u8>().add(start), len)?;
-
             sift_cbatch_reset(b, 0);
             (*b).keyed = true;
-
             Ok(len)
         }
     }
-
     fn release_batch(&mut self) -> Result<(), SiftError> {
-        // SAFETY: releases batch storage while keeping keyed flag.
         unsafe {
             sift_cbatch_release(self.0.batch);
             (*self.0.batch).keyed = true;
         }
         Ok(())
     }
-
     fn over_share(&self, cap: usize) -> bool {
         #[cfg(feature = "testing")]
         {
-            // SAFETY: reads PG testing GUC.
             if unsafe { sift_test_col_spool_unbounded } != 0 {
                 return false;
             }
         }
-        // SAFETY: queries allocated bytes in `data` context.
         unsafe { sift_cpg_mcxt_mem_alloc(self.0.data) >= cap }
     }
-
     fn mark_dict_pos(&mut self) -> Result<(), SiftError> {
         if !self.0.file.is_null() {
-            // SAFETY: records current `BufFile` position.
             unsafe {
                 sift_cpg_buffile_tell(self.0.file, &mut self.0.dict_fileno, &mut self.0.dict_off);
             }
         }
         Ok(())
     }
-
     fn serialize_dicts(&mut self) -> Result<u64, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let p = &*self.0.plan;
             let mut tot = 0u64;
@@ -367,7 +317,6 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                     cursor: 0,
                 };
                 sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut one).cast()))?;
-
                 sift_cdict_serialize(d, p.pol.as_ptr().add(c).cast(), 0, (&raw mut one).cast());
                 let put_res = put_chunk(self.0.file, one.data.cast(), one.len as u32);
                 sift_cpg_pfree(one.data.cast());
@@ -377,17 +326,13 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             Ok(tot)
         }
     }
-
     fn reset_write_cxt(&mut self) {
         let mut eb = SiftErrBuf::uninit_header();
-        // SAFETY: resets `data` context after sealing write phase.
         let _ = unsafe { sift_host_pg_mcxt_reset(self.0.data, eb.as_mut_ptr()) };
         self.0.batch = ptr::null_mut();
         self.0.rd.clear();
     }
-
     fn read_setup(&mut self, has_dicts: bool) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let p = &mut *self.0.plan;
             let ncols = p.str_cols.len();
@@ -415,19 +360,16 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                             continue;
                         }
                         let mut len = 0u32;
-
                         sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
                             self.0.file,
                             (&raw mut len).cast(),
                             size_of::<u32>()
                         ))?;
                         let need = (len as usize) + SIFT_COL_PAD;
-
                         sift_pg_base::host_result!(sift_cpg_strinfo_enlarge(
                             (&raw mut p.scratch).cast(),
                             need as c_int
                         ))?;
-
                         sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
                             self.0.file,
                             p.scratch.data.cast(),
@@ -458,7 +400,6 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                         msg: "sift_col spool: cannot rewind".into(),
                     });
                 }
-
                 sift_pg_base::host_result!(sift_cpg_mcxt_create(
                     self.0.data,
                     c"sift_col spool chunk".as_ptr(),
@@ -470,27 +411,22 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             res
         }
     }
-
     fn read_one_chunk(&mut self) -> Result<u32, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let p = &mut *self.0.plan;
             let ncols = p.str_cols.len();
             host_mcxt_reset(self.0.tmp)?;
             let mut len = 0u32;
-
             sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
                 self.0.file,
                 (&raw mut len).cast(),
                 size_of::<u32>()
             ))?;
             let need = len as c_int + SIFT_COL_PAD as c_int;
-
             sift_pg_base::host_result!(sift_cpg_strinfo_enlarge(
                 (&raw mut p.scratch).cast(),
                 need
             ))?;
-
             sift_pg_base::host_result!(sift_cpg_buffile_read_exact(
                 self.0.file,
                 p.scratch.data.cast(),
@@ -513,7 +449,6 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                     };
                 }
             }
-
             sift_pg_base::host_result!(sift_rs_cunit_decode(
                 view.as_ptr(),
                 0,
@@ -528,24 +463,19 @@ impl ChunkSpoolIo for SpoolIo<'_> {
         }
     }
 }
-
 struct PlanHostDirect {
     plan: *mut SiftChunkPlanRs,
     rref: *const SiftColRowRefC,
 }
-
 impl ColSpoolHost for PlanHostDirect {
     fn layer_available(&self, alg: i32) -> bool {
         alg == c_int::from(SIFT_CC_ALG_NONE) || sift_colz_available(alg)
     }
-
     fn policy_set(&mut self, _layer: usize, spec: &str) -> Result<(), SiftError> {
         let mut cbuf = [0u8; 32];
         cbuf[..spec.len()].copy_from_slice(spec.as_bytes());
-        // SAFETY: `plan` is valid and `cbuf` is NUL-terminated.
         let p = unsafe { &mut *self.plan };
         for pol in &mut p.pol {
-            // SAFETY: parses valid codec policy string.
             let err = unsafe { sift_cc_policy_parse(cbuf.as_ptr().cast(), pol) };
             if !err.is_null() {
                 return Err(SiftError::Invariant {
@@ -555,9 +485,7 @@ impl ColSpoolHost for PlanHostDirect {
         }
         Ok(())
     }
-
     fn measure_memory(&mut self, probe_n: u32) -> Result<(usize, f64), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let cur = sift_cpg_mcxt_current();
             let sp = create_spool_inner(cur, self.plan, true)?;
@@ -566,7 +494,6 @@ impl ColSpoolHost for PlanHostDirect {
                 SpoolIo(s).open_batch_raw(0)?;
                 let base = sift_cpg_mcxt_mem_alloc(s.data);
                 sift_cbatch_reserve(s.batch, probe_n);
-
                 sift_pg_base::host_result!(sift_rs_cbatch_add_scoped_rows(
                     s.batch,
                     self.rref,
@@ -585,7 +512,6 @@ impl ColSpoolHost for PlanHostDirect {
             Ok(out)
         }
     }
-
     fn price_rows(
         &mut self,
         n: u32,
@@ -593,12 +519,10 @@ impl ColSpoolHost for PlanHostDirect {
         mem_cap: usize,
         dict_cap: usize,
     ) -> Result<u64, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             (*self.plan).chunk_rows = chunk_rows;
             (*self.plan).mem_cap = mem_cap;
             (*self.plan).dict_cap = dict_cap;
-
             let cur = sift_cpg_mcxt_current();
             let sp = create_spool_inner(cur, self.plan, true)?;
             let res = (|| -> Result<u64, SiftError> {
@@ -626,11 +550,6 @@ impl ColSpoolHost for PlanHostDirect {
         }
     }
 }
-
-/// Builds a `SiftChunkPlanRs` completely in Rust (`sift_chunkplan_make`).
-///
-/// # Safety
-/// `sc`, `rref`, `out` must be valid pointers.
 pub unsafe fn sift_rs_chunkplan_make(
     sc: *const SiftColSchema,
     rref: *const SiftColRowRefC,
@@ -639,7 +558,6 @@ pub unsafe fn sift_rs_chunkplan_make(
     #[allow(unused_mut)] mut share: usize,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ncols, caller) = ((*sc).ncols as usize, sift_cpg_mcxt_current());
         let tcx = create_context(caller, c"sift_col spool plan", false)?;
@@ -725,7 +643,6 @@ pub unsafe fn sift_rs_chunkplan_make(
                 {
                     sift_test_col_spool_used_rows = (*plan_box).chunk_rows as c_int;
                 }
-
                 let mut slot = ptr::null_mut();
                 let reg = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
                     caller,
@@ -737,7 +654,6 @@ pub unsafe fn sift_rs_chunkplan_make(
                     drop(Box::from_raw(plan_box));
                     return Err(e);
                 }
-
                 (*plan_box).drop_slot = slot;
                 *out = plan_box.cast();
             }
@@ -753,25 +669,13 @@ pub unsafe fn sift_rs_chunkplan_make(
         Ok(())
     }
 }
-
-/// # Safety
-/// `p` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_chunkplan_rows(p: *const c_void) -> u32 {
-    // SAFETY: `p` is a valid `SiftChunkPlanRs`.
     unsafe { (*p.cast::<SiftChunkPlanRs>()).state.chunk_rows }
 }
-
-/// # Safety
-/// `p` must be valid.
 pub unsafe fn sift_rs_chunkplan_row_bytes(p: *const c_void) -> f64 {
-    // SAFETY: `p` is a valid `SiftChunkPlanRs`.
     unsafe { (*p.cast::<SiftChunkPlanRs>()).state.row_bytes }
 }
-
-/// # Safety
-/// `p` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_chunkplan_layer(p: *const c_void) -> *const c_char {
-    // SAFETY: `p` is a valid `SiftChunkPlanRs`.
     match unsafe { (*p.cast::<SiftChunkPlanRs>()).state.layer_name() } {
         "lz4" => c"lz4".as_ptr(),
         "zstd" => c"zstd".as_ptr(),
@@ -779,9 +683,6 @@ pub(crate) unsafe extern "C" fn sift_rs_chunkplan_layer(p: *const c_void) -> *co
         _ => c"cascade".as_ptr(),
     }
 }
-
-/// # Safety
-/// `parent`, `plan`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_chunkspool_create(
     parent: *mut HostMemCtx,
     plan: *mut c_void,
@@ -791,15 +692,11 @@ pub(crate) unsafe fn sift_rs_chunkspool_create(
     *out = sp.cast();
     Ok(())
 }
-
-/// # Safety
-/// `s`, `rref`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_chunkspool_add_rows(
     s: *mut c_void,
     rref: *const SiftColRowRefC,
     n: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
     let sp = unsafe { &mut *s.cast::<SiftChunkSpoolRs>() };
     sp.cur_ref = rref;
     let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
@@ -808,47 +705,33 @@ pub(crate) unsafe fn sift_rs_chunkspool_add_rows(
     sp.cur_ref = ptr::null();
     res
 }
-
-/// # Safety
-/// `s` and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_chunkspool_seal(s: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
     let sp = unsafe { &mut *s.cast::<SiftChunkSpoolRs>() };
     let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
     let res = st.seal(&mut SpoolIo(sp));
     sp.state = st;
     res
 }
-
-/// # Safety
-/// `s` must be valid.
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_chunkspool_bytes(s: *const c_void) -> u64 {
-    // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
     unsafe { (*s.cast::<SiftChunkSpoolRs>()).state.fbytes }
 }
-
-/// # Safety
-/// `s`, `dst`, `got_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_chunkspool_read_into(
     s: *mut c_void,
     dst: *mut SiftColBatchC,
     got_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
-    let sp = unsafe { &mut *s.cast::<SiftChunkSpoolRs>() };
-    sp.cur_dst = dst;
-    let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
-    let res = st.read_into(&mut SpoolIo(sp));
-    sp.state = st;
-    sp.cur_dst = ptr::null_mut();
-    // SAFETY: `got_out` is writable.
-    unsafe { *got_out = res? };
-    Ok(())
+    unsafe {
+        let sp = &mut *s.cast::<SiftChunkSpoolRs>();
+        sp.cur_dst = dst;
+        let mut st = core::mem::replace(&mut sp.state, ChunkSpoolState::new(1, 0));
+        let res = st.read_into(&mut SpoolIo(sp));
+        sp.state = st;
+        sp.cur_dst = ptr::null_mut();
+        *got_out = res?;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `s` and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_chunkspool_close(s: *mut c_void) -> Result<(), SiftError> {
     close_spool_inner(s.cast())
 }

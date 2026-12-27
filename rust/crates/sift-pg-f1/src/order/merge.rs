@@ -1,19 +1,8 @@
-//! Format 1 key-cut streaming merge (`src/col/f1/order/order.c` part 2: `sift_colk_merge`).
-
-use crate::common::host_out;
-use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::core_exports::cseg_live_rows;
-use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SiftMemTrackerC, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
 };
 use crate::bm25::SiftSegEntry;
+use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
 use crate::core::batch_unit::sift_cbatch_reserve;
@@ -24,26 +13,29 @@ use crate::order::{
     BoundKeyC, OrderCtxC, RowRefC, SIFT_SLICE_SLACK_PCT, SiftColWindowC, cut_rows, ref_cmp,
     sort_refs,
 };
+use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
+use crate::seg::core_exports::cseg_live_rows;
 use crate::seg::dict::cseg_dict_release_impl;
 use crate::seg::maint::decode_unit_impl;
 use crate::seg_write::ColSegWriter as SiftColSegWriterC;
 use crate::table::col::api::SiftColSchema;
-
+use core::cmp::Ordering;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_host::SiftError;
 const SORT_CHUNK_ROWS: u32 = 4096;
-
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_test_cut_sort_cut: i64;
     #[cfg(feature = "testing")]
     static mut sift_test_col_merge_eager: bool;
 }
-
 use crate::leaf::segment_callbacks::{
     sift_r3_ord_batch_add_from, sift_r3_ord_first_unit, sift_r3_ord_slice_bounds,
     sift_r3_ord_unit_head,
 };
-
 struct MergeIn {
     seg: *mut SiftColSegmentC,
     seg_gen: u64,
@@ -57,14 +49,12 @@ struct MergeIn {
     sorted: bool,
     head: BoundKeyC,
 }
-
 struct MergeChunk {
     b: *mut SiftColBatchC,
     pins: u32,
     held: bool,
     on_free: bool,
 }
-
 struct MergeSrc {
     chunks: Vec<MergeChunk>,
     free_list: Vec<usize>,
@@ -83,25 +73,21 @@ struct MergeSrc {
     hi: Option<BoundKeyC>,
     tracker: *mut SiftMemTrackerC,
 }
-
 impl MergeSrc {
     fn chunk_free(&mut self, i: usize) {
         let ch = &mut self.chunks[i];
         if ch.pins != 0 || ch.held || ch.on_free {
             return;
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cbatch_release`.
         unsafe { sift_cbatch_release(ch.b) };
         ch.on_free = true;
         self.free_list.push(i);
     }
-
     fn chunk_get(&mut self) -> usize {
         if let Some(i) = self.free_list.pop() {
             self.chunks[i].on_free = false;
             return i;
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cbatch_create`.
         let b = unsafe { sift_cbatch_create(self.cx, self.ctx.schema) };
         let idx = self.chunks.len();
         self.chunks.push(MergeChunk {
@@ -112,9 +98,7 @@ impl MergeSrc {
         });
         idx
     }
-
     unsafe fn load_chunk(&mut self, idx: usize) -> Result<(), SiftError> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut eb = SiftErrBuf::zeroed();
             loop {
@@ -128,7 +112,6 @@ impl MergeSrc {
                     if inp.sorted {
                         (*b).keyed = true;
                         (*b).unsorted = true;
-
                         while (*b).nrows < SORT_CHUNK_ROWS && colsort_next_impl(self.sorter, b)? {}
                         if (*b).nrows == 0 {
                             colsort_end_impl(self.sorter)?;
@@ -148,7 +131,6 @@ impl MergeSrc {
                             inp.next_unit += 1;
                             let nr = (*(*inp.seg).sbdir.add(u as usize)).nrows;
                             sift_cbatch_reserve(b, nr);
-
                             decode_unit_impl(
                                 inp.seg,
                                 u,
@@ -162,17 +144,14 @@ impl MergeSrc {
                         }
                     } else {
                         let one = sift_cbatch_create(self.cx, self.ctx.schema);
-
                         (*b).keyed = true;
                         (*b).unsorted = true;
-
                         let live_rows = cseg_live_rows(inp.seg)?;
                         sift_cbatch_reserve(b, live_rows as u32);
                         let nsb = (*inp.seg).nsb;
                         while inp.next_unit < nsb {
                             let u = inp.next_unit;
                             inp.next_unit += 1;
-
                             decode_unit_impl(
                                 inp.seg,
                                 u,
@@ -196,7 +175,6 @@ impl MergeSrc {
                 sift_r3_mcxt_switch(old);
                 let _ = sift_r3_mcxt_reset(self.scratch, &mut eb);
                 res?;
-
                 let nr = (*b).nrows as usize;
                 self.inputs_vec[idx].chunk = Some(cur);
                 self.inputs_vec[idx].pos = 0;
@@ -274,23 +252,18 @@ impl MergeSrc {
             }
         }
     }
-
     unsafe fn in_window(&self, b: *const SiftColBatchC, r: u32) -> bool {
         let lo_ok = match self.lo {
             None => true,
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_bound_cmp`.
             Some(ref lo) => (unsafe { sift_r3_ord_bound_cmp(&self.ctx, b, r, lo) }) >= 0,
         };
         let hi_ok = match self.hi {
             None => true,
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_bound_cmp`.
             Some(ref hi) => (unsafe { sift_r3_ord_bound_cmp(&self.ctx, b, r, hi) }) < 0,
         };
         lo_ok && hi_ok
     }
-
     unsafe fn sort_fill(&mut self) -> Result<(), SiftError> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut eb = SiftErrBuf::zeroed();
             for idx in 0..self.inputs_vec.len() {
@@ -338,7 +311,6 @@ impl MergeSrc {
             colsort_done_impl(self.sorter)
         }
     }
-
     fn sift_up_with(buf: &mut [usize], mut i: usize, before: impl Fn(usize, usize) -> bool) {
         let x = buf[i];
         while i > 0 {
@@ -351,7 +323,6 @@ impl MergeSrc {
         }
         buf[i] = x;
     }
-
     fn sift_down_with(buf: &mut [usize], mut i: usize, before: impl Fn(usize, usize) -> bool) {
         let x = buf[i];
         let n = buf.len();
@@ -371,7 +342,6 @@ impl MergeSrc {
         }
         buf[i] = x;
     }
-
     fn heap_sift_up(&mut self, i: usize) {
         let inputs = &self.inputs_vec;
         let ctx = &self.ctx;
@@ -379,7 +349,6 @@ impl MergeSrc {
             Self::in_before_of(inputs, ctx, a, b)
         });
     }
-
     fn heap_sift_down(&mut self, i: usize) {
         let inputs = &self.inputs_vec;
         let ctx = &self.ctx;
@@ -387,35 +356,27 @@ impl MergeSrc {
             Self::in_before_of(inputs, ctx, a, b)
         });
     }
-
     fn in_before_of(inputs: &[MergeIn], ctx: &OrderCtxC, a: usize, b: usize) -> bool {
         let (ia, ib) = (&inputs[a], &inputs[b]);
-        // SAFETY: `ia.pos` and `ib.pos` are in bounds.
         match unsafe { ref_cmp(&ia.ord[ia.pos], &ib.ord[ib.pos], ctx) } {
             Ordering::Less => true,
             Ordering::Equal => a < b,
             Ordering::Greater => false,
         }
     }
-
     fn wait_before_of(inputs: &[MergeIn], a: usize, b: usize) -> bool {
-        // SAFETY: `inputs[a].head` and `inputs[b].head` are valid.
         let ord = unsafe { sift_r3_ord_bound_order(&inputs[a].head, &inputs[b].head) };
         if ord != 0 { ord < 0 } else { a < b }
     }
-
     fn wait_sift_up(&mut self, i: usize) {
         let inputs = &self.inputs_vec;
         Self::sift_up_with(&mut self.wait, i, |a, b| Self::wait_before_of(inputs, a, b));
     }
-
     fn wait_sift_down(&mut self, i: usize) {
         let inputs = &self.inputs_vec;
         Self::sift_down_with(&mut self.wait, i, |a, b| Self::wait_before_of(inputs, a, b));
     }
-
     unsafe fn wait_add(&mut self, idx: usize) -> Result<(), SiftError> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if let Some(ref lo) = self.lo
                 && self.inputs_vec[idx].bounded
@@ -428,7 +389,6 @@ impl MergeSrc {
                 return Ok(());
             }
             let mut head = BoundKeyC::default();
-
             sift_r3_ord_unit_head(
                 &self.ctx,
                 self.inputs_vec[idx].seg,
@@ -449,9 +409,7 @@ impl MergeSrc {
             Ok(())
         }
     }
-
     unsafe fn wake_inputs(&mut self) -> Result<(), SiftError> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             while !self.wait.is_empty() {
                 let idx = self.wait[0];
@@ -480,19 +438,15 @@ impl MergeSrc {
             Ok(())
         }
     }
-
     fn merge_lazy(&self, idx: usize) -> bool {
         #[cfg(feature = "testing")]
-        // SAFETY: `sift_test_col_merge_eager` is a single-threaded PostgreSQL backend global.
         if unsafe { sift_test_col_merge_eager } {
             return false;
         }
         let inp = &self.inputs_vec[idx];
         inp.keyed && !inp.sorted && self.ctx.nleaf > 0
     }
-
     unsafe fn next_row(&mut self) -> Result<Option<RowRefC>, SiftError> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if !self.started {
                 self.started = true;
@@ -553,7 +507,6 @@ impl MergeSrc {
                     self.heap_sift_down(0);
                 }
             };
-
             let r = {
                 let inp = &mut self.inputs_vec[best_idx];
                 let row = inp.ord[inp.pos];
@@ -577,7 +530,6 @@ impl MergeSrc {
             Ok(Some(r))
         }
     }
-
     fn done_rows(&mut self, refs: &[RowRefC]) {
         for r in refs {
             let ci = r.chunk as usize;
@@ -586,11 +538,6 @@ impl MergeSrc {
         }
     }
 }
-
-/// Native Rust entrypoint for `sift_colk_merge` with a typed Rust cutter callback.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn colk_merge_rs(
     w: *mut SiftColSegWriterC,
@@ -615,14 +562,12 @@ pub(crate) unsafe fn colk_merge_rs(
     sorted: *mut c_void,
     inputs: *mut SiftMemTrackerC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ctx = OrderCtxC {
             schema,
             leaf,
             nleaf,
         };
-
         let mut eb = SiftErrBuf::zeroed();
         let scratch = host_out(ptr::null_mut(), |scratch, eb| {
             crate::abi::ws::allocset_create(cx, c"sift_col merge unit".as_ptr(), scratch, eb)
@@ -692,8 +637,7 @@ pub(crate) unsafe fn colk_merge_rs(
             }
             let budget = memory_kb.saturating_mul(1024);
             let row_bytes = sift_r3_ord_row_bytes(schema);
-            let mut sorter = ptr::null_mut();
-            let mut presorted = false;
+            let (mut sorter, mut presorted) = (ptr::null_mut(), false);
             if !sorted.is_null() || loose.saturating_mul(row_bytes) > budget {
                 sorter = if !sorted.is_null() {
                     sorted
@@ -735,7 +679,6 @@ pub(crate) unsafe fn colk_merge_rs(
                 tracker: inputs,
             };
             let m_ptr = &mut m as *mut MergeSrc;
-
             cut_rows(
                 w,
                 None,
@@ -754,9 +697,6 @@ pub(crate) unsafe fn colk_merge_rs(
         res
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colk_merge(
     w: *mut SiftColSegWriterC,
@@ -791,10 +731,8 @@ pub(crate) unsafe fn sift_rs_colk_merge(
     *out = units;
     Ok(())
 }
-
 #[inline]
 unsafe fn sift_r3_ord_bound_unpack(ctx: *const OrderCtxC, b: *const u8, bk: *mut BoundKeyC) {
-    // SAFETY: caller upholds `sift_colk_bound_unpack` contract.
     unsafe { crate::core::order_bound::sift_colk_bound_unpack(ctx, b.cast(), bk) }
 }
 #[inline]
@@ -804,12 +742,10 @@ unsafe fn sift_r3_ord_bound_cmp(
     r: u32,
     bk: *const BoundKeyC,
 ) -> c_int {
-    // SAFETY: caller upholds `sift_colk_bound_cmp` contract.
     unsafe { crate::core::order_bound::sift_colk_bound_cmp(ctx, b, r, bk) }
 }
 #[inline]
 unsafe fn sift_r3_ord_bound_order(a: *const BoundKeyC, b: *const BoundKeyC) -> c_int {
-    // SAFETY: caller upholds `sift_colk_bound_order` contract.
     unsafe { crate::core::order_bound::sift_colk_bound_order(a.cast(), b.cast()) }
 }
 #[inline]
@@ -820,7 +756,6 @@ unsafe fn sift_r3_ord_slice_bound(
     nslices: c_int,
     slack_pct: u32,
 ) -> *const BoundKeyC {
-    // SAFETY: caller upholds `sift_colk_slice_bound` contract.
     unsafe {
         crate::core::order_bound::sift_colk_slice_bound(
             bk,
@@ -834,6 +769,5 @@ unsafe fn sift_r3_ord_slice_bound(
 }
 #[inline]
 unsafe fn sift_r3_ord_row_bytes(schema: *const SiftColSchema) -> u64 {
-    // SAFETY: caller upholds `sift_colk_row_bytes` contract.
     unsafe { crate::core::order_bound::sift_colk_row_bytes(schema) }
 }

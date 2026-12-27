@@ -1,12 +1,10 @@
 use super::*;
-
 pub(crate) unsafe fn sift_scpool_find_source(
     s: *const SiftScopeSectionC,
     mut off: u64,
     len: u64,
     source: *const c_void,
 ) -> Option<u64> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*s;
         if sr.read != sift_f2a_scpool_read_fn() || len == 0 {
@@ -28,11 +26,6 @@ pub(crate) unsafe fn sift_scpool_find_source(
         Some(r.source.off + (off - r.off))
     }
 }
-
-/// FFI entrypoint for `sift_scpool_append_section`.
-///
-/// # Safety
-/// `p` and `s` must be valid.
 pub unsafe fn sift_rs_f2a_scpool_append_section(
     p: *mut SiftScopePoolC,
     s: *const SiftScopeSectionC,
@@ -40,41 +33,43 @@ pub unsafe fn sift_rs_f2a_scpool_append_section(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if len == 0 {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `s` is valid.
-    let sr = unsafe { &*s };
-    if !sr.p.is_null() {
-        if off > sr.len || len > sr.len - off {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope pool: byte range outside section",
-            );
+    unsafe {
+        if len == 0 {
+            return SiftStatus::Ok;
         }
-        // SAFETY: `off + len <= sr.len`.
-        return unsafe {
-            sift_rs_f2a_scpool_append(p, sr.p.add(off as usize).cast::<c_void>(), len, err)
-        };
+        let sr = &*s;
+        if !sr.p.is_null() {
+            if off > sr.len || len > sr.len - off {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "scope pool: byte range outside section",
+                );
+            }
+            return sift_rs_f2a_scpool_append(p, sr.p.add(off as usize).cast::<c_void>(), len, err);
+        }
+        let mut buf = [0u8; 8192];
+        let mut at = 0u64;
+        while at < len {
+            let take = (buf.len() as u64).min(len - at);
+            crate::try_status!(sift_f2a_bytes_read(
+                s,
+                off + at,
+                take,
+                buf.as_mut_ptr().cast::<c_void>(),
+                err
+            ));
+            crate::try_status!(sift_rs_f2a_scpool_append(
+                p,
+                buf.as_ptr().cast::<c_void>(),
+                take,
+                err
+            ));
+            at += take;
+        }
+        SiftStatus::Ok
     }
-    let mut buf = [0u8; 8192];
-    let mut at = 0u64;
-    while at < len {
-        let take = (buf.len() as u64).min(len - at);
-        // SAFETY: reads chunk from `s`.
-        crate::try_status!(unsafe {
-            sift_f2a_bytes_read(s, off + at, take, buf.as_mut_ptr().cast::<c_void>(), err)
-        });
-        // SAFETY: appends chunk to `p`.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scpool_append(p, buf.as_ptr().cast::<c_void>(), take, err)
-        });
-        at += take;
-    }
-    SiftStatus::Ok
 }
-
 unsafe fn pool_read_owned(
     p: &mut SiftScopePoolC,
     off: u64,
@@ -82,7 +77,6 @@ unsafe fn pool_read_owned(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pool(3);
         if p.spill.file.is_null() {
@@ -91,7 +85,6 @@ unsafe fn pool_read_owned(
                 dst.cast::<u8>(),
                 len as usize,
             );
-
             SiftStatus::Ok
         } else if p.spill.blk == 0 {
             if off != p.spill.disk_len {
@@ -112,11 +105,6 @@ unsafe fn pool_read_owned(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scpool_read`.
-///
-/// # Safety
-/// `arg` and `dst` (for `len` bytes) must be valid.
 pub unsafe fn sift_rs_f2a_scpool_read(
     arg: *mut SiftScopePoolC,
     mut off: u64,
@@ -124,7 +112,6 @@ pub unsafe fn sift_rs_f2a_scpool_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *arg;
         let mut out = dst.cast::<u8>();
@@ -169,13 +156,7 @@ pub unsafe fn sift_rs_f2a_scpool_read(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_scpool_section`.
-///
-/// # Safety
-/// `p` must be valid.
 pub(crate) unsafe fn sift_scpool_section(p: *const SiftScopePoolC) -> SiftScopeSectionC {
-    // SAFETY: `p` is valid.
     let pr = unsafe { &*p };
     if !pr.spill.file.is_null() || pr.nrefs > 0 {
         SiftScopeSectionC {
@@ -195,13 +176,7 @@ pub(crate) unsafe fn sift_scpool_section(p: *const SiftScopePoolC) -> SiftScopeS
         }
     }
 }
-
-/// FFI entrypoint for `sift_scpool_seal`.
-///
-/// # Safety
-/// `p` must be valid.
 pub unsafe fn sift_rs_f2a_scpool_seal(p: *mut SiftScopePoolC, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &mut *p;
         if pr.spill.file.is_null() {
@@ -237,9 +212,7 @@ pub unsafe fn sift_rs_f2a_scpool_seal(p: *mut SiftScopePoolC, err: *mut SiftErrB
         SiftStatus::Ok
     }
 }
-
 fn pool_free(p: &mut SiftScopePoolC) {
-    // SAFETY: releases budget, frees bytes, spill buffers, and refs.
     unsafe {
         pool_budget_release(p);
         if !p.bytes.data.is_null() {
@@ -257,45 +230,27 @@ fn pool_free(p: &mut SiftScopePoolC) {
     p.len = 0;
     p.owned_len = 0;
 }
-
-/// C-ABI export for `sift_scpool_close`.
-///
-/// # Safety
-/// `p` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scpool_close(p: *mut SiftScopePoolC) {
-    // SAFETY: closes spill file and frees pool.
     unsafe {
         let pr = &mut *p;
         sift_f2a_buffile_close_slot(&mut pr.spill.file);
         pool_free(pr);
     }
 }
-
-/// C-ABI export for `sift_scpool_close_unwind`.
-///
-/// # Safety
-/// `p` must be valid.
 pub(crate) unsafe fn sift_scpool_close_unwind(p: *mut SiftScopePoolC) {
-    // SAFETY: unwind-closes spill file and frees pool.
     unsafe {
         let pr = &mut *p;
         sift_f2a_buffile_close_unwind_slot(&mut pr.spill.file);
         pool_free(pr);
     }
 }
-
-/// FFI entrypoint for `sift_scope_sections_equal`.
-///
-/// # Safety
-/// `a`, `b`, and `eq_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_sections_equal(
     a: *const SiftScopeSectionC,
     b: *const SiftScopeSectionC,
     eq_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ar, br) = (&*a, &*b);
         if ar.len != br.len || ar.len == 0 {
@@ -306,8 +261,7 @@ pub unsafe fn sift_rs_f2a_scope_sections_equal(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut ob = ptr::null_mut();
-        let mut pb = ptr::null();
+        let (mut ob, mut pb) = (ptr::null_mut(), ptr::null());
         let st = sift_f2a_bytes_view(b, 0, br.len, &mut ob, &mut pb, err);
         if !st.is_ok() {
             pfree(oa);
@@ -315,21 +269,13 @@ pub unsafe fn sift_rs_f2a_scope_sections_equal(
         }
         let eq = core::slice::from_raw_parts(pa.cast::<u8>(), ar.len as usize)
             == core::slice::from_raw_parts(pb.cast::<u8>(), br.len as usize);
-
         pfree(oa);
         pfree(ob);
         *eq_out = eq;
-
         SiftStatus::Ok
     }
 }
-
 /* ---- Bounded external merge sort (SiftScopeSort) ---- */
-
-/// C-ABI export for `sift_scsort_init`.
-///
-/// # Safety
-/// `s`, `cx`, `budget`, and `cmp` must be valid; `size > 0`.
 pub(crate) unsafe fn sift_scsort_init(
     s: *mut SiftScopeSortC,
     cx: *mut HostMemCtx,
@@ -338,11 +284,9 @@ pub(crate) unsafe fn sift_scsort_init(
     cmp: Option<crate::f2::cube::abi::SiftSortCmpFn>,
     unique: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let blim = (*budget).limit;
         let max_bytes = (blim / 16).clamp(BLCKSZ as u64, 16 * (BLCKSZ as u64));
-
         ptr::write_bytes(s, 0, 1);
         let sr = &mut *s;
         sr.cx = cx;
@@ -354,9 +298,7 @@ pub(crate) unsafe fn sift_scsort_init(
         sr.max_cap = (max_bytes as u32) / size;
     }
 }
-
 unsafe fn sort_pool(s: &mut SiftScopeSortC, idx: usize, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = (*s.budget).limit;
         let p = &mut s.pool[idx] as *mut SiftScopePoolC;
@@ -367,13 +309,10 @@ unsafe fn sort_pool(s: &mut SiftScopeSortC, idx: usize, err: *mut SiftErrBuf) ->
         st
     }
 }
-
 fn sort_batch(s: &mut SiftScopeSortC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pool(4);
-        let n = s.n as usize;
-        let sz = s.size as usize;
+        let (n, sz) = (s.n as usize, s.size as usize);
         if n <= 1 {
             return;
         }
@@ -418,9 +357,7 @@ fn sort_batch(s: &mut SiftScopeSortC) {
         s.n = out as u32;
     }
 }
-
 unsafe fn sort_flush(s: &mut SiftScopeSortC, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let len = u64::from(s.n) * u64::from(s.size);
         let was_zero = s.runs == 0;
@@ -442,13 +379,10 @@ unsafe fn sort_flush(s: &mut SiftScopeSortC, err: *mut SiftErrBuf) -> SiftStatus
         st
     }
 }
-
 fn sort_grow(s: &mut SiftScopeSortC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pool(5);
-        let delta = u64::from(s.cap) * u64::from(s.size);
-        let budget = &*s.budget;
+        let (delta, budget) = (u64::from(s.cap) * u64::from(s.size), &*s.budget);
         if s.cap * 2 > s.max_cap || pool_budget_live(budget) + delta > budget.limit {
             return false;
         }
@@ -461,17 +395,11 @@ fn sort_grow(s: &mut SiftScopeSortC) -> bool {
         true
     }
 }
-
-/// FFI entrypoint for `sift_scsort_put`.
-///
-/// # Safety
-/// `s` and `record` must be valid.
 pub unsafe fn sift_rs_f2a_scsort_put(
     s: *mut SiftScopeSortC,
     record: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = {
             sift_f2a_phase_visit_pool(6);
@@ -487,113 +415,103 @@ pub unsafe fn sift_rs_f2a_scsort_put(
                 crate::try_status!(sort_flush(sr, err));
             }
         }
-
         ptr::copy_nonoverlapping(
             record.cast::<u8>(),
             sr.items.add((sr.n as usize) * sz).cast::<u8>(),
             sz,
         );
-
         sr.n += 1;
         SiftStatus::Ok
     }
 }
-
 unsafe fn sort_merge(s: &mut SiftScopeSortC, err: *mut SiftErrBuf) -> SiftStatus {
-    sift_f2a_phase_visit_pool(7);
-    let active = s.active as usize;
-    let next = 1 - active;
-    // SAFETY: seals source pool.
-    crate::try_status!(unsafe { sift_rs_f2a_scpool_seal(&mut s.pool[active], err) });
-    // SAFETY: initializes destination pool.
-    crate::try_status!(unsafe { sort_pool(s, next, err) });
-    let Some(cmp_fn) = s.cmp else {
-        return SiftStatus::Ok;
-    };
-    let sz = u64::from(s.size);
-    let src_ptr = &mut s.pool[active] as *mut SiftScopePoolC;
-    let dst_ptr = &mut s.pool[next] as *mut SiftScopePoolC;
-    // SAFETY: reads `src_ptr->len`.
-    let src_len = unsafe { (*src_ptr).len };
-    let mut pos = 0u64;
-    let head0 = s.items;
-    // SAFETY: `s.items` has capacity >= 2 records.
-    let head1 = unsafe { s.items.add(s.size as usize) };
-    let heads = [head0, head1];
-
-    while pos < src_len {
-        let mut at = [0u64; 2];
-        let mut end = [0u64; 2];
-        let mut total = 0u64;
-        for i in 0..2 {
-            let mut len = 0u64;
-            if pos < src_len {
-                // SAFETY: reads run length.
-                crate::try_status!(unsafe {
-                    crate::f2::cube::pool_read_into(src_ptr.cast::<c_void>(), pos, &mut len, err)
-                });
-                pos += size_of::<u64>() as u64;
-                if len > 0 {
-                    // SAFETY: reads first record of run `i`.
-                    crate::try_status!(unsafe {
-                        sift_rs_f2a_scpool_read(src_ptr, pos, sz, heads[i].cast::<c_void>(), err)
-                    });
+    unsafe {
+        sift_f2a_phase_visit_pool(7);
+        let active = s.active as usize;
+        let next = 1 - active;
+        crate::try_status!(sift_rs_f2a_scpool_seal(&mut s.pool[active], err));
+        crate::try_status!(sort_pool(s, next, err));
+        let Some(cmp_fn) = s.cmp else {
+            return SiftStatus::Ok;
+        };
+        let sz = u64::from(s.size);
+        let src_ptr = &mut s.pool[active] as *mut SiftScopePoolC;
+        let dst_ptr = &mut s.pool[next] as *mut SiftScopePoolC;
+        let (src_len, mut pos, head0) = ((*src_ptr).len, 0u64, s.items);
+        let head1 = s.items.add(s.size as usize);
+        let heads = [head0, head1];
+        while pos < src_len {
+            let mut at = [0u64; 2];
+            let mut end = [0u64; 2];
+            let mut total = 0u64;
+            for i in 0..2 {
+                let mut len = 0u64;
+                if pos < src_len {
+                    crate::try_status!(crate::f2::cube::pool_read_into(
+                        src_ptr.cast::<c_void>(),
+                        pos,
+                        &mut len,
+                        err
+                    ));
+                    pos += size_of::<u64>() as u64;
+                    if len > 0 {
+                        crate::try_status!(sift_rs_f2a_scpool_read(
+                            src_ptr,
+                            pos,
+                            sz,
+                            heads[i].cast::<c_void>(),
+                            err
+                        ));
+                    }
                 }
+                at[i] = pos;
+                pos += len;
+                end[i] = pos;
+                total += len;
             }
-            at[i] = pos;
-            pos += len;
-            end[i] = pos;
-            total += len;
-        }
-        // SAFETY: writes merged run length header.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_scpool_append(
+            crate::try_status!(sift_rs_f2a_scpool_append(
                 dst_ptr,
                 ptr::from_ref(&total).cast::<c_void>(),
                 size_of::<u64>() as u64,
                 err,
-            )
-        });
-        while at[0] < end[0] || at[1] < end[1] {
-            let i = usize::from(
-                at[0] == end[0]
-                    || (at[1] < end[1] && {
-                        // SAFETY: compares current heads.
-                        unsafe { cmp_fn(heads[0].cast::<c_void>(), heads[1].cast::<c_void>()) > 0 }
-                    }),
-            );
-            // SAFETY: checks interrupts.
-            crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-            // SAFETY: writes smaller record to `dst_ptr`.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_scpool_append(dst_ptr, heads[i].cast::<c_void>(), sz, err)
-            });
-            at[i] += sz;
-            if at[i] < end[i] {
-                // SAFETY: reads next record from run `i`.
-                crate::try_status!(unsafe {
-                    sift_rs_f2a_scpool_read(src_ptr, at[i], sz, heads[i].cast::<c_void>(), err)
-                });
+            ));
+            while at[0] < end[0] || at[1] < end[1] {
+                let i = usize::from(
+                    at[0] == end[0]
+                        || (at[1] < end[1] && {
+                            cmp_fn(heads[0].cast::<c_void>(), heads[1].cast::<c_void>()) > 0
+                        }),
+                );
+                crate::try_status!(sift_host_check_interrupts(err));
+                crate::try_status!(sift_rs_f2a_scpool_append(
+                    dst_ptr,
+                    heads[i].cast::<c_void>(),
+                    sz,
+                    err
+                ));
+                at[i] += sz;
+                if at[i] < end[i] {
+                    crate::try_status!(sift_rs_f2a_scpool_read(
+                        src_ptr,
+                        at[i],
+                        sz,
+                        heads[i].cast::<c_void>(),
+                        err
+                    ));
+                }
             }
         }
+        sift_scpool_close(src_ptr);
+        s.active = next as u32;
+        s.runs = s.runs.div_ceil(2);
+        SiftStatus::Ok
     }
-    // SAFETY: closes source pool.
-    unsafe { sift_scpool_close(src_ptr) };
-    s.active = next as u32;
-    s.runs = s.runs.div_ceil(2);
-    SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_scsort_finish`.
-///
-/// # Safety
-/// `s` and `sec_out` must be valid.
 pub unsafe fn sift_rs_f2a_scsort_finish(
     s: *mut SiftScopeSortC,
     sec_out: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = {
             sift_f2a_phase_visit_pool(8);
@@ -610,7 +528,6 @@ pub unsafe fn sift_rs_f2a_scsort_finish(
                 read: ptr::null(),
                 arg: ptr::null_mut(),
             };
-
             return SiftStatus::Ok;
         }
         crate::try_status!(sort_flush(sr, err));
@@ -630,13 +547,7 @@ pub unsafe fn sift_rs_f2a_scsort_finish(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_scsort_close`.
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe fn sift_scsort_close(s: *mut SiftScopeSortC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &mut *s;
         pfree(sr.items);

@@ -1,23 +1,16 @@
-//! Split companion module for `store_ops.rs`.
-
 use crate::crt::test::TestRelation;
-use crate::crt::test::store::ERRCODE_INVALID_PARAMETER_VALUE;
-use crate::crt::test::store::SIFT_EDIT_HEAD;
-use crate::crt::test::store::SIFT_WRITE_SHARED;
 use crate::crt::test::store::prelude::*;
 use crate::crt::test::store::truncate_tail_rs;
+use crate::crt::test::store::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_EDIT_HEAD, SIFT_WRITE_SHARED};
 use crate::f1::store::host::StoreLock;
 use sift_pg_base::pg_leaf;
-
 fn open_shared_writer(idx: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> CtResult<*mut c_void> {
     crate::f1::store::host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err).inspect_err(|_| {
         maint_unlock(idx, false);
         let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
     })
 }
-
 pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf) -> CtResult<u64> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
         let nsb = fc_i32(fc.cast(), 1, err)? as u32;
@@ -55,7 +48,6 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
             crate::crt::test::checked(s1.call(err))?;
             let mut s2 = pg_leaf!(TestRelation; n0: 24);
             crate::crt::test::checked(s2.call(err))?;
-
             sift_live2_write(
                 wt.cast(),
                 l.generation,
@@ -114,7 +106,6 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
                     return Err(st);
                 }
             };
-
             let op = p.add(SIFT_BLCKSZ - 16);
             let bad = u32::from(ptr::read_unaligned(op.cast::<u16>())) != SIFT_PT_LIVE
                 || ptr::read_unaligned(op.add(2).cast::<u16>()) != 0
@@ -159,7 +150,6 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
         }
     }
 }
-
 pub(super) fn run_test_write(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     let idx = open_store(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, err)?;
     let blk = fc_i64(fc.cast(), 1, err)? as u32;
@@ -204,7 +194,6 @@ pub(super) fn run_test_write(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
     close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
     r
 }
-
 pub(super) fn run_test_seghdr(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
     let n = (SIFT_MAX_EXTENTS as i32 + fc_i32(fc.cast(), 1, err)?).max(0) as u32;
@@ -277,7 +266,6 @@ pub(super) fn run_test_seghdr(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
         err,
     )
 }
-
 pub(super) fn run_test_churn(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     const ALIGNS: [u32; 4] = [0, 0, 8, 64];
     let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;

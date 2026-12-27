@@ -1,26 +1,15 @@
-//! C-ABI FFI export for `sift_cbatch_mark_dead` (`src/col/f1/portable.h`),
-//! replacing `src/col/f1/batch/dead.c`.
-
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use crate::table::host_helpers::{host_alloc, host_free};
-use sift_abi::HostMemCtx;
-use sift_col_api::schema::SIFT_COLD_FOUND;
-
 use crate::core::batch::sift_cbatch_create;
 use crate::core::{SiftCValsC, SiftColBatchC, words_of};
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, cdict_reset};
-
-/// Marks rows in `b` matching ascending `keys[0..n]` as dead in `b->dead`.
-///
-/// # Safety
-/// `b` must be a valid writable `SiftColBatch`; `keys` must be readable for `n` elements when `n > 0`.
+use crate::table::host_helpers::{host_alloc, host_free};
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
+use sift_col_api::schema::SIFT_COLD_FOUND;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *const u64, n: c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() || keys.is_null() || n <= 0 {
             return;
@@ -71,7 +60,6 @@ pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *con
         }
     }
 }
-
 /// C-ABI mirror of `SiftColFoundView` in `src/col/f1/batch/batch.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -83,16 +71,10 @@ pub struct SiftColFoundViewC {
     pub vcol: *mut SiftCValsC,
     pub vdict: *mut *mut SiftCDictC,
 }
-
-/// Creates a `SiftColFoundView` for connected index found-flag leaves (`sift_cfound_create`).
-///
-/// # Safety
-/// `mcxt` and `schema` must be valid.
 pub unsafe extern "C" fn sift_cfound_create(
     mcxt: *mut HostMemCtx,
     schema: *const SiftColSchema,
 ) -> *mut SiftColFoundViewC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if schema.is_null() {
             return ptr::null_mut();
@@ -126,16 +108,10 @@ pub unsafe extern "C" fn sift_cfound_create(
         c
     }
 }
-
-/// Creates a view over `src` with private storage for found-flag leaves (`sift_cfound_view`).
-///
-/// # Safety
-/// `c` and `src` must be valid.
 pub unsafe extern "C" fn sift_cfound_view(
     c: *mut SiftColFoundViewC,
     src: *const SiftColBatchC,
 ) -> *mut SiftColBatchC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() || src.is_null() {
             return ptr::null_mut();
@@ -157,26 +133,20 @@ pub unsafe extern "C" fn sift_cfound_view(
             if !od.is_null() {
                 cdict_reset(od);
             }
-
             *cr.vcol.add(i) = *v;
             *cr.vdict.add(i) = od;
         }
         &raw mut cr.view
     }
 }
-
-/// Commits found-flag leaf state back from the view to `c->own` (`sift_cfound_done`).
-///
-/// # Safety
-/// `c` must be valid.
 pub unsafe extern "C" fn sift_cfound_done(c: *mut SiftColFoundViewC) {
-    if c.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `c`.
-    let cr = unsafe { &mut *c };
-    for i in (cr.first as usize)..(cr.end as usize) {
-        // SAFETY: `i < ncols`.
-        unsafe { *(*cr.own).col.add(i) = *cr.vcol.add(i) };
+    unsafe {
+        if c.is_null() {
+            return;
+        }
+        let cr = &mut *c;
+        for i in (cr.first as usize)..(cr.end as usize) {
+            *(*cr.own).col.add(i) = *cr.vcol.add(i);
+        }
     }
 }

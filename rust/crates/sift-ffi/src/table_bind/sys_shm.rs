@@ -1,5 +1,4 @@
 use sift_pg_table::host::SysBHost;
-
 pub(super) static TABLE: SysBHost = SysBHost {
     #[cfg(feature = "host-pg")]
     sift_rs_shm_tid_lease_floor: crate::sys::shm::tid::sift_rs_shm_tid_lease_floor,

@@ -1,19 +1,3 @@
-//! C-ABI FFI exports for Format 1 batch row addition, reading, copying, and merging.
-
-use core::ffi::c_int;
-use core::mem::{MaybeUninit, size_of};
-use core::{ptr, slice};
-use sift_abi::col::{
-    SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
-    SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
-};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_codec::f8_from_key;
-use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
-use sift_host::SiftError;
-
 use crate::core::batch::{
     ElemBlockHeader, SiftColRowC, SiftColRowRefC, batch_check_key_inner, batch_check_keys_inner,
     batch_group_end_inner, batch_reserve_rows_inner, batch_row_begin_inner, bitmap_set_inner,
@@ -24,11 +8,18 @@ use crate::core::{SiftColBatchC, bit_test};
 use crate::table::col::dict::{SiftColValueC, cdict_len};
 use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::host_helpers::{host_alloc, host_free};
-
-/// Rust backend for `sift_cfound_put`.
-///
-/// # Safety
-/// `view` and `v` must be valid; `err` null or writable.
+use core::ffi::c_int;
+use core::mem::{MaybeUninit, size_of};
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
+    SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
+};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_codec::f8_from_key;
+use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
+use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cfound_put(
     view: *mut SiftColBatchC,
@@ -36,22 +27,17 @@ pub unsafe extern "C" fn sift_rs_cfound_put(
     v: *const SiftColValueC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if view.is_null() || v.is_null() || leaf < 0 {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `view` and `v`.
-        put_value_inner(unsafe { &mut *view }, leaf as usize, unsafe { &*v })
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            if view.is_null() || v.is_null() || leaf < 0 {
+                return Ok(());
+            }
+            put_value_inner(&mut *view, leaf as usize, &*v)
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Checks whether no slot carries `SIFT_COLTAG_UNSURE` (`sift_cbatch_kinds_exact`).
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_cbatch_kinds_exact(b: *const SiftColBatchC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return true;
@@ -69,11 +55,6 @@ pub unsafe fn sift_cbatch_kinds_exact(b: *const SiftColBatchC) -> bool {
         true
     }
 }
-
-/// Rust backend for `sift_cbatch_add_ver` (and `sift_cbatch_add`).
-///
-/// # Safety
-/// `b` and `row` must be valid; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
     b: *mut SiftColBatchC,
@@ -82,7 +63,6 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
     cmin: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if b.is_null() || row.is_null() {
@@ -132,11 +112,6 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Reads slot `slot` of leaf `col` into `*v` (`sift_cbatch_value`).
-///
-/// # Safety
-/// `b` and `v` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_value(
     b: *const SiftColBatchC,
@@ -144,7 +119,6 @@ pub unsafe extern "C" fn sift_cbatch_value(
     slot: u32,
     v: *mut SiftColValueC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() || v.is_null() || col < 0 {
             return;
@@ -181,14 +155,8 @@ pub unsafe extern "C" fn sift_cbatch_value(
         }
     }
 }
-
-/// Fills `row` with row `r` of batch `b` (`sift_cbatch_row`).
-///
-/// # Safety
-/// `b` and `row` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *mut SiftColRowC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() || row.is_null() {
             return;
@@ -249,7 +217,6 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
             let cap = total.max(16);
             let bytes = size_of::<ElemBlockHeader>() + cap * size_of::<SiftColValueC>();
             let raw = host_alloc(br.mcxt, bytes, 8, false).cast::<u8>();
-
             (*raw.cast::<ElemBlockHeader>()).cap = cap;
             block[0] = raw
                 .add(size_of::<ElemBlockHeader>())
@@ -283,14 +250,8 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
         }
     }
 }
-
-/// Frees buffers allocated by `sift_cbatch_row` (`sift_cbatch_row_free`).
-///
-/// # Safety
-/// `row` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cbatch_row_free(row: *mut SiftColRowC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if row.is_null() {
             return;
@@ -304,20 +265,17 @@ pub unsafe extern "C" fn sift_cbatch_row_free(row: *mut SiftColRowC) {
         if !blk_v.is_null() {
             host_free(blk_v.byte_sub(size_of::<ElemBlockHeader>()));
         }
-
         host_free(rr.elem);
         host_free(rr.val);
         ptr::write_bytes(row, 0, 1);
     }
 }
-
 fn copy_slot_inner(
     dst: &mut SiftColBatchC,
     src: &SiftColBatchC,
     id: usize,
     slot: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let store = (*(*dst.schema).cols.add(id)).store;
         if matches!(store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8) {
@@ -350,13 +308,11 @@ fn copy_slot_inner(
         }
     }
 }
-
 fn copy_str_rows(
     dst: &mut SiftColBatchC,
     rows: impl ExactSizeIterator<Item = SiftColRowRefC>,
     id: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         use std::collections::HashMap;
         let n = rows.len() as u32;
@@ -423,7 +379,6 @@ fn copy_str_rows(
         Ok(())
     }
 }
-
 fn batch_copy_rows_inner(
     dst: &mut SiftColBatchC,
     rows: impl ExactSizeIterator<Item = SiftColRowRefC> + Clone,
@@ -431,21 +386,17 @@ fn batch_copy_rows_inner(
     scope_key: i64,
     kept: Option<&[bool]>,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let sr = &*dst.schema;
         let ncols = sr.ncols.max(0) as usize;
         let cols = slice::from_raw_parts(sr.cols, ncols);
         let n = rows.len() as u32;
-        let base = dst.nrows;
-        let mcxt = dst.mcxt;
-
+        let (base, mcxt) = (dst.nrows, dst.mcxt);
         batch_reserve_rows_inner(dst, n);
         for (i, rr) in rows.clone().enumerate() {
             *dst.keys.add((base as usize) + i) = *(*rr.b).keys.add(rr.row as usize);
         }
         batch_check_keys_inner(dst, n, dst.keyed)?;
-
         let mut keep = kept.unwrap_or_default().iter();
         for (id, cdef) in cols.iter().enumerate() {
             let is_kept = keep.next().copied().unwrap_or(true);
@@ -473,8 +424,7 @@ fn batch_copy_rows_inner(
                 vals_reserve_inner(mcxt, dv, n);
                 for (i, rr) in rows.clone().enumerate() {
                     let sv = &*(*rr.b).col.add(id);
-                    let r = rr.row;
-                    let di = dv.n + (i as u32);
+                    let (r, di) = (rr.row, dv.n + (i as u32));
                     *dv.key.add(di as usize) = *sv.key.add(r as usize);
                     if sv.nulls.is_null() && sv.ovf.is_null() && sv.otag.is_null() {
                         continue;
@@ -515,8 +465,7 @@ fn batch_copy_rows_inner(
                     tag: 0,
                 };
                 for (i, rr) in rows.clone().enumerate() {
-                    let src = &*rr.b;
-                    let r = rr.row;
+                    let (src, r) = (&*rr.b, rr.row);
                     dst.nrows = base + (i as u32);
                     if !is_kept {
                         put_value_inner(dst, id, &null_val)?;
@@ -565,11 +514,6 @@ fn batch_copy_rows_inner(
         Ok(())
     }
 }
-
-/// Rust backend for `sift_cbatch_add_scoped_rows` (and `add_from`, `add_scoped`).
-///
-/// # Safety
-/// `dst` and `rref` must be valid; `kept` null or covers `schema.ncols`; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cbatch_add_scoped_rows(
     dst: *mut SiftColBatchC,
@@ -581,27 +525,26 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_scoped_rows(
     kept: *const bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if dst.is_null() || rref.is_null() || n == 0 {
-            return Ok(());
-        }
-        // SAFETY: each strided address points at a row reference, with arbitrary padding between rows.
-        let rows = (0..n as usize).map(|i| unsafe { *rref.byte_add(i * stride) });
-        let dst = unsafe { &mut *dst };
-        let kept = (!kept.is_null())
-            .then(|| unsafe { opt_slice(kept, (*dst.schema).ncols.max(0) as usize) });
-        batch_copy_rows_inner(dst, rows, scope_leaf, scope_key, kept)
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            if dst.is_null() || rref.is_null() || n == 0 {
+                return Ok(());
+            }
+            let rows = (0..n as usize).map(|i| *rref.byte_add(i * stride));
+            let dst = &mut *dst;
+            let kept =
+                (!kept.is_null()).then(|| opt_slice(kept, (*dst.schema).ncols.max(0) as usize));
+            batch_copy_rows_inner(dst, rows, scope_leaf, scope_key, kept)
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
 fn batch_copy_run(
     dst: &mut SiftColBatchC,
     src: &SiftColBatchC,
     r: u32,
     len: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mcxt = dst.mcxt;
         batch_reserve_rows_inner(dst, len);
@@ -616,10 +559,8 @@ fn batch_copy_run(
         let (source, target) = (opt_slice(src.col, ncols), opt_slice_mut(dst.col, ncols));
         for (sv, dv) in source.iter().zip(target) {
             vals_reserve_inner(mcxt, dv, len);
-
             let values = slice::from_raw_parts(sv.key.add(r as usize), len as usize);
             sift_pg_base::guard::write_slice(dv.key.add(dv.n as usize), values);
-
             for k in 0..len {
                 let ovf = bit_test(sv.ovf, r + k);
                 if ovf || bit_test(sv.nulls, r + k) {
@@ -659,11 +600,6 @@ fn batch_copy_run(
         Ok(())
     }
 }
-
-/// Rust backend for `sift_cbatch_merge`.
-///
-/// # Safety
-/// `dst` and `src[0..nsrc]` must be valid; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cbatch_merge(
     dst: *mut SiftColBatchC,
@@ -671,7 +607,6 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
     nsrc: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if dst.is_null() || src.is_null() || nsrc <= 0 {

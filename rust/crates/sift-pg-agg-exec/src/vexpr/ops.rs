@@ -1,12 +1,3 @@
-use core::cmp::Ordering;
-use core::ffi::c_void;
-use core::ptr;
-use core::slice;
-pub use sift_abi::agg::{SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
-
-use sift_simd::agg::f8_cmp;
-use sift_vec::VEC_WORDS;
-
 use crate::abi::vec::{SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::kern::{
@@ -14,39 +5,38 @@ use crate::vexpr::kern::{
     vx_div_i64, vx_mod_i32, vx_mod_i64, vx_mul_f64, vx_mul_i32, vx_mul_i64, vx_neg_i32, vx_neg_i64,
     vx_sub_f64, vx_sub_i32, vx_sub_i64,
 };
-
 use crate::vexpr::types::{
     CSiftVecOp, VEXPR_ADD, VEXPR_DIV, VEXPR_MOD, VEXPR_MUL, VEXPR_NEG, VEXPR_SUB,
 };
-
+use core::cmp::Ordering;
+use core::ffi::c_void;
+use core::{ptr, slice};
+pub use sift_abi::agg::{SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
+use sift_simd::agg::f8_cmp;
+use sift_vec::VEC_WORDS;
 #[inline]
 pub const fn ones(nw: usize, tail: u64, w: usize) -> u64 {
     if w + 1 == nw { tail } else { u64::MAX }
 }
-
 #[inline]
 pub unsafe fn vword(nw: usize, tail: u64, v: &CSiftVec, w: usize) -> u64 {
     let m = ones(nw, tail, w);
     if v.all_valid || v.valid.is_null() {
         m
     } else {
-        // SAFETY: `v.valid` covers `nw` words.
         let word = unsafe { *v.valid.add(w) };
         word & m
     }
 }
-
 #[inline]
 pub unsafe fn nword(nw: usize, tail: u64, v: &CSiftVec, w: usize) -> u64 {
     if v.nan.is_null() {
         0
     } else {
-        // SAFETY: `v.nan` covers `nw` words.
         let word = unsafe { *v.nan.add(w) };
         word & ones(nw, tail, w)
     }
 }
-
 #[inline]
 pub const fn fail_live(row: i32, w: usize) -> u64 {
     let lo = (w as i32) * 64;
@@ -59,7 +49,6 @@ pub const fn fail_live(row: i32, w: usize) -> u64 {
         (1u64 << (row - lo)) - 1
     }
 }
-
 #[inline]
 pub const fn esize(t: u32) -> usize {
     if t == SVEC_I32 {
@@ -70,7 +59,6 @@ pub const fn esize(t: u32) -> usize {
         8
     }
 }
-
 #[inline]
 pub unsafe fn source_of(
     scratch: *mut u8,
@@ -83,11 +71,9 @@ pub unsafe fn source_of(
     if !ptr::eq(src, dst) || to_sz <= from_sz {
         return src;
     }
-    // SAFETY: `scratch` holds one full register; copies `n * from_sz` bytes.
     unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), scratch, usize::from(n) * from_sz) };
     scratch.cast()
 }
-
 #[inline]
 pub fn pow10_f64(scale: i32) -> f64 {
     let mut p = 1.0f64;
@@ -96,7 +82,6 @@ pub fn pow10_f64(scale: i32) -> f64 {
     }
     p
 }
-
 #[inline]
 pub fn pow10_i128(shift: i32) -> i128 {
     let mut p = 1i128;
@@ -105,7 +90,6 @@ pub fn pow10_i128(shift: i32) -> i128 {
     }
     p
 }
-
 #[inline]
 pub const fn nan_cmp(cmp: i32, an: u64, bn: u64) -> u64 {
     match cmp {
@@ -117,7 +101,6 @@ pub const fn nan_cmp(cmp: i32, an: u64, bn: u64) -> u64 {
         _ => an,
     }
 }
-
 #[inline]
 fn cmp_ord(cmp: i32, ord: Ordering) -> bool {
     match cmp {
@@ -129,7 +112,6 @@ fn cmp_ord(cmp: i32, ord: Ordering) -> bool {
         _ => ord != Ordering::Less,
     }
 }
-
 #[inline]
 fn cmp_i32_res(cmp: i32, c: i32) -> bool {
     match cmp {
@@ -141,7 +123,6 @@ fn cmp_i32_res(cmp: i32, c: i32) -> bool {
         _ => c >= 0,
     }
 }
-
 #[inline(always)]
 fn cmp_to_simd_op(cmp: i32) -> sift_simd::agg::CmpOp {
     use sift_simd::agg::CmpOp;
@@ -154,7 +135,6 @@ fn cmp_to_simd_op(cmp: i32) -> sift_simd::agg::CmpOp {
         _ => CmpOp::Ge,
     }
 }
-
 fn eval_cmp_typed<T: Copy>(
     a: &CSiftVec,
     b: &CSiftVec,
@@ -164,7 +144,6 @@ fn eval_cmp_typed<T: Copy>(
     out: &mut [u64],
     mut pred: impl FnMut(T, T) -> bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let xs = slice::from_raw_parts(a.data.cast::<T>(), n);
         let nw = n.div_ceil(64);
@@ -192,14 +171,12 @@ fn eval_cmp_typed<T: Copy>(
         }
     }
 }
-
 unsafe fn cast_lanes<S: Copy, D: Copy>(
     src: *const c_void,
     dst: *mut c_void,
     n: usize,
     mut f: impl FnMut(S) -> D,
 ) {
-    // SAFETY: caller guarantees `src`/`dst` hold `n` elements of `S`/`D`.
     unsafe {
         let xs = slice::from_raw_parts(src.cast::<S>(), n);
         let ds = slice::from_raw_parts_mut(dst.cast::<D>(), n);
@@ -208,7 +185,6 @@ unsafe fn cast_lanes<S: Copy, D: Copy>(
         }
     }
 }
-
 pub unsafe fn exec_cmp_vec(
     ty: u32,
     cmp: i32,
@@ -220,7 +196,6 @@ pub unsafe fn exec_cmp_vec(
     out: &mut [u64; VEC_WORDS],
 ) {
     out.fill(0);
-    // SAFETY: dispatches typed lane comparison over `a` and `b`/immediate `op.imm`.
     unsafe {
         if bk {
             let sop = cmp_to_simd_op(cmp);
@@ -259,7 +234,6 @@ pub unsafe fn exec_cmp_vec(
         }
     }
 }
-
 pub unsafe fn exec_cast_values(
     ty: u32,
     ty_to: u32,
@@ -271,7 +245,6 @@ pub unsafe fn exec_cast_values(
     nw: usize,
     tail: u64,
 ) {
-    // SAFETY: performs value cast across `n_usize` lanes from `src` to `dst`.
     unsafe {
         match (ty, ty_to) {
             (SVEC_I32, SVEC_I64 | SVEC_NUM64) => {
@@ -314,7 +287,6 @@ pub unsafe fn exec_cast_values(
         }
     }
 }
-
 pub unsafe fn exec_arith_i128(
     op_code: u8,
     dst: *mut c_void,
@@ -324,7 +296,6 @@ pub unsafe fn exec_arith_i128(
     bk: bool,
     n_usize: usize,
 ) {
-    // SAFETY: 128-bit wrapping arithmetic across `n_usize` lanes.
     unsafe {
         let o_s = slice::from_raw_parts_mut(dst.cast::<i128>(), n_usize);
         let x_s = slice::from_raw_parts(a.cast::<i128>(), n_usize);
@@ -346,7 +317,6 @@ pub unsafe fn exec_arith_i128(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn exec_arith_i32(
     op: u8,
@@ -359,7 +329,6 @@ pub unsafe fn exec_arith_i32(
     n: u16,
     fail: &mut CVexprFail,
 ) {
-    // SAFETY: delegates to Rust `vexpr_kern` i32 kernels.
     unsafe {
         let (o_p, x_p, y_p) = (dst.cast::<i32>(), a.cast::<i32>(), b.cast::<i32>());
         match op {
@@ -373,7 +342,6 @@ pub unsafe fn exec_arith_i32(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn exec_arith_i64(
     op: u8,
@@ -386,7 +354,6 @@ pub unsafe fn exec_arith_i64(
     n: u16,
     fail: &mut CVexprFail,
 ) {
-    // SAFETY: delegates to Rust `vexpr_kern` i64 kernels.
     unsafe {
         let (o_p, x_p, y_p) = (dst.cast::<i64>(), a.cast::<i64>(), b.cast::<i64>());
         match op {
@@ -400,7 +367,6 @@ pub unsafe fn exec_arith_i64(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn exec_arith_f64(
     op: u8,
@@ -414,7 +380,6 @@ pub unsafe fn exec_arith_f64(
     fail: &mut CVexprFail,
 ) {
     let n_usize = usize::from(n);
-    // SAFETY: delegates to Rust `vexpr_kern` f64 kernels or unary neg/abs.
     unsafe {
         let (o_p, x_p, y_p) = (dst.cast::<f64>(), a.cast::<f64>(), b.cast::<f64>());
         match op {

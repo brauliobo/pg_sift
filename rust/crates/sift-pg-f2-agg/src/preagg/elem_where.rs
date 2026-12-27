@@ -1,23 +1,12 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_elem_where.c` (`col/f2/agg/preagg_elem.h`):
-//! - `sift_agg_preagg_elem_where_passes`
-
+use crate::consts::SIFT_AGG_XELEM_COLS;
 pub(crate) use crate::leaf::ops::sift_f2e_pg_elem_eval_one;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_vec::VEC_WORDS;
-
 use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
-
-use crate::consts::SIFT_AGG_XELEM_COLS;
-
-/// Evaluates element WHERE predicates on a single preagg cell (`sift_agg_preagg_elem_where_passes`).
-///
-/// # Safety
-/// `grp`, `cdim`, `dict`, `ev`, and `eev` must be valid pointers.
+use sift_vec::VEC_WORDS;
 pub unsafe extern "C" fn sift_agg_preagg_elem_where_passes(
     grp: *const CSiftPreaggGroupHdr,
     cdim: *const c_int,
@@ -26,7 +15,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_where_passes(
     eev: *mut c_void,
     eev_cols: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if grp.is_null() || cdim.is_null() || ev.is_null() || eev.is_null() {
             return false;
@@ -44,7 +32,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_where_passes(
         let mut buf1 = [CSiftStrView::empty(); SIFT_AGG_XELEM_COLS];
         let mut valid1 = [0u64; SIFT_AGG_XELEM_COLS];
         let mut keep = [0u64; VEC_WORDS];
-
         let mut m = eev_cols;
         while m != 0 {
             let c = m.trailing_zeros() as usize;
@@ -69,11 +56,9 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_where_passes(
             let du = d as usize;
             if ((gr.dim_null_mask >> du) & 1) == 0 {
                 sift_agg_preagg_dict_str_vec(&mut ev1[c], dict.add(du), gr.keys[du], 0);
-
                 valid1[c] = 1;
             }
         }
-
         sift_f2e_pg_elem_eval_one(
             eev,
             ev1.as_ptr(),

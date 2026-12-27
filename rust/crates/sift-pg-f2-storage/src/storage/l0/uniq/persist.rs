@@ -1,11 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/uniq/persist.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::l0::uniq::{
@@ -13,12 +5,14 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_dsm_try, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
     sift_r3_uniq_lwlock_rel, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg, uniq_bloom_bytes,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use sift_abi::{SiftErrBuf, SiftStatus};
 const UNIQ_PERSIST_SHARDS: usize = 16;
 const UNIQ_PERSIST_WAYS: usize = 2;
 const UNIQ_PERSIST_MAX_BYTES: usize = 131_072;
 const UNIQ_PERSIST_MAX_WORDS: usize = UNIQ_PERSIST_MAX_BYTES / 8;
-
 #[repr(C)]
 struct UniqBloomSlot {
     in_use: bool,
@@ -29,13 +23,11 @@ struct UniqBloomSlot {
     tick: AtomicU64,
     words: [u64; UNIQ_PERSIST_MAX_WORDS],
 }
-
 #[repr(C, align(64))]
 struct UniqBloomShard {
     lock: [u8; 128], // LWLockPadded
     slots: [UniqBloomSlot; UNIQ_PERSIST_WAYS],
 }
-
 #[repr(C, align(64))]
 struct UniqBloomPool {
     tranche: c_int,
@@ -46,19 +38,15 @@ struct UniqBloomPool {
     _pad2: [u8; 40],
     shard: [UniqBloomShard; UNIQ_PERSIST_SHARDS],
 }
-
 static POOL_PTR: AtomicPtr<UniqBloomPool> = AtomicPtr::new(ptr::null_mut());
-
 #[inline]
 fn uniq_shard_of(loc: &CRelFileLocator, id: &CUniqPartId) -> usize {
     let h1 = ((loc.db_oid as u64) << 32) | (loc.rel_number as u64);
     let h2 = sift_fold64(id.part_gen, ((id.blk as u64) << 32) | id.xmin);
     (sift_fmix64(sift_fold64(h1, h2)) as usize) & (UNIQ_PERSIST_SHARDS - 1)
 }
-
 unsafe extern "C" fn uniq_pool_init(ptr_raw: *mut c_void) {
     let u = ptr_raw.cast::<UniqBloomPool>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         ptr::write_bytes(u.cast::<u8>(), 0, core::mem::size_of::<UniqBloomPool>());
         let tr = sift_r3_uniq_tranche_new(c"SiftUniqBloom".as_ptr());
@@ -74,9 +62,7 @@ unsafe extern "C" fn uniq_pool_init(ptr_raw: *mut c_void) {
         }
     }
 }
-
 fn uniq_pool_get() -> *mut UniqBloomPool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut p = POOL_PTR.load(Ordering::Relaxed);
         if p.is_null() {
@@ -94,12 +80,10 @@ fn uniq_pool_get() -> *mut UniqBloomPool {
         p
     }
 }
-
 #[inline]
 fn slot_matches(s: &UniqBloomSlot, loc: &CRelFileLocator, id: &CUniqPartId) -> bool {
     s.in_use && s.loc == *loc && s.id == *id
 }
-
 pub(crate) fn uniq_persist_load_impl(
     loc: &CRelFileLocator,
     id: &CUniqPartId,
@@ -108,7 +92,6 @@ pub(crate) fn uniq_persist_load_impl(
     nblocks_out: &mut u32,
     ntags_out: &mut u32,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let u_ptr = uniq_pool_get();
         if u_ptr.is_null() {
@@ -116,9 +99,7 @@ pub(crate) fn uniq_persist_load_impl(
         }
         let u = &mut *u_ptr;
         let sh = &mut u.shard[uniq_shard_of(loc, id)];
-        let mut bytes = 0usize;
-        let mut nb = 0u32;
-        let mut nt = 0u32;
+        let (mut bytes, mut nb, mut nt) = (0usize, 0u32, 0u32);
         sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false);
         for s in &sh.slots {
             if slot_matches(s, loc, id) {
@@ -153,16 +134,11 @@ pub(crate) fn uniq_persist_load_impl(
                 return Ok(true);
             }
         }
-
         sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
         scope_free(copy);
-
         Ok(false)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_uniq_persist_store(
     loc_r: &CRelFileLocator,
     id_r: &CUniqPartId,
@@ -170,7 +146,6 @@ pub(crate) unsafe fn sift_uniq_persist_store(
     nblocks: u32,
     ntags: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let u_ptr = uniq_pool_get();
         let bytes = uniq_bloom_bytes(nblocks);
@@ -180,7 +155,7 @@ pub(crate) unsafe fn sift_uniq_persist_store(
         let u = &mut *u_ptr;
         let sh = &mut u.shard[uniq_shard_of(loc_r, id_r)];
         sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), true);
-        let mut victim: isize = -1;
+        let mut victim = -1isize;
         let mut oldest = u64::MAX;
         for (i, s) in sh.slots.iter().enumerate() {
             if slot_matches(s, loc_r, id_r) {
@@ -207,19 +182,14 @@ pub(crate) unsafe fn sift_uniq_persist_store(
             s.ntags = ntags;
             let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
             s.tick.store(t, Ordering::Relaxed);
-
             ptr::copy_nonoverlapping(bloom.cast::<u8>(), s.words.as_mut_ptr().cast::<u8>(), bytes);
             u.stores.fetch_add(1, Ordering::Relaxed);
         }
         sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_uniq_persist_stats(stores: *mut u64, hits: *mut u64) {
     let u_ptr = uniq_pool_get();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         if !u_ptr.is_null() {
             *stores = (*u_ptr).stores.load(Ordering::Relaxed);

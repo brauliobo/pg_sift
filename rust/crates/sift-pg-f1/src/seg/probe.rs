@@ -1,27 +1,21 @@
-//! Format 1 compact global-order heap probe (`src/col/f1/seg/probe.c` cutover).
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::HostRel;
-use sift_host::SiftError;
-
 use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_DIRTY, SIFT_SEG_KEYED};
+use crate::common::host_out;
 use crate::seg::dead::{cseg_dead_fits_impl, cseg_unit_dead_impl};
 use crate::seg::{GOrdLeafC, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt, sift_r3_cseg_unit_of_sb};
 use crate::table::col::api::{SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4};
 use crate::table::col::gorder::meta::sift_cgord_leaf_ok;
 use crate::table::host_helpers::host_alloc;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostRel;
+use sift_host::SiftError;
 #[repr(C)]
 struct ProbeDead {
     set: bool,
     n: u32,
     dead: *mut u64,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SegmentHeapProbe {
@@ -33,31 +27,22 @@ pub struct SegmentHeapProbe {
     wide: bool,
     two: bool,
 }
-
 unsafe extern "C" {
     static mut sift_col_probe_dead: i64;
 }
-
 use crate::leaf::segment_callbacks::{
     sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel,
     sift_r3_probe_read_key,
 };
-
 #[inline]
 fn seg_keyed(seg: &SiftColSegmentC) -> bool {
     (seg.entry.flags & SIFT_SEG_KEYED) != 0 || seg.entry.format == SIFT_COL_FORMAT_KEYED
 }
-
-/// Rust implementation of `probe_ok` for compact global-order blocks.
-///
-/// # Safety
-/// `seg` and `g` must be valid pointers.
 pub(crate) unsafe fn probe_ok_impl(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let ncols = (*s.schema).ncols;
@@ -71,8 +56,7 @@ pub(crate) unsafe fn probe_ok_impl(
         if d.attno < 1 || !sift_cgord_leaf_ok(s.schema, d) {
             return Ok(false);
         }
-        let mut hatt = 0i16;
-        let mut hrel = 0u32;
+        let (mut hatt, mut hrel) = (0i16, 0u32);
         let ok = host_out(false, |output, err| {
             sift_r3_probe_check_heap(
                 s.index, d.attno, d.col_type, &mut hatt, &mut hrel, output, err,
@@ -85,9 +69,7 @@ pub(crate) unsafe fn probe_ok_impl(
         Ok(ok)
     }
 }
-
 fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<*const ProbeDead, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let seg = pr.seg;
         let s = &*seg;
@@ -119,13 +101,11 @@ fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<*const ProbeDead, S
         Ok(d as *const ProbeDead)
     }
 }
-
 pub(crate) unsafe fn probe_open_impl(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (gr, s) = (&mut *g, &*seg);
         let mut rel = ptr::null_mut();
@@ -160,23 +140,20 @@ pub(crate) unsafe fn probe_open_impl(
         Ok(Box::into_raw(pr).cast())
     }
 }
-
 pub(crate) unsafe fn probe_close_impl(h: *mut c_void) -> Result<(), SiftError> {
-    if h.is_null() {
-        return Ok(());
+    unsafe {
+        if h.is_null() {
+            return Ok(());
+        }
+        let pr = Box::from_raw(h.cast::<SegmentHeapProbe>());
+        sift_r3_probe_close_rel(pr.rel)
     }
-    // SAFETY: `h` was allocated by `Box::into_raw` in `probe_open_impl`.
-    let pr = unsafe { Box::from_raw(h.cast::<SegmentHeapProbe>()) };
-    // SAFETY: closes heap relation.
-    unsafe { sift_r3_probe_close_rel(pr.rel) }
 }
-
 pub(crate) unsafe fn probe_key_impl(
     h: *mut c_void,
     addr: u64,
     key: *mut i64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &*h.cast::<SegmentHeapProbe>();
         let blk = (addr >> 16) as u32;
@@ -201,55 +178,35 @@ pub(crate) unsafe fn probe_key_impl(
         })
     }
 }
-
-/// FFI entrypoint for `probe_ok`.
-///
-/// # Safety
-/// `seg`, `g`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_probe_ok(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `seg` and `g` are valid.
     let ok = unsafe { probe_ok_impl(seg, g, col)? };
     *out = ok;
     Ok(())
 }
-
-/// FFI entrypoint for `probe_open`.
-///
-/// # Safety
-/// `seg`, `g`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_probe_open(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `seg` and `g` are valid.
     let h = unsafe { probe_open_impl(seg, g, col)? };
     *out = h;
     Ok(())
 }
-
-/// # Safety
-/// `h` must be from `sift_rs_probe_open`; `err` must be valid.
 pub unsafe fn sift_rs_probe_close(h: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: `h` is valid.
     unsafe { probe_close_impl(h) }
 }
-
-/// # Safety
-/// `h`, `key`, `out` must be valid pointers.
 pub unsafe fn sift_rs_probe_key(
     h: *mut c_void,
     addr: u64,
     key: *mut i64,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `h` and `key` are valid.
     let ok = unsafe { probe_key_impl(h, addr, key)? };
     *out = ok;
     Ok(())

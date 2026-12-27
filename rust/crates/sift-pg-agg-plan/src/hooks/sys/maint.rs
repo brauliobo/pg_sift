@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: sys maint.
-
 crate::agg_plan_hooks! {
     sys_maint: SysMaintHooks;
     [unsafe ] unsafe fn host_async_request_try(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;

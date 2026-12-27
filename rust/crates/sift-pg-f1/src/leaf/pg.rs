@@ -4,7 +4,6 @@ use sift_abi::{
     PgIndexInfo, PgList, SiftErrBuf, SiftStatus,
 };
 use sift_host::SiftError;
-
 #[inline]
 pub(crate) fn checked<T>((status, value): (SiftStatus, T)) -> Result<T, SiftStatus> {
     if status == SiftStatus::Ok {
@@ -13,7 +12,6 @@ pub(crate) fn checked<T>((status, value): (SiftStatus, T)) -> Result<T, SiftStat
         Err(status)
     }
 }
-
 #[inline]
 pub(crate) fn run<T: Default>(
     call: impl FnOnce(*mut SiftErrBuf) -> (SiftStatus, T),
@@ -24,7 +22,6 @@ pub(crate) fn run<T: Default>(
         status
     })
 }
-
 #[macro_export]
 macro_rules! pg_value {
     ($pair:expr) => {{
@@ -33,12 +30,10 @@ macro_rules! pg_value {
         value
     }};
 }
-
 macro_rules! value_type {
     ($only:ty) => { $only };
     ($($ty:ty),*) => { ($($ty),*) };
 }
-
 macro_rules! leaves {
     (@result $name:ident($($arg:ident: $ty:ty),*) -> ($($out:ident: $ret:ty),*)) => {
         #[inline]
@@ -47,7 +42,6 @@ macro_rules! leaves {
         }
     };
     (@status $name:ident($($arg:ident: $ty:ty),*) -> ($($out:ident: $ret:ty),*)) => {};
-
     ($($(#[$attr:meta])* $kind:ident $name:ident = $symbol:ident($($arg:ident: $ty:ty),*) -> ($($out:ident: $ret:ty),*);)*) => {
         $( $(#[$attr])* leaves!(@$kind $name($($arg: $ty),*) -> ($($out: $ret),*));)*
         pub(crate) mod raw {
@@ -65,7 +59,6 @@ macro_rules! leaves {
         }
     )*}}
 }
-
 macro_rules! queries {
     ($($(#[$attr:meta])* $name:ident = $symbol:ident($($arg:ident: $ty:ty),*) -> ($($out:ident: $ret:ty),*);)*) => {$(
         $(#[$attr])*
@@ -80,7 +73,6 @@ macro_rules! queries {
         }
     )*}
 }
-
 pub(crate) type IndexInfo = (
     *mut c_void,
     *mut c_void,
@@ -127,7 +119,6 @@ pub(crate) type PlannerInfo = (
 pub(crate) type NodeInfo = (i32, u32, u32, *mut c_void, bool, bool, u64, i32, i32, i32);
 pub(crate) type AttributeInfo = (u64, i64, i64, bool, *mut c_void, u64, i64, i64);
 pub(crate) type MaintenanceSettings = (u64, u64, u64, u64, i64, i64, i64, i64, bool, bool);
-
 leaves! {
     status buffer_schema = sift_pg_f1_buffer_schema(index: *mut HostRel) -> (schema: *mut c_void);
     result col_unit_net_rows = sift_pg_f1_col_unit_net_rows(unit: *mut c_void) -> (out_result: u64);
@@ -694,7 +685,6 @@ leaves! {
     result meta_peek_format = sift_pg_f1_meta_peek_format(view: *mut c_void) -> (out_num: i32, out_value: u32);
     result seg_set_xstamp = sift_pg_f1_seg_set_xstamp(ptr: *mut c_void, next: u32) -> ();
 }
-
 queries! {
     release_strategy = sift_pg_f1_release_strategy(strategy: *mut c_void) -> ();
     test_mutant = sift_pg_f1_test_mutant() -> (armed: bool);
@@ -790,7 +780,6 @@ queries! {
     register_kept = sift_pg_f1_register_kept() -> ();
     register_lookup = sift_pg_f1_register_lookup() -> ();
     register_sets = sift_pg_f1_register_sets() -> ();
-
     isolation_flags = sift_pg_f1_isolation_flags() -> (out_result: u64, out_no_heapfree: bool, out_ignore_tombs: bool, out_ignore_stamp: bool, out_open_all: bool);
     c_dvec_open_try = sift_pg_f1_c_dvec_open_try() -> (out_result: *mut c_void);
     vis = sift_pg_f1_vis(src_ptr: *mut c_void) -> ();

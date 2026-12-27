@@ -1,8 +1,8 @@
-//! Thin FFI shims bridging `dims.c`, `ent.c`, and `slot.c` algorithms to
-//! `#![forbid(unsafe_code)]` `sift-f2-scope-store::{dims_decode, ent_slot_alg}`.
-
+use crate::f2::cube::abi::SiftScopeTailC;
+use crate::scope::store::list::lineage::opt_some_slice;
+use crate::scope::store::map_cells::CSiftStrCell;
+use crate::scope::store::state::opt_slice;
 use core::slice;
-
 use sift_f2_scope_store::dims_decode::{
     decode_arr_flags_coded, decode_dict_dim_coded_rows, decode_int_dim_rows,
     decode_key_exists_rows, match_flag_bits, slab_arr_flags_tags_exact, slab_dict_tags_exact,
@@ -14,16 +14,6 @@ use sift_f2_scope_store::ent_slot_alg::{
     rewrite_overflow_nulls, select_tail_ring_topk, u16_in_sorted,
 };
 use sift_f2_scope_store::over_exec::scale_time;
-
-use crate::f2::cube::abi::SiftScopeTailC;
-use crate::scope::store::list::lineage::opt_some_slice;
-use crate::scope::store::map_cells::CSiftStrCell;
-use crate::scope::store::state::opt_slice;
-
-/// Decodes integer dimension values for full or `at`-selected rows (`decode_int_dim`).
-///
-/// # Safety
-/// `vals`, `nulls` must span `nr`; `at` (if non-null) and `out` must span `nsel`.
 pub(crate) unsafe fn sift_rs_f2b_decode_int_dim(
     vals: *const i64,
     nulls: *const bool,
@@ -35,7 +25,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_int_dim(
     if nsel == 0 {
         return;
     }
-    // SAFETY: caller provides valid slices for `nr` and `nsel`.
     unsafe {
         decode_int_dim_rows(
             opt_slice(vals, nr as usize),
@@ -45,11 +34,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_int_dim(
         );
     }
 }
-
-/// Decodes dictionary-coded dimension rows using `cmap` (`decode_dict_dim`).
-///
-/// # Safety
-/// `codes`/`nulls` span `nr`; `cmap` spans `ndict`; `at` (if non-null) and `out` span `nsel`.
 pub(crate) unsafe fn sift_rs_f2b_decode_dict_coded(
     codes: *const u32,
     nulls: *const bool,
@@ -63,7 +47,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_dict_coded(
     if nsel == 0 {
         return;
     }
-    // SAFETY: caller provides valid slices.
     unsafe {
         decode_dict_dim_coded_rows(
             opt_slice(codes, nr as usize),
@@ -74,11 +57,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_dict_coded(
         );
     }
 }
-
-/// Decodes key-exists dimension rows (`decode_key_exists_dim`).
-///
-/// # Safety
-/// `kp` and optional `pnl` span `nr`; `at` (if non-null) and `out` span `nsel`.
 pub(crate) unsafe fn sift_rs_f2b_decode_key_exists(
     kp: *const bool,
     pnl: *const bool,
@@ -90,7 +68,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_key_exists(
     if nsel == 0 {
         return;
     }
-    // SAFETY: caller provides valid slices.
     unsafe {
         decode_key_exists_rows(
             opt_slice(kp, nr as usize),
@@ -100,11 +77,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_key_exists(
         );
     }
 }
-
-/// Matches a string against up to 3 flag strings (`match_flag_bits`).
-///
-/// # Safety
-/// Non-null pointers must be valid for their respective lengths.
 pub(crate) unsafe fn sift_rs_f2b_match_flag_bits(
     s: *const u8,
     len: u32,
@@ -112,7 +84,6 @@ pub(crate) unsafe fn sift_rs_f2b_match_flag_bits(
     flen: *const u32,
     nf: u8,
 ) -> u8 {
-    // SAFETY: caller passes valid flag arrays of length `nf <= 3`.
     unsafe {
         let target = opt_slice(s, len as usize);
         let nf_u = usize::from(nf).min(3);
@@ -126,11 +97,6 @@ pub(crate) unsafe fn sift_rs_f2b_match_flag_bits(
         match_flag_bits(target, &flags[..nf_u])
     }
 }
-
-/// Decodes `ARR_FLAGS` dimension rows from coded elements (`decode_arr_flags_dim`).
-///
-/// # Safety
-/// All non-null pointers must span their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_coded(
     eoff: *const u32,
@@ -147,7 +113,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_coded(
     if nsel == 0 {
         return;
     }
-    // SAFETY: caller provides valid slices.
     unsafe {
         decode_arr_flags_coded(
             slice::from_raw_parts(eoff, (nr as usize) + 1),
@@ -159,11 +124,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_coded(
         );
     }
 }
-
-/// Decodes `ARR_FLAGS` dimension rows from raw `SiftStrCell` elements (`decode_arr_flags_dim`).
-///
-/// # Safety
-/// All non-null pointers must span their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
     eoff: *const u32,
@@ -180,7 +140,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
     if nsel == 0 {
         return;
     }
-    // SAFETY: caller provides valid slices.
     unsafe {
         let eo = slice::from_raw_parts(eoff, (nr as usize) + 1);
         let cs = opt_slice(cells, ne as usize);
@@ -209,20 +168,9 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
         }
     }
 }
-
-/// Checks `DICT` slab tag exactness (`dim_slab_exact`).
-///
-/// # Safety
-/// `tags` must span `nrows` when non-null.
 pub(crate) unsafe fn sift_rs_f2b_dim_slab_dict_exact(tags: *const u8, nrows: u32) -> bool {
-    // SAFETY: `tags` spans `nrows`.
     slab_dict_tags_exact(unsafe { opt_slice(tags, nrows as usize) })
 }
-
-/// Checks `ARR_FLAGS` slab parent and element tag exactness (`dim_slab_exact`).
-///
-/// # Safety
-/// `estart` spans `nrows + 1`; optional `ptags` spans `nrows`; optional `etags` spans `estart[nrows]`.
 pub(crate) unsafe fn sift_rs_f2b_dim_slab_arr_exact(
     nrows: u32,
     estart: *const u32,
@@ -232,7 +180,6 @@ pub(crate) unsafe fn sift_rs_f2b_dim_slab_arr_exact(
     if nrows == 0 {
         return true;
     }
-    // SAFETY: slices valid for their declared ranges.
     unsafe {
         let es = slice::from_raw_parts(estart, (nrows as usize) + 1);
         let ne = es[nrows as usize] as usize;
@@ -244,26 +191,15 @@ pub(crate) unsafe fn sift_rs_f2b_dim_slab_arr_exact(
         )
     }
 }
-
-/// Checks key-exists selectivity across granule zones (`sift_f2s_dim_key_exists_selective`).
-///
-/// # Safety
-/// `nrows` and `zflags` must span `n`.
 pub(crate) unsafe fn sift_rs_f2b_dim_kex_selective(
     nrows: *const u16,
     zflags: *const u32,
     n: u32,
 ) -> bool {
-    // SAFETY: `nrows` and `zflags` span `n`.
     unsafe {
         zones_key_exists_selective(opt_slice(nrows, n as usize), opt_slice(zflags, n as usize))
     }
 }
-
-/// Top-K newest-row selector for `src_tail_ring` (`ent.c`).
-///
-/// # Safety
-/// `vals` and `nulls` span `nrows`; `out` spans at least `max`.
 pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
     vals: *const i64,
     nulls: *const u8,
@@ -271,7 +207,6 @@ pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
     max: u32,
     out: *mut SiftScopeTailC,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nrows == 0 || max == 0 {
             return 0;
@@ -292,18 +227,12 @@ pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
         n as u32
     }
 }
-
-/// Filters non-null members, sorts ascending, and deduplicates (`src_runs` in `ent.c`).
-///
-/// # Safety
-/// `vals`/`nulls` span `n`; `out` spans at least `n`.
 pub(crate) unsafe fn sift_rs_f2b_dedup_nonnull_i64(
     vals: *const i64,
     nulls: *const u8,
     n: u32,
     out: *mut i64,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 {
             return 0;
@@ -315,34 +244,17 @@ pub(crate) unsafe fn sift_rs_f2b_dedup_nonnull_i64(
         uniq.len() as u32
     }
 }
-
-/// Scales `n` timestamps in place by `unit` (`scaled_ints` in `ent.c`).
-///
-/// # Safety
-/// `vals` must span `n` writable `i64`s.
 pub(crate) unsafe fn sift_rs_f2b_scale_i64_inplace(vals: *mut i64, n: u32, unit: i64) {
     if unit == 1 || n == 0 || vals.is_null() {
         return;
     }
-    // SAFETY: `vals` spans `n`.
     for v in unsafe { slice::from_raw_parts_mut(vals, n as usize) } {
         *v = scale_time(*v, unit);
     }
 }
-
-/// Binary-searches sorted `u16` row array (`sift_f2s_has_row` in `ent.c`).
-///
-/// # Safety
-/// `rows` must span `n` when non-null.
 pub(crate) unsafe fn sift_rs_f2b_has_u16_row(rows: *const u16, n: u32, row: u32) -> bool {
-    // SAFETY: `rows` spans `n`.
     u16_in_sorted(unsafe { opt_slice(rows, n as usize) }, row)
 }
-
-/// Marks dead-row flags from sorted ordinals (`decode_flag_dead` in `ent.c`).
-///
-/// # Safety
-/// `ords` spans `nd`; `flags` spans `nrows`.
 pub(crate) unsafe fn sift_rs_f2b_mark_dead_flags(
     ords: *const u16,
     nd: u32,
@@ -352,7 +264,6 @@ pub(crate) unsafe fn sift_rs_f2b_mark_dead_flags(
     if nrows == 0 {
         return;
     }
-    // SAFETY: slices valid for declared counts.
     unsafe {
         mark_dead_flags(
             opt_slice(ords, nd as usize),
@@ -360,11 +271,6 @@ pub(crate) unsafe fn sift_rs_f2b_mark_dead_flags(
         );
     }
 }
-
-/// Rewrites overflow-chunk measure nulls (`decode_sel` in `ent.c`).
-///
-/// # Safety
-/// `orig_null`/`out` span `nsel`; `tags` spans `nrows`; optional `at` spans `nsel`.
 pub(crate) unsafe fn sift_rs_f2b_rewrite_overflow_nulls(
     orig_null: *const u8,
     tags: *const u8,
@@ -376,7 +282,6 @@ pub(crate) unsafe fn sift_rs_f2b_rewrite_overflow_nulls(
     if nsel == 0 {
         return;
     }
-    // SAFETY: slices valid for declared counts.
     unsafe {
         rewrite_overflow_nulls(
             opt_slice(orig_null, nsel as usize),
@@ -386,8 +291,6 @@ pub(crate) unsafe fn sift_rs_f2b_rewrite_overflow_nulls(
         );
     }
 }
-
-/// Exact C ABI descriptor for one `LeafShapeAcc` update (`include_zone` / `sift_f2s_leaf_shape`).
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CLeafShapeAcc {
     pub nrows: u64,
@@ -403,9 +306,6 @@ pub struct CLeafShapeAcc {
     pub absent: bool,
     pub pad: u32,
 }
-
-/// Folds one granule zone into `acc` (`include_zone` / `sift_f2s_leaf_shape`).
-///
 pub(crate) fn sift_rs_f2b_leaf_shape_step(
     a: &mut CLeafShapeAcc,
     nrows: u32,
@@ -446,11 +346,6 @@ pub(crate) fn sift_rs_f2b_leaf_shape_step(
     a.present = cur.present;
     a.absent = cur.absent;
 }
-
-/// Binary-searches `SiftF2ScopeSlot` array by `base` (`sift_f2s_slot_of` in `slot.c`).
-///
-/// # Safety
-/// `slots_base` must point to `n` elements of stride `slot_stride`; optional `slot_order` spans `n`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
     slots_base: *const u8,
@@ -464,7 +359,6 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
     slot_idx_out: &mut u32,
     phys_g_out: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 || slots_base.is_null() {
             return false;
@@ -476,7 +370,6 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
         };
         let found = bisect_slot_range(n as usize, gidx, |mid| {
             let idx = ord.map_or(mid, |o| o[mid] as usize);
-
             let p = slots_base.add(idx * slot_stride);
             let base = p.add(base_off).cast::<u32>().read();
             let ng = p.add(ng_off).cast::<u32>().read();
@@ -487,18 +380,12 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
             Some((idx, pg)) => {
                 *slot_idx_out = idx as u32;
                 *phys_g_out = pg;
-
                 true
             }
             None => false,
         }
     }
 }
-
-/// Extracts replaced row ordinals for granule `g` (`granule_excl_mode` in `slot.c`).
-///
-/// # Safety
-/// `replaced` spans `nreplaced`; `out` spans `cap`.
 pub(crate) unsafe fn sift_rs_f2b_extract_replaced_rows(
     replaced: *const u64,
     nreplaced: u32,
@@ -506,7 +393,6 @@ pub(crate) unsafe fn sift_rs_f2b_extract_replaced_rows(
     out: *mut u16,
     cap: u32,
 ) -> u32 {
-    // SAFETY: slices valid for declared lengths.
     unsafe {
         extract_replaced_granule_rows(
             opt_slice(replaced, nreplaced as usize),
@@ -515,11 +401,6 @@ pub(crate) unsafe fn sift_rs_f2b_extract_replaced_rows(
         ) as u32
     }
 }
-
-/// Matches scope measure leaves to a 0-dim preagg cube (`sift_f2s_preagg_single_day` in `slot.c`).
-///
-/// # Safety
-/// `scope_phys`/`out_idx` span `nmeas`; `cube_leaves` spans `ncube_meas`.
 pub(crate) unsafe fn sift_rs_f2b_match_single_day_meas(
     scope_phys: *const i32,
     nmeas: u32,
@@ -527,7 +408,6 @@ pub(crate) unsafe fn sift_rs_f2b_match_single_day_meas(
     ncube_meas: u32,
     out_idx: *mut i32,
 ) -> bool {
-    // SAFETY: slices valid for declared counts.
     unsafe {
         match_single_day_measures(
             opt_slice(scope_phys, nmeas as usize),

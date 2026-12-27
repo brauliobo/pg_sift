@@ -1,21 +1,4 @@
-//! Live C-ABI cutover for `src/col/f1/store_ops.c` (metadata, schema, stats, open, close).
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::col::{
-    SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F8,
-    SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_OTHER,
-};
-use sift_abi::pg::{
-    BOOLOID, BPCHAROID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID,
-    NAMEOID, NUMERICOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
-};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+use crate::abi::consts_shared::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
 use crate::abi::src::{SiftAggInputC, SiftF1SrcC};
 use crate::abi::ws::{
     CASHOID, JSON_LEAF_ATTR_BASE, PG_ENUM_TYPE_KIND, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64,
@@ -33,55 +16,58 @@ use crate::abi::ws::{
     rd_super, rel_tuples, sift_r3_mcxt_switch, src_open_mid_try, src_open_post_try,
     src_open_pre_try, srcfold_bounds_try, store_ops_register, table_relation_size_try,
 };
+use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{err_from_buf, invariant_err};
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::reader::f1_idx_open_keys_impl;
 use crate::store_run::elem::f1_elems_new_impl;
-use crate::store_run::member::f1_member_new_impl;
-use crate::store_run::member::sift_f1_member_bind;
-use crate::store_run::member::sift_f1_member_leaf;
-use crate::store_run::member::sift_f1_member_text;
+use crate::store_run::member::{
+    f1_member_new_impl, sift_f1_member_bind, sift_f1_member_leaf, sift_f1_member_text,
+};
 use crate::store_run::prune::f1_src_prune_begin_impl;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
-
-use crate::abi::consts_shared::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::col::{
+    SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F8,
+    SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_OTHER,
+};
+use sift_abi::pg::{
+    BOOLOID, BPCHAROID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID,
+    NAMEOID, NUMERICOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SIFT_AGG_JTYPE_VATT: c_int = SIFT_AGG_JVIRT_VATT;
 use crate::abi::consts_shared::{SIFT_AGG_JHELD_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JTEXT_VATT};
-
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-
 #[inline]
 const fn vatt_is_json(att: c_int) -> bool {
     att >= SIFT_AGG_JVIRT_VATT
 }
-
 #[inline]
 const fn vatt_leaf(att: c_int) -> c_int {
     (att - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN
 }
-
 #[inline]
 const fn vatt_is_presence(att: c_int) -> bool {
     att >= SIFT_AGG_JPRES_VATT && att < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN
 }
-
 #[inline]
 const fn vatt_is_held(att: c_int) -> bool {
     att >= SIFT_AGG_JHELD_VATT && att < SIFT_AGG_JHELD_VATT + SIFT_AGG_JVIRT_SPAN
 }
-
 #[inline]
 const fn vatt_is_type(att: c_int) -> bool {
     (att >= SIFT_AGG_JTYPE_VATT && att < SIFT_AGG_JTEXT_VATT) || vatt_is_presence(att)
 }
-
 #[inline]
 const fn attno_found(att: c_int) -> c_int {
     if att <= -2 { -2 - att } else { -1 }
 }
-
 #[inline]
 const fn vec_class(vt: c_int) -> c_int {
     (match vt as u32 {
@@ -94,7 +80,6 @@ const fn vec_class(vt: c_int) -> c_int {
         _ => 0,
     }) as c_int
 }
-
 #[inline]
 fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     if att < JSON_LEAF_ATTR_BASE || vatt_is_json(att) {
@@ -104,20 +89,13 @@ fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     if idx < 0 || idx >= lay.nleaves {
         return ptr::null();
     }
-    // SAFETY: `idx` is in bounds of `lay.leaf`.
     unsafe { lay.leaf.add(idx as usize) }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_att_leaf`.
-///
-/// # Safety
-/// `lay` must be a valid `SiftSrcLayout*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_att_leaf(
     lay: *const SiftSrcLayoutC,
     att: c_int,
 ) -> *const SiftSrcLeafC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lay_ref = &*lay;
         if att >= JSON_LEAF_ATTR_BASE {
@@ -148,13 +126,7 @@ pub unsafe extern "C" fn sift_f1_att_leaf(
         found
     }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_att_expr`.
-///
-/// # Safety
-/// `lay` must be a valid `SiftSrcLayout*`.
 pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let exprs = (*lay).attexprs;
         let len = list_length(exprs.cast());
@@ -165,19 +137,12 @@ pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut c
         }
     }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_att_heap_column`.
-///
-/// # Safety
-/// `lay` must be a valid `SiftSrcLayout*`.
 pub unsafe fn sift_f1_att_heap_column(lay: *const SiftSrcLayoutC, att: c_int) -> i16 {
-    // SAFETY: `lay` is valid.
-    let e = unsafe { sift_f1_att_expr(lay, att) };
-    // SAFETY: inspects PG `NodeTag` and `Var.varattno`.
-    unsafe { expr_var_attno(e) }
+    unsafe {
+        let e = sift_f1_att_expr(lay, att);
+        expr_var_attno(e)
+    }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_reader_of`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const c_void {
     if is_table {
@@ -186,15 +151,10 @@ pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const c_void {
         f1_idx_reader_ptr()
     }
 }
-
-/// Direct C-ABI export of `sift_f1_store_ops_init`.
 pub fn sift_f1_store_ops_init() {
-    // SAFETY: registers static `f1_store_ops` during `_PG_init`.
     unsafe { store_ops_register() };
 }
-
 fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let e = sift_f1_att_expr(lay, att);
         let l = doc_leaf(lay, att);
@@ -211,31 +171,25 @@ fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
         Ok(base)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_att_typid(
     lay: *const SiftSrcLayoutC,
     att: c_int,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let t = unsafe { att_typid_impl(&*lay, att)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = t };
-    Ok(())
+    unsafe {
+        let t = att_typid_impl(&*lay, att)?;
+        *out = t;
+        Ok(())
+    }
 }
-
 #[inline]
 fn is_text_type(typid: u32) -> bool {
     matches!(typid, TEXTOID | VARCHAROID | BPCHAROID | NAMEOID)
 }
-
 #[inline]
 fn elem_list(l: &SiftSrcLeafC) -> bool {
     l.parent >= 0 || (l.kind == SCL_ARRAY && l.path.is_null())
 }
-
 fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     let mut found: *const SiftSrcLeafC = ptr::null();
     for l in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) } {
@@ -255,7 +209,6 @@ fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     }
     found
 }
-
 fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError> {
     let base = get_base_type_try(typid)?;
     if base == FLOAT4OID || base == FLOAT8OID {
@@ -287,7 +240,6 @@ fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError> {
     );
     Ok(ok_ty && (l.vtype == SCV_I32 || l.vtype == SCV_I64))
 }
-
 fn leaf_serves(l: &SiftSrcLeafC, typid: u32, cls: c_int) -> Result<bool, SiftError> {
     if l.wide || l.arrhead {
         return Ok((cls as u32) == SAGG_C_DATUM && !l.noimage && l.vtype == SCV_CODE);
@@ -302,57 +254,44 @@ fn leaf_serves(l: &SiftSrcLeafC, typid: u32, cls: c_int) -> Result<bool, SiftErr
         _ => false,
     })
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_owns_rel(
     relid: u32,
     is_table: bool,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates catalog lookup via `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_host_try(err, |eb| f1_owns_rel_try(relid, is_table, out, eb)) }
 }
-
 fn with_f1_rel<T>(
     relid: u32,
     is_table: bool,
     f: impl FnOnce(&SiftF1RelC) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let mut r = SiftF1RelC {
-        rel: ptr::null_mut(),
-        heap: ptr::null_mut(),
-    };
-    // SAFETY: opens F1 relation via `SIFT_HOST_TRY`.
-    unsafe { f1_rel_open_try(relid, is_table, &mut r) }?;
-    let res = f(&r);
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: always closes relation handle.
-    let close_st = unsafe { f1_rel_close_try(&r, &mut eb) };
-    let val = res?;
-    if !close_st.is_ok() {
-        return Err(err_from_buf(close_st, &eb));
+    unsafe {
+        let mut r = SiftF1RelC {
+            rel: ptr::null_mut(),
+            heap: ptr::null_mut(),
+        };
+        (f1_rel_open_try(relid, is_table, &mut r))?;
+        let res = f(&r);
+        let mut eb = SiftErrBuf::zeroed();
+        let close_st = f1_rel_close_try(&r, &mut eb);
+        let val = res?;
+        if !close_st.is_ok() {
+            return Err(err_from_buf(close_st, &eb));
+        }
+        Ok(val)
     }
-    Ok(val)
 }
-
 fn pg_alloc_typed<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
-    // SAFETY: allocates `n` elements in CurrentMemoryContext.
     Ok(unsafe { pg_alloc(ptr::null_mut(), n * size_of::<T>(), 8, zero)? } as *mut T)
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_schema(
     relid: u32,
     is_table: bool,
     out: *mut SiftStoreSchemaC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         with_f1_rel(relid, is_table, |r| {
             let rd = sift_f1_reader_of(is_table);
@@ -410,7 +349,6 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 has_jsonb |= sa.is_jsonb;
                 *atts.add((a - 1) as usize) = sa;
             }
-            // leaf_map
             let nleaves = lay.nleaves as usize;
             let sc = pg_alloc(ptr::null_mut(), size_of::<SiftColSchema>(), 8, true)?
                 as *mut SiftColSchema;
@@ -427,11 +365,9 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 pg_alloc_typed::<c_int>(nleaves.max(1), false)?,
                 pg_alloc_typed::<u8>(nleaves.max(1), true)?,
             );
-
             ptr::write_bytes(first, 0xFF, natts + 1);
             (*sc).ncols = lay.nleaves;
             (*sc).cols = cols;
-
             for (i, l) in sift_pg_base::guard::opt_slice(lay.leaf, nleaves)
                 .iter()
                 .enumerate()
@@ -487,13 +423,11 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                     let nm = get_attname_try(relid, l.attno as i16)?;
                     cd.name = nm;
                     let ai = l.attno as usize;
-
                     let f = *first.add(ai);
                     let fi = if f < 0 { i as c_int } else { f };
                     *first.add(ai) = fi;
                     *span.add(ai) = (i as c_int) - fi + 1;
                 }
-
                 *cols.add(i) = cd;
                 *kinds.add(i) = ck as c_int;
             }
@@ -502,7 +436,6 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 let fam = att_opfamily_try(typid)?;
                 *family.add(a) = fam;
             }
-
             *out = SiftStoreSchemaC {
                 natts: lay.natts,
                 is_table,
@@ -515,23 +448,18 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 leaf_kinds: kinds,
                 leaf_hints: hints,
             };
-
             Ok(())
         })?;
         *ok_out = true;
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_stats(
     relid: u32,
     is_table: bool,
     out: *mut SiftStoreStatsC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         with_f1_rel(relid, is_table, |r| {
             let mut st_src: SiftSrcStatsC = core::mem::zeroed();
@@ -555,16 +483,12 @@ pub(crate) unsafe fn sift_rs_f1_stats(
                 row_frac: st_src.row_frac,
                 pad_32: 0,
             };
-
             Ok(())
         })?;
         *ok_out = true;
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_leaf_holds(
     relid: u32,
     is_table: bool,
@@ -572,7 +496,6 @@ pub unsafe fn sift_rs_f1_leaf_holds(
     cls: c_int,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let holds = with_f1_rel(relid, is_table, |r| {
             let rd = sift_f1_reader_of(is_table);
@@ -609,12 +532,10 @@ pub unsafe fn sift_rs_f1_leaf_holds(
         Ok(())
     }
 }
-
-pub(crate) mod open;
-
 pub mod batch;
 pub mod elem;
 pub mod member;
+pub(crate) mod open;
 pub mod par;
 pub mod prune;
 pub mod sel;

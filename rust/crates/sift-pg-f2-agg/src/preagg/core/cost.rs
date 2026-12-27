@@ -1,17 +1,3 @@
-//! Physical cost model pricing for `preagg_cost.c` Rust cutover.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_SUM_DISTINCT};
-use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST};
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::preagg::cost_model::{
-    MapCostShareIn, PriceCubeBaseIn, ScaledCubeStats, compute_map_cost_shares,
-    price_matched_cube_base, scale_preagg_cube_stats, stored_equiv_rows_calc,
-};
-
 use super::abi::{
     AGG_REFUSE_COST, AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_NONE, AGG_REFUSE_SERIALIZABLE,
     CSiftDerivedPreaggCost, CSiftMapCubeCoverage, CSiftPreaggCostInput, CSiftPreaggCubeStats,
@@ -35,11 +21,20 @@ use super::host::{
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dim;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_SUM_DISTINCT};
+use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST};
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::preagg::cost_model::{
+    MapCostShareIn, PriceCubeBaseIn, ScaledCubeStats, compute_map_cost_shares,
+    price_matched_cube_base, scale_preagg_cube_stats, stored_equiv_rows_calc,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_scope::preagg::meta::{
     SiftPreaggCubeMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost,
 };
-
 fn scale_cube_stats(
     facts: &PreaggCostMemo,
     def: &CSiftPreaggIndexSpec,
@@ -81,7 +76,6 @@ fn scale_cube_stats(
         };
     }
 }
-
 fn stored_equiv(
     spec: &CSiftAggSpec,
     cube: &CSiftPreaggCubeDesc,
@@ -92,7 +86,6 @@ fn stored_equiv(
     match_frac: f64,
     row_elems: f64,
 ) -> f64 {
-    // SAFETY: reads `spec.agg[0..naggs]` and pure C math helpers.
     unsafe {
         let row_work = sift_preagg_elem_raw_budget(1, match_frac, row_elems);
         let mut has_dist = false;
@@ -114,7 +107,6 @@ fn stored_equiv(
         )
     }
 }
-
 #[inline]
 fn cm_row_elems(cm: &SiftPreaggCubeMeta) -> f64 {
     if cm.elem_count > 0 && cm.member_row_count > 0 {
@@ -123,7 +115,6 @@ fn cm_row_elems(cm: &SiftPreaggCubeMeta) -> f64 {
         0.0
     }
 }
-
 unsafe fn refuse_cand(
     cand: &CSiftRefusalCandidate,
     why: u32,
@@ -131,10 +122,8 @@ unsafe fn refuse_cand(
     of_shape: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: delegates to shared `refuse_preagg_cand`.
     unsafe { refuse_preagg_cand(cand, why, relname, of_shape, err) };
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn price_matched_cube(
     index: *mut HostRel,
@@ -153,7 +142,6 @@ unsafe fn price_matched_cube(
     cost: &mut CSiftDerivedPreaggCost,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: guarded PG calls and pure Rust cost math.
     unsafe {
         let ku = matched_cube as usize;
         let cube = &def.plan.cube[ku];
@@ -253,7 +241,6 @@ unsafe fn price_matched_cube(
         }
     }
 }
-
 struct PreaggCostWork {
     local: PreaggCostMemo,
     cost: CSiftDerivedPreaggCost,
@@ -263,9 +250,7 @@ struct PreaggCostWork {
     pre_matched: bool,
     can_prune: bool,
 }
-
 unsafe fn init_work(index: *mut HostRel, rows: f64, err: *mut SiftErrBuf) -> PreaggCostWork {
-    // SAFETY: guarded rel info.
     let ri = unsafe { pg_rel_info(index, false, err) };
     PreaggCostWork {
         local: PreaggCostMemo::default(),
@@ -300,7 +285,6 @@ unsafe fn init_work(index: *mut HostRel, rows: f64, err: *mut SiftErrBuf) -> Pre
         can_prune: false,
     }
 }
-
 unsafe fn load_ready_scaled(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -310,7 +294,6 @@ unsafe fn load_ready_scaled(
     route_part: bool,
     err: *mut SiftErrBuf,
 ) -> Option<PreaggCostMemo> {
-    // SAFETY: guarded PG calls.
     unsafe {
         let facts = cost_facts(heap, index, base, &mut w.local, err);
         if has_err(err) || !facts.ready || facts.definition == 0 {
@@ -324,7 +307,6 @@ unsafe fn load_ready_scaled(
         Some(facts)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn prepare_and_match(
     heap: *mut HostRel,
@@ -340,7 +322,6 @@ unsafe fn prepare_and_match(
     map_cov: *mut CSiftMapCubeCoverage,
     err: *mut SiftErrBuf,
 ) -> Option<PreaggCostMemo> {
-    // SAFETY: guarded PG calls.
     unsafe {
         let store = store_open_inner(base.cast(), err);
         return_on_error!(err, None);
@@ -454,7 +435,6 @@ unsafe fn prepare_and_match(
         None
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_preagg_list_cost_inner(
     root: *mut sift_abi::HostPlannerInfo,
@@ -468,7 +448,6 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
     selectivity: f64,
     err: *mut SiftErrBuf,
 ) -> CSiftDerivedPreaggCost {
-    // SAFETY: guarded PG calls.
     unsafe {
         let mut w = init_work(index, rows, err);
         return_on_error!(err, w.cost);
@@ -513,7 +492,6 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
         w.cost
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_preagg_cost_inner(
     heap: *mut HostRel,
@@ -525,13 +503,10 @@ pub(crate) unsafe fn derived_preagg_cost_inner(
     selectivity: f64,
     err: *mut SiftErrBuf,
 ) -> CSiftDerivedPreaggCost {
-    // SAFETY: guarded PG calls.
     unsafe {
         let mut w = init_work(index, rows, err);
         return_on_error!(err, w.cost);
-        let mut hybrid_used = false;
-        let mut matched_cube = 0;
-        let mut residual_frac = 0.0;
+        let (mut hybrid_used, mut matched_cube, mut residual_frac) = (false, 0, 0.0);
         if let Some(facts) = prepare_and_match(
             heap,
             index,
@@ -568,7 +543,6 @@ pub(crate) unsafe fn derived_preagg_cost_inner(
         w.cost
     }
 }
-
 unsafe fn qual_node_constrains_leaf(
     q: *const c_void,
     first: *const c_int,
@@ -578,7 +552,6 @@ unsafe fn qual_node_constrains_leaf(
     if q.is_null() {
         return false;
     }
-    // SAFETY: inspects PG Expr AST via non-throwing node_view.
     unsafe {
         let qv = pg_node_view(q, false);
         if qv.kind == 4 {
@@ -633,7 +606,6 @@ unsafe fn qual_node_constrains_leaf(
         })
     }
 }
-
 unsafe fn ext_has_lookup_dim(
     spec: *const CSiftAggSpec,
     include_range: bool,
@@ -642,7 +614,6 @@ unsafe fn ext_has_lookup_dim(
     if spec.is_null() {
         return false;
     }
-    // SAFETY: `spec` is non-null.
     unsafe {
         let ext = (*spec).ext;
         if ext.is_null() {
@@ -670,7 +641,6 @@ unsafe fn ext_has_lookup_dim(
         false
     }
 }
-
 unsafe fn map_qual_constrains_leaf(
     spec: *const CSiftAggSpec,
     first: *const c_int,
@@ -680,7 +650,6 @@ unsafe fn map_qual_constrains_leaf(
     if target_leaf < 0 || first.is_null() || spec.is_null() {
         return false;
     }
-    // SAFETY: `spec` is non-null.
     unsafe {
         if ext_has_lookup_dim(spec, true, Some((first, natt, target_leaf))) {
             return true;
@@ -701,12 +670,9 @@ unsafe fn map_qual_constrains_leaf(
         false
     }
 }
-
 unsafe fn map_has_lookup_dim(spec: *const CSiftAggSpec) -> bool {
-    // SAFETY: delegates to `ext_has_lookup_dim`.
     unsafe { ext_has_lookup_dim(spec, false, None) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_map_preagg_cost_inner(
     heap: *mut HostRel,
@@ -718,7 +684,6 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
     selectivity: f64,
     err: *mut SiftErrBuf,
 ) -> CSiftDerivedPreaggCost {
-    // SAFETY: guarded PG calls.
     unsafe {
         let mut w = init_work(index, rows, err);
         return_on_error!(err, w.cost);
@@ -747,10 +712,8 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
         };
         let def = &*(facts.definition as *const CSiftPreaggIndexSpec);
         let cube = &def.plan.cube[matched_cube as usize];
-        let mut sc = ptr::null();
-        let mut first = ptr::null();
-        let mut base_nkey = 0;
-        let mut base_keys = ptr::null();
+        let (mut sc, mut first, mut base_nkey, mut base_keys) =
+            (ptr::null(), ptr::null(), 0, ptr::null());
         sift_pg_pp_rel_schema(
             if (*spec).is_table {
                 base.cast()

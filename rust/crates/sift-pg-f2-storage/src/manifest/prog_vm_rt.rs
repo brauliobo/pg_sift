@@ -1,25 +1,3 @@
-//! Format 2 build progress, census/UX, XLog/RMGR orchestration, and `SIFT_TESTING`
-//! SQL helpers migrated out of `core_f2_prog_vm_pg.c`, `core_f2_mf_xlog_pg.c`,
-//! `core_f2_io_leaf_pg.c`, and `core_f2_prim_sweep_pg.c`.
-
-use crate::manifest::core_f2::Cf2Allocset;
-use crate::manifest::core_f2::Cf2MetaRead;
-use crate::manifest::core_f2::Cf2OpenDesc;
-use crate::manifest::core_f2::Cf2Options;
-use crate::manifest::core_f2::Cf2QualifiedName;
-use crate::manifest::core_f2::Cf2ReadGranule;
-use crate::manifest::core_f2::Cf2ScopeCount;
-use crate::manifest::core_f2::PeekReport;
-use crate::manifest::core_f2::PeekSwitchContext;
-use core::cell::Cell;
-use core::ffi::{c_char, c_int};
-use core::ptr;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
-use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_host::SiftError;
-
 use super::core_walk_meta::sift_rs_f2_codec_class;
 use super::pg_io::{pg_call_res, rel_nblocks};
 use crate::f2::storage::meta::ux::{
@@ -32,28 +10,32 @@ use crate::host::{
     sift_progress_begin, sift_progress_build_phase, sift_progress_build_rows, sift_progress_end,
     sift_progress_phase, sift_progress_phase_total, sift_progress_step,
 };
-use crate::manifest::core_f2::GetCurrentTimestamp;
-use crate::manifest::core_f2::MemoryContextDelete;
-use crate::manifest::core_f2::cf2_env_flags;
-use crate::manifest::core_f2::cf2_rel_flags;
-use crate::manifest::core_f2::is_parallel_worker;
-use crate::manifest::core_f2::pgstat_progress_end_command;
-use crate::manifest::core_f2::pgstat_progress_parallel_incr_param;
-use crate::manifest::core_f2::pgstat_progress_start_command;
-use crate::manifest::core_f2::pgstat_progress_update_multi_param;
-use crate::manifest::core_f2::pgstat_progress_update_param;
-use crate::manifest::core_f2::sift_build_heap_total;
+use crate::manifest::core_f2::{
+    Cf2Allocset, Cf2MetaRead, Cf2OpenDesc, Cf2Options, Cf2QualifiedName, Cf2ReadGranule,
+    Cf2ScopeCount, PeekReport, PeekSwitchContext,
+};
+use crate::manifest::core_f2::{
+    GetCurrentTimestamp, MemoryContextDelete, cf2_env_flags, cf2_rel_flags, is_parallel_worker,
+    pgstat_progress_end_command, pgstat_progress_parallel_incr_param,
+    pgstat_progress_start_command, pgstat_progress_update_multi_param,
+    pgstat_progress_update_param, sift_build_heap_total,
+};
+use core::cell::Cell;
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
+use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_host::SiftError;
+use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::format_ux::{
     sift_ux_build_line, sift_ux_maintain_line, sift_ux_should_emit_build,
     sift_ux_should_emit_timing, sift_ux_vacuum_line,
 };
-
 const CENSUS_SAMPLE_PARTS: u64 = 16;
 const SIFT_UX_LINE: usize = 256;
 use crate::abi::consts::SIFT_JOB_NONE;
 use crate::f2::consts::{SIFT_F2_PHASE_SAMPLE, SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_SCOPE};
 use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
-
 /* PG commands/progress.h constants */
 use crate::abi::consts::{
     PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_CREATEIDX_TUPLES_TOTAL,
@@ -71,13 +53,11 @@ const PROGRESS_VACUUM_NUM_DEAD_ITEM_IDS: c_int = 7;
 const PROGRESS_VACUUM_INDEXES_TOTAL: c_int = 8;
 const PROGRESS_VACUUM_INDEXES_PROCESSED: c_int = 9;
 const PROGRESS_VACUUM_PHASE_SCAN_HEAP: i64 = 1;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2RowTicker {
     pub pending: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2Trace {
@@ -89,7 +69,6 @@ pub struct CSiftF2Trace {
     pub census: bool,
     pub _pad: [u8; 6],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2TableTrace {
@@ -97,13 +76,10 @@ pub struct CSiftF2TableTrace {
     pub parts_before: u64,
     pub bytes_before: u64,
 }
-
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
-
 thread_local! {
     static VACUUM_TOTAL_BLOCKS: Cell<u32> = const { Cell::new(0) };
 }
-
 fn pg_ereport(lvl: u32, msg: *const c_char, detail: *const c_char, hint: *const c_char) {
     let mut a = PeekReport {
         n0: lvl,
@@ -113,9 +89,7 @@ fn pg_ereport(lvl: u32, msg: *const c_char, detail: *const c_char, hint: *const 
     };
     unsafe { a.read() };
 }
-
 /* ---- Progress, Census & UX exports ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
     pg_call_res(index, || {
@@ -128,12 +102,10 @@ pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
         })
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_codec_class(ref_ptr: *const CSiftChunkRef) -> u32 {
     unsafe { sift_rs_f2_codec_class((*ref_ptr).enc) }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_progress_phase(phase: c_int) {
     unsafe {
@@ -145,7 +117,6 @@ pub extern "C" fn sift_f2_progress_phase(phase: c_int) {
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut HostRel) {
     unsafe {
@@ -155,7 +126,6 @@ pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut HostRel) {
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_progress_parts(index: *mut HostRel, rows: u64, parts: c_int) {
     unsafe {
@@ -180,7 +150,6 @@ pub unsafe extern "C" fn sift_f2_progress_parts(index: *mut HostRel, rows: u64, 
         pgstat_progress_update_multi_param(if is_part { 3 } else { 5 }, idx.as_ptr(), val.as_ptr());
     }
 }
-
 pub unsafe fn sift_f2_progress_part_done(index: *mut HostRel, rows: u64) {
     unsafe {
         sift_progress_build_rows(rows as u32);
@@ -190,7 +159,6 @@ pub unsafe fn sift_f2_progress_part_done(index: *mut HostRel, rows: u64) {
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_progress_rows_flush(t: *mut CSiftF2RowTicker) {
     unsafe {
@@ -200,39 +168,38 @@ pub unsafe extern "C" fn sift_f2_progress_rows_flush(t: *mut CSiftF2RowTicker) {
         (*t).pending = 0;
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut HostRel) {
-    sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
-    if (unsafe { cf2_rel_flags(heap) }.n0 & 256) == 0 {
-        pg_call_res(index, || {
-            let mut a = pg_leaf!(Cf2ScopeCount; p0: index);
-            unsafe { a.try_call() }?;
-            let idx = [
-                PROGRESS_CREATEIDX_PARTITIONS_TOTAL,
-                PROGRESS_CREATEIDX_PARTITIONS_DONE,
-            ];
-            let val = [i64::from(a.n0), 0];
-            unsafe { pgstat_progress_update_multi_param(2, idx.as_ptr(), val.as_ptr()) };
-            Ok(())
-        });
+    unsafe {
+        sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
+        if (cf2_rel_flags(heap).n0 & 256) == 0 {
+            pg_call_res(index, || {
+                let mut a = pg_leaf!(Cf2ScopeCount; p0: index);
+                a.try_call()?;
+                let idx = [
+                    PROGRESS_CREATEIDX_PARTITIONS_TOTAL,
+                    PROGRESS_CREATEIDX_PARTITIONS_DONE,
+                ];
+                let val = [i64::from(a.n0), 0];
+                pgstat_progress_update_multi_param(2, idx.as_ptr(), val.as_ptr());
+                Ok(())
+            });
+        }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index: *mut HostRel) {
-    if (unsafe { cf2_rel_flags(heap) }.n0 & 256) == 0 {
-        pg_call_res(index, || {
-            let mut a = pg_leaf!(Cf2ScopeCount; p0: index);
-            unsafe { a.try_call() }?;
-            unsafe {
-                pgstat_progress_update_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, i64::from(a.n0))
-            };
-            Ok(())
-        });
+    unsafe {
+        if (cf2_rel_flags(heap).n0 & 256) == 0 {
+            pg_call_res(index, || {
+                let mut a = pg_leaf!(Cf2ScopeCount; p0: index);
+                a.try_call()?;
+                pgstat_progress_update_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, i64::from(a.n0));
+                Ok(())
+            });
+        }
     }
 }
-
 unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftError> {
     let mut c = SiftF2Census::default();
     let mut ma = pg_leaf!(Cf2Allocset; p0: c"sift f2 census".as_ptr().cast_mut());
@@ -291,7 +258,6 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
     res?;
     Ok(c)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_say_build(
     heap: *mut HostRel,
@@ -362,7 +328,6 @@ pub unsafe extern "C" fn sift_f2_say_build(
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_trace_begin(
     t: *mut CSiftF2Trace,
@@ -389,21 +354,17 @@ pub unsafe extern "C" fn sift_f2_trace_begin(
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_trace_phase(t: *const CSiftF2Trace, phase: *const c_char) {
     unsafe { sift_progress_phase((*t).index, phase) };
 }
-
 pub unsafe fn sift_f2_trace_phase_total(t: *const CSiftF2Trace, phase: *const c_char, total: u64) {
     unsafe { sift_progress_phase_total((*t).index.cast(), phase, total) };
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_trace_step(done: i64, bytes: u64) {
     sift_progress_step(done, bytes);
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_trace_end(t: *mut CSiftF2Trace) {
     unsafe {
@@ -411,78 +372,80 @@ pub unsafe extern "C" fn sift_f2_trace_end(t: *mut CSiftF2Trace) {
         (*t).began = false;
     }
 }
-
 fn index_facts(
     t: &CSiftF2Trace,
     dead_rows: u64,
     shrink_deferred: bool,
 ) -> Result<SiftF2IndexFacts, SiftError> {
-    let pages = rel_nblocks(t.index)?;
-    let mut meta = SiftColMetaPageData::default();
-    let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta), p0: t.index);
-    unsafe { ma.try_call() }?;
-    let high = meta.high_water;
-    let irf = unsafe { cf2_rel_flags(t.index) };
-    Ok(SiftF2IndexFacts {
-        name: irf.p2.cast(),
-        elapsed_us: unsafe { GetCurrentTimestamp() } - t.start,
-        dead_rows,
-        block_size: SIFT_RS_BLCKSZ as u32,
-        pages_before: t.pages_before,
-        pages_after: u64::from(pages),
-        before: t.before,
-        after: unsafe { f2_census(t.index, true)? },
-        shrink_deferred,
-        free_blocks: u64::from(pages.saturating_sub(high)),
-    })
+    unsafe {
+        let pages = rel_nblocks(t.index)?;
+        let mut meta = SiftColMetaPageData::default();
+        let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta), p0: t.index);
+        ma.try_call()?;
+        let high = meta.high_water;
+        let irf = cf2_rel_flags(t.index);
+        Ok(SiftF2IndexFacts {
+            name: irf.p2.cast(),
+            elapsed_us: GetCurrentTimestamp() - t.start,
+            dead_rows,
+            block_size: SIFT_RS_BLCKSZ as u32,
+            pages_before: t.pages_before,
+            pages_after: u64::from(pages),
+            before: t.before,
+            after: f2_census(t.index, true)?,
+            shrink_deferred,
+            free_blocks: u64::from(pages.saturating_sub(high)),
+        })
+    }
 }
-
 pub unsafe fn sift_f2_say_vacuum(
     t: *const CSiftF2Trace,
     elevel: c_int,
     tuples_removed: f64,
     shrink_deferred: bool,
 ) {
-    if elevel != 17 {
-        return;
+    unsafe {
+        if elevel != 17 {
+            return;
+        }
+        let tr = &*t;
+        pg_call_res(tr.index, || {
+            let v = index_facts(tr, tuples_removed as u64, shrink_deferred)?;
+            let mut op: SiftUxOp = core::mem::zeroed();
+            let mut line = [0; SIFT_UX_LINE];
+            sift_f2_ux_vacuum_op(&mut op, &v);
+            let s = sift_ux_vacuum_line(line.as_mut_ptr(), line.len(), (&raw const op));
+            pg_ereport(3, s, ptr::null(), ptr::null());
+            Ok(())
+        });
     }
-    let tr = unsafe { &*t };
-    pg_call_res(tr.index, || unsafe {
-        let v = index_facts(tr, tuples_removed as u64, shrink_deferred)?;
-        let mut op: SiftUxOp = core::mem::zeroed();
-        let mut line = [0; SIFT_UX_LINE];
-        sift_f2_ux_vacuum_op(&mut op, &v);
-        let s = sift_ux_vacuum_line(line.as_mut_ptr(), line.len(), (&raw const op));
-        pg_ereport(3, s, ptr::null(), ptr::null());
-        Ok(())
-    });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_say_maintain(t: *const CSiftF2Trace) {
-    let tr = unsafe { &*t };
-    pg_call_res(tr.index, || unsafe {
-        let v = index_facts(tr, 0, false)?;
-        let log_min = cf2_env_flags().i1 as c_int;
-        let client = sift_ux_should_emit_timing(v.elapsed_us);
-        let server = sift_f2_ux_log_due(v.elapsed_us, log_min);
-        if !client && !server {
-            return Ok(());
-        }
-        let mut op: SiftUxOp = core::mem::zeroed();
-        let mut line = [0; SIFT_UX_LINE];
-        sift_f2_ux_maintain_op(&mut op, &v);
-        let _ = sift_ux_maintain_line(line.as_mut_ptr(), line.len(), (&raw const op));
-        if server {
-            pg_ereport(2, line.as_ptr(), ptr::null(), ptr::null());
-        }
-        if client {
-            pg_ereport(4, line.as_ptr(), ptr::null(), ptr::null());
-        }
-        Ok(())
-    });
+    unsafe {
+        let tr = &*t;
+        pg_call_res(tr.index, || {
+            let v = index_facts(tr, 0, false)?;
+            let log_min = cf2_env_flags().i1 as c_int;
+            let client = sift_ux_should_emit_timing(v.elapsed_us);
+            let server = sift_f2_ux_log_due(v.elapsed_us, log_min);
+            if !client && !server {
+                return Ok(());
+            }
+            let mut op: SiftUxOp = core::mem::zeroed();
+            let mut line = [0; SIFT_UX_LINE];
+            sift_f2_ux_maintain_op(&mut op, &v);
+            let _ = sift_ux_maintain_line(line.as_mut_ptr(), line.len(), (&raw const op));
+            if server {
+                pg_ereport(2, line.as_ptr(), ptr::null(), ptr::null());
+            }
+            if client {
+                pg_ereport(4, line.as_ptr(), ptr::null(), ptr::null());
+            }
+            Ok(())
+        });
+    }
 }
-
 pub unsafe extern "C" fn sift_f2_vacuum_progress_begin(rel: *mut HostRel) {
     unsafe {
         let relid = cf2_rel_flags(rel).n1;
@@ -495,7 +458,6 @@ pub unsafe extern "C" fn sift_f2_vacuum_progress_begin(rel: *mut HostRel) {
         pgstat_progress_update_multi_param(2, idx.as_ptr(), val.as_ptr());
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_vacuum_progress_total(rel: *mut HostRel) {
     pg_call_res(rel, || {
@@ -505,17 +467,14 @@ pub unsafe extern "C" fn sift_f2_vacuum_progress_total(rel: *mut HostRel) {
         Ok(())
     });
 }
-
 pub extern "C" fn sift_f2_vacuum_progress_scanned(done: c_int, nunits: c_int) {
     let tot = i64::from(VACUUM_TOTAL_BLOCKS.with(Cell::get));
     let val = tot * i64::from(done) / i64::from(nunits.max(1));
     unsafe { pgstat_progress_update_param(PROGRESS_VACUUM_HEAP_BLKS_SCANNED, val) };
 }
-
 pub extern "C" fn sift_f2_vacuum_progress_phase(phase: c_int) {
     unsafe { pgstat_progress_update_param(PROGRESS_VACUUM_PHASE, i64::from(phase)) };
 }
-
 pub extern "C" fn sift_f2_vacuum_progress_dead(ids: u64, bytes: u64, max_bytes: u64, cycles: u32) {
     let idx = [
         PROGRESS_VACUUM_NUM_DEAD_ITEM_IDS,
@@ -531,7 +490,6 @@ pub extern "C" fn sift_f2_vacuum_progress_dead(ids: u64, bytes: u64, max_bytes: 
     ];
     unsafe { pgstat_progress_update_multi_param(4, idx.as_ptr(), val.as_ptr()) };
 }
-
 pub extern "C" fn sift_f2_vacuum_progress_indexes(nindexes: c_int, processed: c_int) {
     let idx = [
         PROGRESS_VACUUM_INDEXES_TOTAL,
@@ -540,11 +498,9 @@ pub extern "C" fn sift_f2_vacuum_progress_indexes(nindexes: c_int, processed: c_
     let val = [i64::from(nindexes), i64::from(processed)];
     unsafe { pgstat_progress_update_multi_param(2, idx.as_ptr(), val.as_ptr()) };
 }
-
 pub extern "C" fn sift_f2_vacuum_progress_end() {
     unsafe { pgstat_progress_end_command() };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_table_trace_begin(t: *mut CSiftF2TableTrace, rel: *mut HostRel) {
     pg_call_res(rel, || unsafe {
@@ -556,7 +512,6 @@ pub unsafe extern "C" fn sift_f2_table_trace_begin(t: *mut CSiftF2TableTrace, re
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_say_table_vacuum(
     t: *const CSiftF2TableTrace,

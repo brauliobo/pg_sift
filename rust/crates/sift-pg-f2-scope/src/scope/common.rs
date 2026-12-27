@@ -1,7 +1,8 @@
-//! Shared scope execution ABI types and helpers for `f2::scope`.
-
+use crate::shared::{
+    SiftCI128A8, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC,
+    SiftScopeShapeC,
+};
 use core::mem::size_of;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::{
     ScopeAggAccState, ScopeLeafMergeView, scope_rec_layout, scope_shape_nbins,
@@ -10,18 +11,8 @@ pub(crate) use sift_f2_agg::scope::merge_lookup::{
     acc_dim_group_exact, acc_leaf_exact, merge_slot_leaf_exact,
 };
 pub use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
-
-use crate::shared::SiftCI128A8;
-use crate::shared::SiftScopeGroupBinsC;
-use crate::shared::SiftScopeGroupExtC;
-use crate::shared::SiftScopeGroupMC;
-use crate::shared::SiftScopeLeafAggC;
-use crate::shared::SiftScopeShapeC;
-
 pub type Datum = usize;
 pub type Oid = u32;
-
-/// C-ABI layout of `ScopeAggAcc`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ScopeAggAccC {
@@ -32,7 +23,6 @@ pub struct ScopeAggAccC {
     pub max_bits: i64,
     pub last_eid: i32,
 }
-
 impl ScopeAggAccC {
     #[inline]
     pub const fn to_state(self) -> ScopeAggAccState {
@@ -45,7 +35,6 @@ impl ScopeAggAccC {
             last_eid: self.last_eid,
         }
     }
-
     #[inline]
     pub const fn from_state(s: ScopeAggAccState) -> Self {
         Self {
@@ -58,12 +47,10 @@ impl ScopeAggAccC {
         }
     }
 }
-
 #[inline]
 pub const fn ci128_to_i128(v: SiftCI128A8) -> i128 {
     ((v.hi as u128) << 64 | (v.lo as u128)) as i128
 }
-
 #[inline]
 pub const fn i128_to_ci128(v: i128) -> SiftCI128A8 {
     let u = v as u128;
@@ -72,7 +59,6 @@ pub const fn i128_to_ci128(v: i128) -> SiftCI128A8 {
         hi: (u >> 64) as u64,
     }
 }
-
 #[inline]
 pub const fn leaf_to_merge_view(l: &SiftScopeLeafAggC) -> ScopeLeafMergeView {
     ScopeLeafMergeView {
@@ -85,7 +71,6 @@ pub const fn leaf_to_merge_view(l: &SiftScopeLeafAggC) -> ScopeLeafMergeView {
         zflags: l.zflags,
     }
 }
-
 #[inline]
 pub const fn apply_merge_view(dst: &mut SiftScopeLeafAggC, v: &ScopeLeafMergeView) {
     dst.sum = i128_to_ci128(v.sum);
@@ -96,8 +81,6 @@ pub const fn apply_merge_view(dst: &mut SiftScopeLeafAggC, v: &ScopeLeafMergeVie
     dst.bin_n = v.bin_n;
     dst.zflags = v.zflags;
 }
-
-/// Decoded view of one packed dim/rollup record (`sift_rec_view`).
 #[derive(Copy, Clone, Debug)]
 pub struct ScopeRecView {
     pub keys: *const i64,
@@ -106,12 +89,10 @@ pub struct ScopeRecView {
     pub ge: *const SiftScopeGroupExtC,
     pub gb: *const SiftScopeGroupBinsC,
 }
-
 #[inline]
 pub fn shape_nbins(s: &SiftScopeShapeC) -> usize {
     scope_shape_nbins(s.dim_bins, s.bin_meas.w[0], s.bin_meas.w[1])
 }
-
 #[inline]
 pub fn scope_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
     scope_rec_layout(
@@ -126,9 +107,6 @@ pub fn scope_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
     )
     .total_size
 }
-
-/// # Safety
-/// `rec` must point to a valid record of `scope_rec_size(s, nk)` bytes.
 #[inline]
 pub unsafe fn scope_rec_view(s: &SiftScopeShapeC, rec: *const u8, nk: u32) -> ScopeRecView {
     let lay = scope_rec_layout(
@@ -142,7 +120,6 @@ pub unsafe fn scope_rec_view(s: &SiftScopeShapeC, rec: *const u8, nk: u32) -> Sc
         size_of::<SiftScopeGroupBinsC>(),
     );
     let keys = rec.cast::<i64>();
-    // SAFETY: `lay` offsets are bounded by `scope_rec_size(s, nk)`.
     unsafe {
         let cnt = *rec.add(lay.cnt_off).cast::<u64>();
         let gm = rec.add(lay.gm_off).cast::<SiftScopeGroupMC>();
@@ -161,8 +138,6 @@ pub unsafe fn scope_rec_view(s: &SiftScopeShapeC, rec: *const u8, nk: u32) -> Sc
         }
     }
 }
-
-/// Compact snapshot of a `ScopeSpec` aggregate entry.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ScopeAggDesc {
     pub kind: u32,
@@ -173,8 +148,6 @@ pub struct ScopeAggDesc {
     pub arg_scale: i32,
     pub is_map: bool,
 }
-
-/// Compact snapshot of a `ScopeDimFilter` + prepared `SiftScopeFilterExec`.
 #[derive(Copy, Clone, Debug)]
 pub struct ScopeDimFilterDesc {
     pub dim: i32,
@@ -188,8 +161,6 @@ pub struct ScopeDimFilterDesc {
     pub join_nkeys: i32,
     pub set_ptr: *const crate::f2::scope::exec::core::SiftScopeDimSetC,
 }
-
-/// Snapshot of `ScopeSpec` scalar metadata passed from C to Rust.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ScopeSpecInfo {
@@ -235,26 +206,18 @@ pub struct ScopeSpecInfo {
     pub map_slots: [u8; 128],
     pub dim_kinds: [u32; SIFT_SCOPE_DIMS_CAP],
 }
-
 impl Default for ScopeSpecInfo {
     fn default() -> Self {
-        // SAFETY: `ScopeSpecInfo` is a `#[repr(C)]` POD struct of integers and bools where all-zeros is valid.
         unsafe { core::mem::zeroed() }
     }
 }
-
-/// Checked interrupt helper returning `Err(SiftStatus)` if PG interrupt threw.
 #[inline]
 pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `sift_host_interrupt_pending` reads PG's atomic flag without throwing.
     if unsafe { crate::c::sift_host_interrupt_pending() } {
-        // SAFETY: `sift_host_check_interrupts` wraps `CHECK_FOR_INTERRUPTS` in `SIFT_HOST_TRY`.
         crate::check_status(unsafe { crate::c::sift_host_check_interrupts(err) })?;
     }
     Ok(())
 }
-
-// C host helpers shared across `scope_*` modules (all PG-throwing calls wrapped in `SIFT_HOST_TRY`).
 pub(crate) use crate::f2::scope::exec::run::abi::{
     read_agg_desc, read_dim_filter_desc, read_spec_info,
 };
@@ -262,16 +225,12 @@ pub(crate) use crate::f2::scope::exec::run::execution::{
     pg_scope_fclause_info, pg_scope_join_filter_match, pg_scope_phase_visit_map_dim,
     pg_scope_phase_visit_merge_sort,
 };
-
 unsafe extern "C" {
     pub fn sift_scope_am_owner(a0: *const core::ffi::c_void) -> *mut core::ffi::c_void;
 }
-pub use crate::pg::externs::sift_f2_rel_hash;
-
-pub use crate::host::sift_scope_pairs_multiset;
-
-// Deduplicated domain constants.
 pub use crate::abi::consts::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
+pub use crate::host::sift_scope_pairs_multiset;
+pub use crate::pg::externs::sift_f2_rel_hash;
 pub const DIST_FALLBACK_MAX_MEMBERS: u32 = 512;
 pub const SCOPE_FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 pub const SCOPE_LOOKUP_MAX_KEYS: usize = 8;
@@ -279,12 +238,11 @@ pub const SEC_SCOPE_CHUNK: u16 = 0x0414;
 pub const SEC_SCOPE_COW_MM: u16 = 1048;
 pub const SEC_SCOPE_DELTA_JOURNAL: u16 = 1062;
 pub use crate::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
+pub use crate::abi::consts::SIFT_CONN_OK;
 pub use crate::f2::consts::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
     SIFT_AGG_MAX_KEYS,
 };
-
-pub use crate::abi::consts::SIFT_CONN_OK;
 pub use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DERIVED_READY, SIFT_DERIVED_STALE};
 pub const SIFT_DIM_RAW_CAP: usize = 16;
 pub use crate::f2::consts::SIFT_ENT_ROUTE_HAS_PARTS;
@@ -298,7 +256,6 @@ pub const SIFT_F2S_NEED_ALL: u32 = 0x0f;
 pub const SIFT_F2S_NEED_MEMBER: u32 = 1;
 pub const SIFT_F2S_VIEW_NEW: i32 = 0;
 pub const SIFT_F2S_VIEW_TAKEN: i32 = 2;
-
 pub use crate::f2::consts::{
     SIFT_GONE_ABORT, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF,
 };
@@ -307,7 +264,6 @@ pub const SIFT_LINEAGE_F_PURE: u32 = 1;
 pub const SIFT_LZ4F_MAGIC: u32 = 0x534C_5A34;
 pub use crate::f2::consts::{SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1};
 pub const SIFT_PART_READ_PAGE_SIZE: usize = 8208;
-
 pub use crate::f2::consts::{
     SIFT_RING_KIND_ORDINAL, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LINEAGE, SIFT_SCOPEREF_PREBUILT,
 };
@@ -332,9 +288,7 @@ pub const SIFT_SDIM_ARR_FLAGS: u8 = 3;
 pub const SIFT_SDIM_DICT: u8 = 1;
 pub const SIFT_SDIM_INT: u8 = 0;
 pub const SIFT_SDIM_KEY_EXISTS: u8 = 2;
-
 pub use crate::f2::consts::SIFT_SEC_FLAG_INLINE;
-
 pub use crate::f2::consts::{SIFT_SEC_FLAG_REQUIRED, SIFT_SERVE_DELTA_CUBE};
 pub const SIFT_SLC_MAX_GROUPS: usize = 4;
 pub const SIFT_SLC_MAX_STR: usize = 3;
@@ -351,12 +305,10 @@ pub const STREAM_OUTER_AGGS: usize = 32;
 pub const STREAM_OUTER_KEY_CONST: i8 = -2;
 pub const STREAM_OUTER_KEY_NULL: i8 = -1;
 pub const STREAM_OUTER_KEY_SPINE: i8 = -3;
-
 #[cfg(feature = "testing")]
 pub(crate) fn note_memory(name: &'static core::ffi::CStr, budget: usize, held: usize) {
     use crate::host::{sift_mem_end, sift_mem_init_sub, sift_memtrack_note, sift_r3_current_mcxt};
     use sift_pg_base::abi::engine::CMemTracker;
-
     unsafe {
         let mut tracker: CMemTracker = core::mem::zeroed();
         sift_mem_init_sub(

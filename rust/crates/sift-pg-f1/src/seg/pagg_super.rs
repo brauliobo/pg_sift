@@ -1,58 +1,45 @@
-//! Format 1 segment superunits, key groups, page masks, and superblock spans
-//! (`seg/pagg.c` part 2 cutover).
-
-use crate::seg::core::seg_read_impl;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_KEYGROUPS, SIFT_SEC_DICTIDX, SIFT_SEG_KEYED,
     SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SUPER_KMAGIC, SUPER_MAGIC, SuperHeaderC,
 };
 use crate::common::align8_u64;
 use crate::core::SIFT_PAGEMASK_WORDS;
+pub use crate::maint::pick::SiftCSbSpanC;
 use crate::pagg::types::SiftCSuperLeafC;
+use crate::seg::core::seg_read_impl;
 use crate::seg::pagg::{seg_pagg_header_impl, seg_unit_blob_part};
 use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use crate::table::host_helpers::{host_alloc, host_free};
-
-pub use crate::maint::pick::SiftCSbSpanC;
-
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub(crate) enum SuperPart {
     Merged,
     Extra,
     Rollup,
 }
-
 #[inline]
 pub(crate) fn super_leaf_ok(def: &SiftColDef) -> bool {
     def.store == SIFT_COLS_INT || def.store == SIFT_COLS_STR
 }
-
 #[inline]
 fn super_x_merged(x: u64) -> u64 {
     x & u64::from(u32::MAX)
 }
-
 #[inline]
 fn super_x_extra(x: u64) -> u64 {
     (x >> 32) & 0xFF_FFFF
 }
-
 #[inline]
 fn super_x_sets(x: u64) -> u32 {
     ((x >> 56) & 0x7F) as u32
 }
-
 #[inline]
 fn super_x_rollup(x: u64) -> bool {
     (x >> 63) != 0
 }
-
 #[inline]
 pub(crate) fn super_pm_off(h: &SuperHeaderC) -> u64 {
     (size_of::<SuperHeaderC>() as u64)
@@ -62,16 +49,13 @@ pub(crate) fn super_pm_off(h: &SuperHeaderC) -> u64 {
             0
         }
 }
-
 #[inline]
 pub(crate) fn seg_keyed(seg: &SiftColSegmentC) -> bool {
     (seg.entry.flags & SIFT_SEG_KEYED) != 0 || seg.entry.format == SIFT_COL_FORMAT_KEYED
 }
-
 pub(crate) unsafe fn super_header(
     seg: *mut SiftColSegmentC,
 ) -> Result<*const SuperHeaderC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
@@ -142,7 +126,6 @@ pub(crate) unsafe fn super_header(
                 let bytes_g = nsu * 2 * size_of::<u32>();
                 let total_raw = bytes_g + 8 + nsu * 8;
                 let raw: *mut u8 = host_alloc(s.mcxt, total_raw, 8, false).cast();
-
                 seg_read_impl(
                     seg,
                     base + (size_of::<SuperHeaderC>() as u64),
@@ -225,22 +208,18 @@ pub(crate) unsafe fn super_header(
         Ok(pv.super_hdr)
     }
 }
-
 pub(crate) unsafe fn cseg_super_count_impl(seg: *mut SiftColSegmentC) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = super_header(seg)?;
         Ok(if h.is_null() { 0 } else { (*h).nsu })
     }
 }
-
 pub(crate) unsafe fn super_blob(
     seg: *mut SiftColSegmentC,
     k: u32,
     part: SuperPart,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *len_out = 0;
         let h = super_header(seg)?;
@@ -275,7 +254,6 @@ pub(crate) unsafe fn super_blob(
             SuperPart::Rollup => (x + xe, u64::MAX),
         };
         let sdir = (*pv.pagg).lagg_off(((*pv.pagg).ncols as usize) + 4);
-
         seg_unit_blob_part(
             seg,
             hr.nsu,
@@ -291,21 +269,17 @@ pub(crate) unsafe fn super_blob(
         )
     }
 }
-
 pub(crate) unsafe fn cseg_super_rollup_impl(
     seg: *mut SiftColSegmentC,
     k: u32,
     len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: `seg` and `len_out` are valid.
     unsafe { super_blob(seg, k, SuperPart::Rollup, len_out) }
 }
-
 pub(crate) unsafe fn super_dset_mask_impl(
     seg: *mut SiftColSegmentC,
     k: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = super_header(seg)?;
         if h.is_null() {
@@ -319,12 +293,10 @@ pub(crate) unsafe fn super_dset_mask_impl(
         }
     }
 }
-
 pub(crate) unsafe fn super_has_rollup_impl(
     seg: *mut SiftColSegmentC,
     k: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = super_header(seg)?;
         if h.is_null() {
@@ -338,13 +310,11 @@ pub(crate) unsafe fn super_has_rollup_impl(
         }
     }
 }
-
 pub(crate) unsafe fn super_sets_part(
     seg: *mut SiftColSegmentC,
     k: u32,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pv = &mut *(*seg).priv_ptr;
         if pv.setsblob.is_null() || pv.setsk != k {
@@ -399,13 +369,11 @@ pub(crate) unsafe fn super_sets_part(
                     )));
                 }
             }
-
             if !pv.setsblob.is_null() {
                 host_free(pv.setsblob);
             }
             pv.setsblob = host_alloc((*seg).mcxt, blen as usize, 8, false).cast();
             ptr::copy_nonoverlapping(b, pv.setsblob, blen as usize);
-
             pv.setslen = blen;
             pv.setsk = k;
         }
@@ -413,14 +381,12 @@ pub(crate) unsafe fn super_sets_part(
         Ok(pv.setsblob)
     }
 }
-
 pub(crate) unsafe fn unit_pagemasks_impl(
     seg: *mut SiftColSegmentC,
     first: u32,
     n: u32,
     pm: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = super_header(seg)?;
         let s = &*seg;
@@ -442,14 +408,12 @@ pub(crate) unsafe fn unit_pagemasks_impl(
         seg_read_impl(seg, off, (n as usize) * SIFT_PAGEMASK_WORDS * 8, pm.cast())
     }
 }
-
 pub(crate) unsafe fn super_at_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     skip: u32,
     k_out: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = super_header(seg)?;
         if h.is_null() || u >= (*seg).nsb {
@@ -467,21 +431,18 @@ pub(crate) unsafe fn super_at_impl(
         Ok(k < hr.nsu && sgfirst[k as usize] == u)
     }
 }
-
 pub(crate) unsafe fn super_range_impl(
     seg: *mut SiftColSegmentC,
     k: u32,
     first: *mut u32,
     n: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hr = &*super_header(seg)?;
         let s = &*seg;
         let pv = &*s.priv_ptr;
         if hr.magic == SUPER_MAGIC {
             let f = k * hr.fan;
-
             *first = f;
             *n = hr.fan.min(s.nsb - f);
         } else {

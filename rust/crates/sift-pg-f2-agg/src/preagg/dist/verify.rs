@@ -1,9 +1,5 @@
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-
+use super::bind::{cal_value_inner, vqual_cell_verdict};
+use super::*;
 use crate::common::{host_alloc_in, host_realloc_ptr};
 use crate::preagg::elem::{
     CSiftPreaggGranPrefix, CSiftPreaggPredBind, cell_preds_pass_inner, dim_passes_inner,
@@ -12,18 +8,17 @@ use crate::preagg::elem::{
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::pred::CSiftPredSet;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
-
-use super::bind::{cal_value_inner, vqual_cell_verdict};
-use super::*;
-
 fn vq_pred_col_ok(
     o: &CSiftF2GranOffer,
     pbind: &CSiftPreaggPredBind,
     dim: c_int,
     col: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let phys = o.offer_leaf(col);
         if dim < 0 || phys < 0 {
@@ -41,13 +36,11 @@ fn vq_pred_col_ok(
         true
     }
 }
-
 fn vq_preds_ok(
     o: &CSiftF2GranOffer,
     pbind: &CSiftPreaggPredBind,
     eb: &CSiftPreaggElemBind,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if eb.vq.is_null() {
             return true;
@@ -66,12 +59,6 @@ fn vq_preds_ok(
         true
     }
 }
-
-/// Runs post-visibility vqual, calendar, and range-month checks for an offered granule
-/// (`sift_agg_preagg_elem_post_vis_ok`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_elem_post_vis_ok`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
     o: *const CSiftF2GranOffer,
@@ -94,7 +81,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
     match_cap: *mut u32,
     nmatch: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *use_vq_cells = false;
         *use_month_cells = false;
@@ -102,12 +88,10 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
         *const_month = 0;
         *pruned = false;
         *nmatch = 1;
-
         if o.is_null() || pbind.is_null() || eb.is_null() {
             return false;
         }
         let (or, pbr, ebr) = (&*o, &*pbind, &mut *eb);
-
         if !ebr.vq.is_null() {
             let vqr = &*ebr.vq;
             if !vqr.always_true && !ebr.vq_implied {
@@ -182,18 +166,12 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
         true
     }
 }
-
-/// Appends a large exact-set star filter dimension to `fdims` (`sift_agg_preagg_add_filter_dim`).
-///
-/// # Safety
-/// `dim`, `fdims`, and `nfdims` must be valid pointers.
 pub unsafe fn sift_agg_preagg_add_filter_dim(
     dim: *const c_void,
     raw_leaf: c_int,
     fdims: *mut CSiftPreaggFilterDim,
     nfdims: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dim.is_null() || fdims.is_null() || nfdims.is_null() {
             return false;
@@ -205,18 +183,11 @@ pub unsafe fn sift_agg_preagg_add_filter_dim(
         if !sift_f2e_pg_star_push_exact_exceeds_point(dim) {
             return false;
         }
-
         *fdims.add(n as usize) = CSiftPreaggFilterDim { dim, raw_leaf };
         *nfdims = n + 1;
-
         true
     }
 }
-
-/// Checks that all keys of `dim` are `SSC_INT` referencing `slot` (`sift_agg_preagg_dim_keys_ok`).
-///
-/// # Safety
-/// `dim` and `fslots` must be valid.
 pub unsafe fn sift_agg_preagg_dim_keys_ok(
     dim: *const c_void,
     fslots: *const c_int,
@@ -225,15 +196,8 @@ pub unsafe fn sift_agg_preagg_dim_keys_ok(
     if dim.is_null() || fslots.is_null() {
         return false;
     }
-    // SAFETY: non-throwing C check on `SiftStarDim.shape`.
     unsafe { crate::abi_readers::star_dim_int_keys_ok(dim, fslots, slot) }
 }
-
-/// Checks whether a semi/filter star dim is already pushed into `preds` or can be added to `fdims`
-/// (`sift_agg_preagg_dim_filter_ok`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_dim_filter_ok`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_dim_filter_ok(
     dim: *const c_void,
@@ -246,7 +210,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_filter_ok(
     fdims: *mut CSiftPreaggFilterDim,
     nfdims: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sift_agg_preagg_dim_keys_ok(dim, fslots, slot) {
             return false;
@@ -265,12 +228,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_filter_ok(
         sift_agg_preagg_add_filter_dim(dim, raw_leaf, fdims, nfdims)
     }
 }
-
-/// Binds filter star dimensions to cube dimensions in `eb->fdim_cube[]`
-/// (`sift_agg_preagg_elem_bind_fdims`).
-///
-/// # Safety
-/// `o`, `cd`, `fdims` (`nfdims`), and `eb` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_elem_bind_fdims(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -278,7 +235,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_fdims(
     nfdims: c_int,
     eb: *mut CSiftPreaggElemBind,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() || cd.is_null() || eb.is_null() {
             return false;
@@ -302,12 +258,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_fdims(
         true
     }
 }
-
-/// Fast inline helper for `sift_agg_preagg_elem_cell_passes` so internal callers inline
-/// predicate and filter checks without C-ABI call boundaries.
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_elem_cell_passes`.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn elem_cell_passes_inner(
@@ -324,13 +274,11 @@ pub(crate) unsafe fn elem_cell_passes_inner(
     is_per_fact: bool,
     use_vq_cells: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cd.is_null() || grp.is_null() || pbind.is_null() || eb.is_null() {
             return false;
         }
         let (cdr, gr, pbr, ebr) = (&*cd, &*grp, &*pbind, &*eb);
-
         if is_per_fact {
             let fc = *grp.byte_add(pag_fact_count_offset(cdr)).cast::<u64>();
             if fc == 0 {
@@ -438,12 +386,6 @@ pub(crate) unsafe fn elem_cell_passes_inner(
         true
     }
 }
-
-/// Tests whether cell `grp` passes all element/fact/vqual/dpred filters
-/// (`sift_agg_preagg_elem_cell_passes`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_elem_cell_passes`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_cell_passes(
     o: *const CSiftF2GranOffer,
@@ -459,7 +401,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_cell_passes(
     is_per_fact: bool,
     use_vq_cells: bool,
 ) -> bool {
-    // SAFETY: forwards to `elem_cell_passes_inner`.
     unsafe {
         elem_cell_passes_inner(
             o,
@@ -477,12 +418,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_cell_passes(
         )
     }
 }
-
-/// Pre-verifies that no passing cell has `Z_MAYBE` on vqual or invalid timezone truncation
-/// (`sift_agg_preagg_elem_verify_cells`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_elem_verify_cells`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_verify_cells(
     o: *const CSiftF2GranOffer,
@@ -499,7 +434,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_verify_cells(
     use_vq_cells: bool,
     check_month_tz: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !use_vq_cells && !check_month_tz {
             return true;
@@ -511,7 +445,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_verify_cells(
         let csize = pag_cell_size(cdr);
         let base = granr.cells.cast::<u8>();
         let mut last_ok_cal_key: Option<i64> = None;
-
         for c in 0..granr.ncells as usize {
             let grp = base.add(c * csize).cast::<CSiftPreaggGroupHdr>();
             let empty = (*grp).row_count == 0;
@@ -579,19 +512,12 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_verify_cells(
         true
     }
 }
-
-/// Grows `*dvals` in memory context `cx` to hold at least `need` `i64`s
-/// (`sift_agg_preagg_dist_dvals_grow`).
-///
-/// # Safety
-/// `dvals` and `cap` must be valid writable pointers.
 pub unsafe extern "C" fn sift_agg_preagg_dist_dvals_grow(
     cx: *mut HostMemCtx,
     dvals: *mut *mut i64,
     cap: *mut u32,
     need: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dvals.is_null() || cap.is_null() {
             return;
@@ -613,12 +539,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_dvals_grow(
         }
     }
 }
-
-/// Writes one cell's truncated calendar key into lane `n` of `data` and sets `valid` bit `n`
-/// (`sift_agg_preagg_month_vec_put`).
-///
-/// # Safety
-/// `data`, `valid`, `cd`, `eb`, and `grp` must be valid for lane `n`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_month_vec_put(
     data: *mut c_void,
@@ -631,7 +551,6 @@ pub unsafe fn sift_agg_preagg_month_vec_put(
     grp: *const CSiftPreaggGroupHdr,
     n: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut val = const_month;
         if !has_const {
@@ -670,17 +589,11 @@ pub unsafe fn sift_agg_preagg_month_vec_put(
         *valid.add(idx >> 6) |= 1u64 << (idx & 63);
     }
 }
-
-/// Allocates per-predicate arrays in `pbind` (`sift_agg_preagg_pred_bind_alloc`).
-///
-/// # Safety
-/// `pbind` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_pred_bind_alloc(
     pbind: *mut CSiftPreaggPredBind,
     npred: c_int,
     zones: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pbind.is_null() {
             return;

@@ -4,7 +4,6 @@ use crate::f2::storage::meta::{
     mstats_build::sift_mstats_merge, stats::sift_col_stats_merge_with_mstats,
 };
 use sift_pg_base::pg::frame::pg_result;
-
 #[inline]
 fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
     if kind == (SIFT_CELL_STR as i32) {
@@ -14,9 +13,7 @@ fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
         if a.len == 0 {
             return true;
         }
-        // SAFETY: `a.p` and `b.p` hold `a.len` bytes.
         let sa = unsafe { slice::from_raw_parts(a.p, a.len as usize) };
-        // SAFETY: `b.p` holds `b.len` bytes.
         let sb = unsafe { slice::from_raw_parts(b.p, b.len as usize) };
         sa == sb
     } else if kind == (SIFT_CELL_INT as i32) {
@@ -25,9 +22,6 @@ fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
         a.f.to_bits() == b.f.to_bits()
     }
 }
-
-/// # Safety
-/// `b`, `col`, `cref`, and `dict` (nullable) are valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_col_stats_granule(
     b: *mut c_void,
@@ -38,7 +32,6 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
     cref: *const c_void,
     dict: *const CDictEnc,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ndv = sift_f2d_col_stats_ndv(b, c);
         sift_f2d_col_stats_granule(b, c, nrows, nnull, cref);
@@ -69,7 +62,6 @@ pub unsafe extern "C" fn sift_f2_col_stats_granule(
         }
     }
 }
-
 #[inline]
 fn hash_bytes_inline(bytes: &[u8]) -> u64 {
     let mut h = 0xCBF2_9CE4_8422_2325u64;
@@ -78,13 +70,10 @@ fn hash_bytes_inline(bytes: &[u8]) -> u64 {
     }
     crate::f2::storage::meta::mstats::mix64(h ^ (bytes.len() as u64))
 }
-
 #[inline]
 fn col_is_null(col: &CColIn, r: usize) -> bool {
-    // SAFETY: `col.isnull` is null or covers `r`.
     !col.isnull.is_null() && unsafe { *col.isnull.add(r) }
 }
-
 #[inline]
 fn fold_col_runs<K: Eq + Copy>(
     col_ref: &CColIn,
@@ -125,9 +114,6 @@ fn fold_col_runs<K: Eq + Copy>(
         emit(prev_k, run_h, run_len);
     }
 }
-
-/// # Safety
-/// `mb` and `cols` are nullable/valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_mstats_granule(
     mb: *mut c_void,
@@ -135,7 +121,6 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
     nc: c_int,
     nrows: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if mb.is_null() || cols.is_null() || nc <= 0 || nrows <= 0 {
             return;
@@ -144,8 +129,6 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
         let nr = nrows as usize;
         let cols_p = cols.cast::<CColIn>();
         let builder = &mut *mb.cast::<crate::f2::storage::meta::mstats_build::SiftMStatsBuilder>();
-
-        // Collect joint pairs first so we know which columns benefit from caching per-row hashes.
         let mut pairs: Vec<(usize, usize)> = Vec::with_capacity(SIFT_MSTATS_JOINT_MAX);
         let mut in_pair = vec![false; ncu];
         for c in 0..ncu.saturating_sub(1) {
@@ -171,10 +154,7 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                 }
             }
         }
-
-        // Per-column cached row hashes (0 sentinel unused; nullness checked directly via `col_is_null`).
         let mut cached_hashes: Vec<Vec<u64>> = vec![Vec::new(); ncu];
-
         for (c, col_ref) in sift_pg_base::guard::opt_slice(cols_p, ncu)
             .iter()
             .enumerate()
@@ -187,10 +167,8 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
             }
             let keep_h = in_pair[c];
             let mut hbuf = if keep_h { vec![0u64; nr] } else { Vec::new() };
-
             if kind == (SIFT_CELL_INT as i32) {
                 let ivals = slice::from_raw_parts(col_ref.i, nr);
-
                 fold_col_runs(
                     col_ref,
                     nr,
@@ -201,12 +179,10 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                     |v, h, len| builder.add_int_hashed(c, v, h, len),
                 );
             } else if !col_ref.dcode.is_null() && !col_ref.pdict.is_null() {
-                // Dictionary-encoded string column: hash each distinct code lazily at most once!
                 let (dcodes, pd) = (slice::from_raw_parts(col_ref.dcode, nr), &*col_ref.pdict);
                 let dn = pd.n as usize;
                 let mut dhash = vec![0u64; dn];
                 let mut dseen = vec![false; dn];
-
                 fold_col_runs(
                     col_ref,
                     nr,
@@ -287,7 +263,6 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                 cached_hashes[c] = hbuf;
             }
         }
-
         for (a, b) in pairs {
             let Some((slot, swapped)) = builder.ensure_joint_slot(a, b) else {
                 continue;
@@ -309,9 +284,6 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
         }
     }
 }
-
-/// # Safety
-/// `b`, `dict`, and `seen` are valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_col_stats_codes(
     b: *mut c_void,
@@ -319,7 +291,6 @@ pub unsafe extern "C" fn sift_f2_col_stats_codes(
     dict: *const CDictEnc,
     seen: *const u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ndv = sift_f2d_col_stats_ndv(b, c);
         let dr = &*dict;
@@ -330,9 +301,6 @@ pub unsafe extern "C" fn sift_f2_col_stats_codes(
         }
     }
 }
-
-/// # Safety
-/// `b`, `dicts` (nullable), and `len` are valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_col_stats_finish(
     b: *mut c_void,
@@ -341,7 +309,6 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
     ng: u32,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !dicts.is_null() {
             for (c, &d) in sift_pg_base::guard::opt_slice(dicts, nc.max(0) as usize)
@@ -362,14 +329,12 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
         sift_f2d_col_stats_finish(b, ng, len)
     }
 }
-
 pub unsafe fn sift_rs_part_col_stats(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cs: *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         if sift_f2d_part_section(part, SEC_COL_STATS).is_null() {
@@ -391,7 +356,6 @@ pub unsafe fn sift_rs_part_col_stats(
         Ok(())
     }
 }
-
 pub unsafe fn sift_rs_f2_marks_join(
     rel: *mut sift_abi::HostRel,
     src: *const *mut sift_pg_col::host::types::CSiftPart,
@@ -400,7 +364,6 @@ pub unsafe fn sift_rs_f2_marks_join(
     nsec: *mut c_int,
     ext_flags: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n.max(0) as usize;
         let read_all_blobs =
@@ -502,11 +465,6 @@ pub unsafe fn sift_rs_f2_marks_join(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_seed_filter`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_seed_filter`.
 pub unsafe fn sift_f2_seed_filter(
     p_0: *mut sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
@@ -515,10 +473,8 @@ pub unsafe fn sift_f2_seed_filter(
     p_4: c_int,
     p_5: *mut c_void,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_rs_f2_seed_filter(p_0, p_1, p_2, p_3, p_4, p_5)) };
 }
-
 pub unsafe fn sift_rs_f2_seed_filter(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -528,7 +484,6 @@ pub unsafe fn sift_rs_f2_seed_filter(
     af: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: seeds adaptive filter from col stats under SIFT_HOST_TRY.
     let st = unsafe { sift_f2d_seed_filter_apply_try(rel, part, d, preds, npreds, af, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));

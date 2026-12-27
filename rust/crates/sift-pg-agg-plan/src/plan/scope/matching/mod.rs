@@ -1,19 +1,6 @@
-//! Rust host implementation replacing `src/host_pg/agg_plan_scope_match.c`.
 #![allow(dead_code)]
-
 #[cfg(feature = "host-pg")]
 pub mod pairs;
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use crate::plan::scope::refusals::sift_rs_scope_match_why;
-use sift_host::SiftError;
-use sift_scope_plan::join_graph::classify_pairs_sjs;
-use sift_scope_plan::match_core::{
-    classify_arm_roles, key_equality_ok, key_operand_ok, plain_select_flags_ok,
-};
-
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg};
 use crate::plan::scope::dim_compose::pack_special_joins;
 use crate::plan::scope::keys_cube::keys::pairs_attno;
@@ -27,7 +14,14 @@ use crate::plan::scope::pg_leaf::{
     list_concat, list_copy, list_len, list_make1, list_member_oid, list_nth, list_nth_int, p2u, pg,
     rel_at, rte_fetch, strip_relabel, tag, u2p,
 };
-
+use crate::plan::scope::refusals::sift_rs_scope_match_why;
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_scope_plan::join_graph::classify_pairs_sjs;
+use sift_scope_plan::match_core::{
+    classify_arm_roles, key_equality_ok, key_operand_ok, plain_select_flags_ok,
+};
 #[inline]
 pub fn scope_quals(quals: u64) -> Result<u64, SiftError> {
     Ok(if quals == 0 {
@@ -36,7 +30,6 @@ pub fn scope_quals(quals: u64) -> Result<u64, SiftError> {
         pg(6, quals, 0, 3)?[0]
     })
 }
-
 pub fn plain_select(q: u64, allow_sublinks: bool, allow_distinct: bool) -> Result<bool, SiftError> {
     let q0 = pg(8, q, 0, 0)?;
     let q1 = pg(8, q, 0, 1)?;
@@ -70,7 +63,6 @@ pub fn plain_select(q: u64, allow_sublinks: bool, allow_distinct: bool) -> Resul
         q1[0] != 0,
     ))
 }
-
 fn roles_of(q: u64, member_rel: i32, member: i16, key_rel: i32, key: i16) -> Result<u8, SiftError> {
     let tl = pg(8, q, 0, 0)?[3];
     let n = list_len(tl)?;
@@ -90,7 +82,6 @@ fn roles_of(q: u64, member_rel: i32, member: i16, key_rel: i32, key: i16) -> Res
     }
     Ok(classify_arm_roles(n as usize, m0, k0, j0, m1, k1, j1))
 }
-
 pub fn key_clause(c: u64, varno: i32, attno: i16, k_out: &mut u64) -> Result<bool, SiftError> {
     let t = tag(c)?;
     let (array, args, mut opno, collid) = if t == 3 {
@@ -144,7 +135,6 @@ pub fn key_clause(c: u64, varno: i32, attno: i16, k_out: &mut u64) -> Result<boo
     *k_out = r;
     Ok(true)
 }
-
 fn join_clause(c: u64, v1: i32, a1: i16, v2: i32, a2: i16) -> Result<bool, SiftError> {
     if tag(c)? != 3 || !is_int_eq_op(c)? {
         return Ok(false);
@@ -155,7 +145,6 @@ fn join_clause(c: u64, v1: i32, a1: i16, v2: i32, a2: i16) -> Result<bool, SiftE
     Ok((is_var_att(l, v1, a1)? && is_var_att(r, v2, a2)?)
         || (is_var_att(l, v2, a2)? && is_var_att(r, v1, a1)?))
 }
-
 fn flatten_inner(n: u64, rtis: &mut u64, quals: &mut u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -186,7 +175,6 @@ fn flatten_inner(n: u64, rtis: &mut u64, quals: &mut u64) -> Result<bool, SiftEr
     }
     Ok(false)
 }
-
 pub fn plain_rel_rte(q: u64, rtindex: i32, expected_rel: u32) -> Result<bool, SiftError> {
     let rtable = pg(8, q, 0, 0)?[1];
     let rte = list_nth(rtable, rtindex - 1)?;
@@ -202,21 +190,18 @@ pub fn plain_rel_rte(q: u64, rtindex: i32, expected_rel: u32) -> Result<bool, Si
         && !((r2[0] & 1) != 0 && cat(3, u64::from(relid), 10, 1, &[])?[0] != 0)
         && pg(6, u64::from(relid), 0, 39)?[0] == 0)
 }
-
 pub fn only_varno(c: u64, varno: i32) -> Result<bool, SiftError> {
     let v = pg(6, 0, c, 5)?[0];
     let ok = bms_is_member(varno, v)? && bms_count(v)? == 1;
     bms_free(v)?;
     Ok(ok)
 }
-
 #[derive(Copy, Clone, Default, Debug)]
 struct Cond {
     clause: u64,
     key: u64,
     rest: u64,
 }
-
 fn split_conditions(
     quals: u64,
     varno: i32,
@@ -242,14 +227,12 @@ fn split_conditions(
     }
     Ok(Some(out))
 }
-
 fn arm_text(c: u64, varno: i32, rel: u32) -> Result<String, SiftError> {
     let e = copy_obj(c)?;
     let _ = cat(2, e, varno as u64, 0, &[1, 0, 0, 0, 0, 0, 0, 1])?;
     let p = cat(2, e, u64::from(rel), 0, &[0, 0, 0, 0, 0, 0, 0, 7])?[0];
     Ok(unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(p)) }.to_owned())
 }
-
 fn strip_pred_nn(pred: u64, varno: i32, a1: i16, a2: i16) -> Result<u64, SiftError> {
     let mut out = 0u64;
     for i in 0..list_len(pred)? {
@@ -260,7 +243,6 @@ fn strip_pred_nn(pred: u64, varno: i32, a1: i16, a2: i16) -> Result<u64, SiftErr
     }
     Ok(out)
 }
-
 pub fn pred_exact(
     pred: u64,
     clauses: u64,
@@ -289,7 +271,6 @@ pub fn pred_exact(
     }
     Ok(true)
 }
-
 fn arm_predicate_why(
     pred: u64,
     rest: u64,
@@ -324,7 +305,6 @@ fn arm_predicate_why(
     };
     Ok(cstr_to_pg(&msg)?)
 }
-
 fn plain_arm(a: u64) -> Result<Option<(u64, u64)>, SiftError> {
     let (mut rtis, mut quals) = (0u64, 0u64);
     if plain_select(a, false, false)? && flatten_inner(pg(8, a, 0, 0)?[2], &mut rtis, &mut quals)? {
@@ -333,11 +313,9 @@ fn plain_arm(a: u64) -> Result<Option<(u64, u64)>, SiftError> {
         Ok(None)
     }
 }
-
 fn first_shape(a: u64, rtis: u64, leg: &CSiftScopeLeg) -> Result<bool, SiftError> {
     Ok(list_len(rtis)? == 1 && plain_rel_rte(a, list_nth_int(rtis, 0)?, leg.rel)?)
 }
-
 fn second_shape(b: u64, rtis: u64, leg: &CSiftScopeLeg) -> Result<Option<(i32, i32)>, SiftError> {
     if list_len(rtis)? != 2 {
         return Ok(None);
@@ -352,11 +330,9 @@ fn second_shape(b: u64, rtis: u64, leg: &CSiftScopeLeg) -> Result<Option<(i32, i
         Ok(None)
     }
 }
-
 fn why_cstr(code: u8) -> *const c_char {
     sift_rs_scope_match_why(code)
 }
-
 fn first_path(
     a: u64,
     r: i32,
@@ -375,7 +351,6 @@ fn first_path(
     *c_out = c;
     arm_predicate_why(p2u(leg.pred), c.rest, r, leg.rel, leg.member, 0)
 }
-
 fn second_path(
     b: u64,
     g: i32,
@@ -431,7 +406,6 @@ fn second_path(
     *key_out = c.key;
     Ok(ptr::null())
 }
-
 fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<u64, SiftError> {
     let s = copy_obj(a)?;
     let mut quals = if c.key != 0 {
@@ -455,7 +429,6 @@ fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<u64, Si
     let _ = cat(5, s, 7, 6, &[4, qn])?;
     Ok(s)
 }
-
 #[derive(Debug)]
 pub struct UnionArmCtx {
     a: u64,
@@ -470,7 +443,6 @@ pub struct UnionArmCtx {
     mb: i32,
     ca: Cond,
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn match_union_inspect(
     q: u64,
@@ -583,7 +555,6 @@ pub fn match_union_inspect(
         b_second,
     ))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn match_union_eval_arms(
     ctx: &mut UnionArmCtx,
@@ -625,7 +596,6 @@ pub fn match_union_eval_arms(
     }
     Ok(true)
 }
-
 pub fn match_union_build_one_path(
     ctx: &UnionArmCtx,
     legs: &[CSiftScopeLeg; 2],

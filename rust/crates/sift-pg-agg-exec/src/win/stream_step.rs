@@ -1,23 +1,11 @@
-//! Streaming window lifecycle (`create`/`free`/`stats`) and batch stepping (`src/agg/window.c`).
-
-use crate::group::abi::SIFT_SEL_SLACK;
-use crate::spill::rows_abi::SIFT_VEC_ALIGN;
-use crate::spill::rows_abi::SIFT_VEC_PAD;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::abi::vec::{SVEC_F64, SVEC_I32};
 use crate::c::{
     sift_host_buffile_close, sift_host_check_interrupts, sift_host_free, sift_host_limit_get,
 };
-use crate::common::alloc_pg_bytes;
+use crate::common::{aggk, alloc_pg_bytes};
+use crate::group::abi::SIFT_SEL_SLACK;
 use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::common::aggk;
+use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::win::rolling::{
     rolling_bytes, rolling_eval, rolling_needed_cap, rolling_push_input, rolling_reset,
 };
@@ -34,11 +22,14 @@ use crate::win::stream_abi::{
     sift_win_frame_draining, sift_win_frame_free, sift_win_frame_reset, sift_win_needs_frame_buf,
     win_row_size,
 };
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_vec::{VEC_LEN, VEC_WORDS};
 fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
     let d = col_ptr(w, c);
     let dv = colv_ptr(w, c);
-    // SAFETY: zeroes validity words and compacts `w.cn` values into `d`/`dv`.
     unsafe {
         ptr::write_bytes(dv, 0, VEC_WORDS);
         for j in 0..(w.cn as usize) {
@@ -62,11 +53,9 @@ fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
         }
     }
 }
-
 #[inline]
 fn val_at(w: &CSiftWindowExec, f: usize, i: usize) -> (CSiftWinVal, bool) {
     let acol = (w.spec.n_part + w.spec.n_ord) as usize + f;
-    // SAFETY: `i < w.cn` and `acol < ncols`.
     unsafe {
         let is_null = !bit_at(colv_ptr(w, acol), i);
         if is_null {
@@ -84,7 +73,6 @@ fn val_at(w: &CSiftWindowExec, f: usize, i: usize) -> (CSiftWinVal, bool) {
         (v, false)
     }
 }
-
 unsafe fn key_differs(
     w: &CSiftWindowExec,
     c0: usize,
@@ -94,7 +82,6 @@ unsafe fn key_differs(
     cur_nulls: *const bool,
 ) -> bool {
     for k in 0..n {
-        // SAFETY: `c0 + k < ncols`, `k < n`, `i < w.cn`.
         unsafe {
             let isnull = !bit_at(colv_ptr(w, c0 + k), i);
             if isnull != *cur_nulls.add(k) || (!isnull && *col_ptr(w, c0 + k).add(i) != *cur.add(k))
@@ -105,7 +92,6 @@ unsafe fn key_differs(
     }
     false
 }
-
 fn next_set(m: &[u64; VEC_WORDS], from: u16, n: u16) -> u16 {
     let nw = usize::from(n).div_ceil(64);
     let w0 = usize::from(from) >> 6;
@@ -122,9 +108,7 @@ fn next_set(m: &[u64; VEC_WORDS], from: u16, n: u16) -> u16 {
     }
     n
 }
-
 unsafe fn fill_row(w: &CSiftWindowExec, i: usize, row: *mut u8) {
-    // SAFETY: writes `tag`, `part_idx`, and clears `2 * n_funcs` flag bytes.
     unsafe {
         let r = if !w.batch.mask.is_null() {
             usize::from(*w.sel.add(i))
@@ -143,10 +127,8 @@ unsafe fn fill_row(w: &CSiftWindowExec, i: usize, row: *mut u8) {
         ptr::write_bytes(flags, 0, 2 * nfuncs);
     }
 }
-
 fn topk_value(w: &CSiftWindowExec, peer_start: bool) -> i64 {
     let tf = w.spec.topk.func as usize;
-    // SAFETY: `tf < w.spec.n_funcs`.
     let (fn_spec, s) = unsafe { (&*w.spec.funcs.add(tf), &*w.fs.add(tf)) };
     match fn_spec.kind {
         SWIN_ROW_NUMBER => (w.n_recv as i64) + 1,
@@ -166,14 +148,12 @@ fn topk_value(w: &CSiftWindowExec, peer_start: bool) -> i64 {
         }
     }
 }
-
 unsafe fn take_row(
     w: &mut CSiftWindowExec,
     i: usize,
     peer_start: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !w.fb.is_null() {
             let (orig_r, tag) = {
@@ -199,10 +179,8 @@ unsafe fn take_row(
             crate::try_status!(grow_ring(w, err));
         }
         let row = slot_of(w, w.n_recv);
-
         ptr::write_bytes(row, 0, w.row_size);
         fill_row(w, i, row);
-
         let nfuncs = w.spec.n_funcs as usize;
         for (f, &fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
             .iter()
@@ -218,8 +196,7 @@ unsafe fn take_row(
                 let lead = fn_spec.frame_end.max(0) as u64;
                 rolling_push_input(&mut (*w.fs.add(f)).roll, w.n_recv, arg, is_null);
                 if w.n_recv >= lead {
-                    let target = w.n_recv - lead;
-                    let mut v = CSiftWinVal::default();
+                    let (target, mut v) = (w.n_recv - lead, CSiftWinVal::default());
                     let ok = match rolling_eval(
                         &fn_spec,
                         &mut (*w.fs.add(f)).roll,
@@ -313,11 +290,8 @@ unsafe fn take_row(
         SiftStatus::Ok
     }
 }
-
 fn reset_partition(w: &mut CSiftWindowExec, i: usize) {
-    let np = w.spec.n_part as usize;
-    let nf = w.spec.n_funcs as usize;
-    // SAFETY: copies partition key of row `i` and resets per-function state.
+    let (np, nf) = (w.spec.n_part as usize, w.spec.n_funcs as usize);
     unsafe {
         for k in 0..np {
             *w.cur_part.add(k) = *col_ptr(w, k).add(i);
@@ -340,17 +314,14 @@ fn reset_partition(w: &mut CSiftWindowExec, i: usize) {
         }
     }
 }
-
 unsafe fn skip_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
     w.skipping = true;
     w.st.skips += 1;
     if let Some(skip_fn) = w.skip {
-        // SAFETY: trampoline wraps `skip_fn` in `SIFT_HOST_TRY`.
         return unsafe { sift_r3_win_call_skip(skip_fn, w.src, w.cur_part, w.cur_pnull, err) };
     }
     SiftStatus::Ok
 }
-
 unsafe fn row_step(
     w: &mut CSiftWindowExec,
     i: usize,
@@ -359,7 +330,6 @@ unsafe fn row_step(
     advanced_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let peer_start = pstart || ostart;
         if pstart {
@@ -378,9 +348,7 @@ unsafe fn row_step(
             }
         }
         if peer_start {
-            let np = w.spec.n_part as usize;
-            let no = w.spec.n_ord as usize;
-
+            let (np, no) = (w.spec.n_part as usize, w.spec.n_ord as usize);
             for k in 0..no {
                 *w.cur_ord.add(k) = *col_ptr(w, np + k).add(i);
                 *w.cur_onull.add(k) = !bit_at(colv_ptr(w, np + k), i);
@@ -423,12 +391,12 @@ unsafe fn row_step(
         SiftStatus::Ok
     }
 }
-
 fn prepare_batch(w: &mut CSiftWindowExec) {
-    let nk = w.spec.n_part as usize;
-    let no = w.spec.n_ord as usize;
-    let nf = w.spec.n_funcs as usize;
-    // SAFETY: invokes SIMD kernels and compacts key/arg vectors.
+    let (nk, no, nf) = (
+        w.spec.n_part as usize,
+        w.spec.n_ord as usize,
+        w.spec.n_funcs as usize,
+    );
     unsafe {
         w.cn = if !w.batch.mask.is_null() {
             (aggk().mask_to_sel16)(w.sel, w.batch.mask, w.batch.n)
@@ -468,11 +436,6 @@ fn prepare_batch(w: &mut CSiftWindowExec) {
         }
     }
 }
-
-/// Rust entrypoint for `sift_window_create`.
-///
-/// # Safety
-/// `spec`, `out`, `err` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_window_create(
     cxt: *mut HostMemCtx,
@@ -486,7 +449,6 @@ pub unsafe fn sift_rs_window_create(
     out: *mut *mut CSiftWindowExec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates `CSiftWindowExec` and all backing arrays in `cxt`.
     unsafe {
         let sp = &*spec;
         let w_ptr = alloc_pg_bytes(cxt, size_of::<CSiftWindowExec>(), 16, true, err)
@@ -500,7 +462,6 @@ pub unsafe fn sift_rs_window_create(
         let no = sp.n_ord.max(0) as usize;
         let nf = sp.n_funcs.max(0) as usize;
         let ncols = np + no + nf;
-
         macro_rules! alloc_or_oom {
             ($bytes:expr, $align:expr, $zero:expr) => {{
                 let p = alloc_pg_bytes(cxt, $bytes, $align, $zero, err);
@@ -510,7 +471,6 @@ pub unsafe fn sift_rs_window_create(
                 p
             }};
         }
-
         w.cur_part = alloc_or_oom!(np * size_of::<i64>(), 8, false).cast();
         w.cur_ord = alloc_or_oom!(no * size_of::<i64>(), 8, true).cast();
         w.cur_pnull = alloc_or_oom!(np * size_of::<bool>(), 1, false).cast();
@@ -522,7 +482,6 @@ pub unsafe fn sift_rs_window_create(
         w.batch.ord = alloc_or_oom!(no * size_of::<*const CSiftVec>(), 8, false).cast();
         w.batch.arg = alloc_or_oom!(nf * size_of::<*const CSiftVec>(), 8, true).cast();
         w.batch.arg2 = alloc_or_oom!(nf * size_of::<*const CSiftVec>(), 8, true).cast();
-
         let mut fbytes = (ncols as u64) * ((VEC_LEN * 8 + VEC_WORDS * 8) as u64)
             + ((VEC_LEN + SIFT_SEL_SLACK) * 2) as u64;
         for fn_spec in sift_pg_base::guard::opt_slice(sp.funcs, nf) {
@@ -545,7 +504,6 @@ pub unsafe fn sift_rs_window_create(
         w.colv = alloc_or_oom!(ncols * VEC_WORDS * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true).cast();
         w.sel = alloc_or_oom!((VEC_LEN + SIFT_SEL_SLACK) * 2, SIFT_VEC_ALIGN, true).cast();
         w.row_size = win_row_size(sp.n_funcs);
-
         if sift_win_needs_frame_buf(spec) {
             if sp.topk.active {
                 crate::abi::vec::write_err_buf(
@@ -569,7 +527,6 @@ pub unsafe fn sift_rs_window_create(
             *out = w_ptr;
             return SiftStatus::Ok;
         }
-
         let max_off = sift_host_limit_get(c"win_offset".as_ptr(), SIFT_WIN_MAX_OFFSET) as u32;
         for (f, fn_spec) in sift_pg_base::guard::opt_slice(sp.funcs, nf)
             .iter()
@@ -650,13 +607,7 @@ pub unsafe fn sift_rs_window_create(
     }
     SiftStatus::Ok
 }
-
-/// Frees all allocations owned by `SiftWindowExec`.
-///
-/// # Safety
-/// `w_ptr` must point to a live `CSiftWindowExec`.
 pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
-    // SAFETY: frees all PG allocations owned by `w_ptr`.
     unsafe {
         let w = &mut *w_ptr;
         for f in 0..(w.spec.n_funcs as usize) {
@@ -708,26 +659,14 @@ pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
         sift_host_free(w_ptr);
     }
 }
-
-/// Returns a pointer to `SiftWindowExec`'s stats block.
-///
-/// # Safety
-/// `w` must point to a valid `CSiftWindowExec`.
 pub unsafe extern "C" fn sift_window_stats(w: *const CSiftWindowExec) -> *const CSiftWinStats {
-    // SAFETY: `w` is valid.
     unsafe { &(*w).st }
 }
-
-/// Rust entrypoint for `sift_window_step`.
-///
-/// # Safety
-/// `w_ptr`, `emitted_out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_window_step(
     w_ptr: *mut CSiftWindowExec,
     emitted_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &mut *w_ptr;
         w.yield_at = w.st.rows_out + 1;
@@ -756,8 +695,7 @@ pub unsafe fn sift_rs_window_step(
                 break;
             }
             if w.pos < w.cn {
-                let i = usize::from(w.pos);
-                let nk = w.spec.n_part as usize;
+                let (i, nk) = (usize::from(w.pos), w.spec.n_part as usize);
                 let no = w.spec.n_ord as usize;
                 let pstart = if i == 0 {
                     if !w.has_cur {

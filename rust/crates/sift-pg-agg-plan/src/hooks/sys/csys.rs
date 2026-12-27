@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: sys csys.
-
 crate::agg_plan_hooks! {
     sys_csys: SysCsysHooks;
     [extern "C" ] safe fn sift_par_pool_threads() -> core::ffi::c_int;

@@ -1,11 +1,5 @@
-//! C-ABI data shared by the aggregate planner and `sift-ffi` (sys shm agg join).
-
-use core::ffi::c_int;
-use core::ffi::c_void;
-use sift_abi::SiftErrBuf;
-use sift_abi::SiftStatus;
-
-/// Shared generic PG AST/Path callback type (still used by `plan_rewrites_ffi`).
+use core::ffi::{c_int, c_void};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub type PgCb = unsafe extern "C" fn(
     ctx: *mut c_void,
     op: u32,
@@ -15,8 +9,6 @@ pub type PgCb = unsafe extern "C" fn(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
-/// Optional module-local extension callback type (still used by `plan_rewrites_ffi`).
 pub type PgExtCb = unsafe extern "C" fn(
     ctx: *mut c_void,
     op: u32,

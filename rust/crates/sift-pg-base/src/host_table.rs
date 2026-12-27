@@ -5,17 +5,13 @@ macro_rules! host_type {
     (rs_unsafe, ($($t:ty),*), $r:ty) => { unsafe fn($($t),*) -> $r };
     (rs_safe, ($($t:ty),*), $r:ty) => { fn($($t),*) -> $r };
 }
-
 #[macro_export]
 macro_rules! host_call {
     (@unsafe $(#[$m:meta])* $n:ident ($($a:ident: $t:ty),*) $r:ty) => {
         $(#[$m])*
         #[inline]
         #[allow(clippy::too_many_arguments)]
-        /// # Safety
-        /// The contract of the registered target.
         pub unsafe fn $n($($a: $t),*) -> $r {
-            // SAFETY: the caller upholds the contract of the registered target.
             unsafe { (host().$n)($($a),*) }
         }
     };
@@ -32,8 +28,6 @@ macro_rules! host_call {
     (c_safe $($rest:tt)*) => { $crate::host_call!(@safe $($rest)*); };
     (rs_safe $($rest:tt)*) => { $crate::host_call!(@safe $($rest)*); };
 }
-
-// Each row below is `<abi>_<safety> fn name(..)`: `c` targets are `extern "C"`, `rs` targets use the Rust ABI.
 #[macro_export]
 macro_rules! host_table {
     ($table:ident; $($(#[$m:meta])* $kind:ident fn $n:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?;)*) => {
@@ -41,7 +35,6 @@ macro_rules! host_table {
         pub struct $table {
             $($(#[$m])* pub $n: $crate::host_type!($kind, ($($t),*), $crate::host_table!(@ret $($r)?)),)*
         }
-
         $($crate::host_table!(@call $kind [$(#[$m])*] $n ($($a: $t),*) $($r)?);)*
     };
     (@ret) => { () };

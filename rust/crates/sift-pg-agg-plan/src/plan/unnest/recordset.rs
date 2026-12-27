@@ -1,26 +1,7 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_recordset.c`.
-//!
-//! Heap fallback decoding for `jsonb_to_recordset`, `jsonb_array_elements`,
-//! `jsonb_each`, and `jsonb_each_text` rows whose documents the index leaves
-//! cannot hold.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM};
-use sift_abi::pg::{
-    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID,
-    VARCHAROID,
+use crate::hooks::{
+    agg_class_of_oid, make_strview, sift_agg_elem_fn_oid, sift_agg_elem_late,
+    sift_col_numeric_key_exact, sift_gather_width,
 };
-use sift_host::SiftError;
-
-use crate::hooks::agg_class_of_oid;
-use crate::hooks::make_strview;
-use crate::hooks::sift_agg_elem_fn_oid;
-use crate::hooks::sift_agg_elem_late;
-use crate::hooks::sift_col_numeric_key_exact;
-use crate::hooks::sift_gather_width;
 use crate::hooks::{
     sift_rs_un_numeric_f8_needs_tiebreak, sift_rs_un_numeric_f8_tiebreak, sift_rs_un_recfn_layout,
 };
@@ -33,13 +14,22 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::{DEFAULT_COLLATION_OID, F_JSONB_EXTRACT_PATH_TEXT, SAGG_E_EACH};
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, list_len, list_nth, mcxt_alloc,
     mcxt_alloc_aligned, mcxt_pfree, mcxt_switch, node_inspect, pg_globals, text_datum_to_cstr,
 };
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM};
+use sift_abi::pg::{
+    BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID,
+    VARCHAROID,
+};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXElem;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
-
 #[derive(Copy, Clone, Debug)]
 pub struct RecFnView {
     pub ncols: *mut c_int,
@@ -66,7 +56,6 @@ pub struct RecFnView {
     pub key: *mut *mut u64,
     pub desc: *mut c_void,
 }
-
 pub fn recfn_view(f: *mut c_void) -> Result<RecFnView, SiftError> {
     let mut ptrs = [ptr::null_mut::<c_void>(); 23];
     let mut r = requests::RecordFunction::default();
@@ -100,7 +89,6 @@ pub fn recfn_view(f: *mut c_void) -> Result<RecFnView, SiftError> {
         desc: ptrs[22],
     })
 }
-
 fn td_init_entry(
     f: *mut c_void,
     attno: i32,
@@ -118,146 +106,136 @@ fn td_init_entry(
     r.execute()?;
     Ok(())
 }
-
-/// Exported C-ABI replacement for `sift_agg_recfn_new`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_new(
     cx: *mut sift_abi::HostMemCtx,
     e_ptr: *const CSiftAggXElem,
     names: *const c_void,
 ) -> *mut c_void {
-    pg_call_ret(ptr::null_mut(), || {
-        // SAFETY: allocates and initializes `SiftAggRecFn` in `cx`.
-        unsafe {
-            let e = &*e_ptr;
-            let old = mcxt_switch(cx)?;
-            let res = (|| -> Result<*mut c_void, SiftError> {
-                let ord_slot = elem_ord_slot(e);
-                let mut kind_slot: c_int = -1;
-                let mut desc_natts: c_int = 0;
-                let mut has_late = false;
-                sift_rs_un_recfn_layout(
-                    e.r#fn,
-                    e.ncols,
-                    ord_slot,
-                    e.col_type.as_ptr(),
-                    e.col_kind.as_ptr(),
-                    &mut kind_slot,
-                    &mut desc_natts,
-                    &mut has_late,
-                );
-                let mut ar = requests::RecordFunction::default();
-                ar.i32s[0] = 0;
-                ar.i32s[1] = desc_natts;
-                let f = ar.execute()?.arg0;
-                let rv = recfn_view(f)?;
-                *rv.ncols = e.ncols;
-                *rv.ord_slot = ord_slot;
-                *rv.kind_slot = kind_slot;
-                *rv.r#fn = e.r#fn;
-                *rv.vread = e.vread;
-                *rv.has_late = has_late;
-                if e.r#fn >= SAGG_E_EACH {
-                    td_init_entry(f, 1, c"key".as_ptr(), TEXTOID, 0)?;
-                    td_init_entry(
-                        f,
-                        2,
-                        c"value".as_ptr(),
-                        if e.r#fn == SAGG_E_EACH {
-                            JSONBOID
-                        } else {
-                            TEXTOID
-                        },
-                        0,
-                    )?;
+    pg_call_ret(ptr::null_mut(), || unsafe {
+        let e = &*e_ptr;
+        let old = mcxt_switch(cx)?;
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            let ord_slot = elem_ord_slot(e);
+            let mut kind_slot: c_int = -1;
+            let mut desc_natts: c_int = 0;
+            let mut has_late = false;
+            sift_rs_un_recfn_layout(
+                e.r#fn,
+                e.ncols,
+                ord_slot,
+                e.col_type.as_ptr(),
+                e.col_kind.as_ptr(),
+                &mut kind_slot,
+                &mut desc_natts,
+                &mut has_late,
+            );
+            let mut ar = requests::RecordFunction::default();
+            ar.i32s[0] = 0;
+            ar.i32s[1] = desc_natts;
+            let f = ar.execute()?.arg0;
+            let rv = recfn_view(f)?;
+            *rv.ncols = e.ncols;
+            *rv.ord_slot = ord_slot;
+            *rv.kind_slot = kind_slot;
+            *rv.r#fn = e.r#fn;
+            *rv.vread = e.vread;
+            *rv.has_late = has_late;
+            if e.r#fn >= SAGG_E_EACH {
+                td_init_entry(f, 1, c"key".as_ptr(), TEXTOID, 0)?;
+                td_init_entry(
+                    f,
+                    2,
+                    c"value".as_ptr(),
+                    if e.r#fn == SAGG_E_EACH {
+                        JSONBOID
+                    } else {
+                        TEXTOID
+                    },
+                    0,
+                )?;
+            }
+            if e.r#fn == SAGG_E_MEMBERS {
+                td_init_entry(f, 1, c"value".as_ptr(), JSONBOID, 0)?;
+            }
+            let (mut c, mut dc) = (0, 0);
+            for i in 0..list_len(names)? {
+                let s = node_inspect(list_nth(names, i)?)?.cstr;
+                if c == ord_slot {
+                    c += 1;
+                    continue;
                 }
                 if e.r#fn == SAGG_E_MEMBERS {
-                    td_init_entry(f, 1, c"value".as_ptr(), JSONBOID, 0)?;
-                }
-                let mut c = 0;
-                let mut dc = 0;
-                for i in 0..list_len(names)? {
-                    let s = node_inspect(list_nth(names, i)?)?.cstr;
-                    if c == ord_slot {
-                        c += 1;
-                        continue;
-                    }
-                    if e.r#fn == SAGG_E_MEMBERS {
-                        let slen = CStr::from_ptr(s).to_bytes().len() as i32;
-                        let mut tr = requests::Datum::default();
-                        tr.i32s[0] = 3;
-                        tr.i32s[1] = slen;
-                        tr.arg0 = s.cast_mut().cast();
-                        let txt = tr.execute()?.arg0;
-                        *rv.member.add(c as usize) = txt;
-                        let mut dr = requests::Datum::default();
-                        dr.i32s[0] = 5;
-                        dr.u64s[0] = txt as usize as u64;
-                        let det = dr.execute()?;
-                        *rv.mkey.add(c as usize) = det.arg0.cast();
-                        *rv.mkeylen.add(c as usize) = det.u32s[0] as c_int;
-                    } else {
-                        let typ = if e.col_kind[c as usize] {
-                            JSONBOID
-                        } else {
-                            e.col_type[c as usize]
-                        };
-                        let coll = if agg_class_of_oid(e.col_type[c as usize]) == SAGG_C_TEXT {
-                            DEFAULT_COLLATION_OID
-                        } else {
-                            0
-                        };
-                        td_init_entry(f, dc + 1, s, typ, coll)?;
-                        dc += 1;
-                    }
-                    c += 1;
-                }
-                for ci in 0..e.ncols as usize {
-                    let t = e.col_type[ci];
-                    *rv.r#type.add(ci) = t;
-                    if t != 0 {
-                        let (len, bv, _) = get_typlenbyvalalign(t)?;
-                        *rv.typlen.add(ci) = len;
-                        *rv.typbyval.add(ci) = bv;
-                    }
-                    *rv.present.add(ci) = e.col_kind[ci];
-                    if sift_agg_elem_late(e_ptr, ci as c_int) {
-                        let mut ir = requests::RecordFunction::default();
-                        ir.i32s[0] = 2;
-                        ir.i32s[1] = ci as i32;
-                        ir.u32s[0] = t;
-                        ir.arg0 = f;
-                        ir.execute()?;
-                    }
-                }
-                let mut fr = requests::RecordFunction::default();
-                fr.i32s[0] = 3;
-                fr.arg0 = f;
-                if e.r#fn >= SAGG_E_EACH {
-                    fr.u32s[0] = if e.vread >= SAGG_V_CAST {
-                        sift_rs_un_recfn_cast_fn(e.vread, *rv.r#type.add(1))
-                    } else {
-                        F_JSONB_EXTRACT_PATH_TEXT
-                    };
-                    fr.i32s[1] = i32::from(e.r#fn == SAGG_E_EACH && e.vread == SAGG_V_TEXT);
-                }
-                fr.u32s[1] = if e.r#fn == SAGG_E_MEMBERS {
-                    F_JSONB_ARRAY_ELEMENTS
+                    let slen = CStr::from_ptr(s).to_bytes().len() as i32;
+                    let mut tr = requests::Datum::default();
+                    tr.i32s[0] = 3;
+                    tr.i32s[1] = slen;
+                    tr.arg0 = s.cast_mut().cast();
+                    let txt = tr.execute()?.arg0;
+                    *rv.member.add(c as usize) = txt;
+                    let mut dr = requests::Datum::default();
+                    dr.i32s[0] = 5;
+                    dr.u64s[0] = txt as usize as u64;
+                    let det = dr.execute()?;
+                    *rv.mkey.add(c as usize) = det.arg0.cast();
+                    *rv.mkeylen.add(c as usize) = det.u32s[0] as c_int;
                 } else {
-                    sift_agg_elem_fn_oid(e.r#fn)
+                    let typ = if e.col_kind[c as usize] {
+                        JSONBOID
+                    } else {
+                        e.col_type[c as usize]
+                    };
+                    let coll = if agg_class_of_oid(e.col_type[c as usize]) == SAGG_C_TEXT {
+                        DEFAULT_COLLATION_OID
+                    } else {
+                        0
+                    };
+                    td_init_entry(f, dc + 1, s, typ, coll)?;
+                    dc += 1;
+                }
+                c += 1;
+            }
+            for ci in 0..e.ncols as usize {
+                let t = e.col_type[ci];
+                *rv.r#type.add(ci) = t;
+                if t != 0 {
+                    let (len, bv, _) = get_typlenbyvalalign(t)?;
+                    *rv.typlen.add(ci) = len;
+                    *rv.typbyval.add(ci) = bv;
+                }
+                *rv.present.add(ci) = e.col_kind[ci];
+                if sift_agg_elem_late(e_ptr, ci as c_int) {
+                    let mut ir = requests::RecordFunction::default();
+                    ir.i32s[0] = 2;
+                    ir.i32s[1] = ci as i32;
+                    ir.u32s[0] = t;
+                    ir.arg0 = f;
+                    ir.execute()?;
+                }
+            }
+            let mut fr = requests::RecordFunction::default();
+            fr.i32s[0] = 3;
+            fr.arg0 = f;
+            if e.r#fn >= SAGG_E_EACH {
+                fr.u32s[0] = if e.vread >= SAGG_V_CAST {
+                    sift_rs_un_recfn_cast_fn(e.vread, *rv.r#type.add(1))
+                } else {
+                    F_JSONB_EXTRACT_PATH_TEXT
                 };
-                fr.execute()?;
-                Ok(f)
-            })();
-            let _ = mcxt_switch(old);
-            res
-        }
+                fr.i32s[1] = i32::from(e.r#fn == SAGG_E_EACH && e.vread == SAGG_V_TEXT);
+            }
+            fr.u32s[1] = if e.r#fn == SAGG_E_MEMBERS {
+                F_JSONB_ARRAY_ELEMENTS
+            } else {
+                sift_agg_elem_fn_oid(e.r#fn)
+            };
+            fr.execute()?;
+            Ok(f)
+        })();
+        let _ = mcxt_switch(old);
+        res
     })
 }
-
 unsafe fn put_cell(
     cx: *mut sift_abi::HostMemCtx,
     v: &mut CSiftVec,
@@ -270,7 +248,6 @@ unsafe fn put_cell(
         return Ok(());
     }
     let ku = k as usize;
-    // SAFETY: `v.valid` and `v.data` cover index `ku`.
     unsafe {
         *v.valid.add(ku >> 6) |= 1u64 << (ku & 63);
         match typid {
@@ -303,21 +280,18 @@ unsafe fn put_cell(
         Ok(())
     }
 }
-
 pub fn json_type_inner(d: u64) -> Result<i32, SiftError> {
     let mut r = requests::JsonValue::default();
     r.i32s[0] = 0;
     r.u64s[0] = d;
     Ok(r.execute()?.i32s[1])
 }
-
 unsafe fn recfn_open_inner(
     f: *mut c_void,
     doc: u64,
     cx: *mut sift_abi::HostMemCtx,
     err: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: `f` is a valid `SiftAggRecFn`.
     unsafe {
         let rv = recfn_view(f)?;
         *rv.ord = 0;
@@ -335,11 +309,6 @@ unsafe fn recfn_open_inner(
         Ok(())
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_recfn_open`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_open(
     f: *mut c_void,
@@ -347,12 +316,8 @@ pub unsafe extern "C" fn sift_agg_recfn_open(
     cx: *mut sift_abi::HostMemCtx,
     err: *mut *mut c_void,
 ) {
-    pg_call(|| {
-        // SAFETY: valid pointers.
-        unsafe { recfn_open_inner(f, doc, cx, err) }
-    });
+    pg_call(|| unsafe { recfn_open_inner(f, doc, cx, err) });
 }
-
 unsafe fn recfn_next_inner(
     f: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
@@ -360,13 +325,10 @@ unsafe fn recfn_next_inner(
     max: u32,
 ) -> Result<u32, SiftError> {
     check_stack_and_interrupts()?;
-    // SAFETY: `f`, `cx`, `ev` are valid.
     unsafe {
         let rv = recfn_view(f)?;
         let fn_kind = *rv.r#fn;
-        let ncols = *rv.ncols as usize;
-        let ord_slot = *rv.ord_slot;
-        let kind_slot = *rv.kind_slot;
+        let (ncols, ord_slot, kind_slot) = (*rv.ncols as usize, *rv.ord_slot, *rv.kind_slot);
         let mut tsr = requests::RecordFunction::default();
         tsr.i32s[0] = 5;
         tsr.arg0 = f;
@@ -606,11 +568,6 @@ unsafe fn recfn_next_inner(
         res
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_recfn_next`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_next(
     f: *mut c_void,
@@ -618,16 +575,8 @@ pub unsafe extern "C" fn sift_agg_recfn_next(
     ev: *mut CSiftVec,
     max: u32,
 ) -> u32 {
-    pg_call_ret(0, || {
-        // SAFETY: valid pointers.
-        unsafe { recfn_next_inner(f, cx, ev, max) }
-    })
+    pg_call_ret(0, || unsafe { recfn_next_inner(f, cx, ev, max) })
 }
-
-/// Exported C-ABI replacement for `sift_agg_recfn_call`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_call(
     f: *mut c_void,
@@ -636,51 +585,39 @@ pub unsafe extern "C" fn sift_agg_recfn_call(
     ev: *mut CSiftVec,
     err: *mut *mut c_void,
 ) -> u32 {
-    pg_call_ret(0, || {
-        // SAFETY: valid pointers.
-        unsafe {
-            recfn_open_inner(f, doc, cx, err)?;
-            let rv = recfn_view(f)?;
-            let max = if *rv.r#fn == SAGG_E_MEMBERS {
-                *rv.jrem
+    pg_call_ret(0, || unsafe {
+        recfn_open_inner(f, doc, cx, err)?;
+        let rv = recfn_view(f)?;
+        let max = if *rv.r#fn == SAGG_E_MEMBERS {
+            *rv.jrem
+        } else {
+            let mut tsr = requests::RecordFunction::default();
+            tsr.i32s[0] = 5;
+            tsr.arg0 = f;
+            let out = tsr.execute()?;
+            if out.arg0.is_null() {
+                0
             } else {
-                let mut tsr = requests::RecordFunction::default();
-                tsr.i32s[0] = 5;
-                tsr.arg0 = f;
-                let out = tsr.execute()?;
-                if out.arg0.is_null() {
-                    0
-                } else {
-                    out.u64s[0] as u32 + 1
-                }
-            };
-            recfn_next_inner(f, cx, ev, max)
-        }
+                out.u64s[0] as u32 + 1
+            }
+        };
+        recfn_next_inner(f, cx, ev, max)
     })
 }
-
-/// Exported C-ABI replacement for `sift_agg_recfn_free`.
-///
-/// # Safety
-/// `f` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_free(f: *mut c_void) {
-    pg_call(|| {
-        // SAFETY: `f` is valid.
-        unsafe {
-            let rv = recfn_view(f)?;
-            *rv.jb = ptr::null_mut();
-            *rv.jit = ptr::null_mut();
-            *rv.jrem = 0;
-            let mut r = requests::RecordFunction::default();
-            r.i32s[0] = 8;
-            r.arg0 = f;
-            r.execute()?;
-            Ok(())
-        }
+    pg_call(|| unsafe {
+        let rv = recfn_view(f)?;
+        *rv.jb = ptr::null_mut();
+        *rv.jit = ptr::null_mut();
+        *rv.jrem = 0;
+        let mut r = requests::RecordFunction::default();
+        r.i32s[0] = 8;
+        r.arg0 = f;
+        r.execute()?;
+        Ok(())
     });
 }
-
 fn json_cast_error(
     f: *mut c_void,
     value: u64,
@@ -693,7 +630,6 @@ fn json_cast_error(
     r.u64s[0] = value;
     Ok(r.execute()?.arg0)
 }
-
 unsafe fn put_cstr_cast(
     f: *mut c_void,
     rv: &RecFnView,
@@ -711,7 +647,6 @@ unsafe fn put_cstr_cast(
     r.arg1 = cstr.cast_mut().cast();
     let out = r.execute()?;
     if out.u64s[0] != 0 {
-        // SAFETY: `ev.add(c)` is valid.
         unsafe {
             put_cell(
                 cx,
@@ -727,7 +662,6 @@ unsafe fn put_cstr_cast(
     }
     Ok(())
 }
-
 unsafe fn member_casts(
     f: *mut c_void,
     rv: &RecFnView,
@@ -737,7 +671,6 @@ unsafe fn member_casts(
     ev: *mut CSiftVec,
     error: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: `rv.elem_jbv` points to `JsonbValue` array if non-null.
     unsafe {
         let ev_jbv = if !(*rv.elem_jbv).is_null() {
             (*rv.elem_jbv)
@@ -747,10 +680,6 @@ unsafe fn member_casts(
             ptr::null_mut()
         };
         if !ev_jbv.is_null() {
-            // Check if ev_jbv is an object container via JsonbValueToJsonb + inspect?
-            // No: inspect via direct `ev_jbv`: we can pass `ev_jbv` to jb_val_to_jsonb only when needed,
-            // wait: let's inspect `ev_jbv` container safely by converting or checking!
-            // Actually `JsonbValue` layout varies? No, we can inspect `ev_jbv` via `jb_val_to_jsonb` + `op 9 k=0`!
             let mut vr = requests::JsonValue::default();
             vr.i32s[0] = 4;
             vr.arg0 = ev_jbv;
@@ -760,9 +689,7 @@ unsafe fn member_casts(
             ir.u64s[0] = jb_datum;
             let info = ir.execute()?;
             if (info.u32s[0] & 2) != 0 {
-                let cont = info.arg0;
-                let ncols = *rv.ncols as usize;
-                let ord_slot = *rv.ord_slot;
+                let (cont, ncols, ord_slot) = (info.arg0, *rv.ncols as usize, *rv.ord_slot);
                 for c in 0..ncols {
                     if c as c_int == ord_slot || *rv.r#type.add(c) == TEXTOID {
                         continue;
@@ -830,7 +757,6 @@ unsafe fn member_casts(
         Ok(())
     }
 }
-
 unsafe fn each_value(
     f: *mut c_void,
     rv: &RecFnView,
@@ -840,7 +766,6 @@ unsafe fn each_value(
     ev: *mut CSiftVec,
     error: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: valid `rv`, `ev`.
     unsafe {
         let mut d = *(*rv.val).add(k as usize);
         let vread = *rv.vread;
@@ -928,7 +853,6 @@ unsafe fn each_value(
         Ok(())
     }
 }
-
 pub unsafe fn recfn_values_inner(
     f: *mut c_void,
     keep: *const u64,
@@ -937,7 +861,6 @@ pub unsafe fn recfn_values_inner(
     n: u32,
     late: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: valid pointers.
     unsafe {
         let rv = recfn_view(f)?;
         let fn_kind = *rv.r#fn;
@@ -971,11 +894,6 @@ pub unsafe fn recfn_values_inner(
         res
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_recfn_values`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_values(
     f: *mut c_void,
@@ -985,8 +903,5 @@ pub unsafe extern "C" fn sift_agg_recfn_values(
     n: u32,
     late: *mut *mut c_void,
 ) {
-    pg_call(|| {
-        // SAFETY: valid pointers.
-        unsafe { recfn_values_inner(f, keep, cx, ev, n, late) }
-    });
+    pg_call(|| unsafe { recfn_values_inner(f, keep, cx, ev, n, late) });
 }

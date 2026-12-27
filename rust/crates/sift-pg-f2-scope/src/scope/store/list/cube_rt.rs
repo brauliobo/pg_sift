@@ -1,71 +1,48 @@
-//! Pure-Rust list-cube detection, granule attach, and layout runtime
-//! orchestration (split from `maps_rt.rs`).
-
+use crate::c::sift_host_check_interrupts;
+use crate::f2::consts::SIFT_SMETA_LIST_CUBE;
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeOwnersC, SiftScopeRowsFullC};
+use crate::f2::cube::pairmap::{
+    sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners,
+};
+use crate::host::{
+    sift_rs_slc_builder_add, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish,
+    sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new, sift_rs_slc_read_header,
+};
+use crate::scope::store::cfg::rt::{
+    sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_predicate_filter, sift_f2b_hook_cfg_predicate_want,
+};
+use crate::scope::store::cfg::structs::{
+    CF2Store, CF2sGranView, CGranuleView, CScopeCfgFull, sift_pg_build_set_list_cube,
+    sift_pg_def_map_key, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs,
+    sift_pg_granule_tags_exact, sift_pg_slot_phys_direct, sift_pg_view_open_project,
+};
+use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
+use crate::scope::store::list::cube::{
+    CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
+};
+use crate::scope::store::map_cells::CSiftStrCell;
+use crate::scope::store::maps_rt::scale_time;
+use crate::scope::store::ops_api::sift_f2s_exclude_absorbed;
+use crate::scope::store::pg_leaf::{
+    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
+    sift_pg_stringinfo_init, sift_pg_stringinfo_init_set,
+};
+use crate::scope::store::scan_rt::{
+    sift_f2b_hook_cursor_begin_pass_run, sift_f2b_hook_cursor_close_run,
+    sift_f2b_hook_cursor_find_run, sift_f2b_hook_cursor_part_run,
+};
+use crate::scope::store::structs::{CScopeHandle, CScopeParts};
+use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
+use crate::scope::store::types::CScopeCursor;
+use crate::shared::{CListCubeGroup, CListCubeHdr};
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
     SIFT_COLS_STR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT8,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::shape::scope_month_of;
-
-use crate::c::sift_host_check_interrupts;
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeOwnersC, SiftScopeRowsFullC};
-use crate::f2::cube::pairmap::{
-    sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners,
-};
-use crate::host::sift_rs_slc_builder_add;
-use crate::host::sift_rs_slc_builder_drop;
-use crate::host::sift_rs_slc_builder_finish;
-use crate::host::sift_rs_slc_builder_invalidate;
-use crate::host::sift_rs_slc_builder_new;
-use crate::host::sift_rs_slc_read_header;
-use crate::shared::CListCubeGroup;
-use crate::shared::CListCubeHdr;
-
-use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_kept;
-use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_predicate_filter;
-use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_predicate_want;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CF2sGranView;
-use crate::scope::store::cfg::structs::CGranuleView;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::cfg::structs::sift_pg_build_set_list_cube;
-use crate::scope::store::cfg::structs::sift_pg_def_map_key;
-use crate::scope::store::cfg::structs::sift_pg_granule_f8;
-use crate::scope::store::cfg::structs::sift_pg_granule_ints;
-use crate::scope::store::cfg::structs::sift_pg_granule_strs;
-use crate::scope::store::cfg::structs::sift_pg_granule_tags_exact;
-use crate::scope::store::cfg::structs::sift_pg_slot_phys_direct;
-use crate::scope::store::cfg::structs::sift_pg_view_open_project;
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
-use crate::scope::store::list::cube::CSiftScopeListCubeGroup;
-use crate::scope::store::list::cube::SIFT_SLC_MAX_GROUPS;
-use crate::scope::store::list::cube::SIFT_SLC_MAX_STR;
-use crate::scope::store::list::cube::SIFT_SLC_MAX_VAL;
-use crate::scope::store::map_cells::CSiftStrCell;
-use crate::scope::store::maps_rt::scale_time;
-use crate::scope::store::ops_api::sift_f2s_exclude_absorbed;
-use crate::scope::store::pg_leaf::sift_host_current_mcxt;
-use crate::scope::store::pg_leaf::sift_host_pg_mcxt_delete;
-use crate::scope::store::pg_leaf::sift_pg_mcxt_create;
-use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
-use crate::scope::store::pg_leaf::sift_pg_stringinfo_init;
-use crate::scope::store::pg_leaf::sift_pg_stringinfo_init_set;
-use crate::scope::store::scan_rt::sift_f2b_hook_cursor_begin_pass_run;
-use crate::scope::store::scan_rt::sift_f2b_hook_cursor_close_run;
-use crate::scope::store::scan_rt::sift_f2b_hook_cursor_find_run;
-use crate::scope::store::scan_rt::sift_f2b_hook_cursor_part_run;
-use crate::scope::store::structs::CScopeHandle;
-use crate::scope::store::structs::CScopeParts;
-use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
-use crate::scope::store::types::CScopeCursor;
-
-use crate::f2::consts::SIFT_SMETA_LIST_CUBE;
-
 unsafe fn tags_exact_or_invalidate(
     v: &CGranuleView,
     ph: i32,
@@ -74,14 +51,15 @@ unsafe fn tags_exact_or_invalidate(
     gi: u8,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut tok = false;
-    crate::check_status(unsafe { sift_pg_granule_tags_exact(v, ph, n, &mut tok, err) })?;
-    if !tok {
-        unsafe { sift_rs_slc_builder_invalidate(lcb, gi) };
+    unsafe {
+        let mut tok = false;
+        crate::check_status(sift_pg_granule_tags_exact(v, ph, n, &mut tok, err))?;
+        if !tok {
+            sift_rs_slc_builder_invalidate(lcb, gi);
+        }
+        Ok(tok)
     }
-    Ok(tok)
 }
-
 unsafe fn mark_want_leaf(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
@@ -98,80 +76,79 @@ unsafe fn mark_want_leaf(
     }
     rs
 }
-
 /* ---- 2. list_cube hooks ---- */
-
 pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
     st_ptr: *const sift_pg_table::types::CSiftF2Store,
     cfg_ptr: *const CScopeCfgFull,
     groups: *mut CSiftScopeListCubeGroup,
 ) -> u16 {
-    let (st, cfg) = unsafe { (&*st_ptr.cast::<CF2Store>(), &*cfg_ptr) };
-    if st.schema.is_null() || cfg.time_leaf < 0 || !cfg.mem.is_null() {
-        return 0;
-    }
-    let cols = unsafe { (*st.schema).cols };
-    if unsafe { (*cols.add(cfg.member_leaf as usize)).store } != SIFT_COLS_INT {
-        return 0;
-    }
-    let mut ng = 0u16;
-    for p in 0..st.ncols {
-        if usize::from(ng) >= SIFT_SLC_MAX_GROUPS {
-            break;
+    unsafe {
+        let (st, cfg) = (&*st_ptr.cast::<CF2Store>(), &*cfg_ptr);
+        if st.schema.is_null() || cfg.time_leaf < 0 || !cfg.mem.is_null() {
+            return 0;
         }
-        let pd = unsafe { &*cols.add(p as usize) };
-        if pd.kind != SIFT_COLK_GROUP
-            || pd.parent >= 0
-            || !unsafe { sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, p) }
-        {
-            continue;
+        let cols = (*st.schema).cols;
+        if (*cols.add(cfg.member_leaf as usize)).store != SIFT_COLS_INT {
+            return 0;
         }
-        let has_mk = (0..st.ncols).any(|k| {
-            let kd = unsafe { &*cols.add(k as usize) };
-            i32::from(kd.parent) == p && unsafe { sift_pg_def_map_key(kd) }
-        });
-        if has_mk {
-            continue;
-        }
-        let mut g = CSiftScopeListCubeGroup {
-            parent_leaf: p as u16,
-            complete: 1,
-            ..CSiftScopeListCubeGroup::default()
-        };
-        for c in 0..st.ncols {
-            let cd = unsafe { &*cols.add(c as usize) };
-            if i32::from(cd.parent) != p
-                || !unsafe { sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, c) }
-                || cd.kind != SIFT_COLK_SCALAR
-                || (cd.flags & SIFT_COLD_LOSSY) != 0
+        let mut ng = 0u16;
+        for p in 0..st.ncols {
+            if usize::from(ng) >= SIFT_SLC_MAX_GROUPS {
+                break;
+            }
+            let pd = &*cols.add(p as usize);
+            if pd.kind != SIFT_COLK_GROUP
+                || pd.parent >= 0
+                || !sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, p)
             {
                 continue;
             }
-            if cd.store == SIFT_COLS_STR
-                && !unsafe { sift_pg_def_map_key(cd) }
-                && usize::from(g.nstr) < SIFT_SLC_MAX_STR
-            {
-                g.str_leaf[usize::from(g.nstr)] = c as u16;
-                g.nstr += 1;
-            } else if (cd.r#type == SIFT_COLT_FLOAT4
-                || cd.r#type == SIFT_COLT_FLOAT8
-                || (cd.r#type >= SIFT_COLT_INT2 && cd.r#type <= SIFT_COLT_INT8))
-                && usize::from(g.nval) < SIFT_SLC_MAX_VAL
-            {
-                g.val_is_float[usize::from(g.nval)] =
-                    u8::from(cd.store == SIFT_COLS_F4 || cd.store == SIFT_COLS_F8);
-                g.val_leaf[usize::from(g.nval)] = c as u16;
-                g.nval += 1;
+            let has_mk = (0..st.ncols).any(|k| {
+                let kd = &*cols.add(k as usize);
+                i32::from(kd.parent) == p && sift_pg_def_map_key(kd)
+            });
+            if has_mk {
+                continue;
+            }
+            let mut g = CSiftScopeListCubeGroup {
+                parent_leaf: p as u16,
+                complete: 1,
+                ..CSiftScopeListCubeGroup::default()
+            };
+            for c in 0..st.ncols {
+                let cd = &*cols.add(c as usize);
+                if i32::from(cd.parent) != p
+                    || !sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, c)
+                    || cd.kind != SIFT_COLK_SCALAR
+                    || (cd.flags & SIFT_COLD_LOSSY) != 0
+                {
+                    continue;
+                }
+                if cd.store == SIFT_COLS_STR
+                    && !sift_pg_def_map_key(cd)
+                    && usize::from(g.nstr) < SIFT_SLC_MAX_STR
+                {
+                    g.str_leaf[usize::from(g.nstr)] = c as u16;
+                    g.nstr += 1;
+                } else if (cd.r#type == SIFT_COLT_FLOAT4
+                    || cd.r#type == SIFT_COLT_FLOAT8
+                    || (cd.r#type >= SIFT_COLT_INT2 && cd.r#type <= SIFT_COLT_INT8))
+                    && usize::from(g.nval) < SIFT_SLC_MAX_VAL
+                {
+                    g.val_is_float[usize::from(g.nval)] =
+                        u8::from(cd.store == SIFT_COLS_F4 || cd.store == SIFT_COLS_F8);
+                    g.val_leaf[usize::from(g.nval)] = c as u16;
+                    g.nval += 1;
+                }
+            }
+            if g.nstr > 0 {
+                *groups.add(usize::from(ng)) = g;
+                ng += 1;
             }
         }
-        if g.nstr > 0 {
-            unsafe { *groups.add(usize::from(ng)) = g };
-            ng += 1;
-        }
+        ng
     }
-    ng
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn slc_scan_grp(
     lcb: *mut c_void,
@@ -190,7 +167,6 @@ unsafe fn slc_scan_grp(
     ksn: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pp = -1i32;
         crate::try_status!(sift_pg_slot_phys_direct(
@@ -266,7 +242,6 @@ unsafe fn slc_scan_grp(
             vn_vecs[j] = vec![false; ne];
             let rs = if g.val_is_float[j] != 0 {
                 vf_vecs[j] = vec![0.0f64; ne];
-
                 sift_pg_granule_f8(
                     v,
                     vp[j],
@@ -276,7 +251,6 @@ unsafe fn slc_scan_grp(
                 )
             } else {
                 vi_vecs[j] = vec![0i64; ne];
-
                 sift_pg_granule_ints(
                     v,
                     vp[j],
@@ -340,7 +314,6 @@ unsafe fn slc_scan_grp(
                             };
                         }
                     }
-
                     sift_rs_slc_builder_add(
                         lcb,
                         gi,
@@ -358,7 +331,6 @@ unsafe fn slc_scan_grp(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     scan_ptr: *mut c_void,
@@ -371,7 +343,6 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     buf: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rs = sift_pg_stringinfo_init(buf, err);
         if rs != SiftStatus::Ok || scan_ptr.is_null() || first >= end {
@@ -534,7 +505,6 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                 nr as u32,
                                 (&raw mut rows).cast(),
                             );
-
                             let mut pass = true;
                             if !p.predicate.is_null() {
                                 status = sift_f2b_hook_cfg_predicate_filter(
@@ -586,8 +556,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         let _ = sift_f2b_hook_cursor_close_run(scan_ptr.cast(), err);
         let _ = sift_host_pg_mcxt_delete(gcx, err);
         if status == SiftStatus::Ok {
-            let mut wrote = false;
-            let mut out_ptr = ptr::null_mut();
+            let (mut wrote, mut out_ptr) = (false, ptr::null_mut());
             let (mut out_len, mut out_cap) = (0usize, 0usize);
             status = crate::guard::run_ffi(err, || {
                 sift_rs_slc_builder_finish(
@@ -613,21 +582,21 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         status
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_list_cube_clean(sc_ptr: *const CScopeHandle) -> bool {
-    let sc = unsafe { &*sc_ptr };
-    let p_ptr = sc.source_arg;
-    if sc.meta.list_cube.len == 0 || sc.nchanged > 0 || p_ptr.is_null() {
-        return false;
+    unsafe {
+        let sc = &*sc_ptr;
+        let p_ptr = sc.source_arg;
+        if sc.meta.list_cube.len == 0 || sc.nchanged > 0 || p_ptr.is_null() {
+            return false;
+        }
+        let p = &*p_ptr.cast::<CScopeParts>();
+        p.added.is_null()
+            && !p.any_dirty
+            && !p.has_replacements
+            && p.nkey_edits == 0
+            && !(p.meta_dual_excl && !p.meta_excl_covered)
     }
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
-    p.added.is_null()
-        && !p.any_dirty
-        && !p.has_replacements
-        && p.nkey_edits == 0
-        && !(p.meta_dual_excl && !p.meta_excl_covered)
 }
-
 pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     meta_ptr: *const SiftScopeMetaC,
     out_ptr: *mut CSiftF2ScopeLayout,

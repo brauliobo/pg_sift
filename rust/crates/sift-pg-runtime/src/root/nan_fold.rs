@@ -1,17 +1,10 @@
-//! Server NaN addition operand-order probe replacing `src/core/nan_fold.c` and `src/core/nan_probe.c`.
-
 use core::ffi::c_int;
 use core::sync::atomic::Ordering;
 use sift_pg_agg_abi::sys::root_nan_fold::SIFT_NAN_NOPS;
 pub use sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next;
-
 const SIFT_NAN_ACC8: usize = 2;
 const SIFT_NAN_ACC4: usize = 3;
-
 use crate::crt::entry::nan_probe_add;
-
-/// Probes PostgreSQL's `float8pl`, `float4pl`, `float8_accum`, and `float4_accum`
-/// NaN propagation rules and populates `sift_nan_next`.
 pub fn sift_nan_init() {
     let mut next_masks = [0u8; SIFT_NAN_NOPS];
     for (op, slot) in next_masks.iter_mut().enumerate() {
@@ -20,7 +13,6 @@ pub fn sift_nan_init() {
         let mut mask = 0u8;
         for k in 0..limit {
             let mut want_bits = 0u64;
-            // SAFETY: `nan_probe_add` wraps PG fmgr calls in `PG_TRY`.
             let sum_bits = nan_probe_add(op as c_int, (k & 2) != 0, (k & 1) != 0, &mut want_bits);
             if sum_bits == want_bits {
                 mask |= 1u8 << k;

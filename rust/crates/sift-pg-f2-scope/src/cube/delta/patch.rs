@@ -1,9 +1,4 @@
 use super::*;
-
-/// FFI entrypoint for `sift_scope_cube_live`.
-///
-/// # Safety
-/// `m`, `r`, `q`, `e`, `out`, and `has_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     m: *const SiftScopeMetaC,
@@ -15,7 +10,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut local = SiftScopeDeltaStatsC::default();
         let st_ptr = if st_in.is_null() { &mut local } else { st_in };
@@ -62,11 +56,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_months_live`.
-///
-/// # Safety
-/// `m`, `r`, `e`, `months`, and `n_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_months_live(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -75,13 +64,11 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, rr) = (&*m, &*r);
         let mut nm = 0u32;
         crate::try_status!(sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut nm, err));
-        let mut more = ptr::null();
-        let mut nmore = 0u32;
+        let (mut more, mut nmore) = (ptr::null(), 0u32);
         crate::try_status!(sift_f2a_ent_added_months(
             e,
             rr.scope_key,
@@ -89,8 +76,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
             &mut nmore,
             err
         ));
-        let mut excl_m = ptr::null_mut();
-        let mut nexcl = 0u32;
+        let (mut excl_m, mut nexcl) = (ptr::null_mut(), 0u32);
         if (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
             let mut ord = u32::MAX;
             crate::try_status!(sift_rs_f2a_scope_root_ordinal(m, r, &mut ord, err));
@@ -129,18 +115,11 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         v.dedup();
         let out_p = palloc(v.len().max(1) * size_of::<i32>(), false).cast::<i32>();
         sift_pg_base::guard::write_slice(out_p, v.as_ref());
-
         *months = out_p;
         *n_out = v.len() as u32;
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_cube_patch`.
-///
-/// # Safety
-/// `acc`, `q`, `e`, `added`, `removed`, and `rc_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
     acc: *mut SiftScopeCubeAccC,
@@ -153,7 +132,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
     rc_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nadded + nremoved > SIFT_SCOPE_PATCH_MEMBERS {
             return set_err(
@@ -220,14 +198,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn fetch_member_cubes(
     e: *const sift_abi::HostScopeEntity,
     ids: &[i64],
     month: SiftScopeSpanC,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut SiftScopeCubeAccC, Vec<bool>), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = ids.len();
         let cubes =
@@ -251,40 +227,33 @@ pub(crate) unsafe fn fetch_member_cubes(
         Ok((cubes, has))
     }
 }
-
 unsafe fn free_member_cubes(cubes: *mut SiftScopeCubeAccC, has: &[bool], n: usize) {
-    for (i, &h) in has.iter().take(n).enumerate() {
-        if h {
-            // SAFETY: frees member cube `i`.
-            unsafe { sift_scube_free(cubes.add(i)) };
+    unsafe {
+        for (i, &h) in has.iter().take(n).enumerate() {
+            if h {
+                sift_scube_free(cubes.add(i));
+            }
         }
+        pfree(cubes);
     }
-    // SAFETY: frees cubes buffer.
-    unsafe { pfree(cubes) };
 }
-
-/// FFI helper for `inspect.c`: counts L2 roots with non-empty ring (`topk_count > 0`).
-///
-/// # Safety
-/// `m` and `out` must be valid.
 pub(crate) unsafe fn sift_rs_f2a_inspect_roots_with_ring(
     m: *const SiftScopeMetaC,
     out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `m` is valid.
-    let mr = unsafe { &*m };
-    let mut n = 0i32;
-    for k in 0..mr.hdr.nkeys {
-        let mut root = SiftScopeL2RootC::default();
-        // SAFETY: reads root `k`.
-        crate::try_status!(unsafe {
-            crate::f2::cube::abi::sift_f2a_scope_root_at(m, k, &mut root, err)
-        });
-        if root.topk_count > 0 {
-            n += 1;
+    unsafe {
+        let (mr, mut n) = (&*m, 0i32);
+        for k in 0..mr.hdr.nkeys {
+            let mut root = SiftScopeL2RootC::default();
+            crate::try_status!(crate::f2::cube::abi::sift_f2a_scope_root_at(
+                m, k, &mut root, err
+            ));
+            if root.topk_count > 0 {
+                n += 1;
+            }
         }
+        *out = n;
+        SiftStatus::Ok
     }
-    *out = n;
-    SiftStatus::Ok
 }

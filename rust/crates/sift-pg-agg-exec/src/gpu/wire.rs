@@ -1,20 +1,14 @@
-//! Wire job layout and slice packer for GPU worker protocol (`src/agg/gpu/slot.c`).
-
+use crate::gpu::dict::CSiftVkTopk;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_abi::align::align8_u64;
-
+pub use sift_gpu::SiftVkKey as CSiftVkKey;
 use sift_gpu::{
     SIFT_GPU_NOT_THERE, SIFT_GPU_SLOTS, SIFT_VK_ACT_WORDS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS,
     SIFT_VK_MAXKEYS,
 };
-
-use crate::gpu::dict::CSiftVkTopk;
-
-pub use sift_gpu::SiftVkKey as CSiftVkKey;
-
 /// C-ABI mirror of `SiftVkTabKey` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -27,11 +21,8 @@ pub struct CSiftVkTabKey {
     pub granules: u64,
     pub strided: u64,
 }
-
 pub use sift_pg_col::f2::gpu_chunk::CSiftVkChunk;
-
 pub use sift_pg_col::f2::gpu_plan::CSiftVkGranule;
-
 /// C-ABI mirror of `SiftVkAgg` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,7 +31,6 @@ pub struct CSiftVkAgg {
     pub vreg: u8,
     pub freg: u8,
 }
-
 /// C-ABI mirror of `SiftVkJob` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -74,7 +64,6 @@ pub struct CSiftVkJob {
     pub host_budget: u64,
     pub tab: CSiftVkTabKey,
 }
-
 /// C-ABI mirror of `SiftVkTimes` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -86,7 +75,6 @@ pub struct CSiftVkTimes {
     pub wall_ms: f64,
     pub compile_ms: f64,
 }
-
 /// C-ABI mirror of `SiftVkResult` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -114,7 +102,6 @@ pub struct CSiftVkResult {
     pub bytes_lz4: u64,
     pub times: CSiftVkTimes,
 }
-
 /// C-ABI mirror of `SiftVkCaps` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -137,7 +124,6 @@ pub struct CSiftVkCaps {
     pub pci_bus: u32,
     pub pci_dev: u32,
 }
-
 /// C-ABI mirror of `SiftGpuWireChunk` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -154,7 +140,6 @@ pub struct CSiftGpuWireChunk {
     pub base: i64,
     pub data_off: u64,
 }
-
 /// C-ABI mirror of `SiftGpuWireGran` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -164,7 +149,6 @@ pub struct CSiftGpuWireGran {
     pub dead_off: u64,
     pub col: [u32; SIFT_VK_MAXCOLS],
 }
-
 /// C-ABI mirror of `SiftGpuWireJob` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -201,7 +185,6 @@ pub struct CSiftGpuWireJob {
     pub pool_off: u64,
     pub wire_bytes: u64,
 }
-
 /// C-ABI mirror of `SiftGpuSlot` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -224,7 +207,6 @@ pub struct CSiftGpuSlot {
     pub cand_bytes: u64,
     pub error: [c_char; 160],
 }
-
 /// C-ABI mirror of `SiftGpuShm` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -242,7 +224,6 @@ pub struct CSiftGpuShm {
     pub last_error: [c_char; 160],
     pub slot: [CSiftGpuSlot; SIFT_GPU_SLOTS],
 }
-
 #[inline]
 unsafe fn wire_emit(stage: *mut u8, p0: u64, p1: u64, pos: &mut u64, src: *const u8, len: u64) {
     let cur = *pos;
@@ -254,7 +235,6 @@ unsafe fn wire_emit(stage: *mut u8, p0: u64, p1: u64, pos: &mut u64, src: *const
     let lo = cur.max(p0);
     let hi = end.min(p1);
     let n = (hi - lo) as usize;
-    // SAFETY: `stage` covers `p1 - p0`, and `src` (if non-null) covers `len`.
     unsafe {
         let dst = stage.add((lo - p0) as usize);
         if !src.is_null() {
@@ -264,13 +244,7 @@ unsafe fn wire_emit(stage: *mut u8, p0: u64, p1: u64, pos: &mut u64, src: *const
         }
     }
 }
-
-/// Computes wire layout offsets and header metadata for a GPU job.
-///
-/// # Safety
-/// `wj` and `job` must point to valid `SiftGpuWireJob` / `SiftVkJob`.
 pub unsafe fn sift_gpu_wire_layout(wj: &mut CSiftGpuWireJob, job: *const CSiftVkJob) {
-    // SAFETY: `wj` and `job` point to valid `SiftGpuWireJob` and `SiftVkJob`.
     unsafe {
         let job = &*job;
         let wj = &mut *wj;
@@ -297,13 +271,11 @@ pub unsafe fn sift_gpu_wire_layout(wj: &mut CSiftGpuWireJob, job: *const CSiftVk
         let ops_off = gran_off + u64::from(ngran) * (size_of::<CSiftGpuWireGran>() as u64);
         let pool_off = ops_off + align8_u64(u64::from(job.nops) * (SIFT_VK_ACT_WORDS as u64) * 4);
         let off = pool_off + align8_u64(u64::from(job.npool) * 4);
-
         wj.chunk_off = 0;
         wj.gran_off = gran_off;
         wj.ops_off = ops_off;
         wj.pool_off = pool_off;
         wj.wire_bytes = off + ndead * 1024 + data;
-
         wj.mode = job.mode;
         wj.ncols = ncols;
         wj.ngran = ngran;
@@ -332,11 +304,6 @@ pub unsafe fn sift_gpu_wire_layout(wj: &mut CSiftGpuWireJob, job: *const CSiftVk
         wj.tab = job.tab;
     }
 }
-
-/// Packs bytes `[p0, p1)` of wire representation of `job` into `stage`.
-///
-/// # Safety
-/// `stage`, `wj`, `job` must be valid pointers.
 pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
     stage: *mut u8,
     p0: u64,
@@ -344,7 +311,6 @@ pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
     wj: *const CSiftGpuWireJob,
     job: *const CSiftVkJob,
 ) {
-    // SAFETY: reads `SiftVkJob` / `SiftGpuWireJob` and emits into `stage`.
     unsafe {
         let wj = &*wj;
         let job = &*job;
@@ -362,7 +328,6 @@ pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
         let mut data_off = dead_base + ndead * 1024;
         let mut pos = 0u64;
         let mut k = 0u32;
-
         for sg in sift_pg_base::guard::opt_slice(job.gran, ngran as usize) {
             for c in 0..(ncols as usize) {
                 let ch_ptr = sg.col[c];
@@ -400,7 +365,6 @@ pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
                 );
             }
         }
-
         let mut dead_off = dead_base;
         for sg in sift_pg_base::guard::opt_slice(job.gran, ngran as usize) {
             let d_off = if !sg.dead.is_null() {
@@ -437,7 +401,6 @@ pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
                 size_of::<CSiftGpuWireGran>() as u64,
             );
         }
-
         wire_emit(stage, p0, p1, &mut pos, job.ops.cast(), ops_bytes);
         wire_emit(
             stage,
@@ -456,7 +419,6 @@ pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
             ptr::null(),
             align8_u64(pool_bytes) - pool_bytes,
         );
-
         for g in 0..(ngran as usize) {
             let dead_ptr = (*job.gran.add(g)).dead;
             if !dead_ptr.is_null() {

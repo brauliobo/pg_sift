@@ -1,11 +1,6 @@
-//! Shared test-only helpers and `col/f2/test_int.h` C-ABI exports.
-
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::format::SIFT_BOUND_BYTES;
-
+use super::common::*;
 use crate::f2::storage::abi::base::pg_alloc;
+pub use crate::f2::storage::abi::consts::{F2_NCOLS, F2T_PART_COMPACT, F2T_SPLIT_LOCK_BLKNO};
 use crate::f2::storage::abi::structs::{
     CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
 };
@@ -14,39 +9,25 @@ use crate::f2::storage::test_sql::host::{
     REL_OPEN_COL_INDEX, REL_OPEN_INDEX, RelGuard, arg_array_copy, arg_oid, arg_raw, err_msg,
     err_null,
 };
-
-pub use crate::f2::storage::abi::consts::{F2_NCOLS, F2T_PART_COMPACT, F2T_SPLIT_LOCK_BLKNO};
-
-use super::common::*;
-
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::format::SIFT_BOUND_BYTES;
 /* ---- C-ABI exports declared in src/col/f2/journal.h ---- */
-
-/// # Safety
-/// C-ABI export of `f2t_spec` (`src/col/f2/journal.h`).
 pub unsafe extern "C" fn f2t_spec(preagg: bool) -> CSiftPartSpec {
     make_test_spec(preagg)
 }
-
-/// # Safety
-/// `out` must point to at least `SIFT_BOUND_BYTES` writable bytes.
 pub unsafe extern "C" fn f2t_key(v: i64, out: *mut u8) {
     let k = encode_key(v);
-    // SAFETY: caller guarantees `out` has `SIFT_BOUND_BYTES` writable bytes.
     unsafe { ptr::copy_nonoverlapping(k.as_ptr(), out, SIFT_BOUND_BYTES) };
 }
-
-/// # Safety
-/// C-ABI export of `f2t_tid`.
 pub unsafe extern "C" fn f2t_tid(base: i64, i: c_int) -> u64 {
     make_tid(base, i)
 }
-
 unsafe fn open_rel_capi(
     fcinfo: *mut sift_abi::HostCallInfo,
     lockmode: c_int,
     open_kind: i64,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -57,43 +38,30 @@ unsafe fn open_rel_capi(
         })
     }
 }
-
-/// # Safety
-/// C-ABI export of `f2t_open_index`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_open_index(
     fcinfo: *mut sift_abi::HostCallInfo,
     lockmode: c_int,
 ) -> *mut sift_abi::HostRel {
-    // SAFETY: delegates to `open_rel_capi`.
     unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_INDEX).cast() }
 }
-
-/// # Safety
-/// C-ABI export of `f2t_open_col_index`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_open_col_index(
     fcinfo: *mut sift_abi::HostCallInfo,
     lockmode: c_int,
 ) -> *mut c_void {
-    // SAFETY: delegates to `open_rel_capi`.
     unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_COL_INDEX) }
 }
-
-/// # Safety
-/// `fcinfo` and `buf` (`SIFT_BOUND_BYTES`) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_arg_bound(
     fcinfo: *mut sift_abi::HostCallInfo,
     n: c_int,
     buf: *mut u8,
 ) -> *const u8 {
-    // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), buf.cast_const(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let k = arg_bound_rs(fcinfo, n)?;
-                // SAFETY: caller guarantees `buf` holds `SIFT_BOUND_BYTES`.
                 ptr::copy_nonoverlapping(k.as_ptr(), buf, SIFT_BOUND_BYTES);
                 *out = buf.cast_const();
                 Ok(())
@@ -101,16 +69,12 @@ pub unsafe extern "C" fn f2t_arg_bound(
         })
     }
 }
-
-/// # Safety
-/// `fcinfo` and `ng` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_arg_gens(
     fcinfo: *mut sift_abi::HostCallInfo,
     argno: c_int,
     ng: *mut c_int,
 ) -> *mut u64 {
-    // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -139,9 +103,6 @@ pub unsafe extern "C" fn f2t_arg_gens(
         })
     }
 }
-
-/// # Safety
-/// `rel`, `fcinfo`, `n`, and `entry` must be valid.
 pub unsafe extern "C" fn f2t_find_parts(
     rel: *mut sift_abi::HostRel,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -150,7 +111,6 @@ pub unsafe extern "C" fn f2t_find_parts(
     n: *mut c_int,
     entry: *mut CSiftPartitionEntry,
 ) -> *mut CSiftPartDesc {
-    // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -175,15 +135,11 @@ pub unsafe extern "C" fn f2t_find_parts(
         })
     }
 }
-
-/// # Safety
-/// `parts` must point to `n` valid `CSiftPartDesc` entries.
 pub unsafe extern "C" fn f2t_find_gen(
     parts: *mut CSiftPartDesc,
     n: c_int,
     pgen: u64,
 ) -> *mut CSiftPartDesc {
-    // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -201,11 +157,7 @@ pub unsafe extern "C" fn f2t_find_gen(
         })
     }
 }
-
-/// # Safety
-/// `rel` and `p` must be valid.
 pub unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CSiftPart) -> *mut u16 {
-    // SAFETY: `pg_rs_call_out` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -223,23 +175,17 @@ pub unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CSiftPart) -> 
         })
     }
 }
-
-/// # Safety
-/// `rel` must be a valid open relation.
 pub unsafe extern "C" fn f2t_check_compact_locks(rel: *mut sift_abi::HostRel, part_id: u64) {
-    // SAFETY: `pg_rs_call` raises PG error only after dropping Rust locals.
     unsafe {
         pg_rs_call(rel, |eb| {
             crate::guard::run_ffi(eb, || check_compact_locks_rs(rel, part_id))
         });
     }
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl13C([*const core::ffi::c_void; 6]);
 unsafe impl Sync for SiftFnTbl13C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_13_common_capi: SiftFnTbl13C = SiftFnTbl13C([
     f2t_spec as *const core::ffi::c_void,

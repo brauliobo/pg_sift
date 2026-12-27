@@ -1,36 +1,21 @@
-//! Rust orchestration replacing the loops and multi-step PG sequences from
-//! `f2_scope_pg_lin_leaf.c`, `f2_scope_pg_rel.c`, `f2_scope_pg_w4_leaf.c`,
-//! and `f2_scope_pg_w6a_leaf.c`.
-
+use crate::c::sift_host_free;
+use crate::f2::cube::abi::SiftScopeMetaC;
+use crate::host::{p_list_free, p_list_len, p_list_nth_oid};
+use crate::scope::store::abi::CExtVec;
+use crate::scope::store::lineage::handoff::CSiftHandoffAffPart;
+use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftHandoffRemap};
+use crate::scope::store::pg::lin::*;
+use crate::scope::store::pg::part_manifest::{sift_pg_part_blocks, sift_pg_part_open};
+use crate::scope::store::pg::{host_try_copy, sift_scope_am_pairs};
+use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::types::{CGenMap, CSiftPart};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::c::sift_host_free;
-use crate::f2::cube::abi::SiftScopeMetaC;
-use crate::host::p_list_free;
-use crate::host::p_list_len;
-use crate::host::p_list_nth_oid;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
-use crate::scope::store::abi::CExtVec;
-use crate::scope::store::lineage::handoff::CSiftHandoffAffPart;
-use crate::scope::store::lineage::remap::CScopeGenerationRunV3;
-use crate::scope::store::lineage::remap::CSiftHandoffRemap;
-use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::part_manifest::sift_pg_part_blocks;
-use crate::scope::store::pg::part_manifest::sift_pg_part_open;
-use crate::scope::store::pg::sift_scope_am_pairs;
-use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
-use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::types::CGenMap;
-use crate::scope::store::types::CSiftPart;
-
-use crate::scope::store::pg::lin::*;
-
 pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
     old: *const SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
@@ -44,7 +29,6 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
     out: *mut CSiftHandoffRemap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut part_to_aff: CGenMap = core::mem::zeroed();
         let mut retired_set = [0u64; 135]; // SiftU64Set (1080 bytes)
@@ -106,35 +90,29 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
                 out,
             )
         });
-
         if !part_to_aff.gen_arr.is_null() {
             sift_host_free(part_to_aff.gen_arr);
         }
         if !part_to_aff.val_arr.is_null() {
             sift_host_free(part_to_aff.val_arr);
         }
-
         let _ = crate::scope::store::pg::storage::sift_f2s_pg_u64set_free(
             retired_set.as_mut_ptr().cast(),
             err,
         );
-
         let _ = crate::scope::store::pg::storage::sift_f2s_pg_u64set_free(
             added_set.as_mut_ptr().cast(),
             err,
         );
-
         st3
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     heap: *mut HostRel,
     oids_out: &mut *mut u32,
     n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut oids: *mut c_void = ptr::null_mut();
         crate::try_status!(host_try_copy(err, || {
@@ -162,7 +140,6 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     derived: *mut c_void,
     scope_pred: *const c_void,
@@ -211,7 +188,6 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     *ok_out = st2 == SiftStatus::Ok && a2_u1 != 0;
     st2
 }
-
 pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     index: *mut HostRel,
     creating: bool,
@@ -221,7 +197,6 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *nattnos_out = 0;
         *ok_out = false;
@@ -306,7 +281,6 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     index: *mut HostRel,
     hdr: u32,
@@ -329,15 +303,13 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
     _index: *mut c_void,
     part: *mut sift_pg_col::host::types::CSiftPart,
     vec: &mut CExtVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut nb = 0i32;
-    let mut base = ptr::null_mut();
+    let (mut nb, mut base) = (0i32, ptr::null_mut());
     let st = unsafe { sift_pg_part_blocks(part, &mut nb, &mut base, err) };
     if st == SiftStatus::Ok {
         vec.ext = base;
@@ -346,7 +318,6 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
     }
     st
 }
-
 pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     rel: *mut HostRel,
     is_col_or_tbl_out: &mut bool,
@@ -377,7 +348,6 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
     rel: *mut HostRel,
     part_id: u64,
@@ -388,7 +358,6 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
     nblocks_out: &mut i32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *dvext_out = ptr::null_mut();
         *blocks_out = ptr::null_mut();
@@ -397,7 +366,6 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
             *ndv_out = crate::host::sift_dv_extents(rel, desc.cast(), dvext_out)
         }));
         let d = &*desc.cast::<CSiftPartDesc>();
-        // SIFT_PART_EXT_REMOTE = 1 << 0 (0x01)
         if (d.ext_flags & 1) == 0 {
             let mut part = ptr::null_mut();
             crate::try_status!(

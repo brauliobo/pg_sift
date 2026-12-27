@@ -1,29 +1,22 @@
-use core::ffi::{c_int, c_void};
-
+use super::*;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS,
     SIFT_PREAGG_MAX_DIST,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use core::ffi::{c_int, c_void};
+use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_I32, SVEC_STRVIEW};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-
-use super::*;
-use sift_abi::SiftErrBuf;
-
-/// Returns whether element function `fn_id` is a map-each function (`sift_agg_preagg_fn_map`).
 pub extern "C" fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
     fn_id >= SAGG_E_EACH
 }
-
-/// Returns whether element function `fn_id` is supported by preagg cubes (`sift_agg_preagg_fn_ok`).
 pub extern "C" fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool {
     sift_agg_preagg_fn_map(fn_id)
         || fn_id == SAGG_E_RECORDSET
         || fn_id == SAGG_E_ELEMS_TEXT
         || fn_id == SAGG_E_MEMBERS
 }
-
 #[inline]
 fn find_leaf_in(leaves: &[u16], count: u8, leaf: c_int) -> c_int {
     let n = usize::from(count).min(leaves.len());
@@ -34,113 +27,82 @@ fn find_leaf_in(leaves: &[u16], count: u8, leaf: c_int) -> c_int {
     }
     -1
 }
-
-/// Finds dimension index for `leaf` in `cd`, or `-1` (`sift_agg_preagg_find_dim`).
-///
-/// # Safety
-/// `cd` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_find_dim(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,
 ) -> c_int {
-    // SAFETY: `cd` is null or valid per caller contract.
     unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.dim_leaf, cdr.ndims, leaf))
 }
-
-/// Finds measure index for `leaf` in `cd`, or `-1` (`sift_agg_preagg_find_meas`).
-///
-/// # Safety
-/// `cd` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_find_meas(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,
 ) -> c_int {
-    // SAFETY: `cd` is null or valid per caller contract.
     unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.meas_leaf, cdr.nmeasures, leaf))
 }
-
-/// Finds distinct-set index for `leaf` in `cd`, or `-1` (`sift_agg_preagg_find_dist`).
-///
-/// # Safety
-/// `cd` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_find_dist(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,
 ) -> c_int {
-    // SAFETY: `cd` is null or valid per caller contract.
     unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.dist_leaf, cdr.ndistinct, leaf))
 }
-
 fn make_key_dict(o: &CSiftF2GranOffer, pd: &CSiftPartDict) -> CSiftKeyDict {
-    // SAFETY: non-throwing C accessor for `o.desc->part_gen`.
-    let pgen = unsafe { crate::abi_readers::desc_part_gen(o.desc.cast()) };
-    // SAFETY: computes per-relation part dictionary generation.
-    let gen_id = unsafe { sift_agg_dict_gen(o.rel.cast(), pgen) };
-    CSiftKeyDict {
-        d: CSiftGranuleDict {
-            n: pd.n,
-            off: pd.off,
-            bytes: pd.bytes,
-            part: true,
-            gcx_gen: 0,
-        },
-        gen_id,
+    unsafe {
+        let pgen = crate::abi_readers::desc_part_gen(o.desc.cast());
+        let gen_id = sift_agg_dict_gen(o.rel.cast(), pgen);
+        CSiftKeyDict {
+            d: CSiftGranuleDict {
+                n: pd.n,
+                off: pd.off,
+                bytes: pd.bytes,
+                part: true,
+                gcx_gen: 0,
+            },
+            gen_id,
+        }
     }
 }
-
 unsafe fn make_list_dict(derived: *const c_void, leaf: u16) -> CSiftKeyDict {
-    // SAFETY: `leaf >= SIFT_DERIVED_LEAF_BASE`.
-    let pd = unsafe { sift_derived_list_dict(derived, c_int::from(leaf - SIFT_DERIVED_LEAF_BASE)) };
-    if pd.is_null() {
-        return CSiftKeyDict::zeroed();
-    }
-    // SAFETY: `pd` is non-null.
-    let pdr = unsafe { &*pd };
-    CSiftKeyDict {
-        d: CSiftGranuleDict {
-            n: pdr.n,
-            off: pdr.off,
-            bytes: pdr.bytes,
-            part: true,
-            gcx_gen: 0,
-        },
-        gen_id: 0,
+    unsafe {
+        let pd = sift_derived_list_dict(derived, c_int::from(leaf - SIFT_DERIVED_LEAF_BASE));
+        if pd.is_null() {
+            return CSiftKeyDict::zeroed();
+        }
+        let pdr = &*pd;
+        CSiftKeyDict {
+            d: CSiftGranuleDict {
+                n: pdr.n,
+                off: pdr.off,
+                bytes: pdr.bytes,
+                part: true,
+                gcx_gen: 0,
+            },
+            gen_id: 0,
+        }
     }
 }
-
-/// Rebinds derived-list dimension dictionaries in `dict[]` (`sift_agg_preagg_rebind_list_dicts`).
-///
-/// # Safety
-/// `cd`, `dict` (`cd.ndims` entries), and `derived` must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_rebind_list_dicts(
     cd: *const CSiftPreaggCubeDesc,
     dict: *mut CSiftKeyDict,
     derived: *const c_void,
 ) {
-    if cd.is_null() || dict.is_null() {
-        return;
-    }
-    // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
-    for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
-        if cdr.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE {
-            // SAFETY: `d < cd.ndims` within `dict`.
-            unsafe { *dict.add(d) = make_list_dict(derived, cdr.dim_leaf[d]) };
+    unsafe {
+        if cd.is_null() || dict.is_null() {
+            return;
+        }
+        let cdr = &*cd;
+        for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
+            if cdr.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE {
+                *dict.add(d) = make_list_dict(derived, cdr.dim_leaf[d]);
+            }
         }
     }
 }
-
-/// Loads part dictionaries for all string/image dimensions of `cd` (`sift_agg_preagg_dim_dicts`).
-///
-/// # Safety
-/// `o`, `cd`, and `dict` (`cd.ndims` entries) must be valid; `derived` may be null.
 pub unsafe extern "C" fn sift_agg_preagg_dim_dicts(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     dict: *mut CSiftKeyDict,
     derived: *const c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() || cd.is_null() || dict.is_null() {
             return false;
@@ -176,18 +138,12 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_dicts(
         true
     }
 }
-
-/// Loads part dictionary for a distinct-set leaf (`sift_agg_preagg_dist_dict`).
-///
-/// # Safety
-/// `o` and `out` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_dist_dict(
     o: *const CSiftF2GranOffer,
     leaf: c_int,
     kind: u32,
     out: *mut CSiftKeyDict,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let kind = kind as u8;
         if o.is_null() || out.is_null() {
@@ -210,12 +166,6 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
         true
     }
 }
-
-/// Writes one cell's dictionary-coded string or scalar key into lane `n` of `v`
-/// (`sift_agg_preagg_dict_str_vec`).
-///
-/// # Safety
-/// `v` (with `v.data` covering lane `n`) and `dict` (when `v.type == SVEC_STRVIEW`) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
     v: *mut CSiftVec,
@@ -223,13 +173,11 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
     code_key: i64,
     n: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.is_null() {
             return;
         }
-        let vr = &*v;
-        let idx = n as usize;
+        let (vr, idx) = (&*v, n as usize);
         if vr.r#type == SVEC_STRVIEW {
             if dict.is_null() {
                 return;
@@ -253,12 +201,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
         }
     }
 }
-
-/// Validates that all distinct-set slots of `cells` are non-overflow and type-compatible
-/// (`sift_agg_preagg_dist_cells_ok`).
-///
-/// # Safety
-/// `cd`, `gran`, `dist`, and `dist_str` must be valid; `cells` and `bin_mask` may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
     cd: *const CSiftPreaggCubeDesc,
@@ -270,7 +212,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
     dist_str: *const bool,
     bin_mask: *const u8,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cd.is_null() || gran.is_null() || naggs <= 0 {
             return true;
@@ -280,7 +221,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
         if n == 0 {
             return true;
         }
-
         let nb = if cdr.bin_meas != 0 {
             SIFT_PAG_NBINS + 1
         } else {
@@ -288,12 +228,10 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
         };
         let csize = pag_cell_size(cdr) as usize;
         let base = gr.cells.cast::<u8>();
-
         let mut ud_s = [0i32; SIFT_PREAGG_MAX_DIST];
         let mut us_s = [false; SIFT_PREAGG_MAX_DIST];
         let mut ub_s = [0u8; SIFT_PREAGG_MAX_DIST];
         let mut nu = 0usize;
-
         for (j, &d) in sift_pg_base::guard::opt_slice(dist, naggs as usize)
             .iter()
             .enumerate()
@@ -325,7 +263,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
         if nu == 0 {
             return true;
         }
-
         let mut slot_off = [0usize; SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
         let mut slot_str = [false; SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
         let mut nslots = 0usize;
@@ -347,7 +284,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
         if nslots == 0 {
             return true;
         }
-
         for i in 0..n as usize {
             let c = if cells.is_null() {
                 i
@@ -377,7 +313,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
         true
     }
 }
-
 fn is_nullflag_pred(
     o: &CSiftF2GranOffer,
     cd: &CSiftPreaggCubeDesc,
@@ -387,18 +322,10 @@ fn is_nullflag_pred(
     if p.op != SIFT_COL_CMP_ISNULL && p.op != SIFT_COL_CMP_NOTNULL {
         return false;
     }
-    // SAFETY: `p.col` indexes `o.schema.cols`.
     let d = unsafe { &*(*o.schema).cols.add(p.col as usize) };
-    // SAFETY: `p.col` indexes `o.phys`.
     let phys = unsafe { o.offer_leaf(p.col) };
     d.lanes <= 1 && d.parent < 0 && d.lane == 0 && c_int::from(cd.dim_leaf[nf_dim]) == phys
 }
-
-/// Binds `IS NULL`/`IS NOT NULL` predicates matching a `SIFT_PDIM_NULLFLAG` dimension
-/// (`sift_agg_preagg_bind_nullflag_preds`).
-///
-/// # Safety
-/// `o`, `cd`, `preds`, `pb`, and `nf_covered` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_preagg_bind_nullflag_preds(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -408,7 +335,6 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_nullflag_preds(
     pb: *mut CSiftPreaggPredBind,
     nf_covered: *mut c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *nf_covered = 0;
         if o.is_null() || cd.is_null() || pb.is_null() {
@@ -417,20 +343,16 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_nullflag_preds(
         let (or, cdr, pbr) = (&*o, &*cd, &mut *pb);
         pbr.nf_dim = nf_dim;
         pbr.nf_want = 2;
-
         for k in 0..npred.max(0) as usize {
             *pbr.pred_nf_dim.add(k) = -1;
             *pbr.pred_nf_want.add(k) = 2;
-
             if nf_dim >= 0 {
                 let imp = sift_f2e_pg_bms_is_member(k as c_int, pbr.implied);
                 let pk = &*preds.add(k);
                 if !imp && is_nullflag_pred(or, cdr, nf_dim as usize, pk) {
                     let want = u8::from(pk.op == SIFT_COL_CMP_NOTNULL);
-
                     *pbr.pred_nf_dim.add(k) = nf_dim;
                     *pbr.pred_nf_want.add(k) = want;
-
                     pbr.nf_want = if pbr.nf_want == 2 || pbr.nf_want == want {
                         want
                     } else {

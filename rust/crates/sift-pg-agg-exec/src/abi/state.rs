@@ -1,17 +1,11 @@
-//! Exact C-ABI mirror of `SiftAggState` fields following `CustomScanState css`
-//! (`src/agg/par/ffi.h`), verified against C `offsetof` by `StaticAssertDecl`
-//! in `host_pg/agg_exec_pg_core.c`.
-
-use core::ffi::{c_int, c_void};
-use sift_abi::HostMemCtx;
-
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::CSiftAggScanSrc;
 use crate::gpu::scan_api::CSiftAggGpu;
 use crate::group::abi::CSiftAggGroup;
 use crate::shared::exec::CSiftAggBudget;
 use crate::shared::plan::fuse_scope::CSiftAggFuseArm;
-
+use core::ffi::{c_int, c_void};
+use sift_abi::HostMemCtx;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggStateTail {
@@ -59,17 +53,13 @@ pub struct CSiftAggStateTail {
     pub par: *mut c_void,
     pub dict_shared0: [i64; 2],
 }
-
 unsafe extern "C" {
     pub fn sift_agg_state_tail(st: *mut c_void) -> *mut c_void;
 }
-
 #[inline]
 pub unsafe fn agg_state_tail<'a>(st: *mut c_void) -> &'a mut CSiftAggStateTail {
-    // SAFETY: `sift_agg_state_tail` returns `&((SiftAggState *) st)->spec`.
     unsafe { &mut *sift_agg_state_tail(st).cast::<CSiftAggStateTail>() }
 }
-
 const _: () = {
     use core::mem::{offset_of, size_of};
     assert!(offset_of!(CSiftAggStateTail, budget) == 104);

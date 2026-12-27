@@ -1,6 +1,5 @@
 use super::*;
 use crate::scope::store::Phase;
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
     let wc = PAR_WORKER_ACTIVE.with(|c| c.replace(ptr::null_mut()));
@@ -28,7 +27,6 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mut c_void) {
     let mut w: CParWorker = unsafe { core::mem::zeroed() };
@@ -184,7 +182,6 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
         sift_pg_w6b_par_worker_end((&raw mut w).cast());
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_par_pool_detach_cb(pool_raw: *mut c_void) {
     let pool = unsafe { &mut *pool_raw.cast::<ParPool>() };
@@ -195,25 +192,19 @@ pub unsafe extern "C" fn sift_rs_f2b_par_pool_detach_cb(pool_raw: *mut c_void) {
         sift_host_free(pool_raw);
     }
 }
-
 pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_pg_mcxt_switch(sift_pg_w6b_top_xact_mcxt());
         let mut ldr_raw = ptr::null_mut();
-
         pg_rs_call(par.storage.summaries.cast(), |eb| {
             sift_pg_w6b_par_enter(&mut ldr_raw, eb)
         });
         let ldr = ldr_raw.cast::<CParLeader>();
         let mut header: ParShared = ptr::read(hdr);
         let size = layout_par(par, &mut header);
-
         let _ = sift_pg_mcxt_switch(old);
-
         let mut setup_ok = false;
         let parts_sz = size_of::<CHandoffLen>() * (par.nworkers + 1) as usize;
-
         pg_rs_call(par.storage.summaries.cast(), |eb| {
             sift_pg_w6b_par_setup(
                 ldr.cast(),
@@ -264,7 +255,6 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
             &mut eb,
         )
         .cast::<ParPool>();
-
         (*pool).leader = ldr;
         sift_pg_w6b_pool_detach_register(ldr.cast(), pool.cast(), false);
         sift_pg_w6b_par_barrier_join(
@@ -272,14 +262,12 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
             (*sh).phase.as_mut_ptr().cast(),
             (*ldr).pcxt,
         );
-
         let label = if par.storage.base == par.storage.summaries {
             c"sift_col scope".as_ptr()
         } else {
             c"sift_scope".as_ptr()
         };
         let (mut launched, mut launch_ok) = (0i32, false);
-
         pg_rs_call(par.storage.summaries.cast(), |e| {
             sift_pg_w6b_par_launch(
                 ldr.cast(),
@@ -292,23 +280,19 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
                 e,
             )
         });
-
         if !launch_ok {
             return false;
         }
         par.pool = pool;
-
         (*sh).nparticipants = launched + 1;
         sift_pg_w6b_par_barrier_await(
             (*pool).phase.as_mut_ptr().cast(),
             (*sh).nparticipants,
             sift_pg_w6b_par_barrier_event(),
         );
-
         true
     }
 }
-
 pub(super) fn pool_end(par: &mut CF2ScopePar) {
     let pool = par.pool;
     if pool.is_null() {
@@ -324,14 +308,11 @@ pub(super) fn pool_end(par: &mut CF2ScopePar) {
     }
     par.pool = ptr::null_mut();
 }
-
-/// Replaces `sift_f2s_par_end` (`src/col/f2/scope/build_par.c`).
 pub(crate) unsafe fn sift_f2s_par_end(par: *mut CF2ScopePar) {
     if !par.is_null() && !unsafe { (*par).pool }.is_null() {
         unsafe { pool_end(&mut *par) };
     }
 }
-
 pub(super) fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> ParShared {
     let run = unsafe { &*cfg.run.cast::<CF2ScopeRun>() };
     let maint_lock = if run.maintenance {
@@ -352,8 +333,6 @@ pub(super) fn make_header(par: &CF2ScopePar, cfg: &CScopeCfgFull, mode: i32) -> 
     hdr.report_progress = cfg.report_progress;
     hdr
 }
-
-/// Replaces `sift_f2s_par_maps` (`src/col/f2/scope/build_par.c`).
 pub(crate) unsafe fn sift_f2s_par_maps(
     par_ptr: *mut CF2ScopePar,
     store: *const CF2Store,
@@ -415,7 +394,6 @@ pub(crate) unsafe fn sift_f2s_par_maps(
     }
     true
 }
-
 unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut c_void) {
     let ldr = arg.cast::<CParLeader>();
     let sh = unsafe { (*ldr).shared.cast::<ParShared>() };
@@ -435,8 +413,6 @@ unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut 
         );
     }
 }
-
-/// Replaces `sift_f2s_par_build` (`src/col/f2/scope/build_par.c`).
 pub(crate) unsafe fn sift_f2s_par_build(
     par_ptr: *mut CF2ScopePar,
     cfg_ptr: *const CScopeCfgFull,
@@ -445,7 +421,6 @@ pub(crate) unsafe fn sift_f2s_par_build(
     dim_plan: *const CScopeDimPlan,
     out: *mut StringInfoDataC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (par, cfg) = (&mut *par_ptr, &*cfg_ptr);
         let mut hdr = make_header(par, cfg, MODE_BUILD);
@@ -510,7 +485,6 @@ pub(crate) unsafe fn sift_f2s_par_build(
             sh.spec.key_shard_n = sh.nparticipants as u32;
         }
         let ev = sift_pg_w6b_par_barrier_event();
-
         sift_pg_w6b_par_barrier_lead((*pool).phase.as_mut_ptr().cast(), ev);
         participate(
             &par.storage,
@@ -521,7 +495,6 @@ pub(crate) unsafe fn sift_f2s_par_build(
             0,
             ptr::null_mut(),
         );
-
         let aborted = sift_pg_w6a_maint_step_lock_waiter();
         if !aborted {
             Phase::CollectObjects.visit();

@@ -1,39 +1,29 @@
-//! Format 2 block ownership check (replaces `src/host_pg/f2_check_pg_blocks.c`).
-
-use core::ffi::{CStr, c_int, c_void};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::f2::manifest::core_io::sift_f2_block_label;
-use crate::f2::storage::common::{check_eb, corrupt_err, err_from_buf, pg_rs_call};
-use crate::guard::run_ffi;
-use crate::host::sift_mem_trim_os;
-
 use super::prims::{
     sift_f2s3_chk_blocks_fsm_prep_try, sift_f2s3_chk_blocks_lock_try, sift_f2s3_chk_blocks_notice,
     sift_f2s3_chk_blocks_unlock, sift_f2s3_chk_test_bump,
 };
-
+use crate::f2::manifest::core_io::sift_f2_block_label;
+use crate::f2::storage::common::{check_eb, corrupt_err, err_from_buf, pg_rs_call};
+use crate::guard::run_ffi;
+use crate::host::sift_mem_trim_os;
+use core::ffi::{CStr, c_int, c_void};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 struct BlocksLockGuard {
     rel: *mut HostRel,
     held: bool,
 }
-
 impl Drop for BlocksLockGuard {
     fn drop(&mut self) {
-        // SAFETY: releases maint lock and optional ShareLock acquired by `lock_try`.
         unsafe { sift_f2s3_chk_blocks_unlock(self.rel, self.held) };
     }
 }
-
 struct WalkCollect {
     high_water: u32,
     seq: i64,
     claims: Vec<(i64, i64, i64, i32)>,
     oob: Option<(i32, u32, u32)>,
 }
-
 unsafe extern "C" fn block_claim_collect_cb(
     ctx: *mut c_void,
     kind: u32,
@@ -58,18 +48,14 @@ unsafe extern "C" fn block_claim_collect_cb(
         kind,
     ));
 }
-
 fn block_label(kind: i32) -> &'static str {
     let ptr = sift_f2_block_label(kind as u32);
     if ptr.is_null() {
         return "block";
     }
-    // SAFETY: static valid C string.
     unsafe { CStr::from_ptr(ptr) }.to_str().unwrap_or("block")
 }
-
 unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut held = false;
@@ -84,13 +70,10 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
                 2 => c"another session is writing the relation",
                 _ => c"maintenance is running on the relation",
             };
-
             sift_f2s3_chk_blocks_notice(rel, c"the owners of its blocks".as_ptr(), why.as_ptr());
-
             return Ok(());
         }
         let _lock = BlocksLockGuard { rel, held };
-
         let mut readonly = false;
         let mut leaks = false;
         let mut complete = false;
@@ -117,7 +100,6 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
                 c"the orphan sweep is still pending".as_ptr(),
             );
         }
-
         let mut wc = WalkCollect {
             high_water,
             seq: 0,
@@ -143,7 +125,6 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
         }
         sift_f2s3_chk_test_bump(4, 1);
         wc.claims.sort_unstable_by_key(|x| (x.0, x.1));
-
         let mut end = 0i64;
         let mut first = -1i64;
         let mut missing = 0i64;
@@ -177,11 +158,7 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
-/// # Safety
-/// `rel` must be a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_check_blocks(rel: *mut HostRel) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_blocks_impl(rel))) };
 }

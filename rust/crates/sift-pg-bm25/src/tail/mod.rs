@@ -1,19 +1,9 @@
-//! Portable Rust replacement for `src/bm25/tail.c` (deleted).
-//!
-//! Handles wide leaves (more terms than `sift.max_expansions`): naming/cache keys,
-//! conjunctive superblock span narrowing, deferred top-term selection, blended DF
-//! dictionary merging, and adaptive theta-driven widening.
-
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use super::eval_abi::{CSiftPlan, CTopTerms};
 use super::host::check_interrupts;
-
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 mod blended_df;
 mod widen;
-
 pub(crate) use blended_df::{
     tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_top_rs, tail_wide_blended_df_rs,
 };
@@ -21,15 +11,8 @@ use widen::{seg_settled, seg_ub_sums, widen_seg};
 pub(crate) use widen::{
     tail_conj_sb_span_rs, tail_defer_leaf_rs, tail_wide_key_rs, tail_widen_leaf_rs,
 };
-
 /* ---- Direct infallible C-ABI exports ---- */
-
-/// Exported directly as `sift_plan_tail_doomed`.
-///
-/// # Safety
-/// `p` must be valid.
 pub unsafe extern "C" fn sift_plan_tail_doomed(p: *const CSiftPlan) -> bool {
-    // SAFETY: `p` and `p.leaves[0]` are valid when `nleaves == 1`.
     unsafe {
         let plan = &*p;
         if plan.nleaves != 1 {
@@ -54,14 +37,8 @@ pub unsafe extern "C" fn sift_plan_tail_doomed(p: *const CSiftPlan) -> bool {
         false
     }
 }
-
-/// Exported directly as `sift_plan_remember_theta`.
-///
-/// # Safety
-/// `p` must be valid.
 pub unsafe fn sift_plan_remember_theta(p: *const CSiftPlan, k: i64, theta: f32) {
     if theta > f32::NEG_INFINITY {
-        // SAFETY: `p` and `p.leaves` are valid.
         unsafe {
             let plan = &*p;
             for i in 0..(plan.nleaves as usize) {
@@ -73,18 +50,13 @@ pub unsafe fn sift_plan_remember_theta(p: *const CSiftPlan, k: i64, theta: f32) 
         }
     }
 }
-
 /* ---- Fallible C-ABI entrypoints ---- */
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_plan_tail_settled(
     p: *const CSiftPlan,
     theta: f32,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let plan = &*p;
         if plan.ndeferred == 0 {
@@ -115,15 +87,11 @@ pub unsafe extern "C" fn sift_rs_r3_plan_tail_settled(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe fn sift_rs_r3_plan_widen(
     p: *mut CSiftPlan,
     theta: f32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let plan = &mut *p;
         if plan.ndeferred == 0 {
@@ -155,16 +123,12 @@ pub unsafe fn sift_rs_r3_plan_widen(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_plan_warm_begin(
     p: *mut CSiftPlan,
     k: i64,
     out_widened: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let plan = &mut *p;
         let mut sum: Option<Vec<f64>> = None;

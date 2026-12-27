@@ -1,30 +1,19 @@
-//! Portable Rust replacement for `src/bm25/livestream.c` (deleted).
-//!
-//! Provides the bounded SB doc-length/liveness cache (`DocCache`, `SBDocs`),
-//! streaming segment export (`sift_seg_stream`), cursor-based live segment merge
-//! reader (`SiftSegCursor`, `SiftSegReaders`), and memory budget formulas across
-//! PostgreSQL, SQLite, and MariaDB.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::pg::BLCKSZ;
-
-use crate::SiftTermInfo;
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use super::host::{pg_mcxt_delete, pg_pfree};
 use super::seg_abi::{
     CDocCache, CDocIndex, CDocMap, CDocSet, CLive2, CSBDocs, CSiftDocChunk, CSiftDocSBRef,
     CSiftSegSink, CSiftSegment, SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_MAX_FIELDS,
     SIFT_SB_PAGES,
 };
-
+use crate::SiftTermInfo;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::pg::BLCKSZ;
+use sift_pg_core::bm25::simd::SiftGrp;
 mod cursor;
 mod doccache;
 mod stream;
-
 use cursor::term_close;
 pub use cursor::{
     sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_cursor_posting,
@@ -32,14 +21,12 @@ pub use cursor::{
 };
 pub use doccache::{sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw};
 pub use stream::{sift_rs_r3_seg_readers, sift_rs_r3_seg_stream};
-
 pub(super) const DOCSET_MAX_RESERVE: usize = 16 << 20;
 pub(super) const STREAM_POSTINGS: u32 = (SIFT_SB_PAGES * 291) as u32;
 pub(super) const STREAM_POS_KEEP: usize = 128 * 1024;
 pub(super) const STREAM_SLICE_PAGES: usize = 32;
 pub(super) const STREAM_SLICES: usize = SIFT_SB_PAGES / STREAM_SLICE_PAGES;
 pub(super) const LIVE_GROUP_BYTES: usize = SIFT_SB_PAGES * 64;
-
 #[repr(C)]
 #[derive(Debug)]
 pub(super) struct CStreamWork {
@@ -58,7 +45,6 @@ pub(super) struct CStreamWork {
     pub(super) pos: *mut u8,
     pub(super) poscap: usize,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftSegReaders {
@@ -68,7 +54,6 @@ pub struct CSiftSegReaders {
     pub(super) made: c_int,
     pub(super) want: c_int,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub(super) struct CStream {
@@ -85,7 +70,6 @@ pub(super) struct CStream {
     pub(super) n: u32,
     pub(super) poslen: usize,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftSegCursor {
@@ -111,15 +95,8 @@ pub struct CSiftSegCursor {
     pub(super) ri: u32,
     pub(super) group_rank: u32,
 }
-
 /* ---- Direct infallible C-ABI exports ---- */
-
-/// Exported directly as `doccache_release`.
-///
-/// # Safety
-/// `dc` must be valid.
 pub unsafe extern "C" fn doccache_release(dc: *mut CDocCache) {
-    // SAFETY: caller provides valid `dc`.
     unsafe {
         if !(*dc).spare.is_null() {
             pg_pfree((*dc).spare);
@@ -127,30 +104,16 @@ pub unsafe extern "C" fn doccache_release(dc: *mut CDocCache) {
         }
     }
 }
-
-/// Exported directly as `sift_seg_cursor_nfields`.
-///
-/// # Safety
-/// `c` must be valid.
 pub unsafe fn sift_seg_cursor_nfields(c: *const CSiftSegCursor) -> c_int {
-    // SAFETY: caller provides valid `c`.
     unsafe { (*c).s.nf }
 }
-
-/// Exported directly as `sift_seg_cursor_close`.
-///
-/// # Safety
-/// `c` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_cursor_close(c: *mut CSiftSegCursor) {
-    // SAFETY: caller provides valid `c`.
     unsafe {
         term_close(&mut *c);
         pg_mcxt_delete((*c).cxt);
     }
 }
-
-/// Exported directly as `sift_seg_input_bytes`.
 pub fn sift_seg_input_bytes() -> usize {
     size_of::<CSiftSegment>()
         + BLCKSZ
@@ -162,16 +125,12 @@ pub fn sift_seg_input_bytes() -> usize {
         + size_of::<CSBDocs>()
         + BLCKSZ
 }
-
-/// Exported directly as `sift_seg_term_bytes`.
 pub fn sift_seg_term_bytes() -> usize {
     size_of::<CStreamWork>()
         + LIVE_GROUP_BYTES
         + BLCKSZ
         + 256 * (size_of::<u64>() + size_of::<u64>() + 1 + size_of::<u16>() + size_of::<u32>())
 }
-
-/// Exported directly as `sift_seg_sb_bytes`.
 pub fn sift_seg_sb_bytes() -> usize {
     size_of::<CDocIndex>() + 2 * SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * size_of::<u64>() + 3 * BLCKSZ
 }

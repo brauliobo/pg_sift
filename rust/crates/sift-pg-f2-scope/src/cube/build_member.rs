@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/build_member.c`.
-//!
-//! Membership run buffer, external merge sort over `BufFile`, and compact
-//! distinct-member `uid` assignment.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write, sift_host_check_interrupts,
@@ -18,12 +7,14 @@ use crate::f2::cube::abi::{
     sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch, sift_f2a_phase_visit_member,
 };
 use crate::f2::cube::{palloc_in, pfree, set_err};
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 const MEMBER_PAGE: u64 = (BLCKSZ / size_of::<u64>()) as u64;
 const MEMBER_RUN: u32 = SIFT_GRANULE_ROWS as u32;
 const MEMBER_INCLUDED: u32 = 1u32 << 31;
-
 #[inline]
 const fn membership_key(item: SiftMembershipC) -> u64 {
     let ord = ((item.hi as u32) << 16) | (item.lo as u32);
@@ -35,13 +26,11 @@ const fn membership_key(item: SiftMembershipC) -> u64 {
     let run_idx = (item.run as u32) & ((1u32 << 15) - 1);
     ((ord as u64) << 32) | ((inc | run_idx) as u64)
 }
-
 unsafe fn member_file(
     cx: *mut HostMemCtx,
     out: *mut *mut HostBufFile,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_f2a_mcxt_switch(cx);
         let st = sift_host_buffile_create_temp(false, out, err);
@@ -49,42 +38,36 @@ unsafe fn member_file(
         st
     }
 }
-
 unsafe fn member_write(m: &mut SiftMembershipsC, err: *mut SiftErrBuf) -> SiftStatus {
-    sift_f2a_phase_visit_member(0);
-    if !m.sorted && m.n > 1 {
-        // SAFETY: `m.items` has `m.n` entries.
-        let s = unsafe { core::slice::from_raw_parts_mut(m.items, m.n as usize) };
-        s.sort_unstable_by_key(|&x| membership_key(x));
+    unsafe {
+        sift_f2a_phase_visit_member(0);
+        if !m.sorted && m.n > 1 {
+            let s = core::slice::from_raw_parts_mut(m.items, m.n as usize);
+            s.sort_unstable_by_key(|&x| membership_key(x));
+        }
+        if m.file.is_null() {
+            crate::try_status!(member_file(m.cx, &mut m.file, err));
+        }
+        let mut buf = Vec::with_capacity(m.n as usize * 8);
+        for i in 0..(m.n as usize) {
+            let val = membership_key(*m.items.add(i));
+            buf.extend_from_slice(&val.to_ne_bytes());
+        }
+        if !buf.is_empty() {
+            crate::try_status!(sift_host_buffile_write(
+                m.file,
+                buf.as_ptr(),
+                buf.len(),
+                err
+            ));
+        }
+        m.n = 0;
+        m.sorted = true;
+        m.last_key = 0;
+        SiftStatus::Ok
     }
-    if m.file.is_null() {
-        // SAFETY: creates temp BufFile in `m.cx`.
-        crate::try_status!(unsafe { member_file(m.cx, &mut m.file, err) });
-    }
-    let mut buf = Vec::with_capacity(m.n as usize * 8);
-    for i in 0..(m.n as usize) {
-        // SAFETY: `i < m.n`.
-        let val = membership_key(unsafe { *m.items.add(i) });
-        buf.extend_from_slice(&val.to_ne_bytes());
-    }
-    if !buf.is_empty() {
-        // SAFETY: writes sorted run to BufFile.
-        crate::try_status!(unsafe {
-            sift_host_buffile_write(m.file, buf.as_ptr(), buf.len(), err)
-        });
-    }
-    m.n = 0;
-    m.sorted = true;
-    m.last_key = 0;
-    SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_sbld_run_uid`.
-///
-/// # Safety
-/// `m` must be valid.
 pub unsafe fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if mr.no_uid || mr.nuniq > 64 {
             return u32::from(u16::MAX);
@@ -108,11 +91,6 @@ pub unsafe fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
         uid
     }
 }
-
-/// C-ABI export for `sift_sbld_run_put`.
-///
-/// # Safety
-/// `m` must be valid.
 pub unsafe fn sift_sbld_run_put(
     mr: &mut SiftMembershipsC,
     start: u32,
@@ -121,7 +99,6 @@ pub unsafe fn sift_sbld_run_put(
     excluded: bool,
 ) -> u32 {
     let idx = mr.nruns;
-    // SAFETY: appends run entry to `mr.runs` in `mr.cx`.
     unsafe {
         crate::f2::cube::pg_vec_push_in(
             mr.cx,
@@ -139,11 +116,6 @@ pub unsafe fn sift_sbld_run_put(
     }
     idx
 }
-
-/// FFI entrypoint for `sift_sbld_member_put`.
-///
-/// # Safety
-/// `m` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_member_put(
     mr: &mut SiftMembershipsC,
     ord: u32,
@@ -151,12 +123,10 @@ pub unsafe fn sift_rs_f2a_sbld_member_put(
     excluded: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_member(1);
         let tagged = run_idx | if excluded { 0 } else { MEMBER_INCLUDED };
         let key = (u64::from(ord) << 32) | u64::from(tagged);
-
         if mr.total == 0 {
             mr.items = palloc_in(
                 mr.cx,
@@ -175,13 +145,11 @@ pub unsafe fn sift_rs_f2a_sbld_member_put(
         }
         mr.last_key = key;
         let idx = mr.n as usize;
-
         *mr.items.add(idx) = SiftMembershipC {
             hi: (ord >> 16) as u16,
             lo: ord as u16,
             run: (run_idx as u16) | if excluded { 0 } else { 1u16 << 15 },
         };
-
         mr.n += 1;
         mr.total += 1;
         mr.row_total += if !mr.runs.is_null() {
@@ -192,47 +160,43 @@ pub unsafe fn sift_rs_f2a_sbld_member_put(
         SiftStatus::Ok
     }
 }
-
 struct MemberCursor {
     pos: u64,
     end: u64,
     page: [u64; BLCKSZ / 8],
 }
-
 unsafe fn member_head(
     file: *mut HostBufFile,
     c: &mut MemberCursor,
     err: *mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
-    sift_f2a_phase_visit_member(2);
-    if c.pos == c.end {
-        return Ok(u64::MAX);
+    unsafe {
+        sift_f2a_phase_visit_member(2);
+        if c.pos == c.end {
+            return Ok(u64::MAX);
+        }
+        if c.pos.is_multiple_of(MEMBER_PAGE) {
+            crate::check_status(sift_host_check_interrupts(err))?;
+            let blkno = c.pos / MEMBER_PAGE;
+            let byte_off = blkno * (BLCKSZ as u64);
+            let fileno = (byte_off >> 30) as i32;
+            let foff = (byte_off & ((1u64 << 30) - 1)) as i64;
+            crate::try_status!( sift_host_buffile_seek(file, fileno, foff, 0, err)  => Err(set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope membership run: seek failed",
+            )));
+            let cnt = MEMBER_PAGE.min(c.end - c.pos) as usize;
+            crate::check_status(sift_host_buffile_read_exact(
+                file,
+                c.page.as_mut_ptr().cast::<u8>(),
+                cnt * 8,
+                err,
+            ))?;
+        }
+        Ok(c.page[(c.pos % MEMBER_PAGE) as usize])
     }
-    if c.pos.is_multiple_of(MEMBER_PAGE) {
-        // SAFETY: checks PG interrupts.
-        crate::check_status(unsafe { sift_host_check_interrupts(err) })?;
-        let blkno = c.pos / MEMBER_PAGE;
-        // Seek to byte offset `blkno * BLCKSZ` (`fileno = (offset >> 30)` or via BufFileSeekBlock).
-        // Use `sift_host_buffile_seek` with `fileno = (byte_off / (1<<30)) as i32`, `offset = (byte_off % (1<<30)) as i64`, `whence = 0` (SEEK_SET)!
-        // Wait: PG's `BufFileSeekBlock` uses `MAX_PHYSICAL_FILESIZE = 1 GiB = 1<<30`.
-        let byte_off = blkno * (BLCKSZ as u64);
-        let fileno = (byte_off >> 30) as i32;
-        let foff = (byte_off & ((1u64 << 30) - 1)) as i64;
-        // SAFETY: seeks BufFile to block boundary.
-        crate::try_status!(unsafe { sift_host_buffile_seek(file, fileno, foff, 0, err) } => Err(set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope membership run: seek failed",
-        )));
-        let cnt = MEMBER_PAGE.min(c.end - c.pos) as usize;
-        // SAFETY: reads `cnt` u64 entries into `c.page`.
-        crate::check_status(unsafe {
-            sift_host_buffile_read_exact(file, c.page.as_mut_ptr().cast::<u8>(), cnt * 8, err)
-        })?;
-    }
-    Ok(c.page[(c.pos % MEMBER_PAGE) as usize])
 }
-
 unsafe fn member_merge(
     m: &SiftMembershipsC,
     out: *mut HostBufFile,
@@ -240,7 +204,6 @@ unsafe fn member_merge(
     width: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mid = (first + width).min(m.total);
         let mut left = MemberCursor {
@@ -298,16 +261,10 @@ unsafe fn member_merge(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_member_next`.
-///
-/// # Safety
-/// `m` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_member_next(
     m: *mut SiftMembershipsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_member(5);
         let mr = &mut *m;
@@ -329,16 +286,10 @@ pub unsafe fn sift_rs_f2a_sbld_member_next(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_member_sort`.
-///
-/// # Safety
-/// `m` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_member_sort(
     m: &mut SiftMembershipsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_member(4);
         let mr = &mut *m;
@@ -352,7 +303,6 @@ pub unsafe fn sift_rs_f2a_sbld_member_sort(
             mr.peak = sift_f2a_mcxt_mem_allocated(mr.cx, false);
             pfree(mr.items);
             mr.items = ptr::null_mut();
-
             let mut width = u64::from(MEMBER_RUN);
             while width < mr.total {
                 let mut out = ptr::null_mut();

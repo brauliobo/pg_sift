@@ -1,20 +1,6 @@
-//! Rust orchestration for Format 1 LATERAL unnest (`UnCube`, `UnCount`, `unnest_run`,
-//! `unnest_run_arms`, `unnest_batch` helpers) replacing `f1_pg_eng_unnest_b.c` and
-//! non-PG-AST logic from `f1_pg_eng_unnest_a.c`.
-
-use crate::common::host_out;
-use crate::leaf::helpers::create_context;
-use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::HostMemCtx;
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_host::SiftError;
-
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SiftSrcUnitC;
+use crate::common::host_out;
 use crate::engine::cube_abi::{
     SiftF1UnitSinkC, copy_slice, register_box, sift_cpg_f1_agg_takes_cells, sift_cpg_f1_stats_add,
     sift_cpg_f1rd_unit_agg, sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_rollup,
@@ -27,10 +13,16 @@ use crate::engine::cube_sinks::{
 use crate::engine::preagg_orch::{AggAccC, SiftF1PredC, SiftStrViewC};
 use crate::engine::unnest_orch::{sift_rs_eng_un_cube_bind, sift_rs_eng_un_cube_run_tuples};
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
-
+use crate::leaf::helpers::create_context;
+use crate::pg::mcxt::host_mcxt_reset;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
+use sift_pg_base::host_result;
 const SIFT_F1_ZONE_READ: c_int = -2;
-
 #[derive(Debug)]
 pub struct UnCubeBindInC {
     pub u: *mut c_void,
@@ -51,7 +43,6 @@ pub struct UnCubeBindInC {
     pub offer_tramp:
         unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct UnCountBindInC {
@@ -61,11 +52,9 @@ pub struct UnCountBindInC {
     pub offer_tramp:
         unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
-
-use crate::engine::pg::unnest::sift_cpg_f1rd_seg_elem_count;
-use crate::engine::pg::unnest::sift_cpg_un_cube_emit;
-use crate::engine::pg::unnest::sift_cpg_un_cube_has_rollup;
-
+use crate::engine::pg::unnest::{
+    sift_cpg_f1rd_seg_elem_count, sift_cpg_un_cube_emit, sift_cpg_un_cube_has_rollup,
+};
 #[repr(C)]
 struct UnCubeState {
     sink: SiftF1UnitSinkC,
@@ -91,12 +80,10 @@ struct UnCubeState {
     ev: [SiftVecC; SIFT_AGG_XELEM_COLS],
     keep: [u64; SIFT_VEC_WORDS + 1],
 }
-
 struct UnCubeRunCtx {
     c: *mut UnCubeState,
     err: Option<SiftError>,
 }
-
 unsafe extern "C" fn un_cube_strview_cb(
     cp: *mut c_void,
     e: c_int,
@@ -121,27 +108,25 @@ unsafe extern "C" fn un_cube_strview_cb(
         ctx.err = Some(err);
     }
 }
-
 unsafe extern "C" fn un_cube_emit_cb(cp: *mut c_void, n: u32) {
-    let ctx = unsafe { &mut *cp.cast::<UnCubeRunCtx>() };
-    if ctx.err.is_some() {
-        return;
-    }
-    let c = unsafe { &mut *ctx.c };
-    if let Err(err) = unsafe {
-        sift_cpg_un_cube_emit(
+    unsafe {
+        let ctx = &mut *cp.cast::<UnCubeRunCtx>();
+        if ctx.err.is_some() {
+            return;
+        }
+        let c = &mut *ctx.c;
+        if let Err(err) = sift_cpg_un_cube_emit(
             c.u,
             c.ev.as_mut_ptr(),
             c.nel as c_int,
             c.keep.as_mut_ptr(),
             c.acc.as_ptr(),
             n,
-        )
-    } {
-        ctx.err = Some(err);
+        ) {
+            ctx.err = Some(err);
+        }
     }
 }
-
 impl UnCubeState {
     fn offer(
         &mut self,
@@ -149,7 +134,6 @@ impl UnCubeState {
         src: *mut c_void,
         unit: &SiftSrcUnitC,
     ) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut except: c_int = -1;
             let mut cols_ok = true;
@@ -175,7 +159,6 @@ impl UnCubeState {
             }
             if done && !self.row_preds.is_empty() {
                 let mut net = SIFT_F1_ZONE_READ;
-
                 sift_rs_f1_zone_tests_net(
                     self.row_preds.as_ptr(),
                     self.row_preds.len() as c_int,
@@ -240,7 +223,6 @@ impl UnCubeState {
                         c: self as *mut UnCubeState,
                         err: None,
                     };
-
                     sift_rs_eng_un_cube_run_tuples(
                         &r,
                         self.nel as c_int,
@@ -259,7 +241,6 @@ impl UnCubeState {
                         un_cube_emit_cb,
                         (&raw mut rctx).cast(),
                     );
-
                     if let Some(err) = rctx.err {
                         if except >= 0 {
                             let mut dummy = false;
@@ -295,67 +276,62 @@ impl UnCubeState {
         }
     }
 }
-
 #[repr(C)]
 struct UnCountState {
     sink: SiftF1UnitSinkC,
     seg: SegCountState,
     pred_ptr: *const c_void,
 }
-
 pub(crate) fn un_cube_create_impl(
     parent_cx: *mut HostMemCtx,
     b: &UnCubeBindInC,
 ) -> Result<*mut c_void, SiftError> {
-    let nel = b.nel.max(0) as usize;
-    let naggs = b.naggs.max(0) as usize;
-    let nrow_preds = b.nrow_preds.max(0) as usize;
-    let cx = unsafe { create_context(parent_cx, c"sift f1 unnest rollup", false) }?;
-    let mut ev_data = Vec::with_capacity(nel);
-    let mut ev_valid = Vec::with_capacity(nel);
-    let mut ev = [zero_vec(); SIFT_AGG_XELEM_COLS];
-    for e in 0..nel {
-        ev_data.push(vec![SiftStrViewC::default(); SIFT_VEC_LEN + 4]);
-        ev_valid.push(vec![0u64; SIFT_VEC_WORDS + 1]);
-        ev[e].dense = true;
-        ev[e].r#type = b.etype[e];
+    unsafe {
+        let nel = b.nel.max(0) as usize;
+        let naggs = b.naggs.max(0) as usize;
+        let nrow_preds = b.nrow_preds.max(0) as usize;
+        let cx = create_context(parent_cx, c"sift f1 unnest rollup", false)?;
+        let mut ev_data = Vec::with_capacity(nel);
+        let mut ev_valid = Vec::with_capacity(nel);
+        let mut ev = [zero_vec(); SIFT_AGG_XELEM_COLS];
+        for e in 0..nel {
+            ev_data.push(vec![SiftStrViewC::default(); SIFT_VEC_LEN + 4]);
+            ev_valid.push(vec![0u64; SIFT_VEC_WORDS + 1]);
+            ev[e].dense = true;
+            ev[e].r#type = b.etype[e];
+        }
+        let state = UnCubeState {
+            sink: SiftF1UnitSinkC {
+                offer: Some(b.offer_tramp),
+                arg: ptr::null_mut(),
+            },
+            u: b.u,
+            pipe: b.pipe,
+            stats: b.stats,
+            list: b.list,
+            nel,
+            dims: b.dims,
+            col_leaf: b.col_leaf,
+            evtype: b.etype,
+            cdim: [0; SIFT_AGG_XELEM_COLS],
+            agg_kind: copy_slice(b.agg_kind, naggs),
+            agg_src: copy_slice(b.agg_src, naggs),
+            agg_slot: copy_slice(b.agg_slot, naggs),
+            agg_is_f64: copy_slice(b.agg_is_f64, naggs),
+            meas: vec![0; naggs.max(1)],
+            row_preds: copy_slice(b.row_preds, nrow_preds),
+            cx,
+            acc: vec![AggAccC::default(); SIFT_VEC_LEN * naggs.max(1)],
+            ev_data,
+            ev_valid,
+            ev,
+            keep: [0; SIFT_VEC_WORDS + 1],
+        };
+        let raw = register_box(parent_cx, state)?;
+        (*raw).sink.arg = raw.cast();
+        Ok(raw.cast())
     }
-    let state = UnCubeState {
-        sink: SiftF1UnitSinkC {
-            offer: Some(b.offer_tramp),
-            arg: ptr::null_mut(),
-        },
-        u: b.u,
-        pipe: b.pipe,
-        stats: b.stats,
-        list: b.list,
-        nel,
-        dims: b.dims,
-        col_leaf: b.col_leaf,
-        evtype: b.etype,
-        cdim: [0; SIFT_AGG_XELEM_COLS],
-        agg_kind: copy_slice(b.agg_kind, naggs),
-        agg_src: copy_slice(b.agg_src, naggs),
-        agg_slot: copy_slice(b.agg_slot, naggs),
-        agg_is_f64: copy_slice(b.agg_is_f64, naggs),
-        meas: vec![0; naggs.max(1)],
-        row_preds: copy_slice(b.row_preds, nrow_preds),
-        cx,
-        acc: vec![AggAccC::default(); SIFT_VEC_LEN * naggs.max(1)],
-        ev_data,
-        ev_valid,
-        ev,
-        keep: [0; SIFT_VEC_WORDS + 1],
-    };
-    let raw = register_box(parent_cx, state)?;
-    unsafe { (*raw).sink.arg = raw.cast() };
-    Ok(raw.cast())
 }
-
-/// Executes `un_cube_offer` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f1_un_cube_offer(
     arg: *mut c_void,
     rd: *const c_void,
@@ -363,12 +339,13 @@ pub unsafe fn sift_rs_f1_un_cube_offer(
     unit: *const SiftSrcUnitC,
     out_done: *mut bool,
 ) -> Result<(), SiftError> {
-    let c = unsafe { &mut *arg.cast::<UnCubeState>() };
-    let done = c.offer(rd, src, unsafe { &*unit })?;
-    unsafe { *out_done = done };
-    Ok(())
+    unsafe {
+        let c = &mut *arg.cast::<UnCubeState>();
+        let done = c.offer(rd, src, &*unit)?;
+        *out_done = done;
+        Ok(())
+    }
 }
-
 pub(crate) fn un_cnt_create_impl(
     parent_cx: *mut HostMemCtx,
     next: *const SiftF1UnitSinkC,
@@ -386,11 +363,6 @@ pub(crate) fn un_cnt_create_impl(
     unsafe { (*raw).sink.arg = raw.cast() };
     Ok(raw.cast())
 }
-
-/// Executes `un_cnt_offer` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f1_un_cnt_offer(
     arg: *mut c_void,
     rd: *const c_void,
@@ -398,14 +370,16 @@ pub unsafe fn sift_rs_f1_un_cnt_offer(
     unit: *const SiftSrcUnitC,
     out_done: *mut bool,
 ) -> Result<(), SiftError> {
-    let c = unsafe { &mut *arg.cast::<UnCountState>() };
-    let pred_ptr = c.pred_ptr;
-    let done = c.seg.offer(rd, src, unit, || {
-        let (rows, ok) = host_out((0u64, false), |(rows, ok), heb| unsafe {
-            sift_cpg_f1rd_seg_elem_count(rd, src, unit, pred_ptr, rows, ok, heb)
+    unsafe {
+        let c = &mut *arg.cast::<UnCountState>();
+        let pred_ptr = c.pred_ptr;
+        let done = c.seg.offer(rd, src, unit, || {
+            let (rows, ok) = host_out((0u64, false), |(rows, ok), heb| {
+                sift_cpg_f1rd_seg_elem_count(rd, src, unit, pred_ptr, rows, ok, heb)
+            })?;
+            Ok(ok.then_some(rows))
         })?;
-        Ok(ok.then_some(rows))
-    })?;
-    unsafe { *out_done = done };
-    Ok(())
+        *out_done = done;
+        Ok(())
+    }
 }

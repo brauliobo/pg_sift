@@ -1,10 +1,5 @@
-//! Thin C-ABI FFI shims for two-level aggregate planning, costing, labels, spine joins,
-//! executor arm-order/mode dispatch, paired-arm rollup, and disjointness solver
-//! (`src/agg/two/{plan,label,spine,exec,exec_join,disjoint}.c`).
-
 use core::ffi::{CStr, c_char};
 use core::slice;
-
 use sift_agg_two::exec_plan::{
     DisjointCell, arms_scan_meta_compat, build_preagg_arm_order, compute_dim_offsets,
     find_per_gran_pair, key_in_all_sets, need_combined_dim_slot, pair_rollup_agg_ok,
@@ -19,8 +14,6 @@ use sift_agg_two::plan_cost::{
     join_dims_within_budget, plan_sort_decision, reduce_cell_read, resolve_vars_side,
     two_agg_kind_shape_ok, vars_in_step_rels,
 };
-
-/// C-ABI cell descriptor for `sift_rs_two_solve_disjoint_arms` (`CTwoDisjointCell` in `disjoint.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoDisjointCell {
@@ -32,8 +25,6 @@ pub struct CTwoDisjointCell {
     pub bool_val: bool,
     pub _pad: [u8; 6],
 }
-
-/// C-ABI per-arm execution decision (`CTwoArmRunDecision` in `src/agg/two/exec.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTwoArmRunDecision {
@@ -42,31 +33,22 @@ pub struct CTwoArmRunDecision {
     pub allow_bail: bool,
     pub bail_no_cube: bool,
 }
-
-/// # Safety
-/// `ptr` must be valid for `len` elements when non-null and `len > 0`.
 #[inline]
 pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: i32) -> &'a [T] {
     if ptr.is_null() || len <= 0 {
         &[]
     } else {
-        // SAFETY: caller guarantees `ptr` is valid for `len` elements.
         unsafe { slice::from_raw_parts(ptr, len as usize) }
     }
 }
-
-/// # Safety
-/// `ptr` must be valid and writable for `len` elements when non-null and `len > 0`.
 #[inline]
 pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: i32) -> &'a mut [T] {
     if ptr.is_null() || len <= 0 {
         &mut []
     } else {
-        // SAFETY: caller guarantees `ptr` is valid and writable for `len` elements.
         unsafe { slice::from_raw_parts_mut(ptr, len as usize) }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_two_check_arm_shape(
     has_group_clause: bool,
@@ -93,15 +75,11 @@ pub fn sift_rs_two_check_arm_shape(
         has_sort_clause,
     )
 }
-
-/// # Safety
-/// `key_indices` must be valid for `n` elements (when `n > 0`); `mask_out` must be valid.
 pub unsafe fn sift_rs_two_build_set_mask(
     key_indices: *const i32,
     n: i32,
     mask_out: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds pointer contract for `key_indices`.
     let keys = unsafe { opt_slice(key_indices, n) };
     let Some(mask) = build_grouping_set_mask(keys) else {
         return false;
@@ -109,9 +87,6 @@ pub unsafe fn sift_rs_two_build_set_mask(
     *mask_out = mask;
     true
 }
-
-/// # Safety
-/// `name` must be null or a valid NUL-terminated C string.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_is_numeric_gen_agg(
     in_pg_catalog: bool,
@@ -126,7 +101,6 @@ pub unsafe fn sift_rs_two_is_numeric_gen_agg(
     let bytes = if name.is_null() {
         &[][..]
     } else {
-        // SAFETY: caller guarantees `name` is a NUL-terminated C string.
         unsafe { CStr::from_ptr(name) }.to_bytes()
     };
     is_numeric_gen_agg(
@@ -140,11 +114,9 @@ pub unsafe fn sift_rs_two_is_numeric_gen_agg(
         has_distinct,
     )
 }
-
 pub fn sift_rs_two_agg_kind_shape_ok(kind: u32, nargs: i32, arg_is_row: bool) -> bool {
     two_agg_kind_shape_ok(kind, nargs, arg_is_row)
 }
-
 pub fn sift_rs_two_classify_agg_arg(
     is_gen: bool,
     kind: u32,
@@ -155,21 +127,14 @@ pub fn sift_rs_two_classify_agg_arg(
 ) -> u8 {
     classify_two_agg_arg(is_gen, kind, arg_typid, kind_takes, order_ok, type_native)
 }
-
-/// # Safety
-/// `arms` must be valid for `narms` elements; `out` must be valid and writable.
 pub unsafe fn sift_rs_two_accum_arm_costs(
     arms: *const TwoArmCostEntry,
     narms: i32,
     out: &mut TwoArmCostSummary,
 ) {
-    // SAFETY: caller upholds pointer contract for `arms`.
     let s = accumulate_two_arm_costs(unsafe { opt_slice(arms, narms) });
     *out = s;
 }
-
-/// # Safety
-/// `sum` must be valid; `dims` valid for `ndims`; out pointers must be valid and writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_combine_arm_dim_costs(
     rs_sum: &TwoArmCostSummary,
@@ -186,7 +151,6 @@ pub unsafe fn sift_rs_two_combine_arm_dim_costs(
     cells_out: &mut f64,
     fold_cells_out: &mut f64,
 ) {
-    // SAFETY: caller upholds pointer contract for `dims`.
     let dslice = unsafe { opt_slice(dims, ndims) };
     let (st, c, fc) = combine_arm_and_dim_costs(
         rs_sum,
@@ -203,7 +167,6 @@ pub unsafe fn sift_rs_two_combine_arm_dim_costs(
     *cells_out = c;
     *fold_cells_out = fc;
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_two_fold_cost(
     join_startup: f64,
@@ -228,9 +191,6 @@ pub fn sift_rs_two_fold_cost(
         spill_cost,
     })
 }
-
-/// # Safety
-/// Non-null output pointers must be valid and writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_finalize_path_cost(
     startup_before_fold: f64,
@@ -261,19 +221,11 @@ pub unsafe fn sift_rs_two_finalize_path_cost(
     );
     *startup_out = fin.startup;
     *total_out = fin.total;
-    // SAFETY: caller guarantees `groups_est_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(groups_est_out, fin.groups_est) };
 }
-
-/// # Safety
-/// `arms` must be valid for `narms` elements.
 pub unsafe fn sift_rs_two_reduce_cell_read(arms: *const u8, narms: i32) -> u8 {
-    // SAFETY: caller upholds pointer contract for `arms`.
     reduce_cell_read(unsafe { opt_slice(arms, narms) })
 }
-
-/// # Safety
-/// `fn_name` must be null or a valid NUL-terminated C string; `buf` must be writable for `buf_len`.
 pub unsafe fn sift_rs_two_format_agg_label(
     is_aggref: bool,
     aggstar: bool,
@@ -284,31 +236,30 @@ pub unsafe fn sift_rs_two_format_agg_label(
     buf: *mut c_char,
     buf_len: usize,
 ) {
-    if buf.is_null() || buf_len == 0 {
-        return;
+    unsafe {
+        if buf.is_null() || buf_len == 0 {
+            return;
+        }
+        let name_opt = if fn_name.is_null() {
+            None
+        } else {
+            CStr::from_ptr(fn_name).to_str().ok()
+        };
+        let s = format_agg_label(
+            is_aggref,
+            aggstar,
+            has_distinct,
+            cell_read,
+            is_int8,
+            name_opt,
+        );
+        let bytes = s.as_bytes();
+        let n = bytes.len().min(buf_len - 1);
+        let dst = slice::from_raw_parts_mut(buf.cast::<u8>(), buf_len);
+        dst[..n].copy_from_slice(&bytes[..n]);
+        dst[n] = 0;
     }
-    let name_opt = if fn_name.is_null() {
-        None
-    } else {
-        // SAFETY: caller guarantees `fn_name` is a NUL-terminated C string.
-        unsafe { CStr::from_ptr(fn_name) }.to_str().ok()
-    };
-    let s = format_agg_label(
-        is_aggref,
-        aggstar,
-        has_distinct,
-        cell_read,
-        is_int8,
-        name_opt,
-    );
-    let bytes = s.as_bytes();
-    let n = bytes.len().min(buf_len - 1);
-    // SAFETY: caller guarantees `buf` is writable for `buf_len` bytes.
-    let dst = unsafe { slice::from_raw_parts_mut(buf.cast::<u8>(), buf_len) };
-    dst[..n].copy_from_slice(&bytes[..n]);
-    dst[n] = 0;
 }
-
 pub fn sift_rs_two_plan_sort_decision(
     has_grouping_sets: bool,
     has_sort_clause: bool,
@@ -326,11 +277,9 @@ pub fn sift_rs_two_plan_sort_decision(
         has_window,
     )
 }
-
 pub fn sift_rs_two_dist_fuse_class_ok(cls: u32) -> bool {
     dist_fuse_class_ok(cls)
 }
-
 pub fn sift_rs_two_classify_join_dim(
     join_tag: u8,
     in_outer: bool,
@@ -340,23 +289,12 @@ pub fn sift_rs_two_classify_join_dim(
 ) -> i32 {
     classify_join_dim_kind(join_tag, in_outer, in_inner, is_unique_dim, is_direct_arms)
 }
-
-/// # Safety
-/// `var_sides` must be valid for `n` elements.
 pub unsafe fn sift_rs_two_resolve_vars_side(var_sides: *const i32, n: i32) -> i32 {
-    // SAFETY: caller upholds pointer contract for `var_sides`.
     resolve_vars_side(unsafe { opt_slice(var_sides, n) })
 }
-
-/// # Safety
-/// `var_sides` must be valid for `n` elements.
 pub unsafe fn sift_rs_two_vars_in_step_rels(var_sides: *const i32, n: i32, dim_idx: i32) -> bool {
-    // SAFETY: caller upholds pointer contract for `var_sides`.
     vars_in_step_rels(unsafe { opt_slice(var_sides, n) }, dim_idx)
 }
-
-/// # Safety
-/// `rows`, `widths`, `nattrs` must be valid for `ndims` elements.
 pub unsafe fn sift_rs_two_join_dims_within_budget(
     rows: *const f64,
     widths: *const i32,
@@ -364,7 +302,6 @@ pub unsafe fn sift_rs_two_join_dims_within_budget(
     ndims: i32,
     hash_budget: f64,
 ) -> bool {
-    // SAFETY: caller upholds pointer contracts.
     let (rs, ws, na) = unsafe {
         (
             opt_slice(rows, ndims),
@@ -374,9 +311,6 @@ pub unsafe fn sift_rs_two_join_dims_within_budget(
     };
     join_dims_within_budget(rs, ws, na, hash_budget)
 }
-
-/// # Safety
-/// `cells` must be valid for `narms * nkeys`; `text_bytes_eq` for `nkeys`; `out_disjoint` for `narms`.
 pub unsafe fn sift_rs_two_solve_disjoint_arms(
     narms: i32,
     nkeys: i32,
@@ -385,7 +319,6 @@ pub unsafe fn sift_rs_two_solve_disjoint_arms(
     text_bytes_eq: *const bool,
     out_disjoint: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if narms <= 0 || out_disjoint.is_null() {
             return;
@@ -426,9 +359,6 @@ pub unsafe fn sift_rs_two_solve_disjoint_arms(
         solve_disjoint_arms(na, nk, allow_null_disjoint, &rs_cells, &types, tbe, out);
     }
 }
-
-/// # Safety
-/// Key slices must be valid for `nkeys`; output pointers valid and writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_find_per_gran_pair(
     x0: i32,
@@ -445,7 +375,6 @@ pub unsafe fn sift_rs_two_find_per_gran_pair(
     a1_out: *mut i32,
     sub_ecol_out: *mut i32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = find_per_gran_pair(
             x0,
@@ -467,9 +396,6 @@ pub unsafe fn sift_rs_two_find_per_gran_pair(
         true
     }
 }
-
-/// # Safety
-/// `stored_cells_out` and `fold_cells_out` must be valid and writable when non-null.
 pub unsafe fn sift_rs_two_arm_stored_cells(
     arm_rows: f64,
     stored: f64,
@@ -479,25 +405,18 @@ pub unsafe fn sift_rs_two_arm_stored_cells(
 ) {
     let (sc, fc) = two_arm_stored_cells(arm_rows, stored, gran_rows);
     *stored_cells_out = sc;
-    // SAFETY: caller guarantees `fold_cells_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
 }
-
 pub fn sift_rs_two_need_dim_slot(ndims: i32, dim0_kind: i32) -> bool {
     need_combined_dim_slot(ndims, dim0_kind)
 }
-
-/// # Safety
-/// `ncols` and `offs_out` must be valid for `ndims` elements.
 pub unsafe fn sift_rs_two_compute_dim_offsets(
     ncols: *const i32,
     ndims: i32,
     offs_out: *mut i32,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { compute_dim_offsets(opt_slice(ncols, ndims), opt_slice_mut(offs_out, ndims)) }
 }
-
 pub fn sift_rs_two_preagg_dims_ok(
     ndims: i32,
     dim0_kind: i32,
@@ -506,11 +425,9 @@ pub fn sift_rs_two_preagg_dims_ok(
 ) -> bool {
     preagg_dims_supported(ndims, dim0_kind, has_post, has_match_quals)
 }
-
 pub fn sift_rs_two_stream_fallback_ok(ndims: i32, dim0_kind: i32, has_post: bool) -> bool {
     stream_fallback_eligible(ndims, dim0_kind, has_post)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_two_preagg_arm_state_ok(
     id_attno: i32,
@@ -541,9 +458,6 @@ pub fn sift_rs_two_preagg_arm_state_ok(
         nsources,
     )
 }
-
-/// # Safety
-/// `order_out` must be valid and writable for `narms` elements.
 pub unsafe fn sift_rs_two_build_arm_order(
     narms: i32,
     has_pair: bool,
@@ -551,11 +465,9 @@ pub unsafe fn sift_rs_two_build_arm_order(
     pair_a1: i32,
     order_out: *mut i32,
 ) -> i32 {
-    // SAFETY: caller guarantees `order_out` covers `narms`.
     let dst = unsafe { opt_slice_mut(order_out, narms) };
     build_preagg_arm_order(narms.max(0) as usize, has_pair, pair_a0, pair_a1, dst) as i32
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_two_select_arm_mode(
     multi: bool,
@@ -587,16 +499,9 @@ pub fn sift_rs_two_select_arm_mode(
         bail_no_cube: d.bail_no_cube,
     };
 }
-
-/// # Safety
-/// `set_masks` must be valid for `nsets` elements.
 pub unsafe fn sift_rs_two_key_in_all_sets(k: i32, set_masks: *const u32, nsets: i32) -> bool {
-    // SAFETY: caller upholds pointer contract for `set_masks`.
     key_in_all_sets(k, unsafe { opt_slice(set_masks, nsets) })
 }
-
-/// # Safety
-/// `p0_lookup_group_pay` and `p1_lookup_group_pay` must be valid for `n_lookup_pay` elements.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_pair_rollup_meta_ok(
     sub_ecol: i32,
@@ -625,7 +530,6 @@ pub unsafe fn sift_rs_two_pair_rollup_meta_ok(
     p0_month_iv_pay: i32,
     p1_month_iv_pay: i32,
 ) -> bool {
-    // SAFETY: caller upholds pointer contracts.
     let (g0, g1) = unsafe {
         (
             opt_slice(p0_lookup_group_pay, n_lookup_pay),
@@ -659,9 +563,6 @@ pub unsafe fn sift_rs_two_pair_rollup_meta_ok(
         p1_month_iv_pay,
     )
 }
-
-/// # Safety
-/// `elem_map` must be valid for `ncols` elements.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_pair_rollup_agg_ok(
     a0_src: u32,
@@ -674,7 +575,6 @@ pub unsafe fn sift_rs_two_pair_rollup_agg_ok(
     elem_map: *const i32,
     ncols: i32,
 ) -> bool {
-    // SAFETY: caller upholds pointer contract for `elem_map`.
     pair_rollup_agg_ok(
         a0_src,
         a1_src,
@@ -686,7 +586,6 @@ pub unsafe fn sift_rs_two_pair_rollup_agg_ok(
         unsafe { opt_slice(elem_map, ncols) },
     )
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_two_arms_scan_meta_compat(
     a_nsources: i32,

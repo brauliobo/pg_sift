@@ -1,76 +1,65 @@
-//! Pure Rust Format 1 reader column-vector read, wide-dict interning (zero C `PG_TRY`),
-//! and visibility callbacks (`rdr_vis_sb_cb`, `rdr_vis_pg_cb`).
-
-use crate::common::host_out;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
 use crate::abi::consts::{
     MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS, SIFT_TBL_VER_ALL,
 };
 use crate::abi::ws::SiftSrcVecC;
+use crate::common::host_out;
 use crate::dml::aux_bulk::path_stats_rs;
 use crate::dml::c_prims::{
     CSiftColVecRaw, MemoryContextSwitchTo, col_off, dir_off, mcxt_create_default, mcxt_reset,
     ptr_at, rd_at, rel_off, sift_col_bit_test, src_off, wr_at,
 };
-use crate::dml::core::refresh_rs;
-use crate::dml::core::wbuf_page_rs;
+use crate::dml::core::{refresh_rs, wbuf_page_rs};
 use crate::dml::core_orch::{sift_tbl_vers_sb, tbl_rel_impl};
 use crate::dml::leaf::{CSiftTblSeg, SIFT_COL_MAX_COLS, SIFT_SB_PAGES, SIFT_SRC_CAL, SIFT_SRC_PAD};
 use crate::dml::reader_exec::{SiftF1TblRs, TblPartRs};
 use crate::dml::scan::exec::filter_page_vers_rs;
-use crate::dml::scan::reader::RsWideDict;
-use crate::dml::scan::reader::sift_rs_f1_reader_exact_share;
-use crate::dml::scan::reader::sift_rs_f1_wide_dict_drop;
-use crate::dml::scan::reader::sift_rs_f1_wide_dict_intern;
-use crate::dml::scan::reader::sift_rs_f1_wide_dict_new;
-use crate::dml::scan::reader::sift_rs_f1_wide_dict_view;
+use crate::dml::scan::reader::{
+    RsWideDict, sift_rs_f1_reader_exact_share, sift_rs_f1_wide_dict_drop,
+    sift_rs_f1_wide_dict_intern, sift_rs_f1_wide_dict_new, sift_rs_f1_wide_dict_view,
+};
 use crate::dml::seg_layout::{layout_of_rs, pagg_spec_rs};
 use crate::pagg::reader_preagg::sift_src_preagg_spec;
 use crate::scan::unit::seg::sift_col_unit_stored;
-use crate::store_run::sel::sift_src_vtype_size;
-use crate::store_run::sel::sift_srcsel_rows_left;
+use crate::store_run::sel::{sift_src_vtype_size, sift_srcsel_rows_left};
 use crate::table::col::ktab::sift_ktab_spec;
 use crate::table::common::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use crate::tomb::entry::sift_tomb_any;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
 use sift_host::SiftError;
-
 #[repr(C)]
 struct CSiftSrcBuf {
     data: *mut c_void,
     isnull: *mut bool,
     ovf: *mut u64,
 }
-
 struct WideDictGuard(*mut RsWideDict);
 impl Drop for WideDictGuard {
     fn drop(&mut self) {
         unsafe { sift_rs_f1_wide_dict_drop(self.0) };
     }
 }
-
 pub(crate) unsafe extern "C" fn rdr_vis_sb_cb(arg: *mut c_void, sb: u32, pm: *mut u64) {
-    let t = unsafe { &*arg.cast::<SiftF1TblRs>() };
-    let tomb_ptr = unsafe { ptr_at(t.st.cast(), rel_off::TOMB) };
-    let lo_key = u64::from(sb) * (u64::from(SIFT_SB_PAGES) << 16);
-    let hi_key = u64::from(sb + 1) * (u64::from(SIFT_SB_PAGES) << 16) - 1;
-    let pl = (sb < t.wbuf_lo || sb > t.wbuf_hi)
-        && !unsafe { sift_tomb_any(tomb_ptr.cast(), lo_key, hi_key) }
-        && unsafe { sift_tbl_vers_sb(t.rel, t.snapshot, t.vers, sb) } == SIFT_TBL_VER_ALL;
     unsafe {
+        let t = &*arg.cast::<SiftF1TblRs>();
+        let tomb_ptr = ptr_at(t.st.cast(), rel_off::TOMB);
+        let lo_key = u64::from(sb) * (u64::from(SIFT_SB_PAGES) << 16);
+        let hi_key = u64::from(sb + 1) * (u64::from(SIFT_SB_PAGES) << 16) - 1;
+        let pl = (sb < t.wbuf_lo || sb > t.wbuf_hi)
+            && !sift_tomb_any(tomb_ptr.cast(), lo_key, hi_key)
+            && sift_tbl_vers_sb(t.rel, t.snapshot, t.vers, sb) == SIFT_TBL_VER_ALL;
         ptr::write_bytes(pm, if pl { 0xFF } else { 0 }, SIFT_PAGEMASK_WORDS);
     }
 }
-
 pub(crate) unsafe extern "C" fn rdr_vis_pg_cb(arg: *mut c_void, blk: u32, om: *mut u64) -> c_int {
-    let t = unsafe { &*arg.cast::<SiftF1TblRs>() };
-    unsafe { tbl_pg_val(t.rel, || filter_page_vers_rs(t.rel, &t.ss, blk, om, false)) }
+    unsafe {
+        let t = &*arg.cast::<SiftF1TblRs>();
+        tbl_pg_val(t.rel, || filter_page_vers_rs(t.rel, &t.ss, blk, om, false))
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn rdr_wide_read_rs(
     t: &mut SiftF1TblRs,
@@ -189,7 +178,6 @@ fn rdr_wide_read_rs(
     }
     Ok(())
 }
-
 fn prep_src_buf(
     cxt: *mut sift_abi::HostMemCtx,
     b_ptr: *mut c_void,
@@ -204,7 +192,6 @@ fn prep_src_buf(
         })
     }
 }
-
 pub(crate) unsafe fn unit_part_col<'a>(
     unit: *const c_void,
     leaf: c_int,
@@ -213,16 +200,15 @@ pub(crate) unsafe fn unit_part_col<'a>(
     let col = p.col[leaf as usize];
     (col >= 0).then_some((p, col))
 }
-
 pub unsafe extern "C" fn sift_f1_tbl_read(
     impl_ptr: *mut c_void,
     unit: *const c_void,
     leaf: c_int,
     vec: *mut c_void,
 ) {
-    let t = unsafe { &mut *impl_ptr.cast::<SiftF1TblRs>() };
-    let lf_i = leaf as usize;
     unsafe {
+        let t = &mut *impl_ptr.cast::<SiftF1TblRs>();
+        let lf_i = leaf as usize;
         tbl_pg_void(ptr::null_mut(), || {
             let p_ptr = rd_at::<*mut TblPartRs>(unit, src_off::UNIT_PRIV);
             let p = &mut *p_ptr;
@@ -274,8 +260,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 let attno: c_int = rd_at(lf, src_off::LEAF_ATTNO);
                 let desc = crate::table::f2::leaf_fast::relation_desc(t.rel.cast());
                 let ma = crate::table::f2::pg::missing_attr(desc, attno)?;
-                let d = ma.datum as u64;
-                let isn = ma.is_null;
+                let (d, isn) = (ma.datum as u64, ma.is_null);
                 if rd_at::<bool>(lf, src_off::LEAF_WIDE) {
                     return rdr_wide_read_rs(t, lf_i, None, None, n, d, isn, vec);
                 }
@@ -332,7 +317,6 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 }
                 return Ok(());
             }
-
             unsafe fn srcsel_read_col(
                 sel: &mut [u8],
                 unit: *mut c_void,
@@ -347,7 +331,6 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 )?;
                 Ok(v)
             }
-
             let nm = cstr_str(lf.byte_add(src_off::LEAF_NAME).cast());
             let b_ptr = t.buf[lf_i].as_mut_ptr().cast::<c_void>();
             if nm == "#present" {
@@ -375,7 +358,6 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 });
                 return Ok(());
             }
-
             let wide: bool = rd_at(lf, src_off::LEAF_WIDE);
             let compact: bool = rd_at(t.sel.as_ptr(), src_off::SEL_COMPACT);
             if !wide && !compact {
@@ -393,7 +375,6 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 )?;
                 return Ok(());
             }
-
             let mut v = srcsel_read_col(&mut t.sel, (&raw mut p.unit).cast(), col)?;
             let v_dict: *const c_void = rd_at(&raw const v, col_off::COLUMN_VECTOR_DICT_OFFSET);
             if wide && !(t.raw[lf_i] && !v_dict.is_null()) {
@@ -412,7 +393,6 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_rdr_filter_types(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -421,8 +401,8 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_filter_types(
     bits: *mut u64,
     known: *mut bool,
 ) -> bool {
-    let t = unsafe { &mut *impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
+        let t = &mut *impl_ptr.cast::<SiftF1TblRs>();
         tbl_pg_val(ptr::null_mut(), || {
             let p = &mut *rd_at::<*mut TblPartRs>(unit, src_off::UNIT_PRIV);
             let col = p.col[leaf as usize];
@@ -451,13 +431,12 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_filter_types(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rows(
     impl_ptr: *mut c_void,
     unit: *const c_void,
 ) -> c_int {
-    let t = unsafe { &*impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
+        let t = &*impl_ptr.cast::<SiftF1TblRs>();
         if rd_at::<bool>(t.sel.as_ptr(), src_off::SEL_COMPACT) {
             return -1;
         }
@@ -467,7 +446,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rows(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_head(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -476,8 +454,8 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_head(
     want: u32,
     out: *mut c_void,
 ) -> bool {
-    let t = unsafe { &*impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
+        let t = &*impl_ptr.cast::<SiftF1TblRs>();
         tbl_pg_val(ptr::null_mut(), || {
             let compact: bool = rd_at(t.sel.as_ptr(), src_off::SEL_COMPACT);
             let p = &mut *rd_at::<*mut TblPartRs>(unit, src_off::UNIT_PRIV);
@@ -495,12 +473,12 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_head(
         })
     }
 }
-
 fn column_def(part: &TblPartRs, col: c_int) -> *const u8 {
-    let cols: *const u8 = unsafe { rd_at(part.schema, col_off::SCHEMA_COLS) };
-    unsafe { cols.add(col as usize * col_off::DEF_SIZE) }
+    unsafe {
+        let cols: *const u8 = rd_at(part.schema, col_off::SCHEMA_COLS);
+        cols.add(col as usize * col_off::DEF_SIZE)
+    }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_agg(
     _impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -522,7 +500,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_agg(
         })
     }
 }
-
 fn ensure_hcx(t: &mut SiftF1TblRs) -> Result<*mut c_void, SiftError> {
     if t.hcx.is_null() {
         t.hcx = crate::table::f2::pg::window_context(t.cxt.cast())?;
@@ -530,7 +507,6 @@ fn ensure_hcx(t: &mut SiftF1TblRs) -> Result<*mut c_void, SiftError> {
     mcxt_reset(t.hcx.cast())?;
     Ok(t.hcx)
 }
-
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -538,8 +514,8 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
     need: *const c_void,
     h: *mut c_void,
 ) -> bool {
-    let t = unsafe { &mut *impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
+        let t = &mut *impl_ptr.cast::<SiftF1TblRs>();
         tbl_pg_val(ptr::null_mut(), || {
             let hcx = ensure_hcx(t)?;
             let lf = dim % SIFT_SRC_CAL;
@@ -560,7 +536,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_hist(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rollup(
     impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -568,8 +543,8 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rollup(
     need: *const c_void,
     r: *mut c_void,
 ) -> bool {
-    let t = unsafe { &mut *impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
+        let t = &mut *impl_ptr.cast::<SiftF1TblRs>();
         tbl_pg_val(ptr::null_mut(), || {
             let hcx = ensure_hcx(t)?;
             let p = &mut *rd_at::<*mut TblPartRs>(unit, src_off::UNIT_PRIV);
@@ -588,15 +563,14 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_rollup(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_presence(
     impl_ptr: *mut c_void,
     unit: *const c_void,
     leaf: c_int,
     pr: *mut c_void,
 ) -> bool {
-    let t = unsafe { &mut *impl_ptr.cast::<SiftF1TblRs>() };
     unsafe {
+        let t = &mut *impl_ptr.cast::<SiftF1TblRs>();
         tbl_pg_val(ptr::null_mut(), || {
             let hcx = ensure_hcx(t)?;
             let Some((p, col)) = unit_part_col(unit, leaf) else {
@@ -611,15 +585,13 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_presence(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_rdr_unit_seg(
     _impl_ptr: *mut c_void,
     unit: *const c_void,
 ) -> *const sift_pg_col::host::types::SiftColSegmentC {
     unsafe {
         let p = &*rd_at::<*const TblPartRs>(unit, src_off::UNIT_PRIV);
-        let mut seg = ptr::null_mut();
-        let mut u = 0u32;
+        let (mut seg, mut u) = (ptr::null_mut(), 0u32);
         if sift_col_unit_stored((&raw const p.unit).cast(), &mut seg, &mut u) {
             seg
         } else {
@@ -627,7 +599,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_unit_seg(
         }
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_rdr_seg_hist(
     _impl_ptr: *mut c_void,
     unit: *const c_void,
@@ -648,7 +619,6 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_seg_hist(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut sift_abi::HostRel, pa: *mut c_void) {
     unsafe {
         tbl_pg_void(rel, || {
@@ -663,7 +633,6 @@ pub unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut sift_abi::HostRel, pa: *mu
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut sift_abi::HostRel, out_st: *mut c_void) {
     unsafe {
@@ -755,17 +724,14 @@ pub unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut sift_abi::HostRel, out_st: 
         });
     }
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1TblReaderOps([*const c_void; 41]);
 unsafe impl Sync for SiftF1TblReaderOps {}
-
 const _: () = assert!(
     core::mem::size_of::<SiftF1TblReaderOps>()
         == core::mem::size_of::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>()
 );
-
 #[unsafe(no_mangle)]
 pub static sift_f1_tbl_reader: SiftF1TblReaderOps = SiftF1TblReaderOps([
     super::reader_exec::sift_f1_tbl_layout as *const c_void,

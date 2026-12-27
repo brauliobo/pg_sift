@@ -1,27 +1,6 @@
-//! FFI bridge for full `lineage.c`, `transform_log.c` event reading, and
-//! `transform_draft.c` draft-free / inline-collection operations.
-
-use crate::f2::storage::common::compact_visit;
-use core::cell::RefCell;
-use core::ffi::c_void;
-use core::ptr;
-use sift_f2_compact::visit::CompactVisit;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_compact::digest::{
-    CompactLineageGran, CompactLineageSrc, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
-    SIFT_CLNG_WHOLE_PARTS,
+use crate::f2::consts::{
+    SEC_COMPACT_LINEAGE, SEC_JOIN_SOURCE_GENS, SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT,
 };
-use sift_f2_compact::lineage_codec::{
-    LineageBlobCheck, SourceGenMatch, lineage_gmap_is_concat, match_lineage_source_gens,
-    validate_lineage_blob,
-};
-use sift_f2_compact::xform_draft::build_legacy_lineage_fallback;
-use sift_f2_compact::xform_wire::{
-    CorrParseErr, EventParseErr, XformEvCache, parse_corr_bytes_layout, parse_event_bytes_layout,
-};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{
     CRelFileLocator, INVALID_BLOCK_NUMBER, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS,
     pg_free, sift_f2d_mcxt_switch, sift_f2d_part_section, sift_f2d_rel_locator,
@@ -30,6 +9,7 @@ use crate::f2::storage::abi::structs::{
     CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftPart, CSiftTransformEvent,
     CSiftTransformEventView,
 };
+use crate::f2::storage::common::compact_visit;
 use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
 use crate::f2::storage::compact::runner::xform_log_api::{
     open_part_try, read_sec_raw_try, with_scratch_mcxt,
@@ -40,15 +20,27 @@ use crate::f2::storage::compact::xform::ops::{
 };
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformDirEntry;
 use crate::guard::opt_slice;
-
-use crate::f2::consts::{
-    SEC_COMPACT_LINEAGE, SEC_JOIN_SOURCE_GENS, SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT,
+use core::cell::RefCell;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_compact::digest::{
+    CompactLineageGran, CompactLineageSrc, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
+    SIFT_CLNG_WHOLE_PARTS,
 };
-
+use sift_f2_compact::lineage_codec::{
+    LineageBlobCheck, SourceGenMatch, lineage_gmap_is_concat, match_lineage_source_gens,
+    validate_lineage_blob,
+};
+use sift_f2_compact::visit::CompactVisit;
+use sift_f2_compact::xform_draft::build_legacy_lineage_fallback;
+use sift_f2_compact::xform_wire::{
+    CorrParseErr, EventParseErr, XformEvCache, parse_corr_bytes_layout, parse_event_bytes_layout,
+};
+use sift_host::SiftError;
 thread_local! {
     static XFORM_EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
 }
-
 fn read_sec_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -56,14 +48,11 @@ fn read_sec_try(
 ) -> Result<(*mut c_void, u64), SiftError> {
     read_sec_raw_try(rel, part, tag)
 }
-
 fn rel_loc_key(rel: *mut HostRel) -> [u32; 3] {
     let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `rel->rd_locator`.
     unsafe { sift_f2d_rel_locator(rel, &mut loc) };
     [loc.spc_oid, loc.db_oid, loc.rel_number]
 }
-
 fn ev_cache_get_pg(
     loc: [u32; 3],
     gen_val: u64,
@@ -78,68 +67,69 @@ fn ev_cache_get_pg(
         Ok((p, bytes.len() as u64))
     })
 }
-
 fn parse_event_into_view(
     raw: *mut u8,
     len: u64,
     out: *mut CSiftTransformEventView,
 ) -> Result<(), SiftError> {
-    compact_visit(CompactVisit::ParseEventBytes);
-    // SAFETY: `raw` holds `len` bytes.
-    let slice = unsafe { opt_slice(raw, len as usize) };
-    let lay = parse_event_bytes_layout(slice).map_err(|e| {
-        let msg = match e {
-            EventParseErr::Truncated => "The transformation event section is truncated.",
-            EventParseErr::InvalidHeader => "The transformation event header is invalid.",
-            EventParseErr::InvalidV1DigestCount => {
-                "The transformation event header has invalid v1 digest count."
-            }
-            EventParseErr::LengthMismatch => "The transformation event byte length does not match.",
-            EventParseErr::ChecksumMismatch => "The transformation event checksum does not match.",
-            EventParseErr::PayloadSizeMismatch => {
-                "The transformation event payload size does not match counts."
-            }
-            EventParseErr::DictOutOfRange => {
-                "The transformation event dictionary remap is out of range."
-            }
-            EventParseErr::ColDigestOutOfRange => {
-                "The transformation event column digest slice is out of range."
-            }
-        };
-        corrupt_err(msg)
-    })?;
-    // SAFETY: `slice` validated by `parse_event_bytes_layout`; offsets are in bounds.
     unsafe {
-        let mut hdr: CSiftTransformEvent = core::mem::zeroed();
-        ptr::copy_nonoverlapping(raw, ptr::addr_of_mut!(hdr).cast::<u8>(), 80);
-        *out = CSiftTransformEventView {
-            hdr,
-            srcs: opt_off_ptr(raw, lay.srcs_off, lay.nsrc),
-            outs: opt_off_ptr(raw, lay.outs_off, lay.nout),
-            runs: opt_off_ptr(raw, lay.runs_off, lay.nruns),
-            states: opt_off_ptr(raw, lay.states_off, lay.nstates),
-            dicts: opt_off_ptr(raw, lay.dicts_off, lay.ndicts),
-            codes: opt_off_ptr(raw, lay.codes_off, lay.ncodes),
-            col_digests: opt_off_ptr(raw, lay.col_digests_off, lay.ncol_digests),
-            ncol_digests: lay.ncol_digests,
-            _pad0: 0,
-            backing: raw.cast(),
-            corrs: ptr::null(),
-            corr_payload: ptr::null(),
-            corr_payload_bytes: 0,
-            _pad1: 0,
-            corr_backing: ptr::null_mut(),
-        };
+        compact_visit(CompactVisit::ParseEventBytes);
+        let slice = opt_slice(raw, len as usize);
+        let lay = parse_event_bytes_layout(slice).map_err(|e| {
+            let msg = match e {
+                EventParseErr::Truncated => "The transformation event section is truncated.",
+                EventParseErr::InvalidHeader => "The transformation event header is invalid.",
+                EventParseErr::InvalidV1DigestCount => {
+                    "The transformation event header has invalid v1 digest count."
+                }
+                EventParseErr::LengthMismatch => {
+                    "The transformation event byte length does not match."
+                }
+                EventParseErr::ChecksumMismatch => {
+                    "The transformation event checksum does not match."
+                }
+                EventParseErr::PayloadSizeMismatch => {
+                    "The transformation event payload size does not match counts."
+                }
+                EventParseErr::DictOutOfRange => {
+                    "The transformation event dictionary remap is out of range."
+                }
+                EventParseErr::ColDigestOutOfRange => {
+                    "The transformation event column digest slice is out of range."
+                }
+            };
+            corrupt_err(msg)
+        })?;
+        {
+            let mut hdr: CSiftTransformEvent = core::mem::zeroed();
+            ptr::copy_nonoverlapping(raw, ptr::addr_of_mut!(hdr).cast::<u8>(), 80);
+            *out = CSiftTransformEventView {
+                hdr,
+                srcs: opt_off_ptr(raw, lay.srcs_off, lay.nsrc),
+                outs: opt_off_ptr(raw, lay.outs_off, lay.nout),
+                runs: opt_off_ptr(raw, lay.runs_off, lay.nruns),
+                states: opt_off_ptr(raw, lay.states_off, lay.nstates),
+                dicts: opt_off_ptr(raw, lay.dicts_off, lay.ndicts),
+                codes: opt_off_ptr(raw, lay.codes_off, lay.ncodes),
+                col_digests: opt_off_ptr(raw, lay.col_digests_off, lay.ncol_digests),
+                ncol_digests: lay.ncol_digests,
+                _pad0: 0,
+                backing: raw.cast(),
+                corrs: ptr::null(),
+                corr_payload: ptr::null(),
+                corr_payload_bytes: 0,
+                _pad1: 0,
+                corr_backing: ptr::null_mut(),
+            };
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 fn parse_corr_into_view(
     raw: *mut u8,
     len: u64,
     out: *mut CSiftTransformEventView,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         compact_visit(CompactVisit::ParseCorrBytes);
         let (slice, expect_nc) = (opt_slice(raw, len as usize), (*out).hdr.ncorrections);
@@ -156,7 +146,6 @@ fn parse_corr_into_view(
             };
             corrupt_err(msg)
         })?;
-
         (*out).corrs = if lay.ncorrections > 0 {
             raw.add(lay.corrs_off).cast()
         } else {
@@ -169,11 +158,9 @@ fn parse_corr_into_view(
         };
         (*out).corr_payload_bytes = lay.payload_bytes;
         (*out).corr_backing = raw.cast();
-
         Ok(())
     }
 }
-
 fn read_event_section_kept(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -181,20 +168,19 @@ fn read_event_section_kept(
     name: &str,
     cx: *mut HostMemCtx,
 ) -> Result<(*mut u8, u64), SiftError> {
-    // SAFETY: switches to `cx` so `sift_f2d_part_read_sec_try` allocates into caller context.
-    let prev = unsafe { sift_f2d_mcxt_switch(cx) };
-    let res = read_sec_try(rel, part, tag);
-    // SAFETY: restores previous MemoryContext.
-    unsafe { sift_f2d_mcxt_switch(prev) };
-    let (raw, len) = res?;
-    if raw.is_null() {
-        return Err(corrupt_err(format!(
-            "The transformation event part is missing {name}."
-        )));
+    unsafe {
+        let prev = sift_f2d_mcxt_switch(cx);
+        let res = read_sec_try(rel, part, tag);
+        sift_f2d_mcxt_switch(prev);
+        let (raw, len) = res?;
+        if raw.is_null() {
+            return Err(corrupt_err(format!(
+                "The transformation event part is missing {name}."
+            )));
+        }
+        Ok((raw.cast(), len))
     }
-    Ok((raw.cast(), len))
 }
-
 unsafe fn init_ev_outputs(
     out: *mut CSiftTransformEventView,
     ok_out: *mut bool,
@@ -203,18 +189,12 @@ unsafe fn init_ev_outputs(
     if out.is_null() || ok_out.is_null() {
         return Err(invalid_err(msg));
     }
-    // SAFETY: validated non-null output pointers.
     unsafe {
         *out = core::mem::zeroed();
         *ok_out = false;
     }
     Ok(())
 }
-
-/// Complete `sift_transform_read_event` (`transform_log.c`).
-///
-/// # Safety
-/// `e` may be null; `out` and `ok_out` must be writable.
 pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
     rel: *mut HostRel,
     e: *const CSiftTransformDirEntry,
@@ -223,7 +203,6 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             init_ev_outputs(out, ok_out, "null read_event_full arg")?;
@@ -275,11 +254,6 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Complete `sift_transform_read_cached_part_event` (`transform_log.c`).
-///
-/// # Safety
-/// `out` and `ok_out` writable.
 pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
     rel: *mut HostRel,
     part_gen: u64,
@@ -288,34 +262,27 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
     ok_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if out.is_null() || ok_out.is_null() {
-            return Err(invalid_err("null read_cached_part_ev arg"));
-        }
-        // SAFETY: zero-init outputs.
-        unsafe {
+    unsafe {
+        let _f = || {
+            if out.is_null() || ok_out.is_null() {
+                return Err(invalid_err("null read_cached_part_ev arg"));
+            }
             *out = core::mem::zeroed();
             *ok_out = false;
-        }
-        if header_blk == INVALID_BLOCK_NUMBER {
-            return Ok(());
-        }
-        let (raw, len) = ev_cache_get_pg(rel_loc_key(rel), part_gen, header_blk)?;
-        if raw.is_null() {
-            return Ok(());
-        }
-        parse_event_into_view(raw, len, out)?;
-        // SAFETY: `ok_out` non-null.
-        unsafe { *ok_out = true };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            if header_blk == INVALID_BLOCK_NUMBER {
+                return Ok(());
+            }
+            let (raw, len) = ev_cache_get_pg(rel_loc_key(rel), part_gen, header_blk)?;
+            if raw.is_null() {
+                return Ok(());
+            }
+            parse_event_into_view(raw, len, out)?;
+            *ok_out = true;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Complete `sift_transform_read_part_event` (`transform_log.c`).
-///
-/// # Safety
-/// `part` may be null; `out` and `ok_out` writable.
 pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -323,14 +290,10 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             init_ev_outputs(out, ok_out, "null read_part_ev arg")?;
-            if part.is_null() {
-                return Ok(());
-            }
-            if sift_f2d_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
+            if part.is_null() || sift_f2d_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
                 return Ok(());
             }
             let (pgen, hblk) = ((*part).hdr.part_gen, (*part).header_blk);
@@ -353,16 +316,10 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Direct C-ABI export of `sift_transform_draft_free` (`transform_draft.c`).
-///
-/// # Safety
-/// `d` may be null or a valid `SiftTransformDraft`.
 pub unsafe fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {
     if d.is_null() {
         return;
     }
-    // SAFETY: frees each non-null PG allocation and zeroes the draft.
     unsafe {
         let dr = &mut *d;
         for p in [
@@ -383,16 +340,10 @@ pub unsafe fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {
         *dr = core::mem::zeroed();
     }
 }
-
-/// Direct C-ABI export of `sift_transform_event_free` (`transform_log.c`).
-///
-/// # Safety
-/// `v` may be null or a valid `SiftTransformEventView`.
 pub unsafe fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
     if v.is_null() {
         return;
     }
-    // SAFETY: frees non-null PG allocations and zeroes view.
     unsafe {
         let vr = &mut *v;
         if !vr.backing.is_null() {
@@ -404,18 +355,12 @@ pub unsafe fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
         *vr = core::mem::zeroed();
     }
 }
-
-/// Complete `SEC_COMPACT_LINEAGE` + legacy fallback reader (`sift_compact_lineage_read_for_ledger`).
-///
-/// # Safety
-/// `part`, `out`, `ok_out` must be valid.
 pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
     rel: *mut HostRel,
     part: *const CSiftPart,
     out: *mut CSiftCompactLineageView,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if part.is_null() || out.is_null() || ok_out.is_null() {
             return Err(invalid_err("null lineage_read_part_sections arg"));
@@ -518,15 +463,12 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                             view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT;
                         }
                     }
-
                     *out = view;
                     *ok_out = true;
-
                     return Ok(());
                 }
             }
         }
-        // Legacy fallback: SEC_JOIN_SOURCE_GENS / SEC_GRANULE_SOURCE_GENS / SEC_COMPACT_SOURCE_GENS
         let (mut gptr, mut glen) = read_sec_try(rel, part, SEC_JOIN_SOURCE_GENS)?;
         let joined = !gptr.is_null();
         let mut gran_concat = joined;
@@ -557,7 +499,6 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
         if !c_srcs.is_empty() && sptr.is_null() {
             return Err(oom_err());
         }
-
         *out = CSiftCompactLineageView {
             hdr: to_c_clng_hdr(hdr),
             sources: sptr,
@@ -571,7 +512,6 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
             _pad: [0; 7],
         };
         *ok_out = true;
-
         Ok(())
     }
 }

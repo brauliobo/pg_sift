@@ -1,25 +1,19 @@
-//! Format 1 segment pre-aggregates reader (`seg/pagg.c` part 1: header, leaf sums,
-//! unit cubes/ecubes/xcubes/rollups, byte sizes).
-
-use crate::seg::core::seg_read_impl;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::{PAGG_MAGIC, SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, SuperHeaderC};
 use crate::common::{align8, check_host_st};
 use crate::core::wide::SiftW128C;
 use crate::pagg::read::sift_cpagg_elem_cube;
 use crate::pagg::types::SiftCAggC;
+use crate::seg::core::seg_read_impl;
 use crate::seg::pagg_super::{cseg_super_count_impl, cseg_super_rollup_impl};
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{PaggHeaderHeadC, SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_read};
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
 use crate::table::host_helpers::{host_alloc, host_realloc};
-
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 #[inline]
 pub(crate) fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
     let n = nsb as usize;
@@ -30,32 +24,24 @@ pub(crate) fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
             0
         }
 }
-
 #[inline]
 pub(crate) fn lagg_block_size(nsb: u32) -> usize {
     align8((nsb as usize) * (4 * size_of::<u64>() + size_of::<u32>()))
 }
-
-/// Direct pure C-ABI export for `seg_within`.
 pub fn seg_within(room: u64, off: u64, a: u64, b: u64) -> bool {
     off <= room && a <= room - off && b <= room - off - a
 }
-
 fn zones_end(seg: &SiftColSegmentC) -> usize {
-    // SAFETY: `seg.schema` is valid.
     let ncols = unsafe { (*seg.schema).ncols as usize };
     let mut at = align8(2 * size_of::<u32>() + ncols * size_of::<u64>());
     for c in 0..ncols {
-        // SAFETY: `c < ncols`.
         at += zone_block_size(unsafe { &*(*seg.schema).cols.add(c) }, seg.nsb);
     }
     at
 }
-
 pub(crate) unsafe fn seg_pagg_header_impl(
     seg: *mut SiftColSegmentC,
 ) -> Result<*const PaggHeaderHeadC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
@@ -172,7 +158,6 @@ pub(crate) unsafe fn seg_pagg_header_impl(
         Ok(h)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_unit_blob_part(
     seg: *mut SiftColSegmentC,
@@ -187,7 +172,6 @@ pub(crate) unsafe fn seg_unit_blob_part(
     to: u64,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *len_out = 0;
         if dir_off == 0 {
@@ -216,7 +200,6 @@ pub(crate) unsafe fn seg_unit_blob_part(
             return Ok(ptr::null());
         }
         let need = (b1 - b0) as usize;
-
         if need > *cap {
             *cap = need.max(2 * (*cap));
             *buf = if (*buf).is_null() {
@@ -235,17 +218,14 @@ pub(crate) unsafe fn seg_unit_blob_part(
         Ok(*buf)
     }
 }
-
 pub(crate) unsafe fn cseg_cube_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &*seg_pagg_header_impl(seg)?;
         let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
-
         seg_unit_blob_part(
             seg,
             nsb,
@@ -261,13 +241,11 @@ pub(crate) unsafe fn cseg_cube_impl(
         )
     }
 }
-
 pub(crate) unsafe fn cseg_ecube_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &*seg_pagg_header_impl(seg)?;
         if h.version < 2 {
@@ -277,7 +255,6 @@ pub(crate) unsafe fn cseg_ecube_impl(
         let ncols = h.ncols as usize;
         let (off, bytes) = (h.lagg_off(ncols), h.lagg_off(ncols + 1));
         let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
-
         seg_unit_blob_part(
             seg,
             nsb,
@@ -293,14 +270,12 @@ pub(crate) unsafe fn cseg_ecube_impl(
         )
     }
 }
-
 pub(crate) unsafe fn cseg_rollup_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     list: c_int,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut elen = 0u32;
         let e = cseg_ecube_impl(seg, u, &mut elen)?;
@@ -317,24 +292,15 @@ pub(crate) unsafe fn cseg_rollup_impl(
         Ok(r)
     }
 }
-
 /* ---------- FFI entrypoints ---------- */
-
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_seg_pagg_header(
     seg: *mut SiftColSegmentC,
     out: *mut *const PaggHeaderHeadC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid.
     let p = unsafe { seg_pagg_header_impl(seg)? };
-    // SAFETY: `out` is valid.
     unsafe { *out = p };
     Ok(())
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_seg_unit_blob(
     seg: *mut SiftColSegmentC,
     n: u32,
@@ -347,23 +313,18 @@ pub unsafe fn sift_rs_seg_unit_blob(
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = seg_unit_blob_part(seg, n, u, dir_off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
         *out = p;
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `a` must be valid pointers.
 pub unsafe fn sift_rs_cseg_agg(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     a: *mut SiftCAggC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &*seg_pagg_header_impl(seg)?;
         let z = &*zone_arrays_impl(seg, col)?;
@@ -401,7 +362,6 @@ pub unsafe fn sift_rs_cseg_agg(
                 b = blk;
             }
             let nsb = s.nsb as usize;
-
             ar.sum = SiftW128C {
                 lo: *b.add(idx),
                 hi: *b.add(nsb + idx) as i64,
@@ -416,11 +376,6 @@ pub unsafe fn sift_rs_cseg_agg(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_cube`.
-///
-/// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_cube(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -429,30 +384,22 @@ pub unsafe fn sift_rs_cseg_cube(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        // SAFETY: `seg` and `len` are valid.
         let p = unsafe { cseg_cube_impl(seg, u, len)? };
-        // SAFETY: `out` is valid.
         unsafe { *out = p };
         Ok(())
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-
-/// # Safety
-/// `seg`, `len`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_ecube(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` and `len` are valid.
     let p = unsafe { cseg_ecube_impl(seg, u, len)? };
-    // SAFETY: `out` is valid.
     unsafe { *out = p };
     Ok(())
 }
-
 pub(super) unsafe fn read_monotone_u64_dir(
     seg: *mut SiftColSegmentC,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -461,7 +408,6 @@ pub(super) unsafe fn read_monotone_u64_dir(
     bytes: u64,
     label: &str,
 ) -> Result<*mut u64, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dbytes = ((n as usize) + 1) * size_of::<u64>();
         let dptr: *mut u64 = host_alloc(mcxt, dbytes, 8, false).cast();
@@ -477,7 +423,6 @@ pub(super) unsafe fn read_monotone_u64_dir(
         Ok(dptr)
     }
 }
-
 unsafe fn read_xcube_blob(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -485,13 +430,11 @@ unsafe fn read_xcube_blob(
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &*seg_pagg_header_impl(seg)?;
         if h.version < 6 {
             *len = 0;
             *out = ptr::null();
-
             return Ok(());
         }
         let ncols = h.ncols as usize;
@@ -508,33 +451,22 @@ unsafe fn read_xcube_blob(
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `len`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_xcube(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: &mut u32,
     out: &mut *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { read_xcube_blob(seg, u, false, len, out) }
 }
-
-/// # Safety
-/// `seg`, `len`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_xecube(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { read_xcube_blob(seg, u, true, len, out) }
 }
-
-/// # Safety
-/// `seg`, `len`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_rollup(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -542,21 +474,15 @@ pub(crate) unsafe fn sift_rs_cseg_rollup(
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` and `len` are valid.
     let p = unsafe { cseg_rollup_impl(seg, u, list, len)? };
-    // SAFETY: `out` is valid.
     unsafe { *out = p };
     Ok(())
 }
-
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_rollup_bytes(
     seg: *mut SiftColSegmentC,
     sample: u32,
     out: &mut f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nsb = (*seg).nsb;
         let n = nsb.min(sample);
@@ -579,9 +505,6 @@ pub(crate) unsafe fn sift_rs_cseg_rollup_bytes(
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `len`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_dim_cube(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -589,7 +512,6 @@ pub(crate) unsafe fn sift_rs_cseg_dim_cube(
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let list = (*(*(*seg).schema).cols.add(dim as usize)).parent;
         let p = if list < 0 {
@@ -601,17 +523,12 @@ pub(crate) unsafe fn sift_rs_cseg_dim_cube(
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_set_bytes(
     seg: *mut SiftColSegmentC,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: loads preagg header.
     let h = unsafe { &*seg_pagg_header_impl(seg)? };
     let b = if h.version > 2 {
-        // SAFETY: `version > 2` has slot `ncols + 3`.
         unsafe { h.lagg_off((h.ncols as usize) + 3) }
     } else {
         0
@@ -619,17 +536,12 @@ pub unsafe fn sift_rs_cseg_set_bytes(
     *out = b;
     Ok(())
 }
-
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_run_bytes(
     seg: *mut SiftColSegmentC,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: loads preagg header.
     let h = unsafe { &*seg_pagg_header_impl(seg)? };
     let b = if h.version > 4 {
-        // SAFETY: `version > 4` has slot `ncols + 7`.
         unsafe { h.lagg_off((h.ncols as usize) + 7) }
     } else {
         0
@@ -637,17 +549,12 @@ pub unsafe fn sift_rs_cseg_run_bytes(
     *out = b;
     Ok(())
 }
-
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_hll_bytes(
     seg: *mut SiftColSegmentC,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: loads preagg header.
     let h = unsafe { &*seg_pagg_header_impl(seg)? };
     let b = if h.version > 6 {
-        // SAFETY: `version > 6` has slot `ncols + 13`.
         unsafe { h.lagg_off((h.ncols as usize) + 13) }
     } else {
         0
@@ -655,14 +562,10 @@ pub unsafe fn sift_rs_cseg_hll_bytes(
     *out = b;
     Ok(())
 }
-
-/// # Safety
-/// `seg`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_preagg_bytes(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &*seg_pagg_header_impl(seg)?;
         let ncols = h.ncols as usize;

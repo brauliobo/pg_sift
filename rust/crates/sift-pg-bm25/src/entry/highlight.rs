@@ -1,7 +1,4 @@
-//! `SiftTokenC` layout shared with `index_access::host_funcs`.
-
 use core::ffi::c_char;
-
 /// C-ABI mirror of `SiftToken` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

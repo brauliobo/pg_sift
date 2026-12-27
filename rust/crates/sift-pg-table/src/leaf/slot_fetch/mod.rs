@@ -1,26 +1,9 @@
-//! Direct Rust replacement for `src/host_pg/table_f2_slot_fetch_pg.c`.
-
 use crate::common::CSiftF2ColMap as CSiftF2ColMapPrefix;
 use crate::host::{
     sift_cache_commit, sift_f2_gbuf_unhold, sift_f2_pin_hold_ref, sift_f2_pin_unhold,
 };
 mod fetch;
 mod ops;
-pub use crate::leaf::slot_fetch::fetch::*;
-pub use crate::leaf::slot_fetch::ops::*;
-
-use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_abi::col::{SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB};
-use sift_abi::pg::FROZEN_XID;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_shm::RelFileLocator;
-
 use crate::cd::delta_events::sift_epq_ack_on_mvcc_fetch;
 use crate::cd::epq::sift_epq_ack_drop_unscoped;
 use crate::cd::mapcache::sift_col_delta_part_map_unref;
@@ -48,24 +31,14 @@ use crate::host::{
     sift_subxact_callback, sift_vis_f2_manifest_now, sift_vis_part_inserts_settled,
     sift_xact_callback, sift_xact_touch, sift_xid_cache_status, store_open_impl,
 };
-use crate::leaf::CSiftF2PackedTry;
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::FIRST_NORMAL_XID;
-use crate::leaf::SIFT_TBL_OFFMASK_WORDS;
-use crate::leaf::SIFT_XSTAT_COMMITTED;
-use crate::leaf::SIFT_XSTAT_SELF;
-use crate::leaf::c_op;
-use crate::leaf::d_op;
-use crate::leaf::d2_op;
-use crate::leaf::hold_gbuf_try;
-use crate::leaf::mvcc::locate_visible_res;
-use crate::leaf::mvcc::pending_dead_try;
-use crate::leaf::mvcc::vis_row_try;
-use crate::leaf::sift_f2_pg_point;
-use crate::leaf::sift_f2_pg_snap_info;
-use crate::leaf::sift_f2_pg_top_xact_cx;
-use crate::leaf::sift_f2_pg_xid_flags;
-use crate::leaf::sift_f2_pg_xid_nonmvcc_sees;
+use crate::leaf::mvcc::{locate_visible_res, pending_dead_try, vis_row_try};
+pub use crate::leaf::slot_fetch::fetch::*;
+pub use crate::leaf::slot_fetch::ops::*;
+use crate::leaf::{
+    CSiftF2PackedTry, CSiftF2PgIo, FIRST_NORMAL_XID, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED,
+    SIFT_XSTAT_SELF, c_op, d_op, d2_op, hold_gbuf_try, sift_f2_pg_point, sift_f2_pg_snap_info,
+    sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees,
+};
 use crate::row::orch::{
     sift_row_dead_to_all, sift_row_pack_holds, sift_row_pack_row, sift_row_sysattr_read,
 };
@@ -74,8 +47,17 @@ use crate::types::{
     CGranuleDesc, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartitionEntry,
     CSiftTblVis, sift_host_mcxt_register_cb,
 };
-
+use core::cell::RefCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
+use sift_abi::col::{SIFT_COLTAG_UNSURE, SIFT_COLTAG_WIDE_BLOB};
+use sift_abi::pg::FROZEN_XID;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
+use sift_shm::RelFileLocator;
 const SIFT_RPACK_EXTERNAL: c_int = 2;
 const SIFT_ROW_PACK_ROWS: u32 = 64;
 use crate::common::{SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT};
@@ -86,10 +68,8 @@ const MIN_CID_ATT: c_int = -3;
 const MAX_XID_ATT: c_int = -4;
 const MAX_CID_ATT: c_int = -5;
 use crate::common::XACT_EVENT_PARALLEL_PRE_COMMIT;
-use sift_pg_base::abi::consts::XACT_EVENT_PRE_PREPARE;
-
 use crate::leaf::lock::staged_stub as sift_tbl_f2_staged_stub;
-
+use sift_pg_base::abi::consts::XACT_EVENT_PRE_PREPARE;
 #[repr(C)]
 struct CSiftF2Cell {
     isnull: bool,
@@ -101,13 +81,11 @@ struct CSiftF2Cell {
     s_len: u32,
     _pad2: [u8; 4],
 }
-
 #[repr(C)]
 struct CSiftTidHashHit {
     row_idx: u32,
     granule_id: u32,
 }
-
 #[derive(Default)]
 struct SlotStateRs {
     rel: *mut HostRel,
@@ -138,7 +116,6 @@ struct SlotStateRs {
     want_mask: [u64; WANT_WORDS],
     owner: *mut c_void,
 }
-
 impl Drop for SlotStateRs {
     fn drop(&mut self) {
         self.drop_part_map();
@@ -149,7 +126,6 @@ impl Drop for SlotStateRs {
         }
     }
 }
-
 impl SlotStateRs {
     fn drop_part_map(&mut self) {
         if !self.part_map.is_null() {
@@ -176,7 +152,6 @@ impl SlotStateRs {
         }
     }
 }
-
 struct CellSource<'a> {
     gb: &'a mut *mut CSiftF2GranuleBuf,
     held: bool,
@@ -187,7 +162,6 @@ struct CellSource<'a> {
     frames: *mut *mut c_void,
     frames_cx: *mut HostMemCtx,
 }
-
 fn slot_info(s: *mut c_void) -> Result<CSiftF2PgIo, SiftError> {
     let mut io = CSiftF2PgIo {
         p1: s,
@@ -196,11 +170,9 @@ fn slot_info(s: *mut c_void) -> Result<CSiftF2PgIo, SiftError> {
     d2_op(1, &mut io)?;
     Ok(io)
 }
-
 pub unsafe fn fetch_rel(d: *mut c_void) -> *mut c_void {
     unsafe { *d.cast::<*mut c_void>() }
 }
-
 fn fill_att(
     rel: *mut HostRel,
     store_p: *mut crate::types::CSiftF2Store,
@@ -210,17 +182,14 @@ fn fill_att(
     a: c_int,
     cx: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let si = slot_info(slot.cast())?;
         let copy_all = !si.b0;
         let vals = si.p4.cast::<usize>();
         let nulls = si.cp0.cast_mut().cast::<bool>();
         let au = (a - 1) as usize;
-
         *nulls.add(au) = true;
         *vals.add(au) = 0;
-
         let store = &*store_p;
         if a > store.natts {
             return Ok(false);
@@ -262,10 +231,8 @@ fn fill_att(
                         a: a as u32,
                         ..Default::default()
                     };
-                    // Pass slot + attnum via patch_datum helper.
                     let mut _unused = &mut at_io;
                     let k = c_int::from((pr.flags & 0x06) >> 1);
-
                     sl_patch_datum_slot_try(store_p.cast(), slot, a, k, sc, p.cast(), cx, &mut dv)?;
                     *vals.add(au) = dv;
                 }
@@ -348,7 +315,6 @@ fn fill_att(
                 false
             } else {
                 let mut dec_out = false;
-
                 sift_r3_gbuf_cell(
                     rel,
                     (*src.gb).cast(),
@@ -444,7 +410,6 @@ fn fill_att(
         Ok(dec)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn sl_patch_datum_slot_try(
     st: *const c_void,
@@ -491,7 +456,6 @@ unsafe fn sl_patch_datum_slot_try(
     *o = io.u0 as usize;
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sl_patch_datum_try(
     st: *const c_void,
@@ -502,39 +466,40 @@ pub unsafe fn sl_patch_datum_try(
     cx: *mut c_void,
     o: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let p = unsafe { &*p_raw.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>() };
-    let mut io = if k == SIFT_CELL_INT as c_int {
-        CSiftF2PgIo {
-            p1: att,
-            b: 0,
-            c: u32::from(sc),
-            i0: p.val_bits as i64,
-            ..Default::default()
-        }
-    } else if k == SIFT_CELL_F8 as c_int {
-        CSiftF2PgIo {
-            p1: att,
-            b: 1,
-            u0: p.val_bits,
-            ..Default::default()
-        }
-    } else {
-        CSiftF2PgIo {
-            p1: att,
-            p3: cx,
-            cp0: st,
-            cp1: p.val_bits as usize as *const c_void,
-            b: 2,
-            c: u32::from(p.vlen),
-            b0: false,
-            ..Default::default()
-        }
-    };
-    d2_op(3, &mut io)?;
-    unsafe { *o = io.u0 as usize };
-    Ok(())
+    unsafe {
+        let p = &*p_raw.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>();
+        let mut io = if k == SIFT_CELL_INT as c_int {
+            CSiftF2PgIo {
+                p1: att,
+                b: 0,
+                c: u32::from(sc),
+                i0: p.val_bits as i64,
+                ..Default::default()
+            }
+        } else if k == SIFT_CELL_F8 as c_int {
+            CSiftF2PgIo {
+                p1: att,
+                b: 1,
+                u0: p.val_bits,
+                ..Default::default()
+            }
+        } else {
+            CSiftF2PgIo {
+                p1: att,
+                p3: cx,
+                cp0: st,
+                cp1: p.val_bits as usize as *const c_void,
+                b: 2,
+                c: u32::from(p.vlen),
+                b0: false,
+                ..Default::default()
+            }
+        };
+        d2_op(3, &mut io)?;
+        *o = io.u0 as usize;
+        Ok(())
+    }
 }
-
 fn fill_atts(
     slot: *mut sift_abi::HostSlot,
     ss: &mut SlotStateRs,
@@ -597,5 +562,4 @@ fn fill_atts(
     }
     Ok(())
 }
-
 /* ---- TupleTableSlotOps callbacks ---- */

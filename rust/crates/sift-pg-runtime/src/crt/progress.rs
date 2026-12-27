@@ -1,5 +1,7 @@
-//! Rust cutover of `src/core/progress.c` (shared-memory ring, seqlock snapshot, frame stack, lifecycle).
-
+use super::{
+    PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch,
+};
+pub use crate::abi::consts::{SIFT_JOB_NONE, SIFT_JOB_ROLLUP};
 pub(crate) use crate::crt::host::cache_prog::{
     sift_r3_host_my_db, sift_r3_host_my_pid, sift_r3_host_prog_phase_count,
     sift_r3_host_prog_read_io, sift_r3_host_prog_register_hooks, sift_r3_host_prog_rel_start_info,
@@ -8,17 +10,10 @@ pub(crate) use crate::crt::host::cache_prog::{
     sift_r3_host_spin_unlock,
 };
 pub(crate) use crate::crt::host::runtime::sift_r3_host_current_subxid;
-use crate::crt::progress_sql::sift_progress_notice;
-use crate::crt::progress_sql::sift_progress_sum;
+use crate::crt::progress_sql::{sift_progress_notice, sift_progress_sum};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicU64, Ordering, fence};
-
-use super::{
-    PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch,
-};
-pub use crate::abi::consts::{SIFT_JOB_NONE, SIFT_JOB_ROLLUP};
-
 pub const PROGRESS_PARTICIPANTS: usize = 5;
 pub const PROGRESS_CELLS: usize = 5;
 pub const PROGRESS_HISTORY: usize = 31;
@@ -33,20 +28,17 @@ pub const IO_WAL_RECORDS: usize = 10;
 pub const IO_WAL_BYTES: usize = 12;
 pub const IO_REQUESTS: usize = 13;
 pub const IO_PAGES: usize = 14;
-
 pub const PROGRESS_RUNNING: i32 = 1;
 pub const PROGRESS_WAITING: i32 = 2;
 pub const PROGRESS_SPILLING: i32 = 3;
 pub const PROGRESS_COMPLETE: i32 = 4;
 pub const PROGRESS_FAILED: i32 = 5;
-
 pub const PROGRESS_SATURATED: i32 = 1;
 pub const PROGRESS_UNAVAILABLE: i32 = 2;
 pub const PROGRESS_TRUNCATED: i32 = 3;
 pub const PROGRESS_OVERFLOW: i32 = 4;
 pub const PROGRESS_MISSING: i32 = 5;
 pub const PROGRESS_PARTIAL: i32 = 6;
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CProgressHandle {
@@ -54,14 +46,12 @@ pub struct CProgressHandle {
     pub epoch: i64,
     pub slot: i32,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CBoundValue {
     pub value: u64,
     pub known: bool,
 }
-
 impl CBoundValue {
     #[inline]
     pub const fn known(v: u64) -> Self {
@@ -78,7 +68,6 @@ impl CBoundValue {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CProgressSample {
@@ -100,7 +89,6 @@ pub struct CProgressSample {
     pub loss: i32,
     pub wait_event: u32,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CProgressRow {
@@ -149,14 +137,11 @@ pub struct CProgressRow {
     pub defer_reasons: u16,
     pub participants: [CProgressSample; PROGRESS_PARTICIPANTS],
 }
-
 impl Default for CProgressRow {
     fn default() -> Self {
-        // SAFETY: all fields are POD integers/booleans/arrays valid when zero-initialized.
         unsafe { core::mem::zeroed() }
     }
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CProgressHistory {
@@ -165,19 +150,15 @@ pub struct CProgressHistory {
     pub truncated: bool,
     pub rows: [CProgressRow; PROGRESS_HISTORY],
 }
-
 impl Default for CProgressHistory {
     fn default() -> Self {
-        // SAFETY: all fields are POD valid when zero-initialized.
         unsafe { core::mem::zeroed() }
     }
 }
-
 #[cfg(target_arch = "x86_64")]
 pub type SlockT = u8;
 #[cfg(not(target_arch = "x86_64"))]
 pub type SlockT = core::ffi::c_int;
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CProgressSlotData {
@@ -185,13 +166,11 @@ pub struct CProgressSlotData {
     pub version: u64,
     pub row: CProgressRow,
 }
-
 #[repr(C, align(8))]
 pub(crate) union CProgressSlot {
     pub data: CProgressSlotData,
     pub bytes: [u8; 2048],
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CProgressHeaderData {
@@ -200,19 +179,16 @@ pub struct CProgressHeaderData {
     pub generation: u64,
     pub loss: u64,
 }
-
 #[repr(C, align(8))]
 pub(crate) union CProgressHeader {
     pub data: CProgressHeaderData,
     pub bytes: [u8; 4096],
 }
-
 #[repr(C)]
 pub(crate) struct CProgressShm {
     pub header: CProgressHeader,
     pub slots: [CProgressSlot; PROGRESS_SLOTS],
 }
-
 #[derive(Clone, Copy)]
 pub(crate) struct Frame {
     pub sub: u32,
@@ -228,14 +204,11 @@ pub(crate) struct Frame {
     pub xlog_pages: u64,
     pub published: CProgressSample,
 }
-
 impl Default for Frame {
     fn default() -> Self {
-        // SAFETY: POD zero-init.
         unsafe { core::mem::zeroed() }
     }
 }
-
 pub(crate) struct ProgressLocal {
     pub shared: *mut CProgressShm,
     pub frames: Box<[Frame; PROGRESS_DEPTH]>,
@@ -245,7 +218,6 @@ pub(crate) struct ProgressLocal {
     pub last: Box<CProgressHistory>,
     pub hooked: bool,
 }
-
 impl ProgressLocal {
     fn new() -> Self {
         let frames_vec: Vec<Frame> = (0..PROGRESS_DEPTH).map(|_| Frame::default()).collect();
@@ -263,7 +235,6 @@ impl ProgressLocal {
             hooked: false,
         }
     }
-
     #[inline]
     pub fn active_idx(&self) -> Option<usize> {
         if self.omitted > 0 || self.depth == 0 {
@@ -273,11 +244,9 @@ impl ProgressLocal {
         }
     }
 }
-
 thread_local! {
     pub(crate) static PROG: RefCell<ProgressLocal> = RefCell::new(ProgressLocal::new());
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CRelStartInfo {
@@ -293,41 +262,32 @@ pub struct CRelStartInfo {
     pub name: [c_char; 64],
     pub am: u32,
 }
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PublishMode {
     CheckpointOnly,
     FreezePhase,
     RetireOperation,
 }
-
 #[inline]
 pub(crate) fn same_operation(r: &CProgressRow, key: CProgressHandle) -> bool {
     r.handle.generation == key.generation && r.handle.epoch == key.epoch
 }
-
 #[inline]
 pub(crate) fn slot_version(s: *mut CProgressSlot) -> &'static AtomicU64 {
-    // SAFETY: `version` is 8-byte aligned inside `CProgressSlotData`.
     unsafe { &*(&raw const (*s).data.version).cast::<AtomicU64>() }
 }
-
 #[inline]
 pub(crate) fn header_loss(p: *mut CProgressShm) -> &'static AtomicU64 {
-    // SAFETY: `loss` is 8-byte aligned inside `CProgressHeaderData`.
     unsafe { &*(&raw const (*p).header.data.loss).cast::<AtomicU64>() }
 }
-
 fn write_begin(s: *mut CProgressSlot) {
     slot_version(s).fetch_add(1, Ordering::Relaxed);
     fence(Ordering::Release);
 }
-
 fn write_end(s: *mut CProgressSlot) {
     fence(Ordering::Release);
     slot_version(s).fetch_add(1, Ordering::Relaxed);
 }
-
 pub(crate) fn get_table() -> *mut CProgressShm {
     let cur = PROG.with(|c| c.borrow().shared);
     if !cur.is_null() {
@@ -339,9 +299,7 @@ pub(crate) fn get_table() -> *mut CProgressShm {
     }
     ptr
 }
-
 pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressClaim as i32);
         let n = (sift_r3_host_prog_slots_limit() as usize).clamp(1, PROGRESS_SLOTS);
@@ -350,7 +308,6 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
             f.row.participants[f.ordinal].loss = PROGRESS_UNAVAILABLE;
             return;
         }
-
         f.row.handle.epoch = (*p).header.data.epoch;
         sift_r3_host_spin_lock(&raw mut (*p).header.data.lock);
         if (*p).header.data.generation < i64::MAX as u64 {
@@ -358,7 +315,6 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
             f.row.handle.generation = (*p).header.data.generation;
         }
         sift_r3_host_spin_unlock(&raw mut (*p).header.data.lock);
-
         if f.row.handle.generation == 0 {
             f.row.participants[f.ordinal].loss = PROGRESS_OVERFLOW;
             return;
@@ -367,7 +323,6 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
         for k in 0..n {
             let i = (pid + k) % n;
             let s = &raw mut (*p).slots[i];
-
             sift_r3_host_spin_lock(&raw mut (*s).data.lock);
             if (*s).data.row.handle.generation == 0 {
                 f.row.handle.slot = i as i32;
@@ -377,7 +332,6 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
                 write_end(s);
             }
             sift_r3_host_spin_unlock(&raw mut (*s).data.lock);
-
             if !f.slot.is_null() {
                 return;
             }
@@ -386,9 +340,7 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
         f.row.participants[f.ordinal].loss = PROGRESS_SATURATED;
     }
 }
-
 fn snapshot_slot(p: *mut CProgressShm, s: *mut CProgressSlot, row: &mut CProgressRow) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSnapshot as i32);
         for _ in 0..PROGRESS_ATTEMPTS {
@@ -410,18 +362,12 @@ fn snapshot_slot(p: *mut CProgressShm, s: *mut CProgressSlot, row: &mut CProgres
         false
     }
 }
-
-/// Replaces `sift_progress_visit` from `src/core/progress.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_progress_visit(
     visit: Option<unsafe extern "C" fn(*const CProgressRow, *mut c_void)>,
     arg: *mut c_void,
     loss: *mut u64,
     epoch: *mut i64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressVisit as i32);
         let mut size = 0usize;
@@ -449,13 +395,10 @@ pub unsafe fn sift_progress_visit(
         }
     }
 }
-
 pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressPublish as i32);
         f.row.participants[f.ordinal].updated = sift_r3_host_now_us();
-
         f.row.participants[f.ordinal].seq += 1;
         f.pending = 0;
         f.units = 0;
@@ -470,7 +413,6 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
                 *slot = f.row.participants[f.ordinal].io[i].wrapping_sub(f.published.io[i]);
             }
         }
-
         sift_r3_host_spin_lock(&raw mut (*s).data.lock);
         let r = &mut (*s).data.row;
         if f.ordinal != 0 && r.phase_seq != f.row.phase_seq && same_operation(r, f.row.handle) {
@@ -513,7 +455,6 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
         sift_r3_host_spin_unlock(&raw mut (*s).data.lock);
     }
 }
-
 #[inline]
 pub(crate) fn add_usage_on(sample: &mut CProgressSample, target: &mut u64, delta: u64) {
     if delta > u64::MAX - *target {
@@ -522,9 +463,7 @@ pub(crate) fn add_usage_on(sample: &mut CProgressSample, target: &mut u64, delta
         *target += delta;
     }
 }
-
 pub(crate) fn pause_active(st: &mut ProgressLocal) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let Some(idx) = st.active_idx() else { return };
         let mut io13 = [0u64; 13];
@@ -551,14 +490,11 @@ pub(crate) fn pause_active(st: &mut ProgressLocal) {
         }
     }
 }
-
 pub(crate) fn resume_active(st: &mut ProgressLocal) {
     let Some(idx) = st.active_idx() else { return };
     let f = &mut st.frames[idx];
-    // SAFETY: snapshots `pgBufferUsage`, `pgWalUsage`, `sift_xlog_pages_written`.
     unsafe { sift_r3_host_prog_read_io(f.io_base.as_mut_ptr(), &mut f.xlog_pages) };
 }
-
 pub(crate) fn remember_frame(st: &mut ProgressLocal, row: CProgressRow) {
     if (st.last.count as usize) < PROGRESS_HISTORY {
         let c = st.last.count as usize;
@@ -571,7 +507,6 @@ pub(crate) fn remember_frame(st: &mut ProgressLocal, row: CProgressRow) {
         }
     }
 }
-
 pub(crate) fn release_frame(success: bool) {
     let notice_info = PROG.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -618,11 +553,9 @@ pub(crate) fn release_frame(success: bool) {
         }
     });
     if let Some((row, name, since)) = notice_info {
-        // SAFETY: calls notice outside `PROG` borrow.
         unsafe { sift_progress_notice(&row, name.as_ptr(), since, core::ptr::null()) };
     }
 }
-
 pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
     let need_hook = PROG.with(|c| !core::mem::replace(&mut c.borrow_mut().hooked, true));
     if need_hook {
@@ -630,7 +563,6 @@ pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
     }
     sift_r3_host_xact_touch();
     super::progress_ops::sift_progress_checkpoint();
-    // SAFETY: reads `GetCurrentSubTransactionId`.
     let sub = unsafe { sift_r3_host_current_subxid() };
     PROG.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -664,9 +596,7 @@ pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
         Some(idx)
     })
 }
-
 pub(crate) fn start_frame(rel: *mut sift_abi::HostRel, job: i32, phase: i32) -> Option<usize> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let depth0 = PROG.with(|c| c.borrow().depth == 0);
         if depth0 && sift_r3_host_prog_test_off() {
@@ -714,9 +644,7 @@ pub(crate) fn start_frame(rel: *mut sift_abi::HostRel, job: i32, phase: i32) -> 
         Some(idx)
     }
 }
-
 pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressTransition as i32);
         let notice_info = PROG.with(|cell| {
@@ -740,7 +668,6 @@ pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
             return;
         };
         sift_progress_notice(&row_before, name_before.as_ptr(), since_before, phase_cstr);
-
         let now = sift_r3_host_now_us();
         let phase_str = super::cstr_or_empty(phase_cstr);
         PROG.with(|cell| {
@@ -792,16 +719,12 @@ pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
         });
     }
 }
-
-/// Called from C before_shmem_exit hook.
 pub(crate) extern "C" fn sift_rs_r3_progress_exit() {
     sift_r3_host_phase_visit(PhaseVisit::ProgressExit as i32);
     while PROG.with(|c| c.borrow().depth > 0) {
         release_frame(false);
     }
 }
-
-/// Called from C xact end hook.
 pub(crate) extern "C" fn sift_rs_r3_progress_xact_end(is_abort: bool) {
     sift_rs_r3_progress_exit();
     PROG.with(|cell| {
@@ -812,8 +735,6 @@ pub(crate) extern "C" fn sift_rs_r3_progress_xact_end(is_abort: bool) {
         st.last.sub = 0;
     });
 }
-
-/// Called from C subxact hook.
 pub(crate) extern "C" fn sift_rs_r3_progress_subxact(is_abort: bool, sub: u32, parent: u32) {
     sift_r3_host_phase_visit(PhaseVisit::ProgressSubxact as i32);
     if is_abort {
@@ -854,8 +775,6 @@ pub(crate) extern "C" fn sift_rs_r3_progress_subxact(is_abort: bool, sub: u32, p
         });
     }
 }
-
-/// Replaces `sift_progress_last` from `src/core/progress.c`.
 pub fn sift_progress_last() -> *const CProgressHistory {
     PROG.with(|cell| {
         let st = cell.borrow();

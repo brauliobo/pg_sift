@@ -1,6 +1,11 @@
-//! Live C-ABI cutover for `src/col/skip/probe.c`, backed by `sift_granule::skip`
-//! and `sift_simd::sbbf`.
-
+use crate::c::{sift_host_check_interrupts, sift_host_realloc};
+use crate::f2::storage::abi::base::{
+    CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
+    sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_collation_undecided,
+    sift_f2d_current_mcxt, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
+    sift_f2d_pred_i64_set_try, sift_f2d_undecided,
+};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{
@@ -11,7 +16,6 @@ use sift_abi::col::{
     SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE,
     SIFT_COL_CMP_SUFFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
-
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_granule::skip::{
     SKIP_BLOOM_MAX_PROBES, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_MAGIC,
@@ -19,32 +23,18 @@ use sift_granule::skip::{
     skip_hash_i64, skip_hash_trigram, skip_trigram,
 };
 use sift_sketches::{SBBF_BLOCK_BYTES, SbbfView};
-
-use crate::c::{sift_host_check_interrupts, sift_host_realloc};
-use crate::f2::storage::abi::base::{
-    CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
-    sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_collation_undecided,
-    sift_f2d_current_mcxt, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
-    sift_f2d_pred_i64_set_try, sift_f2d_undecided,
-};
-use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
-
 const SKIP_SPAN_SLOTS: usize = 4;
 const SKIP_SPAN_BYTES: usize = 4 * 8192;
 const MAX_TRIGRAMS: usize = 32;
 const SKIP_CHECK_CHUNK: usize = 4096;
-
 use crate::f2::storage::abi::consts::{SIFT_SKIP_ALL_MATCH, SIFT_SKIP_MAY_MATCH, SIFT_SKIP_PRUNE};
-
 use crate::f2::storage::abi::granule::maxalign64;
-
 #[repr(C)]
 #[derive(Debug)]
 struct EntryMeta {
     off: *mut u32,
     flags: *mut u8,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 struct SkipSpan {
@@ -52,7 +42,6 @@ struct SkipSpan {
     to: u64,
     bytes: *mut u8,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSkipReader {
@@ -65,7 +54,6 @@ pub struct CSkipReader {
     buf_cap: u64,
     span: [SkipSpan; SKIP_SPAN_SLOTS],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSkipQuery {
@@ -80,9 +68,7 @@ pub struct CSkipQuery {
     ntri: u32,
     dict: *const CDictPredCache,
 }
-
 fn find_entry(r: &CSkipReader, col: i32, kind: SkipKind) -> c_int {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let descs = unsafe { slice::from_raw_parts(r.desc, r.h.nentries as usize) };
     for (i, d) in descs.iter().enumerate() {
         if i32::from(d.col) == col && d.kind == (kind as u8) {
@@ -91,7 +77,6 @@ fn find_entry(r: &CSkipReader, col: i32, kind: SkipKind) -> c_int {
     }
     -1
 }
-
 fn windows(s: &[u8], ascii_only: bool, out: &mut [u64; MAX_TRIGRAMS]) -> u32 {
     if s.len() < 3 {
         return 0;
@@ -112,12 +97,10 @@ fn windows(s: &[u8], ascii_only: bool, out: &mut [u64; MAX_TRIGRAMS]) -> u32 {
     }
     n as u32
 }
-
 #[inline]
 const fn colop_is_ext(op: i32) -> bool {
     op >= (SIFT_COL_CMP_IPREFIX as i32)
 }
-
 #[inline]
 const fn colop_scans(op: i32) -> bool {
     matches!(
@@ -128,7 +111,6 @@ const fn colop_scans(op: i32) -> bool {
             | SIFT_COL_CMP_SUFFIX
     ) || colop_is_ext(op)
 }
-
 #[inline]
 fn verdict_of(any: bool, all: bool, no_nulls: bool) -> c_int {
     if !any {
@@ -139,9 +121,7 @@ fn verdict_of(any: bool, all: bool, no_nulls: bool) -> c_int {
         SIFT_SKIP_MAY_MATCH
     }
 }
-
 fn int_holds(p: &CColPred, v: i64) -> bool {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let vals = unsafe { slice::from_raw_parts(p.vals, p.nvals.max(0) as usize) };
     match p.op as u32 {
         SIFT_COL_CMP_EQ => v == (vals[0].v_bits as i64),
@@ -156,12 +136,9 @@ fn int_holds(p: &CColPred, v: i64) -> bool {
         }
     }
 }
-
 fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let p = unsafe { &*q.p };
     let c = if p.nvals > 0 && !p.vals.is_null() {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         unsafe { (*p.vals).v_bits as i64 }
     } else {
         0
@@ -199,7 +176,6 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
             }
         }
         _ => {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let ivals = unsafe { slice::from_raw_parts(q.ivals, q.nivals as usize) };
             let mut lo = ivals.partition_point(|&v| v < base);
             let mut hit = 0u64;
@@ -219,18 +195,14 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
         }
     }
 }
-
 fn hash_in(sorted: &[u8], nd: usize, h: u64) -> bool {
     sift_granule::skip::hash_in_sorted_bytes(sorted, nd, h)
 }
-
 fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*q.p;
         match d.kind {
             2 => {
-                // SIFT_SKIP_INT_BITSET64
                 if pay.len() != 16 {
                     return SIFT_SKIP_MAY_MATCH;
                 }
@@ -244,7 +216,6 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                 verdict_of((bits & hold) != 0, (bits & !hold) == 0, no_nulls)
             }
             3 => {
-                // SIFT_SKIP_EXACT_SET
                 if pay.len() < 8 {
                     return SIFT_SKIP_MAY_MATCH;
                 }
@@ -312,7 +283,6 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                 SIFT_SKIP_PRUNE
             }
             1 => {
-                // SIFT_SKIP_DICT_BITSET
                 if pay.len() != usize::from(d.param) * 8 || q.dict.is_null() {
                     return SIFT_SKIP_MAY_MATCH;
                 }
@@ -376,15 +346,11 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
         }
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_skip_open`.
 pub unsafe fn sift_rs_skip_open(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out_reader: *mut *mut CSkipReader,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_reader = ptr::null_mut();
         let sec = sift_f2d_part_section(part, SEC_SKIP_INDEX);
@@ -479,14 +445,10 @@ pub unsafe fn sift_rs_skip_open(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_skip_check`.
 pub unsafe fn sift_rs_skip_check(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut r = ptr::null_mut();
         sift_rs_skip_open(rel, part, &mut r)?;
@@ -501,8 +463,7 @@ pub unsafe fn sift_rs_skip_check(
         let res = (|| -> Result<(), sift_host::SiftError> {
             let descs = slice::from_raw_parts(rr.desc, rr.h.nentries as usize);
             for d in descs {
-                let flags_off = u64::from(d.meta_off) + off_bytes;
-                let mut last_off = 0u32;
+                let (flags_off, mut last_off) = (u64::from(d.meta_off) + off_bytes, 0u32);
                 if ng == 0 {
                     let mut seb = SiftErrBuf::zeroed();
                     let sst = sift_f2d_part_read_sec_bytes_try(
@@ -601,14 +562,11 @@ pub unsafe fn sift_rs_skip_check(
             }
             Ok(())
         })();
-
         pg_free(rr.desc.cast::<c_void>());
         pg_free(rr.meta.cast::<c_void>());
         pg_free(r.cast::<c_void>());
-
         res
     }
 }
-
 mod query;
 pub use query::*;

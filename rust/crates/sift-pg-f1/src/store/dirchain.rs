@@ -1,49 +1,37 @@
-//! Live C-ABI cutover for `src/core/f1/dirchain/memo.c` and the read/parts paths of
-//! `src/core/f1/dirchain/dirchain.c` (both deleted), backed by `sift-f1-store`.
-
+use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
+use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
+use crate::store::dirchain_memo::{memo_find_clone, memo_find_ptrs, memo_keep};
 use crate::store::shims::{
     sift_f1c_buf_copy_page, sift_f1c_read_locked_try, sift_f1c_recovery_in_progress,
     sift_f1c_ref_span_try, sift_f1c_unlock_release_buf,
 };
 use crate::store::store::rel_name;
+use crate::store::types::{CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftSegEntry};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicI32, Ordering};
-use sift_abi::bytes::{u16_at, u32_at, u64_at};
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_pg_base::host_result;
-
 use sift_abi::HostRel;
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
+use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f1_store::dir_substrate::wire::{
     SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CAP, SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SiftPageType,
 };
 use sift_host::SiftError;
-
-use crate::common::corrupt_index_err;
-use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::pg_free;
-use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
-use crate::store::dirchain_memo::{memo_find_clone, memo_find_ptrs, memo_keep};
-use crate::store::types::{CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftSegEntry};
-use sift_abi::format::SIFT_BOUND_BYTES;
-
+use sift_pg_base::host_result;
 const SIFT_CHAIN_LEVELS_MAX: u32 = 2;
 use crate::abi::consts::BUFFER_LOCK_SHARE;
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_dir_flat_max: AtomicI32 = AtomicI32::new(0);
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_dir_leaf_max: AtomicI32 = AtomicI32::new(0);
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_dir_root_max: AtomicI32 = AtomicI32::new(0);
-
 #[inline]
 pub(crate) fn leaf_cap() -> u32 {
     #[cfg(feature = "testing")]
@@ -55,7 +43,6 @@ pub(crate) fn leaf_cap() -> u32 {
     }
     SIFT_CHAIN_LEAF_CAP as u32
 }
-
 #[inline]
 pub(crate) fn root_cap() -> u32 {
     #[cfg(feature = "testing")]
@@ -67,7 +54,6 @@ pub(crate) fn root_cap() -> u32 {
     }
     SIFT_CHAIN_ROOT_CAP as u32
 }
-
 #[inline]
 pub(crate) fn flat_max() -> i32 {
     #[cfg(feature = "testing")]
@@ -79,17 +65,12 @@ pub(crate) fn flat_max() -> i32 {
     }
     SIFT_DIR_FLAT_MAX as i32
 }
-
-/// Direct C export: `sift_dirchain_leaf_cap`.
 pub fn sift_dirchain_leaf_cap() -> u32 {
     leaf_cap()
 }
-
-/// Direct C export: `sift_dir_flat_max`.
 pub fn sift_dir_flat_max() -> i32 {
     flat_max()
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDirEntries {
@@ -101,7 +82,6 @@ pub struct CSiftDirEntries {
     pub kept: bool,
     pub _pad1: [u8; 3],
 }
-
 fn page_layout_ok(page: &[u8; SIFT_BLCKSZ]) -> bool {
     let pd_lower = usize::from(u16_at(page, 12));
     let pd_upper = usize::from(u16_at(page, 14));
@@ -111,11 +91,9 @@ fn page_layout_ok(page: &[u8; SIFT_BLCKSZ]) -> bool {
         && pd_lower <= pd_upper
         && pd_upper <= pd_special
 }
-
 fn page_used(page: &[u8; SIFT_BLCKSZ]) -> u32 {
     u32::from(u16_at(page, 12)).saturating_sub(SIFT_PAGE_DATA_OFFSET as u32)
 }
-
 fn check_chain_page(
     index: *mut HostRel,
     blk: u32,
@@ -150,7 +128,6 @@ fn check_chain_page(
         ),
     ))
 }
-
 fn read_chain_page(
     index: *mut HostRel,
     blk: u32,
@@ -158,28 +135,23 @@ fn read_chain_page(
     generation: u64,
     page: &mut [u8; SIFT_BLCKSZ],
 ) -> Result<(), SiftError> {
-    let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| {
-        // SAFETY: reads and share-locks `blk` under SIFT_HOST_TRY.
-        unsafe { sift_f1c_read_locked_try(index, blk, BUFFER_LOCK_SHARE, output, eb) }
-    })?;
-    // SAFETY: copies 8 KiB page while share lock is held, then immediately releases lock.
     unsafe {
+        let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| {
+            sift_f1c_read_locked_try(index, blk, BUFFER_LOCK_SHARE, output, eb)
+        })?;
         sift_f1c_buf_copy_page(buf, page.as_mut_ptr());
         sift_f1c_unlock_release_buf(buf);
+        check_chain_page(index, blk, page, ptype, generation)
     }
-    check_chain_page(index, blk, page, ptype, generation)
 }
-
 #[inline]
 fn root_used(nrefs: u32) -> u32 {
     16 + nrefs * (size_of::<CSiftChainRef>() as u32)
 }
-
 #[inline]
 fn leaf_used(n: u32) -> u32 {
     8 + n * (size_of::<CSiftSegEntry>() as u32)
 }
-
 fn check_refs(
     index: *mut HostRel,
     nrefs: u32,
@@ -205,34 +177,28 @@ fn check_refs(
     }
     Ok(())
 }
-
 #[inline]
 fn bound_is_zero(lo: &[u8; SIFT_BOUND_BYTES]) -> bool {
     lo.iter().all(|&b| b == 0)
 }
-
 fn read_refs_from_page(page: &[u8; SIFT_BLCKSZ], nrefs: u32) -> Vec<CSiftChainRef> {
     let mut out = Vec::with_capacity(nrefs as usize);
     let base = SIFT_PAGE_DATA_OFFSET + 16;
     for i in 0..nrefs as usize {
         let off = base + i * size_of::<CSiftChainRef>();
-        // SAFETY: `page` is 8 KiB and `check_refs` validated `nrefs` fits within `SIFT_PAGE_PAYLOAD`.
         let r = unsafe { ptr::read_unaligned(page.as_ptr().add(off).cast::<CSiftChainRef>()) };
         out.push(r);
     }
     out
 }
-
 fn read_segs_from_leaf(page: &[u8; SIFT_BLCKSZ], at: u16, n: u16, dst: &mut Vec<CSiftSegEntry>) {
     let base = SIFT_PAGE_DATA_OFFSET + 8 + (at as usize) * size_of::<CSiftSegEntry>();
     for i in 0..n as usize {
         let off = base + i * size_of::<CSiftSegEntry>();
-        // SAFETY: caller validated `at + n <= leaf.n` and `leaf_used(leaf.n)` fits in page.
         let s = unsafe { ptr::read_unaligned(page.as_ptr().add(off).cast::<CSiftSegEntry>()) };
         dst.push(s);
     }
 }
-
 struct ReadChainResult {
     segs: Vec<CSiftSegEntry>,
     nall: u32,
@@ -240,14 +206,12 @@ struct ReadChainResult {
     leaf: Vec<CSiftChainRef>,
     blocks: Vec<u32>,
 }
-
 fn chain_read_rs(
     index: *mut HostRel,
     root: u32,
     version: u64,
     keys: *const c_void,
 ) -> Result<ReadChainResult, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut page = [0u8; SIFT_BLCKSZ];
         read_chain_page(index, root, SiftPageType::DirRoot, version, &mut page)?;
@@ -276,14 +240,12 @@ fn chain_read_rs(
         let top = read_refs_from_page(&page, ntop);
         let mut blocks = vec![root];
         let mut inner_list = Vec::with_capacity(if level > 1 { ntop as usize } else { 0 });
-
         let z = if level > 1 {
             top.iter().take_while(|r| bound_is_zero(&r.lo)).count() as u32
         } else {
             0
         };
-        let mut pages_from = 0u32;
-        let mut pages_to = ntop;
+        let (mut pages_from, mut pages_to) = (0u32, ntop);
         if !keys.is_null() && level > 1 && ntop > z {
             host_result!(sift_f1c_ref_span_try(
                 index,
@@ -296,7 +258,6 @@ fn chain_read_rs(
             pages_from += z;
             pages_to += z;
         }
-
         let refs_cap = if level == 1 {
             ntop
         } else {
@@ -307,7 +268,6 @@ fn chain_read_rs(
         } else {
             Vec::with_capacity(refs_cap as usize)
         };
-
         if level > 1 {
             let sum: u64 = top.iter().map(|r| u64::from(r.n)).sum();
             if sum != u64::from(nsegs) {
@@ -403,11 +363,9 @@ fn chain_read_rs(
                 blocks.push(inner.blk);
             }
         }
-
         let nrefs = refs.len() as u32;
         let k0 = refs.iter().take_while(|r| r.lineage == 0).count() as u32;
-        let mut from = 0u32;
-        let mut to = nrefs - k0;
+        let (mut from, mut to) = (0u32, nrefs - k0);
         if !keys.is_null() && nrefs > k0 {
             host_result!(sift_f1c_ref_span_try(
                 index,
@@ -418,15 +376,11 @@ fn chain_read_rs(
                 &mut to
             ))?;
         }
-
         let mut segs = Vec::with_capacity(nsegs as usize);
         let mut leaves = Vec::with_capacity(refs.len());
-        let mut in_partitions = false;
-        let mut cur_leaf_blk = INVALID_BLOCK_NUMBER;
-        let mut cur_leaf_n = 0u32;
-        let mut leaf_end = 0u32;
+        let (mut in_partitions, mut cur_leaf_blk) = (false, INVALID_BLOCK_NUMBER);
+        let (mut cur_leaf_n, mut leaf_end) = (0u32, 0u32);
         let mut leaf_page = [0u8; SIFT_BLCKSZ];
-
         for (i, r) in refs.iter().enumerate() {
             let i32_idx = i as u32;
             if i32_idx >= k0 && (i32_idx - k0 < from || i32_idx - k0 >= to) {
@@ -516,8 +470,6 @@ fn chain_read_rs(
                 ));
             }
         }
-
-        // Check unique non-zero lineages.
         let mut ids: Vec<u64> = leaves
             .iter()
             .filter(|r| r.lineage != 0)
@@ -541,7 +493,6 @@ fn chain_read_rs(
                 ),
             ));
         }
-
         Ok(ReadChainResult {
             segs,
             nall: nsegs,
@@ -551,7 +502,6 @@ fn chain_read_rs(
         })
     }
 }
-
 fn fill_c_chain_outputs(
     root: u32,
     room: i32,
@@ -564,19 +514,17 @@ fn fill_c_chain_outputs(
     chain_out: &mut CSiftDirChain,
 ) -> Result<i32, SiftError> {
     fn alloc_copy_t<T: Copy>(src: &[T], cap: usize) -> Result<*mut T, SiftError> {
-        // SAFETY: allocates output array in CurrentMemoryContext.
-        let p =
-            unsafe { pg_alloc(ptr::null_mut(), cap.max(1) * size_of::<T>(), false) }?.cast::<T>();
-        unsafe { sift_pg_base::guard::write_slice(p, src.as_ref()) };
-        Ok(p)
+        unsafe {
+            let p = (pg_alloc(ptr::null_mut(), cap.max(1) * size_of::<T>(), false))?.cast::<T>();
+            sift_pg_base::guard::write_slice(p, src.as_ref());
+            Ok(p)
+        }
     }
     let n = segs_slice.len();
     let segs_p = alloc_copy_t(segs_slice, n + room.max(0) as usize)?;
     let inner_p = alloc_copy_t(inner_slice, inner_slice.len())?;
     let leaf_p = alloc_copy_t(leaf_slice, leaf_slice.len())?;
     let blocks_p = alloc_copy_t(blocks_slice, blocks_slice.len())?;
-
-    // SAFETY: writes freshly allocated output pointers into caller structs.
     unsafe {
         *segs_out = segs_p;
         *chain_out = CSiftDirChain {
@@ -595,30 +543,20 @@ fn fill_c_chain_outputs(
     }
     Ok(n as i32)
 }
-
-/// Direct C export: `sift_dirchain_entries_release`.
-///
-/// # Safety
-/// `e` must point to a valid `CSiftDirEntries`.
 pub unsafe fn sift_dirchain_entries_release(ent: &mut CSiftDirEntries) {
     if !ent.kept {
-        // SAFETY: frees non-memoized PG-allocated arrays.
         unsafe {
             pg_free(ent.segs.cast_mut());
             pg_free(ent.blocks.cast_mut());
         }
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_dirchain_entries`.
 pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
     index: *mut HostRel,
     root: u32,
     version: u64,
     out: *mut CSiftDirEntries,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
             *out = CSiftDirEntries {
@@ -630,7 +568,6 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
                 kept: true,
                 _pad1: [0; 3],
             };
-
             return Ok(());
         }
         let r = chain_read_rs(index, root, version, ptr::null())?;
@@ -654,11 +591,9 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
                 kept: true,
                 _pad1: [0; 3],
             };
-
             return Ok(());
         }
-        let n = r.segs.len();
-        let nb = r.blocks.len();
+        let (n, nb) = (r.segs.len(), r.blocks.len());
         let segs_p = pg_alloc(
             ptr::null_mut(),
             n.max(1) * size_of::<CSiftSegEntry>(),
@@ -666,7 +601,6 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
         )?
         .cast::<CSiftSegEntry>();
         let blks_p = pg_alloc(ptr::null_mut(), nb.max(1) * size_of::<u32>(), false)?.cast::<u32>();
-
         if n > 0 {
             ptr::copy_nonoverlapping(r.segs.as_ptr(), segs_p, n);
         }
@@ -682,13 +616,9 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
             kept: false,
             _pad1: [0; 3],
         };
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_dirchain_load`.
 pub(crate) unsafe fn sift_rs_f1_dirchain_load(
     index: *mut HostRel,
     root: u32,
@@ -697,41 +627,39 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_load(
     chain_out: *mut CSiftDirChain,
     n_out: *mut i32,
 ) -> Result<(), SiftError> {
-    let cached = memo_find_clone(index, root, version);
-    let (segs, nall, inner, leaf, blocks) = if let Some(s) = cached {
-        s
-    } else {
-        let r = chain_read_rs(index, root, version, ptr::null())?;
-        let _ = memo_keep(
-            index,
+    unsafe {
+        let cached = memo_find_clone(index, root, version);
+        let (segs, nall, inner, leaf, blocks) = if let Some(s) = cached {
+            s
+        } else {
+            let r = chain_read_rs(index, root, version, ptr::null())?;
+            let _ = memo_keep(
+                index,
+                root,
+                version,
+                r.segs.clone(),
+                r.nall,
+                r.inner.clone(),
+                r.leaf.clone(),
+                r.blocks.clone(),
+            );
+            (r.segs, r.nall, r.inner, r.leaf, r.blocks)
+        };
+        let n = fill_c_chain_outputs(
             root,
-            version,
-            r.segs.clone(),
-            r.nall,
-            r.inner.clone(),
-            r.leaf.clone(),
-            r.blocks.clone(),
-        );
-        (r.segs, r.nall, r.inner, r.leaf, r.blocks)
-    };
-    let n = fill_c_chain_outputs(
-        root,
-        0,
-        &segs,
-        nall,
-        &inner,
-        &leaf,
-        &blocks,
-        segs_out,
-        unsafe { &mut *(chain_out) },
-    )?;
-    // SAFETY: `n_out` is writable.
-    unsafe { *n_out = n };
-    Ok(())
+            0,
+            &segs,
+            nall,
+            &inner,
+            &leaf,
+            &blocks,
+            segs_out,
+            &mut *(chain_out),
+        )?;
+        *n_out = n;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_dirchain_read` and `sift_dirchain_read_range`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_dirchain_read(
     index: *mut HostRel,
@@ -743,19 +671,20 @@ pub unsafe fn sift_rs_f1_dirchain_read(
     chain_out: *mut CSiftDirChain,
     n_out: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    let r = chain_read_rs(index, root, version, keys)?;
-    let n = fill_c_chain_outputs(
-        root,
-        room,
-        &r.segs,
-        r.nall,
-        &r.inner,
-        &r.leaf,
-        &r.blocks,
-        segs_out,
-        unsafe { &mut *(chain_out) },
-    )?;
-    // SAFETY: `n_out` is writable.
-    unsafe { *n_out = n };
-    Ok(())
+    unsafe {
+        let r = chain_read_rs(index, root, version, keys)?;
+        let n = fill_c_chain_outputs(
+            root,
+            room,
+            &r.segs,
+            r.nall,
+            &r.inner,
+            &r.leaf,
+            &r.blocks,
+            segs_out,
+            &mut *(chain_out),
+        )?;
+        *n_out = n;
+        Ok(())
+    }
 }

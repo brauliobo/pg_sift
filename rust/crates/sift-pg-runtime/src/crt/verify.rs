@@ -1,5 +1,9 @@
-//! Rust cutover of `src/core/verify.c`.
-
+use super::{
+    CFullTransactionId, INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, fxid_is_valid, set_err,
+    sift_r3_host_check_interrupts,
+};
+use crate::abi::consts::SIFT_SEG_VALRUN;
+use crate::abi::consts::{FIRST_DATA_BLKNO, SIFT_LANES, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA};
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_pfree;
 pub(crate) use crate::crt::host::io_meta::{
     sift_r3_host_bms_add, sift_r3_host_bms_next, sift_r3_host_palloc, sift_r3_host_repalloc,
@@ -10,25 +14,15 @@ pub(crate) use crate::crt::host::io_meta::{
     sift_r3_host_verify_read_wbuf_lanes, sift_r3_host_verify_rel_nblocks,
     sift_r3_host_verify_release_view, sift_r3_host_verify_snap_info, sift_r3_host_verify_wbuf_next,
 };
+use crate::f1::scan::check_status;
+use crate::f1::store::host::SIFT_METAPAGE_BLKNO;
 use core::ffi::{c_char, c_void};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use std::collections::HashSet;
-
-use super::{
-    CFullTransactionId, INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, fxid_is_valid, set_err,
-    sift_r3_host_check_interrupts,
-};
-use crate::abi::consts::{FIRST_DATA_BLKNO, SIFT_LANES, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA};
-use crate::f1::scan::check_status;
-
-use crate::abi::consts::SIFT_SEG_VALRUN;
-use crate::f1::store::host::SIFT_METAPAGE_BLKNO;
 const SIFT_PT_DIRROOT: u16 = 10;
 const SIFT_PT_DIRLEAF: u16 = 11;
-
 pub use sift_abi::ffi::CSiftExtent as CExtent;
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CFreeExtent {
@@ -36,21 +30,16 @@ pub struct CFreeExtent {
     pub nblocks: u32,
     pub safexid: CFullTransactionId,
 }
-
 pub use sift_pg_base::abi::engine::CSegEntry;
-
 pub type CExtentVisitFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, u64, u32, u64, bool)>;
-
 struct BlockBitset {
     words: Vec<u64>,
 }
-
 impl BlockBitset {
     fn new() -> Self {
         Self { words: Vec::new() }
     }
-
     #[inline]
     fn contains(&self, b: u32) -> bool {
         let w = (b as usize) >> 6;
@@ -59,7 +48,6 @@ impl BlockBitset {
         }
         (self.words[w] & (1u64 << (b & 63))) != 0
     }
-
     #[inline]
     fn insert(&mut self, b: u32) {
         let w = (b as usize) >> 6;
@@ -68,7 +56,6 @@ impl BlockBitset {
         }
         self.words[w] |= 1u64 << (b & 63);
     }
-
     fn insert_range(&mut self, start: u32, n: u64) {
         if n == 0 {
             return;
@@ -82,7 +69,6 @@ impl BlockBitset {
             self.words[b >> 6] |= 1u64 << (b & 63);
         }
     }
-
     fn to_pg_bms(&self, err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
         let mut bms = core::ptr::null_mut();
         for (wi, &word) in self.words.iter().enumerate() {
@@ -90,7 +76,6 @@ impl BlockBitset {
             while w != 0 {
                 let bit = w.trailing_zeros();
                 let b = (wi as u32) * 64 + bit;
-                // SAFETY: adds member to PG Bitmapset inside `SIFT_HOST_TRY`.
                 check_status(unsafe { sift_r3_host_bms_add(&mut bms, b, err) })?;
                 w &= w - 1;
             }
@@ -98,7 +83,6 @@ impl BlockBitset {
         Ok(bms)
     }
 }
-
 struct BlockMap {
     index: *mut HostRel,
     hwm: u32,
@@ -109,7 +93,6 @@ struct BlockMap {
     err: *mut SiftErrBuf,
     status: SiftStatus,
 }
-
 fn mark(
     m: &mut BlockMap,
     start: u32,
@@ -118,7 +101,6 @@ fn mark(
     what_c: &[u8],
     gen_id: u64,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         st_try!(sift_r3_host_check_interrupts(m.err));
         if n == 0 || u64::from(start) + n > u64::from(m.hwm) {
@@ -155,14 +137,12 @@ fn mark(
         SiftStatus::Ok
     }
 }
-
 unsafe extern "C" fn mark_freelist_cb(
     blk: u32,
     exts: *const CFreeExtent,
     n: u32,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = &mut *arg.cast::<BlockMap>();
         let st = mark(m, blk, 1, "free list page", b"free list page\0", 0);
@@ -200,9 +180,7 @@ unsafe extern "C" fn mark_freelist_cb(
         true
     }
 }
-
 fn mark_immutable(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         st_try!(mark(
             m,
@@ -212,10 +190,8 @@ fn mark_immutable(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
             b"segment header\0",
             s.gen_id,
         ));
-        let mut ext = core::ptr::null_mut();
-        let mut n = 0u32;
-        let mut live_first = 0u32;
-        let mut live_npages = 0u32;
+        let (mut ext, mut n, mut live_first, mut live_npages) =
+            (core::ptr::null_mut(), 0u32, 0u32, 0u32);
         st_try!(sift_r3_host_verify_read_seg_extents(
             m.index,
             s,
@@ -255,47 +231,49 @@ fn mark_immutable(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
         res
     }
 }
-
 fn mark_wbuf(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
-    st_try!(mark(
-        m,
-        s.header_blk,
-        1,
-        "write buffer header",
-        b"write buffer header\0",
-        s.gen_id,
-    ));
-    let mut heads = [INVALID_BLOCK_NUMBER; SIFT_LANES];
-    // SAFETY: reads wbuf header lane heads inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_verify_read_wbuf_lanes(m.index, s, heads.as_mut_ptr(), m.err) });
-    for &head in &heads {
-        let mut blk = head;
-        while blk <= MAX_BLOCK_NUMBER {
-            if blk >= m.hwm {
-                let mut hwm = 0u32;
-                // SAFETY: refreshes high_water from metapage.
-                st_try!(unsafe { sift_r3_host_verify_hwm(m.index, &mut hwm, m.err) });
-                m.hwm = hwm;
+    unsafe {
+        st_try!(mark(
+            m,
+            s.header_blk,
+            1,
+            "write buffer header",
+            b"write buffer header\0",
+            s.gen_id,
+        ));
+        let mut heads = [INVALID_BLOCK_NUMBER; SIFT_LANES];
+        st_try!(sift_r3_host_verify_read_wbuf_lanes(
+            m.index,
+            s,
+            heads.as_mut_ptr(),
+            m.err
+        ));
+        for &head in &heads {
+            let mut blk = head;
+            while blk <= MAX_BLOCK_NUMBER {
+                if blk >= m.hwm {
+                    let mut hwm = 0u32;
+                    st_try!(sift_r3_host_verify_hwm(m.index, &mut hwm, m.err));
+                    m.hwm = hwm;
+                }
+                st_try!(mark(
+                    m,
+                    blk,
+                    1,
+                    "write buffer page",
+                    b"write buffer page\0",
+                    s.gen_id,
+                ));
+                let mut next = INVALID_BLOCK_NUMBER;
+                st_try!(sift_r3_host_verify_wbuf_next(
+                    m.index, blk, s.gen_id, &mut next, m.err
+                ));
+                blk = next;
             }
-            st_try!(mark(
-                m,
-                blk,
-                1,
-                "write buffer page",
-                b"write buffer page\0",
-                s.gen_id,
-            ));
-            let mut next = INVALID_BLOCK_NUMBER;
-            // SAFETY: reads next lane block inside `SIFT_HOST_TRY`.
-            st_try!(unsafe {
-                sift_r3_host_verify_wbuf_next(m.index, blk, s.gen_id, &mut next, m.err)
-            });
-            blk = next;
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 fn referenced_blocks(
     index: *mut HostRel,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
@@ -303,13 +281,11 @@ fn referenced_blocks(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<BlockBitset, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut hwm = 0u32;
         check_status(sift_r3_host_verify_hwm(index, &mut hwm, err))?;
         let (segs, nsegs, chain, nchain, _ver, _next_gen, _snap_hwm) =
             read_verify_snap_info_full(snap.cast_mut());
-
         let mut m = BlockMap {
             index,
             hwm,
@@ -320,7 +296,6 @@ fn referenced_blocks(
             err,
             status: SiftStatus::Ok,
         };
-
         for i in 0..(nsegs.max(0) as usize) {
             check_status(sift_r3_host_check_interrupts(err))?;
             let s = *segs.add(i);
@@ -330,8 +305,6 @@ fn referenced_blocks(
                 mark_wbuf(&mut m, &s)
             })?;
         }
-
-        // Lock metapage, mark metapage+dir+chain, walk freelist under metapage share lock.
         let mut fl_hwm = 0u32;
         check_status(sift_r3_host_verify_hwm(index, &mut fl_hwm, err))?;
         m.hwm = fl_hwm;
@@ -368,11 +341,6 @@ fn referenced_blocks(
         Ok(m.set)
     }
 }
-
-/// Fallible Rust core of `sift_store_immutable_extents`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
     index: *mut HostRel,
     s: *const CSegEntry,
@@ -380,13 +348,10 @@ pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
     out_ext: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ext = core::ptr::null_mut();
-    let mut n = 0u32;
-    let mut live_first = 0u32;
-    let mut live_npages = 0u32;
-    // SAFETY: reads segment header extents inside `SIFT_HOST_TRY`.
-    st_try!(unsafe {
-        sift_r3_host_verify_read_seg_extents(
+    unsafe {
+        let (mut ext, mut n, mut live_first, mut live_npages) =
+            (core::ptr::null_mut(), 0u32, 0u32, 0u32);
+        st_try!(sift_r3_host_verify_read_seg_extents(
             index,
             s,
             &mut ext,
@@ -394,16 +359,17 @@ pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
             &mut live_first,
             &mut live_npages,
             err,
-        )
-    });
-    let mut grown = core::ptr::null_mut();
-    let new_bytes = ((n as usize) + 2) * core::mem::size_of::<CExtent>();
-    // SAFETY: grows `ext` array via `repalloc` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_repalloc(ext.cast(), new_bytes, &mut grown, err) });
-    let ext = grown.cast::<CExtent>();
-    let mut count = n as usize;
-    // SAFETY: `grown` has room for `n + 2` entries and `s` is valid.
-    unsafe {
+        ));
+        let mut grown = core::ptr::null_mut();
+        let new_bytes = ((n as usize) + 2) * core::mem::size_of::<CExtent>();
+        st_try!(sift_r3_host_repalloc(
+            ext.cast(),
+            new_bytes,
+            &mut grown,
+            err
+        ));
+        let ext = grown.cast::<CExtent>();
+        let mut count = n as usize;
         *ext.add(count) = CExtent {
             start: (*s).header_blk,
             nblocks: 1,
@@ -418,36 +384,26 @@ pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
         }
         *out_nextents = count as i32;
         *out_ext = ext;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
-/// Fallible Rust core of `sift_store_extent_map`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_store_extent_map(
     index: *mut HostRel,
     visit: CExtentVisitFn,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut snap = core::ptr::null_mut();
-    // SAFETY: acquires maintenance share lock and reads directory snapshot.
-    crate::try_status!(unsafe { sift_r3_host_verify_read_view(index, &mut snap, err) });
-    let res = referenced_blocks(index, snap, visit, arg, err);
-    // SAFETY: always releases snapshot and maintenance lock.
-    unsafe { sift_r3_host_verify_release_view(index, snap.cast()) };
-    match res {
-        Ok(_) => SiftStatus::Ok,
-        Err(st) => st,
+    unsafe {
+        let mut snap = core::ptr::null_mut();
+        crate::try_status!(sift_r3_host_verify_read_view(index, &mut snap, err));
+        let res = referenced_blocks(index, snap, visit, arg, err);
+        sift_r3_host_verify_release_view(index, snap.cast());
+        match res {
+            Ok(_) => SiftStatus::Ok,
+            Err(st) => st,
+        }
     }
 }
-
-/// Fallible Rust core of `sift_store_segment_blocks_since`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
     index: *mut HostRel,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
@@ -455,7 +411,6 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
     out_bms: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut hwm = 0u32;
         crate::try_status!(sift_r3_host_verify_hwm(index, &mut hwm, err));
@@ -463,7 +418,6 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
         let (mut s_segs, mut s_n) = (core::ptr::null(), 0i32);
         let (mut c_p, mut c_n, mut ver, mut ng, mut shwm) =
             (core::ptr::null(), 0i32, 0u32, 0u64, 0u32);
-
         sift_r3_host_verify_snap_info(
             before.cast(),
             &mut b_segs,
@@ -484,7 +438,6 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
             &mut ng,
             &mut shwm,
         );
-
         let mut listed = HashSet::with_capacity(b_n.max(0) as usize);
         for i in 0..(b_n.max(0) as usize) {
             listed.insert((*b_segs.add(i)).gen_id);
@@ -517,18 +470,12 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
         }
     }
 }
-
-/// Fallible Rust core of `sift_store_orphans`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_store_orphans(
     index: *mut HostRel,
     seen: *mut *mut c_void,
     out_bms: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut snap = core::ptr::null_mut();
         crate::try_status!(sift_r3_host_verify_dir_read(index, &mut snap, err));
@@ -546,7 +493,6 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
                 buffers.insert(s.gen_id);
             }
         }
-
         let mut orphans = BlockBitset::new();
         let mut any_orphan = false;
         for b in FIRST_DATA_BLKNO..hwm {
@@ -579,7 +525,6 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
                 any_orphan = true;
             }
         }
-
         let bms = match orphans.to_pg_bms(err) {
             Ok(b) => b,
             Err(st) => {
@@ -601,14 +546,12 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
         SiftStatus::Ok
     }
 }
-
 unsafe fn read_verify_snap_info_full(
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
 ) -> (*const CSegEntry, i32, *const u32, i32, u32, u64, u32) {
     let (mut segs, mut nsegs, mut c_p, mut c_n) =
         (core::ptr::null(), 0i32, core::ptr::null(), 0i32);
     let (mut ver, mut next_gen, mut hwm) = (0u32, 0u64, 0u32);
-    // SAFETY: reads snapshot info from valid `snap`.
     unsafe {
         sift_r3_host_verify_snap_info(
             snap,
@@ -623,26 +566,18 @@ unsafe fn read_verify_snap_info_full(
     }
     (segs, nsegs, c_p, c_n, ver, next_gen, hwm)
 }
-
 unsafe fn read_verify_snap_info(
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
 ) -> (*const CSegEntry, i32, u32, u64, u32) {
-    // SAFETY: reads snapshot info from valid `snap`.
     let (segs, nsegs, _, _, ver, next_gen, hwm) = unsafe { read_verify_snap_info_full(snap) };
     (segs, nsegs, ver, next_gen, hwm)
 }
-
-/// Fallible Rust core of `sift_store_block_extents`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_store_block_extents(
     set: *const c_void,
     out_n: *mut i32,
     out_ext: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut exts: Vec<CExtent> = Vec::new();
         let mut x = -1i32;
@@ -670,23 +605,15 @@ pub unsafe extern "C" fn sift_rs_r3_store_block_extents(
         for (i, &e) in exts.iter().enumerate() {
             *dst.add(i) = e;
         }
-
         *out_n = exts.len() as i32;
         *out_ext = dst;
-
         SiftStatus::Ok
     }
 }
-
-/// Fallible Rust core of `sift_store_verify`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_store_verify(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut snap = core::ptr::null_mut();
         crate::try_status!(sift_r3_host_verify_read_view(index, &mut snap, err));

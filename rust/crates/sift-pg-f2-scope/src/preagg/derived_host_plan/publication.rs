@@ -1,5 +1,4 @@
 use super::*;
-
 pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
     ops: *const c_void,
     plan: *const CPlanSnapshot,
@@ -7,7 +6,6 @@ pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
     cd_parts_out: &mut *mut u32,
     ncd_out: &mut c_int,
 ) -> bool {
-    // SAFETY: inspects `CPlanSnapshot.tails`.
     unsafe {
         let pl = plan;
         *nparts_out = (*pl).npartitions;
@@ -36,7 +34,6 @@ pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
         ncd > 0
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
     heap: *mut sift_abi::HostRel,
@@ -49,7 +46,6 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
     unchanged: *const c_void,
     prev_gens: c_int,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let o = &*ops.cast::<CDerivedOps>();
         let mut spec: *const crate::preagg::api::abi::CPreaggIndexSpec = ptr::null();
@@ -105,7 +101,6 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
         count == prev_gens
     }
 }
-
 pub(crate) unsafe fn sift_host_derived_plan_get(
     base_rel: *mut c_void,
     hydrate: bool,
@@ -113,7 +108,6 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
     manifest_ver_out: &mut u64,
     total_rows_out: &mut u64,
 ) -> *const c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut plan = sift_plan_cache_get(base_rel.cast(), sift_f2c_current_mem_ctx());
         #[cfg(feature = "testing")]
@@ -130,21 +124,17 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
         plan.cast()
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_plan_hydrate(
     base_rel: *mut c_void,
     plan_ptr: *mut *const c_void,
 ) {
-    // SAFETY: direct call.
     unsafe {
         sift_plan_ensure_hydrated(base_rel.cast(), plan_ptr.cast(), sift_f2c_current_mem_ctx());
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_snapshot_end(build: *mut SiftDerivedBuildPrefix) {
-    // SAFETY: ends `build.mem` if present.
     unsafe {
         let m = (*build).mem;
         if !m.is_null() {
@@ -152,7 +142,6 @@ pub(crate) unsafe fn sift_host_derived_scope_snapshot_end(build: *mut SiftDerive
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_delta_only(
     base_rel: *mut c_void,
@@ -160,10 +149,8 @@ pub(crate) unsafe fn sift_host_derived_scope_delta_only(
     prev: *const SiftDerivedLedger,
     plan: *const c_void,
 ) -> bool {
-    // SAFETY: direct call.
     unsafe { sift_scope_am_delta_only(base_rel, index, prev, plan) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_pre_publish(
     heap: *mut sift_abi::HostRel,
@@ -172,44 +159,35 @@ pub(crate) unsafe fn sift_host_derived_scope_pre_publish(
     build: *mut c_void,
     superseded_out: &mut SiftPartDesc,
 ) -> bool {
-    // SAFETY: direct call.
     unsafe { sift_scope_am_replay_lineage(heap, index, base, build, superseded_out) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_post_publish(
     index: *mut sift_abi::HostRel,
     superseded: &SiftPartDesc,
     build: *const SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: direct call.
     unsafe {
         let rec = (*build).ledger.records;
         sift_scope_am_release_superseded(index, superseded, &(*rec).part);
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_needs_repack(
     index: *mut sift_abi::HostRel,
     build: *const SiftDerivedBuildPrefix,
 ) -> bool {
-    // SAFETY: direct call.
     unsafe {
         let rec = (*build).ledger.records;
         sift_scope_cow_needs_repack(index, &(*rec).part)
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_is_preagg_global(index: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: direct call.
     unsafe { sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_backpressure(index: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: direct call.
     unsafe {
         if sift_fsm_quarantine_backpressure_min(index, 1) {
             sift_maint_skip(SKIP_STORAGE_PRESSURE);
@@ -218,89 +196,63 @@ pub(crate) unsafe fn sift_host_derived_backpressure(index: *mut sift_abi::HostRe
         false
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_max_transform_seq(base_rel: *mut c_void, ver: u64) -> u64 {
-    // SAFETY: direct call.
     unsafe { sift_transform_max_seq_at_version(base_rel.cast(), ver) }
 }
-
 #[inline]
 pub(crate) fn sift_host_derived_pub_can_write(cost: u64) -> bool {
-    // SAFETY: direct call.
     sift_maint_step_can_write_est(sift_f2_step_budget(), cost, true)
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_phase(name: *const c_char, total: u64) {
-    // SAFETY: direct call.
     unsafe { sift_progress_build_phase(name, total) }
 }
-
 #[inline]
 pub(crate) fn sift_host_derived_stat_add_rescanned(rows: u64) {
     sift_stat_add(SIFT_STAT_BASE_ROWS_RESCANNED, rows as i64)
 }
-
 #[inline]
 pub(crate) fn sift_host_derived_step_watch_rel(oid: u32) {
-    // SAFETY: direct call.
     sift_maint_step_watch_rel(oid)
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_index_quarantined(index: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: direct call.
     unsafe { sift_index_quarantined(index) }
 }
-
 #[inline]
 pub(crate) fn sift_host_derived_skip_dep_quarantined() {
     sift_maint_skip(SKIP_QUARANTINED_DEPENDENCY)
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_begin_rollup(
     index: *mut sift_abi::HostRel,
 ) -> bool {
-    // SAFETY: direct call.
     unsafe { sift_progress_begin(index, SIFT_JOB_ROLLUP) }
 }
-
 #[inline]
 pub(crate) fn sift_host_derived_progress_end_more(began: bool, more: bool) {
-    // SAFETY: direct call.
     sift_progress_end_more(began, more)
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_new_gen(index: *mut sift_abi::HostRel) -> u64 {
-    // SAFETY: direct call.
     unsafe { sift_manifest_new_gen(index, 1) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_tail_shrink_standby(index: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: direct call.
     unsafe { sift_fsm_tail_shrink(index, false).standby_skipped }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_request_tail_shrink(index: *mut sift_abi::HostRel) {
-    // SAFETY: direct call.
     unsafe {
         let _ = sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, ptr::null());
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_host_derived_meta_note_ok(index: *mut sift_abi::HostRel, start_ts: i64) {
-    // SAFETY: direct call.
     unsafe { sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start_ts, false) }
 }
-
 #[inline]
 pub(crate) fn sift_host_derived_maint_budget_bytes() -> u64 {
-    // SAFETY: direct call.
     sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64
 }

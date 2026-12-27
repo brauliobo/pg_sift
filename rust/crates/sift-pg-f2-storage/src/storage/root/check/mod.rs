@@ -1,26 +1,12 @@
-//! Format 2 key, section, and heap consistency checks (replaces `src/host_pg/f2_check_pg.c`).
-//!
-//! Preserves `HeapTidTracker`'s two-tier per-block bitmap (`sift_f2_part::f2_check`)
-//! and OS memory trimming (`sift_mem_trim_os`) from commit `53bbca638c`.
-
 pub mod blocks;
 pub mod chunks;
 pub mod heap;
 pub mod prims;
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
-
-use sift_abi::agg::SIFT_CELL_INT;
-use sift_abi::format::SIFT_KEY_ORDER_MAX;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_part::f2_check::{PartKeyChecker, PartKeyErr};
-use sift_host::SiftError;
-
+use self::chunks::{ChunkCheckState, check_chunks};
+pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
+use crate::abi::consts::SIFT_KLL_WHOLE_PART;
 use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary, pg_free};
+use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::{
     CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
@@ -44,36 +30,35 @@ use crate::host::{
     sift_aux_schema,
 };
 use crate::kll_wire::sift_kll_sec_find;
-
-use self::chunks::{ChunkCheckState, check_chunks};
-
-pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
-use crate::abi::consts::SIFT_KLL_WHOLE_PART;
-use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::agg::SIFT_CELL_INT;
+use sift_abi::format::SIFT_KEY_ORDER_MAX;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_part::f2_check::{PartKeyChecker, PartKeyErr};
+use sift_host::SiftError;
 pub(crate) const HEAP_RECHECK_BATCH: i64 = 8192;
-
 use crate::abi::consts::{SEC_ROW_PACK, SEC_SCHEMA, SEC_TID_HASH};
 use crate::f2::consts::{
     SEC_DYN_JSONB, SEC_KEY_MARKS, SEC_SKIP_INDEX, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
     SEC_ZONES,
 };
-
 use crate::f2::storage::granule::part::write_abi::CPartColIdentity;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CKllCols {
     n: c_int,
     col: [u16; 32],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CKllSec {
     data: *mut u8,
     len: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CDynStats {
@@ -88,7 +73,6 @@ pub(crate) struct CDynStats {
     mixed_type_subcols: u32,
     blob_values: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct KeyCheckCounts {
@@ -96,7 +80,6 @@ pub(crate) struct KeyCheckCounts {
     pub(crate) granules: u64,
     pub(crate) rows: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct KeyCheckUnit {
@@ -104,7 +87,6 @@ pub(crate) struct KeyCheckUnit {
     pub(crate) desc: CSiftPartDesc,
     pub(crate) l0: bool,
 }
-
 pub use self::prims::sift_f2s3_chk_mcxt_create_try;
 pub(crate) use self::prims::{
     sift_f2s3_chk_dyn_stats_try, sift_f2s3_chk_gran_ints_try, sift_f2s3_chk_heap_close,
@@ -114,66 +96,53 @@ pub(crate) use self::prims::{
     sift_f2s3_chk_read_gran_try, sift_f2s3_chk_row_pack_try, sift_f2s3_chk_store_info_try,
     sift_f2s3_chk_test_bump,
 };
-
 pub(crate) struct McxtDeleteGuard(pub(crate) *mut c_void);
-
 impl Drop for McxtDeleteGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: deletes PG MemoryContext created for this scope.
             unsafe { pg_mcxt_delete(self.0.cast()) };
         }
     }
 }
-
 pub(crate) struct HeapCloseGuard {
     pub(crate) heap: *mut HostRel,
     pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) moves: *mut c_void,
 }
-
 impl Drop for HeapCloseGuard {
     fn drop(&mut self) {
-        // SAFETY: closes heap, unregisters snapshot, ends CDI validation, and trims OS memory.
         unsafe { sift_f2s3_chk_heap_close(self.heap, self.snap, self.moves) };
         sift_mem_trim_os();
     }
 }
-
 pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftError> {
     let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_f2s3_chk_mcxt_create_try` uses `SIFT_HOST_TRY`.
     let st = unsafe { sift_f2s3_chk_mcxt_create_try(name.as_ptr(), &mut cx, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(McxtDeleteGuard(cx.cast()))
 }
-
 unsafe fn read_section_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
-    let mut out = ptr::null_mut();
-    let mut len = 0u64;
+    let (mut out, mut len) = (ptr::null_mut(), 0u64);
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_part_read_section` returns `SiftStatus` without longjmping.
     let st = unsafe { sift_r3_part_read_section(rel, part, tag, &mut len, &mut out, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok((out, len))
 }
-
 unsafe fn section_of_size(
     rel: *mut HostRel,
     part: *const CSiftPart,
     tag: u16,
     size: u64,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let e = sift_part_section(part, tag);
         if e.is_null() {
@@ -186,37 +155,32 @@ unsafe fn section_of_size(
         Ok(read_section_try(rel, part, tag)?.0)
     }
 }
-
 fn spec_int_keys(spec: &CSiftPartSpec) -> usize {
-    let mut n = 0usize;
-    let nsort = usize::try_from(spec.nsort).unwrap_or(0);
-    while n < nsort {
-        // SAFETY: `spec.sort_cols[n] < spec.ncols`.
-        let col = unsafe { *spec.sort_cols.add(n) } as usize;
-        // SAFETY: `spec.kinds[col]` is readable.
-        if unsafe { *spec.kinds.add(col) } != SIFT_CELL_INT as i32 {
-            break;
+    unsafe {
+        let mut n = 0usize;
+        let nsort = usize::try_from(spec.nsort).unwrap_or(0);
+        while n < nsort {
+            let col = (*spec.sort_cols.add(n)) as usize;
+            if *spec.kinds.add(col) != SIFT_CELL_INT as i32 {
+                break;
+            }
+            n += 1;
         }
-        n += 1;
+        n
     }
-    n
 }
-
 fn cstr_to_string(p: *const c_char) -> String {
     if p.is_null() {
         return String::new();
     }
-    // SAFETY: `p` is a valid NUL-terminated error string from `sift_aux_*`.
     unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }
-
 unsafe fn build_part_spec(
     rel: *mut HostRel,
     spec: &CSiftPartSpec,
     part: &CSiftPart,
     sort_cols: &mut [u16; SIFT_KEY_ORDER_MAX],
 ) -> Result<CSiftPartSpec, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut own = *spec;
         let (schema_ptr, schema_len) = read_section_try(rel, part, SEC_SCHEMA)?;
@@ -250,7 +214,6 @@ unsafe fn build_part_spec(
             let ids = s.ids.cast::<CPartColIdentity>();
             for c in 0..usize::try_from(s.ncols).unwrap_or(0) {
                 let id = *ids.add(c);
-
                 *kinds.add(c) = i32::from(id.phys_kind);
                 *hints.add(c) = id.phys_hint;
             }
@@ -283,14 +246,12 @@ unsafe fn build_part_spec(
         Ok(own)
     }
 }
-
 unsafe fn check_sketches(
     rel: *mut HostRel,
     spec: &CSiftPartSpec,
     part: &CSiftPart,
     d: &CSiftPartDesc,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sec: CKllSec = zeroed();
         let mut ok = false;
@@ -305,9 +266,7 @@ unsafe fn check_sketches(
         let kll = &*spec.kll.cast::<CKllCols>();
         let nk = usize::try_from(kll.n).unwrap_or(0).min(kll.col.len());
         for &col in &kll.col[..nk] {
-            let mut blob = ptr::null();
-            let mut blen = 0u32;
-            let mut n = 0u64;
+            let (mut blob, mut blen, mut n) = (ptr::null(), 0u32, 0u64);
             let found = sift_kll_sec_find(
                 sec.data,
                 sec.len,
@@ -327,9 +286,7 @@ unsafe fn check_sketches(
         Ok(())
     }
 }
-
 unsafe fn check_dyn_jsonb(rel: *mut HostRel, part: &CSiftPart) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (buf, len) = read_section_try(rel, part, SEC_DYN_JSONB)?;
         let mut dst: CDynStats = zeroed();
@@ -355,7 +312,6 @@ unsafe fn check_dyn_jsonb(rel: *mut HostRel, part: &CSiftPart) -> Result<(), Sif
         Ok(())
     }
 }
-
 unsafe fn check_sections(
     rel: *mut HostRel,
     spec: &CSiftPartSpec,
@@ -364,11 +320,9 @@ unsafe fn check_sections(
     part_id: u32,
     granule_rows: *const u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
-        let mut dir = ptr::null();
-        let mut dict_n = ptr::null();
+        let (mut dir, mut dict_n) = (ptr::null(), ptr::null());
         let st = sift_f2s3_chk_part_aux_try(rel, part, true, &mut dir, &mut dict_n, &mut eb);
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
@@ -427,8 +381,7 @@ unsafe fn check_sections(
             sift_rs_skip_check(rel, core::ptr::from_ref(part))?;
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER {
-            let mut dv_len = 0u32;
-            let mut dv_out = ptr::null_mut();
+            let (mut dv_len, mut dv_out) = (0u32, ptr::null_mut());
             let st = crate::guard::run_ffi(&mut eb, || {
                 sift_r3_dv_read_stream(
                     rel,
@@ -456,7 +409,6 @@ unsafe fn check_sections(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn check_part_impl(
     rel: *mut HostRel,
     current: &CSiftPartSpec,
@@ -465,7 +417,6 @@ pub(crate) unsafe fn check_part_impl(
     granules: &mut u64,
     rows: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut part_ptr = ptr::null_mut();
@@ -475,13 +426,10 @@ pub(crate) unsafe fn check_part_impl(
         }
         let part = &mut *part_ptr;
         part.read_uncached = true;
-
         let mut sort_cols = [0u16; SIFT_KEY_ORDER_MAX];
         let spec = build_part_spec(rel, current, part, &mut sort_cols)?;
-
         let gran_cx = create_mcxt(c"sift f2 check granule")?;
         let col_cx = create_mcxt(c"sift f2 check column")?;
-
         let mut read_wide = None;
         if !crate::f2::manifest::core_f2_wrap::sift_f2_pg_rel_is_derived(rel) {
             let st = sift_f2s3_chk_store_info_try(rel, ptr::null_mut(), &mut read_wide, &mut eb);
@@ -527,7 +475,6 @@ pub(crate) unsafe fn check_part_impl(
                 nexc = (ex_len / stride) as u32;
             }
         }
-
         let mut cc = ChunkCheckState {
             rel,
             part_gen: part.hdr.part_gen,
@@ -545,12 +492,10 @@ pub(crate) unsafe fn check_part_impl(
             read_wide,
             col_cx: col_cx.0.cast(),
         };
-
         let nint = spec_int_keys(&spec);
         let mut checker = PartKeyChecker::new(d.key_lo, d.key_hi, e.key_lo, e.key_hi);
         let granule_rows =
             pg_alloc_cur((ng as usize).max(1) * size_of::<u16>(), false)?.cast::<u16>();
-
         for g in 0..ng {
             let old = sift_f2s3_chk_mcxt_switch(gran_cx.0.cast());
             let gres = (|| -> Result<u16, SiftError> {
@@ -560,7 +505,6 @@ pub(crate) unsafe fn check_part_impl(
                 let mut gd = CGranuleDesc::default();
                 let mut gv: CGranuleView = zeroed();
                 let mut tids = ptr::null_mut();
-
                 sift_f2s3_chk_read_gran_try(
                     rel,
                     part,
@@ -571,12 +515,10 @@ pub(crate) unsafe fn check_part_impl(
                     &mut tids,
                 )?;
                 check_chunks(&mut cc, &gv, g)?;
-
                 let mut int_ptrs = [ptr::null_mut::<i64>(); SIFT_KEY_ORDER_MAX];
                 let mut null_ptrs = [ptr::null_mut::<bool>(); SIFT_KEY_ORDER_MAX];
                 for k in 0..nint {
                     let col = (*spec.sort_cols.add(k)) as c_int;
-
                     sift_f2s3_chk_gran_ints_try(
                         &gv,
                         col,
@@ -613,10 +555,8 @@ pub(crate) unsafe fn check_part_impl(
                     ))),
                 }
             })();
-
             sift_f2s3_chk_mcxt_switch(old);
             pg_mcxt_reset(gran_cx.0.cast());
-
             let nr = gres?;
             *granule_rows.add(g as usize) = nr;
             *rows += u64::from(nr);
@@ -631,17 +571,12 @@ pub(crate) unsafe fn check_part_impl(
                 d.part_gen
             )));
         }
-
         check_sketches(rel, &spec, part, d)?;
         sift_rs_f2_check_section_sums(rel, part_ptr)?;
         check_sections(rel, &spec, d, part, e.part_id as u32, granule_rows)?;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_check_part`.
 pub unsafe fn sift_f2_check_part(
     rel: *mut HostRel,
     current: *const CSiftPartSpec,
@@ -650,7 +585,6 @@ pub unsafe fn sift_f2_check_part(
     granules: *mut u64,
     rows: *mut u64,
 ) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {

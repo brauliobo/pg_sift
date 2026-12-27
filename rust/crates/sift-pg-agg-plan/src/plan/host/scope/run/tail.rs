@@ -1,10 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use crate::plan::host::inlines::read_fields;
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
 use crate::plan::host::scope::run::*;
-
+use crate::plan::host::{inspect, invoke, pg};
 pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     match a.u[0] {
         3 if a.i[0] == 1 => {

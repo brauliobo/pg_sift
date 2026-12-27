@@ -1,18 +1,12 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan fuse scope).
-
 use crate::shared::plan::consts::SIFT_FUSE_MAX_SPANS;
-use core::ffi::c_int;
-use core::ffi::c_void;
-
+use core::ffi::{c_int, c_void};
 pub const SIFT_SCAN_TIME_COLS: usize = 2;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScanSpan {
     pub lo: i64,
     pub hi: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScanSpans {
@@ -20,7 +14,6 @@ pub struct CSiftScanSpans {
     pub _pad: c_int,
     pub span: [CSiftScanSpan; SIFT_FUSE_MAX_SPANS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2TimeWin {
@@ -29,7 +22,6 @@ pub struct CSiftF2TimeWin {
     pub lo: [i64; SIFT_SCAN_TIME_COLS],
     pub hi: [i64; SIFT_SCAN_TIME_COLS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFuseArm {
@@ -63,7 +55,6 @@ pub struct CSiftAggFuseArm {
     pub may_union: *const c_void,
     pub cohort: *mut CSiftAggFuseCohort,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFuseCohort {

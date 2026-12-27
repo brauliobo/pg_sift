@@ -1,30 +1,15 @@
-//! C-ABI FFI exports for `src/agg/ext.h`, `src/agg/ext.h`,
-//! and range-join interval/selectivity kernels (`src/agg/cost/range_join*.c`),
-//! backed by `sift_cost::{model, card_est, card_stats, range_join}`.
-
-use core::slice;
-
-use crate::plan::common::c_slice;
-use crate::plan::common::write_opt;
+use crate::plan::common::{c_slice, write_opt};
 use core::ffi::c_int;
 use core::mem::size_of;
-
+use core::slice;
 use sift_cost::card_est::{card_estimate_from, card_sample_kept_into};
 use sift_cost::card_stats::{
     CardJoint, CardPartition, CardPredKind, CardPredRef, CardQuerySource, CardScopeRoot,
     CardStatsSource, CardZone, SampleGranule, card_mean, card_ndv, card_ndv_multi, card_scope_rows,
 };
 use sift_cost::model::{CostInputs, choose_workers, cold_share, estimate_cost};
-use sift_cost::range_join::{PeriodRange, range_join_period_selectivity};
-use sift_plan_ir::PgCostParams;
-
-// ============================================================================
-// 1. Five-input cost model (`src/agg/ext.h`)
-// ============================================================================
-
 pub use sift_pg_agg_exec::abi::cost::SiftCostInputs;
-
-/// C-ABI snapshot of PostgreSQL GUC cost parameters passed from `host_pg`.
+use sift_plan_ir::PgCostParams;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftRsPbCostParams {
@@ -42,7 +27,6 @@ pub struct SiftRsPbCostParams {
     pub max_parallel_workers: i32,
     pub granule_rows: u32,
 }
-
 impl From<SiftRsPbCostParams> for PgCostParams {
     fn from(p: SiftRsPbCostParams) -> Self {
         let hash_mult = if p.work_mem_bytes > 0 {
@@ -68,21 +52,13 @@ impl From<SiftRsPbCostParams> for PgCostParams {
         }
     }
 }
-
-/// Computes cold-page share (`sift_agg_cold_share`) via `sift_cost::model::cold_share`.
-///
-/// # Safety
-/// `params` must point to a valid readable `SiftRsPbCostParams`.
 pub unsafe fn sift_rs_agg_cold_share(pages: f64, params: *const SiftRsPbCostParams) -> f64 {
-    // SAFETY: caller passes valid `params`.
     let p = unsafe { params.as_ref() }
         .copied()
         .map(PgCostParams::from)
         .unwrap_or_default();
     cold_share(pages, &p)
 }
-
-/// Shared helper invoking either `estimate_cost` or `choose_workers` and writing `(startup, total)`.
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_cost_or_workers(
     inputs: *const SiftCostInputs,
@@ -96,46 +72,39 @@ unsafe fn eval_cost_or_workers(
     startup_out: *mut f64,
     total_out: *mut f64,
 ) -> c_int {
-    // SAFETY: caller passes valid readable pointers (or null, guarded here).
-    let (Some(inp), Some(prm)) = (unsafe { inputs.as_ref() }, unsafe { params.as_ref() }) else {
-        return 0;
-    };
-    let (ci, pp) = (CostInputs::from(*inp), PgCostParams::from(*prm));
-    let (w, startup, total) = if choose {
-        let ch = choose_workers(
-            &ci,
-            &pp,
-            selectivity,
-            is_preagg,
-            is_streaming,
-            fixed_cost,
-            workers_arg,
-        );
-        (ch.workers, ch.startup, ch.total)
-    } else {
-        let pair = estimate_cost(
-            &ci,
-            &pp,
-            selectivity,
-            is_preagg,
-            is_streaming,
-            fixed_cost,
-            workers_arg,
-        );
-        (workers_arg, pair.startup, pair.total)
-    };
-    // SAFETY: `startup_out` and `total_out` are null or valid writable.
     unsafe {
+        let (Some(inp), Some(prm)) = (inputs.as_ref(), params.as_ref()) else {
+            return 0;
+        };
+        let (ci, pp) = (CostInputs::from(*inp), PgCostParams::from(*prm));
+        let (w, startup, total) = if choose {
+            let ch = choose_workers(
+                &ci,
+                &pp,
+                selectivity,
+                is_preagg,
+                is_streaming,
+                fixed_cost,
+                workers_arg,
+            );
+            (ch.workers, ch.startup, ch.total)
+        } else {
+            let pair = estimate_cost(
+                &ci,
+                &pp,
+                selectivity,
+                is_preagg,
+                is_streaming,
+                fixed_cost,
+                workers_arg,
+            );
+            (workers_arg, pair.startup, pair.total)
+        };
         write_opt(startup_out, startup);
         write_opt(total_out, total);
+        w
     }
-    w
 }
-
-/// Estimates startup and total cost (`sift_agg_estimate_cost`) via `sift_cost::model::estimate_cost`.
-///
-/// # Safety
-/// `inputs`, `params`, `startup_out`, `total_out` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_agg_estimate_cost(
     inputs: *const SiftCostInputs,
@@ -148,7 +117,6 @@ pub unsafe fn sift_rs_agg_estimate_cost(
     startup_out: *mut f64,
     total_out: *mut f64,
 ) {
-    // SAFETY: caller upholds pointer validity contract.
     let _ = unsafe {
         eval_cost_or_workers(
             inputs,
@@ -164,11 +132,6 @@ pub unsafe fn sift_rs_agg_estimate_cost(
         )
     };
 }
-
-/// Chooses serial vs parallel workers (`sift_agg_choose_workers`) via `sift_cost::model::choose_workers`.
-///
-/// # Safety
-/// `inputs`, `params`, `startup_out`, `total_out` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_agg_choose_workers(
     inputs: *const SiftCostInputs,
@@ -181,7 +144,6 @@ pub unsafe fn sift_rs_agg_choose_workers(
     startup_out: *mut f64,
     total_out: *mut f64,
 ) -> c_int {
-    // SAFETY: caller upholds pointer validity contract.
     unsafe {
         eval_cost_or_workers(
             inputs,
@@ -197,37 +159,14 @@ pub unsafe fn sift_rs_agg_choose_workers(
         )
     }
 }
-
-// ============================================================================
-// 2. Zero-I/O Cardinality Estimator (`src/agg/ext.h`)
-// ============================================================================
-
 pub use sift_pg_f2_storage::host::SiftCardMcv;
-
 const _: () = assert!(size_of::<SiftCardMcv>() == 16);
-
-pub use sift_pg_f2_storage::host::SiftColCardStats;
-
-pub use sift_pg_f2_storage::host::SiftCardZone;
-
+pub use sift_pg_f2_storage::host::{SiftCardZone, SiftColCardStats};
 const _: () = assert!(size_of::<SiftCardZone>() == 24);
-
-pub use sift_pg_f2_storage::host::SiftSampleGranule;
-
-pub use sift_pg_f2_storage::host::SiftCardPartition;
-
-pub use sift_pg_f2_storage::host::SiftCardJoint;
-
-pub use sift_pg_f2_storage::host::SiftCardScopeRoot;
-
-pub use sift_pg_f2_storage::host::SiftCardStatsView;
-
-pub use sift_pg_f2_storage::host::SiftCardPred;
-
-pub use sift_pg_f2_storage::host::SiftCardQuery;
-
-pub use sift_pg_f2_storage::host::SiftCardEst;
-
+pub use sift_pg_f2_storage::host::{
+    SiftCardEst, SiftCardJoint, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot,
+    SiftCardStatsView, SiftSampleGranule,
+};
 macro_rules! field_getters {
     ($($name:ident : $ty:ty),* $(,)?) => {
         $(
@@ -246,7 +185,6 @@ macro_rules! field_getters {
         )*
     };
 }
-
 #[inline]
 fn map_zone(z: SiftCardZone) -> CardZone {
     CardZone {
@@ -256,13 +194,11 @@ fn map_zone(z: SiftCardZone) -> CardZone {
         flags: z.flags,
     }
 }
-
 enum BorrowedZones<'a> {
     Empty,
     PerCol(&'a [*const SiftCardZone]),
     Flat(&'a [SiftCardZone]),
 }
-
 struct BorrowedCardStatsView<'a> {
     total_live_rows: u64,
     total_granules: u64,
@@ -275,14 +211,8 @@ struct BorrowedCardStatsView<'a> {
     scope_total_rows: u64,
     joints: &'a [SiftCardJoint],
 }
-
 impl<'a> BorrowedCardStatsView<'a> {
-    /// # Safety
-    /// Caller must ensure all slices referenced by `s` (including non-null per-column
-    /// zone pointers in `s.col_zones`) are valid for `'a` and `ensure_col` has already
-    /// been invoked in C for all referenced columns.
     unsafe fn from_c(s: &'a SiftCardStatsView) -> Self {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let ncols = s.ncols as usize;
             let n_sample = s.n_sample as usize;
@@ -291,7 +221,6 @@ impl<'a> BorrowedCardStatsView<'a> {
             let sample = c_slice(s.sample, n_sample);
             let zones = if ncols > 0 && n_sample > 0 {
                 if !s.col_zones.is_null() {
-                    // each non-null pointer holding `n_sample` readable `SiftCardZone`s for `'a`.
                     BorrowedZones::PerCol(slice::from_raw_parts(s.col_zones, ncols))
                 } else if !s.sample_zones.is_null() {
                     let total = ncols.saturating_mul(n_sample);
@@ -318,13 +247,7 @@ impl<'a> BorrowedCardStatsView<'a> {
             }
         }
     }
-
-    /// Borrows only scope roots from `s` for `sift_card_scope_rows`.
-    ///
-    /// # Safety
-    /// Caller guarantees `s.scope` holds `s.n_scope` sorted readable roots for `'a`.
     unsafe fn scope_only(s: &'a SiftCardStatsView) -> Self {
-        // SAFETY: caller guarantees `s.scope` holds `s.n_scope` readable items for `'a`.
         let scope = unsafe { c_slice(s.scope, s.n_scope as usize) };
         Self {
             total_live_rows: s.total_live_rows,
@@ -340,10 +263,8 @@ impl<'a> BorrowedCardStatsView<'a> {
         }
     }
 }
-
 impl CardStatsSource for BorrowedCardStatsView<'_> {
     type Col = SiftColCardStats;
-
     field_getters!(
         total_live_rows: u64,
         total_granules: u64,
@@ -358,7 +279,6 @@ impl CardStatsSource for BorrowedCardStatsView<'_> {
         n_scope => scope,
         n_joints => joints,
     );
-
     #[inline]
     fn col(&self, col: usize) -> Option<&SiftColCardStats> {
         self.cols.get(col)
@@ -391,8 +311,6 @@ impl CardStatsSource for BorrowedCardStatsView<'_> {
                     && !cp.is_null()
                     && g < self.sample.len()
                 {
-                    // SAFETY: `from_c` requires each non-null per-col zone pointer
-                    // to hold `n_sample` readable `SiftCardZone`s for `'a`.
                     map_zone(unsafe { *cp.add(g) })
                 } else {
                     CardZone::UNBOUNDED
@@ -422,7 +340,6 @@ impl CardStatsSource for BorrowedCardStatsView<'_> {
         }
     }
 }
-
 struct BorrowedCardQuery<'a> {
     preds: &'a [SiftCardPred],
     has_window: bool,
@@ -432,15 +349,9 @@ struct BorrowedCardQuery<'a> {
     payload_cols: &'a [u16],
     has_uncovered: bool,
 }
-
 impl<'a> BorrowedCardQuery<'a> {
-    /// # Safety
-    /// Caller must ensure `q.preds` (`q.npreds`), each `pred.vals` (`pred.nvals`),
-    /// and `q.payload_cols` (`q.npayload`) are valid readable slices for `'a`.
     unsafe fn from_c(q: &'a SiftCardQuery) -> Self {
-        // SAFETY: caller guarantees `q.preds` holds `q.npreds` readable items for `'a`.
         let preds = unsafe { c_slice(q.preds, q.npreds as usize) };
-        // SAFETY: caller guarantees `q.payload_cols` holds `q.npayload` readable items for `'a`.
         let payload_cols = unsafe { c_slice(q.payload_cols, q.npayload as usize) };
         Self {
             preds,
@@ -457,7 +368,6 @@ impl<'a> BorrowedCardQuery<'a> {
         }
     }
 }
-
 impl CardQuerySource for BorrowedCardQuery<'_> {
     field_getters!(
         has_window: bool,
@@ -466,7 +376,6 @@ impl CardQuerySource for BorrowedCardQuery<'_> {
         lead_col: Option<u16>,
         has_uncovered: bool,
     );
-
     #[inline]
     fn npreds(&self) -> usize {
         self.preds.len()
@@ -485,7 +394,6 @@ impl CardQuerySource for BorrowedCardQuery<'_> {
             7 => CardPredKind::LikePrefix,
             _ => CardPredKind::ScopeIn,
         };
-        // SAFETY: `from_c` requires each `p.vals` to hold `p.nvals` readable `u64`s for `'a`.
         let vals = unsafe { c_slice(p.vals, p.nvals as usize) };
         CardPredRef {
             kind,
@@ -508,18 +416,11 @@ impl CardQuerySource for BorrowedCardQuery<'_> {
         self.payload_cols
     }
 }
-
-/// Runs the 4-step zero-I/O cardinality estimator (`sift_card_estimate`).
-///
-/// # Safety
-/// `s`, `q`, `out` must be valid pointers; any lazy `ensure_col` callbacks on
-/// `s` must have been completed by the C caller prior to invoking this function.
 pub unsafe extern "C" fn sift_rs_card_estimate(
     s: *const SiftCardStatsView,
     q: *const SiftCardQuery,
     out: *mut SiftCardEst,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(sv), Some(qv), Some(ov)) = (s.as_ref(), q.as_ref(), out.as_mut()) else {
             return;
@@ -547,17 +448,11 @@ pub unsafe extern "C" fn sift_rs_card_estimate(
         };
     }
 }
-
-/// Evaluates sampled granule survival (`sift_card_sample_kept`).
-///
-/// # Safety
-/// `s` and `q` must be valid; `kept` must hold `s.n_sample` writable `bool`s.
 pub unsafe fn sift_rs_card_sample_kept(
     s: *const SiftCardStatsView,
     q: *const SiftCardQuery,
     kept: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(sv), Some(qv)) = (s.as_ref(), q.as_ref()) else {
             return;
@@ -573,28 +468,15 @@ pub unsafe fn sift_rs_card_sample_kept(
         card_sample_kept_into(&view, &query, dst);
     }
 }
-
-/// Direct C export: mean of non-NULL values (`sift_card_mean`).
-///
-/// # Safety
-/// `cs` must point to a valid readable `SiftColCardStats`.
 pub unsafe extern "C" fn sift_card_mean(cs: *const SiftColCardStats) -> f64 {
-    // SAFETY: caller passes valid `cs`.
     let Some(c) = (unsafe { cs.as_ref() }) else {
         return -1.0;
     };
     card_mean(c).unwrap_or(-1.0)
 }
-
-/// Direct C export: Yao distinct-value estimate (`sift_card_ndv`).
 pub fn sift_card_ndv(d: f64, n: f64, r_out: f64) -> f64 {
     card_ndv(d, n, r_out)
 }
-
-/// Direct C export: multi-key damped group estimate (`sift_card_ndv_multi`).
-///
-/// # Safety
-/// `d` must hold `nkeys` readable `f64`s when `nkeys > 0`.
 pub unsafe extern "C" fn sift_card_ndv_multi(
     d: *const f64,
     nkeys: c_int,
@@ -604,22 +486,15 @@ pub unsafe extern "C" fn sift_card_ndv_multi(
     if nkeys <= 0 || d.is_null() {
         return 0.0;
     }
-    // SAFETY: caller guarantees `d` holds `nkeys` readable `f64`s.
     let s = unsafe { slice::from_raw_parts(d, nkeys as usize) };
     card_ndv_multi(s, r_out, cells)
 }
-
-/// Direct C export: scope root row probe (`sift_card_scope_rows`).
-///
-/// # Safety
-/// `s` and `exact` must be valid; `keys` must hold `nkeys` readable `u64`s when `nkeys > 0`.
 pub unsafe extern "C" fn sift_card_scope_rows(
     s: *const SiftCardStatsView,
     keys: *const u64,
     nkeys: u32,
     exact: *mut bool,
 ) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(sv), Some(ex)) = (s.as_ref(), exact.as_mut()) else {
             return 0.0;
@@ -635,29 +510,16 @@ pub unsafe extern "C" fn sift_card_scope_rows(
         rows
     }
 }
-
-// ============================================================================
-// 3. Range-Join Interval & Selectivity Kernels (`src/agg/cost/range_join*.c`)
-// ============================================================================
-
-/// Inclusive `[lo, hi]` interval matching `SiftStarRange`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SiftRsInterval {
     pub lo: i64,
     pub hi: i64,
 }
-
-/// Sorts and merges overlapping or adjacent `[lo, hi]` intervals in-place.
-/// Returns the merged count.
-///
-/// # Safety
-/// `intervals` must hold `n` writable `SiftRsInterval`s when `n > 0`.
 pub unsafe fn sift_rs_range_join_merge_intervals(intervals: *mut SiftRsInterval, n: u32) -> u32 {
     if n <= 1 || intervals.is_null() {
         return n;
     }
-    // SAFETY: caller guarantees `intervals` holds `n` writable elements.
     let slice = unsafe { slice::from_raw_parts_mut(intervals, n as usize) };
     slice.sort_unstable_by(|a, b| a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi)));
     let mut nr = 0usize;
@@ -678,11 +540,6 @@ pub unsafe fn sift_rs_range_join_merge_intervals(intervals: *mut SiftRsInterval,
     }
     nr as u32
 }
-
-/// Computes granule prune share across merged intervals over sampled zones.
-///
-/// # Safety
-/// `zones` and `nrows` hold `n_sample` items; `intervals` holds `n_intervals` items.
 pub unsafe fn sift_rs_range_join_sample_share(
     zones: *const SiftCardZone,
     nrows: *const u16,
@@ -700,7 +557,6 @@ pub unsafe fn sift_rs_range_join_sample_share(
     {
         return 1.0;
     }
-    // SAFETY: caller guarantees slice lengths.
     let (zs, ns, ivs) = unsafe {
         (
             slice::from_raw_parts(zones, n_sample as usize),
@@ -716,38 +572,4 @@ pub unsafe fn sift_rs_range_join_sample_share(
         }
     }
     ((f64::from(keep.max(1)) / f64::from(n_sample)).max(floor_share)).min(1.0)
-}
-
-/// Computes range-join selectivity for constant `periods` over `cs` via `sift_cost::range_join`.
-///
-/// # Safety
-/// `cs` must be valid; `periods` must hold `n_periods` items when `n_periods > 0`.
-pub unsafe fn sift_rs_range_join_period_sel(
-    cs: *const SiftColCardStats,
-    periods: *const SiftRsInterval,
-    n_periods: u32,
-    base_sel: f64,
-    base_implies_union: bool,
-) -> f64 {
-    // SAFETY: caller passes valid `cs`.
-    let Some(c) = (unsafe { cs.as_ref() }) else {
-        return 0.0;
-    };
-    if n_periods == 0 || periods.is_null() {
-        return 0.0;
-    }
-    // SAFETY: caller guarantees `periods` holds `n_periods` items.
-    let raw = unsafe { slice::from_raw_parts(periods, n_periods as usize) };
-    if raw.len() <= 32 {
-        let mut buf = [PeriodRange::closed(0, 0); 32];
-        for (dst, iv) in buf.iter_mut().zip(raw.iter()) {
-            *dst = PeriodRange::closed(iv.lo, iv.hi);
-        }
-        return range_join_period_selectivity(c, &buf[..raw.len()], base_sel, base_implies_union);
-    }
-    let ps: Vec<PeriodRange> = raw
-        .iter()
-        .map(|iv| PeriodRange::closed(iv.lo, iv.hi))
-        .collect();
-    range_join_period_selectivity(c, &ps, base_sel, base_implies_union)
 }

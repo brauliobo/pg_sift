@@ -1,22 +1,16 @@
-//! Live C-ABI cutover for `src/table/f2/bulk_ins.c` and `src/table/f2/dml.c`.
-
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-
+use crate::common::XACT_EVENT_PARALLEL_PRE_COMMIT;
 use crate::common::{
     SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
     XACT_EVENT_ABORT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PRE_COMMIT, cstr_str, raise_pg_err,
 };
-
-use crate::common::XACT_EVENT_PARALLEL_PRE_COMMIT;
-
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 #[derive(Copy, Clone, Debug)]
 struct TidTouched {
     relid: u32,
     subid: u32,
 }
-
 #[derive(Debug)]
 struct TidTrackState {
     touched: Vec<TidTouched>,
@@ -26,7 +20,6 @@ struct TidTrackState {
     last_sub: u32,
     cb_registered: bool,
 }
-
 impl Default for TidTrackState {
     fn default() -> Self {
         Self {
@@ -39,7 +32,6 @@ impl Default for TidTrackState {
         }
     }
 }
-
 impl TidTrackState {
     fn reset(&mut self) {
         let _ = core::mem::take(&mut self.touched);
@@ -47,18 +39,11 @@ impl TidTrackState {
         self.last_sub = 0;
     }
 }
-
 thread_local! {
     static TID_TRK: RefCell<TidTrackState> = RefCell::new(TidTrackState::default());
 }
-
 use crate::am::vm_clear_orphan::{sift_tbl_vm_orphan_ensure, sift_tbl_vm_orphan_note_ensured};
-
-use crate::leaf::dml::dml_register_tid_cbs;
-use crate::leaf::dml::dml_tid_ensure_try;
-use crate::leaf::dml::dml_tid_next_try;
-
-/// Xact callback for TID orphan tracking.
+use crate::leaf::dml::{dml_register_tid_cbs, dml_tid_ensure_try, dml_tid_next_try};
 pub extern "C" fn sift_rs_dml_tid_xact_end(event: c_int) {
     TID_TRK.with(|c| {
         let mut st = c.borrow_mut();
@@ -72,8 +57,6 @@ pub extern "C" fn sift_rs_dml_tid_xact_end(event: c_int) {
         }
     });
 }
-
-/// Process exit callback for TID orphan tracking.
 pub extern "C" fn sift_rs_dml_tid_exit() {
     TID_TRK.with(|c| {
         let mut st = c.borrow_mut();
@@ -83,8 +66,6 @@ pub extern "C" fn sift_rs_dml_tid_exit() {
         st.reset();
     });
 }
-
-/// Subxact callback for TID orphan tracking.
 pub extern "C" fn sift_rs_dml_tid_subxact_end(event: c_int, my_sub: u32, parent_sub: u32) {
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
@@ -102,12 +83,9 @@ pub extern "C" fn sift_rs_dml_tid_subxact_end(event: c_int, my_sub: u32, parent_
         st.last_sub = 0;
     });
 }
-
-/// Entrypoint for `sift_tbl_tid_written`.
 pub fn sift_tbl_tid_written(relid: u32) -> bool {
     TID_TRK.with(|c| c.borrow().touched.iter().any(|t| t.relid == relid))
 }
-
 fn tid_touch_rs(relid: u32, sub: u32, is_temp: bool, vm_rmgr: bool) -> u64 {
     if is_temp || !vm_rmgr {
         return TID_TRK.with(|c| c.borrow().xact_epoch);
@@ -136,7 +114,6 @@ fn tid_touch_rs(relid: u32, sub: u32, is_temp: bool, vm_rmgr: bool) -> u64 {
         (need_reg, true, st.xact_epoch)
     });
     if need_reg {
-        // SAFETY: registers xact/subxact/exit callbacks once.
         unsafe { dml_register_tid_cbs() };
     }
     if need_ensure {
@@ -144,9 +121,7 @@ fn tid_touch_rs(relid: u32, sub: u32, is_temp: bool, vm_rmgr: bool) -> u64 {
     }
     epoch
 }
-
 fn vblocks_exhausted_err(rel: *mut sift_abi::HostRel) -> sift_host::SiftError {
-    // SAFETY: returns relation name and `MaxBlockNumber`.
     let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
     let maxb = u32::MAX - 1;
     raise_pg_err(
@@ -158,11 +133,6 @@ fn vblocks_exhausted_err(rel: *mut sift_abi::HostRel) -> sift_host::SiftError {
         Some("Copy the rows into a new table."),
     )
 }
-
-/// Entrypoint for `sift_tbl_f2_tid_next`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_tid_next(
     rel: *mut sift_abi::HostRel,
     relid: u32,
@@ -174,18 +144,12 @@ pub unsafe fn sift_rs_tbl_f2_tid_next(
 ) -> Result<(), sift_host::SiftError> {
     let epoch = tid_touch_rs(relid, sub, is_temp, vm_rmgr);
     let mut exhausted = false;
-    // SAFETY: allocates next virtual TID from pool/lease inside `SIFT_HOST_TRY`.
     unsafe { dml_tid_next_try(rel, store, tid, epoch, &mut exhausted) }?;
     if exhausted {
         return Err(vblocks_exhausted_err(rel));
     }
     Ok(())
 }
-
-/// Entrypoint for `sift_tbl_f2_tid_ensure`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_tid_ensure(
     rel: *mut sift_abi::HostRel,
     relid: u32,

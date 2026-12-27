@@ -1,25 +1,10 @@
-//! C-ABI FFI cutover for:
-//! - `src/col/f2/sink/ext_child.c`
-//! - `src/col/f2/sink/ext_table.c`
-//! - `src/col/f2/sink/ext_ahead.c`
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::HostMemCtx;
-use sift_f2_agg::scan::{PrefetchSpans, SIFT_COLTAG_JNULL, elem_kind_val, poison_parents_from_exc};
-use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
-
 use crate::common::{err_failed, host_alloc_in};
-use crate::leaf::pg::CSiftLazyGranule;
-use crate::leaf::pg::sift_f2as_pg_call_void_cb;
-use crate::leaf::pg::sift_f2as_pg_gran_read;
-use crate::leaf::pg::sift_f2as_pg_gran_str_codes;
-use crate::leaf::pg::sift_f2as_pg_l0_slab_read;
-use crate::leaf::pg::sift_f2as_pg_lazy_gran_load;
-use crate::leaf::pg::sift_f2as_pg_vec_cursor_decode;
-use crate::leaf::pg::sift_f2as_pg_vec_cursor_open;
+use crate::consts::SIFT_PF_WINDOW_GRANULES;
+use crate::leaf::pg::{
+    CSiftLazyGranule, sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read,
+    sift_f2as_pg_gran_str_codes, sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load,
+    sift_f2as_pg_vec_cursor_decode, sift_f2as_pg_vec_cursor_open,
+};
 use crate::sink::patch::{child_can_dict, pull_granule_answered, pull_read_ahead_prefetch};
 use crate::sink::slice::{
     CPullGroup, CSiftArrayLayout, OFF_AHEAD, OFF_AHEAD_AT, OFF_AHEAD_N, OFF_CHILD_CUR, OFF_CHUNKS,
@@ -29,23 +14,20 @@ use crate::sink::slice::{
     STAT_CHILD_DICT_SPARSE, STAT_CHILD_STR_GRANULES, STAT_CHILD_STREAMS_SKIPPED, pull_field,
     pull_field_mut, pull_spec, pull_stat_add,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
 use sift_abi::SiftErrBuf;
+use sift_f2_agg::scan::{PrefetchSpans, SIFT_COLTAG_JNULL, elem_kind_val, poison_parents_from_exc};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_int_cells;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartitionEntry, CSiftRowBuf};
 use sift_pg_f2_storage::storage::part::pull_prune::sift_rs_f2_pull_prune_next;
-
-use crate::consts::SIFT_PF_WINDOW_GRANULES;
-
-/// Direct export of `sift_f2_pull_child_ints` (`ext_child.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
+use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 pub unsafe fn sift_f2_pull_child_ints(p: *mut c_void, g: c_int, c: c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let gu = g as usize;
-        let cu = c as usize;
+        let (gu, cu) = (g as usize, c as usize);
         let spec = pull_spec(p);
         let pc = (*spec.group.add(gu)).child[cu];
         let grp_arr = pull_field::<*mut CPullGroup>(p, OFF_GRP);
@@ -55,7 +37,6 @@ pub unsafe fn sift_f2_pull_child_ints(p: *mut c_void, g: c_int, c: c_int) {
         }
         if pc.int_bits > 0 || pc.null_raises {
             let poison = pull_field::<*mut u64>(p, OFF_POISON);
-
             sift_unnest_int_cells(
                 ptr::from_ref(&gr.lay),
                 c_int::from(pc.int_bits),
@@ -67,13 +48,7 @@ pub unsafe fn sift_f2_pull_child_ints(p: *mut c_void, g: c_int, c: c_int) {
         }
     }
 }
-
-/// Direct export of `sift_f2_pull_empty_children` (`ext_child.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub unsafe fn sift_f2_pull_empty_children(p: *mut c_void, g: c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gu = g as usize;
         let spec = pull_spec(p);
@@ -85,7 +60,6 @@ pub unsafe fn sift_f2_pull_empty_children(p: *mut c_void, g: c_int) {
             &mut *grp_arr.add(gu),
             pull_field::<*mut HostMemCtx>(p, OFF_GCX),
         );
-
         for c in 0..sg.nchild.max(0) as usize {
             let pc = sg.child[c];
             gr.child_dict[c] = ptr::null_mut();
@@ -101,12 +75,9 @@ pub unsafe fn sift_f2_pull_empty_children(p: *mut c_void, g: c_int) {
         }
     }
 }
-
 unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let gu = g as usize;
-        let cu = c as usize;
+        let (gu, cu) = (g as usize, c as usize);
         let spec = pull_spec(p);
         let leaf = (*spec.group.add(gu)).child[cu].leaf;
         if !child_can_dict(p, leaf) {
@@ -118,9 +89,7 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
             pull_field::<*mut HostMemCtx>(p, OFF_GCX),
             pull_field::<u64>(p, OFF_GCX_GEN),
         );
-        let n = gr.n_elems;
-
-        let mut run_elems = 0u32;
+        let (n, mut run_elems) = (gr.n_elems, 0u32);
         if !gr.every_elem {
             for &run in sift_pg_base::guard::opt_slice(gr.runs, gr.nruns.max(0) as usize) {
                 run_elems = run_elems.saturating_add(run[1].saturating_sub(run[0]));
@@ -184,12 +153,9 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         true
     }
 }
-
 unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let gu = g as usize;
-        let cu = c as usize;
+        let (gu, cu) = (g as usize, c as usize);
         let spec = pull_spec(p);
         let child_spec = (*spec.group.add(gu)).child[cu];
         let grp_arr = pull_field::<*mut CPullGroup>(p, OFF_GRP);
@@ -197,7 +163,6 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
         let es = crate::sink::slice::vec_cell_size(vtype);
         let n = gr.n_elems as usize;
         let vwords = n.div_ceil(64) + 1;
-
         let tmp_data = host_alloc_in(ptr::null_mut(), VEC_LEN * es + VEC_PAD, VEC_ALIGN, false);
         let out_data = host_alloc_in(ptr::null_mut(), (n * es).max(1) + VEC_PAD, VEC_ALIGN, true);
         let out_valid =
@@ -208,7 +173,6 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
         gr.child_data[cu] = out_data;
         gr.child_valid[cu] = out_valid;
         gr.child_type[cu] = vtype;
-
         let mut tv = [0u64; VEC_WORDS];
         let mut tmp = CSiftVec {
             data: tmp_data,
@@ -225,7 +189,6 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
             typlen: 0,
             typbyval: false,
         };
-
         if gr.nruns > 0 {
             let ncur_ptr = pull_field_mut::<c_int>(p, OFF_NCHILD_CUR);
             let cur_idx = *ncur_ptr;
@@ -234,7 +197,6 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                 .add((cur_idx as usize) * SIFT_GRAN_VEC_CURSOR_SIZE)
                 .cast::<c_void>();
             let gv = p.byte_add(OFF_GV);
-
             sift_f2as_pg_vec_cursor_open(
                 gv,
                 ptr::null_mut(),
@@ -244,12 +206,10 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                 false,
                 err,
             );
-
             return_on_error!(err);
             let p_n = pull_field::<u32>(p, OFF_N);
             let p_poison = pull_field::<*mut u64>(p, OFF_POISON);
             let pwords = (p_n as usize).div_ceil(64) + 1;
-
             for (k, &run) in sift_pg_base::guard::opt_slice(gr.runs, gr.nruns as usize)
                 .iter()
                 .enumerate()
@@ -258,7 +218,6 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                 while at < run[1] {
                     let cnt = (run[1] - at).min(VEC_LEN as u32) as u16;
                     let mut exc_mask = ptr::null();
-
                     sift_f2as_pg_vec_cursor_decode(
                         ccur,
                         at,
@@ -268,7 +227,6 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                         ptr::null_mut(),
                         err,
                     );
-
                     return_on_error!(err);
                     if !exc_mask.is_null() && k == 0 && at == run[0] {
                         let offs =
@@ -278,13 +236,11 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                         let pm = slice::from_raw_parts_mut(p_poison, pwords);
                         poison_parents_from_exc(offs, gr.lay.n_parents, em, gr.n_elems, pm);
                     }
-
                     ptr::copy_nonoverlapping(
                         tmp.data.cast::<u8>(),
                         out_data.cast::<u8>().add((at as usize) * es),
                         usize::from(cnt) * es,
                     );
-
                     for i in 0..usize::from(cnt) {
                         let is_ok = tmp.all_valid || ((tv[i >> 6] >> (i & 63)) & 1) != 0;
                         if is_ok {
@@ -299,12 +255,9 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
         sift_f2_pull_child_ints(p, g, c);
     }
 }
-
 unsafe fn decode_child_kinds(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let gu = g as usize;
-        let cu = c as usize;
+        let (gu, cu) = (g as usize, c as usize);
         let spec = pull_spec(p);
         let (sg, grp_arr) = (
             &*spec.group.add(gu),
@@ -313,7 +266,6 @@ unsafe fn decode_child_kinds(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         let gr = &mut *grp_arr.add(gu);
         let n = gr.n_elems as usize;
         let leaf = sg.child[cu].leaf;
-
         let mut value: *const u64 = ptr::null();
         for v in 0..cu {
             if sg.child[v].leaf == leaf && !sg.child[v].kind {
@@ -358,50 +310,40 @@ unsafe fn decode_child_kinds(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         gr.child_type[cu] = SVEC_I64;
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_decode_children` (`ext_child.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_decode_children_impl(p: *mut c_void, g: c_int, err: *mut SiftErrBuf) {
-    let gu = g as usize;
-    let spec = unsafe { pull_spec(p) };
-    let sg = unsafe { &*spec.group.add(gu) };
-    let grp_arr = unsafe { pull_field::<*mut CPullGroup>(p, OFF_GRP) };
-    let gr = unsafe { &mut *grp_arr.add(gu) };
-
-    for c in 0..sg.nchild.max(0) {
-        let cu = c as usize;
-        let dict = sg.child[cu].vec_type == SVEC_DICT32;
-        gr.child_dict[cu] = ptr::null_mut();
-        if gr.n_elems == 0 {
-            unsafe { sift_f2_pull_empty_children(p, g) };
-            return;
-        } else if sg.child[cu].kind {
-            unsafe { decode_child_kinds(p, g, c, err) };
-        } else if dict && unsafe { decode_child_codes(p, g, c, err) } {
-            unsafe { pull_stat_add(p, STAT_CHILD_DICT_GRANULES, 1) };
-        } else if !err_failed(err) {
-            let vt = if dict {
-                SVEC_STRVIEW
-            } else {
-                sg.child[cu].vec_type
-            };
-            unsafe { decode_child_vec(p, g, c, vt, err) };
-            if dict {
-                unsafe { pull_stat_add(p, STAT_CHILD_STR_GRANULES, 1) };
+    unsafe {
+        let gu = g as usize;
+        let spec = pull_spec(p);
+        let sg = &*spec.group.add(gu);
+        let grp_arr = pull_field::<*mut CPullGroup>(p, OFF_GRP);
+        let gr = &mut *grp_arr.add(gu);
+        for c in 0..sg.nchild.max(0) {
+            let cu = c as usize;
+            let dict = sg.child[cu].vec_type == SVEC_DICT32;
+            gr.child_dict[cu] = ptr::null_mut();
+            if gr.n_elems == 0 {
+                sift_f2_pull_empty_children(p, g);
+                return;
+            } else if sg.child[cu].kind {
+                decode_child_kinds(p, g, c, err);
+            } else if dict && decode_child_codes(p, g, c, err) {
+                pull_stat_add(p, STAT_CHILD_DICT_GRANULES, 1);
+            } else if !err_failed(err) {
+                let vt = if dict {
+                    SVEC_STRVIEW
+                } else {
+                    sg.child[cu].vec_type
+                };
+                decode_child_vec(p, g, c, vt, err);
+                if dict {
+                    pull_stat_add(p, STAT_CHILD_STR_GRANULES, 1);
+                }
             }
+            return_on_error!(err);
         }
-        return_on_error!(err);
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_decode_groups` (`ext_child.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_decode_groups_impl(p: *mut c_void, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = pull_spec(p);
         let (grp_arr, chunks, p_n) = (
@@ -409,7 +351,6 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut c_void, err: *mut SiftErrBu
             pull_field::<*mut c_int>(p, OFF_CHUNKS),
             pull_field::<u32>(p, OFF_N),
         );
-
         let mut nc = 0i32;
         for (g, gr) in sift_pg_base::guard::opt_slice(grp_arr, spec.ngroups.max(0) as usize)
             .iter()
@@ -462,17 +403,11 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut c_void, err: *mut SiftErrBu
         }
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_read_slab` (`ext_child.c`).
-///
-/// # Safety
-/// `p` and `f` must be valid pointers.
 pub(crate) unsafe fn pull_read_slab_impl(
     p: *mut c_void,
     f: *const CSiftF2Rel,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncols = (*f).ncols.max(1) as usize;
         let mut want = vec![false; ncols];
@@ -484,7 +419,6 @@ pub(crate) unsafe fn pull_read_slab_impl(
             pull_field::<*mut c_void>(p, OFF_SNAP),
         );
         let rb_ptr = pull_field_mut::<*mut CSiftRowBuf>(p, OFF_RB);
-
         sift_f2as_pg_l0_slab_read(
             index.cast(),
             (*e).part_id,
@@ -499,13 +433,7 @@ pub(crate) unsafe fn pull_read_slab_impl(
         )
     }
 }
-
 /* ---- ext_ahead.c ---- */
-
-/// Resets lookahead buffer (`ext_ahead.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn sift_f2_pull_ahead_reset(p: *mut c_void) {
     if p.is_null() {
         return;
@@ -515,24 +443,16 @@ pub(crate) unsafe fn sift_f2_pull_ahead_reset(p: *mut c_void) {
         *pull_field_mut::<c_int>(p, OFF_AHEAD_AT) = 0;
     }
 }
-
-/// Internal Rust helper replacing `sift_f2_pull_next_granule` (`ext_ahead.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ahead_n_ptr = pull_field_mut::<c_int>(p, OFF_AHEAD_N);
         let ahead_at_ptr = pull_field_mut::<c_int>(p, OFF_AHEAD_AT);
         let ahead_arr = pull_field_mut::<u32>(p, OFF_AHEAD);
         let spec = pull_spec(p);
         let (prune, stats) = (p.byte_add(OFF_PRUNE), p.byte_add(OFF_STATS));
-
         if *ahead_at_ptr == *ahead_n_ptr {
             *ahead_at_ptr = 0;
             *ahead_n_ptr = 0;
-
             let mut g = 0u32;
             while *ahead_n_ptr < (SIFT_PF_WINDOW_GRANULES as c_int) {
                 let mut has_next = false;

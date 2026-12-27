@@ -1,10 +1,5 @@
-//! Internal `SiftVk` device state and OS `dlopen`/signal/clock externs.
-
-use core::ffi::{c_char, c_int, c_void};
-
 use crate::gpu::vk::abi::*;
-
-// ---- Internal Rust structures for SiftVk ----
+use core::ffi::{c_char, c_int, c_void};
 #[derive(Copy, Clone, Default)]
 pub struct Buf {
     pub b: VkHandle,
@@ -13,7 +8,6 @@ pub struct Buf {
     pub size: u64,
     pub host: bool,
 }
-
 #[derive(Copy, Clone)]
 pub struct Slab {
     pub used: u32,
@@ -24,7 +18,6 @@ pub struct Slab {
     pub slab_gen: u64,
     pub held: bool,
 }
-
 impl Default for Slab {
     fn default() -> Self {
         Self {
@@ -38,7 +31,6 @@ impl Default for Slab {
         }
     }
 }
-
 #[derive(Copy, Clone, Default)]
 pub struct Ent {
     pub key: SiftVkKey,
@@ -49,7 +41,6 @@ pub struct Ent {
     pub slab_next: u32,
     pub used: u8,
 }
-
 #[derive(Copy, Clone)]
 pub struct FastPipe {
     pub pl: usize,
@@ -57,7 +48,6 @@ pub struct FastPipe {
     pub pipe: VkHandle,
     pub used: u64,
 }
-
 impl Default for FastPipe {
     fn default() -> Self {
         Self {
@@ -68,7 +58,6 @@ impl Default for FastPipe {
         }
     }
 }
-
 #[derive(Default)]
 pub struct Tab {
     pub key: SiftVkTabKey,
@@ -81,7 +70,6 @@ pub struct Tab {
     pub sgen: Vec<u64>,
     pub host: Vec<u32>,
 }
-
 pub struct Slot {
     pub stage: Buf,
     pub work: Buf,
@@ -100,7 +88,6 @@ pub struct Slot {
     pub unw: u64,
     pub pend: Vec<SiftVkKey>,
 }
-
 impl Default for Slot {
     fn default() -> Self {
         Self {
@@ -123,7 +110,6 @@ impl Default for Slot {
         }
     }
 }
-
 #[derive(Default)]
 pub struct VkFns {
     pub gipa: Option<PfnGetInstanceProcAddr>,
@@ -137,7 +123,6 @@ pub struct VkFns {
     pub enum_dev_exts: Option<PfnEnumDevExts>,
     pub create_device: Option<PfnCreateDevice>,
     pub get_dev_proc_addr: Option<PfnGetDevProcAddr>,
-
     pub destroy_device: Option<PfnDestroyDevice>,
     pub get_dev_queue: Option<PfnGetDevQueue>,
     pub create_buffer: Option<PfnCreateBuffer>,
@@ -189,8 +174,6 @@ pub struct VkFns {
     pub get_qp_res: Option<PfnGetQpRes>,
     pub dev_wait_idle: Option<PfnDevWaitIdle>,
 }
-
-/// Opaque device handle exported as `struct SiftVk` in `agg/vk/vk.h`.
 pub struct SiftVk {
     pub lib: *mut c_void,
     pub fns: VkFns,
@@ -258,13 +241,11 @@ pub struct SiftVk {
     pub nent_max: u32,
     pub used: u32,
 }
-
 impl core::fmt::Debug for SiftVk {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SiftVk").finish_non_exhaustive()
     }
 }
-
 impl SiftVk {
     pub fn new_zeroed() -> Box<Self> {
         let mut tabs = Vec::with_capacity(TAB_MAX);
@@ -363,27 +344,22 @@ impl SiftVk {
         })
     }
 }
-
-/// POSIX `sigset_t` buffer (128 bytes on Linux).
 #[repr(C, align(8))]
 #[derive(Copy, Clone)]
 pub struct SigSet {
     pub raw: [u64; 16],
 }
-
 impl SigSet {
     pub const fn zeroed() -> Self {
         Self { raw: [0; 16] }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct Timespec {
     pub tv_sec: i64,
     pub tv_nsec: i64,
 }
-
 pub const RTLD_NOW: c_int = 2;
 pub const RTLD_LOCAL: c_int = 0;
 pub const CLOCK_MONOTONIC: c_int = 1;
@@ -391,7 +367,6 @@ pub const CLOCK_MONOTONIC: c_int = 1;
 pub use sift_pg_base::abi::consts::SIG_BLOCK;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIG_SETMASK;
-
 unsafe extern "C" {
     #[link_name = "dlsym"]
     pub fn dlsym_gipa(handle: *mut c_void, symbol: *const c_char)
@@ -404,12 +379,10 @@ unsafe extern "C" {
 pub use sift_pg_base::abi::externs::dlclose;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::externs::dlopen;
-
 #[inline]
 pub unsafe fn sigfillset(set: *mut SigSet) -> c_int {
     unsafe { crate::pg::externs::sigfillset(set.cast()) }
 }
-
 #[inline]
 pub unsafe fn pthread_sigmask(how: c_int, set: *const SigSet, oldset: *mut SigSet) -> c_int {
     unsafe { crate::pg::externs::pthread_sigmask(how, set.cast(), oldset.cast()) }

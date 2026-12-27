@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/cubewire.c`.
-//!
-//! Scope cube binary wire serialization, LZ4/compact header framing,
-//! external dset/group stream loading, leaf-null fast path, and raw dump/undump.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_SCOPE_DIMS_CAP,
     SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SLA_BINS,
@@ -46,7 +35,10 @@ use crate::f2::cube::wire::{
     scope_inner_lz4, si_append, wire_mm_len, wire_unzig, wire_unzig128, wire_zig,
 };
 use crate::f2::cube::{palloc, pfree, set_err};
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 fn need_dset_mask(need: SiftScopeNeedMaskC) -> u8 {
     if need.dset_mask != 0 {
@@ -57,12 +49,9 @@ fn need_dset_mask(need: SiftScopeNeedMaskC) -> u8 {
         0
     }
 }
-
 fn put_null_leaves(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) -> SiftMeasMaskC {
-    let mut nulls = SiftMeasMaskC::default();
-    let mut floats = SiftMeasMaskC::default();
-    let mut bins = SiftMeasMaskC::default();
-    let nmeas = u32::from(a.shape.nmeas);
+    let (mut nulls, mut floats) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
+    let (mut bins, nmeas) = (SiftMeasMaskC::default(), u32::from(a.shape.nmeas));
     for m in 0..nmeas {
         let l = leaf_at(a, m);
         if l.nnull != a.row_count || (l.zflags & !(SIFT_SLA_FLOAT | SIFT_SLA_BINS)) != 0 {
@@ -90,7 +79,6 @@ fn put_null_leaves(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) -> SiftMeasMaskC {
     put_mm(out, bins, nmeas);
     nulls
 }
-
 fn get_null_leaves(
     c: &mut WireCurC,
     h: &SiftScopeCubeHeaderC,
@@ -113,7 +101,6 @@ fn get_null_leaves(
     s.bin_meas = bins;
     nulls
 }
-
 fn get_leaf(
     c: &mut WireCurC,
     l: &mut SiftScopeLeafAggC,
@@ -130,7 +117,6 @@ fn get_leaf(
     }
     l.zflags = u16::from(c.get_u8());
     l.nnull = c.get_var();
-    // SAFETY: reads extrema pair into `l.min`/`l.max`.
     unsafe {
         sift_opt_get_extrema(
             c,
@@ -153,7 +139,6 @@ fn get_leaf(
         }
     }
 }
-
 fn put_time_compact(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
     if !a.has_time {
         put_u8(out, 0);
@@ -174,7 +159,6 @@ fn put_time_compact(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
     out.extend_from_slice(&a.time_min.to_ne_bytes());
     out.extend_from_slice(&a.time_max.to_ne_bytes());
 }
-
 fn get_time_compact(c: &mut WireCurC, has_time: &mut bool, tmin: &mut i64, tmax: &mut i64) {
     let tag = c.get_u8();
     if c.bad {
@@ -223,7 +207,6 @@ fn get_time_compact(c: &mut WireCurC, has_time: &mut bool, tmin: &mut i64, tmax:
     }
     c.bad = true;
 }
-
 fn put_payload(
     out: &mut Vec<u8>,
     a: &SiftScopeCubeAccC,
@@ -277,7 +260,6 @@ fn put_payload(
     }
     mm_any(nulls)
 }
-
 pub(crate) unsafe fn scube_write_ex_vec(
     out: &mut Vec<u8>,
     a: &SiftScopeCubeAccC,
@@ -285,7 +267,6 @@ pub(crate) unsafe fn scube_write_ex_vec(
     top2_min_rows: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.partial {
             return set_err(
@@ -317,7 +298,6 @@ pub(crate) unsafe fn scube_write_ex_vec(
                 }
             }
         }
-
         let mut raw = Vec::new();
         let has_nulls = put_payload(&mut raw, a, wire_bin_meas, ext_groups, ext_mode, false);
         let mut flags = SIFT_SCUBE_FLOAT_BITS | if has_nulls { SIFT_SCUBE_NULL_LEAVES } else { 0 };
@@ -349,7 +329,6 @@ pub(crate) unsafe fn scube_write_ex_vec(
         if ext_top2 {
             flags |= SIFT_SCUBE_EXTREMA_TOP2;
         }
-
         let mut h = SiftScopeCubeHeaderC {
             flags,
             nleaf_aggs: a.shape.nmeas,
@@ -370,9 +349,7 @@ pub(crate) unsafe fn scube_write_ex_vec(
             h.flags |= SIFT_SCUBE_LZ4;
             h.comp_len = p.len() as u32;
         }
-        let clen = h.comp_len as usize;
-
-        let mut wrote_compact = false;
+        let (clen, mut wrote_compact) = (h.comp_len as usize, false);
         let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
         if !force_dense
             && !opt.is_null()
@@ -412,7 +389,6 @@ pub(crate) unsafe fn scube_write_ex_vec(
                 None => out.extend_from_slice(&raw),
             }
         }
-
         if ext_dsets || ext_groups {
             let dmask = if ext_dsets {
                 sift_opt_dset_present_mask(a)
@@ -453,11 +429,6 @@ pub(crate) unsafe fn scube_write_ex_vec(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scube_write_ex`.
-///
-/// # Safety
-/// `out` and `a` must be valid; `opt` may be null.
 pub unsafe fn sift_rs_f2a_scube_write_ex(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
@@ -465,45 +436,30 @@ pub unsafe fn sift_rs_f2a_scube_write_ex(
     top2_min_rows: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut buf = Vec::new();
-    // SAFETY: `a` is valid.
-    crate::try_status!(unsafe { scube_write_ex_vec(&mut buf, &*a, opt, top2_min_rows, err) });
-    // SAFETY: appends to `StringInfo`.
-    unsafe { si_append(out, &buf, err) }
+    unsafe {
+        let mut buf = Vec::new();
+        crate::try_status!(scube_write_ex_vec(&mut buf, &*a, opt, top2_min_rows, err));
+        si_append(out, &buf, err)
+    }
 }
-
-/// FFI entrypoint for `sift_scube_write_opt`.
-///
-/// # Safety
-/// `out` and `a` must be valid; `opt` may be null.
 pub unsafe fn sift_rs_f2a_scube_write_opt(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_f2a_scube_write_ex`.
     unsafe { sift_rs_f2a_scube_write_ex(out, a, opt, SIFT_EXT_TOP2_MIN_ROWS, err) }
 }
-
-/// FFI entrypoint for `sift_scube_write`.
-///
-/// # Safety
-/// `out` and `a` must be valid.
 pub unsafe fn sift_rs_f2a_scube_write(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_f2a_scube_write_ex`.
     unsafe { sift_rs_f2a_scube_write_ex(out, a, ptr::null_mut(), 2, err) }
 }
-
 pub(crate) mod dump;
 pub(crate) mod read;
-
+pub(crate) use dump::scube_read_slice;
 pub use dump::*;
 pub use read::*;
-
-pub(crate) use dump::scube_read_slice;
 pub(crate) use read::{scube_read_ext_inner, scube_read_header_inner};

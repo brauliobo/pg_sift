@@ -1,8 +1,4 @@
-//! C-ABI data shared by the aggregate planner and `sift-ffi` (sys root cache slot).
-
 use core::ffi::c_void;
-
-/// PostgreSQL `MemoryContextCallback` layout (`func`, `arg`, `next`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct PgMemCtxCallback {

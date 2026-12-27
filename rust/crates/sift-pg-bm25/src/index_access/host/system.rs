@@ -1,18 +1,13 @@
-//! PostgreSQL system calls and shared index access arguments.
-
+use crate::eval_abi::CSiftPageMatch;
+use crate::host::pg_pfree;
 use crate::index_access::guarded_call;
+pub(crate) use crate::index_access::host::doc::*;
+pub(crate) use crate::index_access::host::funcs::*;
+use crate::{SiftAnalyzerConfig, SiftQuery, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::eval_abi::CSiftPageMatch;
-use crate::host::pg_pfree;
-use crate::{SiftAnalyzerConfig, SiftQuery, SiftTermFreq};
-
-pub(crate) use crate::index_access::host::doc::*;
-pub(crate) use crate::index_access::host::funcs::*;
-
 /// Uniform POD argument bag matching `Bm25aCall` in `bm25_pg_a.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -23,18 +18,15 @@ pub(crate) struct Bm25aCall {
     pub f: [f64; 4],
     pub b: [bool; 4],
 }
-
 impl Bm25aCall {
     pub(crate) unsafe fn invoke_infallible(mut self, leaf: LeafFn, op: c_int) -> Self {
         unsafe { leaf(op, &mut self, ptr::null_mut()) };
         self
     }
-
     pub(crate) unsafe fn invoke(mut self, leaf: LeafFn, op: c_int) -> Result<Self, SiftError> {
         unsafe { sift_pg_base::host_result!(leaf(op, &mut self)) }?;
         Ok(self)
     }
-
     pub(crate) fn floats<const N: usize>(mut self, values: [f64; N]) -> Self {
         const {
             assert!(N <= 4);
@@ -69,7 +61,6 @@ impl Bm25aCall {
         self
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aScanKey {
@@ -78,7 +69,6 @@ pub(crate) struct Bm25aScanKey {
     pub is_null: bool,
     pub arg: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aIndexInfo {
@@ -99,7 +89,6 @@ pub(crate) struct Bm25aIndexInfo {
     pub k1: f32,
     pub b: f32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aDocTextState {
@@ -112,14 +101,12 @@ pub(crate) struct Bm25aDocTextState {
     pub wpos: u32,
     pub wmax: u32,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aProbeRowOut {
     pub status: c_int,
     pub xwait: u32,
     pub token: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aDirMeta {
@@ -128,14 +115,12 @@ pub(crate) struct Bm25aDirMeta {
     pub meta_flags: u32,
     pub layout_differs: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aLexRes {
     pub status: c_int,
     pub len: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aFuncArgs {
@@ -149,7 +134,6 @@ pub(crate) struct Bm25aFuncArgs {
     pub rsinfo: *mut c_void,
     pub arg0_is_const: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aSupportInfo {
@@ -171,7 +155,6 @@ pub(crate) struct Bm25aSupportInfo {
     pub idx_oid: u32,
     pub idx_collation: u32,
 }
-
 unsafe extern "C" {
     pub(crate) fn bm25a_leaf_sys(op: c_int, a: *mut Bm25aCall, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn bm25a_ts_register_hooks(
@@ -193,13 +176,10 @@ unsafe extern "C" {
     pub fn sift_vis_nblocks(heap: *mut HostRel) -> u32;
     fn tbm_add_page(tbm: *mut c_void, pageno: u32);
 }
-
 use crate::pg::externs::{get_rel_name, index_close, table_close};
 use crate::pg::server::cstring_to_text_with_len;
 use crate::planner_maintenance::pg_syms::RelationGetNumberOfBlocksInFork;
-
 pub(crate) type LeafFn = unsafe extern "C" fn(c_int, *mut Bm25aCall, *mut SiftErrBuf) -> SiftStatus;
-
 #[inline]
 pub(crate) unsafe fn leaf_try(
     f: LeafFn,
@@ -216,17 +196,13 @@ pub(crate) unsafe fn leaf_try(
     }
     st
 }
-
 /* ---- Direct reuses of existing pg_* / ffi_pg primitives ---- */
-
-pub(crate) use crate::host::pg_alloc as bm25a_palloc_try;
-pub(crate) use crate::host::pg_check_interrupts as bm25a_check_interrupts_try;
-pub(crate) use crate::host::pg_check_stack as bm25a_check_stack_try;
-pub(crate) use crate::host::pg_mcxt_current as bm25a_mcxt_current;
-pub(crate) use crate::host::pg_mcxt_delete as bm25a_mcxt_delete;
-pub(crate) use crate::host::pg_mcxt_reset as bm25a_mcxt_reset;
-pub(crate) use crate::host::pg_mcxt_switch as bm25a_mcxt_switch;
-pub(crate) use crate::host::pg_repalloc as bm25a_repalloc_try;
+pub(crate) use crate::host::{
+    pg_alloc as bm25a_palloc_try, pg_check_interrupts as bm25a_check_interrupts_try,
+    pg_check_stack as bm25a_check_stack_try, pg_mcxt_current as bm25a_mcxt_current,
+    pg_mcxt_delete as bm25a_mcxt_delete, pg_mcxt_reset as bm25a_mcxt_reset,
+    pg_mcxt_switch as bm25a_mcxt_switch, pg_repalloc as bm25a_repalloc_try,
+};
 pub(crate) unsafe fn bm25a_pfree(ptr: *mut c_void) {
     if !ptr.is_null() {
         unsafe { pg_pfree(ptr) };
@@ -234,9 +210,7 @@ pub(crate) unsafe fn bm25a_pfree(ptr: *mut c_void) {
 }
 pub(crate) use crate::host::pg_mem_sample as bm25a_mem_sample;
 pub(crate) use crate::pg::externs::sift_rs_owned_drop as bm25a_rs_owned_drop;
-
 /* ---- Compact bm25a_leaf_sys dispatchers ---- */
-
 pub(crate) unsafe fn bm25a_mcxt_create_try(
     parent: *mut HostMemCtx,
     name: *const c_char,
@@ -244,15 +218,19 @@ pub(crate) unsafe fn bm25a_mcxt_create_try(
     out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new((parent, name.cast_mut())).flags([tracked]);
-    let st = unsafe { bm25a_leaf_sys(4, &mut a, err) };
-    if st == SiftStatus::Ok && !out.is_null() {
-        unsafe { *out = a.p[2].cast() };
+    unsafe {
+        let mut a = Bm25aCall::new((parent, name.cast_mut())).flags([tracked]);
+        let st = bm25a_leaf_sys(4, &mut a, err);
+        if st == SiftStatus::Ok && !out.is_null() {
+            *out = a.p[2].cast();
+        }
+        st
     }
-    st
 }
-pub(crate) use crate::pg::externs::MemoryContextMemAllocated as bm25a_mcxt_mem_allocated;
-pub(crate) use crate::pg::externs::MemoryContextSetParent as bm25a_mcxt_set_parent;
+pub(crate) use crate::pg::externs::{
+    MemoryContextMemAllocated as bm25a_mcxt_mem_allocated,
+    MemoryContextSetParent as bm25a_mcxt_set_parent,
+};
 pub(crate) unsafe fn bm25a_ereport_try(
     tag: c_int,
     msg: *const c_char,
@@ -278,7 +256,6 @@ pub(crate) unsafe fn bm25a_budget_check_try(
     hint: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = (limit_kb.max(0) as usize).saturating_mul(1024);
         if bytes <= lim {
@@ -394,12 +371,14 @@ pub(crate) unsafe fn bm25a_datum_detoast_text_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new(()).uints([d]);
-    let st = unsafe { bm25a_leaf_sys(34, &mut a, err) };
-    if st == SiftStatus::Ok && !out.is_null() {
-        unsafe { *out = a.p[0] };
+    unsafe {
+        let mut a = Bm25aCall::new(()).uints([d]);
+        let st = bm25a_leaf_sys(34, &mut a, err);
+        if st == SiftStatus::Ok && !out.is_null() {
+            *out = a.p[0];
+        }
+        st
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cstring_to_text_try(
     s: *const u8,
@@ -407,19 +386,19 @@ pub(crate) unsafe fn bm25a_cstring_to_text_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !s.is_null() {
-        return unsafe {
-            crate::index_access::guarded_status(err, || {
+    unsafe {
+        if !s.is_null() {
+            return crate::index_access::guarded_status(err, || {
                 *out = cstring_to_text_with_len(s.cast(), len);
-            })
-        };
+            });
+        }
+        let mut a = Bm25aCall::new(()).ints([i64::from(len)]);
+        let st = bm25a_leaf_sys(35, &mut a, err);
+        if st == SiftStatus::Ok && !out.is_null() {
+            *out = a.p[1];
+        }
+        st
     }
-    let mut a = Bm25aCall::new(()).ints([i64::from(len)]);
-    let st = unsafe { bm25a_leaf_sys(35, &mut a, err) };
-    if st == SiftStatus::Ok && !out.is_null() {
-        unsafe { *out = a.p[1] };
-    }
-    st
 }
 pub(crate) unsafe fn bm25a_analyzer_cfg_from_index_try(
     index: *mut HostRel,

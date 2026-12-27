@@ -1,12 +1,3 @@
-//! Format 1 segment dictionary in-place search, hash/count/tsig verification, and substring scan
-//! (`src/col/f1/seg/dict.c` part 2).
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::core::ctest::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
     SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_PREFIX,
@@ -28,40 +19,37 @@ use crate::seg::{
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
 use crate::table::col::dict_ser::sift_cdict_hash;
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_int};
+use core::ptr;
 pub(super) use sift_abi::col::DICT_PARSE_THRESHOLD;
+use sift_host::SiftError;
 pub(super) const HASH_WINDOW: u32 = 32;
 pub(super) const SIG_CHUNK: u32 = 64 * 1024;
 pub(super) const COUNT_PACKED_MAX: usize = DICT_BLOCK * 32 / 8;
-
 #[inline]
 pub(super) fn colop_scans(op: c_int) -> bool {
     (op as u32) == SIFT_COL_CMP_CONTAINS
         || (op as u32) == SIFT_COL_CMP_ICONTAINS
         || (op as u32) == SIFT_COL_CMP_SUFFIX
 }
-
 #[inline]
 pub(super) fn tsig_bit(tri: &[u8], lg: u32) -> u32 {
     let x = u32::from(tri[0]) | (u32::from(tri[1]) << 8) | (u32::from(tri[2]) << 16);
     x.wrapping_mul(0x9E37_79B1u32) >> (32 - lg)
 }
-
 #[inline]
 pub(super) fn look_slot(l: &DictLookC, pos: u32) -> *mut BisectSlotC {
     if l.slots.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `l.slots` points to `SiftCBisectSlotsC` followed by `mask + 1` `BisectSlotC`s.
     unsafe {
         let sl = l.slots.cast::<SiftCBisectSlotsC>();
         let idx = ((pos.wrapping_mul(0x9E37_79B1u32)) >> 8) & (*sl).mask;
         sl.byte_add(4).cast::<BisectSlotC>().add(idx as usize)
     }
 }
-
 pub(super) unsafe fn look_perm(l: *const DictLookC, pos: u32) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lr = &*l;
         let s = look_slot(lr, pos);
@@ -82,12 +70,10 @@ pub(super) unsafe fn look_perm(l: *const DictLookC, pos: u32) -> Result<u32, Sif
         Ok(code)
     }
 }
-
 pub(super) unsafe fn look_sorted_bytes(
     l: *mut DictLookC,
     pos: u32,
 ) -> Result<(*const u8, usize), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lr = &mut *l;
         let s = look_slot(lr, pos);
@@ -129,9 +115,7 @@ pub(super) unsafe fn look_sorted_bytes(
         Ok((ptr.cast(), slen as usize))
     }
 }
-
 pub(super) unsafe fn look_cache(l: *mut DictLookC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lr = &mut *l;
         if !lr.bc_tried {
@@ -145,25 +129,20 @@ pub(super) unsafe fn look_cache(l: *mut DictLookC) {
         }
     }
 }
-
 pub(super) unsafe fn sorted_cmp(
     l: *mut DictLookC,
     pos: u32,
     key: &[u8],
 ) -> Result<Ordering, SiftError> {
-    // SAFETY: fetches string at `pos`.
     let (p, n) = unsafe { look_sorted_bytes(l, pos)? };
-    // SAFETY: `p` is valid for `n` bytes until next `look_sorted_bytes`.
     let s = unsafe { core::slice::from_raw_parts(p, n) };
     Ok(s.cmp(key))
 }
-
 pub(super) unsafe fn sorted_bound(
     l: *mut DictLookC,
     key: &[u8],
     upper: bool,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut lo = 0u32;
         let mut hi = (*l).n;
@@ -184,13 +163,11 @@ pub(super) unsafe fn sorted_bound(
         Ok(lo)
     }
 }
-
 pub(super) unsafe fn sorted_range(
     l: *mut DictLookC,
     op: c_int,
     c: &SiftColValueC,
 ) -> Result<(u32, u32), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let key = if c.len == 0 {
             &[][..]
@@ -208,7 +185,6 @@ pub(super) unsafe fn sorted_range(
                     return Ok((0, n));
                 }
                 let from = sorted_bound(l, key, false)?;
-                // Next lexicographic prefix (increment last byte < 0xFF).
                 let mut next = key.to_vec();
                 while let Some(last) = next.last_mut() {
                     if *last < u8::MAX {
@@ -224,13 +200,11 @@ pub(super) unsafe fn sorted_range(
         }
     }
 }
-
 pub(super) unsafe fn look_find_hash(
     l: *mut DictLookC,
     s: *const c_char,
     len: u32,
 ) -> Result<i64, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lr = &mut *l;
         let h = sift_cdict_hash(s, len);
@@ -247,7 +221,6 @@ pub(super) unsafe fn look_find_hash(
         let mut probed = 0u32;
         while probed < ns {
             let k = HASH_WINDOW.min(ns - i);
-
             seg_read_impl(
                 lr.seg,
                 lr.hash_at + u64::from(i) * 4,
@@ -294,7 +267,6 @@ pub(super) unsafe fn look_find_hash(
         Ok(-1)
     }
 }
-
 pub(super) unsafe fn look_contains(
     l: *mut DictLookC,
     op: c_int,
@@ -303,7 +275,6 @@ pub(super) unsafe fn look_contains(
     lut: *mut u64,
     passed_out: &mut u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (lr, cr) = (&mut *l, &*c);
         let nbits = if lr.sig_at != 0 && (op as u32) == SIFT_COL_CMP_CONTAINS && cr.len >= 3 {
@@ -343,7 +314,6 @@ pub(super) unsafe fn look_contains(
                 if b >= first + got {
                     first = b;
                     got = per.min(nblks - b);
-
                     seg_read_impl(
                         lr.seg,
                         lr.sig_at + u64::from(b) * u64::from(sigbytes),
@@ -408,18 +378,15 @@ pub(super) unsafe fn look_contains(
         Ok(count)
     }
 }
-
 pub(super) fn count_block(
     l: &DictLookC,
     b: u32,
     base_out: &mut u32,
     vals: &mut [u32; DICT_BLOCK],
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rec = [0u32; 4];
         let mut cmin = 0u8;
-
         seg_read_impl(
             l.seg,
             l.cum_at + u64::from(b) * 8,
@@ -432,7 +399,6 @@ pub(super) fn count_block(
             1,
             &mut cmin,
         )?;
-
         let bytes = rec[3].wrapping_sub(rec[1]);
         if rec[3] < rec[1]
             || !bytes.is_multiple_of(8)
@@ -477,14 +443,11 @@ pub(super) fn count_block(
         Ok(())
     }
 }
-
 pub(super) fn look_cum(l: &DictLookC, pos: u32) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = pos / (DICT_BLOCK as u32);
         if pos.is_multiple_of(DICT_BLOCK as u32) {
             let mut base = 0u32;
-
             seg_read_impl(
                 l.seg,
                 l.cum_at + u64::from(b) * 8,
@@ -502,13 +465,11 @@ pub(super) fn look_cum(l: &DictLookC, pos: u32) -> Result<u32, SiftError> {
         Ok(base)
     }
 }
-
 pub(super) unsafe fn dict_places(
     l: *mut DictLookC,
     op: c_int,
     c: &SiftColValueC,
 ) -> Result<(u32, u32), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         look_cache(l);
         if (op as u32) == SIFT_COL_CMP_EQ {
@@ -529,5 +490,4 @@ pub(super) unsafe fn dict_places(
         }
     }
 }
-
 pub use super::dict_search_exports::*;

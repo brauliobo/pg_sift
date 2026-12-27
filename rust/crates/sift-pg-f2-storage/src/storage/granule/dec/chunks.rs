@@ -1,9 +1,5 @@
-//! Submodule `chunks` of `granule_dec_ffi`.
-
 use super::*;
-
 pub(crate) fn chunk_close_impl(c: &mut CChunk) {
-    // SAFETY: pointers in `c` were allocated by `scope_alloc` when corresponding `OWN_*` bit is set.
     unsafe {
         if (c.owned & SIFT_CHUNK_OWN_EXC) != 0 {
             scope_free(c.exc.cast_mut());
@@ -17,7 +13,6 @@ pub(crate) fn chunk_close_impl(c: &mut CChunk) {
     }
     c.owned = 0;
 }
-
 #[inline]
 fn strs_borrow_raw(c: &CChunk) -> bool {
     matches!(
@@ -30,21 +25,18 @@ fn strs_borrow_raw(c: &CChunk) -> bool {
             | SIFT_CENC_STR_PROMO
     )
 }
-
 pub(crate) fn chunk_release_strs_impl(c: &mut CChunk) {
     if strs_borrow_raw(c) {
         c.owned &= !SIFT_CHUNK_OWN_RAW;
     }
     chunk_close_impl(c);
 }
-
 pub(crate) fn chunk_rank_advance_impl(
     c: &CChunk,
     cur_word: &mut c_int,
     cur_rank: &mut c_int,
     target_row: c_int,
 ) -> c_int {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rf = &*c.ref_;
         if (rf.flags & SIFT_CHUNK_ALL_NULL) != 0 {
@@ -87,13 +79,10 @@ pub(crate) fn chunk_rank_advance_impl(
         *cur_rank + (tail & ((1u64 << rem) - 1)).count_ones() as c_int
     }
 }
-
 pub(crate) fn chunk_rank_impl(c: &CChunk, row: c_int) -> c_int {
-    let mut w = 0;
-    let mut r = 0;
+    let (mut w, mut r) = (0, 0);
     chunk_rank_advance_impl(c, &mut w, &mut r, row)
 }
-
 pub(super) fn chunk_validity_len_impl(rf: &CChunkRef, nrows: c_int) -> Result<u32, SiftError> {
     if (rf.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) != 0 {
         return Ok(0);
@@ -107,11 +96,9 @@ pub(super) fn chunk_validity_len_impl(rf: &CChunkRef, nrows: c_int) -> Result<u3
     }
     Ok(maxalign(((nrows + 7) / 8) as usize) as u32)
 }
-
 fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut n: u16 = 0;
+        let mut n = 0u16;
         let mut tmp = [0u16; SIFT_VEC_LEN + SIFT_SEL_SLACK];
         let mut words = [0u64; SIFT_VEC_WORDS];
         let mut base = 0;
@@ -120,13 +107,11 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
             let nw = ((chunk as usize) + 63) >> 6;
             words[nw - 1] = 0;
             let copy_bytes = ((chunk as usize) + 7) >> 3;
-
             ptr::copy_nonoverlapping(
                 bm.add((base >> 3) as usize),
                 words.as_mut_ptr().cast::<u8>(),
                 copy_bytes,
             );
-
             if (chunk & 63) != 0 {
                 words[nw - 1] &= (1u64 << (chunk & 63)) - 1;
             }
@@ -143,7 +128,6 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
         n
     }
 }
-
 pub(super) fn chunk_nonnull_rows_impl(
     rf: &CChunkRef,
     p: *const c_char,
@@ -152,7 +136,6 @@ pub(super) fn chunk_nonnull_rows_impl(
     out: *mut u16,
     cap: u16,
 ) -> Result<u16, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if (rf.flags & SIFT_CHUNK_ALL_NULL) != 0 {
             return Ok(0);
@@ -184,17 +167,13 @@ pub(super) fn chunk_nonnull_rows_impl(
                 out.cast::<u8>(),
                 2 * rf.nnonnull as usize,
             );
-
             return Ok(rf.nnonnull as u16);
         }
         if (rf.enc & SIFT_ENC_NULL_SPARSE) != 0 {
-            let nnull = nrows - rf.nnonnull as c_int;
-            let mut i = 0;
-            let mut n: u16 = 0;
+            let (nnull, mut i, mut n) = (nrows - rf.nnonnull as c_int, 0, 0u16);
             for r in 0..nrows {
                 let null_row = if i < nnull {
                     let mut rb = [0u8; 2];
-
                     ptr::copy_nonoverlapping(
                         p.cast::<u8>().add(2 + 2 * i as usize),
                         rb.as_mut_ptr(),
@@ -216,26 +195,24 @@ pub(super) fn chunk_nonnull_rows_impl(
         Ok(rows_of_bitmap(p.cast::<u8>(), nrows, out, cap))
     }
 }
-
 pub(super) fn checked_non_elem_chunk_ref<'a>(
     v: &'a CGranuleView,
     col: c_int,
     oob_msg: &str,
     elem_msg: &str,
 ) -> Result<&'a CChunkRef, SiftError> {
-    // SAFETY: `v.hdr` is valid.
-    let hdr = unsafe { &*v.hdr };
-    if col < 0 || col + 1 >= hdr.nchunks as c_int {
-        return Err(corrupt_err(oob_msg.to_owned()));
+    unsafe {
+        let hdr = &*v.hdr;
+        if col < 0 || col + 1 >= hdr.nchunks as c_int {
+            return Err(corrupt_err(oob_msg.to_owned()));
+        }
+        let rf = &*view_hdr_chunks(v).add((col + 1) as usize);
+        if (rf.flags & SIFT_CHUNK_ELEMS) != 0 {
+            return Err(corrupt_err(elem_msg.to_owned()));
+        }
+        Ok(rf)
     }
-    // SAFETY: `col + 1 < hdr.nchunks`.
-    let rf = unsafe { &*view_hdr_chunks(v).add((col + 1) as usize) };
-    if (rf.flags & SIFT_CHUNK_ELEMS) != 0 {
-        return Err(corrupt_err(elem_msg.to_owned()));
-    }
-    Ok(rf)
 }
-
 pub(crate) fn granule_nonnull_rows_impl(
     v: &CGranuleView,
     col: c_int,
@@ -248,7 +225,6 @@ pub(crate) fn granule_nonnull_rows_impl(
         &format!("sift: column {col} is not in the granule"),
         &format!("sift: column {col} holds elements, which have no row of their own"),
     )?;
-    // SAFETY: `v.hdr` is valid.
     let hdr = unsafe { &*v.hdr };
     if (rf.flags & SIFT_CHUNK_COMPRESSED) == 0 {
         let p = chunk_ptr_checked(v, col + 1)?;
@@ -266,9 +242,7 @@ pub(crate) fn granule_nonnull_rows_impl(
     chunk_close_impl(&mut c);
     res
 }
-
 pub(crate) fn chunk_exc_mask_impl(c: &CChunk) -> Result<*const u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h = &*c.exc;
         if (h.flags & SIFT_EXC_MASKED) != 0 {
@@ -283,14 +257,12 @@ pub(crate) fn chunk_exc_mask_impl(c: &CChunk) -> Result<*const u64, SiftError> {
         Ok(mask.cast_const())
     }
 }
-
 pub(super) fn unsupported_enc(enc: u16) -> SiftError {
     unsupported_err(
         format!("sift: chunk encoding {enc} is not supported by this build"),
         "Upgrade pg_sift, or REINDEX the index with this version.",
     )
 }
-
 pub(super) fn values_hold(c: &CChunk, k0: i64, k1: i64) -> Result<c_int, SiftError> {
     if k0 < 0 || k1 < k0 || k1 > c.nnonnull as i64 {
         return Err(corrupt_err(format!(
@@ -300,7 +272,6 @@ pub(super) fn values_hold(c: &CChunk, k0: i64, k1: i64) -> Result<c_int, SiftErr
     }
     Ok((k1 - k0) as c_int)
 }
-
 pub(crate) fn cc_blob_open_impl(
     p: *const c_char,
     avail: u32,
@@ -311,19 +282,16 @@ pub(crate) fn cc_blob_open_impl(
     if let Some(w) = whole {
         *w = 8 + maxalign(len as usize) as u32;
     }
-    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: `p + 8` has `len` bytes verified by `blob_len`.
-        unsafe { sift_r3_cc_open_rows_try(p.cast::<u8>().add(8), len as usize, nvals, output, eb) }
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_cc_open_rows_try(p.cast::<u8>().add(8), len as usize, nvals, output, eb)
     })
 }
-
 pub(crate) fn cc_blob_open_stack<'a>(
     p: *const c_char,
     avail: u32,
     nvals: u32,
 ) -> Result<sift_codec::CcChunk<'a>, SiftError> {
     let len = blob_len(p, avail, "a coded chunk")? as usize;
-    // SAFETY: `blob_len` verified `8 + len <= avail`.
     let raw = unsafe { slice::from_raw_parts(p.cast::<u8>().add(8), len) };
     let chunk = sift_codec::CcChunk::open(raw, false, &crate::c::CAbiHost)?;
     if chunk.nrows() != nvals {
@@ -335,7 +303,6 @@ pub(crate) fn cc_blob_open_stack<'a>(
     }
     Ok(chunk)
 }
-
 fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'a>>, SiftError> {
     if chunk_framed(c) {
         return Ok(None);
@@ -347,7 +314,6 @@ fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'
         _ => return Ok(None),
     };
     body_holds(c, skip as u64)?;
-    // SAFETY: `skip <= c.body_len`.
     let cc = cc_blob_open_stack(
         unsafe { c.body.add(skip as usize) },
         c.body_len - skip,
@@ -355,7 +321,6 @@ fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'
     )?;
     Ok(Some(cc))
 }
-
 pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut c_void, SiftError> {
     if chunk_framed(c) {
         return Ok(ptr::null_mut());
@@ -367,7 +332,6 @@ pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut c_void, SiftError> {
         _ => return Ok(ptr::null_mut()),
     };
     body_holds(c, skip as u64)?;
-    // SAFETY: `skip <= c.body_len`.
     cc_blob_open_impl(
         unsafe { c.body.add(skip as usize) },
         c.body_len - skip,
@@ -375,14 +339,12 @@ pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut c_void, SiftError> {
         None,
     )
 }
-
 pub(crate) fn chunk_ints_impl(
     c: &CChunk,
     k0: c_int,
     k1: c_int,
     out: *mut i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = values_hold(c, k0 as i64, k1 as i64)?;
         match c.enc {
@@ -426,7 +388,6 @@ pub(crate) fn chunk_ints_impl(
                 body_holds(c, (k1 as u64).div_ceil(8))?;
                 for i in 0..n as usize {
                     let bit = k0 as usize + i;
-
                     let b = *c.body.cast::<u8>().add(bit >> 3);
                     *out.add(i) = ((b >> (bit & 7)) & 1) as i64;
                 }
@@ -449,14 +410,12 @@ pub(crate) fn chunk_ints_impl(
         }
     }
 }
-
 pub(crate) fn chunk_ints_sel_impl(
     c: &CChunk,
     idx: *const u32,
     m: c_int,
     out: *mut i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if matches!(
             c.enc,
@@ -486,14 +445,12 @@ pub(crate) fn chunk_ints_sel_impl(
         Ok(())
     }
 }
-
 pub(crate) fn chunk_f8_impl(
     c: &CChunk,
     k0: c_int,
     k1: c_int,
     out: *mut f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = values_hold(c, k0 as i64, k1 as i64)?;
         match c.enc {
@@ -528,7 +485,6 @@ pub(crate) fn chunk_f8_impl(
                     sift_rs_frames_f8(c, k0, k1, out)
                 } else {
                     body_holds(c, (c.nnonnull as u64) * 8)?;
-
                     sift_f2d_gran_bss_decode_f8(
                         c.body.cast::<u8>(),
                         c.nnonnull as u32,
@@ -536,7 +492,6 @@ pub(crate) fn chunk_f8_impl(
                         n as u32,
                         out,
                     );
-
                     Ok(())
                 }
             }
@@ -544,10 +499,8 @@ pub(crate) fn chunk_f8_impl(
         }
     }
 }
-
 fn open_alp_rd(c: &CChunk) -> Result<CAlpRd, SiftError> {
     let mut rd = CAlpRd::default();
-    // SAFETY: `c` is valid; `rd` is initialized by `sift_rs_alp_rd_open`.
     unsafe {
         sift_rs_alp_rd_open(
             c.body.cast::<u8>(),
@@ -558,7 +511,6 @@ fn open_alp_rd(c: &CChunk) -> Result<CAlpRd, SiftError> {
     }?;
     Ok(rd)
 }
-
 fn decode_f8_alp_family(
     c: &CChunk,
     _out: *mut f64,
@@ -571,14 +523,12 @@ fn decode_f8_alp_family(
         decode(None)
     }
 }
-
 pub(crate) fn chunk_f8_sel_impl(
     c: &CChunk,
     idx: *const u32,
     m: c_int,
     out: *mut f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match c.enc {
             SIFT_CENC_ALP_RD => {
@@ -616,22 +566,20 @@ pub(crate) fn chunk_f8_sel_impl(
         }
     }
 }
-
 pub(super) fn part_dict(c: &CChunk, kind: c_int) -> Result<&'static CGranulePartDict, SiftError> {
-    let pd = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-        // SAFETY: `sift_r3_granule_part_dict_try` wraps `sift_granule_part_dict` in `f2d_gran_run`.
-        unsafe { sift_r3_granule_part_dict_try(c.view, c.idx - 1, kind, output, eb) }
-    })?;
-    if pd.is_null() {
-        return Err(corrupt_err(format!(
-            "sift: column {} is coded by a dictionary of its part, which the part does not have",
-            c.idx - 1
-        )));
+    unsafe {
+        let pd = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            sift_r3_granule_part_dict_try(c.view, c.idx - 1, kind, output, eb)
+        })?;
+        if pd.is_null() {
+            return Err(corrupt_err(format!(
+                "sift: column {} is coded by a dictionary of its part, which the part does not have",
+                c.idx - 1
+            )));
+        }
+        Ok(&*pd)
     }
-    // SAFETY: `pd` lives for the duration of the part / granule view.
-    Ok(unsafe { &*pd })
 }
-
 pub(super) fn block_strs(
     p: *const c_char,
     avail: u32,
@@ -639,32 +587,28 @@ pub(super) fn block_strs(
     ddict: *const c_void,
 ) -> Result<(*mut u32, *mut c_char, u32), SiftError> {
     let len = blob_len(p, avail, "a list of strings")?;
-
-    let (off, bytes) =
-        sift_pg_base::guard::host_out((ptr::null_mut(), ptr::null_mut()), |(off, bytes), eb| {
-            // SAFETY: `p + 8` has `len` bytes verified by `blob_len`.
-            unsafe {
-                sift_r3_cc_decode_strs_dict_try(
-                    p.cast::<u8>().add(8),
-                    len as usize,
-                    n,
-                    ddict,
-                    off,
-                    bytes,
-                    eb,
-                )
-            }
-        })?;
+    let (off, bytes) = sift_pg_base::guard::host_out(
+        (ptr::null_mut(), ptr::null_mut()),
+        |(off, bytes), eb| unsafe {
+            sift_r3_cc_decode_strs_dict_try(
+                p.cast::<u8>().add(8),
+                len as usize,
+                n,
+                ddict,
+                off,
+                bytes,
+                eb,
+            )
+        },
+    )?;
     Ok((off, bytes, 8 + maxalign(len as usize) as u32))
 }
-
 pub(crate) fn chunk_dict_impl(
     c: &CChunk,
     d: &mut CGranuleDict,
     codes: &mut *const c_char,
     codes_len: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rf = &*c.ref_;
         if (rf.enc & SIFT_ENC_PART_DICT) != 0 {

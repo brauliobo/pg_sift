@@ -1,74 +1,59 @@
-//! Thin C-ABI shims bridging `src/col/f2/tier/cache_io.c` to
-//! `#![forbid(unsafe_code)]` `sift-f2-tier::cache_engine` and `sift-f2-tier::cache`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
-use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
-use std::os::unix::io::AsRawFd;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use sift_f2_tier::cache::{chunk_bytes_of, chunk_shard, format_chunk_path};
-use sift_f2_tier::cache_engine::{CHUNK_TRAILER_LEN, ChunkKey, StagedChunks, copy_slice_into};
-use sift_f2_tier::crypto::crc32c_extend;
-use sift_f2_tier::nvmeseg::{CHUNK_MAGIC, ChunkTrailer};
-use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
-use sift_host::SiftError;
-
-use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
-use crate::f2::storage::tier::obj::SiftTierPartRefC;
-use crate::guard::opt_slice_mut;
-
 use crate::f2::storage::tier::cache::{
     AcquireExternalFD, CSiftTierCache, ReleaseExternalFD, TierCacheHost, adopt_peer, c_dir_str,
     check_interrupts, drop_entry, evict_down_to, evict_for_quota, fc_shm_unpin_unlink, host_mut,
     publish_entry, record_fetched, sift_fc_shm_pin_loc, sift_fc_shm_remove,
     sift_tier_cache_quota_add, sync_stats,
 };
+use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
 use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
 use crate::f2::storage::tier::nvmeseg::{
     CFcLoc, nvme_read_chunk_rs, nvme_store_chunk_rs, pread_exact,
 };
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::upload::CTierReadStage;
-
+use crate::guard::opt_slice_mut;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
+use sift_f2_tier::cache::{chunk_bytes_of, chunk_shard, format_chunk_path};
+use sift_f2_tier::cache_engine::{CHUNK_TRAILER_LEN, ChunkKey, StagedChunks, copy_slice_into};
+use sift_f2_tier::crypto::crc32c_extend;
+use sift_f2_tier::nvmeseg::{CHUNK_MAGIC, ChunkTrailer};
+use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
+use sift_host::SiftError;
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::io::AsRawFd;
+use std::time::{SystemTime, UNIX_EPOCH};
 const ENOSPC: i32 = 28;
 const EDQUOT: i32 = 122;
-
 static CHK_TMP_SERIAL: AtomicU32 = AtomicU32::new(0);
-
 pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_be_has_get_batch;
 use crate::f2::storage::tier::policy::op_dispatch::{sift_r3_be_get_batch_try, sift_r3_be_get_try};
-
 unsafe extern "C" {
     fn futimens(fd: c_int, times: *const c_void) -> c_int;
 }
-
 struct ShmPinGuard {
     dir_hash: u64,
     key: ChunkKey,
 }
-
 impl Drop for ShmPinGuard {
     fn drop(&mut self) {
         fc_shm_unpin_unlink(self.dir_hash, self.key.0, self.key.1, self.key.2);
     }
 }
-
 fn now_unix_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
 }
-
 pub(crate) fn ensure_chunk_fd(
     c: &CSiftTierCache,
     host: &mut TierCacheHost,
     key: ChunkKey,
     scratch: &mut Vec<u8>,
 ) -> Option<usize> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if let Some((slot_idx, _)) = host.engine.find_fd(key) {
             return Some(slot_idx);
@@ -126,7 +111,6 @@ pub(crate) fn ensure_chunk_fd(
         Some(slot_idx)
     }
 }
-
 pub(crate) fn serve_hit(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
@@ -135,7 +119,6 @@ pub(crate) fn serve_hit(
     dst: &mut [u8],
     scratch: &mut Vec<u8>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let Some(e) = host.engine.find(key).copied() else {
             return Ok(false);
@@ -165,7 +148,6 @@ pub(crate) fn serve_hit(
             sync_stats(c, &host.engine);
             return Ok(true);
         }
-
         let pinned =
             c.use_shm && sift_fc_shm_pin_loc(c.dir_hash, key.0, key.1, key.2, ptr::null_mut());
         let _guard = pinned.then_some(ShmPinGuard {
@@ -200,7 +182,6 @@ pub(crate) fn serve_hit(
         Ok(true)
     }
 }
-
 fn write_chunk_file(tmp: &str, path: &str, payload: &[u8], trailer: [u8; 8]) -> Result<(), i32> {
     let mut f = OpenOptions::new()
         .write(true)
@@ -220,7 +201,6 @@ fn write_chunk_file(tmp: &str, path: &str, payload: &[u8], trailer: [u8; 8]) -> 
     }
     Ok(())
 }
-
 pub(crate) fn store_chunk(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
@@ -248,7 +228,6 @@ pub(crate) fn store_chunk(
         }
         return Ok(true);
     }
-
     evict_for_quota(c, host, u64::from(bytes) + CHUNK_TRAILER_LEN, true)?;
     let dir = c_dir_str(&c.dir);
     let sh = chunk_shard(key.0, key.1, key.2);
@@ -276,7 +255,6 @@ pub(crate) fn store_chunk(
         return Ok(false);
     }
     if !existed && host.engine.find(key).is_none() {
-        // SAFETY: non-throwing DSM quota update.
         unsafe { sift_tier_cache_quota_add(c, (u64::from(bytes) + CHUNK_TRAILER_LEN) as i64) };
     }
     let ent = {
@@ -290,7 +268,6 @@ pub(crate) fn store_chunk(
     }
     Ok(true)
 }
-
 pub(crate) fn lookup_chunk(
     c: &mut CSiftTierCache,
     host: &mut TierCacheHost,
@@ -305,7 +282,6 @@ pub(crate) fn lookup_chunk(
     }
     if c.use_shm {
         let mut loc = CFcLoc::default();
-        // SAFETY: non-throwing SHM pin.
         if unsafe { sift_fc_shm_pin_loc(c.dir_hash, hi, lo, idx, &mut loc) } {
             let adopted = {
                 let _guard = ShmPinGuard {
@@ -343,12 +319,10 @@ pub(crate) fn lookup_chunk(
     let cb = chunk_bytes_of(c.chunk_bytes, byte_len, idx);
     Ok(adopt_peer(c, host, hi, lo, idx, cb))
 }
-
 pub(crate) unsafe fn stage_push(stage: *mut CTierReadStage, idx: u32, piece: &[u8]) {
     if stage.is_null() {
         return;
     }
-    // SAFETY: `stage` is valid; `_a` holds an owned `Box<StagedChunks>` (or 0 if uninitialized).
     unsafe {
         let rs_ptr = if (*stage)._a == 0 {
             let b = Box::into_raw(Box::new(StagedChunks::default()));
@@ -361,12 +335,10 @@ pub(crate) unsafe fn stage_push(stage: *mut CTierReadStage, idx: u32, piece: &[u
         (*stage).had_miss = true;
     }
 }
-
 unsafe fn stage_take(stage: *mut CTierReadStage) -> Option<Box<StagedChunks>> {
     if stage.is_null() {
         return None;
     }
-    // SAFETY: `stage` is valid; `_a` is either 0 or a `Box<StagedChunks>` created by `stage_push`.
     unsafe {
         let raw = (*stage)._a as usize as *mut StagedChunks;
         *stage = CTierReadStage::default();
@@ -377,7 +349,6 @@ unsafe fn stage_take(stage: *mut CTierReadStage) -> Option<Box<StagedChunks>> {
         }
     }
 }
-
 pub(crate) fn be_get(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -385,47 +356,34 @@ pub(crate) fn be_get(
     dst: &mut [u8],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-        // SAFETY: trampoline runs `be->ops->get` inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_be_get_try(
-                be,
-                key,
-                off,
-                dst.len() as u64,
-                dst.as_mut_ptr().cast::<c_void>(),
-                tier_err,
-                output,
-                eb,
-            )
-        }
+    sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| unsafe {
+        sift_r3_be_get_try(
+            be,
+            key,
+            off,
+            dst.len() as u64,
+            dst.as_mut_ptr().cast::<c_void>(),
+            tier_err,
+            output,
+            eb,
+        )
     })
 }
-
 pub(crate) fn be_get_batch(
     be: *mut CTierBackend,
     gets: &[CTierRangeGet],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-        // SAFETY: trampoline runs `be->ops->get_batch` inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_be_get_batch_try(be, gets.as_ptr(), gets.len() as c_int, tier_err, output, eb)
-        }
+    sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| unsafe {
+        sift_r3_be_get_batch_try(be, gets.as_ptr(), gets.len() as c_int, tier_err, output, eb)
     })
 }
-
-/// Removes all cached chunks overlapping `[off, off + len)` for `ref_p`.
-///
-/// # Safety
-/// `c` and `ref_p` must be valid.
 pub(crate) unsafe fn sift_rs_tier_cache_forget(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
     off: u64,
     len: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `c` and `ref_p` are valid per caller contract.
     let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
     let keys = host
         .engine
@@ -435,40 +393,30 @@ pub(crate) unsafe fn sift_rs_tier_cache_forget(
     }
     Ok(())
 }
-
-/// Commits all staged chunks in `stage` into the cache and releases `stage`.
-///
-/// # Safety
-/// `c`, `ref_p`, and `stage` must be valid.
 pub(crate) unsafe fn sift_rs_tier_cache_stage_commit(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
     stage: *mut CTierReadStage,
 ) -> Result<(), SiftError> {
-    // SAFETY: `c`, `ref_p`, and `stage` are valid per caller contract.
-    let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
-    // SAFETY: reclaims Rust-owned stage box if present.
-    let Some(staged) = (unsafe { stage_take(stage) }) else {
-        return Ok(());
-    };
-    let mut committed = 0u64;
-    for (idx, data) in &staged.chunks {
-        let key = (r.obj_hash[0], r.obj_hash[1], *idx);
-        if host.engine.find(key).is_none() {
-            let _ = store_chunk(cache, host, key, data)?;
-            committed = committed.saturating_add(data.len() as u64);
+    unsafe {
+        let (cache, host, r) = (&mut *c, host_mut(c), &*ref_p);
+        let Some(staged) = stage_take(stage) else {
+            return Ok(());
+        };
+        let mut committed = 0u64;
+        for (idx, data) in &staged.chunks {
+            let key = (r.obj_hash[0], r.obj_hash[1], *idx);
+            if host.engine.find(key).is_none() {
+                let _ = store_chunk(cache, host, key, data)?;
+                committed = committed.saturating_add(data.len() as u64);
+            }
         }
+        if committed > 0 {
+            record_fetched(cache, host, committed)?;
+        }
+        Ok(())
     }
-    if committed > 0 {
-        record_fetched(cache, host, committed)?;
-    }
-    Ok(())
 }
-
-/// Aborts `stage`, frees staged chunks, and forgets `[off, off + len)`.
-///
-/// # Safety
-/// `c`, `ref_p`, and `stage` must be valid.
 pub(crate) unsafe fn sift_rs_tier_cache_stage_abort(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
@@ -476,25 +424,20 @@ pub(crate) unsafe fn sift_rs_tier_cache_stage_abort(
     off: u64,
     len: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: frees Rust-owned stage box if present.
-    let _ = unsafe { stage_take(stage) };
-    if len > 0 {
-        // SAFETY: `c` and `ref_p` are valid.
-        let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
-        let keys = host
-            .engine
-            .forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
-        for k in keys {
-            drop_entry(cache, host, k);
+    unsafe {
+        let _ = stage_take(stage);
+        if len > 0 {
+            let (cache, host, r) = (&mut *c, host_mut(c), &*ref_p);
+            let keys = host
+                .engine
+                .forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
+            for k in keys {
+                drop_entry(cache, host, k);
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Computes `sift_tier_cache_slot_gen` for `[off, off + len)`.
-///
-/// # Safety
-/// `c`, `ref_p`, and `gen_out` must be valid.
 pub(crate) unsafe fn sift_rs_tier_cache_slot_gen(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
@@ -502,20 +445,15 @@ pub(crate) unsafe fn sift_rs_tier_cache_slot_gen(
     len: u64,
     gen_out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: `c` and `ref_p` are valid.
-    let (host, r) = unsafe { (host_mut(c), &*ref_p) };
-    let fp = host
-        .engine
-        .slot_gen(r.obj_hash[0], r.obj_hash[1], r.byte_len, off, len);
-    // SAFETY: `gen_out` is writable.
-    unsafe { gen_out.write(fp) };
-    Ok(())
+    unsafe {
+        let (host, r) = (host_mut(c), &*ref_p);
+        let fp = host
+            .engine
+            .slot_gen(r.obj_hash[0], r.obj_hash[1], r.byte_len, off, len);
+        gen_out.write(fp);
+        Ok(())
+    }
 }
-
-/// Returns whether all chunks covering `[off, off + len)` are present locally.
-///
-/// # Safety
-/// `c`, `ref_p`, and `has_out` must be valid.
 pub(crate) unsafe fn sift_rs_tier_cache_has_range(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
@@ -523,7 +461,6 @@ pub(crate) unsafe fn sift_rs_tier_cache_has_range(
     len: u64,
     has_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if len == 0 {
             has_out.write(true);
@@ -551,11 +488,6 @@ pub(crate) unsafe fn sift_rs_tier_cache_has_range(
         Ok(())
     }
 }
-
-/// Reads `[off, off + len)` through the local cache (staged when `stage != NULL`).
-///
-/// # Safety
-/// All pointers must be valid per `sift_tier_cache_read_staged` contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_cache_read(
     c: *mut CSiftTierCache,
@@ -569,7 +501,6 @@ pub(crate) unsafe fn sift_rs_tier_cache_read(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         rc_out.write(SIFT_TIER_OK);
         if len == 0 {
@@ -599,10 +530,8 @@ pub(crate) unsafe fn sift_rs_tier_cache_read(
         let cb64 = u64::from(cache.chunk_bytes);
         let first = (off / cb64) as u32;
         let last = ((end_off - 1) / cb64) as u32;
-        let mut scratch = Vec::new();
-        let mut run = Vec::new();
-        let mut rc = SIFT_TIER_OK;
-        let mut i = first;
+        let (mut scratch, mut run) = (Vec::new(), Vec::new());
+        let (mut rc, mut i) = (SIFT_TIER_OK, first);
         while i <= last && rc == SIFT_TIER_OK {
             check_interrupts()?;
             if lookup_chunk(cache, host, hi, lo, r.byte_len, i)? {

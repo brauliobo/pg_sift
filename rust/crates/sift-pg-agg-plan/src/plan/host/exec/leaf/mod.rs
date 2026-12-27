@@ -1,25 +1,16 @@
-//! Rust handlers for slimmed `agg_plan_pg_executor.c` ops `407` (`ap_e_s1_gen`) and
-//! `408 sub 0..=3` (`BufFile`, `TupleDesc/Exec`, `PlanState/Relation`, `SiftStarLazy/FirstRow/Pipe`).
-
 pub(crate) mod lazy;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use crate::plan::host::inlines::read_fields;
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{p2u, u2p};
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, node_tags, struct_size,
 };
 use crate::plan::host::fields::*;
-
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::{inspect, invoke, pg};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 #[repr(C, align(16))]
 #[derive(Debug)]
 pub struct ApStrView2 {
@@ -27,7 +18,6 @@ pub struct ApStrView2 {
     prefix: [u8; 4],
     u: u64,
 }
-
 #[inline]
 pub fn strview_bytes(sv: &ApStrView2) -> *const c_void {
     if sv.len <= 12 {
@@ -36,46 +26,24 @@ pub fn strview_bytes(sv: &ApStrView2) -> *const c_void {
         sv.u as usize as *const c_void
     }
 }
-
 use crate::hooks::sift_agg_exec_detach_bypassed;
+use crate::plan::host::externs::{
+    CreateStandaloneExprContext, ExecInitQual, ScanKeyInit, index_getnext_slot, index_rescan,
+};
 use crate::plan::node::datum::sift_agg_result_put;
-use crate::plan::order::bsort_cursor::sift_bsort_begin_raw;
-use crate::plan::order::bsort_cursor::sift_bsort_begin_tuple;
-use crate::plan::order::bsort_cursor::sift_bsort_next_raw;
+use crate::plan::order::bsort_cursor::{
+    sift_bsort_begin_raw, sift_bsort_begin_tuple, sift_bsort_next_raw,
+};
 use crate::plan::pb::misc::sift_agg_cut_of;
 use crate::plan::scope::route_plan::sift_agg_route_keys;
 use crate::plan::scope::scan_shell::sift_star_put_cell;
-
-use crate::plan::host::externs::CreateStandaloneExprContext;
-use crate::plan::host::externs::ExecInitQual;
-use crate::plan::host::externs::ScanKeyInit;
-use crate::plan::host::externs::index_getnext_slot;
-use crate::plan::host::externs::index_rescan;
-use sift_pg_agg_abi::externs::BufFileClose;
-use sift_pg_agg_abi::externs::BufFileReadExact;
-use sift_pg_agg_abi::externs::BufFileSeek;
-use sift_pg_agg_abi::externs::BufFileWrite;
-use sift_pg_agg_abi::externs::CreateExprContext;
-use sift_pg_agg_abi::externs::ExecDropSingleTupleTableSlot;
-use sift_pg_agg_abi::externs::FreeExprContext;
-use sift_pg_agg_abi::externs::FunctionCall2Coll;
-use sift_pg_agg_abi::externs::GetActiveSnapshot;
-use sift_pg_agg_abi::externs::MemoryContextDelete;
-use sift_pg_agg_abi::externs::RelationGetNumberOfBlocksInFork;
-use sift_pg_agg_abi::externs::TupleDescInitEntry;
-use sift_pg_agg_abi::externs::TupleDescInitEntryCollation;
-use sift_pg_agg_abi::externs::cstring_to_text_with_len;
-use sift_pg_agg_abi::externs::index_close;
-use sift_pg_agg_abi::externs::index_endscan;
-use sift_pg_agg_abi::externs::table_slot_create;
-use sift_pg_agg_abi::externs::try_index_open;
-
-use sift_pg_agg_abi::externs::ActiveSnapshotSet;
-use sift_pg_agg_abi::externs::BufFileCreateTemp;
-use sift_pg_agg_abi::externs::BufFileTell;
-use sift_pg_agg_abi::externs::check_enable_rls;
-use sift_pg_agg_abi::externs::fmgr_info_cxt;
-
+use sift_pg_agg_abi::externs::{
+    ActiveSnapshotSet, BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell,
+    BufFileWrite, CreateExprContext, ExecDropSingleTupleTableSlot, FreeExprContext,
+    FunctionCall2Coll, GetActiveSnapshot, MemoryContextDelete, RelationGetNumberOfBlocksInFork,
+    TupleDescInitEntry, TupleDescInitEntryCollation, check_enable_rls, cstring_to_text_with_len,
+    fmgr_info_cxt, index_close, index_endscan, table_slot_create, try_index_open,
+};
 unsafe extern "C" {
     pub fn CreateTupleDescCopy(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;
     pub fn ExecTypeFromTL(tl: *mut c_void) -> *mut c_void;
@@ -92,7 +60,6 @@ unsafe extern "C" {
     pub fn PrepareSortSupportFromOrderingOp(op: u32, ssup: *mut c_void);
     pub fn getRTEPermissionInfo(list: *mut c_void, rte: *mut c_void) -> *mut c_void;
 }
-
 pub fn star_build(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     let ga = a.p[1];
@@ -166,7 +133,6 @@ pub fn star_build(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
     }
 }
-
 pub fn star_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     let [p0, p1, p2, p3] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];

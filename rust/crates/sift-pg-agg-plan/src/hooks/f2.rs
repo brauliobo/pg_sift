@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: f2.
-
 crate::agg_plan_hooks! {
     f2: F2Hooks;
     [unsafe extern "C" ] unsafe fn sift_agg_price_preagg(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, base: u32, spec: *mut core::ffi::c_void, scan: *const core::ffi::c_void, groups: f64, input_rows: f64, path: *mut core::ffi::c_void, scale_out: *mut f64) -> f64;

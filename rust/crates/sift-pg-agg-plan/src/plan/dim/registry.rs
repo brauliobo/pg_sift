@@ -1,44 +1,31 @@
-//! Backend-local dimension cache registry (`sift_agg_vexpr::dim_cache_ops`)
-//! used directly by `agg::plan::node::{dim_cache, dim_plan, dim_keyed}`.
-
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
-use sift_agg_vexpr::dim_cache::DimCacheEntry;
-use sift_agg_vexpr::dim_cache::DimCacheRegistry;
-
+use sift_agg_vexpr::dim_cache::{DimCacheEntry, DimCacheRegistry};
 thread_local! {
     static DIM_CACHE: RefCell<DimCacheRegistry> = RefCell::new(DimCacheRegistry::new());
 }
-
-/// One `(rel_hash, index_hash)` pair tracked for syscache invalidation.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CDimHashPair {
     pub rel_hash: u32,
     pub index_hash: u32,
 }
-
 #[inline]
 pub fn expr_epoch() -> u64 {
     DIM_CACHE.with(|c| c.borrow().expr_epoch())
 }
-
 #[inline]
 pub fn type_epoch() -> u64 {
     DIM_CACHE.with(|c| c.borrow().type_epoch())
 }
-
 #[inline]
 pub fn bump_expr_epoch() -> u64 {
     DIM_CACHE.with(|c| c.borrow_mut().bump_expr_epoch())
 }
-
 #[inline]
 pub fn bump_type_epoch() -> u64 {
     DIM_CACHE.with(|c| c.borrow_mut().bump_type_epoch())
 }
-
 #[inline]
 pub fn dimcache_expr_changed_inner(
     ent_expr_epoch: u64,
@@ -50,7 +37,6 @@ pub fn dimcache_expr_changed_inner(
             .expr_changed(ent_expr_epoch, ent_type_epoch, type_sensitive)
     })
 }
-
 pub fn dimcache_inval_inner(hash: u32) -> Vec<*mut c_void> {
     DIM_CACHE.with(|c| {
         c.borrow_mut()
@@ -60,7 +46,6 @@ pub fn dimcache_inval_inner(hash: u32) -> Vec<*mut c_void> {
             .collect()
     })
 }
-
 pub fn dimcache_find_live_inner(key: &str) -> *mut c_void {
     DIM_CACHE.with(|c| {
         c.borrow()
@@ -68,7 +53,6 @@ pub fn dimcache_find_live_inner(key: &str) -> *mut c_void {
             .map_or(ptr::null_mut(), |p| p as *mut c_void)
     })
 }
-
 pub fn dimcache_retire_key_inner(key: &str) -> (Vec<*mut c_void>, Vec<*mut c_void>) {
     let (dead, drops) = DIM_CACHE.with(|c| c.borrow_mut().retire_by_key(key));
     (
@@ -76,7 +60,6 @@ pub fn dimcache_retire_key_inner(key: &str) -> (Vec<*mut c_void>, Vec<*mut c_voi
         drops.into_iter().map(|p| p as *mut c_void).collect(),
     )
 }
-
 pub fn dimcache_publish_inner(
     ent_ptr: *mut c_void,
     cx_ptr: *mut c_void,
@@ -98,12 +81,10 @@ pub fn dimcache_publish_inner(
         });
     });
 }
-
 #[inline]
 pub fn dimcache_pin_inner(ent_ptr: *mut c_void, tick: u64) -> c_int {
     DIM_CACHE.with(|c| c.borrow_mut().pin(ent_ptr as usize, tick).unwrap_or(0) as c_int)
 }
-
 #[inline]
 pub fn dimcache_unpin_inner(
     ent_ptr: *mut c_void,
@@ -115,12 +96,10 @@ pub fn dimcache_unpin_inner(
     *pins_out = pins as i32;
     drop_cx.map_or(ptr::null_mut(), |cx| cx as *mut c_void)
 }
-
 #[inline]
 pub fn dimcache_oldest_inner() -> u64 {
     DIM_CACHE.with(|c| c.borrow().oldest_unpinned_used())
 }
-
 #[inline]
 pub fn dimcache_evict_one_inner() -> *mut c_void {
     DIM_CACHE.with(|c| {

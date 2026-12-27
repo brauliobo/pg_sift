@@ -1,41 +1,19 @@
-//! Thin C-ABI FFI shims for unnest path CNF/recheck, EXISTS test planning, and
-//! array/member element helpers (`src/agg/unnest/{path,exists,array_elem,members}.c`).
-
+use crate::two::plan_exports::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char};
 use core::slice;
-
-use sift_agg_exec::unnest::exists::cmp_op_from_strategies;
-use sift_agg_exec::unnest::exists::elem_null_cast_raises;
-use sift_agg_exec::unnest::exists::exists_subplan_flags_ok;
-use sift_agg_exec::unnest::exists::find_subplan_param;
-use sift_agg_exec::unnest::exists::find_test_info_idx;
-use sift_agg_exec::unnest::exists::members_cast_type_ok;
-use sift_agg_exec::unnest::exists::normalize_exists_fn;
-use sift_agg_exec::unnest::exists::outer_cmp_types_ok;
-use sift_agg_exec::unnest::exists::resolve_array_length_leaf;
-use sift_agg_exec::unnest::exists::reuse_fixed_stream_check;
-use sift_agg_exec::unnest::exists::select_elems_leaf_type;
-use sift_agg_exec::unnest::exists::test_need_code;
-use sift_agg_exec::unnest::exists::unnest_exists_cost;
-use sift_agg_exec::unnest::path::PathAtomSpec;
-use sift_agg_exec::unnest::path::PathExprNode;
-use sift_agg_exec::unnest::path::PathPredTerm;
-use sift_agg_exec::unnest::path::commute_cmp_op;
-use sift_agg_exec::unnest::path::compile_path_filter_cnf;
-use sift_agg_exec::unnest::path::expand_atom_clause;
-use sift_agg_exec::unnest::path::path_recheck_rows;
-use sift_agg_exec::unnest::path::validate_int_pattern;
-
-use crate::two::plan_exports::{opt_slice, opt_slice_mut};
-
-// ---- src/agg/unnest/path.c ----
-
+use sift_agg_exec::unnest::exists::{
+    cmp_op_from_strategies, elem_null_cast_raises, exists_subplan_flags_ok, find_subplan_param,
+    find_test_info_idx, members_cast_type_ok, normalize_exists_fn, outer_cmp_types_ok,
+    resolve_array_length_leaf, reuse_fixed_stream_check, select_elems_leaf_type, test_need_code,
+    unnest_exists_cost,
+};
+use sift_agg_exec::unnest::path::{
+    PathAtomSpec, PathExprNode, PathPredTerm, commute_cmp_op, compile_path_filter_cnf,
+    expand_atom_clause, path_recheck_rows, validate_int_pattern,
+};
 pub fn sift_rs_un_path_commute_op(op: i32) -> i32 {
     commute_cmp_op(op)
 }
-
-/// # Safety
-/// `atom` must be valid; `terms_out` must be writable for `max_terms` elements.
 pub unsafe fn sift_rs_un_path_expand_atom(
     atom: &PathAtomSpec,
     atom_idx: i32,
@@ -52,14 +30,10 @@ pub unsafe fn sift_rs_un_path_expand_atom(
     if terms.len() > max_terms as usize {
         return -1;
     }
-    // SAFETY: caller guarantees `terms_out` covers `max_terms`.
     let dst = unsafe { slice::from_raw_parts_mut(terms_out, terms.len()) };
     dst.copy_from_slice(&terms);
     terms.len() as i32
 }
-
-/// # Safety
-/// Input arrays and output arrays must cover their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_path_compile_cnf(
     nodes: *const PathExprNode,
@@ -74,7 +48,6 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
     max_terms: i32,
     nclauses_out: &mut i32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if clause_offs_out.is_null()
             || terms_out.is_null()
@@ -108,9 +81,6 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
         true
     }
 }
-
-/// # Safety
-/// `vals` must cover `nvals`; `out` must cover `max_parts`.
 pub unsafe fn sift_rs_un_path_validate_ints(
     vals: *const i64,
     nvals: i32,
@@ -118,22 +88,19 @@ pub unsafe fn sift_rs_un_path_validate_ints(
     max_parts: i32,
     out: *mut i64,
 ) -> i32 {
-    if out.is_null() || max_parts <= 0 {
-        return -1;
+    unsafe {
+        if out.is_null() || max_parts <= 0 {
+            return -1;
+        }
+        let src = opt_slice(vals, nvals);
+        let Some(dedup) = validate_int_pattern(src, member_type, max_parts as usize) else {
+            return -1;
+        };
+        let dst = slice::from_raw_parts_mut(out, dedup.len());
+        dst.copy_from_slice(&dedup);
+        dedup.len() as i32
     }
-    // SAFETY: caller upholds pointer contract for `vals`.
-    let src = unsafe { opt_slice(vals, nvals) };
-    let Some(dedup) = validate_int_pattern(src, member_type, max_parts as usize) else {
-        return -1;
-    };
-    // SAFETY: caller guarantees `out` covers `max_parts`.
-    let dst = unsafe { slice::from_raw_parts_mut(out, dedup.len()) };
-    dst.copy_from_slice(&dedup);
-    dedup.len() as i32
 }
-
-/// # Safety
-/// `held` covers `ceil(nrows/64)` words; `offsets` covers `nrows + 1`; `values` and `valid` cover `offsets[nrows]`.
 pub unsafe fn sift_rs_un_path_recheck_rows(
     held: *mut u64,
     nrows: u32,
@@ -142,7 +109,6 @@ pub unsafe fn sift_rs_un_path_recheck_rows(
     offsets: *const u32,
     bound: f64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if held.is_null() || values.is_null() || valid.is_null() || offsets.is_null() || nrows == 0
         {
@@ -166,9 +132,6 @@ pub unsafe fn sift_rs_un_path_recheck_rows(
         path_recheck_rows(h, nrows, vals, val_bits, offs, bound);
     }
 }
-
-// ---- src/agg/unnest/{exists,array_elem,members}.c ----
-
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_un_exists_subplan_flags_ok(
     has_sub_rel: bool,
@@ -199,9 +162,6 @@ pub fn sift_rs_un_exists_subplan_flags_ok(
         has_cte_list,
     )
 }
-
-/// # Safety
-/// Strategy arrays must cover their lengths; `op_out` must be writable when non-null.
 pub unsafe fn sift_rs_un_exists_cmp_op(
     op_strats: *const i32,
     n_op: i32,
@@ -209,35 +169,27 @@ pub unsafe fn sift_rs_un_exists_cmp_op(
     n_neg: i32,
     op_out: *mut i32,
 ) -> bool {
-    // SAFETY: caller upholds pointer contracts.
-    let Some(op) = cmp_op_from_strategies(unsafe { opt_slice(op_strats, n_op) }, unsafe {
-        opt_slice(neg_strats, n_neg)
-    }) else {
-        return false;
-    };
-    // SAFETY: caller guarantees `op_out` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(op_out, op) };
-    true
+    unsafe {
+        let Some(op) =
+            cmp_op_from_strategies(opt_slice(op_strats, n_op), opt_slice(neg_strats, n_neg))
+        else {
+            return false;
+        };
+        sift_pg_base::guard::write_opt(op_out, op);
+        true
+    }
 }
-
 pub fn sift_rs_un_exists_outer_cmp_types_ok(elem_type: u32, outer_type: u32) -> bool {
     outer_cmp_types_ok(elem_type, outer_type)
 }
-
-/// # Safety
-/// `par_params` must cover `nparams` elements.
 pub unsafe fn sift_rs_un_exists_find_param(
     par_params: *const i32,
     nparams: i32,
     param_id: i32,
 ) -> i32 {
-    // SAFETY: caller upholds pointer contract.
     find_subplan_param(unsafe { opt_slice(par_params, nparams) }, param_id)
         .map_or(-1, |idx| idx as i32)
 }
-
-/// # Safety
-/// Name pointer arrays and type arrays must cover their counts; `map_out` must cover `n_one`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
     nfixed: i32,
@@ -252,7 +204,6 @@ pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
     n_one: i32,
     map_out: *mut i32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (own_ptrs, own_t, one_ptrs, one_t) = (
             opt_slice(own_names, n_own),
@@ -261,7 +212,6 @@ pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
             opt_slice(one_types, n_one),
         );
         let dst = opt_slice_mut(map_out, n_one);
-
         let mut own_b: Vec<&[u8]> = Vec::with_capacity(own_ptrs.len());
         for &p in own_ptrs {
             if p.is_null() {
@@ -281,17 +231,12 @@ pub unsafe fn sift_rs_un_exists_reuse_fixed_stream(
         )
     }
 }
-
 pub fn sift_rs_un_exists_norm_fn(fn_kind: u32) -> u32 {
     normalize_exists_fn(fn_kind)
 }
-
 pub fn sift_rs_un_exists_test_need(has_where: bool, negated: bool) -> i32 {
     test_need_code(has_where, negated)
 }
-
-/// # Safety
-/// `dims` and `ndims` must cover `ntests` elements.
 pub unsafe fn sift_rs_un_exists_find_test_idx(
     dims: *const i32,
     ndims: *const i32,
@@ -299,18 +244,16 @@ pub unsafe fn sift_rs_un_exists_find_test_idx(
     at: i32,
     by_dim: bool,
 ) -> i32 {
-    // SAFETY: caller upholds pointer contracts.
-    find_test_info_idx(
-        unsafe { opt_slice(dims, ntests) },
-        unsafe { opt_slice(ndims, ntests) },
-        at,
-        by_dim,
-    )
-    .map_or(-1, |idx| idx as i32)
+    unsafe {
+        find_test_info_idx(
+            opt_slice(dims, ntests),
+            opt_slice(ndims, ntests),
+            at,
+            by_dim,
+        )
+        .map_or(-1, |idx| idx as i32)
+    }
 }
-
-/// # Safety
-/// `test_ops` and `part_counts` must cover `ntests` elements.
 pub unsafe fn sift_rs_un_exists_cost(
     read_share: f64,
     tuples: f64,
@@ -320,17 +263,17 @@ pub unsafe fn sift_rs_un_exists_cost(
     part_counts: *const i32,
     ntests: i32,
 ) -> f64 {
-    // SAFETY: caller upholds pointer contracts.
-    unnest_exists_cost(
-        read_share,
-        tuples,
-        cpu_operator_cost,
-        inits_cost,
-        unsafe { opt_slice(test_ops, ntests) },
-        unsafe { opt_slice(part_counts, ntests) },
-    )
+    unsafe {
+        unnest_exists_cost(
+            read_share,
+            tuples,
+            cpu_operator_cost,
+            inits_cost,
+            opt_slice(test_ops, ntests),
+            opt_slice(part_counts, ntests),
+        )
+    }
 }
-
 pub fn sift_rs_un_select_elems_type(
     fn_kind: u32,
     holds_text: bool,
@@ -340,9 +283,6 @@ pub fn sift_rs_un_select_elems_type(
 ) -> u32 {
     select_elems_leaf_type(fn_kind, holds_text, holds_i2, holds_i4, holds_i8)
 }
-
-/// # Safety
-/// `index_keys`, `first_leaves`, and `is_arrlen_head` must cover `ncols` elements.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_un_resolve_length_leaf(
     is_table: bool,
@@ -355,23 +295,22 @@ pub unsafe extern "C" fn sift_rs_un_resolve_length_leaf(
     is_arrlen_head: *const bool,
     ncols: i32,
 ) -> i32 {
-    // SAFETY: caller upholds pointer contracts.
-    resolve_array_length_leaf(
-        is_table,
-        varattno,
-        elem_attno,
-        elem_group_leaf,
-        lane,
-        unsafe { opt_slice(index_keys, ncols) },
-        unsafe { opt_slice(first_leaves, ncols) },
-        unsafe { opt_slice(is_arrlen_head, ncols) },
-    )
+    unsafe {
+        resolve_array_length_leaf(
+            is_table,
+            varattno,
+            elem_attno,
+            elem_group_leaf,
+            lane,
+            opt_slice(index_keys, ncols),
+            opt_slice(first_leaves, ncols),
+            opt_slice(is_arrlen_head, ncols),
+        )
+    }
 }
-
 pub fn sift_rs_un_members_cast_type_ok(typid: u32) -> bool {
     members_cast_type_ok(typid)
 }
-
 pub fn sift_rs_un_elem_null_cast_raises(
     json_null_cast_raises: bool,
     fn_kind: u32,

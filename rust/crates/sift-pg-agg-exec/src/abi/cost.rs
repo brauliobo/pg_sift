@@ -1,5 +1,4 @@
 use sift_cost::model::CostInputs;
-
 /// C-ABI mirror of `SiftCostInputs` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -14,7 +13,6 @@ pub struct SiftCostInputs {
     pub n_ship: f64,
     pub qual_row: f64,
 }
-
 impl From<SiftCostInputs> for CostInputs {
     fn from(i: SiftCostInputs) -> Self {
         Self {
@@ -30,7 +28,6 @@ impl From<SiftCostInputs> for CostInputs {
         }
     }
 }
-
 /// C-ABI mirror of `SiftAggAggPrice` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

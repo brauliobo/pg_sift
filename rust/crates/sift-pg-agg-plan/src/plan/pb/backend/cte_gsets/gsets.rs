@@ -4,12 +4,8 @@ use super::*;
 use crate::plan::host::client::pull_vars;
 use crate::plan::host::client::{list_length, list_ptr, read};
 use crate::plan::host::inlines::{copy_string, host_op, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, pg};
 type Ptr = *mut c_void;
-
 pub(crate) struct GroupPlan {
     pub root: *mut sift_abi::HostPlannerInfo,
     pub input: *mut sift_abi::HostRelOptInfo,
@@ -17,14 +13,12 @@ pub(crate) struct GroupPlan {
     pub extra: Ptr,
     pub expressions: Ptr,
 }
-
 pub(crate) fn can_raise(query: Ptr, aggregate: Ptr, args: Ptr) -> Result<bool, SiftError> {
     Ok(
         invoke::call!(agg_aggref_raises, bool_ptr, p2u(aggregate))? != 0
             || crate::ile::safety_pred::query_expr_may_raise_impl(query, args)?,
     )
 }
-
 pub(crate) fn deparse_context(oid: u64) -> Result<Ptr, SiftError> {
     let ap = pg::relation_name(oid)?;
     Ok(u2p(invoke::call!(
@@ -34,7 +28,6 @@ pub(crate) fn deparse_context(oid: u64) -> Result<Ptr, SiftError> {
         oid
     )?))
 }
-
 pub(crate) fn advice_column(b: Ptr, at: i64) -> Result<(Ptr, u64), SiftError> {
     let relation_info = inspect::relation_info(b);
     let mut r1 = SiftApArgs::default();
@@ -55,7 +48,6 @@ pub(crate) fn advice_column(b: Ptr, at: i64) -> Result<(Ptr, u64), SiftError> {
     let relation_attr = inspect::relation_attr(b, at);
     Ok((an, relation_attr.ty))
 }
-
 pub(crate) fn deparse_quals(
     base: Ptr,
     quals: Ptr,
@@ -76,7 +68,6 @@ pub(crate) fn deparse_quals(
     let exp = pg::ast_ands_explicit(quals)?;
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
-    // SAFETY: the callback receives live node, context and error pointers.
     let an = unsafe { advice_qual_mut(exp, (&raw mut cx).cast(), &mut st, &mut eb) };
     let dp = if cx.valid
         && (remap || invoke::call!(sift_derived_predicate_ok, bool_ptr_bool, p2u(quals), 1)? != 0)
@@ -106,16 +97,13 @@ pub(crate) fn deparse_quals(
     }
     Ok((dp, vn))
 }
-
 pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let [rt, rl] = fd_batch(p, [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL]);
         let [dm_id, bri] = fd_batch(dm, [FD_RELOPTINFO_RELID, FD_RELOPTINFO_BASERESTRICTINFO]);
         let dm_rte = pg::planner_rte(u2p(rt), dm_id)?;
         let rtb = pg::planner_rte(u2p(rt), read::relopt_relid(rl))?;
         let tb = fd_get(rtb, FD_RANGETBLENTRY_RELID);
-
         let mut ky = 0i64;
         let key_ok = |vt: u64, vc: u64| -> Result<bool, SiftError> {
             Ok(invoke::call!(sift_scope_word_type, bool_u32, vt)? != 0
@@ -235,7 +223,6 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
         Ok(())
     }
 }
-
 pub(crate) fn factor_sum(
     sum: Ptr,
     product: Ptr,
@@ -260,7 +247,6 @@ pub(crate) fn factor_sum(
     fd_set(pr, FD_OPEXPR_ARGS, p2u(args));
     Ok(pr)
 }
-
 pub(crate) fn open_source(source: Ptr) -> Result<Ptr, SiftError> {
     let [oid, it] = fd_batch(
         source,
@@ -275,7 +261,6 @@ pub(crate) fn open_source(source: Ptr) -> Result<Ptr, SiftError> {
         0
     )?))
 }
-
 pub(crate) fn compile_path(
     group: &GroupPlan,
     members: bool,
@@ -312,7 +297,6 @@ pub(crate) fn compile_path(
     )?;
     Ok((p, members_flags(p, ok)?))
 }
-
 pub(crate) fn add_path(
     group: &GroupPlan,
     plan: Ptr,
@@ -395,7 +379,6 @@ pub(crate) fn add_path(
     }
     Ok(())
 }
-
 pub(crate) fn close_source(relation: Ptr, source: Ptr) -> Result<(), SiftError> {
     let it = fd_get(source, FD_SIFTAGGRELSOURCE_IS_TABLE);
     invoke::call!(
@@ -407,7 +390,6 @@ pub(crate) fn close_source(relation: Ptr, source: Ptr) -> Result<(), SiftError> 
     )?;
     Ok(())
 }
-
 pub(crate) fn compile_head(
     group: &GroupPlan,
     members: bool,
@@ -431,7 +413,6 @@ pub(crate) fn compile_head(
                 (FD_AGGPLAN_IS_TABLE, 1),
             ],
         );
-        // SAFETY: `schema` is a valid `*const SiftStoreSchema` copied into `p->sch`.
         unsafe {
             ptr::copy_nonoverlapping(
                 schema.cast::<u8>(),
@@ -459,9 +440,7 @@ pub(crate) fn compile_head(
         )? != 0;
     Ok((p, if ok { members_flags(p, true)? } else { 0 }))
 }
-
 pub(crate) fn write_spec(plan: Ptr, spec: Ptr, targets: Ptr) -> Result<(), SiftError> {
-    // SAFETY: `spec` is `*mut SiftAggSpec` and `targets` is `*mut *mut List`.
     unsafe {
         ptr::copy_nonoverlapping(
             fd_addr(plan, FD_AGGPLAN_SPEC).cast::<u8>(),
@@ -472,7 +451,6 @@ pub(crate) fn write_spec(plan: Ptr, spec: Ptr, targets: Ptr) -> Result<(), SiftE
     }
     Ok(())
 }
-
 pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, SiftError> {
     read_fields!(
         p,
@@ -525,7 +503,6 @@ pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, Si
     );
     Ok(true)
 }
-
 pub(crate) fn compile_text(p: Ptr) -> Result<bool, SiftError> {
     let sp = fd_addr(p, FD_AGGPLAN_SPEC);
     read_fields!(
@@ -554,7 +531,6 @@ pub(crate) fn compile_text(p: Ptr) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 pub(crate) fn score_column(plan: Ptr, expr: Ptr, column: Ptr) -> Result<u64, SiftError> {
     let [sok, rl] = fd_batch(plan, [FD_AGGPLAN_SCORE_OK, FD_AGGPLAN_REL]);
     let mut mx = false;
@@ -568,9 +544,7 @@ pub(crate) fn score_column(plan: Ptr, expr: Ptr, column: Ptr) -> Result<u64, Sif
             p2u(&raw mut mx)
         )? != 0
         && !mx;
-
     if ok {
-        // SAFETY: `column` is `*mut SiftAggCol` (44 bytes); zero & write attno=-1, typid=FLOAT4OID (700).
         unsafe { ptr::write_bytes(column.cast::<u8>(), 0, 44) };
         fd_set_batch(
             column,
@@ -582,11 +556,9 @@ pub(crate) fn score_column(plan: Ptr, expr: Ptr, column: Ptr) -> Result<u64, Sif
     }
     Ok(u64::from(ok))
 }
-
 pub(crate) fn is_score(expr: Ptr, relation: u64) -> Result<bool, SiftError> {
     Ok(invoke::call!(sift_is_score_expr, bool_ptr_u32_ptr, p2u(expr), relation, 0)? != 0)
 }
-
 fn new_plan(
     group: &GroupPlan,
     members: bool,

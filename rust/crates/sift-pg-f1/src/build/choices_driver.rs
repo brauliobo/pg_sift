@@ -1,14 +1,3 @@
-//! Rust driver for Format 1 index choices derivation, same-layout advisory,
-//! `sift.index_choices()`, and `sift.help()` (replaces C orchestration in
-//! `src/host_pg/f1_pg_build_choices.c`).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use std::ffi::CString;
-
-use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_COL_FORMAT_EXACTSLOT, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY,
     SIFT_COL_FORMAT_TWOHOP,
@@ -17,6 +6,10 @@ use crate::build::choices::sift_rs_bld_minor_lib;
 use crate::build::choices_orch::{
     SiftMsgRowC, sift_rs_ch_derive_key_overflow, sift_rs_ch_derive_order_arrays,
     sift_rs_ch_derive_order_layout, sift_rs_ch_find_msg_row, sift_rs_ch_help_run,
+};
+use crate::build::pg::choices_par;
+use crate::build::pg::choices_par::{
+    sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_help_row, sift_cpg_ch_leaf_name,
 };
 use crate::build::ranges::sift_rs_col_volatile_name;
 use crate::build::{SIFT_CHOICE_ALL, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP};
@@ -28,32 +21,26 @@ use crate::root::choices_cube_exports::{
 };
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
-
-use crate::build::pg::choices_par;
-use crate::build::pg::choices_par::sift_cpg_ch_chunks;
-use crate::build::pg::choices_par::sift_cpg_ch_grp_reason;
-use crate::build::pg::choices_par::sift_cpg_ch_help_row;
-use crate::build::pg::choices_par::sift_cpg_ch_leaf_name;
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
+use sift_host::SiftError;
+use std::ffi::CString;
 fn cstr_opt(p: *const c_char) -> &'static str {
     if p.is_null() {
         ""
     } else {
-        // SAFETY: caller provides a valid NUL-terminated C string.
         unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("")
     }
 }
-
 fn to_cstring(s: &str) -> CString {
     CString::new(s).unwrap_or_default()
 }
-
 struct FoundItem {
     row: *const SiftMsgRowC,
     value: CString,
     cost: Option<CString>,
 }
-
 struct DeriveState {
     index: *mut HostRel,
     kinds: c_int,
@@ -67,10 +54,8 @@ struct DeriveState {
     minor_choice: *const c_char,
     out: Vec<FoundItem>,
 }
-
 impl DeriveState {
     fn msg_row(&self, id: &CStr) -> Result<*const SiftMsgRowC, SiftError> {
-        // SAFETY: `rows_ptr[..nrows]` is static `sift_msg_rows`.
         let r = unsafe { sift_rs_ch_find_msg_row(self.rows_ptr, self.nrows, id.as_ptr()) };
         if r.is_null() {
             return Err(SiftError::Invariant {
@@ -79,17 +64,14 @@ impl DeriveState {
         }
         Ok(r)
     }
-
     fn add(&mut self, id: &CStr, value: CString, cost: Option<CString>) -> Result<(), SiftError> {
         let row = self.msg_row(id)?;
-        // SAFETY: `row` is valid.
         let kbit = unsafe { sift_rs_ch_kind_bit((*row).kind) };
         if (self.kinds & kbit) != 0 {
             self.out.push(FoundItem { row, value, cost });
         }
         Ok(())
     }
-
     fn add_nonempty(&mut self, id: &CStr, p: *const c_char) -> Result<(), SiftError> {
         let s = cstr_opt(p);
         if !s.is_empty() {
@@ -97,17 +79,14 @@ impl DeriveState {
         }
         Ok(())
     }
-
     fn need_minor(&mut self, m: c_int, id: &CStr) -> Result<(), SiftError> {
         if m > self.minor {
             self.minor = m;
             let row = self.msg_row(id)?;
-            // SAFETY: `row` is valid.
             self.minor_choice = unsafe { (*row).choice };
         }
         Ok(())
     }
-
     fn stats(&mut self) -> Result<*const SiftColLeafStatsC, SiftError> {
         if self.ls.is_null() {
             let mut c = choices_par::Invalidate {
@@ -119,7 +98,6 @@ impl DeriveState {
         }
         Ok(self.ls)
     }
-
     fn opt_str(&self, which: i64) -> Result<*const c_char, SiftError> {
         let mut c = choices_par::LayoutWidth {
             arg0: self.index.cast(),
@@ -130,26 +108,22 @@ impl DeriveState {
         Ok(c.arg1.cast())
     }
 }
-
 fn after_auto(opt: *const c_char) -> Option<*const c_char> {
-    // SAFETY: `opt` is a valid C string.
-    let off = unsafe { sift_rs_ch_after_auto_off(opt) };
-    (off >= 0).then(|| unsafe { opt.add(off as usize) })
+    unsafe {
+        let off = sift_rs_ch_after_auto_off(opt);
+        (off >= 0).then(|| opt.add(off as usize))
+    }
 }
-
 unsafe extern "C" fn caps_add_cb(ctx: *mut c_void, id: *const c_char, val: *const c_char) {
-    // SAFETY: `ctx` is `&mut DeriveState`, `id` and `val` are NUL-terminated C strings.
     let (d, id_c) = unsafe { (&mut *ctx.cast::<DeriveState>(), CStr::from_ptr(id)) };
     let val_c = to_cstring(cstr_opt(val));
     let _ = d.add(id_c, val_c, None);
 }
-
 fn derive_all(
     heap: *mut HostRel,
     index: *mut HostRel,
     kinds: c_int,
 ) -> Result<(Vec<FoundItem>, c_int, *const c_char), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut init = choices_par::ReadOptions {
             arg0: index.cast(),
@@ -169,7 +143,6 @@ fn derive_all(
             minor_choice: ptr::null(),
             out: Vec::new(),
         };
-        // 1. key_order
         let ko = d.opt_str(0)?;
         if let Some(aa) = after_auto(ko) {
             let aas = cstr_opt(aa);
@@ -202,14 +175,12 @@ fn derive_all(
                 d.add(c"key-order", to_cstring(kos), None)?;
             }
         }
-        // 2. array_lengths
         let mut al_c = choices_par::LayoutOptions {
             arg0: index.cast(),
             ..Default::default()
         };
         al_c.execute()?;
         d.add_nonempty(c"array-lengths", al_c.arg1.cast())?;
-        // 3. paths
         let mut pa_c = choices_par::KeyOptions {
             arg0: index.cast(),
             ..Default::default()
@@ -218,7 +189,6 @@ fn derive_all(
         if pa_c.flag0 {
             let paths = pa_c.arg1.cast::<c_char>();
             let (mut js_need, mut ar_need) = (0usize, 0usize);
-
             sift_rs_ch_split_paths(
                 paths,
                 ptr::null_mut(),
@@ -228,10 +198,8 @@ fn derive_all(
                 0,
                 &mut ar_need,
             );
-
             let mut js = vec![0u8; js_need.max(1)];
             let mut ar = vec![0u8; ar_need.max(1)];
-
             sift_rs_ch_split_paths(
                 paths,
                 js.as_mut_ptr().cast(),
@@ -241,11 +209,9 @@ fn derive_all(
                 ar.len(),
                 &mut ar_need,
             );
-
             d.add_nonempty(c"jsonb-paths", js.as_ptr().cast())?;
             d.add_nonempty(c"array-elements", ar.as_ptr().cast())?;
         }
-        // 4-6. key_columns, preagg, rollup
         for (which, id) in [
             (1i64, c"key-lists"),
             (2i64, c"cube-ranking"),
@@ -256,7 +222,6 @@ fn derive_all(
                 d.add(id, to_cstring(cstr_opt(a)), None)?;
             }
         }
-        // 7. point_tid
         let mut pt_c = choices_par::FilterOptions {
             arg0: index.cast(),
             ..Default::default()
@@ -290,7 +255,6 @@ fn derive_all(
                 }
             }
         }
-        // 8-9. order_arrays & order_layout
         let mut oa_c = choices_par::GroupOptions {
             arg0: index.cast(),
             ..Default::default()
@@ -365,7 +329,6 @@ fn derive_all(
                 }
             }
         }
-        // 10. track
         let mut tr_c = choices_par::RowKey {
             arg0: heap.cast(),
             arg1: index.cast(),
@@ -393,7 +356,6 @@ fn derive_all(
                 None,
             )?;
         }
-        // 11. key_cut_advice
         if !heap.is_null() {
             let mut kc_c = choices_par::KeyCut {
                 arg0: index.cast(),
@@ -408,7 +370,6 @@ fn derive_all(
                 )?;
             }
         }
-        // 12. key_overflow
         let mut has_wk = false;
         for def in sift_pg_base::guard::opt_slice(d.defs_cols, d.defs_ncols.max(0) as usize) {
             if def.parent >= 0 && cstr_opt(def.path).ends_with("#key") {
@@ -423,7 +384,6 @@ fn derive_all(
                 d.add(c"wildcard-keys-overflow", to_cstring(cstr_opt(val)), None)?;
             }
         }
-        // 13-14. foreign_keys & hot_updates
         if !heap.is_null() {
             let mut fk_c = sift_pg_base::pg_leaf!(choices_par::HeapOptions; arg0: heap.cast(), arg1: index.cast());
             fk_c.execute()?;
@@ -445,7 +405,6 @@ fn derive_all(
                 d.add(c"hot-update-columns", to_cstring(&cols), None)?;
             }
         }
-        // 15. caps
         if (d.kinds & SIFT_CHOICE_CAP) != 0 {
             let mut cap_c = choices_par::ParallelInfo {
                 arg0: index.cast(),
@@ -455,7 +414,6 @@ fn derive_all(
             };
             cap_c.execute()?;
         }
-        // scope minor
         let mut sm_c = choices_par::ScopeSpecs {
             arg0: index.cast(),
             ..Default::default()
@@ -474,14 +432,12 @@ fn derive_all(
         Ok((d.out, d.minor, d.minor_choice))
     }
 }
-
 pub(crate) fn choices_say_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
     kinds: c_int,
     build: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
         if build {
@@ -503,7 +459,6 @@ pub(crate) fn choices_say_impl(
         let name = nm_c.arg1.cast::<c_char>();
         let has_scope = nm_c.flag0;
         let cur_minor = nm_c.number0 as c_int;
-
         let mut kbits = Vec::with_capacity(found.len());
         let mut chs = Vec::with_capacity(found.len());
         let mut vals = Vec::with_capacity(found.len());
@@ -528,7 +483,6 @@ pub(crate) fn choices_say_impl(
         ) {
             let mut head = vec![0u8; hneed.max(1)];
             let mut detail = vec![0u8; dneed.max(1)];
-
             sift_rs_ch_format_notice(
                 name,
                 kbits.as_ptr(),
@@ -542,7 +496,6 @@ pub(crate) fn choices_say_impl(
                 detail.len(),
                 &mut dneed,
             );
-
             let mut say = choices_par::FinalLayout {
                 arg0: index.cast(),
                 arg1: name.cast(),
@@ -567,7 +520,6 @@ pub(crate) fn choices_say_impl(
         Ok(())
     }
 }
-
 pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
     let mut op = choices_par::OpenChoices {
         arg0: fcinfo.cast(),
@@ -603,7 +555,6 @@ pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftEr
     res?;
     cl_res
 }
-
 pub(crate) fn help_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
     let mut h = choices_par::ExplainOptions {
         arg0: fcinfo.cast(),

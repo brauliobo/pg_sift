@@ -1,9 +1,4 @@
-//! Live C-ABI exports for `src/agg/par/path.c` parallel cost model and worker selection.
-//!
-//! Zero `mul_add` (all arithmetic uses explicit `*` and `+` to match `-ffp-contract=off` C).
-
 use core::ffi::c_int;
-
 const PAR_LAUNCH_MS: f64 = 17.0;
 const PAR_PER_WORKER_MS: f64 = 1.0;
 const PAR_MIN_GAIN: f64 = 0.78;
@@ -15,10 +10,10 @@ const PAR_PAIR_NS: f64 = 40.0;
 const SIFT_PAR_EFFICIENCY: f64 = 0.85;
 const DEFAULT_PARALLEL_SETUP_COST: f64 = 1000.0;
 const DEFAULT_PARALLEL_TUPLE_COST: f64 = 0.1;
-use crate::plan::consts::SIFT_PAR_MIN_GRANULES_PER_W_COST as SIFT_PAR_MIN_GRANULES_PER_W;
-use crate::plan::consts::SIFT_RADIX_MAX_WORKERS_INT as SIFT_RADIX_MAX_WORKERS;
-
-/// Effective parallel participant count (`sift_rs_par_participants`).
+use crate::plan::consts::{
+    SIFT_PAR_MIN_GRANULES_PER_W_COST as SIFT_PAR_MIN_GRANULES_PER_W,
+    SIFT_RADIX_MAX_WORKERS_INT as SIFT_RADIX_MAX_WORKERS,
+};
 pub fn sift_rs_par_participants(nworkers: c_int, leader_participation: bool) -> f64 {
     let nw = f64::from(nworkers);
     let leader = if leader_participation {
@@ -28,8 +23,6 @@ pub fn sift_rs_par_participants(nworkers: c_int, leader_participation: bool) -> 
     };
     (nw + leader).max(1.0)
 }
-
-/// Computes `parallel_ms` for the parallel aggregate cost model (`sift_rs_par_parallel_ms`).
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_par_parallel_ms(
     scan_ms: f64,
@@ -64,8 +57,6 @@ pub fn sift_rs_par_parallel_ms(
         + hand_over
         + pairs * PAR_PAIR_NS / 1e6
 }
-
-/// Picks optimal worker count `1..=cap` minimizing `parallel_ms` below `serial_ms * PAR_MIN_GAIN`.
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_par_pick_workers(
     serial_ms: f64,
@@ -80,8 +71,7 @@ pub fn sift_rs_par_pick_workers(
     par_tuple_cost: f64,
 ) -> c_int {
     let cap = max_by_granules.min(SIFT_RADIX_MAX_WORKERS - 1);
-    let mut best_ms = serial_ms * PAR_MIN_GAIN;
-    let mut best_w = 0;
+    let (mut best_ms, mut best_w) = (serial_ms * PAR_MIN_GAIN, 0);
     for w in 1..=cap {
         let par = sift_rs_par_parallel_ms(
             scan_ms,
@@ -101,8 +91,6 @@ pub fn sift_rs_par_pick_workers(
     }
     best_w
 }
-
-/// Computes total parallel path cost (`sift_rs_par_total_cost`).
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_par_total_cost(
     serial_total: f64,
@@ -119,8 +107,6 @@ pub fn sift_rs_par_total_cost(
     };
     (serial_total - once_total) * adj + once_total
 }
-
-/// Computes estimated rows emitted above Gather (`sift_rs_par_gather_rows`).
 pub fn sift_rs_par_gather_rows(groups: f64, topk: u32, nworkers: c_int) -> f64 {
     if topk > 0 {
         groups.min(f64::from(topk) * f64::from(nworkers + 1))
@@ -128,14 +114,10 @@ pub fn sift_rs_par_gather_rows(groups: f64, topk: u32, nworkers: c_int) -> f64 {
         groups
     }
 }
-
-/// Computes thread-pool scan cost ratio (`sift_rs_par_threads_share`).
 pub fn sift_rs_par_threads_share(scan: f64, serial: f64, pool_threads: c_int) -> f64 {
     let eff = 1.0 + SIFT_PAR_EFFICIENCY * f64::from(pool_threads - 1);
     (scan / eff + serial - scan) / serial.max(1e-6)
 }
-
-/// Computes granule-based worker budget (`sift_rs_par_granule_worker_budget`).
 pub fn sift_rs_par_granule_worker_budget(
     rel_parallel_workers: c_int,
     rows: f64,

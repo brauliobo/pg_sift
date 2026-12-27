@@ -1,18 +1,11 @@
-//! Live Rust FFI implementation replacing
-//! `src/col/f2/scope/lineage_handoff_rewrite.c`.
-
+use crate::scope::store::CSiftScopeSection;
+use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_pg_base::host_result;
-
-use crate::scope::store::CSiftScopeSection;
-use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
-
 const LINEAGE_COPY_CHUNK: usize = 32768;
 use crate::f2::consts::SIFT_ENT_ROUTE_PARTS_MAGIC;
-
-/// Exact C ABI layout of `SiftEntRoutePartTriple` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct CSiftEntRoutePartTriple {
@@ -20,8 +13,6 @@ pub struct CSiftEntRoutePartTriple {
     pub home_idx: u32,
     pub part_idx: u32,
 }
-
-/// Exact C ABI layout of `SiftEntRoutePartsHdr` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftEntRoutePartsHdr {
@@ -30,15 +21,12 @@ pub struct CSiftEntRoutePartsHdr {
     pub nentries: u32,
     pub pad: u32,
 }
-
 const _: () = assert!(size_of::<CSiftEntRoutePartTriple>() == 12);
 const _: () = assert!(size_of::<CSiftEntRoutePartsHdr>() == 16);
-
-use crate::scope::store::handoff_rt::sift_f2b_hook_ent_route_invariant;
-use crate::scope::store::handoff_rt::sift_f2b_hook_ent_route_rewrite_hdr;
-use crate::scope::store::handoff_rt::sift_f2b_hook_handoff_plan_swaps;
-use crate::scope::store::handoff_rt::sift_f2b_hook_scope_write_pad;
-
+use crate::scope::store::handoff_rt::{
+    sift_f2b_hook_ent_route_invariant, sift_f2b_hook_ent_route_rewrite_hdr,
+    sift_f2b_hook_handoff_plan_swaps, sift_f2b_hook_scope_write_pad,
+};
 fn copy_section_stream(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     src: *const CSiftScopeSection,
@@ -57,7 +45,6 @@ fn copy_section_stream(
     }
     Ok(())
 }
-
 fn resolve_gen(swaps: &[CSiftScopeGenSwap], mut gen_id: u64) -> u64 {
     for _ in 0..swaps.len() {
         let mut moved = false;
@@ -74,7 +61,6 @@ fn resolve_gen(swaps: &[CSiftScopeGenSwap], mut gen_id: u64) -> u64 {
     }
     gen_id
 }
-
 fn read_typed_vec<T: Copy + Default>(
     sec: *const CSiftScopeSection,
     off: u64,
@@ -93,30 +79,21 @@ fn read_typed_vec<T: Copy + Default>(
     }
     Ok(v)
 }
-
-/// Replaces `sift_f2s_handoff_rewrite_ent_route`
-/// (`src/col/f2/scope/lineage_handoff_rewrite.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_sec: *const CSiftScopeSection,
     plan: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut swaps_ptr = ptr::null();
         let mut nswaps = 0u32;
         let mut new_max_gen = 0u64;
-
         sift_f2b_hook_handoff_plan_swaps(
             plan.cast(),
             &mut swaps_ptr,
             &mut nswaps,
             &mut new_max_gen,
         );
-
         let swaps = if nswaps > 0 && !swaps_ptr.is_null() {
             slice::from_raw_parts(swaps_ptr, nswaps as usize)
         } else {
@@ -146,7 +123,6 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
             return Ok(());
         }
         let mut ph = CSiftEntRoutePartsHdr::default();
-
         crate::scope::store::read_section_into(
             old_sec,
             base_len,
@@ -196,7 +172,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         host_result!(sift_f2b_hook_scope_write_pad(out))
     }
 }
-
-pub(crate) use crate::scope::store::handoff_rt::sift_f2b_hook_handoff_rewrite_mpost_run as sift_rs_f2b_handoff_rewrite_mpost;
-
-pub(crate) use crate::scope::store::handoff_rt::sift_f2b_hook_handoff_build_object_run as sift_rs_f2b_handoff_build_object;
+pub(crate) use crate::scope::store::handoff_rt::{
+    sift_f2b_hook_handoff_build_object_run as sift_rs_f2b_handoff_build_object,
+    sift_f2b_hook_handoff_rewrite_mpost_run as sift_rs_f2b_handoff_rewrite_mpost,
+};

@@ -1,19 +1,14 @@
-//! Live C-ABI cutover for `src/col/f2/l0/batch_codec.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::HostRel;
-
 use crate::f2::storage::abi::base::{
     PG_MAX_ALLOC_SIZE, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_GRANULE_ROWS,
 };
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::common::corrupt_err;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::HostRel;
+use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::pg_result;
 const CELL_VALUE: u8 = 0;
 const CELL_NULL: u8 = 1;
 const CELL_TAGGED: u8 = 2;
@@ -22,7 +17,6 @@ use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_HDR_SIZE, SIFT_L0_COMPACT_HD
 const SIFT_L0_COMPACT_ROWS: c_int = 16;
 use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
 const CELL_BYTES_MAX: u64 = 22;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCell {
@@ -38,9 +32,7 @@ pub struct CCell {
     pub xplen: u32,
     pub _pad2: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CCell>() == 56);
-
 #[inline]
 unsafe fn sift_f2d_row_key(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -55,21 +47,17 @@ use crate::f2::storage::build::granule_hooks::{
     sift_f2d_l0_granule_batch_tids_try,
 };
 use crate::f2::storage::build::hooks::sift_f2d_rowbuf_add_try;
-
 use crate::f2::storage::root::stor::{
     sift_f2d_make_strinfo_bytes_try, sift_f2d_phase_stage_decode,
 };
-
 #[inline]
 const fn zigzag(v: i64) -> u64 {
     ((v << 1) ^ (v >> 63)) as u64
 }
-
 #[inline]
 pub const fn unzigzag(v: u64) -> i64 {
     ((v >> 1) as i64) ^ (-((v & 1) as i64))
 }
-
 #[inline]
 pub(crate) fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
@@ -78,7 +66,6 @@ pub(crate) fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
     }
     buf.push(v as u8);
 }
-
 fn get_varint(data: &[u8], pos: &mut usize) -> Result<u64, sift_host::SiftError> {
     let mut v = 0u64;
     for (step, &b) in data[*pos..].iter().enumerate() {
@@ -96,7 +83,6 @@ fn get_varint(data: &[u8], pos: &mut usize) -> Result<u64, sift_host::SiftError>
         "sift: a compact slab batch ends inside a number",
     ))
 }
-
 fn take_slice<'a>(
     data: &'a [u8],
     pos: &mut usize,
@@ -111,7 +97,6 @@ fn take_slice<'a>(
     *pos += n;
     Ok(s)
 }
-
 #[inline]
 fn cell_state(c: &CCell) -> u8 {
     if c.isnull {
@@ -122,9 +107,7 @@ fn cell_state(c: &CCell) -> u8 {
         CELL_VALUE
     }
 }
-
 fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CCell {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (kind, nlc) = (*rb.kinds.add(c), *rb.isnull.add(c));
         let isnull = !nlc.is_null() && *nlc.add(idx);
@@ -162,9 +145,7 @@ fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CCell {
         cell
     }
 }
-
 fn put_cell(buf: &mut Vec<u8>, kind: i32, c: &CCell) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if c.tag != 0 {
             buf.push(c.tag);
@@ -195,7 +176,6 @@ fn put_cell(buf: &mut Vec<u8>, kind: i32, c: &CCell) {
         }
     }
 }
-
 fn get_cell(
     data: &[u8],
     pos: &mut usize,
@@ -236,7 +216,6 @@ fn get_cell(
     }
     Ok(c)
 }
-
 fn skip_cell(
     data: &[u8],
     pos: &mut usize,
@@ -268,14 +247,11 @@ fn skip_cell(
     }
     Ok(())
 }
-
 #[inline]
 fn rb_is_child(parent: &[i16], c: usize) -> bool {
     !parent.is_empty() && parent[c] >= 0
 }
-
 fn compact_bytes_bound(rb: &CSiftRowBuf, from: usize, to: usize) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncols = rb.ncols as usize;
         let parent = crate::guard::opt_slice(rb.parent, ncols);
@@ -304,14 +280,11 @@ fn compact_bytes_bound(rb: &CSiftRowBuf, from: usize, to: usize) -> u64 {
         bytes
     }
 }
-
 #[inline]
 fn count_top_cols(parent: &[i16], ncols: usize) -> usize {
     ncols - parent.iter().filter(|&&g| g >= 0).count()
 }
-
 fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncols = rb.ncols as usize;
         let parent = crate::guard::opt_slice(rb.parent, ncols);
@@ -368,7 +341,6 @@ fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8> {
         while !buf.len().is_multiple_of(8) {
             buf.push(0);
         }
-        // Header: `nrows: u16 @0, flags: u16 @2, bytes: u32 @4, xmin: u32 @8, cmin: u32 @12`.
         buf[0..2].copy_from_slice(&((to - from) as u16).to_ne_bytes());
         buf[2..4].copy_from_slice(&SIFT_L0_BATCH_ROW_COMPACT.to_ne_bytes());
         let blen = buf.len() as u32;
@@ -378,40 +350,28 @@ fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8> {
         buf
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_l0_encode_batches`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_encode_batches`.
 pub(crate) unsafe fn sift_l0_encode_batches(
     p_0: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     p_1: *mut *mut c_void,
     p_2: &mut c_int,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(core::ptr::null_mut(), false, |out| {
             sift_rs_l0_encode_batches(p_0, p_1, p_2, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_l0_encode_batches(
     rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     recs: *mut *mut c_void,
     nrecs: *mut c_int,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *nrecs = 0;
         *ok_out = false;
-
         let rbr = &*rb.cast::<CSiftRowBuf>();
-        let n = rbr.n as usize;
-        let xmins = rbr.xmin;
-        let cmins = rbr.cmin;
-        let mut from = 0usize;
+        let (n, xmins, cmins, mut from) = (rbr.n as usize, rbr.xmin, rbr.cmin, 0usize);
         let mut out_n: c_int = 0;
         while from < n {
             let (xm0, cm0) = (*xmins.add(from), *cmins.add(from));
@@ -458,9 +418,7 @@ pub unsafe fn sift_rs_l0_encode_batches(
         Ok(())
     }
 }
-
 fn check_batch_compact(b: *const u8) -> Result<(bool, u16, u32, u32, u32), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (nrows, flags, bytes, xmin) = (
             ptr::read_unaligned(b.cast::<u16>()),
@@ -483,7 +441,6 @@ fn check_batch_compact(b: *const u8) -> Result<(bool, u16, u32, u32, u32), sift_
         Ok((compact, nrows, bytes, xmin, cmin))
     }
 }
-
 fn read_compact_tid(
     data: &[u8],
     pos: &mut usize,
@@ -504,7 +461,6 @@ fn read_compact_tid(
     }
     Ok(())
 }
-
 pub unsafe fn sift_rs_l0_decode_batch_cols(
     rel: *mut HostRel,
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
@@ -513,7 +469,6 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
     want: u64,
     want_cols: *const bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (compact, nrows, bytes, xmin, cmin) = check_batch_compact(b)?;
         if !compact {
@@ -552,7 +507,6 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
         let mut elem_vecs: Vec<Vec<CCell>> = (0..ncols.max(1)).map(|_| Vec::new()).collect();
         let mut elem_ptrs: Vec<*const CCell> = vec![ptr::null(); ncols.max(1)];
         let mut key = [0u8; SIFT_BOUND_BYTES];
-
         for r in 0..usize::from(nrows) {
             read_compact_tid(data, &mut pos, &mut tid, r == 0)?;
             if data.len() - pos < masklen {
@@ -628,7 +582,6 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
                 if want_cols.is_null() {
                     sift_f2d_row_key(spec, cells.as_ptr(), tid, key.as_mut_ptr());
                 }
-
                 sift_f2d_rowbuf_add_try(
                     rb,
                     tid,
@@ -646,32 +599,24 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_l0_batch_tids`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_batch_tids`.
 pub unsafe fn sift_l0_batch_tids(
     p_0: *mut c_void,
     p_1: *const u8,
     p_2: *const c_void,
     p_3: *mut u64,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(p_0.cast(), || {
             sift_rs_l0_batch_tids(p_0.cast(), p_1, p_2, p_3)
         })
     };
 }
-
 pub unsafe fn sift_rs_l0_batch_tids(
     rel: *mut HostRel,
     b: *const u8,
     spec: *const c_void,
     tids: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2d_phase_stage_decode(0);
         let (compact, nrows, bytes, _, _) = check_batch_compact(b)?;
@@ -689,13 +634,11 @@ pub unsafe fn sift_rs_l0_batch_tids(
             (bytes as usize) - SIFT_L0_COMPACT_HDR,
         );
         let sp = &*spec.cast::<CSiftPartSpec>();
-        let ncols = sp.ncols as usize;
-        let kinds = sp.kinds;
+        let (ncols, kinds) = (sp.ncols as usize, sp.kinds);
         let parent = crate::guard::opt_slice(sp.parent, if nrows > 1 { ncols } else { 0 });
         let ntop = count_top_cols(parent, ncols);
         let masklen = (2 * ntop).div_ceil(8);
-        let mut pos = 0usize;
-        let mut tid = 0u64;
+        let (mut pos, mut tid) = (0usize, 0u64);
         let mut nonempty = vec![false; ncols.max(1)];
         let mut child_pairs: Vec<u32> = Vec::new();
         for r in 0..usize::from(nrows) {
@@ -730,8 +673,7 @@ pub unsafe fn sift_rs_l0_batch_tids(
                     child_pairs.push(((g as u32) << 16) | (c as u32));
                 }
                 child_pairs.sort_unstable();
-                let mut ci = 0usize;
-                let mut lk = 0usize;
+                let (mut ci, mut lk) = (0usize, 0usize);
                 for c in 0..ncols {
                     if ci >= child_pairs.len() {
                         break;
@@ -757,7 +699,6 @@ pub unsafe fn sift_rs_l0_batch_tids(
         Ok(())
     }
 }
-
 pub unsafe fn sift_rs_l0_batch_tid_bounds(
     rel: *mut HostRel,
     b: *const u8,
@@ -765,7 +706,6 @@ pub unsafe fn sift_rs_l0_batch_tid_bounds(
     tid_min: &mut u64,
     tid_max: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2d_phase_stage_decode(3);
         let mut tids = [0u64; SIFT_GRANULE_ROWS];

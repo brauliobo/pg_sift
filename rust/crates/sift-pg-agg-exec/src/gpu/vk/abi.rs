@@ -1,15 +1,10 @@
-//! C-ABI Vulkan declarations, `SiftVk*` structs, layout constants, and internal state
-//! mirroring `src/agg/vk/{vk.h,min.h,layout.h,fast.h,int.h,job.h}`.
-
-use core::ffi::{c_char, c_int, c_void};
-
-// ---- Public SiftVk limits & constants ----
 pub use crate::consts::{
     SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_MASK_AND, SIFT_VK_AK_COUNT_STAR, SIFT_VK_AK_MAX,
     SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_F, SIFT_VK_GRANULE_ROWS,
     SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8, SIFT_VK_T_F64, SIFT_VK_T_I32,
     SIFT_VK_T_I64,
 };
+use core::ffi::{c_char, c_int, c_void};
 pub const SIFT_VK_RETRY_WORDS: u32 = SIFT_VK_GRANULE_ROWS / 64;
 pub const SIFT_VK_MAX_DENSE_WORDS: u32 = 1 << 20;
 pub const SIFT_VK_SLAB_BYTES: u64 = 4 << 20;
@@ -17,8 +12,6 @@ pub const SIFT_VK_VRAM_FIXED: u64 = 100 << 20;
 pub const SIFT_VK_CACHE_MIN: u64 = 28 << 20;
 pub const SIFT_VK_HOST_MAX_BYTES: u64 = 64 << 20;
 pub const SIFT_VK_RETRY_MS: f64 = 30_000.0;
-
-// ---- Layout constants (`agg/vk/layout.h`) ----
 pub const SIFT_VK_RES_ERR: usize = 0;
 pub const SIFT_VK_RES_OVF: usize = 1;
 pub const SIFT_VK_RES_HTUSED: usize = 2;
@@ -27,7 +20,6 @@ pub const SIFT_VK_RES_NCOMP: usize = 4;
 pub const SIFT_VK_RES_DEC_OFF: u32 = 64;
 pub const SIFT_VK_RES_DEC_CAP: u32 = 16384;
 pub const SIFT_VK_RES_ACC_OFF: u32 = SIFT_VK_RES_DEC_OFF + SIFT_VK_RES_DEC_CAP;
-
 pub const SIFT_VK_J_NGRAN: usize = 0;
 pub const SIFT_VK_J_NCOLS: usize = 1;
 pub const SIFT_VK_J_NOPS: usize = 2;
@@ -58,57 +50,41 @@ pub const SIFT_VK_J_SORTREG: usize = 89;
 pub const SIFT_VK_J_FAST_IMM: usize = 96;
 pub const SIFT_VK_J_CNT_ROWS: usize = 112;
 pub const SIFT_VK_J_HDR_WORDS: u32 = 128;
-
 pub const SIFT_VK_FL_THETA: u32 = 1;
 pub const SIFT_VK_FL_SORT_FLOAT: u32 = 2;
 pub const SIFT_VK_FL_NULLS: u32 = 4;
-
 pub const SIFT_VK_DC_ALL_VALID: u32 = 0xFFFF_FFFF;
 pub const SIFT_VK_DC_ALL_NULL: u32 = 0xFFFF_FFFE;
 pub const SIFT_VK_DJ_WORDS: u32 = 16;
 pub const SIFT_VK_DEC_SLOTS: u64 = 10;
 pub const SIFT_VK_DEC_WRAP_BYTES: u64 = 262_144;
 pub const SIFT_VK_DEC_SCR_BYTES: u64 = SIFT_VK_DEC_SLOTS * 8192 * 8 + SIFT_VK_DEC_WRAP_BYTES;
-
 pub const SIFT_VK_CF_LZ4: u32 = 1;
 pub const SIFT_VK_CF_ALL_VALID: u32 = 2;
 pub const SIFT_VK_CF_ALL_NULL: u32 = 4;
-
 pub const SIFT_VK_ACT_LOAD_CONST: u32 = 1;
 pub const SIFT_VK_ACT_CAST: u32 = 3;
 pub const SIFT_VK_ACT_CMP: u32 = 10;
 pub const SIFT_VK_ACT_ACT_NOTFALSE: u32 = 23;
 pub use crate::consts::SIFT_VK_ACT_WORDS;
-
 pub const SIFT_VK_CMP_LT: u32 = 2;
 pub const SIFT_VK_CMP_LE: u32 = 3;
 pub const SIFT_VK_CMP_GT: u32 = 4;
 pub const SIFT_VK_CMP_GE: u32 = 5;
-
-// ---- SiftVkStatus / Mode / Finish ----
-pub use crate::consts::SIFT_VK_LOST;
-pub use crate::consts::SIFT_VK_OK;
+pub use crate::consts::{SIFT_VK_LOST, SIFT_VK_OK};
 pub const SIFT_VK_TIMEOUT: u32 = 2;
-pub use crate::consts::SIFT_VK_DECODE;
-pub use crate::consts::SIFT_VK_FAIL;
+pub use crate::consts::{SIFT_VK_DECODE, SIFT_VK_FAIL};
 pub const SIFT_VK_OVERFLOW: u32 = 5;
-pub use crate::consts::SIFT_VK_NEED_BYTES;
-pub use crate::consts::SIFT_VK_PROG_ERROR;
+pub use crate::consts::{SIFT_VK_NEED_BYTES, SIFT_VK_PROG_ERROR};
 pub const SIFT_VK_NONFINITE: u32 = 8;
-pub use crate::consts::SIFT_VK_CANCELLED;
-pub use crate::consts::SIFT_VK_PARTIAL;
-
-pub use crate::consts::SIFT_VK_DENSE;
-pub use crate::consts::SIFT_VK_HASH;
-pub use crate::consts::SIFT_VK_UNGROUPED;
+pub use crate::consts::{
+    SIFT_VK_CANCELLED, SIFT_VK_DENSE, SIFT_VK_HASH, SIFT_VK_PARTIAL, SIFT_VK_UNGROUPED,
+};
 pub const SIFT_VK_TOPN: u32 = 3;
-
 pub const SIFT_VK_FIN_GROUPS: u32 = 0;
 pub const SIFT_VK_FIN_COUNT: u32 = 1;
 pub use crate::consts::SIFT_VK_FIN_DENSE_COUNT;
 pub const SIFT_VK_FIN_TOPK: u32 = 3;
-
-// ---- Internal backend constants (`agg/vk/int.h`) ----
 pub const SLAB_BYTES: u64 = SIFT_VK_SLAB_BYTES;
 pub const SLAB_WORDS: u32 = (SLAB_BYTES / 4) as u32;
 pub const MIN_SLABS: u32 = 4;
@@ -133,7 +109,6 @@ pub const TAB_BYTES_MAX: u64 = 64 << 20;
 pub const FAST_PRED_MAX: usize = 8;
 pub const FAST_NSC: usize = 13;
 pub const VK_ENT_NONE: u32 = u32::MAX;
-
 pub const PL_LZ4: usize = 0;
 pub const PL_DECODE: usize = 1;
 pub const PL_UNGROUPED: usize = 2;
@@ -147,13 +122,10 @@ pub const PL_FAST_DENSE: usize = 9;
 pub const PL_FAST_HASH: usize = 10;
 pub const PL_N: usize = 11;
 pub const PL_FIXED: usize = PL_FAST_UNGROUPED;
-
 pub const K_DEVICE: i32 = 0;
 pub const K_REBAR: i32 = 1;
 pub const K_HOST: i32 = 2;
 pub const K_READBACK: i32 = 3;
-
-// ---- Vulkan API constants (`agg/vk/min.h`) ----
 pub type VkHandle = *mut c_void;
 pub type VkResult = i32;
 pub const VK_NULL: VkHandle = core::ptr::null_mut();
@@ -166,7 +138,6 @@ pub const VK_WHOLE_SIZE: u64 = u64::MAX;
 pub const VK_API_VERSION_1_2: u32 = (1 << 22) | (2 << 12);
 pub const VK_MAX_MEMORY_TYPES: usize = 32;
 pub const VK_MAX_MEMORY_HEAPS: usize = 16;
-
 pub const VK_ACCESS_SHADER_READ_BIT: u32 = 0x20;
 pub const VK_ACCESS_SHADER_WRITE_BIT: u32 = 0x40;
 pub const VK_ACCESS_TRANSFER_READ_BIT: u32 = 0x800;
@@ -200,7 +171,6 @@ pub const VK_SHARING_MODE_EXCLUSIVE: u32 = 0;
 pub const VK_SHARING_MODE_CONCURRENT: u32 = 1;
 pub const VK_SUBGROUP_FEATURE_ARITHMETIC_BIT: u32 = 0x4;
 pub const VK_SUBGROUP_FEATURE_BALLOT_BIT: u32 = 0x8;
-
 pub const VK_STYPE_APPLICATION_INFO: u32 = 0;
 pub const VK_STYPE_INSTANCE_CREATE_INFO: u32 = 1;
 pub const VK_STYPE_DEVICE_QUEUE_CREATE_INFO: u32 = 2;
@@ -232,8 +202,6 @@ pub const VK_STYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2: u32 = 1_000_059_006;
 pub const VK_STYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES: u32 = 1_000_094_000;
 pub const VK_STYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT: u32 = 1_000_212_000;
 pub const VK_STYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT: u32 = 1_000_237_000;
-
-// ---- Public SiftVk C-ABI structs (`agg/vk/vk.h`, `agg/vk/fast.h`) ----
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftVkTopk {
@@ -242,7 +210,6 @@ pub struct SiftVkTopk {
     pub comp: [u32; 2],
     pub cover: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftVkKey {
@@ -255,7 +222,6 @@ pub struct SiftVkKey {
     pub granule_id: u32,
     pub flags: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftVkTabKey {
@@ -267,7 +233,6 @@ pub struct SiftVkTabKey {
     pub granules: u64,
     pub strided: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVkChunk {
@@ -283,7 +248,6 @@ pub struct SiftVkChunk {
     pub w: u32,
     pub base: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVkGranule {
@@ -292,7 +256,6 @@ pub struct SiftVkGranule {
     pub dead: *const u32,
     pub col: [*const SiftVkChunk; SIFT_VK_MAXCOLS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftVkAgg {
@@ -300,7 +263,6 @@ pub struct SiftVkAgg {
     pub vreg: u8,
     pub freg: u8,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVkJob {
@@ -333,7 +295,6 @@ pub struct SiftVkJob {
     pub host_budget: u64,
     pub tab: SiftVkTabKey,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftVkTimes {
@@ -344,7 +305,6 @@ pub struct SiftVkTimes {
     pub wall_ms: f64,
     pub compile_ms: f64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVkResult {
@@ -371,7 +331,6 @@ pub struct SiftVkResult {
     pub bytes_lz4: u64,
     pub times: SiftVkTimes,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVkDevInfo {
@@ -393,7 +352,6 @@ pub struct SiftVkDevInfo {
     pub usable: bool,
     pub why: [c_char; 96],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVkCaps {
@@ -415,7 +373,6 @@ pub struct SiftVkCaps {
     pub pci_bus: u32,
     pub pci_dev: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftVkSeat {
@@ -427,7 +384,6 @@ pub struct SiftVkSeat {
     pub failed_ms: f64,
     pub err: [c_char; 200],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct FastShape {
@@ -435,8 +391,6 @@ pub struct FastShape {
     pub imm: [u64; FAST_PRED_MAX],
     pub cnt_rows: u32,
 }
-
-// Compile-time ABI checks against measured C sizeof values.
 const _: () = {
     assert!(core::mem::size_of::<SiftVkKey>() == 40);
     assert!(core::mem::size_of::<SiftVkTabKey>() == 72);
@@ -449,6 +403,5 @@ const _: () = {
     assert!(core::mem::size_of::<SiftVkSeat>() == 304);
     assert!(core::mem::size_of::<FastShape>() == 128);
 };
-
 pub use crate::gpu::vk::raw::*;
 pub use crate::gpu::vk::state::*;

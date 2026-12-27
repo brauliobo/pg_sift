@@ -1,38 +1,14 @@
-//! Rust host implementations replacing `src/host_pg/agg_plan_scope_route_plan.c`
-//! and `src/host_pg/agg_plan_scope_host.c`.
 #![allow(dead_code)]
-
 #[cfg(feature = "host-pg")]
 pub mod plan;
-
-use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
+use crate::plan::abi::scope::CSiftScopeLeg;
+use crate::plan::consts::OID_FLOAT8;
+use crate::plan::scope::keys_cube::keys::route_members;
+use crate::plan::scope::matching::pairs::member_equality;
 use crate::plan::scope::options::{
     route_exact_cache_get_rs, route_exact_cache_put_rs, route_share_cache_get_rs,
     route_share_cache_put_rs,
 };
-use sift_host::SiftError;
-use sift_scope_plan::route_plan::{
-    ROUTE_SHARE_MAX, RouteWhyCode, card_route_share, rank_and_combine_routes,
-};
-use sift_scope_plan::scan_routing::sort_dedup_i64;
-use sift_vec::scope_plan::rewrite_keyrels::run_scope_placed;
-use sift_vec::scope_plan::rewrite_keyrels::run_stmt_has;
-use sift_vec::scope_plan::route_engine::combine_route_chain_shares;
-use sift_vec::scope_plan::route_engine::route_cand_insert_slot;
-use sift_vec::scope_plan::route_engine::route_price_join_share;
-use sift_vec::scope_plan::route_engine::route_why_str;
-use sift_vec::scope_plan::route_engine::route_why_to_code;
-use sift_vec::scope_plan::route_engine::routing_key_ok;
-use sift_vec::scope_plan::route_engine::run_route_attach;
-use sift_vec::scope_plan::route_share::run_route_same;
-
-use crate::plan::abi::scope::CSiftScopeLeg;
-use crate::plan::scope::keys_cube::keys::route_members;
-use crate::plan::scope::matching::pairs::member_equality;
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, bms_next, cat, cstr_to_pg, exec, expr_eq,
@@ -44,20 +20,30 @@ use crate::plan::scope::route_cache::{
     CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
     scope_route_clear_star_list, scope_route_placed_msg, scope_route_unread_msg,
 };
-
-use crate::plan::consts::OID_FLOAT8;
+use core::cell::Cell;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_host::SiftError;
+use sift_scope_plan::route_plan::{
+    ROUTE_SHARE_MAX, RouteWhyCode, card_route_share, rank_and_combine_routes,
+};
+use sift_scope_plan::scan_routing::sort_dedup_i64;
+use sift_vec::scope_plan::rewrite_keyrels::{run_scope_placed, run_stmt_has};
+use sift_vec::scope_plan::route_engine::{
+    combine_route_chain_shares, route_cand_insert_slot, route_price_join_share, route_why_str,
+    route_why_to_code, routing_key_ok, run_route_attach,
+};
+use sift_vec::scope_plan::route_share::run_route_same;
 const SIFT_AGG_SCOPE_ROUTES_MAX: usize = 8;
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
-
 thread_local! {
     static ROUTE_WHY: Cell<usize> = const { Cell::new(0) };
     static ROUTE_USED_JOIN_SHARE: Cell<bool> = const { Cell::new(false) };
 }
-
 fn route_why_ptr(code: u8) -> *const c_char {
     route_why_str(code).map_or(ptr::null(), |s| s.as_ptr().cast::<c_char>())
 }
-
 fn route_why_code(ptr: *const c_char) -> u8 {
     if ptr.is_null() {
         return 0;
@@ -65,9 +51,7 @@ fn route_why_code(ptr: *const c_char) -> u8 {
     let s = unsafe { crate::guard::cstr_or_empty(ptr) };
     route_why_to_code(Some(s))
 }
-
 /* ---- Route keys & runtime (`agg_plan_scope_host.c`) ---- */
-
 pub fn route_keys_eval(
     typid: u32,
     value: u64,
@@ -94,15 +78,9 @@ pub fn route_keys_eval(
     if n <= 0 || keys.is_null() {
         return Ok((0, keys));
     }
-    // SAFETY: `keys` holds `n` writable `i64`s.
     let dedup = sort_dedup_i64(unsafe { crate::guard::opt_slice_mut(keys, n as usize) }) as i32;
     Ok((dedup, keys))
 }
-
-/// Direct C-ABI export of `sift_agg_route_keys` (called from `agg_plan_star_host.c`, `pg_core_bridge.c`).
-///
-/// # Safety
-/// `stack` and `out` must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_route_keys(
     typid: u32,
@@ -120,7 +98,6 @@ pub unsafe extern "C" fn sift_agg_route_keys(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn route_build_one(
     ops: u64,
@@ -157,11 +134,6 @@ fn route_build_one(
     }
     Ok(router)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_route_build` (called from `agg_plan_join_push.c`).
-///
-/// # Safety
-/// All PG pointers must be valid.
 pub unsafe extern "C" fn sift_agg_scope_route_build(
     ops: *const c_void,
     index: *mut sift_abi::HostRel,
@@ -201,13 +173,10 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
         })
     }
 }
-
-/// Callback invoked from `agg_plan_pg_scope.c::shared_route_gone_cb`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_scope_route_cx_gone(cx: *mut c_void) {
     scope_route_cache_clear_cx(cx as usize);
 }
-
 #[allow(clippy::too_many_arguments)]
 fn shared_route_lookup(
     ops: u64,
@@ -247,7 +216,6 @@ fn shared_route_lookup(
     }
     Ok(router)
 }
-
 fn route_combine_step(
     ops: u64,
     r: &mut CSiftAggScopeRoute,
@@ -267,11 +235,6 @@ fn route_combine_step(
     }
     Ok(())
 }
-
-/// Direct C-ABI export of `sift_agg_scope_route_begin` (called from `agg/exec.c`).
-///
-/// # Safety
-/// `spec` and `ps` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_begin(
     spec: *mut c_void,
@@ -290,8 +253,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
             let ops = cat(5, u64::from(relid), 15, 4, &[u64::from(is_table)])?[0];
             let index = cat(3, u64::from(relid), 5, 0, &[u64::from(is_table)])?[0];
             let ps0 = exec(2, p2u(ps), 0, 1, &[])?;
-            let mut combined = 0u64;
-            let mut cur = head;
+            let (mut combined, mut cur) = (0u64, head);
             while !cur.is_null() {
                 let r = &mut *cur;
                 if !r.keys.is_null() {
@@ -325,11 +287,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_route_clear_star`.
-///
-/// # Safety
-/// `spec` and `sources` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_clear_star(
     spec: *mut c_void,
@@ -353,11 +310,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_clear_star(
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_route_bind_star`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
     spec: *mut c_void,
@@ -390,8 +342,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
             if (fl & (1 | 4 | 8)) != (1 | 4 | 8) {
                 return Ok(());
             }
-            let mut combined = 0u64;
-            let mut winner = ptr::null();
+            let (mut combined, mut winner) = (0u64, ptr::null());
             let mut cur = head;
             while !cur.is_null() {
                 let r = &mut *cur;
@@ -438,11 +389,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_routers_equal`.
-///
-/// # Safety
-/// `a` and `b` must be valid `SiftAggScanSrc*`.
 pub unsafe extern "C" fn sift_agg_scope_routers_equal(a: *const c_void, b: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
@@ -459,7 +405,6 @@ pub unsafe extern "C" fn sift_agg_scope_routers_equal(a: *const c_void, b: *cons
         })
     }
 }
-
 fn scope_router_inner(spec: *const c_void) -> Result<u64, SiftError> {
     let sp = cat(5, p2u(spec), 4, 6, &[])?;
     if sp[1] != 0 {
@@ -470,20 +415,10 @@ fn scope_router_inner(spec: *const c_void) -> Result<u64, SiftError> {
     }
     Ok(0)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_router`.
-///
-/// # Safety
-/// `spec` must be a valid `SiftAggSpec*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_router(spec: *const c_void) -> *const c_void {
     unsafe { scope_pg_call(ptr::null(), || Ok(u2p(scope_router_inner(spec)?))) }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_route_explain`.
-///
-/// # Safety
-/// `r` and `es` must be valid PG pointers.
 pub unsafe extern "C" fn sift_agg_scope_route_explain(
     r: *const CSiftAggScopeRoute,
     indexoid: u32,
@@ -555,16 +490,10 @@ pub unsafe extern "C" fn sift_agg_scope_route_explain(
         })
     }
 }
-
-/// Direct C-ABI export of `sift_plan_extra_children` (called from `compat_plan.h` on PG 17).
-///
-/// # Safety
-/// `p` must be a valid PG `Plan*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_extra_children(p: *const c_void) -> *mut c_void {
     unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(pg(12, p2u(p), 0, 5)?[2]))) }
 }
-
 fn reads_scope_cscan(cs: u64) -> Result<bool, SiftError> {
     let cs7 = pg(12, cs, 0, 7)?;
     let is_push = (cs7[3] & 1) != 0;
@@ -585,7 +514,6 @@ fn reads_scope_cscan(cs: u64) -> Result<bool, SiftError> {
     }
     Ok(is_sc)
 }
-
 fn collect_index_scope_rels(index: u64, mut rels: u64) -> Result<u64, SiftError> {
     let nspecs = cat(5, index, 19, 4, &[])?[0] as i32;
     let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -600,7 +528,6 @@ fn collect_index_scope_rels(index: u64, mut rels: u64) -> Result<u64, SiftError>
     }
     Ok(rels)
 }
-
 fn host_ext(
     op: u32,
     a: u64,
@@ -719,7 +646,6 @@ fn host_ext(
             out[0] = rels;
         }
         306 => {
-            // SAFETY: `a` is valid `CSiftAggScopeRoute*`.
             let r = unsafe { &*u2p::<CSiftAggScopeRoute>(a) };
             out[0] = u64::from(r.summary_oid)
                 | ((r.ord as u32 as u64) << 32)
@@ -731,11 +657,6 @@ fn host_ext(
     }
     Ok(out)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_route_same`.
-///
-/// # Safety
-/// `a` and `b` must be null or valid `SiftAggScopeRoute*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_same(
     a: *const CSiftAggScopeRoute,
@@ -748,11 +669,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_same(
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_planned`.
-///
-/// # Safety
-/// `ps` must be a valid PG `PlannedStmt*`.
 pub unsafe extern "C" fn sift_agg_scope_planned(ps: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
@@ -761,11 +677,6 @@ pub unsafe extern "C" fn sift_agg_scope_planned(ps: *const c_void) -> bool {
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_scan_planned`.
-///
-/// # Safety
-/// `ps` must be a valid PG `PlannedStmt*`.
 pub unsafe extern "C" fn sift_agg_scope_scan_planned(ps: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
@@ -774,11 +685,6 @@ pub unsafe extern "C" fn sift_agg_scope_scan_planned(ps: *const c_void) -> bool 
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_placed`.
-///
-/// # Safety
-/// `ps` must be a valid PG `PlannedStmt*`.
 pub unsafe extern "C" fn sift_agg_scope_placed(ps: *const c_void) -> *const c_char {
     unsafe {
         scope_pg_call(ptr::null(), || {
@@ -796,11 +702,6 @@ pub unsafe extern "C" fn sift_agg_scope_placed(ps: *const c_void) -> *const c_ch
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_unread`.
-///
-/// # Safety
-/// `ps` must be a valid PG `PlannedStmt*`.
 fn unread_plain_rel_oid(rte: u64) -> Result<Option<u64>, SiftError> {
     let r0 = pg(9, rte, 0, 0)?;
     let r1 = pg(9, rte, 0, 1)?;
@@ -809,7 +710,6 @@ fn unread_plain_rel_oid(rte: u64) -> Result<Option<u64>, SiftError> {
     }
     Ok(Some(r1[0]))
 }
-
 pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_char {
     unsafe {
         scope_pg_call(ptr::null(), || {

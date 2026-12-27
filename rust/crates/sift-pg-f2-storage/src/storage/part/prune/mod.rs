@@ -1,19 +1,3 @@
-//! Live C-ABI cutover for `src/col/f2/prune.c`.
-
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
-    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL,
-};
-use sift_abi::format::{
-    SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
-    SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_ZONE_NONE,
-};
-use sift_abi::pg::USECS_PER_DAY;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::{
     CColPred, CPartHeaderData, CSecDirEntry, INVALID_BLOCK_NUMBER, SIFT_CHINT_NUM64, pg_alloc,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
@@ -27,42 +11,41 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::common::{err_from_buf, oom_err};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL,
+};
+use sift_abi::format::{
+    SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
+    SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_ZONE_NONE,
+};
+use sift_abi::pg::USECS_PER_DAY;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 const SIFT_HOT_WINDOW_DAYS: i64 = 30;
-use crate::f2::consts::SIFT_EPOCH_NONE;
-
 use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
-use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
+use crate::f2::consts::SEC_ZONES;
+use crate::f2::consts::{SIFT_EPOCH_NONE, SIFT_KEY_PLAN_EMPTY};
 use crate::f2::storage::abi::consts::{
     SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
     SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1,
 };
-
-use crate::f2::consts::SEC_ZONES;
-
 pub use crate::f2::storage::col_delta::CF2KeyRange;
-
-pub use sift_pg_table::types::CKeySetExtra;
-
-pub use sift_pg_table::types::CF2KeySet;
-
+pub use sift_pg_table::types::{CF2KeySet, CKeySetExtra};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2Spans {
     pub items: *mut [u32; 2],
     pub local: [[u32; 2]; SIFT_F2_MAX_RANGES],
 }
-
-pub use sift_pg_table::types::CF2TimeWin;
-
-pub use sift_pg_table::types::CCompactCut;
-
+pub use sift_pg_table::types::{CCompactCut, CF2TimeWin};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanSpan {
     pub lo: i64,
     pub hi: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanSpans {
@@ -70,11 +53,8 @@ pub struct CScanSpans {
     pub _pad: c_int,
     pub span: [CScanSpan; 32],
 }
-
 const _: () = assert!(core::mem::size_of::<CF2Spans>() == 136);
-
 const _: () = assert!(core::mem::size_of::<CScanSpans>() == 520);
-
 #[derive(Copy, Clone)]
 struct LeadRange {
     lo: i64,
@@ -83,7 +63,6 @@ struct LeadRange {
     null_only: bool,
     nan: bool,
 }
-
 use crate::f2::storage::build::hooks::{
     sift_f2d_get_current_timestamp, sift_f2d_key_marks_spans, sift_f2d_key_plan_overlaps,
     sift_f2d_key_span_capacity, sift_f2d_manifest_overlaps, sift_f2d_part_key_marks_try,
@@ -93,23 +72,19 @@ use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_key_bound_image, sift_f2d_key_trusted_gen_try, sift_f2d_mf_leaf_search,
     sift_f2d_pack_prefix, sift_f2d_row_key_prefix_next,
 };
-
 #[inline]
 fn lead_empty(r: &mut LeadRange) {
     r.lo = i64::MAX;
     r.hi = i64::MIN;
     r.ints_only = true;
 }
-
 pub fn sift_f2_nan_passes(op: i32) -> bool {
     op == (SIFT_COL_CMP_GT as i32)
         || op == (SIFT_COL_CMP_GE as i32)
         || op == (SIFT_COL_CMP_NOTNULL as i32)
 }
-
 fn lead_narrow(r: &mut LeadRange, p: &CColPred) {
     let v = if p.nvals > 0 && !p.vals.is_null() {
-        // SAFETY: `p.vals` holds at least 1 entry.
         unsafe { (*p.vals).i64_val() }
     } else {
         0
@@ -162,9 +137,7 @@ fn lead_narrow(r: &mut LeadRange, p: &CColPred) {
     r.ints_only = true;
     r.nan &= sift_f2_nan_passes(p.op);
 }
-
 fn range_of(r: &LeadRange, flags: u32) -> CF2KeyRange {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let desc = (flags & SIFT_KEY_DESC) != 0;
         let nulls_first = (flags & SIFT_KEY_NULLS_FIRST) != 0;
@@ -193,9 +166,7 @@ fn range_of(r: &LeadRange, flags: u32) -> CF2KeyRange {
         k
     }
 }
-
 unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let fr = &*f.cast::<CSiftF2Rel>();
         let spec = ptr::from_ref(&fr.spec).cast::<c_void>();
@@ -296,11 +267,6 @@ unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -
         true
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_key_set`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_key_set`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_set(
     p_0: *mut HostRel,
@@ -309,14 +275,12 @@ pub unsafe extern "C" fn sift_f2_key_set(
     p_3: c_int,
     p_4: *mut CF2KeySet,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_rs_f2_key_set(p_0, p_1, p_2, p_3, p_4, out, eb)
         })
     }
 }
-
 pub unsafe fn sift_rs_f2_key_set(
     rel: *mut HostRel,
     f: *const c_void,
@@ -326,7 +290,6 @@ pub unsafe fn sift_rs_f2_key_set(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             ptr::write_bytes(ks, 0, 1);
@@ -355,9 +318,6 @@ pub unsafe fn sift_rs_f2_key_set(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// `f`, `ranges`, `keys`, and `cx` are valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_set_union(
     f: *const c_void,
@@ -365,7 +325,6 @@ pub unsafe extern "C" fn sift_f2_key_set_union(
     keys: *mut CF2KeySet,
     cx: *mut HostMemCtx,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let flags = u32::from((*f.cast::<CSiftF2Rel>()).spec.sort_flags[0]);
         let desc = (flags & SIFT_KEY_DESC) != 0;
@@ -404,17 +363,14 @@ pub unsafe extern "C" fn sift_f2_key_set_union(
         }
     }
 }
-
 #[inline]
 fn key_range_at(ks: &CF2KeySet, i: usize) -> &CF2KeyRange {
     if (ks.n as usize) > SIFT_F2_MAX_RANGES {
-        // SAFETY: `overflow` holds `ks.n` elements.
         unsafe { &*ks.extra.overflow.add(i) }
     } else {
         &ks.range[i]
     }
 }
-
 pub unsafe fn sift_rs_f2_row_key_range(
     spec: *const c_void,
     cells: *const c_void,
@@ -424,7 +380,6 @@ pub unsafe fn sift_rs_f2_row_key_range(
     let mut has_hi = false;
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: computes prefix + next bound under SIFT_HOST_TRY.
     let st = unsafe {
         sift_f2d_row_key_prefix_next(
             spec,
@@ -446,16 +401,12 @@ pub unsafe fn sift_rs_f2_row_key_range(
     *ok_out = ok;
     Ok(())
 }
-
-/// # Safety
-/// `entries` holds `n` 192-byte `SiftPartitionEntry`s; `end` is writable.
 pub unsafe fn sift_f2_key_partitions(
     entries: *const c_void,
     n: c_int,
     range: *const CF2KeyRange,
     end: &mut c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *end = n;
         if range.is_null() || n == 0 {
@@ -473,13 +424,7 @@ pub unsafe fn sift_f2_key_partitions(
         sift_f2d_mf_leaf_search(entries, n, rr.lo.as_ptr())
     }
 }
-
-/// # Safety
-/// `d` points to `SiftPartDesc`; `k` points to `CF2KeyRange`.
 pub unsafe fn sift_f2_key_range_meets(d: *const c_void, k: *const CF2KeyRange) -> bool {
-    // SAFETY: `k` is readable; `d.key_lo` @80, `d.key_hi` @120.
-    // SAFETY: `SiftPartDesc.key_lo` @80.
-    // SAFETY: `SiftPartDesc.key_hi` @120.
     let (kr, d_lo, d_hi) = unsafe {
         (
             &*k,
@@ -489,16 +434,12 @@ pub unsafe fn sift_f2_key_range_meets(d: *const c_void, k: *const CF2KeyRange) -
     };
     !(kr.has_lo && d_hi < &kr.lo[..]) && !(kr.has_hi && d_lo >= &kr.hi[..])
 }
-
 fn prefix_before(v: i64, flags: u32, key: &[u8]) -> bool {
     let mut hi = [0u8; SIFT_BOUND_BYTES];
-    // SAFETY: packs successor prefix.
     let ok = unsafe { sift_f2d_pack_prefix(v, false, true, flags, hi.as_mut_ptr()) };
     ok && &hi[..] <= key
 }
-
 unsafe fn part_meets_list(d: *const c_void, ks: &CF2KeySet) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (vals, d_lo) = (
             slice::from_raw_parts(ks.extra.in_vals, ks.n_in_vals as usize),
@@ -514,14 +455,12 @@ unsafe fn part_meets_list(d: *const c_void, ks: &CF2KeySet) -> bool {
         &key[..] <= d_hi
     }
 }
-
 fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
     if ks.bound_plan.is_null() {
         return true;
     }
     let mut first = [0u8; SIFT_KEY_BYTES_MAX];
     let mut last = [0u8; SIFT_KEY_BYTES_MAX];
-    // SAFETY: encodes lower and upper bound images.
     unsafe {
         sift_f2d_key_bound_image(
             lo,
@@ -545,15 +484,11 @@ fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
         )
     }
 }
-
-/// # Safety
-/// `f`, `range`, and `plan` are valid pointers.
 pub unsafe fn sift_f2_key_range_plan(
     f: *const c_void,
     range: *const CF2KeyRange,
     plan: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = (f.cast::<u8>().add(136)).cast::<c_void>();
         let nbound = sift_f2d_spec_int_keys(spec).min(SIFT_BOUND_COMPS as i32);
@@ -564,11 +499,9 @@ pub unsafe fn sift_f2_key_range_plan(
         if !rr.has_lo && !rr.has_hi {
             return false;
         }
-
         ptr::write_bytes(plan.cast::<u8>(), 0, 1368);
         ptr::write_unaligned(plan.cast::<c_int>(), SIFT_KEY_PLAN_RANGES);
         ptr::write_unaligned(plan.byte_add(4).cast::<c_int>(), 1);
-
         let r0 = plan.cast::<u8>().add(8);
         let sflags = f.cast::<u8>().add(168);
         if rr.has_lo {
@@ -583,11 +516,7 @@ pub unsafe fn sift_f2_key_range_plan(
         true
     }
 }
-
-/// # Safety
-/// `e` points to `SiftPartitionEntry`; `ks` points to `CF2KeySet`.
 pub unsafe fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ksr = &*ks;
         let elo = e.cast::<u8>().add(8);
@@ -606,12 +535,8 @@ pub unsafe fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> 
         overlaps && (ksr.trusted_gen != 0 || key_bounds_overlap(elo, ehi, ksr))
     }
 }
-
-/// # Safety
-/// `d` points to `SiftPartDesc`; `ks` points to `CF2KeySet`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2KeySet) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ksr, dr) = (&*ks, &*d.cast::<CSiftPartDesc>());
         if dr.part_gen < ksr.trusted_gen {
@@ -631,8 +556,6 @@ pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2K
         false
     }
 }
-
 pub mod time_bounds;
-pub use time_bounds::*;
-
 pub use time_bounds as ext;
+pub use time_bounds::*;

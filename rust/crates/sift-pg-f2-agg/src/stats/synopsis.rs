@@ -1,32 +1,22 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/synopsis.c` (`col/f2/agg/synopsis.h`):
-//! Format 2.5 optional Block 0 planner cardinality synopsis (`SIFT_F25_COL_SYNOPSIS`).
-
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_syn_alloc_view, sift_f2e_pg_syn_build_view, sift_f2e_pg_syn_can_refresh,
     sift_f2e_pg_syn_finish_build, sift_f2e_pg_syn_plan_info, sift_f2e_pg_syn_publish_wire,
     sift_f2e_pg_syn_read_inline_only, sift_f2e_pg_syn_read_tail, sift_f2e_pg_syn_read_tail_inline,
 };
+use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats, SIFT_CARD_JOINT_MAX};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-
-use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats, SIFT_CARD_JOINT_MAX};
 use sift_abi::format::SIFT_F2_FMT_2_4;
-
 pub const SIFT_COL_SYNOPSIS_MAGIC: u32 = 0x4350_5359;
 pub const SIFT_COL_SYNOPSIS_VERSION: u16 = 1;
-
-pub use sift_pg_f2_storage::consts::SIFT_COL_SYNOPSIS_MAX_COLS;
-
 pub use crate::consts::SIFT_CSYN_ALL_PARTS;
+pub use sift_pg_f2_storage::consts::SIFT_COL_SYNOPSIS_MAX_COLS;
 pub const SIFT_CSYN_HAS_PREAGG: u16 = 1 << 1;
-
 const SIFT_F25_COL_SYNOPSIS: u64 = 1u64 << 60;
+use crate::consts::{SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HIST_REST};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf};
-
-use crate::consts::{SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HIST_REST};
-
 /// C-ABI mirror of `SiftColPlanSynopsisHdr` (`src/col/f2/agg/ffi.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -45,7 +35,6 @@ pub struct CSiftColPlanSynopsisHdr {
     pub column_bytes: u64,
     pub reserved: u64,
 }
-
 /// C-ABI mirror of `SiftColPlanSynopsisCol` (`src/col/f2/agg/ffi.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -66,7 +55,6 @@ pub struct CSiftColPlanSynopsisCol {
     pub min_i64: i64,
     pub max_i64: i64,
 }
-
 /// C-ABI mirror of `SiftColPlanSynopsis` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -75,7 +63,6 @@ pub struct CSiftColPlanSynopsis {
     pub cols: [CSiftColPlanSynopsisCol; SIFT_COL_SYNOPSIS_MAX_COLS],
     pub joints: [CSiftCardJoint; SIFT_CARD_JOINT_MAX],
 }
-
 impl Default for CSiftColPlanSynopsis {
     fn default() -> Self {
         Self {
@@ -85,7 +72,6 @@ impl Default for CSiftColPlanSynopsis {
         }
     }
 }
-
 /// C-ABI mirror of `SiftCardPartition` (`src/agg/ext.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -94,8 +80,6 @@ pub struct CSiftCardPartition {
     pub lo: i64,
     pub hi: i64,
 }
-
-/// Extracted `SiftColMetaPageData` fields used by `synopsis.rs`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSynMetaInfo {
     pub compat_flags: u64,
@@ -106,8 +90,6 @@ pub struct CSynMetaInfo {
     pub nscopes: u32,
     pub npartitions: u32,
 }
-
-/// Extracted `SiftPlanSnapshot` fields used by `synopsis.rs`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSynPlanInfo {
     pub manifest_version: u64,
@@ -118,8 +100,6 @@ pub struct CSynPlanInfo {
     pub total_parts: u32,
     pub partitions: *const c_void,
 }
-
-/// Extracted `F2CardView` fields for building a synopsis.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSynBuiltView {
@@ -139,7 +119,6 @@ pub struct CSynBuiltView {
     pub scratch: *mut c_void,
     pub old_cx: *mut sift_abi::HostMemCtx,
 }
-
 impl Default for CSynBuiltView {
     fn default() -> Self {
         Self {
@@ -161,16 +140,13 @@ impl Default for CSynBuiltView {
         }
     }
 }
-
 use sift_pg_base::pg::externs::sift_crc32c;
-
 #[inline]
 const fn synopsis_bytes(ncols: u16, njoints: u16) -> usize {
     size_of::<CSiftColPlanSynopsisHdr>()
         + (ncols as usize) * size_of::<CSiftColPlanSynopsisCol>()
         + (njoints as usize) * size_of::<CSiftCardJoint>()
 }
-
 #[inline]
 fn safe_frac(num: u64, den: u64) -> f32 {
     if den == 0 {
@@ -178,7 +154,6 @@ fn safe_frac(num: u64, den: u64) -> f32 {
     }
     ((num as f64) / (den as f64)).min(1.0) as f32
 }
-
 #[inline]
 fn frac_rows(frac: f32, total: u64) -> u64 {
     if frac <= 0.0 || total == 0 {
@@ -189,7 +164,6 @@ fn frac_rows(frac: f32, total: u64) -> u64 {
     }
     (((frac as f64) * (total as f64) + 0.5) as u64).min(total)
 }
-
 unsafe fn decode_with_meta(
     mi: &CSynMetaInfo,
     tail: *const c_void,
@@ -198,7 +172,6 @@ unsafe fn decode_with_meta(
     ncols: u32,
     out: *mut CSiftColPlanSynopsis,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(out, 0, 1);
         if (mi.compat_flags & SIFT_F25_COL_SYNOPSIS) == 0
@@ -208,13 +181,11 @@ unsafe fn decode_with_meta(
             return false;
         }
         let mut hdr = CSiftColPlanSynopsisHdr::default();
-
         ptr::copy_nonoverlapping(
             tail.cast::<u8>(),
             (&raw mut hdr).cast::<u8>(),
             size_of::<CSiftColPlanSynopsisHdr>(),
         );
-
         if hdr.magic != SIFT_COL_SYNOPSIS_MAGIC
             || hdr.version != SIFT_COL_SYNOPSIS_VERSION
             || hdr.ncols == 0
@@ -236,7 +207,6 @@ unsafe fn decode_with_meta(
         if crc != hdr.crc32c {
             return false;
         }
-
         (*out).hdr = hdr;
         let mut p = tail.cast::<u8>().add(size_of::<CSiftColPlanSynopsisHdr>());
         let col_bytes = (hdr.ncols as usize) * size_of::<CSiftColPlanSynopsisCol>();
@@ -246,11 +216,9 @@ unsafe fn decode_with_meta(
             let j_bytes = (hdr.njoints as usize) * size_of::<CSiftCardJoint>();
             ptr::copy_nonoverlapping(p, (*out).joints.as_mut_ptr().cast::<u8>(), j_bytes);
         }
-
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn materialize_synopsis_view(
     rel: *mut HostRel,
@@ -264,7 +232,6 @@ unsafe fn materialize_synopsis_view(
     is_table: bool,
     card_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut cols_ptr, mut col_loaded_ptr, mut parts_ptr, mut joints_dst) = (
             ptr::null_mut::<F2ColCardStats>(),
@@ -292,7 +259,6 @@ unsafe fn materialize_synopsis_view(
         if v.is_null() {
             return ptr::null_mut();
         }
-
         if npartitions > 0 {
             let pents = core::slice::from_raw_parts(
                 parts.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>(),
@@ -333,11 +299,9 @@ unsafe fn materialize_synopsis_view(
             cs.mean = f64::from(sc.mean);
             *col_loaded_ptr.add(c) = 1;
         }
-
         v
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn load_inline_col_synopsis(
     rel: *mut HostRel,
@@ -352,14 +316,11 @@ unsafe fn load_inline_col_synopsis(
     has_l0_out: Option<&mut bool>,
     live_out: Option<&mut u64>,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut tlen = 0usize;
-        let mut ents = ptr::null_mut();
+        let (mut tlen, mut ents) = (0usize, ptr::null_mut());
         let mut nents: c_int = 0;
         let mut mi = CSynMetaInfo::default();
-
         sift_f2e_pg_syn_read_tail_inline(
             rel,
             &mut ents,
@@ -370,7 +331,6 @@ unsafe fn load_inline_col_synopsis(
             &mut mi,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         );
-
         let live = mi.total_rows.saturating_sub(mi.total_dead);
         let decoded = tlen > 0
             && decode_with_meta(
@@ -392,8 +352,7 @@ unsafe fn load_inline_col_synopsis(
             }
             return false;
         }
-        let mut total_parts = 0u32;
-        let mut has_l0 = false;
+        let (mut total_parts, mut has_l0) = (0u32, false);
         if !ents.is_null() && nents > 0 {
             let sl = core::slice::from_raw_parts(
                 ents.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>(),
@@ -430,11 +389,6 @@ unsafe fn load_inline_col_synopsis(
         true
     }
 }
-
-/// Load a planner card view directly from Block 0 inline synopsis metadata.
-///
-/// # Safety
-/// `rel` and `card_cx` must be valid pointers.
 pub(crate) unsafe fn synopsis_load_meta_view_impl(
     rel: *mut HostRel,
     schema_hash: u32,
@@ -443,15 +397,11 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
     is_table: bool,
     card_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut ents = ptr::null_mut();
         let mut nents: c_int = 0;
-        let mut total_parts = 0u32;
-        let mut has_l0 = false;
-        let mut live = 0u64;
-
+        let (mut total_parts, mut has_l0, mut live) = (0u32, false, 0u64);
         let ok = load_inline_col_synopsis(
             rel,
             schema_hash,
@@ -478,21 +428,17 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
         v
     }
 }
-
 unsafe fn load_synopsis_tail(
     rel: *mut HostRel,
     plan: *const c_void,
     schema_hash: u32,
     ncols: u32,
 ) -> Option<(Box<CSiftColPlanSynopsis>, CSynMetaInfo, CSynPlanInfo, u64)> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut tlen = 0usize;
-        let mut mi = CSynMetaInfo::default();
+        let (mut tlen, mut mi) = (0usize, CSynMetaInfo::default());
         let mut pi = CSynPlanInfo::default();
-
         sift_f2e_pg_syn_read_tail(
             rel,
             raw.as_mut_ptr(),
@@ -502,7 +448,6 @@ unsafe fn load_synopsis_tail(
             SiftErrBuf::uninit_header().as_mut_ptr(),
         );
         sift_f2e_pg_syn_plan_info(plan, &mut pi);
-
         let live = pi.total_rows.saturating_sub(pi.total_dead);
         let decoded = tlen > 0
             && decode_with_meta(
@@ -516,11 +461,6 @@ unsafe fn load_synopsis_tail(
         decoded.then_some((syn, mi, pi, live))
     }
 }
-
-/// Load a planner card view from Block 0 synopsis validated against `plan`.
-///
-/// # Safety
-/// `rel`, `plan`, and `card_cx` must be valid pointers.
 pub(crate) unsafe fn synopsis_load_view_impl(
     rel: *mut HostRel,
     plan: *const c_void,
@@ -531,7 +471,6 @@ pub(crate) unsafe fn synopsis_load_view_impl(
     is_table: bool,
     card_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((syn, mi, pi, live)) = load_synopsis_tail(rel, plan, schema_hash, ncols) else {
             return ptr::null_mut();
@@ -546,7 +485,6 @@ pub(crate) unsafe fn synopsis_load_view_impl(
         {
             return ptr::null_mut();
         }
-
         materialize_synopsis_view(
             rel,
             &syn,
@@ -561,17 +499,11 @@ pub(crate) unsafe fn synopsis_load_view_impl(
         )
     }
 }
-
-/// Read live row count from Block 0 synopsis when zero-dead and zero-scope.
-///
-/// # Safety
-/// `rel` and `live_rows_out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_synopsis_stats(
     rel: *mut HostRel,
     live_rows_out: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut live = 0u64;
@@ -594,16 +526,10 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_stats(
         true
     }
 }
-
-/// Check whether Block 0 inline synopsis indicates embedded preagg presence.
-///
-/// # Safety
-/// `rel` and `known_out` must be valid pointers.
 pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg_meta(
     rel: *mut HostRel,
     known_out: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *known_out = false;
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
@@ -616,17 +542,11 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg_meta(
         (syn.hdr.flags & SIFT_CSYN_HAS_PREAGG) != 0
     }
 }
-
-/// Check whether Block 0 synopsis validated against `plan` indicates embedded preagg presence.
-///
-/// # Safety
-/// `rel`, `plan`, and `known_out` must be valid pointers.
 pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg(
     rel: *mut HostRel,
     plan: *const c_void,
     known_out: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *known_out = false;
         let Some((syn, _mi, pi, live)) = load_synopsis_tail(rel, plan, 0, 0) else {
@@ -642,7 +562,6 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg(
         (syn.hdr.flags & SIFT_CSYN_HAS_PREAGG) != 0
     }
 }
-
 unsafe fn build_col_synopsis(
     rel: *mut HostRel,
     is_table: bool,
@@ -650,13 +569,10 @@ unsafe fn build_col_synopsis(
     out: &mut CSiftColPlanSynopsis,
     target_version_out: &mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = CSiftColPlanSynopsis::default();
         *target_version_out = 0;
-
         let mut bv = CSynBuiltView::default();
-
         sift_f2e_pg_syn_build_view(
             rel,
             is_table,
@@ -682,7 +598,6 @@ unsafe fn build_col_synopsis(
             out.hdr.total_live_rows = bv.total_live_rows;
             out.hdr.total_granules = bv.total_granules;
             out.hdr.column_bytes = bv.total_bytes;
-
             for (c, cs) in sift_pg_base::guard::opt_slice(bv.cols, bv.ncols as usize)
                 .iter()
                 .enumerate()
@@ -719,18 +634,12 @@ unsafe fn build_col_synopsis(
         ok
     }
 }
-
-/// Rebuild and WAL-publish the Block 0 planner synopsis if eligible.
-///
-/// # Safety
-/// `rel` may be null or point to a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
     rel: *mut HostRel,
     is_table: bool,
     local_only: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let can_refresh = !rel.is_null()
             && sift_f2e_pg_syn_can_refresh(rel, SiftErrBuf::uninit_header().as_mut_ptr());
@@ -740,7 +649,6 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
         let mut ents = ptr::null_mut();
         let mut nents: c_int = 0;
         let mut mi = CSynMetaInfo::default();
-
         sift_f2e_pg_syn_read_inline_only(
             rel,
             &mut ents,
@@ -775,7 +683,6 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
             return;
         }
         let single_part = mi.npartitions == 1 && nents == 1;
-
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut target_version = 0u64;
         if !build_col_synopsis(rel, is_table, single_part, &mut syn, &mut target_version) {
@@ -789,7 +696,6 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
         let hdr_bytes = size_of::<CSiftColPlanSynopsisHdr>();
         let col_bytes = (syn.hdr.ncols as usize) * size_of::<CSiftColPlanSynopsisCol>();
         let j_bytes = (syn.hdr.njoints as usize) * size_of::<CSiftCardJoint>();
-
         let mut wp = wire.as_mut_ptr();
         ptr::copy_nonoverlapping((&raw const syn.hdr).cast::<u8>(), wp, hdr_bytes);
         wp = wp.add(hdr_bytes);

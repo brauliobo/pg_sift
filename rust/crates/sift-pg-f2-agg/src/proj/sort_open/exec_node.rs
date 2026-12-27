@@ -1,15 +1,7 @@
-//! Complete Rust cutover of `src/col/f2/agg/proj/sort_plan_exec.c`.
-
-pub(crate) use crate::leaf::ops::{sift_pg_ps_body, sift_pg_ps_exec_op};
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf};
-
 use super::plan::{CSortSpec, build_sort_keys, build_sort_query};
 use super::plan_compile::{rel_descr, unpack_sort_spec};
 use crate::common::sift_host_pg_mcxt_delete;
+pub(crate) use crate::leaf::ops::{sift_pg_ps_body, sift_pg_ps_exec_op};
 use crate::preagg::core::abi::{ACCESS_SHARE_LOCK, CSiftAggProjHost};
 use crate::preagg::core::host::{
     has_err, pg_mcxt_switch, run_pg_ret, sift_pg_pp_call_c, sift_pg_pp_rel_op,
@@ -25,7 +17,10 @@ use crate::proj::sort_ios::{
     sift_r3_rs_sort_ios_fill, sift_r3_rs_vet_cache_end, sift_r3_rs_vet_cache_put,
     sift_r3_rs_vet_cache_take,
 };
-
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf};
 /// C-ABI mirror of `ProjSortBody` (`src/host_pg/f2_agg_pg_preagg_proj_sort.c`, 232 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -51,7 +46,6 @@ pub struct CProjSortBody {
     pub began: bool,
     pub _pad2: [u8; 7],
 }
-
 const _: () = {
     assert!(size_of::<CProjSortBody>() == 232);
     assert!(offset_of!(CProjSortBody, host) == 40);
@@ -59,9 +53,7 @@ const _: () = {
     assert!(offset_of!(CProjSortBody, vmbuf) == 200);
     assert!(offset_of!(CProjSortBody, began) == 224);
 };
-
 unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut SiftErrBuf) {
-    // SAFETY: guarded PG and Rust calls.
     unsafe {
         let br = &mut *b;
         br.began = true;
@@ -135,8 +127,7 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
             }
         }
         let owner_td = rel_descr(owner, err);
-        let mut preds = ptr::null_mut();
-        let mut pok = false;
+        let (mut preds, mut pok) = (ptr::null_mut(), false);
         if !has_err(err) {
             sift_r3_rs_proj_preds_of_keys(
                 br.store,
@@ -175,9 +166,7 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
         pg_mcxt_switch(old);
     }
 }
-
 unsafe fn sort_end_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut SiftErrBuf) {
-    // SAFETY: releases scan, tuplesort, fetch, buffer, vet cache, slots, and context.
     unsafe {
         let br = &mut *b;
         if !br.scan.is_null() {
@@ -196,14 +185,12 @@ unsafe fn sort_end_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Sift
         br.began = false;
     }
 }
-
 pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
     arg: *mut c_void,
     guard: *mut c_void,
     tid: u64,
     quals: bool,
 ) -> bool {
-    // SAFETY: runs inside PG FFI frame; `arg` is `ProjSortState *` (`CustomScanState *`).
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
             let b = sift_pg_ps_body(arg);
@@ -244,10 +231,8 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |err| {
             let b = sift_pg_ps_body(ss);
@@ -283,8 +268,7 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
                     ptr::null_mut()
                 };
             }
-            let mut tid = 0u64;
-            let mut row = ptr::null();
+            let (mut tid, mut row) = (0u64, ptr::null());
             while sift_agg_proj_sort_next(br.scan, &mut tid, &mut row) {
                 if s.ios && sift_agg_proj_sort_cells_current(br.scan) {
                     let vis_ok = if br.index.is_null() {
@@ -345,14 +329,12 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_begin(
     node: *mut c_void,
     _estate: *mut c_void,
     _eflags: c_int,
 ) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let b = sift_pg_ps_body(node);
@@ -409,10 +391,8 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_end(node: *mut c_void) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let b = sift_pg_ps_body(node);
@@ -443,10 +423,8 @@ pub unsafe extern "C" fn sift_rs_projsort_end(node: *mut c_void) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_rescan(node: *mut c_void) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let b = sift_pg_ps_body(node);
@@ -457,14 +435,12 @@ pub unsafe extern "C" fn sift_rs_projsort_rescan(node: *mut c_void) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_projsort_explain(
     node: *mut c_void,
     _ancestors: *mut c_void,
     es: *mut sift_abi::PgExplainState,
 ) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let b = sift_pg_ps_body(node);

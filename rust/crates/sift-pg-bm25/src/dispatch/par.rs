@@ -1,20 +1,16 @@
+use crate::dispatch::host_try_out;
+use crate::par_api::{CSiftPar, SiftParEmitCb, SiftParNextCb};
+use crate::rank_abi::CSiftParHit;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_pg_base::pg_leaf;
-
 use sift_abi::{PgDsaArea, SiftErrBuf, SiftStatus};
-
-use crate::dispatch::host_try_out;
-use crate::par_api::{CSiftPar, SiftParEmitCb, SiftParNextCb};
-use crate::rank_abi::CSiftParHit;
-
+use sift_pg_base::pg_leaf;
 const PAR_LATE: c_int = -1;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_PAR_FILTER_NONE;
 const SIFT_PAR_FILTER_READY: u32 = 2;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct ParPlanHead {
@@ -23,7 +19,6 @@ struct ParPlanHead {
     nsb: u32,
     morsel: u32,
 }
-
 #[derive(Copy, Clone)]
 struct ParMutexTail {
     nattached: c_int,
@@ -32,19 +27,16 @@ struct ParMutexTail {
     wbuf_taken: bool,
     stream_done: bool,
 }
-
 #[derive(Copy, Clone)]
 struct ParUnitsPair {
     units: u64,
     units_n: i64,
 }
-
 #[derive(Copy, Clone)]
 struct ParBindPair {
     bind: u64,
     bind_len: usize,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct ParSlot {
@@ -54,7 +46,6 @@ struct ParSlot {
     ready: bool,
     eof: bool,
 }
-
 struct Bm25ParLayout {
     slot_off: usize,
     slot_size: usize,
@@ -71,7 +62,6 @@ struct Bm25ParLayout {
     units_state: *mut c_void,
     units_cv: *mut c_void,
 }
-
 #[inline]
 unsafe fn par_layout(sh: *mut c_void) -> Bm25ParLayout {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Parallel; i0: 0, p0: sh).run() };
@@ -92,12 +82,10 @@ unsafe fn par_layout(sh: *mut c_void) -> Bm25ParLayout {
         units_cv: c.p7,
     }
 }
-
 #[inline]
 unsafe fn spin_op(lock: *mut c_void, sub: i64) {
     let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Parallel; i0: 1, p0: lock, i1: sub).run() };
 }
-
 #[inline]
 unsafe fn dsa_alloc_try(
     area: *mut PgDsaArea,
@@ -113,7 +101,6 @@ unsafe fn dsa_alloc_try(
     }
     Ok((c.u1, c.p1))
 }
-
 #[inline]
 unsafe fn dsa_addr(area: *mut PgDsaArea, dp: u64) -> *mut c_void {
     if dp == 0 {
@@ -121,7 +108,6 @@ unsafe fn dsa_addr(area: *mut PgDsaArea, dp: u64) -> *mut c_void {
     }
     unsafe { pg_leaf!(crate::dispatch::Bm25Parallel; i0: 2, p0: area, i1: 1, u0: dp).run() }.p1
 }
-
 #[inline]
 unsafe fn dsa_free(area: *mut PgDsaArea, dp: u64) {
     if dp != 0 {
@@ -130,7 +116,6 @@ unsafe fn dsa_free(area: *mut PgDsaArea, dp: u64) {
         };
     }
 }
-
 #[inline]
 unsafe fn par_slot_ptr(sh: *mut c_void, lay: &Bm25ParLayout, idx: c_int) -> *mut ParSlot {
     unsafe {
@@ -138,33 +123,27 @@ unsafe fn par_slot_ptr(sh: *mut c_void, lay: &Bm25ParLayout, idx: c_int) -> *mut
             .cast::<ParSlot>()
     }
 }
-
 #[inline]
 unsafe fn par_tail_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut ParMutexTail {
     unsafe { sh.byte_add(lay.nattached_off).cast() }
 }
-
 #[inline]
 unsafe fn par_units_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut ParUnitsPair {
     unsafe { sh.byte_add(lay.units_off).cast() }
 }
-
 #[inline]
 unsafe fn par_bind_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut ParBindPair {
     unsafe { sh.byte_add(lay.bind_off).cast() }
 }
-
 #[inline]
 unsafe fn par_filter_bm_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut u64 {
     unsafe { sh.byte_add(lay.filter_bm_off).cast() }
 }
-
 pub(crate) fn par_slot_layout(offset_out: &mut usize, size_out: &mut usize) {
     let lay = unsafe { par_layout(ptr::null_mut()) };
     *offset_out = lay.slot_off;
     *size_out = lay.slot_size;
 }
-
 pub(crate) unsafe fn par_init_raw(sh: *mut c_void, nworkers: c_int, nsb: u32, morsel: u32) {
     let lay = unsafe { par_layout(sh) };
     let nslots = nworkers + 1;
@@ -206,7 +185,6 @@ pub(crate) unsafe fn par_init_raw(sh: *mut c_void, nworkers: c_int, nsb: u32, mo
         );
     }
 }
-
 pub(crate) unsafe fn par_reinit_free(sh: *mut c_void, area: *mut c_void) {
     let lay = unsafe { par_layout(sh) };
     let nslots = unsafe { (*sh.cast::<ParPlanHead>()).nslots };
@@ -220,7 +198,6 @@ pub(crate) unsafe fn par_reinit_free(sh: *mut c_void, area: *mut c_void) {
         dsa_free(area.cast(), (*par_units_ptr(sh, &lay)).units);
     }
 }
-
 pub(crate) unsafe fn par_set_bind_try(
     sh: *mut c_void,
     area: *mut c_void,
@@ -243,7 +220,6 @@ pub(crate) unsafe fn par_set_bind_try(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn par_get_bind_raw(par: *const CSiftPar, len_out: *mut usize) -> *const c_void {
     unsafe {
         let sh = (*par).sh;
@@ -253,7 +229,6 @@ pub(crate) unsafe fn par_get_bind_raw(par: *const CSiftPar, len_out: *mut usize)
         dsa_addr((*par).area.cast(), bp.bind)
     }
 }
-
 pub(crate) unsafe fn par_attach_raw(par: *mut CSiftPar) -> c_int {
     unsafe {
         let sh = (*par).sh;
@@ -272,17 +247,14 @@ pub(crate) unsafe fn par_attach_raw(par: *mut CSiftPar) -> c_int {
         slot
     }
 }
-
 #[inline]
 pub(crate) unsafe fn par_nslots(sh: *const c_void) -> c_int {
     unsafe { (*sh.cast::<ParPlanHead>()).nslots }
 }
-
 #[inline]
 pub(crate) unsafe fn par_nplanned(sh: *const c_void) -> c_int {
     unsafe { (*sh.cast::<ParPlanHead>()).nplanned }
 }
-
 pub(crate) unsafe fn par_range_ptrs(
     sh: *mut c_void,
     next_out: &mut *const c_void,
@@ -297,7 +269,6 @@ pub(crate) unsafe fn par_range_ptrs(
         *nsb_out = h.nsb;
     }
 }
-
 pub(crate) unsafe fn par_atomic_ptr(sh: *mut c_void, which: c_int) -> *const c_void {
     let lay = unsafe { par_layout(sh) };
     match which {
@@ -306,13 +277,11 @@ pub(crate) unsafe fn par_atomic_ptr(sh: *mut c_void, which: c_int) -> *const c_v
         _ => lay.filter_state,
     }
 }
-
 pub(crate) unsafe fn par_theta_load(sh: *const c_void) -> f32 {
     let lay = unsafe { par_layout(sh.cast_mut()) };
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Parallel; i0: 3, p0: lay.theta, i1: 1).run() };
     c.f0 as f32
 }
-
 pub(crate) unsafe fn par_theta_raise(sh: *mut c_void, theta: f32) {
     let lay = unsafe { par_layout(sh) };
     let _ = unsafe {
@@ -320,7 +289,6 @@ pub(crate) unsafe fn par_theta_raise(sh: *mut c_void, theta: f32) {
             .run()
     };
 }
-
 pub(crate) unsafe fn par_units_grow_try(
     par: *mut CSiftPar,
     ncur: i64,
@@ -355,7 +323,6 @@ pub(crate) unsafe fn par_units_grow_try(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn par_units_publish_raw(par: *mut CSiftPar, nunit: i64) {
     unsafe {
         let sh = (*par).sh;
@@ -365,7 +332,6 @@ pub(crate) unsafe fn par_units_publish_raw(par: *mut CSiftPar, nunit: i64) {
         spin_op(lay.units_cv, 7);
     }
 }
-
 pub(crate) unsafe fn par_units_attach_raw(par: *mut CSiftPar, nunit_out: *mut i64) -> *mut c_void {
     unsafe {
         let sh = (*par).sh;
@@ -385,7 +351,6 @@ pub(crate) unsafe fn par_units_attach_raw(par: *mut CSiftPar, nunit_out: *mut i6
         }
     }
 }
-
 pub(crate) unsafe fn par_claim_wbuf_raw(par: *mut CSiftPar) -> bool {
     unsafe {
         let sh = (*par).sh;
@@ -398,7 +363,6 @@ pub(crate) unsafe fn par_claim_wbuf_raw(par: *mut CSiftPar) -> bool {
         mine
     }
 }
-
 pub(crate) unsafe fn par_dsa_alloc_try(
     area: *mut PgDsaArea,
     bytes: usize,
@@ -415,7 +379,6 @@ pub(crate) unsafe fn par_dsa_alloc_try(
         Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn par_filter_publish_raw(par: *mut CSiftPar, dp: u64) {
     unsafe {
         let sh = (*par).sh;
@@ -425,7 +388,6 @@ pub(crate) unsafe fn par_filter_publish_raw(par: *mut CSiftPar, dp: u64) {
         spin_op(lay.filter_cv, 7);
     }
 }
-
 pub(crate) unsafe fn par_filter_wait_raw(par: *mut CSiftPar) -> *const c_void {
     unsafe {
         let sh = (*par).sh;
@@ -442,7 +404,6 @@ pub(crate) unsafe fn par_filter_wait_raw(par: *mut CSiftPar) -> *const c_void {
         dsa_addr((*par).area.cast(), *par_filter_bm_ptr(sh, &lay))
     }
 }
-
 pub(crate) unsafe fn par_slot_publish_try(
     par: *mut CSiftPar,
     hits: *const CSiftParHit,
@@ -466,7 +427,6 @@ pub(crate) unsafe fn par_slot_publish_try(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn par_finish_raw(par: *mut CSiftPar, streaming: bool) -> bool {
     unsafe {
         let sh = (*par).sh;
@@ -486,14 +446,12 @@ pub(crate) unsafe fn par_finish_raw(par: *mut CSiftPar, streaming: bool) -> bool
         last
     }
 }
-
 pub(crate) unsafe fn par_nattached(sh: *const c_void) -> c_int {
     unsafe {
         let lay = par_layout(sh.cast_mut());
         (*par_tail_ptr(sh.cast_mut(), &lay)).nattached
     }
 }
-
 pub(crate) unsafe fn par_slot_info(
     par: *const CSiftPar,
     idx: c_int,
@@ -514,7 +472,6 @@ pub(crate) unsafe fn par_slot_info(
         };
     }
 }
-
 pub(crate) unsafe fn par_stream_alloc_slot_try(
     par: *mut CSiftPar,
     bytes: usize,
@@ -533,7 +490,6 @@ pub(crate) unsafe fn par_stream_alloc_slot_try(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn par_stream_is_done(sh: *mut c_void) -> bool {
     unsafe {
         let lay = par_layout(sh);
@@ -543,7 +499,6 @@ pub(crate) unsafe fn par_stream_is_done(sh: *mut c_void) -> bool {
         done
     }
 }
-
 pub(crate) unsafe fn par_stream_mark_eof(sh: *mut c_void, slot_idx: c_int) {
     unsafe {
         let lay = par_layout(sh);
@@ -555,7 +510,6 @@ pub(crate) unsafe fn par_stream_mark_eof(sh: *mut c_void, slot_idx: c_int) {
         spin_op(lay.stream_cv, 7);
     }
 }
-
 pub(crate) unsafe fn par_stream_publish_chunk(sh: *mut c_void, slot_idx: c_int, n: c_int) -> bool {
     unsafe {
         let lay = par_layout(sh);
@@ -576,7 +530,6 @@ pub(crate) unsafe fn par_stream_publish_chunk(sh: *mut c_void, slot_idx: c_int, 
         !done
     }
 }
-
 pub(crate) unsafe fn par_stream_wait_consumed(sh: *mut c_void, slot_idx: c_int) {
     unsafe {
         let lay = par_layout(sh);
@@ -595,7 +548,6 @@ pub(crate) unsafe fn par_stream_wait_consumed(sh: *mut c_void, slot_idx: c_int) 
         spin_op(lay.stream_cv, 6);
     }
 }
-
 pub(crate) unsafe fn par_stream_consume_chunk(sh: *mut c_void, slot_idx: c_int) {
     unsafe {
         let lay = par_layout(sh);
@@ -606,7 +558,6 @@ pub(crate) unsafe fn par_stream_consume_chunk(sh: *mut c_void, slot_idx: c_int) 
         spin_op(lay.stream_cv, 7);
     }
 }
-
 pub(crate) unsafe fn par_stream_wait_ready(
     par: *mut CSiftPar,
     slot_idx: c_int,
@@ -637,7 +588,6 @@ pub(crate) unsafe fn par_stream_wait_ready(
         true
     }
 }
-
 pub(crate) unsafe fn par_stream_set_done(sh: *mut c_void) {
     unsafe {
         let lay = par_layout(sh);
@@ -647,7 +597,6 @@ pub(crate) unsafe fn par_stream_set_done(sh: *mut c_void) {
         spin_op(lay.stream_cv, 7);
     }
 }
-
 pub(crate) unsafe fn par_call_next_try(
     cb: SiftParNextCb,
     arg: *mut c_void,
@@ -662,7 +611,6 @@ pub(crate) unsafe fn par_call_next_try(
     };
     unsafe { host_try_out(n_out, err, || f(arg, buf, max)) }
 }
-
 pub(crate) unsafe fn par_call_emit_try(
     cb: SiftParEmitCb,
     arg: *mut c_void,

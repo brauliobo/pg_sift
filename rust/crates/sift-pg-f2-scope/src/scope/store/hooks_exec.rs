@@ -1,9 +1,18 @@
-//! Thin C-ABI FFI adapter for `hooks_exec.rs` and `ctree_flip_exec::select_p1_dim_candidates`.
-
+use super::ctree_flip::CF2bFlipSpan;
+use super::host_palloc;
+use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
+use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLogHdr};
+use super::state::alloc_copy_host;
+use crate::f2::cube::abi::SiftScopeL1NodeC;
+use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::store::dims::p1::{
+    CSiftDimCand, CSiftDimStrItem, CSiftScopeDimDesc, dim_cand_arr_flags, dim_cand_dict,
+};
+use crate::scope::store::dims::slot_ent::DimColMetaFfi;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::ctree_flip_exec::{
     P1DimCandidate, P1DimColStats, select_p1_dim_candidates,
@@ -16,23 +25,6 @@ use sift_f2_scope_store::hooks_exec::{
     map_key_try_append, rank_and_finalize_map_measures, validate_map_key,
 };
 use sift_host::SiftError;
-
-use super::ctree_flip::CF2bFlipSpan;
-use super::host_palloc;
-use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
-use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLogHdr};
-use super::state::alloc_copy_host;
-use crate::f2::cube::abi::SiftScopeL1NodeC;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::scope::store::dims::p1::CSiftDimCand;
-use crate::scope::store::dims::p1::CSiftDimStrItem;
-use crate::scope::store::dims::p1::CSiftScopeDimDesc;
-use crate::scope::store::dims::p1::dim_cand_arr_flags;
-use crate::scope::store::dims::p1::dim_cand_dict;
-use crate::scope::store::dims::slot_ent::DimColMetaFfi;
-
-use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
-
 /// Exact C ABI mirror of `SiftP1ScopeCol` (`src/col/f2/l0/shard_dir.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -54,7 +46,6 @@ pub struct CSiftP1ScopeCol {
     pub dict_len: *const u32,
     pub dict_freq: *const u64,
 }
-
 /// FFI mirror of `FlipFillOp`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -65,7 +56,6 @@ pub struct FlipFillOpC {
     pub dst_off: u64,
     pub len: u64,
 }
-
 fn c_to_map_entry(m: CSiftScopeMapMeasure) -> MapMeasureEntry {
     MapMeasureEntry {
         slot: m.slot,
@@ -77,7 +67,6 @@ fn c_to_map_entry(m: CSiftScopeMapMeasure) -> MapMeasureEntry {
         bin_cut: m.bin_cut,
     }
 }
-
 fn map_entry_to_c(m: MapMeasureEntry) -> CSiftScopeMapMeasure {
     CSiftScopeMapMeasure {
         slot: m.slot,
@@ -89,15 +78,6 @@ fn map_entry_to_c(m: MapMeasureEntry) -> CSiftScopeMapMeasure {
         bin_cut: m.bin_cut,
     }
 }
-
-// ---------------------------------------------------------------------------
-// 1. Map measures FFI (`f2b_pg_hooks13_ext.c`)
-// ---------------------------------------------------------------------------
-
-/// Ranks and finalizes map measure candidates (`sift_f2b_hook_mm_pick` & `mm_from_p1`).
-///
-/// # Safety
-/// All non-null slices cover their declared lengths; outputs are writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_mm_rank_finalize(
     items_m: *const CSiftScopeMapMeasure,
@@ -114,7 +94,6 @@ pub(crate) unsafe fn sift_rs_f2b_mm_rank_finalize(
     out_n: &mut u16,
     out_built_n: &mut u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ms, cnts, pre, hcut, cuts) = (
             opt_slice(items_m, nitems as usize),
@@ -142,7 +121,6 @@ pub(crate) unsafe fn sift_rs_f2b_mm_rank_finalize(
                     None
                 }
             });
-
         let dst = opt_slice_mut(out_entries, SIFT_SCOPE_MEAS_CAP);
         for (i, e) in entries.iter().enumerate() {
             dst[i] = map_entry_to_c(*e);
@@ -151,12 +129,6 @@ pub(crate) unsafe fn sift_rs_f2b_mm_rank_finalize(
         *out_built_n = built_n;
     }
 }
-
-/// Accumulates raw un-dicted granule string cells into a bounded 128-entry key table
-/// (`sift_f2b_hook_mm_count`). Returns false on null, invalid UTF-8, length >= 64, or overflow.
-///
-/// # Safety
-/// `keys`, `lens`, `cnts` have capacity 128; `cells` covers `ne` elements.
 pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
     keys: *mut [u8; SIFT_SCOPE_MAP_KEY_BYTES],
     lens: *mut u32,
@@ -165,7 +137,6 @@ pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
     cells: *const CSiftStrCell,
     ne: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ks, ls, cs, cell_sl) = (
             opt_slice_mut(keys, SIFT_SCOPE_MEAS_CAP),
@@ -199,11 +170,6 @@ pub(crate) unsafe fn sift_rs_f2b_mm_raw_add_granule(
         true
     }
 }
-
-/// Checks or appends a key into `SiftScopeMapMeasures` (`f2b_map_key`).
-///
-/// # Safety
-/// `entries` and `slot_cuts` cover `SIFT_SCOPE_MEAS_CAP`; `key_ptr` covers `key_len`.
 pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
     entries: *mut CSiftScopeMapMeasure,
     n_io: &mut u16,
@@ -213,7 +179,6 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
     key_len: u32,
     allow_append: bool,
 ) -> bool {
-    // SAFETY: slices bounded by `SIFT_SCOPE_MEAS_CAP` and `key_len`.
     let (ent_sl, n_cur, cuts_sl, rep_val, kb) = unsafe {
         let nc = usize::from(*n_io).min(SIFT_SCOPE_MEAS_CAP);
         (
@@ -241,15 +206,6 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
     }
     ok
 }
-
-// ---------------------------------------------------------------------------
-// 2. Handoff L1/L0 patch & P1 dims selection (`f2b_pg_hooks10.c`)
-// ---------------------------------------------------------------------------
-
-/// Shifts L1 node offsets and inline `SiftScopeMonthCell` entries (`f2b_pg_hooks10.c`).
-///
-/// # Safety
-/// `node`, `blk`, `hi_out`, `is64_out`, `err` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     node: *mut SiftScopeL1NodeC,
@@ -261,7 +217,6 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     hi_out: &mut u32,
     is64_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `node` and `blk` are valid for their declared lengths.
     let (nd, blk_sl) = unsafe { (&mut *node, opt_slice_mut(blk, blk_len as usize)) };
     let mut sh = L1NodeShift {
         flags: nd.flags,
@@ -297,18 +252,12 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     *is64_out = is64;
     Ok(())
 }
-
-/// Remaps `global_granule_idx` in an array of `SiftScopeL0SliceEntry` (`f2b_pg_hooks10.c`).
-///
-/// # Safety
-/// `entries` covers `nentries * 32` bytes; `remap` covers `nremap` u32s.
 pub(crate) unsafe fn sift_rs_f2b_handoff_remap_l0_slices(
     entries: *mut u8,
     nentries: u32,
     remap: *const u32,
     nremap: u32,
 ) {
-    // SAFETY: slices bounded by caller counts.
     let (ent_sl, rm_sl) = unsafe {
         (
             opt_slice_mut(entries, (nentries as usize) * 32),
@@ -317,7 +266,6 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_remap_l0_slices(
     };
     handoff_remap_l0_slices_bytes(ent_sl, rm_sl);
 }
-
 fn ffi_to_dim_col(c: DimColMetaFfi) -> DimColMeta {
     DimColMeta {
         parent: c.parent,
@@ -340,7 +288,6 @@ fn ffi_to_dim_col(c: DimColMetaFfi) -> DimColMeta {
         absent: c.absent,
     }
 }
-
 fn alloc_dim_str_items(items: &[(Vec<u8>, u64)]) -> Result<Vec<CSiftDimStrItem>, SiftError> {
     let mut tmp = Vec::with_capacity(items.len());
     for (s, f) in items {
@@ -358,7 +305,6 @@ fn alloc_dim_str_items(items: &[(Vec<u8>, u64)]) -> Result<Vec<CSiftDimStrItem>,
     }
     Ok(tmp)
 }
-
 fn empty_dim_cand(leaf: i16, kind: u8, card: u32) -> CSiftDimCand {
     CSiftDimCand {
         desc: CSiftScopeDimDesc {
@@ -375,12 +321,6 @@ fn empty_dim_cand(leaf: i16, kind: u8, card: u32) -> CSiftDimCand {
         dict: ptr::null_mut(),
     }
 }
-
-/// Selects Phase-1 dimension candidates and materializes `SiftDimCand` entries
-/// (`sift_f2b_hook_dims_from_p1_run` in `f2b_pg_hooks10.c`).
-///
-/// # Safety
-/// All slices cover `ncols`; `out_cands` has capacity `SIFT_DIM_RAW_CAP` (16).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
     cols: *const DimColMetaFfi,
@@ -395,7 +335,6 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
     out_n: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let nc = ncols as usize;
@@ -475,15 +414,6 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-// ---------------------------------------------------------------------------
-// 3. Lineage lossless, folded check, prune encode & fast-flip fill plan
-// ---------------------------------------------------------------------------
-
-/// Checks legacy lineage log for folded rows matching `retired` (`f2b_pg_hooks12_ext2.c`).
-///
-/// # Safety
-/// `retired` covers `nret`; `events` covers `nev`.
 pub(crate) unsafe fn sift_rs_f2b_lineage_eval_folded(
     retired: *const u64,
     nret: u32,
@@ -493,7 +423,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_folded(
     count_rows: bool,
     rows_out: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ret_sl, ev_sl) = (
             opt_slice(retired, nret as usize),
@@ -517,12 +446,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_folded(
         found
     }
 }
-
-/// Evaluates retired-part lossless coverage across transform events and optional legacy log
-/// (`sift_f2b_hook_lineage_retired_lossless_run`).
-///
-/// # Safety
-/// All non-null slices cover their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
     retired: *const u64,
@@ -540,7 +463,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
     nlegacy: u32,
     legacy_bad_mask: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ret_sl, add_sl, xf_fl, xf_off, xf_len, xf_sr, leg_sl) = (
             opt_slice(retired, nret as usize),
@@ -582,12 +504,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
         )
     }
 }
-
-/// Computes legacy lineage prune reachability and encodes kept events to a host-allocated buffer
-/// (`sift_f2b_hook_lineage_prune_run`).
-///
-/// # Safety
-/// All pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
     named: *const u64,
@@ -600,7 +516,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
     kept_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let (named_sl, log_hdr, ev_sl) = (
@@ -623,7 +538,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
             if kept == ev_sl.len() || kept == 0 {
                 *buf_out = ptr::null_mut();
                 *len_out = 0;
-
                 return Ok(());
             }
             let mut out = Vec::new();
@@ -661,21 +575,13 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
                 }
             }
             let ptr_out = alloc_copy_host(&out)?;
-
             *buf_out = ptr_out;
             *len_out = out.len() as u32;
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Plans `f2b_flip_fill` copy/pad/read operations (`f2b_pg_hooks12_ext.c`).
-/// Returns `false` if `off` exceeds stream end (setting `*bad_off_out`).
-///
-/// # Safety
-/// `spans` covers `nspans`; `ops_out` covers `max_ops`; scalar pointers valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_fill_plan(
     mlen: u64,
@@ -690,38 +596,37 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_fill_plan(
     nops_out: &mut u32,
     bad_off_out: &mut u64,
 ) -> bool {
-    // SAFETY: slices valid for caller counts.
-    let sp_sl = unsafe { opt_slice(spans, nspans as usize) };
-    let tuples: Vec<(u64, u64, u64)> = sp_sl.iter().map(|s| (s.dst, s.src, s.len)).collect();
-    let mut cur = (*cur_io).max(0) as usize;
-    match fast_flip_plan_fill(mlen, hlen, &tuples, &mut cur, off, len) {
-        Ok(ops) => {
-            if ops.len() > max_ops as usize {
-                *bad_off_out = off;
-                return false;
-            }
-            // SAFETY: `ops_out`, `cur_io`, `nops_out` writable.
-            unsafe {
-                let dst = opt_slice_mut(ops_out, max_ops as usize);
-                for (i, op) in ops.iter().enumerate() {
-                    dst[i] = FlipFillOpC {
-                        kind: op.kind,
-                        pad: [0u8; 7],
-                        src_off: op.src_off,
-                        dst_off: op.dst_off,
-                        len: op.len,
-                    };
+    unsafe {
+        let sp_sl = opt_slice(spans, nspans as usize);
+        let tuples: Vec<(u64, u64, u64)> = sp_sl.iter().map(|s| (s.dst, s.src, s.len)).collect();
+        let mut cur = (*cur_io).max(0) as usize;
+        match fast_flip_plan_fill(mlen, hlen, &tuples, &mut cur, off, len) {
+            Ok(ops) => {
+                if ops.len() > max_ops as usize {
+                    *bad_off_out = off;
+                    return false;
                 }
-                *cur_io = cur as i32;
-                *nops_out = ops.len() as u32;
+                {
+                    let dst = opt_slice_mut(ops_out, max_ops as usize);
+                    for (i, op) in ops.iter().enumerate() {
+                        dst[i] = FlipFillOpC {
+                            kind: op.kind,
+                            pad: [0u8; 7],
+                            src_off: op.src_off,
+                            dst_off: op.dst_off,
+                            len: op.len,
+                        };
+                    }
+                    *cur_io = cur as i32;
+                    *nops_out = ops.len() as u32;
+                }
+                true
             }
-            true
-        }
-        Err(bad) => {
-            *bad_off_out = bad;
-            false
+            Err(bad) => {
+                *bad_off_out = bad;
+                false
+            }
         }
     }
 }
-
 const _: () = assert!(size_of::<CSiftP1ScopeCol>() == 312);

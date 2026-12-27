@@ -1,7 +1,4 @@
-//! Split submodule of `write_stream`.
-
 use super::*;
-
 pub(crate) unsafe fn add_nonnull_sec(
     secs: *mut CSecInput,
     nsec: &mut c_int,
@@ -10,19 +7,14 @@ pub(crate) unsafe fn add_nonnull_sec(
     len: u64,
 ) {
     if !data.is_null() {
-        // SAFETY: caller guarantees `secs` has room and `data` covers `len` bytes.
         unsafe { sift_part_add_section(secs, nsec, tag, 0, data, len, false) };
     }
 }
-
 pub(crate) fn part_rows_writer_finish_impl(
     w_ptr: *mut CPartRowsWriter,
 ) -> Result<CPartDesc, SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let w = unsafe { &mut *w_ptr };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let old = unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
-    // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
     let mut desc: CPartDesc = unsafe { core::mem::zeroed() };
     let res = (|| -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
@@ -30,11 +22,9 @@ pub(crate) fn part_rows_writer_finish_impl(
             return Err(invalid_err("sift: a part holds at least one row"));
         }
         let rows = w.single_rows;
-        // SAFETY: A single batch stays live until the writer finishes. Streaming writers have none.
         let batch = unsafe { rows.cast::<CRows>().as_ref() };
         let memory = w.single_memory;
         let zbytes = (w.nc.max(1) as usize) * (w.ng as usize) * core::mem::size_of::<CZone>();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let zraw = unsafe { sift_r3_rb_alloc(w.cx.cast(), zbytes.max(1), true, true, &mut eb) };
         if zraw.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
@@ -42,7 +32,6 @@ pub(crate) fn part_rows_writer_finish_impl(
         let zones = zraw.cast::<CZone>();
         for g in 0..w.ng as usize {
             for c in 0..w.nc as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
                     *zones.add(c * (w.ng as usize) + g) = *w.zones_rm.add(g * (w.nc as usize) + c);
                 }
@@ -55,7 +44,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             cursor: 0,
             pad: 0,
         };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let rc = unsafe { sift_r3_gpw_encode_schema_init_try(&mut schema, &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
@@ -75,11 +63,9 @@ pub(crate) fn part_rows_writer_finish_impl(
             batch.is_some_and(|r| r.defaults_len > 0),
             batch.map_or(0, |r| r.defaults_stamp),
         )?;
-
         let mut secs = [CSecInput::default(); 27];
         let mut nsec: c_int = 0;
         let mut pin = CPartIn::default();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_part_add_section(
                 secs.as_mut_ptr(),
@@ -134,12 +120,10 @@ pub(crate) fn part_rows_writer_finish_impl(
         if w.vers.len > 0 {
             let mut allow_compact = false;
             let rc =
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 unsafe { sift_r3_gpw_allow_compact_vers_try(w.rel, &mut allow_compact, &mut eb) };
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let rc = unsafe {
                 sift_r3_gpw_vers_maybe_compact_try(
                     allow_compact,
@@ -151,7 +135,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_part_add_section(
                     secs.as_mut_ptr(),
@@ -164,7 +147,6 @@ pub(crate) fn part_rows_writer_finish_impl(
                 );
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_part_add_section(
                 secs.as_mut_ptr(),
@@ -195,10 +177,8 @@ pub(crate) fn part_rows_writer_finish_impl(
             };
             let srcs = input.sources.cast::<CGranuleSource>();
             for i in 0..nsrc {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { *gens.add(i) = (*srcs.add(i)).part_gen };
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_part_add_section(
                     secs.as_mut_ptr(),
@@ -230,18 +210,17 @@ pub(crate) fn part_rows_writer_finish_impl(
                 ),
             ] {
                 if !data.is_null() && len > 0 {
-                    // SAFETY: appends metadata section descriptor.
                     unsafe { add_nonnull_sec(secs.as_mut_ptr(), &mut nsec, tag, data, len) };
                 }
             }
         }
         if !w.pa.is_null() {
-            let (pa_len, pa_sec) =
-                sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(pa_len, pa_sec), eb| {
-                    // SAFETY: finishes preagg section.
-                    unsafe { sift_r3_gpw_preagg_finish_try(w.pa, pa_len, pa_sec, eb) }
-                })?;
-            // SAFETY: appends preagg section descriptor.
+            let (pa_len, pa_sec) = sift_pg_base::guard::host_out(
+                (0u64, ptr::null_mut()),
+                |(pa_len, pa_sec), eb| unsafe {
+                    sift_r3_gpw_preagg_finish_try(w.pa, pa_len, pa_sec, eb)
+                },
+            )?;
             unsafe {
                 sift_part_add_section(
                     secs.as_mut_ptr(),
@@ -255,12 +234,12 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
         }
         if !w.dl.is_null() {
-            let (dl_len, dl_sec) =
-                sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(dl_len, dl_sec), eb| {
-                    // SAFETY: finishes derived list section.
-                    unsafe { sift_r3_gpw_derived_finish_try(w.dl, w.ng, dl_len, dl_sec, eb) }
-                })?;
-            // SAFETY: appends derived list section when non-null.
+            let (dl_len, dl_sec) = sift_pg_base::guard::host_out(
+                (0u64, ptr::null_mut()),
+                |(dl_len, dl_sec), eb| unsafe {
+                    sift_r3_gpw_derived_finish_try(w.dl, w.ng, dl_len, dl_sec, eb)
+                },
+            )?;
             unsafe {
                 add_nonnull_sec(
                     secs.as_mut_ptr(),
@@ -271,7 +250,6 @@ pub(crate) fn part_rows_writer_finish_impl(
                 );
             }
         }
-        // SAFETY: appends zones section descriptor.
         unsafe {
             sift_part_add_section(
                 secs.as_mut_ptr(),
@@ -284,24 +262,15 @@ pub(crate) fn part_rows_writer_finish_impl(
             );
         }
         if !w.sum.agg_totals.is_null() {
-            let (alen, asec) =
-                sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(alen, asec), eb| {
-                    // SAFETY: finishes agg totals section.
-                    unsafe {
-                        sift_r3_gpw_agg_totals_finish_try(
-                            w.sum.agg_totals,
-                            w.ng as u32,
-                            alen,
-                            asec,
-                            eb,
-                        )
-                    }
-                })?;
-            // SAFETY: appends agg totals section when non-null.
+            let (alen, asec) = sift_pg_base::guard::host_out(
+                (0u64, ptr::null_mut()),
+                |(alen, asec), eb| unsafe {
+                    sift_r3_gpw_agg_totals_finish_try(w.sum.agg_totals, w.ng as u32, alen, asec, eb)
+                },
+            )?;
             unsafe { add_nonnull_sec(secs.as_mut_ptr(), &mut nsec, SEC_AGG_TOTALS, asec, alen) };
         }
         if w.range_zones.len > 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_part_add_section(
                     secs.as_mut_ptr(),
@@ -324,7 +293,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             )?;
         }
         if w.excs.len > 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_part_add_section(
                     secs.as_mut_ptr(),
@@ -337,16 +305,13 @@ pub(crate) fn part_rows_writer_finish_impl(
                 )
             };
         }
-
         let mut aux = CAuxBudget::default();
         let data_bytes = w.gdata.len + w.dictsec.len;
         let comp_b = if batch.is_some() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_part_compressible_bytes(rows, data_bytes) }
         } else {
             w.gdata.len
         };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_aux_begin(
                 (&raw mut aux).cast(),
@@ -360,7 +325,6 @@ pub(crate) fn part_rows_writer_finish_impl(
         }
         let mut marks = ptr::null_mut();
         let mut marks_len = 0u64;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let rc = unsafe {
             sift_r3_gpw_key_marks_finish_try(
                 w.marks,
@@ -376,14 +340,17 @@ pub(crate) fn part_rows_writer_finish_impl(
             return Err(err_from_buf(rc, &eb));
         }
         if !marks.is_null()
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            && !unsafe { sift_aux_marks((&raw mut aux).cast(), sift_key_marks_aux_bytes(marks, marks_len)) }
+            && !unsafe {
+                sift_aux_marks(
+                    (&raw mut aux).cast(),
+                    sift_key_marks_aux_bytes(marks, marks_len),
+                )
+            }
         {
             marks = ptr::null_mut();
         }
         let mut statsec = ptr::null_mut();
         let mut stats_len = 0u64;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let rc = unsafe {
             sift_r3_gpw_col_stats_finish_try(
                 w.sum.col_stats,
@@ -398,9 +365,7 @@ pub(crate) fn part_rows_writer_finish_impl(
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let stats_in = unsafe { sift_aux_col_stats((&raw mut aux).cast(), stats_len) };
-
         let mut has_tid_hash = false;
         let mut has_row_pack = false;
         let mut skipsec = CPartBuf {
@@ -413,7 +378,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             let sdecl = input.skip_decl;
             if !sdecl.is_null() {
                 for c in 0..w.nc as usize {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     if unsafe { *sdecl.add(c) } != 0 {
                         explicit_skip = true;
                         break;
@@ -422,7 +386,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
             if w.tier >= SIFT_TIER_WARM_L1 || (w.level > 0 && explicit_skip) {
                 let mut ok = false;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let rc = unsafe {
                     sift_r3_gpw_skip_build_try(
                         rows,
@@ -440,7 +403,6 @@ pub(crate) fn part_rows_writer_finish_impl(
                     return Err(err_from_buf(rc, &eb));
                 }
                 if ok {
-                    // SAFETY: charges aux budget and appends skip index section.
                     unsafe {
                         sift_aux_charge((&raw mut aux).cast(), skipsec.len);
                         add_nonnull_sec(
@@ -457,7 +419,6 @@ pub(crate) fn part_rows_writer_finish_impl(
                 let mut pdata = ptr::null();
                 let mut plen = 0u64;
                 let mut ok = false;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let rc = unsafe {
                     sift_r3_gpw_point_dir_build_try(
                         rows,
@@ -474,7 +435,6 @@ pub(crate) fn part_rows_writer_finish_impl(
                     return Err(err_from_buf(rc, &eb));
                 }
                 if ok {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     unsafe {
                         sift_part_add_section(
                             secs.as_mut_ptr(),
@@ -488,12 +448,10 @@ pub(crate) fn part_rows_writer_finish_impl(
                     };
                 }
             }
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let idx_tbl = unsafe { sift_r3_gpw_indexed_table(w.rel, input.ncol_ids) };
             let mut rdata = ptr::null();
             let mut rlen = 0u64;
             if idx_tbl && w.level > 0 && input.nrows >= SIFT_TID_HASH_MIN_ROWS as i32 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let rc = unsafe {
                     sift_r3_gpw_row_pack_build_try(
                         rows,
@@ -511,7 +469,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             let mut tidhash = ptr::null_mut();
             let mut th_len = 0u64;
             if idx_tbl {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let rc = unsafe {
                     sift_r3_gpw_tid_hash_build_try(
                         rows,
@@ -531,7 +488,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             has_tid_hash = !tidhash.is_null();
             has_row_pack = has_row_pack && has_tid_hash;
             if has_tid_hash {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
                     sift_part_add_section(
                         secs.as_mut_ptr(),
@@ -545,7 +501,6 @@ pub(crate) fn part_rows_writer_finish_impl(
                 };
             }
             if has_row_pack {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
                     sift_part_add_section(
                         secs.as_mut_ptr(),
@@ -558,17 +513,13 @@ pub(crate) fn part_rows_writer_finish_impl(
                     )
                 };
             }
-            if !input.kll.is_null()
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                && unsafe { sift_r3_gpw_aux_kll_explicit_k(&aux, u16::MAX) } > 0
+            if !input.kll.is_null() && unsafe { sift_r3_gpw_aux_kll_explicit_k(&aux, u16::MAX) } > 0
             {
                 let seed = if !input.admission.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     unsafe { *input.tid }
                 } else {
                     w.part_gen
                 };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let rc = unsafe {
                     sift_r3_gpw_kll_build_sec_try(
                         w.cx,
@@ -586,7 +537,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
         }
         if !marks.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_part_add_section(
                     secs.as_mut_ptr(),
@@ -599,7 +549,6 @@ pub(crate) fn part_rows_writer_finish_impl(
                 )
             };
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let rc = unsafe {
             sift_r3_gpw_daymask_add_sec_try(&mut w.daymask, secs.as_mut_ptr(), &mut nsec, &mut eb)
         };
@@ -607,7 +556,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             return Err(err_from_buf(rc, &eb));
         }
         if stats_in {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_part_add_section(
                     secs.as_mut_ptr(),
@@ -623,7 +571,6 @@ pub(crate) fn part_rows_writer_finish_impl(
         if !w.sum.mstats.is_null() {
             let mut mlen = 0u64;
             let mut msec = ptr::null_mut();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let rc = unsafe {
                 sift_r3_gpw_mstats_finish_try(
                     w.sum.mstats,
@@ -641,7 +588,6 @@ pub(crate) fn part_rows_writer_finish_impl(
                 return Err(err_from_buf(rc, &eb));
             }
             if !msec.is_null() && mlen > 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
                     sift_part_add_section(
                         secs.as_mut_ptr(),
@@ -656,7 +602,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
         }
         if !rows.is_null() && memory.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let rc = unsafe {
                 sift_r3_gpw_uniq_filter_sec_try(
                     w.rel,
@@ -671,10 +616,8 @@ pub(crate) fn part_rows_writer_finish_impl(
                 return Err(err_from_buf(rc, &eb));
             }
         }
-
         let mut tmin = [0i64; SIFT_MANIFEST_TIME_COLS];
         let mut tmax = [0i64; SIFT_MANIFEST_TIME_COLS];
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let tb_flags = unsafe {
             sift_r3_gpw_part_zones_time_bounds(
                 zones,
@@ -706,7 +649,6 @@ pub(crate) fn part_rows_writer_finish_impl(
             | tb_flags;
         pin.nrows = w.nrows as u64;
         pin.ngranules = w.ng as u32;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         pin.granule_rows = unsafe { sift_r3_gpw_f2_granule_rows() as u32 };
         pin.min_xid = w.sum.pmin;
         pin.max_xid = w.sum.pmax;
@@ -719,30 +661,23 @@ pub(crate) fn part_rows_writer_finish_impl(
         } else {
             ptr::null()
         };
-
         if !memory.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_mcxt_switch(old) };
             let mut mpart = ptr::null_mut();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let rc = unsafe {
                 sift_r3_gpw_part_in_memory_try(w.rel, &pin, &mut desc, &mut mpart, &mut eb)
             };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *memory = mpart.cast() };
         } else {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let rc = unsafe { sift_r3_gpw_part_write_try(w.rel, &pin, &mut desc, &mut eb) };
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             *pdesc_ext_flags_mut(&mut desc) = (if !marks.is_null() {
                 SIFT_PART_EXT_KEY_MARKS
@@ -787,20 +722,15 @@ pub(crate) fn part_rows_writer_finish_impl(
             );
         }
         if !w.dicts.is_null() {
-            // SAFETY: `w.dicts` covers the input range.
             for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(w.dicts, w.nc as usize) }
                 .iter()
                 .enumerate()
             {
                 if !d.is_null() {
                     let slot = dict_enc_row_codes_slot(d);
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     let rc_ptr = unsafe { *slot };
-                    let keep =
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        batch.is_some_and(|r| !unsafe { (*r.cols.add(c)).pdict }.is_null());
+                    let keep = batch.is_some_and(|r| !unsafe { (*r.cols.add(c)).pdict }.is_null());
                     if !rc_ptr.is_null() && !keep {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         unsafe {
                             scope_free(rc_ptr);
                             *slot = ptr::null_mut();
@@ -810,23 +740,17 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
         }
         if !w.codecs.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_gpw_codecs_free(w.codecs) };
         }
         Ok(())
     })();
     let cx = w.cx;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_mcxt_switch(old) };
     if res.is_ok() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx.cast()) };
     }
     res.map(|()| desc)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_rows_writer_open(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
@@ -839,18 +763,12 @@ pub unsafe fn sift_r3_part_rows_writer_open(
     *out = w;
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_rows_writer_append(
     w: *mut CPartRowsWriter,
     rows: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     part_rows_writer_append_impl(w, unsafe { &*rows.cast::<CRows>() })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_rows_writer_finish(
     w: *mut CPartRowsWriter,
     out: &mut CPartDesc,

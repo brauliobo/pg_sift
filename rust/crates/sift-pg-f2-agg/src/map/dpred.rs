@@ -1,19 +1,5 @@
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
-use sift_abi::calendar::month_first_day;
-use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NE,
-    SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
-    SIFT_COLS_STR,
-};
-use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
-    TIMESTAMPTZOID, VARCHAROID,
-};
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use crate::common::{pfree, sift_agg_pgexpr_exec};
+use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PDIM_DATE_DAY};
 use crate::leaf::pg_context::{
     sift_f2as_pg_mcxt_delete, sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth,
 };
@@ -30,16 +16,25 @@ use crate::preagg::dist::bind::sift_agg_preagg_cell_month;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::core::abi_ops::cell_day;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
+use sift_abi::calendar::month_first_day;
+use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NE,
+    SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
+    SIFT_COLS_STR,
+};
+use sift_abi::pg::{
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
+    TIMESTAMPTZOID, VARCHAROID,
+};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_agg_plan::plan::consts::SSC_STR;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-
-use crate::common::{pfree, sift_agg_pgexpr_exec};
-use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PDIM_DATE_DAY};
-use sift_pg_agg_plan::plan::consts::SSC_STR;
-
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
-
 unsafe fn f2as_gather_pay(
     dim: *const c_void,
     dr: u32,
@@ -53,8 +48,6 @@ unsafe fn f2as_gather_pay(
     use sift_pg_agg_plan::plan::abi::star::{
         CSiftStarDim, star_pay_bits, star_pay_len, star_pay_null,
     };
-
-    // SAFETY: used payloads have a vector lane n and dr is a one-based dimension row or zero.
     unsafe {
         let dim = &*dim.cast::<CSiftStarDim>();
         let mut mask = used;
@@ -88,14 +81,12 @@ unsafe fn f2as_gather_pay(
         }
     }
 }
-
 pub unsafe fn sift_f2as_pg_map_dim_cell(
     m: *mut c_void,
     grp: *const c_void,
     n: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dc = ptr_off_mut(m, 15_296);
         let pb = ptr_off_mut(m, 12_464);
@@ -199,7 +190,6 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                         }
                         let sdata: *mut i64 = rd_off(dc, 3520);
                         let svalid: *mut u64 = rd_off(dc, 3528);
-
                         *sdata.add(n as usize) = i64::from(sr.i32s[2]);
                         *svalid.add(nword) |= nbit;
                     }
@@ -219,7 +209,6 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
         if ldim >= 0 && lused != 0 {
             let dim: *const c_void = rd_off(upipe, 56 + ldim as usize * 8);
             let lrow: u32 = rd_off(dc, 92);
-
             f2as_gather_pay(
                 dim,
                 lrow,
@@ -234,7 +223,6 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
         let krow: u32 = rd_off(dc, 1272);
         if kdim >= 0 && kused != 0 && krow != 0 && !crate::common::err_failed(err) {
             let dim: *const c_void = rd_off(upipe, 56 + kdim as usize * 8);
-
             f2as_gather_pay(
                 dim,
                 krow,
@@ -246,7 +234,6 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
     spec: *const c_void,
@@ -324,9 +311,7 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
     }
     ptr::null_mut()
 }
-
 pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec: *const c_void = rd_off(m, 16);
         let u: *const c_void = rd_off(m, 0);
@@ -371,7 +356,6 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
                 if f2_op_err(12, &mut or, err) != SiftStatus::Ok || or.p[5].is_null() {
                     return false;
                 }
-
                 wr_off(mr, 8, or.p[5]);
                 wr_off(mr, 16, or.i32s[1]);
                 wr_off(mr, 0, or.b[0]);
@@ -381,7 +365,6 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
         true
     }
 }
-
 unsafe fn f2as_pred_val_datum(
     d: &CColDef,
     typ: u32,
@@ -389,46 +372,47 @@ unsafe fn f2as_pred_val_datum(
     out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let isnull: bool = unsafe { rd_off(v, 24) };
-    let ovf: bool = unsafe { rd_off(v, 25) };
-    if isnull || ovf {
-        return false;
-    }
-    if d.store == SIFT_COLS_INT {
-        let iv: i64 = unsafe { rd_off(v, 0) };
-        let val = match typ {
-            BOOLOID => u64::from(iv != 0),
-            INT2OID => u64::from(iv as u16),
-            INT4OID | DATEOID => u64::from(iv as u32),
-            INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => iv as u64,
-            _ => return false,
-        };
-        *out = val;
-        return true;
-    }
-    if d.store == SIFT_COLS_F4 && typ == FLOAT4OID {
-        let fv: f64 = unsafe { rd_off(v, 0) };
-        *out = u64::from((fv as f32).to_bits());
-        return true;
-    }
-    if d.store == SIFT_COLS_F8 && typ == FLOAT8OID {
-        let fv: f64 = unsafe { rd_off(v, 0) };
-        *out = fv.to_bits();
-        return true;
-    }
-    if d.store == SIFT_COLS_STR && (typ == TEXTOID || typ == VARCHAROID) {
-        let mut r = SiftF2AsPgReq::default()
-            .p(0, unsafe { rd_off::<*mut c_void>(v, 0) })
-            .i(1, unsafe { rd_off::<u32>(v, 8) } as c_int);
-        if unsafe { sift_f2as_text_datum(&mut r, err) } != SiftStatus::Ok {
+    unsafe {
+        let isnull: bool = rd_off(v, 24);
+        let ovf: bool = rd_off(v, 25);
+        if isnull || ovf {
             return false;
         }
-        *out = r.u64s[0];
-        return true;
+        if d.store == SIFT_COLS_INT {
+            let iv: i64 = rd_off(v, 0);
+            let val = match typ {
+                BOOLOID => u64::from(iv != 0),
+                INT2OID => u64::from(iv as u16),
+                INT4OID | DATEOID => u64::from(iv as u32),
+                INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => iv as u64,
+                _ => return false,
+            };
+            *out = val;
+            return true;
+        }
+        if d.store == SIFT_COLS_F4 && typ == FLOAT4OID {
+            let fv: f64 = rd_off(v, 0);
+            *out = u64::from((fv as f32).to_bits());
+            return true;
+        }
+        if d.store == SIFT_COLS_F8 && typ == FLOAT8OID {
+            let fv: f64 = rd_off(v, 0);
+            *out = fv.to_bits();
+            return true;
+        }
+        if d.store == SIFT_COLS_STR && (typ == TEXTOID || typ == VARCHAROID) {
+            let mut r = SiftF2AsPgReq::default()
+                .p(0, rd_off::<*mut c_void>(v, 0))
+                .i(1, (rd_off::<u32>(v, 8)) as c_int);
+            if sift_f2as_text_datum(&mut r, err) != SiftStatus::Ok {
+                return false;
+            }
+            *out = r.u64s[0];
+            return true;
+        }
+        false
     }
-    false
 }
-
 pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     stored: *const c_void,
     base: *mut c_void,
@@ -613,7 +597,6 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     }
     implied
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
     stored: *const c_void,
@@ -631,7 +614,6 @@ pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
     }
     r
 }
-
 pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
     dp: &crate::preagg::dist::CSiftPreaggDictPred,
     dict: *const sift_pg_agg_exec::CSiftGranuleDict,

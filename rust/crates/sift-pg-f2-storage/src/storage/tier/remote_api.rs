@@ -1,13 +1,3 @@
-//! Direct C-ABI entrypoints replacing trampolines in former
-//! `f2_tier_pg_bridge.c` and `f2_tier_pg_remote.c`.
-
-use core::ffi::{c_char, c_int, c_long, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::sift_tier_phase_visit;
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
@@ -29,28 +19,24 @@ use crate::f2::storage::tier::sweep::{
 use crate::f2::storage::tier::upload::{
     CTierRemote, sift_rs_tier_check_object, sift_rs_tier_upload_opts,
 };
+use core::ffi::{c_char, c_int, c_long, c_void};
+use core::ptr;
 use sift_abi::ffi::CByteRange;
-
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 #[repr(C)]
 struct CTierOpsClosePrefix {
     _head: [*const c_void; 5],
     close: unsafe extern "C" fn(*mut CTierBackend),
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_close`.
 pub(crate) unsafe fn sift_tier_close(be: *mut CTierBackend) {
     if !be.is_null() {
-        // SAFETY: `be->ops->close` is slot 5 of `SiftTierBackendOps`.
         unsafe {
             let close_fn = (*(*be).ops.cast::<CTierOpsClosePrefix>()).close;
             close_fn(be);
         }
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_pf_read`.
 pub(crate) unsafe fn sift_tier_pf_read(
     pf: *mut RustTierPrefetch,
     off: u64,
@@ -59,16 +45,12 @@ pub(crate) unsafe fn sift_tier_pf_read(
     handled: *mut bool,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
             sift_rs_tier_pf_read(pf, off, len, dst, handled, err, rc)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_pf_table_step`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_tier_pf_table_step(
     rel: *mut HostRel,
@@ -81,7 +63,6 @@ pub unsafe fn sift_tier_pf_table_step(
     wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
     wanted_arg: *mut c_void,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(rel, || {
             sift_rs_tier_pf_table_step(
@@ -90,9 +71,6 @@ pub unsafe fn sift_tier_pf_table_step(
         });
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_upload_opts`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_tier_upload_opts(
     be: *mut CTierBackend,
@@ -104,16 +82,12 @@ pub(crate) unsafe fn sift_tier_upload_opts(
     rref: *mut SiftTierPartRefC,
     err: &mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
             sift_rs_tier_upload_opts(be, key, part, policy_id, now, v2, rref, err, rc)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_check_object`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_check_object(
     be: *mut CTierBackend,
@@ -121,16 +95,12 @@ pub unsafe extern "C" fn sift_tier_check_object(
     rref: *const SiftTierPartRefC,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
             sift_rs_tier_check_object(be, key, rref, err, rc)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_remote_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_remote_open(
     via: *const CTierVia,
@@ -139,16 +109,12 @@ pub unsafe extern "C" fn sift_tier_remote_open(
     out: *mut *mut CTierRemote,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
             sift_rs_tier_remote_open(via, key, rref, out, err, rc)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_remote_read`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_remote_read(
     via: *const CTierVia,
@@ -158,16 +124,12 @@ pub unsafe extern "C" fn sift_tier_remote_read(
     dst: *mut c_void,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
             sift_rs_tier_remote_read(via, r, off, len, dst, err, rc)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_remote_read_ranges`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_remote_read_ranges(
     via: *const CTierVia,
@@ -177,7 +139,6 @@ pub unsafe extern "C" fn sift_tier_remote_read_ranges(
     dst: *mut c_char,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: records phase visit and calls `sift_rs_tier_remote_read_ranges`.
     unsafe {
         sift_tier_phase_visit(6);
         pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
@@ -185,9 +146,6 @@ pub unsafe extern "C" fn sift_tier_remote_read_ranges(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_mark_exists`.
 pub(crate) unsafe fn sift_tier_mark_exists(
     be: *mut CTierBackend,
     scope: u64,
@@ -195,7 +153,6 @@ pub(crate) unsafe fn sift_tier_mark_exists(
     probe: &mut CTierListing,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: records phase visit and calls `sift_rs_tier_mark_exists`.
     unsafe {
         sift_tier_phase_visit(7);
         pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
@@ -203,9 +160,6 @@ pub(crate) unsafe fn sift_tier_mark_exists(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_sweep_key`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_tier_sweep_key(
     be: *mut CTierBackend,
@@ -217,18 +171,13 @@ pub(crate) unsafe fn sift_tier_sweep_key(
     tally: *mut CTierSweepTally,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
             sift_rs_tier_sweep_key(be, scope, key, refs, n, gate, tally, err, rc)
         })
     }
 }
-
 const CURL_RETRY_ATTEMPTS: c_int = 4;
-
-/// # Safety
-/// Caller upholds `sift_curl_multi_submit` contract.
 pub(crate) unsafe fn sift_curl_multi_submit(
     c: *mut c_void,
     owner: *mut c_void,
@@ -237,16 +186,12 @@ pub(crate) unsafe fn sift_curl_multi_submit(
     out: *mut *mut c_void,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
             sift_rs_curl_multi_submit(c.cast(), owner, r.cast(), ud, out, err, rc)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_curl_multi_step` contract.
 pub(crate) unsafe fn sift_curl_multi_step(
     c: *mut c_void,
     owner: *mut c_void,
@@ -254,16 +199,12 @@ pub(crate) unsafe fn sift_curl_multi_step(
     owner_inflight: *mut c_int,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
             sift_rs_curl_multi_step(c.cast(), owner, wait_ms, owner_inflight, err, rc, eb)
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_curl_multi_pop` contract.
 pub(crate) unsafe fn sift_curl_multi_pop(
     c: *mut c_void,
     owner: *mut c_void,
@@ -272,7 +213,6 @@ pub(crate) unsafe fn sift_curl_multi_pop(
     status_out: &mut c_int,
     err: &mut SiftTierErrC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut held = ptr::null_mut();
         let found = sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |f_out| {
@@ -293,18 +233,13 @@ pub(crate) unsafe fn sift_curl_multi_pop(
         found
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_curl_multi_cancel` contract.
 pub(crate) unsafe fn sift_curl_multi_cancel(c: *mut c_void, target: *mut c_void) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_curl_multi_cancel(c.cast(), target)
         });
     }
 }
-
 pub(crate) unsafe fn curl_perform_batch_status(
     c: *mut CSiftCurl,
     requests: *mut CSiftCurlReq,
@@ -313,7 +248,6 @@ pub(crate) unsafe fn curl_perform_batch_status(
     rc_out: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut held = ptr::null_mut();
         sift_pg_base::try_status!(crate::guard::run_ffi(err, || {
@@ -326,7 +260,6 @@ pub(crate) unsafe fn curl_perform_batch_status(
         crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err)
     }
 }
-
 pub(crate) unsafe fn curl_perform_status(
     c: *mut CSiftCurl,
     r: *mut CSiftCurlReq,
@@ -334,15 +267,12 @@ pub(crate) unsafe fn curl_perform_status(
     rc_out: *mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut attempt: c_int = 1;
         loop {
-            let mut again = false;
-            let mut aborted = false;
+            let (mut again, mut aborted) = (false, false);
             let mut retry_after_s: c_long = 0;
-            let mut held = ptr::null_mut();
-            let mut tier_rc = SIFT_TIER_OK;
+            let (mut held, mut tier_rc) = (ptr::null_mut(), SIFT_TIER_OK);
             let st = crate::guard::run_ffi(err, || {
                 sift_rs_curl_perform_once(
                     c,
@@ -380,21 +310,16 @@ pub(crate) unsafe fn curl_perform_status(
         }
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_curl_perform` contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_curl_perform(
     c: *mut CSiftCurl,
     r: *mut CSiftCurlReq,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut attempt: c_int = 1;
         loop {
-            let mut again = false;
-            let mut aborted = false;
+            let (mut again, mut aborted) = (false, false);
             let mut retry_after_s: c_long = 0;
             let mut held = ptr::null_mut();
             let rc =

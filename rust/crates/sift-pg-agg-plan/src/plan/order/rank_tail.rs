@@ -1,51 +1,33 @@
-//! Direct scalar encoding, key demotion, prefix comparison sort, and Phase 2
-//! tie-group tail sort for `Sift Sort`, replacing `src/agg/order/rank_tail.c` (556 LOC).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_planner::sort_layout::{
-    PackedRow, PackedRow128, RankKeyKind, maxalign, rank_encode_i32, rank_encode_i64,
-    rank_encode_u64, rank_mask_byval, rank_should_demote,
-};
-
-use crate::c::sift_host_check_interrupts;
-
 use super::rank::{
     RankKeyState, RankState, sift_apc_rank_apply_cmp, sift_apc_rank_cxt_delete,
     sift_apc_rank_cxt_mem, sift_apc_rank_cxt_new, sift_apc_rank_cxt_reset, sift_apc_rank_detoast,
     sift_apc_rank_pfree, sift_apc_rank_slot_drop, sift_apc_rank_slot_getattr,
     sift_apc_rank_slot_new, sift_apc_rank_toast_raw_size, sift_apc_rank_work_mem_bytes,
 };
+use crate::c::sift_host_check_interrupts;
 use crate::hooks::check_status;
-
-/// Returns true if PostgreSQL varlena pointer `p` is external (TOAST pointer).
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_planner::sort_layout::{
+    PackedRow, PackedRow128, RankKeyKind, maxalign, rank_encode_i32, rank_encode_i64,
+    rank_encode_u64, rank_mask_byval, rank_should_demote,
+};
 #[inline]
 pub unsafe fn varlena_is_external(p: *const u8) -> bool {
-    // SAFETY: `p` points to a valid PG varlena header.
     unsafe { *p == 0x01 }
 }
-
-/// Returns true if PostgreSQL varlena pointer `p` is extended (short, compressed, or external).
 #[inline]
 pub unsafe fn varlena_is_extended(p: *const u8) -> bool {
-    // SAFETY: `p` points to a valid PG varlena header.
     unsafe { (*p & 0x03) != 0 }
 }
-
-/// Returns true if PostgreSQL varlena pointer `p` is 4B compressed.
 #[inline]
 pub unsafe fn varlena_is_compressed(p: *const u8) -> bool {
-    // SAFETY: `p` points to a valid PG varlena header.
     unsafe { (*p & 0x03) == 0x02 }
 }
-
-/// Returns `(payload_ptr, payload_len, total_size)` for a non-external PG varlena.
 #[inline]
 pub unsafe fn varlena_parts(p: *const u8) -> (*const u8, usize, usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b0 = *p;
         if (b0 & 0x01) != 0 {
@@ -58,14 +40,10 @@ pub unsafe fn varlena_parts(p: *const u8) -> (*const u8, usize, usize) {
         }
     }
 }
-
-/// Bytewise equality of two non-external PG varlena datums (same compression flag & payload).
 #[inline]
 pub unsafe fn rank_varlena_eq(a: usize, b: usize) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let pa = a as *const u8;
-        let pb = b as *const u8;
+        let (pa, pb) = (a as *const u8, b as *const u8);
         if varlena_is_compressed(pa) != varlena_is_compressed(pb) {
             return false;
         }
@@ -80,8 +58,6 @@ pub unsafe fn rank_varlena_eq(a: usize, b: usize) -> bool {
         core::slice::from_raw_parts(da, la) == core::slice::from_raw_parts(db, lb)
     }
 }
-
-/// Checks whether direct-key row `row` is NULL.
 #[inline]
 pub fn rank_direct_isnull(k: &RankKeyState, row: usize) -> bool {
     if k.nullbits.is_empty() {
@@ -89,8 +65,6 @@ pub fn rank_direct_isnull(k: &RankKeyState, row: usize) -> bool {
     }
     ((k.nullbits[row >> 6] >> (row & 63)) & 1) != 0
 }
-
-/// Compares two rows on a direct scalar key (`RK_DIRECT_*`).
 #[inline]
 pub fn rank_cmp_direct(k: &RankKeyState, ra: usize, rb: usize) -> i32 {
     let na = rank_direct_isnull(k, ra);
@@ -111,8 +85,6 @@ pub fn rank_cmp_direct(k: &RankKeyState, ra: usize, rb: usize) -> i32 {
         i32::from(ua > ub) - i32::from(ua < ub)
     }
 }
-
-/// Stores one direct-encoded scalar key value for row `row`.
 pub fn rank_direct_put(
     bytes: &mut usize,
     cap: usize,
@@ -164,28 +136,22 @@ pub fn rank_direct_put(
         k.max_u = k.max_u.max(u);
     }
 }
-
-/// Releases the distinct-value interning hash table of key `k`.
 pub unsafe fn rank_free_hash(key_bytes: &mut usize, k: &mut RankKeyState) {
     k.slot = Vec::new();
     k.val = Vec::new();
     k.hash = Vec::new();
     if !k.valcxt.is_null() {
-        // SAFETY: `valcxt` is a valid PG MemoryContext.
         unsafe { sift_apc_rank_cxt_delete(k.valcxt) };
         k.valcxt = ptr::null_mut();
     }
     *key_bytes = key_bytes.saturating_sub(k.hash_bytes);
     k.hash_bytes = 0;
 }
-
-/// Demotes high-cardinality `RK_RANKED` keys to `RK_RAW`.
 pub unsafe fn rank_demote_varied(st: &mut RankState) {
     let nrows = st.nrows;
     for k in &mut st.keys {
         if k.kind == RankKeyKind::Ranked && rank_should_demote(k.typlen, k.nd, nrows) {
             k.ids = Vec::new();
-            // SAFETY: frees key's hash context.
             unsafe { rank_free_hash(&mut st.key_bytes, k) };
             st.bytes = st.bytes.saturating_sub(k.row_bytes);
             k.row_bytes = 0;
@@ -197,8 +163,6 @@ pub unsafe fn rank_demote_varied(st: &mut RankState) {
         }
     }
 }
-
-/// Compares rows `ra` and `rb` on prefix keys `0..p`.
 pub fn prefix_cmp_rows(keys: &[RankKeyState], p: usize, ra: usize, rb: usize) -> i32 {
     for k in &keys[..p] {
         if k.kind == RankKeyKind::Ranked {
@@ -216,57 +180,49 @@ pub fn prefix_cmp_rows(keys: &[RankKeyState], p: usize, ra: usize, rb: usize) ->
     }
     0
 }
-
-/// Fallible introsort for small/medium slices where comparator can report a PG error.
 pub fn fallible_sort<T, F>(slice: &mut [T], cmp: &mut F) -> Result<(), SiftStatus>
 where
     F: FnMut(&T, &T) -> Result<i32, SiftStatus>,
 {
     sift_planner::fallible_sort::fallible_sort(slice, cmp)
 }
-
-/// Sorts `st.perm` by prefix keys `0..p` when `prefix_bits > 128`.
 pub unsafe fn rank_prefix_sort(
     st: &mut RankState,
     p: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let n = st.nrows as usize;
-    st.perm.clear();
-    st.perm.reserve(n);
-    for i in 0..n {
-        if (i & 4095) == 0 {
-            // SAFETY: checks interrupts.
-            check_status(unsafe { sift_host_check_interrupts(err) })?;
+    unsafe {
+        let n = st.nrows as usize;
+        st.perm.clear();
+        st.perm.reserve(n);
+        for i in 0..n {
+            if (i & 4095) == 0 {
+                check_status(sift_host_check_interrupts(err))?;
+            }
+            st.perm.push(i as u32);
         }
-        st.perm.push(i as u32);
-    }
-    let keys = &st.keys;
-    let mut cmp_count = 0u32;
-    fallible_sort(&mut st.perm, &mut |a, b| {
-        cmp_count = cmp_count.wrapping_add(1);
-        if (cmp_count & 4095) == 0 {
-            // SAFETY: checks interrupts.
-            check_status(unsafe { sift_host_check_interrupts(err) })?;
-        }
-        let ra = *a as usize;
-        let rb = *b as usize;
-        let c = prefix_cmp_rows(keys, p, ra, rb);
-        Ok(if c != 0 {
-            c
-        } else {
-            i32::from(ra > rb) - i32::from(ra < rb)
+        let (keys, mut cmp_count) = (&st.keys, 0u32);
+        fallible_sort(&mut st.perm, &mut |a, b| {
+            cmp_count = cmp_count.wrapping_add(1);
+            if (cmp_count & 4095) == 0 {
+                check_status(sift_host_check_interrupts(err))?;
+            }
+            let (ra, rb) = (*a as usize, *b as usize);
+            let c = prefix_cmp_rows(keys, p, ra, rb);
+            Ok(if c != 0 {
+                c
+            } else {
+                i32::from(ra > rb) - i32::from(ra < rb)
+            })
         })
-    })
+    }
 }
-
 #[derive(Copy, Clone, Default)]
 struct TailRow {
     row: u32,
     val: usize,
     isnull: bool,
 }
-
 unsafe fn compare_raw_key(
     rowcxt: *mut c_void,
     k: &RankKeyState,
@@ -276,7 +232,6 @@ unsafe fn compare_raw_key(
     nb: bool,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if na != nb {
             return Ok(if na ^ k.nulls_first { 1 } else { -1 });
@@ -312,8 +267,7 @@ unsafe fn compare_raw_key(
                 Err(st)
             };
         }
-        let mut pa = da;
-        let mut pb = db;
+        let (mut pa, mut pb) = (da, db);
         if varlena_is_external(pa as *const u8) {
             check_status(sift_apc_rank_detoast(rowcxt, pa, &mut pa, err))?;
         }
@@ -348,8 +302,6 @@ unsafe fn compare_raw_key(
         res
     }
 }
-
-/// Phase 2 tie-group sort over keys `p..nkeys` after prefix sort.
 pub unsafe fn rank_tie_sort(
     st: &mut RankState,
     p: usize,
@@ -357,18 +309,15 @@ pub unsafe fn rank_tie_sort(
     pk128: Option<&[PackedRow128]>,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let n = st.nrows as usize;
-        let mut groupcxt = ptr::null_mut();
+        let (n, mut groupcxt) = (st.nrows as usize, ptr::null_mut());
         check_status(sift_apc_rank_cxt_new(
             st.cxt,
             c"sift rank tie group".as_ptr(),
             &mut groupcxt,
             err,
         ))?;
-        let mut slot_a = ptr::null_mut();
-        let mut slot_b = ptr::null_mut();
+        let (mut slot_a, mut slot_b) = (ptr::null_mut(), ptr::null_mut());
         let s1 = sift_apc_rank_slot_new(st.desc, &mut slot_a, err);
         if s1 != SiftStatus::Ok {
             sift_apc_rank_cxt_delete(groupcxt);
@@ -378,19 +327,15 @@ pub unsafe fn rank_tie_sort(
         if s2 != SiftStatus::Ok {
             sift_apc_rank_slot_drop(slot_a.cast());
             sift_apc_rank_cxt_delete(groupcxt);
-
             return Err(s2);
         }
-
         let work_bytes = sift_apc_rank_work_mem_bytes();
         let used_bytes = (sift_apc_rank_cxt_mem(st.cxt) + sift_apc_rank_cxt_mem(st.tupcxt))
             + st.bytes
             + st.key_bytes;
         let group_budget = work_bytes.saturating_sub(used_bytes);
         let mut tr: Vec<TailRow> = Vec::new();
-        let mut cmp_count = 0u32;
-        let mut lo = 0usize;
-
+        let (mut cmp_count, mut lo) = (0u32, 0usize);
         let res: Result<(), SiftStatus> = (|| {
             while lo < n {
                 check_status(sift_host_check_interrupts(err))?;
@@ -420,26 +365,22 @@ pub unsafe fn rank_tie_sort(
                         hi += 1;
                     }
                 }
-
                 let m = hi - lo;
                 if m > 1 {
                     st.ntie_groups += 1;
                     tr.clear();
                     tr.reserve(m);
-                    let mut detoast_bytes = 0usize;
-                    let mut kp_pre = true;
+                    let (mut detoast_bytes, mut kp_pre) = (0usize, true);
                     let kp_att = st.keys[p].att;
                     let kp_byval = st.keys[p].byval;
                     let kp_typlen = st.keys[p].typlen;
-
                     let mut t = 0usize;
                     while t < m {
                         if (t & 1023) == 0 {
                             check_status(sift_host_check_interrupts(err))?;
                         }
                         let r = st.perm[lo + t];
-                        let mut d = 0usize;
-                        let mut isnull = false;
+                        let (mut d, mut isnull) = (0usize, false);
                         check_status(sift_apc_rank_slot_getattr(
                             slot_a.cast(),
                             st.tups[r as usize],
@@ -496,18 +437,14 @@ pub unsafe fn rank_tie_sort(
                         });
                         t += 1;
                     }
-
-                    let keys = &st.keys;
-                    let tups = &st.tups;
-                    let rowcxt = st.rowcxt;
+                    let (keys, tups, rowcxt) = (&st.keys, &st.tups, st.rowcxt);
                     fallible_sort(&mut tr, &mut |ta, tb| {
                         cmp_count = cmp_count.wrapping_add(1);
                         if (cmp_count & 1023) == 0 {
                             check_status(sift_host_check_interrupts(err))?;
                             sift_apc_rank_cxt_reset(rowcxt);
                         }
-                        let ra = ta.row as usize;
-                        let rb = tb.row as usize;
+                        let (ra, rb) = (ta.row as usize, tb.row as usize);
                         let kp = &keys[p];
                         let cmp_raw_slot = |key: &RankKeyState| -> Result<i32, SiftStatus> {
                             let (mut da, mut na, mut db, mut nb) = (0usize, false, 0usize, false);
@@ -559,7 +496,6 @@ pub unsafe fn rank_tie_sort(
                                 }
                             }
                         }
-
                         for kj in &keys[(p + 1)..] {
                             if kj.kind == RankKeyKind::Ranked {
                                 let va = kj.ids[ra];
@@ -581,14 +517,12 @@ pub unsafe fn rank_tie_sort(
                         }
                         Ok(i32::from(ra > rb) - i32::from(ra < rb))
                     })?;
-
                     for (i, item) in tr.iter().enumerate() {
                         if (i & 1023) == 0 {
                             check_status(sift_host_check_interrupts(err))?;
                         }
                         st.perm[lo + i] = item.row;
                     }
-
                     sift_apc_rank_cxt_reset(groupcxt);
                     sift_apc_rank_cxt_reset(st.rowcxt);
                 }
@@ -596,11 +530,9 @@ pub unsafe fn rank_tie_sort(
             }
             Ok(())
         })();
-
         sift_apc_rank_slot_drop(slot_a.cast());
         sift_apc_rank_slot_drop(slot_b.cast());
         sift_apc_rank_cxt_delete(groupcxt);
-
         res
     }
 }

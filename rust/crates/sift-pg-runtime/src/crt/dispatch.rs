@@ -1,5 +1,4 @@
-//! Rust cutover of `src/core/dispatch.c` (xact/subxact 128-bit listener registry, syscache multiplexer, plain-relation 256-slot cache).
-
+use super::INVALID_OID;
 pub(crate) use crate::crt::host::worker_par::{
     sift_r3_host_is_xact_state, sift_r3_host_register_syscache_cb, sift_r3_host_rel_is_plain_slow,
     sift_r3_host_stmt_start_ts,
@@ -8,37 +7,29 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 pub use sift_pg_agg_exec::shared::sys::crt_dispatch::CXactCb;
 use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_flush_requests;
-
-use super::INVALID_OID;
-
 pub const SIFT_XACT_LISTENERS: usize = 128;
 pub const SIFT_SYSCACHE_LISTENERS: usize = 64;
 const PLAIN_CACHE_SIZE: usize = 256;
-
 pub use sift_pg_agg_abi::sys::crt_dispatch::CSyscacheCb;
 pub use sift_pg_table::types::CSubXactCb;
-
 #[derive(Clone, Copy)]
 struct Listener {
     xact: CXactCb,
     sub: CSubXactCb,
     arg: *mut c_void,
 }
-
 #[derive(Clone, Copy)]
 struct SyscacheListener {
     cacheid: i32,
     cb: CSyscacheCb,
     arg: usize,
 }
-
 #[derive(Clone, Copy, Default)]
 struct PlainRelSlot {
     relid: u32,
     gen_id: u64,
     plain: bool,
 }
-
 struct DispatchState {
     listeners: [Listener; SIFT_XACT_LISTENERS],
     nlisteners: usize,
@@ -53,7 +44,6 @@ struct DispatchState {
     plain_rel_gen: u64,
     dispatches: u64,
 }
-
 impl DispatchState {
     const fn new() -> Self {
         Self {
@@ -84,12 +74,9 @@ impl DispatchState {
         }
     }
 }
-
 thread_local! {
     static DISPATCH: RefCell<DispatchState> = const { RefCell::new(DispatchState::new()) };
 }
-
-/// Replaces `sift_xact_touch` from `src/core/dispatch.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_xact_touch() {
     DISPATCH.with(|c| {
@@ -97,20 +84,15 @@ pub extern "C" fn sift_xact_touch() {
         s.dirty_xact_mask |= s.xact_mask | s.subxact_mask;
     });
 }
-
-/// Replaces `sift_dispatch_invalidate` from `src/core/dispatch.c`.
 pub fn sift_dispatch_invalidate() {
     DISPATCH.with(|c| {
         let mut s = c.borrow_mut();
         s.plain_rel_gen = s.plain_rel_gen.wrapping_add(1);
     });
 }
-
-/// Returns xact dispatch counter for `sift_test_xact_dispatches`.
 pub(crate) extern "C" fn sift_rs_r3_dispatch_count() -> u64 {
     DISPATCH.with(|c| c.borrow().dispatches)
 }
-
 fn register_listener(l: Listener) -> i32 {
     let in_tx = sift_r3_host_is_xact_state();
     DISPATCH.with(|c| {
@@ -133,8 +115,6 @@ fn register_listener(l: Listener) -> i32 {
         idx as i32
     })
 }
-
-/// Replaces `sift_xact_callback` from `src/core/dispatch.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_xact_callback(fn_ptr: CXactCb, arg: *mut c_void) -> i32 {
     register_listener(Listener {
@@ -143,8 +123,6 @@ pub extern "C" fn sift_xact_callback(fn_ptr: CXactCb, arg: *mut c_void) -> i32 {
         arg,
     })
 }
-
-/// Replaces `sift_subxact_callback` from `src/core/dispatch.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void) {
     let _ = register_listener(Listener {
@@ -153,8 +131,6 @@ pub extern "C" fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void) {
         arg,
     });
 }
-
-/// Replaces `sift_xact_keep_for_statement` from `src/core/dispatch.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_xact_keep_for_statement(fn_ptr: CXactCb) {
     let Some(target) = fn_ptr else { return };
@@ -174,10 +150,7 @@ pub extern "C" fn sift_xact_keep_for_statement(fn_ptr: CXactCb) {
         }
     });
 }
-
-/// Invoked from C `xact_entry`.
 pub(crate) extern "C" fn sift_rs_r3_dispatch_xact(event: i32, is_end: bool, is_pre_end: bool) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let start = sift_r3_host_stmt_start_ts();
         let (pending, snap_n, snap_listeners) = DISPATCH.with(|c| {
@@ -208,8 +181,6 @@ pub(crate) extern "C" fn sift_rs_r3_dispatch_xact(event: i32, is_end: bool, is_p
         }
     }
 }
-
-/// Invoked from C `subxact_entry`.
 pub(crate) extern "C" fn sift_rs_r3_dispatch_subxact(event: i32, sub: u32, parent: u32) {
     let (pending, snap_n, snap_listeners) = DISPATCH.with(|c| {
         let s = c.borrow();
@@ -223,13 +194,10 @@ pub(crate) extern "C" fn sift_rs_r3_dispatch_subxact(event: i32, sub: u32, paren
         if (pending & (1u128 << (i as u32))) != 0
             && let Some(cb) = snap_listeners[i].sub
         {
-            // SAFETY: invokes subxact callback outside `DISPATCH` borrow.
             unsafe { cb(event, sub, parent, snap_listeners[i].arg) };
         }
     }
 }
-
-/// Replaces `sift_syscache_register` from `src/core/dispatch.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_syscache_register(cacheid: i32, fn_ptr: CSyscacheCb, arg: usize) {
     let Some(target) = fn_ptr else { return };
@@ -264,8 +232,6 @@ pub extern "C" fn sift_syscache_register(cacheid: i32, fn_ptr: CSyscacheCb, arg:
         sift_r3_host_register_syscache_cb(cacheid);
     }
 }
-
-/// Invoked from C `syscache_entry`.
 pub(crate) extern "C" fn sift_rs_r3_dispatch_syscache(cacheid: i32, hashvalue: u32) {
     let (n, snap) = DISPATCH.with(|c| {
         let s = c.borrow();
@@ -275,13 +241,10 @@ pub(crate) extern "C" fn sift_rs_r3_dispatch_syscache(cacheid: i32, hashvalue: u
         if item.cacheid == cacheid
             && let Some(cb) = item.cb
         {
-            // SAFETY: invokes listener outside `DISPATCH` borrow.
             unsafe { cb(item.arg, cacheid, hashvalue) };
         }
     }
 }
-
-/// Fast 256-slot cached `rel_is_plain` check for `plain_walker`.
 pub(crate) extern "C" fn sift_rs_r3_dispatch_rel_is_plain(relid: u32) -> bool {
     if relid == INVALID_OID {
         return true;

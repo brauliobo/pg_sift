@@ -1,26 +1,19 @@
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::inlines::{copy_string, host_op};
-use crate::plan::host::inspect;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-use std::ffi::CString;
-
-use sift_host::SiftError;
-
 use crate::abi::consts::{
     PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS,
 };
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::SiftApArgs;
-
+use crate::plan::host::inlines::{copy_string, host_op};
+use crate::plan::host::{inspect, operations, pg};
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
+use std::ffi::CString;
 #[inline]
 fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
-
 fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError> {
     let p1 = u2p(a[1]);
     let p2 = u2p(a[2]);
@@ -256,7 +249,6 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             out[0] = relation_info.oid;
         }
         150 => {
-            // SAFETY: caller guarantees `p1` and `p2` are valid non-overlapping buffers of length `a[3]`.
             unsafe { ptr::copy_nonoverlapping(p2.cast::<u8>(), p1.cast::<u8>(), a[3] as usize) };
             out[0] = a[1];
         }
@@ -316,7 +308,6 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
     }
     Ok(())
 }
-
 pub fn predicate(a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
     let mut out = [0u64; 8];
     eval_pred(a[0], a, &mut out)?;
@@ -328,7 +319,6 @@ pub fn is_true(node: u64) -> bool {
         && read::const_type(node) as u32 == sift_abi::pg::BOOLOID
         && read::const_value(node) != 0
 }
-
 pub fn procedure_flags(oid: u64) -> Result<u64, SiftError> {
     let proc = pg::lookup_procedure(oid)?;
     Ok(if proc.found == 0 {
@@ -337,7 +327,6 @@ pub fn procedure_flags(oid: u64) -> Result<u64, SiftError> {
         (proc.flags & 15) | ((proc.flags & 32) >> 1)
     })
 }
-
 pub fn operator_flags(oid: u64, ty: u64) -> Result<u64, SiftError> {
     if oid == 0 {
         return Ok(0);
@@ -347,7 +336,6 @@ pub fn operator_flags(oid: u64, ty: u64) -> Result<u64, SiftError> {
         oid < u64::from(sift_abi::pg::FIRST_NORMAL_OID) && info.volatility == u64::from(b'i');
     Ok(u64::from(immutable) | ((pg::join_support(oid, ty)?.flags & 3) << 1))
 }
-
 pub fn plan(a: &[u64]) -> Result<[u64; 8], SiftError> {
     let mut out = [0u64; 8];
     if a[0] == 11 {

@@ -1,23 +1,13 @@
-//! C-ABI entrypoints for `SiftGroupSpillIter` (`src/agg/planning.h`).
-
+use crate::c::{sift_host_buffile_close, sift_host_free};
+use crate::hooks::sift_ht_destroy;
+use crate::plan::spill::iter::{RsGroupSpillIter, SpillPartitionFrame};
+use crate::plan::spill::set::{RsGroupSpill, SIFT_SPILL_MAX_DEPTH};
 use core::ffi::c_void;
 use core::mem::zeroed;
 use core::ptr;
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::c::{sift_host_buffile_close, sift_host_free};
-use crate::hooks::sift_ht_destroy;
 use sift_pg_agg_abi::vector::{CSiftRecBuf, CSiftSaltedHT, SIFT_HT_NO_EXT};
-
-use crate::plan::spill::iter::{RsGroupSpillIter, SpillPartitionFrame};
-use crate::plan::spill::set::{RsGroupSpill, SIFT_SPILL_MAX_DEPTH};
 use sift_pg_core::st_try;
-
-/// Begins a pull iterator over `sp` (`sift_rs_gspill_iter_begin`).
-///
-/// # Safety
-/// `sp`, `it_out`, and `err` must be valid pointers.
 pub unsafe fn gspill_iter_begin_inner(
     sp: *mut c_void,
     budget: u64,
@@ -25,7 +15,6 @@ pub unsafe fn gspill_iter_begin_inner(
     it_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *sp.cast::<RsGroupSpill>();
         st_try!(s.top.seal(&mut s.open_files, &mut s.bytes, err));
@@ -57,39 +46,25 @@ pub unsafe fn gspill_iter_begin_inner(
         SiftStatus::Ok
     }
 }
-
-/// Stores `SiftRsOwned` slot on `it`.
-///
-/// # Safety
-/// `it` must be a valid `RsGroupSpillIter` pointer.
 pub unsafe fn gspill_iter_set_owned_inner(it: *mut c_void, slot: *mut c_void) {
-    // SAFETY: `it` is valid.
     unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot = slot };
 }
-
 pub unsafe fn gspill_iter_cxt_inner(it: *const c_void) -> *mut HostMemCtx {
-    // SAFETY: `it` and `it->sp` are valid.
     unsafe { (*(*it.cast::<RsGroupSpillIter>()).sp).cxt }
 }
-
 pub unsafe fn gspill_iter_owned_inner(it: *const c_void) -> *mut c_void {
-    // SAFETY: `it` is valid.
     unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot }
 }
-
 pub unsafe fn gspill_iter_drop_mem_inner(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was allocated via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RsGroupSpillIter>()) });
     }
 }
-
 pub unsafe fn gspill_iter_next_inner(
     it: *mut c_void,
     ht_out: *mut *const CSiftSaltedHT,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let iter = &mut *it.cast::<RsGroupSpillIter>();
         if iter.live {
@@ -97,7 +72,6 @@ pub unsafe fn gspill_iter_next_inner(
         }
         iter.live = false;
         let mut out: *const CSiftSaltedHT = ptr::null();
-
         while iter.top >= 0 && out.is_null() {
             if (*iter.sp).run.is_some() {
                 let is_dist = (*(*iter.sp).shape).ext_dist_off != SIFT_HT_NO_EXT;
@@ -180,13 +154,7 @@ pub unsafe fn gspill_iter_next_inner(
         SiftStatus::Ok
     }
 }
-
-/// Destroys live HT and bsort state held by `it` (`sift_rs_gspill_iter_close`).
-///
-/// # Safety
-/// `it` must be a valid `RsGroupSpillIter` pointer.
 pub unsafe fn gspill_iter_close_inner(it: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let iter = &mut *it.cast::<RsGroupSpillIter>();
         if iter.live {

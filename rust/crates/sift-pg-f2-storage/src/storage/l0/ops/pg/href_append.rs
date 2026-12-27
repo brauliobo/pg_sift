@@ -1,15 +1,3 @@
-//! Pure-Rust L0 slab commit/append and href I/O + heap fetch PG leaf wrappers
-//! replacing `src/host_pg/f2_l0_pg_href.c` and `src/host_pg/f2_l0_pg_slab.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_check_interrupts, sift_host_free, sift_host_limit_get};
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
@@ -35,25 +23,26 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::uniq::{CChainStamp, CL0HeapRef, SIFT_L0_HEAPREF_CAP};
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part;
 use crate::f2::storage::root::stor::{stor_globals, stor_rel_info};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[inline]
 unsafe fn sift_l0_href_room(pg: *const c_char) -> u32 {
     let page_rows = u32::from(unsafe { *pg.byte_add(24 + 16).cast::<u16>() });
     (SIFT_L0_HEAPREF_CAP as u32).saturating_sub(page_rows)
 }
-
 use crate::f2::storage::abi::consts::{
     SIFT_L0_FRESH_MAX, SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_SLAB,
     SIFT_PEND_DEL_WAITING,
 };
-
-use crate::storage::l0::ops::pg::href_io::CHrefIo;
-use crate::storage::l0::ops::pg::href_io::CMetaNew;
-use crate::storage::l0::ops::pg::href_io::bl_unlock_rel_buf;
-use crate::storage::l0::ops::pg::href_io::sift_r3_l0h_href_io_init;
-use crate::storage::l0::ops::pg::href_io::sift_r3_l0h_io_rec_begin_try;
-use crate::storage::l0::ops::pg::href_io::sift_r3_l0h_io_rec_done_try;
-use crate::storage::l0::ops::pg::href_io::sift_r3_l0h_request_flush_try;
+use crate::storage::l0::ops::pg::href_io::{
+    CHrefIo, CMetaNew, bl_unlock_rel_buf, sift_r3_l0h_href_io_init, sift_r3_l0h_io_rec_begin_try,
+    sift_r3_l0h_io_rec_done_try, sift_r3_l0h_request_flush_try,
+};
 pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut c_void) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let mut ieb = SiftErrBuf::zeroed();
@@ -104,7 +93,6 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut c_void) -> Result<(), SiftE
         Ok(())
     })()
 }
-
 pub unsafe fn sift_r3_l0h_spare_release_try(h_raw: *mut c_void) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let h = unsafe { &mut *h_raw.cast::<CHrefIo>() };
@@ -128,38 +116,38 @@ pub unsafe fn sift_r3_l0h_spare_release_try(h_raw: *mut c_void) -> Result<(), Si
         Ok(())
     })()
 }
-
 pub unsafe fn sift_r3_l0h_spare_abort(h_raw: *mut c_void, holdoff: u32) {
-    let h = unsafe { &mut *h_raw.cast::<CHrefIo>() };
-    let mut cr = SiftF2BlReq::default();
-    cr.i32s[0] = 2;
-    cr.i32s[1] = 7;
-    cr.p[0] = (&raw mut h.x).cast();
-    cr.u32s[0] = holdoff;
-    cr.i32s[2] = h.rd;
-    unsafe { bl_fast(2, &mut cr) };
-    h.rd = 0;
-    let mut blks = [0u32; SIFT_L0_FRESH_MAX];
-    for i in 0..h.nspare as usize {
-        blks[i] = h.spare[i].blk;
+    unsafe {
+        let h = &mut *h_raw.cast::<CHrefIo>();
+        let mut cr = SiftF2BlReq::default();
+        cr.i32s[0] = 2;
+        cr.i32s[1] = 7;
+        cr.p[0] = (&raw mut h.x).cast();
+        cr.u32s[0] = holdoff;
+        cr.i32s[2] = h.rd;
+        bl_fast(2, &mut cr);
+        h.rd = 0;
+        let mut blks = [0u32; SIFT_L0_FRESH_MAX];
+        for i in 0..h.nspare as usize {
+            blks[i] = h.spare[i].blk;
+        }
+        let mut r1 = SiftF2BlReq::default().with_i32s([2, 15]).ptrs((
+            h.rel,
+            blks.as_mut_ptr(),
+            &raw mut h.nspare,
+        ));
+        bl_fast(2, &mut r1);
+        r1.p[1] = h.bare.as_mut_ptr().cast();
+        r1.p[2] = (&raw mut h.nbare).cast();
+        bl_fast(2, &mut r1);
+        for i in 0..h.nfresh as usize {
+            blks[i] = h.fresh[i].blk;
+        }
+        r1.p[1] = blks.as_mut_ptr().cast();
+        r1.p[2] = (&raw mut h.nfresh).cast();
+        bl_fast(2, &mut r1);
     }
-    let mut r1 = SiftF2BlReq::default().with_i32s([2, 15]).ptrs((
-        h.rel,
-        blks.as_mut_ptr(),
-        &raw mut h.nspare,
-    ));
-    unsafe { bl_fast(2, &mut r1) };
-    r1.p[1] = h.bare.as_mut_ptr().cast();
-    r1.p[2] = (&raw mut h.nbare).cast();
-    unsafe { bl_fast(2, &mut r1) };
-    for i in 0..h.nfresh as usize {
-        blks[i] = h.fresh[i].blk;
-    }
-    r1.p[1] = blks.as_mut_ptr().cast();
-    r1.p[2] = (&raw mut h.nfresh).cast();
-    unsafe { bl_fast(2, &mut r1) };
 }
-
 fn href_eff_limits() -> (u32, u32, u32) {
     let lim = unsafe {
         sift_host_limit_get(
@@ -173,7 +161,6 @@ fn href_eff_limits() -> (u32, u32, u32) {
         (lim, SIFT_L0_HEAPREF_HARD_ROWS, SIFT_L0_HEAPREF_HARD_PAGES)
     }
 }
-
 unsafe fn href_page_takes(
     rel: *mut HostRel,
     part_id: u64,
@@ -182,11 +169,11 @@ unsafe fn href_page_takes(
     n: u32,
     in_place: bool,
 ) -> Result<bool, SiftError> {
-    if unsafe { sift_l0_page_is_dir(pg) } {
-        return Ok(false);
-    }
     unsafe {
-        host_result!(
+        if sift_l0_page_is_dir(pg) {
+            return Ok(false);
+        }
+        (host_result!(
             crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
                 rel,
                 pg,
@@ -195,35 +182,34 @@ unsafe fn href_page_takes(
                 0,
                 part_id as u32
             )
-        )
-    }?;
-    let (soft_rows, hard_rows, hard_pages) = href_eff_limits();
-    let oltp = n < SIFT_L0_MICRO_MIN as u32;
-    let row_lim = if oltp { hard_rows } else { soft_rows };
-    let page_lim = if oltp {
-        hard_pages
-    } else {
-        SIFT_L0_HEAPREF_MAX_PAGES
-    };
-    let sl = unsafe { pg.cast::<u8>().add(24) };
-    let flags = unsafe { *sl.add(4).cast::<u16>() };
-    let chain_pages = u32::from(unsafe { *sl.add(18).cast::<u16>() });
-    let chain_rows = unsafe { *sl.add(20).cast::<u32>() };
-    if (flags & SIFT_L0_SLAB_HEAPREF) == 0 {
-        return Ok(false);
+        ))?;
+        let (soft_rows, hard_rows, hard_pages) = href_eff_limits();
+        let oltp = n < SIFT_L0_MICRO_MIN as u32;
+        let row_lim = if oltp { hard_rows } else { soft_rows };
+        let page_lim = if oltp {
+            hard_pages
+        } else {
+            SIFT_L0_HEAPREF_MAX_PAGES
+        };
+        let sl = pg.cast::<u8>().add(24);
+        let flags = *sl.add(4).cast::<u16>();
+        let chain_pages = u32::from(*sl.add(18).cast::<u16>());
+        let chain_rows = *sl.add(20).cast::<u32>();
+        if (flags & SIFT_L0_SLAB_HEAPREF) == 0 {
+            return Ok(false);
+        }
+        if (flags & SIFT_L0_SLAB_SEALED) != 0 && (in_place || !(oltp && hard_rows > soft_rows)) {
+            return Ok(false);
+        }
+        if !(chain_rows < row_lim
+            && chain_pages < page_lim
+            && chain_rows + n <= page_lim * (SIFT_L0_HEAPREF_CAP as u32))
+        {
+            return Ok(false);
+        }
+        Ok(!in_place || { sift_l0_href_room(pg) } >= n)
     }
-    if (flags & SIFT_L0_SLAB_SEALED) != 0 && (in_place || !(oltp && hard_rows > soft_rows)) {
-        return Ok(false);
-    }
-    if !(chain_rows < row_lim
-        && chain_pages < page_lim
-        && chain_rows + n <= page_lim * (SIFT_L0_HEAPREF_CAP as u32))
-    {
-        return Ok(false);
-    }
-    Ok(!in_place || unsafe { sift_l0_href_room(pg) } >= n)
 }
-
 pub unsafe fn sift_r3_l0h_seal_if_full_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -231,60 +217,58 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
     watchdog_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let (soft_rows, hard_rows, hard_pages) = href_eff_limits();
-        let mut br = SiftF2BlReq::default()
-            .with_i32s([1, 2, 1, 1])
-            .with_u32s([tail, part_id as u32, u32::from(SIFT_PT_L0_SLAB)])
-            .p(0, rel);
-        unsafe { bl_op_res(5, &mut br)? };
-        let sl = unsafe { br.p[1].cast::<u8>().add(24) };
-        let flags = unsafe { *sl.add(4).cast::<u16>() };
-        let cp = u32::from(unsafe { *sl.add(18).cast::<u16>() });
-        let cr = unsafe { *sl.add(20).cast::<u32>() };
-        bl_unlock_rel_buf(br.i32s[4]);
-        let full = cr >= hard_rows || cp >= hard_pages;
-        let mut watchdog = full
-            || cr >= soft_rows / 2
-            || cp >= SIFT_L0_HEAPREF_MAX_PAGES / 2
-            || (flags & SIFT_L0_SLAB_SEALED) != 0;
-        if full {
-            br.i32s[2] = 2;
-            unsafe { bl_op_res(5, &mut br)? };
-            let sl2 = unsafe { br.p[1].cast::<u8>().add(24) };
-            let cp2 = u32::from(unsafe { *sl2.add(18).cast::<u16>() });
-            let cr2 = unsafe { *sl2.add(20).cast::<u32>() };
-            if cr2 >= hard_rows || cp2 >= hard_pages {
-                let mut x = [0u8; 80];
-                let mut xr = SiftF2BlReq::default()
-                    .with_i32s([1, 3, 0])
-                    .ptrs((rel, x.as_mut_ptr()));
-                unsafe { bl_op_res(5, &mut xr)? };
-                xr.i32s[2] = 1;
-                xr.i32s[3] = br.i32s[4];
-                xr.i32s[4] = 0;
-                unsafe {
+    unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            let (soft_rows, hard_rows, hard_pages) = href_eff_limits();
+            let mut br = SiftF2BlReq::default()
+                .with_i32s([1, 2, 1, 1])
+                .with_u32s([tail, part_id as u32, u32::from(SIFT_PT_L0_SLAB)])
+                .p(0, rel);
+            bl_op_res(5, &mut br)?;
+            let sl = br.p[1].cast::<u8>().add(24);
+            let flags = *sl.add(4).cast::<u16>();
+            let cp = u32::from(*sl.add(18).cast::<u16>());
+            let cr = *sl.add(20).cast::<u32>();
+            bl_unlock_rel_buf(br.i32s[4]);
+            let full = cr >= hard_rows || cp >= hard_pages;
+            let mut watchdog = full
+                || cr >= soft_rows / 2
+                || cp >= SIFT_L0_HEAPREF_MAX_PAGES / 2
+                || (flags & SIFT_L0_SLAB_SEALED) != 0;
+            if full {
+                br.i32s[2] = 2;
+                bl_op_res(5, &mut br)?;
+                let sl2 = br.p[1].cast::<u8>().add(24);
+                let cp2 = u32::from(*sl2.add(18).cast::<u16>());
+                let cr2 = *sl2.add(20).cast::<u32>();
+                if cr2 >= hard_rows || cp2 >= hard_pages {
+                    let mut x = [0u8; 80];
+                    let mut xr = SiftF2BlReq::default()
+                        .with_i32s([1, 3, 0])
+                        .ptrs((rel, x.as_mut_ptr()));
+                    bl_op_res(5, &mut xr)?;
+                    xr.i32s[2] = 1;
+                    xr.i32s[3] = br.i32s[4];
+                    xr.i32s[4] = 0;
                     bl_op_res(5, &mut xr)?;
                     sift_l0_href_seal(xr.p[2].cast());
+                    xr.i32s[2] = 2;
+                    bl_op_res(5, &mut xr)?;
+                    watchdog = true;
+                } else {
+                    bl_unlock_rel_buf(br.i32s[4]);
                 }
-                xr.i32s[2] = 2;
-                unsafe { bl_op_res(5, &mut xr)? };
-                watchdog = true;
-            } else {
-                bl_unlock_rel_buf(br.i32s[4]);
             }
-        }
-        unsafe { *watchdog_out = watchdog };
-        Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+            *watchdog_out = watchdog;
+            Ok(())
+        })();
+        unit_to_status(res, err)
+    }
 }
-
 pub unsafe fn sift_r3_l0h_note_cold_href_flush() {
     let mut r = SiftF2BlReq::default().with_i32s([1, 4]);
     unsafe { bl_fast(2, &mut r) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0h_append_chain_try(
     rel: *mut HostRel,
@@ -298,7 +282,6 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
     tail_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let entry = &*entry_raw.cast::<sift_f2_manifest::SiftPartitionEntry>();
@@ -321,7 +304,6 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     host_result!(sift_r3_l0h_io_rec_done_try(&h.io))?;
                     if k < n {
                         let mut tb: u32 = INVALID_BLOCK_NUMBER;
-
                         sift_r3_l0_href_chain_append(
                             &h.io,
                             first_b,
@@ -354,7 +336,6 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     edit.new_l0_slab_blk = tail;
                     edit.new_l0_pages = cs_pages;
                     edit.new_l0_rows = cs_count;
-
                     edit_set_l0_bounds(&mut edit, head != INVALID_BLOCK_NUMBER, Some(tv), bounds);
                     part_tail_commit_heads_inner(rel, entry, tv, &edit)?;
                 }
@@ -374,14 +355,12 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
         unit_to_status(res, err)
     }
 }
-
 pub(crate) unsafe fn edit_set_l0_bounds(
     edit: &mut CSiftManifestEdit,
     widen_existing: bool,
     tv: Option<&CSiftPartTailView>,
     bounds: *const CL0Bounds,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if bounds.is_null() {
             return;
@@ -393,7 +372,6 @@ pub(crate) unsafe fn edit_set_l0_bounds(
                 (&raw const tv.l0_bounds),
                 bounds.cast(),
             );
-
             ptr::copy_nonoverlapping(
                 (&raw const nb).cast::<u8>(),
                 (&raw mut edit.new_l0_bounds).cast::<u8>(),
@@ -408,7 +386,6 @@ pub(crate) unsafe fn edit_set_l0_bounds(
         }
     }
 }
-
 pub(crate) unsafe fn slab_pdel_can_place(
     rel: *mut HostRel,
     e: &sift_f2_manifest::SiftPartitionEntry,
@@ -426,7 +403,6 @@ pub(crate) unsafe fn slab_pdel_can_place(
         )
     }
 }
-
 pub(crate) unsafe fn slab_widen_bounds_if_head(
     rel: *mut HostRel,
     e: &sift_f2_manifest::SiftPartitionEntry,
@@ -445,7 +421,6 @@ pub(crate) unsafe fn slab_widen_bounds_if_head(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn init_slab_edit(
     part_id: u64,
     key_lo: *const u8,
@@ -457,7 +432,6 @@ pub(crate) unsafe fn init_slab_edit(
     edit.committed = published;
     edit
 }
-
 pub(crate) unsafe fn slab_alloc_and_begin(
     rel: *mut HostRel,
     guard: *mut u8,
@@ -478,7 +452,6 @@ pub(crate) unsafe fn slab_alloc_and_begin(
     unsafe { alloc_head_pages(rel, guard, tv, &mut sp, &mut pp, fail_tag, x)? };
     Ok((sp, pp))
 }
-
 pub(crate) unsafe fn slab_guard_setup(
     rel: *mut HostRel,
 ) -> Result<(*mut u8, *mut u8, u32), SiftError> {
@@ -488,7 +461,6 @@ pub(crate) unsafe fn slab_guard_setup(
     let ho = stor_globals().u32s[2];
     Ok((guard, x, ho))
 }
-
 pub(crate) unsafe fn slab_guard_teardown(
     guard: *mut u8,
     x: *mut u8,
@@ -515,7 +487,6 @@ pub(crate) unsafe fn slab_guard_teardown(
         sift_host_free(guard);
     }
 }
-
 pub(crate) unsafe fn slab_pdel_place(
     rel: *mut HostRel,
     e: &sift_f2_manifest::SiftPartitionEntry,
@@ -538,7 +509,6 @@ pub(crate) unsafe fn slab_pdel_place(
         .map(|p| p.cast())
     }
 }
-
 pub(crate) unsafe fn slab_pdel_first(
     rel: *mut HostRel,
     x: *mut u8,
@@ -563,11 +533,9 @@ pub(crate) unsafe fn slab_pdel_first(
         )
     }
 }
-
 unsafe fn pin_blk(rel: *mut HostRel, blk: u32, mode: i32) -> Result<i32, SiftError> {
     Ok(unsafe { crate::f2::storage::build::bl::bl_blk_open(rel, blk, mode, false, 0, 0)? }.0)
 }
-
 unsafe fn new_meta(rel: *mut HostRel, guard: *mut u8) -> Result<CMetaNew, SiftError> {
     let m = unsafe { crate::f2::storage::l0::del::pg::meta_new_inner(rel, guard.cast())? };
     Ok(CMetaNew {
@@ -576,7 +544,6 @@ unsafe fn new_meta(rel: *mut HostRel, guard: *mut u8) -> Result<CMetaNew, SiftEr
         gen_id: m.gen_id,
     })
 }
-
 pub(crate) unsafe fn alloc_head_pages(
     rel: *mut HostRel,
     guard: *mut u8,
@@ -605,7 +572,6 @@ pub(crate) unsafe fn alloc_head_pages(
     let mut xr = SiftF2BlReq::default().with_i32s([1, 3, 0]).ptrs((rel, x));
     unsafe { bl_op_res(5, &mut xr) }
 }
-
 pub(crate) unsafe fn part_change_unlock_l0(rel: *mut HostRel, part_id: u64) {
     let mut r = SiftF2BlReq::default();
     r.i32s[0] = 2;
@@ -615,7 +581,6 @@ pub(crate) unsafe fn part_change_unlock_l0(rel: *mut HostRel, part_id: u64) {
     r.i32s[2] = 0;
     unsafe { bl_fast(2, &mut r) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0h_append_deleting_try(
     rel: *mut HostRel,
@@ -629,7 +594,6 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
     ndel: c_int,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         (|| -> Result<(), SiftError> {
             let mut e = sift_f2_manifest::SiftPartitionEntry::default();
@@ -675,14 +639,12 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                         bl_unlock_rel_buf(pd_buf);
                         part_change_unlock_l0(rel, part_id);
                         *out = SIFT_L0_NO_ROOM;
-
                         return Ok(());
                     }
                     l0_buf = lb;
                 } else if !legacy_fwd {
                     part_change_unlock_l0(rel, part_id);
                     *out = SIFT_L0_NO_ROOM;
-
                     return Ok(());
                 }
             }
@@ -706,7 +668,6 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 if !room || !can_pd {
                     part_change_unlock_l0(rel, part_id);
                     *out = SIFT_L0_NO_ROOM;
-
                     return Ok(());
                 }
                 slab_widen_bounds_if_head(rel, &e, &tv, bounds)?;
@@ -740,10 +701,8 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 } else {
                     let nb = pin_blk(rel, slab_page.blk, 0)?;
                     let p = crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, nb, true)?;
-
                     sift_r3_pf_page_init_part(p, SIFT_PT_L0_SLAB, slab_page.gen_id, part_id as u32);
                     sift_l0_href_format(p, INVALID_BLOCK_NUMBER, 1, 0);
-
                     edit.set_l0_slab = true;
                     edit.new_l0_slab_blk = slab_page.blk;
                     edit.new_l0_pages = 1;
@@ -790,19 +749,15 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 bl_fast(2, &mut cr);
                 cr.p[0] = x.cast();
                 cr.i32s[2] = pd_buf;
-
                 bl_fast(2, &mut cr);
                 crate::f2::storage::build::bl::bl_guard_cmd(guard, ptr::null_mut(), 2, published);
                 sift_host_free(x);
                 sift_host_free(guard);
-
                 return Err(err_v);
             }
-
             crate::f2::storage::build::bl::bl_guard_cmd(guard, ptr::null_mut(), 1, false);
             sift_host_free(x);
             sift_host_free(guard);
-
             if edit.set_l0_slab || edit.set_pend_del {
                 let mut rr = SiftF2BlReq::default();
                 rr.i32s[0] = 1;

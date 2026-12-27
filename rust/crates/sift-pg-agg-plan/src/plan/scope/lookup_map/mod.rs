@@ -1,26 +1,10 @@
-//! Rust host implementations replacing `src/host_pg/agg_plan_scope_lookup.c`
-//! and `src/host_pg/agg_plan_scope_map_each.c`.
 #![allow(dead_code)]
-
 #[cfg(feature = "host-pg")]
 pub mod map_each;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_scope_plan::join_graph::{
-    RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, map_each_fact_joininfo_ok,
-    rel_sjs_isolated,
-};
-use sift_scope_plan::lookup::classify_new_lookup_key;
-use sift_scope_plan::lookup::op_matches_key_types;
-use sift_scope_plan::map_each::const_to_double_exact;
-use sift_scope_plan::map_each::map_leaf_cast_ok;
-
 use crate::plan::abi::scope::{
     CScopeLookupKey, CScopeLookupRel, CScopePlan, CSiftScopeSemi, SCOPE_LOOKUP_MAX_KEYS_C,
 };
+use crate::plan::consts::{OID_BOOL, OID_INT2, OID_INT4, OID_INT8, OID_TEXT};
 use crate::plan::scope::dim_compose::dimension_groups::{
     expr_hashable_det, null_expr, strip_nullingrels,
 };
@@ -39,44 +23,38 @@ use crate::plan::scope::pg_leaf::{
     pg_alloc_typed, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
-
-use crate::plan::consts::OID_BOOL;
-use crate::plan::consts::OID_INT2;
-use crate::plan::consts::OID_INT4;
-use crate::plan::consts::OID_INT8;
-use crate::plan::consts::OID_TEXT;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_scope_plan::join_graph::{
+    RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, map_each_fact_joininfo_ok,
+    rel_sjs_isolated,
+};
+use sift_scope_plan::lookup::{classify_new_lookup_key, op_matches_key_types};
+use sift_scope_plan::map_each::{const_to_double_exact, map_leaf_cast_ok};
 const OID_FLOAT4: u32 = 700;
 use crate::plan::consts::OID_FLOAT8;
 const OID_TEXTARRAY: u32 = 1009;
 use crate::plan::consts::OID_VARCHAR;
 const OID_CSTRING: u32 = 2275;
-use crate::plan::consts::BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID;
-use crate::plan::consts::DEFAULT_COLLATION_OID_WORD as DEFAULT_COLLATION_OID;
-use crate::plan::consts::F_FLOAT4_JSONB;
-use crate::plan::consts::F_FLOAT8_JSONB;
-use crate::plan::consts::F_INT2_JSONB;
-use crate::plan::consts::F_INT4_JSONB;
-use crate::plan::consts::F_INT8_JSONB;
-use crate::plan::consts::F_JSONB_EACH_OID as F_JSONB_EACH;
-use crate::plan::consts::F_JSONB_EACH_TEXT_OID as F_JSONB_EACH_TEXT;
-use crate::plan::consts::F_JSONB_EXTRACT_PATH_TEXT;
-use crate::plan::consts::F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET;
-use crate::plan::consts::F_NUMERIC_JSONB;
-use crate::plan::consts::INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID;
-use crate::plan::consts::TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID;
-
+use crate::plan::consts::{
+    BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID,
+    DEFAULT_COLLATION_OID_WORD as DEFAULT_COLLATION_OID, F_FLOAT4_JSONB, F_FLOAT8_JSONB,
+    F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_JSONB_EACH_OID as F_JSONB_EACH,
+    F_JSONB_EACH_TEXT_OID as F_JSONB_EACH_TEXT, F_JSONB_EXTRACT_PATH_TEXT,
+    F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET, F_NUMERIC_JSONB,
+    INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
+    TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID,
+};
 #[inline]
 fn is_int_or_bool(t: u32) -> bool {
     t == OID_BOOL || t == OID_INT2 || t == OID_INT4 || t == OID_INT8
 }
-
 #[inline]
 fn is_text_oid(t: u32) -> bool {
     t == OID_TEXT || t == OID_VARCHAR
 }
-
 /* ---- Lookup engine (`agg_plan_scope_lookup.c`) ---- */
-
 fn map_val_var_bad(n: u64, map_relid: u32) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -93,7 +71,6 @@ fn map_val_var_bad(n: u64, map_relid: u32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn lookup_unique_covered(lrel: u64, lr: &CScopeLookupRel) -> Result<bool, SiftError> {
     let ixs = pg(10, lrel, 0, 4)?[2];
     for i in 0..list_len(ixs)? {
@@ -145,7 +122,6 @@ fn lookup_unique_covered(lrel: u64, lr: &CScopeLookupRel) -> Result<bool, SiftEr
     }
     Ok(false)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn add_lookup_key(
     lr: &mut CScopeLookupRel,
@@ -188,7 +164,6 @@ fn add_lookup_key(
     lr.nkeys += 1;
     Ok(true)
 }
-
 fn extract_left_key(
     p: &CScopePlan,
     lrel: u64,
@@ -243,7 +218,6 @@ fn extract_left_key(
     };
     add_lookup_key(lr, dv, rv, map_rel, opno, ptr::null(), incoll, is_text)
 }
-
 fn extract_ec_key(
     p: &CScopePlan,
     lrel: u64,
@@ -308,7 +282,6 @@ fn extract_ec_key(
     };
     add_lookup_key(lr, dv, rv, map_rel, 0, u2p(ec), e0[3] as u32, is_text)
 }
-
 fn rel_joininfo_subset(root: u64, rel: u64, allowed: u64) -> Result<bool, SiftError> {
     let all_base = pg(10, root, 0, 6)?[1];
     let ji = pg(10, rel, 0, 3)?[2];
@@ -323,7 +296,6 @@ fn rel_joininfo_subset(root: u64, rel: u64, allowed: u64) -> Result<bool, SiftEr
     }
     Ok(true)
 }
-
 fn add_lookup_rel(
     p: &mut CScopePlan,
     lrel: u64,
@@ -423,7 +395,6 @@ fn add_lookup_rel(
     if lr.nkeys == 0 || !lookup_unique_covered(lrel, &lr)? {
         return Ok(false);
     }
-    // SAFETY: `p.lookup_rels` has capacity for all lookup rels.
     unsafe {
         *p.lookup_rels.add(p.nlookup_rels as usize) = lr;
         p.nlookup_rels += 1;
@@ -431,7 +402,6 @@ fn add_lookup_rel(
     *lookup_relids = bms_add(*lookup_relids, l_id as i32)?;
     Ok(true)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn lookup_map_isolated(
     root: u64,
@@ -513,7 +483,6 @@ fn lookup_map_isolated(
     }
     finish(true)
 }
-
 fn period_rel_ok_lookup(
     root: u64,
     period_rel: u64,
@@ -538,13 +507,11 @@ fn period_rel_ok_lookup(
     bms_free(two)?;
     Ok(ok)
 }
-
 #[derive(Debug)]
 pub struct LookupSjCtx {
     pub pool: Vec<u32>,
     pub sjs: Vec<SpecialJoinDesc>,
 }
-
 pub fn lookup_setup(
     root: *mut sift_abi::HostPlannerInfo,
     semi: *const CSiftScopeSemi,
@@ -553,7 +520,6 @@ pub fn lookup_setup(
     rtis_out: &mut Vec<i32>,
     sj_out: &mut Option<LookupSjCtx>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (rels, folded) = (p2u((*semi).rels), (*semi).folded);
         if bms_count(rels)? < 3 {
@@ -598,7 +564,6 @@ pub fn lookup_setup(
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn lookup_try_pair_rels(
     p: *mut CScopePlan,
@@ -610,7 +575,6 @@ pub fn lookup_try_pair_rels(
     pi: usize,
     sj: &LookupSjCtx,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &mut *p };
     let root = p2u(pl.root);
     let f_id = pg(10, p2u(pl.fact), 0, 0)?[0] as u32;
@@ -659,7 +623,6 @@ pub fn lookup_try_pair_rels(
     bms_free(lookup_relids)?;
     Ok(res)
 }
-
 fn lookup_map_key_idx(lr: &CScopeLookupRel) -> i32 {
     for j in 0..lr.nkeys as usize {
         if lr.keys[j].kind == 2 {
@@ -668,14 +631,12 @@ fn lookup_map_key_idx(lr: &CScopeLookupRel) -> i32 {
     }
     -1
 }
-
 pub fn lookup_append_nulls(
     p: *mut CScopePlan,
     k: i32,
     e: *mut c_void,
     has_map_key: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `p` and `lookup_rels[k]` are valid.
     let pl = unsafe { &mut *p };
     let lrel = unsafe { (*pl.lookup_rels.add(k as usize)).rel };
     let l_id = pg(10, p2u(lrel), 0, 0)?[0] as u32;
@@ -700,7 +661,6 @@ pub fn lookup_append_nulls(
     }
     Ok(())
 }
-
 fn find_lookup_for_expr(p: &CScopePlan, n: u64) -> Result<(i32, bool), SiftError> {
     let t = tag(n)?;
     if p.nlookup_rels == 0 || n == 0 || t == 28 || t == 29 || t == 49 {
@@ -738,13 +698,11 @@ fn find_lookup_for_expr(p: &CScopePlan, n: u64) -> Result<(i32, bool), SiftError
     }
     Ok((-1, false))
 }
-
 pub fn lookup_find_and_reg_group(
     p: *mut CScopePlan,
     g: *mut c_void,
     slot_out: &mut i32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let (k, has_map_key) = find_lookup_for_expr(unsafe { &*p }, p2u(g))?;
     if k < 0 || pg(6, p2u(g), 0, 16)?[0] == 0 || !expr_hashable_det(p2u(g))? {
         return Ok(false);
@@ -756,12 +714,10 @@ pub fn lookup_find_and_reg_group(
     }
     Ok(false)
 }
-
 fn add_lookup_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), SiftError> {
     if n == 0 || !*ok || tag(n)? == 21 {
         return Ok(());
     }
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &*p };
     for i in 0..pl.spec.nlookup_groups {
         let ex = unsafe { (*pl.spec.lookup_groups.add(i as usize)).expr };
@@ -784,7 +740,6 @@ fn add_lookup_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), 
     }
     Ok(())
 }
-
 pub fn lookup_walk_outs(
     p: *mut CScopePlan,
     out: *mut c_void,
@@ -801,15 +756,12 @@ pub fn lookup_walk_outs(
     }
     Ok(ok)
 }
-
 pub fn lookup_fk_col(p: *const CScopePlan, fk_att: i16) -> Result<i32, SiftError> {
     let f_id = pg(10, p2u(unsafe { (*p).fact }), 0, 0)?[0];
     let fv = cat(1, f_id, 0, 0, &[0, 0, 0, 0, fk_att as u64])?[0];
     index_col(p, u2p(fv))
 }
-
 pub fn lookup_rel_cost_rows(p: *const CScopePlan, k: i32) -> Result<(f64, f64), SiftError> {
-    // SAFETY: `p` and `lookup_rels[k]` are valid.
     let (root, fact, lrel) = unsafe {
         let pl = &*p;
         (
@@ -823,13 +775,11 @@ pub fn lookup_rel_cost_rows(p: *const CScopePlan, k: i32) -> Result<(f64, f64), 
     let rows = f64::from_bits(pg(10, lrel, 0, 4)?[0]);
     Ok((dim_cost, rows))
 }
-
 pub fn lookup_est_groups(
     p: *const CScopePlan,
     k: i32,
     expr: *mut c_void,
 ) -> Result<f64, SiftError> {
-    // SAFETY: `p` and `lookup_rels[k]` are valid.
     let (root, lrel) = unsafe {
         let pl = &*p;
         (p2u(pl.root), p2u((*pl.lookup_rels.add(k as usize)).rel))
@@ -839,7 +789,6 @@ pub fn lookup_est_groups(
         cat(5, root, 15, 3, &[list_make1(p2u(expr))?, rows])?[0],
     ))
 }
-
 fn make_lookup_key_var(l_id: u64, key: &CScopeLookupKey) -> Result<u64, SiftError> {
     Ok(cat(
         1,
@@ -855,9 +804,7 @@ fn make_lookup_key_var(l_id: u64, key: &CScopeLookupKey) -> Result<u64, SiftErro
         ],
     )?[0])
 }
-
 pub fn lookup_build_path(p: *mut CScopePlan, k: i32) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `p`, `lookup_rels[k]`, and `spec.lookups[k]` are valid.
     let pl = unsafe { &*p };
     let lr = unsafe { &*pl.lookup_rels.add(k as usize) };
     let lrel = p2u(lr.rel);
@@ -879,7 +826,6 @@ pub fn lookup_build_path(p: *mut CScopePlan, k: i32) -> Result<*mut c_void, Sift
         if !pl.map_rel.is_null() && mk_idx >= 0 && mentions_rel(pe, m_id)? {
             let mk = &lr.keys[mk_idx as usize];
             let dv = make_lookup_key_var(l_id, mk)?;
-            // If type/coll differs from TEXTOID/DEFAULT_COLLATION_OID, wrap in RelabelType
             let repl = if mk.r#type != OID_TEXT || mk.coll != DEFAULT_COLLATION_OID as u32 {
                 cat(
                     1,
@@ -899,5 +845,4 @@ pub fn lookup_build_path(p: *mut CScopePlan, k: i32) -> Result<*mut c_void, Sift
     let ch = pg(10, lrel, 0, 3)?[3];
     Ok(u2p(cat(1, p2u(pl.root), 4, 1, &[lrel, ch, pt])?[0]))
 }
-
 pub use crate::plan::scope::lookup_map::map_each::*;

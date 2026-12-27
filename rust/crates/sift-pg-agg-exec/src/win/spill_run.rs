@@ -1,33 +1,5 @@
-//! Window external spill sort (`SiftWinSpill`: begin, put, sort, read, end)
-//! (replaces Part 1 of `src/host_pg/agg_exec_win_spill.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-
-use sift_abi::HostMemCtx;
-use sift_abi::pg::{BYTEAOID, VARHDRSZ};
-use sift_agg_exec::win::regroup::{CELL_VALUE, VEC_STRVIEW};
-use sift_agg_exec::win::spill_codec::{INLINE_STR_MAX, WinSpillCodec};
-use sift_host::SiftError;
-
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::bridges::sift_rs_win_spill_state_code;
-use crate::abi::vec::{
-    CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
-};
-use crate::consts::{INT2OID, INT8OID};
-use crate::host::sift_bsort_end;
-use crate::win::partsort::{
-    CSiftWinPsSpec, CSiftWinSpillOut, SIFT_CELL_STATE_VALUE, sift_win_ps_elem_size,
-};
-use crate::win::spill::{
-    sift_rs_win_spill_codec_cmp, sift_rs_win_spill_codec_drop, sift_rs_win_spill_codec_new,
-    sift_rs_win_spill_key_kind, sift_rs_win_spill_value_op, sift_rs_win_spill_value_type,
-};
-use crate::win::stream_abi::CWinI128;
-
 use crate::abi::host_shims::sift_agg_scaled_numeric;
 use crate::abi::par::{PG_INT2_LT, PG_INT8_LT, PG_TC_EQ_OPR_FINFO, PG_TC_GT_OPR, PG_TC_LT_OPR};
 use crate::abi::pg_leaves::{
@@ -38,13 +10,33 @@ use crate::abi::pg_leaves::{
     mcxt_create_small, mcxt_switch, p_u64, palloc, palloc0, pg_op, pg_type_len_byval, pwt_pg_entry,
     sift_alloc_grow, sift_rs_own, sift_tupdesc_finalize, u64_p,
 };
+use crate::abi::vec::{
+    CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
+};
+use crate::consts::{INT2OID, INT8OID};
+use crate::host::sift_bsort_end;
 use crate::host::{
     sift_bsort_begin_raw, sift_bsort_begin_tuple, sift_bsort_finish, sift_bsort_get_slot,
     sift_bsort_next_raw, sift_bsort_put_raw, sift_bsort_put_slot, sift_mem_allocset_create,
 };
 use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop};
+use crate::win::partsort::{
+    CSiftWinPsSpec, CSiftWinSpillOut, SIFT_CELL_STATE_VALUE, sift_win_ps_elem_size,
+};
+use crate::win::spill::{
+    sift_rs_win_spill_codec_cmp, sift_rs_win_spill_codec_drop, sift_rs_win_spill_codec_new,
+    sift_rs_win_spill_key_kind, sift_rs_win_spill_value_op, sift_rs_win_spill_value_type,
+};
+use crate::win::stream_abi::CWinI128;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
+use sift_abi::pg::{BYTEAOID, VARHDRSZ};
+use sift_agg_exec::win::regroup::{CELL_VALUE, VEC_STRVIEW};
+use sift_agg_exec::win::spill_codec::{INLINE_STR_MAX, WinSpillCodec};
+use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-
 const INLINE_STR: u32 = 12;
 const KEY_TEXT: u8 = 2;
 const KEY_NUMERIC: u8 = 3;
@@ -52,7 +44,6 @@ const KEY_DATUM: u8 = 4;
 const KEY_BYTEA: u8 = 5;
 use crate::consts::FMGR_INFO_SIZE;
 const VARHDR_BYTES: usize = VARHDRSZ as usize;
-
 #[repr(C)]
 pub struct CSiftWinSpill {
     cx: *mut HostMemCtx,
@@ -75,16 +66,13 @@ pub struct CSiftWinSpill {
     codec: *mut WinSpillCodec,
     codec_own: *mut c_void,
 }
-
 #[inline]
 fn ord_kind(sp: &CSiftWinSpill, k: usize) -> u8 {
-    // SAFETY: reads `spec.r#type[spec.ord[k].slot]`.
     unsafe {
         let slot = (*sp.spec.ord.add(k)).slot as usize;
         sift_rs_win_spill_key_kind(sp.spec.r#type[slot])
     }
 }
-
 unsafe extern "C" fn compare_fixed_row_cb(
     a: *const u8,
     alen: u32,
@@ -94,7 +82,6 @@ unsafe extern "C" fn compare_fixed_row_cb(
     bk0: u64,
     arg: *mut c_void,
 ) -> c_int {
-    // SAFETY: delegates to `sift_rs_win_spill_codec_cmp`.
     unsafe {
         sift_rs_win_spill_codec_cmp(
             &*(*arg.cast::<CSiftWinSpill>()).codec,
@@ -107,14 +94,11 @@ unsafe extern "C" fn compare_fixed_row_cb(
         )
     }
 }
-
 unsafe fn bytes_datum(p: *const u8, len: usize) -> Result<u64, SiftError> {
     let r = pg_op(5, &[0, p_u64(p), len as u64])?;
     Ok(r[0])
 }
-
 unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, SiftError> {
-    // SAFETY: converts typed cell bytes into a PG Datum.
     unsafe {
         match t {
             SVEC_BOOL => Ok(u64::from(*cell.cast::<u8>())),
@@ -174,9 +158,7 @@ unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, Sift
         }
     }
 }
-
 fn empty_key(kind: u8) -> Result<u64, SiftError> {
-    // SAFETY: produces non-null dummy key Datum for NULL/NaN sort rows.
     unsafe {
         if kind == KEY_BYTEA {
             bytes_datum(c"".as_ptr().cast(), 0)
@@ -189,13 +171,11 @@ fn empty_key(kind: u8) -> Result<u64, SiftError> {
         }
     }
 }
-
 pub unsafe fn sift_win_spill_begin(
     parent: *mut HostMemCtx,
     spec: *const CSiftWinPsSpec,
     bytes: u64,
 ) -> *mut CSiftWinSpill {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let cx = c_try(|| sift_mem_allocset_create(parent, c"sift window spill".as_ptr()))?;
@@ -352,7 +332,6 @@ pub unsafe fn sift_win_spill_begin(
         })
     }
 }
-
 unsafe fn encode_row<'a>(
     codec: &'a mut WinSpillCodec,
     typlen: &[i16],
@@ -360,7 +339,6 @@ unsafe fn encode_row<'a>(
     states: *const u8,
     cells: *const *const c_char,
 ) -> Result<&'a [u8], SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = codec.ncols;
         let (st_s, cell_ptrs) = (
@@ -369,7 +347,6 @@ unsafe fn encode_row<'a>(
         );
         let mut raw_cells = [&[][..]; 64];
         let mut long_strs = [&[][..]; 64];
-
         for c in 0..nc {
             if st_s[c] != CELL_VALUE {
                 continue;
@@ -383,7 +360,6 @@ unsafe fn encode_row<'a>(
                 }
             }
         }
-
         codec.encode_payload(
             tag,
             st_s,
@@ -399,20 +375,17 @@ unsafe fn encode_row<'a>(
                     buf.cast(),
                     end.offset_from(buf) as usize,
                 ));
-
                 Ok(())
             },
         )
     }
 }
-
 pub unsafe fn sift_win_spill_put(
     sp: *mut CSiftWinSpill,
     tag: u64,
     state: *const u8,
     cell: *const *const c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: The source row and sort slot are live until the row context is reset.
     unsafe {
         let n = (*sp).spec.n_ord as usize;
         let old = mcxt_switch((*sp).row_cx);
@@ -485,12 +458,9 @@ pub unsafe fn sift_win_spill_put(
         res.and(reset)
     }
 }
-
 pub unsafe fn sift_win_spill_sort(sp: *mut CSiftWinSpill) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe { pwt_pg_entry(|| c_try(|| sift_bsort_finish(((*sp).ts).cast()))) };
 }
-
 fn decode_row(
     codec: &WinSpillCodec,
     payload: &[u8],
@@ -499,7 +469,6 @@ fn decode_row(
 ) -> Result<(), SiftError> {
     let mut states = [0u8; SIFT_AGG_MAX_COLS];
     let mut cells = Vec::with_capacity(codec.ncols);
-    // SAFETY: Each output column owns disjoint storage through the current row.
     unsafe {
         for (col, &size) in out.col.iter().zip(&codec.esz).take(codec.ncols) {
             cells.push(slice::from_raw_parts_mut(col.add(row * size), size));
@@ -530,7 +499,6 @@ fn decode_row(
     }
     Ok(())
 }
-
 unsafe fn step_peers(
     sp: &CSiftWinSpill,
     row: usize,
@@ -545,7 +513,6 @@ unsafe fn step_peers(
     for (needed, dst) in need.iter_mut().zip(peers) {
         *needed = !dst.is_null();
     }
-    // SAFETY: Each ordering key has a comparator and a writable peer column when requested.
     unsafe {
         (*sp.codec).step_peer_changes(
             &need[..n],
@@ -587,9 +554,7 @@ unsafe fn step_peers(
     }
     Ok(())
 }
-
 fn next_payload(sp: &mut CSiftWinSpill, len_out: &mut usize) -> Result<*const u8, SiftError> {
-    // SAFETY: reads next sorted row from `sp->ts` and returns pointer to serialized payload.
     unsafe {
         let keys = 2 * (sp.spec.n_ord as usize);
         let sl_out = sp.slot_out;
@@ -621,13 +586,11 @@ fn next_payload(sp: &mut CSiftWinSpill, len_out: &mut usize) -> Result<*const u8
         Ok(u64_p(r[0]))
     }
 }
-
 pub unsafe fn sift_win_spill_read(
     sp: *mut CSiftWinSpill,
     m: u16,
     out: *mut CSiftWinSpillOut,
 ) -> u16 {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let n = (*sp).spec.n_ord as usize;
@@ -671,9 +634,7 @@ pub unsafe fn sift_win_spill_read(
         })
     }
 }
-
 pub unsafe fn sift_win_spill_end(sp: *mut CSiftWinSpill) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {

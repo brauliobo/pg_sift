@@ -1,40 +1,3 @@
-//! Pure-Rust scope pair-map pin cache, B-tree probe/overlay, and paged
-//! FileSet pair-map reader/builder (replaces 100% of
-//! `src/host_pg/f2_scope_pg_pairs.c`).
-
-use crate::scope::store::pg::sift_pg_ed_one_hop_scan;
-use crate::scope::store::pg::sift_pg_pck2_overlay_pm;
-use crate::scope::store::pg::sift_pg_rel_oid;
-use crate::scope::store::pg::sift_pg_v3_all_pair_edits;
-use crate::scope::store::pg::sift_pg_v3_probe_edited;
-use crate::scope::store::pg::sift_pg_v3_probe_pairs;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::c::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
-use crate::f2::cube::abi::{
-    SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeOwnersC, SiftScopePairMapC,
-};
-use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact;
-use crate::f2::cube::pairmap::{
-    sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at, sift_rs_f2a_spm_next,
-    sift_rs_f2a_spm_ordinal_at, sift_rs_f2a_spm_owners, sift_rs_f2a_spm_patched, sift_spm_build,
-};
-use crate::f2::cube::route::sift_rs_f2a_scope_member_keys;
-use crate::f2::cube::route_api::sift_scope_member_keys_exact;
-use crate::host::sift_pin_cache_bytes;
-use crate::host::sift_pin_cache_claim;
-use crate::host::sift_pin_cache_drop;
-use crate::host::sift_pin_cache_drop_all;
-use crate::host::sift_pin_cache_fill;
-use crate::host::sift_pin_cache_pin;
-use crate::host::sift_pin_cache_victim;
-use crate::shared::SiftCacheSlot;
-use crate::shared::SiftPinCache;
-
 use super::hooks_exec2::{sift_rs_f2b_obj_from_meta_flat, sift_rs_f2b_sort_dedup_mkeys};
 use super::hot_cache::{
     SiftCacheCounts, register_pin_cache_kind, sift_cache_adopt, sift_cache_commit,
@@ -46,15 +9,36 @@ use super::query_rt::sift_pg_over_pairs_array;
 use super::route_reader::sift_rs_f2b_i64_in_sorted;
 use super::structs::CScopeParts;
 use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
-use crate::scope::store::cfg::hooks::sift_rs_f2b_merge_unique_i64;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_pair_cache_bytes;
+use crate::c::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
+use crate::f2::cube::abi::{
+    SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeOwnersC, SiftScopePairMapC,
+};
+use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact;
+use crate::f2::cube::pairmap::{
+    sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at, sift_rs_f2a_spm_next,
+    sift_rs_f2a_spm_ordinal_at, sift_rs_f2a_spm_owners, sift_rs_f2a_spm_patched, sift_spm_build,
+};
+use crate::f2::cube::route::sift_rs_f2a_scope_member_keys;
+use crate::f2::cube::route_api::sift_scope_member_keys_exact;
+use crate::host::{
+    sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop, sift_pin_cache_drop_all,
+    sift_pin_cache_fill, sift_pin_cache_pin, sift_pin_cache_victim,
+};
+use crate::scope::store::cfg::hooks::{sift_rs_f2b_merge_unique_i64, sift_rs_f2b_pair_cache_bytes};
 use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::delta::rt::sift_pg_cache_create_cx;
-use crate::scope::store::delta::rt::sift_pg_cache_room;
-use crate::scope::store::delta::rt::sift_pg_mcxt_of;
-
+use crate::scope::store::delta::rt::{
+    sift_pg_cache_create_cx, sift_pg_cache_room, sift_pg_mcxt_of,
+};
+use crate::scope::store::pg::{
+    sift_pg_ed_one_hop_scan, sift_pg_pck2_overlay_pm, sift_pg_rel_oid, sift_pg_v3_all_pair_edits,
+    sift_pg_v3_probe_edited, sift_pg_v3_probe_pairs,
+};
+use crate::shared::{SiftCacheSlot, SiftPinCache};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 const SIFT_PAIR_RUN_ROWS: u64 = 2048;
-
 #[repr(C)]
 struct PairsCacheEntry {
     slot: SiftCacheSlot,
@@ -69,83 +53,78 @@ struct PairsCacheEntry {
     nunknown: u32,
     _pad1: u32,
 }
-
 struct PairsCacheState {
     slots: Box<[PairsCacheEntry; 16]>,
     pool: Box<SiftPinCache>,
     counts: Box<SiftCacheCounts>,
     registered: bool,
 }
-
 thread_local! {
     static PAIRS_CACHE: core::cell::RefCell<Option<PairsCacheState>> =
         const { core::cell::RefCell::new(None) };
 }
-
 pub(crate) unsafe extern "C" fn pairs_oldest_cb(ctx: *mut c_void) -> u64 {
-    let v = unsafe { sift_pin_cache_victim(ctx.cast()) };
-    if v.is_null() { 0 } else { unsafe { (*v).used } }
-}
-
-pub(crate) unsafe extern "C" fn pairs_evict_one_cb(ctx: *mut c_void) -> bool {
-    let v = unsafe { sift_pin_cache_victim(ctx.cast()) };
-    if v.is_null() {
-        return false;
+    unsafe {
+        let v = sift_pin_cache_victim(ctx.cast());
+        if v.is_null() { 0 } else { (*v).used }
     }
-    unsafe { sift_pin_cache_drop(ctx.cast(), v) };
-    true
 }
-
+pub(crate) unsafe extern "C" fn pairs_evict_one_cb(ctx: *mut c_void) -> bool {
+    unsafe {
+        let v = sift_pin_cache_victim(ctx.cast());
+        if v.is_null() {
+            return false;
+        }
+        sift_pin_cache_drop(ctx.cast(), v);
+        true
+    }
+}
 unsafe extern "C" fn pairs_evict_all_cb(ctx: *mut c_void) {
     unsafe { sift_pin_cache_drop_all(ctx) };
 }
-
 unsafe extern "C" fn pairs_bytes_cb(ctx: *mut c_void) -> usize {
     unsafe { sift_pin_cache_bytes(ctx) }
 }
-
 fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
-    PAIRS_CACHE.with(|cell| {
-        let mut opt = cell.borrow_mut();
-        let st = opt.get_or_insert_with(|| {
-            let mut slots: Box<[PairsCacheEntry; 16]> = Box::new(unsafe { core::mem::zeroed() });
-            let mut pool: Box<SiftPinCache> = Box::new(unsafe { core::mem::zeroed() });
-            pool.slots = slots.as_mut_ptr().cast();
-            pool.stride = size_of::<PairsCacheEntry>();
-            pool.n = 16;
-            let counts = Box::new(SiftCacheCounts::default());
-            PairsCacheState {
-                slots,
-                pool,
-                counts,
-                registered: false,
+    unsafe {
+        PAIRS_CACHE.with(|cell| {
+            let mut opt = cell.borrow_mut();
+            let st = opt.get_or_insert_with(|| {
+                let mut slots: Box<[PairsCacheEntry; 16]> = Box::new(core::mem::zeroed());
+                let mut pool: Box<SiftPinCache> = Box::new(core::mem::zeroed());
+                pool.slots = slots.as_mut_ptr().cast();
+                pool.stride = size_of::<PairsCacheEntry>();
+                pool.n = 16;
+                let counts = Box::new(SiftCacheCounts::default());
+                PairsCacheState {
+                    slots,
+                    pool,
+                    counts,
+                    registered: false,
+                }
+            });
+            if !st.registered {
+                st.registered = true;
+                register_pin_cache_kind(
+                    c"scope_pairs",
+                    Some(pairs_oldest_cb),
+                    Some(pairs_evict_one_cb),
+                    Some(pairs_evict_all_cb),
+                    Some(pairs_bytes_cb),
+                    (&raw mut *st.counts).cast(),
+                    (&raw mut *st.pool).cast(),
+                    None,
+                );
             }
-        });
-        if !st.registered {
-            st.registered = true;
-            register_pin_cache_kind(
-                c"scope_pairs",
-                Some(pairs_oldest_cb),
-                Some(pairs_evict_one_cb),
-                Some(pairs_evict_all_cb),
-                Some(pairs_bytes_cb),
-                (&raw mut *st.counts).cast(),
-                (&raw mut *st.pool).cast(),
-                None,
-            );
-        }
-        f(st)
-    })
+            f(st)
+        })
+    }
 }
-
 #[inline]
 unsafe fn sift_keymap_transient_n(map: *const sift_pg_base::abi::engine::CSiftKeyMap) -> u32 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_keymap_transient_n(map) }
 }
-
 /* ---- 1. pairs.c hooks ---- */
-
 unsafe fn patch_with(
     o: *const SiftScopePairMapC,
     ch: *const i64,
@@ -153,16 +132,17 @@ unsafe fn patch_with(
     nw: &mut [SiftScopeMemberKeyC],
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftScopePairMapC, SiftStatus> {
-    let u = unsafe { sift_rs_f2b_sort_dedup_mkeys(nw.as_mut_ptr().cast(), nw.len() as u32) };
-    let mut pm = ptr::null_mut();
-    let rs = unsafe { sift_rs_f2a_spm_patched(o, ch, nch, nw.as_ptr(), u, &mut pm, err) };
-    if rs != SiftStatus::Ok {
-        Err(rs)
-    } else {
-        Ok(pm)
+    unsafe {
+        let u = sift_rs_f2b_sort_dedup_mkeys(nw.as_mut_ptr().cast(), nw.len() as u32);
+        let mut pm = ptr::null_mut();
+        let rs = sift_rs_f2a_spm_patched(o, ch, nch, nw.as_ptr(), u, &mut pm, err);
+        if rs != SiftStatus::Ok {
+            Err(rs)
+        } else {
+            Ok(pm)
+        }
     }
 }
-
 unsafe fn obj_from_meta(
     p: &CScopeParts,
     live: *const SiftScopePairMapC,
@@ -172,7 +152,6 @@ unsafe fn obj_from_meta(
     exact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftScopePairMapC, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         let ow = if sc.owner.is_null() {
@@ -250,13 +229,11 @@ unsafe fn obj_from_meta(
         Ok(out)
     }
 }
-
 unsafe fn read_pairs(
     p: &CScopeParts,
     pr: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftScopePairMapC, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         let ow = if sc.owner.is_null() {
@@ -288,26 +265,25 @@ unsafe fn read_pairs(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_object_pairs_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     pm_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rdr = unsafe { sift_pg_mcxt_of(p_ptr) };
-    let old = unsafe { sift_pg_mcxt_switch(rdr) };
-    let rs = unsafe { object_pairs_in_rdr(p_ptr, rdr, pm_out, err) };
-    let _ = unsafe { sift_pg_mcxt_switch(old) };
-    rs
+    unsafe {
+        let rdr = sift_pg_mcxt_of(p_ptr);
+        let old = sift_pg_mcxt_switch(rdr);
+        let rs = object_pairs_in_rdr(p_ptr, rdr, pm_out, err);
+        let _ = sift_pg_mcxt_switch(old);
+        rs
+    }
 }
-
 unsafe fn object_pairs_in_rdr(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     rdr: *mut HostMemCtx,
     pm_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
@@ -377,7 +353,6 @@ unsafe fn object_pairs_in_rdr(
                     Err(st) => return st,
                 }
             } else if (*sc.spec).joined.is_null() {
-                // one-hop (`spec->joined == NULL`): scan via C leaf
                 let mut out_pm = ptr::null_mut();
                 crate::try_status!(sift_pg_ed_one_hop_scan(p_ptr, cpm, &mut out_pm, err));
                 out_pm
@@ -510,8 +485,7 @@ unsafe fn object_pairs_in_rdr(
                             err,
                         ));
                         let fl = fl_raw.cast::<SiftScopeMemberKeyC>();
-                        let mut nn = 0u64;
-                        let mut ovf = false;
+                        let (mut nn, mut ovf) = (0u64, false);
                         for i in 0..opm_r.nmembers {
                             if ovf {
                                 break;
@@ -544,12 +518,10 @@ unsafe fn object_pairs_in_rdr(
                                         ovf = true;
                                         break;
                                     }
-
                                     *fl.add(nn as usize) = SiftScopeMemberKeyC {
                                         member: sp.id,
                                         key: k,
                                     };
-
                                     nn += 1;
                                 }
                             }
@@ -619,8 +591,7 @@ unsafe fn object_pairs_in_rdr(
                     c.from_btree = sr.from_btree;
                     let mem_b = (sr.nmembers as usize) * 8;
                     let off_b = (sr.nmembers as usize + 1) * 8;
-                    let ord_b = (sr.npairs as usize) * 4;
-                    let key_b = (sr.nkeys as usize) * 8;
+                    let (ord_b, key_b) = ((sr.npairs as usize) * 4, (sr.nkeys as usize) * 8);
                     let res_alloc = (|| -> Result<(*mut i64, *mut i64), SiftStatus> {
                         c.member_ids = copy_arr(mem_b, sr.member_ids.cast(), mem_b)?.cast();
                         c.offsets = copy_arr(off_b, sr.offsets.cast(), off_b)?.cast();
@@ -679,5 +650,4 @@ unsafe fn object_pairs_in_rdr(
         SiftStatus::Ok
     }
 }
-
 pub(crate) use crate::scope::store::pg::sift_pg_key_map_open_rel as sift_f2b_hook_key_map_run;

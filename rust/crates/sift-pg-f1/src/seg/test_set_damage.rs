@@ -1,48 +1,36 @@
-//! Rust test harness replacing `src/col/f1/test/set_damage.c`.
-
 use crate::common::host_out;
-use crate::seg::core::cseg_unit_impl;
-use core::ffi::c_int;
-use core::mem::MaybeUninit;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+use crate::consts::{SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CRUN_ORD};
 use crate::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::seg::SiftColSegmentC;
+use crate::seg::core::cseg_unit_impl;
 use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_blob, sift_rs_cseg_set};
-use crate::seg::test::sift_rs_cseg_test_ktab_span;
-use crate::seg::test::sift_rs_cseg_test_point_span;
-use crate::seg::test::sift_rs_cseg_test_run_span;
-use crate::seg::test::sift_rs_cseg_test_set_span;
-use crate::seg::test::sift_rs_cseg_test_super_span;
+use crate::seg::test::{
+    sift_rs_cseg_test_ktab_span, sift_rs_cseg_test_point_span, sift_rs_cseg_test_run_span,
+    sift_rs_cseg_test_set_span, sift_rs_cseg_test_super_span,
+};
+use crate::table::col::runs::SIFT_CRUN_IDENT;
 use crate::table::col::runs::{
     SiftCPaggColC, SiftCRunC, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_total,
 };
-use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
-use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
-
-use crate::consts::{SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CRUN_ORD};
-use crate::table::col::runs::SIFT_CRUN_IDENT;
 use crate::table::col::setsum::{
     SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES,
 };
-
+use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
+use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
+use core::ffi::c_int;
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub use sift_pg_col::host::types::CBlobDamage;
-
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
-
-/// Runs small-set damage checks for one stored unit (`seg`, `u`), updating `d`.
-/// Reads and parses unit `u` of `seg`.
 unsafe fn parse_seg_unit_view(
     seg: *mut SiftColSegmentC,
     u: u32,
 ) -> Result<(usize, SiftCUnitViewC), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sc, ncols) = ((*seg).schema, (*(*seg).schema).ncols as usize);
         let mut rlen = 0u32;
@@ -56,13 +44,10 @@ unsafe fn parse_seg_unit_view(
         Ok((ncols, uv.assume_init()))
     }
 }
-
-/// Extracts and decodes the chunk keys for column `c` in `uv`.
 fn decode_unit_chunk_keys(
     uv: &SiftCUnitViewC,
     c: usize,
 ) -> Result<(SiftCChunkC, Vec<i64>), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ch = MaybeUninit::<SiftCChunkC>::zeroed();
         let has_ch = host_out(false, |output, err| {
@@ -79,10 +64,6 @@ fn decode_unit_chunk_keys(
         Ok((ch, keys))
     }
 }
-
-///
-/// # Safety
-/// `seg`, `d`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -90,7 +71,6 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
     d: *mut CBlobDamage,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -100,8 +80,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
                     if d.blobs >= max_blobs {
                         break;
                     }
-                    let mut len = 0u32;
-                    let mut blob = ptr::null();
+                    let (mut len, mut blob) = (0u32, ptr::null());
                     sift_rs_cseg_set(seg, c as c_int, u, &mut len, &mut blob)?;
                     if blob.is_null() {
                         continue;
@@ -172,8 +151,7 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
                     }
                     for f in 0..11 {
                         copy.copy_from_slice(&orig);
-                        let mut skip = false;
-                        let mut test_len = len;
+                        let (mut skip, mut test_len) = (false, len);
                         match f {
                             0 => copy[2] = 1,
                             1 => copy[3] = 0x80,
@@ -238,11 +216,6 @@ pub unsafe extern "C" fn sift_rs_test_unit_set_damage(
         }
     }
 }
-
-/// Runs sorted-run damage checks for one stored unit (`seg`, `u`), updating `d`.
-///
-/// # Safety
-/// `seg`, `d`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -250,7 +223,6 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
     d: *mut CBlobDamage,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -365,11 +337,6 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
         }
     }
 }
-
-/// Dispatches `sift_rs_cseg_test_*_span` (`which`: 0=super, 1=run, 2=set, 3=ktab, 4=point).
-///
-/// # Safety
-/// `seg`, `off`, `len`, `used`, `out`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_test_seg_span(
     which: c_int,
     seg: *mut SiftColSegmentC,
@@ -379,7 +346,6 @@ pub unsafe extern "C" fn sift_rs_test_seg_span(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards validated pointers to direct Rust span probe.
     unsafe {
         match which {
             0 => sift_pg_base::guard::run_ffi(err, || {

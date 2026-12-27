@@ -1,17 +1,3 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_exists_lookup.c`.
-//!
-//! Query-level rewrite of lookup-table filters inside EXISTS over
-//! `jsonb_to_recordset` (`JOIN`, strict `LEFT JOIN`, `IN (SELECT ...)`) into
-//! `e.col = ANY(ARRAY(SELECT ...))`, plus unique left-lookup LATERAL rewrite
-//! and InitPlan validation/adoption.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::c_void;
-use core::ptr;
-use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT4OID, TEXTOID, VARCHAROID};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::hooks::sift_rs_un_exists_types_compat;
 use crate::plan::abi::unnest::{
     AND_EXPR, F_JSONB_TO_RECORDSET, IS_FALSE, IS_NOT_NULL, IS_NOT_UNKNOWN, IS_TRUE, JOIN_INNER,
@@ -19,6 +5,10 @@ use crate::plan::abi::unnest::{
     RELKIND_RELATION, RTE_FUNCTION, RTE_RELATION,
 };
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
+pub use crate::plan::unnest::exists::inits::{
+    exists_collect_inits_inner, exists_has_subplan_param_inner, exists_inits_cost_inner,
+};
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     TAG_RELABELTYPE, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST,
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
@@ -32,27 +22,24 @@ use crate::plan::unnest::host::{
     node_children, node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
-
-pub use crate::plan::unnest::exists::inits::{
-    exists_collect_inits_inner, exists_has_subplan_param_inner, exists_inits_cost_inner,
-};
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT4OID, TEXTOID, VARCHAROID};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub fn subroot_of(glob: *const c_void, plan_id: i32) -> Result<*mut c_void, SiftError> {
     if glob.is_null() || plan_id < 1 {
         return Ok(ptr::null_mut());
     }
-    // We receive `subroots` list directly via `PlannerInfo` when available, or passed alongside.
-    // `subroots` is stored in `TablesampleWalk` when walking from a `PlannerInfo`.
     let _ = glob;
     Ok(ptr::null_mut())
 }
-
 #[repr(C)]
 struct TablesampleWalk {
     inits: *mut c_void,
     subroots: *mut c_void,
     found: bool,
 }
-
 pub fn initplan_of(
     root: *mut sift_abi::HostPlannerInfo,
     pr: *mut c_void,
@@ -63,7 +50,6 @@ pub fn initplan_of(
     r.arg1 = pr;
     Ok(r.execute()?.arg0)
 }
-
 fn walk_subroot(w: &mut TablesampleWalk, plan_id: i32) -> Result<bool, SiftError> {
     if w.subroots.is_null() || plan_id < 1 || plan_id > list_len(w.subroots)? {
         w.found = true;
@@ -79,14 +65,12 @@ fn walk_subroot(w: &mut TablesampleWalk, plan_id: i32) -> Result<bool, SiftError
     w.inits = prev;
     Ok(w.found)
 }
-
 unsafe extern "C" fn tablesample_walk_cb(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<bool, SiftError> {
             let w = &mut *ctx.cast::<TablesampleWalk>();
@@ -141,23 +125,19 @@ unsafe extern "C" fn tablesample_walk_cb(
                 e.write_to_buf(eb);
             }
             *st = e.status();
-
             true
         })
     }
 }
-
 fn run_tablesample_walk(n: *mut c_void, w: &mut TablesampleWalk) -> Result<bool, SiftError> {
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `tablesample_walk_cb` uses `SIFT_HOST_TRY` leaves.
     let res = unsafe { tablesample_walk_cb(n, core::ptr::from_mut(w).cast(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
     Ok(res)
 }
-
 pub fn query_has_tablesample(
     q: *mut c_void,
     inits: *mut c_void,
@@ -171,7 +151,6 @@ pub fn query_has_tablesample(
     let _ = run_tablesample_walk(q, &mut w)?;
     Ok(w.found)
 }
-
 pub fn lookup_var_of(
     n: *const c_void,
 ) -> Result<Option<crate::plan::unnest::host::SiftUnPgNode>, SiftError> {
@@ -183,11 +162,9 @@ pub fn lookup_var_of(
     let cn = node_inspect(cur)?;
     Ok(if cn.tag == TAG_VAR { Some(cn) } else { None })
 }
-
 pub fn is_text_type(t: u32) -> bool {
     t == TEXTOID || t == VARCHAROID
 }
-
 pub fn join_op_ok(fn_type: u32, lk_expr: *const c_void, opno: u32) -> Result<bool, SiftError> {
     let lk_type = expr_type(lk_expr)?;
     if !sift_rs_un_exists_types_compat(
@@ -218,7 +195,6 @@ pub fn join_op_ok(fn_type: u32, lk_expr: *const c_void, opno: u32) -> Result<boo
     sr.u32s[1] = fn_type;
     Ok(sr.execute()?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
 }
-
 pub fn fn_rte_ok(rte_ptr: *const c_void) -> Result<bool, SiftError> {
     let rte = node_inspect(rte_ptr)?;
     if rte.i32s[0] != RTE_FUNCTION || rte.i32s[2] != 0 || list_len(rte.ptrs[0])? != 1 {
@@ -237,7 +213,6 @@ pub fn fn_rte_ok(rte_ptr: *const c_void) -> Result<bool, SiftError> {
     }
     bms_is_empty(pull_varnos_of_level(ptr::null_mut(), arg, 0)?)
 }
-
 pub fn lk_rte_ok(sub: *const c_void, rte_ptr: *const c_void) -> Result<bool, SiftError> {
     let rte = node_inspect(rte_ptr)?;
     Ok(rte.i32s[0] == RTE_RELATION
@@ -250,93 +225,86 @@ pub fn lk_rte_ok(sub: *const c_void, rte_ptr: *const c_void) -> Result<bool, Sif
         && rte.ptrs[3].is_null()
         && !safety_flag(13, sub, rte_ptr, 0)?)
 }
-
 #[repr(C)]
 struct StripNullingCtx {
     join_rti: u32,
     depth: i32,
 }
-
 unsafe extern "C" fn strip_nulling_cb(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut c_void, SiftError> {
-        if n.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        // SAFETY: `ctx` points to stack `StripNullingCtx`.
-        let c = unsafe { &mut *ctx.cast::<StripNullingCtx>() };
-        let ni = node_inspect(n)?;
-        if ni.tag == TAG_VAR {
-            let v = pg_copy(n)?;
-            if c.join_rti > 0 && ni.i32s[2] == c.depth {
-                let mut mr = requests::EditNode::default();
-                mr.i32s[0] = 1;
-                mr.i32s[4] = 2;
-                mr.u32s[0] = c.join_rti;
-                mr.arg0 = v;
-                mr.execute(36)?;
+    unsafe {
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            if n.is_null() {
+                return Ok(ptr::null_mut());
             }
-            return Ok(v);
-        }
-        if ni.tag == TAG_PHV {
-            let phv = pg_copy(n)?;
-            let inner = run_strip_nulling(ni.ptrs[0], c)?;
-            let mut mr = requests::EditNode::default();
-            mr.i32s[0] = 2;
-            mr.u32s[0] = if c.join_rti > 0 && ni.i32s[0] == c.depth {
-                c.join_rti
-            } else {
-                0
-            };
-            mr.arg0 = phv;
-            mr.arg1 = inner;
-            mr.execute(36)?;
-            return Ok(phv);
-        }
-        if ni.tag == TAG_QUERY {
-            c.depth += 1;
-            let mut mr = requests::Mutate::default();
-            mr.i32s[0] = 1;
-            mr.arg0 = n;
-            mr.arg1 = strip_nulling_cb as *mut c_void;
-            mr.arg2 = ctx;
-            let q = mr.execute();
-            c.depth -= 1;
-            return Ok(q?.arg0);
-        }
-        mutator_recurse(n, strip_nulling_cb as *mut c_void, ctx)
-    })();
-    // SAFETY: `st` and `err` are valid C callback error slots.
-    unsafe { cb_finish(res, n, st, err) }
+            let c = &mut *ctx.cast::<StripNullingCtx>();
+            let ni = node_inspect(n)?;
+            if ni.tag == TAG_VAR {
+                let v = pg_copy(n)?;
+                if c.join_rti > 0 && ni.i32s[2] == c.depth {
+                    let mut mr = requests::EditNode::default();
+                    mr.i32s[0] = 1;
+                    mr.i32s[4] = 2;
+                    mr.u32s[0] = c.join_rti;
+                    mr.arg0 = v;
+                    mr.execute(36)?;
+                }
+                return Ok(v);
+            }
+            if ni.tag == TAG_PHV {
+                let phv = pg_copy(n)?;
+                let inner = run_strip_nulling(ni.ptrs[0], c)?;
+                let mut mr = requests::EditNode::default();
+                mr.i32s[0] = 2;
+                mr.u32s[0] = if c.join_rti > 0 && ni.i32s[0] == c.depth {
+                    c.join_rti
+                } else {
+                    0
+                };
+                mr.arg0 = phv;
+                mr.arg1 = inner;
+                mr.execute(36)?;
+                return Ok(phv);
+            }
+            if ni.tag == TAG_QUERY {
+                c.depth += 1;
+                let mut mr = requests::Mutate::default();
+                mr.i32s[0] = 1;
+                mr.arg0 = n;
+                mr.arg1 = strip_nulling_cb as *mut c_void;
+                mr.arg2 = ctx;
+                let q = mr.execute();
+                c.depth -= 1;
+                return Ok(q?.arg0);
+            }
+            mutator_recurse(n, strip_nulling_cb as *mut c_void, ctx)
+        })();
+        cb_finish(res, n, st, err)
+    }
 }
-
 fn run_strip_nulling(n: *mut c_void, c: &mut StripNullingCtx) -> Result<*mut c_void, SiftError> {
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `strip_nulling_cb` uses `SIFT_HOST_TRY` leaves.
     let out = unsafe { strip_nulling_cb(n, core::ptr::from_mut(c).cast(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
     Ok(out)
 }
-
 pub fn op_strict(opno: u32) -> Result<bool, SiftError> {
     let mut r = requests::OperatorInfo::default();
     r.u32s[0] = opno;
     Ok(r.execute(11)?.u64s[0] != 0)
 }
-
 fn func_strict(fnid: u32) -> Result<bool, SiftError> {
     let mut r = requests::FunctionInfo::default();
     r.u32s[0] = fnid;
     Ok(r.execute(12)?.u64s[0] != 0)
 }
-
 fn clause_null_on_rel(expr: *const c_void, lk_rti: u32) -> Result<bool, SiftError> {
     if expr.is_null() {
         return Ok(false);
@@ -380,7 +348,6 @@ fn clause_null_on_rel(expr: *const c_void, lk_rti: u32) -> Result<bool, SiftErro
     }
     Ok(false)
 }
-
 fn clause_rejects_null_rel(clause: *const c_void, lk_rti: u32) -> Result<bool, SiftError> {
     if clause_null_on_rel(clause, lk_rti)? || clause.is_null() {
         return Ok(!clause.is_null());
@@ -436,7 +403,6 @@ fn clause_rejects_null_rel(clause: *const c_void, lk_rti: u32) -> Result<bool, S
     }
     Ok(false)
 }
-
 pub fn make_array_saop(
     e_var: *const c_void,
     eq_opno: u32,
@@ -453,7 +419,6 @@ pub fn make_array_saop(
     r.arg1 = arr_q;
     Ok(r.execute(35)?.arg0)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn remap_lk_node(
     node: *mut c_void,
@@ -467,7 +432,6 @@ fn remap_lk_node(
     c.execute()?;
     run_strip_nulling(node, sn)
 }
-
 fn build_array_saop(
     e_var: *const c_void,
     eq_opno: u32,
@@ -519,7 +483,6 @@ fn build_array_saop(
     let arr_q = qr.execute(54)?.arg0;
     make_array_saop(e_var, eq_opno, inputcollid, arr_q, -1)
 }
-
 fn match_join_eq(
     c: *mut c_void,
     fn_rti: u32,
@@ -576,7 +539,6 @@ fn match_join_eq(
     }
     Ok(Some((e_var, lk_expr, opno, op.u32s[3])))
 }
-
 fn rel_use_walk(
     n: *const c_void,
     fn_rti: u32,
@@ -613,7 +575,6 @@ fn rel_use_walk(
     }
     Ok(())
 }
-
 pub fn try_rewrite_join(sub: *mut c_void) -> Result<bool, SiftError> {
     let qn = node_inspect(sub)?;
     let jt = node_inspect(qn.ptrs[0])?;

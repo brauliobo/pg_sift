@@ -1,25 +1,16 @@
 use crate::crt::host::pg;
+use crate::crt::host::pg_syms::{
+    ACCESS_SHARE_LOCK, CArgMeta, CArgState, NO_LOCK, appendBinaryStringInfo, initStringInfo, pfree,
+    relation_close,
+};
+use crate::crt::host::{
+    CastPtrExt, ERRCODE_INVALID_PARAM, ERRCODE_NULL_NOT_ALLOWED, ERRCODE_TRIGGER_VIOLATED,
+    set_pg_err,
+};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::crt::host::CastPtrExt;
-use crate::crt::host::ERRCODE_INVALID_PARAM;
-use crate::crt::host::ERRCODE_NULL_NOT_ALLOWED;
-use crate::crt::host::ERRCODE_TRIGGER_VIOLATED;
-use crate::crt::host::pg_syms::ACCESS_SHARE_LOCK;
-use crate::crt::host::pg_syms::CArgMeta;
-use crate::crt::host::pg_syms::CArgState;
-use crate::crt::host::pg_syms::NO_LOCK;
-use crate::crt::host::pg_syms::appendBinaryStringInfo;
-use crate::crt::host::pg_syms::initStringInfo;
-use crate::crt::host::pg_syms::pfree;
-use crate::crt::host::pg_syms::relation_close;
-use crate::crt::host::set_pg_err;
-
 use sift_abi::ffi::CStringInfoData;
-
+use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn read_fc_text_arg(
     fc: *mut c_void,
     arg_idx: i64,
@@ -45,9 +36,7 @@ unsafe fn read_fc_text_arg(
     }
     Ok(buf)
 }
-
 fn append_str(si: &mut CStringInfoData, s: &[u8]) {
-    // SAFETY: appends `s` bytes to PG `StringInfo`.
     unsafe {
         appendBinaryStringInfo(
             core::ptr::from_mut(si).cast(),
@@ -56,7 +45,6 @@ fn append_str(si: &mut CStringInfoData, s: &[u8]) {
         );
     }
 }
-
 unsafe fn json_categorize(
     typid: u32,
     finfo: &mut [u64; 8],
@@ -76,16 +64,11 @@ unsafe fn json_categorize(
         Err(st)
     }
 }
-
-///
-/// # Safety
-/// Caller must populate `a` according to `op`'s contract and provide valid `err`.
 unsafe fn jb_escape(out: &mut CStringInfoData, s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let esc_p0: *mut c_void = core::ptr::from_mut(out).cast();
     let esc_p1: *mut c_void = s;
     unsafe { pg::sift_crt_pg_escape_json(esc_p0, esc_p1, err) }
 }
-
 unsafe fn jb_datum_json(
     out: &mut CStringInfoData,
     val: u64,
@@ -99,7 +82,6 @@ unsafe fn jb_datum_json(
     let va_u2: u64 = u64::from(out_oid);
     unsafe { pg::sift_crt_pg_append_json(va_p0, va_u0, va_u1, va_u2, err) }
 }
-
 pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut a_ret: u64 = 0;
@@ -116,7 +98,6 @@ pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64, err: *mut SiftErrBuf
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn inspect_open_target(
     a_u0: u64,
     a_u1: u64,
@@ -141,7 +122,6 @@ pub(crate) unsafe fn inspect_open_target(
             err
         ));
         let mut oa_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_open_relation(
             u64::from(verified),
             i64::from(lock),
@@ -158,7 +138,6 @@ pub(crate) unsafe fn inspect_open_target(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn inspect_try_open(
     open: unsafe extern "C" fn(u64, i64, *mut u64, *mut SiftErrBuf) -> SiftStatus,
     a_p0: *mut c_void,
@@ -171,11 +150,9 @@ pub(crate) unsafe fn inspect_try_open(
         let relid = a_u0 as u32;
         let lock = a_i0 as c_int;
         let busy = a_p0.cast::<bool>();
-
         if !busy.is_null() {
             *busy = false;
             let mut la_ret: u64 = 0;
-
             st_try!(pg::sift_crt_pg_try_lock_oid(
                 u64::from(relid),
                 i64::from(lock),
@@ -196,7 +173,6 @@ pub(crate) unsafe fn inspect_try_open(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn inspect_expect_lookup(
     a_u0: u64,
     out_p0: &mut *mut c_void,
@@ -211,7 +187,6 @@ pub(crate) unsafe fn inspect_expect_lookup(
         pg::sift_crt_pg_inspect_target(*out_u0, out_p0, out_p1, out_u0, out_u1, out_ret, err)
     }
 }
-
 pub(crate) unsafe fn inspect_cat_trig_chk(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -242,7 +217,6 @@ pub(crate) unsafe fn inspect_cat_trig_chk(
         }
     }
 }
-
 pub(crate) unsafe fn jsonb_build_obj(
     a_p0: *mut c_void,
     out_ret: &mut u64,
@@ -333,7 +307,6 @@ pub(crate) unsafe fn jsonb_build_obj(
                         append_str(&mut out, b"\"");
                     }
                     6..=10 => {
-                        // JSON, JSONB, ARRAY, COMPOSITE, CAST
                         return set_pg_err(
                             err,
                             ERRCODE_INVALID_PARAM,
@@ -353,13 +326,11 @@ pub(crate) unsafe fn jsonb_build_obj(
                         st_try!(jb_escape(&mut out, oa_ret as usize as *mut c_void, err));
                     }
                     _ => {
-                        // DATE, TIMESTAMP, TIMESTAMPTZ
                         st_try!(jb_datum_json(&mut out, kval, kcat, kout_oid, err));
                     }
                 }
             }
             append_str(&mut out, b" : ");
-
             if *nulls_p.add(i + 1) {
                 append_str(&mut out, b"null");
             } else {
@@ -408,7 +379,6 @@ pub(crate) unsafe fn jsonb_build_obj(
         }
         append_str(&mut out, b"}");
         let mut ra_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_text_len(
             out.data.cast(),
             out.len as u64,
@@ -420,7 +390,6 @@ pub(crate) unsafe fn jsonb_build_obj(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn argext_state_set(
     a_p0: *mut c_void,
     a_p1: *mut sift_abi::HostMemCtx,
@@ -465,7 +434,6 @@ pub(crate) unsafe fn argext_state_set(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn argext_datum_copy(
     a_p0: *mut c_void,
     out_ret: &mut u64,
@@ -486,7 +454,6 @@ pub(crate) unsafe fn argext_datum_copy(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn argext_serial(
     a_p0: *mut c_void,
     out_ret: &mut u64,
@@ -498,7 +465,6 @@ pub(crate) unsafe fn argext_serial(
         let s = &*s_ptr;
         let m = &*s.m;
         let mut e1_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_estimate_datum(
             s.cmp as u64,
             0,
@@ -529,7 +495,6 @@ pub(crate) unsafe fn argext_serial(
         let body = out_buf.add(4);
         let mut p = body.add(24);
         let mut s1_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_serialize_datum(
             p.cast(),
             s.cmp as u64,
@@ -552,7 +517,6 @@ pub(crate) unsafe fn argext_serial(
         ));
         let end_p = s2_ret as usize as *mut u8;
         let body_len = (end_p as usize) - (body as usize);
-        // Header: `cmp_type(4), val_type(4), collation(4), cmp_len(2), val_len(2), cmp_byval(1), val_byval(1), val_null(1), pad(5)`
         *body.cast::<u32>() = m.cmp_type;
         *body.add(4).cast::<u32>() = m.val_type;
         *body.add(8).cast::<u32>() = m.collation;
@@ -561,13 +525,11 @@ pub(crate) unsafe fn argext_serial(
         *body.add(16) = u8::from(m.cmp_byval);
         *body.add(17) = u8::from(m.val_byval);
         *body.add(18) = u8::from(s.val_null);
-        // SET_VARSIZE(out_buf, 4 + body_len): PG 4-byte varlena header `(len << 2)`
         *out_buf.cast::<u32>() = ((4 + body_len) as u32) << 2;
         *out_ret = out_buf as usize as u64;
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn argext_deserial(
     a_p0: *mut c_void,
     out_ret: &mut u64,
@@ -633,7 +595,6 @@ pub(crate) unsafe fn argext_deserial(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn analyzer_lookup_idx(
     a_p0: *mut c_void,
     a_u0: u64,
@@ -667,18 +628,15 @@ pub(crate) unsafe fn analyzer_lookup_idx(
                 None,
             );
         }
-
         let st = pg::sift_crt_pg_analyzer_config(idx, a_p0, err);
         crate::crt::host::pg_syms::index_close(idx.cast(), ACCESS_SHARE_LOCK);
         st
     }
 }
-
 pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let fc = a_p0;
         let mut sa_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_init_srf(fc, &mut sa_ret, err));
         let rsi = sa_ret as usize as *mut c_void;
         if pg::sift_crt_pg_arg_null(fc, 0) != 0 {
@@ -705,7 +663,6 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
                 let ac_u1: u64 = (1u64 << 1) | (1u64 << 14); // ACL_SELECT | ACL_MAINTAIN
                 st_try!(inspect_acl_mask(u64::from(idx_oid), ac_u1, err));
             }
-
             st_try!(crate::crt::host::leaf::actions::analyzer_lookup_idx(
                 (&raw mut cfg).cast(),
                 u64::from(idx_oid),
@@ -756,7 +713,6 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
         }
         crate::bm25::analyze::sift_analyzer_config_set_keyword(&mut cfg, keyword);
         let mut cr_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_analyzer_create(
             (&raw const cfg).cast_mut().cast(),
             &mut cr_ret,
@@ -769,7 +725,6 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
         };
         let mut toks: *mut crate::bm25::SiftToken = ptr::null_mut();
         let mut aa_ret: u64 = 0;
-
         let st_an = pg::sift_crt_pg_tokens(
             an,
             buf.data.cast(),
@@ -802,7 +757,6 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
             );
             byte = end;
             let mut td_ret: u64 = 0;
-
             let st_td = pg::sift_crt_pg_text_len(
                 t.str.cast_mut().cast(),
                 u64::from(t.len),
@@ -836,7 +790,6 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn filter_build(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -875,7 +828,6 @@ pub(crate) unsafe fn filter_build(
         }
     }
 }
-
 pub(crate) unsafe fn shm_lease_grow_try(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -888,7 +840,6 @@ pub(crate) unsafe fn shm_lease_grow_try(
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_grow_lease(a_p0, a_p1, a_p2, a_u0, a_i0, out_u1, out_ret, err) }
 }
-
 pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rel = match crate::crt::host::open_relation(a_u0 as u32, ACCESS_SHARE_LOCK, err) {
@@ -900,7 +851,6 @@ pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64, err: *mut SiftErrBuf) -> Si
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn shm_test_epoch_stats(
     a_p0: *mut c_void,
     vals: &mut [u64; 9],
@@ -912,7 +862,6 @@ pub(crate) unsafe fn shm_test_epoch_stats(
         let mut nulls = [false; 9];
         let mut td: *mut c_void = ptr::null_mut();
         let mut ha_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_form_tuple(
             fc,
             vals.as_mut_ptr().cast(),

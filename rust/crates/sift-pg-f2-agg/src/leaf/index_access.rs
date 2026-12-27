@@ -1,17 +1,3 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use core::sync::atomic::Ordering;
-
-use sift_abi::{HostF2Scan, HostMemCtx, HostRel, HostSnap, PgTupleDesc, SiftErrBuf, SiftStatus};
-use sift_f2_agg::map_preagg::kmap::pag_enum_hash;
-use sift_f2_agg::preagg::live_engine::{pag_bin_f8, pag_bin_i64};
-use sift_f2_preagg::fold::exact::{measure_add_f8_exact, nan_fold};
-use sift_f2_preagg::wire::measure::PreaggMeasure;
-use sift_f2_preagg::wire::{
-    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_PINF, SIFT_PM_SUM_OVERFLOW,
-};
-
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, cbs_main, cbs_main2, f2_ext1, f2_mcxt_switch, f2_op_err, f2_palloc_in,
     f2_rel_fields, ptr_off_mut, rd_off, sift_f2as_attr_info, sift_f2as_compare,
@@ -31,6 +17,17 @@ use crate::two::core::abi_ops::{
     pag_bins, pag_cell_size, pag_fact_bins, pag_fact_enum, pag_fact_enum_nn, pag_fact_meas,
     pag_fact_off, pag_measure,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::{HostF2Scan, HostMemCtx, HostRel, HostSnap, PgTupleDesc, SiftErrBuf, SiftStatus};
+use sift_f2_agg::map_preagg::kmap::pag_enum_hash;
+use sift_f2_agg::preagg::live_engine::{pag_bin_f8, pag_bin_i64};
+use sift_f2_preagg::fold::exact::{measure_add_f8_exact, nan_fold};
+use sift_f2_preagg::wire::measure::PreaggMeasure;
+use sift_f2_preagg::wire::{
+    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_PINF, SIFT_PM_SUM_OVERFLOW,
+};
 use sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_pg_f2_storage::storage::abi::structs::{
@@ -42,11 +39,9 @@ use sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_granule;
 use sift_pg_f2_storage::storage::l0::gbuf::pin_cache::sift_f2_pin_release;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::root::ops::sift_col_v2_ops;
-
 unsafe extern "C" {
     fn qsort_arg(base: *mut c_void, nel: usize, width: usize, cmp: *const c_void, arg: *mut c_void);
 }
-
 #[inline]
 fn nan_next_table() -> [u8; 4] {
     [
@@ -56,9 +51,7 @@ fn nan_next_table() -> [u8; 4] {
         sift_nan_next[3].load(Ordering::Relaxed),
     ]
 }
-
 use crate::leaf::scan_planning::scan_mask_empty_rs as sift_scan_mask_empty;
-
 #[inline]
 unsafe fn sift_f2_pin_slot_detach(s: *mut c_void) {
     let pin: *mut c_void = unsafe { rd_off(s, 0) };
@@ -82,9 +75,7 @@ unsafe fn sift_f2_pin_slot_detach(s: *mut c_void) {
         wr_off(s, 8, ptr::null_mut::<c_void>());
     }
 }
-
 /* ---- Ordered scan & AM leaves (for scan_api.rs) ---- */
-
 pub unsafe fn sift_f2as_pg_am_beginscan(
     index: *mut HostRel,
     nkeys: c_int,
@@ -132,7 +123,6 @@ pub unsafe fn sift_f2as_pg_am_beginscan(
     }
     scan
 }
-
 pub unsafe fn sift_f2as_pg_am_replay_check(
     rel: *mut HostRel,
     snap: *const HostSnap,
@@ -155,7 +145,6 @@ pub unsafe fn sift_f2as_pg_am_replay_check(
     let mut mr = SiftF2AsPgReq::sub(11).b(0, true).p(0, rel);
     unsafe { f2_op_err(4, &mut mr, err) == SiftStatus::Ok && mr.u64s[0] == last_mver }
 }
-
 pub unsafe fn sift_f2as_pg_am_endscan_free(
     s: *mut c_void,
     cx: *mut HostMemCtx,
@@ -170,7 +159,6 @@ pub unsafe fn sift_f2as_pg_am_endscan_free(
         crate::leaf::pg_context::sift_f2as_pg_pfree(s);
     }
 }
-
 pub unsafe fn sift_f2as_pg_scan_errctx(scan: *mut HostF2Scan, ctx_buf: *mut c_void, push: bool) {
     if push {
         if scan.is_null() {
@@ -184,7 +172,6 @@ pub unsafe fn sift_f2as_pg_scan_errctx(scan: *mut HostF2Scan, ctx_buf: *mut c_vo
         unsafe { (crate::host().sift_errctx_pop)(ctx_buf.cast()) };
     }
 }
-
 pub unsafe fn sift_f2as_pg_scan_count(scan: *mut HostF2Scan, err: *mut SiftErrBuf) {
     let mut r = SiftF2AsPgReq::default().p(0, scan);
     let _ = unsafe { sift_f2as_scan_count(&mut r, err) };
@@ -516,7 +503,6 @@ pub unsafe fn sift_f2as_pg_active_snap(err: *mut SiftErrBuf) -> *mut c_void {
 pub unsafe fn sift_f2as_pg_tupdesc_byval(td: *const PgTupleDesc, att_idx: c_int) -> bool {
     let mut r = SiftF2AsPgReq::default();
     let mut eb = SiftErrBuf::zeroed();
-
     r.i32s[1] = att_idx;
     r.p[0] = td.cast_mut().cast();
     let _ = unsafe { sift_f2as_attr_info(&mut r, &mut eb) };
@@ -606,9 +592,7 @@ pub unsafe fn sift_f2as_pg_scan_survey(scan: *mut HostF2Scan, err: *mut SiftErrB
         unsafe { rd_off(s, 4040) }
     }
 }
-
 /* ---- preagg_live_elem pure-Rust helpers (migrated from f2_agg_pg_f2as.c) ---- */
-
 pub unsafe fn sift_r3_pg_live_elem_is_group_replace(p: *const c_void) -> bool {
     let flags: u8 = unsafe { rd_off(p, 4) }; // SiftColDeltaPatch.flags
     (flags & 0x20) != 0 // SIFT_CDCOL_GROUP_REPLACE == (1 << 5)
@@ -785,7 +769,6 @@ unsafe fn load_pm(p: *const c_void) -> PreaggMeasure {
         }
     }
 }
-
 #[inline]
 unsafe fn store_pm(p: *mut c_void, pm: &PreaggMeasure) {
     unsafe {
@@ -798,7 +781,6 @@ unsafe fn store_pm(p: *mut c_void, pm: &PreaggMeasure) {
         wr_off(p, 40, pm.words[3]);
     }
 }
-
 pub unsafe fn sift_r3_pg_live_elem_meas_add_f8(
     cd: *const CSiftPreaggCubeDesc,
     grp: *mut CSiftPreaggGroupHdr,
@@ -919,9 +901,7 @@ pub unsafe fn sift_r3_pg_live_elem_finish_facts(
         }
     }
 }
-
 /* ---- Map dim & dyn preds leaves (for agg_qual_dim.rs) ---- */
-
 pub unsafe fn sift_f2as_pg_scan_set_dyn_preds(
     scan: *mut c_void,
     d: *const c_void,

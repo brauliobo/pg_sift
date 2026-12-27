@@ -1,6 +1,5 @@
 use super::{ErrorBuf, Handle, Status};
 use core::ffi::c_char;
-
 unsafe extern "C" {
     pub fn sift_cm_test_argument(p0: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_clear_floor(idx: Handle, eb: ErrorBuf) -> Status;
@@ -311,7 +310,6 @@ unsafe extern "C" {
         eb: ErrorBuf,
     ) -> Status;
 }
-
 #[repr(C)]
 pub struct CmTestTombInfo {
     pub entries: Handle,

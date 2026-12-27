@@ -1,17 +1,10 @@
-//! Additional C-ABI struct mirrors for `f2d_storage_ffi`, verified by
-//! `scripts/check/rust-abi.py` against the real C headers.
-
+/// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`, 312 bytes).
+pub use crate::abi::sift_types::CSiftPartDesc;
+use crate::f2::storage::abi::base::{CColPromo, CDictEnc, CGranuleDesc};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::build::stage_slice::CSliceStageDel;
 use core::ffi::{c_char, c_int, c_void};
-
 use sift_abi::{HostMemCtx, HostRel};
-
-use crate::f2::storage::abi::base::{CColPromo, CDictEnc, CGranuleDesc};
-
-/// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`, 312 bytes).
-pub use crate::abi::sift_types::CSiftPartDesc;
-
 /// Full C-ABI mirror of `SiftColIn` (`src/col/granule/granule.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -39,9 +32,7 @@ pub struct CSiftColIn {
     pub _pad4: [u8; 7],
     pub promo: *const CColPromo,
 }
-
 pub use sift_pg_col::host::types::{CSiftF2PartPin, CSiftPart};
-
 /// C-ABI mirror of `SiftRows` (`src/col/granule/granule.h`, 320 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -100,16 +91,9 @@ pub struct CSiftRows {
     pub _pad8: u32,
     pub admission: *const c_void,
 }
-
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`, 176 bytes).
 pub use crate::abi::sift_types::CSiftPartSpec;
-
-pub use sift_pg_table::types::CSiftRowBuf;
-
-pub use sift_pg_table::types::CSiftColRemap;
-
-pub use sift_pg_table::types::CSiftPartitionEntry;
-
+pub use sift_pg_table::types::{CSiftColRemap, CSiftPartitionEntry, CSiftRowBuf};
 /// C-ABI mirror of `SiftManifestRead` (`src/core/f2/meta.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -121,7 +105,6 @@ pub struct CSiftManifestRead {
     pub path_hi: u32,
     pub _pad0: u32,
 }
-
 /// C-ABI mirror of `SiftL0Flush` (`src/col/f2/l0/shard_dir.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -137,7 +120,6 @@ pub struct CSiftL0Flush {
     pub flush_now_pages: u32,
     pub _pad1: u32,
 }
-
 /// C-ABI mirror of `SiftDerivedListHdr` (`src/col/f2/ffi.h`, 168 bytes).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
@@ -150,7 +132,6 @@ pub struct CSiftDerivedListHdr {
     pub preagg_len: u32,
     pub _tail: u32,
 }
-
 /// C-ABI mirror of `SiftPreaggSecHdr` (`src/col/f2/preagg/v2.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -163,7 +144,6 @@ pub struct CSiftPreaggSecHdr {
     pub cubes_off: u64,
     pub dist_off: u64,
 }
-
 /// C-ABI mirror of `StageColView` (`src/col/f2/l0/shard_dir.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -180,7 +160,6 @@ pub struct CStageColView {
     pub xplen: *const u32,
     pub estart: *mut u32,
 }
-
 /// C-ABI mirror of `StageSliceCursor` (`src/col/f2/l0/shard_dir.h`, 280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -234,9 +213,7 @@ pub struct CStageSliceCursor {
     pub key_lo: u64,
 }
 const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
-
 pub use sift_pg_table::types::CSiftCompactCut;
-
 /// C-ABI mirror of `SiftEpochSinkSlot` (`src/col/f2/f2.h`, 104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -249,7 +226,6 @@ pub struct CSiftEpochSinkSlot {
     pub _pad0: u32,
     pub join_bytes: u64,
 }
-
 /// C-ABI mirror of `SiftEpochSink` (`src/col/f2/f2.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -263,9 +239,7 @@ pub struct CSiftEpochSink {
     pub ht_cap: c_int,
     pub _pad0: u32,
 }
-
 pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactIn;
-
 /// C-ABI mirror of `SiftHybridOutGran` (`src/col/f2/journal.h`, 344 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -308,7 +282,6 @@ pub struct CSiftHybridOutGran {
     pub derived_sec: *const c_void,
     pub derived_len: u64,
 }
-
 /// C-ABI mirror of `SiftHybClassItem` (`src/col/f2/journal.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -329,7 +302,6 @@ pub struct CSiftHybClassItem {
     pub lo: [u8; 40],
     pub hi: [u8; 40],
 }
-
 /// C-ABI mirror of `SiftHybridCtx` (`src/col/f2/journal.h`, 13776 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -372,7 +344,6 @@ pub struct CSiftHybridCtx {
     pub draft: *mut c_void,
     pub corr_buf: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftTransformEvent` (`src/col/f2/journal.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -395,7 +366,6 @@ pub struct CSiftTransformEvent {
     pub ncorrections: u32,
     pub ncol_digests: u32,
 }
-
 /// C-ABI mirror of `SiftTransformState` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -409,7 +379,6 @@ pub struct CSiftTransformState {
     pub ndead: u32,
     pub flags: u32,
 }
-
 /// C-ABI mirror of `SiftTransformEventView` (`src/col/f2/journal.h`, 184 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -431,7 +400,6 @@ pub struct CSiftTransformEventView {
     pub _pad1: u32,
     pub corr_backing: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftCompactLineageSrc` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -444,7 +412,6 @@ pub struct CSiftCompactLineageSrc {
     pub flags: u32,
     pub reserved: u32,
 }
-
 /// C-ABI mirror of `SiftCompactLineageGran` (`src/col/f2/f2.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -454,38 +421,20 @@ pub struct CSiftCompactLineageGran {
     pub flags: u32,
     pub reserved: u32,
 }
-
-pub use sift_pg_table::types::CSiftColSchema;
-
-pub use sift_pg_table::types::CSiftF2Rel;
-
-pub use sift_pg_table::types::CSiftF2StoreOpts;
-
-pub use sift_pg_table::types::CSiftF2HostOpsPrefix;
-
-pub use sift_pg_table::types::CSiftF2Store;
-
-pub use sift_pg_table::types::CSiftMarkRange;
-
-pub use sift_pg_table::types::CSiftKeyPlan;
-
-pub use sift_pg_table::types::CSiftL0Bounds;
-
-pub use sift_pg_table::types::CSiftPartTailView;
-
+pub use sift_pg_table::types::{
+    CSiftColSchema, CSiftF2HostOpsPrefix, CSiftF2Rel, CSiftF2Store, CSiftF2StoreOpts, CSiftKeyPlan,
+    CSiftL0Bounds, CSiftMarkRange, CSiftPartTailView,
+};
 const _: () = assert!(core::mem::size_of::<CSiftPartDesc>() == 312);
 const _: () = assert!(core::mem::size_of::<CSiftColIn>() == 120);
-
 const _: () = assert!(core::mem::size_of::<CSiftRows>() == 320);
 const _: () = assert!(core::mem::size_of::<CSiftPartSpec>() == 176);
-
 const _: () = assert!(core::mem::size_of::<CSiftManifestRead>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftL0Flush>() == 56);
 const _: () = assert!(core::mem::size_of::<CSiftDerivedListHdr>() == 168);
 const _: () = assert!(core::mem::size_of::<CSiftPreaggSecHdr>() == 32);
 const _: () = assert!(core::mem::size_of::<CStageColView>() == 80);
 const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
-
 const _: () = assert!(core::mem::size_of::<CSiftEpochSinkSlot>() == 104);
 const _: () = assert!(core::mem::size_of::<CSiftEpochSink>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
@@ -505,9 +454,7 @@ const _: () = assert!(core::mem::size_of::<CSiftMarkRange>() == 83);
 const _: () = assert!(core::mem::size_of::<CSiftKeyPlan>() == 1368);
 const _: () = assert!(core::mem::size_of::<CSiftL0Bounds>() == 120);
 const _: () = assert!(core::mem::size_of::<CSiftPartTailView>() == 264);
-
 pub use sift_pg_table::types::CColView;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftByteRange {

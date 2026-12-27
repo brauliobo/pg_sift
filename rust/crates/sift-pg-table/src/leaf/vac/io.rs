@@ -1,5 +1,4 @@
 use crate::leaf::vac::*;
-
 pub unsafe fn vac_io_try(
     ctx: *mut c_void,
     op: c_int,

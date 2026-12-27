@@ -1,17 +1,11 @@
-//! Live C-ABI cutover for `src/col/f1/scan/*` (16 C files).
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
-
 use crate::core::{
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, SiftCZoneC, SiftColBatchC,
 };
 use crate::pagg::types::SiftCHistDimC;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
-
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub mod filter;
 pub mod ggroups_gfree;
 pub mod gmem;
@@ -27,7 +21,6 @@ pub mod source;
 pub(crate) mod tid_visibility;
 pub mod unit;
 pub mod view_mem;
-
 pub const COLO_TABLE: u32 = 0x8000;
 pub const SIFT_COLO_NOWBUF: u32 = 1;
 pub const SIFT_COLO_NOCHECKS: u32 = 2;
@@ -37,7 +30,6 @@ pub const SIFT_COLO_POINT_TIDS: u32 = 32;
 pub use crate::consts::SIFT_COLO_POINT_ROWS;
 pub const SIFT_COLO_POINT_LAZY: u32 = 128;
 pub const SIFT_COLO_SCOPE: u32 = 256;
-
 pub const INL_ID_FLAG: u64 = 1u64 << 62;
 pub const COL_TEST_CACHE: usize = 16;
 pub const SIFT_GORD_PIN_MAX: usize = 16;
@@ -45,7 +37,6 @@ pub use crate::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
 pub(crate) use crate::core::unit::SIFT_CKEYED_BATCH;
 pub use crate::table::col::gorder::read::SIFT_CGORD_ROWS;
 pub use sift_f1_store::wire::SIFT_BLK_PAGES;
-
 pub const SIFT_CPOINT_MAX_KEYS: c_int = 65536;
 pub const SIFT_CPOINT_MIN_KEYS: c_int = 64;
 pub const SIFT_CPOINT_MAX_RANGE: u64 = 64;
@@ -57,51 +48,33 @@ pub const SIFT_CORDER_MAX_ROWS: u32 = 16384;
 pub const SIFT_CORDER_MAX_KEYS: u32 = 512;
 pub const SIFT_CWBUF_LOOKUP_MAX: c_int = 65536;
 pub use crate::consts::SIFT_CUNIT_UNKNOWN;
-
 pub use crate::consts::{
     COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE,
     COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET,
 };
-
 pub use crate::consts::{SIFT_COL_META_FLAG, SIFT_COLENC_CC, SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM};
 pub use sift_abi::col::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX};
 pub const COL_MARK_ROW_PRICE: f64 = 320.0;
 pub const COL_DV_UNIT_PRICE: f64 = 2000.0;
 pub const COL_DV_ROW_PRICE: f64 = 80.0;
-
-/// # Safety
-/// `bits` must be valid per the C-ABI contract.
 #[inline]
 pub unsafe fn bit_test(bits: *const u64, r: u32) -> bool {
     if bits.is_null() {
         return false;
     }
-    // SAFETY: `bits` covers `r`.
     unsafe { (((*bits.add((r >> 6) as usize)) >> (r & 63)) & 1) != 0 }
 }
-
-/// # Safety
-/// `bits` must be valid per the C-ABI contract.
 #[inline]
 pub unsafe fn bit_set(bits: *mut u64, r: u32) {
-    // SAFETY: `bits` covers `r`.
     unsafe { *bits.add((r >> 6) as usize) |= 1u64 << (r & 63) };
 }
-
-/// # Safety
-/// `bits` must be valid per the C-ABI contract.
 #[inline]
 pub unsafe fn bit_clear(bits: *mut u64, r: u32) {
-    // SAFETY: `bits` covers `r`.
     unsafe { *bits.add((r >> 6) as usize) &= !(1u64 << (r & 63)) };
 }
-
-/// # Safety
-/// `bits` must be valid per the C-ABI contract.
 #[inline]
 pub unsafe fn set_ones(bits: *mut u64, n: u32) {
     let full = (n / 64) as usize;
-    // SAFETY: `bits` covers `n` bits.
     unsafe {
         if full > 0 {
             core::ptr::write_bytes(bits, 0xFF, full);
@@ -112,7 +85,6 @@ pub unsafe fn set_ones(bits: *mut u64, n: u32) {
         }
     }
 }
-
 /// C-ABI mirror of `SiftCGOrdCuts` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -123,7 +95,6 @@ pub struct SiftCGOrdCutsC {
     pub hi_cut: bool,
     pub null_cut: bool,
 }
-
 /// C-ABI mirror of `SiftCGOrdWant` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -138,9 +109,7 @@ pub struct SiftCGOrdWantC {
     pub bygroup: bool,
     pub pad_25: [u8; 7],
 }
-
 pub use crate::abi::bm::SiftColSBRefC;
-
 /// C-ABI mirror of `GExact` (48 bytes on default sb-shift).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -150,7 +119,6 @@ pub struct GExactC {
     pub dead: *mut u64,
     pub av: [u64; SIFT_PAGEMASK_WORDS],
 }
-
 /// C-ABI mirror of `ColCursor` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -197,7 +165,6 @@ pub struct ColCursorC {
     pub pkept: *mut u64,
     pub ppend: *mut u64,
 }
-
 /// C-ABI mirror of `ColMem` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -208,7 +175,6 @@ pub struct ColMemC {
     pub xstamp: u32,
     pub roots: bool,
 }
-
 /// C-ABI mirror of `ColGroup` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -225,7 +191,6 @@ pub struct ColGroupC {
     pub selpos: *mut u32,
     pub seloff: *mut u32,
 }
-
 /// C-ABI mirror of `ColSelCache` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -236,7 +201,6 @@ pub struct ColSelCacheC {
     pub bits: *mut u64,
     pub idx: *mut u32,
 }
-
 /// C-ABI mirror of `ColInline` (152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -246,7 +210,6 @@ pub struct ColInlineC {
     pub id: u64,
     pub have: *mut u64,
 }
-
 /// C-ABI mirror of `ColUnit.run` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -257,7 +220,6 @@ pub struct ColUnitRunC {
     pub r_raw: [u8; 20],
     pub at: u64,
 }
-
 /// C-ABI mirror of `ColUnit` (776 bytes on default sb-shift).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -298,7 +260,6 @@ pub struct ColUnitC {
     pub selc: ColSelCacheC,
     pub run: ColUnitRunC,
 }
-
 /// C-ABI mirror of `ColTest` (192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -308,7 +269,6 @@ pub struct ColTestC {
     pub vals: *mut SiftColValueC,
     pub t: SiftCTestC,
 }
-
 /// C-ABI mirror of `PruneRange` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -318,7 +278,6 @@ pub struct PruneRangeC {
     pub setcut: *mut u64,
     pub top: *mut ColCursorC,
 }
-
 /// C-ABI mirror of `SiftColVisibility` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -329,7 +288,6 @@ pub struct SiftColVisibilityC {
     pub arg: *mut c_void,
     pub stream: *const c_void,
 }
-
 /// C-ABI mirror of `SiftColRange` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -345,7 +303,6 @@ pub struct SiftColRangeC {
     pub shi_excl: bool,
     pub collid: u32,
 }
-
 /// C-ABI mirror of `SiftColZoneTest` (160 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -356,11 +313,9 @@ pub struct SiftColZoneTestC {
     pub nvals: c_int,
     pub vals: [i64; 16],
 }
-
 pub use sift_pg_col::host::types::{
     SiftColCountersFullC as SiftColCountersC, SiftColCountersFullC, SiftColGroupPredC,
 };
-
 /// C-ABI mirror of `GOrdPair` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -368,7 +323,6 @@ pub struct GOrdPairC {
     pub key: i64,
     pub tid: u64,
 }
-
 /// C-ABI mirror of `GOrdText` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -377,7 +331,6 @@ pub struct GOrdTextC {
     pub len: u32,
     pub tid: u64,
 }
-
 /// C-ABI mirror of `GFreeTok` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -385,7 +338,6 @@ pub struct GFreeTokC {
     pub seg_gen: u64,
     pub live: u64,
 }
-
 /// C-ABI mirror of `ColGOrdMem` (136 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -412,7 +364,6 @@ pub struct ColGOrdMemC {
     pub pre: *const c_char,
     pub own: *mut HostMemCtx,
 }
-
 /// C-ABI mirror of `SiftColDvUnit` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -420,8 +371,6 @@ pub struct SiftColDvUnitC {
     pub ndead: u32,
     pub bits: *const u64,
 }
-
-// Verified offsets into `SiftColSource` (5,288 bytes).
 pub const CS_OFF_HEAP: usize = 0;
 pub const CS_OFF_INDEX: usize = 8;
 pub const CS_OFF_MCXT: usize = 16;
@@ -498,7 +447,6 @@ pub const CS_OFF_GPER: usize = CS_AFTER_CU + 384;
 pub const CS_OFF_GMEM: usize = CS_AFTER_CU + 392;
 pub const CS_OFF_TESTS: usize = CS_AFTER_CU + 520;
 pub const CS_SIZE: usize = CS_AFTER_CU + 3592;
-
 #[cfg(feature = "sb-shift-3")]
 const _: () = {
     assert!(core::mem::size_of::<ColUnitC>() == 456);
@@ -511,18 +459,13 @@ const _: () = {
     assert!(core::mem::size_of::<GExactC>() == 48);
     assert!(CS_SIZE == 5288);
 };
-
 pub const CSEG_OFF_ENTRY: usize = 16;
 pub const CSEG_OFF_SCHEMA: usize = 304;
-
-// Offsets into `SiftDirSnapshot`
 pub const DIR_OFF_META: usize = 0;
 pub const DIR_OFF_VERSION: usize = 704;
 pub const DIR_OFF_NSEGS: usize = 708;
 pub const DIR_OFF_PARTIAL: usize = 712;
 pub const DIR_OFF_SEGS: usize = 736;
-
-// Offsets into `SiftCGOrdBuf`
 pub const GORDBUF_OFF_AT: usize = 0;
 pub const GORDBUF_OFF_CM: usize = 4;
 pub const GORDBUF_OFF_AFROM: usize = 8;
@@ -534,12 +477,10 @@ pub const GORDBUF_OFF_STORED: usize = 32;
 pub const GORDBUF_OFF_COMPACT: usize = 33;
 pub const GORDBUF_OFF_KEY: usize = 40;
 pub const GORDBUF_OFF_ADDR: usize = 8296;
-
 #[inline]
 pub const fn sb_pages() -> u32 {
     SIFT_SB_PAGES as u32
 }
-
 #[inline]
 pub fn check_status(st: SiftStatus) -> Result<(), SiftStatus> {
     if st == SiftStatus::Ok {
@@ -548,10 +489,8 @@ pub fn check_status(st: SiftStatus) -> Result<(), SiftStatus> {
         Err(st)
     }
 }
-
 #[inline]
 pub(crate) unsafe fn err_to_status(e: sift_host::SiftError, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `err` is null or a valid `SiftErrBuf`.
     unsafe {
         if let Some(eb) = err.as_mut() {
             e.write_to_buf(eb);
@@ -559,7 +498,6 @@ pub(crate) unsafe fn err_to_status(e: sift_host::SiftError, err: *mut SiftErrBuf
     }
     e.status()
 }
-
 #[inline]
 pub(crate) unsafe fn alloc_in_try(
     cx: *mut HostMemCtx,
@@ -567,7 +505,6 @@ pub(crate) unsafe fn alloc_in_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Delegates to `pg_alloc`.
     unsafe {
         match crate::common::pg_alloc_aligned(cx, bytes, 8, false) {
             Ok(p) => {
@@ -578,7 +515,6 @@ pub(crate) unsafe fn alloc_in_try(
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn alloc_zero_in_try(
     cx: *mut HostMemCtx,
@@ -586,7 +522,6 @@ pub(crate) unsafe fn alloc_zero_in_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Delegates to `pg_alloc`.
     unsafe {
         match crate::common::pg_alloc_aligned(cx, bytes, 8, true) {
             Ok(p) => {
@@ -597,27 +532,22 @@ pub(crate) unsafe fn alloc_zero_in_try(
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn palloc_try(
     bytes: usize,
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Delegates to `alloc_in_try` with null context (CurrentMemoryContext).
     unsafe { alloc_in_try(core::ptr::null_mut(), bytes, out, err) }
 }
-
 #[inline]
 pub(crate) unsafe fn palloc0_try(
     bytes: usize,
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Delegates to `alloc_zero_in_try` with null context.
     unsafe { alloc_zero_in_try(core::ptr::null_mut(), bytes, out, err) }
 }
-
 #[inline]
 pub(crate) unsafe fn repalloc_try(
     p: *mut c_void,
@@ -625,7 +555,6 @@ pub(crate) unsafe fn repalloc_try(
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Delegates to `pg_realloc`.
     unsafe {
         match crate::common::pg_realloc(p, bytes) {
             Ok(np) => {
@@ -636,14 +565,11 @@ pub(crate) unsafe fn repalloc_try(
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pfree_try(p: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: Delegates to `pg_free`.
     unsafe { crate::common::pg_free(p) };
     SiftStatus::Ok
 }
-
 mod hooks;
 pub use hooks::*;
 pub(crate) use pg_filter::{

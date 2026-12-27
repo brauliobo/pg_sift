@@ -1,12 +1,10 @@
 use super::*;
-
 unsafe fn parts_clean(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     e: *const sift_abi::HostScopeEntity,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut prev = 0u64;
         for j in 0..r.l1_count {
@@ -31,11 +29,6 @@ unsafe fn parts_clean(
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_scope_overlay_key_cube`.
-///
-/// # Safety
-/// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -49,14 +42,12 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
     have_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (qr, edr) = (&*q, &*ed);
         *exact = true;
         if edr.nchanged == 0 {
             if !r.is_null() {
-                let mut stats = SiftScopeDeltaStatsC::default();
-                let mut has = false;
+                let (mut stats, mut has) = (SiftScopeDeltaStatsC::default(), false);
                 let st = sift_f2a_scope_cube_live(m, r, qr, e, out, &mut stats, &mut has, err);
                 if st.is_ok() {
                     *exact = !stats.aborted;
@@ -65,10 +56,8 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
                 return st;
             }
             crate::try_status!(scube_init_inner(out, shape, err));
-
             sift_scube_free(out);
             *have_out = false;
-
             return SiftStatus::Ok;
         }
         let nedit = edr.nadded + edr.nremoved;
@@ -129,37 +118,32 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         if !has {
             sift_scube_free(out);
         }
-
         *exact = ex;
         *have_out = has;
-
         SiftStatus::Ok
     }
 }
-
 unsafe fn strides_overlap(
     e: *const sift_abi::HostScopeEntity,
     gidx: u32,
     span: &SiftScopeSpanC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut st_ptr = ptr::null();
-    let mut n = 0u32;
-    // SAFETY: queries granule time strides.
-    crate::check_status(unsafe { sift_f2a_ent_strides(e, gidx, &mut st_ptr, &mut n, err) })?;
-    if n == 0 {
-        return Ok(true);
-    }
-    // SAFETY: `st_ptr` has `n` entries.
-    let strides = unsafe { slice::from_raw_parts(st_ptr, n as usize) };
-    for s in strides {
-        if span_meets(span, s.time_min, s.time_max) {
+    unsafe {
+        let (mut st_ptr, mut n) = (ptr::null(), 0u32);
+        crate::check_status(sift_f2a_ent_strides(e, gidx, &mut st_ptr, &mut n, err))?;
+        if n == 0 {
             return Ok(true);
         }
+        let strides = slice::from_raw_parts(st_ptr, n as usize);
+        for s in strides {
+            if span_meets(span, s.time_min, s.time_max) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
-    Ok(false)
 }
-
 unsafe fn span_granules(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -167,7 +151,6 @@ unsafe fn span_granules(
     nrefs: u32,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<u32>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ng = 0u32;
         crate::check_status(sift_f2a_monthmap_ngranules(m, r, &mut ng, err))?;
@@ -195,7 +178,6 @@ unsafe fn span_granules(
         Ok(want)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn key_granules_slice(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -209,7 +191,6 @@ unsafe fn key_granules_slice(
     acc: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nrefs = 0u32;
         crate::check_status(sift_f2a_scope_key_refs(
@@ -256,8 +237,7 @@ unsafe fn key_granules_slice(
                 (*p).span = ptr::from_ref(span).cast::<c_void>();
                 rows.assume_init_mut()
             };
-            let mut dead = ptr::null();
-            let mut map = ptr::null();
+            let (mut dead, mut map) = (ptr::null(), ptr::null());
             crate::check_status(sift_f2a_ent_granule_rows(
                 e, gidx, rows, &mut dead, &mut map, err,
             ))?;
@@ -289,11 +269,6 @@ unsafe fn key_granules_slice(
         Ok(read)
     }
 }
-
-/// FFI entrypoint for `sift_scope_overlay_slice`.
-///
-/// # Safety
-/// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_overlay_slice(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -308,7 +283,6 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
     read_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if span.all {
             return set_err(

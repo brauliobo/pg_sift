@@ -1,30 +1,3 @@
-//! Rust replacement for standby evaluation, horizon ring, F2 WAL/page pacing, and
-//! crash tracker host bridge (formerly in `maint_pg_exec.c`).
-
-use crate::maint::pg;
-use crate::maint::pg::Request;
-use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
-use crate::runtime::maint::policy::{
-    CCrashReapEvent, CStandbyHorizon, CStandbyResult, CWalSenderSample, sift_f2_pace_deadline_us,
-    sift_horizon_ring_record, sift_rs_crash_begin, sift_rs_crash_count_delete, sift_rs_crash_end,
-    sift_rs_crash_reap_leftovers, sift_rs_crash_walk_rel, sift_rs_f2_pace_units,
-    sift_rs_f2_step_budget, sift_rs_horizon_ring_lagged, sift_rs_horizon_wraparound_urgent,
-    sift_rs_standby_evaluate, sift_rs_wal_reserve,
-};
-use crate::shm::maint::sched::sift_maint_enqueue;
-use crate::shm::maint::types::CMaintClaim;
-use crate::shm::maint::types::CMaintHost;
-use crate::shm::maint::types::CMaintReq;
-use crate::shm::maint::types::SIFT_MAINT_TIER_DEFAULT;
-use crate::shm::maint::types::SIFT_MK_QUARANTINE_MARK;
-use crate::shm::maint::types::SIFT_SLOT_FREE;
-use crate::shm::maint::types::SIFT_TIER_P2;
-use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
-
 use super::pacer::{
     sift_pacer_get_worker_state, sift_pacer_pause_ms, sift_pacer_queue_relation,
     sift_pacer_rel_wal_bucket, sift_pacer_reset_options, sift_pacer_set_worker_state,
@@ -37,7 +10,25 @@ use super::{
     B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, leaf_q, my_proc_pid,
     now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
 };
-
+use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
+use crate::maint::pg;
+use crate::maint::pg::Request;
+use crate::runtime::maint::policy::{
+    CCrashReapEvent, CStandbyHorizon, CStandbyResult, CWalSenderSample, sift_f2_pace_deadline_us,
+    sift_horizon_ring_record, sift_rs_crash_begin, sift_rs_crash_count_delete, sift_rs_crash_end,
+    sift_rs_crash_reap_leftovers, sift_rs_crash_walk_rel, sift_rs_f2_pace_units,
+    sift_rs_f2_step_budget, sift_rs_horizon_ring_lagged, sift_rs_horizon_wraparound_urgent,
+    sift_rs_standby_evaluate, sift_rs_wal_reserve,
+};
+use crate::shm::maint::sched::sift_maint_enqueue;
+use crate::shm::maint::types::{
+    CMaintClaim, CMaintHost, CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK,
+    SIFT_SLOT_FREE, SIFT_TIER_P2,
+};
+use core::cell::RefCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
 /// Mirror of `SiftParPace` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -51,7 +42,6 @@ pub struct CParPace {
     pub bucket_rel: u32,
     pub queue_rel: u32,
 }
-
 struct PaceState {
     local_ring: CStandbyHorizon,
     ring: *mut CStandbyHorizon,
@@ -68,7 +58,6 @@ struct PaceState {
     explicit_bucket_rel: u32,
     exit_hooked: bool,
 }
-
 thread_local! {
     static PACE: RefCell<PaceState> = const {
         RefCell::new(PaceState {
@@ -98,14 +87,11 @@ thread_local! {
         })
     };
 }
-
 /* ---- 1. Standby Sender Evaluation ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_standby_sender_active(w: *const c_void) -> bool {
     leaf_q(4, w, ptr::null(), 14) != 0
 }
-
 fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
     let mut res = CStandbyResult {
         found: false,
@@ -142,7 +128,6 @@ fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
         buf.push(s);
     }
     let conflicts = leaf_q(2, ptr::null(), ptr::null(), 4) != 0;
-    // SAFETY: `buf` and `res` are valid.
     unsafe {
         sift_rs_standby_evaluate(
             insert,
@@ -155,35 +140,27 @@ fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
     };
     res
 }
-
 pub unsafe fn sift_maint_standby_info(lag_bytes: *mut u64, replay_floor: *mut u64) -> bool {
     let r = standby_eval(false, !lag_bytes.is_null());
-    // SAFETY: caller guarantees `lag_bytes` is writable when non-null.
     unsafe {
         sift_pg_base::guard::write_opt(lag_bytes, r.max_lag_bytes);
         sift_pg_base::guard::write_opt(replay_floor, r.replay_floor_lsn);
     }
     r.found
 }
-
 pub unsafe fn sift_maint_sync_standby_lag(lag_bytes: *mut u64) -> bool {
     let r = standby_eval(true, !lag_bytes.is_null());
-    // SAFETY: caller guarantees `lag_bytes` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(lag_bytes, r.max_lag_bytes) };
     r.found
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_standby_blocks_tail() -> bool {
     standby_eval(false, true).blocks_tail
 }
-
 /* ---- 2. Standby Horizon Ring & F2 WAL/Page Pacing ---- */
-
 pub unsafe fn sift_standby_horizon_attach(shared: *mut CStandbyHorizon) {
     PACE.with(|p| p.borrow_mut().ring = shared);
 }
-
 fn with_ring<R>(f: impl FnOnce(*mut CStandbyHorizon) -> R) -> R {
     let has_shared = PACE.with(|p| !p.borrow().ring.is_null());
     if !has_shared {
@@ -199,7 +176,6 @@ fn with_ring<R>(f: impl FnOnce(*mut CStandbyHorizon) -> R) -> R {
         f(ptr)
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_standby_safe_horizon(
     index: *mut sift_abi::HostRel,
@@ -230,7 +206,6 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(
     });
     let now = now_ts();
     let lagged = with_ring(|r| {
-        // SAFETY: `r` is valid.
         let _ = unsafe { sift_horizon_ring_record(r, now, raw) };
         if leaf_q(1, ptr::null(), ptr::null(), 14) == 0
             || leaf_q(2, ptr::null(), ptr::null(), 4) == 0
@@ -240,25 +215,21 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(
         {
             raw
         } else {
-            // SAFETY: `r` is valid.
             unsafe { sift_rs_horizon_ring_lagged(r, now, raw) }
         }
     });
     lagged
 }
-
 pub fn sift_standby_horizon_streaming() -> bool {
     leaf_q(1, ptr::null(), ptr::null(), 14) != 0
         && leaf_q(2, ptr::null(), ptr::null(), 4) != 0
         && unsafe { sift_maint_standby_info(ptr::null_mut(), ptr::null_mut()) }
 }
-
 pub fn sift_standby_horizon_watchable() -> bool {
     leaf_q(1, ptr::null(), ptr::null(), 14) != 0
         && leaf_q(2, ptr::null(), ptr::null(), 4) != 0
         && (leaf_q(1, ptr::null(), ptr::null(), 12) as i64) > 0
 }
-
 pub fn sift_standby_horizon_heartbeat() {
     if !sift_standby_horizon_streaming() {
         return;
@@ -271,17 +242,13 @@ pub fn sift_standby_horizon_heartbeat() {
         Ok(())
     });
     with_ring(|r| {
-        // SAFETY: `r` is valid.
         let _ = unsafe { sift_horizon_ring_record(r, now_ts(), fxid) };
     });
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_step_budget() -> u64 {
-    // SAFETY: null out pointer is allowed.
     sift_rs_f2_step_budget(unsafe { sift_maint_sync_standby_lag(ptr::null_mut()) })
 }
-
 fn pace_active() -> bool {
     sift_worker_paced()
         || leaf_q(1, ptr::null(), ptr::null(), 9) != 0
@@ -290,72 +257,65 @@ fn pace_active() -> bool {
             s.par_paced || s.fg_wal_only
         })
 }
-
 fn pace_wal_only() -> bool {
     PACE.with(|p| {
         let s = p.borrow();
         s.fg_wal_only || s.par_wal_only
     })
 }
-
 pub fn sift_f2_pace_active() -> bool {
     pace_active()
 }
-
 pub unsafe fn sift_f2_pace_capture(out: *mut CParPace) -> bool {
-    // SAFETY: `out` is writable.
-    unsafe { *out = CParPace::default() };
-    if !pace_active() {
-        return false;
-    }
-    // SAFETY: `out` is writable.
-    let o = unsafe { &mut *out };
-    o.paced = true;
-    if pace_wal_only() {
-        o.wal_only = true;
-        o.tier = SIFT_TIER_P2 as c_int;
-        o.delay = -1;
-        PACE.with(|p| {
-            let s = p.borrow();
-            o.wal_rate = s.explicit_wal_rate;
-            o.bucket_rel = s.explicit_bucket_rel;
-        });
-    } else {
-        o.tier = if sift_worker_paced() {
-            sift_worker_tier()
-        } else {
+    unsafe {
+        *out = CParPace::default();
+        if !pace_active() {
+            return false;
+        }
+        let o = &mut *out;
+        o.paced = true;
+        if pace_wal_only() {
+            o.wal_only = true;
+            o.tier = SIFT_TIER_P2 as c_int;
+            o.delay = -1;
             PACE.with(|p| {
                 let s = p.borrow();
-                if s.par_paced {
-                    s.par_tier
-                } else {
-                    SIFT_TIER_P2 as c_int
-                }
-            })
-        };
-        sift_pacer_get_worker_state(
-            &mut o.delay,
-            &mut o.wal_rate,
-            &mut o.bucket_rel,
-            &mut o.queue_rel,
-        );
+                o.wal_rate = s.explicit_wal_rate;
+                o.bucket_rel = s.explicit_bucket_rel;
+            });
+        } else {
+            o.tier = if sift_worker_paced() {
+                sift_worker_tier()
+            } else {
+                PACE.with(|p| {
+                    let s = p.borrow();
+                    if s.par_paced {
+                        s.par_tier
+                    } else {
+                        SIFT_TIER_P2 as c_int
+                    }
+                })
+            };
+            sift_pacer_get_worker_state(
+                &mut o.delay,
+                &mut o.wal_rate,
+                &mut o.bucket_rel,
+                &mut o.queue_rel,
+            );
+        }
+        true
     }
-    true
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_helper_exit_cb() {
     if PACE.with(|p| p.borrow().par_paced) {
         sift_f2_pace_reset();
     }
 }
-
 pub unsafe fn sift_f2_pace_attach_parallel(p: *const CParPace) {
-    // SAFETY: `p` is checked for null.
     if p.is_null() || !unsafe { (*p).paced } {
         return;
     }
-    // SAFETY: `p` is non-null.
     let pp = unsafe { &*p };
     let need_hook = PACE.with(|st| !st.borrow().exit_hooked);
     if need_hook {
@@ -381,7 +341,6 @@ pub unsafe fn sift_f2_pace_attach_parallel(p: *const CParPace) {
     sift_f2_pace_reset();
     sift_f2_pace_begin();
 }
-
 pub fn sift_f2_pace_detach_parallel() {
     let (was_par, was_wo) = PACE.with(|p| {
         let s = p.borrow();
@@ -405,7 +364,6 @@ pub fn sift_f2_pace_detach_parallel() {
     });
     sift_f2_pace_reset();
 }
-
 pub fn sift_f2_pace_advance_wal(bytes: u64) {
     PACE.with(|p| {
         let mut s = p.borrow_mut();
@@ -414,7 +372,6 @@ pub fn sift_f2_pace_advance_wal(bytes: u64) {
         }
     });
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_pace_fg_enter(wal_rate_kbps: c_int, bucket_rel: u32) -> bool {
     if wal_rate_kbps <= 0 || pace_active() {
@@ -430,7 +387,6 @@ pub extern "C" fn sift_f2_pace_fg_enter(wal_rate_kbps: c_int, bucket_rel: u32) -
     sift_f2_pace_begin();
     true
 }
-
 pub fn sift_f2_pace_fg_leave() {
     if !PACE.with(|p| p.borrow().fg_wal_only) {
         return;
@@ -443,7 +399,6 @@ pub fn sift_f2_pace_fg_leave() {
         s.explicit_bucket_rel = 0;
     });
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_pace_begin() {
     if !pace_active() {
@@ -457,46 +412,44 @@ pub extern "C" fn sift_f2_pace_begin() {
         }
     });
 }
-
 fn wal_debit(now_us: u64) {
-    let cur = wal_bytes_now();
-    let (bytes, wo, brel, erate) = PACE.with(|p| {
-        let mut s = p.borrow_mut();
-        let b = cur.saturating_sub(s.wal_base);
-        s.wal_base = cur;
-        (
-            b,
-            s.fg_wal_only || s.par_wal_only,
-            s.explicit_bucket_rel,
-            s.explicit_wal_rate,
-        )
-    });
-    if bytes == 0 {
-        return;
+    unsafe {
+        let cur = wal_bytes_now();
+        let (bytes, wo, brel, erate) = PACE.with(|p| {
+            let mut s = p.borrow_mut();
+            let b = cur.saturating_sub(s.wal_base);
+            s.wal_base = cur;
+            (
+                b,
+                s.fg_wal_only || s.par_wal_only,
+                s.explicit_bucket_rel,
+                s.explicit_wal_rate,
+            )
+        });
+        if bytes == 0 {
+            return;
+        }
+        let m = sift_maint_table();
+        if m.is_null() {
+            return;
+        }
+        let bucket = if wo {
+            sift_pacer_rel_wal_bucket(m, brel)
+        } else {
+            sift_pacer_wal_bucket(m)
+        };
+        let kbps = if wo {
+            erate
+        } else {
+            sift_pacer_wal_rate_kbps()
+        };
+        let due = sift_rs_wal_reserve(bucket.cast(), now_us, bytes, kbps);
+        PACE.with(|p| {
+            let mut s = p.borrow_mut();
+            s.wal_due = s.wal_due.max(due);
+        });
     }
-    let m = sift_maint_table();
-    if m.is_null() {
-        return;
-    }
-    // SAFETY: `m` is valid.
-    let bucket = if wo {
-        unsafe { sift_pacer_rel_wal_bucket(m, brel) }
-    } else {
-        unsafe { sift_pacer_wal_bucket(m) }
-    };
-    let kbps = if wo {
-        erate
-    } else {
-        sift_pacer_wal_rate_kbps()
-    };
-    // SAFETY: `bucket` points to an atomic `u64`.
-    let due = unsafe { sift_rs_wal_reserve(bucket.cast(), now_us, bytes, kbps) };
-    PACE.with(|p| {
-        let mut s = p.borrow_mut();
-        s.wal_due = s.wal_due.max(due);
-    });
 }
-
 pub fn sift_f2_pace_reset() {
     if PACE.with(|p| p.borrow().wal_started) && pace_active() {
         wal_debit(leaf_q(3, ptr::null(), ptr::null(), 3));
@@ -510,7 +463,6 @@ pub fn sift_f2_pace_reset() {
         s.wal_base = 0;
     });
 }
-
 fn pace_should_yield() -> bool {
     let in_par = leaf_q(1, ptr::null(), ptr::null(), 7) != 0;
     let par_p = PACE.with(|p| p.borrow().par_paced);
@@ -518,7 +470,6 @@ fn pace_should_yield() -> bool {
         || (!in_par && sift_maint_step_cap_yield())
         || (!sift_maint_async_enabled() && (sift_worker_paced() || par_p))
 }
-
 fn reload_pending() -> Result<(), sift_host::SiftError> {
     let reload = leaf_q(1, ptr::null(), ptr::null(), 17) != 0;
     let in_par = leaf_q(1, ptr::null(), ptr::null(), 7) != 0;
@@ -530,7 +481,6 @@ fn reload_pending() -> Result<(), sift_host::SiftError> {
     }
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_pace_pay() {
     if !pace_active() {
@@ -539,7 +489,6 @@ pub extern "C" fn sift_f2_pace_pay() {
     sift_f2_pace_begin();
     let now_us = leaf_q(3, ptr::null(), ptr::null(), 3);
     wal_debit(now_us);
-    // SAFETY: pure check.
     if unsafe { sift_part_lock_held() } {
         return;
     }
@@ -607,7 +556,6 @@ pub extern "C" fn sift_f2_pace_pay() {
         res
     });
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_pace_pages(npages: u64) {
     if !pace_active() {
@@ -619,9 +567,7 @@ pub extern "C" fn sift_f2_pace_pages(npages: u64) {
     });
     sift_f2_pace_pay();
 }
-
 /* ---- 3. Crash Tracker Host Bridge ---- */
-
 fn crash_raise(rc: i32, err: &[c_char]) -> Result<(), sift_host::SiftError> {
     let mut a = pg::SiftDamageOtherData {
         arg0: (err.as_ptr().cast_mut()).cast(),
@@ -630,12 +576,10 @@ fn crash_raise(rc: i32, err: &[c_char]) -> Result<(), sift_host::SiftError> {
     };
     a.execute()
 }
-
 pub(crate) unsafe fn sift_maint_crash_begin(worker: c_int, claim: *const CMaintClaim) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        // SAFETY: `claim`, `dd`, `err` are valid.
         let rc = unsafe {
             let c = &*claim;
             sift_rs_crash_begin(
@@ -655,12 +599,10 @@ pub(crate) unsafe fn sift_maint_crash_begin(worker: c_int, claim: *const CMaintC
         Ok(())
     });
 }
-
 pub(crate) fn sift_maint_crash_end(worker: c_int) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        // SAFETY: `dd` and `err` are valid.
         let rc = unsafe { sift_rs_crash_end(dd, worker, err.as_mut_ptr(), err.len()) };
         if rc != 0 {
             return crash_raise(rc, &err);
@@ -668,12 +610,10 @@ pub(crate) fn sift_maint_crash_end(worker: c_int) {
         Ok(())
     });
 }
-
 pub(crate) fn sift_maint_crash_count_delete(db: u32, rel: u32, kind: u8) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        // SAFETY: `dd` and `err` are valid.
         let rc =
             unsafe { sift_rs_crash_count_delete(dd, db, rel, kind, err.as_mut_ptr(), err.len()) };
         if rc != 0 {
@@ -682,12 +622,10 @@ pub(crate) fn sift_maint_crash_count_delete(db: u32, rel: u32, kind: u8) {
         Ok(())
     });
 }
-
 pub(super) unsafe fn sift_maint_crash_reap_leftovers(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if leaf_q(1, ptr::null(), ptr::null(), 6) == 0 {
             return;
@@ -740,7 +678,6 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
                         ..CMaintReq::default()
                     };
                     let _ = sift_maint_enqueue(m, host, &req);
-
                     sift_maint_begin(m);
                     let slots = ptrs[16].cast::<crate::runtime::maint::sched::CMaintSlot>();
                     for i in 0..SIFT_MAINT_SLOTS {
@@ -778,7 +715,6 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
         });
     }
 }
-
 pub(crate) unsafe fn sift_maint_crash_quarantine_reason(
     db: u32,
     rel: u32,
@@ -789,7 +725,6 @@ pub(crate) unsafe fn sift_maint_crash_quarantine_reason(
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        // SAFETY: `dd`, `buf`, `err` are valid.
         let rc = unsafe {
             sift_rs_crash_walk_rel(dd, db, rel, false, buf, sz, err.as_mut_ptr(), err.len())
         };
@@ -801,12 +736,10 @@ pub(crate) unsafe fn sift_maint_crash_quarantine_reason(
     });
     found
 }
-
 pub(crate) fn sift_maint_crash_clear_count(db: u32, rel: u32) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        // SAFETY: `dd` and `err` are valid.
         let rc = unsafe {
             sift_rs_crash_walk_rel(
                 dd,

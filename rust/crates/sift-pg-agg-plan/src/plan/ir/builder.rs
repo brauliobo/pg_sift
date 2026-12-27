@@ -1,9 +1,9 @@
-//! Single-pass C-ABI builder for `QueryIr` and `StoreCatalogSnapshot`.
-
+use crate::plan::abi::ir::{
+    SiftRsCatalog, SiftRsPathCost, SiftRsPgCaps, SiftRsPgCostParams, SiftRsQueryIr,
+    c_bytes_to_string, decode_hook_stage, drop_boxed,
+};
 use core::ffi::c_char;
 use core::slice;
-use std::sync::Arc;
-
 use sift_plan_ir::{
     AdaptiveBranch, BoolOpKind, BuiltinFunc, CmpOp, CoercionKind, ConstVal, CteIr, CteMaterialize,
     ExistingPathSummary, ExprId, ExprIr, ExprKind, ExprProps, IndexId, KnownAggKind, ParamKind,
@@ -11,16 +11,7 @@ use sift_plan_ir::{
     RteKind, SiftSourceRef, SortGroupIr, StoreAtt, StoreCaps, StoreCatalogSnapshot,
     StoreIndexSnapshot, StoreSchema, StoreStats, TargetEntryIr,
 };
-
-use crate::plan::abi::ir::{
-    SiftRsCatalog, SiftRsPathCost, SiftRsPgCaps, SiftRsPgCostParams, SiftRsQueryIr,
-    c_bytes_to_string, decode_hook_stage, drop_boxed,
-};
-
-/// Creates a new `QueryIr` handle for one planner hook invocation.
-///
-/// # Safety
-/// `caps` and `cost_params` may be null (defaults apply) or valid pointers.
+use std::sync::Arc;
 pub unsafe fn sift_rs_query_ir_new(
     hook_stage: u8,
     upper_kind: u8,
@@ -29,30 +20,22 @@ pub unsafe fn sift_rs_query_ir_new(
     caps: *const SiftRsPgCaps,
     cost_params: *const SiftRsPgCostParams,
 ) -> *mut SiftRsQueryIr {
-    let mut ir = QueryIr::new(decode_hook_stage(hook_stage, upper_kind));
-    ir.query_level = query_level;
-    ir.flags = QueryFlags::from_bits(flags);
-    // SAFETY: caller passes null or a valid `SiftRsPgCaps` pointer.
-    if let Some(c) = unsafe { caps.as_ref() } {
-        ir.pg_caps = PgRuntimeCaps::from(*c);
+    unsafe {
+        let mut ir = QueryIr::new(decode_hook_stage(hook_stage, upper_kind));
+        ir.query_level = query_level;
+        ir.flags = QueryFlags::from_bits(flags);
+        if let Some(c) = caps.as_ref() {
+            ir.pg_caps = PgRuntimeCaps::from(*c);
+        }
+        if let Some(p) = cost_params.as_ref() {
+            ir.cost_params = PgCostParams::from(*p);
+        }
+        Box::into_raw(Box::new(SiftRsQueryIr { inner: ir }))
     }
-    // SAFETY: caller passes null or a valid `SiftRsPgCostParams` pointer.
-    if let Some(p) = unsafe { cost_params.as_ref() } {
-        ir.cost_params = PgCostParams::from(*p);
-    }
-    Box::into_raw(Box::new(SiftRsQueryIr { inner: ir }))
 }
-
-/// Drops a `QueryIr` handle.
-///
-/// # Safety
-/// `ir` must be null or returned by `sift_rs_query_ir_new`.
 pub unsafe fn sift_rs_query_ir_drop(ir: *mut SiftRsQueryIr) {
-    // SAFETY: caller transfers ownership back from `sift_rs_query_ir_new`.
     unsafe { drop_boxed(ir) };
 }
-
-/// C-ABI relation descriptor passed during single-pass extraction.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRsRelDesc {
@@ -80,7 +63,6 @@ pub struct SiftRsRelDesc {
     pub has_func_expr: bool,
     pub func_expr_id: u32,
 }
-
 fn decode_rte_kind(k: u8) -> RteKind {
     match k {
         0 => RteKind::Relation,
@@ -94,7 +76,6 @@ fn decode_rte_kind(k: u8) -> RteKind {
         _ => RteKind::Result,
     }
 }
-
 fn decode_relid_mask(mask: u64) -> RelIdSet {
     let mut set = RelIdSet::new();
     let mut m = mask;
@@ -105,11 +86,6 @@ fn decode_relid_mask(mask: u64) -> RelIdSet {
     }
     set
 }
-
-/// Appends a relation to `QueryIr`, returning its dense `RelId`.
-///
-/// # Safety
-/// `ir` and `desc` must be valid pointers; `name_ptr` must be null or valid for `name_len` bytes.
 pub unsafe fn sift_rs_query_ir_add_rel(
     ir: *mut SiftRsQueryIr,
     desc: *const SiftRsRelDesc,
@@ -118,7 +94,6 @@ pub unsafe fn sift_rs_query_ir_add_rel(
     cte_name_ptr: *const c_char,
     cte_name_len: usize,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(ir_ref), Some(d)) = (ir.as_mut(), desc.as_ref()) else {
             return u32::MAX;
@@ -160,11 +135,6 @@ pub unsafe fn sift_rs_query_ir_add_rel(
         ir_ref.inner.push_rel(rel).0
     }
 }
-
-/// Appends a `Var` expression node to `QueryIr`, returning its `ExprId`.
-///
-/// # Safety
-/// `ir` must be a valid mutable pointer.
 pub unsafe fn sift_rs_query_ir_add_var_expr(
     ir: *mut SiftRsQueryIr,
     pg_node: u32,
@@ -176,7 +146,6 @@ pub unsafe fn sift_rs_query_ir_add_var_expr(
     attno: i16,
     levelsup: u16,
 ) -> u32 {
-    // SAFETY: caller provides a valid mutable `SiftRsQueryIr` pointer.
     let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
         return u32::MAX;
     };
@@ -195,11 +164,6 @@ pub unsafe fn sift_rs_query_ir_add_var_expr(
     e.props = ExprProps::from_bits(props);
     ir_ref.inner.push_expr(e).0
 }
-
-/// Appends a constant expression node (`kind`: 0=Null, 1=Bool, 2=Int64, 3=Float64, 4=Text).
-///
-/// # Safety
-/// `ir` must be valid; if `kind == 4`, `text_ptr` must be valid for `text_len` bytes.
 pub unsafe fn sift_rs_query_ir_add_const_expr(
     ir: *mut SiftRsQueryIr,
     pg_node: u32,
@@ -210,39 +174,24 @@ pub unsafe fn sift_rs_query_ir_add_const_expr(
     text_ptr: *const c_char,
     text_len: usize,
 ) -> u32 {
-    // SAFETY: caller provides a valid mutable `SiftRsQueryIr` pointer.
-    let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
-        return u32::MAX;
-    };
-    let val = match kind {
-        1 => ConstVal::Bool(i64_val != 0),
-        2 => ConstVal::Int64(i64_val),
-        3 => ConstVal::Float64(f64_val),
-        4 => {
-            // SAFETY: caller guarantees `text_ptr` is valid for `text_len` bytes.
-            let s = unsafe { c_bytes_to_string(text_ptr, text_len) };
-            ConstVal::Text(Arc::from(s))
-        }
-        _ => ConstVal::Null,
-    };
-    let e = ExprIr::new(typid, ExprKind::Const(val)).with_node(PgNodeId(pg_node));
-    ir_ref.inner.push_expr(e).0
+    unsafe {
+        let Some(ir_ref) = ir.as_mut() else {
+            return u32::MAX;
+        };
+        let val = match kind {
+            1 => ConstVal::Bool(i64_val != 0),
+            2 => ConstVal::Int64(i64_val),
+            3 => ConstVal::Float64(f64_val),
+            4 => {
+                let s = c_bytes_to_string(text_ptr, text_len);
+                ConstVal::Text(Arc::from(s))
+            }
+            _ => ConstVal::Null,
+        };
+        let e = ExprIr::new(typid, ExprKind::Const(val)).with_node(PgNodeId(pg_node));
+        ir_ref.inner.push_expr(e).0
+    }
 }
-
-/// Appends a `Func`, `Op`, `Cast`, `BoolOp`, `NullTest`, `Param`, `AggRef`, or `Opaque` expression.
-///
-/// `node_tag`:
-/// - `0` = Func (`code` = BuiltinFunc enum index, `aux_oid` = funcid)
-/// - `1` = Op (`code` = CmpOp + 1 or 0 for None, `aux_oid` = opno)
-/// - `2` = Cast (`code` = CoercionKind, `aux_oid` = target_typid, `args[0]` = arg)
-/// - `3` = BoolOp (`code`: 0=And, 1=Or, 2=Not)
-/// - `4` = NullTest (`code`: 0=IsNotNull, 1=IsNull, `args[0]` = arg)
-/// - `5` = Param (`code` = ParamKind, `aux_oid` = param_id as u32)
-/// - `6` = AggRef (`code` = KnownAggKind, `aux_oid` = aggfnoid)
-/// - `7` = Opaque (tracks `var_relids_mask`)
-///
-/// # Safety
-/// `ir` must be valid; if `nargs > 0`, `args` must point to `nargs` `u32` values.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_query_ir_add_node_expr(
     ir: *mut SiftRsQueryIr,
@@ -257,97 +206,94 @@ pub unsafe fn sift_rs_query_ir_add_node_expr(
     nargs: u32,
     var_relids_mask: u64,
 ) -> u32 {
-    // SAFETY: caller provides a valid mutable `SiftRsQueryIr` pointer.
-    let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
-        return u32::MAX;
-    };
-    let arg_ids: Vec<ExprId> = if args.is_null() || nargs == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: caller guarantees `args` has `nargs` valid `u32` entries.
-        unsafe { slice::from_raw_parts(args, nargs as usize) }
-            .iter()
-            .map(|&id| ExprId(id))
-            .collect()
-    };
-
-    let kind = match node_tag {
-        0 => ExprKind::Func {
-            funcid: aux_oid,
-            builtin: decode_builtin(code),
-            args: arg_ids,
-        },
-        1 => ExprKind::Op {
-            opno: aux_oid,
-            funcid: 0,
-            cmp: decode_cmp(code),
-            opfamily_strats: Vec::new(),
-            negator_cmp: decode_cmp(code).and_then(CmpOp::negate),
-            hashable: true,
-            args: arg_ids,
-        },
-        2 => ExprKind::Cast {
-            arg: arg_ids.first().copied().unwrap_or(ExprId(0)),
-            funcid: 0,
-            target_typid: aux_oid,
-            coercion: match code {
-                0 => CoercionKind::Func,
-                1 => CoercionKind::Relabel,
-                2 => CoercionKind::ViaIo,
-                3 => CoercionKind::ArrayCoerce,
-                _ => CoercionKind::JsonCast,
+    unsafe {
+        let Some(ir_ref) = ir.as_mut() else {
+            return u32::MAX;
+        };
+        let arg_ids: Vec<ExprId> = if args.is_null() || nargs == 0 {
+            Vec::new()
+        } else {
+            (slice::from_raw_parts(args, nargs as usize))
+                .iter()
+                .map(|&id| ExprId(id))
+                .collect()
+        };
+        let kind = match node_tag {
+            0 => ExprKind::Func {
+                funcid: aux_oid,
+                builtin: decode_builtin(code),
+                args: arg_ids,
             },
-        },
-        3 => ExprKind::BoolOp {
-            op: match code {
-                0 => BoolOpKind::And,
-                1 => BoolOpKind::Or,
-                _ => BoolOpKind::Not,
+            1 => ExprKind::Op {
+                opno: aux_oid,
+                funcid: 0,
+                cmp: decode_cmp(code),
+                opfamily_strats: Vec::new(),
+                negator_cmp: decode_cmp(code).and_then(CmpOp::negate),
+                hashable: true,
+                args: arg_ids,
             },
-            args: arg_ids,
-        },
-        4 => ExprKind::NullTest {
-            is_null: code != 0,
-            arg_is_row: false,
-            arg: arg_ids.first().copied().unwrap_or(ExprId(0)),
-        },
-        5 => ExprKind::Param {
-            kind: match code {
-                0 => ParamKind::Extern,
-                1 => ParamKind::Exec,
-                2 => ParamKind::Sublink,
-                _ => ParamKind::MultiExpr,
+            2 => ExprKind::Cast {
+                arg: arg_ids.first().copied().unwrap_or(ExprId(0)),
+                funcid: 0,
+                target_typid: aux_oid,
+                coercion: match code {
+                    0 => CoercionKind::Func,
+                    1 => CoercionKind::Relabel,
+                    2 => CoercionKind::ViaIo,
+                    3 => CoercionKind::ArrayCoerce,
+                    _ => CoercionKind::JsonCast,
+                },
             },
-            id: aux_oid as i32,
-        },
-        6 => ExprKind::AggRef {
-            aggfnoid: aux_oid,
-            kind: Some(decode_agg_kind(code)),
-            args: arg_ids,
-            distinct: Vec::new(),
-            order: Vec::new(),
-            filter: None,
-            star: code == 0,
-            trantype_fixed: true,
-            transfn_cost: 0.0,
-        },
-        _ => {
-            let mut refs = Vec::new();
-            let mut m = var_relids_mask;
-            while m != 0 {
-                let bit = m.trailing_zeros();
-                refs.push((bit, 0i16));
-                m &= m - 1;
+            3 => ExprKind::BoolOp {
+                op: match code {
+                    0 => BoolOpKind::And,
+                    1 => BoolOpKind::Or,
+                    _ => BoolOpKind::Not,
+                },
+                args: arg_ids,
+            },
+            4 => ExprKind::NullTest {
+                is_null: code != 0,
+                arg_is_row: false,
+                arg: arg_ids.first().copied().unwrap_or(ExprId(0)),
+            },
+            5 => ExprKind::Param {
+                kind: match code {
+                    0 => ParamKind::Extern,
+                    1 => ParamKind::Exec,
+                    2 => ParamKind::Sublink,
+                    _ => ParamKind::MultiExpr,
+                },
+                id: aux_oid as i32,
+            },
+            6 => ExprKind::AggRef {
+                aggfnoid: aux_oid,
+                kind: Some(decode_agg_kind(code)),
+                args: arg_ids,
+                distinct: Vec::new(),
+                order: Vec::new(),
+                filter: None,
+                star: code == 0,
+                trantype_fixed: true,
+                transfn_cost: 0.0,
+            },
+            _ => {
+                let (mut refs, mut m) = (Vec::new(), var_relids_mask);
+                while m != 0 {
+                    let bit = m.trailing_zeros();
+                    refs.push((bit, 0i16));
+                    m &= m - 1;
+                }
+                ExprKind::Opaque { var_refs: refs }
             }
-            ExprKind::Opaque { var_refs: refs }
-        }
-    };
-    let mut e = ExprIr::new(typid, kind).with_node(PgNodeId(pg_node));
-    e.props = ExprProps::from_bits(props);
-    e.eval_cost_per_tuple = eval_cost;
-    ir_ref.inner.push_expr(e).0
+        };
+        let mut e = ExprIr::new(typid, kind).with_node(PgNodeId(pg_node));
+        e.props = ExprProps::from_bits(props);
+        e.eval_cost_per_tuple = eval_cost;
+        ir_ref.inner.push_expr(e).0
+    }
 }
-
 fn decode_builtin(code: u8) -> BuiltinFunc {
     match code {
         1 => BuiltinFunc::DateTrunc,
@@ -373,7 +319,6 @@ fn decode_builtin(code: u8) -> BuiltinFunc {
         _ => BuiltinFunc::Unknown,
     }
 }
-
 fn decode_cmp(code: u8) -> Option<CmpOp> {
     match code {
         1 => Some(CmpOp::Lt),
@@ -392,7 +337,6 @@ fn decode_cmp(code: u8) -> Option<CmpOp> {
         _ => None,
     }
 }
-
 fn decode_agg_kind(code: u8) -> KnownAggKind {
     match code {
         0 => KnownAggKind::CountStar,
@@ -411,11 +355,6 @@ fn decode_agg_kind(code: u8) -> KnownAggKind {
         _ => KnownAggKind::Generic,
     }
 }
-
-/// Appends a `QualIr` clause to `QueryIr`, returning its `QualId`.
-///
-/// # Safety
-/// `ir` must be a valid mutable pointer.
 pub unsafe fn sift_rs_query_ir_add_qual(
     ir: *mut SiftRsQueryIr,
     pg_node: u32,
@@ -425,7 +364,6 @@ pub unsafe fn sift_rs_query_ir_add_qual(
     is_pushed_down: bool,
     position: u32,
 ) -> u32 {
-    // SAFETY: caller provides a valid mutable `SiftRsQueryIr` pointer.
     let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
         return u32::MAX;
     };
@@ -441,11 +379,6 @@ pub unsafe fn sift_rs_query_ir_add_qual(
     };
     ir_ref.inner.push_qual(q).0
 }
-
-/// Appends a `TargetEntryIr` to `QueryIr`.
-///
-/// # Safety
-/// `ir` must be valid; `name_ptr` must be null or valid for `name_len` bytes.
 pub unsafe fn sift_rs_query_ir_add_target(
     ir: *mut SiftRsQueryIr,
     resno: i16,
@@ -455,26 +388,20 @@ pub unsafe fn sift_rs_query_ir_add_target(
     name_ptr: *const c_char,
     name_len: usize,
 ) {
-    // SAFETY: caller provides a valid mutable `SiftRsQueryIr` pointer.
-    let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
-        return;
-    };
-    // SAFETY: caller upholds `name_ptr`/`name_len` validity.
-    let name = unsafe { c_bytes_to_string(name_ptr, name_len) };
-    ir_ref.inner.targets.push(TargetEntryIr {
-        resno,
-        name,
-        expr: ExprId(expr_id),
-        resjunk,
-        sort_group_ref,
-    });
+    unsafe {
+        let Some(ir_ref) = ir.as_mut() else {
+            return;
+        };
+        let name = c_bytes_to_string(name_ptr, name_len);
+        ir_ref.inner.targets.push(TargetEntryIr {
+            resno,
+            name,
+            expr: ExprId(expr_id),
+            resjunk,
+            sort_group_ref,
+        });
+    }
 }
-
-/// Appends a `SortGroupIr` entry to `group_clause` (`kind == 0`), `sort_clause` (`kind == 1`),
-/// or `distinct_clause` (`kind == 2`).
-///
-/// # Safety
-/// `ir` must be a valid mutable pointer.
 pub unsafe fn sift_rs_query_ir_add_sort_group(
     ir: *mut SiftRsQueryIr,
     clause_kind: u8,
@@ -487,7 +414,6 @@ pub unsafe fn sift_rs_query_ir_add_sort_group(
     nulls_first: bool,
     hashable: bool,
 ) {
-    // SAFETY: caller provides a valid mutable `SiftRsQueryIr` pointer.
     let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
         return;
     };
@@ -506,11 +432,6 @@ pub unsafe fn sift_rs_query_ir_add_sort_group(
         _ => ir_ref.inner.distinct_clause.push(sg),
     }
 }
-
-/// Appends a `CteIr` descriptor to `QueryIr`.
-///
-/// # Safety
-/// `ir` must be valid; `name_ptr` must be null or valid for `name_len` bytes.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_query_ir_add_cte(
     ir: *mut SiftRsQueryIr,
@@ -526,36 +447,31 @@ pub unsafe fn sift_rs_query_ir_add_cte(
     has_lateral_ref: bool,
     est_rows: f64,
 ) {
-    // SAFETY: caller provides a valid mutable `SiftRsQueryIr` pointer.
-    let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
-        return;
-    };
-    // SAFETY: caller upholds `name_ptr`/`name_len` validity.
-    let name = unsafe { c_bytes_to_string(name_ptr, name_len) };
-    let mat = match materialize {
-        1 => CteMaterialize::Always,
-        2 => CteMaterialize::Never,
-        _ => CteMaterialize::Default,
-    };
-    ir_ref.inner.ctes.push(CteIr {
-        name,
-        recursive,
-        materialize: mat,
-        ref_count,
-        is_dimension_like,
-        is_scope_pairs,
-        has_sift_scan,
-        has_raising_expr,
-        has_lateral_ref,
-        est_rows,
-        body: None,
-    });
+    unsafe {
+        let Some(ir_ref) = ir.as_mut() else {
+            return;
+        };
+        let name = c_bytes_to_string(name_ptr, name_len);
+        let mat = match materialize {
+            1 => CteMaterialize::Always,
+            2 => CteMaterialize::Never,
+            _ => CteMaterialize::Default,
+        };
+        ir_ref.inner.ctes.push(CteIr {
+            name,
+            recursive,
+            materialize: mat,
+            ref_count,
+            is_dimension_like,
+            is_scope_pairs,
+            has_sift_scan,
+            has_raising_expr,
+            has_lateral_ref,
+            est_rows,
+            body: None,
+        });
+    }
 }
-
-/// Records an existing candidate path summary on `QueryIr`.
-///
-/// # Safety
-/// `ir` must be a valid mutable pointer.
 pub unsafe fn sift_rs_query_ir_add_existing_path(
     ir: *mut SiftRsQueryIr,
     pg_node: u32,
@@ -565,7 +481,6 @@ pub unsafe fn sift_rs_query_ir_add_existing_path(
     cost: SiftRsPathCost,
     rows: f64,
 ) {
-    // SAFETY: caller provides a valid mutable `SiftRsQueryIr` pointer.
     let Some(ir_ref) = (unsafe { ir.as_mut() }) else {
         return;
     };
@@ -578,27 +493,14 @@ pub unsafe fn sift_rs_query_ir_add_existing_path(
         rows,
     });
 }
-
-/// Creates a new `StoreCatalogSnapshot` handle.
 pub fn sift_rs_catalog_new() -> *mut SiftRsCatalog {
     Box::into_raw(Box::new(SiftRsCatalog {
         inner: StoreCatalogSnapshot::default(),
     }))
 }
-
-/// Drops a `StoreCatalogSnapshot` handle.
-///
-/// # Safety
-/// `cat` must be null or returned by `sift_rs_catalog_new`.
 pub unsafe fn sift_rs_catalog_drop(cat: *mut SiftRsCatalog) {
-    // SAFETY: caller transfers ownership back from `sift_rs_catalog_new`.
     unsafe { drop_boxed(cat) };
 }
-
-/// Appends a Sift store snapshot to `StoreCatalogSnapshot`, returning its dense `IndexId`.
-///
-/// # Safety
-/// `cat` must be valid; `attnos` / `typids` must be null or valid for `natts` elements.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_catalog_add_store(
     cat: *mut SiftRsCatalog,
@@ -614,7 +516,6 @@ pub unsafe fn sift_rs_catalog_add_store(
     typids: *const u32,
     natts: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(cat_ref) = cat.as_mut() else {
             return u32::MAX;
@@ -623,7 +524,6 @@ pub unsafe fn sift_rs_catalog_add_store(
         caps.jsonb_raise_after_quals = jsonb_raise_after_quals;
         caps.supports_scope_summary = supports_scope_summary;
         caps.supports_scope_router = supports_scope_router;
-
         let mut atts = Vec::with_capacity(natts as usize);
         if !attnos.is_null() && !typids.is_null() && natts > 0 {
             let (att_slice, typ_slice) = (
@@ -638,7 +538,6 @@ pub unsafe fn sift_rs_catalog_add_store(
                 });
             }
         }
-
         let snap = StoreIndexSnapshot {
             index_oid,
             rel_oid,

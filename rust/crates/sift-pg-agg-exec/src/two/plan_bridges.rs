@@ -1,39 +1,19 @@
-//! Thin FFI bridges for `src/agg/two/{cost,disjoint,exec_join}.c` and
-//! `src/agg/unnest/{cells_two,cells_two_dead}.c`, backed by `#![forbid(unsafe_code)]`
-//! `sift_agg_two::plan_helpers`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::slice;
-
-use sift_agg_two::plan::TwoGenKeyMeta;
-use sift_agg_two::plan::star_keeps_fact;
-use sift_agg_two::plan::two_arm_raw_cost;
-use sift_agg_two::plan::two_arm_scope_cost;
-use sift_agg_two::plan::two_arm_stored_blend;
-use sift_agg_two::plan::two_arm_stored_fallback_cost;
-use sift_agg_two::plan::two_bin_op_of_name;
-use sift_agg_two::plan::two_common_key_mask;
-use sift_agg_two::plan::two_covers_all;
-use sift_agg_two::plan::two_explain_has_nonzero;
-use sift_agg_two::plan::two_ext_preserves_any_dim;
-use sift_agg_two::plan::two_gen_avail_mem;
-use sift_agg_two::plan::two_gen_fits_generic_keys;
-use sift_agg_two::plan::two_gen_unkeyed_fits;
-use sift_agg_two::plan::two_guard_blocks_dim;
-use sift_agg_two::plan::two_inner_spec_header_ok;
-use sift_agg_two::plan::two_map_inner_elem_agg;
-use sift_agg_two::plan::two_mapping_entity_dim;
-use sift_agg_two::plan::two_plan_header_ok;
-
 use crate::abi::bridges::sift_rs_two_xdim_keys_match;
 use crate::abi::spec::{
     CSiftAggCall, CSiftAggExplainStats, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXDim,
     SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
-use crate::common::agg_class_of_oid;
-use crate::common::opt_slice;
+use crate::common::{agg_class_of_oid, opt_slice};
 use crate::unnest::plan::sift_agg_elem_int_bits;
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::slice;
+use sift_agg_two::plan::{
+    TwoGenKeyMeta, star_keeps_fact, two_arm_raw_cost, two_arm_scope_cost, two_arm_stored_blend,
+    two_arm_stored_fallback_cost, two_bin_op_of_name, two_common_key_mask, two_covers_all,
+    two_explain_has_nonzero, two_ext_preserves_any_dim, two_gen_avail_mem,
+    two_gen_fits_generic_keys, two_gen_unkeyed_fits, two_guard_blocks_dim,
+    two_inner_spec_header_ok, two_map_inner_elem_agg, two_mapping_entity_dim, two_plan_header_ok,
+};
 /// C-ABI mirror of `TwoGenKeyMeta` (`src/agg/two/cost.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -43,7 +23,6 @@ pub struct CTwoGenKeyMeta {
     pub typbyval: bool,
     pub avg_width: i32,
 }
-
 /// C-ABI mirror of `TwoSummaryMemo` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -53,21 +32,13 @@ pub struct CTwoSummaryMemo {
     pub read_cost: [f64; 32],
     pub n: c_int,
 }
-
 type DimCompatCb = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> bool;
-
 pub fn sift_rs_two_gen_avail_mem(hash_limit: u64, work_mem_kb: c_int, has_dist: bool) -> f64 {
     two_gen_avail_mem(hash_limit, work_mem_kb, has_dist)
 }
-
 pub fn sift_rs_two_gen_unkeyed_fits(ngenref: c_int, nsets: c_int, avail: f64) -> bool {
     two_gen_unkeyed_fits(ngenref, nsets, avail)
 }
-
-/// Evaluates `sift_two_gen_fits` memory model for generic-key plans (`src/agg/two/cost.c`).
-///
-/// # Safety
-/// `keys` must cover `nkeys` entries.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_gen_fits_generic(
     keyed_sets: c_int,
@@ -79,7 +50,6 @@ pub unsafe fn sift_rs_two_gen_fits_generic(
     keys: *const CTwoGenKeyMeta,
     nkeys: c_int,
 ) -> bool {
-    // SAFETY: caller provides `nkeys` valid entries.
     let raw = unsafe { opt_slice(keys, nkeys.max(0) as usize) };
     let metas: Vec<TwoGenKeyMeta> = raw
         .iter()
@@ -92,32 +62,20 @@ pub unsafe fn sift_rs_two_gen_fits_generic(
         .collect();
     two_gen_fits_generic_keys(keyed_sets, naggs, ngenref, cells, groups, avail, &metas)
 }
-
-/// Computes `common_mask` across grouping sets of `spec` (`src/agg/two/disjoint.c`).
-///
-/// # Safety
-/// `spec` must point to a valid `SiftAggSpec`.
 pub unsafe fn sift_rs_two_common_key_mask(spec: *const CSiftAggSpec) -> u32 {
     if spec.is_null() {
         return 0;
     }
-    // SAFETY: `spec` is valid and `set_mask` covers `nsets`.
     let (nkeys, masks) = unsafe {
         let sp = &*spec;
         (sp.nkeys, opt_slice(sp.set_mask, sp.nsets.max(0) as usize))
     };
     two_common_key_mask(nkeys, masks)
 }
-
-/// Looks up `sum_oid` in `TwoSummaryMemo`; returns index or `-1`.
-///
-/// # Safety
-/// `memo` may be null or valid.
 pub unsafe fn sift_rs_two_memo_find(memo: *const CTwoSummaryMemo, sum_oid: u32) -> c_int {
     if memo.is_null() || sum_oid == 0 {
         return -1;
     }
-    // SAFETY: `memo` is valid.
     let m = unsafe { &*memo };
     let n = m.n.clamp(0, 32) as usize;
     for j in 0..n {
@@ -127,11 +85,6 @@ pub unsafe fn sift_rs_two_memo_find(memo: *const CTwoSummaryMemo, sum_oid: u32) 
     }
     -1
 }
-
-/// Inserts `(sum_oid, stored, read_cost)` into `TwoSummaryMemo` if space remains.
-///
-/// # Safety
-/// `memo` may be null or writable.
 pub unsafe fn sift_rs_two_memo_put(
     memo: *mut CTwoSummaryMemo,
     sum_oid: u32,
@@ -141,7 +94,6 @@ pub unsafe fn sift_rs_two_memo_put(
     if memo.is_null() || sum_oid == 0 {
         return;
     }
-    // SAFETY: `memo` is writable.
     let m = unsafe { &mut *memo };
     if m.n >= 0 && (m.n as usize) < 32 {
         let i = m.n as usize;
@@ -151,7 +103,6 @@ pub unsafe fn sift_rs_two_memo_put(
         m.n += 1;
     }
 }
-
 pub fn sift_rs_two_arm_stored_blend(
     stored: f64,
     stored_read_cost: f64,
@@ -160,11 +111,6 @@ pub fn sift_rs_two_arm_stored_blend(
 ) -> f64 {
     two_arm_stored_blend(stored, stored_read_cost, stream_cost, children_cost)
 }
-
-/// Computes scope arm `(fold_cells, total_cost)`.
-///
-/// # Safety
-/// `fold_cells_out` must be writable when non-null.
 pub unsafe fn sift_rs_two_arm_scope_cost(
     arm_rows: f64,
     stored: f64,
@@ -173,11 +119,9 @@ pub unsafe fn sift_rs_two_arm_scope_cost(
     fold_cells_out: *mut f64,
 ) -> f64 {
     let (fc, cost) = two_arm_scope_cost(arm_rows, stored, read_cost, stream_cost);
-    // SAFETY: caller guarantees `fold_cells_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
     cost
 }
-
 pub fn sift_rs_two_arm_stored_fallback_cost(
     cp_total_cost: f64,
     cp_rows: f64,
@@ -186,13 +130,9 @@ pub fn sift_rs_two_arm_stored_fallback_cost(
 ) -> f64 {
     two_arm_stored_fallback_cost(cp_total_cost, cp_rows, cpu_tuple_cost, stored)
 }
-
 pub fn sift_rs_two_arm_raw_cost(cp_total_cost: f64, cp_rows: f64, cpu_tuple_cost: f64) -> f64 {
     two_arm_raw_cost(cp_total_cost, cp_rows, cpu_tuple_cost)
 }
-
-/// Accumulates one arm's `SiftAggScanStats` into `SiftAggExplainStats` (`sift_two_explain_arms`).
-///
 pub fn sift_rs_two_accum_arm_stats(ex: &mut CSiftAggExplainStats, st: &CSiftAggScanStats) {
     let (e, s) = (&mut *ex, &*st);
     e.grans_scanned = e.grans_scanned.wrapping_add(s.grans);
@@ -211,13 +151,7 @@ pub fn sift_rs_two_accum_arm_stats(ex: &mut CSiftAggExplainStats, st: &CSiftAggS
     e.grans_reread = e.grans_reread.wrapping_add(s.grans_reread);
     e.sparse_decodes = e.sparse_decodes.wrapping_add(s.sparse_decodes);
 }
-
-/// Checks whether `SiftAggExplainStats` has any non-zero explain fields (`sift_two_explain_arms`).
-///
-/// # Safety
-/// `ex` must be valid.
 pub unsafe fn sift_rs_two_explain_has_stats(ex: *const CSiftAggExplainStats) -> bool {
-    // SAFETY: `ex` is null or valid.
     unsafe { ex.as_ref() }.is_some_and(|e| {
         two_explain_has_nonzero(
             e.grans_scanned,
@@ -233,11 +167,6 @@ pub unsafe fn sift_rs_two_explain_has_stats(ex: *const CSiftAggExplainStats) -> 
         )
     })
 }
-
-/// Bipartite matcher for `star_filter_dims_compatible` (`src/agg/two/exec_join.c`).
-///
-/// # Safety
-/// `x` and `y` must be valid `SiftAggExt`; `compat_cb` compares `(d, j)`.
 pub unsafe fn sift_rs_two_star_dims_compat(
     x: *const CSiftAggExt,
     y: *const CSiftAggExt,
@@ -246,63 +175,57 @@ pub unsafe fn sift_rs_two_star_dims_compat(
     cb_ctx: *mut c_void,
     compat_cb: DimCompatCb,
 ) -> bool {
-    if x.is_null() || y.is_null() {
-        return false;
-    }
-    // SAFETY: `x` and `y` are valid `SiftAggExt`.
-    let (xe, ye) = unsafe { (&*x, &*y) };
-    let nx = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
-    let ny = ye.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
-    if (npa as usize) < nx || (npb as usize) < ny {
-        return false;
-    }
-    let xm: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
-    let ym: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| ye.dim[i].mode);
-    if two_ext_preserves_any_dim(&xm[..nx]) || two_ext_preserves_any_dim(&ym[..ny]) {
-        return false;
-    }
-    let mut matched = 0u32;
-    for d in 0..nx {
-        if star_keeps_fact(xe.dim[d].mode) {
-            continue;
-        }
-        if !xe.on[d].is_null() {
+    unsafe {
+        if x.is_null() || y.is_null() {
             return false;
         }
-        let mut found = false;
+        let (xe, ye) = (&*x, &*y);
+        let nx = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
+        let ny = ye.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
+        if (npa as usize) < nx || (npb as usize) < ny {
+            return false;
+        }
+        let xm: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
+        let ym: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| ye.dim[i].mode);
+        if two_ext_preserves_any_dim(&xm[..nx]) || two_ext_preserves_any_dim(&ym[..ny]) {
+            return false;
+        }
+        let mut matched = 0u32;
+        for d in 0..nx {
+            if star_keeps_fact(xe.dim[d].mode) {
+                continue;
+            }
+            if !xe.on[d].is_null() {
+                return false;
+            }
+            let mut found = false;
+            for j in 0..ny {
+                if ((matched >> j) & 1) != 0 || !ye.on[j].is_null() {
+                    continue;
+                }
+                if !(compat_cb(cb_ctx, d as c_int, j as c_int)) {
+                    continue;
+                }
+                matched |= 1u32 << j;
+                found = true;
+                break;
+            }
+            if !found {
+                return false;
+            }
+        }
         for j in 0..ny {
-            if ((matched >> j) & 1) != 0 || !ye.on[j].is_null() {
-                continue;
+            if !star_keeps_fact(ye.dim[j].mode) && ((matched >> j) & 1) == 0 {
+                return false;
             }
-            // SAFETY: invokes C `xdim_keys_match && same_star_dim_plan` callback.
-            if !unsafe { compat_cb(cb_ctx, d as c_int, j as c_int) } {
-                continue;
-            }
-            matched |= 1u32 << j;
-            found = true;
-            break;
         }
-        if !found {
-            return false;
-        }
+        true
     }
-    for j in 0..ny {
-        if !star_keeps_fact(ye.dim[j].mode) && ((matched >> j) & 1) == 0 {
-            return false;
-        }
-    }
-    true
 }
-
-/// Maps comparison op name to `SiftTwoBinOp` (`two_bin_op_of` in `src/agg/unnest/cells_two.c`).
-///
-/// # Safety
-/// `name` must be NUL-terminated when non-null; `op_out` must be writable.
 pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, swapped: bool, op_out: &mut u8) -> bool {
     if name.is_null() {
         return false;
     }
-    // SAFETY: `name` is a valid C string and `op_out` is writable.
     let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
     let Some(op) = two_bin_op_of_name(bytes, swapped) else {
         return false;
@@ -310,11 +233,6 @@ pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, swapped: bool, op_out: 
     *op_out = op;
     true
 }
-
-/// Checks `is_mapped_pres_rcol` (`src/agg/unnest/cells_two_dead.c`).
-///
-/// # Safety
-/// `x` must point to a valid `SiftAggExt`.
 pub unsafe fn sift_rs_two_is_mapped_pres_rcol(x: *const CSiftAggExt, rcol: c_int) -> bool {
     use crate::consts::SIFT_AGG_XFLAG_VATT;
     use crate::consts::SIFT_AGG_XTESTS;
@@ -323,7 +241,6 @@ pub unsafe fn sift_rs_two_is_mapped_pres_rcol(x: *const CSiftAggExt, rcol: c_int
     if x.is_null() || rcol < 0 {
         return false;
     }
-    // SAFETY: `x` is valid.
     let xe = unsafe { &*x };
     if rcol >= xe.nrcol {
         return false;
@@ -341,11 +258,6 @@ pub unsafe fn sift_rs_two_is_mapped_pres_rcol(x: *const CSiftAggExt, rcol: c_int
         && !c.jint
         && !is_flag
 }
-
-/// Computes `mapping_entity_dim` (`src/agg/unnest/cells_two_dead.c`).
-///
-/// # Safety
-/// `keys` must cover `SIFT_STAR_MAX_KEYS` `SiftAggCol` entries.
 pub unsafe fn sift_rs_two_mapping_entity_dim(
     key_mask: u32,
     keys: *const crate::shared::exec_vexpr_expr_str::CSiftAggCol,
@@ -354,22 +266,15 @@ pub unsafe fn sift_rs_two_mapping_entity_dim(
     if keys.is_null() {
         return -1;
     }
-    // SAFETY: `keys` covers `SIFT_STAR_MAX_KEYS` entries.
     let ks = unsafe { slice::from_raw_parts(keys, SIFT_STAR_MAX_KEYS) };
     let srcs: [u32; SIFT_STAR_MAX_KEYS] = core::array::from_fn(|i| ks[i].src);
     let kdims: [i32; SIFT_STAR_MAX_KEYS] = core::array::from_fn(|i| ks[i].dim);
     two_mapping_entity_dim(key_mask, &srcs, &kdims, SIFT_STAR_MAX_DIMS as i32, dims)
 }
-
-/// Returns the summary OID of a two-level arm (`arm_summary_oid` in `src/agg/two/disjoint.c`).
-///
-/// # Safety
-/// `ispec` must point to a valid `SiftAggSpec`.
 pub unsafe fn sift_rs_two_arm_summary_oid(ispec: *const CSiftAggSpec) -> u32 {
     if ispec.is_null() {
         return 0;
     }
-    // SAFETY: `ispec` is valid; when `route` is non-null its first two fields are `(summary_oid: u32, ord: i32, keys: *mut c_void)`.
     unsafe {
         let sp = &*ispec;
         if !sp.route.is_null() {
@@ -393,11 +298,6 @@ pub unsafe fn sift_rs_two_arm_summary_oid(ispec: *const CSiftAggSpec) -> u32 {
         0
     }
 }
-
-/// Direct C-ABI export of `sift_two_xdim_keys_match` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// `xd` and `yd` must point to valid `SiftAggXDim` structs.
 pub unsafe fn sift_two_xdim_keys_match(
     xd: *const CSiftAggXDim,
     yd: *const CSiftAggXDim,
@@ -406,10 +306,8 @@ pub unsafe fn sift_two_xdim_keys_match(
     if xd.is_null() || yd.is_null() {
         return false;
     }
-    // SAFETY: `xd` and `yd` are valid `SiftAggXDim` structs.
     unsafe {
-        let a = &*xd;
-        let b = &*yd;
+        let (a, b) = (&*xd, &*yd);
         sift_rs_two_xdim_keys_match(
             a.mode,
             b.mode,
@@ -430,11 +328,6 @@ pub unsafe fn sift_two_xdim_keys_match(
         )
     }
 }
-
-/// Checks `two_inner_ok` spec header flags (`src/agg/unnest/cells_two.c`).
-///
-/// # Safety
-/// `inner` must point to a valid `SiftAggSpec`.
 pub unsafe fn sift_rs_two_inner_header_ok(
     inner: *const CSiftAggSpec,
     allow_vqual: bool,
@@ -444,7 +337,6 @@ pub unsafe fn sift_rs_two_inner_header_ok(
     if inner.is_null() {
         return false;
     }
-    // SAFETY: `inner` is valid.
     let sp = unsafe { &*inner };
     two_inner_spec_header_ok(
         allow_ext,
@@ -467,17 +359,11 @@ pub unsafe fn sift_rs_two_inner_header_ok(
         !sp.indexqual.is_null(),
     )
 }
-
-/// Checks element columns loop in `two_inner_ok` (`src/agg/unnest/cells_two.c`).
-///
-/// # Safety
-/// `x` must point to a valid `SiftAggExt`.
 pub unsafe fn sift_rs_two_elem_cols_ok(x: *const CSiftAggExt) -> bool {
     use crate::consts::SIFT_AGG_ORD_LEAF;
     if x.is_null() {
         return false;
     }
-    // SAFETY: `x` is valid.
     unsafe {
         let xe = &*x;
         let nc = xe.elem.ncols.clamp(0, 64) as usize;
@@ -492,11 +378,6 @@ pub unsafe fn sift_rs_two_elem_cols_ok(x: *const CSiftAggExt) -> bool {
         true
     }
 }
-
-/// Checks `plan_two_cells` outer/inner header flags (`src/agg/unnest/cells_two.c`).
-///
-/// # Safety
-/// `outer` and `inner` must point to valid `SiftAggSpec`.
 pub unsafe fn sift_rs_two_plan_header_ok(
     outer: *const CSiftAggSpec,
     inner: *const CSiftAggSpec,
@@ -505,7 +386,6 @@ pub unsafe fn sift_rs_two_plan_header_ok(
     if outer.is_null() || inner.is_null() {
         return false;
     }
-    // SAFETY: `outer` and `inner` are valid.
     let (o, i) = unsafe { (&*outer, &*inner) };
     two_plan_header_ok(
         allow_ext,
@@ -521,11 +401,6 @@ pub unsafe fn sift_rs_two_plan_header_ok(
         o.lock_k as i32,
     )
 }
-
-/// Maps an outer `AVG`/`SUM`/`MIN`/`MAX` over an inner element aggregate (`two_map_agg`).
-///
-/// # Safety
-/// `oa`, `ia`, `src_out`, and `ecol_out` must be valid pointers.
 pub unsafe fn sift_rs_two_map_inner_elem_agg(
     oa: *const CSiftAggCall,
     ia: *const CSiftAggCall,
@@ -535,7 +410,6 @@ pub unsafe fn sift_rs_two_map_inner_elem_agg(
     if oa.is_null() || ia.is_null() {
         return false;
     }
-    // SAFETY: `oa` and `ia` are valid.
     let (o, i) = unsafe { (&*oa, &*ia) };
     let (src, ecol) = two_map_inner_elem_agg(
         o.kind,
@@ -552,11 +426,6 @@ pub unsafe fn sift_rs_two_map_inner_elem_agg(
     *ecol_out = ecol;
     true
 }
-
-/// Computes `covers_all` in `plan_two_cells` (`src/agg/unnest/cells_two.c`).
-///
-/// # Safety
-/// `lookup_group_pay` and `outer_lookup_pay` must cover `SIFT_STAR_MAX_DIMS` when non-null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_covers_all(
     inner_elem: u64,
@@ -570,7 +439,6 @@ pub unsafe fn sift_rs_two_covers_all(
     lookup_group_pay: *const u32,
     outer_lookup_pay: *const u32,
 ) -> bool {
-    // SAFETY: pointers are either null or cover `SIFT_STAR_MAX_DIMS` elements.
     let (gp, op) = unsafe {
         (
             opt_slice(lookup_group_pay, SIFT_STAR_MAX_DIMS),
@@ -590,26 +458,15 @@ pub unsafe fn sift_rs_two_covers_all(
         op,
     )
 }
-
-/// Checks whether any dimension in `x` guards `d` (`sift_two_arm_star_open`).
-///
-/// # Safety
-/// `x` must point to a valid `SiftAggExt`.
 pub unsafe extern "C" fn sift_rs_two_guard_blocks_dim(x: *const CSiftAggExt, d: c_int) -> bool {
     if x.is_null() || d < 0 {
         return false;
     }
-    // SAFETY: `x` is valid.
     let xe = unsafe { &*x };
     let nd = xe.ndims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize;
     let guards: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].guard_dims);
     two_guard_blocks_dim(&guards[..nd], d)
 }
-
-/// Checks whether `x` and `y` have matching star dim keys (`cohort_star_shareable`).
-///
-/// # Safety
-/// `x` and `y` must be valid `SiftAggExt`.
 pub unsafe extern "C" fn sift_rs_two_cohort_xdims_match(
     x: *const CSiftAggExt,
     y: *const CSiftAggExt,
@@ -617,7 +474,6 @@ pub unsafe extern "C" fn sift_rs_two_cohort_xdims_match(
     if x.is_null() || y.is_null() {
         return false;
     }
-    // SAFETY: `x` and `y` are valid `SiftAggExt`.
     unsafe {
         let (xe, ye) = (&*x, &*y);
         if xe.ndims != ye.ndims || xe.ndims < 0 {
@@ -632,11 +488,6 @@ pub unsafe extern "C" fn sift_rs_two_cohort_xdims_match(
         true
     }
 }
-
-/// Updates `SiftAggExplainStats` with one group's spill/memory stats (`two_add_group_stats`).
-///
-/// # Safety
-/// `ex` must point to a valid `SiftAggExplainStats`.
 pub unsafe fn sift_rs_two_add_group_stats(
     ex: *mut CSiftAggExplainStats,
     puts: u64,
@@ -649,7 +500,6 @@ pub unsafe fn sift_rs_two_add_group_stats(
     if ex.is_null() {
         return;
     }
-    // SAFETY: `ex` is writable.
     let e = unsafe { &mut *ex };
     e.spill_count = e.spill_count.wrapping_add(puts);
     e.spill_bytes = e.spill_bytes.wrapping_add(bytes);

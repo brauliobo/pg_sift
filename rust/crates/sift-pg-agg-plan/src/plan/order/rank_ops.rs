@@ -1,12 +1,3 @@
-//! C-ABI entrypoints for `Sift Sort` (`RankState`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
-
-use sift_abi::{HostSlot, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus};
-use sift_planner::sort_layout::RANK_MAX_KEYS;
-
 use super::bsort::sift_bsort_end;
 use super::bsort_cursor::sift_rs_bsort_get_slot;
 use super::rank::{
@@ -14,9 +5,12 @@ use super::rank::{
     sift_apc_rank_clear_slot, sift_apc_rank_store_tuple,
 };
 use crate::hooks::{explain_group, explain_int, explain_text, explain_uint};
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::{HostSlot, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
-
+use sift_planner::sort_layout::RANK_MAX_KEYS;
 #[repr(C)]
 #[derive(Default)]
 struct RankInputs {
@@ -30,7 +24,6 @@ struct RankInputs {
     random: bool,
     nkeys: c_int,
 }
-
 unsafe extern "C" {
     fn sift_rank_begin_pg(
         node: *mut c_void,
@@ -62,11 +55,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
-/// Allocates a Rust `RankState` handle for `Sift Sort`.
-///
-/// # Safety
-/// `keys_init` must point to `nkeys` valid `CRankKeyInit` entries.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_rank_new(
     pcxt: *mut c_void,
@@ -80,7 +68,6 @@ pub unsafe fn sift_rs_rank_new(
     nkeys: c_int,
     keys_init: *const CRankKeyInit,
 ) -> *mut RankState {
-    // SAFETY: caller guarantees `keys_init` has `nkeys` items.
     let init_slice = unsafe { slice::from_raw_parts(keys_init, nkeys as usize) };
     let mut keys = Vec::with_capacity(init_slice.len());
     for ki in init_slice {
@@ -143,29 +130,17 @@ pub unsafe fn sift_rs_rank_new(
         mem: 0,
     }))
 }
-
-/// Drops a `RankState` handle (called by PG `MemoryContextCallback` or `rank_end`).
-///
-/// # Safety
-/// `ptr` must be null or returned by `sift_rs_rank_new` and not yet dropped.
 pub unsafe extern "C" fn sift_rs_rank_drop(ptr: *mut c_void) {
     if ptr.is_null() {
         return;
     }
-    // SAFETY: reclaims ownership of `Box<RankState>`.
     let _ = unsafe { Box::from_raw(ptr.cast::<RankState>()) };
 }
-
-/// Executes one step of `Sift Sort` (`rank_exec`).
-///
-/// # Safety
-/// `st` and `err` must be valid.
 pub unsafe fn sift_rs_rank_exec(
     st: *mut RankState,
     forward: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ex = &mut *st;
         if !ex.done {
@@ -204,35 +179,24 @@ pub unsafe fn sift_rs_rank_exec(
         SiftStatus::Ok
     }
 }
-
-/// Ends `RankState`'s child `SiftBlockSort` if active.
-///
-/// # Safety
-/// `st` may be null or valid.
 pub unsafe fn sift_rs_rank_end_bsort(st: *mut RankState) {
-    if st.is_null() {
-        return;
-    }
-    // SAFETY: `st` is valid.
-    let ex = unsafe { &mut *st };
-    if !ex.ts.is_null() {
-        // SAFETY: ends fallback block sort.
-        unsafe { sift_bsort_end(ex.ts) };
-        ex.ts = ptr::null_mut();
+    unsafe {
+        if st.is_null() {
+            return;
+        }
+        let ex = &mut *st;
+        if !ex.ts.is_null() {
+            sift_bsort_end(ex.ts);
+            ex.ts = ptr::null_mut();
+        }
     }
 }
-
-/// Handles `rank_rescan`: returns true if the already-sorted data was rewound in place.
-///
-/// # Safety
-/// `st`, `rewound_out`, and `err` must be valid.
 pub unsafe fn sift_rs_rank_rescan(
     st: *mut RankState,
     can_reuse: bool,
     rewound_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ex = &mut *st;
         if ex.done && ex.random && can_reuse {
@@ -256,37 +220,26 @@ pub unsafe fn sift_rs_rank_rescan(
         SiftStatus::Ok
     }
 }
-
-/// Marks current position in `Sift Sort`.
-///
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn sift_rs_rank_mark(st: *mut RankState) {
-    // SAFETY: `st` is valid.
-    let ex = unsafe { &mut *st };
-    if !ex.ts.is_null() {
-        // SAFETY: marks fallback block sort.
-        unsafe { super::bsort_cursor::sift_bsort_mark(ex.ts) };
+    unsafe {
+        let ex = &mut *st;
+        if !ex.ts.is_null() {
+            super::bsort_cursor::sift_bsort_mark(ex.ts);
+        }
+        ex.mark = ex.current;
+        ex.mark_eof = ex.eof;
     }
-    ex.mark = ex.current;
-    ex.mark_eof = ex.eof;
 }
-
-/// Restores marked position in `Sift Sort`.
-///
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn sift_rs_rank_restore(st: *mut RankState) {
-    // SAFETY: `st` is valid.
-    let ex = unsafe { &mut *st };
-    if !ex.ts.is_null() {
-        // SAFETY: restores fallback block sort.
-        unsafe { super::bsort_cursor::sift_bsort_restore(ex.ts) };
+    unsafe {
+        let ex = &mut *st;
+        if !ex.ts.is_null() {
+            super::bsort_cursor::sift_bsort_restore(ex.ts);
+        }
+        ex.current = ex.mark;
+        ex.eof = ex.mark_eof;
     }
-    ex.current = ex.mark;
-    ex.eof = ex.mark_eof;
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CRankExplainInfo {
     pub done: bool,
@@ -301,13 +254,7 @@ pub struct CRankExplainInfo {
     pub key_kind: [u32; RANK_MAX_KEYS],
     pub key_nd: [u32; RANK_MAX_KEYS],
 }
-
-/// Populates `EXPLAIN ANALYZE` stats snapshot for `Sift Sort`.
-///
-/// # Safety
-/// `st` and `out` must be valid.
 pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: &mut CRankExplainInfo) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ex = &*st;
         let mut info = CRankExplainInfo {
@@ -338,20 +285,12 @@ pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: &mut CRankExp
         *out = info;
     }
 }
-
-// ---- Sift Sort CustomExecMethods Direct Rust Entrypoints ----
-
-/// `BeginCustomScan` for `Sift Sort`.
-///
-/// # Safety
-/// `node` and `estate` must be valid PostgreSQL executor pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_begin(
     node: *mut c_void,
     estate: *mut PgExecutorState,
     eflags: c_int,
 ) {
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut init = [CRankKeyInit {
@@ -390,15 +329,9 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
         });
     }
 }
-
-/// `ExecCustomScan` for `Sift Sort`.
-///
-/// # Safety
-/// `node` must be a valid `RankPgState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut c_void) -> *mut c_void {
     let mut slot = ptr::null_mut();
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let forward = sift_rank_scan(node, &mut slot);
@@ -407,14 +340,8 @@ pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut c_void) -> *mut c_void {
     }
     slot.cast()
 }
-
-/// `EndCustomScan` for `Sift Sort`.
-///
-/// # Safety
-/// `node` must be a valid `RankPgState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut c_void) {
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_rank_end_bsort(sift_rank_state(node).cast());
@@ -422,14 +349,8 @@ pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut c_void) {
         });
     }
 }
-
-/// `ReScanCustomScan` for `Sift Sort`.
-///
-/// # Safety
-/// `node` must be a valid `RankPgState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut c_void) {
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut reuse = false;
@@ -448,37 +369,22 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut c_void) {
         });
     }
 }
-
-/// `MarkPosCustomScan` for `Sift Sort`.
-///
-/// # Safety
-/// `node` must be a valid `RankPgState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut c_void) {
-    // SAFETY: reads `pg->rs` and delegates to `sift_rs_rank_mark`.
     unsafe { sift_rs_rank_mark(sift_rank_state(node).cast()) };
 }
-
-/// `RestrPosCustomScan` for `Sift Sort`.
-///
-/// # Safety
-/// `node` must be a valid `RankPgState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut c_void) {
-    // SAFETY: reads `pg->rs` and delegates to `sift_rs_rank_restore`.
     unsafe { sift_rs_rank_restore(sift_rank_state(node).cast()) };
 }
-
 unsafe fn rank_explain_inner(
     node: *mut c_void,
     ancestors: *mut c_void,
     es: *mut PgExplainState,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut analyze = false;
-        let mut text_fmt = false;
+        let (mut analyze, mut text_fmt) = (false, false);
         st_try!(sift_rank_explain_keys(
             node,
             ancestors,
@@ -515,7 +421,6 @@ unsafe fn rank_explain_inner(
             } else {
                 c"distinct values"
             };
-
             st_try!(explain_text(es, c"Sort Method".as_ptr(), m.as_ptr(), eb));
             st_try!(explain_text(
                 es,
@@ -608,7 +513,6 @@ unsafe fn rank_explain_inner(
             }
             st_try!(explain_group(false, es, grp, grp, true, eb));
         }
-
         explain_int(
             es,
             c"Sort Memory".as_ptr(),
@@ -618,18 +522,12 @@ unsafe fn rank_explain_inner(
         )
     }
 }
-
-/// `ExplainCustomScan` for `Sift Sort`.
-///
-/// # Safety
-/// `node`, `ancestors`, and `es` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_explain(
     node: *mut c_void,
     ancestors: *mut c_void,
     es: *mut PgExplainState,
 ) {
-    // SAFETY: `rank_explain_inner` drops all `String` locals before returning to `tgv_pg_rs_call`.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             rank_explain_inner(node, ancestors, es, eb)

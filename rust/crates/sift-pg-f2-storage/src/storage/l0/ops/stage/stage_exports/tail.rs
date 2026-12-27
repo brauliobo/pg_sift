@@ -1,9 +1,4 @@
-//! Split submodule of `stage_exports`.
-
 use super::*;
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_stage_add_batch(
     rel: *mut sift_abi::HostRel,
@@ -16,7 +11,6 @@ pub unsafe extern "C" fn sift_r3_stage_add_batch(
     elem: *const *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -51,9 +45,6 @@ pub unsafe extern "C" fn sift_r3_stage_add_batch(
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_stage_delete(
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
@@ -66,9 +57,6 @@ pub unsafe extern "C" fn sift_r3_stage_delete(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_stage_delete_update(
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
@@ -82,9 +70,6 @@ pub unsafe extern "C" fn sift_r3_stage_delete_update(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_delete_spec_abort(
     st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
@@ -98,15 +83,11 @@ pub unsafe fn sift_r3_stage_delete_spec_abort(
     };
     add_delete_impl(st, key, tid, 0, by, false)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_cancel_tid(
     st: *mut sift_abi::HostTransactionStage,
     tid: u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if *st_total_rows_mut(st) == 0 || tid < *st_tid_min_mut(st) || tid > *st_tid_max_mut(st) {
             *out = false;
@@ -159,9 +140,6 @@ pub unsafe fn sift_r3_stage_cancel_tid(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_find_insert(
     rel: *mut sift_abi::HostRel,
     tid: u64,
@@ -169,7 +147,6 @@ pub unsafe fn sift_r3_stage_find_insert(
     cmin: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = stage_of(rel);
         if st.is_null()
@@ -186,24 +163,18 @@ pub unsafe fn sift_r3_stage_find_insert(
             return Ok(());
         };
         let rb = (*(*st_parts_slot(st)).add(pidx as usize)).rb;
-
         *xmin = *rb_xmin(rb).add(ridx as usize);
         *cmin = *rb_cmin(rb).add(ridx as usize);
         *out = true;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_holds_in(
     rel: *mut sift_abi::HostRel,
     lo: u64,
     hi: u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = stage_of(rel);
         if st.is_null() {
@@ -253,16 +224,12 @@ pub unsafe fn sift_r3_stage_holds_in(
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_rows_among(
     rel: *mut sift_abi::HostRel,
     tids: *const u64,
     n: c_int,
     held: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = stage_of(rel);
         if st.is_null() || n == 0 || *st_total_rows_mut(st) == 0 {
@@ -294,9 +261,6 @@ pub unsafe fn sift_r3_stage_rows_among(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_stream_dead(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -304,20 +268,15 @@ pub unsafe fn sift_r3_stage_stream_dead(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_r3_stage_del_stream(stage_of(rel), snap, emit) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_dead(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
     n_out: *mut c_int,
     out: *mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *n_out = 0;
         *out = ptr::null_mut();
-
         let st = stage_of(rel);
         if st.is_null() {
             return Ok(());
@@ -335,29 +294,20 @@ pub unsafe fn sift_r3_stage_dead(
                 n += 1;
             }
         }
-
         core::slice::from_raw_parts_mut(dead, n).sort_unstable();
         *n_out = n as c_int;
         *out = dead;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_flush(rel: *mut sift_abi::HostRel) -> Result<(), sift_host::SiftError> {
     let st = stage_of(rel);
     if !st.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_stage_drain_updates(rel, st) }?;
         flush_stage_rows_impl(rel, st, false)?;
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_flush_host_pending(
     rel: *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
@@ -367,9 +317,6 @@ pub unsafe fn sift_r3_stage_flush_host_pending(
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_flush_with_deletes(
     rel: *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
@@ -379,26 +326,23 @@ pub unsafe fn sift_r3_stage_flush_with_deletes(
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_flush_all() -> Result<(), sift_host::SiftError> {
-    let list: Vec<*mut sift_abi::HostTransactionStage> = STAGES.with(|c| c.borrow().clone());
-    let mut eb = SiftErrBuf::zeroed();
-    for st in list {
-        let mut rel = ptr::null_mut();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_stg_stage_rel_open_try(st, &mut rel, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
+    unsafe {
+        let list: Vec<*mut sift_abi::HostTransactionStage> = STAGES.with(|c| c.borrow().clone());
+        let mut eb = SiftErrBuf::zeroed();
+        for st in list {
+            let mut rel = ptr::null_mut();
+            let rc = sift_r3_stg_stage_rel_open_try(st, &mut rel, &mut eb);
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            if rel.is_null() {
+                continue;
+            }
+            let res = flush_rows_and_deletes_impl(rel.cast(), st, false, true);
+            sift_r3_stg_rel_close(rel.cast());
+            res?;
         }
-        if rel.is_null() {
-            continue;
-        }
-        let res = flush_rows_and_deletes_impl(rel.cast(), st, false, true);
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_stg_rel_close(rel.cast()) };
-        res?;
+        Ok(())
     }
-    Ok(())
 }

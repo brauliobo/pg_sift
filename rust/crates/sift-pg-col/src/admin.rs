@@ -1,19 +1,10 @@
-//! Live C-ABI cutover for `src/col/{cache_stats,shmstatus,proj,ixscan}.c`.
-//!
-//! All argument validation, DSM display-name stripping, projection SQL assembly,
-//! and index-only scan state transitions live in Rust; PG catalog, parser, lock,
-//! tuplestore, and visibility-map operations go through `SIFT_HOST_TRY`-guarded
-//! hooks.
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
-use sift_pg_base::host_result;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
+use sift_pg_base::host_result;
 use sift_pg_core::c::sift_host_free;
-
 const SIFT_DSM_NAME_LEN: usize = 40;
 const NOTES_MAX: usize = 24;
 const NOTE_REASON_LEN: usize = 200;
@@ -35,7 +26,6 @@ pub struct CR3CacheRow {
     pub standby: bool,
     pub standby_bypassed: u64,
 }
-
 /// C-ABI mirror of `ShmNote` from `src/col/shmstatus.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -43,7 +33,6 @@ pub struct CR3ShmNote {
     pub name: [u8; SIFT_DSM_NAME_LEN],
     pub reason: [u8; NOTE_REASON_LEN],
 }
-
 /// C-ABI mirror of `SiftIxScan` in `src/col/pg.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,9 +50,7 @@ pub struct CSiftIxScan {
     pub islot: *mut c_void,
     pub vmbuf: c_int,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftIxScan>() == 80);
-
 use crate::{
     am::relation_access::sift_r3_cache_kind_next, am::relation_access::sift_r3_cache_stats_init,
     am::relation_access::sift_r3_cache_stats_put, am::relation_access::sift_r3_ix_att_pos_pg,
@@ -80,18 +67,10 @@ use crate::{
     am::relation_access::sift_r3_require_stats_reader, am::relation_access::sift_r3_shm_notes_copy,
     am::relation_access::sift_r3_shm_put_row,
 };
-
-// =========================================================================
-// cache_stats
-// =========================================================================
-
-/// # Safety
-/// `fcinfo` is PG's `FunctionCallInfo`; `scope` is a valid NUL-terminated C string.
 pub unsafe fn sift_rs_cache_stats(
     fcinfo: *mut sift_abi::HostCallInfo,
     scope: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let scope_s = CStr::from_ptr(scope).to_string_lossy();
         let all = scope_s == "all";
@@ -139,15 +118,8 @@ pub unsafe fn sift_rs_cache_stats(
         Ok(())
     }
 }
-
-// =========================================================================
-// shmstatus
-// =========================================================================
-
-/// Strips layout version numbers (`sift_col_wbuf_arena_4_seg3` -> `sift_col_wbuf_arena_seg3`).
 fn display_name(table: &[u8]) -> Vec<u8> {
-    let mut i = 0usize;
-    while i < table.len() {
+    for i in 0usize..table.len() {
         if table[i] == b'_' && i + 1 < table.len() && table[i + 1].is_ascii_digit() {
             let mut q = i + 1;
             while q < table.len() && table[q].is_ascii_digit() {
@@ -162,25 +134,19 @@ fn display_name(table: &[u8]) -> Vec<u8> {
                 return out;
             }
         }
-        i += 1;
     }
     let mut out = Vec::with_capacity(table.len().min(SIFT_DSM_NAME_LEN - 1) + 1);
     out.extend_from_slice(&table[..table.len().min(SIFT_DSM_NAME_LEN - 1)]);
     out.push(0);
     out
 }
-
 fn cbytes_of(buf: &[u8]) -> &[u8] {
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     &buf[..end]
 }
-
-/// # Safety
-/// `fcinfo` is PG's `FunctionCallInfo`.
 pub unsafe fn sift_rs_shared_memory(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::host_result!(sift_r3_require_stats_reader(
             c"sift.shared_memory()".as_ptr()
@@ -210,7 +176,6 @@ pub unsafe fn sift_rs_shared_memory(
                     listed[j] = true;
                 }
             }
-
             sift_pg_base::host_result!(sift_r3_shm_put_row(
                 fcinfo,
                 dname.as_ptr().cast(),
@@ -225,7 +190,6 @@ pub unsafe fn sift_rs_shared_memory(
                 continue;
             }
             let dname = display_name(cbytes_of(&copy[j].name));
-
             host_result!(sift_r3_shm_put_row(
                 fcinfo,
                 dname.as_ptr().cast(),
@@ -238,30 +202,18 @@ pub unsafe fn sift_rs_shared_memory(
         Ok(())
     }
 }
-
-// =========================================================================
-// proj
-// =========================================================================
-
-/// # Safety
-/// `filter` is a valid NUL-terminated C string; `out` and `err` writable.
 pub unsafe fn sift_rs_col_projection_filter_served(
     heap_oid: u32,
     filter: *const c_char,
     index_oid: u32,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: runs PG relation/ACL/security-context/predicate proof under `SIFT_HOST_TRY`.
     let served = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_r3_proj_filter_served_pg(heap_oid, filter, index_oid, output, eb)
     })?;
     *out = served;
     Ok(())
 }
-
-/// # Safety
-/// `index_name` is a NUL-terminated C string; `leaves` holds `nleaves` C string pointers;
-/// `options` and `filter` are null or NUL-terminated C strings; `out_sql` and `err` writable.
 pub unsafe fn sift_rs_col_projection_index_sql(
     index_name: *const c_char,
     source_oid: u32,
@@ -273,7 +225,6 @@ pub unsafe fn sift_rs_col_projection_index_sql(
     out_sql: *mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut eb = SiftErrBuf::zeroed();
@@ -282,12 +233,10 @@ pub unsafe fn sift_rs_col_projection_index_sql(
             })?;
             let qname_s = CStr::from_ptr(qname).to_string_lossy().into_owned();
             sift_host_free(qname);
-
             let qidx = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                 sift_r3_proj_quote_ident(index_name, output, eb)
             })?;
             let qidx_s = CStr::from_ptr(qidx).to_string_lossy().into_owned();
-
             let mut sql = String::with_capacity(128);
             sql.push_str("CREATE INDEX ");
             if concurrently {
@@ -297,7 +246,6 @@ pub unsafe fn sift_rs_col_projection_index_sql(
             sql.push_str(" ON ");
             sql.push_str(&qname_s);
             sql.push_str(" USING sift_col (");
-
             for (i, &lp) in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize)
                 .iter()
                 .enumerate()
@@ -308,7 +256,6 @@ pub unsafe fn sift_rs_col_projection_index_sql(
                     CStr::from_ptr(lp).to_str().unwrap_or("")
                 };
                 let probe = format!("CREATE INDEX ON t USING sift_col ({leaf})\0");
-
                 sift_pg_base::host_result!(sift_r3_proj_validate_stmt(
                     probe.as_ptr().cast(),
                     1,
@@ -333,7 +280,6 @@ pub unsafe fn sift_rs_col_projection_index_sql(
                 sql.push_str(&flt_s);
             }
             sql.push('\0');
-
             host_result!(sift_r3_proj_validate_stmt(
                 sql.as_ptr().cast(),
                 nleaves,
@@ -355,38 +301,26 @@ pub unsafe fn sift_rs_col_projection_index_sql(
                     &eb,
                 ));
             }
-
             ptr::copy_nonoverlapping(sql.as_ptr().cast(), dst, sql.len());
             *out_sql = dst;
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
-// =========================================================================
-// ixscan
-// =========================================================================
-
-/// # Safety
-/// `ix` is a valid PG `Relation`; `out` writable.
 pub unsafe fn sift_rs_ix_att_pos(
     ix: *mut c_void,
     att: i16,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    if att <= 0 {
-        // SAFETY: `out` is writable.
-        unsafe { *out = 0 };
-        return Ok(());
+    unsafe {
+        if att <= 0 {
+            *out = 0;
+            return Ok(());
+        }
+        host_result!(sift_r3_ix_att_pos_pg(ix, att, out))
     }
-    // SAFETY: probes `ix->rd_index` and `index_can_return` under `SIFT_HOST_TRY`.
-    unsafe { host_result!(sift_r3_ix_att_pos_pg(ix, att, out)) }
 }
-
-/// # Safety
-/// `s`, `rel`, `ix`, `snap` are valid; `atts` holds `natts` elements when `natts > 0`.
 pub unsafe fn sift_rs_ixscan_init(
     s: *mut CSiftIxScan,
     rel: *mut HostRel,
@@ -396,7 +330,6 @@ pub unsafe fn sift_rs_ixscan_init(
     atts: *const i16,
     natts: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: initializes `SiftIxScan` and checks index-only scan eligibility.
     unsafe {
         *s = CSiftIxScan {
             rel,
@@ -427,19 +360,13 @@ pub unsafe fn sift_rs_ixscan_init(
     }
     Ok(())
 }
-
-/// # Safety
-/// `s` initialized; `keys` valid `ScanKey` array.
 pub unsafe fn sift_rs_ixscan_rescan(
     s: *mut CSiftIxScan,
     keys: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: opens scan/slots on first call and calls `index_rescan`.
     unsafe { host_result!(sift_r3_ixscan_open_and_rescan(s, keys)) }
 }
-
 unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !(*s).ios {
             let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -474,22 +401,16 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
         }
     }
 }
-
-/// # Safety
-/// `s` initialized; `slot_out` writable.
 pub unsafe fn sift_rs_ixscan_next_slot(
     s: *mut CSiftIxScan,
     slot_out: *mut *mut sift_abi::HostSlot,
 ) -> Result<(), SiftError> {
-    // SAFETY: `s` is initialized.
-    let slot = unsafe { ixscan_next_slot_impl(s)? };
-    // SAFETY: `slot_out` is writable.
-    unsafe { *slot_out = slot.cast() };
-    Ok(())
+    unsafe {
+        let slot = ixscan_next_slot_impl(s)?;
+        *slot_out = slot.cast();
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `s` initialized; output pointers writable.
 pub unsafe fn sift_rs_ixscan_next(
     s: *mut CSiftIxScan,
     a: *mut usize,
@@ -498,14 +419,12 @@ pub unsafe fn sift_rs_ixscan_next(
     nb: *mut bool,
     found_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let slot = ixscan_next_slot_impl(s)?;
         if slot.is_null() {
             *found_out = false;
             return Ok(());
         }
-
         sift_pg_base::host_result!(sift_r3_ixscan_slot_pair(
             slot.cast(),
             (*s).att[0],
@@ -519,10 +438,6 @@ pub unsafe fn sift_rs_ixscan_next(
         Ok(())
     }
 }
-
-/// # Safety
-/// `s` initialized.
 pub unsafe fn sift_rs_ixscan_end(s: *mut CSiftIxScan) -> Result<(), SiftError> {
-    // SAFETY: releases VM buffer, drops slots, and ends index scan.
     unsafe { host_result!(sift_r3_ixscan_end_pg(s)) }
 }

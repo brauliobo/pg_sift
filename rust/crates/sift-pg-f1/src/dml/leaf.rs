@@ -1,19 +1,13 @@
-//! Format 1 table PG leaf op/query constants (`200..399`) and shared C-ABI
-//! structs used across `f1_am_slot`, `f1_core_ops`, `f1_aux_bulk`, `f1_gscan_exec`,
-//! `f1_reader_exec`, `f1_scan_exec`, `f1_seg_layout`, `f1_load_exec`, `f1_vac_exec`.
-
-use core::ffi::{c_char, c_int, c_void};
-pub(crate) use sift_col_api::format::SIFT_COL_UNIT_MAX_ROWS;
-pub(crate) use sift_f1_store::enc::SIFT_TBL_MAX_WBUF_PAGES;
-
 pub(crate) use crate::abi::consts::{
     SIFT_COL_MAX_COLS, SIFT_DIR_POLICY_MAX, SIFT_PAGEMASK_WORDS, SIFT_PT_WBUFDATA,
 };
+pub(crate) use crate::dml::core_orch::SIFT_SB_PAGES;
+use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 pub(crate) use sift_abi::pg::BLCKSZ;
-
-pub(crate) use crate::dml::core_orch::SIFT_SB_PAGES;
+pub(crate) use sift_col_api::format::SIFT_COL_UNIT_MAX_ROWS;
+pub(crate) use sift_f1_store::enc::SIFT_TBL_MAX_WBUF_PAGES;
 pub(crate) const SIFT_TBL_VBLOCKS_SB: u32 = SIFT_SB_PAGES;
 pub(crate) const SIFT_TBL_MAX_OFF: u32 = 291;
 pub(crate) use crate::consts::SIFT_COL_IDXPAD;
@@ -70,7 +64,6 @@ pub(crate) const DEFRAG_RELOCATE_BYTES: u64 = 32 << 20;
 pub(crate) const DEFRAG_TRIES: c_int = 20;
 pub(crate) const DEFRAG_IDLE_TRIES: c_int = 3;
 pub(crate) use crate::consts::{SIFT_SRC_CAL, SIFT_SRC_MAX_RDIMS, SIFT_SRC_PAD};
-
 /// C-ABI `SiftTblRec` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -83,7 +76,6 @@ pub struct CSiftTblRec {
     pub aux: u32,
     pub token: u32,
 }
-
 /// C-ABI `SiftTblSeg` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,7 +88,6 @@ pub struct CSiftTblSeg {
     pub npages: u32,
     pub page: [u32; SIFT_TBL_MAX_WBUF_PAGES],
 }
-
 impl Default for CSiftTblSeg {
     fn default() -> Self {
         Self {
@@ -110,9 +101,7 @@ impl Default for CSiftTblSeg {
         }
     }
 }
-
 pub use crate::dml::scan::reader::CSiftTblScanSeg;
-
 /// C-ABI `SiftTblKeyState` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -124,7 +113,6 @@ pub struct CSiftTblKeyState {
     pub units_per_key: f64,
     pub out_of_order_pct: f64,
 }
-
 /// C-ABI `SiftTblMaintain` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -137,9 +125,7 @@ pub struct CSiftTblMaintain {
     pub blocks_before: u32,
     pub blocks_after: u32,
 }
-
 pub use crate::abi::sift_types::CSiftTblScanState;
-
 /// C-ABI `SiftTblAbortScan` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -147,7 +133,6 @@ pub struct CSiftTblAbortScan {
     pub seg: c_int,
     pub unit: u32,
 }
-
 /// C-ABI `SiftTblKeyRuns` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -157,8 +142,6 @@ pub struct CSiftTblKeyRuns {
     pub cap: c_int,
     pub run: *mut [u64; 2],
 }
-
-/// C-ABI `SiftTblLayout`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblLayout {
@@ -171,8 +154,6 @@ pub struct CSiftTblLayout {
     pub shred: *mut c_void,
     pub first: *mut c_int,
 }
-
-/// C-ABI `SealWriter`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSealWriter {
@@ -188,7 +169,6 @@ pub struct CSealWriter {
     pub _pad: u32,
     pub budget: usize,
 }
-
 impl Default for CSealWriter {
     fn default() -> Self {
         Self {
@@ -206,19 +186,15 @@ impl Default for CSealWriter {
         }
     }
 }
-
 #[inline]
 pub(crate) fn tid_key(tid: CItemPointerData) -> u64 {
     (u64::from(tid.block()) << 16) | u64::from(tid.ip_posid)
 }
-
 #[inline]
 pub(crate) fn key_tid(key: u64) -> CItemPointerData {
     CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16)
 }
-
 /* ---- Format 1 non-throwing query codes (`200..299`) ---- */
-
 pub(crate) const Q_F1_XID_OP: u32 = 200;
 pub(crate) const Q_F1_SNAP_OP: u32 = 201;
 pub(crate) const Q_F1_REL_FIELDS: u32 = 202;
@@ -230,7 +206,6 @@ pub(crate) const Q_F1_LOAD_FIELDS: u32 = 213;
 pub(crate) const Q_F1_VAC_FIELDS: u32 = 214;
 pub(crate) const Q_F1_SERIAL_CONFLICT: u32 = 215;
 pub(crate) const Q_F1_INVARIANT_FAIL: u32 = 216;
-
 #[inline]
 pub(crate) fn t1_xid_dirty_status(xid: u32) -> i32 {
     crate::table::f2::leaf::tbl_q(
@@ -337,7 +312,6 @@ pub(crate) unsafe fn t1_snap_info(
     curcid_out: *mut u32,
 ) {
     let packed = crate::table::f2::leaf::tbl_q(Q_F1_SNAP_OP, snap.cast(), core::ptr::null(), 0);
-    // SAFETY: caller provides writable output pointers.
     unsafe {
         *stype_out = (packed & 0xFFFF_FFFF) as i32;
         *curcid_out = (packed >> 32) as u32;
@@ -374,7 +348,6 @@ pub(crate) unsafe fn t1_rel_id_tomb_gen(
 ) {
     let ids = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st.cast(), core::ptr::null(), 13);
     let tg = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st.cast(), core::ptr::null(), 14);
-    // SAFETY: caller provides writable output pointers.
     unsafe {
         *relid_out = (ids & 0xFFFF_FFFF) as u32;
         *relnum_out = (ids >> 32) as u32;

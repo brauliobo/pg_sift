@@ -1,35 +1,22 @@
-//! Pure-Rust V3 partition-scoped diff/run-index, lazy slot load, checkpoint
-//! diff, and refresh_parts runtime orchestration (replaces part 1 of
-//! `src/host_pg/f2_scope_pg_v3.c`).
-
-use crate::scope::store::Phase;
-use core::ffi::c_void;
-use core::{ptr, slice};
-
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-
-use crate::c::sift_host_free;
-use crate::f2::cube::abi::{SiftScopePartMapEntryC, sift_f2a_scope_part_at};
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
 use super::super::absorb_rt::sift_pg_manifest_read_parts;
 #[cfg(feature = "testing")]
 use super::super::pg_leaf::debug1_str;
 use super::super::structs::{CScopeParts, CScopeSlot};
+use super::*;
+use crate::c::sift_host_free;
+use crate::f2::cube::abi::{SiftScopePartMapEntryC, sift_f2a_scope_part_at};
+use crate::scope::store::Phase;
 use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::sift_f2b_hook_part_shape_run;
-use crate::scope::store::types::CGenMap;
-use crate::scope::store::types::CManifestRead;
-use crate::scope::store::types::sift_pg_gen_map_init;
-use crate::scope::store::types::sift_pg_gen_map_put;
-use crate::scope::store::types::sift_pg_limit_exceeded_err;
-use crate::scope::store::types::sift_pg_meta_map;
-use crate::scope::store::types::sift_pg_scan_parts_add;
-use crate::scope::store::types::sift_pg_scan_parts_new;
-
-use super::*;
-
+use crate::scope::store::types::{
+    CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_limit_exceeded_err,
+    sift_pg_meta_map, sift_pg_scan_parts_add, sift_pg_scan_parts_new,
+};
+use core::ffi::c_void;
+use core::{ptr, slice};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     p_ptr: *mut CScopeParts,
@@ -40,35 +27,40 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     scap: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (p, mr) = unsafe { (&mut *p_ptr, &*mr_ptr) };
-    p.lazy_v3 = true;
-    p.lazy_old = old;
-    p.lazy_extra_rows = lr;
-    p.mr_entries = mr.entries.cast();
-    p.mr_n = mr.n;
-    p.mr_version = mr.version;
-    p.lazy_loaded = md;
-    let so = unsafe {
-        crate::f2::scope::store::common::host_alloc_cur((scap.max(1) as usize) * 4, false, err)
+    unsafe {
+        let (p, mr) = (&mut *p_ptr, &*mr_ptr);
+        p.lazy_v3 = true;
+        p.lazy_old = old;
+        p.lazy_extra_rows = lr;
+        p.mr_entries = mr.entries.cast();
+        p.mr_n = mr.n;
+        p.mr_version = mr.version;
+        p.lazy_loaded = md;
+        let so = (crate::f2::scope::store::common::host_alloc_cur(
+            (scap.max(1) as usize) * 4,
+            false,
+            err,
+        ))
+        .cast::<i32>();
+        if so.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        p.slot_order = so;
+        for i in 0..p.n.max(0) {
+            *p.slot_order.add(i as usize) = i;
+        }
+        crate::try_status!(sift_pg_gen_map_init(
+            &mut p.part_id_map,
+            (mr.n.max(1)) as u32,
+            err
+        ));
+        for k in 0..mr.n.max(0) as usize {
+            let pid = (*mr.entries.add(k)).part_id;
+            sift_pg_gen_map_put(&mut p.part_id_map, pid + 1, k as u32);
+        }
+        SiftStatus::Ok
     }
-    .cast::<i32>();
-    if so.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    p.slot_order = so;
-    for i in 0..p.n.max(0) {
-        unsafe { *p.slot_order.add(i as usize) = i };
-    }
-    crate::try_status!(unsafe {
-        sift_pg_gen_map_init(&mut p.part_id_map, (mr.n.max(1)) as u32, err)
-    });
-    for k in 0..mr.n.max(0) as usize {
-        let pid = unsafe { (*mr.entries.add(k)).part_id };
-        unsafe { sift_pg_gen_map_put(&mut p.part_id_map, pid + 1, k as u32) };
-    }
-    SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
     h: *mut c_void,
@@ -83,20 +75,21 @@ pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
     out_ptr: *mut *mut crate::scope::store::structs::CScopeParts,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cx = match unsafe {
-        crate::f2::scope::store::common::mcxt_create_child(c"scope refresh parts", false, err)
-    } {
-        Ok(c) => c,
-        Err(st) => return st,
-    };
-    let _context = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     unsafe {
+        let cx = match crate::f2::scope::store::common::mcxt_create_child(
+            c"scope refresh parts",
+            false,
+            err,
+        ) {
+            Ok(c) => c,
+            Err(st) => return st,
+        };
+        let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         refresh_parts_in_cx(
             h, rel, st, cfg, sn, pm, mr_ptr, old_ptr, diff_ptr, out_ptr, err,
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn refresh_parts_in_cx(
     h: *mut c_void,
@@ -111,7 +104,6 @@ pub(super) unsafe fn refresh_parts_in_cx(
     out_ptr: *mut *mut crate::scope::store::structs::CScopeParts,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*mr_ptr.cast::<CManifestRead>();
         let old = &*old_ptr;
@@ -190,8 +182,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             _pad: 0,
         };
         if has_add {
-            let df = &*diff_ptr;
-            let mut nxt = old.hdr.total_granules;
+            let (df, mut nxt) = (&*diff_ptr, old.hdr.total_granules);
             abase.resize(nadded as usize, 0);
             anext.resize(nadded as usize, u32::MAX);
             crate::try_status!(sift_pg_gen_map_init(&mut ahead, nadded.max(1), err));
@@ -231,8 +222,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 continue;
             }
             let e = &*mr.entries.add(k);
-            let mut pts = ptr::null_mut();
-            let mut np = 0i32;
+            let (mut pts, mut np) = (ptr::null_mut(), 0i32);
             crate::try_status!(sift_pg_manifest_read_parts(rel, e, &mut pts, &mut np, err));
             Phase::RefreshManifestPart.visit();
             #[cfg(feature = "testing")]
@@ -297,8 +287,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 }
                 if has_add && sift_pg_gen_map_find((&raw const ahead).cast(), pd.part_gen, &mut at)
                 {
-                    let df = &*diff_ptr;
-                    let mut i = at;
+                    let (df, mut i) = (&*diff_ptr, at);
                     while i != u32::MAX {
                         let ad = *df.added.cast::<CScopeNewPart>().add(i as usize);
                         let mut sl_ptr = ptr::null_mut();
@@ -336,7 +325,6 @@ pub(super) unsafe fn refresh_parts_in_cx(
             "scope refresh parts: partitions={} loaded={lp} lazy={zp} descriptors={descriptors} v3_run_visits={visits}",
             mr.n
         ));
-
         if has_add {
             if !ahead.gen_arr.is_null() {
                 sift_host_free(ahead.gen_arr);
@@ -350,7 +338,6 @@ pub(super) unsafe fn refresh_parts_in_cx(
             sift_f2b_hook_v3_runs_free(&raw mut v3i);
         }
         *out_ptr = p_ptr;
-
         SiftStatus::Ok
     }
 }

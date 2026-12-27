@@ -1,25 +1,4 @@
 //! Pure-Rust checkpoint diff & pair reconciliation runtime (split from `v3_rt.rs`).
-
-use crate::scope::store::Phase;
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostSnap, SiftErrBuf, SiftStatus};
-
-use crate::c::{sift_host_check_interrupts, sift_host_realloc};
-use crate::f2::cube::abi::{
-    SiftPairCkptV2HdrC, SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeMetaC,
-    SiftScopePairMapC,
-};
-use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_read_hdr;
-use crate::f2::cube::pairmap::{
-    sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at,
-    sift_rs_f2a_spm_member_lower_bound, sift_rs_f2a_spm_ordinal_at, sift_spm_build,
-};
-use crate::f2::cube::route_api::sift_scope_member_keys_exact;
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::mem_replace::sift_rs_f2b_mem_open;
 use super::pairs_probe::{sift_rs_f2b_build_pairs, sift_rs_f2b_key_map};
 use super::pg_leaf::{
@@ -31,12 +10,28 @@ use super::v3_rt::{
     sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_load_pairs,
     sift_pg_v3_range_resume_start,
 };
+use crate::c::{sift_host_check_interrupts, sift_host_realloc};
+use crate::f2::cube::abi::{
+    SiftPairCkptV2HdrC, SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeMetaC,
+    SiftScopePairMapC,
+};
+use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_read_hdr;
+use crate::f2::cube::pairmap::{
+    sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at,
+    sift_rs_f2a_spm_member_lower_bound, sift_rs_f2a_spm_ordinal_at, sift_spm_build,
+};
+use crate::f2::cube::route_api::sift_scope_member_keys_exact;
+use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
-use crate::scope::store::refresh::budget::sift_f2s_refresh_member_cap;
-use crate::scope::store::refresh::budget::sift_f2s_refresh_pair_cap;
+use crate::scope::store::refresh::budget::{
+    CSiftScopeRefreshBudget, sift_f2s_refresh_member_cap, sift_f2s_refresh_pair_cap,
+};
 use crate::scope::store::types::sift_pg_scope_am_owner;
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
 #[repr(C)]
 pub(crate) struct CCkptDiff {
     members: *mut i64,
@@ -54,14 +49,11 @@ pub(crate) struct CCkptDiff {
     live: *mut SiftScopePairMapC,
     cx: *mut sift_abi::HostMemCtx,
 }
-
 use crate::shared::CConnKeys;
-
 const _: () = {
     assert!(size_of::<CCkptDiff>() == 72);
     assert!(size_of::<CConnKeys>() == 40);
 };
-
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_free(d_ptr: *mut CCkptDiff) {
     let d = unsafe { &mut *d_ptr };
     let mut eb = SiftErrBuf::zeroed();
@@ -75,7 +67,6 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_free(d_ptr: *mut CCkptDiff) {
         }
     }
 }
-
 unsafe extern "C" fn cdiff_cb(arg: *mut c_void, m: i64, _k: i64, _om: u64, _nm: u64) {
     Phase::CkptDiffCb.visit();
     let d = unsafe { &mut *arg.cast::<CCkptDiff>() };
@@ -114,7 +105,6 @@ unsafe extern "C" fn cdiff_cb(arg: *mut c_void, m: i64, _k: i64, _om: u64, _nm: 
     unsafe { *d.members.add(d.n as usize) = m };
     d.n += 1;
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     h: *mut c_void,
@@ -131,11 +121,9 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out = &mut *out_ptr.cast::<CCkptDiff>();
-
         ptr::write_bytes(out, 0, 1);
         out.limit = lim.max(1);
         *ok_out = false;
-
         #[cfg(feature = "testing")]
         if crate::scope::store::refresh::parts::sift_test_scope_no_checkpoint_diff
             .load(core::sync::atomic::Ordering::Relaxed)
@@ -236,7 +224,6 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
     st_ptr: *const CSiftScopeStorage,
@@ -381,14 +368,12 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         } else {
             ptr::null_mut()
         };
-
         *eo = ed.cast();
         ptr::write_bytes(ch_ptr, 0, 1);
         (*ch_ptr).keys = keys_copy;
         (*ch_ptr).n = tk;
         sift_f2b_hook_checkpoint_diff_free(&raw mut d);
         *ok_out = true;
-
         SiftStatus::Ok
     }
 }

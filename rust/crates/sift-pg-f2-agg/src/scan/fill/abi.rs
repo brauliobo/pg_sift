@@ -1,37 +1,28 @@
-//! C-ABI mirrors of `AggScan`, `AggCol`, `AggMember`, `AggBin`, `AggRaises`, `SiftF2Batch`,
-//! `SiftAggDerived`, and `AggSliceFill` (`src/col/f2/agg/scan_int.h`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_TEXT};
-use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::common::host_alloc_in;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::source::pred::CColView;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_TEXT};
+use sift_abi::ffi::CSiftArrayLayout;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftStrView, CSiftVec};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
-
 pub(crate) use sift_pg_base::abi::consts::SIFT_AGG_SCORE_ATTNO;
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) const SIFT_AGG_MAX_MAP_LAYOUTS: usize = 8;
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-
 pub(crate) const SIFT_EL_PAYLOAD_GRANULE_DECODES: c_int = 0;
 pub(crate) const SIFT_EL_PAYLOAD_COL_FILLS: c_int = 1;
 pub(crate) const SIFT_EL_REJECTED_GRANULES_SKIPPED: c_int = 2;
 pub(crate) const SIFT_EL_FILTER_GATED_SKIPS: c_int = 3;
-
 pub(crate) use crate::consts::{
     AGG_DCAP_BLOCK, AGG_DCAP_COUNT, AGG_DCAP_DIST, AGG_DCAP_FILTER, AGG_DCAP_GROUP,
 };
-
 /// C-ABI mirror of `AggMember` (`src/col/f2/agg/scan_int.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -46,7 +37,6 @@ pub struct CAggMember {
     pub doc_att: i16,
     pub length: bool,
 }
-
 /// C-ABI mirror of `SiftAggDocCacheEntry` (`src/col/f2/agg/ffi.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -56,7 +46,6 @@ pub struct CAggDocCacheEntry {
     pub isnull: bool,
     pub jb: *mut c_void,
 }
-
 /// C-ABI mirror of `AggMapLayout` (`src/col/f2/agg/scan_int.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -65,7 +54,6 @@ pub struct CAggMapLayout {
     pub len_ptr: *const i64,
     pub lay: CSiftArrayLayout,
 }
-
 /// C-ABI mirror of `AggBin` (`src/col/f2/agg/scan_int.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -77,7 +65,6 @@ pub struct CAggBin {
     pub nulls: *mut u64,
     pub vec: CSiftVec,
 }
-
 /// C-ABI mirror of `AggCol` (`src/col/f2/agg/scan_int.h`, 760 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -119,7 +106,6 @@ pub struct CAggCol {
     pub fclause_reads: u64,
     pub non_filter_use: bool,
 }
-
 /// C-ABI mirror of `AggRaises` (`src/col/f2/agg/scan_int.h`, 9408 bytes).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
@@ -131,7 +117,6 @@ pub struct CAggRaises {
     pub rows: [u64; VEC_WORDS],
     pub r#where: [u64; VEC_WORDS],
 }
-
 /// C-ABI mirror of `SiftF2Batch` (`src/col/f2/part/ffi.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -150,7 +135,6 @@ pub struct F2ScanBatch {
         Option<unsafe extern "C" fn(*mut c_void, c_int, *mut SiftZone, *mut u32) -> bool>,
     pub load_ctx: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftAggDerived` (`src/agg/expr/pg.h`, 2696 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -164,7 +148,6 @@ pub struct CAggDerived {
     pub out_vec: CSiftVec,
     pub _pad_out: [u8; 520],
 }
-
 /// C-ABI mirror of `AggSliceFill` (`src/col/f2/agg/scan_int.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -178,7 +161,6 @@ pub struct CAggSliceFill {
     pub n: c_int,
     pub cx: *mut HostMemCtx,
 }
-
 /// C-ABI mirror of `SiftAggScan` (`src/col/f2/agg/scan_int.h`, 6208 bytes).
 #[repr(C, align(64))]
 #[allow(missing_debug_implementations)]
@@ -266,7 +248,6 @@ pub struct CAggScan {
     pub grans0: u64,
     pub _pad_tail: [u8; 40],
 }
-
 const _: () = {
     assert!(size_of::<CAggMember>() == 56);
     assert!(offset_of!(CAggMember, doc_att) == 48);
@@ -318,7 +299,6 @@ const _: () = {
     assert!(offset_of!(CAggScan, grans) == 5960);
     assert!(offset_of!(CAggScan, grans0) == 6160);
 };
-
 #[inline]
 pub(crate) const fn col_dict_ok(c: &CAggCol) -> bool {
     c.cls == SAGG_C_TEXT
@@ -326,14 +306,12 @@ pub(crate) const fn col_dict_ok(c: &CAggCol) -> bool {
         && (c.dict_caps & (AGG_DCAP_GROUP | AGG_DCAP_DIST | AGG_DCAP_FILTER | AGG_DCAP_COUNT)) != 0
         && (c.dict_caps & AGG_DCAP_BLOCK) == 0
 }
-
 #[inline]
 pub(crate) unsafe fn ensure_col_buf(
     s: *mut CAggScan,
     c: *mut CAggCol,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: `s` and `c` are valid scan/col pointers.
     unsafe {
         if (*c).buf.is_null() {
             let elem_sz = if (*c).cls == SAGG_C_TEXT || (*c).cls == SAGG_C_DATUM || (*c).json {
@@ -352,11 +330,8 @@ pub(crate) unsafe fn ensure_col_buf(
         (*c).buf
     }
 }
-
-/// Lazily allocates a `VEC_WORDS` raise bitmap in `s.batch_cx` and sets bit `i`.
 #[inline]
 pub(crate) unsafe fn mark_raise_bit(s: *mut CAggScan, raises: &mut *mut u64, i: usize) {
-    // SAFETY: `s.batch_cx` is valid.
     unsafe {
         if raises.is_null() {
             *raises =
@@ -367,11 +342,8 @@ pub(crate) unsafe fn mark_raise_bit(s: *mut CAggScan, raises: &mut *mut u64, i: 
         }
     }
 }
-
-/// Copies `tid[off..off+n]` into `s.tidvec` for piped row Top-N scans.
 #[inline]
 pub(crate) unsafe fn fill_scan_tidvec(s: *mut CAggScan, tid: *const u64, off: usize, n: usize) {
-    // SAFETY: `s.tidvec.data` has capacity `VEC_LEN`, `tid` covers `off + n`.
     unsafe {
         ptr::copy_nonoverlapping(tid.add(off), (*s).tidvec.data.cast::<u64>(), n);
         (*s).tidvec.len = n as u16;
@@ -380,14 +352,12 @@ pub(crate) unsafe fn fill_scan_tidvec(s: *mut CAggScan, tid: *const u64, off: us
         (*s).tidvec.r#type = sift_abi::agg::SVEC_I64;
     }
 }
-
 #[inline]
 pub(crate) fn spec_fvec(spec: &CSiftAggSpec) -> usize {
     let naggs = spec.naggs.max(0) as usize;
     let mut at = 2 * naggs;
     if !spec.agg.is_null() {
         for i in 0..naggs {
-            // SAFETY: `spec.agg` covers `naggs` elements.
             at += unsafe { (*spec.agg.add(i)).nxcols.max(0) as usize };
         }
     }

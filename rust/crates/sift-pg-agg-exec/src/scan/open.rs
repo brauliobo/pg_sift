@@ -1,56 +1,40 @@
-//! Direct C-ABI exports for `src/agg/open_scan.h`, replacing `src/agg/open_scan.c`.
-
+use crate::abi::spec::CSiftAggSpec;
+use crate::common::opt_slice;
+use crate::host::{sift_agg_pgexpr_item, sift_agg_vec_col};
+use crate::par::wordsink::SAGG_SRC_ATTR;
+use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
+use crate::shared::f2::preagg::CSiftAggPgItem;
+pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
+use crate::vexpr::expr_str::CSiftAggDerive;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
 use sift_agg_exec::open_scan::{
     BatchColSet, col_batch_attno, col_class, open_scan_agg_ok, open_scan_col_ok,
     open_scan_wide_vec_type,
 };
-
-use crate::abi::spec::CSiftAggSpec;
-use crate::common::opt_slice;
-use crate::host::sift_agg_pgexpr_item;
-use crate::host::sift_agg_vec_col;
-use crate::par::wordsink::SAGG_SRC_ATTR;
-use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::shared::f2::preagg::CSiftAggPgItem;
-use crate::vexpr::expr_str::CSiftAggDerive;
-
-use sift_pg_base::abi::consts::SAGG_SRC_DIM;
-use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
-use sift_pg_base::abi::consts::SVD_PG_EXPR;
-
-pub use crate::shared::plan::abi_unnest::CSiftAggInCol;
-
+use sift_pg_base::abi::consts::{SAGG_SRC_DIM, SIFT_AGG_MAX_COLS, SVD_PG_EXPR};
 #[inline]
 unsafe fn sift_agg_pgexpr_sourceless(s: *const CSiftAggSpec, d: *const CSiftAggDerive) -> bool {
-    // SAFETY: forwards to `s1_exports::sift_agg_pgexpr_sourceless`.
     unsafe { crate::host::sift_agg_pgexpr_sourceless(s.cast(), d.cast()) }
 }
-
 unsafe extern "C" {
     fn sift_pg_qual_var_count(indexqual: *mut c_void, vqual: *mut c_void) -> c_int;
 }
-
 #[inline]
 unsafe fn spec_nvec(s: &CSiftAggSpec) -> c_int {
     let mut at = 2 * s.naggs;
-    // SAFETY: `s.agg` covers `s.naggs` entries.
     let aggs = unsafe { opt_slice(s.agg, s.naggs.max(0) as usize) };
     for a in aggs {
         at += a.nxcols;
     }
     at + s.nfcols
 }
-
 fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
     if c.src == SAGG_SRC_DIM {
         return;
     }
     if c.derive > 0 {
         let d = &s.derive[(c.derive - 1) as usize];
-        // SAFETY: `s` and `d` are valid.
         if unsafe { sift_agg_pgexpr_sourceless(s, d) } {
             return;
         }
@@ -68,16 +52,13 @@ fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
     let cls = col_class(c.typid, c.scale);
     bc.insert(attno, c.jmember, cls);
 }
-
 fn push_derive_cols(bc: &mut BatchColSet, s: &CSiftAggSpec, d: &CSiftAggDerive) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.kind != SVD_PG_EXPR {
             push_batch_col(bc, s, d.src);
             for i in 0..(d.ncond.max(0) as usize) {
                 push_batch_col(bc, s, d.cond[i]);
             }
-
             return;
         }
         let mut it: CSiftAggPgItem = core::mem::zeroed();
@@ -87,17 +68,10 @@ fn push_derive_cols(bc: &mut BatchColSet, s: &CSiftAggSpec, d: &CSiftAggDerive) 
         }
     }
 }
-
-/// Checks whether every column read by `s` fits inside a batch of `cap` columns
-/// (`sift_agg_spec_batch_fits`).
-///
-/// # Safety
-/// `s` must point to a valid `SiftAggSpec`.
 pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bool {
     if s.is_null() || cap < 0 {
         return false;
     }
-    // SAFETY: `s` is a valid `SiftAggSpec`.
     unsafe {
         let spec = &*s;
         let mut bc = BatchColSet::new(cap as usize);
@@ -136,17 +110,10 @@ pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bo
         bc.fits(qcols)
     }
 }
-
-/// Checks whether a statement reads plain columns of one relation for `open_scan`
-/// (`sift_agg_open_scan_ok`).
-///
-/// # Safety
-/// `s` must point to a valid `SiftAggSpec`.
 pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
     if s.is_null() {
         return false;
     }
-    // SAFETY: `s` is a valid `SiftAggSpec`.
     unsafe {
         let spec = &*s;
         if spec.rows
@@ -194,11 +161,6 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
         sift_agg_spec_batch_fits(s, SIFT_AGG_MAX_COLS as c_int)
     }
 }
-
-/// Finds or appends a wide input column slot in `cols[..*ncols]`; returns `-1` if full.
-///
-/// # Safety
-/// `cols` must cover `SIFT_AGG_MAX_COLS` elements; `ncols` and `c` must be valid.
 pub unsafe extern "C" fn sift_rs_open_scan_slot_of(
     cols: *mut CSiftAggInCol,
     ncols: *mut c_int,
@@ -207,7 +169,6 @@ pub unsafe extern "C" fn sift_rs_open_scan_slot_of(
     if cols.is_null() || ncols.is_null() || c.is_null() {
         return -1;
     }
-    // SAFETY: caller guarantees `cols` covers `SIFT_AGG_MAX_COLS` entries.
     unsafe {
         let n = (*ncols).max(0) as usize;
         let want = *c;
@@ -226,7 +187,6 @@ pub unsafe extern "C" fn sift_rs_open_scan_slot_of(
         n as c_int
     }
 }
-
 #[inline]
 unsafe fn col_slot(cols: *mut CSiftAggInCol, ncols: *mut c_int, c: &CSiftAggCol) -> c_int {
     let ic = CSiftAggInCol {
@@ -240,15 +200,8 @@ unsafe fn col_slot(cols: *mut CSiftAggInCol, ncols: *mut c_int, c: &CSiftAggCol)
         jsonb_cast: false,
         jint: false,
     };
-    // SAFETY: forwarded from `sift_rs_open_scan_bind_slots`.
     unsafe { sift_rs_open_scan_slot_of(cols, ncols, &ic) }
 }
-
-/// Maps all key and aggregate vector columns of `spec` into `cols[..*ncols]`,
-/// optionally populating `key_slots` and `arg_slots`. Returns `false` on overflow.
-///
-/// # Safety
-/// `cols`, `ncols`, `spec` must be valid; `key_slots`/`arg_slots` may be null.
 pub unsafe extern "C" fn sift_rs_open_scan_bind_slots(
     cols: *mut CSiftAggInCol,
     ncols: *mut c_int,
@@ -259,7 +212,6 @@ pub unsafe extern "C" fn sift_rs_open_scan_bind_slots(
     if cols.is_null() || ncols.is_null() || spec.is_null() {
         return false;
     }
-    // SAFETY: `spec`, `cols`, and `ncols` are valid.
     unsafe {
         let sp = &*spec;
         for (i, k) in opt_slice(sp.key, sp.nkeys.max(0) as usize)

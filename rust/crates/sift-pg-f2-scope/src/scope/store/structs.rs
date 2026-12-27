@@ -1,24 +1,13 @@
-//! Exact verified C-ABI mirrors for the core internal F2 scope runtime structs
-//! (`SiftF2Scope`, `SiftF2ScopeCfg`, `SiftF2ScopeSlot`, `SiftF2ScopeParts`,
-//! `SiftF2ScopeRowSet`, `SiftDvDeltaEntry`, `SiftSlabCacheEntry`, `SiftDv`).
-//!
-//! Uses `core::mem::offset_of!` compile-time assertions so Rust field reads/writes
-//! stay 100% layout-locked to `src/col/f2/scope/{scope.h,int.h,hot_cache.h}`.
-
-use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
-
-use sift_abi::ffi::CRelFileLocator;
-
+use super::caches::CSiftScopeSpan;
 use crate::f2::cube::abi::{
     SiftScopeMetaC, SiftScopeNeedMaskC, SiftScopeReadMaskC, SiftScopeRowsFullC, SiftScopeShapeC,
 };
-use crate::shared::CSiftPartTailView;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
-use super::caches::CSiftScopeSpan;
 use crate::scope::store::over::core::CSiftMeasMask;
-
+use crate::shared::CSiftPartTailView;
+use core::ffi::c_void;
+use core::mem::{offset_of, size_of};
+use sift_abi::ffi::CRelFileLocator;
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 /// Exact C ABI mirror of `SiftScopeEntity` (168 bytes).
 #[repr(C)]
 pub(crate) struct CScopeEntity {
@@ -27,7 +16,6 @@ pub(crate) struct CScopeEntity {
     pub added_cube: *const c_void,
     pub _pad1: [u8; 56],
 }
-
 /// Exact C ABI mirror of `SiftF2Scope` (23016 bytes).
 #[repr(C)]
 pub(crate) struct CScopeHandle {
@@ -53,7 +41,6 @@ pub(crate) struct CScopeHandle {
     pub ring_col: [i32; 4],
     pub _pad2: u32,
 }
-
 /// Exact C ABI mirror of `SiftF2ScopeCfg` (3072 bytes).
 #[repr(C)]
 pub(crate) struct CScopeCfg {
@@ -84,7 +71,6 @@ pub(crate) struct CScopeCfg {
     pub report_progress: bool,
     pub _rest1: [u8; 15],
 }
-
 /// Exact C ABI mirror of `SiftF2ScopeSpanMask` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,7 +78,6 @@ pub(crate) struct CScopeSpanMask {
     pub span: CSiftScopeSpan,
     pub mask: SiftScopeReadMaskC,
 }
-
 /// Exact C ABI mirror of `SiftF2ScopeSlot` (1112 bytes).
 #[repr(C)]
 pub(crate) struct CScopeSlot {
@@ -137,7 +122,6 @@ pub(crate) struct CScopeSlot {
     pub end: u32,
     pub _pad8: [u8; 4],
 }
-
 /// Exact C ABI mirror of `SiftF2ScopeParts` (7728 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -234,9 +218,7 @@ pub struct CScopeParts {
     pub(crate) slot_order: *mut i32,
     pub(crate) lazy_extra_rows: u64,
 }
-
 pub use sift_pg_f2_storage::host::CScopeKeyDecl;
-
 /// Exact C ABI mirror of `struct SiftF2ScopeRowSet` (4848 bytes).
 #[repr(C)]
 pub(crate) struct CScopeRowSet {
@@ -268,7 +250,6 @@ pub(crate) struct CScopeRowSet {
     pub cslabs: *mut c_void,
     pub _pad6: [u8; 24],
 }
-
 /// Exact C ABI mirror of `SiftDvDeltaEntry` (2160 bytes).
 #[repr(C)]
 pub(crate) struct CScopeDvDeltaEntry {
@@ -286,7 +267,6 @@ pub(crate) struct CScopeDvDeltaEntry {
     pub meas: [*mut i64; 128],
     pub meas_null: [*mut u8; 128],
 }
-
 /// Exact C ABI mirror of `SiftSlabCacheEntry` (2296 bytes).
 #[repr(C)]
 pub(crate) struct CScopeSlabCacheEntry {
@@ -303,7 +283,6 @@ pub(crate) struct CScopeSlabCacheEntry {
     pub ring: [*mut i64; 3],
     pub ring_null: [*mut u8; 3],
 }
-
 /// Exact C ABI mirror of `SiftDvGran` (40 bytes, align 8).
 #[repr(C)]
 pub(crate) struct CScopeDvGran {
@@ -316,7 +295,6 @@ pub(crate) struct CScopeDvGran {
     pub xmax: *mut c_void,
     pub xid_max: u64,
 }
-
 /// Exact C ABI mirror of `SiftDv` (48 bytes).
 #[repr(C)]
 pub(crate) struct CScopeDv {
@@ -325,7 +303,6 @@ pub(crate) struct CScopeDv {
     pub _pad1: [u8; 16],
     pub gran: *mut CScopeDvGran,
 }
-
 const _: () = {
     assert!(size_of::<CScopeEntity>() == 168);
     assert!(offset_of!(CScopeEntity, added_cube) == 104);

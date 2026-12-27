@@ -1,18 +1,6 @@
-//! Live C-ABI cutover replacing `src/col/granule/dec.c` and `src/col/granule/dec_a.c`.
-
 pub mod chunks;
 pub mod decode;
 pub mod exports;
-pub(crate) use chunks::*;
-pub(crate) use decode::*;
-pub use exports::*;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CExcHeader, CGranuleDict, CGranulePartDict, CGranuleView,
     COLUMN_PADDING_BYTES, CStrCell, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_EXC_KINDS_PACKED,
@@ -64,33 +52,35 @@ use crate::f2::storage::granule::frame::{
 use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_range;
 use crate::f2::storage::granule::promo::sift_rs_promo_strs;
 use crate::f2::storage::granule::vec::key_present_check_impl;
+pub(crate) use chunks::*;
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+pub(crate) use decode::*;
+pub use exports::*;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_core::sys::simd::agg_kern::SiftStrView;
-
 #[inline]
 pub(crate) fn chunk_framed(c: &CChunk) -> bool {
-    // SAFETY: `c.ref_` points to the granule header's chunk ref.
     let rf = unsafe { &*c.ref_ };
     (rf.enc & SIFT_ENC_FRAMED) != 0
 }
-
 #[inline]
 pub(crate) fn chunk_row_valid(c: &CChunk, row: usize) -> bool {
-    // SAFETY: `c.ref_` is valid for an opened chunk.
-    let rf = unsafe { &*c.ref_ };
-    if (rf.flags & SIFT_CHUNK_ALL_NULL) != 0 {
-        return false;
+    unsafe {
+        let rf = &*c.ref_;
+        if (rf.flags & SIFT_CHUNK_ALL_NULL) != 0 {
+            return false;
+        }
+        if c.validity.is_null() {
+            return true;
+        }
+        let b = *c.validity.add(row >> 3);
+        ((b >> (row & 7)) & 1) != 0
     }
-    if c.validity.is_null() {
-        return true;
-    }
-    // SAFETY: `c.validity` covers `c.nrows` bits and `row < c.nrows`.
-    let b = unsafe { *c.validity.add(row >> 3) };
-    ((b >> (row & 7)) & 1) != 0
 }
-
 #[inline]
 fn chunk_ptr_checked(v: &CGranuleView, idx: c_int) -> Result<*const c_char, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rf = &*view_hdr_chunks(v).add(idx as usize);
         if !v.chunks.is_null() {
@@ -108,7 +98,6 @@ fn chunk_ptr_checked(v: &CGranuleView, idx: c_int) -> Result<*const c_char, Sift
         Ok(v.rec.add(rf.off as usize))
     }
 }
-
 #[inline]
 fn body_holds(c: &CChunk, n: u64) -> Result<(), SiftError> {
     if n > c.body_len as u64 {
@@ -119,28 +108,22 @@ fn body_holds(c: &CChunk, n: u64) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[inline]
 fn inline_table(c: &CChunk) -> u64 {
     4 * (c.nnonnull as u64 + 1)
 }
-
 #[inline]
 fn view_table(c: &CChunk) -> u64 {
     (c.nnonnull as u64) * (core::mem::size_of::<SiftStrView>() as u64)
 }
-
 fn inline_str(c: &CChunk, k: u32) -> Result<(*const c_char, u32), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let table = inline_table(c);
         let base = c.body.cast::<u8>().add(4 * k as usize);
         let mut b0 = [0u8; 4];
         let mut b1 = [0u8; 4];
-
         ptr::copy_nonoverlapping(base, b0.as_mut_ptr(), 4);
         ptr::copy_nonoverlapping(base.add(4), b1.as_mut_ptr(), 4);
-
         let o0 = u32::from_ne_bytes(b0);
         let o1 = u32::from_ne_bytes(b1);
         if o1 < o0 || (o1 as u64) > (c.body_len as u64 - table) {
@@ -152,9 +135,7 @@ fn inline_str(c: &CChunk, k: u32) -> Result<(*const c_char, u32), SiftError> {
         Ok((p, o1 - o0))
     }
 }
-
 fn view_str(c: &CChunk, k: u32) -> Result<(*const c_char, u32), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let table = view_table(c);
         let at = c
@@ -180,28 +161,26 @@ fn view_str(c: &CChunk, k: u32) -> Result<(*const c_char, u32), SiftError> {
         Ok((p, vlen))
     }
 }
-
 pub(crate) fn chunk_open_str_inline_impl(
     c: &CChunk,
 ) -> Result<(*const u32, *const c_char), SiftError> {
-    let table = inline_table(c);
-    body_holds(c, table)?;
-    let mut b0 = [0u8; 4];
-    // SAFETY: `table >= 4`, verified by `body_holds`.
-    unsafe { ptr::copy_nonoverlapping(c.body.cast::<u8>(), b0.as_mut_ptr(), 4) };
-    let first = u32::from_ne_bytes(b0);
-    if first != 0 {
-        return Err(corrupt_err(format!(
-            "sift: the strings of an inline chunk start at {first}"
-        )));
+    unsafe {
+        let table = inline_table(c);
+        body_holds(c, table)?;
+        let mut b0 = [0u8; 4];
+        ptr::copy_nonoverlapping(c.body.cast::<u8>(), b0.as_mut_ptr(), 4);
+        let first = u32::from_ne_bytes(b0);
+        if first != 0 {
+            return Err(corrupt_err(format!(
+                "sift: the strings of an inline chunk start at {first}"
+            )));
+        }
+        for k in 0..c.nnonnull as u32 {
+            let _ = inline_str(c, k)?;
+        }
+        Ok((c.body.cast::<u32>(), c.body.add(table as usize)))
     }
-    for k in 0..c.nnonnull as u32 {
-        let _ = inline_str(c, k)?;
-    }
-    // SAFETY: `c.body` is aligned or read via `u32` offsets table of length `table`.
-    Ok((c.body.cast::<u32>(), unsafe { c.body.add(table as usize) }))
 }
-
 pub(crate) fn chunk_open_str_view_impl(
     c: &CChunk,
 ) -> Result<(*const c_char, *const c_char), SiftError> {
@@ -210,10 +189,8 @@ pub(crate) fn chunk_open_str_view_impl(
     for k in 0..c.nnonnull as u32 {
         let _ = view_str(c, k)?;
     }
-    // SAFETY: `table <= c.body_len`.
     Ok((c.body, unsafe { c.body.add(table as usize) }))
 }
-
 fn check_validity_ref(rf: &CChunkRef, nrows: c_int) -> Result<(), SiftError> {
     if rf.nnonnull > nrows as u32
         || ((rf.enc & SIFT_ENC_NULL_SPARSE) != 0 && (rf.enc & SIFT_ENC_NONNULL_SPARSE) != 0)
@@ -225,41 +202,39 @@ fn check_validity_ref(rf: &CChunkRef, nrows: c_int) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 fn check_row_list(rf: &CChunkRef, p: *const u8, nrows: c_int) -> Result<(), SiftError> {
-    let nulls = (rf.enc & SIFT_ENC_NULL_SPARSE) != 0;
-    check_validity_ref(rf, nrows)?;
-    let mut lb = [0u8; 2];
-    // SAFETY: caller verified `len >= 2`.
-    unsafe { ptr::copy_nonoverlapping(p, lb.as_mut_ptr(), 2) };
-    let listed = u16::from_ne_bytes(lb) as u32;
-    let expect = if nulls {
-        nrows as u32 - rf.nnonnull
-    } else {
-        rf.nnonnull
-    };
-    if listed != expect {
-        return Err(corrupt_err(format!(
-            "sift: a list of {listed} rows does not match the {} rows with a value",
+    unsafe {
+        let nulls = (rf.enc & SIFT_ENC_NULL_SPARSE) != 0;
+        check_validity_ref(rf, nrows)?;
+        let mut lb = [0u8; 2];
+        ptr::copy_nonoverlapping(p, lb.as_mut_ptr(), 2);
+        let listed = u16::from_ne_bytes(lb) as u32;
+        let expect = if nulls {
+            nrows as u32 - rf.nnonnull
+        } else {
             rf.nnonnull
-        )));
-    }
-    let mut prev: i32 = -1;
-    for i in 0..listed as usize {
-        let mut rb = [0u8; 2];
-        // SAFETY: caller verified `2 + 2 * listed <= len`.
-        unsafe { ptr::copy_nonoverlapping(p.add(2 + 2 * i), rb.as_mut_ptr(), 2) };
-        let row = u16::from_ne_bytes(rb) as i32;
-        if row >= nrows || row <= prev {
+        };
+        if listed != expect {
             return Err(corrupt_err(format!(
-                "sift: a list of rows is not ascending inside its {nrows} rows"
+                "sift: a list of {listed} rows does not match the {} rows with a value",
+                rf.nnonnull
             )));
         }
-        prev = row;
+        let mut prev = -1i32;
+        for i in 0..listed as usize {
+            let mut rb = [0u8; 2];
+            ptr::copy_nonoverlapping(p.add(2 + 2 * i), rb.as_mut_ptr(), 2);
+            let row = u16::from_ne_bytes(rb) as i32;
+            if row >= nrows || row <= prev {
+                return Err(corrupt_err(format!(
+                    "sift: a list of rows is not ascending inside its {nrows} rows"
+                )));
+            }
+            prev = row;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 fn blob_len(p: *const c_char, avail: u32, what: &str) -> Result<u32, SiftError> {
     if avail < 4 {
         return Err(corrupt_err(format!(
@@ -267,7 +242,6 @@ fn blob_len(p: *const c_char, avail: u32, what: &str) -> Result<u32, SiftError> 
         )));
     }
     let mut lb = [0u8; 4];
-    // SAFETY: `avail >= 4`.
     unsafe { ptr::copy_nonoverlapping(p.cast::<u8>(), lb.as_mut_ptr(), 4) };
     let len = u32::from_le_bytes(lb);
     if !range_within(8, maxalign_u64(len as u64), avail as u64) {
@@ -277,7 +251,6 @@ fn blob_len(p: *const c_char, avail: u32, what: &str) -> Result<u32, SiftError> 
     }
     Ok(len)
 }
-
 pub(crate) fn cc_blob_ints_impl(
     p: *const c_char,
     avail: u32,
@@ -286,10 +259,8 @@ pub(crate) fn cc_blob_ints_impl(
     k1: c_int,
     out: *mut i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let len = blob_len(p, avail, "a codec blob")?;
-
         let mut eb = SiftErrBuf::zeroed();
         let rs = sift_pg_base::guard::host_out(ptr::null_mut(), |rs, eb| {
             sift_rs_cc_open(
@@ -334,9 +305,7 @@ pub(crate) fn cc_blob_ints_impl(
         res
     }
 }
-
 fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cap = nrows as usize + COLUMN_PADDING_BYTES / 8 + 8;
         let tags = scope_alloc_t::<i64>(cap, false)?;
@@ -346,7 +315,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
             scope_free(tags);
             return Err(e);
         }
-        let mut n: u32 = 0;
+        let mut n = 0u32;
         for i in 0..nrows as usize {
             let t = *tags.add(i);
             if !(0..=255).contains(&t) {
@@ -375,7 +344,6 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
                 return Err(e);
             }
         };
-
         (*h).n_entries = n as u16;
         (*h).flags = if masked { SIFT_EXC_MASKED } else { 0 };
         let mask_ptr = if masked {
@@ -403,13 +371,10 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
             }
         }
         scope_free(tags);
-
         Ok(h.cast_const())
     }
 }
-
 fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let base = core::ptr::from_ref(h).cast::<u8>();
         let entries = base
@@ -441,9 +406,7 @@ fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
             let start_w = (nrows / 64) as usize;
             for w in start_w..SIFT_EXC_MASK_WORDS {
                 let mut word = 0u64;
-
                 ptr::copy_nonoverlapping(mask.add(w).cast::<u8>(), (&raw mut word).cast::<u8>(), 8);
-
                 let forbidden = if w == start_w {
                     !((1u64 << (nrows & 63)) - 1)
                 } else {
@@ -459,7 +422,6 @@ fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn group_total(v: &CGranuleView, col: c_int) -> Result<c_int, SiftError> {
     let _rf = chunks::checked_non_elem_chunk_ref(
         v,
@@ -474,7 +436,6 @@ fn group_total(v: &CGranuleView, col: c_int) -> Result<c_int, SiftError> {
         match body_holds(&g, 8) {
             Ok(()) => {
                 let mut b = [0u8; 4];
-                // SAFETY: `g.body` has at least 8 bytes.
                 unsafe { ptr::copy_nonoverlapping(g.body.cast::<u8>().add(4), b.as_mut_ptr(), 4) };
                 total = u32::from_ne_bytes(b).min(SIFT_GRANULE_ROWS as u32 + 1) as c_int;
                 Ok(())
@@ -493,18 +454,15 @@ fn group_total(v: &CGranuleView, col: c_int) -> Result<c_int, SiftError> {
     }
     Ok(total)
 }
-
 pub(crate) fn chunk_open_impl(
     v: &CGranuleView,
     idx: c_int,
     c: &mut CChunk,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (hdr, rf) = (&*v.hdr, &*view_hdr_chunks(v).add(idx as usize));
         let mut p = chunk_ptr_checked(v, idx)?;
         let mut len = rf.len;
-
         let nrows = if (rf.flags & SIFT_CHUNK_ELEMS) != 0 {
             group_total(v, (rf.flags >> SIFT_CHUNK_GROUP_SHIFT) as c_int)?
         } else {
@@ -517,7 +475,6 @@ pub(crate) fn chunk_open_impl(
         c.enc = rf.enc & SIFT_ENC_MASK;
         c.nrows = nrows;
         c.nnonnull = rf.nnonnull as c_int;
-
         let res: Result<(), SiftError> = (|| {
             if (rf.flags & SIFT_CHUNK_COMPRESSED) != 0 {
                 if rf.len < 8 {
@@ -560,7 +517,6 @@ pub(crate) fn chunk_open_impl(
             }
             chunk_set_raw(c, p);
             let mut off: usize = 0;
-
             if (rf.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) == 0 {
                 if (rf.enc & (SIFT_ENC_NULL_SPARSE | SIFT_ENC_NONNULL_SPARSE)) != 0 {
                     let nulls = (rf.enc & SIFT_ENC_NULL_SPARSE) != 0;
@@ -585,11 +541,8 @@ pub(crate) fn chunk_open_impl(
                     ptr::write_bytes(bm, if nulls { 0xFF } else { 0 }, bm_bytes);
                     for i in 0..listed as usize {
                         let mut rb = [0u8; 2];
-
                         ptr::copy_nonoverlapping(p.cast::<u8>().add(2 + 2 * i), rb.as_mut_ptr(), 2);
-
                         let row = u16::from_ne_bytes(rb) as usize;
-
                         let byte = bm.add(row >> 3);
                         if nulls {
                             *byte &= !(1u8 << (row & 7));
@@ -616,7 +569,6 @@ pub(crate) fn chunk_open_impl(
                     off += step;
                 }
             }
-
             if (rf.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0 {
                 if off + core::mem::size_of::<CExcHeader>() > len as usize {
                     return Err(corrupt_err("sift: a chunk ends before its exceptions"));
@@ -644,7 +596,6 @@ pub(crate) fn chunk_open_impl(
                 }
                 off += chunk_exc_len(c) as usize;
             }
-
             if (rf.enc & SIFT_ENC_KEY_HAS_MASK) != 0 {
                 if off + core::mem::size_of::<CKeyPresentHdr>() > len as usize {
                     return Err(corrupt_err(
@@ -674,7 +625,6 @@ pub(crate) fn chunk_open_impl(
                 chunk_set_keyp(c, kh);
                 off += core::mem::size_of::<CKeyPresentHdr>() + bytes;
             }
-
             if off > len as usize {
                 return Err(corrupt_err(format!(
                     "sift: the validity, exceptions and rows of a key of a chunk do not fit its {len} bytes"
@@ -703,7 +653,6 @@ pub(crate) fn chunk_open_impl(
             }
             Ok(())
         })();
-
         if let Err(e) = res {
             chunk_close_impl(c);
             return Err(e);

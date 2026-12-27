@@ -1,25 +1,19 @@
-//! L0 slab pruning, deferred leaf loading, and two-stage late-materialization
-//! granule execution (`sift_f2_slab_wanted`, `sift_f2_scan_run_granule`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::scan_algo::{
-    active_rows_sparse, collect_unloaded_leaf_chunks, compute_deferred_active_mask,
-    extract_mask_rows, slab_batch_page_has_overlap, slab_href_any_wanted,
-};
-use sift_host::SiftError;
-
+use crate::f2::consts::INVALID_BLK;
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::manifest::col_delta_idx::patch::exports::{
     sift_cdi_gran_group_leaves, sift_rs_cdi_schema_parent,
 };
 use crate::f2::manifest::col_delta_idx::patch::sift_rs_cdi_remap_tids;
+use crate::f2::storage::abi::consts::{
+    SIFT_L0_BATCH_BYTES_OFF, SIFT_L0_BATCH_FLAGS_OFF, SIFT_L0_BATCH_KEY_HI_OFF,
+    SIFT_L0_BATCH_KEY_LO_OFF, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR, SIFT_L0_SLAB_HDR,
+    SIFT_TIDPROBE_NO,
+};
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
+};
+use crate::f2::storage::build::scan::sparse_gran::{
+    F2DeferredLoadCtx, F2GroupLoadCtx, gran_remaps,
 };
 use crate::f2::storage::build::scan::types::{
     CGranuleView, CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, FLG_HAS_CD, FLG_HAS_SINK,
@@ -36,152 +30,142 @@ use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, scope_free};
 use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_is_dir;
 use crate::f2::storage::l0::ops::href_fetch::{sift_r3_l0_href_refs, sift_r3_l0_slab_is_href};
 use crate::f2::storage::part::prune::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
-use crate::host::sift_f2_colview_decoded_bytes;
-use crate::host::sift_f2_scan_rows_to;
-use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid;
-
-use crate::f2::consts::INVALID_BLK;
-use crate::f2::storage::abi::consts::{
-    SIFT_L0_BATCH_BYTES_OFF, SIFT_L0_BATCH_FLAGS_OFF, SIFT_L0_BATCH_KEY_HI_OFF,
-    SIFT_L0_BATCH_KEY_LO_OFF, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR, SIFT_L0_SLAB_HDR,
-    SIFT_TIDPROBE_NO,
-};
+use crate::host::{sift_f2_colview_decoded_bytes, sift_f2_scan_rows_to};
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
-
-use crate::f2::storage::build::scan::sparse_gran::F2DeferredLoadCtx;
-
-use crate::f2::storage::build::scan::sparse_gran::F2GroupLoadCtx;
-
-use crate::f2::storage::build::scan::sparse_gran::gran_remaps;
-
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::scan_algo::{
+    active_rows_sparse, collect_unloaded_leaf_chunks, compute_deferred_active_mask,
+    extract_mask_rows, slab_batch_page_has_overlap, slab_href_any_wanted,
+};
+use sift_host::SiftError;
+use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid;
 unsafe fn slab_href_wanted(
     rel: *mut HostRel,
     info: &CScanPgInfo,
     e: &CSiftPartitionEntry,
     l0_head: u32,
 ) -> Result<bool, SiftError> {
-    let mut n = 0u32;
-    let mut refs_ptr = ptr::null_mut();
-    unsafe { sift_r3_l0_href_refs(rel, e.part_id, l0_head, &mut n, &mut refs_ptr) }?;
-    let refs = unsafe { crate::guard::opt_slice(refs_ptr, n as usize) };
-    let tids: Vec<u64> = refs.iter().map(|r| r.ctid.to_u64()).collect();
-    let blks: Vec<u32> = refs
-        .iter()
-        .map(|r| (u32::from(r.ctid.bi_hi) << 16) | u32::from(r.ctid.bi_lo))
-        .collect();
-    if !refs_ptr.is_null() {
-        unsafe { scope_free(refs_ptr) };
-    }
-    Ok(slab_href_any_wanted(
-        &tids,
-        &blks,
-        info.flag(FLG_TID_RANGE),
-        info.tid_lo,
-        info.tid_hi,
-        |tid| {
-            if info.bridge.is_null() {
-                true
-            } else {
-                let mut score = 0.0f32;
-                unsafe {
+    unsafe {
+        let (mut n, mut refs_ptr) = (0u32, ptr::null_mut());
+        (sift_r3_l0_href_refs(rel, e.part_id, l0_head, &mut n, &mut refs_ptr))?;
+        let refs = crate::guard::opt_slice(refs_ptr, n as usize);
+        let tids: Vec<u64> = refs.iter().map(|r| r.ctid.to_u64()).collect();
+        let blks: Vec<u32> = refs
+            .iter()
+            .map(|r| (u32::from(r.ctid.bi_hi) << 16) | u32::from(r.ctid.bi_lo))
+            .collect();
+        if !refs_ptr.is_null() {
+            scope_free(refs_ptr);
+        }
+        Ok(slab_href_any_wanted(
+            &tids,
+            &blks,
+            info.flag(FLG_TID_RANGE),
+            info.tid_lo,
+            info.tid_hi,
+            |tid| {
+                if info.bridge.is_null() {
+                    true
+                } else {
+                    let mut score = 0.0f32;
                     (sift_tidbridge_probe_tid(info.bridge.cast(), tid, &mut score) as i32)
                         != SIFT_TIDPROBE_NO
                 }
-            }
-        },
-    ))
+            },
+        ))
+    }
 }
-
 unsafe fn slab_batch_chain_wanted(
     rel: *mut HostRel,
     info: &CScanPgInfo,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
 ) -> Result<bool, SiftError> {
-    let mut blk = l0_head;
-    let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-    let mut any = false;
-    while blk != INVALID_BLK {
-        let mut op = CScanOp {
-            rel,
-            e,
-            g: blk,
-            p0: page_buf.as_mut_ptr().cast(),
-            ..Default::default()
-        };
-        pg_op(39, &mut op)?;
-        if op.b0 {
-            return Ok(true);
+    unsafe {
+        let mut blk = l0_head;
+        let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
+        let mut any = false;
+        while blk != INVALID_BLK {
+            let mut op = CScanOp {
+                rel,
+                e,
+                g: blk,
+                p0: page_buf.as_mut_ptr().cast(),
+                ..Default::default()
+            };
+            pg_op(39, &mut op)?;
+            if op.b0 {
+                return Ok(true);
+            }
+            any = slab_batch_page_has_overlap(
+                &page_buf[..op.u0 as usize],
+                op.u0 as usize,
+                op.n.max(0) as usize,
+                SIFT_L0_SLAB_HDR,
+                SIFT_L0_COMPACT_HDR,
+                SIFT_L0_BATCH_BYTES_OFF,
+                SIFT_L0_BATCH_FLAGS_OFF,
+                SIFT_L0_BATCH_KEY_LO_OFF,
+                SIFT_L0_BATCH_KEY_HI_OFF,
+                SIFT_L0_BATCH_ROW_COMPACT,
+                |lo, hi| {
+                    let mut bd: CSiftPartDesc = zeroed();
+                    bd.part_gen = u64::MAX;
+                    bd.key_lo.copy_from_slice(lo);
+                    bd.key_hi.copy_from_slice(hi);
+                    sift_f2_part_overlaps((&raw const bd).cast(), info.keys_ptr.cast())
+                },
+            );
+            blk = op.g0;
+            if any {
+                break;
+            }
         }
-        any = slab_batch_page_has_overlap(
-            &page_buf[..op.u0 as usize],
-            op.u0 as usize,
-            op.n.max(0) as usize,
-            SIFT_L0_SLAB_HDR,
-            SIFT_L0_COMPACT_HDR,
-            SIFT_L0_BATCH_BYTES_OFF,
-            SIFT_L0_BATCH_FLAGS_OFF,
-            SIFT_L0_BATCH_KEY_LO_OFF,
-            SIFT_L0_BATCH_KEY_HI_OFF,
-            SIFT_L0_BATCH_ROW_COMPACT,
-            |lo, hi| {
-                let mut bd: CSiftPartDesc = unsafe { zeroed() };
-                bd.part_gen = u64::MAX;
-                bd.key_lo.copy_from_slice(lo);
-                bd.key_hi.copy_from_slice(hi);
-                unsafe { sift_f2_part_overlaps((&raw const bd).cast(), info.keys_ptr.cast()) }
-            },
-        );
-        blk = op.g0;
-        if any {
-            break;
-        }
+        Ok(any)
     }
-    Ok(any)
 }
-
 pub(crate) unsafe fn slab_wanted_impl(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
 ) -> Result<bool, SiftError> {
-    let l0_head = if tv.is_null() {
-        INVALID_BLK
-    } else {
-        unsafe { (*tv).l0_head }
-    };
-    let info = unsafe { CScanPgInfo::load(s) };
-    let key_sig = unsafe { rel_key_sig(rel) };
-    if !unsafe {
-        sift_f2_l0_bounds_wanted(
+    unsafe {
+        let l0_head = if tv.is_null() {
+            INVALID_BLK
+        } else {
+            (*tv).l0_head
+        };
+        let info = CScanPgInfo::load(s);
+        let key_sig = rel_key_sig(rel);
+        if !sift_f2_l0_bounds_wanted(
             tv.cast(),
             info.keys_ptr.cast(),
             info.time_ptr.cast(),
             key_sig,
-        )
-    } {
-        return Ok(false);
+        ) {
+            return Ok(false);
+        }
+        let (pid, mut is_dir) = ((*e).part_id, false);
+        (sift_r3_l0_slab_is_dir(rel, pid, l0_head, &mut is_dir))?;
+        if is_dir {
+            return Ok(true);
+        }
+        let mut is_href = false;
+        (sift_r3_l0_slab_is_href(rel, pid, l0_head, &mut is_href))?;
+        if (info.flag(FLG_TID_RANGE) || !info.bridge.is_null()) && is_href {
+            return slab_href_wanted(rel, &info, &*(e), l0_head);
+        }
+        if info.flag(FLG_KEYS_IN_OR_MULTI) && !is_href {
+            return slab_batch_chain_wanted(rel, &info, e, l0_head);
+        }
+        Ok(true)
     }
-    let pid = unsafe { (*e).part_id };
-    let mut is_dir = false;
-    unsafe { sift_r3_l0_slab_is_dir(rel, pid, l0_head, &mut is_dir) }?;
-    if is_dir {
-        return Ok(true);
-    }
-    let mut is_href = false;
-    unsafe { sift_r3_l0_slab_is_href(rel, pid, l0_head, &mut is_href) }?;
-    if (info.flag(FLG_TID_RANGE) || !info.bridge.is_null()) && is_href {
-        return unsafe { slab_href_wanted(rel, &info, &*(e), l0_head) };
-    }
-    if info.flag(FLG_KEYS_IN_OR_MULTI) && !is_href {
-        return unsafe { slab_batch_chain_wanted(rel, &info, e, l0_head) };
-    }
-    Ok(true)
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_slab_wanted`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_wanted(
     rel: *mut HostRel,
@@ -189,14 +173,8 @@ pub unsafe extern "C" fn sift_f2_slab_wanted(
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
 ) -> bool {
-    run_pg_out(rel, false, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { slab_wanted_impl(rel, s, e, tv) }
-    })
+    run_pg_out(rel, false, || unsafe { slab_wanted_impl(rel, s, e, tv) })
 }
-
-/// # Safety
-/// Deferred leaf loader callback installed on `SiftF2Batch.load_leaves`.
 pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
     ctx: *mut c_void,
     leaves: *const c_int,
@@ -204,7 +182,6 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
     mask: *const u64,
     n: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &*ctx.cast::<F2DeferredLoadCtx>();
         run_pg(d.rel, || {
@@ -361,58 +338,56 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
         });
     }
 }
-
-/// # Safety
-/// Group-leaf loader callback for `sift_cdi_patch_granule`.
 pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
     ctx: *mut c_void,
     leaves: *const c_int,
     nleaves: c_int,
 ) {
-    let g = unsafe { &*ctx.cast::<F2GroupLoadCtx>() };
-    run_pg(g.rel, || {
-        let nc = unsafe { (*g.schema).ncols };
-        let ls = unsafe { crate::guard::opt_slice(leaves, nleaves.max(0) as usize) };
-        let mut chunks = Vec::new();
-        for &leaf in ls {
-            if leaf >= 0
-                && leaf < nc
-                && unsafe { (*g.views.add(leaf as usize)).isnull }.is_null()
-                && !unsafe { *(*g.lg).loaded.add((leaf + 1) as usize) }
-            {
-                chunks.push(leaf + 1);
+    unsafe {
+        let g = &*ctx.cast::<F2GroupLoadCtx>();
+        run_pg(g.rel, || {
+            let nc = (*g.schema).ncols;
+            let ls = crate::guard::opt_slice(leaves, nleaves.max(0) as usize);
+            let mut chunks = Vec::new();
+            for &leaf in ls {
+                if leaf >= 0
+                    && leaf < nc
+                    && ((*g.views.add(leaf as usize)).isnull).is_null()
+                    && !(*(*g.lg).loaded.add((leaf + 1) as usize))
+                {
+                    chunks.push(leaf + 1);
+                }
             }
-        }
-        if !chunks.is_empty() {
-            let mut lop = CScanOp {
-                rel: g.rel,
-                lg: g.lg,
-                p0: chunks.as_ptr().cast_mut().cast(),
-                n: chunks.len() as c_int,
-                b0: false,
-                ..Default::default()
-            };
-            pg_op(9, &mut lop)?;
-        }
-        for &leaf in ls {
-            if leaf >= 0 && leaf < nc && unsafe { (*g.views.add(leaf as usize)).isnull }.is_null() {
-                let mut dop = CScanOp {
-                    schema: g.schema,
-                    gv: g.v.cast_mut(),
-                    p0: g.views.cast(),
-                    k: leaf,
-                    n: g.n,
+            if !chunks.is_empty() {
+                let mut lop = CScanOp {
+                    rel: g.rel,
+                    lg: g.lg,
+                    p0: chunks.as_ptr().cast_mut().cast(),
+                    n: chunks.len() as c_int,
                     b0: false,
-                    b1: false,
                     ..Default::default()
                 };
-                pg_op(40, &mut dop)?;
+                pg_op(9, &mut lop)?;
             }
-        }
-        Ok(())
-    });
+            for &leaf in ls {
+                if leaf >= 0 && leaf < nc && ((*g.views.add(leaf as usize)).isnull).is_null() {
+                    let mut dop = CScanOp {
+                        schema: g.schema,
+                        gv: g.v.cast_mut(),
+                        p0: g.views.cast(),
+                        k: leaf,
+                        n: g.n,
+                        b0: false,
+                        b1: false,
+                        ..Default::default()
+                    };
+                    pg_op(40, &mut dop)?;
+                }
+            }
+            Ok(())
+        });
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn load_decode_payload(
     rel: *mut HostRel,
@@ -433,107 +408,106 @@ pub(crate) unsafe fn load_decode_payload(
     gcx: *mut sift_abi::HostMemCtx,
     outer_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
-    let defer = info.flag(FLG_HAS_SINK) && info.flag(FLG_SINK_DEFERRED);
-    let nrows = if defer {
-        0
-    } else {
-        unsafe { sift_f2_scan_active_rows(mask, nlive, n, arows.as_mut_ptr()) }
-    };
-    let rows_ptr = if nrows > 0 {
-        arows.as_ptr()
-    } else {
-        ptr::null()
-    };
-    let mut hit = false;
-    if defer {
-        if payload_tids && !unsafe { *(*lg).loaded.add(SIFT_COL_TID_IDX as usize) } {
-            let chunk = SIFT_COL_TID_IDX;
-            let mut lop = CScanOp {
-                rel,
-                lg,
-                p0: (&raw const chunk).cast_mut().cast(),
-                n: 1,
+    unsafe {
+        let defer = info.flag(FLG_HAS_SINK) && info.flag(FLG_SINK_DEFERRED);
+        let nrows = if defer {
+            0
+        } else {
+            sift_f2_scan_active_rows(mask, nlive, n, arows.as_mut_ptr())
+        };
+        let rows_ptr = if nrows > 0 {
+            arows.as_ptr()
+        } else {
+            ptr::null()
+        };
+        let mut hit = false;
+        if defer {
+            if payload_tids && !(*(*lg).loaded.add(SIFT_COL_TID_IDX as usize)) {
+                let chunk = SIFT_COL_TID_IDX;
+                let mut lop = CScanOp {
+                    rel,
+                    lg,
+                    p0: (&raw const chunk).cast_mut().cast(),
+                    n: 1,
+                    b0: false,
+                    ..Default::default()
+                };
+                pg_op(9, &mut lop)?;
+            }
+        } else {
+            load_payload_chunks_impl(rel, s, lg, payload_tids)?;
+            let mut dop = CScanOp {
+                s,
+                schema,
+                gv: v.cast_mut(),
+                n,
+                p1: rows_ptr.cast_mut().cast(),
+                k: nrows,
+                p2: views.cast(),
                 b0: false,
                 ..Default::default()
             };
-            pg_op(9, &mut lop)?;
+            pg_op(41, &mut dop)?;
         }
-    } else {
-        unsafe { load_payload_chunks_impl(rel, s, lg, payload_tids)? };
-        let mut dop = CScanOp {
-            s,
-            schema,
-            gv: v.cast_mut(),
-            n,
-            p1: rows_ptr.cast_mut().cast(),
-            k: nrows,
-            p2: views.cast(),
-            b0: false,
-            ..Default::default()
-        };
-        pg_op(41, &mut dop)?;
-    }
-    if payload_tids {
-        *tids_out = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false)?.cast();
-        let lim = if info.rowwin_fwd && !info.flag(FLG_HAS_CD) {
-            unsafe { sift_f2_scan_rows_to(mask, n) }
-        } else {
-            n
-        };
-        let mut top = CScanOp {
-            gv: v.cast_mut(),
-            n: lim,
-            p0: (*tids_out).cast(),
-            ..Default::default()
-        };
-        pg_op(42, &mut top)?;
-    }
-    if !gm.is_null() {
-        if defer {
-            if payload_tids {
-                let mut reb = SiftErrBuf::zeroed();
-                let st = unsafe {
-                    crate::guard::run_ffi(&mut reb, || {
-                        sift_rs_cdi_remap_tids(gm.cast(), *tids_out, n)
-                    })
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &reb));
-                }
-            }
-            hit = unsafe { gran_remaps(gm) } && !px.is_null();
-        } else {
-            let mut gl = F2GroupLoadCtx {
-                rel,
-                schema,
-                lg,
-                v,
-                views,
-                n,
+        if payload_tids {
+            *tids_out = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false)?.cast();
+            let lim = if info.rowwin_fwd && !info.flag(FLG_HAS_CD) {
+                sift_f2_scan_rows_to(mask, n)
+            } else {
+                n
             };
-            let mut pop = CScanOp {
-                schema,
-                cx: gcx,
-                p0: gm.cast_mut(),
-                p1: views.cast(),
-                p2: if payload_tids {
-                    (*tids_out).cast()
-                } else {
-                    ptr::null_mut()
-                },
-                n,
-                b0: true,
-                p3: (&raw mut gl).cast(),
+            let mut top = CScanOp {
+                gv: v.cast_mut(),
+                n: lim,
+                p0: (*tids_out).cast(),
                 ..Default::default()
             };
-            pg_op(57, &mut pop)?;
-            hit = unsafe { gran_remaps(gm) } && !px.is_null();
+            pg_op(42, &mut top)?;
         }
+        if !gm.is_null() {
+            if defer {
+                if payload_tids {
+                    let mut reb = SiftErrBuf::zeroed();
+                    let st = crate::guard::run_ffi(&mut reb, || {
+                        sift_rs_cdi_remap_tids(gm.cast(), *tids_out, n)
+                    });
+                    if st != SiftStatus::Ok {
+                        return Err(err_from_buf(st, &reb));
+                    }
+                }
+                hit = gran_remaps(gm) && !px.is_null();
+            } else {
+                let mut gl = F2GroupLoadCtx {
+                    rel,
+                    schema,
+                    lg,
+                    v,
+                    views,
+                    n,
+                };
+                let mut pop = CScanOp {
+                    schema,
+                    cx: gcx,
+                    p0: gm.cast_mut(),
+                    p1: views.cast(),
+                    p2: if payload_tids {
+                        (*tids_out).cast()
+                    } else {
+                        ptr::null_mut()
+                    },
+                    n,
+                    b0: true,
+                    p3: (&raw mut gl).cast(),
+                    ..Default::default()
+                };
+                pg_op(57, &mut pop)?;
+                hit = gran_remaps(gm) && !px.is_null();
+            }
+        }
+        crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx);
+        Ok(hit)
     }
-    unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx) };
-    Ok(hit)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn emit_deferred_batch(
     rel: *mut HostRel,
@@ -582,7 +556,6 @@ pub(crate) unsafe fn emit_deferred_batch(
     };
     pg_op(43, &mut op)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn emit_rows_mask(
     s: *mut sift_abi::HostF2Scan,
@@ -595,22 +568,22 @@ pub(crate) unsafe fn emit_rows_mask(
     check_pdel: bool,
     px: *const sift_abi::HostPendingIndex,
 ) -> Result<(), SiftError> {
-    let nr = n.max(0) as usize;
-    let ts = unsafe { crate::guard::opt_slice(tids, nr) };
-    let mut rows = [0u16; SIFT_GRANULE_ROWS];
-    let mut yes = [false; SIFT_GRANULE_ROWS];
-    let cnt = extract_mask_rows(
-        mask,
-        live_mask,
-        ts,
-        nr,
-        |tid| check_pdel && !px.is_null() && unsafe { sift_scan_pg_pdel_has(px, tid) },
-        &mut rows,
-        Some(&mut yes),
-    );
-    for i in 0..cnt {
-        let r = rows[i] as usize;
-        unsafe {
+    unsafe {
+        let nr = n.max(0) as usize;
+        let ts = crate::guard::opt_slice(tids, nr);
+        let mut rows = [0u16; SIFT_GRANULE_ROWS];
+        let mut yes = [false; SIFT_GRANULE_ROWS];
+        let cnt = extract_mask_rows(
+            mask,
+            live_mask,
+            ts,
+            nr,
+            |tid| check_pdel && !px.is_null() && sift_scan_pg_pdel_has(px, tid),
+            &mut rows,
+            Some(&mut yes),
+        );
+        for i in 0..cnt {
+            let r = rows[i] as usize;
             scan_emit_impl(
                 s,
                 schema,
@@ -618,8 +591,8 @@ pub(crate) unsafe fn emit_rows_mask(
                 if yes[i] { V_YES as i32 } else { V_MAYBE as i32 },
                 views,
                 r as c_int,
-            )?
-        };
+            )?;
+        }
+        Ok(())
     }
-    Ok(())
 }

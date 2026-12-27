@@ -1,37 +1,25 @@
-//! Unified PG leaf wrappers for `group_spill*`, `group_rows*`, `stream_exec`, `vet`, and `gpu_slot`.
-
-use crate::leaf::LeafOp;
-use crate::leaf::leaf_take;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::abi::vec::CSiftBatchSel;
 use crate::host::{sift_rs_group_merge_acc, sift_rs_group_update_set};
-use crate::pipe::stream_step::{CSiftStreamBatch, CSiftStreamGroup, CSiftStreamRow};
-use crate::scan::vet::CSiftAggVet;
-
 use crate::leaf::{
     LQ_GPU_MODE, LQ_GPU_MY_PID, LQ_GPU_MY_PROCNO, LQ_GPU_NOW_US, LQ_GPU_PID_ALIVE, LQ_GPU_PID_GONE,
     LQ_GPU_SET_LATCH, LQ_GROUP_ACC_OP, LQ_INSTALL_OWN_CBS, LQ_SPEC_NVEC, LQ_SPILL_ARENA_LIMIT,
     LQ_TARENA_RESET, LQ_VET_IS_MVCC, LQ_VET_PREFETCH_DIST, SiftAggLeafArgs, leaf_op, leaf_q,
 };
-
-// ---- 3. `group_spill_abi` & `group_rows_abi` ----
-
+use crate::leaf::{LeafOp, leaf_take};
+use crate::pipe::stream_step::{CSiftStreamBatch, CSiftStreamGroup, CSiftStreamRow};
+use crate::scan::vet::CSiftAggVet;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_r3_sp_arena_limit() -> u64 {
     unsafe { leaf_q(LQ_SPILL_ARENA_LIMIT, ptr::null(), ptr::null(), 0) }
 }
-
 pub unsafe fn sift_r3_sp_hbytes_init_cur(hb: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { super::leaf_void(LeafOp::HbytesOp as u32, &[hb], &[0], &[], err) }
 }
-
 pub unsafe fn sift_r3_sp_hbytes_free(hb: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { super::leaf_void(LeafOp::HbytesOp as u32, &[hb], &[2], &[], err) }
 }
-
 pub(crate) unsafe fn append_bytes(
     hb: *mut crate::abi::agg::CSiftHugeBytes,
     bytes: &[u8],
@@ -41,18 +29,15 @@ pub(crate) unsafe fn append_bytes(
         &[3, bytes.len() as u64],
         &[],
     );
-    // SAFETY: The buffer and source slice are live and disjoint for this copy.
     unsafe { args.dispatch(LeafOp::HbytesOp as u32)? };
     Ok(())
 }
-
 pub unsafe fn sift_r3_sp_hbytes_put(
     hb: *mut c_void,
     src: *const c_void,
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: The source covers len bytes, or is null for an empty key.
     unsafe {
         crate::common::status(
             append_bytes(hb.cast(), crate::common::opt_slice(src.cast(), len)),
@@ -60,11 +45,9 @@ pub unsafe fn sift_r3_sp_hbytes_put(
         )
     }
 }
-
 pub unsafe fn sift_r3_sp_hbytes_put1(hb: *mut c_void, b: u8, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { super::leaf_void(LeafOp::HbytesOp as u32, &[hb], &[4, u64::from(b)], &[], err) }
 }
-
 pub unsafe fn sift_r3_sp_hbytes_room_zero(
     hb: *mut c_void,
     len: usize,
@@ -72,19 +55,16 @@ pub unsafe fn sift_r3_sp_hbytes_room_zero(
 ) -> SiftStatus {
     unsafe { super::leaf_void(LeafOp::HbytesOp as u32, &[hb], &[5, len as u64], &[], err) }
 }
-
 pub(crate) unsafe fn append_text_key(
     buf: *mut crate::abi::agg::CSiftHugeBytes,
     p: *const u8,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: The input contains len bytes and does not alias the destination.
     unsafe {
         append_bytes(buf, &len.to_ne_bytes())?;
         append_bytes(buf, crate::common::opt_slice(p, len as usize))
     }
 }
-
 pub unsafe fn sift_r3_sp_agg_gen_state_put(
     agen: *mut c_void,
     j: c_int,
@@ -98,7 +78,6 @@ pub unsafe fn sift_r3_sp_agg_gen_state_put(
         })
     }
 }
-
 pub unsafe fn sift_r3_sp_agg_gen_state_take(
     agen: *mut c_void,
     j: c_int,
@@ -116,7 +95,6 @@ pub unsafe fn sift_r3_sp_agg_gen_state_take(
         )
     }
 }
-
 pub unsafe fn sift_r3_sp_own_put_cb(
     put_fn: *mut c_void,
     arg: *mut c_void,
@@ -133,7 +111,6 @@ pub unsafe fn sift_r3_sp_own_put_cb(
         })
     }
 }
-
 pub unsafe fn sift_r3_sp_merge_acc(
     g: *mut c_void,
     call: *const c_void,
@@ -143,7 +120,6 @@ pub unsafe fn sift_r3_sp_merge_acc(
 ) -> SiftStatus {
     unsafe { sift_rs_group_merge_acc(g.cast(), call.cast(), dst.cast(), src.cast(), err) }
 }
-
 pub(crate) unsafe fn sift_r3_sp_tx_reset(
     g: *mut crate::group::abi::CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
@@ -238,12 +214,10 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_sp_tarena_reset(tx: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe { leaf_q(LQ_TARENA_RESET, tx, ptr::null(), 0) };
     Ok(())
 }
-
 pub(crate) unsafe fn sift_r3_sp_tarena_resize(
     tx: *mut c_void,
     p: *mut c_void,
@@ -252,7 +226,6 @@ pub(crate) unsafe fn sift_r3_sp_tarena_resize(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::abi::handles::resize_text(&mut *tx.cast(), p, old_cap, new_cap).map(|_| ()) }
 }
-
 pub(crate) unsafe fn sift_r3_sp_agg_gen_restart(
     agen: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -262,7 +235,6 @@ pub(crate) unsafe fn sift_r3_sp_agg_gen_restart(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_sp_agg_gen_release(
     agen: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -272,7 +244,6 @@ pub(crate) unsafe fn sift_r3_sp_agg_gen_release(
         })
     }
 }
-
 pub unsafe fn sift_r3_sp_mem_begin(
     g: *mut c_void,
     spills: bool,
@@ -288,7 +259,6 @@ pub unsafe fn sift_r3_sp_mem_begin(
         )
     }
 }
-
 pub(crate) unsafe fn sift_r3_sp_mem_check(
     mt: *mut c_void,
     exact: bool,
@@ -299,11 +269,9 @@ pub(crate) unsafe fn sift_r3_sp_mem_check(
             .map(|_| ())
     }
 }
-
 pub unsafe fn sift_r3_sp_install_own_cbs(set: *mut c_void) {
     unsafe { leaf_q(LQ_INSTALL_OWN_CBS, set, ptr::null(), 0) };
 }
-
 pub(crate) unsafe fn sift_r3_sp_tlht_promote(
     g: *mut crate::group::abi::CSiftAggGroup,
     set: *mut crate::group::abi::CAggSet,
@@ -326,7 +294,6 @@ pub(crate) unsafe fn sift_r3_sp_tlht_promote(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_sp_gspill_ensure(
     g: *mut crate::group::abi::CSiftAggGroup,
     set: *mut crate::group::abi::CAggSet,
@@ -341,7 +308,6 @@ pub(crate) unsafe fn sift_r3_sp_gspill_ensure(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_sp_tlht_evict(
     set: *mut crate::group::abi::CAggSet,
     target: u64,
@@ -353,7 +319,6 @@ pub(crate) unsafe fn sift_r3_sp_tlht_evict(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_sp_tlht_flush(
     set: *mut crate::group::abi::CAggSet,
 ) -> Result<(), sift_host::SiftError> {
@@ -364,7 +329,6 @@ pub(crate) unsafe fn sift_r3_sp_tlht_flush(
         })
     }
 }
-
 pub unsafe fn sift_r3_sp_tlht_free(set: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
@@ -375,7 +339,6 @@ pub unsafe fn sift_r3_sp_tlht_free(set: *mut c_void, err: *mut SiftErrBuf) -> Si
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_sp_ht_any_overflow(
     g: *const crate::group::abi::CSiftAggGroup,
     mask: u32,
@@ -392,7 +355,6 @@ pub(crate) unsafe fn sift_r3_sp_ht_any_overflow(
         )
     }
 }
-
 pub(crate) unsafe fn sift_r3_sp_gspill_put_ht(
     spill: *mut c_void,
     ht: *const crate::abi::vec::CSiftSaltedHT,
@@ -403,7 +365,6 @@ pub(crate) unsafe fn sift_r3_sp_gspill_put_ht(
         })
     }
 }
-
 pub unsafe fn sift_r3_sp_gspill_iter_begin(
     spill: *mut c_void,
     budget: u64,
@@ -418,7 +379,6 @@ pub unsafe fn sift_r3_sp_gspill_iter_begin(
         )
     }
 }
-
 pub unsafe fn sift_r3_sp_datum_size(
     d: usize,
     typlen: i16,
@@ -433,19 +393,15 @@ pub unsafe fn sift_r3_sp_datum_size(
         )
     }
 }
-
 pub unsafe fn sift_r3_rw_gpu_mode() -> c_int {
     unsafe { leaf_q(LQ_GPU_MODE, ptr::null(), ptr::null(), 0) as c_int }
 }
-
 pub unsafe fn sift_r3_rw_spec_nvec(spec: *const c_void) -> c_int {
     unsafe { leaf_q(LQ_SPEC_NVEC, spec, ptr::null(), 0) as c_int }
 }
-
 pub unsafe fn sift_r3_rw_acc_op(call: *const c_void) -> c_int {
     unsafe { leaf_q(LQ_GROUP_ACC_OP, call, ptr::null(), 0) as c_int }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_rw_alloc_rows(
     g: *mut c_void,
@@ -497,7 +453,6 @@ pub(crate) unsafe fn sift_r3_rw_alloc_rows(
         )
     }
 }
-
 pub(crate) unsafe fn sift_r3_rw_init_slot(
     cx: *mut c_void,
     vec_bytes: usize,
@@ -512,7 +467,6 @@ pub(crate) unsafe fn sift_r3_rw_init_slot(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn sift_r3_rw_hbytes_init(
     cx: *mut c_void,
     hb: *mut c_void,
@@ -523,11 +477,9 @@ pub(crate) unsafe fn sift_r3_rw_hbytes_init(
             .map(|_| ())
     }
 }
-
 pub unsafe fn sift_r3_rw_hbytes_align(hb: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { super::leaf_void(LeafOp::HbytesOp as u32, &[hb], &[6], &[], err) }
 }
-
 pub unsafe fn sift_r3_rw_put_datum_byref(
     hb: *mut c_void,
     d: usize,
@@ -544,7 +496,6 @@ pub unsafe fn sift_r3_rw_put_datum_byref(
         )
     }
 }
-
 pub unsafe fn sift_r3_rw_buffile_read_rec(
     file: *mut c_void,
     hb: *mut c_void,
@@ -585,7 +536,6 @@ pub unsafe fn sift_r3_rw_buffile_read_rec(
         )
     }
 }
-
 pub unsafe fn sift_r3_rw_row_prepare(
     fn_ptr: *mut c_void,
     arg: *mut c_void,
@@ -598,7 +548,6 @@ pub unsafe fn sift_r3_rw_row_prepare(
         })
     }
 }
-
 pub unsafe fn sift_r3_rw_update_set(
     g: *mut c_void,
     set_idx: c_int,
@@ -607,7 +556,6 @@ pub unsafe fn sift_r3_rw_update_set(
     argvec: *const *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: builds full active mask for `n` rows and calls `sift_rs_group_update_set` directly.
     unsafe {
         let mut bs: CSiftBatchSel = core::mem::zeroed();
         for w in 0..(n as usize / 64) {
@@ -623,7 +571,6 @@ pub unsafe fn sift_r3_rw_update_set(
         sift_rs_group_update_set(g.cast(), set_idx, &bs, keyvec.cast(), argvec.cast(), err)
     }
 }
-
 pub unsafe fn sift_r3_rw_sort_begin(
     cx: *mut c_void,
     work_kb: c_int,
@@ -640,7 +587,6 @@ pub unsafe fn sift_r3_rw_sort_begin(
     }
     st
 }
-
 pub unsafe fn sift_r3_rw_sort_put_bytea(
     sort: *mut c_void,
     buf: *mut u8,
@@ -657,7 +603,6 @@ pub unsafe fn sift_r3_rw_sort_put_bytea(
         )
     }
 }
-
 pub unsafe fn sift_r3_rw_sort_perform(sort: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
@@ -665,7 +610,6 @@ pub unsafe fn sift_r3_rw_sort_perform(sort: *mut c_void, err: *mut SiftErrBuf) -
         })
     }
 }
-
 pub unsafe fn sift_r3_rw_sort_get_bytea(
     sort: *mut c_void,
     out_ptr: *mut *const u8,
@@ -681,7 +625,6 @@ pub unsafe fn sift_r3_rw_sort_get_bytea(
     }
     st
 }
-
 pub unsafe fn sift_r3_rw_sort_end(sort: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
@@ -689,7 +632,6 @@ pub unsafe fn sift_r3_rw_sort_end(sort: *mut c_void, err: *mut SiftErrBuf) -> Si
         })
     }
 }
-
 pub unsafe fn sift_r3_rw_group_finish(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
@@ -697,7 +639,6 @@ pub unsafe fn sift_r3_rw_group_finish(g: *mut c_void, err: *mut SiftErrBuf) -> S
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_rw_hold_groups(
     g: *mut c_void,
@@ -709,7 +650,6 @@ pub unsafe fn sift_r3_rw_hold_groups(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftAggLeafArgs::new(&[g, cx, held, values.cast(), isnull.cast()], &[0], &[]);
-    // SAFETY: the out-pointers are valid and are written only on success.
     unsafe {
         leaf_take(LeafOp::RwFifoOp as u32, a, err, |a| {
             let [_, _, _, _, _, tuple_slot, ..] = a.p;
@@ -717,7 +657,6 @@ pub unsafe fn sift_r3_rw_hold_groups(
         })
     }
 }
-
 pub unsafe fn sift_r3_rw_held_next(
     held: *mut c_void,
     held_slot: *mut c_void,
@@ -741,7 +680,6 @@ pub unsafe fn sift_r3_rw_held_next(
         )
     }
 }
-
 pub unsafe fn sift_r3_rw_free_resources(
     held_slot: *mut c_void,
     held: *mut c_void,
@@ -758,9 +696,6 @@ pub unsafe fn sift_r3_rw_free_resources(
         })
     }
 }
-
-// ---- 4. `stream_exec`, `vet`, `gpu_slot` ----
-
 pub unsafe fn sift_r3_stream_call_next(
     next_fn: unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool,
     src: *mut c_void,
@@ -776,7 +711,6 @@ pub unsafe fn sift_r3_stream_call_next(
         )
     }
 }
-
 pub unsafe fn sift_r3_stream_call_emit_group(
     emit_fn: unsafe extern "C" fn(*mut c_void, *const CSiftStreamGroup),
     arg: *mut c_void,
@@ -789,7 +723,6 @@ pub unsafe fn sift_r3_stream_call_emit_group(
         })
     }
 }
-
 pub unsafe fn sift_r3_stream_call_emit_row(
     emit_fn: unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow),
     arg: *mut c_void,
@@ -802,11 +735,9 @@ pub unsafe fn sift_r3_stream_call_emit_row(
         })
     }
 }
-
 pub unsafe fn sift_r3_vet_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
     unsafe { leaf_q(LQ_VET_IS_MVCC, snap.cast(), ptr::null(), 0) != 0 }
 }
-
 pub unsafe fn sift_r3_vet_vm_all_visible(
     v: *mut CSiftAggVet,
     blk: u32,
@@ -823,7 +754,6 @@ pub unsafe fn sift_r3_vet_vm_all_visible(
     }
     st
 }
-
 pub unsafe fn sift_r3_vet_vm_trusted(
     fn_ptr: unsafe extern "C" fn(*mut c_void) -> bool,
     arg: *mut c_void,
@@ -832,7 +762,6 @@ pub unsafe fn sift_r3_vet_vm_trusted(
 ) -> SiftStatus {
     unsafe { super::direct::pg_out(err, || u64::from(fn_ptr(arg)), |ok| *ok_out = ok != 0) }
 }
-
 pub unsafe fn sift_r3_vet_prefetch_dist(heap: *mut HostRel, max_dist: i32) -> i32 {
     unsafe {
         leaf_q(
@@ -843,7 +772,6 @@ pub unsafe fn sift_r3_vet_prefetch_dist(heap: *mut HostRel, max_dist: i32) -> i3
         ) as i32
     }
 }
-
 pub unsafe fn sift_r3_vet_prefetch_block(
     heap: *mut HostRel,
     blk: u32,
@@ -855,7 +783,6 @@ pub unsafe fn sift_r3_vet_prefetch_block(
         })
     }
 }
-
 pub unsafe fn sift_r3_vet_fetch_blkoff(
     v: *mut CSiftAggVet,
     blk: u32,
@@ -864,7 +791,6 @@ pub unsafe fn sift_r3_vet_fetch_blkoff(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftAggLeafArgs::new(&[v.cast()], &[3, u64::from(blk), u64::from(off)], &[]);
-    // SAFETY: the out-pointers are valid and are written only on success.
     unsafe {
         leaf_take(LeafOp::VetOp as u32, a, err, |a| {
             let [_, _, _, fetched, ..] = a.u;
@@ -872,7 +798,6 @@ pub unsafe fn sift_r3_vet_fetch_blkoff(
         })
     }
 }
-
 pub unsafe fn sift_r3_vet_fetch_ctid(
     v: *mut CSiftAggVet,
     addr: u64,
@@ -889,26 +814,21 @@ pub unsafe fn sift_r3_vet_fetch_ctid(
     }
     st
 }
-
 pub unsafe fn sift_r3_gpu_pid_alive(pid: i32) -> bool {
     unsafe { leaf_q(LQ_GPU_PID_ALIVE, ptr::null(), ptr::null(), i64::from(pid)) != 0 }
 }
-
 pub unsafe fn sift_r3_gpu_pid_gone(pid: i32) -> bool {
     unsafe { leaf_q(LQ_GPU_PID_GONE, ptr::null(), ptr::null(), i64::from(pid)) != 0 }
 }
-
 pub unsafe fn sift_r3_gpu_now_us() -> u64 {
     unsafe { leaf_q(LQ_GPU_NOW_US, ptr::null(), ptr::null(), 0) }
 }
-
 pub unsafe fn sift_r3_gpu_my_proc(pid_out: &mut i32, procno_out: &mut i32) {
     unsafe {
         *pid_out = leaf_q(LQ_GPU_MY_PID, ptr::null(), ptr::null(), 0) as i32;
         *procno_out = leaf_q(LQ_GPU_MY_PROCNO, ptr::null(), ptr::null(), 0) as i32;
     }
 }
-
 pub unsafe fn sift_r3_gpu_set_latch(procno: i32) {
     unsafe {
         leaf_q(
@@ -919,7 +839,6 @@ pub unsafe fn sift_r3_gpu_set_latch(procno: i32) {
         )
     };
 }
-
 pub unsafe fn sift_r3_gpu_wait_slice(
     ms: i32,
     reset_before: bool,
@@ -935,7 +854,6 @@ pub unsafe fn sift_r3_gpu_wait_slice(
         )
     }
 }
-
 pub unsafe fn sift_r3_gpu_call_sink(
     sink: unsafe extern "C" fn(u32, *const c_void, u32, u64, *mut c_void),
     part: u32,

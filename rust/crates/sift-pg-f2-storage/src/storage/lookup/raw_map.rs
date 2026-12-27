@@ -1,10 +1,10 @@
-//! Thin C-ABI shims for lookup raw-cube mapping, route directory planning,
-//! and derived-list header validation, backed by `#![forbid(unsafe_code)]`
-//! `sift-f2-part::lookup`.
-
+use crate::f2::storage::abi::OFF_DLPART_PREAGG;
+use crate::f2::storage::preagg::soa::{sift_preagg_cube_dims_subset, sift_preagg_cube_find_dim};
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
+use crate::f2::storage::preagg::v2_wire::CPreaggPart;
+use crate::host::SiftPreaggPlan;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-
 use sift_f2_part::lookup::{
     DerivedHdrErr, DerivedListHdrCheck, RawCubeShape, RouteViewFields, SIFT_DERIVED_LEAF_BASE,
     SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG, SIFT_PGRP_HDR_BYTES, SIFT_PGRP_KEYS_OFF,
@@ -13,18 +13,9 @@ use sift_f2_part::lookup::{
     sort_preagg_group_cells, validate_derived_list_hdr,
 };
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
-
-use crate::f2::storage::preagg::soa::{sift_preagg_cube_dims_subset, sift_preagg_cube_find_dim};
-use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::host::SiftPreaggPlan;
-
-use crate::f2::storage::abi::OFF_DLPART_PREAGG;
-use crate::f2::storage::preagg::v2_wire::CPreaggPart;
-
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, dim_null_mask) == SIFT_PGRP_MASK_OFF);
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, keys) == SIFT_PGRP_KEYS_OFF);
 const _: () = assert!(size_of::<SiftPreaggGroupHdr>() == SIFT_PGRP_HDR_BYTES);
-
 /// C-ABI mirror of `SiftDerivedListHdr` (`src/col/f2/ffi.h`, 168 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -65,9 +56,7 @@ pub struct CDerivedListHdr {
     pub preagg_len: u32,
     pub _tail_pad: u32,
 }
-
 const _: () = assert!(size_of::<CDerivedListHdr>() == 168);
-
 /// C-ABI mirror of `RawCubeMap` in `src/col/f2/lookup/raw_cube_int.h` (20 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -77,9 +66,7 @@ pub struct CRawCubeMap {
     pub bypass_dim: i8,
     pub out_to_raw: [i8; SIFT_PREAGG_MAX_DIMS],
 }
-
 const _: () = assert!(size_of::<CRawCubeMap>() == 20);
-
 #[inline]
 fn to_shape(cd: &SiftPreaggCubeDesc) -> RawCubeShape {
     RawCubeShape {
@@ -97,11 +84,9 @@ fn to_shape(cd: &SiftPreaggCubeDesc) -> RawCubeShape {
         meas_leaf: cd.meas_leaf,
     }
 }
-
 pub(crate) fn same_payload_impl(a: &SiftPreaggCubeDesc, b: &SiftPreaggCubeDesc) -> bool {
     raw_cube_same_payload(&to_shape(a), &to_shape(b))
 }
-
 fn map_build_typed(
     out_cd: &SiftPreaggCubeDesc,
     h: &CDerivedListHdr,
@@ -138,7 +123,6 @@ fn map_build_typed(
     };
     true
 }
-
 pub(crate) fn cube_has_lookup_out_dim(
     cd: &SiftPreaggCubeDesc,
     base_ncols: c_int,
@@ -146,7 +130,6 @@ pub(crate) fn cube_has_lookup_out_dim(
 ) -> bool {
     safe_cube_has_lookup_out_dim(cd.ndims, &cd.dim_leaf, base_ncols, n_out)
 }
-
 pub(crate) unsafe fn match_raw_cube(
     out_cd: &SiftPreaggCubeDesc,
     h: *const c_void,
@@ -154,7 +137,6 @@ pub(crate) unsafe fn match_raw_cube(
     rpa: &CPreaggPart,
     m_out: &mut CRawCubeMap,
 ) -> Option<usize> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hdr = &*h.cast::<CDerivedListHdr>();
         let n_raw = if hdr.raw_key_leaf[1] >= 0 {
@@ -203,7 +185,6 @@ pub(crate) unsafe fn match_raw_cube(
             bypass_dim: -1,
             out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
         };
-
         m_out.fk_dim = sift_preagg_cube_find_dim(rcd, hdr.fk_leaf as u16, SIFT_PDIM_INT64) as i8;
         for i in 0..n_raw {
             m_out.raw_dim[i] = sift_preagg_cube_find_dim(
@@ -224,67 +205,57 @@ pub(crate) unsafe fn match_raw_cube(
                     sift_preagg_cube_find_dim(rcd, out_cd.dim_leaf[d], out_cd.dim_kind[d]) as i8;
             }
         }
-
         Some(best_k)
     }
 }
-
 pub(crate) fn sort_cells_vec(cells: &mut [u8], nc: usize, csize: usize) {
     sort_preagg_group_cells(cells, nc, csize);
 }
-
 /* ---- Direct Pure Exports ---- */
-
-/// # Safety
-/// `src` and `plan` must be valid.
 pub unsafe fn sift_derived_list_matches_plan(
     src: *const c_void,
     plan: *const SiftPreaggPlan,
     base_ncols: c_int,
 ) -> bool {
-    // SAFETY: reads `src->preagg` pointer.
-    let pp_ptr = unsafe {
-        src.byte_add(OFF_DLPART_PREAGG)
-            .cast::<*const CPreaggPart>()
-            .read()
-    };
-    // SAFETY: `pp_ptr` is null or valid; `plan` is valid.
-    let (Some(pp), pl) = (unsafe { pp_ptr.as_ref() }, unsafe { &*plan }) else {
-        return false;
-    };
-    if c_int::from(pp.hdr.ncubes) != pl.ncubes {
-        return false;
-    }
-    for k in 0..(pl.ncubes.max(0) as usize) {
-        let want = &pl.cube[k];
-        let stored = &pp.cube[k];
-        if stored.ndims != want.ndims
-            || stored.cell_size() != want.cell_size()
-            || !same_payload_impl(want, stored)
-        {
+    unsafe {
+        let pp_ptr = {
+            src.byte_add(OFF_DLPART_PREAGG)
+                .cast::<*const CPreaggPart>()
+                .read()
+        };
+        let (Some(pp), pl) = (pp_ptr.as_ref(), &*plan) else {
+            return false;
+        };
+        if c_int::from(pp.hdr.ncubes) != pl.ncubes {
             return false;
         }
-        for d in 0..usize::from(want.ndims) {
-            let i = i32::from(want.dim_leaf[d]) - base_ncols;
-            let expect_leaf = if i < 0 {
-                want.dim_leaf[d]
-            } else {
-                SIFT_DERIVED_LEAF_BASE + (i as u16)
-            };
-            if stored.dim_kind[d] != want.dim_kind[d] || stored.dim_leaf[d] != expect_leaf {
+        for k in 0..(pl.ncubes.max(0) as usize) {
+            let want = &pl.cube[k];
+            let stored = &pp.cube[k];
+            if stored.ndims != want.ndims
+                || stored.cell_size() != want.cell_size()
+                || !same_payload_impl(want, stored)
+            {
                 return false;
             }
+            for d in 0..usize::from(want.ndims) {
+                let i = i32::from(want.dim_leaf[d]) - base_ncols;
+                let expect_leaf = if i < 0 {
+                    want.dim_leaf[d]
+                } else {
+                    SIFT_DERIVED_LEAF_BASE + (i as u16)
+                };
+                if stored.dim_kind[d] != want.dim_kind[d] || stored.dim_leaf[d] != expect_leaf {
+                    return false;
+                }
+            }
         }
+        true
     }
-    true
 }
-
 unsafe extern "C" {
     fn sift_r3_raw_note_source_view_visit();
 }
-
-/// # Safety
-/// `raw_plan`, `stored`, `view`, and `dim_from` must be valid.
 pub(crate) unsafe fn sift_raw_cube_source_view(
     raw_plan: *const SiftPreaggPlan,
     base_ncols: c_int,
@@ -293,7 +264,6 @@ pub(crate) unsafe fn sift_raw_cube_source_view(
     view: *mut CPreaggPart,
     dim_from: *mut [i8; SIFT_PREAGG_MAX_DIMS],
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_raw_note_source_view_visit();
         let (rp, st, vw) = (&*raw_plan, &*stored, &mut *view);
@@ -331,9 +301,6 @@ pub(crate) unsafe fn sift_raw_cube_source_view(
         true
     }
 }
-
-/// # Safety
-/// `out_cd`, `h`, `raw_cd`, `m` must be valid.
 pub(crate) unsafe fn sift_raw_cube_map_build(
     out_cd: *const SiftPreaggCubeDesc,
     h: *const c_void,
@@ -341,7 +308,6 @@ pub(crate) unsafe fn sift_raw_cube_map_build(
     raw_cd: *mut SiftPreaggCubeDesc,
     m: *mut CRawCubeMap,
 ) -> bool {
-    // SAFETY: pointers valid per caller contract.
     unsafe {
         map_build_typed(
             &*out_cd,
@@ -352,9 +318,7 @@ pub(crate) unsafe fn sift_raw_cube_map_build(
         )
     }
 }
-
 /* ---- Lookup Route & Derived-List Header Guarded Shims ---- */
-
 pub(crate) fn route_view_fields_of(hdr: &CDerivedListHdr) -> RouteViewFields {
     RouteViewFields {
         fk_leaf: hdr.fk_leaf,
@@ -369,12 +333,6 @@ pub(crate) fn route_view_fields_of(hdr: &CDerivedListHdr) -> RouteViewFields {
         lk_key_attnum: hdr.lk_key_attnum,
     }
 }
-
-/// Validates `SiftDerivedListHdr` fields (`validate_hdr_fields` in `read.c`).
-/// `rc_out`: 0 = ok, 1 = invalid fields, 2 = embedded preagg out of bounds.
-///
-/// # Safety
-/// `h`, `rc_out` must be valid.
 pub unsafe fn sift_rs_derived_list_validate_hdr(
     hdr: &CDerivedListHdr,
     len: u64,
@@ -406,7 +364,6 @@ pub unsafe fn sift_rs_derived_list_validate_hdr(
         Err(DerivedHdrErr::InvalidFields) => 1,
         Err(DerivedHdrErr::PreaggOutOfBounds) => 2,
     };
-    // SAFETY: `rc_out` is writable.
     unsafe { rc_out.write(rc) };
     Ok(())
 }

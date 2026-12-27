@@ -20,23 +20,14 @@ pub(crate) use crate::f2::scope::leaf::unnest_scan::{
     u_pg_par_plan_scan, u_pg_par_setup, u_pg_pipe_gated, u_pg_recfn_values, u_pg_rel_meta,
     u_pg_row_test_one, u_pg_try_col_read, u_pg_where_array_ops, u_pg_where_estate,
 };
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-
 use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggDerive};
-use crate::shared::CSiftAggAccIn;
-use crate::shared::CSiftAggGroup;
-use crate::shared::CSiftAggPipe;
-use crate::shared::CSiftAggPipeGate;
-use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftAggStrIn;
-
 pub(crate) use crate::host::sift_agg_pgexpr_item;
-
-pub use crate::host::sift_r3_pg_list_len;
-pub use crate::host::sift_r3_pg_list_nth;
-
+pub use crate::host::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::shared::{
+    CSiftAggAccIn, CSiftAggGroup, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggStrIn,
+};
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 #[allow(clashing_extern_declarations)]
 unsafe extern "C" {
     #[link_name = "sift_f2agg_mcxt_create"]
@@ -53,101 +44,67 @@ unsafe extern "C" {
         nulls: u64,
         acc: *const CSiftAggAccIn,
     );
-
-    // Non-throwing PG/sift C functions (zero ereport/elog/palloc):
     pub fn MemoryContextResetOnly(cx: *mut HostMemCtx);
     pub fn sift_agg_vet_end(v: *mut c_void);
-
-    // Guarded leaves in `src/host_pg/f2_agg_pg_unnest.c`:
 }
 pub use crate::abi::externs::MemoryContextDelete;
 pub use crate::pg::externs::{FreeErrorData, MemoryContextReset};
-
 #[inline]
 pub unsafe fn sift_agg_gsink_emit(sink: *mut c_void, w: c_int, r: *const c_void) {
     unsafe { crate::host::sift_agg_gsink_emit(sink.cast(), w, r) };
 }
-
 pub use crate::host::sift_shred_held_int;
-
 #[inline]
 pub unsafe fn sift_agg_star_joins_none(star: *const c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_agg_star_joins_none(star.cast()) }
 }
-
 #[inline]
 pub unsafe fn sift_agg_star_scan_end(star: *mut c_void, pipe: *mut CSiftAggPipe) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_agg_star_scan_end(star.cast(), pipe.cast()) }
 }
-
 #[inline]
 pub unsafe fn sift_agg_star_add_key_filters(star: *mut c_void, n: u32) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_agg_star_add_key_filters(star.cast(), n) }
 }
-
-pub use crate::host::sift_agg_elem_eval_cols;
-
-pub use crate::host::sift_agg_elem_eval_pg;
-
-pub use crate::host::sift_f2_agg_dict_resolve_cached;
-
+pub use crate::host::{
+    sift_agg_elem_eval_cols, sift_agg_elem_eval_pg, sift_f2_agg_dict_resolve_cached,
+};
 #[inline]
 pub unsafe fn sift_agg_vec_of_gen(spec: *const CSiftAggSpec, v: c_int) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_agg_vec_of_gen(spec.cast(), v) }
 }
-
 #[inline]
 pub unsafe fn sift_un_pair_buf_free(hb: *mut c_void) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_un_pair_buf_free(hb.cast()) }
 }
-
 #[inline]
 pub unsafe fn sift_agg_scope_router(spec: *const CSiftAggSpec) -> *const c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_agg_scope_router(spec.cast()) }
 }
-
 pub use crate::host::sift_agg_unnest_path_bounds;
-
 #[inline]
 pub unsafe fn sift_f2_def_top_key(
     d: *const crate::shared::CColDef,
     key: *mut *const c_char,
     len: *mut c_int,
 ) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_f2_def_top_key(d.cast(), key, len) }
 }
-
 #[inline]
 pub fn sift_text_bytes_equal(collid: u32) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     crate::host::sift_text_bytes_equal(collid)
 }
-
-pub use crate::host::sift_agg_key_takes_nan;
-
-pub use crate::host::sift_agg_key_generic;
-
-pub use crate::host::sift_agg_elem_null_cast_raises;
-
+pub use crate::host::{
+    sift_agg_elem_null_cast_raises, sift_agg_key_generic, sift_agg_key_takes_nan,
+};
 #[inline]
 pub unsafe fn sift_agg_genkeys_bytes(gk: *const c_void) -> u64 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_agg_genkeys_bytes(gk.cast()) }
 }
-
 #[inline]
 pub unsafe fn sift_agg_pgexpr_vec_type(spec: *const CSiftAggSpec, d: *const CSiftAggDerive) -> u32 {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_agg_pgexpr_vec_type(spec.cast(), d.cast()) }
 }
-
 #[inline]
 pub unsafe fn sift_par_unnest_batch(
     un: *mut c_void,
@@ -156,10 +113,8 @@ pub unsafe fn sift_par_unnest_batch(
     err: *mut c_void,
     out: *mut c_void,
 ) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_par_unnest_batch(un.cast(), worker, sl, err.cast(), out.cast()) }
 }
-
 #[inline]
 pub unsafe fn sift_agg_pin_fold_words(
     g: *mut c_void,
@@ -167,10 +122,8 @@ pub unsafe fn sift_agg_pin_fold_words(
     sh: *const c_void,
     row: *const c_void,
 ) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_agg_pin_fold_words(g.cast(), spec, sh.cast(), row.cast()) }
 }
-
 #[inline]
 pub unsafe fn sift_un_late_row_gate(
     pipe: *mut CSiftAggPipe,
@@ -180,26 +133,17 @@ pub unsafe fn sift_un_late_row_gate(
     gon: *mut bool,
     lje: *mut bool,
 ) -> CSiftAggPipeGate {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_un_late_row_gate(pipe.cast_const(), di, read, lazy, gon, lje) }
 }
-
-/// # Safety
-/// Caller must pass valid PG memory context and NUL-terminated name.
 #[inline]
 pub unsafe fn sift_f2agg_mcxt_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut HostMemCtx {
-    // SAFETY: forwards to C `sift_f2agg_mcxt_create` with exact `HostMemCtx` ABI.
     unsafe { raw_f2agg_mcxt_create(parent, name, err) }
 }
-
 pub use crate::host::sift_r3_pg_list_append_in;
-
-/// # Safety
-/// Caller must pass valid `SiftAggGroup`, key, string, and accumulator pointers.
 #[inline]
 pub unsafe fn sift_agg_group_fold_rec(
     g: *mut c_void,
@@ -208,10 +152,8 @@ pub unsafe fn sift_agg_group_fold_rec(
     nulls: u64,
     acc: *const CSiftAggAccIn,
 ) {
-    // SAFETY: forwards to C `sift_agg_group_fold_rec` with exact `CSiftAggGroup` ABI.
     unsafe { raw_agg_group_fold_rec(g.cast(), key, str_in, nulls, acc) };
 }
-
 #[inline]
 unsafe fn budget_apply(b: *mut c_void, comp: c_int, bytes: u64, check_cap: bool) -> bool {
     if b.is_null() || bytes == 0 {
@@ -228,23 +170,14 @@ unsafe fn budget_apply(b: *mut c_void, comp: c_int, bytes: u64, check_cap: bool)
     br.peak_total = br.peak_total.max(br.reserved);
     true
 }
-
-/// # Safety
-/// `b` must be null or point to a valid `SiftAggBudget`.
 #[inline]
 pub unsafe fn sift_agg_budget_try_reserve(b: *mut c_void, kind: c_int, bytes: u64) -> bool {
     unsafe { budget_apply(b, kind, bytes, true) }
 }
-
-/// # Safety
-/// `b` must be null or point to a valid `SiftAggBudget`.
 #[inline]
 pub unsafe fn sift_agg_budget_reserve_force(b: *mut c_void, kind: c_int, bytes: u64) {
     let _ = unsafe { budget_apply(b, kind, bytes, false) };
 }
-
-/// # Safety
-/// `b` must be null or point to a valid `SiftAggBudget`.
 #[inline]
 pub unsafe fn sift_agg_budget_release(b: *mut c_void, kind: c_int, bytes: u64) {
     if !b.is_null() && bytes > 0 {
@@ -255,16 +188,10 @@ pub unsafe fn sift_agg_budget_release(b: *mut c_void, kind: c_int, bytes: u64) {
         br.reserved = br.reserved.saturating_sub(dec);
     }
 }
-
-/// # Safety
-/// `spec` must be valid.
 #[inline]
 pub unsafe fn sift_agg_member_col(spec: *const CSiftAggSpec, attno: c_int) -> CSiftAggCol {
     unsafe { u_pg_spec_vatt_col(spec, attno, 0, 0) }
 }
-
-/// # Safety
-/// `spec` must be valid.
 #[inline]
 pub unsafe fn sift_agg_spec_vatt_col(
     spec: *const CSiftAggSpec,

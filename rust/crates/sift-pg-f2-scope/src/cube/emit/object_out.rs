@@ -1,10 +1,5 @@
 use super::sections::emit_aligned_block;
 use super::*;
-
-/// FFI entrypoint for `sift_emit_l2_root`.
-///
-/// # Safety
-/// `out`, `rec`, `out_root`, and `off64` must be valid; `opt` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
     out: *mut SiftScopeWriteC,
@@ -15,7 +10,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (rr, oroot) = (&*rec, &mut *out_root);
         if rr.l2block_len == 0 {
@@ -39,17 +33,14 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
         };
         let mut blk_len = rr.l2block_len;
         let mut mdir_rel = rr.root.month_dir_off.wrapping_sub(old_base);
-
         crate::try_status!(sift_f2a_scope_write_pad(out, err));
         let at = (*out).len - l2_start;
-
         let need_rebind = !rr.from.is_null() && {
             let sm = &*rr.from;
             let has_opt_src = !opt.is_null() || sm.dset_streams.len > 0 || sm.lazy_groups.len > 0;
             let same_base = !opt.is_null() && (*opt).base_src == rr.from;
             has_opt_src && !same_base
         };
-
         if need_rebind {
             let sm = &*rr.from;
             let base = if (rr.root.flags & SIFT_L2_REL_OFF) != 0 {
@@ -193,7 +184,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                 err,
             ));
         }
-
         if at + u64::from(blk_len) <= u64::from(u32::MAX) {
             oroot.flags = (oroot.flags & !SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
             oroot.all_cube_off = at as u32;
@@ -213,7 +203,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
         SiftStatus::Ok
     }
 }
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 unsafe fn emit_wrapped_sec(
     out: *mut SiftScopeWriteC,
@@ -224,19 +213,12 @@ unsafe fn emit_wrapped_sec(
     body: impl FnOnce(u64) -> SiftStatus,
 ) -> SiftStatus {
     let mut s = 0u64;
-    // SAFETY: begins section.
     crate::try_status!(unsafe { sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s, err) });
     crate::try_status!(body(s));
-    // SAFETY: ends section.
     unsafe { sift_emit_end_section(out, dir, nsec, s) };
     SiftStatus::Ok
 }
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-/// FFI entrypoint for `sift_emit_object`.
-///
-/// # Safety
-/// `em` and `recs` (for `nrecs`) must be valid; either `flat` or `stream` must be valid.
 pub unsafe fn sift_rs_f2a_emit_object(
     flat: *mut StringInfoDataC,
     stream: *mut SiftScopeWriteC,
@@ -245,7 +227,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
     nrecs: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut local = crate::f2::cube::empty_write();
         local.append = sift_f2a_scope_write_flat_fn();
@@ -271,7 +252,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
         let mut hdr = (*em).hdr;
         let wide = hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS);
         let nrings = sift_hdr_rings(&hdr);
-
         hdr.flags = (if wide {
             hdr.flags | SIFT_SMETA_TOPK_WIDE
         } else {
@@ -279,15 +259,12 @@ pub unsafe fn sift_rs_f2a_emit_object(
         }) | SIFT_SMETA_VAR_TOPK
             | SIFT_SMETA_TOPK_DELTA;
         hdr.flags &= !(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64);
-
         let mut total_nodes = 0usize;
         for i in 0..(nrecs as usize) {
             total_nodes += (*recs.add(i)).nnodes as usize;
         }
         let mut descs = vec![SiftScopeL1NodeC::default(); total_nodes.max(1)];
         let mut l1_hi = vec![0u32; total_nodes.max(1)];
-
-        // 1. L0
         crate::try_status!(sift_rs_f2a_emit_l0_section(
             out,
             dir.as_mut_ptr(),
@@ -296,8 +273,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
             &mut l0_off64,
             err
         ));
-
-        // 2. L1
         let mut s = 0u64;
         crate::try_status!(sift_rs_f2a_emit_begin_section(
             out,
@@ -356,8 +331,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
             err,
         ));
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
-
-        // 3. TOPK
         let st = emit_wrapped_sec(
             out,
             dir.as_mut_ptr(),
@@ -382,8 +355,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
             },
         );
         crate::try_status!(st);
-
-        // 4. MONTHMAP
         let st = emit_wrapped_sec(
             out,
             dir.as_mut_ptr(),
@@ -432,8 +403,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
             },
         );
         crate::try_status!(st);
-
-        // 5. L2
         let st = emit_wrapped_sec(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_L2, err, |s| {
             for i in 0..nrecs {
                 let r = recs.add(i as usize);
@@ -459,7 +428,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
             crate::f2::cube::write_sec_footer_st(out, nrecs, 0, pool_l2, err)
         });
         crate::try_status!(st);
-
         if l0_off64 {
             hdr.flags |= SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64;
         }
@@ -469,8 +437,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
         if any_off64 {
             hdr.flags |= SIFT_SMETA_OFF64;
         }
-
-        // 6, 7, 8. L2_YEAR, DAYBLOCKS, EXCL
         let opt_secs: [(
             bool,
             u16,
@@ -510,8 +476,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
                 |_| { emit_fn(out, recs, nrecs, err) }
             ));
         }
-
-        // 9. Tail sections
         let nkeydir = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
         let mut keydir = Vec::with_capacity(nkeydir as usize);
         let mut i = 0u32;
@@ -519,7 +483,6 @@ pub unsafe fn sift_rs_f2a_emit_object(
             keydir.push((*recs.add(i as usize)).root.scope_key);
             i += SIFT_SCOPE_KEY_BLOCK;
         }
-
         sift_rs_f2a_emit_tail_sections(
             out,
             dir.as_mut_ptr(),

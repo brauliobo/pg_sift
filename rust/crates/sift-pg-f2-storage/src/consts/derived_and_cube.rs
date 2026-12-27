@@ -1,5 +1,3 @@
-//! Canonical Format 2 domain C-ABI constants.
-
 pub const EM_HLL_M: usize = 0x800;
 pub const F2T_VEC_WORDS: usize = 32;
 pub const FIRST_LOW_INVALID_HEAP_ATTNUM: i32 = -7;
@@ -133,5 +131,4 @@ pub const SIFT_OPT_STREAM_RESTART: u32 = 0x100;
 pub const SIFT_OPT_STREAM_VER: u16 = 1;
 pub const SIFT_OPT_STREAM_VER_V2: u16 = 2;
 pub const SIFT_PAG_AGG_CAP: u64 = 0x4000000;
-
 pub use self::JOIN_VALUE as SAGG_JX_VALUE;

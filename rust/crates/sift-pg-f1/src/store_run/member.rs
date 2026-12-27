@@ -1,13 +1,3 @@
-//! Live C-ABI cutover for `src/col/f1/store_ops_member.c`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::agg::SIFT_VEC_WORDS;
-use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
 use crate::abi::ws::{
     JSON_EXTRACT_INEXACT, JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SCL_OBJECT, SCL_SCALAR,
     SCV_CODE, SCV_F64, SIFT_SRC_DICT_ENTRY, SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC,
@@ -18,8 +8,12 @@ use crate::abi::ws::{
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::store_run::elem::f1_strview_impl;
-
-/// Opaque Rust-owned C-ABI struct for `SiftF1Member`.
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1MemberC {
@@ -37,32 +31,29 @@ pub struct SiftF1MemberC {
     code: u32,
     poison: [u64; SIFT_VEC_WORDS],
 }
-
 #[inline]
 unsafe fn bit_at(bits: *const u64, i: u32) -> bool {
     if bits.is_null() {
         return false;
     }
-    // SAFETY: `bits` is valid for index `i`.
     unsafe { (((*bits.add((i >> 6) as usize)) >> (i & 63)) & 1) != 0 }
 }
-
 fn child_of(lay: &SiftSrcLayoutC, group: c_int, name: &[u8]) -> c_int {
-    for (i, l) in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) }
-        .iter()
-        .enumerate()
-    {
-        if l.parent == group {
-            // SAFETY: `l.name` is NUL-terminated.
-            let nm = unsafe { CStr::from_ptr(l.name.as_ptr()).to_bytes() };
-            if nm == name {
-                return i as c_int;
+    unsafe {
+        for (i, l) in (sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize))
+            .iter()
+            .enumerate()
+        {
+            if l.parent == group {
+                let nm = CStr::from_ptr(l.name.as_ptr()).to_bytes();
+                if nm == name {
+                    return i as c_int;
+                }
             }
         }
+        -1
     }
-    -1
 }
-
 #[inline]
 fn is_value_leaf(l: &SiftSrcLeafC) -> bool {
     if l.vtype == SCV_F64 {
@@ -71,7 +62,6 @@ fn is_value_leaf(l: &SiftSrcLeafC) -> bool {
         l.vtype == SCV_CODE && l.typid == TEXTOID
     }
 }
-
 #[inline]
 fn make_vstr(ptr: *const c_char, len: u32) -> SiftStrViewC {
     let mut sv = SiftStrViewC {
@@ -79,9 +69,7 @@ fn make_vstr(ptr: *const c_char, len: u32) -> SiftStrViewC {
         prefix: [0; 4],
         u: [0; 8],
     };
-    let l = len as usize;
-    let p = ptr as *const u8;
-    // SAFETY: `ptr` is valid for `l` bytes.
+    let (l, p) = (len as usize, ptr as *const u8);
     unsafe {
         let pfx = l.min(4);
         if pfx > 0 {
@@ -95,53 +83,21 @@ fn make_vstr(ptr: *const c_char, len: u32) -> SiftStrViewC {
     }
     sv
 }
-
-/// Direct infallible C-ABI export of `sift_f1_member_text`.
-///
-/// # Safety
-/// `m` must be a valid `SiftF1Member*`.
 pub unsafe extern "C" fn sift_f1_member_text(m: *const SiftF1MemberC) -> bool {
-    // SAFETY: `m` is valid.
     unsafe { (*m).text }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_member_leaf`.
-///
-/// # Safety
-/// `m` must be a valid `SiftF1Member*` and `part` in `0..3`.
 pub unsafe extern "C" fn sift_f1_member_leaf(m: *const SiftF1MemberC, part: c_int) -> c_int {
-    // SAFETY: `m` is valid.
     unsafe { (*m).leaf[part as usize] }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_member_bind`.
-///
-/// # Safety
-/// `m` must be a valid `SiftF1Member*` and `part` in `0..3`.
 pub unsafe extern "C" fn sift_f1_member_bind(m: *mut SiftF1MemberC, part: c_int, slot: c_int) {
-    // SAFETY: `m` is valid.
     unsafe { (*m).slot[part as usize] = slot };
 }
-
-/// Direct infallible C-ABI export of `sift_f1_member_batch`.
-///
-/// # Safety
-/// `m` must be a valid `SiftF1Member*`.
 pub unsafe extern "C" fn sift_f1_member_batch(m: *mut SiftF1MemberC) {
-    // SAFETY: `m` is valid.
     unsafe { (*m).poison = [0; SIFT_VEC_WORDS] };
 }
-
-/// Direct infallible C-ABI export of `sift_f1_member_poison`.
-///
-/// # Safety
-/// `m` must be a valid `SiftF1Member*`.
 pub unsafe fn sift_f1_member_poison(m: *const SiftF1MemberC) -> *const u64 {
-    // SAFETY: `m` is valid.
     unsafe { (*m).poison.as_ptr() }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_datum_int`.
 pub fn sift_f1_datum_int(typid: u32, d: usize) -> i64 {
     if typid == BOOLOID {
         i64::from((d & 0xFF) != 0)
@@ -153,22 +109,11 @@ pub fn sift_f1_datum_int(typid: u32, d: usize) -> i64 {
         d as i64
     }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_num_match`.
-///
-/// # Safety
-/// `match_out` must be a valid writable pointer.
 pub unsafe fn sift_f1_num_match(f: f64, wanted: i64, match_out: *mut i64) -> bool {
     let eq = f == (wanted as f64);
-    // SAFETY: `match_out` is valid.
     unsafe { *match_out = i64::from(eq) };
     !eq || f8_exact_int(f)
 }
-
-/// Direct infallible C-ABI export of `sift_f1_put_f8_int`.
-///
-/// # Safety
-/// `data`, `valid`, `unheld`, `has_unheld`, `raises`, `has_raises` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f1_put_f8_int(
     typid: u32,
@@ -181,9 +126,8 @@ pub unsafe fn sift_f1_put_f8_int(
     raises: *mut u64,
     has_raises: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut d: usize = 0;
+        let mut d = 0usize;
         let kind = crate::host::sift_agg_json_float_int(typid, f, (&raw mut d).cast()) as c_int;
         let w = (n >> 6) as usize;
         let bit = 1u64 << (n & 63);
@@ -203,32 +147,22 @@ pub unsafe fn sift_f1_put_f8_int(
         }
     }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_num_match_payload`.
-///
-/// # Safety
-/// `wanted` and `pay` must be valid pointers.
 pub unsafe fn sift_f1_num_match_payload(
     wanted: *const c_void,
     pay: *const c_char,
     len: u32,
 ) -> i64 {
-    let mut num: i64 = 0;
-    // SAFETY: `pay` has `len` bytes; `wanted` is a valid PG `Const*`.
+    let mut num = 0i64;
     let ok =
         unsafe { sift_shred_held_int(pay, len, &mut num) && num == (const_val(wanted) as i64) };
     i64::from(ok)
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_member_value_leaf(
     lay: *const SiftSrcLayoutC,
     att: c_int,
     path: *const c_void,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lay_ref = &*lay;
         let plen = list_length(path.cast());
@@ -262,7 +196,6 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn f1_member_new_impl(
     cx: *mut HostMemCtx,
     lay: &SiftSrcLayoutC,
@@ -272,13 +205,11 @@ pub(crate) unsafe fn f1_member_new_impl(
     numeric_match: *const c_void,
     jsonb_cast: bool,
 ) -> Result<*mut SiftF1MemberC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = pg_alloc(cx, size_of::<SiftF1MemberC>(), 8, true)? as *mut SiftF1MemberC;
         let vl = &*lay.leaf.add(value_leaf as usize);
         let group = vl.parent;
         let is_text = vl.vtype == SCV_CODE;
-
         let mr = &mut *m;
         mr.leaf[0] = group;
         mr.leaf[1] = child_of(lay, group, b"key");
@@ -295,16 +226,13 @@ pub(crate) unsafe fn f1_member_new_impl(
         };
         mr.numeric_match = numeric_match;
         mr.jsonb_cast = jsonb_cast;
-
         Ok(m)
     }
 }
-
 pub(crate) unsafe fn f1_member_unit_impl(
     m: &mut SiftF1MemberC,
     read: *const SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for p in 0..3 {
             m.vec[p] = read.add(m.slot[p] as usize);
@@ -331,9 +259,7 @@ pub(crate) unsafe fn f1_member_unit_impl(
         Ok(())
     }
 }
-
 fn row_element(m: &SiftF1MemberC, o: u32) -> (bool, i64) {
-    // SAFETY: `m.vec[0..3]` are valid pointers set by `f1_member_unit_impl`.
     unsafe {
         let group = &*m.vec[0];
         let key = &*m.vec[1];
@@ -370,7 +296,6 @@ fn row_element(m: &SiftF1MemberC, o: u32) -> (bool, i64) {
         (true, -1)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_member_put_impl(
     m: &mut SiftF1MemberC,
@@ -382,7 +307,6 @@ pub(crate) unsafe fn f1_member_put_impl(
     raises: *mut u64,
     has_raises: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let val = &*m.vec[2];
         let (held, el) = row_element(m, o);
@@ -425,7 +349,6 @@ pub(crate) unsafe fn f1_member_put_impl(
             *(data as *mut i64).add(n as usize) = 0;
             if el >= 0 {
                 let fv = *(val.data as *const f64).add(el as usize);
-
                 sift_f1_put_f8_int(
                     m.typid,
                     fv,
@@ -454,21 +377,15 @@ pub(crate) unsafe fn f1_member_put_impl(
         Ok(())
     }
 }
-
 unsafe fn fetch_member_payload(
     doc: usize,
     path: *const c_void,
     cx: *mut HostMemCtx,
 ) -> Result<Option<(*const c_char, u32)>, SiftError> {
-    let mut pay = ptr::null();
-    let mut plen: u32 = 0;
-    // SAFETY: `doc`, `path`, `cx` are valid.
+    let (mut pay, mut plen) = (ptr::null(), 0u32);
     let found = unsafe { member_payload_try(doc, path, cx, &mut pay, &mut plen) }?;
     Ok(found.then_some((pay, plen)))
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_member_doc(
     m: *const SiftF1MemberC,
@@ -480,7 +397,6 @@ pub unsafe fn sift_rs_f1_member_doc(
     has_raises: *mut bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         let Some((pay, plen)) = fetch_member_payload(doc, mr.path, cx)? else {
@@ -490,11 +406,9 @@ pub unsafe fn sift_rs_f1_member_doc(
         if !mr.numeric_match.is_null() {
             let old = sift_r3_mcxt_switch(cx);
             let matched = sift_f1_num_match_payload(mr.numeric_match, pay, plen);
-
             sift_r3_mcxt_switch(old);
             *(data as *mut i64).add(n as usize) = matched;
             *out = true;
-
             return Ok(());
         }
         let mut v = SiftAggJsonValueC {
@@ -511,7 +425,6 @@ pub unsafe fn sift_rs_f1_member_doc(
             *out = false;
             return Ok(());
         }
-
         if mr.text {
             *(data as *mut SiftStrViewC).add(n as usize) = make_vstr(v.text, v.tlen);
         } else if mr.typid == FLOAT8OID {
@@ -520,19 +433,14 @@ pub unsafe fn sift_rs_f1_member_doc(
             *(data as *mut i64).add(n as usize) = sift_f1_datum_int(mr.typid, v.value);
         }
         *out = true;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_member_raise(
     m: *const SiftF1MemberC,
     doc: usize,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         if let Some((pay, plen)) = fetch_member_payload(doc, mr.path, cx)? {

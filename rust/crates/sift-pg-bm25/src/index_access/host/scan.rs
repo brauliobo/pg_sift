@@ -1,16 +1,10 @@
-//! PostgreSQL custom scan, score fallback and facet calls.
-
+use crate::eval_abi::CSiftGroupCounts;
+use crate::index_access::host::build::{Bm25aCScanPlanInfo, Bm25aColDesc};
+pub(crate) use crate::index_access::host::facet::*;
+use crate::index_access::host::system::{Bm25aCall, leaf_try};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostPlannerInfo, HostRel, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::eval_abi::CSiftGroupCounts;
-use crate::index_access::host::build::Bm25aCScanPlanInfo;
-use crate::index_access::host::build::Bm25aColDesc;
-pub(crate) use crate::index_access::host::facet::*;
-use crate::index_access::host::system::Bm25aCall;
-use crate::index_access::host::system::leaf_try;
-
 unsafe extern "C" {
     pub(crate) fn bm25a_leaf_cscan(
         op: c_int,
@@ -34,9 +28,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 /* ---- CScan / Keyed / Fallback leaves (bm25a_leaf_cscan) ---- */
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     node: *mut c_void,
@@ -51,24 +43,24 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     limit_n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new((
-        node,
-        estate,
-        info_out,
-        cols_out,
-        limit_vals_out,
-        limit_nulls_out,
-    ));
-    a.i[0] = i64::from(eflags);
-    a.i[1] = i64::from(cols_cap);
-    let st = unsafe { bm25a_leaf_cscan(0, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
+    unsafe {
+        let mut a = Bm25aCall::new((
+            node,
+            estate,
+            info_out,
+            cols_out,
+            limit_vals_out,
+            limit_nulls_out,
+        ));
+        a.i[0] = i64::from(eflags);
+        a.i[1] = i64::from(cols_cap);
+        let st = bm25a_leaf_cscan(0, &mut a, err);
+        if st == SiftStatus::Ok {
             *pg_handles_out = a.p[6];
             *limit_n_out = a.i[2] as c_int;
         }
+        st
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_rescan_leaf(pg_handles: *mut c_void, node: *mut c_void) {
     let a = Bm25aCall::new((pg_handles, node));

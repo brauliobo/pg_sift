@@ -1,94 +1,83 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::scope::unnest::run::abi::{
     CSiftAggCol, CSiftAggInCol, CSiftColPrune, CSiftUnLayout, CUNodeInfo, CUnLeaves, CUnRun,
 };
-use crate::host::call_a;
-use crate::host::call_b;
-use crate::host::call_c;
-use crate::host::pg_mcxt_alloc;
-use crate::host::pg_mcxt_current;
-use crate::host::pg_mcxt_parent;
-use crate::host::pg_mcxt_switch;
-use crate::host::pg_repalloc0;
-use crate::shared::A_DATUM_OP;
-use crate::shared::CSiftAggPipe;
-use crate::shared::CSiftAggScanStats;
-use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftAggXElem;
-use crate::shared::CSiftBatchSel;
-use crate::shared::CSiftUnEmit;
-use crate::shared::CSiftVec;
-use crate::shared::F2AggLeafArgs;
-
+use crate::host::{
+    call_a, call_b, call_c, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_parent, pg_mcxt_switch,
+    pg_repalloc0,
+};
+use crate::shared::{
+    A_DATUM_OP, CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, CSiftBatchSel,
+    CSiftUnEmit, CSiftVec, F2AggLeafArgs,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) unsafe fn u_pg_node_unpack(n: *const c_void, strip_relabel: bool, o: &mut CUNodeInfo) {
-    unsafe { ptr::write_bytes(o, 0, 1) };
-    let a = unsafe { node_view(n.cast_mut(), strip_relabel) };
-    let ov = &mut *o;
-    ov.kind = a.kind;
-    let (o1, o2, i1, i2, b1, p1, p2) = match a.kind {
-        1 => (
-            a.type_id,
-            0,
-            a.varno,
-            a.attno,
-            a.levels_up == 0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ),
-        2 => {
-            ov.oid = a.type_id;
-            ov.b1 = a.is_null;
-            ov.val = a.value as usize;
-            return;
-        }
-        3 => (
-            a.operator_id,
-            a.function_id,
-            a.count,
-            a.collation as c_int,
-            false,
-            a.args,
-            a.second,
-        ),
-        4 => (a.function_id, 0, a.count, 0, false, a.args, ptr::null_mut()),
-        5 => (0, 0, a.test_kind, 0, a.row_test, a.args, ptr::null_mut()),
-        6 => (0, 0, a.bool_op, a.count, false, a.args, ptr::null_mut()),
-        7 => (
-            a.operator_id,
-            a.collation,
-            a.count,
-            0,
-            a.use_or,
-            a.args,
-            ptr::null_mut(),
-        ),
-        8 => (0, 0, a.count, 0, false, a.args, a.first),
-        9 => (
-            a.type_id,
-            0,
-            a.param_kind,
-            a.param_id,
-            false,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ),
-        _ => return,
-    };
-    ov.oid = o1;
-    ov.oid2 = o2;
-    ov.i1 = i1;
-    ov.i2 = i2;
-    ov.b1 = b1;
-    ov.p1 = p1;
-    ov.p2 = p2;
+    unsafe {
+        ptr::write_bytes(o, 0, 1);
+        let a = node_view(n.cast_mut(), strip_relabel);
+        let ov = &mut *o;
+        ov.kind = a.kind;
+        let (o1, o2, i1, i2, b1, p1, p2) = match a.kind {
+            1 => (
+                a.type_id,
+                0,
+                a.varno,
+                a.attno,
+                a.levels_up == 0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            ),
+            2 => {
+                ov.oid = a.type_id;
+                ov.b1 = a.is_null;
+                ov.val = a.value as usize;
+                return;
+            }
+            3 => (
+                a.operator_id,
+                a.function_id,
+                a.count,
+                a.collation as c_int,
+                false,
+                a.args,
+                a.second,
+            ),
+            4 => (a.function_id, 0, a.count, 0, false, a.args, ptr::null_mut()),
+            5 => (0, 0, a.test_kind, 0, a.row_test, a.args, ptr::null_mut()),
+            6 => (0, 0, a.bool_op, a.count, false, a.args, ptr::null_mut()),
+            7 => (
+                a.operator_id,
+                a.collation,
+                a.count,
+                0,
+                a.use_or,
+                a.args,
+                ptr::null_mut(),
+            ),
+            8 => (0, 0, a.count, 0, false, a.args, a.first),
+            9 => (
+                a.type_id,
+                0,
+                a.param_kind,
+                a.param_id,
+                false,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            ),
+            _ => return,
+        };
+        ov.oid = o1;
+        ov.oid2 = o2;
+        ov.i1 = i1;
+        ov.i2 = i2;
+        ov.b1 = b1;
+        ov.p1 = p1;
+        ov.p2 = p2;
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_const_extract(
     c: *const c_void,
@@ -100,23 +89,24 @@ pub(crate) unsafe fn u_pg_const_extract(
     it: &mut i64,
     fin: &mut bool,
 ) {
-    let nu = unsafe { node_view(c.cast_mut(), false) };
-    let mut a = F2AggLeafArgs::default().us_arr([nu.value]);
-    if kind == 0 {
-        a.w[0] = 4;
-        unsafe { call_a(A_DATUM_OP, &mut a, ptr::null_mut()) };
-        *sp = a.p[0].cast();
-        *slen = a.w[0];
-    } else {
-        a.w[0] = 5;
-        unsafe { call_a(A_DATUM_OP, &mut a, ptr::null_mut()) };
-        *fin = a.b[0];
-        *im = a.s[0];
-        *id = a.s[1];
-        *it = a.i[0];
+    unsafe {
+        let nu = node_view(c.cast_mut(), false);
+        let mut a = F2AggLeafArgs::default().us_arr([nu.value]);
+        if kind == 0 {
+            a.w[0] = 4;
+            call_a(A_DATUM_OP, &mut a, ptr::null_mut());
+            *sp = a.p[0].cast();
+            *slen = a.w[0];
+        } else {
+            a.w[0] = 5;
+            call_a(A_DATUM_OP, &mut a, ptr::null_mut());
+            *fin = a.b[0];
+            *im = a.s[0];
+            *id = a.s[1];
+            *it = a.i[0];
+        }
     }
 }
-
 pub(crate) unsafe fn u_pg_alloc(
     cx: *mut HostMemCtx,
     old_p: *mut c_void,
@@ -126,29 +116,29 @@ pub(crate) unsafe fn u_pg_alloc(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    if !old_p.is_null() {
-        return unsafe { pg_repalloc0(old_p, old_sz, sz, err) };
+    unsafe {
+        if !old_p.is_null() {
+            return pg_repalloc0(old_p, old_sz, sz, err);
+        }
+        pg_mcxt_alloc(cx, sz, align, zero, err)
     }
-    unsafe { pg_mcxt_alloc(cx, sz, align, zero, err) }
 }
-
 pub(crate) unsafe fn u_pg_mcxt_ctx(cx: *mut HostMemCtx, op: c_int) -> *mut HostMemCtx {
-    match op {
-        0 => unsafe { pg_mcxt_parent(cx) },
-        1 => unsafe { pg_mcxt_current() },
-        _ => unsafe { pg_mcxt_switch(cx) },
+    unsafe {
+        match op {
+            0 => pg_mcxt_parent(cx),
+            1 => pg_mcxt_current(),
+            _ => pg_mcxt_switch(cx),
+        }
     }
 }
-
 pub(crate) fn u_pg_globals(wm_kb: &mut u64, hm_bytes: &mut u64, exact_f: &mut bool) {
     let a = unsafe { leaf::primitives::Catalog230::default().query() };
     *wm_kb = a.index0 as u64;
     *hm_bytes = a.value2;
     *exact_f = a.flag5;
 }
-
 pub(crate) use crate::host::pg_list_nth_int as u_pg_list_nth_int;
-
 pub(crate) unsafe fn u_pg_type_meta(
     typid: u32,
     len: &mut i16,
@@ -165,7 +155,6 @@ pub(crate) unsafe fn u_pg_type_meta(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_datum_copy(
     cx: *mut HostMemCtx,
     d: usize,
@@ -189,7 +178,6 @@ pub(crate) unsafe fn u_pg_datum_copy(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_heap_attno(host: *mut c_void, table: bool, att: c_int) -> i16 {
     if table {
         return att as i16;
@@ -197,7 +185,6 @@ pub(crate) unsafe fn u_pg_heap_attno(host: *mut c_void, table: bool, att: c_int)
     let a = unsafe { leaf::primitives::RdIndex::new(att, host).query() };
     a.index1 as i16
 }
-
 pub(crate) unsafe fn u_pg_spec_vatt_col(
     spec: *const CSiftAggSpec,
     attno: c_int,
@@ -217,7 +204,6 @@ pub(crate) unsafe fn u_pg_spec_vatt_col(
     };
     out
 }
-
 pub(crate) unsafe fn u_pg_pdel_lookup(
     lk: unsafe extern "C" fn(*mut c_void, u64) -> bool,
     arg: *mut c_void,
@@ -231,18 +217,15 @@ pub(crate) unsafe fn u_pg_pdel_lookup(
     }
     st
 }
-
 pub(crate) fn u_pg_phase_visit(which: c_int) {
     if (0..5).contains(&which) {
         let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(60 + which).query() };
     }
 }
-
 pub(crate) unsafe fn u_pg_float_overflow(err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = leaf::primitives::FloatOverflowError::default();
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn u_pg_host_leaves(
     host: *mut c_void,
     table: bool,
@@ -267,7 +250,6 @@ pub(crate) unsafe fn u_pg_host_leaves(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_map_begin(
     u: *mut CUnRun,
     out: *mut *mut c_void,
@@ -275,11 +257,9 @@ pub(crate) unsafe fn u_pg_map_begin(
 ) -> SiftStatus {
     unsafe { crate::host::sift_rs_map_preagg_begin(u.cast(), out.cast(), err) }
 }
-
 pub(crate) unsafe fn u_pg_map_end(map: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::host::sift_rs_map_preagg_end(map.cast(), err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_star_scan_keys(
     star: *mut c_void,
@@ -301,7 +281,6 @@ pub(crate) unsafe fn u_pg_star_scan_keys(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_star_attach(
     star: *mut c_void,
     pipe: *mut CSiftAggPipe,
@@ -311,7 +290,6 @@ pub(crate) unsafe fn u_pg_star_attach(
     let mut a = F2AggLeafArgs::ws(0, if open_raw { 29 } else { 31 }).ptrs((star, pipe));
     unsafe { call_c(202, &mut a, err) }
 }
-
 pub(crate) unsafe fn u_pg_pipe_sink(
     p: *mut CSiftAggPipe,
     bs: *const CSiftBatchSel,
@@ -320,7 +298,6 @@ pub(crate) unsafe fn u_pg_pipe_sink(
     let mut a = leaf::custom_scan::Sink::new(p.cast(), bs.cast_mut().cast());
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn u_pg_vet_begin(
     v: *mut c_void,
     heap: *mut HostRel,
@@ -331,7 +308,6 @@ pub(crate) unsafe fn u_pg_vet_begin(
     let mut a = leaf::custom_scan::AggVetBegin::new(v, heap.cast(), snap.cast(), stats.cast());
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn u_pg_bq_open(
     u: *mut CUnRun,
     cb: unsafe extern "C" fn(*mut c_void, *const CSiftAggInCol) -> *const CSiftVec,
@@ -355,7 +331,6 @@ pub(crate) unsafe fn u_pg_bq_open(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_bq_filter(
     bq: *mut c_void,
     bs: *mut CSiftBatchSel,
@@ -364,7 +339,6 @@ pub(crate) unsafe fn u_pg_bq_filter(
     let mut a = leaf::custom_scan::AggBqFilter::new(bq, bs.cast());
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn u_pg_elem_eval_open(
     ew: *mut c_void,
     out: *mut *mut c_void,
@@ -377,7 +351,6 @@ pub(crate) unsafe fn u_pg_elem_eval_open(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_elem_eval(
     eev: *mut c_void,
     ev: *const CSiftVec,
@@ -397,7 +370,6 @@ pub(crate) unsafe fn u_pg_elem_eval(
     );
     unsafe { a.call(err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_elem_col_vec(
     el: *const CSiftAggXElem,
@@ -422,7 +394,6 @@ pub(crate) unsafe fn u_pg_elem_col_vec(
     };
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn u_pg_clause_bind<C>(
     exprs: *const sift_abi::PgList,
     spec: *const CSiftAggSpec,
@@ -441,7 +412,6 @@ pub(crate) unsafe fn u_pg_clause_bind<C>(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_zone_tests(
     spec: *const CSiftAggSpec,
     host: *mut c_void,
@@ -462,7 +432,6 @@ pub(crate) unsafe fn u_pg_zone_tests(
     }
     st
 }
-
 pub(crate) unsafe fn u_pg_un_setup(
     em: *mut CSiftUnEmit,
     lay: *const CSiftUnLayout,
@@ -473,7 +442,6 @@ pub(crate) unsafe fn u_pg_un_setup(
     let mut a = leaf::custom_scan::UnSetup::new(em.cast(), lay.cast_mut().cast(), g, star);
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn u_pg_un_emit_op(
     em: *mut CSiftUnEmit,
     op: c_int,
@@ -483,29 +451,30 @@ pub(crate) unsafe fn u_pg_un_emit_op(
     k: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2AggLeafArgs::default();
-    if op == 0 {
-        a.s[0] = 9;
+    unsafe {
+        let mut a = F2AggLeafArgs::default();
+        if op == 0 {
+            a.s[0] = 9;
+            a.w[1] = m;
+            a.p[0] = em.cast();
+            a.p[1] = fact.cast_mut().cast();
+            a.p[2] = elems.cast_mut().cast();
+            return call_c(203, &mut a, err);
+        }
+        a.w[0] = 2;
+        a.s[0] = if op == 1 {
+            1
+        } else if op == 3 {
+            2
+        } else {
+            0
+        };
+        a.s[1] = k;
         a.w[1] = m;
         a.p[0] = em.cast();
-        a.p[1] = fact.cast_mut().cast();
-        a.p[2] = elems.cast_mut().cast();
-        return unsafe { call_c(203, &mut a, err) };
+        call_b(104, &mut a, err)
     }
-    a.w[0] = 2;
-    a.s[0] = if op == 1 {
-        1
-    } else if op == 3 {
-        2
-    } else {
-        0
-    };
-    a.s[1] = k;
-    a.w[1] = m;
-    a.p[0] = em.cast();
-    unsafe { call_b(104, &mut a, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_pair_buf_op(
     buf: *mut c_void,
@@ -521,32 +490,33 @@ pub(crate) unsafe fn u_pg_pair_buf_op(
     cnt_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2AggLeafArgs::default();
-    a.s[0] = match op {
-        0 => 10,
-        1 => 11,
-        _ => 12,
-    };
-    a.p[0] = buf;
-    a.p[1] = em.cast_mut().cast();
-    a.p[2] = fact.cast_mut().cast();
-    a.p[3] = ev.cast_mut().cast();
-    if op == 1 {
-        a.w[1] = row;
-        a.w[2] = k;
-    } else if op != 0 {
-        a.p[4] = keep.cast_mut().cast();
-        a.p[5] = late.cast_mut().cast();
-        a.w[1] = nel;
-        a.w[2] = row;
+    unsafe {
+        let mut a = F2AggLeafArgs::default();
+        a.s[0] = match op {
+            0 => 10,
+            1 => 11,
+            _ => 12,
+        };
+        a.p[0] = buf;
+        a.p[1] = em.cast_mut().cast();
+        a.p[2] = fact.cast_mut().cast();
+        a.p[3] = ev.cast_mut().cast();
+        if op == 1 {
+            a.w[1] = row;
+            a.w[2] = k;
+        } else if op != 0 {
+            a.p[4] = keep.cast_mut().cast();
+            a.p[5] = late.cast_mut().cast();
+            a.w[1] = nel;
+            a.w[2] = row;
+        }
+        let st = call_c(203, &mut a, err);
+        if st == SiftStatus::Ok && op != 0 && op != 1 && !cnt_out.is_null() {
+            *cnt_out = a.w[0];
+        }
+        st
     }
-    let st = unsafe { call_c(203, &mut a, err) };
-    if st == SiftStatus::Ok && op != 0 && op != 1 && !cnt_out.is_null() {
-        unsafe { *cnt_out = a.w[0] };
-    }
-    st
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn u_pg_un_month_col(
     em: *mut CSiftUnEmit,
@@ -569,7 +539,6 @@ pub(crate) unsafe fn u_pg_un_month_col(
     );
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn u_pg_un_pairs_new(
     pipe: *mut CSiftAggPipe,
     ncols: c_int,

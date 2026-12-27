@@ -1,15 +1,9 @@
-//! Direct Rust replacements for ping-pong and duplicate C hooks formerly in
-//! `f2_storage_pg_{prune,compact,root}.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::{CColPred, CExtent};
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::part::prune::CF2KeySet;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 #[inline]
 pub unsafe fn sift_f2d_pred_sets_new(n: c_int) -> *mut c_void {
     unsafe {
@@ -90,8 +84,9 @@ pub unsafe fn sift_f2d_router_wants(router: *const c_void, pgen: u64, g: u32) ->
 pub unsafe fn sift_f2d_prune_leaves(tests: *const c_void, ntests: c_int, leaves: *mut bool) {
     unsafe { crate::host::sift_f2_prune_leaves(tests.cast(), ntests, leaves) };
 }
-pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try;
-pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
+pub use crate::f2::storage::part::pin_scan::{
+    sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try, sift_rs_f2_pin_exc as sift_f2d_pin_exc_try,
+};
 #[inline]
 pub unsafe fn sift_f2d_pin_zones_try(
     index: *mut HostRel,
@@ -116,14 +111,14 @@ pub unsafe fn sift_f2d_skip_open_try(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = ptr::null_mut();
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+    unsafe {
+        let mut r = ptr::null_mut();
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::part::skip_probe::sift_rs_skip_open(index, part, &mut r)
-        })
-    };
-    unsafe { *out_ptr = r.cast() };
-    st
+        });
+        *out_ptr = r.cast();
+        st
+    }
 }
 #[inline]
 pub unsafe fn sift_f2d_skip_query_try(
@@ -135,9 +130,9 @@ pub unsafe fn sift_f2d_skip_query_try(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut q = ptr::null_mut();
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+    unsafe {
+        let mut q = ptr::null_mut();
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::part::skip_probe::sift_rs_skip_query(
                 skip.cast(),
                 col_def,
@@ -146,10 +141,10 @@ pub unsafe fn sift_f2d_skip_query_try(
                 pset,
                 &mut q,
             )
-        })
-    };
-    unsafe { *out_ptr = q.cast() };
-    st
+        });
+        *out_ptr = q.cast();
+        st
+    }
 }
 #[allow(clippy::too_many_arguments)]
 #[inline]
@@ -258,7 +253,6 @@ pub unsafe fn sift_f2d_compact_release_part_try(
     nrel: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nb = 0;
         let mut exts = ptr::null_mut();
@@ -313,7 +307,6 @@ pub unsafe fn sift_f2d_limit_defaults_bytes() -> u64 {
 pub unsafe fn sift_f2d_limit_defaults_total_bytes() -> u64 {
     unsafe { crate::c::sift_host_limit_get(c"defaults_total_bytes".as_ptr(), 64 << 20) as u64 }
 }
-
 pub(crate) unsafe fn read_col_meta_page(
     rel: *mut HostRel,
     meta: &mut sift_f2_manifest::wire::SiftColMetaPageData,
@@ -333,7 +326,6 @@ pub(crate) unsafe fn read_col_meta_page(
         })
     }
 }
-
 pub unsafe fn sift_f2d_key_trusted_gen_read(
     rel: *mut HostRel,
     hash_out: &mut u32,
@@ -348,7 +340,6 @@ pub unsafe fn sift_f2d_key_trusted_gen_read(
     }
     st
 }
-
 pub unsafe fn sift_f2d_part_pd_head_try(
     rel: *mut HostRel,
     entry: *const c_void,
@@ -365,7 +356,6 @@ pub unsafe fn sift_f2d_part_pd_head_try(
     }
     st
 }
-
 struct TempCxGuard {
     old: *mut HostMemCtx,
     cx: *mut HostMemCtx,
@@ -398,14 +388,12 @@ impl Drop for TempCxGuard {
         }
     }
 }
-
 pub unsafe fn sift_f2d_check_l0_try(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     entry: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = match TempCxGuard::new(ptr::null_mut(), c"sift f2 check l0".as_ptr(), err) {
             Ok(g) => g,
@@ -471,9 +459,7 @@ pub unsafe fn sift_f2d_check_l0_try(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
         let st = read_col_meta_page(rel, &mut meta, err);
@@ -520,24 +506,20 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
             sift_pg_base::try_status!(st);
             let st = crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err);
             sift_pg_base::try_status!(st);
-
             (*part).read_uncached = true;
-
             let st = crate::guard::run_ffi(err, || {
                 crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(rel, part)
             });
             sift_pg_base::try_status!(st);
-            let st = if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
+            sift_pg_base::try_status!(if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE)
+                != 0
+            {
                 crate::guard::run_ffi(err, || {
                     crate::f2::storage::compact::xform::gc::sift_rs_xform_verify_full(rel, part)
                 })
             } else {
                 crate::host::sift_rs_f2b_ctree_verify(rel, part, err)
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-
+            });
             crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cx);
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(part_cx.cx);
         }

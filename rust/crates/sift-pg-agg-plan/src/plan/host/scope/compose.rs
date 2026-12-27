@@ -1,78 +1,52 @@
-//! Rust handlers for slimmed `agg_plan_pg_bridge.c` ops `304..=306`
-//! (`ap_d_scope_cat`, `ap_d_s1_plan`, `ap_d_pb_plan_refuse`).
 #![cfg(feature = "host-pg")]
-
-use crate::hooks::sift_scope_fact_oid;
-use crate::plan::host::invoke;
-
-use crate::plan::host::inspect;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{p2u, u2p};
+use crate::hooks::sift_scope_fact_oid;
+use crate::hooks::sift_scope_pairs_multiset;
+use crate::hooks::{sift_agg_join_has_custom_path, sift_api_check_desc, sift_store_ops_require};
+use crate::ile::safety::agg_rinfos_may_raise;
+use crate::ile::safety_pred::lut_subplan_ok;
+use crate::ile::util::sift_agg_force_price;
+use crate::pg::externs::hash_destroy;
+use crate::plan::expr::lower::sift_agg_vexpr_quals;
+use crate::plan::fuse::show::sift_agg_scope_const_keys;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
 };
 use crate::plan::host::fields::*;
-
-use crate::hooks::sift_agg_join_has_custom_path;
-use crate::hooks::sift_api_check_desc;
-use crate::hooks::sift_store_ops_require;
-use crate::ile::safety::agg_rinfos_may_raise;
-use crate::ile::safety_pred::lut_subplan_ok;
-use crate::ile::util::sift_agg_force_price;
-use crate::plan::expr::lower::sift_agg_vexpr_quals;
-use crate::plan::fuse::show::sift_agg_scope_const_keys;
+use crate::plan::host::{inspect, invoke, operations, pg};
 use crate::plan::node::explain::sift_agg_deparse_planning;
-use crate::plan::pb::exports::card::sift_agg_card_group_estimate;
-use crate::plan::pb::exports::card::sift_agg_dim_cost;
-use crate::plan::pb::exports::card::sift_agg_quals_sel;
-use crate::plan::pb::exports::card::sift_agg_scope_index_advice;
-use crate::plan::pb::exports::card::sift_agg_scope_join_cost;
-use crate::plan::pb::exports::join::sift_agg_scope_candidate;
-use crate::plan::pb::exports::join::sift_agg_scope_close;
-use crate::plan::pb::exports::join::sift_agg_scope_compile_member_rollup;
-use crate::plan::pb::exports::join::sift_agg_scope_count;
-use crate::plan::pb::exports::join::sift_agg_scope_index_usable;
-use crate::plan::pb::exports::join::sift_agg_scope_open;
-use crate::plan::pb::exports::join::sift_agg_scope_out_float_sum_has_nan;
-use crate::plan::pb::exports::join::sift_agg_scope_spec_pack;
-use crate::plan::pb::exports::join::sift_agg_scope_spec_unpack;
-use crate::plan::pb::exports::join::sift_agg_scope_union_key_col;
-use crate::plan::pb::exports::join::sift_scope_read_indexes;
-use crate::plan::pb::exports::sift_agg_arm_priced;
-use crate::plan::pb::exports::sift_agg_const_array_len;
-use crate::plan::pb::exports::sift_agg_group_exprs_of;
-use crate::plan::pb::exports::sift_agg_normal_cost;
-use crate::plan::pb::exports::sift_scope_legs;
-use crate::plan::pb::exports::sift_scope_specs;
+use crate::plan::pb::exports::card::{
+    sift_agg_card_group_estimate, sift_agg_dim_cost, sift_agg_quals_sel,
+    sift_agg_scope_index_advice, sift_agg_scope_join_cost,
+};
+use crate::plan::pb::exports::join::{
+    sift_agg_scope_candidate, sift_agg_scope_close, sift_agg_scope_compile_member_rollup,
+    sift_agg_scope_count, sift_agg_scope_index_usable, sift_agg_scope_open,
+    sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_spec_pack, sift_agg_scope_spec_unpack,
+    sift_agg_scope_union_key_col, sift_scope_read_indexes,
+};
+use crate::plan::pb::exports::{
+    sift_agg_arm_priced, sift_agg_const_array_len, sift_agg_group_exprs_of, sift_agg_normal_cost,
+    sift_scope_legs, sift_scope_specs,
+};
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::rewrites::offset_sums::sift_agg_distinct_key_of_row;
-use crate::plan::rewrites::partition::sift_agg_leaf_attno_of;
-use crate::plan::rewrites::partition::sift_agg_top_attno_of;
-use crate::plan::s1::exports::sift_agg_strip_zero_interval;
-use crate::plan::s1::exports::sift_vn_rewrite_aggs_opts;
-use crate::plan::s1::exports::sift_vn_rewrite_tlist_opts;
+use crate::plan::rewrites::partition::{sift_agg_leaf_attno_of, sift_agg_top_attno_of};
+use crate::plan::s1::exports::{
+    sift_agg_strip_zero_interval, sift_vn_rewrite_aggs_opts, sift_vn_rewrite_tlist_opts,
+};
 use crate::plan::scope::col_keys::sift_keymap_type;
 use crate::plan::scope::dim_compose::dimension_groups::sift_agg_scope_expr_hashable_det;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
-
-use crate::pg::externs::hash_destroy;
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_agg_abi::externs::InitMaterializedSRF;
 use sift_pg_agg_abi::externs::{FunctionCall1Coll, FunctionCall2Coll};
-
-use crate::hooks::sift_scope_pairs_multiset;
-
 unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
-
 }
 use sift_pg_base::pg::externs::{hash_seq_init, hash_seq_search};
-
 pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     let v0 = a.u[1];
@@ -312,12 +286,10 @@ pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 #[inline]
 fn fd_addr_p(p: *mut c_void, id: u16) -> *mut c_void {
     crate::plan::host::client::fd_addr(p, id)
 }
-
 pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if a.u[0] == 3 && a.i[0] == 3 {
         let cx = if a.p[0].is_null() {
@@ -361,7 +333,6 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let (sub, k) = (a.u[0], a.u[1]);
     if sub == 0 && k == 1 {
@@ -423,7 +394,6 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         return Ok(true);
     }
     if sub == 4 && k == 0 && a.u[2] != 2 {
-        // SAFETY: `a.p[0]` is `*mut ApDateShiftCx` with layout `{ p, has_var, add_var }`.
         let [p, has_var, add_var] = unsafe {
             let q = a.p[0].cast::<*mut c_void>();
             [*q, *q.add(1), *q.add(2)]

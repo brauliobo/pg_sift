@@ -1,39 +1,14 @@
-//! Extension callbacks for `agg_plan_join_raise_order.c` (240..255).
-
+use crate::shm::agg_join::{call_join, exports, run_join};
 use core::ffi::c_void;
-
 use sift_host::SiftError;
-
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
-use sift_pg_agg_plan::plan::join::pg::ExprCbHeader;
-use sift_pg_agg_plan::plan::join::pg::OID_JSONB;
-use sift_pg_agg_plan::plan::join::pg::SIFT_AGG_ARM_SINGLE;
-use sift_pg_agg_plan::plan::join::pg::SIFT_AGG_PGX_RELID;
-use sift_pg_agg_plan::plan::join::pg::SIFT_AGG_REFUSE_JOIN;
-use sift_pg_agg_plan::plan::join::pg::SVD_ARITH;
-use sift_pg_agg_plan::plan::join::pg::SVD_NUM_EXPR;
-use sift_pg_agg_plan::plan::join::pg::SVD_PG_EXPR;
-use sift_pg_agg_plan::plan::join::pg::bms_singleton;
-use sift_pg_agg_plan::plan::join::pg::jpg;
-use sift_pg_agg_plan::plan::join::pg::jpg_in;
-use sift_pg_agg_plan::plan::join::pg::jpg4;
-use sift_pg_agg_plan::plan::join::pg::list_len;
-use sift_pg_agg_plan::plan::join::pg::list_nth;
-use sift_pg_agg_plan::plan::join::pg::p_u64;
-use sift_pg_agg_plan::plan::join::pg::pc_u64;
-use sift_pg_agg_plan::plan::join::pg::pg_copy_object;
-use sift_pg_agg_plan::plan::join::pg::pg_cost_gucs;
-use sift_pg_agg_plan::plan::join::pg::pg_node_tag;
-use sift_pg_agg_plan::plan::join::pg::pg_var_info;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::u64_pm;
+use sift_pg_agg_plan::plan::join::pg::{
+    ExprCbHeader, OID_JSONB, SIFT_AGG_ARM_SINGLE, SIFT_AGG_PGX_RELID, SIFT_AGG_REFUSE_JOIN,
+    SVD_ARITH, SVD_NUM_EXPR, SVD_PG_EXPR, bms_singleton, jpg, jpg_in, jpg4, list_len, list_nth,
+    p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_node_tag, pg_var_info, u64_p, u64_pm,
+};
 use sift_pg_f2_agg::map::kmap::CSiftAggPgItem;
-
-use crate::shm::agg_join::call_join;
-use crate::shm::agg_join::exports;
-use crate::shm::agg_join::run_join;
-
 #[repr(C)]
 struct PgExprFactMap {
     hdr: ExprCbHeader,
@@ -41,7 +16,6 @@ struct PgExprFactMap {
     sh: u64,
     it: *const CSiftAggPgItem,
 }
-
 fn pk_ec_in(pks: u64, ec: u64) -> Result<bool, SiftError> {
     let n = list_len(pks)?;
     for i in 0..n {
@@ -51,9 +25,7 @@ fn pk_ec_in(pks: u64, ec: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn cb_mutate_pgexpr_fact_var(ctx: *mut c_void, node: u64) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if node == 0 {
             return Ok(0);
@@ -61,8 +33,7 @@ pub fn cb_mutate_pgexpr_fact_var(ctx: *mut c_void, node: u64) -> Result<u64, Sif
         let m = &*ctx.cast::<PgExprFactMap>();
         if pg_node_tag(node)? == 1 {
             let (varno, varattno, _, varlevelsup, _, _, _) = pg_var_info(node)?;
-            let k = i32::from(varattno) - 1;
-            let it = &*m.it;
+            let (k, it) = (i32::from(varattno) - 1, &*m.it);
             if varno == SIFT_AGG_PGX_RELID && varlevelsup == 0 && k >= 0 && k < it.nin {
                 let col = &it.col[k as usize];
                 let mut attno = i32::from(col.attno);
@@ -95,7 +66,6 @@ pub fn cb_mutate_pgexpr_fact_var(ctx: *mut c_void, node: u64) -> Result<u64, Sif
         jpg(17, node, ctx as usize as u64, 0)
     }
 }
-
 fn virtual_expr_may_raise_after(root: u64, expr: u64, quals: u64) -> Result<bool, SiftError> {
     if expr == 0 {
         return Ok(false);
@@ -106,44 +76,42 @@ fn virtual_expr_may_raise_after(root: u64, expr: u64, quals: u64) -> Result<bool
         jpg(121, expr, 0, 0)? != 0
     })
 }
-
 fn pre_derive_raises(p: u64, sh: u64, quals: u64) -> Result<bool, SiftError> {
-    let p0 = jpg4(89, p, 0, 0, &[])?;
-    let p1 = jpg4(90, p, 0, 0, &[])?;
-    let p3 = jpg4(92, p, 0, 0, &[])?;
-    if ((p3[0] >> 1) & 1) != 0 {
-        return Ok(true);
-    }
-    // SAFETY: `p1[0]` is `&p->spec`.
-    let sp = unsafe { &*pc_u64::<CSiftAggSpec>(p1[0]) };
-    let nd = (sp.nderive as usize).min(sp.derive.len());
-    for k in 0..nd {
-        let dk = sp.derive[k].kind;
-        if dk == SVD_ARITH || dk == SVD_NUM_EXPR {
+    unsafe {
+        let p0 = jpg4(89, p, 0, 0, &[])?;
+        let p1 = jpg4(90, p, 0, 0, &[])?;
+        let p3 = jpg4(92, p, 0, 0, &[])?;
+        if ((p3[0] >> 1) & 1) != 0 {
             return Ok(true);
         }
-        if dk == SVD_PG_EXPR {
-            // SAFETY: zero-initialized `CSiftAggPgItem` is valid.
-            let mut it: CSiftAggPgItem = unsafe { core::mem::zeroed() };
-            jpg_in(146, p1[0], u64_p(&sp.derive[k]), 0, &[u64_pm(&mut it)])?;
-            let mut expr = u64_pm(it.expr);
-            if quals != 0 && sh != 0 {
-                let mut map = PgExprFactMap {
-                    hdr: ExprCbHeader { kind: 6 },
-                    p,
-                    sh,
-                    it: &raw const it,
-                };
-                expr = cb_mutate_pgexpr_fact_var((&raw mut map).cast::<c_void>(), expr)?;
-            }
-            if virtual_expr_may_raise_after(p0[0], expr, quals)? {
+        let sp = &*pc_u64::<CSiftAggSpec>(p1[0]);
+        let nd = (sp.nderive as usize).min(sp.derive.len());
+        for k in 0..nd {
+            let dk = sp.derive[k].kind;
+            if dk == SVD_ARITH || dk == SVD_NUM_EXPR {
                 return Ok(true);
             }
+            if dk == SVD_PG_EXPR {
+                let mut it: CSiftAggPgItem = core::mem::zeroed();
+                jpg_in(146, p1[0], u64_p(&sp.derive[k]), 0, &[u64_pm(&mut it)])?;
+                let mut expr = u64_pm(it.expr);
+                if quals != 0 && sh != 0 {
+                    let mut map = PgExprFactMap {
+                        hdr: ExprCbHeader { kind: 6 },
+                        p,
+                        sh,
+                        it: &raw const it,
+                    };
+                    expr = cb_mutate_pgexpr_fact_var((&raw mut map).cast::<c_void>(), expr)?;
+                }
+                if virtual_expr_may_raise_after(p0[0], expr, quals)? {
+                    return Ok(true);
+                }
+            }
         }
+        Ok(false)
     }
-    Ok(false)
 }
-
 pub(crate) fn handle_ro_ext(
     op: u32,
     a: u64,
@@ -151,7 +119,6 @@ pub(crate) fn handle_ro_ext(
     c: i32,
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -263,7 +230,6 @@ pub(crate) fn handle_ro_ext(
                         || ((o0[0] >> 19) & 1) == 0;
                     let mut order_ok = unused || same_or_better;
                     if !order_ok && matches!(o0[0] & 0xff, 4 | 5) {
-                        // IS_UPPER_REL(o): check parent_root limit/fraction & sort path cost
                         let par_r = jpg4(52, a, 0, 0, &[])?[1];
                         let par_ok_lim = par_r == 0 || {
                             let pp = jpg4(52, par_r, 0, 0, &[])?[0];

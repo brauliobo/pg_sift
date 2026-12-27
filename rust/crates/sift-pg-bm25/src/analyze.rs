@@ -1,15 +1,11 @@
-//! C-ABI FFI exports for `bm25/analyze` config, hashing, stemming, token stream, and folding
-//! (`src/bm25/query/query.h`), replacing `src/bm25/analyze/{analyze.c,stem.c,config.c,scan.h,tables.h,tables/*.h}`
-//! and backed by `sift_bm25::analyze`.
-
+use crate::consts::{SIFT_STEM_NONE, SIFT_STEM_TS};
 use crate::guard::opt_slice;
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-
 use crate::{
     SiftAnalyzerConfig, SiftBm25Limits, SiftTermFreq, SiftToken, SiftTokenStream, c_array_bytes,
     c_str_bytes, write_c_array,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::stem::stem_en_in_place;
 use sift_bm25::analyze::{
@@ -19,13 +15,9 @@ use sift_bm25::analyze::{
 use sift_bm25::varint::{term_hash, term_hash64};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP};
 use sift_host::SiftError;
-
-use crate::consts::{SIFT_STEM_NONE, SIFT_STEM_TS};
 const SIFT_STEM_EN: u8 = 1;
 const KEEP_BYTES: usize = 1024 * 1024;
-
 unsafe extern "C" {
-    /// Host callback wrapping `sift_ts_stem` inside `SIFT_HOST_TRY` (PG) or no-op (SQLite/MariaDB).
     pub(crate) fn sift_host_ts_stem(
         ts: *mut c_void,
         w: *mut c_char,
@@ -34,8 +26,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
-/// Heap-allocated Rust analyzer behind opaque `SiftAnalyzer*`, dropped via `MemoryContextCallback`.
 #[derive(Debug)]
 pub struct RsAnalyzer {
     pub inner: Analyzer,
@@ -51,9 +41,7 @@ pub struct RsAnalyzer {
     pub pbuf: Vec<u8>,
     pub scratch: Vec<u8>,
 }
-
 impl RsAnalyzer {
-    /// Estimates live Rust heap bytes owned by this analyzer for `build_budget` enforcement.
     pub fn live_buffer_bytes(&self) -> usize {
         self.buf.capacity()
             + self.pfx_buf.capacity()
@@ -64,12 +52,9 @@ impl RsAnalyzer {
             + self.pbuf.capacity()
             + self.scratch.capacity()
     }
-
     pub fn budget_exceeded(&self, extra: usize) -> bool {
         self.build_budget > 0 && self.live_buffer_bytes().saturating_add(extra) > self.build_budget
     }
-
-    /// Checks keyword/fold length against `limits.fold_bytes`.
     pub fn check_fold_len(
         &self,
         len: c_int,
@@ -92,8 +77,6 @@ impl RsAnalyzer {
         }
         Ok(())
     }
-
-    /// Scans all tokens from `src` honoring both built-in and external PG TS stemmers.
     pub fn scan_tokens_checked(&self, src: &[u8]) -> Result<Vec<Token>, SiftError> {
         if self.ts.is_null() {
             return Ok(self.inner.analyze_tokens(src));
@@ -128,16 +111,12 @@ impl RsAnalyzer {
         }
         Ok(out)
     }
-
-    /// Runs `ts_stem` host callback safely (captures any PG error without longjmp).
     pub fn call_ts_stem(&self, w: &mut [u8], n: usize, err_slot: &mut Option<SiftError>) -> i32 {
         if self.ts.is_null() || err_slot.is_some() {
             return n as i32;
         }
         let mut out_len: c_int = 0;
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `self.ts` is a valid host `SiftTsStem*`; `w` has >= 288 writable bytes;
-        // `sift_host_ts_stem` wraps PG calls in `SIFT_HOST_TRY`.
         let st = unsafe {
             sift_host_ts_stem(
                 self.ts,
@@ -154,7 +133,6 @@ impl RsAnalyzer {
         out_len
     }
 }
-
 fn c_cfg_to_rust(cfg: &SiftAnalyzerConfig) -> AnalyzerConfig {
     let stemmer = match cfg.stemmer {
         SIFT_STEM_EN => Stemmer::En,
@@ -182,7 +160,6 @@ fn c_cfg_to_rust(cfg: &SiftAnalyzerConfig) -> AnalyzerConfig {
     out.refresh_hash();
     out
 }
-
 pub(crate) fn refresh_c_config_hash(cfg: &mut SiftAnalyzerConfig) {
     let mut key = Vec::with_capacity(16 + 128);
     key.push(SIFT_ANALYZER_VERSION);
@@ -206,7 +183,6 @@ pub(crate) fn refresh_c_config_hash(cfg: &mut SiftAnalyzerConfig) {
     }
     cfg.hash = term_hash(&key);
 }
-
 fn builtin_stemmer(name: &[u8]) -> Option<u8> {
     if name.is_empty() || name.eq_ignore_ascii_case(b"none") {
         Some(SIFT_STEM_NONE)
@@ -219,81 +195,40 @@ fn builtin_stemmer(name: &[u8]) -> Option<u8> {
         None
     }
 }
-
-// ============================================================================
-// Direct C-ABI exports: hashing, stemming, config (infallible)
-// ============================================================================
-
-/// 64-bit stable xxh64-style term hash (`sift_term_hash64`).
-///
-/// # Safety
-/// When `len > 0`, `term` must point to `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_term_hash64(term: *const c_char, len: c_int) -> u64 {
     if len <= 0 || term.is_null() {
         return term_hash64(&[]);
     }
-    // SAFETY: caller guarantees `term` points to `len` readable bytes.
     let bytes = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
     term_hash64(bytes)
 }
-
-/// 32-bit stable term hash (high 32 bits of `sift_term_hash64`).
-///
-/// # Safety
-/// When `len > 0`, `term` must point to `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_term_hash(term: *const c_char, len: c_int) -> u32 {
     if len <= 0 || term.is_null() {
         return term_hash(&[]);
     }
-    // SAFETY: caller guarantees `term` points to `len` readable bytes.
     let bytes = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
     term_hash(bytes)
 }
-
-/// Snowball English (Porter2) in-place stemmer (`sift_analyze_stem_en`).
-///
-/// # Safety
-/// When `len > 0`, `w` must point to `len` writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_stem_en(w: *mut c_char, len: c_int) -> c_int {
     if len <= 0 || w.is_null() {
         return len.max(0);
     }
-    // SAFETY: caller guarantees `w` has `len` writable bytes.
     let buf = unsafe { slice::from_raw_parts_mut(w.cast::<u8>(), len as usize) };
     stem_en_in_place(buf, len as usize) as c_int
 }
-
-/// No-op SIMD init hook (Rust SIMD dispatch is managed via `sift_rs_init`/`sift_rs_cpu_rebind`).
 #[cfg(feature = "host-pg")]
 pub fn sift_analyze_init() {}
-
-/// Maps a stemmer option string to `SiftStemmer` (`sift_analyze_stemmer`).
-///
-/// # Safety
-/// `name` must be null or a valid NUL-terminated C string.
 pub unsafe extern "C" fn sift_analyze_stemmer(name: *const c_char) -> u32 {
-    // SAFETY: caller guarantees `name` is null or a valid C string.
     let bytes = unsafe { c_str_bytes(name) };
     u32::from(builtin_stemmer(bytes).unwrap_or(SIFT_STEM_TS))
 }
-
-/// Sets default analyzer configuration (`case_fold=true, accent_fold=true, stemmer=none`).
-///
-/// # Safety
-/// `cfg` must be a valid writable `SiftAnalyzerConfig`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_default(cfg: *mut SiftAnalyzerConfig) {
-    // SAFETY: forwarding valid pointer to `sift_analyzer_config_set`.
     unsafe { sift_analyzer_config_set(cfg, true, true, u32::from(SIFT_STEM_NONE)) };
 }
-
-/// Sets core fields of `SiftAnalyzerConfig`, clears synthetic/keyword, and refreshes hash.
-///
-/// # Safety
-/// `cfg` must be a valid writable `SiftAnalyzerConfig`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_set(
     cfg: *mut SiftAnalyzerConfig,
@@ -301,7 +236,6 @@ pub unsafe extern "C" fn sift_analyzer_config_set(
     accent_fold: bool,
     stemmer: u32,
 ) {
-    // SAFETY: caller guarantees `cfg` is writable.
     let Some(c) = (unsafe { cfg.as_mut() }) else {
         return;
     };
@@ -315,52 +249,33 @@ pub unsafe extern "C" fn sift_analyzer_config_set(
     c.keyword = false;
     refresh_c_config_hash(c);
 }
-
-/// Sets `keyword` flag and refreshes hash.
-///
-/// # Safety
-/// `cfg` must be a valid writable `SiftAnalyzerConfig`.
 pub unsafe extern "C" fn sift_analyzer_config_set_keyword(
     cfg: *mut SiftAnalyzerConfig,
     keyword: bool,
 ) {
-    // SAFETY: caller guarantees `cfg` is writable.
     let Some(c) = (unsafe { cfg.as_mut() }) else {
         return;
     };
     c.keyword = keyword;
     refresh_c_config_hash(c);
 }
-
-/// Sets `accent_fold` flag and refreshes hash.
-///
-/// # Safety
-/// `cfg` must be a valid writable `SiftAnalyzerConfig`.
 pub unsafe extern "C" fn sift_analyzer_config_set_accent_fold(
     cfg: *mut SiftAnalyzerConfig,
     accent_fold: bool,
 ) {
-    // SAFETY: caller guarantees `cfg` is writable.
     let Some(c) = (unsafe { cfg.as_mut() }) else {
         return;
     };
     c.accent_fold = accent_fold;
     refresh_c_config_hash(c);
 }
-
-/// Sets stemmer by name and refreshes hash (`sift_analyzer_config_set_stemmer`).
-///
-/// # Safety
-/// `cfg` must be writable; `name` must be null or a valid NUL-terminated C string.
 pub unsafe extern "C" fn sift_analyzer_config_set_stemmer(
     cfg: *mut SiftAnalyzerConfig,
     name: *const c_char,
 ) {
-    // SAFETY: caller guarantees valid pointers.
     let Some(c) = (unsafe { cfg.as_mut() }) else {
         return;
     };
-    // SAFETY: caller guarantees `name` is null or valid C string.
     let bytes = unsafe { c_str_bytes(name) };
     if let Some(id) = builtin_stemmer(bytes) {
         c.tsconfig[0] = 0;
@@ -371,16 +286,10 @@ pub unsafe extern "C" fn sift_analyzer_config_set_stemmer(
     }
     refresh_c_config_hash(c);
 }
-
-/// Checks whether two analyzer configurations answer every query alike.
-///
-/// # Safety
-/// `a` and `b` must be valid readable `SiftAnalyzerConfig` pointers.
 pub unsafe fn sift_analyzer_config_agrees(
     a: *const SiftAnalyzerConfig,
     b: *const SiftAnalyzerConfig,
 ) -> bool {
-    // SAFETY: caller guarantees valid pointers.
     let (Some(a), Some(b)) = (unsafe { a.as_ref() }, unsafe { b.as_ref() }) else {
         return false;
     };
@@ -391,37 +300,24 @@ pub unsafe fn sift_analyzer_config_agrees(
         && a.keyword == b.keyword
         && c_array_bytes(&a.field_names) == c_array_bytes(&b.field_names)
 }
-
-/// Validates comma-separated lowercase field names (`sift_analyze_validate_fields` backend).
-///
-/// # Safety
-/// `names` must be null or a valid NUL-terminated C string; `err` must be writable or null.
 pub unsafe fn sift_rs_analyze_validate_fields(
     names: *const c_char,
     max_fields: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees `names` is null or a valid C string.
     let bytes = unsafe { c_str_bytes(names) };
     let name_str = String::from_utf8_lossy(bytes);
     let _ = parse_and_validate_fields_max(&name_str, max_fields.max(0) as usize)?;
     Ok(())
 }
-
-/// Sets `prefix_len` and `fields` on `SiftAnalyzerConfig` and refreshes hash.
-///
-/// # Safety
-/// `cfg` must be writable; `fields` must be null or a valid C string.
 pub unsafe fn sift_rs_analyzer_config_set_synthetic(
     cfg: *mut SiftAnalyzerConfig,
     prefix_len: c_int,
     fields: *const c_char,
     max_fields: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid `cfg`.
     let c = unsafe { cfg.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_analyzer_config_set_synthetic: null config".to_owned(),
     })?;
-    // SAFETY: caller guarantees `fields` is null or valid C string.
     let bytes = unsafe { c_str_bytes(fields) };
     c.prefix_len = prefix_len as u8;
     write_c_array(&mut c.field_names, bytes);
@@ -449,21 +345,11 @@ pub unsafe fn sift_rs_analyzer_config_set_synthetic(
     refresh_c_config_hash(c);
     Ok(())
 }
-
-// ============================================================================
-// Analyzer lifecycle & accessors
-// ============================================================================
-
-/// Creates a heap-allocated `RsAnalyzer` (ownership registered on `mcxt` by `rs_bridge.c`).
-///
-/// # Safety
-/// `cfg` must be valid; `ts` is null or a valid host `SiftTsStem*`.
 pub unsafe extern "C" fn sift_rs_analyzer_create(
     cfg: *const SiftAnalyzerConfig,
     utf8: bool,
     ts: *mut c_void,
 ) -> *mut RsAnalyzer {
-    // SAFETY: caller guarantees valid `cfg`.
     let Some(c_cfg) = (unsafe { cfg.as_ref() }).copied() else {
         return ptr::null_mut();
     };
@@ -484,76 +370,39 @@ pub unsafe extern "C" fn sift_rs_analyzer_create(
         scratch: Vec::new(),
     }))
 }
-
-/// Drops a `RsAnalyzer` when its owning `MemoryContext` resets or deletes.
-///
-/// # Safety
-/// `a` must be null or a pointer returned by `sift_rs_analyzer_create` not yet dropped.
 pub unsafe extern "C" fn sift_rs_analyzer_drop(a: *mut c_void) {
     if !a.is_null() {
-        // SAFETY: `a` was created by `Box::into_raw` in `sift_rs_analyzer_create`.
         let _ = unsafe { Box::from_raw(a.cast::<RsAnalyzer>()) };
     }
 }
-
-/// Returns the `SiftTsStem*` attached to `a` (null when not `SIFT_STEM_TS`).
-///
-/// # Safety
-/// `a` must be null or a valid `RsAnalyzer`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_analyzer_ts(a: *const RsAnalyzer) -> *mut c_void {
-    // SAFETY: caller guarantees valid or null `a`.
     unsafe { a.as_ref() }.map_or(ptr::null_mut(), |an| an.ts)
 }
-
-/// Returns the configured prefix index length (`sift_analyzer_prefix_len`).
-///
-/// # Safety
-/// `a` must be null or a valid `RsAnalyzer`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_prefix_len(a: *const RsAnalyzer) -> c_int {
-    // SAFETY: caller guarantees valid `a`.
     unsafe { a.as_ref() }.map_or(0, |an| c_int::from(an.c_cfg.prefix_len))
 }
-
-/// Returns the number of configured fields (`sift_analyzer_nfields`).
-///
-/// # Safety
-/// `a` must be null or a valid `RsAnalyzer`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_nfields(a: *const RsAnalyzer) -> c_int {
-    // SAFETY: caller guarantees valid `a`.
     unsafe { a.as_ref() }.map_or(0, |an| c_int::from(an.c_cfg.nfields))
 }
-
-/// Returns the NUL-terminated comma-separated field names (`sift_analyzer_field_names`).
-///
-/// # Safety
-/// `a` must be null or a valid `RsAnalyzer`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_field_names(a: *const RsAnalyzer) -> *const c_char {
-    // SAFETY: caller guarantees valid `a`; `c_cfg.field_names` is NUL-terminated.
     unsafe { a.as_ref() }.map_or(c"".as_ptr(), |an| an.c_cfg.field_names.as_ptr())
 }
-
-/// Resolves a field name (case-insensitive) to its 1-based index, or 0 (`sift_analyzer_field`).
-///
-/// # Safety
-/// `a` must be null or a valid `RsAnalyzer`; `name` must hold `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_field(
     a: *const RsAnalyzer,
     name: *const c_char,
     len: c_int,
 ) -> c_int {
-    // SAFETY: caller guarantees valid `a`.
     let Some(an) = (unsafe { a.as_ref() }) else {
         return 0;
     };
     if len <= 0 || name.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees `name` has `len` readable bytes.
     let needle = unsafe { slice::from_raw_parts(name.cast::<u8>(), len as usize) };
     let stored = c_array_bytes(&an.c_cfg.field_names);
     if stored.is_empty() {
@@ -566,38 +415,20 @@ pub unsafe extern "C" fn sift_analyzer_field(
     }
     0
 }
-
-/// Enables or disables position recording in `sift_analyze_doc` (`sift_analyzer_set_positions`).
-///
-/// # Safety
-/// `a` must be null or a valid `RsAnalyzer`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_set_positions(a: *mut RsAnalyzer, on: bool) {
-    // SAFETY: caller guarantees valid `a`.
     if let Some(an) = unsafe { a.as_mut() } {
         an.inner.set_positions(on);
     }
 }
-
-/// Sets the memory build budget for `sift_analyze_doc` (`sift_analyzer_set_build_budget`).
-///
-/// # Safety
-/// `a` must be null or a valid `RsAnalyzer`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_analyzer_set_build_budget(a: *mut RsAnalyzer, budget: usize) {
-    // SAFETY: caller guarantees valid `a`.
     if let Some(an) = unsafe { a.as_mut() } {
         an.build_budget = budget;
     }
 }
-
-/// Releases internal analyzer buffers grown past `KEEP_BYTES` (`sift_analyzer_reset`).
-///
-/// # Safety
-/// `a` must be null or a valid `RsAnalyzer`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_reset(a: *mut RsAnalyzer) {
-    // SAFETY: caller guarantees valid `a`.
     let Some(an) = (unsafe { a.as_mut() }) else {
         return;
     };
@@ -623,11 +454,6 @@ pub unsafe extern "C" fn sift_analyzer_reset(a: *mut RsAnalyzer) {
         an.pbuf = Vec::new();
     }
 }
-
-/// Computes per-field document lengths from a `SiftTermFreq` bag (`sift_field_dl`).
-///
-/// # Safety
-/// `terms` must point to `nterms` valid entries; `dl` must point to `nfields` writable `u16`s.
 pub unsafe extern "C" fn sift_rs_field_dl(
     terms: *const SiftTermFreq,
     nterms: c_int,
@@ -635,7 +461,6 @@ pub unsafe extern "C" fn sift_rs_field_dl(
     dl: *mut u16,
     max_dl: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nfields <= 0 || dl.is_null() {
             return;
@@ -661,11 +486,6 @@ pub unsafe extern "C" fn sift_rs_field_dl(
         }
     }
 }
-
-/// Encodes `word[0..n]` in 1-based `field` into `dst` (up to `SIFT_MAX_TERM_BYTES`).
-///
-/// # Safety
-/// `dst` must hold at least `SIFT_MAX_TERM_BYTES` writable bytes; `word` holds `n` readable bytes.
 pub unsafe extern "C" fn sift_rs_term_encode_field(
     dst: *mut c_char,
     field: c_int,
@@ -677,29 +497,19 @@ pub unsafe extern "C" fn sift_rs_term_encode_field(
     if dst.is_null() || field <= 0 || field > SIFT_MAX_FIELDS as c_int || n < 0 {
         return 0;
     }
-    // SAFETY: caller guarantees `word` holds `n` readable bytes.
     let w = unsafe { opt_slice(word.cast::<u8>(), n as usize) };
     let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
     let enc = term_encode_field_lim(field as u8, w, utf8, lim);
-    // SAFETY: `dst` holds at least `SIFT_MAX_TERM_BYTES` writable bytes and `enc.len() <= lim`.
     unsafe { sift_pg_base::guard::write_slice(dst.cast::<u8>(), enc.as_ref()) };
     enc.len() as c_int
 }
-
-/// Initializes a streaming token cursor (`sift_analyze_begin`).
-///
-/// # Safety
-/// `ts` must be a valid writable `SiftTokenStream`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_begin(
     ts: *mut SiftTokenStream,
     text: *const c_char,
     len: c_int,
 ) {
-    if let Some(s) = {
-        // SAFETY: caller guarantees `ts` is writable.
-        unsafe { ts.as_mut() }
-    } {
+    if let Some(s) = { unsafe { ts.as_mut() } } {
         *s = SiftTokenStream {
             text,
             len,
@@ -708,11 +518,6 @@ pub unsafe extern "C" fn sift_analyze_begin(
         };
     }
 }
-
-/// Tokenizes `text[0..len]` into `a.toks` (`sift_analyze_tokens` backend).
-///
-/// # Safety
-/// `a` and `out` must be valid; `text` must point to `len` readable bytes.
 pub unsafe fn sift_rs_analyze_tokens(
     a: *mut RsAnalyzer,
     text: *const c_char,
@@ -721,7 +526,6 @@ pub unsafe fn sift_rs_analyze_tokens(
     out: *mut *mut SiftToken,
     out_ntok: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_analyze_tokens: null analyzer".to_owned(),
@@ -765,11 +569,6 @@ pub unsafe fn sift_rs_analyze_tokens(
         Ok(())
     }
 }
-
-/// Streaming next token (`sift_analyze_next` backend).
-///
-/// # Safety
-/// `a`, `ts`, `tok`, and `has_next` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_analyze_next(
     a: *mut RsAnalyzer,
     ts: *mut SiftTokenStream,
@@ -778,7 +577,6 @@ pub unsafe extern "C" fn sift_rs_analyze_next(
     has_next: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
@@ -836,11 +634,6 @@ pub unsafe extern "C" fn sift_rs_analyze_next(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Folds `s[0..len]` without tokenizing or stemming (`sift_analyze_fold` backend).
-///
-/// # Safety
-/// `a`, `out`, and `out_len` must be valid pointers; `s` must hold `len` readable bytes.
 pub unsafe fn sift_rs_analyze_fold(
     a: *mut RsAnalyzer,
     s: *const c_char,
@@ -849,7 +642,6 @@ pub unsafe fn sift_rs_analyze_fold(
     out: *mut *mut c_char,
     out_len: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_analyze_fold: null analyzer".to_owned(),

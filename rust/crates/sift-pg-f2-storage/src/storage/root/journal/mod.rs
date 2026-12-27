@@ -3,23 +3,6 @@ pub mod identity;
 pub mod lookup;
 pub mod ops;
 pub mod prims;
-
-use core::cell::RefCell;
-use core::ffi::c_int;
-use core::{ptr, slice};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::journal::SiftKeyJrnlHeader;
-use sift_f2_wire::key_journal::held::{Held, resolve_changes};
-use sift_f2_wire::key_journal::read::{self, Cache as JrnlShmCache};
-use sift_f2_wire::key_journal::write::{Append, Trimmer, Writer};
-use sift_f2_wire::key_journal::{Pages, Xids};
-use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
-use sift_host::SiftError;
-
-use crate::f2::manifest::journal_pack::sift_rs_journal_read_header;
-use crate::f2::storage::common::err_from_buf;
-
 use self::identity::resolve_identity;
 use self::prims::{
     CJrnlColRelCache, CJrnlRelMeta, CJrnlXactInfo, SIFT_JID_OK, SIFT_KJ_HDR_EMPTY, SIFT_KJ_SLOTS,
@@ -31,17 +14,26 @@ use self::prims::{
     sift_jrnl_index_open, sift_jrnl_memo_begin, sift_jrnl_memo_valid, sift_jrnl_reset_hint,
     sift_jrnl_set_full_mask, xid_is_normal, xid_precedes,
 };
-
+use crate::f2::manifest::journal_pack::sift_rs_journal_read_header;
+use crate::f2::storage::common::err_from_buf;
+use core::cell::RefCell;
+use core::ffi::c_int;
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::journal::SiftKeyJrnlHeader;
+use sift_f2_wire::key_journal::held::{Held, resolve_changes};
+use sift_f2_wire::key_journal::read::{self, Cache as JrnlShmCache};
+use sift_f2_wire::key_journal::write::{Append, Trimmer, Writer};
+use sift_f2_wire::key_journal::{Pages, Xids};
+use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
+use sift_host::SiftError;
 const KJ_HOLD_MAX: usize = 65_536;
 const TRACK_MEMO_SLOTS: usize = 8;
-
+use crate::abi::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
 use crate::abi::{
     XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
     XACT_EVENT_PREPARE,
 };
-
-use crate::abi::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
-
 #[derive(Copy, Clone, Default)]
 struct JournalTrackEntry {
     heap: u32,
@@ -52,13 +44,11 @@ struct JournalTrackEntry {
     ok: [bool; 2],
     witness: [u32; 2],
 }
-
 struct HeldState {
     recs: Vec<Held>,
     flushing: bool,
     flushed: usize,
 }
-
 impl HeldState {
     const fn new() -> Self {
         Self {
@@ -68,7 +58,6 @@ impl HeldState {
         }
     }
 }
-
 thread_local! {
     static HELD: RefCell<HeldState> = const { RefCell::new(HeldState::new()) };
     static TRACK_MEMO: RefCell<([JournalTrackEntry; TRACK_MEMO_SLOTS], usize)> =
@@ -76,14 +65,12 @@ thread_local! {
             heap: 0, index: 0, key_att: 0, gen_val: 0, trackable: false, ok: [false; 2], witness: [0; 2]
         }; TRACK_MEMO_SLOTS], 0)) };
 }
-
 pub(crate) struct PgJournal<'a> {
     index: *mut HostRel,
     hdr: &'a SiftKeyJrnlHeader,
     buf: c_int,
     page: *const u8,
 }
-
 impl<'a> PgJournal<'a> {
     pub(crate) fn new(index: *mut HostRel, hdr: &'a SiftKeyJrnlHeader) -> Self {
         Self {
@@ -94,26 +81,21 @@ impl<'a> PgJournal<'a> {
         }
     }
 }
-
 impl Drop for PgJournal<'_> {
     fn drop(&mut self) {
         if self.buf != 0 {
             let b = self.buf;
             self.buf = 0;
             self.page = ptr::null();
-            // SAFETY: releases buffer locked by `Pages::lock`.
             unsafe { sift_f2s3_jrnl_unlock_buf(b) };
         }
     }
 }
-
 impl Pages for PgJournal<'_> {
     type Error = SiftError;
-
     fn lock(&mut self, slot: usize, exclusive: bool) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         let blk = self.hdr.slot_blk[slot];
-        // SAFETY: `sift_f2s3_jrnl_lock_page_try` uses `SIFT_HOST_TRY`.
         let st = unsafe {
             sift_f2s3_jrnl_lock_page_try(
                 self.index,
@@ -129,30 +111,23 @@ impl Pages for PgJournal<'_> {
         }
         Ok(())
     }
-
     fn page(&self) -> &[u8] {
-        // SAFETY: `self.page` is valid for `SIFT_PAGE_PAYLOAD` bytes while `self.buf` is locked.
         unsafe { slice::from_raw_parts(self.page, SIFT_PAGE_PAYLOAD) }
     }
-
     fn release(&mut self) {
         if self.buf != 0 {
             let b = self.buf;
             self.buf = 0;
             self.page = ptr::null();
-            // SAFETY: releases buffer locked by `Pages::lock`.
             unsafe { sift_f2s3_jrnl_unlock_buf(b) };
         }
     }
 }
-
 impl Xids for PgJournal<'_> {
     type Error = SiftError;
-
     fn aborted(&mut self, xid: u32) -> Result<bool, SiftError> {
         let mut out = false;
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_f2s3_jrnl_xid_status_try` uses `SIFT_HOST_TRY`.
         let st = unsafe { sift_f2s3_jrnl_xid_status_try(xid, &mut out, ptr::null_mut(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
@@ -160,7 +135,6 @@ impl Xids for PgJournal<'_> {
         Ok(out)
     }
 }
-
 impl PgJournal<'_> {
     fn store_buf(&self, buf: c_int, payload: &[u8]) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
@@ -170,25 +144,20 @@ impl PgJournal<'_> {
         crate::f2::storage::common::check_eb(st, &eb)
     }
 }
-
 impl Writer for PgJournal<'_> {
     fn horizon(&mut self) -> Result<u32, SiftError> {
         let mut info = CJrnlXactInfo::default();
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_f2s3_jrnl_xid_info_try` uses `SIFT_HOST_TRY`.
         let st = unsafe { sift_f2s3_jrnl_xid_info_try(false, false, false, &mut info, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
         Ok(age_horizon_from(info.next_xid))
     }
-
     fn wrote(&mut self, payload: Option<&[u8]>, compared: u32) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             sift_f2s3_jrnl_visit(1, 1);
             sift_f2s3_jrnl_visit(8, compared);
-
             let buf = self.buf;
             self.buf = 0;
             self.page = ptr::null();
@@ -201,19 +170,16 @@ impl Writer for PgJournal<'_> {
         }
     }
 }
-
 impl Trimmer for PgJournal<'_> {
     fn committed(&mut self, xid: u32) -> Result<bool, SiftError> {
         let mut out = false;
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `sift_f2s3_jrnl_xid_status_try` uses `SIFT_HOST_TRY`.
         let st = unsafe { sift_f2s3_jrnl_xid_status_try(xid, ptr::null_mut(), &mut out, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
         Ok(out)
     }
-
     fn store(&mut self, payload: &[u8]) -> Result<(), SiftError> {
         let buf = self.buf;
         self.buf = 0;
@@ -221,12 +187,10 @@ impl Trimmer for PgJournal<'_> {
         self.store_buf(buf, payload)
     }
 }
-
 #[inline]
 pub(crate) fn is_trimmed(trim: u32, xmin: u32) -> bool {
     xid_is_normal(trim) && xid_precedes(xmin, trim)
 }
-
 pub(crate) unsafe fn read_header(
     index: *mut HostRel,
 ) -> Result<Option<SiftKeyJrnlHeader>, SiftError> {
@@ -243,17 +207,14 @@ pub(crate) unsafe fn read_header(
         slot_blk: [0; SIFT_KJ_SLOTS],
     };
     let mut present = false;
-    // SAFETY: `sift_rs_journal_read_header` is non-throwing Rust using `SIFT_HOST_TRY`.
     unsafe { sift_rs_journal_read_header(index, &mut hdr, &mut present) }?;
     Ok(present.then_some(hdr))
 }
-
 pub(crate) unsafe fn track_state(
     heap: *mut HostRel,
     index: *mut HostRel,
     key_att: i16,
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut gen_val = 0u64;
@@ -261,8 +222,7 @@ pub(crate) unsafe fn track_state(
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
-        let mut hm = CJrnlRelMeta::default();
-        let mut im = CJrnlRelMeta::default();
+        let (mut hm, mut im) = (CJrnlRelMeta::default(), CJrnlRelMeta::default());
         let st = sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut hm, &mut eb);
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
@@ -336,7 +296,6 @@ pub(crate) unsafe fn track_state(
         Ok((trackable, ok, witness))
     }
 }
-
 pub(crate) unsafe fn triggers_match(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -345,7 +304,6 @@ pub(crate) unsafe fn triggers_match(
     let (trackable, ok, witness) = unsafe { track_state(heap, index, kj_hdr_key_att(h.flags))? };
     Ok(trackable && ok[0] && ok[1] && witness[0] == h.witness[0] && witness[1] == h.witness[1])
 }
-
 pub(crate) unsafe fn journal_trim_xid(
     index: *mut HostRel,
     h: &SiftKeyJrnlHeader,
@@ -356,7 +314,6 @@ pub(crate) unsafe fn journal_trim_xid(
     let mut j = PgJournal::new(index, h);
     read::max_trim(&mut j, h.lineage, h.trim)
 }
-
 pub(crate) unsafe fn append_run(
     index: *mut HostRel,
     h: &SiftKeyJrnlHeader,
@@ -364,48 +321,47 @@ pub(crate) unsafe fn append_run(
     run: &[Held],
     flushed: &mut i32,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
-        let st = unsafe { sift_f2s3_jrnl_raise_trim_try(index, 0, &mut eb) };
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
+            let st = sift_f2s3_jrnl_raise_trim_try(index, 0, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+        }
+        let (mut has, mut rc) = (false, CJrnlColRelCache::default());
+        let st = sift_f2s3_jrnl_col_rel_get_try(index, false, &mut has, &mut rc, &mut eb);
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
-    }
-    let mut has = false;
-    let mut rc = CJrnlColRelCache::default();
-    let st = unsafe { sift_f2s3_jrnl_col_rel_get_try(index, false, &mut has, &mut rc, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let mut full_mask = if rc.hint_lineage != h.lineage {
-        let st = unsafe { sift_jrnl_reset_hint(index, h.lineage, &mut eb) };
+        let mut full_mask = if rc.hint_lineage != h.lineage {
+            let st = sift_jrnl_reset_hint(index, h.lineage, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            0u16
+        } else {
+            rc.full_mask
+        };
+        let mut j = PgJournal::new(index, h);
+        let mut app = Append {
+            lineage: h.lineage,
+            version: h.version,
+            full_mask: &mut full_mask,
+            flushed,
+            probes: 0,
+        };
+        let res = app.run(&mut j, start_slot, run);
+        let probes = app.probes;
+        let st = sift_jrnl_set_full_mask(index, full_mask, &mut eb);
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
-        0u16
-    } else {
-        rc.full_mask
-    };
-    let mut j = PgJournal::new(index, h);
-    let mut app = Append {
-        lineage: h.lineage,
-        version: h.version,
-        full_mask: &mut full_mask,
-        flushed,
-        probes: 0,
-    };
-    let res = app.run(&mut j, start_slot, run);
-    let probes = app.probes;
-    let st = unsafe { sift_jrnl_set_full_mask(index, full_mask, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
+        sift_f2s3_jrnl_test_add(0, probes);
+        res
     }
-    sift_f2s3_jrnl_test_add(0, probes);
-    res
 }
-
 pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut work = HELD.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -422,7 +378,6 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
         sift_f2s3_jrnl_visit(7, 1);
         let n = resolve_changes(recs);
         recs.truncate(n);
-
         let mut flushed = 0i32;
         let mut eb = SiftErrBuf::zeroed();
         let flush_res = (|| -> Result<(), SiftError> {
@@ -468,7 +423,6 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                             while q < j && recs[q].slot == slot {
                                 q += 1;
                             }
-
                             append_run(rel.cast(), &h, slot as usize, &recs[p..q], &mut flushed)?;
                             p = q;
                         }
@@ -485,12 +439,10 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
             }
             Ok(())
         })();
-
         let done = usize::try_from(flushed).unwrap_or(0).min(recs.len());
         recs.drain(0..done);
         HELD.with(|cell| {
             let mut st = cell.borrow_mut();
-            // Prepend any remaining unflushed records ahead of anything newly held.
             if !recs.is_empty() {
                 recs.append(&mut st.recs);
                 st.recs = core::mem::take(recs);
@@ -501,7 +453,6 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
         flush_res
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn hold_edit_impl(
     index: u32,
@@ -515,48 +466,45 @@ pub(crate) fn hold_edit_impl(
     tid: u64,
     attrs: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: testing phase counter (`hold_visits`).
-    unsafe { sift_f2s3_jrnl_visit(6, 1) };
-    let mut eb = SiftErrBuf::zeroed();
-    let mut xinfo = CJrnlXactInfo::default();
-    let st = unsafe { sift_f2s3_jrnl_xid_info_try(true, false, false, &mut xinfo, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let st = unsafe { sift_f2s3_jrnl_xact_hook_try(&mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    let full = HELD.with(|cell| cell.borrow().recs.len() >= KJ_HOLD_MAX);
-    if full {
-        flush_held_impl()?;
-    }
-    HELD.with(|cell| {
-        cell.borrow_mut().recs.push(Held {
-            index,
-            slot: xinfo.cur_xid % (SIFT_KJ_SLOTS as u32),
-            kind,
-            xid: xinfo.cur_xid,
-            subid: xinfo.cur_subid,
-            key: before_key,
-            after_key,
-            spec,
-            edit_flags,
-            operation: op,
-            domain,
-            tid,
-            attrs,
+    unsafe {
+        sift_f2s3_jrnl_visit(6, 1);
+        let mut eb = SiftErrBuf::zeroed();
+        let mut xinfo = CJrnlXactInfo::default();
+        let st = sift_f2s3_jrnl_xid_info_try(true, false, false, &mut xinfo, &mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let st = sift_f2s3_jrnl_xact_hook_try(&mut eb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        let full = HELD.with(|cell| cell.borrow().recs.len() >= KJ_HOLD_MAX);
+        if full {
+            flush_held_impl()?;
+        }
+        HELD.with(|cell| {
+            cell.borrow_mut().recs.push(Held {
+                index,
+                slot: xinfo.cur_xid % (SIFT_KJ_SLOTS as u32),
+                kind,
+                xid: xinfo.cur_xid,
+                subid: xinfo.cur_subid,
+                key: before_key,
+                after_key,
+                spec,
+                edit_flags,
+                operation: op,
+                domain,
+                tid,
+                attrs,
+            });
         });
-    });
-    Ok(())
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Called by PostgreSQL XactCallback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_xact_cb_rs(event: c_int) {
     if event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE {
-        // SAFETY: flushes held records, raising PG error cleanly if needed.
         unsafe { sift_f2_journal_flush() };
     } else if event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_ABORT
     {
@@ -568,16 +516,12 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_xact_cb_rs(event: c_int) {
         });
     }
 }
-
-/// # Safety
-/// Called by PostgreSQL SubXactCallback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_subxact_cb_rs(
     event: c_int,
     mysubid: u32,
     parentsubid: u32,
 ) {
-    // SAFETY: testing phase counter (`journal_subxact_visits`).
     unsafe { sift_f2s3_jrnl_visit(5, 1) };
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
@@ -595,5 +539,4 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_subxact_cb_rs(
         });
     });
 }
-
 pub use ops::*;

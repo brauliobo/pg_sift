@@ -1,25 +1,10 @@
-//! Rust drivers for Format 1 SQL maintenance/inspection functions (`sift.col_f1_*`,
-//! `sift.col_repair`, `sift.col_stats`) and background worker / build_merge / track_step /
-//! promote / roots_verify orchestration, calling thin PG leaf primitives in `f1_pg_maint.c`
-//! and shared `col_pg_prim.c`.
-
-use crate::common::host_out;
-use crate::pg::mcxt::host_mcxt_delete;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
-use sift_pg_base::host_result;
-use std::ffi::CString;
-
-use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
-use sift_host::SiftError;
-
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_oid, sift_cpg_cstr_to_text, sift_cpg_mcxt_current,
     sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_srf_init, sift_cpg_tuple_form_datum,
 };
+use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::maint::inspect_orch::{
@@ -27,8 +12,7 @@ use crate::maint::inspect_orch::{
     sift_rs_maint_leaves_emit, sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan,
     sift_rs_maint_segments_sql, sift_rs_maint_stats_scan,
 };
-use crate::maint::merge::orch::begin_colw_with_fill;
-use crate::maint::merge::orch::sift_rs_maint_set_unordered;
+use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_set_unordered};
 use crate::maint::ops::{
     sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb,
     sift_cpg_mnt_repair_gate_cb,
@@ -39,6 +23,7 @@ use crate::maint::{
 };
 use crate::order::sift_rs_colk_write;
 use crate::pagg::types::SiftCPaggSpecC;
+use crate::pg::mcxt::host_mcxt_delete;
 use crate::root::am::sift_col_format_minor;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::{sift_colw_rows, sift_colw_set_index_rows};
@@ -49,64 +34,61 @@ use crate::wbuf::stream::{
     SiftCWbufStreamC, sift_cwbuf_stream_batches, sift_cwbuf_stream_kinds_exact,
     sift_cwbuf_stream_rows, sift_rs_cwbuf_stream_collect, sift_rs_cwbuf_stream_next,
 };
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use std::ffi::CString;
 static WORKER_WORKED: AtomicBool = AtomicBool::new(false);
-
 use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE};
 use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
 use crate::bm25::pg_b::maint::SIFT_STEP_FAILED;
 use crate::consts::{SIFT_SEG_ROOTS, SIFT_SEG_XPENDING, SIFT_STEP_IDLE};
-
 #[inline]
 fn cstr_datum(s: *const c_char) -> Result<usize, SiftError> {
-    let bytes = if s.is_null() {
-        b"" as &[u8]
-    } else {
-        unsafe { CStr::from_ptr(s) }.to_bytes()
-    };
-    host_out(0, |output, err| unsafe {
-        sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, err)
-    })
+    unsafe {
+        let bytes = if s.is_null() {
+            b"" as &[u8]
+        } else {
+            CStr::from_ptr(s).to_bytes()
+        };
+        host_out(0, |output, err| {
+            sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, err)
+        })
+    }
 }
-
 #[inline]
 fn str_datum(s: &str) -> Result<usize, SiftError> {
     host_out(0, |output, err| unsafe {
         sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, output, err)
     })
 }
-
 #[inline]
 fn form_row(fcinfo: *mut HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
     host_out(0, |output, err| unsafe {
         sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), output, err)
     })
 }
-
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
-
 fn init_srf(fcinfo: *mut HostCallInfo) -> Result<*mut c_void, SiftError> {
     host_out(ptr::null_mut(), |output, err| unsafe {
         sift_cpg_srf_init(fcinfo, output, err)
     })
 }
-
 fn open_inspect(relid: u32, usage: *const c_char) -> Result<*mut HostRel, SiftError> {
     host_out(ptr::null_mut(), |out, err| unsafe {
         worker::open_inspect(relid, usage, out, err)
     })
 }
-
 fn dir_read(index: *mut HostRel, col_dir: bool) -> Result<worker::Directory, SiftError> {
     host_out(worker::Directory::default(), |out, err| unsafe {
         worker::read_directory(index, col_dir, out, err)
     })
 }
-
-/// Rust driver for `sift_col_f1_*` and `sift_col_repair` SQL functions (`which = 0..=9`).
 pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let relid = sift_cpg_arg_oid(fcinfo, 0);
         match which {
@@ -223,7 +205,6 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     host_result!(sift_cpg_srf_init(fcinfo, &mut rsi))?;
                     let dc = dir_read(index, false)?;
                     let mcxt = sift_cpg_mcxt_current();
-
                     sift_rs_maint_repair_scan(
                         index,
                         mcxt,
@@ -247,9 +228,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                 let index = open_inspect(relid, c"index_info".as_ptr())?;
                 let res = (|| -> Result<usize, SiftError> {
                     let dc = dir_read(index, true)?;
-                    let segs = dc.segments;
-                    let nsegs = dc.nsegs;
-                    let nblocks = dc.nblocks;
+                    let (segs, nsegs, nblocks) = (dc.segments, dc.nsegs, dc.nblocks);
                     let high_water = dc.high_water;
                     let mut ic = crate::maint::worker_dispatch::SqlInfoAux {
                         arg0: (index).cast(),
@@ -272,7 +251,6 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         (0i64, 0i64, 0i64, 0i64, 0i64);
                     let mut nwbuf: c_int = 0;
                     let mcxt = sift_cpg_mcxt_current();
-
                     sift_rs_maint_index_info_scan(
                         index, mcxt, segs, nsegs, plain_segs, nplain_ptr, &mut rows, &mut bytes,
                         &mut units, &mut pb, &mut pu, &mut nwbuf,
@@ -318,7 +296,6 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         ..Default::default()
                     };
                     ec.execute()?;
-
                     sift_rs_maint_extents_emit(rsi, ec.arg1.cast::<ExtRowC>(), ec.number0 as c_int)
                 })();
                 worker::close_inspection(index);
@@ -335,9 +312,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     };
                     sc.execute()?;
                     let tail_what = sc.arg1.cast::<c_char>();
-                    let tail_gen = sc.value0;
-                    let tail_end = sc.value1;
-                    let to_blk = sc.value2;
+                    let (tail_gen, tail_end, to_blk) = (sc.value0, sc.value1, sc.value2);
                     let vals: [usize; 12] = [
                         dc.nblocks as usize,
                         dc.high_water as usize,
@@ -367,8 +342,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                 let index = open_inspect(relid, ptr::null())?;
                 let res = (|| -> Result<usize, SiftError> {
                     let dc = dir_read(index, false)?;
-                    let blocked_name = dc.blocked_name;
-                    let blocked_code = dc.blocked_code;
+                    let (blocked_name, blocked_code) = (dc.blocked_name, dc.blocked_code);
                     let last_shrink = dc.last_shrink;
                     let vals: [usize; 2] = [cstr_datum(blocked_name)?, last_shrink as usize];
                     let nulls: [bool; 2] =
@@ -384,7 +358,6 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     let rsi = init_srf(fcinfo)?;
                     let dc = dir_read(index, false)?;
                     let mcxt = sift_cpg_mcxt_current();
-
                     sift_rs_maint_segments_sql(
                         rsi,
                         index,
@@ -403,8 +376,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                 let res = (|| -> Result<(), SiftError> {
                     let rsi = init_srf(fcinfo)?;
                     let dc = dir_read(index, false)?;
-                    let sc = dc.schema;
-                    let nsegs = dc.nsegs;
+                    let (sc, nsegs) = (dc.schema, dc.nsegs);
                     let ncols = dc.ncols.max(1);
                     let mut ch = vec![0i64; ncols * 5];
                     let mut by = vec![0i64; ncols];
@@ -413,7 +385,6 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     let mut paths: Vec<*const c_char> = vec![ptr::null(); ncols];
                     let mut types: Vec<*const c_char> = vec![ptr::null(); ncols];
                     let mcxt = sift_cpg_mcxt_current();
-
                     sift_rs_maint_leaves_scan(
                         index,
                         mcxt,
@@ -434,7 +405,6 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         ..Default::default()
                     };
                     nc.execute()?;
-
                     sift_rs_maint_leaves_emit(
                         rsi,
                         sc,
@@ -453,11 +423,10 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
         }
     }
 }
-
 pub(crate) fn col_stats_impl(index: *mut HostRel, st: *mut c_void) -> Result<(), SiftError> {
-    let dc = dir_read(index, false)?;
-    let mcxt = unsafe { sift_cpg_mcxt_current() };
     unsafe {
+        let dc = dir_read(index, false)?;
+        let mcxt = sift_cpg_mcxt_current();
         sift_rs_maint_stats_scan(
             index,
             mcxt,
@@ -467,38 +436,37 @@ pub(crate) fn col_stats_impl(index: *mut HostRel, st: *mut c_void) -> Result<(),
         )
     }
 }
-
 pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
-    let dc = dir_read(index, false)?;
-    if dc.recovery {
-        unsafe { sift_cpg_dir_free(dc.snapshot) };
-        return Ok(());
-    }
-    let segs = dc.segments;
-    let nsegs = dc.nsegs as usize;
-    let mut gens: Vec<u64> = Vec::new();
-    let mut nd = 0u64;
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
-        if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_ROOTS) == 0 {
-            gens.push(e.seg_gen);
-            nd += e.ndocs;
+    unsafe {
+        let dc = dir_read(index, false)?;
+        if dc.recovery {
+            sift_cpg_dir_free(dc.snapshot);
+            return Ok(());
         }
+        let (segs, nsegs) = (dc.segments, dc.nsegs as usize);
+        let mut gens: Vec<u64> = Vec::new();
+        let mut nd = 0u64;
+        for e in sift_pg_base::guard::opt_slice(segs, nsegs) {
+            if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_ROOTS) == 0 {
+                gens.push(e.seg_gen);
+                nd += e.ndocs;
+            }
+        }
+        sift_cpg_dir_free(dc.snapshot);
+        if gens.is_empty() {
+            return Ok(());
+        }
+        let mut rc = crate::maint::maintenance_dispatch::RootsCheckCommit {
+            arg0: (index).cast(),
+            arg1: (heap).cast(),
+            arg2: (gens.as_mut_ptr()).cast(),
+            number0: gens.len() as i64,
+            value0: nd,
+            ..Default::default()
+        };
+        rc.execute()
     }
-    unsafe { sift_cpg_dir_free(dc.snapshot) };
-    if gens.is_empty() {
-        return Ok(());
-    }
-    let mut rc = crate::maint::maintenance_dispatch::RootsCheckCommit {
-        arg0: (index).cast(),
-        arg1: (heap).cast(),
-        arg2: (gens.as_mut_ptr()).cast(),
-        number0: gens.len() as i64,
-        value0: nd,
-        ..Default::default()
-    };
-    rc.execute()
 }
-
 #[repr(C)]
 pub(crate) struct PromotePrepC {
     pub cx: *mut HostMemCtx,
@@ -523,9 +491,7 @@ pub(crate) struct PromotePrepC {
     pub fmt: c_int,
     pub ctx_state: *mut c_void,
 }
-
 pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let dc = dir_read(index, true)?;
         let snap = dc.snapshot;
@@ -587,13 +553,11 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
         Ok(SIFT_STEP_DONE)
     }
 }
-
 fn promote_write_impl(
     index: *mut HostRel,
     p: &PromotePrepC,
     imm: &[SiftSegEntry],
 ) -> Result<(u64, c_int, u64), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         use crate::consts::SIFT_COL_FORMAT_TAGS;
         let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
@@ -603,8 +567,7 @@ fn promote_write_impl(
             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
         }
         let w = begin_colw_with_fill(index, p.wt, p.schema, p.policy, fmt, p.cx, p.budget, p.fill)?;
-        let mut idx_rows = nbr;
-        let mut largest = 0u64;
+        let (mut idx_rows, mut largest) = (nbr, 0u64);
         for e in imm {
             idx_rows += e.ndocs;
             largest = largest.max(e.ndocs);
@@ -653,7 +616,6 @@ fn promote_write_impl(
         Ok((rows, fmt, idx_rows))
     }
 }
-
 pub(crate) fn build_merge_impl(
     index: *mut HostRel,
     gap: u32,
@@ -665,15 +627,12 @@ pub(crate) fn build_merge_impl(
     maint_after_build.store(false, Ordering::Relaxed);
     res
 }
-
 pub(crate) fn track_step_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
     host_out(0, |out, err| unsafe { worker::track_step(index, out, err) })
 }
-
 pub(crate) fn worker_main_impl(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
     unsafe { host_result!(worker::run_worker(main_arg, kind)) }
 }
-
 pub(crate) fn worker_step_impl(indexoid: u32, last: bool) -> Result<c_int, SiftError> {
     let mut c = crate::maint::worker_dispatch::WorkerStepTx {
         value0: u64::from(indexoid),

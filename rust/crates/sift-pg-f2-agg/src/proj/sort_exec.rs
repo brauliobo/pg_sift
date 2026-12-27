@@ -1,34 +1,22 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/proj/sort_exec.c` (`col/f2/agg/proj/ffi.h`):
-//! Ordered projection execution (K-way sorted merge + work_mem-bounded Top-K drain mode,
-//! IN-seek fanout, time-envelope part ordering, progressive key-mark seeking, and overlay
-//! deletion/col-delta staleness handling).
-
+use crate::common::{host_alloc_in, host_free_ptr};
+pub(crate) use crate::consts::SAGG_P_MAX;
+pub(crate) use crate::proj::merge::{CSiftProjStream, SiftProjMerge, SiftProjTopK};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::proj::{FirstKeyIntPred, first_key_bounds};
-
-use crate::common::{host_alloc_in, host_free_ptr};
-pub(crate) use crate::proj::merge::{CSiftProjStream, SiftProjMerge, SiftProjTopK};
 pub(crate) use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjChoice, CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjColumns,
     CSiftProjKey, CSiftProjPartServe, CSiftProjParts, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT,
     SRV_END, SRV_TAKE,
 };
-
-pub(crate) use crate::consts::SAGG_P_MAX;
 pub(crate) const SPW_COL_DELTA: u8 = 4;
 pub(crate) use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_MEM_INIT_BLOCK;
-
-/// Callback signature matching `SiftAggSortVetFn`.
 pub type SiftAggSortVetFn =
     Option<unsafe extern "C" fn(*mut c_void, *mut c_void, u64, bool) -> bool>;
-
 pub use sift_pg_agg_exec::f2_proj::CSiftAggSortUse;
-
 /// C-ABI mirror of `SiftAggSortStats` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -40,8 +28,6 @@ pub struct CSiftAggSortStats {
     pub granules_skipped: u32,
     pub granules_read: u32,
 }
-
-/// Extracted view of `SiftAggProjHost` fields needed by `proj_sort_exec`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CProjHostView {
@@ -55,8 +41,6 @@ pub(crate) struct CProjHostView {
     pub(crate) store_ncols: c_int,
     pub(crate) time_cols: [i16; 2],
 }
-
-/// Extracted view of `SiftAggProjSource` fields.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CProjSrcView {
@@ -66,8 +50,6 @@ pub(crate) struct CProjSrcView {
     pub(crate) parts: *const CSiftProjParts,
     pub(crate) serve: *const CSiftProjPartServe,
 }
-
-/// Extracted view of `SiftAggProjCtx` base parts.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CProjCtxView {
@@ -77,8 +59,6 @@ pub(crate) struct CProjCtxView {
     pub(crate) base_parts: *const CSiftPartDesc,
     pub(crate) nbase: c_int,
 }
-
-/// One projection part stream (`PartStream` in `sort_exec.c`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPartStream {
@@ -99,7 +79,6 @@ pub struct CPartStream {
     pub(crate) skipped: u32,
     pub(crate) read: u32,
 }
-
 /// Opaque C struct `SiftAggSortScan` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -136,7 +115,6 @@ pub struct SiftAggSortScan {
     pub(crate) granules_read: u32,
     pub(crate) want: *mut bool,
 }
-
 pub(crate) mod ext {
     use super::*;
     pub(crate) use crate::proj::merge::{
@@ -173,7 +151,6 @@ pub(crate) mod ext {
         sift_r3_pg_sort_pps_fill_want, sift_r3_pg_sort_row_dead, sift_r3_pg_sort_scan_rest,
         sift_r3_pg_sort_served_gens,
     };
-
     unsafe extern "C" {
         pub(crate) fn sift_proj_merge_add(m: *mut SiftProjMerge, s: CSiftProjStream);
         pub(crate) fn sift_proj_merge_next(
@@ -184,7 +161,6 @@ pub(crate) mod ext {
     }
 }
 use ext::*;
-
 #[inline]
 unsafe fn needs_vet(
     vet_all: bool,
@@ -195,26 +171,18 @@ unsafe fn needs_vet(
     if vet_all {
         return true;
     }
-    // SAFETY: `sift_proj_preds_decidable` is pure Rust in `agg_exec_f2_ffi`.
     unsafe { !sift_proj_preds_decidable(preds, npreds, row) }
 }
-
 pub(crate) unsafe fn stream_close(p: &mut CPartStream, err: *mut SiftErrBuf) {
     if p.cur.is_null() {
         return;
     }
-    // SAFETY: reads cursor counters before closing.
     unsafe {
         sift_proj_cursor_stats(p.cur.cast(), &mut p.skipped, &mut p.read);
         sift_r3_pg_sort_cursor_close(p.cur, err);
     }
     p.cur = ptr::null_mut();
 }
-
-/// Step one `PartStream` (called from C trampoline `sift_r3_pg_sort_part_next_cb` and from `drain_parts_topk`).
-///
-/// # Safety
-/// `p_ptr`, `tid_out`, and `row_out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
     p_ptr: *mut c_void,
@@ -223,7 +191,6 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = (|| -> bool {
             let p = &mut *p_ptr.cast::<CPartStream>();
@@ -257,7 +224,6 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
                     if kept {
                         *tid_out = tid;
                         *row_out = p.row;
-
                         return true;
                     }
                 }
@@ -268,17 +234,11 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
         finish_out(out, err, _res)
     }
 }
-
-/// Callback for `sift_agg_host_scan_rest` feeding unserved rows into `s.rest`.
-///
-/// # Safety
-/// `arg` must point to a live `SiftAggSortScan` and `row` to `ncols` cells.
 pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(
     arg: *mut c_void,
     tid: u64,
     row: *const CSiftCell,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *arg.cast::<SiftAggSortScan>();
         let quals = needs_vet(s.vet_rest, s.preds, s.npreds, row);
@@ -306,9 +266,7 @@ pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(
         s.nrest_rows += 1;
     }
 }
-
 fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQuery {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut q = *rq;
         q.npred = 0;
@@ -316,8 +274,7 @@ fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQ
             let pred = hv.preds.add(k);
             q.pred[q.npred as usize] = sift_agg_proj_query_pred(pred);
             q.npred += 1;
-            let leaf = (*pred).leaf;
-            let mut seen = false;
+            let (leaf, mut seen) = ((*pred).leaf, false);
             for i in 0..q.nread.max(0) as usize {
                 if q.read[i] == leaf {
                     seen = true;
@@ -332,48 +289,47 @@ fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQ
         q
     }
 }
-
 unsafe fn compute_first_key_bounds(
     first_kind: u32,
     spec: &CSiftProjSpec,
     preds: *const CSiftProjPred,
     npreds: c_int,
 ) -> Option<(i64, i64)> {
-    if first_kind != SIFT_CELL_INT || npreds <= 0 || preds.is_null() {
-        return None;
-    }
-    let mut vals_storage: Vec<Vec<i64>> = Vec::new();
-    let mut meta: Vec<(i32, u32)> = Vec::new();
-    let lead_leaf = i32::from(spec.key[0].leaf);
-    for p in unsafe { sift_pg_base::guard::opt_slice(preds, npreds as usize) } {
-        if i32::from(p.leaf) != lead_leaf
-            || p.kind != SIFT_CELL_INT
-            || p.nvals < 1
-            || p.vals.is_null()
-        {
-            continue;
+    unsafe {
+        if first_kind != SIFT_CELL_INT || npreds <= 0 || preds.is_null() {
+            return None;
         }
-        // SAFETY: `p.vals` has `p.nvals` entries.
-        let raw = unsafe { slice::from_raw_parts(p.vals, p.nvals as usize) };
-        let mut vs = Vec::with_capacity(raw.len());
-        for c in raw {
-            vs.push(c.i);
+        let mut vals_storage: Vec<Vec<i64>> = Vec::new();
+        let mut meta: Vec<(i32, u32)> = Vec::new();
+        let lead_leaf = i32::from(spec.key[0].leaf);
+        for p in sift_pg_base::guard::opt_slice(preds, npreds as usize) {
+            if i32::from(p.leaf) != lead_leaf
+                || p.kind != SIFT_CELL_INT
+                || p.nvals < 1
+                || p.vals.is_null()
+            {
+                continue;
+            }
+            let raw = slice::from_raw_parts(p.vals, p.nvals as usize);
+            let mut vs = Vec::with_capacity(raw.len());
+            for c in raw {
+                vs.push(c.i);
+            }
+            vals_storage.push(vs);
+            meta.push((i32::from(p.leaf), u32::from(p.op)));
         }
-        vals_storage.push(vs);
-        meta.push((i32::from(p.leaf), u32::from(p.op)));
+        let adapted: Vec<FirstKeyIntPred<'_>> = meta
+            .iter()
+            .zip(vals_storage.iter())
+            .map(|(&(leaf, op), vs)| FirstKeyIntPred {
+                leaf,
+                op,
+                vals: vs.as_slice(),
+            })
+            .collect();
+        first_key_bounds(lead_leaf, &adapted)
     }
-    let adapted: Vec<FirstKeyIntPred<'_>> = meta
-        .iter()
-        .zip(vals_storage.iter())
-        .map(|(&(leaf, op), vs)| FirstKeyIntPred {
-            leaf,
-            op,
-            vals: vs.as_slice(),
-        })
-        .collect();
-    first_key_bounds(lead_leaf, &adapted)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn init_stream(
     s: &mut SiftAggSortScan,
@@ -387,11 +343,9 @@ pub(crate) unsafe fn init_stream(
     first_kind: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = &*s.sv.spec;
-        let mut stream_preds = preds;
-        let mut npreds = s.hv.npreds;
+        let (mut stream_preds, mut npreds) = (preds, s.hv.npreds);
         if stale && npreds > 0 {
             let kp = host_alloc_in(
                 ptr::null_mut(),
@@ -451,25 +405,17 @@ pub(crate) unsafe fn init_stream(
         if s.backward {
             sift_proj_cursor_reverse(cur.cast());
         }
-
         sift_proj_cursor_columns(cur.cast(), s.want);
         sift_proj_cursor_progressive(cur);
-
         let bounds = compute_first_key_bounds(first_kind, spec, preds, s.hv.npreds);
         if let Some((lo, hi)) = bounds {
             sift_proj_cursor_window(cur.cast(), lo, hi);
         }
     }
 }
-
 use crate::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
 use crate::proj::sort_open::open_streams;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-/// Rust worker behind `sift_agg_proj_sort_begin`.
-///
-/// # Safety
-/// `h`, `rq`, and `cx` must be valid pointers.
 pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
     h: *const c_void,
     rq: *const CSiftAggProjQuery,
@@ -480,7 +426,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
     out: *mut *mut SiftAggSortScan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: *mut SiftAggSortScan = (|| -> *mut SiftAggSortScan {
             if h.is_null() || rq.is_null() {
@@ -496,7 +441,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
             if s_ptr.is_null() {
                 sift_r3_pg_mcxt_switch(old);
                 sift_host_pg_mcxt_delete(scan_cx, err);
-
                 return ptr::null_mut();
             }
             let s = &mut *s_ptr;
@@ -517,7 +461,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
             if err_failed(err) || !opened || ch.cand < 0 {
                 sift_r3_pg_mcxt_switch(old);
                 sift_host_pg_mcxt_delete(scan_cx, err);
-
                 return ptr::null_mut();
             }
             if q.norder > 0 {
@@ -526,7 +469,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
                     sift_r3_rs_proj_sort_end(s_ptr, err);
                     sift_r3_pg_mcxt_switch(old);
                     sift_host_pg_mcxt_delete(scan_cx, err);
-
                     return ptr::null_mut();
                 }
             }
@@ -544,21 +486,14 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_begin(
                 sift_r3_pg_mcxt_switch(old);
                 return s_ptr;
             }
-
             sift_r3_rs_proj_sort_end(s_ptr, err);
             sift_r3_pg_mcxt_switch(old);
             sift_host_pg_mcxt_delete(scan_cx, err);
-
             ptr::null_mut()
         })();
         finish_out(out, err, _res)
     }
 }
-
-/// Fetches the next sorted row (`sift_agg_proj_sort_next`).
-///
-/// # Safety
-/// `s`, `tid`, and `row` must be valid pointers.
 pub(crate) unsafe fn sift_agg_proj_sort_next(
     s: *mut SiftAggSortScan,
     tid: &mut u64,
@@ -567,16 +502,9 @@ pub(crate) unsafe fn sift_agg_proj_sort_next(
     if s.is_null() {
         return false;
     }
-    // SAFETY: delegates to `sift_proj_merge_next` (control-flow-inverted via C callback).
     unsafe { sift_proj_merge_next((*s).merge, tid, row) }
 }
-
-/// Returns the `SiftVisF2Guard *` of the base part of the last row (`sift_agg_proj_sort_guard`).
-///
-/// # Safety
-/// `s` must be a valid `SiftAggSortScan`.
 pub(crate) unsafe fn sift_agg_proj_sort_guard(s: *const SiftAggSortScan) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() {
             return ptr::null_mut();
@@ -593,13 +521,7 @@ pub(crate) unsafe fn sift_agg_proj_sort_guard(s: *const SiftAggSortScan) -> *mut
         ptr::null_mut()
     }
 }
-
-/// Returns whether the cells of the last row are current (`sift_agg_proj_sort_cells_current`).
-///
-/// # Safety
-/// `s` must be a valid `SiftAggSortScan`.
 pub(crate) unsafe fn sift_agg_proj_sort_cells_current(s: *const SiftAggSortScan) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() {
             return true;
@@ -621,25 +543,13 @@ pub(crate) unsafe fn sift_agg_proj_sort_cells_current(s: *const SiftAggSortScan)
         !(*p).stale
     }
 }
-
-/// Returns the chosen projection name (`sift_agg_proj_sort_name`).
-///
-/// # Safety
-/// `s` must be a valid `SiftAggSortScan`.
 pub(crate) unsafe fn sift_agg_proj_sort_name(s: *const SiftAggSortScan) -> *const c_char {
     if s.is_null() {
         return ptr::null();
     }
-    // SAFETY: `s` is valid.
     unsafe { (*s).sv.name }
 }
-
-/// Returns scan statistics for EXPLAIN (`sift_agg_proj_sort_stats`).
-///
-/// # Safety
-/// `s` must be a valid `SiftAggSortScan`.
 pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSiftAggSortStats {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() {
             return CSiftAggSortStats::default();
@@ -654,8 +564,7 @@ pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSif
             granules_read: scan.granules_read,
         };
         for p in sift_pg_base::guard::opt_slice(scan.streams, scan.nstreams.max(0) as usize) {
-            let mut skipped = p.skipped;
-            let mut read = p.read;
+            let (mut skipped, mut read) = (p.skipped, p.read);
             if !p.cur.is_null() {
                 sift_proj_cursor_stats(p.cur.cast(), &mut skipped, &mut read);
             }
@@ -665,16 +574,10 @@ pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSif
         st
     }
 }
-
-/// Rust worker behind `sift_agg_proj_sort_end`.
-///
-/// # Safety
-/// `s` must be null or a valid `SiftAggSortScan`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_proj_sort_end(
     s: *mut SiftAggSortScan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         (|| {
             if s.is_null() {

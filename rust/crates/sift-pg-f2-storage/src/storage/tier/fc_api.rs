@@ -1,14 +1,3 @@
-//! Direct C-ABI entrypoints for the 32-shard shared-memory FileCache
-//! (replaces `src/col/f2/tier/filecache.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_f2_tier::fc_shm::FC_DIR_COUNT;
-
 use crate::f2::storage::tier::cache::CFcEvicted;
 use crate::f2::storage::tier::fc_shm::{
     CFcDirEntry, CFcSlot, sift_rs_fc_dir_op, sift_rs_fc_shm_insert_locked,
@@ -17,10 +6,14 @@ use crate::f2::storage::tier::fc_shm::{
 };
 use crate::f2::storage::tier::nvmeseg::CFcLoc;
 use crate::f2::storage::tier::vac::sift_rs_fc_key_route;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_f2_tier::fc_shm::FC_DIR_COUNT;
+use sift_pg_base::pg::frame::pg_result;
 const FC_SHARDS: usize = 32;
 const FC_SLOTS_PER_SHARD: u32 = 256;
-
 #[repr(C)]
 struct CFcShmView {
     cache_gen: *mut AtomicU64,
@@ -32,24 +25,18 @@ struct CFcShmView {
     shard_bytes: [*mut u64; FC_SHARDS],
     shard_slots: [*mut CFcSlot; FC_SHARDS],
 }
-
 use crate::host::sift_fc_shm_host_get;
-
 use crate::pg::externs::sift_fc_host_my_pid;
-
 #[inline]
 unsafe fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool) {
     unsafe { crate::pg::externs::sift_shm_host_lwlock_acq(lock, exclusive) };
 }
-
 #[inline]
 unsafe fn sift_shm_host_lwlock_rel(lock: *mut c_void) {
     unsafe { crate::pg::externs::sift_shm_host_lwlock_rel(lock) };
 }
-
 fn get_shm_view() -> Option<CFcShmView> {
     let mut v = MaybeUninit::<CFcShmView>::uninit();
-    // SAFETY: `sift_fc_shm_host_get` initializes `v` when returning true.
     unsafe {
         if sift_fc_shm_host_get(v.as_mut_ptr().cast()) {
             Some(v.assume_init())
@@ -58,10 +45,8 @@ fn get_shm_view() -> Option<CFcShmView> {
         }
     }
 }
-
 fn shard_idx(dh: u64, hi: u64, lo: u64, idx: u32) -> usize {
     let mut sh = 0u32;
-    // SAFETY: routes key to shard index `0..FC_SHARDS`.
     unsafe {
         pg_result(ptr::null_mut(), || {
             sift_rs_fc_key_route(dh, hi, lo, idx, ptr::null_mut(), &mut sh, ptr::null_mut())
@@ -69,13 +54,11 @@ fn shard_idx(dh: u64, hi: u64, lo: u64, idx: u32) -> usize {
     }
     (sh as usize) % FC_SHARDS
 }
-
 fn run_shard_locked<F>(v: &CFcShmView, si: usize, f: F)
 where
     F: FnOnce(&CFcShmView, usize, *mut u64) -> Result<(), sift_host::SiftError>,
 {
     let mut delta = 0u64;
-    // SAFETY: acquires/releases shard `si` LWLock exclusively around `pg_result`.
     unsafe {
         sift_shm_host_lwlock_acq(v.shard_lock[si], true);
         pg_result(ptr::null_mut(), || f(v, si, &mut delta));
@@ -85,7 +68,6 @@ where
         sift_shm_host_lwlock_rel(v.shard_lock[si]);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fc_dir_call(
     op: c_int,
@@ -101,7 +83,6 @@ unsafe fn fc_dir_call(
     let Some(v) = get_shm_view() else {
         return;
     };
-    // SAFETY: acquires/releases `dir_lock` around `sift_rs_fc_dir_op`.
     unsafe {
         sift_shm_host_lwlock_acq(v.dir_lock, exclusive);
         let pid = sift_fc_host_my_pid();
@@ -111,22 +92,13 @@ unsafe fn fc_dir_call(
         sift_shm_host_lwlock_rel(v.dir_lock);
     }
 }
-
-/// Registers a FileCache directory in shared memory (`sift_fc_shm_register_dir`).
-///
-/// # Safety
-/// `dir` must be a valid NUL-terminated string.
 pub(crate) unsafe fn sift_fc_shm_register_dir(dir: *const c_char, dh: u64) -> bool {
     let mut ok = false;
-    // SAFETY: `dir` is valid.
     unsafe { fc_dir_call(0, true, dh, dir, false, 0, 0, &mut ok, ptr::null_mut()) };
     ok
 }
-
-/// Queries or publishes directory readiness (`sift_fc_directory_ready`).
 pub(crate) fn sift_fc_directory_ready(hash: u64, publish: bool) -> bool {
     let mut ready = false;
-    // SAFETY: acquires dir lock in shared or exclusive mode.
     unsafe {
         fc_dir_call(
             1,
@@ -142,15 +114,8 @@ pub(crate) fn sift_fc_directory_ready(hash: u64, publish: bool) -> bool {
     }
     ready
 }
-
-/// Claims single-owner recovery for `hash` (`sift_fc_recover_begin`).
-///
-/// # Safety
-/// `last_seg_id` may be null or writable.
 pub(crate) fn sift_fc_recover_begin(hash: u64, last_seg_id: &mut u32) -> bool {
-    let mut claimed = false;
-    let mut last = 0u32;
-    // SAFETY: acquires exclusive dir lock.
+    let (mut claimed, mut last) = (false, 0u32);
     unsafe {
         fc_dir_call(
             2,
@@ -167,10 +132,7 @@ pub(crate) fn sift_fc_recover_begin(hash: u64, last_seg_id: &mut u32) -> bool {
     }
     claimed
 }
-
-/// Advances recovery checkpoint (`sift_fc_recover_advance`).
 pub(crate) fn sift_fc_recover_advance(hash: u64, seg_id: u32, next_seg_id: u32) {
-    // SAFETY: acquires exclusive dir lock.
     unsafe {
         fc_dir_call(
             3,
@@ -185,10 +147,7 @@ pub(crate) fn sift_fc_recover_advance(hash: u64, seg_id: u32, next_seg_id: u32) 
         );
     }
 }
-
-/// Completes or releases recovery ownership (`sift_fc_recover_end`).
 pub(crate) fn sift_fc_recover_end(hash: u64, finished: bool) {
-    // SAFETY: acquires exclusive dir lock.
     unsafe {
         fc_dir_call(
             4,
@@ -203,11 +162,8 @@ pub(crate) fn sift_fc_recover_end(hash: u64, finished: bool) {
         );
     }
 }
-
-/// Returns active NVMe segment id (`sift_fc_dir_get_active_seg`).
 pub(crate) fn sift_fc_dir_get_active_seg(hash: u64) -> u32 {
     let mut seg = 0u32;
-    // SAFETY: acquires shared dir lock.
     unsafe {
         fc_dir_call(
             5,
@@ -223,10 +179,7 @@ pub(crate) fn sift_fc_dir_get_active_seg(hash: u64) -> u32 {
     }
     seg
 }
-
-/// Updates active and next NVMe segment ids (`sift_fc_dir_set_active_seg`).
 pub(crate) fn sift_fc_dir_set_active_seg(hash: u64, seg_id: u32, next_seg_id: u32) {
-    // SAFETY: acquires exclusive dir lock.
     unsafe {
         fc_dir_call(
             6,
@@ -241,11 +194,8 @@ pub(crate) fn sift_fc_dir_set_active_seg(hash: u64, seg_id: u32, next_seg_id: u3
         );
     }
 }
-
-/// Allocates the next NVMe segment id (`sift_fc_dir_next_seg_id`).
 pub(crate) fn sift_fc_dir_next_seg_id(hash: u64) -> u32 {
     let mut seg = 1u32;
-    // SAFETY: acquires exclusive dir lock.
     unsafe {
         fc_dir_call(
             7,
@@ -261,7 +211,6 @@ pub(crate) fn sift_fc_dir_next_seg_id(hash: u64) -> u32 {
     }
     seg
 }
-
 fn run_key_shard_bool<F>(dh: u64, hi: u64, lo: u64, idx: u32, default: bool, f: F) -> bool
 where
     F: FnOnce(&CFcShmView, usize, *mut bool, *mut u64) -> Result<(), sift_host::SiftError>,
@@ -274,11 +223,6 @@ where
     run_shard_locked(&v, si, |v, si, delta| f(v, si, &mut out, delta));
     out
 }
-
-/// Pins a chunk in its FileCache shard (`sift_fc_shm_pin_loc`).
-///
-/// # Safety
-/// `loc_out` may be null or writable.
 pub(crate) unsafe extern "C" fn sift_fc_shm_pin_loc(
     dh: u64,
     hi: u64,
@@ -286,7 +230,6 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_pin_loc(
     idx: u32,
     loc_out: *mut CFcLoc,
 ) -> bool {
-    // SAFETY: locks shard exclusively while pinning.
     unsafe {
         run_key_shard_bool(dh, hi, lo, idx, false, |v, si, found, _| {
             sift_rs_fc_shm_pin_locked(
@@ -303,11 +246,6 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_pin_loc(
         })
     }
 }
-
-/// Unpins a chunk in its FileCache shard (`sift_fc_shm_unpin`).
-///
-/// # Safety
-/// `unlink_out` may be null or writable.
 pub(crate) fn sift_fc_shm_unpin(
     dh: u64,
     hi: u64,
@@ -315,7 +253,6 @@ pub(crate) fn sift_fc_shm_unpin(
     idx: u32,
     unlink_out: &mut CFcEvicted,
 ) -> bool {
-    // SAFETY: locks shard exclusively while unpinning.
     unsafe {
         run_key_shard_bool(dh, hi, lo, idx, false, |v, si, do_unlink, _| {
             sift_rs_fc_shm_unpin_locked(
@@ -332,11 +269,6 @@ pub(crate) fn sift_fc_shm_unpin(
         })
     }
 }
-
-/// Inserts a chunk location and evicts LRU victims over budget (`sift_fc_shm_insert_loc`).
-///
-/// # Safety
-/// `loc` and `evicted[..max_evicted]` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_fc_shm_insert_loc(
     dh: u64,
@@ -348,12 +280,11 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_insert_loc(
     evicted: *mut CFcEvicted,
     max_evicted: c_int,
 ) -> c_int {
-    let Some(v) = get_shm_view() else {
-        return 0;
-    };
-    let mut dir_id = u8::MAX;
-    // SAFETY: `v.dirs` holds `FC_DIR_COUNT` entries.
     unsafe {
+        let Some(v) = get_shm_view() else {
+            return 0;
+        };
+        let mut dir_id = u8::MAX;
         for (i, d) in sift_pg_base::guard::opt_slice(v.dirs, FC_DIR_COUNT)
             .iter()
             .enumerate()
@@ -363,11 +294,8 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_insert_loc(
                 break;
             }
         }
-    }
-    let si = shard_idx(dh, hi, lo, idx);
-    let mut nev = 0;
-    // SAFETY: locks shard `si` exclusively while inserting.
-    unsafe {
+        let si = shard_idx(dh, hi, lo, idx);
+        let mut nev = 0;
         run_shard_locked(&v, si, |v, si, delta| {
             sift_rs_fc_shm_insert_locked(
                 v.shard_slots[si],
@@ -389,18 +317,15 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_insert_loc(
                 delta,
             )
         });
+        nev
     }
-    nev
 }
-
-/// Removes one chunk from its FileCache shard (`sift_fc_shm_remove`).
 pub(crate) extern "C" fn sift_fc_shm_remove(dh: u64, hi: u64, lo: u64, idx: u32) -> bool {
     let Some(v) = get_shm_view() else {
         return true;
     };
     let si = shard_idx(dh, hi, lo, idx);
     let mut unlink_now = true;
-    // SAFETY: locks shard `si` exclusively while removing.
     unsafe {
         run_shard_locked(&v, si, |v, si, delta| {
             sift_rs_fc_shm_remove_locked(
@@ -419,8 +344,6 @@ pub(crate) extern "C" fn sift_fc_shm_remove(dh: u64, hi: u64, lo: u64, idx: u32)
     }
     unlink_now
 }
-
-/// Removes all entries of NVMe segment `seg_id` across all 32 shards (`sift_fc_shm_remove_seg`).
 pub(crate) fn sift_fc_shm_remove_seg(dh: u64, seg_id: u32) {
     if seg_id == 0 {
         return;
@@ -429,7 +352,6 @@ pub(crate) fn sift_fc_shm_remove_seg(dh: u64, seg_id: u32) {
         return;
     };
     for si in 0..FC_SHARDS {
-        // SAFETY: locks shard `si` exclusively while sweeping `seg_id`.
         unsafe {
             run_shard_locked(&v, si, |v, si, delta| {
                 sift_rs_fc_shm_remove_seg_locked(
@@ -445,12 +367,6 @@ pub(crate) fn sift_fc_shm_remove_seg(dh: u64, seg_id: u32) {
         }
     }
 }
-
-/// Sweeps dead `.tmp.<pid>` orphan files in `dir` (`sift_fc_sweep_dead_tmp_files`).
-///
-/// # Safety
-/// `dir` must be a valid NUL-terminated string.
 pub(crate) unsafe fn sift_fc_sweep_dead_tmp_files(dir: *const c_char) {
-    // SAFETY: delegates to `sift_rs_fc_sweep_dead_tmp` via `pg_result`.
     unsafe { pg_result(ptr::null_mut(), || sift_rs_fc_sweep_dead_tmp(dir)) };
 }

@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanExprHooks;
-
 pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
     sift_rs_acc_wide_overflow_err: crate::agg::plan::expr::acc_wide::sift_rs_acc_wide_overflow_err,
     sift_rs_vcal_date_to_ts: crate::agg::plan::expr::calendar::sift_rs_vcal_date_to_ts,
@@ -27,8 +24,9 @@ pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_vec_type: crate::agg::plan::expr::lower::sift_agg_vec_type,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_vexpr_filter: |a0, a1, a2, a3| unsafe { crate::agg::plan::expr::lower::sift_agg_vexpr_filter(a0, a1, a2.cast(), a3) },
+    sift_agg_vexpr_filter: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::expr::lower::sift_agg_vexpr_filter(a0, a1, a2.cast(), a3)
+    },
     #[cfg(feature = "host-pg")]
     sift_agg_vexpr_quals: crate::agg::plan::expr::lower::sift_agg_vexpr_quals,
     #[cfg(feature = "host-pg")]

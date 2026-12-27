@@ -1,19 +1,10 @@
-//! Rust port of ordered-scan, scan_prepare, view_datum, sort, col_keys,
-//! lead_range, amcanreturn, returned_tuple, and frontier walk/partition functions
-//! previously in `f2_agg_pg_f2as_ord.c`, `_sink.c`, and `_scan.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::col::{
-    SIFT_COL_CMP_GE, SIFT_COL_CMP_LE, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4,
-    SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER,
-    SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
+use crate::common::{bms_is_member, pfree};
+use crate::consts::{
+    BTEQUAL, BTGREATER, BTGREATEREQUAL, BTLESS, BTLESSEQUAL, INT8LESS_OP, SIFT_COL_SHAPE_PREDS,
+    SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LE,
+    SIFT_KEY_PRED_LT, SIFT_ROW_BOUNDS_MAX, SK_ISNULL, SK_ROW_END, SK_ROW_HEADER, SK_SEARCHARRAY,
+    SK_SEARCHNOTNULL, SK_SEARCHNULL,
 };
-use sift_abi::pg::INT8OID;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, f2_attr_info, f2_mcxt_create, f2_mcxt_switch, f2_op_err, f2_palloc_in,
     f2_type_oid, ptr_off_mut, rd_off, sift_f2as_attr_info, sift_f2as_fetch_attr,
@@ -24,27 +15,27 @@ use crate::leaf::pg_req::{
     sift_f2as_time_window, sift_f2as_tuple_desc, sift_f2as_tuple_entry, sift_f2as_tuple_finalize,
     sift_f2as_type_oid, wr_off,
 };
+pub use crate::proj::ord_frontier::*;
+use crate::proj::ordered_tuples::f2_amcanreturn_err;
+pub use crate::proj::ordered_tuples::*;
+pub use crate::scan::zones::CSiftF2KeyRange;
 use crate::source::pred::{CColView, sift_f2_net_lane_preds};
+use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::col::{
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_LE, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4,
+    SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER,
+    SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
+};
+use sift_abi::pg::INT8OID;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_agg_plan::plan::consts::{SIFT_KEY_COLS_MAX, UUID_LEN};
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_table::col_am::preds::sift_col_preds_keep;
 use sift_pg_table::col_am::preds_core::CColKeys;
-
-use crate::consts::{
-    BTEQUAL, BTGREATER, BTGREATEREQUAL, BTLESS, BTLESSEQUAL, INT8LESS_OP, SIFT_COL_SHAPE_PREDS,
-    SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LE,
-    SIFT_KEY_PRED_LT, SIFT_ROW_BOUNDS_MAX, SK_ISNULL, SK_ROW_END, SK_ROW_HEADER, SK_SEARCHARRAY,
-    SK_SEARCHNOTNULL, SK_SEARCHNULL,
-};
-use sift_pg_agg_plan::plan::consts::{SIFT_KEY_COLS_MAX, UUID_LEN};
-
-use crate::common::{bms_is_member, pfree};
-pub use crate::proj::ord_frontier::*;
-use crate::proj::ordered_tuples::f2_amcanreturn_err;
-pub use crate::proj::ordered_tuples::*;
-pub use crate::scan::zones::CSiftF2KeyRange;
-
 #[inline]
 fn xtime_pair(a: u32, b: u32) -> bool {
     matches!(
@@ -52,7 +43,6 @@ fn xtime_pair(a: u32, b: u32) -> bool {
         (1082, 1114 | 1184) | (1114, 1082 | 1184) | (1184, 1082 | 1114)
     )
 }
-
 #[inline]
 unsafe fn f2as_row_bound_err(
     r_rel: *const c_void,
@@ -109,7 +99,6 @@ unsafe fn f2as_row_bound_err(
             return false;
         }
         let iv: i64 = unsafe { rd_off(cv.as_ptr(), 0) };
-        // SiftRowBound: op(0), n(4), vals[8](8, stride 40)
         unsafe {
             ptr::write_bytes(rb.cast::<u8>().add(8 + n * 40), 0, 40);
             wr_off(rb, 8 + n * 40, iv);
@@ -148,13 +137,11 @@ unsafe fn f2as_row_bound_err(
     }
     true
 }
-
 pub(crate) unsafe fn f2_scan_prepare_err(
     scan: *mut sift_abi::HostF2Scan,
     s: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx_rel: *mut c_void = rd_off(scan, 8);
         let mut ck = MaybeUninit::<CColKeys>::zeroed();
@@ -175,8 +162,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
             return;
         }
         let mut rows: [*const c_void; SIFT_KEY_COLS_MAX] = [ptr::null(); SIFT_KEY_COLS_MAX];
-        let mut nrows = 0usize;
-        let mut byval_ok = true;
+        let (mut nrows, mut byval_ok) = (0usize, true);
         let itupdesc: *mut c_void = rd_off(s, 2048);
         let mut tdr = SiftF2AsPgReq::default().i(1, 0).p(0, itupdesc);
         let natts_td = if !itupdesc.is_null() {
@@ -213,11 +199,9 @@ pub(crate) unsafe fn f2_scan_prepare_err(
         let scx: *mut sift_abi::HostMemCtx = rd_off(s, 128);
         let n_ext: c_int = rd_off(s, 4032);
         let old = f2_mcxt_switch(scx);
-
         wr_off(s, 5449, byval_ok);
         wr_off(scan, 32, plain);
         wr_off(scan, 24, nall - nrows as c_int);
-
         let pred_cap =
             ((nall.max(0) as usize) * (1 + SIFT_COL_SHAPE_PREDS) + (n_ext.max(0) as usize)).max(1);
         let preds = f2_palloc_in(scx, pred_cap * 32, false, err);
@@ -229,23 +213,19 @@ pub(crate) unsafe fn f2_scan_prepare_err(
             }
             return;
         }
-
         wr_off(s, 152, preds);
         wr_off(s, 168, nall - nrows as c_int);
-
         let mut spr = SiftF2AsPgReq::default()
             .p(0, scan)
             .p(1, (&raw const ck).cast_mut())
             .p(2, preds);
         let st = sift_f2as_scan_preds(&mut spr, err);
-
         wr_off(s, 2040, spr.b[0]);
         wr_off(scan, 32, all);
         wr_off(scan, 24, nall);
         if plain != plain_buf.as_mut_ptr() {
             pfree(plain.cast());
         }
-
         if st != SiftStatus::Ok {
             let _ = f2_mcxt_switch(old);
             return;
@@ -388,7 +368,6 @@ pub(crate) unsafe fn f2_scan_prepare_err(
                     && f2_amcanreturn_err(idx_rel.cast(), a, err)
                 {
                     let nr: c_int = rd_off(s, 2076);
-
                     wr_off(s, 2080 + (nr as usize) * 4, a);
                     wr_off(s, 2208 + (nr as usize) * 4, *first.add(a as usize));
                     wr_off(s, 2076, nr + 1);
@@ -402,7 +381,6 @@ pub(crate) unsafe fn f2_scan_prepare_err(
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut sift_abi::HostF2Scan, s: *mut c_void) {
     unsafe {
@@ -412,7 +390,6 @@ pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut sift_abi::HostF2Scan, s
         });
     }
 }
-
 pub(crate) unsafe fn f2_view_datum_err(
     d: *const CColDef,
     cv: *const CColView,
@@ -422,107 +399,115 @@ pub(crate) unsafe fn f2_view_datum_err(
     att_len: i16,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let c = unsafe { &*cv };
-    let ru = r as usize;
-    let cd = unsafe { &*d };
-    if unsafe { *c.isnull.add(ru) } {
-        if !c.tag.is_null() && unsafe { *c.tag.add(ru) } != 0 {
-            if cd.r#type != SIFT_COLT_NUMERIC {
-                let mut er = SiftF2AsPgReq::default();
-                er.p[0] = c"sift_col: a value overflowed the index and cannot be returned from it"
-                    .as_ptr()
-                    .cast_mut()
-                    .cast();
-                let _ = unsafe { sift_f2as_invariant(&mut er, err) };
-                return false;
-            }
-            let mut req = SiftF2AsPgReq::default().i(1, r).p(0, cv.cast_mut());
-            if unsafe { sift_f2as_numeric_exception(&mut req, err) } != SiftStatus::Ok {
-                return false;
-            }
-            unsafe { *value = req.u64s[0] as usize };
-            return true;
-        }
-        return false;
-    }
     unsafe {
-        match cd.r#type {
-            SIFT_COLT_INT2 => *value = (*c.i.add(ru) as u16) as usize,
-            SIFT_COLT_INT4 | SIFT_COLT_DATE => *value = (*c.i.add(ru) as u32) as usize,
-            SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ => {
-                *value = *c.i.add(ru) as usize;
-            }
-            SIFT_COLT_BOOL => *value = usize::from(*c.i.add(ru) != 0),
-            SIFT_COLT_FLOAT4 => *value = (*c.f.add(ru) as f32).to_bits() as usize,
-            SIFT_COLT_NUMERIC => {
-                let mut req = SiftF2AsPgReq::default()
-                    .i(1, i32::from(cd.scale))
-                    .i64v(0, *c.i.add(ru));
-                if sift_f2as_key_numeric(&mut req, err) != SiftStatus::Ok {
-                    return false;
-                }
-                *value = req.u64s[0] as usize;
-            }
-            SIFT_COLT_TEXT => {
-                let mut req = SiftF2AsPgReq::default()
-                    .p(0, (*c.s.add(ru)).cast_mut())
-                    .i(1, *c.slen.add(ru) as c_int);
-                if sift_f2as_text_datum(&mut req, err) != SiftStatus::Ok {
-                    return false;
-                }
-                *value = req.u64s[0] as usize;
-            }
-            SIFT_COLT_UUID => {
-                let sl = *c.slen.add(ru) as usize;
-                if sl != UUID_LEN {
+        let (c, ru, cd) = (&*cv, r as usize, &*d);
+        if *c.isnull.add(ru) {
+            if !c.tag.is_null() && *c.tag.add(ru) != 0 {
+                if cd.r#type != SIFT_COLT_NUMERIC {
                     let mut er = SiftF2AsPgReq::default();
-                    er.p[0] = c"sift_col: the uuid of a leaf holds invalid byte length"
-                        .as_ptr()
-                        .cast_mut()
-                        .cast();
+                    er.p[0] =
+                        c"sift_col: a value overflowed the index and cannot be returned from it"
+                            .as_ptr()
+                            .cast_mut()
+                            .cast();
                     let _ = sift_f2as_invariant(&mut er, err);
                     return false;
                 }
-                let dst = f2_palloc_in(ptr::null_mut(), UUID_LEN, false, err);
-                if crate::common::err_failed(err) {
+                let mut req = SiftF2AsPgReq::default().i(1, r).p(0, cv.cast_mut());
+                if sift_f2as_numeric_exception(&mut req, err) != SiftStatus::Ok {
                     return false;
                 }
-                ptr::copy_nonoverlapping((*c.s.add(ru)).cast::<u8>(), dst.cast::<u8>(), UUID_LEN);
-                *value = dst as usize;
+                *value = req.u64s[0] as usize;
+                return true;
             }
-            SIFT_COLT_OTHER => {
-                if att_byval {
-                    let mut img = 0i64;
-                    ptr::copy_nonoverlapping(
-                        (*c.s.add(ru)).cast::<u8>(),
-                        (&raw mut img).cast::<u8>(),
-                        (att_len as usize).min(8),
-                    );
+            return false;
+        }
+        {
+            match cd.r#type {
+                SIFT_COLT_INT2 => *value = (*c.i.add(ru) as u16) as usize,
+                SIFT_COLT_INT4 | SIFT_COLT_DATE => *value = (*c.i.add(ru) as u32) as usize,
+                SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ => {
+                    *value = *c.i.add(ru) as usize;
+                }
+                SIFT_COLT_BOOL => *value = usize::from(*c.i.add(ru) != 0),
+                SIFT_COLT_FLOAT4 => *value = (*c.f.add(ru) as f32).to_bits() as usize,
+                SIFT_COLT_NUMERIC => {
                     let mut req = SiftF2AsPgReq::default()
-                        .i(1, i32::from(att_len))
-                        .p(0, (&raw mut img));
-                    if sift_f2as_fetch_attr(&mut req, err) != SiftStatus::Ok {
+                        .i(1, i32::from(cd.scale))
+                        .i64v(0, *c.i.add(ru));
+                    if sift_f2as_key_numeric(&mut req, err) != SiftStatus::Ok {
                         return false;
                     }
-                    *value = req.u64s[1] as usize;
-                } else {
+                    *value = req.u64s[0] as usize;
+                }
+                SIFT_COLT_TEXT => {
+                    let mut req = SiftF2AsPgReq::default()
+                        .p(0, (*c.s.add(ru)).cast_mut())
+                        .i(1, *c.slen.add(ru) as c_int);
+                    if sift_f2as_text_datum(&mut req, err) != SiftStatus::Ok {
+                        return false;
+                    }
+                    *value = req.u64s[0] as usize;
+                }
+                SIFT_COLT_UUID => {
                     let sl = *c.slen.add(ru) as usize;
-                    let dst = f2_palloc_in(ptr::null_mut(), sl, false, err);
+                    if sl != UUID_LEN {
+                        let mut er = SiftF2AsPgReq::default();
+                        er.p[0] = c"sift_col: the uuid of a leaf holds invalid byte length"
+                            .as_ptr()
+                            .cast_mut()
+                            .cast();
+                        let _ = sift_f2as_invariant(&mut er, err);
+                        return false;
+                    }
+                    let dst = f2_palloc_in(ptr::null_mut(), UUID_LEN, false, err);
                     if crate::common::err_failed(err) {
                         return false;
                     }
-                    if sl > 0 {
-                        ptr::copy_nonoverlapping((*c.s.add(ru)).cast::<u8>(), dst.cast::<u8>(), sl);
-                    }
+                    ptr::copy_nonoverlapping(
+                        (*c.s.add(ru)).cast::<u8>(),
+                        dst.cast::<u8>(),
+                        UUID_LEN,
+                    );
                     *value = dst as usize;
                 }
+                SIFT_COLT_OTHER => {
+                    if att_byval {
+                        let mut img = 0i64;
+                        ptr::copy_nonoverlapping(
+                            (*c.s.add(ru)).cast::<u8>(),
+                            (&raw mut img).cast::<u8>(),
+                            (att_len as usize).min(8),
+                        );
+                        let mut req = SiftF2AsPgReq::default()
+                            .i(1, i32::from(att_len))
+                            .p(0, (&raw mut img));
+                        if sift_f2as_fetch_attr(&mut req, err) != SiftStatus::Ok {
+                            return false;
+                        }
+                        *value = req.u64s[1] as usize;
+                    } else {
+                        let sl = *c.slen.add(ru) as usize;
+                        let dst = f2_palloc_in(ptr::null_mut(), sl, false, err);
+                        if crate::common::err_failed(err) {
+                            return false;
+                        }
+                        if sl > 0 {
+                            ptr::copy_nonoverlapping(
+                                (*c.s.add(ru)).cast::<u8>(),
+                                dst.cast::<u8>(),
+                                sl,
+                            );
+                        }
+                        *value = dst as usize;
+                    }
+                }
+                _ => *value = (*c.f.add(ru)).to_bits() as usize,
             }
-            _ => *value = (*c.f.add(ru)).to_bits() as usize,
         }
+        true
     }
-    true
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_view_datum(
     d: *const CColDef,
@@ -549,7 +534,6 @@ pub unsafe extern "C" fn sift_f2_view_datum(
     }
     ok
 }
-
 pub(crate) unsafe fn f2_sort_tupdesc_err(
     s: *const c_void,
     os: *const c_void,
@@ -560,7 +544,6 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
     nulls_first: *mut bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nkey: c_int = if os.is_null() { 0 } else { rd_off(os, 64) };
         let nret: c_int = rd_off(s, 2076);
@@ -614,7 +597,6 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
                 let _ = sift_f2as_type_oid(&mut cr, err);
                 comm = cr.u32s[1];
             }
-
             *op.add(k) = if desc_k == fwd { comm } else { INT8LESS_OP };
             *coll.add(k) = 0;
             *nulls_first.add(k) = nf_k == fwd;
@@ -626,7 +608,6 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
             cr.u32s[1] = cr_oid;
             comm = cr.u32s[1];
         }
-
         *att.add(nk) = 1;
         *op.add(nk) = if !os.is_null() && !fwd {
             comm
@@ -635,13 +616,11 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
         };
         *coll.add(nk) = 0;
         *nulls_first.add(nk) = false;
-
         let mut fr = SiftF2AsPgReq::default().p(0, td);
         let _ = sift_f2as_tuple_finalize(&mut fr, err);
         td
     }
 }
-
 pub(crate) unsafe fn f2_sort_alloc_state(
     s: *const c_void,
     os: *const c_void,
@@ -649,7 +628,6 @@ pub(crate) unsafe fn f2_sort_alloc_state(
     wm_div: c_int,
     err: *mut SiftErrBuf,
 ) -> Option<(*mut c_void, *mut c_void, *mut c_void)> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nkey: c_int = if os.is_null() { 0 } else { rd_off(os, 64) };
         let (mut att, mut op, mut coll, mut nf) = ([0i16; 9], [0u32; 9], [0u32; 9], [false; 9]);
@@ -688,9 +666,7 @@ pub(crate) unsafe fn f2_sort_alloc_state(
         Some((sr1.p[1], sr2.p[1], tr.p[5]))
     }
 }
-
 pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let scx: *mut sift_abi::HostMemCtx = rd_off(s, 128);
         let old = f2_mcxt_switch(scx);
@@ -708,7 +684,6 @@ pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: *
         let _ = f2_mcxt_switch(old);
     }
 }
-
 pub unsafe fn sift_f2_sort_begin(s: *mut c_void, os: *const c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

@@ -1,57 +1,37 @@
-//! Thin C-ABI shim for `src/agg/vexpr/{ext_exec,ext_node}.c`, backed by safe
-//! `sift_agg_vexpr::ext_ops` and `sift_shred::has_high_byte`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_agg_vexpr::ext::SubstrPlan;
-use sift_agg_vexpr::ext::cmp_bytes_with_op;
-use sift_agg_vexpr::ext::concat_strict_valid;
-use sift_agg_vexpr::ext::copy_valid_masked;
-use sift_agg_vexpr::ext::drop_dead_valid;
-use sift_agg_vexpr::ext::like_ascii_ic;
-use sift_agg_vexpr::ext::mask_before_fail;
-use sift_agg_vexpr::ext::plan_substr;
-use sift_agg_vexpr::ext::substr_ascii_slice;
-use sift_agg_vexpr::ext::tail_mask_u16;
-use sift_agg_vexpr::ext::valid_word;
-use sift_agg_vexpr::ext::words_for_rows;
-use sift_shred::has_high_byte;
-
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_vx_strview;
 use crate::hooks::{
     vx_abs_i16, vx_add_f32, vx_add_i16, vx_div_f32, vx_div_i16, vx_mod_i16, vx_mul_f32, vx_mul_i16,
     vx_neg_i16, vx_sub_f32, vx_sub_i16,
 };
+use crate::plan::consts::{
+    VEXPR_ADD_ID as VEXPR_ADD, VEXPR_DIV_ID as VEXPR_DIV, VEXPR_MOD_ID as VEXPR_MOD,
+    VEXPR_MUL_ID as VEXPR_MUL, VEXPR_NEG_ID as VEXPR_NEG, VEXPR_SUB_ID as VEXPR_SUB,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::agg::SVEC_DICT32;
+use sift_agg_vexpr::ext::{
+    SubstrPlan, cmp_bytes_with_op, concat_strict_valid, copy_valid_masked, drop_dead_valid,
+    like_ascii_ic, mask_before_fail, plan_substr, substr_ascii_slice, tail_mask_u16, valid_word,
+    words_for_rows,
+};
 use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
-use crate::plan::consts::VEXPR_ADD_ID as VEXPR_ADD;
-use crate::plan::consts::VEXPR_DIV_ID as VEXPR_DIV;
-use crate::plan::consts::VEXPR_MOD_ID as VEXPR_MOD;
-use crate::plan::consts::VEXPR_MUL_ID as VEXPR_MUL;
-use crate::plan::consts::VEXPR_NEG_ID as VEXPR_NEG;
-use crate::plan::consts::VEXPR_SUB_ID as VEXPR_SUB;
-
+use sift_shred::has_high_byte;
 const E_SUBSTR: u8 = 9;
-
 unsafe extern "C" {
     fn pg_mblen(mbstr: *const c_char) -> c_int;
 }
-
 #[inline]
 fn vec_valid_opt(v: &CSiftVec, nw: usize) -> Option<&[u64]> {
     if v.all_valid || v.valid.is_null() {
         None
     } else {
-        // SAFETY: caller guarantees `v.valid` covers `nw` readable words.
         Some(unsafe { opt_slice(v.valid, nw) })
     }
 }
-
 #[inline]
 fn note_fail(f: &mut CVexprFail, row: i32, kind: u8) {
     if row < f.row {
@@ -59,13 +39,7 @@ fn note_fail(f: &mut CVexprFail, row: i32, kind: u8) {
         f.kind = kind;
     }
 }
-
-/// Loads a string or dictionary column into `d` (`vx_ext_load_str_col`).
-///
-/// # Safety
-/// `d` and `src` must be valid `CSiftVec` pointers for `n` rows.
 pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dst, s) = (&mut *d, &*src);
         let nw = words_for_rows(n);
@@ -106,25 +80,13 @@ pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16
         }
     }
 }
-
-/// Broadcasts string constant `sv` into `d` (`vx_ext_load_str_const`).
-///
-/// # Safety
-/// `d` and `sv` must be valid pointers for `n` rows.
 pub unsafe fn vx_ext_load_str_const(d: *mut CSiftVec, sv: *const CSiftStrView, n: u16) {
-    // SAFETY: `d` and `sv` are valid; `d.data` holds `n` writable `CSiftStrView` slots.
     let (dst, val) = unsafe { (&mut *d, *sv) };
     dst.all_valid = true;
     dst.valid = ptr::null_mut();
-    // SAFETY: `dst.data` holds `n` writable `CSiftStrView` elements.
     let out = unsafe { opt_slice_mut(dst.data.cast::<CSiftStrView>(), n as usize) };
     out.fill(val);
 }
-
-/// Dispatches 16-bit integer arithmetic opcodes (`vx_ext_arith_i16`).
-///
-/// # Safety
-/// All pointers must be valid for `n` lanes.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn vx_ext_arith_i16(
     o: *mut i32,
@@ -137,7 +99,6 @@ pub unsafe fn vx_ext_arith_i16(
     n: u16,
     f: *mut CVexprFail,
 ) {
-    // SAFETY: delegates directly to validated `vexpr_kern` kernels.
     unsafe {
         match code {
             VEXPR_ADD => vx_add_i16(o, x, y, c, bk, chk, n, f),
@@ -150,11 +111,6 @@ pub unsafe fn vx_ext_arith_i16(
         }
     }
 }
-
-/// Dispatches 32-bit float arithmetic opcodes (`vx_ext_arith_f32`).
-///
-/// # Safety
-/// All pointers must be valid for `n` lanes.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn vx_ext_arith_f32(
     o: *mut f64,
@@ -167,7 +123,6 @@ pub unsafe fn vx_ext_arith_f32(
     n: u16,
     f: *mut CVexprFail,
 ) {
-    // SAFETY: delegates directly to validated `vexpr_kern` kernels.
     unsafe {
         match code {
             VEXPR_ADD => vx_add_f32(o, x, y, c, bk, chk, n, f),
@@ -177,51 +132,32 @@ pub unsafe fn vx_ext_arith_f32(
         }
     }
 }
-
-/// Masks `m` down to rows strictly before `f->row` (`sift_rs_vx_before_fail`).
-///
-/// # Safety
-/// `out`, `m`, and `f` must be valid pointers for `nw` words.
 pub unsafe fn sift_rs_vx_before_fail(
     out: *mut u64,
     m: *const u64,
     f: *const CVexprFail,
     nw: c_int,
 ) -> *const u64 {
-    // SAFETY: `f` is valid.
     let fail = unsafe { &*f };
     if fail.row == i32::MAX {
         return m;
     }
     let words = nw.max(0) as usize;
-    // SAFETY: `out` and `m` cover `words` words.
     let (dst, src) = unsafe { (opt_slice_mut(out, words), opt_slice(m, words)) };
     mask_before_fail(dst, src, fail.row);
     out.cast_const()
 }
-
-/// Clears validity bits at or past `f->row` (`sift_rs_vx_drop_dead`).
-///
-/// # Safety
-/// `d`, `buf`, and `f` must be valid pointers for `n` rows.
 pub unsafe fn sift_rs_vx_drop_dead(d: *mut CSiftVec, buf: *mut u64, f: *const CVexprFail, n: u16) {
-    // SAFETY: `f` and `d` are valid.
     let (fail, dst) = unsafe { (&*f, &mut *d) };
     if fail.row == i32::MAX {
         return;
     }
     let nw = words_for_rows(n);
-    // SAFETY: `dst.valid` (when non-null) and `buf` cover `nw` words.
     let (sv, out) = unsafe { (vec_valid_opt(dst, nw), opt_slice_mut(buf, nw)) };
     drop_dead_valid(sv, out, fail.row, n);
     dst.valid = buf;
     dst.all_valid = false;
 }
-
-/// Pure bytewise string comparison (`sift_rs_vx_cmp_str_byte`).
-///
-/// # Safety
-/// `a`, `act`, `true_out` (and `b` or `bc`) must be valid for `n` rows.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_cmp_str_byte(
     a: *const CSiftVec,
@@ -233,7 +169,6 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
     n: u16,
     true_out: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nw = words_for_rows(n);
         let tail = tail_mask_u16(n);
@@ -264,7 +199,6 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
             )
         };
         let _ = av_vec;
-
         for w in 0..nw {
             let mut rows = act_s[w]
                 & valid_word(a_valid, w, nw, tail)
@@ -288,11 +222,6 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
         }
     }
 }
-
-/// Evaluates vectorized `substr`/`substring` (`sift_rs_vx_str_substr`).
-///
-/// # Safety
-/// All vector pointers, `chk`, and `f` must be valid for `n` rows.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_str_substr(
     d: *mut CSiftVec,
@@ -304,7 +233,6 @@ pub unsafe fn sift_rs_vx_str_substr(
     n: u16,
     f: *mut CVexprFail,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nw = words_for_rows(n);
         let n_u = n as usize;
@@ -321,7 +249,6 @@ pub unsafe fn sift_rs_vx_str_substr(
             &mut *f,
         );
         let empty_sv = CSiftStrView::empty();
-
         for (w, &mask_word) in chk_s.iter().enumerate() {
             let mut m = mask_word;
             while m != 0 {
@@ -344,7 +271,6 @@ pub unsafe fn sift_rs_vx_str_substr(
                     }
                     SubstrPlan::Slice { s1, take } => (s1, take),
                 };
-
                 let sub: &[u8] = if !has_high_byte(bytes) {
                     let (bstart, blen) = substr_ascii_slice(slen, s1, take, has_cnt);
                     &bytes[bstart..bstart + blen]
@@ -378,12 +304,6 @@ pub unsafe fn sift_rs_vx_str_substr(
         }
     }
 }
-
-/// Pure ASCII case-insensitive prefix/equal/suffix check for LIKE/ILIKE.
-/// Returns `0` = no, `1` = yes, `-1` = need PG fallback.
-///
-/// # Safety
-/// `s` has `slen` bytes and `needle` has `nlen` lowercased ASCII bytes.
 pub unsafe fn sift_rs_vx_like_ascii_ic(
     shape: u32,
     c_ctype: bool,
@@ -393,7 +313,6 @@ pub unsafe fn sift_rs_vx_like_ascii_ic(
     s: *const u8,
     slen: u32,
 ) -> i32 {
-    // SAFETY: `needle` and `s` hold `nlen` and `slen` readable bytes when non-null.
     let (nd, sb) = unsafe {
         (
             opt_slice(needle, nlen as usize),
@@ -402,11 +321,6 @@ pub unsafe fn sift_rs_vx_like_ascii_ic(
     };
     like_ascii_ic(shape, c_ctype, has_ik, nd, sb)
 }
-
-/// Initializes validity mask for `vx_ext_str_concat` (`sift_rs_vx_concat_valid`).
-///
-/// # Safety
-/// `d`, `a`, `b` must be valid `CSiftVec` pointers for `n` rows.
 pub unsafe extern "C" fn sift_rs_vx_concat_valid(
     d: *mut CSiftVec,
     a: *const CSiftVec,
@@ -414,7 +328,6 @@ pub unsafe extern "C" fn sift_rs_vx_concat_valid(
     strict: bool,
     n: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dst, av, bv) = (&mut *d, &*a, &*b);
         if strict {
@@ -436,18 +349,10 @@ pub unsafe extern "C" fn sift_rs_vx_concat_valid(
         }
     }
 }
-
-/// Helper to test whether `a` is valid at word `w`, exposing `ext_vword` (`sift_rs_vx_vword`).
-///
-/// # Safety
-/// `v` must be a valid `CSiftVec` pointer for `n` rows.
 pub unsafe fn sift_rs_vx_vword(v: *const CSiftVec, w: c_int, n: u16) -> u64 {
     let nw = words_for_rows(n);
     let tail = tail_mask_u16(n);
-    // SAFETY: `v` is valid for `nw` words.
     let v_opt = unsafe { vec_valid_opt(&*v, nw) };
     valid_word(v_opt, w as usize, nw, tail)
 }
-
-/// Unused-import guard for `c_void` if needed externally.
 pub const _VEXPR_EXT_READY: usize = core::mem::size_of::<*mut c_void>();

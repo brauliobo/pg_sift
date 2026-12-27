@@ -1,16 +1,11 @@
-//! Direct C-ABI export of `sift_f2_delta_ops` (replaces `src/col/f2/col_delta/reader.c`).
-
+use crate::host::f2c_phase_visit;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-
-use crate::host::f2c_phase_visit;
-
 const F2C_PV_PATCH_OPEN: i32 = 53;
 const F2C_PV_PATCH_NEXT: i32 = 54;
 const F2C_PV_PATCH_CHANGES: i32 = 55;
 const F2C_PV_PATCH_CLOSE: i32 = 56;
-
 /// C-ABI mirror of `SiftDeltaReader` (`src/core/store/ops.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -20,9 +15,7 @@ pub struct CSiftDeltaReader {
     pub position: u32,
     pub _pad0: u32,
 }
-
 const _: () = assert!(size_of::<CSiftDeltaReader>() == 24);
-
 /// C-ABI mirror of `SiftDeltaPart` (`src/col/granule/filter.h`, 56 bytes).
 #[repr(C)]
 struct CSiftDeltaPart {
@@ -34,11 +27,8 @@ struct CSiftDeltaPart {
     xc: *mut c_void,
     observer: *const c_void,
 }
-
 const _: () = assert!(size_of::<CSiftDeltaPart>() == 56);
-
 pub use sift_pg_table::types::CSiftColDeltaGranMap;
-
 /// Prefix mirror of `SiftColDeltaPartMap` (`src/core/f2/ffi.h`).
 #[repr(C)]
 struct ColDeltaPartMapPrefix {
@@ -51,7 +41,6 @@ struct ColDeltaPartMapPrefix {
     granule_dirty_bits: *mut u64,
     grans: *mut CSiftColDeltaGranMap,
 }
-
 /// C-ABI mirror of `SiftDeltaOps` (`src/core/store/ops.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -62,18 +51,12 @@ pub struct CSiftDeltaOps {
     pub close: unsafe extern "C" fn(*mut CSiftDeltaReader),
     pub writer: *const c_void,
 }
-
-// SAFETY: `sift_f2_delta_ops` is an immutable static vtable of C function pointers and a static pointer.
 unsafe impl Sync for CSiftDeltaOps {}
-
 const _: () = assert!(size_of::<CSiftDeltaOps>() == 40);
-
 unsafe extern "C" {
     static sift_delta_writer: c_void;
-
 }
 use crate::pg::externs::sift_col_delta_part_map_free;
-
 #[inline]
 unsafe fn sift_cdi_part_map(
     rel: *mut sift_abi::HostRel,
@@ -97,10 +80,8 @@ unsafe fn sift_cdi_part_map(
     })
     .cast()
 }
-
 unsafe extern "C" fn delta_open(r: *mut CSiftDeltaReader, baseline: *const c_void) {
     f2c_phase_visit(F2C_PV_PATCH_OPEN);
-    // SAFETY: `r` and `baseline` (`SiftDeltaPart`) are valid; zero live `Drop` locals.
     unsafe {
         let p = &*baseline.cast::<CSiftDeltaPart>();
         (*r).position = 0;
@@ -108,10 +89,8 @@ unsafe extern "C" fn delta_open(r: *mut CSiftDeltaReader, baseline: *const c_voi
             sift_cdi_part_map(p.rel, p.entry, p.tail, p.version, p.part, p.xc, p.observer);
     }
 }
-
 unsafe extern "C" fn delta_next(r: *mut CSiftDeltaReader) -> *const c_void {
     f2c_phase_visit(F2C_PV_PATCH_NEXT);
-    // SAFETY: `r` is valid; `r.source` is null or a valid `SiftColDeltaPartMap`.
     unsafe {
         let src = (*r).source;
         if src.is_null() {
@@ -127,23 +106,17 @@ unsafe extern "C" fn delta_next(r: *mut CSiftDeltaReader) -> *const c_void {
         }
     }
 }
-
 unsafe extern "C" fn delta_changes(source: *const c_void, unit: u32) -> *const c_void {
     f2c_phase_visit(F2C_PV_PATCH_CHANGES);
-    // SAFETY: delegates to `sift_col_delta_gran_map` with zero live `Drop` locals.
     unsafe {
         crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(source.cast(), unit)
             .cast::<c_void>()
     }
 }
-
 unsafe extern "C" fn delta_close(r: *mut CSiftDeltaReader) {
     f2c_phase_visit(F2C_PV_PATCH_CLOSE);
-    // SAFETY: `r` is valid; delegates to `sift_col_delta_part_map_free` with zero live `Drop` locals.
     unsafe { sift_col_delta_part_map_free((*r).source) };
 }
-
-/// Exported Format 2 column-delta ops table (`sift_f2_delta_ops`).
 #[unsafe(no_mangle)]
 pub static sift_f2_delta_ops: CSiftDeltaOps = CSiftDeltaOps {
     open: delta_open,

@@ -12,25 +12,21 @@ mod leaves;
 pub mod rows_th;
 pub mod spill_stream;
 pub mod win_topk;
-
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 pub use dist::*;
 pub use dist_rows::*;
 pub use dist_tiered::*;
 pub use first_cells::*;
 pub use rows_th::*;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub use spill_stream::*;
 pub use win_topk::*;
-
 #[derive(Default, Debug, Copy, Clone)]
 pub struct SiftAggLeafArgs {
     pub p: [*mut c_void; 10],
     pub u: [u64; 8],
     pub i: [i64; 4],
 }
-
 impl SiftAggLeafArgs {
     fn new(p: &[*mut c_void], u: &[u64], i: &[i64]) -> Self {
         let mut args = Self::default();
@@ -40,40 +36,30 @@ impl SiftAggLeafArgs {
         args
     }
     unsafe fn dispatch(mut self, op: u32) -> Result<Self, sift_host::SiftError> {
-        // SAFETY: Each typed leaf supplies the fields required by its C operation.
         unsafe { sift_pg_base::host_result!(leaves::run(op, &mut self)) }?;
         Ok(self)
     }
 }
-
-/// Runs leaf opcode `op` and hands its results to `take` when it succeeds.
-///
-/// # Safety
-/// `a` must hold the arguments `op` reads.
 pub unsafe fn leaf_take(
     op: u32,
     mut a: SiftAggLeafArgs,
     err: *mut SiftErrBuf,
     take: impl FnOnce(&SiftAggLeafArgs),
 ) -> SiftStatus {
-    // SAFETY: forwarded to the caller's contract.
     let st = unsafe { leaf_op(op, &mut a, err) };
     if st.is_ok() {
         take(&a);
     }
     st
 }
-
 #[inline]
 pub unsafe fn leaf_op(op: u32, a: &mut SiftAggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { leaves::run(op, a, err) }
 }
-
 #[inline]
 pub unsafe fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe { direct_q::query(op, p0, p1, i0) }
 }
-
 #[inline]
 pub unsafe fn leaf_call(
     op: u32,
@@ -86,7 +72,6 @@ pub unsafe fn leaf_call(
     let st = unsafe { leaf_op(op, &mut a, err) };
     if st.is_ok() { Ok(a) } else { Err(st) }
 }
-
 #[inline]
 pub unsafe fn leaf_void(
     op: u32,
@@ -100,7 +85,6 @@ pub unsafe fn leaf_void(
         Err(st) => st,
     }
 }
-
 pub(super) unsafe fn leaf_output<T>(
     op: u32,
     p: &[*mut c_void],
@@ -110,12 +94,14 @@ pub(super) unsafe fn leaf_output<T>(
     err: *mut SiftErrBuf,
     decode: impl FnOnce(SiftAggLeafArgs) -> T,
 ) -> SiftStatus {
-    match unsafe { leaf_call(op, p, u, i, err) } {
-        Ok(args) => {
-            unsafe { *out = decode(args) };
-            SiftStatus::Ok
+    unsafe {
+        match leaf_call(op, p, u, i, err) {
+            Ok(args) => {
+                *out = decode(args);
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
 #[inline]
@@ -134,7 +120,6 @@ pub unsafe fn drop_tx_guarded(
         }
     }
 }
-
 #[inline]
 pub unsafe fn call_group_acc_fn(
     fn_cb: *mut c_void,
@@ -151,7 +136,6 @@ pub unsafe fn call_group_acc_fn(
         )
     }
 }
-
 pub(crate) unsafe fn native_call_group_acc_fn(
     fn_cb: *mut c_void,
     g: *const c_void,
@@ -170,7 +154,6 @@ pub(crate) unsafe fn native_call_group_acc_fn(
         )
     }
 }
-
 #[inline]
 pub unsafe fn leaf_sort_put(
     op: u32,
@@ -197,7 +180,6 @@ pub unsafe fn leaf_sort_put(
         )
     }
 }
-
 #[inline]
 pub unsafe fn resolve_genkeys_if_any(
     gkeys: *mut c_void,
@@ -208,14 +190,12 @@ pub unsafe fn resolve_genkeys_if_any(
     if gkeys.is_null() {
         return Ok(());
     }
-    // SAFETY: The key vectors match the live generic key descriptor.
     unsafe {
         crate::abi::pg_leaves::c_try(|| {
             crate::host::sift_agg_genkeys_resolve(gkeys, values.cast(), isnull, want)
         })
     }
 }
-
 pub const LQ_HASH_BUDGET: u32 = 1;
 pub const LQ_WORK_BUDGET: u32 = 2;
 pub const LQ_SPILL_ARENA_LIMIT: u32 = 3;
@@ -261,7 +241,6 @@ pub const LQ_GROUP_ROW_TAKES: u32 = 48;
 pub const LQ_FMASKS_ROWS: u32 = 49;
 pub const LQ_GROUP_SET_NEEDS_CHECK: u32 = 50;
 pub const LQ_AGG_SET_BYTES: u32 = 51;
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum LeafOp {
@@ -310,7 +289,6 @@ pub enum LeafOp {
     GroupDatumOp = 86,
     DistCallbackOp = 94,
 }
-
 impl LeafOp {
     pub const fn from_raw(raw: u32) -> Option<Self> {
         match raw {

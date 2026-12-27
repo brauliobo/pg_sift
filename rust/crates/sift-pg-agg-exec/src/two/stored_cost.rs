@@ -1,18 +1,3 @@
-//! Two-level generic memory-fit & stored-cohort cost heuristics (`sift_two_gen_fits`,
-//! `sift_two_cohort_worth_stored`) (replaces Part 2 of `src/host_pg/agg_exec_topn_node.c`).
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
-use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-use crate::consts::SAGG_C_TEXT;
-use crate::two::plan_bridges::{
-    CTwoGenKeyMeta, sift_rs_two_gen_avail_mem, sift_rs_two_gen_fits_generic,
-    sift_rs_two_gen_unkeyed_fits,
-};
-
 use crate::abi::par::{
     PG_AGGKIND_NORMAL, PWT_TAG_INDEXPATH, PWT_TAG_LIMITPATH, PWT_TAG_RELABEL,
     PWT_TAG_SUBQUERYSCANPATH, PWT_TAG_VAR, SAGG_J_RANGE_SMALL, TWO_ARM_STORED,
@@ -22,12 +7,20 @@ use crate::abi::pg_leaves::{
     list_nth_i32, list_nth_ptr, node_fields, node_tag, p_u64, pg_op, pg_type_len_byval, plan_op,
     relation_open, u64_p,
 };
+use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::CTwoPlan;
+use crate::consts::SAGG_C_TEXT;
 use crate::generic::exports::sift_agg_gen_fits;
 use crate::host::{sift_agg_key_generic, sift_store_ops_for_oid};
 use crate::pg::externs::{get_hash_memory_limit, relation_close, work_mem};
 use crate::two::disjoint::sift_two_arm_read;
-
+use crate::two::plan_bridges::{
+    CTwoGenKeyMeta, sift_rs_two_gen_avail_mem, sift_rs_two_gen_fits_generic,
+    sift_rs_two_gen_unkeyed_fits,
+};
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
 #[inline]
 fn is_distinct_kind(kind: u32) -> bool {
     matches!(
@@ -37,15 +30,11 @@ fn is_distinct_kind(kind: u32) -> bool {
             | sift_abi::agg::SAGG_AVG_DISTINCT
     )
 }
-
 #[inline]
 fn star_keeps_fact(mode: u32) -> bool {
-    // SAGG_J_LEFT_EQUI = 2, SAGG_J_FULL_EQUI = 7, SAGG_J_RANGE_LEFT = 12
     matches!(mode, 2 | 7 | 12)
 }
-
 fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
-    // SAFETY: checks whether all generic Aggrefs in `spec->genref` have combine + serial/deserial fns.
     unsafe {
         if spec.nkeys == 0 {
             return Ok(false);
@@ -69,7 +58,6 @@ fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 unsafe fn var_rel_width(
     root: *const c_void,
     mut e: *const c_void,
@@ -85,9 +73,7 @@ unsafe fn var_rel_width(
     let r = plan_op(6, &[p_u64(root), vf[0], vf[1], i64::from(fallback) as u64])?;
     Ok(r[0] as i64 as i32)
 }
-
 unsafe fn input_avg_width(t: &CTwoPlan, e: *const c_void, typid: u32) -> Result<i32, SiftError> {
-    // SAFETY: reads avg width from outer rel and underlying arm sub-plans.
     unsafe {
         let tm = c_try(|| exprTypmod(e.cast()))?;
         let fb = c_try(|| get_typavgwidth(typid, tm))?;
@@ -112,7 +98,6 @@ unsafe fn input_avg_width(t: &CTwoPlan, e: *const c_void, typid: u32) -> Result<
         Ok(w)
     }
 }
-
 pub(super) unsafe fn sift_two_gen_fits(
     t: *const CTwoPlan,
     cells: f64,
@@ -193,9 +178,7 @@ pub(super) unsafe fn sift_two_gen_fits(
         ))
     }
 }
-
 unsafe fn two_arm_star_sel(g: *const c_void, spec: *const CSiftAggSpec) -> Result<f64, SiftError> {
-    // SAFETY: estimates selectivity of inner-joined star dimensions via `pg_statistic`.
     unsafe {
         if g.is_null() || spec.is_null() || (*spec).ext.is_null() {
             return Ok(1.0);
@@ -261,7 +244,6 @@ unsafe fn two_arm_star_sel(g: *const c_void, spec: *const CSiftAggSpec) -> Resul
         Ok(star_sel)
     }
 }
-
 unsafe fn index_probe_cost(
     root: *mut sift_abi::HostPlannerInfo,
     mut path: *const c_void,
@@ -280,7 +262,6 @@ unsafe fn index_probe_cost(
     let r = plan_op(7, &[p_u64(root), p_u64(path)])?;
     Ok(f64::from_bits(r[0]))
 }
-
 unsafe fn dead_lookup_probe_cost(
     root: *mut sift_abi::HostPlannerInfo,
     g: *const c_void,
@@ -295,7 +276,6 @@ unsafe fn dead_lookup_probe_cost(
     }
     let ncp = list_len(cpaths);
     let mut best = 0.0f64;
-    // SAFETY: reads `specs[i]->derived_dead_left_dim1`.
     unsafe {
         for &sp in specs {
             let d = i32::from((*sp).derived_dead_left_dim1) - 1;
@@ -311,7 +291,6 @@ unsafe fn dead_lookup_probe_cost(
     }
     Ok(best)
 }
-
 pub(super) unsafe fn sift_two_cohort_worth_stored(
     t: *const CTwoPlan,
     stored_arms: *const sift_abi::PgList,
@@ -327,8 +306,7 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
             }
             let si = list_nth_i32(stored_arms, i) as usize;
             let arm = &*(*t).arm.add(si);
-            let mut g = ptr::null();
-            let mut sp = ptr::null_mut();
+            let (mut g, mut sp) = (ptr::null(), ptr::null_mut());
             let rd =
                 c_try(|| sift_two_arm_read(arm.path, !arm.id.is_null(), &raw mut g, &raw mut sp))?;
             if rd == TWO_ARM_STORED && !sp.is_null() {

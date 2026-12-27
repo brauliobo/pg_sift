@@ -1,16 +1,5 @@
-//! Rust implementation of `agg_exec_inset_util.c` (gj_bits, force_price, live
-//! hooks, store_ops dispatch, node_hash/list_hash, jsonb/jsonpath literals,
-//! session-dependence and packed-volatility walkers).
-
 use super::native;
-use crate::ile::leaf;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::Ordering;
-use sift_pg_base::host_result;
-
-use sift_host::SiftError;
-
+use crate::abi::consts::UPPERREL_GROUP_AGG;
 use crate::hooks::pg_op;
 use crate::hooks::{
     sift_agg_forced, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno,
@@ -19,122 +8,91 @@ use crate::hooks::{
     sift_rs_gj_bits_close, sift_rs_gj_bits_drop_mem, sift_rs_gj_bits_get, sift_rs_gj_bits_open,
     sift_rs_gj_bits_set,
 };
+use crate::ile::leaf;
+use crate::ile::pg::{
+    TAG_BITMAPSET, TAG_BITSTRING, TAG_BOOLEAN, TAG_BOOLEXPR, TAG_COERCE_VIA_IO, TAG_CONST,
+    TAG_FLOAT, TAG_FUNCEXPR, TAG_INTEGER, TAG_INTLIST, TAG_LIST, TAG_NEXT_VALUE_EXPR, TAG_OIDLIST,
+    TAG_OPEXPR, TAG_PARAM, TAG_PART_PRUNE_INFO, TAG_PART_PRUNE_STEP_COMBINE,
+    TAG_PART_PRUNE_STEP_OP, TAG_PART_REL_PRUNE_INFO, TAG_SQL_VALUE_FUNC, TAG_STRING, TAG_VAR,
+    TAG_XIDLIST, children_of, expr_type, list_len, list_nth, mcxt_switch, node_tag, pg_alloc_in,
+    pg_free, ptr_u64, u64_ptr,
+};
 use crate::ile_pg_entry;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-
-use crate::ile::pg::TAG_BITMAPSET;
-use crate::ile::pg::TAG_BITSTRING;
-use crate::ile::pg::TAG_BOOLEAN;
-use crate::ile::pg::TAG_BOOLEXPR;
-use crate::ile::pg::TAG_COERCE_VIA_IO;
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_FLOAT;
-use crate::ile::pg::TAG_FUNCEXPR;
-use crate::ile::pg::TAG_INTEGER;
-use crate::ile::pg::TAG_INTLIST;
-use crate::ile::pg::TAG_LIST;
-use crate::ile::pg::TAG_NEXT_VALUE_EXPR;
-use crate::ile::pg::TAG_OIDLIST;
-use crate::ile::pg::TAG_OPEXPR;
-use crate::ile::pg::TAG_PARAM;
-use crate::ile::pg::TAG_PART_PRUNE_INFO;
-use crate::ile::pg::TAG_PART_PRUNE_STEP_COMBINE;
-use crate::ile::pg::TAG_PART_PRUNE_STEP_OP;
-use crate::ile::pg::TAG_PART_REL_PRUNE_INFO;
-use crate::ile::pg::TAG_SQL_VALUE_FUNC;
-use crate::ile::pg::TAG_STRING;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::TAG_XIDLIST;
-use crate::ile::pg::children_of;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::mcxt_switch;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::pg_alloc_in;
-use crate::ile::pg::pg_free;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::u64_ptr;
-
-use crate::abi::consts::UPPERREL_GROUP_AGG;
+use sift_pg_base::host_result;
 const CSTRINGOID: u32 = 2275;
-
 #[repr(C)]
 struct CSiftGjBits {
     own: *mut c_void,
     rs: *mut c_void,
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
-    ile_pg_entry!(ptr::null_mut(), {
-        let old = mcxt_switch(cx.cast())?;
-        let res = (|| -> Result<*mut c_void, SiftError> {
-            let b = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftGjBits>(), true)?
-                .cast::<CSiftGjBits>();
-            let mut rs = ptr::null_mut();
-            // SAFETY: `rs` and `eb` are valid writable pointers.
-            unsafe { host_result!(sift_rs_gj_bits_open(&mut rs)) }?;
-            let own = native::owned_ptr(
-                ptr_u64(cx),
-                rs as *mut _,
-                sift_rs_gj_bits_drop_mem as *const () as usize as u64,
-                0,
-            )?;
-            // SAFETY: `b` was freshly allocated for `CSiftGjBits`.
-            unsafe {
+    unsafe {
+        ile_pg_entry!(ptr::null_mut(), {
+            let old = mcxt_switch(cx.cast())?;
+            let res = (|| -> Result<*mut c_void, SiftError> {
+                let b = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftGjBits>(), true)?
+                    .cast::<CSiftGjBits>();
+                let mut rs = ptr::null_mut();
+                (host_result!(sift_rs_gj_bits_open(&mut rs)))?;
+                let own = native::owned_ptr(
+                    ptr_u64(cx),
+                    rs as *mut _,
+                    sift_rs_gj_bits_drop_mem as *const () as usize as u64,
+                    0,
+                )?;
                 (*b).rs = rs;
                 (*b).own = own;
-            }
-            Ok(b.cast())
-        })();
-        let _ = mcxt_switch(old);
-        res
-    })
+                Ok(b.cast())
+            })();
+            let _ = mcxt_switch(old);
+            res
+        })
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gj_bits_get(b: *mut c_void, ord: u64) -> bool {
-    ile_pg_entry!(false, {
-        // SAFETY: `b` was created by `sift_gj_bits_open`.
-        let rs = unsafe { (*b.cast::<CSiftGjBits>()).rs };
-        sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: `rs`, `v`, and `eb` are valid.
-            unsafe { sift_rs_gj_bits_get(rs, ord, output, eb) }
+    unsafe {
+        ile_pg_entry!(false, {
+            let rs = (*b.cast::<CSiftGjBits>()).rs;
+            sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_rs_gj_bits_get(rs, ord, output, eb)
+            })
         })
-    })
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gj_bits_set(b: *mut c_void, ord: u64) {
-    ile_pg_entry!((), {
-        // SAFETY: `b` was created by `sift_gj_bits_open`.
-        let rs = unsafe { (*b.cast::<CSiftGjBits>()).rs };
-        // SAFETY: `rs` and `eb` are valid.
-        unsafe { host_result!(sift_rs_gj_bits_set(rs, ord)) }
-    })
+    unsafe {
+        ile_pg_entry!((), {
+            let rs = (*b.cast::<CSiftGjBits>()).rs;
+            host_result!(sift_rs_gj_bits_set(rs, ord))
+        })
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gj_bits_close(b: *mut c_void) {
-    ile_pg_entry!((), {
-        // SAFETY: `b` was created by `sift_gj_bits_open`.
-        let (own, rs) = unsafe {
-            let gb = &*b.cast::<CSiftGjBits>();
-            (gb.own, gb.rs)
-        };
-        if !own.is_null() {
-            leaf::disown(own)?;
-        }
-        // SAFETY: `rs` was created by `sift_rs_gj_bits_open` and ownership was disarmed above.
-        unsafe { sift_rs_gj_bits_close(rs) };
-        pg_free(b)
-    })
+    unsafe {
+        ile_pg_entry!((), {
+            let (own, rs) = {
+                let gb = &*b.cast::<CSiftGjBits>();
+                (gb.own, gb.rs)
+            };
+            if !own.is_null() {
+                leaf::disown(own)?;
+            }
+            sift_rs_gj_bits_close(rs);
+            pg_free(b)
+        })
+    }
 }
-
 /* ---- Settings, pricing (PG 17 disable_cost preserved), & live hooks ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_force_price(p: *mut c_void) {
     ile_pg_entry!((), {
@@ -156,7 +114,6 @@ pub unsafe extern "C" fn sift_agg_force_price(p: *mut c_void) {
         Ok(())
     })
 }
-
 pub unsafe extern "C" fn sift_agg_live_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
@@ -179,7 +136,6 @@ pub unsafe extern "C" fn sift_agg_live_upper_paths(
         Ok(())
     })
 }
-
 pub unsafe extern "C" fn sift_agg_live_outer_paths(
     root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
@@ -214,59 +170,51 @@ pub unsafe extern "C" fn sift_agg_live_outer_paths(
         Ok(())
     })
 }
-
 /* ---- Store dispatch ---- */
-
 #[inline]
 pub fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*mut c_void, SiftError> {
     native::store_ptr(2, u64::from(relid), u64::from(is_table))
 }
-
 #[inline]
 pub fn store_order_ops(relid: u32, is_table: bool) -> Result<*mut c_void, SiftError> {
     native::store_ptr(3, u64::from(relid), u64::from(is_table))
 }
-
 pub(crate) fn rel_owned_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
     Ok(!store_ops_for_oid(relid, is_table)?.is_null())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_owned_impl(relid, is_table) })
 }
-
 pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { Ok(!store_order_ops(relid, is_table)?.is_null()) })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_holds(
     inp: *const SiftAggInputC,
     att: c_int,
     cls: u32,
 ) -> bool {
-    ile_pg_entry!(false, {
-        // SAFETY: caller provides a valid `SiftAggInput` pointer.
-        let i = unsafe { &*inp };
-        let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
-        if ops.is_null() {
-            return Ok(false);
-        }
-        // SAFETY: `i.part_att` is valid for `i.nkeys` when non-null.
-        let satt = unsafe { sift_rs_store_attno(i.part_att, i.nkeys, att) };
-        native::store_stats_bool(
-            0,
-            ptr_u64(ops),
-            u64::from(i.indexoid),
-            u64::from(i.is_table),
-            satt as i64 as u64,
-            u64::from(cls),
-            0,
-        )
-    })
+    unsafe {
+        ile_pg_entry!(false, {
+            let i = &*inp;
+            let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
+            if ops.is_null() {
+                return Ok(false);
+            }
+            let satt = sift_rs_store_attno(i.part_att, i.nkeys, att);
+            native::store_stats_bool(
+                0,
+                ptr_u64(ops),
+                u64::from(i.indexoid),
+                u64::from(i.is_table),
+                satt as i64 as u64,
+                u64::from(cls),
+                0,
+            )
+        })
+    }
 }
-
 pub unsafe extern "C" fn sift_agg_rel_sorted_by(
     relid: u32,
     is_table: bool,
@@ -289,7 +237,6 @@ pub unsafe extern "C" fn sift_agg_rel_sorted_by(
         )
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> *const c_void {
     ile_pg_entry!(ptr::null(), {
@@ -309,7 +256,6 @@ pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> 
         .cast_const())
     })
 }
-
 pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftError> {
     let ops = store_ops_for_oid(indexoid, false)?;
     if ops.is_null() {
@@ -325,11 +271,9 @@ pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftErr
         0,
     )? as i64 as i32)
 }
-
 pub unsafe extern "C" fn sift_agg_rel_card_leaf(indexoid: u32, col: c_int) -> c_int {
     ile_pg_entry!(-1, { rel_card_leaf_impl(indexoid, col) })
 }
-
 pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
     ile_pg_entry!(0.0, {
         let ops = store_ops_for_oid(relid, true)?;
@@ -339,7 +283,6 @@ pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
         native::store_stats_f64(4, ptr_u64(ops), u64::from(relid), 1, 0, 0, 0)
     })
 }
-
 pub unsafe extern "C" fn sift_agg_index_addr_frac(indexoid: u32) -> f64 {
     ile_pg_entry!(0.0, {
         let ops = store_ops_for_oid(indexoid, false)?;
@@ -349,7 +292,6 @@ pub unsafe extern "C" fn sift_agg_index_addr_frac(indexoid: u32) -> f64 {
         native::store_stats_f64(4, ptr_u64(ops), u64::from(indexoid), 0, 1, 0, 0)
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_open(
     estate: *mut sift_abi::PgExecutorState,
@@ -358,7 +300,6 @@ pub unsafe extern "C" fn sift_agg_rel_open(
     sorted: bool,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        // SAFETY: caller provides a valid `SiftAggInput` pointer.
         let i = unsafe { &*inp };
         native::store_stats_ptr(
             5,
@@ -371,7 +312,6 @@ pub unsafe extern "C" fn sift_agg_rel_open(
         )
     })
 }
-
 pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
     let ops = store_ops_for_oid(relid, is_table)?;
     if ops.is_null() {
@@ -379,17 +319,11 @@ pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
     }
     native::store_stats_bool(6, ptr_u64(ops), 0, 0, 0, 0, 0)
 }
-
-pub unsafe fn sift_agg_rel_par_ok(relid: u32, is_table: bool) -> bool {
-    ile_pg_entry!(false, { rel_par_ok_impl(relid, is_table) })
-}
-
 pub fn rel_par_plan_impl(
     estate: *mut sift_abi::PgExecutorState,
     inp: *const SiftAggInputC,
     out: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides a valid `SiftAggInput` pointer.
     let i = unsafe { &*inp };
     let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
     if ops.is_null() || !native::store_stats_bool(6, ptr_u64(ops), 0, 0, 0, 0, 0)? {
@@ -408,17 +342,7 @@ pub fn rel_par_plan_impl(
     )?;
     Ok(())
 }
-
-pub unsafe fn sift_agg_rel_par_plan(
-    estate: *mut sift_abi::PgExecutorState,
-    inp: *const SiftAggInputC,
-    out: *mut c_void,
-) {
-    ile_pg_entry!((), { rel_par_plan_impl(estate, inp, out) })
-}
-
 /* ---- node_hash & list_hash ---- */
-
 pub fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
@@ -470,7 +394,6 @@ pub fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
         _ => Ok(h),
     }
 }
-
 pub fn list_hash_impl(l: *const sift_abi::PgList) -> Result<u64, SiftError> {
     let n = list_len(l.cast())?;
     let mut h = n as u64;
@@ -480,24 +403,19 @@ pub fn list_hash_impl(l: *const sift_abi::PgList) -> Result<u64, SiftError> {
     }
     Ok(h)
 }
-
 pub unsafe fn sift_node_hash(n: *const c_void) -> u64 {
     ile_pg_entry!(0, { node_hash_impl(n) })
 }
-
 pub unsafe fn sift_list_hash(l: *const sift_abi::PgList) -> u64 {
     ile_pg_entry!(0, { list_hash_impl(l) })
 }
-
 /* ---- jsonb/jsonpath literal leaves ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn jsonb_lit(v: *const c_void, lit: *mut c_void) -> bool {
     ile_pg_entry!(false, {
         native::json_literal_bool(v as *mut _, lit as *mut _)
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn jsonpath_lit(
     v: *mut c_void,
@@ -508,26 +426,21 @@ pub unsafe extern "C" fn jsonpath_lit(
         native::json_value_bool(v as *mut _, ptr_u64(vars), lit as *mut _)
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn jsonpath_key(v: *mut c_void) -> *mut c_char {
     ile_pg_entry!(ptr::null_mut(), {
         Ok(native::json_key_ptr(v as *mut _)?.cast::<c_char>())
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn jsonpath_vars(vars: *mut c_void, ok: *mut bool) -> *const c_void {
     ile_pg_entry!(ptr::null(), {
         let w = native::json_vars_raw(vars as *mut _)?;
-        // SAFETY: caller provides writable `ok`.
         unsafe { *ok = w[0] != 0 };
         Ok(u64_ptr::<c_void>(w[1]).cast_const())
     })
 }
-
 /* ---- session_dependent & packed_has_volatile ---- */
-
 fn session_value_walk(n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -566,7 +479,6 @@ fn session_value_walk(n: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -613,12 +525,10 @@ fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result<bool, Sift
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_session_dependent(n: *mut c_void) -> bool {
     ile_pg_entry!(false, { packed_expr_matches(n, false) })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut c_void) -> bool {
     ile_pg_entry!(false, { packed_expr_matches(n, true) })

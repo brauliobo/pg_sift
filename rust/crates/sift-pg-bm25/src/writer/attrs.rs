@@ -1,14 +1,4 @@
-//! Segment writer DL/field-DL packing and INCLUDE attribute encoding helpers.
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_bm25::varint::align4;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::{CSiftAttrInput, CSiftSegmentWriter};
 use crate::host::{pg_mcxt_switch, pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write};
 use crate::seg_abi::{
     CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftFieldDlRef, CSiftLive2RegionData,
@@ -18,14 +8,17 @@ use crate::seg_abi::{
     dl_row_bytes, seg_call_attr_fetch, seg_call_progress, seg_spool_pool, seg_spool_shared,
     seg_sw_tell, seg_sw_write, seg_test_segfmt,
 };
-
-use super::{CSiftAttrInput, CSiftSegmentWriter};
-
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::varint::align4;
 #[inline]
 pub(super) fn slot_bytes(w: &CSiftSegmentWriter, cap: u32) -> usize {
     (1 + w.nf.max(0) as usize) * (cap as usize) * size_of::<u16>()
 }
-
 #[inline]
 pub(super) fn write_segfmt(f21: bool) -> u8 {
     let base = if f21 {
@@ -40,23 +33,19 @@ pub(super) fn write_segfmt(f21: bool) -> u8 {
         base
     }
 }
-
 pub(super) unsafe fn report_write(
     w: &CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     if let Some(cb) = w.progress {
-        // SAFETY: `seg_call_progress` runs callback inside `PG_TRY`.
         status_ok(unsafe { seg_call_progress(cb, w.progress_arg, w.ndocs, err) })?;
     }
     Ok(())
 }
-
 pub(super) unsafe fn sw_pad4(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `sw` is a valid `SiftStreamWriter`.
     unsafe {
         let pos = seg_sw_tell(sw);
         let pad = (align4(pos) - pos) as usize;
@@ -67,7 +56,6 @@ pub(super) unsafe fn sw_pad4(
     }
     Ok(())
 }
-
 #[inline]
 pub(super) fn dl_code(w: &CSiftSegmentWriter, maxdl: u16) -> c_int {
     if w.fmt < SIFT_SEGFMT_PACKED || maxdl > 255 {
@@ -78,7 +66,6 @@ pub(super) fn dl_code(w: &CSiftSegmentWriter, maxdl: u16) -> c_int {
         2
     }
 }
-
 pub(super) unsafe fn dl_row_bytes_pack(
     dl: *const u16,
     n: usize,
@@ -89,12 +76,10 @@ pub(super) unsafe fn dl_row_bytes_pack(
     if code == 0 {
         return (dl.cast(), len);
     }
-    // SAFETY: the writer provides n initialized document lengths.
     let values = unsafe { crate::guard::opt_slice(dl, n) };
     sift_bm25::segment::encode_dl_row(values, &mut buf[..len], code);
     (buf.as_ptr(), len)
 }
-
 pub(super) unsafe fn write_region(
     w: &mut CSiftSegmentWriter,
     om: *const u64,
@@ -106,13 +91,11 @@ pub(super) unsafe fn write_region(
         np: np as u32,
         pages: w.pagemask,
     };
-    let idx = w.sb - w.hdr.sb_lo;
-    let mut nw = 1usize;
+    let (idx, mut nw) = (w.sb - w.hdr.sb_lo, 1usize);
     for p in 0..SIFT_SB_PAGES {
         nw = nw.max((w.maxoff[p] as usize).div_ceil(64));
     }
     r.w = (nw * size_of::<u64>()) as u32;
-    // SAFETY: `w.liverows` and `w.reg` are valid spools; `om` holds `np * SIFT_OFFMASK_WORDS` u64s.
     unsafe {
         status_ok(pg_spool_write(
             w.liverows,
@@ -142,13 +125,11 @@ pub(super) unsafe fn write_region(
     }
     Ok(())
 }
-
 pub(super) unsafe fn flush_fields(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let cap = w.slotcap as usize;
-    // SAFETY: `w.fdl` has `nf * cap` elements; `w.frecs` and `w.fdir` are valid spools.
     unsafe {
         for f in 0..(w.nf as usize) {
             let mut fref = CSiftFieldDlRef {
@@ -198,13 +179,11 @@ pub(super) unsafe fn flush_fields(
     }
     Ok(())
 }
-
 pub(super) unsafe fn attr_spool(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut sp = ptr::null_mut();
-    // SAFETY: `w.arena` or `&mut w.pool` is valid.
     status_ok(unsafe {
         if !w.arena.is_null() {
             seg_spool_shared(w.arena, &raw mut sp, err)
@@ -214,7 +193,6 @@ pub(super) unsafe fn attr_spool(
     })?;
     Ok(sp)
 }
-
 pub(super) unsafe fn take_attr(
     w: &mut CSiftSegmentWriter,
     col: usize,
@@ -222,7 +200,6 @@ pub(super) unsafe fn take_attr(
     state: u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `col < SIFT_ATTR_MAXCOLS`; `w.mcxt` is valid.
     unsafe {
         if w.ain[col].rows.is_null() {
             let old = pg_mcxt_switch(w.mcxt);
@@ -251,7 +228,6 @@ pub(super) unsafe fn take_attr(
     }
     Ok(())
 }
-
 unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     let Some(fetch_cb) = w.attr.fetch else {
         return Ok(());
@@ -259,7 +235,6 @@ unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter, err: *mut SiftErrBuf) -> Resul
     let mut offs = [0u16; SIFT_MAX_OFFSET];
     let mut vals = [0i64; SIFT_ATTR_MAXCOLS * SIFT_MAX_OFFSET];
     let mut states = [0u8; SIFT_ATTR_MAXCOLS * SIFT_MAX_OFFSET];
-    // SAFETY: `w.offmask` holds `SIFT_SB_PAGES * SIFT_OFFMASK_WORDS` u64s.
     unsafe {
         for p in 0..SIFT_SB_PAGES {
             if ((w.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
@@ -297,7 +272,6 @@ unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter, err: *mut SiftErrBuf) -> Resul
     }
     Ok(())
 }
-
 fn attr_header(inp: &CSiftAttrInput) -> CSiftAttrColHdr {
     let any = inp.lo <= inp.hi;
     let span = (inp.hi as u64).wrapping_sub(inp.lo as u64);
@@ -322,7 +296,6 @@ fn attr_header(inp: &CSiftAttrInput) -> CSiftAttrColHdr {
     }
     hdr
 }
-
 unsafe fn write_attr_page(
     out: *mut c_void,
     inp: *mut c_void,
@@ -333,7 +306,6 @@ unsafe fn write_attr_page(
 ) -> Result<(), SiftStatus> {
     let len = attr_row_bytes(maxoff, hdr.width) as usize;
     let mut row = [0u8; SIFT_MAX_OFFSET * 9 + 8];
-    // SAFETY: `mask` holds `SIFT_OFFMASK_WORDS` u64s; `len + 8 <= row.len()`.
     unsafe {
         for s in 0..maxoff {
             if ((*mask.add(s / 64) >> (s % 64)) & 1) == 0 {
@@ -370,12 +342,10 @@ unsafe fn write_attr_page(
     }
     Ok(())
 }
-
 pub(super) unsafe fn flush_attr(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `w.attr` and spools are valid.
     unsafe {
         if w.attr.fetch.is_some() {
             fetch_attrs(w, err)?;

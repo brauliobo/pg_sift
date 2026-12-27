@@ -1,22 +1,14 @@
-//! Direct `sift_agg_explain_parallel_strategy` C-ABI export and internal
-//! `build_explain_ops_from_c` helper for `core_a::explain_stats`.
-
 use crate::plan::group::root::cstr_opt;
 use core::ffi::{c_char, c_int};
-
 use sift_agg_vexpr::explain::{
     ExplainFlags, ExplainOp, ExplainStats, build_explain_ops, explain_parallel_strategy,
 };
-
 use sift_pg_agg_abi::agg::CSiftAggExplainStats;
-
 fn cbuf_to_string(buf: &[c_char]) -> String {
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     let bytes: Vec<u8> = buf[..len].iter().map(|&c| c as u8).collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
-
-/// Direct C-ABI export for `sift_agg_explain_parallel_strategy`.
 pub extern "C" fn sift_agg_explain_parallel_strategy(strategy: c_int) -> *const c_char {
     match explain_parallel_strategy(strategy) {
         Some("Serial execution") => c"Serial execution".as_ptr(),
@@ -29,11 +21,6 @@ pub extern "C" fn sift_agg_explain_parallel_strategy(strategy: c_int) -> *const 
         _ => core::ptr::null(),
     }
 }
-
-/// Builds `ExplainOp` sequence directly from `CSiftAggExplainStats` for `core_a::explain_stats`.
-///
-/// # Safety
-/// `st` must be valid; `simd` must be null or a valid C string.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn build_explain_ops_from_c(
     s: &CSiftAggExplainStats,
@@ -45,7 +32,6 @@ pub unsafe fn build_explain_ops_from_c(
     flags: ExplainFlags,
 ) -> Vec<ExplainOp> {
     let cov_reason = cbuf_to_string(&s.coverage.reason);
-    // SAFETY: string pointers are null-checked inside `cstr_opt`.
     let (simd_s, gmode, pstrat, freason) = unsafe {
         (
             cstr_opt(simd).unwrap_or(""),

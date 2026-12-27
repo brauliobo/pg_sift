@@ -1,5 +1,3 @@
-//! Progress SQL SRF rows and testing harnesses.
-
 use super::cache_prog::{
     sift_r3_host_phase_visit, sift_r3_host_prog_phase_count, sift_r3_host_prog_test_off,
 };
@@ -18,12 +16,10 @@ use crate::crt::progress_ops::{
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
 pub(crate) unsafe fn sift_crt_progress_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32);
         let mut rsi = ptr::null_mut();
@@ -35,7 +31,6 @@ pub(crate) unsafe fn sift_crt_progress_rows(
             err,
             status: SiftStatus::Ok,
         };
-
         sift_progress_visit(
             Some(legacy_visit_cb),
             (&raw mut ctx).cast(),
@@ -45,7 +40,6 @@ pub(crate) unsafe fn sift_crt_progress_rows(
         ctx.status
     }
 }
-
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_progress_frames(
     relid: u32,
@@ -53,7 +47,6 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
     out_rejected: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut inputs = [0u64; 128];
         let mut rel = ptr::null_mut();
@@ -73,7 +66,6 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
                 );
             }
             let mut idle = false;
-
             sift_progress_test_state(&mut idle, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             if sift_r3_host_prog_test_off() || !idle {
                 return set_pg_err(
@@ -90,7 +82,6 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
             let mut before = 0u64;
             let mut seq = 0u64;
             let phase_count = sift_r3_host_prog_phase_count();
-
             sift_progress_build(rel, rel, c"scan".as_ptr());
             sift_progress_test_state(
                 ptr::null_mut(),
@@ -135,12 +126,9 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
             sift_progress_build_rows(9);
             sift_progress_build_end();
             *out_rejected = rejected;
-
             SiftStatus::Ok
         })();
-
         crate::crt::host::leaf::q::prog_close_rel(rel.cast());
-
         st
     }
 }

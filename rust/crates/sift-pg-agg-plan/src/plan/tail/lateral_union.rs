@@ -1,65 +1,29 @@
-//! Rust implementation of `tail_e` (`lateral_union`, `is_lateral_arm_case`,
-//! `short_mutator`, `left_join_partials`), replacing
-//! `src/host_pg/agg_plan_pl_tail_e.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::{c_char, c_void};
-
-use sift_abi::pg::NUMERICOID;
-use sift_host::SiftError;
-
 use crate::ile::unique_key::sift_agg_unique_key_under;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF,
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_VAR as TAG_VAR, TAG_OPER_EXPR, TYPECACHE_EQ_OPR,
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, group_exprs_ptr, ungroup_expr_impl};
-use crate::plan::bridge::pg::bms_free;
-use crate::plan::bridge::pg::bms_is_member;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::cstr_eq;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::lappend_int;
-use crate::plan::bridge::pg::list_concat;
-use crate::plan::bridge::pg::list_copy;
-use crate::plan::bridge::pg::list_copy_head;
-use crate::plan::bridge::pg::list_free;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make1_oid;
-use crate::plan::bridge::pg::list_member;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_nth_oid;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_ands_explicit;
-use crate::plan::bridge::pg::make_ands_implicit;
-use crate::plan::bridge::pg::make_arg_list;
-use crate::plan::bridge::pg::make_null_const;
-use crate::plan::bridge::pg::make_tlist_entry;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::pstrdup_bytes;
-use crate::plan::bridge::pg::rt_fetch;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::pg::tlist_add;
-use crate::plan::bridge::pg::vec_to_list;
+use crate::plan::bridge::pg::{
+    bms_free, bms_is_member, copy_object, cstr_eq, expr_kids, expr_replace_kids,
+    expr_type_mod_coll, lappend, lappend_int, list_concat, list_copy, list_copy_head, list_free,
+    list_len, list_make1, list_make1_oid, list_member, list_nth, list_nth_oid, list_to_vec,
+    make_ands_explicit, make_ands_implicit, make_arg_list, make_null_const, make_tlist_entry,
+    pg_equal, pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add, vec_to_list,
+};
 use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::cte::exports::sift_cte_cols_read;
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::tail::key_push_filter::key_sublink_impl;
-
-// ---- Left join partials ----
-
+use core::ffi::{c_char, c_void};
+use sift_abi::pg::NUMERICOID;
+use sift_host::SiftError;
 fn pullable_sub(s: u64) -> Result<bool, SiftError> {
     if s == 0 {
         return Ok(false);
@@ -81,7 +45,6 @@ fn pullable_sub(s: u64) -> Result<bool, SiftError> {
         && !b(6)
         && pg_try(55, &[s, 0, 0])?[0] == 0)
 }
-
 fn deep_mutator(n: u64, levels: &mut Vec<u64>, unsafe_flag: &mut bool) -> Result<u64, SiftError> {
     let _ = pg_try(96, &[])?;
     if n == 0 || tag_of(n) == TAG_QUERY {
@@ -153,7 +116,6 @@ fn deep_mutator(n: u64, levels: &mut Vec<u64>, unsafe_flag: &mut bool) -> Result
     }
     expr_replace_kids(n, &nkids)
 }
-
 fn lp_walk(
     n: u64,
     rti: u32,
@@ -206,7 +168,6 @@ fn lp_walk(
     }
     Ok(false)
 }
-
 fn lp_mut(
     n: u64,
     rti: u32,
@@ -257,7 +218,6 @@ fn lp_mut(
     }
     expr_replace_kids(n, &nkids)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn lp_ext_dispatch(
     op: u32,
@@ -395,7 +355,6 @@ fn lp_ext_dispatch(
                 a0[2],
             ];
             if fi[0] != 0 && io_u8.len() > 1 {
-                // SAFETY: `get_func_name` returns a valid C string.
                 let bs = unsafe { core::ffi::CStr::from_ptr(u2p::<c_char>(fi[0])) }.to_bytes();
                 let nl = bs.len().min(io_u8.len() - 1).min(255);
                 io_u8[0] = nl as u8;
@@ -493,7 +452,6 @@ fn lp_ext_dispatch(
                 let jrte = rt_fetch(jrti, rt)?;
                 let gep = group_exprs_ptr(a)?;
                 if gep != 0 {
-                    // SAFETY: writable `rte->groupexprs`.
                     let ge = unsafe { *u2p::<u64>(gep) };
                     let nge = lp_mut(ge, 0, 2, &gm_from, &gm_to, 0)?;
                     unsafe { *u2p::<u64>(gep) = nge };
@@ -653,12 +611,10 @@ fn lp_ext_dispatch(
     }
     Ok(out)
 }
-
 pub unsafe extern "C" fn sift_agg_left_join_partials(q: *mut c_void) -> bool {
     if q.is_null() {
         return false;
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             PlanRestHost::run_query_entry(5, &lp_ext_dispatch, p2u(q))

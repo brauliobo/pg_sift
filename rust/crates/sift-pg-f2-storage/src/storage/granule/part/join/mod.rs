@@ -1,14 +1,5 @@
-//! Live C-ABI cutover replacing `src/col/granule/part/join.c`.
-
 pub mod exports;
 pub use self::exports::sift_r3_part_write_joined;
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
@@ -23,7 +14,10 @@ use crate::f2::storage::granule::part::{
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::part::base::read::sift_part_section;
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 #[repr(C)]
 struct JoinFill {
     rel: *mut HostRel,
@@ -36,7 +30,6 @@ struct JoinFill {
     rec: *mut c_char,
     held_max: u64,
 }
-
 #[inline]
 pub(crate) fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
     let mut b = 0u64;
@@ -47,7 +40,6 @@ pub(crate) fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
     }
     b
 }
-
 fn read_sec(
     rel: *mut HostRel,
     p: *const sift_pg_col::host::types::CSiftPart,
@@ -56,14 +48,12 @@ fn read_sec(
 ) -> Result<*mut c_void, SiftError> {
     let mut out = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_gpw_part_read_section_try(rel, p, tag, len, &mut out, &mut eb) };
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
     Ok(out)
 }
-
 fn join_section(
     rel: *mut HostRel,
     p: *const sift_pg_col::host::types::CSiftPart,
@@ -79,7 +69,6 @@ fn join_section(
     }
     Ok(sec)
 }
-
 fn join_tstride(
     rel: *mut HostRel,
     p: *const sift_pg_col::host::types::CSiftPart,
@@ -91,10 +80,8 @@ fn join_tstride(
             "The part lacks the time stride index a join of parts copies.",
         ));
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let wrong = unsafe { sift_r3_gpw_tstride_check(pts, len, part_ngranules(p)) };
     if !wrong.is_null() {
-        // SAFETY: caller guarantees a valid NUL-terminated C string pointer.
         let msg = unsafe { CStr::from_ptr(wrong) }.to_string_lossy();
         return Err(corrupt_err(format!(
             "The time stride index of the part does not hold its granules: {msg}."
@@ -102,7 +89,6 @@ fn join_tstride(
     }
     Ok(pts)
 }
-
 fn joined_built(sdesc: *const CPartDesc, n: c_int, level: u16) -> u32 {
     if level >= 2 {
         return SIFT_PART_FLAG_BUILT;
@@ -112,12 +98,10 @@ fn joined_built(sdesc: *const CPartDesc, n: c_int, level: u16) -> u32 {
         if !all {
             break;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         all = (pdesc_flags(unsafe { sdesc.add(i) }) as u32 & SIFT_PART_FLAG_BUILT) != 0;
     }
     if all { SIFT_PART_FLAG_BUILT } else { 0 }
 }
-
 fn joined_time_bounds(
     sdesc: *const CPartDesc,
     n: c_int,
@@ -136,7 +120,6 @@ fn joined_time_bounds(
         tmin[s] = i64::MAX;
         tmax[s] = i64::MIN;
         for i in 0..n as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let d = unsafe { sdesc.add(i) };
             all &= (pdesc_flags(d) as u32 & has) != 0;
             tmin[s] = tmin[s].min(pdesc_time_min(d)[s]);
@@ -151,17 +134,14 @@ fn joined_time_bounds(
     }
     flags
 }
-
 fn any_tid_hash(src: *const *mut sift_pg_col::host::types::CSiftPart, n: c_int) -> bool {
     for i in 0..n as usize {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         if !unsafe { sift_part_section(*src.add(i), SEC_TID_HASH) }.is_null() {
             return true;
         }
     }
     false
 }
-
 fn join_tid_hash(
     rel: *mut HostRel,
     src: *const *mut sift_pg_col::host::types::CSiftPart,
@@ -172,7 +152,6 @@ fn join_tid_hash(
     nrows: u64,
     len: &mut u64,
 ) -> Result<*mut c_char, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut b = core::mem::zeroed::<CTidHashBuild>();
         let mut eb = SiftErrBuf::zeroed();
@@ -213,9 +192,6 @@ fn join_tid_hash(
         Ok(out)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_parts_joinable(
     rel: *mut HostRel,
     src: *const *mut sift_pg_col::host::types::CSiftPart,
@@ -223,7 +199,6 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
     freeze: bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         const SHARED_SECTIONS: [u16; 2] = [SEC_SCHEMA, SEC_DICTS];
         const NEVER: [u16; 9] = [
@@ -298,9 +273,6 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_join_fill(
     arg: *mut c_void,
@@ -309,7 +281,6 @@ pub unsafe extern "C" fn sift_r3_join_fill(
     mut out: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let f = &mut *arg.cast::<JoinFill>();
@@ -362,7 +333,6 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                         }
                         f.held_max = f.held_max.max(gd_data_len(&gd) as u64);
                     }
-
                     ptr::copy_nonoverlapping(
                         f.rec.add(in_rec as usize).cast::<u8>(),
                         out.cast::<u8>(),

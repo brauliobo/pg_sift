@@ -1,19 +1,14 @@
+use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+pub(crate) use crate::storage::compact::runner::f2cv_vac_op::*;
 #[cfg(feature = "testing")]
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-
 use sift_abi::{HostMemCtx, HostRel};
-
-use crate::f2::storage::abi::base::CExtent;
-use crate::f2::storage::compact::exec::CSiftCompactResult;
-
-pub(crate) use crate::storage::compact::runner::f2cv_vac_op::*;
-
 #[cfg(feature = "testing")]
 thread_local! {
     pub(crate) static CLAIM_ROUTE_VISITS: Cell<u64> = const { Cell::new(u64::MAX) };
 }
-
 use sift_pg_agg_exec::abi::pg_sys::WaitForParallelWorkersToAttach;
 unsafe extern "C" {
     pub(crate) fn sift_f2c_fanout() -> i64;
@@ -119,44 +114,38 @@ unsafe extern "C" {
     pub(crate) fn sift_f2v_report_vacuum(rel: *mut HostRel, live: u64, dead: u64);
     pub(crate) fn sift_f2v_policy_index(rel: *mut HostRel, l0: *mut c_int, sc: *mut f64);
     fn LockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
-
 }
-
 #[allow(non_snake_case)]
 #[inline]
 unsafe fn ConditionalLockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int) -> bool {
     unsafe { crate::pg::externs::ConditionalLockPage(rel, blkno, lockmode) }
 }
-
 #[allow(non_snake_case)]
 #[inline]
 unsafe fn UnlockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int) {
     unsafe { crate::pg::externs::UnlockPage(rel, blkno, lockmode) };
 }
-
 pub(crate) unsafe fn sift_f2c_page_lock(rel: *mut HostRel, blkno: u32, nowait: bool) -> bool {
-    use crate::f2::consts::EXCLUSIVE_LOCK;
-    if nowait {
-        unsafe { ConditionalLockPage(rel, blkno, EXCLUSIVE_LOCK) }
-    } else {
-        unsafe { LockPage(rel, blkno, EXCLUSIVE_LOCK) };
-        true
+    unsafe {
+        use crate::f2::consts::EXCLUSIVE_LOCK;
+        if nowait {
+            ConditionalLockPage(rel, blkno, EXCLUSIVE_LOCK)
+        } else {
+            LockPage(rel, blkno, EXCLUSIVE_LOCK);
+            true
+        }
     }
 }
-
 pub(crate) unsafe fn sift_f2c_page_unlock(rel: *mut HostRel, blkno: u32) {
     use crate::f2::consts::EXCLUSIVE_LOCK;
     unsafe { UnlockPage(rel, blkno, EXCLUSIVE_LOCK) };
 }
-
 pub(crate) unsafe fn sift_f2v_rel_id(rel: *mut HostRel) -> u32 {
     unsafe { sift_xform_pg_rel_id(rel) }
 }
-
 pub(crate) unsafe fn sift_f2v_rel_is_index(rel: *mut HostRel) -> bool {
     !unsafe { sift_f2c_rel_is_table(rel) }
 }
-
 pub(crate) unsafe fn sift_f2c_par_wait_attach(pcxt: *mut c_void) {
     unsafe { WaitForParallelWorkersToAttach(pcxt) };
 }

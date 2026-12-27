@@ -1,5 +1,3 @@
-//! Format 2 derived lookup build/read, codecs, decl cache, deps writer, impact, and routing.
-
 pub mod build_read;
 pub mod codecs;
 pub mod decl_cache;

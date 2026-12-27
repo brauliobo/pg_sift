@@ -1,30 +1,4 @@
-//! Rust implementation of `agg_exec_lat_plan.c` (`sift_agg_lateral_join_dim`,
-//! `sift_agg_lateral_join_exists_dim`, `sift_agg_lateral_adopt`), implementing
-//! `sift_ht::lateral_driver::LatPlanHost` directly in Rust.
-
 mod side;
-use super::native;
-use crate::abi::consts::{RTE_SUBQUERY, SAGG_J_LEFT_EQUI};
-use crate::ile::leaf;
-use crate::ile::pg::set_join_quals;
-use crate::plan::host::pg::bms_free;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-
-use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
-use sift_host::SiftError;
-use sift_ht::lateral_driver::{
-    LatConjunctInfo, LatDimProbeMeta, LatLoadInputs, LatPlanHost, LatPtr, LatUnreadMeta,
-    lat_run_join_dim,
-};
-use sift_ht::lateral_plan::{LatQualIr, LatShapeIn, LatSideIr};
-
-use crate::guard::opt_slice;
-use crate::hooks::pg_op;
-use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
-use crate::plan::dim::lateral_memo::{CLatDimPlan, CLatKeyedPlan};
-
 use super::bounds::sift_agg_keyed_dim_may_raise;
 use super::keys_src::{CSiftAggKey, unique_index_on};
 use super::lat_keys::{
@@ -35,31 +9,36 @@ use super::lat_memo::{
     CSiftAggLatLevels, lat_levels_of_impl, lat_levels_query, lat_lift_columns_impl,
     lateral_memo_find_dim_impl, lateral_memo_plan_keyed_impl, lateral_memo_put_dim_impl,
 };
+use super::native;
 use super::safety::{
     agg_planned_dim_may_raise, node_may_raise_impl, planned_query_may_raise_impl, rte_has_rls_impl,
 };
-use crate::ile::pg::TAG_BITMAP_HEAP_PATH;
-use crate::ile::pg::TAG_INDEX_PATH;
-use crate::ile::pg::TAG_OPEXPR;
-use crate::ile::pg::TAG_RANGETBLREF;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::index_opt_keys;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_append_int;
-use crate::ile::pg::list_concat;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::pg_globals;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::u64_ptr;
-
+use crate::abi::consts::{RTE_SUBQUERY, SAGG_J_LEFT_EQUI};
+use crate::guard::opt_slice;
+use crate::hooks::pg_op;
+use crate::ile::leaf;
+use crate::ile::pg::set_join_quals;
+use crate::ile::pg::{
+    TAG_BITMAP_HEAP_PATH, TAG_INDEX_PATH, TAG_OPEXPR, TAG_RANGETBLREF, TAG_VAR, copy_object,
+    expr_type, index_opt_keys, list_append, list_append_int, list_concat, list_len, list_nth,
+    node_tag, pg_globals, ptr_u64, u64_ptr,
+};
+use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::plan::consts::FORWARD_SCAN;
+use crate::plan::dim::lateral_memo::{CLatDimPlan, CLatKeyedPlan};
+use crate::plan::host::pg::bms_free;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
+use sift_host::SiftError;
+use sift_ht::lateral_driver::{
+    LatConjunctInfo, LatDimProbeMeta, LatLoadInputs, LatPlanHost, LatPtr, LatUnreadMeta,
+    lat_run_join_dim,
+};
+use sift_ht::lateral_plan::{LatQualIr, LatShapeIn, LatSideIr};
+use sift_pg_agg_exec::shared::fields;
 const BACKWARD_SCAN: u64 = (-1i32) as i64 as u64;
 const LAT_PLAN_HOST_TAG_DISTINCT_EXPR: i32 = 28;
-
 use super::lat_plan::*;
 use crate::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION};
 struct IleLatHost {
@@ -82,7 +61,6 @@ struct IleLatHost {
     kld: *mut CSiftAggLateralDim,
     fl_low: i32,
 }
-
 impl LatPlanHost for IleLatHost {
     fn precheck_and_shape(&mut self) -> Result<Option<LatShapeIn>, SiftError> {
         let lw = fields::relation(ptr_u64(self.lateral));
@@ -155,7 +133,6 @@ impl LatPlanHost for IleLatHost {
             offset_count: off_c,
         }))
     }
-
     fn where_conjuncts(&mut self) -> Result<Vec<LatConjunctInfo>, SiftError> {
         let q = pg_op(22, ptr_u64(self.lrte), 0, 3)?;
         let conjs = u64_ptr::<c_void>(pg_op(7, pg_op(21, q, 0, 3)?, 0, 0)?);
@@ -271,7 +248,6 @@ impl LatPlanHost for IleLatHost {
         }
         Ok(out)
     }
-
     fn commit_ties(
         &mut self,
         keys: &[LatPtr],
@@ -310,9 +286,7 @@ impl LatPlanHost for IleLatHost {
         }
         Ok(())
     }
-
     fn unread_meta(&mut self) -> Result<LatUnreadMeta, SiftError> {
-        // SAFETY: `self.sh` is valid and `self.at < 16`.
         let mode = unsafe { (*self.sh).dim[self.at].mode } as i32;
         let lw = native::rel_info_raw(self.lateral as *mut _)?;
         let lexprs = native::rel_paths_raw(self.lateral as *mut _)?[1];
@@ -342,7 +316,6 @@ impl LatPlanHost for IleLatHost {
         let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(self.lateral))[2]);
         let sb = if !any_v && !jb && mode == (SAGG_J_LEFT_EQUI as i32) {
             pg_op(8, ptr_u64(subq), 0, 0)? != 0
-                // SAFETY: calls our own `agg_planned_dim_may_raise`.
                 || unsafe { agg_planned_dim_may_raise(self.home.cast(), subq) }
                 || (!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
         } else {
@@ -361,7 +334,6 @@ impl LatPlanHost for IleLatHost {
             sub_bad: sb,
         })
     }
-
     fn dim_probe_meta(&mut self) -> Result<LatDimProbeMeta, SiftError> {
         let sc = native_scan(self.lateral)?;
         let sc_tag = node_tag(sc)?;
@@ -390,7 +362,6 @@ impl LatPlanHost for IleLatHost {
             });
         }
         let src_oid = pg_op(22, ptr_u64(self.source), 0, 2)? as u32;
-        // SAFETY: calls our own `sift_agg_unique_key_under`.
         let uniq = unsafe {
             super::keys_src::sift_agg_unique_key_under(
                 src_oid,
@@ -463,7 +434,6 @@ impl LatPlanHost for IleLatHost {
             let ix5 = native::join_path_raw(1, ptr_u64(ix), 0, 0, 0, 0, 0, 0, 0)?;
             let sfw = native::make_raw(12, ptr_u64(ix), 0, 0, 0, 0, 0, 0, 0)?;
             let n = ix5[1] as usize;
-            // SAFETY: index arrays hold `n` elements when non-null.
             unsafe {
                 (
                     n as i32,
@@ -510,7 +480,6 @@ impl LatPlanHost for IleLatHost {
             cand_ix: LatPtr(ptr_u64(ix)),
         })
     }
-
     fn build_unkeyed_dim(
         &mut self,
         strat: u8,
@@ -647,7 +616,6 @@ impl LatPlanHost for IleLatHost {
             }
         }
         if ok {
-            // SAFETY: `self.ld` is valid.
             let ld = unsafe { &mut *self.ld };
             ld.ranked = strat == 1;
             ld.gates = self.t.gates;
@@ -669,7 +637,6 @@ impl LatPlanHost for IleLatHost {
         }
         Ok(ok)
     }
-
     fn dim_rel_ok(&mut self, keyed: bool) -> Result<bool, SiftError> {
         let rel = self.used_dim(keyed).rel;
         native::upper_bool(
@@ -683,14 +650,12 @@ impl LatPlanHost for IleLatHost {
             0,
         )
     }
-
     fn dim_load_inputs(&mut self, keyed: bool) -> Result<LatLoadInputs, SiftError> {
         let rel = self.used_dim(keyed).rel;
         let p = u64_ptr::<c_void>(native::join_path_raw(0, ptr_u64(rel), 0, 0, 0, 0, 0, 0, 0)?[4]);
         let sub = u64_ptr::<c_void>(native::path_info_raw(p as *mut _)?[1]);
         let pw = native::join_path_raw(2, ptr_u64(p), 0, 0, 0, 0, 0, 0, 0)?;
         let sw = native::join_path_raw(2, ptr_u64(sub), 0, 0, 0, 0, 0, 0, 0)?;
-        // SAFETY: `self.sh` is valid.
         let fact = unsafe { (*self.sh).fact };
         let rc = if keyed {
             0.0
@@ -715,7 +680,6 @@ impl LatPlanHost for IleLatHost {
             cpu_op_cost: g.cpu_operator_cost,
         })
     }
-
     fn build_keyed_dim(
         &mut self,
         is_ranked: bool,
@@ -723,7 +687,6 @@ impl LatPlanHost for IleLatHost {
         if is_ranked || !native::scan_cost_bool(11, ptr_u64(self.lateral), 0, 0, 0, 0, 0)? {
             return Ok(None);
         }
-        // SAFETY: `self.sh` is valid.
         let sh = unsafe { &*self.sh };
         let f_id = native::rel_info_raw(sh.fact as *mut _)?[0];
         let frte = native::rte_ptr(self.root as *mut _, f_id)?;
@@ -792,7 +755,6 @@ impl LatPlanHost for IleLatHost {
         )? {
             return Ok(None);
         }
-        // SAFETY: `self.kld` is valid.
         let kld = unsafe { &mut *self.kld };
         kld.rel = dimension_rel(
             self.root,
@@ -827,7 +789,6 @@ impl LatPlanHost for IleLatHost {
         let g = pg_globals()?;
         Ok(Some((krows, orows, dcost, kp.run_cost, g.cpu_tuple_cost)))
     }
-
     fn finish_keyed_cost(&mut self, rows: f64, total_cost: f64) -> Result<(), SiftError> {
         let rel = self.used_dim(true).rel;
         let p = u64_ptr::<c_void>(native::join_path_raw(0, ptr_u64(rel), 0, 0, 0, 0, 0, 0, 0)?[4]);
@@ -836,11 +797,9 @@ impl LatPlanHost for IleLatHost {
         native::cost(p as *mut _, rows.to_bits(), pw[1], total_cost.to_bits())?;
         Ok(())
     }
-
     fn keyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(true).rel;
         let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(rel))[2]);
-        // SAFETY: calls our own `sift_agg_keyed_dim_may_raise`.
         Ok(unsafe {
             sift_agg_keyed_dim_may_raise(
                 self.root,
@@ -853,15 +812,12 @@ impl LatPlanHost for IleLatHost {
             )
         })
     }
-
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(false).rel;
         let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(rel))[2]);
         Ok(!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
     }
-
     fn gate_roles(&mut self, probed: bool) -> Result<(bool, bool, Vec<bool>, Vec<i32>), SiftError> {
-        // SAFETY: `self.ld` is valid.
         let has_gates = unsafe { !(*self.ld).gates.is_null() };
         if !has_gates {
             return Ok((false, !self.map.is_null(), Vec::new(), Vec::new()));
@@ -876,15 +832,12 @@ impl LatPlanHost for IleLatHost {
         }
         Ok((true, !self.map.is_null(), u.null_safe[..n].to_vec(), roles))
     }
-
     fn apply_gate(&mut self, probed: bool, gk: i32) -> Result<(), SiftError> {
-        // SAFETY: `self.ld` and `self.kld` are valid.
         let gates = unsafe { (*self.ld).gates };
         let u = unsafe { &mut *(if probed { self.kld } else { self.ld }) };
         u.probe[gk as usize] = gated_probe_impl(u.probe[gk as usize], gates)?;
         Ok(())
     }
-
     fn dim_key_checks(
         &mut self,
         probed: bool,
@@ -904,10 +857,8 @@ impl LatPlanHost for IleLatHost {
         }
         Ok((roles, iv, po))
     }
-
     fn attach_dim_keys(&mut self, probed: bool) -> Result<bool, SiftError> {
         let u = *self.used_dim(probed);
-        // SAFETY: `self.sh` is valid and `self.at < 16`.
         let d = unsafe { &mut (*self.sh).dim[self.at] };
         d.probed = probed;
         d.ranked = u.ranked;
@@ -931,7 +882,6 @@ impl LatPlanHost for IleLatHost {
         Ok(true)
     }
 }
-
 pub fn lateral_join_dim_impl(
     root: *mut sift_abi::HostPlannerInfo,
     home: *mut c_void,
@@ -945,35 +895,36 @@ pub fn lateral_join_dim_impl(
     outer_resid_len: c_int,
     ndims: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: zeroed `CSiftAggLateralDim`.
-    let mut ld: CSiftAggLateralDim = unsafe { core::mem::zeroed() };
-    let mut kld: CSiftAggLateralDim = unsafe { core::mem::zeroed() };
-    let l_id = native::rel_info_raw(lateral as *mut _)?[0];
-    let lrte = native::rte_ptr(home as *mut _, l_id)?;
-    let fl_low = native::constants_raw()?[0] as i64 as i32;
-    let mut host = IleLatHost {
-        root,
-        home,
-        map,
-        lateral,
-        relid,
-        sh,
-        at: at.clamp(0, 15) as usize,
-        outer_resid_len,
-        ndims,
-        sp,
-        lrte,
-        source: ptr::null(),
-        t: Ties::default(),
-        krels: ptr::null_mut(),
-        attrs: ptr::null_mut(),
-        ld: &mut ld,
-        kld: &mut kld,
-        fl_low,
-    };
-    let ok = lat_run_join_dim(&mut host, at, check_raise)?;
-    if !host.attrs.is_null() {
-        bms_free(host.attrs)?;
+    unsafe {
+        let mut ld: CSiftAggLateralDim = core::mem::zeroed();
+        let mut kld: CSiftAggLateralDim = core::mem::zeroed();
+        let l_id = native::rel_info_raw(lateral as *mut _)?[0];
+        let lrte = native::rte_ptr(home as *mut _, l_id)?;
+        let fl_low = native::constants_raw()?[0] as i64 as i32;
+        let mut host = IleLatHost {
+            root,
+            home,
+            map,
+            lateral,
+            relid,
+            sh,
+            at: at.clamp(0, 15) as usize,
+            outer_resid_len,
+            ndims,
+            sp,
+            lrte,
+            source: ptr::null(),
+            t: Ties::default(),
+            krels: ptr::null_mut(),
+            attrs: ptr::null_mut(),
+            ld: &mut ld,
+            kld: &mut kld,
+            fl_low,
+        };
+        let ok = lat_run_join_dim(&mut host, at, check_raise)?;
+        if !host.attrs.is_null() {
+            bms_free(host.attrs)?;
+        }
+        Ok(ok)
     }
-    Ok(ok)
 }

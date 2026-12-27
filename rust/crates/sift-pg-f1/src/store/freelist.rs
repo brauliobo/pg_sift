@@ -1,4 +1,8 @@
-//! Live C-ABI cutover for `src/core/f1/freelist/alloc.c` (deleted), backed by `sift-f1-store`.
+pub(crate) use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
+use crate::abi::consts::{FIRST_DATA_BLKNO, MAX_BLOCK_NUMBER};
+use crate::common::pg_alloc_u8 as pg_alloc;
+use crate::common::{invariant_err, limit_err};
+use crate::core::freelist_profile::{space_exclusive, space_limit, space_written};
 pub(crate) use crate::store::shims::{
     sift_f1c_apply_free_page, sift_f1c_extend_try, sift_f1c_fl_walk_try, sift_f1c_horizon_try,
     sift_f1c_init_new_pages_try, sift_f1c_lock_meta_try, sift_f1c_meta_hwm_head,
@@ -7,28 +11,18 @@ pub(crate) use crate::store::shims::{
     sift_f1c_wal_conflict_try, sift_f1c_write_fl_chain_try,
 };
 use crate::store::store::rel_name;
+use crate::store::store::store_corrupt;
+use crate::store::types::{CSiftExtent, CSiftFreeExtent};
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_pg_base::host_result;
-
 use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType};
-
-use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::{invariant_err, limit_err};
-use crate::core::freelist_profile::{space_exclusive, space_limit, space_written};
-use crate::store::store::store_corrupt;
-use crate::store::types::{CSiftExtent, CSiftFreeExtent};
-
-pub(crate) use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
-use crate::abi::consts::{FIRST_DATA_BLKNO, MAX_BLOCK_NUMBER};
-
+use sift_pg_base::host_result;
 thread_local! {
     pub(crate) static CUT_ONLINE: Cell<bool> = const { Cell::new(false) };
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CFreePlan {
     pub ext: *mut CSiftFreeExtent,
@@ -37,7 +31,6 @@ pub struct CFreePlan {
     pub newhead: u32,
     pub _pad: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CFreePageView {
@@ -45,36 +38,29 @@ pub(crate) struct CFreePageView {
     pub(crate) n: u32,
     pub(crate) ext: *const CSiftFreeExtent,
 }
-
 pub(crate) use sift_pg_base::pg::externs::sift_in_vacuum;
-
 #[inline]
 pub(crate) fn is_space_exclusive() -> bool {
     space_exclusive.load(core::sync::atomic::Ordering::Relaxed)
 }
-
 #[inline]
 pub(crate) fn get_space_limit() -> u32 {
     space_limit.load(core::sync::atomic::Ordering::Relaxed)
 }
-
 #[allow(dead_code)]
 #[inline]
 pub(crate) fn set_space_limit(lim: u32) {
     space_limit.store(lim, core::sync::atomic::Ordering::Relaxed);
 }
-
 #[allow(dead_code)]
 #[inline]
 pub(crate) fn add_space_written(delta: u64) {
     space_written.fetch_add(delta, core::sync::atomic::Ordering::Relaxed);
 }
-
 #[inline]
 fn space_fits(e: &CSiftFreeExtent, min: u32, limit: u32) -> bool {
     e.nblocks >= min && e.start < limit && min <= limit - e.start
 }
-
 fn reusable(
     index: *mut sift_abi::HostRel,
     safexid: u64,
@@ -84,24 +70,20 @@ fn reusable(
         return Ok(true);
     }
     if *horizon == 0 {
-        // SAFETY: queries GlobalVis horizon under SIFT_HOST_TRY.
         unsafe { sift_f1c_horizon_try(index, horizon) }?;
     }
     Ok(safexid < *horizon)
 }
-
 fn take_free(
     index: *mut sift_abi::HostRel,
     blk: u32,
     idx: i32,
     n: u32,
 ) -> Result<u32, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-        // SAFETY: takes `n` blocks from freelist page under SIFT_HOST_TRY.
-        unsafe { sift_f1c_take_free_try(index, blk, idx, n, output, eb) }
+    sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| unsafe {
+        sift_f1c_take_free_try(index, blk, idx, n, output, eb)
     })
 }
-
 pub(crate) fn extend_rel(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -109,8 +91,7 @@ pub(crate) fn extend_rel(
     ptype: u16,
     generation: u64,
 ) -> Result<(u32, i32), sift_host::SiftError> {
-    let mut hwm = 0u32;
-    let mut fl_head = 0u32;
+    let (mut hwm, mut fl_head) = (0u32, 0u32);
     sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
     if u64::from(hwm) + u64::from(n) > u64::from(MAX_BLOCK_NUMBER) {
         return Err(limit_err(
@@ -123,13 +104,11 @@ pub(crate) fn extend_rel(
         ));
     }
     let mut first = INVALID_BLOCK_NUMBER;
-    let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| {
-        // SAFETY: extends relation and logs full image of new last block under SIFT_HOST_TRY.
-        unsafe { sift_f1c_extend_try(index, metabuf, n, ptype, generation, &mut first, output, eb) }
+    let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| unsafe {
+        sift_f1c_extend_try(index, metabuf, n, ptype, generation, &mut first, output, eb)
     })?;
     Ok((first, buf))
 }
-
 fn extend_free(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -139,7 +118,6 @@ fn extend_free(
     sift_f1c_unlock_release_buf(buf);
     Ok(first)
 }
-
 struct FreePick {
     index: *mut sift_abi::HostRel,
     want: u32,
@@ -153,7 +131,6 @@ struct FreePick {
     horizon: u64,
     err: Option<sift_host::SiftError>,
 }
-
 fn walk_reusable_extents(
     view: *const CFreePageView,
     index: *mut sift_abi::HostRel,
@@ -162,31 +139,29 @@ fn walk_reusable_extents(
     mut keep: impl FnMut(&CSiftFreeExtent) -> bool,
     mut visit: impl FnMut(u32, usize, &CSiftFreeExtent) -> bool,
 ) -> bool {
-    // SAFETY: valid callback arguments from `sift_f1c_fl_walk_try`.
-    let v = unsafe { &*view };
-    // SAFETY: caller guarantees `v.ext` holds `v.n as usize` readable elements when non-null.
-    let exts = unsafe { crate::guard::opt_slice(v.ext, v.n as usize) };
-    for (i, e) in exts.iter().enumerate() {
-        if !keep(e) {
-            continue;
-        }
-        match reusable(index, e.safexid, horizon) {
-            Ok(true) => {}
-            Ok(false) => continue,
-            Err(err) => {
-                *err_slot = Some(err);
+    unsafe {
+        let v = &*view;
+        let exts = crate::guard::opt_slice(v.ext, v.n as usize);
+        for (i, e) in exts.iter().enumerate() {
+            if !keep(e) {
+                continue;
+            }
+            match reusable(index, e.safexid, horizon) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(err) => {
+                    *err_slot = Some(err);
+                    return false;
+                }
+            }
+            if !visit(v.blk, i, e) {
                 return false;
             }
         }
-        if !visit(v.blk, i, e) {
-            return false;
-        }
+        true
     }
-    true
 }
-
 extern "C" fn pick_free_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool {
-    // SAFETY: valid `FreePick` pointer passed by caller.
     let p = unsafe { &mut *ctx.cast::<FreePick>() };
     let (min, want, limit) = (p.min, p.want, p.limit);
     walk_reusable_extents(
@@ -214,14 +189,12 @@ extern "C" fn pick_free_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool
         },
     )
 }
-
 fn fl_walk<T>(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
     cb: extern "C" fn(*const CFreePageView, *mut c_void) -> bool,
     ctx: &mut T,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: walks freelist chain under SIFT_HOST_TRY.
     unsafe {
         host_result!(sift_f1c_fl_walk_try(
             index,
@@ -231,7 +204,6 @@ fn fl_walk<T>(
         ))
     }
 }
-
 fn pick_and_take_free(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -277,7 +249,6 @@ fn pick_and_take_free(
     }
     take_free(index, p.blk, p.idx, *got)
 }
-
 pub(crate) fn reuse_blocks(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -287,7 +258,6 @@ pub(crate) fn reuse_blocks(
 ) -> Result<u32, sift_host::SiftError> {
     pick_and_take_free(index, metabuf, want, min, get_space_limit(), true, got)
 }
-
 pub(crate) fn alloc_blocks_rs(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -302,7 +272,6 @@ pub(crate) fn alloc_blocks_rs(
     *got = want;
     extend_free(index, metabuf, want)
 }
-
 pub(crate) fn alloc_blocks_below_rs(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -313,7 +282,6 @@ pub(crate) fn alloc_blocks_below_rs(
 ) -> Result<u32, sift_host::SiftError> {
     pick_and_take_free(index, metabuf, want, min, limit, false, got)
 }
-
 struct FreeCountBelow {
     index: *mut sift_abi::HostRel,
     limit: u32,
@@ -322,9 +290,7 @@ struct FreeCountBelow {
     horizon: u64,
     err: Option<sift_host::SiftError>,
 }
-
 extern "C" fn count_free_below_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool {
-    // SAFETY: valid `FreeCountBelow` pointer.
     let c = unsafe { &mut *ctx.cast::<FreeCountBelow>() };
     let (limit, need) = (c.limit, c.need);
     walk_reusable_extents(
@@ -339,7 +305,6 @@ extern "C" fn count_free_below_cb(view: *const CFreePageView, ctx: *mut c_void) 
         },
     )
 }
-
 pub(crate) fn free_blocks_below_rs(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -363,13 +328,11 @@ pub(crate) fn free_blocks_below_rs(
     }
     Ok(c.found >= c.need)
 }
-
 fn write_free_pages(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
     ext: &[CSiftFreeExtent],
 ) -> Result<u32, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let k = ext.len().div_ceil(SIFT_FREELIST_CAP);
         let mut blks = Vec::with_capacity(k);
@@ -377,10 +340,8 @@ fn write_free_pages(
         for _ in 0..k {
             blks.push(alloc_blocks_rs(index, metabuf, 1, 1, &mut got)?);
         }
-        let mut hwm = 0u32;
-        let mut fl_head = INVALID_BLOCK_NUMBER;
+        let (mut hwm, mut fl_head) = (0u32, INVALID_BLOCK_NUMBER);
         sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
-
         host_result!(sift_f1c_write_fl_chain_try(
             index,
             blks.as_ptr(),
@@ -392,33 +353,31 @@ fn write_free_pages(
         Ok(blks[0])
     }
 }
-
 struct FreeScan {
     have: Vec<CSiftFreeExtent>,
     room: u32,
     need: usize,
 }
-
 extern "C" fn scan_free_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool {
-    // SAFETY: valid callback arguments.
-    // SAFETY: valid `FreeScan` pointer.
-    let (v, s) = unsafe { (&*view, &mut *ctx.cast::<FreeScan>()) };
-    if s.room == INVALID_BLOCK_NUMBER && SIFT_FREELIST_CAP.saturating_sub(v.n as usize) >= s.need {
-        s.room = v.blk;
+    unsafe {
+        let (v, s) = (&*view, &mut *ctx.cast::<FreeScan>());
+        if s.room == INVALID_BLOCK_NUMBER
+            && SIFT_FREELIST_CAP.saturating_sub(v.n as usize) >= s.need
+        {
+            s.room = v.blk;
+        }
+        if v.n > 0 && !v.ext.is_null() {
+            let slice = slice::from_raw_parts(v.ext, v.n as usize);
+            s.have.extend_from_slice(slice);
+        }
+        s.have.push(CSiftFreeExtent {
+            start: v.blk,
+            nblocks: 1,
+            safexid: 0,
+        });
+        true
     }
-    if v.n > 0 && !v.ext.is_null() {
-        // SAFETY: `v.ext` holds `v.n` freelist extents.
-        let slice = unsafe { slice::from_raw_parts(v.ext, v.n as usize) };
-        s.have.extend_from_slice(slice);
-    }
-    s.have.push(CSiftFreeExtent {
-        start: v.blk,
-        nblocks: 1,
-        safexid: 0,
-    });
-    true
 }
-
 pub(crate) fn prepare_free_rs(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -426,14 +385,11 @@ pub(crate) fn prepare_free_rs(
     safexid: u64,
     plan: &mut CFreePlan,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut hwm = 0u32;
-        let mut fl_head = 0u32;
+        let (mut hwm, mut fl_head) = (0u32, 0u32);
         sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
         let mut rel = release.to_vec();
         rel.sort_unstable_by_key(|e| e.start);
-
         let mut coalesced: Vec<CSiftFreeExtent> = Vec::with_capacity(rel.len());
         for e in &rel {
             if e.nblocks == 0
@@ -468,24 +424,20 @@ pub(crate) fn prepare_free_rs(
                 safexid,
             });
         }
-
         let mut scan = FreeScan {
             have: Vec::new(),
             room: INVALID_BLOCK_NUMBER,
             need: coalesced.len(),
         };
-
         host_result!(sift_f1c_fl_walk_try(
             index,
             metabuf,
             scan_free_cb,
             (&raw mut scan).cast::<c_void>()
         ))?;
-
         let n = coalesced.len();
         for h in &scan.have {
-            let mut lo = 0usize;
-            let mut hi = n;
+            let (mut lo, mut hi) = (0usize, n);
             let hend = h.start + h.nblocks;
             while lo < hi {
                 let mid = lo + (hi - lo) / 2;
@@ -503,7 +455,6 @@ pub(crate) fn prepare_free_rs(
                 ));
             }
         }
-
         let dst = pg_alloc(
             ptr::null_mut(),
             n.max(1) * size_of::<CSiftFreeExtent>(),
@@ -515,7 +466,6 @@ pub(crate) fn prepare_free_rs(
         }
         plan.ext = dst;
         plan.n = n as i32;
-
         if scan.room != INVALID_BLOCK_NUMBER {
             let flbuf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb2| {
                 sift_f1c_read_locked_try(index, scan.room, BUFFER_LOCK_EXCLUSIVE, output, eb2)
@@ -527,7 +477,6 @@ pub(crate) fn prepare_free_rs(
         Ok(())
     }
 }
-
 pub(crate) struct RsFreeChain {
     pub ext: Vec<CSiftFreeExtent>,
     pub pages: Vec<u32>,
@@ -537,9 +486,7 @@ pub(crate) struct RsFreeChain {
     pub horizon: u64,
     pub err: Option<sift_host::SiftError>,
 }
-
 extern "C" fn collect_chain_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (v, c) = (&*view, &mut *ctx.cast::<RsFreeChain>());
         let exts = crate::guard::opt_slice(v.ext, v.n as usize);
@@ -567,7 +514,6 @@ extern "C" fn collect_chain_cb(view: *const CFreePageView, ctx: *mut c_void) -> 
         true
     }
 }
-
 pub(crate) fn read_chain_rs(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
@@ -588,7 +534,6 @@ pub(crate) fn read_chain_rs(
     }
     Ok(c)
 }
-
 pub(crate) fn coalesce_exts(ext: &mut Vec<CSiftFreeExtent>) {
     if ext.len() > 1 {
         ext.sort_unstable_by_key(|e| e.start);
@@ -609,7 +554,6 @@ pub(crate) fn coalesce_exts(ext: &mut Vec<CSiftFreeExtent>) {
     }
     ext.truncate(m);
 }
-
 pub(crate) fn free_own_pages(c: &mut RsFreeChain) {
     for &p in &c.pages {
         c.ext.push(CSiftFreeExtent {
@@ -620,7 +564,6 @@ pub(crate) fn free_own_pages(c: &mut RsFreeChain) {
     }
     coalesce_exts(&mut c.ext);
 }
-
 pub(crate) fn free_tail(c: &RsFreeChain, hwm: u32) -> u32 {
     if let Some(last) = c.ext.last()
         && last.safexid == 0
@@ -630,14 +573,12 @@ pub(crate) fn free_tail(c: &RsFreeChain, hwm: u32) -> u32 {
     }
     hwm
 }
-
 pub(crate) fn rewrite_chain(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
     c: &mut RsFreeChain,
     trim: bool,
 ) -> Result<u32, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut hwm = 0u32;
         let mut fl_head = 0u32;
@@ -676,7 +617,6 @@ pub(crate) fn rewrite_chain(
         if c.cleared > 0 && !is_space_exclusive() {
             sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest)?;
         }
-
         host_result!(sift_f1c_write_fl_chain_try(
             index,
             blks.as_ptr(),
@@ -685,7 +625,6 @@ pub(crate) fn rewrite_chain(
             c.ext.len() as i32,
             INVALID_BLOCK_NUMBER
         ))?;
-
         sift_pg_base::host_result!(sift_f1c_meta_set_fl_hwm_try(
             index, metabuf, blks[0], trim, newhwm
         ))?;

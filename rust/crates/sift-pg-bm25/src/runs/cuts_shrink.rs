@@ -1,22 +1,12 @@
-//! Portable Rust shims for `src/bm25/bridge/runs_host.c`: run shrinking,
-//! k-way sample-stream cut selection, range reader seeking, segment sample
-//! volumes, and run-dump delta-varint encoding.
-
-use core::ffi::{c_int, c_void};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::runs::SampleHead;
-use sift_bm25::runs::SampleStreamHost;
-use sift_bm25::runs::compute_runs_cuts;
-use sift_bm25::runs::encode_dump_docs;
-use sift_bm25::runs::encode_dump_postings;
-use sift_bm25::runs::encode_dump_term;
-use sift_bm25::runs::plan_shrink_runs;
-use sift_host::SiftError;
-
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::{check_interrupts, pg_spool_write};
-
+use core::ffi::{c_int, c_void};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::runs::{
+    SampleHead, SampleStreamHost, compute_runs_cuts, encode_dump_docs, encode_dump_postings,
+    encode_dump_term, plan_shrink_runs,
+};
+use sift_host::SiftError;
 #[inline]
 fn try_cb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -26,16 +16,9 @@ fn try_cb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError
     }
     Ok(())
 }
-
 use super::io::{io_byte_rs, io_get_varint_rs, io_put_rs, io_seek_phys_rs};
 use super::reader::{post_next_rs, reader_next_term_rs};
 use super::{CRunIO, CRunReader, CSiftRun, CSiftTermCut, SIFT_MAX_TERM_BYTES};
-
-/// Shrinks `runs[..nruns]` down to `target` using deterministic min-heap planning
-/// (`sift_shrink_runs` in `src/bm25/bridge/runs_host.c`).
-///
-/// # Safety
-/// `runs[..nruns]` must hold valid `SiftRun*` pointers; `merge_cb` must wrap C merge in `BM25_TRY_RET`.
 pub unsafe fn sift_rs_r3_runs_shrink(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -50,7 +33,6 @@ pub unsafe fn sift_rs_r3_runs_shrink(
         *mut SiftErrBuf,
     ) -> SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nruns.max(0) as usize;
         let tgt = target.max(0) as usize;
@@ -85,16 +67,13 @@ pub unsafe fn sift_rs_r3_runs_shrink(
         Ok(())
     }
 }
-
 struct RunSamplesAdapter<'a> {
     ios: &'a mut [CRunIO],
     left: Vec<u64>,
     offsets_spool: *mut c_void,
 }
-
 impl RunSamplesAdapter<'_> {
     fn read_one(&mut self, ri: usize) -> Result<Option<SampleHead>, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if self.left[ri] == 0 {
                 return Ok(None);
@@ -127,27 +106,21 @@ impl RunSamplesAdapter<'_> {
         }
     }
 }
-
 impl SampleStreamHost for RunSamplesAdapter<'_> {
     fn init_run(&mut self, run_idx: usize) -> Result<(u64, u64, Option<SampleHead>), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `self.ios[run_idx]` is initialized by caller.
         let left = unsafe { io_get_varint_rs(&mut self.ios[run_idx], &mut eb) }
             .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-        // SAFETY: `self.ios[run_idx]` is initialized by caller.
         let end = unsafe { io_get_varint_rs(&mut self.ios[run_idx], &mut eb) }
             .map_err(|st| SiftError::from_err_buf(st, &eb))?;
         self.left[run_idx] = left;
         let first = self.read_one(run_idx)?;
         Ok((left, end, first))
     }
-
     fn next_sample(&mut self, run_idx: usize) -> Result<Option<SampleHead>, SiftError> {
         self.read_one(run_idx)
     }
-
     fn emit_starts(&mut self, starts: &[u64]) -> Result<(), SiftError> {
-        // SAFETY: `self.offsets_spool` is a valid `SiftSpool`; `starts` bytes are readable.
         try_cb(|eb| unsafe {
             pg_spool_write(
                 self.offsets_spool,
@@ -157,18 +130,11 @@ impl SampleStreamHost for RunSamplesAdapter<'_> {
             )
         })
     }
-
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         check_interrupts(&mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))
     }
 }
-
-/// K-way merges run sample streams to pick byte-balanced cuts (`sift_runs_cuts`).
-///
-/// # Safety
-/// `ios[..nruns]` must be initialized sample `RunIO`s; `offsets_spool` a valid `SiftSpool`;
-/// `cuts_out` must hold at least `target` `CSiftTermCut`s; out pointers valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_runs_cuts(
     ios: *mut CRunIO,
@@ -182,7 +148,6 @@ pub unsafe fn sift_rs_r3_runs_cuts(
     comparisons_out: *mut u64,
     live_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nruns.max(0) as usize;
         let tgt = target.max(0) as usize;
@@ -199,29 +164,21 @@ pub unsafe fn sift_rs_r3_runs_cuts(
             slot.len = len as c_int;
             slot.term[..len].copy_from_slice(&term[..len]);
         }
-
         if !ncuts_out.is_null() {
             *ncuts_out = res.cuts.len() as c_int;
         }
         sift_pg_base::guard::write_opt(samples_out, res.total_samples);
         sift_pg_base::guard::write_opt(comparisons_out, res.comparisons);
         sift_pg_base::guard::write_opt(live_out, res.live_cursors);
-
         Ok(())
     }
 }
-
-/// Seeks each run reader to `starts[i]` and skips terms strictly before `lo` (`sift_runs_write_range`).
-///
-/// # Safety
-/// `rd[..nruns]` and `starts[..nruns]` must be valid; `lo` may be null.
 pub unsafe fn sift_rs_r3_runs_seek_range(
     rd: *mut CRunReader,
     nruns: c_int,
     starts: *const u64,
     lo: *const CSiftTermCut,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nruns.max(0) as usize;
         let (readers, st_slice) = (opt_slice_mut(rd, n), opt_slice(starts, n));
@@ -256,21 +213,14 @@ pub unsafe fn sift_rs_r3_runs_seek_range(
         Ok(())
     }
 }
-
 fn put_encoded_to_io(io: *mut CRunIO, bytes: &[u8]) -> Result<(), SiftError> {
     if bytes.is_empty() {
         return Ok(());
     }
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `io` is a valid writable `RunIO` and `bytes` is readable.
     unsafe { io_put_rs(&mut *io, bytes.as_ptr(), bytes.len(), &mut eb) }
         .map_err(|st| SiftError::from_err_buf(st, &eb))
 }
-
-/// Delta-varint encodes a doc batch into `io` (`dump_docs`).
-///
-/// # Safety
-/// `io`, `prev_io`, `keys[..n]`, `dl[..n]`, `fdl[..n*nf]` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_dump_docs(
     io: *mut CRunIO,
@@ -283,7 +233,6 @@ pub unsafe fn sift_rs_r3_dump_docs(
 ) -> Result<(), sift_host::SiftError> {
     let count = n.max(0) as usize;
     let fields = nf.max(0) as usize;
-    // SAFETY: caller provides valid slices and mutable `prev_io`.
     let (ks, dls, fdls, prev) = unsafe {
         (
             opt_slice(keys, count),
@@ -296,11 +245,6 @@ pub unsafe fn sift_rs_r3_dump_docs(
     encode_dump_docs(prev, ks, dls, fdls, fields, &mut buf);
     put_encoded_to_io(io, &buf)
 }
-
-/// Encodes one term header into `io` (`dump_term`).
-///
-/// # Safety
-/// `io`, `term[..len]` must be valid.
 pub unsafe fn sift_rs_r3_dump_term(
     io: *mut CRunIO,
     term: *const u8,
@@ -308,17 +252,11 @@ pub unsafe fn sift_rs_r3_dump_term(
     df: u64,
     haspos: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `term[..len]` is readable.
     let t = unsafe { opt_slice(term, len.max(0) as usize) };
     let mut buf = Vec::with_capacity(t.len() + 24);
     encode_dump_term(t, df, haspos, &mut buf);
     put_encoded_to_io(io, &buf)
 }
-
-/// Delta-varint encodes a posting batch into `io` (`dump_postings`).
-///
-/// # Safety
-/// `io`, `prev_io`, `keys[..n]`, `tf[..n]`, `dl[..n]`, `poslen[..n]` (and `pos` if non-null) must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_dump_postings(
     io: *mut CRunIO,
@@ -330,7 +268,6 @@ pub unsafe fn sift_rs_r3_dump_postings(
     poslen: *const u32,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let count = n.max(0) as usize;
         let (prev, ks, tfs, dls) = (

@@ -1,21 +1,5 @@
-//! Live C-ABI replacement for `src/agg/win/frame.c` — frame bounds, exclusion,
-//! `sift_win_frame_finish`, and `sift_win_frame_next`.
-
-use core::ptr;
-use core::slice;
-use sift_abi::float::f8_cmp;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_agg_exec::win::frame_math::{
-    EXCL_NONE, FrameDesc, PeerRange, cume_dist, effective_frame as safe_effective_frame,
-    frame_bounds as safe_frame_bounds, is_full_partition_agg as safe_is_full_partition_agg,
-    kth_included as safe_kth_included, last_included as safe_last_included, ntile_bucket,
-    percent_rank, row_excluded as safe_row_excluded,
-};
-
 use crate::abi::vec::SVEC_F64;
 use crate::common::set_err;
-
 use crate::win::frame::{
     CSiftWinFrameBuf, FRAME_ERR_NTH_VALUE, FRAME_ERR_NTILE, frame_row_cell_ptr, frame_row_peer_grp,
     frame_row_tag, load_row, load_row_meta, sift_r3_mcxt_reset,
@@ -26,7 +10,15 @@ use crate::win::stream_abi::{
     SWIN_LAST_VALUE, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK,
     SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM, sift_win_avg_integer, win_f8_add,
 };
-
+use core::{ptr, slice};
+use sift_abi::float::f8_cmp;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_agg_exec::win::frame_math::{
+    EXCL_NONE, FrameDesc, PeerRange, cume_dist, effective_frame as safe_effective_frame,
+    frame_bounds as safe_frame_bounds, is_full_partition_agg as safe_is_full_partition_agg,
+    kth_included as safe_kth_included, last_included as safe_last_included, ntile_bucket,
+    percent_rank, row_excluded as safe_row_excluded,
+};
 #[inline]
 const fn to_frame_desc(fr: CSiftWinFrame) -> FrameDesc {
     FrameDesc {
@@ -38,7 +30,6 @@ const fn to_frame_desc(fr: CSiftWinFrame) -> FrameDesc {
         end_off: fr.end_off,
     }
 }
-
 #[inline]
 const fn effective_frame(spec: &CSiftWindowSpec, fn_spec: &CSiftWinFuncSpec) -> FrameDesc {
     safe_effective_frame(
@@ -50,22 +41,18 @@ const fn effective_frame(spec: &CSiftWindowSpec, fn_spec: &CSiftWinFuncSpec) -> 
         fn_spec.frame_end,
     )
 }
-
 #[inline]
 fn peer_range_at(fb: &CSiftWinFrameBuf, g: u64) -> PeerRange {
-    // SAFETY: `g < fb.npeers`.
     let p = unsafe { *fb.peers.add(g as usize) };
     PeerRange {
         start: p.start,
         end: p.end,
     }
 }
-
 fn frame_bounds(fb: &CSiftWinFrameBuf, fr: FrameDesc, r: u64, g: u64) -> (i64, i64) {
     let peers_raw = if fb.npeers == 0 || fb.peers.is_null() {
         &[]
     } else {
-        // SAFETY: `fb.peers` points to `fb.npeers` initialized `PeerSpan` entries.
         unsafe { slice::from_raw_parts(fb.peers, fb.npeers as usize) }
     };
     let mut stack_peers = [PeerRange::default(); 64];
@@ -87,25 +74,21 @@ fn frame_bounds(fb: &CSiftWinFrameBuf, fr: FrameDesc, r: u64, g: u64) -> (i64, i
         .collect();
     safe_frame_bounds(fb.nrows, &peers, fr, r, g)
 }
-
 #[inline]
 fn row_excluded(fb: &CSiftWinFrameBuf, ex: u32, j: u64, r: u64, g: u64) -> bool {
     let peer = peer_range_at(fb, g);
     safe_row_excluded(ex, peer, j, r)
 }
-
 #[inline]
 fn kth_included(fb: &CSiftWinFrameBuf, ex: u32, s: i64, e: i64, r: u64, g: u64, k: u64) -> i64 {
     let peer = peer_range_at(fb, g);
     safe_kth_included(ex, peer, s, e, r, k)
 }
-
 #[inline]
 fn last_included(fb: &CSiftWinFrameBuf, ex: u32, s: i64, e: i64, r: u64, g: u64) -> i64 {
     let peer = peer_range_at(fb, g);
     safe_last_included(ex, peer, s, e, r)
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_nav(
     fb: &mut CSiftWinFrameBuf,
@@ -118,28 +101,27 @@ unsafe fn eval_nav(
     isnan_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *isnan_out = false;
-    if target < 0 {
-        *isnull = true;
-        return SiftStatus::Ok;
+    unsafe {
+        *isnan_out = false;
+        if target < 0 {
+            *isnull = true;
+            return SiftStatus::Ok;
+        }
+        crate::try_status!(load_row(fb, target as u64, scratch, rcx, err));
+        let cell = *frame_row_cell_ptr(scratch, f);
+        if cell.null {
+            *isnull = true;
+            return SiftStatus::Ok;
+        }
+        *isnull = false;
+        if cell.nan {
+            *isnan_out = true;
+            return SiftStatus::Ok;
+        }
+        *out = cell.arg;
+        SiftStatus::Ok
     }
-    // SAFETY: `target >= 0` is within `0..fb.nrows`.
-    crate::try_status!(unsafe { load_row(fb, target as u64, scratch, rcx, err) });
-    // SAFETY: `scratch` holds loaded row.
-    let cell = unsafe { *frame_row_cell_ptr(scratch, f) };
-    if cell.null {
-        *isnull = true;
-        return SiftStatus::Ok;
-    }
-    *isnull = false;
-    if cell.nan {
-        *isnan_out = true;
-        return SiftStatus::Ok;
-    }
-    *out = cell.arg;
-    SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_agg_range(
     fb: &mut CSiftWinFrameBuf,
@@ -155,15 +137,11 @@ unsafe fn eval_agg_range(
     isnull: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut cnt = 0u64;
-        let mut sum_i = 0i128;
-        let mut sum_f = 0.0f64;
+        let (mut cnt, mut sum_i, mut sum_f) = (0u64, 0i128, 0.0f64);
         let mut mm = CSiftWinVal::default();
         let flt = fn_spec.arg_type == SVEC_F64;
         let count = if e >= s { e - s + 1 } else { 0 };
-
         for off in 0..count {
             let j = (s + off) as u64;
             if row_excluded(fb, ex, j, r, g) {
@@ -211,7 +189,6 @@ unsafe fn eval_agg_range(
             }
             cnt += 1;
         }
-
         if fn_spec.kind == SWIN_COUNT_STAR || fn_spec.kind == SWIN_COUNT {
             *isnull = false;
             *out = CSiftWinVal::from_i64(cnt as i64);
@@ -253,12 +230,10 @@ unsafe fn eval_agg_range(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 const fn is_full_partition_agg(fr: FrameDesc, fn_spec: &CSiftWinFuncSpec) -> bool {
     safe_is_full_partition_agg(fr, fn_spec.kind)
 }
-
 unsafe fn init_ntile(
     fb: &mut CSiftWinFrameBuf,
     f: usize,
@@ -266,7 +241,6 @@ unsafe fn init_ntile(
     row0: *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: computes NTILE bucket count from constant or first non-null row.
     unsafe {
         if fn_spec.nth_const {
             let ff = &mut *fb.func.add(f);
@@ -274,8 +248,7 @@ unsafe fn init_ntile(
             ff.ntile_n = fn_spec.nth_val;
             ff.ntile_start = 0;
         } else {
-            let cur = fb.scratch;
-            let mut pos = 0u64;
+            let (cur, mut pos) = (fb.scratch, 0u64);
             ptr::copy_nonoverlapping(row0, cur, fb.row_size);
             while pos < fb.nrows && (*frame_row_cell_ptr(cur, f)).null {
                 pos += 1;
@@ -307,16 +280,10 @@ unsafe fn init_ntile(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_win_frame_finish`.
-///
-/// # Safety
-/// `fb_ptr`, `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_win_frame_finish(
     fb_ptr: *mut CSiftWinFrameBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: finalizes buffered partition and precomputes NTILE / full-partition aggs.
     unsafe {
         let fb = &mut *fb_ptr;
         if fb.finished {
@@ -326,9 +293,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_finish(
         if fb.nrows == 0 {
             return SiftStatus::Ok;
         }
-        let row0 = fb.cur;
-        let scratch = fb.scratch;
-        let part_cx = fb.part_cx;
+        let (row0, scratch, part_cx) = (fb.cur, fb.scratch, fb.part_cx);
         crate::try_status!(load_row(fb, 0, row0, part_cx, err));
         let nf = fb.spec.n_funcs as usize;
         for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
@@ -340,8 +305,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_finish(
                 crate::try_status!(init_ntile(fb, f, &fn_spec, row0, err));
             }
             if is_full_partition_agg(fr, &fn_spec) {
-                let mut val = CSiftWinVal::default();
-                let mut isnull = false;
+                let (mut val, mut isnull) = (CSiftWinVal::default(), false);
                 crate::try_status!(eval_agg_range(
                     fb,
                     f,
@@ -364,18 +328,12 @@ pub unsafe extern "C" fn sift_rs_win_frame_finish(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_win_frame_next`.
-///
-/// # Safety
-/// `fb_ptr`, `out_row`, `got_out`, `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_win_frame_next(
     fb_ptr: *mut CSiftWinFrameBuf,
     out_row: *mut u8,
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: evaluates all window functions for next partition row `r`.
     unsafe {
         let fb = &mut *fb_ptr;
         if !fb.finished {
@@ -391,8 +349,7 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
         }
         let r = fb.emit_pos;
         fb.emit_pos += 1;
-        let cur = fb.cur;
-        let scratch = fb.scratch;
+        let (cur, scratch) = (fb.cur, fb.scratch);
         let rcx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
         crate::try_status!(load_row(fb, r, cur, rcx, err));
         let g = frame_row_peer_grp(cur);
@@ -401,16 +358,13 @@ pub unsafe extern "C" fn sift_rs_win_frame_next(
         let nf = fb.spec.n_funcs as usize;
         let out_res = out_row.add(16).cast::<CSiftWinVal>();
         let flags = out_res.add(nf).cast::<bool>();
-
         for (f, &fn_spec) in sift_pg_base::guard::opt_slice(fb.spec.funcs, nf)
             .iter()
             .enumerate()
         {
             let mut val = CSiftWinVal::default();
-            let mut isnull = false;
-            let mut isnan_res = false;
+            let (mut isnull, mut isnan_res) = (false, false);
             let peer = *fb.peers.add(g as usize);
-
             match fn_spec.kind {
                 SWIN_ROW_NUMBER => val = CSiftWinVal::from_i64((r as i64) + 1),
                 SWIN_RANK => val = CSiftWinVal::from_i64((peer.start as i64) + 1),

@@ -1,50 +1,29 @@
-//! Rust implementation of `source_rel` and `unique_key` migrated from
-//! `src/host_pg/agg_exec_inset_keys.c`.
-
+use super::keys_src::*;
 use super::native;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, INDEX_MAX_KEYS};
-use crate::ile::leaf;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
-use sift_host::SiftError;
-
-use crate::guard::opt_slice;
-use crate::hooks::pg_op;
-use crate::ile_pg_entry;
-
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_PARAM;
-use crate::ile::pg::TAG_SCALAR_ARRAY_OP;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::index_opt_keys;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::nodes_equal;
-use crate::ile::pg::opexpr_binary;
-use crate::ile::pg::pg_free;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::u64_ptr;
-
-use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
-
-use super::keys_src::*;
 use crate::abi::consts::{
     PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_RESULT,
 };
+use crate::guard::opt_slice;
+use crate::hooks::pg_op;
+use crate::ile::leaf;
+use crate::ile::pg::{
+    TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, index_opt_keys, list_len,
+    list_nth, node_tag, nodes_equal, opexpr_binary, pg_free, ptr_u64, u64_ptr,
+};
+use crate::ile_pg_entry;
+use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
+use sift_host::SiftError;
 /* ---- 2. unique_key ---- */
-
 pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
     native::notnull_bool(u64::from(relid), att as i64 as u64)
 }
-
 pub unsafe extern "C" fn sift_agg_att_not_null(relid: u32, att: c_int) -> bool {
     ile_pg_entry!(false, { att_not_null_impl(relid, att) })
 }
-
 pub unsafe extern "C" fn sift_agg_var_nonnull(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
@@ -89,7 +68,6 @@ pub unsafe extern "C" fn sift_agg_var_nonnull(
         Ok(false)
     })
 }
-
 fn ukey_is(
     key: &CSiftAggKey,
     varno: u32,
@@ -120,7 +98,6 @@ fn ukey_is(
         && pg_op(25, u64::from(key.opno), u64::from(opf), 14)? as i32 == BTEQUAL_STRATEGY_NUMBER
         && (coll == 0 || key.collid == coll || pg_op(25, u64::from(key.collid), 0, 15)? != 0))
 }
-
 pub fn unique_index_on(
     relid: u32,
     varno: u32,
@@ -159,7 +136,6 @@ pub fn unique_index_on(
             }
             let nulls_not_dist = (fl & 16) != 0;
             let indrelid = im[7] as u32;
-            // SAFETY: `indkey`, `rd_opfamily`, `rd_indcollation` hold `nkeyatts` entries.
             let (ik, opfs, colls) = unsafe {
                 let n = nkeyatts as usize;
                 (
@@ -206,7 +182,6 @@ pub fn unique_index_on(
     leaf::close_table(rel, ACCESS_SHARE_LOCK as u64)?;
     Ok(found)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unique_key(
     relid: u32,
@@ -217,7 +192,6 @@ pub unsafe extern "C" fn sift_agg_unique_key(
 ) -> bool {
     ile_pg_entry!(false, {
         let tot = (nkey.max(0) + nord.max(0)) as usize;
-        // SAFETY: `keys` holds `nkey + nord` entries.
         let ks = unsafe { opt_slice(keys, tot) };
         unique_index_on(
             relid,
@@ -230,7 +204,6 @@ pub unsafe extern "C" fn sift_agg_unique_key(
         )
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u32) -> bool {
     ile_pg_entry!(false, {
@@ -244,7 +217,6 @@ pub unsafe extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u3
         unique_index_on(relid, 1, 1, 0, &k, ptr::null(), 1)
     })
 }
-
 pub unsafe extern "C" fn sift_agg_unique_key_under(
     relid: u32,
     varno: u32,
@@ -254,7 +226,6 @@ pub unsafe extern "C" fn sift_agg_unique_key_under(
 ) -> bool {
     ile_pg_entry!(false, {
         let nk = (nkey.max(0) as usize).min(SIFT_AGG_UNIQUE_KEYS);
-        // SAFETY: `keys` holds `nk` entries.
         let mut all = unsafe { opt_slice(keys, nk) }.to_vec();
         for i in 0..list_len(quals.cast())? {
             let op = list_nth(quals.cast(), i)?;
@@ -295,7 +266,6 @@ pub unsafe extern "C" fn sift_agg_unique_key_under(
         )
     })
 }
-
 pub fn rel_unique_on_impl(rel: *const c_void, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
     let rw = native::rel_info_raw(rel as *mut _)?;
     let relid = rw[0] as u32;
@@ -348,7 +318,6 @@ pub fn rel_unique_on_impl(rel: *const c_void, keys: &[CSiftAggKey]) -> Result<bo
         }
         let nnd = (fl & 8) != 0;
         let ix_rel_id = native::rel_info_raw((iw[6]) as *mut _)?[0] as u32;
-        // SAFETY: `opfamily`, `indexcollations`, `indexkeys` (`int *`) hold `nk` entries.
         let (opfs, colls, iks) = unsafe {
             (
                 opt_slice(u64_ptr::<u32>(iw[4]), nk),
@@ -356,8 +325,7 @@ pub fn rel_unique_on_impl(rel: *const c_void, keys: &[CSiftAggKey]) -> Result<bo
                 index_opt_keys(iw[7], nk),
             )
         };
-        let mut ec_idx = 0i32;
-        let mut all_ok = true;
+        let (mut ec_idx, mut all_ok) = (0i32, true);
         for k in 0..nk {
             let att = iks[k] as i16;
             let e = if att == 0 {
@@ -404,19 +372,16 @@ pub fn rel_unique_on_impl(rel: *const c_void, keys: &[CSiftAggKey]) -> Result<bo
     }
     Ok(false)
 }
-
 pub unsafe extern "C" fn sift_agg_rel_unique_on(
     rel: *const c_void,
     n: c_int,
     keys: *const CSiftAggKey,
 ) -> bool {
     ile_pg_entry!(false, {
-        // SAFETY: `keys` holds `n` entries.
         let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
         rel_unique_on_impl(rel, ks)
     })
 }
-
 pub fn query_one_row_at_most_impl(q: *const c_void) -> Result<bool, SiftError> {
     let fl = pg_op(21, ptr_u64(q), 0, 9)?;
     if ((fl >> 9) & 1) != 0
@@ -504,11 +469,6 @@ pub fn query_one_row_at_most_impl(q: *const c_void) -> Result<bool, SiftError> {
             INDEX_MAX_KEYS as i32,
         )?)
 }
-
-pub unsafe fn sift_agg_query_one_row_at_most(q: *const c_void) -> bool {
-    ile_pg_entry!(false, { query_one_row_at_most_impl(q) })
-}
-
 pub unsafe extern "C" fn sift_agg_rel_unique_in_bound(
     rel: *const c_void,
     max_rows: *mut u32,
@@ -519,8 +479,7 @@ pub unsafe extern "C" fn sift_agg_rel_unique_in_bound(
         if br.is_null() || ixs.is_null() {
             return Ok(false);
         }
-        let mut ustate = 0i32;
-        let mut found = false;
+        let (mut ustate, mut found) = (0i32, false);
         let mut best = u32::MAX;
         for i in 0..list_len(br)? {
             let cl = u64_ptr::<c_void>(
@@ -577,7 +536,6 @@ pub unsafe extern "C" fn sift_agg_rel_unique_in_bound(
             found = true;
         }
         if found {
-            // SAFETY: `max_rows` checked non-null above.
             unsafe { *max_rows = best };
         }
         Ok(found)

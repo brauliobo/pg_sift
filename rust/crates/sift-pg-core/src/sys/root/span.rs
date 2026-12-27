@@ -1,13 +1,6 @@
-//! Portable span bounds-failure message formatter backing `sift_span_fail` (replacing `src/core/span.c`).
-
 use core::ffi::{CStr, c_char};
 use core::fmt::Write;
 use core::ptr;
-
-/// Formats the corruption message for `sift_span_fail` into `out[0..cap]`.
-///
-/// # Safety
-/// `what` must be null or a NUL-terminated C string; `out` must be writable for `cap` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_span_fail_msg(
     what: *const c_char,
@@ -16,7 +9,6 @@ pub unsafe extern "C" fn sift_rs_span_fail_msg(
     out: *mut c_char,
     cap: usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() || cap == 0 {
             return;
@@ -33,7 +25,6 @@ pub unsafe extern "C" fn sift_rs_span_fail_msg(
         );
         let bytes = msg.as_bytes();
         let copy_len = bytes.len().min(cap - 1);
-
         ptr::copy_nonoverlapping(bytes.as_ptr(), out.cast::<u8>(), copy_len);
         *out.add(copy_len) = 0;
     }

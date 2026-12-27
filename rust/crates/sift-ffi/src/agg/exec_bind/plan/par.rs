@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanParHooks;
-
 pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     par_arena_full: crate::agg::plan::par::compute::par_arena_full,
@@ -24,8 +21,9 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_star_sel: crate::agg::plan::par::compute::sift_rs_par_star_sel,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_rs_par_star_slice: |a0, a1, a2, a3, a4, a5, a6| unsafe { crate::agg::plan::par::compute::sift_rs_par_star_slice(a0, a1.cast(), a2, a3, a4, a5, a6) },
+    sift_rs_par_star_slice: |a0, a1, a2, a3, a4, a5, a6| unsafe {
+        crate::agg::plan::par::compute::sift_rs_par_star_slice(a0, a1.cast(), a2, a3, a4, a5, a6)
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_pin_arenas_fit: crate::agg::plan::par::compute::sift_rs_pin_arenas_fit,
     #[cfg(feature = "host-pg")]
@@ -55,7 +53,8 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_gather_rows: crate::agg::plan::par::path_cost::sift_rs_par_gather_rows,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_granule_worker_budget: crate::agg::plan::par::path_cost::sift_rs_par_granule_worker_budget,
+    sift_rs_par_granule_worker_budget:
+        crate::agg::plan::par::path_cost::sift_rs_par_granule_worker_budget,
     #[cfg(feature = "host-pg")]
     sift_rs_par_parallel_ms: crate::agg::plan::par::path_cost::sift_rs_par_parallel_ms,
     #[cfg(feature = "host-pg")]

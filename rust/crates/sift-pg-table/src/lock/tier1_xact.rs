@@ -1,10 +1,3 @@
-//! Transaction, subtransaction, and 2PC lifecycle callbacks for tier-1 row locks.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_table_f2::lock::RowLockEntry;
-
 use crate::common::CSiftTouched;
 use crate::common::{
     SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
@@ -29,19 +22,20 @@ use crate::lock::tier1_settle::{
     sift_touched_count, sift_touched_promote, sift_touched_remove, sift_touched_reset,
     sift_touched_sub_close, sift_touched_sub_first, spill_settle_cb, stripe_unlock, tier1_ready,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_table_f2::lock::RowLockEntry;
 unsafe extern "C" fn spill_prepare_cb(recs: *const CSiftTouched, n: u32, _arg: *mut c_void) {
-    if recs.is_null() || n == 0 {
-        return;
-    }
-    // SAFETY: `recs` has `n` valid entries.
-    let slice = unsafe { core::slice::from_raw_parts(recs, n as usize) };
-    for r in slice {
-        // SAFETY: prepares 2PC tuple lock for row `r`.
-        unsafe { sift_lock_2pc_prepare_row(r) };
+    unsafe {
+        if recs.is_null() || n == 0 {
+            return;
+        }
+        let slice = core::slice::from_raw_parts(recs, n as usize);
+        for r in slice {
+            sift_lock_2pc_prepare_row(r);
+        }
     }
 }
-
 pub unsafe fn sweep_all(
     fn_cb: unsafe extern "C" fn(*mut RowLockEntry, *mut c_void) -> bool,
     arg: *mut c_void,
@@ -51,7 +45,6 @@ pub unsafe fn sweep_all(
         return;
     }
     for si in 0..(SIFT_ROWLOCK_PARTITIONS as c_int) {
-        // SAFETY: checks empty fast-path, else locks and sweeps stripe.
         unsafe {
             if sift_r3_t1_stripe_empty(rows, si) {
                 continue;
@@ -62,16 +55,13 @@ pub unsafe fn sweep_all(
         }
     }
 }
-
 unsafe extern "C" fn retag_holder_cb(t: *const CSiftTouched, parent: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rows = ROWS_TBL.get();
         if rows.is_null() || t.is_null() {
             return;
         }
         let tr = &*t;
-
         let si = sift_r3_t1_stripe_of(&tr.key);
         sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
         let e = sift_rowlock_find(rows, si, &tr.key);
@@ -103,13 +93,7 @@ unsafe extern "C" fn retag_holder_cb(t: *const CSiftTouched, parent: u32) {
         stripe_unlock(rows, si);
     }
 }
-
-/// Transaction callback for tier-1 row locks (`sift_tbl_rowlock_xact_callback`).
-///
-/// # Safety
-/// Called by PostgreSQL transaction manager.
 pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let commit = event == XACT_EVENT_COMMIT || event == XACT_EVENT_PARALLEL_COMMIT;
         let rows = ROWS_TBL.get();
@@ -218,18 +202,12 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
         sift_esc_xact_end(event);
     }
 }
-
-/// Subtransaction callback for tier-1 row locks.
-///
-/// # Safety
-/// Called by PostgreSQL subtransaction manager.
 pub unsafe extern "C" fn sift_tbl_rowlock_subxact_cb(
     event: c_int,
     mysubid: u32,
     parentsubid: u32,
     _arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
             return;
@@ -243,7 +221,6 @@ pub unsafe extern "C" fn sift_tbl_rowlock_subxact_cb(
                 if i < 0 {
                     break;
                 }
-
                 let t = sift_touched_at(i as u32);
                 let _ = sift_touched_remove(i as u32);
                 if !rows.is_null() {

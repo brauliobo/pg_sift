@@ -1,16 +1,12 @@
 use super::*;
 use crate::common::host_out;
 use sift_pg_base::host_result;
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_read(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     vec: *mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let lane_n: u32 = host_out(0, |output, err| {
@@ -26,9 +22,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
         };
         if idx_is_wide(r, leaf) {
             let w = &*wide_unit(r, leaf)?;
-            let m = w.n as usize;
-            let codes = buf.data as *mut u32;
-
+            let (m, codes) = (w.n as usize, buf.data as *mut u32);
             ptr::copy_nonoverlapping(w.codes, codes, m);
             ptr::copy_nonoverlapping(w.isnull, buf.isnull, m);
             ptr::write_bytes(codes.add(m), 0, SIFT_SRC_PAD);
@@ -46,7 +40,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
             let read_res = srcsel_read_impl(&r.sel, &r.unit, leaf, &mut v);
             sift_col_unit_lazy_dict(&r.unit, false);
             read_res?;
-
             srcsel_fill_impl(
                 &r.sel,
                 &*(*r.lay).leaf.add(idx),
@@ -69,9 +62,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_dict_match(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -81,7 +71,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_dict_match(
     lut: *mut u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         host_result!(sift_rs_col_unit_dict_match(
             &(*(impl_ptr as *const SiftF1IdxC)).unit,
@@ -94,9 +83,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_dict_match(
     }?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
     impl_ptr: *mut c_void,
@@ -109,7 +95,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
     left: *mut bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         if r.sel.compact {
@@ -123,16 +108,11 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
             *out = false;
             return Ok(());
         }
-
         *left = sift_srcsel_rows_left(bits, (*unit).nrow as u32);
         *out = true;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
     impl_ptr: *mut c_void,
@@ -143,28 +123,21 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
     known: *mut bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         let l = &*(*r.lay).leaf.add(leaf as usize);
         let k =
             srcsel_filter_types_impl(&r.sel, r.cs, &r.unit, leaf, l.typid, l.astext, types, bits)?;
-
         *known = k;
         *out = sift_srcsel_rows_left(bits, (*unit).nrow as u32);
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_unit_rows(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let res = if r.sel.compact {
@@ -176,21 +149,16 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_rows(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_zone(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     z: *mut SiftSrcZoneC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         let mut cz: SiftColZoneC = core::mem::zeroed();
         host_result!(sift_rs_col_zone(&r.unit, leaf, &mut cz))?;
-
         *z = SiftSrcZoneC {
             min: cz.min,
             max: cz.max,
@@ -198,13 +166,9 @@ pub(crate) unsafe fn sift_rs_f1_idx_zone(
             nnull: cz.nnull,
             inexact: cz.has_ovf || cz.inline_vals || r.unit.in_wbuf,
         };
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_unit_head(
     impl_ptr: *mut c_void,
@@ -215,7 +179,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_head(
     out_ent: *mut SiftCHeadEntC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         let ok = if r.sel.compact {
@@ -227,9 +190,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_head(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -237,7 +197,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
     agg: *mut SiftSrcUnitAggC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         let def = &*crate::scan::source::ops::sift_col_def(r.cs.cast(), leaf);
@@ -246,9 +205,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
         Ok(())
     }
 }
-
 fn unit_cx(r: &mut SiftF1IdxC) -> Result<*mut HostMemCtx, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if r.hcx.is_null() {
             sift_pg_base::host_result!(allocset_create(
@@ -261,9 +218,6 @@ fn unit_cx(r: &mut SiftF1IdxC) -> Result<*mut HostMemCtx, SiftError> {
         Ok(r.hcx)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -272,7 +226,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
     h: *mut SiftSrcHistC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let hcx = unit_cx(r)?;
@@ -292,9 +245,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_unit_rollup(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -303,7 +253,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_rollup(
     out_r: *mut SiftSrcRollupC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let hcx = unit_cx(r)?;
@@ -321,47 +270,33 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_rollup(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_split(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `impl_ptr` is valid.
-    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-    // SAFETY: `r.cs`, `r.unit` are valid.
-    unsafe { col_unit_split_try(r.cs, &r.unit) }
+    unsafe {
+        let r = &*(impl_ptr as *const SiftF1IdxC);
+        col_unit_split_try(r.cs, &r.unit)
+    }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_unit_except(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_col_unit_except(&raw mut (*(impl_ptr as *mut SiftF1IdxC)).unit, leaf, out) }?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_unit_keeps_except(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_col_unit_keeps_except(&(*(impl_ptr as *const SiftF1IdxC)).unit, leaf, out) }?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_unit_presence(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -369,7 +304,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_presence(
     p: *mut SiftSrcPresenceC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let hcx = unit_cx(r)?;
@@ -378,9 +312,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_presence(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_unit_hll(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -388,13 +319,9 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_hll(
     blob: *mut *const u8,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_col_unit_hll(&(*(impl_ptr as *const SiftF1IdxC)).unit, leaf, blob, out) }?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_unit_bridge(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -402,7 +329,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_bridge(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        // SAFETY: caller provides valid pointers.
         sift_pg_base::host_result!(col_unit_bridge_may_try(
             &(*(impl_ptr as *const SiftF1IdxC)).unit,
             bridge,
@@ -411,9 +337,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_bridge(
     }?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -423,7 +346,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
     rows: *mut u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         if r.sel.compact {
@@ -434,9 +356,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -444,7 +363,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
     rows: *mut u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         if r.sel.compact {
@@ -455,9 +373,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
     impl_ptr: *mut c_void,
@@ -469,14 +384,12 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
     read: *mut *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         if r.sel.compact {
             *out = false;
             return Ok(());
         }
-
         sift_pg_base::host_result!(sift_rs_col_unit_seg_range(
             &r.unit,
             leaf,
@@ -489,9 +402,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_seg_hist(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
@@ -499,7 +409,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_hist(
     h: *mut SiftSrcHistC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         let ok = if r.sel.compact {

@@ -1,12 +1,8 @@
-//! Ranked search driver, parallel merge callbacks, adaptive `k` growth, and C-ABI exports.
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::topk::{
+    RANK_FAST_GROWTH_K, RANK_INITIAL_K, STAT_FLOOR_SEARCHES, STAT_TAIL_SETTLED, STAT_TAIL_WIDENED,
+    TopKStorage, hot_take, rank_budget, rank_fits, rank_spill_end_rs, rank_spill_head,
+    rank_unit_stg, rank_units_rs, rank_wbuf_rs, tie_add, tie_spill,
+};
 use crate::eval_abi::{eval_call_verify, sift_key_from_tid, sift_key_to_tid};
 use crate::host::{check_interrupts, pg_mcxt_reset, pg_mcxt_switch, pg_pfree};
 use crate::kernels::{SiftHit, sift_kern_topk_sort, sift_kern_topk_theta};
@@ -20,14 +16,12 @@ use crate::rank_abi::{
 use crate::rank_bounds::rank_widen_rs;
 use crate::rank_stream::{rank_par_seg_plan_rs, unit_stream_open_range_rs};
 use crate::seg_abi::CItemPointerData;
+use crate::status::status_ok;
 use crate::tail::{sift_plan_remember_theta, sift_rs_r3_plan_tail_settled};
-
-use super::topk::{
-    RANK_FAST_GROWTH_K, RANK_INITIAL_K, STAT_FLOOR_SEARCHES, STAT_TAIL_SETTLED, STAT_TAIL_WIDENED,
-    TopKStorage, hot_take, rank_budget, rank_fits, rank_spill_end_rs, rank_spill_head,
-    rank_unit_stg, rank_units_rs, rank_wbuf_rs, tie_add, tie_spill,
-};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 struct ParMergeCtx {
     r: *mut Ranker,
     out: *mut c_void,
@@ -37,22 +31,17 @@ struct ParMergeCtx {
     err: *mut SiftErrBuf,
     status: SiftStatus,
 }
-
 unsafe extern "C" fn par_spill_next_cb(
     arg: *mut c_void,
     buf: *mut CSiftParHit,
     max: c_int,
 ) -> c_int {
-    // SAFETY: `arg` points to `ParMergeCtx`.
     unsafe {
         let ctx = &mut *arg.cast::<ParMergeCtx>();
         let r = &mut *ctx.r;
         let mut n: c_int = 0;
         while n < max {
-            let mut key = 0u64;
-            let mut root = 0u64;
-            let mut score = 0.0f32;
-            let mut ok = false;
+            let (mut key, mut root, mut score, mut ok) = (0u64, 0u64, 0.0f32, false);
             let st = rank_hitspill_next_pair(
                 r.spill,
                 &raw mut key,
@@ -78,9 +67,7 @@ unsafe extern "C" fn par_spill_next_cb(
         n
     }
 }
-
 unsafe extern "C" fn par_merge_emit_cb(arg: *mut c_void, h: *const CSiftParHit) -> bool {
-    // SAFETY: `arg` points to `ParMergeCtx`.
     unsafe {
         let ctx = &mut *arg.cast::<ParMergeCtx>();
         let r = &mut *ctx.r;
@@ -100,9 +87,7 @@ unsafe extern "C" fn par_merge_emit_cb(arg: *mut c_void, h: *const CSiftParHit) 
         true
     }
 }
-
 unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `r.plan` is valid.
     unsafe {
         let shared = !r.par.is_null() && !r.searched;
         r.hot.clear();
@@ -169,9 +154,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                     }
                 }
             } else if !(*r.plan).complement {
-                let mut lo = 0i64;
-                let mut hi = 0i64;
-                let mut reachable = true;
+                let (mut lo, mut hi, mut reachable) = (0i64, 0i64, true);
                 while reachable
                     && crate::par_api::sift_par_next_units(
                         r.par.cast(),
@@ -213,7 +196,6 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
         }
         r.spill_all = !shared && !r.spill.is_null() && stg.tk.k == i64::MAX;
         r.complete = r.ties || r.spill_all || stg.tk.n < r.big_k;
-        // Close deferred ties
         let lazy_list = core::mem::take(&mut stg.lazy);
         for c in lazy_list {
             if stg.tk.n != stg.tk.k {
@@ -400,8 +382,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                 r.hit.clear();
                 r.complete = r.ties || r.nhit < r.big_k;
             } else {
-                let mut n = 0i64;
-                let mut all_p = ptr::null_mut();
+                let (mut n, mut all_p) = (0i64, ptr::null_mut());
                 status_ok(crate::par_api::par_collect_status(
                     r.par.cast(),
                     &raw mut n,
@@ -456,15 +437,12 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
     }
     Ok(())
 }
-
 unsafe fn rank_search_rs(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `r.plan` is valid.
     unsafe {
         (*r.plan).stats.searches += 1;
         rank_search_once(r, err)?;
         if r.deferred {
-            let mut settled = false;
-            let theta = (*r.plan).stats.theta;
+            let (mut settled, theta) = (false, (*r.plan).stats.theta);
             status_ok(sift_rs_r3_plan_tail_settled(
                 r.plan,
                 theta,
@@ -491,7 +469,6 @@ unsafe fn rank_search_rs(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), Sif
     }
     Ok(())
 }
-
 unsafe fn rank_ensure(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     if !r.searched {
         r.big_k = if r.k > 0 { r.k } else { i64::MAX };
@@ -509,20 +486,13 @@ unsafe fn rank_ensure(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftSt
     } else {
         return Ok(());
     }
-    // SAFETY: forwarded to `rank_search_rs`.
     unsafe { rank_search_rs(r, err) }
 }
-
 /* ---- Direct infallible C-ABI exports ---- */
-
 pub fn sift_rank_next_k(k: i64) -> i64 {
     k * if k < RANK_FAST_GROWTH_K { 16 } else { 4 }
 }
-
-/// # Safety
-/// `r` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_rank_reopen(r: *mut Ranker) {
-    // SAFETY: caller provides valid `r`.
     unsafe {
         let rk = &mut *r;
         if !rk.ties || rk.spill_all {
@@ -533,11 +503,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_reopen(r: *mut Ranker) {
         rk.big_k = rk.big_k.max(rk.nhit);
     }
 }
-
-/// # Safety
-/// `r` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_rank_feedback(r: *mut Ranker, read: i64, kept: i64, want: i64) {
-    // SAFETY: caller provides valid `r`.
     unsafe {
         let rk = &mut *r;
         rk.dropping = true;
@@ -546,17 +512,12 @@ pub unsafe extern "C" fn sift_rs_r3_rank_feedback(r: *mut Ranker, read: i64, kep
         rk.fb_want = want;
     }
 }
-
 /* ---- Fallible C-ABI entrypoints ---- */
-
-/// # Safety
-/// `r` and `tid` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_rank_dead_tid(
     r: *mut Ranker,
     tid: *mut CItemPointerData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r` and `tid` are valid.
     unsafe {
         let rk = &*r;
         let key = sift_key_from_tid(*tid);
@@ -580,9 +541,6 @@ pub unsafe extern "C" fn sift_rs_r3_rank_dead_tid(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `r`, `tid`, `score`, `out_ok` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_rank_next(
     r: *mut Ranker,
     tid: *mut CItemPointerData,
@@ -590,7 +548,6 @@ pub unsafe extern "C" fn sift_rs_r3_rank_next(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let rk = &mut *r;
         if let Err(st) = rank_ensure(rk, err) {
@@ -621,15 +578,11 @@ pub unsafe extern "C" fn sift_rs_r3_rank_next(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `r` and `out_score` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_rank_max_score(
     r: *mut Ranker,
     out_score: *mut f32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let rk = &mut *r;
         if let Err(st) = rank_ensure(rk, err) {

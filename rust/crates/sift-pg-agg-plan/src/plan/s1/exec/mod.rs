@@ -1,103 +1,68 @@
-//! `s1_exec` leaf ops (`1..=7, 20, 22, 23`) over `ap_host`.
-
 use crate::hooks::{sift_agg_pct_cont_of, sift_agg_pct_disc_of};
 use crate::plan::host::inlines::{pack, read_fields};
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
+use crate::plan::host::{invoke, operations, pg};
 #[cfg(feature = "host-pg")]
 pub mod star_lazy;
 #[cfg(feature = "host-pg")]
 pub mod star_leaves;
-
-use core::ffi::{CStr, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{op_e, p2u, u2p};
+use crate::hooks::{
+    agg_osa_takes, sift_agg_pipe_finish, sift_approx_fold_vec_row, sift_approx_vec_ok,
+    sift_mem_init, sift_mem_release_os, sift_mem_trim_os, sift_mem_used, sift_store_ops_for_oid,
+};
+use crate::ile::keys_src::sift_agg_source_enter;
+use crate::ile::util::sift_agg_rel_open;
+use crate::plan::bridge::shells::{
+    sift_star_dim_finish, sift_star_dim_free, sift_star_intersect_empty, sift_star_intersect_pushes,
+};
+use crate::plan::bridge::shells_spill::{
+    sift_star_radix_fit, sift_star_radix_free, sift_star_radix_load, sift_star_radix_new,
+    sift_star_radix_put, sift_star_radix_spill_dim, sift_star_radix_stream_nulls,
+};
+use crate::plan::dim::cache::sift_dimcache_stamped;
+use crate::plan::dim::keyed_open::{sift_dimcache_keyed_close, sift_dimcache_keyed_open};
+use crate::plan::dim::plan::{
+    sift_dimcache_find, sift_dimcache_keep, sift_dimcache_read_cx, sift_dimcache_try,
+};
+use crate::plan::expr::lower::{
+    sift_agg_input_add_value, sift_agg_input_bind, sift_agg_input_init_rel,
+    sift_agg_input_init_table,
+};
+use crate::plan::fuse::exec_safety::{agg_lookup_skip_unsafe, sift_agg_subplan_is_quiet};
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_ptr, node_tags, read,
 };
-use crate::plan::host::fields::*;
-use crate::plan::s1::host::S1Io;
-
-use crate::hooks::agg_osa_takes;
-use crate::hooks::sift_agg_pipe_finish;
-use crate::hooks::sift_approx_fold_vec_row;
-use crate::hooks::sift_approx_vec_ok;
-use crate::hooks::sift_mem_init;
-use crate::hooks::sift_mem_release_os;
-use crate::hooks::sift_mem_trim_os;
-use crate::hooks::sift_mem_used;
-use crate::hooks::sift_store_ops_for_oid;
-use crate::ile::keys_src::sift_agg_source_enter;
-use crate::ile::util::sift_agg_rel_open;
-use crate::plan::bridge::shells::sift_star_dim_finish;
-use crate::plan::bridge::shells::sift_star_dim_free;
-use crate::plan::bridge::shells::sift_star_intersect_empty;
-use crate::plan::bridge::shells::sift_star_intersect_pushes;
-use crate::plan::bridge::shells_spill::sift_star_radix_fit;
-use crate::plan::bridge::shells_spill::sift_star_radix_free;
-use crate::plan::bridge::shells_spill::sift_star_radix_load;
-use crate::plan::bridge::shells_spill::sift_star_radix_new;
-use crate::plan::bridge::shells_spill::sift_star_radix_put;
-use crate::plan::bridge::shells_spill::sift_star_radix_spill_dim;
-use crate::plan::bridge::shells_spill::sift_star_radix_stream_nulls;
-use crate::plan::dim::cache::sift_dimcache_stamped;
-use crate::plan::dim::keyed_open::sift_dimcache_keyed_close;
-use crate::plan::dim::keyed_open::sift_dimcache_keyed_open;
-use crate::plan::dim::plan::sift_dimcache_find;
-use crate::plan::dim::plan::sift_dimcache_keep;
-use crate::plan::dim::plan::sift_dimcache_read_cx;
-use crate::plan::dim::plan::sift_dimcache_try;
-use crate::plan::expr::lower::sift_agg_input_add_value;
-use crate::plan::expr::lower::sift_agg_input_bind;
-use crate::plan::expr::lower::sift_agg_input_init_rel;
-use crate::plan::expr::lower::sift_agg_input_init_table;
-use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
-use crate::plan::fuse::exec_safety::sift_agg_subplan_is_quiet;
-use crate::plan::join::lookup_found::sift_agg_found_flat_map;
-use crate::plan::join::lookup_found::sift_agg_found_open;
-use crate::plan::join::lookup_found::sift_agg_found_serves;
-use crate::plan::join::shared_dim::sift_agg_shared_dim_abort;
-use crate::plan::join::shared_dim::sift_agg_shared_dim_cx;
-use crate::plan::join::shared_dim::sift_agg_shared_dim_open;
-use crate::plan::join::shared_dim::sift_agg_shared_dim_publish;
-use crate::plan::node::datum::sift_agg_native_datum;
-use crate::plan::node::datum::sift_agg_numeric_nan;
-use crate::plan::node::datum::vec_datum_res;
-use crate::plan::order::bsort::sift_bsort_end;
-use crate::plan::order::bsort_cursor::sift_bsort_finish;
-use crate::plan::order::bsort_cursor::sift_bsort_get_slot;
-use crate::plan::order::bsort_cursor::sift_bsort_put_raw;
-use crate::plan::order::bsort_cursor::sift_bsort_put_slot;
-use crate::plan::order::bsort_cursor::sift_bsort_skip;
-use crate::plan::order::osa::agg_mode_finish;
-use crate::plan::order::osa::agg_mode_free;
-use crate::plan::order::osa::agg_mode_new;
-use crate::plan::order::osa::agg_mode_take;
-use crate::plan::order::osa::agg_osa_hold;
-use crate::plan::order::osa::agg_osa_put;
-use crate::plan::order::osa::agg_osa_release;
-use crate::plan::order::osa::agg_osa_take;
-use crate::plan::pb::exports::join::sift_agg_step_open;
-use crate::plan::pb::exports::join::sift_star_lazy_match_const_col;
-use crate::plan::pb::exports::join::sift_star_lazy_match_index_keys_at;
-use crate::plan::pb::exports::join::sift_star_lazy_resolve_ios_var;
-use crate::plan::pb::exports::join::sift_star_lazy_rewrite_ios_expr;
-use crate::plan::pb::exports::join::sift_star_lazy_set_index;
-use crate::plan::scope::scan_shell::sift_star_read_of;
-use crate::plan::scope::scan_shell::sift_star_shape_of;
-use crate::plan::scope::scan_shell::sift_star_take_row;
-use crate::plan::star::exec::sift_star_dim_add;
-use crate::plan::star::exec::sift_star_dim_add_key;
-
 use crate::plan::host::externs::sift_ap_s1_cb;
-
+use crate::plan::host::fields::*;
+use crate::plan::join::lookup_found::{
+    sift_agg_found_flat_map, sift_agg_found_open, sift_agg_found_serves,
+};
+use crate::plan::join::shared_dim::{
+    sift_agg_shared_dim_abort, sift_agg_shared_dim_cx, sift_agg_shared_dim_open,
+    sift_agg_shared_dim_publish,
+};
+use crate::plan::node::datum::{sift_agg_native_datum, sift_agg_numeric_nan, vec_datum_res};
+use crate::plan::order::bsort::sift_bsort_end;
+use crate::plan::order::bsort_cursor::{
+    sift_bsort_finish, sift_bsort_get_slot, sift_bsort_put_raw, sift_bsort_put_slot,
+    sift_bsort_skip,
+};
+use crate::plan::order::osa::{
+    agg_mode_finish, agg_mode_free, agg_mode_new, agg_mode_take, agg_osa_hold, agg_osa_put,
+    agg_osa_release, agg_osa_take,
+};
+use crate::plan::pb::exports::join::{
+    sift_agg_step_open, sift_star_lazy_match_const_col, sift_star_lazy_match_index_keys_at,
+    sift_star_lazy_resolve_ios_var, sift_star_lazy_rewrite_ios_expr, sift_star_lazy_set_index,
+};
 use crate::plan::s1::exec::star_lazy::star_lazy_leaf;
 use crate::plan::s1::exec::star_leaves::{star_leaves_leaf, star_run_leaf};
-
+use crate::plan::s1::host::S1Io;
+use crate::plan::scope::scan_shell::{sift_star_read_of, sift_star_shape_of, sift_star_take_row};
+use crate::plan::star::exec::{sift_star_dim_add, sift_star_dim_add_key};
+use core::ffi::{CStr, c_void};
+use core::ptr;
+use sift_host::SiftError;
 fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [sub, i1, ..] = io.i;
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -328,7 +293,6 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
     }
 }
-
 pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;
     let [i0, i1, _, _] = io.i;
@@ -401,7 +365,6 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             10 => {
                 let ap = pg::slot_info(u2p(a0), 0)?;
                 let n = ap.natts as usize;
-                // SAFETY: `ap.nulls` is `tts_isnull[natts]`.
                 unsafe { ptr::write_bytes(ap.nulls.cast::<u8>(), 1, n) };
                 Ok(0)
             }
@@ -596,14 +559,12 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         _ => Ok(0),
     }
 }
-
 const AGG_MODE_FIELDS: [u16; 4] = [
     FD_AGGGENAGG_MODE,
     FD_AGGGENAGG_NSID,
     FD_AGGGENAGG_INITVAL,
     FD_AGGGENAGG_DIR,
 ];
-
 fn scan_state(io: &mut S1Io, kind: i64) -> Result<u64, SiftError> {
     let args = SiftApArgs::default().ptrs((u2p(io.a[0]),)).with_i(&[kind]);
     let r = op_e(operations::star_exec, 2, args)?;

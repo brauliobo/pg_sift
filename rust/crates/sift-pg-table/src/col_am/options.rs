@@ -1,20 +1,13 @@
-//! Live C-ABI cutover for `src/col/am/options.c`, backed by `sift-col-am::options`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::format::SIFT_KEY_ORDER_MAX;
-use sift_pg_base::host_result;
-use std::ffi::CString;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_col_am::options::{FORMAT1_ONLY_RELOPTS, SIFT_SUPER_MIN_FAN};
-use sift_col_api::ident_take;
-
 use crate::am::col_opts::CSiftKeyOrderItem;
 use crate::col_am::relopts::COL_RELOPTS;
 use crate::common::{TABLE_ERR_INVALID_PARAM, cstr_str, pg_strdup_in, raise_pg_err};
-pub use sift_pg_col::host::types::CDefPair;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::format::SIFT_KEY_ORDER_MAX;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_col_am::options::{FORMAT1_ONLY_RELOPTS, SIFT_SUPER_MIN_FAN};
+use sift_col_api::ident_take;
+use sift_pg_base::host_result;
 use sift_pg_col::am::index_options::{
     sift_r3_opt_alias_notice_try, sift_r3_opt_apply_aliases, sift_r3_opt_build_reloptions_try,
     sift_r3_opt_check_alter_gate_try, sift_r3_opt_check_syntax_try,
@@ -23,7 +16,8 @@ use sift_pg_col::am::index_options::{
     sift_r3_opt_rel_stored_relopts_try, sift_r3_opt_removed_notice_try,
     sift_r3_opt_return_col_check_try, sift_r3_opt_super_fan_max, sift_r3_opt_untransform_try,
 };
-
+pub use sift_pg_col::host::types::CDefPair;
+use std::ffi::CString;
 fn projection_syntax_check(value: &str) -> Option<&'static str> {
     let bytes = value.as_bytes();
     let mut i = 0;
@@ -55,7 +49,6 @@ fn projection_syntax_check(value: &str) -> Option<&'static str> {
     }
     None
 }
-
 fn row_key_syntax_check(value: &str) -> Result<Option<&'static str>, sift_host::SiftError> {
     let (_, rest) = ident_take(value, ",;")?;
     Ok(if rest.is_empty() {
@@ -64,7 +57,6 @@ fn row_key_syntax_check(value: &str) -> Result<Option<&'static str>, sift_host::
         Some("a single column: a composite key is not supported")
     })
 }
-
 fn return_walk_impl(
     opt: &str,
     r: *mut c_void,
@@ -82,9 +74,8 @@ fn return_walk_impl(
         }
         if !r.is_null() {
             let c_name = CString::new(name_str.as_bytes()).unwrap_or_default();
-            let status: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_opt_return_col_check_try(r, desc, c_name.as_ptr(), output, eb) }
+            let status: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+                sift_r3_opt_return_col_check_try(r, desc, c_name.as_ptr(), output, eb)
             })?;
             if status == 1 {
                 return Ok(Some(format!("\"{name_str}\" is not a column of the index")));
@@ -101,11 +92,6 @@ fn return_walk_impl(
         cur = &rest[1..];
     }
 }
-
-/// Entrypoint for `am_return_walk`.
-///
-/// # Safety
-/// `opt`, `out_err`, and `err` must be valid pointers; `r` and `desc` may be null.
 pub unsafe fn sift_rs_col_am_return_walk(
     opt: *const c_char,
     r: *mut c_void,
@@ -113,152 +99,142 @@ pub unsafe fn sift_rs_col_am_return_walk(
     out_err: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `opt` is a valid C string or null.
-        let s = unsafe { cstr_str(opt) };
-        let res = return_walk_impl(s, r, desc)?;
-        let ptr_out = match res {
-            None => ptr::null(),
-            Some(msg) => pg_strdup_in(ptr::null_mut(), msg.as_bytes())?.cast_const(),
+    unsafe {
+        let _f = || {
+            let s = cstr_str(opt);
+            let res = return_walk_impl(s, r, desc)?;
+            let ptr_out = match res {
+                None => ptr::null(),
+                Some(msg) => pg_strdup_in(ptr::null_mut(), msg.as_bytes())?.cast_const(),
+            };
+            *out_err = ptr_out;
+            Ok(())
         };
-        // SAFETY: caller provides writable `out_err`.
-        unsafe { *out_err = ptr_out };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Entrypoint for `sift_col_option_error`.
-///
-/// # Safety
-/// All string pointers and `err` must be valid.
 pub unsafe fn sift_rs_col_option_error(
     option: *const c_char,
     value: *const c_char,
     reason: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: valid C strings or null.
-        let (opt, val, why) = unsafe { (cstr_str(option), cstr_str(value), cstr_str(reason)) };
-        Err(raise_pg_err(
-            TABLE_ERR_INVALID_PARAM,
-            &format!("invalid {opt} option \"{val}\": {why}"),
-            None,
-            None,
-        ))
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let (opt, val, why) = (cstr_str(option), cstr_str(value), cstr_str(reason));
+            Err(raise_pg_err(
+                TABLE_ERR_INVALID_PARAM,
+                &format!("invalid {opt} option \"{val}\": {why}"),
+                None,
+                None,
+            ))
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Unified validator entrypoint for all `sift_col_validate_*` reloption validators.
-///
-/// # Safety
-/// `value` may be null or a valid C string; `err` must be writable.
 pub unsafe fn sift_rs_col_validate_opt(
     validator_id: c_int,
     value: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let opt_name = match validator_id {
-        1 => "compression",
-        2 => "key_columns",
-        3 => "preagg",
-        4 => "rollup",
-        5 => "rollup_dims",
-        6 => "rollup_leaves",
-        7 => "rollup_columns",
-        8 => "calendar_columns",
-        9 => "return_columns",
-        10 => "order_array_group",
-        11 => "order_layout",
-        12 => "order_array_columns",
-        13 => "hll_columns",
-        14 => "sketches",
-        15 => "paths",
-        16 => "time_slice",
-        17 => "buckets",
-        18 => "count_columns",
-        19 => "point_tid_columns",
-        20 => "track_changes",
-        21 => "skip_index",
-        22 => "connect",
-        23 => "scope",
-        24 => "projection",
-        25 => "key_order",
-        _ => "option",
-    };
-    if (validator_id == 2 || validator_id == 14 || validator_id == 15) && value.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `value` is a valid C string (null handled above).
-    let val_str = unsafe { cstr_str(value) };
-    if validator_id == 9 {
-        if let Some(reason) = return_walk_impl(val_str, ptr::null_mut(), ptr::null_mut())? {
-            return Err(raise_pg_err(
-                TABLE_ERR_INVALID_PARAM,
-                &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
-                None,
-                None,
-            ));
-        }
-        return Ok(());
-    }
-    if validator_id == 20 {
-        if let Some(reason) = row_key_syntax_check(val_str)? {
-            return Err(raise_pg_err(
-                TABLE_ERR_INVALID_PARAM,
-                &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
-                None,
-                None,
-            ));
-        }
-        return Ok(());
-    }
-    if validator_id == 24 {
-        if let Some(reason) = projection_syntax_check(val_str) {
-            return Err(raise_pg_err(
-                TABLE_ERR_INVALID_PARAM,
-                &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
-                None,
-                None,
-            ));
-        }
-        return Ok(());
-    }
-    if validator_id == 25 {
-        if val_str.is_empty() || val_str == "off" || val_str == "auto" {
+    unsafe {
+        let opt_name = match validator_id {
+            1 => "compression",
+            2 => "key_columns",
+            3 => "preagg",
+            4 => "rollup",
+            5 => "rollup_dims",
+            6 => "rollup_leaves",
+            7 => "rollup_columns",
+            8 => "calendar_columns",
+            9 => "return_columns",
+            10 => "order_array_group",
+            11 => "order_layout",
+            12 => "order_array_columns",
+            13 => "hll_columns",
+            14 => "sketches",
+            15 => "paths",
+            16 => "time_slice",
+            17 => "buckets",
+            18 => "count_columns",
+            19 => "point_tid_columns",
+            20 => "track_changes",
+            21 => "skip_index",
+            22 => "connect",
+            23 => "scope",
+            24 => "projection",
+            25 => "key_order",
+            _ => "option",
+        };
+        if (validator_id == 2 || validator_id == 14 || validator_id == 15) && value.is_null() {
             return Ok(());
         }
-        let sub = val_str.strip_prefix("auto:").unwrap_or(val_str);
-        let (_, _, syn_err) = parse_key_order_sub(sub)?;
-        check_opt_syntax_err(syn_err, opt_name, val_str)?;
-        return Ok(());
-    }
-    if validator_id == 15 {
-        if val_str.is_empty() || val_str == "auto" {
+        let val_str = cstr_str(value);
+        if validator_id == 9 {
+            if let Some(reason) = return_walk_impl(val_str, ptr::null_mut(), ptr::null_mut())? {
+                return Err(raise_pg_err(
+                    TABLE_ERR_INVALID_PARAM,
+                    &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
+                    None,
+                    None,
+                ));
+            }
             return Ok(());
         }
-        if let Some(rest) = val_str.strip_prefix("auto:")
-            && rest.trim_start_matches(' ').is_empty()
+        if validator_id == 20 {
+            if let Some(reason) = row_key_syntax_check(val_str)? {
+                return Err(raise_pg_err(
+                    TABLE_ERR_INVALID_PARAM,
+                    &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
+                    None,
+                    None,
+                ));
+            }
+            return Ok(());
+        }
+        if validator_id == 24 {
+            if let Some(reason) = projection_syntax_check(val_str) {
+                return Err(raise_pg_err(
+                    TABLE_ERR_INVALID_PARAM,
+                    &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
+                    None,
+                    None,
+                ));
+            }
+            return Ok(());
+        }
+        if validator_id == 25 {
+            if val_str.is_empty() || val_str == "off" || val_str == "auto" {
+                return Ok(());
+            }
+            let sub = val_str.strip_prefix("auto:").unwrap_or(val_str);
+            let (_, _, syn_err) = parse_key_order_sub(sub)?;
+            check_opt_syntax_err(syn_err, opt_name, val_str)?;
+            return Ok(());
+        }
+        if validator_id == 15 {
+            if val_str.is_empty() || val_str == "auto" {
+                return Ok(());
+            }
+            if let Some(rest) = val_str.strip_prefix("auto:")
+                && rest.trim_start_matches(' ').is_empty()
+            {
+                return Ok(());
+            }
+        }
+        if validator_id == 22
+            && (val_str.is_empty() || val_str == "off" || val_str == "auto" || val_str == "auto:")
         {
             return Ok(());
         }
+        if validator_id == 23 && (val_str.is_empty() || val_str == "off") {
+            return Ok(());
+        }
+        let syn_err = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            sift_r3_opt_check_syntax_try(validator_id, value, output, eb)
+        })?;
+        check_opt_syntax_err(syn_err, opt_name, val_str)
     }
-    if validator_id == 22
-        && (val_str.is_empty() || val_str == "off" || val_str == "auto" || val_str == "auto:")
-    {
-        return Ok(());
-    }
-    if validator_id == 23 && (val_str.is_empty() || val_str == "off") {
-        return Ok(());
-    }
-    let syn_err = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_opt_check_syntax_try(validator_id, value, output, eb) }
-    })?;
-    check_opt_syntax_err(syn_err, opt_name, val_str)
 }
-
 fn parse_key_order_sub(
     sub: &str,
 ) -> Result<
@@ -281,14 +257,12 @@ fn parse_key_order_sub(
     }?;
     Ok((items, n, syn_err))
 }
-
 fn check_opt_syntax_err(
     syn_err: *const c_char,
     opt_name: &str,
     val_str: &str,
 ) -> Result<(), sift_host::SiftError> {
     if !syn_err.is_null() {
-        // SAFETY: `syn_err` is a valid C string.
         let why = unsafe { cstr_str(syn_err) };
         let msg = if why.starts_with("invalid list of column names:") {
             why.to_owned()
@@ -299,26 +273,20 @@ fn check_opt_syntax_err(
     }
     Ok(())
 }
-
-/// Registers all `sift_col` reloptions from the Rust descriptor table.
-///
-/// # Safety
-/// `err` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_init_relopts(kind: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let _f = || {
-        for spec in COL_RELOPTS {
-            let desc = spec.to_c();
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { host_result!(sift_r3_opt_register_one_try(kind, &desc)) }?;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            for spec in COL_RELOPTS {
+                let desc = spec.to_c();
+                (host_result!(sift_r3_opt_register_one_try(kind, &desc)))?;
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
 fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if datum == 0 {
             return Ok(Vec::new());
@@ -339,74 +307,56 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
         Ok(out)
     }
 }
-
 fn warn_f2_deprecated_impl(index: *mut HostRel, before: usize) -> Result<(), sift_host::SiftError> {
-    let mut stored: usize = 0;
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    let isnull = sift_pg_base::guard::host_out(true, |output, eb| unsafe {
-        sift_r3_opt_rel_stored_relopts_try(index, &mut stored, output, eb)
-    })?;
-    if isnull {
-        return Ok(());
-    }
-    let had = untransform_pairs(before)?;
-    let cur = untransform_pairs(stored)?;
-    for (name, val) in cur {
-        if !FORMAT1_ONLY_RELOPTS.contains(&name.as_str()) {
-            continue;
+    unsafe {
+        let mut stored = 0usize;
+        let isnull = sift_pg_base::guard::host_out(true, |output, eb| {
+            sift_r3_opt_rel_stored_relopts_try(index, &mut stored, output, eb)
+        })?;
+        if isnull {
+            return Ok(());
         }
-        let written = match had.iter().find(|(k, _)| k == &name) {
-            Some((_, old_val)) => old_val != &val,
-            None => true,
-        };
-        if written {
-            let c_name = CString::new(name).unwrap_or_default();
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { host_result!(sift_r3_opt_removed_notice_try(c_name.as_ptr())) }?;
+        let had = untransform_pairs(before)?;
+        let cur = untransform_pairs(stored)?;
+        for (name, val) in cur {
+            if !FORMAT1_ONLY_RELOPTS.contains(&name.as_str()) {
+                continue;
+            }
+            let written = match had.iter().find(|(k, _)| k == &name) {
+                Some((_, old_val)) => old_val != &val,
+                None => true,
+            };
+            if written {
+                let c_name = CString::new(name).unwrap_or_default();
+                host_result!(sift_r3_opt_removed_notice_try(c_name.as_ptr()))?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Entrypoint for `sift_col_warn_f2_deprecated_relopts`.
-///
-/// # Safety
-/// `index` must be valid pointers.
 pub unsafe fn sift_rs_col_warn_f2_deprecated_relopts(
     index: *mut HostRel,
     before: usize,
 ) -> Result<(), sift_host::SiftError> {
     warn_f2_deprecated_impl(index, before)
 }
-
-/// Entrypoint for `sift_col_warn_f2_build_relopts`.
-///
-/// # Safety
-/// `heap`, `index` must be valid pointers.
 pub unsafe fn sift_rs_col_warn_f2_build_relopts(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    let fresh = sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_opt_is_build_fresh_try(heap, index, output, eb) }
+    let fresh = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_r3_opt_is_build_fresh_try(heap, index, output, eb)
     })?;
     if fresh {
         warn_f2_deprecated_impl(index, 0)?;
     }
     Ok(())
 }
-
-/// Entrypoint for `am_col_amoptions`.
-///
-/// # Safety
-/// `out` must be valid writable pointers.
 pub unsafe fn sift_rs_col_amoptions(
     reloptions: usize,
     validate: bool,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut o = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_opt_build_reloptions_try(reloptions, validate, output, eb)
@@ -497,14 +447,12 @@ pub unsafe fn sift_rs_col_amoptions(
                         None,
                     ));
                 }
-
                 sift_pg_base::host_result!(sift_r3_opt_expand_key_order_try(
                     &mut o,
                     items.as_ptr(),
                     n,
                     autochosen
                 ))?;
-
                 sift_r3_opt_read_fields(
                     o,
                     &mut compact_l0,
@@ -520,7 +468,6 @@ pub unsafe fn sift_rs_col_amoptions(
             if s.starts_with('"') {
                 let (unquoted, _) = ident_take(s, "")?;
                 let ubytes = unquoted.as_bytes();
-
                 sift_pg_base::guard::write_cstr(track_str.cast::<u8>(), ubytes.as_ref());
             }
         }
@@ -528,5 +475,4 @@ pub unsafe fn sift_rs_col_amoptions(
         Ok(())
     }
 }
-
 use crate::types::sift_cpg_pfree as sift_r3_opt_pfree;

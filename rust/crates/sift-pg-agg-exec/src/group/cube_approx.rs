@@ -1,9 +1,13 @@
-//! Direct C-ABI Rust implementations replacing `src/agg/cube.c` predicates,
-//! `src/agg/stats.c` rollup-miss wrappers, and `src/agg/approx.c` vectorized HLL folding.
-
+use crate::abi::agg::CAggAcc;
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
+use crate::abi::vec::CSiftGranuleDict;
+use crate::abi::vec::{CSiftI128, CSiftStrView};
+use crate::c::CAbiHost;
+use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::{c_char, c_int, c_void};
 use core::slice;
-
 use sift_abi::agg::{
     SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32,
     SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
@@ -16,24 +20,13 @@ use sift_abi::pg::{
 };
 use sift_agg_vexpr::agg_root::{linear_fits_type, linear_transform_sum};
 use sift_agg_vexpr::approx::approx_i64_uses_i32_hash;
-use sift_sketches::hll::{hash_bytes, hash_i32, hash_i64};
-
-use crate::abi::agg::CAggAcc;
-use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
-use crate::abi::vec::CSiftGranuleDict;
-use crate::abi::vec::{CSiftI128, CSiftStrView};
-use crate::c::CAbiHost;
-use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_base::abi::consts::{
     SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM,
     SIFT_AGG_SCORE_ATTNO,
 };
-use sift_pg_core::sys::hll::SiftHll;
-use sift_pg_core::sys::hll::sift_hll_add;
-
+use sift_pg_core::sys::hll::{SiftHll, sift_hll_add};
+use sift_sketches::hll::{hash_bytes, hash_i32, hash_i64};
 /// C-ABI mirror of `SiftAggLinear` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,11 +35,8 @@ pub struct CSiftAggLinear {
     pub add: i64,
     pub r#type: u32,
 }
-
 use crate::abi::vec::CSiftUuid16;
-
 use crate::pipe::sql::{approx_hash_simple_datum, sift_agg_agg_sketch};
-
 #[inline]
 unsafe fn sift_agg_agg_linear(
     spec: *const CSiftAggSpec,
@@ -55,23 +45,14 @@ unsafe fn sift_agg_agg_linear(
 ) -> bool {
     unsafe { crate::host::sift_agg_agg_linear(spec, a, lin) }
 }
-
 #[inline]
 unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
     unsafe { crate::host::sift_agg_key_generic(spec, c) }
 }
-
 unsafe extern "C" {
     fn sift_host_approx_ensure_acc(ga: *mut c_void, acc: *mut CAggAcc) -> *mut SiftHll;
     fn sift_host_approx_arg0_typid(ga: *const c_void) -> u32;
 }
-
-// ---- 1. Direct stats.h exports (replaces C bounce wrappers in src/agg/stats.c) ----
-
-/// Records index-only DDL advice (`sift_stats_index_advice`).
-///
-/// # Safety
-/// `slug` and `ddl` must be valid NUL-terminated C strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stats_index_advice(
     rel: u32,
@@ -79,12 +60,8 @@ pub unsafe extern "C" fn sift_stats_index_advice(
     units: i64,
     ddl: *const c_char,
 ) {
-    // SAFETY: caller passes valid NUL-terminated C strings.
     unsafe { crate::host::sift_rs_stats_index_advice(rel, slug, units, ddl) };
 }
-
-// ---- 2. Direct cube.h exports (replaces domain predicates in src/agg/cube.c) ----
-
 #[inline]
 const fn agg_class(typid: u32) -> u32 {
     match typid {
@@ -96,7 +73,6 @@ const fn agg_class(typid: u32) -> u32 {
         _ => SAGG_C_NONE,
     }
 }
-
 #[inline]
 const fn agg_kind_base(kind: u32) -> u32 {
     match kind {
@@ -105,60 +81,46 @@ const fn agg_kind_base(kind: u32) -> u32 {
         _ => kind,
     }
 }
-
 #[inline]
 const fn kind_reads_column(kind: u32) -> bool {
     kind != SAGG_COUNT_STAR && kind != SAGG_GROUPING
 }
-
 #[inline]
 fn key_has_bin(spec: &CSiftAggSpec, key_idx: c_int) -> bool {
     let nb = spec.nbins.clamp(0, spec.bin.len() as c_int) as usize;
     spec.bin[..nb].iter().any(|b| b.key == key_idx)
 }
-
 fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
-    if spec.nkeys > 0 && !spec.key.is_null() {
-        // SAFETY: `spec.key` covers `spec.nkeys` entries.
-        let keys = unsafe { slice::from_raw_parts(spec.key, spec.nkeys as usize) };
-        if keys.iter().any(|k| k.attno == SIFT_AGG_SCORE_ATTNO) {
-            return true;
+    unsafe {
+        if spec.nkeys > 0 && !spec.key.is_null() {
+            let keys = slice::from_raw_parts(spec.key, spec.nkeys as usize);
+            if keys.iter().any(|k| k.attno == SIFT_AGG_SCORE_ATTNO) {
+                return true;
+            }
         }
-    }
-    if spec.naggs > 0 && !spec.agg.is_null() {
-        // SAFETY: `spec.agg` covers `spec.naggs` entries.
-        let aggs = unsafe { slice::from_raw_parts(spec.agg, spec.naggs as usize) };
-        if aggs
-            .iter()
-            .any(|a| kind_reads_column(a.kind) && a.arg.attno == SIFT_AGG_SCORE_ATTNO)
-        {
-            return true;
+        if spec.naggs > 0 && !spec.agg.is_null() {
+            let aggs = slice::from_raw_parts(spec.agg, spec.naggs as usize);
+            if aggs
+                .iter()
+                .any(|a| kind_reads_column(a.kind) && a.arg.attno == SIFT_AGG_SCORE_ATTNO)
+            {
+                return true;
+            }
         }
+        false
     }
-    false
 }
-
-/// Checks whether `lin->mul * x + lin->add` stays in `lin->type` over `[lo, hi]`.
-///
-/// # Safety
-/// `lin` must point to a valid `CSiftAggLinear`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_linear_fits(
     lin: *const CSiftAggLinear,
     lo: i64,
     hi: i64,
 ) -> bool {
-    // SAFETY: caller guarantees `lin` is valid.
     let Some(l) = (unsafe { lin.as_ref() }) else {
         return false;
     };
     linear_fits_type(l.mul, l.add, l.r#type, lo, hi)
 }
-
-/// Computes `lin->mul * sum + lin->add * n` in 128-bit arithmetic.
-///
-/// # Safety
-/// `lin` and `out` must point to valid structs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_linear_sum(
     lin: *const CSiftAggLinear,
@@ -166,79 +128,62 @@ pub unsafe extern "C" fn sift_agg_linear_sum(
     n: i64,
     out: *mut CSiftI128,
 ) -> bool {
-    // SAFETY: caller guarantees `lin` and `out` are valid.
-    let (Some(l), Some(dst)) = (unsafe { lin.as_ref() }, unsafe { out.as_mut() }) else {
-        return false;
-    };
-    let Some((lo, hi)) = linear_transform_sum(l.mul, l.add, sum.lo, sum.hi, n) else {
-        return false;
-    };
-    dst.lo = lo;
-    dst.hi = hi;
-    true
+    unsafe {
+        let (Some(l), Some(dst)) = (lin.as_ref(), out.as_mut()) else {
+            return false;
+        };
+        let Some((lo, hi)) = linear_transform_sum(l.mul, l.add, sum.lo, sum.hi, n) else {
+            return false;
+        };
+        dst.lo = lo;
+        dst.hi = hi;
+        true
+    }
 }
-
-/// Returns true if the spec references any JSONB numeric leaf paths.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftAggSpec`.
 pub unsafe extern "C" fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -> bool {
-    // SAFETY: caller guarantees `spec` is valid.
-    let Some(sp) = (unsafe { spec.as_ref() }) else {
-        return false;
-    };
-    if !sp.exact_numeric_paths.is_null() {
-        return true;
+    unsafe {
+        let Some(sp) = spec.as_ref() else {
+            return false;
+        };
+        if !sp.exact_numeric_paths.is_null() {
+            return true;
+        }
+        if sp.naggs <= 0 || sp.agg.is_null() {
+            return false;
+        }
+        let aggs = slice::from_raw_parts(sp.agg, sp.naggs as usize);
+        aggs.iter()
+            .any(|a| a.arg.typid == NUMERICOID && a.arg.jleaf > 0)
     }
-    if sp.naggs <= 0 || sp.agg.is_null() {
-        return false;
-    }
-    // SAFETY: `sp.agg` covers `sp.naggs` entries.
-    let aggs = unsafe { slice::from_raw_parts(sp.agg, sp.naggs as usize) };
-    aggs.iter()
-        .any(|a| a.arg.typid == NUMERICOID && a.arg.jleaf > 0)
 }
-
-/// Returns true if an aggregate call is a JSONB float8 `AVG` requiring path check.
-///
-/// # Safety
-/// `a` must point to a valid `CSiftAggCall`.
 pub unsafe extern "C" fn sift_agg_path_avg_needs_check(a: *const CSiftAggCall) -> bool {
-    // SAFETY: caller guarantees `a` is valid.
     let Some(call) = (unsafe { a.as_ref() }) else {
         return false;
     };
     call.arg.jleaf > 0 && call.arg.typid == FLOAT8OID && agg_kind_base(call.kind) == SAGG_AVG
 }
-
-/// Counts aggregate calls in `spec` needing JSONB float8 `AVG` path checks.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftAggSpec`.
 pub unsafe extern "C" fn sift_agg_spec_path_avgs(spec: *const CSiftAggSpec) -> c_int {
-    // SAFETY: caller guarantees `spec` is valid.
-    let Some(sp) = (unsafe { spec.as_ref() }) else {
-        return 0;
-    };
-    if sp.naggs <= 0 || sp.agg.is_null() {
-        return 0;
+    unsafe {
+        let Some(sp) = spec.as_ref() else {
+            return 0;
+        };
+        if sp.naggs <= 0 || sp.agg.is_null() {
+            return 0;
+        }
+        let aggs = slice::from_raw_parts(sp.agg, sp.naggs as usize);
+        aggs.iter()
+            .filter(|a| {
+                a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG
+            })
+            .count() as c_int
     }
-    // SAFETY: `sp.agg` covers `sp.naggs` entries.
-    let aggs = unsafe { slice::from_raw_parts(sp.agg, sp.naggs as usize) };
-    aggs.iter()
-        .filter(|a| {
-            a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG
-        })
-        .count() as c_int
 }
-
 unsafe fn agg_cubeable(
     spec: *const CSiftAggSpec,
     a: &CSiftAggCall,
     sketches: bool,
     paths: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cls = agg_class(a.arg.typid);
         if a.kind == SAGG_GROUPING {
@@ -282,13 +227,7 @@ unsafe fn agg_cubeable(
         }
     }
 }
-
-/// Checks whether a star-join spec is eligible for pre-aggregated cube execution.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftAggSpec`.
 pub unsafe fn agg_preagg_star_ok_inner(spec: *const CSiftAggSpec) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(sp) = spec.as_ref() else {
             return false;
@@ -343,9 +282,7 @@ pub unsafe fn agg_preagg_star_ok_inner(spec: *const CSiftAggSpec) -> bool {
         true
     }
 }
-
 unsafe fn key_cubeable(spec: *const CSiftAggSpec, i: c_int, paths: bool, sets: bool) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = &*spec;
         if i < 0 || i >= sp.nkeys || sp.key.is_null() {
@@ -381,19 +318,12 @@ unsafe fn key_cubeable(spec: *const CSiftAggSpec, i: c_int, paths: bool, sets: b
         plain_cls && !sift_agg_key_generic(spec, k)
     }
 }
-
-/// Checks whether key `i` of `spec` is directly cubeable.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftAggSpec`.
 pub unsafe fn sift_agg_key_cubeable(spec: *const CSiftAggSpec, i: c_int) -> bool {
     if spec.is_null() {
         return false;
     }
-    // SAFETY: `spec` is non-null and valid per caller contract.
     unsafe { key_cubeable(spec, i, false, false) }
 }
-
 unsafe fn spec_cube_aggs(
     spec: *const CSiftAggSpec,
     sketches: bool,
@@ -401,7 +331,6 @@ unsafe fn spec_cube_aggs(
     sets: bool,
     allow_text_covered: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = &*spec;
         if ((sp.nsets != 0 || sp.nfuncs != 0) && !sets)
@@ -426,30 +355,20 @@ unsafe fn spec_cube_aggs(
         true
     }
 }
-
-/// Checks whether `spec`'s aggregates alone are cubeable.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftAggSpec`.
 pub unsafe fn sift_agg_spec_cube_aggs(spec: *const CSiftAggSpec, sketches: bool) -> bool {
-    // SAFETY: caller guarantees `spec` is valid.
-    let Some(sp) = (unsafe { spec.as_ref() }) else {
-        return false;
-    };
-    sp.naggs != 0 && unsafe { spec_cube_aggs(spec, sketches, false, false, false) }
+    unsafe {
+        let Some(sp) = spec.as_ref() else {
+            return false;
+        };
+        sp.naggs != 0 && spec_cube_aggs(spec, sketches, false, false, false)
+    }
 }
-
-/// Checks whether `spec` (keys and aggregates) is cubeable.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftAggSpec`.
 pub unsafe fn agg_spec_cubeable_inner(
     spec: *const CSiftAggSpec,
     sketches: bool,
     paths: bool,
     sets: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(sp) = spec.as_ref() else {
             return false;
@@ -465,23 +384,18 @@ pub unsafe fn agg_spec_cubeable_inner(
         spec_cube_aggs(spec, sketches, paths, sets, false)
     }
 }
-
-// ---- 3. Direct approx.h vectorized HLL folding (replaces loops in src/agg/approx.c) ----
-
 #[inline]
 unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut CAggAcc) -> *mut SiftHll {
-    // SAFETY: `acc` is valid per caller contract.
-    let a = unsafe { &*acc };
-    if (a.n & AGGGEN_INIT) != 0 && (a.n & AGGGEN_NULL) == 0 {
-        return a.v0 as usize as *mut SiftHll;
+    unsafe {
+        let a = &*acc;
+        if (a.n & AGGGEN_INIT) != 0 && (a.n & AGGGEN_NULL) == 0 {
+            return a.v0 as usize as *mut SiftHll;
+        }
+        sift_host_approx_ensure_acc(ga, acc)
     }
-    // SAFETY: `ga` and `acc` are valid; C leaf allocates `SiftHll` in `ga->cx->ecxt_per_tuple_memory`.
-    unsafe { sift_host_approx_ensure_acc(ga, acc) }
 }
-
 #[inline]
 fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match v.r#type {
             SVEC_I32 => {
@@ -527,21 +441,14 @@ fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
         }
     }
 }
-
-/// Folds a single valid row `r` from `v` into an `approx_count_distinct` HLL accumulator.
-///
-/// # Safety
-/// `ga`, `acc`, and `v` must be valid pointers with `r` in bounds of `v`.
 pub unsafe extern "C" fn sift_approx_fold_vec_row(
     ga: *mut c_void,
     acc: *mut CAggAcc,
     v: *const CSiftVec,
     r: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let vec = &*v;
-        let idx = r as usize;
+        let (vec, idx) = (&*v, r as usize);
         if !vec.valid_at(idx) {
             return;
         }
@@ -551,11 +458,6 @@ pub unsafe extern "C" fn sift_approx_fold_vec_row(
         sift_hll_add(h, hash);
     }
 }
-
-/// Folds `n` rows of `v` (filtered by optional bitmap `mk`) into a plain HLL accumulator.
-///
-/// # Safety
-/// `ga`, `acc`, and `v` must be valid pointers; `mk` if non-null must cover `(n + 63) / 64` words.
 pub unsafe fn sift_approx_fold_vec_plain(
     ga: *mut c_void,
     acc: *mut CAggAcc,
@@ -563,7 +465,6 @@ pub unsafe fn sift_approx_fold_vec_plain(
     mk: *const u64,
     n: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 {
             return;
@@ -571,7 +472,6 @@ pub unsafe fn sift_approx_fold_vec_plain(
         let vec = &*v;
         let typid = sift_host_approx_arg0_typid(ga);
         let mut h: *mut SiftHll = core::ptr::null_mut();
-
         if mk.is_null() && vec.all_valid {
             h = ensure_hll_acc(ga, acc);
             for r in 0..(n as usize) {
@@ -580,7 +480,6 @@ pub unsafe fn sift_approx_fold_vec_plain(
             }
             return;
         }
-
         let nwords = (n as usize).div_ceil(64);
         for w in 0..nwords {
             let mut bits = if mk.is_null() { u64::MAX } else { *mk.add(w) };

@@ -1,9 +1,3 @@
-//! Thin C-ABI shim and recursive Expr-lowering driver for `src/agg/vexpr.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift_agg_vexpr::{agg_root, vexpr_plan}`.
-//!
-//! All PostgreSQL-throwing calls go through the C host switch (`SIFT_HOST_TRY` in
-//! `src/agg/vexpr.c`) so zero `siglongjmp` unwinds ever cross a Rust stack frame.
-
 use sift_pg_agg_abi::host_rt::VexprHostOp;
 use sift_pg_base::host_result;
 #[cfg(feature = "host-pg")]
@@ -12,10 +6,16 @@ pub mod conv;
 pub mod conv_ops;
 #[cfg(feature = "host-pg")]
 pub mod string_lowering;
-
+pub use crate::abi::consts::{INDEX_MAX_KEYS, SIFT_AGG_MAX_COLS};
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::hooks::sift_agg_inset_filter;
+pub use crate::plan::abi::unnest::CSiftAggInCol;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-
+pub use sift_abi::pg::{
+    BOOLOID as PG_BOOLOID, JSONBOID as PG_JSONBOID, NUMERICOID as PG_NUMERICOID,
+    TEXTOID as PG_TEXTOID, VARCHAROID as PG_VARCHAROID,
+};
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_agg_vexpr::agg_root::agg_vec_type_decode;
 use sift_agg_vexpr::vexpr_plan::{
@@ -23,30 +23,14 @@ use sift_agg_vexpr::vexpr_plan::{
     decode_const_datum, input_attno, input_col, plan_value_vec, prep_filter_mask,
 };
 use sift_host::SiftError;
-use sift_vec::VEC_WORDS;
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::hooks::sift_agg_inset_filter;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
 use sift_pg_agg_abi::externs::vector_leaf;
 use sift_pg_agg_abi::host_rt::CTgvIo;
-use sift_pg_agg_abi::vector::CSiftVec;
-use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
-
-pub use crate::abi::consts::INDEX_MAX_KEYS;
-pub use crate::abi::consts::SIFT_AGG_MAX_COLS;
-pub use sift_pg_agg_exec::shared::plan::expr_lower::SIFT_AGG_MAX_MASKS;
-
-pub use sift_abi::pg::BOOLOID as PG_BOOLOID;
-pub use sift_abi::pg::JSONBOID as PG_JSONBOID;
-pub use sift_abi::pg::NUMERICOID as PG_NUMERICOID;
-pub use sift_abi::pg::TEXTOID as PG_TEXTOID;
-pub use sift_abi::pg::VARCHAROID as PG_VARCHAROID;
-
-pub use crate::plan::abi::unnest::CSiftAggInCol;
-
 pub use sift_pg_agg_abi::input::{CSiftAggInMask, CSiftAggInput};
-/// C-ABI transfer struct for the C host switch (`SIFT_HOST_TRY` in `src/agg/vexpr.c`).
+use sift_pg_agg_abi::vector::CSiftVec;
+pub use sift_pg_agg_exec::shared::plan::expr_lower::SIFT_AGG_MAX_MASKS;
+use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
+use sift_vec::VEC_WORDS;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVxArgs {
@@ -70,7 +54,6 @@ pub struct CVxArgs {
     pub flag_b: bool,
     pub flag_c: bool,
 }
-
 impl Default for CVxArgs {
     fn default() -> Self {
         Self {
@@ -96,7 +79,6 @@ impl Default for CVxArgs {
         }
     }
 }
-
 pub const VXO_INSPECT: u32 = 1;
 pub const VXO_INPUT_HOLDS: u32 = 5;
 pub const VXO_NUMERIC_DATUM: u32 = 7;
@@ -109,7 +91,6 @@ pub const VXO_LIST_NTH: u32 = 16;
 pub const VXO_CASE_WHEN_NTH: u32 = 17;
 pub const VXO_QUAL_PREPASS: u32 = 19;
 pub const VXO_TEXT_CONST: u32 = 22;
-
 #[inline]
 pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
     let mapped = match op {
@@ -147,7 +128,6 @@ pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
     };
     io.u[1] = a.u64_a;
     io.b[0] = a.flag_a;
-    // SAFETY: `vector_leaf` wraps all PG calls in `SIFT_HOST_TRY`.
     unsafe { host_result!(vector_leaf(mapped, &mut io)) }?;
     match op {
         VXO_INSPECT => {
@@ -182,23 +162,19 @@ pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[inline]
 pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() {
         return None;
     }
-    // SAFETY: caller guarantees `p` is a valid NUL-terminated C string.
     unsafe { CStr::from_ptr(p) }.to_str().ok()
 }
-
 pub fn input_add_inner(
     input: *mut CSiftAggInput,
     attno: i16,
     mut col: CSiftAggInCol,
     cls: u32,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `input` is a valid writable `CSiftAggInput`.
     let inp = unsafe { &mut *input };
     let i = input_col(inp.is_table, inp.nkeys, &inp.keys, attno);
     if i < 0 {
@@ -228,33 +204,19 @@ pub fn input_add_inner(
     inp.ncols += 1;
     Ok(ncols as c_int)
 }
-
-// ============================================================================
-// Direct non-throwing C-ABI exports
-// ============================================================================
-
-/// Direct C-ABI replacement for `sift_agg_cmp_op_of` (`src/agg/vexpr.h`).
-///
-/// # Safety
-/// `name` is a valid C string; `op` is a valid writable `c_int` pointer.
 pub unsafe extern "C" fn sift_agg_cmp_op_of(name: *const c_char, op: *mut c_int) -> bool {
-    // SAFETY: `name` is null-checked inside `cstr_opt`; `op` is checked before writing.
-    let (Some(s), Some(out)) = (unsafe { cstr_opt(name) }, unsafe { op.as_mut() }) else {
-        return false;
-    };
-    let Some(code) = cmp_op_of(s) else {
-        return false;
-    };
-    *out = code;
-    true
+    unsafe {
+        let (Some(s), Some(out)) = (cstr_opt(name), op.as_mut()) else {
+            return false;
+        };
+        let Some(code) = cmp_op_of(s) else {
+            return false;
+        };
+        *out = code;
+        true
+    }
 }
-
-/// Direct C-ABI replacement for `sift_vexpr_const_set` (`src/agg/vec.h`).
-///
-/// # Safety
-/// `n` must be a valid writable `SiftVexprNode` pointer.
 pub unsafe extern "C" fn sift_vexpr_const_set(n: *mut CSiftVexprNode, typid: u32, d: u64) {
-    // SAFETY: `n` is null-checked before writing.
     let Some(node) = (unsafe { n.as_mut() }) else {
         return;
     };
@@ -265,17 +227,11 @@ pub unsafe extern "C" fn sift_vexpr_const_set(n: *mut CSiftVexprNode, typid: u32
         node.i64_val = iv;
     }
 }
-
-/// Direct C-ABI replacement for `sift_agg_vec_type` (`src/agg/vexpr.h`).
-///
-/// # Safety
-/// `out` must be a valid writable `SiftAggInCol` pointer.
 pub unsafe extern "C" fn sift_agg_vec_type(
     typid: u32,
     typmod: i32,
     out: *mut CSiftAggInCol,
 ) -> bool {
-    // SAFETY: `out` is null-checked before writing.
     let Some(dst) = (unsafe { out.as_mut() }) else {
         return false;
     };
@@ -291,40 +247,22 @@ pub unsafe extern "C" fn sift_agg_vec_type(
     dst.scale = scale;
     true
 }
-
-/// Direct C-ABI replacement for `sift_agg_input_bind` (`src/agg/vexpr.h`).
-///
-/// # Safety
-/// `input` must be a valid writable `SiftAggInput` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_bind(
     input: *mut CSiftAggInput,
     estate: *mut sift_abi::PgExecutorState,
 ) {
-    // SAFETY: `input` is null-checked before writing.
     if let Some(inp) = unsafe { input.as_mut() } {
         inp.estate = estate;
     }
 }
-
-/// Direct C-ABI replacement for `sift_agg_input_attno` (`src/agg/vexpr.h`).
-///
-/// # Safety
-/// `input` must be a valid readable `SiftAggInput` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_attno(input: *const CSiftAggInput, col: c_int) -> c_int {
-    // SAFETY: `input` is null-checked before reading.
     let Some(inp) = (unsafe { input.as_ref() }) else {
         return 0;
     };
     input_attno(inp.is_table, &inp.keys, col)
 }
-
-/// Adds a typed variable column to `input` (`sift_agg_input_add_var/text/value` driver).
-/// `mode`: `0 = var`, `1 = text`, `2 = value`.
-///
-/// # Safety
-/// `input`, `slot_out`, and `err` satisfy C-ABI contracts.
 pub unsafe fn sift_rs_vexpr_input_add(
     input: *mut CSiftAggInput,
     attno: i16,
@@ -402,24 +340,17 @@ pub unsafe fn sift_rs_vexpr_input_add(
             }
         }
     };
-    // SAFETY: `slot_out` is null-checked before writing.
     if let Some(o) = unsafe { slot_out.as_mut() } {
         *o = slot;
     }
     Ok(())
 }
-
-/// Initializes/copies the active bitmap for `sift_agg_vexpr_filter`.
-///
-/// # Safety
-/// `out` covers `VEC_WORDS` writable `u64`s; `src_mask` is null or covers `ceil(n/64)` words.
 pub unsafe fn sift_rs_vexpr_filter_prep(
     src_mask: *const u64,
     n: u16,
     out: *mut u64,
     need_count: bool,
 ) -> u16 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let words = (n as usize).div_ceil(64).min(VEC_WORDS);
         let same = !src_mask.is_null() && src_mask == out.cast_const();
@@ -446,11 +377,6 @@ pub unsafe fn sift_rs_vexpr_filter_prep(
         left
     }
 }
-
-/// Entrypoint for `sift_agg_vexpr_compile` (`src/agg/vexpr.c`).
-///
-/// # Safety
-/// All pointers satisfy C-ABI contracts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vexpr_compile(
     keep: *mut HostMemCtx,
@@ -462,17 +388,11 @@ pub unsafe fn sift_rs_vexpr_compile(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok = conv::compile_single(keep, expr, relid, params, input, out)?;
-    // SAFETY: `ok_out` is null-checked before writing.
     if let Some(o) = unsafe { ok_out.as_mut() } {
         *o = ok;
     }
     Ok(())
 }
-
-/// Entrypoint for `sift_agg_vexpr_quals` (`src/agg/vexpr.c`).
-///
-/// # Safety
-/// All pointers satisfy C-ABI contracts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vexpr_quals(
     keep: *mut HostMemCtx,
@@ -485,19 +405,12 @@ pub unsafe fn sift_rs_vexpr_quals(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok = conv::compile_quals(keep, clauses, nclauses, relid, params, input, out)?;
-    // SAFETY: `ok_out` is null-checked before writing.
     if let Some(o) = unsafe { ok_out.as_mut() } {
         *o = ok;
     }
     Ok(())
 }
-
-// ============================================================================
-// Direct C-ABI Public Entrypoints (`src/agg/vexpr.h`)
-// ============================================================================
-
 unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *mut c_void, mode: i64) {
-    // SAFETY: zero-initializes `inp` and populates index/table metadata via PG leaf.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             ptr::write_bytes(inp, 0, 1);
@@ -509,45 +422,25 @@ unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *mut c_void, mode: i64) 
         });
     }
 }
-
-/// Initializes `SiftAggInput` from `IndexOptInfo` (`sift_agg_input_init_info`).
-///
-/// # Safety
-/// `inp` and `ix` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_init_info(inp: *mut CSiftAggInput, ix: *const c_void) {
     unsafe { input_init_mode(inp, ix.cast_mut(), 0) };
 }
-
-/// Initializes `SiftAggInput` from index `Relation` (`sift_agg_input_init_rel`).
-///
-/// # Safety
-/// `inp` and `index` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_init_rel(inp: *mut CSiftAggInput, index: *mut HostRel) {
     unsafe { input_init_mode(inp, index.cast(), 1) };
 }
-
-/// Initializes `SiftAggInput` from table `Relation` (`sift_agg_input_init_table`).
-///
-/// # Safety
-/// `inp` and `tbl` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_init_table(inp: *mut CSiftAggInput, tbl: *mut c_void) {
     unsafe { input_init_mode(inp, tbl, 2) };
 }
-
 unsafe fn input_add_var_mode(inp: *mut CSiftAggInput, v: *const c_void, mode: u8) -> c_int {
     let mut slot: c_int = -1;
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut io = CTgvIo::default();
             io.p[0] = v.cast_mut();
-            let st = vector_leaf(VexprHostOp::VarInfo as u32, &mut io, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(vector_leaf(VexprHostOp::VarInfo as u32, &mut io, eb));
             crate::guard::run_ffi(eb, || {
                 sift_rs_vexpr_input_add(
                     inp,
@@ -562,50 +455,27 @@ unsafe fn input_add_var_mode(inp: *mut CSiftAggInput, v: *const c_void, mode: u8
     }
     slot
 }
-
-/// Adds a typed variable column (`sift_agg_input_add_var`).
-///
-/// # Safety
-/// `inp` and `v` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_add_var(
     inp: *mut CSiftAggInput,
     v: *const c_void,
 ) -> c_int {
-    // SAFETY: forwards to `input_add_var_mode`.
     unsafe { input_add_var_mode(inp, v, 0) }
 }
-
-/// Adds a text variable column (`sift_agg_input_add_text`).
-///
-/// # Safety
-/// `inp` and `v` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_add_text(
     inp: *mut CSiftAggInput,
     v: *const c_void,
 ) -> c_int {
-    // SAFETY: forwards to `input_add_var_mode`.
     unsafe { input_add_var_mode(inp, v, 1) }
 }
-
-/// Adds a value/datum variable column (`sift_agg_input_add_value`).
-///
-/// # Safety
-/// `inp` and `v` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_add_value(
     inp: *mut CSiftAggInput,
     v: *const c_void,
 ) -> c_int {
-    // SAFETY: forwards to `input_add_var_mode`.
     unsafe { input_add_var_mode(inp, v, 2) }
 }
-
-/// Compiles a single PG `Node` expression (`sift_agg_vexpr_compile`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_compile(
     cxt: *mut HostMemCtx,
@@ -616,7 +486,6 @@ pub unsafe extern "C" fn sift_agg_vexpr_compile(
     out: *mut c_void,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             crate::guard::run_ffi(eb, || {
@@ -626,11 +495,6 @@ pub unsafe extern "C" fn sift_agg_vexpr_compile(
     }
     ok
 }
-
-/// Compiles a PG `List` of qual clauses (`sift_agg_vexpr_quals`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_quals(
     cxt: *mut HostMemCtx,
@@ -641,15 +505,11 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
     out: *mut c_void,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut li = CTgvIo::default();
             li.p[0] = clauses.cast_mut().cast();
-            let st = vector_leaf(VexprHostOp::ListLen as u32, &mut li, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(vector_leaf(VexprHostOp::ListLen as u32, &mut li, eb));
             crate::guard::run_ffi(eb, || {
                 sift_rs_vexpr_quals(
                     cxt,
@@ -666,7 +526,6 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
     }
     ok
 }
-
 /// C-ABI mirror of `SiftAggBatch` (`src/agg/planning.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -679,11 +538,6 @@ pub struct CSiftAggBatchFull {
     pub tag: *const u64,
     pub raises: *const *const u64,
 }
-
-/// Evaluates compiled quals and integer in-sets over a batch (`sift_agg_vexpr_filter`).
-///
-/// # Safety
-/// `ctx`, `b`, and `out` must be valid (`quals` may be null).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_filter(
     ctx: *mut c_void,
@@ -691,7 +545,6 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
     b: *const CSiftAggBatchFull,
     out: *mut u64,
 ) -> u16 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let br = &*b;
         let q_opt = quals.cast::<string_lowering::CSiftAggVexprFull>().as_ref();

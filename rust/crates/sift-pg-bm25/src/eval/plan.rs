@@ -1,13 +1,4 @@
-//! Leaf resolution, phrase preparation, `SiftPlan` binding, blob prefetch, and C-ABI entrypoints.
-
-use crate::status::status_ok;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-use sift_abi::format::SIFT_SEG_IMMUTABLE;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+use super::relax::{Place, complement_branch, en_make, expand_bounded_rs, relax, state_segment};
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CSharedBind, CSiftIndexState, CSiftPlan, CSiftPlanStats,
     CSiftQuery, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOTHING, EN_OR, SIFT_BIND_CAPPED,
@@ -20,14 +11,16 @@ use crate::host::{check_interrupts, pg_alloc};
 use crate::liveness::seg_live_totals_rs;
 use crate::seg_abi::{CSiftAttrTest, CSiftSegment, SIFT_SEG_DIRTY, SIFT_TERM_POS, seg_sr_release};
 use crate::segment::sift_seg_close;
+use crate::status::status_ok;
 use crate::tail::{tail_conj_sb_span_rs, tail_defer_leaf_rs, tail_wide_key_rs, tail_widen_leaf_rs};
 use crate::wbind::{bind_scoring_rs, bind_wbuf_rs, import_wbuf_rs, score_wbuf_rs};
-
-use super::relax::{Place, complement_branch, en_make, expand_bounded_rs, relax, state_segment};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
     let mut n = 0i64;
-    // SAFETY: `l.nterms` and `l.terms` have length `p.nsegs`.
     unsafe {
         for s in 0..(p.nsegs as usize) {
             n += i64::from(*l.nterms.add(s));
@@ -49,12 +42,10 @@ fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
         all.len() as i64
     }
 }
-
 unsafe fn conj_selective_sibling(p: &CSiftPlan, l_ptr: *const CEvalLeaf) -> bool {
     if p.root.is_null() || p.nsegs == 0 {
         return false;
     }
-    // SAFETY: `p.root`, `p.leaves`, `p.seg` are valid.
     unsafe {
         let root = &*p.root;
         if root.kind != EN_AND {
@@ -69,8 +60,7 @@ unsafe fn conj_selective_sibling(p: &CSiftPlan, l_ptr: *const CEvalLeaf) -> bool
             if ptr::eq(sib, l_ptr) || (*(*sib).node).kind != SQ_TERM as i32 {
                 continue;
             }
-            let mut df = 0u64;
-            let mut multi_sb = false;
+            let (mut df, mut multi_sb) = (0u64, false);
             for s in 0..(p.nsegs as usize) {
                 if *(*sib).nterms.add(s) == 0 {
                     return true;
@@ -86,13 +76,11 @@ unsafe fn conj_selective_sibling(p: &CSiftPlan, l_ptr: *const CEvalLeaf) -> bool
         false
     }
 }
-
 unsafe fn resolve_leaf(
     p: &mut CSiftPlan,
     leaf_idx: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p.leaves[leaf_idx]` is valid.
     unsafe {
         let l_ptr = p.leaves.add(leaf_idx);
         let node = (*l_ptr).node;
@@ -142,7 +130,6 @@ unsafe fn resolve_leaf(
         ))?;
         (*l_ptr).terms = ts_p.cast();
         (*l_ptr).tail_none = 1.0;
-
         if !(*l_ptr).m.is_null() && !p.capped && (*l_ptr).phrase.is_null() && !over && p.nsegs > 0 {
             let mut key = [0u8; SIFT_PREFIX_KEY_MAX];
             let keylen = tail_wide_key_rs(&*node, &mut key);
@@ -184,7 +171,6 @@ unsafe fn resolve_leaf(
                 }
             }
         }
-
         for s in 0..ns {
             if over {
                 break;
@@ -239,12 +225,10 @@ unsafe fn resolve_leaf(
     }
     Ok(())
 }
-
 unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     if p.nphr == 0 {
         return Ok(());
     }
-    // SAFETY: `p.phr`, `p.leaves`, `p.seg` are valid.
     unsafe {
         let nl = p.nleaves.max(1) as usize;
         let ns = p.nsegs.max(0) as usize;
@@ -309,14 +293,9 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), 
     }
     Ok(())
 }
-
 /* ---- Direct infallible C-ABI exports ---- */
-
-/// # Safety
-/// `st` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_state_close(st: *mut CSiftIndexState) {
-    // SAFETY: `st` and `st.priv_segs` are valid.
     unsafe {
         let n = eval_dir_nsegs((*st).dir) as usize;
         for i in 0..n {
@@ -327,46 +306,26 @@ pub unsafe extern "C" fn sift_state_close(st: *mut CSiftIndexState) {
         }
     }
 }
-
-/// # Safety
-/// `plan` must be valid.
 pub unsafe fn sift_plan_stats(plan: *const CSiftPlan) -> *const CSiftPlanStats {
-    // SAFETY: caller provides valid `plan`.
     unsafe { &raw const (*plan).stats }
 }
-
-/// # Safety
-/// `plan` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_set_filter(
     plan: *mut CSiftPlan,
     filter: *const crate::eval_abi::CSiftFilter,
 ) {
-    // SAFETY: caller provides valid `plan`.
     unsafe { (*plan).filter = filter };
 }
-
-/// # Safety
-/// `plan` must be valid.
 pub unsafe fn sift_plan_set_tidbridge(plan: *mut CSiftPlan, bridge: *const CSiftTidBridge) {
-    // SAFETY: caller provides valid `plan`.
     unsafe { (*plan).bridge = bridge };
 }
-
-/// # Safety
-/// `plan` must be valid.
 pub unsafe fn sift_plan_set_attrs(plan: *mut CSiftPlan, tests: *const CSiftAttrTest, n: c_int) {
-    // SAFETY: caller provides valid `plan`.
     unsafe {
         (*plan).attrs = tests;
         (*plan).nattrs = n;
     }
 }
-
 /* ---- Fallible C-ABI entrypoints ---- */
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_state_open_dir(
     index: *mut HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -374,12 +333,8 @@ pub unsafe extern "C" fn sift_rs_r3_state_open_dir(
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `eval_state_open_dir`.
     unsafe { crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir, out, err) }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_state_query(
     st: *mut CSiftIndexState,
     q: *const c_char,
@@ -387,12 +342,8 @@ pub unsafe extern "C" fn sift_rs_r3_state_query(
     out: *mut *mut CSiftQuery,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `eval_state_query`.
     unsafe { eval_state_query(st, q, len, out, err) }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_state_query_any(
     st: *mut CSiftIndexState,
     texts: *const *mut c_void,
@@ -400,12 +351,8 @@ pub unsafe extern "C" fn sift_rs_r3_state_query_any(
     out: *mut *mut CSiftQuery,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `eval_state_query_any`.
     unsafe { eval_state_query_any(st, texts, n, out, err) }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_expand_tail(
     p: *mut CSiftPlan,
     l: *mut CEvalLeaf,
@@ -416,7 +363,6 @@ pub unsafe extern "C" fn sift_rs_r3_expand_tail(
     out_over: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let dirty = ((*(*(*p).seg.add(s as usize))).entry.flags & SIFT_SEG_DIRTY) != 0;
         let mut lo = 0u8;
@@ -439,9 +385,6 @@ pub unsafe extern "C" fn sift_rs_r3_expand_tail(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_r3_plan_bind(
     st: *mut CSiftIndexState,
@@ -453,7 +396,6 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
     out: *mut *mut CSiftPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `st` and `queries[0..nqueries]`.
     unsafe {
         let max_leaves = eval_limit_query_leaves();
         let mut total_q_leaves = 0;
@@ -531,8 +473,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
             p.seg_sum_dl = h.seg_sum_dl;
         } else {
             for s in 0..(p.nsegs as usize) {
-                let mut n = 0u64;
-                let mut sum = 0u64;
+                let (mut n, mut sum) = (0u64, 0u64);
                 if let Err(status) =
                     seg_live_totals_rs(&mut *(*p.seg.add(s)), &raw mut n, &raw mut sum, err)
                 {
@@ -545,7 +486,6 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
         }
         p.stats.ndocs = p.seg_ndocs as f64;
         p.stats.avgdl = p.seg_sum_dl as f64;
-
         for i in 0..(nqueries as usize) {
             let r = match relax(
                 p,
@@ -694,14 +634,10 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `plan` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_plan_prefetch_blobs(
     plan: *const CSiftPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `plan` and its segment/leaf arrays are valid.
     unsafe {
         let p = &*plan;
         let mut srs: Vec<*mut c_void> = Vec::new();
@@ -715,8 +651,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_prefetch_blobs(
                 let nt = *l.nterms.add(s) as usize;
                 let ts = *l.terms.add(s);
                 for t in sift_pg_base::guard::opt_slice(ts, nt) {
-                    let mut off = 0u64;
-                    let mut len = 0u64;
+                    let (mut off, mut len) = (0u64, 0u64);
                     if t.blob.is_null()
                         && eval_post_blob_range_uncached(
                             seg,

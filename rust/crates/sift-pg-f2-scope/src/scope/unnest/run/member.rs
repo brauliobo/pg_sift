@@ -1,26 +1,14 @@
-//! JSON exception columns and map/member extraction helpers (`unnest/cols` split).
-
-use core::ffi::{CStr, c_char, c_int};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::VEC_WORDS;
-
 use crate::f2::scope::unnest::core::sift_rs_unnest_find_map_dict;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::grow_cols;
-use crate::host::sift_gather_width;
-use crate::host::sift_r3_rs_pull_payload;
-use crate::shared::CSiftBatchSel;
-use crate::shared::CSiftF2ElemStream;
-use crate::shared::CSiftF2ExtBatch;
-use crate::shared::CSiftStrView;
-use sift_abi::agg::SVEC_DICT32;
-use sift_abi::agg::SVEC_F64;
-use sift_abi::agg::SVEC_I64;
-
-/// Allocates or grows a zeroed PG array buffer.
+use crate::host::{sift_gather_width, sift_r3_rs_pull_payload};
+use crate::shared::{CSiftBatchSel, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView};
+use core::ffi::{CStr, c_char, c_int};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_vec::VEC_WORDS;
 pub(crate) unsafe fn grow_pg_array<T>(
     ptr_io: &mut *mut T,
     cap_io: &mut c_int,
@@ -47,9 +35,7 @@ pub(crate) unsafe fn grow_pg_array<T>(
     *cap_io = new_cap;
     SiftStatus::Ok
 }
-
 fn json_type(u: &CUnRun, i: usize) -> u32 {
-    // SAFETY: `i < u.ncols`.
     let c = unsafe { &*u.cols.add(i) };
     if c.cls == UN_CLS_TEXT {
         UN_OID_TEXT
@@ -57,16 +43,11 @@ fn json_type(u: &CUnRun, i: usize) -> u32 {
         c.typid
     }
 }
-
 #[inline]
 fn json_held(u: &CUnRun, i: usize) -> bool {
-    // SAFETY: `i < u.ncols`.
     let c = unsafe { &*u.cols.add(i) };
     c.cls == UN_CLS_I64 && !c.jint
 }
-
-/// # Safety
-/// `u`, `b`, `bs`, and `err` must be valid.
 pub(crate) unsafe fn json_column(
     u: &mut CUnRun,
     i: usize,
@@ -74,13 +55,11 @@ pub(crate) unsafe fn json_column(
     bs: &CSiftBatchSel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let src = &*b.col.add(i);
         let words = (b.n as usize).div_ceil(64);
         let w = sift_gather_width(src.r#type);
         let (jdata, jvalid) = (*u.jdata.add(i), *u.jvalid.add(i));
-
         ptr::copy_nonoverlapping(
             src.data.cast::<u8>(),
             jdata.cast::<u8>(),
@@ -91,7 +70,6 @@ pub(crate) unsafe fn json_column(
         } else {
             ptr::copy_nonoverlapping(src.valid, jvalid, words);
         }
-
         let col_cls = (*u.cols.add(i)).cls;
         let jtyp = json_type(u, i);
         let held_i = json_held(u, i);
@@ -143,7 +121,6 @@ pub(crate) unsafe fn json_column(
                 if res != UN_JX_VALUE {
                     continue;
                 }
-
                 if col_cls == UN_CLS_F64 {
                     *jdata.cast::<f64>().add(r as usize) = fval;
                 } else if col_cls == UN_CLS_TEXT {
@@ -164,16 +141,12 @@ pub(crate) unsafe fn json_column(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u` and `err` must be valid.
 pub(crate) unsafe fn json_raise_col(
     u: &mut CUnRun,
     i: usize,
     r: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &*u.cols.add(i);
         if !c.json || !c.read || c.member || c.mask != 0 {
@@ -226,9 +199,6 @@ pub(crate) unsafe fn json_raise_col(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u`, `r`, `c`, and `err` must be valid.
 pub(crate) unsafe fn member_col(
     u: &mut CUnRun,
     r: &CUnLeaves,
@@ -236,7 +206,6 @@ pub(crate) unsafe fn member_col(
     out_idx: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sch = &*r.schema;
         let jl = (c.jleaf - 1) as usize;
@@ -246,11 +215,9 @@ pub(crate) unsafe fn member_col(
         let mut nm = ptr::null();
         let mut key = ptr::null();
         let mut klen = 0i32;
-
         u_pg_member_meta(
             u.spec, c.jmember, length, &mut path, &mut nm, &mut key, &mut klen,
         );
-
         let mut map_id = 0i32;
         if !length && cdef.parent >= 0 {
             let group = i32::from(cdef.parent);
@@ -279,7 +246,6 @@ pub(crate) unsafe fn member_col(
                 }
                 found = u.nmaps;
                 u.nmaps += 1;
-
                 *u.map.add(found as usize) = CUnMap {
                     group,
                     key: key_leaf,
@@ -337,16 +303,13 @@ pub(crate) unsafe fn member_col(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 fn put_match(u: &mut CUnRun, i: usize, r: u32, m: bool) {
-    // SAFETY: `u.jdata[i]` and `u.jvalid[i]` are allocated for `VEC_LEN`.
     unsafe {
         *(*u.jdata.add(i)).cast::<i64>().add(r as usize) = i64::from(m);
         *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
     }
 }
-
 unsafe fn put_member_val(
     u: &mut CUnRun,
     i: usize,
@@ -358,7 +321,6 @@ unsafe fn put_member_val(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = *u.cols.add(i);
         if !number && !c.numeric_match.is_null() {
@@ -435,7 +397,6 @@ unsafe fn put_member_val(
         SiftStatus::Ok
     }
 }
-
 unsafe fn doc_member(
     u: &mut CUnRun,
     i: usize,
@@ -446,7 +407,6 @@ unsafe fn doc_member(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pay = ptr::null();
         let mut plen = 0u32;
@@ -502,7 +462,6 @@ unsafe fn doc_member(
         SiftStatus::Ok
     }
 }
-
 unsafe fn heap_member(
     u: &mut CUnRun,
     i: usize,
@@ -511,14 +470,12 @@ unsafe fn heap_member(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = true;
-    // SAFETY: reads member from heap doc cache.
     crate::try_status!(unsafe { doc_member(u, i, r, tid, false, false, &mut ok, err) });
     if !ok {
         u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
     SiftStatus::Ok
 }
-
 unsafe fn number_member(
     u: &mut CUnRun,
     i: usize,
@@ -527,11 +484,9 @@ unsafe fn number_member(
     f: f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `i < u.ncols`.
     let c = unsafe { *u.cols.add(i) };
     if !c.numeric_match.is_null() {
         let mut ni = CUNodeInfo::default();
-        // SAFETY: unpacks `Const` integer value.
         unsafe { u_pg_node_unpack(c.numeric_match, false, &mut ni) };
         let wanted = ni.val as i64;
         if f == (wanted as f64) && !f8_exact_int(f) {
@@ -548,7 +503,6 @@ unsafe fn number_member(
             let mut fv = 0.0;
             let mut tp = ptr::null();
             let mut tl = 0;
-            // SAFETY: checks if float-to-int conversion is inexact.
             crate::try_status!(unsafe {
                 u_pg_json_exc(
                     c.typid,
@@ -574,16 +528,12 @@ unsafe fn number_member(
         }
     }
     let mut ok = false;
-    // SAFETY: stores numeric member value.
     crate::try_status!(unsafe { put_member_val(u, i, r, true, f, ptr::null(), 0, &mut ok, err) });
     if !ok {
         u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `u`, `b`, `bs`, and `err` must be valid.
 pub(crate) unsafe fn member_column(
     u: &mut CUnRun,
     i: usize,
@@ -591,7 +541,6 @@ pub(crate) unsafe fn member_column(
     bs: &CSiftBatchSel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let leaf = &*b.col.add(i);
         ptr::write_bytes(*u.jvalid.add(i), 0, VEC_WORDS);
@@ -702,20 +651,15 @@ pub(crate) unsafe fn member_column(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u` and `err` must be valid.
 pub(crate) unsafe fn member_heap_col(
     u: &mut CUnRun,
     i: usize,
     r: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `i < u.ncols`.
     if !unsafe { (*u.cols.add(i)).member } {
         return SiftStatus::Ok;
     }
     let mut ok = true;
-    // SAFETY: reads member from `u.vet.slot` and raises on error.
     unsafe { doc_member(u, i, r, 0, true, true, &mut ok, err) }
 }

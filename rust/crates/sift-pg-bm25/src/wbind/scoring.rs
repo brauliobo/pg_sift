@@ -1,24 +1,18 @@
-//! Blended IDF term weighing, write-buffer scoring, and C-ABI exports.
-
-use crate::status::status_ok;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+use super::bind::{bind_wbuf_rs, import_wbuf_rs};
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSharedBind, CSharedHit, CSiftIndexState, CSiftPlan, CTopTerms,
     CWbufTermEnt, eval_dir_bytes, eval_dir_read, eval_index_k1_b, eval_mtab_count, eval_mtab_dump,
 };
 use crate::host::{pg_alloc, pg_pfree};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_idf, sift_kern_term_weight};
+use crate::status::status_ok;
 use crate::tail::{
     tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_top_rs, tail_wide_blended_df_rs,
 };
-
-use super::bind::{bind_wbuf_rs, import_wbuf_rs};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 fn leaf_blended_df(ndocs: f64, ldf: &[f64]) -> f64 {
     if ldf.len() == 1 {
         return ldf[0];
@@ -26,8 +20,7 @@ fn leaf_blended_df(ndocs: f64, ldf: &[f64]) -> f64 {
     if ndocs <= 0.0 || ldf.is_empty() {
         return 0.0;
     }
-    let mut max_df = 0.0f64;
-    let mut none = 0.0f64;
+    let (mut max_df, mut none) = (0.0f64, 0.0f64);
     for &d in ldf {
         if d >= ndocs {
             return ndocs;
@@ -40,13 +33,11 @@ fn leaf_blended_df(ndocs: f64, ldf: &[f64]) -> f64 {
     let df = ndocs * (1.0 - none.exp());
     df.max(max_df).min(ndocs)
 }
-
 unsafe fn weigh_leaf(
     p: &mut CSiftPlan,
     leaf_idx: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p.leaves[leaf_idx]` is valid.
     unsafe {
         let l_ptr = p.leaves.add(leaf_idx);
         let l = &mut *l_ptr;
@@ -112,8 +103,7 @@ unsafe fn weigh_leaf(
                     (*all_slice[i]).term.cast::<u8>(),
                     (*all_slice[i]).len as usize,
                 );
-                let mut df = 0.0f64;
-                let mut j = i;
+                let (mut df, mut j) = (0.0f64, i);
                 while j < n_all {
                     let sj = slice::from_raw_parts(
                         (*all_slice[j]).term.cast::<u8>(),
@@ -181,15 +171,12 @@ unsafe fn weigh_leaf(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn bind_scoring_rs(
     p: &mut CSiftPlan,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p.st` and `p.leaves` are valid.
     unsafe {
-        let mut k1 = 0.0f32;
-        let mut b = 0.0f32;
+        let (mut k1, mut b) = (0.0f32, 0.0f32);
         eval_index_k1_b((*p.st).index, &raw mut k1, &raw mut b);
         let avgdl = if p.stats.avgdl > 0.0 {
             p.stats.avgdl as f32
@@ -206,9 +193,7 @@ pub(crate) unsafe fn bind_scoring_rs(
     }
     Ok(())
 }
-
 pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
-    // SAFETY: `p.mhit` and `p.leaves` are valid.
     unsafe {
         for i in 0..(p.nmhit as usize) {
             let h = &mut *p.mhit.add(i);
@@ -231,38 +216,19 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
         }
     }
 }
-
 /* ---- Direct infallible C-ABI exports ---- */
-
-/// Exported directly as `sift_shared_dir`.
-///
-/// # Safety
-/// `shared` must point to a `SharedBind` snapshot.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const c_void {
-    // SAFETY: directory immediately follows `CSharedBind`.
     unsafe { shared.byte_add(size_of::<CSharedBind>()) }
 }
-
-/// Exported directly as `score_wbuf`.
-///
-/// # Safety
-/// `p` must be valid.
 pub unsafe extern "C" fn score_wbuf(p: *mut CSiftPlan) {
-    // SAFETY: forwarded to `score_wbuf_rs`.
     unsafe { score_wbuf_rs(&mut *p) };
 }
-
-/// Exported directly as `leaf_weighed`.
-///
-/// # Safety
-/// `l` and `term[0..len]` must be valid.
 pub unsafe fn leaf_weighed(
     l: *const CEvalLeaf,
     term: *const c_char,
     len: c_int,
 ) -> *const CLeafTerm {
-    // SAFETY: `l.uniq[0..l.nuniq]` is sorted ascending by term bytes.
     unsafe {
         let leaf = &*l;
         let uniq = slice::from_raw_parts(leaf.uniq, leaf.nuniq.max(0) as usize);
@@ -276,57 +242,40 @@ pub unsafe fn leaf_weighed(
         uniq[idx]
     }
 }
-
 /* ---- Fallible C-ABI entrypoints ---- */
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_bind_wbuf(
     p: *mut CSiftPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `bind_wbuf_rs`.
     unsafe { bind_wbuf_rs(&mut *p, err).err().unwrap_or(SiftStatus::Ok) }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_import_wbuf(
     p: *mut CSiftPlan,
     h: *const CSharedBind,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `import_wbuf_rs`.
     unsafe {
         import_wbuf_rs(&mut *p, &*h, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_bind_scoring(
     p: *mut CSiftPlan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `bind_scoring_rs`.
     unsafe {
         bind_scoring_rs(&mut *p, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_plan_export(
     p: *const CSiftPlan,
     len_out: *mut usize,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `p` is valid.
     unsafe {
         let plan = &*p;
         let dir = (*plan.st).dir;
@@ -394,16 +343,12 @@ pub unsafe extern "C" fn sift_rs_r3_plan_export(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_dir_export(
     dir: *const c_void,
     len_out: *mut usize,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `dir` is valid.
     unsafe {
         let dir_len = eval_dir_bytes(dir);
         let mut h = core::mem::zeroed::<CSharedBind>();
@@ -426,16 +371,12 @@ pub unsafe extern "C" fn sift_rs_r3_dir_export(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
     index: *mut HostRel,
     len_out: *mut usize,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads directory, exports it, frees temp dir.
     unsafe {
         let mut dir = ptr::null_mut();
         crate::try_status!(eval_dir_read(index, &raw mut dir, err));
@@ -444,9 +385,6 @@ pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
         st
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_state_open_shared(
     index: *mut HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -454,7 +392,6 @@ pub unsafe extern "C" fn sift_rs_r3_state_open_shared(
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `eval_state_open_dir`.
     unsafe {
         let dir = if shared.is_null() {
             ptr::null()

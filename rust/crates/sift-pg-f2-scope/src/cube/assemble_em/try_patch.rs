@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn concat_sec_vals(
     out: *mut SiftScopeWriteC,
@@ -13,7 +12,6 @@ unsafe fn concat_sec_vals(
     err: *mut SiftErrBuf,
 ) -> Result<(u64, u64, u64), SiftStatus> {
     let (mut s0, mut delta, mut pool) = (0u64, 0u64, 0u64);
-    // SAFETY: begins section `tag` and concatenates old and patched pools.
     let st = unsafe {
         begin_concat_sec(
             out, dir, nsec, tag, old_s, old_len, pat_s, pat_len, &mut s0, &mut delta, &mut pool,
@@ -26,7 +24,6 @@ unsafe fn concat_sec_vals(
         Err(st)
     }
 }
-
 unsafe fn stream_sec_recs(
     out: *mut SiftScopeWriteC,
     sec: *const SiftScopeSectionC,
@@ -39,7 +36,6 @@ unsafe fn stream_sec_recs(
     if count == 0 {
         return SiftStatus::Ok;
     }
-    // SAFETY: streams `count` fixed-size records from `sec`.
     unsafe {
         sift_rs_f2a_scope_stream_range(
             out,
@@ -50,7 +46,6 @@ unsafe fn stream_sec_recs(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn end_sec_footer(
     out: *mut SiftScopeWriteC,
@@ -62,19 +57,14 @@ unsafe fn end_sec_footer(
     pool_len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: writes section footer.
-    let st = unsafe { crate::f2::cube::write_sec_footer_st(out, cnt, flags, pool_len, err) };
-    if st.is_ok() {
-        // SAFETY: ends section.
-        unsafe { sift_emit_end_section(out, dir, nsec, s) };
+    unsafe {
+        let st = crate::f2::cube::write_sec_footer_st(out, cnt, flags, pool_len, err);
+        if st.is_ok() {
+            sift_emit_end_section(out, dir, nsec, s);
+        }
+        st
     }
-    st
 }
-
-/// FFI entrypoint for `sift_refresh_try_patch`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
     job: *mut crate::cube::abi::RustRefreshJob,
@@ -88,7 +78,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
     patched_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *patched_out = false;
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
@@ -132,7 +121,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 }
             }
         }
-
         let cur_cx = sift_host_current_mcxt();
         let use_opt = !emr.legacy_f2
             && !emr.no_opt_streams
@@ -143,7 +131,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if use_opt {
             sift_opt_writers_init(opt_wr.as_mut_ptr(), cur_cx, pool_inline, ptr::null_mut());
             (*opt_wr.as_mut_ptr()).v2 = emr.opt_stream_v2;
-
             if oldr.dset_streams.len > 0 || oldr.lazy_groups.len > 0 {
                 crate::try_status!(sift_rs_f2a_opt_writers_seed(opt_wr.as_mut_ptr(), old, err));
             }
@@ -168,7 +155,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         pat_em.member_postings = zero_sec;
         pat_em.entity_month = zero_sec;
         pat_em.no_opt_streams = true;
-
         let mut pst = ptr::null_mut();
         crate::try_status!(sift_rs_f2a_emit_stream_begin(
             ptr::null_mut(),
@@ -237,10 +223,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     );
                 }
             }
-
             sift_f2a_mcxt_switch(prev_cx);
             sift_f2a_mcxt_reset(key_cx);
-
             if !status.is_ok() {
                 break;
             }
@@ -251,7 +235,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
         crate::try_status!(status);
         crate::try_status!(sift_rs_f2a_emit_stream_finish(pst, &mut pat_em, err));
-
         let pat_sec = sift_scpool_section(pat_pool.as_ptr());
         let mut patched = MaybeUninit::<SiftScopeMetaC>::zeroed();
         let mut open_ok = false;
@@ -263,26 +246,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             err
         ));
         let patched = patched.assume_init_mut();
-
-        let mut can_append = false;
-        let mut old_nnodes = 0u32;
-        let mut pat_nnodes = 0u32;
-        let mut old_nl2 = 0u32;
-        let mut pat_nl2 = 0u32;
-        let mut old_l1_roff = 0u64;
-        let mut old_l1_pool = 0u64;
-        let mut pat_l1_roff = 0u64;
-        let mut pat_l1_pool = 0u64;
-        let mut old_l2_roff = 0u64;
-        let mut old_l2_pool = 0u64;
-        let mut pat_l2_roff = 0u64;
-        let mut pat_l2_pool = 0u64;
-        let mut old_l1_off64 = false;
-        let mut pat_l1_off64 = false;
-        let mut f1 = false;
-        let mut f2 = false;
-        let mut f3 = false;
-        let mut f4 = false;
+        let (mut can_append, mut old_nnodes, mut pat_nnodes) = (false, 0u32, 0u32);
+        let (mut old_nl2, mut pat_nl2, mut old_l1_roff) = (0u32, 0u32, 0u64);
+        let (mut old_l1_pool, mut pat_l1_roff, mut pat_l1_pool) = (0u64, 0u64, 0u64);
+        let (mut old_l2_roff, mut old_l2_pool, mut pat_l2_roff) = (0u64, 0u64, 0u64);
+        let (mut pat_l2_pool, mut old_l1_off64, mut pat_l1_off64) = (0u64, false, false);
+        let (mut f1, mut f2, mut f3, mut f4) = (false, false, false, false);
         if open_ok && patched.hdr.nkeys == snap.nplans {
             crate::try_status!(sift_rs_f2a_scope_topk_can_append(
                 old,
@@ -367,12 +336,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             }
             return SiftStatus::Ok;
         }
-
         let mut dir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
-        let mut nsec = 0u32;
-        let mut l0_off64 = false;
-
-        // 1. L0
+        let (mut nsec, mut l0_off64) = (0u32, false);
         crate::try_status!(sift_rs_f2a_emit_l0_section(
             out,
             dir.as_mut_ptr(),
@@ -381,8 +346,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             &mut l0_off64,
             err
         ));
-
-        // 2. L1
         let l1_res = concat_sec_vals(
             out,
             dir.as_mut_ptr(),
@@ -440,10 +403,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             pool_l1,
             err,
         ));
-
-        // 3. TOPK
-        let mut topk_flags = 0u16;
-        let mut topk_delta = 0u64;
+        let (mut topk_flags, mut topk_delta) = (0u16, 0u64);
         crate::try_status!(sift_rs_f2a_emit_begin_section(
             out,
             dir.as_mut_ptr(),
@@ -462,8 +422,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         ));
         dir[nsec as usize].flags = topk_flags;
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
-
-        // 4. MONTHMAP
         let mm_res = concat_sec_vals(
             out,
             dir.as_mut_ptr(),
@@ -481,8 +439,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         };
         s = s_mm;
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
-
-        // 5. L2
         let l2_res = concat_sec_vals(
             out,
             dir.as_mut_ptr(),
@@ -563,8 +519,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             pool_l2,
             err,
         ));
-
-        // 6 & 7. L2_YEAR & DAYBLOCKS
         for (tag, old_s, pat_s, rsz, is_yr) in [
             (
                 SEC_SCOPE_L2_YEAR,
@@ -596,8 +550,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 ));
             }
         }
-
-        // 8..16 + Trailer
         let mut hdr = emr.hdr;
         hdr.flags = (if wide {
             hdr.flags | SIFT_SMETA_TOPK_WIDE

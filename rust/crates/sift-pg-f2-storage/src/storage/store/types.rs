@@ -1,25 +1,20 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::sync::atomic::AtomicU32;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::build::scan::types::{CScanBatchView, CSiftF2GranOffer};
 use crate::f2::storage::col_delta::run_pg_out;
 use crate::f2::storage::common::err_from_buf;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::sync::atomic::AtomicU32;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) const PG_RELKIND_INDEX: u64 = b'i' as u64;
 pub(crate) const PG_FLOAT4OID: u32 = 700;
 pub(crate) const PG_FLOAT8OID: u32 = 701;
 pub(crate) use crate::f2::consts::PG_INVALID_BLOCK;
-pub(crate) use sift_abi::pg::JSONBOID as PG_JSONBOID;
-pub(crate) use sift_abi::pg::NUMERICOID as PG_NUMERICOID;
+pub(crate) use sift_abi::pg::{JSONBOID as PG_JSONBOID, NUMERICOID as PG_NUMERICOID};
 pub(crate) const PG_USECS_PER_DAY: i64 = 86_400_000_000;
-
 pub use crate::f2::consts::SIFT_F2_HOST_TABLE;
 pub use crate::f2::storage::abi::consts::{
     SIFT_COL_TID_IDX, SIFT_F2_HOST_INDEX, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK,
@@ -48,13 +43,12 @@ pub(crate) use crate::abi::consts::SIFT_GDESC_ALL_FROZEN;
 pub use crate::f2::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_DICT_KIND_FSST, SIFT_PART_F21_DYN_JSONB};
 pub(crate) const SIFT_DYN_Z_HAS_FLOAT: u16 = 2;
-pub(crate) use crate::f2::storage::abi::consts::{SIFT_TIDPROBE_NO, SIFT_VIS_PART_CLEAN};
-
 pub use crate::f2::consts::{SIFT_GVIS_PER_ROW, SIFT_GVIS_SETTLED};
 pub use crate::f2::storage::abi::consts::{
     SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
     SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE,
 };
+pub(crate) use crate::f2::storage::abi::consts::{SIFT_TIDPROBE_NO, SIFT_VIS_PART_CLEAN};
 pub(crate) const SIFT_SSYN_HAS_SUMMARY: u32 = 1;
 pub(crate) const SIFT_SSYN_CLUSTERED: u32 = 512;
 pub use crate::f2::consts::SIFT_DERIVED_READY;
@@ -68,17 +62,13 @@ pub(crate) const SIFT_ERRCTX_BYTES: usize = 200;
 pub(crate) const SIFT_COL_PRUNE_BYTES: usize = 104;
 pub(crate) const JOIN_INNER_EQUI: u8 = sift_pg_base::abi::consts::SAGG_J_INNER_EQUI as u8;
 pub const JOIN_SEMI_EQUI: u8 = sift_pg_base::abi::consts_shared::SAGG_J_SEMI_EQUI as u8;
-
 pub use crate::f2::consts::SAGG_J_RANGE_SMALL;
 pub(crate) const SOURCE_ATTRIBUTE: u8 = sift_pg_base::abi::consts::SAGG_SRC_ATTR as u8;
 pub const SOURCE_ELEMENT: u8 = 2;
-
 pub(crate) const JPATH_MASK_WORDS: usize = 8;
 pub(crate) const JPATH_MAX_LEAF: usize = JPATH_MASK_WORDS * 64;
 pub(crate) const JPATH_CACHE_SLOTS: usize = 64;
-
 pub use sift_pg_table::types::CPlanSnapshot;
-
 /// Mirror of `CStoreAttField` (`f2_store_pg.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -91,7 +81,6 @@ pub struct CStoreAttField {
     pub pad: u16,
     pub name: *const c_char,
 }
-
 impl Default for CStoreAttField {
     fn default() -> Self {
         Self {
@@ -105,7 +94,6 @@ impl Default for CStoreAttField {
         }
     }
 }
-
 /// Mirror of `CStoreAttrPackInfo` (`f2_store_pg.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -118,7 +106,6 @@ pub struct CStoreAttrPackInfo {
     pub scale: u8,
     pub pad: [u8; 2],
 }
-
 /// Mirror of `struct SiftF2Packer` (`store.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -130,7 +117,6 @@ pub struct CSiftF2Packer {
     pub attr: c_int,
     pub leaf: c_int,
 }
-
 /// Mirror of `CQualInfo` (`f2_store_pg_scan.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -140,7 +126,6 @@ pub struct CQualInfo {
     pub argisrow: bool,
     pub vartype: u32,
 }
-
 /// Mirror of `CSpecColInfo` (`f2_store_pg_scan.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -158,7 +143,6 @@ pub struct CSpecColInfo {
     pub stride_us: i64,
     pub origin: i64,
 }
-
 /// Mirror of `CSpecPreaggInfo` (`f2_store_pg_scan.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -201,30 +185,23 @@ pub struct CSpecPreaggInfo {
     pub fcols: [CSpecColInfo; SIFT_PREAGG_MAX_DIMS],
     pub aggs: [CSpecColInfo; SIFT_PREAGG_MAX_MEAS],
 }
-
 /// Mirror of `SiftCell` (56 bytes).
 pub use crate::abi::sift_types::CSiftCell;
 const _: () = assert!(size_of::<CSiftCell>() == 56);
-
 pub use sift_pg_table::leaf::ddl::CSiftPartColIdentity;
 const _: () = assert!(size_of::<CSiftPartColIdentity>() == 8);
-
 pub use super::types_scan::*;
-
 pub use crate::host::CSiftPreaggPart;
 const _: () = assert!(size_of::<CSiftPreaggPart>() == 13512);
 const _: () = assert!(offset_of!(CSiftPreaggPart, ncubes) == 14);
 const _: () = assert!(offset_of!(CSiftPreaggPart, ngranules) == 16);
 const _: () = assert!(offset_of!(CSiftPreaggPart, cube) == 40);
-
 /// Mirror of `SiftScopeSpan` (24 bytes).
 pub use crate::host::CSiftScopeSpan;
 const _: () = assert!(size_of::<CSiftScopeSpan>() == 24);
-
 /// Mirror of `SiftScopeMembers` (24 bytes).
 pub use crate::host::CScopeMemberArrays;
 const _: () = assert!(size_of::<CScopeMemberArrays>() == 24);
-
 /// Mirror of `SiftScopePlanSynopsisKey` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -235,7 +212,6 @@ pub struct CSiftScopePlanSynopsisKey {
     pub _pad: u32,
 }
 const _: () = assert!(size_of::<CSiftScopePlanSynopsisKey>() == 24);
-
 /// Mirror of `SiftScopePlanSynopsis` (2032 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -258,7 +234,6 @@ const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, derived_state) == 48);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, summary_gen) == 80);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, total_granules) == 104);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, median_key_rows) == 120);
-
 /// Mirror of `SiftScopeL2Root` (104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -268,7 +243,6 @@ pub struct CSiftScopeL2Root {
     pub _rest: [u8; 88],
 }
 const _: () = assert!(size_of::<CSiftScopeL2Root>() == 104);
-
 /// Mirror of `SiftScopeRouter` (40 bytes: `SiftScopeReadMask` at 0..24 + tail).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -281,7 +255,6 @@ pub struct CSiftScopeRouter {
 }
 const _: () = assert!(size_of::<CSiftScopeRouter>() == 40);
 const _: () = assert!(offset_of!(CSiftScopeRouter, kept) == 16);
-
 /// Mirror of `JpathKey` for shared and local JSONB path coverage caches.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -309,7 +282,6 @@ pub struct JpathKey {
     pub strict_leaf1: u16,
     pub _pad2: u16,
 }
-
 impl Default for JpathKey {
     fn default() -> Self {
         Self {
@@ -338,8 +310,6 @@ impl Default for JpathKey {
         }
     }
 }
-
-/// Shared memory slot for JSONB path coverage seqlock table.
 #[repr(C)]
 #[derive(Debug)]
 pub struct JpathShmSlot {
@@ -348,8 +318,6 @@ pub struct JpathShmSlot {
     pub _pad: [u8; 3],
     pub key: JpathKey,
 }
-
-/// Shared memory table for JSONB path coverage cache.
 #[repr(C)]
 #[derive(Debug)]
 pub struct JpathShm {
@@ -357,7 +325,6 @@ pub struct JpathShm {
     pub _pad: u32,
     pub slots: [JpathShmSlot; JPATH_CACHE_SLOTS],
 }
-
 unsafe extern "C" {
     pub(crate) fn sift_store_open_rel(oid: u32) -> *mut c_void;
     pub(crate) fn sift_store_try_rel(oid: u32) -> *mut c_void;
@@ -488,8 +455,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
 }
 pub use crate::pg::externs::sift_f2_rel_hash;
-
-/// Helper to run a fallible store closure and raise any error cleanly via PG.
 pub(crate) fn run_store<T>(
     rel: *mut HostRel,
     default: T,
@@ -497,42 +462,31 @@ pub(crate) fn run_store<T>(
 ) -> T {
     run_pg_out(rel, default, f)
 }
-
-/// Pure bit-set helper matching `sift_cd_att_bit` (`src/core/f2/ffi.h`).
 #[inline]
 pub fn cd_att_bit(attno: i16) -> u64 {
     1u64 << ((attno as u32) & 63)
 }
-
 pub use crate::f2::storage::root::tail::prims::partentry_disk_tail_blk;
-
-/// Pure helper matching `sift_scan_mask_empty`.
 #[inline]
 pub(crate) fn scan_mask_empty(mask: &[u64], n: usize) -> bool {
     let words = n.div_ceil(64);
     mask.iter().take(words).all(|&w| w == 0)
 }
-
-/// Pure helper matching `sift_scan_mask_intersect`.
 #[inline]
 pub(crate) fn scan_mask_intersect(src: *const u64, dst: &mut [u64], n: usize) {
     if src.is_null() {
         return;
     }
     let words = n.div_ceil(64);
-    // SAFETY: `src` holds at least `words` readable `u64` words.
     let s = unsafe { crate::guard::opt_slice(src, words) };
     for (d, &m) in dst.iter_mut().take(words).zip(s) {
         *d &= m;
     }
 }
-
-/// RAII guard for a PG `MemoryContext` that deletes it on drop unless disarmed.
 pub(crate) struct StoreMcxtGuard {
     pub cx: *mut sift_abi::HostMemCtx,
     pub prev: *mut sift_abi::HostMemCtx,
 }
-
 impl StoreMcxtGuard {
     fn owned(cx: *mut sift_abi::HostMemCtx) -> Self {
         Self {
@@ -585,7 +539,6 @@ impl StoreMcxtGuard {
         c
     }
 }
-
 impl Drop for StoreMcxtGuard {
     fn drop(&mut self) {
         self.restore();
@@ -626,13 +579,9 @@ pub(crate) fn pg_check_interrupts() -> Result<(), SiftError> {
         Err(err_from_buf(st, &eb))
     }
 }
-/// Helper to read `CGranuleDesc` array element `g` from `pin.gdir`.
 #[inline]
 pub(crate) unsafe fn pin_gdir(pin: *const CSiftF2PartPin, g: u32) -> *const CGranuleDesc {
-    // SAFETY: caller ensures `pin` is valid and `g < ngranules`.
     unsafe { (*pin).gdir.add(g as usize) }
 }
-
-/// Helper to read `SiftF2GranOffer` size check.
 const _: () = assert!(size_of::<CSiftF2GranOffer>() == 168);
 const _: () = assert!(size_of::<CScanBatchView>() == 88);

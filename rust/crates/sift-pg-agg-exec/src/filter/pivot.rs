@@ -1,18 +1,10 @@
-//! C-ABI FFI exports for `SiftFilterMasks` (`src/agg/filter/ffi.h`),
-//! replacing `src/agg/filter/pivot.c` and backed by `sift_vec::filter::pivot_transpose64`.
-
+use crate::abi::vec::{CSiftBatchSel, host_alloc_in};
+use crate::c::sift_host_free;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_vec::{PIVOT_MAX_FILTERS, VEC_LEN, VEC_WORDS, pivot_transpose64};
-
-use crate::c::sift_host_free;
-
-use crate::abi::vec::{CSiftBatchSel, host_alloc_in};
-
 /// Opaque C-ABI backing struct for `SiftFilterMasks` (`src/agg/filter/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -27,18 +19,10 @@ pub struct CSiftFilterMasks {
     pub base_bits: *mut u64,
     pub rows: *mut u64,
 }
-
-/// Copies active rows of `bs` into `dst[0..VEC_WORDS]`, clearing trailing bits past `n_raw`.
-/// Returns the number of 64-bit words covering `n_raw`.
-///
-/// # Safety
-/// `dst` must point to at least `VEC_WORDS` writable `u64`s; `bs` must be valid.
 pub unsafe extern "C" fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBatchSel) -> u32 {
     if dst.is_null() || bs.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees `bs` is valid and `dst` holds `VEC_WORDS` writable u64s.
-    // SAFETY: `dst` is valid for `VEC_WORDS` writable u64s.
     let (bs_ref, out) = unsafe { (&*bs, slice::from_raw_parts_mut(dst, VEC_WORDS)) };
     let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
     let words = n_raw.div_ceil(64);
@@ -54,13 +38,7 @@ pub unsafe extern "C" fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBat
     }
     words as u32
 }
-
-/// Allocates a `SiftFilterMasks` in host `MemoryContext` `cx` for `nfilters` clauses.
-///
-/// # Safety
-/// `cx` must be null or a valid host `MemoryContext`. `0 <= nfilters <= 64`.
 pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut CSiftFilterMasks {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nf = nfilters.clamp(0, PIVOT_MAX_FILTERS as c_int);
         let m =
@@ -77,23 +55,15 @@ pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut C
             sift_pg_base::guard::free_opt(bits);
             sift_pg_base::guard::free_opt(rows);
             sift_host_free(m);
-
             return ptr::null_mut();
         }
-
         (*m).cx = cx;
         (*m).nfilters = nf;
         (*m).bits = bits;
         (*m).rows = rows;
-
         m
     }
 }
-
-/// Prepares `m` before C evaluates each `SiftPivotEval` callback (avoiding `longjmp` through Rust).
-///
-/// # Safety
-/// `m` and `bs` must be valid pointers; `nfilters_out`, `active_out`, `bits_out` must be valid.
 pub unsafe extern "C" fn sift_fmasks_eval_begin(
     m: *mut CSiftFilterMasks,
     bs: *const CSiftBatchSel,
@@ -101,7 +71,6 @@ pub unsafe extern "C" fn sift_fmasks_eval_begin(
     active_out: *mut *const u64,
     bits_out: *mut *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() || bs.is_null() {
             return;
@@ -116,27 +85,15 @@ pub unsafe extern "C" fn sift_fmasks_eval_begin(
         sift_pg_base::guard::write_opt(bits_out, fm.bits);
     }
 }
-
-/// Marks `m` evaluated after C finishes running all `SiftPivotEval` callbacks.
-///
-/// # Safety
-/// `m` must be a valid writable pointer.
 pub unsafe extern "C" fn sift_fmasks_eval_end(m: *mut CSiftFilterMasks) {
     if m.is_null() {
         return;
     }
-    // SAFETY: `m` is a valid writable pointer.
     let fm = unsafe { &mut *m };
     fm.sliced = false;
     fm.rows_valid = false;
 }
-
-/// Intersects previously evaluated clause bitmaps with a sub-selection `bs`.
-///
-/// # Safety
-/// `m` and `bs` must be valid pointers.
 pub unsafe extern "C" fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const CSiftBatchSel) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() || bs.is_null() {
             return;
@@ -154,9 +111,7 @@ pub unsafe extern "C" fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const 
                     return;
                 }
             }
-
             ptr::copy_nonoverlapping(fm.bits, fm.base_bits, total_words);
-
             fm.sliced = true;
         }
         let nf = usize::try_from(fm.nfilters.max(0)).unwrap_or(0);
@@ -176,26 +131,14 @@ pub unsafe extern "C" fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const 
         fm.rows_valid = false;
     }
 }
-
-/// Returns the bitmap slice for clause `f`.
-///
-/// # Safety
-/// `m` must be a valid pointer and `0 <= f < m.nfilters`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fmasks_bits(m: *const CSiftFilterMasks, f: c_int) -> *const u64 {
     if m.is_null() || f < 0 {
         return ptr::null();
     }
-    // SAFETY: caller guarantees `m` is valid and `f` is in range.
     unsafe { (*m).bits.add((f as usize) * VEC_WORDS) }
 }
-
-/// Transposes clause bitmaps into per-row 64-bit masks using `sift_vec::pivot_transpose64`.
-///
-/// # Safety
-/// `m` must be a valid writable pointer.
 pub unsafe fn sift_fmasks_rows(m: *mut CSiftFilterMasks) -> *const u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             return ptr::null();
@@ -211,7 +154,6 @@ pub unsafe fn sift_fmasks_rows(m: *mut CSiftFilterMasks) -> *const u64 {
                     *slot = *fm.bits.add(f * VEC_WORDS + w);
                 }
                 pivot_transpose64(&mut blk);
-
                 ptr::copy_nonoverlapping(blk.as_ptr(), fm.rows.add(w * 64), 64);
             }
             fm.rows_valid = true;
@@ -219,18 +161,12 @@ pub unsafe fn sift_fmasks_rows(m: *mut CSiftFilterMasks) -> *const u64 {
         fm.rows
     }
 }
-
-/// Computes the union of rows matching any clause in `clauses` intersected with `bs`.
-///
-/// # Safety
-/// `m`, `bs`, and `out` must be valid pointers.
 pub unsafe fn sift_fmasks_union_rows(
     m: *const CSiftFilterMasks,
     clauses: u64,
     bs: *const CSiftBatchSel,
     out: *mut CSiftBatchSel,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() || bs.is_null() || out.is_null() {
             return;
@@ -261,16 +197,10 @@ pub unsafe fn sift_fmasks_union_rows(
         dst.has_sel = false;
     }
 }
-
-/// Frees `SiftFilterMasks` and its host-allocated buffers.
-///
-/// # Safety
-/// `m` must be null or a pointer returned by `sift_fmasks_create`.
 pub unsafe extern "C" fn sift_fmasks_free(m: *mut CSiftFilterMasks) {
     if m.is_null() {
         return;
     }
-    // SAFETY: `m` was allocated by `sift_fmasks_create` using `sift_host_alloc`.
     unsafe {
         for p in [
             (*m).bits.cast::<core::ffi::c_void>(),

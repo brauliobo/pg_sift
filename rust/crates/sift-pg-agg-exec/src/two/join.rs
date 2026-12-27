@@ -1,19 +1,9 @@
-//! Thin FFI bridges for `src/agg/two/exec_join.c` backed by `#![forbid(unsafe_code)]`
-//! `sift_agg_two::cohort`.
-
+use crate::common::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::slice;
-
 use sift_agg_two::cohort::{
     build_pair_elem_map, format_two_io_memory, pair_elem_mask_equal, partition_arm_cohorts,
 };
-
-use crate::common::opt_slice;
-
-/// Formats `"I/O and Memory"` text into NUL-terminated `buf[..buf_len]`.
-///
-/// # Safety
-/// `buf` must have `buf_len` writable bytes.
 pub unsafe fn sift_rs_two_fmt_io_mem(
     peak_mem_bytes: u64,
     budget_mem_bytes: u64,
@@ -35,20 +25,13 @@ pub unsafe fn sift_rs_two_fmt_io_mem(
     );
     let b = s.as_bytes();
     let n = b.len().min(buf_len - 1);
-    // SAFETY: `buf` covers `buf_len` writable bytes.
     let dst = unsafe { slice::from_raw_parts_mut(buf, buf_len) };
     for (d, &ch) in dst.iter_mut().take(n).zip(b) {
         *d = ch as c_char;
     }
     dst[n] = 0;
 }
-
 type ArmsCompatFn = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> bool;
-
-/// Partitions eligible arms into scan-compatible cohorts (`sift_two_partition_cohorts`).
-///
-/// # Safety
-/// `order[..nord]`, `eligible[..narms]`, `cohort_of[..narms]`, `cohort_sz[..narms]` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_partition_arm_cohorts(
     order: *const c_int,
@@ -63,7 +46,6 @@ pub unsafe fn sift_rs_two_partition_arm_cohorts(
     cb_ctx: *mut c_void,
     compat_fn: ArmsCompatFn,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let no = nord.max(0) as usize;
         let na = narms.max(0) as usize;
@@ -86,11 +68,6 @@ pub unsafe fn sift_rs_two_partition_arm_cohorts(
         ) as c_int
     }
 }
-
-/// Builds element-column leaf map `(map_out[..n0])` and checks all 5 pair masks (`pair_elem_mask_equal`).
-///
-/// # Safety
-/// `leaves0[..n0]`, `leaves1[..n1]`, `map_out[..n0]`, `m0[..nmasks]`, `m1[..nmasks]` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_pair_elem_check(
     leaves0: *const c_int,
@@ -106,7 +83,6 @@ pub unsafe fn sift_rs_two_pair_elem_check(
     let n0u = n0.max(0) as usize;
     let n1u = n1.max(0) as usize;
     let nmu = nmasks.max(0) as usize;
-    // SAFETY: caller guarantees slice bounds.
     let (l0, l1, map, a, b) = unsafe {
         (
             opt_slice(leaves0, n0u),

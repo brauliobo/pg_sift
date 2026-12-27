@@ -1,82 +1,70 @@
-//! Split submodule of `pend`.
-
 use crate::storage::l0::del::pend::*;
 use sift_pg_base::pg::frame::pg_result_out;
-
 pub(crate) fn pend_del_stamp_impl(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,
     scope: c_int,
 ) -> Result<CChainStamp, SiftError> {
-    let mut st = CChainStamp::default();
-    let mut blk = head;
-    let mut page_buf = [0u8; BLCKSZ];
-    let mut steps = 0u32;
-    while blk != INVALID_BLOCK_NUMBER {
-        steps += 1;
-        if steps > WALK_MAX {
-            return Err(corrupt_err("the pending deletes chain loops".to_string()));
+    unsafe {
+        let (mut st, mut blk) = (CChainStamp::default(), head);
+        let mut page_buf = [0u8; BLCKSZ];
+        let mut steps = 0u32;
+        while blk != INVALID_BLOCK_NUMBER {
+            steps += 1;
+            if steps > WALK_MAX {
+                return Err(corrupt_err("the pending deletes chain loops".to_string()));
+            }
+            let mut eb = SiftErrBuf::zeroed();
+            sift_pg_base::pg::check_interrupts()?;
+            let sr = sift_r3_del_pd_read_page_try(
+                rel,
+                blk,
+                part_id as u32,
+                page_buf.as_mut_ptr(),
+                &mut eb,
+            );
+            if sr != SiftStatus::Ok {
+                return Err(err_from_buf(sr, &eb));
+            }
+            let pd = &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>();
+            if scope == SIFT_PD_CHAIN_UNSETTLED && (pd.flags & SIFT_PEND_DEL_SETTLED) != 0 {
+                break;
+            }
+            st.lsn = st
+                .lsn
+                .wrapping_add(sift_r3_pend_page_lsn(page_buf.as_ptr()));
+            st.count += pd.nrecs as u64;
+            st.pages += 1;
+            if !fxid_is_valid(st.max_xid) || fxid_follows(pd.max_xid, st.max_xid) {
+                st.max_xid = pd.max_xid;
+            }
+            blk = pd.next_or_prev_blk;
         }
-        let mut eb = SiftErrBuf::zeroed();
-        sift_pg_base::pg::check_interrupts()?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sr = unsafe {
-            sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_buf.as_mut_ptr(), &mut eb)
-        };
-        if sr != SiftStatus::Ok {
-            return Err(err_from_buf(sr, &eb));
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pd = unsafe { &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>() };
-        if scope == SIFT_PD_CHAIN_UNSETTLED && (pd.flags & SIFT_PEND_DEL_SETTLED) != 0 {
-            break;
-        }
-        st.lsn = st
-            .lsn
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            .wrapping_add(unsafe { sift_r3_pend_page_lsn(page_buf.as_ptr()) });
-        st.count += pd.nrecs as u64;
-        st.pages += 1;
-        if !fxid_is_valid(st.max_xid) || fxid_follows(pd.max_xid, st.max_xid) {
-            st.max_xid = pd.max_xid;
-        }
-        blk = pd.next_or_prev_blk;
+        Ok(st)
     }
-    Ok(st)
 }
-
-// ---- Non-throwing direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_pdel_idx_free(px: *mut CPendDelIndex) {
-    if px.is_null() {
-        return;
+    unsafe {
+        if px.is_null() {
+            return;
+        }
+        let htab = (*px).htab;
+        if !htab.is_null() {
+            scope_free(htab);
+        }
+        scope_free(px);
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let htab = unsafe { (*px).htab };
-    if !htab.is_null() {
-        unsafe { scope_free(htab) };
-    }
-    unsafe { scope_free(px) };
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pdel_idx_release(
     px: *mut CPendDelIndex,
     parent: *const CPendDelIndex,
 ) {
     if !core::ptr::eq(px.cast_const(), parent) {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_pdel_idx_free(px) };
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_pend_del_release_until(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -86,19 +74,10 @@ pub unsafe extern "C" fn sift_pend_del_release_until(
     if head == INVALID_BLOCK_NUMBER || head == stop {
         return;
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_pend_release_until_quiet(rel, part_id, head, stop) };
 }
-
-// ---- Throwing C entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pdel_idx_build`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mut CPendDelIndex {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(
             core::ptr::null_mut(),
@@ -107,42 +86,32 @@ pub unsafe extern "C" fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mu
         )
     }
 }
-
 pub unsafe fn sift_r3_pdel_idx_build(
     tids: *const u64,
     n: c_int,
     out: *mut *mut CPendDelIndex,
 ) -> Result<(), sift_host::SiftError> {
     let px = pdel_idx_build_impl(tids, n)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = px };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pdel_idx_chain`.
 pub unsafe fn sift_pdel_idx_chain(
     p_0: *const u64,
     p_1: c_int,
     p_2: *const CPendDelIndex,
 ) -> *mut CPendDelIndex {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
             sift_r3_pdel_idx_chain(p_0, p_1, p_2, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_pdel_idx_chain(
     disk: *const u64,
     ndisk: c_int,
     parent: *const CPendDelIndex,
     out: *mut *mut CPendDelIndex,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ndisk == 0 {
             *out = parent.cast_mut();
@@ -160,7 +129,6 @@ pub unsafe fn sift_r3_pdel_idx_chain(
         Ok(())
     }
 }
-
 pub unsafe fn sift_r3_pend_del_unpair(
     recs: *mut CPendDelRec,
     n: c_int,
@@ -169,7 +137,6 @@ pub unsafe fn sift_r3_pend_del_unpair(
     nkeep: *mut c_int,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n.max(0) as usize;
         let mut nk = 0usize;
@@ -183,8 +150,7 @@ pub unsafe fn sift_r3_pend_del_unpair(
             false,
         )?
         .cast::<CPendDelRec>();
-        let mut kpos = 0usize;
-        let mut out = 0usize;
+        let (mut kpos, mut out) = (0usize, 0usize);
         for i in 0..nu {
             let r = *recs.add(i);
             if (r.tid & SIFT_PD_TID_SUCC) != 0 {
@@ -193,31 +159,21 @@ pub unsafe fn sift_r3_pend_del_unpair(
             if pair_kept(recs, i, nu) {
                 *kbuf.add(kpos) = r;
                 *kbuf.add(kpos + 1) = *recs.add(i + 1);
-
                 kpos += 2;
             }
-
             *recs.add(out) = CPendDelRec {
                 tid: r.tid & SIFT_PD_TID_MASK,
                 xmax: r.xmax,
                 cmax: r.cmax,
             };
-
             out += 1;
         }
-
         *keep = kbuf;
         *nkeep = kpos as c_int;
         *out_n = out as c_int;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_read`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_read(
     p_0: *mut sift_abi::HostRel,
@@ -227,7 +183,6 @@ pub unsafe extern "C" fn sift_pend_del_read(
     p_4: *mut *mut u32,
     p_5: *mut c_int,
 ) -> *mut CPendDelRec {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_r3_pend_del_read_chain(
@@ -248,7 +203,6 @@ pub unsafe extern "C" fn sift_pend_del_read(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -264,7 +218,6 @@ pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
     out: *mut *mut CPendDelRec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let recs = read_chain_impl(
@@ -280,7 +233,6 @@ pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 pub unsafe fn sift_r3_pend_del_trim_settled(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
@@ -293,7 +245,6 @@ pub unsafe fn sift_r3_pend_del_trim_settled(
     *out_blk = b;
     Ok(())
 }
-
 pub unsafe fn sift_r3_pend_del_tail_suffix(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -304,7 +255,6 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
     nsuffix: &mut c_int,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *suffix = ptr::null_mut();
         *nsuffix = 0;
@@ -313,7 +263,6 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             return Ok(());
         }
         let mut page_buf = [0u8; BLCKSZ];
-
         sift_pg_base::host_result!(sift_r3_del_pd_read_page_try(
             rel,
             s.tail_blk,
@@ -323,8 +272,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
         let pd = &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>();
         let nrecs = pd.nrecs;
         let held = pd_held(page_buf.as_ptr()) as u16;
-        let wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
-        let next_blk = pd.next_or_prev_blk;
+        let (wait, next_blk) = (pd.flags & SIFT_PEND_DEL_WAIT_MASK, pd.next_or_prev_blk);
         let lsn = sift_r3_pend_page_lsn(page_buf.as_ptr());
         if lsn == s.tail_lsn
             && nrecs == s.tail_nrecs
@@ -383,9 +331,6 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_pend_del_stamp(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -394,11 +339,9 @@ pub unsafe fn sift_r3_pend_del_stamp(
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
     let st = pend_del_stamp_impl(rel, part_id, head, scope)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = st };
     Ok(())
 }
-
 pub unsafe fn sift_r3_pend_del_settleable(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -408,7 +351,6 @@ pub unsafe fn sift_r3_pend_del_settleable(
     nrecs_out: &mut c_int,
     out_k: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nrecs: c_int = 0;
         let mut k: c_int = 0;
@@ -416,7 +358,6 @@ pub unsafe fn sift_r3_pend_del_settleable(
         let hdr_sz = core::mem::size_of::<CPendDelPageData>();
         while k < npages {
             let blk = *pages.add(k as usize);
-
             sift_pg_base::host_result!(sift_r3_del_pd_read_page_try(
                 rel,
                 blk,
@@ -448,9 +389,6 @@ pub unsafe fn sift_r3_pend_del_settleable(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_pend_del_passthrough(
     op: c_int,
     rel: *mut sift_abi::HostRel,
@@ -462,7 +400,6 @@ pub unsafe extern "C" fn sift_r3_pend_del_passthrough(
     a5: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut eb = SiftErrBuf::zeroed();

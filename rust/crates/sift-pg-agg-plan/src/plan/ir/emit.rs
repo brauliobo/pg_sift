@@ -1,46 +1,33 @@
-//! Rust replacement for `plan_emit.c`:
-//! Top-level `plan_statement` CTE trial orchestration, partitioned/table/index scan
-//! pricing, star-join pass costing, and rank-sort plan rewriting.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::hooks::pg_mcxt_delete;
+use crate::hooks::sift_json_build_object_calls;
+use crate::ile::keys_src::sift_agg_rel_scannable;
+use crate::ile::safety::agg_query_reads_rls;
 use crate::plan::abi::ir::{SiftRsCteDriver, SiftRsPathCost};
+use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
+use crate::plan::bridge::support::{
+    cur_mcxt, leaf_q, list_len, list_nth, node_kind, sift_pg_planner_config, sift_plan_disabled_rs,
+};
+pub use crate::plan::consts::{CMD_SELECT, CMD_UTILITY, RTE_RELATION_WORD as RTE_RELATION};
+use crate::plan::cte::exports::{
+    sift_cte_plan_has_repeated_lateral_work, sift_cte_probe_once_begin, sift_cte_probe_once_end,
+};
 use crate::plan::cte::trial::{
     SiftRsCteStep, SiftRsPlannedStmtSummary, sift_rs_cte_driver_begin, sift_rs_cte_driver_drop,
     sift_rs_cte_driver_feed, sift_rs_cte_driver_new,
 };
 use crate::plan::ir::builder::{sift_rs_catalog_drop, sift_rs_query_ir_drop};
-
-use crate::hooks::sift_json_build_object_calls;
-use crate::ile::keys_src::sift_agg_rel_scannable;
-use crate::ile::safety::agg_query_reads_rls;
-use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
-use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
-use crate::plan::bridge::support::cur_mcxt;
-use crate::plan::bridge::support::leaf_q;
-use crate::plan::bridge::support::list_len;
-use crate::plan::bridge::support::list_nth;
-use crate::plan::bridge::support::node_kind;
-use crate::plan::bridge::support::sift_pg_planner_config;
-use crate::plan::bridge::support::sift_plan_disabled_rs;
-use crate::plan::cte::exports::{
-    sift_cte_plan_has_repeated_lateral_work, sift_cte_probe_once_begin, sift_cte_probe_once_end,
-};
 use crate::plan::ir::extract::sift_pg_extract_query_ir;
 use crate::plan::pb::exports::card::cte_runs_agg_scan;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
 use crate::plan::scope::route_plan::sift_agg_scope_planned;
-
-pub use crate::plan::consts::{CMD_SELECT, CMD_UTILITY, RTE_RELATION_WORD as RTE_RELATION};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 pub const SIFT_HOOK_PLANNER_TOP: u8 = 0;
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
 pub const RANK_MAX_KEYS: c_int = 8;
-
 /// Mirror of `ScanMemo` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -50,7 +37,6 @@ pub struct CScanMemo {
     pub names: *mut c_void,
     pub with_queries: *mut c_void,
 }
-
 impl Default for CScanMemo {
     fn default() -> Self {
         Self {
@@ -61,7 +47,6 @@ impl Default for CScanMemo {
         }
     }
 }
-
 /// Mirror of `ScanDiscovery` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -71,7 +56,6 @@ pub struct CScanDiscovery {
     pub has_cte: bool,
     pub _pad: [u8; 6],
 }
-
 /// Mirror of `CteWalk` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -104,27 +88,21 @@ pub struct CCteWalk {
     pub join_origins: *const c_void,
     pub union_raising_rels: *mut c_void,
 }
-
 impl CCteWalk {
     fn with_memo(memo: *mut CScanMemo) -> Self {
-        // SAFETY: POD zero-initialization matches C `{.memo = memo}`.
         let mut w: Self = unsafe { core::mem::zeroed() };
         w.memo = memo;
         w
     }
 }
-
 /* ---- 1. Top-level CTE / Statement Planner ---- */
-
 pub fn cte_plan_query_op(pctx: *mut c_void, q: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut a = planner::CtePlanQuery::default();
-
     a.arg0 = pctx;
     a.arg1 = q;
     a.execute()?;
     Ok(a.value0 as usize as *mut c_void)
 }
-
 pub fn cte_prepare_variant(
     parse: *mut c_void,
     caller: *mut c_void,
@@ -134,7 +112,6 @@ pub fn cte_prepare_variant(
     w: *mut CCteWalk,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let mut a = planner::CtePrepareCteVariant::default();
-
     a.arg0 = parse;
     a.arg1 = caller;
     a.arg2 = name.as_ptr().cast_mut().cast();
@@ -144,7 +121,6 @@ pub fn cte_prepare_variant(
     a.execute()?;
     Ok((a.value0 as usize as *mut c_void, a.arg5))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn cte_plan_dim_alt(
     pctx: *mut c_void,
@@ -172,14 +148,11 @@ pub fn cte_plan_dim_alt(
     a.execute()?;
     Ok(a.value0 as usize as *mut c_void)
 }
-
 pub fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
     let mut a = planner::MemoryContextSwitchTo::default();
-
     a.arg0 = cx.cast();
     a.execute()
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn plan_kept_dimensions(
     pctx: *mut c_void,
@@ -192,58 +165,56 @@ pub fn plan_kept_dimensions(
     plain_cx: *mut *mut sift_abi::HostMemCtx,
     kept_done: &mut bool,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `dw` is valid.
-    let (memo, join_origins) = unsafe { ((*dw).memo, (*dw).join_origins) };
-    let mut w = CCteWalk::with_memo(memo);
-    w.join_origins = join_origins;
-    let (kept_q, cx) = cte_prepare_variant(
-        parse,
-        caller,
-        c"sift kept dimensions plan",
-        true,
-        false,
-        &mut w,
-    )?;
-    mcxt_switch(caller.cast())?;
-    let kept = cte_plan_dim_alt(
-        pctx,
-        kept_q,
-        parse,
-        &mut w,
-        false,
-        cx,
-        ptr::null_mut(),
-        plain_out,
-        plain_cx,
-    )?;
-    let mut best = ptr::null_mut();
-    if !kept.is_null() {
-        let mut qi = [0u64; 8];
-        let _ = leaf_q(4, parse, qi.as_mut_ptr().cast(), 0);
-        let agg_scope = (qi[1] & 65536) != 0;
-        best = cte_plan_dim_alt(
-            pctx,
-            dimensions,
+    unsafe {
+        let (memo, join_origins) = ((*dw).memo, (*dw).join_origins);
+        let mut w = CCteWalk::with_memo(memo);
+        w.join_origins = join_origins;
+        let (kept_q, cx) = cte_prepare_variant(
             parse,
-            dw,
-            agg_scope,
-            dcx,
-            kept,
-            ptr::null_mut(),
-            ptr::null_mut(),
+            caller,
+            c"sift kept dimensions plan",
+            true,
+            false,
+            &mut w,
         )?;
-        if best != kept {
-            // SAFETY: `cx` is a valid PG MemoryContext.
-            unsafe { pg_mcxt_delete(cx.cast()) };
+        mcxt_switch(caller.cast())?;
+        let kept = cte_plan_dim_alt(
+            pctx,
+            kept_q,
+            parse,
+            &mut w,
+            false,
+            cx,
+            ptr::null_mut(),
+            plain_out,
+            plain_cx,
+        )?;
+        let mut best = ptr::null_mut();
+        if !kept.is_null() {
+            let mut qi = [0u64; 8];
+            let _ = leaf_q(4, parse, qi.as_mut_ptr().cast(), 0);
+            let agg_scope = (qi[1] & 65536) != 0;
+            best = cte_plan_dim_alt(
+                pctx,
+                dimensions,
+                parse,
+                dw,
+                agg_scope,
+                dcx,
+                kept,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )?;
+            if best != kept {
+                pg_mcxt_delete(cx.cast());
+            }
+        } else {
+            *kept_done = !w.full_join_order_needed;
         }
-    } else {
-        *kept_done = !w.full_join_order_needed;
+        Ok(best)
     }
-    Ok(best)
 }
-
 pub fn notify_cte_driver_begin(parse: *const c_void) -> (*mut SiftRsCteDriver, SiftRsCteStep) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut cat = ptr::null_mut();
         let ir = sift_pg_extract_query_ir(
@@ -265,13 +236,11 @@ pub fn notify_cte_driver_begin(parse: *const c_void) -> (*mut SiftRsCteDriver, S
         (drv, step)
     }
 }
-
 pub fn notify_cte_driver_feed(
     drv: *mut SiftRsCteDriver,
     stmt: *const c_void,
     step: &mut SiftRsCteStep,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if drv.is_null() || step.done || stmt.is_null() {
             return;
@@ -299,7 +268,6 @@ pub fn notify_cte_driver_feed(
         let _ = sift_rs_cte_driver_feed(drv, &summ, step);
     }
 }
-
 pub fn single_plain_rel_rte(rtable: *const sift_abi::PgList) -> Option<(u32, bool)> {
     let n = list_len(rtable.cast());
     let mut only: Option<(u32, bool)> = None;
@@ -310,17 +278,13 @@ pub fn single_plain_rel_rte(rtable: *const sift_abi::PgList) -> Option<(u32, boo
         if (ri[2] & 32) != 0 {
             continue;
         }
-        if only.is_some() {
-            return None;
-        }
-        if ri[0] != RTE_RELATION || (ri[2] & 1) != 0 {
+        if only.is_some() || ri[0] != RTE_RELATION || (ri[2] & 1) != 0 {
             return None;
         }
         only = Some((ri[1] as u32, (ri[2] & 2) != 0));
     }
     only
 }
-
 pub fn query_has_lateral_rte(rtable: *const sift_abi::PgList) -> bool {
     let n = list_len(rtable.cast());
     for i in 0..n {
@@ -332,7 +296,6 @@ pub fn query_has_lateral_rte(rtable: *const sift_abi::PgList) -> bool {
     }
     false
 }
-
 pub fn tlist_has_func_expr(tlist: *const sift_abi::PgList) -> bool {
     let n = list_len(tlist.cast());
     for i in 0..n {
@@ -345,12 +308,10 @@ pub fn tlist_has_func_expr(tlist: *const sift_abi::PgList) -> bool {
     }
     false
 }
-
 pub fn plan_statement_impl(
     mut parse: *mut c_void,
     pctx: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut qi = [0u64; 8];
         let _ = leaf_q(4, parse, qi.as_mut_ptr().cast(), 0);
@@ -410,13 +371,11 @@ pub fn plan_statement_impl(
                         if (has_or || has_func) && sift_agg_rel_scannable(relid) {
                             if has_or {
                                 let mut a = planner::AggNormalizeOrMembership::default();
-
                                 a.arg0 = parse;
                                 a.execute()?;
                             }
                             if has_func && sift_json_build_object_calls(parse) {
                                 let mut a = planner::JsonBuildObjectSwap::default();
-
                                 a.arg0 = parse;
                                 a.execute()?;
                             }
@@ -426,14 +385,11 @@ pub fn plan_statement_impl(
                 }
             }
         }
-
         let caller = cur_mcxt();
         let mut memo = CScanMemo::default();
         let mut ma = planner::CteScanMemoTable::default();
-
         ma.execute()?;
         memo.rels = ma.value0 as usize as *mut c_void;
-
         let mut discovery = CScanDiscovery {
             memo: &mut memo,
             scannable: false,
@@ -441,19 +397,16 @@ pub fn plan_statement_impl(
             _pad: [0; 6],
         };
         let mut da = planner::CteDiscoverScans::default();
-
         da.arg0 = parse;
         da.arg1 = (&raw mut discovery).cast();
         let disc_res = da.execute();
         if disc_res.is_err() || !discovery.scannable {
             let mut ha = planner::HashDestroy::default();
-
             ha.arg0 = memo.rels;
             let _ = ha.execute();
             disc_res?;
             return cte_plan_query_op(pctx, parse);
         }
-
         let mut rs_driver: *mut SiftRsCteDriver = ptr::null_mut();
         let mut rs_step = SiftRsCteStep::default();
         let mut w = CCteWalk::with_memo(&mut memo);
@@ -462,10 +415,8 @@ pub fn plan_statement_impl(
         let mut plain_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut plain: *mut c_void = ptr::null_mut();
         let mut best: *mut c_void = ptr::null_mut();
-
         let run_res = (|| -> Result<(), SiftError> {
             let mut na = planner::AggNormalizeOrMembership::default();
-
             na.arg0 = parse;
             na.execute()?;
             let has_cte = discovery.has_cte;
@@ -475,7 +426,6 @@ pub fn plan_statement_impl(
                 rs_driver = drv;
                 rs_step = st;
                 let mut joa = planner::CteMarkJoinOrigins::default();
-
                 joa.arg0 = parse;
                 joa.execute()?;
                 let jo = joa.value0 as usize as *const c_void;
@@ -484,7 +434,6 @@ pub fn plan_statement_impl(
                 if !jo.is_null() {
                     postgres = parse;
                     let mut ca = planner::CopyObject::default();
-
                     ca.arg0 = parse;
                     ca.execute()?;
                     parse = ca.value0 as usize as *mut c_void;
@@ -496,20 +445,17 @@ pub fn plan_statement_impl(
                     || query_has_lateral_rte(qi[2] as usize as *const sift_abi::PgList)
                 {
                     let mut a = planner::AggDropUnusedLaterals::default();
-
                     a.arg0 = parse;
                     a.execute()?;
                 }
                 if has_cte || (fl & 8) != 0 || (fl & 32) != 0 {
                     let mut a = planner::AggPlainGroupingSets::default();
-
                     a.arg0 = parse;
                     a.execute()?;
                 }
             }
             if cmd == CMD_SELECT && sift_json_build_object_calls(parse) {
                 let mut a = planner::JsonBuildObjectSwap::default();
-
                 a.arg0 = parse;
                 a.execute()?;
             }
@@ -519,12 +465,10 @@ pub fn plan_statement_impl(
             }
             if cmd == CMD_SELECT && (has_cte || (fl & 8) != 0 || (fl & 32) != 0) {
                 let mut a = planner::AggPruneGroupingSets::default();
-
                 a.arg0 = parse;
                 a.execute()?;
                 if a.value0 != 0 {
                     let mut b = planner::AggPlainGroupingSets::default();
-
                     b.arg0 = parse;
                     b.execute()?;
                 }
@@ -534,7 +478,6 @@ pub fn plan_statement_impl(
             }
             if cmd == CMD_SELECT {
                 let mut ua = planner::CtePlanUnionBucketsAlternative::default();
-
                 ua.arg0 = pctx;
                 ua.arg1 = parse;
                 ua.arg3 = caller.cast();
@@ -563,7 +506,6 @@ pub fn plan_statement_impl(
             let mut best_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
             let mut lcx: *mut c_void = ptr::null_mut();
             let mut lat: *mut c_void = ptr::null_mut();
-
             if collapsed && dw.plain_dimension {
                 best = plan_kept_dimensions(
                     pctx,
@@ -613,17 +555,14 @@ pub fn plan_statement_impl(
             }
             if has_cte && cmd == CMD_SELECT && !agg_force && dw.lateral_share_eligible {
                 let mut ca = planner::MemAllocsetCreate::default();
-
                 ca.arg0 = caller.cast();
                 ca.arg2 = c"sift shared lateral cte plan".as_ptr().cast_mut().cast();
                 ca.execute()?;
                 lcx = ca.value0 as usize as *mut c_void;
                 mcxt_switch(lcx.cast())?;
                 let mut cnt = planner::SiftPlanCount::default();
-
                 cnt.execute()?;
                 let mut cpy = planner::CopyObject::default();
-
                 cpy.arg0 = parse;
                 cpy.execute()?;
                 lat = cpy.value0 as usize as *mut c_void;
@@ -737,23 +676,19 @@ pub fn plan_statement_impl(
             }
             Ok(())
         })();
-
         sift_rs_cte_driver_drop(rs_driver);
         if probe_once {
             sift_cte_probe_once_end(false);
         }
-
         if !plain_cx.is_null() && best != plain {
             pg_mcxt_delete(plain_cx);
         }
         let mut ha = planner::HashDestroy::default();
-
         ha.arg0 = memo.rels;
         let _ = ha.execute();
         run_res?;
         if !dw.join_origins.is_null() {
             let mut ra = planner::CteRestoreJoinOrigins::default();
-
             ra.arg0 = best;
             ra.arg1 = dw.join_origins.cast_mut();
             ra.execute()?;
@@ -761,7 +696,6 @@ pub fn plan_statement_impl(
         Ok(best)
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_statement(
     parse: *mut c_void,
@@ -774,5 +708,4 @@ pub unsafe extern "C" fn sift_rs_plan_statement(
     });
     out
 }
-
 pub use crate::plan::ir::emit_cost::*;

@@ -1,5 +1,3 @@
-//! C leaf dispatchers for scope aggregation and unnest.
-
 pub(crate) mod custom_scan;
 pub(crate) mod entity_probe;
 pub(crate) mod plan;

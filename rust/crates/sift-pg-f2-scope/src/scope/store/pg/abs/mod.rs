@@ -1,47 +1,28 @@
-//! Rust orchestration replacing the loops and multi-step sequences from
-//! `f2_scope_pg_abs_leaf.c`, `f2_scope_pg_gran.c`, `f2_scope_pg_cfg_leaf.c`
-//! (granule/skip/keyset), and `f2_scope_pg_w5a_leaf.c` (preagg/href/rowbuf).
-
 pub mod rowbuf;
 pub mod skip;
+pub(crate) use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
+use crate::f2::cube::abi::SiftScopeAbsorbedCellC;
+use crate::scope::store::INVALID_BLOCK_NUMBER;
+use crate::scope::store::pg::part_manifest::sift_pg_w5a_part_granule_dir;
+use crate::scope::store::pg::phase_stats::{
+    sift_pg_manifest_read_parts, sift_pg_scope_njournals, sift_pg_scope_spec_at,
+};
+use crate::scope::store::pg::{host_try_copy, sift_f2s_phase_visit};
+use crate::scope::store::structs::{CScopeDv, CScopeDvGran};
+use crate::scope::store::types::CSiftPart;
+use crate::shared::{CSiftPartTailView, CSiftPartitionEntry, CXidHorizonCache};
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::f2::cube::abi::SiftScopeAbsorbedCellC;
-use crate::shared::CSiftPartTailView;
-use crate::shared::CSiftPartitionEntry;
-use crate::shared::CXidHorizonCache;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
-use crate::scope::store::INVALID_BLOCK_NUMBER;
-use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::part_manifest::sift_pg_w5a_part_granule_dir;
-use crate::scope::store::pg::phase_stats::sift_pg_manifest_read_parts;
-use crate::scope::store::pg::phase_stats::sift_pg_scope_njournals;
-use crate::scope::store::pg::phase_stats::sift_pg_scope_spec_at;
-use crate::scope::store::pg::sift_f2s_phase_visit;
-use crate::scope::store::structs::CScopeDv;
-use crate::scope::store::structs::CScopeDvGran;
-use crate::scope::store::types::CSiftPart;
-
-pub(crate) use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 pub(crate) const MAX_POINT_ROWS: u32 = sift_pg_base::abi::consts_shared::SIFT_POINT_ROWS_MAX as u32;
-
-pub(crate) use crate::f2::consts::COL_CMP_IN;
-
-pub(crate) use crate::f2::consts::COL_CMP_GE;
-
-pub(crate) use crate::f2::consts::COL_CMP_LE;
-
+pub(crate) use crate::f2::consts::{COL_CMP_GE, COL_CMP_IN, COL_CMP_LE};
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct DvXmaxEntry {
     pub(crate) xmax: u32,
     pub(crate) cmax: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct AbsFindCtx {
@@ -51,7 +32,6 @@ pub(crate) struct AbsFindCtx {
     pub(crate) pids: *mut u32,
     pub(crate) found: *mut bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct L0HeapRef {
@@ -61,7 +41,6 @@ pub(crate) struct L0HeapRef {
     pub(crate) _pad: u16,
     pub(crate) xmin: u32,
 }
-
 #[repr(C)]
 pub(crate) struct RowBufWritable {
     pub(crate) ncols: i32,
@@ -90,9 +69,7 @@ pub(crate) struct RowBufWritable {
     pub(crate) estart: *mut *mut u32,
     pub(crate) nelem: *mut u32,
 }
-
 /* ---- Absorb / Horizon / DV / Col-Delta Orchestration ---- */
-
 pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
     hz_u64: u64,
     dg: *const CScopeDvGran,
@@ -117,37 +94,35 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
         })
     }
 }
-
-/// Callback invoked from `sift_manifest_any_partition` (`f2_scope_pg_access.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
     base: *mut c_void,
     entry: *const CSiftPartitionEntry,
     arg: *mut c_void,
 ) -> bool {
-    let c = unsafe { &*(arg.cast::<AbsFindCtx>()) };
-    let mut parts = ptr::null_mut();
-    let mut np = 0i32;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(base.cast(), |eb| {
-            sift_pg_manifest_read_parts(base.cast(), entry, &mut parts, &mut np, eb)
-        });
-        sift_f2s_phase_visit(116);
-        let pid = (*entry).part_id as u32;
-        for &pj in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
-            for i in 0..c.n as usize {
-                if *c.gens.add(i) == pj.part_gen {
-                    *c.descs.add(i) = pj;
-                    *c.pids.add(i) = pid;
-                    *c.found.add(i) = true;
+        let c = &*(arg.cast::<AbsFindCtx>());
+        let (mut parts, mut np) = (ptr::null_mut(), 0i32);
+        {
+            sift_pg_base::pg::frame::pg_rs_call(base.cast(), |eb| {
+                sift_pg_manifest_read_parts(base.cast(), entry, &mut parts, &mut np, eb)
+            });
+            sift_f2s_phase_visit(116);
+            let pid = (*entry).part_id as u32;
+            for &pj in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
+                for i in 0..c.n as usize {
+                    if *c.gens.add(i) == pj.part_gen {
+                        *c.descs.add(i) = pj;
+                        *c.pids.add(i) = pid;
+                        *c.found.add(i) = true;
+                    }
                 }
             }
+            sift_pg_base::guard::free_opt(parts);
         }
-        sift_pg_base::guard::free_opt(parts);
+        false
     }
-    false
 }
-
 pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
     base: *mut c_void,
     gens: *const u64,
@@ -164,7 +139,6 @@ pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
         pids: pids_out,
         found: found_out,
     };
-
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_manifest_any_partition(
             base,
@@ -173,7 +147,6 @@ pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
         )
     }
 }
-
 pub(crate) unsafe fn sift_pg_dv_read_for_part(
     base: *mut c_void,
     d: *const CSiftPartDesc,
@@ -182,27 +155,31 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
     dv_out: *mut *mut CScopeDv,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *dv_out = ptr::null_mut() };
-    if unsafe { (*d).dv_blk == INVALID_BLOCK_NUMBER } {
-        return SiftStatus::Ok;
-    }
-    let mut dir = ptr::null();
-    crate::try_status!(unsafe { sift_pg_w5a_part_granule_dir(base.cast(), part, &mut dir, err) });
-    let ng = unsafe { (*(part.cast::<CSiftPart>())).hdr.ngranules } as usize;
-    let mut grows = vec![0u16; ng.max(1)];
-    for (g, slot) in grows.iter_mut().enumerate().take(ng) {
-        *slot = unsafe { (*dir.add(g)).nrows };
-    }
-    let grows_ptr = grows.as_ptr();
-    let st2 = unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        *dv_out = ptr::null_mut();
+        if (*d).dv_blk == INVALID_BLOCK_NUMBER {
+            return SiftStatus::Ok;
+        }
+        let mut dir = ptr::null();
+        crate::try_status!(sift_pg_w5a_part_granule_dir(
+            base.cast(),
+            part,
+            &mut dir,
+            err
+        ));
+        let ng = ((*(part.cast::<CSiftPart>())).hdr.ngranules) as usize;
+        let mut grows = vec![0u16; ng.max(1)];
+        for (g, slot) in grows.iter_mut().enumerate().take(ng) {
+            *slot = (*dir.add(g)).nrows;
+        }
+        let grows_ptr = grows.as_ptr();
+        let st2 = host_try_copy(err, || {
             *dv_out = crate::host::sift_dv_read(base.cast(), d.cast(), part_id, grows_ptr).cast()
-        })
-    };
-    drop(grows);
-    st2
+        });
+        drop(grows);
+        st2
+    }
 }
-
 pub(crate) unsafe fn sift_pg_gran_counted_check(
     cells: *const SiftScopeAbsorbedCellC,
     nc: u32,
@@ -238,7 +215,6 @@ pub(crate) unsafe fn sift_pg_gran_counted_check(
     unsafe { *ok_out = ok && k == nc };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_deltas_unread_part(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -249,11 +225,9 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
     unread_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *unread_out = false;
         sift_f2s_phase_visit(117);
-
         let mut tv: CSiftPartTailView = core::mem::zeroed();
         let st = host_try_copy(err, || {
             crate::host::sift_part_tail_read(rel, e.cast(), &raw mut tv);
@@ -314,7 +288,6 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_pg_cd_settled_part_map(
     rel: *mut HostRel,
     pe: *const CSiftPartitionEntry,
@@ -325,7 +298,6 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
     map_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *map_out = ptr::null_mut();
         let mut tv: CSiftPartTailView = core::mem::zeroed();
@@ -363,7 +335,6 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
         st2
     }
 }
-
 pub(crate) unsafe fn sift_pg_cd_gran_cells(
     map: *const c_void,
     g: u32,
@@ -371,7 +342,6 @@ pub(crate) unsafe fn sift_pg_cd_gran_cells(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *cells_out = ptr::null_mut();
         *n_out = 0;
@@ -398,7 +368,6 @@ pub(crate) unsafe fn sift_pg_cd_gran_cells(
         crate::scope::store::pg::pg_copy_slice_out(&tmp, cells_out, n_out, err)
     }
 }
-
 unsafe fn next_non_remap_patch(
     it: &mut [u64; 9],
     err: *mut SiftErrBuf,
@@ -428,7 +397,6 @@ unsafe fn next_non_remap_patch(
         }
     }
 }
-
 pub(crate) unsafe fn sift_pg_pair_edits_count(
     rel: *mut HostRel,
     ord: i32,
@@ -437,7 +405,6 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *n_out = u32::MAX;
         let spec = sift_pg_scope_spec_at(rel, ord);
@@ -480,7 +447,6 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
         st2
     }
 }
-
 pub(crate) unsafe fn sift_pg_replace_gran_patches(
     gm: *const c_void,
     patts_out: &mut *mut i16,
@@ -521,6 +487,5 @@ pub(crate) unsafe fn sift_pg_replace_gran_patches(
         )
     }
 }
-
 pub(crate) use crate::scope::store::pg::abs::rowbuf::*;
 pub(crate) use crate::scope::store::pg::abs::skip::*;

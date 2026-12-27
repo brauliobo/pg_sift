@@ -19,7 +19,6 @@ pub mod agg1_exec_ffi {
     pub use crate::unnest::path as unnest_path_ffi;
     pub use crate::win::datebin as win_datebin;
 }
-
 #[cfg(feature = "host-pg")]
 pub mod agg_core_b_ffi {
     pub use crate::pipe::exec as pipe_exec;
@@ -34,7 +33,6 @@ pub mod agg_core_b_ffi {
     pub use crate::vexpr::host as shells;
     pub use crate::vexpr::ordered_set_scan as shells_ext;
 }
-
 #[cfg(feature = "host-pg")]
 pub mod agg_pwt_ffi {
     pub use crate::abi::externs as sift_externs;
@@ -54,7 +52,6 @@ pub mod agg_pwt_ffi {
     pub use crate::par::threads_run as par_threads_run;
     pub use crate::topn::plan as topn_plan;
 }
-
 #[cfg(feature = "host-pg")]
 pub mod execution_kernels {
     pub use crate::abi::bridges as c_bridges;

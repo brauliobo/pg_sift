@@ -1,35 +1,23 @@
-//! Live C-ABI cutover for `src/core/shm/dsmreg.c` (shrunk to a thin PG DSM/DSA
-//! host adapter keeping `core/code_id.h` and `SIFT_HOST_TRY` hooks).
-//!
-//! Directory slot search, warm-build reaping, slot claiming, dynamic DSA
-//! mapped-byte side-table tracking, `sift.test_dsm_fail` matching, and
-//! `sift_dsm_attach` / `sift_dsm_try` orchestration live here and in
-//! `sift_shm::dsmreg`.
-
 use crate::bm25::status::status_ok;
 use crate::try_status;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
+pub use sift_pg_table::types::SiftDsmInitFn;
 use sift_shm::SIFT_DSM_CODE_ID_BYTES;
 use sift_shm::dsmreg::{
     DSM_DIR_ENTRIES, DSM_DIR_MAGIC, DSM_DIR_WARM_BITS, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER,
     DSM_DYN_MAX, DSM_HANDLE_INVALID, DSM_NAME_LEN, DsmDir, DsmDirEnt, DsmDynBytes, cbuf_bytes,
     cbuf_copy, dyn_bytes_lookup, test_dsm_fail_matches,
 };
-
-pub use sift_pg_table::types::SiftDsmInitFn;
-
 const WHY_BAD_DIR: &[u8] = b"the directory of the shared tables is not one this library can read\0";
 const WHY_DIR_FULL: &[u8] = b"the directory of the shared tables is full\0";
 const HINT_DIR_FULL: &[u8] =
     b"Every table is mapped by a backend; the tables are given back when their sessions end.\0";
 const HINT_SHORTAGE: &[u8] =
     b"Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).\0";
-
 struct DsmLocalState {
     why: [u8; 256],
     has_hint: bool,
@@ -39,7 +27,6 @@ struct DsmLocalState {
     dyn_tried: bool,
     dyn_tbl: *mut DsmDynBytes,
 }
-
 impl DsmLocalState {
     const fn new() -> Self {
         Self {
@@ -52,7 +39,6 @@ impl DsmLocalState {
             dyn_tbl: ptr::null_mut(),
         }
     }
-
     fn set_why(&mut self, msg: &[u8], hint: Option<&[u8]>) {
         cbuf_copy(&mut self.why, msg);
         match hint {
@@ -67,61 +53,44 @@ impl DsmLocalState {
         }
     }
 }
-
 thread_local! {
     static DSM_LOCAL: RefCell<DsmLocalState> = const { RefCell::new(DsmLocalState::new()) };
 }
-
-use crate::crt::vis_dsm::dsm_host_addin_lock as sift_dsm_host_addin_lock;
-use crate::crt::vis_dsm::dsm_host_addin_unlock as sift_dsm_host_addin_unlock;
-use crate::crt::vis_dsm::dsm_host_code_id as sift_dsm_host_code_id;
-use crate::crt::vis_dsm::dsm_host_col_writing as sift_dsm_host_col_writing;
-use crate::crt::vis_dsm::dsm_host_create_entry as sift_dsm_host_create_entry;
-use crate::crt::vis_dsm::dsm_host_deferred_note as sift_dsm_host_deferred_note;
-use crate::crt::vis_dsm::dsm_host_detach as sift_dsm_host_detach;
-use crate::crt::vis_dsm::dsm_host_dir_segment as sift_dsm_host_dir_segment;
-use crate::crt::vis_dsm::dsm_host_dyn_table as sift_dsm_host_dyn_table;
-use crate::crt::vis_dsm::dsm_host_find_mapping as sift_dsm_host_find_mapping;
-use crate::crt::vis_dsm::dsm_host_in_tx_non_parallel as sift_dsm_host_in_tx_non_parallel;
-use crate::crt::vis_dsm::dsm_host_is_bgworker as sift_dsm_host_is_bgworker;
-use crate::crt::vis_dsm::dsm_host_log_shortage as sift_dsm_host_log_shortage;
-use crate::crt::vis_dsm::dsm_host_map_entry as sift_dsm_host_map_entry;
-use crate::crt::vis_dsm::dsm_host_raise_invariant as sift_dsm_host_raise_invariant;
-use crate::crt::vis_dsm::dsm_host_reap_warm as sift_dsm_host_reap_warm;
-use crate::crt::vis_dsm::dsm_host_run_attach_subxact as sift_dsm_host_run_attach_subxact;
-use crate::crt::vis_dsm::dsm_host_seg_addr as sift_dsm_host_seg_addr;
-use crate::crt::vis_dsm::dsm_host_seg_handle as sift_dsm_host_seg_handle;
-use crate::crt::vis_dsm::dsm_host_shared_tables_limit as sift_dsm_host_shared_tables_limit;
-use crate::crt::vis_dsm::dsm_host_test_fail_spec as sift_dsm_host_test_fail_spec;
-use crate::crt::vis_dsm::dsm_host_unpin_segment as sift_dsm_host_unpin_segment;
-
+use crate::crt::vis_dsm::{
+    dsm_host_addin_lock as sift_dsm_host_addin_lock,
+    dsm_host_addin_unlock as sift_dsm_host_addin_unlock, dsm_host_code_id as sift_dsm_host_code_id,
+    dsm_host_col_writing as sift_dsm_host_col_writing,
+    dsm_host_create_entry as sift_dsm_host_create_entry,
+    dsm_host_deferred_note as sift_dsm_host_deferred_note, dsm_host_detach as sift_dsm_host_detach,
+    dsm_host_dir_segment as sift_dsm_host_dir_segment,
+    dsm_host_dyn_table as sift_dsm_host_dyn_table,
+    dsm_host_find_mapping as sift_dsm_host_find_mapping,
+    dsm_host_in_tx_non_parallel as sift_dsm_host_in_tx_non_parallel,
+    dsm_host_is_bgworker as sift_dsm_host_is_bgworker,
+    dsm_host_log_shortage as sift_dsm_host_log_shortage,
+    dsm_host_map_entry as sift_dsm_host_map_entry,
+    dsm_host_raise_invariant as sift_dsm_host_raise_invariant,
+    dsm_host_reap_warm as sift_dsm_host_reap_warm,
+    dsm_host_run_attach_subxact as sift_dsm_host_run_attach_subxact,
+    dsm_host_seg_addr as sift_dsm_host_seg_addr, dsm_host_seg_handle as sift_dsm_host_seg_handle,
+    dsm_host_shared_tables_limit as sift_dsm_host_shared_tables_limit,
+    dsm_host_test_fail_spec as sift_dsm_host_test_fail_spec,
+    dsm_host_unpin_segment as sift_dsm_host_unpin_segment,
+};
 #[inline]
 unsafe fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
     if p.is_null() {
         return &[];
     }
-    // SAFETY: caller guarantees `p` is a valid NUL-terminated C string.
     unsafe { CStr::from_ptr(p).to_bytes() }
 }
-
-/// Initializes a freshly allocated `DsmDir` segment (called from PG DSM init callback).
-///
-/// # Safety
-/// `dir` must point to a writable `DsmDir`.
 pub(crate) unsafe fn sift_rs_dsm_dir_init(dir: *mut DsmDir) {
     if dir.is_null() {
         return;
     }
-    // SAFETY: caller owns exclusive initialization of newly allocated `DsmDir`.
     unsafe { (*dir).init() };
 }
-
-/// Evaluates `sift.test_dsm_fail` against `name` using `sift_shm::dsmreg::test_dsm_fail_matches`.
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated C string.
 pub(crate) unsafe fn sift_rs_dsm_test_fails(name: *const c_char) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec_ptr = sift_dsm_host_test_fail_spec();
         if spec_ptr.is_null() || name.is_null() {
@@ -137,12 +106,10 @@ pub(crate) unsafe fn sift_rs_dsm_test_fails(name: *const c_char) -> bool {
         test_dsm_fail_matches(spec, tbl, is_bg)
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_dsm_why() -> *const c_char {
     DSM_LOCAL.with(|c| c.borrow().why.as_ptr() as *const c_char)
 }
-
 pub(crate) fn sift_rs_dsm_why_hint() -> *const c_char {
     DSM_LOCAL.with(|c| {
         let s = c.borrow();
@@ -153,7 +120,6 @@ pub(crate) fn sift_rs_dsm_why_hint() -> *const c_char {
         }
     })
 }
-
 fn dir_segment_get(err: *mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
     let cached = DSM_LOCAL.with(|c| c.borrow().dir);
     if !cached.is_null() {
@@ -162,7 +128,6 @@ fn dir_segment_get(err: *mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
     let mut out_dir = ptr::null_mut();
     let mut why_buf = [0u8; 256];
     let mut shortage = false;
-    // SAFETY: host helper attaches/creates `pg_sift_dsm_dir` inside `SIFT_HOST_TRY`.
     status_ok(unsafe {
         sift_dsm_host_dir_segment(
             &mut out_dir,
@@ -182,13 +147,11 @@ fn dir_segment_get(err: *mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
     DSM_LOCAL.with(|c| c.borrow_mut().dir = out_dir);
     Ok(out_dir)
 }
-
 fn dir_get(err: *mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
     let d = dir_segment_get(err)?;
     if d.is_null() {
         return Ok(ptr::null_mut());
     }
-    // SAFETY: `d` points to mapped `DsmDir`.
     if unsafe { (*d).magic } == DSM_DIR_MAGIC {
         return Ok(d);
     }
@@ -197,7 +160,6 @@ fn dir_get(err: *mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
     });
     Ok(ptr::null_mut())
 }
-
 fn dir_reap_locked(
     d: *mut DsmDir,
     name: &[u8],
@@ -205,7 +167,6 @@ fn dir_reap_locked(
     size: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let dir = &mut *d;
         for i in 0..DSM_DIR_ENTRIES {
@@ -237,7 +198,6 @@ fn dir_reap_locked(
         SiftStatus::Ok
     }
 }
-
 fn dsm_try_impl(
     name: *const c_char,
     size: usize,
@@ -247,7 +207,6 @@ fn dsm_try_impl(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         *out_ptr = ptr::null_mut();
         let d = match dir_get(err) {
@@ -261,10 +220,8 @@ fn dsm_try_impl(
             const MSG: &[u8] = b"sift: the name or the build of the shared table %s is too long\0";
             return sift_dsm_host_raise_invariant(MSG.as_ptr() as *const c_char, name, err);
         }
-
         let limit = sift_dsm_host_shared_tables_limit().min(DSM_DIR_ENTRIES);
         let match_size = if first_size { 0u64 } else { size as u64 };
-
         sift_dsm_host_addin_lock(false);
         let mut found_idx = (*d).find_index(name_bytes, build_bytes, match_size, limit);
         let exclusive = match found_idx {
@@ -277,13 +234,10 @@ fn dsm_try_impl(
         if exclusive {
             sift_dsm_host_addin_unlock();
             sift_dsm_host_addin_lock(true);
-
             found_idx = (*d).find_index(name_bytes, build_bytes, match_size, limit);
         }
-
         let mut seg = ptr::null_mut();
         let mut ret_st: SiftStatus;
-
         if let Some(idx) = found_idx {
             let ent_ptr = &mut (*d).ent[idx] as *mut DsmDirEnt;
             let ent_size = (*ent_ptr).size;
@@ -347,20 +301,13 @@ fn dsm_try_impl(
                 }
             }
         }
-
         sift_dsm_host_addin_unlock();
-
         if ret_st == SiftStatus::Ok && !seg.is_null() {
             *out_ptr = sift_dsm_host_seg_addr(seg);
         }
         ret_st
     }
 }
-
-/// Core FFI entry for `sift_dsm_try` / `sift_dsm_try_warm` / `dsm_attach_cb`.
-///
-/// # Safety
-/// `name`, `out_ptr`, and `err` must be valid.
 pub unsafe fn sift_rs_dsm_try(
     name: *const c_char,
     size: usize,
@@ -377,17 +324,11 @@ pub unsafe fn sift_rs_dsm_try(
     };
     dsm_try_impl(name, size, init, first_size, retention, out_ptr, err)
 }
-
-/// Core FFI entry for `sift_dsm_unmap`.
-///
-/// # Safety
-/// `name` and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_dsm_unmap(
     name: *const c_char,
     size: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = match dir_get(err) {
             Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
@@ -397,7 +338,6 @@ pub unsafe extern "C" fn sift_rs_dsm_unmap(
         let build_ptr = sift_dsm_host_code_id();
         let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build_ptr));
         let limit = sift_dsm_host_shared_tables_limit().min(DSM_DIR_ENTRIES);
-
         sift_dsm_host_addin_lock(true);
         if let Some(idx) = (*d).find_index(name_bytes, build_bytes, size as u64, limit) {
             let ent = &mut (*d).ent[idx];
@@ -415,11 +355,6 @@ pub unsafe extern "C" fn sift_rs_dsm_unmap(
         SiftStatus::Ok
     }
 }
-
-/// Core FFI entry for `sift_dsm_find_build`.
-///
-/// # Safety
-/// `name`, `build`, `out_ptr`, and `err` must be valid; `size_out` may be null.
 pub unsafe extern "C" fn sift_rs_dsm_find_build(
     name: *const c_char,
     build: *const c_char,
@@ -427,7 +362,6 @@ pub unsafe extern "C" fn sift_rs_dsm_find_build(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_ptr = ptr::null_mut();
         let d = match dir_get(err) {
@@ -436,7 +370,6 @@ pub unsafe extern "C" fn sift_rs_dsm_find_build(
             Err(st) => return st,
         };
         let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build));
-
         sift_dsm_host_addin_lock(false);
         let found = (*d).find_index(name_bytes, build_bytes, 0, DSM_DIR_ENTRIES);
         let mut seg = ptr::null_mut();
@@ -451,14 +384,12 @@ pub unsafe extern "C" fn sift_rs_dsm_find_build(
             }
         }
         sift_dsm_host_addin_unlock();
-
         if ret_st == SiftStatus::Ok && !seg.is_null() {
             *out_ptr = sift_dsm_host_seg_addr(seg);
         }
         ret_st
     }
 }
-
 fn dyn_table_get() -> *mut [DsmDynBytes; DSM_DYN_MAX] {
     DSM_LOCAL.with(|c| {
         let mut s = c.borrow_mut();
@@ -469,13 +400,7 @@ fn dyn_table_get() -> *mut [DsmDynBytes; DSM_DYN_MAX] {
         s.dyn_tbl as *mut [DsmDynBytes; DSM_DYN_MAX]
     })
 }
-
-/// Records dynamic DSA backing bytes for a named control table.
-///
-/// # Safety
-/// `name` may be null or a valid NUL-terminated C string.
 pub unsafe fn sift_dsm_note_mapped_bytes(name: *const c_char, bytes: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dyn_ptr = dyn_table_get();
         if dyn_ptr.is_null() || name.is_null() {
@@ -504,9 +429,6 @@ pub unsafe fn sift_dsm_note_mapped_bytes(name: *const c_char, bytes: u64) {
         sift_dsm_host_addin_unlock();
     }
 }
-
-/// Core FFI entry for `sift_dsm_list`.
-///
 fn resolve_dsm_slot(
     dir: Result<*mut DsmDir, SiftStatus>,
     i: c_int,
@@ -518,10 +440,6 @@ fn resolve_dsm_slot(
         Ok(Some((d, i as usize)))
     }
 }
-
-/// # Safety
-/// `name_out` must point to at least `DSM_NAME_LEN` writable bytes; `size_out`,
-/// `out_has_more`, and `err` must be valid.
 pub(crate) unsafe fn sift_rs_dsm_list(
     i: c_int,
     name_out: *mut c_char,
@@ -529,7 +447,6 @@ pub(crate) unsafe fn sift_rs_dsm_list(
     out_has_more: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_has_more = false;
         let (d, idx) = match resolve_dsm_slot(dir_get(err), i) {
@@ -541,7 +458,6 @@ pub(crate) unsafe fn sift_rs_dsm_list(
         let mut matched = false;
         let mut copied_name = [0u8; DSM_NAME_LEN];
         let mut entry_size = 0u64;
-
         sift_dsm_host_addin_lock(false);
         let ent = &(*d).ent[idx];
         if ent.handle != DSM_HANDLE_INVALID && cbuf_bytes(&ent.build) == build_bytes {
@@ -550,7 +466,6 @@ pub(crate) unsafe fn sift_rs_dsm_list(
             matched = true;
         }
         sift_dsm_host_addin_unlock();
-
         if matched {
             let dyn_ptr = dyn_table_get();
             if !dyn_ptr.is_null() {
@@ -559,7 +474,6 @@ pub(crate) unsafe fn sift_rs_dsm_list(
                     entry_size = dyn_bytes;
                 }
             }
-
             ptr::copy_nonoverlapping(copied_name.as_ptr(), name_out as *mut u8, DSM_NAME_LEN);
             *size_out = entry_size;
         } else {
@@ -569,11 +483,6 @@ pub(crate) unsafe fn sift_rs_dsm_list(
         SiftStatus::Ok
     }
 }
-
-/// Core FFI entry for `sift_dsm_attach`.
-///
-/// # Safety
-/// All pointer arguments must be valid (`guc` may be null).
 pub unsafe extern "C" fn sift_rs_dsm_attach(
     name: *const c_char,
     size: usize,
@@ -585,7 +494,6 @@ pub unsafe extern "C" fn sift_rs_dsm_attach(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_ptr = ptr::null_mut();
         if !sift_dsm_host_in_tx_non_parallel() {
@@ -624,7 +532,6 @@ pub unsafe extern "C" fn sift_rs_dsm_attach(
             } else {
                 ptr::null()
             };
-
             *failed = true;
             sift_dsm_host_log_shortage(
                 name,
@@ -638,11 +545,6 @@ pub unsafe extern "C" fn sift_rs_dsm_attach(
         SiftStatus::Ok
     }
 }
-
-/// Testing entry: inspect raw directory entry `i`.
-///
-/// # Safety
-/// All output pointers and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_dsm_entry(
     i: c_int,
     others_only: bool,
@@ -654,7 +556,6 @@ pub unsafe extern "C" fn sift_rs_dsm_entry(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_ok = false;
         let (d, idx) = match resolve_dsm_slot(dir_segment_get(err), i) {
@@ -682,22 +583,14 @@ pub unsafe extern "C" fn sift_rs_dsm_entry(
         SiftStatus::Ok
     }
 }
-
-/// Testing entry: leak a user count on `last_held`. Returns `false` if none held.
 pub(crate) fn sift_rs_dsm_test_leak_user() -> bool {
     let last = DSM_LOCAL.with(|c| c.borrow().last_held);
     if last.is_null() {
         return false;
     }
-    // SAFETY: `last` points into the permanently mapped `DsmDir` segment.
     unsafe { (*last).users.fetch_add(1, Ordering::Relaxed) };
     true
 }
-
-/// Testing entry: overwrite directory magic and return previous value.
-///
-/// # Safety
-/// `was_out`, `ok_out`, and `err` must be valid.
 pub(crate) unsafe fn sift_rs_dsm_test_magic(
     magic: u32,
     was_out: &mut u32,
@@ -710,7 +603,6 @@ pub(crate) unsafe fn sift_rs_dsm_test_magic(
         Ok(ptr) => ptr,
         Err(st) => return st,
     };
-    // SAFETY: `d` is valid mapped `DsmDir`.
     unsafe {
         *was_out = (*d).magic;
         (*d).magic = magic;

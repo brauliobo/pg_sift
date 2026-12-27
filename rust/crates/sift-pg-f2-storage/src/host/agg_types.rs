@@ -16,7 +16,6 @@ pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::vexpr::eval::CSiftVexprMaskIn;
 pub use sift_pg_agg_exec::vexpr::expr_str::{CSiftAggCol, CSiftAggDerive};
-
 /// C-ABI mirror of `SiftCardEst`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -36,7 +35,6 @@ pub struct SiftCardEst {
     pub shared: [bool; CARD_MAX_PREDS],
     pub has_uncovered_quals: bool,
 }
-
 /// C-ABI mirror of `SiftCardJoint`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -46,7 +44,6 @@ pub struct SiftCardJoint {
     pub pad: u32,
     pub ndv_est: f64,
 }
-
 /// C-ABI mirror of `SiftCardMcv` (16 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -55,7 +52,6 @@ pub struct SiftCardMcv {
     pub freq: f32,
     pub flags: u32,
 }
-
 /// C-ABI mirror of `SiftCardPartition`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -64,7 +60,6 @@ pub struct SiftCardPartition {
     pub lo: i64,
     pub hi: i64,
 }
-
 /// C-ABI mirror of `SiftCardPred`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -84,7 +79,6 @@ pub struct SiftCardPred {
     pub dict_hi: u32,
     pub dict_n: u32,
 }
-
 /// C-ABI mirror of `SiftCardQuery`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -99,7 +93,6 @@ pub struct SiftCardQuery {
     pub npayload: u32,
     pub has_uncovered: bool,
 }
-
 /// C-ABI mirror of `SiftCardScopeRoot`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -107,7 +100,6 @@ pub struct SiftCardScopeRoot {
     pub key: i64,
     pub nrows: u64,
 }
-
 /// C-ABI mirror of `SiftCardStatsView`.
 #[repr(C)]
 #[derive(Debug)]
@@ -133,7 +125,6 @@ pub struct SiftCardStatsView {
     pub joints: *const SiftCardJoint,
     pub n_joints: u32,
 }
-
 /// C-ABI mirror of `SiftCardZone` (24 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -143,7 +134,6 @@ pub struct SiftCardZone {
     pub nnull: u32,
     pub flags: u32,
 }
-
 /// C-ABI mirror of `SiftColCardStats`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -170,7 +160,6 @@ pub struct SiftColCardStats {
     pub hist_bounds: [i64; CARD_HIST_BUCKETS + 1],
     pub mcvs: [SiftCardMcv; CARD_MCV_MAX],
 }
-
 /// C-ABI mirror of `SiftSampleGranule`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -183,7 +172,6 @@ pub struct SiftSampleGranule {
     pub tid_min: u64,
     pub tid_max: u64,
 }
-
 /// C-ABI mirror of `SiftMaintDiag` (`src/core/maint/sched_step.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -196,7 +184,6 @@ pub struct CMaintDiag {
     pub async_on: bool,
     pub _pad: [u8; 3],
 }
-
 /// C-ABI mirror of `SiftAdaptiveFilter` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -214,7 +201,6 @@ pub struct SiftAdaptiveFilter {
     pub window: u32,
     pub st: *mut SiftConjunctState,
 }
-
 /// C-ABI mirror of `SiftConjunctInit` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -225,7 +211,6 @@ pub struct SiftConjunctInit {
     pub cpu_ns_row: f64,
     pub io_bytes_row: f64,
 }
-
 /// C-ABI mirror of `SiftConjunctState` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -241,5 +226,4 @@ pub struct SiftConjunctState {
     pub total_rows_out: u64,
     pub total_skipped: u64,
 }
-
 pub use sift_pg_base::abi::engine::{CSiftCDictHead, CSiftKeyMap};

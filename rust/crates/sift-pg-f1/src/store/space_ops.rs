@@ -1,16 +1,4 @@
-//! Exported C-ABI entrypoints for `src/core/f1/space/{say,move,space}.c` (all 3 deleted),
-//! backed by `core_space` and `sift-f1-store::dir_substrate::space`.
-
 use crate::common::host_out;
-use core::cell::Cell;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS};
-use sift_f1_store::dir_substrate::wire::SiftSegKind;
-use sift_host::SiftError;
-
 use crate::consts::SIFT_BLCKSZ;
 use crate::pg::externs::sift_xid_unassignable;
 use crate::store::shrink_layout::{
@@ -26,27 +14,27 @@ use crate::store::space::{
     sift_f1s_store_truncate_try, sift_f1s_unlock_rel, sift_vacuum_rewrite_cap, space_budget_rs,
     worth,
 };
-
+use core::cell::Cell;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS};
+use sift_f1_store::dir_substrate::wire::SiftSegKind;
+use sift_host::SiftError;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_standby_streams() -> bool {
     sift_f1s_standby_streams()
 }
-
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_file_is_new(rel: *mut HostRel) -> bool {
     sift_f1s_rel_file_is_new(rel)
 }
-
 pub fn sift_maint_cut_nowait(on: bool) {
     CUT_NOWAIT.with(|c| c.set(on));
 }
-
 pub fn sift_maint_cut_lock_busy() -> bool {
     CUT_BUSY.with(Cell::get)
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_online_fallback(on: bool) {
     CUT_FALLBACK.with(|c| c.set(on));
@@ -54,24 +42,16 @@ pub extern "C" fn sift_maint_online_fallback(on: bool) {
         CUT_BUSY.with(|c| c.set(false));
     }
 }
-
 pub fn sift_maint_space_worth(blocks: i64, nblocks: u32) -> bool {
     worth(blocks, nblocks)
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_maint_orphan_sweep`.
 pub(crate) unsafe fn sift_rs_f1_orphan_sweep(
     index: *mut HostRel,
     freed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs orphan sweep under SIFT_HOST_TRY.
     unsafe { crate::guard::run_host_try(err, |eb| sift_f1s_orphan_sweep_try(index, freed_out, eb)) }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_maint_report_fallback`.
 pub(crate) unsafe fn sift_rs_f1_report_fallback(
     index: *mut HostRel,
     elevel: i32,
@@ -89,11 +69,7 @@ pub(crate) unsafe fn sift_rs_f1_report_fallback(
     );
     note_shrink(index, SIFT_SHRINK_OPEN, freed > 0)
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_maint_truncate`.
 pub unsafe fn sift_rs_f1_maint_truncate(index: *mut HostRel, elevel: i32) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sift_xid_unassignable() {
             return Ok(());
@@ -122,19 +98,14 @@ pub unsafe fn sift_rs_f1_maint_truncate(index: *mut HostRel, elevel: i32) -> Res
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_maint_shrink_target`.
 pub(crate) unsafe fn sift_rs_f1_shrink_target(
     rel: *mut HostRel,
     movable_out: *mut i64,
     keep_out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dir = crate::store::space::dir_read_snap(rel)?;
-        let hwm = dir.hwm;
-        let mut l = ptr::null_mut();
+        let (hwm, mut l) = (dir.hwm, ptr::null_mut());
         sift_rs_f1_shrink_layout(rel, dir.snap.cast(), &mut l)?;
         drop(dir);
         let keep = shrink_fit(l, hwm);
@@ -143,59 +114,49 @@ pub(crate) unsafe fn sift_rs_f1_shrink_target(
             sift_store_shrink_layout_free(l);
             m
         };
-
         *movable_out = mov;
         *keep_out = keep;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_maint_buffer_above_shrink`.
 pub(crate) unsafe fn sift_rs_f1_buffer_above_shrink(
     rel: *mut HostRel,
     above_out: *mut bool,
 ) -> Result<(), SiftError> {
-    let dir = crate::store::space::dir_read_snap(rel)?;
-    let hwm = dir.hwm;
-    let keep_res = shrink_keep(rel, dir.snap.cast(), hwm);
-    let segs_vec = dir.segs.clone();
-    drop(dir);
-    let keep = keep_res?;
-    let mut above = false;
-    let mut wbuf_blocks = 0u64;
-    if keep < hwm {
-        for s in &segs_vec {
-            if s.kind == SiftSegKind::Immutable as u8 {
-                continue;
-            }
-            let (ext, raw, _) = seg_extents(rel, s)?;
-            // SAFETY: frees PG extent array.
-            unsafe { crate::common::pg_free(raw) };
-            for e in &ext {
-                above |= e.start + e.nblocks > keep;
-                wbuf_blocks += u64::from(e.nblocks);
+    unsafe {
+        let dir = crate::store::space::dir_read_snap(rel)?;
+        let hwm = dir.hwm;
+        let keep_res = shrink_keep(rel, dir.snap.cast(), hwm);
+        let segs_vec = dir.segs.clone();
+        drop(dir);
+        let keep = keep_res?;
+        let (mut above, mut wbuf_blocks) = (false, 0u64);
+        if keep < hwm {
+            for s in &segs_vec {
+                if s.kind == SiftSegKind::Immutable as u8 {
+                    continue;
+                }
+                let (ext, raw, _) = seg_extents(rel, s)?;
+                crate::common::pg_free(raw);
+                for e in &ext {
+                    above |= e.start + e.nblocks > keep;
+                    wbuf_blocks += u64::from(e.nblocks);
+                }
             }
         }
+        if above && !online_cut_wanted(rel) {
+            let fs = free_stats(rel)?;
+            above = worth(fs.reusable, hwm) && fs.reusable >= wbuf_blocks as i64;
+        }
+        *above_out = above;
+        Ok(())
     }
-    if above && !online_cut_wanted(rel) {
-        let fs = free_stats(rel)?;
-        above = worth(fs.reusable, hwm) && fs.reusable >= wbuf_blocks as i64;
-    }
-    // SAFETY: `above_out` is writable.
-    unsafe { *above_out = above };
-    Ok(())
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_maint_shrink`.
 pub(crate) unsafe fn sift_rs_f1_maint_shrink(
     rel: *mut HostRel,
     elevel: i32,
     total_out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !online_cut_wanted(rel) {
             *total_out = 0;
@@ -265,9 +226,6 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_maint_space_budget`.
 pub unsafe fn sift_rs_f1_space_budget(
     rel: *mut HostRel,
     relocate_page: *const c_void,
@@ -276,13 +234,9 @@ pub unsafe fn sift_rs_f1_space_budget(
     freed_out: *mut u32,
 ) -> Result<(), SiftError> {
     let freed = space_budget_rs(rel, relocate_page, elevel, budget)?;
-    // SAFETY: `freed_out` is writable.
     unsafe { *freed_out = freed };
     Ok(())
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_maint_cut_released`.
 pub(crate) unsafe fn sift_rs_f1_cut_released(
     rel: *mut HostRel,
     elevel: i32,
@@ -295,13 +249,9 @@ pub(crate) unsafe fn sift_rs_f1_cut_released(
     } else {
         cut_locked(rel, ptr::null(), elevel, 0)?
     };
-    // SAFETY: `freed_out` is writable.
     unsafe { *freed_out = freed };
     Ok(())
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_maint_space_rounds`.
 pub(crate) unsafe fn sift_rs_f1_space_rounds(
     rel: *mut HostRel,
     relocate_page: *const c_void,

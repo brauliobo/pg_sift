@@ -1,30 +1,22 @@
-//! Format 1 segment point directory lookups (`src/col/f1/seg/points.c` part 1:
-//! list reads, packed/open probing, row & TID lookups, verification check).
-
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST, SIFT_CPOINT_SEG_ROWS,
     SIFT_CPOINT_TID_LIST, SIFT_CPOINT_TID_MAXOFF, sift_r3_mcxt_current,
 };
-use crate::seg::core::seg_read_impl;
-use crate::seg::core::sift_cseg_unit_of_sb;
+use crate::seg::core::{seg_read_impl, sift_cseg_unit_of_sb};
 use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::{PointLeafC, SIFT_SB_SHIFT, SiftColSegmentC, TidAccC, seg_corrupt};
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_hash};
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
-
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub const SIFT_CPOINT_MAX_ROWS: u32 = 65_536;
 pub use crate::scan::SIFT_CPOINT_CHUNK_MIN;
 pub const SIFT_CPOINT_CHUNK_FIRST: c_int = 32;
 pub const SIFT_CPOINT_CHUNK_LAST: c_int = 4096;
 pub const SIFT_CPOINT_CHUNK_ROWS: u64 = 16u64 << 20;
-
 #[inline]
 fn cpoint_pos(hash: u64, nslots: u32, exact: bool) -> u32 {
     if exact {
@@ -33,17 +25,14 @@ fn cpoint_pos(hash: u64, nslots: u32, exact: bool) -> u32 {
         ((hash >> 32) as u32) & (nslots - 1)
     }
 }
-
 #[inline]
 fn cpoint_slot_is(slot: u64, hash: u64) -> bool {
     (slot >> 32) == (hash & 0xFFFF_FFFF)
 }
-
 #[inline]
 fn cpoint_tid_slot_is(slot: u64, hash: u64) -> bool {
     (slot >> 48) == (hash & 0xFFFF)
 }
-
 #[inline]
 fn cpoint_pk_locate(par: &SiftCPackParC, key: i64, hash: u64) -> Option<(u32, u64)> {
     let k = if par.dense != 0 {
@@ -62,7 +51,6 @@ fn cpoint_pk_locate(par: &SiftCPackParC, key: i64, hash: u64) -> Option<(u32, u6
     let rem = k & ((1u64 << par.rbits) - 1);
     Some((bucket, rem))
 }
-
 #[inline]
 fn cpoint_pk_get(buf: &[u8], at: u64, n: u8) -> u64 {
     let byte = (at / 8) as usize;
@@ -78,27 +66,22 @@ fn cpoint_pk_get(buf: &[u8], at: u64, n: u8) -> u64 {
     ]);
     (w >> (at % 8)) & ((1u64 << n) - 1)
 }
-
 #[inline]
 pub(crate) fn tid_payload(slot: u64) -> u64 {
     slot & ((1u64 << 48) - 1)
 }
-
 #[inline]
 pub(crate) fn cpoint_tid_key(code: u64) -> u64 {
     ((code >> 9) << 16) | (code & (SIFT_CPOINT_TID_MAXOFF - 1))
 }
-
 #[inline]
 pub(crate) fn cpoint_pk_tid(par: &SiftCPackParC, code: u64) -> u64 {
     let pmul = u64::from(par.pmul);
     ((par.pbase + code / pmul) << 16) | (code % pmul)
 }
-
 #[inline]
 fn get_varint64_n(buf: &[u8]) -> Option<(u64, &[u8])> {
-    let mut v = 0u64;
-    let mut sh = 0u32;
+    let (mut v, mut sh) = (0u64, 0u32);
     for (i, &b) in buf.iter().enumerate() {
         if sh > 63 {
             return None;
@@ -111,7 +94,6 @@ fn get_varint64_n(buf: &[u8]) -> Option<(u64, &[u8])> {
     }
     None
 }
-
 pub(crate) unsafe fn seg_point_list_read_vec(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -122,75 +104,74 @@ pub(crate) unsafe fn seg_point_list_read_vec(
     cnt_out: &mut u32,
     nwords_out: Option<&mut u32>,
 ) -> Result<Option<Vec<u64>>, SiftError> {
-    if off >= pl.words || pl.words - off < 2 {
-        return Err(seg_corrupt(format!(
-            "The point directory of leaf {col} has a list at word {off} of {}.",
-            pl.words
-        )));
-    }
-    let base = pl.at + u64::from(pl.nslots) * 8 + u64::from(off) * 4;
-    let mut hdr = [0u32; 2];
-    // SAFETY: reads 8-byte list header.
-    unsafe { seg_read_impl(seg, base, 8, hdr.as_mut_ptr().cast())? };
-    let words_used = 2 + hdr[1].div_ceil(4);
-    if hdr[0] < 2
-        || hdr[0] > pl.count
-        || hdr[1] < hdr[0]
-        || hdr[1] > 6 * hdr[0]
-        || u64::from(off) + u64::from(words_used) > u64::from(pl.words)
-    {
-        return Err(seg_corrupt(format!(
-            "The point directory of leaf {col} has a list of {} codes in {} bytes at word {off} of {}.",
-            hdr[0], hdr[1], pl.words
-        )));
-    }
-    *cnt_out = hdr[0];
-    if let Some(nw) = nwords_out {
-        *nw = words_used;
-    }
-    if hdr[0] > room {
-        return Ok(None);
-    }
-    let pad = (hdr[1].div_ceil(4) * 4) as usize;
-    let mut buf = vec![0u8; pad];
-    // SAFETY: reads padded varint payload.
-    unsafe { seg_read_impl(seg, base + 8, pad, buf.as_mut_ptr())? };
-    for &b in &buf[(hdr[1] as usize)..pad] {
-        if b != 0 {
+    unsafe {
+        if off >= pl.words || pl.words - off < 2 {
             return Err(seg_corrupt(format!(
-                "The point directory of leaf {col} has a list at word {off} whose padding is not zero."
+                "The point directory of leaf {col} has a list at word {off} of {}.",
+                pl.words
             )));
         }
-    }
-    let mut code = Vec::with_capacity(hdr[0] as usize);
-    let mut cur = &buf[..(hdr[1] as usize)];
-    let mut prev = 0u64;
-    for i in 0..hdr[0] {
-        let Some((d, rest)) = get_varint64_n(cur) else {
+        let base = pl.at + u64::from(pl.nslots) * 8 + u64::from(off) * 4;
+        let mut hdr = [0u32; 2];
+        seg_read_impl(seg, base, 8, hdr.as_mut_ptr().cast())?;
+        let words_used = 2 + hdr[1].div_ceil(4);
+        if hdr[0] < 2
+            || hdr[0] > pl.count
+            || hdr[1] < hdr[0]
+            || hdr[1] > 6 * hdr[0]
+            || u64::from(off) + u64::from(words_used) > u64::from(pl.words)
+        {
             return Err(seg_corrupt(format!(
-                "The point directory of leaf {col} has a list at word {off} that does not hold {} ascending codes.",
-                hdr[0]
+                "The point directory of leaf {col} has a list of {} codes in {} bytes at word {off} of {}.",
+                hdr[0], hdr[1], pl.words
             )));
-        };
-        if (i > 0 && d == 0) || d > max || prev + d > max {
+        }
+        *cnt_out = hdr[0];
+        if let Some(nw) = nwords_out {
+            *nw = words_used;
+        }
+        if hdr[0] > room {
+            return Ok(None);
+        }
+        let pad = (hdr[1].div_ceil(4) * 4) as usize;
+        let mut buf = vec![0u8; pad];
+        seg_read_impl(seg, base + 8, pad, buf.as_mut_ptr())?;
+        for &b in &buf[(hdr[1] as usize)..pad] {
+            if b != 0 {
+                return Err(seg_corrupt(format!(
+                    "The point directory of leaf {col} has a list at word {off} whose padding is not zero."
+                )));
+            }
+        }
+        let mut code = Vec::with_capacity(hdr[0] as usize);
+        let mut cur = &buf[..(hdr[1] as usize)];
+        let mut prev = 0u64;
+        for i in 0..hdr[0] {
+            let Some((d, rest)) = get_varint64_n(cur) else {
+                return Err(seg_corrupt(format!(
+                    "The point directory of leaf {col} has a list at word {off} that does not hold {} ascending codes.",
+                    hdr[0]
+                )));
+            };
+            if (i > 0 && d == 0) || d > max || prev + d > max {
+                return Err(seg_corrupt(format!(
+                    "The point directory of leaf {col} has a list at word {off} that does not hold {} ascending codes.",
+                    hdr[0]
+                )));
+            }
+            prev += d;
+            code.push(prev);
+            cur = rest;
+        }
+        if !cur.is_empty() {
             return Err(seg_corrupt(format!(
-                "The point directory of leaf {col} has a list at word {off} that does not hold {} ascending codes.",
+                "The point directory of leaf {col} has a list at word {off} that is longer than its {} codes.",
                 hdr[0]
             )));
         }
-        prev += d;
-        code.push(prev);
-        cur = rest;
+        Ok(Some(code))
     }
-    if !cur.is_empty() {
-        return Err(seg_corrupt(format!(
-            "The point directory of leaf {col} has a list at word {off} that is longer than its {} codes.",
-            hdr[0]
-        )));
-    }
-    Ok(Some(code))
 }
-
 pub(crate) unsafe fn seg_point_list_count_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -203,9 +184,7 @@ pub(crate) unsafe fn seg_point_list_count_impl(
             pl.words
         )));
     }
-    let mut cnt = 0u32;
-    let at = pl.at + u64::from(pl.nslots) * 8 + u64::from(off) * 4;
-    // SAFETY: reads 4-byte list count.
+    let (mut cnt, at) = (0u32, pl.at + u64::from(pl.nslots) * 8 + u64::from(off) * 4);
     unsafe { seg_read_impl(seg, at, 4, (&raw mut cnt).cast())? };
     if cnt < 2 || cnt > pl.count || u64::from(off) + 1 + u64::from(cnt) > u64::from(pl.words) {
         return Err(seg_corrupt(format!(
@@ -215,7 +194,6 @@ pub(crate) unsafe fn seg_point_list_count_impl(
     }
     Ok(cnt)
 }
-
 unsafe fn point_probe_packed<F>(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -227,14 +205,12 @@ unsafe fn point_probe_packed<F>(
 where
     F: FnMut(u64, u32) -> Result<(), SiftError>,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let par = &pl.pk;
         let Some((bucket, rem)) = cpoint_pk_locate(par, key, h) else {
             return Ok(());
         };
         let mut se = [0u32; 2];
-
         seg_read_impl(
             seg,
             pl.at + u64::from(bucket) * 4,
@@ -275,7 +251,6 @@ where
         Ok(())
     }
 }
-
 pub(crate) unsafe fn point_probe<F>(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -286,7 +261,6 @@ pub(crate) unsafe fn point_probe<F>(
 where
     F: FnMut(u64, u32) -> Result<(), SiftError>,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = sift_cpoint_hash(key);
         if pl.packed {
@@ -302,7 +276,6 @@ where
                 )));
             }
             let m = 8u32.min(pl.nslots - p);
-
             seg_read_impl(
                 seg,
                 pl.at + u64::from(p) * 8,
@@ -332,9 +305,7 @@ where
         Ok(())
     }
 }
-
 fn tid_push(a: &mut TidAccC, key: u64) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let seg = a.seg;
         let sb = ((key >> 16) as u32) >> SIFT_SB_SHIFT;
@@ -377,9 +348,7 @@ fn tid_push(a: &mut TidAccC, key: u64) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 pub(crate) fn seg_tid_slot_read_impl(a: &mut TidAccC, slot: u64) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pl = &*a.pl;
         let pay = tid_payload(slot);
@@ -405,8 +374,7 @@ pub(crate) fn seg_tid_slot_read_impl(a: &mut TidAccC, slot: u64) -> Result<(), S
         } else {
             u32::MAX
         };
-        let mut cnt = 0u32;
-        let mut nwords = 0u32;
+        let (mut cnt, mut nwords) = (0u32, 0u32);
         let codes = seg_point_list_read_vec(
             a.seg,
             a.col,
@@ -431,7 +399,6 @@ pub(crate) fn seg_tid_slot_read_impl(a: &mut TidAccC, slot: u64) -> Result<(), S
         Ok(())
     }
 }
-
 pub(crate) unsafe fn point_tids_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -443,7 +410,6 @@ pub(crate) unsafe fn point_tids_impl(
     tids_out: *mut *mut u64,
     ntids_out: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;
         if pl_arr.is_null() {
@@ -479,8 +445,7 @@ pub(crate) unsafe fn point_tids_impl(
         };
         if !keep.is_null() {
             let nw = nsb.div_ceil(64);
-            let full = nsb / 64;
-            let rem = nsb % 64;
+            let (full, rem) = (nsb / 64, nsb % 64);
             for w in 0..nw {
                 let raw = *keep.add(w as usize);
                 let bits = if w == full {
@@ -496,7 +461,6 @@ pub(crate) unsafe fn point_tids_impl(
             if !a.some {
                 *tids_out = ptr::null_mut();
                 *ntids_out = 0;
-
                 return Ok(true);
             }
         }
@@ -505,7 +469,6 @@ pub(crate) unsafe fn point_tids_impl(
                 break;
             }
             let key = *keys.add(k);
-
             point_probe(seg, col, pl, key, |slot, pos| {
                 if !a.slot_seen.is_null() {
                     let word = a.slot_seen.add((pos / 64) as usize);
@@ -544,18 +507,12 @@ pub(crate) unsafe fn point_tids_impl(
         } else {
             a.n
         };
-
         *tids_out = a.t;
         *ntids_out = u;
-
         Ok(true)
     }
 }
-
 /* ---------- FFI entrypoints ---------- */
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_seg_point_list_read(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -567,29 +524,25 @@ pub unsafe fn sift_rs_seg_point_list_read(
     nwords: *mut u32,
     out: *mut *mut u64,
 ) -> Result<(), SiftError> {
-    let mut c = 0u32;
-    let mut nw = 0u32;
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_point_list_read_vec`.
-    let vec =
-        unsafe { seg_point_list_read_vec(seg, col, &*pl, off, max, room, &mut c, Some(&mut nw))? };
-    // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
     unsafe {
-        *cnt = c;
-        sift_pg_base::guard::write_opt(nwords, nw);
-        if let Some(v) = vec {
-            let cx = sift_r3_mcxt_current();
-            let dst: *mut u64 = host_alloc(cx, v.len().max(1) * size_of::<u64>(), 8, false).cast();
-            sift_pg_base::guard::write_slice(dst, v.as_ref());
-            *out = dst;
-        } else {
-            *out = ptr::null_mut();
+        let (mut c, mut nw) = (0u32, 0u32);
+        let vec = seg_point_list_read_vec(seg, col, &*pl, off, max, room, &mut c, Some(&mut nw))?;
+        {
+            *cnt = c;
+            sift_pg_base::guard::write_opt(nwords, nw);
+            if let Some(v) = vec {
+                let cx = sift_r3_mcxt_current();
+                let dst: *mut u64 =
+                    host_alloc(cx, v.len().max(1) * size_of::<u64>(), 8, false).cast();
+                sift_pg_base::guard::write_slice(dst, v.as_ref());
+                *out = dst;
+            } else {
+                *out = ptr::null_mut();
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_seg_point_list_count(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -597,23 +550,15 @@ pub unsafe fn sift_rs_seg_point_list_count(
     off: u32,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_point_list_count_impl`.
-    let c = unsafe { seg_point_list_count_impl(seg, col, &*pl, off)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = c };
-    Ok(())
+    unsafe {
+        let c = seg_point_list_count_impl(seg, col, &*pl, off)?;
+        *out = c;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `a` must be valid.
 pub unsafe fn sift_rs_seg_tid_slot_read(a: *mut TidAccC, slot: u64) -> Result<(), SiftError> {
     unsafe { seg_tid_slot_read_impl(&mut *a, slot) }
 }
-
-/// FFI entrypoint for `sift_cseg_point_rows`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_point_rows(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -623,7 +568,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_rows(
     nrows_out: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(pl) = row_point_leaf(seg, col)? else {
             *out = false;
@@ -639,7 +583,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_rows(
                 break;
             }
             let key = *keys.add(k);
-
             point_probe(seg, col, pl, key, |slot, _pos| {
                 if over {
                     return Ok(());
@@ -712,7 +655,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_rows(
         Ok(())
     }
 }
-
 pub(super) unsafe fn copy_slice_to_host_out<T: Copy>(
     items: &[T],
     align: usize,
@@ -720,7 +662,6 @@ pub(super) unsafe fn copy_slice_to_host_out<T: Copy>(
     out_len: *mut u32,
     out_ok: *mut bool,
 ) {
-    // SAFETY: allocates in current PG memory context and copies `items`.
     unsafe {
         let cx = sift_r3_mcxt_current();
         let dst: *mut T = host_alloc(cx, items.len().max(1) * size_of::<T>(), align, false).cast();
@@ -730,7 +671,6 @@ pub(super) unsafe fn copy_slice_to_host_out<T: Copy>(
         *out_ok = true;
     }
 }
-
 pub(super) unsafe fn point_leaf_field(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -738,52 +678,40 @@ pub(super) unsafe fn point_leaf_field(
     err: *mut SiftErrBuf,
     field: fn(&PointLeafC) -> u32,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: reads point leaf directory for `seg`.
-        let pl = unsafe { seg_points_read_impl(seg)? };
-        // SAFETY: `out` is valid and `col` is within `pl`.
-        unsafe {
+    unsafe {
+        let _f = || {
+            let pl = seg_points_read_impl(seg)?;
             *out = if pl.is_null() {
                 0
             } else {
                 field(&*pl.add(col as usize))
             };
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
 unsafe fn row_point_leaf<'a>(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<Option<&'a PointLeafC>, SiftError> {
-    // SAFETY: reads point leaf directory for `seg`.
-    let pl_arr = unsafe { seg_points_read_impl(seg)? };
-    if pl_arr.is_null() {
-        return Ok(None);
+    unsafe {
+        let pl_arr = seg_points_read_impl(seg)?;
+        if pl_arr.is_null() {
+            return Ok(None);
+        }
+        let pl = &*pl_arr.add(col as usize);
+        Ok((pl.nslots != 0 && !pl.tids).then_some(pl))
     }
-    // SAFETY: `col` indexes into `pl_arr`.
-    let pl = unsafe { &*pl_arr.add(col as usize) };
-    Ok((pl.nslots != 0 && !pl.tids).then_some(pl))
 }
-
-/// FFI entrypoint for `sift_cseg_point_ndense`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_point_ndense(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `ndense` from point leaf `col`.
     unsafe { point_leaf_field(seg, col, out, err, |pl| pl.ndense) }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_point_has(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -792,16 +720,13 @@ pub unsafe fn sift_rs_cseg_point_has(
     dense_out: &mut bool,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(pl) = row_point_leaf(seg, col)? else {
             *out = false;
             return Ok(());
         };
-        let mut found = false;
-        let mut dense = false;
+        let (mut found, mut dense) = (false, false);
         let base = pl.at + u64::from(pl.nslots) * 8;
-
         point_probe(seg, col, pl, key, |slot, _pos| {
             let payload = slot as u32;
             if payload == SIFT_CPOINT_DENSE as u32 {
@@ -831,8 +756,7 @@ pub unsafe fn sift_rs_cseg_point_has(
                 return Ok(());
             }
             let cnt = seg_point_list_count_impl(seg, col, pl, off)?;
-            let mut lo = 0u32;
-            let mut hi = cnt;
+            let (mut lo, mut hi) = (0u32, cnt);
             while lo < hi {
                 let mid = lo + (hi - lo) / 2;
                 let mut v = 0u32;
@@ -865,27 +789,17 @@ pub unsafe fn sift_rs_cseg_point_has(
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_point_is_tid(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-    let pl = unsafe { seg_points_read_impl(seg)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
     unsafe {
+        let pl = seg_points_read_impl(seg)?;
         *out = !pl.is_null() && (*pl.add(col as usize)).nslots != 0 && (*pl.add(col as usize)).tids;
+        Ok(())
     }
-    Ok(())
 }
-
-/// FFI entrypoint for `sift_cseg_point_tids`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_point_tids(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -896,7 +810,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_tids(
     ntids: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ok = point_tids_impl(
             seg,

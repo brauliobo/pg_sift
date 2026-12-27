@@ -1,29 +1,17 @@
-//! Direct Rust implementations replacing `src/host_pg/agg_exec_scan_col.c`:
-//! - `exec_text_{begin,end}`, `exec_star_finish`, `exec_agg_path_avgs_ok`,
-//!   `exec_agg_use_postgres`, `exec_agg_scan`, `exec_next_part`,
-//!   `exec_agg_enter_sources`, `sift_agg_exec_detach_bypassed`,
-//!   `exec_agg_par_{initialize,reinitialize,worker}`, `exec_agg_shutdown`
-//! - `sift_agg_col_scan_rel_paths` + Sift Column Scan CustomScanMethods callbacks
-//!   (with `ColScanStateRs` and `col_scan_add_attr`/`bq`/`covered`/`run` in Rust).
-
-use crate::host::sift_agg_text_close;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
+use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
 use crate::abi::spec::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
+use crate::common::{pg_alloc_in, pg_run_void};
 use crate::group::cube_approx::sift_agg_path_avg_needs_check;
+use crate::host::sift_agg_text_close;
 use crate::unnest::leaf::sift_agg_two_dim_deferred;
 use crate::unnest::plan::{
     sift_rs_exec_has_count_rows, sift_rs_exec_init_path_avg_probe, sift_rs_exec_path_avg_bounds_ok,
     sift_rs_exec_rewrite_count_rows,
 };
-
-use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
-use crate::common::{pg_alloc_in, pg_run_void};
 use crate::vexpr::ordered_set_scan::open_scan_run_inner;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum ScanExecOp {
@@ -46,17 +34,10 @@ unsafe extern "C" {
     fn sift_scan_pg_fallback(state: *mut c_void) -> ();
     fn sift_scan_pg_detach(ps: *mut c_void) -> ();
 }
-
 pub const SSO_DONE: i64 = 0;
 pub use crate::consts::SSO_SCAN;
-
-// ============================================================================
-// 1. SiftAggState scan execution (`src/agg/exec/scan.c`)
-// ============================================================================
-
 pub unsafe extern "C" fn exec_text_begin(st: *const c_void) -> *mut c_void {
     let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
         let mut a = SiftCoreBArgs {
             p0: st.cast_mut(),
@@ -68,14 +49,11 @@ pub unsafe extern "C" fn exec_text_begin(st: *const c_void) -> *mut c_void {
     });
     out
 }
-
 pub unsafe extern "C" fn exec_text_end(text: *mut c_void) {
     if !text.is_null() {
-        // SAFETY: `sift_agg_text_close` is a non-throwing cleanup helper.
         unsafe { sift_agg_text_close(text) };
     }
 }
-
 unsafe fn exec_star_finish_inner(st: *mut c_void) -> Result<(), SiftError> {
     let mut a = SiftCoreBArgs {
         p0: st,
@@ -83,17 +61,13 @@ unsafe fn exec_star_finish_inner(st: *mut c_void) -> Result<(), SiftError> {
     };
     cb_scan(ScanExecOp::StarFinish as u32, &mut a)
 }
-
 pub unsafe extern "C" fn exec_star_finish(st: *mut c_void) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe { exec_star_finish_inner(st) });
 }
-
 unsafe fn rewrite_count_rows_spec(
     src: &CSiftAggSpec,
     cx: *mut c_void,
 ) -> Result<*mut CSiftAggSpec, SiftError> {
-    // SAFETY: allocates copies in `cx` and rewrites count_rows.
     unsafe {
         let copy = pg_alloc_in::<CSiftAggSpec>(cx, 1, 0, false)?;
         let naggs = src.naggs.max(1) as usize;
@@ -105,14 +79,12 @@ unsafe fn rewrite_count_rows_spec(
         Ok(copy)
     }
 }
-
 unsafe fn agg_scan_source_inner(
     st: *mut c_void,
     src_idx: c_int,
     snap: *mut sift_abi::HostSnap,
     count_distinct: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut si = SiftCoreBArgs {
             p0: st,
@@ -130,7 +102,6 @@ unsafe fn agg_scan_source_inner(
         let stats = si.u2 as usize as *mut CSiftAggScanStats;
         let unnest = si.b0;
         let zone_is_null = si.b1;
-
         let mut mc = SiftCoreBArgs {
             p0: c"sift agg source".as_ptr().cast_mut().cast::<c_void>(),
             b0: false,
@@ -138,7 +109,6 @@ unsafe fn agg_scan_source_inner(
         };
         cb_scan(ScanExecOp::McxtOp as u32, &mut mc)?;
         let (cx, old) = (mc.p0, mc.p1);
-
         let scan_res: Result<(), SiftError> = (|| {
             let mut eff_spec = src_spec;
             let needs_rw =
@@ -178,7 +148,6 @@ unsafe fn agg_scan_source_inner(
                 cb_scan(ScanExecOp::SourceScan as u32, &mut sa)
             }
         })();
-
         let mut rd = SiftCoreBArgs {
             p0: cx,
             p1: old,
@@ -190,7 +159,6 @@ unsafe fn agg_scan_source_inner(
         cleanup_res
     }
 }
-
 unsafe fn exec_agg_path_avgs_ok_inner(
     st: *mut c_void,
     snap: *mut sift_abi::HostSnap,
@@ -217,7 +185,6 @@ unsafe fn exec_agg_path_avgs_ok_inner(
         };
         cb_scan(ScanExecOp::SourceInfo as u32, &mut si)?;
         let src_spec = si.p0.cast::<CSiftAggSpec>();
-        // SAFETY: `src_spec` is valid.
         let sp = unsafe { &*src_spec };
         let mut leaf_ids: Vec<c_int> = Vec::new();
         for j in 0..(sp.naggs.max(0) as usize) {
@@ -273,31 +240,22 @@ unsafe fn exec_agg_path_avgs_ok_inner(
     cb_scan(ScanExecOp::StateInfo as u32, &mut set_a)?;
     Ok(safe)
 }
-
 pub unsafe extern "C" fn exec_agg_path_avgs_ok(
     st: *mut c_void,
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         ok = exec_agg_path_avgs_ok_inner(st, snap)?;
         Ok(())
     });
     ok
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_use_postgres(st: *mut c_void) {
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| {
-        // SAFETY: st is a live aggregation state.
-        unsafe { crate::abi::pg_leaves::c_try(|| sift_scan_pg_fallback(st)) }
-    });
+    pg_run_void(|| unsafe { crate::abi::pg_leaves::c_try(|| sift_scan_pg_fallback(st)) });
 }
-
 pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::HostSnap) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let mut info = SiftCoreBArgs {
             p0: st,
@@ -392,10 +350,8 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
         cb_scan(ScanExecOp::GroupFinish as u32, &mut gf)
     });
 }
-
 pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
     let mut ok = false;
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let mut step = SiftCoreBArgs {
             p0: st,
@@ -420,12 +376,10 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
     });
     ok
 }
-
 pub unsafe extern "C" fn exec_agg_enter_sources(
     st: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
         let mut a = SiftCoreBArgs {
             p0: st,
@@ -436,26 +390,21 @@ pub unsafe extern "C" fn exec_agg_enter_sources(
         cb_scan(ScanExecOp::EnterDetachShutdown as u32, &mut a)
     });
 }
-
 pub unsafe extern "C" fn sift_agg_exec_detach_bypassed(ps: *mut c_void) {
     if ps.is_null() {
         return;
     }
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
-        // SAFETY: ps is the bypassed subtree.
         unsafe { sift_scan_pg_detach(ps) };
         Ok(())
     });
 }
-
 unsafe fn exec_agg_par_dispatch(
     kind: u64,
     node: *mut c_void,
     arg1: *mut c_void,
     coordinate: *mut c_void,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         if kind == 2 {
             let mut pre = SiftCoreBArgs {
@@ -485,40 +434,32 @@ unsafe fn exec_agg_par_dispatch(
         cb_scan(ScanExecOp::ParHook as u32, &mut a)
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_par_initialize(
     node: *mut c_void,
     pcxt: *mut c_void,
     coordinate: *mut c_void,
 ) {
-    // SAFETY: kind=1.
     unsafe { exec_agg_par_dispatch(1, node, pcxt, coordinate) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_par_reinitialize(
     node: *mut c_void,
     pcxt: *mut c_void,
     coordinate: *mut c_void,
 ) {
-    // SAFETY: kind=2.
     unsafe { exec_agg_par_dispatch(2, node, pcxt, coordinate) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_par_worker(
     node: *mut c_void,
     toc: *mut c_void,
     coordinate: *mut c_void,
 ) {
-    // SAFETY: kind=3.
     unsafe { exec_agg_par_dispatch(3, node, toc, coordinate) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_shutdown(node: *mut c_void) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
         let mut a = SiftCoreBArgs {
             p0: node,
@@ -528,12 +469,10 @@ pub unsafe extern "C" fn exec_agg_shutdown(node: *mut c_void) {
         cb_scan(ScanExecOp::EnterDetachShutdown as u32, &mut a)
     });
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl10C([*const core::ffi::c_void; 7]);
 unsafe impl Sync for SiftFnTbl10C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_10_exec: SiftFnTbl10C = SiftFnTbl10C([
     exec_text_begin as *const core::ffi::c_void,

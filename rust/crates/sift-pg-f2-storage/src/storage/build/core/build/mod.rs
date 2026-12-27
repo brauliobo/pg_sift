@@ -1,19 +1,8 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/build.c`.
-
 pub mod exports;
 mod run;
 pub(crate) use self::run::build_sample_plan;
 use self::run::{build_ranges, flush_stage_work, serial_end, write_run};
 pub use self::run::{sift_r3_build_cb, sift_r3_build_sample_row};
-pub use crate::storage::build::core::build::exports::*;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
@@ -52,18 +41,20 @@ use crate::f2::storage::l0::rowbuf::{
     CCell, CPartSpec, CRowBuf, CRows, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS,
     sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset,
 };
-
+pub use crate::storage::build::core::build::exports::*;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub const SIFT_PARTLIST_CAP: usize = 25;
-
-pub use crate::f2::consts::SIFT_BUILD_MAX_PARTS;
-pub use crate::f2::storage::abi::consts::{SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS};
-
-pub use crate::f2::consts::SIFT_BUILD_TARGET_PART_BYTES;
-
 pub use crate::abi::consts::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN};
+pub use crate::f2::consts::SIFT_BUILD_MAX_PARTS;
+pub use crate::f2::consts::SIFT_BUILD_TARGET_PART_BYTES;
 pub use crate::f2::consts::{
     SIFT_AM_COL, SIFT_BUILD_PART_FLOOR_BYTES, SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_WRITE,
 };
+pub use crate::f2::storage::abi::consts::{SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS};
 pub use crate::f2::storage::abi::consts::{
     SIFT_COMPAT_TRACK_DELETES, SIFT_F2_PHASE_SAMPLE, SIFT_META_FLAG_AUTO_PENDING,
     SIFT_META_FLAG_UNKEYED,
@@ -71,7 +62,6 @@ pub use crate::f2::storage::abi::consts::{
 pub const SIFT_F2_PHASE_TRACK: c_int = 14;
 pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
 pub use crate::f2::storage::abi::consts::{SIFT_BASE_COMPRESSED, SIFT_BASE_REBUILT};
-
 /// C-ABI mirror of `SiftF2BuildGens` (24 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -80,7 +70,6 @@ pub struct CBuildGens {
     pub end: u64,
     pub first: u64,
 }
-
 /// C-ABI mirror of `SiftF2BuildHand` (7808 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -90,7 +79,6 @@ pub struct CBuildHand {
     pub _pad: [u8; 3],
     pub parts: [CPartDesc; SIFT_PARTLIST_CAP],
 }
-
 /// C-ABI mirror of `SiftColSample` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -103,7 +91,6 @@ pub struct CColSample {
     pub _pad: u64,
     pub rows: *mut c_void,
 }
-
 /// C-ABI mirror of `IndexBuildResult` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -111,7 +98,6 @@ pub struct CIndexBuildResult {
     pub heap_tuples: f64,
     pub index_tuples: f64,
 }
-
 /// C-ABI mirror of `SiftEpochSinkSlot` (104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -120,7 +106,6 @@ pub struct CEpochSinkSlot {
     pub rb: *mut CRowBuf,
     pub _rest: [u8; 88],
 }
-
 /// C-ABI mirror of `SiftEpochSink` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -129,15 +114,12 @@ pub struct CEpochSink {
     pub nbuckets: c_int,
     pub _rest: [u8; 36],
 }
-
 const _: () = assert!(core::mem::size_of::<CBuildGens>() == 24);
 const _: () = assert!(core::mem::size_of::<CBuildHand>() == 7808);
 const _: () = assert!(core::mem::size_of::<CColSample>() == 40);
 const _: () = assert!(core::mem::size_of::<CIndexBuildResult>() == 16);
 const _: () = assert!(core::mem::size_of::<CEpochSinkSlot>() == 104);
 const _: () = assert!(core::mem::size_of::<CEpochSink>() == 48);
-
-/// Internal state passed across `sift_col_sample_visit` callback.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CBuildSample {
@@ -153,7 +135,6 @@ pub struct CBuildSample {
     pub boundary_inversion: bool,
     pub last: [u8; SIFT_BOUND_BYTES],
 }
-
 #[inline]
 pub(crate) fn run_status(
     err: *mut SiftErrBuf,
@@ -161,7 +142,6 @@ pub(crate) fn run_status(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || f()) }
 }
-
 #[inline]
 pub(crate) fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
     if st == SiftStatus::Ok {
@@ -170,124 +150,99 @@ pub(crate) fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftErro
         Err(err_from_buf(st, eb))
     }
 }
-
 /* Additional field accessors on CBuildPtr (offsets verified in probe_w11) */
 #[inline]
 fn b_rb(b: CBuildPtr) -> *mut *mut CRowBuf {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(304) }
 }
 #[inline]
 fn b_cells(b: CBuildPtr) -> *mut *mut CCell {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(312) }
 }
 #[inline]
 fn b_elem(b: CBuildPtr) -> *mut *mut *mut CCell {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(320) }
 }
 #[inline]
 fn b_runcx(b: CBuildPtr) -> *mut *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(336) }
 }
 #[inline]
 fn b_rowcxt(b: CBuildPtr) -> *mut *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(344) }
 }
 #[inline]
 fn b_ended(b: CBuildPtr) -> *mut *mut CPendDelRec {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(352) }
 }
 #[inline]
 fn b_nended(b: CBuildPtr) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(360) }
 }
 #[inline]
 fn b_capended(b: CBuildPtr) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(364) }
 }
 #[inline]
 fn b_written(b: CBuildPtr) -> *mut CPartDesc {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(368) }
 }
 #[inline]
 fn b_nwritten(b: CBuildPtr) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8168) }
 }
 #[inline]
 fn b_rows(b: CBuildPtr) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8184) }
 }
 #[inline]
 fn b_tick(b: CBuildPtr) -> *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8192) }
 }
 #[inline]
 fn b_unique(b: CBuildPtr) -> *mut *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8200) }
 }
 #[inline]
 fn b_hand(b: CBuildPtr) -> *mut *mut CBuildHand {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8208) }
 }
 #[inline]
 fn b_gens(b: CBuildPtr) -> *mut *mut CBuildGens {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8216) }
 }
 #[inline]
 fn b_commit_lock(b: CBuildPtr) -> *mut *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8224) }
 }
 #[inline]
 fn b_range_gen_taken(b: CBuildPtr) -> *mut *mut bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8232) }
 }
 #[inline]
 fn b_range(b: CBuildPtr) -> *mut c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8244) }
 }
 #[inline]
 fn b_est_comp_bytes(b: CBuildPtr) -> *mut f64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8256) }
 }
 #[inline]
 fn b_presorted(b: CBuildPtr) -> *mut bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8288) }
 }
 #[inline]
 fn b_keys_cover_order(b: CBuildPtr) -> *mut bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8289) }
 }
 #[inline]
 fn b_tiny(b: CBuildPtr) -> *mut bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8290) }
 }
 #[inline]
 fn b_stage_stats(b: CBuildPtr) -> *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { b.field(8312) }
 }
-
 #[inline]
 pub unsafe fn sift_r3_bld_small_allocset_try(
     parent: *mut HostMemCtx,
@@ -359,10 +314,6 @@ pub unsafe fn sift_r3_bld_unique_add_try(
     }
 }
 pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bld_par_run_try;
-pub use crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_scan as sift_r3_bld_concurrent_scan_try;
-pub use crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_begin as sift_r3_bld_unique_begin_try;
-pub use crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_end as sift_r3_bld_unique_end_try;
-
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try,
     sift_r3_bld_ambuild_prelude_try, sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try,
@@ -376,9 +327,12 @@ pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bld_set_col_building, sift_r3_bld_stage_check_unique_try, sift_r3_bld_stats_monotonic,
     sift_r3_bld_stats_on_error, sift_r3_bld_stats_set, sift_r3_bld_table_index_scan_try,
 };
-
+pub use crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_scan as sift_r3_bld_concurrent_scan_try;
+pub use crate::f2::storage::l0::uniq::unique::{
+    sift_r3_f2_unique_build_begin as sift_r3_bld_unique_begin_try,
+    sift_r3_f2_unique_build_end as sift_r3_bld_unique_end_try,
+};
 unsafe extern "C" {
-
     pub fn sift_r3_bld_ambuild_serial_post_try(
         bs: *mut c_void,
         info: *mut c_void,
@@ -386,7 +340,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 #[inline]
 unsafe fn sift_host_pg_mcxt_create_small(
     parent: *mut HostMemCtx,
@@ -396,9 +349,7 @@ unsafe fn sift_host_pg_mcxt_create_small(
 ) -> SiftStatus {
     unsafe { crate::pg::externs::sift_host_pg_mcxt_create_small(parent, name, out, err) }
 }
-
 fn run_full(b: CBuildPtr) -> bool {
-    // SAFETY: `b` and `b.rb` are valid.
     unsafe {
         let rb = &**b_rb(b);
         let grows = sift_r3_bs_granule_rows();
@@ -410,9 +361,7 @@ fn run_full(b: CBuildPtr) -> bool {
                     > (*b.budget() as f64))
     }
 }
-
 fn write_ended(b: CBuildPtr) -> Result<(), SiftError> {
-    // SAFETY: `b` is valid.
     unsafe {
         if *b_nended(b) > 0 {
             let sp = &*(*b.splits()).add(*b_range(b) as usize);
@@ -434,9 +383,7 @@ fn write_ended(b: CBuildPtr) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 unsafe fn commit_parts(b: CBuildPtr, parts: *const CPartDesc, n: c_int) -> Result<(), SiftError> {
-    // SAFETY: `b` and `parts` (len `n`) are valid.
     unsafe {
         if n <= 0 {
             return Ok(());
@@ -454,9 +401,7 @@ unsafe fn commit_parts(b: CBuildPtr, parts: *const CPartDesc, n: c_int) -> Resul
         )
     }
 }
-
 fn commit_written(b: CBuildPtr, ended: bool) -> Result<(), SiftError> {
-    // SAFETY: `b` is valid.
     unsafe {
         let lock = *b_commit_lock(b);
         if !lock.is_null() {
@@ -477,9 +422,7 @@ fn commit_written(b: CBuildPtr, ended: bool) -> Result<(), SiftError> {
         res
     }
 }
-
 fn hand_over(b: CBuildPtr) {
-    // SAFETY: `b.hand` is non-null.
     unsafe {
         let nw = *b_nwritten(b) as usize;
         let h = &mut **b_hand(b);
@@ -491,9 +434,7 @@ fn hand_over(b: CBuildPtr) {
         *b_nwritten(b) = 0;
     }
 }
-
 fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
-    // SAFETY: `b` is valid.
     unsafe {
         let gens = *b_gens(b);
         if !gens.is_null() {
@@ -511,9 +452,7 @@ fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
         Ok(g)
     }
 }
-
 fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
-    // SAFETY: `b` and `b.rb` are valid.
     unsafe {
         let freed = (**b_rb(b)).mem_bytes as usize;
         sift_r3_bs_rowbuf_free(*b_rb(b));

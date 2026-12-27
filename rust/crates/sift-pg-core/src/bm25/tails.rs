@@ -1,23 +1,11 @@
-//! Shared scalar tail helpers for BM25 bitmap SIMD kernels.
-
+use crate::bm25::simd::{
+    BmwMinMaxOut, EfPackArgs, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT,
+    SIFT_LIST_BLOCK, SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, nbits64, st8,
+};
 use core::ffi::c_int;
-
-use crate::bm25::simd::BmwMinMaxOut;
-use crate::bm25::simd::EfPackArgs;
-use crate::bm25::simd::GrpScanOut;
-use crate::bm25::simd::PostwOut;
-use crate::bm25::simd::SIFT_GROUP_PAGES;
-use crate::bm25::simd::SIFT_GROUP_SHIFT;
-use crate::bm25::simd::SIFT_LIST_BLOCK;
-use crate::bm25::simd::SIFT_VEC_PRED_AND;
-use crate::bm25::simd::SIFT_VEC_PRED_OR;
-use crate::bm25::simd::nbits64;
-use crate::bm25::simd::st8;
-
 #[inline(always)]
 pub(crate) unsafe fn max_off_tail(t: *const u64, mut i: u32, n: u32, mut m: u32) -> u32 {
     while i < n {
-        // SAFETY: `i < n` within `t`.
         let o = (unsafe { *t.add(i as usize) } & 0xFFFF) as u32;
         if o > m {
             m = o;
@@ -26,7 +14,6 @@ pub(crate) unsafe fn max_off_tail(t: *const u64, mut i: u32, n: u32, mut m: u32)
     }
     m
 }
-
 #[inline(always)]
 pub(crate) unsafe fn grp_scan_tail(
     t: *const u64,
@@ -36,7 +23,6 @@ pub(crate) unsafe fn grp_scan_tail(
     (mut np, mut mo, mut last): (u32, u32, u32),
     out: GrpScanOut,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         while j < n {
             let v = *t.add(j as usize);
@@ -54,25 +40,20 @@ pub(crate) unsafe fn grp_scan_tail(
             }
             j += 1;
         }
-
         *out.cnt = j;
         *out.npages = np;
         *out.maxoff = mo;
     }
 }
-
 #[inline(always)]
 unsafe fn ef_flush_lows(lo_buf: &[u64; SIFT_LIST_BLOCK], cnt: u32, l: u32, lows: *mut u8) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut acc, mut nb, mut p) = (0u64, 0u32, lows);
         for &v in lo_buf.iter().take(cnt as usize) {
             if nb + l >= 64 {
                 acc |= v << nb;
-
                 st8(p, acc);
                 p = p.add(8);
-
                 acc = v >> (64 - nb);
                 nb = nb + l - 64;
             } else {
@@ -83,7 +64,6 @@ unsafe fn ef_flush_lows(lo_buf: &[u64; SIFT_LIST_BLOCK], cnt: u32, l: u32, lows:
         while nb >= 8 {
             *p = acc as u8;
             p = p.add(1);
-
             acc >>= 8;
             nb -= 8;
         }
@@ -92,7 +72,6 @@ unsafe fn ef_flush_lows(lo_buf: &[u64; SIFT_LIST_BLOCK], cnt: u32, l: u32, lows:
         }
     }
 }
-
 #[inline(always)]
 pub(crate) fn ef_pack_tail(
     args: &EfPackArgs,
@@ -100,7 +79,6 @@ pub(crate) fn ef_pack_tail(
     lo_buf: &mut [u64; SIFT_LIST_BLOCK],
     hi_buf: &mut [u64; SIFT_LIST_BLOCK],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mask = (1u64 << args.l) - 1;
         while k < args.cnt {
@@ -120,7 +98,6 @@ pub(crate) fn ef_pack_tail(
         }
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn om_scan_tail(
     om: *const u64,
@@ -130,7 +107,6 @@ pub(crate) unsafe fn om_scan_tail(
     count: *mut u32,
     maxbit: *mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         while k < nwords {
             let w = *om.add(k as usize);
@@ -143,12 +119,10 @@ pub(crate) unsafe fn om_scan_tail(
             }
             k += 1;
         }
-
         *count = c;
         *maxbit = hi;
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn finish_postw_stats(
     bound: *const u8,
@@ -158,7 +132,6 @@ pub(crate) unsafe fn finish_postw_stats(
     (mut mb, mut nb, mut ne): (u8, u32, u32),
     out: PostwOut,
 ) {
-    // SAFETY: caller guarantees `bound[i..n]`, `tf[i..n]`, and writable outputs.
     unsafe {
         for idx in i as usize..n as usize {
             let b = *bound.add(idx);
@@ -174,7 +147,6 @@ pub(crate) unsafe fn finish_postw_stats(
         *out.nesc += ne;
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn bmw_minmax_tail(
     tf: *const u8,
@@ -184,7 +156,6 @@ pub(crate) unsafe fn bmw_minmax_tail(
     (mut mtf, mut mdl): (u8, u16),
     out: BmwMinMaxOut,
 ) {
-    // SAFETY: caller guarantees `tf[..n]`, `dl[..n]` (when `dl_unknown == 0`), and writable outputs.
     unsafe {
         for i in i_tf as usize..n as usize {
             let v = *tf.add(i);
@@ -206,7 +177,6 @@ pub(crate) unsafe fn bmw_minmax_tail(
         *out.min_dl = mdl;
     }
 }
-
 #[inline(always)]
 pub(crate) unsafe fn vop_tail_inline(
     o: *mut u64,
@@ -216,7 +186,6 @@ pub(crate) unsafe fn vop_tail_inline(
     n: usize,
     op: c_int,
 ) {
-    // SAFETY: caller guarantees `o, a, b` cover `n` u64s (raw pointers allow aliasing).
     unsafe {
         match op {
             SIFT_VEC_PRED_AND => {

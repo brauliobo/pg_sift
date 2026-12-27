@@ -1,18 +1,4 @@
-//! Safe Rust adapter for `sift-plan-ir::cte_policy_driver`, backed by
-//! `pl_cte_leaf` and `pl_cte_tree` (zero C policy dispatcher).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::cte;
-use crate::plan::host::pg;
-use std::collections::HashSet;
-
-use sift_host::SiftError;
-use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
-use sift_plan_ir::cte::policy_driver::CtePolicyHost;
-use sift_plan_ir::cte::policy_driver::RelIndexLeads;
-use sift_plan_ir::pg_ast::PgPtr;
-
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::leaf::{
     FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free,
@@ -20,12 +6,17 @@ use crate::plan::cte::leaf::{
 };
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk, walk_expr};
 use crate::plan::host::client::read;
-
+use crate::plan::host::cte;
+use crate::plan::host::pg;
+use sift_host::SiftError;
+use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
+use sift_plan_ir::cte::policy_driver::{CtePolicyHost, RelIndexLeads};
+use sift_plan_ir::pg_ast::PgPtr;
+use std::collections::HashSet;
 impl CtePolicyHost for PgCteHost {
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
         crate::ile::keys_src::rel_scannable_impl(relid)
     }
-
     fn collect_agg_fact_oids(&mut self, stmt: PgPtr) -> Result<Vec<u32>, SiftError> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
@@ -61,7 +52,6 @@ impl CtePolicyHost for PgCteHost {
         })?;
         Ok(out)
     }
-
     fn rel_competing_index_leads(&mut self, relid: u32) -> Result<RelIndexLeads, SiftError> {
         let rel = pred(142, u64::from(relid), ACCESS_SHARE_LOCK as u64, 0)?;
         let res = (|| -> Result<RelIndexLeads, SiftError> {
@@ -92,7 +82,6 @@ impl CtePolicyHost for PgCteHost {
         let _ = pg::table_close(rel as *mut _, 0);
         res
     }
-
     fn collect_expr_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let mut vars = Vec::new();
         walk_expr(expr.0, false, &mut |n| {

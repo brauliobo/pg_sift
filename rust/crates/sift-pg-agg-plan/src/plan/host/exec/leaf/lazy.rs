@@ -1,11 +1,6 @@
 use super::*;
-
 use crate::plan::host::inlines::read_fields;
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, pg};
 pub(crate) fn sort_support(
     lz: *mut c_void,
     index: u64,
@@ -13,33 +8,33 @@ pub(crate) fn sort_support(
     collation: u64,
     nulls_first: u64,
 ) -> Result<(), SiftError> {
-    let ssz = struct_size(SZ_SORTSUPPORTDATA) as usize;
-    let ssup = unsafe {
-        fd_addr(lz, FD_SIFTSTARLAZY_TB_SSUP)
+    unsafe {
+        let ssz = struct_size(SZ_SORTSUPPORTDATA) as usize;
+        let ssup = (fd_addr(lz, FD_SIFTSTARLAZY_TB_SSUP)
             .cast::<u8>()
-            .add(index as usize * ssz)
+            .add(index as usize * ssz))
+        .cast::<c_void>();
+        ptr::write_bytes(ssup.cast::<u8>(), 0, ssz);
+        let cx = fd_get(lz, FD_SIFTSTARLAZY_CX);
+        fd_set_batch(
+            ssup,
+            [
+                (FD_SORTSUPPORTDATA_SSUP_CXT, cx),
+                (FD_SORTSUPPORTDATA_SSUP_COLLATION, collation),
+                (
+                    FD_SORTSUPPORTDATA_SSUP_NULLS_FIRST,
+                    u64::from(nulls_first != 0),
+                ),
+            ],
+        );
+        invoke::call!(
+            PrepareSortSupportFromOrderingOp,
+            void_u32_ptr,
+            operator,
+            p2u(ssup)
+        )?;
+        Ok(())
     }
-    .cast::<c_void>();
-    unsafe { ptr::write_bytes(ssup.cast::<u8>(), 0, ssz) };
-    let cx = fd_get(lz, FD_SIFTSTARLAZY_CX);
-    fd_set_batch(
-        ssup,
-        [
-            (FD_SORTSUPPORTDATA_SSUP_CXT, cx),
-            (FD_SORTSUPPORTDATA_SSUP_COLLATION, collation),
-            (
-                FD_SORTSUPPORTDATA_SSUP_NULLS_FIRST,
-                u64::from(nulls_first != 0),
-            ),
-        ],
-    );
-    invoke::call!(
-        PrepareSortSupportFromOrderingOp,
-        void_u32_ptr,
-        operator,
-        p2u(ssup)
-    )?;
-    Ok(())
 }
 pub(crate) fn initialize(
     lz: *mut c_void,
@@ -305,7 +300,6 @@ pub(crate) fn first_row(
     }
     let ec = u2p(invoke::call!(CreateExprContext, ptr_ptr, es)?);
     let s1 = u2p(invoke::call!(table_slot_create, ptr_ptr_ptr, hp, 0)?);
-
     let s2a = pg::single_slot(inspect::relation_desc(u2p(hp)), 0)?;
     let sc = crate::plan::host::inlines::sift_table_beginscan(
         u2p(hp),

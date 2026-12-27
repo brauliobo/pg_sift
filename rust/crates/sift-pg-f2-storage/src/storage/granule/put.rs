@@ -1,12 +1,3 @@
-//! Live C-ABI cutover for `src/col/granule/put.c` and `src/col/granule/part/range_zone.c`.
-
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_wire::page::crc32c;
-
 use crate::f2::storage::abi::base::{
     CColIn, CGranuleDesc, CPartBuf, CRangeZone, SEC_RANGE_ZONES, SIFT_GRANULE_ROWS,
     sift_f2d_part_buf_append_try, sift_f2d_part_read_sec_try,
@@ -22,28 +13,32 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_scope_free,
 };
 use crate::f2::storage::common::{err_from_buf, invalid_err, limit_err};
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_wire::page::crc32c;
+use sift_pg_base::host_result;
 const VALUE_BYTES_MAX: u64 = 32;
 const CHUNK_BYTES_MAX: u64 = (core::mem::size_of::<CChunkRef>() as u64) + 64;
-
 fn chunk_rows(in_: &CGranuleIn, col: &CColIn) -> Result<c_int, sift_host::SiftError> {
-    if col.group1 == 0 {
-        return Ok(in_.nrows);
+    unsafe {
+        if col.group1 == 0 {
+            return Ok(in_.nrows);
+        }
+        let gidx = c_int::from(col.group1) - 1;
+        if gidx > SIFT_CHUNK_GROUP_MAX {
+            return Err(limit_err(
+                format!(
+                    "sift: column {gidx} holds the lengths of arrays whose elements are kept, past the {SIFT_CHUNK_GROUP_MAX} columns a granule can name"
+                ),
+                "Keep fewer arrays of objects in the paths of the index.",
+            ));
+        }
+        let g = &*in_.cols.add(gidx as usize);
+        let (e0, en) = (*g.eoff, *g.eoff.add(in_.nrows as usize));
+        Ok((en - e0) as c_int)
     }
-    let gidx = c_int::from(col.group1) - 1;
-    if gidx > SIFT_CHUNK_GROUP_MAX {
-        return Err(limit_err(
-            format!(
-                "sift: column {gidx} holds the lengths of arrays whose elements are kept, past the {SIFT_CHUNK_GROUP_MAX} columns a granule can name"
-            ),
-            "Keep fewer arrays of objects in the paths of the index.",
-        ));
-    }
-    // SAFETY: `gidx < in_.ncols` and `g.eoff` holds `in_.nrows + 1` offsets.
-    let g = unsafe { &*in_.cols.add(gidx as usize) };
-    let (e0, en) = unsafe { (*g.eoff, *g.eoff.add(in_.nrows as usize)) };
-    Ok((en - e0) as c_int)
 }
-
 fn granule_rows_check(in_: &CGranuleIn) -> Result<(), sift_host::SiftError> {
     if in_.nrows < 1 || (in_.nrows as usize) > SIFT_GRANULE_ROWS {
         return Err(invalid_err(format!(
@@ -53,9 +48,7 @@ fn granule_rows_check(in_: &CGranuleIn) -> Result<(), sift_host::SiftError> {
     }
     Ok(())
 }
-
 fn chunk_opts(in_: &CGranuleIn, c: c_int) -> CChunkOpts {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut opt = CChunkOpts {
             tier: in_.tier,
@@ -83,15 +76,12 @@ fn chunk_opts(in_: &CGranuleIn, c: c_int) -> CChunkOpts {
         opt
     }
 }
-
 fn chunk_mark_elems(ref_: &mut CChunkRef, col: &CColIn) {
     if col.group1 > 0 {
         ref_.flags |= SIFT_CHUNK_ELEMS | ((col.group1 - 1) << SIFT_CHUNK_GROUP_SHIFT);
     }
 }
-
 fn fill_desc(in_: &CGranuleIn, start: u64, len: u32, crc: u32, nulls: bool) -> CGranuleDesc {
-    // SAFETY: `in_.tid` holds `in_.nrows >= 1` TIDs.
     let tids = unsafe { slice::from_raw_parts(in_.tid, in_.nrows as usize) };
     let (tmin, tmax) = tids[1..]
         .iter()
@@ -117,24 +107,21 @@ fn fill_desc(in_: &CGranuleIn, start: u64, len: u32, crc: u32, nulls: bool) -> C
         row_base: in_.row_base,
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_has_wide_str`.
 pub(crate) fn sift_rs_granule_has_wide_str(
     ir: &CGranuleIn,
     wide_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
-    for col in unsafe { sift_pg_base::guard::opt_slice(ir.cols, ir.ncols as usize) } {
-        let n = chunk_rows(ir, col)?;
-        // SAFETY: computes column payload size.
-        let pay = unsafe { sift_chunk_payload(col, n) };
-        bytes += pay + (n as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
+    unsafe {
+        let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
+        for col in sift_pg_base::guard::opt_slice(ir.cols, ir.ncols as usize) {
+            let n = chunk_rows(ir, col)?;
+            let pay = sift_chunk_payload(col, n);
+            bytes += pay + (n as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
+        }
+        *wide_out = bytes >= SIFT_CHUNK_WIDE_STR_MIN;
+        Ok(())
     }
-    *wide_out = bytes >= SIFT_CHUNK_WIDE_STR_MIN;
-    Ok(())
 }
-
 pub fn sift_rs_granule_chunk_off(
     off: u64,
     len: u64,
@@ -149,16 +136,12 @@ pub fn sift_rs_granule_chunk_off(
     *out = off as u32;
     Ok(())
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_chunk_put`.
 pub(crate) unsafe fn sift_rs_granule_chunk_put(
     body: *mut CStringInfoData,
     ref_: *mut CChunkRef,
     in_: *const CGranuleIn,
     c: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ir = &*in_;
         granule_rows_check(ir)?;
@@ -181,9 +164,6 @@ pub(crate) unsafe fn sift_rs_granule_chunk_put(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_chunk_put_buf`.
 pub unsafe fn sift_rs_granule_chunk_put_buf(
     body: *mut CPartBuf,
     ref_: *mut CChunkRef,
@@ -191,7 +171,6 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
     c: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -239,9 +218,6 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
         }
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_assemble_buf`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_assemble_buf(
     out: *mut CPartBuf,
@@ -250,7 +226,6 @@ pub unsafe fn sift_rs_granule_assemble_buf(
     refs: *const CChunkRef,
     desc_out: *mut CGranuleDesc,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ir = &*in_;
         let nchunks = (ir.ncols + 1) as usize;
@@ -262,8 +237,7 @@ pub unsafe fn sift_rs_granule_assemble_buf(
         for c in 0..nchunks {
             let mut r = *refs.add(c);
             let b = &*bodies.add(c);
-            let mut off = 0u32;
-            let cur_len = (*out).len;
+            let (mut off, cur_len) = (0u32, (*out).len);
             sift_rs_granule_chunk_off(cur_len - start, b.len, &mut off)?;
             r.off = off;
             nulls |= r.nnonnull != ir.nrows as u32;
@@ -296,14 +270,12 @@ pub unsafe fn sift_rs_granule_assemble_buf(
             ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
             crc32c(slice::from_raw_parts(hp, hdrlen as usize))
         };
-        let mut total_len = 0u32;
-        let end_len = (*out).len;
+        let (mut total_len, end_len) = (0u32, (*out).len);
         sift_rs_granule_chunk_off(end_len - start, 0, &mut total_len)?;
         *desc_out = fill_desc(ir, start, total_len, crc, nulls);
         Ok(())
     }
 }
-
 fn encode_all_chunks<B: Clone>(
     nchunks: usize,
     empty: B,
@@ -318,16 +290,12 @@ fn encode_all_chunks<B: Clone>(
     }
     (bodies, refs, Ok(()))
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_encode_buf`.
 pub unsafe fn sift_rs_granule_encode_buf(
     out: *mut CPartBuf,
     in_: *const CGranuleIn,
     desc_out: *mut CGranuleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -355,16 +323,12 @@ pub unsafe fn sift_rs_granule_encode_buf(
         }
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_encode`.
 pub unsafe fn sift_rs_granule_encode(
     out: *mut CStringInfoData,
     in_: *const CGranuleIn,
     desc_out: *mut CGranuleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -417,7 +381,6 @@ pub unsafe fn sift_rs_granule_encode(
                         let ref_off = start
                             + core::mem::size_of::<CGranuleHeader>()
                             + c * core::mem::size_of::<CChunkRef>();
-
                         ptr::write_unaligned((*out).data.byte_add(ref_off).cast::<CChunkRef>(), r);
                     }
                     let h = CGranuleHeader {
@@ -432,9 +395,7 @@ pub unsafe fn sift_rs_granule_encode(
                         crc32c(slice::from_raw_parts(hp, hdrlen))
                     };
                     let end_len = (*out).len as usize;
-
                     *desc_out = fill_desc(ir, start as u64, (end_len - start) as u32, crc, nulls);
-
                     Ok(())
                 });
                 for b in &bodies {
@@ -448,19 +409,12 @@ pub unsafe fn sift_rs_granule_encode(
         }
     }
 }
-
 /* ---- Range Zones (replaces src/col/granule/part/range_zone.c) ---- */
-
-/// # Safety
-/// `rel` and `rows` are valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_range_zone_types(rel: *mut HostRel, rows: *const c_void) -> *mut u32 {
-    // SAFETY: delegates PG catalog lookup to C helper.
     unsafe { sift_f2d_gran_range_zone_types(rel, rows) }
 }
-
 fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         z.min = [i64::MAX, i64::MAX];
         z.max = [i64::MIN, i64::MIN];
@@ -485,8 +439,7 @@ fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
             if len > 0 && !val.is_null() {
                 ptr::copy_nonoverlapping(val.cast::<u8>(), image.as_mut_ptr().cast::<u8>(), len);
             }
-            let mut lo = 0i64;
-            let mut hi = 0i64;
+            let (mut lo, mut hi) = (0i64, 0i64);
             if !sift_f2d_gran_col_range_span(image.as_ptr(), &mut lo, &mut hi) {
                 return false;
             }
@@ -499,9 +452,6 @@ fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
         true
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_range_zone_build`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_range_zone_build(
     out: *mut CPartBuf,
@@ -512,7 +462,6 @@ pub unsafe fn sift_rs_range_zone_build(
     types: *const u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -549,43 +498,34 @@ pub unsafe fn sift_rs_range_zone_build(
         }
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_range_zone_read`.
 pub unsafe fn sift_rs_range_zone_read(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     n_out: *mut c_int,
     out_ptr: *mut *const CRangeZone,
 ) -> Result<(), sift_host::SiftError> {
-    let mut raw = ptr::null_mut();
-    let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-        // SAFETY: SIFT_HOST_TRY-guarded `SEC_RANGE_ZONES` read.
-        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_RANGE_ZONES, output, &mut raw, eb) }
-    })?;
-    let rz_sz = core::mem::size_of::<CRangeZone>() as u64;
-    let n = if !raw.is_null() && len.is_multiple_of(rz_sz) {
-        (len / rz_sz) as c_int
-    } else {
-        0
-    };
-    // SAFETY: outputs are writable.
     unsafe {
+        let mut raw = ptr::null_mut();
+        let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
+            sift_f2d_part_read_sec_try(rel, part, SEC_RANGE_ZONES, output, &mut raw, eb)
+        })?;
+        let rz_sz = core::mem::size_of::<CRangeZone>() as u64;
+        let n = if !raw.is_null() && len.is_multiple_of(rz_sz) {
+            (len / rz_sz) as c_int
+        } else {
+            0
+        };
         *n_out = n;
         *out_ptr = raw.cast::<CRangeZone>();
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_range_zone_join`.
 pub unsafe fn sift_rs_range_zone_join(
     out: *mut CPartBuf,
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     goff: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n: c_int = 0;
         let mut src = ptr::null();

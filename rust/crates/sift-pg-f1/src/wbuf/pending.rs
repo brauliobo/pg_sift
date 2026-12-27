@@ -1,16 +1,4 @@
-//! Live C-ABI cutover for `src/col/f1/wbuf/pending.c`.
-
 use crate::common::host_out;
-use core::cell::RefCell;
-use core::ffi::c_int;
-use core::ptr;
-use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
-use sift_abi::pg::BLCKSZ;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::{
@@ -25,13 +13,19 @@ use crate::wbuf::{
     pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint, rel_tablespace,
     relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room,
 };
-
+use core::cell::RefCell;
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const PEND_SLOTS: usize = 8;
 const PEND_HEAD: usize = size_of::<CItemPointerData>() + size_of::<u32>();
 const PEND_XMIN: u32 = 0x8000_0000;
 const PEND_REF: u32 = 0x4000_0000;
 const PEND_FLAGS: u32 = PEND_XMIN | PEND_REF;
-
 #[inline]
 const fn pend_flags(stored: u32) -> u16 {
     (if (stored & PEND_XMIN) != 0 {
@@ -44,7 +38,6 @@ const fn pend_flags(stored: u32) -> u16 {
         0
     })
 }
-
 #[derive(Default)]
 struct PendIndex {
     index: u32,
@@ -55,13 +48,11 @@ struct PendIndex {
     has_ref: bool,
     buf: Vec<u8>,
 }
-
 struct PendState {
     slots: [PendIndex; PEND_SLOTS],
     used: usize,
     enc: Vec<u8>,
 }
-
 impl Default for PendState {
     fn default() -> Self {
         Self {
@@ -71,11 +62,9 @@ impl Default for PendState {
         }
     }
 }
-
 thread_local! {
     static PEND: RefCell<PendState> = RefCell::new(PendState::default());
 }
-
 fn slot_clear(st: &mut PendState, idx: usize) {
     let p = &mut st.slots[idx];
     if p.index != 0 {
@@ -87,8 +76,6 @@ fn slot_clear(st: &mut PendState, idx: usize) {
         st.used -= 1;
     }
 }
-
-/// Direct infallible C-ABI export of `sift_cwbuf_discard`.
 pub fn sift_cwbuf_discard(index: u32) {
     PEND.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -99,13 +86,7 @@ pub fn sift_cwbuf_discard(index: u32) {
         }
     });
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_pending`.
-///
-/// # Safety
-/// `index`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cwbuf_pending(index: *mut u32, out: *mut bool) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for i in 0..PEND_SLOTS {
             let (oid, spc, relnum) = PEND.with(|cell| {
@@ -118,21 +99,18 @@ pub unsafe fn sift_rs_cwbuf_pending(index: *mut u32, out: *mut bool) -> Result<(
             if crate::leaf::write_buffer_hooks::HistoricSnapshotActive() {
                 *index = oid;
                 *out = true;
-
                 return Ok(());
             }
             let file_oid = relid_by_filenumber_try(spc, relnum)?;
             if file_oid != 0 {
                 *index = file_oid;
                 *out = true;
-
                 return Ok(());
             }
             let exists = reloid_exists_try(oid)?;
             if exists {
                 *index = oid;
                 *out = true;
-
                 return Ok(());
             }
             PEND.with(|cell| slot_clear(&mut cell.borrow_mut(), i));
@@ -141,10 +119,8 @@ pub unsafe fn sift_rs_cwbuf_pending(index: *mut u32, out: *mut bool) -> Result<(
         Ok(())
     }
 }
-
 unsafe fn pend_find(index: *mut HostRel) -> Result<Option<usize>, SiftError> {
     let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `index->rd_locator`, relid, tablespace.
     let (oid, spc) = unsafe {
         rel_locator(index.cast(), &mut loc);
         (
@@ -178,7 +154,6 @@ unsafe fn pend_find(index: *mut HostRel) -> Result<Option<usize>, SiftError> {
     }
     Ok(None)
 }
-
 #[derive(Copy, Clone)]
 struct PendRec {
     tid: CItemPointerData,
@@ -187,7 +162,6 @@ struct PendRec {
     len: usize,
     off: usize,
 }
-
 unsafe fn parse_pend_rec(
     index: *mut HostRel,
     h: &SiftCWbufHintC,
@@ -195,7 +169,6 @@ unsafe fn parse_pend_rec(
     pos: usize,
     crossed: &mut bool,
 ) -> Result<PendRec, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (tid, stored_word) = (
             ptr::read_unaligned(rows.as_ptr().add(pos) as *const CItemPointerData),
@@ -205,8 +178,7 @@ unsafe fn parse_pend_rec(
         );
         let mut flags = pend_flags(stored_word);
         let stored = (stored_word & !PEND_FLAGS) as usize;
-        let mut len = stored;
-        let pay_off = pos + PEND_HEAD;
+        let (mut len, pay_off) = (stored, pos + PEND_HEAD);
         *crossed |= wbuf_ref_to_arena_impl(
             index,
             h.seg_gen,
@@ -224,9 +196,7 @@ unsafe fn parse_pend_rec(
         })
     }
 }
-
 unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut schema = ptr::null();
         let mut h: SiftCWbufHintC = host_out(core::mem::zeroed(), |output, eb| {
@@ -241,21 +211,15 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
             slot_clear(&mut st, slot_idx);
             res
         });
-
         pend_check_slots_try(index, rows.as_ptr(), rows.len())?;
         wbuf_flag_overflow_impl(index, &mut h, ovf, jnull)?;
-
-        let mut cur = 0usize;
-        let total = rows.len();
-        let mut crossed = false;
+        let (mut cur, total, mut crossed) = (0usize, rows.len(), false);
         let mut next_rec: Option<(u64, PendRec)> = None;
-
         let mut batch_tids = Vec::<CItemPointerData>::new();
         let mut batch_flags = Vec::<u16>::new();
         let mut batch_pays = Vec::<*const u8>::new();
         let mut batch_lens = Vec::<usize>::new();
         let mut batch_keys = Vec::<WbufKeyC>::new();
-
         while cur < total {
             let mut lane: c_int = 0;
             let mut tailbuf: c_int = 0;
@@ -286,7 +250,6 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                     unknown: false,
                     v: 0,
                 };
-
                 wbuf_payload_key(
                     schema,
                     keyleaf,
@@ -295,13 +258,12 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                     first.stored,
                     &mut key,
                 );
-
                 let key_ptr = if has_keys {
                     &key as *const WbufKeyC
                 } else {
                     ptr::null()
                 };
-                let mut tail: u32 = 0;
+                let mut tail = 0u32;
                 crossed |= wbuf_write_row_impl(
                     index,
                     &h,
@@ -322,7 +284,6 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                 batch_pays.clear();
                 batch_lens.clear();
                 batch_keys.clear();
-
                 let mut push_rec = |rec: &PendRec| {
                     batch_tids.push(rec.tid);
                     batch_flags.push(rec.flags);
@@ -380,41 +341,28 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
         Ok(crossed)
     }
 }
-
 pub(crate) unsafe fn cwbuf_flush_impl(index: *mut HostRel) -> Result<bool, SiftError> {
-    // SAFETY: finds slot for `index`.
-    if let Some(slot) = unsafe { pend_find(index)? } {
-        // SAFETY: flushes slot to lanes.
-        return unsafe { pend_flush_slot(index, slot) };
+    unsafe {
+        if let Some(slot) = pend_find(index)? {
+            return pend_flush_slot(index, slot);
+        }
+        Ok(false)
     }
-    Ok(false)
 }
-
 pub(crate) unsafe fn wbuf_flush_for_read_impl(index: *mut HostRel) -> Result<(), SiftError> {
     let any = PEND.with(|cell| cell.borrow().used > 0);
     if any {
-        // SAFETY: flushes pending rows for `index` if present.
         let _ = unsafe { cwbuf_flush_impl(index)? };
     }
     Ok(())
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_flush`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_flush(index: *mut HostRel, out: *mut bool) -> Result<(), SiftError> {
-    // SAFETY: `index` is valid.
-    let crossed = unsafe { cwbuf_flush_impl(index)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = crossed };
-    Ok(())
+    unsafe {
+        let crossed = cwbuf_flush_impl(index)?;
+        *out = crossed;
+        Ok(())
+    }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_pend`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_pend(
     index: *mut HostRel,
@@ -426,12 +374,10 @@ pub unsafe fn sift_rs_cwbuf_pend(
     crossed: *mut bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *crossed = false;
         let flags = wbuf_rec_flags(xmin, is_ref);
         let empty = wbuf_room(wbuf_hs(wbuf_new_format(index)));
-
         let (ovf, jnull, len, too_big) = PEND.with(|cell| {
             let mut st = cell.borrow_mut();
             st.enc.clear();
@@ -503,8 +449,7 @@ pub unsafe fn sift_rs_cwbuf_pend(
         let tid = (*row).tid;
         let need_flush = PEND.with(|cell| {
             let mut st = cell.borrow_mut();
-            let enc_ptr = st.enc.as_ptr();
-            let enc_len = st.enc.len();
+            let (enc_ptr, enc_len) = (st.enc.as_ptr(), st.enc.len());
             let p = &mut st.slots[slot_idx];
             p.buf.reserve(PEND_HEAD + enc_len);
             let tid_bytes = core::slice::from_raw_parts(
@@ -532,13 +477,11 @@ pub unsafe fn sift_rs_cwbuf_pend(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn wbuf_count_rows_impl(
     index: *mut HostRel,
     entry: &SiftSegEntryC,
     first_only: bool,
 ) -> Result<u64, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut it: SiftLaneIterC = core::mem::zeroed();
         let mut page = vec![0u8; BLCKSZ];
@@ -550,7 +493,7 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
                 core::ptr::from_ref(entry).cast(),
             )
         }?;
-        let mut n: u64 = 0;
+        let mut n = 0u64;
         while !first_only || n == 0 {
             let has = sift_pg_base::guard::result_out(false, |output| {
                 crate::tomb::journal::sift_rs_f1_lane_iter_next(
@@ -568,34 +511,23 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
         Ok(n)
     }
 }
-
-/// C-ABI FFI entrypoint for `wbuf_count_rows`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_wbuf_count_rows(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     first_only: bool,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let n = unsafe { wbuf_count_rows_impl(index, &*entry, first_only)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = n };
-    Ok(())
+    unsafe {
+        let n = wbuf_count_rows_impl(index, &*entry, first_only)?;
+        *out = n;
+        Ok(())
+    }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_seal`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_seal(
     index: *mut HostRel,
     force: bool,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let format = wbuf_new_format(index);
         wbuf_flush_for_read_impl(index)?;
@@ -603,7 +535,6 @@ pub unsafe fn sift_rs_cwbuf_seal(
         let limit = host_out(limit_pages, |output, eb| {
             seal_limit_try(index, limit_pages, output, eb)
         })?;
-
         sift_pg_base::host_result!(lane_seal_try(
             index,
             force,
@@ -616,13 +547,7 @@ pub unsafe fn sift_rs_cwbuf_seal(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_rotate`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_rotate(index: *mut HostRel, out: *mut u64) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let format = wbuf_new_format(index);
         wbuf_flush_for_read_impl(index)?;
@@ -630,16 +555,10 @@ pub unsafe fn sift_rs_cwbuf_rotate(index: *mut HostRel, out: *mut u64) -> Result
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_seal_vacuum`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_seal_vacuum(
     index: *mut HostRel,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let format = wbuf_new_format(index);
         wbuf_flush_for_read_impl(index)?;
@@ -671,16 +590,10 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_flag_sealed`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_flag_sealed(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: flags lane sealed via `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_host_try(err, |eb| lane_flag_sealed_try(index, entry, eb)) }
 }

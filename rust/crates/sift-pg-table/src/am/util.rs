@@ -1,13 +1,3 @@
-//! Rust orchestration for ProcessUtility, EventTrigger, DDL, Reindex, Rebind,
-//! and Concurrent Validation helpers (replacing `src/host_pg/table_util_pg.c`).
-
-use crate::host::sift_derived_restore_bases;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, PgList, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::am::utility_ddl::{CAlterIdxScan, CEvTrigInfo};
 use crate::am::utility_pg::{CBrinCheckInfo, CUtilityPreInfo};
 use crate::common::{INVALID_OID, cstr_str};
@@ -17,9 +7,13 @@ use crate::f2::leaf::{
     tbl_q, tbl_q_ptr,
 };
 use crate::f2::pend_probe::classify_idx_opt_raw;
+use crate::host::sift_derived_restore_bases;
 use crate::host::sift_f2s3_jrnl_check_drop_nn_try;
 use crate::host::{sift_r3_f2_validate_concurrent, sift_r3_f2_validation_capture};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, PgList, SiftErrBuf};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::RELKIND_INDEX;
 const RELKIND_PARTITIONED_INDEX: u8 = b'I';
 const SHARE_UPDATE_EXCL: i64 = 4;
@@ -29,7 +23,6 @@ const ACCESS_EXCL: i64 = 8;
 use sift_pg_base::abi::consts::RELATION_RELATION_ID;
 const NAMESPACE_RELATION_ID: u64 = 2615;
 const BRIN_AM_OID: u32 = 3580;
-
 const AST_ALTER_TABLE: u64 = 1;
 const AST_ALTER_SCHEMA: u64 = 2;
 const AST_DISCARD: u64 = 4;
@@ -40,7 +33,6 @@ const AST_TRUNCATE: u64 = 8;
 const AST_VACUUM: u64 = 9;
 const AST_CLUSTER_OR_REPACK: u64 = 10;
 const AST_RENAME: u64 = 11;
-
 const AT_ADD_COL: u64 = 1;
 const AT_REMOVE_COL: u64 = 2;
 const AT_ALTER_COL_TYPE: u64 = 3;
@@ -49,7 +41,6 @@ const AT_REMOVE_CONSTRAINT: u64 = 5;
 const AT_SET_RELOPTS: u64 = 6;
 const AT_RESET_RELOPTS: u64 = 7;
 const AT_SET_AM: u64 = 8;
-
 #[inline]
 fn list_len(lst: *mut PgList) -> i64 {
     if lst.is_null() {
@@ -58,25 +49,20 @@ fn list_len(lst: *mut PgList) -> i64 {
         tbl_q(Q_UTIL_LIST_LEN, lst.cast(), ptr::null(), 0) as i64
     }
 }
-
 #[inline]
 fn list_nth_oid(lst: *mut PgList, idx: i64) -> u32 {
     tbl_q(Q_UTIL_LIST_NTH_OID, lst.cast(), ptr::null(), idx) as u32
 }
-
 #[inline]
 fn list_nth_ptr(lst: *mut PgList, idx: i64) -> *mut c_void {
     tbl_q_ptr(Q_UTIL_LIST_NTH_PTR, lst, ptr::null(), idx)
 }
-
 #[inline]
 fn pg_list_free(lst: *mut PgList) {
     if !lst.is_null() {
-        // SAFETY: `lst` is a non-null PG `List *`.
         unsafe { list_free(lst) };
     }
 }
-
 fn owns_idx(oid: u32) -> Result<bool, SiftError> {
     if crate::f2::pg::owner_check(oid, RELATION_RELATION_ID, 0)? {
         return Ok(true);
@@ -88,7 +74,6 @@ fn owns_idx(oid: u32) -> Result<bool, SiftError> {
         0,
     )?)
 }
-
 pub fn has_brin_idx(rel: *mut HostRel) -> Result<bool, SiftError> {
     let ix = crate::f2::pg::index_list(rel)?;
     let n = list_len(ix);
@@ -103,7 +88,6 @@ pub fn has_brin_idx(rel: *mut HostRel) -> Result<bool, SiftError> {
     pg_list_free(ix);
     Ok(found)
 }
-
 pub fn make_inh_alter(parse: *mut c_void) -> Result<*mut c_void, SiftError> {
     if parse.is_null() || tbl_q(Q_UTIL_NODE_TAG, parse, ptr::null(), 0) != AST_ALTER_TABLE {
         return Ok(ptr::null_mut());
@@ -129,7 +113,6 @@ pub fn make_inh_alter(parse: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(crate::f2::pg::copy_alter(parse, out)?)
 }
-
 fn with_try_heap_index(
     oid: u32,
     idx_lock: i64,
@@ -155,8 +138,6 @@ fn with_try_heap_index(
     let _ = crate::f2::pg::close_table(heap, ACCESS_SHARE as i32);
     res
 }
-
-/// Replaces `sift_pg_util_wake_built_index_try`.
 pub fn wake_built_index_leaf(oid: u32) -> Result<(), SiftError> {
     let am = crate::f2::pg::table_am(oid)?;
     let col_am = crate::f2::pg::col_am()?;
@@ -191,17 +172,14 @@ pub fn wake_built_index_leaf(oid: u32) -> Result<(), SiftError> {
         }
     })
 }
-
 pub fn reindex_xid_ready_leaf(oid: u32, xid: u32) -> Result<bool, SiftError> {
     Ok(crate::f2::pg::reindex_ready(oid, xid)?)
 }
-
 pub fn refresh_deferred_one_leaf(oid: u32) -> Result<(), SiftError> {
     with_try_heap_index(oid, SHARE_UPDATE_EXCL, |heap, ix| {
         crate::f2::pg::refresh_index(ix.cast(), heap.cast()).map(|_| ())
     })
 }
-
 pub fn rebind_read_leaf(
     cb: unsafe extern "C" fn(*mut c_void, u32, u32, u32, *const u8),
     arg: *mut c_void,
@@ -213,7 +191,6 @@ pub fn rebind_read_leaf(
     )?;
     Ok(())
 }
-
 pub fn rebind_one_leaf(relid: u32, table: u32, nsp: u32, name: *const u8) -> Result<(), SiftError> {
     if crate::f2::pg::relation_exists(relid)? {
         return Ok(());
@@ -227,7 +204,6 @@ pub fn rebind_one_leaf(relid: u32, table: u32, nsp: u32, name: *const u8) -> Res
     }
     Ok(())
 }
-
 pub fn val_alloc_leaf(scan: *mut c_void) -> Result<*mut c_void, SiftError> {
     let a = crate::f2::pg::validation_build()?;
     let b = a.build;
@@ -243,12 +219,10 @@ pub fn val_alloc_leaf(scan: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(b)
 }
-
 pub fn val_arm_leaf(heap: *mut HostRel) -> Result<(), SiftError> {
     crate::f2::pg::validation_begin(heap)?;
     Ok(())
 }
-
 pub fn val_run_scan_leaf(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -278,15 +252,12 @@ pub fn val_run_scan_leaf(
     crate::f2::tuple::delete_build(handle)?;
     Ok(())
 }
-
-/// Callback invoked from `tbl_utility_ddl` PG_CATCH rollback in `table_f1_pg.c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tbl_drop_restore(
     heap_oid: u32,
     idx_oid: u32,
     changed: *mut c_void,
 ) {
-    // SAFETY: restores derived base links after concurrent drop abort.
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             let h = crate::f2::pg::try_open_table(heap_oid, SHARE_UPDATE_EXCL as i32)?;
@@ -302,7 +273,6 @@ pub unsafe extern "C" fn sift_rs_tbl_drop_restore(
         });
     }
 }
-
 pub fn prepare_drop_indexes_leaf(stmt: *const c_void, sess: *mut c_void) -> Result<(), SiftError> {
     let info = crate::f2::ast::drop_index(stmt.cast_mut())?;
     if info.eligible == 0 {
@@ -381,32 +351,28 @@ pub fn prepare_drop_indexes_leaf(stmt: *const c_void, sess: *mut c_void) -> Resu
     pg_list_free(drop_list);
     res
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_prepare_drop_indexes_rs(stmt: *const c_void, sess: *mut c_void) {
-    // SAFETY: prepares concurrent drop index session inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || prepare_drop_indexes_leaf(stmt, sess));
     }
 }
-
 pub fn alter_idx_scan_leaf(stmt: *mut c_void) -> Result<CAlterIdxScan, SiftError> {
-    let mut out = CAlterIdxScan {
-        tuning: true,
-        ..Default::default()
-    };
-    let cmds = crate::f2::ast::alter_commands(stmt)? as usize as *mut PgList;
-    let mut opts_list = ptr::null_mut();
-    let mut rem_list = ptr::null_mut();
-    for i in 0..list_len(cmds) {
-        let cmd = list_nth_ptr(cmds, i);
-        let ci = crate::f2::ast::alter_command(cmd)?;
-        if ci.kind == AT_SET_RELOPTS || ci.kind == AT_RESET_RELOPTS {
-            opts_list = crate::f2::pg::append(opts_list, cmd)?;
-            for j in 0..list_len(ci.definition) {
-                let di = crate::f2::pg::maintenance_option(list_nth_ptr(ci.definition, j))?;
-                let mut tl: c_int = 0;
-                unsafe {
+    unsafe {
+        let mut out = CAlterIdxScan {
+            tuning: true,
+            ..Default::default()
+        };
+        let cmds = crate::f2::ast::alter_commands(stmt)? as usize as *mut PgList;
+        let (mut opts_list, mut rem_list) = (ptr::null_mut(), ptr::null_mut());
+        for i in 0..list_len(cmds) {
+            let cmd = list_nth_ptr(cmds, i);
+            let ci = crate::f2::ast::alter_command(cmd)?;
+            if ci.kind == AT_SET_RELOPTS || ci.kind == AT_RESET_RELOPTS {
+                opts_list = crate::f2::pg::append(opts_list, cmd)?;
+                for j in 0..list_len(ci.definition) {
+                    let di = crate::f2::pg::maintenance_option(list_nth_ptr(ci.definition, j))?;
+                    let mut tl: c_int = 0;
                     classify_idx_opt_raw(
                         di.name.cast(),
                         di.value.cast(),
@@ -416,42 +382,40 @@ pub fn alter_idx_scan_leaf(stmt: *mut c_void) -> Result<CAlterIdxScan, SiftError
                         &mut out.sdef,
                         &mut tl,
                     );
+                    if tl != 0 {
+                        out.track_lock = tl;
+                    }
                 }
-                if tl != 0 {
-                    out.track_lock = tl;
-                }
+            } else {
+                rem_list = crate::f2::pg::append(rem_list, cmd)?;
             }
-        } else {
-            rem_list = crate::f2::pg::append(rem_list, cmd)?;
         }
-    }
-    out.opts_list = opts_list;
-    out.rem_list = rem_list;
-    out.has_opts = !opts_list.is_null();
-    if out.has_opts {
-        let rv = crate::f2::ast::alter_relation(stmt)? as usize as *mut c_void;
-        let oid = crate::f2::pg::range_oid(rv)?;
-        out.relid = oid;
-        if oid != INVALID_OID {
-            let am = crate::f2::pg::table_am(oid)?;
-            out.relam = am;
-            out.relkind = crate::f2::pg::rel_kind(oid)?;
-            out.is_derived = unsafe { sift_am_oid_is_derived(am) };
-            out.is_col_am = am == crate::f2::pg::col_am()?;
-            out.is_scope_am = am == crate::f2::pg::scope_am()?;
-            out.owns = crate::f2::pg::owner_check(oid, RELATION_RELATION_ID, 0)?;
+        out.opts_list = opts_list;
+        out.rem_list = rem_list;
+        out.has_opts = !opts_list.is_null();
+        if out.has_opts {
+            let rv = crate::f2::ast::alter_relation(stmt)? as usize as *mut c_void;
+            let oid = crate::f2::pg::range_oid(rv)?;
+            out.relid = oid;
+            if oid != INVALID_OID {
+                let am = crate::f2::pg::table_am(oid)?;
+                out.relam = am;
+                out.relkind = crate::f2::pg::rel_kind(oid)?;
+                out.is_derived = sift_am_oid_is_derived(am);
+                out.is_col_am = am == crate::f2::pg::col_am()?;
+                out.is_scope_am = am == crate::f2::pg::scope_am()?;
+                out.owns = crate::f2::pg::owner_check(oid, RELATION_RELATION_ID, 0)?;
+            }
         }
+        Ok(out)
     }
-    Ok(out)
 }
-
 pub fn alter_idx_lock_col_leaf(stmt: *mut c_void, lock: c_int) -> Result<(), SiftError> {
     let rv = crate::f2::ast::alter_relation(stmt)? as usize as *mut c_void;
     let alock = crate::f2::pg::alter_lock(stmt)? as i64;
     let _ = u64::from(crate::f2::pg::lock_index_heap(rv, lock, alock as i32)?);
     Ok(())
 }
-
 pub fn alter_idx_lock_part_leaf(stmt: *mut c_void) -> Result<u32, SiftError> {
     let rv = crate::f2::ast::alter_relation(stmt)? as usize as *mut c_void;
     let oid =
@@ -465,7 +429,6 @@ pub fn alter_idx_lock_part_leaf(stmt: *mut c_void) -> Result<u32, SiftError> {
         Ok(INVALID_OID)
     }
 }
-
 pub fn alter_idx_leaf_step(
     oid: u32,
     before: bool,
@@ -493,7 +456,6 @@ pub fn alter_idx_leaf_step(
     let _ = crate::f2::pg::close_table(heap, 0);
     r
 }
-
 pub fn alter_tree_step_leaf(
     oid: u32,
     stmt: *mut c_void,
@@ -535,7 +497,6 @@ pub fn alter_tree_step_leaf(
     let _ = crate::f2::pg::close_index(idx, 0);
     r
 }
-
 pub fn alter_tree_finish_leaf(oid: u32, rebind: bool) -> Result<(), SiftError> {
     if rebind {
         let idx = crate::f2::pg::open_index(oid, 0)?;
@@ -545,53 +506,53 @@ pub fn alter_tree_finish_leaf(oid: u32, rebind: bool) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub fn evtrig_info_leaf(fcinfo: *mut sift_abi::HostCallInfo) -> Result<CEvTrigInfo, SiftError> {
-    let a = crate::f2::pg::event_trigger(fcinfo)?;
-    if !a.ok {
-        return Ok(crate::am::utility_ddl::CEvTrigInfo::default());
-    }
-    let stmt = a.tree;
-    let before = unsafe { cstr_str(a.event.cast()) } == "ddl_command_start";
-    let tag = tbl_q(Q_UTIL_NODE_TAG, stmt, ptr::null(), 0);
-    let mut info = CEvTrigInfo {
-        valid: true,
-        before,
-        stmt,
-        ..Default::default()
-    };
-    if tag == AST_DROP {
-        info.kind = 1;
-        info.concurrent = crate::f2::ast::drop_index(stmt)?.concurrent != 0;
-    } else if tag == AST_ALTER_TABLE && crate::f2::ast::alter_stmt(stmt)?.is_table == 0 {
-        info.kind = 2;
-    } else if tag == AST_RENAME {
-        let o = crate::f2::ast::rename_index(stmt)? as u32;
-        if o != INVALID_OID || !before {
-            info.kind = 3;
-            if before {
-                info.rename_oid = o;
-                info.rename_owns_col = o != INVALID_OID
-                    && crate::f2::pg::table_am(o)? == crate::f2::pg::col_am()?
-                    && owns_idx(o)?;
+    unsafe {
+        let a = crate::f2::pg::event_trigger(fcinfo)?;
+        if !a.ok {
+            return Ok(crate::am::utility_ddl::CEvTrigInfo::default());
+        }
+        let stmt = a.tree;
+        let before = cstr_str(a.event.cast()) == "ddl_command_start";
+        let tag = tbl_q(Q_UTIL_NODE_TAG, stmt, ptr::null(), 0);
+        let mut info = CEvTrigInfo {
+            valid: true,
+            before,
+            stmt,
+            ..Default::default()
+        };
+        if tag == AST_DROP {
+            info.kind = 1;
+            info.concurrent = crate::f2::ast::drop_index(stmt)?.concurrent != 0;
+        } else if tag == AST_ALTER_TABLE && crate::f2::ast::alter_stmt(stmt)?.is_table == 0 {
+            info.kind = 2;
+        } else if tag == AST_RENAME {
+            let o = crate::f2::ast::rename_index(stmt)? as u32;
+            if o != INVALID_OID || !before {
+                info.kind = 3;
+                if before {
+                    info.rename_oid = o;
+                    info.rename_owns_col = o != INVALID_OID
+                        && crate::f2::pg::table_am(o)? == crate::f2::pg::col_am()?
+                        && owns_idx(o)?;
+                }
+            } else {
+                info.kind = 5;
             }
+        } else if tag == AST_INDEX {
+            let ia = crate::f2::ast::index_flags(stmt)?;
+            let am = ia.am as u32;
+            info.kind = 4;
+            info.concurrent = (ia.flags & 4) != 0;
+            info.inh = (ia.flags & 8) != 0;
+            info.is_derived = sift_am_oid_is_derived(am);
+            info.is_col_am = am == crate::f2::pg::col_am()?;
         } else {
             info.kind = 5;
         }
-    } else if tag == AST_INDEX {
-        let ia = crate::f2::ast::index_flags(stmt)?;
-        let am = ia.am as u32;
-        info.kind = 4;
-        info.concurrent = (ia.flags & 4) != 0;
-        info.inh = (ia.flags & 8) != 0;
-        info.is_derived = unsafe { sift_am_oid_is_derived(am) };
-        info.is_col_am = am == crate::f2::pg::col_am()?;
-    } else {
-        info.kind = 5;
+        Ok(info)
     }
-    Ok(info)
 }
-
 pub fn ddl_indexes_leaf(tag: *const c_char, out: &mut Vec<u32>) -> Result<(), SiftError> {
     unsafe extern "C" fn push(arg: *mut c_void, oid: u32) {
         unsafe { (&mut *arg.cast::<Vec<u32>>()).push(oid) };
@@ -603,7 +564,6 @@ pub fn ddl_indexes_leaf(tag: *const c_char, out: &mut Vec<u32>) -> Result<(), Si
     )?;
     Ok(())
 }
-
 pub fn oid_action_leaf(
     op: c_int,
     oid: u32,
@@ -650,7 +610,6 @@ pub fn oid_action_leaf(
         _ => Ok(false),
     }
 }
-
 fn any_sift_tbl_in_list(lst: *mut PgList) -> Result<bool, SiftError> {
     for i in 0..list_len(lst) {
         if crate::f2::pg::is_sift_table(list_nth_oid(lst, i))? {
@@ -659,7 +618,6 @@ fn any_sift_tbl_in_list(lst: *mut PgList) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn ours_of_list(lst: *mut PgList) -> Result<*mut PgList, SiftError> {
     let mut out = ptr::null_mut();
     for i in 0..list_len(lst) {
@@ -675,7 +633,6 @@ fn ours_of_list(lst: *mut PgList) -> Result<*mut PgList, SiftError> {
     }
     Ok(out)
 }
-
 pub fn brin_check_leaf(parse: *mut c_void) -> Result<CBrinCheckInfo, SiftError> {
     let mut out = crate::am::utility_pg::CBrinCheckInfo::default();
     if !sift_db_has_extension() {
@@ -725,7 +682,6 @@ pub fn brin_check_leaf(parse: *mut c_void) -> Result<CBrinCheckInfo, SiftError> 
     }
     Ok(out)
 }
-
 pub fn check_alter_deps_leaf(
     parse: *mut c_void,
     _named: u32,
@@ -791,7 +747,6 @@ pub fn check_alter_deps_leaf(
     }
     Ok(())
 }
-
 pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError> {
     let mut out = crate::am::utility_pg::CUtilityPreInfo::default();
     let tag = tbl_q(Q_UTIL_NODE_TAG, parse, ptr::null(), 0);

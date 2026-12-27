@@ -1,38 +1,18 @@
-//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/winpart.c` (554 LOC).
-//!
-//! 100% pure Rust compute-thread window partition sorting and window function evaluation:
-//! zero PG allocations, zero `ereport`, zero C shell needed.
-
-use crate::win::stream_abi::SIFT_WIN_FRAME_UNBOUNDED;
-use crate::win::stream_abi::SIFT_WIN_MAX_OFFSET;
-use crate::win::stream_abi::SWIN_AVG;
-use crate::win::stream_abi::SWIN_COUNT;
-use crate::win::stream_abi::SWIN_COUNT_STAR;
-use crate::win::stream_abi::SWIN_DENSE_RANK;
-use crate::win::stream_abi::SWIN_FIRST_VALUE;
-use crate::win::stream_abi::SWIN_LAG;
-use crate::win::stream_abi::SWIN_LEAD;
-use crate::win::stream_abi::SWIN_MAX;
-use crate::win::stream_abi::SWIN_MIN;
-use crate::win::stream_abi::SWIN_RANK;
-use crate::win::stream_abi::SWIN_ROW_NUMBER;
-use crate::win::stream_abi::SWIN_SUM;
-use crate::win::stream_abi::sift_win_avg_integer;
+use crate::abi::agg::CSiftWinFuncSpec;
+use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_I64};
+use crate::c::sift_host_limit_get;
+use crate::win::stream_abi::{
+    SIFT_WIN_FRAME_UNBOUNDED, SIFT_WIN_MAX_OFFSET, SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR,
+    SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_RANK,
+    SWIN_ROW_NUMBER, SWIN_SUM, sift_win_avg_integer,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::float::f8_cmp;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
-
-use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_I64};
-use crate::c::sift_host_limit_get;
-
-use crate::abi::agg::CSiftWinFuncSpec;
-
 const RUN_LEN: usize = 8;
-
 pub use sift_pg_base::abi::consts::SIFT_ERR_SERIAL;
 use sift_pg_core::sys::runtime::arena::SIFT_ERR_CORRUPT;
-
 /// C-ABI mirror of `SiftParWinKey` (`src/agg/par/ffi.h`, size 3).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -41,7 +21,6 @@ pub struct CSiftParWinKey {
     pub nulls_first: bool,
     pub f64_key: bool,
 }
-
 /// C-ABI mirror of `SiftParWinSpec` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,9 +30,7 @@ pub struct CSiftParWinSpec {
     pub nfuncs: c_int,
     pub func: *const u8,
 }
-
 pub use crate::win::stream_abi::CSiftWinVal;
-
 /// C-ABI mirror of `SiftParWinItem` (`src/agg/par/ffi.h`, size 104).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -73,7 +50,6 @@ pub struct CSiftParWinItem {
     pub res: *mut CSiftWinVal,
     pub res_nulls: *mut bool,
 }
-
 #[derive(Copy, Clone)]
 struct FuncMeta {
     kind: u32,
@@ -86,11 +62,9 @@ struct FuncMeta {
     has_default: bool,
     default_val: CSiftWinVal,
 }
-
 impl FuncMeta {
     #[inline]
     unsafe fn load(base: *const u8, f: usize) -> Self {
-        // SAFETY: `base` points to an array of `CSiftWinFuncSpec` covering `f`.
         let p = unsafe { &*base.cast::<CSiftWinFuncSpec>().add(f) };
         Self {
             kind: p.kind,
@@ -105,13 +79,7 @@ impl FuncMeta {
         }
     }
 }
-
-/// Checks whether a window function is supported by the parallel partition runner (`sift_par_win_func_ok`).
-///
-/// # Safety
-/// `fn_raw` must be a valid `SiftWinFuncSpec *`.
 pub unsafe fn sift_par_win_func_ok(fn_raw: *const c_void) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let fm = FuncMeta::load(fn_raw.cast(), 0);
         let flt = fm.arg_type == SVEC_F64;
@@ -132,18 +100,15 @@ pub unsafe fn sift_par_win_func_ok(fn_raw: *const c_void) -> bool {
         }
     }
 }
-
 struct Part<'a> {
     sp: &'a CSiftParWinSpec,
     it: &'a CSiftParWinItem,
     lo: usize,
     hi: usize,
 }
-
 impl Part<'_> {
     #[inline]
     unsafe fn key_cmp(&self, k: usize, a: usize, b: usize) -> i32 {
-        // SAFETY: `sp.ord` covers `k`; `it.ord[k]` and `it.ord_null[k]` cover `a` and `b`.
         unsafe {
             let key = &*self.sp.ord.add(k);
             let na = *(*self.it.ord_null.add(k)).add(a);
@@ -169,11 +134,9 @@ impl Part<'_> {
             if key.desc { -r } else { r }
         }
     }
-
     #[inline]
     unsafe fn row_cmp(&self, a: usize, b: usize) -> i32 {
         for k in 0..(self.sp.n_ord as usize) {
-            // SAFETY: `k < n_ord`.
             let r = unsafe { self.key_cmp(k, a, b) };
             if r != 0 {
                 return r;
@@ -181,9 +144,7 @@ impl Part<'_> {
         }
         0
     }
-
     unsafe fn insertion_sort(&self, v: *mut u32, n: usize) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             for i in 1..n {
                 let x = *v.add(i);
@@ -196,15 +157,12 @@ impl Part<'_> {
             }
         }
     }
-
     unsafe fn merge(&self, src: *const u32, dst: *mut u32, lo: usize, mid: usize, hi: usize) {
         let mut i = lo;
         let mut j = mid;
         let mut o = lo;
         while i < mid && j < hi {
-            // SAFETY: `src` covers `lo..hi`.
             let take_j = unsafe { self.row_cmp(*src.add(j) as usize, *src.add(i) as usize) } < 0;
-            // SAFETY: writes merged element.
             unsafe {
                 *dst.add(o) = if take_j {
                     let val = *src.add(j);
@@ -219,21 +177,17 @@ impl Part<'_> {
             o += 1;
         }
         while i < mid {
-            // SAFETY: copies remaining left run.
             unsafe { *dst.add(o) = *src.add(i) };
             i += 1;
             o += 1;
         }
         while j < hi {
-            // SAFETY: copies remaining right run.
             unsafe { *dst.add(o) = *src.add(j) };
             j += 1;
             o += 1;
         }
     }
-
     unsafe fn sort_rows(&self, v: *mut u32, tmp: *mut u32, n: usize) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut i = 0usize;
             while i < n {
@@ -257,9 +211,7 @@ impl Part<'_> {
             }
         }
     }
-
     unsafe fn order_partition(&self) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             for i in self.lo..self.hi {
                 *self.it.perm.add(i) = i as u32;
@@ -286,9 +238,7 @@ impl Part<'_> {
             }
         }
     }
-
     unsafe fn mark_peers(&self) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             *self.it.peer.add(self.lo) = 1;
             for o in (self.lo + 1)..self.hi {
@@ -305,20 +255,16 @@ impl Part<'_> {
             }
         }
     }
-
     #[inline]
     unsafe fn put(&self, o: usize, f: usize, v: CSiftWinVal, null: bool) {
         let idx = o * (self.sp.nfuncs as usize) + f;
-        // SAFETY: `res` and `res_nulls` cover `n * nfuncs`.
         unsafe {
             *self.it.res.add(idx) = v;
             *self.it.res_nulls.add(idx) = null;
         }
     }
-
     #[inline]
     unsafe fn put_arg(&self, o: usize, f: usize, fm: &FuncMeta, row: usize) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let is_null = *(*self.it.arg_null.add(f)).add(row) != 0;
             let val = if is_null {
@@ -334,12 +280,10 @@ impl Part<'_> {
             self.put(o, f, val, is_null);
         }
     }
-
     unsafe fn run_ranks(&self, f: usize, fm: &FuncMeta) {
         let mut rank = 0i64;
         let mut dense = 0i64;
         for o in self.lo..self.hi {
-            // SAFETY: reads `peer[o]`.
             if unsafe { *self.it.peer.add(o) } != 0 {
                 rank = (o - self.lo) as i64 + 1;
                 dense += 1;
@@ -349,15 +293,12 @@ impl Part<'_> {
                 SWIN_RANK => rank,
                 _ => dense,
             };
-            // SAFETY: writes output.
             unsafe { self.put(o, f, CSiftWinVal::from_i64(val), false) };
         }
     }
-
     unsafe fn run_shifted(&self, f: usize, fm: &FuncMeta) {
         for o in self.lo..self.hi {
             let at = o - self.lo;
-            // SAFETY: reads `perm` within `lo..hi`.
             unsafe {
                 if fm.kind == SWIN_FIRST_VALUE {
                     self.put_arg(o, f, fm, *self.it.perm.add(self.lo) as usize);
@@ -395,17 +336,14 @@ impl Part<'_> {
             }
         }
     }
-
     unsafe fn fold_row(&self, f: usize, fm: &FuncMeta, s: &mut WinFold, row: usize) -> bool {
         if fm.kind == SWIN_COUNT_STAR {
             s.count += 1;
             return true;
         }
-        // SAFETY: reads `arg_null[f][row]`.
         if unsafe { *(*self.it.arg_null.add(f)).add(row) } != 0 {
             return true;
         }
-        // SAFETY: reads `arg[f][row]`.
         let raw = unsafe { *(*self.it.arg.add(f)).add(row) };
         let flt = fm.arg_type == SVEC_F64;
         if fm.kind == SWIN_SUM || fm.kind == SWIN_AVG {
@@ -440,7 +378,6 @@ impl Part<'_> {
         s.count += 1;
         true
     }
-
     unsafe fn fold_row_checked(
         &self,
         f: usize,
@@ -449,7 +386,6 @@ impl Part<'_> {
         row: usize,
         err: *mut c_void,
     ) -> bool {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if !self.fold_row(f, fm, s, row) {
                 sift_err_fill(
@@ -459,19 +395,16 @@ impl Part<'_> {
                     0,
                     c"a float8 sum overflows: the backend raises it".as_ptr(),
                 );
-
                 return false;
             }
             true
         }
     }
-
     unsafe fn snapshot_checked(
         fm: &FuncMeta,
         s: &WinFold,
         err: *mut c_void,
     ) -> Option<(CSiftWinVal, bool)> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut v = CSiftWinVal::default();
             let mut ok = true;
@@ -484,15 +417,12 @@ impl Part<'_> {
                     0,
                     c"the average of integers does not fit".as_ptr(),
                 );
-
                 return None;
             }
             Some((v, have))
         }
     }
-
     unsafe fn run_framed(&self, f: usize, fm: &FuncMeta, err: *mut c_void) -> bool {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut s = WinFold::default();
             let mut o = self.lo;
@@ -521,9 +451,7 @@ impl Part<'_> {
             true
         }
     }
-
     unsafe fn run_framed_rows_bounded(&self, f: usize, fm: &FuncMeta, err: *mut c_void) -> bool {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let flt = fm.arg_type == SVEC_F64;
             let plen = self.hi - self.lo;
@@ -533,7 +461,6 @@ impl Part<'_> {
             let mut win_lo = 0usize;
             let mut win_hi = 0usize;
             let mut s = WinFold::default();
-
             for i in 0..plen {
                 let mut s_lo = if fm.frame_start == SIFT_WIN_FRAME_UNBOUNDED {
                     0i64
@@ -564,7 +491,6 @@ impl Part<'_> {
                         CSiftWinVal::from_i64((hi - lo + 1) as i64),
                         false,
                     );
-
                     continue;
                 }
                 if fm.kind == SWIN_FIRST_VALUE {
@@ -687,7 +613,6 @@ impl Part<'_> {
         }
     }
 }
-
 #[derive(Default)]
 struct WinFold {
     count: u64,
@@ -695,7 +620,6 @@ struct WinFold {
     sum_f: f64,
     mm: CSiftWinVal,
 }
-
 fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut bool) -> bool {
     *v = CSiftWinVal::default();
     if fm.kind == SWIN_COUNT_STAR || fm.kind == SWIN_COUNT {
@@ -720,7 +644,6 @@ fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut bool) -> b
                 lo: s.sum as u64,
                 hi: (s.sum >> 64) as i64,
             };
-            // SAFETY: computes exact integer average into `v`.
             *ok = unsafe {
                 sift_win_avg_integer(
                     crate::win::stream_abi::CWinI128 {
@@ -737,18 +660,12 @@ fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut bool) -> b
     }
     true
 }
-
-/// Runs window functions across all partitions in `it` (`sift_par_win_run`).
-///
-/// # Safety
-/// `sp`, `it`, and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_win_run(
     sp: *const CSiftParWinSpec,
     it: *const CSiftParWinItem,
     err: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spec, item) = (&*sp, &*it);
         for i in 0..(item.nparts as usize) {
@@ -760,10 +677,8 @@ pub unsafe extern "C" fn sift_par_win_run(
                 lo,
                 hi,
             };
-
             p.order_partition();
             p.mark_peers();
-
             for f in 0..(spec.nfuncs as usize) {
                 let fm = FuncMeta::load(spec.func, f);
                 if fm.kind <= SWIN_DENSE_RANK {

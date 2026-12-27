@@ -1,6 +1,3 @@
-//! Rust implementations of all 22 `SIFT_TESTING` Format 2 SQL test harnesses
-//! (`host_pg/f2_test_pg.c` trampolines).
-
 pub mod alloc;
 pub mod check;
 pub mod check_preagg;
@@ -20,11 +17,9 @@ pub mod reclaim_tests;
 pub mod stats;
 pub mod wide;
 pub mod zone_point;
-
+use crate::f2::storage::test_sql::host::{SqlRet, err_msg};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::f2::storage::test_sql::host::{SqlRet, err_msg};
 fn dispatch_sql(id: i32, fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     match id {
         0 => alloc::sql_f2_alloc(fcinfo),
@@ -177,11 +172,6 @@ fn dispatch_sql(id: i32, fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         _ => Err(err_msg(format!("unknown f2 test SQL id {id}"))),
     }
 }
-
-/// Main FFI entrypoint invoked by all 146 SQL trampolines in `host_pg/f2_test_pg.c`.
-///
-/// # Safety
-/// `fcinfo`, `out`, `isnull`, and `err` must be valid PostgreSQL / FFI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_test_sql(
     id: i32,
@@ -190,11 +180,10 @@ pub unsafe extern "C" fn sift_rs_f2_test_sql(
     isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let ret = dispatch_sql(id, fcinfo)?;
-            // SAFETY: `out` and `isnull` are valid writable pointers from `f2t_sql`.
-            unsafe {
+    unsafe {
+        {
+            let _f = || {
+                let ret = dispatch_sql(id, fcinfo)?;
                 match ret {
                     SqlRet::Void => {
                         *out = 0;
@@ -209,17 +198,12 @@ pub unsafe extern "C" fn sift_rs_f2_test_sql(
                         *isnull = false;
                     }
                 }
-            }
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// Subtransaction callback entrypoint invoked by `f2t_subxact_cb` for `decoders`.
-///
-/// # Safety
-/// `rel` (when non-null) and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_test_subxact(
     kind: i32,

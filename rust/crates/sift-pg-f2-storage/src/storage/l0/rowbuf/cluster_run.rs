@@ -1,5 +1,3 @@
-//! Clustering orchestration and key range computation for `rowbuf_ffi`.
-
 use super::cluster::*;
 use super::*;
 use crate::f2::storage::abi::granule::CGranuleView;
@@ -9,7 +7,6 @@ use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_ti
 use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
 fn try_morton_cluster(
     rb: &mut CRowBuf,
     spec: &CPartSpec,
@@ -84,8 +81,7 @@ fn try_morton_cluster(
         + ((bytes_orig as i64 - bytes_morton as i64) as f64) / (sample_n.max(1) as f64);
     let mut best_score = m_score;
     let mut win_morton = best_score >= SIFT_CLUSTER_MIN_SCORE;
-    let mut sperm = Vec::new();
-    let mut win_snake = false;
+    let (mut sperm, mut win_snake) = (Vec::new(), false);
     if sncols > 0 {
         sperm = (0..rb.n).collect();
         {
@@ -121,10 +117,8 @@ fn try_morton_cluster(
     };
     Ok(c_int::from(moved))
 }
-
 fn gate_note(gate: *mut CClusterGate, trial: bool, moved: bool) -> bool {
     if !gate.is_null() && trial {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             (*gate).probes += 1;
             (*gate).since = 0;
@@ -133,7 +127,6 @@ fn gate_note(gate: *mut CClusterGate, trial: bool, moved: bool) -> bool {
     }
     moved
 }
-
 fn cluster_internal(
     rb: &mut CRowBuf,
     spec: &CPartSpec,
@@ -143,7 +136,6 @@ fn cluster_internal(
     allow_morton: bool,
     cross_out: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_pg_base::guard::write_opt(cross_out, false);
         let trial = gate.is_null() || {
@@ -232,13 +224,11 @@ fn cluster_internal(
         Ok(gate_note(gate, trial, moved))
     }
 }
-
 fn granule_key_range_impl(
     spec: &CPartSpec,
     v: &CGranuleView,
     out: &mut CGranuleKeyRange,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nint = spec_int_keys(spec) as usize;
         let n = (*v.hdr).nrows as usize;
@@ -294,11 +284,6 @@ fn granule_key_range_impl(
         Ok(())
     }
 }
-
-// ---- Throwing entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_rowbuf_cluster_ex(
     rb: *mut CRowBuf,
     spec: *const CPartSpec,
@@ -309,7 +294,6 @@ pub unsafe fn sift_r3_rowbuf_cluster_ex(
     cross_out: *mut bool,
     moved_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let moved = cluster_internal(
             &mut *rb,
@@ -324,14 +308,10 @@ pub unsafe fn sift_r3_rowbuf_cluster_ex(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_granule_key_range(
     spec: *const CPartSpec,
     v: *const CGranuleView,
     out: *mut CGranuleKeyRange,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { granule_key_range_impl(&*spec, &*v, &mut *out) }
 }

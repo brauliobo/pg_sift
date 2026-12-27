@@ -1,19 +1,12 @@
-//! Live C-ABI replacement for `src/agg/two/hash.c` (945 LOC) — core `TwoHash`
-//! state, build, bucket indexing, probing, iteration, and accessors.
-
+use crate::c::{sift_host_check_interrupts, sift_host_free};
+use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
 pub use crate::spill::set::sift_spill_nparts;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::c::{sift_host_check_interrupts, sift_host_free};
-use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
-
 pub const TWO_HASH_MAX_LEVEL: u32 = 4;
 pub use crate::consts::SIFT_SPILL_MIN_PARTS;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct HashRow {
@@ -24,8 +17,6 @@ pub struct HashRow {
     pub key: *mut u64,
     pub isnull: *mut bool,
 }
-
-/// Opaque PG-context-allocated `TwoHash`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CTwoHash {
@@ -69,7 +60,6 @@ pub struct CTwoHash {
     pub probe_hash: u64,
     pub at: i64,
 }
-
 pub use crate::common::sift_r3_mcxt_reset;
 pub use crate::leaf::{
     sift_r3_th_close_pg, sift_r3_th_eval_match, sift_r3_th_eval_spine_row,
@@ -78,7 +68,6 @@ pub use crate::leaf::{
     sift_r3_th_save_row_in_rows_cx, sift_r3_th_spill_create, sift_r3_th_spill_row,
     sift_r3_th_store_slot,
 };
-
 #[inline]
 pub unsafe fn sift_spill_nparts_of(sp: *const c_void) -> u32 {
     unsafe { crate::abi::handles::sift_spill_nparts_of(sp.cast()) }
@@ -95,19 +84,16 @@ pub unsafe fn sift_spill_part_bytes(sp: *const c_void, p: u32) -> u64 {
 pub unsafe fn sift_spill_free(sp: *mut c_void) {
     unsafe { crate::abi::handles::sift_spill_free(sp.cast()) };
 }
-
 #[inline]
 pub fn two_spill_nparts(expect: u64, budget: u64) -> u32 {
     let n = sift_spill_nparts(expect, budget).max(SIFT_SPILL_MIN_PARTS);
     let cap = u64::from(SIFT_SPILL_MIN_PARTS).max(budget / (2 * 8192)) as u32;
     n.min(cap)
 }
-
 pub unsafe fn build_buckets(h: &mut CTwoHash, err: *mut SiftErrBuf) -> SiftStatus {
     let nb = ((h.nrows.max(1) as u64) * 2).next_power_of_two();
     h.mask = nb - 1;
     h.unique_keys = true;
-    // SAFETY: allocates bucket head array in `h.rows_cx` and chains rows.
     unsafe {
         let bp = alloc_pg_bytes(h.rows_cx, (nb as usize) * size_of::<i64>(), 8, false, err)
             .cast::<i64>();
@@ -134,14 +120,12 @@ pub unsafe fn build_buckets(h: &mut CTwoHash, err: *mut SiftErrBuf) -> SiftStatu
     h.at = -1;
     SiftStatus::Ok
 }
-
 unsafe fn spill_begin(
     h: &mut CTwoHash,
     budget: u64,
     ps: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: creates spill set and writes all in-memory spine rows into it.
     unsafe {
         let row_bytes = if h.nrows > 0 {
             (h.bytes as u64 / h.nrows as u64).max(64)
@@ -163,11 +147,6 @@ unsafe fn spill_begin(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_two_hash_new`.
-///
-/// # Safety
-/// `dim`, `ps`, `econtext`, `out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_two_hash_new(
     dim: *mut c_void,
     ps: *mut c_void,
@@ -177,7 +156,6 @@ pub unsafe fn sift_rs_two_hash_new(
     out: *mut *mut CTwoHash,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates `CTwoHash`, pulls spine tuples, spills or builds hash buckets.
     unsafe {
         let h_ptr = alloc_pg_bytes(cx, size_of::<CTwoHash>(), 8, true, err).cast::<CTwoHash>();
         if h_ptr.is_null() {
@@ -200,7 +178,6 @@ pub unsafe fn sift_rs_two_hash_new(
         }
         h.row = rows.cast();
         let budget = h.budget;
-
         loop {
             let mut slot = ptr::null_mut();
             crate::try_status!(sift_r3_th_exec_proc_node(ps, &mut slot, err));
@@ -291,17 +268,11 @@ pub unsafe fn sift_rs_two_hash_new(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_two_hash_probe`.
-///
-/// # Safety
-/// `h_ptr`, `cell`, `err` must be valid pointers.
 pub unsafe fn sift_rs_two_hash_probe(
     h_ptr: *mut CTwoHash,
     cell: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: evaluates probe keys and positions `h.at` at bucket chain head.
     unsafe {
         let h = &mut *h_ptr;
         let mut can_match = false;
@@ -314,17 +285,11 @@ pub unsafe fn sift_rs_two_hash_probe(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_two_hash_next`.
-///
-/// # Safety
-/// `h_ptr`, `slot_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_two_hash_next(
     h_ptr: *mut CTwoHash,
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: walks probe chain, checking key equality and optional match qual.
     unsafe {
         let h = &mut *h_ptr;
         while h.at >= 0 {
@@ -349,11 +314,6 @@ pub unsafe fn sift_rs_two_hash_next(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_two_hash_collect`.
-///
-/// # Safety
-/// `h_ptr`, `rows`, `n_io`, `cap_io`, `found_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_two_hash_collect(
     h_ptr: *mut CTwoHash,
     rows: &mut *mut i64,
@@ -363,7 +323,6 @@ pub unsafe fn sift_rs_two_hash_collect(
     found_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: collects all matching spine row indices for current probe.
     unsafe {
         let h = &mut *h_ptr;
         let mut found = 0u32;
@@ -406,116 +365,44 @@ pub unsafe fn sift_rs_two_hash_collect(
     }
     SiftStatus::Ok
 }
-
-/// Pure accessors for `TwoHash`.
-///
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_two_hash_left(h: *const CTwoHash) -> bool {
-    // SAFETY: `h` is valid.
     unsafe { (*h).left }
 }
-
-/// Returns whether `TwoHash` spilled to disk.
-///
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_two_hash_spilled(h: *const CTwoHash) -> bool {
-    // SAFETY: `h` is valid.
     unsafe { !(*h).spill.is_null() }
 }
-
-/// Returns whether all in-memory spine keys are unique.
-///
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_two_hash_unique_keys(h: *const CTwoHash) -> bool {
-    // SAFETY: `h` is valid.
     unsafe { (*h).spill.is_null() && (*h).unique_keys }
 }
-
-/// Returns whether `TwoHash` has an extra join match qual.
-///
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_two_hash_has_match(h: *const CTwoHash) -> bool {
-    // SAFETY: `h` is valid.
     unsafe { (*h).has_match }
 }
-
-/// Returns number of buffered spine rows.
-///
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_two_hash_nrows(h: *const CTwoHash) -> i64 {
-    // SAFETY: `h` is valid.
     unsafe { (*h).nrows }
 }
-
-/// Returns number of join key columns.
-///
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_two_hash_nkeys(h: *const CTwoHash) -> i32 {
-    // SAFETY: `h` is valid.
     unsafe { (*h).nkeys }
 }
-
-/// Returns whether join key `k` is null-safe (`IS NOT DISTINCT FROM`).
-///
-/// # Safety
-/// `h` must be valid and `k < nkeys`.
 pub unsafe fn sift_two_hash_null_safe(h: *const CTwoHash, k: i32) -> bool {
-    // SAFETY: `k < h.nkeys`.
     unsafe { *(*h).null_safe.add(k as usize) }
 }
-
-/// Returns spine key type OID for key `k`.
-///
-/// # Safety
-/// `h` must be valid and `k < nkeys`.
 pub unsafe fn sift_two_hash_spine_typid(h: *const CTwoHash, k: i32) -> u32 {
-    // SAFETY: `k < h.nkeys`.
     unsafe { *(*h).spine_typid.add(k as usize) }
 }
-
-/// Returns collation OID for key `k`.
-///
-/// # Safety
-/// `h` must be valid and `k < nkeys`.
 pub unsafe fn sift_two_hash_collid(h: *const CTwoHash, k: i32) -> u32 {
-    // SAFETY: `k < h.nkeys`.
     unsafe { *(*h).coll.add(k as usize) }
 }
-
-/// Marks spine row `idx` as matched.
-///
-/// # Safety
-/// `h` must be valid and `idx < nrows`.
 pub unsafe fn sift_two_hash_mark_matched(h: *mut CTwoHash, idx: i64) {
-    // SAFETY: `idx < h.nrows`.
     unsafe { (*(*h).row.add(idx as usize)).matched = true };
 }
-
-/// Marks `row` matched and stores its tuple in `h.slot`.
-///
-/// # Safety
-/// `h` must be valid and `row < nrows`.
 pub unsafe fn sift_two_hash_slot_at(h: *mut CTwoHash, row: i64) -> *mut c_void {
-    // SAFETY: `row < h.nrows`.
     unsafe {
         let r = (*h).row.add(row as usize);
         (*r).matched = true;
         sift_r3_th_store_slot(h, (*r).tuple)
     }
 }
-
-/// Returns the next unmatched spine row tuple slot, or null.
-///
-/// # Safety
-/// `h_ptr` must be valid.
 pub unsafe fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut c_void {
-    // SAFETY: advances `h.at` over unmatched rows.
     unsafe {
         let h = &mut *h_ptr;
         h.at += 1;
@@ -529,18 +416,12 @@ pub unsafe fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut c_void {
         ptr::null_mut()
     }
 }
-
-/// Returns tuple slot and optional key/null arrays for row `idx`.
-///
-/// # Safety
-/// `h` must be valid and `idx < nrows`.
 pub unsafe fn sift_two_hash_row_at(
     h: *mut CTwoHash,
     idx: i64,
     keys_out: *mut *const u64,
     nulls_out: *mut *const bool,
 ) -> *mut c_void {
-    // SAFETY: `idx < h.nrows`.
     unsafe {
         let r = &*(*h).row.add(idx as usize);
         if !keys_out.is_null() {
@@ -552,13 +433,7 @@ pub unsafe fn sift_two_hash_row_at(
         sift_r3_th_store_slot(h, r.tuple)
     }
 }
-
-/// Closes `TwoHash` and frees all spill sets, scratch buffers, and contexts.
-///
-/// # Safety
-/// `h_ptr` must be valid.
 pub unsafe fn sift_two_hash_close(h_ptr: *mut CTwoHash) {
-    // SAFETY: frees spill sets, buffers, and delegates PG slot/context teardown.
     unsafe {
         let h = &mut *h_ptr;
         if !h.spill.is_null() {

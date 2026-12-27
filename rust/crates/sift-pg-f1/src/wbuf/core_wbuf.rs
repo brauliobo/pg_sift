@@ -1,22 +1,7 @@
-//! Live C-ABI cutover for `src/col/f1/wbuf/wbuf.c`.
-
-use crate::common::host_out;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::col::{
-    SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_JNULL,
-};
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::pg::BLCKSZ;
-use sift_abi::varint::{put_varint, zigzag};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::src::SiftDirSnapshotC;
 use crate::abi::ws::col_ovf_bit;
 use crate::c::sift_host_stringinfo_append;
+use crate::common::host_out;
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -32,7 +17,17 @@ use crate::wbuf::{
     lane_refresh_try, page_data, page_data_mut, page_get_used, page_set_used, recsize, unzigzag,
     wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, write_buffer_limit_kb, write_row_try,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_JNULL,
+};
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::varint::{put_varint, zigzag};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[inline]
 pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
     SiftError::CorruptIndex {
@@ -40,24 +35,12 @@ pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
         detail: String::new(),
     }
 }
-
-/// Direct infallible C-ABI export of `wbuf_limit_pages`.
-///
-/// # Safety
-/// `index` must be a valid PostgreSQL `Relation`.
 pub unsafe extern "C" fn wbuf_limit_pages(index: *mut HostRel) -> u32 {
-    // SAFETY: queries index options `write_buffer_limit`.
     let kb = unsafe { write_buffer_limit_kb(index) };
     let pages = (kb * 1024) / (BLCKSZ as u64);
     pages.max((2 * SIFT_LANES) as u64) as u32
 }
-
-/// Direct infallible C-ABI export of `wbuf_cursor_init`.
-///
-/// # Safety
-/// `c` must be a valid writable `PageCursor*`.
 pub unsafe extern "C" fn wbuf_cursor_init(c: *mut PageCursorC, index: *mut HostRel, hs: usize) {
-    // SAFETY: `c` is valid writable memory.
     unsafe {
         *c = PageCursorC {
             index,
@@ -68,45 +51,37 @@ pub unsafe extern "C" fn wbuf_cursor_init(c: *mut PageCursorC, index: *mut HostR
         };
     }
 }
-
-/// Direct infallible C-ABI export of `wbuf_cursor_set`.
-///
-/// # Safety
-/// `c` and `page` must be valid pointers.
 pub unsafe extern "C" fn wbuf_cursor_set(c: *mut PageCursorC, page: *mut u8) {
-    // SAFETY: `c` and `page` are valid.
     unsafe {
         (*c).page = page;
         (*c).pos = 0;
         (*c).used = page_get_used(page) - (*c).hs;
     }
 }
-
 pub(crate) fn wbuf_rec_at_impl(
     c: &PageCursorC,
     size: &mut usize,
 ) -> Result<*const SiftColRecHeadC, SiftError> {
-    if c.pos + size_of::<SiftColRecHeadC>() > c.used {
-        return Err(corrupt_index(format!(
-            "A record header at byte {} overruns the {} used bytes of a write buffer page.",
-            c.pos, c.used
-        )));
+    unsafe {
+        if c.pos + size_of::<SiftColRecHeadC>() > c.used {
+            return Err(corrupt_index(format!(
+                "A record header at byte {} overruns the {} used bytes of a write buffer page.",
+                c.pos, c.used
+            )));
+        }
+        let h = { page_data(c.page).add(c.hs + c.pos) as *const SiftColRecHeadC };
+        let rlen = (*h).len as usize;
+        let sz = recsize(rlen);
+        *size = sz;
+        if c.pos + sz > c.used {
+            return Err(corrupt_index(format!(
+                "A record of {sz} bytes at byte {} overruns the {} used bytes of a write buffer page.",
+                c.pos, c.used
+            )));
+        }
+        Ok(h)
     }
-    // SAFETY: `c.page` is a valid 8KB page copy and `c.pos + 12 <= c.used`.
-    let h = unsafe { page_data(c.page).add(c.hs + c.pos) as *const SiftColRecHeadC };
-    // SAFETY: `h` is aligned (4-byte aligned record offsets) and in bounds.
-    let rlen = unsafe { (*h).len as usize };
-    let sz = recsize(rlen);
-    *size = sz;
-    if c.pos + sz > c.used {
-        return Err(corrupt_index(format!(
-            "A record of {sz} bytes at byte {} overruns the {} used bytes of a write buffer page.",
-            c.pos, c.used
-        )));
-    }
-    Ok(h)
 }
-
 fn put_value(out: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC) {
     let flag = (if v.isnull || v.overflow { COLV_NULL } else { 0 })
         | (if v.overflow { COLV_OVERFLOW } else { 0 })
@@ -132,7 +107,6 @@ fn put_value(out: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC) {
         SIFT_COLS_STR => {
             put_varint(out, u64::from(v.len));
             if v.len > 0 {
-                // SAFETY: `v.v` points to `v.len` valid bytes.
                 let s = unsafe { core::slice::from_raw_parts(v.v as *const u8, v.len as usize) };
                 out.extend_from_slice(s);
             }
@@ -140,22 +114,17 @@ fn put_value(out: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC) {
         _ => {}
     }
 }
-
 #[inline]
 const fn value_jnull(v: &SiftColValueC) -> bool {
     v.isnull && !v.overflow && v.tag == SIFT_COLTAG_JNULL
 }
-
 pub(crate) fn encode_row_vec(
     out: &mut Vec<u8>,
     schema: &SiftColSchema,
     row: &SiftColRowC,
 ) -> (u32, u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut ovf: u32 = 0;
-        let mut jnull: u32 = 0;
-        let ncols = schema.ncols as usize;
+        let (mut ovf, mut jnull, ncols) = (0u32, 0u32, schema.ncols as usize);
         for id in 0..ncols {
             let (def, val) = (&*schema.cols.add(id), &*row.val.add(id));
             if def.parent < 0 {
@@ -192,11 +161,6 @@ pub(crate) fn encode_row_vec(
         (ovf, jnull)
     }
 }
-
-/// C-ABI FFI entrypoint for `wbuf_encode_row`.
-///
-/// # Safety
-/// `buf`, `schema`, `row`, `jnull`, `out` must be valid pointers.
 pub unsafe fn sift_rs_wbuf_encode_row(
     buf: *mut StringInfoDataC,
     schema: *const SiftColSchema,
@@ -204,24 +168,19 @@ pub unsafe fn sift_rs_wbuf_encode_row(
     jnull: *mut u32,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut tmp = Vec::<u8>::with_capacity(128);
         let (ovf, jn) = encode_row_vec(&mut tmp, &*schema, &*row);
-
         sift_pg_base::host_result!(sift_host_stringinfo_append(
             buf.cast(),
             tmp.as_ptr(),
             tmp.len()
         ))?;
-
         *jnull = jn;
         *out = ovf;
-
         Ok(())
     }
 }
-
 pub(crate) unsafe fn wbuf_ref_to_arena_impl(
     index: *mut HostRel,
     seg_gen: u64,
@@ -230,7 +189,6 @@ pub(crate) unsafe fn wbuf_ref_to_arena_impl(
     len: &mut usize,
     flags: &mut u16,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (*flags & SIFT_COLR_REF) == 0 {
             return Ok(false);
@@ -254,7 +212,6 @@ pub(crate) unsafe fn wbuf_ref_to_arena_impl(
         Ok(put == ARENA_FULL)
     }
 }
-
 fn page_note_key(h: &mut SiftColPageHeadC, key: &WbufKeyC) {
     let leaf: u16 = if h.lane.nrecs == 0 {
         (key.leaf + 1) as u16
@@ -279,11 +236,6 @@ fn page_note_key(h: &mut SiftColPageHeadC, key: &WbufKeyC) {
         h.kmax = h.kmax.max(key.v);
     }
 }
-
-/// Direct infallible C-ABI export of `wbuf_put_piece`.
-///
-/// # Safety
-/// `page`, `tid`, and `payload` must be valid; `key` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wbuf_put_piece(
     page: *mut u8,
@@ -293,7 +245,6 @@ pub unsafe extern "C" fn wbuf_put_piece(
     len: usize,
     key: *const WbufKeyC,
 ) {
-    // SAFETY: `page` is a valid 8KB PG page.
     unsafe {
         let used = page_get_used(page);
         let size = recsize(len);
@@ -319,43 +270,25 @@ pub unsafe extern "C" fn wbuf_put_piece(
         page_set_used(page, used + size);
     }
 }
-
 unsafe fn wbuf_mask(dir: *const c_void, bits: impl Fn(&crate::wbuf::SiftSegEntryC) -> u32) -> u32 {
-    // SAFETY: the snapshot owns nsegs entries after its header.
-    let dir = unsafe { &*dir.cast::<SiftDirSnapshotC>() };
-    let entries =
-        unsafe { sift_pg_base::guard::opt_slice(dir.segs_ptr(), dir.nsegs.max(0) as usize) };
-    entries
-        .iter()
-        .filter(|e| matches!(e.kind, SIFT_SEG_WBUF_OPEN | SIFT_SEG_WBUF_SEALED))
-        .fold(0, |mask, e| mask | bits(e))
+    unsafe {
+        let dir = &*dir.cast::<SiftDirSnapshotC>();
+        let entries = sift_pg_base::guard::opt_slice(dir.segs_ptr(), dir.nsegs.max(0) as usize);
+        entries
+            .iter()
+            .filter(|e| matches!(e.kind, SIFT_SEG_WBUF_OPEN | SIFT_SEG_WBUF_SEALED))
+            .fold(0, |mask, e| mask | bits(e))
+    }
 }
-
-/// Direct infallible C-ABI export of `sift_cwbuf_overflow`.
-///
-/// # Safety
-/// `dir` must be a valid `SiftDirSnapshot*`.
 pub unsafe fn sift_cwbuf_overflow(dir: *const c_void) -> u32 {
     unsafe { wbuf_mask(dir, |e| e.reserved) }
 }
-
-/// Direct infallible C-ABI export of `sift_cwbuf_jnull`.
-///
-/// # Safety
-/// `dir` must be a valid `SiftDirSnapshot*`.
 pub unsafe fn sift_cwbuf_jnull(dir: *const c_void) -> u32 {
     unsafe { wbuf_mask(dir, |e| e.sum_dl as u32) }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_invalidate_plans`.
-///
-/// # Safety
-/// `err` must be valid.
 pub unsafe fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: invalidates relcache via `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_host_try(err, |eb| invalidate_plans_try(heapoid, eb)) }
 }
-
 pub(crate) unsafe fn wbuf_flag_overflow_impl(
     index: *mut HostRel,
     h: &mut SiftCWbufHintC,
@@ -370,7 +303,6 @@ pub(crate) unsafe fn wbuf_flag_overflow_impl(
     if (mask & !h.ovf_known) == 0 && (jmask & !h.jnull_known) == 0 {
         return Ok(());
     }
-    // SAFETY: updates directory entry and invalidates plans if needed via `SIFT_HOST_TRY`.
     unsafe {
         host_result!(flag_overflow_try(
             index,
@@ -383,7 +315,6 @@ pub(crate) unsafe fn wbuf_flag_overflow_impl(
     }?;
     Ok(())
 }
-
 pub(crate) unsafe fn wbuf_flag_ref_impl(
     index: *mut HostRel,
     h: &mut SiftCWbufHintC,
@@ -391,43 +322,27 @@ pub(crate) unsafe fn wbuf_flag_ref_impl(
     if h.ref_gen == h.seg_gen {
         return Ok(());
     }
-    // SAFETY: updates directory entry format via `SIFT_HOST_TRY`.
     unsafe { host_result!(flag_ref_try(index, h.seg_gen)) }?;
     h.ref_gen = h.seg_gen;
     Ok(())
 }
-
-/// Direct C-ABI export of `sift_cwbuf_key_leaf`.
-///
-/// # Safety
-/// `index` must be a valid PostgreSQL `Relation`.
 pub unsafe extern "C" fn sift_cwbuf_key_leaf(index: *mut HostRel) -> c_int {
-    // SAFETY: queries `sift_col_rel` and GUC `sift_col_wbuf_key_range`.
     unsafe { wbuf_key_leaf_pg(index) }
 }
-
-/// Direct C-ABI export of `wbuf_new_format`.
-///
-/// # Safety
-/// `index` must be a valid PostgreSQL `Relation`.
 pub unsafe extern "C" fn wbuf_new_format(index: *mut HostRel) -> u16 {
-    // SAFETY: `index` is valid.
     if unsafe { sift_cwbuf_key_leaf(index) } >= 0 {
         SIFT_COL_FORMAT_WBUFKEY as u16
     } else {
         SIFT_COL_FORMAT_KINDS
     }
 }
-
 pub(crate) unsafe fn wbuf_refresh_impl(
     index: *mut HostRel,
     schema: &SiftColSchema,
     h: &mut SiftCWbufHintC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let format = wbuf_new_format(index);
-
         sift_pg_base::host_result!(lane_refresh_try(
             index,
             schema.hash,
@@ -439,9 +354,7 @@ pub(crate) unsafe fn wbuf_refresh_impl(
         Ok(())
     }
 }
-
 unsafe fn skip_value(def: &SiftColDef, p: *const u8) -> *const u8 {
-    // SAFETY: `p` points inside a valid encoded row payload.
     unsafe {
         let flag = *p;
         let cur = p.add(1);
@@ -462,11 +375,6 @@ unsafe fn skip_value(def: &SiftColDef, p: *const u8) -> *const u8 {
         }
     }
 }
-
-/// Direct infallible C-ABI export of `wbuf_payload_key`.
-///
-/// # Safety
-/// `schema`, `payload`, and `key` must be valid pointers.
 pub unsafe extern "C" fn wbuf_payload_key(
     schema: *const SiftColSchema,
     leaf: c_int,
@@ -475,7 +383,6 @@ pub unsafe extern "C" fn wbuf_payload_key(
     _len: usize,
     key: *mut WbufKeyC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let k = &mut *key;
         *k = WbufKeyC {
@@ -510,7 +417,6 @@ pub unsafe extern "C" fn wbuf_payload_key(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_write_row_impl(
     index: *mut HostRel,
@@ -524,16 +430,16 @@ pub(crate) unsafe fn wbuf_write_row_impl(
     key: *const WbufKeyC,
     tail_out: &mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `index` is valid.
-    let limit = unsafe { wbuf_limit_pages(index) };
-    // SAFETY: writes row pieces and unlocks buffer via `SIFT_HOST_TRY`.
-    host_out(false, |output, err| unsafe {
-        write_row_try(
-            index, h, lane, cur_buf, tid, flags, payload, len, key, limit, tail_out, output, err,
-        )
-    })
+    unsafe {
+        let limit = wbuf_limit_pages(index);
+        host_out(false, |output, err| {
+            write_row_try(
+                index, h, lane, cur_buf, tid, flags, payload, len, key, limit, tail_out, output,
+                err,
+            )
+        })
+    }
 }
-
 pub(super) unsafe fn lock_lane_tail_ref(
     index: *mut HostRel,
     href: &mut SiftCWbufHintC,
@@ -541,12 +447,10 @@ pub(super) unsafe fn lock_lane_tail_ref(
     lane: &mut c_int,
     tailbuf: &mut c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if has_ref {
             wbuf_flag_ref_impl(index, href)?;
         }
-
         sift_pg_base::host_result!(lane_lock_tail_try(
             index,
             href.seg_gen,
@@ -561,11 +465,6 @@ pub(super) unsafe fn lock_lane_tail_ref(
         Ok(false)
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_append`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_append(
     index: *mut HostRel,
@@ -576,7 +475,6 @@ pub unsafe fn sift_rs_cwbuf_append(
     is_ref: bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut flags = wbuf_rec_flags(xmin, is_ref);
         let mut buf = Vec::<u8>::with_capacity(128);
@@ -625,7 +523,7 @@ pub unsafe fn sift_rs_cwbuf_append(
         } else {
             ptr::null()
         };
-        let mut tail: u32 = 0;
+        let mut tail = 0u32;
         crossed |= wbuf_write_row_impl(
             index,
             href,

@@ -1,8 +1,5 @@
 use super::*;
 use sift_pg_base::host_result;
-
-/// # Safety
-/// Called via granule trampoline for `sift_chunk_put_promo`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_chunk_put_promo(
     s: *mut CStringInfoData,
@@ -13,7 +10,6 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
     opt: *const CChunkOpts,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         let (cr, pm_ptr) = (
@@ -164,19 +160,14 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
             pad_and_append(xoff.as_ptr().cast::<u8>(), xoff.len() * 4)?;
             pad_and_append(xbytes.as_ptr(), xbytes.len())?;
             pad_and_append(inner.data.cast::<u8>(), inner.len as usize)?;
-
             (*ref_).enc |= SIFT_CENC_STR_PROMO;
             *ok_out = true;
-
             Ok(())
         })();
         sift_f2d_scope_free(inner.data.cast::<c_void>());
         res
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_promo_strs`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_promo_strs(
     c: *const CChunk,
@@ -186,7 +177,6 @@ pub unsafe fn sift_rs_promo_strs(
     len: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let cr = &*c;
@@ -312,21 +302,18 @@ pub unsafe fn sift_rs_promo_strs(
             if arena.is_null() {
                 return Err(oom_err());
             }
-
             sift_f2d_gran_chunk_ints_try(
                 &ic,
                 k0 - (x0 as c_int),
                 k1 - (x1 as c_int),
                 tv.as_mut_ptr(),
             )?;
-            let mut xi = x0;
-            let mut ti = 0usize;
+            let (mut xi, mut ti) = (x0, 0usize);
             for r in k0..k1 {
                 let dst = (r - k0) as usize;
                 if xi < x1 && c_int::from(xrank[xi]) == r {
                     *p.add(dst) = xbytes.add(xoff[xi] as usize).cast::<c_char>();
                     *len.add(dst) = xoff[xi + 1] - xoff[xi];
-
                     xi += 1;
                 } else {
                     let v = tv[ti];
@@ -338,7 +325,6 @@ pub unsafe fn sift_rs_promo_strs(
                         let slot = slice::from_raw_parts_mut(slot_ptr, SIFT_PROMO_ARENA_ROW);
                         format_value(pm, v, slot)? as u32
                     };
-
                     *p.add(dst) = slot_ptr.cast::<c_char>();
                     *len.add(dst) = flen;
                 }

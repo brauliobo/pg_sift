@@ -1,6 +1,3 @@
-//! C-ABI FFI export for `sift_f2_zone_verdict` (`src/col/f2/f2.h`),
-//! replacing `src/col/f2/zone_verdict.c` and backed by `sift_f2_part::prune`.
-
 use crate::host::sift_f2_collation_undecided;
 use core::ffi::{c_char, c_void};
 use core::slice;
@@ -11,20 +8,12 @@ use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_OTHER,
     SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
 };
-
 use sift_f2_part::prune::{
     SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT,
     SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_KEY_EXACT, SIFT_ZONE_NONE, SIFT_ZONE_PROMO,
     SIFT_ZONE_PROMO_EXC, ZoneVerdict as RustZoneVerdict,
 };
-
 const SIFT_F8_EXACT_INT: f64 = 9_007_199_254_740_992.0;
-
-// SiftColStore
-// SiftColType
-// SiftColDef.flags
-// SiftColOp
-// SiftColTag (for sift_f2_leaf_type)
 /// C-ABI mirror of `ZoneVerdict` in `src/col/f2/f2.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -33,7 +22,6 @@ pub enum ZoneVerdict {
     ZNone = 1,
     ZAll = 2,
 }
-
 impl From<RustZoneVerdict> for ZoneVerdict {
     #[inline]
     fn from(v: RustZoneVerdict) -> Self {
@@ -44,41 +32,31 @@ impl From<RustZoneVerdict> for ZoneVerdict {
         }
     }
 }
-
 pub use crate::f2::storage::abi::SiftZone;
-
 impl SiftZone {
     #[inline]
     const fn min_i64(&self) -> i64 {
         self.min_bits as i64
     }
-
     #[inline]
     const fn max_i64(&self) -> i64 {
         self.max_bits as i64
     }
-
     #[inline]
     const fn min_f64(&self) -> f64 {
         f64::from_bits(self.min_bits)
     }
-
     #[inline]
     const fn max_f64(&self) -> f64 {
         f64::from_bits(self.max_bits)
     }
 }
-
 pub use crate::abi::SiftColDef;
-
+pub use sift_pg_col::host::types::SiftColPred;
 /// C-ABI mirror of the `v` union in `SiftColValue`.
 pub use sift_pg_core::sys::root::col::abi::SiftColValUnion;
-
 /// C-ABI mirror of `SiftColValue` in `src/col/api/leaf.h`.
 pub use sift_pg_core::sys::root::col::abi::SiftColValue;
-
-pub use sift_pg_col::host::types::SiftColPred;
-
 /// Partial C-ABI prefix of `SiftPredSet` in `src/col/f2/pred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -93,17 +71,14 @@ pub struct SiftPredSetPrefix {
     pub ivals: *mut i64,
     pub nivals: u32,
 }
-
 #[inline]
 unsafe fn sift_promo_literal(zone_flags: u32, s: *const c_char, len: u32, v: *mut i64) -> bool {
     unsafe { crate::host::sift_promo_literal(zone_flags, s, len, v) }
 }
-
 #[inline]
 fn f8_exact_int(v: f64) -> bool {
     v > -SIFT_F8_EXACT_INT && v < SIFT_F8_EXACT_INT && v == (v as i64) as f64
 }
-
 #[inline]
 fn leaf_type(d: &SiftColDef) -> u8 {
     if d.store == SIFT_COLS_STR {
@@ -114,7 +89,6 @@ fn leaf_type(d: &SiftColDef) -> u8 {
         SIFT_COLTAG_NUMBER
     }
 }
-
 #[inline]
 fn col_def_shape(d: &SiftColDef) -> i32 {
     if d.lane != 0 || d.col_type != SIFT_COLT_VARLENA || (d.flags & SIFT_COLD_SHAPE) == 0 {
@@ -128,40 +102,34 @@ fn col_def_shape(d: &SiftColDef) -> i32 {
         0
     }
 }
-
 #[inline]
 unsafe fn col_def_shape_lane(d: *const SiftColDef, want_shape: i32) -> bool {
-    // SAFETY: caller guarantees `d` belongs to a `SiftColDef` array with `d.lane` head entries before it.
-    let def = unsafe { &*d };
-    if def.lane == 0 || (def.flags & SIFT_COLD_SHAPE) == 0 {
-        return false;
+    unsafe {
+        let def = &*d;
+        if def.lane == 0 || (def.flags & SIFT_COLD_SHAPE) == 0 {
+            return false;
+        }
+        let head = &*d.sub(usize::from(def.lane));
+        col_def_shape(head) == want_shape
     }
-    // SAFETY: `d - def.lane` points to the head leaf of this multi-lane shape column.
-    let head = unsafe { &*d.sub(usize::from(def.lane)) };
-    col_def_shape(head) == want_shape
 }
-
 #[inline]
 fn card_lane(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA && d.lane == 1 && (d.flags & SIFT_COLD_SHAPE) == 0
 }
-
 #[inline]
 fn pred_vals(p: &SiftColPred) -> &[SiftColValue] {
     if p.nvals <= 0 || p.vals.is_null() {
         &[]
     } else {
-        // SAFETY: caller guarantees `p.vals` holds `p.nvals` readable `SiftColValue`s.
         unsafe { slice::from_raw_parts(p.vals, p.nvals as usize) }
     }
 }
-
 struct FloatSat {
     none: bool,
     all: bool,
     nan: bool,
 }
-
 #[inline]
 fn float_sat(op: u32, c: f64, lo: f64, hi: f64) -> FloatSat {
     let cnan = c.is_nan();
@@ -198,39 +166,35 @@ fn float_sat(op: u32, c: f64, lo: f64, hi: f64) -> FloatSat {
         },
     }
 }
-
 #[inline]
 fn misses_ints(z: &SiftZone, c: f64) -> bool {
     (z.flags & SIFT_ZONE_ALL_INT_EXACT) != 0 && !f8_exact_int(c)
 }
-
 fn promo_verdict(z: &SiftZone, p: &SiftColPred) -> ZoneVerdict {
-    if (z.flags & SIFT_ZONE_PROMO_EXC) != 0 {
-        return ZoneVerdict::ZMaybe;
-    }
-    let zmin = z.min_i64();
-    let zmax = z.max_i64();
-    for val in pred_vals(p) {
-        if val.isnull {
-            continue;
-        }
-        let mut v = 0i64;
-        // SAFETY: `val.v.s` is valid for `val.len` bytes for STR predicates; `sift_promo_literal` is pure.
-        let s = unsafe { val.v.s };
-        // SAFETY: `sift_promo_literal` never allocates or longjmps.
-        let ok = unsafe { sift_promo_literal(z.flags, s, val.len, &mut v) };
-        if ok && (z.flags & SIFT_ZONE_NONE) == 0 && v >= zmin && v <= zmax {
+    unsafe {
+        if (z.flags & SIFT_ZONE_PROMO_EXC) != 0 {
             return ZoneVerdict::ZMaybe;
         }
+        let zmin = z.min_i64();
+        let zmax = z.max_i64();
+        for val in pred_vals(p) {
+            if val.isnull {
+                continue;
+            }
+            let mut v = 0i64;
+            let s = val.v.s;
+            let ok = sift_promo_literal(z.flags, s, val.len, &mut v);
+            if ok && (z.flags & SIFT_ZONE_NONE) == 0 && v >= zmin && v <= zmax {
+                return ZoneVerdict::ZMaybe;
+            }
+        }
+        ZoneVerdict::ZNone
     }
-    ZoneVerdict::ZNone
 }
-
 fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> ZoneVerdict {
     let has_nan = (z.flags & SIFT_ZONE_HAS_NAN) != 0;
     let has_range = (z.flags & SIFT_ZONE_NONE) == 0;
     let scalar = d.parent < 0;
-
     if (z.flags & SIFT_ZONE_FLOAT) == 0 {
         return if scalar && nrows > 0 && z.nnull >= nrows {
             ZoneVerdict::ZNone
@@ -243,10 +207,8 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
     let vals = pred_vals(p);
     let mut none = true;
     let mut all = false;
-
     if p.op == SIFT_COL_CMP_IN {
         for val in vals {
-            // SAFETY: float predicate values hold `f64` in `val.v.f`.
             let c = unsafe { val.v.f };
             if val.isnull || misses_ints(z, c) {
                 continue;
@@ -256,7 +218,6 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
             all |= (!has_range || s.all) && (!has_nan || s.nan) && (has_range || has_nan);
         }
     } else if !vals.is_empty() && !vals[0].isnull {
-        // SAFETY: float predicate values hold `f64` in `vals[0].v.f`.
         let c = unsafe { vals[0].v.f };
         if (p.op == SIFT_COL_CMP_EQ || p.op == SIFT_COL_CMP_NE) && misses_ints(z, c) {
             none = p.op == SIFT_COL_CMP_EQ;
@@ -271,7 +232,6 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
     } else {
         return ZoneVerdict::ZMaybe;
     }
-
     if none {
         ZoneVerdict::ZNone
     } else if all && scalar && z.nnull == 0 {
@@ -280,13 +240,11 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
         ZoneVerdict::ZMaybe
     }
 }
-
 #[inline]
 pub fn set_meets_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
     let idx = sorted.partition_point(|&v| v < lo);
     idx < sorted.len() && sorted[idx] <= hi
 }
-
 #[inline]
 fn set_covers_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
     let span = (hi as u64).wrapping_sub(lo as u64);
@@ -297,7 +255,6 @@ fn set_covers_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
     let need = (span as usize) + 1;
     idx + need <= sorted.len() && sorted[idx] == lo && sorted[idx + need - 1] == hi
 }
-
 fn int_in_verdict(
     p: &SiftColPred,
     zmin: i64,
@@ -305,75 +262,74 @@ fn int_in_verdict(
     every: bool,
     ps: *const SiftPredSetPrefix,
 ) -> ZoneVerdict {
-    if !ps.is_null() {
-        let mut n: u32 = 0;
-        // SAFETY: `ps` points to a valid `SiftPredSet` and `p` is a valid `SiftColPred`.
-        let ivals = unsafe {
-            crate::host::sift_f2_pred_i64_set(ps.cast_mut().cast(), p as *const SiftColPred, &mut n)
-        };
-        if !ivals.is_null() {
-            // SAFETY: `ivals` holds `n` sorted distinct `i64`s.
-            let sorted = unsafe { slice::from_raw_parts(ivals, n as usize) };
-            let any = set_meets_i64(sorted, zmin, zmax);
-            let in_all = every && set_covers_i64(sorted, zmin, zmax);
-            return if !any {
-                ZoneVerdict::ZNone
-            } else if in_all {
+    unsafe {
+        if !ps.is_null() {
+            let mut n = 0u32;
+            let ivals = crate::host::sift_f2_pred_i64_set(
+                ps.cast_mut().cast(),
+                p as *const SiftColPred,
+                &mut n,
+            );
+            if !ivals.is_null() {
+                let sorted = slice::from_raw_parts(ivals, n as usize);
+                let any = set_meets_i64(sorted, zmin, zmax);
+                let in_all = every && set_covers_i64(sorted, zmin, zmax);
+                return if !any {
+                    ZoneVerdict::ZNone
+                } else if in_all {
+                    ZoneVerdict::ZAll
+                } else {
+                    ZoneVerdict::ZMaybe
+                };
+            }
+        }
+        let vals = pred_vals(p);
+        let mut any = false;
+        let check_cover = every && !ps.is_null() && zmin < zmax;
+        let span = (zmax as u64).wrapping_sub(zmin as u64);
+        let can_cover = check_cover && span < vals.len() as u64;
+        if can_cover {
+            let mut in_range: Vec<i64> = Vec::new();
+            for val in vals {
+                if val.isnull {
+                    continue;
+                }
+                let v = val.v.i;
+                if v >= zmin && v <= zmax {
+                    any = true;
+                    in_range.push(v);
+                }
+            }
+            if !any {
+                return ZoneVerdict::ZNone;
+            }
+            in_range.sort_unstable();
+            in_range.dedup();
+            return if in_range.len() as u64 == span + 1 {
                 ZoneVerdict::ZAll
             } else {
                 ZoneVerdict::ZMaybe
             };
         }
-    }
-    let vals = pred_vals(p);
-    let mut any = false;
-    let check_cover = every && !ps.is_null() && zmin < zmax;
-    let span = (zmax as u64).wrapping_sub(zmin as u64);
-    let can_cover = check_cover && span < vals.len() as u64;
-    if can_cover {
-        let mut in_range: Vec<i64> = Vec::new();
         for val in vals {
             if val.isnull {
                 continue;
             }
-            // SAFETY: INT predicate value holds `i64` in `val.v.i`.
-            let v = unsafe { val.v.i };
+            let v = val.v.i;
             if v >= zmin && v <= zmax {
                 any = true;
-                in_range.push(v);
+                break;
             }
         }
         if !any {
-            return ZoneVerdict::ZNone;
-        }
-        in_range.sort_unstable();
-        in_range.dedup();
-        return if in_range.len() as u64 == span + 1 {
+            ZoneVerdict::ZNone
+        } else if every && zmin == zmax {
             ZoneVerdict::ZAll
         } else {
             ZoneVerdict::ZMaybe
-        };
-    }
-    for val in vals {
-        if val.isnull {
-            continue;
         }
-        // SAFETY: INT predicate value holds `i64` in `val.v.i`.
-        let v = unsafe { val.v.i };
-        if v >= zmin && v <= zmax {
-            any = true;
-            break;
-        }
-    }
-    if !any {
-        ZoneVerdict::ZNone
-    } else if every && zmin == zmax {
-        ZoneVerdict::ZAll
-    } else {
-        ZoneVerdict::ZMaybe
     }
 }
-
 fn int_verdict(
     d: &SiftColDef,
     p: &SiftColPred,
@@ -392,7 +348,6 @@ fn int_verdict(
     let zmax = z.max_i64();
     let vals = pred_vals(p);
     let c = if !vals.is_empty() {
-        // SAFETY: INT predicate value holds `i64` in `vals[0].v.i`.
         unsafe { vals[0].v.i }
     } else {
         0
@@ -457,9 +412,6 @@ fn int_verdict(
     };
     ZoneVerdict::from(rv)
 }
-
-/// # Safety
-/// `d`, `p`, and `z` must point to valid C structs; `ps` may be null or point to a valid `SiftPredSet`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_zone_verdict(
     d: *const SiftColDef,
@@ -469,13 +421,11 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
     exceptions: bool,
     ps: *mut SiftPredSetPrefix,
 ) -> ZoneVerdict {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || p.is_null() || z.is_null() {
             return ZoneVerdict::ZMaybe;
         }
         let (def, pred, zone) = (&*d, &*p, &*z);
-
         if pred.op == SIFT_COL_CMP_KEY_EXISTS {
             if exceptions || (zone.flags & SIFT_ZONE_KEY_EXACT) == 0 {
                 return ZoneVerdict::ZMaybe;
@@ -488,7 +438,6 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
                 ZoneVerdict::ZMaybe
             };
         }
-
         if pred.op == SIFT_COL_CMP_JSON_TYPE {
             if exceptions {
                 return ZoneVerdict::ZMaybe;
@@ -504,7 +453,6 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
                 ZoneVerdict::ZMaybe
             };
         }
-
         let is_wide = def.lanes > 1;
         if (pred.op == SIFT_COL_CMP_ISNULL || pred.op == SIFT_COL_CMP_NOTNULL)
             && def.parent < 0
@@ -530,7 +478,6 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
                 ZoneVerdict::ZMaybe
             };
         }
-
         if (zone.flags & SIFT_ZONE_PROMO) != 0
             && !exceptions
             && def.store == SIFT_COLS_STR
@@ -547,7 +494,6 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
                 return promo_verdict(zone, pred);
             }
         }
-
         if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
             return if exceptions || pred.op == SIFT_COL_CMP_SHAPE {
                 ZoneVerdict::ZMaybe
@@ -555,7 +501,6 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
                 float_verdict(def, pred, zone, nrows)
             };
         }
-
         let allowed_lane =
             def.lane == 0 || card_lane(def) || col_def_shape_lane(d, 2) || col_def_shape_lane(d, 1);
         if def.col_type == SIFT_COLT_OTHER
@@ -567,7 +512,6 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
         {
             return ZoneVerdict::ZMaybe;
         }
-
         int_verdict(def, pred, zone, ps)
     }
 }

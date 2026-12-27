@@ -60,7 +60,6 @@ unsafe extern "C" {
 }
 #[inline]
 pub(super) fn invoke(op: u32, a: &mut SiftF2aPgArgs) {
-    // SAFETY: each host call borrows only the indicated fields for its duration.
     unsafe {
         match op {
             0 => sift_pg_cube_read_f2a_phase_visit(a.n[0]),

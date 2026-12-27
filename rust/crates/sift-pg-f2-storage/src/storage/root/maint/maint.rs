@@ -1,16 +1,3 @@
-//! Format 2 SQL maintenance dispatchers, `sift_f2_part_chunk_refs`,
-//! `sift_f2_check_relation`, `sift_f2_check`, and `sift_col_v2_sql`
-//! (replaces `src/host_pg/f2_root_pg_maint.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::ffi::CByteRange;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_part::rel_view::{LeafCensusC, census_granule_hdrs, plan_granule_hdr_ranges_gdir};
-use sift_host::SiftError;
-
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart};
 use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call, pg_rs_call_out};
@@ -18,38 +5,34 @@ use crate::f2::storage::granule::part::SIFT_GRANULE_MAGIC;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_range_try;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_part_open_desc_try;
 use crate::guard::{opt_slice, run_ffi};
-
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::ffi::CByteRange;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_part::rel_view::{LeafCensusC, census_granule_hdrs, plan_granule_hdr_ranges_gdir};
+use sift_host::SiftError;
 const SIFT_GRANULE_HEADER_BASE: u32 = 16;
 const CHUNK_REF_BYTES: u32 = 16;
-
 const SIFT_SQL_LEAVES: c_int = 5;
 const SIFT_SQL_SECTIONS: c_int = 6;
 const SIFT_SQL_VERIFY: c_int = 7;
-
 use super::prims::{
     sift_f2s3_maint_check_close, sift_f2s3_maint_check_open_try, sift_f2s3_maint_gran_meta_try,
     sift_f2s3_maint_leaves_begin_try, sift_f2s3_maint_leaves_emit_close_try,
     sift_f2s3_maint_leaves_part_stats_try, sift_f2s3_maint_read_ranges_try,
     sift_f2s3_maint_seg_corrupt_try, sift_f2s3_maint_sql_dispatch_try, sift_f2s3_maint_verify_try,
 };
-
 unsafe extern "C" {
     fn sift_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
 }
-
 unsafe fn read_granule_hdr_buf(
     index: *mut HostRel,
     part: *const CSiftPart,
 ) -> Result<Option<(Vec<u8>, u32, u32, u32, u64)>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut ng = 0u32;
-        let mut ncols = 0u32;
-        let mut part_gen = 0u64;
-        let mut has_sec = false;
-        let mut sec_off = 0u64;
-        let mut sec_len = 0u64;
-        let mut gdir = ptr::null_mut();
+        let (mut ng, mut ncols, mut part_gen, mut has_sec) = (0u32, 0u32, 0u64, false);
+        let (mut sec_off, mut sec_len, mut gdir) = (0u64, 0u64, ptr::null_mut());
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_f2s3_maint_gran_meta_try(
             index,
@@ -104,7 +87,6 @@ unsafe fn read_granule_hdr_buf(
         Ok(Some((buf, ng, nchunks, hdrlen, part_gen)))
     }
 }
-
 pub unsafe fn sift_f2_part_chunk_refs(
     index: *mut HostRel,
     part: *const CSiftPart,
@@ -149,16 +131,13 @@ pub unsafe fn sift_f2_part_chunk_refs(
         });
     }
 }
-
 unsafe fn check_rel_steps(ck: *mut c_void, rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(f2e_check_relation(ck, rel)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_check_relation(ck: *mut c_void, rel: *mut HostRel) {
     unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_rel_steps(ck, rel))) };
 }
-
 pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -177,7 +156,6 @@ pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallin
                 }
                 let res = (|| -> Result<(), SiftError> {
                     check_rel_steps(ck, index)?;
-
                     let st = f2e_check_journal(ck, index, &mut ceb);
                     if st != SiftStatus::Ok {
                         return Err(err_from_buf(st, &ceb));
@@ -196,9 +174,7 @@ pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallin
         });
     }
 }
-
 unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut index = ptr::null_mut();
         let mut ncols: c_int = 0;
@@ -211,8 +187,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
-        let ents = mr.entries;
-        let nents = mr.n;
+        let (ents, nents) = (mr.entries, mr.n);
         let walk_res = super::walk_entry_parts(index, ents, nents, c"sift leaves part", |e, d| {
             let mut part = ptr::null_mut();
             let mut ceb = SiftErrBuf::zeroed();
@@ -265,12 +240,11 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
         Ok(0)
     }
 }
-
 pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    if fn_id == SIFT_SQL_SECTIONS {
-        return unsafe { sift_f2_sections(fcinfo) };
-    }
     unsafe {
+        if fn_id == SIFT_SQL_SECTIONS {
+            return sift_f2_sections(fcinfo);
+        }
         pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
             run_ffi(eb, || {
                 if fn_id == SIFT_SQL_LEAVES {
@@ -295,7 +269,6 @@ pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo)
         })
     }
 }
-
 unsafe extern "C" {
     fn f2e_check_relation(
         ck: *mut c_void,

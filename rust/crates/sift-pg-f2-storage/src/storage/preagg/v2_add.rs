@@ -1,52 +1,39 @@
-//! Live C-ABI cutover replacing `src/col/f2/preagg/v2_add.c`, backed by
-//! `sift-f2-preagg`.
-
-use crate::f2::storage::abi::mcxt_reset_raw;
-use crate::host::sift_preagg_v2_cube_granule;
-use crate::host::{sift_f2c_limit_preagg_off_max, sift_r3_memctx_switch};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_preagg::wire::{
-    SIFT_PCUBE_ELEMENTS, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW,
-};
-use sift_host::SiftError;
-
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::abi::mcxt_reset_raw;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
+use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr,
 };
-use crate::host::SiftColIn;
-use crate::host::SiftDictEnc;
-use crate::host::SiftPreaggSketchRef;
-use crate::host::SiftPreaggSketchSpec;
-use crate::host::sift_preagg_distinct_remap;
-
-use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, build_cube_bytes, build_granule_cells_impl, build_seal_impl,
     sift_preagg_build_fits, stage_run_impl,
 };
 use crate::f2::storage::preagg::v2_wire::align8;
-
+use crate::host::sift_preagg_v2_cube_granule;
+use crate::host::{
+    SiftColIn, SiftDictEnc, SiftPreaggSketchRef, SiftPreaggSketchSpec, sift_preagg_distinct_remap,
+};
+use crate::host::{sift_f2c_limit_preagg_off_max, sift_r3_memctx_switch};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_preagg::wire::{
+    SIFT_PCUBE_ELEMENTS, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW,
+};
+use sift_host::SiftError;
 const SIFT_PAG_BUDGET_PERCENT: u64 = 4;
 const SIFT_PAG_EXPLICIT_PCT: u64 = 50;
 const SIFT_PAG_EXPLICIT_SLACK: u64 = 16 << 20;
 use crate::f2::consts::SIFT_PAG_AGG_CAP;
-use crate::host::host_try_unit;
-use crate::host::sift_preagg_v2_finish_ng;
-
+use crate::host::{host_try_unit, sift_preagg_v2_finish_ng};
 #[inline]
 unsafe fn sift_r3_f2pc_memctx_reset(cx: *mut sift_abi::HostMemCtx) {
-    // SAFETY: PG MemoryContextReset.
     unsafe { mcxt_reset_raw(cx) }
 }
-
 #[allow(clippy::too_many_arguments)]
 #[inline]
 unsafe fn sift_r3_preagg_v2_cube_granule_try(
@@ -66,7 +53,6 @@ unsafe fn sift_r3_preagg_v2_cube_granule_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zero-Drop closure inside `SIFT_HOST_TRY`.
     unsafe {
         *ok_out = false;
         host_try_unit(err, || {
@@ -88,13 +74,11 @@ unsafe fn sift_r3_preagg_v2_cube_granule_try(
         })
     }
 }
-
 #[inline]
 pub(crate) fn budget_add_granule(b: &mut CPreaggBudget, bytes: u64, nrows: u32, ncols: c_int) {
     b.data += bytes.max(u64::from(nrows) * 8);
     b.elem_data += bytes.max(u64::from(nrows) * (ncols.max(1) as u64) * 4);
 }
-
 #[inline]
 pub(crate) fn budget_fits(b: &CPreaggBudget, elements: bool, bytes: u64) -> bool {
     let data = if elements {
@@ -105,7 +89,6 @@ pub(crate) fn budget_fits(b: &CPreaggBudget, elements: bool, bytes: u64) -> bool
     b.used[usize::from(elements)] + bytes <= data / 100 * SIFT_PAG_BUDGET_PERCENT + b.slack
         && b.used[0] + b.used[1] + b.used_exempt + bytes <= SIFT_PAG_AGG_CAP
 }
-
 #[inline]
 pub(crate) fn budget_exempt_fits(b: &CPreaggBudget, add_bytes: u64) -> bool {
     let mut cap = SIFT_PAG_EXPLICIT_SLACK
@@ -116,7 +99,6 @@ pub(crate) fn budget_exempt_fits(b: &CPreaggBudget, add_bytes: u64) -> bool {
     }
     b.used_exempt + add_bytes <= cap
 }
-
 #[inline]
 pub(crate) fn budget_use(b: &mut CPreaggBudget, exempt: bool, elements: bool, bytes: u64) {
     if exempt {
@@ -125,7 +107,6 @@ pub(crate) fn budget_use(b: &mut CPreaggBudget, exempt: bool, elements: bool, by
         b.used[usize::from(elements)] += bytes;
     }
 }
-
 #[inline]
 pub(crate) fn sketch_ref_ptr(
     cd: &SiftPreaggCubeDesc,
@@ -135,10 +116,8 @@ pub(crate) fn sketch_ref_ptr(
     let nd = cd.cell_ndist() as usize;
     let sk_off = (cd.cell_size() as usize)
         - (nd + usize::from(cd.nsketches)) * size_of::<SiftPreaggSketchRef>();
-    // SAFETY: `sk_off + j * 8` lies within the AoS cell at `grp`.
     unsafe { grp.add(sk_off).cast::<SiftPreaggSketchRef>().add(j) }
 }
-
 #[inline]
 pub(crate) fn dist_ref_ptr(
     cd: &SiftPreaggCubeDesc,
@@ -147,12 +126,9 @@ pub(crate) fn dist_ref_ptr(
 ) -> *mut SiftPreaggDistRef {
     let nd = cd.cell_ndist() as usize;
     let d_off = (cd.cell_size() as usize) - nd * size_of::<SiftPreaggDistRef>();
-    // SAFETY: `d_off + slot * 8` lies within the AoS cell at `grp`.
     unsafe { grp.add(d_off).cast::<SiftPreaggDistRef>().add(slot) }
 }
-
 fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if new_ng <= b.ng {
             return Ok(());
@@ -160,8 +136,7 @@ fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
         if b.ng <= u32::MAX / 2 {
             new_ng = new_ng.max(b.ng * 2);
         }
-        let old_n = (b.ng as usize) + 1;
-        let new_n = (new_ng as usize) + 1;
+        let (old_n, new_n) = ((b.ng as usize) + 1, (new_ng as usize) + 1);
         let nc = b.plan.ncubes.max(0) as usize;
         for k in 0..nc {
             let nf = pg_alloc_in(b.cx, new_n * size_of::<u32>(), false)?.cast::<u32>();
@@ -175,10 +150,8 @@ fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
             b.first[k] = nf;
             if !b.staged_at[k].is_null() {
                 let ns = pg_alloc_in(b.cx, new_n * size_of::<u64>(), true)?.cast::<u64>();
-
                 ptr::copy_nonoverlapping(b.staged_at[k], ns, old_n);
                 sift_host_free(b.staged_at[k]);
-
                 b.staged_at[k] = ns;
             }
         }
@@ -186,72 +159,41 @@ fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn sort_cells_by_key(cells: &mut [u8], n: usize, csize: usize) {
     crate::f2::storage::lookup::raw_map::sort_cells_vec(cells, n, csize);
 }
-
 /* ---- Direct Non-Throwing Exports ---- */
-
-/// Returns `b->cube_elems` pointer or null.
-///
-/// # Safety
-/// `b` may be null or a valid `CPreaggBuild`.
 pub unsafe fn sift_preagg_v2_cube_elems(b: *const CPreaggBuild) -> *const u64 {
-    // SAFETY: `b` is null or valid.
     unsafe { b.as_ref() }.map_or(ptr::null(), |bld| bld.cube_elems.as_ptr())
 }
-
-/// Returns `b->member_rows` or 0.
-///
-/// # Safety
-/// `b` may be null or a valid `CPreaggBuild`.
 pub unsafe fn sift_preagg_v2_member_rows(b: *const CPreaggBuild) -> u64 {
-    // SAFETY: `b` is null or valid.
     unsafe { b.as_ref() }.map_or(0, |bld| bld.member_rows)
 }
-
-/// Finalizes all `b->ng` granules of a build.
-///
-/// # Safety
-/// `b` and `len` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_finish(b: *mut CPreaggBuild, len: *mut u64) -> *mut c_void {
-    // SAFETY: delegates to `sift_preagg_v2_finish_ng` (C trampoline).
     unsafe { sift_preagg_v2_finish_ng(b, (*b).ng, len) }
 }
-
 /* ---- SIFT_RS_CALL Entrypoints ---- */
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_v2_grow`.
 pub unsafe fn sift_rs_preagg_v2_grow(
     b: *mut CPreaggBuild,
     new_ng: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `b` is valid.
     grow_impl(unsafe { &mut *b }, new_ng)
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_preagg_v2_skip_granule`.
 pub unsafe fn sift_rs_preagg_v2_skip_granule(
     b: *mut CPreaggBuild,
     g: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `b` is valid.
-    let bld = unsafe { &mut *b };
-    grow_impl(bld, g + 1)?;
-    let nc = bld.plan.ncubes.max(0) as usize;
-    for k in 0..nc {
-        // SAFETY: `g + 1 <= bld.ng`.
-        unsafe { bld.first[k].add((g + 1) as usize).write(bld.ncells[k]) };
+    unsafe {
+        let bld = &mut *b;
+        grow_impl(bld, g + 1)?;
+        let nc = bld.plan.ncubes.max(0) as usize;
+        for k in 0..nc {
+            bld.first[k].add((g + 1) as usize).write(bld.ncells[k]);
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_preagg_v2_add_selected`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_add_selected(
     b: *mut CPreaggBuild,
@@ -263,7 +205,6 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
     granule_bytes: u64,
     out_all: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bld = &mut *b;
         let off_max = sift_f2c_limit_preagg_off_max();
@@ -300,8 +241,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                     len: 0,
                     cap: 0,
                 };
-                let mut ncells = 0u32;
-                let mut cflags = 0u8;
+                let (mut ncells, mut cflags) = (0u32, 0u8);
                 let elements = (bld.plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
                 let exempt = ((bld.plan.exempt >> k) & 1) != 0;
                 let min_bytes = if nrows > 0 {
@@ -427,9 +367,6 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_preagg_v2_remap_images`.
 pub unsafe fn sift_rs_preagg_v2_remap_images(
     b: *mut CPreaggBuild,
     ng: u32,
@@ -437,7 +374,6 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
     ndicts: c_int,
     out_fits: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bld = &mut *b;
         let nc = bld.plan.ncubes.max(0) as usize;
@@ -446,8 +382,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
             len: 0,
             cap: 0,
         };
-        let mut budget = *bld.budget;
-        let mut cells_bytes = 0u64;
+        let (mut budget, mut cells_bytes) = (*bld.budget, 0u64);
         for k in 0..nc {
             cells_bytes += build_cube_bytes(bld, k);
         }
@@ -563,7 +498,6 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
             if fits && !at.is_null() {
                 part_buf_free(&mut bld.staged[k]);
                 sift_host_free(bld.staged_at[k]);
-
                 bld.staged[k] = staged;
                 bld.staged_at[k] = at;
             }

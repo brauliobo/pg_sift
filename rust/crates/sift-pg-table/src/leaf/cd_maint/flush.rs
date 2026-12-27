@@ -1,13 +1,12 @@
 use crate::leaf::cd_maint::*;
-
 /* ---- Flush / Relocate / Fallback (`cd_flush.rs` + `sift_delta_writer`) ---- */
-
 pub unsafe fn cdf_item_part_id(cd_p: *const c_void, ord: *const c_int, idx: c_int) -> u64 {
-    let cd = unsafe { &*cd_p.cast::<CSiftColDeltaStage>() };
-    let i = unsafe { *ord.add(idx as usize) } as usize;
-    unsafe { (*cd.items.add(i)).part_id }
+    unsafe {
+        let cd = &*cd_p.cast::<CSiftColDeltaStage>();
+        let i = (*ord.add(idx as usize)) as usize;
+        (*cd.items.add(i)).part_id
+    }
 }
-
 pub unsafe fn cdf_conflict_in_try(
     rel: *mut sift_abi::HostRel,
     p: *const u32,
@@ -16,31 +15,13 @@ pub unsafe fn cdf_conflict_in_try(
     unsafe { sift_stage_conflict_in(rel, p.cast_mut(), n) };
     Ok(())
 }
-
 pub unsafe fn cdf_compact_stage_try(
     cd_p: *mut c_void,
     pr: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let cd = unsafe { &*cd_p.cast::<CSiftColDeltaStage>() };
-    let before = if !cd.records.is_null() {
-        let mut mio = CSiftF2PgIo {
-            a: 4,
-            p1: cd.records.cast(),
-            ..Default::default()
-        };
-        let _ = cd_op(8, &mut mio);
-        mio.u0 as usize
-    } else {
-        0
-    };
-    if !pr && cd.bytes != 0 {
-        return Err(SiftError::invariant(
-            "a full column delta flush left staged records",
-        ));
-    }
-    unsafe { sift_col_delta_stage_compact(cd_p.cast()) };
-    if before > 0 {
-        let after = if !cd.records.is_null() {
+    unsafe {
+        let cd = &*cd_p.cast::<CSiftColDeltaStage>();
+        let before = if !cd.records.is_null() {
             let mut mio = CSiftF2PgIo {
                 a: 4,
                 p1: cd.records.cast(),
@@ -51,14 +32,32 @@ pub unsafe fn cdf_compact_stage_try(
         } else {
             0
         };
-        if before > after {
-            sift_mem_release_os(before - after);
+        if !pr && cd.bytes != 0 {
+            return Err(SiftError::invariant(
+                "a full column delta flush left staged records",
+            ));
         }
+        sift_col_delta_stage_compact(cd_p.cast());
+        if before > 0 {
+            let after = if !cd.records.is_null() {
+                let mut mio = CSiftF2PgIo {
+                    a: 4,
+                    p1: cd.records.cast(),
+                    ..Default::default()
+                };
+                let _ = cd_op(8, &mut mio);
+                mio.u0 as usize
+            } else {
+                0
+            };
+            if before > after {
+                sift_mem_release_os(before - after);
+            }
+        }
+        sift_mem_trim_if_free(256 * 1024);
+        Ok(())
     }
-    sift_mem_trim_if_free(256 * 1024);
-    Ok(())
 }
-
 fn cdf_relocate_stale(
     rel: *mut sift_abi::HostRel,
     st: *mut c_void,
@@ -70,7 +69,6 @@ fn cdf_relocate_stale(
     parts: &[CSiftPartDesc],
     mgen: u64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rfl = crate::leaf::rel_flags(rel);
         let is_idx = (rfl & (1 << 4)) != 0;
@@ -137,7 +135,6 @@ fn cdf_relocate_stale(
         run
     }
 }
-
 fn cdf_append_locked(
     rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
@@ -145,7 +142,6 @@ fn cdf_append_locked(
     next: u64,
     out: &mut CSiftColDeltaAnchor,
 ) -> Result<u32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let raw_a = sift_manifest_read_col_delta(rel, ptr::from_ref(e).cast());
         let mut a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&raw_a).cast());
@@ -186,7 +182,6 @@ fn cdf_append_locked(
         Ok(rem)
     }
 }
-
 fn cdf_table_fallback(
     rel: *mut sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
@@ -195,7 +190,6 @@ fn cdf_table_fallback(
     lo: c_int,
     hi: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let store = &*store_p;
         let mut ts = ptr::null_mut();
@@ -325,7 +319,6 @@ fn cdf_table_fallback(
                                 )?;
                             }
                         }
-
                         sift_r3_row_key(
                             ptr::from_ref(&store.spec).cast(),
                             kc.as_ptr().cast(),
@@ -370,7 +363,6 @@ fn cdf_table_fallback(
                                     ..Default::default()
                                 };
                                 cd_op(4, &mut pio)?;
-
                                 *nulls.add(au) = false;
                                 *vals.add(au) = pio.u0 as usize;
                             }
@@ -379,7 +371,6 @@ fn cdf_table_fallback(
                     let (nt, nip) =
                         crate::leaf::tid_next_packed(rel, rid, sub, is_temp, vm_rmgr, store_p)?;
                     let mut nk = [0u8; SIFT_BOUND_BYTES];
-
                     sift_f2_store_pack_row(
                         rel,
                         store_p,
@@ -396,7 +387,6 @@ fn cdf_table_fallback(
                         },
                         nk.as_mut_ptr(),
                     );
-
                     crate::leaf::stage_add_packed(
                         rel,
                         ts,
@@ -411,7 +401,6 @@ fn cdf_table_fallback(
                         },
                     )?;
                     sift_r3_stage_delete_update(ts, ok.as_ptr(), ct, nt, by)?;
-
                     sift_tbl_f2_record_update(rel, ct, nt, by.xid, by.cid);
                     sift_tbl_f2_publish_staged(
                         rel,
@@ -420,7 +409,6 @@ fn cdf_table_fallback(
                         core::ptr::read(ptr::from_ref(&by).cast()),
                         0,
                     );
-
                     d_op(
                         2,
                         &mut CSiftF2PgIo {
@@ -442,10 +430,8 @@ fn cdf_table_fallback(
                     remap.insert(ot, nt);
                     Ok(())
                 })();
-
                 sift_r3_mcxt_switch(old);
                 pg_mcxt_reset(rcx.cast());
-
                 let _ = cd_op(
                     6,
                     &mut CSiftF2PgIo {
@@ -484,7 +470,6 @@ fn cdf_table_fallback(
         run
     }
 }
-
 fn cdf_run_stable(
     rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
@@ -495,40 +480,39 @@ fn cdf_run_stable(
     locked: &mut CSiftPartitionEntry,
     preads: &mut u64,
 ) -> Result<bool, SiftError> {
-    let mut found = false;
     unsafe {
-        sift_r3_del_manifest_find_entry_try(
+        let mut found = false;
+        (sift_r3_del_manifest_find_entry_try(
             rel,
             e.part_id,
             e.key_lo.as_ptr(),
             ptr::from_mut(locked).cast(),
             &mut found,
-        )
-    }?;
-    if !found {
-        return Ok(false);
+        ))?;
+        if !found {
+            return Ok(false);
+        }
+        if locked.manifest_gen == e.manifest_gen {
+            return Ok(true);
+        }
+        let parts = read_parts_vec(
+            rel,
+            &*ptr::from_ref(locked).cast::<SiftPartitionEntry>(),
+            None,
+            None,
+            None,
+            None,
+        )?
+        .unwrap_or_default();
+        let live = sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int);
+        *preads += 1;
+        let ok = sift_rs_cdf_run_gens_in(cd_p, ord, lo, hi, live, parts.len() as c_int);
+        if !live.is_null() {
+            sift_host_free(live);
+        }
+        Ok(ok)
     }
-    if locked.manifest_gen == e.manifest_gen {
-        return Ok(true);
-    }
-    let parts = read_parts_vec(
-        rel,
-        unsafe { &*ptr::from_ref(locked).cast::<SiftPartitionEntry>() },
-        None,
-        None,
-        None,
-        None,
-    )?
-    .unwrap_or_default();
-    let live = unsafe { sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int) };
-    *preads += 1;
-    let ok = unsafe { sift_rs_cdf_run_gens_in(cd_p, ord, lo, hi, live, parts.len() as c_int) };
-    if !live.is_null() {
-        unsafe { sift_host_free(live) };
-    }
-    Ok(ok)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn cdf_release_and_gate(
     cd_p: *mut CSiftColDeltaStage,
@@ -536,19 +520,20 @@ fn cdf_release_and_gate(
     lo: c_int,
     hi: c_int,
 ) -> Result<(), SiftError> {
-    unsafe { sift_rs_cdf_release_run(cd_p, ord, lo, hi) }?;
-    let _ = cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            a: 5,
-            b: 0,
-            ..Default::default()
-        },
-    );
-    unsafe { sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA) };
-    Ok(())
+    unsafe {
+        sift_rs_cdf_release_run(cd_p, ord, lo, hi)?;
+        let _ = cd_op(
+            2,
+            &mut CSiftF2PgIo {
+                a: 5,
+                b: 0,
+                ..Default::default()
+            },
+        );
+        sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA);
+        Ok(())
+    }
 }
-
 pub unsafe fn cdf_flush_part_try(
     rel: *mut sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
@@ -563,7 +548,6 @@ pub unsafe fn cdf_flush_part_try(
     pr: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let cd = &mut *cd_p.cast::<CSiftColDeltaStage>();
@@ -580,10 +564,8 @@ pub unsafe fn cdf_flush_part_try(
                     ..Default::default()
                 },
             );
-
             *re = 0;
             *pr = 0;
-
             let is_idx = crate::leaf::rel_is_index(rel);
             let mut done_early = false;
             for attempt in 0..SIFT_RETRY_TRIES {
@@ -608,7 +590,6 @@ pub unsafe fn cdf_flush_part_try(
                     *pr += 1;
                     let parts_opt = {
                         let _g = StructReadGuard::begin(rel)?;
-
                         sift_r3_del_manifest_find_entry_try(
                             rel,
                             pid,
@@ -651,14 +632,12 @@ pub unsafe fn cdf_flush_part_try(
                     }
                 }
                 let mut b = CSiftColDeltaBatch::default();
-
                 sift_rs_cdf_build_batch(cd_p.cast(), ord, lo, hi, next_u64, ptr::from_mut(&mut b))?;
                 sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA_RUN);
                 pbytes = e.total_bytes;
                 let mut stable = false;
                 {
                     let mut done = false;
-
                     sift_part_lock_acquire(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK, false);
                     let share_res = (|| -> Result<(), SiftError> {
                         if b.nentries > 0 {
@@ -691,18 +670,14 @@ pub unsafe fn cdf_flush_part_try(
                     sift_part_lock_release(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK);
                     if let Err(err) = share_res {
                         let cap = b.cap as usize;
-
                         sift_col_delta_batch_free(ptr::from_mut(&mut b));
                         sift_mem_release_os(cap);
-
                         return Err(err);
                     }
                     if done {
                         let cap = b.cap as usize;
-
                         sift_col_delta_batch_free(ptr::from_mut(&mut b));
                         sift_mem_release_os(cap);
-
                         break;
                     }
                 }
@@ -725,7 +700,6 @@ pub unsafe fn cdf_flush_part_try(
                             };
                             if rem > 0 {
                                 let mut sp = hi;
-
                                 sift_rs_cdf_split_fallback(cd_p.cast(), ord, lo, hi, rem, &mut sp)?;
                                 fallback_lo = Some(sp);
                                 return Ok(());
@@ -734,13 +708,10 @@ pub unsafe fn cdf_flush_part_try(
                         }
                         Ok(())
                     })();
-
                     sift_part_lock_release(rel, pid as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK);
                     let cap = b.cap as usize;
-
                     sift_col_delta_batch_free(ptr::from_mut(&mut b));
                     sift_mem_release_os(cap);
-
                     excl_res?;
                     if let Some(sp) = fallback_lo {
                         lo = sp;
@@ -756,7 +727,6 @@ pub unsafe fn cdf_flush_part_try(
                     }
                 } else {
                     let cap = b.cap as usize;
-
                     sift_col_delta_batch_free(ptr::from_mut(&mut b));
                     sift_mem_release_os(cap);
                 }
@@ -768,7 +738,6 @@ pub unsafe fn cdf_flush_part_try(
             if !done_early {
                 if sift_f2_fold_due(rel, core::ptr::read(ptr::from_ref(&anchor)), pbytes) {
                     let hi_p = anchor.npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
-
                     sift_f2_maint_request_tier(
                         rel,
                         if hi_p {

@@ -1,31 +1,22 @@
-//! Live C-ABI cutover for `src/table/f2/vm/lease.c` and `lease_host.c`.
-
+use crate::crt::dispatch::sift_xact_touch;
+use crate::shm::tid::{
+    SIFT_SHM_TID_LEASES, sift_shm_tid_lease_acquire, sift_shm_tid_lease_idle,
+    sift_shm_tid_lease_release, sift_shm_tid_lease_set, sift_shm_tid_lease_wake,
+    sift_shm_tid_unleased,
+};
+use crate::table::common::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE, tbl_pg_void};
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::sync::atomic::Ordering;
-use std::collections::{HashMap, VecDeque};
-
-use sift_shm::RelFileLocator;
-
-use crate::crt::dispatch::sift_xact_touch;
-use crate::shm::tid::SIFT_SHM_TID_LEASES;
-use crate::shm::tid::sift_shm_tid_lease_acquire;
-use crate::shm::tid::sift_shm_tid_lease_idle;
-use crate::shm::tid::sift_shm_tid_lease_release;
-use crate::shm::tid::sift_shm_tid_lease_set;
-use crate::shm::tid::sift_shm_tid_lease_wake;
-use crate::shm::tid::sift_shm_tid_unleased;
-use crate::table::common::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE, tbl_pg_void};
-
 pub use sift_pg_table::types::sift_tbl_vm_idle_leases;
-
+use sift_shm::RelFileLocator;
+use std::collections::{HashMap, VecDeque};
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 struct LeaseLocKey {
     spc_oid: u32,
     db_oid: u32,
     rel_number: u32,
 }
-
 impl From<RelFileLocator> for LeaseLocKey {
     fn from(l: RelFileLocator) -> Self {
         Self {
@@ -35,7 +26,6 @@ impl From<RelFileLocator> for LeaseLocKey {
         }
     }
 }
-
 struct VmLease {
     loc: RelFileLocator,
     relid: u32,
@@ -47,7 +37,6 @@ struct VmLease {
     stale: bool,
     lo: u64,
 }
-
 struct VmLeaseState {
     map: HashMap<LeaseLocKey, VmLease>,
     lru: VecDeque<LeaseLocKey>,
@@ -58,7 +47,6 @@ struct VmLeaseState {
     woken_epoch: u64,
     woken: LeaseLocKey,
 }
-
 impl VmLeaseState {
     fn new() -> Self {
         Self {
@@ -76,13 +64,11 @@ impl VmLeaseState {
             },
         }
     }
-
     fn remove_deque(q: &mut VecDeque<LeaseLocKey>, k: LeaseLocKey) {
         if let Some(pos) = q.iter().position(|&x| x == k) {
             q.remove(pos);
         }
     }
-
     fn set_idle(&mut self, k: LeaseLocKey, idle: bool) {
         let Some(l) = self.map.get_mut(&k) else {
             return;
@@ -99,7 +85,6 @@ impl VmLeaseState {
             Self::remove_deque(&mut self.idle_queue, k);
         }
     }
-
     fn drop_entry(&mut self, k: LeaseLocKey) -> Option<VmLease> {
         let l = self.map.remove(&k)?;
         if l.idle {
@@ -113,11 +98,9 @@ impl VmLeaseState {
         Some(l)
     }
 }
-
 thread_local! {
     static VM_LEASES: RefCell<VmLeaseState> = RefCell::new(VmLeaseState::new());
 }
-
 use crate::table::leaf::vm::{
     vml_cx_drop as sift_pg_vml_cx_drop, vml_ensure_hooks_try as sift_pg_vml_ensure_hooks_try,
     vml_inval_hits as sift_pg_vml_inval_hits, vml_is_active as sift_pg_vml_is_active,
@@ -128,13 +111,11 @@ use crate::table::leaf::vm::{
     vml_store_clear_pool as sift_pg_vml_store_clear_pool,
     vml_store_next_vblock as sift_pg_vml_store_next_vblock,
 };
-
 #[inline]
 fn sync_idle() {
     let n = VM_LEASES.with(|cell| cell.borrow().idle_count);
     sift_tbl_vm_idle_leases.store(n, Ordering::Relaxed);
 }
-
 fn release_shm(l: &VmLease) {
     if l.slot >= 0 {
         sift_shm_tid_lease_release(l.slot, l.seq);
@@ -143,7 +124,6 @@ fn release_shm(l: &VmLease) {
         let _ = sift_shm_tid_unleased(&l.loc, -1);
     }
 }
-
 fn drain_lease_queue(use_idle: bool) -> Vec<VmLease> {
     VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -155,11 +135,6 @@ fn drain_lease_queue(use_idle: bool) -> Vec<VmLease> {
         keys.into_iter().filter_map(|k| st.drop_entry(k)).collect()
     })
 }
-
-/// Computes `sift_tbl_vm_fractions` math without touching PG meta.
-///
-/// # Safety
-/// `allvisible`, `allfrozen`, and `allvisfrac` must be valid.
 pub unsafe fn sift_rs_vm_fractions(
     nblocks: u32,
     total_vblocks: u64,
@@ -169,7 +144,6 @@ pub unsafe fn sift_rs_vm_fractions(
     allfrozen: *mut u32,
     allvisfrac: *mut f64,
 ) {
-    // SAFETY: caller passes valid output pointers.
     unsafe {
         *allvisible = 0;
         *allfrozen = 0;
@@ -177,8 +151,7 @@ pub unsafe fn sift_rs_vm_fractions(
         if total_vblocks == 0 {
             return;
         }
-        let total = total_vblocks as f64;
-        let vis = f64::from(visible_vblocks);
+        let (total, vis) = (total_vblocks as f64, f64::from(visible_vblocks));
         let frz = f64::from(frozen_vblocks);
         let frac = (vis / total).min(1.0);
         *allvisfrac = frac;
@@ -186,29 +159,17 @@ pub unsafe fn sift_rs_vm_fractions(
         *allfrozen = (f64::from(nblocks) * (frz / total).min(frac)).round_ties_even() as u32;
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_active`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_tbl_vm_active(rel: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: reads `sift_vm_rmgr_active`, persistence, and recovery state.
     unsafe { sift_pg_vml_is_active(rel) }
 }
-
-/// Exit hook callback for VM leases.
 pub extern "C" fn sift_tbl_vm_lease_exit_cb() {
     for l in &drain_lease_queue(false) {
         release_shm(l);
     }
-    // SAFETY: drops VM lease memory context if allocated.
     unsafe { sift_pg_vml_cx_drop() };
     sync_idle();
 }
-
-/// XactCallback entrypoint for VM leases.
 pub extern "C" fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
             return;
@@ -243,17 +204,15 @@ pub extern "C" fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
         sync_idle();
     }
 }
-
-/// Relcache invalidation callback for VM leases.
 pub extern "C" fn sift_tbl_vm_lease_inval_cb(hashvalue: u32) {
     VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         let keys: Vec<LeaseLocKey> = st.lru.iter().copied().collect();
         for k in keys {
-            let mark = st.map.get(&k).is_some_and(|l| {
-                // SAFETY: pure relhash comparison.
-                !l.stale && sift_pg_vml_inval_hits(l.relhash, hashvalue)
-            });
+            let mark = st
+                .map
+                .get(&k)
+                .is_some_and(|l| !l.stale && sift_pg_vml_inval_hits(l.relhash, hashvalue));
             if mark {
                 if let Some(l) = st.map.get_mut(&k) {
                     l.stale = true;
@@ -263,10 +222,7 @@ pub extern "C" fn sift_tbl_vm_lease_inval_cb(hashvalue: u32) {
         }
     });
 }
-
-/// Cache eviction callback for VM leases.
 pub extern "C" fn sift_tbl_vm_lease_evict_cb() {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         for l in &drain_lease_queue(true) {
             sift_pg_vml_reset_run(l.relid, &l.loc);
@@ -276,20 +232,13 @@ pub extern "C" fn sift_tbl_vm_lease_evict_cb() {
         sync_idle();
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_lease_wake`.
-///
-/// # Safety
-/// `rel` and `store` must be valid pointers.
 pub unsafe fn sift_tbl_vm_lease_wake(
     rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut loc = RelFileLocator::default();
-        let mut relid = 0u32;
-        let mut relhash = 0u32;
+        let (mut relid, mut relhash) = (0u32, 0u32);
         let next_vblock = {
             sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash);
             sift_pg_vml_store_next_vblock(store)
@@ -306,8 +255,7 @@ pub unsafe fn sift_tbl_vm_lease_wake(
             if !l.idle {
                 return None;
             }
-            let slot = l.slot;
-            let seq = l.seq;
+            let (slot, seq) = (l.slot, l.seq);
             st.set_idle(k, false);
             Some((slot, seq))
         });
@@ -333,13 +281,7 @@ pub unsafe fn sift_tbl_vm_lease_wake(
         sync_idle();
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_lease_open`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
             sift_xact_touch();
@@ -373,8 +315,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
                 }
             }
             let mut loc = RelFileLocator::default();
-            let mut relid = 0u32;
-            let mut relhash = 0u32;
+            let (mut relid, mut relhash) = (0u32, 0u32);
             sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash);
             let k = LeaseLocKey::from(loc);
             let evicted = VM_LEASES.with(|cell| {
@@ -428,16 +369,9 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_lease_set`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_tbl_vm_lease_set(rel: *mut sift_abi::HostRel, lo: u64) {
     let mut loc = RelFileLocator::default();
-    let mut relid = 0u32;
-    let mut relhash = 0u32;
-    // SAFETY: reads relation locator.
+    let (mut relid, mut relhash) = (0u32, 0u32);
     unsafe { sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash) };
     let k = LeaseLocKey::from(loc);
     let slot = VM_LEASES.with(|cell| {
@@ -456,27 +390,15 @@ pub unsafe fn sift_tbl_vm_lease_set(rel: *mut sift_abi::HostRel, lo: u64) {
         sift_shm_tid_lease_set(s, lo);
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_lease_release`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
 pub unsafe fn sift_tbl_vm_lease_release(rel: *mut sift_abi::HostRel) {
     let mut loc = RelFileLocator::default();
-    let mut relid = 0u32;
-    let mut relhash = 0u32;
-    // SAFETY: reads relation locator.
+    let (mut relid, mut relhash) = (0u32, 0u32);
     unsafe { sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash) };
     if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(LeaseLocKey::from(loc))) {
         release_shm(&l);
     }
     sync_idle();
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vm_fractions`.
-///
-/// # Safety
-/// `rel` and output pointers must be valid.
 pub unsafe fn sift_tbl_vm_fractions(
     rel: *mut sift_abi::HostRel,
     nblocks: u32,
@@ -484,16 +406,12 @@ pub unsafe fn sift_tbl_vm_fractions(
     allfrozen: *mut u32,
     allvisfrac: *mut f64,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
             *allvisible = 0;
             *allfrozen = 0;
             *allvisfrac = 0.0;
-            let mut active = false;
-            let mut total = 0u64;
-            let mut vis = 0u32;
-            let mut frz = 0u32;
+            let (mut active, mut total, mut vis, mut frz) = (false, 0u64, 0u32, 0u32);
             { sift_pg_vml_meta_counts_try(rel, &mut active, &mut total, &mut vis, &mut frz) }?;
             if active {
                 sift_rs_vm_fractions(nblocks, total, vis, frz, allvisible, allfrozen, allvisfrac);

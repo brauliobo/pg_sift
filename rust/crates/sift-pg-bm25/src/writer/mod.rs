@@ -1,25 +1,15 @@
-//! Portable Rust replacement for `src/bm25/writer.c` (deleted).
-//!
-//! Writes immutable BM25 segments (DOCMAP, INCLUDE attributes, field lengths,
-//! postings, dictionary, LIVE/LIVE2 pages, header, and directory entry) across
-//! PostgreSQL, SQLite, and MariaDB with zero `longjmp` across Rust frames.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use crate::SiftTermInfo;
-
 use super::seg_abi::{
     CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, CSiftSegHeaderData, CSiftSpoolPool,
     SIFT_ATTR_MAXCOLS, SIFT_MAX_TERM_BYTES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEGFMT_F21,
 };
-
+use crate::SiftTermInfo;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
 mod attrs;
 mod docs;
 mod sb;
 mod terms;
-
 pub use docs::{
     sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin,
     sift_rs_r3_segw_captured_attrs, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish_docs,
@@ -30,9 +20,7 @@ pub use terms::{
     sift_rs_r3_segw_begin_term, sift_rs_r3_segw_end_term, sift_rs_r3_segw_finish,
     sift_rs_r3_segw_range_entry, sift_rs_r3_segw_receive_term,
 };
-
 pub(super) const OFFMASK_BYTES: usize = SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * size_of::<u64>();
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CSiftAttrInput {
@@ -41,8 +29,6 @@ pub(super) struct CSiftAttrInput {
     pub(super) hi: i64,
     pub(super) unknown: bool,
 }
-
-/// Opaque segment writer struct (replaces `struct SiftSegmentWriter` of `src/bm25/writer.c`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftSegmentWriter {
@@ -99,62 +85,33 @@ pub struct CSiftSegmentWriter {
     pub(super) external_fst: bool,
     pub(super) hdr: CSiftSegHeaderData,
 }
-
 /* ---- Direct C-ABI exports (infallible) ---- */
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_segw_track(
     w: *mut CSiftSegmentWriter,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller provides valid `w`.
     unsafe {
         (*w).progress = progress;
         (*w).progress_arg = arg;
     }
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_segw_spool(w: *mut CSiftSegmentWriter, term_bytes: usize) {
-    // SAFETY: caller provides valid `w`.
     unsafe { (*w).spool_bytes = term_bytes };
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_segw_use_arena(w: *mut CSiftSegmentWriter, arena: *mut c_void) {
-    // SAFETY: caller provides valid `w`.
     unsafe { (*w).arena = arena };
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_segw_score_ref(w: *const CSiftSegmentWriter) -> CSiftScoreRef {
-    // SAFETY: caller provides valid `w`.
     unsafe { score_ref_of(&*w) }
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_segw_range_terms(w: *const CSiftSegmentWriter) -> u64 {
-    // SAFETY: caller provides valid `w`.
     unsafe { (*w).nterms }
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_segw_range_postings(w: *const CSiftSegmentWriter) -> u64 {
-    // SAFETY: caller provides valid `w`.
     unsafe { (*w).postings }
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_segw_external_fst(w: *mut CSiftSegmentWriter) {
-    // SAFETY: caller provides valid `w`.
     unsafe {
         if (*w).fmt >= SIFT_SEGFMT_F21 {
             (*w).external_fst = true;

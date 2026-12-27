@@ -1,13 +1,7 @@
-//! Direct C-ABI entrypoints for `SiftDictWriter`, `SiftDict`, `SiftDictIter`,
-//! and `SiftTermMatcher` (replaces `src/bm25/bridge/dict.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::SiftTermInfo;
 use crate::c::sift_host_limit_get;
+use crate::consts::{SIFT_FST_MAGIC, SIFT_FST_VERSION};
+pub(super) use crate::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY, SQ_REGEX};
 use crate::dict_driver::{
     RsDictIter, RsDictReader, RsDictWriter, RsTermMatcher, SiftDictReadOps, SiftDictWriteOps,
     sift_rs_di_drop, sift_rs_dr_drop, sift_rs_dw_add, sift_rs_dw_drop, sift_rs_dw_finish,
@@ -27,23 +21,17 @@ use crate::seg_abi::{
     seg_sr_unlock, seg_sw_tell, seg_sw_write_spool,
 };
 use crate::{SiftFst, SiftQNode};
-
-use crate::consts::{SIFT_FST_MAGIC, SIFT_FST_VERSION};
-pub(super) use crate::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY, SQ_REGEX};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_DICT_BLOCK_MAX_BYTES: i64 = 65535;
-
-/// C-ABI callback matching `SiftDictVisit` in `src/bm25/dict/dict.h`.
 pub type SiftDictVisitFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *const SiftTermInfo) -> bool>;
-/// C-ABI callback matching `SiftDictSkip` in `src/bm25/dict/dict.h`.
 pub type SiftDictSkipFn = Option<
     unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut *const c_char, *mut c_int) -> bool,
 >;
-/// C-ABI callback matching `SiftDictSample` in `src/bm25/dict/dict.h`.
 pub type SiftDictSampleFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u64, u64)>;
-
-/// Opaque `SiftDictWriter`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDictWriter {
@@ -58,8 +46,6 @@ pub struct CSiftDictWriter {
     pub rs: *mut RsDictWriter,
     pub drop_handle: *mut c_void,
 }
-
-/// Opaque `SiftDict`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDict {
@@ -68,8 +54,6 @@ pub struct CSiftDict {
     pub fst: *mut SiftFst,
     pub rs: *mut RsDictReader,
 }
-
-/// Opaque `SiftDictIter`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDictIter {
@@ -77,64 +61,46 @@ pub struct CSiftDictIter {
     pub rs: *mut RsDictIter,
     pub drop_handle: *mut c_void,
 }
-
-/// Opaque `SiftTermMatcher`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTermMatcher {
     pub leaf: *const SiftQNode,
     pub rs: *mut RsTermMatcher,
 }
-
 use crate::dispatch::io::pg_dict_max;
-pub(super) use crate::dispatch::rs_drop_handle_now;
-pub(super) use crate::dispatch::rs_register_drop_handle;
-pub(super) use crate::dispatch::sift_bm25_host_dict_sample_try;
-pub(super) use crate::dispatch::sift_bm25_host_dict_skip_try;
-pub(super) use crate::dispatch::sift_bm25_host_dict_visit_try;
-pub(super) use crate::dispatch::sift_bm25_host_matcher_raw_pfx;
 pub(super) use crate::dispatch::stats::pg_dict_stat;
-
+pub(super) use crate::dispatch::{
+    rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_dict_sample_try,
+    sift_bm25_host_dict_skip_try, sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
+};
 unsafe extern "C" fn dw_drop_void(p: *mut c_void) {
-    // SAFETY: `p` was created by `sift_rs_dw_new`.
     unsafe { sift_rs_dw_drop(p.cast::<RsDictWriter>()) };
 }
-
 pub(super) unsafe extern "C" fn dr_drop_void(p: *mut c_void) {
-    // SAFETY: `p` was created by `sift_rs_dr_open`.
     unsafe { sift_rs_dr_drop(p.cast::<RsDictReader>()) };
 }
-
 pub(super) unsafe extern "C" fn di_drop_void(p: *mut c_void) {
-    // SAFETY: `p` was created by `sift_rs_di_open`.
     unsafe { sift_rs_di_drop(p.cast::<RsDictIter>()) };
 }
-
 pub(super) unsafe extern "C" fn tm_drop_void(p: *mut c_void) {
-    // SAFETY: `p` was created by `sift_rs_tm_new`.
     unsafe { sift_rs_tm_drop(p.cast::<RsTermMatcher>()) };
 }
-
 unsafe extern "C" fn dw_write_dict_cb(
     ctx: *mut c_void,
     data: *const u8,
     len: usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ctx` is a valid `CSiftDictWriter`.
     unsafe { pg_spool_write((*ctx.cast::<CSiftDictWriter>()).spool, data.cast(), len, eb) }
 }
-
 unsafe extern "C" fn dw_write_idx_cb(
     ctx: *mut c_void,
     data: *const u8,
     len: usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ctx` is a valid `CSiftDictWriter`.
     unsafe { pg_spool_write((*ctx.cast::<CSiftDictWriter>()).idx, data.cast(), len, eb) }
 }
-
 unsafe extern "C" fn dw_fst_add_cb(
     ctx: *mut c_void,
     term: *const c_char,
@@ -143,7 +109,6 @@ unsafe extern "C" fn dw_fst_add_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let w = ctx.cast::<CSiftDictWriter>();
-    // SAFETY: `w` is valid; directly calls Rust FST builder without C bounce.
     unsafe {
         if (*w).fst.is_null() {
             return SiftStatus::Ok;
@@ -151,13 +116,11 @@ unsafe extern "C" fn dw_fst_add_cb(
         fst_builder_add_status((*w).fst, term, len, blk, eb)
     }
 }
-
 static DW_OPS: SiftDictWriteOps = SiftDictWriteOps {
     write_dict: Some(dw_write_dict_cb),
     write_idx: Some(dw_write_idx_cb),
     fst_add: Some(dw_fst_add_cb),
 };
-
 unsafe extern "C" fn dr_read_cb(
     ctx: *mut c_void,
     off: u64,
@@ -165,27 +128,20 @@ unsafe extern "C" fn dr_read_cb(
     len: usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ctx` is a valid `CSiftStreamReader`.
     unsafe { seg_sr_read(ctx.cast::<CSiftStreamReader>(), off, len, dst.cast(), eb) }
 }
-
 unsafe extern "C" fn dr_unlock_cb(ctx: *mut c_void) {
-    // SAFETY: `ctx` is a valid `CSiftStreamReader`.
     unsafe { seg_sr_unlock(ctx.cast::<CSiftStreamReader>()) };
 }
-
 unsafe extern "C" fn dr_on_probe_cb() {
     pg_dict_stat(0, 1);
 }
-
 unsafe extern "C" fn dr_on_scan_block_cb() {
     pg_dict_stat(1, 1);
 }
-
 unsafe extern "C" fn dr_on_fst_bytes_cb(n: u64) {
     pg_dict_stat(2, n);
 }
-
 pub(super) static DR_OPS: SiftDictReadOps = SiftDictReadOps {
     read_stream: Some(dr_read_cb),
     unlock_stream: Some(dr_unlock_cb),
@@ -194,20 +150,16 @@ pub(super) static DR_OPS: SiftDictReadOps = SiftDictReadOps {
     on_scan_block: Some(dr_on_scan_block_cb),
     on_fst_bytes: Some(dr_on_fst_bytes_cb),
 };
-
 #[inline]
 fn dict_block_bytes_limit() -> u32 {
-    // SAFETY: static limit lookup.
     unsafe { sift_host_limit_get(c"dict_block_bytes".as_ptr(), SIFT_DICT_BLOCK_MAX_BYTES) as u32 }
 }
-
 unsafe fn alloc_dict_spool(
     pool: *mut c_void,
     arena: *mut c_void,
     out: *mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to spool pool or shared arena.
     unsafe {
         if !arena.is_null() {
             seg_spool_shared(arena, out, eb)
@@ -216,7 +168,6 @@ unsafe fn alloc_dict_spool(
         }
     }
 }
-
 pub(crate) unsafe fn dict_writer_begin_status(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     packed: bool,
@@ -227,13 +178,11 @@ pub(crate) unsafe fn dict_writer_begin_status(
     out: *mut *mut CSiftDictWriter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = match host_alloc_typed::<CSiftDictWriter>(pg_mcxt_current(), 1, true, false, eb) {
             Ok(p) => p,
             Err(st) => return st,
         };
-
         (*w).sw = sw;
         (*w).fmt64 = fmt64;
         (*w).pool = pool;
@@ -263,11 +212,9 @@ pub(crate) unsafe fn dict_writer_begin_status(
         (*w).rs = sift_rs_dw_new(packed, pos2, fmt64, seg_sw_tell(sw));
         (*w).drop_handle = rs_register_drop_handle(pg_mcxt_current(), (*w).rs.cast(), dw_drop_void);
         *out = w;
-
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn dict_add_status(
     w: *mut CSiftDictWriter,
     term: *const c_char,
@@ -275,7 +222,6 @@ pub(crate) unsafe fn dict_add_status(
     info: *const SiftTermInfo,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: adds one term entry via Rust dict driver.
     unsafe {
         crate::guard::run_ffi(eb, || {
             sift_rs_dw_add(
@@ -291,13 +237,7 @@ pub(crate) unsafe fn dict_add_status(
         })
     }
 }
-
-/// Disables internal FST builder when an external FST spool will be adopted (`sift_dict_writer_external_fst`).
-///
-/// # Safety
-/// `w` must be valid.
 pub(crate) unsafe fn sift_dict_writer_external_fst(w: *mut CSiftDictWriter) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let st = if (*w).fst.is_null() || sift_rs_dw_nterms((*w).rs) != 0 {
@@ -314,23 +254,16 @@ pub(crate) unsafe fn sift_dict_writer_external_fst(w: *mut CSiftDictWriter) {
         check_r3(st, &eb);
     }
 }
-
-/// Adopts an externally built FST spool (`sift_dict_writer_adopt_fst`).
-///
-/// # Safety
-/// `w` and `sp` must be valid.
 pub(crate) unsafe fn sift_dict_writer_adopt_fst(
     w: *mut CSiftDictWriter,
     sp: *mut c_void,
     estimate: u64,
 ) {
-    // SAFETY: `w` is valid.
     unsafe {
         (*w).fst_spool = sp;
         (*w).fst_estimate = estimate;
     }
 }
-
 pub(crate) unsafe fn dict_writer_finish_status(
     w: *mut CSiftDictWriter,
     hdr: *mut CSiftSegHeaderData,
@@ -342,7 +275,6 @@ pub(crate) unsafe fn dict_writer_finish_status(
     let mut idx_len: u64 = 0;
     let mut root_ptr = ptr::null();
     let mut root_n: u32 = 0;
-    // SAFETY: finishes dict writer and streams dict/dictidx/dictroot/FST to `w->sw`.
     unsafe {
         crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_dw_finish(
             (*w).rs,
@@ -396,7 +328,6 @@ pub(crate) unsafe fn dict_writer_finish_status(
             } else if !(*w).fst.is_null() && sift_fst_builder_bytes((*w).fst) <= dict_len {
                 let fb = (*w).fst;
                 (*w).fst = ptr::null_mut();
-                // Seal and flush FST directly via status helpers.
                 crate::fst::sift_rs_fst_builder_seal((*fb).rs);
                 let st4 = crate::fst_api::fst_flush_chunk_status(fb, eb);
                 let payload_len = crate::fst::sift_rs_fst_builder_written((*fb).rs);

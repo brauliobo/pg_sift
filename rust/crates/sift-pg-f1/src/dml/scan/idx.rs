@@ -1,21 +1,7 @@
-//! Format 1 table bitmap scan, index delete, analyze block, index build range scan,
-//! and tuple fetch/validity/snapshot callbacks (split from `f1_scan_exec.rs` / `f1_scan_io.rs`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_host::SiftError;
-use sift_table_f1::scan_engine::INVALID_BLOCK_NUMBER;
-
 use crate::dml::c_prims::{ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, wr_at};
-use crate::dml::core::fetch_lazy_rs;
-use crate::dml::core::fetch_tuple_rs;
-use crate::dml::core::free_row_rs;
-use crate::dml::core::nvblocks_rs;
-use crate::dml::core::refresh_rs;
-use crate::dml::core::store_tuple_free_rs;
+use crate::dml::core::{
+    fetch_lazy_rs, fetch_tuple_rs, free_row_rs, nvblocks_rs, refresh_rs, store_tuple_free_rs,
+};
 use crate::dml::core_orch::{tbl_rel_impl, zero_row_ver};
 use crate::dml::fetch::{
     sift_rs_f1_build_chain, sift_rs_f1_index_delete_tuples, sift_rs_f1_scan_analyze_blk,
@@ -23,12 +9,10 @@ use crate::dml::fetch::{
 use crate::dml::gscan_exec::{GscanState, gscan_want_rs};
 use crate::dml::leaf::{Q_F1_GUC_VAL, SIFT_TBL_MAX_OFF, key_tid};
 use crate::dml::mvcc::sift_tbl_visible;
-use crate::dml::scan::exec::F1BuildCtxRs;
-use crate::dml::scan::exec::F1FetchCtxRs;
-use crate::dml::scan::exec::fetch_visible_rs;
-use crate::dml::scan::exec::scan_store_rs;
-use crate::dml::scan::exec::sift_tbl_scan_begin;
-use crate::dml::scan::exec::sift_tbl_scan_end;
+use crate::dml::scan::exec::{
+    F1BuildCtxRs, F1FetchCtxRs, fetch_visible_rs, scan_store_rs, sift_tbl_scan_begin,
+    sift_tbl_scan_end,
+};
 use crate::dml::scan::reader::sift_rs_f1_build_verdict;
 use crate::dml::scan::{
     CF1IndexDelItem, sift_rs_f1_scan_bitmap_emit, sift_rs_f1_scan_bitmap_page,
@@ -39,7 +23,12 @@ use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::table::common::tbl_pg_val;
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use crate::tomb::entry::sift_tomb_sync;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use sift_table_f1::scan_engine::INVALID_BLOCK_NUMBER;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
     rel: *mut sift_abi::HostRel,
@@ -74,7 +63,6 @@ pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_tuple_tid_valid(
     scan: *mut c_void,
@@ -90,7 +78,6 @@ pub unsafe extern "C" fn sift_tbl_tuple_tid_valid(
         tbl_pg_val(rel, || Ok(u64::from(ip.block()) < nvblocks_rs(rel)?))
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
     rel: *mut sift_abi::HostRel,
@@ -115,7 +102,6 @@ pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
     scan: *mut c_void,
@@ -175,7 +161,6 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_index_delete_tuples(
     rel: *mut sift_abi::HostRel,
@@ -231,7 +216,6 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
     scan: *mut c_void,
@@ -249,7 +233,6 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_index_build_range_scan(

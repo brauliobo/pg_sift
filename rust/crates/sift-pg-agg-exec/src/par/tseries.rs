@@ -1,36 +1,24 @@
-//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/tseries.c` (202 LOC).
-//!
-//! Thin FFI boundary delegating window masking, validity bitmaps, selection extraction,
-//! and null-aware/non-null batch packing to `#![forbid(unsafe_code)]`
-//! `sift_agg_exec::tseries_fast`.
-
+use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
+use crate::consts::SIFT_ARENA_ALIGN;
+use crate::group::cmp::CSiftArena;
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::plan::consts::SDB_OK;
+use crate::win::datebin::sift_datebin_batch;
+use crate::win::tseries::CSiftDateBin;
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
-use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
-
+use core::{ptr, slice};
 use sift_agg_exec::tseries_fast::{
     TSeriesPackErr, tseries_extract_sel, tseries_pack_key_nonnull, tseries_pack_null_aware,
     tseries_pack_sum_nonnull, tseries_valid_from_isnull, tseries_window_mask,
 };
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::win::datebin::sift_datebin_batch;
-use crate::win::tseries::CSiftDateBin;
-
-use crate::group::cmp::CSiftArena;
-
-use crate::consts::SIFT_ARENA_ALIGN;
-use crate::shared::plan::consts::SDB_OK;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_ERR_ARENA_FULL;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_ERR_SERIAL;
 use sift_pg_base::abi::consts::SIFT_VEC_PAD;
-
+use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 /// C-ABI mirror of `SiftTsKey` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -39,7 +27,6 @@ pub struct CSiftTsKey {
     pub binned: bool,
     pub bin: CSiftDateBin,
 }
-
 /// C-ABI mirror of `SiftTsShape` prefix (`src/agg/par/ffi.h`, `nk`/`key`/`nsum`/`sum_at`/`ncount`/`count_at`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,7 +38,6 @@ pub struct CSiftTsShape {
     pub ncount: c_int,
     pub count_at: [c_int; 64],
 }
-
 /// C-ABI mirror of `SiftParCol` (`src/agg/par/ffi.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -59,9 +45,7 @@ pub struct CSiftParCol {
     pub v: *const i64,
     pub isnull: *const bool,
 }
-
 pub use crate::par::group::CSiftParGroupBatch;
-
 /// C-ABI mirror of `SiftErr` (`src/core/sift.h`, size 120).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -72,10 +56,8 @@ pub struct CSiftErr {
     pub hint: *const c_char,
     pub msg: [c_char; 96],
 }
-
 #[inline]
 unsafe fn arena_full(a: &CSiftArena, err: *mut CSiftErr) -> bool {
-    // SAFETY: `sift_err_fill` copies the NUL-terminated message into `err`.
     unsafe {
         sift_err_fill(
             err.cast(),
@@ -87,14 +69,11 @@ unsafe fn arena_full(a: &CSiftArena, err: *mut CSiftErr) -> bool {
     }
     false
 }
-
 #[inline]
 unsafe fn serial_err(err: *mut CSiftErr, msg: &CStr) -> bool {
-    // SAFETY: `sift_err_fill` copies `msg` into `err`.
     unsafe { sift_err_fill(err.cast(), SIFT_ERR_SERIAL, 0, 0, msg.as_ptr()) };
     false
 }
-
 unsafe fn bin_column(
     k: &CSiftTsKey,
     c: &CSiftParCol,
@@ -103,7 +82,6 @@ unsafe fn bin_column(
     a: &mut CSiftArena,
     err: *mut CSiftErr,
 ) -> *const i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bs_p = a
             .alloc(size_of::<CSiftBatchSel>(), SIFT_ARENA_ALIGN, false)
@@ -168,21 +146,14 @@ unsafe fn bin_column(
         bins_p
     }
 }
-
 #[inline]
 fn col_isnull_slice<'a>(c: &CSiftParCol, n: usize) -> &'a [bool] {
     if n == 0 || c.isnull.is_null() {
         &[]
     } else {
-        // SAFETY: `c.isnull` has `n` readable bools.
         unsafe { slice::from_raw_parts(c.isnull, n) }
     }
 }
-
-/// Prepares a time-series batch for parallel worker aggregation (`sift_tseries_batch`).
-///
-/// # Safety
-/// All pointer arguments must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tseries_batch(
     sh: *const CSiftTsShape,
@@ -194,7 +165,6 @@ pub unsafe extern "C" fn sift_tseries_batch(
     err: *mut CSiftErr,
     out: *mut CSiftParGroupBatch,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n_usize = n.max(0) as usize;
         let nact_usize = nact as usize;
@@ -208,13 +178,14 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 slice::from_raw_parts(active, words)
             },
         );
-        let nk = shape.nk as usize;
-        let nsum = shape.nsum as usize;
-        let ncount = shape.ncount as usize;
+        let (nk, nsum, ncount) = (
+            shape.nk as usize,
+            shape.nsum as usize,
+            shape.ncount as usize,
+        );
         let mut bins = [ptr::null::<i64>(); 32];
         let mut key = [ptr::null_mut::<u64>(); 32];
         let mut sum = [ptr::null_mut::<u64>(); 64];
-
         for j in 0..nk {
             key[j] = arena
                 .alloc(nact_usize * size_of::<u64>(), 8, false)
@@ -245,7 +216,6 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 return arena_full(arena, err);
             }
         }
-
         let any_null = (0..nk).any(|j| {
             col_isnull_slice(&*col.add(shape.key[j].at as usize), n_usize).contains(&true)
         }) || (0..nsum).any(|m| {
@@ -253,7 +223,6 @@ pub unsafe extern "C" fn sift_tseries_batch(
         }) || (0..ncount).any(|c| {
             col_isnull_slice(&*col.add(shape.count_at[c] as usize), n_usize).contains(&true)
         });
-
         if any_null {
             let res = {
                 let mut count_nulls = [&[][..]; 64];
@@ -338,7 +307,6 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 }
             }
         }
-
         (*out).n = nact;
         for (dst, &src_p) in (*out).key.iter_mut().zip(key.iter()).take(nk) {
             *dst = src_p.cast_const();
@@ -346,11 +314,9 @@ pub unsafe extern "C" fn sift_tseries_batch(
         for (dst, &src_p) in (*out).arg.iter_mut().zip(sum.iter()).take(nsum) {
             *dst = src_p.cast_const();
         }
-
         true
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftDateBin>() == 24);
     assert!(size_of::<CSiftTsKey>() == 32);

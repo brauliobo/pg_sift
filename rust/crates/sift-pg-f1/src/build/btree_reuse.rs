@@ -1,44 +1,27 @@
-use crate::abi::pg_req::{RootMemory, RootPredicate};
-use crate::leaf::pg;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-#[cfg(feature = "testing")]
-use core::sync::atomic::Ordering;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostMemCtx, HostRel, PgIndexInfo, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+use crate::abi::bm::SIFT_ESET_ROWS;
 use crate::abi::bm::SiftMemTrackerC;
-
+use crate::abi::consts::{SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR};
+use crate::abi::pg_req::{RootMemory, RootPredicate};
 use crate::amscan::pg::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::choose::sift_rs_bld_new_layout_refusal;
 use crate::build::open_orch::sift_rs_colb_spill_leaf_of;
 use crate::build::orch::sift_rs_colb_old_check_segs;
-use crate::build::pg::btree::BtPlan;
-use crate::build::pg::btree::BtPricing;
-use crate::build::pg::btree::colb_btree_best;
-use crate::build::pg::btree::colb_btree_build_par;
-use crate::build::pg::btree::colb_btree_candidates;
-use crate::build::pg::btree::colb_seq_us;
+use crate::build::pg::btree::{
+    BtPlan, BtPricing, colb_btree_best, colb_btree_build_par, colb_btree_candidates, colb_seq_us,
+};
 use crate::build::pg::choices_par::col_final_name_impl;
-use crate::build::pg::ops::SIFT_WRITE_SHARED;
-use crate::build::pg::ops::build_env_info;
-use crate::build::pg::ops::col_rel_info;
-use crate::build::pg::ops::pg_mem_assert_within;
-use crate::build::pg::ops::pg_mem_budget;
-use crate::build::pg::ops::pg_mem_init_sub;
-use crate::build::pg::ops::pg_rel_nblocks;
-use crate::build::pg::ops::pg_wt_begin;
-use crate::build::pg::ops::pg_wt_finish;
+use crate::build::pg::ops::{
+    SIFT_WRITE_SHARED, build_env_info, col_rel_info, pg_mem_assert_within, pg_mem_budget,
+    pg_mem_init_sub, pg_rel_nblocks, pg_wt_begin, pg_wt_finish,
+};
 use crate::build::pg::spill::colb_spill_fits;
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::spill_orch::sift_rs_colb_old_build_bufs;
 use crate::build::{COLB_BTREE, COLB_OLD};
-
 use crate::core::SiftColBatchC;
 use crate::host::sift_index_quarantined;
+use crate::leaf::pg;
 use crate::root::pg_callbacks::{
     cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, mcxt_delete, mcxt_switch,
     pg_notice, pstrdup, rel_meta_info, xid_op,
@@ -46,18 +29,20 @@ use crate::root::pg_callbacks::{
 use crate::seg_write::types::sift_colw_entry_leaves;
 use crate::store::eng::sift_colk_run_rows;
 use crate::table::col::api::SiftColSchema;
-
-use crate::abi::bm::SIFT_ESET_ROWS;
-use crate::abi::consts::{SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::Ordering;
+use sift_abi::{HostMemCtx, HostRel, PgIndexInfo, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg_leaf;
 const SIFT_COL_BTREE_WORKERS: i32 = 15;
-
 struct ClsVer {
     self_tid: u64,
     next_tid: u64,
     file: u32,
     space: u32,
 }
-
 pub(crate) unsafe fn btree_old_pgclass_cb(
     ctx: *mut c_void,
     file: u32,
@@ -73,7 +58,6 @@ pub(crate) unsafe fn btree_old_pgclass_cb(
         space,
     });
 }
-
 struct ColOld {
     view: *mut c_void,
     in_segs: Vec<SiftSegEntry>,
@@ -82,45 +66,44 @@ struct ColOld {
     rows: u64,
     blocks: u32,
 }
-
 unsafe fn replaced_locator(index: *mut HostRel) -> Result<Option<(u32, u32, u32)>, SiftError> {
-    let mut vers: Vec<ClsVer> = Vec::new();
-    let r = unsafe {
-        pg::reindex_is_processing_index(index.cast(), true, ptr::from_mut(&mut vers).cast())
-    }?;
-    let (my_spc, my_db) = (r.1, r.2);
-    let im = unsafe { rel_meta_info(index)? };
-    let mut cur_idx = match vers.iter().position(|v| v.self_tid == v.next_tid) {
-        Some(i) if vers[i].file == im.relnum => i,
-        _ => {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "sift: no current pg_class row names the file of index {}",
-                    im.oid
-                ),
-            });
-        }
-    };
-    let prev_idx = loop {
-        let cur_self = vers[cur_idx].self_tid;
-        let found = vers
-            .iter()
-            .position(|v| v.next_tid == cur_self && v.self_tid != cur_self);
-        match found {
-            Some(pi) if vers[pi].file == vers[cur_idx].file => cur_idx = pi,
-            other => break other,
-        }
-    };
-    Ok(prev_idx.map(|pi| {
-        let spc = if vers[pi].space != 0 {
-            vers[pi].space
-        } else {
-            my_spc
+    unsafe {
+        let mut vers: Vec<ClsVer> = Vec::new();
+        let r =
+            (pg::reindex_is_processing_index(index.cast(), true, ptr::from_mut(&mut vers).cast()))?;
+        let (my_spc, my_db) = (r.1, r.2);
+        let im = rel_meta_info(index)?;
+        let mut cur_idx = match vers.iter().position(|v| v.self_tid == v.next_tid) {
+            Some(i) if vers[i].file == im.relnum => i,
+            _ => {
+                return Err(SiftError::Invariant {
+                    msg: format!(
+                        "sift: no current pg_class row names the file of index {}",
+                        im.oid
+                    ),
+                });
+            }
         };
-        (spc, my_db, vers[pi].file)
-    }))
+        let prev_idx = loop {
+            let cur_self = vers[cur_idx].self_tid;
+            let found = vers
+                .iter()
+                .position(|v| v.next_tid == cur_self && v.self_tid != cur_self);
+            match found {
+                Some(pi) if vers[pi].file == vers[cur_idx].file => cur_idx = pi,
+                other => break other,
+            }
+        };
+        Ok(prev_idx.map(|pi| {
+            let spc = if vers[pi].space != 0 {
+                vers[pi].space
+            } else {
+                my_spc
+            };
+            (spc, my_db, vers[pi].file)
+        }))
+    }
 }
-
 unsafe fn colb_old_open(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -189,10 +172,7 @@ unsafe fn colb_old_open(
                     *const SiftColSchema,
                     *const SiftColSchema,
                     *mut c_void,
-                ) -> bool = {
-                    // Use direct C leaf wrapper via `f1_pg_root_hooks.c`? No, pass a tiny Rust extern "C" fn!
-                    rs_old_same_leaves
-                };
+                ) -> bool = { rs_old_same_leaves };
                 let _ = env;
                 unsafe {
                     sift_rs_colb_old_check_segs(
@@ -235,26 +215,21 @@ unsafe fn colb_old_open(
     o.blocks = unsafe { pg_rel_nblocks(view.cast())? };
     Ok(Some(o))
 }
-
 unsafe extern "C" fn rs_old_same_leaves(
     a: *const SiftColSchema,
     b: *const SiftColSchema,
     vp: *mut c_void,
 ) -> bool {
     let mut r = pg_leaf!(RootPredicate; i32s_0: 5, p0: a.cast_mut(), p1: b.cast_mut(), p2: vp);
-    // SAFETY: calls `sift_cschema_same_leaves(a, b, RelationGetDescr(vp))`.
     unsafe {
         let _ = r.try_call();
     };
     r.b0
 }
-
 unsafe extern "C" fn rs_old_xstamp_ok(in_segs: *const SiftSegEntry, n: c_int) -> bool {
-    // SAFETY: calls pure Rust `sift_xstamp_inputs` (`TransactionIdIsNormal`: xid >= 3).
     let xs = unsafe { crate::store::eng::sift_xstamp_inputs(in_segs.cast(), n) };
     xs.next >= 3
 }
-
 unsafe extern "C" fn rs_ob_fill_begin(
     idx: *mut c_void,
     cx: *mut HostMemCtx,
@@ -262,18 +237,19 @@ unsafe extern "C" fn rs_ob_fill_begin(
     out: *mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r: *mut c_void = Default::default();
-    let res = {
-        unsafe { pg::conn_fill_begin(idx, cx.cast(), br) }.map(|value| {
-            r = value;
-        })
-    };
-    if res.is_ok() {
-        unsafe { *out = r };
+    unsafe {
+        let mut r: *mut c_void = Default::default();
+        let res = {
+            pg::conn_fill_begin(idx, cx.cast(), br).map(|value| {
+                r = value;
+            })
+        };
+        if res.is_ok() {
+            *out = r;
+        }
+        status_from_res(res, eb)
     }
-    status_from_res(res, eb)
 }
-
 unsafe extern "C" fn rs_colk_run_rows(
     index: *mut HostRel,
     in_b: *const *mut SiftColBatchC,
@@ -281,36 +257,32 @@ unsafe extern "C" fn rs_colk_run_rows(
 ) -> u32 {
     unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
 }
-
 unsafe extern "C" fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     status_from_res(unsafe { pg::conn_fill_end(fl) }, eb)
 }
-
 unsafe extern "C" fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
     unsafe {
         let s = crate::store::eng::sift_xstamp_make(xw.cast_mut().cast());
         crate::maint::merge::exec::seg_set_xstamp(&mut *e, s);
     }
 }
-
 unsafe fn colb_old_close(o: *mut ColOld) {
-    if !o.is_null() {
-        let b = unsafe { Box::from_raw(o) };
-
-        {
+    unsafe {
+        if !o.is_null() {
+            let b = Box::from_raw(o);
             {
-                let _ = unsafe { pg::col_rel_file_view_close(b.view) };
-            }
-        };
+                {
+                    let _ = pg::col_rel_file_view_close(b.view);
+                }
+            };
+        }
     }
 }
-
 unsafe fn colb_old_build(
     heap: *mut HostRel,
     index: *mut HostRel,
     o: &mut ColOld,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = mcxt_create(cur_mcxt(), c"sift_col from-index", false)?;
         let caller = mcxt_switch(cx);
@@ -322,20 +294,17 @@ unsafe fn colb_old_build(
             if crate::build::sift_test_col_from_index_mutant.load(Ordering::Relaxed) == 1 {
                 o.buffers.clear();
             }
-            let n_base = o.in_segs.len();
-            let n_bufs = o.buffers.len();
+            let (n_base, n_bufs) = (o.in_segs.len(), o.buffers.len());
             let mut in_arr: Vec<SiftSegEntry> = vec![core::mem::zeroed(); (n_base + n_bufs).max(1)];
             for i in 0..n_base {
                 in_arr[i] = o.in_segs[i];
             }
             let mut nin = n_base as c_int;
             let mut wt: *mut c_void = ptr::null_mut();
-            let mut rel = ptr::null_mut();
-            let mut nrel = 0;
+            let (mut rel, mut nrel) = (ptr::null_mut(), 0);
             sift_rs_colb_init_meta(index, false)?;
             if n_bufs > 0 {
                 wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
-
                 sift_rs_colb_old_build_bufs(
                     index,
                     o.view,
@@ -386,14 +355,11 @@ unsafe fn colb_old_build(
             crate::build::sift_test_col_from_index_used.store(1, Ordering::Relaxed);
             Ok(rres)
         })();
-
         mcxt_switch(caller);
         mcxt_delete(cx);
-
         res
     }
 }
-
 crate::col::build_request!(BeginRebuild {
     flag0: bool, flag1: bool, flag2: bool, number0: i64,
     number1: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut PgIndexInfo,
@@ -432,7 +398,6 @@ crate::col::build_request!(BeginRebuild {
         unsafe { mcxt_switch(pcx) };
     }
 });
-
 crate::col::build_request!(OldIndex {
     metric0: f64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut PgIndexInfo,
     arg3: *mut c_void, arg4: *mut c_void, value0: u64, value1: u64
@@ -451,7 +416,6 @@ crate::col::build_request!(OldIndex {
             let cm = cstr_of(&format!(
                 "sift_col index \"{inm}\" is built from the heap: {why}"
             ));
-
             {
                 {
                     let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
@@ -463,7 +427,6 @@ crate::col::build_request!(OldIndex {
         c.arg3 = ptr::null_mut();
     }
 });
-
 crate::col::build_request!(ReusePlan {
     flag0: bool, flag1: bool, metric0: f64, metric1: f64,
     number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut PgIndexInfo,
@@ -519,7 +482,6 @@ crate::col::build_request!(ReusePlan {
         }
     }
 });
-
 crate::col::build_request!(ReuseName {
     flag0: bool, metric0: f64, metric1: f64, arg0: *mut c_void,
     arg1: *mut c_void, value0: u64, value1: u64, value2: u64,
@@ -536,7 +498,6 @@ crate::col::build_request!(ReuseName {
     c.metric0 = bt.spool_us;
     c.metric1 = bt.spool_mb;
 });
-
 crate::col::build_request!(FinalName {
     flag0: bool, metric0: f64, metric1: f64, number0: i64,
     arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
@@ -561,7 +522,6 @@ crate::col::build_request!(FinalName {
     let src = c.number0 as c_int;
     let hint = "SET sift.col_build_source = heap reads the heap, as releases before 5.1 did.";
     if src == COLB_OLD {
-
             pg_notice(
                 &format!(
                     "sift_col index \"{nm}\": rows taken from the index it replaces, no heap read and no row files"
@@ -569,9 +529,7 @@ crate::col::build_request!(FinalName {
                 Some(det),
                 Some(hint),
             )?;
-
     } else if src == COLB_BTREE && c.flag0 {
-
             pg_notice(
                 &format!(
                     "sift_col index \"{nm}\": no room for the key ranges' files, heap read through the btree \"{bt_name}\""
@@ -582,9 +540,7 @@ crate::col::build_request!(FinalName {
                 )),
                 Some(hint),
             )?;
-
     } else if src == COLB_BTREE {
-
             pg_notice(
                 &format!(
                     "sift_col index \"{nm}\": heap read through the btree \"{bt_name}\" in key order, no row files"
@@ -592,9 +548,7 @@ crate::col::build_request!(FinalName {
                 Some(det),
                 Some(hint),
             )?;
-
     } else {
-
             pg_notice(
                 &format!(
                     "sift_col index \"{nm}\": the heap is read, which costs less than the other sources of rows"
@@ -602,10 +556,8 @@ crate::col::build_request!(FinalName {
                 Some(det),
                 Some(hint),
             )?;
-
     }
 });
-
 crate::col::build_request!(PrepareBuild {
     arg0: *mut c_void, arg1: *mut c_void
 } |c| {
@@ -621,7 +573,6 @@ crate::col::build_request!(PrepareBuild {
         pg_mem_assert_within(&mut mt)?;
     }
 });
-
 crate::col::build_request!(CloseIndexes {
     arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
 } |c| {
@@ -633,14 +584,12 @@ crate::col::build_request!(CloseIndexes {
     }
     unsafe { mcxt_delete(c.arg1.cast()) };
 });
-
 crate::col::build_request!(BuildOld {
     arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void
 } |c| {
     let old = unsafe { &mut *c.arg2.cast::<ColOld>() };
     c.arg3 = unsafe { colb_old_build(c.arg0.cast(), c.arg1.cast(), old)? };
 });
-
 crate::col::build_request!(BuildBtree {
     number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut PgIndexInfo,
     arg3: *mut c_void, arg4: *mut c_void

@@ -1,33 +1,26 @@
-//! Rust host implementations for hybrid semi-join rewriting (`sift_col_am::hybrid_semi`),
-//! structured qual pushdown (`sift_col_am::hybrid_quals`), and CustomScan plan assembly.
-
+use crate::guard::opt_slice;
+use crate::hooks::{pg_bool, pg_children_iter, pg_i64, pg_node_list, pg_op};
+use crate::plan::consts::{
+    BOOL_IS_TRUE, PARAM_EXEC_WORD as PARAM_EXEC, TAG_BOOLTEST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SAOP,
+};
+use crate::plan::consts::{PVC_RECURSE_PLACEHOLDERS, TAG_AGGREF, TAG_PARAM, TAG_VAR};
+use crate::plan::s1::host::{
+    pg_list_op, pg_make_const, pg_make_node, s1_ast_6, s1_ast_q, s1_bms, s1_exec_6, s1_exec_q,
+};
 use core::ffi::c_int;
-
 use sift_abi::pg::INT8OID;
 use sift_col_am::hybrid_quals::HybridQualsHost;
 use sift_col_am::hybrid_semi::SemiPlanHost;
 use sift_host::SiftError;
 use sift_planner::hybrid_scan::{hybrid_filter_type, hybrid_type_usable};
-
-use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_children_iter, pg_i64, pg_node_list, pg_op};
-use crate::plan::s1::host::{
-    pg_list_op, pg_make_const, pg_make_node, s1_ast_6, s1_ast_q, s1_bms, s1_exec_6, s1_exec_q,
-};
-
-use crate::plan::consts::{
-    BOOL_IS_TRUE, PARAM_EXEC_WORD as PARAM_EXEC, TAG_BOOLTEST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SAOP,
-};
-use crate::plan::consts::{PVC_RECURSE_PLACEHOLDERS, TAG_AGGREF, TAG_PARAM, TAG_VAR};
-
 const BOOL_IS_NOT_UNKNOWN: u64 = 5;
-use crate::plan::consts::ANY_SUBLINK_WORD as ANY_SUBLINK;
-use crate::plan::consts::EXISTS_SUBLINK_WORD as EXISTS_SUBLINK;
-use crate::plan::consts::IS_NOT_NULL_WORD as IS_NOT_NULL;
+use crate::plan::consts::{
+    ANY_SUBLINK_WORD as ANY_SUBLINK, EXISTS_SUBLINK_WORD as EXISTS_SUBLINK,
+    IS_NOT_NULL_WORD as IS_NOT_NULL,
+};
 const KEYSET_LOC: i64 = -2;
 #[allow(unused_imports)]
 use crate::abi::consts::F_LOWER_TEXT;
-
 pub fn has_param_tree(root: u64) -> Result<bool, SiftError> {
     if root == 0 {
         return Ok(false);
@@ -43,7 +36,6 @@ pub fn has_param_tree(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn score_outside(root: u64, relid: u64) -> Result<bool, SiftError> {
     if root == 0 {
         return Ok(false);
@@ -62,7 +54,6 @@ pub fn score_outside(root: u64, relid: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn is_exists_clause(mut n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -82,7 +73,6 @@ pub fn is_exists_clause(mut n: u64) -> Result<bool, SiftError> {
         }
     }
 }
-
 pub fn hybrid_key_set(clause: u64) -> Result<(bool, u64), SiftError> {
     if clause == 0 || s1_ast_6(50, [0; 6], 16, 0)?[2] == 0 {
         return Ok((false, 0));
@@ -105,7 +95,6 @@ pub fn hybrid_key_set(clause: u64) -> Result<(bool, u64), SiftError> {
         && (pg_op(19, set, 0, 0)? & 0xff) == PARAM_EXEC;
     Ok((ok, if ok { arg } else { 0 }))
 }
-
 pub fn commuted_op(op: u64) -> Result<u64, SiftError> {
     let args = pg_op(12, op, 0, 1)?;
     let a0 = pg_op(5, pg_op(2, args, 0, 0)?, 0, 0)?;
@@ -128,7 +117,6 @@ pub fn commuted_op(op: u64) -> Result<u64, SiftError> {
     }
     Ok(cp)
 }
-
 pub fn commuted_fold_collation(op: u64) -> Result<u32, SiftError> {
     let q = commuted_op(op)?;
     let l = pg_op(2, pg_op(12, q, 0, 1)?, 0, 0)?;
@@ -138,17 +126,14 @@ pub fn commuted_fold_collation(op: u64) -> Result<u32, SiftError> {
         Ok(pg_op(12, q, 0, 2)? as u32)
     }
 }
-
 pub fn int_op_strat(opno: u32) -> Result<c_int, SiftError> {
     Ok(s1_ast_6(50, [0, 0, u64::from(opno), 0, 0, 0], 6, 4)?[0] as c_int)
 }
-
 #[derive(Debug)]
 pub struct S1HybQualsHost {
     pub ix: u64,
     pub indexrel: u64,
 }
-
 impl HybridQualsHost for S1HybQualsHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
         pg_op(9, n, 0, 0)
@@ -223,7 +208,6 @@ impl HybridQualsHost for S1HybQualsHost {
     fn store_column(&self, attno: i16) -> Result<i32, SiftError> {
         let ix = s1_ast_6(50, [self.ix, 0, 0, 0, 0, 0], 1, 0)?;
         let nkey = (ix[1] >> 32) as usize;
-        // SAFETY: `indexkeys` covers `nkey` `int` entries.
         let keys = unsafe { opt_slice(ix[2] as usize as *const c_int, nkey) };
         for (i, &k) in keys.iter().enumerate() {
             if k == c_int::from(attno) {
@@ -255,10 +239,8 @@ impl HybridQualsHost for S1HybQualsHost {
         Ok((s1_ast_6(50, [0, self.indexrel, 0, col as u32 as u64, 0, 0], 6, 0)?[0] & 16) != 0)
     }
 }
-
 #[derive(Debug)]
 pub struct S1SemiHost;
-
 impl SemiPlanHost for S1SemiHost {
     fn and_list(&self, quals: u64) -> Result<u64, SiftError> {
         pg_op(7, quals, 0, 3)
@@ -419,7 +401,6 @@ impl SemiPlanHost for S1SemiHost {
             }
             let ix = s1_exec_6(20, [ixid, 0, 0, 0, 0, 0], 4, 1)?[0];
             let hdr = s1_ast_6(30, [ix, 0, 0, 0, 0, 0], 10, -1)?;
-            // SAFETY: `indkey.values` covers `hdr[1]`.
             let keys = unsafe { opt_slice(hdr[0] as usize as *const i16, hdr[1] as usize) };
             if keys.contains(&attno) {
                 found = true;
@@ -507,7 +488,6 @@ impl SemiPlanHost for S1SemiHost {
         Ok(())
     }
 }
-
 pub fn is_hybrid_plan_tree(root: u64) -> Result<bool, SiftError> {
     if root == 0 {
         return Ok(false);
@@ -527,7 +507,6 @@ pub fn is_hybrid_plan_tree(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn build_scan_plan(
     root: u64,
     rel: u64,
@@ -577,7 +556,6 @@ pub fn build_scan_plan(
     let pack = pg_node_list(&[ints, out_tl, kept, stlist, exprs, priv_l], false)?;
     Ok(s1_ast_6(50, [root, best, pack, relid, 0, 0], 15, 0)?[0])
 }
-
 pub fn build_agg_plan(root: u64, best: u64, tlist: u64) -> Result<u64, SiftError> {
     let cp = s1_ast_6(50, [best, 0, 0, 0, 0, 0], 16, 9)?[0];
     let priv0 = pg_op(2, cp, 0, 0)?;

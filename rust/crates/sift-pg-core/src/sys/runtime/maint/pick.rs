@@ -1,29 +1,16 @@
-//! C-ABI FFI exports for the 4-tier maintenance scheduler picker & admission evaluator
-//! (`src/core/maint/sched_pick.c` -> `sift-maint::sched`).
-
+use crate::abi::consts::{PICK_BEST, PICK_FAIR, PICK_STARVED, PICK_UNSERVED};
+use crate::sys::runtime::maint::sched::{
+    CMaintShmemView, CMaintSlot, SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DBSTATE,
+    SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_HOLDS, SIFT_REFRESH_BUILDING_FAST,
+    SIFT_REFRESH_BUILDING_SCOPE, heap_cmp_slots, sift_maint_rel_bucket, slot_part_parallel,
+};
 use core::slice;
-
 use sift_maint::sched::heaps::{HeapKind, frontier_sift_down_by};
 use sift_maint::types::{
     MAINT_DEFER_STARVE_US, MAINT_DERIVED_INCR_BYTES, MAINT_SLOTS, MAX_WORKERS, MaintKind,
     MaintPhase, MaintPool, PacerTier, STARVED_NAPS, SlotState, pool_of_tier,
 };
 use sift_shm::{fmix32, fmix64, fold64};
-
-use crate::abi::consts::{PICK_BEST, PICK_FAIR, PICK_STARVED, PICK_UNSERVED};
-use crate::sys::runtime::maint::sched::CMaintShmemView;
-use crate::sys::runtime::maint::sched::CMaintSlot;
-use crate::sys::runtime::maint::sched::SIFT_MAINT_DB_DIR_CAP;
-use crate::sys::runtime::maint::sched::SIFT_MAINT_DB_DIR_HASH;
-use crate::sys::runtime::maint::sched::SIFT_MAINT_DBSTATE;
-use crate::sys::runtime::maint::sched::SIFT_MAINT_DBSTATE_HASH;
-use crate::sys::runtime::maint::sched::SIFT_MAINT_REL_HOLDS;
-use crate::sys::runtime::maint::sched::SIFT_REFRESH_BUILDING_FAST;
-use crate::sys::runtime::maint::sched::SIFT_REFRESH_BUILDING_SCOPE;
-use crate::sys::runtime::maint::sched::heap_cmp_slots;
-use crate::sys::runtime::maint::sched::sift_maint_rel_bucket;
-use crate::sys::runtime::maint::sched::slot_part_parallel;
-
 pub(crate) const CLAIM_SLOTS: usize = 4 * MAX_WORKERS;
 pub(crate) const DB_SLOTS: usize = 2 * SIFT_MAINT_DBSTATE;
 const CLAIM_RELATION: u32 = 0x8000_0000;
@@ -31,7 +18,6 @@ const CLAIM_HEAVY: u32 = 0x4000_0000;
 const CLAIM_INDEX_MASK: u32 = CLAIM_HEAVY - 1;
 const PICK_FRONTIER_CAP: usize = 512;
 const DEFER_DBS_MAX: usize = 64;
-
 /// Exact 352-byte mirror of `SiftMaintDeferDbs` in `src/core/maint/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -47,7 +33,6 @@ pub struct CDeferDbs {
     pub _pad2: u32,
     pub ready_by: i64,
 }
-
 impl CDeferDbs {
     pub fn has(&self, db: u32) -> bool {
         let count = (self.n.max(0) as usize).min(DEFER_DBS_MAX);
@@ -66,7 +51,6 @@ impl CDeferDbs {
         false
     }
 }
-
 /// Exact 4112-byte mirror of `SiftMaintAdmission` in `src/core/maint/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -76,12 +60,10 @@ pub struct CAdmission {
     pub derived_avail: i32,
     pub now: i64,
 }
-
 #[inline]
 pub fn defer_starved(first_due: i64, now: i64) -> bool {
     now.saturating_sub(first_due) >= MAINT_DEFER_STARVE_US
 }
-
 #[inline]
 pub(crate) fn slot_runnable(s: &CMaintSlot, db: u32, allow_cold: bool, now: i64) -> bool {
     s.state == SlotState::Queued as u8
@@ -89,7 +71,6 @@ pub(crate) fn slot_runnable(s: &CMaintSlot, db: u32, allow_cold: bool, now: i64)
         && (db == 0 || s.db == db)
         && (allow_cold || s.tier <= PacerTier::P1 as u8)
 }
-
 #[inline]
 fn part_key(s: &CMaintSlot) -> u64 {
     if slot_part_parallel(s.kind, s.part_id) {
@@ -98,7 +79,6 @@ fn part_key(s: &CMaintSlot) -> u64 {
         0
     }
 }
-
 #[inline]
 fn tier_from_u8(t: u8) -> PacerTier {
     match t {
@@ -108,7 +88,6 @@ fn tier_from_u8(t: u8) -> PacerTier {
         _ => PacerTier::P3,
     }
 }
-
 #[inline]
 fn is_derived_rebuild(v: &CMaintShmemView, s: &CMaintSlot) -> bool {
     if s.kind != MaintKind::DerivedRefresh as u8 {
@@ -120,23 +99,19 @@ fn is_derived_rebuild(v: &CMaintShmemView, s: &CMaintSlot) -> bool {
     if s.state != SlotState::Claimed as u8 {
         return false;
     }
-    // SAFETY: `v.live` holds `MAX_WORKERS` entries.
     let lv = unsafe { &*v.live.add((s.active_pos as usize) % MAX_WORKERS) };
     s.phase == MaintPhase::ScopeRefresh as u8
         || s.total > 1
         || lv.total > 1
         || s.bytes_written.saturating_add(lv.bytes_written) >= MAINT_DERIVED_INCR_BYTES
 }
-
 #[inline]
 pub(crate) fn is_derived_incr(v: &CMaintShmemView, s: &CMaintSlot) -> bool {
     s.kind == MaintKind::DerivedRefresh as u8 && !(is_derived_rebuild(v, s))
 }
-
 pub(crate) fn db_dir_find_raw(v: &CMaintShmemView, db: u32) -> i32 {
     let mask = SIFT_MAINT_DB_DIR_HASH - 1;
     let mut p = (fmix32(db) as usize) & mask;
-    // SAFETY: `v.db_dir_hash` and `v.db_dir` are valid arrays inside `SiftMaintShmem`.
     unsafe {
         let hash = slice::from_raw_parts(v.db_dir_hash, SIFT_MAINT_DB_DIR_HASH);
         let dirs = slice::from_raw_parts(v.db_dir, SIFT_MAINT_DB_DIR_CAP);
@@ -150,9 +125,7 @@ pub(crate) fn db_dir_find_raw(v: &CMaintShmemView, db: u32) -> i32 {
     }
     -1
 }
-
 pub(crate) fn db_held_raw(v: &CMaintShmemView, db: u32, now: i64) -> bool {
-    // SAFETY: `v.dbstate_active`, `v.dbstate_hash`, `v.dbstate` are valid.
     unsafe {
         if *v.dbstate_active == 0 || db == 0 {
             return false;
@@ -171,9 +144,7 @@ pub(crate) fn db_held_raw(v: &CMaintShmemView, db: u32, now: i64) -> bool {
         false
     }
 }
-
 pub(crate) fn rel_held_raw(v: &CMaintShmemView, db: u32, rel: u32) -> bool {
-    // SAFETY: `v.rel_holds_active` and `v.rel_holds` are valid.
     unsafe {
         if *v.rel_holds_active == 0 {
             return false;
@@ -184,16 +155,13 @@ pub(crate) fn rel_held_raw(v: &CMaintShmemView, db: u32, rel: u32) -> bool {
             .any(|h| h.count > 0 && h.db == db && h.rel == rel)
     }
 }
-
 pub(crate) fn db_worker_count_raw(v: &CMaintShmemView, db: u32) -> i32 {
-    // SAFETY: `v.worker` holds `MAX_WORKERS` entries.
     let workers = unsafe { slice::from_raw_parts(v.worker, MAX_WORKERS) };
     workers
         .iter()
         .filter(|w| w.state != 0 && w.db == db)
         .count() as i32
 }
-
 #[derive(Debug)]
 pub(crate) struct HeapFrontier<'a> {
     slots: &'a [CMaintSlot],
@@ -203,7 +171,6 @@ pub(crate) struct HeapFrontier<'a> {
     pub overflowed: bool,
     pos: [usize; PICK_FRONTIER_CAP],
 }
-
 impl<'a> HeapFrontier<'a> {
     pub fn new(slots: &'a [CMaintSlot], h: &'a [u16], kind: HeapKind) -> Self {
         let mut f = Self {
@@ -219,7 +186,6 @@ impl<'a> HeapFrontier<'a> {
         }
         f
     }
-
     fn push(&mut self, hpos: usize) {
         if hpos >= self.h.len() {
             return;
@@ -240,7 +206,6 @@ impl<'a> HeapFrontier<'a> {
         }
         self.pos[k] = hpos;
     }
-
     pub fn pop(&mut self) -> Option<usize> {
         if self.len == 0 {
             return None;
@@ -261,7 +226,6 @@ impl<'a> HeapFrontier<'a> {
         Some(self.h[top] as usize)
     }
 }
-
 fn claim_index(
     slots: &[CMaintSlot],
     claims: &[u32],
@@ -286,13 +250,11 @@ fn claim_index(
     }
     i
 }
-
 pub(crate) fn index_claims(
     v: &CMaintShmemView,
     claims: Option<&mut [u32; CLAIM_SLOTS]>,
     derived_avail: &mut i32,
 ) -> u32 {
-    // SAFETY: caller holds `m->lock` and view slices are valid.
     unsafe {
         let nclaimed = (*v.nclaimed as usize).min(MAX_WORKERS);
         let size = (4 * nclaimed).max(1).next_power_of_two().min(CLAIM_SLOTS);
@@ -300,7 +262,6 @@ pub(crate) fn index_claims(
         let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
         let claimed = slice::from_raw_parts(v.claimed, nclaimed);
         let live = slice::from_raw_parts(v.live, MAX_WORKERS);
-
         *derived_avail = v.max_derived_workers;
         if let Some(c_arr) = claims {
             c_arr[..size].fill(0);
@@ -329,7 +290,6 @@ pub(crate) fn index_claims(
         mask as u32
     }
 }
-
 pub fn stepped(slots: &[CMaintSlot], claims: &[u32], mask: u32, s: &CMaintSlot) -> bool {
     if mask == 0 {
         return false;
@@ -347,7 +307,6 @@ pub fn stepped(slots: &[CMaintSlot], claims: &[u32], mask: u32, s: &CMaintSlot) 
     claims[claim_index(slots, claims, m, s, 0, 0)] != 0
         || claims[claim_index(slots, claims, m, s, part, 0)] != 0
 }
-
 #[inline]
 pub(crate) fn db_index(dbs: &[u32; DB_SLOTS], db: u32) -> usize {
     let mask = DB_SLOTS - 1;
@@ -357,10 +316,8 @@ pub(crate) fn db_index(dbs: &[u32; DB_SLOTS], db: u32) -> usize {
     }
     i
 }
-
 pub(crate) fn index_databases(v: &CMaintShmemView, dbs: &mut [u32; DB_SLOTS], now: i64) {
     dbs.fill(0);
-    // SAFETY: `v.worker` and `v.dbstate` are valid slices inside `SiftMaintShmem`.
     unsafe {
         for w in slice::from_raw_parts(v.worker, MAX_WORKERS) {
             if w.state != 0 {
@@ -378,20 +335,17 @@ pub(crate) fn index_databases(v: &CMaintShmemView, dbs: &mut [u32; DB_SLOTS], no
         }
     }
 }
-
 #[inline]
 pub fn older(slots: &[CMaintSlot], i: usize, best: i32) -> bool {
     best < 0
         || slots[i].enqueued_at < slots[best as usize].enqueued_at
         || (slots[i].enqueued_at == slots[best as usize].enqueued_at && (i as i32) < best)
 }
-
 #[inline]
 fn derived_rebuild_rank(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize) -> i32 {
     if slots[i].kind != MaintKind::DerivedRefresh as u8 {
         return 0;
     }
-    // SAFETY: `v.part_key` holds `MAINT_SLOTS` entries and `i < MAINT_SLOTS`.
     let flags = unsafe { (*v.part_key.add(i)).refresh_flags() };
     if (flags & SIFT_REFRESH_BUILDING_FAST) != 0 {
         return 1;
@@ -401,7 +355,6 @@ fn derived_rebuild_rank(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize) -> 
     }
     0
 }
-
 #[inline]
 fn serves_before(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize, best: i32) -> bool {
     let a = &slots[i];
@@ -423,18 +376,15 @@ fn serves_before(v: &CMaintShmemView, slots: &[CMaintSlot], i: usize, best: i32)
     }
     older(slots, i, best)
 }
-
 #[inline]
 fn is_settle_of(s: &CMaintSlot, db: u32, base: u32) -> bool {
     s.db == db && s.rel == base && s.kind == MaintKind::L0Settle as u8
 }
-
 fn base_settling(v: &CMaintShmemView, slots: &[CMaintSlot], idx: usize, now: i64) -> bool {
     let s = &slots[idx];
     if s.kind != MaintKind::DerivedRefresh as u8 {
         return false;
     }
-    // SAFETY: `v.part_key`, `v.claimed`, `v.rel_head` are valid.
     unsafe {
         let base = (*v.part_key.add(idx)).refresh_base();
         if base == 0 {
@@ -458,18 +408,15 @@ fn base_settling(v: &CMaintShmemView, slots: &[CMaintSlot], idx: usize, now: i64
         false
     }
 }
-
 #[cfg(feature = "testing")]
 thread_local! {
     static PICK_CANDIDATES: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_test_candidates() -> u64 {
     PICK_CANDIDATES.get()
 }
-
 pub(crate) fn slot_free(
     v: &CMaintShmemView,
     slots: &[CMaintSlot],
@@ -483,13 +430,11 @@ pub(crate) fn slot_free(
     #[cfg(feature = "testing")]
     PICK_CANDIDATES.set(PICK_CANDIDATES.get() + 1);
     let s = &slots[idx];
-
     slot_runnable(s, db, allow_cold, now)
         && !rel_held_raw(v, s.db, s.rel)
         && !stepped(slots, claims, mask, s)
         && !base_settling(v, slots, idx, now)
 }
-
 struct PickCtx<'a> {
     v: &'a CMaintShmemView,
     slots: &'a [CMaintSlot],
@@ -508,7 +453,6 @@ struct PickCtx<'a> {
     ready_by: i64,
     min_age: i64,
 }
-
 impl PickCtx<'_> {
     unsafe fn eligible(&self, i: usize) -> bool {
         let s = &self.slots[i];
@@ -552,7 +496,6 @@ impl PickCtx<'_> {
         }
         true
     }
-
     unsafe fn consider(&self, i: usize, best: &mut i32, aged: &mut i32) {
         if (self.mode == PICK_FAIR || self.spawn)
             && self.now.saturating_sub(self.slots[i].enqueued_at) >= self.min_age
@@ -564,9 +507,7 @@ impl PickCtx<'_> {
             *best = i as i32;
         }
     }
-
     unsafe fn scan_delay(&self, best: &mut i32, aged: &mut i32) -> bool {
-        // SAFETY: `delay_heap` has `*ndelay` valid slot indices.
         unsafe {
             let ndelay = *self.v.ndelay as usize;
             if ndelay == 0 || self.slots[*self.v.delay_heap as usize].not_before > self.ready_by {
@@ -585,7 +526,6 @@ impl PickCtx<'_> {
             !f.overflowed
         }
     }
-
     unsafe fn bucket_oldest(
         &self,
         b: usize,
@@ -593,7 +533,6 @@ impl PickCtx<'_> {
         by_rank: bool,
         oldest: &mut i32,
     ) -> bool {
-        // SAFETY: `ready_age` heap is valid under lock.
         unsafe {
             let n = *self.v.nready_age.add(b) as usize;
             if n == 0 {
@@ -639,9 +578,7 @@ impl PickCtx<'_> {
             !f.overflowed
         }
     }
-
     unsafe fn bucket_best(&self, b: usize, best: &mut i32) -> bool {
-        // SAFETY: `ready_max` heap is valid under lock.
         unsafe {
             let n = *self.v.nready_max.add(b) as usize;
             let ptr = if b == 0 {
@@ -673,11 +610,9 @@ impl PickCtx<'_> {
             self.bucket_oldest(b, 0, true, best)
         }
     }
-
     unsafe fn scan_all(&self, dir_idx: i32) -> i32 {
         let mut best = -1i32;
         let mut aged = -1i32;
-        // SAFETY: caller holds `m->lock`.
         unsafe {
             if dir_idx >= 0 {
                 let mut cur = (*self.v.db_dir.add(dir_idx as usize)).head;
@@ -701,13 +636,6 @@ impl PickCtx<'_> {
         if aged >= 0 { aged } else { best }
     }
 }
-
-// ============================================================================
-// Public FFI Exports (`sched_pick.c`)
-// ============================================================================
-
-/// # Safety
-/// `s` must point to a valid `SiftMaintSlot`.
 pub unsafe extern "C" fn sift_maint_runnable(
     s: *const CMaintSlot,
     db: u32,
@@ -717,12 +645,8 @@ pub unsafe extern "C" fn sift_maint_runnable(
     if s.is_null() {
         return false;
     }
-    // SAFETY: pointer validated.
     unsafe { slot_runnable(&*s, db, allow_cold, now) }
 }
-
-/// # Safety
-/// `v` must be valid; `defer` may be null; caller holds `m->lock`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_pick(
     v: *const CMaintShmemView,
@@ -736,13 +660,11 @@ pub unsafe fn sift_rs_maint_pick(
     if v.is_null() {
         return -1;
     }
-    // SAFETY: caller holds `m->lock` and view slices are valid.
     unsafe {
         let view = &*v;
         let slots = slice::from_raw_parts(view.slot, MAINT_SLOTS);
         let first_due = slice::from_raw_parts(view.first_due, MAINT_SLOTS);
         let defer_ref = defer.as_ref();
-
         if db != 0
             && mode != PICK_STARVED
             && let Some(def) = defer_ref
@@ -777,7 +699,6 @@ pub unsafe fn sift_rs_maint_pick(
         if nqueued == 0 || (!cold_scan && hot_queued == 0) {
             return -1;
         }
-
         let mut claims = [0u32; CLAIM_SLOTS];
         let mut dbs = [0u32; DB_SLOTS];
         let mut derived_avail = 0i32;
@@ -797,7 +718,6 @@ pub unsafe fn sift_rs_maint_pick(
         } else {
             0
         };
-
         let ctx = PickCtx {
             v: view,
             slots,
@@ -816,7 +736,6 @@ pub unsafe fn sift_rs_maint_pick(
             ready_by,
             min_age,
         };
-
         if db != 0 && mode != PICK_STARVED && *view.db_dir_overflow == 0 {
             let d = db_dir_find_raw(view, db);
             if d < 0 {
@@ -830,12 +749,9 @@ pub unsafe fn sift_rs_maint_pick(
                 return ctx.scan_all(d);
             }
         }
-
-        let mut best = -1i32;
-        let mut aged = -1i32;
+        let (mut best, mut aged) = (-1i32, -1i32);
         let mut ok = ctx.scan_delay(&mut best, &mut aged);
         let p0_queued = *view.queued_tier;
-
         if ok && mode == PICK_UNSERVED && p0_queued > 0 {
             ok = ctx.bucket_best(0, &mut best);
             if ok && best >= 0 && slots[best as usize].tier == PacerTier::P0 as u8 {

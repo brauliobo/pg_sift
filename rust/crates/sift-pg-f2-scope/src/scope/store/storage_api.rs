@@ -1,11 +1,3 @@
-//! Direct C-ABI entrypoints for `scope_storage_api`.
-
-use core::ffi::c_void;
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::pack_open::CSiftManifestScopeRef;
 use super::pairs_probe::{
     CSiftScopePartMapEntry, sift_rs_f2b_build_pairs, sift_rs_f2b_fuse_par_cleanup,
@@ -21,28 +13,20 @@ use super::scan_storage::{
     sift_rs_f2b_scan, sift_rs_f2b_snapshot, sift_rs_f2b_storage_open, sift_rs_f2b_storage_publish,
     sift_rs_f2b_storage_ref, sift_rs_f2b_write_sections,
 };
-use crate::scope::store::cow::root::CScopeChunkExtent;
-use crate::scope::store::cow::root::sift_rs_f2b_move_chunk;
-use crate::scope::store::cow::root::sift_rs_f2b_obj_append;
-use crate::scope::store::cow::root::sift_rs_f2b_obj_close;
-use crate::scope::store::cow::root::sift_rs_f2b_obj_init;
-use crate::scope::store::cow::root::sift_rs_f2b_obj_read;
-use crate::scope::store::cow::root::sift_rs_f2b_publish_borrowed_object;
-use crate::scope::store::cow::root::sift_rs_f2b_reserve_publication;
-use crate::scope::store::cow::root::sift_rs_f2b_scope_extent_open;
-use crate::scope::store::cow::root::sift_rs_f2b_scope_part_blocks;
-use crate::scope::store::cow::root::sift_rs_f2b_scope_root_read;
-use crate::scope::store::cow::root::sift_rs_f2b_write_object;
-
-/// Direct C-ABI entrypoint `sift_f2s_object_pairs`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
+use crate::scope::store::cow::root::{
+    CScopeChunkExtent, sift_rs_f2b_move_chunk, sift_rs_f2b_obj_append, sift_rs_f2b_obj_close,
+    sift_rs_f2b_obj_init, sift_rs_f2b_obj_read, sift_rs_f2b_publish_borrowed_object,
+    sift_rs_f2b_reserve_publication, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks,
+    sift_rs_f2b_scope_root_read, sift_rs_f2b_write_object,
+};
+use core::ffi::c_void;
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn sift_f2s_object_pairs(
     p: *mut crate::scope::store::structs::CScopeParts,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
-    // SAFETY: invokes `sift_rs_f2b_object_pairs` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(p.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -51,11 +35,6 @@ pub(crate) unsafe fn sift_f2s_object_pairs(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_key_map`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_key_map(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -63,7 +42,6 @@ pub(crate) unsafe fn sift_f2s_key_map(
     write: bool,
 ) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
     let mut ret_val = ptr::null_mut();
-    // SAFETY: invokes `sift_rs_f2b_key_map` under `pg_rs_call`.
     unsafe {
         crate::pg_status(index, |eb| {
             sift_rs_f2b_key_map(heap, index.cast(), spec, write, &mut ret_val, eb)
@@ -71,18 +49,12 @@ pub(crate) unsafe fn sift_f2s_key_map(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_pair_pages`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_pair_pages(
     pairs: *mut c_void,
     keys: *mut c_void,
     multiset: bool,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
-    // SAFETY: invokes `sift_rs_f2b_pair_pages` under `pg_rs_call`.
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_pair_pages(pairs, keys, multiset, &mut ret_val, eb)
@@ -90,11 +62,6 @@ pub(crate) unsafe fn sift_f2s_pair_pages(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_build_pairs`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_build_pairs(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -103,7 +70,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_build_pairs(
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
-    // SAFETY: invokes `sift_rs_f2b_build_pairs` under `pg_rs_call`.
     unsafe {
         crate::pg_status(index, |eb| {
             sift_rs_f2b_build_pairs(heap, index.cast(), sc, snap, km, &mut ret_val, eb)
@@ -111,28 +77,17 @@ pub(crate) unsafe extern "C" fn sift_f2s_build_pairs(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_fuse_parts_gen_map`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_fuse_parts_gen_map(
     parts: *const CSiftScopePartMapEntry,
     nparts: u32,
     gm: *mut c_void,
 ) {
-    // SAFETY: invokes `sift_rs_f2b_fuse_parts_gen_map` under `pg_rs_call`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_f2b_fuse_parts_gen_map(parts, nparts, gm)
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_fuse_srcs_open`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_fuse_srcs_open(
     h: *const c_void,
@@ -144,34 +99,22 @@ pub(crate) unsafe fn sift_f2s_fuse_srcs_open(
     gm: *const c_void,
     out: *mut c_void,
 ) {
-    // SAFETY: invokes `sift_rs_f2b_fuse_srcs_open` under `pg_rs_call`.
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_fuse_srcs_open(h, s, fs, local, parts, nparts, gm, out.cast(), eb)
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_fuse_srcs_close`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_fuse_srcs_close(
     srcs: *mut c_void,
     close_file: Option<unsafe extern "C" fn(*mut *mut sift_abi::HostBufFile)>,
 ) {
-    // SAFETY: invokes `sift_rs_f2b_fuse_srcs_close` under `pg_rs_call`.
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_fuse_srcs_close(srcs.cast(), close_file, eb)
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2_scope_fuse_par_leader`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_par_leader(
     fz: *mut c_void,
@@ -182,7 +125,6 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_leader(
     nranges: i32,
     concurrent: bool,
 ) {
-    // SAFETY: invokes `sift_rs_f2b_fuse_par_leader` under `pg_rs_call`.
     unsafe {
         let rel = super::fuse_index(fz.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -190,49 +132,31 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_leader(
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2_scope_fuse_par_worker`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_par_worker(
     fuse_shm: *mut c_void,
     sfs: *mut sift_abi::PgSharedFileSet,
     dsa: *mut c_void,
 ) {
-    // SAFETY: invokes `sift_rs_f2b_fuse_par_worker` under `pg_rs_call`.
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_fuse_par_worker(fuse_shm.cast(), sfs, dsa, eb)
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2_scope_fuse_par_cleanup`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_par_cleanup(fuse_shm: *mut c_void, dsa: *mut c_void) {
-    // SAFETY: invokes `sift_rs_f2b_fuse_par_cleanup` under `pg_rs_call`.
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_fuse_par_cleanup(fuse_shm.cast(), dsa, eb)
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_snapshot`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_snapshot(
     rel: *mut sift_abi::HostRel,
     version: *mut u64,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
-    // SAFETY: invokes `sift_rs_f2b_snapshot` under `pg_rs_call`.
     unsafe {
         crate::pg_status(rel, |eb| {
             sift_rs_f2b_snapshot(rel, version, &mut ret_val, eb)
@@ -240,13 +164,7 @@ pub(crate) unsafe fn sift_f2s_snapshot(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_capture`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_capture(scan: *mut c_void, mr: *const c_void, flags: u32) {
-    // SAFETY: invokes `sift_rs_f2b_capture` under `pg_rs_call`.
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -254,29 +172,17 @@ pub(crate) unsafe extern "C" fn sift_f2s_capture(scan: *mut c_void, mr: *const c
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_cursor_close`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_cursor_close(scan: *mut c_void) {
-    // SAFETY: invokes `sift_rs_f2b_cursor_close` under `pg_rs_call`.
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| sift_rs_f2b_cursor_close(scan.cast(), eb));
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_cursor_part`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_cursor_part(
     scan: *mut c_void,
     i: u32,
 ) -> *mut crate::scope::store::structs::CScopeParts {
     let mut ret_val = ptr::null_mut();
-    // SAFETY: invokes `sift_rs_f2b_cursor_part` under `pg_rs_call`.
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -285,14 +191,8 @@ pub(crate) unsafe fn sift_f2s_cursor_part(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_cursor_find`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_cursor_find(scan: *mut c_void, g: u32) -> u32 {
     let mut ret_val = 0u32;
-    // SAFETY: invokes `sift_rs_f2b_cursor_find` under `pg_rs_call`.
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -301,23 +201,12 @@ pub(crate) unsafe extern "C" fn sift_f2s_cursor_find(scan: *mut c_void, g: u32) 
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_cursor_begin_pass`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_cursor_begin_pass(scan: *mut c_void) {
-    // SAFETY: invokes `sift_rs_f2b_cursor_begin_pass` under `pg_rs_call`.
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| sift_rs_f2b_cursor_begin_pass(scan, eb));
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_scan`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_scan(
     scan: *mut c_void,
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -327,7 +216,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_scan(
     end: u32,
     mem: *mut c_void,
 ) {
-    // SAFETY: invokes `sift_rs_f2b_scan` under `pg_rs_call`.
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -335,18 +223,12 @@ pub(crate) unsafe extern "C" fn sift_f2s_scan(
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_scope_storage_ref`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_scope_storage_ref(
     storage: *const CSiftScopeStorage,
     base: *const c_void,
     ord: i32,
 ) -> *const CSiftManifestScopeRef {
     let mut ret_val = ptr::null();
-    // SAFETY: invokes `sift_rs_f2b_storage_ref` under `pg_rs_call`.
     unsafe {
         let rel = super::storage_summaries(storage);
         crate::pg_status(rel.cast(), |eb| {
@@ -355,11 +237,6 @@ pub(crate) unsafe fn sift_scope_storage_ref(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_scope_storage_open`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_storage_open(
     storage: *const CSiftScopeStorage,
@@ -368,7 +245,6 @@ pub unsafe extern "C" fn sift_scope_storage_open(
     flags: u32,
 ) -> bool {
     let mut ret_val = false;
-    // SAFETY: invokes `sift_rs_f2b_storage_open` under `pg_rs_call`.
     unsafe {
         let rel = super::storage_summaries(storage);
         crate::pg_result(rel.cast(), || {
@@ -377,19 +253,13 @@ pub unsafe extern "C" fn sift_scope_storage_open(
     }
     ret_val
 }
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-/// Direct C-ABI entrypoint `sift_scope_storage_publish`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_scope_storage_publish(
     storage: *const CSiftScopeStorage,
     sref: &mut CSiftManifestScopeRef,
     expected: &CSiftManifestScopeRef,
 ) -> bool {
     let mut ret_val = false;
-    // SAFETY: invokes `sift_rs_f2b_storage_publish` under `pg_rs_call`.
     unsafe {
         let rel = super::storage_summaries(storage);
         pg_rs_call(rel.cast(), |eb| {
@@ -398,11 +268,6 @@ pub(crate) unsafe fn sift_scope_storage_publish(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_write_sections`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub unsafe extern "C" fn sift_f2s_write_sections(
     rel: *mut sift_abi::HostRel,
     ord: i32,
@@ -412,7 +277,6 @@ pub unsafe extern "C" fn sift_f2s_write_sections(
     nkeys: u32,
     part: *mut c_void,
 ) -> CSiftManifestScopeRef {
-    // SAFETY: initializes `CSiftManifestScopeRef` via `sift_rs_f2b_write_sections` under `pg_rs_call`.
     unsafe {
         call_sref_out(rel, |out, eb| {
             sift_rs_f2b_write_sections(
@@ -429,23 +293,16 @@ pub unsafe extern "C" fn sift_f2s_write_sections(
         })
     }
 }
-
 unsafe fn call_sref_out(
     rel: *mut sift_abi::HostRel,
     f: impl FnOnce(*mut CSiftManifestScopeRef, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) -> CSiftManifestScopeRef {
     let mut ret_val = MaybeUninit::<CSiftManifestScopeRef>::zeroed();
-    // SAFETY: `f` initializes `ret_val` on success before `pg_rs_call` returns.
     unsafe {
         pg_rs_call(rel, |eb| f(ret_val.as_mut_ptr(), eb));
         ret_val.assume_init()
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_write_summary`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_write_summary(
     rel: *mut sift_abi::HostRel,
     ord: i32,
@@ -454,28 +311,16 @@ pub(crate) unsafe fn sift_f2s_write_summary(
     nkeys: u32,
     part_out: *mut c_void,
 ) -> CSiftManifestScopeRef {
-    // SAFETY: forwards to `sift_f2s_write_sections` with `nsec = 1`.
     unsafe { sift_f2s_write_sections(rel, ord, sec, 1, gen_id, nkeys, part_out) }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_expect_refs`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_expect_refs(
     rel: *mut sift_abi::HostRel,
     nscope: i32,
 ) -> *mut CSiftManifestScopeRef {
     let mut ret_val = ptr::null_mut();
-    // SAFETY: invokes `sift_rs_f2b_expect_refs` under `pg_rs_call`.
     unsafe { crate::pg_result(rel, || sift_rs_f2b_expect_refs(rel, nscope, &mut ret_val)) };
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_commit_scopes`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_commit_scopes(
     rel: *mut sift_abi::HostRel,
     refs: *mut CSiftManifestScopeRef,
@@ -483,7 +328,6 @@ pub(crate) unsafe fn sift_f2s_commit_scopes(
     committed: *mut bool,
 ) -> bool {
     let mut ret_val = false;
-    // SAFETY: invokes `sift_rs_f2b_commit_scopes` under `pg_rs_call`.
     unsafe {
         crate::pg_result(rel, || {
             sift_rs_f2b_commit_scopes(rel, refs, nrefs, committed, &mut ret_val)
@@ -491,11 +335,6 @@ pub(crate) unsafe fn sift_f2s_commit_scopes(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_commit_scopes_cas`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_commit_scopes_cas(
     rel: *mut sift_abi::HostRel,
     refs: *mut CSiftManifestScopeRef,
@@ -503,7 +342,6 @@ pub(crate) unsafe fn sift_f2s_commit_scopes_cas(
     nrefs: i32,
 ) -> bool {
     let mut ret_val = false;
-    // SAFETY: invokes `sift_rs_f2b_commit_scopes_cas` under `pg_rs_call`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
             sift_rs_f2b_commit_scopes_cas(rel, refs, expect, nrefs, &mut ret_val)
@@ -511,32 +349,20 @@ pub(crate) unsafe fn sift_f2s_commit_scopes_cas(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_readiness_memo`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_readiness_memo(
     rel: *mut sift_abi::HostRel,
     snap: *mut c_void,
 ) -> i32 {
     let mut ret_val = 0i32;
-    // SAFETY: invokes `sift_rs_f2b_readiness_memo` under `pg_rs_call`.
     unsafe { crate::pg_result(rel, || sift_rs_f2b_readiness_memo(rel, snap, &mut ret_val)) };
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_derived_readiness`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub unsafe extern "C" fn sift_f2s_derived_readiness(
     base: *mut c_void,
     summary: *mut c_void,
     snap: *mut sift_abi::HostSnap,
 ) -> i32 {
     let mut ret_val = 0i32;
-    // SAFETY: invokes `sift_rs_f2b_derived_readiness` under `pg_rs_call`.
     unsafe {
         crate::pg_result(base.cast(), || {
             sift_rs_f2b_derived_readiness(base, summary, snap, &mut ret_val)
@@ -544,11 +370,6 @@ pub unsafe extern "C" fn sift_f2s_derived_readiness(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_scope_relocate_tail`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub unsafe extern "C" fn sift_scope_relocate_tail(
     index: *mut sift_abi::HostRel,
     previous: *const c_void,
@@ -556,7 +377,6 @@ pub unsafe extern "C" fn sift_scope_relocate_tail(
     skip_gen_from: u64,
 ) -> bool {
     let mut ret_val = false;
-    // SAFETY: invokes `sift_rs_f2b_relocate_tail` under `pg_rs_call`.
     unsafe {
         crate::pg_status(index, |eb| {
             sift_rs_f2b_relocate_tail(
@@ -571,71 +391,41 @@ pub unsafe extern "C" fn sift_scope_relocate_tail(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_obj_init`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_obj_init(obj: *mut c_void, limit: u64) {
-    // SAFETY: invokes `sift_rs_f2b_obj_init` under `pg_rs_call`.
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_obj_init(obj.cast(), limit, eb)
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_obj_close`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_obj_close(obj: *mut c_void) {
-    // SAFETY: invokes `sift_rs_f2b_obj_close` under `pg_rs_call`.
     unsafe { crate::pg_status(ptr::null_mut(), |eb| sift_rs_f2b_obj_close(obj.cast(), eb)) };
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_obj_append`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_obj_append(
     arg: *mut c_void,
     bytes: *const c_void,
     len: u64,
 ) {
-    // SAFETY: invokes `sift_rs_f2b_obj_append` under `pg_rs_call`.
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_obj_append(arg.cast(), bytes, len, eb)
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_obj_read`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_obj_read(
     arg: *mut c_void,
     off: u64,
     len: u64,
     dst: *mut c_void,
 ) {
-    // SAFETY: invokes `sift_rs_f2b_obj_read` under `pg_rs_call`.
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
             sift_rs_f2b_obj_read(arg.cast(), off, len, dst, eb)
         });
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_reserve_publication`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_reserve_publication(storage: *const c_void, started: u64) -> bool {
     let mut ret_val = false;
-    // SAFETY: invokes `sift_rs_f2b_reserve_publication` under `pg_rs_call`.
     unsafe {
         let rel = super::storage_summaries(storage.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -644,11 +434,6 @@ pub(crate) unsafe fn sift_f2s_reserve_publication(storage: *const c_void, starte
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_write_object`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_write_object(
     storage: *const c_void,
@@ -664,7 +449,6 @@ pub(crate) unsafe fn sift_f2s_write_object(
     started: u64,
 ) -> CSiftManifestScopeRef {
     let mut ret_val = MaybeUninit::<CSiftManifestScopeRef>::zeroed();
-    // SAFETY: initializes `ret_val` via `sift_rs_f2b_write_object` under `pg_rs_call`.
     unsafe {
         let rel = super::storage_summaries(storage.cast());
         crate::pg_status(rel.cast(), |eb| {
@@ -687,11 +471,6 @@ pub(crate) unsafe fn sift_f2s_write_object(
         ret_val.assume_init()
     }
 }
-
-/// Direct C-ABI entrypoint `sift_f2s_publish_borrowed_object`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
     storage: *const c_void,
@@ -705,7 +484,6 @@ pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
     started: u64,
 ) -> bool {
     let mut ret_val = false;
-    // SAFETY: invokes `sift_rs_f2b_publish_borrowed_object` under `pg_rs_call`.
     unsafe {
         let rel = super::storage_summaries(storage.cast());
         pg_rs_call(rel.cast(), |eb| {
@@ -726,11 +504,6 @@ pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_scope_root_read`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_root_read(
     rel: *mut sift_abi::HostRel,
@@ -740,7 +513,6 @@ pub unsafe extern "C" fn sift_scope_root_read(
     count: *mut u32,
 ) -> u32 {
     let mut ret_val = 0u32;
-    // SAFETY: invokes `sift_rs_f2b_scope_root_read` under `pg_rs_call`.
     unsafe {
         crate::pg_status(rel, |eb| {
             sift_rs_f2b_scope_root_read(rel, part, sec, out, count, &mut ret_val, eb)
@@ -748,18 +520,12 @@ pub unsafe extern "C" fn sift_scope_root_read(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_scope_extent_open`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_extent_open(
     rel: *mut sift_abi::HostRel,
     ext: *const CScopeChunkExtent,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     let mut ret_val = ptr::null_mut();
-    // SAFETY: invokes `sift_rs_f2b_scope_extent_open` under `pg_rs_call`.
     unsafe {
         crate::pg_status(rel, |eb| {
             sift_rs_f2b_scope_extent_open(rel, ext, &mut ret_val, eb)
@@ -767,11 +533,6 @@ pub unsafe extern "C" fn sift_scope_extent_open(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_f2_scope_move_chunk`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scope_move_chunk(
@@ -787,7 +548,6 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
     nroot_to: i32,
 ) -> bool {
     let mut ret_val = false;
-    // SAFETY: invokes `sift_rs_f2b_move_chunk` under `pg_rs_call`.
     unsafe {
         pg_rs_call(rel, |eb| {
             sift_rs_f2b_move_chunk(
@@ -808,11 +568,6 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
     }
     ret_val
 }
-
-/// Direct C-ABI entrypoint `sift_scope_part_blocks`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_part_blocks(
     rel: *mut sift_abi::HostRel,
@@ -822,7 +577,6 @@ pub unsafe extern "C" fn sift_scope_part_blocks(
     n: *mut i32,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
-    // SAFETY: invokes `sift_rs_f2b_scope_part_blocks` under `pg_rs_call`.
     unsafe {
         crate::pg_status(rel, |eb| {
             sift_rs_f2b_scope_part_blocks(rel, part, keep, owned_only, n, &mut ret_val, eb)

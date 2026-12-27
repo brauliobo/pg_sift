@@ -1,16 +1,3 @@
-//! Staged `fold_prepare`, `pipe_raises`, and `refuse_nans` FFI cutover (`scan_fill.c`).
-
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_f2_agg::scan::fill_engine::{
-    SAGG_STAGE_ARG, SAGG_STAGE_GROUP_FILTER, SAGG_STAGE_JOIN, SAGG_STAGE_UNCAST_WHERE,
-    SAGG_STAGE_WHERE, aggregate_raise_masks, col_is_elided, col_only_gated, first_set_row,
-};
-use sift_f2_agg::scan::fill_vec::{mask_andnot_popcount, popcount_mask_rows};
-use sift_vec::VEC_WORDS;
-
 use super::scan::derive_columns_impl;
 use super::{
     CAggRaises, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_EL_FILTER_GATED_SKIPS,
@@ -18,21 +5,26 @@ use super::{
     fill_scan_tidvec, raise_at_impl, spec_fvec,
 };
 use crate::common::{err_failed, err_status};
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
-use crate::scan::fill::pg_scan::sift_pg_sf_batch_op;
-use crate::scan::fill::pg_scan::sift_pg_sf_quals_read;
-use crate::scan::fill::pg_scan::sift_pg_sf_stat_op;
-use crate::scan::fill::scan::filter::cut_equi_filter_impl;
-use crate::scan::fill::scan::filter::pipe_raise_row_impl;
+use crate::scan::fill::pg_scan::{
+    sift_host_pg_mcxt_reset, sift_pg_sf_batch_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
+};
+use crate::scan::fill::scan::filter::{cut_equi_filter_impl, pipe_raise_row_impl};
 use crate::source::pred::CColView;
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::SiftErrBuf;
 use sift_abi::agg::SAGG_C_DATUM;
+use sift_f2_agg::scan::fill_engine::{
+    SAGG_STAGE_ARG, SAGG_STAGE_GROUP_FILTER, SAGG_STAGE_JOIN, SAGG_STAGE_UNCAST_WHERE,
+    SAGG_STAGE_WHERE, aggregate_raise_masks, col_is_elided, col_only_gated, first_set_row,
+};
+use sift_f2_agg::scan::fill_vec::{mask_andnot_popcount, popcount_mask_rows};
 use sift_pg_agg_exec::filter_eval::{sift_clause_pred_reach, sift_clause_union_rows};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-
+use sift_vec::VEC_WORDS;
 #[inline]
 unsafe fn bq_filter_batch(bq: *mut core::ffi::c_void, s: *mut CAggScan, err: *mut SiftErrBuf) {
-    // SAFETY: guarded PG `sift_agg_bq_filter`.
     unsafe {
         let _ = sift_pg_sf_batch_op(
             0,
@@ -44,7 +36,6 @@ unsafe fn bq_filter_batch(bq: *mut core::ffi::c_void, s: *mut CAggScan, err: *mu
         );
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fill_stage_cols(
     s: *mut CAggScan,
@@ -60,7 +51,6 @@ unsafe fn fill_stage_cols(
     raises: *mut *mut *mut u64,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s` is valid and `cols` covers `ncols`.
     unsafe {
         let sr = &*s;
         let ncols = sr.ncols.max(0) as usize;
@@ -94,9 +84,7 @@ unsafe fn fill_stage_cols(
         }
     }
 }
-
 unsafe fn gate_raises_impl(s: *mut CAggScan, raises: *const *mut u64, err: *mut SiftErrBuf) {
-    // SAFETY: `s` and `raises` are live.
     unsafe {
         let all = (*s).bs;
         if !(*s).bq.is_null() {
@@ -169,7 +157,6 @@ unsafe fn gate_raises_impl(s: *mut CAggScan, raises: *const *mut u64, err: *mut 
         (*s).bs = all;
     }
 }
-
 pub(crate) unsafe fn pipe_raises_impl(
     s: *mut CAggScan,
     views: *const CColView,
@@ -182,7 +169,6 @@ pub(crate) unsafe fn pipe_raises_impl(
     if s.is_null() || r.is_null() || n < 0 {
         return;
     }
-    // SAFETY: `s` and `r` checked non-null.
     unsafe {
         let all = (*s).bs;
         let mut gone = [0u64; VEC_WORDS];
@@ -209,7 +195,6 @@ pub(crate) unsafe fn pipe_raises_impl(
         (*s).bs.all_active = left == n as u32;
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fold_prepare_impl(
     s: *mut CAggScan,
@@ -225,12 +210,9 @@ pub(crate) unsafe fn fold_prepare_impl(
         return false;
     }
     let nu = n as usize;
-    // SAFETY: `s`, `views`, `score`, `tid` are live scan state.
     unsafe {
         let mut raises: *mut *mut u64 = ptr::null_mut();
-        let mut uncast_bs = (*s).bs;
-        let mut join_filled = false;
-
+        let (mut uncast_bs, mut join_filled) = ((*s).bs, false);
         if !(*s).batch_cx.is_null() {
             let _ = sift_host_pg_mcxt_reset((*s).batch_cx, err);
             return_on_error!(err, false);
@@ -240,7 +222,6 @@ pub(crate) unsafe fn fold_prepare_impl(
         (*s).doc_cache_n = 0;
         (*s).doc_cache_cap = 0;
         (*s).doc_cache_has_tid = false;
-
         let finish_rereads = |sc: *mut CAggScan| {
             let cnt = popcount_mask_rows(&(*sc).read_again, nu);
             (*(*sc).stats).heap_reread_rows += cnt;
@@ -253,7 +234,6 @@ pub(crate) unsafe fn fold_prepare_impl(
             );
             !err_failed(err)
         };
-
         if !(*s).bq_uncast.is_null() {
             if !run_stage(SAGG_STAGE_UNCAST_WHERE, &mut raises) {
                 return false;
@@ -445,8 +425,7 @@ pub(crate) unsafe fn fold_prepare_impl(
                 r#where: [0; VEC_WORDS],
             };
             let sr = &*s;
-            let kept_mask = rr.kept.mask;
-            let uncast_mask = rr.uncast.mask;
+            let (kept_mask, uncast_mask) = (rr.kept.mask, rr.uncast.mask);
             aggregate_raise_masks(
                 nu,
                 sr.ncols.max(0) as usize,
@@ -484,11 +463,6 @@ pub(crate) unsafe fn fold_prepare_impl(
         (*s).bs.n_active > 0
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_fold_prepare` (called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_fold_prepare` in `col/f2/agg/scan_int.h`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_fold_prepare(
@@ -501,7 +475,6 @@ pub unsafe extern "C" fn sift_f2_agg_fold_prepare(
     n: c_int,
 ) -> bool {
     let mut keep = false;
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             keep = fold_prepare_impl(s, views, score, tid, part_gen, off, n, eb);
@@ -510,12 +483,10 @@ pub unsafe extern "C" fn sift_f2_agg_fold_prepare(
     }
     keep
 }
-
 pub(crate) unsafe fn refuse_nans_impl(s: *const CAggScan, err: *mut SiftErrBuf) {
     if s.is_null() {
         return;
     }
-    // SAFETY: `s` and `s.cols` cover `ncols`.
     unsafe {
         let sr = &*s;
         for i in 0..(sr.ncols.max(0) as usize) {
@@ -540,14 +511,8 @@ pub(crate) unsafe fn refuse_nans_impl(s: *const CAggScan, err: *mut SiftErrBuf) 
         }
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_refuse_nans` (called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// `s` must be a valid `AggScan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_refuse_nans(s: *const CAggScan) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             refuse_nans_impl(s, eb);

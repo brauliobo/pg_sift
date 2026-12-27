@@ -1,29 +1,20 @@
-//! Live C-ABI cutover for `src/agg/first/ffi.h` and `src/agg/order/latest.c`
-//! (replaces `src/host_pg/agg_exec_first_latest.c`).
-
-use crate::plan::node::ca::{self, Request};
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::c::sift_host_limit_get;
 use crate::hooks::pg_op;
-use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats};
-
+use crate::plan::node::ca::{self, Request};
 use crate::plan::node::{
     pg_gucs, pg_lappend, pg_lappend_int, pg_list_len, pg_list_nth, pg_list_nth_int, rs_void,
 };
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats};
 const FIRST_ENTRY_OVERHEAD: f64 = 48.0;
 const UPPERREL_DISTINCT: u32 = 5;
-
 pub(crate) struct DistinctOn {
     pub input: *const c_void,
     pub first: CSiftAggFirstKeys,
     unique: Option<ca::Ordering>,
 }
-
 impl DistinctOn {
     pub fn keys(&self) -> (i32, *const i16, *const u32, *const u32) {
         match &self.unique {
@@ -42,7 +33,6 @@ impl DistinctOn {
         }
     }
 }
-
 #[derive(Debug)]
 pub struct FirstExecState {
     pub child: *mut c_void,
@@ -55,14 +45,11 @@ pub struct FirstExecState {
     pub emitted: i32,
     pub ran: bool,
 }
-
 use core::cell::RefCell;
 use std::collections::HashMap;
-
 thread_local! {
     pub static FIRST_STATES: RefCell<HashMap<usize, Box<FirstExecState>>> = RefCell::new(HashMap::new());
 }
-
 fn target_att(
     pathtarget: *mut c_void,
     exprs: *mut sift_abi::PgList,
@@ -83,7 +70,6 @@ fn target_att(
     }
     Ok(0)
 }
-
 pub fn sgc_meta(sgc: *mut c_void) -> Result<(u32, u32, u32, bool), SiftError> {
     let a = ca::Sortref {
         oid0: 3,
@@ -93,7 +79,6 @@ pub fn sgc_meta(sgc: *mut c_void) -> Result<(u32, u32, u32, bool), SiftError> {
     .run()?;
     Ok((a.oid2, a.oid3, a.oid4, a.flag0))
 }
-
 fn first_col(
     pathtarget: *mut c_void,
     exprs: *mut sift_abi::PgList,
@@ -108,7 +93,6 @@ fn first_col(
     let coll = pg_op(6, expr as usize as u64, 0, 2)? as u32;
     Ok(Some((att, coll)))
 }
-
 fn first_keys(
     q: *mut c_void,
     pathtarget: *mut c_void,
@@ -118,7 +102,6 @@ fn first_keys(
     let sort = pg_op(21, q as usize as u64, 0, 6)? as usize as *const c_void;
     let nd = pg_list_len(dist.cast())?;
     let ns = pg_list_len(sort.cast())?;
-    // SAFETY: static C string.
     let max_cols = unsafe { sift_host_limit_get(c"first_cols".as_ptr(), 32) }.clamp(0, 32) as usize;
     if nd > max_cols || ns > max_cols {
         return Ok(None);
@@ -171,7 +154,6 @@ fn first_keys(
     }
     Ok(Some(k))
 }
-
 fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut c_void, SiftError> {
     let mut l = ptr::null_mut();
     l = pg_lappend_int(l, k.nkey)?.cast();
@@ -198,7 +180,6 @@ fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut c_void, SiftError> {
     }
     Ok(l.cast())
 }
-
 pub fn keys_unpack(l: *const c_void) -> Result<CSiftAggFirstKeys, SiftError> {
     let mut k = CSiftAggFirstKeys::default();
     k.nkey = pg_list_nth_int(l.cast(), 0)?;
@@ -230,7 +211,6 @@ pub fn keys_unpack(l: *const c_void) -> Result<CSiftAggFirstKeys, SiftError> {
     }
     Ok(k)
 }
-
 pub(crate) fn distinct_on_res(p: *const c_void) -> Result<Option<DistinctOn>, SiftError> {
     let unique = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
     if !unique.collations.is_null() {
@@ -250,7 +230,6 @@ pub(crate) fn distinct_on_res(p: *const c_void) -> Result<Option<DistinctOn>, Si
         unique: None,
     }))
 }
-
 fn reads_owned_table(root: *mut sift_abi::HostPlannerInfo, nrels: i32) -> Result<bool, SiftError> {
     for i in 1..nrels {
         let a = ca::Ownership {
@@ -265,7 +244,6 @@ fn reads_owned_table(root: *mut sift_abi::HostPlannerInfo, nrels: i32) -> Result
     }
     Ok(false)
 }
-
 fn worker_bound(
     q: *mut c_void,
     lim_cnt: *mut c_void,
@@ -292,7 +270,6 @@ fn worker_bound(
         Ok(0)
     }
 }
-
 fn make_first_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -310,8 +287,7 @@ fn make_first_path(
     if !ca.flag0 {
         return Ok(None);
     }
-    let pathtarget = ca.arg1;
-    let exprs = ca.arg2;
+    let (pathtarget, exprs) = (ca.arg1, ca.arg2);
     let Some(keys) = first_keys(q, pathtarget, exprs.cast())? else {
         return Ok(None);
     };
@@ -324,11 +300,9 @@ fn make_first_path(
         .cast();
     }
     let gucs = pg_gucs()?;
-    let hash_budget = gucs.value0 / 2;
-    let work_budget = gucs.value1 / 2;
+    let (hash_budget, work_budget) = (gucs.value0 / 2, gucs.value1 / 2);
     let blcksz = gucs.index1 as f64;
     let [cpu_op, cpu_tup, seq_pg, rand_pg] = [gucs.cost0, gucs.cost1, gucs.cost2, gucs.cost3];
-
     let mut ea = ca::PathRuntime::default();
     ea.oid0 = 4;
     ea.arg0 = root.cast();
@@ -384,11 +358,6 @@ fn make_first_path(
     ma.execute()?;
     Ok(Some((ma.arg3, rows, ca.index1)))
 }
-
-/// Adds Sift Distinct On paths during `UPPERREL_DISTINCT` (`sift_agg_first_upper_paths`).
-///
-/// # Safety
-/// `root`, `input_rel`, and `output_rel` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_first_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,

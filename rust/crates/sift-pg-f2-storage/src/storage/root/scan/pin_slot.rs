@@ -1,24 +1,18 @@
-//! Thread-safe slot filter/decode and drain/replay for `PinWin`.
-
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+use super::pin_win::*;
 use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::granule::filter::sift_granule_filter_compressed_live_a;
 use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
 };
 use crate::guard::run_ffi;
-
-use super::pin_win::*;
-
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub unsafe extern "C" fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
-    let wr = unsafe { &mut *w.cast::<PinWin>() };
-    if wr.tid_job != jobno {
-        unsafe {
+    unsafe {
+        let wr = &mut *w.cast::<PinWin>();
+        if wr.tid_job != jobno {
             pg_rs_call(wr.rel, |eb| {
                 run_ffi(eb, || {
                     if wr.tids.len() < SIFT_GRANULE_ROWS {
@@ -37,15 +31,14 @@ pub unsafe extern "C" fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) 
                 })
             });
         }
+        wr.tids[row as usize]
     }
-    wr.tids[row as usize]
 }
-
 pub unsafe fn sift_pin_win_replay(w: *mut PinWin, jobno: u32) {
-    let wr = unsafe { &*w };
-    let job = &wr.jobs[jobno as usize];
-    let pt = &wr.parts[job.part as usize];
     unsafe {
+        let wr = &*w;
+        let job = &wr.jobs[jobno as usize];
+        let pt = &wr.parts[job.part as usize];
         pg_rs_call(wr.rel, |eb| {
             sift_f2s3_pin_win_replay_try(
                 wr.rel,
@@ -61,7 +54,6 @@ pub unsafe fn sift_pin_win_replay(w: *mut PinWin, jobno: u32) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_json(
     rel: *mut HostRel,
@@ -72,12 +64,13 @@ pub unsafe extern "C" fn sift_pin_win_json(
     part_ok: *const c_void,
     part_arg: *mut c_void,
 ) -> *mut PinWin {
-    if unsafe { sift_f2s3_pin_win_json_has_kinds(defs, leaves, nleaves) } {
-        return unsafe { sift_pin_win_new(rel, snap, leaves, nleaves, 1, part_ok, part_arg) };
+    unsafe {
+        if sift_f2s3_pin_win_json_has_kinds(defs, leaves, nleaves) {
+            return sift_pin_win_new(rel, snap, leaves, nleaves, 1, part_ok, part_arg);
+        }
+        ptr::null_mut()
     }
-    ptr::null_mut()
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_drain(
     w: *mut PinWin,
@@ -85,11 +78,9 @@ pub unsafe extern "C" fn sift_pin_win_drain(
     parts: *mut u64,
     batches: *mut u64,
 ) {
-    let wr = unsafe { &mut *w };
-    let njobs = wr.jobs.len() as u64;
-    let nparts = wr.parts.len() as u64;
-    let cx = wr.cx;
     unsafe {
+        let wr = &mut *w;
+        let (njobs, nparts, cx) = (wr.jobs.len() as u64, wr.parts.len() as u64, wr.cx);
         pg_rs_call(wr.rel, |eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::zeroed();
@@ -117,8 +108,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                         let pt = &wr.parts[part_id as usize];
                         let mut gids = [0u32; SIFT_GRANULE_READ_BATCH];
                         let mut decs = [ptr::null::<bool>(); SIFT_GRANULE_READ_BATCH];
-                        let mut bytes = 0usize;
-                        let mut n = 0usize;
+                        let (mut bytes, mut n) = (0usize, 0usize);
                         while i + n < wr.jobs.len()
                             && n < SIFT_GRANULE_READ_BATCH
                             && wr.jobs[i + n].part == part_id
@@ -172,15 +162,14 @@ pub unsafe extern "C" fn sift_pin_win_drain(
         pg_mcxt_delete(cx);
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_end(w: *mut PinWin) {
-    let cx = unsafe { (*w).cx };
-    unsafe { pg_mcxt_delete(cx) };
+    unsafe {
+        let cx = (*w).cx;
+        pg_mcxt_delete(cx);
+    }
 }
-
 /* ---- Thread-safe pure Rust slot filter & decode ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_slot_filter_a(
     sl: *const c_void,
@@ -190,7 +179,6 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
     active: *mut u64,
     nactive: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*sl.cast::<CPinSlot>();
         let n = s.nrows as usize;
@@ -218,9 +206,7 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
             return true;
         }
         let mut npreds: c_int = 0;
-        let mut cf_base = ptr::null();
-        let mut cf_stride = 0usize;
-
+        let (mut cf_base, mut cf_stride) = (ptr::null(), 0usize);
         sift_f2s3_pin_slot_part_preds(s.part.cast(), &mut npreds, &mut cf_base, &mut cf_stride);
         for k in 0..usize::try_from(npreds).unwrap_or(0) {
             if count == 0 {
@@ -265,7 +251,6 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_pin_slot_view_a(
     sl: *const c_void,
@@ -278,8 +263,8 @@ pub unsafe extern "C" fn sift_pin_slot_view_a(
     nrows: c_int,
     out: *mut c_void,
 ) -> bool {
-    let s = unsafe { &*sl.cast::<CPinSlot>() };
     unsafe {
+        let s = &*sl.cast::<CPinSlot>();
         sift_f2s3_pin_slot_decode_view_a(
             s.part.cast(),
             &s.view,

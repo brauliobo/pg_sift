@@ -1,16 +1,3 @@
-//! Live C-ABI cutover for `src/col/f2/{dv_join,batch,key_sig,pending,check_objects}.c`,
-//! `src/core/f2/walk.c`, and `src/core/f2/manifest/pages.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::format::SIFT_KEY_ORDER_MAX;
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_wire::page::Crc32cHasher;
-use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
-
 use crate::abi::consts::SIFT_BATCH_DIRECT;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
@@ -21,6 +8,14 @@ use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::f2::storage::part::sec_comp::sift_rs_part_check_blocked_section;
 use crate::f2::storage::part::vis::sift_vis_deleted_cached;
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::format::SIFT_KEY_ORDER_MAX;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_wire::page::Crc32cHasher;
+use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_BATCH_STAGED_SMALL: c_int = 1;
 const SIFT_BATCH_STAGED_PUBLISHED: c_int = 2;
 const SIFT_BATCH_STAGED_TRIGGERS: c_int = 3;
@@ -31,7 +26,6 @@ const SIFT_BATCH_STR_CHUNK: usize = 262_144;
 use crate::f2::storage::abi::consts::{SIFT_PAR_VIEW_MAGIC, SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC};
 const SUM_WINDOW: usize = 1024 * 1024;
 use crate::abi::consts::SEC_SCHEMA;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDvJoinIn {
@@ -39,7 +33,6 @@ pub struct CDvJoinIn {
     pub ngranules: u32,
     pub _pad: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CStrArena {
@@ -50,7 +43,6 @@ pub struct CStrArena {
     pub nchunks: usize,
     pub bytes: usize,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CWalk {
@@ -59,10 +51,8 @@ pub struct CWalk {
     pub steps: u64,
     pub bound: u64,
 }
-
 const _: () = assert!(core::mem::size_of::<CDvJoinIn>() == 16);
 const _: () = assert!(core::mem::size_of::<CStrArena>() == 48);
-
 use crate::f2::storage::build::hooks::{
     sift_f2d_dv_settle, sift_f2d_granule_rows, sift_f2d_hash_bytes_u32, sift_f2d_main_nblocks_try,
     sift_f2d_part_sec_len_try, sift_f2d_part_secdir_of, sift_f2d_pdel_idx_chain,
@@ -72,13 +62,8 @@ use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_check_l0_try, sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read,
     sift_f2d_part_pd_head_try,
 };
-
 use crate::f2::storage::root::stor::sift_f2d_mf_write_image_try;
-
 /* ---- 1. dv_join.c ---- */
-
-/// # Safety
-/// `in_` holds `n` readable `CDvJoinIn` entries; `stripped_out` is writable.
 pub(crate) unsafe fn sift_dv_concat_shifted(
     in_: *const CDvJoinIn,
     n: c_int,
@@ -87,7 +72,6 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
     strip_horizon: u64,
     stripped_out: &mut u64,
 ) -> *mut CDv {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *stripped_out = 0;
         if n <= 0 || in_.is_null() {
@@ -117,8 +101,7 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
         out_ref.part_gen = out_gen;
         out_ref.dv_gen = out_dv_gen;
         out_ref.gran = gran;
-        let mut shift = 0u32;
-        let mut stripped = 0u64;
+        let (mut shift, mut stripped) = (0u32, 0u64);
         for inp in inputs {
             if !inp.dv.is_null() {
                 let mut settled = 0u64;
@@ -146,53 +129,44 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
         }
     }
 }
-
-/// # Safety
-/// `nrows` and `ndead` each hold `n` readable u64s.
 pub(crate) unsafe fn sift_dv_join_sparse(
     nrows: *const u64,
     ndead: *const u64,
     n: c_int,
     dead_pct: c_int,
 ) -> bool {
-    let pct = dead_pct as u64;
-    let mut rows = 0u64;
-    let mut dead = 0u64;
-    for (i, &r) in unsafe { sift_pg_base::guard::opt_slice(nrows, n.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let d = unsafe { *ndead.add(i) };
-        if d * 100 >= r * pct {
-            return false;
+    unsafe {
+        let pct = dead_pct as u64;
+        let (mut rows, mut dead) = (0u64, 0u64);
+        for (i, &r) in (sift_pg_base::guard::opt_slice(nrows, n.max(0) as usize))
+            .iter()
+            .enumerate()
+        {
+            let d = *ndead.add(i);
+            if d * 100 >= r * pct {
+                return false;
+            }
+            rows += r;
+            dead += d;
         }
-        rows += r;
-        dead += d;
+        dead * 100 < rows * pct
     }
-    dead * 100 < rows * pct
 }
-
-/// # Safety
-/// `nrows` and `ndead` each hold `n` readable u64s.
 pub(crate) unsafe fn sift_dv_join_keeps_sketch(
     nrows: *const u64,
     ndead: *const u64,
     n: c_int,
 ) -> bool {
-    let mut rows = 0u64;
-    let mut dead = 0u64;
-    for i in 0..(n.max(0) as usize) {
-        // SAFETY: `i < n`.
-        rows += unsafe { *nrows.add(i) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        dead += unsafe { *ndead.add(i) };
+    unsafe {
+        let (mut rows, mut dead) = (0u64, 0u64);
+        for i in 0..(n.max(0) as usize) {
+            rows += *nrows.add(i);
+            dead += *ndead.add(i);
+        }
+        dead * 100 <= rows
     }
-    dead * 100 <= rows
 }
-
 /* ---- 2. batch.c ---- */
-
 pub extern "C" fn sift_batch_route(nslots: c_int, published: bool, row_triggers: bool) -> c_int {
     if published {
         SIFT_BATCH_STAGED_PUBLISHED
@@ -204,9 +178,7 @@ pub extern "C" fn sift_batch_route(nslots: c_int, published: bool, row_triggers:
         SIFT_BATCH_DIRECT
     }
 }
-
 pub extern "C" fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u32 {
-    // SAFETY: reads F2 granule row target.
     let granule = unsafe { sift_f2d_granule_rows() };
     let mut rows = budget_bytes / row_bytes.max(1);
     if rows >= granule {
@@ -215,20 +187,14 @@ pub extern "C" fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u3
     let floor = (2 * granule).min(rows.max(SIFT_BATCH_RESET_ROWS));
     rows.max(floor).min(8 * granule) as u32
 }
-
 pub extern "C" fn sift_batch_row_bytes(ncols: c_int, nstr: c_int, string_bytes: u32) -> u64 {
     60 + (ncols as u64) * 18 + (nstr as u64) * (u64::from(string_bytes) + 1)
 }
-
 pub extern "C" fn sift_batch_vblocks(nrows: u64, unit: u64) -> u64 {
     let blocks = nrows.div_ceil(SIFT_BATCH_VBLOCK_ROWS);
     blocks.div_ceil(unit) * unit
 }
-
-/// # Safety
-/// `a` is writable; `cx` is a valid PostgreSQL `MemoryContext`.
 pub unsafe fn sift_str_arena_init(a: *mut CStrArena, cx: *mut HostMemCtx) {
-    // SAFETY: `a` is writable.
     unsafe {
         *a = CStrArena {
             cx,
@@ -240,23 +206,16 @@ pub unsafe fn sift_str_arena_init(a: *mut CStrArena, cx: *mut HostMemCtx) {
         };
     }
 }
-
 fn arena_chunk_alloc(a: &mut CStrArena, payload: usize) -> *mut u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = pg_alloc(a.cx, 8 + payload, false).cast::<*mut c_void>();
-
         *c = a.chunks.cast::<c_void>();
         a.chunks = c;
         a.nchunks += 1;
         c.cast::<u8>().add(8)
     }
 }
-
-/// # Safety
-/// `a` is initialized and `s` holds `len` readable bytes when `len > 0`.
 pub unsafe fn sift_str_arena_copy(a: *mut CStrArena, s: *const c_char, len: u32) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         let need = (len as usize) + 1;
@@ -280,11 +239,7 @@ pub unsafe fn sift_str_arena_copy(a: *mut CStrArena, s: *const c_char, len: u32)
         p.cast::<c_char>()
     }
 }
-
-/// # Safety
-/// `a` is initialized.
 pub unsafe fn sift_str_arena_free(a: *mut CStrArena) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &mut *a;
         let mut c = ar.chunks;
@@ -304,9 +259,7 @@ pub unsafe fn sift_str_arena_free(a: *mut CStrArena) {
         };
     }
 }
-
 /* ---- 3. key_sig.c ---- */
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct KeyCol {
@@ -314,21 +267,15 @@ struct KeyCol {
     flags: u8,
     pad: u8,
 }
-
 fn compute_key_sig(cols: &[KeyCol]) -> u32 {
-    // SAFETY: calls PG `hash_bytes`.
     let h =
         unsafe { sift_f2d_hash_bytes_u32(cols.as_ptr().cast::<u8>(), (cols.len() * 4) as c_int) };
     if h != 0 { h } else { 1 }
 }
-
-/// # Safety
-/// `spec` points to a readable `SiftPartSpec`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_spec_key_sig(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if spec.is_null() {
             return 0;
@@ -339,8 +286,7 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(
             return 0;
         }
         let nsort = sp.nsort.max(0) as usize;
-        let sort_cols = sp.sort_cols;
-        let sort_flags = sp.sort_flags;
+        let (sort_cols, sort_flags) = (sp.sort_cols, sp.sort_flags);
         let mut cols = [KeyCol::default(); SIFT_KEY_ORDER_MAX];
         for (k, slot) in cols
             .iter_mut()
@@ -359,36 +305,27 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(
         compute_key_sig(&cols[..nsort.min(SIFT_KEY_ORDER_MAX)])
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_part_key_sig`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_part_key_sig`.
 pub unsafe fn sift_f2_part_key_sig(
     p_0: *mut HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
 ) -> u32 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_rs_f2_part_key_sig(p_0, p_1, out, eb)
         })
     }
 }
-
 pub unsafe fn sift_rs_f2_part_key_sig(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sig_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
                 *sig_out = 0;
-                let mut raw = ptr::null_mut();
-                let mut len = 0u64;
+                let (mut raw, mut len) = (ptr::null_mut(), 0u64);
                 let mut eb = SiftErrBuf::zeroed();
                 let st =
                     sift_f2d_part_read_sec_try(rel, part, SEC_SCHEMA, &mut len, &mut raw, &mut eb);
@@ -406,7 +343,6 @@ pub unsafe fn sift_rs_f2_part_key_sig(
                     );
                     let mut nids: c_int = 0;
                     let mut ids_ptr = ptr::null();
-
                     crate::host::sift_rs_tbl_f2_schema_identities(
                         schema.cast(),
                         len,
@@ -454,30 +390,21 @@ pub unsafe fn sift_rs_f2_part_key_sig(
         }
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_key_trusted_gen`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_key_trusted_gen`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut HostRel, p_1: u32) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, 0, |out| sift_rs_f2_key_trusted_gen(p_0, p_1, out)) }
 }
-
 pub unsafe fn sift_rs_f2_key_trusted_gen(
     rel: *mut HostRel,
     sig: u32,
     gen_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sig == 0 {
             *gen_out = 0;
             return Ok(());
         }
-        let mut active_hash = 0u32;
-        let mut change_gen = 0u64;
+        let (mut active_hash, mut change_gen) = (0u32, 0u64);
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen, &mut eb);
         if st != SiftStatus::Ok {
@@ -494,50 +421,40 @@ pub unsafe fn sift_rs_f2_key_trusted_gen(
         Ok(())
     }
 }
-
 /* ---- 4. pending.c ---- */
-
 unsafe fn collect_unsorted_pending_dead(
     rel: *mut HostRel,
     part_id: u64,
     pd_head: u32,
     snap: *const sift_abi::HostSnap,
 ) -> Result<Option<Vec<u64>>, sift_host::SiftError> {
-    if pd_head == INVALID_BLOCK_NUMBER {
-        return Ok(None);
-    }
-    let mut nrecs: c_int = 0;
-    let recs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: reads live pending delete records under SIFT_HOST_TRY.
-        unsafe { sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, output, eb) }
-    })?;
-    let mut xc = [0u64; 67];
-    let xc_ptr = xc.as_mut_ptr().cast::<c_void>();
-    // SAFETY: initializes xid cache.
-    unsafe { sift_f2d_xid_cache_init(xc_ptr, snap) };
-    let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
-    if nrecs > 0 && !recs.is_null() {
-        // SAFETY: `recs` holds `nrecs` entries.
-        let rslice = unsafe { slice::from_raw_parts(recs, nrecs as usize) };
-        for r in rslice {
-            if (r.tid & SIFT_PD_TID_SUCC) == 0
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                && unsafe { sift_vis_deleted_cached(xc_ptr, r.xmax, r.cmax) }
-            {
-                dead.push(r.tid & SIFT_PD_TID_MASK);
+    unsafe {
+        if pd_head == INVALID_BLOCK_NUMBER {
+            return Ok(None);
+        }
+        let mut nrecs: c_int = 0;
+        let recs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, output, eb)
+        })?;
+        let mut xc = [0u64; 67];
+        let xc_ptr = xc.as_mut_ptr().cast::<c_void>();
+        sift_f2d_xid_cache_init(xc_ptr, snap);
+        let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
+        if nrecs > 0 && !recs.is_null() {
+            let rslice = slice::from_raw_parts(recs, nrecs as usize);
+            for r in rslice {
+                if (r.tid & SIFT_PD_TID_SUCC) == 0
+                    && sift_vis_deleted_cached(xc_ptr, r.xmax, r.cmax)
+                {
+                    dead.push(r.tid & SIFT_PD_TID_MASK);
+                }
             }
         }
+        pg_free(recs.cast::<c_void>());
+        Ok(Some(dead))
     }
-    // SAFETY: frees `recs`.
-    unsafe { pg_free(recs.cast::<c_void>()) };
-    Ok(Some(dead))
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pending_dead_head`.
 #[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_pending_dead_head`.
 pub unsafe fn sift_f2_pending_dead_head(
     p_0: *mut HostRel,
     p_1: u64,
@@ -545,14 +462,12 @@ pub unsafe fn sift_f2_pending_dead_head(
     p_3: *const sift_abi::HostSnap,
     p_4: *mut c_int,
 ) -> *mut u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_f2_pending_dead_head(p_0, p_1, p_2, p_3, p_4, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_f2_pending_dead_head(
     rel: *mut HostRel,
     part_id: u64,
@@ -561,11 +476,9 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
     n_out: *mut c_int,
     out_ptr: *mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *n_out = 0;
         *out_ptr = ptr::null_mut();
-
         let Some(mut dead) = collect_unsorted_pending_dead(rel, part_id, pd_head, snap)? else {
             return Ok(());
         };
@@ -575,14 +488,11 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
             return Err(oom_err());
         }
         sift_pg_base::guard::write_slice(buf, dead.as_ref());
-
         *n_out = dead.len() as c_int;
         *out_ptr = buf;
-
         Ok(())
     }
 }
-
 pub unsafe fn sift_rs_f2_pending_dead(
     rel: *mut HostRel,
     entry: *const c_void,
@@ -590,7 +500,6 @@ pub unsafe fn sift_rs_f2_pending_dead(
     n_out: &mut c_int,
     out_ptr: &mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
             sift_f2d_part_pd_head_try(rel, entry, output, eb)
@@ -600,15 +509,11 @@ pub unsafe fn sift_rs_f2_pending_dead(
         Ok(())
     }
 }
-
-/// # Safety
-/// `staged` is null or holds `nstaged` readable u64s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_staged_index(
     mut staged: *const u64,
     mut nstaged: c_int,
 ) -> *mut sift_abi::HostPendingIndex {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nstaged >= 2 && !staged.is_null() {
             if *staged == SIFT_PAR_VIEW_MAGIC {
@@ -619,12 +524,7 @@ pub unsafe extern "C" fn sift_f2_staged_index(
         sift_f2d_pdel_idx_chain(staged, nstaged, ptr::null())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pending_index_head`.
 #[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_pending_index_head`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pending_index_head(
     p_0: *mut HostRel,
@@ -633,14 +533,12 @@ pub unsafe extern "C" fn sift_f2_pending_index_head(
     p_3: *const sift_abi::HostSnap,
     p_4: *const sift_abi::HostPendingIndex,
 ) -> *mut sift_abi::HostPendingIndex {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_f2_pending_index_head(p_0, p_1, p_2, p_3, p_4, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_f2_pending_index_head(
     rel: *mut HostRel,
     part_id: u64,
@@ -649,7 +547,6 @@ pub unsafe fn sift_rs_f2_pending_index_head(
     staged_px: *const sift_abi::HostPendingIndex,
     out_px: *mut *mut sift_abi::HostPendingIndex,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dead = collect_unsorted_pending_dead(rel, part_id, pd_head, snap)?;
         let px = match dead {
@@ -660,14 +557,11 @@ pub unsafe fn sift_rs_f2_pending_index_head(
         Ok(())
     }
 }
-
 /* ---- 5. check_objects.c ---- */
-
 pub unsafe fn sift_rs_f2_check_section_sums(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nsec = usize::from((*part.cast::<CPartHeaderData>()).nsec);
         let secdir = sift_f2d_part_secdir_of(part);
@@ -720,40 +614,31 @@ pub unsafe fn sift_rs_f2_check_section_sums(
         Ok(())
     }
 }
-
 pub unsafe fn sift_rs_f2_check_l0(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     entry: *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs L0 check under SIFT_HOST_TRY.
     unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_l0_try(rel, spec, entry, eb)) }
 }
-
 pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: runs scope object checks under SIFT_HOST_TRY.
     unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_objects_try(rel, eb)) }
 }
-
 /* ---- 6. core/f2/walk.c + core/f2/manifest/pages.c ---- */
-
 use crate::f2::consts::SIFT_WALK_EAGER;
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_walk_grow`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_walk_grow(w: *mut CWalk, blk: u32) {
-    let rel = if w.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { (*w).rel }
-    };
-    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_walk_grow(w, blk)) };
+    unsafe {
+        let rel = if w.is_null() {
+            ptr::null_mut()
+        } else {
+            (*w).rel
+        };
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_walk_grow(w, blk));
+    }
 }
-
 pub unsafe fn sift_rs_walk_grow(w: *mut CWalk, blk: u32) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wr = &mut *w;
         let mut nblks = 0u32;
@@ -775,9 +660,6 @@ pub unsafe fn sift_rs_walk_grow(w: *mut CWalk, blk: u32) -> Result<(), sift_host
         Ok(())
     }
 }
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_mf_write_image`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_write_image(rel: *mut HostRel, blk: u32, image: *const c_char) {
     unsafe {
@@ -786,14 +668,12 @@ pub unsafe extern "C" fn sift_mf_write_image(rel: *mut HostRel, blk: u32, image:
         })
     };
 }
-
 pub unsafe fn sift_rs_mf_write_image(
     rel: *mut HostRel,
     blk: u32,
     image: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: writes full page image via vm rmgr or GenericXLog.
     unsafe {
         crate::guard::run_host_try(err, |eb| sift_f2d_mf_write_image_try(rel, blk, image, eb))
     }

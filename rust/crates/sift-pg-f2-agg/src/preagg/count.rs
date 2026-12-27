@@ -1,26 +1,14 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_count.c` (`col/f2/agg/preagg.h`):
-//! - `sift_agg_preagg_count`
-
 pub(crate) use crate::leaf::ops::sift_f2e_pg_group_merge_count;
-use core::ffi::c_void;
-
 use crate::preagg::elem_month::CSiftF2GranOffer;
+use core::ffi::c_void;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
-
 use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
-
-/// Answers a settled unpatched granule's `COUNT(*)` (with optional `IS NULL`/`IS NOT NULL`)
-/// directly from its zone `nnull` (`sift_agg_preagg_count`).
-///
-/// # Safety
-/// `spec`, `group`, and `o` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_count(
     spec: *const c_void,
     group: *mut c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if spec.is_null() || group.is_null() || o.is_null() {
             return false;
@@ -41,7 +29,6 @@ pub(crate) unsafe fn sift_agg_preagg_count(
         }
         let total = crate::abi_readers::gd_nrows(or.gd.cast());
         let mut count = total;
-
         if or.npreds == 1 {
             let decided0 = if or.decided.is_null() {
                 false

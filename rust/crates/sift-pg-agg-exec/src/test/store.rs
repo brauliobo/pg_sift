@@ -1,46 +1,22 @@
-//! Rust-backed SQL test harnesses for `sift._test_store_*` and `sift._test_agg_*`
-//! (`#[cfg(feature = "testing")]`).
-
+use crate::abi::vec::CSiftStrView;
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::test::pg::{
+    SiftTestPgArgs, TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_string, form_tuple,
+    init_srf, make_i64_array, make_text_array, pg_datum_fmt, pg_op, pg_palloc_aligned, pg_raise,
+    read_i32_arr, read_text_arr, srf_put, str_to_text_datum,
+};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicI32, Ordering};
-use std::ffi::CString;
-use std::sync::Mutex;
-
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SVEC_BOOL,
     SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
 use sift_abi::pg::{FLOAT4OID, INT2OID};
-
-use crate::abi::vec::CSiftStrView;
-use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::test::pg::SiftTestPgArgs;
-use crate::test::pg::TestResult;
-use crate::test::pg::fc_arg;
-use crate::test::pg::fc_bool;
-use crate::test::pg::fc_i32;
-use crate::test::pg::fc_i64;
-use crate::test::pg::fc_oid;
-use crate::test::pg::fc_string;
-use crate::test::pg::form_tuple;
-use crate::test::pg::init_srf;
-use crate::test::pg::make_i64_array;
-use crate::test::pg::make_text_array;
-use crate::test::pg::pg_datum_fmt;
-use crate::test::pg::pg_op;
-use crate::test::pg::pg_palloc_aligned;
-use crate::test::pg::pg_raise;
-use crate::test::pg::read_i32_arr;
-use crate::test::pg::read_text_arr;
-use crate::test::pg::srf_put;
-use crate::test::pg::str_to_text_datum;
-
-// ---- 2. Store ops SQL tests ----
-
+use std::ffi::CString;
+use std::sync::Mutex;
 #[repr(C)]
 struct CStoreAtt {
     attno: i16,
@@ -53,7 +29,6 @@ struct CStoreAtt {
     is_wide: bool,
     _pad1: [u8; 3],
 }
-
 #[repr(C)]
 struct CStoreSchema {
     natts: c_int,
@@ -61,7 +36,6 @@ struct CStoreSchema {
     atts: *const CStoreAtt,
     _rest: [u8; 48],
 }
-
 #[repr(C)]
 #[derive(Default)]
 struct CStoreStats {
@@ -70,7 +44,6 @@ struct CStoreStats {
     allvis_frac: f64,
     _rest: [u8; 16],
 }
-
 #[repr(C)]
 struct CStoreOpsHead {
     name: *const c_char,
@@ -83,7 +56,6 @@ struct CStoreOpsHead {
     >,
     leaf_holds: Option<unsafe extern "C" fn(u32, bool, c_int, c_int) -> bool>,
 }
-
 #[repr(C)]
 struct CStoreBatch {
     n: u16,
@@ -94,7 +66,6 @@ struct CStoreBatch {
     tag: *const u64,
     _rest: [u8; 8],
 }
-
 #[repr(C)]
 struct CStoreSource {
     next: Option<unsafe extern "C" fn(*mut CStoreSource, *mut CStoreBatch) -> bool>,
@@ -112,7 +83,6 @@ struct CStoreSource {
     close: Option<unsafe extern "C" fn(*mut CStoreSource)>,
     _rest: [u8; 16],
 }
-
 #[inline]
 const fn store_att_class(vec_type: u32) -> c_int {
     (match vec_type {
@@ -124,81 +94,76 @@ const fn store_att_class(vec_type: u32) -> c_int {
         _ => SAGG_C_DATUM,
     }) as c_int
 }
-
 pub fn run_store_ops(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    let relid = fc_oid(fcinfo, 0, err)?;
-    let is_table = fc_bool(fcinfo, 1, err)?;
-    let mut a = SiftTestPgArgs {
-        u0: u64::from(relid),
-        b0: is_table,
-        n0: 0,
-        ..Default::default()
-    };
-    pg_op(13, &mut a, err)?;
-    if a.p0.is_null() {
-        return Ok((0, true));
-    }
-    // SAFETY: `a.p0` is a valid `*const CStoreOpsHead`.
-    let ops = unsafe { &*a.p0.cast::<CStoreOpsHead>() };
-    let name_s = unsafe { CStr::from_ptr(ops.name) }.to_string_lossy();
-    let mut schema: CStoreSchema = unsafe { MaybeUninit::zeroed().assume_init() };
-    if let Some(f) = ops.schema {
-        unsafe { f(relid, is_table, &mut schema) };
-    }
-    if schema.atts.is_null() {
-        let vals = [str_to_text_datum(&name_s, err)?, 0, 0, 0, 0, 0];
-        let nulls = [false, true, true, true, true, true];
-        return Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false));
-    }
-    let mut stats = CStoreStats::default();
-    if let Some(f) = ops.stats {
-        unsafe { f(relid, is_table, &mut stats) };
-    }
-    let mut types = String::new();
-    let mut holds = String::new();
-    for att in 1..=(schema.natts as usize) {
-        // SAFETY: `att - 1 < schema.natts`.
-        let s = unsafe { &*schema.atts.add(att - 1) };
-        if att > 1 {
-            types.push(',');
+    unsafe {
+        let relid = fc_oid(fcinfo, 0, err)?;
+        let is_table = fc_bool(fcinfo, 1, err)?;
+        let mut a = SiftTestPgArgs {
+            u0: u64::from(relid),
+            b0: is_table,
+            n0: 0,
+            ..Default::default()
+        };
+        pg_op(13, &mut a, err)?;
+        if a.p0.is_null() {
+            return Ok((0, true));
         }
-        types.push_str(&format!(
-            "{}{}",
-            s.vec_type,
-            if s.is_wide { "w" } else { "" }
-        ));
-        let h = ops.leaf_holds.map_or(false, |f| unsafe {
-            f(relid, is_table, att as c_int, store_att_class(s.vec_type))
-        });
-        holds.push(if h { '1' } else { '0' });
+        let ops = &*a.p0.cast::<CStoreOpsHead>();
+        let name_s = CStr::from_ptr(ops.name).to_string_lossy();
+        let mut schema: CStoreSchema = MaybeUninit::zeroed().assume_init();
+        if let Some(f) = ops.schema {
+            f(relid, is_table, &mut schema);
+        }
+        if schema.atts.is_null() {
+            let vals = [str_to_text_datum(&name_s, err)?, 0, 0, 0, 0, 0];
+            let nulls = [false, true, true, true, true, true];
+            return Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false));
+        }
+        let mut stats = CStoreStats::default();
+        if let Some(f) = ops.stats {
+            f(relid, is_table, &mut stats);
+        }
+        let (mut types, mut holds) = (String::new(), String::new());
+        for att in 1..=(schema.natts as usize) {
+            let s = &*schema.atts.add(att - 1);
+            if att > 1 {
+                types.push(',');
+            }
+            types.push_str(&format!(
+                "{}{}",
+                s.vec_type,
+                if s.is_wide { "w" } else { "" }
+            ));
+            let h = ops.leaf_holds.map_or(false, |f| {
+                f(relid, is_table, att as c_int, store_att_class(s.vec_type))
+            });
+            holds.push(if h { '1' } else { '0' });
+        }
+        let vals = [
+            str_to_text_datum(&name_s, err)?,
+            str_to_text_datum(&types, err)?,
+            stats.live_rows.to_bits(),
+            stats.stored_bytes,
+            stats.allvis_frac.to_bits(),
+            str_to_text_datum(&holds, err)?,
+        ];
+        let nulls = [false; 6];
+        Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
     }
-    let vals = [
-        str_to_text_datum(&name_s, err)?,
-        str_to_text_datum(&types, err)?,
-        stats.live_rows.to_bits(),
-        stats.stored_bytes,
-        stats.allvis_frac.to_bits(),
-        str_to_text_datum(&holds, err)?,
-    ];
-    let nulls = [false; 6];
-    Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
 }
-
 pub fn run_store_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rsi = init_srf(fcinfo, err)?;
         let relid = fc_oid(fcinfo, 0, err)?;
         let is_table = fc_bool(fcinfo, 1, err)?;
         let (want, _) = read_i32_arr(fcinfo, 2, err)?;
         let (_, q_null, _) = fc_arg(fcinfo, 3, err)?;
-
         let mut oa = SiftTestPgArgs {
             u0: u64::from(relid),
             b0: is_table,
@@ -214,15 +179,12 @@ pub fn run_store_rows(
             ));
         }
         let ops = &*oa.p0.cast::<CStoreOpsHead>();
-
         let mut ea = SiftTestPgArgs {
             n0: 2,
             ..Default::default()
         };
         pg_op(13, &mut ea, err)?;
-        let estate = ea.p0;
-        let old_cx = ea.p1;
-
+        let (estate, old_cx) = (ea.p0, ea.p1);
         let mut schema: CStoreSchema = MaybeUninit::zeroed().assume_init();
         if let Some(f) = ops.schema {
             f(relid, is_table, &mut schema);
@@ -236,7 +198,6 @@ pub fn run_store_rows(
             ..Default::default()
         };
         pg_op(13, &mut ia, err)?;
-
         let mut outfns = Vec::with_capacity(want.len());
         for (i, &att) in want.iter().enumerate() {
             let sa = &*schema.atts.add((att - 1) as usize);
@@ -251,14 +212,12 @@ pub fn run_store_rows(
                     err,
                 ));
             }
-
             let cp = in_buf.cast::<u8>().add(80 + i * 40);
             ptr::write(cp.cast::<i32>(), att);
             ptr::write(cp.add(4).cast::<u32>(), sa.typid);
             ptr::write(cp.add(8).cast::<u32>(), sa.vec_type);
             ptr::write(cp.add(12).cast::<i16>(), sa.scale);
             ptr::write(cp.add(14).cast::<i16>(), sa.prec);
-
             let mut fa = SiftTestPgArgs {
                 n0: 10,
                 n1: sa.typid as i32,
@@ -275,7 +234,6 @@ pub fn run_store_rows(
             ..Default::default()
         };
         pg_op(13, &mut ba, err)?;
-
         let quals_ptr = if !q_null {
             let qatt = fc_i32(fcinfo, 3, err)?;
             let qval = fc_i64(fcinfo, 4, err)?;
@@ -311,14 +269,12 @@ pub fn run_store_rows(
         } else {
             ptr::null_mut()
         };
-
         let src = match ops.open {
             Some(f) => f(estate, in_buf, quals_ptr, false),
             None => ptr::null_mut(),
         };
         let mut b: CStoreBatch = MaybeUninit::zeroed().assume_init();
-        let mut batch_num = 0i32;
-        let next_fn = (*src).next;
+        let (mut batch_num, next_fn) = (0i32, (*src).next);
         while let Some(nf) = next_fn {
             if !nf(src, &mut b) {
                 break;
@@ -332,12 +288,10 @@ pub fn run_store_rows(
                 let tid_p = pg_palloc_aligned(6, 2, true, err)?;
                 let blk = (tag >> 16) as u32;
                 let off = (tag & 0xFFFF) as u16;
-
                 let tp = tid_p.cast::<u16>();
                 *tp.add(0) = (blk >> 16) as u16;
                 *tp.add(1) = (blk & 0xFFFF) as u16;
                 *tp.add(2) = off;
-
                 let mut row_strs: Vec<Option<String>> = Vec::with_capacity(want.len());
                 for (i, &att) in want.iter().enumerate() {
                     let v = &*b.col.add(i);
@@ -465,11 +419,7 @@ pub fn run_store_rows(
         Ok((0, true))
     }
 }
-
-// ---- 3. Bridge SQL tests (`sift_test_agg_{guards,query_rls,filter,check,card}`) ----
-
 static BRIDGE_ENABLED: AtomicI32 = AtomicI32::new(0);
-
 #[derive(Copy, Clone, Default)]
 struct CardResult {
     npreds: i32,
@@ -479,7 +429,6 @@ struct CardResult {
     rows: f64,
     calls: i32,
 }
-
 static CARD_RESULT: Mutex<CardResult> = Mutex::new(CardResult {
     npreds: 0,
     nrest: 0,
@@ -488,14 +437,12 @@ static CARD_RESULT: Mutex<CardResult> = Mutex::new(CardResult {
     rows: 0.0,
     calls: 0,
 });
-
 fn dispatch_bridge_hook(n0: i32, en: i32, a: &mut SiftTestPgArgs) {
     let mut eb = SiftErrBuf::zeroed();
     a.n0 = n0;
     a.n1 = en;
     let _ = pg_op(14, a, &mut eb);
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
     root: *mut c_void,
@@ -517,7 +464,6 @@ pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
         dispatch_bridge_hook(13, en, &mut a);
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bridge_rel_hook(
     root: *mut c_void,
@@ -547,7 +493,6 @@ pub unsafe extern "C" fn sift_rs_bridge_rel_hook(
         }
     }
 }
-
 pub fn run_agg_guards(
     _fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
@@ -559,7 +504,6 @@ pub fn run_agg_guards(
     pg_op(14, &mut a, err)?;
     Ok((a.n1 as u64, false))
 }
-
 pub fn run_agg_query_rls(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
@@ -574,7 +518,6 @@ pub fn run_agg_query_rls(
     pg_op(14, &mut a, err)?;
     Ok((u64::from(a.b0), false))
 }
-
 fn spi_run_lines(sql: &str, bridges: i32, err: *mut SiftErrBuf) -> TestResult<Vec<String>> {
     let was = BRIDGE_ENABLED.swap(bridges, Ordering::SeqCst);
     let mut h_on = SiftTestPgArgs {
@@ -626,7 +569,6 @@ fn spi_run_lines(sql: &str, bridges: i32, err: *mut SiftErrBuf) -> TestResult<Ve
     restored?;
     Ok(lines)
 }
-
 pub fn run_agg_check(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
@@ -703,7 +645,6 @@ pub fn run_agg_check(
     };
     Ok((str_to_text_datum(&verdict, err)?, false))
 }
-
 fn heap_value(
     row: *mut c_void,
     desc: *mut c_void,
@@ -720,7 +661,6 @@ fn heap_value(
     pg_op(14, &mut a, err)?;
     Ok((!a.b0).then_some(a.u0))
 }
-
 fn filter_ids(
     input: &crate::shared::plan::expr_lower::CSiftAggInput,
     prog: *const c_void,
@@ -734,7 +674,6 @@ fn filter_ids(
     use crate::vexpr::eval::CSiftVexprMaskIn;
     use sift_abi::agg::SVEC_DATUM;
     use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
-
     let fail = |e| unsafe { crate::guard::write_error(err, &e) };
     let ctx = unsafe { c_try(|| sift_vexpr_ctx_new(tcx.cast())) }.map_err(fail)?;
     let cols = &input.col[..input.ncols as usize];
@@ -831,7 +770,6 @@ fn filter_ids(
     }
     Ok(ids)
 }
-
 pub fn run_agg_filter(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
@@ -862,8 +800,7 @@ pub fn run_agg_filter(
         ..Default::default()
     };
     pg_op(13, &mut ea, err)?;
-    let estate = ea.p0;
-    let old_cx = ea.p1;
+    let (estate, old_cx) = (ea.p0, ea.p1);
     let mut keys = [0i16; 32];
     let mut ca = SiftTestPgArgs {
         n0: 3,
@@ -902,12 +839,10 @@ pub fn run_agg_filter(
     )?;
     Ok((make_i64_array(&ids, err)?, false))
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_f64_order(value: f64) -> i64 {
     sift_agg_exec::topn::tourn::f64_order_i64(value)
 }
-
 pub fn run_agg_card(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,

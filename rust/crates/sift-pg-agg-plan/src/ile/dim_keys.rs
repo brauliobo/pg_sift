@@ -1,63 +1,35 @@
-//! Rust implementation of `dim_keys` (`sift_agg_dim_path`, `sift_agg_dim_join_paths`,
-//! `sift_agg_dim_keys_join`, `sift_agg_dim_keys_plan`, `sift_agg_dim_keys_filter`)
-//! migrated from `src/host_pg/agg_exec_inset_keys.c`, preserving PG 17 `disable_cost`
-//! handling (`b632eeadb3`).
-
 use super::native;
+use super::safety::{index_complete_impl, rel_security_ok_impl};
+use crate::abi::consts::{
+    BMS_SINGLETON, JOIN_SEMI, PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RELOPT_BASEREL,
+    RTE_RELATION, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR,
+};
 use crate::abi::consts::{BTREE_AM_OID, RELKIND_INDEX};
+use crate::hooks::pg_op;
+use crate::hooks::pg_special_vars;
+use crate::hooks::{
+    sift_rs_dim_key_path_cost, sift_rs_dim_sample_cutoff, sift_rs_dim_sample_params,
+};
 use crate::ile::leaf;
+use crate::ile::pg::{
+    TAG_ALT_SUBPLAN, TAG_BITMAP_HEAP_PATH, TAG_CONST, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH,
+    TAG_INDEX_SCAN, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR,
+    children_of, copy_object, expr_type, list_append, list_concat, list_len, list_nth, node_tag,
+    nodes_equal, opexpr_binary, pg_globals, ptr_u64, saop_or_binary, u64_ptr,
+};
+use crate::ile_pg_entry;
+use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
 use crate::plan::consts::JOIN_INNER;
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::FD_RANGETBLENTRY_PERMINFOINDEX;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
-
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
-
-use crate::hooks::pg_op;
-use crate::hooks::{
-    sift_rs_dim_key_path_cost, sift_rs_dim_sample_cutoff, sift_rs_dim_sample_params,
-};
-use crate::ile_pg_entry;
-use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use sift_pg_agg_abi::agg::CSiftAggExt;
-
-use super::safety::{index_complete_impl, rel_security_ok_impl};
-use crate::abi::consts::{
-    BMS_SINGLETON, JOIN_SEMI, PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RELOPT_BASEREL,
-    RTE_RELATION, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR,
-};
-use crate::hooks::pg_special_vars;
-use crate::ile::pg::TAG_ALT_SUBPLAN;
-use crate::ile::pg::TAG_BITMAP_HEAP_PATH;
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_INDEX_ONLY_SCAN;
-use crate::ile::pg::TAG_INDEX_PATH;
-use crate::ile::pg::TAG_INDEX_SCAN;
-use crate::ile::pg::TAG_PARAM;
-use crate::ile::pg::TAG_PLACEHOLDER_VAR;
-use crate::ile::pg::TAG_SEQ_SCAN;
-use crate::ile::pg::TAG_SUBPLAN;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::children_of;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_concat;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::nodes_equal;
-use crate::ile::pg::opexpr_binary;
-use crate::ile::pg::pg_globals;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::saop_or_binary;
-use crate::ile::pg::u64_ptr;
-
+use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
 const DIM_TAG_BITMAP_HEAP_SCAN: i32 = 80;
 const DIM_TAG_SUBQUERY_SCAN: i32 = 81;
 const DIM_TAG_AGG: i32 = 82;
@@ -70,7 +42,6 @@ const DIM_TAG_APPEND: i32 = 88;
 const TAG_HASH_JOIN: i32 = 89;
 const TAG_MERGE_JOIN: i32 = 90;
 const TAG_NEST_LOOP: i32 = 91;
-
 fn fact_key_list(fact: *const c_void, attno: i16) -> Result<*const c_void, SiftError> {
     let fw = native::rel_info_raw(fact as *mut _)?;
     let fact_id = fw[0] as u32;
@@ -106,12 +77,10 @@ fn fact_key_list(fact: *const c_void, attno: i16) -> Result<*const c_void, SiftE
     }
     Ok(ptr::null())
 }
-
 fn serial_plan(p: *const c_void) -> Result<bool, SiftError> {
     let pw = native::join_path_raw(2, ptr_u64(p), 0, 0, 0, 0, 0, 0, 0)?;
     Ok((pw[0] & 3) == 0)
 }
-
 fn cheapest_index_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -163,7 +132,6 @@ fn cheapest_index_path(
     }
     Ok(found)
 }
-
 fn indexed_tbl(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
@@ -177,7 +145,6 @@ fn indexed_tbl(
     let rfl = pg_op(22, ptr_u64(rte), 0, 1)?;
     Ok((rfl & 0xff) as u32 == RTE_RELATION && ((rfl >> 16) & 1) == 0)
 }
-
 pub unsafe extern "C" fn sift_agg_dim_path(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
@@ -231,7 +198,6 @@ pub unsafe extern "C" fn sift_agg_dim_path(
         let g = pg_globals()?;
         let mut conds: *mut sift_abi::PgList = ptr::null_mut();
         for k in 0..(nkeys.max(0) as usize) {
-            // SAFETY: `probe_attno` and `key` hold `nkeys` entries.
             let (pa, kk) = unsafe { (*probe_attno.add(k), *key.add(k)) };
             if pa == 0 {
                 continue;
@@ -283,7 +249,6 @@ pub unsafe extern "C" fn sift_agg_dim_path(
                     if ix3[0] != u64::from(BTREE_AM_OID) || !index_complete_impl(ix)? {
                         continue;
                     }
-                    // SAFETY: `indexcollations` and `opfamily` have entry 0.
                     let (ic0, opf0) = unsafe { (*u64_ptr::<u32>(ix5[5]), *u64_ptr::<u32>(ix5[4])) };
                     if (ix3[3] as i64 as i16) != kk_att
                         || ic0 != kk_coll
@@ -295,7 +260,6 @@ pub unsafe extern "C" fn sift_agg_dim_path(
                     let is_uniq_1 = (ix5[0] & 1) != 0 && ix5[1] == 1;
                     let entries = if count > 0 && !is_uniq_1 {
                         let (mut samples, mut lim) = (0i32, 0.0f64);
-                        // SAFETY: stack out pointers are valid.
                         unsafe { sift_rs_dim_sample_params(count, cutoff, &mut samples, &mut lim) };
                         native::join_path_f64(
                             6,
@@ -355,7 +319,6 @@ pub unsafe extern "C" fn sift_agg_dim_path(
         cheapest_index_path(root, rr, best, 0.0)
     })
 }
-
 fn foreign_walk(n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -372,7 +335,6 @@ fn foreign_walk(n: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftError> {
     if jd.nkeys != 1 || jd.null_safe[0] || !jd.kexpr[0].is_null() || jd.lateral {
         return Ok(false);
@@ -390,7 +352,6 @@ fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftE
     let fact_id = native::rel_info_raw(sh.fact as *mut _)?[0] as u32;
     Ok((pg_op(10, ptr_u64(v), 0, 0)? & 0xffff) as u32 == fact_id)
 }
-
 fn nloops(
     root: *mut sift_abi::HostPlannerInfo,
     jr: *mut c_void,
@@ -436,7 +397,6 @@ fn nloops(
     }
     Ok(j.cast())
 }
-
 pub unsafe extern "C" fn sift_agg_dim_join_paths(
     root: *mut sift_abi::HostPlannerInfo,
     jrel: *mut sift_abi::HostRelOptInfo,
@@ -462,13 +422,11 @@ pub unsafe extern "C" fn sift_agg_dim_join_paths(
         list_concat(ps, list_concat(ab.cast(), ba.cast())?)
     })
 }
-
 pub unsafe extern "C" fn sift_agg_dim_keys_join(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
 ) {
     ile_pg_entry!((), {
-        // SAFETY: caller passes valid `sh`.
         let s = unsafe { &mut *sh };
         if !s.elem.is_null() {
             return Ok(());
@@ -635,7 +593,6 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(
         Ok(())
     })
 }
-
 pub unsafe extern "C" fn sift_agg_dim_keys_plan(
     root: *mut sift_abi::HostPlannerInfo,
     dim_paths: *const sift_abi::PgList,
@@ -659,7 +616,6 @@ pub unsafe extern "C" fn sift_agg_dim_keys_plan(
         Ok(())
     })
 }
-
 fn find_tlist_expr(
     tl: *const sift_abi::PgList,
     e: *const c_void,
@@ -673,7 +629,6 @@ fn find_tlist_expr(
     }
     Ok(None)
 }
-
 fn push_key_to_leaves(
     plan: *mut c_void,
     col_idx: i32,
@@ -818,83 +773,81 @@ fn push_key_to_leaves(
         }
     }
 }
-
 pub unsafe extern "C" fn sift_agg_dim_keys_filter(
     root: *mut sift_abi::HostPlannerInfo,
     fact_oid: u32,
     x: *const CSiftAggExt,
     custom_plans: *mut sift_abi::PgList,
 ) {
-    ile_pg_entry!((), {
-        let mut toid = if fact_oid != 0 {
-            leaf::index_relation(fact_oid)? as u32
-        } else {
-            0
-        };
-        if toid == 0 {
-            toid = fact_oid;
-        }
-        let mut fact: *const c_void = ptr::null();
-        if toid != 0 {
-            let rw = native::planner_raw(root as *mut _)?;
-            let arr = u64_ptr::<*mut c_void>(rw[4]);
-            let sz = rw[5] as usize;
-            for rti in 1..sz {
-                // SAFETY: `rti < simple_rel_array_size`.
-                let rel = unsafe { *arr.add(rti) };
-                if rel.is_null() {
-                    continue;
-                }
-                let rmeta = fields::relation(ptr_u64(rel));
-                if rmeta[0] == RELOPT_BASEREL && rmeta[3] == u64::from(RTE_RELATION) {
-                    let rte = native::rte_ptr(root as *mut _, rti as u64)?;
-                    if pg_op(22, ptr_u64(rte), 0, 2)? as u32 == toid {
-                        fact = rel;
-                        break;
+    unsafe {
+        ile_pg_entry!((), {
+            let mut toid = if fact_oid != 0 {
+                leaf::index_relation(fact_oid)? as u32
+            } else {
+                0
+            };
+            if toid == 0 {
+                toid = fact_oid;
+            }
+            let mut fact: *const c_void = ptr::null();
+            if toid != 0 {
+                let rw = native::planner_raw(root as *mut _)?;
+                let arr = u64_ptr::<*mut c_void>(rw[4]);
+                let sz = rw[5] as usize;
+                for rti in 1..sz {
+                    let rel = *arr.add(rti);
+                    if rel.is_null() {
+                        continue;
+                    }
+                    let rmeta = fields::relation(ptr_u64(rel));
+                    if rmeta[0] == RELOPT_BASEREL && rmeta[3] == u64::from(RTE_RELATION) {
+                        let rte = native::rte_ptr(root as *mut _, rti as u64)?;
+                        if pg_op(22, ptr_u64(rte), 0, 2)? as u32 == toid {
+                            fact = rel;
+                            break;
+                        }
                     }
                 }
             }
-        }
-        if fact.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller provides valid `x`.
-        let ex = unsafe { &*x };
-        let nd = ex.ndims.clamp(0, 16) as usize;
-        let np = list_len(custom_plans.cast())?;
-        for d in 0..(np.max(0) as usize).min(nd) {
-            let plan = list_nth(custom_plans.cast(), d as i32)?;
-            let xd = &ex.dim[d];
-            if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
-                continue;
+            if fact.is_null() {
+                return Ok(());
             }
-            for k in 0..(xd.nkeys.clamp(0, 8) as usize) {
-                if xd.fsrc[k] != SAGG_SRC_ATTR
-                    || xd.kx[k] != 0
-                    || (xd.null_safe & (1u32 << k)) != 0
-                    || xd.fatt[k] <= 0
-                    || fact_oid == 0
-                {
+            let ex = &*x;
+            let nd = ex.ndims.clamp(0, 16) as usize;
+            let np = list_len(custom_plans.cast())?;
+            for d in 0..(np.max(0) as usize).min(nd) {
+                let plan = list_nth(custom_plans.cast(), d as i32)?;
+                let xd = &ex.dim[d];
+                if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
                     continue;
                 }
-                let mut fatt = xd.fatt[k] as i16;
-                if leaf::relation_kind(u64::from(fact_oid))? == u64::from(RELKIND_INDEX) {
-                    let idx = native::close_ptr(2, u64::from(fact_oid), 0)?;
-                    let im = native::relation_raw(15, ptr_u64(idx), 0)?;
-                    let natts = im[2] as i32;
-                    fatt = if xd.fatt[k] <= natts {
-                        // SAFETY: `xd.fatt[k] - 1 < indnatts`.
-                        unsafe { *u64_ptr::<i16>(im[4]).add((xd.fatt[k] - 1) as usize) }
-                    } else {
-                        0
-                    };
-                    leaf::close_index(idx, 0)?;
-                }
-                if fatt > 0 {
-                    let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;
+                for k in 0..(xd.nkeys.clamp(0, 8) as usize) {
+                    if xd.fsrc[k] != SAGG_SRC_ATTR
+                        || xd.kx[k] != 0
+                        || (xd.null_safe & (1u32 << k)) != 0
+                        || xd.fatt[k] <= 0
+                        || fact_oid == 0
+                    {
+                        continue;
+                    }
+                    let mut fatt = xd.fatt[k] as i16;
+                    if leaf::relation_kind(u64::from(fact_oid))? == u64::from(RELKIND_INDEX) {
+                        let idx = native::close_ptr(2, u64::from(fact_oid), 0)?;
+                        let im = native::relation_raw(15, ptr_u64(idx), 0)?;
+                        let natts = im[2] as i32;
+                        fatt = if xd.fatt[k] <= natts {
+                            *u64_ptr::<i16>(im[4]).add((xd.fatt[k] - 1) as usize)
+                        } else {
+                            0
+                        };
+                        leaf::close_index(idx, 0)?;
+                    }
+                    if fatt > 0 {
+                        let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;
+                    }
                 }
             }
-        }
-        Ok(())
-    })
+            Ok(())
+        })
+    }
 }

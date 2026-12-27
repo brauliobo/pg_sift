@@ -1,29 +1,21 @@
-//! C-ABI FFI replacement for `src/bm25/posting/posting.c` sidecar parsing,
-//! validation, stream header parsing, and bound/stats helpers.
-
-use core::ffi::{c_char, c_int};
-use core::ptr;
-use sift_bm25::varint::align4;
-
 use super::blob::{sift_blob_check, sift_blob_kind, sift_rs_blob_n};
 use super::{SIFT_GROUPED, SIFT_LIST, SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SiftTermInfo, ld32};
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use sift_bm25::SIFT_BLKS_PER_SB;
 use sift_bm25::posting::postw_logic::{
     CGroupScore as SiftGroupScore, CListRestart as SiftListRestart, CTfCkpt as SiftTfCkpt,
     CWinDirEnt as SiftWinDirEnt,
 };
-
-use sift_bm25::SIFT_BLKS_PER_SB;
+use sift_bm25::varint::align4;
 pub(crate) const SIFT_POST_WINDOW: u64 = 8;
 use crate::abi::SIFT_POS_EVERY;
 const SIFT_BMW128_SIZE: u64 = 128;
 pub(crate) const SIFT_LIST_RESTART_STEP: u64 = (SIFT_LIST_BLOCK as u64) * 8;
-
 use crate::consts::{SIFT_TERM_ALL_TF1, SIFT_TERM_FMT11, SIFT_TERM_POS, SIFT_TERM_SPARSE};
 const SIFT_TERM_BMW128: u8 = 0x20;
 const SIFT_TERM_POS64: u8 = 0x40;
 const SIFT_GS_BLKBOUND: u8 = 0x02;
-
-/// Parsed sidecar layout pointers for an in-memory posting blob (`post_attach`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPostSidecar {
@@ -43,9 +35,7 @@ pub struct SiftPostSidecar {
     pub nib: *const u8,
     pub esc: *const u8,
 }
-
 use sift_bm25::bitmap::grouped_table_bytes;
-
 #[inline]
 const fn list_restart_count(df: u64) -> u64 {
     if df > SIFT_LIST_RESTART_STEP {
@@ -54,12 +44,6 @@ const fn list_restart_count(df: u64) -> u64 {
         0
     }
 }
-
-/// Validates and parses an in-memory posting blob's header and sidecar layout.
-/// Returns `0` on success, `1` for generic `corrupt_blob`, `2` for malformed blob with `*detail_out`.
-///
-/// # Safety
-/// `info`, `blob[..bloblen + SIFT_KERN_PAD]`, `out`, and `detail_out` must be valid.
 pub unsafe extern "C" fn sift_rs_post_attach_parse(
     info: *const SiftTermInfo,
     blob: *const u8,
@@ -68,7 +52,6 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
     out: *mut SiftPostSidecar,
     detail_out: *mut *const c_char,
 ) -> c_int {
-    // SAFETY: `info`, `out`, and `detail_out` are valid.
     unsafe {
         *detail_out = ptr::null();
         let inf = &*info;
@@ -89,7 +72,6 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
             nib: ptr::null(),
             esc: ptr::null(),
         };
-
         if (inf.flags & SIFT_TERM_POS) != 0 {
             let ckpt_sz: u64 = if (inf.flags & SIFT_TERM_POS64) != 0 {
                 8
@@ -102,7 +84,6 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
             }
             sc.nck = nck as u32;
         }
-
         let sparse = (inf.flags & SIFT_TERM_SPARSE) != 0;
         let expect_kind = if sparse { SIFT_LIST } else { SIFT_GROUPED };
         if inf.codec_len > bloblen || inf.codec_len < 4 || sift_blob_kind(blob) != expect_kind {
@@ -123,10 +104,7 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
             *detail_out = bn_err;
             return 3;
         }
-        if bn != inf.df {
-            return 1;
-        }
-        if sparse && u32::from(*blob.add(1)) > SIFT_LIST_OB_MAX {
+        if bn != inf.df || (sparse && u32::from(*blob.add(1)) > SIFT_LIST_OB_MAX) {
             return 1;
         }
         if verify {
@@ -136,10 +114,8 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
                 return 2;
             }
         }
-
         let l1_bytes = u64::from(inf.df).div_ceil(8);
         let nib_bytes = u64::from(inf.nnib).div_ceil(2);
-
         if bloblen > inf.codec_len {
             let mut p = blob.add(align4(inf.codec_len) as usize);
             let bend = blob.add(bloblen as usize);
@@ -147,9 +123,7 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
                 return 1;
             }
             if !sparse {
-                let mut nrows_hdr = 0u32;
-                let mut ntf_ckpts = 0u32;
-                let mut nrows_cnt = 0u32;
+                let (mut nrows_hdr, mut ntf_ckpts, mut nrows_cnt) = (0u32, 0u32, 0u32);
                 let mut blk_bytes = 0u64;
                 sc.ng = ld32(blob.add(8));
                 if (inf.flags & SIFT_TERM_FMT11) != 0 {
@@ -209,7 +183,6 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
                     p = p.add(lr_bytes as usize);
                 }
             }
-
             if (inf.flags & SIFT_TERM_BMW128) != 0 {
                 let nbmw = u64::from(inf.df).div_ceil(SIFT_BMW128_SIZE);
                 let bmw_bytes = nbmw * 4;
@@ -220,7 +193,6 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
                 sc.nbmw = nbmw as u32;
                 p = p.add(bmw_bytes as usize);
             }
-
             sc.l1 = p;
             sc.nib = p.add(l1_bytes as usize);
             sc.esc = sc.nib.add(nib_bytes as usize);
@@ -237,12 +209,10 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
         {
             return 1;
         }
-
         *out = sc;
         0
     }
 }
-
 fn decode_list_restarts(raw: &[u8], count: usize) -> Vec<SiftListRestart> {
     let mut out = Vec::with_capacity(count);
     for i in 0..count {
@@ -264,12 +234,6 @@ fn decode_list_restarts(raw: &[u8], count: usize) -> Vec<SiftListRestart> {
     }
     out
 }
-
-/// Seeks resident LIST TF stream to rank `r` (`tf.h:list_tf_seek`).
-/// Returns `true` on success, `false` if L1 nibbles exceed `nnib`.
-///
-/// # Safety
-/// `l1`, `nib`, optional `list_restarts[..nlist_restart*24]`, and `pos_io` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tf_list_seek(
     pos_io: &mut sift_bm25::posting::tf::CTfPos,
@@ -280,7 +244,6 @@ pub(crate) unsafe fn sift_rs_tf_list_seek(
     nib: *const u8,
     nnib: u32,
 ) -> bool {
-    // SAFETY: caller guarantees valid slices covering `r` bits / `nnib` nibbles.
     let (pos, l1_s, nib_s, lr_raw) = unsafe {
         (
             &mut *pos_io,
@@ -298,11 +261,6 @@ pub(crate) unsafe fn sift_rs_tf_list_seek(
         Err(_) => false,
     }
 }
-
-/// Validates TF stream bounds for `n` postings from `pos` (`tf.h:tf_check`).
-///
-/// # Safety
-/// `l1` and `nib` must cover `pos.rank + n` bits and `nnib` nibbles.
 pub(crate) unsafe fn sift_rs_tf_check_bounds(
     l1: *const u8,
     nib: *const u8,
@@ -312,7 +270,6 @@ pub(crate) unsafe fn sift_rs_tf_check_bounds(
     n: u32,
 ) -> c_int {
     let l1_bytes = ((pos.rank as usize) + (n as usize)).div_ceil(8);
-    // SAFETY: caller guarantees readable `l1` and `nib`.
     let (l1_s, nib_s) = unsafe {
         (
             crate::guard::opt_slice(l1, l1_bytes),
@@ -321,11 +278,6 @@ pub(crate) unsafe fn sift_rs_tf_check_bounds(
     };
     sift_bm25::posting::tf::tf_check_bounds(l1_s, nib_s, nnib, elen, pos, n)
 }
-
-/// Seeks resident GROUPED TF stream to `(base + blk_rank)` (`tf.h:sift_post_block_tf`).
-///
-/// # Safety
-/// All pointers must be valid for their stated lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
     base: u32,
@@ -341,7 +293,6 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
     pos_out: &mut sift_bm25::posting::tf::CTfPos,
 ) -> bool {
     let l1_bytes = ((base as usize) + (blk_rank as usize)).div_ceil(8);
-    // SAFETY: caller guarantees valid slices and pointers.
     let (gs_ref, cks, l1_s, nib_s) = unsafe {
         (
             &*gs,
@@ -360,12 +311,6 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
         Err(_) => false,
     }
 }
-
-/// Binary searches resident `list_restarts` (`tf.h:list_restart_seek`).
-/// Returns `0` = no jump, `1` = jump applied, `-1` = corrupt `codec_off`.
-///
-/// # Safety
-/// `list_restarts[..nlist_restart*24]` and output pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_list_restart_seek(
     list_restarts: *const u8,
@@ -377,7 +322,6 @@ pub(crate) unsafe fn sift_rs_list_restart_seek(
     prev_key_out: &mut u64,
     rr_out: &mut u32,
 ) -> c_int {
-    // SAFETY: `list_restarts` covers `nlist_restart * 24` readable bytes.
     let raw = unsafe { crate::guard::opt_slice(list_restarts, (nlist_restart as usize) * 24) };
     let restarts = decode_list_restarts(raw, nlist_restart as usize);
     match sift_bm25::posting::tf::list_restart_seek_plan(&restarts, tkey, cur_i, codec_len) {
@@ -391,11 +335,6 @@ pub(crate) unsafe fn sift_rs_list_restart_seek(
         Err(rc) => rc,
     }
 }
-
-/// Expands `SiftGroupScore` + `rows` into `SiftGroupBounds[..n]` (`window.h:expand_bounds`).
-///
-/// # Safety
-/// `bounds[..n]`, `keys[..n]`, `score[..n]`, and `rows` (16 bytes per `BLKBOUND` group) must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_post_expand_bounds(
     bounds: *mut sift_bm25::posting::tf::CGroupBounds,
     keys: *const u32,
@@ -403,7 +342,6 @@ pub(crate) unsafe extern "C" fn sift_rs_post_expand_bounds(
     rows: *const u8,
     n: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n as usize;
         let (bs, ks, scs) = (
@@ -419,11 +357,6 @@ pub(crate) unsafe extern "C" fn sift_rs_post_expand_bounds(
         sift_bm25::posting::tf::expand_bounds(ks, scs, rs, bs);
     }
 }
-
-/// Exhaustively validates an in-memory posting cursor (`tf.h:sift_post_check`).
-///
-/// # Safety
-/// All non-null pointers must lie within `blob[..bloblen]` or match `info`/`ng`/`nwin`/`ntf_ckpts`/`nlist_restart`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_post_check_mem(
     info: *const SiftTermInfo,
@@ -442,7 +375,6 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
     nib: *const u8,
     esc: *const u8,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let inf = &*info;
         let blob_opt = if blob.is_null() {
@@ -494,9 +426,6 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
         )
     }
 }
-
-/// # Safety
-/// `bounds[..n]` writable; optional `gids[..n]` readable when non-null.
 pub unsafe extern "C" fn sift_rs_post_fill_uniform_bounds(
     bounds: *mut sift_bm25::posting::tf::CGroupBounds,
     gids: *const u32,
@@ -505,7 +434,6 @@ pub unsafe extern "C" fn sift_rs_post_fill_uniform_bounds(
     max_bound: u8,
 ) {
     let nu = n as usize;
-    // SAFETY: `bounds[..nu]` is writable; `gids[..nu]` readable when non-null.
     let (bs, gs) = unsafe {
         (
             crate::guard::opt_slice_mut(bounds, nu),
@@ -518,7 +446,6 @@ pub unsafe extern "C" fn sift_rs_post_fill_uniform_bounds(
     };
     sift_bm25::posting::tf::fill_uniform_bounds(bs, gs, lo, max_bound);
 }
-
 pub extern "C" fn sift_rs_post_fmt11_bytes(
     flags: u8,
     nlist_restart: u32,

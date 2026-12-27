@@ -1,24 +1,5 @@
-//! Live C-ABI cutover for tombstone log iterators (`sift_tomb_{key,walk,each}_*`, `sift_dv_next`).
-
 use crate::common::host_out;
-use crate::tomb::tomb::CSiftTomb;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_maint::tomb::SIFT_TOMB_CAP;
-use sift_maint::tomb::SIFT_TOMB_DVEC;
-use sift_maint::tomb::SIFT_TOMB_DVEC_BODY;
-use sift_maint::tomb::run_heap_build;
-use sift_maint::tomb::run_heap_sift_down;
-use sift_maint::tomb_alg::find_tomb_run;
-
-use crate::common::invariant_err;
-use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::pg_free;
+use crate::common::{invariant_err, pg_alloc_u8 as pg_alloc, pg_free};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::tomb::runtime::{
     CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombWalk, CTombSortRunCur, sift_dv_decode,
@@ -26,12 +7,20 @@ use crate::tomb::runtime::{
     sift_f1lt_srun_cur_next_try, sift_f1lt_srun_cur_peek_try, sift_f1lt_srun_cur_seek_try,
     tomb_flatten_inner,
 };
+use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::tomb::as_tomb_slice;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_maint::tomb::{
+    SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY, run_heap_build, run_heap_sift_down,
+};
+use sift_maint::tomb_alg::find_tomb_run;
+use sift_pg_base::host_result;
 /* ---- Iterators (`iter.c`) ---- */
-
 fn key_enter_inner(w: &mut CSiftTombKeyWalk) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let t = &*w.t;
         w.arr = ptr::null();
@@ -60,7 +49,6 @@ fn key_enter_inner(w: &mut CSiftTombKeyWalk) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 unsafe fn init_empty_run_cur(
     cxt: *mut HostMemCtx,
     has_runs: bool,
@@ -74,7 +62,6 @@ unsafe fn init_empty_run_cur(
         blk: ptr::null_mut(),
     };
     if has_runs {
-        // SAFETY: initializes sort run cursor in `cxt`.
         unsafe {
             host_result!(sift_f1lt_srun_cur_init_try(
                 &mut cur,
@@ -87,14 +74,12 @@ unsafe fn init_empty_run_cur(
     }
     Ok(cur)
 }
-
 unsafe fn emit_tomb_ptr(
     ptr: *const CSiftTomb,
     n: u32,
     n_out: *mut u32,
     out: *mut *const CSiftTomb,
 ) {
-    // SAFETY: caller provides valid output pointers.
     unsafe {
         if let Some(no) = n_out.as_mut() {
             *no = n;
@@ -104,11 +89,6 @@ unsafe fn emit_tomb_ptr(
         }
     }
 }
-
-/// FFI entrypoint for `sift_tomb_key_begin`.
-///
-/// # Safety
-/// `w`, `t`, `cxt` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_key_begin(
     w: *mut CSiftTombKeyWalk,
     t: *const CSiftTombLog,
@@ -116,7 +96,6 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_begin(
     cxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let wk = w.as_mut().ok_or_else(|| invariant_err("null key walk"))?;
@@ -137,9 +116,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_begin(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 fn tomb_key_next_inner(w: &mut CSiftTombKeyWalk) -> Result<*const CSiftTomb, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nruns = (*w.t).spilled.nruns;
         loop {
@@ -176,14 +153,10 @@ fn tomb_key_next_inner(w: &mut CSiftTombKeyWalk) -> Result<*const CSiftTomb, Sif
         }
     }
 }
-
-/// # Safety
-/// `w`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_key_next(
     w: *mut CSiftTombKeyWalk,
     out: *mut *const CSiftTomb,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wk = w.as_mut().ok_or_else(|| invariant_err("null key walk"))?;
         let p = tomb_key_next_inner(wk)?;
@@ -193,14 +166,8 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_next(
         Ok(())
     }
 }
-
-/// Direct C export: `sift_tomb_key_end`.
-///
-/// # Safety
-/// `w` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_key_end(w: *mut CSiftTombKeyWalk) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if let Some(wk) = w.as_mut()
             && !wk.t.is_null()
@@ -210,23 +177,18 @@ pub unsafe extern "C" fn sift_tomb_key_end(w: *mut CSiftTombKeyWalk) {
         }
     }
 }
-
 unsafe fn walk_head_key(cur: *mut CTombSortRunCur, r: u32) -> Result<u64, SiftError> {
-    // SAFETY: peeks run cursor `r`.
-    let rp: *const c_void = host_out(ptr::null(), |output, err| unsafe {
-        sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err)
-    })?;
-    // SAFETY: heap only holds non-empty cursors.
-    Ok(unsafe { (*rp.cast::<CSiftTomb>()).key })
+    unsafe {
+        let rp: *const c_void = host_out(ptr::null(), |output, err| {
+            sift_f1lt_srun_cur_peek_try(cur.add(r as usize), output, err)
+        })?;
+        Ok((*rp.cast::<CSiftTomb>()).key)
+    }
 }
-
-/// # Safety
-/// `w`, `t` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(
     w: *mut CSiftTombWalk,
     t: *mut CSiftTombLog,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wk = w.as_mut().ok_or_else(|| invariant_err("null tomb walk"))?;
         let log = t.as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
@@ -275,9 +237,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(
         Ok(())
     }
 }
-
 fn tomb_walk_next_inner(w: &mut CSiftTombWalk) -> Result<*mut CSiftTomb, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let log = &mut *w.t;
         let from = if w.nheap > 0 { *w.heap as i32 } else { -1 };
@@ -332,14 +292,10 @@ fn tomb_walk_next_inner(w: &mut CSiftTombWalk) -> Result<*mut CSiftTomb, SiftErr
         Ok(&mut w.copy)
     }
 }
-
-/// # Safety
-/// `w`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_walk_next(
     w: *mut CSiftTombWalk,
     out: *mut *mut CSiftTomb,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wk = w.as_mut().ok_or_else(|| invariant_err("null tomb walk"))?;
         let p = tomb_walk_next_inner(wk)?;
@@ -349,16 +305,12 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_next(
         Ok(())
     }
 }
-
-/// # Safety
-/// `w`, `buf` (SIFT_TOMB_CAP slots), `n_out`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_walk_next_rec(
     w: *mut CSiftTombWalk,
     buf: *mut CSiftTomb,
     n_out: *mut u32,
     out: *mut *mut CSiftTomb,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wk = w.as_mut().ok_or_else(|| invariant_err("null tomb walk"))?;
         let e = tomb_walk_next_inner(wk)?;
@@ -422,14 +374,8 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_next_rec(
         Ok(())
     }
 }
-
-/// Direct C export: `sift_tomb_walk_end`.
-///
-/// # Safety
-/// `w` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_walk_end(w: *mut CSiftTombWalk) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(wk) = w.as_mut() else {
             return;
@@ -440,20 +386,15 @@ pub unsafe extern "C" fn sift_tomb_walk_end(w: *mut CSiftTombWalk) {
                 pg_free((*wk.cur.add(r)).blk);
             }
         }
-
         pg_free(wk.cur);
         pg_free(wk.heap);
     }
 }
-
-/// # Safety
-/// `e`, `t`, `cxt` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_each_begin(
     e: *mut CSiftTombEach,
     t: *const CSiftTombLog,
     cxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let it = e.as_mut().ok_or_else(|| invariant_err("null tomb each"))?;
         let log = t.as_ref().ok_or_else(|| invariant_err("null tomb log"))?;
@@ -467,15 +408,11 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_begin(
         Ok(())
     }
 }
-
-/// # Safety
-/// `e`, `n_out`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
     e: *mut CSiftTombEach,
     n_out: *mut u32,
     out: *mut *const CSiftTomb,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let it = e.as_mut().ok_or_else(|| invariant_err("null tomb each"))?;
         let log =
@@ -514,22 +451,14 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
             it.cur.run = ptr::null();
             it.run += 1;
         }
-
         if let Some(o) = out.as_mut() {
             *o = ptr::null();
         }
-
         Ok(())
     }
 }
-
-/// Direct C export: `sift_tomb_each_end`.
-///
-/// # Safety
-/// `e` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_each_end(e: *mut CSiftTombEach) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if let Some(it) = e.as_mut()
             && !it.t.is_null()
@@ -539,20 +468,15 @@ pub unsafe extern "C" fn sift_tomb_each_end(e: *mut CSiftTombEach) {
         }
     }
 }
-
-/// # Safety
-/// `w`, `r`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_dv_next(
     w: *mut CSiftTombKeyWalk,
     r: *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wk = w.as_mut().ok_or_else(|| invariant_err("null key walk"))?;
         let mut slots = [CSiftTomb::default(); SIFT_TOMB_CAP];
-        let mut have = 0usize;
-        let mut want = 0usize;
+        let (mut have, mut want) = (0usize, 0usize);
         while want == 0 || have < want {
             let e = tomb_key_next_inner(wk)?;
             let Some(rec) = e.as_ref() else {

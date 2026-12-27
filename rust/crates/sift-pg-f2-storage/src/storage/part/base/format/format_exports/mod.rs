@@ -1,74 +1,61 @@
-//! C-ABI exports for `format.rs`.
-
 pub mod tail;
 pub use self::tail::{
     sift_part_open, sift_r3_part_in_memory, sift_r3_part_move_tail_guarded, sift_r3_part_open,
     sift_r3_part_open_desc,
 };
-
 use super::*;
 use sift_pg_base::pg::frame::pg_result_out;
-
-// ---- Direct non-throwing C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_part_inline_sections(
     secs: *mut CSecInput,
     nsec: c_int,
     extent_reserve_bytes: u64,
 ) {
-    let mut room = (SIFT_PAGE_PAYLOAD as u64)
-        - core::mem::size_of::<CPartHeaderData>() as u64
-        - (nsec as u64) * core::mem::size_of::<CSecDirEntry>() as u64
-        - extent_reserve_bytes;
-    let mut cand: Vec<usize> = Vec::with_capacity(nsec.max(0) as usize);
-    for (i, s) in unsafe { sift_pg_base::guard::opt_slice(secs, nsec as usize) }
-        .iter()
-        .enumerate()
-    {
-        if s.inline_in_header {
-            room -= room.min(maxalign_u64(s.len));
-        } else if s.fill.is_none() && section_inlinable(s.tag) {
-            cand.push(i);
+    unsafe {
+        let mut room = (SIFT_PAGE_PAYLOAD as u64)
+            - core::mem::size_of::<CPartHeaderData>() as u64
+            - (nsec as u64) * core::mem::size_of::<CSecDirEntry>() as u64
+            - extent_reserve_bytes;
+        let mut cand: Vec<usize> = Vec::with_capacity(nsec.max(0) as usize);
+        for (i, s) in (sift_pg_base::guard::opt_slice(secs, nsec as usize))
+            .iter()
+            .enumerate()
+        {
+            if s.inline_in_header {
+                room -= room.min(maxalign_u64(s.len));
+            } else if s.fill.is_none() && section_inlinable(s.tag) {
+                cand.push(i);
+            }
         }
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    cand.sort_by_key(|&i| unsafe { (*secs.add(i)).len });
-    for i in cand {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &mut *secs.add(i) };
-        let need = maxalign_u64(s.len);
-        if need > room {
-            break;
+        cand.sort_by_key(|&i| (*secs.add(i)).len);
+        for i in cand {
+            let s = &mut *secs.add(i);
+            let need = maxalign_u64(s.len);
+            if need > room {
+                break;
+            }
+            room -= need;
+            s.inline_in_header = true;
         }
-        room -= need;
-        s.inline_in_header = true;
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_part_secdir_init(dir: *mut CSecDirEntry, sec: *const CSecInput) {
-    let (d, s) = unsafe { (&mut *dir, &*sec) };
-    d.tag = s.tag;
-    d.flags = s.flags
-        | if s.inline_in_header {
-            SIFT_SEC_FLAG_INLINE
-        } else {
+    unsafe {
+        let (d, s) = (&mut *dir, &*sec);
+        d.tag = s.tag;
+        d.flags = s.flags
+            | if s.inline_in_header {
+                SIFT_SEC_FLAG_INLINE
+            } else {
+                0
+            };
+        d.len = s.len;
+        d.crc32c = if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 || s.fill.is_some() {
             0
+        } else {
+            sift_r3_part_crc32c(s.data, s.len as usize)
         };
-    d.len = s.len;
-    d.crc32c = if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 || s.fill.is_some() {
-        0
-    } else {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_part_crc32c(s.data, s.len as usize) }
-    };
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_part_build_desc(
     pin: *const CPartIn,
     header_blk: u32,
@@ -80,11 +67,9 @@ pub unsafe fn sift_part_build_desc(
     mut exc_len: u64,
     mut has_exc: bool,
 ) -> CPartDesc {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*pin;
         let mut d: CPartDesc = core::mem::zeroed();
-
         *pd_part_gen_mut(&mut d) = r.part_gen;
         *pd_level_mut(&mut d) = r.level as u8;
         *pd_flags_mut(&mut d) = r.flags as u16;
@@ -117,15 +102,9 @@ pub unsafe fn sift_part_build_desc(
             }
         }
         sift_r3_pf_desc_set_exact_mask(&mut d, exc_data, exc_len, has_exc);
-
         d
     }
 }
-
-// ---- Throwing C entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_part_write_header_page(
     rel: *mut sift_abi::HostRel,
@@ -147,7 +126,6 @@ pub unsafe fn sift_r3_part_write_header_page(
         rel,
         hdr_blk,
         hdr_ver,
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { &*pin },
         secs,
         dir,
@@ -161,30 +139,21 @@ pub unsafe fn sift_r3_part_write_header_page(
         inline_stream,
     )
 }
-
 pub unsafe fn sift_r3_part_write_version(
     rel: *mut sift_abi::HostRel,
     fmt21_flags: u32,
     out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = part_write_version_impl(rel, fmt21_flags)? };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_part_write_cost`.
 pub unsafe extern "C" fn sift_part_write_cost(
     p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: u32,
 ) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, 0, |out| sift_r3_part_write_cost(p_0, p_1, p_2, out)) }
 }
-
 pub unsafe fn sift_r3_part_write_cost(
     rel: *mut sift_abi::HostRel,
     pages: u64,
@@ -192,16 +161,12 @@ pub unsafe fn sift_r3_part_write_cost(
     out: *mut u64,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_pf_part_write_cost_try(rel, pages, ninline, out, &mut eb) };
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_admission_accept(
     rel: *mut sift_abi::HostRel,
     adm: *const CPartAdmission,
@@ -209,22 +174,17 @@ pub unsafe fn sift_r3_part_admission_accept(
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes, out, &mut eb) };
     if rc != SiftStatus::Ok {
         return Err(err_from_buf(rc, &eb));
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_write(
     rel: *mut sift_abi::HostRel,
     input: *const CPartIn,
     out: *mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pin = *input;
         let mut nsec = pin.nsections;
@@ -261,7 +221,6 @@ pub unsafe fn sift_r3_part_write(
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-
         let inline_stream = fits_header_page(&secs[..nsec as usize]);
         if !inline_stream {
             let resv = extent_reserve(&secs[..nsec as usize]);
@@ -312,7 +271,6 @@ pub unsafe fn sift_r3_part_write(
         } else {
             SIFT_FSM_MAX_EXTENT
         };
-
         if sift_wide_should_write(
             rel.cast(),
             &pin,
@@ -356,7 +314,6 @@ pub unsafe fn sift_r3_part_write(
             )?
             .cast();
         }
-
         let cx = sift_r3_mcxt_current();
         let write_res = (|| -> Result<(), SiftError> {
             if wide_mode {
@@ -473,7 +430,6 @@ pub unsafe fn sift_r3_part_write(
                 hdr_blk,
                 taken > 0,
             );
-
             return Err(e);
         }
         if !compressed.is_null() {
@@ -488,7 +444,6 @@ pub unsafe fn sift_r3_part_write(
             return Ok(());
         }
         sift_r3_pf_publish_caps_try(rel, hdr_ver, fmt21_flags, req_compat)?;
-
         let nbytes = if inline_stream {
             (fixed + inline_bytes) as u64
         } else {
@@ -507,7 +462,6 @@ pub unsafe fn sift_r3_part_write(
         );
         if !pin.write_out.is_null() {
             let listed = (next as u32 - ninline) as u64;
-
             *pin.write_out.cast::<CPartWriteOut>() = CPartWriteOut {
                 total_extents: next as u32,
                 extlist_pages: listed.div_ceil(SIFT_EXTLIST_CAP as u64) as u32,

@@ -1,10 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use crate::plan::host::inlines::{host_op, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
+use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::pb::backend::run::*;
-
 pub(crate) fn array_column_stats(
     ix: *mut sift_abi::HostIndexOptInfo,
     index: i64,
@@ -32,7 +29,6 @@ pub(crate) fn array_column_stats(
     let stats = pg::lookup_column_stats(table, att, 0)?;
     Ok((stats.found != 0).then_some(stats))
 }
-
 pub(crate) fn relation_indexes(oid: u64) -> Result<(*mut c_void, u32, *mut c_void), SiftError> {
     let rel = pg::table_open(oid, 1)?;
     let mut ra = SiftApArgs::default();
@@ -55,7 +51,6 @@ pub(crate) fn not_null_indexes(
     };
     Ok((rel, valid, indexes))
 }
-
 pub(crate) fn literal_bytes(value: *mut c_void) -> Result<(*mut u8, u32), SiftError> {
     let ap = pg::packed_bytes(fd_get(value, FD_CONST_CONSTVALUE))?;
     let ln = ap.len as u32;
@@ -136,7 +131,6 @@ pub(crate) fn constant_array(
     }
     Ok(Some(values))
 }
-
 pub(crate) fn plan_queries(raw: *mut c_void, sql: *mut c_void) -> Result<*mut c_void, SiftError> {
     let qts = u2p(invoke::call!(
         pg_analyze_and_rewrite_fixedparams,

@@ -1,43 +1,30 @@
-//! Rust leaf wrappers & migrated orchestration for `preagg_filter`, `preagg_cells`,
-//! `preagg_soa`, `preagg_map`, `preagg_cost_hdr`, `unit_zones`, `card_mstats`, `proj_merge`,
-//! `scan_zones`, `scan_chunk_filter`, `preagg_elem*`, and `preagg_count`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::common::sift_host_pg_mcxt_delete;
+use crate::consts::SEC_ZONES;
 use crate::preagg::core::abi::CSiftPlanSnapshot;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::filter::{CFilterAggBindInfo, CFilterPredInfo, SiftPreaggFcols};
 use crate::preagg::scope::CSiftKeyDict;
 use crate::source::totals::CAggAcc;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColValue, SiftZone};
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
-use sift_pg_table::col::api::SiftColSchema;
-
-use crate::consts::SEC_ZONES;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-
-// ---- preagg_filter & preagg_cells (migrated loops from f2_agg_pg_f2e_flt.c) ----
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColValue, SiftZone};
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{
+    F2AggLeafArgs, pg_list_nth, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
+};
+use sift_pg_table::col::api::SiftColSchema;
 pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     spec: *const c_void,
     f: *mut SiftPreaggFcols,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a9 = leaf::preaggregate::AggSpecNvec::new(
             9,
@@ -80,13 +67,11 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         {
             return false;
         }
-
         (*f).vec = vec_p.cast();
         (*f).valid = val_p.cast();
         (*f).argvec = arg_p.cast();
         (*f).clauses = cl_p;
         (*f).clause_ok = ok_p.cast();
-
         for c in 0..nfcols as usize {
             let data = pg_mcxt_alloc(
                 ptr::null_mut(),
@@ -98,7 +83,6 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
             if data.is_null() {
                 return false;
             }
-
             (*(*f).vec.add(c)).data = data;
             *(*f).argvec.add(fvec + c) = (*f).vec.add(c);
         }
@@ -116,12 +100,10 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         true
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_clause_npred(clauses: *const c_void, fidx: c_int) -> c_int {
     let a = unsafe { leaf::preaggregate::Kind::new(1, 2, fidx, -1, clauses.cast_mut()).query() };
     a.index0
 }
-
 pub(crate) unsafe fn sift_f2e_pg_clause_pred_at(
     clauses: *const c_void,
     fidx: c_int,
@@ -135,7 +117,6 @@ pub(crate) unsafe fn sift_f2e_pg_clause_pred_at(
     *group_out = a.index1;
     *vec_out = a.index2;
 }
-
 pub(crate) unsafe fn sift_f2e_pg_pred_info(pred: *const c_void, out: &mut CFilterPredInfo) {
     let a = unsafe {
         leaf::preaggregate::Kind {
@@ -160,7 +141,6 @@ pub(crate) unsafe fn sift_f2e_pg_pred_info(pred: *const c_void, out: &mut CFilte
         set_n: a.oid2,
     };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_pred_set_val(
     pred: *const c_void,
     idx: u32,
@@ -170,7 +150,6 @@ pub(crate) unsafe fn sift_f2e_pg_pred_set_val(
     let _a =
         unsafe { leaf::preaggregate::Set::new(idx, is_int, pred.cast_mut(), out.cast()).query() };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_schema_defs(
     schema: *const c_void,
     defs_out: &mut *const SiftColDef,
@@ -180,7 +159,6 @@ pub(crate) unsafe fn sift_f2e_pg_schema_defs(
     *defs_out = sc.cols;
     *ndefs_out = sc.ncols;
 }
-
 pub(crate) unsafe fn sift_f2e_pg_col_def_flags(
     d: *const SiftColDef,
     is_wide_out: &mut bool,
@@ -190,7 +168,6 @@ pub(crate) unsafe fn sift_f2e_pg_col_def_flags(
     *is_wide_out = a.flag0;
     *has_path_out = a.flag1;
 }
-
 pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
     pa: *const c_void,
     pb: *const sift_abi::HostPreaggBlock,
@@ -224,7 +201,6 @@ pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
     }
     *out = info;
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     pa: *const c_void,
@@ -247,7 +223,6 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_pb_set_agg_filter_state(
     pb: *mut sift_abi::HostPreaggBlock,
@@ -269,7 +244,6 @@ pub(crate) unsafe fn sift_f2e_pg_pb_set_agg_filter_state(
             .qb(106)
     };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
     pb: *const sift_abi::HostPreaggBlock,
@@ -290,7 +264,6 @@ pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
     *res_mask = a1.value1;
     *agg_mode = a1.arg8.cast();
 }
-
 pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     o: *const CSiftF2GranOffer,
     phys_leaf: c_int,
@@ -324,7 +297,6 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     );
     unsafe { rd.call(err) == SiftStatus::Ok }
 }
-
 type F2eClauseEmptyCb = unsafe extern "C" fn(
     *const SiftPreaggFcols,
     *const c_int,
@@ -336,7 +308,6 @@ type F2eClauseEmptyCb = unsafe extern "C" fn(
     u32,
     c_int,
 ) -> bool;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     f: *const SiftPreaggFcols,
@@ -361,7 +332,6 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     let mut sampled = 0u64;
     let mut residual = 0u64;
     let mut failed = false;
-
     let mut pa = leaf::preaggregate::PlanCacheGet::new(base, scratch.cast());
     if unsafe { pa.call(err) } != SiftStatus::Ok {
         failed = true;
@@ -383,7 +353,6 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     }
     if !failed && !plan_ptr.is_null() {
         let plan = unsafe { &*plan_ptr.cast::<CSiftPlanSnapshot>() };
-        // `store->schema` is the first field of `SiftF2Store`? Read safely via `leaf_a` op 22!
         let mut sm = leaf::primitives::F2StoreOpen {
             flag0: true,
             arg0: base,
@@ -468,7 +437,6 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
         (residual as f64) / (sampled as f64)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     g: *mut c_void,
@@ -492,7 +460,6 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     );
     unsafe { a.call(err) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     g: *mut c_void,

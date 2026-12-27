@@ -1,16 +1,12 @@
-//! C-ABI FFI exports for `src/col/codec/kern.c` scalar tables, decimal power
-//! tables, SIMD kernel dispatch (`sift_cck`, `sift_cc_kernels_for`,
-//! `sift_cc_kernels_init`), and `sift_cc_set_ones`.
-
 use core::sync::atomic::{AtomicPtr, Ordering};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::SIFT_SIMD_NEON;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
-use sift_pg_base::cpu::sift_cpu_register;
-
 use sift_codec::{P10_F4, P10_F8};
-
+/// C-ABI mirror of `SiftCpu` in `src/core/cpu.h`.
+pub use sift_pg_base::abi::engine::CSiftCpu;
+use sift_pg_base::cpu::sift_cpu_register;
 use sift_pg_core::sys::simd::codec_kern::{
     SiftCcKernels, cc_alp_f4_sc, cc_alp_f8_sc, cc_alp_keys_f4_sc, cc_alp_keys_f8_sc,
     cc_alprd_decode_f8_sc, cc_bss_decode_f8_sc, cc_bss_encode_f8_sc, cc_bytes_to_bits_sc,
@@ -22,21 +18,13 @@ use sift_pg_core::sys::simd::codec_kern::{
     cc_unpack_range32_sc, cc_unpack32_sc, sift_cc_kernels_avx2, sift_cc_kernels_avx512,
     sift_cc_kernels_neon,
 };
-
-/// C-ABI mirror of `SiftCpu` in `src/core/cpu.h`.
-pub use sift_pg_base::abi::engine::CSiftCpu;
-
 unsafe extern "C" {
     static sift_cpu: CSiftCpu;
 }
-
 #[unsafe(no_mangle)]
 pub static sift_cc_p10: [f64; 19] = P10_F8;
-
 #[unsafe(no_mangle)]
 pub static sift_cc_p10f: [f32; 11] = P10_F4;
-
-/// Exported scalar kernel table (`sift_cc_kernels_scalar`).
 #[unsafe(no_mangle)]
 pub static sift_cc_kernels_scalar: SiftCcKernels = SiftCcKernels {
     unpack32: cc_unpack32_sc,
@@ -81,17 +69,12 @@ pub static sift_cc_kernels_scalar: SiftCcKernels = SiftCcKernels {
     count_nonzero_u8: cc_count_nonzero_u8_sc,
     alprd_decode_f8: cc_alprd_decode_f8_sc,
 };
-
-/// Active codec kernel dispatch pointer (`sift_cck`), updated on `sift.simd` rebind.
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static sift_cck: AtomicPtr<SiftCcKernels> =
     AtomicPtr::new((&raw const sift_cc_kernels_scalar).cast_mut());
-
-/// Selects the codec kernel table for `level`, capped at `sift_cpu.detected`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cc_kernels_for(level: i32) -> *const SiftCcKernels {
-    // SAFETY: `sift_cpu` is initialized by `sift_cpu_init` and read-only afterward.
     let detected = unsafe { sift_cpu.detected };
     #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
     {
@@ -117,19 +100,14 @@ pub extern "C" fn sift_cc_kernels_for(level: i32) -> *const SiftCcKernels {
     );
     &raw const sift_cc_kernels_scalar
 }
-
 unsafe extern "C" fn cc_rebind(cpu: *const sift_pg_base::abi::engine::CSiftCpu) {
     if cpu.is_null() {
         return;
     }
-    // SAFETY: `cpu` is valid for the duration of the rebind callback.
     let active = unsafe { (*cpu).active };
     sift_cck.store(sift_cc_kernels_for(active).cast_mut(), Ordering::Release);
 }
-
-/// Registers codec kernel SIMD rebind callback with `sift_cpu_register`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cc_kernels_init() {
-    // SAFETY: `sift_cpu_register` accepts a valid C callback pointer and invokes it immediately.
     unsafe { sift_cpu_register(cc_rebind) };
 }

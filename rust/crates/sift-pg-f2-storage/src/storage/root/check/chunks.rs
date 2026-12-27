@@ -1,9 +1,28 @@
-//! Format 2 granule chunk checker (replaces `src/host_pg/f2_check_pg_chunks.c`).
-
+use super::prims::{
+    decode_chunk, sift_f2s3_chk_array_layout_try, sift_f2s3_chk_chunk_open_try,
+    sift_f2s3_chk_fsst_open_try, sift_f2s3_chk_key_val_try, sift_f2s3_chk_mcxt_switch,
+    sift_f2s3_chk_visit_wide_try,
+};
+use crate::f2::storage::abi::base::CVariantExcSummary;
+use crate::f2::storage::abi::consts::{
+    SIFT_CENC_KEY_PRESENT, SIFT_CENC_LIST_LEN, SIFT_KEY_BYTES_MAX,
+};
+use crate::f2::storage::abi::granule::{
+    CChunk, CChunkRef, CFsstChunk, CGranuleView, SIFT_CENC_ALL_NULL, SIFT_CENC_STR_FSST,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_FSST_CHECKPOINT_ROWS,
+};
+use crate::f2::storage::abi::granule_gp::CKeyPresentHdr;
+use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_mcxt_reset};
+use crate::f2::storage::compact::hybrid::ops::CSiftZone;
+use crate::f2::storage::granule::dec::exports::sift_chunk_close;
+use crate::f2::storage::granule::fsst::sift_fsst_chunk_close;
+use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple, sift_key_val_encodable};
+use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
+use crate::f2::storage::part::marks::CKeySpec;
+use crate::guard::opt_slice;
 use core::ffi::c_int;
 use core::mem::zeroed;
 use core::{ptr, slice};
-
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_PROMO};
@@ -13,34 +32,6 @@ use sift_f2_agg::f2_root::check_chunks::{
     check_list_len_body, check_zone_header_meta, chunk_val_class,
 };
 use sift_host::SiftError;
-
-use crate::f2::storage::abi::base::CVariantExcSummary;
-use crate::f2::storage::abi::granule::{
-    CChunk, CChunkRef, CFsstChunk, CGranuleView, SIFT_CENC_ALL_NULL, SIFT_CENC_STR_FSST,
-    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_FSST_CHECKPOINT_ROWS,
-};
-use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_mcxt_reset};
-use crate::f2::storage::compact::hybrid::ops::CSiftZone;
-use crate::f2::storage::granule::dec::exports::sift_chunk_close;
-use crate::f2::storage::granule::fsst::sift_fsst_chunk_close;
-use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple, sift_key_val_encodable};
-use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
-use crate::f2::storage::part::marks::CKeySpec;
-use crate::guard::opt_slice;
-
-use crate::f2::storage::abi::consts::{
-    SIFT_CENC_KEY_PRESENT, SIFT_CENC_LIST_LEN, SIFT_KEY_BYTES_MAX,
-};
-
-use crate::f2::storage::abi::granule_gp::CKeyPresentHdr;
-
-use super::prims::{
-    decode_chunk, sift_f2s3_chk_array_layout_try, sift_f2s3_chk_chunk_open_try,
-    sift_f2s3_chk_fsst_open_try, sift_f2s3_chk_key_val_try, sift_f2s3_chk_mcxt_switch,
-    sift_f2s3_chk_visit_wide_try,
-};
-
-/// Rust-owned state for checking all chunks of a part's granules.
 pub(super) struct ChunkCheckState {
     pub rel: *mut HostRel,
     pub part_gen: u64,
@@ -58,7 +49,6 @@ pub(super) struct ChunkCheckState {
     pub read_wide: Option<super::prims::ReadWideBlob>,
     pub col_cx: *mut sift_abi::HostMemCtx,
 }
-
 #[inline]
 fn chunk_err(cc: &ChunkCheckState, g: u32, c: usize, detail: impl core::fmt::Display) -> SiftError {
     corrupt_err(format!(
@@ -66,30 +56,23 @@ fn chunk_err(cc: &ChunkCheckState, g: u32, c: usize, detail: impl core::fmt::Dis
         cc.part_gen
     ))
 }
-
 #[inline]
 unsafe fn granule_tid_end(rec: *const core::ffi::c_char) -> u32 {
-    // SAFETY: `SiftGranuleHeader` (16 bytes) is immediately followed by `chunks[0]` (`SIFT_COL_TID_IDX`).
     let tid_ref = unsafe { &*rec.add(16).cast::<CChunkRef>() };
     tid_ref.off.wrapping_add(tid_ref.len)
 }
-
 #[inline]
 fn key_marks_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
     let kb = km.key_bytes as usize;
     let stride = kb * if km.has_hi { 2 } else { 1 };
-    // SAFETY: `km.base` covers `ngranules * stride` bytes.
     unsafe { slice::from_raw_parts(km.base.add((g as usize) * stride), kb) }
 }
-
 #[inline]
 fn key_marks_hi(km: &SiftKeyMarksC, g: u32) -> &[u8] {
     let kb = km.key_bytes as usize;
     let stride = kb * 2;
-    // SAFETY: `km.has_hi` is true and `km.base` covers `ngranules * stride` bytes.
     unsafe { slice::from_raw_parts(km.base.add((g as usize) * stride + kb), kb) }
 }
-
 unsafe fn check_fsst(
     cc: &ChunkCheckState,
     g: u32,
@@ -97,7 +80,6 @@ unsafe fn check_fsst(
     ck: &CChunk,
     lens: *const u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut f: CFsstChunk = zeroed();
         let mut ok = false;
@@ -161,7 +143,6 @@ unsafe fn check_fsst(
         Ok(())
     }
 }
-
 fn check_list_len(
     cc: &ChunkCheckState,
     v: &CGranuleView,
@@ -169,7 +150,6 @@ fn check_list_len(
     c: usize,
     ck: &CChunk,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut layout: CSiftArrayLayout = zeroed();
         let mut eb = SiftErrBuf::zeroed();
@@ -203,82 +183,79 @@ fn check_list_len(
         Ok(())
     }
 }
-
 fn check_key_rows(cc: &ChunkCheckState, g: u32, c: usize, ck: &CChunk) -> Result<(), SiftError> {
-    let h_ptr = ck._f56.cast::<CKeyPresentHdr>();
-    if h_ptr.is_null() {
-        return Ok(());
-    }
-    // SAFETY: `h_ptr` points to a valid `SiftKeyPresentHdr` followed by payload bytes.
-    let h = unsafe { *h_ptr };
-    let nrows = u32::try_from(ck.nrows).unwrap_or(0);
-    let body_bytes = if h.mode == 0 || h.mode == 1 {
-        (h.count as usize) * 2
-    } else {
-        (nrows as usize).div_ceil(8)
-    };
-    // SAFETY: payload immediately follows `SiftKeyPresentHdr`.
-    let body = unsafe { opt_slice(h_ptr.add(1).cast::<u8>(), body_bytes) };
-    if let Err((rc, n)) = check_key_present_rows(nrows, h.mode, h.count, h.npresent, body) {
-        if rc == 1 {
+    unsafe {
+        let h_ptr = ck._f56.cast::<CKeyPresentHdr>();
+        if h_ptr.is_null() {
+            return Ok(());
+        }
+        let h = *h_ptr;
+        let nrows = u32::try_from(ck.nrows).unwrap_or(0);
+        let body_bytes = if h.mode == 0 || h.mode == 1 {
+            (h.count as usize) * 2
+        } else {
+            (nrows as usize).div_ceil(8)
+        };
+        let body = opt_slice(h_ptr.add(1).cast::<u8>(), body_bytes);
+        if let Err((rc, n)) = check_key_present_rows(nrows, h.mode, h.count, h.npresent, body) {
+            if rc == 1 {
+                return Err(chunk_err(
+                    cc,
+                    g,
+                    c,
+                    format!("its rows of a key name a row past its {}", ck.nrows),
+                ));
+            }
             return Err(chunk_err(
                 cc,
                 g,
                 c,
-                format!("its rows of a key name a row past its {}", ck.nrows),
+                format!(
+                    "its rows of a key are {n} and its header counts {}",
+                    h.npresent
+                ),
             ));
         }
-        return Err(chunk_err(
-            cc,
-            g,
-            c,
-            format!(
-                "its rows of a key are {n} and its header counts {}",
-                h.npresent
-            ),
-        ));
+        Ok(())
     }
-    Ok(())
 }
-
 fn check_exceptions(cc: &ChunkCheckState, g: u32, c: usize, ck: &CChunk) -> Result<(), SiftError> {
-    let mut listed = 0u32;
-    if !cc.exc.is_null() {
-        let mut i = cc.exc_at;
-        while i < cc.nexc {
-            // SAFETY: `i < cc.nexc` within `cc.exc`.
-            let ex = unsafe { *cc.exc.add(i as usize) };
-            if ex.granule != g {
-                break;
+    unsafe {
+        let mut listed = 0u32;
+        if !cc.exc.is_null() {
+            let mut i = cc.exc_at;
+            while i < cc.nexc {
+                let ex = *cc.exc.add(i as usize);
+                if ex.granule != g {
+                    break;
+                }
+                if ex.col as usize == c {
+                    listed = ex.n_entries;
+                    break;
+                }
+                i += 1;
             }
-            if ex.col as usize == c {
-                listed = ex.n_entries;
-                break;
-            }
-            i += 1;
         }
-    }
-    // SAFETY: `ck.exc` is null or points to a valid `CExcHeader`; `ck.ref_` is non-null.
-    let (held, flags) = unsafe {
-        let h = if ck.exc.is_null() {
-            0u32
-        } else {
-            (*ck.exc).n_entries as u32
+        let (held, flags) = {
+            let h = if ck.exc.is_null() {
+                0u32
+            } else {
+                (*ck.exc).n_entries as u32
+            };
+            (h, (*ck.ref_).flags)
         };
-        (h, (*ck.ref_).flags)
-    };
-    let flag_zero = (flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0;
-    if listed != held || (held == 0) != flag_zero {
-        return Err(chunk_err(
-            cc,
-            g,
-            c,
-            format!("it holds {held} exceptions and the part lists {listed}"),
-        ));
+        let flag_zero = (flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0;
+        if listed != held || (held == 0) != flag_zero {
+            return Err(chunk_err(
+                cc,
+                g,
+                c,
+                format!("it holds {held} exceptions and the part lists {listed}"),
+            ));
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 unsafe fn check_zone(
     cc: &ChunkCheckState,
     g: u32,
@@ -287,7 +264,6 @@ unsafe fn check_zone(
     ints: *const i64,
     f8s: *const f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (z, ref_enc) = (
             *cc.zones.add(c * (cc.ngranules as usize) + (g as usize)),
@@ -351,9 +327,7 @@ unsafe fn check_zone(
         Ok(())
     }
 }
-
 fn check_column(cc: &ChunkCheckState, v: &CGranuleView, g: u32, c: usize) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ck: CChunk = zeroed();
         let mut eb = SiftErrBuf::zeroed();
@@ -375,7 +349,6 @@ fn check_column(cc: &ChunkCheckState, v: &CGranuleView, g: u32, c: usize) -> Res
             if ck.enc == SIFT_CENC_LIST_LEN {
                 check_list_len(cc, v, g, c, &ck)?;
             }
-
             check_key_rows(cc, g, c, &ck)?;
             check_exceptions(cc, g, c, &ck)?;
             if !cc.zones.is_null() {
@@ -391,21 +364,18 @@ fn check_column(cc: &ChunkCheckState, v: &CGranuleView, g: u32, c: usize) -> Res
                     return Err(err_from_buf(st, &eb));
                 }
             }
-
             Ok(())
         })();
         sift_chunk_close((&raw mut ck));
         res
     }
 }
-
 fn row_mark(
     cc: &ChunkCheckState,
     v: &CGranuleView,
     row: u16,
     out: &mut [u8; SIFT_KEY_BYTES_MAX],
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nk = cc.km_spec.ncols as usize;
         let mut kvs = [SiftKeyValC {
@@ -432,7 +402,6 @@ fn row_mark(
             }
         }
         let mut cut = false;
-
         let _ = sift_key_enc_tuple(
             (&raw const cc.km_spec).cast(),
             kvs.as_ptr(),
@@ -440,18 +409,14 @@ fn row_mark(
             out.as_mut_ptr(),
             &mut cut,
         );
-
         Ok(())
     }
 }
-
-/// Validates every column chunk, key mark, and TID offset of granule `g`.
 pub(super) fn check_chunks(
     cc: &mut ChunkCheckState,
     v: &CGranuleView,
     g: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !cc.tid_ends.is_null() {
             let expected = *cc.tid_ends.add(g as usize);
@@ -467,10 +432,8 @@ pub(super) fn check_chunks(
         if cc.has_marks && nrows > 0 {
             let mut lo = [0u8; SIFT_KEY_BYTES_MAX];
             let mut hi = [0u8; SIFT_KEY_BYTES_MAX];
-
             row_mark(cc, v, 0, &mut lo)?;
             row_mark(cc, v, nrows - 1, &mut hi)?;
-
             let kb = cc.marks.key_bytes as usize;
             let lo_ref = key_marks_lo(&cc.marks, g);
             let hi_bad = cc.marks.has_hi && { hi[..kb] != *key_marks_hi(&cc.marks, g) };
@@ -492,10 +455,8 @@ pub(super) fn check_chunks(
         for c in 0..(nchunks as usize).saturating_sub(1) {
             let old = sift_f2s3_chk_mcxt_switch(cc.col_cx);
             let res = check_column(cc, v, g, c);
-
             sift_f2s3_chk_mcxt_switch(old);
             pg_mcxt_reset(cc.col_cx);
-
             res?;
         }
         Ok(())

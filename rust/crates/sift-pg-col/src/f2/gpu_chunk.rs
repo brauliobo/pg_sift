@@ -1,50 +1,7 @@
-//! Live C-ABI cutover for `src/col/f2/gpu/chunk.c` (`sift_gpu_chunk_key`,
-//! `sift_gpu_leaf_ok`, `sift_gpu_part_eligible`, `sift_gpu_granule_eligible`,
-//! `sift_gpu_chunk_fill`), backed by `sift-gpu`.
-
-use crate::gran::chunk_api::sift_chunk_validity_len;
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_EXT_REMOTE, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE};
-
-use sift_abi::SiftErrBuf;
-use sift_gpu::{
-    SIFT_VK_CF_ALL_NULL, SIFT_VK_CF_ALL_VALID, SIFT_VK_CF_LZ4, SIFT_VK_CF_NONNULL_SPARSE,
-    SIFT_VK_CF_NULL_SPARSE, SIFT_VK_ENC_ALL_NULL, SIFT_VK_ENC_ALP, SIFT_VK_ENC_ALP_RD,
-    SIFT_VK_ENC_BOOL_BITS, SIFT_VK_ENC_DICT_CODE, SIFT_VK_ENC_FLOAT_RAW, SIFT_VK_ENC_INT_CONST,
-    SIFT_VK_ENC_INT_DELTA, SIFT_VK_ENC_INT_FOR, SIFT_VK_ENC_NUM64, SIFT_VK_ENC_RLE, SiftVkKey,
-    sift_gpu_chunk_key as gpu_chunk_key_rs,
-};
-
-use crate::c::sift_host_alloc;
-use crate::f2::prefetch::CGranuleDesc;
-use crate::host::agg::sift_gpu_blob_unwrap;
-use crate::host::types::CPartDesc;
-use crate::{host::f2_part::sift_vis_granule_class, host::f2_part::sift_vis_part_class};
-use crate::{host::types::CGranuleHeader, host::types::CGranuleView, host::types::CZone};
-use sift_pg_core::abi::SiftChunkRef as CChunkRef;
-
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CHINT_AUTO;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CHINT_BOOL;
-pub use crate::common::SIFT_CHINT_NUM64;
-
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_VIS_GRANULE_SETTLED;
-
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_ENC_KEY_ANY;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_ENC_NONNULL_SPARSE;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_ENC_NULL_SPARSE;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_ENC_PART_DICT;
-use crate::{common::SIFT_ENC_FRAMED, common::SIFT_ENC_MASK};
-
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_ALL_NULL;
 #[allow(unused_imports)]
@@ -57,7 +14,39 @@ use crate::abi::consts::SIFT_CHUNK_ELEMS;
 use crate::abi::consts::SIFT_CHUNK_HAS_KINDS;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
-
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_KEY_ANY;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_NONNULL_SPARSE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_NULL_SPARSE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_PART_DICT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_VIS_GRANULE_SETTLED;
+use crate::c::sift_host_alloc;
+pub use crate::common::SIFT_CHINT_NUM64;
+use crate::f2::prefetch::CGranuleDesc;
+use crate::gran::chunk_api::sift_chunk_validity_len;
+use crate::host::agg::sift_gpu_blob_unwrap;
+use crate::host::types::CPartDesc;
+use crate::{common::SIFT_ENC_FRAMED, common::SIFT_ENC_MASK};
+use crate::{host::f2_part::sift_vis_granule_class, host::f2_part::sift_vis_part_class};
+use crate::{host::types::CGranuleHeader, host::types::CGranuleView, host::types::CZone};
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::SiftErrBuf;
+pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_EXT_REMOTE, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE};
+use sift_gpu::{
+    SIFT_VK_CF_ALL_NULL, SIFT_VK_CF_ALL_VALID, SIFT_VK_CF_LZ4, SIFT_VK_CF_NONNULL_SPARSE,
+    SIFT_VK_CF_NULL_SPARSE, SIFT_VK_ENC_ALL_NULL, SIFT_VK_ENC_ALP, SIFT_VK_ENC_ALP_RD,
+    SIFT_VK_ENC_BOOL_BITS, SIFT_VK_ENC_DICT_CODE, SIFT_VK_ENC_FLOAT_RAW, SIFT_VK_ENC_INT_CONST,
+    SIFT_VK_ENC_INT_DELTA, SIFT_VK_ENC_INT_FOR, SIFT_VK_ENC_NUM64, SIFT_VK_ENC_RLE, SiftVkKey,
+    sift_gpu_chunk_key as gpu_chunk_key_rs,
+};
+use sift_pg_core::abi::SiftChunkRef as CChunkRef;
 /// C-ABI mirror of `SiftVkChunk` in `src/agg/vk/vk.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -74,22 +63,17 @@ pub struct CSiftVkChunk {
     pub w: u32,
     pub base: i64,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftVkKey>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftVkChunk>() == 88);
-
 use crate::host::f2_store::sift_r3_gpu_init_stringinfo;
 use sift_abi::ffi::CStringInfoData;
-
 #[inline]
 fn refuse(why: *mut *const c_char, msg: &'static core::ffi::CStr) -> bool {
     if !why.is_null() {
-        // SAFETY: caller guarantees `why` is writable.
         unsafe { *why = msg.as_ptr() };
     }
     false
 }
-
 #[inline]
 const fn enc_ok(enc: u32) -> bool {
     matches!(
@@ -107,7 +91,6 @@ const fn enc_ok(enc: u32) -> bool {
             | SIFT_VK_ENC_ALP_RD
     )
 }
-
 #[inline]
 const fn blob_enc(enc: u32) -> bool {
     matches!(
@@ -120,7 +103,6 @@ const fn blob_enc(enc: u32) -> bool {
             | SIFT_VK_ENC_NUM64
     )
 }
-
 #[inline]
 const fn null_flags(ref_: &CChunkRef) -> u32 {
     if (ref_.flags & SIFT_CHUNK_ALL_NULL) != 0 {
@@ -135,7 +117,6 @@ const fn null_flags(ref_: &CChunkRef) -> u32 {
         0
     }
 }
-
 #[inline]
 fn field_of(z: &CZone, kind: c_int, all_null: bool, out: &mut CSiftVkChunk) -> bool {
     if all_null {
@@ -167,9 +148,7 @@ fn field_of(z: &CZone, kind: c_int, all_null: bool, out: &mut CSiftVkChunk) -> b
     };
     true
 }
-
 unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c_char) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let raw = out.bytes.cast::<u8>();
         if u64::from(body_off) + 8 > u64::from(out.len) {
@@ -212,7 +191,6 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
         if dst.is_null() {
             return refuse(why, c"out of memory unwrapping a chunk for the device");
         }
-
         let mut at = 0usize;
         if body_off > 0 {
             ptr::copy_nonoverlapping(raw, dst.add(at), body_off as usize);
@@ -225,16 +203,12 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
         if tail_len > 0 {
             ptr::copy_nonoverlapping(raw.add(tail as usize), dst.add(at), tail_len);
         }
-
         out.bytes = dst.cast();
         out.len = total as u32;
         out.rawlen = total as u32;
         true
     }
 }
-
-/// # Safety
-/// `loc` must point to a valid `RelFileLocator`.
 pub unsafe extern "C" fn sift_gpu_chunk_key(
     loc: *const CRelFileLocator,
     part_id: u32,
@@ -242,7 +216,6 @@ pub unsafe extern "C" fn sift_gpu_chunk_key(
     phys: u32,
     granule: u32,
 ) -> SiftVkKey {
-    // SAFETY: caller guarantees valid `loc`.
     let l = unsafe { &*loc };
     gpu_chunk_key_rs(
         l.spc_oid,
@@ -254,7 +227,6 @@ pub unsafe extern "C" fn sift_gpu_chunk_key(
         granule,
     )
 }
-
 pub extern "C" fn sift_gpu_leaf_ok(kind: c_int, hint: u8) -> bool {
     if kind as u32 == SIFT_CELL_F8 {
         return hint == SIFT_CHINT_AUTO;
@@ -262,9 +234,6 @@ pub extern "C" fn sift_gpu_leaf_ok(kind: c_int, hint: u8) -> bool {
     kind as u32 == SIFT_CELL_INT
         && (hint == SIFT_CHINT_AUTO || hint == SIFT_CHINT_NUM64 || hint == SIFT_CHINT_BOOL)
 }
-
-/// # Safety
-/// `d`, `cls`, `why` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_part_eligible(
     d: *const CPartDesc,
@@ -272,34 +241,27 @@ pub unsafe extern "C" fn sift_gpu_part_eligible(
     cls: *mut c_int,
     why: *mut *const c_char,
 ) -> bool {
-    // SAFETY: caller guarantees valid `d`.
-    let desc = unsafe { &*d };
-    let level = (desc.level & 0xFF) as u8;
-    let ext_flags = (desc.level >> 8) as u8;
-    if level == 0 {
-        return refuse(why, c"a level 0 part is read on the CPU");
+    unsafe {
+        let desc = &*d;
+        let level = (desc.level & 0xFF) as u8;
+        let ext_flags = (desc.level >> 8) as u8;
+        if level == 0 {
+            return refuse(why, c"a level 0 part is read on the CPU");
+        }
+        if (ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
+            return refuse(why, c"a part in object storage is read on the CPU");
+        }
+        *cls = sift_vis_part_class(d, false, snap_xmin);
+        true
     }
-    if (ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
-        return refuse(why, c"a part in object storage is read on the CPU");
-    }
-    // SAFETY: `d` is valid; `cls` is writable.
-    unsafe { *cls = sift_vis_part_class(d, false, snap_xmin) };
-    true
 }
-
-/// # Safety
-/// `d` and `g` must be valid pointers.
 pub unsafe fn sift_gpu_granule_eligible(
     d: *const CPartDesc,
     g: *const CGranuleDesc,
     snap_xmin: u64,
 ) -> bool {
-    // SAFETY: `CGranuleDesc` and `f2d_storage_ffi::abi::CGranuleDesc` are identical 64-byte layouts.
     unsafe { sift_vis_granule_class(d, g, 0, false, snap_xmin) == SIFT_VIS_GRANULE_SETTLED }
 }
-
-/// # Safety
-/// `v`, `z`, `out`, `why` must be valid pointers.
 pub unsafe fn sift_gpu_chunk_fill(
     v: &CGranuleView,
     phys: c_int,
@@ -308,7 +270,6 @@ pub unsafe fn sift_gpu_chunk_fill(
     out: *mut CSiftVkChunk,
     why: *mut *const c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let view = &*v;
         let hdr = &*view.hdr;

@@ -1,23 +1,16 @@
-//! Live C-ABI exports for `src/agg/star/intersect.h`, replacing `src/agg/star/intersect.c` (604 LOC).
-
-use core::ffi::c_int;
-use core::slice;
-use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
-
 use crate::plan::abi::star::{
     CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSC_F64, SSC_STR, SSP_EXACT, SSP_NONE,
     star_anti, star_dense_row, star_hash_bytes64, star_keeps_fact, star_mix64, star_period,
 };
 use crate::plan::star::push::{push_hash_col_with, sift_star_push};
+use core::ffi::c_int;
+use core::slice;
+use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-
 const SIFT_INTERSECT_MAX_HT_CAP: u32 = 262_144;
 const SIFT_INTERSECT_MAX_BYTES: u64 = 4 * 1024 * 1024;
 const SIFT_INTERSECT_MAX_KEEP: u64 = 256 * 1024;
-
 pub use crate::plan::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
-
-/// Compact per-dimension metadata extracted from `SiftAggXDim` by `plan_agg2_shells.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarXDimMeta {
@@ -31,8 +24,6 @@ pub struct CSiftStarXDimMeta {
     pub ftype: [u32; SIFT_STAR_MAX_KEYS],
     pub ktype: [u32; SIFT_STAR_MAX_KEYS],
 }
-
-/// Output entry produced by `sift_rs_star_intersect_pushes`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarIntersectOut {
@@ -41,13 +32,11 @@ pub struct CSiftStarIntersectOut {
     pub used: bool,
     pub push: CSiftStarPush,
 }
-
 #[derive(Copy, Clone)]
 struct SubsetFilter {
     dim_idx: usize,
     map: [usize; SIFT_STAR_MAX_KEYS],
 }
-
 struct IntersectCtx<'a> {
     xdim: &'a [CSiftStarXDimMeta],
     dim: &'a [CSiftStarDim],
@@ -55,7 +44,6 @@ struct IntersectCtx<'a> {
     eligible: [bool; SIFT_STAR_MAX_DIMS],
     budget: u64,
 }
-
 impl<'a> IntersectCtx<'a> {
     fn new(
         xdim: &'a [CSiftStarXDimMeta],
@@ -88,7 +76,6 @@ impl<'a> IntersectCtx<'a> {
             budget,
         }
     }
-
     fn keys_match(&self, da: usize, ka: usize, db: usize, kb: usize) -> bool {
         let xa = &self.xdim[da];
         let xb = &self.xdim[db];
@@ -96,7 +83,6 @@ impl<'a> IntersectCtx<'a> {
         let b = &self.dim[db];
         let ma = a.shape.date_to_ts_mask | a.shape.dim_date_to_ts_mask;
         let mb = b.shape.date_to_ts_mask | b.shape.dim_date_to_ts_mask;
-
         if xa.kx[ka] != 0 || xb.kx[kb] != 0 || xa.fsrc[ka] != xb.fsrc[kb] {
             return false;
         }
@@ -134,7 +120,6 @@ impl<'a> IntersectCtx<'a> {
         }
         true
     }
-
     fn map_subset(&self, da: usize, db: usize, map: &mut [usize; SIFT_STAR_MAX_KEYS]) -> bool {
         let na = self.dim[da].shape.nkeys as usize;
         let nb = self.dim[db].shape.nkeys as usize;
@@ -153,13 +138,11 @@ impl<'a> IntersectCtx<'a> {
         }
         true
     }
-
     fn same_key_set(&self, da: usize, db: usize) -> bool {
         let mut m1 = [0usize; SIFT_STAR_MAX_KEYS];
         let mut m2 = [0usize; SIFT_STAR_MAX_KEYS];
         self.map_subset(da, db, &mut m1) && self.map_subset(db, da, &mut m2)
     }
-
     fn map_overlap(
         &self,
         da: usize,
@@ -182,7 +165,6 @@ impl<'a> IntersectCtx<'a> {
         }
         nc
     }
-
     fn find_dominated(&self) -> [bool; SIFT_STAR_MAX_DIMS] {
         let mut dominated = [false; SIFT_STAR_MAX_DIMS];
         let nd = self.xdim.len();
@@ -207,7 +189,6 @@ impl<'a> IntersectCtx<'a> {
         }
         dominated
     }
-
     fn collect_subsets(&self, d: usize, subs: &mut [SubsetFilter; SIFT_STAR_MAX_DIMS]) -> usize {
         let mut nsubs = 0usize;
         for e in 0..self.xdim.len() {
@@ -223,22 +204,18 @@ impl<'a> IntersectCtx<'a> {
         nsubs
     }
 }
-
 #[inline]
 fn dim_key_val(d: &CSiftStarDim, k: usize, row: u32) -> u64 {
     if d.dense {
         d.dbase.wrapping_add(i64::from(row)) as u64
     } else {
-        // SAFETY: `col[k]` covers `row < nrows`.
         unsafe { *d.col[k].add(row as usize) }
     }
 }
-
 fn tuple_hash(d: &CSiftStarDim, row: u32, cols: &[usize]) -> u64 {
     let mut h = 0u64;
     for &k in cols {
         let kh = if d.shape.kcls[k] == SSC_STR {
-            // SAFETY: `col[k]`, `len[k]`, and `arena` are valid for `row`.
             let bytes = unsafe {
                 let off = *d.col[k].add(row as usize) as usize;
                 let len = *d.len[k].add(row as usize) as usize;
@@ -256,7 +233,6 @@ fn tuple_hash(d: &CSiftStarDim, row: u32, cols: &[usize]) -> u64 {
     }
     h
 }
-
 fn tuples_equal(
     a: &CSiftStarDim,
     ra: u32,
@@ -265,7 +241,6 @@ fn tuples_equal(
     rb: u32,
     cb: &[usize],
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for (&ka, &kb) in ca.iter().zip(cb.iter()) {
             if !b.dense && *b.null[kb].add(rb as usize) != 0 {
@@ -303,14 +278,12 @@ fn tuples_equal(
         true
     }
 }
-
 fn probe_subset(
     a: &CSiftStarDim,
     ra: u32,
     b: &CSiftStarDim,
     map: &[usize; SIFT_STAR_MAX_KEYS],
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.dense {
             let kv = dim_key_val(a, map[0], ra) as i64;
@@ -333,7 +306,6 @@ fn probe_subset(
         }
     }
 }
-
 fn probe_all_subsets(
     ctx: &IntersectCtx<'_>,
     a: &CSiftStarDim,
@@ -347,7 +319,6 @@ fn probe_all_subsets(
     }
     true
 }
-
 fn build_overlap_ht(b: &CSiftStarDim, bcols: &[usize], budget: u64) -> Option<Vec<u32>> {
     let lim = (budget / 4).min(SIFT_INTERSECT_MAX_BYTES);
     if b.dense || b.ndistinct == 0 {
@@ -380,7 +351,6 @@ fn build_overlap_ht(b: &CSiftStarDim, bcols: &[usize], budget: u64) -> Option<Ve
     }
     Some(ht)
 }
-
 fn probe_overlap_ht(
     a: &CSiftStarDim,
     ra: u32,
@@ -399,7 +369,6 @@ fn probe_overlap_ht(
     }
     false
 }
-
 fn dim_has_subset_survivor(
     ctx: &IntersectCtx<'_>,
     a: &CSiftStarDim,
@@ -414,7 +383,6 @@ fn dim_has_subset_survivor(
     }
     false
 }
-
 fn check_partial_overlap(
     ctx: &IntersectCtx<'_>,
     d: usize,
@@ -422,7 +390,6 @@ fn check_partial_overlap(
     keep_opt: Option<&mut [u64]>,
     used_io: Option<&mut bool>,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut acols = [0usize; SIFT_STAR_MAX_KEYS];
         let mut bcols = [0usize; SIFT_STAR_MAX_KEYS];
@@ -472,13 +439,11 @@ fn check_partial_overlap(
         any
     }
 }
-
 fn build_keep_bits(
     ctx: &IntersectCtx<'_>,
     d: usize,
     subs: &[SubsetFilter],
 ) -> (Option<Vec<u64>>, bool, bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = &ctx.dim[d];
         if a.dense {
@@ -488,7 +453,6 @@ fn build_keep_bits(
         let keep_lim = (ctx.budget / 16).min(SIFT_INTERSECT_MAX_KEEP);
         let mut used = !subs.is_empty();
         let mut any = false;
-
         if nwords * 8 <= keep_lim {
             let mut keep = vec![0u64; (nwords as usize).max(1)];
             for s in 0..a.ht_cap {
@@ -525,7 +489,6 @@ fn build_keep_bits(
         }
     }
 }
-
 fn project_hash_col(
     ctx: &IntersectCtx<'_>,
     d: &CSiftStarDim,
@@ -550,7 +513,6 @@ fn project_hash_col(
             ..CSiftStarPush::default()
         };
     }
-    // SAFETY: `d` is valid finalized hash-form dim.
     unsafe {
         push_hash_col_with(
             d,
@@ -566,11 +528,6 @@ fn project_hash_col(
         )
     }
 }
-
-/// Checks if two or more eligible strict dimensions have an empty key-tuple intersection.
-///
-/// # Safety
-/// All slice pointers must be valid for `ndims` entries.
 pub unsafe fn sift_rs_star_intersect_empty(
     ndims: c_int,
     xdim_ptr: *const CSiftStarXDimMeta,
@@ -580,7 +537,6 @@ pub unsafe fn sift_rs_star_intersect_empty(
     has_found_ptr: *const bool,
     budget: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nd = ndims.max(0) as usize;
         if nd < 2 {
@@ -599,7 +555,6 @@ pub unsafe fn sift_rs_star_intersect_empty(
         if nelig < 2 {
             return false;
         }
-
         for d in 0..nd {
             if !ctx.eligible[d] || dominated[d] || ctx.dim[d].shape.nkeys < 2 || ctx.dim[d].dense {
                 continue;
@@ -620,7 +575,6 @@ pub unsafe fn sift_rs_star_intersect_empty(
         false
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_intersect_ctx<'a>(
     nd: usize,
@@ -635,7 +589,6 @@ unsafe fn build_intersect_ctx<'a>(
     [bool; SIFT_STAR_MAX_DIMS],
     [SubsetFilter; SIFT_STAR_MAX_DIMS],
 ) {
-    // SAFETY: caller guarantees `nd` valid elements in each array.
     let (xdim, dim, have, pushes, has_found) = unsafe {
         (
             slice::from_raw_parts(xdim_ptr, nd),
@@ -653,11 +606,6 @@ unsafe fn build_intersect_ctx<'a>(
     }; SIFT_STAR_MAX_DIMS];
     (ctx, dominated, subs)
 }
-
-/// Computes raw intersected pushes for `src` across all non-dominated pushing dimensions.
-///
-/// # Safety
-/// All input slices must hold `ndims` elements; `out` must hold at least `ndims * SIFT_STAR_MAX_KEYS`.
 pub unsafe fn sift_rs_star_intersect_pushes(
     ndims: c_int,
     xdim_ptr: *const CSiftStarXDimMeta,
@@ -670,7 +618,6 @@ pub unsafe fn sift_rs_star_intersect_pushes(
     fit: bool,
     out: *mut CSiftStarIntersectOut,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nd = ndims.max(0) as usize;
         if nd == 0 {
@@ -686,7 +633,6 @@ pub unsafe fn sift_rs_star_intersect_pushes(
             budget,
         );
         let mut n = 0usize;
-
         for (d, &d_dom) in dominated.iter().enumerate().take(nd) {
             if !ctx.pushes[d] || d_dom {
                 continue;
@@ -711,14 +657,12 @@ pub unsafe fn sift_rs_star_intersect_pushes(
                 } else {
                     project_hash_col(&ctx, dm, k, keep.as_deref(), &subs[..nsubs], !any)
                 };
-
                 *out.add(n) = CSiftStarIntersectOut {
                     dim_idx: d as c_int,
                     key_idx: k as c_int,
                     used,
                     push: raw,
                 };
-
                 n += 1;
             }
         }

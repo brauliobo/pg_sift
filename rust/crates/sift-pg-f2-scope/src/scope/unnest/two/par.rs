@@ -1,15 +1,3 @@
-//! Live C-ABI FFI entrypoints for `sift_two_stream_par_{new,batch,flush,close,batches}` (`two_stream_par.c`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use std::collections::VecDeque;
-use std::sync::{Condvar, Mutex};
-
-use crate::f2::scope::unnest::two::stream_core::sift_rs_two_stream_par_arm_cap as two_stream_par_arm_cap;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::unnest::parallel_streams::two_stream_par_budget;
-
 use crate::f2::scope::unnest::two::outer::{
     CStreamParResult, STREAM_MAX_AGGS, sift_two_stream_outer_free, sift_two_stream_outer_new,
     sift_two_stream_outer_size,
@@ -22,13 +10,16 @@ use crate::f2::scope::unnest::two::par_fold::{
     pg_two_par_fold_partials, two_par_plan_info, word_type,
 };
 use crate::f2::scope::unnest::two::par_stage::stream_stop_cb;
+use crate::f2::scope::unnest::two::stream_core::sift_rs_two_stream_par_arm_cap as two_stream_par_arm_cap;
 use crate::shared::CSiftVec;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::agg::SVEC_F64;
-
-/// Rust-internal `sift_rs_two_stream_par_new`.
-///
-/// # Safety
-/// All pointers must be valid (`outer_plan` may be null).
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::unnest::parallel_streams::two_stream_par_budget;
+use std::collections::VecDeque;
+use std::sync::{Condvar, Mutex};
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_stream_par_new(
     plan: *const c_void,
@@ -59,7 +50,6 @@ pub unsafe fn sift_rs_two_stream_par_new(
     out_par: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = CStreamParPlanInfo::default();
         two_par_plan_info(plan.cast(), outer_plan.cast(), &mut info);
@@ -67,8 +57,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
             *out_par = ptr::null_mut();
             return SiftStatus::Ok;
         }
-        let narms = info.narms as usize;
-        let nkeys = info.nkeys as usize;
+        let (narms, nkeys) = (info.narms as usize, info.nkeys as usize);
         let naggs = info.naggs as usize;
         let worker_bytes = (narms * STREAM_INIT_CELLS * size_of::<ParCell>()) as u64;
         let results_bytes = (narms * SIFT_VEC_LEN * size_of::<CStreamParResult>()) as u64;
@@ -93,17 +82,14 @@ pub unsafe fn sift_rs_two_stream_par_new(
             *out_par = ptr::null_mut();
             return SiftStatus::Ok;
         };
-        let slots = slots_i as usize;
-        let threads = threads_i as usize;
+        let (slots, threads) = (slots_i as usize, threads_i as usize);
         let worker_budget = worker_bytes.max((info.hash_mem_bytes / 2) / (threads as u64));
         let cont_budget = worker_bytes.max(info.hash_mem_bytes / 2);
         let outer_budget = (partial_bytes * 4).max(info.hash_mem_bytes / ((slots + 1) as u64));
-
         let w_cap =
             two_stream_par_arm_cap(worker_budget, info.narms, size_of::<ParCell>(), 512) as usize;
         let c_cap = two_stream_par_arm_cap(cont_budget, info.narms, size_of::<ParContCell>(), 1024)
             as usize;
-
         let mut outer_plan_box = ptr::null_mut();
         if use_partial {
             crate::try_status!(pg_two_par_clone_outer_plan(
@@ -113,7 +99,6 @@ pub unsafe fn sift_rs_two_stream_par_new(
             ));
             crate::try_status!(pg_two_par_fold_partials(fold, info.outer_disjoint, err));
         }
-
         let mut workers = Vec::with_capacity(threads);
         for _ in 0..threads {
             let arms = (0..narms).map(|_| ParArmCells::new(w_cap)).collect();
@@ -137,7 +122,6 @@ pub unsafe fn sift_rs_two_stream_par_new(
                 outer,
             ));
         }
-
         let state = Box::new(StreamParState {
             plan,
             info,
@@ -179,11 +163,6 @@ pub unsafe fn sift_rs_two_stream_par_new(
         SiftStatus::Ok
     }
 }
-
-/// Rust-internal `sift_rs_two_stream_par_batch`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_two_stream_par_batch(
     par: *mut StreamParState,
     bs: *const c_void,
@@ -192,11 +171,9 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
     handled_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *par;
-        let nkeys = p.info.nkeys as usize;
-        let naggs = p.info.naggs as usize;
+        let (nkeys, naggs) = (p.info.nkeys as usize, p.info.naggs as usize);
         for k in 0..nkeys {
             let kv = &**keys.add(k);
             if !kv.dense || !word_type(kv.r#type) {
@@ -221,15 +198,13 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             *handled_out = true;
             return SiftStatus::Ok;
         }
-
         let mut in_keep = [[0u64; SIFT_VEC_WORDS]; STREAM_MAX_AGGS];
         let mut nraw = 0u16;
         let mut rows = [0u16; SIFT_VEC_LEN];
         let mut fstart = [0u16; SIFT_VEC_LEN + 1];
         let mut fid = [0i64; SIFT_VEC_LEN];
         let mut fvalid = [false; SIFT_VEC_LEN];
-        let mut n = 0u16;
-        let mut nf = 0u16;
+        let (mut n, mut nf) = (0u16, 0u16);
         crate::try_status!(pg_two_par_eval_filters(
             p.plan,
             bs,
@@ -251,7 +226,6 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             *handled_out = true;
             return SiftStatus::Ok;
         }
-
         if p.pool[p.stage_idx].nrows == 0
             && p.pool[p.stage_idx].cont_kind == ContKind::None
             && nf_u >= 2
@@ -264,16 +238,13 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             *handled_out = true;
             return SiftStatus::Ok;
         }
-
         for f in 0..nf_u {
-            let r0 = usize::from(fstart[f]);
-            let r1 = usize::from(fstart[f + 1]);
+            let (r0, r1) = (usize::from(fstart[f]), usize::from(fstart[f + 1]));
             let rlen = (r1 - r0) as u16;
             let cur = p.stage_idx;
             let mut same_as_stage = p.pool[cur].nrows > 0
                 && p.pool[cur].last_valid == fvalid[f]
                 && p.pool[cur].last_id == fid[f];
-
             if p.pool[cur].cont_kind != ContKind::None && !same_as_stage {
                 crate::try_status!(p.publish_cont_stage(ContKind::Last, err));
                 if *p.rejected_ptr {
@@ -292,7 +263,6 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 }
                 same_as_stage = false;
             }
-
             let cur = p.stage_idx;
             if p.pool[cur].nrows == 0
                 && p.pool[cur].cont_kind == ContKind::None
@@ -306,7 +276,6 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 *handled_out = true;
                 return SiftStatus::Ok;
             }
-
             if same_as_stage && usize::from(p.pool[cur].nrows) + usize::from(rlen) > SIFT_VEC_LEN {
                 if p.pool[cur].cont_kind == ContKind::None && p.pool[cur].nfacts > 1 {
                     crate::try_status!(p.publish_stage(true, err));
@@ -343,7 +312,6 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
                 !same_as_stage,
             );
         }
-
         let cur = p.stage_idx;
         if p.pool[cur].cont_kind == ContKind::None
             && p.pool[cur].nfacts >= 2
@@ -355,24 +323,17 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
         SiftStatus::Ok
     }
 }
-
-/// Rust-internal `sift_rs_two_stream_par_flush`.
-///
-/// # Safety
-/// `par` may be null or a valid `StreamParState *`.
 pub(crate) unsafe fn sift_rs_two_stream_par_flush(
     par: *mut StreamParState,
     finish: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if par.is_null() {
             return SiftStatus::Ok;
         }
         let p = &mut *par;
-        let cur = p.stage_idx;
-        let rej = *p.rejected_ptr;
+        let (cur, rej) = (p.stage_idx, *p.rejected_ptr);
         if finish && p.pool[cur].nrows > 0 && !rej {
             if p.pool[cur].cont_kind != ContKind::None {
                 crate::try_status!(p.publish_cont_stage(ContKind::Last, err));
@@ -406,21 +367,14 @@ pub(crate) unsafe fn sift_rs_two_stream_par_flush(
                 p.rejected_ptr,
                 err,
             );
-            let nkeys = p.info.nkeys as usize;
-            let naggs = p.info.naggs as usize;
+            let (nkeys, naggs) = (p.info.nkeys as usize, p.info.naggs as usize);
             p.pool[cur].reset_stage(nkeys, naggs);
             return st;
         }
         SiftStatus::Ok
     }
 }
-
-/// Direct live export of `sift_two_stream_par_close`.
-///
-/// # Safety
-/// `par` must be null or returned by `sift_rs_two_stream_par_new`.
 pub(crate) unsafe fn sift_two_stream_par_close(par: *mut StreamParState) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if par.is_null() {
             return;
@@ -435,21 +389,14 @@ pub(crate) unsafe fn sift_two_stream_par_close(par: *mut StreamParState) {
                 sift_two_stream_outer_free(b.outer.cast());
             }
         }
-
         crate::f2::scope::unnest::two_plan::helpers::two_par_drop_outer_plan(
             state.outer_plan_box.cast(),
         );
     }
 }
-
-/// Direct live export of `sift_two_stream_par_batches`.
-///
-/// # Safety
-/// `par` must be null or a valid `StreamParState *`.
 pub(crate) unsafe fn sift_two_stream_par_batches(par: *const StreamParState) -> u64 {
     if par.is_null() {
         return 0;
     }
-    // SAFETY: `par` is a valid `StreamParState`.
     unsafe { (*par).batches }
 }

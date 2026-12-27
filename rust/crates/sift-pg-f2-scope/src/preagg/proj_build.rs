@@ -1,20 +1,12 @@
-//! Live C-ABI FFI exports replacing pure layout helpers in `src/col/f2/proj/build.c`.
-
+use crate::shared::{SiftProjColumn, SiftProjColumns, SiftProjSpec};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
-
-use crate::shared::SiftProjColumn;
-use crate::shared::SiftProjColumns;
-use crate::shared::SiftProjSpec;
-
 const SPR_KEY: u8 = 0;
 const SPR_INCLUDE: u8 = 1;
-// Verified byte offsets in `SiftF2Store` (592 bytes) and `SiftProjPartSpec` (2536 bytes):
 const STORE_OFF_HINTS: usize = 216;
 const STORE_OFF_SCALES: usize = 224;
-
 const PARTSPEC_OFF_NCOLS: usize = 0;
 const PARTSPEC_OFF_KINDS: usize = 8;
 const PARTSPEC_OFF_NSORT: usize = 16;
@@ -22,7 +14,6 @@ const PARTSPEC_OFF_SORT_COLS: usize = 24;
 const PARTSPEC_OFF_SORT_FLAGS: usize = 32;
 const PARTSPEC_OFF_HINTS: usize = 56;
 const PARTSPEC_OFF_SCALES: usize = 64;
-
 const PROJ_PARTSPEC_SIZE: usize = 2536;
 const PROJ_PARTSPEC_OFF_NLAY: usize = 176;
 const PROJ_PARTSPEC_OFF_LAY: usize = 180;
@@ -30,7 +21,6 @@ const PROJ_PARTSPEC_OFF_KINDS: usize = 1740;
 const PROJ_PARTSPEC_OFF_HINTS: usize = 2260;
 const PROJ_PARTSPEC_OFF_SCALES: usize = 2390;
 const PROJ_PARTSPEC_OFF_SORT: usize = 2520;
-
 /// C-ABI mirror of `SiftProjLayoutCol` in `src/col/f2/proj/proj.h` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -39,9 +29,7 @@ pub struct SiftProjLayoutCol {
     pub kind: u32,
     pub leaf: i16,
 }
-
 const _: () = assert!(size_of::<SiftProjLayoutCol>() == 12);
-
 fn sort_keeps(s: &SiftProjSpec, cols: &[SiftProjColumn], c: usize) -> bool {
     let mut keep = cols[c].usable && s.all_columns;
     for i in 0..(s.nkeys.max(0) as usize) {
@@ -56,16 +44,10 @@ fn sort_keeps(s: &SiftProjSpec, cols: &[SiftProjColumn], c: usize) -> bool {
     }
     keep
 }
-
-/// Returns the number of columns stored in a projection part.
-///
-/// # Safety
-/// `s` and `cols` must be valid.
 pub unsafe extern "C" fn sift_proj_layout_width(
     s: *const SiftProjSpec,
     cols: *const SiftProjColumns,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spec, cdesc) = (&*s, &*cols);
         let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
@@ -82,17 +64,11 @@ pub unsafe extern "C" fn sift_proj_layout_width(
         n
     }
 }
-
-/// Computes the ordered layout of key and include columns for a projection part.
-///
-/// # Safety
-/// `s`, `cols`, and `out` (with sufficient capacity) must be valid.
 pub(crate) unsafe fn sift_proj_layout(
     s: *const SiftProjSpec,
     cols: *const SiftProjColumns,
     out: *mut SiftProjLayoutCol,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spec, cdesc) = (&*s, &*cols);
         let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
@@ -103,13 +79,11 @@ pub(crate) unsafe fn sift_proj_layout(
         let mut n = 0usize;
         for i in 0..(spec.nkeys.max(0) as usize) {
             let leaf = spec.key[i].leaf;
-
             *out.add(n) = SiftProjLayoutCol {
                 role: SPR_KEY,
                 kind: cslice[leaf as usize].kind,
                 leaf,
             };
-
             n += 1;
         }
         for c in 0..cslice.len() {
@@ -119,18 +93,12 @@ pub(crate) unsafe fn sift_proj_layout(
                     kind: cslice[c].kind,
                     leaf: c as i16,
                 };
-
                 n += 1;
             }
         }
         n as c_int
     }
 }
-
-/// Populates a `SiftProjPartSpec` from `store`, `s`, and `cols`.
-///
-/// # Safety
-/// `store`, `s`, `cols`, and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_part_spec(
     store: *const c_void,
@@ -138,39 +106,32 @@ pub unsafe extern "C" fn sift_proj_part_spec(
     cols: *const SiftProjColumns,
     out: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let base = out.cast::<u8>();
         ptr::write_bytes(base, 0, PROJ_PARTSPEC_SIZE);
         let lay_ptr = base.add(PROJ_PARTSPEC_OFF_LAY).cast::<SiftProjLayoutCol>();
         let nlay = sift_proj_layout(s, cols, lay_ptr);
         base.add(PROJ_PARTSPEC_OFF_NLAY).cast::<c_int>().write(nlay);
-
         let (store_hints, store_scales) = (
             store.byte_add(STORE_OFF_HINTS).cast::<*const u8>().read(),
             store.byte_add(STORE_OFF_SCALES).cast::<*const u8>().read(),
         );
-
         let (kinds_ptr, hints_ptr, scales_ptr, sort_ptr) = (
             base.add(PROJ_PARTSPEC_OFF_KINDS).cast::<u32>(),
             base.add(PROJ_PARTSPEC_OFF_HINTS),
             base.add(PROJ_PARTSPEC_OFF_SCALES),
             base.add(PROJ_PARTSPEC_OFF_SORT).cast::<u16>(),
         );
-
         for (i, &lc) in sift_pg_base::guard::opt_slice(lay_ptr, nlay.max(0) as usize)
             .iter()
             .enumerate()
         {
             let leaf = lc.leaf as usize;
-
             *kinds_ptr.add(i) = lc.kind;
             *hints_ptr.add(i) = *store_hints.add(leaf);
             *scales_ptr.add(i) = *store_scales.add(leaf);
         }
-
         let spec = &*s;
-
         base.add(PARTSPEC_OFF_NCOLS).cast::<c_int>().write(nlay);
         base.add(PARTSPEC_OFF_KINDS)
             .cast::<*mut u32>()
@@ -201,24 +162,13 @@ pub unsafe extern "C" fn sift_proj_part_spec(
         }
     }
 }
-
-pub use sift_pg_f2_storage::host::SiftProjColumnC;
-
-pub use sift_pg_f2_storage::host::SiftProjColumnsC;
-
-use crate::host::sift_proj_host_fill_col;
-use crate::host::sift_proj_host_store_ncols;
-
-/// Builds `SiftProjColumns` descriptor for a store (`sift_proj_columns_of_store`).
-///
-/// # Safety
-/// `rel` and `store` must be valid.
+use crate::host::{sift_proj_host_fill_col, sift_proj_host_store_ncols};
+pub use sift_pg_f2_storage::host::{SiftProjColumnC, SiftProjColumnsC};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_columns_of_store(
     rel: *mut sift_abi::HostRel,
     store: *const c_void,
 ) -> SiftProjColumnsC {
-    // SAFETY: zero live `Drop` locals; allocates in current PG MemoryContext and populates each leaf.
     unsafe {
         let ncols = sift_proj_host_store_ncols(store.cast());
         let alloc_n = ncols.max(1) as usize;

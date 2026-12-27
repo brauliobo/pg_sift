@@ -1,8 +1,5 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan expr acc wide).
-
 use sift_vec::acc_wide::AccWide;
 use sift_vec::fsum::RawAcc32;
-
 /// C-ABI mirror of `AggAcc` (`src/agg/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -12,7 +9,6 @@ pub struct SiftAggAcc {
     pub v1: i64,
     pub aux: i64,
 }
-
 impl SiftAggAcc {
     #[inline]
     pub const fn to_wide(self) -> AccWide {
@@ -23,7 +19,6 @@ impl SiftAggAcc {
             aux: self.aux,
         })
     }
-
     #[inline]
     pub const fn from_wide(w: AccWide) -> Self {
         let r = w.to_raw32();

@@ -1,33 +1,22 @@
-//! Thin C-ABI shim for `src/core/explain.c` formatting helpers (`sift_maint::explain`).
-
+use super::{copy_cstr, cstr_or_empty};
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_pfree;
-pub(crate) use crate::crt::host::misc::sift_r3_host_explain_append;
-pub(crate) use crate::crt::host::misc::sift_r3_host_explain_init_buf;
-pub(crate) use crate::crt::host::misc::sift_r3_host_explain_is_text;
-pub(crate) use crate::crt::host::misc::sift_r3_host_explain_is_verbose;
-pub(crate) use crate::crt::host::misc::sift_r3_host_explain_prop_float;
-pub(crate) use crate::crt::host::misc::sift_r3_host_explain_prop_int;
-pub(crate) use crate::crt::host::misc::sift_r3_host_explain_prop_text;
+pub(crate) use crate::crt::host::misc::{
+    sift_r3_host_explain_append, sift_r3_host_explain_init_buf, sift_r3_host_explain_is_text,
+    sift_r3_host_explain_is_verbose, sift_r3_host_explain_prop_float,
+    sift_r3_host_explain_prop_int, sift_r3_host_explain_prop_text,
+};
+use crate::guard::opt_slice_mut;
 use core::ffi::{c_char, c_void};
-
+pub use sift_abi::ffi::CStringInfoData;
 use sift_maint::explain::{
     EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT, format_explain_item, format_explain_refusal,
 };
-
-use crate::guard::opt_slice_mut;
-
-use super::{copy_cstr, cstr_or_empty};
-
-pub use sift_abi::ffi::CStringInfoData;
 pub use sift_pg_base::abi::engine::CExplainLine;
-
 fn append_str(buf: *mut CStringInfoData, s: &str) {
     if !s.is_empty() {
-        // SAFETY: appends UTF-8 bytes into PostgreSQL StringInfo.
         unsafe { sift_r3_host_explain_append(buf, s.as_ptr().cast::<c_char>(), s.len()) };
     }
 }
-
 fn text_item(
     ln: &mut CExplainLine,
     num: &str,
@@ -35,7 +24,6 @@ fn text_item(
     words: *const c_char,
     flags: i32,
 ) {
-    // SAFETY: `unit` and `words` are null or NUL-terminated C strings.
     let (u, w) = unsafe {
         (
             (!unit.is_null()).then(|| cstr_or_empty(unit)),
@@ -45,17 +33,11 @@ fn text_item(
     let frag = format_explain_item(ln.buf.len > 0, &mut ln.open, num, u, w, flags);
     append_str(&raw mut ln.buf, &frag);
 }
-
-/// Replaces `sift_explain_begin` from `src/core/explain.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_explain_begin(
     ln: *mut CExplainLine,
     es: *mut sift_abi::PgExplainState,
     label: *const c_char,
 ) {
-    // SAFETY: `ln` is valid writable `SiftExplainLine`.
     unsafe {
         (*ln).es = es;
         (*ln).label = label;
@@ -63,11 +45,6 @@ pub unsafe fn sift_explain_begin(
         sift_r3_host_explain_init_buf(&raw mut (*ln).buf);
     }
 }
-
-/// Replaces `sift_explain_int` from `src/core/explain.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_explain_int(
     ln_ptr: *mut CExplainLine,
     prop: *const c_char,
@@ -76,28 +53,23 @@ pub unsafe fn sift_explain_int(
     v: i64,
     flags: i32,
 ) {
-    // SAFETY: `ln_ptr` is valid; queries `ExplainState` format/verbose.
-    let (ln, is_text, is_verbose) = unsafe {
-        let ln = &mut *ln_ptr;
-        let is_text = sift_r3_host_explain_is_text(ln.es);
-        let is_verbose = sift_r3_host_explain_is_verbose(ln.es);
-        (ln, is_text, is_verbose)
-    };
-    if !is_text {
-        if v != 0 || (flags & EXPLAIN_XI_OPT) == 0 {
-            // SAFETY: emits structured integer property.
-            unsafe { sift_r3_host_explain_prop_int(ln.es, prop, unit, v) };
+    unsafe {
+        let (ln, is_text, is_verbose) = {
+            let ln = &mut *ln_ptr;
+            let is_text = sift_r3_host_explain_is_text(ln.es);
+            let is_verbose = sift_r3_host_explain_is_verbose(ln.es);
+            (ln, is_text, is_verbose)
+        };
+        if !is_text {
+            if v != 0 || (flags & EXPLAIN_XI_OPT) == 0 {
+                sift_r3_host_explain_prop_int(ln.es, prop, unit, v);
+            }
+        } else if v != 0 || is_verbose || (flags & EXPLAIN_XI_KEEP) != 0 {
+            let num = format!("{v}");
+            text_item(ln, &num, unit, words, flags);
         }
-    } else if v != 0 || is_verbose || (flags & EXPLAIN_XI_KEEP) != 0 {
-        let num = format!("{v}");
-        text_item(ln, &num, unit, words, flags);
     }
 }
-
-/// Replaces `sift_explain_pct` from `src/core/explain.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_explain_pct(
     ln_ptr: &mut CExplainLine,
     prop: *const c_char,
@@ -105,44 +77,32 @@ pub unsafe fn sift_explain_pct(
     pct: f64,
     flags: i32,
 ) {
-    // SAFETY: `ln_ptr` is valid; queries `ExplainState` format.
-    let (ln, is_text) = unsafe {
-        let ln = &mut *ln_ptr;
-        let is_text = sift_r3_host_explain_is_text(ln.es);
-        (ln, is_text)
-    };
-    if !is_text {
-        // SAFETY: emits structured float property.
-        unsafe { sift_r3_host_explain_prop_float(ln.es, prop, c"%".as_ptr(), pct, 1) };
-    } else {
-        let num = format!("{pct:.1}%");
-        text_item(ln, &num, core::ptr::null(), words, flags);
+    unsafe {
+        let (ln, is_text) = {
+            let ln = &mut *ln_ptr;
+            let is_text = sift_r3_host_explain_is_text(ln.es);
+            (ln, is_text)
+        };
+        if !is_text {
+            sift_r3_host_explain_prop_float(ln.es, prop, c"%".as_ptr(), pct, 1);
+        } else {
+            let num = format!("{pct:.1}%");
+            text_item(ln, &num, core::ptr::null(), words, flags);
+        }
     }
 }
-
-/// Replaces `sift_explain_end` from `src/core/explain.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_explain_end(ln_ptr: *mut CExplainLine) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ln = &mut *ln_ptr;
         if ln.open {
             append_str(&raw mut ln.buf, ")");
         }
-
         if ln.buf.len > 0 {
             sift_r3_host_explain_prop_text(ln.es, ln.label, ln.buf.data);
         }
         sift_r3_host_pfree(ln.buf.data.cast::<c_void>());
     }
 }
-
-/// Formats a refusal text line for `EXPLAIN (SIFT)` text format.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_r3_explain_format_refusal(
     has_oid: bool,
@@ -158,7 +118,6 @@ pub(crate) unsafe fn sift_rs_r3_explain_format_refusal(
     out: *mut c_char,
     cap: usize,
 ) {
-    // SAFETY: strings are NUL-terminated or null; `out` has capacity `cap`.
     let (cand, cname, cam, slug_s, reason_s, slice) = unsafe {
         (
             cstr_or_empty(candidate),

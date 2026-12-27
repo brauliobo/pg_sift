@@ -1,15 +1,7 @@
-//! Direct C-ABI entrypoints for per-field document lengths (split from `livebounds_api.rs`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::SiftTermInfo;
 use crate::bitmap_api::cur_next as sift_next;
 use crate::chunk::sift_grp_tids;
+use crate::consts::{SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_PREFIX_SEP};
 use crate::dict_api::CSiftDict;
 use crate::dict_read_api::sift_dict_scan;
 use crate::host::{
@@ -38,14 +30,12 @@ use crate::segment::{
     sift_rs_r3_seg_field_sums, sift_rs_r3_seg_nfields, sift_rs_r3_seg_page,
 };
 use crate::walk_driver::{SiftFieldDlOps, sift_rs_fdl_dead_sums, sift_rs_fdl_verify};
-
-use crate::consts::{SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_PREFIX_SEP};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_SEGCACHE_FIELDDEAD: c_int = 4;
-
-/// Returns number of fields of `seg`'s index (`sift_seg_index_nfields`).
-///
-/// # Safety
-/// `seg` must be valid.
 pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
     #[cfg(feature = "host-embed")]
     {
@@ -56,7 +46,6 @@ pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
     {
         let mut nf: c_int = 0;
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reads segment nfields or falls back to PG index analyzer config.
         let st = unsafe {
             if (*seg).fmt >= SIFT_SEGFMT_FIELDDL {
                 sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb)
@@ -68,26 +57,22 @@ pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
         nf
     }
 }
-
 struct FdlCtx {
     seg: *mut CSiftSegment,
     nf: c_int,
     dc: CSiftDocChunk,
     rows: [*const u16; SIFT_BLK_PAGES],
 }
-
 impl FdlCtx {
     unsafe fn new(seg: *mut CSiftSegment, nf: c_int) -> Self {
         Self {
             seg,
             nf,
-            // SAFETY: `CSiftDocChunk` is POD.
             dc: unsafe { MaybeUninit::zeroed().assume_init() },
             rows: [ptr::null(); SIFT_BLK_PAGES],
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn doc_rank_local(
     dc: *const CSiftDocChunk,
@@ -95,7 +80,6 @@ pub(crate) unsafe fn doc_rank_local(
     page: c_int,
     off: c_int,
 ) -> u64 {
-    // SAFETY: `dc`, `dm`, and `(*dm).ix` are valid.
     unsafe {
         let p = page as usize;
         let ix = &*(*dm).ix;
@@ -109,7 +93,6 @@ pub(crate) unsafe fn doc_rank_local(
         )
     }
 }
-
 unsafe extern "C" fn fdl_docs_next(
     c: *mut c_void,
     sb: u32,
@@ -119,7 +102,6 @@ unsafe extern "C" fn fdl_docs_next(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let f = c.cast::<FdlCtx>();
-    // SAFETY: advances to next doc SB >= `sb`.
     unsafe {
         let st = sift_rs_r3_seg_docs_next((*f).seg, sb, &raw mut (*f).dc, ok, eb);
         if st == SiftStatus::Ok && *ok {
@@ -129,7 +111,6 @@ unsafe extern "C" fn fdl_docs_next(
         st
     }
 }
-
 unsafe extern "C" fn fdl_page_present(
     c: *mut c_void,
     p: c_int,
@@ -138,7 +119,6 @@ unsafe extern "C" fn fdl_page_present(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let f = c.cast::<FdlCtx>();
-    // SAFETY: reads page presence mask.
     unsafe {
         sift_rs_r3_seg_page(
             (*f).seg,
@@ -151,7 +131,6 @@ unsafe extern "C" fn fdl_page_present(
         )
     }
 }
-
 unsafe extern "C" fn fdl_page_live(
     c: *mut c_void,
     p: c_int,
@@ -159,10 +138,8 @@ unsafe extern "C" fn fdl_page_live(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let f = c.cast::<FdlCtx>();
-    // SAFETY: reads page live mask.
     unsafe { sift_rs_r3_seg_page_live((*f).seg, &raw const (*f).dc, p, out, eb) }
 }
-
 unsafe extern "C" fn fdl_load_blk(
     c: *mut c_void,
     b: c_int,
@@ -171,7 +148,6 @@ unsafe extern "C" fn fdl_load_blk(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let f = c.cast::<FdlCtx>();
-    // SAFETY: loads block field dl rows.
     unsafe {
         sift_rs_r3_seg_block_field_dl(
             (*f).seg,
@@ -184,12 +160,9 @@ unsafe extern "C" fn fdl_load_blk(
         )
     }
 }
-
 unsafe extern "C" fn fdl_row(c: *mut c_void, pg: c_int) -> *const u16 {
-    // SAFETY: `pg < SIFT_BLK_PAGES`.
     unsafe { (*c.cast::<FdlCtx>()).rows[pg as usize] }
 }
-
 unsafe extern "C" fn fdl_doc_rank(
     c: *mut c_void,
     p: c_int,
@@ -199,7 +172,6 @@ unsafe extern "C" fn fdl_doc_rank(
 ) -> SiftStatus {
     let f = c.cast::<FdlCtx>();
     let mut dm = ptr::null_mut();
-    // SAFETY: indexes SB and computes doc rank.
     unsafe {
         let st = sift_rs_r3_indexed((*f).seg, &raw const (*f).dc, &mut dm, eb);
         if st == SiftStatus::Ok {
@@ -208,7 +180,6 @@ unsafe extern "C" fn fdl_doc_rank(
         st
     }
 }
-
 unsafe extern "C" fn fdl_doc_fields(
     c: *mut c_void,
     p: c_int,
@@ -217,7 +188,6 @@ unsafe extern "C" fn fdl_doc_fields(
     _eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let f = c.cast::<FdlCtx>();
-    // SAFETY: direct Rust call.
     unsafe {
         sift_seg_doc_fields(
             (*f).seg,
@@ -231,7 +201,6 @@ unsafe extern "C" fn fdl_doc_fields(
     };
     SiftStatus::Ok
 }
-
 static FDL_OPS: SiftFieldDlOps = SiftFieldDlOps {
     docs_next: Some(fdl_docs_next),
     page_present: Some(fdl_page_present),
@@ -241,15 +210,9 @@ static FDL_OPS: SiftFieldDlOps = SiftFieldDlOps {
     doc_rank: Some(fdl_doc_rank),
     doc_fields: Some(fdl_doc_fields),
 };
-
-/// Computes live per-field document length sums for `seg` (`sift_seg_live_field_sums`).
-///
-/// # Safety
-/// `seg` and `sum_dl` must be valid.
 pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *mut u64) {
     let mut nf: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads stored field sums and subtracts dead field lengths.
     unsafe {
         check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
         check_r3(sift_rs_r3_seg_field_sums(seg, sum_dl, &mut eb), &eb);
@@ -320,7 +283,6 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
         }
     }
 }
-
 struct LegacyFields {
     seg: *mut CSiftSegment,
     nf: c_int,
@@ -329,7 +291,6 @@ struct LegacyFields {
     tids: *mut u64,
     tf: *mut u8,
 }
-
 unsafe extern "C" fn legacy_term_cb(
     arg: *mut c_void,
     term: *const c_char,
@@ -337,7 +298,6 @@ unsafe extern "C" fn legacy_term_cb(
     info: *const SiftTermInfo,
 ) -> bool {
     let lf = arg.cast::<LegacyFields>();
-    // SAFETY: scans postings for field terms and accumulates per-field doc lengths.
     unsafe {
         if len < 2 || *term.add(1).cast::<u8>() == SIFT_PREFIX_SEP {
             return true;
@@ -400,18 +360,12 @@ unsafe extern "C" fn legacy_term_cb(
         true
     }
 }
-
-/// Reconstructs per-field document lengths for a pre-FIELDDL segment (`sift_seg_legacy_field_dl`).
-///
-/// # Safety
-/// `seg` and `mcxt` must be valid.
 pub(crate) unsafe fn sift_seg_legacy_field_dl(
     seg: *mut CSiftSegment,
     nf: c_int,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut u16 {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: checks budget, allocates matrix in `mcxt`, scans field terms `[SIFT_FIELD_BASE, +nf)`.
     unsafe {
         let bytes = ((*(*seg).hdr).ndocs as usize) * (nf as usize) * size_of::<u16>();
         let lim_kb = (seg_maint_budget() / 1024) as c_int;
@@ -461,18 +415,12 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         lf.dl
     }
 }
-
-/// Returns reference avgdl for `field` in `seg` (`sift_seg_field_avgdl_ref`).
-///
-/// # Safety
-/// `seg` must be valid.
 pub(crate) unsafe extern "C" fn sift_seg_field_avgdl_ref(
     seg: *mut CSiftSegment,
     field: c_int,
 ) -> f32 {
     let mut dm = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads `docmap(seg)->ft`.
     unsafe {
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         let ft = (*dm).ft;
@@ -482,11 +430,6 @@ pub(crate) unsafe extern "C" fn sift_seg_field_avgdl_ref(
         ((*ft).sum_dl[field as usize] as f64 / ((*(*seg).hdr).ndocs as f64)) as f32
     }
 }
-
-/// Returns one field's document length for `(page, off)` (`sift_seg_doc_field_dl`).
-///
-/// # Safety
-/// `seg` and `dc` must be valid.
 pub(crate) unsafe extern "C" fn sift_seg_doc_field_dl(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
@@ -497,7 +440,6 @@ pub(crate) unsafe extern "C" fn sift_seg_doc_field_dl(
     field: c_int,
 ) -> u16 {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads from `legacy` matrix or segment block field dl.
     unsafe {
         if !legacy.is_null() {
             let mut dm = ptr::null_mut();
@@ -523,11 +465,6 @@ pub(crate) unsafe extern "C" fn sift_seg_doc_field_dl(
         *rows[pg].add(off as usize)
     }
 }
-
-/// Reads all `nf` field lengths for `(page, off)` into `out` (`sift_seg_doc_fields`).
-///
-/// # Safety
-/// `seg`, `dc`, and `out[..nf]` must be valid.
 pub(crate) unsafe fn sift_seg_doc_fields(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
@@ -538,7 +475,6 @@ pub(crate) unsafe fn sift_seg_doc_fields(
     out: *mut u16,
 ) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads from `legacy` or segment block field dl rows.
     unsafe {
         if !legacy.is_null() {
             let mut dm = ptr::null_mut();
@@ -567,15 +503,9 @@ pub(crate) unsafe fn sift_seg_doc_fields(
         }
     }
 }
-
-/// Verifies stored field document lengths against postings (`sift_seg_verify_fields`).
-///
-/// # Safety
-/// `seg` must be valid.
 pub(crate) unsafe extern "C" fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
     let mut nf: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reconstructs field dls from postings and verifies via `sift_rs_fdl_verify`.
     unsafe {
         check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
         let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current());

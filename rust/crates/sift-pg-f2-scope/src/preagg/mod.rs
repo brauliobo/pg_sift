@@ -1,6 +1,3 @@
-//! Live C-ABI FFI for Format 2 preagg, derived, lookup, and projection (`f2::preagg`).
-//! Backed by `sift-f2-preagg` and `sift-f2-derived`.
-
 pub mod api;
 pub mod common;
 pub mod cond;
@@ -39,10 +36,6 @@ pub mod soa_read;
 pub mod spec;
 pub mod trampoline;
 pub mod v2_join;
-
-pub use common::*;
-
-// Transitional submodule aliases for untouched sibling branches.
 #[allow(unused_imports)]
 pub use crate::preagg::derived::check as derived_check_ffi;
 #[allow(unused_imports)]
@@ -63,6 +56,7 @@ pub use crate::preagg::derived::sched_tail as derived_sched_tail_ffi;
 pub use crate::preagg::derived::status as derived_status_ffi;
 #[allow(unused_imports)]
 pub use api as preagg_api;
+pub use common::*;
 #[allow(unused_imports)]
 pub use cond as preagg_cond;
 #[allow(unused_imports)]

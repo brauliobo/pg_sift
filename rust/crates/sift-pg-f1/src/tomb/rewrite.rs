@@ -1,5 +1,3 @@
-//! Split companion module for `core_f1_tomb_ops.rs`.
-
 #[cfg(feature = "testing")]
 use crate::store::host::StoreGate;
 use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
@@ -13,7 +11,6 @@ use crate::tomb::ops::{
     tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
 };
 use sift_pg_base::pg_leaf;
-
 fn read_jdir_locked(
     rel: *mut sift_abi::HostRel,
     blk: u32,
@@ -35,7 +32,6 @@ fn read_jdir_locked(
     }
     Ok((b, p))
 }
-
 fn prepare_pjdir_v2(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let mut qa = InspectLimits::default();
     unsafe { qa.read() };
@@ -52,7 +48,6 @@ fn prepare_pjdir_v2(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> Result
     }
     Ok(minor >= SIFT_FORMAT_MINOR_PJDIR_CRC)
 }
-
 pub(crate) fn tomb_jdir_append_rs(
     rel: *mut sift_abi::HostRel,
     log: *mut CSiftTombLog,
@@ -67,7 +62,6 @@ pub(crate) fn tomb_jdir_append_rs(
         Err(st) => return st,
     };
     let used = buf_page_info(hb).used as usize;
-    // SAFETY: `hp` is checked WBUFHEADER.
     let lineage = unsafe { (*tomb_hdr_ptr(hp)).keys.lineage };
     if used < SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE || lineage == 0 {
         unsafe { UnlockReleaseBuffer(hb) };
@@ -96,7 +90,6 @@ pub(crate) fn tomb_jdir_append_rs(
         unsafe { UnlockReleaseBuffer(db) };
     }
     unsafe { UnlockReleaseBuffer(hb) };
-
     let v2 = match prepare_pjdir_v2(rel, err) {
         Ok(v) => v,
         Err(st) => return st,
@@ -170,14 +163,12 @@ pub(crate) fn tomb_jdir_append_rs(
     }
     jpages_store_rs(log, generation, sum, err)
 }
-
 pub(crate) fn tomb_lock_seg_rs(
     rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     seg_out: &mut CSiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         crate::try_status!(lock_page(rel, SIFT_TOMB_LOCK_BLKNO, false, err));
         let (dir, cxt) = ((*t).dir, (*t).cxt);
@@ -195,7 +186,6 @@ pub(crate) fn tomb_lock_seg_rs(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn tomb_prep_rs(
     rel: *mut sift_abi::HostRel,
     log: *mut CSiftTombLog,
@@ -206,7 +196,6 @@ pub(crate) unsafe fn tomb_prep_rs(
     ap_out: &mut CSiftTombAppend,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if tail == INVALID_BLOCK_NUMBER {
             let mut h = CSiftWbufHeaderData::default();
@@ -294,7 +283,6 @@ pub(crate) unsafe fn tomb_prep_rs(
         if !st.is_ok() {
             UnlockReleaseBuffer(head_buf);
             UnlockReleaseBuffer(tail_buf);
-
             return st;
         }
         *ap_out = CSiftTombAppend {
@@ -305,7 +293,6 @@ pub(crate) unsafe fn tomb_prep_rs(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn tomb_append_seg_rs(
     rel: *mut sift_abi::HostRel,
     log: *mut CSiftTombLog,
@@ -332,16 +319,13 @@ pub(crate) unsafe fn tomb_append_seg_rs(
             UnlockReleaseBuffer(ap.tail);
         }
         sift_pg_base::try_status!(st);
-        // SAFETY: `ap.count <= n`.
         ents = unsafe { ents.add(ap.count as usize) };
         n -= ap.count;
     }
     *tail_out = tail;
     SiftStatus::Ok
 }
-
 /* ---- Rewrite helpers called by `core_tomb_write.rs` ---- */
-
 pub(crate) unsafe fn f1tw_prepare_dv2_rs(
     rel: *mut sift_abi::HostRel,
     has_lineage: bool,
@@ -362,17 +346,14 @@ pub(crate) unsafe fn f1tw_prepare_dv2_rs(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn f1tw_rewrite_alloc_hdr_rs(
     rel: *mut sift_abi::HostRel,
     generation: u64,
     s: *mut CRewriteState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls Rust `sift_rs_f1_alloc_page` directly.
     unsafe { sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFHEADER, generation, &raw mut (*s).hb, err) }
 }
-
 pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     keep: TombKeepFn,
     keep_dv: Option<TombKeepDvFn>,
@@ -389,7 +370,6 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     }
     st
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
     rel: *mut sift_abi::HostRel,
@@ -440,7 +420,6 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
         return st;
     }
     if s.prev != INVALID_BUFFER {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
             if has_lineage {
                 let prev_blk = buf_page_info(s.prev).blk;
@@ -495,7 +474,6 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
                     if !st.is_ok() {
                         UnlockReleaseBuffer(ndb);
                         UnlockReleaseBuffer(nb);
-
                         return st;
                     }
                     if s.dbuf != INVALID_BUFFER {
@@ -517,7 +495,6 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
     s.np += 1;
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
     rel: *mut sift_abi::HostRel,
@@ -600,7 +577,6 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe extern "C" fn swap_tomb_cb(
     _m: *mut c_void,
     d: *mut c_void,
@@ -618,7 +594,6 @@ pub(crate) unsafe extern "C" fn swap_tomb_cb(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     rel: *mut sift_abi::HostRel,
@@ -631,7 +606,6 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     kept_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *kept_out = kept_before;
         #[cfg(feature = "testing")]
@@ -779,5 +753,4 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
         SiftStatus::Ok
     }
 }
-
 /* ---- Direct C-ABI exports (`core/f1/tomb/{tomb,int}.h`) ---- */

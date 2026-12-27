@@ -1,20 +1,4 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_cells_two_dead.c`.
-//!
-//! Dead-LEFT JOIN mapped-granule recognition, dead lookup plan binding,
-//! injective `jsonb_build_object` detection, and single-equality elem slots.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::pg::TEXTOID;
-use sift_agg_exec::unnest::dead::TwoFilterDimMeta;
-use sift_agg_exec::unnest::dead::classify_two_filter_dims;
-use sift_agg_exec::unnest::dead::find_dead_left_dim;
-use sift_agg_exec::unnest::dead::find_unused_left_dim;
-use sift_host::SiftError;
-
-use crate::hooks::agg_class_of_oid;
-use crate::hooks::sift_agg_two_fact_probe;
+use crate::hooks::{agg_class_of_oid, sift_agg_two_fact_probe};
 use crate::hooks::{sift_rs_two_is_mapped_pres_rcol, sift_rs_two_mapping_entity_dim};
 use crate::plan::abi::unnest::{
     AND_EXPR, CSiftTwoExtPlan, F_TEXTEQ, INDEX_VAR, IS_FALSE, IS_NOT_NULL, IS_NULL, IS_TRUE,
@@ -23,6 +7,10 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
+pub use crate::plan::unnest::cells::two_bind::{
+    elem_single_eq_slot_inner, jexpr_injective_dim_pay_inner,
+};
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
@@ -32,12 +20,15 @@ use crate::plan::unnest::host::{
     pg_copy, strip_relabel_const,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, safety_flag, xdim_key_col};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::TEXTOID;
+use sift_agg_exec::unnest::dead::{
+    TwoFilterDimMeta, classify_two_filter_dims, find_dead_left_dim, find_unused_left_dim,
+};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
-pub use crate::plan::unnest::cells::two_bind::{
-    elem_single_eq_slot_inner, jexpr_injective_dim_pay_inner,
-};
 fn strip_bool_is_true(n: *const c_void) -> Result<*mut c_void, SiftError> {
     let mut cur = strip_relabel_const(n)?;
     while !cur.is_null() {
@@ -50,53 +41,50 @@ fn strip_bool_is_true(n: *const c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(cur)
 }
-
 unsafe fn expr_true_when_mapped(
     n: *const c_void,
     x: &CSiftAggExt,
     mapped_rcol_io: &mut c_int,
 ) -> Result<bool, SiftError> {
-    let s = strip_bool_is_true(n)?;
-    if s.is_null() {
-        return Ok(false);
-    }
-    let ni = node_inspect(s)?;
-    if ni.tag == TAG_VAR {
-        if ni.i32s[0] as u32 != SIFT_AGG_PGX_RELID
-            || ni.i32s[2] != 0
-            || ni.i32s[1] < 1
-            || ni.i32s[1] > x.nrcol
-            // SAFETY: `x` is valid.
-            || !unsafe { sift_rs_two_is_mapped_pres_rcol(x, ni.i32s[1] - 1) }
-        {
+    unsafe {
+        let s = strip_bool_is_true(n)?;
+        if s.is_null() {
             return Ok(false);
         }
-        if *mapped_rcol_io >= 0 && *mapped_rcol_io != ni.i32s[1] - 1 {
-            return Ok(false);
-        }
-        *mapped_rcol_io = ni.i32s[1] - 1;
-        return Ok(true);
-    }
-    if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
-        let alen = list_len(ni.ptrs[0])?;
-        for i in 0..alen {
-            // SAFETY: valid `x`.
-            if !unsafe { expr_true_when_mapped(list_nth(ni.ptrs[0], i)?, x, mapped_rcol_io)? } {
+        let ni = node_inspect(s)?;
+        if ni.tag == TAG_VAR {
+            if ni.i32s[0] as u32 != SIFT_AGG_PGX_RELID
+                || ni.i32s[2] != 0
+                || ni.i32s[1] < 1
+                || ni.i32s[1] > x.nrcol
+                || !(sift_rs_two_is_mapped_pres_rcol(x, ni.i32s[1] - 1))
+            {
                 return Ok(false);
             }
+            if *mapped_rcol_io >= 0 && *mapped_rcol_io != ni.i32s[1] - 1 {
+                return Ok(false);
+            }
+            *mapped_rcol_io = ni.i32s[1] - 1;
+            return Ok(true);
         }
-        return Ok(alen > 0);
+        if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
+            let alen = list_len(ni.ptrs[0])?;
+            for i in 0..alen {
+                if !expr_true_when_mapped(list_nth(ni.ptrs[0], i)?, x, mapped_rcol_io)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(alen > 0);
+        }
+        Ok(false)
     }
-    Ok(false)
 }
-
 unsafe fn expr_false_when_mapped(
     n: *const c_void,
     x: &CSiftAggExt,
     mapped_rcol_io: &mut c_int,
     exact: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = strip_bool_is_true(n)?;
         if s.is_null() {
@@ -122,7 +110,6 @@ unsafe fn expr_false_when_mapped(
         Ok(false)
     }
 }
-
 fn direct_col<'a>(
     x: &'a CSiftAggExt,
     expr: *const c_void,
@@ -143,7 +130,6 @@ fn direct_col<'a>(
         Ok(Some(rc))
     }
 }
-
 unsafe fn gated_key(
     expr: *const c_void,
     x: &CSiftAggExt,
@@ -159,59 +145,51 @@ unsafe fn gated_key(
         return Ok(ptr::null_mut());
     }
     let w = node_inspect(list_nth(ce.ptrs[1], 0)?)?;
-    // SAFETY: valid `x`.
     if unsafe { expr_false_when_mapped(w.ptrs[0], x, mapped_rcol, exact)? } {
         Ok(w.ptrs[1])
     } else {
         Ok(ptr::null_mut())
     }
 }
-
 fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> Result<bool, SiftError> {
-    let xd = &x.dim[d];
-    if xd.mode != SAGG_J_LEFT_EQUI || xd.nkeys < 1 {
-        return Ok(false);
-    }
-    if agg_node_may_raise(x.on[d])? || contain_volatile(x.on[d])? {
-        return Ok(false);
-    }
-    let klen = list_len(x.kexpr)?;
-    for k in 0..xd.nkeys as usize {
-        if xd.kx[k] > 0 && xd.kx[k] <= klen {
-            let ke = list_nth(x.kexpr, xd.kx[k] - 1)?;
-            if agg_node_may_raise(ke)? || contain_volatile(ke)? {
-                return Ok(false);
+    unsafe {
+        let xd = &x.dim[d];
+        if xd.mode != SAGG_J_LEFT_EQUI || xd.nkeys < 1 {
+            return Ok(false);
+        }
+        if agg_node_may_raise(x.on[d])? || contain_volatile(x.on[d])? {
+            return Ok(false);
+        }
+        let klen = list_len(x.kexpr)?;
+        for k in 0..xd.nkeys as usize {
+            if xd.kx[k] > 0 && xd.kx[k] <= klen {
+                let ke = list_nth(x.kexpr, xd.kx[k] - 1)?;
+                if agg_node_may_raise(ke)? || contain_volatile(ke)? {
+                    return Ok(false);
+                }
             }
         }
-    }
-    for i in 0..list_len(x.on[d])? {
-        // SAFETY: valid `x`.
-        if unsafe { expr_false_when_mapped(list_nth(x.on[d], i)?, x, mapped_rcol_io, false)? } {
-            return Ok(true);
-        }
-    }
-    for k in 0..xd.nkeys as usize {
-        if ((xd.null_safe >> k) & 1) == 0 && xd.kx[k] > 0 && xd.kx[k] <= klen {
-            let ke = list_nth(x.kexpr, xd.kx[k] - 1)?;
-            // SAFETY: valid `x`.
-            if !unsafe { gated_key(ke, x, mapped_rcol_io, false)? }.is_null() {
+        for i in 0..list_len(x.on[d])? {
+            if expr_false_when_mapped(list_nth(x.on[d], i)?, x, mapped_rcol_io, false)? {
                 return Ok(true);
             }
         }
+        for k in 0..xd.nkeys as usize {
+            if ((xd.null_safe >> k) & 1) == 0 && xd.kx[k] > 0 && xd.kx[k] <= klen {
+                let ke = list_nth(x.kexpr, xd.kx[k] - 1)?;
+                if !gated_key(ke, x, mapped_rcol_io, false)?.is_null() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
-    Ok(false)
 }
-
-/// Exported C-ABI replacement for `sift_agg_two_dead_left_dim`.
-///
-/// # Safety
-/// `x` may be null or a valid `SiftAggExt`.
 pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -> c_int {
     pg_call_ret(-1, || {
         if x_ptr.is_null() {
             return Ok(-1);
         }
-        // SAFETY: `x_ptr` is valid.
         unsafe {
             let x = &*x_ptr;
             if !x.unnest {
@@ -231,47 +209,37 @@ pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -
         }
     })
 }
-
-/// Exported C-ABI replacement for `sift_two_unused_left_dim`.
-///
-/// # Safety
-/// `x` and `states` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_unused_left_dim(
     x_ptr: *const CSiftAggExt,
     states: *const c_void,
 ) -> c_int {
-    pg_call_ret(-1, || {
-        // SAFETY: `x_ptr` is valid.
-        unsafe {
-            let x = &*x_ptr;
-            let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
-            let mut elig = 0u32;
-            let mut guards = [0u32; SIFT_STAR_MAX_DIMS];
-            for d in 0..nd {
-                let xd = &x.dim[d];
-                guards[d] = xd.guard_dims;
-                if xd.at_most_one
-                    && xd.npay == 0
-                    && x.on[d].is_null()
-                    && !safety_flag(
-                        14,
-                        list_nth(states, d as i32)?,
-                        ptr::null(),
-                        i32::from(xd.probed),
-                    )?
-                {
-                    elig |= 1u32 << (d as u32);
-                }
+    pg_call_ret(-1, || unsafe {
+        let x = &*x_ptr;
+        let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
+        let mut elig = 0u32;
+        let mut guards = [0u32; SIFT_STAR_MAX_DIMS];
+        for d in 0..nd {
+            let xd = &x.dim[d];
+            guards[d] = xd.guard_dims;
+            if xd.at_most_one
+                && xd.npay == 0
+                && x.on[d].is_null()
+                && !safety_flag(
+                    14,
+                    list_nth(states, d as i32)?,
+                    ptr::null(),
+                    i32::from(xd.probed),
+                )?
+            {
+                elig |= 1u32 << (d as u32);
             }
-            Ok(find_unused_left_dim(x.key_raises, nd, &guards[..nd], elig))
         }
+        Ok(find_unused_left_dim(x.key_raises, nd, &guards[..nd], elig))
     })
 }
-
 pub fn classify_mapping_dim_inner(ext: &mut CSiftTwoExtPlan, key_lookup_dims: u32) {
     if ext.mapping_entity_dim < 0 && key_lookup_dims == 0 && ext.lookup_dims.count_ones() == 1 {
-        // SAFETY: `ext.dead_lookup.key` is valid for `SIFT_STAR_MAX_KEYS`.
         ext.mapping_entity_dim = unsafe {
             sift_rs_two_mapping_entity_dim(
                 ext.dead_lookup.key_mask,
@@ -284,20 +252,13 @@ pub fn classify_mapping_dim_inner(ext: &mut CSiftTwoExtPlan, key_lookup_dims: u3
         }
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_two_classify_mapping_dim`.
-///
-/// # Safety
-/// `ext` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_classify_mapping_dim(
     ext: *mut CSiftTwoExtPlan,
     key_lookup_dims: u32,
 ) {
-    // SAFETY: `ext` is valid.
     unsafe { classify_mapping_dim_inner(&mut *ext, key_lookup_dims) };
 }
-
 unsafe fn mapped_elem<'a>(
     x: &'a CSiftAggExt,
     mapped_rcol: c_int,
@@ -305,27 +266,26 @@ unsafe fn mapped_elem<'a>(
     other: &mut *mut c_void,
     exact: bool,
 ) -> Result<Option<&'a CSiftAggCol>, SiftError> {
-    let ce = node_inspect(strip_relabel_const(expr)?)?;
-    if ce.tag != TAG_CASEEXPR || !ce.ptrs[0].is_null() || list_len(ce.ptrs[1])? != 1 {
-        return Ok(None);
+    unsafe {
+        let ce = node_inspect(strip_relabel_const(expr)?)?;
+        if ce.tag != TAG_CASEEXPR || !ce.ptrs[0].is_null() || list_len(ce.ptrs[1])? != 1 {
+            return Ok(None);
+        }
+        let w = node_inspect(list_nth(ce.ptrs[1], 0)?)?;
+        let (mut mr1, mut mr2) = (mapped_rcol, mapped_rcol);
+        let branch = if expr_true_when_mapped(w.ptrs[0], x, &mut mr1)? {
+            *other = ce.ptrs[2];
+            w.ptrs[1]
+        } else if expr_false_when_mapped(w.ptrs[0], x, &mut mr2, exact)? {
+            *other = w.ptrs[1];
+            ce.ptrs[2]
+        } else {
+            return Ok(None);
+        };
+        let col = direct_col(x, branch)?;
+        Ok(col.filter(|c| c.src == SAGG_SRC_ELEM))
     }
-    let w = node_inspect(list_nth(ce.ptrs[1], 0)?)?;
-    let mut mr1 = mapped_rcol;
-    let mut mr2 = mapped_rcol;
-    // SAFETY: valid `x`.
-    let branch = if unsafe { expr_true_when_mapped(w.ptrs[0], x, &mut mr1)? } {
-        *other = ce.ptrs[2];
-        w.ptrs[1]
-    } else if unsafe { expr_false_when_mapped(w.ptrs[0], x, &mut mr2, exact)? } {
-        *other = w.ptrs[1];
-        ce.ptrs[2]
-    } else {
-        return Ok(None);
-    };
-    let col = direct_col(x, branch)?;
-    Ok(col.filter(|c| c.src == SAGG_SRC_ELEM))
 }
-
 pub unsafe fn dead_jexpr_elem_inner(
     x_ptr: *const CSiftAggExt,
     mapped_rcol: c_int,
@@ -333,30 +293,22 @@ pub unsafe fn dead_jexpr_elem_inner(
     elem_slot_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     let mut other = ptr::null_mut();
-    // SAFETY: `x_ptr` is valid.
     let Some(col) = (unsafe { mapped_elem(&*x_ptr, mapped_rcol, expr, &mut other, false)? }) else {
         return Ok(false);
     };
     *elem_slot_out = col.slot;
     Ok(true)
 }
-
-/// Exported C-ABI replacement for `sift_agg_two_dead_jexpr_elem`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/cells_two.h`.
 pub unsafe fn sift_agg_two_dead_jexpr_elem(
     x: *const CSiftAggExt,
     mapped_rcol: c_int,
     expr: *const c_void,
     elem_slot_out: *mut c_int,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe { dead_jexpr_elem_inner(x, mapped_rcol, expr, &mut *elem_slot_out) }
+    pg_call_ret(false, || unsafe {
+        dead_jexpr_elem_inner(x, mapped_rcol, expr, &mut *elem_slot_out)
     })
 }
-
 pub fn coll_det(collid: u32) -> Result<bool, SiftError> {
     if collid == 0 {
         return Ok(true);
@@ -365,7 +317,6 @@ pub fn coll_det(collid: u32) -> Result<bool, SiftError> {
     r.u32s[0] = collid;
     Ok(r.execute()?.u64s[0] != 0)
 }
-
 fn resid_arg(q_raw: *const c_void) -> Result<*mut c_void, SiftError> {
     let q = strip_relabel_const(q_raw)?;
     let qn = node_inspect(q)?;
@@ -396,14 +347,12 @@ fn resid_arg(q_raw: *const c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(ptr::null_mut())
 }
-
 fn build_dead_lookup(
     x: &CSiftAggExt,
     d: c_int,
     mut mapped_rcol: c_int,
     ext: &mut CSiftTwoExtPlan,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let njexpr = list_len(x.jexpr)?;
         ext.dead_left_dim = d;
@@ -478,7 +427,6 @@ fn build_dead_lookup(
         Ok(())
     }
 }
-
 fn dead_resid_ok(
     x: &CSiftAggExt,
     mapped_rcol: c_int,
@@ -491,7 +439,6 @@ fn dead_resid_ok(
             return Ok(false);
         }
         let mut slot = -1;
-        // SAFETY: valid `x`.
         if !unsafe { dead_jexpr_elem_inner(x, mapped_rcol, arg, &mut slot)? } {
             let qn = node_inspect(q)?;
             let Some(col) = direct_col(x, arg)? else {
@@ -535,7 +482,6 @@ fn dead_resid_ok(
     }
     Ok(true)
 }
-
 pub unsafe fn filter_dims_ok_inner(
     inner_ptr: *const CSiftAggSpec,
     unused_left_dim: c_int,
@@ -544,7 +490,6 @@ pub unsafe fn filter_dims_ok_inner(
     dead_left_out: &mut c_int,
     mapped_rcol_out: &mut c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: valid pointers.
     unsafe {
         let inner = &*inner_ptr;
         let x = &*inner.ext;
@@ -595,8 +540,7 @@ pub unsafe fn filter_dims_ok_inner(
         if !res.ok {
             return Ok(false);
         }
-        let dl = res.dead_left;
-        let mut lookup_dims = res.lookup_dims;
+        let (dl, mut lookup_dims) = (res.dead_left, res.lookup_dims);
         *dead_left_out = dl;
         let ext = &mut *ext_ptr;
         if !x.resid.is_null()
@@ -619,11 +563,6 @@ pub unsafe fn filter_dims_ok_inner(
         Ok(true)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_two_filter_dims_ok`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/cells_two.h`.
 pub unsafe fn sift_agg_two_filter_dims_ok(
     inner: *const CSiftAggSpec,
     unused_left_dim: c_int,
@@ -632,19 +571,15 @@ pub unsafe fn sift_agg_two_filter_dims_ok(
     dead_left_out: *mut c_int,
     mapped_rcol_out: *mut c_int,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe {
-            filter_dims_ok_inner(
-                inner,
-                unused_left_dim,
-                ext,
-                &mut *lookup_dims_out,
-                &mut *dead_left_out,
-                &mut *mapped_rcol_out,
-            )
-        }
+    pg_call_ret(false, || unsafe {
+        filter_dims_ok_inner(
+            inner,
+            unused_left_dim,
+            ext,
+            &mut *lookup_dims_out,
+            &mut *dead_left_out,
+            &mut *mapped_rcol_out,
+        )
     })
 }
-
 /* ---- Dead lookup plan inspection & binding ---- */

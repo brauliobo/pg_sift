@@ -1,8 +1,3 @@
-//! Vulkan job planning, batch staging, submission, double-buffered execution, and top-N
-//! replacing `src/agg/vk/{job,run}.c`.
-
-use core::ptr;
-
 #[allow(unused_imports)]
 use crate::gpu::vk::abi::{
     AGG_WGS_MAX, BATCH_GRAN_MAX, Buf, CTL_CAP, DEC_WGS, DJ_MAX, FastShape, HOUT_CHUNK,
@@ -49,11 +44,9 @@ use crate::gpu::vk::mem::{
 };
 #[allow(unused_imports)]
 use crate::gpu::vk::pipe::{bind_buffers, ensure_res, ensure_work};
-
+use core::ptr;
 const TAB_GRAN_MAX: u32 = 16384;
-
 pub type CancelFn = Option<unsafe extern "C" fn() -> bool>;
-
 #[derive(Debug)]
 pub struct Plan {
     pub retry_words: u32,
@@ -77,7 +70,6 @@ pub struct Plan {
     pub tab_host_bytes: u64,
     pub gen0: u64,
 }
-
 impl Default for Plan {
     fn default() -> Self {
         Self {
@@ -104,7 +96,6 @@ impl Default for Plan {
         }
     }
 }
-
 #[derive(Debug, Copy, Clone, Default)]
 pub struct Batch {
     pub slot_idx: usize,
@@ -122,7 +113,6 @@ pub struct Batch {
     pub tab_dst: u64,
     pub tab_bytes: u64,
 }
-
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum BuildStatus {
     Ok,
@@ -130,7 +120,6 @@ pub enum BuildStatus {
     NeedBytes,
     Fail,
 }
-
 fn pow2_ge(x: u64) -> u32 {
     let mut p = 4096u32;
     while u64::from(p) < x && p < (1u32 << 30) {
@@ -138,7 +127,6 @@ fn pow2_ge(x: u64) -> u32 {
     }
     p
 }
-
 fn plan_finish(job: &SiftVkJob, p: &mut Plan) -> bool {
     if job.finish == SIFT_VK_FIN_GROUPS {
         return true;
@@ -164,7 +152,6 @@ fn plan_finish(job: &SiftVkJob, p: &mut Plan) -> bool {
     }
     job.nkeys >= 1
 }
-
 fn hash_bytes(job: &SiftVkJob, p: &Plan) -> u64 {
     let out = if job.finish == SIFT_VK_FIN_TOPK {
         u64::from(p.ht_maxload) * u64::from(p.stride - 1) * 8
@@ -173,7 +160,6 @@ fn hash_bytes(job: &SiftVkJob, p: &Plan) -> u64 {
     };
     p.ht_bytes + out + u64::from(p.retry_words) * 8
 }
-
 fn size_hash(job: &SiftVkJob, room: u64, p: &mut Plan) -> bool {
     let est = if job.est_groups != 0 {
         job.est_groups
@@ -197,13 +183,7 @@ fn size_hash(job: &SiftVkJob, room: u64, p: &mut Plan) -> bool {
     }
     false
 }
-
-/// Estimates VRAM table bytes for a hash job (`sift_vk_job_tables`).
-///
-/// # Safety
-/// `job` must be a valid non-null pointer.
 pub unsafe fn sift_vk_job_tables(job: *const SiftVkJob) -> u64 {
-    // SAFETY: caller guarantees valid `job`.
     let j = unsafe { &*job };
     let mut p = Plan::default();
     if j.mode == SIFT_VK_HASH && size_hash(j, u64::MAX, &mut p) {
@@ -212,12 +192,10 @@ pub unsafe fn sift_vk_job_tables(job: *const SiftVkJob) -> u64 {
         0
     }
 }
-
 fn pick_kernel(vk: &mut SiftVk, job: &SiftVkJob, p: &mut Plan) -> bool {
     const KERNEL_OF: [usize; 4] = [PL_UNGROUPED, PL_DENSE, PL_HASH, PL_TOPN];
     const FAST_OF: [usize; 3] = [PL_FAST_UNGROUPED, PL_FAST_DENSE, PL_FAST_HASH];
     p.kern = vk.pipe[KERNEL_OF[job.mode as usize]];
-    // SAFETY: `job` and `p.shape` are valid references.
     if vk.no_fast || !unsafe { fast_shape(job, vk.caps.shared_bytes, &mut p.shape) } {
         return true;
     }
@@ -227,7 +205,6 @@ fn pick_kernel(vk: &mut SiftVk, job: &SiftVkJob, p: &mut Plan) -> bool {
     p.fast = !p.kern.is_null();
     p.fast
 }
-
 pub fn plan_job(vk: &mut SiftVk, job: &SiftVkJob, p: &mut Plan) -> bool {
     *p = Plan::default();
     let n = job.naggs;
@@ -308,7 +285,6 @@ pub fn plan_job(vk: &mut SiftVk, job: &SiftVkJob, p: &mut Plan) -> bool {
         p.out_bytes
     };
     let req_tables = job.tables.max(tables);
-    // SAFETY: `vk` is a valid mutable pointer.
     if !unsafe { sift_vk_fit_cache(vk, req_tables) } {
         write_cstr(&mut vk.err, "no room for the cache the job leaves it");
         return false;
@@ -325,7 +301,6 @@ pub fn plan_job(vk: &mut SiftVk, job: &SiftVkJob, p: &mut Plan) -> bool {
     }
     pick_kernel(vk, job, p)
 }
-
 pub fn plan_free(vk: &mut SiftVk, p: &mut Plan) {
     if !p.tab_host.is_empty() {
         account_job_host(vk, -(p.tab_host_bytes as i64));
@@ -333,12 +308,10 @@ pub fn plan_free(vk: &mut SiftVk, p: &mut Plan) {
         p.tab_host_bytes = 0;
     }
 }
-
 #[inline]
 const fn round2(x: u32) -> u32 {
     (x + 1) & !1
 }
-
 fn dcol_words(c: &SiftVkChunk) -> (u32, u32) {
     let dw = if c.w != 0 {
         round2((c.nrows * c.w).div_ceil(4))
@@ -352,7 +325,6 @@ fn dcol_words(c: &SiftVkChunk) -> (u32, u32) {
     };
     (dw + vw, vw)
 }
-
 fn set_desc(c: &SiftVkChunk, woff: u32, vw: u32) -> [u32; 8] {
     let dw = if c.w != 0 {
         round2((c.nrows * c.w).div_ceil(4))
@@ -378,7 +350,6 @@ fn set_desc(c: &SiftVkChunk, woff: u32, vw: u32) -> [u32; 8] {
         0,
     ]
 }
-
 fn stage_chunk(
     vk: &mut SiftVk,
     slot_idx: usize,
@@ -406,7 +377,6 @@ fn stage_chunk(
     *desc = d;
     let up = vk.slot[slot_idx].up;
     let unw = vk.slot[slot_idx].unw;
-    // SAFETY: `dj.map` holds `DJ_MAX * 16` u32s; `stage.map` holds `UP_CAP` bytes.
     unsafe {
         let dj = vk.slot[slot_idx]
             .dj
@@ -457,7 +427,6 @@ fn stage_chunk(
     b.chunks_uploaded += 1;
     true
 }
-
 #[allow(clippy::too_many_arguments)]
 fn fill_header(
     job: &SiftVkJob,
@@ -533,7 +502,6 @@ fn fill_header(
         h[SIFT_VK_J_FAST_IMM + 2 * i + 1] = (p.shape.imm[i] >> 32) as u32;
     }
 }
-
 struct Mark {
     up: u64,
     unw: u64,
@@ -544,7 +512,6 @@ struct Mark {
     resident: u32,
     uploaded: u32,
 }
-
 fn mark_undo(vk: &mut SiftVk, slot_idx: usize, b: &mut Batch, m: &Mark) {
     let to_rm: Vec<_> = vk.slot[slot_idx].pend.drain(m.pend..).collect();
     for k in to_rm {
@@ -558,7 +525,6 @@ fn mark_undo(vk: &mut SiftVk, slot_idx: usize, b: &mut Batch, m: &Mark) {
     b.bytes_uploaded = m.bytes_up;
     b.bytes_lz4 = m.bytes_lz4;
 }
-
 fn fill_row(
     vk: &mut SiftVk,
     slot_idx: usize,
@@ -573,7 +539,6 @@ fn fill_row(
         if ch.is_null() {
             continue;
         }
-        // SAFETY: non-null chunk pointer.
         let chunk = unsafe { &*ch };
         if let Some(eidx) = cache_find_idx(vk, &chunk.key) {
             *slot = vk.ent[eidx].desc;
@@ -587,7 +552,6 @@ fn fill_row(
     }
     BuildStatus::Ok
 }
-
 fn batch_gmax(job: &SiftVkJob, p: &Plan, n: u32) -> u32 {
     let words = CTL_CAP / 4;
     let fixed = u64::from(SIFT_VK_J_HDR_WORDS)
@@ -606,7 +570,6 @@ fn batch_gmax(job: &SiftVkJob, p: &Plan, n: u32) -> u32 {
     let fit = ((words - fixed) / per).min(lim);
     fit.min(u64::from(n)) as u32
 }
-
 pub unsafe fn batch_build(
     vk: &mut SiftVk,
     slot_idx: usize,
@@ -616,7 +579,6 @@ pub unsafe fn batch_build(
     g1: u32,
     b: &mut Batch,
 ) -> BuildStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = job.ncols;
         let gmax = batch_gmax(job, p, g1 - g0);
@@ -627,7 +589,6 @@ pub unsafe fn batch_build(
         let dead_w = pool_w + job.npool;
         let cap = (CTL_CAP / 4) as u32;
         let t0 = now_ms();
-
         *b = Batch {
             slot_idx,
             g0,
@@ -642,7 +603,6 @@ pub unsafe fn batch_build(
             return BuildStatus::Fail;
         }
         let ctl_ptr = vk.slot[slot_idx].ctl.map.cast::<u32>();
-
         if job.nops > 0 {
             ptr::copy_nonoverlapping(
                 job.ops,
@@ -653,7 +613,6 @@ pub unsafe fn batch_build(
         if job.npool > 0 {
             ptr::copy_nonoverlapping(job.pool, ctl_ptr.add(pool_w as usize), job.npool as usize);
         }
-
         if let Some(tidx) = p.tab {
             tab_touch(vk, tidx);
         }
@@ -688,13 +647,11 @@ pub unsafe fn batch_build(
                 }
                 let flat: &[u32] =
                     core::slice::from_raw_parts(row.as_ptr().cast::<u32>(), nc as usize * 8);
-
                 ptr::copy_nonoverlapping(
                     flat.as_ptr(),
                     ctl_ptr.add(dt_w as usize + i as usize * nc as usize * 8),
                     flat.len(),
                 );
-
                 if !p.tab_host.is_empty() {
                     let dst_off = ((g0 + i) as usize) * nc as usize * 8;
                     p.tab_host[dst_off..dst_off + flat.len()].copy_from_slice(flat);
@@ -706,20 +663,17 @@ pub unsafe fn batch_build(
                     ctl_ptr.add(dead_w as usize + ndead as usize * 256),
                     256,
                 );
-
                 let off = ndead * 256;
                 ndead += 1;
                 off
             } else {
                 SIFT_VK_DC_ALL_VALID
             };
-
             let gt = ctl_ptr.add(gt_w as usize + i as usize * 4);
             *gt = g.nrows;
             *gt.add(1) = dead_off;
             *gt.add(2) = g.id;
             *gt.add(3) = 0;
-
             ng += 1;
         }
         if ng == 0 {
@@ -743,7 +697,6 @@ pub unsafe fn batch_build(
         BuildStatus::Ok
     }
 }
-
 pub fn slot_abandon(vk: &mut SiftVk, slot_idx: usize) {
     if vk.slot[slot_idx].pend.is_empty() {
         return;
@@ -754,7 +707,6 @@ pub fn slot_abandon(vk: &mut SiftVk, slot_idx: usize) {
     }
     vk.evict_gen += 1;
 }
-
 pub fn batch_check(vk: &mut SiftVk, b: &Batch) -> bool {
     let st_ptr = vk.slot[b.slot_idx].rstat.map.cast::<i64>();
     let mut ok = true;

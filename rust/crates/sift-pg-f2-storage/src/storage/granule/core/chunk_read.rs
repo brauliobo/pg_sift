@@ -1,8 +1,5 @@
 use super::*;
 use sift_host::SiftError;
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_strs_range` (and `sift_granule_strs`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_strs_range(
     v: *const CGranuleView,
@@ -12,7 +9,6 @@ pub unsafe fn sift_rs_granule_strs_range(
     all_rows: bool,
     out: *mut CStrCell,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
         sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
@@ -41,7 +37,6 @@ pub unsafe fn sift_rs_granule_strs_range(
             for i in from..to {
                 let dst = (i - from) as usize;
                 let valid = chunk_row_valid(cr, i);
-
                 *out.add(dst) = if valid {
                     let cell = CStrCell {
                         p: p_arr[k],
@@ -66,9 +61,6 @@ pub unsafe fn sift_rs_granule_strs_range(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_dict_codes`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_granule_dict_codes(
     v: *const CGranuleView,
@@ -79,7 +71,6 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
     isnull: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
@@ -97,7 +88,6 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
                 let mut codes = Vec::new();
                 if cr.enc == SIFT_CENC_DICT_CODE && cr.nnonnull > 0 {
                     codes.resize(cc_cap32(cr.nnonnull as usize), 0u32);
-
                     sift_rs_cc_blob_u32(
                         cr.body,
                         cr.body_len,
@@ -109,7 +99,6 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
                 let mut k = 0usize;
                 for i in 0..(cr.nrows as usize) {
                     let valid = chunk_row_valid(cr, i as c_int);
-
                     *isnull.add(i) = !valid;
                     if valid {
                         *out.add(i) = i64::from(*map.add(codes[k] as usize));
@@ -126,15 +115,11 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_chunk_len`.
 pub unsafe fn sift_rs_granule_chunk_len(
     v: *const CGranuleView,
     col: c_int,
     len_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vr = &*v;
         check_col(vr, col)?;
@@ -147,23 +132,17 @@ pub unsafe fn sift_rs_granule_chunk_len(
         sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr())?;
         let cr = c.assume_init_mut();
         let nrows = cr.nrows;
-
         sift_chunk_close(cr);
         *len_out = nrows;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_tags`.
 pub unsafe fn sift_rs_granule_tags(
     v: *const CGranuleView,
     col: c_int,
     tag: *mut u8,
     n_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vr = &*v;
         check_col(vr, col)?;
@@ -176,10 +155,8 @@ pub unsafe fn sift_rs_granule_tags(
                 sift_rs_granule_chunk_len(v, col, &mut len)?;
                 len
             };
-
             ptr::write_bytes(tag, 0, n.max(0) as usize);
             *n_out = n;
-
             return Ok(());
         }
         let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
@@ -194,22 +171,16 @@ pub unsafe fn sift_rs_granule_tags(
                 *tag.add(usize::from(e.row_idx)) = e.reserved;
             }
         }
-
         sift_chunk_close(cr);
         *n_out = n;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_exc_reader_open`.
 pub unsafe fn sift_rs_exc_reader_open(
     v: *const CGranuleView,
     col: c_int,
     er: *mut CExcReader,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(er, 0, 1);
         let vr = &*v;
@@ -224,7 +195,6 @@ pub unsafe fn sift_rs_exc_reader_open(
         if err_ref.chunk.exc.is_null() {
             return Ok(());
         }
-
         err_ref.entries = exc_entries(err_ref.chunk.exc);
         err_ref.n_entries = u32::from((*err_ref.chunk.exc).n_entries);
         err_ref.payloads = err_ref
@@ -232,34 +202,29 @@ pub unsafe fn sift_rs_exc_reader_open(
             .add((err_ref.n_entries as usize) + 1)
             .cast::<c_char>();
         err_ref.mask = exc_mask_of(err_ref.chunk.exc);
-
         Ok(())
     }
 }
-
 pub fn exc_payload_one(
     v: &CGranuleView,
     col: c_int,
     i: c_int,
 ) -> Result<(*const c_char, u32), SiftError> {
-    // SAFETY: zero-initialized `SiftExcReader` (128 bytes).
     let mut er: CExcReader = unsafe { core::mem::zeroed() };
     let mut len = 0u32;
     let mut p = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    let st =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p)) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let st = unsafe {
+        crate::guard::run_ffi(&mut eb, || {
+            sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p)
+        })
+    };
     unsafe { sift_exc_reader_close(&mut er) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok((p, len))
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_exc_payload_in`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_exc_payload_in(
     v: *const CGranuleView,
@@ -269,11 +234,9 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
     len_out: *mut u32,
     pay_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *len_out = 0;
         *pay_out = ptr::null();
-
         let vr = &*v;
         check_col(vr, col)?;
         let cref = &*chunks_ptr(vr.hdr).add((col + 1) as usize);
@@ -281,7 +244,6 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
             return Ok(());
         }
         if (cref.flags & (SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_ELEMS)) == 0 {
-            // Fast in-place lookup directly inside uncompressed chunk record.
             let nrows = c_int::from((*vr.hdr).nrows);
             let vlen = sift_chunk_validity_len(cref, nrows);
             if u64::from(vlen) + 8 > u64::from(cref.len) {
@@ -330,15 +292,12 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
                 )));
             }
             let plen = p1 - p0;
-
             *len_out = plen;
             if plen > 0 {
                 *pay_out = ents_ptr.add(nent + 1).cast::<c_char>().add(p0 as usize);
             }
-
             return Ok(());
         }
-
         let er_ref = &mut *er;
         if !er_ref.open {
             sift_rs_exc_reader_open(v, col, er)?;
@@ -367,9 +326,6 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via granule trampoline for `sift_granule_visit_wide`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_visit_wide(
     v: *const CGranuleView,
@@ -382,7 +338,6 @@ pub unsafe fn sift_rs_granule_visit_wide(
     arg: *mut c_void,
     stopped_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *stopped_out = false;
         let vr = &*v;
@@ -421,9 +376,7 @@ pub unsafe fn sift_rs_granule_visit_wide(
             let visit_res = (|| -> Result<(), sift_host::SiftError> {
                 for r in r0..r1 {
                     if tag[r as usize] == SIFT_COLTAG_WIDE_BLOB {
-                        let mut plen = 0u32;
-                        let mut pay = ptr::null();
-
+                        let (mut plen, mut pay) = (0u32, ptr::null());
                         sift_rs_granule_exc_payload_in(v, c, r, er_ref, &mut plen, &mut pay)?;
                         if visit(v, c, r as u16, pay, plen, arg) {
                             stopped = true;

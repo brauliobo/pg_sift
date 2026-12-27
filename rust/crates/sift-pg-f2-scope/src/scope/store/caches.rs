@@ -1,45 +1,29 @@
-//! Live Rust FFI implementations replacing:
-//! - `src/col/f2/scope/tid_memo.c`
-//! - `src/col/f2/scope/over_cache.c`
-//! - `src/col/f2/scope/probe_cache.c`
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-use std::cell::RefCell;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use super::hot_cache::CSiftScopeNeedMask;
 use super::{CRelFileLocator, host_palloc, status_to_err};
 use crate::c::sift_host_alloc;
-use crate::host::sift_pin_cache_bytes;
-use crate::host::sift_pin_cache_drop;
-use crate::host::sift_pin_cache_drop_all;
-use crate::host::sift_pin_cache_evict_one;
-use crate::host::sift_pin_cache_fill;
-use crate::host::sift_pin_cache_oldest;
-use crate::host::sift_pin_cache_pin;
-use crate::host::sift_pin_cache_replace;
-use crate::host::sift_pin_cache_unpin;
-use crate::scope::store::unnamed::sift_scope_xs;
-use crate::scope::store::unnamed::xs_on;
-use crate::shared::SiftCacheSlot;
-use crate::shared::SiftPinCache;
-
+use crate::host::{
+    sift_pin_cache_bytes, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_evict_one,
+    sift_pin_cache_fill, sift_pin_cache_oldest, sift_pin_cache_pin, sift_pin_cache_replace,
+    sift_pin_cache_unpin,
+};
+use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use crate::shared::{SiftCacheSlot, SiftPinCache};
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use std::cell::RefCell;
 const MEMO_SLOTS: usize = 128;
 const MEMO_PAIRS_MAX: usize = 1 << 20;
 const MEMO_NONE: u32 = u32::MAX;
 pub(crate) const GONE_SLOTS: usize = 4;
 pub(crate) const PROBE_CACHE_SLOTS: usize = 1024;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 struct MemoPair {
     tid: u64,
     gran: u32,
 }
-
 #[repr(C)]
 struct MemoSlot {
     slot: SiftCacheSlot,
@@ -48,13 +32,11 @@ struct MemoSlot {
     n: u32,
     pair: *mut MemoPair,
 }
-
 #[repr(C)]
 pub(crate) struct CacheCounts {
     pub(crate) hits: u64,
     pub(crate) misses: u64,
 }
-
 #[repr(C)]
 pub(crate) struct CacheKind {
     pub(crate) name: *const c_char,
@@ -65,11 +47,8 @@ pub(crate) struct CacheKind {
     pub(crate) bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
     pub(crate) ctx: *mut c_void,
 }
-
 pub use sift_pg_f2_storage::host::CSiftScopeSpan;
-
 const _: () = assert!(size_of::<CSiftScopeSpan>() == 24);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CGonePartsKey {
@@ -83,7 +62,6 @@ pub struct CGonePartsKey {
     pub need: CSiftScopeNeedMask,
     pub snap: *const sift_abi::HostSnap,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CProbeEnv {
@@ -101,80 +79,60 @@ pub struct CProbeEnv {
     pub is_mvcc: bool,
     pub is_serializable: bool,
 }
-
 #[inline]
 pub(crate) unsafe fn sift_cache_register(kind: *const CacheKind) {
-    // SAFETY: `CacheKind` is ABI-identical to `CCacheKind`.
     unsafe { crate::host::sift_cache_register(kind.cast()) };
 }
-
 #[inline]
 pub unsafe fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
     let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, eb.as_mut_ptr()) };
     st == SiftStatus::Ok && ok
 }
-
 #[inline]
 pub unsafe fn sift_cache_commit() -> bool {
     let mut ok = false;
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
     let st = unsafe { crate::host::sift_rs_r3_cache_commit(&mut ok, eb.as_mut_ptr()) };
     st == SiftStatus::Ok && ok
 }
-
 #[inline]
 pub fn sift_cache_tick() -> u64 {
     crate::host::sift_cache_tick()
 }
-
 #[inline]
 pub(crate) unsafe fn sift_cache_adopt(cx: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
     let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(cx, ptr::null_mut(), eb.as_mut_ptr()) };
 }
-
 #[inline]
 pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
     let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(cx, parent, eb.as_mut_ptr()) };
 }
-
-pub use crate::host::sift_r3_cache_delete_context as sift_cache_delete_context;
-
-pub use crate::host::sift_cache_cx_bytes;
-
-pub use crate::host::sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes;
-
 pub(crate) use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
-pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_gone_parts_key;
-pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_scube_bytes;
-pub(crate) use crate::scope::store::delta::rt::sift_f2b_hook_scube_copy_in_cx;
-use crate::scope::store::delta::rt::sift_f2b_hook_tid_resolve;
-use crate::scope::store::delta::rt::sift_f2b_hook_tid_slot_info;
-pub(crate) use crate::scope::store::delta::rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
-pub(crate) use crate::scope::store::delta::rt::sift_pg_probe_env as sift_f2b_hook_probe_env;
-pub(crate) use crate::scope::store::delta::rt::sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache;
-
+pub use crate::host::{
+    sift_cache_cx_bytes, sift_r3_cache_delete_context as sift_cache_delete_context,
+    sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes,
+};
+pub(crate) use crate::scope::store::delta::rt::{
+    sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_bytes, sift_f2b_hook_scube_copy_in_cx,
+    sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current,
+    sift_pg_probe_env as sift_f2b_hook_probe_env,
+    sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache,
+};
+use crate::scope::store::delta::rt::{sift_f2b_hook_tid_resolve, sift_f2b_hook_tid_slot_info};
 /* ---- 1. tid_memo.c ---- */
-
 struct MemoState {
     registered: bool,
     counts: CacheCounts,
     slots: Box<[MemoSlot; MEMO_SLOTS]>,
     cache: Box<SiftPinCache>,
 }
-
 impl MemoState {
     fn new() -> Self {
-        // SAFETY: zero-initializing `#[repr(C)]` slot array and `SiftPinCache`.
         let mut slots: Box<[MemoSlot; MEMO_SLOTS]> = unsafe { Box::new(core::mem::zeroed()) };
-        // SAFETY: zero-initializing `SiftPinCache`.
         let mut cache: Box<SiftPinCache> = unsafe { Box::new(core::mem::zeroed()) };
         cache.slots = slots.as_mut_ptr().cast();
         cache.stride = size_of::<MemoSlot>();
@@ -187,11 +145,9 @@ impl MemoState {
         }
     }
 }
-
 thread_local! {
     static MEMO: RefCell<Option<Box<MemoState>>> = const { RefCell::new(None) };
 }
-
 fn with_memo<R>(f: impl FnOnce(&mut MemoState) -> R) -> R {
     MEMO.with(|cell| {
         let mut g = cell.borrow_mut();
@@ -199,7 +155,6 @@ fn with_memo<R>(f: impl FnOnce(&mut MemoState) -> R) -> R {
         f(st)
     })
 }
-
 fn try_with_memo<R>(f: impl FnOnce(&mut MemoState) -> R) -> Option<R> {
     MEMO.with(|cell| {
         let Ok(mut g) = cell.try_borrow_mut() else {
@@ -209,61 +164,42 @@ fn try_with_memo<R>(f: impl FnOnce(&mut MemoState) -> R) -> Option<R> {
         Some(f(st))
     })
 }
-
 unsafe extern "C" fn memo_oldest_cb(_ctx: *mut c_void) -> u64 {
     crate::ffi_catch_or!(u64::MAX, {
-        try_with_memo(|st| {
-            // SAFETY: `st.cache` is valid.
-            unsafe { sift_pin_cache_oldest((&raw mut *st.cache).cast()) }
-        })
-        .unwrap_or(u64::MAX)
+        try_with_memo(|st| unsafe { sift_pin_cache_oldest((&raw mut *st.cache).cast()) })
+            .unwrap_or(u64::MAX)
     })
 }
-
 unsafe extern "C" fn memo_evict_one_cb(_ctx: *mut c_void) -> bool {
     crate::ffi_catch_or!(false, {
-        try_with_memo(|st| {
-            // SAFETY: `st.cache` is valid.
-            unsafe { sift_pin_cache_evict_one((&raw mut *st.cache).cast()) }
-        })
-        .unwrap_or(false)
+        try_with_memo(|st| unsafe { sift_pin_cache_evict_one((&raw mut *st.cache).cast()) })
+            .unwrap_or(false)
     })
 }
-
 unsafe extern "C" fn memo_evict_all_cb(_ctx: *mut c_void) {
     crate::ffi_catch_or!((), {
         let _ = try_with_memo(|st| {
-            // SAFETY: `st.cache` is valid.
             unsafe { sift_pin_cache_drop_all((&raw mut *st.cache).cast()) };
         });
     });
 }
-
 unsafe extern "C" fn memo_bytes_cb(_ctx: *mut c_void) -> usize {
     crate::ffi_catch_or!(0, {
-        try_with_memo(|st| {
-            // SAFETY: `st.cache` is valid.
-            unsafe { sift_pin_cache_bytes((&raw mut *st.cache).cast()) }
-        })
-        .unwrap_or(0)
+        try_with_memo(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.cache).cast()) })
+            .unwrap_or(0)
     })
 }
-
 unsafe extern "C" fn memo_invalidate_cb(_hash: u32) {
     crate::ffi_catch_or!((), {
         let _ = try_with_memo(|st| {
-            // SAFETY: `st.cache` is valid.
             unsafe { sift_pin_cache_drop_all((&raw mut *st.cache).cast()) };
         });
     });
 }
-
 unsafe extern "C" fn memo_same(s: *const SiftCacheSlot, key: *const c_void) -> bool {
-    // SAFETY: `s` and `key` are `MemoSlot *`.
     let (e, k) = unsafe { (&*(s.cast::<MemoSlot>()), &*(key.cast::<MemoSlot>())) };
     e.part_gen == k.part_gen && e.locator == k.locator
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn register_once(
     counts: Option<*mut c_void>,
@@ -287,28 +223,23 @@ pub(crate) fn register_once(
         );
     }
 }
-
 pub(crate) fn commit_or_drop_slot(on_reject: impl FnOnce()) {
-    // SAFETY: commits cache accounting with cache mutex unborrowed.
     if !unsafe { sift_cache_commit() } {
         on_reject();
     }
 }
-
 pub(crate) unsafe fn drop_if_unchanged(
     pool: *mut crate::shared::SiftPinCache,
     slot: *mut crate::shared::SiftCacheSlot,
     cx: *mut HostMemCtx,
     used: u64,
 ) {
-    // SAFETY: caller holds cache mutex and guarantees `pool` and `slot` are valid.
     unsafe {
         if (*slot).in_use && (*slot).cx == cx && (*slot).used == used {
             sift_pin_cache_drop(pool, slot);
         }
     }
 }
-
 fn memo_ensure_registered() {
     register_once(
         with_memo(|st| {
@@ -325,11 +256,6 @@ fn memo_ensure_registered() {
         Some(memo_invalidate_cb),
     );
 }
-
-/// Replaces `sift_f2s_tid_granules` (`src/col/f2/scope/tid_memo.c`).
-///
-/// # Safety
-/// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
@@ -339,13 +265,11 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     ngran_out: &mut u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut locator = CRelFileLocator::default();
         let mut part_gen = 0u64;
         let mut ng = 0u32;
         sift_f2b_hook_tid_slot_info(p, s.cast(), &mut locator, &mut part_gen, &mut ng);
-
         let mut tids: Vec<u64> = if n_in == 0 || tids_ptr.is_null() {
             Vec::new()
         } else {
@@ -357,7 +281,6 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             v
         };
         let _ = &mut tids;
-
         let (had_ptr, pin, had_pairs): (
             *const MemoSlot,
             *mut crate::shared::SiftCachePin,
@@ -388,7 +311,6 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             };
             (found.cast_const(), pn, pairs)
         });
-
         let mut miss: Vec<u64> = Vec::new();
         let mut grans: Vec<u32> = Vec::new();
         for &tid in &tids {
@@ -407,7 +329,6 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
         if xs_on() {
             (*sift_scope_xs.as_ptr()).pd_memo += (tids.len() - miss.len()) as u64;
         }
-
         let mut named = true;
         if !miss.is_empty() {
             let mut h_tids = ptr::null_mut();
@@ -445,7 +366,6 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                             gran: gs[i],
                         });
                     }
-
                     super::host_pfree(h_tids);
                     super::host_pfree(h_grans);
                 }
@@ -468,7 +388,6 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                         j += 1;
                     }
                 }
-                // Merge `had_pairs` + `add` into cache slot
                 let total = had_pairs.len() + add.len();
                 if total <= MEMO_PAIRS_MAX && total > 0 {
                     let bytes = total * size_of::<MemoPair>();
@@ -516,7 +435,6 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                     if slot.is_null() {
                                         return None;
                                     }
-
                                     sift_pin_cache_fill(pool, &raw mut (*slot).slot, cx);
                                     (*slot).locator = locator;
                                     (*slot).part_gen = part_gen;

@@ -1,17 +1,12 @@
-//! Live C-ABI cutover for `src/table/f2/col_delta/scan.c`.
-
+use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
+use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::sift_col_delta_part_map_unref;
+use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_MVCC, err_from_buf};
 use crate::host::sift_cache_scan_bytes;
 use core::ffi::c_void;
 use core::ptr;
-use std::collections::{HashMap, VecDeque};
-
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
-use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
-use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_MVCC, err_from_buf};
-
+use std::collections::{HashMap, VecDeque};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScanMapKey {
@@ -41,7 +36,6 @@ pub struct CScanMapKey {
     pub curcid: u32,
     pub subxid: u32,
 }
-
 impl CScanMapKey {
     fn same(&self, other: &Self, check_completions: bool) -> bool {
         self.part_id == other.part_id
@@ -71,7 +65,6 @@ impl CScanMapKey {
             && self.subxid == other.subxid
     }
 }
-
 #[derive(Copy, Clone, Debug)]
 struct ScanPart {
     valid: bool,
@@ -80,7 +73,6 @@ struct ScanPart {
     map: *mut c_void,
     map_bytes: usize,
 }
-
 #[derive(Debug)]
 pub struct SiftColDeltaScanRs {
     rel: *mut HostRel,
@@ -96,55 +88,36 @@ pub struct SiftColDeltaScanRs {
     lru: VecDeque<(u64, u64)>,
     bytes: usize,
 }
-
-use crate::leaf::cd_exec::cdp_inc_v2_neg;
-use crate::leaf::cd_exec::cds_alloc_holders_try;
-use crate::leaf::cd_exec::cds_attach_gb_try;
-use crate::leaf::cd_exec::cds_entry_pin_info;
-use crate::leaf::cd_exec::cds_gate_scan_view;
-use crate::leaf::cd_exec::cds_gb_pin_gran;
-use crate::leaf::cd_exec::cds_gran_changes;
-use crate::leaf::cd_exec::cds_load_map_try;
-use crate::leaf::cd_exec::cds_map_key_now_try as sift_r3_cds_map_key_now_try;
-use crate::leaf::cd_exec::cds_point_read_try as sift_r3_cds_point_read_try;
-use crate::leaf::cd_exec::cds_set_par_tail;
-use crate::leaf::cd_exec::cds_view_tail;
-use crate::leaf::cd_exec::cds_vis_info;
-
+use crate::leaf::cd_exec::{
+    cdp_inc_v2_neg, cds_alloc_holders_try, cds_attach_gb_try, cds_entry_pin_info,
+    cds_gate_scan_view, cds_gb_pin_gran, cds_gran_changes, cds_load_map_try,
+    cds_map_key_now_try as sift_r3_cds_map_key_now_try,
+    cds_point_read_try as sift_r3_cds_point_read_try, cds_set_par_tail, cds_view_tail,
+    cds_vis_info,
+};
 const _: () = {
     let _ = (
         core::mem::size_of::<CSiftColDeltaAnchor>(),
         core::mem::size_of::<CSiftColDeltaPrune>(),
     );
 };
-
 #[inline]
 fn part_bytes(sp: &ScanPart) -> usize {
     core::mem::size_of::<ScanPart>() + 32 + sp.map_bytes
 }
-
-/// MemoryContext reset callback for `SiftColDeltaScanRs`: unrefs all maps and drops Box.
-///
-/// # Safety
-/// `arg` must be a valid `*mut SiftColDeltaScanRs` registered with PG MemoryContextCallback.
 pub unsafe extern "C" fn sift_rs_col_delta_scan_release(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    // SAFETY: reclaims Box owned by the MemoryContext callback.
-    let ds = unsafe { Box::from_raw(arg.cast::<SiftColDeltaScanRs>()) };
-    for sp in ds.parts.values() {
-        if !sp.map.is_null() {
-            // SAFETY: releases reference held by scan.
-            unsafe { sift_col_delta_part_map_unref(sp.map) };
+    unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let ds = Box::from_raw(arg.cast::<SiftColDeltaScanRs>());
+        for sp in ds.parts.values() {
+            if !sp.map.is_null() {
+                sift_col_delta_part_map_unref(sp.map);
+            }
         }
     }
 }
-
-/// Entrypoint for `sift_col_delta_scan_begin`.
-///
-/// # Safety
-/// `rel`, `vis`, `cx`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_delta_scan_begin(
     rel: *mut HostRel,
     vis: *mut c_void,
@@ -152,7 +125,6 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
     point_lookup: bool,
     out: *mut *mut SiftColDeltaScanRs,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ds_box = Box::new(SiftColDeltaScanRs {
             rel,
@@ -169,63 +141,42 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
             bytes: 0,
         });
         let raw = Box::into_raw(ds_box);
-        let mut par_h = ptr::null_mut();
-        let mut pt_h = ptr::null_mut();
+        let (mut par_h, mut pt_h) = (ptr::null_mut(), ptr::null_mut());
         let mut eb = SiftErrBuf::zeroed();
         let st = cds_alloc_holders_try(cx, raw.cast(), &mut par_h, &mut pt_h, &mut eb);
         if st != SiftStatus::Ok {
             drop(Box::from_raw(raw));
             return Err(err_from_buf(st, &eb));
         }
-
         (*raw).par_view_holder = par_h;
         (*raw).point_tail_holder = pt_h;
         *out = raw;
-
         Ok(())
     }
 }
-
-/// Resets validity of cached scan parts.
-///
-/// # Safety
-/// `ds` must be a valid `SiftColDeltaScanRs *`.
 pub unsafe fn sift_col_delta_scan_reset(ds: *mut SiftColDeltaScanRs) {
     if ds.is_null() {
         return;
     }
-    // SAFETY: `ds` is non-null.
     let s = unsafe { &mut *ds };
     for sp in s.parts.values_mut() {
         sp.valid = false;
     }
 }
-
-/// Sets the active plan snapshot view on `ds`.
-///
-/// # Safety
-/// `ds` may be null or valid; `view` may be null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_scan_set_view(
     ds: *mut SiftColDeltaScanRs,
     view: *const c_void,
 ) -> *const c_void {
     if !ds.is_null() {
-        // SAFETY: `ds` is non-null.
         let s = unsafe { &mut *ds };
         if s.view != view {
             s.view = view;
-            // SAFETY: triggers test gate if configured.
             cds_gate_scan_view();
         }
     }
     view
 }
-
-/// Sets single-partition parallel tail view on `ds`.
-///
-/// # Safety
-/// `ds` may be null or valid; `e` and `tv` must be valid when `ds` is non-null.
 pub unsafe fn sift_col_delta_scan_set_tail(
     ds: *mut SiftColDeltaScanRs,
     e: *const c_void,
@@ -235,23 +186,15 @@ pub unsafe fn sift_col_delta_scan_set_tail(
     if ds.is_null() {
         return;
     }
-    // SAFETY: copies entry/tv into `par_view_holder` and returns pointer to `SiftPlanSnapshot`.
     unsafe {
         let s = &mut *ds;
         s.view = cds_set_par_tail(s.par_view_holder, e, tv, manifest_ver);
     }
 }
-
-/// Sets projected attribute bloom filter on `ds` and clears cached part maps.
-///
-/// # Safety
-/// `ds` must be valid.
 pub unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnum_bloom: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *ds;
-        let mut snap_type = 0;
-        let mut serializable = false;
+        let (mut snap_type, mut serializable) = (0, false);
         cds_vis_info(s.vis, &mut snap_type, &mut serializable);
         s.attnum_bloom = if serializable { 0 } else { attnum_bloom | 1 };
         let parts = core::mem::take(&mut s.parts);
@@ -265,22 +208,15 @@ pub unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnu
         }
     }
 }
-
-/// Returns the part map from the most recent `sift_col_delta_scan_map` call.
-///
-/// # Safety
-/// `ds` must be valid.
 pub unsafe fn sift_col_delta_scan_part_map(ds: *const SiftColDeltaScanRs) -> *mut c_void {
     if ds.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `ds` is valid.
     let s = unsafe { &*ds };
     s.cur_key
         .and_then(|k| s.parts.get(&k))
         .map_or(ptr::null_mut(), |sp| sp.map)
 }
-
 fn scan_granule_impl(
     s: &mut SiftColDeltaScanRs,
     entry: *const c_void,
@@ -289,20 +225,12 @@ fn scan_granule_impl(
     tv: *const c_void,
     ver: u64,
 ) -> Result<*const c_void, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut snap_type = 0;
-        let mut serializable = false;
+        let (mut snap_type, mut serializable) = (0, false);
         cds_vis_info(s.vis, &mut snap_type, &mut serializable);
         let mutable_snap = s.point_lookup && snap_type != SNAPSHOT_MVCC;
-
-        let mut part_id = 0u64;
-        let mut entry_flags = 0u32;
-        let mut part_gen = 0u64;
-        let mut ngranules = 0u32;
-        let mut tv_has_cd = false;
-        let mut tv_cov_clean = false;
-
+        let (mut part_id, mut entry_flags, mut part_gen) = (0u64, 0u32, 0u64);
+        let (mut ngranules, mut tv_has_cd, mut tv_cov_clean) = (0u32, false, false);
         cds_entry_pin_info(
             entry,
             pin,
@@ -315,7 +243,6 @@ fn scan_granule_impl(
             &mut tv_cov_clean,
             granule_id,
         );
-
         let has_cd = if !tv.is_null() {
             tv_has_cd
         } else {
@@ -330,7 +257,6 @@ fn scan_granule_impl(
             s.cur_key = None;
             return Ok(ptr::null());
         }
-
         let id = (part_id, part_gen);
         if !s.parts.contains_key(&id) {
             let sp = ScanPart {
@@ -367,7 +293,6 @@ fn scan_granule_impl(
             sift_r3_cds_map_key_now_try(s.rel, s.vis, entry, pin, tv, &mut now, &mut keyed)?;
             now.one_granule = !whole;
             now.granule = if whole { 0 } else { granule_id };
-
             let mut sp_new = sp_cur;
             sp_new.valid = true;
             if !(held && keyed && now.same(&sp_cur.key, !(latest && sp_cur.retained))) {
@@ -385,11 +310,8 @@ fn scan_granule_impl(
                 if !old_map.is_null() {
                     sift_col_delta_part_map_unref(old_map);
                 }
-                let mut loaded = ptr::null_mut();
-                let mut mbytes = 0usize;
-                let mut settled = false;
+                let (mut loaded, mut mbytes, mut settled) = (ptr::null_mut(), 0usize, false);
                 let mut from_cache = false;
-
                 cds_load_map_try(
                     s.rel,
                     s.cx,
@@ -430,8 +352,6 @@ fn scan_granule_impl(
             }
             s.parts.insert(id, sp_new);
         }
-
-        // Move `id` to tail of LRU and evict over budget
         if s.lru.back() != Some(&id) {
             s.lru.retain(|&x| x != id);
             s.lru.push_back(id);
@@ -457,11 +377,6 @@ fn scan_granule_impl(
         Ok(cds_gran_changes(pm, granule_id))
     }
 }
-
-/// Entrypoint for `sift_col_delta_scan_granule` (and helper for `scan_point`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_scan_granule_tv(
     ds: *mut SiftColDeltaScanRs,
@@ -472,17 +387,12 @@ pub unsafe fn sift_rs_col_delta_scan_granule_tv(
     ver: u64,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ds` is valid.
-    let gm = scan_granule_impl(unsafe { &mut *ds }, entry, pin, granule_id, tv, ver)?;
-    // SAFETY: caller provides writable `out`.
-    unsafe { *out = gm };
-    Ok(())
+    unsafe {
+        let gm = scan_granule_impl(&mut *ds, entry, pin, granule_id, tv, ver)?;
+        *out = gm;
+        Ok(())
+    }
 }
-
-/// Entrypoint for `sift_col_delta_scan_granule`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_scan_granule(
     ds: *mut SiftColDeltaScanRs,
     entry: *const c_void,
@@ -490,7 +400,6 @@ pub unsafe fn sift_rs_col_delta_scan_granule(
     granule_id: u32,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *ds;
         let mut ver = 0u64;
@@ -500,11 +409,6 @@ pub unsafe fn sift_rs_col_delta_scan_granule(
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_col_delta_scan_point`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_scan_point(
     ds: *mut SiftColDeltaScanRs,
     entry: *const c_void,
@@ -513,11 +417,9 @@ pub unsafe fn sift_rs_col_delta_scan_point(
     map_out: &mut *const c_void,
     current_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *ds;
         s.cur_key = None;
-
         sift_r3_cds_point_read_try(
             s.rel,
             s.vis,
@@ -532,21 +434,14 @@ pub unsafe fn sift_rs_col_delta_scan_point(
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_col_delta_scan_attach`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_scan_attach(
     ds: *mut SiftColDeltaScanRs,
     entry: *const c_void,
     gb: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *ds;
-        let mut pin = ptr::null();
-        let mut gran = 0u32;
+        let (mut pin, mut gran) = (ptr::null(), 0u32);
         cds_gb_pin_gran(gb, &mut pin, &mut gran);
         let mut ver = 0u64;
         let tv = cds_view_tail(s.view, entry, &mut ver);

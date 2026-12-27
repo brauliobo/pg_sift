@@ -1,26 +1,14 @@
-//! Rust planner path construction for Sift Two-Level Aggregate
-//! (replaces `src/host_pg/agg_exec_two_plan.c`, 869 LOC).
-
 use crate::abi::misc::sift_enable_agg;
-use crate::abi::pg_leaves::list_len;
-use crate::abi::pg_leaves::list_nth_i32;
-use crate::abi::pg_leaves::list_nth_ptr;
-use crate::abi::pg_sys::cpu_operator_cost;
-use crate::abi::pg_sys::cpu_tuple_cost;
-use crate::shared::pg::TwoHostOp;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::sys::pg_layout;
-
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
-
+use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_ptr};
+use crate::abi::pg_sys::{cpu_operator_cost, cpu_tuple_cost};
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::pg::CTgvIo;
+use crate::shared::pg::TwoHostOp;
 use crate::two::abi::{
     CTwoPlan, TWO_ARM_RAW, TWO_ARM_STORED, pg_bms_free, pg_bms_next_member, pg_lappend,
     pg_lappend_int, pg_list_concat, pg_list_copy, pg_list_free, two_call, two_pg_ptr_call,
 };
+pub use crate::two::compile::two_phvs;
 use crate::two::compile::{arms_of, compile_aggs, compile_keys, compile_sets, refused};
 use crate::two::disjoint::{two_arm_cost, two_arm_read_inner, two_arms_stream, two_disjoint_arms};
 use crate::two::plan_bridges::CTwoSummaryMemo;
@@ -28,13 +16,13 @@ use crate::two::plan_exports::{
     sift_rs_two_accum_arm_costs, sift_rs_two_combine_arm_dim_costs, sift_rs_two_finalize_path_cost,
 };
 use crate::two::spine::{two_candidates, two_from, two_outer_parallel_safe, two_pack_dims};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
 use sift_agg_two::plan_cost::{TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntry};
-
-pub use crate::two::compile::two_phvs;
-
-use sift_pg_base::abi::consts::AGG_REFUSE_GROUP_MEMORY;
-use sift_pg_base::abi::consts::AGG_REFUSE_NONE;
-
+use sift_pg_base::abi::consts::{AGG_REFUSE_GROUP_MEMORY, AGG_REFUSE_NONE};
+use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::sys::pg_layout;
 unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     if t.ndims == 0 {
         return Ok(ptr::null_mut());
@@ -71,7 +59,6 @@ unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void
     out = unsafe { pg_lappend(out, t.post_quals, eb) }?;
     Ok(out.cast())
 }
-
 unsafe fn build_two_path(
     t: &mut CTwoPlan,
     output_rel: *mut HostRelOptInfo,
@@ -79,7 +66,6 @@ unsafe fn build_two_path(
     groups: f64,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         super::labels::sift_two_plan_sort(t).map_err(|e| crate::guard::write_error(eb, &e))?;
         let sorted = t.sorted && !t.sort.is_null();
@@ -186,7 +172,6 @@ unsafe fn build_two_path(
         let mut cells = 0.0f64;
         let mut fold_cells = 0.0f64;
         let can_stream = two_arms_stream(&stream_specs, t.narms, eb)?;
-
         sift_rs_two_combine_arm_dim_costs(
             &sum,
             !stored_arms.is_null(),
@@ -206,7 +191,6 @@ unsafe fn build_two_path(
             &mut cells,
             &mut fold_cells,
         );
-
         for d in 0..t.ndims {
             arms = pg_lappend(arms, (*t.dim.add(d as usize)).path, eb)?;
         }
@@ -229,7 +213,6 @@ unsafe fn build_two_path(
         let fold_extra = super::ops::fold_cost(t, jquals.cast(), having, fold_cells, groups)
             .map_err(|e| crate::guard::write_error(eb, &e))?;
         let mut total = 0.0f64;
-
         sift_rs_two_finalize_path_cost(
             startup,
             cells,
@@ -245,7 +228,6 @@ unsafe fn build_two_path(
             &mut total,
             &mut (*t.spec).groups_est,
         );
-
         let mut arm_id_attnos = ptr::null_mut();
         let disjoint = two_disjoint_arms(t, &mut arm_id_attnos, eb)?;
         let single_id = if t.narms == 1 {
@@ -284,7 +266,6 @@ unsafe fn build_two_path(
         Ok(custom_path)
     }
 }
-
 unsafe fn compile_two_path(
     t: &mut CTwoPlan,
     output_rel: *mut HostRelOptInfo,
@@ -292,26 +273,22 @@ unsafe fn compile_two_path(
     groups: f64,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut spec: CSiftAggSpec = unsafe { core::mem::zeroed() };
-    t.spec = &raw mut spec;
-    let (group_exprs, aggregate_exprs) = unsafe {
-        super::ops::group_expressions(t.root.cast(), output_rel.cast(), having)
-            .map_err(|e| crate::guard::write_error(eb, &e))
-    }?;
-    t.group_exprs = group_exprs;
-    if !unsafe { compile_keys(t, eb) }?
-        || !unsafe { compile_sets(t, eb) }?
-        || !unsafe { compile_aggs(t, aggregate_exprs.cast(), eb) }?
-    {
-        return Ok(ptr::null_mut());
+    unsafe {
+        let mut spec: CSiftAggSpec = core::mem::zeroed();
+        t.spec = &raw mut spec;
+        let (group_exprs, aggregate_exprs) =
+            (super::ops::group_expressions(t.root.cast(), output_rel.cast(), having)
+                .map_err(|e| crate::guard::write_error(eb, &e)))?;
+        t.group_exprs = group_exprs;
+        if !compile_keys(t, eb)?
+            || !compile_sets(t, eb)?
+            || !compile_aggs(t, aggregate_exprs.cast(), eb)?
+        {
+            return Ok(ptr::null_mut());
+        }
+        build_two_path(t, output_rel, having, groups, eb)
     }
-    unsafe { build_two_path(t, output_rel, having, groups, eb) }
 }
-
-/// Direct C-ABI export of `sift_agg_two_upper_paths` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// All PostgreSQL planner pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_upper_paths(
     root: *mut HostPlannerInfo,
@@ -325,7 +302,6 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
     {
         return;
     }
-    // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut io = CTgvIo::default()
@@ -419,7 +395,6 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
         });
     }
 }
-
 unsafe fn two_plan_path_inner(
     root: *mut HostPlannerInfo,
     best: *mut c_void,
@@ -447,11 +422,6 @@ unsafe fn two_plan_path_inner(
     let [custom_scan, ..] = mk.p;
     Ok(custom_scan)
 }
-
-/// `PlanCustomPath` callback for `sift_agg_two_path_methods`.
-///
-/// # Safety
-/// All PostgreSQL planner pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_plan_path(
     root: *mut HostPlannerInfo,

@@ -3,7 +3,6 @@
 use super::*;
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
 use crate::plan::host::inspect;
-
 pub fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
     let a = p as u64;
     if op == 1 {
@@ -195,7 +194,6 @@ pub fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
         | (u64::from(fo != 0) << 23);
     [flags, rid, clvl, pi]
 }
-
 pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
     let a = p as u64;
     if op == 47 {

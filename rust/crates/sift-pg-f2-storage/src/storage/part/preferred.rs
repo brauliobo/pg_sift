@@ -1,24 +1,18 @@
-//! Live C-ABI cutover for `src/col/f2/part/preferred.c`.
-
-use core::cell::RefCell;
-use core::ffi::c_int;
-use core::{ptr, slice};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_alloc, sift_f2d_fsm_release_try, sift_f2d_register_preferred_cbs,
     sift_f2d_rel_locator, sift_f2d_top_xact_mcxt,
 };
 use crate::f2::storage::common::{err_from_buf, oom_err};
-
+use core::cell::RefCell;
+use core::ffi::c_int;
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 struct PreferredState {
     ptr: *mut CExtent,
     n: c_int,
     locator: CRelFileLocator,
     registered: bool,
 }
-
 thread_local! {
     static PREFERRED: RefCell<PreferredState> = const {
         RefCell::new(PreferredState {
@@ -29,7 +23,6 @@ thread_local! {
         })
     };
 }
-
 extern "C" fn preferred_clear_cb() {
     PREFERRED.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -37,32 +30,23 @@ extern "C" fn preferred_clear_cb() {
         st.n = 0;
     });
 }
-
 #[inline]
 fn rel_matches(rel: *mut HostRel, st: &PreferredState) -> bool {
     if st.n <= 0 || rel.is_null() {
         return false;
     }
     let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `rel->rd_locator`.
     unsafe { sift_f2d_rel_locator(rel, &mut loc) };
     loc == st.locator
 }
-
-/// # Safety
-/// `rel` must be a valid PostgreSQL `Relation`.
 pub unsafe fn sift_part_preferred_of(rel: *mut HostRel) -> bool {
     PREFERRED.with(|cell| rel_matches(rel, &cell.borrow()))
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_part_prefer_extents`.
 pub unsafe fn sift_rs_part_prefer_extents(
     rel: *mut HostRel,
     ext: *const CExtent,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let need_reg = PREFERRED.with(|cell| !cell.borrow().registered);
         if need_reg {
@@ -94,14 +78,10 @@ pub unsafe fn sift_rs_part_prefer_extents(
         Ok(())
     }
 }
-
-/// # Safety
-/// `locator` must point to a readable `RelFileLocator`.
 pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
     if locator.is_null() {
         return;
     }
-    // SAFETY: `locator` is readable.
     let target = unsafe { *locator };
     PREFERRED.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -111,17 +91,13 @@ pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
         }
     });
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_part_release_preferred`.
 pub unsafe fn sift_rs_part_release_preferred(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     let held = PREFERRED.with(|cell| {
         let mut st = cell.borrow_mut();
         if rel_matches(rel, &st) {
-            let p = st.ptr;
-            let n = st.n;
+            let (p, n) = (st.ptr, st.n);
             st.ptr = ptr::null_mut();
             st.n = 0;
             Some((p, n))
@@ -131,7 +107,6 @@ pub unsafe fn sift_rs_part_release_preferred(
     });
     if let Some((ptr_ext, n)) = held {
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: SIFT_HOST_TRY-guarded `sift_fsm_release`.
         let st = unsafe { sift_f2d_fsm_release_try(rel, ptr_ext, n, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
@@ -139,33 +114,26 @@ pub unsafe fn sift_rs_part_release_preferred(
     }
     Ok(())
 }
-
-/// # Safety
-/// `want` and `out` are valid writable pointers (`out` has space for all taken extents).
 pub unsafe fn sift_part_take_preferred(
     rel: *mut HostRel,
     want: &mut u64,
     chunk: u64,
     out: *mut CExtent,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return 0;
         }
         PREFERRED.with(|cell| {
             let mut st = cell.borrow_mut();
-            let mut taken = 0usize;
-            let mut rem = *want;
+            let (mut taken, mut rem) = (0usize, *want);
             while rem > 0 && rel_matches(rel, &st) && !st.ptr.is_null() {
                 let head = &mut *st.ptr;
                 let take = u64::from(head.nblocks).min(rem).min(chunk);
-
                 *out.add(taken) = CExtent {
                     start: head.start,
                     nblocks: take as u32,
                 };
-
                 taken += 1;
                 rem -= take;
                 head.start += take as u32;
@@ -184,18 +152,13 @@ pub unsafe fn sift_part_take_preferred(
         })
     }
 }
-
-/// # Safety
-/// `blk` is a valid writable `BlockNumber*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_take_preferred_page(rel: *mut HostRel, blk: *mut u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if blk.is_null() {
             return false;
         }
-        let mut want = 1u64;
-        let mut one = CExtent::default();
+        let (mut want, mut one) = (1u64, CExtent::default());
         if !sift_part_preferred_of(rel)
             || sift_part_take_preferred(rel, &mut want, 1, &mut one) == 0
         {

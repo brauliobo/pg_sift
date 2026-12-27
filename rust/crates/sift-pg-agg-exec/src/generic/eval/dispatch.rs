@@ -1,10 +1,6 @@
-//! Split implementation submodule for `gen_eval`.
-
 use crate::generic::eval::*;
 use sift_pg_base::sys::pg_layout;
-
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let [index, option, ..] = r.i;
         match entry {
@@ -13,8 +9,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             61 => {
                 let s = &*(r.a[0] as usize as *const CSiftAggSpec);
-                let v = index as c_int;
-                let mut hit = false;
+                let (v, mut hit) = (index as c_int, false);
                 for (j, c) in sift_pg_base::guard::opt_slice(s.agg, s.naggs.max(0) as usize)
                     .iter()
                     .enumerate()
@@ -210,8 +205,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 ag.agg = agg_arr as usize as *mut *mut CAggGenAggHead;
                 ag.limit = limit;
                 let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-                let genref = spec.genref as usize as u64;
-                let mut at = 0i64;
+                let (genref, mut at) = (spec.genref as usize as u64, 0i64);
                 for j in 0..(spec.naggs.max(0) as usize) {
                     if is_gen_call(&*spec.agg.add(j)) {
                         let aref = pg_op(2, genref, 0, at)?;
@@ -358,9 +352,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             nulls[k] = a.knull;
                         }
                     }
-                    let mut act = 0u8;
-                    let mut sid0 = 0u32;
-                    let mut sort_p = 0u64;
+                    let (mut act, mut sid0, mut sort_p) = (0u8, 0u32, 0u64);
                     if !ga.sorted {
                         act = 1;
                     } else if !ga.ordered

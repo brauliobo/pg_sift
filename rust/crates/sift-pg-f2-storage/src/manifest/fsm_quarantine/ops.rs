@@ -1,29 +1,19 @@
-//! Split submodule of `fsm_quarantine`.
-
+use super::*;
 use sift_f2_fsm::quarantine::{
     FsmHorizons, QuarantinePeek, eval_shrink_block, eval_struct_head_block, eval_tail_blocker,
     quarantine_lag as fsm_quarantine_lag, reclaim_blocker as fsm_reclaim_blocker,
 };
 use sift_f2_fsm::wire::SiftShrinkBlock;
-
-use super::*;
-
 #[inline]
 pub(super) fn has_minimum(tree: &CFsmQueueTree, minimum: u64) -> bool {
     tree.summary.quarantine_min_count != 0 && tree.summary.quarantine_min_safexid == minimum
 }
-
-/// FFI entrypoint for `sift_fsm_queue_select`.
-///
-/// # Safety
-/// `rel` and `out_ok` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_queue_select(
     rel: *mut sift_abi::HostRel,
     head: u32,
     minimum: u64,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2_pg_phase_visit(PV_QUEUE_SELECT);
         let mut forest = CFsmQueueForest {
@@ -43,8 +33,7 @@ pub unsafe fn sift_rs_fsm_queue_select(
             if !has_minimum(&tree, minimum) {
                 continue;
             }
-            let mut path = 0u32;
-            let mut bit = 1u32;
+            let (mut path, mut bit) = (0u32, 1u32);
             first.dir.repair_tree = tree.blk;
             while tree.dir.min_safexid != minimum || tree.local_count == 0 {
                 if tree.dir.rank == 0 || tree.dir.rank >= 32 || bit == (1u32 << 31) {
@@ -77,13 +66,11 @@ pub unsafe fn sift_rs_fsm_queue_select(
         ))
     }
 }
-
 pub(super) unsafe fn queue_summary(
     rel: *mut sift_abi::HostRel,
     head: u32,
     valid_only: bool,
 ) -> Result<SiftFsmRootV2, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2_pg_phase_visit(PV_QUEUE_SUMMARY);
         let mut summary = SiftFsmRootV2 {
@@ -93,8 +80,7 @@ pub(super) unsafe fn queue_summary(
         };
         let nblocks = rel_nblocks(rel)?;
         let bound = u64::from(nblocks).max(16) + 1;
-        let mut steps = 0u64;
-        let mut blk = head;
+        let (mut steps, mut blk) = (0u64, head);
         let mut img = [0u8; BLCKSZ];
         while blk != INVALID_BLOCK_NUMBER {
             steps += 1;
@@ -118,17 +104,11 @@ pub(super) unsafe fn queue_summary(
         Ok(summary)
     }
 }
-
-/// FFI entrypoint for `sift_fsm_quarantine_refresh`.
-///
-/// # Safety
-/// `rel`, `root`, `queue` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_quarantine_refresh(
     rel: *mut sift_abi::HostRel,
     root: *mut u8,
     queue: *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2_pg_phase_visit(PV_QUARANTINE_REFRESH);
         let h = read_hdr(queue);
@@ -142,27 +122,22 @@ pub unsafe fn sift_rs_fsm_quarantine_refresh(
             repair_tree: 0,
             repair_path: 0,
         };
-
         ptr::copy_nonoverlapping(
             fsmq_ptr(queue, h.nentries).cast::<u8>(),
             (&raw mut dir).cast::<u8>(),
             size_of::<SiftQueueDirectory>(),
         );
-
         let mut summary = queue_summary(rel, dir.after, false)?;
         note_min(&mut summary, dir.children_min, dir.children_count);
         note_page(&mut summary, queue, false);
         let v2_ptr: *mut SiftFsmRootV2 = root
             .add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF)
             .cast();
-
         (*v2_ptr).quarantine_min_safexid = summary.quarantine_min_safexid;
         (*v2_ptr).quarantine_min_count = summary.quarantine_min_count;
-
         Ok(())
     }
 }
-
 pub(crate) unsafe fn quarantine_lag_inner(
     rel: *mut sift_abi::HostRel,
     held: u64,
@@ -171,83 +146,72 @@ pub(crate) unsafe fn quarantine_lag_inner(
     let nblocks = rel_nblocks(rel)?;
     Ok(fsm_quarantine_lag(nblocks, held, standby_lag))
 }
-
-/// FFI entrypoint for `sift_fsm_quarantine_lag`.
-///
-/// # Safety
-/// `rel` and `out_lag` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_quarantine_lag(
     rel: *mut sift_abi::HostRel,
     held: u64,
     standby_lag: u64,
     out_lag: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let lag = unsafe { quarantine_lag_inner(rel, held, standby_lag)? };
     *out_lag = lag;
     Ok(())
 }
-
 pub(crate) unsafe fn quarantine_peek_inner(
     rel: *mut sift_abi::HostRel,
 ) -> Result<CSiftFsmQuarantinePeek, SiftError> {
-    let rp = peek_root(rel)?;
-    let mut p = CSiftFsmQuarantinePeek {
-        blocks: rp.qblocks,
-        min_safexid: rp.min_xid,
-        struct_pending_blocks: rp.struct_blocks,
-        ..CSiftFsmQuarantinePeek::default()
-    };
-    if p.blocks > 0 && p.min_safexid == INVALID_FULL_XID {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        p.min_safexid = unsafe { queue_summary(rel, rp.qhead, true)? }.quarantine_min_safexid;
+    unsafe {
+        let rp = peek_root(rel)?;
+        let mut p = CSiftFsmQuarantinePeek {
+            blocks: rp.qblocks,
+            min_safexid: rp.min_xid,
+            struct_pending_blocks: rp.struct_blocks,
+            ..CSiftFsmQuarantinePeek::default()
+        };
+        if p.blocks > 0 && p.min_safexid == INVALID_FULL_XID {
+            p.min_safexid = queue_summary(rel, rp.qhead, true)?.quarantine_min_safexid;
+        }
+        if p.struct_pending_blocks > 0 && rp.struct_head != INVALID_BLOCK_NUMBER {
+            let sh = peek_struct_head(rel, rp.struct_head)?;
+            let (reader_blocked, replay_blocked) = eval_struct_head_block(
+                sh.floor,
+                sh.first_epoch,
+                sh.page_lsn,
+                sh.pflags,
+                sh.needs_wal_live,
+                sh.replayed,
+                rp.root_lsn,
+                rp.has_fence,
+                rp.fence_epoch,
+                rp.fence_lsn,
+            );
+            p.struct_reader_blocked = reader_blocked;
+            p.struct_replay_blocked = replay_blocked;
+        }
+        if p.blocks == 0 {
+            return Ok(p);
+        }
+        sift_pg_base::guard::host_out(0u64, |output, eb| {
+            sift_f2_pg_horizon_try(rel, &mut p.horizon, &mut p.vacuum_reading, output, eb)
+        })?;
+        p.feedback_horizon = sift_f2_pg_feedback_horizon();
+        p.standby_horizon = if sift_f2_pg_standby_streams() {
+            let mut sh = 0u64;
+            (sift_f2_pg_standby_safe_horizon_try(rel, &mut sh))?;
+            sh
+        } else {
+            0
+        };
+        Ok(p)
     }
-    if p.struct_pending_blocks > 0 && rp.struct_head != INVALID_BLOCK_NUMBER {
-        let sh = peek_struct_head(rel, rp.struct_head)?;
-        let (reader_blocked, replay_blocked) = eval_struct_head_block(
-            sh.floor,
-            sh.first_epoch,
-            sh.page_lsn,
-            sh.pflags,
-            sh.needs_wal_live,
-            sh.replayed,
-            rp.root_lsn,
-            rp.has_fence,
-            rp.fence_epoch,
-            rp.fence_lsn,
-        );
-        p.struct_reader_blocked = reader_blocked;
-        p.struct_replay_blocked = replay_blocked;
-    }
-    if p.blocks == 0 {
-        return Ok(p);
-    }
-    sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_f2_pg_horizon_try(rel, &mut p.horizon, &mut p.vacuum_reading, output, eb)
-    })?;
-    p.feedback_horizon = sift_f2_pg_feedback_horizon();
-    p.standby_horizon = if sift_f2_pg_standby_streams() {
-        let mut sh = 0u64;
-        unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut sh) }?;
-        sh
-    } else {
-        0
-    };
-    Ok(p)
 }
-
-/// # Safety
-/// `rel` and `out` must be valid.
 pub unsafe fn sift_rs_fsm_quarantine_peek(
     rel: *mut sift_abi::HostRel,
     out: &mut CSiftFsmQuarantinePeek,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let p = unsafe { quarantine_peek_inner(rel)? };
     *out = p;
     Ok(())
 }
-
 fn to_fsm_peek(p: &CSiftFsmQuarantinePeek) -> QuarantinePeek {
     QuarantinePeek {
         blocks: p.blocks,
@@ -261,7 +225,6 @@ fn to_fsm_peek(p: &CSiftFsmQuarantinePeek) -> QuarantinePeek {
         struct_replay_blocked: p.struct_replay_blocked,
     }
 }
-
 pub(super) unsafe fn reclaim_blocker_inner(
     rel: *mut sift_abi::HostRel,
     p: &CSiftFsmQuarantinePeek,
@@ -277,22 +240,16 @@ pub(super) unsafe fn reclaim_blocker_inner(
         _ => c"none",
     })
 }
-
-/// # Safety
-/// `rel`, `p`, `out_str` must be valid.
 pub unsafe fn sift_rs_fsm_reclaim_blocker(
     rel: *mut sift_abi::HostRel,
     p: *const CSiftFsmQuarantinePeek,
     out_str: &mut *const c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let s = unsafe { reclaim_blocker_inner(rel, &*p)? };
     *out_str = s.as_ptr();
     Ok(())
 }
-
 pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nblocks = rel_nblocks(rel)?;
         let mut eb = SiftErrBuf::default();
@@ -300,8 +257,7 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c
             return Ok(SHRINK_STILL_OPEN);
         }
         let hw = read_meta_hw(rel)?;
-        let hrel = rel;
-        let mut eff_hw = hw;
+        let (hrel, mut eff_hw) = (rel, hw);
         if hw > nblocks {
             let st3 = sift_rs_fsm_effective_high_water(hrel, hw, nblocks, &mut eff_hw, &mut eb);
             if st3 != SiftStatus::Ok {
@@ -314,63 +270,55 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c
         if reusable == 0 || !tail_enough(reusable, eff_hw, false) {
             return Ok(SHRINK_STILL_OPEN);
         }
-        let mut end_slab = false;
-        let mut tail = 0u64;
+        let (mut end_slab, mut tail) = (false, 0u64);
         sift_rs_fsm_tail_blocks_and_slab(hrel, hw, nblocks, &mut end_slab, &mut tail)?;
         Ok(c_int::from(
             eval_tail_blocker(nblocks, eff_hw, reusable, tail, end_slab) as u16,
         ))
     }
 }
-
-/// # Safety
-/// `rel` and `out_blk` must be valid.
 pub unsafe fn sift_rs_fsm_tail_blocker(
     rel: *mut sift_abi::HostRel,
     out_blk: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let b = unsafe { tail_blocker_inner(rel)? };
     *out_blk = b;
     Ok(())
 }
-
-/// # Safety
-/// `rel` and `out_blk` must be valid.
 pub unsafe fn sift_rs_fsm_shrink_block(
     rel: *mut sift_abi::HostRel,
     shrink_blocked: u16,
     out_blk: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let p = unsafe { quarantine_peek_inner(rel)? };
-    let nblocks = rel_nblocks(rel)?;
-    let standby_blocks = sift_f2_pg_standby_blocks_tail();
-    let recorded = match shrink_blocked {
-        1 => SiftShrinkBlock::Standby,
-        2 => SiftShrinkBlock::Lock,
-        3 => SiftShrinkBlock::Snapshot,
-        4 => SiftShrinkBlock::TailPinned,
-        5 => SiftShrinkBlock::MetaSlabPinned,
-        6 => SiftShrinkBlock::BelowThreshold,
-        _ => SiftShrinkBlock::Open,
-    };
-    let horizons = FsmHorizons {
-        standby_streams: standby_blocks,
-        standby_conflicts: standby_blocks,
-        ..FsmHorizons::default()
-    };
-    let mut res = eval_shrink_block(
-        nblocks,
-        &to_fsm_peek(&p),
-        &horizons,
-        recorded,
-        SiftShrinkBlock::Open,
-    ) as c_int;
-    if res == SHRINK_STILL_OPEN {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        res = unsafe { tail_blocker_inner(rel)? };
+    unsafe {
+        let p = quarantine_peek_inner(rel)?;
+        let nblocks = rel_nblocks(rel)?;
+        let standby_blocks = sift_f2_pg_standby_blocks_tail();
+        let recorded = match shrink_blocked {
+            1 => SiftShrinkBlock::Standby,
+            2 => SiftShrinkBlock::Lock,
+            3 => SiftShrinkBlock::Snapshot,
+            4 => SiftShrinkBlock::TailPinned,
+            5 => SiftShrinkBlock::MetaSlabPinned,
+            6 => SiftShrinkBlock::BelowThreshold,
+            _ => SiftShrinkBlock::Open,
+        };
+        let horizons = FsmHorizons {
+            standby_streams: standby_blocks,
+            standby_conflicts: standby_blocks,
+            ..FsmHorizons::default()
+        };
+        let mut res = eval_shrink_block(
+            nblocks,
+            &to_fsm_peek(&p),
+            &horizons,
+            recorded,
+            SiftShrinkBlock::Open,
+        ) as c_int;
+        if res == SHRINK_STILL_OPEN {
+            res = tail_blocker_inner(rel)?;
+        }
+        *out_blk = res;
+        Ok(())
     }
-    *out_blk = res;
-    Ok(())
 }

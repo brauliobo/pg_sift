@@ -1,20 +1,12 @@
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-
+use crate::consts::{F_LOWER_TEXT, NOT_EXPR, SAGG_STAGE_UNCAST_WHERE, SAGG_STAGE_WHERE};
 use crate::scan::fill::CAggScan;
 use crate::scan::fill::pg_scan::CF2ZoneClauseInfo;
-use sift_pg_f2_storage::storage::leaf::A_NODE_UNPACK;
-use sift_pg_f2_storage::storage::leaf::A_TYPE_OP;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_b;
-use sift_pg_f2_storage::storage::leaf::call_c;
-
-use crate::consts::{F_LOWER_TEXT, NOT_EXPR, SAGG_STAGE_UNCAST_WHERE, SAGG_STAGE_WHERE};
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
+use sift_pg_f2_storage::storage::leaf::{A_NODE_UNPACK, A_TYPE_OP, F2AggLeafArgs, call_b, call_c};
 pub(crate) unsafe fn sift_pg_scan_setup_op(
     op: c_int,
     a0: *const c_void,
@@ -130,43 +122,44 @@ pub(crate) unsafe fn sift_pg_scan_exec_op(
     n: c_int,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = F2AggLeafArgs::default();
-    if op == 1 {
-        a.s[0] = 2;
+    unsafe {
+        let mut a = F2AggLeafArgs::default();
+        if op == 1 {
+            a.s[0] = 2;
+            a.p[0] = a0;
+            a.p[1] = b0;
+            a.p[2] = c0;
+            a.p[3] = d0;
+            call_c(203, &mut a, err);
+            return;
+        }
+        if op == 14 {
+            a.w[0] = 5;
+            a.s[0] = 18;
+            a.p[0] = a0;
+            call_c(201, &mut a, err);
+            return;
+        }
+        a.w[0] = 1;
+        a.s[0] = match op {
+            0 => 14,
+            2..=13 => 13 + op,
+            15 => 27,
+            16 => 28,
+            _ => 29,
+        };
+        a.s[1] = n;
         a.p[0] = a0;
         a.p[1] = b0;
         a.p[2] = c0;
         a.p[3] = d0;
-        unsafe { call_c(203, &mut a, err) };
-        return;
+        a.p[4] = e0;
+        if op == 16 {
+            a.u[0] = c0 as usize as u64;
+        }
+        call_b(108, &mut a, err);
     }
-    if op == 14 {
-        a.w[0] = 5;
-        a.s[0] = 18;
-        a.p[0] = a0;
-        unsafe { call_c(201, &mut a, err) };
-        return;
-    }
-    a.w[0] = 1;
-    a.s[0] = match op {
-        0 => 14,
-        2..=13 => 13 + op,
-        15 => 27,
-        16 => 28,
-        _ => 29,
-    };
-    a.s[1] = n;
-    a.p[0] = a0;
-    a.p[1] = b0;
-    a.p[2] = c0;
-    a.p[3] = d0;
-    a.p[4] = e0;
-    if op == 16 {
-        a.u[0] = c0 as usize as u64;
-    }
-    unsafe { call_b(108, &mut a, err) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
     which: c_int,
@@ -184,7 +177,6 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if which == 7 {
             let mut run: sift_pg_f2_scope::scope::unnest::run::abi::CUnRun = core::mem::zeroed();
@@ -235,7 +227,6 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
         a.p[0]
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_scan_prefetch_open(
     s: *mut CAggScan,
@@ -259,7 +250,6 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
         *scan_out = a.arg5;
     }
 }
-
 unsafe fn fill_zvar(n: *const c_void, out: &mut CF2ZoneClauseInfo, idx: usize) {
     let a = unsafe { node_view(n.cast_mut(), true) };
     if a.kind == 1 {
@@ -270,7 +260,6 @@ unsafe fn fill_zvar(n: *const c_void, out: &mut CF2ZoneClauseInfo, idx: usize) {
         out.v_ty[idx] = a.type_id;
     }
 }
-
 pub(crate) unsafe fn sift_pg_zones_unpack_clause(
     clause: *const c_void,
     out: &mut CF2ZoneClauseInfo,

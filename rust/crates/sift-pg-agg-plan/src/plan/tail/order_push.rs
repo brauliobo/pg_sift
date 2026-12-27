@@ -1,54 +1,23 @@
-//! Rust implementation of `tail_d` (`order_paths`, `order_push_paths`,
-//! `order_pathlist`, `sift_shared_reduce_build_ext`), replacing
-//! `src/host_pg/agg_plan_pl_tail_d.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-
-use sift_abi::pg::{BOOLOID, FLOAT8OID, INT8OID, NUMERICOID};
-use sift_host::SiftError;
-use sift_planner::plan_tail::AvgNumCast;
-use sift_planner::plan_tail::copies_cast_func_oid;
-use sift_planner::plan_tail::plan_avg_outer_coercion;
-
 use crate::plan::abi::rewrite::{
     F_COUNT_STAR, F_FLOAT8_FLOAT4, F_FLOAT8_NUMERIC, F_NUMERIC_INT4, TAG_SETOP,
 };
 use crate::plan::bridge::ast_helpers::make_simple_agg;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::lappend_int;
-use crate::plan::bridge::pg::lappend_oid;
-use crate::plan::bridge::pg::list_copy;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_nth_int;
-use crate::plan::bridge::pg::list_nth_oid;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_alias;
-use crate::plan::bridge::pg::make_const;
-use crate::plan::bridge::pg::make_from_expr;
-use crate::plan::bridge::pg::make_int4_const;
-use crate::plan::bridge::pg::make_int8_const;
-use crate::plan::bridge::pg::make_null_const;
-use crate::plan::bridge::pg::make_opclause;
-use crate::plan::bridge::pg::make_rtr;
-use crate::plan::bridge::pg::make_tlist_entry;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::pstrdup_bytes;
-use crate::plan::bridge::pg::rt_fetch;
-use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::{
+    copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_len,
+    list_make1, list_nth, list_nth_int, list_nth_oid, list_to_vec, make_alias, make_const,
+    make_from_expr, make_int4_const, make_int8_const, make_null_const, make_opclause, make_rtr,
+    make_tlist_entry, make_var, pstrdup_bytes, rt_fetch, tag_of,
+};
 use crate::plan::bridge::rewrite::p2u;
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::pb::exports::sift_shared_flatten_join_vars;
-
-// ---- Shared reduce build ext ----
-
+use sift_abi::pg::{BOOLOID, FLOAT8OID, INT8OID, NUMERICOID};
+use sift_host::SiftError;
+use sift_planner::plan_tail::{AvgNumCast, copies_cast_func_oid, plan_avg_outer_coercion};
 fn make_sgc(sref: u32, typid: u32) -> Result<u64, SiftError> {
     let ops = pg_try(59, &[u64::from(typid), 0, 1])?;
     if ops[1] == 0 {
@@ -56,7 +25,6 @@ fn make_sgc(sref: u32, typid: u32) -> Result<u64, SiftError> {
     }
     crate::plan::bridge::pg::make_sgc_node(sref, ops)
 }
-
 fn mul_by_copies(val: u64, val_type: u32, copies_var: u64) -> Result<u64, SiftError> {
     let mut rhs = copy_object(copies_var)?;
     let cast_fn = copies_cast_func_oid(val_type);
@@ -75,13 +43,11 @@ fn mul_by_copies(val: u64, val_type: u32, copies_var: u64) -> Result<u64, SiftEr
     let rt = expr_type_mod_coll(rhs)?.0;
     crate::plan::bridge::pg::make_named_binop(false, b"*\0", val_type, rt, val_type, val, rhs)
 }
-
 fn sum_of_expr(e: u64) -> Result<u64, SiftError> {
     let t = expr_type_mod_coll(e)?.0;
     let sumfn = pg_try(77, &[p2u(b"sum\0".as_ptr()), u64::from(t)])?[0] as u32;
     make_simple_agg(sumfn, t, e, 0, false)
 }
-
 fn update_setop_cols(n: u64, cols: u64) -> Result<(), SiftError> {
     if tag_of(n) != TAG_SETOP {
         return Ok(());
@@ -99,7 +65,6 @@ fn update_setop_cols(n: u64, cols: u64) -> Result<(), SiftError> {
     update_setop_cols(s0[1], cols)?;
     update_setop_cols(s0[2], cols)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn shared_reduce_build_impl(
     a: u64,

@@ -1,12 +1,7 @@
-//! Live C-ABI cutover for `src/agg/star/run_par.c` (208 LOC) and `src/agg/star/first_row.c` (52 LOC).
-
-use core::ffi::{c_char, c_int, c_void};
-
 use crate::plan::abi::star::{maxalign, sift_star_dim_flat_bytes, sift_star_dim_flat_write};
 use crate::plan::join::lookup_found::{sift_agg_found_flat_bytes, sift_agg_found_flat_write};
+use core::ffi::{c_char, c_int, c_void};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-
-/// The dimensions of a `SiftAggStarRun` for DSM flat serialization.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStarRunParView {
@@ -14,7 +9,6 @@ pub struct CStarRunParView {
     pub dim: *mut CSiftStarDim,
     pub found: *mut *mut c_void,
 }
-
 #[inline]
 unsafe fn run_view(r: *const c_void) -> CStarRunParView {
     let mut v = CStarRunParView {
@@ -22,14 +16,11 @@ unsafe fn run_view(r: *const c_void) -> CStarRunParView {
         dim: core::ptr::null_mut(),
         found: core::ptr::null_mut(),
     };
-    // SAFETY: `r` is a valid `SiftAggStarRun*`.
     unsafe { crate::plan::star::host::sift_star_host_run_view(r.cast(), (&raw mut v).cast()) };
     v
 }
-
 #[inline]
 fn dim_flat_bytes(v: &CStarRunParView, d: usize) -> u64 {
-    // SAFETY: `d < v.ndims`.
     unsafe {
         let f = *v.found.add(d);
         if !f.is_null() {
@@ -43,13 +34,7 @@ fn dim_flat_bytes(v: &CStarRunParView, d: usize) -> u64 {
         }
     }
 }
-
-/// Computes total DSM flat buffer size for all dimensions of `r` (`sift_agg_star_flat_bytes`).
-///
-/// # Safety
-/// `r` must be a valid `SiftAggStarRun*`.
 pub unsafe fn sift_agg_star_flat_bytes(r: *const c_void) -> u64 {
-    // SAFETY: `r` is valid.
     let v = unsafe { run_view(r) };
     let ndims = v.ndims as usize;
     let mut bytes = maxalign((2 * ndims * core::mem::size_of::<u64>()) as u64);
@@ -58,20 +43,13 @@ pub unsafe fn sift_agg_star_flat_bytes(r: *const c_void) -> u64 {
     }
     bytes
 }
-
-/// Serializes all dimensions of `r` into `dst`, returning total serialized dimension rows (`sift_agg_star_flat_write`).
-///
-/// # Safety
-/// `r` must be valid and `dst` must have at least `sift_agg_star_flat_bytes(r)` writable bytes.
 pub unsafe extern "C" fn sift_agg_star_flat_write(r: *const c_void, dst: *mut c_char) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = run_view(r);
         let ndims = v.ndims as usize;
         let off = dst.cast::<u64>();
         let mut at = maxalign((2 * ndims * core::mem::size_of::<u64>()) as u64);
         let mut rows = 0u64;
-
         for d in 0..ndims {
             *off.add(2 * d) = at;
             let f = *v.found.add(d);

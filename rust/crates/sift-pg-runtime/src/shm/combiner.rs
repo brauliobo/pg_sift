@@ -1,21 +1,9 @@
-//! Live C-ABI cutover for `src/core/shm/combiner.c` (deleted).
-//!
-//! Zero `longjmp` ever crosses a Rust frame: `ops->apply` runs through
-//! `sift_shm_host_comb_apply_try` (which catches PG errors and saves `ErrorData`),
-//! and interrupt checks return `COMB_SUBMIT_CHECK_INTERRUPTS` to the thin C wrapper.
-
-pub(crate) use crate::crt::host::shm::sift_shm_host_comb_apply_try;
-pub(crate) use crate::crt::host::shm::sift_shm_host_comb_backoff;
-pub(crate) use crate::crt::host::shm::sift_shm_host_comb_gather;
-pub(crate) use crate::crt::host::shm::sift_shm_host_comb_qview;
-pub(crate) use crate::crt::host::shm::sift_shm_host_comb_wait;
-pub(crate) use crate::crt::host::shm::sift_shm_host_comb_wait_done;
-pub(crate) use crate::crt::host::shm::sift_shm_host_hold_interrupts;
-pub(crate) use crate::crt::host::shm::sift_shm_host_interrupts_pending;
-pub(crate) use crate::crt::host::shm::sift_shm_host_lwlock_try;
-pub(crate) use crate::crt::host::shm::sift_shm_host_my_procno;
-pub(crate) use crate::crt::host::shm::sift_shm_host_resume_interrupts;
-pub(crate) use crate::crt::host::shm::sift_shm_host_wake;
+pub(crate) use crate::crt::host::shm::{
+    sift_shm_host_comb_apply_try, sift_shm_host_comb_backoff, sift_shm_host_comb_gather,
+    sift_shm_host_comb_qview, sift_shm_host_comb_wait, sift_shm_host_comb_wait_done,
+    sift_shm_host_hold_interrupts, sift_shm_host_interrupts_pending, sift_shm_host_lwlock_try,
+    sift_shm_host_my_procno, sift_shm_host_resume_interrupts, sift_shm_host_wake,
+};
 use crate::pg::externs::{
     sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
@@ -24,15 +12,12 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
-
 const SIFT_COMB_NONE: u32 = u32::MAX;
 const SIFT_COMB_POOL_SLOTS: usize = 64;
 use sift_pg_f2_storage::host::SIFT_COMB_SHARDS;
 const SIFT_COMB_MAX_SLOTS: usize = SIFT_COMB_POOL_SLOTS * SIFT_COMB_SHARDS;
 const SIFT_COMB_BATCH_MAX: usize = 32;
-use crate::abi::consts::SIFT_COMB_HOT_EPOCHS;
-use crate::abi::consts::SIFT_COMB_HOT_STREAK;
-
+use crate::abi::consts::{SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK};
 const SIFT_COMB_WAITING: u32 = 1;
 const SIFT_COMB_DONE: u32 = 2;
 const SIFT_COMB_RETRY: u32 = 3;
@@ -41,11 +26,9 @@ const SIFT_COMB_APPLYING: u32 = 5;
 const SIFT_COMB_CANCELLED: u32 = 6;
 use crate::abi::consts::SIFT_COMB_APPLIED;
 const SIFT_COMB_MAX_RETRIES: i32 = 64;
-
 pub const COMB_SUBMIT_OK: i32 = 0;
 pub const COMB_SUBMIT_ERROR: i32 = 1;
 pub const COMB_SUBMIT_CHECK_INTERRUPTS: i32 = 2;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCombHdr {
@@ -55,15 +38,10 @@ pub struct CCombHdr {
     pub result: u32,
     pub out: u64,
 }
-
 const _: () = assert!(size_of::<CCombHdr>() == 24);
-
 pub use sift_pg_f2_storage::host::CCombShard;
-
 const _: () = assert!(size_of::<CCombShard>() == 128);
-
 pub use sift_pg_f2_storage::host::CCombPool;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCombArena {
@@ -71,7 +49,6 @@ pub struct CCombArena {
     pub slots: *mut u8,
     pub stride: usize,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCombOps {
@@ -81,7 +58,6 @@ pub struct CCombOps {
     pub gather_spins: u32,
     pub apply_unlocked: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCombQueueView {
@@ -91,7 +67,6 @@ pub struct CCombQueueView {
     pub hot_epoch: *mut AtomicU32,
     pub appliers: *mut u32,
 }
-
 struct CombLead {
     arena: CCombArena,
     own: u32,
@@ -102,7 +77,6 @@ struct CombLead {
     idx: [u32; SIFT_COMB_MAX_SLOTS],
     fin: [u32; SIFT_COMB_MAX_SLOTS],
 }
-
 impl Default for CombLead {
     fn default() -> Self {
         Self {
@@ -121,39 +95,28 @@ impl Default for CombLead {
         }
     }
 }
-
 thread_local! {
     static LEAD_STATE: RefCell<CombLead> = RefCell::new(CombLead::default());
 }
-
 #[inline]
 unsafe fn qview(q: *mut c_void) -> CCombQueueView {
     let mut v = core::mem::MaybeUninit::<CCombQueueView>::zeroed();
-    // SAFETY: `sift_shm_host_comb_qview` initializes all fields.
     unsafe {
         sift_shm_host_comb_qview(q, v.as_mut_ptr());
         v.assume_init()
     }
 }
-
 #[inline]
 unsafe fn slot_at(a: &CCombArena, idx: u32) -> *mut CCombHdr {
-    // SAFETY: `idx < SIFT_COMB_MAX_SLOTS` and `slots` holds `SIFT_COMB_MAX_SLOTS * stride` bytes.
     unsafe { a.slots.add((idx as usize) * a.stride).cast::<CCombHdr>() }
 }
-
-/// # Safety
-/// `pool` must be 64-byte aligned and point to a `SiftCombPool`.
 pub unsafe fn sift_comb_pool_init(pool: *mut CCombPool) {
-    // SAFETY: initializes all 16 shard free masks to `u64::MAX`.
     let p = unsafe { &*pool };
     for s in &p.shard {
         s.free_mask.store(u64::MAX, Ordering::Relaxed);
     }
 }
-
 unsafe fn pool_claim(pool: *mut CCombPool) -> i32 {
-    // SAFETY: `pool` is valid; CAS claims one free bit.
     unsafe {
         let p = &*pool;
         let home = (sift_shm_host_my_procno() as usize) % SIFT_COMB_SHARDS;
@@ -177,19 +140,15 @@ unsafe fn pool_claim(pool: *mut CCombPool) -> i32 {
         -1
     }
 }
-
 fn pool_release(pool: &mut CCombPool, idx: u32) {
     let iu = idx as usize;
-    // SAFETY: returns slot bit to its shard.
     {
         pool.shard[iu / SIFT_COMB_POOL_SLOTS]
             .free_mask
             .fetch_or(1u64 << (iu % SIFT_COMB_POOL_SLOTS), Ordering::AcqRel);
     }
 }
-
 fn push(qv: &CCombQueueView, slot: &mut CCombHdr, idx: u32) -> u32 {
-    // SAFETY: Treiber stack push onto `wait_head`.
     unsafe {
         let wh = &*qv.wait_head;
         let mut head = wh.load(Ordering::Relaxed);
@@ -202,9 +161,7 @@ fn push(qv: &CCombQueueView, slot: &mut CCombHdr, idx: u32) -> u32 {
         }
     }
 }
-
 fn detach(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
-    // SAFETY: atomic exchange of Treiber stack head, reversed to oldest-first.
     unsafe {
         let wh = &*qv.wait_head;
         if wh.load(Ordering::Relaxed) == SIFT_COMB_NONE {
@@ -222,9 +179,7 @@ fn detach(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
         ld.idx[..n].reverse();
     }
 }
-
 fn resolve(a: &CCombArena, ld: &mut CombLead, own_idx: u32) {
-    // SAFETY: wakes every detached follower after full barrier store of its state.
     unsafe {
         for i in 0..ld.n {
             let hdr = slot_at(a, ld.idx[i]);
@@ -250,7 +205,6 @@ fn resolve(a: &CCombArena, ld: &mut CombLead, own_idx: u32) {
         ld.handoff = -1;
     }
 }
-
 unsafe fn select_group(
     a: &CCombArena,
     ld: &CombLead,
@@ -261,7 +215,6 @@ unsafe fn select_group(
     mut nb: usize,
 ) -> usize {
     let max_b = (ops.max_batch as usize).min(SIFT_COMB_BATCH_MAX);
-    // SAFETY: `ld.idx[i]` are valid detached slots; `ops.same_group` is non-throwing.
     unsafe {
         for i in 0..ld.n {
             if nb >= max_b {
@@ -280,11 +233,8 @@ unsafe fn select_group(
     }
     nb
 }
-
 fn requeue(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
-    let mut kept = 0usize;
-    let mut bottom = true;
-    // SAFETY: caller holds `q->lock`.
+    let (mut kept, mut bottom) = (0usize, true);
     unsafe {
         for i in 0..ld.n {
             let s = slot_at(a, ld.idx[i]);
@@ -310,13 +260,11 @@ fn requeue(a: &CCombArena, qv: &CCombQueueView, ld: &mut CombLead) {
         ld.n = kept;
     }
 }
-
 fn end_apply(a: &CCombArena, ld: &mut CombLead) {
     let q = ld.applying;
     if q.is_null() {
         return;
     }
-    // SAFETY: re-acquires `q->lock` to decrement `appliers` and hand off any parked followers.
     unsafe {
         let qv = qview(q);
         sift_shm_host_lwlock_acq(qv.lock, true);
@@ -330,10 +278,8 @@ fn end_apply(a: &CCombArena, ld: &mut CombLead) {
         resolve(a, ld, SIFT_COMB_NONE);
     }
 }
-
 fn wait_slot(slot: &mut CCombHdr, interruptible: bool) {
     let mut waited = false;
-
     if !interruptible {
         sift_shm_host_hold_interrupts();
     }
@@ -365,14 +311,10 @@ fn wait_slot(slot: &mut CCombHdr, interruptible: bool) {
         sift_shm_host_comb_wait_done();
     }
 }
-
-/// Exit cleanup invoked from C `before_shmem_exit` callback.
 pub(crate) extern "C" fn sift_rs_comb_lead_exit() {
     LEAD_STATE.with(|cell| {
         let mut ld = cell.borrow_mut();
-        let arena = ld.arena;
-        let own = ld.own;
-        // SAFETY: resolves any detached slots and releases own slot on FATAL exit.
+        let (arena, own) = (ld.arena, ld.own);
         unsafe {
             if ld.n > 0 || ld.handoff >= 0 {
                 resolve(&arena, &mut ld, own);
@@ -386,7 +328,6 @@ pub(crate) extern "C" fn sift_rs_comb_lead_exit() {
         }
     });
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn run_leader(
     a: &CCombArena,
@@ -398,14 +339,12 @@ unsafe fn run_leader(
     saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> bool {
     let key_local = key_idx == SIFT_COMB_NONE;
-    // SAFETY: `q->lock` is held on entry; `apply_try` catches PG errors without unwinding Rust.
     unsafe {
         let qv = qview(q);
         let mut ok = true;
         let mut batch = [ptr::null_mut::<CCombHdr>(); SIFT_COMB_BATCH_MAX];
         let mut sel = [0usize; SIFT_COMB_BATCH_MAX];
         batch[0] = key;
-
         LEAD_STATE.with(|cell| {
             let mut ld = cell.borrow_mut();
             ld.n = 0;
@@ -414,10 +353,8 @@ unsafe fn run_leader(
             ld.own = key_idx;
             ld.locked = true;
         });
-
         sift_shm_host_comb_gather(a, q);
-        let mut nb = 0usize;
-        let mut holds_key = false;
+        let (mut nb, mut holds_key) = (0usize, false);
         LEAD_STATE.with(|cell| {
             let mut ld = cell.borrow_mut();
             detach(a, &qv, &mut ld);
@@ -477,7 +414,6 @@ unsafe fn run_leader(
                 ld.handoff = -1;
             }
         });
-
         if holds_key {
             ok = sift_shm_host_comb_apply_try(ops.apply, ctx, batch.as_ptr(), nb as u32, saved_err);
             if ok {
@@ -491,7 +427,6 @@ unsafe fn run_leader(
                 });
             }
         }
-
         LEAD_STATE.with(|cell| {
             let mut ld = cell.borrow_mut();
             if ld.locked {
@@ -509,9 +444,7 @@ unsafe fn run_leader(
         ok
     }
 }
-
 fn note_contention(qv: &CCombQueueView) {
-    // SAFETY: relaxed atomic reads/updates matching C `note_contention`.
     unsafe {
         if (*qv.contend_streak).load(Ordering::Relaxed) < SIFT_COMB_HOT_STREAK {
             (*qv.contend_streak).fetch_add(1, Ordering::Relaxed);
@@ -523,7 +456,6 @@ fn note_contention(qv: &CCombQueueView) {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn leader_parked(
     a: &CCombArena,
@@ -534,7 +466,6 @@ unsafe fn leader_parked(
     idx: u32,
     saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> bool {
-    // SAFETY: acquires `q->lock`, runs leader if still WAITING, else handles cancelled/waits.
     unsafe {
         let qv = qview(q);
         sift_shm_host_lwlock_acq(qv.lock, true);
@@ -552,13 +483,11 @@ unsafe fn leader_parked(
         true
     }
 }
-
 fn cancel_detach_resolve(a: &CCombArena, qv: &CCombQueueView, idx: u32) {
     LEAD_STATE.with(|cell| {
         let mut ld = cell.borrow_mut();
         ld.n = 0;
         ld.handoff = -1;
-        // SAFETY: caller holds `qv.lock` exclusively.
         unsafe {
             detach(a, qv, &mut ld);
             for i in 0..ld.n {
@@ -572,9 +501,7 @@ fn cancel_detach_resolve(a: &CCombArena, qv: &CCombQueueView, idx: u32) {
         }
     });
 }
-
 unsafe fn cancel_lead(a: &CCombArena, q: *mut c_void, slot: *mut CCombHdr, idx: u32) {
-    // SAFETY: acquires `q->lock` to hand off queued requests when interrupted.
     unsafe {
         let qv = qview(q);
         sift_shm_host_lwlock_acq(qv.lock, true);
@@ -592,7 +519,6 @@ unsafe fn cancel_lead(a: &CCombArena, q: *mut c_void, slot: *mut CCombHdr, idx: 
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn park(
     a: &CCombArena,
@@ -604,7 +530,6 @@ unsafe fn park(
     idx: u32,
     saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> Option<u32> {
-    // SAFETY: copies request into shared pool slot `idx` and pushes onto Treiber stack.
     unsafe {
         let qv = qview(q);
         let slot = slot_at(a, idx);
@@ -645,9 +570,7 @@ unsafe fn park(
         Some((*slot).state.load(Ordering::Relaxed))
     }
 }
-
 fn lead_now(qv: &CCombQueueView) -> bool {
-    // SAFETY: conditional acquire of `q->lock`.
     unsafe {
         if !sift_shm_host_lwlock_try(qv.lock) {
             return false;
@@ -659,10 +582,8 @@ fn lead_now(qv: &CCombQueueView) -> bool {
         false
     }
 }
-
 fn lock_for_lead(qv: &CCombQueueView) -> bool {
     let mut spins = 0u32;
-    // SAFETY: returns `false` if interrupts are pending so C wrapper calls `CHECK_FOR_INTERRUPTS()`.
     unsafe {
         loop {
             sift_shm_host_lwlock_acq(qv.lock, true);
@@ -677,13 +598,6 @@ fn lock_for_lead(qv: &CCombQueueView) -> bool {
         }
     }
 }
-
-/// Runs the flat-combiner submit protocol without letting any `longjmp` cross Rust.
-/// Returns `COMB_SUBMIT_OK`, `COMB_SUBMIT_ERROR` (with `*saved_err` set), or
-/// `COMB_SUBMIT_CHECK_INTERRUPTS` (caller invokes `CHECK_FOR_INTERRUPTS()` and retries with `force_lead = true`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_comb_submit(
     a: *const CCombArena,
     q: *mut c_void,
@@ -694,10 +608,8 @@ pub(crate) unsafe extern "C" fn sift_rs_comb_submit(
     force_lead: bool,
     saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> i32 {
-    // SAFETY: caller passes valid combiner arena, queue, ops, and request.
     unsafe {
-        let arena = &*a;
-        let ops_ref = &*ops;
+        let (arena, ops_ref) = (&*a, &*ops);
         let qv = qview(q);
         if force_lead {
             if !lock_for_lead(&qv) {
@@ -731,8 +643,7 @@ pub(crate) unsafe extern "C" fn sift_rs_comb_submit(
                 COMB_SUBMIT_ERROR
             };
         }
-        let uidx = idx as u32;
-        let mut retries = 0i32;
+        let (uidx, mut retries) = (idx as u32, 0i32);
         loop {
             let Some(state) = park(arena, q, ops_ref, ctx, req, used, uidx, saved_err) else {
                 return COMB_SUBMIT_ERROR;

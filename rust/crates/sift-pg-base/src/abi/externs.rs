@@ -1,11 +1,5 @@
-//! Canonical host-independent libc / embedded-compatible `extern "C"` declarations.
-//!
-//! Shared across both `host-pg` and `host-embed` builds.
-
 use core::ffi::{c_char, c_int, c_void};
-
 use sift_abi::{HostMemCtx, SiftErrBuf};
-
 unsafe extern "C" {
     pub fn MemoryContextDelete(cx: *mut HostMemCtx);
     pub fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;

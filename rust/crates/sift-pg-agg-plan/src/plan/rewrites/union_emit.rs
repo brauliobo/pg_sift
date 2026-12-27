@@ -1,68 +1,32 @@
-//! Rust implementations of `flat_rewrite` (`FlatRewriteHost`) and
-//! `union_collapse` (`UnionCollapseHost`), replacing
-//! `src/host_pg/agg_plan_pl_flat_rewrite.c` and
-//! `src/host_pg/agg_plan_pl_union_collapse.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::c_void;
-
-use sift_abi::pg::{BOOLOID, DATEOID, INT4OID, INT8OID, INTERVALOID};
-use sift_host::SiftError;
-use sift_plan_ir::pg_ast::PgPtr;
-use sift_plan_ir::union_collapse::{CollapseMode, MergeColStrategy, ParsedArmBranch};
-use sift_plan_ir::union_collapse_driver::{UcKeyInfo, check_const_range_empty};
-
+use super::union_collapse::{column_type_matches, date_shift_op, with_shift};
 use crate::ile::call_raises_ops::agg_inner_quals;
 use crate::plan::abi::rewrite::{
     INT4_EQUAL_OP, OID_RANGE_ELEM_CONTAINED_OP, REWRITE_TAG_CONST as TAG_CONST,
     REWRITE_TAG_PARAM as TAG_PARAM, TYPECACHE_RANGE_INFO,
 };
 use crate::plan::bridge::ast_helpers::case_when_impl;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::lappend_int;
-use crate::plan::bridge::pg::lappend_oid;
-use crate::plan::bridge::pg::list_copy;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make2;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_alias;
-use crate::plan::bridge::pg::make_and_qual;
-use crate::plan::bridge::pg::make_andclause;
-use crate::plan::bridge::pg::make_ands_explicit;
-use crate::plan::bridge::pg::make_const;
-use crate::plan::bridge::pg::make_from_expr;
-use crate::plan::bridge::pg::make_int4_const;
-use crate::plan::bridge::pg::make_null_const;
-use crate::plan::bridge::pg::make_opclause;
-use crate::plan::bridge::pg::make_orclause;
-use crate::plan::bridge::pg::make_rtr;
-use crate::plan::bridge::pg::make_string_node;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::palloc0;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::pg::vec_to_list;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::ir::{pg_ptr, ptr_u};
+use crate::plan::bridge::pg::{
+    copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_len,
+    list_make1, list_make2, list_nth, list_to_vec, make_alias, make_and_qual, make_andclause,
+    make_ands_explicit, make_const, make_from_expr, make_int4_const, make_null_const,
+    make_opclause, make_orclause, make_rtr, make_string_node, make_var, palloc0, pg_equal, tag_of,
+    vec_to_list,
+};
+use crate::plan::bridge::rewrite::{p2u, u2p};
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::pb::exports::{sift_agg_make_date_pli, sift_agg_union_day_shifts};
-
-use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::ir::ptr_u;
 use crate::plan::rewrites::flat::make_join_expr;
-
-// ---- Union collapse helpers ----
-
-use super::union_collapse::{column_type_matches, date_shift_op, with_shift};
-
+use core::ffi::c_void;
+use sift_abi::pg::{BOOLOID, DATEOID, INT4OID, INT8OID, INTERVALOID};
+use sift_host::SiftError;
+use sift_plan_ir::pg_ast::PgPtr;
+use sift_plan_ir::union_collapse::{CollapseMode, MergeColStrategy, ParsedArmBranch};
+use sift_plan_ir::union_collapse_driver::{UcKeyInfo, check_const_range_empty};
 pub fn build_const_range_node(
     k: &UcKeyInfo,
     b: &ParsedArmBranch,
@@ -114,7 +78,6 @@ pub fn build_const_range_node(
     let datum = pg_try(89, &[rtc, lo_val, hi_val, fl])?[0];
     make_const(k.range_type, -1, 0, -1, datum, false, false)
 }
-
 fn emit_values_col(
     vals: u64,
     vals_rti: u32,
@@ -137,7 +100,6 @@ fn emit_values_col(
     }
     make_var(vals_rti, list_len(ct) as i16, typ, tm, coll, 0)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn emit_collapsed_body_impl(
     q: PgPtr,
@@ -165,7 +127,6 @@ pub fn emit_collapsed_body_impl(
     node_set(15, vals, 0, 5, 0);
     node_set(15, vals, 8, make_alias(b"_sift_ub", 0)?, 0);
     node_set(15, vals, 5, 0, 1);
-
     let mut bounds = 0u64;
     for qs in arm_quals {
         let l = vec_to_list(&qs.iter().map(|&p| ptr_u(p)).collect::<Vec<_>>())?;
@@ -263,7 +224,6 @@ pub fn emit_collapsed_body_impl(
             )?
         }
     };
-
     let range_qual = make_orclause(bounds)?;
     let mut quals = 0u64;
     for &qi in quiet_indices {
@@ -287,7 +247,6 @@ pub fn emit_collapsed_body_impl(
         make_from_expr(first_fl, make_ands_explicit(quals)?)?
     )?;
     let guard = make_and_qual(range_qual, iq)?;
-
     let mut bid_var = 0u64;
     let mut outputs = 0u64;
     let mut exprs = vec![0u64; narms];
@@ -392,13 +351,11 @@ pub fn emit_collapsed_body_impl(
         node_set(22, te, 0, new_e, 0);
         outputs = lappend(outputs, te)?;
     }
-
     let mut vlists = 0u64;
     for &av in &arm_vals {
         vlists = lappend(vlists, av)?;
     }
     node_set(15, vals, 11, node_get(2, vals, 3)[2], vlists);
-
     let body = crate::plan::host::pg::make_or_copy(1, qu as *mut _)? as u64;
     let fq3 = node_get(1, first, 3);
     let fq4 = node_get(1, first, 4);

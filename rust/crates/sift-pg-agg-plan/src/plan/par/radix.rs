@@ -1,22 +1,14 @@
-//! Live C-ABI exports for `src/agg/par/{radix,dist}.c`.
-//!
-//! Pure Rust radix sizing, atomic chunk/partition cursors, distinct record header framing,
-//! and lean-distinct spec predicates. Zero `siglongjmp` unwinds cross Rust frames.
-
+use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as SIFT_RADIX_DSM_POOL_MAX_BYTES;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
+use sift_pg_agg_exec::abi::par::{SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_NO_CHUNK};
 use sift_pg_agg_exec::consts::{
     CALL_OFF_ARG, CALL_OFF_KIND, CALL_OFF_NXCOLS, COL_OFF_SCALE, COL_OFF_TYPID, SIFT_AGG_CALL_SIZE,
     SIFT_AGG_SCALE_DATUM, SPEC_OFF_AGG, SPEC_OFF_NAGGS, SPEC_OFF_NSETS,
 };
-
-use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as SIFT_RADIX_DSM_POOL_MAX_BYTES;
-use sift_pg_agg_exec::abi::par::SIFT_RADIX_CHUNK_SIZE;
-use sift_pg_agg_exec::abi::par::SIFT_RADIX_NO_CHUNK;
 const SIFT_RADIX_MQ_SIZE: usize = 64 * 1024;
 const SIFT_RADIX_MQ_WIDE_WORKERS: c_int = 8;
 const SIFT_RADIX_MQ_WIDE_SIZE: usize = 256 * 1024;
@@ -24,19 +16,14 @@ const SIFT_RADIX_CHUNK_BATCH: u32 = 4;
 const SIFT_RADIX_BATCH_POOL: u32 = 32;
 const SIFT_RADIX_STAGE_WORD: u64 = sift_pg_base::abi::consts::SIFT_RADIX_STAGE as u64;
 use sift_pg_base::abi::consts::SIFT_RADIX_STAGE_MIN;
-
 const PLEN_BIG: u32 = u16::MAX as u32;
 use sift_pg_agg_exec::abi::par::AGGREC_DIST_FUSED;
-
 pub use sift_pg_agg_exec::abi::par::CSiftAggDistRec;
-
 const _: () = assert!(size_of::<CSiftAggDistRec>() == 32);
-
 #[inline]
 const fn align_up(v: usize, a: usize) -> usize {
     (v + a - 1) & !(a - 1)
 }
-
 #[inline]
 const fn mq_size_for(n_workers: c_int) -> usize {
     if n_workers >= SIFT_RADIX_MQ_WIDE_WORKERS {
@@ -45,8 +32,6 @@ const fn mq_size_for(n_workers: c_int) -> usize {
         SIFT_RADIX_MQ_SIZE
     }
 }
-
-/// Computes `SiftParCoord` custom DSM size (`sift_rs_par_coord_size_custom`).
 pub fn sift_rs_par_coord_size_custom(
     coord_sizeof: usize,
     morsel1_sizeof: usize,
@@ -57,8 +42,6 @@ pub fn sift_rs_par_coord_size_custom(
     let mspan = align_up(morsel1_sizeof, shm_align);
     shm_align + hdr + mspan + SIFT_RADIX_CHUNK_SIZE * (max_chunks as usize)
 }
-
-/// Computes `SiftParCoord` full DSM size (`sift_rs_par_coord_size`).
 pub fn sift_rs_par_coord_size(
     coord_sizeof: usize,
     morsel1_sizeof: usize,
@@ -69,28 +52,17 @@ pub fn sift_rs_par_coord_size(
     sift_rs_par_coord_size_custom(coord_sizeof, morsel1_sizeof, shm_align, max_chunks)
         + mq_size_for(n_workers) * (n_workers as usize)
 }
-
-/// Computes worker MQ size (`sift_rs_par_mq_size_for`).
 pub fn sift_rs_par_mq_size_for(n_workers: c_int) -> usize {
     mq_size_for(n_workers)
 }
-
-/// Computes chunk pool budget (`sift_rs_par_budget_chunks`).
 pub fn sift_rs_par_budget_chunks(hash_mem_limit: u64) -> u32 {
     let budget = (hash_mem_limit / 2).min(SIFT_RADIX_DSM_POOL_MAX_BYTES);
     (budget / SIFT_RADIX_CHUNK_SIZE as u64).max(1) as u32
 }
-
-/// Computes per-partition staging capacity (`sift_rs_par_stage_cap`).
 pub fn sift_rs_par_stage_cap(hash_mem_limit: u64, n_participants: u32, n_parts: u32) -> u32 {
     let per = hash_mem_limit / u64::from(n_participants) / 4 / u64::from(n_parts);
     per.clamp(SIFT_RADIX_STAGE_MIN, SIFT_RADIX_STAGE_WORD) as u32
 }
-
-/// Atomically claims the next chunk index from `next_free_chunk` with local batching.
-///
-/// # Safety
-/// `next_free_chunk`, `pool_next`, and `pool_end` must be valid pointers.
 pub unsafe fn sift_rs_radix_take_chunk(
     next_free_chunk: *const AtomicU32,
     max_chunks: u32,
@@ -98,7 +70,6 @@ pub unsafe fn sift_rs_radix_take_chunk(
     pool_next: *mut u32,
     pool_end: *mut u32,
 ) -> u32 {
-    // SAFETY: pointers are valid.
     let (pn, pe) = unsafe { (&mut *pool_next, &mut *pool_end) };
     if *pn >= max_chunks {
         return SIFT_RADIX_NO_CHUNK;
@@ -109,7 +80,6 @@ pub unsafe fn sift_rs_radix_take_chunk(
         } else {
             1
         };
-        // SAFETY: `next_free_chunk` is a valid shared atomic u32.
         let got = unsafe { (*next_free_chunk).fetch_add(batch, Ordering::SeqCst) };
         *pn = got;
         *pe = got.saturating_add(batch);
@@ -122,12 +92,6 @@ pub unsafe fn sift_rs_radix_take_chunk(
         SIFT_RADIX_NO_CHUNK
     }
 }
-
-/// Fast-path atomic CAS reservation on `part->head` (`sift_rs_radix_reserve_fast`).
-/// Returns `true` if space was reserved in the current chunk without rollover.
-///
-/// # Safety
-/// `head_atomic`, `chunk_out`, `at_out`, and `cur_out` must be valid pointers.
 pub unsafe fn sift_rs_radix_reserve_fast(
     head_atomic: *const AtomicU64,
     len: u32,
@@ -136,7 +100,6 @@ pub unsafe fn sift_rs_radix_reserve_fast(
     at_out: *mut u32,
     cur_out: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ha = &*head_atomic;
         let mut head = ha.load(Ordering::Acquire);
@@ -149,7 +112,6 @@ pub unsafe fn sift_rs_radix_reserve_fast(
                     Ok(_) => {
                         *chunk_out = cur;
                         *at_out = used;
-
                         return true;
                     }
                     Err(actual) => {
@@ -163,8 +125,6 @@ pub unsafe fn sift_rs_radix_reserve_fast(
         }
     }
 }
-
-/// Computes `value_head(flags, plen)` for `agg/par/dist.c` (`sift_rs_dist_value_head`).
 pub fn sift_rs_dist_value_head(flags: u16, plen: u32) -> u32 {
     size_of::<CSiftAggDistRec>() as u32
         + if plen >= PLEN_BIG { 4 } else { 0 }
@@ -174,11 +134,6 @@ pub fn sift_rs_dist_value_head(flags: u16, plen: u32) -> u32 {
             0
         }
 }
-
-/// Writes a `SiftAggDistRec` header + optional extended length/mask + prefix + zero padding.
-///
-/// # Safety
-/// `rec` must have `rlen` writable bytes; if `plen > 0`, `prefix` must have `plen` readable bytes.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dist_fill_value(
     rec: *mut u8,
@@ -191,7 +146,6 @@ pub unsafe fn sift_rs_dist_fill_value(
     prefix: *const u8,
     plen: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = CSiftAggDistRec {
             len: rlen,
@@ -222,13 +176,7 @@ pub unsafe fn sift_rs_dist_fill_value(
         }
     }
 }
-
-/// Checks whether the non-key portion of `spec` qualifies for lean flat-u64 distinct (`sift_rs_par_dist_lean_aggs`).
-///
-/// # Safety
-/// `spec` must be a valid `SiftAggSpec` pointer.
 pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const c_void) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         use sift_abi::agg::SAGG_AVG_DISTINCT;
         use sift_abi::agg::SAGG_SUM_DISTINCT;
@@ -258,7 +206,6 @@ pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const c_void) -> bool {
                 if kind != SAGG_COUNT_DISTINCT || nxcols != 0 || scale == SIFT_AGG_SCALE_DATUM {
                     return false;
                 }
-                // `sift_agg_col_class` is I32/I64/BOOL for int2/int4/int8/date/ts/tstz/numeric(scaled)/bool
                 let flat_oid = matches!(typid, 16 | 20 | 21 | 23 | 1082 | 1114 | 1184 | 1700);
                 if !flat_oid {
                     return false;

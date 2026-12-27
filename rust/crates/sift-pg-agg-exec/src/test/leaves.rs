@@ -1,5 +1,4 @@
-use crate::test::pg::SiftTestPgArgs;
-use crate::test::pg::TestResult;
+use crate::test::pg::{SiftTestPgArgs, TestResult};
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe extern "C" {
@@ -294,7 +293,6 @@ unsafe extern "C" {
 }
 #[inline]
 pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResult<()> {
-    // SAFETY: The test fixture owns the arguments and the error buffer for each call.
     let st = unsafe {
         match (op, a.n0) {
             (1, _) => sift_check_arg(a.p0, a.n0, &mut a.n1, &mut a.b0, &mut a.u0),

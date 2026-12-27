@@ -1,24 +1,17 @@
-//! Operator, function, calendar, and ScalarArrayOpExpr lowering methods on `ConvCtx`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_agg_vexpr::vexpr_plan::{
-    BinaryPlan, FuncPlan, SVEC_BOOL, SVEC_DATUM, SVX_ABS, SVX_CAST, SVX_CMP, SVX_NEG,
-    VEXPR_FLAG_EXPLICIT_TZ, plan_any_set, plan_binary, plan_calendar, plan_func, plan_unary_neg,
-};
-use sift_host::SiftError;
-
-use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
-
 use super::conv::ConvCtx;
 use super::string_lowering::value_type_of;
 use super::{
     CVxArgs, VXO_DATE_COERCED, VXO_TEXT_CONST, VXO_UNWRAP_CONST, VXO_ZONE_RESOLVE, cstr_opt, vx_op,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_agg_vexpr::vexpr_plan::{
+    BinaryPlan, FuncPlan, SVEC_BOOL, SVEC_DATUM, SVX_ABS, SVX_CAST, SVX_CMP, SVX_NEG,
+    VEXPR_FLAG_EXPLICIT_TZ, plan_any_set, plan_binary, plan_calendar, plan_func, plan_unary_neg,
+};
+use sift_host::SiftError;
+use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
 use sift_pg_agg_exec::vexpr::types::SVX_IN;
-
 impl ConvCtx {
     pub fn op_node(
         &mut self,
@@ -26,7 +19,6 @@ impl ConvCtx {
         info: &CVxArgs,
         distinct: bool,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let Some(name) = cstr_opt(info.str_a) else {
                 return Ok(ptr::null_mut());
@@ -118,7 +110,6 @@ impl ConvCtx {
             Ok(n)
         }
     }
-
     fn calendar_node(
         &mut self,
         args: *const c_void,
@@ -170,7 +161,6 @@ impl ConvCtx {
             ..CVxArgs::default()
         };
         vx_op(VXO_DATE_COERCED, &mut dc)?;
-        // SAFETY: `wk.str_a` is a valid C string from `VXO_TEXT_CONST`.
         let word = unsafe { cstr_opt(wk.str_a) }.unwrap_or("");
         let Some(plan) = plan_calendar(word, trunc, dc.u32_a, !exp_zone.is_null(), utc) else {
             return Ok(ptr::null_mut());
@@ -188,7 +178,6 @@ impl ConvCtx {
         if n.is_null() {
             return Ok(ptr::null_mut());
         }
-        // SAFETY: `n` is freshly allocated.
         let nr = unsafe { &mut *n };
         nr.aux = plan.which;
         if !exp_zone.is_null() {
@@ -208,13 +197,11 @@ impl ConvCtx {
         }
         Ok(n)
     }
-
     pub fn any_node(
         &mut self,
         e: *const c_void,
         info: &CVxArgs,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: `info.str_a` is null or a valid C string from `get_opname`.
         let Some(op_name) = (unsafe { cstr_opt(info.str_a) }) else {
             return Ok(ptr::null_mut());
         };
@@ -237,20 +224,17 @@ impl ConvCtx {
         }
         let out = self.node_args(SVX_IN, SVEC_BOOL, &[x])?;
         if !out.is_null() {
-            // SAFETY: `out` is freshly allocated.
             let nr = unsafe { &mut *out };
             nr.set = set_ptr.cast_const();
             nr.flag = !info.flag_a;
         }
         Ok(out)
     }
-
     pub fn func_node(
         &mut self,
         e: *const c_void,
         info: &CVxArgs,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let Some(name) = cstr_opt(info.str_a) else {
                 return Ok(ptr::null_mut());

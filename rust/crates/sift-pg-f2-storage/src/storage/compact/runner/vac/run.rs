@@ -1,15 +1,3 @@
-//! `vac_run_op_try` dispatcher split from `vac_run_api.rs`.
-
-//! `vac_run_op_try` dispatcher and helpers split from `vac_run_api.rs`.
-
-//! Direct C-ABI entrypoints & `vac_run_op_try` dispatcher replacing `src/col/f2/vacuum/run.c` (989 C LOC).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{
     pg_alloc, pg_free, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_top_xact_mcxt,
 };
@@ -24,22 +12,21 @@ use crate::f2::storage::compact::vac_run::{CSiftVacRelocInputs, CSiftVacSweepInp
 use crate::f2::storage::l0::ops::stage::api::sift_stage_flush;
 use crate::host::sift_horizon_vacuum_read_end;
 use crate::host::{sift_mem_release_os, sift_mem_trim_os};
-
 use crate::storage::compact::runner::pg_try::pg_try_void;
-use crate::storage::compact::runner::vac::maint_api::sift_f2_maint_queue_rewrites;
-use crate::storage::compact::runner::vac::maint_api::sift_f2_vac_has_high_cd;
-use crate::storage::compact::runner::vac::maint_api::sift_f2_vac_request_compact;
-use crate::storage::compact::runner::vac::par_api::CSiftMaintWindow;
-use crate::storage::compact::runner::vac::par_api::sift_maint_index_window;
-use crate::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request;
-use crate::storage::compact::runner::vac::req_plan_api::sift_f2_vac_planned_groups;
-
+use crate::storage::compact::runner::vac::maint_api::{
+    sift_f2_maint_queue_rewrites, sift_f2_vac_has_high_cd, sift_f2_vac_request_compact,
+};
+use crate::storage::compact::runner::vac::par_api::{CSiftMaintWindow, sift_maint_index_window};
+use crate::storage::compact::runner::vac::req_plan_api::{
+    sift_f2_maint_request, sift_f2_vac_planned_groups,
+};
 use crate::storage::compact::runner::vac::run_api::*;
-
 use crate::storage::compact::runner::vac::run_clean::*;
-
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_host::SiftError;
 unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
-    // SAFETY: executes one vacuum run primitive inside `pg_try`.
     unsafe {
         let vr = &mut *v;
         let mr = &mut *m;
@@ -56,8 +43,10 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             }
             5 => sift_maint_stage(SIFT_PHASE_WRITE as u32, mr.i0 as u64, mr.i1 as u64),
             6 => {
-                let mut res = CSiftCompactResult::default();
-                let mut eb = sift_abi::SiftErrBuf::default();
+                let (mut res, mut eb) = (
+                    CSiftCompactResult::default(),
+                    sift_abi::SiftErrBuf::default(),
+                );
                 let _ = crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(&mut eb);
                 let g = &*vr.groups.add(mr.i0 as usize);
                 mr.b0 = sift_f2_vac_compact_group(
@@ -139,8 +128,10 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 );
             }
             10 => {
-                let mut res = CSiftCompactResult::default();
-                let mut eb = sift_abi::SiftErrBuf::default();
+                let (mut res, mut eb) = (
+                    CSiftCompactResult::default(),
+                    sift_abi::SiftErrBuf::default(),
+                );
                 let _ = crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(&mut eb);
                 mr.b0 = sift_f2_vac_compact_group(
                     vr.rel,
@@ -487,16 +478,10 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
         }
     }
 }
-
-/// Replaces `sift_w14_run_op` directly in Rust.
-///
-/// # Safety
-/// `ctx` points to a live `RunHostCtx`; `m` is writable.
 pub(crate) unsafe fn vac_run_op_try(
     ctx: *mut c_void,
     op: c_int,
     m: *mut CW14VacOp,
 ) -> Result<(), SiftError> {
-    // SAFETY: dispatches `run_op_inner` inside `pg_try`.
     unsafe { pg_try_void(move || run_op_inner(ctx.cast(), op, m)) }
 }

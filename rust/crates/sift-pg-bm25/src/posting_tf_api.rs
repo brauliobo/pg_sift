@@ -1,14 +1,3 @@
-//! Direct C-ABI entrypoints for posting rewind, bounds, TF decoding, LIST restart seek,
-//! and verification (split from `posting_api.rs`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::posting::tf::CGroupBounds;
-use sift_bm25::posting::tf::CTfPos;
-
 use crate::bitmap_api::{
     cur_next as sift_next, sift_cur_blob, sift_cur_gid_span, sift_cur_gids, sift_cur_tids,
     sift_cur_window,
@@ -38,12 +27,12 @@ use crate::posting_api::{
 use crate::query_api::check_r3;
 use crate::walk_post::{sift_rs_post_bmw128_ub_params, sift_rs_post_bounds_span_plan};
 use crate::{SIFT_GROUP_SHIFT, SIFT_LIST, SiftCur};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::posting::tf::{CGroupBounds, CTfPos};
 use sift_pg_core::bm25::simd::SiftGrp;
-
-/// Computes BMW128 upper-bound score across posting ranks `[rank_lo, rank_hi)` (`sift_post_bmw128_ub`).
-///
-/// # Safety
-/// `c` must be valid.
 pub unsafe fn sift_post_bmw128_ub(
     c: *mut CSiftPostingCursor,
     rank_lo: u32,
@@ -53,7 +42,6 @@ pub unsafe fn sift_post_bmw128_ub(
     avgdl: f32,
     w_scale: f32,
 ) -> f32 {
-    // SAFETY: `c` is valid.
     unsafe {
         if !(*c).stream.is_null() {
             let mut out: f32 = -1.0;
@@ -73,8 +61,7 @@ pub unsafe fn sift_post_bmw128_ub(
             });
             return out;
         }
-        let mut blo: u32 = 0;
-        let mut cnt: u32 = 0;
+        let (mut blo, mut cnt) = (0u32, 0u32);
         let mut k1_1mb: f32 = 0.0;
         let mut k1_b_inv: f32 = 0.0;
         if !sift_rs_post_bmw128_ub_params(
@@ -97,9 +84,7 @@ pub unsafe fn sift_post_bmw128_ub(
         if best > 0.0 { best * (1.0 + 1e-5) } else { 0.0 }
     }
 }
-
 unsafe extern "C" fn list_restart_seek(cur: *mut SiftCur, target: u32) -> *const SiftGrp {
-    // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
     unsafe {
         let c = cursor_from_cur(cur);
         if (*cur).state == 2 {
@@ -109,9 +94,7 @@ unsafe extern "C" fn list_restart_seek(cur: *mut SiftCur, target: u32) -> *const
             return &raw const (*cur).g;
         }
         if (*c).nlist_restart > 0 {
-            let mut off: u64 = 0;
-            let mut prev: u64 = 0;
-            let mut rr: u32 = 0;
+            let (mut off, mut prev, mut rr) = (0u64, 0u64, 0u32);
             let tkey = (u64::from(target) << SIFT_GROUP_SHIFT) << (*cur).u.ls.ob;
             let rc = sift_rs_list_restart_seek(
                 (*c).list_restarts,
@@ -144,14 +127,12 @@ unsafe extern "C" fn list_restart_seek(cur: *mut SiftCur, target: u32) -> *const
         }
     }
 }
-
 unsafe extern "C" fn c_ls_seek_try(
     cur: *mut SiftCur,
     target: u32,
     out: *mut *const SiftGrp,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: swaps `cur->seek` temporarily or calls `c->ls_seek` via `cur_seek_ext_try`.
     unsafe {
         let c = cursor_from_cur(cur);
         let saved = (*cur).seek;
@@ -161,14 +142,11 @@ unsafe extern "C" fn c_ls_seek_try(
         st
     }
 }
-
 unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const SiftGrp {
     let mut g = ptr::null();
-    // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
     unsafe {
         crate::query_api::checked_result(|| {
             let c = cursor_from_cur(cur);
-
             sift_rs_ps_list_seek(
                 (*c).stream,
                 cur,
@@ -182,20 +160,12 @@ unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const 
     };
     g
 }
-
 static EMPTY_LIST: [u8; 3] = [SIFT_LIST as u8, 0, 0];
-
-/// Rewinds `c` to the start of its postings (`sift_post_rewind`).
-///
-/// # Safety
-/// `c` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
-    // SAFETY: initializes `c->cur` according to stream/blob/inline mode.
     unsafe {
         if !(*c).stream.is_null() && sift_rs_ps_is_list((*c).stream) {
-            let mut ob: u8 = 0;
-            let mut w: u32 = 0;
+            let (mut ob, mut w) = (0u8, 0u32);
             sift_rs_ps_rewind_list((*c).stream, &mut ob, &mut w);
             sift_cur_blob(
                 &raw mut (*c).cur,
@@ -245,9 +215,7 @@ pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
         };
     }
 }
-
 unsafe fn fill_uniform_bounds_free(c: &mut CSiftPostingCursor, gids: *mut u32, lo: u32, cnt: u32) {
-    // SAFETY: allocates `CGroupBounds` in `c->mcxt`, fills uniform bounds, and frees optional `gids`.
     unsafe {
         c.nbounds = cnt as c_int;
         let mut braw = ptr::null_mut();
@@ -267,17 +235,11 @@ unsafe fn fill_uniform_bounds_free(c: &mut CSiftPostingCursor, gids: *mut u32, l
         }
     }
 }
-
-/// Returns resident per-group bounds array (or NULL for streamed grouped terms) (`sift_post_bounds`).
-///
-/// # Safety
-/// `c` and `n` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_bounds(
     c: *mut CSiftPostingCursor,
     n: *mut c_int,
 ) -> *const CGroupBounds {
-    // SAFETY: `c` and `n` are valid.
     unsafe {
         pg_post_phase(6);
         if !(*c).stream.is_null() && !sift_rs_ps_is_list((*c).stream) {
@@ -286,8 +248,7 @@ pub unsafe extern "C" fn sift_post_bounds(
         }
         let mut eb = SiftErrBuf::zeroed();
         if (*c).bounds.is_null() && !(*c).stream.is_null() {
-            let mut cap: u32 = 0;
-            let mut ng: u32 = 0;
+            let (mut cap, mut ng) = (0u32, 0u32);
             let mut gids: *mut u32 = ptr::null_mut();
             sift_post_rewind(c);
             loop {
@@ -319,8 +280,7 @@ pub unsafe extern "C" fn sift_post_bounds(
             return (*c).bounds;
         }
         if (*c).bounds.is_null() && !(*c).gs.is_null() {
-            let mut handle = ptr::null_mut();
-            let mut obj = ptr::null_mut();
+            let (mut handle, mut obj) = (ptr::null_mut(), ptr::null_mut());
             let bytes = ((*c).ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
             let kept = !(*c).sr.is_null() && !(*c).uncached && (*c).ng >= BOUNDS_CACHE_MIN_NG;
             if kept {
@@ -358,9 +318,7 @@ pub unsafe extern "C" fn sift_post_bounds(
             }
             (*c).nbounds = (*c).ng as c_int;
         } else if (*c).bounds.is_null() {
-            let mut lo: u32 = 0;
-            let mut hi: u32 = 0;
-            let mut cnt: usize = 0;
+            let (mut lo, mut hi, mut cnt) = (0u32, 0u32, 0usize);
             sift_post_rewind(c);
             if !(*c).blob.is_null() && (*c).info.df > SIFT_SPAN_MIN_DF {
                 sift_cur_gid_span(&raw mut (*c).cur, &mut lo, &mut hi);
@@ -383,13 +341,7 @@ pub unsafe extern "C" fn sift_post_bounds(
         (*c).bounds
     }
 }
-
-/// Returns whether all postings in the current group have tf == 1 (`sift_post_group_all_tf1`).
-///
-/// # Safety
-/// `c` must be valid.
 pub unsafe fn sift_post_group_all_tf1(c: *mut CSiftPostingCursor) -> bool {
-    // SAFETY: `c` is valid.
     unsafe {
         if ((*c).info.flags & SIFT_TERM_INLINE) != 0 {
             return false;
@@ -408,11 +360,8 @@ pub unsafe fn sift_post_group_all_tf1(c: *mut CSiftPostingCursor) -> bool {
             && ((*(*c).gs.add((*c).cur.u.gr.i as usize)).flags & SIFT_GS_ALL_TF1) != 0
     }
 }
-
 /* ---- TF decoding & verification (`bm25/posting/tf.h`) ---- */
-
 unsafe fn list_tf_seek(c: *const CSiftPostingCursor, r: u32) -> CTfPos {
-    // SAFETY: `c` is valid.
     unsafe {
         let mut pos = (*c).next;
         if !sift_rs_tf_list_seek(
@@ -431,9 +380,7 @@ unsafe fn list_tf_seek(c: *const CSiftPostingCursor, r: u32) -> CTfPos {
         pos
     }
 }
-
 unsafe fn tf_check_bounds(c: *const CSiftPostingCursor, pos: CTfPos, n: u32) {
-    // SAFETY: `c` is valid; `esc` points into `blob[..bloblen]`.
     unsafe {
         let elen = (*c).blob.add((*c).bloblen).offset_from((*c).esc) as u64;
         let rc = sift_rs_tf_check_bounds((*c).l1, (*c).nib, (*c).info.nnib, elen, pos, n);
@@ -452,7 +399,6 @@ unsafe fn tf_check_bounds(c: *const CSiftPostingCursor, pos: CTfPos, n: u32) {
         }
     }
 }
-
 unsafe fn post_tf_fast(
     c: *mut CSiftPostingCursor,
     g: &SiftGrp,
@@ -462,7 +408,6 @@ unsafe fn post_tf_fast(
     tf: *mut u8,
     is_block: bool,
 ) -> bool {
-    // SAFETY: `c`, `g`, and `tf[..cnt]` are valid.
     unsafe {
         if ((*c).info.flags & SIFT_TERM_INLINE) != 0 {
             ptr::copy_nonoverlapping(
@@ -500,7 +445,6 @@ unsafe fn post_tf_fast(
         false
     }
 }
-
 unsafe fn decode_tf_and_note(
     c: *const CSiftPostingCursor,
     pos: &mut CTfPos,
@@ -508,7 +452,6 @@ unsafe fn decode_tf_and_note(
     stat_kind: c_int,
     tf: *mut u8,
 ) {
-    // SAFETY: validates TF stream bounds, records stats, and invokes SIMD TF decode kernel.
     unsafe {
         tf_check_bounds(c, *pos, cnt);
         pg_post_stat(stat_kind, 1);
@@ -524,14 +467,8 @@ unsafe fn decode_tf_and_note(
         );
     }
 }
-
-/// Decodes TFs for the entire current group into `tf` (`sift_post_group_tf`).
-///
-/// # Safety
-/// `c` and `tf` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor, tf: *mut u8) {
-    // SAFETY: `c` and `tf` are valid.
     unsafe {
         let g = &raw const (*c).cur.g;
         let n = if (*g).n != 0 {
@@ -556,11 +493,6 @@ pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor, tf: *mut
         (*c).next = pos;
     }
 }
-
-/// Decodes TFs for a sub-block `[blk_rank .. blk_rank + blk_cnt)` (`sift_post_block_tf`).
-///
-/// # Safety
-/// `c` and `tf` must be valid.
 pub(crate) unsafe extern "C" fn sift_post_block_tf(
     c: *mut CSiftPostingCursor,
     blk_rank: u32,
@@ -570,7 +502,6 @@ pub(crate) unsafe extern "C" fn sift_post_block_tf(
     if blk_cnt == 0 {
         return;
     }
-    // SAFETY: `c` and `tf` are valid.
     unsafe {
         let g = &raw const (*c).cur.g;
         let n = if (*g).n != 0 {
@@ -617,14 +548,8 @@ pub(crate) unsafe extern "C" fn sift_post_block_tf(
         }
     }
 }
-
-/// Verifies resident posting blob and sidecars (`sift_post_check`).
-///
-/// # Safety
-/// `c` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
-    // SAFETY: `c` is valid.
     unsafe {
         if !sift_rs_post_check_mem(
             &raw const (*c).info,
@@ -647,13 +572,10 @@ pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pos_cursor_poslen(c: *const CSiftPostingCursor) -> u64 {
-    // SAFETY: `c` is valid.
     unsafe { (*c).poslen }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pos_cursor_view(
@@ -669,7 +591,6 @@ pub(crate) unsafe fn pos_cursor_view(
     cache_slot: *mut *mut *mut RsPosCache,
     mcxt: &mut *mut sift_abi::HostMemCtx,
 ) {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         *post_off = (*c).info.post_off;
         *poslen = (*c).poslen;

@@ -1,5 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/granule/part/{read,read_tids,write,write_stream,join}.c`.
-
 pub use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 pub mod join;
 pub mod read;
@@ -8,51 +6,41 @@ pub mod read_tids;
 pub mod write;
 pub mod write_abi;
 pub mod write_stream;
-
-pub use join::*;
-pub use read::*;
-pub(crate) use read_exports::*;
-pub use write::*;
-pub use write_stream::*;
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+pub use crate::f2::consts::SEC_ZONES;
+pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
 use crate::f2::storage::abi::base::CGranuleDesc;
+pub use crate::f2::storage::abi::consts::{
+    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS,
+    SEC_VARIANT_EXC, SEC_VERS,
+};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
+};
 use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::vers_codec::{sift_vers_v2_decode_slice, sift_vers_v2_validate_hdr};
 use crate::f2::storage::part::base::read::{
     sift_r3_part_read_bytes, sift_r3_part_read_ranges, sift_r3_part_read_section_kept,
 };
-
-pub use crate::f2::consts::SEC_ZONES;
-pub use crate::f2::storage::abi::consts::{
-    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS,
-    SEC_VARIANT_EXC, SEC_VERS,
-};
-
-pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
-pub use crate::f2::storage::abi::consts::{
-    SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
-};
+use core::ffi::{c_char, c_int, c_void};
+pub use join::*;
+pub use read::*;
+pub(crate) use read_exports::*;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+pub use write::*;
+pub use write_stream::*;
 pub const MIN_ZSTD_DICTIONARY_BYTES: u64 =
     sift_pg_base::abi::consts_shared::SIFT_ZSTD_DICT_MIN_BYTES as u64;
 #[allow(unused_imports)]
 pub use crate::f2::consts::GRANULE_FRAME_ROWS;
 pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_FRAMED;
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_SINGLE_XACT;
-pub use crate::f2::storage::abi::consts::SIFT_IOS_SELECTIVE;
-pub use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
-pub use sift_pg_col::host::types::part::{CLazyGranule, CPartDict, CPartDicts, SIFT_IOS_FULL_SEQ};
-
-pub use crate::f2::storage::codec::p1::CDictsEntry;
-
 pub use crate::f2::storage::abi::base::CRowVer;
-
+pub use crate::f2::storage::abi::consts::{
+    SIFT_ENC_FRAMED, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_IOS_SELECTIVE,
+    SIFT_PART_F24_COMPACT_VERS,
+};
+pub use crate::f2::storage::codec::p1::CDictsEntry;
+pub use sift_pg_col::host::types::part::{CLazyGranule, CPartDict, CPartDicts, SIFT_IOS_FULL_SEQ};
 /// C-ABI mirror of `SiftTStrideHeader` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -60,9 +48,7 @@ pub struct CTStrideHeader {
     pub ngranules: u32,
     pub total_strides: u32,
 }
-
 pub use crate::f2::storage::build::proj_scan::CTimeStride;
-
 /// C-ABI mirror of `SiftChunkFrameHdr` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -70,7 +56,6 @@ pub struct CChunkFrameHdr {
     pub nframes: u32,
     pub frame_rows: u32,
 }
-
 /// C-ABI mirror of `SiftVersV2Hdr` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -82,8 +67,6 @@ pub struct CVersV2Hdr {
     pub palette_n: u32,
     pub pad2: u32,
 }
-
-/// Per-part auxiliary cache stored in `part->aux` (allocated in `part`'s MemoryContext).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPartAux {
@@ -102,7 +85,6 @@ pub struct CPartAux {
     pub tstride_data: u64,
     pub tid_end: *mut u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CDictsEntry>() == 24);
 const _: () = assert!(core::mem::size_of::<CPartDict>() == 40);
 const _: () = assert!(core::mem::size_of::<CPartDicts>() == 24);
@@ -112,101 +94,80 @@ const _: () = assert!(core::mem::size_of::<CTStrideHeader>() == 8);
 const _: () = assert!(core::mem::size_of::<CTimeStride>() == 16);
 const _: () = assert!(core::mem::size_of::<CChunkFrameHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CVersV2Hdr>() == 16);
-
 #[inline]
 pub fn part_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(12).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn part_ncols(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(30).cast::<u16>() }
 }
 #[inline]
 pub(crate) fn part_ngranules(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(48).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn part_fmt21_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(100).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn part_pin(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(104).cast::<*mut c_void>() }
 }
 #[inline]
 pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(176).cast::<*const c_void>() }
 }
 #[inline]
 pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(184).cast::<*const c_void>() }
 }
 #[inline]
 pub(crate) fn part_dicts_slot(
     p: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut *mut CPartDicts {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { p.cast_mut().byte_add(192).cast() }
 }
 #[inline]
 pub(crate) fn part_aux_slot(p: *const sift_pg_col::host::types::CSiftPart) -> *mut *mut CPartAux {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { p.cast_mut().byte_add(216).cast() }
 }
 #[inline]
 pub(crate) fn part_granule_hdrlen(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     16 + (part_ncols(p) as u32 + 1) * 16
 }
-
 #[inline]
 pub(crate) fn gd_data_off(gd: *const CGranuleDesc) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *gd.cast::<u64>() }
 }
 #[inline]
 pub(crate) fn gd_data_len(gd: *const CGranuleDesc) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *gd.byte_add(8).cast::<u32>() }
 }
 #[inline]
 pub fn gd_nrows(gd: *const CGranuleDesc) -> u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *gd.byte_add(12).cast::<u16>() }
 }
 #[inline]
 pub(crate) fn gd_flags(gd: *const CGranuleDesc) -> u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *gd.byte_add(14).cast::<u16>() }
 }
 #[inline]
 pub(crate) fn gd_single_cmin(gd: *const CGranuleDesc) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *gd.byte_add(20).cast::<u32>() }
 }
 #[inline]
 pub(crate) fn gd_min_xid(gd: *const CGranuleDesc) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *gd.byte_add(24).cast::<u64>() }
 }
-
 #[inline]
 pub(crate) fn sec_off(s: *const c_void) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *s.byte_add(8).cast::<u64>() }
 }
 #[inline]
 pub fn sec_len(s: *const c_void) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *s.byte_add(16).cast::<u64>() }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_cc_strs_bytes_try(
     blob: *const u8,
@@ -216,7 +177,6 @@ pub(crate) unsafe fn sift_r3_gp_cc_strs_bytes_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut total = 0u32;
-    // SAFETY: forwards directly to Rust `sift_rs_cc_strs_bytes`.
     let st = unsafe {
         crate::guard::run_ffi(err, || {
             sift_rs_cc_strs_bytes(blob, blen as usize, nstr, &mut total)
@@ -237,7 +197,6 @@ pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
     cap: usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_rs_cc_decode_strs_into`.
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_rs_cc_decode_strs_into(
@@ -260,7 +219,6 @@ pub(crate) unsafe fn sift_r3_gp_part_read_bytes_try(
     len: u64,
     dst: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_r3_part_read_bytes`.
     unsafe { sift_r3_part_read_bytes(rel, part, off, len, dst) }
 }
 #[inline]
@@ -273,7 +231,6 @@ pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
     mode: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_part_read_ranges`.
     unsafe { sift_r3_part_read_ranges(rel, part, ranges, n, dst.cast(), mode, err) }
 }
 #[inline]
@@ -286,7 +243,6 @@ pub(crate) unsafe fn sift_r3_gp_part_read_sec_kept_try(
     cx: *mut sift_abi::HostMemCtx,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: forwards directly to Rust `sift_r3_part_read_section_kept`.
     unsafe { sift_r3_part_read_section_kept(rel, part, sec.cast(), off, len, cx, out) }
 }
 #[inline]
@@ -296,7 +252,6 @@ pub(crate) unsafe fn sift_r3_gp_vers_v2_validate_hdr(
     total_rows: u64,
     out: *mut CVersV2Hdr,
 ) -> *const c_char {
-    // SAFETY: forwards directly to Rust `sift_vers_v2_validate_hdr`.
     unsafe { sift_vers_v2_validate_hdr(buf.cast(), sec_len, total_rows, out.cast()) }
 }
 #[inline]
@@ -313,7 +268,6 @@ pub(crate) unsafe fn sift_r3_gp_vers_v2_decode_slice(
     nrows: u16,
     out: *mut CRowVer,
 ) -> bool {
-    // SAFETY: forwards directly to Rust `sift_vers_v2_decode_slice`.
     unsafe {
         sift_vers_v2_decode_slice(
             pal.cast(),
@@ -326,7 +280,6 @@ pub(crate) unsafe fn sift_r3_gp_vers_v2_decode_slice(
         )
     }
 }
-
 pub use crate::host::{
     sift_r3_gp_cache_stats_dict, sift_r3_gp_chunk_context, sift_r3_gp_count_gdir_load,
     sift_r3_gp_fsst_read_table, sift_r3_gp_phase_visit, sift_r3_gp_visit_read_ranges_try,

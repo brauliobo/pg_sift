@@ -1,16 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/evict.c`.
-//!
-//! Keeps scope summary build accumulators within their memory budget:
-//! key accounting, open L1 node eviction, L2 month/day spilling & unspilling,
-//! member folding, excluded-row accumulation, and L1 compact row-buffer
-//! materialization.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     KeyAccC, KeyExclAccC, NodeRecC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_L1_ROWBUF_FOLD_SMALL,
@@ -51,10 +38,12 @@ use crate::f2::cube::pool::{
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc, set_err};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod fold;
 pub(crate) mod unspill;
-
 pub use fold::{
     sift_rs_f2a_sbld_cut_excl_rows, sift_rs_f2a_sbld_fold_gran_cube, sift_rs_f2a_sbld_fold_members,
     sift_rs_f2a_sbld_free_member_folds,
@@ -64,27 +53,24 @@ pub use unspill::{
     sift_rs_f2a_sbld_evict_if_over, sift_rs_f2a_sbld_measure, sift_rs_f2a_sbld_over_budget,
     sift_rs_f2a_sbld_room, sift_rs_f2a_sbld_unspill,
 };
-
 #[inline]
 pub(crate) fn strinfo_init(s: &mut StringInfoDataC) {
-    // SAFETY: allocates initial 1024-byte buffer in `CurrentMemoryContext`.
-    let d = unsafe { palloc(1024, false) }.cast::<c_char>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *d = 0 };
-    *s = StringInfoDataC {
-        data: d,
-        len: 0,
-        maxlen: 1024,
-        cursor: 0,
-    };
+    unsafe {
+        let d = palloc(1024, false).cast::<c_char>();
+        *d = 0;
+        *s = StringInfoDataC {
+            data: d,
+            len: 0,
+            maxlen: 1024,
+            cursor: 0,
+        };
+    }
 }
-
 #[inline]
 pub(crate) unsafe fn strinfo_append(s: *mut StringInfoDataC, src: *const c_void, len: usize) {
     if len == 0 {
         return;
     }
-    // SAFETY: grows `StringInfoDataC` in `CurrentMemoryContext` as needed.
     unsafe {
         let sr = &mut *s;
         let need = (sr.len as usize) + len + 1;
@@ -105,12 +91,9 @@ pub(crate) unsafe fn strinfo_append(s: *mut StringInfoDataC, src: *const c_void,
         *sr.data.add(sr.len as usize) = 0;
     }
 }
-
 use sift_abi::format::SIFT_GRANULE_ROWS;
 pub(crate) use sift_abi::pg::BLCKSZ;
 const SPILL_HEAD_BYTES: usize = 5 * 5 + 10;
-
-// Indices into `SiftBuildViewC.stats_core` (16 contiguous `u64` fields).
 pub(crate) const CUBE_GRANULES: usize = 0;
 pub(crate) const ST_SKIPPED: usize = 1;
 pub(crate) const ST_PURE: usize = 2;
@@ -125,24 +108,19 @@ pub(crate) const ST_PEAK_LIVE: usize = 12;
 pub(crate) const ST_RUNS: usize = 13;
 pub(crate) const ST_BETWEEN_GRANULES: usize = 14;
 pub(crate) const ST_SPLIT_GRANULES: usize = 15;
-
 pub(crate) use crate::f2::cube::abi::direct_orch::get_bld_view as bld_view;
-
 #[inline]
 pub(crate) fn bld_spec(v: &SiftBuildViewC) -> SiftBuildSpecSnapC {
     let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
-    // SAFETY: `v.spec_ptr` points to a valid `SiftScopeBuildSpec`.
     unsafe {
         sift_f2a_bld_spec_snap(v.spec_ptr.cast(), sp.as_mut_ptr());
         sp.assume_init()
     }
 }
-
 #[inline]
 pub(crate) const fn sbld_l1_meas_only(sp: &SiftBuildSpecSnapC) -> bool {
     (sp.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && !sp.l1_full_shape
 }
-
 #[inline]
 pub(crate) fn sbld_meas_only_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
     SiftScopeShapeC {
@@ -153,7 +131,6 @@ pub(crate) fn sbld_meas_only_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
         ..SiftScopeShapeC::default()
     }
 }
-
 #[inline]
 pub(crate) fn sbld_l1_shape(sp: &SiftBuildSpecSnapC) -> SiftScopeShapeC {
     if sbld_l1_meas_only(sp) {
@@ -162,29 +139,23 @@ pub(crate) fn sbld_l1_shape(sp: &SiftBuildSpecSnapC) -> SiftScopeShapeC {
         sp.shape
     }
 }
-
 #[inline]
 pub(crate) fn sbld_track_pcontrib(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> bool {
-    // SAFETY: `v.multi_part_ids` is valid.
     let multi = unsafe { *v.multi_part_ids };
     multi && (sp.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && shape_needs_pcontrib(&sp.shape)
 }
-
 #[inline]
 pub(crate) unsafe fn sbld_hard_cap(
     b: *const crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let budget = *v.budget;
         if !sp.has_envelope {
             return budget;
         }
-        let mut env_used = 0usize;
-        let mut env_budget = 0usize;
-        let mut env_soft = 0usize;
+        let (mut env_used, mut env_budget, mut env_soft) = (0usize, 0usize, 0usize);
         if !sift_f2a_bld_env_info(b, &mut env_used, &mut env_budget, &mut env_soft) {
             return budget;
         }
@@ -192,12 +163,10 @@ pub(crate) unsafe fn sbld_hard_cap(
         budget.min(env_cap + env_budget.saturating_sub(env_soft) / 2)
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sbld_excl_free(e: &mut *mut KeyExclAccC) {
     let p = *e;
     if !p.is_null() {
-        // SAFETY: frees cube/month/day tables and `KeyExclAcc`.
         unsafe {
             crate::f2::cube::free_excl_tables(
                 &mut (*p).all,
@@ -210,7 +179,6 @@ pub(crate) unsafe fn sbld_excl_free(e: &mut *mut KeyExclAccC) {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sbld_node_at(
     nodes: *const SiftScopeSectionC,
@@ -219,7 +187,6 @@ pub(crate) unsafe fn sbld_node_at(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sz = size_of::<NodeRecC>() as u64;
-    // SAFETY: reads `NodeRec` at `idx` from `nodes`.
     unsafe {
         sift_f2a_bytes_read(
             nodes,
@@ -230,7 +197,6 @@ pub(crate) unsafe fn sbld_node_at(
         )
     }
 }
-
 #[inline]
 pub(crate) fn put_varint(buf: &mut [u8], pos: &mut usize, mut v: u64) {
     while v >= 0x80 {
@@ -241,13 +207,11 @@ pub(crate) fn put_varint(buf: &mut [u8], pos: &mut usize, mut v: u64) {
     buf[*pos] = v as u8;
     *pos += 1;
 }
-
 pub(crate) struct WireSlice<'a> {
     pub data: &'a [u8],
     pub pos: usize,
     pub bad: bool,
 }
-
 impl<'a> WireSlice<'a> {
     #[inline]
     pub fn new(data: &'a [u8]) -> Self {
@@ -257,7 +221,6 @@ impl<'a> WireSlice<'a> {
             bad: false,
         }
     }
-
     #[inline]
     pub fn get_var(&mut self) -> u64 {
         let mut out = 0u64;
@@ -280,7 +243,6 @@ impl<'a> WireSlice<'a> {
         self.bad = true;
         0
     }
-
     #[inline]
     pub fn get_bytes(&mut self, dst: &mut [u8]) {
         if self.pos + dst.len() > self.data.len() {
@@ -292,13 +254,9 @@ impl<'a> WireSlice<'a> {
         self.pos += dst.len();
     }
 }
-
 pub(crate) use crate::host::unzigzag as wire_unzig;
-
 /* ---- Accounting ---- */
-
 fn ring_bytes(v: &SiftBuildViewC, k: &KeyAccC) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nrings = (*v.nrings) as usize;
         let mut n = nrings * size_of::<SiftTopKHeapC>();
@@ -315,39 +273,27 @@ fn ring_bytes(v: &SiftBuildViewC, k: &KeyAccC) -> usize {
         n
     }
 }
-
 unsafe fn excl_base_bytes(e: *const KeyExclAccC) -> usize {
     if e.is_null() {
         return 0;
     }
-    // SAFETY: `e` is non-null.
     size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>()
         + unsafe { sift_scube_bytes(&(*e).all) }
 }
-
 unsafe fn excl_l2m_bytes(e: *const KeyExclAccC) -> usize {
     if e.is_null() {
         return 0;
     }
-    // SAFETY: `e` is non-null.
     unsafe { sift_smonth_bytes(&(*e).months) + sift_sday_bytes(&(*e).days) }
 }
-
 unsafe fn excl_acc_bytes(e: *const KeyExclAccC) -> usize {
-    // SAFETY: `e` is valid or null.
     unsafe { excl_base_bytes(e) + excl_l2m_bytes(e) }
 }
-
-/// FFI entrypoint for `sift_sbld_account`.
-///
-/// # Safety
-/// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_account(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, kr) = (bld_view(b), &mut *k);
         let (base, open, l2m) = {
@@ -365,7 +311,6 @@ pub unsafe fn sift_rs_f2a_sbld_account(
                 + excl_l2m_bytes(kr.excl);
             (base, open, l2m)
         };
-
         *v.live = (*v.live + base + open + l2m)
             .wrapping_sub(kr.est_base)
             .wrapping_sub(kr.est_open)
@@ -395,13 +340,10 @@ pub unsafe fn sift_rs_f2a_sbld_account(
         } else {
             sift_mheap_remove(v.l2m_heap, kr.idx);
         }
-
         SiftStatus::Ok
     }
 }
-
 /* ---- Spill & Unspill ---- */
-
 #[derive(Copy, Clone, Default)]
 struct SpillHead {
     prev_file: i32,
@@ -411,7 +353,6 @@ struct SpillHead {
     raw_bytes: u32,
     comp_bytes: u32,
 }
-
 fn spill_codec() -> i32 {
     if sift_f2a_bld_colz_available(i32::from(SIFT_CC_ALG_ZSTD)) {
         i32::from(SIFT_CC_ALG_ZSTD)
@@ -419,7 +360,6 @@ fn spill_codec() -> i32 {
         i32::from(SIFT_CC_ALG_LZ4)
     }
 }
-
 unsafe fn spill_head_write(
     pool: *mut crate::f2::cube::abi::SiftScopePoolC,
     h: &SpillHead,
@@ -440,10 +380,8 @@ unsafe fn spill_head_write(
     put_varint(&mut buf, &mut pos, u64::from(h.comp_bytes));
     buf[0] = (pos - 1) as u8;
     *len_out = pos;
-    // SAFETY: appends encoded header to `pool`.
     unsafe { sift_rs_f2a_scpool_append(pool, buf.as_ptr().cast::<c_void>(), pos as u64, err) }
 }
-
 unsafe fn spill_head_read(
     pool: *mut crate::f2::cube::abi::SiftScopePoolC,
     pos: u64,
@@ -451,54 +389,54 @@ unsafe fn spill_head_read(
     next_pos: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut len = 0u8;
-    // SAFETY: reads 1-byte header length.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scpool_read(pool, pos, 1, ptr::from_mut(&mut len).cast::<c_void>(), err)
-    });
-    if usize::from(len) > SPILL_HEAD_BYTES {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope summary: invalid spill header length",
-        );
-    }
-    let mut buf = [0u8; SPILL_HEAD_BYTES];
-    // SAFETY: reads `len` header bytes.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scpool_read(
+    unsafe {
+        let mut len = 0u8;
+        crate::try_status!(sift_rs_f2a_scpool_read(
+            pool,
+            pos,
+            1,
+            ptr::from_mut(&mut len).cast::<c_void>(),
+            err
+        ));
+        if usize::from(len) > SPILL_HEAD_BYTES {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope summary: invalid spill header length",
+            );
+        }
+        let mut buf = [0u8; SPILL_HEAD_BYTES];
+        crate::try_status!(sift_rs_f2a_scpool_read(
             pool,
             pos + 1,
             u64::from(len),
             buf.as_mut_ptr().cast::<c_void>(),
             err,
-        )
-    });
-    let mut c = WireSlice::new(&buf[..usize::from(len)]);
-    h.prev_file = (c.get_var() as i64 - 1) as i32;
-    h.prev_off = c.get_var() as i64;
-    h.nmonths = c.get_var() as u32;
-    h.nexcl_months = c.get_var() as u32;
-    h.raw_bytes = c.get_var() as u32;
-    h.comp_bytes = c.get_var() as u32;
-    if c.bad || c.pos != c.data.len() {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope summary: damaged spill header",
-        );
+        ));
+        let mut c = WireSlice::new(&buf[..usize::from(len)]);
+        h.prev_file = (c.get_var() as i64 - 1) as i32;
+        h.prev_off = c.get_var() as i64;
+        h.nmonths = c.get_var() as u32;
+        h.nexcl_months = c.get_var() as u32;
+        h.raw_bytes = c.get_var() as u32;
+        h.comp_bytes = c.get_var() as u32;
+        if c.bad || c.pos != c.data.len() {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope summary: damaged spill header",
+            );
+        }
+        *next_pos = pos + 1 + u64::from(len);
+        SiftStatus::Ok
     }
-    *next_pos = pos + 1 + u64::from(len);
-    SiftStatus::Ok
 }
-
 unsafe fn unspill_months(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spills_open, kr) = (*v.spills_open, &mut *k);
         if !spills_open || kr.spill_file < 0 {
@@ -508,8 +446,7 @@ unsafe fn unspill_months(
                 "scope summary: could not seek the spill pool",
             );
         }
-        let mut h = SpillHead::default();
-        let mut pos = 0u64;
+        let (mut h, mut pos) = (SpillHead::default(), 0u64);
         crate::try_status!(spill_head_read(
             v.spills,
             kr.spill_off as u64,
@@ -621,7 +558,6 @@ unsafe fn unspill_months(
         SiftStatus::Ok
     }
 }
-
 unsafe fn read_spill_subblock(
     sec: *const SiftScopeSectionC,
     off: u64,
@@ -630,7 +566,6 @@ unsafe fn read_spill_subblock(
     err: *mut SiftErrBuf,
     decode: impl FnOnce(*const c_char, &mut bool) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if len == 0 {
             return SiftStatus::Ok;
@@ -649,7 +584,6 @@ unsafe fn read_spill_subblock(
         SiftStatus::Ok
     }
 }
-
 unsafe fn read_spill_node_days(
     sec: *const SiftScopeSectionC,
     nd: &NodeRecC,
@@ -657,7 +591,6 @@ unsafe fn read_spill_node_days(
     excl_days: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &nd.d;
         crate::try_status!(read_spill_subblock(
@@ -668,7 +601,6 @@ unsafe fn read_spill_node_days(
             err,
             |bytes, ok| sift_rs_f2a_l1_days_read(bytes, d.day_len, days, ok, err),
         ));
-
         read_spill_subblock(
             sec,
             nd.block_off + u64::from(d.excl_off),

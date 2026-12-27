@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanS1Hooks;
-
 pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     #[cfg(feature = "host-pg")]
     sift_agg_clause_bind: crate::agg::plan::s1::exports::sift_agg_clause_bind,

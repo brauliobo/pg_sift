@@ -1,10 +1,6 @@
-//! Submodule `map_each` split from `scope_lookup_map_rt`.
-
 use super::*;
 pub use crate::plan::scope::keys_cube::mm_test;
-
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
-
 #[allow(clippy::too_many_arguments)]
 pub fn fn_rel_path(
     root: *mut sift_abi::HostPlannerInfo,
@@ -93,7 +89,6 @@ pub fn fn_rel_path(
     }
     Ok(true)
 }
-
 pub fn mentions_rel(n: u64, relid: u32) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -110,7 +105,6 @@ pub fn mentions_rel(n: u64, relid: u32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn fn_rel_isolated(
     root: *mut sift_abi::HostPlannerInfo,
     map_rel: *const c_void,
@@ -144,7 +138,6 @@ pub fn fn_rel_isolated(
     }
     Ok(true)
 }
-
 pub fn map_each_setup(
     root: *mut sift_abi::HostPlannerInfo,
     semi: *const CSiftScopeSemi,
@@ -152,59 +145,58 @@ pub fn map_each_setup(
     period_rel_out: &mut *mut c_void,
     rtis_out: &mut Vec<i32>,
 ) -> Result<bool, SiftError> {
-    let (rels, folded) = unsafe { (p2u((*semi).rels), (*semi).folded) };
-    if bms_count(rels)? < 3 {
-        return Ok(false);
-    }
-    let (mut map_rel, mut period_rel): (*mut c_void, *mut c_void) =
-        (ptr::null_mut(), ptr::null_mut());
-    let mut r = bms_next(rels, -1)?;
-    while r >= 0 {
-        let rel = u2p::<c_void>(rel_at(p2u(root), r)?);
-        if unsafe {
-            sift_agg_scope_map_rel_fn(
+    unsafe {
+        let (rels, folded) = (p2u((*semi).rels), (*semi).folded);
+        if bms_count(rels)? < 3 {
+            return Ok(false);
+        }
+        let (mut map_rel, mut period_rel): (*mut c_void, *mut c_void) =
+            (ptr::null_mut(), ptr::null_mut());
+        let mut r = bms_next(rels, -1)?;
+        while r >= 0 {
+            let rel = u2p::<c_void>(rel_at(p2u(root), r)?);
+            if sift_agg_scope_map_rel_fn(
                 root,
                 rel,
                 ptr::null(),
                 false,
                 ptr::null_mut(),
                 ptr::null_mut(),
-            )
-        } {
-            if !map_rel.is_null() {
-                return Ok(false);
+            ) {
+                if !map_rel.is_null() {
+                    return Ok(false);
+                }
+                map_rel = rel;
+            } else if !rel.is_null() && period_rel_rows(root, rel)? != 0 {
+                let p0 = pg(10, p2u(rel), 0, 0)?;
+                if !period_rel.is_null() || p0[1] != 0 || p0[3] != 0 || p0[2] != 0 {
+                    return Ok(false);
+                }
+                period_rel = rel;
             }
-            map_rel = rel;
-        } else if !rel.is_null() && period_rel_rows(root, rel)? != 0 {
-            let p0 = pg(10, p2u(rel), 0, 0)?;
-            if !period_rel.is_null() || p0[1] != 0 || p0[3] != 0 || p0[2] != 0 {
-                return Ok(false);
-            }
-            period_rel = rel;
+            r = bms_next(rels, r)?;
         }
-        r = bms_next(rels, r)?;
+        if map_rel.is_null() || !fn_rel_isolated(root, map_rel, rels)? {
+            return Ok(false);
+        }
+        let mut no_mp = bms_del(bms_copy(rels)?, pg(10, p2u(map_rel), 0, 0)?[0] as i32)?;
+        if !period_rel.is_null() {
+            no_mp = bms_del(no_mp, pg(10, p2u(period_rel), 0, 0)?[0] as i32)?;
+        }
+        let nm = bms_count(no_mp)?;
+        let jlen = pg(10, p2u(root), 0, 2)?[0] as i32;
+        if nm < 2
+            || (!period_rel.is_null() && (nm != 2 || outer_join(root)?))
+            || jlen >= nm + i32::from(folded != 0)
+        {
+            return Ok(false);
+        }
+        *rtis_out = collect_rtis(no_mp)?;
+        *map_rel_out = map_rel;
+        *period_rel_out = period_rel;
+        Ok(true)
     }
-    if map_rel.is_null() || !fn_rel_isolated(root, map_rel, rels)? {
-        return Ok(false);
-    }
-    let mut no_mp = bms_del(bms_copy(rels)?, pg(10, p2u(map_rel), 0, 0)?[0] as i32)?;
-    if !period_rel.is_null() {
-        no_mp = bms_del(no_mp, pg(10, p2u(period_rel), 0, 0)?[0] as i32)?;
-    }
-    let nm = bms_count(no_mp)?;
-    let jlen = pg(10, p2u(root), 0, 2)?[0] as i32;
-    if nm < 2
-        || (!period_rel.is_null() && (nm != 2 || outer_join(root)?))
-        || jlen >= nm + i32::from(folded != 0)
-    {
-        return Ok(false);
-    }
-    *rtis_out = collect_rtis(no_mp)?;
-    *map_rel_out = map_rel;
-    *period_rel_out = period_rel;
-    Ok(true)
 }
-
 pub fn map_fact_ji_check(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
@@ -240,7 +232,6 @@ pub fn map_fact_ji_check(
     };
     Ok(map_each_fact_joininfo_ok(&pool, f_id, p_id, pr_id, &jis))
 }
-
 pub fn map_key_walk(
     n: u64,
     map_relid: u32,
@@ -357,7 +348,6 @@ pub fn map_key_walk(
     }
     Ok(false)
 }
-
 pub fn map_key_safe(
     p: *const CScopePlan,
     n: *mut c_void,
@@ -365,7 +355,6 @@ pub fn map_key_safe(
 ) -> Result<bool, SiftError> {
     let nd = p2u(n);
     let t = tag(nd)?;
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     if nd == 0
         || matches!(t, 28 | 29 | 11 | 49)
@@ -381,7 +370,6 @@ pub fn map_key_safe(
     let bad = map_key_walk(nd, m_id, &mut depth, &mut saw_var)?;
     Ok(!bad && (!require_var || saw_var))
 }
-
 pub fn eval_map_key_expr(
     map_relid: u32,
     key_ptr: *const c_char,
@@ -397,111 +385,109 @@ pub fn eval_map_key_expr(
     )?[0];
     eval_const_node(sub, expr)
 }
-
 pub fn expected_path(
     p: *const CScopePlan,
     att: i32,
     path: u64,
     suffix: &str,
 ) -> Result<Option<String>, SiftError> {
-    let ncols = cat(5, p2u(p), 0, 1, &[0, 0, 0, 0, 0, 0, 0, 1])?[0] as i32;
-    if ncols <= 0 {
-        return Ok(None);
-    }
-    let mut col_name: Option<String> = None;
-    for c in 0..ncols {
-        let ci = cat(5, p2u(p), 0, 1, &[c as u64, 0, 0, 0, 0, 0, 0, 1])?;
-        if (ci[1] as u16 as i16 as i32) == att {
-            let np = cat(5, p2u(p), 1, 1, &[c as u64, 0, 0, 0, 0, 0, 0, 1])?[0];
-            if np != 0 {
-                col_name =
-                    Some(unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(np)) }.to_owned());
-                break;
+    unsafe {
+        let ncols = cat(5, p2u(p), 0, 1, &[0, 0, 0, 0, 0, 0, 0, 1])?[0] as i32;
+        if ncols <= 0 {
+            return Ok(None);
+        }
+        let mut col_name: Option<String> = None;
+        for c in 0..ncols {
+            let ci = cat(5, p2u(p), 0, 1, &[c as u64, 0, 0, 0, 0, 0, 0, 1])?;
+            if (ci[1] as u16 as i16 as i32) == att {
+                let np = cat(5, p2u(p), 1, 1, &[c as u64, 0, 0, 0, 0, 0, 0, 1])?[0];
+                if np != 0 {
+                    col_name = Some((crate::guard::cstr_or_empty(u2p::<c_char>(np))).to_owned());
+                    break;
+                }
             }
         }
+        let Some(mut out) = col_name else {
+            return Ok(None);
+        };
+        for i in 0..list_len(path)? {
+            let sp = pg(7, list_nth(path, i)?, 0, 30)?[0];
+            out.push('.');
+            out.push_str(crate::guard::cstr_or_empty(u2p::<c_char>(sp)));
+        }
+        out.push_str(suffix);
+        Ok(Some(out))
     }
-    let Some(mut out) = col_name else {
-        return Ok(None);
-    };
-    for i in 0..list_len(path)? {
-        let sp = pg(7, list_nth(path, i)?, 0, 30)?[0];
-        out.push('.');
-        out.push_str(unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(sp)) });
-    }
-    out.push_str(suffix);
-    Ok(Some(out))
 }
-
 pub fn map_prepare_cands(
     p: *mut CScopePlan,
     cands_out: *mut SiftRsMapMeasCand,
     ncands_out: *mut c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    let mut map_path = 0u64;
-    if !fn_rel_path(
-        pl.root,
-        pl.map_rel,
-        p,
-        pl.nlookup_rels > 0,
-        false,
-        Some(&mut pl.map_col),
-        Some(&mut pl.map_is_text),
-        Some(&mut map_path),
-        None,
-    )? {
-        return Ok(false);
-    }
-    let Some(want_path) = expected_path(p, pl.map_col, map_path, ".*")? else {
-        return Ok(false);
-    };
-    let br = pg(10, p2u(pl.map_rel), 0, 0)?[1];
-    for i in 0..list_len(br)? {
-        let ri = pg(7, list_nth(br, i)?, 0, 12)?;
-        if ri[1] != 0 || !map_key_safe(p, u2p(ri[0]), false)? {
+    unsafe {
+        let pl = &mut *p;
+        let mut map_path = 0u64;
+        if !fn_rel_path(
+            pl.root,
+            pl.map_rel,
+            p,
+            pl.nlookup_rels > 0,
+            false,
+            Some(&mut pl.map_col),
+            Some(&mut pl.map_is_text),
+            Some(&mut map_path),
+            None,
+        )? {
             return Ok(false);
         }
-    }
-    let ncols = cat(5, p2u(p), 0, 1, &[0, 0, 0, 0, 0, 0, 0, 1])?[0] as i32;
-    let nmeas = pl.layout.nmeas.max(0) as usize;
-    let out_sl = unsafe { crate::guard::opt_slice_mut(cands_out, nmeas) };
-    for m in 0..nmeas {
-        let vl = pl.layout.meas_path[m] - 1;
-        let grp = if vl >= 0 && vl < ncols {
-            cat(5, p2u(p), 0, 1, &[vl as u64, 0, 0, 0, 0, 0, 0, 1])?[3] as i64 as i32
-        } else {
-            -1
+        let Some(want_path) = expected_path(p, pl.map_col, map_path, ".*")? else {
+            return Ok(false);
         };
-        let hit = mm_test(&pl.layout.complete_map_meas.w, m as u32)
-            && pl.layout.meas_col[m] == pl.map_col
-            && pl.layout.meas_path[m] > 0
-            && pl.layout.meas_key[m][0] != 0
-            && grp >= 0
-            && grp < ncols
-            && {
-                let gci = cat(5, p2u(p), 0, 1, &[grp as u64, 0, 0, 0, 0, 0, 0, 1])?;
-                let gkind = ((gci[1] >> 16) & 0xFFFF) as u16;
-                let gp = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(gci[2])) };
-                gkind == 2 && gp == want_path
+        let br = pg(10, p2u(pl.map_rel), 0, 0)?[1];
+        for i in 0..list_len(br)? {
+            let ri = pg(7, list_nth(br, i)?, 0, 12)?;
+            if ri[1] != 0 || !map_key_safe(p, u2p(ri[0]), false)? {
+                return Ok(false);
+            }
+        }
+        let ncols = cat(5, p2u(p), 0, 1, &[0, 0, 0, 0, 0, 0, 0, 1])?[0] as i32;
+        let nmeas = pl.layout.nmeas.max(0) as usize;
+        let out_sl = crate::guard::opt_slice_mut(cands_out, nmeas);
+        for m in 0..nmeas {
+            let vl = pl.layout.meas_path[m] - 1;
+            let grp = if vl >= 0 && vl < ncols {
+                cat(5, p2u(p), 0, 1, &[vl as u64, 0, 0, 0, 0, 0, 0, 1])?[3] as i64 as i32
+            } else {
+                -1
             };
-        out_sl[m] = SiftRsMapMeasCand {
-            cut0: pl.layout.bin_cut[m][0],
-            cut1: pl.layout.bin_cut[m][1],
-            path: pl.layout.meas_path[m],
-            meas_idx: m as u8,
-            scale: pl.layout.meas_scale[m],
-            is_float: mm_test(&pl.layout.float_meas.w, m as u32),
-            has_bin: mm_test(&pl.layout.bin_meas.w, m as u32),
-            matches_group: hit,
-        };
+            let hit = mm_test(&pl.layout.complete_map_meas.w, m as u32)
+                && pl.layout.meas_col[m] == pl.map_col
+                && pl.layout.meas_path[m] > 0
+                && pl.layout.meas_key[m][0] != 0
+                && grp >= 0
+                && grp < ncols
+                && {
+                    let gci = cat(5, p2u(p), 0, 1, &[grp as u64, 0, 0, 0, 0, 0, 0, 1])?;
+                    let gkind = ((gci[1] >> 16) & 0xFFFF) as u16;
+                    let gp = crate::guard::cstr_or_empty(u2p::<c_char>(gci[2]));
+                    gkind == 2 && gp == want_path
+                };
+            out_sl[m] = SiftRsMapMeasCand {
+                cut0: pl.layout.bin_cut[m][0],
+                cut1: pl.layout.bin_cut[m][1],
+                path: pl.layout.meas_path[m],
+                meas_idx: m as u8,
+                scale: pl.layout.meas_scale[m],
+                is_float: mm_test(&pl.layout.float_meas.w, m as u32),
+                has_bin: mm_test(&pl.layout.bin_meas.w, m as u32),
+                matches_group: hit,
+            };
+        }
+        *ncands_out = pl.layout.nmeas;
+        Ok(true)
     }
-    unsafe { *ncands_out = pl.layout.nmeas };
-    Ok(true)
 }
-
 pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let m0 = pg(10, p2u(pl.map_rel), 0, 0)?;
     let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
@@ -515,9 +501,7 @@ pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, 
     }
     Ok(true)
 }
-
 pub fn map_eval_slot_row(p: *const CScopePlan, slot_m: i32) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let m_id = pg(10, p2u(pl.map_rel), 0, 0)?[0] as u32;
     let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
@@ -529,7 +513,6 @@ pub fn map_eval_slot_row(p: *const CScopePlan, slot_m: i32) -> Result<*mut c_voi
     }
     Ok(u2p(row))
 }
-
 pub fn is_empty_text_array(n: u64) -> Result<bool, SiftError> {
     let (t, b) = strip_relabel(n)?;
     if t == 2 {
@@ -540,7 +523,6 @@ pub fn is_empty_text_array(n: u64) -> Result<bool, SiftError> {
     }
     Ok(t == 30 && list_len(pg(7, b, 0, 32)?[0])? == 0)
 }
-
 pub fn is_map_var(p: &CScopePlan, n: u64, attno: i16) -> Result<bool, SiftError> {
     let (t, b) = strip_relabel(n)?;
     if t != 1 {
@@ -550,7 +532,6 @@ pub fn is_map_var(p: &CScopePlan, n: u64, attno: i16) -> Result<bool, SiftError>
     let m_id = pg(10, p2u(p.map_rel), 0, 0)?[0];
     Ok(v0[0] == m_id && v0[1] as i16 == attno && v0[2] == 0)
 }
-
 pub fn map_leaf_cast_ok_pg(p: &CScopePlan, typid: u32) -> Result<bool, SiftError> {
     let path = p.layout.meas_path[p.spec.map_slots[0] as usize];
     if path < 1 {
@@ -566,7 +547,6 @@ pub fn map_leaf_cast_ok_pg(p: &CScopePlan, typid: u32) -> Result<bool, SiftError
     let int_casts = (o_fl & 1024) != 0 && (o_fl & 2048) != 0;
     Ok(map_leaf_cast_ok(col_ty, typid, int_casts))
 }
-
 pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, SiftError> {
     let (t, b) = strip_relabel(n)?;
     if b == 0 {
@@ -635,7 +615,6 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
     }
     Ok(None)
 }
-
 pub fn const_double(c_node: *const c_void, out: &mut f64) -> Result<bool, SiftError> {
     let kc = pg(5, p2u(c_node), 0, 0)?;
     let is_null = kc[0] != 0;
@@ -657,7 +636,6 @@ pub fn const_double(c_node: *const c_void, out: &mut f64) -> Result<bool, SiftEr
     }
     Ok(false)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn map_inspect_bin_node(
     p: *const CScopePlan,
@@ -668,7 +646,6 @@ pub fn map_inspect_bin_node(
     bool_args_out: &mut *const c_void,
     n_raw: *const c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let n = p2u(n_raw);
     let t = tag(n)?;
@@ -710,7 +687,6 @@ pub fn map_inspect_bin_node(
     }
     Ok(false)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn map_agg_inspect(
     p: *const CScopePlan,
@@ -725,7 +701,6 @@ pub fn map_agg_inspect(
     arg_typid_out: &mut u32,
     plain_valid_out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let wr = pg(7, p2u(written_raw), 0, 17)?;
     *restype_out = wr[2] as u32;
@@ -756,7 +731,6 @@ pub fn map_agg_inspect(
     }
     Ok(())
 }
-
 pub fn const_lists_equal(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
     let n = list_len(p2u(a))?.min(list_len(p2u(b))?);
     for i in 0..n {
@@ -776,9 +750,7 @@ pub fn const_lists_equal(a: *const c_void, b: *const c_void) -> Result<bool, Sif
                 DEFAULT_COLLATION_OID
             };
             let eq_finfo = tc[2];
-            // Check fn_oid (first u32 of FmgrInfo)
             let fn_oid = if eq_finfo != 0 {
-                // SAFETY: `eq_finfo` points to `TypeCacheEntry.eq_opr_finfo`.
                 unsafe { *u2p::<u32>(eq_finfo) }
             } else {
                 0
@@ -799,11 +771,6 @@ pub fn const_lists_equal(a: *const c_void, b: *const c_void) -> Result<bool, Sif
     }
     Ok(true)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_const_lists_equal` (called from `plan_bridge_scope.c` & `pg_hooks_ext.c`).
-///
-/// # Safety
-/// `a` and `b` must be valid PG `List*` of `Const*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_const_lists_equal(
     a: *const c_void,
@@ -811,7 +778,6 @@ pub unsafe extern "C" fn sift_agg_scope_const_lists_equal(
 ) -> bool {
     unsafe { scope_pg_call(false, || const_lists_equal(a, b)) }
 }
-
 #[allow(unused)]
 pub fn _unused_alloc_ref() {
     let _ = pg_alloc_typed::<i32>;

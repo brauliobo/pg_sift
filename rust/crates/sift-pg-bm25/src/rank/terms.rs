@@ -1,15 +1,3 @@
-//! Block/term masks, lazy TF decoding, OR-root child skipping, and SIMD leaf accumulation.
-
-use crate::status::status_ok;
-use core::ffi::c_int;
-use core::ptr;
-use core::sync::atomic::Ordering as AtomOrd;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use crate::eval_abi::{CSiftPlan, sum_ub_slack};
 use crate::host::check_interrupts;
 use crate::kernels::sift_kern;
@@ -22,17 +10,20 @@ use crate::seg_abi::{
     CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64, seg_post_group_tf,
 };
 use crate::segment::sift_rs_r3_seg_nfields;
-
+use crate::status::status_ok;
+use core::ffi::c_int;
+use core::ptr;
+use core::sync::atomic::Ordering as AtomOrd;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
 const BLK_TF_LAZY_MAX: c_int = 3;
 pub(super) const STAT_BRIDGE_DOCMAP_SKIPS: c_int = 1;
 pub(super) const STAT_BMW_KID_SKIPS: c_int = 11;
-
 pub(crate) fn seg_rewind_rs(rs: &mut RankSeg) {
-    // SAFETY: `rs.cs.posting` is a valid PG/SQLite `List*`.
     unsafe { rank_cur_rewind_list(rs.cs.posting) };
     rs.epoch = rs.epoch.wrapping_add(1);
 }
-
 pub(crate) unsafe fn term_locate_bound(
     seg: *mut CSiftSegment,
     has_live_bounds: bool,
@@ -40,7 +31,6 @@ pub(crate) unsafe fn term_locate_bound(
     gid: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `t` and `seg` are valid.
     unsafe {
         t.bb = term_bound_find_rs(t, gid, err)?;
         t.located = true;
@@ -50,7 +40,6 @@ pub(crate) unsafe fn term_locate_bound(
     }
     Ok(())
 }
-
 pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
     let mut pm = (g.pages[b / 4] >> ((b % 4) * 16)) & 0xffff;
     if pm == 0 {
@@ -62,7 +51,6 @@ pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
     }
     idx += pc64(g.pages[b / 4] & ((1u64 << ((b % 4) * 16)) - 1));
     *out = [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
-    // SAFETY: `g.off` covers `np * g.w` bytes.
     unsafe {
         while pm != 0 {
             let pg = pm.trailing_zeros() as usize;
@@ -77,7 +65,6 @@ pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
     }
     true
 }
-
 pub(super) fn kids_skip(
     rs: &mut RankSeg,
     mut theta: f32,
@@ -131,10 +118,8 @@ pub(super) fn kids_skip(
         rs.ordpos[lf as usize] = -1;
     }
 }
-
 pub(super) fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankWork) {
     wk.res = [[0; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
-    // SAFETY: `rs.ug[i]` is valid when non-null.
     unsafe {
         for i in 0..rs.ug.len() {
             let g_ptr = rs.ug[i];
@@ -171,13 +156,10 @@ pub(super) fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankWork) {
         }
     }
 }
-
 fn term_bases(t: &mut RkTerm) {
-    // SAFETY: `t.g` and `t.gc` are valid.
     unsafe {
         let g = &*t.g;
-        let mut off = g.off;
-        let mut n = 0u32;
+        let (mut off, mut n) = (g.off, 0u32);
         t.based = true;
         t.tf_whole = false;
         t.nblk_tf = 0;
@@ -195,14 +177,12 @@ fn term_bases(t: &mut RkTerm) {
         t.base[SIFT_BLKS_PER_SB] = n;
     }
 }
-
 pub(super) unsafe fn term_block_tf(
     t: &mut RkTerm,
     b: usize,
     blk_tf: &mut [u8; crate::rank_abi::BLK_SLOTS + SIFT_KERN_PAD],
     err: *mut SiftErrBuf,
 ) -> Result<*const u8, SiftStatus> {
-    // SAFETY: `t.gc` is valid.
     unsafe {
         if !t.based {
             term_bases(t);
@@ -236,13 +216,10 @@ pub(super) unsafe fn term_block_tf(
         Ok(blk_tf.as_ptr())
     }
 }
-
 #[inline]
 pub(super) fn term_has(t: &RkTerm, b: usize) -> bool {
-    // SAFETY: `t.g` is valid when non-null.
     !t.g.is_null() && unsafe { (((*t.g).pages[b / 4] >> ((b % 4) * 16)) & 0xffff) != 0 }
 }
-
 pub(crate) unsafe fn block_terms_rs(
     p: &CSiftPlan,
     rs: &mut RankSeg,
@@ -252,7 +229,6 @@ pub(crate) unsafe fn block_terms_rs(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let nl = p.nleaves as usize;
-    // SAFETY: `p.leaves`, `p.seg`, `rs.term` are valid.
     unsafe {
         let seg = *p.seg.add(rs.s);
         let mut seg_nf = 0;
@@ -324,10 +300,8 @@ pub(crate) unsafe fn block_terms_rs(
         Ok(true)
     }
 }
-
 pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta: f32) -> u32 {
     let mut pub_arr = [0.0f32; SIFT_BLK_PAGES];
-    // SAFETY: `p.leaves`, `rs.term`, and `t.g` are valid.
     unsafe {
         for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize)
             .iter()
@@ -379,7 +353,6 @@ pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta: f32) -
     }
     live
 }
-
 pub(super) fn zero_rows(buf: &mut [f32; crate::rank_abi::BLK_SLOTS], mask: &BlockMask) {
     for (pg, row) in mask.iter().enumerate() {
         if row.iter().any(|&w| w != 0) {
@@ -388,7 +361,6 @@ pub(super) fn zero_rows(buf: &mut [f32; crate::rank_abi::BLK_SLOTS], mask: &Bloc
         }
     }
 }
-
 fn add_rows(
     dst: &mut [f32; crate::rank_abi::BLK_SLOTS],
     src: &[f32; crate::rank_abi::BLK_SLOTS],
@@ -405,12 +377,10 @@ fn add_rows(
         }
     }
 }
-
 #[inline]
 fn mask_any(m: &BlockMask) -> bool {
     m.iter().any(|r| r.iter().any(|&w| w != 0))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn leaf_accum(
     p: &CSiftPlan,
@@ -422,7 +392,6 @@ pub(super) unsafe fn leaf_accum(
     wk: &mut RankWork,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p.leaves`, `rs`, `cand_in`, `dst`, `wk` are valid.
     unsafe {
         let l = &*p.leaves.add(leaf);
         let nt = *l.nterms.add(rs.s) as usize;

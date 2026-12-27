@@ -1,20 +1,10 @@
-//! Unified Rust dispatcher for `SIFT_TESTING` Format 1 SQL functions (scope,
-//! tomblog, connection, and write-buffer test SQL harnesses).
-
-use crate::leaves::pg_leaf;
-use crate::leaves::testing;
-
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::host::f1::{
     sift_cwbuf_key_reads_reset, sift_rs_test_scope_price_sql, sift_rs_test_wbuf_append,
     sift_rs_test_wbuf_batches, sift_rs_test_wbuf_delete, sift_rs_test_wbuf_inspect,
     sift_rs_test_wbuf_keyed, sift_rs_test_wbuf_rows, sift_rs_test_wbuf_set_small,
     sift_rs_test_wbuf_special,
 };
+use crate::leaves::{pg_leaf, testing};
 use crate::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
     sift_cpg_mcxt_current, sift_cpg_palloc,
@@ -24,13 +14,14 @@ use crate::test::scope_sql_exec::{
     lock_maint_for_wbuf_del, unlock_maint_after_wbuf_del,
 };
 use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_dir_read, f1t_open_col};
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_host::SiftError;
 pub(super) fn dispatch_scope(
     id: i32,
     fcinfo: *mut sift_abi::HostCallInfo,
     isnull: &mut bool,
 ) -> Result<usize, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match id {
             80..=99 => {
@@ -66,7 +57,6 @@ pub(super) fn dispatch_scope(
                             let n = i64::from(sift_cpg_arg_i32(fcinfo, 3));
                             let busy = sift_cpg_arg_bool(fcinfo, 4);
                             let mut crossed = 0i64;
-
                             sift_rs_test_wbuf_append(
                                 index.cast(),
                                 schema.cast(),
@@ -97,7 +87,6 @@ pub(super) fn dispatch_scope(
                             } else {
                                 sift_cpg_arg_i32(fcinfo, 3)
                             };
-
                             sift_rs_test_wbuf_special(
                                 index.cast(),
                                 schema.cast(),
@@ -144,7 +133,6 @@ pub(super) fn dispatch_scope(
                                         && !sift_cpg_arg_isnull(fcinfo, 3);
                                     let lo = if any { sift_cpg_arg_i64(fcinfo, 2) } else { 0 };
                                     let hi = if any { sift_cpg_arg_i64(fcinfo, 3) } else { 0 };
-
                                     sift_rs_test_wbuf_keyed(
                                         rsi,
                                         index.cast(),
@@ -175,7 +163,6 @@ pub(super) fn dispatch_scope(
                         _ => {
                             lock_maint_for_wbuf_del(index.cast())?;
                             let mut stats = ptr::null_mut();
-
                             pg_leaf!(sift_cpg_palloc, ptr::null_mut(), 128, true, &mut stats)?;
                             let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
                             let mut removed = 0i64;
@@ -197,7 +184,6 @@ pub(super) fn dispatch_scope(
                 let work = match work {
                     Err(SiftError::CorruptIndex { msg, .. }) => {
                         let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
-
                         pg_leaf!(
                             testing::sift_cm_test_corrupt,
                             index,

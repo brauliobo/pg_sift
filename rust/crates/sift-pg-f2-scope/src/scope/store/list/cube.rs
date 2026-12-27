@@ -1,23 +1,12 @@
-//! Live Rust FFI implementation replacing `src/col/f2/scope/list_cube.c`.
-
+pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
+pub use crate::f2::scope::exec::run::abi::CSiftScopeListCubeGroup;
 use core::ffi::c_void;
 use core::mem::size_of;
 use sift_pg_base::host_result;
-
-pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
-
-/// Exact C ABI layout of `SiftScopeListCubeGroup` (22 bytes).
-pub use crate::f2::scope::exec::run::abi::CSiftScopeListCubeGroup;
-
 const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
-
-use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_attach_run;
-use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_clean;
-
-/// Replaces `sift_f2s_list_cube_attach` (`src/col/f2/scope/list_cube.c`).
-///
-/// # Safety
-/// All pointers must be valid.
+use crate::scope::store::list::cube_rt::{
+    sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean,
+};
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     scan: *mut c_void,
@@ -33,7 +22,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     if legacy_f2 {
         return Ok(());
     }
-    // SAFETY: builds list cube section and attaches to `b` inside `SIFT_HOST_TRY`.
     unsafe {
         host_result!(sift_f2b_hook_list_cube_attach_run(
             scan,
@@ -47,17 +35,10 @@ pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
         ))
     }
 }
-
-/// Replaces `sift_f2_scope_list_cube_clean` (`src/col/f2/scope/list_cube.c`).
-///
-/// # Safety
-/// `sc` may be null or a valid `SiftF2Scope` pointer.
 pub(crate) unsafe fn sift_f2_scope_list_cube_clean(sc: *const sift_abi::HostScope) -> bool {
     if sc.is_null() {
         return false;
     }
-    // SAFETY: inspects cleanliness flags on `sc` (infallible).
     unsafe { sift_f2b_hook_list_cube_clean(sc.cast()) }
 }
-
 pub(crate) use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_layout_run as sift_rs_f2b_list_cube_layout;

@@ -1,16 +1,10 @@
-//! Direct C-ABI entrypoints for BM25 phrase evaluation and document scoring/recheck
-//! (replaces section 3 of `src/bm25/bridge/pos.c`).
-
-use core::ffi::{c_int, c_void};
-use core::fmt::Write as _;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TF};
-
+use super::SiftCur;
+use super::pos_api::{post_positions_rs, raise_r3_if_err};
+use super::pos_driver::{sift_rs_phrase_filter_group, sift_rs_phrase_match_eval};
+use super::pos_phrase::sift_rs_posctx_rank;
 use crate::analyze::RsAnalyzer;
 use crate::bm25_kern::SiftBm25;
+use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::eval_abi::{CEvalLeaf, CIterCurs, CPhraseCheck, CSiftPlan};
 use crate::host::{bm25_raise, check_interrupts, pg_alloc, pg_alloc_aligned};
 use crate::query_api::{
@@ -18,15 +12,13 @@ use crate::query_api::{
 };
 use crate::query_match::{RsDoc, sift_doc_field_dl, sift_doc_ntokens};
 use crate::{SiftPosBuf, SiftQNode, SiftQuery};
+use core::ffi::{c_int, c_void};
+use core::fmt::Write as _;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TF};
 use sift_pg_core::bm25::simd::SiftGrp;
-
-use super::SiftCur;
-use super::pos_api::{post_positions_rs, raise_r3_if_err};
-use super::pos_driver::{sift_rs_phrase_filter_group, sift_rs_phrase_match_eval};
-use super::pos_phrase::sift_rs_posctx_rank;
-
-use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
-
 /// C-ABI mirror of `PosCtx` in `src/bm25/runs.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -46,7 +38,6 @@ pub struct CPosCtx {
     pub start: *mut u32,
     pub startcap: u32,
 }
-
 #[repr(C)]
 struct PhraseCur {
     c: SiftCur,
@@ -54,29 +45,21 @@ struct PhraseCur {
     ic: *const CIterCurs,
     ph: c_int,
 }
-
 #[repr(C)]
 struct PhrasePredCtx {
     ctx: *mut CPosCtx,
     ph: *const CPhraseCheck,
 }
-
-use crate::posting_api::{CSiftPostingCursor, sift_post_cursor};
-
 use crate::dispatch::pos_text_slice;
-
+use crate::posting_api::{CSiftPostingCursor, sift_post_cursor};
 use crate::wbind::scoring::leaf_weighed;
-
 unsafe fn alloc_zero_array<T>(mcxt: *mut HostMemCtx, count: usize) -> *mut T {
     let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates zeroed array in `mcxt`.
     let st = unsafe { pg_alloc(mcxt, count * size_of::<T>(), true, false, &mut raw, &mut eb) };
     raise_r3_if_err(st, &eb);
     raw.cast::<T>()
 }
-
-/// Binds leaf `leaf` to `(pc, g)` in `CPosCtx` (matching `posctx_group` in `bm25/eval/int.h`).
 #[inline]
 pub(crate) unsafe fn posctx_group(
     c: *mut CPosCtx,
@@ -85,7 +68,6 @@ pub(crate) unsafe fn posctx_group(
     g: *const SiftGrp,
 ) {
     let i = leaf as usize;
-    // SAFETY: `c` and its arrays are valid for `leaf`.
     unsafe {
         *(*c).pc.add(i) = pc;
         *(*c).g.add(i) = g;
@@ -94,33 +76,27 @@ pub(crate) unsafe fn posctx_group(
         *(*c).wrank.add(i) = 0;
     }
 }
-
-/// Allocates a `PosCtx` for `p` (`posctx_create`).
-///
-/// # Safety
-/// `p` must be valid.
 pub(crate) unsafe extern "C" fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
-    // SAFETY: `p` is valid.
-    let (mcxt, n) = unsafe { ((*p).mcxt, (*p).nleaves.max(1) as usize) };
-    // SAFETY: allocates `CPosCtx` and its per-leaf arrays in `mcxt`.
     unsafe {
-        let c = alloc_zero_array::<CPosCtx>(mcxt, 1);
-        (*c).plan = p;
-        (*c).mcxt = mcxt;
-        (*c).pc = alloc_zero_array::<*mut c_void>(mcxt, n);
-        (*c).g = alloc_zero_array::<*const SiftGrp>(mcxt, n);
-        (*c).wpage = alloc_zero_array::<c_int>(mcxt, n);
-        (*c).widx = alloc_zero_array::<u32>(mcxt, n);
-        (*c).wrank = alloc_zero_array::<u32>(mcxt, n);
-        (*c).pb = alloc_zero_array::<SiftPosBuf>(mcxt, n);
-        (*c).stamp = alloc_zero_array::<u64>(mcxt, n);
-        for i in 0..n {
-            (*(*c).pb.add(i)).mcxt = mcxt;
+        let (mcxt, n) = ((*p).mcxt, (*p).nleaves.max(1) as usize);
+        {
+            let c = alloc_zero_array::<CPosCtx>(mcxt, 1);
+            (*c).plan = p;
+            (*c).mcxt = mcxt;
+            (*c).pc = alloc_zero_array::<*mut c_void>(mcxt, n);
+            (*c).g = alloc_zero_array::<*const SiftGrp>(mcxt, n);
+            (*c).wpage = alloc_zero_array::<c_int>(mcxt, n);
+            (*c).widx = alloc_zero_array::<u32>(mcxt, n);
+            (*c).wrank = alloc_zero_array::<u32>(mcxt, n);
+            (*c).pb = alloc_zero_array::<SiftPosBuf>(mcxt, n);
+            (*c).stamp = alloc_zero_array::<u64>(mcxt, n);
+            for i in 0..n {
+                (*(*c).pb.add(i)).mcxt = mcxt;
+            }
+            c
         }
-        c
     }
 }
-
 unsafe extern "C" fn pm_get_pos_rs(
     arg: *mut c_void,
     leaf: c_int,
@@ -130,7 +106,6 @@ unsafe extern "C" fn pm_get_pos_rs(
 ) -> SiftStatus {
     let c = arg.cast::<CPosCtx>();
     let idx = leaf as usize;
-    // SAFETY: `c` and its leaf arrays are valid for `idx`.
     unsafe {
         if *(*c).stamp.add(idx) != (*c).doc {
             let g = *(*c).g.add(idx);
@@ -155,7 +130,6 @@ unsafe extern "C" fn pm_get_pos_rs(
     }
     SiftStatus::Ok
 }
-
 unsafe fn phrase_match_rs(
     c: *mut CPosCtx,
     ph: &CPhraseCheck,
@@ -165,7 +139,6 @@ unsafe fn phrase_match_rs(
     if let Err(st) = check_interrupts(err) {
         return st;
     }
-    // SAFETY: `c` and `ph` are valid.
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_rs_phrase_match_eval(
@@ -180,11 +153,6 @@ unsafe fn phrase_match_rs(
         })
     }
 }
-
-/// Checks whether all required phrases of segment `s` hold at `(page, off)` (`phrases_hold`).
-///
-/// # Safety
-/// `c` must be valid.
 pub(crate) unsafe extern "C" fn phrases_hold(
     c: *mut CPosCtx,
     s: c_int,
@@ -192,7 +160,6 @@ pub(crate) unsafe extern "C" fn phrases_hold(
     off: c_int,
 ) -> bool {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `c` and `(*c).plan` are valid.
     unsafe {
         let p = (*c).plan;
         (*c).doc = (*c).doc.wrapping_add(1);
@@ -213,7 +180,6 @@ pub(crate) unsafe extern "C" fn phrases_hold(
     }
     true
 }
-
 unsafe extern "C" fn phrase_pred_rs(
     arg: *mut c_void,
     page: c_int,
@@ -222,7 +188,6 @@ unsafe extern "C" fn phrase_pred_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let pc = arg.cast::<PhrasePredCtx>();
-    // SAFETY: `pc` and its `ctx`/`ph` pointers are valid.
     unsafe {
         let ctx = (*pc).ctx;
         (*ctx).doc = (*ctx).doc.wrapping_add(1);
@@ -234,7 +199,6 @@ unsafe extern "C" fn phrase_pred_rs(
         st
     }
 }
-
 fn raise_phrase_invariant(gid: u32) -> ! {
     struct BufFmt<'a> {
         b: &'a mut [u8],
@@ -265,14 +229,11 @@ fn raise_phrase_invariant(gid: u32) -> ! {
     eb.status = SiftStatus::ErrInvariant as u32;
     eb.msg[..len].copy_from_slice(&tmp[..len]);
     eb.msg_len = len as u32;
-    // SAFETY: zero live `Drop` locals; `bm25_raise` diverges.
     unsafe { bm25_raise(SiftStatus::ErrInvariant, &eb) };
 }
-
 unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
     let mut matched = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `pc`, `ic`, `pos`, and `plan` are valid.
     let st = unsafe {
         let ctx = (*(*pc).ic).pos.cast::<CPosCtx>();
         let ph = (*(*ctx).plan).phr.add((*pc).ph as usize);
@@ -304,10 +265,8 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
     raise_r3_if_err(st, &eb);
     matched
 }
-
 unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const SiftGrp {
     let pc = c.cast::<PhraseCur>();
-    // SAFETY: `c` is a `PhraseCur`.
     unsafe {
         if (*c).state == 2 {
             return ptr::null();
@@ -339,11 +298,6 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
         ptr::null()
     }
 }
-
-/// Creates a phrase-filtering cursor (`phrase_cursor`).
-///
-/// # Safety
-/// `p` and `cx` must be valid.
 pub(crate) unsafe extern "C" fn phrase_cursor(
     p: *mut CSiftPlan,
     s: c_int,
@@ -352,7 +306,6 @@ pub(crate) unsafe extern "C" fn phrase_cursor(
     ic: *const CIterCurs,
     cx: *mut HostMemCtx,
 ) -> *mut SiftCur {
-    // SAFETY: `p` is valid.
     unsafe {
         let phok = *(*p).phok.add((s * (*p).nphr + ph) as usize);
         if kid.is_null() || ic.is_null() || !phok {
@@ -378,20 +331,16 @@ pub(crate) unsafe extern "C" fn phrase_cursor(
         &raw mut (*pc).c
     }
 }
-
 #[inline]
 fn kern_knorm1(bm: &SiftBm25, dl: u16) -> f32 {
     bm.c0 + bm.c1 * f32::from(dl)
 }
-
 #[inline]
 fn kern_bm25(w: f32, tf: u8, knorm: f32) -> f32 {
     let t = f32::from(tf);
     w * (t / (t + knorm))
 }
-
 unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !l.wide.is_null() {
             let tf = sift_doc_leaf_tf(d, l.node.cast::<SiftQNode>());
@@ -415,9 +364,7 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
         best
     }
 }
-
 unsafe fn doc_score(p: *mut CSiftPlan, d: *mut RsDoc) -> f32 {
-    // SAFETY: `p` and `d` are valid.
     unsafe {
         let ntok = sift_doc_ntokens(d).min(c_int::from(SIFT_MAX_DL)).max(0) as u16;
         let kn = kern_knorm1(&(*p).bm, ntok);
@@ -438,11 +385,6 @@ unsafe fn doc_score(p: *mut CSiftPlan, d: *mut RsDoc) -> f32 {
         score
     }
 }
-
-/// Rechecks `doc` against `p` and optionally rescores (`doc_pass`).
-///
-/// # Safety
-/// `p` and `doc` must be valid.
 pub(crate) unsafe extern "C" fn doc_pass(
     p: *mut CSiftPlan,
     doc: *mut c_void,
@@ -450,7 +392,6 @@ pub(crate) unsafe extern "C" fn doc_pass(
 ) -> bool {
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
-    // SAFETY: `p` and `doc` are valid.
     unsafe {
         pos_text_slice(doc, &mut ptr, &mut len);
         let d = sift_doc_open((*(*p).st).analyzer.cast::<RsAnalyzer>(), ptr, len);
@@ -465,15 +406,9 @@ pub(crate) unsafe extern "C" fn doc_pass(
     }
     true
 }
-
-/// Evaluates `p` against raw `doc` text and writes `*score` (`sift_plan_eval_doc`).
-///
-/// # Safety
-/// `p`, `doc`, and `score` must be valid.
 pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut c_void, score: &mut f32) -> bool {
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
-    // SAFETY: `p`, `doc`, and `score` are valid.
     unsafe {
         pos_text_slice(doc, &mut ptr, &mut len);
         let d = sift_doc_open((*(*p).st).analyzer.cast::<RsAnalyzer>(), ptr, len);
@@ -487,32 +422,14 @@ pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut c_void, score: &mu
     }
     true
 }
-
-/// Rechecks `doc` without rescoring (`sift_plan_recheck`).
-///
-/// # Safety
-/// `plan` and `doc` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_recheck(plan: *mut CSiftPlan, doc: *mut c_void) -> bool {
-    // SAFETY: delegates to `doc_pass`.
     unsafe { doc_pass(plan, doc, ptr::null_mut()) }
 }
-
-/// Returns whether heap recheck is needed (`sift_plan_recheck_needed`).
-///
-/// # Safety
-/// `plan` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_recheck_needed(plan: *const CSiftPlan) -> bool {
-    // SAFETY: `plan` is valid.
     unsafe { (*plan).heap }
 }
-
-/// Returns whether heap recheck may be needed (`sift_plan_recheck_possible`).
-///
-/// # Safety
-/// `plan` must be valid.
 pub unsafe fn sift_plan_recheck_possible(plan: *const CSiftPlan) -> bool {
-    // SAFETY: `plan` is valid.
     unsafe { (*plan).nphr > 0 || (*plan).recheck }
 }

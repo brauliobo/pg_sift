@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/opt_stream.c`.
-//!
-//! Format 2.3/2.5 optional cube streams (`SEC_SCOPE_DSET_STREAMS` `0x041E`,
-//! `SEC_SCOPE_LAZY_GROUPS` `0x0421`): writer, reader, frame codecs, and
-//! stream rebinding.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_OPT_STREAM_RESTART,
     SIFT_OPT_STREAM_VER, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSET_CAP, SIFT_SCOPE_DSETS_CAP,
@@ -41,10 +29,12 @@ use crate::f2::cube::wire::{
     wire_unzig, wire_unzig128, wire_zig, wire_zig128,
 };
 use crate::f2::cube::{palloc, pfree, set_err};
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod frames;
 pub(crate) mod rebind;
-
 pub(crate) use frames::{
     opt_stream_read_frame_inner, put_dim_sparse_vec, put_dset_frame_vec, put_one_dset_vec,
 };
@@ -58,16 +48,12 @@ pub use rebind::{
     sift_opt_get_extrema, sift_opt_get_group_frame, sift_rs_f2a_opt_rebind_cube,
     sift_rs_f2a_opt_rebind_months,
 };
-
 #[cfg(feature = "testing")]
 #[repr(transparent)]
 #[derive(Debug)]
 pub struct SyncOptStats(core::cell::UnsafeCell<crate::f2::cube::abi::SiftScopeOptStreamStatsC>);
-
-// SAFETY: PostgreSQL backend-local testing counters; C reads/writes the same symbol.
 #[cfg(feature = "testing")]
 unsafe impl Sync for SyncOptStats {}
-
 #[cfg(feature = "testing")]
 impl SyncOptStats {
     #[inline]
@@ -75,7 +61,6 @@ impl SyncOptStats {
         self.0.get()
     }
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_f2_scope_opt_stats: SyncOptStats = SyncOptStats(core::cell::UnsafeCell::new(
@@ -90,9 +75,7 @@ pub static sift_f2_scope_opt_stats: SyncOptStats = SyncOptStats(core::cell::Unsa
         membership_spills: 0,
     },
 ));
-
 use crate::abi::consts::MAXIMUM_ALIGNOF;
-
 unsafe fn writer_init_one(
     w: *mut SiftOptStreamWriterC,
     magic: u32,
@@ -100,7 +83,6 @@ unsafe fn writer_init_one(
     limit: u64,
     budget: *mut c_void,
 ) {
-    // SAFETY: `w` is valid.
     unsafe {
         ptr::write_bytes(w, 0, 1);
         (*w).magic = magic;
@@ -109,9 +91,7 @@ unsafe fn writer_init_one(
         (*w).budget = budget;
     }
 }
-
 unsafe fn writer_activate(w: &mut SiftOptStreamWriterC, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.active {
             return SiftStatus::Ok;
@@ -141,13 +121,11 @@ unsafe fn writer_activate(w: &mut SiftOptStreamWriterC, err: *mut SiftErrBuf) ->
         SiftStatus::Ok
     }
 }
-
 unsafe fn writer_close_one(
     w: &mut SiftOptStreamWriterC,
     unwind: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !w.active {
             return SiftStatus::Ok;
@@ -165,16 +143,12 @@ unsafe fn writer_close_one(
         }
     }
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_opt_writers_init(
     w: *mut SiftOptWritersC,
     mcxt: *mut HostMemCtx,
     limit: u64,
     budget: *mut c_void,
 ) {
-    // SAFETY: `w` is valid.
     unsafe {
         writer_init_one(
             ptr::addr_of_mut!((*w).dset),
@@ -192,11 +166,9 @@ pub unsafe fn sift_opt_writers_init(
         );
     }
 }
-
 unsafe fn writer_set_budget_one(w: &mut SiftOptStreamWriterC, budget: *mut c_void) {
     w.budget = budget;
     if w.active && !budget.is_null() {
-        // SAFETY: attaches budget to active pools.
         unsafe {
             sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), budget);
             sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast(), budget);
@@ -204,24 +176,18 @@ unsafe fn writer_set_budget_one(w: &mut SiftOptStreamWriterC, budget: *mut c_voi
         }
     }
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_opt_writers_set_budget(w: *mut SiftOptWritersC, budget: *mut c_void) {
-    // SAFETY: `w` is valid.
     unsafe {
         writer_set_budget_one(&mut (*w).dset, budget);
         writer_set_budget_one(&mut (*w).group, budget);
     }
 }
-
 unsafe fn opt_read_footer(
     sec: *const SiftScopeSectionC,
     expect_magic: u32,
     ft: &mut SiftScopeOptStreamFooterC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let slen = (*sec).len;
         let ft_sz = size_of::<SiftScopeOptStreamFooterC>() as u64;
@@ -257,14 +223,12 @@ unsafe fn opt_read_footer(
         Ok(true)
     }
 }
-
 unsafe fn writer_seed_one(
     w: &mut SiftOptStreamWriterC,
     sec: *const SiftScopeSectionC,
     opt_dir: *const SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (*sec).len == 0 {
             return Ok(true);
@@ -312,10 +276,8 @@ unsafe fn writer_seed_one(
         for &l in &lens[..last_cnt as usize] {
             last_off += u64::from(l);
         }
-
         w.base_sec = *sec;
         w.base_dir_sec = *dir_sec;
-
         w.base_nframes = ft.nframes;
         w.base_nrestarts = ft.nrestarts;
         w.base_pay_len = last_off;
@@ -326,7 +288,6 @@ unsafe fn writer_seed_one(
         Ok(true)
     }
 }
-
 pub(super) struct MetaOptInfo {
     pub(super) dset_sec: *const SiftScopeSectionC,
     pub(super) group_sec: *const SiftScopeSectionC,
@@ -334,7 +295,6 @@ pub(super) struct MetaOptInfo {
     pub(super) cache0: *mut SiftOptStreamCacheC,
     pub(super) cache1: *mut SiftOptStreamCacheC,
 }
-
 pub(super) unsafe fn meta_opt_info(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaOptInfo {
     let mut info = MetaOptInfo {
         dset_sec: ptr::null(),
@@ -343,7 +303,6 @@ pub(super) unsafe fn meta_opt_info(m: *const crate::cube::abi::SiftScopeMetaC) -
         cache0: ptr::null_mut(),
         cache1: ptr::null_mut(),
     };
-    // SAFETY: queries optional stream sections from `m`.
     unsafe {
         sift_f2a_meta_opt_info(
             m,
@@ -356,7 +315,6 @@ pub(super) unsafe fn meta_opt_info(m: *const crate::cube::abi::SiftScopeMetaC) -
     }
     info
 }
-
 unsafe fn pool_append_bytes(
     pool: *mut crate::cube::abi::SiftScopePoolC,
     bytes: &[u8],
@@ -365,7 +323,6 @@ unsafe fn pool_append_bytes(
     if bytes.is_empty() {
         return Ok(());
     }
-    // SAFETY: appends `bytes` to `pool`.
     let st = unsafe {
         sift_f2a_scpool_append(
             pool,
@@ -376,17 +333,11 @@ unsafe fn pool_append_bytes(
     };
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
-
-/// FFI entrypoint for `sift_opt_writers_seed`.
-///
-/// # Safety
-/// `w` and `old` may be null or valid pointers.
 pub unsafe fn sift_rs_f2a_opt_writers_seed(
     w: *mut SiftOptWritersC,
     old: *const crate::cube::abi::SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.is_null() || old.is_null() {
             return SiftStatus::Ok;
@@ -414,17 +365,11 @@ pub unsafe fn sift_rs_f2a_opt_writers_seed(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_opt_writers_close`.
-///
-/// # Safety
-/// `w` must be valid.
 pub unsafe fn sift_rs_f2a_opt_writers_close(
     w: *mut SiftOptWritersC,
     unwind: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wr = &mut *w;
         let s1 = writer_close_one(&mut wr.dset, unwind, err);
@@ -432,13 +377,11 @@ pub unsafe fn sift_rs_f2a_opt_writers_close(
         if !s1.is_ok() { s1 } else { s2 }
     }
 }
-
 pub(crate) unsafe fn opt_stream_append_inner(
     w: &mut SiftOptStreamWriterC,
     data: &[u8],
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ord = w.nframes;
         crate::check_status(writer_activate(w, err))?;
@@ -455,11 +398,6 @@ pub(crate) unsafe fn opt_stream_append_inner(
         Ok(ord)
     }
 }
-
-/// FFI entrypoint for `sift_opt_stream_emit`.
-///
-/// # Safety
-/// `w`, `out`, `dir`, and `nsec` must be valid.
 pub unsafe fn sift_rs_f2a_opt_stream_emit(
     w: *mut SiftOptStreamWriterC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -468,7 +406,6 @@ pub unsafe fn sift_rs_f2a_opt_stream_emit(
     tag: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wr = &mut *w;
         if (!wr.active && wr.base_nframes == 0) || wr.nframes == 0 {

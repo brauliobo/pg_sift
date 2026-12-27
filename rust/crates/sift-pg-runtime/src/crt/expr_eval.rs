@@ -1,20 +1,17 @@
+use crate::guard::host_try_uninit;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-pub use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
-pub(crate) use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggStep;
-pub(crate) use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftCoalesceArg;
-pub(crate) use sift_pg_agg_exec::shared::sys::crt_expr_eval::MAX_COLS;
-use sift_pg_base::host_result;
-
 use sift_col_am::expr_eval::{
     CoalArgSpec, ExprEvalHost, VEC_LEN, VEC_WORDS, run_coal_derive, run_coal_eval, run_derive_row,
     run_eval_rows, run_pgexpr_derive, run_pgexpr_eval,
 };
 use sift_host::SiftError;
-
-use crate::guard::host_try_uninit;
 use sift_pg_agg_exec::expr_str::CSiftVxOut;
+pub use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
+pub(crate) use sift_pg_agg_exec::shared::sys::crt_expr_eval::{
+    CSiftAggStep, CSiftCoalesceArg, MAX_COLS,
+};
 use sift_pg_agg_exec::{
     CSiftBatchSel, CSiftVec, SVEC_DATUM, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
@@ -25,39 +22,37 @@ use sift_pg_agg_plan::plan::expr::coalesce::{
 };
 use sift_pg_agg_plan::plan::expr::compile::pgexpr_resolve;
 use sift_pg_agg_plan::plan::s1::host::{s1_exec_6, s1_exec_q};
-
-/// Invokes `s1_put_const` via flat PG leaf op 5 (`sub=4`) inside `res_cx` or `ecxt_per_tuple_memory`.
+use sift_pg_base::host_result;
 fn put_const_row(
     x: &CSiftAggPgExpr,
     out: *mut CSiftVxOut,
     val: u64,
     r: u16,
 ) -> Result<(), SiftError> {
-    if out.is_null() {
-        return Ok(());
-    }
-    if x.res_native {
-        let _ = s1_exec_6(
-            5,
-            [
-                u64::from(x.restype),
-                // SAFETY: `out` checked non-null.
-                unsafe { (*out).data as usize as u64 },
-                u64::from(r),
-                val,
-                (x as *const CSiftAggPgExpr) as usize as u64,
+    unsafe {
+        if out.is_null() {
+            return Ok(());
+        }
+        if x.res_native {
+            let _ = s1_exec_6(
+                5,
+                [
+                    u64::from(x.restype),
+                    (*out).data as usize as u64,
+                    u64::from(r),
+                    val,
+                    (x as *const CSiftAggPgExpr) as usize as u64,
+                    0,
+                ],
+                4,
                 0,
-            ],
-            4,
-            0,
-        )?;
-    } else {
-        // SAFETY: `out` is valid and `r < VEC_LEN`.
-        unsafe { *(*out).data.cast::<usize>().add(usize::from(r)) = val as usize };
+            )?;
+        } else {
+            *(*out).data.cast::<usize>().add(usize::from(r)) = val as usize;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 unsafe extern "C" {
     fn sift_pgexpr_eval_mask(
         x: *mut CSiftAggPgExpr,
@@ -69,7 +64,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe fn eval_mask(
     x: &mut CSiftAggPgExpr,
     inputs: *const *const CSiftVec,
@@ -88,7 +82,6 @@ unsafe fn eval_mask(
         ))
     }
 }
-
 pub unsafe fn eval_one_row_pub(
     x: &mut CSiftAggPgExpr,
     inputs: *const *const CSiftVec,
@@ -99,7 +92,6 @@ pub unsafe fn eval_one_row_pub(
     unsafe { eval_mask(x, inputs, rcx as *mut c_void, &[1], r)? };
     Ok((x.vals[usize::from(r)] as u64, x.isnull[usize::from(r)]))
 }
-
 struct CExprHost<'a> {
     x: &'a mut CSiftAggPgExpr,
     inputs: &'a [*const CSiftVec],
@@ -108,14 +100,11 @@ struct CExprHost<'a> {
     res_vec_type: u32,
     detoast_fb: bool,
 }
-
 impl CExprHost<'_> {
     #[inline]
     fn vec_ref(&self, idx: usize) -> &CSiftVec {
-        // SAFETY: caller ensures `inputs[idx]` is a valid `CSiftVec` pointer.
         unsafe { &*self.inputs[idx] }
     }
-
     #[inline]
     fn vec_bit(bits: *const u64, r: u16) -> bool {
         if bits.is_null() {
@@ -123,16 +112,13 @@ impl CExprHost<'_> {
         }
         let w = usize::from(r >> 6);
         let b = r & 63;
-        // SAFETY: `bits` covers `VEC_WORDS` words.
         unsafe { ((*bits.add(w)) >> b) & 1 != 0 }
     }
-
     fn eval_one_and_store(&mut self, r: u16) -> Result<(), SiftError> {
         let (v, isnull, _) = self.eval_one_row(r, false)?;
         self.set_eval_row(r, v, isnull);
         Ok(())
     }
-
     fn fetch_input0(&self, v0_ptr: *const CSiftVec, r: u16) -> Result<[u64; 4], SiftError> {
         let inp = self.x.inputs[0];
         let args = [
@@ -146,14 +132,12 @@ impl CExprHost<'_> {
         s1_exec_6(5, args, 2, 0)
     }
 }
-
 impl ExprEvalHost for CExprHost<'_> {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         let _ = s1_exec_q(1, 0, 0, 0, 0, 5)?;
         Ok(())
     }
     fn eval_one_row(&mut self, r: u16, to_cache: bool) -> Result<(u64, bool, usize), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let rcx = if to_cache {
                 (*self.x.val_cache).cache_cx as usize as u64
@@ -199,7 +183,6 @@ impl ExprEvalHost for CExprHost<'_> {
         } else if v.valid.is_null() {
             0
         } else {
-            // SAFETY: `v.valid` covers `VEC_WORDS` words.
             unsafe { *v.valid.add(w) }
         }
     }
@@ -247,7 +230,6 @@ impl ExprEvalHost for CExprHost<'_> {
     }
     fn coal_can_put_vec(&self, in_idx: usize) -> bool {
         let sv = self.inputs[in_idx];
-        // SAFETY: `sv` is a valid `CSiftVec` pointer.
         unsafe { sift_rs_coal_can_put_vec(self.x.res_native, self.x.restype, sv) }
     }
     fn coal_put_const_batch(&mut self, val: u64, mask: &[u64], nw: usize) -> Result<(), SiftError> {
@@ -265,7 +247,6 @@ impl ExprEvalHost for CExprHost<'_> {
         put_const_row(self.x, self.out, val, r)
     }
     fn coal_put_vec_word(&mut self, in_idx: usize, take: u64, w: u16) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let sv = self.vec_ref(in_idx);
             if sv.r#type == SVEC_DATUM {
@@ -306,14 +287,12 @@ impl ExprEvalHost for CExprHost<'_> {
                 put_const_row(self.x, self.out, self.x.vals[usize::from(r)] as u64, r)?;
             }
             if !self.out.is_null() && vw != 0 {
-                // SAFETY: `self.out` is valid and `w < VEC_WORDS`.
                 unsafe { (*self.out).valid[w] |= vw };
             }
         }
         Ok(())
     }
     fn derive_end(&mut self, all_valid: bool) -> Result<(), SiftError> {
-        // SAFETY: `self.bs` and `self.out` are valid pointers provided by caller.
         unsafe {
             sift_rs_pgexpr_derive_end(
                 self.x.res_native,
@@ -348,13 +327,11 @@ impl ExprEvalHost for CExprHost<'_> {
         !self.x.val_cache.is_null()
     }
     fn val_cache_disabled(&self) -> bool {
-        // SAFETY: checked non-null.
         unsafe { !self.x.val_cache.is_null() && (*self.x.val_cache).disabled }
     }
     fn teardown_val_cache(&mut self) -> Result<(), SiftError> {
         let vc = self.x.val_cache;
         if !vc.is_null() {
-            // SAFETY: `vc` is valid.
             let ccx = unsafe { (*vc).cache_cx as usize as u64 };
             let _ = s1_exec_q(1, ccx, vc as usize as u64, 0, 0, 3)?;
             self.x.val_cache = ptr::null_mut();
@@ -362,7 +339,6 @@ impl ExprEvalHost for CExprHost<'_> {
         Ok(())
     }
     fn val_cache_step_row(&mut self, r: u16) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let vc = self.x.val_cache;
             let vc_ref = &mut *vc;
@@ -451,7 +427,6 @@ impl ExprEvalHost for CExprHost<'_> {
             if !self.x.eval_byval && !isnull {
                 extra += sz;
             }
-
             sift_rs_val_cache_finish_insert(
                 vc,
                 hash,
@@ -462,7 +437,6 @@ impl ExprEvalHost for CExprHost<'_> {
                 isnull,
                 extra,
             );
-
             self.set_eval_row(r, val, isnull);
             Ok(())
         }
@@ -503,13 +477,11 @@ impl ExprEvalHost for CExprHost<'_> {
     }
     fn zero_out_valid(&mut self) {
         if !self.out.is_null() {
-            // SAFETY: `self.out` is valid.
             unsafe { (*self.out).valid.fill(0) };
         }
     }
     fn or_out_valid_word(&mut self, w: usize, bits: u64) {
         if !self.out.is_null() {
-            // SAFETY: `self.out` is valid and `w < VEC_WORDS`.
             unsafe { (*self.out).valid[w] |= bits };
         }
     }
@@ -523,7 +495,6 @@ impl ExprEvalHost for CExprHost<'_> {
         self.x.eval_byval
     }
 }
-
 fn read_coal_args(x: &CSiftAggPgExpr) -> Vec<CoalArgSpec> {
     let n = (x.coal.nargs.max(0) as usize).min(MAX_COLS);
     let mut v = Vec::with_capacity(n);
@@ -537,11 +508,6 @@ fn read_coal_args(x: &CSiftAggPgExpr) -> Vec<CoalArgSpec> {
     }
     v
 }
-
-/// Unified Rust dispatcher for `sift_agg_{coal_eval,pgexpr_eval_rows,pgexpr_eval,coal_derive,pgexpr_derive_row,pgexpr_derive}`.
-///
-/// # Safety
-/// All non-null pointers must uphold `SiftAggPgExpr` / `SiftVec` / `SiftBatchSel` / `SiftVxOut` C-ABI contracts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn expr_eval_dispatch(
     mode: c_int,
@@ -554,7 +520,6 @@ pub unsafe fn expr_eval_dispatch(
     all_valid_io: *mut bool,
     res_vec_type: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let x_ref = x.as_mut().ok_or_else(|| SiftError::InvalidParam {
             msg: "null SiftAggPgExpr".into(),
@@ -570,8 +535,7 @@ pub unsafe fn expr_eval_dispatch(
         } else {
             false
         };
-        let coal_active = x_ref.coal.active;
-        let coal_all_simple = x_ref.coal.all_simple;
+        let (coal_active, coal_all_simple) = (x_ref.coal.active, x_ref.coal.all_simple);
         let coal_args = if coal_active {
             read_coal_args(x_ref)
         } else {

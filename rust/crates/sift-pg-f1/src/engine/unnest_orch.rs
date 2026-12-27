@@ -1,30 +1,16 @@
-//! Rust orchestration for Format 1 LATERAL unnest bitmask prep, test-flag materialization,
-//! rollup cube binding, and fused cohort arm merging (`f1_engine/store_ops_unnest*.c`).
-
+use crate::engine::preagg_orch::{AggAccC, SiftSrcRollupC, extreme_acc};
+use crate::engine::unnest::sift_rs_eng_unnest_apply_need;
 use core::ffi::{c_int, c_void};
-
 use sift_abi::agg::{
     SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SVEC_I64, SVEC_STRVIEW,
 };
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
-use crate::engine::preagg_orch::{AggAccC, SiftSrcRollupC, extreme_acc};
-use crate::engine::unnest::sift_rs_eng_unnest_apply_need;
-
 use sift_pg_base::abi::consts_shared::SAGG_SRC_ELEM;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const UN_ROWS_ONLY: c_int = -1;
-use crate::consts::SIFT_F1_MAX_ELEM_COLS;
-
-use crate::engine::pg::preagg_pred::sift_f1_sum_acc;
-
-pub use crate::abi::ws::SiftF1ElemSpecC;
-
 pub use crate::abi::src::SiftAggInColC;
-
-/// Initializes batch active bitmask and unions stream/raises poison words.
-///
-/// # Safety
-/// All non-null pointers must have at least `words = (n + 63) / 64` elements.
+pub use crate::abi::ws::SiftF1ElemSpecC;
+use crate::consts::SIFT_F1_MAX_ELEM_COLS;
+use crate::engine::pg::preagg_pred::sift_f1_sum_acc;
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_prep_mask(
     n: c_int,
@@ -38,45 +24,42 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_prep_mask(
     bqcol: *const c_int,
     nbq: c_int,
 ) {
-    let nu = n.max(0) as usize;
-    let words = (nu + 63) / 64;
-    for w in 0..words {
-        let mut m = if !src_mask.is_null() {
-            unsafe { *src_mask.add(w) }
-        } else {
-            u64::MAX
-        };
-        if w + 1 == words && (nu & 63) != 0 {
-            m &= (1u64 << (nu & 63)) - 1;
-        }
-        unsafe { *dst_mask.add(w) = m };
-    }
-    if has_eb {
+    unsafe {
+        let nu = n.max(0) as usize;
+        let words = (nu + 63) / 64;
         for w in 0..words {
-            let mut p = 0u64;
-            for s in 0..(nst.max(0) as usize) {
-                p |= unsafe { *(*stream_poisons.add(s)).add(w) };
+            let mut m = if !src_mask.is_null() {
+                *src_mask.add(w)
+            } else {
+                u64::MAX
+            };
+            if w + 1 == words && (nu & 63) != 0 {
+                m &= (1u64 << (nu & 63)) - 1;
             }
-            if !raises.is_null() {
-                for c in 0..(nbq.max(0) as usize) {
-                    let col = unsafe { *bqcol.add(c) };
-                    if col >= 0 {
-                        let rp = unsafe { *raises.add(col as usize) };
-                        if !rp.is_null() {
-                            p |= unsafe { *rp.add(w) };
+            *dst_mask.add(w) = m;
+        }
+        if has_eb {
+            for w in 0..words {
+                let mut p = 0u64;
+                for s in 0..(nst.max(0) as usize) {
+                    p |= *(*stream_poisons.add(s)).add(w);
+                }
+                if !raises.is_null() {
+                    for c in 0..(nbq.max(0) as usize) {
+                        let col = *bqcol.add(c);
+                        if col >= 0 {
+                            let rp = *raises.add(col as usize);
+                            if !rp.is_null() {
+                                p |= *rp.add(w);
+                            }
                         }
                     }
                 }
+                *poison_out.add(w) = p;
             }
-            unsafe { *poison_out.add(w) = p };
         }
     }
 }
-
-/// Applies all `ntests` row-test needs and populates `flag_data`/`flag_valid` arrays.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
     n: u32,
@@ -91,7 +74,6 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
     flag_data: *const *mut i64,
     flag_valid: *const *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let words = n.div_ceil(64);
         let count = ntests.max(0) as usize;
@@ -133,11 +115,6 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
         }
     }
 }
-
-/// Emits all held rows in `UNNEST_BATCH_ROWS` chunks and invokes `heap_cb` for unheld rows.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_emit_tested(
     n: u32,
@@ -151,41 +128,36 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_emit_tested(
     heap_cb: unsafe extern "C" fn(ctx: *mut c_void, row: u32),
     ctx: *mut c_void,
 ) {
-    let words = ((n + 63) / 64) as usize;
-    let mut m = 0u32;
-    for w in 0..words {
-        let mut bits = unsafe { *mask.add(w) & *held.add(w) };
-        while bits != 0 {
-            let b = bits.trailing_zeros();
-            bits &= bits - 1;
-            unsafe {
+    unsafe {
+        let words = ((n + 63) / 64) as usize;
+        let mut m = 0u32;
+        for w in 0..words {
+            let mut bits = *mask.add(w) & *held.add(w);
+            while bits != 0 {
+                let b = bits.trailing_zeros();
+                bits &= bits - 1;
                 *pidx.add(m as usize) = (w as u32) * 64 + b;
                 *eidx.add(m as usize) = gather_none;
-            }
-            m += 1;
-            if m == batch_max {
-                unsafe { emit_cb(ctx, m) };
-                m = 0;
+                m += 1;
+                if m == batch_max {
+                    emit_cb(ctx, m);
+                    m = 0;
+                }
             }
         }
-    }
-    if m > 0 {
-        unsafe { emit_cb(ctx, m) };
-    }
-    for w in 0..words {
-        let mut bits = unsafe { *mask.add(w) & !*held.add(w) };
-        while bits != 0 {
-            let b = bits.trailing_zeros();
-            bits &= bits - 1;
-            unsafe { heap_cb(ctx, (w as u32) * 64 + b) };
+        if m > 0 {
+            emit_cb(ctx, m);
+        }
+        for w in 0..words {
+            let mut bits = *mask.add(w) & !*held.add(w);
+            while bits != 0 {
+                let b = bits.trailing_zeros();
+                bits &= bits - 1;
+                heap_cb(ctx, (w as u32) * 64 + b);
+            }
         }
     }
 }
-
-/// Pure-Rust `un_cube_bind` (binds element rollup dims & measures).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_un_cube_bind(
     r: *const SiftSrcRollupC,
@@ -201,95 +173,94 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_bind(
     agg_is_f64: *const bool,
     meas_out: *mut c_int,
 ) -> bool {
-    let rr = unsafe { &*r };
-    let ndims = rr.ndims.max(0) as usize;
-    let nmeas = rr.nmeas.max(0) as usize;
-    let find_dim = |leaf: c_int| -> c_int {
-        for d in 0..ndims {
-            if rr.dim[d] == leaf {
-                return d as c_int;
+    unsafe {
+        let rr = &*r;
+        let ndims = rr.ndims.max(0) as usize;
+        let nmeas = rr.nmeas.max(0) as usize;
+        let find_dim = |leaf: c_int| -> c_int {
+            for d in 0..ndims {
+                if rr.dim[d] == leaf {
+                    return d as c_int;
+                }
             }
-        }
-        -1
-    };
-    let find_meas = |leaf: c_int| -> c_int {
-        for m in 0..nmeas {
-            if rr.meas[m] == leaf {
-                return m as c_int;
-            }
-        }
-        -1
-    };
-    for e in 0..(nel.max(0) as usize) {
-        if ((dims_mask >> e) & 1) == 0 {
-            continue;
-        }
-        let t = unsafe { *elem_vtype.add(e) } as u32;
-        let d = find_dim(unsafe { *elem_leaf.add(e) });
-        unsafe { *cdim_out.add(e) = d };
-        if d < 0
-            || (t != SVEC_STRVIEW && t != SVEC_I64)
-            || (!rr.dict[d as usize].is_null()) != (t == SVEC_STRVIEW)
-        {
-            return false;
-        }
-    }
-    for j in 0..(naggs.max(0) as usize) {
-        let kind = unsafe { *agg_kind.add(j) } as u32;
-        let src = unsafe { *agg_src.add(j) };
-        if kind == SAGG_COUNT_DISTINCT || (kind != SAGG_COUNT_STAR && src != SAGG_SRC_ELEM as i32) {
-            return false;
-        }
-        let leaf = if kind == SAGG_COUNT_STAR {
             -1
-        } else {
-            unsafe { *elem_leaf.add(*agg_slot.add(j) as usize) }
         };
-        let flt = unsafe { *agg_is_f64.add(j) };
-        let d = if leaf >= 0 { find_dim(leaf) } else { -1 };
-        let m = if leaf >= 0 { find_meas(leaf) } else { -1 };
-        let slot = if kind == SAGG_COUNT_STAR {
-            UN_ROWS_ONLY
-        } else if kind == SAGG_COUNT && d >= 0 {
-            -2 - d
-        } else {
-            m
+        let find_meas = |leaf: c_int| -> c_int {
+            for m in 0..nmeas {
+                if rr.meas[m] == leaf {
+                    return m as c_int;
+                }
+            }
+            -1
         };
-        unsafe { *meas_out.add(j) = slot };
-        if slot < 0 || kind == SAGG_COUNT {
-            if slot == -1 && kind != SAGG_COUNT_STAR {
+        for e in 0..(nel.max(0) as usize) {
+            if ((dims_mask >> e) & 1) == 0 {
+                continue;
+            }
+            let t = (*elem_vtype.add(e)) as u32;
+            let d = find_dim(*elem_leaf.add(e));
+            *cdim_out.add(e) = d;
+            if d < 0
+                || (t != SVEC_STRVIEW && t != SVEC_I64)
+                || (!rr.dict[d as usize].is_null()) != (t == SVEC_STRVIEW)
+            {
                 return false;
             }
-        } else {
-            let mu = m as usize;
-            if kind == SAGG_MIN || kind == SAGG_MAX {
-                let ok = if flt {
-                    !rr.minf[mu].is_null() && !rr.maxf[mu].is_null()
-                } else {
-                    !rr.min[mu].is_null() && !rr.max[mu].is_null()
-                };
-                if !ok {
+        }
+        for j in 0..(naggs.max(0) as usize) {
+            let kind = (*agg_kind.add(j)) as u32;
+            let src = *agg_src.add(j);
+            if kind == SAGG_COUNT_DISTINCT
+                || (kind != SAGG_COUNT_STAR && src != SAGG_SRC_ELEM as i32)
+            {
+                return false;
+            }
+            let leaf = if kind == SAGG_COUNT_STAR {
+                -1
+            } else {
+                *elem_leaf.add(*agg_slot.add(j) as usize)
+            };
+            let flt = *agg_is_f64.add(j);
+            let d = if leaf >= 0 { find_dim(leaf) } else { -1 };
+            let m = if leaf >= 0 { find_meas(leaf) } else { -1 };
+            let slot = if kind == SAGG_COUNT_STAR {
+                UN_ROWS_ONLY
+            } else if kind == SAGG_COUNT && d >= 0 {
+                -2 - d
+            } else {
+                m
+            };
+            *meas_out.add(j) = slot;
+            if slot < 0 || kind == SAGG_COUNT {
+                if slot == -1 && kind != SAGG_COUNT_STAR {
                     return false;
                 }
             } else {
-                let ok = if flt {
-                    !rr.sumf[mu].is_null()
+                let mu = m as usize;
+                if kind == SAGG_MIN || kind == SAGG_MAX {
+                    let ok = if flt {
+                        !rr.minf[mu].is_null() && !rr.maxf[mu].is_null()
+                    } else {
+                        !rr.min[mu].is_null() && !rr.max[mu].is_null()
+                    };
+                    if !ok {
+                        return false;
+                    }
                 } else {
-                    !rr.sum[mu].is_null()
-                };
-                if !ok {
-                    return false;
+                    let ok = if flt {
+                        !rr.sumf[mu].is_null()
+                    } else {
+                        !rr.sum[mu].is_null()
+                    };
+                    if !ok {
+                        return false;
+                    }
                 }
             }
         }
+        true
     }
-    true
 }
-
-/// Splits `mask` into `heap = mask & poison` and `mask &= !heap`, returning popcount of `mask`.
-///
-/// # Safety
-/// All pointers must have at least `(n + 63) / 64` words.
 pub unsafe extern "C" fn sift_rs_eng_unnest_bq_split(
     n: u32,
     mask: *mut u64,
@@ -297,7 +268,6 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_bq_split(
     heap_out: *mut u64,
 ) -> u32 {
     let words = n.div_ceil(64) as usize;
-    // SAFETY: all three bitmaps cover words distinct initialized slots.
     let (mask, poison, heap) = unsafe {
         (
             opt_slice_mut(mask, words),
@@ -313,32 +283,24 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_bq_split(
     }
     active
 }
-
-/// Walks every set bit in `bits[0..(n+63)/64)` and invokes `cb(ctx, row)`.
-///
-/// # Safety
-/// `bits` must have at least `(n + 63) / 64` words.
 pub unsafe extern "C" fn sift_rs_eng_unnest_walk_bits(
     n: u32,
     bits: *const u64,
     cb: unsafe extern "C" fn(ctx: *mut c_void, row: u32),
     ctx: *mut c_void,
 ) {
-    let words = ((n + 63) / 64) as usize;
-    for w in 0..words {
-        let mut b = unsafe { *bits.add(w) };
-        while b != 0 {
-            let bit = b.trailing_zeros();
-            b &= b - 1;
-            unsafe { cb(ctx, (w as u32) * 64 + bit) };
+    unsafe {
+        let words = ((n + 63) / 64) as usize;
+        for w in 0..words {
+            let mut b = *bits.add(w);
+            while b != 0 {
+                let bit = b.trailing_zeros();
+                b &= b - 1;
+                cb(ctx, (w as u32) * 64 + bit);
+            }
         }
     }
 }
-
-/// Merges one unnest arm's input columns and optional element spec into the shared cohort scan.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
     in_cols: *mut SiftAggInColC,
@@ -354,112 +316,106 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
     child_map: *mut c_int,
     path_eq: unsafe extern "C" fn(*const c_void, *const c_void) -> bool,
 ) -> bool {
-    let mut nc = unsafe { *in_ncols };
-    let mut cols_tmp = Vec::with_capacity(max_cols.max(0) as usize);
-    for j in 0..(nc.max(0) as usize) {
-        cols_tmp.push(unsafe { *in_cols.add(j) });
-    }
-    for (i, &c) in unsafe { opt_slice(arm_cols, arm_ncols.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        let mut idx = -1;
-        for (j, a) in cols_tmp.iter().enumerate() {
-            if a.attno == c.attno
-                && a.typid == c.typid
-                && a.r#type == c.r#type
-                && a.scale == c.scale
-                && a.prec == c.prec
-                && a.jsonb_cast == c.jsonb_cast
-                && unsafe { path_eq(a.path, c.path) }
-            {
-                idx = j as c_int;
-                break;
-            }
+    unsafe {
+        let mut nc = *in_ncols;
+        let mut cols_tmp = Vec::with_capacity(max_cols.max(0) as usize);
+        for j in 0..(nc.max(0) as usize) {
+            cols_tmp.push(*in_cols.add(j));
         }
-        if idx < 0 {
-            if nc >= max_cols {
-                return false;
-            }
-            idx = nc;
-            nc += 1;
-            cols_tmp.push(c);
-        }
-        unsafe { *col_map.add(i) = idx };
-    }
-    let mut enext = unsafe { *es_io };
-    let mut elems = unsafe { *elems_io };
-    if has_elems {
-        let ae = unsafe { &*arm_es };
-        if elems
-            && (enext.group_leaf != ae.group_leaf
-                || enext.objects != ae.objects
-                || enext.image != ae.image
-                || enext.null_arrays != ae.null_arrays
-                || enext.none_is_null != ae.none_is_null)
+        for (i, &c) in (opt_slice(arm_cols, arm_ncols.max(0) as usize))
+            .iter()
+            .enumerate()
         {
-            return false;
-        }
-        if !elems {
-            enext = SiftF1ElemSpecC {
-                objects: ae.objects,
-                image: ae.image,
-                null_arrays: ae.null_arrays,
-                none_is_null: ae.none_is_null,
-                group_leaf: ae.group_leaf,
-                nchild: 0,
-                child_leaf: [0; SIFT_F1_MAX_ELEM_COLS],
-                child_type: [0; SIFT_F1_MAX_ELEM_COLS],
-                child_kind: [false; SIFT_F1_MAX_ELEM_COLS],
-                child_null_raises: [false; SIFT_F1_MAX_ELEM_COLS],
-                child_int_bits: [0; SIFT_F1_MAX_ELEM_COLS],
-            };
-        }
-        for c in 0..(ae.nchild.max(0) as usize) {
             let mut idx = -1;
-            for j in 0..(enext.nchild.max(0) as usize) {
-                if enext.child_leaf[j] == ae.child_leaf[c]
-                    && enext.child_type[j] == ae.child_type[c]
-                    && enext.child_kind[j] == ae.child_kind[c]
-                    && enext.child_int_bits[j] == ae.child_int_bits[c]
-                    && enext.child_null_raises[j] == ae.child_null_raises[c]
+            for (j, a) in cols_tmp.iter().enumerate() {
+                if a.attno == c.attno
+                    && a.typid == c.typid
+                    && a.r#type == c.r#type
+                    && a.scale == c.scale
+                    && a.prec == c.prec
+                    && a.jsonb_cast == c.jsonb_cast
+                    && path_eq(a.path, c.path)
                 {
                     idx = j as c_int;
                     break;
                 }
             }
             if idx < 0 {
-                if enext.nchild >= SIFT_F1_MAX_ELEM_COLS as c_int {
+                if nc >= max_cols {
                     return false;
                 }
-                idx = enext.nchild;
-                let u = idx as usize;
-                enext.nchild += 1;
-                enext.child_leaf[u] = ae.child_leaf[c];
-                enext.child_type[u] = ae.child_type[c];
-                enext.child_kind[u] = ae.child_kind[c];
-                enext.child_int_bits[u] = ae.child_int_bits[c];
-                enext.child_null_raises[u] = ae.child_null_raises[c];
+                idx = nc;
+                nc += 1;
+                cols_tmp.push(c);
             }
-            unsafe { *child_map.add(c) = idx };
+            *col_map.add(i) = idx;
         }
-        elems = true;
-    }
-    for (j, col) in cols_tmp.iter().enumerate() {
-        unsafe { *in_cols.add(j) = *col };
-    }
-    unsafe {
+        let (mut enext, mut elems) = (*es_io, *elems_io);
+        if has_elems {
+            let ae = &*arm_es;
+            if elems
+                && (enext.group_leaf != ae.group_leaf
+                    || enext.objects != ae.objects
+                    || enext.image != ae.image
+                    || enext.null_arrays != ae.null_arrays
+                    || enext.none_is_null != ae.none_is_null)
+            {
+                return false;
+            }
+            if !elems {
+                enext = SiftF1ElemSpecC {
+                    objects: ae.objects,
+                    image: ae.image,
+                    null_arrays: ae.null_arrays,
+                    none_is_null: ae.none_is_null,
+                    group_leaf: ae.group_leaf,
+                    nchild: 0,
+                    child_leaf: [0; SIFT_F1_MAX_ELEM_COLS],
+                    child_type: [0; SIFT_F1_MAX_ELEM_COLS],
+                    child_kind: [false; SIFT_F1_MAX_ELEM_COLS],
+                    child_null_raises: [false; SIFT_F1_MAX_ELEM_COLS],
+                    child_int_bits: [0; SIFT_F1_MAX_ELEM_COLS],
+                };
+            }
+            for c in 0..(ae.nchild.max(0) as usize) {
+                let mut idx = -1;
+                for j in 0..(enext.nchild.max(0) as usize) {
+                    if enext.child_leaf[j] == ae.child_leaf[c]
+                        && enext.child_type[j] == ae.child_type[c]
+                        && enext.child_kind[j] == ae.child_kind[c]
+                        && enext.child_int_bits[j] == ae.child_int_bits[c]
+                        && enext.child_null_raises[j] == ae.child_null_raises[c]
+                    {
+                        idx = j as c_int;
+                        break;
+                    }
+                }
+                if idx < 0 {
+                    if enext.nchild >= SIFT_F1_MAX_ELEM_COLS as c_int {
+                        return false;
+                    }
+                    idx = enext.nchild;
+                    let u = idx as usize;
+                    enext.nchild += 1;
+                    enext.child_leaf[u] = ae.child_leaf[c];
+                    enext.child_type[u] = ae.child_type[c];
+                    enext.child_kind[u] = ae.child_kind[c];
+                    enext.child_int_bits[u] = ae.child_int_bits[c];
+                    enext.child_null_raises[u] = ae.child_null_raises[c];
+                }
+                *child_map.add(c) = idx;
+            }
+            elems = true;
+        }
+        for (j, col) in cols_tmp.iter().enumerate() {
+            *in_cols.add(j) = *col;
+        }
         *in_ncols = nc;
         *es_io = enext;
         *elems_io = elems;
+        true
     }
-    true
 }
-
-/// Runs the tuple-packing and cell-emission loop for `un_cube_offer`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_un_cube_run_tuples(
     r: *const SiftSrcRollupC,
@@ -485,7 +441,6 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_run_tuples(
     emit_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u32),
     ctx: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rr = &*r;
         let nel_u = nel.max(0) as usize;

@@ -1,19 +1,15 @@
+use super::types::{
+    CSpecColInfo, CSpecPreaggInfo, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE,
+};
+use crate::f2::storage::compact::runner::pg_try::pg_try;
+use crate::host::CSiftAggCol;
+use crate::host::{CSiftAggBin, CSiftAggSpec};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
-
 use sift_host::SiftError;
-
-use crate::f2::storage::compact::runner::pg_try::pg_try;
-use crate::host::CSiftAggCol;
-use crate::host::{CSiftAggBin, CSiftAggSpec};
-
-use super::types::{
-    CSpecColInfo, CSpecPreaggInfo, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE,
-};
-
 #[repr(C)]
 struct CAggScopeRoute {
     summary_oid: u32,
@@ -27,36 +23,30 @@ struct CAggScopeRoute {
     _pad1: u32,
     share: f64,
 }
-
 use crate::host::sift_f2_agg_range_prune;
-
 thread_local! {
     static JPATH_SHM: Cell<usize> = const { Cell::new(0) };
     static JPATH_SHM_FAILED: Cell<bool> = const { Cell::new(false) };
 }
-
 static JPATH_SHM_SZ: AtomicUsize = AtomicUsize::new(0);
-
 unsafe extern "C" fn jpath_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
     let sz = JPATH_SHM_SZ.load(Ordering::Relaxed);
     if !ptr.is_null() && sz > 0 {
-        // SAFETY: `ptr` points to newly created DSM segment of `sz` bytes.
         unsafe { ptr::write_bytes(ptr.cast::<u8>(), 0, sz) };
     }
 }
-
 pub(super) fn jpath_shm(rel: *mut sift_abi::HostRel, sz: usize) -> Result<*mut c_void, SiftError> {
-    if unsafe { super::types::sift_store_recovery() || super::types::sift_store_local(rel) } {
-        return Ok(ptr::null_mut());
-    }
-    let mut p = JPATH_SHM.with(Cell::get);
-    let failed = JPATH_SHM_FAILED.with(Cell::get);
-    if p == 0 && !failed {
-        JPATH_SHM_SZ.store(sz, Ordering::Relaxed);
-        let mut fail_flag = false;
-        let fp = &raw mut fail_flag;
-        let attached = unsafe {
-            pg_try(move || {
+    unsafe {
+        if super::types::sift_store_recovery() || super::types::sift_store_local(rel) {
+            return Ok(ptr::null_mut());
+        }
+        let mut p = JPATH_SHM.with(Cell::get);
+        let failed = JPATH_SHM_FAILED.with(Cell::get);
+        if p == 0 && !failed {
+            JPATH_SHM_SZ.store(sz, Ordering::Relaxed);
+            let mut fail_flag = false;
+            let fp = &raw mut fail_flag;
+            let attached = pg_try(move || {
                 crate::host::sift_dsm_attach(
                     c"pg_sift_f2_jpath_1".as_ptr(),
                     sz,
@@ -66,13 +56,13 @@ pub(super) fn jpath_shm(rel: *mut sift_abi::HostRel, sz: usize) -> Result<*mut c
                     c"sift.shared_cache_kb".as_ptr(),
                     false,
                 )
-            })?
-        };
-        p = attached as usize;
-        JPATH_SHM.with(|c| c.set(p));
-        JPATH_SHM_FAILED.with(|c| c.set(fail_flag));
+            })?;
+            p = attached as usize;
+            JPATH_SHM.with(|c| c.set(p));
+            JPATH_SHM_FAILED.with(|c| c.set(fail_flag));
+        }
+        Ok(p as *mut c_void)
     }
-    Ok(p as *mut c_void)
 }
 fn fill_spec_col(c: &CSiftAggCol, bin: Option<&CSiftAggBin>, kind: u8) -> CSpecColInfo {
     CSpecColInfo {
@@ -90,9 +80,7 @@ fn fill_spec_col(c: &CSiftAggCol, bin: Option<&CSiftAggBin>, kind: u8) -> CSpecC
         origin: bin.map_or(0, |b| b.origin),
     }
 }
-
 pub(crate) fn extract_spec_info(spec: *mut c_void, out: *mut c_void) {
-    // SAFETY: `spec` is `const SiftAggSpec *`, `out` is writable `CSpecPreaggInfo *`.
     unsafe {
         let sp = &*spec.cast::<CSiftAggSpec>();
         let o = &mut *out.cast::<CSpecPreaggInfo>();
@@ -172,15 +160,12 @@ pub(crate) fn extract_spec_info(spec: *mut c_void, out: *mut c_void) {
         }
     }
 }
-
 pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let sp_ptr = spec.cast::<CSiftAggSpec>();
         let has_ext = !(*sp_ptr).ext.is_null();
         if has_ext {
             let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
-
             return pg_try(move || {
                 let mut dims = 0;
                 let ext = &*(*sp_ptr).ext;
@@ -205,7 +190,6 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
             crate::host::sift_agg_spec_cubeable(sp_ptr, false, true, true)
                 && crate::host::sift_agg_preagg_fcols_cubeable(sp_ptr.cast())
         })?;
-
         if !ok {
             return Ok((ok, 0, 0));
         }
@@ -217,8 +201,7 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
         if quals.is_empty() {
             return Ok((ok, 0, 0));
         }
-        let n = quals.len();
-        let qptr = quals.as_ptr();
+        let (n, qptr) = (quals.len(), quals.as_ptr());
         let compiled = pg_try(move || {
             for i in 0..n {
                 let mut q: crate::host::CSiftPreaggQual = zeroed();
@@ -232,11 +215,9 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
         Ok((compiled, 0, 0))
     }
 }
-
 pub(super) fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Result<Vec<*mut c_void>, SiftError> {
     crate::storage::store::pg::pg_list_ptrs::<c_void>(list)
 }
-
 pub(crate) fn range_prune(spec: *mut c_void) -> Result<f64, SiftError> {
     let sp_ptr = spec.cast::<CSiftAggSpec>();
     unsafe {

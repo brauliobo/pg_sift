@@ -1,15 +1,9 @@
-//! Complete Rust cutover for `src/col/f2/agg/preagg_live.c`
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::preagg::{live_engine, plan_live}`.
-
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 pub(crate) use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
     sift_col_delta_find_row, sift_col_delta_patches_all,
 };
-
-/// Inline Rust equivalent of `sift_col_delta_patch_next` (`col_delta.h`).
 #[inline]
 pub(crate) fn sift_col_delta_patch_next(it: &mut CSiftColDeltaPatchIter) -> *const CLivePatch {
-    // SAFETY: `it.at[0..it.n]` and `it.end[0..it.n]` are initialized by `sift_col_delta_patches_all`.
     unsafe {
         let n = it.n.max(0) as usize;
         if n == 1 {
@@ -47,21 +41,10 @@ pub(crate) fn sift_col_delta_patch_next(it: &mut CSiftColDeltaPatchIter) -> *con
 }
 pub(crate) mod elem;
 mod pred_rows;
-pub(crate) use pred_rows::agg_preagg_live_inner;
-use pred_rows::live_filter_pred_dead;
-
-pub use elem::sift_preagg_elem_live_subtract;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_f2_agg::preagg::live_engine::{
-    LivePatchVal, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KIND_MASK, SIFT_CELL_F8, SIFT_CELL_INT,
-    SIFT_CELL_STR, SIFT_PDIM_DICT32, live_dim_transform, patch_vals_equal,
-};
-
 use crate::abi_readers::part_hdr_dims;
+pub(crate) use crate::consts::{
+    SIFT_PAG_NBINS, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_DEAD_MAX,
+};
 use crate::preagg::core::abi::CSiftF2StoreView;
 use crate::preagg::core::host::{
     has_err, pg_alloc_cur, pg_bms_next, sift_f2e_pg_bms_is_member, sift_pg_pp_call_c,
@@ -69,30 +52,35 @@ use crate::preagg::core::host::{
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+pub use elem::sift_preagg_elem_live_subtract;
+pub(crate) use pred_rows::agg_preagg_live_inner;
+use pred_rows::live_filter_pred_dead;
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::preagg::live_engine::{
+    LivePatchVal, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KIND_MASK, SIFT_CELL_F8, SIFT_CELL_INT,
+    SIFT_CELL_STR, SIFT_PDIM_DICT32, live_dim_transform, patch_vals_equal,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::delta::sift_rs_preagg_v2_subtract_cols;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_pending_mask;
+pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
 use sift_pg_f2_storage::storage::granule::codes::sift_rs_granule_point_strs;
 use sift_pg_f2_storage::storage::granule::core::{
     sift_rs_granule_point_f8, sift_rs_granule_point_ints,
 };
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
-
-pub(crate) use crate::consts::{
-    SIFT_PAG_NBINS, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_DEAD_MAX,
-};
-pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
 pub(crate) const SIFT_PM_IS_NUM64: u32 = 32;
 pub(crate) use crate::consts::{
     ASRC_DIST, ASRC_HLL, FIRST_LOW_INVALID_HEAP_ATT, SIFT_CD_ATT_TID_REMAP, SIFT_DERIVED_LEAF_BASE,
     SIFT_PDIST_I64_LIST, SIFT_PDIST_U32_LIST,
 };
 pub(crate) use sift_pg_f2_storage::consts::SIFT_PDIST_PATCHED;
-
 pub(crate) const SLUG_BASELINE_UNAVAIL: &[u8] = b"baseline_dv_unavailable\0";
 pub(crate) const SLUG_ROW_LIMIT: &[u8] = b"delta_row_limit\0";
 pub(crate) const SLUG_MEM_LIMIT: &[u8] = b"overlay_memory_limit\0";
@@ -102,7 +90,6 @@ pub(crate) const SLUG_UNSUPPORTED_PATCH: &[u8] = b"unsupported_patch\0";
 pub(crate) const SLUG_UNSUPPORTED_CUBE: &[u8] = b"unsupported_cube\0";
 pub(crate) const SLUG_UNSUPPORTED_DIM: &[u8] = b"unsupported_dimension\0";
 pub(crate) const SLUG_UNSUPPORTED_PRED: &[u8] = b"unsupported_predicate\0";
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union CPatchVal {
@@ -110,13 +97,11 @@ pub union CPatchVal {
     pub f: f64,
     pub s: *const u8,
 }
-
 impl core::fmt::Debug for CPatchVal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("CPatchVal")
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLivePatch {
@@ -127,7 +112,6 @@ pub struct CLivePatch {
     pub vlen: u16,
     pub val: CPatchVal,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLiveGranMap {
@@ -137,7 +121,6 @@ pub struct CLiveGranMap {
     pub _pad1: [u8; 16],
     pub under: *const CLiveGranMap,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLivePartBuf {
@@ -145,7 +128,6 @@ pub struct CLivePartBuf {
     pub len: u64,
     pub cap: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLiveGran {
@@ -161,7 +143,6 @@ pub struct CLiveGran {
     pub pruned_all: bool,
     pub _pad_tail: [u8; 22],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLiveReads {
@@ -176,7 +157,6 @@ pub struct CLiveReads {
     pub prior_patch: *const CLiveGranMap,
     pub peak_bytes: *mut usize,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLiveDeltaStats {
@@ -190,7 +170,6 @@ pub struct CLiveDeltaStats {
     pub peak: u64,
     pub _pad3: [u8; 56],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLivePartDict {
@@ -202,7 +181,6 @@ pub struct CLivePartDict {
     pub fsst: *mut c_void,
     pub zstd_ddict: *const c_void,
 }
-
 impl CLivePartDict {
     const fn empty() -> Self {
         Self {
@@ -216,12 +194,10 @@ impl CLivePartDict {
         }
     }
 }
-
 pub(crate) struct CellDicts {
     dicts: [CLivePartDict; SIFT_PREAGG_MAX_DIMS],
     ptrs: [*const c_void; SIFT_PREAGG_MAX_DIMS],
 }
-
 impl CellDicts {
     pub(crate) const fn new() -> Self {
         Self {
@@ -229,14 +205,12 @@ impl CellDicts {
             ptrs: [ptr::null(); SIFT_PREAGG_MAX_DIMS],
         }
     }
-
     pub(crate) unsafe fn bind(
         &mut self,
         cd: &CSiftPreaggCubeDesc,
         keys: *const CSiftKeyDict,
         reads: &mut CLiveReads,
     ) {
-        // SAFETY: `keys` covers the input range.
         for (d, kd) in unsafe { sift_pg_base::guard::opt_slice(keys, usize::from(cd.ndims)) }
             .iter()
             .enumerate()
@@ -254,7 +228,6 @@ impl CellDicts {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLiveStrCell {
@@ -262,7 +235,6 @@ pub struct CLiveStrCell {
     pub len: u32,
     pub isnull: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLiveDistRef {
@@ -271,7 +243,6 @@ pub struct CLiveDistRef {
     pub mode: u8,
     pub count: u8,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLiveAggBind {
@@ -281,7 +252,6 @@ pub struct CLiveAggBind {
     pub dist_kind: u8,
     pub _pad1: [u8; 43],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLiveStored {
@@ -295,7 +265,6 @@ pub struct CLiveStored {
     pub granularity: u32,
     pub _pad2: [u8; 7396],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLivePartBind {
@@ -313,7 +282,6 @@ pub struct CLivePartBind {
     pub has_cond_stream: bool,
     pub _pad5: [u8; 31],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLivePreagg {
@@ -325,7 +293,6 @@ pub struct CLivePreagg {
     pub stored: CLiveStored,
     pub _pad2: [u8; 8136],
 }
-
 const _: () = {
     assert!(size_of::<CLivePatch>() == 16);
     assert!(size_of::<CLiveGranMap>() == 40);
@@ -348,11 +315,8 @@ const _: () = {
     assert!(offset_of!(CLivePreagg, pb) == 656);
     assert!(offset_of!(CLivePreagg, stored) == 11240);
 };
-
 use crate::map::contract::pag_bins_size;
-
 use crate::map::dim::pag_enum_size;
-
 #[inline]
 const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     if (cd.flags & (1 << 3)) != 0 {
@@ -361,9 +325,7 @@ const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
         0
     }
 }
-
 use crate::map::dim::pag_cell_ndist;
-
 #[inline]
 pub(crate) const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
     144 + (cd.nmeasures as usize) * 48
@@ -372,25 +334,18 @@ pub(crate) const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
         + pag_cell_ndist(cd) * 8
         + (cd.nsketches as usize) * 8
 }
-
 #[inline]
 pub(crate) const fn pag_dist_off(cd: &CSiftPreaggCubeDesc, slot: usize) -> usize {
     pag_cell_size(cd) - pag_cell_ndist(cd) * 8 + slot * 8
 }
-
 #[inline]
 pub(crate) const fn patch_kind(flags: u8) -> u8 {
     (flags & SIFT_CDCOL_KIND_MASK) >> 1
 }
-
-/// Direct C-ABI export of `sift_preagg_live_dim_transform`.
-///
 pub(crate) fn sift_preagg_live_dim_transform(dk: u32, x: &mut i64, is_null: &mut bool) -> bool {
     live_dim_transform(dk as u8, &mut *x, &mut *is_null)
 }
-
 pub(crate) unsafe fn live_patch_same(a: *const CLivePatch, b: *const CLivePatch) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let to_val = |p: *const CLivePatch| -> LivePatchVal<'_> {
             if p.is_null() {
@@ -401,7 +356,6 @@ pub(crate) unsafe fn live_patch_same(a: *const CLivePatch, b: *const CLivePatch)
                 return LivePatchVal::Null;
             }
             let k = patch_kind(pr.flags);
-
             match u32::from(k) {
                 SIFT_CELL_INT => LivePatchVal::Int(pr.val.i),
                 SIFT_CELL_F8 => LivePatchVal::F8(pr.val.f.to_bits()),
@@ -412,7 +366,6 @@ pub(crate) unsafe fn live_patch_same(a: *const CLivePatch, b: *const CLivePatch)
         patch_vals_equal(to_val(a), to_val(b))
     }
 }
-
 pub(crate) unsafe fn live_dv_masks(
     baseline: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -420,7 +373,6 @@ pub(crate) unsafe fn live_dv_masks(
     dead: *mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: guarded DV mask extraction.
     unsafe {
         let mut dummy = 0u16;
         if !baseline.is_null() {
@@ -435,14 +387,12 @@ pub(crate) unsafe fn live_dv_masks(
         sift_preagg_pending_mask(o.cast(), dead)
     }
 }
-
 pub(crate) unsafe fn live_changed_rows(
     stored: &CLiveStored,
     patch: *const CLiveGranMap,
     changed: &mut [u64; SIFT_DV_MASK_WORDS],
     ignored: &mut [u64; SIFT_DV_MASK_WORDS],
 ) {
-    // SAFETY: iterates col_delta patches on `patch`.
     unsafe {
         sift_pg_pp_note_stat(102);
         if patch.is_null() {
@@ -469,37 +419,35 @@ pub(crate) unsafe fn live_changed_rows(
         }
     }
 }
-
 pub(crate) unsafe fn live_row_changed(
     stored: &CLiveStored,
     cur: *const CLiveGranMap,
     prior: *const CLiveGranMap,
     row: u16,
 ) -> bool {
-    let mut leaf = -1;
-    loop {
-        // SAFETY: iterates `stored.inputs` Bitmapset.
-        leaf = unsafe { pg_bms_next(stored.inputs, leaf) };
-        if leaf < 0 {
-            return false;
-        }
-        // SAFETY: checks patch equality at `(leaf+1, row)`.
-        let cp = if !cur.is_null() {
-            unsafe { sift_col_delta_find_row(cur.cast(), (leaf + 1) as i16, row).cast() }
-        } else {
-            ptr::null()
-        };
-        let pp = if !prior.is_null() {
-            unsafe { sift_col_delta_find_row(prior.cast(), (leaf + 1) as i16, row).cast() }
-        } else {
-            ptr::null()
-        };
-        if !unsafe { live_patch_same(cp, pp) } {
-            return true;
+    unsafe {
+        let mut leaf = -1;
+        loop {
+            leaf = pg_bms_next(stored.inputs, leaf);
+            if leaf < 0 {
+                return false;
+            }
+            let cp = if !cur.is_null() {
+                sift_col_delta_find_row(cur.cast(), (leaf + 1) as i16, row).cast()
+            } else {
+                ptr::null()
+            };
+            let pp = if !prior.is_null() {
+                sift_col_delta_find_row(prior.cast(), (leaf + 1) as i16, row).cast()
+            } else {
+                ptr::null()
+            };
+            if !live_patch_same(cp, pp) {
+                return true;
+            }
         }
     }
 }
-
 pub(crate) unsafe fn live_open_view(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -508,7 +456,6 @@ pub(crate) unsafe fn live_open_view(
     view_out: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: builds `want` array and calls guarded `sift_agg_correction_view`.
     unsafe {
         let (ncols, _) = part_hdr_dims((*o).part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
@@ -540,7 +487,6 @@ pub(crate) unsafe fn live_open_view(
         );
     }
 }
-
 pub(crate) unsafe fn live_cell_from(
     patch: *const CLiveGranMap,
     v: *const c_void,
@@ -550,7 +496,6 @@ pub(crate) unsafe fn live_cell_from(
     cell: &mut CSiftCell,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: reads cell from col_delta patch or granule point view.
     unsafe {
         *cell = core::mem::zeroed();
         let p = if !patch.is_null() {
@@ -606,9 +551,7 @@ pub(crate) unsafe fn live_cell_from(
         true
     }
 }
-
 pub(crate) unsafe fn store_attr_leaves(store: *const CSiftF2StoreView, attno: i16) -> c_int {
-    // SAFETY: counts leaves with `leaf_attno[i] == attno`.
     unsafe {
         let ncols = (*(*store).schema).ncols.max(0) as usize;
         let mut cnt = 0;

@@ -1,5 +1,3 @@
-//! `agg/plan/qual` modules.
-
 pub mod adaptive;
 #[cfg(feature = "host-pg")]
 pub mod batch;

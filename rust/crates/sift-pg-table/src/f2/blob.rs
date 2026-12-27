@@ -1,19 +1,13 @@
-//! Live C-ABI cutover for `src/table/f2/blob.c`.
-
-use crate::common::sift_crc32c;
-use core::ffi::{c_char, c_void};
-use core::ptr;
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-
-use sift_abi::HostRel;
-
 pub use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::common::cstr_str;
-
+use crate::common::sift_crc32c;
 use crate::common::{SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD};
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::HostRel;
+use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_TBL_BLOB_MAX: u32 = 0x3FFF_FFFF;
 use crate::common::{SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4};
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblBlobRefHdr {
@@ -26,21 +20,16 @@ pub struct CSiftTblBlobRefHdr {
     pub pad: u32,
     pub page_gen: u64,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftTblBlobRefHdr>() == 32);
-
-use crate::leaf::aux::blob_decompress_datum_try;
-use crate::leaf::aux::blob_ext_vec_add_try;
-use crate::leaf::aux::blob_read_extents_try;
-use crate::leaf::page_smp::blob_reclaim_visit_try;
-use crate::leaf::page_smp::blob_spill_rows_try as sift_r3_blob_spill_rows_try;
-
-use crate::leaf::aux::damage_other;
-
+use crate::leaf::aux::{
+    blob_decompress_datum_try, blob_ext_vec_add_try, blob_read_extents_try, damage_other,
+};
+use crate::leaf::page_smp::{
+    blob_reclaim_visit_try, blob_spill_rows_try as sift_r3_blob_spill_rows_try,
+};
 fn ref_is_inline(h: &CSiftTblBlobRefHdr) -> bool {
     (h.flags & SIFT_BLOB_FLAG_INLINE) != 0
 }
-
 fn ref_expected_size(h: &CSiftTblBlobRefHdr) -> usize {
     core::mem::size_of::<CSiftTblBlobRefHdr>()
         + usize::from(h.nextents) * core::mem::size_of::<CSiftExtent>()
@@ -50,13 +39,11 @@ fn ref_expected_size(h: &CSiftTblBlobRefHdr) -> usize {
             0
         }
 }
-
 fn decode_checked_ref(
     rel: *mut HostRel,
     ref_bytes: *const c_char,
     ref_len: u32,
 ) -> Result<(CSiftTblBlobRefHdr, Vec<CSiftExtent>, Vec<u8>), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rname = cstr_str(sift_r3_host_rel_name(rel));
         let bad = || {
@@ -69,13 +56,11 @@ fn decode_checked_ref(
         }
         let bytes = core::slice::from_raw_parts(ref_bytes.cast::<u8>(), ref_len as usize);
         let mut hdr = CSiftTblBlobRefHdr::default();
-
         ptr::copy_nonoverlapping(
             bytes.as_ptr(),
             (&raw mut hdr).cast::<u8>(),
             core::mem::size_of::<CSiftTblBlobRefHdr>(),
         );
-
         if hdr.magic != SIFT_TBL_BLOB_MAGIC
             || hdr.raw_len == 0
             || hdr.raw_len > SIFT_TBL_BLOB_MAX
@@ -93,13 +78,11 @@ fn decode_checked_ref(
         let mut off = core::mem::size_of::<CSiftTblBlobRefHdr>();
         for _ in 0..hdr.nextents {
             let mut ext = crate::cd::dir_cov_pg::CSiftExtent::default();
-
             ptr::copy_nonoverlapping(
                 bytes.as_ptr().add(off),
                 (&raw mut ext).cast::<u8>(),
                 core::mem::size_of::<CSiftExtent>(),
             );
-
             exts.push(ext);
             off += core::mem::size_of::<CSiftExtent>();
         }
@@ -111,24 +94,13 @@ fn decode_checked_ref(
         Ok((hdr, exts, inline_bytes))
     }
 }
-
-/// Entrypoint for `sift_tbl_blob_spill_rows`.
-///
-/// # Safety
-/// `rel`, `rb`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_tbl_blob_spill_rows(
     rel: *mut HostRel,
     rb: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: runs blob spill with PG_TRY cleanup inside `SIFT_HOST_TRY`.
     unsafe { sift_r3_blob_spill_rows_try(rel, rb) }?;
     Ok(())
 }
-
-/// Entrypoint for `sift_tbl_blob_read`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_blob_read(
     rel: *mut HostRel,
     ref_bytes: *const c_char,
@@ -136,7 +108,6 @@ pub unsafe fn sift_rs_tbl_blob_read(
     dst_cx: *mut sift_abi::HostMemCtx,
     datum_out: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (hdr, exts, inline_bytes) = decode_checked_ref(rel, ref_bytes, ref_len)?;
         let stored = if ref_is_inline(&hdr) {
@@ -144,7 +115,6 @@ pub unsafe fn sift_rs_tbl_blob_read(
         } else {
             let mut buf = vec![0u8; hdr.stored_len as usize];
             let mut done = 0u64;
-
             blob_read_extents_try(
                 rel,
                 hdr.page_gen,
@@ -169,7 +139,6 @@ pub unsafe fn sift_rs_tbl_blob_read(
                 "a wide value of table \"{rname}\" fails its checksum"
             )));
         }
-
         blob_decompress_datum_try(
             rel,
             stored.as_ptr(),
@@ -182,11 +151,6 @@ pub unsafe fn sift_rs_tbl_blob_read(
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_tbl_blob_release_ref`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_blob_release_ref(
     rel: *mut HostRel,
     ref_bytes: *const c_char,
@@ -195,23 +159,16 @@ pub unsafe fn sift_rs_tbl_blob_release_ref(
 ) -> Result<(), sift_host::SiftError> {
     let (_hdr, exts, _inline) = decode_checked_ref(rel, ref_bytes, ref_len)?;
     for ext in &exts {
-        // SAFETY: appends extent to `SiftExtVec` inside `SIFT_HOST_TRY`.
         unsafe { blob_ext_vec_add_try(release, ext) }?;
     }
     Ok(())
 }
-
-/// Entrypoint for `sift_tbl_blob_reclaim`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_blob_reclaim(
     rel: *mut HostRel,
     view: *const c_void,
     dropped_mask: *const u64,
     release: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: visits wide cells and releases dropped blob refs inside `SIFT_HOST_TRY`.
     unsafe { blob_reclaim_visit_try(rel, view, dropped_mask, release) }?;
     Ok(())
 }

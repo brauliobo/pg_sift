@@ -1,43 +1,31 @@
-//! `PBO_RANGE_WIN_PG` (1026) and `PBO_SCOPE_PG` (1027) over `ap_host`.
-
 #[cfg(feature = "host-pg")]
 pub mod range_win;
 #[cfg(feature = "host-pg")]
 pub mod scope_summary;
-
-use crate::plan::host::inlines::read_fields;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostIndexOptInfo, PgList, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use super::{bridge, p2u, pb_cb, u2p};
+use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
+use crate::plan::fuse::show::sift_agg_scope_const_keys;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
     node_tags, read,
 };
 use crate::plan::host::fields::*;
-
-use crate::hooks::sift_derived_plan_base_oid;
-use crate::hooks::sift_store_ops_for_oid;
-use crate::hooks::sift_store_ops_may_own;
-use crate::plan::fuse::show::sift_agg_scope_const_keys;
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::{invoke, pg};
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::join::sift_scope_read_indexes;
-use crate::plan::pb::exports::sift_scope_legs;
-use crate::plan::pb::exports::sift_scope_specs;
+use crate::plan::pb::exports::{sift_scope_legs, sift_scope_specs};
 use crate::plan::rewrites::partition::sift_agg_index_as_parent;
-use crate::plan::scope::dim_map::sift_agg_scope_dim_pack;
-use crate::plan::scope::dim_map::sift_agg_scope_dim_unpack;
+use crate::plan::scope::dim_map::{sift_agg_scope_dim_pack, sift_agg_scope_dim_unpack};
 use crate::plan::scope::keys_cube::keys::sift_agg_scope_bin_filter;
 use crate::plan::scope::lookup_map::map_each::sift_agg_scope_const_lists_equal;
 use crate::plan::scope::map_summary::sift_agg_scope_map_bin_filter;
 use crate::plan::scope::periods::sift_agg_scope_period_col;
 use crate::plan::scope::plan_path::sift_agg_scope_index_col;
-
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostIndexOptInfo, PgList, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 unsafe extern "C" {
     pub fn sift_scope_run(
         entry: u32,
@@ -48,7 +36,6 @@ unsafe extern "C" {
         out4: *mut u64,
     ) -> u64;
 }
-
 pub fn is_marker(n: *mut c_void) -> Result<bool, SiftError> {
     if n.is_null() || node_tags(n, false).1 != 10 {
         return Ok(false);
@@ -64,14 +51,12 @@ pub fn is_marker(n: *mut c_void) -> Result<bool, SiftError> {
     let ns = pg::namespace(c"sift".as_ptr().cast_mut().cast())?;
     Ok(fa.namespace == ns)
 }
-
 pub unsafe extern "C" fn holds_marker_walk(
     n: *mut c_void,
     _ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n.is_null() {
             return false;
@@ -92,7 +77,6 @@ pub unsafe extern "C" fn holds_marker_walk(
         hit
     }
 }
-
 pub fn scope_tbl_oid(sp: *mut c_void) -> Result<u64, SiftError> {
     read_fields!(
         sp,
@@ -104,7 +88,6 @@ pub fn scope_tbl_oid(sp: *mut c_void) -> Result<u64, SiftError> {
     let ra = pg::planner_rte(u2p(rt), relid)?;
     Ok(fd_get(ra, FD_RANGETBLENTRY_RELID))
 }
-
 pub fn collect_legs_buf(ix: *mut c_void, out: *mut u64, cnt: &mut i64) -> Result<bool, SiftError> {
     let ss = u2p(invoke::call!(sift_scope_specs, ptr_ptr, p2u(ix))?);
     if ss.is_null() {
@@ -132,7 +115,6 @@ pub fn collect_legs_buf(ix: *mut c_void, out: *mut u64, cnt: &mut i64) -> Result
                 key = FD_SIFTSCOPELEG_KEY
             );
             let c = *cnt as usize;
-            // SAFETY: `out` is palloc'd `u64[192]`.
             unsafe {
                 *out.add(c * 3) = rel;
                 *out.add(c * 3 + 1) = vrel;
@@ -143,7 +125,6 @@ pub fn collect_legs_buf(ix: *mut c_void, out: *mut u64, cnt: &mut i64) -> Result
     }
     Ok(true)
 }
-
 #[derive(Default)]
 pub(crate) struct ScopeClause {
     pub(crate) plan: *mut c_void,
@@ -153,9 +134,7 @@ pub(crate) struct ScopeClause {
 impl ScopeClause {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         read_fields!(
             sp,
             me = FD_SCOPEPLAN_SPEC_MAP_EACH,
@@ -188,11 +167,9 @@ impl ScopeClause {
             ],
         );
         a.flags = 1;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct BandExpr {
     pub(crate) plan: *mut c_void,
@@ -204,9 +181,7 @@ pub(crate) struct BandExpr {
 impl BandExpr {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let br = pg::ast_strip_relabel(a.group);
         let [nbb, me] = fd_batch(
             sp,
@@ -233,11 +208,9 @@ impl BandExpr {
             }
         }
         *a = Default::default();
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct BandEqual {
     pub(crate) left: *mut c_void,
@@ -247,7 +220,6 @@ pub(crate) struct BandEqual {
 impl BandEqual {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let l1 = pg::list1(a.left)?;
         a.equal = invoke::call!(
             sift_agg_scope_const_lists_equal,
@@ -255,11 +227,9 @@ impl BandEqual {
             p2u(l1),
             p2u(a.right)
         )?;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct BandFilter {
     pub(crate) measure: i64,
@@ -272,9 +242,7 @@ pub(crate) struct BandFilter {
 impl BandFilter {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let [ex, res] = fd_batch(a.clause, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]);
         let (mut pm, mut m): (c_int, c_int) = (0, -1);
         let ok = res != 0
@@ -308,11 +276,9 @@ impl BandFilter {
         } else {
             Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct SetBands {
     pub(crate) count: i64,
@@ -325,9 +291,7 @@ pub(crate) struct SetBands {
 impl SetBands {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         fd_set_batch(
             sp,
             [
@@ -338,15 +302,12 @@ impl SetBands {
             ],
         );
         let dst = fd_addr(sp, FD_SCOPEPLAN_SPEC_BIN_BAND_MASKS);
-        // SAFETY: `a.masks` holds `a.count` mask bytes.
         unsafe {
             ptr::copy_nonoverlapping(a.masks.cast::<u8>(), dst.cast::<u8>(), a.count as usize)
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct BandDetails {
     pub(crate) measure: i64,
@@ -365,14 +326,11 @@ pub(crate) struct BandDetails {
 impl BandDetails {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let [na, nc, nbb, me, hdu, hda, mam, bqm] = fd_batch(sp, SCOPE_AGGS_FIELDS);
         let [qm, bbm, nl, cols, aggs] = fd_batch(sp, SCOPE_MEASURES_FIELDS);
         let mut hk = false;
         for i in 0..nc as usize {
-            // SCOPE_COL_KEYS == -3
             if arr_rw(u2p(cols), 4, i as u64, false, 1) as i64 == -3 {
                 hk = true;
             }
@@ -407,11 +365,9 @@ impl BandDetails {
             band: bbm as i64,
             limit: nl as i64,
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct SimpleScope {
     pub(crate) count: i64,
@@ -421,9 +377,7 @@ pub(crate) struct SimpleScope {
 impl SimpleScope {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let [bm, bk, bmo, ngd, nkr, me, nl, gc] = fd_batch(sp, SCOPE_KEYS_FIELDS);
         let [lf, rt, mc] = fd_batch(sp, SCOPE_INPUT_FIELDS);
         *a = if bm != 0
@@ -444,11 +398,9 @@ impl SimpleScope {
         } else {
             Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct ScopeRelation {
     pub(crate) plan: *mut c_void,
@@ -456,9 +408,7 @@ pub(crate) struct ScopeRelation {
 impl ScopeRelation {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         read_fields!(
             sp,
             ix = FD_SCOPEPLAN_INDEX,
@@ -497,11 +447,9 @@ impl ScopeRelation {
                 (FD_SCOPEPLAN_SUMMARY, p2u(sum)),
             ],
         );
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct TableOps {
     pub(crate) plan: *mut c_void,
@@ -510,9 +458,7 @@ pub(crate) struct TableOps {
 impl TableOps {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let rid = scope_tbl_oid(sp)?;
         if !bind_ops(sp, rid, 1)? {
             a.bound = 0;
@@ -521,11 +467,9 @@ impl TableOps {
         let to = pg::table_open(rid, 1)?;
         a.bound = bridge::tail::scope_readable(sp, to)?;
         pg::table_close(to, 0)?;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct ScopeIndex {
     pub(crate) plan: *mut c_void,
@@ -535,9 +479,7 @@ pub(crate) struct ScopeIndex {
 impl ScopeIndex {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let ix = a.index;
         read_fields!(
             ix.cast(),
@@ -569,11 +511,9 @@ impl ScopeIndex {
         let io_a = pg::index_open(ioid, 1)?;
         a.valid = bridge::tail::scope_readable(sp, io_a)?;
         pg::index_close(io_a, 0)?;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct BindIndex {
     pub(crate) plan: *mut c_void,
@@ -585,9 +525,7 @@ pub(crate) struct BindIndex {
 impl BindIndex {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         let [rl, ix] = [a.relation, a.index.cast()];
         let to = scope_tbl_oid(sp)?;
         fd_set(sp, FD_SCOPEPLAN_SUMMARY_INDEX, 0);
@@ -657,11 +595,9 @@ impl BindIndex {
             flags: st,
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct FinishScope {
     pub(crate) plan: *mut c_void,
@@ -672,9 +608,7 @@ pub(crate) struct FinishScope {
 impl FinishScope {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let sp = a.plan;
-
         read_fields!(
             sp,
             rt = FD_SCOPEPLAN_ROOT,
@@ -723,11 +657,9 @@ impl FinishScope {
             ],
         );
         a.valid = u64::from(a.index.is_null() || ix != 0);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct UnionColumn {
     pub(crate) column: i64,
@@ -737,7 +669,6 @@ pub(crate) struct UnionColumn {
 impl UnionColumn {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [so, rtb] = fd_batch(a.query, [FD_QUERY_SETOPERATIONS, FD_QUERY_RTABLE]);
         let rti = fd_get(
             u2p(fd_get(u2p(so), FD_SETOPERATIONSTMT_LARG)),
@@ -764,11 +695,9 @@ impl UnionColumn {
                 }
             }
         }
-
         Ok(())
     }
 }
-
 const SCOPE_AGGS_FIELDS: [u16; 8] = [
     FD_SCOPEPLAN_SPEC_NAGGS,
     FD_SCOPEPLAN_SPEC_NCOLS,
@@ -801,7 +730,6 @@ const SCOPE_INPUT_FIELDS: [u16; 3] = [
     FD_SCOPEPLAN_ROOT,
     FD_SCOPEPLAN_LAYOUT_MEMBER_COL,
 ];
-
 fn bind_ops(sp: *mut c_void, oid: u64, table: u64) -> Result<bool, SiftError> {
     let ops = invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, oid, table)?;
     fd_set(sp, FD_SCOPEPLAN_OPS, ops);

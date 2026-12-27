@@ -1,11 +1,12 @@
-//! Format 2 metapage validation, upgrades, maintenance notes, and deferred concurrent track seals
-//! (replaces the non-shim logic of `src/host_pg/f2_root_pg_meta.c`).
-
+use crate::abi::{XACT_EVENT_ABORT, XACT_EVENT_PRE_COMMIT};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
+};
+use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -20,30 +21,19 @@ use sift_f2_wire::caps::{
     SIFT_ROCOMPAT_META_INLINE, SIFT_ROCOMPAT_PREAGG_EXTREMA,
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
-
-use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
-};
-use crate::guard::run_ffi;
-
-use crate::abi::{XACT_EVENT_ABORT, XACT_EVENT_PRE_COMMIT};
-
 #[derive(Copy, Clone)]
 struct PendingTrackSeal {
     index: u32,
     witness: u32,
     reindex: bool,
 }
-
 thread_local! {
     static PENDING_SEALS: RefCell<(Vec<PendingTrackSeal>, bool)> = const { RefCell::new((Vec::new(), false)) };
 }
-
 use super::prims::{
     sift_f2s3_meta_maybe_24_info_try, sift_f2s3_meta_read_direct_try, sift_f2s3_meta_reg_seal_xact,
     sift_f2s3_meta_rel_id, sift_f2s3_meta_run_seal_one_try, sift_f2s3_meta_upgrade_apply_try,
 };
-
 #[inline]
 const fn meta_size(m: &SiftColMetaPageData) -> usize {
     let base = size_of::<SiftColMetaPageData>();
@@ -53,11 +43,6 @@ const fn meta_size(m: &SiftColMetaPageData) -> usize {
         base
     }
 }
-
-/// Validates Block 0 `SiftColMetaPageData`, `SiftOwnerRoot`, and `SiftMetaInlineHeader`.
-///
-/// # Safety
-/// `page_data` points to `SiftPageGetData(page)` (`SIFT_PAGE_PAYLOAD` bytes).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
     page_data: *const u8,
@@ -173,9 +158,6 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
         })
     }
 }
-
-/// # Safety
-/// `rel` must be a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool {
     unsafe {
@@ -193,7 +175,6 @@ pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool
         })
     }
 }
-
 pub(crate) unsafe fn upgrade_minor_inner(
     rel: *mut HostRel,
     target_minor: u16,
@@ -219,9 +200,6 @@ pub(crate) unsafe fn upgrade_minor_inner(
     unsafe { sift_f2s3_meta_upgrade_apply_try(rel, target_minor, add_compat_flags) }?;
     Ok(())
 }
-
-/// # Safety
-/// `rel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_upgrade_minor(
     rel: *mut HostRel,
@@ -236,9 +214,6 @@ pub unsafe extern "C" fn sift_col_meta_upgrade_minor(
         });
     }
 }
-
-/// # Safety
-/// `rel` may be null or a valid open PostgreSQL `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
     if rel.is_null() {
@@ -247,8 +222,7 @@ pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
-                let mut elig = false;
-                let mut minor = 0u16;
+                let (mut elig, mut minor) = (false, 0u16);
                 let mut ceb = SiftErrBuf::zeroed();
                 let st = sift_f2s3_meta_maybe_24_info_try(rel, &mut elig, &mut minor, &mut ceb);
                 if st != SiftStatus::Ok {
@@ -262,9 +236,6 @@ pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
         });
     }
 }
-
-/// # Safety
-/// Called by PostgreSQL XactCallback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
     if event == XACT_EVENT_PRE_COMMIT {
@@ -273,8 +244,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     run_ffi(eb, || {
-                        let mut has_top = true;
-                        let mut keep = false;
+                        let (mut has_top, mut keep) = (true, false);
                         for (idx, p) in items.iter().enumerate() {
                             sift_f2s3_meta_run_seal_one_try(
                                 p.index,
@@ -314,9 +284,6 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
         sift_f2s3_meta_reg_seal_xact(true);
     }
 }
-
-/// # Safety
-/// `index` must be a valid open PostgreSQL `Relation`.
 pub unsafe fn sift_f2_track_defer_seal(index: *mut HostRel, witness: u32, reindex: bool) {
     let oid = unsafe { sift_f2s3_meta_rel_id(index) };
     let need_reg = PENDING_SEALS.with(|c| {

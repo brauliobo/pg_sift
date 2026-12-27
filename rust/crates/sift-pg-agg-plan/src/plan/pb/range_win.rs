@@ -1,35 +1,5 @@
-//! Replaces `src/host_pg/plan_bridge_range_win.c`:
-//! period window enumeration for range joins, window frame planning & serial
-//! window runner shims, `ScopeSpec` pack/unpack, scope WHERE rewrite,
-//! `sift_datebin_raise`, and `sift_numavg_datum`.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use crate::plan::pb::leaf::pb_list_append_int;
-use crate::plan::pb::leaf::pb_list_append_oid;
-use crate::plan::pb::leaf::pb_list_append_unique_oid;
-use crate::plan::pb::leaf::pb_list_member_oid;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
-use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
-
-use sift_host::SiftError;
-
-use crate::hooks::sift_rs_win_validate_rolling_frame;
-use crate::hooks::{
-    sift_rs_scope_spec_pack_extra, sift_rs_scope_spec_pack_prim,
-    sift_rs_scope_spec_unpack_extra_body, sift_rs_scope_spec_unpack_extra_counts,
-    sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
-};
-use crate::hooks::{sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
-use sift_pg_agg_abi::exec_window::CSiftWinVal;
-
 use super::range::{
     range_join_clause_vars, range_join_dim_range_consts, range_join_list_vals, range_join_strip_var,
 };
@@ -37,20 +7,35 @@ use super::{
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_nth, list_nth_int,
     list_nth_oid, node_tag, pg_equal, pg_lappend, walk_query_tree,
 };
-use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC};
-
+use crate::hooks::sift_rs_win_validate_rolling_frame;
+use crate::hooks::{
+    sift_rs_scope_spec_pack_extra, sift_rs_scope_spec_pack_prim,
+    sift_rs_scope_spec_unpack_extra_body, sift_rs_scope_spec_unpack_extra_counts,
+    sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
+};
+use crate::hooks::{sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE,
     RTE_RELATION_WORD as RTE_RELATION,
 };
+use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC};
+use crate::plan::host::pg;
+use crate::plan::pb::leaf::{
+    pb_list_append_int, pb_list_append_oid, pb_list_append_unique_oid, pb_list_member_oid,
+};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
+use sift_abi::pg::{
+    DATEOID, FLOAT4OID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
+};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
+use sift_pg_agg_abi::exec_window::CSiftWinVal;
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
 const FRAMEOPTION_ROWS: i32 = 0x00004;
 use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
-
-// ============================================================================
-// 1. Range-Join Period Windows
-// ============================================================================
-
 fn period_const_day(c: *const c_void) -> Option<f64> {
     if c.is_null() || node_tag(c) != TAG_CONST {
         return None;
@@ -65,10 +50,8 @@ fn period_const_day(c: *const c_void) -> Option<f64> {
         _ => None,
     }
 }
-
 fn invoke_period_cb(cb: *mut c_void, ctx: *mut c_void, lo: f64, hi: f64) -> Result<f64, SiftError> {
     let mut ca = backend::win_scope::range_win::CombineValues::default();
-
     ca.state = cb;
     ca.function = ctx;
     ca.left = lo;
@@ -76,7 +59,6 @@ fn invoke_period_cb(cb: *mut c_void, ctx: *mut c_void, lo: f64, hi: f64) -> Resu
     ca.execute()?;
     Ok(ca.left)
 }
-
 pub(super) fn range_join_periods_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -87,150 +69,137 @@ pub(super) fn range_join_periods_rs(
     wd_out: *mut c_void,
     cs_out: *mut c_void,
 ) -> Result<bool, SiftError> {
-    if root.is_null() || rel.is_null() || spec.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: caller provides a valid `SiftAggSpec *`.
-    let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
-    if sp.ext.is_null() {
-        return Ok(false);
-    }
-    let ext = unsafe { &*sp.ext };
-    let ndims = ext.ndims;
-    if ndims <= 0 {
-        return Ok(false);
-    }
-    let ri = query::rel_info(rel.cast());
-    let relid = ri.relid as u32;
-    let rli = query::rel_lists(rel.cast());
-    let joininfo = rli.joins;
-    let pi = query::planner_info(root);
-    let nrels = pi.array_size as u32;
-
-    let mut window_days = 0.0f64;
-    let mut cb_sum = 0.0f64;
-    let mut found_att: i16 = 0;
-
-    for d in 0..(ndims as usize) {
-        let xd = &ext.dim[d];
-        if xd.mode != 5 || xd.fsrc[0] != 0 || xd.kx[0] != 0 {
-            continue; // only SAGG_J_RANGE_SMALL (= 5)
-        }
-        let mut lo_var: *const c_void = ptr::null();
-        let mut hi_var: *const c_void = ptr::null();
-        let mut pair_att: i16 = 0;
-        let mut lo_strict = false;
-        let mut hi_strict = false;
-
-        for j in 0..list_len(joininfo) {
-            let rii = query::restrict_info(list_nth(joininfo, j));
-            let cl = rii.clause;
-            if node_tag(cl) != TAG_OPEXPR {
-                continue;
-            }
-            let oi = query::tail::op_func_info(cl);
-            if list_len(oi.args) != 2 {
-                continue;
-            }
-            if let Some((col, other)) = range_join_clause_vars(cl, relid) {
-                if let Some(ranges) = range_join_dim_range_consts(root, other)? {
-                    let cvi = query::var_info(col.cast_mut());
-                    for k in 0..list_len(ranges) {
-                        let mut dv = backend::win_scope::range_win::DateRange {
-                            expression: list_nth(ranges, k),
-                            ..Default::default()
-                        };
-                        dv.execute()?;
-                        if dv.valid != 0 && dv.high >= dv.low {
-                            window_days += dv.high - dv.low + 1.0;
-                            cb_sum += invoke_period_cb(cb, ctx, dv.low, dv.high)?;
-                            found_att = cvi.attno as i16;
-                        }
-                    }
-                }
-                continue;
-            }
-            let col = range_join_strip_var(list_nth(oi.args, 0));
-            let other = range_join_strip_var(list_nth(oi.args, 1));
-            if col.is_null() || other.is_null() {
-                continue;
-            }
-            let cvi = query::var_info(col.cast_mut());
-            let ovi = query::var_info(other.cast_mut());
-            if cvi.varno as u32 != relid || ovi.varno as u32 == relid || ovi.attno <= 0 {
-                continue;
-            }
-            let mut st = backend::win_scope::range_win::CompareType::default();
-
-            st.operator = oi.op_or_result_type;
-            st.type_id = cvi.typid;
-            st.execute()?;
-            match st.strategy {
-                4 | 5 => {
-                    lo_var = other;
-                    lo_strict = st.strategy == 5;
-                    pair_att = cvi.attno as i16;
-                }
-                1 | 2 => {
-                    hi_var = other;
-                    hi_strict = st.strategy == 1;
-                    pair_att = cvi.attno as i16;
-                }
-                _ => {}
-            }
-        }
-        if !lo_var.is_null() && !hi_var.is_null() {
-            let lvi = query::var_info(lo_var.cast_mut());
-            let hvi = query::var_info(hi_var.cast_mut());
-            let vn = lvi.varno as u32;
-            if vn == hvi.varno as u32 && vn > 0 && vn < nrels {
-                let rta = query::planner_rt(root, vn as u64);
-                if let (Some(los), Some(his)) = (
-                    range_join_list_vals(root, rta, lvi.attno as i32, false)?,
-                    range_join_list_vals(root, rta, hvi.attno as i32, false)?,
-                ) {
-                    let nl = list_len(los);
-                    if nl > 0 && nl == list_len(his) {
-                        for i in 0..nl {
-                            let (Some(mut lo), Some(mut hi)) = (
-                                period_const_day(list_nth(los, i)),
-                                period_const_day(list_nth(his, i)),
-                            ) else {
-                                continue;
-                            };
-                            if lo_strict {
-                                lo += 1.0;
-                            }
-                            if hi_strict {
-                                hi -= 1.0;
-                            }
-                            if hi >= lo {
-                                window_days += hi - lo + 1.0;
-                                cb_sum += invoke_period_cb(cb, ctx, lo, hi)?;
-                                found_att = pair_att;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if window_days <= 0.0 || found_att <= 0 {
-        return Ok(false);
-    }
-    // SAFETY: caller provides writable output pointers.
     unsafe {
+        if root.is_null() || rel.is_null() || spec.is_null() {
+            return Ok(false);
+        }
+        let sp = &*spec.cast::<CSiftAggSpec>();
+        if sp.ext.is_null() {
+            return Ok(false);
+        }
+        let ext = &*sp.ext;
+        let ndims = ext.ndims;
+        if ndims <= 0 {
+            return Ok(false);
+        }
+        let ri = query::rel_info(rel.cast());
+        let relid = ri.relid as u32;
+        let rli = query::rel_lists(rel.cast());
+        let joininfo = rli.joins;
+        let pi = query::planner_info(root);
+        let nrels = pi.array_size as u32;
+        let (mut window_days, mut cb_sum) = (0.0f64, 0.0f64);
+        let mut found_att = 0i16;
+        for d in 0..(ndims as usize) {
+            let xd = &ext.dim[d];
+            if xd.mode != 5 || xd.fsrc[0] != 0 || xd.kx[0] != 0 {
+                continue; // only SAGG_J_RANGE_SMALL (= 5)
+            }
+            let mut lo_var: *const c_void = ptr::null();
+            let mut hi_var: *const c_void = ptr::null();
+            let mut pair_att = 0i16;
+            let (mut lo_strict, mut hi_strict) = (false, false);
+            for j in 0..list_len(joininfo) {
+                let rii = query::restrict_info(list_nth(joininfo, j));
+                let cl = rii.clause;
+                if node_tag(cl) != TAG_OPEXPR {
+                    continue;
+                }
+                let oi = query::tail::op_func_info(cl);
+                if list_len(oi.args) != 2 {
+                    continue;
+                }
+                if let Some((col, other)) = range_join_clause_vars(cl, relid) {
+                    if let Some(ranges) = range_join_dim_range_consts(root, other)? {
+                        let cvi = query::var_info(col.cast_mut());
+                        for k in 0..list_len(ranges) {
+                            let mut dv = backend::win_scope::range_win::DateRange {
+                                expression: list_nth(ranges, k),
+                                ..Default::default()
+                            };
+                            dv.execute()?;
+                            if dv.valid != 0 && dv.high >= dv.low {
+                                window_days += dv.high - dv.low + 1.0;
+                                cb_sum += invoke_period_cb(cb, ctx, dv.low, dv.high)?;
+                                found_att = cvi.attno as i16;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                let col = range_join_strip_var(list_nth(oi.args, 0));
+                let other = range_join_strip_var(list_nth(oi.args, 1));
+                if col.is_null() || other.is_null() {
+                    continue;
+                }
+                let cvi = query::var_info(col.cast_mut());
+                let ovi = query::var_info(other.cast_mut());
+                if cvi.varno as u32 != relid || ovi.varno as u32 == relid || ovi.attno <= 0 {
+                    continue;
+                }
+                let mut st = backend::win_scope::range_win::CompareType::default();
+                st.operator = oi.op_or_result_type;
+                st.type_id = cvi.typid;
+                st.execute()?;
+                match st.strategy {
+                    4 | 5 => {
+                        lo_var = other;
+                        lo_strict = st.strategy == 5;
+                        pair_att = cvi.attno as i16;
+                    }
+                    1 | 2 => {
+                        hi_var = other;
+                        hi_strict = st.strategy == 1;
+                        pair_att = cvi.attno as i16;
+                    }
+                    _ => {}
+                }
+            }
+            if !lo_var.is_null() && !hi_var.is_null() {
+                let lvi = query::var_info(lo_var.cast_mut());
+                let hvi = query::var_info(hi_var.cast_mut());
+                let vn = lvi.varno as u32;
+                if vn == hvi.varno as u32 && vn > 0 && vn < nrels {
+                    let rta = query::planner_rt(root, vn as u64);
+                    if let (Some(los), Some(his)) = (
+                        range_join_list_vals(root, rta, lvi.attno as i32, false)?,
+                        range_join_list_vals(root, rta, hvi.attno as i32, false)?,
+                    ) {
+                        let nl = list_len(los);
+                        if nl > 0 && nl == list_len(his) {
+                            for i in 0..nl {
+                                let (Some(mut lo), Some(mut hi)) = (
+                                    period_const_day(list_nth(los, i)),
+                                    period_const_day(list_nth(his, i)),
+                                ) else {
+                                    continue;
+                                };
+                                if lo_strict {
+                                    lo += 1.0;
+                                }
+                                if hi_strict {
+                                    hi -= 1.0;
+                                }
+                                if hi >= lo {
+                                    window_days += hi - lo + 1.0;
+                                    cb_sum += invoke_period_cb(cb, ctx, lo, hi)?;
+                                    found_att = pair_att;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if window_days <= 0.0 || found_att <= 0 {
+            return Ok(false);
+        }
         *att_out.cast::<i16>() = found_att;
         *wd_out.cast::<f64>() = window_days;
         *cs_out.cast::<f64>() = cb_sum;
+        Ok(true)
     }
-    Ok(true)
 }
-
-// ============================================================================
-// 2. Window Frame Planning
-// ============================================================================
-
 fn win_frame_off_const(n: *const c_void) -> Option<i64> {
     if n.is_null() || node_tag(n) != TAG_CONST {
         return None;
@@ -242,7 +211,6 @@ fn win_frame_off_const(n: *const c_void) -> Option<i64> {
         Some(ci.integer)
     }
 }
-
 pub(super) fn win_frame_rs(
     wc: *const c_void,
     range_out: *mut c_int,
@@ -250,12 +218,9 @@ pub(super) fn win_frame_rs(
     fr_out: *mut c_void,
 ) -> bool {
     let wi = query::node_fields::window(wc.cast_mut());
-    let opts = wi.options as c_int;
-    let start_off = wi.start;
-    let end_off = wi.end;
+    let (opts, start_off, end_off) = (wi.options as c_int, wi.start, wi.end);
     let s = win_frame_off_const(start_off);
     let e = win_frame_off_const(end_off);
-    // SAFETY: caller provides valid output pointers.
     unsafe {
         sift_rs_win_parse_frame(
             opts,
@@ -271,7 +236,6 @@ pub(super) fn win_frame_rs(
         )
     }
 }
-
 pub(super) fn win_rolling_frame_rs(wc: *const c_void, out: *mut c_void) -> Result<bool, SiftError> {
     let limit = query::window_offset() as i32;
     let mut range: c_int = 0;
@@ -282,7 +246,6 @@ pub(super) fn win_rolling_frame_rs(wc: *const c_void, out: *mut c_void) -> Resul
     }
     let (mut fstart, mut fend) = (0i32, 0i32);
     if custom {
-        // SAFETY: `fr` holds the `SiftWinFrame` written by `sift_rs_win_parse_frame`.
         if !unsafe {
             sift_rs_win_validate_rolling_frame(
                 fr.as_ptr().cast(),
@@ -295,14 +258,12 @@ pub(super) fn win_rolling_frame_rs(wc: *const c_void, out: *mut c_void) -> Resul
         }
     }
     let mut wr = backend::win_scope::range_win::SetFrame::default();
-
     wr.flags = u64::from(custom);
     wr.spec = out;
     [wr.start, wr.end, wr.offset] = [i64::from(range), i64::from(fstart), i64::from(fend)];
     wr.execute()?;
     Ok(true)
 }
-
 fn win_clause_prefix_of(pref: *const c_void, full: *const c_void) -> Result<bool, SiftError> {
     let np = list_len(pref);
     if np > list_len(full) {
@@ -315,7 +276,6 @@ fn win_clause_prefix_of(pref: *const c_void, full: *const c_void) -> Result<bool
     }
     Ok(true)
 }
-
 pub(super) fn win_compat_order_rs(
     wcs: *const sift_abi::PgList,
     target_exprs: *const sift_abi::PgList,
@@ -372,22 +332,15 @@ pub(super) fn win_compat_order_rs(
                 } else {
                     ptr::null_mut()
                 };
-                // SAFETY: `name` is null or NUL-terminated.
                 if !unsafe { sift_rs_win_prefix_func_ok(name, rows_frame) } {
                     return Ok(false);
                 }
             }
         }
     }
-    // SAFETY: caller provides writable `best_out`.
     unsafe { *best_out = best };
     Ok(true)
 }
-
-// ============================================================================
-// 3. ScopeSpec Pack / Unpack & Scope Read Indexes / Rewrite
-// ============================================================================
-
 fn scope_i32_to_list(v: &[i32]) -> Result<*mut c_void, SiftError> {
     let mut l: *mut c_void = ptr::null_mut();
     for &x in v {
@@ -395,7 +348,6 @@ fn scope_i32_to_list(v: &[i32]) -> Result<*mut c_void, SiftError> {
     }
     Ok(l)
 }
-
 fn scope_list_to_i32(il: *const c_void) -> Vec<i32> {
     let n = list_len(il) as usize;
     let mut v = Vec::with_capacity(n);
@@ -404,34 +356,32 @@ fn scope_list_to_i32(il: *const c_void) -> Vec<i32> {
     }
     v
 }
-
 pub(super) fn scope_spec_pack_rs(s: *const c_void) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `s` is a valid `const ScopeSpec *`.
-    let np = unsafe { sift_rs_scope_spec_pack_prim(s, ptr::null_mut(), 0) } as usize;
-    let mut pv = vec![0i32; np];
-    if np > 0 {
-        unsafe { sift_rs_scope_spec_pack_prim(s, pv.as_mut_ptr(), np as c_int) };
+    unsafe {
+        let np = sift_rs_scope_spec_pack_prim(s, ptr::null_mut(), 0) as usize;
+        let mut pv = vec![0i32; np];
+        if np > 0 {
+            sift_rs_scope_spec_pack_prim(s, pv.as_mut_ptr(), np as c_int);
+        }
+        let ints = scope_i32_to_list(&pv)?;
+        let ne = sift_rs_scope_spec_pack_extra(s, ptr::null_mut(), 0) as usize;
+        let eints = if ne > 0 {
+            let mut ev = vec![0i32; ne];
+            sift_rs_scope_spec_pack_extra(s, ev.as_mut_ptr(), ne as c_int);
+            scope_i32_to_list(&ev)?
+        } else {
+            ptr::null_mut()
+        };
+        let mut pa = backend::win_scope::range_win::Periods {
+            spec: s.cast_mut(),
+            keys: ints,
+            extra: eints,
+        };
+        pa.execute()?;
+        Ok(pa.spec)
     }
-    let ints = scope_i32_to_list(&pv)?;
-    let ne = unsafe { sift_rs_scope_spec_pack_extra(s, ptr::null_mut(), 0) } as usize;
-    let eints = if ne > 0 {
-        let mut ev = vec![0i32; ne];
-        unsafe { sift_rs_scope_spec_pack_extra(s, ev.as_mut_ptr(), ne as c_int) };
-        scope_i32_to_list(&ev)?
-    } else {
-        ptr::null_mut()
-    };
-    let mut pa = backend::win_scope::range_win::Periods {
-        spec: s.cast_mut(),
-        keys: ints,
-        extra: eints,
-    };
-    pa.execute()?;
-    Ok(pa.spec)
 }
-
 pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let v = scope_list_to_i32(list_nth(packed, 0));
         let mut counts: [c_int; 3] = [0; 3];
@@ -484,7 +434,6 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
                     s.cast(),
                     ec.as_ptr().cast_mut().cast(),
                 )?;
-
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
                 ev.len() as c_int,
@@ -496,10 +445,8 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
                 joins,
                 groups,
             );
-
             if ec[1] > 0 {
                 let mut sq = backend::win_scope::range_win::WindowDimensionQuals::default();
-
                 sq.spec = s.cast();
                 sq.quals = quals;
                 sq.count = ec[1] as i64;
@@ -510,7 +457,6 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             s.cast(),
             counts.as_ptr().cast_mut().cast(),
         )?;
-
         sift_rs_scope_spec_unpack_prim_body(
             v.as_ptr(),
             v.len() as c_int,
@@ -518,25 +464,21 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             strategies.cast(),
             calls.cast(),
         );
-
         Ok(s.cast())
     }
 }
-
 pub fn scope_read_indexes_rs(heap: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
     let cat = query::catalog_oids();
     if cat.col_am == 0 && cat.scope_am == 0 {
         return Ok(ptr::null_mut());
     }
     let mut a = backend::win_scope::range_win::FindIndexes::default();
-
     a.relation = heap.cast();
     a.first_am = cat.col_am;
     a.second_am = cat.scope_am;
     a.execute()?;
     Ok(a.relation)
 }
-
 pub fn scope_rewrite_rs(q: *mut c_void) -> Result<bool, SiftError> {
     let mut a = backend::win_scope::range_win::WindowSafe {
         query: q,
@@ -545,7 +487,6 @@ pub fn scope_rewrite_rs(q: *mut c_void) -> Result<bool, SiftError> {
     a.execute()?;
     Ok(a.safe != 0)
 }
-
 fn scope_rw_see_table(
     relid: u32,
     seen: &mut Vec<u32>,
@@ -558,13 +499,11 @@ fn scope_rw_see_table(
     }
     seen.push(relid);
     let mut oa = backend::win_scope::range_win::RangeRelation::default();
-
     oa.oid = relid as u64;
     oa.execute()?;
     let n = oa.count as usize;
     let buf = oa.relation.cast::<u64>();
     for i in 0..n {
-        // SAFETY: `buf` holds `n * 3` u64 triples (rel, via_rel, key).
         let (lr, vr, lk) = unsafe {
             (
                 *buf.add(i * 3) as u32,
@@ -581,7 +520,6 @@ fn scope_rw_see_table(
     }
     Ok(())
 }
-
 fn scope_rw_tables(
     n: *mut c_void,
     visit: &mut impl FnMut(*mut c_void) -> Result<bool, SiftError>,
@@ -597,7 +535,6 @@ fn scope_rw_tables(
         })
     })
 }
-
 fn scope_rw_table(
     n: *mut c_void,
     seen: &mut Vec<u32>,
@@ -619,7 +556,6 @@ fn scope_rw_table(
     }
     Ok(false)
 }
-
 pub fn scope_rw_ext_cb_rs(
     op: u32,
     ua: u64,
@@ -627,187 +563,177 @@ pub fn scope_rw_ext_cb_rs(
     c: i32,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    match op {
-        100 => {
-            let mut seen = Vec::new();
-            let (mut kr, mut ka, mut rl) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            scope_rw_tables(ua as *mut _, &mut |n| {
-                scope_rw_table(n, &mut seen, &mut kr, &mut ka, &mut rl)
-            })?;
-            // SAFETY: caller provides writable 3-word `out`.
-            unsafe {
+    unsafe {
+        match op {
+            100 => {
+                let mut seen = Vec::new();
+                let (mut kr, mut ka, mut rl) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+                scope_rw_tables(ua as *mut _, &mut |n| {
+                    scope_rw_table(n, &mut seen, &mut kr, &mut ka, &mut rl)
+                })?;
                 *out = kr as usize as u64;
                 *out.add(1) = ka as usize as u64;
                 *out.add(2) = rl as usize as u64;
             }
-        }
-        101 => {
-            let hit = scope_rw_tables(ua as *mut _, &mut |n| {
-                let rti = query::rte_info(n);
-                Ok(rti.kind == RTE_RELATION && pb_list_member_oid(ub as *mut _, rti.relid as u32))
-            })?;
-            // SAFETY: caller provides writable `out`.
-            unsafe { *out = u64::from(hit) };
-        }
-        102 | 103 => {
-            let left = ua as usize as *mut c_void;
-            let right = ub as usize as *mut c_void;
-            let value = if op == 102 {
-                let mut request = backend::win_scope::range_win::WindowTarget {
-                    scan: left,
-                    target: right,
+            101 => {
+                let hit = scope_rw_tables(ua as *mut _, &mut |n| {
+                    let rti = query::rte_info(n);
+                    Ok(rti.kind == RTE_RELATION
+                        && pb_list_member_oid(ub as *mut _, rti.relid as u32))
+                })?;
+                *out = u64::from(hit);
+            }
+            102 | 103 => {
+                let (left, right) = (ua as usize as *mut c_void, ub as usize as *mut c_void);
+                let value = if op == 102 {
+                    let mut request = backend::win_scope::range_win::WindowTarget {
+                        scan: left,
+                        target: right,
+                    };
+                    request.execute()?;
+                    request.scan
+                } else {
+                    let mut request = backend::win_scope::range_win::WindowExpr {
+                        inner: left,
+                        expression: right,
+                    };
+                    request.execute()?;
+                    request.inner
                 };
-                request.execute()?;
-                request.scan
-            } else {
-                let mut request = backend::win_scope::range_win::WindowExpr {
-                    inner: left,
-                    expression: right,
-                };
-                request.execute()?;
-                request.inner
-            };
-            unsafe { *out = value as u64 };
+                *out = value as u64;
+            }
+            104 if c == 0 => {
+                let mut qs = ptr::null_mut();
+                walk_query_tree(ua as *mut _, 0, &mut |n, tag| {
+                    if tag == TAG_QUERY {
+                        qs = pg_lappend(qs, n)?;
+                    }
+                    Ok(WalkCtrl::Recurse)
+                })?;
+                *out = qs as usize as u64;
+            }
+            104 => {
+                query::node_fields::set_quals(
+                    ua as usize as *mut c_void,
+                    ub as usize as *mut c_void,
+                );
+            }
+            _ => {}
         }
-        104 if c == 0 => {
-            let mut qs = ptr::null_mut();
-            walk_query_tree(ua as *mut _, 0, &mut |n, tag| {
-                if tag == TAG_QUERY {
-                    qs = pg_lappend(qs, n)?;
-                }
-                Ok(WalkCtrl::Recurse)
-            })?;
-            // SAFETY: caller provides writable `out`.
-            unsafe { *out = qs as usize as u64 };
-        }
-        104 => {
-            query::node_fields::set_quals(ua as usize as *mut c_void, ub as usize as *mut c_void);
-        }
-        _ => {}
+        Ok(())
     }
-    Ok(())
 }
-
 pub(super) fn win_datum_rs(
     s_p: *const c_void,
     f: i32,
     v_p: *const c_void,
 ) -> Result<u64, SiftError> {
-    // SAFETY: caller provides valid `SiftAggWindowSpec *`, `f`, and `SiftWinVal *`.
-    let s = unsafe { &*s_p.cast::<CSiftAggWindowSpec>() };
-    let fu = f as usize;
-    let (fs, v) = unsafe { (&*s.win.funcs.add(fu), *v_p.cast::<CSiftWinVal>()) };
-    use sift_pg_agg_exec::consts::SWIN_AVG;
-    use sift_pg_agg_exec::consts::SWIN_FIRST_VALUE;
-    use sift_pg_agg_exec::consts::SWIN_LAG;
-    use sift_pg_agg_exec::consts::SWIN_LEAD;
-    use sift_pg_agg_exec::consts::SWIN_MAX;
-    use sift_pg_agg_exec::consts::SWIN_MIN;
-    use sift_pg_agg_exec::consts::SWIN_SUM;
-    use sift_pg_agg_exec::win::stream_abi::SWIN_CUME_DIST;
-    use sift_pg_agg_exec::win::stream_abi::SWIN_LAST_VALUE;
-    use sift_pg_agg_exec::win::stream_abi::SWIN_NTH_VALUE;
-    use sift_pg_agg_exec::win::stream_abi::SWIN_NTILE;
-    use sift_pg_agg_exec::win::stream_abi::SWIN_PERCENT_RANK;
-
-    match fs.kind {
-        SWIN_NTILE => Ok((v.as_i64() as i32) as u32 as u64),
-        SWIN_PERCENT_RANK | SWIN_CUME_DIST => Ok(v.raw[0]),
-        SWIN_SUM => {
-            if fs.arg_type == SVEC_F64 {
-                return Ok(v.raw[0]);
-            }
-            let res_ty = unsafe { *s.res_typid.add(fu) };
-            let lo = v.raw[0];
-            let hi = v.raw[1] as i64;
-            if res_ty == NUMERICOID {
-                let mut da = backend::win_scope::range_win::ScaledNumeric::default();
-
-                da.datum = lo;
-                da.scale = hi;
-                da.precision = 0;
-                da.execute()?;
-                return Ok(da.value);
-            }
-            let sign_ext = if (lo as i64) < 0 { -1i64 } else { 0i64 };
-            if hi != sign_ext {
-                let mut da = backend::win_scope::range_win::Overflow::default();
-
-                da.execute()?;
-            }
-            Ok(lo)
-        }
-        SWIN_AVG => {
-            if fs.arg_type == SVEC_F64 {
-                return Ok(v.raw[0]);
-            }
-            let lo = v.raw[0];
-            let hi_w = v.raw[1];
-            let coef_hi = (hi_w as u32 as i32) as i64;
-            let scale = ((hi_w >> 32) as u32 as i32) as i64;
-            let mut da = backend::win_scope::range_win::ScaledNumeric::default();
-
-            da.datum = lo;
-            da.scale = coef_hi;
-            da.precision = scale;
-            da.execute()?;
-            Ok(da.value)
-        }
-        SWIN_MIN | SWIN_MAX | SWIN_LAG | SWIN_LEAD | SWIN_FIRST_VALUE | SWIN_LAST_VALUE
-        | SWIN_NTH_VALUE => {
-            let arg_ty = unsafe { *s.arg_typid.add(fu) };
-            let arg_sc = unsafe { *s.arg_scale.add(fu) } as i64;
-            if fs.arg_type == SVEC_STRVIEW || fs.arg_type == SVEC_DATUM {
-                let mut da = backend::win_scope::range_win::DatumLayout::default();
-
-                da.datum = v.raw[0];
-                da.type_id = if fs.arg_type == SVEC_STRVIEW {
-                    0
-                } else {
-                    arg_ty as u64
-                };
-                da.execute()?;
-                return Ok(da.layout);
-            }
-            if fs.arg_type == SVEC_NUM64 || fs.arg_type == SVEC_NUM128 {
+    unsafe {
+        let s = &*s_p.cast::<CSiftAggWindowSpec>();
+        let fu = f as usize;
+        let (fs, v) = (&*s.win.funcs.add(fu), *v_p.cast::<CSiftWinVal>());
+        use sift_pg_agg_exec::consts::SWIN_AVG;
+        use sift_pg_agg_exec::consts::SWIN_FIRST_VALUE;
+        use sift_pg_agg_exec::consts::SWIN_LAG;
+        use sift_pg_agg_exec::consts::SWIN_LEAD;
+        use sift_pg_agg_exec::consts::SWIN_MAX;
+        use sift_pg_agg_exec::consts::SWIN_MIN;
+        use sift_pg_agg_exec::consts::SWIN_SUM;
+        use sift_pg_agg_exec::win::stream_abi::SWIN_CUME_DIST;
+        use sift_pg_agg_exec::win::stream_abi::SWIN_LAST_VALUE;
+        use sift_pg_agg_exec::win::stream_abi::SWIN_NTH_VALUE;
+        use sift_pg_agg_exec::win::stream_abi::SWIN_NTILE;
+        use sift_pg_agg_exec::win::stream_abi::SWIN_PERCENT_RANK;
+        match fs.kind {
+            SWIN_NTILE => Ok((v.as_i64() as i32) as u32 as u64),
+            SWIN_PERCENT_RANK | SWIN_CUME_DIST => Ok(v.raw[0]),
+            SWIN_SUM => {
+                if fs.arg_type == SVEC_F64 {
+                    return Ok(v.raw[0]);
+                }
+                let res_ty = *s.res_typid.add(fu);
                 let lo = v.raw[0];
-                let hi = if fs.arg_type == SVEC_NUM64 {
-                    if (lo as i64) < 0 { -1i64 } else { 0i64 }
-                } else {
-                    v.raw[1] as i64
-                };
+                let hi = v.raw[1] as i64;
+                if res_ty == NUMERICOID {
+                    let mut da = backend::win_scope::range_win::ScaledNumeric::default();
+                    da.datum = lo;
+                    da.scale = hi;
+                    da.precision = 0;
+                    da.execute()?;
+                    return Ok(da.value);
+                }
+                let sign_ext = if (lo as i64) < 0 { -1i64 } else { 0i64 };
+                if hi != sign_ext {
+                    let mut da = backend::win_scope::range_win::Overflow::default();
+                    da.execute()?;
+                }
+                Ok(lo)
+            }
+            SWIN_AVG => {
+                if fs.arg_type == SVEC_F64 {
+                    return Ok(v.raw[0]);
+                }
+                let lo = v.raw[0];
+                let hi_w = v.raw[1];
+                let coef_hi = (hi_w as u32 as i32) as i64;
+                let scale = ((hi_w >> 32) as u32 as i32) as i64;
                 let mut da = backend::win_scope::range_win::ScaledNumeric::default();
-
                 da.datum = lo;
-                da.scale = hi;
-                da.precision = arg_sc;
+                da.scale = coef_hi;
+                da.precision = scale;
                 da.execute()?;
-                return Ok(da.value);
+                Ok(da.value)
             }
-            if arg_ty == FLOAT8OID {
-                return Ok(v.raw[0]);
+            SWIN_MIN | SWIN_MAX | SWIN_LAG | SWIN_LEAD | SWIN_FIRST_VALUE | SWIN_LAST_VALUE
+            | SWIN_NTH_VALUE => {
+                let arg_ty = *s.arg_typid.add(fu);
+                let arg_sc = (*s.arg_scale.add(fu)) as i64;
+                if fs.arg_type == SVEC_STRVIEW || fs.arg_type == SVEC_DATUM {
+                    let mut da = backend::win_scope::range_win::DatumLayout::default();
+                    da.datum = v.raw[0];
+                    da.type_id = if fs.arg_type == SVEC_STRVIEW {
+                        0
+                    } else {
+                        arg_ty as u64
+                    };
+                    da.execute()?;
+                    return Ok(da.layout);
+                }
+                if fs.arg_type == SVEC_NUM64 || fs.arg_type == SVEC_NUM128 {
+                    let lo = v.raw[0];
+                    let hi = if fs.arg_type == SVEC_NUM64 {
+                        if (lo as i64) < 0 { -1i64 } else { 0i64 }
+                    } else {
+                        v.raw[1] as i64
+                    };
+                    let mut da = backend::win_scope::range_win::ScaledNumeric::default();
+                    da.datum = lo;
+                    da.scale = hi;
+                    da.precision = arg_sc;
+                    da.execute()?;
+                    return Ok(da.value);
+                }
+                if arg_ty == FLOAT8OID {
+                    return Ok(v.raw[0]);
+                }
+                if arg_ty == FLOAT4OID {
+                    return Ok((v.as_f64() as f32).to_bits() as u64);
+                }
+                let mut da = backend::win_scope::range_win::IntDatum::default();
+                da.type_id = arg_ty as u64;
+                da.value = v.as_i64();
+                da.execute()?;
+                Ok(da.datum)
             }
-            if arg_ty == FLOAT4OID {
-                return Ok((v.as_f64() as f32).to_bits() as u64);
-            }
-            let mut da = backend::win_scope::range_win::IntDatum::default();
-
-            da.type_id = arg_ty as u64;
-            da.value = v.as_i64();
-            da.execute()?;
-            Ok(da.datum)
+            _ => Ok(v.raw[0]),
         }
-        _ => Ok(v.raw[0]),
     }
 }
-
 pub(super) fn export_datebin_raise(s: u32) -> Result<(), SiftError> {
     let mut da = backend::win_scope::range_win::CheckDateBin::default();
-
     da.stride = u64::from(s);
     da.execute()
 }
-
 pub(super) fn export_numavg_datum(a: *mut c_void) -> Result<u64, SiftError> {
     let mut da = backend::win_scope::range_win::AverageNumeric {
         aggregate: a,

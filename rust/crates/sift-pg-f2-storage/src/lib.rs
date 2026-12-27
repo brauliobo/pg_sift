@@ -1,9 +1,7 @@
 //! Format 2 manifest and storage engine.
-
-use sift_pg_base::abi;
-use sift_pg_base::c;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg;
+use sift_pg_base::{abi, c};
 #[cfg(feature = "host-pg")]
 use sift_pg_bm25 as bm25;
 use sift_pg_core::codec_policy;
@@ -20,7 +18,6 @@ mod f2 {
     pub use crate::manifest;
     pub use crate::{consts, storage};
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
 fn pack_frame_field<T: Copy, const CAP: usize, const LEN: usize>(
@@ -30,13 +27,11 @@ fn pack_frame_field<T: Copy, const CAP: usize, const LEN: usize>(
     const { assert!(LEN <= CAP) };
     dst[..LEN].copy_from_slice(&src);
 }
-
 #[cfg(feature = "host-pg")]
 macro_rules! frame_fields {
     ($frame:ty, $($method:ident => $field:ident: $ty:ty),+ $(,)?) => {
         impl $frame {
             sift_pg_base::frame_pointers!();
-
             $(
                 #[inline]
                 pub(crate) fn $method<const N: usize>(mut self, values: [$ty; N]) -> Self {
@@ -47,6 +42,5 @@ macro_rules! frame_fields {
         }
     };
 }
-
 #[cfg(feature = "host-pg")]
 pub(crate) use frame_fields;

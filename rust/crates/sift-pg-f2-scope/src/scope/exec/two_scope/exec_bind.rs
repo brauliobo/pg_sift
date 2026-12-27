@@ -1,9 +1,26 @@
-//! Two-scope eligibility predicates, join checks, and key/agg/dim binding
-//! split from `exec_plan.rs` (<= 1000 LOC).
-
+use super::exec_collect::{
+    AggSlotPlan, CSiftTwoKeyPlan, DATEVAL_NOBEGIN, DATEVAL_NOEND, DimFilter, KeySlotBind,
+    SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SIFT_DATEBIN_MONTH,
+    SIFT_MUNIT_MONTH, SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_SDIM_DICT, SIFT_SDIM_INT,
+    STWO_AGG_BIN_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_AVG,
+    STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL, STWO_AGG_GROUPING, STWO_KEY_ATTR, STWO_KEY_CONST,
+    STWO_KEY_MONTH, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE, TWO_SCOPE_MAX_DIM_FILTERS, TwoScopePlan,
+    find_scope_dim, mm_set,
+};
+use crate::f2::scope::common::{Datum, Oid};
+use crate::f2::scope::exec::core::SiftScopeDimSetC;
+use crate::f2::scope::exec::run::abi::{CScopeMemberArrays, CSiftF2ScopeCfg};
+use crate::f2::scope::exec::run::core::int_key_of;
+use crate::f2::scope::exec::run::pg::{
+    deconstruct_array_raw, f2s_pg_two_op, list_len, list_nth, sift_f2e_pg_collation_deterministic,
+    two_star_dim, tz_is_utc,
+};
+use crate::host::agg_class_of_oid;
+use crate::shared::{
+    CSiftAggScopeRoute, CSiftAggSpec, CSiftF2Store, CSiftPreaggVqual, CSiftStarDim, SSC_INT,
+};
 use core::ffi::c_void;
 use core::ptr;
-
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX,
     SAGG_MIN, SAGG_SUM,
@@ -14,102 +31,77 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::{
     COL_CMP_ISNULL as SIFT_COL_CMP_ISNULL, DaySpan, intersect_day_spans, parse_date_pred_spans,
 };
-
-use crate::f2::scope::common::{Datum, Oid};
-use crate::f2::scope::exec::core::SiftScopeDimSetC;
-use crate::f2::scope::exec::run::abi::{CScopeMemberArrays, CSiftF2ScopeCfg};
-use crate::f2::scope::exec::run::core::int_key_of;
-use crate::f2::scope::exec::run::pg::{
-    deconstruct_array_raw, f2s_pg_two_op, list_len, list_nth, sift_f2e_pg_collation_deterministic,
-    two_star_dim, tz_is_utc,
-};
-use crate::host::agg_class_of_oid;
-use crate::shared::CSiftAggScopeRoute;
-use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftF2Store;
-use crate::shared::CSiftPreaggVqual;
-use crate::shared::CSiftStarDim;
-use crate::shared::SSC_INT;
-
-use super::exec_collect::{
-    AggSlotPlan, CSiftTwoKeyPlan, DATEVAL_NOBEGIN, DATEVAL_NOEND, DimFilter, KeySlotBind,
-    SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SIFT_DATEBIN_MONTH,
-    SIFT_MUNIT_MONTH, SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_SDIM_DICT, SIFT_SDIM_INT,
-    STWO_AGG_BIN_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_AVG,
-    STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL, STWO_AGG_GROUPING, STWO_KEY_ATTR, STWO_KEY_CONST,
-    STWO_KEY_MONTH, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE, TWO_SCOPE_MAX_DIM_FILTERS, TwoScopePlan,
-    find_scope_dim, mm_set,
-};
-
 pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
-    if s.is_null() {
-        return false;
+    unsafe {
+        if s.is_null() {
+            return false;
+        }
+        let sr = &*s;
+        if sr.route.is_null() || sr.ext.is_null() {
+            return false;
+        }
+        let (route, x) = (&*sr.route.cast::<CSiftAggScopeRoute>(), &*sr.ext);
+        !route.keys.is_null()
+            && x.unnest
+            && sr.par_strategy == 0
+            && !sr.rows
+            && sr.topk == 0
+            && !sr.tid_range
+            && !sr.affine
+            && !sr.constant_groups
+            && sr.lock_k == 0
+            && sr.nsets == 0
+            && sr.nfuncs == 0
+            && sr.nbins <= 1
+            && sr.nderive == 0
+            && sr.genref.is_null()
+            && sr.text_queries.is_null()
+            && sr.jsonqual.is_null()
+            && sr.indexqual.is_null()
+            && sr.marker.is_null()
+            && x.nstreams == 0
+            && !x.quals_first
+            && x.ntests == 0
+            && x.nrcol == 0
+            && x.jexpr.is_null()
+            && x.kexpr.is_null()
+            && x.resid.is_null()
+            && x.late_probe.is_null()
+            && x.elem.group_leaf >= 0
+            && x.late_where.is_null()
+            && x.test_quals.is_null()
+            && x.first_quals.is_null()
+            && x.series.lo == 0
+            && !x.late_joined
+            && !x.elem.left
+            && !x.elem.semi
+            && crate::host::sift_agg_preagg_fn_ok(x.elem.r#fn)
+            && !crate::host::sift_agg_preagg_fn_map(x.elem.r#fn)
     }
-    let sr = unsafe { &*s };
-    if sr.route.is_null() || sr.ext.is_null() {
-        return false;
-    }
-    let (route, x) = unsafe { (&*sr.route.cast::<CSiftAggScopeRoute>(), &*sr.ext) };
-    !route.keys.is_null()
-        && x.unnest
-        && sr.par_strategy == 0
-        && !sr.rows
-        && sr.topk == 0
-        && !sr.tid_range
-        && !sr.affine
-        && !sr.constant_groups
-        && sr.lock_k == 0
-        && sr.nsets == 0
-        && sr.nfuncs == 0
-        && sr.nbins <= 1
-        && sr.nderive == 0
-        && sr.genref.is_null()
-        && sr.text_queries.is_null()
-        && sr.jsonqual.is_null()
-        && sr.indexqual.is_null()
-        && sr.marker.is_null()
-        && x.nstreams == 0
-        && !x.quals_first
-        && x.ntests == 0
-        && x.nrcol == 0
-        && x.jexpr.is_null()
-        && x.kexpr.is_null()
-        && x.resid.is_null()
-        && x.late_probe.is_null()
-        && x.elem.group_leaf >= 0
-        && x.late_where.is_null()
-        && x.test_quals.is_null()
-        && x.first_quals.is_null()
-        && x.series.lo == 0
-        && !x.late_joined
-        && !x.elem.left
-        && !x.elem.semi
-        && crate::host::sift_agg_preagg_fn_ok(x.elem.r#fn)
-        && !crate::host::sift_agg_preagg_fn_map(x.elem.r#fn)
 }
-
 pub(super) unsafe fn count_single_int_array(
     arr: Datum,
     elem: Oid,
     key_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    let (_, elems, nulls, n_d) = unsafe { deconstruct_array_raw(arr, err)? };
-    let mut n = 0i32;
-    for i in 0..n_d {
-        if unsafe { *nulls.add(i) } {
-            continue;
+    unsafe {
+        let (_, elems, nulls, n_d) = deconstruct_array_raw(arr, err)?;
+        let mut n = 0i32;
+        for i in 0..n_d {
+            if *nulls.add(i) {
+                continue;
+            }
+            let v = int_key_of(elem, *elems.add(i));
+            if n > 0 && *key_out != v {
+                return Ok(2);
+            }
+            *key_out = v;
+            n = 1;
         }
-        let v = int_key_of(elem, unsafe { *elems.add(i) });
-        if n > 0 && *key_out != v {
-            return Ok(2);
-        }
-        *key_out = v;
-        n = 1;
+        Ok(n)
     }
-    Ok(n)
 }
-
 pub(super) unsafe fn check_inner_joins_common(
     inner_spec: &CSiftAggSpec,
     store: &CSiftF2Store,
@@ -118,7 +110,6 @@ pub(super) unsafe fn check_inner_joins_common(
     mut tp: Option<&mut TwoScopePlan>,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let x = &*inner_spec.ext;
         let route = &*inner_spec.route.cast::<CSiftAggScopeRoute>();
@@ -242,105 +233,105 @@ pub(super) unsafe fn check_inner_joins_common(
         Ok(true)
     }
 }
-
 pub(super) fn check_key_plan(
     tp: &mut TwoScopePlan,
     kp: &CSiftTwoKeyPlan,
     typid: Oid,
     allow_spine: bool,
 ) -> Option<KeySlotBind> {
-    let mut kb = KeySlotBind {
-        dim: -1,
-        is_str: false,
-    };
-    if kp.kind == STWO_KEY_SPINE {
-        return allow_spine.then_some(kb);
-    }
-    if kp.kind == STWO_KEY_CONST {
-        return Some(kb);
-    }
-    if kp.kind == STWO_KEY_RDIM_PAY {
-        let ok = !tp.rdim.is_null()
-            && unsafe { crate::host::sift_agg_preagg_star_vec_type(tp.rdim, kp.idx) }
-                != sift_abi::agg::SVEC_DATUM;
-        return ok.then_some(kb);
-    }
-    let (inner, ext, store) = unsafe { (&*tp.inner_spec, &*tp.ext, &*tp.store) };
-    if kp.kind == STWO_KEY_MONTH {
-        for b in 0..(inner.nbins.max(0) as usize) {
-            if inner.bin[b].stride_us != SIFT_DATEBIN_MONTH {
-                return None;
-            }
-        }
-        let cols = unsafe { (*store.schema).cols };
-        if ext.month_shifted
-            || ext.month_unit != SIFT_MUNIT_MONTH as u32
-            || tp.cfg.time_leaf < 0
-            || unsafe { (*cols.add(tp.cfg.time_leaf as usize)).r#type } != SIFT_COLT_DATE
-            || ext.month_date_col.src != SAGG_SRC_ATTR
-            || ext.month_date_col.jleaf != 0
-            || ext.month_date_col.attno < 1
-            || ext.month_date_col.attno > store.natts
-            || unsafe { *store.att_first.add(ext.month_date_col.attno as usize) }
-                != tp.cfg.time_leaf
-            || !unsafe { tz_is_utc() }
-        {
-            return None;
-        }
-        tp.has_month_key = true;
-        return Some(kb);
-    }
-    if kp.kind == STWO_KEY_ATTR {
-        let ik = unsafe { &*inner.key.add(kp.idx as usize) };
-        let leaf = if ik.jleaf > 0 {
-            ik.jleaf - 1
-        } else if ik.attno >= 1 && ik.attno <= store.natts {
-            unsafe { *store.att_first.add(ik.attno as usize) }
-        } else {
-            -1
+    unsafe {
+        let mut kb = KeySlotBind {
+            dim: -1,
+            is_str: false,
         };
-        if ik.src != SAGG_SRC_ATTR
-            || ik.derive != 0
-            || ik.scale != 0
-            || ik.jtype
-            || ik.jsonb_cast
-            || ik.jmember != 0
-            || ik.jint
-            || (ik.jleaf > 0 && agg_class_of_oid(ik.typid) != SAGG_C_TEXT)
-            || leaf < 0
-        {
-            return None;
+        if kp.kind == STWO_KEY_SPINE {
+            return allow_spine.then_some(kb);
         }
-        let d = find_scope_dim(&tp.cfg, leaf);
-        if d < 0 {
-            return None;
+        if kp.kind == STWO_KEY_CONST {
+            return Some(kb);
         }
-        let dk = tp.cfg.dim_desc[d as usize].kind;
-        if dk == SIFT_SDIM_DICT {
-            if agg_class_of_oid(ik.typid) != SAGG_C_TEXT || agg_class_of_oid(typid) != SAGG_C_TEXT {
+        if kp.kind == STWO_KEY_RDIM_PAY {
+            let ok = !tp.rdim.is_null()
+                && crate::host::sift_agg_preagg_star_vec_type(tp.rdim, kp.idx)
+                    != sift_abi::agg::SVEC_DATUM;
+            return ok.then_some(kb);
+        }
+        let (inner, ext, store) = (&*tp.inner_spec, &*tp.ext, &*tp.store);
+        if kp.kind == STWO_KEY_MONTH {
+            for b in 0..(inner.nbins.max(0) as usize) {
+                if inner.bin[b].stride_us != SIFT_DATEBIN_MONTH {
+                    return None;
+                }
+            }
+            let cols = (*store.schema).cols;
+            if ext.month_shifted
+                || ext.month_unit != SIFT_MUNIT_MONTH as u32
+                || tp.cfg.time_leaf < 0
+                || { (*cols.add(tp.cfg.time_leaf as usize)).r#type } != SIFT_COLT_DATE
+                || ext.month_date_col.src != SAGG_SRC_ATTR
+                || ext.month_date_col.jleaf != 0
+                || ext.month_date_col.attno < 1
+                || ext.month_date_col.attno > store.natts
+                || { *store.att_first.add(ext.month_date_col.attno as usize) } != tp.cfg.time_leaf
+                || !tz_is_utc()
+            {
                 return None;
             }
-            kb.is_str = true;
-        } else if dk == SIFT_SDIM_INT {
-            let cls = agg_class_of_oid(ik.typid);
-            if cls != SAGG_C_I32 && cls != SAGG_C_I64 && cls != SAGG_C_BOOL {
+            tp.has_month_key = true;
+            return Some(kb);
+        }
+        if kp.kind == STWO_KEY_ATTR {
+            let ik = &*inner.key.add(kp.idx as usize);
+            let leaf = if ik.jleaf > 0 {
+                ik.jleaf - 1
+            } else if ik.attno >= 1 && ik.attno <= store.natts {
+                *store.att_first.add(ik.attno as usize)
+            } else {
+                -1
+            };
+            if ik.src != SAGG_SRC_ATTR
+                || ik.derive != 0
+                || ik.scale != 0
+                || ik.jtype
+                || ik.jsonb_cast
+                || ik.jmember != 0
+                || ik.jint
+                || (ik.jleaf > 0 && agg_class_of_oid(ik.typid) != SAGG_C_TEXT)
+                || leaf < 0
+            {
                 return None;
             }
-        } else {
-            return None;
+            let d = find_scope_dim(&tp.cfg, leaf);
+            if d < 0 {
+                return None;
+            }
+            let dk = tp.cfg.dim_desc[d as usize].kind;
+            if dk == SIFT_SDIM_DICT {
+                if agg_class_of_oid(ik.typid) != SAGG_C_TEXT
+                    || agg_class_of_oid(typid) != SAGG_C_TEXT
+                {
+                    return None;
+                }
+                kb.is_str = true;
+            } else if dk == SIFT_SDIM_INT {
+                let cls = agg_class_of_oid(ik.typid);
+                if cls != SAGG_C_I32 && cls != SAGG_C_I64 && cls != SAGG_C_BOOL {
+                    return None;
+                }
+            } else {
+                return None;
+            }
+            kb.dim = d;
+            tp.dim_mask |= 1u32 << (d as u32);
+            return Some(kb);
         }
-        kb.dim = d;
-        tp.dim_mask |= 1u32 << (d as u32);
-        return Some(kb);
+        None
     }
-    None
 }
-
 pub(super) unsafe fn bind_list_and_aggs(
     tp: &mut TwoScopePlan,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (inner, outer, ext, store) = (&*tp.inner_spec, &*tp.outer_spec, &*tp.ext, &*tp.store);
         let el = &(&*inner.ext).elem;
@@ -406,9 +397,7 @@ pub(super) unsafe fn bind_list_and_aggs(
                     if eleaf < 0 {
                         return Ok(false);
                     }
-                    let mut sp_bytes = ptr::null_mut();
-                    let mut sp_len = 0i64;
-                    let mut cl_ok = false;
+                    let (mut sp_bytes, mut sp_len, mut cl_ok) = (ptr::null_mut(), 0i64, false);
                     crate::check_status(f2s_pg_two_op(
                         11,
                         tp.inner_spec.cast_mut().cast(),
@@ -501,7 +490,6 @@ pub(super) unsafe fn bind_list_and_aggs(
         Ok(true)
     }
 }
-
 pub(super) unsafe fn bind_quals_and_dims(
     tp: &mut TwoScopePlan,
     heap: *mut HostRel,
@@ -653,45 +641,44 @@ pub(super) unsafe fn bind_quals_and_dims(
     }
     Ok(true)
 }
-
 pub(super) unsafe fn scope_members_match(
     dim: &CSiftStarDim,
     sc: *const c_void,
     key: i64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if dim.shape.null_safe != 0
-        || dim.shape.date_to_ts_mask != 0
-        || dim.shape.dim_date_to_ts_mask != 0
-    {
-        return Ok(false);
-    }
-    for k in 0..(dim.shape.nkeys.max(0) as usize) {
-        if dim.shape.kcls[k] != SSC_INT {
+    unsafe {
+        if dim.shape.null_safe != 0
+            || dim.shape.date_to_ts_mask != 0
+            || dim.shape.dim_date_to_ts_mask != 0
+        {
             return Ok(false);
         }
-    }
-    for k in 1..(dim.shape.nkeys.max(0) as usize) {
-        for i in 0..(dim.nrows as usize) {
-            let mut is_null = false;
-            for j in 0..(dim.shape.nkeys as usize) {
-                if !dim.null[j].is_null() && unsafe { *dim.null[j].add(i) != 0 } {
-                    is_null = true;
-                    break;
-                }
-            }
-            if !is_null && unsafe { *dim.col[k].add(i) != *dim.col[0].add(i) } {
+        for k in 0..(dim.shape.nkeys.max(0) as usize) {
+            if dim.shape.kcls[k] != SSC_INT {
                 return Ok(false);
             }
         }
-    }
-    let mut members = CScopeMemberArrays {
-        n: 0,
-        member: ptr::null_mut(),
-        nkeys: ptr::null_mut(),
-    };
-    crate::check_status(unsafe {
-        f2s_pg_two_op(
+        for k in 1..(dim.shape.nkeys.max(0) as usize) {
+            for i in 0..(dim.nrows as usize) {
+                let mut is_null = false;
+                for j in 0..(dim.shape.nkeys as usize) {
+                    if !dim.null[j].is_null() && *dim.null[j].add(i) != 0 {
+                        is_null = true;
+                        break;
+                    }
+                }
+                if !is_null && *dim.col[k].add(i) != *dim.col[0].add(i) {
+                    return Ok(false);
+                }
+            }
+        }
+        let mut members = CScopeMemberArrays {
+            n: 0,
+            member: ptr::null_mut(),
+            nkeys: ptr::null_mut(),
+        };
+        crate::check_status(f2s_pg_two_op(
             8,
             sc.cast_mut(),
             (&raw mut members).cast(),
@@ -704,15 +691,15 @@ pub(super) unsafe fn scope_members_match(
             ptr::null_mut(),
             ptr::null_mut(),
             err,
-        )
-    })?;
-    if members.member.is_null() || members.n != dim.nexact {
-        return Ok(false);
-    }
-    for i in 0..(members.n as usize) {
-        if unsafe { (*members.member.add(i) as i64) != *dim.exact.add(i) } {
+        ))?;
+        if members.member.is_null() || members.n != dim.nexact {
             return Ok(false);
         }
+        for i in 0..(members.n as usize) {
+            if (*members.member.add(i) as i64) != *dim.exact.add(i) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }

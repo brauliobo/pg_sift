@@ -1,23 +1,9 @@
-//! Direct Rust replacement for blob spill/reclaim and page/sample/bitmap
-//! sections of `src/host_pg/table_f2_ddl_pg.c`.
-
-use crate::common::sift_crc32c;
-use crate::host::sift_f2_pin_unhold;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
-use sift_abi::ffi::CSiftTidIndexEntry;
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::cd::scan::{
     sift_col_delta_scan_part_map, sift_col_delta_scan_set_view, sift_rs_col_delta_scan_granule,
 };
 use crate::common::INVALID_BLOCK_NUMBER;
+use crate::common::sift_crc32c;
 use crate::f2::api_cache::sift_f2_gcache_get;
 use crate::f2::blob::sift_rs_tbl_blob_release_ref;
 use crate::f2::engines::{
@@ -28,6 +14,7 @@ use crate::f2::page_sample::{
     sift_rs_tbl_f2_scan_page_load, sift_rs_tbl_f2_scan_page_store, sift_rs_tbl_f2_scan_page_view,
 };
 use crate::f2::slot_fetch::sift_rs_f2_slot_store;
+use crate::host::sift_f2_pin_unhold;
 use crate::host::{
     new_gen_inner, sift_bulk_abort, sift_bulk_begin, sift_bulk_end, sift_bulk_extend,
     sift_bulk_page, sift_bulk_run_abort, sift_bulk_run_begin, sift_bulk_run_end,
@@ -37,21 +24,23 @@ use crate::host::{
     sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_pin_granule_tids, sift_r3_pin_open,
     sift_r3_pin_tidx, tid_scan_open_res, tid_scan_visit_res,
 };
-use crate::leaf::CSiftF2PgIo;
 use crate::leaf::aux::scan_rel;
-use crate::leaf::c_op;
-use crate::leaf::hold_pin_try;
-use crate::leaf::mvcc::pending_index_head_res;
-use crate::leaf::mvcc::vis_row_try;
-use crate::leaf::sift_f2_pg_gate;
-use crate::leaf::sift_f2_pg_point;
+use crate::leaf::mvcc::{pending_index_head_res, vis_row_try};
+use crate::leaf::{CSiftF2PgIo, c_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_point};
 use crate::types::{
     CSiftF2GranuleBuf, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot,
     CSiftRowBuf, CSiftTblVis,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
+use sift_abi::ffi::CSiftTidIndexEntry;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::c::sift_host_alloc;
 use sift_pg_col::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress};
-
 const SIFT_F2_GATE_BITMAP_VIEW: c_int = 32;
 const SIFT_COLTAG_WIDE_RAW: u8 = 253;
 use crate::common::{
@@ -60,7 +49,6 @@ use crate::common::{
 };
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 use sift_pg_base::abi::consts_shared::SIFT_PT_DATA;
-
 #[repr(C)]
 struct BlobRefHdr {
     magic: u32,
@@ -73,7 +61,6 @@ struct BlobRefHdr {
     page_gen: u64,
 }
 const _: () = assert!(size_of::<BlobRefHdr>() == 32);
-
 struct WideVal {
     col: c_int,
     row: c_int,
@@ -84,85 +71,78 @@ struct WideVal {
     flags: u16,
     blob_ref: *mut u8,
 }
-
 struct SpillCtx {
     vals: Vec<WideVal>,
     next_gen: u64,
     npages: u64,
 }
-
 fn payload_pages(len: u32) -> u64 {
     (u64::from(len) + SIFT_PAGE_PAYLOAD as u64 - 1) / (SIFT_PAGE_PAYLOAD as u64)
 }
-
 unsafe extern "C" fn blob_cnt_cb(_rb: *const c_void, _c: c_int, _r: c_int, a: *mut c_void) {
     unsafe { *a.cast::<u32>() += 1 };
 }
-
 unsafe extern "C" fn blob_col_cb(rb_p: *const c_void, c: c_int, r: c_int, a: *mut c_void) {
-    let (ctx, rb) = unsafe { (&mut *a.cast::<SpillCtx>(), &*rb_p.cast::<CSiftRowBuf>()) };
-    let raw = unsafe { *(*rb.xpay.add(c as usize)).add(r as usize) }.cast::<u8>();
-    let rl = unsafe { *(*rb.xplen.add(c as usize)).add(r as usize) };
-    let mut stored = raw;
-    let mut stored_len = rl;
-    let mut owned_buf = None;
-    let mut flags = 0u16;
-    if sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
-        let bd = sift_colz_bound(c_int::from(SIFT_CC_ALG_LZ4), rl as usize);
-        if bd > 0 && bd <= MAX_ALLOC_SIZE {
-            let mut buf = vec![0u8; bd];
-            let n = unsafe {
-                sift_colz_compress(
+    unsafe {
+        let (ctx, rb) = (&mut *a.cast::<SpillCtx>(), &*rb_p.cast::<CSiftRowBuf>());
+        let raw = (*(*rb.xpay.add(c as usize)).add(r as usize)).cast::<u8>();
+        let rl = *(*rb.xplen.add(c as usize)).add(r as usize);
+        let (mut stored, mut stored_len) = (raw, rl);
+        let (mut owned_buf, mut flags) = (None, 0u16);
+        if sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
+            let bd = sift_colz_bound(c_int::from(SIFT_CC_ALG_LZ4), rl as usize);
+            if bd > 0 && bd <= MAX_ALLOC_SIZE {
+                let mut buf = vec![0u8; bd];
+                let n = sift_colz_compress(
                     c_int::from(SIFT_CC_ALG_LZ4),
                     0,
                     raw.cast(),
                     rl as usize,
                     buf.as_mut_ptr().cast(),
                     bd,
-                )
-            };
-            if n > 0 && n < (rl as usize / 8) * 7 {
-                buf.truncate(n);
-                stored = buf.as_ptr();
-                stored_len = n as u32;
-                flags |= SIFT_BLOB_FLAG_LZ4;
-                owned_buf = Some(buf);
+                );
+                if n > 0 && n < (rl as usize / 8) * 7 {
+                    buf.truncate(n);
+                    stored = buf.as_ptr();
+                    stored_len = n as u32;
+                    flags |= SIFT_BLOB_FLAG_LZ4;
+                    owned_buf = Some(buf);
+                }
             }
         }
+        let pg = ctx.next_gen;
+        ctx.next_gen += 1;
+        if stored_len > SIFT_TBL_WIDE_THRESHOLD {
+            ctx.npages += payload_pages(stored_len);
+        }
+        ctx.vals.push(WideVal {
+            col: c,
+            row: r,
+            page_gen: pg,
+            stored,
+            stored_len,
+            owned_buf,
+            flags,
+            blob_ref: ptr::null_mut(),
+        });
     }
-    let pg = ctx.next_gen;
-    ctx.next_gen += 1;
-    if stored_len > SIFT_TBL_WIDE_THRESHOLD {
-        ctx.npages += payload_pages(stored_len);
-    }
-    ctx.vals.push(WideVal {
-        col: c,
-        row: r,
-        page_gen: pg,
-        stored,
-        stored_len,
-        owned_buf,
-        flags,
-        blob_ref: ptr::null_mut(),
-    });
 }
-
 fn alloc_blob_ref(rb: &CSiftRowBuf, v: &WideVal, fl: u16, ne: u16) -> Result<*mut u8, SiftError> {
-    let sz = size_of::<BlobRefHdr>()
-        + usize::from(ne) * size_of::<CSiftExtent>()
-        + if (fl & SIFT_BLOB_FLAG_INLINE) != 0 {
-            v.stored_len as usize
-        } else {
-            0
-        };
-    let mut eb = SiftErrBuf::zeroed();
-    let ptr_r = unsafe { sift_host_alloc(rb.cx, ptr::null_mut(), sz, 8, true, &mut eb) };
-    if ptr_r.is_null() {
-        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    let raw_len = unsafe { *(*rb.xplen.add(v.col as usize)).add(v.row as usize) };
-    let crc = unsafe { sift_crc32c(v.stored.cast(), v.stored_len as usize) };
     unsafe {
+        let sz = size_of::<BlobRefHdr>()
+            + usize::from(ne) * size_of::<CSiftExtent>()
+            + if (fl & SIFT_BLOB_FLAG_INLINE) != 0 {
+                v.stored_len as usize
+            } else {
+                0
+            };
+        let mut eb = SiftErrBuf::zeroed();
+        let ptr_r = sift_host_alloc(rb.cx, ptr::null_mut(), sz, 8, true, &mut eb);
+        if ptr_r.is_null() {
+            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+        }
+        let raw_len = *(*rb.xplen.add(v.col as usize)).add(v.row as usize);
+        let crc = sift_crc32c(v.stored.cast(), v.stored_len as usize);
         *ptr_r.cast::<BlobRefHdr>() = BlobRefHdr {
             magic: SIFT_TBL_BLOB_MAGIC,
             raw_len,
@@ -173,39 +153,38 @@ fn alloc_blob_ref(rb: &CSiftRowBuf, v: &WideVal, fl: u16, ne: u16) -> Result<*mu
             pad: 0,
             page_gen: v.page_gen,
         };
+        Ok(ptr_r.cast())
     }
-    Ok(ptr_r.cast())
 }
-
 fn visit_wide_raw(
     rb_p: *mut c_void,
     n: i32,
     visit: unsafe extern "C" fn(*const c_void, c_int, c_int, *mut c_void),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    if !rb_p.is_null() {
-        let rb = unsafe { &*rb_p.cast::<CSiftRowBuf>() };
-        if !rb.tag.is_null() {
-            let r1 = n.min(rb.n);
-            for c in 0..rb.ncols.max(0) as usize {
-                let is_child = !rb.parent.is_null() && unsafe { *rb.parent.add(c) } >= 0;
-                let tags = unsafe { *rb.tag.add(c) };
-                if is_child || tags.is_null() {
-                    continue;
-                }
-                for r in 0..r1.max(0) as usize {
-                    if unsafe { *tags.add(r) } == SIFT_COLTAG_WIDE_RAW {
-                        unsafe { visit(rb_p, c as c_int, r as c_int, arg) };
+    unsafe {
+        if !rb_p.is_null() {
+            let rb = &*rb_p.cast::<CSiftRowBuf>();
+            if !rb.tag.is_null() {
+                let r1 = n.min(rb.n);
+                for c in 0..rb.ncols.max(0) as usize {
+                    let is_child = !rb.parent.is_null() && *rb.parent.add(c) >= 0;
+                    let tags = *rb.tag.add(c);
+                    if is_child || tags.is_null() {
+                        continue;
+                    }
+                    for r in 0..r1.max(0) as usize {
+                        if *tags.add(r) == SIFT_COLTAG_WIDE_RAW {
+                            visit(rb_p, c as c_int, r as c_int, arg);
+                        }
                     }
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rb = &mut *rb_p.cast::<CSiftRowBuf>();
         let mut nw = 0u32;
@@ -262,15 +241,12 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                     );
                     let refp = alloc_blob_ref(rb, v, v.flags, k as u16)?;
                     v.blob_ref = refp;
-
                     ptr::copy_nonoverlapping(
                         cut.as_ptr(),
                         refp.add(size_of::<BlobRefHdr>()).cast::<CSiftExtent>(),
                         k as usize,
                     );
-
-                    let mut done = 0u64;
-                    let total = u64::from(v.stored_len);
+                    let (mut done, total) = (0u64, u64::from(v.stored_len));
                     for e in cut.iter().take(k as usize) {
                         for b in 0..e.nblocks {
                             if done >= total {
@@ -284,7 +260,6 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                                 sift_bulk_page(w_buf.as_mut_ptr().cast(), blk)?
                             };
                             let nn = (total - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
-
                             sift_page_init_part(pg, SIFT_PT_DATA as u32, v.page_gen, 0);
                             ptr::copy_nonoverlapping(
                                 v.stored.add(done as usize),
@@ -296,18 +271,15 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                             if fr {
                                 sift_bulk_run_write(run, blk, pg)?;
                             }
-
                             done += u64::from(nn);
                         }
                     }
                 }
-
                 sift_f2_pg_point(c"sift-table-blob-buffered".as_ptr());
                 sift_bulk_end(w_buf.as_mut_ptr().cast())?;
                 if !run.is_null() {
                     sift_bulk_run_end(run)?;
                 }
-
                 Ok(())
             })();
             if let Err(e) = spill_res {
@@ -316,7 +288,6 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                     sift_bulk_run_abort(run);
                 }
                 sift_fsm_release_quiet(rel, ext.as_ptr(), ne, 0);
-
                 return Err(e);
             }
         }
@@ -324,7 +295,6 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
             if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
                 let refp = alloc_blob_ref(rb, v, v.flags | SIFT_BLOB_FLAG_INLINE, 0)?;
                 v.blob_ref = refp;
-
                 ptr::copy_nonoverlapping(
                     v.stored,
                     refp.add(size_of::<BlobRefHdr>()),
@@ -339,24 +309,20 @@ pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Resul
                 } else {
                     0
                 };
-
             *(*rb.xpay.add(v.col as usize)).add(v.row as usize) = v.blob_ref.cast();
             *(*rb.xplen.add(v.col as usize)).add(v.row as usize) = rsz as u32;
             *(*rb.tag.add(v.col as usize)).add(v.row as usize) = SIFT_COLTAG_WIDE_BLOB;
-
             drop(v.owned_buf.take());
         }
         Ok(())
     }
 }
-
 struct ReclaimCtx {
     rel: *mut HostRel,
     mask: *const u64,
     relv: *mut c_void,
     err: Option<SiftError>,
 }
-
 unsafe extern "C" fn blob_reclaim_cb(
     _v: *const c_void,
     _c: c_int,
@@ -365,17 +331,18 @@ unsafe extern "C" fn blob_reclaim_cb(
     l: u32,
     a: *mut c_void,
 ) -> bool {
-    let x = unsafe { &mut *a.cast::<ReclaimCtx>() };
-    let r = usize::from(row);
-    if (unsafe { *x.mask.add(r / 64) } & (1u64 << (r % 64))) != 0 {
-        if let Err(e) = unsafe { sift_rs_tbl_blob_release_ref(x.rel, b, l, x.relv) } {
-            x.err = Some(e);
-            return true;
+    unsafe {
+        let x = &mut *a.cast::<ReclaimCtx>();
+        let r = usize::from(row);
+        if (*x.mask.add(r / 64) & (1u64 << (r % 64))) != 0 {
+            if let Err(e) = sift_rs_tbl_blob_release_ref(x.rel, b, l, x.relv) {
+                x.err = Some(e);
+                return true;
+            }
         }
+        false
     }
-    false
 }
-
 #[repr(C)]
 struct GranuleViewPrefix {
     hdr: *const GranuleHdrPrefix,
@@ -385,7 +352,6 @@ struct GranuleHdrPrefix {
     nrows: u16,
     nchunks: u16,
 }
-
 pub unsafe fn blob_reclaim_visit_try(
     rel: *mut HostRel,
     v: *const c_void,
@@ -416,9 +382,7 @@ pub unsafe fn blob_reclaim_visit_try(
     }
     Ok(())
 }
-
 /* ---- Page & Sample scan helpers ---- */
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn pg_open_state_try(
     scan: *mut sift_abi::HostScan,
@@ -456,7 +420,6 @@ pub unsafe fn pg_open_state_try(
     *pcx = cx.cast();
     Ok(())
 }
-
 struct PageLoadCtx {
     pg: *mut c_void,
     rel: *mut HostRel,
@@ -471,14 +434,12 @@ struct PageLoadCtx {
     no: c_int,
     err: Option<SiftError>,
 }
-
 unsafe extern "C" fn pg_visit_cb(
     gb: *mut CSiftF2GranuleBuf,
     e: *const CSiftPartitionEntry,
     t: *const CSiftPartTailView,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pl = &mut *arg.cast::<PageLoadCtx>();
         let res = (|| -> Result<(), SiftError> {
@@ -486,7 +447,6 @@ unsafe extern "C" fn pg_visit_cb(
             sift_r3_gbuf_tids(gb.cast(), &mut tids)?;
             let g = &*gb;
             let mut gm = ptr::null();
-
             sift_rs_col_delta_scan_granule(
                 pl.delta.cast(),
                 e.cast(),
@@ -501,10 +461,8 @@ unsafe extern "C" fn pg_visit_cb(
                 let r = (|| -> Result<(), SiftError> {
                     sift_pdel_idx_free(*pl.pdel);
                     let nx = pending_index_head_res(pl.rel, pid, (*t).pd_head, (*pl.vis).snap)?;
-
                     *pl.pdel = nx;
                     *pl.pdel_part = pid;
-
                     Ok(())
                 })();
                 sift_r3_mcxt_switch(o);
@@ -528,7 +486,6 @@ unsafe extern "C" fn pg_visit_cb(
             );
             for i in 0..nh.max(0) as usize {
                 let mut ok = false;
-
                 vis_row_try(
                     pl.vis.cast(),
                     gb.cast(),
@@ -551,7 +508,6 @@ unsafe extern "C" fn pg_visit_cb(
         false
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn pg_load_visit_try(
     pg: *mut c_void,
@@ -599,7 +555,6 @@ pub unsafe fn pg_load_visit_try(
     }
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn pg_emit_try(
     slot: *mut sift_abi::HostSlot,
@@ -611,11 +566,12 @@ pub unsafe fn pg_emit_try(
     gm: *const c_void,
     rcx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
-    unsafe { crate::host::pg_mcxt_reset(rcx) };
-    unsafe { sift_rs_f2_slot_store(slot, rel, st, gb, row, pm, gm, rcx, ptr::null_mut()) }?;
-    Ok(())
+    unsafe {
+        crate::host::pg_mcxt_reset(rcx);
+        sift_rs_f2_slot_store(slot, rel, st, gb, row, pm, gm, rcx, ptr::null_mut())?;
+        Ok(())
+    }
 }
-
 pub unsafe fn pg_clear_slot(slot: *mut sift_abi::HostSlot) {
     let _ = c_op(
         28,
@@ -625,11 +581,9 @@ pub unsafe fn pg_clear_slot(slot: *mut sift_abi::HostSlot) {
         },
     );
 }
-
 pub(crate) fn virtual_blocks(rel: *mut HostRel) -> Result<u64, SiftError> {
     Ok(crate::leaf::read_col_meta(rel)?.next_vblock)
 }
-
 pub unsafe fn smp_collect_parts_try(
     scan: *mut sift_abi::HostScan,
     ro: &mut *mut HostRel,
@@ -637,10 +591,8 @@ pub unsafe fn smp_collect_parts_try(
     po: &mut *mut CSamplePartInfo,
     np: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut ow = ptr::null_mut();
-        let mut v_ptr = ptr::null();
+        let (mut ow, mut v_ptr) = (ptr::null_mut(), ptr::null());
         sift_rs_tbl_f2_scan_page_view(scan, &mut ow, &mut v_ptr)?;
         let v = &*v_ptr.cast::<CSiftPlanSnapshot>();
         let mut tot = 0usize;
@@ -676,7 +628,6 @@ pub unsafe fn smp_collect_parts_try(
                         tid_min: d.tid_min,
                         tid_max: d.tid_max,
                     };
-
                     at += 1;
                 }
             }
@@ -686,16 +637,13 @@ pub unsafe fn smp_collect_parts_try(
         };
         let mut st_ptr = ptr::null_mut();
         sift_rs_tbl_f2_scan_page_store(scan, &mut st_ptr)?;
-
         *ro = scan_rel(scan).cast();
         *so = st_ptr;
         *po = arr;
         *np = tot as c_int;
-
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn smp_sparse_part_try(
     rel: *mut HostRel,
@@ -766,7 +714,6 @@ pub unsafe fn smp_sparse_part_try(
     unsafe { sift_f2_pin_unhold(pin_held) };
     res
 }
-
 pub unsafe fn smp_next_block_try(
     ss: *mut c_void,
     nb: u32,
@@ -784,7 +731,6 @@ pub unsafe fn smp_next_block_try(
     *po = io.a;
     Ok(())
 }
-
 pub unsafe fn smp_next_tuple_try(
     ss: *mut c_void,
     blk: u32,
@@ -802,7 +748,6 @@ pub unsafe fn smp_next_tuple_try(
     *oo = io.a as u16;
     Ok(())
 }
-
 pub unsafe fn smp_bitmap_next_try(
     scan: *mut sift_abi::HostScan,
     slot: *mut sift_abi::HostSlot,

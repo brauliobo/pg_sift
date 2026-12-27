@@ -1,56 +1,34 @@
-//! Pure-Rust MVCC delta-copy, tid-hash, delta-serve/range, and added-row helpers
-//! (replaces 100% of `src/host_pg/f2_scope_pg_delta.c`).
-
-pub(crate) use crate::scope::store::pg::sift_pg_cache_create_cx;
-pub(crate) use crate::scope::store::pg::sift_pg_call_added_cube;
-pub(crate) use crate::scope::store::pg::sift_pg_f2_key_set_bounds;
-pub(crate) use crate::scope::store::pg::sift_pg_f2_key_set_in;
-pub(crate) use crate::scope::store::pg::sift_pg_f2_rel_key_info;
-pub(crate) use crate::scope::store::pg::sift_pg_mcxt_of;
-pub(crate) use crate::scope::store::pg::sift_pg_over_cached_slab_cells;
-pub(crate) use crate::scope::store::pg::sift_pg_over_live_cube_lookup;
-pub(crate) use crate::scope::store::pg::sift_pg_over_live_cube_store;
-pub(crate) use crate::scope::store::pg::sift_pg_over_pairs_get;
-pub(crate) use crate::scope::store::pg::sift_pg_over_slot_part;
-pub(crate) use crate::scope::store::pg::sift_pg_probe_env;
-pub(crate) use crate::scope::store::pg::sift_pg_probe_register_syscache;
-pub(crate) use crate::scope::store::pg::sift_pg_rowbuf_copy_cells;
-pub(crate) use crate::scope::store::pg::sift_pg_tid_hash_find_batch;
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
-use crate::f2::cube::cube::{sift_scube_bytes, sift_scube_copy};
-
-use crate::scope::store::caches::CGonePartsKey;
-use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
-use crate::scope::store::pg_leaf::sift_pg_part_section;
-use crate::scope::store::pg_leaf::sift_pg_rel_locator_hash;
-use crate::scope::store::structs::CScopeDvDeltaEntry;
-use crate::scope::store::structs::CScopeParts;
-use crate::scope::store::structs::CScopeSlabCacheEntry;
-use crate::scope::store::structs::CScopeSlot;
-
 use crate::abi::consts::SEC_TID_HASH;
 pub(crate) use crate::f2::consts::{
     SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
 };
-
-pub(crate) use sift_cache_room as sift_pg_cache_room;
-
-pub(crate) use crate::pg::externs::sift_host_pg_mcxt_reset;
-
-pub use crate::host::sift_cache_room;
-
+use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
+use crate::f2::cube::cube::{sift_scube_bytes, sift_scube_copy};
 use crate::host::maxalign;
-
+pub use crate::host::sift_cache_room;
+pub(crate) use crate::pg::externs::sift_host_pg_mcxt_reset;
+use crate::scope::store::caches::CGonePartsKey;
+use crate::scope::store::over::core::CSiftMeasMask;
+pub(crate) use crate::scope::store::pg::{
+    sift_pg_cache_create_cx, sift_pg_call_added_cube, sift_pg_f2_key_set_bounds,
+    sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info, sift_pg_mcxt_of,
+    sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store,
+    sift_pg_over_pairs_get, sift_pg_over_slot_part, sift_pg_probe_env,
+    sift_pg_probe_register_syscache, sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
+};
+use crate::scope::store::pg_leaf::{
+    sift_pg_mcxt_switch, sift_pg_part_section, sift_pg_rel_locator_hash,
+};
+use crate::scope::store::structs::{
+    CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot,
+};
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+pub(crate) use sift_cache_room as sift_pg_cache_room;
 /* ---- 1. MVCC hot-cache delta layout & copy-in (replaces hot_cache_layout.h C copy) ---- */
-
 struct DeltaLayout {
     nrows: u32,
     nselected: u32,
@@ -63,7 +41,6 @@ struct DeltaLayout {
     dim_mask: u32,
     meas_mask: CSiftMeasMask,
 }
-
 fn compute_delta_layout(
     v: &CScopeDvDeltaEntry,
     slab: Option<&CScopeSlabCacheEntry>,
@@ -100,7 +77,6 @@ fn compute_delta_layout(
     }
     l
 }
-
 fn delta_payload_bytes(l: &DeltaLayout, is_slab: bool) -> usize {
     let meas_cnt = (l.meas_mask.w[0].count_ones() + l.meas_mask.w[1].count_ones()) as usize;
     let mut per_row = 8 * (1 + l.dim_mask.count_ones() as usize)
@@ -110,9 +86,7 @@ fn delta_payload_bytes(l: &DeltaLayout, is_slab: bool) -> usize {
     }
     (l.nselected as usize) * 8 + (l.nrows as usize) * per_row
 }
-
 unsafe fn lane_copy<T>(p: &mut *mut u8, bytes: usize, src: *const T) -> *mut T {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dst = *p;
         *p = dst.add(bytes);
@@ -126,7 +100,6 @@ unsafe fn lane_copy<T>(p: &mut *mut u8, bytes: usize, src: *const T) -> *mut T {
         dst.cast::<T>()
     }
 }
-
 unsafe fn copy_delta_payload(
     l: &DeltaLayout,
     e: &mut CScopeDvDeltaEntry,
@@ -194,11 +167,9 @@ unsafe fn copy_delta_payload(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_dv_entry_nselected(val: *const CScopeDvDeltaEntry) -> u32 {
     unsafe { (*val).nselected }
 }
-
 unsafe fn alloc_cache_blob(
     name: *const c_char,
     sz: usize,
@@ -223,7 +194,6 @@ unsafe fn alloc_cache_blob(
     }
     Ok(Some((cx, raw)))
 }
-
 pub(crate) unsafe fn sift_f2b_hook_dv_delta_copy_in(
     val_ptr: *const CScopeDvDeltaEntry,
     cx_out: *mut *mut HostMemCtx,
@@ -258,7 +228,6 @@ pub(crate) unsafe fn sift_f2b_hook_dv_delta_copy_in(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
     val_ptr: *const CScopeSlabCacheEntry,
     cx_out: *mut *mut HostMemCtx,
@@ -266,7 +235,6 @@ pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let val = &*val_ptr;
         let layout = compute_delta_layout(&val.columns, Some(val));
@@ -290,7 +258,6 @@ pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
         v.time_min = val.time_min;
         v.time_max = val.time_max;
         let cols_ptr = &raw mut v.columns;
-
         copy_delta_payload(
             &layout,
             &mut *cols_ptr,
@@ -299,15 +266,12 @@ pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
             &val.columns,
             Some(val),
         );
-
         *cx_out = cx;
         *copy_out = raw;
         *ok_out = true;
-
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
     cube: *const c_void,
     cx_out: *mut *mut HostMemCtx,
@@ -346,17 +310,14 @@ pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_hook_scube_bytes(cube: *const c_void) -> usize {
     unsafe { sift_scube_bytes(cube.cast()) }
 }
-
 unsafe fn copy_cube_in_cx(
     cx: *mut HostMemCtx,
     cube: *const c_void,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_pg_mcxt_switch(cx);
         let copy = crate::f2::scope::store::common::host_alloc_in(
@@ -376,7 +337,6 @@ unsafe fn copy_cube_in_cx(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
     cube: *const c_void,
     cx_out: &mut *mut HostMemCtx,
@@ -394,9 +354,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
     *copy_out = copy;
     SiftStatus::Ok
 }
-
 /* ---- 2. tid_memo & gone_parts_key ---- */
-
 pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
@@ -412,7 +370,6 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
         *ng_out = s.ng;
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -425,13 +382,11 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         *hits_tid_out = ptr::null_mut();
         *hits_gran_out = ptr::null_mut();
         *nhits_out = 0;
-
         let mut part = ptr::null_mut();
         crate::try_status!(sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err));
         let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlot>());
@@ -457,7 +412,6 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
         st
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(
     p_ptr: *const CScopeParts,
     out: &mut CGonePartsKey,
@@ -485,5 +439,4 @@ pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(
         o.snap = p.snap;
     }
 }
-
 pub(crate) use crate::scope::store::added_rt::*;

@@ -1,8 +1,6 @@
-//! Live Rust raising-safety, cast-safety, overflow, path-flag, and constant-param
-//! proofs, backing `src/agg/fuse/pg_hooks.c` and `src/agg/jsonb_order.c`.
-
+use crate::guard::opt_slice;
+use crate::plan::abi::join::visit_spec_base_cols;
 use core::ffi::{CStr, c_int, c_void};
-
 use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_ht::fuse_safety::{
@@ -12,14 +10,9 @@ use sift_ht::fuse_safety::{
     FuseSpecSummary, fuse_cursor_exec_check, fuse_run_arm_ok, fuse_run_const_params,
     fuse_run_plan_paths, fuse_run_probe_spec_may_raise, fuse_run_spec_may_raise,
 };
-use sift_planner::fusion_safety::{fuse_sort_op_safe, jsonb_col_raising_read};
-
-use crate::guard::opt_slice;
-use crate::plan::abi::join::visit_spec_base_cols;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
-/// Classifies a `SiftAggCol` raising read for `jsonb_order`.
+use sift_planner::fusion_safety::{fuse_sort_op_safe, jsonb_col_raising_read};
 #[allow(dead_code)]
 pub fn sift_rs_jsonb_col_raising_read(
     jmember: c_int,
@@ -40,8 +33,6 @@ pub fn sift_rs_jsonb_col_raising_read(
         member_read_id,
     )
 }
-
-/// Generic stack payload between Rust `fuse_safety` and C's `fuse_host_cb`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFuseIo {
@@ -50,7 +41,6 @@ pub struct CFuseIo {
     pub u: [u32; 4],
     pub b: [bool; 4],
 }
-
 impl Default for CFuseIo {
     fn default() -> Self {
         Self {
@@ -61,10 +51,8 @@ impl Default for CFuseIo {
         }
     }
 }
-
 pub type CFuseCb =
     unsafe extern "C" fn(c_int, *const c_void, *mut CFuseIo, *mut SiftErrBuf) -> SiftStatus;
-
 #[inline]
 fn col_from_c(c: &CSiftAggCol) -> FuseColIr {
     FuseColIr {
@@ -76,7 +64,6 @@ fn col_from_c(c: &CSiftAggCol) -> FuseColIr {
         jsonb_cast: c.jsonb_cast,
     }
 }
-
 #[inline]
 fn elem_from_c(el: &CSiftAggXElem) -> FuseElemIr {
     let mut ir = FuseElemIr {
@@ -97,7 +84,6 @@ fn elem_from_c(el: &CSiftAggXElem) -> FuseElemIr {
     }
     ir
 }
-
 #[inline]
 const fn agg_from_c(a: &CSiftAggCall) -> FuseAggIr {
     let base = match a.kind {
@@ -121,7 +107,6 @@ const fn agg_from_c(a: &CSiftAggCall) -> FuseAggIr {
         kind: a.kind,
     }
 }
-
 struct PgFuseHost {
     cb: CFuseCb,
     ctx: *const c_void,
@@ -129,11 +114,9 @@ struct PgFuseHost {
     root: *const HostPlannerInfo,
     fact_spec: *const CSiftAggSpec,
 }
-
 impl PgFuseHost {
     fn call(&self, op: c_int, io: &mut CFuseIo) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: invokes C `SIFT_HOST_TRY` callback with valid `ctx`, `io`, and `eb`.
         let st = unsafe { (self.cb)(op, self.ctx, io, &mut eb) };
         if st == SiftStatus::Ok {
             Ok(())
@@ -141,9 +124,6 @@ impl PgFuseHost {
             Err(SiftError::from_err_buf(st, &eb))
         }
     }
-
-    /// Evaluates expression raising hook (`kind`: 0=expr, 1=vexpr, 2=vexpr_opt_true,
-    /// 3=gen_agg_list, 4=test_quals, 5=elem_where, 6=pgexpr_list).
     fn expr_bad(
         &self,
         kind: c_int,
@@ -160,9 +140,7 @@ impl PgFuseHost {
         self.call(0, &mut io)?;
         Ok(io.b[0])
     }
-
     fn plan_ok(&self, root: *const HostPlannerInfo) -> Result<(bool, bool), SiftError> {
-        // SAFETY: caller guarantees `self.spec` is a valid `CSiftAggSpec`.
         let s = unsafe { &*self.spec };
         let mut date_raises = false;
         if s.affine
@@ -211,7 +189,6 @@ impl PgFuseHost {
         if s.ext.is_null() {
             return Ok((true, date_raises));
         }
-        // SAFETY: non-null `s.ext` points to a valid `CSiftAggExt`.
         let x = unsafe { &*s.ext };
         if (x.series.lo > 0 && x.series.step == 0)
             || self.expr_bad(1, root, x.kexpr)?
@@ -240,9 +217,7 @@ impl PgFuseHost {
         }
         Ok((true, date_raises))
     }
-
     fn group_order_raises(&self) -> Result<bool, SiftError> {
-        // SAFETY: caller guarantees `self.spec` is a valid `CSiftAggSpec`.
         let s = unsafe { &*self.spec };
         if s.nord <= 0 {
             return Ok(false);
@@ -250,7 +225,6 @@ impl PgFuseHost {
         if self.expr_bad(1, core::ptr::null(), s.ord_expr)? {
             return Ok(true);
         }
-        // SAFETY: `s.key` holds `s.nkeys` elements when `s.nkeys > 0`.
         let keys = unsafe { opt_slice(s.key, s.nkeys.max(0) as usize) };
         for i in 0..s.nord.clamp(0, 12) as usize {
             let pos = s.ord[i].pos;
@@ -272,10 +246,8 @@ impl PgFuseHost {
         Ok(false)
     }
 }
-
 impl FuseSafetyHost for PgFuseHost {
     fn spec_summary(&mut self, check_arm: bool) -> Result<FuseSpecSummary, SiftError> {
-        // SAFETY: caller guarantees `self.spec` is a valid `CSiftAggSpec`.
         let s = unsafe { &*self.spec };
         let (plan_ok, plan_dr) = if check_arm {
             (true, false)
@@ -285,7 +257,6 @@ impl FuseSafetyHost for PgFuseHost {
         let group_order_bad = self.group_order_raises()?;
         let has_ext = !s.ext.is_null();
         let (unnest, ext_probe_bad, late_probe_raises) = if has_ext {
-            // SAFETY: non-null `s.ext` is valid.
             let x = unsafe { &*s.ext };
             let lp = x.unnest && self.expr_bad(1, core::ptr::null(), x.late_probe)?;
             let pb = x.key_raises
@@ -338,9 +309,7 @@ impl FuseSafetyHost for PgFuseHost {
             cursor_exec: io.u[0] != 0,
         })
     }
-
     fn spec_cols(&mut self, rcol_only: bool) -> Result<Vec<FuseColIr>, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let s = &*self.spec;
             let mut out = Vec::new();
@@ -390,22 +359,16 @@ impl FuseSafetyHost for PgFuseHost {
             Ok(out)
         }
     }
-
     fn spec_aggs(&mut self) -> Result<Vec<FuseAggIr>, SiftError> {
-        // SAFETY: caller guarantees `self.spec` is a valid `CSiftAggSpec`.
         let s = unsafe { &*self.spec };
-        // SAFETY: `s.agg` holds `s.naggs` elements when `s.naggs > 0`.
         let aggs = unsafe { opt_slice(s.agg, s.naggs.max(0) as usize) };
         Ok(aggs.iter().map(agg_from_c).collect())
     }
-
     fn spec_elems(&mut self) -> Result<Vec<FuseElemIr>, SiftError> {
-        // SAFETY: caller guarantees `self.spec` is a valid `CSiftAggSpec`.
         let s = unsafe { &*self.spec };
         if s.ext.is_null() {
             return Ok(Vec::new());
         }
-        // SAFETY: non-null `s.ext` is valid.
         let x = unsafe { &*s.ext };
         if !x.unnest {
             return Ok(Vec::new());
@@ -417,7 +380,6 @@ impl FuseSafetyHost for PgFuseHost {
         }
         Ok(out)
     }
-
     fn check_source_bounds(
         &mut self,
         src_idx: i32,
@@ -449,7 +411,6 @@ impl FuseSafetyHost for PgFuseHost {
             exact_ok: io.b[3],
         })
     }
-
     fn exec_unconditional(
         &mut self,
         raise_mask: u8,
@@ -461,9 +422,7 @@ impl FuseSafetyHost for PgFuseHost {
         self.call(5, &mut io)?;
         Ok(io.b[0])
     }
-
     fn probe_recordset_pair(&mut self) -> Result<Option<(FuseElemIr, FuseElemIr)>, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if self.spec.is_null() || self.fact_spec.is_null() {
                 return Ok(None);
@@ -487,7 +446,6 @@ impl FuseSafetyHost for PgFuseHost {
             Ok(io.b[0].then(|| (elem_from_c(&x.elem), elem_from_c(&o.elem))))
         }
     }
-
     fn probe_recordset_exact(&mut self, leaves: &[i32]) -> Result<bool, SiftError> {
         let mut io = CFuseIo::default();
         io.p[0] = leaves.as_ptr().cast::<c_void>();
@@ -495,7 +453,6 @@ impl FuseSafetyHost for PgFuseHost {
         self.call(7, &mut io)?;
         Ok(io.b[0])
     }
-
     fn const_param_sets(&mut self) -> Result<(Vec<u32>, Vec<Vec<u32>>, Vec<Vec<u32>>), SiftError> {
         let mut arm_ext = Vec::new();
         let mut init_ext = Vec::new();
@@ -571,14 +528,6 @@ impl FuseSafetyHost for PgFuseHost {
         Ok((arm_ext, init_ext, init_set))
     }
 }
-
-/// Unified fuse safety runner (`src/agg/fuse/pg_hooks.c`):
-/// `mode=0`: spec_may_raise, `mode=1`: probe_spec_may_raise, `mode=2`: plan_paths,
-/// `mode=3`: arm_ok, `mode=4`: const_params, `mode=5`: cursor_exec,
-/// `mode=6`: plan_ok, `mode=7`: group_order_may_raise.
-///
-/// # Safety
-/// `spec` / `fact_spec` / `cb` must be valid for the selected mode; outputs null or writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fuse_run(
     mode: u8,
@@ -595,7 +544,6 @@ pub unsafe fn sift_rs_fuse_run(
     bool2_out: *mut bool,
     u8_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if mode == 5 {
             let ans = fuse_cursor_exec_check(

@@ -1,5 +1,3 @@
-//! `SIFT_RS_CALL` entry points of the preaggregate granule readers.
-
 use super::gran::{dist_span_read_impl, gran_read_filled, gran_read_stored};
 use super::{PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, ensure_granule_dir_impl};
 use crate::f2::storage::abi::base::{SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section};
@@ -12,11 +10,7 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_f2_preagg::wire::{SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PDIST_PATCHED};
-
 /* ---- SIFT_RS_CALL Entrypoints ---- */
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_gran_nulls_read`.
 pub unsafe fn sift_rs_preagg_gran_nulls_read(
     rel: *mut HostRel,
     pp: *const CPreaggPart,
@@ -25,7 +19,6 @@ pub unsafe fn sift_rs_preagg_gran_nulls_read(
     out: *mut SiftPreaggGranNulls,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*pp;
         if (p.hdr.flags & SIFT_PAG_HAS_DIM_NULLS) == 0
@@ -44,9 +37,6 @@ pub unsafe fn sift_rs_preagg_gran_nulls_read(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_gran_read_*`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_gran_read(
     rel: *mut HostRel,
@@ -57,7 +47,6 @@ pub unsafe fn sift_rs_preagg_gran_read(
     spec: *const c_void,
     out: *mut CPreaggGran,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `pp` and `out` are valid per caller contract.
     let (p, o) = unsafe { (&*pp, &mut *out) };
     if cube > 0 && (p.cube[cube as usize].flags & SIFT_PCUBE_ROLLUP_ELIDED) != 0 {
         gran_read_filled(rel, p, cube, g, borrow, spec, o)
@@ -65,9 +54,6 @@ pub unsafe fn sift_rs_preagg_gran_read(
         gran_read_stored(rel, p, cube, g, borrow, spec, o)
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_gran_wire_len`.
 pub unsafe fn sift_rs_preagg_gran_wire_len(
     rel: *mut HostRel,
     pp: *const CPreaggPart,
@@ -75,7 +61,6 @@ pub unsafe fn sift_rs_preagg_gran_wire_len(
     g: u32,
     out_len: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*pp;
         if g >= p.hdr.ngranules {
@@ -90,16 +75,12 @@ pub unsafe fn sift_rs_preagg_gran_wire_len(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_cube_skipped_grans`.
 pub unsafe fn sift_rs_preagg_cube_skipped_grans(
     rel: *mut HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     out_cnt: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*pp;
         let cd = &p.cube[cube as usize];
@@ -115,9 +96,6 @@ pub unsafe fn sift_rs_preagg_cube_skipped_grans(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_dist_span_read`.
 pub unsafe fn sift_rs_preagg_dist_span_read(
     rel: *mut HostRel,
     pp: *const CPreaggPart,
@@ -125,15 +103,12 @@ pub unsafe fn sift_rs_preagg_dist_span_read(
     len: u64,
     out_ptr: *mut *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `pp` is valid.
-    let ptr = dist_span_read_impl(rel, unsafe { &*pp }, off, len)?;
-    // SAFETY: `out_ptr` is writable.
-    unsafe { out_ptr.write(ptr) };
-    Ok(())
+    unsafe {
+        let ptr = dist_span_read_impl(rel, &*pp, off, len)?;
+        out_ptr.write(ptr);
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_preagg_gran_dist_batch_read`.
 pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
     rel: *mut HostRel,
     gran: *const CPreaggGran,
@@ -141,7 +116,6 @@ pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
     n: c_int,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n <= 0 {
             return Ok(());
@@ -153,8 +127,7 @@ pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
             slice::from_raw_parts_mut(out, nu),
         );
         let mut min_off = u64::MAX;
-        let mut max_end = 0u64;
-        let mut n_disk = 0usize;
+        let (mut max_end, mut n_disk) = (0u64, 0usize);
         for i in 0..nu {
             let rp = ref_s[i];
             if rp.is_null() {
@@ -216,8 +189,7 @@ pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
                 continue;
             }
             let mut lo = u64::from(r0.off);
-            let mut hi = lo + u64::from(r0.len);
-            let mut end = i + 1;
+            let (mut hi, mut end) = (lo + u64::from(r0.len), i + 1);
             while end < nu {
                 if let Some(rk) = ref_s[end].as_ref()
                     && rk.len > 0

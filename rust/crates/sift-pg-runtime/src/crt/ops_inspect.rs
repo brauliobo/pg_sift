@@ -1,45 +1,35 @@
-//! Rust cutover of `src/core/ops.c` and `src/core/inspect.c` (warn rate-limiter, xact file stack, maint logging, inspect expect/trigger checks).
-
-pub(crate) use crate::crt::host::runtime::sift_r3_host_current_subxid;
-pub(crate) use crate::crt::host::worker_par::{
-    sift_r3_host_ops_can_track_file, sift_r3_host_ops_emit_log,
-    sift_r3_host_ops_file_in_pending_deletes, sift_r3_host_ops_log_min_duration,
-};
-use crate::root::format_ux::sift_fmt_bytes;
-use crate::root::format_ux::sift_fmt_count;
-use crate::root::format_ux::sift_fmt_duration;
-use crate::shm::manifest_epoch::sift_shm_manifest_invalidate;
-use core::cell::RefCell;
-use core::ffi::c_char;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use super::{
     CRelFileLocator, copy_cstr, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_rel_name,
     sift_r3_host_rel_oid, sift_r3_host_xact_touch,
 };
 use crate::abi::consts::USECS_PER_MINUTE;
-
+pub(crate) use crate::crt::host::runtime::sift_r3_host_current_subxid;
+pub(crate) use crate::crt::host::worker_par::{
+    sift_r3_host_ops_can_track_file, sift_r3_host_ops_emit_log,
+    sift_r3_host_ops_file_in_pending_deletes, sift_r3_host_ops_log_min_duration,
+};
+use crate::root::format_ux::{sift_fmt_bytes, sift_fmt_count, sift_fmt_duration};
+use crate::shm::manifest_epoch::sift_shm_manifest_invalidate;
+use core::cell::RefCell;
+use core::ffi::c_char;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 const WARN_SLOTS: usize = 8;
 const SIFT_WARN_KINDS: usize = 2;
-
 #[derive(Clone, Copy, Default)]
 struct WarnSeen {
     relid: u32,
     at: i64,
 }
-
 #[derive(Clone, Copy)]
 struct XactFile {
     loc: CRelFileLocator,
     subid: u32,
 }
-
 struct OpsState {
     warn_seen: [[WarnSeen; WARN_SLOTS]; SIFT_WARN_KINDS],
     last_stall_log: i64,
     xact_files: Vec<XactFile>,
 }
-
 impl OpsState {
     const fn new() -> Self {
         Self {
@@ -49,33 +39,22 @@ impl OpsState {
         }
     }
 }
-
 thread_local! {
     static OPS: RefCell<OpsState> = const { RefCell::new(OpsState::new()) };
 }
-
 fn fmt_ux(f: unsafe extern "C" fn(*mut c_char, usize, u64) -> *const c_char, v: u64) -> String {
     let mut buf: [c_char; 64] = [0; 64];
-    // SAFETY: `buf` is 64 bytes writable.
     unsafe { cstr_or_empty(f(buf.as_mut_ptr(), buf.len(), v)).to_owned() }
 }
-
 fn fmt_dur(us: i64) -> String {
     let mut buf: [c_char; 64] = [0; 64];
-    // SAFETY: `buf` is 64 bytes writable.
     unsafe { cstr_or_empty(sift_fmt_duration(buf.as_mut_ptr(), buf.len(), us)).to_owned() }
 }
-
-/// Replaces `sift_warn_due` from `src/core/ops.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_warn_due(index: *mut sift_abi::HostRel, kind: i32) -> bool {
     let k = kind as usize;
     if k >= SIFT_WARN_KINDS {
         return true;
     }
-    // SAFETY: reads OID and timestamp.
     let (oid, now) = unsafe { (sift_r3_host_rel_oid(index), sift_r3_host_now_us()) };
     OPS.with(|cell| {
         let mut s = cell.borrow_mut();
@@ -91,11 +70,6 @@ pub unsafe fn sift_warn_due(index: *mut sift_abi::HostRel, kind: i32) -> bool {
         due
     })
 }
-
-/// Replaces `sift_log_maint` from `src/core/ops.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_log_maint(
     index: *mut HostRel,
@@ -104,7 +78,6 @@ pub unsafe extern "C" fn sift_log_maint(
     docs: i64,
     bytes: i64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (min_ms, now) = (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us());
         let us = now - start;
@@ -132,47 +105,36 @@ pub unsafe extern "C" fn sift_log_maint(
         sift_r3_host_ops_emit_log(cbuf.as_ptr(), core::ptr::null());
     }
 }
-
-/// Replaces `sift_log_stall` from `src/core/ops.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_log_stall(index: *mut HostRel, start: i64) {
-    // SAFETY: reads GUC and timestamp.
-    let (min_ms, now) = unsafe { (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us()) };
-    let ms = (now - start) / 1000;
-    if min_ms < 0 || ms < i64::from(min_ms) {
-        return;
-    }
-    let ok = OPS.with(|cell| {
-        let mut s = cell.borrow_mut();
-        if now - s.last_stall_log < USECS_PER_MINUTE {
-            return false;
+    unsafe {
+        let (min_ms, now) = (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us());
+        let ms = (now - start) / 1000;
+        if min_ms < 0 || ms < i64::from(min_ms) {
+            return;
         }
-        s.last_stall_log = now;
-        true
-    });
-    if !ok {
-        return;
+        let ok = OPS.with(|cell| {
+            let mut s = cell.borrow_mut();
+            if now - s.last_stall_log < USECS_PER_MINUTE {
+                return false;
+            }
+            s.last_stall_log = now;
+            true
+        });
+        if !ok {
+            return;
+        }
+        let rname = cstr_or_empty(sift_r3_host_rel_name(index));
+        let msg = format!(
+            "sift: an insert waited {ms} ms for room in the directory of index \"{rname}\""
+        );
+        let mut cbuf: [c_char; 512] = [0; 512];
+        copy_cstr(&mut cbuf, &msg);
+        let hint = b"The maintenance worker is behind: it promotes and merges the segments, and a seal waits for it when the directory is nearly full.\0";
+        sift_r3_host_ops_emit_log(cbuf.as_ptr(), hint.as_ptr().cast::<c_char>());
     }
-    // SAFETY: reads relation name.
-    let rname = unsafe { cstr_or_empty(sift_r3_host_rel_name(index)) };
-    let msg =
-        format!("sift: an insert waited {ms} ms for room in the directory of index \"{rname}\"");
-    let mut cbuf: [c_char; 512] = [0; 512];
-    copy_cstr(&mut cbuf, &msg);
-    let hint = b"The maintenance worker is behind: it promotes and merges the segments, and a seal waits for it when the directory is nearly full.\0";
-    // SAFETY: logs stall message with hint.
-    unsafe { sift_r3_host_ops_emit_log(cbuf.as_ptr(), hint.as_ptr().cast::<c_char>()) };
 }
-
-/// Replaces `sift_xact_track_file` from `src/core/ops.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !(sift_r3_host_ops_can_track_file() && sift_r3_host_ops_file_in_pending_deletes(loc)) {
             return;
@@ -193,19 +155,14 @@ pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
         }
     }
 }
-
-/// Clears tracked files on xact commit or invalidates them on xact abort.
 pub(crate) extern "C" fn sift_rs_r3_ops_xact_files_end(is_abort: bool) {
     let files = OPS.with(|cell| core::mem::take(&mut cell.borrow_mut().xact_files));
     if is_abort {
         for f in files {
-            // SAFETY: invalidates manifest slot for aborted file.
             unsafe { sift_shm_manifest_invalidate((&raw const f.loc).cast()) };
         }
     }
 }
-
-/// Updates or invalidates tracked files on subtransaction commit/abort.
 pub(crate) extern "C" fn sift_rs_r3_ops_subxact_files(
     is_abort: bool,
     my_subid: u32,
@@ -236,17 +193,10 @@ pub(crate) extern "C" fn sift_rs_r3_ops_subxact_files(
         drop_list
     });
     for loc in to_inval {
-        // SAFETY: invalidates manifest slot for aborted subxact file.
         unsafe { sift_shm_manifest_invalidate((&raw const loc).cast()) };
     }
 }
-
 /* ---- inspect.c classification & error formatting helpers ---- */
-
-/// Validates `sift_inspect_expect` classification in Rust.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_inspect_expect_check(
     name: *const c_char,
     am: *const c_char,
@@ -256,7 +206,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_inspect_expect_check(
     use_fn: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (name_s, am_opt, want_opt, use_opt) = (
             cstr_or_empty(name),
@@ -299,7 +248,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_inspect_expect_check(
         let kind_w = if is_index { "index" } else { "table" };
         let msg = format!("\"{name_s}\" is a {am_s} {kind_w}");
         let hint = use_opt.map(|u| format!("Use sift.{u}."));
-
         set_err(
             err,
             SiftStatus::ErrInvalidParam,

@@ -1,58 +1,41 @@
-//! Rust implementations of all 28 `SIFT_TESTING` SQL inspection/telemetry
-//! functions and `sift_f2_scope_note` (replacing 500+ LOC of `f2_scope_pg_test.c`).
-
 #![cfg(feature = "testing")]
-
 #[cfg(feature = "testing")]
 pub(crate) mod cases;
 #[cfg(feature = "testing")]
 pub mod inspect;
 use super::{reads, storage};
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+pub(crate) use crate::f2::consts::WRONG_OBJECT_SQLSTATE;
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::cube::opt_stream::sift_f2_scope_opt_stats;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
-use sift_pg_base::pg::frame::pg_rs_call;
-
-use crate::scope::store::CStaticCell;
-use crate::scope::store::abi::CScopeStorageFull;
-use crate::scope::store::abi::SIFT_F2_SCOPE_REFRESHES;
-use crate::scope::store::abi::SIFT_TEST_F2_SCOPE_CAS_MISSES;
-use crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats;
-use crate::scope::store::pg::TestArgs;
-use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::pg_t;
-use crate::scope::store::pg::phase_stats::sift_pg_mcxt_create;
-use crate::scope::store::pg::phase_stats::sift_pg_mcxt_switch;
-use crate::scope::store::pg::phase_stats::sift_pg_rel_name;
-use crate::scope::store::pg::phase_stats::sift_pg_rel_nblocks;
-use crate::scope::store::pg::phase_stats::sift_pg_rel_oid;
-use crate::scope::store::pg::phase_stats::sift_pg_w4_index_close_nolock;
-use crate::scope::store::pg::phase_stats::sift_pg_w4_rel_close_nolock;
-use crate::scope::store::pg::phase_stats::sift_pg_w4_table_close_nolock;
-use crate::scope::store::pg::phase_stats::sift_pg_w5b_rel_is_scope_am;
-use crate::scope::store::stats_test::CScopeBuildStatsIn;
-use crate::scope::store::stats_test::sift_rs_f2b_telemetry_build_read;
-use crate::scope::store::stats_test::sift_rs_f2b_telemetry_map_puts;
-use crate::scope::store::stats_test::sift_rs_f2b_telemetry_note;
-use crate::scope::store::stats_test::sift_rs_f2b_telemetry_refresh_read;
-use crate::scope::store::test_rt::sift_rs_f2b_test_digest;
-use crate::scope::store::test_rt::sift_rs_f2b_test_meta_linear;
-use crate::scope::store::test_rt::sift_rs_f2b_test_v3_info;
-
 pub(crate) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
+use crate::scope::store::CStaticCell;
+use crate::scope::store::abi::{
+    CScopeStorageFull, SIFT_F2_SCOPE_REFRESHES, SIFT_TEST_F2_SCOPE_CAS_MISSES,
+};
+use crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats;
+use crate::scope::store::pg::phase_stats::{
+    sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_rel_name, sift_pg_rel_nblocks,
+    sift_pg_rel_oid, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
+    sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am,
+};
+use crate::scope::store::pg::{TestArgs, host_try_copy, pg_t};
+use crate::scope::store::stats_test::{
+    CScopeBuildStatsIn, sift_rs_f2b_telemetry_build_read, sift_rs_f2b_telemetry_map_puts,
+    sift_rs_f2b_telemetry_note, sift_rs_f2b_telemetry_refresh_read,
+};
+use crate::scope::store::test_rt::{
+    sift_rs_f2b_test_digest, sift_rs_f2b_test_meta_linear, sift_rs_f2b_test_v3_info,
+};
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
 pub(crate) use sift_abi::pg::{INT8OID, TEXTOID};
-
-pub(crate) use crate::f2::consts::WRONG_OBJECT_SQLSTATE;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) const ERRCODE_NO_DATA_FOUND: i32 = 0x0200_0020;
 pub(crate) const ERRCODE_DATATYPE_MISMATCH: i32 = 0x0400_8084;
 pub(crate) const TEST_INTERNAL_ERROR: i32 =
     sift_pg_base::abi::consts::ERRCODE_INTERNAL_ERROR as i32;
-
 /// Exact C ABI mirror of `SiftScopeProjEmTestStats` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -63,7 +46,6 @@ pub struct CScopeProjEmTestStats {
     pub em_sparse_drops: i64,
     pub em_slot_cache_hits: i64,
 }
-
 pub(crate) static SIFT_F2_SCOPE_LAST_BUILD: CStaticCell<CScopeBuildStatsIn> =
     CStaticCell::new(CScopeBuildStatsIn {
         granules: 0,
@@ -90,7 +72,6 @@ pub(crate) static SIFT_F2_SCOPE_LAST_BUILD: CStaticCell<CScopeBuildStatsIn> =
         internal_full_rebuilds: 0,
         internal_rebuild_reason: ptr::null(),
     });
-
 #[unsafe(no_mangle)]
 pub static sift_f2_scope_proj_em_stats: CStaticCell<CScopeProjEmTestStats> =
     CStaticCell::new(CScopeProjEmTestStats {
@@ -100,7 +81,6 @@ pub static sift_f2_scope_proj_em_stats: CStaticCell<CScopeProjEmTestStats> =
         em_sparse_drops: 0,
         em_slot_cache_hits: 0,
     });
-
 pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     data: *const c_char,
     len: usize,
@@ -110,13 +90,9 @@ pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     let mut a = TestArgs::new((data.cast_mut(), hex_out), &[2, len as u64], &[]);
     unsafe { pg_t(2, &mut a, err) }
 }
-
-/// Replaces `sift_f2_scope_note` (`host_pg/f2_scope_pg_test.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool) {
-    let mut df = 0i32;
-    let mut dp = 0i32;
-    let mut dc = 0i32;
+    let (mut df, mut dp, mut dc) = (0i32, 0i32, 0i32);
     unsafe {
         let last = SIFT_F2_SCOPE_LAST_BUILD.as_ptr();
         sift_rs_f2b_telemetry_note(mode, built, last, &mut df, &mut dp, &mut dc);
@@ -133,9 +109,7 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool
         ptr::write_bytes(last, 0, 1);
     }
 }
-
 /* ---- Test SQL Arg / Datum Helpers (zero live Drop across pg_rs_call) ---- */
-
 pub(crate) unsafe fn arg_u64(fcinfo: *mut sift_abi::HostCallInfo, sub: u64, idx: i32) -> u64 {
     let mut a = TestArgs::new((fcinfo,), &[sub], &[i64::from(idx)]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(0, &mut a, eb)) };
@@ -178,7 +152,6 @@ pub(crate) unsafe fn return_reset_stats_row<T>(
     }
     unsafe { return_i64_row(fcinfo, vals) }
 }
-
 unsafe fn open_rel_and_heap(
     fcinfo: *mut sift_abi::HostCallInfo,
     lock: u64,
@@ -191,7 +164,6 @@ unsafe fn open_rel_and_heap(
     unsafe { pg_rs_call(rel.cast(), |eb| pg_t(2, &mut ha, eb)) };
     (rel, ha.p[0])
 }
-
 pub(crate) unsafe fn return_i64_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &[i64]) -> usize {
     let mut v = [0usize; 24];
     let n = [false; 24];
@@ -211,13 +183,11 @@ pub(crate) fn active_snap() -> *mut sift_abi::HostSnap {
     a.p[0].cast()
 }
 pub(crate) fn test_scoped_relid(relid: u32) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ca_u1: u64 = 0;
         let mut ca_u2: u64 = 0;
         let mut ca_u3: u64 = 0;
         let mut ca_u4: u64 = 0;
-
         pg_rs_call(ptr::null_mut(), |eb| {
             storage::sift_f2s_pg_catalog_ams(
                 &raw mut ca_u1,
@@ -228,7 +198,6 @@ pub(crate) fn test_scoped_relid(relid: u32) -> u32 {
             )
         });
         let mut ra_u2: u64 = 0;
-
         pg_rs_call(ptr::null_mut(), |eb| {
             storage::sift_f2s_pg_relid_relam(u64::from(relid), &raw mut ra_u2, eb)
         });
@@ -288,15 +257,12 @@ pub(crate) fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
     unsafe { sift_pg_w4_rel_close_nolock(rel.cast()) };
     n
 }
-
 /* ---- Master SQL Dispatcher (28 Functions) ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_test_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     which: i32,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match which {
             0 => crate::scope::store::impact_members::sift_rs_f2b_member_probes_get(
@@ -307,7 +273,6 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 let mut st = [0i64; 3];
                 let mut v = [0usize; 3];
                 let n = [false; 3];
-
                 crate::scope::store::prebuilt_lineage::sift_rs_f2b_fast_flip_stats_get(
                     arg_u64(fcinfo, 2, 0) != 0,
                     st.as_mut_ptr(),
@@ -325,7 +290,6 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 let mut mode_buf = [0; 64];
                 let mut v = [0usize; 25];
                 let nulls = [false; 25];
-
                 sift_rs_f2b_telemetry_build_read(
                     arg_u64(fcinfo, 2, 0) != 0,
                     cur_base.as_ptr(),
@@ -390,14 +354,12 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 let oid = rel_must_exist(arg_u64(fcinfo, 5, 0) as u32);
                 let part_id = arg_i64(fcinfo, 4, 1) as u64;
                 let mut oa_p0 = core::ptr::null_mut();
-
                 pg_rs_call(ptr::null_mut(), |eb| {
                     storage::sift_f2s_pg_relation_open(u64::from(oid), &raw mut oa_p0, eb)
                 });
                 let rel = oa_p0;
                 let dropped =
                     crate::scope::store::bridge_rt::sift_f2s_bridge_drop_part(rel.cast(), part_id);
-
                 reads::sift_f2s_pg_relation_close_w4_rel_close_nolock(rel, 1);
                 dropped as u32 as usize
             }
@@ -492,7 +454,6 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 }
                 let values = [n as u32 as usize, (misses - rem) as u32 as usize];
                 let nulls = [false; 2];
-
                 datum_op(
                     fcinfo,
                     7,
@@ -504,7 +465,6 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
             }
             22 => {
                 let (rel, heap) = open_rel_and_heap(fcinfo, 2);
-
                 (*SIFT_F2_SCOPE_REFRESHES.as_ptr()).par_workers = 0;
                 crate::scope::store::build_rt::sift_f2_scope_build(heap.cast(), rel.cast(), 0);
                 sift_pg_w4_table_close_nolock(heap.cast());
@@ -524,7 +484,6 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                     err_no_summary(rel.cast(), ord);
                 }
                 let mut hex = [0; 33];
-
                 sift_rs_f2b_test_digest(&(*sc).meta, hex.as_mut_ptr());
                 crate::scope::store::scope_open_rt::sift_f2_scope_close(sc);
                 sift_pg_w4_index_close_nolock(rel.cast());
@@ -579,7 +538,6 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 }
                 let cur_cx = reads::sift_f2s_pg_current_memory_context();
                 let mut cx = ptr::null_mut();
-
                 pg_rs_call(ptr::null_mut(), |eb| {
                     sift_pg_mcxt_create(
                         cur_cx,
@@ -589,19 +547,15 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                         eb,
                     )
                 });
-
                 let old = sift_pg_mcxt_switch(cx);
                 let mut ok = true;
                 let steps_ptr = crate::scope::store::slot_rt::SIFT_F2S_META_PROBE_STEPS.as_ptr();
-
                 *steps_ptr = 0;
                 sift_rs_f2b_test_meta_linear(cx, active_snap(), nparts, &mut ok);
-
                 let v = [(*steps_ptr) as usize, usize::from(ok)];
                 let n = [false; 2];
                 {
                     let _ = sift_pg_mcxt_switch(old);
-
                     pg_rs_call(ptr::null_mut(), |eb| {
                         crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(cx, eb)
                     });
@@ -612,14 +566,11 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
         }
     }
 }
-
 pub(crate) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oid = rel_must_exist(arg_u64(fcinfo, 5, 0) as u32);
         let ord = arg_i64(fcinfo, 3, 1) as i32;
         let mut oa_p0 = core::ptr::null_mut();
-
         pg_rs_call(ptr::null_mut(), |eb| {
             storage::sift_f2s_pg_relation_open(u64::from(oid), &raw mut oa_p0, eb)
         });
@@ -633,7 +584,6 @@ pub(crate) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
                 storage::sift_f2s_pg_table_open_collect_derived_vec,
             );
             let mut ba_u2: u64 = 0;
-
             pg_rs_call(rel.cast(), |eb| {
                 storage::sift_f2s_pg_derived_base_oid(
                     heap,
@@ -660,10 +610,8 @@ pub(crate) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
                     (&raw mut meta).cast(),
                     0,
                 );
-
                 reads::sift_f2s_pg_relation_close_w4_rel_close_nolock(base, 1);
             }
-
             reads::sift_f2s_pg_table_close(heap, 1);
             op
         } else {
@@ -690,17 +638,12 @@ pub(crate) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
         }
         v[11] = usize::from(compat_v3);
         let res = datum_op(fcinfo, 8, v.as_ptr().cast(), nulls.as_ptr().cast(), 0, 0);
-
         sift_scope_meta_close(&mut meta);
-
         let _ = reads::sift_f2s_pg_relation_close_w4_rel_close_nolock(rel, 1);
-
         res
     }
 }
-
 use crate::scope::store::pg::test_sql::inspect::*;
-
 unsafe fn open_test_relation(
     rel: *mut HostRel,
     oid: u32,
@@ -710,5 +653,4 @@ unsafe fn open_test_relation(
     unsafe { pg_rs_call(rel, |eb| open(u64::from(oid), &mut result, eb)) };
     result
 }
-
 pub(crate) use cases::invoke;

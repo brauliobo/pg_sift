@@ -1,39 +1,29 @@
-//! C-ABI FFI exports for keyed unit address lookup (`src/col/f1/portable.h`),
-//! replacing `src/col/f1/unit_find.c`.
-
+use crate::core::unit::{keyed_load_inner, keyed_page_offsets_inner, page_offsets_all_inner};
+use crate::core::{SiftAddrIdxC, SiftCUnitViewC};
+use crate::table::host_helpers::host_alloc;
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_f1_store::unit_find::{
     FIND_ROWS_BISECT, fill_addr_idx_first, gallop_lower_bound, match_page_hits,
 };
 use sift_host::SiftError;
-
-use crate::core::unit::{keyed_load_inner, keyed_page_offsets_inner, page_offsets_all_inner};
-use crate::core::{SiftAddrIdxC, SiftCUnitViewC};
-use crate::table::host_helpers::host_alloc;
-
 const FIND_DENSE_KEYS: u64 = 3;
 const FIND_PAGES_ONE_BY_ONE: u32 = 3;
 const SIFT_ADDR_IDX_SPAN: u64 = 8;
-
 #[inline]
 fn u64_from(keys: &[u64], lo: usize, want: u64) -> usize {
     gallop_lower_bound(keys, lo, want)
 }
-
 #[inline]
 fn page_from_block(blocks: &[u32], lo: usize, blk: u32) -> usize {
     gallop_lower_bound(blocks, lo, blk)
 }
-
 pub(crate) unsafe fn find_keyed_inner(
     v: *mut SiftCUnitViewC,
     keys: &[u64],
     rows: &mut [u32],
     at: &mut [u64],
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         keyed_load_inner(v)?;
         let vr = &*v;
@@ -45,14 +35,9 @@ pub(crate) unsafe fn find_keyed_inner(
             slice::from_raw_parts(vr.blocks, npages),
             slice::from_raw_parts(vr.rowstart, npages + 1),
         );
-
         let dense = (keys.len() as u64)
             >= FIND_DENSE_KEYS * (u64::from(vr.kblk1) - u64::from(vr.kblk0) + 1);
-        let mut p = 0usize;
-        let mut k = 0usize;
-        let mut found = 0usize;
-        let mut decoded = 0u32;
-
+        let (mut p, mut k, mut found, mut decoded) = (0usize, 0usize, 0usize, 0u32);
         while k < keys.len() && p < npages {
             let blk = (keys[k] >> 16) as u32;
             if blocks[p] < blk {
@@ -101,14 +86,8 @@ pub(crate) unsafe fn find_keyed_inner(
         Ok(found as u32)
     }
 }
-
-/// Builds a block-indexed address table in `CurrentMemoryContext` (`sift_addr_idx_make`).
-///
-/// # Safety
-/// `keys` must be readable for `n` ascending `u64` entries when `n > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_addr_idx_make(keys: *const u64, n: u32) -> *mut SiftAddrIdxC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 || keys.is_null() {
             return ptr::null_mut();
@@ -137,7 +116,6 @@ pub unsafe extern "C" fn sift_addr_idx_make(keys: *const u64, n: u32) -> *mut Si
         }
         let first = slice::from_raw_parts_mut(first_ptr, (span as usize) + 1);
         fill_addr_idx_first(kslice, blk0, first);
-
         *x = SiftAddrIdxC {
             keys,
             n,
@@ -145,16 +123,9 @@ pub unsafe extern "C" fn sift_addr_idx_make(keys: *const u64, n: u32) -> *mut Si
             blk1,
             first: first_ptr,
         };
-
         x
     }
 }
-
-/// Rust backend for `sift_cunit_find_addrs` (zero `longjmp` through Rust frames).
-///
-/// # Safety
-/// `v` and `idx` must be valid with `kbody` present; `rows` and `at` must hold `idx.n` elements;
-/// `found_out` must be writable; `err` must be null or writable.
 pub unsafe fn sift_rs_cunit_find_addrs(
     v: *const SiftCUnitViewC,
     idx: *const SiftAddrIdxC,
@@ -162,7 +133,6 @@ pub unsafe fn sift_rs_cunit_find_addrs(
     at: *mut u64,
     found_out: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.is_null() || idx.is_null() {
             return Ok(());
@@ -188,9 +158,7 @@ pub unsafe fn sift_rs_cunit_find_addrs(
         let aslice = slice::from_raw_parts_mut(at, ir.n as usize);
         let span = (u64::from(ir.blk1) - u64::from(ir.blk0) + 1) as usize;
         let first = slice::from_raw_parts(ir.first, span + 1);
-
-        let mut found = 0usize;
-        let mut decoded = 0u32;
+        let (mut found, mut decoded) = (0usize, 0u32);
         let mut p = page_from_block(blocks, 0, ir.blk0);
         while p < npages && blocks[p] <= ir.blk1 {
             let blk = blocks[p];

@@ -1,40 +1,22 @@
-//! C-ABI FFI cutover for:
-//! - `src/col/f2/agg/proj/host.c` (326 LOC)
-//! - `src/col/f2/store/scan_plan.c` (135 LOC)
-//! - `src/col/f2/store/quals.c` (163 LOC)
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
 use crate::common::{err_failed, err_status, finish_out};
 use crate::source::pred::CColView;
+use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
-
-// Verified offsets in `SiftAggProjHost` (sizeof == 96) and `SiftStoreScan` (sizeof == 4528).
 const OFF_H_HEAP: usize = 48;
 const OFF_SS_POSSIBLE: usize = 4444;
-
+use crate::leaf::pg::rd_off as rd;
 /// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 pub use crate::preagg::core::abi::CSiftStoreQuals;
-
-use crate::leaf::pg::rd_off as rd;
-
 use crate::proj::host::{
     sift_r3_pg_host_assert_plan_hydrated, sift_r3_pg_host_base_build,
     sift_r3_pg_host_scan_rest_col, sift_r3_pg_host_scan_rest_table, sift_r3_pg_store_bind_quals,
     sift_r3_pg_store_compile_quals, sift_r3_pg_store_par_plan, sift_r3_pg_store_par_stream,
 };
-
-/// Pure Rust extraction of `SiftCell` from `ColView` at row `r` (`proj/host.c:cell_of_view`).
-///
-/// # Safety
-/// `v` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_r3_rs_cell_of_view(v: *const CColView, r: c_int) -> CSiftCell {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let view = &*v;
-        let idx = r as usize;
+        let (view, idx) = (&*v, r as usize);
         let isnull = *view.isnull.add(idx);
         let tag = if view.tag.is_null() {
             0
@@ -70,11 +52,6 @@ pub(crate) unsafe fn sift_r3_rs_cell_of_view(v: *const CColView, r: c_int) -> CS
         c
     }
 }
-
-/// Rust cutover for `sift_agg_host_base`.
-///
-/// # Safety
-/// `h`, `plan_p`, `out`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_host_base(
     h: *const c_void,
     plan_p: *mut *const c_void,
@@ -83,16 +60,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_host_base(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_host_base_build`.
         unsafe { sift_r3_pg_host_base_build(h, plan_p, sort_kind, out, err) };
     };
     err_status(err)
 }
-
-/// Rust cutover for `sift_agg_host_scan_rest`.
-///
-/// # Safety
-/// All pointer arguments must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
     h: *const c_void,
     plan: *const c_void,
@@ -105,7 +76,6 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = 'body: {
             sift_r3_pg_host_assert_plan_hydrated(plan, err);
@@ -126,27 +96,16 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
         finish_out(out, err, _res)
     }
 }
-
-/// Rust cutover for `sift_f2_store_par_plan`.
-///
-/// # Safety
-/// `s`, `out`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_plan(
     s: *mut c_void,
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_store_par_plan`.
         unsafe { sift_r3_pg_store_par_plan(s, out, err) };
     };
     err_status(err)
 }
-
-/// Rust cutover for `sift_f2_store_par_stream`.
-///
-/// # Safety
-/// `s`, `emit`, `arg`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_stream(
     s: *mut c_void,
     bytes: usize,
@@ -155,7 +114,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_stream(
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: usize = 'body: {
             let possible: bool = rd(s, OFF_SS_POSSIBLE);
@@ -167,11 +125,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_stream(
         finish_out(out, err, _res)
     }
 }
-
-/// Rust cutover for `sift_f2_store_compile_quals`.
-///
-/// # Safety
-/// All pointer arguments must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_r3_rs_f2_store_compile_quals(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -182,16 +135,10 @@ pub unsafe extern "C" fn sift_r3_rs_f2_store_compile_quals(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_store_compile_quals`.
         unsafe { sift_r3_pg_store_compile_quals(rel, store, quals.cast(), jsonqual, cx, out, err) };
     };
     err_status(err)
 }
-
-/// Rust cutover for `sift_f2_store_bind_quals`.
-///
-/// # Safety
-/// `rel`, `store`, `q`, `econtext`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_r3_rs_f2_store_bind_quals(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -199,13 +146,13 @@ pub unsafe extern "C" fn sift_r3_rs_f2_store_bind_quals(
     econtext: *mut sift_abi::PgExprContext,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    'body: {
-        // SAFETY: `q` is valid and non-null per caller contract.
-        if unsafe { (*q).nrt } == 0 {
-            break 'body;
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_store_bind_quals`.
-        unsafe { sift_r3_pg_store_bind_quals(rel, store, q, econtext, err) };
-    };
-    err_status(err)
+    unsafe {
+        'body: {
+            if (*q).nrt == 0 {
+                break 'body;
+            }
+            sift_r3_pg_store_bind_quals(rel, store, q, econtext, err);
+        };
+        err_status(err)
+    }
 }

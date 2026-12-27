@@ -1,11 +1,18 @@
-//! Thin C-ABI shim for `src/col/f2/compact/plan.c` and `strays.h`,
-//! delegating all planning logic to `#![forbid(unsafe_code)]` `sift-f2-compact::plan`.
-
+use crate::f2::consts::{
+    F2C_PV_CMP_ADD_GROUP_EX, F2C_PV_CMP_ATTACH_L2, F2C_PV_CMP_EPOCH_END, F2C_PV_CMP_EPOCH_ORDERED,
+    F2C_PV_CMP_MATCH_HOSTS, F2C_PV_CMP_PLAN_ALL_CUT, F2C_PV_CMP_PLAN_GROUPS,
+    F2C_PV_CMP_PLAN_OVERLAP, F2C_PV_CMP_PLAN_STRAYS, F2C_PV_CMP_STRAYS_OF,
+};
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::compact::core::{sift_compact_l0_due, sift_compact_l1_due};
+use crate::f2::storage::compact::runner::sift_rs_compact_ranges_overlap;
+use crate::guard::opt_slice;
+use crate::host::f2c_phase_visit;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::epoch::{CompactCut, EpochKind};
 use sift_f2_compact::plan::{
@@ -15,20 +22,6 @@ use sift_f2_compact::plan::{
 use sift_f2_compact::strays::{PlanHooks, PlanPhase};
 use sift_f2_manifest::SiftPartDesc as ManifestPartDesc;
 use sift_host::SiftError;
-
-use crate::f2::consts::{
-    F2C_PV_CMP_ADD_GROUP_EX, F2C_PV_CMP_ATTACH_L2, F2C_PV_CMP_EPOCH_END, F2C_PV_CMP_EPOCH_ORDERED,
-    F2C_PV_CMP_MATCH_HOSTS, F2C_PV_CMP_PLAN_ALL_CUT, F2C_PV_CMP_PLAN_GROUPS,
-    F2C_PV_CMP_PLAN_OVERLAP, F2C_PV_CMP_PLAN_STRAYS, F2C_PV_CMP_STRAYS_OF,
-};
-use crate::f2::storage::abi::SiftPartDesc;
-use crate::f2::storage::compact::core::{sift_compact_l0_due, sift_compact_l1_due};
-use crate::f2::storage::compact::runner::sift_rs_compact_ranges_overlap;
-use crate::guard::opt_slice;
-use crate::host::f2c_phase_visit;
-
-use crate::f2::storage::common::pg_alloc_cur;
-
 /// C-ABI mirror of `SiftCompactGroup` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -41,14 +34,10 @@ pub struct CCompactGroup {
     pub keep_level: bool,
     pub _pad: u8,
 }
-
 const _: () = assert!(size_of::<CCompactGroup>() == 24);
-
 /// C-ABI mirror of `SiftCompactCut` (40 bytes).
 pub use crate::f2::storage::part::prune::CCompactCut;
-
 const _: () = assert!(size_of::<CCompactCut>() == 40);
-
 /// C-ABI mirror of `SiftCompactPolicy` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -57,9 +46,7 @@ pub struct CCompactPolicy {
     pub _pad: u32,
     pub dead_scale: f64,
 }
-
 const _: () = assert!(size_of::<CCompactPolicy>() == 16);
-
 /// C-ABI mirror of `SiftCompactChain` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,16 +65,12 @@ pub struct CCompactChain {
     pub rel: *mut HostRel,
     pub part_id: u64,
 }
-
 const _: () = assert!(size_of::<CCompactChain>() == 64);
-
 unsafe extern "C" {
     static sift_dead_rewrite_pct: c_int;
 }
 use crate::f2::storage::compact::runner::f2cv_op::sift_r3_temp_file_limit;
-
 use crate::f2::storage::compact::runner::pg_leaves::sift_r3_compact_group_joinable_try;
-
 #[inline]
 pub(crate) fn sift_part_has_time(d: &SiftPartDesc, slot: usize) -> bool {
     let flag = if slot == 0 {
@@ -97,7 +80,6 @@ pub(crate) fn sift_part_has_time(d: &SiftPartDesc, slot: usize) -> bool {
     };
     (u32::from(d.flags) & flag) != 0 && d.time_min[slot] <= d.time_max[slot]
 }
-
 fn to_manifest_desc(d: &SiftPartDesc) -> ManifestPartDesc {
     ManifestPartDesc {
         part_gen: d.part_gen,
@@ -134,7 +116,6 @@ fn to_manifest_desc(d: &SiftPartDesc) -> ManifestPartDesc {
         member_bloom: d.member_bloom,
     }
 }
-
 fn to_compact_cut(c: &CCompactCut) -> CompactCut {
     let epoch_kind = match c.epoch_kind {
         1 => EpochKind::Day,
@@ -153,7 +134,6 @@ fn to_compact_cut(c: &CCompactCut) -> CompactCut {
         time_unit: c.time_unit,
     }
 }
-
 fn to_compact_mode(m: i32) -> CompactMode {
     match m {
         1 => CompactMode::Autovacuum,
@@ -162,9 +142,7 @@ fn to_compact_mode(m: i32) -> CompactMode {
         _ => CompactMode::Foreground,
     }
 }
-
 fn to_compact_chain(ch: &CCompactChain, dead_pct: u64, allow_reorder: bool) -> CompactChain {
-    // SAFETY: `ch.fold_gens` holds `ch.nfold` elements when non-null and positive.
     let fold_gens = unsafe { opt_slice(ch.fold_gens, ch.nfold.max(0) as usize) }.to_vec();
     CompactChain {
         policy: CompactPolicy {
@@ -182,7 +160,6 @@ fn to_compact_chain(ch: &CCompactChain, dead_pct: u64, allow_reorder: bool) -> C
         allow_overlap_reorder: allow_reorder,
     }
 }
-
 struct PgPlanHooks<'a> {
     c_parts: &'a [SiftPartDesc],
     ranges: *mut c_void,
@@ -191,15 +168,12 @@ struct PgPlanHooks<'a> {
     dead_pct: u64,
     allow_reorder: bool,
 }
-
 impl PlanHooks for PgPlanHooks<'_> {
     fn has_ranges(&self) -> bool {
         !self.ranges.is_null()
     }
-
     fn ranges_overlap(&mut self, a: usize, b: usize, pruning: bool) -> Result<bool, SiftError> {
         let mut ov = false;
-        // SAFETY: `ranges`, `c_parts[a]`, `c_parts[b]` are valid; catches PG errors via `SIFT_HOST_TRY`.
         unsafe {
             sift_rs_compact_ranges_overlap(
                 self.ranges,
@@ -211,44 +185,35 @@ impl PlanHooks for PgPlanHooks<'_> {
         }?;
         Ok(ov)
     }
-
     fn group_joinable(&mut self, idxs: &[usize]) -> Result<bool, SiftError> {
         if self.rel.is_null() || idxs.len() < 2 {
             return Ok(true);
         }
         let ptrs: Vec<*const SiftPartDesc> =
             idxs.iter().map(|&i| &self.c_parts[i] as *const _).collect();
-        sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: `sift_r3_compact_group_joinable_try` wraps PG calls in `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_compact_group_joinable_try(
-                    self.rel,
-                    self.part_id,
-                    ptrs.as_ptr(),
-                    ptrs.len() as c_int,
-                    output,
-                    eb,
-                )
-            }
+        sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_compact_group_joinable_try(
+                self.rel,
+                self.part_id,
+                ptrs.as_ptr(),
+                ptrs.len() as c_int,
+                output,
+                eb,
+            )
         })
     }
-
     fn l0_due(&self, count: u32, bytes: u64, settled: u64, crowded: bool, threshold: u32) -> bool {
         sift_compact_l0_due(count as c_int, bytes, settled, crowded, threshold as c_int)
     }
-
     fn l1_due(&self, count: u32) -> bool {
         sift_compact_l1_due(count)
     }
-
     fn allow_overlap_reorder(&self) -> bool {
         self.allow_reorder
     }
-
     fn dead_rewrite_pct(&self) -> u64 {
         self.dead_pct
     }
-
     fn on_phase(&mut self, phase: PlanPhase) {
         let id = match phase {
             PlanPhase::PlanGroups => F2C_PV_CMP_PLAN_GROUPS,
@@ -264,49 +229,43 @@ impl PlanHooks for PgPlanHooks<'_> {
         f2c_phase_visit(id);
     }
 }
-
 fn export_groups_to_pg(
     groups: &[CompactGroup],
     ngroups: *mut c_int,
 ) -> Result<*mut CCompactGroup, SiftError> {
-    let alloc_n = groups.len().max(1);
-    let raw = pg_alloc_cur(alloc_n * size_of::<CCompactGroup>(), false)?.cast::<CCompactGroup>();
-    for (idx, g) in groups.iter().enumerate() {
-        let gens_ptr = pg_alloc_cur(g.gens.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
-        if !g.gens.is_empty() {
-            // SAFETY: `gens_ptr` holds `g.gens.len()` writable `u64`s.
-            unsafe { ptr::copy_nonoverlapping(g.gens.as_ptr(), gens_ptr, g.gens.len()) };
+    unsafe {
+        let alloc_n = groups.len().max(1);
+        let raw =
+            pg_alloc_cur(alloc_n * size_of::<CCompactGroup>(), false)?.cast::<CCompactGroup>();
+        for (idx, g) in groups.iter().enumerate() {
+            let gens_ptr =
+                pg_alloc_cur(g.gens.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
+            if !g.gens.is_empty() {
+                ptr::copy_nonoverlapping(g.gens.as_ptr(), gens_ptr, g.gens.len());
+            }
+            let cg = CCompactGroup {
+                gens: gens_ptr,
+                output_bytes: g.output_bytes,
+                n: g.gens.len() as c_int,
+                join: g.join,
+                drain_l1: g.drain_l1,
+                keep_level: g.keep_level,
+                _pad: 0,
+            };
+            raw.add(idx).write(cg);
         }
-        let cg = CCompactGroup {
-            gens: gens_ptr,
-            output_bytes: g.output_bytes,
-            n: g.gens.len() as c_int,
-            join: g.join,
-            drain_l1: g.drain_l1,
-            keep_level: g.keep_level,
-            _pad: 0,
-        };
-        // SAFETY: `idx < alloc_n` inside `raw`.
-        unsafe { raw.add(idx).write(cg) };
+        if !ngroups.is_null() {
+            ngroups.write(groups.len() as c_int);
+        }
+        Ok(raw)
     }
-    if !ngroups.is_null() {
-        // SAFETY: `ngroups` is writable per caller contract.
-        unsafe { ngroups.write(groups.len() as c_int) };
-    }
-    Ok(raw)
 }
-
-/// Returns part generations exceeding `sift_dead_rewrite_pct` (via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `parts` must hold `nparts` valid descriptors; `n_out` and `out_ptr` must be valid.
 pub(crate) unsafe fn sift_rs_compact_candidates(
     parts: *const SiftPartDesc,
     nparts: c_int,
     n_out: *mut c_int,
     out_ptr: *mut *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let slice = opt_slice(parts, nparts.max(0) as usize);
         let mparts: Vec<ManifestPartDesc> = slice.iter().map(to_manifest_desc).collect();
@@ -314,18 +273,11 @@ pub(crate) unsafe fn sift_rs_compact_candidates(
         let cands = compact_candidates(&mparts, pct);
         let raw = pg_alloc_cur(cands.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
         sift_pg_base::guard::write_slice(raw, cands.as_ref());
-
         n_out.write(cands.len() as c_int);
         out_ptr.write(raw);
-
         Ok(())
     }
 }
-
-/// Core `plan_groups` entrypoint for `plan_cut`, `plan_chained_cut`, and `plan_rewrites_cut`.
-///
-/// # Safety
-/// Pointer arguments must satisfy C caller contracts; called via `SIFT_RS_CALL`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_compact_plan_groups(
     parts: *const SiftPartDesc,
@@ -339,7 +291,6 @@ pub(crate) unsafe fn sift_rs_compact_plan_groups(
     ngroups: *mut c_int,
     out_ptr: *mut *mut CCompactGroup,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let parts_s = opt_slice(parts, nparts.max(0) as usize);
         let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
@@ -377,11 +328,6 @@ pub(crate) unsafe fn sift_rs_compact_plan_groups(
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_compact_plan_all_cut` via `SIFT_RS_CALL`.
-///
-/// # Safety
-/// `parts` must hold `nparts` valid descriptors; `cut`, `ngroups`, `out_ptr` valid.
 pub(crate) unsafe fn sift_rs_compact_plan_all_cut(
     parts: *const SiftPartDesc,
     nparts: c_int,
@@ -391,7 +337,6 @@ pub(crate) unsafe fn sift_rs_compact_plan_all_cut(
     out_ptr: *mut *mut CCompactGroup,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2c_phase_visit(F2C_PV_CMP_PLAN_ALL_CUT);
         {

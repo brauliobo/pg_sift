@@ -1,29 +1,16 @@
-//! Live Rust C-ABI cutover for `src/agg/two/fold.c` — two-level aggregate cell
-//! folding, direct-input fast path, spine evaluation, batch flushing into
-//! `SiftAggGroup`, outer-spec rewriting, and raw pass execution.
-//!
-//! All potentially-throwing PG operations (`ExecEvalExpr`, `datumCopy`,
-//! `sift_agg_group_*`, `ExecProcNode`, `MemoryContext*`) run behind
-//! `SIFT_HOST_TRY` trampolines.
-
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::group::abi::CSiftAggGroup;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::agg::SIFT_VEC_LEN;
-use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::agg::SIFT_TWO_BIN_MAX_CLAUSES;
 use sift_abi::agg::{
     SAGG_COUNT, SAGG_COUNT_STAR, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW,
 };
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::float::f8_cmp;
-use sift_abi::pg::FLOAT4OID;
-use sift_abi::pg::INT2OID;
-use sift_pg_base::sys::pg_layout;
-
+use sift_abi::pg::{FLOAT4OID, INT2OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use sift_abi::agg::SIFT_TWO_BIN_MAX_CLAUSES;
-
+use sift_pg_base::sys::pg_layout;
 const STWO_PRED_IS_NULL_INT: i32 = sift_abi::agg::STWO_PRED_IS_NULL as i32;
 const STWO_PRED_NOT_NULL_INT: i32 = sift_abi::agg::STWO_PRED_NOT_NULL as i32;
 const STWO_PRED_LT: i32 = 2;
@@ -31,17 +18,11 @@ const STWO_PRED_LE: i32 = 3;
 const STWO_PRED_EQ: i32 = 4;
 const STWO_PRED_GE: i32 = 5;
 const STWO_PRED_GT: i32 = 6;
-
 const STWO_AGG_FACT_COUNT_INT: i32 = sift_abi::agg::FACT_COUNT as i32;
-
 const SIZEOF_TWO_PLAN_AGG: usize = 64;
-
-// SiftTwoExtPlan offsets
 const PLAN_REWRITE_DIST_ID: usize = 152;
 const PLAN_AGG: usize = 168;
-
 pub use crate::spill::rows_abi::SiftVec;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct TwoIn {
@@ -54,7 +35,6 @@ pub struct TwoIn {
     pub valid: [u64; SIFT_VEC_WORDS],
     pub all_valid: bool,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct TwoFold {
@@ -71,7 +51,6 @@ pub struct TwoFold {
     pub cells: u64,
     pub stream_parallel_batches: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct TwoDirectTest {
@@ -80,7 +59,6 @@ pub struct TwoDirectTest {
     pub cutoff: f64,
     pub op: i32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct TwoDirectInput {
@@ -95,28 +73,22 @@ pub struct TwoDirectInput {
     pub any: bool,
     pub spine_expr: bool,
 }
-
 #[inline]
 fn sift_r3_tf_f4_wide(d: usize) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
-
 use crate::leaf::{
     eval_fold_expr, sift_r3_tf_alloc_outer_spec, sift_r3_tf_datum_copy, sift_r3_tf_exec_arm_next,
     sift_r3_tf_flush, sift_r3_tf_group_finish, sift_r3_tf_hash_next, sift_r3_tf_hash_probe,
     sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview, sift_r3_tf_run_raw,
     sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr,
 };
-
 #[inline]
 unsafe fn rd<T: Copy>(base: *const c_void, off: usize) -> T {
-    // SAFETY: Caller supplies valid pointer and measured field offset.
     unsafe { ptr::read(base.byte_add(off).cast::<T>()) }
 }
-
 fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -> bool {
     let k = (t.varattno - 1) as usize;
-    // SAFETY: Caller supplies valid values/nulls arrays when non-null.
     let isnull = values.is_null() || unsafe { *nulls.add(k) };
     if t.op == STWO_PRED_IS_NULL_INT {
         return isnull;
@@ -127,7 +99,6 @@ fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -
     if isnull {
         return false;
     }
-    // SAFETY: values is non-null and k < natts.
     let bits = unsafe { *values.add(k) } as u64;
     let cmp = f8_cmp(f64::from_bits(bits), t.cutoff);
     match t.op {
@@ -139,7 +110,6 @@ fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -
         _ => cmp != 0,
     }
 }
-
 fn direct_keeps(inp: &TwoDirectInput, values: *const usize, nulls: *const bool) -> bool {
     for i in 0..inp.ntests as usize {
         if direct_compare(&inp.tests[i], values, nulls) == inp.any {
@@ -148,15 +118,11 @@ fn direct_keeps(inp: &TwoDirectInput, values: *const usize, nulls: *const bool) 
     }
     !inp.any
 }
-
-/// # Safety
-/// `inputs` must be valid per the C-ABI contract.
 pub unsafe fn sift_two_fold_direct_attno(
     inputs: *const TwoDirectInput,
     input: c_int,
     key: bool,
 ) -> c_int {
-    // SAFETY: Caller supplies valid inputs array and index.
     unsafe {
         let inp = &*inputs.add(input as usize);
         if (inp.has_var && (inp.varno == pg_layout().outer_var || !inp.otherwise_node.is_null()))
@@ -167,9 +133,6 @@ pub unsafe fn sift_two_fold_direct_attno(
         if inp.has_var { inp.varattno } else { 0 }
     }
 }
-
-/// # Safety
-/// `inputs`, `values`, `nulls`, `out` must be valid per the C-ABI contract.
 #[inline]
 pub unsafe fn sift_two_fold_direct_value(
     inputs: *const TwoDirectInput,
@@ -178,7 +141,6 @@ pub unsafe fn sift_two_fold_direct_value(
     nulls: *const bool,
     out: *mut usize,
 ) -> bool {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let inp = &*inputs.add(input as usize);
         if inp.has_var {
@@ -196,24 +158,16 @@ pub unsafe fn sift_two_fold_direct_value(
         true
     }
 }
-
-/// # Safety
-/// `inputs` must be valid per the C-ABI contract.
 pub unsafe fn sift_two_fold_direct_spine(inputs: *const TwoDirectInput, input: c_int) -> bool {
-    // SAFETY: Caller supplies valid inputs array and index.
     unsafe {
         let inp = &*inputs.add(input as usize);
         inp.has_var && inp.varno == pg_layout().outer_var && inp.ntests == 0
     }
 }
-
-/// # Safety
-/// `inputs` must be valid per the C-ABI contract.
 pub unsafe fn sift_two_fold_direct_const(
     inputs: *const TwoDirectInput,
     input: c_int,
 ) -> *const c_void {
-    // SAFETY: Caller supplies valid inputs array and index.
     unsafe {
         let inp = &*inputs.add(input as usize);
         if !inp.has_var && inp.ntests == 0 {
@@ -223,9 +177,7 @@ pub unsafe fn sift_two_fold_direct_const(
         }
     }
 }
-
 unsafe fn put_val(inp: &TwoIn, r: u16, d: usize, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: inp.data is valid for r < SIFT_VEC_LEN.
     unsafe {
         match inp.vtype as u32 {
             SVEC_I32 => {
@@ -252,7 +204,7 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize, err: *mut SiftErrBuf) -> SiftSt
             }
             SVEC_STRVIEW => sift_r3_tf_put_strview(inp.data, r, d, err),
             SVEC_DATUM => {
-                let mut copied: usize = 0;
+                let mut copied = 0usize;
                 crate::try_status!(sift_r3_tf_datum_copy(
                     d,
                     inp.typbyval,
@@ -270,7 +222,6 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize, err: *mut SiftErrBuf) -> SiftSt
         }
     }
 }
-
 unsafe fn put_input(
     inp: &mut TwoIn,
     row: u16,
@@ -287,12 +238,9 @@ unsafe fn put_input(
         return SiftStatus::Ok;
     }
     inp.valid[(row >> 6) as usize] |= 1u64 << (row & 63);
-    // SAFETY: inp is valid.
     unsafe { put_val(inp, row, d, err) }
 }
-
 unsafe fn flush_fold(f: &mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: f points to a valid TwoFold.
     unsafe {
         let n = f.n;
         if n == 0 {
@@ -325,11 +273,7 @@ unsafe fn flush_fold(f: &mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `f` must be valid per the C-ABI contract.
 pub unsafe fn sift_two_fold_empty(f: *const TwoFold) -> bool {
-    // SAFETY: f is null or a valid TwoFold.
     unsafe {
         if f.is_null() || (*f).cells != 0 || (*f).n != 0 {
             return false;
@@ -371,18 +315,13 @@ pub unsafe fn sift_two_fold_empty(f: *const TwoFold) -> bool {
         true
     }
 }
-
-/// # Safety
-/// `f` must be valid per the C-ABI contract.
 pub unsafe fn sift_two_fold_partials(f: *mut TwoFold, disjoint: u32) {
-    // SAFETY: f points to an empty TwoFold.
     unsafe {
         let g = (*f).group;
         (*g.cast::<CSiftAggGroup>()).merge_cells = true;
         (*g.cast::<CSiftAggGroup>()).dist_count_pieces = disjoint as u64;
     }
 }
-
 unsafe fn eval_spine_slot(
     f: &mut TwoFold,
     inp: &TwoDirectInput,
@@ -393,7 +332,6 @@ unsafe fn eval_spine_slot(
     nonnull_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         *d_out = 0;
         if spine.is_null() {
@@ -425,9 +363,6 @@ unsafe fn eval_spine_slot(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `f`, `inputs`, `spine`, `out`, `out_nonnull`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_two_fold_eval_spine(
     f: *mut TwoFold,
     inputs: *const TwoDirectInput,
@@ -437,7 +372,6 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
     out_nonnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let inp = &*inputs.add(input as usize);
         let mut nonnull = false;
@@ -459,9 +393,6 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `f`, `keyvec`, `acc`, `dist_arg`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_two_fold_merge_vecs(
     f: *mut TwoFold,
     keyvec: *const *mut c_void,
@@ -472,7 +403,6 @@ pub unsafe fn sift_rs_two_fold_merge_vecs(
     cells: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         if n == 0 {
             return SiftStatus::Ok;
@@ -487,13 +417,11 @@ pub unsafe fn sift_rs_two_fold_merge_vecs(
         SiftStatus::Ok
     }
 }
-
 unsafe fn fold_row_in_bcx(
     f: *mut TwoFold,
     err: *mut SiftErrBuf,
     eval_input: impl Fn(usize, &mut usize, &mut bool) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `f` and `err` are valid.
     unsafe {
         let old = crate::shared::externs::sift_cpg_mcxt_switch((*f).bcx.cast());
         let st = (|| {
@@ -516,9 +444,6 @@ unsafe fn fold_row_in_bcx(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `f`, `inputs`, `values`, `nulls`, `spine`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_two_fold_values(
     f: *mut TwoFold,
     inputs: *const TwoDirectInput,
@@ -527,7 +452,6 @@ pub unsafe fn sift_rs_two_fold_values(
     spine: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         sift_r3_tf_set_outer_tuple((*f).econtext, spine);
         fold_row_in_bcx(f, err, |i, d_out, isnull_out| {
@@ -566,16 +490,12 @@ pub unsafe fn sift_rs_two_fold_values(
         })
     }
 }
-
-/// # Safety
-/// `f`, `cell`, `spine`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_two_fold_cell(
     f: *mut TwoFold,
     cell: *mut c_void,
     spine: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         fold_row_in_bcx(f, err, |i, d_out, isnull_out| {
             crate::common::status(
@@ -586,15 +506,11 @@ pub unsafe fn sift_rs_two_fold_cell(
         })
     }
 }
-
-/// # Safety
-/// `f`, `out_group`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_two_fold_finish(
     f: *mut TwoFold,
     out_group: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: f points to a valid TwoFold.
     unsafe {
         crate::try_status!(flush_fold(&mut *(f), err));
         crate::try_status!(sift_r3_tf_group_finish((*f).group, err));
@@ -602,38 +518,19 @@ pub unsafe fn sift_rs_two_fold_finish(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `f` must be valid per the C-ABI contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_group(f: *mut TwoFold) -> *mut c_void {
-    // SAFETY: f points to a valid TwoFold.
     unsafe { (*f).group }
 }
-
-/// # Safety
-/// `f` must be valid per the C-ABI contract.
 pub unsafe fn sift_two_fold_cells(f: *const TwoFold) -> u64 {
-    // SAFETY: f points to a valid TwoFold.
     unsafe { (*f).cells }
 }
-
-/// # Safety
-/// `f` must be valid per the C-ABI contract.
 pub unsafe fn sift_two_fold_set_stream_parallel_batches(f: *mut TwoFold, batches: u64) {
-    // SAFETY: f points to a valid TwoFold.
     unsafe { (*f).stream_parallel_batches = batches };
 }
-
-/// # Safety
-/// `f` must be valid per the C-ABI contract.
 pub unsafe fn sift_two_fold_stream_parallel_batches(f: *const TwoFold) -> u64 {
-    // SAFETY: f points to a valid TwoFold.
     unsafe { (*f).stream_parallel_batches }
 }
-
-/// # Safety
-/// `spec`, `plan`, `cx`, `out_spec`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_two_fold_outer_spec(
     spec: *const c_void,
     plan: *const c_void,
@@ -642,10 +539,8 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
     out_spec: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let mut outer_spec = ptr::null_mut();
-        let mut outer_aggs = ptr::null_mut();
+        let (mut outer_spec, mut outer_aggs) = (ptr::null_mut(), ptr::null_mut());
         crate::try_status!(sift_r3_tf_alloc_outer_spec(
             spec,
             cx,
@@ -672,16 +567,12 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `fold`, `arm`, `hash`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_two_fold_arm(
     fold: *mut TwoFold,
     arm: *mut c_void,
     hash: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         loop {
             let mut cell = ptr::null_mut();
@@ -710,12 +601,8 @@ pub unsafe fn sift_rs_two_fold_arm(
         }
     }
 }
-
-/// # Safety
-/// `f` must be valid per the C-ABI contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_add_dist_pieces(f: *mut TwoFold, rewrite_ids: u64) {
-    // SAFETY: f is null or points to a valid TwoFold.
     unsafe {
         if !f.is_null() && rewrite_ids != 0 {
             let g = (*f).group;
@@ -724,9 +611,6 @@ pub unsafe extern "C" fn sift_two_fold_add_dist_pieces(f: *mut TwoFold, rewrite_
         }
     }
 }
-
-/// # Safety
-/// `ist`, `src`, `group`, `keys`, `snap`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_two_run_raw(
     ist: *mut c_void,
     src: *mut c_void,
@@ -736,10 +620,8 @@ pub unsafe fn sift_rs_two_run_raw(
     snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe { sift_r3_tf_run_raw(ist, src, group, keys, nkeys, snap, err) }
 }
-
 pub use sift_two_fold_direct_attno as sift_rs_two_fold_direct_attno;
 pub use sift_two_fold_direct_const as sift_rs_two_fold_direct_const;
 pub use sift_two_fold_direct_spine as sift_rs_two_fold_direct_spine;

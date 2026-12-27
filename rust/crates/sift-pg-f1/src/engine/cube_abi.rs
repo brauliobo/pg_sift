@@ -1,23 +1,17 @@
-//! Helper sinks and pre-aggregate helpers for Format 1 cube orchestration (`RollupState`,
-//! `KtabState`, `DictCountState`, `ZoneTests`, distinct merges, and PG reader leaf bindings).
-
-use crate::abi::ws::SiftF1RelC;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
 use crate::abi::src::SiftVecC;
+use crate::abi::ws::SiftF1RelC;
 use crate::abi::ws::SiftSrcUnitC;
 use crate::col::pg_prim::sift_cpg_mcxt_register_drop;
 use crate::engine::preagg_orch::{
     CubeAggFlatC, SiftF1PredC, SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC,
 };
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
+use sift_pg_base::pg_leaf;
 pub(super) const CUBE_KEYS: usize = 2;
 pub(super) use crate::consts::{SF1P_NULL, SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
-
 /// C-ABI mirror of `SiftF1UnitSink` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -32,12 +26,7 @@ pub struct SiftF1UnitSinkC {
     >,
     pub arg: *mut c_void,
 }
-
-pub use crate::abi::ws::SiftSrcRollupNeedC;
-
-pub use crate::abi::ws::SiftSrcPresenceC;
-
-/// Flat descriptor populated by PG AST extraction in `f1_pg_eng_preagg_a.c` for `CubeState`.
+pub use crate::abi::ws::{SiftSrcPresenceC, SiftSrcRollupNeedC};
 #[derive(Debug)]
 pub struct CubeBindInC {
     pub group: *mut c_void,
@@ -61,8 +50,6 @@ pub struct CubeBindInC {
     pub offer_tramp:
         unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
-
-/// Flat descriptor populated by PG AST extraction for `DictCountState`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct DcBindInC {
@@ -75,57 +62,39 @@ pub struct DcBindInC {
     pub offer_tramp:
         unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
-
-pub(super) use crate::engine::pg::cal_key::sift_cpg_f1_cal_key_fits;
-pub(super) use crate::engine::pg::cal_key::sift_cpg_f1_cal_key_put;
-pub(super) use crate::engine::pg::cal_key::sift_cpg_f1_cal_key_vec;
-pub(super) use crate::engine::pg::cal_key::sift_f1_pred_cbs_ptr;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_agg_merge_cells;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_agg_merge_dist;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_agg_sketch_acc;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_agg_takes_cells;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_cube_extract;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_dc_extract;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_leaf_typid_text;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_pre_stats_ratio;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_preagg_rollups;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_sink_offer;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1_stats_add;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_seg_count;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_seg_hist;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_agg;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_except;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_hist;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_hll;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_keeps_except;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_presence;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_rollup;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_rows;
-pub(super) use crate::engine::pg::cube::sift_cpg_f1rd_unit_seg;
-
+pub(super) use crate::engine::pg::cal_key::{
+    sift_cpg_f1_cal_key_fits, sift_cpg_f1_cal_key_put, sift_cpg_f1_cal_key_vec,
+    sift_f1_pred_cbs_ptr,
+};
+pub(super) use crate::engine::pg::cube::{
+    sift_cpg_f1_agg_merge_cells, sift_cpg_f1_agg_merge_dist, sift_cpg_f1_agg_sketch_acc,
+    sift_cpg_f1_agg_takes_cells, sift_cpg_f1_cube_extract, sift_cpg_f1_dc_extract,
+    sift_cpg_f1_leaf_typid_text, sift_cpg_f1_pre_stats_ratio, sift_cpg_f1_preagg_rollups,
+    sift_cpg_f1_sink_offer, sift_cpg_f1_stats_add, sift_cpg_f1rd_seg_count, sift_cpg_f1rd_seg_hist,
+    sift_cpg_f1rd_unit_agg, sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_hist,
+    sift_cpg_f1rd_unit_hll, sift_cpg_f1rd_unit_keeps_except, sift_cpg_f1rd_unit_presence,
+    sift_cpg_f1rd_unit_rollup, sift_cpg_f1rd_unit_rows, sift_cpg_f1rd_unit_seg,
+};
 unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was created by `Box::into_raw` for `T` and registered once.
         drop(unsafe { Box::from_raw(p.cast::<T>()) });
     }
 }
-
 pub(super) fn register_box<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, SiftError> {
-    let raw = Box::into_raw(Box::new(val));
-    if let Err(e) = unsafe {
-        sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
+    unsafe {
+        let raw = Box::into_raw(Box::new(val));
+        if let Err(e) = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
             cx,
             raw.cast(),
             drop_boxed::<T>,
             ptr::null_mut()
-        ))
-    } {
-        drop(unsafe { Box::from_raw(raw) });
-        return Err(e);
+        )) {
+            drop(Box::from_raw(raw));
+            return Err(e);
+        }
+        Ok(raw)
     }
-    Ok(raw)
 }
-
 pub(super) fn copy_slice<T: Copy>(ptr: *const T, n: usize) -> Vec<T> {
     if n > 0 && !ptr.is_null() {
         unsafe { core::slice::from_raw_parts(ptr, n) }.to_vec()
@@ -133,7 +102,6 @@ pub(super) fn copy_slice<T: Copy>(ptr: *const T, n: usize) -> Vec<T> {
         Vec::new()
     }
 }
-
 pub(super) unsafe extern "C" fn dummy_offer(
     _: *mut c_void,
     _: *const c_void,
@@ -142,7 +110,6 @@ pub(super) unsafe extern "C" fn dummy_offer(
 ) -> bool {
     false
 }
-
 pub(super) fn zero_vec() -> SiftVecC {
     SiftVecC {
         data: ptr::null_mut(),
@@ -160,7 +127,6 @@ pub(super) fn zero_vec() -> SiftVecC {
         typbyval: false,
     }
 }
-
 pub(super) fn zero_hist() -> SiftSrcHistC {
     SiftSrcHistC {
         ngroups: 0,
@@ -178,7 +144,6 @@ pub(super) fn zero_hist() -> SiftSrcHistC {
         grain: 0,
     }
 }
-
 pub(super) fn zero_rollup() -> SiftSrcRollupC {
     SiftSrcRollupC {
         ntuples: 0,
@@ -199,7 +164,6 @@ pub(super) fn zero_rollup() -> SiftSrcRollupC {
         maxf: [ptr::null(); SIFT_SRC_MAX_MEAS],
     }
 }
-
 pub(super) fn zero_unit_agg() -> SiftSrcUnitAggC {
     SiftSrcUnitAggC {
         nvals: 0,
@@ -219,22 +183,21 @@ pub(super) fn zero_unit_agg() -> SiftSrcUnitAggC {
         loose: false,
     }
 }
-
-/// Runs `body` on the opened index or table of `relid` and closes it, whatever `body` returns.
 pub(crate) fn with_f1_rel<T>(
     relid: u32,
     is_table: bool,
     body: impl FnOnce(&SiftF1RelC) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let mut rel = SiftF1RelC {
-        rel: ptr::null_mut(),
-        heap: ptr::null_mut(),
-    };
-    let mut request = pg_leaf!(crate::abi::pg_req::ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: ptr::from_mut(&mut rel), b0: true, u32s_0: relid, b1: is_table);
-    unsafe { sift_pg_base::host_result!(request.call()) }?;
-    let res = body(&rel);
-    // SAFETY: closes what was opened above.
-    request.b0 = false;
-    let _ = unsafe { sift_pg_base::host_result!(request.call()) };
-    res
+    unsafe {
+        let mut rel = SiftF1RelC {
+            rel: ptr::null_mut(),
+            heap: ptr::null_mut(),
+        };
+        let mut request = pg_leaf!(crate::abi::pg_req::ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: ptr::from_mut(&mut rel), b0: true, u32s_0: relid, b1: is_table);
+        sift_pg_base::host_result!(request.call())?;
+        let res = body(&rel);
+        request.b0 = false;
+        let _ = sift_pg_base::host_result!(request.call());
+        res
+    }
 }

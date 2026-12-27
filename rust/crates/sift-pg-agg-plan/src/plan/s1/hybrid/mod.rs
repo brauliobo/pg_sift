@@ -1,93 +1,53 @@
-//! `s1_ast` op 50 (`hyb_plan_inner`) and `s1_exec` op 50 (`hyb_exec_inner`) over `ap_host`.
-
 #[cfg(feature = "host-pg")]
 pub mod custom_scan;
 #[cfg(feature = "host-pg")]
 pub mod exec;
-
-use crate::plan::host::inlines::{pack, read_fields};
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{op_d, op_e, p2u, u2p};
+use crate::hooks::{
+    is_partition, scan_limit, score_exprs, score_outputs, sift_agg_par_distinct_why,
+    sift_agg_par_fit_workers, sift_agg_par_participants, sift_col_rel, sift_hybrid_a_accept,
+    sift_hybrid_a_bridge, sift_hybrid_end, sift_is_score_expr, sift_iter_end, sift_iter_next,
+    sift_match_clause, sift_par_estimate, sift_plan_bind, sift_plan_bind_bridge,
+    sift_plan_dir_version, sift_plan_docs, sift_plan_est_postings, sift_query_estimate,
+    sift_query_touches_sift, sift_rank_end, sift_state_close, sift_state_query,
+    sift_store_bool_qual, sift_store_ops_for_oid, sift_store_ops_may_own, sift_store_table_qual,
+    sift_vis_begin, sift_vis_blocks_allvisible, sift_vis_end, sift_vis_filter_page,
+    sorted_by_score,
+};
+use crate::ile::keys_src::sift_agg_table_lead;
+use crate::ile::periodic_text::sift_agg_search_key_first;
+use crate::plan::group::node::{
+    sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_next,
+};
 use crate::plan::host::client::{
     SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_ptr, node_tags, read,
 };
-use crate::plan::host::fields::*;
-use crate::plan::s1::host::S1Io;
-
-use crate::hooks::is_partition;
-use crate::hooks::scan_limit;
-use crate::hooks::score_exprs;
-use crate::hooks::score_outputs;
-use crate::hooks::sift_agg_par_distinct_why;
-use crate::hooks::sift_agg_par_fit_workers;
-use crate::hooks::sift_agg_par_participants;
-use crate::hooks::sift_hybrid_a_accept;
-use crate::hooks::sift_hybrid_a_bridge;
-use crate::hooks::sift_hybrid_end;
-use crate::hooks::sift_is_score_expr;
-use crate::hooks::sift_iter_end;
-use crate::hooks::sift_iter_next;
-use crate::hooks::sift_match_clause;
-use crate::hooks::sift_par_estimate;
-use crate::hooks::sift_plan_bind;
-use crate::hooks::sift_plan_bind_bridge;
-use crate::hooks::sift_plan_dir_version;
-use crate::hooks::sift_plan_docs;
-use crate::hooks::sift_plan_est_postings;
-use crate::hooks::sift_query_estimate;
-use crate::hooks::sift_query_touches_sift;
-use crate::hooks::sift_rank_end;
-use crate::hooks::sift_state_close;
-use crate::hooks::sift_state_query;
-use crate::hooks::sift_store_bool_qual;
-use crate::hooks::sift_store_ops_for_oid;
-use crate::hooks::sift_store_ops_may_own;
-use crate::hooks::sift_store_table_qual;
-use crate::hooks::sift_vis_begin;
-use crate::hooks::sift_vis_blocks_allvisible;
-use crate::hooks::sift_vis_end;
-use crate::hooks::sift_vis_filter_page;
-use crate::hooks::sorted_by_score;
-use crate::ile::keys_src::sift_agg_table_lead;
-use crate::ile::periodic_text::sift_agg_search_key_first;
-use crate::plan::group::node::sift_agg_group_finish;
-use crate::plan::group::node::sift_agg_group_free;
-use crate::plan::group::node::sift_agg_group_new;
-use crate::plan::group::node::sift_agg_group_next;
-use crate::plan::par::coord::sift_agg_par_count_distinct;
-use crate::plan::pb::exports::card::sift_agg_index_prune;
-use crate::plan::pb::exports::card::sift_agg_table_prune;
-use crate::plan::pb::exports::sift_agg_plan_shape;
-use crate::plan::pb::exports::sift_agg_refuse;
-use crate::plan::pb::exports::sift_hybrid_par_add_partial;
-use crate::plan::pb::exports::sift_hybrid_par_can_parallel;
-use crate::plan::pb::exports::sift_hybrid_par_shape_ok;
-use crate::plan::rewrites::path_build::sift_agg_add_path;
-use crate::plan::rewrites::path_build::sift_agg_make_parallel_path;
-use crate::plan::rewrites::path_build::sift_agg_make_path;
-use crate::plan::s1::exports::sift_agg_has_float_sum_avg;
-use crate::plan::s1::exports::sift_agg_spec_serial_why;
-
-use crate::hooks::sift_col_rel;
 use crate::plan::host::externs::sift_ap_s1_cb;
-use sift_pg_agg_abi::externs::create_gather_path;
-use sift_pg_agg_abi::externs::sift_vis_nblocks;
-
+use crate::plan::host::fields::*;
+use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::{invoke, pg};
+use crate::plan::par::coord::sift_agg_par_count_distinct;
+use crate::plan::pb::exports::card::{sift_agg_index_prune, sift_agg_table_prune};
+use crate::plan::pb::exports::{
+    sift_agg_plan_shape, sift_agg_refuse, sift_hybrid_par_add_partial,
+    sift_hybrid_par_can_parallel, sift_hybrid_par_shape_ok,
+};
+use crate::plan::rewrites::path_build::{
+    sift_agg_add_path, sift_agg_make_parallel_path, sift_agg_make_path,
+};
+use crate::plan::s1::exports::{sift_agg_has_float_sum_avg, sift_agg_spec_serial_why};
+use crate::plan::s1::host::S1Io;
 pub use crate::plan::s1::hybrid::exec::hyb_exec_leaf;
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_agg_abi::externs::{create_gather_path, sift_vis_nblocks};
 pub fn hyb_scratch_ptrs(sc: u64) -> Result<[*mut c_void; 5], SiftError> {
     let mut ap = SiftApArgs::default();
     pack!(ap, p[3] = [u2p(sc)], i = [9]);
     let r = op_d(11, ap)?;
     Ok([r.p[0], r.p[1], r.p[2], r.p[3], r.p[4]])
 }
-
 pub fn hyb_serves(ops: *mut c_void) -> bool {
     if ops.is_null() {
         return false;
@@ -97,7 +57,6 @@ pub fn hyb_serves(ops: *mut c_void) -> bool {
         && fd_get(hy, FD_SIFTHYBRIDOPS_SCAN) != 0
         && fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_BEGIN) != 0
 }
-
 pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, _a5] = io.a;
     let [k, sub, _, _] = io.i;

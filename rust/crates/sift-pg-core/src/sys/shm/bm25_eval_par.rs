@@ -1,14 +1,9 @@
-//! Portable Rust C-ABI cutover for `src/bm25/eval/fields.c` and `src/bm25/parallel.c` (deleted).
-//! Compiles under both `host-pg` and `host-embed` (SQLite / MariaDB).
-
 use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
 const MORSEL_MAX: i64 = 16;
 const MORSELS_PER_PARTICIPANT: i64 = 4;
 use crate::abi::consts::SIFT_PAR_FILTER_NONE;
 const SIFT_PAR_FILTER_BUILDING: u32 = 1;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CEstimate {
@@ -16,13 +11,11 @@ pub struct CEstimate {
     pub terms: f64,
     pub range_terms: f64,
 }
-
 pub extern "C" fn sift_rs_par_morsel_size(n: i64, nparticipants: i32) -> u32 {
     let denom = MORSELS_PER_PARTICIPANT.saturating_mul(i64::from(nparticipants.max(1)));
     let raw = n / denom;
     raw.clamp(1, MORSEL_MAX) as u32
 }
-
 pub extern "C" fn sift_rs_par_estimate(
     slot_offset: usize,
     slot_size: usize,
@@ -30,9 +23,6 @@ pub extern "C" fn sift_rs_par_estimate(
 ) -> usize {
     slot_offset.saturating_add(((nworkers + 1).max(1) as usize).saturating_mul(slot_size))
 }
-
-/// # Safety
-/// `next` must point to a valid `AtomicU64`; `lo` and `hi` must be valid.
 pub unsafe extern "C" fn sift_rs_par_next_range(
     next: *const AtomicU64,
     morsel: u32,
@@ -40,7 +30,6 @@ pub unsafe extern "C" fn sift_rs_par_next_range(
     lo: *mut u32,
     hi: *mut u32,
 ) -> bool {
-    // SAFETY: atomic fetch_add on shared morsel counter.
     unsafe {
         let m = (*next).fetch_add(1, Ordering::AcqRel);
         let start = m.saturating_mul(u64::from(morsel));
@@ -52,11 +41,7 @@ pub unsafe extern "C" fn sift_rs_par_next_range(
         true
     }
 }
-
-/// # Safety
-/// `state` must point to a valid `AtomicU32`.
 pub unsafe extern "C" fn sift_rs_par_cas_claim(state: *const AtomicU32) -> bool {
-    // SAFETY: CAS from NONE to BUILDING.
     unsafe {
         (*state)
             .compare_exchange(
@@ -68,9 +53,6 @@ pub unsafe extern "C" fn sift_rs_par_cas_claim(state: *const AtomicU32) -> bool 
             .is_ok()
     }
 }
-
-/// # Safety
-/// `next`, `lo`, and `hi` must be valid.
 pub unsafe extern "C" fn sift_rs_par_next_units(
     next: *const AtomicU64,
     nplanned: i32,
@@ -79,7 +61,6 @@ pub unsafe extern "C" fn sift_rs_par_next_units(
     hi: *mut i64,
 ) -> bool {
     let size = i64::from(sift_rs_par_morsel_size(nunit, nplanned));
-    // SAFETY: atomic fetch_add on shared morsel counter.
     unsafe {
         let m = (*next).fetch_add(1, Ordering::AcqRel) as i64;
         let start = m.saturating_mul(size);
@@ -91,15 +72,11 @@ pub unsafe extern "C" fn sift_rs_par_next_units(
         true
     }
 }
-
-/// # Safety
-/// `next` and `task` must be valid.
 pub unsafe extern "C" fn sift_rs_par_next_task(
     next: *const AtomicU64,
     ntasks: i64,
     task: *mut i64,
 ) -> bool {
-    // SAFETY: atomic fetch_add on shared counter.
     unsafe {
         let m = (*next).fetch_add(1, Ordering::AcqRel) as i64;
         if m >= ntasks {
@@ -109,24 +86,15 @@ pub unsafe extern "C" fn sift_rs_par_next_task(
         true
     }
 }
-
-/// # Safety
-/// `next` must point to a valid `AtomicU64`.
 pub unsafe extern "C" fn sift_rs_par_units_claimed(
     next: *const AtomicU64,
     nplanned: i32,
     nunit: i64,
 ) -> i64 {
     let size = i64::from(sift_rs_par_morsel_size(nunit, nplanned));
-    // SAFETY: relaxed atomic load.
     let m = unsafe { (*next).load(Ordering::Relaxed) } as i64;
     m.saturating_mul(size).min(nunit)
 }
-
-/// Evaluates `leaf_prob` over `ldfs` (flat array across all segments) plus tail estimate.
-///
-/// # Safety
-/// `seg_nterms` (length `nsegs`), `ldfs` (length `total_terms`), and `est` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eval_leaf_prob(
     ndocs: f64,
@@ -140,7 +108,6 @@ pub unsafe extern "C" fn sift_rs_eval_leaf_prob(
 ) -> f64 {
     let d = ndocs.max(1.0);
     let mut none = 1.0f64;
-    // SAFETY: caller passes valid slices and output `est`.
     unsafe {
         let e = &mut *est;
         let counts = if nsegs > 0 && !seg_nterms.is_null() {
@@ -171,11 +138,6 @@ pub unsafe extern "C" fn sift_rs_eval_leaf_prob(
         1.0 - none * tail_none
     }
 }
-
-/// Computes field avgdl array for `bind_field_params` (`src/bm25/eval/fields.c`).
-///
-/// # Safety
-/// `seg_fsum`, `wbuf_fsum`, and `out_avg` must each have at least `nfields` entries.
 pub unsafe extern "C" fn sift_rs_eval_field_avgs(
     seg_fdocs: u64,
     wbuf_fdocs: u64,
@@ -187,7 +149,6 @@ pub unsafe extern "C" fn sift_rs_eval_field_avgs(
     let docs = (seg_fdocs as f64) + (wbuf_fdocs as f64);
     let fscored = docs > 0.0;
     let nf = nfields.max(0) as usize;
-    // SAFETY: caller provides slices of length `nf`.
     unsafe {
         for f in 0..nf {
             let avg = if fscored {

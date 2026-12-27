@@ -1,5 +1,3 @@
-//! `agg/plan/unnest` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod cells;
 #[cfg(feature = "host-pg")]

@@ -1,32 +1,24 @@
-//! C-ABI FFI exports replacing `src/col/f2/preagg/rollup_elide.c`, backed by
-//! `sift-f2-preagg`.
-
-use crate::host::sift_preagg_soa_gran_unpack_into;
-use core::cmp::Ordering;
-use core::ffi::c_int;
-use core::{ptr, slice};
-
-use sift_f2_preagg::compact::{rollup_elidable, unpack_cell};
-use sift_f2_preagg::wire::{
-    PreaggCubeDesc, PreaggMeasure, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
-    SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAX_DIMS, Span, key_cmp,
-};
-
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{part_buf_append, part_buf_free, read_u32_le, read_u64_le};
 use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr,
 };
-
+use crate::host::sift_preagg_soa_gran_unpack_into;
+use core::cmp::Ordering;
+use core::ffi::c_int;
+use core::{ptr, slice};
+use sift_f2_preagg::compact::{rollup_elidable, unpack_cell};
+use sift_f2_preagg::wire::{
+    PreaggCubeDesc, PreaggMeasure, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
+    SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAX_DIMS, Span, key_cmp,
+};
 const WIRE_LEGACY_V2: u32 = 1;
 const WIRE_COMPACT: u32 = 3;
 const WIRE_SOA: u32 = 4;
-
 #[inline]
 fn projected_mask(mask: u16, ndims: usize) -> u16 {
     mask & (((1u32 << ndims) - 1) as u16)
 }
-
 #[inline]
 fn read_hdr(cell: &[u8]) -> (u16, [i64; SIFT_PREAGG_MAX_DIMS]) {
     let mask = u16::from_le_bytes([cell[8], cell[9]]);
@@ -36,14 +28,12 @@ fn read_hdr(cell: &[u8]) -> (u16, [i64; SIFT_PREAGG_MAX_DIMS]) {
     }
     (mask, keys)
 }
-
 #[inline]
 fn projected_cmp(child: &[u8], cell: &[u8], ndims: usize) -> Ordering {
     let (cm, ck) = read_hdr(child);
     let (gm, gk) = read_hdr(cell);
     key_cmp(projected_mask(cm, ndims), &ck, gm, &gk, ndims)
 }
-
 fn children_by_group(cells: &[u8], n: usize, csize: usize, ndims: usize) -> Vec<usize> {
     let mut idx: Vec<usize> = (0..n).collect();
     idx.sort_by(|&a, &b| {
@@ -61,7 +51,6 @@ fn children_by_group(cells: &[u8], n: usize, csize: usize, ndims: usize) -> Vec<
     });
     idx
 }
-
 fn group_end(cells: &[u8], csize: usize, ndims: usize, idx: &[usize], at: usize) -> usize {
     let first = &cells[idx[at] * csize..(idx[at] + 1) * csize];
     let (fm, fk) = read_hdr(first);
@@ -77,17 +66,14 @@ fn group_end(cells: &[u8], csize: usize, ndims: usize, idx: &[usize], at: usize)
     }
     end
 }
-
 fn project_child(child: &[u8], ndims: usize, out: &mut [u8]) {
     out.copy_from_slice(child);
     let (cm, _) = read_hdr(child);
     let pm = projected_mask(cm, ndims);
     out[8..10].copy_from_slice(&pm.to_le_bytes());
-    let zero_start = 16 + ndims * 8;
-    let zero_end = 16 + SIFT_PREAGG_MAX_DIMS * 8;
+    let (zero_start, zero_end) = (16 + ndims * 8, 16 + SIFT_PREAGG_MAX_DIMS * 8);
     out[zero_start..zero_end].fill(0);
 }
-
 fn same_refs(a: &[u8], b: &[u8], nrefs: usize, dist: &[u8]) -> bool {
     for i in 0..nrefs {
         let o = i * 8;
@@ -107,9 +93,7 @@ fn same_refs(a: &[u8], b: &[u8], nrefs: usize, dist: &[u8]) -> bool {
                 return false;
             }
         } else {
-            let xl = usize::from(x_len);
-            let xo = x_off as usize;
-            let yo = y_off as usize;
+            let (xl, xo, yo) = (usize::from(x_len), x_off as usize, y_off as usize);
             if xo.checked_add(xl).is_none_or(|e| e > dist.len())
                 || yo.checked_add(xl).is_none_or(|e| e > dist.len())
             {
@@ -122,7 +106,6 @@ fn same_refs(a: &[u8], b: &[u8], nrefs: usize, dist: &[u8]) -> bool {
     }
     true
 }
-
 fn same_cell(cd: &SiftPreaggCubeDesc, projected: &[u8], cell: &[u8], dist: &[u8]) -> bool {
     let refs_off = cd.refs_offset();
     let nrefs = usize::from(cd.nsketches) + (cd.cell_ndist() as usize);
@@ -130,29 +113,20 @@ fn same_cell(cd: &SiftPreaggCubeDesc, projected: &[u8], cell: &[u8], dist: &[u8]
     projected[..refs_off] == cell[..refs_off]
         && same_refs(&projected[refs_off..], &cell[refs_off..], nrefs, dist)
 }
-
-/// # Safety
-/// `full` and `cd` must point to valid `SiftPreaggCubeDesc` structs.
 pub unsafe fn sift_preagg_rollup_elidable(
     full: *const SiftPreaggCubeDesc,
     cd: *const SiftPreaggCubeDesc,
 ) -> bool {
-    // SAFETY: caller passes valid `SiftPreaggCubeDesc` pointers.
-    let (Some(f), Some(c)) = (unsafe { full.as_ref() }, unsafe { cd.as_ref() }) else {
-        return false;
-    };
-    rollup_elidable(&f.to_rust(), &c.to_rust())
-}
-
-fn part_buf_bytes(b: &SiftPartBuf) -> &[u8] {
-    {
-        // SAFETY: caller guarantees `b.data` holds `b.len` readable bytes.
-        unsafe { crate::guard::opt_slice(b.data, b.len as usize) }
+    unsafe {
+        let (Some(f), Some(c)) = (full.as_ref(), cd.as_ref()) else {
+            return false;
+        };
+        rollup_elidable(&f.to_rust(), &c.to_rust())
     }
 }
-
-/// # Safety
-/// All array/buffer pointers must satisfy C caller invariants from `rollup_elide.c`.
+fn part_buf_bytes(b: &SiftPartBuf) -> &[u8] {
+    unsafe { crate::guard::opt_slice(b.data, b.len as usize) }
+}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_rollup_elide(
     _full: &SiftPreaggCubeDesc,
@@ -166,7 +140,6 @@ pub unsafe fn sift_preagg_rollup_elide(
     out: *mut SiftPartBuf,
     out_first: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(c), Some(fc_buf), Some(c_buf), Some(d_buf), Some(out_buf)) = (
             cd.as_ref(),
@@ -193,17 +166,14 @@ pub unsafe fn sift_preagg_rollup_elide(
             part_buf_bytes(c_buf),
             part_buf_bytes(d_buf),
         );
-
         *out_buf = SiftPartBuf {
             data: ptr::null_mut(),
             len: 0,
             cap: 0,
         };
-        let mut saved = 0u64;
-        let mut extra = 0u64;
+        let (mut saved, mut extra) = (0u64, 0u64);
         let mut projected = vec![0u8; csize];
         let mut scratch = Vec::new();
-
         for g in 0..ng_u {
             let nfull = (ff[g + 1] - ff[g]) as usize;
             let ncells = (cf[g + 1] - cf[g]) as usize;
@@ -220,10 +190,7 @@ pub unsafe fn sift_preagg_rollup_elide(
             let gcells = &c_bytes[gstart..gend];
             let idx = children_by_group(gfull, nfull, csize, ndims);
             let base_len = scratch.len();
-            let mut kept = 0u32;
-            let mut paired = true;
-            let mut at = 0usize;
-            let mut j = 0usize;
+            let (mut kept, mut paired, mut at, mut j) = (0u32, true, 0usize, 0usize);
             while paired && at < nfull {
                 let end = group_end(gfull, csize, ndims, &idx, at);
                 if j >= ncells {
@@ -269,9 +236,6 @@ pub unsafe fn sift_preagg_rollup_elide(
         true
     }
 }
-
-/// # Safety
-/// `cd`, `full` (`nfull` cells), `stored` (`nstored` cells), and `out` (`nfull + nstored` cells) must be valid.
 pub unsafe fn sift_preagg_rollup_fill(
     cd: *const SiftPreaggCubeDesc,
     full: *const u8,
@@ -280,15 +244,12 @@ pub unsafe fn sift_preagg_rollup_fill(
     nstored: u32,
     out: *mut u8,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(c) = cd.as_ref() else {
             return u32::MAX;
         };
         let csize = c.cell_size() as usize;
-        let ndims = usize::from(c.ndims);
-        let nf = nfull as usize;
-        let ns = nstored as usize;
+        let (ndims, nf, ns) = (usize::from(c.ndims), nfull as usize, nstored as usize);
         let full_s = if nf == 0 || full.is_null() {
             &[][..]
         } else {
@@ -309,9 +270,7 @@ pub unsafe fn sift_preagg_rollup_fill(
             slice::from_raw_parts_mut(out, out_cap)
         };
         let idx = children_by_group(full_s, nf, csize, ndims);
-        let mut n = 0usize;
-        let mut at = 0usize;
-        let mut j = 0usize;
+        let (mut n, mut at, mut j) = (0usize, 0usize, 0usize);
         while at < nf || j < ns {
             let end = if at < nf {
                 group_end(full_s, csize, ndims, &idx, at)
@@ -346,7 +305,6 @@ pub unsafe fn sift_preagg_rollup_fill(
         n as u32
     }
 }
-
 fn encode_measure_aos(m: &PreaggMeasure, out: &mut Vec<u8>) {
     out.extend_from_slice(&m.count_nonnull.to_le_bytes());
     out.extend_from_slice(&m.flags.to_le_bytes());
@@ -355,7 +313,6 @@ fn encode_measure_aos(m: &PreaggMeasure, out: &mut Vec<u8>) {
         out.extend_from_slice(&w.to_le_bytes());
     }
 }
-
 fn encode_aos_cell(
     cd: &PreaggCubeDesc,
     cell: &sift_f2_preagg::wire::PreaggCell,
@@ -399,7 +356,6 @@ fn encode_aos_cell(
         dr.encode_into(out);
     }
 }
-
 fn sec_gran_unpack(
     sec: &[u8],
     layout: u32,
@@ -408,7 +364,6 @@ fn sec_gran_unpack(
     cells: &mut SiftPartBuf,
     ncells: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ncells = 0;
         let gdir_off = u64::from(cd.gran_dir_off);
@@ -439,7 +394,6 @@ fn sec_gran_unpack(
         } else if u64::from(pf1).saturating_mul(wsize as u64) > avail {
             return false;
         }
-
         if !is_byte_dir {
             let count = (pf1 - pf0) as usize;
             *ncells = count as u32;
@@ -466,7 +420,6 @@ fn sec_gran_unpack(
             }
             return part_buf_append(cells, &unpacked);
         }
-
         let wire_start = (cd.cells_off as usize) + (pf0 as usize);
         let wire_len = (pf1 - pf0) as usize;
         let wire = &sec[wire_start..wire_start + wire_len];
@@ -479,8 +432,6 @@ fn sec_gran_unpack(
                 ncells,
             );
         }
-
-        // WIRE_COMPACT
         if wire_len == 0 {
             *ncells = 0;
             return true;
@@ -500,19 +451,13 @@ fn sec_gran_unpack(
             };
             encode_aos_cell(&r_cd, &cell, &mut unpacked);
         }
-        if !sp.is_empty() {
-            return false;
-        }
-        if !part_buf_append(cells, &unpacked) {
+        if !sp.is_empty() || !part_buf_append(cells, &unpacked) {
             return false;
         }
         *ncells = cnt;
         true
     }
 }
-
-/// # Safety
-/// `sec` holds `slen` bytes; `cubes` holds at least `k + 1` descriptors; `cells` and `ncells` are valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_sec_gran_cells(
     sec: *const u8,
@@ -524,7 +469,6 @@ pub unsafe fn sift_preagg_sec_gran_cells(
     cells: *mut SiftPartBuf,
     ncells_ref: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sec.is_null() || cubes.is_null() || cells.is_null() || k < 0 {
             return false;
@@ -537,7 +481,6 @@ pub unsafe fn sift_preagg_sec_gran_cells(
         let cd = &cubes_s[k as usize];
         let csize = cd.cell_size() as usize;
         let base = cells_buf.len;
-
         if !sec_gran_unpack(sec_s, layout, cd, g, cells_buf, ncells_ref) {
             return false;
         }

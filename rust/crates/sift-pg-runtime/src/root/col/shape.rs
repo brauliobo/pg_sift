@@ -1,10 +1,13 @@
-//! Thin C-ABI shim for range and network containment integer-lane encoding & evaluation
-//! (`sift_col_am::shape`).
-
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::root::col::abi::{
+    SIFT_COL_CMP_IN, SIFT_COL_CMP_NOTNULL, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_PREDS,
+    SIFT_COL_SHAPE_RANGE, SIFT_COLW_SHAPE, SiftColDef, SiftColPred, SiftColSel, SiftColValue,
+    SiftColVec, SiftColWTest, def_shape,
+};
+use crate::root::host_alloc_in;
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
-
 use sift_abi::HostMemCtx;
 use sift_col_am::shape::{
     CIDROID, COLW_R_ELEM, COLW_R_UNARY, DATEOID, INETOID, INT4OID, INT8OID, NET_W6, SPAN_FIT,
@@ -12,17 +15,6 @@ use sift_col_am::shape::{
     build_inet_plan, build_range_plan, build_unary_plan, encode_range_span, filter_parity_bits,
     inet_v4_host_bits, net_node,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-use crate::root::col::abi::{
-    SIFT_COL_CMP_IN, SIFT_COL_CMP_NOTNULL, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_PREDS,
-    SIFT_COL_SHAPE_RANGE, SIFT_COLW_SHAPE, SiftColDef, SiftColPred, SiftColSel, SiftColValue,
-    SiftColVec, SiftColWTest, def_shape,
-};
-use crate::root::host_alloc_in;
-
-/// Compiled range/network shape test owned in the caller's `MemoryContext`.
 #[repr(C)]
 struct SiftColShape {
     nalt: c_int,
@@ -38,23 +30,19 @@ struct SiftColShape {
     negate: bool,
     parity: c_int,
 }
-
 #[inline]
 unsafe fn sift_col_sel_idx(sel: *const SiftColSel, idx: *mut u32) {
     let _ = unsafe { crate::f1::scan::source::ops::sift_col_sel_idx(sel.cast(), idx) };
 }
-
 #[inline]
 unsafe fn sift_col_sel_count(sel: *mut SiftColSel) -> u32 {
     unsafe { crate::f1::scan::source::ops::sift_col_sel_count(sel.cast()) }
 }
-
 use crate::col::types::{
     sift_flip7_col_unit_def_shape, sift_flip7_shape_decide, sift_flip7_shape_elem_key,
     sift_flip7_shape_fmgr_init, sift_flip7_shape_inet_info, sift_flip7_shape_range_deser,
     sift_flip7_shape_range_elem_oid,
 };
-
 #[inline]
 unsafe fn sift_col_filter(
     unit: *const c_void,
@@ -66,7 +54,6 @@ unsafe fn sift_col_filter(
         crate::f1::leaf::b3_exports::sift_col_filter(unit.cast(), preds.cast(), npreds, sel.cast())
     }
 }
-
 #[inline]
 unsafe fn sift_col_read(
     unit: *const c_void,
@@ -76,12 +63,10 @@ unsafe fn sift_col_read(
 ) {
     unsafe { crate::f1::leaf::b3_exports::sift_col_read(unit.cast(), col, sel.cast(), vec.cast()) };
 }
-
 #[inline]
 unsafe fn sift_colw_sel_copy(unit: *const c_void, base: *const SiftColSel) -> *mut SiftColSel {
     unsafe { crate::f1::leaf::b3_exports::sift_colw_sel_copy(unit.cast(), base.cast()).cast() }
 }
-
 #[inline]
 unsafe fn sift_colw_ovf_rows(
     unit: *const c_void,
@@ -91,7 +76,6 @@ unsafe fn sift_colw_ovf_rows(
 ) {
     unsafe { crate::f1::leaf::b3_exports::sift_colw_ovf_rows(unit.cast(), col, sel.cast(), out) };
 }
-
 fn materialize_plan(sh: &mut SiftColShape, wt: &mut SiftColWTest, plan: &ShapePlan) {
     wt.verdict = plan.verdict;
     sh.nalt = plan.nalt as c_int;
@@ -143,26 +127,17 @@ fn materialize_plan(sh: &mut SiftColShape, wt: &mut SiftColWTest, plan: &ShapePl
         }
     }
 }
-
-/// Returns shape class (`SIFT_COL_SHAPE_RANGE`, `SIFT_COL_SHAPE_INET`, or `0`) for PostgreSQL type `typid`.
 pub(crate) fn sift_col_shape_of(typid: u32) -> c_int {
     if typid == INETOID || typid == CIDROID {
         return SIFT_COL_SHAPE_INET;
     }
-    // SAFETY: queries PG range typecache inside `PG_TRY`.
     let elem = unsafe { sift_flip7_shape_range_elem_oid(typid) };
     match elem {
         INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID => SIFT_COL_SHAPE_RANGE,
         _ => 0,
     }
 }
-
-/// Decodes range datum `d` into `(first, last)` integer-lane endpoints; returns false on overflow.
-///
-/// # Safety
-/// `first` and `last` must be valid writable pointers; `d` must be a valid range `Datum`.
 pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
             (false, false, false, false, false);
@@ -184,25 +159,18 @@ pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> 
         {
             *first = f;
             *last = l;
-
             true
         } else {
             false
         }
     }
 }
-
-/// Populates the 2 shape lanes `v[1..=2]` from datum `d` for head leaf `def`.
-///
-/// # Safety
-/// `def` must be readable and `v` must point to at least 3 writable `SiftColValue`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shape_values(
     def: *const SiftColDef,
     d: usize,
     v: *mut SiftColValue,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(def_ref), vals) = (def.as_ref(), opt_slice_mut(v, 3)) else {
             return;
@@ -234,11 +202,6 @@ pub unsafe extern "C" fn sift_col_shape_values(
         }
     }
 }
-
-/// Compiles a range or network shape test into `t` using memory context `mcxt`.
-///
-/// # Safety
-/// `def`, `mcxt`, and `t` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shape_test(
     def: *const SiftColDef,
@@ -248,7 +211,6 @@ pub unsafe extern "C" fn sift_col_shape_test(
     mcxt: *mut HostMemCtx,
     t: *mut SiftColWTest,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(def_ref), Some(wt)) = (def.as_ref(), t.as_mut()) else {
             return;
@@ -268,7 +230,6 @@ pub unsafe extern "C" fn sift_col_shape_test(
         wt.shape = sh_ptr.cast();
         wt.pred.col = def_ref.id as c_int;
         let col = def_ref.id as c_int;
-
         let plan = if op >= COLW_R_UNARY {
             let elem = if op >= sift_col_am::shape::COLW_R_LOWER_INC {
                 sift_flip7_shape_range_elem_oid(typid)
@@ -309,61 +270,51 @@ pub unsafe extern "C" fn sift_col_shape_test(
         materialize_plan(sh, wt, &plan);
     }
 }
-
-/// Exposes the disjunctive lane-predicate alternatives of a shape test for unit pruning.
-///
-/// # Safety
-/// `t`, `alt`, and `npred` must be valid pointers (`alt` and `npred` of length 2).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colw_alts(
     t: *const SiftColWTest,
     alt: *mut *const SiftColPred,
     npred: *mut c_int,
 ) -> c_int {
-    // SAFETY: caller guarantees `t`, `alt[..2]`, and `npred[..2]` are valid.
-    let (Some(wt), alt_sl, npred_sl) = (
-        unsafe { t.as_ref() },
-        unsafe { opt_slice_mut(alt, 2) },
-        unsafe { opt_slice_mut(npred, 2) },
-    ) else {
-        return 0;
-    };
-    if wt.verdict != SIFT_COLW_SHAPE || wt.shape.is_null() || alt_sl.len() < 2 || npred_sl.len() < 2
-    {
-        return 0;
+    unsafe {
+        let (Some(wt), alt_sl, npred_sl) =
+            (t.as_ref(), opt_slice_mut(alt, 2), opt_slice_mut(npred, 2))
+        else {
+            return 0;
+        };
+        if wt.verdict != SIFT_COLW_SHAPE
+            || wt.shape.is_null()
+            || alt_sl.len() < 2
+            || npred_sl.len() < 2
+        {
+            return 0;
+        }
+        let sh = &*wt.shape.cast::<SiftColShape>();
+        if sh.decide_all {
+            return 0;
+        }
+        for a in 0..(sh.nalt as usize).min(2) {
+            alt_sl[a] = sh.pred[a].as_ptr();
+            npred_sl[a] = sh.npred[a];
+        }
+        sh.nalt
     }
-    // SAFETY: `wt.shape` points to a valid `SiftColShape`.
-    let sh = unsafe { &*wt.shape.cast::<SiftColShape>() };
-    if sh.decide_all {
-        return 0;
-    }
-    for a in 0..(sh.nalt as usize).min(2) {
-        alt_sl[a] = sh.pred[a].as_ptr();
-        npred_sl[a] = sh.npred[a];
-    }
-    sh.nalt
 }
-
 fn sel_or_into(dst: *mut SiftColSel, src: &SiftColSel) {
-    // SAFETY: `dst` and `src` hold identical `nwords` valid bitmaps.
     unsafe {
         let nw = (*dst).nwords as usize;
         bitmap_or_into(opt_slice_mut((*dst).bits, nw), opt_slice(src.bits, nw));
         sift_col_sel_count(dst);
     }
 }
-
 fn sel_andnot_into(dst: *mut SiftColSel, src: &SiftColSel) {
-    // SAFETY: `dst` and `src` hold identical `nwords` valid bitmaps.
     unsafe {
         let nw = (*dst).nwords as usize;
         bitmap_andnot_into(opt_slice_mut((*dst).bits, nw), opt_slice(src.bits, nw));
         sift_col_sel_count(dst);
     }
 }
-
 fn parity_rows(unit: *const c_void, sh: &SiftColShape, rows: *mut SiftColSel) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let count = (*rows).count as usize;
         if count == 0 {
@@ -384,7 +335,6 @@ fn parity_rows(unit: *const c_void, sh: &SiftColShape, rows: *mut SiftColSel) {
             nrows: 0,
         };
         let mut idx = vec![0u32; count + 16];
-
         sift_col_read(unit, sh.parity, rows, &mut vec);
         sift_col_sel_idx(rows, idx.as_mut_ptr());
         let nw = (*rows).nwords as usize;
@@ -394,18 +344,12 @@ fn parity_rows(unit: *const c_void, sh: &SiftColShape, rows: *mut SiftColSel) {
         sift_col_sel_count(rows);
     }
 }
-
-/// Applies compiled shape test `t` to `unit`, narrowing `sel` in place.
-///
-/// # Safety
-/// `unit`, `t`, and `sel` must be valid non-null pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shape_apply(
     unit: *const c_void,
     t: *const SiftColWTest,
     sel: *mut SiftColSel,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if unit.is_null() || sel.is_null() {
             return false;
@@ -421,14 +365,12 @@ pub unsafe extern "C" fn sift_col_shape_apply(
             sift_flip7_col_unit_def_shape(unit, wt.pred.col),
         );
         let col = wt.pred.col;
-
         if sh.nalt == 1 && !sh.decide_all && !sh.decide_rows && col_shape == SIFT_COL_SHAPE_INET {
             if !sift_col_filter(unit, sh.pred[0].as_ptr(), sh.npred[0], sel) {
                 opt_slice_mut((*sel).bits, (*sel).nwords as usize).fill(0);
             }
             return sift_col_sel_count(sel) > 0;
         }
-
         let (res, hard) = {
             let res = sift_colw_sel_copy(unit, sel);
             let hard = sift_colw_sel_copy(unit, sel);
@@ -436,7 +378,6 @@ pub unsafe extern "C" fn sift_col_shape_apply(
             opt_slice_mut((*hard).bits, (*hard).nwords as usize).fill(0);
             (res, hard)
         };
-
         if sh.decide_all {
             let nn = SiftColPred {
                 col,
@@ -446,7 +387,6 @@ pub unsafe extern "C" fn sift_col_shape_apply(
                 collid: 0,
                 exc_pass: false,
             };
-
             if sift_col_filter(unit, &nn, 1, sel) {
                 let nw = (*sel).nwords as usize;
                 opt_slice_mut((*hard).bits, nw).copy_from_slice(opt_slice((*sel).bits, nw));
@@ -470,7 +410,6 @@ pub unsafe extern "C" fn sift_col_shape_apply(
                 opt_slice_mut((*res).bits, (*res).nwords as usize).fill(0);
             }
         }
-
         {
             sift_col_sel_count(hard);
             sift_flip7_shape_decide(unit, col, sh.fn_info, sh.operand, sh.unary, sh.negate, hard);

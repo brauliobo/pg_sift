@@ -1,12 +1,8 @@
-//! Split submodule of `summary`.
-
 use super::*;
-
 pub(super) fn p1_summary_observe_rowbuf_impl(
     sum: &mut CP1WorkerSummary,
     rb: &CRowBuf,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if rb.n == 0 {
             return Ok(());
@@ -226,13 +222,10 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
             }
             Ok(())
         })();
-
         let _ = sift_r3_mcxt_switch(old);
-
         res
     }
 }
-
 pub(super) fn p1_summary_serialize_impl(
     sum: &CP1WorkerSummary,
 ) -> Result<(*mut c_void, usize), SiftError> {
@@ -303,12 +296,10 @@ pub(super) fn p1_summary_serialize_impl(
                         .iter()
                         .enumerate()
                 {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     let tg = unsafe { *cs.str_samp_tag.add(i) };
                     sb_append(&mut buf, &sl.to_ne_bytes())?;
                     sb_append(&mut buf, &[tg])?;
                     if sl > 0 {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         let sp = unsafe { *cs.str_samp.add(i) };
                         sb_append_raw(&mut buf, sp.cast::<u8>(), sl as usize)?;
                     }
@@ -329,7 +320,6 @@ pub(super) fn p1_summary_serialize_impl(
     }
     Ok((buf.data.cast(), buf.len as usize))
 }
-
 pub(crate) fn rd_bytes(
     p: &mut *const u8,
     end: *const u8,
@@ -340,7 +330,6 @@ pub(crate) fn rd_bytes(
         return Err(invalid_err("sift: p1 summary truncated"));
     }
     if n > 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             ptr::copy_nonoverlapping(*p, dst, n);
             *p = (*p).add(n);
@@ -348,26 +337,18 @@ pub(crate) fn rd_bytes(
     }
     Ok(())
 }
-
 pub(crate) fn rd_u32(p: &mut *const u8, end: *const u8) -> Result<u32, SiftError> {
     let mut b = [0u8; 4];
     rd_bytes(p, end, b.as_mut_ptr(), 4)?;
     Ok(u32::from_ne_bytes(b))
 }
-
 pub(crate) fn rd_u64(p: &mut *const u8, end: *const u8) -> Result<u64, SiftError> {
     let mut b = [0u8; 8];
     rd_bytes(p, end, b.as_mut_ptr(), 8)?;
     Ok(u64::from_ne_bytes(b))
 }
-
-// ---- Non-throwing direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sum.is_null() {
             return;
@@ -379,31 +360,20 @@ pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
             sift_rowbuf_free(sum.preagg_rb);
             sum.preagg_rb = ptr::null_mut();
         }
-
         sift_r3_rb_ctx_delete(sum.cx);
         sift_r3_p1_mem_release_os(freed);
     }
 }
-
-// ---- Throwing entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_p1_summary_begin(
     f: *const CF2Rel,
     budget: usize,
     seed: u64,
     out: *mut *mut CP1WorkerSummary,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let sum = p1_summary_begin_impl(unsafe { &*f }, budget, seed)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = sum };
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_p1_summary_observe_rowbuf(
     sum: *mut CP1WorkerSummary,
     rb: *const CRowBuf,
@@ -411,20 +381,14 @@ pub unsafe fn sift_r3_p1_summary_observe_rowbuf(
     if sum.is_null() || rb.is_null() {
         return Ok(());
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     p1_summary_observe_rowbuf_impl(unsafe { &mut *sum }, unsafe { &*rb })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_p1_summary_serialize(
     sum: *const CP1WorkerSummary,
     out_ptr: *mut *mut c_void,
     out_len: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let (p, l) = p1_summary_serialize_impl(unsafe { &*sum })?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *out_ptr = p;
         *out_len = l;

@@ -1,79 +1,45 @@
-//! Live Rust FFI implementations replacing:
-//! - `src/col/f2/scope/over_dv_delta.c`
-//! - `src/col/f2/scope/over_dv.c`
-
-use core::ffi::c_void;
-use core::{ptr, slice};
-use sift_pg_base::host_result;
-
-use sift_abi::SiftErrBuf;
-use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
-use sift_f2_scope_store::delta_plan::dv_match_prefix_granule;
-
+pub use crate::f2::consts::{SIFT_GONE_NONE, SIFT_GONE_ROWS};
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::host_pfree;
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
-use crate::scope::store::over::core::CSiftF2sSink;
-use crate::scope::store::over::core::sift_f2b_hook_scube_free;
-use crate::scope::store::over::core::sift_rs_f2b_rowset_sink;
-use crate::scope::store::over::core::span_empty;
-use crate::scope::store::over::core::span_month;
-use crate::scope::store::over::core::span_union;
-use crate::scope::store::unnamed::sift_scope_xs;
-use crate::scope::store::unnamed::xs_on;
-
-pub use crate::f2::consts::SIFT_GONE_NONE;
-
-pub use crate::f2::consts::SIFT_GONE_ROWS;
+use crate::scope::store::over::core::{
+    CSiftF2sSink, sift_f2b_hook_scube_free, sift_rs_f2b_rowset_sink, span_empty, span_month,
+    span_union,
+};
+use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use core::ffi::c_void;
+use core::{ptr, slice};
+use sift_abi::SiftErrBuf;
+use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
+use sift_f2_scope_store::delta_plan::dv_match_prefix_granule;
+use sift_pg_base::host_result;
 pub const SIFT_GONE_MANY: i32 = 2;
-pub use crate::f2::scope::common::SIFT_GONE_ABORT;
-
 use crate::f2::consts::SIFT_TIER_FETCH_BATCH;
-
+pub use crate::f2::scope::common::SIFT_GONE_ABORT;
 struct GoneGran {
     slot_idx: i32,
     g: u32,
     rows: Vec<u16>,
 }
-
-use crate::scope::store::query_rt::sift_f2b_hook_dv_apply_granule;
-use crate::scope::store::query_rt::sift_f2b_hook_dv_entry_rows;
-use crate::scope::store::query_rt::sift_f2b_hook_dv_gran_id;
-use crate::scope::store::query_rt::sift_f2b_hook_dv_info;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_begin;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_cacheable;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_excl_keys;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_mark_clean;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_materialize_begin;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_materialize_end;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_materialize_gran;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_meta_key_months;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_rowset;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_set_span;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_slot_granules;
-use crate::scope::store::query_rt::sift_f2b_hook_gone_state;
-use crate::scope::store::query_rt::sift_f2b_hook_parts_slot_ptr;
-pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_sc_parts;
-pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_scube_row_count;
-use crate::scope::store::query_rt::sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink;
-use crate::scope::store::query_rt::sift_pg_over_granule_gone as sift_f2b_hook_granule_gone;
-use crate::scope::store::query_rt::sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch;
-
+use crate::scope::store::query_rt::{
+    sift_f2b_hook_dv_apply_granule, sift_f2b_hook_dv_entry_rows, sift_f2b_hook_dv_gran_id,
+    sift_f2b_hook_dv_info, sift_f2b_hook_gone_begin, sift_f2b_hook_gone_cacheable,
+    sift_f2b_hook_gone_excl_keys, sift_f2b_hook_gone_mark_clean,
+    sift_f2b_hook_gone_materialize_begin, sift_f2b_hook_gone_materialize_end,
+    sift_f2b_hook_gone_materialize_gran, sift_f2b_hook_gone_meta_key_months,
+    sift_f2b_hook_gone_rowset, sift_f2b_hook_gone_set_span, sift_f2b_hook_gone_slot_granules,
+    sift_f2b_hook_gone_state, sift_f2b_hook_parts_slot_ptr,
+    sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink,
+    sift_pg_over_granule_gone as sift_f2b_hook_granule_gone,
+    sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch,
+};
+pub(crate) use crate::scope::store::query_rt::{
+    sift_f2b_hook_sc_parts, sift_f2b_hook_scube_row_count,
+};
 /* ---- 1. over_dv_delta.c ---- */
-
-/// Replaces `sift_f2s_dv_entry_rows` (`src/col/f2/scope/over_dv_delta.c`).
-///
-/// # Safety
-/// `e` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_dv_entry_rows(e: *const c_void, out: *mut c_void) {
-    // SAFETY: copies slice pointers from `SiftDvDeltaEntry` to `SiftScopeRows`.
     unsafe { sift_f2b_hook_dv_entry_rows(e.cast(), out.cast()) };
 }
-
-/// Replaces `sift_f2s_decode_dv_granules` (`src/col/f2/scope/over_dv_delta.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_decode_dv_granules(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -84,12 +50,8 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
     total: u32,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut ndirty = 0i32;
-        let mut prefix_nsel = 0u32;
-        let mut prefix_sel = ptr::null();
-
+        let (mut ndirty, mut prefix_nsel, mut prefix_sel) = (0i32, 0u32, ptr::null());
         sift_f2b_hook_dv_info(
             dv.cast(),
             prefix.cast(),
@@ -105,8 +67,7 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
         let cap = (total as usize).min(8192);
         let mut missing: Vec<u16> = Vec::with_capacity(cap);
         let mut matches: Vec<i32> = Vec::with_capacity(cap);
-        let mut p_sel = 0usize;
-        let mut p_dec = 0u32;
+        let (mut p_sel, mut p_dec) = (0usize, 0u32);
         for d in 0..ndirty {
             let g = sift_f2b_hook_dv_gran_id(dv.cast(), d);
             let mut rows_ptr = ptr::null();
@@ -130,7 +91,6 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
             if !missing.is_empty() && xs_on() {
                 (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64;
             }
-
             host_result!(sift_f2b_hook_dv_apply_granule(
                 p,
                 s,
@@ -148,9 +108,7 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
         Ok(())
     }
 }
-
 /* ---- 2. over_dv.c ---- */
-
 #[inline]
 fn span_covers(outer: CSiftScopeSpan, inner: CSiftScopeSpan) -> bool {
     outer.all
@@ -159,11 +117,9 @@ fn span_covers(outer: CSiftScopeSpan, inner: CSiftScopeSpan) -> bool {
             && outer.lo <= inner.lo
             && (outer.hi_open || (!inner.hi_open && inner.hi <= outer.hi)))
 }
-
 fn gone_open(
     p: *mut crate::scope::store::structs::CScopeParts,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (nparts, max_rows, mask) = sift_pg_base::guard::host_out(
             (0i32, 0u64, ptr::null()),
@@ -256,7 +212,6 @@ fn gone_open(
                 }
             }
         }
-
         sift_pg_base::host_result!(sift_f2b_hook_gone_materialize_end(
             p,
             rowset,
@@ -267,7 +222,6 @@ fn gone_open(
         ))
     }
 }
-
 #[derive(Copy, Clone, Default)]
 struct GoneState {
     any_dirty: bool,
@@ -278,10 +232,8 @@ struct GoneState {
     gone_loaded: CSiftScopeSpan,
     gone_span: CSiftScopeSpan,
 }
-
 fn read_gone_state(p: *const crate::scope::store::structs::CScopeParts) -> GoneState {
     let mut s = GoneState::default();
-    // SAFETY: reads `p` gone state fields without throwing.
     unsafe {
         sift_f2b_hook_gone_state(
             p,
@@ -296,7 +248,6 @@ fn read_gone_state(p: *const crate::scope::store::structs::CScopeParts) -> GoneS
     }
     s
 }
-
 fn gone_cover(
     p: *mut crate::scope::store::structs::CScopeParts,
     span: CSiftScopeSpan,
@@ -305,17 +256,14 @@ fn gone_cover(
     if gs.gone_read && span_covers(gs.gone_loaded, span) {
         return Ok(());
     }
-    // SAFETY: updates `p->gone_span`.
     unsafe { sift_f2b_hook_gone_set_span(p, span_union(gs.gone_span, span)) };
     gone_open(p)
 }
-
 fn cache_has_key_span(
     p: *const crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if span.all {
             let all = CSiftScopeSpan {
@@ -386,12 +334,10 @@ fn cache_has_key_span(
         Ok(ok)
     }
 }
-
 fn cache_covers_exclusions(
     p: *const crate::scope::store::structs::CScopeParts,
     span: CSiftScopeSpan,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !sift_f2b_hook_gone_cacheable(p) {
             return Ok(false);
@@ -399,8 +345,7 @@ fn cache_covers_exclusions(
         if span_empty(span) {
             return Ok(true);
         }
-        let mut nkeys = 0u32;
-        let mut keys = ptr::null_mut();
+        let (mut nkeys, mut keys) = (0u32, ptr::null_mut());
         let ok_list = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_f2b_hook_gone_excl_keys(p, &mut nkeys, &mut keys, output, eb)
         })?;
@@ -427,41 +372,29 @@ fn cache_covers_exclusions(
         Ok(all_ok)
     }
 }
-
 pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_slot_dirty_run as sift_rs_f2b_slot_dirty;
-
-/// Replaces `sift_f2s_prepare_gone` (`src/col/f2/scope/over_dv.c`).
-///
-/// # Safety
-/// `p`, `ok_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_prepare_gone(
     p: *mut crate::scope::store::structs::CScopeParts,
     span: CSiftScopeSpan,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let gs = read_gone_state(p);
-    if !gs.any_dirty {
-        // SAFETY: writes output.
-        unsafe { *ok_out = true };
-        return Ok(());
+    unsafe {
+        let gs = read_gone_state(p);
+        if !gs.any_dirty {
+            *ok_out = true;
+            return Ok(());
+        }
+        gone_cover(p, span)?;
+        let after = read_gone_state(p);
+        *ok_out = !after.gone_many;
+        Ok(())
     }
-    gone_cover(p, span)?;
-    let after = read_gone_state(p);
-    // SAFETY: writes output.
-    unsafe { *ok_out = !after.gone_many };
-    Ok(())
 }
-
-/// Replaces `sift_f2_scope_prepare_exclusions` (`src/col/f2/scope/over_dv.c`).
-///
-/// # Safety
-/// `sc`, `ok_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_prepare_exclusions(
     sc: *mut sift_abi::HostScope,
     span: CSiftScopeSpan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = sift_f2b_hook_sc_parts(sc.cast());
         sift_f2b_hook_gone_set_span(p, span);
@@ -469,7 +402,6 @@ pub unsafe fn sift_rs_f2b_prepare_exclusions(
         if !gs.any_dirty {
             sift_f2b_hook_gone_mark_clean(p);
             *ok_out = true;
-
             return Ok(());
         }
         if !gs.need_summary_excl || cache_covers_exclusions(p, span)? {
@@ -482,33 +414,33 @@ pub unsafe fn sift_rs_f2b_prepare_exclusions(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn sift_rs_f2b_gone_sink(
     p: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
     sink: &mut CSiftF2sSink,
 ) -> Result<i32, sift_host::SiftError> {
-    if !read_gone_state(p).gone_read {
-        let dv_ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, output, eb)
-        })?;
-        if dv_ok {
-            return Ok(SIFT_GONE_ROWS);
+    unsafe {
+        if !read_gone_state(p).gone_read {
+            let dv_ok = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, output, eb)
+            })?;
+            if dv_ok {
+                return Ok(SIFT_GONE_ROWS);
+            }
         }
+        sink.reset()?;
+        gone_cover(p, span)?;
+        if read_gone_state(p).gone_many {
+            return Ok(SIFT_GONE_ABORT as i32);
+        }
+        let gone = sift_f2b_hook_gone_rowset(p);
+        if !gone.is_null() {
+            sift_rs_f2b_rowset_sink(p, gone, scope_key, span, sink)?;
+        }
+        Ok(SIFT_GONE_ROWS)
     }
-    unsafe { sink.reset() }?;
-    gone_cover(p, span)?;
-    if read_gone_state(p).gone_many {
-        return Ok(SIFT_GONE_ABORT as i32);
-    }
-    let gone = unsafe { sift_f2b_hook_gone_rowset(p) };
-    if !gone.is_null() {
-        unsafe { sift_rs_f2b_rowset_sink(p, gone, scope_key, span, sink) }?;
-    }
-    Ok(SIFT_GONE_ROWS)
 }
-
 fn gone_one(
     p: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
@@ -516,13 +448,11 @@ fn gone_one(
     many: i32,
     out: *mut c_void,
 ) -> Result<i32, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cacheable = sift_f2b_hook_gone_cacheable(p);
         if cacheable {
             let mut what = 0i32;
             let mut hit = false;
-
             crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_get(
                 p, scope_key, span, out, &mut what, &mut hit,
             )?;
@@ -548,7 +478,6 @@ fn gone_one(
             } else {
                 ptr::null()
             };
-
             crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_put(
                 p, scope_key, span, put_ptr,
             )?;
@@ -556,11 +485,6 @@ fn gone_one(
         Ok(what)
     }
 }
-
-/// Replaces `sift_f2s_gone_span_cube` (`src/col/f2/scope/over_dv.c`).
-///
-/// # Safety
-/// `p`, `out`, `what_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_gone_span_cube(
     p: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
@@ -576,11 +500,6 @@ pub unsafe fn sift_rs_f2b_gone_span_cube(
     *what_out = what;
     Ok(())
 }
-
-/// Replaces `sift_f2s_gone_cube` (`src/col/f2/scope/over_dv.c`).
-///
-/// # Safety
-/// `arg`, `out`, `what_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_gone_cube(
     arg: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,

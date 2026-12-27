@@ -1,16 +1,8 @@
-//! Pure-Rust replacements for `sift_r3_dv_settle_part_try`, `sift_r3_dv_set_meta_try`,
-//! `dv_drop`, and `fold_prepare` in `src/col/f2/del/pg.c`, backed by safe
-//! `#![forbid(unsafe_code)]` `sift_f2_l0::delvec_algo`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_HAS_TIME0, SIFT_ZONE_NONE};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::delvec_algo::dv_dirty_zone_bounds;
-use sift_host::SiftError;
-
+use crate::f2::consts::SIFT_PART_DESC_DV_META;
 use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::consts::{
+    SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
+};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::granule::part::write_abi::CZone;
@@ -18,6 +10,7 @@ use crate::f2::storage::granule::part::{SEC_ZONES, part_ncols, part_ngranules};
 use crate::f2::storage::l0::delvec::dv_exports::{
     sift_r3_dv_extents_push, sift_r3_dv_settle, sift_r3_dv_write,
 };
+use crate::f2::storage::l0::delvec::pg::sift_r3_dv_settle_aux_try;
 use crate::f2::storage::l0::delvec::{
     CDvGranuleEntry, CDvHeaderData, CExtent, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED,
     dv_entries_off, sift_r3_dv_alloc_scratch_cx, sift_r3_dv_delete_release_cx,
@@ -28,18 +21,13 @@ use crate::f2::storage::part::base::format_abi::sift_r3_pf_manifest_new_gen_try;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::part::base::read::sift_r3_part_read_section;
 use crate::guard::opt_slice;
-
-use crate::f2::storage::abi::consts::{
-    SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
-};
-
-use crate::f2::consts::SIFT_PART_DESC_DV_META;
-
-use crate::f2::storage::l0::delvec::pg::sift_r3_dv_settle_aux_try;
-
-/// Clears all deletion-vector metadata fields on `SiftPartDesc` (`dv_drop`).
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_HAS_TIME0, SIFT_ZONE_NONE};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::delvec_algo::dv_dirty_zone_bounds;
+use sift_host::SiftError;
 pub(crate) unsafe fn dv_drop_desc(d: *mut CPartDesc) {
-    // SAFETY: `d` is a valid 312-byte `SiftPartDesc` pointer with verified field offsets.
     unsafe {
         let base = d.cast::<u8>();
         (*d).dv_blk = INVALID_BLOCK_NUMBER;
@@ -57,17 +45,14 @@ pub(crate) unsafe fn dv_drop_desc(d: *mut CPartDesc) {
         *base.add(248).cast::<i64>() = 0; // dv_time_max
     }
 }
-
 struct PinReleaseGuard(*mut c_void);
 impl Drop for PinReleaseGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            // SAFETY: releases uncached pin opened by `sift_r3_pin_open`.
             unsafe { sift_f2_pin_release(self.0) };
         }
     }
 }
-
 struct ScratchCxGuard {
     old: *mut sift_abi::HostMemCtx,
     scx: *mut sift_abi::HostMemCtx,
@@ -86,15 +71,12 @@ impl ScratchCxGuard {
 }
 impl Drop for ScratchCxGuard {
     fn drop(&mut self) {
-        // SAFETY: always restores `old` context and deletes `scx`.
         unsafe {
             let _ = sift_r3_mcxt_switch(self.old);
             sift_r3_dv_delete_release_cx(self.scx);
         }
     }
 }
-
-/// Pure-Rust replacement for `sift_r3_dv_settle_part_try`.
 pub(crate) unsafe fn dv_settle_part_impl(
     rel: *mut HostRel,
     part_id: u32,
@@ -103,7 +85,6 @@ pub(crate) unsafe fn dv_settle_part_impl(
     release: *mut *mut CExtent,
     nrelease: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut store = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
@@ -117,13 +98,10 @@ pub(crate) unsafe fn dv_settle_part_impl(
             return Err(err_from_buf(st1, &eb));
         }
         let _pin_guard = PinReleaseGuard(pin);
-
         let scratch = ScratchCxGuard::enter(c"sift dv settle", &mut eb)?;
-
         let mut dv = ptr::null();
         sift_r3_pin_dv(rel, pin, &mut dv)?;
-        let mut stripped = 0u64;
-        let mut settled = ptr::null_mut();
+        let (mut stripped, mut settled) = (0u64, ptr::null_mut());
         sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled)?;
         {
             let _ = sift_r3_mcxt_switch(scratch.old);
@@ -168,15 +146,12 @@ pub(crate) unsafe fn dv_settle_part_impl(
         Ok(())
     }
 }
-
-/// Pure-Rust replacement for `sift_r3_dv_set_meta_try`.
 pub(crate) unsafe fn sift_r3_dv_set_meta_try(
     rel: *mut HostRel,
     part_id: u32,
     h_ptr: *const CDvHeaderData,
     d: *mut CPartDesc,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut tcol: c_int = -1;
@@ -202,7 +177,6 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                 *base.add(176).cast::<i64>(),
             )
         };
-
         if ndirty == 0 || ndead == 0 {
             {
                 let base = d.cast::<u8>();

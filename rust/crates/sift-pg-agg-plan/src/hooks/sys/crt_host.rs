@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: sys crt host.
-
 crate::agg_plan_hooks! {
     sys_crt_host: SysCrtHostHooks;
     [unsafe extern "C" ] unsafe fn sift_mem_allocset_create_export(parent: *mut sift_abi::HostMemCtx, name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;

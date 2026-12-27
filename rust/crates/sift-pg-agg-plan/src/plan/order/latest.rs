@@ -1,26 +1,20 @@
-//! Direct Rust `LatestHost` for window cut, first_value distinct, and grouped top-K.
-
+use super::first_path::sgc_meta;
+use crate::hooks::{pg_bool, pg_children_iter, pg_i64, pg_op};
+use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY;
+use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::node::ca::{self, Request};
+use crate::plan::node::{
+    INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID, pg_lappend, pg_lappend_oid, pg_list_concat,
+    pg_list_copy, pg_list_len, pg_list_nth, rs_out,
+};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
-
 use sift_agg_vexpr::agg_root::order_row_bound;
 use sift_col_am::order_latest::{
     LatestHost, SIFT_CUT_DENSE, SIFT_CUT_NONE, SIFT_CUT_RANK, SIFT_CUT_ROWS,
     run_first_value_distinct, run_grouped_topk, run_topk_limit, run_window_cut,
 };
 use sift_host::SiftError;
-
-use crate::hooks::{pg_bool, pg_children_iter, pg_i64, pg_op};
-
-use super::first_path::sgc_meta;
-use crate::plan::consts::PG_CATALOG_NAMESPACE;
-use crate::plan::node::{
-    INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID, pg_lappend, pg_lappend_oid, pg_list_concat,
-    pg_list_copy, pg_list_len, pg_list_nth, rs_out,
-};
-
-use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY;
 const F_ROW_NUMBER: u32 = 3100;
 const F_RANK: u32 = 3101;
 const F_DENSE_RANK: u32 = 3102;
@@ -30,15 +24,10 @@ const LATEST_TAG_WINDOW_FUNC: u64 = 13;
 const LATEST_TAG_RTR: u64 = 15;
 const LATEST_TAG_JOIN_EXPR: u64 = 16;
 const LATEST_TAG_ROW_EXPR: u64 = 18;
-use crate::plan::consts::JOIN_INNER;
-use crate::plan::consts::RTE_SUBQUERY_WORD as RTE_SUBQUERY;
-
 use crate::abi::sift_types::CSiftAggKey;
-
+use crate::plan::consts::{JOIN_INNER, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
 /* ---- 2. src/agg/order/latest.c direct LatestHost implementation ---- */
-
 struct RsLatestHost;
-
 fn row_bound_res(qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
     if pg_op(9, qual, 0, 0)? != 4 {
         return Ok(None);
@@ -57,7 +46,6 @@ fn row_bound_res(qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
     if ns_a.oid2 != PG_CATALOG_NAMESPACE || ns_a.arg2.is_null() {
         return Ok(None);
     }
-    // SAFETY: `get_opname` returns a valid C string.
     let op_name = unsafe { CStr::from_ptr(ns_a.arg2.cast::<c_char>()) }
         .to_str()
         .unwrap_or("");
@@ -91,7 +79,6 @@ fn row_bound_res(qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
     let b = order_row_bound(op_name, swapped, n);
     Ok((b > 0).then_some((varattno, b)))
 }
-
 fn count_wf_res(node: u64) -> Result<i32, SiftError> {
     if node == 0 {
         return Ok(0);
@@ -111,7 +98,6 @@ fn count_wf_res(node: u64) -> Result<i32, SiftError> {
     }
     Ok(cnt)
 }
-
 fn field_count_res(expr: u64) -> Result<i32, SiftError> {
     if pg_op(9, expr, 0, 0)? != LATEST_TAG_ROW_EXPR {
         return Ok(1);
@@ -123,7 +109,6 @@ fn field_count_res(expr: u64) -> Result<i32, SiftError> {
     .run()?;
     Ok(pg_list_len(a.arg3.cast())? as i32)
 }
-
 fn make_var_or_te(
     varno: u32,
     attno: i32,
@@ -136,7 +121,6 @@ fn make_var_or_te(
     zero_sgref: bool,
 ) -> Result<*mut c_void, SiftError> {
     let mut a = ca::Entry::default();
-
     a.oid1 = varno;
     a.index1 = attno;
     a.oid2 = typid;
@@ -152,7 +136,6 @@ fn make_var_or_te(
     a.execute()?;
     Ok(a.arg3)
 }
-
 impl LatestHost for RsLatestHost {
     fn q_is_select_with_jointree(&mut self, q: u64) -> Result<bool, SiftError> {
         Ok((pg_op(21, q, 0, 9)? & 3) == 3)
@@ -355,12 +338,10 @@ impl LatestHost for RsLatestHost {
         let arr_t = pg_op(25, u64::from(et), 0, 6)? as u32;
         let part = pg_op(24, wc, 0, 0)? as usize as *mut c_void;
         let ord = pg_op(24, wc, 0, 1)? as usize as *mut c_void;
-
         let mut gtlist = ptr::null_mut();
         let mut gnames = ptr::null_mut();
         for i in 0..pg_list_len(part.cast())? {
             let mut ta = ca::GroupTarget::default();
-
             ta.flag1 = true;
             ta.arg0 = sub_ptr;
             ta.arg1 = pg_list_nth(part.cast(), i)?;
@@ -370,7 +351,6 @@ impl LatestHost for RsLatestHost {
             gnames = pg_lappend(gnames, ta.arg4)?.cast();
         }
         let mut arg_l = ca::GroupTarget::default();
-
         arg_l.flag2 = true;
         arg_l.arg1 = elem;
         arg_l.execute()?;
@@ -382,7 +362,6 @@ impl LatestHost for RsLatestHost {
             let sc = pg_op(4, o as usize as u64, 0, 0)? as usize as *mut c_void;
             ridx += 1;
             let mut ta = ca::GroupTarget::default();
-
             ta.flag1 = true;
             ta.flag2 = true;
             ta.arg0 = sub_ptr;
@@ -407,7 +386,6 @@ impl LatestHost for RsLatestHost {
         let aggref = ag.arg4;
         let arr_col = if cut_kind != SIFT_CUT_ROWS {
             let mut cm = ca::GroupTarget::default();
-
             cm.flag0 = true;
             cm.arg1 = aggref;
             cm.oid1 = cut_kind as u32;
@@ -416,7 +394,6 @@ impl LatestHost for RsLatestHost {
             aggref
         } else {
             let mut sr = ca::Subscript::default();
-
             sr.oid1 = arr_t;
             sr.oid2 = et;
             sr.oid3 = ec;
@@ -426,14 +403,12 @@ impl LatestHost for RsLatestHost {
             sr.arg2
         };
         let mut gq = ca::BuildGroupSubquery::default();
-
         gq.arg0 = sub_ptr;
         gq.arg1 = gtlist.cast();
         gq.arg2 = arr_col;
         gq.arg3 = part;
         gq.execute()?;
         let g_query = gq.arg4;
-
         let sub_tlist = pg_op(21, sub, 0, 1)? as usize as *const c_void;
         let mut top_tlist = ptr::null_mut();
         for i in 0..pg_list_len(sub_tlist.cast())? {
@@ -563,7 +538,6 @@ impl LatestHost for RsLatestHost {
             top_tlist = pg_lappend(top_tlist, new_te)?.cast();
         }
         let mut tq = ca::BuildUnnestProjection::default();
-
         tq.arg0 = g_query;
         tq.arg1 = gnames.cast();
         tq.arg2 = elem;
@@ -780,21 +754,12 @@ impl LatestHost for RsLatestHost {
         Ok(wa.arg2 as usize as u64)
     }
 }
-
-/// Rewrites top-K window cut query (`sift_agg_window_cut`).
 pub unsafe extern "C" fn sift_agg_window_cut(q: *mut c_void) -> bool {
     rs_out(|| run_window_cut(&mut RsLatestHost, q as usize as u64))
 }
-
-/// Rewrites `SELECT DISTINCT first_value(...)` into `DISTINCT ON` (`sift_agg_first_value_distinct`).
 pub unsafe extern "C" fn sift_agg_first_value_distinct(q: *mut c_void) -> bool {
     rs_out(|| run_first_value_distinct(&mut RsLatestHost, q as usize as u64))
 }
-
-/// Checks lateral subquery LIMIT K for grouped top-K (`sift_agg_topk_limit`).
-///
-/// # Safety
-/// `unique` may be null or a valid writable pointer.
 pub unsafe extern "C" fn sift_agg_topk_limit(s: *mut c_void, unique: *mut bool) -> i32 {
     rs_out(|| {
         let (k, u) = run_topk_limit(&mut RsLatestHost, s as usize as u64)?;
@@ -804,8 +769,6 @@ pub unsafe extern "C" fn sift_agg_topk_limit(s: *mut c_void, unique: *mut bool) 
         Ok(k)
     })
 }
-
-/// Builds grouped top-K query (`sift_agg_grouped_topk`).
 pub unsafe extern "C" fn sift_agg_grouped_topk(
     sub: *mut c_void,
     k: i32,

@@ -1,19 +1,10 @@
-//! Direct Rust implementations replacing `src/host_pg/agg_exec_sql.c`:
-//! - `sift_stats_rollup_miss`, `sift_stats_share`, `sift_stats_refusal`
-//! - `sift_rs_sql_stats_rows`, `sift_rs_sql_stats_reset`,
-//!   `sift_rs_sql_col_rollup_misses`, `sift_rs_sql_suggest_indexes`
-//! - `sift_rs_sql_approx_{trans,combine,serial,deserial,final}`
-//! - `sift_agg_agg_sketch`, `sift_agg_sketch_acc`, `sift_approx_vec_ok`
-
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-
 thread_local! {
     static LOCAL_REFUSED: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
     static LOCAL_LIMIT: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
 }
-
 fn bump_local(cell: &'static std::thread::LocalKey<RefCell<Vec<i64>>>, idx: c_int) {
     if idx < 0 {
         return;
@@ -27,41 +18,35 @@ fn bump_local(cell: &'static std::thread::LocalKey<RefCell<Vec<i64>>>, idx: c_in
         v[u] += 1;
     });
 }
-
 fn read_local(cell: &'static std::thread::LocalKey<RefCell<Vec<i64>>>, idx: usize) -> i64 {
     cell.with(|c| c.borrow().get(idx).copied().unwrap_or(0))
 }
-
-use sift_abi::agg::{SAGG_GEN_PG, SAGG_OSA};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::approx::approx_sketch_eligible;
-use sift_agg_vexpr::approx::approx_vec_eligible;
-use sift_agg_vexpr::approx::classify_approx_hash_kind;
-use sift_host::SiftError;
-
 use crate::abi::agg::CAggAcc;
+use crate::abi::core_args::{SiftCoreBArgs, cb_sql_stream};
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::c::sift_host_alloc;
+use crate::common::{
+    ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INSUFFICIENT_RES, ERRCODE_UNDEFINED_FUNC, pg_run,
+    pg_run_void,
+};
 use crate::host::sift_agg_refusal_row;
 use crate::host::{
     sift_rs_stats_miss_get, sift_rs_stats_misses_count, sift_rs_stats_misses_reset,
     sift_rs_stats_misses_sorted_order, sift_rs_stats_rollup_miss,
 };
+use sift_abi::agg::{SAGG_GEN_PG, SAGG_OSA};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_agg_vexpr::approx::{
+    approx_sketch_eligible, approx_vec_eligible, classify_approx_hash_kind,
+};
+use sift_host::SiftError;
 use sift_pg_core::sys::hll::SiftHll;
 use sift_pg_core::sys::hll::{
     sift_hll_add, sift_hll_check, sift_hll_estimate, sift_hll_hash_bytes, sift_hll_hash_i32,
     sift_hll_hash_i64, sift_hll_init, sift_hll_merge, sift_hll_merge_blob,
 };
-
-use crate::abi::core_args::{SiftCoreBArgs, cb_sql_stream};
-use crate::common::{
-    ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INSUFFICIENT_RES, ERRCODE_UNDEFINED_FUNC, pg_run,
-    pg_run_void,
-};
-
 const STATS_MISSES: usize = 256;
 use sift_pg_base::abi::consts::AGGGEN_INIT;
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum PipeSqlOp {
@@ -87,15 +72,6 @@ pub enum PipeSqlOp {
     ApproxVecInfo = 21,
     ApproxFcinfoArg = 22,
 }
-
-// ============================================================================
-// 1. Stats & rollup misses (`agg/stats.h` + SQL SRFs)
-// ============================================================================
-
-/// Records a session rollup/preagg miss (`sift_stats_rollup_miss`).
-///
-/// # Safety
-/// `slug` must be a valid NUL-terminated C string.
 pub unsafe fn sift_stats_rollup_miss(
     rel: u32,
     slug: *const c_char,
@@ -103,11 +79,8 @@ pub unsafe fn sift_stats_rollup_miss(
     scans: i64,
     units: i64,
 ) {
-    // SAFETY: forwards to `agg_root_ffi::sift_rs_stats_rollup_miss`.
     unsafe { sift_rs_stats_rollup_miss(rel, slug, fixable, scans, units) };
 }
-
-/// Adds `n` to shared server stat counter `s` (`sift_stats_share`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
     if n == 0 {
@@ -120,8 +93,6 @@ pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
     };
     let _ = cb_sql_stream(PipeSqlOp::StatsShare as u32, &mut a);
 }
-
-/// Records a planner refusal `(why, lim)` in local and shared counters (`sift_stats_refusal`).
 pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
     bump_local(&LOCAL_REFUSED, why);
     bump_local(&LOCAL_LIMIT, lim);
@@ -132,18 +103,12 @@ pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
     };
     let _ = cb_sql_stream(PipeSqlOp::StatsRefusal as u32, &mut a);
 }
-
-/// Runs `sift.stats()` / `sift.stats(local => bool)` SQL SRF (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `fcinfo` and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_stats_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
     local: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -153,7 +118,6 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                     ..SiftCoreBArgs::default()
                 };
                 cb_sql_stream(PipeSqlOp::StatsPrepare as u32, &mut prep)?;
-                // b0 = priv_ok, p0 = SharedStats* (or null), p1 = unavail_why cstr, i0/i1/u0 = counts
                 if !local && !prep.b0 {
                     return Err(SiftError::HostSqlState {
                 sqlstate: ERRCODE_INSUFFICIENT_PRIV,
@@ -176,7 +140,6 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                 let n_stats = prep.i0.max(0) as usize;
                 let n_refuse = prep.i1.max(0) as usize;
                 let n_lim = prep.u0 as usize;
-
                 for i in 0..n_stats {
                     let mut r = SiftCoreBArgs {
                         p0: tbl,
@@ -185,7 +148,6 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                         ..SiftCoreBArgs::default()
                     };
                     cb_sql_stream(PipeSqlOp::StatsReadStat as u32, &mut r)?;
-                    // p1 = stat_name[i], i1 = value
                     let mut put = SiftCoreBArgs {
                         p0: fcinfo.cast(),
                         p1: r.p1,
@@ -255,7 +217,6 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
         }
     }
 }
-
 fn put_stat_row(fcinfo: *mut c_void, label: &str, val: i64) -> Result<(), SiftError> {
     let c_label = std::ffi::CString::new(label).unwrap_or_default();
     let mut put = SiftCoreBArgs {
@@ -266,11 +227,6 @@ fn put_stat_row(fcinfo: *mut c_void, label: &str, val: i64) -> Result<(), SiftEr
     };
     cb_sql_stream(PipeSqlOp::StatsPutRow as u32, &mut put)
 }
-
-/// Resets local stats and rollup misses (`sift.stats_reset`, called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_stats_reset(err: *mut SiftErrBuf) -> SiftStatus {
     {
@@ -285,7 +241,6 @@ pub unsafe extern "C" fn sift_rs_sql_stats_reset(err: *mut SiftErrBuf) -> SiftSt
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
 struct MissRow {
     rel: u32,
     tbl: u32,
@@ -294,7 +249,6 @@ struct MissRow {
     scans: i64,
     units: i64,
 }
-
 fn fetch_miss_row(
     idx: c_int,
     slug: &mut [c_char],
@@ -312,7 +266,6 @@ fn fetch_miss_row(
         Some(buf) => (buf.as_mut_ptr(), buf.len()),
         None => (ptr::null_mut(), 0),
     };
-    // SAFETY: buffers are writable for their declared capacities.
     let ok = unsafe {
         sift_rs_stats_miss_get(
             idx,
@@ -330,11 +283,6 @@ fn fetch_miss_row(
     };
     ok.then_some(r)
 }
-
-/// Runs `sift.suggest_indexes()` SQL SRF (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `fcinfo` and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -374,17 +322,11 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
-/// Runs `sift.col_rollup_misses()` SQL SRF (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `fcinfo` and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -421,13 +363,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
         }
     }
 }
-
-// ============================================================================
-// 2. sift.approx_count_distinct SQL & planner/exec helpers
-// ============================================================================
-
 unsafe fn approx_new_hll(cx: *mut c_void) -> Result<*mut SiftHll, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let h = sift_host_alloc(
@@ -446,7 +382,6 @@ unsafe fn approx_new_hll(cx: *mut c_void) -> Result<*mut SiftHll, SiftError> {
         Ok(h)
     }
 }
-
 unsafe fn approx_hash_datum_rs(kind: c_int, ah: *mut c_void, d: u64) -> Result<u64, SiftError> {
     match kind {
         1 => Ok(sift_hll_hash_i32(i32::from(d as i16))),
@@ -458,7 +393,6 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: *mut c_void, d: u64) -> Result<u
                 ..SiftCoreBArgs::default()
             };
             cb_sql_stream(PipeSqlOp::ApproxDetoastText as u32, &mut a)?;
-            // p0 = VARDATA_ANY(t), u0 = VARSIZE_ANY_EXHDR(t)
             Ok(unsafe { sift_hll_hash_bytes(a.p0, a.u0 as c_int) })
         }
         5 => {
@@ -480,16 +414,12 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: *mut c_void, d: u64) -> Result<u
         }
     }
 }
-
-/// Hashes a native/text/uuid Datum for vectorized HLL folding (`cube_approx.rs`).
 pub fn approx_hash_simple_datum(typid: u32, d: u64) -> u64 {
     let kind = classify_approx_hash_kind(typid, true);
-    pg_run(0, || {
-        // SAFETY: `kind` is 1..=5 so `ah` is unused.
-        unsafe { approx_hash_datum_rs(kind, ptr::null_mut(), d) }
+    pg_run(0, || unsafe {
+        approx_hash_datum_rs(kind, ptr::null_mut(), d)
     })
 }
-
 fn approx_cxt_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, SiftError> {
     let mut cxt = SiftCoreBArgs {
         p0: fcinfo.cast(),
@@ -507,7 +437,6 @@ fn approx_cxt_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, Sif
     }
     Ok(cxt.p1)
 }
-
 fn fcinfo_arg_rs(fcinfo: *mut sift_abi::HostCallInfo, idx: i64) -> Result<(bool, u64), SiftError> {
     let mut a = SiftCoreBArgs {
         p0: fcinfo.cast(),
@@ -517,18 +446,12 @@ fn fcinfo_arg_rs(fcinfo: *mut sift_abi::HostCallInfo, idx: i64) -> Result<(bool,
     cb_sql_stream(PipeSqlOp::ApproxFcinfoArg as u32, &mut a)?;
     Ok((a.b0, a.u0))
 }
-
-/// Runs `sift_approx_trans` (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `fcinfo`, `out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_trans(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -581,11 +504,6 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
         }
     }
 }
-
-/// Runs `sift_approx_combine` (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `fcinfo`, `out`, `isnull_out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_combine(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -593,7 +511,6 @@ pub unsafe extern "C" fn sift_rs_sql_approx_combine(
     isnull_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -615,22 +532,15 @@ pub unsafe extern "C" fn sift_rs_sql_approx_combine(
                     v0 as usize as *mut SiftHll
                 };
                 let src = v1 as usize as *const SiftHll;
-
                 sift_hll_merge(dst, src);
                 *isnull_out = false;
                 *out = dst as usize as u64;
-
                 Ok(())
             };
             sift_pg_base::guard::run_ffi(err, _f)
         }
     }
 }
-
-/// Runs `sift_approx_serial` (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `fcinfo`, `out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_serial(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -644,25 +554,18 @@ pub unsafe extern "C" fn sift_rs_sql_approx_serial(
                 ..SiftCoreBArgs::default()
             };
             cb_sql_stream(PipeSqlOp::ApproxSerial as u32, &mut a)?;
-            // SAFETY: `out` is writable.
             unsafe { *out = a.u0 };
             Ok(())
         };
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
-/// Runs `sift_approx_deserial` (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `fcinfo`, `out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -690,40 +593,29 @@ pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
         }
     }
 }
-
-/// Runs `sift_approx_final` (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// `fcinfo`, `out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_final(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let (n0, v0) = fcinfo_arg_rs(fcinfo, 0)?;
-            let est = if n0 {
-                0
-            } else {
-                // SAFETY: non-null arg0 is a `SiftHll *`.
-                unsafe { sift_hll_estimate(v0 as usize as *mut SiftHll) }
+    unsafe {
+        {
+            let _f = || {
+                let (n0, v0) = fcinfo_arg_rs(fcinfo, 0)?;
+                let est = if n0 {
+                    0
+                } else {
+                    sift_hll_estimate(v0 as usize as *mut SiftHll)
+                };
+                *out = est;
+                Ok(())
             };
-            // SAFETY: `out` is writable.
-            unsafe { *out = est };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// Checks whether aggregate `a` in `spec` is an HLL sketch (`sift_agg_agg_sketch`).
-///
-/// # Safety
-/// `spec` and `a` must be valid.
 pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggCall) -> bool {
-    // SAFETY: `spec` and `a` are valid.
     unsafe {
         let call = &*a;
         if call.kind != SAGG_GEN_PG {
@@ -747,7 +639,6 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
                 ..SiftCoreBArgs::default()
             };
             cb_sql_stream(PipeSqlOp::SketchRefInfo as u32, &mut ra)?;
-            // i0 = nargs, u0 = flags (bit0=has_distinct, bit1=has_order, bit2=arg0_is_var, bit3=coll_ok, bit4=is_approx_fn)
             let f = ra.u0;
             ok = approx_sketch_eligible(
                 call.kind,
@@ -768,14 +659,8 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
         ok
     }
 }
-
-/// Initializes an `AggAcc` from a pre-aggregated HLL `blob` (`sift_agg_sketch_acc`).
-///
-/// # Safety
-/// `blob`, `cx`, and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut c_void, out: *mut CAggAcc) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let h = approx_new_hll(cx)?;
         sift_hll_merge_blob(h, blob);
@@ -788,21 +673,14 @@ pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut c_void, o
         Ok(())
     });
 }
-
-/// Checks whether a generic PG aggregate `ga` can use vectorized HLL folding (`sift_approx_vec_ok`).
-///
-/// # Safety
-/// `ga` must be a valid `AggGenAgg *`.
 pub unsafe extern "C" fn sift_approx_vec_ok(ga: *const c_void) -> bool {
     let mut ok = false;
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
         let mut info = SiftCoreBArgs {
             p0: ga.cast_mut(),
             ..SiftCoreBArgs::default()
         };
         cb_sql_stream(PipeSqlOp::ApproxVecInfo as u32, &mut info)?;
-        // i0 = nargs, u0 = typid, u1 = flags (bit0=is_approx_trans, bit1=sorted, bit2=arg0_varies, bit3=arg0_has_expr, bit4=coll_ok)
         let f = info.u1;
         ok = approx_vec_eligible(
             (f & 1) != 0,

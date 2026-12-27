@@ -1,5 +1,3 @@
-//! Columnar index AM connection, locking, options, predicates, relations, reloptions, and routing.
-
 pub mod conn;
 pub mod lock;
 pub mod options;

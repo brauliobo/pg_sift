@@ -1,32 +1,19 @@
-//! Thin C-ABI FFI shim for source folding, backed by `#![forbid(unsafe_code)]`
-//! `sift_col_am::src_fold`.
-
+use super::host_cb::{PgHost, PgOpCb};
+use crate::guard::opt_slice;
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::src_fold::{FoldRaiseKind, SrcFoldState, VEC_WORDS};
 use sift_host::SiftError;
-
-use super::host_cb::{PgHost, PgOpCb};
-use crate::guard::opt_slice;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
-
 pub fn sift_rs_srcfold_state_new() -> *mut c_void {
     Box::into_raw(Box::new(SrcFoldState::new())).cast::<c_void>()
 }
-
-/// # Safety
-/// `ptr` must be null or returned by [`sift_rs_srcfold_state_new`], freed at most once.
 pub unsafe fn sift_rs_srcfold_state_drop(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated via `Box::into_raw` in `sift_rs_srcfold_state_new`.
         let _ = unsafe { Box::from_raw(ptr.cast::<SrcFoldState>()) };
     }
 }
-
-/// # Safety
-/// `st` must be a valid [`SrcFoldState`] handle; output pointers writable when non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_srcfold_add_col(
     st: *mut c_void,
@@ -45,7 +32,6 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
     is_new_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let s =
@@ -65,46 +51,28 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
                 reads_vqual,
                 next_slot,
             )?;
-
             sift_pg_base::guard::write_opt(slot_out, slot);
             sift_pg_base::guard::write_opt(is_new_out, is_new);
-
             Ok(())
         };
         run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// `st` must be a valid [`SrcFoldState`] handle.
 pub unsafe fn sift_rs_srcfold_set_flags(st: *mut c_void, count_only: bool, has_bq: bool) {
-    // SAFETY: caller passes valid handle.
     if let Some(s) = unsafe { st.cast::<SrcFoldState>().as_mut() } {
         s.count_only = count_only;
         s.has_bq = has_bq;
     }
 }
-
-/// # Safety
-/// `st` must be a valid [`SrcFoldState`] handle.
 pub unsafe fn sift_rs_srcfold_any_gated(st: *const c_void) -> bool {
-    // SAFETY: caller passes valid handle.
     unsafe { st.cast::<SrcFoldState>().as_ref() }.is_some_and(SrcFoldState::any_gated)
 }
-
-/// # Safety
-/// `st` must be a valid [`SrcFoldState`] handle.
 pub unsafe fn sift_rs_srcfold_reset_seen(st: *mut c_void) {
-    // SAFETY: caller passes valid handle.
     if let Some(s) = unsafe { st.cast::<SrcFoldState>().as_mut() } {
         s.reset_seen();
     }
 }
-
-/// # Safety
-/// `st` must be valid; `stats` and `cur` must point to 10 `u64` elements.
 pub unsafe fn sift_rs_srcfold_merge_gran(st: *mut c_void, stats: *mut u64, cur: *const u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if let Some(s) = st.cast::<SrcFoldState>().as_mut() {
             let st_arr = &mut *(stats.cast::<[u64; 10]>());
@@ -113,35 +81,26 @@ pub unsafe fn sift_rs_srcfold_merge_gran(st: *mut c_void, stats: *mut u64, cur: 
         }
     }
 }
-
-/// # Safety
-/// `st` must be valid; out pointers writable when non-null.
 pub unsafe fn sift_rs_srcfold_get_raise(
     st: *const c_void,
     col_out: *mut c_int,
     tag_out: *mut u64,
 ) -> bool {
-    // SAFETY: caller passes valid handle.
-    let Some(s) = (unsafe { st.cast::<SrcFoldState>().as_ref() }) else {
-        return false;
-    };
-    // SAFETY: output pointers are valid stack pointers when non-null.
     unsafe {
-        if let Some(p) = col_out.as_mut() {
-            *p = s.raise_col;
+        let Some(s) = st.cast::<SrcFoldState>().as_ref() else {
+            return false;
+        };
+        {
+            if let Some(p) = col_out.as_mut() {
+                *p = s.raise_col;
+            }
+            if let Some(p) = tag_out.as_mut() {
+                *p = s.raise_tag;
+            }
         }
-        if let Some(p) = tag_out.as_mut() {
-            *p = s.raise_tag;
-        }
+        s.raising
     }
-    s.raising
 }
-
-/// Runs `take_raises` for one `FoldRaiseKind` across `ncols` columns.
-///
-/// # Safety
-/// `st`, `bs`, `raises` (`ncols` pointers), `tags` (`n_raw` entries), `gated_scratch` (`VEC_WORDS`)
-/// must be valid for the call.
 pub unsafe fn sift_rs_srcfold_take_raises(
     st: *mut c_void,
     bs: *mut CSiftBatchSel,
@@ -154,7 +113,6 @@ pub unsafe fn sift_rs_srcfold_take_raises(
     ctx: *mut c_void,
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, b) = (st.cast::<SrcFoldState>().as_mut(), bs.as_mut());
         let (Some(s), Some(b)) = (s, b) else {
@@ -198,11 +156,6 @@ pub unsafe fn sift_rs_srcfold_take_raises(
         Ok(())
     }
 }
-
-/// Copies decoded column vectors into `dst_vecs` and invokes `refuse_nan` callback for `!nan_ok` slots.
-///
-/// # Safety
-/// `st`, `dst_vecs`, and `src_vecs` must be valid for all slots in `st`.
 pub unsafe fn sift_rs_srcfold_load_vecs(
     st: *const c_void,
     dst_vecs: *mut CSiftVec,
@@ -210,7 +163,6 @@ pub unsafe fn sift_rs_srcfold_load_vecs(
     ctx: *mut c_void,
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = (st.cast::<SrcFoldState>().as_ref()).ok_or_else(|| SiftError::InvalidParam {
             msg: "null SrcFoldState".into(),
@@ -218,11 +170,9 @@ pub unsafe fn sift_rs_srcfold_load_vecs(
         let host = PgHost::new(ctx, cb);
         for c in &s.cols {
             let slot = c.slot as usize;
-
             let dst = dst_vecs.add(slot);
             *dst = *src_vecs.add(slot);
             (*dst).sel = core::ptr::null_mut();
-
             if !c.nan_ok {
                 let _ = host.call(2, slot as u64, 0, 0)?;
             }
@@ -230,29 +180,24 @@ pub unsafe fn sift_rs_srcfold_load_vecs(
         Ok(())
     }
 }
-
-/// Runs `init_batch_mask` directly on `CSiftBatchSel`.
-///
-/// # Safety
-/// `bs` must be valid; `src_mask` null or valid for `ceil(n_raw/64)` words.
 pub unsafe fn sift_rs_srcfold_begin_batch(
     bs: *mut CSiftBatchSel,
     src_mask: *const u64,
     n_raw: u16,
 ) -> u16 {
-    // SAFETY: caller passes valid `bs`.
-    let b = unsafe { &mut *bs };
-    let words = usize::from(n_raw).div_ceil(64).min(VEC_WORDS);
-    let sm = if src_mask.is_null() {
-        None
-    } else {
-        // SAFETY: non-null `src_mask` covers `words` words.
-        Some(unsafe { opt_slice(src_mask, words) })
-    };
-    b.n_raw = n_raw;
-    let active = SrcFoldState::init_batch_mask(&mut b.mask, sm, n_raw);
-    b.n_active = active;
-    b.all_active = active == n_raw;
-    b.has_sel = false;
-    active
+    unsafe {
+        let b = &mut *bs;
+        let words = usize::from(n_raw).div_ceil(64).min(VEC_WORDS);
+        let sm = if src_mask.is_null() {
+            None
+        } else {
+            Some(opt_slice(src_mask, words))
+        };
+        b.n_raw = n_raw;
+        let active = SrcFoldState::init_batch_mask(&mut b.mask, sm, n_raw);
+        b.n_active = active;
+        b.all_active = active == n_raw;
+        b.has_sel = false;
+        active
+    }
 }

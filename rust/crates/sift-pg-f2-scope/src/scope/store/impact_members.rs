@@ -1,19 +1,11 @@
-//! Live Rust FFI implementations replacing:
-//! - `src/col/f2/scope/impact.c`
-//! - `src/col/f2/scope/members.c`
-
+use super::{MAX_ALLOC_SIZE, host_palloc};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_pg_base::host_result;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CTREE_MAX_CHUNKS;
-
-use super::{MAX_ALLOC_SIZE, host_palloc};
-
-/// Exact C ABI layout of `ScopeKeyRangeChunk` (80 bytes).
+use sift_pg_base::host_result;
+use std::sync::atomic::{AtomicU64, Ordering};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeKeyRangeChunk {
@@ -34,16 +26,12 @@ pub struct CScopeKeyRangeChunk {
     pub cold_raw_len: u32,
     pub cold_crc: u32,
 }
-
-/// Exact C ABI layout of `SiftScopeDirty` (40 bytes; `key` at offset 0).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeDirty {
     pub key: i64,
     pub rest: [u8; 32],
 }
-
-/// Exact C ABI layout of `SiftScopeImpactPlan` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeImpactPlan {
@@ -64,8 +52,6 @@ pub struct CSiftScopeImpactPlan {
     pub total_chunks: u32,
     pub pad2: u32,
 }
-
-/// Exact C ABI layout of `SiftF2MemberRow` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2MemberRow {
@@ -73,11 +59,7 @@ pub struct CSiftF2MemberRow {
     pub group: u32,
     pub weight: u32,
 }
-
-/// Exact C ABI layout of `SiftScopeMembers` (24 bytes).
 pub use crate::f2::scope::exec::run::abi::CScopeMemberArrays;
-
-/// Exact C ABI layout of `SiftF2MemberRead` (192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2MemberRead {
@@ -96,10 +78,8 @@ pub struct CSiftF2MemberRead {
     pub key: i64,
 }
 const _: () = assert!(core::mem::size_of::<CSiftF2MemberRead>() == 192);
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 static MEMBER_PROBES: AtomicU64 = AtomicU64::new(0);
-
 use super::dj_rt::{
     sift_f2b_hook_impact_plan_run, sift_f2b_hook_ocr_key_chunks,
     sift_pg_key_members_run as sift_f2b_hook_key_members_exec,
@@ -110,16 +90,10 @@ use super::dj_rt::{
     sift_pg_spool_write_row as sift_f2b_hook_spool_write_row,
 };
 use super::pg_leaf::sift_f2b_hook_log_dirty_chunks;
-
-/// Replaces `sift_f2s_sorted_members` (`src/col/f2/scope/impact.c`).
-///
-/// # Safety
-/// `v` must point to `n` writable `i64` entries (or be null when `n == 0`).
 pub(crate) unsafe fn sift_f2s_sorted_members(v: *mut i64, n: u32) -> u32 {
     if n == 0 || v.is_null() {
         return 0;
     }
-    // SAFETY: `v` has `n` writable elements.
     let s = unsafe { slice::from_raw_parts_mut(v, n as usize) };
     s.sort_unstable();
     let mut dst = 0usize;
@@ -134,12 +108,6 @@ pub(crate) unsafe fn sift_f2s_sorted_members(v: *mut i64, n: u32) -> u32 {
     }
     dst as u32
 }
-
-/// Replaces `sift_f2s_mark_dirty_chunks` (`src/col/f2/scope/impact.c`).
-///
-/// # Safety
-/// `ocr` must be valid; `part_keys` or `edits` must provide `nkeys` entries;
-/// `chunk_dirty` (if non-null) must hold `ocr->hdr.nchunks` booleans.
 pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
     ocr: *const c_void,
     part_keys: *const i64,
@@ -148,11 +116,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
     chunk_dirty: *mut bool,
     est_bytes_out: *mut u64,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut total_chunks, mut nkey_chunks, mut kc_ptr, mut max_hi_ptr, mut chunks_ptr) =
             (0u16, 0u16, ptr::null(), ptr::null(), ptr::null());
-
         sift_f2b_hook_ocr_key_chunks(
             ocr.cast(),
             &mut total_chunks,
@@ -161,7 +127,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
             &mut max_hi_ptr,
             &mut chunks_ptr,
         );
-
         if nkey_chunks == 0 || nkeys == 0 {
             sift_f2b_hook_log_dirty_chunks(u32::from(total_chunks), 0, 0);
             return 0;
@@ -179,9 +144,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
                 (*edits.add(idx as usize)).key
             }
         };
-
-        let mut dirty = 0u32;
-        let mut visits = 0u32;
+        let (mut dirty, mut visits) = (0u32, 0u32);
         if (nkeys as usize) < nkc {
             let mut seen = [false; SIFT_SCOPE_CTREE_MAX_CHUNKS];
             let mut c_lo = 0usize;
@@ -190,8 +153,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
                     break;
                 }
                 let key = key_at(k);
-                let mut lo = c_lo;
-                let mut hi = nkc;
+                let (mut lo, mut hi) = (c_lo, nkc);
                 while lo < hi {
                     let mid = lo + (hi - lo) / 2;
                     visits += 1;
@@ -233,8 +195,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
             for &c_u16 in key_chunks {
                 let c = usize::from(c_u16);
                 let ch = &chunks[c];
-                let mut lo = 0u32;
-                let mut hi = nkeys;
+                let (mut lo, mut hi) = (0u32, nkeys);
                 visits += 1;
                 while lo < hi {
                     let mid = lo + (hi - lo) / 2;
@@ -259,11 +220,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_mark_dirty_chunks(
         dirty
     }
 }
-
-/// Replaces `sift_scope_am_plan_impact` (`src/col/f2/scope/impact.c`).
-///
-/// # Safety
-/// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     heap: *mut HostRel,
     base: *mut c_void,
@@ -273,18 +229,14 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     out: *mut CSiftScopeImpactPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: `sift_f2b_hook_impact_plan_run` runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, output, eb) }
+    let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, output, eb)
     })?;
     *ok_out = ok;
     Ok(())
 }
-
 /* ---- members.c ---- */
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-/// Testing helper backing `sift_test_scope_member_probes`.
 pub(crate) fn sift_rs_f2b_member_probes_get(reset: bool) -> i64 {
     if reset {
         MEMBER_PROBES.swap(0, Ordering::Relaxed) as i64
@@ -292,28 +244,20 @@ pub(crate) fn sift_rs_f2b_member_probes_get(reset: bool) -> i64 {
         MEMBER_PROBES.load(Ordering::Relaxed) as i64
     }
 }
-
 #[inline]
 fn member_key_at(keys: &[i64], i: usize) -> i64 {
     #[cfg(feature = "testing")]
     MEMBER_PROBES.fetch_add(1, Ordering::Relaxed);
     keys[i]
 }
-
-/// Replaces `sift_f2s_selected_key` (`src/col/f2/scope/members.c`).
-///
-/// # Safety
-/// `r` must be a valid `const SiftF2MemberRead *` with `nkeys >= 1`.
 pub(crate) unsafe fn sift_f2s_selected_key(r: *const CSiftF2MemberRead, key: i64) -> *const i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (keys_ptr, nkeys) = ((*r).keys, (*r).nkeys as usize);
         if keys_ptr.is_null() || nkeys == 0 {
             return ptr::null();
         }
         let keys = slice::from_raw_parts(keys_ptr, nkeys);
-        let mut lo = 0usize;
-        let mut hi = nkeys - 1;
+        let (mut lo, mut hi) = (0usize, nkeys - 1);
         let first = member_key_at(keys, 0) as u64;
         let offset = (key as u64).wrapping_sub(first);
         if (member_key_at(keys, hi) as u64).wrapping_sub(first) == hi as u64 {
@@ -338,18 +282,12 @@ pub(crate) unsafe fn sift_f2s_selected_key(r: *const CSiftF2MemberRead, key: i64
         }
     }
 }
-
-/// Replaces `sift_f2s_member_add` (`src/col/f2/scope/members.c`).
-///
-/// # Safety
-/// `r`, `key_ptr`, `ok_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_member_add(
     r_ptr: *mut CSiftF2MemberRead,
     member: i64,
     key_ptr: *const i64,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (r, key_val) = (&mut *r_ptr, *key_ptr);
         if r.last.weight > 0 && r.last.id == member {
@@ -388,17 +326,11 @@ pub(crate) unsafe fn sift_rs_f2b_member_add(
         Ok(())
     }
 }
-
-/// Finishes `SiftF2MemberRead` (called by `sift_f2s_key_members`).
-///
-/// # Safety
-/// `r_ptr` and `err` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_member_finish(
     r_ptr: *mut CSiftF2MemberRead,
     member_type: u32,
     groups: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *r_ptr;
         if r.total == 0 {
@@ -414,7 +346,6 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
         if r.total > r.limit || bytes > MAX_ALLOC_SIZE || over_mem {
             ptr::write_bytes(r.out, 0, groups as usize);
             (*r.out).n = r.total;
-
             return Ok(());
         }
         for i in 0..(groups as usize) {
@@ -448,11 +379,6 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
         Ok(())
     }
 }
-
-/// Replaces `sift_f2s_key_members` (`src/col/f2/scope/members.c`).
-///
-/// # Safety
-/// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_key_members(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -467,23 +393,20 @@ pub(crate) unsafe fn sift_rs_f2b_key_members(
     out: *mut CScopeMemberArrays,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    super::run_eb(err, |eb| {
-        // SAFETY: `sift_f2b_hook_key_members_exec` runs inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2b_hook_key_members_exec(
-                heap,
-                index,
-                summary,
-                ord,
-                snap,
-                km,
-                keys,
-                nkeys,
-                member_type,
-                by_key,
-                out,
-                eb,
-            )
-        }
+    super::run_eb(err, |eb| unsafe {
+        sift_f2b_hook_key_members_exec(
+            heap,
+            index,
+            summary,
+            ord,
+            snap,
+            km,
+            keys,
+            nkeys,
+            member_type,
+            by_key,
+            out,
+            eb,
+        )
     })
 }

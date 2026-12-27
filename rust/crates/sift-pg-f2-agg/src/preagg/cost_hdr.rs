@@ -1,29 +1,18 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_cost_hdr.c` (`col/f2/agg/preagg_cost_hdr.h`):
-//! Bounded O(1) sweep-resistant 2-queue (cold LIFO / hot LRU) cache for derived
-//! preagg ledger headers, cube stats, and family metadata.
-
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_cost_hdr_load_miss, sift_f2e_pg_cost_hdr_sample_family_meta,
 };
+use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
 use core::ffi::{c_int, c_void};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
 use std::sync::Mutex;
-
-use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
-
 const DERIVED_HDR_CACHE_SIZE: usize = 64;
-
 const HDR_Q_NONE: u8 = 0;
 const HDR_Q_COLD: u8 = 1;
 const HDR_Q_HOT: u8 = 2;
-
 use crate::consts::SIFT_PSYN_HAS_FAMILY_META;
-use sift_pg_f2_storage::consts::SIFT_PSYN_IS_GLOBAL;
-
 pub use sift_abi::ffi::CRelFileLocator;
-
-/// C-ABI layout of `PreaggCubeStatsCache`.
+use sift_pg_f2_storage::consts::SIFT_PSYN_IS_GLOBAL;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggCubeStatsCache {
@@ -36,7 +25,6 @@ pub struct CPreaggCubeStatsCache {
     pub sample_part_bytes: u64,
     pub valid: bool,
 }
-
 impl Default for CPreaggCubeStatsCache {
     fn default() -> Self {
         Self {
@@ -51,7 +39,6 @@ impl Default for CPreaggCubeStatsCache {
         }
     }
 }
-
 #[derive(Clone, Default)]
 struct CacheEntry {
     locator: CRelFileLocator,
@@ -69,20 +56,17 @@ struct CacheEntry {
     queue: u8,
     valid: bool,
 }
-
 #[derive(Copy, Clone)]
 struct Queue {
     head: i8,
     tail: i8,
 }
-
 struct HdrCache {
     entries: Vec<CacheEntry>,
     cold: Queue,
     hot: Queue,
     nused: usize,
 }
-
 impl HdrCache {
     fn new() -> Self {
         Self {
@@ -92,7 +76,6 @@ impl HdrCache {
             nused: 0,
         }
     }
-
     fn unlink(&mut self, slot: i8) {
         let su = slot as usize;
         let prev = self.entries[su].prev;
@@ -117,7 +100,6 @@ impl HdrCache {
         self.entries[su].next = -1;
         self.entries[su].queue = HDR_Q_NONE;
     }
-
     fn push_front(&mut self, qid: u8, slot: i8) {
         let su = slot as usize;
         let q = if qid == HDR_Q_COLD {
@@ -136,16 +118,8 @@ impl HdrCache {
         self.entries[su].queue = qid;
     }
 }
-
 static HDR_CACHE: Mutex<Option<HdrCache>> = Mutex::new(None);
-
 use sift_abi::HostRel;
-
-/// Looks up or loads the cached derived link header & sampled cube stats
-/// (`sift_agg_preagg_cached_header`), propagating host read/corruption errors.
-///
-/// # Safety
-/// `index`, `meta`, `out`, `stats_out`, and `hit_out` must be valid pointers; `syn` may be null.
 pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
     index: *mut HostRel,
     meta: *const c_void,
@@ -154,7 +128,6 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
     stats_out: &mut CPreaggCubeStatsCache,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let key = read_cost_hdr_key(index, meta);
         let CostHdrKey {
@@ -165,21 +138,17 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
             nlinks,
             link_gen,
         } = key;
-
         if find_matching_entry(&key, true, |e| {
             if e.header.len() != hdr_bytes {
                 return false;
             }
-
             core::ptr::copy_nonoverlapping(e.header.as_ptr(), out.cast::<u8>(), hdr_bytes);
             *stats_out = e.cube_stats;
             *hit_out = true;
-
             true
         }) {
             return Ok(());
         }
-
         let (hdr, fm, stats, syn_flags) = sift_pg_base::guard::host_out(
             (
                 vec![0u8; hdr_bytes],
@@ -191,11 +160,9 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
                 sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, hdr, stats, syn_flags, fm, eb)
             },
         )?;
-
         core::ptr::copy_nonoverlapping(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);
         *stats_out = stats;
         *hit_out = false;
-
         if let Ok(mut guard) = HDR_CACHE.lock() {
             let cache = guard.get_or_insert_with(HdrCache::new);
             let mut slot = -1i8;
@@ -244,7 +211,6 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
         Ok(())
     }
 }
-
 struct CostHdrKey {
     hdr_bytes: usize,
     fm_bytes: usize,
@@ -253,7 +219,6 @@ struct CostHdrKey {
     nlinks: u32,
     link_gen: u64,
 }
-
 unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdrKey {
     let rel = unsafe { leaf::primitives::RelationGetDescr::new(index.cast()).query() };
     let link = unsafe {
@@ -274,7 +239,6 @@ unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdr
         link_gen: link.u[2],
     }
 }
-
 fn find_matching_entry(
     key: &CostHdrKey,
     promote_hot: bool,
@@ -297,7 +261,6 @@ fn find_matching_entry(
     }
     hit
 }
-
 impl CostHdrKey {
     fn matches(&self, entry: &CacheEntry) -> bool {
         entry.valid
@@ -307,12 +270,6 @@ impl CostHdrKey {
             && entry.link_gen == self.link_gen
     }
 }
-
-/// Looks up or samples cached `SiftPreaggFamilyMeta` (`sift_agg_preagg_cached_family_meta`),
-/// propagating host read/corruption errors.
-///
-/// # Safety
-/// `index`, `meta`, `out`, and `has_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
     index: *mut HostRel,
     meta: *const c_void,
@@ -320,7 +277,6 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
     out: *mut c_void,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let key = read_cost_hdr_key(index, meta);
         let fm_bytes = key.fm_bytes;
@@ -336,7 +292,6 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
         }) {
             return Ok(());
         }
-
         let (fm, has) =
             sift_pg_base::guard::host_out((vec![0u8; fm_bytes], false), |(fm, has), eb| {
                 sift_f2e_pg_cost_hdr_sample_family_meta(index, meta, is_global, fm, has, eb)

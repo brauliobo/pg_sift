@@ -1,18 +1,12 @@
+use crate::scope::store::caches::{CProbeEnv, CSiftScopeSpan};
+use crate::scope::store::cfg::structs::{CColDef, CF2Store};
+use crate::scope::store::unnamed::CParBgPolicyEnv;
+use crate::shared::CSiftPartTailView;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent, CSiftManifestScopeRef};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::shared::CSiftPartTailView;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
-use crate::scope::store::caches::CProbeEnv;
-use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::cfg::structs::CColDef;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::unnamed::CParBgPolicyEnv;
-
 pub(crate) unsafe fn sift_pg_part_swap_read_page(
     part: *mut sift_pg_col::host::types::CSiftPart,
     rp: *mut c_void,
@@ -98,9 +92,7 @@ pub(crate) unsafe fn sift_pg_w5a_col_map_info(
         sift_pg_base::guard::write_opt(missing_null_out, a_u1 != 0);
     }
 }
-
 /* ---- Pure-Query Small Helpers (op 24 & 25 & 26-33) ---- */
-
 pub(crate) unsafe fn sift_pg_store_is_table(st: *const sift_pg_table::types::CSiftF2Store) -> bool {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_store_is_table(st.cast_mut()) != 0 }
 }
@@ -246,9 +238,7 @@ pub(crate) unsafe fn sift_pg_tail_blocks_from(ext: *const CSiftExtent, next: u32
         )
     }
 }
-
 /* ---- Close / Release / Env / Registration / Bridge Sync / Progress ---- */
-
 pub(crate) unsafe fn sift_pg_w4_table_close_nolock(heap: *mut HostRel) {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_table_close(heap.cast(), 0) };
 }
@@ -581,9 +571,7 @@ pub(crate) unsafe fn sift_pg_w6b_progress_set_parts_total(
         ) != 0
     };
 }
-
 /* ---- Throwing Part A Leaves (Errors, Gates, Callbacks, Mcxt, IO, Part/Manifest) ---- */
-
 pub(crate) unsafe fn sift_pg_seg_corrupt(
     rel: *mut HostRel,
     part_gen: u64,
@@ -722,7 +710,6 @@ pub(crate) unsafe fn sift_pg_f2_gate(kind: i32, err: *mut SiftErrBuf) -> SiftSta
         }
     }
 }
-
 pub(crate) unsafe fn sift_pg_call_sec_read_raw(
     f: *const c_void,
     arg: *mut c_void,

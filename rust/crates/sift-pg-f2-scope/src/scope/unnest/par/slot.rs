@@ -1,30 +1,19 @@
-//! Slot structures, string ownership, dict materialization, and slot allocation for parallel unnest.
-
+use crate::f2::scope::unnest::run::abi::*;
+use crate::host::sift_gather_width;
+use crate::shared::{CSiftF2ExtBatch, CSiftStrView, CSiftUnSlot, CSiftVec, SIFT_AGG_MAX_DERIVE};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{fmt, ptr};
-
+use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::f2::scope::unnest::run::abi::*;
-use crate::host::sift_gather_width;
-use crate::shared::CSiftF2ExtBatch;
-use crate::shared::CSiftStrView;
-use crate::shared::CSiftUnSlot;
-use crate::shared::CSiftVec;
-use crate::shared::SIFT_AGG_MAX_DERIVE;
-use sift_abi::agg::SVEC_DICT32;
-use sift_abi::agg::SVEC_STRVIEW;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(super) const SLOT_INLINE_BYTES: usize = 12;
 pub(super) const STRING_BLOCK: usize = 64 << 10;
 pub(super) const CHUNK_STR_BYTES: usize = 1 << 20;
 pub(super) const SIFT_UN_CHUNK_ELEMS: u32 = 8192;
 pub(super) const MAX_UNNEST_COLUMNS: usize = 16;
 pub(super) const MAX_UNNEST_ELEMENTS: usize = 16;
-
 #[derive(Copy, Clone, Debug)]
 pub struct UnParSlotKexpr {
     pub active: bool,
@@ -36,7 +25,6 @@ pub struct UnParSlotKexpr {
     pub typlen: i16,
     pub typbyval: bool,
 }
-
 impl Default for UnParSlotKexpr {
     fn default() -> Self {
         Self {
@@ -51,7 +39,6 @@ impl Default for UnParSlotKexpr {
         }
     }
 }
-
 /// Rust-owned `UnParSlot` with `#[repr(C)]` prefix `base: CSiftUnSlot` at offset 0.
 #[repr(C)]
 pub struct UnParSlotFull {
@@ -71,7 +58,6 @@ pub struct UnParSlotFull {
     pub drv_type: [u32; SIFT_AGG_MAX_DERIVE],
     pub kexpr: [UnParSlotKexpr; UN_STAR_MAX_DIMS],
 }
-
 #[derive(Debug)]
 pub(super) struct DictSnap {
     pub(super) src_dict: *const CSiftGranuleDict,
@@ -81,14 +67,12 @@ pub(super) struct DictSnap {
     pub(super) bytes: Vec<u8>,
     pub(super) c_dict: CSiftGranuleDict,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub(super) struct UnChunk {
     pub(super) first: u32,
     pub(super) end: u32,
     pub(super) mask: [u64; VEC_WORDS],
 }
-
 #[derive(Copy, Clone, Debug)]
 pub(super) struct UnCursor {
     pub(super) batch: *const CSiftF2ExtBatch,
@@ -99,7 +83,6 @@ pub(super) struct UnCursor {
     pub(super) elem: u32,
     pub(super) hit: bool,
 }
-
 impl Default for UnCursor {
     fn default() -> Self {
         Self {
@@ -113,14 +96,11 @@ impl Default for UnCursor {
         }
     }
 }
-
 impl fmt::Debug for UnParSlotFull {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("UnParSlotFull").finish_non_exhaustive()
     }
 }
-
-/// Copies element vector payload and sets `sl.base.elem[c]` (`dict_ptr` non-null => `SVEC_DICT32`).
 #[inline]
 pub(super) unsafe fn fill_slot_elem_vec(
     sl: &mut UnParSlotFull,
@@ -169,7 +149,6 @@ pub(super) fn bit_ptr(m: *const u64, i: u32) -> bool {
     }
     (unsafe { *m.add((i >> 6) as usize) } >> (i & 63)) & 1 != 0
 }
-
 #[inline]
 pub(super) fn string_bytes(v: &CSiftVec, row: u32) -> usize {
     if v.r#type != SVEC_STRVIEW || (!v.all_valid && !bit_ptr(v.valid, row)) {
@@ -178,7 +157,6 @@ pub(super) fn string_bytes(v: &CSiftVec, row: u32) -> usize {
     let len = unsafe { (*v.data.cast::<CSiftStrView>().add(row as usize)).len } as usize;
     if len > SLOT_INLINE_BYTES { len } else { 0 }
 }
-
 pub(super) unsafe fn own_strings(
     cx: *mut sift_abi::HostMemCtx,
     at: &mut *mut u8,
@@ -188,51 +166,49 @@ pub(super) unsafe fn own_strings(
     mask: *const u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if v.r#type != SVEC_STRVIEW {
-        return SiftStatus::Ok;
-    }
-    for i in 0..n {
-        if !bit_ptr(mask, i as u32) {
-            continue;
+    unsafe {
+        if v.r#type != SVEC_STRVIEW {
+            return SiftStatus::Ok;
         }
-        if !v.all_valid && !bit_ptr(v.valid, i as u32) {
-            continue;
-        }
-        let sv = unsafe { &mut *v.data.cast::<CSiftStrView>().add(i) };
-        if (sv.len as usize) <= SLOT_INLINE_BYTES {
-            continue;
-        }
-        let len = sv.len as usize;
-        if len > *left {
-            let alloc_sz = len.max(STRING_BLOCK);
-            let p = unsafe { u_pg_alloc(cx, ptr::null_mut(), 0, alloc_sz, 0, false, err) };
-            if p.is_null() {
-                return status_from_err(err);
+        for i in 0..n {
+            if !bit_ptr(mask, i as u32) || (!v.all_valid && !bit_ptr(v.valid, i as u32)) {
+                continue;
             }
-            *at = p.cast();
-            *left = alloc_sz;
+            let sv = &mut *v.data.cast::<CSiftStrView>().add(i);
+            if (sv.len as usize) <= SLOT_INLINE_BYTES {
+                continue;
+            }
+            let len = sv.len as usize;
+            if len > *left {
+                let alloc_sz = len.max(STRING_BLOCK);
+                let p = u_pg_alloc(cx, ptr::null_mut(), 0, alloc_sz, 0, false, err);
+                if p.is_null() {
+                    return status_from_err(err);
+                }
+                *at = p.cast();
+                *left = alloc_sz;
+            }
+            let bytes = sv.as_bytes();
+            ptr::copy_nonoverlapping(bytes.as_ptr(), *at, len);
+            *sv = make_str_view(*at, sv.len);
+            *at = (*at).add(len);
+            *left -= len;
         }
-        let bytes = unsafe { sv.as_bytes() };
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), *at, len) };
-        *sv = make_str_view(*at, sv.len);
-        *at = unsafe { (*at).add(len) };
-        *left -= len;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(super) fn slot_materialize_dict(sl: &mut UnParSlotFull) {
-    for c in 0..(sl.base.nel as usize) {
-        let v = &mut sl.base.elem[c];
-        if v.r#type != SVEC_DICT32 || v.dict.is_null() {
-            continue;
-        }
-        let d = unsafe { &*v.dict.cast::<CSiftGranuleDict>() };
-        let codes = v.data.cast::<u32>();
-        let out = sl.base.edata[c].cast::<CSiftStrView>();
-        for i in (0..(sl.base.nelems as usize)).rev() {
-            let ok = v.valid.is_null() || ((unsafe { *v.valid.add(i >> 6) } >> (i & 63)) & 1) != 0;
-            unsafe {
+    unsafe {
+        for c in 0..(sl.base.nel as usize) {
+            let v = &mut sl.base.elem[c];
+            if v.r#type != SVEC_DICT32 || v.dict.is_null() {
+                continue;
+            }
+            let d = &*v.dict.cast::<CSiftGranuleDict>();
+            let codes = v.data.cast::<u32>();
+            let out = sl.base.edata[c].cast::<CSiftStrView>();
+            for i in (0..(sl.base.nelems as usize)).rev() {
+                let ok = v.valid.is_null() || ((*v.valid.add(i >> 6) >> (i & 63)) & 1) != 0;
                 *out.add(i) = if !ok {
                     CSiftStrView::empty()
                 } else {
@@ -242,12 +218,11 @@ pub(super) fn slot_materialize_dict(sl: &mut UnParSlotFull) {
                     make_str_view(d.bytes.cast::<u8>().add(o0), (o1 - o0) as u32)
                 };
             }
+            v.r#type = SVEC_STRVIEW;
+            v.dict = ptr::null();
         }
-        v.r#type = SVEC_STRVIEW;
-        v.dict = ptr::null();
     }
 }
-
 pub(super) unsafe fn alloc_slot(
     cx: *mut sift_abi::HostMemCtx,
     ncols: usize,
@@ -256,7 +231,6 @@ pub(super) unsafe fn alloc_slot(
     types: &[u32; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS],
     err: *mut SiftErrBuf,
 ) -> Result<Box<UnParSlotFull>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sl: Box<UnParSlotFull> = Box::new(core::mem::zeroed());
         sl.base.ncols = ncols as c_int;

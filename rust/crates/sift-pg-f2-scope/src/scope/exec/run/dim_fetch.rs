@@ -1,12 +1,29 @@
-//! Complete Rust migration of `src/col/f2/agg/scope/pg_dim_fetch.c` and the
-//! aggregate/cube helpers of `src/col/f2/agg/scope/pg_dim_fetch_ext.c`:
-//! dim join preparation, active FK collection, `acc_datum`/`agg_datum`,
-//! `col_check`, `window_month_cube`, and `read_cube`.
-
+use super::abi::{
+    CSiftScopeDerivedDim, CSiftScopeDimExec, CSiftScopeDimExt, CSiftScopeDimGroupExec,
+    CSiftScopeFilterExec, CSiftScopeJoinExt, CSiftScopeJoinKeys, SCOPE_FCLAUSE_DIM_EQ_INT,
+    SCOPE_FCLAUSE_DIM_EQ_STR, SCOPE_FCLAUSE_DIM_TAG_MASK, SCOPE_FCLAUSE_DIST_NOTNULL, SDFLT_EQ_STR,
+    SIFT_SCOPE_DIM_EXT_MAX_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS, flat_need,
+};
+use super::time_member::dist_check;
+use crate::f2::cube::abi::SiftScopeL2RootC;
+use crate::f2::scope::common::{
+    Datum, Oid, ScopeAggAccC, check_interrupts, ci128_to_i128, scope_rec_size,
+};
+use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::host::agg_class_of_oid;
+use crate::host::fmix64 as c_fmix64;
+use crate::scope::exec::run::core::{dim_sets_prepare, sort_dedup_key_idx};
+use crate::scope::exec::run::pg::{
+    child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, f2s_pg_derived_init,
+    init_and_eval_expr, list_int_pair, list_len, list_nth, list_str, pg_alloc, scope_dict_find,
+    scope_dict_text, scope_key_cube, scope_view, scope_window_cube, scube_distinct,
+    scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
+};
+use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::agg::{
     SAGG_AVG, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN,
     SAGG_SUM,
@@ -23,86 +40,38 @@ use sift_f2_cube::shape::{
     SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP,
     scope_month_end, scope_month_first, scope_month_of,
 };
-
-use crate::f2::cube::abi::SiftScopeL2RootC;
-use crate::f2::scope::common::{
-    Datum, Oid, ScopeAggAccC, check_interrupts, ci128_to_i128, scope_rec_size,
-};
-use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
-use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::host::agg_class_of_oid;
-use crate::shared::CScopeSpec;
-use crate::shared::ExecCSiftAggCall as CSiftAggCall;
-use crate::shared::SiftScopeCubeAccC;
-
-use super::abi::{
-    CSiftScopeDerivedDim, CSiftScopeDimExec, CSiftScopeDimExt, CSiftScopeDimGroupExec,
-    CSiftScopeFilterExec, CSiftScopeJoinExt, CSiftScopeJoinKeys, SCOPE_FCLAUSE_DIM_EQ_INT,
-    SCOPE_FCLAUSE_DIM_EQ_STR, SCOPE_FCLAUSE_DIM_TAG_MASK, SCOPE_FCLAUSE_DIST_NOTNULL, SDFLT_EQ_STR,
-    SIFT_SCOPE_DIM_EXT_MAX_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS, flat_need,
-};
-use super::time_member::dist_check;
-use crate::scope::exec::run::core::dim_sets_prepare;
-use crate::scope::exec::run::core::sort_dedup_key_idx;
-use crate::scope::exec::run::pg::child_next;
-use crate::scope::exec::run::pg::child_rescan;
-use crate::scope::exec::run::pg::css_meta;
-use crate::scope::exec::run::pg::datum_copy;
-use crate::scope::exec::run::pg::f2s_pg_datum_op;
-use crate::scope::exec::run::pg::f2s_pg_derived_init;
-use crate::scope::exec::run::pg::init_and_eval_expr;
-use crate::scope::exec::run::pg::list_int_pair;
-use crate::scope::exec::run::pg::list_len;
-use crate::scope::exec::run::pg::list_nth;
-use crate::scope::exec::run::pg::list_str;
-use crate::scope::exec::run::pg::pg_alloc;
-use crate::scope::exec::run::pg::scope_dict_find;
-use crate::scope::exec::run::pg::scope_dict_text;
-use crate::scope::exec::run::pg::scope_key_cube;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::scope_window_cube;
-use crate::scope::exec::run::pg::scube_distinct;
-use crate::scope::exec::run::pg::scube_flatten_leaves;
-use crate::scope::exec::run::pg::scube_free;
-use crate::scope::exec::run::pg::scube_merge;
-use crate::scope::exec::run::pg::slot_col;
-use crate::scope::exec::run::pg::type_ops;
-
-use crate::host::fmix64 as c_fmix64;
-
-// ---- 1. Extended dim join preparation & active FK collection ----
-
 pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
-    if sp.nlookups > 0 {
-        return true;
-    }
-    if !sp.has_dim_usage {
-        return false;
-    }
-    if sp.map_each || sp.ndim_joins > 0 || sp.ngroup_dims > 1 || sp.nkey_rel_groups > 0 {
-        return true;
-    }
-    for s in 0..(sp.ngroup_dims.max(0) as usize) {
-        if unsafe { (*sp.dim_groups.add(s)).join } == -2 {
+    unsafe {
+        if sp.nlookups > 0 {
             return true;
         }
-    }
-    for a in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
-        if a.kind == SAGG_MIN
-            || a.kind == SAGG_MAX
-            || (a.fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0
-            || (1..=63).contains(&a.fclause)
-            || (a.kind != SAGG_COUNT_STAR
-                && (a.arg.typid == NUMERICOID
-                    || a.restype == NUMERICOID
-                    || agg_class_of_oid(a.restype) == SAGG_C_F64))
-        {
+        if !sp.has_dim_usage {
+            return false;
+        }
+        if sp.map_each || sp.ndim_joins > 0 || sp.ngroup_dims > 1 || sp.nkey_rel_groups > 0 {
             return true;
         }
+        for s in 0..(sp.ngroup_dims.max(0) as usize) {
+            if (*sp.dim_groups.add(s)).join == -2 {
+                return true;
+            }
+        }
+        for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
+            if a.kind == SAGG_MIN
+                || a.kind == SAGG_MAX
+                || (a.fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0
+                || (1..=63).contains(&a.fclause)
+                || (a.kind != SAGG_COUNT_STAR
+                    && (a.arg.typid == NUMERICOID
+                        || a.restype == NUMERICOID
+                        || agg_class_of_oid(a.restype) == SAGG_C_F64))
+            {
+                return true;
+            }
+        }
+        false
     }
-    false
 }
-
 unsafe fn prepare_one_dim_join(
     dps: *mut c_void,
     sp: &CScopeSpec,
@@ -113,7 +82,6 @@ unsafe fn prepare_one_dim_join(
     retry_active: bool,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let is_ext = ext.is_some();
         let max_keys = if is_ext {
@@ -130,7 +98,6 @@ unsafe fn prepare_one_dim_join(
         let n_out = if is_ext { dj.nout.max(0) as usize } else { 0 };
         let mut out_len = vec![0i16; n_out];
         let mut out_byval = vec![false; n_out];
-
         if is_ext {
             let natts = crate::scope::exec::run::pg::output_attrs(
                 dps,
@@ -146,7 +113,6 @@ unsafe fn prepare_one_dim_join(
                 child_rescan(dps, err)?;
             }
         }
-
         let mut keys: Vec<i64> = Vec::new();
         let mut vals: Vec<Datum> = Vec::new();
         let mut nulls: Vec<bool> = Vec::new();
@@ -158,7 +124,6 @@ unsafe fn prepare_one_dim_join(
             }
             _ => &[],
         };
-
         loop {
             check_interrupts(err)?;
             let sl = child_next(dps, err)?;
@@ -194,7 +159,6 @@ unsafe fn prepare_one_dim_join(
                 row_match[s].push(!fnull && fd != 0);
             }
         }
-
         let n = keys.len();
         let Some(ex) = ext else {
             let u = sort_dedup_i64(&mut keys);
@@ -206,7 +170,6 @@ unsafe fn prepare_one_dim_join(
             *nkeys_out = u as i32;
             return Ok(1);
         };
-
         let (sorted_keys, ord) = sort_dedup_key_idx(&keys);
         if sorted_keys.len() != n {
             return Ok(0);
@@ -226,7 +189,6 @@ unsafe fn prepare_one_dim_join(
                 while *je.pk_used.add(h as usize) != 0 && *je.pk_keys.add(h as usize) != keys[i] {
                     h = (h + 1) & mask;
                 }
-
                 *je.pk_used.add(h as usize) = 1;
                 *je.pk_keys.add(h as usize) = keys[i];
                 for c in 0..n_out {
@@ -247,7 +209,6 @@ unsafe fn prepare_one_dim_join(
                 }
                 let buf = pg_alloc(fk.len().max(1) * size_of::<i64>(), false, err)?.cast::<i64>();
                 sift_pg_base::guard::write_slice(buf, fk.as_ref());
-
                 *fkeys.add(s) = buf;
                 *fn_arr.add(s) = fk.len() as i32;
             }
@@ -263,7 +224,6 @@ unsafe fn prepare_one_dim_join(
         Ok(1)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dim_prepare_common(
     css: *mut sift_abi::PgCustomScanState,
@@ -276,7 +236,6 @@ pub unsafe fn dim_prepare_common(
     derived_cache: &mut *mut CSiftScopeDerivedDim,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cm = css_meta(css);
         let layout = super::abi::scope_input_layout(sp, cm.nps, cm.nexprs);
@@ -379,7 +338,6 @@ pub unsafe fn dim_prepare_common(
                 if tag == SCOPE_FCLAUSE_DIM_EQ_STR {
                     let (s_p, s_len) = list_str(sp.dim_strs, idx);
                     let code = scope_dict_find(sv.meta, s_p, s_len, err)?;
-
                     *ex.fclause_code.add(j) = if code >= 0 { code } else { -1 };
                     *ex.fclause_missing.add(j) = code < 0;
                 } else if tag == SCOPE_FCLAUSE_DIM_EQ_INT {
@@ -462,14 +420,12 @@ pub unsafe fn dim_prepare_common(
         Ok(1)
     }
 }
-
 pub unsafe fn collect_active_fks(
     sp: &CScopeSpec,
     cubes: &[SiftScopeCubeAccC],
     ext: &mut CSiftScopeDimExt,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for k in 0..(sp.ndim_joins.max(0) as usize) {
             let dim = (*sp.dim_joins.add(k)).dim;
@@ -482,8 +438,7 @@ pub unsafe fn collect_active_fks(
                 if cube.row_count == 0 {
                     continue;
                 }
-                let mut sd = ptr::null();
-                let mut nk = 0u32;
+                let (mut sd, mut nk) = (ptr::null(), 0u32);
                 let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
                 let mut slot = -1i32;
                 if sp.use_rollup >= 0 {
@@ -545,9 +500,6 @@ pub unsafe fn collect_active_fks(
         Ok(true)
     }
 }
-
-// ---- 2. Shared datum formatting (`acc_datum`, `agg_datum`, `dim_input_datum`) ----
-
 #[inline]
 unsafe fn num_op(
     op: i32,
@@ -566,7 +518,6 @@ unsafe fn num_op(
         Ok(out)
     }
 }
-
 #[inline]
 unsafe fn f8_to_datum(restype: Oid, v: f64, err: *mut SiftErrBuf) -> Result<Datum, SiftStatus> {
     if restype == FLOAT4OID {
@@ -575,8 +526,6 @@ unsafe fn f8_to_datum(restype: Oid, v: f64, err: *mut SiftErrBuf) -> Result<Datu
         Ok(v.to_bits() as Datum)
     }
 }
-
-/// Formats a `ScopeAggAccC` into a PG `Datum` (replaces `sift_scope_acc_datum`).
 pub unsafe fn scope_acc_datum(
     a: &CSiftAggCall,
     acc: &ScopeAggAccC,
@@ -584,7 +533,6 @@ pub unsafe fn scope_acc_datum(
     has_rows: bool,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !has_rows && a.kind == SAGG_SUM && (1..=63).contains(&a.fclause) {
             return Ok((0, true));
@@ -677,55 +625,53 @@ pub unsafe fn scope_acc_datum(
         ))
     }
 }
-
-/// Formats one aggregate datum directly from a `SiftScopeCubeAccC` (`sift_f2_scope_agg_datum`).
 pub unsafe fn scope_agg_datum(
     a: &CSiftAggCall,
     c: &SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool), SiftStatus> {
-    if a.kind == SAGG_COUNT_DISTINCT {
-        let d = if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL && c.shape.ndsets >= 2 {
-            1
-        } else {
-            0
-        };
-        let n = if c.row_count > 0 {
-            unsafe { scube_distinct(c, d) }
-        } else {
-            0
-        };
-        return Ok((n as Datum, false));
-    }
-    if a.kind == SAGG_COUNT_STAR && a.fclause == 0 {
-        return Ok((c.row_count as Datum, false));
-    }
-    let l = unsafe { &*c.leaf.add(a.arg.attno as usize) };
-    let nn = c.row_count.saturating_sub(l.nnull);
-    if a.fclause > 0 {
-        let mask = (a.fclause - 1) as u32;
-        let mut cnt = if (mask & 32) != 0 { l.nnull } else { 0 };
-        for b in 0..5 {
-            if ((mask >> b) & 1) != 0 {
-                cnt = cnt.wrapping_add(l.bin_n[b]);
-            }
+    unsafe {
+        if a.kind == SAGG_COUNT_DISTINCT {
+            let d = if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL && c.shape.ndsets >= 2 {
+                1
+            } else {
+                0
+            };
+            let n = if c.row_count > 0 {
+                scube_distinct(c, d)
+            } else {
+                0
+            };
+            return Ok((n as Datum, false));
         }
-        let isnull = a.kind == SAGG_SUM && c.row_count == 0;
-        return Ok((cnt as Datum, isnull));
+        if a.kind == SAGG_COUNT_STAR && a.fclause == 0 {
+            return Ok((c.row_count as Datum, false));
+        }
+        let l = &*c.leaf.add(a.arg.attno as usize);
+        let nn = c.row_count.saturating_sub(l.nnull);
+        if a.fclause > 0 {
+            let mask = (a.fclause - 1) as u32;
+            let mut cnt = if (mask & 32) != 0 { l.nnull } else { 0 };
+            for b in 0..5 {
+                if ((mask >> b) & 1) != 0 {
+                    cnt = cnt.wrapping_add(l.bin_n[b]);
+                }
+            }
+            let isnull = a.kind == SAGG_SUM && c.row_count == 0;
+            return Ok((cnt as Datum, isnull));
+        }
+        let acc = ScopeAggAccC {
+            cnt: nn,
+            sum: l.sum,
+            sum_f: l.sum_f,
+            min_bits: l.min,
+            max_bits: l.max,
+            last_eid: 0,
+        };
+        let stored_float = (l.zflags & SIFT_SLA_FLOAT) != 0;
+        scope_acc_datum(a, &acc, stored_float, c.row_count > 0, err)
     }
-    let acc = ScopeAggAccC {
-        cnt: nn,
-        sum: l.sum,
-        sum_f: l.sum_f,
-        min_bits: l.min,
-        max_bits: l.max,
-        last_eid: 0,
-    };
-    let stored_float = (l.zflags & SIFT_SLA_FLOAT) != 0;
-    unsafe { scope_acc_datum(a, &acc, stored_float, c.row_count > 0, err) }
 }
-
-/// Converts a stored dim key (`dict` or `int`/`bool`) into a PG `Datum`.
 pub unsafe fn dim_input_datum(
     sc: *const sift_abi::HostScope,
     dim: i32,
@@ -754,7 +700,6 @@ pub unsafe fn dim_input_datum(
     };
     Ok((d, false))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_col_check(
     sc: *mut sift_abi::HostScope,
@@ -769,28 +714,27 @@ pub unsafe fn scope_col_check(
     is_dist: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    *is_dist = false;
-    if c.row_count == 0 {
-        return Ok(true);
-    }
-    if a.kind == SAGG_COUNT_DISTINCT {
-        *is_dist = true;
-        return unsafe { dist_check(sc, sp, w, grain, month, a, c, dset1_meas, dval_out, err) };
-    }
-    if a.kind != SAGG_COUNT_STAR {
-        let l = unsafe { &*c.leaf.add(a.arg.attno as usize) };
-        if (l.zflags & SIFT_SLA_SKIP) != 0 {
-            return Ok(false);
+    unsafe {
+        *is_dist = false;
+        if c.row_count == 0 {
+            return Ok(true);
         }
-        if a.fclause > 0 && (l.zflags & SIFT_SLA_BINS) == 0 && l.nnull < c.row_count {
-            return Ok(false);
+        if a.kind == SAGG_COUNT_DISTINCT {
+            *is_dist = true;
+            return dist_check(sc, sp, w, grain, month, a, c, dset1_meas, dval_out, err);
         }
+        if a.kind != SAGG_COUNT_STAR {
+            let l = &*c.leaf.add(a.arg.attno as usize);
+            if (l.zflags & SIFT_SLA_SKIP) != 0 {
+                return Ok(false);
+            }
+            if a.fclause > 0 && (l.zflags & SIFT_SLA_BINS) == 0 && l.nnull < c.row_count {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
-
-// ---- 3. `window_month_cube` and `read_cube` ----
-
 pub unsafe fn window_month_cube(
     sc: *mut sift_abi::HostScope,
     key: i64,
@@ -801,14 +745,14 @@ pub unsafe fn window_month_cube(
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if w.ranged && !month_is_whole(w, month) {
-        let end = scope_month_end(month);
-        if w.hi_max && end == i64::MAX {
-            *inexact = true;
-            return Ok(false);
-        }
-        return unsafe {
-            scope_window_cube(
+    unsafe {
+        if w.ranged && !month_is_whole(w, month) {
+            let end = scope_month_end(month);
+            if w.hi_max && end == i64::MAX {
+                *inexact = true;
+                return Ok(false);
+            }
+            return scope_window_cube(
                 sc,
                 key,
                 &q,
@@ -816,16 +760,15 @@ pub unsafe fn window_month_cube(
                 w.hi.min(end),
                 out,
                 err,
-            )
-        };
+            );
+        }
+        q.month = month;
+        let mut exact = false;
+        let has = scope_key_cube(sc, key, &q, out, &mut exact, err)?;
+        *inexact |= !exact;
+        Ok(has)
     }
-    q.month = month;
-    let mut exact = false;
-    let has = unsafe { scope_key_cube(sc, key, &q, out, &mut exact, err)? };
-    *inexact |= !exact;
-    Ok(has)
 }
-
 pub unsafe fn read_cube(
     sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,

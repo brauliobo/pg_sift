@@ -1,28 +1,20 @@
-//! Live C-ABI cutover replacing `src/col/f2/preagg/engine.c` and
-//! `src/col/f2/preagg/v2_budget.c`, backed by `sift-f2-preagg`.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::HostRel;
-use sift_host::SiftError;
-
 use crate::f2::storage::preagg::soa::sift_preagg_soa_try_skip;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
-
 use crate::f2::storage::preagg::v2_read::ensure_granule_dir_impl;
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggPart, SIFT_PAG_WIRE_SOA, gran_wire_range, is_byte_dir, preagg_read_bytes,
 };
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostRel;
+use sift_host::SiftError;
 const OFF_RSPEC_BOUND_MASK: usize = 22;
 const OFF_RSPEC_MAX_STORED_WORK: usize = 792;
 const OFF_RSPEC_CELL_WORK: usize = 800;
 const OFF_RSPEC_SLICE_WLEN: usize = 816;
 const OFF_RSPEC_BUDGET_WORK: usize = 824;
 const OFF_RSPEC_BUDGET_ALL_BLOCKS: usize = 832;
-
 /// C-ABI mirror of `SiftPreaggSlot` in `src/col/f2/preagg/engine.c` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -30,10 +22,7 @@ pub struct CPreaggSlot {
     pub hash: u64,
     pub group: u64,
 }
-
 const _: () = assert!(size_of::<CPreaggSlot>() == 16);
-
-/// C-ABI layout of `SiftPreaggEngine` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggEngine {
@@ -44,16 +33,9 @@ pub struct CPreaggEngine {
     pub last_hash: u64,
     pub last_group: u64,
 }
-
 const _: () = assert!(size_of::<CPreaggEngine>() == 48);
-
 pub type KeyEqualFn = unsafe extern "C" fn(key: *const c_void, group: u64) -> bool;
 pub type GroupInitFn = unsafe extern "C" fn(key: *const c_void, group: u64);
-
-/// Pre-read stored-work budget check for `SEC_PREAGG` granules (replaces `v2_budget.c`).
-///
-/// # Safety
-/// `rel`, `pp`, `spec`, and `out_exceeded` must satisfy `sift_preagg_gran_exceeds_budget`.
 pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
     rel: *mut HostRel,
     pp: *const CPreaggPart,
@@ -62,7 +44,6 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
     spec: *const c_void,
     out_exceeded: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         out_exceeded.write(false);
         if spec.is_null() {
@@ -133,9 +114,7 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
                 preagg_read_bytes(rel, p, from, n as u64, peek.as_mut_ptr())?;
                 (peek.as_ptr(), n)
             };
-            let mut need = 0u32;
-            let mut pruned = false;
-            let mut exceeded = false;
+            let (mut need, mut pruned, mut exceeded) = (0u32, false, false);
             let ok = sift_preagg_soa_try_skip(
                 cd,
                 hdr_ptr,

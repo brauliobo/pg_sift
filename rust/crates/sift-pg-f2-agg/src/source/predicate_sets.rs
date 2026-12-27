@@ -1,7 +1,10 @@
+use crate::common::{
+    PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, host_realloc_ptr, slice_from_raw_mut_opt,
+    slice_from_raw_opt,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::HostMemCtx;
 use sift_f2_agg::pred_ext::{
     SIFT_ARR_TEXT, SIFT_ARRQ_LINEAR, arr_int_hash, arr_match_mark_seen, arr_match_next_gen,
@@ -10,33 +13,22 @@ use sift_f2_agg::pred_ext::{
     iin_table_nslots, iprefix_test,
 };
 pub use sift_f2_agg::pred_ext::{SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES};
-use sift_shred::has_high_byte;
-
-use crate::common::{
-    PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, host_realloc_ptr, slice_from_raw_mut_opt,
-    slice_from_raw_opt,
-};
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
-
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use sift_pg_base::pg::externs::sift_f2e_pg_totals_phase_visit;
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
+use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
+use sift_shred::has_high_byte;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 #[inline]
 fn arr_phase_visit(which: c_int) {
-    // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
     unsafe { sift_f2e_pg_totals_phase_visit(which) };
 }
-
 #[cfg(not(all(feature = "host-pg", feature = "testing")))]
 #[inline]
 fn arr_phase_visit(_which: c_int) {}
-
 const SIFT_ARR_BAD: i32 = -1;
 use crate::consts::ARRAY_END;
 const SIFT_ARR_VALUE: i32 = 2;
-
 /// C-ABI mirror of `SiftArrImg` (`src/col/arr_img.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -49,7 +41,6 @@ pub struct CSiftArrImg {
     pub nullmap: *const u8,
     pub kind: u32,
 }
-
 /// C-ABI mirror of `SiftArrQuery` (`src/col/api/source.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -65,15 +56,7 @@ pub struct CSiftArrQuery {
     pub seen: *mut u32,
     pub gen_id: u32,
 }
-
 pub use sift_pg_table::types::SiftIinSet;
-
-/// Evaluates `lower(s) = pat` (`exact_eq = true`) or `lower(s) LIKE pat || '%'` (`exact_eq = false`),
-/// where `pat[0..plen]` is already lowercase ASCII (`sift_f2_iprefix_test`).
-///
-/// # Safety
-/// `s` must be readable for `len` bytes when `len > 0`; `pat` must be readable for `plen` bytes
-/// when `plen > 0`.
 pub(crate) unsafe fn sift_f2_iprefix_test(
     s: *const c_char,
     len: u32,
@@ -82,7 +65,6 @@ pub(crate) unsafe fn sift_f2_iprefix_test(
     exact_eq: bool,
     has_ik: bool,
 ) -> u32 {
-    // SAFETY: caller guarantees `s` and `pat` cover `len` and `plen` bytes respectively.
     let (s_slice, pat_slice) = unsafe {
         (
             slice_from_raw_opt(s.cast::<u8>(), len as usize),
@@ -91,9 +73,7 @@ pub(crate) unsafe fn sift_f2_iprefix_test(
     };
     iprefix_test(s_slice, pat_slice, exact_eq, has_ik)
 }
-
 fn iin_set_has(set: &SiftIinSet, needle: &[u8]) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = set.n as usize;
         let (ptrs, lens, slots) = (
@@ -116,19 +96,15 @@ fn iin_set_has(set: &SiftIinSet, needle: &[u8]) -> bool {
         }
     }
 }
-
 unsafe fn iin_set_add(set: &mut SiftIinSet, ptr_bytes: *const u8, len: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = slice_from_raw_opt(ptr_bytes, len as usize);
         if iin_set_has(set, s) {
             return;
         }
         let idx = set.n as usize;
-
         *set.ptr.add(idx) = ptr_bytes;
         *set.len.add(idx) = len;
-
         if len < set.min_len {
             set.min_len = len;
         }
@@ -147,13 +123,7 @@ unsafe fn iin_set_add(set: &mut SiftIinSet, ptr_bytes: *const u8, len: u32) {
         }
     }
 }
-
-/// Allocates a `SiftIinSet` in memory context `cx` (or `CurrentMemoryContext` when null).
-///
-/// # Safety
-/// `cx` must be null or a valid host `MemoryContext`; `p` must be a valid `SiftColPred`.
 pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) -> *mut SiftIinSet {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let set_ptr = host_alloc_in(cx, size_of::<SiftIinSet>(), 8, true).cast::<SiftIinSet>();
         if set_ptr.is_null() || p.is_null() {
@@ -163,7 +133,6 @@ pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) 
         let nvals = pred.nvals.max(0) as usize;
         let n = nvals.max(1);
         set.min_len = u32::MAX;
-
         let vals = slice_from_raw_opt(pred.vals, nvals);
         for v in vals {
             if !v.isnull && v.len > 0 {
@@ -174,7 +143,6 @@ pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) 
                 }
             }
         }
-
         {
             set.ptr = host_alloc_in(cx, n * size_of::<*const u8>(), 8, false).cast::<*const u8>();
             set.len = host_alloc_in(cx, n * size_of::<u32>(), 4, false).cast::<u32>();
@@ -182,7 +150,6 @@ pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) 
         if set.ptr.is_null() || set.len.is_null() {
             return set_ptr;
         }
-
         let nslots = iin_table_nslots(pred.nvals);
         if nslots != 0 {
             set.nslots = nslots;
@@ -192,7 +159,6 @@ pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) 
                 set.nslots = 0;
             }
         }
-
         for v in vals {
             if v.isnull {
                 continue;
@@ -206,27 +172,15 @@ pub(crate) unsafe fn iin_set_new_in(cx: *mut HostMemCtx, p: *const SiftColPred) 
         set_ptr
     }
 }
-
-/// Builds a `SiftIinSet` in `CurrentMemoryContext` (`sift_f2_iin_set_new`).
-///
-/// # Safety
-/// `p` must be a valid `SiftColPred` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_iin_set_new(p: *const SiftColPred) -> *mut SiftIinSet {
-    // SAFETY: delegates to `iin_set_new_in` with `CurrentMemoryContext`.
     unsafe { iin_set_new_in(ptr::null_mut(), p) }
 }
-
-/// Frees a `SiftIinSet` and its internal arrays (`sift_f2_iin_set_free`).
-///
-/// # Safety
-/// `set` must be null or a live pointer returned by `sift_f2_iin_set_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
     if set.is_null() {
         return;
     }
-    // SAFETY: `set` is non-null and owned by the caller; sub-arrays came from `host_alloc_in`.
     unsafe {
         let s = &*set;
         host_free_ptr(s.ptr);
@@ -235,18 +189,12 @@ pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
         host_free_ptr(set);
     }
 }
-
-/// Tests one string against a compiled `SiftIinSet` (`sift_f2_iin_test`).
-///
-/// # Safety
-/// `set` must be valid; `s` must be readable for `len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_iin_test(
     set: *const SiftIinSet,
     s: *const c_char,
     len: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if set.is_null() {
             return SIFT_LIKE_NO;
@@ -263,12 +211,6 @@ pub unsafe extern "C" fn sift_f2_iin_test(
         if hit { SIFT_LIKE_YES } else { SIFT_LIKE_NO }
     }
 }
-
-/// Evaluates `lower(col) IN (...)` over a dictionary of `n` strings (`sift_f2_iin_dict`).
-///
-/// # Safety
-/// `p` must be valid; `off` holds `n + 1` entries when `n > 0`; `bytes` covers `off[n]` bytes;
-/// `yes` and `maybe` hold `n.div_ceil(64)` writable `u64` words.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_iin_dict(
     p: *const SiftColPred,
@@ -278,7 +220,6 @@ pub unsafe extern "C" fn sift_f2_iin_dict(
     yes: *mut u64,
     maybe: *mut u64,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nw = n.div_ceil(64) as usize;
         let (yes_sl, maybe_sl) = (
@@ -316,9 +257,7 @@ pub unsafe extern "C" fn sift_f2_iin_dict(
         found
     }
 }
-
 unsafe fn query_find(q: &CSiftArrQuery, p: *const u8, len: u32, v: i64) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = q.n as usize;
         let (ptrs, lens, ivals, slots, needle) = (
@@ -350,9 +289,7 @@ unsafe fn query_find(q: &CSiftArrQuery, p: *const u8, len: u32, v: i64) -> i32 {
         arr_query_probe(slots, h, eq_at)
     }
 }
-
 fn query_insert(q: &mut CSiftArrQuery, i: usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         arr_phase_visit(20);
         let h = if q.kind == SIFT_ARR_TEXT {
@@ -365,19 +302,16 @@ fn query_insert(q: &mut CSiftArrQuery, i: usize) {
         arr_query_insert(slots, h, i);
     }
 }
-
 unsafe fn alloc_or_realloc(old: *mut c_void, bytes: usize, align: usize) -> *mut c_void {
-    if old.is_null() {
-        // SAFETY: allocates in `CurrentMemoryContext`.
-        unsafe { host_alloc_in(ptr::null_mut(), bytes, align, false) }
-    } else {
-        // SAFETY: `old` came from host allocator.
-        unsafe { host_realloc_ptr(old, bytes) }
+    unsafe {
+        if old.is_null() {
+            host_alloc_in(ptr::null_mut(), bytes, align, false)
+        } else {
+            host_realloc_ptr(old, bytes)
+        }
     }
 }
-
 fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         arr_phase_visit(21);
         let Some(plan) = arr_query_grow_plan(q.kind, q.n, q.nslots, *remaining, PG_MAX_ALLOC_SIZE)
@@ -386,7 +320,6 @@ fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
         };
         *remaining = plan.new_remaining;
         let cap = plan.cap as usize;
-
         if q.kind == SIFT_ARR_TEXT {
             let (new_ptr, new_len) = (
                 alloc_or_realloc(q.ptr.cast(), cap * size_of::<*const u8>(), 8).cast::<*const u8>(),
@@ -404,7 +337,6 @@ fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
             }
             q.ival = new_ival;
         }
-
         if plan.slots != 0 {
             let table = host_alloc_in(
                 ptr::null_mut(),
@@ -426,11 +358,6 @@ fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
         true
     }
 }
-
-/// Inserts a deduplicated array element into `SiftArrQuery` (`sift_arr_query_add`).
-///
-/// # Safety
-/// `q` and `remaining` must be valid writable pointers; for text queries `p` must be valid for `len` bytes.
 pub unsafe fn sift_arr_query_add(
     q: *mut CSiftArrQuery,
     p: *const u8,
@@ -438,7 +365,6 @@ pub unsafe fn sift_arr_query_add(
     v: i64,
     remaining: *mut usize,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if q.is_null() || remaining.is_null() {
             return false;
@@ -453,7 +379,6 @@ pub unsafe fn sift_arr_query_add(
             }
         }
         let idx = qr.n as usize;
-
         if qr.kind == SIFT_ARR_TEXT {
             *qr.ptr.add(idx) = p;
             *qr.len.add(idx) = len;
@@ -463,25 +388,16 @@ pub unsafe fn sift_arr_query_add(
         if qr.nslots != 0 {
             query_insert(qr, idx);
         }
-
         qr.n += 1;
         true
     }
 }
-
-/// Tests whether stored array image `img[0..img_len]` overlaps (`contains = false`) or contains
-/// (`contains = true`) `q` (`sift_f2_arr_match`).
-///
-/// # Safety
-/// `q` must be valid (with `q.seen` of length `>= q.n` when `contains` is true and `q.n > 0`);
-/// `img` must be readable for `img_len` bytes.
 pub unsafe extern "C" fn sift_f2_arr_match(
     q: *mut CSiftArrQuery,
     img: *const u8,
     img_len: u32,
     contains: bool,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if q.is_null() {
             return SIFT_LIKE_MAYBE;
@@ -509,10 +425,7 @@ pub unsafe extern "C" fn sift_f2_arr_match(
         }
         let seen = slice_from_raw_mut_opt(qr.seen, qr.n as usize);
         let gen_id = arr_match_next_gen(&mut qr.gen_id, seen);
-        let mut hits = 0u32;
-        let mut elen = 0u32;
-        let mut ep = ptr::null();
-        let mut ev = 0i64;
+        let (mut hits, mut elen, mut ep, mut ev) = (0u32, 0u32, ptr::null(), 0i64);
         let step = loop {
             let st =
                 sift_arr_img_next(ptr::from_mut(&mut a).cast(), &mut ep, &mut elen, &mut ev) as i32;
@@ -527,10 +440,7 @@ pub unsafe extern "C" fn sift_f2_arr_match(
             if hit < 0 {
                 continue;
             }
-            if !contains {
-                return SIFT_LIKE_YES;
-            }
-            if arr_match_mark_seen(seen, gen_id, hit as usize, &mut hits, qr.n) {
+            if !contains || arr_match_mark_seen(seen, gen_id, hit as usize, &mut hits, qr.n) {
                 return SIFT_LIKE_YES;
             }
         };

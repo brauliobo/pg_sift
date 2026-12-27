@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanBridgeHooks;
-
 pub const PLAN_BRIDGE: PlanBridgeHooks = PlanBridgeHooks {
     #[cfg(feature = "host-pg")]
     root_pg_call: crate::agg::plan::bridge::ast::root_pg_call,

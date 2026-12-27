@@ -1,15 +1,3 @@
-//! `WriteHost` implementation for `PgCompact`.
-
-use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
-use sift_f2_compact::compact_exec::plan_write_outputs;
-use sift_f2_compact::sink::{InputSpan, SinkParams};
-use sift_f2_compact::write_outputs::{ParOutcome, WriteHost, WriteInputs};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{
     pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
 };
@@ -25,10 +13,16 @@ use crate::f2::storage::compact::runner::part_io::sift_compact_output_row_cap;
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void, sift_f2c_compact_visit};
 use crate::f2::storage::compact::sink::*;
 use crate::host::sift_mem_delete_release;
-
+use core::ffi::c_int;
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
+use sift_f2_compact::compact_exec::plan_write_outputs;
+use sift_f2_compact::sink::{InputSpan, SinkParams};
+use sift_f2_compact::write_outputs::{ParOutcome, WriteHost, WriteInputs};
+use sift_host::SiftError;
 impl WriteHost for PgCompact<'_> {
     fn inputs(&mut self) -> Result<WriteInputs, SiftError> {
-        // SAFETY: initializes `corr_buf` and plans input summary in pure Rust.
         unsafe {
             sift_f2c_compact_visit(36);
             *self.job.nout = 0;
@@ -99,12 +93,10 @@ impl WriteHost for PgCompact<'_> {
             })
         }
     }
-
     fn try_join(&mut self) -> Result<bool, SiftError> {
         let j: *const CompactJobState = self.job;
         let at_ptr = self.job.at.as_ptr();
         let horizon = unsafe { crate::f2::storage::abi::base::sift_f2d_xid_horizon_value((*j).hc) };
-        // SAFETY: attempts zero-copy part join under `pg_try`.
         unsafe {
             pg_try(move || {
                 let s = &*j;
@@ -135,9 +127,7 @@ impl WriteHost for PgCompact<'_> {
             })
         }
     }
-
     fn try_hybrid(&mut self) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let n = self.job.ngens.max(0) as usize;
             let mut deads = Vec::with_capacity(n);
@@ -174,7 +164,6 @@ impl WriteHost for PgCompact<'_> {
             let nrel = self.job.nrel;
             let out_pp = self.job.out;
             let nout_p = self.job.nout;
-
             pg_try(move || {
                 sift_compact_hybrid_write(
                     rel,
@@ -203,18 +192,14 @@ impl WriteHost for PgCompact<'_> {
             })
         }
     }
-
     fn parallel_suits(&mut self) -> Result<bool, SiftError> {
-        // SAFETY: checks sort order / disjointness / L2 dead eligibility.
         unsafe {
             Ok((*self.job.spec).nsort == 0
                 || sift_compact_hybrid_parts_disjoint(self.job.at.as_ptr(), self.job.ngens)
                 || (self.job.all_l2 && self.job.any_dead))
         }
     }
-
     fn try_parallel(&mut self) -> Result<ParOutcome, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let j: *const CompactJobState = self.job;
             let n = self.job.ngens.max(0) as usize;
@@ -256,9 +241,7 @@ impl WriteHost for PgCompact<'_> {
             })
         }
     }
-
     fn begin_sink(&mut self) -> Result<SinkParams, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let n = self.job.ngens.max(0) as usize;
             for i in 0..n {
@@ -340,11 +323,9 @@ impl WriteHost for PgCompact<'_> {
             })
         }
     }
-
     fn open_input(&mut self, input: usize) -> Result<InputSpan, SiftError> {
         self.job.open_part_of(input)?;
         let rel = self.job.rel;
-        // SAFETY: `input < ngens`.
         let c = unsafe { self.job.ins.add(input) };
         unsafe {
             if (*c).dir.is_null() {
@@ -362,17 +343,13 @@ impl WriteHost for PgCompact<'_> {
             })
         }
     }
-
     fn close_input(&mut self, input: usize) -> Result<(), SiftError> {
         if input as c_int != self.job.dominant {
-            // SAFETY: releases non-dominant input MemoryContext.
             unsafe { sift_mem_delete_release((*self.job.ins.add(input)).cx) };
         }
         Ok(())
     }
-
     fn end_sink(&mut self) -> Result<(), SiftError> {
-        // SAFETY: deletes granule, dominant, and adopted-dict MemoryContexts.
         unsafe {
             sift_f2d_mcxt_delete(self.job.granule_cx);
             if self.job.dominant >= 0 {
@@ -384,7 +361,6 @@ impl WriteHost for PgCompact<'_> {
         }
         Ok(())
     }
-
     fn granules_preserved(&self) -> bool {
         self.job.granules_preserved
     }

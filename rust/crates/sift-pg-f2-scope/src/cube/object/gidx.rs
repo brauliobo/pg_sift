@@ -1,9 +1,4 @@
 use super::*;
-
-/// FFI entrypoint for `sift_scope_gidx_part`.
-///
-/// # Safety
-/// `m`, `part_gen`, `granule_id`, and `found_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_gidx_part(
     m: *const SiftScopeMetaC,
     gidx: u32,
@@ -12,7 +7,6 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         if is_native_v3(mr) {
@@ -25,8 +19,7 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
                 err,
             );
         }
-        let mut lo = 0u32;
-        let mut hi = mr.hdr.nparts;
+        let (mut lo, mut hi) = (0u32, mr.hdr.nparts);
         let mut entry = SiftScopePartMapEntryC::default();
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
@@ -52,19 +45,12 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
             *found_out = false;
             return SiftStatus::Ok;
         }
-
         *part_gen = part.part_gen;
         *granule_id = gidx - part.base_granule_idx;
         *found_out = true;
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_node_refs`.
-///
-/// # Safety
-/// `m`, `n`, `out`, and `n_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_node_refs(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
@@ -72,7 +58,6 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, nr) = (&*m, &*n);
         let mut ref_off = 0u64;
@@ -102,7 +87,6 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
             if prev < 0 || prev > i64::from(u32::MAX) {
                 c.bad = true;
             }
-
             *out.add(i as usize) = SiftScopeGranRefC {
                 global_granule_idx: prev as u32,
                 slice_id: slice,
@@ -120,7 +104,6 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn find_overlay_root(
     mr: &SiftScopeMetaC,
     scope_key: i64,
@@ -131,7 +114,6 @@ pub(super) unsafe fn find_overlay_root(
         return Ok(None);
     }
     let mut ov = ptr::null();
-    // SAFETY: checks delta overlay for `scope_key`.
     crate::check_status(unsafe {
         sift_rs_f2a_scope_l2_find_ord(
             mr.delta_overlay,
@@ -144,7 +126,6 @@ pub(super) unsafe fn find_overlay_root(
     })?;
     Ok((!ov.is_null()).then_some(ov))
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn read_month_cube_from(
     m: *const SiftScopeMetaC,
@@ -158,7 +139,6 @@ unsafe fn read_month_cube_from(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = SiftScopeMonthCellC::default();
         match month_cell(sec, dir_off, nmonths, month, &mut c, err) {
@@ -180,11 +160,6 @@ unsafe fn read_month_cube_from(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_key_refs`.
-///
-/// # Safety
-/// `m`, `r`, and `n_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_key_refs(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -192,7 +167,6 @@ pub unsafe fn sift_rs_f2a_scope_key_refs(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, rr) = (&*m, &*r);
         let mut dr = SiftScopeL2RootC::default();
@@ -234,31 +208,21 @@ pub unsafe fn sift_rs_f2a_scope_key_refs(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_bloom_blocks`.
 pub fn sift_bloom_blocks(members: u32) -> u32 {
     ((members.wrapping_mul(10).wrapping_add(255)) / 256).max(1)
 }
-
-/// C-ABI export for `sift_bloom_add`.
-///
-/// # Safety
-/// `bits` must point to at least `nblocks * 32` writable bytes aligned to 4.
 pub unsafe fn sift_bloom_add(bits: *mut c_char, nblocks: u32, member: i64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = sift_f2a_member_hash(member);
         let blk_off = ((h >> 32) % u64::from(nblocks)) * 32;
         let blk = bits.add(blk_off as usize).cast::<u32>();
         for (i, &salt) in BLOOM_SALT.iter().enumerate() {
             let bit = 1u32 << (((h as u32).wrapping_mul(salt)) >> 27);
-
             let cur = ptr::read_unaligned(blk.add(i));
             ptr::write_unaligned(blk.add(i), cur | bit);
         }
     }
 }
-
 fn bloom_block_has(block: &[u8; 32], h: u64) -> bool {
     for (i, &salt) in BLOOM_SALT.iter().enumerate() {
         let word = u32::from_ne_bytes([
@@ -273,7 +237,6 @@ fn bloom_block_has(block: &[u8; 32], h: u64) -> bool {
     }
     true
 }
-
 unsafe fn sorted_list_has(
     s: &SiftScopeSectionC,
     off: u64,
@@ -285,7 +248,6 @@ unsafe fn sorted_list_has(
     while lo < n {
         let mid = lo + (n - lo) / 2;
         let mut v = 0i64;
-        // SAFETY: reads sorted int64 entry.
         crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 ptr::from_ref(s),
@@ -306,11 +268,6 @@ unsafe fn sorted_list_has(
     }
     Ok(false)
 }
-
-/// FFI entrypoint for `sift_scope_node_has_member`.
-///
-/// # Safety
-/// `m`, `n`, and `has_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_node_has_member(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
@@ -318,7 +275,6 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, nr) = (&*m, &*n);
         if member < nr.member_lo || member > nr.member_hi {
@@ -373,11 +329,6 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_node_hits_any`.
-///
-/// # Safety
-/// `m`, `n`, `sorted` (for `nm`), and `hit_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_node_hits_any(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
@@ -386,7 +337,6 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nr = &*n;
         if nm == 0 {
@@ -398,8 +348,7 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
             *hit_out = false;
             return SiftStatus::Ok;
         }
-        let mut lo = 0usize;
-        let mut hi = vals.len();
+        let (mut lo, mut hi) = (0usize, vals.len());
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             if vals[mid] < nr.member_lo {
@@ -427,7 +376,6 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
         SiftStatus::Ok
     }
 }
-
 unsafe fn month_cell(
     s: &SiftScopeSectionC,
     off: u64,
@@ -436,11 +384,9 @@ unsafe fn month_cell(
     cell: &mut SiftScopeMonthCellC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut lo = 0u32;
-    let mut hi = nmonths;
+    let (mut lo, mut hi) = (0u32, nmonths);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        // SAFETY: reads month cell.
         crate::check_status(unsafe {
             sift_f2a_bytes_read(
                 ptr::from_ref(s),
@@ -461,11 +407,6 @@ unsafe fn month_cell(
     }
     Ok(false)
 }
-
-/// FFI entrypoint for `sift_scope_key_cube_mask_stored`.
-///
-/// # Safety
-/// `m`, `r`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -475,7 +416,6 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, rr) = (&*m, &*r);
         let mut dr = SiftScopeL2RootC::default();
@@ -535,7 +475,6 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
                 err,
             );
         }
-
         read_month_cube_from(
             m,
             &mr.l2,
@@ -550,11 +489,6 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_key_cube`.
-///
-/// # Safety
-/// `m`, `r`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_key_cube(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -563,14 +497,8 @@ pub unsafe fn sift_rs_f2a_scope_key_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls fitted `sift_scope_key_cube_mask`.
     unsafe { sift_f2a_scope_key_cube_mask(m, r, month, need_all(), out, ok_out, err) }
 }
-
-/// FFI entrypoint for `sift_scope_node_cube_needs_stored`.
-///
-/// # Safety
-/// `m`, `n`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
@@ -581,7 +509,6 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, nr) = (&*m, &*n);
         let mut l1b = 0u64;
@@ -620,8 +547,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             let mut days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
             sift_sday_init(days.as_mut_ptr());
             let mut days = days.assume_init();
-            let mut owned = ptr::null_mut();
-            let mut dbytes = ptr::null();
+            let (mut owned, mut dbytes) = (ptr::null_mut(), ptr::null());
             let st = sift_f2a_bytes_view(
                 ptr::from_ref(&mr.l1),
                 base + u64::from(nr.day_off),
@@ -658,7 +584,6 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 if ent.month_id == month {
                     *out = ent.cube;
                     ptr::write_bytes(&mut ent.cube, 0, 1);
-
                     found = true;
                     break;
                 }
@@ -667,7 +592,6 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             *ok_out = found;
             return SiftStatus::Ok;
         }
-
         read_month_cube_from(
             m,
             &mr.l1,

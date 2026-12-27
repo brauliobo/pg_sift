@@ -1,6 +1,3 @@
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
 use crate::leaf::pg_req::rd_off;
 use crate::scan::fetch_part::{
     sift_r3_rs_ambeginscan, sift_r3_rs_amendscan, sift_r3_rs_amgetbitmap, sift_r3_rs_amrescan,
@@ -25,21 +22,20 @@ use crate::source::store_ops_prefetch::{
     sift_r3_rs_store_prefetch_advance, sift_r3_rs_store_prefetch_close,
     sift_r3_rs_store_prefetch_morsel, sift_r3_rs_store_prefetch_window,
 };
-use crate::source::store_schema::sift_r3_rs_ops_leaf_holds;
-use crate::source::store_schema::sift_r3_rs_ops_sorted_by;
+use crate::source::store_schema::{sift_r3_rs_ops_leaf_holds, sift_r3_rs_ops_sorted_by};
 use crate::source::table_arms::{
     sift_r3_rs_agg_fold_batch_scored, sift_r3_rs_agg_fold_begin, sift_r3_rs_agg_fold_end,
     sift_r3_rs_agg_scan_table,
 };
+use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-
 /* ---- AM / scan_fetch_part / scan_ord_stream / agg_qual_dim ---- */
-
 pub unsafe extern "C" fn sift_f2_ambeginscan(
     index: *mut sift_abi::HostRel,
     nkeys: c_int,
@@ -53,7 +49,6 @@ pub unsafe extern "C" fn sift_f2_ambeginscan(
     }
     r
 }
-
 pub unsafe extern "C" fn sift_f2_amrescan(
     scan: *mut c_void,
     scankey: *mut c_void,
@@ -67,7 +62,6 @@ pub unsafe extern "C" fn sift_f2_amrescan(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_sink(
     scan: *mut sift_abi::HostF2Scan,
@@ -82,7 +76,6 @@ pub unsafe extern "C" fn sift_f2_scan_sink(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_f2_scan_sink_maybe(
     scan: *mut sift_abi::HostF2Scan,
     sink: *const c_void,
@@ -96,7 +89,6 @@ pub unsafe extern "C" fn sift_f2_scan_sink_maybe(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_f2_amgetbitmap(
     scan: *mut sift_abi::HostF2Scan,
     tbm: *mut c_void,
@@ -109,11 +101,9 @@ pub unsafe extern "C" fn sift_f2_amgetbitmap(
     }
     r
 }
-
 pub unsafe extern "C" fn sift_f2_amendscan(scan: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_amendscan(scan, eb)) };
 }
-
 pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
     ctx: *mut c_void,
     leaf: c_int,
@@ -128,7 +118,6 @@ pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
     }
     r
 }
-
 pub unsafe extern "C" fn sift_f2_deferred_load_elems(
     ctx: *mut c_void,
     leaf: c_int,
@@ -141,7 +130,6 @@ pub unsafe extern "C" fn sift_f2_deferred_load_elems(
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_prefetch_window(
     rel: *mut sift_abi::HostRel,
@@ -183,7 +171,6 @@ pub unsafe extern "C" fn sift_f2_prefetch_window(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_f2_part_dicts_answer(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,
@@ -200,7 +187,6 @@ pub unsafe extern "C" fn sift_f2_part_dicts_answer(
     }
     r
 }
-
 pub unsafe extern "C" fn sift_f2_zones_answer(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,
@@ -218,32 +204,30 @@ pub unsafe extern "C" fn sift_f2_zones_answer(
     }
     r
 }
-
 pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, dir: c_int) -> bool {
-    let s: *mut c_void = unsafe { rd_off(scan, 56) };
-    let mut r = false;
     unsafe {
+        let s: *mut c_void = rd_off(scan, 56);
+        let mut r = false;
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_rs_f2_ord_gettuple(scan, s, dir, &mut r, eb)
         });
+        r
     }
-    r
 }
-
 pub unsafe extern "C" fn sift_f2_ord_markpos(scan: *mut c_void) {
-    let s: *mut c_void = unsafe { rd_off(scan, 56) };
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_ord_markpos(s, eb)) };
-}
-
-pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
-    let s: *mut c_void = unsafe { rd_off(scan, 56) };
     unsafe {
+        let s: *mut c_void = rd_off(scan, 56);
+        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_ord_markpos(s, eb));
+    }
+}
+pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
+    unsafe {
+        let s: *mut c_void = rd_off(scan, 56);
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_rs_f2_ord_restrpos(scan, s, eb)
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_sort_put(
     s: *mut c_void,
@@ -259,9 +243,7 @@ pub unsafe extern "C" fn sift_f2_scan_sort_put(
         });
     }
 }
-
 /* ---- agg_table_arms / agg_scan_arms / scan_frontier / store_ops_prefetch ---- */
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_agg_scan_table(
     sp: *const c_void,
@@ -295,7 +277,6 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_table(
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
     sp: *const c_void,
@@ -315,7 +296,6 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
     }
     f
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
     s: *mut c_void,
@@ -334,11 +314,9 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
         });
     }
 }
-
 pub(crate) unsafe extern "C" fn sift_agg_fold_end(s: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_fold_end(s, eb)) };
 }
-
 pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     c: *mut c_void,
     a: *const c_void,
@@ -354,7 +332,6 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
         });
     }
 }
-
 pub(crate) unsafe extern "C" fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64 {
     let mut r = 0u64;
     unsafe {
@@ -364,7 +341,6 @@ pub(crate) unsafe extern "C" fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2S
     }
     r
 }
-
 pub unsafe extern "C" fn sift_f2_scan_stride_begin(
     rel: *mut sift_abi::HostRel,
     s: *const sift_abi::HostF2Scan,
@@ -377,7 +353,6 @@ pub unsafe extern "C" fn sift_f2_scan_stride_begin(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_f2_scan_stride_mask(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
@@ -392,7 +367,6 @@ pub unsafe extern "C" fn sift_f2_scan_stride_mask(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_f2_scan_point(
     rel: *mut sift_abi::HostRel,
     s: *const sift_abi::HostF2Scan,
@@ -418,7 +392,6 @@ pub unsafe extern "C" fn sift_f2_scan_point(
     }
     r
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_walk_units_frontier(
     rel: *mut sift_abi::HostRel,
@@ -436,7 +409,6 @@ pub unsafe extern "C" fn sift_f2_walk_units_frontier(
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_pinned_frontier(
     rel: *mut sift_abi::HostRel,
@@ -466,7 +438,6 @@ pub unsafe extern "C" fn sift_f2_scan_pinned_frontier(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_store_prefetch_window(p: *mut c_void, cur_g: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -474,7 +445,6 @@ pub unsafe extern "C" fn sift_store_prefetch_window(p: *mut c_void, cur_g: u32) 
         });
     }
 }
-
 pub unsafe extern "C" fn sift_store_prefetch_morsel(p: *mut c_void, g_lo: u32, g_hi: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -482,7 +452,6 @@ pub unsafe extern "C" fn sift_store_prefetch_morsel(p: *mut c_void, g_lo: u32, g
         });
     }
 }
-
 pub unsafe extern "C" fn sift_store_prefetch_advance(p: *mut c_void, cur_g: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -490,13 +459,10 @@ pub unsafe extern "C" fn sift_store_prefetch_advance(p: *mut c_void, cur_g: u32)
         });
     }
 }
-
 pub unsafe extern "C" fn sift_store_prefetch_close(p: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_store_prefetch_close(p, eb)) };
 }
-
 /* ---- sink_ext / agg_read / store_schema_ops ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_begin(
     rel: *mut sift_abi::HostRel,
@@ -511,19 +477,16 @@ pub unsafe extern "C" fn sift_f2_pull_begin(
     }
     r
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_end(p: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_end(p, eb)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_next(p: *mut c_void) -> *const c_void {
     let mut r = ptr::null();
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_next(p, &mut r, eb)) };
     r.cast()
 }
-
 pub unsafe extern "C" fn sift_f2_ops_leaf_holds(r: u32, t: bool, a: c_int, c: c_int) -> bool {
     let mut res = false;
     unsafe {
@@ -533,7 +496,6 @@ pub unsafe extern "C" fn sift_f2_ops_leaf_holds(r: u32, t: bool, a: c_int, c: c_
     }
     res
 }
-
 pub unsafe extern "C" fn sift_f2_ops_sorted_by(r: u32, t: bool, a: *const c_int, n: c_int) -> bool {
     let mut res = false;
     unsafe {

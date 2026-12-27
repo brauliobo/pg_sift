@@ -1,44 +1,33 @@
-//! C-ABI FFI exports for `SEC_SCOPE_MAP_MEAS`, `SEC_SCOPE_BASE_BINS`, and
-//! `SEC_SCOPE_LIST_MEAS` (`src/col/f2/cube/{map_meas.c,list_meas.c}`), backed
-//! by `sift_f2_cube::map_meas`.
-
+use crate::f2::storage::codec::core::export_vec_buf;
 use core::ffi::c_char;
 use core::{ptr, slice};
-
 use sift_f2_cube::map_meas::{
     SiftScopeBaseBins, SiftScopeMapMeasure, SiftScopeMapMeasures, base_bins_of, decode_base_bins,
     decode_map_meas, encode_base_bins, encode_map_meas,
 };
 use sift_f2_cube::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS, SiftMeasMask};
-
-use crate::f2::storage::codec::core::export_vec_buf;
-
 const MEAS_CAP: usize = SIFT_SCOPE_MEAS_CAP as usize;
 const MAP_KEY_BYTES: usize = 64;
 const LIST_MAX: usize = 4;
 const LIST_ENUM_MAX: usize = 12;
 const LIST_VAL_BYTES: usize = 64;
 const LIST_MEAS_BINS: u8 = 1;
-
 /// C-ABI mirror of `SiftMeasMask` (`uint64 w[2]`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMeasMask {
     pub w: [u64; SIFT_SCOPE_MEAS_WORDS],
 }
-
 impl From<CMeasMask> for SiftMeasMask {
     fn from(m: CMeasMask) -> Self {
         Self::new(m.w[0], m.w[1])
     }
 }
-
 impl From<SiftMeasMask> for CMeasMask {
     fn from(m: SiftMeasMask) -> Self {
         Self { w: m.w }
     }
 }
-
 /// C-ABI mirror of `SiftScopeMapMeasure` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,7 +40,6 @@ pub struct CMapMeasure {
     pub complete: u8,
     pub bin_cut: [f64; 2],
 }
-
 /// C-ABI mirror of `SiftScopeMapMeasures` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,7 +49,6 @@ pub struct CMapMeasures {
     pub entry: [CMapMeasure; MEAS_CAP],
     pub slot_cut: [[f64; 2]; MEAS_CAP],
 }
-
 /// C-ABI mirror of `SiftScopeBaseBins` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -69,7 +56,6 @@ pub struct CBaseBins {
     pub bin_meas: CMeasMask,
     pub bin_cut: [[f64; 2]; MEAS_CAP],
 }
-
 /// C-ABI mirror of `SiftScopeListEnum` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,7 +64,6 @@ pub struct CListEnum {
     pub slot: u16,
     pub val: [c_char; LIST_VAL_BYTES],
 }
-
 /// C-ABI mirror of `SiftScopeListMeasure` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -94,7 +79,6 @@ pub struct CListMeasure {
     pub bin_cut: [f64; 2],
     pub enums: [CListEnum; LIST_ENUM_MAX],
 }
-
 /// C-ABI mirror of `SiftScopeListMeasures` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -102,15 +86,11 @@ pub struct CListMeasures {
     pub n: u16,
     pub entry: [CListMeasure; LIST_MAX],
 }
-
 fn c_str_bytes(arr: &[c_char]) -> &[u8] {
-    let raw: &[u8] =
-        // SAFETY: `c_char` and `u8` have identical size and alignment.
-        unsafe { slice::from_raw_parts(arr.as_ptr().cast::<u8>(), arr.len()) };
+    let raw: &[u8] = unsafe { slice::from_raw_parts(arr.as_ptr().cast::<u8>(), arr.len()) };
     let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
     &raw[..len]
 }
-
 fn maps_from_c(c: &CMapMeasures) -> SiftScopeMapMeasures {
     let n = usize::from(c.n).min(MEAS_CAP);
     let mut out = SiftScopeMapMeasures {
@@ -132,18 +112,12 @@ fn maps_from_c(c: &CMapMeasures) -> SiftScopeMapMeasures {
     }
     out
 }
-
-/// Encodes `SiftScopeMapMeasures` into wire bytes (`sift_scope_map_meas_write`).
-///
-/// # Safety
-/// `maps` is valid; `out_*` are writable.
 pub(crate) unsafe fn sift_rs_scope_map_meas_write(
     maps: *const CMapMeasures,
     out_ptr: &mut *mut u8,
     out_len: &mut usize,
     out_cap: &mut usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if maps.is_null() {
             export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
@@ -154,60 +128,49 @@ pub(crate) unsafe fn sift_rs_scope_map_meas_write(
         export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
 }
-
-/// Decodes `SEC_SCOPE_MAP_MEAS` bytes into `CMapMeasures` (`sift_scope_map_meas_read`).
-///
-/// # Safety
-/// `maps` is writable; `bytes` holds `len` readable bytes.
 pub(crate) unsafe fn sift_rs_scope_map_meas_read(
     maps: *mut CMapMeasures,
     bytes: *const u8,
     len: u64,
 ) -> bool {
-    if maps.is_null() || bytes.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `bytes` holds `len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(bytes, len as usize) };
-    let Ok(decoded) = decode_map_meas(raw) else {
-        return false;
-    };
-    // SAFETY: caller guarantees `maps` is writable.
-    let dst = unsafe { &mut *maps };
-    dst.n = decoded.entries.len() as u16;
-    dst.built_n = decoded.built_n;
-    for (i, e) in decoded.entries.iter().enumerate() {
-        let mut key: [c_char; MAP_KEY_BYTES] = [0; MAP_KEY_BYTES];
-        let kb = e.key.as_bytes();
-        let copy_len = kb.len().min(MAP_KEY_BYTES - 1);
-        for (dst_c, &b) in key[..copy_len].iter_mut().zip(&kb[..copy_len]) {
-            *dst_c = b as c_char;
+    unsafe {
+        if maps.is_null() || bytes.is_null() {
+            return false;
         }
-        dst.entry[i] = CMapMeasure {
-            slot: e.slot,
-            val_leaf: e.val_leaf,
-            key_leaf: e.key_leaf,
-            key,
-            has_bins: u8::from(e.has_bins),
-            complete: u8::from(e.complete),
-            bin_cut: e.bin_cut,
+        let raw = slice::from_raw_parts(bytes, len as usize);
+        let Ok(decoded) = decode_map_meas(raw) else {
+            return false;
         };
-        dst.slot_cut[usize::from(e.slot)] = e.bin_cut;
+        let dst = &mut *maps;
+        dst.n = decoded.entries.len() as u16;
+        dst.built_n = decoded.built_n;
+        for (i, e) in decoded.entries.iter().enumerate() {
+            let mut key: [c_char; MAP_KEY_BYTES] = [0; MAP_KEY_BYTES];
+            let kb = e.key.as_bytes();
+            let copy_len = kb.len().min(MAP_KEY_BYTES - 1);
+            for (dst_c, &b) in key[..copy_len].iter_mut().zip(&kb[..copy_len]) {
+                *dst_c = b as c_char;
+            }
+            dst.entry[i] = CMapMeasure {
+                slot: e.slot,
+                val_leaf: e.val_leaf,
+                key_leaf: e.key_leaf,
+                key,
+                has_bins: u8::from(e.has_bins),
+                complete: u8::from(e.complete),
+                bin_cut: e.bin_cut,
+            };
+            dst.slot_cut[usize::from(e.slot)] = e.bin_cut;
+        }
+        true
     }
-    true
 }
-
-/// Computes `SiftScopeBaseBins` excluding map-measure slots (`sift_scope_base_bins_of`).
-///
-/// # Safety
-/// `bin_cut` is null or holds 128 `[f64; 2]` pairs; `maps` is null or valid; `out` is writable.
 pub unsafe fn sift_scope_base_bins_of(
     bin_meas: CMeasMask,
     bin_cut: *const [f64; 2],
     maps: *const CMapMeasures,
     out: *mut CBaseBins,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return;
@@ -223,7 +186,6 @@ pub unsafe fn sift_scope_base_bins_of(
             Some(slice::from_raw_parts(bin_cut, MEAS_CAP))
         };
         let res = base_bins_of(SiftMeasMask::from(bin_meas), cuts_opt, rust_maps.as_ref());
-
         ptr::write(
             out,
             CBaseBins {
@@ -233,18 +195,12 @@ pub unsafe fn sift_scope_base_bins_of(
         );
     }
 }
-
-/// Encodes `SiftScopeBaseBins` (`sift_scope_base_bins_write`).
-///
-/// # Safety
-/// `bins` is valid; `out_*` are writable.
 pub(crate) unsafe fn sift_rs_scope_base_bins_write(
     bins: *const CBaseBins,
     out_ptr: &mut *mut u8,
     out_len: &mut usize,
     out_cap: &mut usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if bins.is_null() {
             export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
@@ -259,11 +215,6 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_write(
         export_vec_buf(wire, out_ptr, out_len, out_cap);
     }
 }
-
-/// Decodes `SEC_SCOPE_BASE_BINS` (`sift_scope_base_bins_read`).
-///
-/// # Safety
-/// `bins` and `maps` are writable; `bytes` holds `len` readable bytes.
 pub(crate) unsafe fn sift_rs_scope_base_bins_read(
     bins: *mut CBaseBins,
     maps: *mut CMapMeasures,
@@ -273,9 +224,6 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_read(
     if bins.is_null() || maps.is_null() || bytes.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `bins`, `maps`, and `bytes` are valid.
-    // SAFETY: caller guarantees `maps` is valid.
-    // SAFETY: caller guarantees `bytes` holds `len` readable bytes.
     let (dst_bins, dst_maps, raw) = unsafe {
         (
             &mut *bins,
@@ -293,18 +241,12 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_read(
     dst_maps.slot_cut = rust_maps.slot_cut;
     true
 }
-
-/// Encodes `SiftScopeListMeasures` (`sift_scope_list_meas_write`).
-///
-/// # Safety
-/// `lists` is valid; `out_*` are writable.
 pub(crate) unsafe fn sift_rs_scope_list_meas_write(
     lists: *const CListMeasures,
     out_ptr: &mut *mut u8,
     out_len: &mut usize,
     out_cap: &mut usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if lists.is_null() {
             export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
@@ -344,11 +286,6 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_write(
         export_vec_buf(out, out_ptr, out_len, out_cap);
     }
 }
-
-/// Decodes `SEC_SCOPE_LIST_MEAS` (`sift_scope_list_meas_read`).
-///
-/// # Safety
-/// `lists`, `maps`, `base_bins` are valid; `bytes` holds `len` readable bytes.
 pub(crate) unsafe fn sift_rs_scope_list_meas_read(
     lists: *mut CListMeasures,
     maps: *mut CMapMeasures,
@@ -359,10 +296,6 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
     if lists.is_null() || maps.is_null() || base_bins.is_null() || bytes.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `lists` is writable.
-    // SAFETY: caller guarantees `maps` is writable.
-    // SAFETY: caller guarantees `base_bins` is readable.
-    // SAFETY: caller guarantees `bytes` holds `len` readable bytes.
     let (dst_lists, dst_maps, bb, raw) = unsafe {
         (
             &mut *lists,
@@ -371,7 +304,6 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
             slice::from_raw_parts(bytes, len as usize),
         )
     };
-
     dst_lists.n = 0;
     if raw.len() < 4 {
         return false;
@@ -381,10 +313,8 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
     if n == 0 || n > LIST_MAX || hdr_pad != 0 {
         return false;
     }
-    let mut off = 4usize;
-    let mut expect_slot = 0u16;
+    let (mut off, mut expect_slot) = (4usize, 0u16);
     let mut val_lens = [[0u16; LIST_ENUM_MAX]; LIST_MAX];
-
     for (i, vl_row) in val_lens.iter_mut().enumerate().take(n) {
         if off + 32 > raw.len() {
             return false;
@@ -452,7 +382,6 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
         }
         expect_slot = cnt_slot + 1 + u16::from(nenums);
     }
-
     for (m, vl_row) in dst_lists.entry.iter_mut().zip(val_lens.iter()).take(n) {
         let ne = usize::from(m.nenums);
         for (en, &vlen_u16) in m.enums.iter_mut().zip(vl_row.iter()).take(ne) {

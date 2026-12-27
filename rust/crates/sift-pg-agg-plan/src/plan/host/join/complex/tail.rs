@@ -2,10 +2,7 @@
 use super::*;
 use crate::plan::host::client::read;
 use crate::plan::host::inlines::{host_op, new_node, read_fields};
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-
+use crate::plan::host::{invoke, operations, pg};
 pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     let mut out = [0u64; 4];
@@ -335,7 +332,6 @@ pub fn execute(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftErro
     Ok(out)
 }
 pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let g = |i: usize| inp.get(i).copied().unwrap_or(0);
         let mut ap = SiftApArgs::default();
@@ -478,7 +474,6 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
                     ap.p[0] = u2p(a);
                     ap.p[2] = inp.as_ptr().cast_mut().cast();
                     operations::scope_exec(&mut ap)?;
-
                     if g(1) != 0 {
                         *u2p(g(1)).cast::<i64>() = ap.u[0] as i64;
                     }

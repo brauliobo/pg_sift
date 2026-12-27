@@ -1,11 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/uniq/slab.c`.
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::l0::uniq::{
@@ -20,14 +12,16 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_slab_lru_find, sift_r3_uniq_slab_lru_forget, sift_r3_uniq_walk_init,
     sift_r3_uniq_walk_on_try, tv_l0_head, tv_l0_head_mut,
 };
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SLAB_SLOTS: u32 = 16384;
 const SLAB_SLOTS_MIN: u32 = 256;
 const SLAB_BLOOM_WORDS: usize = 8;
 const SLAB_BLOOM_PROBES: usize = 6;
 const SLAB_BLOOM_BLOCKS_MAX: u32 = 2048;
 const SLAB_BLOOM_BLOCKS_MIN: u32 = 256;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct SlabTail {
@@ -39,7 +33,6 @@ struct SlabTail {
     last: CL0HeapRef,
     stamped: bool,
 }
-
 #[repr(C)]
 struct SlabFilter {
     cx: *mut HostMemCtx, // MUST be at offset 0 for C filter_drop!
@@ -59,12 +52,10 @@ struct SlabFilter {
     bloom: *mut u64,
     bblocks: u32,
 }
-
 #[inline]
 fn tab_insert(tab: *mut u64, nslots: u32, fp: u64) {
     let mask = (nslots - 1) as usize;
     let mut i = (fp as usize) & mask;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         while *tab.add(i) != 0 && *tab.add(i) != fp {
             i = (i + 1) & mask;
@@ -72,23 +63,18 @@ fn tab_insert(tab: *mut u64, nslots: u32, fp: u64) {
         *tab.add(i) = fp;
     }
 }
-
 #[inline]
 fn bloom_put_fp(bloom: *mut u64, bblocks: u32, fp: u64) {
     let h1 = sift_fmix64(fp);
     let h2 = sift_fmix64(h1);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let block = unsafe { bloom.add(((h1 as usize) & (bblocks as usize - 1)) * SLAB_BLOOM_WORDS) };
     for j in 0..SLAB_BLOOM_PROBES {
         let b = ((h2 >> (9 * j)) & 511) as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *block.add(b >> 6) |= 1u64 << (b & 63) };
     }
 }
-
 #[inline]
 fn bloom_has_fp(f: &SlabFilter, fp: u64) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h1 = sift_fmix64(fp);
         let h2 = sift_fmix64(h1);
@@ -104,9 +90,7 @@ fn bloom_has_fp(f: &SlabFilter, fp: u64) -> bool {
         true
     }
 }
-
 fn tab_to_bloom(f: &mut SlabFilter) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cur_bytes = (f.nslots as usize) * 8;
         let mut bblocks = SLAB_BLOOM_BLOCKS_MAX;
@@ -141,19 +125,15 @@ fn tab_to_bloom(f: &mut SlabFilter) {
         f.bblocks = bblocks;
     }
 }
-
 fn rehash_tab(f: &mut SlabFilter, mut put: impl FnMut(u64)) {
     for &v in unsafe { sift_pg_base::guard::opt_slice(f.tab, f.nslots as usize) } {
         if v != 0 {
             put(v);
         }
     }
-    // SAFETY: frees old hash table buffer.
     unsafe { scope_free(f.tab) };
 }
-
 fn tab_grow(f: &mut SlabFilter) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nslots = f.nslots * 2;
         if !sift_r3_uniq_cache_room((nslots as usize) * 8) {
@@ -171,7 +151,6 @@ fn tab_grow(f: &mut SlabFilter) {
         f.nslots = nslots;
     }
 }
-
 fn tab_put(f: &mut SlabFilter, fp: u64) {
     if !f.bloom.is_null() {
         bloom_put_fp(f.bloom, f.bblocks, fp);
@@ -183,7 +162,6 @@ fn tab_put(f: &mut SlabFilter, fp: u64) {
     }
     let mask = (f.nslots - 1) as usize;
     let mut i = (fp as usize) & mask;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         while *f.tab.add(i) != 0 && *f.tab.add(i) != fp {
             i = (i + 1) & mask;
@@ -200,14 +178,12 @@ fn tab_put(f: &mut SlabFilter, fp: u64) {
         tab_grow(f);
     }
 }
-
 fn tab_has(f: &SlabFilter, fp: u64) -> bool {
     if !f.bloom.is_null() {
         return bloom_has_fp(f, fp);
     }
     let mask = (f.nslots - 1) as usize;
     let mut i = (fp as usize) & mask;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         while *f.tab.add(i) != 0 {
             if *f.tab.add(i) == fp {
@@ -218,9 +194,7 @@ fn tab_has(f: &SlabFilter, fp: u64) -> bool {
     }
     false
 }
-
 fn filter_reset(f: &mut SlabFilter) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !f.bloom.is_null() {
             scope_free(f.bloom);
@@ -253,7 +227,6 @@ fn filter_reset(f: &mut SlabFilter) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn filter_restart(f: &mut SlabFilter) -> Result<(), SiftError> {
     let was_dir = f.is_dir;
     let dg = f.dir_gen;
@@ -262,9 +235,7 @@ fn filter_restart(f: &mut SlabFilter) -> Result<(), SiftError> {
     f.dir_gen = dg;
     Ok(())
 }
-
 fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let loc = sift_r3_uniq_rel_locator(index);
         let existing = sift_r3_uniq_slab_lru_find(&loc, part_id);
@@ -282,13 +253,11 @@ fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, Sift
             SLAB_SLOTS_MIN as usize,
             true,
         )?;
-
         (*f).cx = cx.cast();
         (*f).nslots = SLAB_SLOTS_MIN;
         (*f).tab = tab;
         (*f).part_id = part_id;
         (*f).draining_blk = INVALID_BLOCK_NUMBER;
-
         let rc = sift_r3_uniq_slab_lru_enter_try(&loc, part_id, f.cast(), &mut eb);
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
@@ -296,14 +265,11 @@ fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, Sift
         Ok(f)
     }
 }
-
 unsafe extern "C" fn tab_put_fn(arg: *mut c_void, fp: u64) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let f = unsafe { &mut *arg.cast::<SlabFilter>() };
     tab_put(f, fp);
     !f.full
 }
-
 fn filter_fold(
     f: *mut SlabFilter,
     heap: *mut HostRel,
@@ -312,7 +278,6 @@ fn filter_fold(
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if (*f).full || n == 0 {
             return Ok(());
@@ -336,7 +301,6 @@ fn filter_fold(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn refresh_refs(
     f: &mut SlabFilter,
@@ -349,7 +313,6 @@ fn refresh_refs(
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_uniq_phase_visit(0);
         let mut refs = vec![CL0HeapRef::default(); SIFT_L0_HEAPREF_CAP];
@@ -359,7 +322,6 @@ fn refresh_refs(
         let mut tail_last = CL0HeapRef::default();
         let mut matched = false;
         let mut walk = [0u64; 8];
-
         sift_r3_uniq_walk_init(
             walk.as_mut_ptr().cast(),
             index,
@@ -384,7 +346,6 @@ fn refresh_refs(
             let mut pgen = 0u64;
             let mut prows = 0u32;
             let mut prev = INVALID_BLOCK_NUMBER;
-
             sift_r3_uniq_read_href_page_try(
                 index,
                 f.part_id,
@@ -436,7 +397,6 @@ fn refresh_refs(
         Ok(())
     }
 }
-
 #[inline]
 fn shard_tail_mut(f: &mut SlabFilter, s_idx: (bool, usize)) -> &mut SlabTail {
     if s_idx.0 {
@@ -445,7 +405,6 @@ fn shard_tail_mut(f: &mut SlabFilter, s_idx: (bool, usize)) -> &mut SlabTail {
         &mut f.shard[s_idx.1]
     }
 }
-
 fn read_dir_chain_stamp(
     index: *mut HostRel,
     part_id: u64,
@@ -455,7 +414,6 @@ fn read_dir_chain_stamp(
     sealed: *mut bool,
     stamp: &mut CChainStamp,
 ) -> Result<(), SiftError> {
-    // SAFETY: queries chain stamp and directory under `SIFT_HOST_TRY`.
     unsafe {
         sift_r3_uniq_chain_stamp_try(
             index,
@@ -470,7 +428,6 @@ fn read_dir_chain_stamp(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn refresh_shard(
     f: &mut SlabFilter,
@@ -482,12 +439,10 @@ fn refresh_shard(
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut href = false;
         let mut rev = false;
         let mut stamp = CChainStamp::default();
-
         sift_r3_uniq_chain_stamp_try(
             index,
             f.part_id,
@@ -532,7 +487,6 @@ fn refresh_shard(
             let mut skip = false;
             let mut tids = ptr::null_mut();
             let mut ntids = 0u32;
-
             sift_r3_uniq_refresh_batches_try(
                 index,
                 heap,
@@ -577,7 +531,6 @@ fn refresh_shard(
         }
     }
 }
-
 fn refresh_draining(
     f: &mut SlabFilter,
     index: *mut HostRel,
@@ -631,7 +584,6 @@ fn refresh_draining(
     }
     Ok(())
 }
-
 fn filter_refresh(
     f: &mut SlabFilter,
     index: *mut HostRel,
@@ -720,18 +672,9 @@ fn filter_refresh(
     }
     Ok(())
 }
-
-// ---- Exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_uniq_slab_forget(locator: *const CRelFileLocator) {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_uniq_slab_lru_forget(locator) };
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_slab_prune(
     index: *mut HostRel,
@@ -745,7 +688,6 @@ pub unsafe fn sift_r3_uniq_slab_prune(
     cx: *mut HostMemCtx,
     out: &mut *const c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         if plan_tails(plan).is_null() {
@@ -794,7 +736,6 @@ pub unsafe fn sift_r3_uniq_slab_prune(
                         false,
                     )?,
                 );
-
                 ptr::copy_nonoverlapping(plan.cast::<u8>(), p.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
                 ptr::copy_nonoverlapping(
                     plan_partitions(plan),
@@ -808,10 +749,8 @@ pub unsafe fn sift_r3_uniq_slab_prune(
                 );
                 *plan_partitions_mut(p) = parts;
                 *plan_tails_mut(p) = tails;
-
                 pruned = p;
             }
-
             let pe_m = (*plan_partitions_mut(pruned)).add((i as usize) * SIZEOF_PARTITION_ENTRY);
             let tv_m = (*plan_tails_mut(pruned)).add((i as usize) * SIZEOF_PART_TAIL_VIEW);
             *pe_l0_slab_blk_mut(pe_m) = INVALID_BLOCK_NUMBER;

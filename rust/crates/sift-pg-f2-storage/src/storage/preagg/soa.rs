@@ -1,47 +1,27 @@
-//! C-ABI FFI exports backed by `sift-f2-preagg`, replacing:
-//! - `src/col/f2/preagg/cube_dims.c`
-//! - `src/col/f2/preagg/v2_soa_prune.c`
-//! - `src/col/f2/preagg/v2_soa_codec.c`
-//! - `src/col/f2/preagg/v2_soa_float.c`
-
-use core::ffi::c_int;
-use core::slice;
-
-use sift_f2_preagg::soa::codec::decode_u64;
-use sift_f2_preagg::soa::codec::encode_u64;
-use sift_f2_preagg::soa::codec::put_bitmap;
-use sift_f2_preagg::soa::prune::soa_try_skip;
-use sift_f2_preagg::spec::cube_dims_subset;
-
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::part_buf_append;
 use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust,
 };
-
+use core::ffi::c_int;
+use core::slice;
+use sift_f2_preagg::soa::codec::{decode_u64, encode_u64, put_bitmap};
+use sift_f2_preagg::soa::prune::soa_try_skip;
+use sift_f2_preagg::spec::cube_dims_subset;
 unsafe fn req_bytes<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
     if len == 0 {
         Some(&[])
     } else if ptr.is_null() {
         None
     } else {
-        // SAFETY: caller guarantees `ptr` holds `len` readable bytes.
         Some(unsafe { slice::from_raw_parts(ptr, len) })
     }
 }
-
-// ============================================================================
-// 1. cube_dims.c (`sift_preagg_cube_find_dim`, `sift_preagg_cube_dims_subset`)
-// ============================================================================
-
-/// # Safety
-/// `cd` must point to a valid `SiftPreaggCubeDesc`.
 pub unsafe fn sift_preagg_cube_find_dim(
     cd: *const SiftPreaggCubeDesc,
     leaf: u16,
     kind: u8,
 ) -> c_int {
-    // SAFETY: caller passes a valid `SiftPreaggCubeDesc` pointer (or null).
     let Some(cd_ref) = (unsafe { cd.as_ref() }) else {
         return -1;
     };
@@ -53,27 +33,17 @@ pub unsafe fn sift_preagg_cube_find_dim(
     }
     -1
 }
-
-/// # Safety
-/// `sub` and `sup` must point to valid `SiftPreaggCubeDesc` structs.
 pub unsafe fn sift_preagg_cube_dims_subset(
     sub: *const SiftPreaggCubeDesc,
     sup: *const SiftPreaggCubeDesc,
 ) -> bool {
-    // SAFETY: caller passes valid `SiftPreaggCubeDesc` pointers (or null).
-    let (Some(sub_r), Some(sup_r)) = (unsafe { sub.as_ref() }, unsafe { sup.as_ref() }) else {
-        return false;
-    };
-    cube_dims_subset(&sub_r.to_rust(), &sup_r.to_rust())
+    unsafe {
+        let (Some(sub_r), Some(sup_r)) = (sub.as_ref(), sup.as_ref()) else {
+            return false;
+        };
+        cube_dims_subset(&sub_r.to_rust(), &sup_r.to_rust())
+    }
 }
-
-// ============================================================================
-// 2. v2_soa_prune.c (64-cell seek dir, lead Bloom, zone-map block pruning)
-// ============================================================================
-
-/// # Safety
-/// `cd`, `need_bytes_out`, `pruned_all_out`, and `budget_exceeded_out` must be valid;
-/// `hdr_buf` must be valid for `hdr_len` readable bytes when `hdr_len > 0`.
 pub(crate) unsafe fn sift_preagg_soa_try_skip(
     cd: *const SiftPreaggCubeDesc,
     hdr_buf: *const u8,
@@ -84,7 +54,6 @@ pub(crate) unsafe fn sift_preagg_soa_try_skip(
     pruned_all_out: &mut bool,
     budget_exceeded_out: &mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *need_bytes_out = 0;
         *pruned_all_out = false;
@@ -105,7 +74,6 @@ pub(crate) unsafe fn sift_preagg_soa_try_skip(
         let Ok(verdict) = soa_try_skip(&cd_ref.to_rust(), hdr_slice, wlen, &r_spec) else {
             return false;
         };
-
         *need_bytes_out = verdict.need_bytes;
         *pruned_all_out = verdict.pruned_all;
         *budget_exceeded_out = verdict.budget_exceeded;
@@ -117,20 +85,11 @@ pub(crate) unsafe fn sift_preagg_soa_try_skip(
                 *spec_ref.budget_all_blocks = verdict.budget_all_blocks;
             }
         }
-
         true
     }
 }
-
-// ============================================================================
-// 3. v2_soa_codec.c (vector codecs, bitmaps, sub-vectors, measure heads)
-// ============================================================================
-
-/// # Safety
-/// `out` must point to a valid `SiftPartBuf`; `flags` valid for `n` readable bytes when `n > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_soa_put_bitmap(flags: *const u8, n: u32, out: *mut SiftPartBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = n as usize;
         if n == 0 || flags.is_null() || out.is_null() {
@@ -139,13 +98,9 @@ pub unsafe extern "C" fn sift_soa_put_bitmap(flags: *const u8, n: u32, out: *mut
         let flag_slice = slice::from_raw_parts(flags, n);
         let mut tmp = Vec::with_capacity(n.div_ceil(8));
         put_bitmap(flag_slice, &mut tmp);
-
         let _ = part_buf_append(&mut *out, &tmp);
     }
 }
-
-/// # Safety
-/// `vals` must hold `n` readable `u64`s when `n > 0`; `out` must point to a valid `SiftPartBuf`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_soa_encode_u64(
     vals: *const u64,
@@ -154,23 +109,20 @@ pub unsafe extern "C" fn sift_soa_encode_u64(
     allow_exc: bool,
     out: *mut SiftPartBuf,
 ) -> u8 {
-    let n = n as usize;
-    if n == 0 || vals.is_null() || out.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees `vals` holds `n` readable `u64`s.
-    let src = unsafe { slice::from_raw_parts(vals, n) };
-    let mut tmp = Vec::new();
-    let codec = encode_u64(src, is_signed, allow_exc, &mut tmp);
-    // SAFETY: `out` is a valid `SiftPartBuf`.
     unsafe {
-        let _ = part_buf_append(&mut *out, &tmp);
+        let n = n as usize;
+        if n == 0 || vals.is_null() || out.is_null() {
+            return 0;
+        }
+        let src = slice::from_raw_parts(vals, n);
+        let mut tmp = Vec::new();
+        let codec = encode_u64(src, is_signed, allow_exc, &mut tmp);
+        {
+            let _ = part_buf_append(&mut *out, &tmp);
+        }
+        codec
     }
-    codec
 }
-
-/// # Safety
-/// `data` must hold `len` readable bytes when `len > 0`; `out` holds `n` writable `u64`s when `n > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_soa_decode_u64(
     codec: u8,
@@ -180,23 +132,18 @@ pub unsafe extern "C" fn sift_soa_decode_u64(
     is_signed: bool,
     out: *mut u64,
 ) -> bool {
-    let n = n as usize;
-    let len = len as usize;
-    if n > 0 && out.is_null() {
-        return false;
+    unsafe {
+        let (n, len) = (n as usize, len as usize);
+        if n > 0 && out.is_null() {
+            return false;
+        }
+        let Some(src) = req_bytes(data, len) else {
+            return false;
+        };
+        if n == 0 {
+            return decode_u64(codec, src, 0, is_signed, &mut []);
+        }
+        let dst = slice::from_raw_parts_mut(out, n);
+        decode_u64(codec, src, n, is_signed, dst)
     }
-    // SAFETY: caller guarantees `data` holds `len` readable bytes.
-    let Some(src) = (unsafe { req_bytes(data, len) }) else {
-        return false;
-    };
-    if n == 0 {
-        return decode_u64(codec, src, 0, is_signed, &mut []);
-    }
-    // SAFETY: caller guarantees `out` holds `n` writable `u64`s.
-    let dst = unsafe { slice::from_raw_parts_mut(out, n) };
-    decode_u64(codec, src, n, is_signed, dst)
 }
-
-// ============================================================================
-// 4. v2_soa_float.c (float measure pack/unpack + SIMD encode helpers)
-// ============================================================================

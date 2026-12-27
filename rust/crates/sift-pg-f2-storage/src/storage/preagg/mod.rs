@@ -1,5 +1,3 @@
-//! Format 2 preaggregate rollup, SOA, types, engine, and v2 staging/read/wire.
-
 pub mod engine;
 pub mod rollup;
 pub mod soa;

@@ -1,12 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/del/delvec.c`.
-
-use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::delvec_algo::dv_gran_merge_union;
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::common::{
     corrupt_err, err_from_buf, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free,
@@ -25,7 +16,11 @@ use crate::f2::storage::l0::delvec::{
     xid_is_normal, xid_is_valid,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
-
+use core::ffi::{CStr, c_char, c_int};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::delvec_algo::dv_gran_merge_union;
+use sift_host::SiftError;
 #[derive(Copy, Clone)]
 pub(super) struct Tup {
     pub(super) granule: u32,
@@ -33,7 +28,6 @@ pub(super) struct Tup {
     pub(super) x: CDvXmaxEntry,
     pub(super) seq: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct ImageGran {
@@ -42,8 +36,6 @@ pub(super) struct ImageGran {
     pub(super) ent: *const CDvGranuleEntry,
     pub(super) patch: CDvGran,
 }
-
-/// C-ABI opaque `SiftDvImage` layout.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CDvImage {
@@ -52,14 +44,11 @@ pub struct CDvImage {
     pub(super) n: u32,
     pub(super) g: *mut ImageGran,
 }
-
 pub(super) use crate::f2::storage::l0::del::pend::alloc_huge;
-
 pub(super) fn xmax_bounds(g: &CDvGran, next: u64) -> (u64, u64) {
     let mut lo = 0u64;
     let mut hi = 0u64;
     for r in 0..g.ndead as usize {
-        // SAFETY: `g.xmax` has `g.ndead` elements.
         let xm = unsafe { (*g.xmax.add(r)).xmax };
         if xid_is_valid(xm) {
             let f = sift_r3_dv_xid_fxid_at(next, xm);
@@ -73,7 +62,6 @@ pub(super) fn xmax_bounds(g: &CDvGran, next: u64) -> (u64, u64) {
     }
     (lo, hi)
 }
-
 pub(super) fn merge_rows(
     g: &mut CDvGran,
     base: Option<&CDvGran>,
@@ -83,7 +71,6 @@ pub(super) fn merge_rows(
     let cap = (bnd + m.len()).max(1);
     g.rows = scope_alloc(cap * 2, false)?.cast();
     g.xmax = scope_alloc(cap * core::mem::size_of::<CDvXmaxEntry>(), false)?.cast();
-    // SAFETY: `base` (when Some) holds `bnd` entries; `g.rows` and `g.xmax` hold `cap` entries.
     let (br, bx_raw, out_r, out_x_raw) = unsafe {
         let (br, bx) = match base {
             Some(b) => (raw_slice(b.rows, bnd), raw_slice(b.xmax, bnd)),
@@ -107,7 +94,6 @@ pub(super) fn merge_rows(
     g.ndead = k as c_int;
     Ok(())
 }
-
 pub(super) fn marks_sorted(
     marks: *const CDvMark,
     n: c_int,
@@ -115,7 +101,6 @@ pub(super) fn marks_sorted(
     granule_rows: *const u16,
 ) -> Result<Vec<Tup>, SiftError> {
     let count = n.max(0) as usize;
-    // SAFETY: `marks` holds `count` entries; `granule_rows` holds `ngranules` entries.
     let (ms, grows) = unsafe {
         (
             raw_slice(marks, count),
@@ -148,7 +133,6 @@ pub(super) fn marks_sorted(
     });
     Ok(v)
 }
-
 pub(super) fn marks_run(t: &mut [Tup], i: &mut usize, gid: u32) -> (usize, usize) {
     let start = *i;
     let mut j = start;
@@ -163,7 +147,6 @@ pub(super) fn marks_run(t: &mut [Tup], i: &mut usize, gid: u32) -> (usize, usize
     *i = j;
     (start, m)
 }
-
 pub(super) fn dv_row_seen(
     g: &CDvGran,
     i: usize,
@@ -173,20 +156,16 @@ pub(super) fn dv_row_seen(
     if snap.is_null() || g.xmax.is_null() {
         return Ok(true);
     }
-    // SAFETY: `g.xmax` has `g.ndead` elements.
     let x = unsafe { *g.xmax.add(i) };
-    sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: `sift_r3_dv_vis_deleted_cached_try` wraps `sift_vis_deleted_cached`.
-        unsafe { sift_r3_dv_vis_deleted_cached_try(xc, x.xmax, x.cmax, output, eb) }
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_r3_dv_vis_deleted_cached_try(xc, x.xmax, x.cmax, output, eb)
     })
 }
-
 pub(crate) fn read_stream_impl(
     rel: *mut HostRel,
     desc: *const CPartDesc,
     len_out: &mut u32,
 ) -> Result<*mut c_char, SiftError> {
-    // SAFETY: `desc` points to a valid `SiftPartDesc`.
     let (dv_blk, dv_nblocks, dv_gen) = unsafe {
         (
             *desc_u32_mut(desc.cast_mut(), DESC_DV_BLK_OFF),
@@ -200,11 +179,9 @@ pub(crate) fn read_stream_impl(
             *desc_u64_mut(desc.cast_mut(), DESC_PART_GEN_OFF),
         )
     };
-
     let mut page0 = [0u8; SIFT_PAGE_PAYLOAD];
-    let used = sift_pg_base::guard::host_out(0u32, |output, eb| {
-        // SAFETY: `sift_r3_dv_read_page_try` wraps PG page read + `sift_page_expect`.
-        unsafe { sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page0.as_mut_ptr(), output, eb) }
+    let used = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+        sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page0.as_mut_ptr(), output, eb)
     })?;
     let hsz = core::mem::size_of::<CDvHeaderData>();
     if (used as usize) < hsz {
@@ -213,7 +190,6 @@ pub(crate) fn read_stream_impl(
         )));
     }
     let mut h = CDvHeaderData::default();
-    // SAFETY: `page0` has at least `hsz` bytes.
     unsafe { ptr::copy_nonoverlapping(page0.as_ptr(), (&raw mut h).cast(), hsz) };
     if d_ngran != 0 && h.ngranules != d_ngran {
         return Err(corrupt_err(format!(
@@ -241,7 +217,6 @@ pub(crate) fn read_stream_impl(
             };
             nextents as usize
         ];
-        // SAFETY: `used` checked above.
         unsafe {
             ptr::copy_nonoverlapping(
                 page0.as_ptr().add(hsz),
@@ -273,7 +248,6 @@ pub(crate) fn read_stream_impl(
                 let blk = (ext.start as u64 + p as u64) as u32;
                 let mut u = 0u32;
                 let mut eb2 = SiftErrBuf::zeroed();
-                // SAFETY: `sift_r3_dv_read_page_try` wraps PG page read + check.
                 let st2 = unsafe {
                     sift_r3_dv_read_page_try(
                         rel,
@@ -289,7 +263,6 @@ pub(crate) fn read_stream_impl(
                     return Err(err_from_buf(st2, &eb2));
                 }
                 let take = (slen - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
-                // SAFETY: `from + take <= slen`.
                 unsafe {
                     ptr::copy_nonoverlapping(page_buf.as_ptr(), bytes.add(from as usize), take)
                 };
@@ -297,7 +270,6 @@ pub(crate) fn read_stream_impl(
             }
         }
         let mut sh = CDvHeaderData::default();
-        // SAFETY: `slen >= hsz`.
         unsafe { ptr::copy_nonoverlapping(bytes, (&raw mut sh).cast(), hsz) };
         if sh.ngranules != ngranules {
             unsafe { scope_free(bytes) };
@@ -326,7 +298,6 @@ pub(crate) fn read_stream_impl(
             let blk = (dv_blk as u64 + p) as u32;
             let mut u = 0u32;
             let mut eb2 = SiftErrBuf::zeroed();
-            // SAFETY: `sift_r3_dv_read_page_try` wraps PG page read + check.
             let st2 = unsafe {
                 sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr(), &mut u, &mut eb2)
             };
@@ -337,19 +308,16 @@ pub(crate) fn read_stream_impl(
             page_buf.as_ptr()
         };
         let take = (slen - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
-        // SAFETY: `from + take <= slen`.
         unsafe { ptr::copy_nonoverlapping(src, bytes.add(from as usize), take) };
         from += SIFT_PAGE_PAYLOAD as u64;
         p += 1;
     }
     Ok(bytes.cast())
 }
-
 pub(super) fn gran_unabort(
     g: &mut CDvGran,
     hc: &mut CXidHorizonCacheBuf,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut k = 0usize;
         for r in 0..g.ndead as usize {
@@ -362,10 +330,8 @@ pub(super) fn gran_unabort(
                     continue;
                 }
             }
-
             *g.rows.add(k) = *g.rows.add(r);
             *g.xmax.add(k) = *g.xmax.add(r);
-
             k += 1;
         }
         if k == g.ndead as usize {
@@ -377,14 +343,12 @@ pub(super) fn gran_unabort(
         Ok(true)
     }
 }
-
 pub(crate) fn dv_walk_begin_impl(
     w: &mut CDvWalk,
     rel: *mut HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (part_gen, dv_gen) = (
             *desc_u64_mut(desc.cast_mut(), DESC_PART_GEN_OFF),
@@ -436,9 +400,7 @@ pub(crate) fn dv_walk_begin_impl(
         Ok(())
     }
 }
-
 pub(crate) fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h = &*w.bytes.cast::<CDvHeaderData>();
         let ent_off = dv_entries_off(w.bytes.cast::<u8>()) as usize;
@@ -508,13 +470,11 @@ pub(crate) fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool
         Ok(true)
     }
 }
-
 pub(crate) fn dv_extents_impl(
     rel: *mut HostRel,
     d: *const CPartDesc,
     out: *mut *mut CExtent,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (dv_blk, dv_nblocks, dv_gen) = (
             *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
@@ -541,7 +501,6 @@ pub(crate) fn dv_extents_impl(
                 {
                     let next = h.nextents as usize;
                     let exts = scope_alloc((next + 1) * esz, false)?.cast::<CExtent>();
-
                     *exts = CExtent {
                         start: dv_blk,
                         nblocks: 1,
@@ -552,30 +511,25 @@ pub(crate) fn dv_extents_impl(
                         next * esz,
                     );
                     *out = exts;
-
                     return Ok((next + 1) as c_int);
                 }
             }
         }
         let exts = scope_alloc(core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
-
         *exts = CExtent {
             start: dv_blk,
             nblocks: dv_nblocks,
         };
         *out = exts;
-
         Ok(1)
     }
 }
-
 pub(crate) fn dv_read_stream_impl(
     rel: *mut HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
     stream_len: *mut u32,
 ) -> Result<*mut CDv, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut len = 0u32;
         let bytes = read_stream_impl(rel, desc, &mut len)?;
@@ -616,9 +570,7 @@ pub(crate) fn dv_read_stream_impl(
         Ok(dv)
     }
 }
-
 pub(super) fn raw_dead(e: &CDvGranuleEntry, bytes: *const c_char, row: u16) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let p = bytes.add(e.payload_off as usize).cast::<u8>();
         match e.kind & SIFT_DVG_KIND_MASK {
@@ -630,7 +582,6 @@ pub(super) fn raw_dead(e: &CDvGranuleEntry, bytes: *const c_char, row: u16) -> b
                 while lo <= hi {
                     let mid = (lo + hi) / 2;
                     let mut r = 0u16;
-
                     ptr::copy_nonoverlapping(p.add((mid as usize) * 2), (&raw mut r).cast(), 2);
                     if r == row {
                         return true;

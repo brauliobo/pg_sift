@@ -1,5 +1,3 @@
-//! Split companion module for `core_f1_tomb_ops.rs`.
-
 use crate::store::host::{InspectRuntime, StoreTomb};
 use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::read_tomb_head;
@@ -9,7 +7,6 @@ use crate::tomb::ops::{
 };
 use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_pg_base::pg_leaf;
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_init(
     t: *mut CSiftTombLog,
@@ -37,7 +34,6 @@ pub unsafe extern "C" fn sift_tomb_init(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_entries(
     rel: *mut sift_abi::HostRel,
@@ -63,7 +59,6 @@ pub unsafe extern "C" fn sift_tomb_entries(
     }
     n
 }
-
 unsafe fn with_locked_tomb_hdr<F>(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog, f: F)
 where
     F: FnOnce(i32, *mut u8, *mut SiftErrBuf) -> SiftStatus,
@@ -93,7 +88,6 @@ where
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_set_chan(
     rel: *mut sift_abi::HostRel,
@@ -138,7 +132,6 @@ pub unsafe extern "C" fn sift_tomb_set_chan(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_set_keys(
     rel: *mut sift_abi::HostRel,
@@ -171,7 +164,6 @@ pub unsafe extern "C" fn sift_tomb_set_keys(
         });
     }
 }
-
 pub(crate) unsafe extern "C" fn set_tomb_fmt_cb(
     _m: *mut c_void,
     d: *mut c_void,
@@ -192,7 +184,6 @@ pub(crate) unsafe extern "C" fn set_tomb_fmt_cb(
         }
     }
 }
-
 pub(crate) unsafe fn tomb_set_format_rs(
     rel: *mut sift_abi::HostRel,
     mut fmt: u8,
@@ -206,12 +197,10 @@ pub(crate) unsafe fn tomb_set_format_rs(
     };
     dir_update_rs(rel, &chg, eb)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_set_format(rel: *mut sift_abi::HostRel, fmt: u8) {
     unsafe { pg_rs_call(rel, |eb| tomb_set_format_rs(rel, fmt, eb)) };
 }
-
 pub(crate) unsafe fn tomb_peek_keys_rs(
     rel: *mut sift_abi::HostRel,
     dir: *const CSiftDirSnapshot,
@@ -256,7 +245,6 @@ pub(crate) unsafe fn tomb_peek_keys_rs(
         st
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_new_segment(
     rel: *mut sift_abi::HostRel,
@@ -307,24 +295,14 @@ pub unsafe extern "C" fn sift_tomb_new_segment(
     }
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_edit(
     ap: *const CSiftTombAppend,
     ents: *const CSiftTomb,
     ed: *mut c_void,
 ) {
-    // SAFETY: `ed` points to `SiftPageEdit ed[2]`; `sift_page_edit_begin/extra` are C leaf ops.
-    // Note: stride of `SiftPageEdit` differs under `USE_ASSERTION_CHECKING` — handled cleanly via
-    // `ed[0]` and `ed[1]` offsets? No: `sift_tomb_edit` has only 1 external caller (`table_f1_core_pg.c`),
-    // so let's read `ed[0].page` at offset 8 and `ed[1]` using a single C leaf or exact stride.
-    // Wait: we have `SiftPageEdit` stride! Let's compute `ed[0]` and `ed[1]` via `sift_page_edit_begin`!
-    // Actually: `ed[0]` is at offset 0; `ed[1]` is at offset `sizeof(SiftPageEdit)`.
-    // Since PG production builds don't define `USE_ASSERTION_CHECKING` (size 216), and cassert defines it (size 8408),
-    // wait: let's query `sizeof(SiftPageEdit)` or use `sift_page_edit_begin` cleanly!
     unsafe {
         let a = &*ap;
-        // `SiftPageEdit` has `page` at offset 8 regardless of `USE_ASSERTION_CHECKING`.
         let stride = size_of_page_edit();
         let ed0 = ed.cast::<u8>();
         let ed1 = ed0.add(stride);
@@ -356,14 +334,12 @@ pub unsafe extern "C" fn sift_tomb_edit(
         (*h_nent).store(old_n + u64::from(cnt), AOrd::Release);
     }
 }
-
 #[inline]
 pub(crate) fn size_of_page_edit() -> usize {
     let mut a = pg_leaf!(InspectRuntime; n0: 24);
     unsafe { a.read() };
     a.u0 as usize
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_prepare_update(
     rel: *mut sift_abi::HostRel,
@@ -397,7 +373,6 @@ pub unsafe extern "C" fn sift_tomb_prepare_update(
     }
     ap
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_release_update(
     rel: *mut sift_abi::HostRel,
@@ -410,7 +385,6 @@ pub unsafe extern "C" fn sift_tomb_release_update(
         unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_append_many(
     rel: *mut sift_abi::HostRel,
@@ -440,7 +414,6 @@ pub unsafe extern "C" fn sift_tomb_append_many(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_append(
     rel: *mut sift_abi::HostRel,

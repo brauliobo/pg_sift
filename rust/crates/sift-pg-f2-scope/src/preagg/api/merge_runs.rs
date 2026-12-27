@@ -1,34 +1,3 @@
-//! Direct Rust orchestration replacing `src/col/f2/preagg/{merge_runs.c, merge_lookup.c}`.
-
-use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
-
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
-use crate::host::sift_derived_list_stamps_current;
-
-use crate::f2::preagg::api::am::sift_part_open_desc;
-use crate::f2::preagg::api::delta_merge::sift_part_in_memory;
-use crate::f2::preagg::lookup::orch::sift_derived_list_view_cache;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
-};
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-
-use crate::c::sift_host_free;
-use crate::host::host_alloc_bytes;
-use crate::shared::CDerivedListBuildView;
-use crate::shared::CPartIn;
-use crate::shared::CSecInput;
-use crate::shared::CSiftCompactLineageGran;
-use crate::shared::CSiftCompactLineageView;
-use crate::shared::SiftPartDesc;
-
 use super::super::derived_ledger_api::{
     record_granule_span, record_is_slice, record_range_slice, sift_derived_append_carried,
     sift_derived_lower, sift_derived_next_record, sift_derived_record,
@@ -41,26 +10,42 @@ use super::super::ops::{SiftCompactLineageGranC, sift_rs_preagg_validate_col_lin
 use super::super::sift_preagg_refresh_stats;
 use super::super::spec::sift_rs_preagg_build_concat_gmap;
 use super::cd_stamp::{sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned};
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::budget::sift_derived_progress_carried;
-use crate::preagg::lookup::deps::SiftDerivedListPart;
-use crate::preagg::lookup::read_api::sift_derived_list_close;
-use crate::preagg::lookup::read_api::sift_derived_list_granule_dependent;
-use crate::preagg::lookup::read_api::sift_derived_list_matches_view;
-use crate::preagg::lookup::read_api::sift_derived_list_open;
-use crate::preagg::lookup::read_api::sift_derived_list_refs_match;
-use crate::shared::CDerivedListHdr;
-
+use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
+use crate::f2::preagg::api::delta_merge::sift_part_in_memory;
+use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
 use crate::f2::preagg::common::{
     SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
     SIFT_DERIVED_RETAINED, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_MLU_CLEAN,
     SIFT_MLU_DIRTY, SIFT_MLU_ROUTE_ONLY, SIFT_MLU_UNUSABLE,
 };
-
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
+};
+use crate::f2::preagg::lookup::orch::sift_derived_list_view_cache;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
+use crate::host::host_alloc_bytes;
+use crate::host::sift_derived_list_stamps_current;
+use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
+use crate::preagg::derived::budget::sift_derived_progress_carried;
+use crate::preagg::lookup::deps::SiftDerivedListPart;
+use crate::preagg::lookup::read_api::{
+    sift_derived_list_close, sift_derived_list_granule_dependent, sift_derived_list_matches_view,
+    sift_derived_list_open, sift_derived_list_refs_match,
+};
+use crate::shared::CDerivedListHdr;
+use crate::shared::{
+    CDerivedListBuildView, CPartIn, CSecInput, CSiftCompactLineageGran, CSiftCompactLineageView,
+    SiftPartDesc,
+};
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 /// C-ABI mirror of `SiftMergeLookupPlan` (`src/col/f2/preagg/merge_lookup.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,8 +63,6 @@ pub struct CMergeLookupPlan {
     pub stamps_current: bool,
     pub _pad0: [u8; 5],
 }
-
-/// Rust-local merge granule run state (matches `merge_runs.rs` run-planner output).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMergeGranRun {
@@ -99,7 +82,6 @@ pub struct CMergeGranRun {
     pub dirty: bool,
     pub _pad0: [u8; 2],
 }
-
 #[repr(C)]
 pub(super) struct RunBuildCbCtx {
     pub index: *mut sift_abi::HostRel,
@@ -110,25 +92,14 @@ pub(super) struct RunBuildCbCtx {
     pub previous: *const SiftDerivedLedger,
     pub lplan: *mut CMergeLookupPlan,
 }
-
 unsafe extern "C" {
     static sift_format_write_ceiling: c_int;
-
 }
-
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, bms_next_member};
-
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-
 use sift_pg_core::sys::runtime::spool::sift_spool_read;
-
 /* ---- 1. Merge runs replacing col/f2/preagg/merge_runs.c ---- */
-
-/// Checks if a granule's DV state is clean across compaction (`sift_merge_gran_dv_clean`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_merge_gran_dv_clean(
     r: *const SiftDerivedRecord,
     gmap: *const CSiftCompactLineageGran,
@@ -136,7 +107,6 @@ pub unsafe fn sift_merge_gran_dv_clean(
     folded_gs: *const c_void,
     src_gran_idx: u32,
 ) -> bool {
-    // SAFETY: `r` and `gmap` are valid.
     unsafe {
         let gs = folded_gs.cast::<super::abi::CGranuleStateSec>();
         let count = if !gs.is_null() { (*gs).count } else { 0 };
@@ -155,11 +125,6 @@ pub unsafe fn sift_merge_gran_dv_clean(
         )
     }
 }
-
-/// Checks both DV and CD cleanliness for one granule (`sift_merge_gran_clean`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_merge_gran_clean(
     index: *mut sift_abi::HostRel,
@@ -174,7 +139,6 @@ pub unsafe fn sift_merge_gran_clean(
     relevant_fold: bool,
     dv_miss: bool,
 ) -> bool {
-    // SAFETY: delegates to `sift_merge_gran_dv_clean` and `sift_preagg_cd_folded_matches`.
     unsafe {
         (!dv_miss || sift_merge_gran_dv_clean(r, gmap, out_gran, folded_gs, src_base + src_gran))
             && sift_preagg_cd_folded_matches(
@@ -191,16 +155,10 @@ pub unsafe fn sift_merge_gran_clean(
             )
     }
 }
-
-/// Checks if any compaction lineage source is sliced in `previous` (`sift_merge_sources_sliced`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_merge_sources_sliced(
     lin: &CSiftCompactLineageView,
     previous: *const SiftDerivedLedger,
 ) -> bool {
-    // SAFETY: `lin` and `previous` are valid.
     unsafe {
         for i in 0..lin.hdr.nsources {
             let s = &*lin.sources.add(i as usize);
@@ -216,11 +174,6 @@ pub unsafe fn sift_merge_sources_sliced(
         false
     }
 }
-
-/// Plans contiguous relink/rewrite granule runs (`sift_merge_build_gran_runs`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_merge_build_gran_runs(
     index: *mut sift_abi::HostRel,
@@ -237,7 +190,6 @@ pub unsafe fn sift_merge_build_gran_runs(
     runs: *mut CMergeGranRun,
     any_rewrite_out: &mut bool,
 ) -> c_int {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cspec = spec.cast::<super::abi::CPreaggIndexSpec>();
         let has_lookup = !(*cspec).lookup.decl.is_null();
@@ -327,11 +279,6 @@ pub unsafe fn sift_merge_build_gran_runs(
         nruns
     }
 }
-
-/// Emits a carried relinked granule run (`sift_merge_emit_carried_run`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_merge_emit_carried_run(
     base_rel: *mut c_void,
     base_part: *const sift_pg_col::host::types::CSiftPart,
@@ -340,7 +287,6 @@ pub unsafe fn sift_merge_emit_carried_run(
     run: *const CMergeGranRun,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut r = (*run).rec;
         let rlen = record_granule_span(&r);
@@ -374,11 +320,6 @@ pub unsafe fn sift_merge_emit_carried_run(
         sift_derived_progress_carried(build, r.part.nrows);
     }
 }
-
-/// Attempts fast-path column-lineage carry when compaction touched only unindexed columns (`sift_merge_try_col_lineage_carry`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_merge_try_col_lineage_carry(
     spec: *const c_void,
     desc: *const SiftPartDesc,
@@ -386,12 +327,10 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cspec = spec.cast::<super::abi::CPreaggIndexSpec>();
         let has_lookup = !(*cspec).lookup.decl.is_null();
-        let att_bloom = (*cspec).att_bloom;
-        let dict_leaves = (*cspec).dict_leaves;
+        let (att_bloom, dict_leaves) = ((*cspec).att_bloom, (*cspec).dict_leaves);
         let ng = (*desc).ngranules;
         if previous.is_null()
             || (*previous).n == 0
@@ -405,8 +344,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
         {
             return false;
         }
-        let mut col_lin_ok = false;
-        let mut si = 0u32;
+        let (mut col_lin_ok, mut si) = (false, 0u32);
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_validate_col_lineage_grans(
                 (*lin).grans.cast(),
@@ -431,10 +369,8 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
         let mut carried: *mut SiftDerivedRecord = ptr::null_mut();
         let mut ncarried: c_int = 0;
         let mut cap: c_int = 0;
-        let mut covered = 0u32;
-        let mut total_rows = 0u64;
+        let (mut covered, mut total_rows) = (0u32, 0u64);
         let max_cap = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as c_int;
-
         while sift_derived_next_record(previous, src_gen, &mut pos, &mut r) {
             if r.link.derived_gen == 0
                 || (r.link.flags & bad_flags) != 0
@@ -451,8 +387,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
                     if leaf < 0 {
                         break;
                     }
-                    let mut unmapped = false;
-                    let mut ncodes = 0u32;
+                    let (mut unmapped, mut ncodes) = (false, 0u32);
                     let cm = sift_compact_lineage_dict_map(
                         lin,
                         si,
@@ -500,13 +435,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
         true
     }
 }
-
 /* ---- 2. Merge lookup helpers replacing col/f2/preagg/merge_lookup.c ---- */
-
-/// Initializes `SiftMergeLookupPlan` (`sift_merge_lookup_plan_begin`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_merge_lookup_plan_begin(
     p: &mut CMergeLookupPlan,
     index: *mut sift_abi::HostRel,
@@ -514,7 +443,6 @@ pub unsafe fn sift_merge_lookup_plan_begin(
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         ptr::write_bytes(p, 0, 1);
         (*p).index = index;
@@ -528,16 +456,10 @@ pub unsafe fn sift_merge_lookup_plan_begin(
         .cast();
     }
 }
-
-/// Releases `SiftMergeLookupPlan` (`sift_merge_lookup_plan_end`).
-///
-/// # Safety
-/// `p` may be null.
 pub unsafe fn sift_merge_lookup_plan_end(p: *mut CMergeLookupPlan) {
     if p.is_null() {
         return;
     }
-    // SAFETY: `p` is non-null.
     unsafe {
         if !(*p).dlp.is_null() {
             sift_derived_list_close((*p).dlp);
@@ -548,17 +470,11 @@ pub unsafe fn sift_merge_lookup_plan_end(p: *mut CMergeLookupPlan) {
         ptr::write_bytes(p, 0, 1);
     }
 }
-
-/// Checks lookup freshness for one physical slot (`sift_merge_lookup_check_slot`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_merge_lookup_check_slot(
     p: *mut CMergeLookupPlan,
     r: *const SiftDerivedRecord,
     pslot: u32,
 ) -> c_int {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let view = (*(*p).build).lookup_view.cast::<CDerivedListBuildView>();
         if view.is_null() || (*view).snapshot.is_null() || r.is_null() || (*r).link.derived_gen == 0
@@ -650,17 +566,11 @@ pub unsafe fn sift_merge_lookup_check_slot(
         }
     }
 }
-
-/// Builds or returns the granule lineage map for compaction (`sift_merge_lineage_gmap`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_merge_lineage_gmap(
     lin: *const CSiftCompactLineageView,
     previous: *const SiftDerivedLedger,
     ng: u32,
 ) -> *mut CSiftCompactLineageGran {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let ns = (*lin).hdr.nsources;
         if ng == 0 {
@@ -710,11 +620,6 @@ pub unsafe fn sift_merge_lineage_gmap(
         if ok { gmap } else { ptr::null_mut() }
     }
 }
-
-/// Reads a spooled global-merge intermediate run into memory (`sift_preagg_read_run`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_read_run(
     index: *mut sift_abi::HostRel,
     runs: *mut c_void,
@@ -722,7 +627,6 @@ pub(crate) unsafe fn sift_preagg_read_run(
     rows: &mut u64,
 ) -> *const sift_pg_col::host::types::CSiftPart {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_STREAM_READ_RUN);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut header = [0u64; 3];
         sift_spool_read(runs, header.as_mut_ptr().cast(), size_of::<[u64; 3]>());
@@ -751,16 +655,10 @@ pub(crate) unsafe fn sift_preagg_read_run(
         sift_part_in_memory(index, &pin, &mut desc)
     }
 }
-
-/// Checks if two derived-list part headers are structurally compatible (`sift_merge_lookup_headers_match`).
-///
-/// # Safety
-/// `a` and `b` must be valid.
 pub unsafe fn sift_merge_lookup_headers_match(
     a: *const SiftDerivedListPart,
     b: *const SiftDerivedListPart,
 ) -> bool {
-    // SAFETY: `a` and `b` are valid.
     unsafe {
         let ha: &CDerivedListHdr = &*(&raw const (*a).hdr).cast::<CDerivedListHdr>();
         let hb: &CDerivedListHdr = &*(&raw const (*b).hdr).cast::<CDerivedListHdr>();
@@ -774,8 +672,7 @@ pub unsafe fn sift_merge_lookup_headers_match(
         {
             return false;
         }
-        let aw = (*a).where_str;
-        let bw = (*b).where_str;
+        let (aw, bw) = ((*a).where_str, (*b).where_str);
         if aw.is_null() != bw.is_null() {
             return false;
         }

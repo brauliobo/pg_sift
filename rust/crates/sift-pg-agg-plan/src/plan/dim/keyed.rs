@@ -1,44 +1,35 @@
-//! Live C-ABI cutover for keyed dimension probe caching (replaces `src/host_pg/agg_exec_dim_keyed.c`).
-use core::ffi::c_void;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use crate::plan::host::client::slot_has_row;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::dim_cache_keyed::{
-    KEYED_SCOPE_WAYS, ScopeKey, ScopeSlot, apply_scope_install, find_scope, plan_scope_upsert,
-};
-use sift_host::SiftError;
-
 use crate::c::sift_host_hash_bytes_ext;
-
-use crate::hooks::sift_cache_resync_context;
-use crate::hooks::sift_dsm_note_mapped_bytes;
-use crate::hooks::sift_shm_mem_pressure;
 use crate::hooks::{
     caches_sift_cache_commit as sift_cache_commit,
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
     caches_sift_cache_room as sift_cache_room, sift_cache_cx_bytes,
 };
+use crate::hooks::{sift_cache_resync_context, sift_dsm_note_mapped_bytes, sift_shm_mem_pressure};
 use crate::hooks::{sift_shm_dhash_insert_capped, sift_shm_dhash_visit};
-use crate::plan::dim::keyed_driver::{
-    CDkArgs, CShmKeyedProbeVal, CShmKeyedScope, keyed_local_drop,
-};
-use crate::plan::dim::registry::{expr_epoch, type_epoch};
-use sift_abi::ffi::CSiftConnStamp;
-
 use crate::plan::dim::cache::{
     DimEnt, DimPin, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_journal_stamp,
     dimcache_pin_release_cb, dimcache_readable, dimcache_same_storage,
 };
+use crate::plan::dim::keyed_driver::{
+    CDkArgs, CShmKeyedProbeVal, CShmKeyedScope, keyed_local_drop,
+};
 use crate::plan::dim::plan::{
     dimcache_ent_find, dimcache_ent_new, dimcache_ent_publish, dimcache_read_cx_res,
 };
+use crate::plan::dim::registry::{expr_epoch, type_epoch};
+use crate::plan::host::client::slot_has_row;
 use crate::plan::node::{OwnedSlot, SIFT_FIB64, pg_mcxt_register};
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::ffi::CSiftConnStamp;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_agg_vexpr::dim_cache_keyed::{
+    KEYED_SCOPE_WAYS, ScopeKey, ScopeSlot, apply_scope_install, find_scope, plan_scope_upsert,
+};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const KEYED_PROBE_SHARD_CAP: u32 = 512;
 use crate::plan::consts::SIFT_ADMIT_DENY_ID as SIFT_ADMIT_DENY;
-
 pub struct RsKeyedDim {
     pub t: SiftDimTry,
     pub loop_ps: *mut c_void,
@@ -58,7 +49,6 @@ pub struct RsKeyedDim {
     pub dirty: bool,
     pub _owned: *mut OwnedSlot,
 }
-
 impl core::fmt::Debug for RsKeyedDim {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("RsKeyedDim")
@@ -66,36 +56,29 @@ impl core::fmt::Debug for RsKeyedDim {
             .finish()
     }
 }
-
 pub unsafe extern "C" fn drop_rs_keyed_dim(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was allocated by `Box::into_raw` in `sift_dimcache_keyed_open`.
         drop(unsafe { Box::from_raw(p.cast::<RsKeyedDim>()) });
     }
 }
-
 unsafe extern "C" fn probe_abort_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    // SAFETY: `arg` points to a live `RsKeyedDim`.
-    let k = unsafe { &*arg.cast::<RsKeyedDim>() };
-    if k.dirty && !k.pin.is_null() && !k.ent.is_null() {
-        // SAFETY: `k.ent` is pinned and valid.
-        unsafe { (*k.ent).dead = true };
+    unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let k = &*arg.cast::<RsKeyedDim>();
+        if k.dirty && !k.pin.is_null() && !k.ent.is_null() {
+            (*k.ent).dead = true;
+        }
     }
 }
-
 unsafe extern "C" fn keyed_probe_store_cb(val: *mut c_void, created: bool, arg: *mut c_void) {
     if !created || val.is_null() || arg.is_null() {
         return;
     }
-    // SAFETY: a new hash entry has space for the entire probe.
     unsafe { keyed_probe_read_cb(arg, val) };
 }
-
 unsafe extern "C" fn keyed_probe_read_cb(src: *mut c_void, dst: *mut c_void) {
-    // SAFETY: the source is a hash entry or a local probe. Both store the header and both byte ranges.
     unsafe {
         let probe = src.cast::<CShmKeyedProbeVal>();
         let n = core::mem::offset_of!(CShmKeyedProbeVal, data)
@@ -104,7 +87,6 @@ unsafe extern "C" fn keyed_probe_read_cb(src: *mut c_void, dst: *mut c_void) {
         ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), n);
     }
 }
-
 unsafe extern "C" {
     pub(super) fn sift_keyed_slots(
         params: *mut c_void,
@@ -200,41 +182,28 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 pub fn shm_bump_expr() {
-    // SAFETY: the host owns the atomic epoch and checks attachment.
     unsafe { sift_keyed_bump_expr() }
 }
-
 pub fn shm_bump_type() {
-    // SAFETY: the host owns the atomic epoch and checks attachment.
     unsafe { sift_keyed_bump_type() }
 }
-
 pub fn shm_attach(create: bool) -> Result<bool, SiftError> {
-    // SAFETY: attached receives the result of the backend-local attachment.
     sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_keyed_attach(create, output, eb)
     })
 }
-
 fn shm_lock(set: u32, exclusive: bool) -> Result<*mut CShmKeyedScope, SiftError> {
-    // SAFETY: set is a valid scope set in the attached cache.
     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_keyed_scope_lock(set, exclusive, output, eb)
     })
 }
-
 pub fn shm_epochs() -> Option<(u64, u64)> {
     let (mut expr, mut typ) = (0, 0);
-    // SAFETY: both outputs are writable, and the host checks attachment.
     unsafe { sift_keyed_epochs(&mut expr, &mut typ) }.then_some((expr, typ))
 }
-
-/// Direct Rust host dispatcher for `dim::keyed_driver::run` (replaces the C host switch).
 #[inline(always)]
 pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
         match op {
@@ -340,7 +309,6 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             }
             8 => {
                 let probes = (*k.ent).probes;
-
                 host_result!(sift_keyed_find(
                     probes,
                     a.bytes_a,
@@ -355,7 +323,6 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
                 let limit = sift_cache_limit_bytes();
                 if (a.u32_a as usize + a.u32_b as usize) <= limit && before <= limit {
                     k.dirty = true;
-
                     host_result!(sift_keyed_insert(
                         e.probes,
                         e.cx.cast(),
@@ -506,24 +473,19 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 unsafe extern "C" fn keyed_local_drop_cb(p: *mut c_void) {
-    // SAFETY: `p` was allocated by `KeyedLocalCache` in `dim::keyed_driver::run`.
     unsafe { keyed_local_drop(p) };
 }
-
 pub fn drop_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     if slot.is_null() {
         return Ok(());
     }
-    // SAFETY: The caller owns the single tuple slot.
     unsafe {
         sift_pg_agg_abi::pwt_pg_leaves::c_try(|| {
             sift_pg_agg_exec::abi::pg_sys::ExecDropSingleTupleTableSlot(slot)
         })
     }
 }
-
 pub fn nestloop_params(loop_ps: *mut c_void) -> Result<*mut c_void, SiftError> {
     let a = crate::plan::node::snapshot::plan_state(loop_ps, false)?;
     let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;

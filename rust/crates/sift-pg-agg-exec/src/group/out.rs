@@ -1,30 +1,20 @@
-//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/group/out.c` (336 LOC).
-//!
-//! Pure Rust overflow detection, 192-bit wide numeric decimal conversion, GROUPING() bitmask
-//! computation, and raw packed/inline/wide key decoding.
-
-use crate::abi::misc::sift_agg_exact_float;
-use crate::group::ext::SIFT_MOM_OVERFLOW;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::agg::SAGG_STDDEV_POP;
-use sift_abi::agg::SAGG_VAR_SAMP;
-
-use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
-
 use crate::abi::agg::CAggAcc;
 use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::common::{agg_class_of_oid, agg_is_ext};
 use crate::consts::{
     FLOAT4OID, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_TEXT, SAGG_SUM, SAGG_SUM_DISTINCT,
 };
+use crate::group::ext::SIFT_MOM_OVERFLOW;
 use crate::group::fast::sift_pack_get;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SAGG_STDDEV_POP, SAGG_VAR_SAMP};
 const SIFT_AGG_FSUM_HI_SHIFT: u32 = 48;
 const SIFT_AGG_FSUM_F8_SAFE_TOP: i32 = 79;
 const SIFT_AGG_FSUM_F4_SAFE_TOP: i32 = 44;
-
 #[inline]
 const fn kind_base(kind: u32) -> u32 {
     if kind == SAGG_SUM_DISTINCT {
@@ -35,16 +25,9 @@ const fn kind_base(kind: u32) -> u32 {
         kind
     }
 }
-
-/// Checks whether a call can overflow while folding (`group_call_may_overflow`).
-///
-/// # Safety
-/// `a_raw` must be a valid `SiftAggCall *`.
 pub unsafe extern "C" fn group_call_may_overflow(a_raw: *const c_void) -> bool {
-    // SAFETY: caller guarantees `a_raw` points to a valid `SiftAggCall`.
     let a = unsafe { &*a_raw.cast::<CSiftAggCall>() };
-    let kind = a.kind;
-    let typid = a.arg.typid;
+    let (kind, typid) = (a.kind, a.arg.typid);
     let base = kind_base(kind);
     let folds_ovf =
         (base == SAGG_SUM || base == SAGG_AVG || (SAGG_STDDEV_POP..=SAGG_VAR_SAMP).contains(&kind))
@@ -52,13 +35,10 @@ pub unsafe extern "C" fn group_call_may_overflow(a_raw: *const c_void) -> bool {
     if !folds_ovf {
         return false;
     }
-    // SAFETY: reads `sift_agg_exact_float`.
     agg_is_ext(kind, typid) || !sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed)
 }
-
 #[inline]
 fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
-    // SAFETY: `a` is valid.
     if !unsafe { group_call_may_overflow(ptr::from_ref(a).cast()) } {
         return false;
     }
@@ -79,40 +59,29 @@ fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
         SIFT_AGG_FSUM_F8_SAFE_TOP
     }
 }
-
-/// Checks whether any aggregate in `acc[0..naggs]` may overflow (`group_acc_may_overflow`).
-///
-/// # Safety
-/// `g_raw` and `acc` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_acc_may_overflow(
     g_raw: *const c_void,
     _mask: u32,
     acc: *const CAggAcc,
 ) -> bool {
-    // SAFETY: caller guarantees `g_raw` and `g->spec` are valid.
-    let spec = unsafe { &*(*g_raw.cast::<CSiftAggGroup>()).spec };
-    let naggs = spec.naggs as usize;
-    for j in 0..naggs {
-        // SAFETY: indexes `spec.agg[j]` and `acc[j]`.
-        if unsafe { state_may_overflow(&*spec.agg.add(j), &*acc.add(j)) } {
-            return true;
+    unsafe {
+        let spec = &*(*g_raw.cast::<CSiftAggGroup>()).spec;
+        let naggs = spec.naggs as usize;
+        for j in 0..naggs {
+            if state_may_overflow(&*spec.agg.add(j), &*acc.add(j)) {
+                return true;
+            }
         }
+        false
     }
-    false
 }
-
-/// Formats a 192-bit wide accumulator sum into a decimal C string (`sift_rs_wide_acc_decimal`).
-///
-/// # Safety
-/// `acc` and `out_buf` (at least 96 bytes) must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
     acc: *const CAggAcc,
     scale: c_int,
     out_buf: *mut c_char,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = &*acc;
         let neg = a.aux < 0;
@@ -155,33 +124,24 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
         *out_buf.add(len) = 0;
     }
 }
-
-/// Computes `GROUPING(...)` bitmask integer value (`sift_rs_grouping_value`).
-///
-/// # Safety
-/// `spec_raw` must be a valid `SiftAggSpec *`.
 pub unsafe extern "C" fn sift_rs_grouping_value(
     spec_raw: *const c_void,
     func_idx: c_int,
     mask: u32,
 ) -> i32 {
-    // SAFETY: caller guarantees `spec_raw` and `spec->func[func_idx]` are valid.
     let f = unsafe {
         &*(*spec_raw.cast::<CSiftAggSpec>())
             .func
             .cast::<crate::abi::agg::CSiftAggFunc>()
             .add(func_idx as usize)
     };
-    let nargs = f.nargs as usize;
-    let mut v = 0i32;
+    let (nargs, mut v) = (f.nargs as usize, 0i32);
     for i in 0..nargs {
         let k = f.key[i] as u32;
         v = (v << 1) | i32::from(((mask >> k) & 1) == 0);
     }
     v
 }
-
-/// Decoded slot key column descriptor (`CGroupKeyCol`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CGroupKeyCol {
@@ -194,12 +154,6 @@ pub struct CGroupKeyCol {
     pub ival: i64,
     pub sptr: *const c_char,
 }
-
-/// Decodes raw key columns of a `SiftSaltedHT` slot into `cols_out` (`sift_rs_group_decode_keys`).
-/// Returns the number of decoded entries written to `cols_out`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_group_decode_keys(
     g_raw: *const c_void,
     set_raw: *const c_void,
@@ -208,18 +162,13 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
     want: u32,
     cols_out: *mut CGroupKeyCol,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spec, set, slot) = {
             let g = &*g_raw.cast::<CSiftAggGroup>();
             (&*g.spec, &*set_raw.cast::<CAggSet>(), &*s)
         };
-        let keys = spec.key;
-        let packed = set.packed;
-        let wide = set.wide;
-        let nk = set.nk as usize;
+        let (keys, packed, wide, nk) = (spec.key, set.packed, set.wide, set.nk as usize);
         let mut out_n = 0usize;
-
         if packed {
             for (i, &k) in set.kidx[..nk].iter().enumerate() {
                 if ((want >> (k as u32)) & 1) == 0 {
@@ -233,7 +182,6 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                     &mut x,
                 );
                 let typid = (*keys.add(k as usize)).typid;
-
                 *cols_out.add(out_n) = CGroupKeyCol {
                     kidx: k,
                     is_null: !valid,
@@ -244,17 +192,14 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                     ival: x,
                     sptr: ptr::null(),
                 };
-
                 out_n += 1;
             }
             return out_n;
         }
-
         if !wide {
             let k = set.kidx[0];
             let typid = (*keys.add(k as usize)).typid;
             let is_null = slot.key[1] != 0;
-
             *cols_out = CGroupKeyCol {
                 kidx: k,
                 is_null,
@@ -265,10 +210,8 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                 ival: slot.key[0] as i64,
                 sptr: ptr::null(),
             };
-
             return 1;
         }
-
         let _ = ht;
         let mut p = (slot.key[0] as usize as *const u8).add(4);
         let key_nulls = slot.key[1];
@@ -288,7 +231,6 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                         ival: 0,
                         sptr: ptr::null(),
                     };
-
                     out_n += 1;
                 }
                 continue;
@@ -308,7 +250,6 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                         ival: 0,
                         sptr: sptr.cast(),
                     };
-
                     out_n += 1;
                 }
             } else {
@@ -325,7 +266,6 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
                         ival: x,
                         sptr: ptr::null(),
                     };
-
                     out_n += 1;
                 }
             }

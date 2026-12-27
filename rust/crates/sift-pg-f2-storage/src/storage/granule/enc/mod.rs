@@ -1,15 +1,4 @@
-//! Live C-ABI cutover replacing `src/col/granule/enc.c`.
-
 pub mod f8;
-pub use f8::*;
-use sift_pg_base::host_result;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_stringinfo_reset};
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::CColIn;
@@ -51,34 +40,33 @@ use crate::f2::storage::granule::enc_str::{
 };
 use crate::f2::storage::granule::frame::{sift_rs_frame_f8_put, sift_rs_frames_put};
 use crate::f2::storage::granule::promo::sift_rs_chunk_put_promo;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+pub use f8::*;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const SIFT_WRAP_MIN: c_int = 512;
 const SIFT_WRAP_HOT_MIN: c_int = 2048;
-
 const SIFT_F8_SAMPLE_WINS: usize = 4;
 const SIFT_F8_SAMPLE_WIN: usize = 32;
 const SIFT_F8_SAMPLE: usize = SIFT_F8_SAMPLE_WINS * SIFT_F8_SAMPLE_WIN;
 const SIFT_F8_BSS_WIN: usize = 64;
 const SIFT_F8_BSS_SAMPLE: usize = SIFT_F8_SAMPLE_WINS * SIFT_F8_BSS_WIN;
 const SIFT_F8_BSS_FRAME: usize = 18;
-
 #[inline]
 pub(crate) fn sb_init(s: &mut CStringInfoData) -> Result<(), SiftError> {
-    // SAFETY: `sift_f2d_gran_sb_init` is arena-safe and never longjmps.
     unsafe { host_result!(sift_f2d_gran_sb_init(s)) }?;
     Ok(())
 }
-
 #[inline]
 pub(crate) fn sb_append(s: &mut CStringInfoData, data: &[u8]) -> Result<(), SiftError> {
     if data.is_empty() {
         return Ok(());
     }
-    // SAFETY: `sift_f2d_gran_sb_append` is arena-safe and never longjmps.
     unsafe { host_result!(sift_f2d_gran_sb_append(s, data.as_ptr(), data.len())) }?;
     Ok(())
 }
-
 #[inline]
 pub(crate) fn sb_append_raw(
     s: &mut CStringInfoData,
@@ -88,30 +76,23 @@ pub(crate) fn sb_append_raw(
     if len == 0 {
         return Ok(());
     }
-    // SAFETY: caller guarantees `data` has `len` readable bytes.
     unsafe { host_result!(sift_f2d_gran_sb_append(s, data, len)) }?;
     Ok(())
 }
-
 #[inline]
 pub(crate) fn sb_pad8(s: &mut CStringInfoData) -> Result<(), SiftError> {
-    // SAFETY: `sift_f2d_gran_sb_pad8` is arena-safe and never longjmps.
     unsafe { host_result!(sift_f2d_gran_sb_pad8(s)) }?;
     Ok(())
 }
-
 #[inline]
 pub(crate) fn sb_free(s: &mut CStringInfoData) {
     if !s.data.is_null() {
-        // SAFETY: `s.data` was allocated by `sift_sb_init`.
         unsafe { scope_free(s.data) };
         s.data = ptr::null_mut();
     }
 }
-
 #[inline]
 pub(crate) fn cc_policy_tier_impl(pol: &mut SiftCcPolicy, tier: c_int, alg: c_int) {
-    // SAFETY: `sift_cc_policy_default` never longjmps.
     unsafe { sift_cc_policy_default(pol) };
     if !tier_is_cold(tier) {
         pol.explicit_encs = 1;
@@ -129,14 +110,12 @@ pub(crate) fn cc_policy_tier_impl(pol: &mut SiftCcPolicy, tier: c_int, alg: c_in
         pol.fast_decode = u8::from(tier == SIFT_TIER_WARM_L1);
     }
 }
-
 pub(crate) fn cc_blob_put_impl(
     s: &mut CStringInfoData,
     blob: &CStringInfoData,
 ) -> Result<u32, SiftError> {
     let start = s.len as u32;
     let hdr: [u32; 2] = [blob.len as u32, 0];
-    // SAFETY: `hdr` is 8 initialized bytes.
     sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
     if blob.len > 0 {
         sb_append_raw(s, blob.data.cast::<u8>(), blob.len as usize)?;
@@ -144,7 +123,6 @@ pub(crate) fn cc_blob_put_impl(
     sb_pad8(s)?;
     Ok(s.len as u32 - start)
 }
-
 pub(crate) fn cc_encode_to_sb(
     out: &mut CStringInfoData,
     kind: c_int,
@@ -153,17 +131,14 @@ pub(crate) fn cc_encode_to_sb(
     pol: &SiftCcPolicy,
     info: Option<&mut CCcInfo>,
 ) -> Result<(), SiftError> {
-    let mut ptr_out = ptr::null_mut();
-    let mut len_out: usize = 0;
-    let mut cap_out: usize = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    let info_ptr = match info {
-        Some(i) => (i as *mut CCcInfo).cast(),
-        None => ptr::null_mut(),
-    };
-    // SAFETY: `sift_rs_cc_encode` is a pure Rust FFI function; `keys` has `n` values.
-    let st = unsafe {
-        sift_pg_base::guard::run_ffi(&mut eb, || {
+    unsafe {
+        let (mut ptr_out, mut len_out, mut cap_out) = (ptr::null_mut(), 0usize, 0usize);
+        let mut eb = SiftErrBuf::zeroed();
+        let info_ptr = match info {
+            Some(i) => (i as *mut CCcInfo).cast(),
+            None => ptr::null_mut(),
+        };
+        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
             sift_rs_cc_encode(
                 kind,
                 keys,
@@ -175,12 +150,10 @@ pub(crate) fn cc_encode_to_sb(
                 &mut len_out,
                 &mut cap_out,
             )
-        })
-    };
-    // SAFETY: appends encoded buffer and frees `ptr_out`.
-    unsafe { finish_cc_encode_buf(out, st, ptr_out, len_out, cap_out, &eb) }
+        });
+        finish_cc_encode_buf(out, st, ptr_out, len_out, cap_out, &eb)
+    }
 }
-
 #[inline]
 pub(crate) fn sb_zeroed() -> CStringInfoData {
     CStringInfoData {
@@ -191,7 +164,6 @@ pub(crate) fn sb_zeroed() -> CStringInfoData {
         pad: 0,
     }
 }
-
 pub(crate) unsafe fn finish_cc_encode_buf(
     out: &mut CStringInfoData,
     st: SiftStatus,
@@ -200,26 +172,24 @@ pub(crate) unsafe fn finish_cc_encode_buf(
     cap_out: usize,
     eb: &SiftErrBuf,
 ) -> Result<(), SiftError> {
-    if st != SiftStatus::Ok {
-        if !ptr_out.is_null() {
-            // SAFETY: `ptr_out` came from `sift_rs_cc_encode*`.
-            unsafe { sift_rs_cc_buf_free(ptr_out, len_out, cap_out) };
+    unsafe {
+        if st != SiftStatus::Ok {
+            if !ptr_out.is_null() {
+                sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
+            }
+            return Err(err_from_buf(st, eb));
         }
-        return Err(err_from_buf(st, eb));
+        let r = sb_append_raw(out, ptr_out, len_out);
+        sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
+        r
     }
-    let r = sb_append_raw(out, ptr_out, len_out);
-    // SAFETY: `ptr_out` came from `sift_rs_cc_encode*`.
-    unsafe { sift_rs_cc_buf_free(ptr_out, len_out, cap_out) };
-    r
 }
-
 pub(crate) unsafe fn pack_nonnull_col<T: Copy>(
     src: *const T,
     isnull: *const bool,
     n: c_int,
     nn: c_int,
 ) -> Result<*mut T, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vals = scope_alloc_t::<T>(nn.max(1) as usize, false)?;
         let mut k = 0usize;
@@ -238,7 +208,6 @@ pub(crate) unsafe fn pack_nonnull_col<T: Copy>(
         Ok(vals)
     }
 }
-
 pub(crate) fn put_cc_ints_impl(
     s: &mut CStringInfoData,
     vals: *const i64,
@@ -284,7 +253,6 @@ pub(crate) fn put_cc_ints_impl(
     };
     Ok(enc as c_int)
 }
-
 fn put_row_list(
     s: &mut CStringInfoData,
     isnull: *const bool,
@@ -294,7 +262,6 @@ fn put_row_list(
 ) -> Result<(), SiftError> {
     sb_append(s, &cnt.to_ne_bytes())?;
     for i in 0..n as usize {
-        // SAFETY: `isnull` is non-null with `n` entries.
         if unsafe { *isnull.add(i) } == want_null {
             let idx = i as u16;
             sb_append(s, &idx.to_ne_bytes())?;
@@ -302,7 +269,6 @@ fn put_row_list(
     }
     sb_pad8(s)
 }
-
 fn put_flags_bitmap(
     s: &mut CStringInfoData,
     flags: *const u8,
@@ -310,22 +276,21 @@ fn put_flags_bitmap(
     invert: bool,
     pad8: bool,
 ) -> Result<(), SiftError> {
-    let nbytes = ((n + 7) / 8) as usize;
-    let bm = scope_alloc(nbytes.max(1), false)?.cast::<u8>();
-    // SAFETY: `flags` has `n` bytes and `bm` has `nbytes.max(1)` bytes.
-    unsafe { sift_r3_bytes_to_bits(flags, n as u32, invert, bm) };
-    let r = (|| {
-        sb_append_raw(s, bm, nbytes)?;
-        if pad8 {
-            sb_pad8(s)?;
-        }
-        Ok(())
-    })();
-    // SAFETY: `bm` was allocated by `scope_alloc`.
-    unsafe { scope_free(bm) };
-    r
+    unsafe {
+        let nbytes = ((n + 7) / 8) as usize;
+        let bm = scope_alloc(nbytes.max(1), false)?.cast::<u8>();
+        sift_r3_bytes_to_bits(flags, n as u32, invert, bm);
+        let r = (|| {
+            sb_append_raw(s, bm, nbytes)?;
+            if pad8 {
+                sb_pad8(s)?;
+            }
+            Ok(())
+        })();
+        scope_free(bm);
+        r
+    }
 }
-
 fn put_validity(
     s: &mut CStringInfoData,
     isnull: *const bool,
@@ -335,7 +300,6 @@ fn put_validity(
     let nn = if isnull.is_null() {
         n
     } else {
-        // SAFETY: `isnull` has `n` bool bytes.
         n - unsafe { sift_r3_count_nonzero_u8(isnull.cast::<u8>(), n as u32) as c_int }
     };
     rf.nnonnull = nn as u32;
@@ -354,24 +318,22 @@ fn put_validity(
     }
     Ok(nn)
 }
-
 fn put_packed_kinds(
     s: &mut CStringInfoData,
     tag: *const u8,
     n: c_int,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    let kinds = scope_alloc_t::<i64>(n.max(1) as usize, false)?;
-    for i in 0..n as usize {
-        // SAFETY: `tag` has `n` bytes, `kinds` has `n` `i64`s.
-        unsafe { *kinds.add(i) = *tag.add(i) as i64 };
+    unsafe {
+        let kinds = scope_alloc_t::<i64>(n.max(1) as usize, false)?;
+        for i in 0..n as usize {
+            *kinds.add(i) = *tag.add(i) as i64;
+        }
+        let r = put_cc_ints_impl(s, kinds, n, opt);
+        scope_free(kinds);
+        r.map(|_| ())
     }
-    let r = put_cc_ints_impl(s, kinds, n, opt);
-    // SAFETY: `kinds` was allocated by `scope_alloc_t`.
-    unsafe { scope_free(kinds) };
-    r.map(|_| ())
 }
-
 fn put_exceptions(
     s: &mut CStringInfoData,
     sp: *mut CChunkSplices,
@@ -380,15 +342,13 @@ fn put_exceptions(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut h = CExcHeader {
             n_entries: 0,
             flags: 0,
             payload_bytes: 0,
         };
-        let tag = col.tag;
-        let mut pay: u64 = 0;
+        let (tag, mut pay) = (col.tag, 0u64);
         for (i, &t) in sift_pg_base::guard::opt_slice(tag, n as usize)
             .iter()
             .enumerate()
@@ -459,7 +419,7 @@ fn put_exceptions(
             }
             sb_append_raw(s, mask.as_ptr().cast::<u8>(), SIFT_EXC_MASK_WORDS * 8)?;
         }
-        let mut off: u32 = 0;
+        let mut off = 0u32;
         for (i, &t) in sift_pg_base::guard::opt_slice(tag, n as usize)
             .iter()
             .enumerate()
@@ -502,52 +462,45 @@ fn put_exceptions(
         chunk_pad8_impl(s, sp)
     }
 }
-
 fn has_tags(col: &CColIn, n: c_int) -> bool {
     if col.tag.is_null() {
         return false;
     }
     for i in 0..n as usize {
-        // SAFETY: `col.tag` has `n` bytes.
         if unsafe { *col.tag.add(i) } != 0 {
             return true;
         }
     }
     false
 }
-
 fn put_bits(s: &mut CStringInfoData, vals: *const i64, nn: c_int) -> Result<(), SiftError> {
-    let flags = scope_alloc(nn.max(1) as usize, false)?.cast::<u8>();
-    for i in 0..nn as usize {
-        // SAFETY: `vals` has `nn` `i64`s and `flags` has `nn` bytes.
-        unsafe { *flags.add(i) = u8::from(*vals.add(i) != 0) };
+    unsafe {
+        let flags = scope_alloc(nn.max(1) as usize, false)?.cast::<u8>();
+        for i in 0..nn as usize {
+            *flags.add(i) = u8::from(*vals.add(i) != 0);
+        }
+        let r = put_flags_bitmap(s, flags, nn, false, true);
+        scope_free(flags);
+        r
     }
-    let r = put_flags_bitmap(s, flags, nn, false, true);
-    // SAFETY: `flags` was allocated by `scope_alloc`.
-    unsafe { scope_free(flags) };
-    r
 }
-
 #[repr(C)]
 struct IntFrameArg {
     vals: *const i64,
     opt: *const CChunkOpts,
 }
-
 unsafe extern "C" fn put_int_frame_cb(
     s: *mut CStringInfoData,
     off: c_int,
     count: c_int,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = &*arg.cast::<IntFrameArg>();
         let opt = &*a.opt;
         let _ = put_cc_ints_impl(&mut *s, a.vals.add(off as usize), count, opt);
     }
 }
-
 pub(crate) fn chunk_put_int_impl(
     s: &mut CStringInfoData,
     col: &CColIn,
@@ -556,7 +509,6 @@ pub(crate) fn chunk_put_int_impl(
     rf: &mut CChunkRef,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let vals = pack_nonnull_col(col.i, col.isnull, n, nn)?;
         let mut min_v = *vals;
@@ -584,8 +536,7 @@ pub(crate) fn chunk_put_int_impl(
             } else if col.hint == SIFT_CHINT_LIST {
                 let nb = ((n + 63) / 64 + 1) as usize;
                 let boff = scope_alloc_t::<u32>(nb, true)?;
-                let mut total: u32 = 0;
-                let mut vi = 0usize;
+                let (mut total, mut vi) = (0u32, 0usize);
                 for i in 0..n as usize {
                     if i % 64 == 0 {
                         *boff.add(i / 64) = total;

@@ -1,9 +1,5 @@
-//! Split submodule of `fsst`.
-
 use super::*;
-
 pub(super) fn nulltest_rows(cp: &CCfiltPred, c: &CChunk, out_mask: *mut u64) -> c_int {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let want_null = (*cp.pred).op == (SIFT_COL_CMP_ISNULL as i32);
         let nrows = c.nrows as u32;
@@ -27,7 +23,6 @@ pub(super) fn nulltest_rows(cp: &CCfiltPred, c: &CChunk, out_mask: *mut u64) -> 
         SIFT_CFILT_BITS
     }
 }
-
 pub(super) fn dense_rows(
     memo: *mut CStrMemo,
     cp: &CCfiltPred,
@@ -72,9 +67,7 @@ pub(super) fn dense_rows(
     }
     Ok(res)
 }
-
 pub(super) fn key_exists_rows(c: &CChunk, out_mask: *mut u64) -> c_int {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nrows = c.nrows as u32;
         let nw = (nrows as usize).div_ceil(64);
@@ -148,12 +141,10 @@ pub(super) fn key_exists_rows(c: &CChunk, out_mask: *mut u64) -> c_int {
         }
     }
 }
-
 pub(super) fn live_is_empty(live: *const u64, nrows: u32) -> bool {
     let nw = (nrows as usize).div_ceil(64);
     let mut acc = 0u64;
     for w in 0..nw {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let mut word = unsafe { *live.add(w) };
         if w + 1 == nw && (nrows & 63) != 0 {
             word &= (1u64 << (nrows & 63)) - 1;
@@ -162,7 +153,6 @@ pub(super) fn live_is_empty(live: *const u64, nrows: u32) -> bool {
     }
     acc == 0
 }
-
 pub(super) fn filter_opened(
     memo: *mut CStrMemo,
     cp: &CCfiltPred,
@@ -172,7 +162,6 @@ pub(super) fn filter_opened(
     recheck_mask: *mut u64,
     has_recheck: *mut bool,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut dense = [0u64; SIFT_CFILT_DENSE_WORDS];
         let mut recheck_dense = [0u64; SIFT_CFILT_DENSE_WORDS];
@@ -243,7 +232,6 @@ pub(super) fn filter_opened(
         Ok(SIFT_CFILT_BITS)
     }
 }
-
 pub(crate) fn granule_filter_ex_impl(
     memo: *mut CStrMemo,
     v: &CGranuleView,
@@ -253,7 +241,6 @@ pub(crate) fn granule_filter_ex_impl(
     recheck_mask: *mut u64,
     has_recheck: *mut bool,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_pg_base::guard::write_opt(has_recheck, false);
         sift_r3_cfilt_shm_ensure();
@@ -274,9 +261,6 @@ pub(crate) fn granule_filter_ex_impl(
         r
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dict_pred_prepare(
     p: *const CColPred,
     n: u32,
@@ -285,18 +269,15 @@ pub unsafe fn sift_r3_dict_pred_prepare(
     out: *mut *mut CR3DictPredCache,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid pointers.
-        let dc = dict_pred_prepare_impl(unsafe { &*p }, n, off, bytes)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = dc };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let dc = dict_pred_prepare_impl(&*p, n, off, bytes)?;
+            *out = dc;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_cfilt_compile(
     cp: *mut CCfiltPred,
     def: *const CR3ColDef,
@@ -304,36 +285,30 @@ pub unsafe fn sift_r3_cfilt_compile(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid pointers.
-        let ok = cfilt_compile_impl(unsafe { &mut *cp }, unsafe { &*def }, unsafe { &*p })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *ok_out = ok };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let ok = cfilt_compile_impl(&mut *cp, &*def, &*p)?;
+            *ok_out = ok;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_fsst_pred_prepare(
     fsst: *const c_void,
     p: *const CColPred,
     out: *mut *mut CFsstPredCache,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: caller passes valid pointers.
-        let fc = fsst_pred_prepare_impl(fsst, unsafe { &*p })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = fc };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let fc = fsst_pred_prepare_impl(fsst, &*p)?;
+            *out = fc;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_granule_filter_ex(
     memo: *mut CStrMemo,
     v: *const CGranuleView,
@@ -344,7 +319,6 @@ pub(crate) unsafe fn sift_r3_granule_filter_ex(
     has_recheck: *mut bool,
     res_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res =
             granule_filter_ex_impl(memo, &*v, &*cp, live, out_mask, recheck_mask, has_recheck)?;
@@ -352,9 +326,6 @@ pub(crate) unsafe fn sift_r3_granule_filter_ex(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_granule_filter_compressed_live(
     v: *const CGranuleView,
     cp: *const CCfiltPred,
@@ -363,10 +334,8 @@ pub unsafe fn sift_r3_granule_filter_compressed_live(
     res_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = sift_cfstr_memo_active();
-
         crate::guard::run_ffi(err, || {
             sift_r3_granule_filter_ex(
                 m,
@@ -381,9 +350,6 @@ pub unsafe fn sift_r3_granule_filter_compressed_live(
         })
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_granule_filter_compressed_live_ex(
     v: *const CGranuleView,
     cp: *const CCfiltPred,
@@ -394,20 +360,13 @@ pub unsafe fn sift_r3_granule_filter_compressed_live_ex(
     res_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = sift_cfstr_memo_active();
-
         crate::guard::run_ffi(err, || {
             sift_r3_granule_filter_ex(m, v, cp, live, out_mask, recheck_mask, has_recheck, res_out)
         })
     }
 }
-
-// ---- Arena worker wrappers replacing `src/col/granule/filter_a.c` (zero setjmp/longjmp!) ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_cc_filter_a(
     a: *mut CArena,
@@ -417,7 +376,6 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
     dense: *mut u64,
     handled: *mut bool,
 ) -> bool {
-    // SAFETY: caller passes valid arena, err, cc, test, dense, and handled pointers.
     unsafe {
         let mut tag = 0u8;
         let ok = run_in_arena(a, err, false, |eb| {
@@ -438,9 +396,6 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
         ok
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cfstr_bits_live_a(
     a: *mut CArena,
@@ -453,16 +408,12 @@ pub unsafe extern "C" fn sift_cfstr_bits_live_a(
     dense: *mut u64,
     handled: *mut bool,
 ) -> bool {
-    // SAFETY: delegates to pure Rust `sift_r3_cfstr_bits_live_in` inside arena scope.
     unsafe {
         run_in_arena(a, err, false, |eb| {
             sift_r3_cfstr_bits_live_in(m, cp, c, dense_live, live_nn, dense, handled, eb)
         })
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_filter_compressed_live_a(
     a: *mut CArena,
@@ -474,7 +425,6 @@ pub unsafe extern "C" fn sift_granule_filter_compressed_live_a(
     out_mask: *mut u64,
     res: *mut c_int,
 ) -> bool {
-    // SAFETY: delegates to pure Rust `sift_r3_granule_filter_ex` inside arena scope.
     unsafe {
         run_in_arena(a, err, false, |eb| {
             crate::guard::run_ffi(eb, || {

@@ -1,18 +1,11 @@
-//! Direct Rust C-ABI exports replacing the `PL_CALL` trampolines from
-//! `host_pg/agg_plan_pg_paths.c` (zero C LOC).
-
+use crate::pg::p2u;
+use crate::plan::cte::dispatch::sift_rs_pl_cte_call;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
-use crate::plan::cte::dispatch::sift_rs_pl_cte_call;
 use sift_pg_base::pg::frame::pg_rs_call;
-
-use crate::pg::p2u;
-
 #[inline]
 fn pl_call(op: u16, args: &[u64]) -> u64 {
     let mut out = [0u64; 8];
-    // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and only raises after Rust locals drop.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_pl_cte_call(op, args.as_ptr(), args.len() as u32, out.as_mut_ptr(), eb)
@@ -20,7 +13,6 @@ fn pl_call(op: u16, args: &[u64]) -> u64 {
     }
     out[0]
 }
-
 pub unsafe extern "C" fn sift_agg_adaptive_branch(r: *mut c_void) -> u32 {
     pl_call(1, &[p2u(r)]) as u32
 }
@@ -178,9 +170,6 @@ pub unsafe extern "C" fn sift_cte_cols_read(
 }
 pub unsafe extern "C" fn sift_cte_dimension_candidate(c: *mut c_void, t: *mut c_void) -> u32 {
     pl_call(42, &[p2u(c), p2u(t)]) as u32
-}
-pub unsafe fn sift_cte_enter_proof_cx(w: *mut c_void) -> *mut c_void {
-    pl_call(44, &[p2u(w)]) as usize as *mut c_void
 }
 pub unsafe extern "C" fn sift_cte_fact_has_competing_index(s: *mut c_void, p: *mut c_void) -> bool {
     pl_call(45, &[p2u(s), p2u(p)]) != 0
@@ -392,12 +381,10 @@ pub unsafe extern "C" fn sift_cte_wrap_deferred_fences(f: *mut c_void, w: *mut c
 pub unsafe extern "C" fn sift_cte_wrap_rte_offset_zero(r: *mut c_void) {
     let _ = pl_call(89, &[p2u(r)]);
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl5C([*const core::ffi::c_void; 7]);
 unsafe impl Sync for SiftFnTbl5C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_5_exports: SiftFnTbl5C = SiftFnTbl5C([
     sift_agg_drop_unused_laterals as *const core::ffi::c_void,

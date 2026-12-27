@@ -1,10 +1,17 @@
-//! Sift BM25 Score Scan fallback (two-pass heap corpus counting + BM25 scoring)
-//! driving `sift_bm25::score_fallback` and `RsFbClause` directly in Rust.
-
+use crate::entry::score_fallback::{
+    RsFbClause, fb_clause_count_rs, fb_clause_new_rs, fb_clause_score_rs, fb_clause_weigh_rs,
+};
+use crate::index_access::host::build::{
+    bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf,
+    bm25a_fb_plan_leaf_try, bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
+};
+use crate::index_access::host::system::{bm25a_is_utf8, bm25a_limit};
 use crate::index_access::scan_init::fb_begin_rs;
 use crate::index_access::scan_recheck::{
     cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs, fb_scan_op_rs,
 };
+use crate::index_access::{check_interrupts, pg_call, status_from_err};
+use crate::query_match::RsDoc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, SiftErrBuf, SiftStatus};
@@ -12,23 +19,6 @@ use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::score_fallback::{fb_classify_clauses, fb_path_costs, fb_select_key_index};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-
-use crate::entry::score_fallback::RsFbClause;
-use crate::entry::score_fallback::fb_clause_count_rs;
-use crate::entry::score_fallback::fb_clause_new_rs;
-use crate::entry::score_fallback::fb_clause_score_rs;
-use crate::entry::score_fallback::fb_clause_weigh_rs;
-use crate::index_access::host::build::bm25a_cscan_epq_fetch_try;
-use crate::index_access::host::build::bm25a_cscan_exec_leaf_try;
-use crate::index_access::host::build::bm25a_cscan_rescan_leaf;
-use crate::index_access::host::build::bm25a_fb_plan_leaf_try;
-use crate::index_access::host::build::bm25a_fb_publish_finish_try;
-use crate::index_access::host::build::bm25a_fb_publish_leaf_try;
-use crate::index_access::host::system::bm25a_is_utf8;
-use crate::index_access::host::system::bm25a_limit;
-use crate::index_access::{check_interrupts, pg_call, status_from_err};
-use crate::query_match::RsDoc;
-
 const LIMIT_TERM_BYTES: c_int = 8;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -44,7 +34,6 @@ enum FallbackOp {
     End = 8,
     EpqFill = 9,
 }
-
 struct FbScanState {
     pg_handles: *mut c_void,
     nclause: usize,
@@ -54,7 +43,6 @@ struct FbScanState {
     empty: bool,
     max_score: f32,
 }
-
 impl FbScanState {
     fn op(
         &self,
@@ -79,7 +67,6 @@ impl FbScanState {
             })?;
         Ok((ok, p))
     }
-
     fn count_row(&mut self) -> Result<(), SiftError> {
         let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
@@ -90,7 +77,6 @@ impl FbScanState {
         }
         Ok(())
     }
-
     fn row_score(&self) -> Result<f32, SiftError> {
         let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         let mut total = 0.0f32;
@@ -103,7 +89,6 @@ impl FbScanState {
         }
         Ok(total)
     }
-
     fn prepare(&mut self, keep: bool) -> Result<(), SiftError> {
         self.started = true;
         self.empty = false;
@@ -162,7 +147,6 @@ impl FbScanState {
         }
         Ok(())
     }
-
     fn next_slot(&mut self) -> Result<*mut c_void, SiftError> {
         if !self.started {
             self.prepare(true)?;
@@ -180,7 +164,6 @@ impl FbScanState {
         }
         Ok(ptr::null_mut())
     }
-
     fn epq_next(&mut self) -> Result<*mut sift_abi::HostSlot, SiftError> {
         let fetched = unsafe { bm25a_cscan_epq_fetch_try(self.pg_handles) }?;
         if !fetched {
@@ -198,7 +181,6 @@ impl FbScanState {
             cscan_epq_finish_rs(self.pg_handles, score, self.max_score, output, eb)
         })
     }
-
     fn release(&mut self) -> Result<(), SiftError> {
         self.clauses.clear();
         self.started = false;
@@ -208,35 +190,32 @@ impl FbScanState {
         Ok(())
     }
 }
-
 fn run_fb_slot(arg: *mut c_void, epq: bool) -> *mut c_void {
-    let fb = unsafe { &mut *(arg.cast::<FbScanState>()) };
-    let mut eb = SiftErrBuf::zeroed();
-    let mut out = ptr::null_mut();
-    let st = status_from_err(&mut eb, || {
-        out = if epq {
-            fb.epq_next()?.cast()
-        } else {
-            fb.next_slot()?
-        };
-        Ok(())
-    });
-    if st != SiftStatus::Ok {
-        unsafe { crate::host::pg_raise_err(st, &eb) };
+    unsafe {
+        let fb = &mut *(arg.cast::<FbScanState>());
+        let mut eb = SiftErrBuf::zeroed();
+        let mut out = ptr::null_mut();
+        let st = status_from_err(&mut eb, || {
+            out = if epq {
+                fb.epq_next()?.cast()
+            } else {
+                fb.next_slot()?
+            };
+            Ok(())
+        });
+        if st != SiftStatus::Ok {
+            crate::host::pg_raise_err(st, &eb);
+        }
+        out
     }
-    out
 }
-
 unsafe extern "C" fn fb_next_trampoline(arg: *mut c_void) -> *mut c_void {
     run_fb_slot(arg, false)
 }
-
 unsafe extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
     run_fb_slot(arg, true)
 }
-
 /* ---- C-ABI entrypoints called by bm25_pg_query.c ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
     node: *mut c_void,
@@ -245,32 +224,31 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
     rs_slot: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
-        let (mut nclause, mut need_max, mut pg_handles) = (0, false, ptr::null_mut());
-        unsafe {
-            fb_begin_rs(
+    unsafe {
+        status_from_err(err, || {
+            let (mut nclause, mut need_max, mut pg_handles) = (0, false, ptr::null_mut());
+            (fb_begin_rs(
                 node,
                 estate,
                 eflags,
                 &mut nclause,
                 &mut need_max,
                 &mut pg_handles,
-            )
-        }?;
-        let fb = Box::new(FbScanState {
-            pg_handles,
-            nclause: nclause.max(0) as usize,
-            clauses: Vec::new(),
-            need_max,
-            started: false,
-            empty: false,
-            max_score: 0.0,
-        });
-        unsafe { *rs_slot = Box::into_raw(fb).cast::<c_void>() };
-        Ok(())
-    })
+            ))?;
+            let fb = Box::new(FbScanState {
+                pg_handles,
+                nclause: nclause.max(0) as usize,
+                clauses: Vec::new(),
+                need_max,
+                started: false,
+                empty: false,
+                max_score: 0.0,
+            });
+            *rs_slot = Box::into_raw(fb).cast::<c_void>();
+            Ok(())
+        })
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
     node: *mut c_void,
@@ -278,26 +256,27 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
     slot_out: *mut *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
-        let fb = unsafe { &mut *(rs_ptr.cast::<FbScanState>()) };
-        let mut epq_active = false;
-        let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            bm25a_cscan_exec_leaf_try(
-                node,
-                0,
-                fb.pg_handles,
-                fb_next_trampoline,
-                fb_epq_trampoline,
-                &mut epq_active,
-                output,
-                eb,
-            )
-        })?;
-        unsafe { *slot_out = slot };
-        Ok(())
-    })
+    unsafe {
+        status_from_err(err, || {
+            let fb = &mut *(rs_ptr.cast::<FbScanState>());
+            let mut epq_active = false;
+            let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                bm25a_cscan_exec_leaf_try(
+                    node,
+                    0,
+                    fb.pg_handles,
+                    fb_next_trampoline,
+                    fb_epq_trampoline,
+                    &mut epq_active,
+                    output,
+                    eb,
+                )
+            })?;
+            *slot_out = slot;
+            Ok(())
+        })
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_end(
     rs_ptr: *mut c_void,
@@ -315,21 +294,21 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_end(
         Ok(())
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
     node: *mut c_void,
     rs_ptr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
-        let fb = unsafe { &mut *(rs_ptr.cast::<FbScanState>()) };
-        fb.release()?;
-        unsafe { bm25a_cscan_rescan_leaf(fb.pg_handles, node) };
-        Ok(())
-    })
+    unsafe {
+        status_from_err(err, || {
+            let fb = &mut *(rs_ptr.cast::<FbScanState>());
+            fb.release()?;
+            bm25a_cscan_rescan_leaf(fb.pg_handles, node);
+            Ok(())
+        })
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
     root: *mut HostPlannerInfo,
@@ -341,32 +320,32 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
     plan_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
-        let mut levels = vec![0u32; 256];
-        let mut pseudo = vec![false; 256];
-        let mut rscore = vec![false; 256];
-        let mut n = sift_pg_base::guard::host_out(0, |n, eb| unsafe {
-            bm25a_fb_plan_leaf_try(
-                root,
-                rel,
-                best,
-                tlist,
-                clauses,
-                n,
-                levels.as_mut_ptr(),
-                pseudo.as_mut_ptr(),
-                rscore.as_mut_ptr(),
-                256,
-                eb,
-            )
-        })?;
-        let nu = n.max(0) as usize;
-        if nu > 256 {
-            levels.resize(nu, 0);
-            pseudo.resize(nu, false);
-            rscore.resize(nu, false);
-            unsafe {
-                host_result!(bm25a_fb_plan_leaf_try(
+    unsafe {
+        status_from_err(err, || {
+            let mut levels = vec![0u32; 256];
+            let mut pseudo = vec![false; 256];
+            let mut rscore = vec![false; 256];
+            let mut n = sift_pg_base::guard::host_out(0, |n, eb| {
+                bm25a_fb_plan_leaf_try(
+                    root,
+                    rel,
+                    best,
+                    tlist,
+                    clauses,
+                    n,
+                    levels.as_mut_ptr(),
+                    pseudo.as_mut_ptr(),
+                    rscore.as_mut_ptr(),
+                    256,
+                    eb,
+                )
+            })?;
+            let nu = n.max(0) as usize;
+            if nu > 256 {
+                levels.resize(nu, 0);
+                pseudo.resize(nu, false);
+                rscore.resize(nu, false);
+                (host_result!(bm25a_fb_plan_leaf_try(
                     root,
                     rel,
                     best,
@@ -377,16 +356,14 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
                     pseudo.as_mut_ptr(),
                     rscore.as_mut_ptr(),
                     nu as c_int
-                ))
-            }?;
-        }
-        let classified =
-            fb_classify_clauses(&levels[..nu], &pseudo[..nu], &rscore[..nu], qual_sec_level);
-        let order: Vec<c_int> = classified.iter().map(|&(idx, _)| idx as c_int).collect();
-        let bucket: Vec<u8> = classified.iter().map(|&(_, b)| b as u8).collect();
-        let mut plan = ptr::null_mut();
-        unsafe {
-            fb_plan_build_rs(
+                )))?;
+            }
+            let classified =
+                fb_classify_clauses(&levels[..nu], &pseudo[..nu], &rscore[..nu], qual_sec_level);
+            let order: Vec<c_int> = classified.iter().map(|&(idx, _)| idx as c_int).collect();
+            let bucket: Vec<u8> = classified.iter().map(|&(_, b)| b as u8).collect();
+            let mut plan = ptr::null_mut();
+            (fb_plan_build_rs(
                 root,
                 rel,
                 best,
@@ -396,13 +373,12 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
                 bucket.as_ptr(),
                 nu as c_int,
                 &mut plan,
-            )
-        }?;
-        unsafe { *plan_out = plan };
-        Ok(())
-    })
+            ))?;
+            *plan_out = plan;
+            Ok(())
+        })
+    }
 }
-
 pub(crate) unsafe fn sift_rs_bm25a_fb_select_key_index(
     oids: *const u32,
     is_full: *const bool,
@@ -418,18 +394,21 @@ pub(crate) unsafe fn sift_rs_bm25a_fb_select_key_index(
     let cands: Vec<(u32, bool)> = os.iter().copied().zip(fs.iter().copied()).collect();
     fb_select_key_index(&cands)
 }
-
 pub unsafe fn sift_fallback_publish(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) {
-    pg_call(ptr::null_mut(), || {
-        let (seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple) = sift_pg_base::guard::host_out(
-            (0.0, 0.0, 0.0, 0.0, 0.0),
-            |(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple), eb| unsafe {
-                bm25a_fb_publish_leaf_try(
-                    root, rel, seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple, eb,
-                )
-            },
-        )?;
-        let (startup, total) = fb_path_costs(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple);
-        unsafe { bm25a_fb_publish_finish_try(rel.cast(), startup, total) }
-    });
+    unsafe {
+        pg_call(ptr::null_mut(), || {
+            let (seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple) =
+                sift_pg_base::guard::host_out(
+                    (0.0, 0.0, 0.0, 0.0, 0.0),
+                    |(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple), eb| {
+                        bm25a_fb_publish_leaf_try(
+                            root, rel, seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple, eb,
+                        )
+                    },
+                )?;
+            let (startup, total) =
+                fb_path_costs(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple);
+            bm25a_fb_publish_finish_try(rel.cast(), startup, total)
+        });
+    }
 }

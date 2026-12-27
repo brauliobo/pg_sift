@@ -1,10 +1,6 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan order bsort).
-
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostBufFile;
-
 pub type SiftBsRawCmp = unsafe extern "C" fn(
     a: *const u8,
     alen: u32,
@@ -14,7 +10,6 @@ pub type SiftBsRawCmp = unsafe extern "C" fn(
     bk0: u64,
     arg: *mut c_void,
 ) -> c_int;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftBsStats {
@@ -31,7 +26,6 @@ pub struct CSiftBsStats {
     pub written: u64,
     pub read: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct BsEntry {
@@ -40,7 +34,6 @@ pub struct BsEntry {
     pub len_flags: u32,
     pub pad: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct BsRun {
@@ -49,7 +42,6 @@ pub struct BsRun {
     pub nrows: u64,
     pub bytes: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct BsTape {
@@ -57,7 +49,6 @@ pub struct BsTape {
     pub headers: *mut HostBufFile,
     pub nruns: u64,
 }
-
 impl Default for BsTape {
     fn default() -> Self {
         Self {
@@ -67,7 +58,6 @@ impl Default for BsTape {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct BsMergeRun {
@@ -81,7 +71,6 @@ pub struct BsMergeRun {
     pub cur_row: *mut u8,
     pub cur_cap: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct BsRandPos {
@@ -94,7 +83,6 @@ pub struct BsRandPos {
     pub next_fileno: c_int,
     pub next_offset: i64,
 }
-
 #[repr(C)]
 #[derive(Debug, Default)]
 pub struct BsFirstKey {
@@ -106,7 +94,6 @@ pub struct BsFirstKey {
     pub abbreviated: bool,
     pub single: bool,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftBlockSort {
@@ -120,23 +107,19 @@ pub struct CSiftBlockSort {
     pub parallel_safe: bool,
     pub is_tuple: bool,
     pub finished: bool,
-
     pub raw_cmp: Option<SiftBsRawCmp>,
     pub raw_arg: *mut c_void,
-
     pub entries: *mut BsEntry,
     pub nrows: u64,
     pub entries_cap: u64,
     pub arena: *mut u8,
     pub arena_used: u64,
     pub arena_cap: u64,
-
     pub tape: BsTape,
     pub output: BsRun,
     pub row_bytes: u32,
     pub spilled_bytes: u64,
     pub total_rows: u64,
-
     pub mruns: *mut BsMergeRun,
     pub nmruns: u32,
     pub heap: *mut u32,
@@ -144,11 +127,9 @@ pub struct CSiftBlockSort {
     pub heap_pop_pending: bool,
     pub heap_top_run: u32,
     pub emitted: u64,
-
     pub rand_file: *mut HostBufFile,
     pub rpos: BsRandPos,
     pub rmark: BsRandPos,
-
     pub out_buf: *mut u8,
     pub out_cap: u32,
     pub first_key: BsFirstKey,

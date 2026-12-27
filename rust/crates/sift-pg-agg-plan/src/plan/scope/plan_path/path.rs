@@ -1,9 +1,5 @@
-//! Submodule `path` split from `scope_plan_path_rt`.
-
 use super::*;
-
 /* ---- Path engine (`agg_plan_scope_path.c`) ---- */
-
 pub fn path_ext(
     op: u32,
     a: u64,
@@ -13,130 +9,129 @@ pub fn path_ext(
     _: &[i32],
     _: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    match op {
-        105 => match c {
-            0 => out[0] = pg(10, a, 0, 5)?[1],
-            1 => {
-                let p2 = pg(12, a, 0, 2)?;
-                out[0] = u64::from((p2[3] & 4) != 0);
-                out[1] = p2[0];
-                out[2] = p2[1];
-                out[3] = p2[2];
-            }
-            2 => {
-                let pl = list_delete_ptr(pg(10, a, 0, 5)?[1], b)?;
-                let _ = cat(1, a, 26, 1, &[pl])?;
-            }
-            3 => {
-                let p2 = pg(12, a, 0, 2)?;
-                let p3 = pg(12, a, 0, 3)?;
-                let rt = pg(10, b, 0, 5)?[0];
-                let has_custom = cat(5, a, 11, 3, &[])?[0] != 0;
-                out[0] = u64::from((p2[3] & 2) != 0)
-                    | (u64::from(p3[0] == rt) << 1)
-                    | (u64::from((p2[3] & 4) == 0) << 2)
-                    | (u64::from(has_custom) << 3);
-                out[1] = p2[1];
-            }
-            4 => {
-                let spk = pg(12, a, 0, 3)?[1];
-                let cpk = pg(12, b, 0, 3)?[1];
-                let mut ok = spk == 0 || pg(6, spk, cpk, 48)?[0] != 0;
-                if !ok {
-                    let pk0_ec = pg(7, list_nth(spk, 0)?, 0, 27)?[0];
-                    let mems = pg(11, pk0_ec, 0, 1)?[1];
-                    let cpar = pg(12, b, 0, 3)?[2];
-                    let cexprs = pg(12, pg(10, cpar, 0, 5)?[0], 1, 9)?[0];
-                    for i in 0..list_len(mems)? {
-                        let em_ex = pg(11, list_nth(mems, i)?, 0, 2)?[0];
-                        if list_member(cexprs, em_ex)? {
-                            ok = true;
-                            break;
+    unsafe {
+        let mut out = [0u64; 4];
+        match op {
+            105 => match c {
+                0 => out[0] = pg(10, a, 0, 5)?[1],
+                1 => {
+                    let p2 = pg(12, a, 0, 2)?;
+                    out[0] = u64::from((p2[3] & 4) != 0);
+                    out[1] = p2[0];
+                    out[2] = p2[1];
+                    out[3] = p2[2];
+                }
+                2 => {
+                    let pl = list_delete_ptr(pg(10, a, 0, 5)?[1], b)?;
+                    let _ = cat(1, a, 26, 1, &[pl])?;
+                }
+                3 => {
+                    let p2 = pg(12, a, 0, 2)?;
+                    let p3 = pg(12, a, 0, 3)?;
+                    let rt = pg(10, b, 0, 5)?[0];
+                    let has_custom = cat(5, a, 11, 3, &[])?[0] != 0;
+                    out[0] = u64::from((p2[3] & 2) != 0)
+                        | (u64::from(p3[0] == rt) << 1)
+                        | (u64::from((p2[3] & 4) == 0) << 2)
+                        | (u64::from(has_custom) << 3);
+                    out[1] = p2[1];
+                }
+                4 => {
+                    let spk = pg(12, a, 0, 3)?[1];
+                    let cpk = pg(12, b, 0, 3)?[1];
+                    let mut ok = spk == 0 || pg(6, spk, cpk, 48)?[0] != 0;
+                    if !ok {
+                        let pk0_ec = pg(7, list_nth(spk, 0)?, 0, 27)?[0];
+                        let mems = pg(11, pk0_ec, 0, 1)?[1];
+                        let cpar = pg(12, b, 0, 3)?[2];
+                        let cexprs = pg(12, pg(10, cpar, 0, 5)?[0], 1, 9)?[0];
+                        for i in 0..list_len(mems)? {
+                            let em_ex = pg(11, list_nth(mems, i)?, 0, 2)?[0];
+                            if list_member(cexprs, em_ex)? {
+                                ok = true;
+                                break;
+                            }
+                        }
+                    }
+                    out[0] = u64::from(ok);
+                }
+                5 => {
+                    let cpaths = pg(12, a, 0, 4)?[0];
+                    let fb = if cpaths != 0 { list_nth(cpaths, 0)? } else { 0 };
+                    out[0] = fb;
+                    out[1] = if fb != 0 {
+                        pg(12, fb, 0, 2)?[1]
+                    } else {
+                        0.0f64.to_bits()
+                    };
+                }
+                _ => {}
+            },
+            106 => out[0] = cat(1, a, 8, 1, &[])?[0],
+            107 => {
+                let cpriv = pg(12, a, 0, 4)?[1];
+                if cpriv != 0 {
+                    let scopes = list_nth(cpriv, 0)?;
+                    if scopes != 0 {
+                        let sp_ptr = cat(5, list_nth(scopes, 0)?, 8, 3, &[])?[0];
+                        let sp = &*u2p::<CScopeSpec>(sp_ptr);
+                        if !sp.scan {
+                            out[0] = 1;
+                            if c != 0 {
+                                let keys_bound = sp.key_given || sp.key_rel;
+                                let sexprs = list_nth(cpriv, 3)?;
+                                let has_p = pg(6, sexprs, 0, 17)?[0] != 0;
+                                out[1] = u64::from(!sp.has_member_subset && keys_bound && !has_p);
+                            }
                         }
                     }
                 }
-                out[0] = u64::from(ok);
             }
-            5 => {
-                let cpaths = pg(12, a, 0, 4)?[0];
-                let fb = if cpaths != 0 { list_nth(cpaths, 0)? } else { 0 };
-                out[0] = fb;
-                out[1] = if fb != 0 {
-                    pg(12, fb, 0, 2)?[1]
-                } else {
-                    0.0f64.to_bits()
-                };
-            }
-            _ => {}
-        },
-        106 => out[0] = cat(1, a, 8, 1, &[])?[0],
-        107 => {
-            let cpriv = pg(12, a, 0, 4)?[1];
-            if cpriv != 0 {
-                let scopes = list_nth(cpriv, 0)?;
-                if scopes != 0 {
-                    let sp_ptr = cat(5, list_nth(scopes, 0)?, 8, 3, &[])?[0];
-                    // SAFETY: `sift_agg_scope_spec_unpack` returns a valid `CScopeSpec*`.
-                    let sp = unsafe { &*u2p::<CScopeSpec>(sp_ptr) };
-                    if !sp.scan {
-                        out[0] = 1;
-                        if c != 0 {
-                            let keys_bound = sp.key_given || sp.key_rel;
-                            let sexprs = list_nth(cpriv, 3)?;
-                            let has_p = pg(6, sexprs, 0, 17)?[0] != 0;
-                            out[1] = u64::from(!sp.has_member_subset && keys_bound && !has_p);
-                        }
+            108 => match c {
+                0 | 1 => {
+                    let cur = DETACHED_SKIP_PREAGG_OUT.with(Cell::get);
+                    out[0] = if c == 0 { u64::from(a == cur) } else { cur };
+                    out[1] = if a != 0 {
+                        cat(5, a, 12, 3, &[])?[0]
+                    } else {
+                        (-1.0f64).to_bits()
+                    };
+                }
+                2 => DETACHED_SKIP_PREAGG_OUT.with(|cell| cell.set(a)),
+                3 => out[0] = cat(5, a, 4, 3, &[b])?[0],
+                _ => {}
+            },
+            109 => {
+                let cp = in_u64[0];
+                let mut alt = in_u64[1];
+                if alt != 0 {
+                    let cpk = pg(12, cp, 0, 3)?[1];
+                    let apk = pg(12, alt, 0, 3)?[1];
+                    if cpk != 0 && pg(6, cpk, apk, 48)?[0] == 0 {
+                        alt = cat(1, a, 5, 1, &[b, alt, cpk])?[0];
                     }
+                    let cp4 = pg(12, cp, 0, 4)?;
+                    linitial_set(cp4[0], alt)?;
+                    let cp2 = pg(12, cp, 0, 2)?;
+                    let a2 = pg(12, alt, 0, 2)?;
+                    let psafe = ((cp2[3] & 1) != 0) && ((a2[3] & 1) != 0) && ((a2[3] & 2) != 0);
+                    let _ = cat(1, cp, 24, 1, &[cp2[0], cp2[1], u64::from(psafe)])?;
+                    let scopes = list_nth(cp4[1], 0)?;
+                    let mut ns = 0u64;
+                    for i in 0..list_len(scopes)? {
+                        let sp_ptr = cat(5, list_nth(scopes, i)?, 8, 3, &[])?[0];
+                        (*u2p::<CScopeSpec>(sp_ptr)).fallback_final = true;
+                        ns = lappend(ns, cat(5, sp_ptr, 7, 3, &[])?[0])?;
+                    }
+                    linitial_set(cp4[1], ns)?;
                 }
+                let _ = cat(1, b, 22, 1, &[cp])?;
             }
-        }
-        108 => match c {
-            0 | 1 => {
-                let cur = DETACHED_SKIP_PREAGG_OUT.with(Cell::get);
-                out[0] = if c == 0 { u64::from(a == cur) } else { cur };
-                out[1] = if a != 0 {
-                    cat(5, a, 12, 3, &[])?[0]
-                } else {
-                    (-1.0f64).to_bits()
-                };
-            }
-            2 => DETACHED_SKIP_PREAGG_OUT.with(|cell| cell.set(a)),
-            3 => out[0] = cat(5, a, 4, 3, &[b])?[0],
             _ => {}
-        },
-        109 => {
-            let cp = in_u64[0];
-            let mut alt = in_u64[1];
-            if alt != 0 {
-                let cpk = pg(12, cp, 0, 3)?[1];
-                let apk = pg(12, alt, 0, 3)?[1];
-                if cpk != 0 && pg(6, cpk, apk, 48)?[0] == 0 {
-                    alt = cat(1, a, 5, 1, &[b, alt, cpk])?[0];
-                }
-                let cp4 = pg(12, cp, 0, 4)?;
-                linitial_set(cp4[0], alt)?;
-                let cp2 = pg(12, cp, 0, 2)?;
-                let a2 = pg(12, alt, 0, 2)?;
-                let psafe = ((cp2[3] & 1) != 0) && ((a2[3] & 1) != 0) && ((a2[3] & 2) != 0);
-                let _ = cat(1, cp, 24, 1, &[cp2[0], cp2[1], u64::from(psafe)])?;
-                let scopes = list_nth(cp4[1], 0)?;
-                let mut ns = 0u64;
-                for i in 0..list_len(scopes)? {
-                    let sp_ptr = cat(5, list_nth(scopes, i)?, 8, 3, &[])?[0];
-                    // SAFETY: valid writable `CScopeSpec*`.
-                    unsafe { (*u2p::<CScopeSpec>(sp_ptr)).fallback_final = true };
-                    ns = lappend(ns, cat(5, sp_ptr, 7, 3, &[])?[0])?;
-                }
-                linitial_set(cp4[1], ns)?;
-            }
-            let _ = cat(1, b, 22, 1, &[cp])?;
         }
-        _ => {}
+        Ok(out)
     }
-    Ok(out)
 }
-
 pub fn scan_price(
     p: *mut CScopePlan,
     kept: f64,
@@ -145,7 +140,6 @@ pub fn scan_price(
     first: bool,
     fallback: u64,
 ) -> Result<(f64, f64, u64), SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let rel = if pl.leaf.is_null() {
         p2u(pl.fact)
@@ -246,73 +240,68 @@ pub fn scan_price(
     prices = lappend(prices, cat(1, pw as i64 as u64, 4, 0, &[])?[0])?;
     Ok((r.startup_cost, r.total_cost, prices))
 }
-
 pub fn scope_alike(a: *const CScopePlan, b: *const CScopePlan) -> Result<bool, SiftError> {
-    // SAFETY: `a` and `b` are valid readable `CScopePlan`s.
-    let (pa, pb) = unsafe { (&*a, &*b) };
-    let mut x = pa.spec;
-    let mut y = pb.spec;
-    x.relid = 0;
-    y.relid = 0;
-    x.summary_oid = 0;
-    y.summary_oid = 0;
-    x.is_table = false;
-    y.is_table = false;
-    x.summary_gen = 0;
-    y.summary_gen = 0;
-    x.ord = 0;
-    y.ord = 0;
-    x.excl_col = 0;
-    y.excl_col = 0;
-    x.member_col = 0;
-    y.member_col = 0;
-    x.bin_band_meas = 0;
-    y.bin_band_meas = 0;
-    let mut xa: Vec<CSiftAggCall> =
-        unsafe { crate::guard::opt_slice(pa.spec.agg, pa.spec.naggs.max(0) as usize) }.to_vec();
-    let mut ya: Vec<CSiftAggCall> =
-        unsafe { crate::guard::opt_slice(pb.spec.agg, pb.spec.naggs.max(0) as usize) }.to_vec();
-    for a in &mut xa {
-        a.arg.attno = 0;
-    }
-    for a in &mut ya {
-        a.arg.attno = 0;
-    }
-    x.agg = xa.as_mut_ptr();
-    y.agg = ya.as_mut_ptr();
-    let sx = cat(5, p2u(&x), 7, 3, &[])?[0];
-    let sy = cat(5, p2u(&y), 7, 3, &[])?[0];
-    if !expr_eq(sx, sy)?
-        || pa.once != pb.once
-        || !bms_equal(p2u(pa.f8_aggs), p2u(pb.f8_aggs))?
-        || !expr_eq(scope_exprs(pa)?, scope_exprs(pb)?)?
-    {
-        return Ok(false);
-    }
-    if !x.scan {
-        return expr_eq(p2u(pa.scan_tlist), p2u(pb.scan_tlist));
-    }
-    let mut sa: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
-    let mut sb: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
     unsafe {
+        let (pa, pb) = (&*a, &*b);
+        let (mut x, mut y) = (pa.spec, pb.spec);
+        x.relid = 0;
+        y.relid = 0;
+        x.summary_oid = 0;
+        y.summary_oid = 0;
+        x.is_table = false;
+        y.is_table = false;
+        x.summary_gen = 0;
+        y.summary_gen = 0;
+        x.ord = 0;
+        y.ord = 0;
+        x.excl_col = 0;
+        y.excl_col = 0;
+        x.member_col = 0;
+        y.member_col = 0;
+        x.bin_band_meas = 0;
+        y.bin_band_meas = 0;
+        let mut xa: Vec<CSiftAggCall> =
+            (crate::guard::opt_slice(pa.spec.agg, pa.spec.naggs.max(0) as usize)).to_vec();
+        let mut ya: Vec<CSiftAggCall> =
+            (crate::guard::opt_slice(pb.spec.agg, pb.spec.naggs.max(0) as usize)).to_vec();
+        for a in &mut xa {
+            a.arg.attno = 0;
+        }
+        for a in &mut ya {
+            a.arg.attno = 0;
+        }
+        x.agg = xa.as_mut_ptr();
+        y.agg = ya.as_mut_ptr();
+        let sx = cat(5, p2u(&x), 7, 3, &[])?[0];
+        let sy = cat(5, p2u(&y), 7, 3, &[])?[0];
+        if !expr_eq(sx, sy)?
+            || pa.once != pb.once
+            || !bms_equal(p2u(pa.f8_aggs), p2u(pb.f8_aggs))?
+            || !expr_eq(scope_exprs(pa)?, scope_exprs(pb)?)?
+        {
+            return Ok(false);
+        }
+        if !x.scan {
+            return expr_eq(p2u(pa.scan_tlist), p2u(pb.scan_tlist));
+        }
+        let mut sa: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
+        let mut sb: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
         ptr::copy_nonoverlapping(&pa.scan_top, sa.as_mut_ptr(), 1);
         ptr::copy_nonoverlapping(&pb.scan_top, sb.as_mut_ptr(), 1);
+        let _ = exec(2, p2u(sa.as_mut_ptr()), 9, 1, &[3])?;
+        let _ = exec(2, p2u(sb.as_mut_ptr()), 9, 1, &[3])?;
+        Ok(expr_eq(p2u(pa.fact_tlist), p2u(pb.fact_tlist))?
+            && expr_eq(
+                cat(5, p2u(sa.as_ptr()), 13, 4, &[])?[0],
+                cat(5, p2u(sb.as_ptr()), 13, 4, &[])?[0],
+            )?)
     }
-    let _ = exec(2, p2u(sa.as_mut_ptr()), 9, 1, &[3])?;
-    let _ = exec(2, p2u(sb.as_mut_ptr()), 9, 1, &[3])?;
-    Ok(expr_eq(p2u(pa.fact_tlist), p2u(pb.fact_tlist))?
-        && expr_eq(
-            cat(5, p2u(sa.as_ptr()), 13, 4, &[])?[0],
-            cat(5, p2u(sb.as_ptr()), 13, 4, &[])?[0],
-        )?)
 }
-
 pub fn compile_scan_fact(
     p: *mut CScopePlan,
     extra: *mut sift_abi::PgGroupPathExtra,
     out_rel: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &mut *p };
     let fbr = pg(10, p2u(pl.fact), 0, 0)?[1];
     if pg(6, fbr, 0, 45)?[0] != 0 {
@@ -367,7 +356,6 @@ pub fn compile_scan_fact(
     }
     Ok(true)
 }
-
 pub fn scope_exprs(p: &CScopePlan) -> Result<u64, SiftError> {
     let mut l = if !p.key_expr.is_null() {
         list_make1(p2u(p.key_expr))?
@@ -401,17 +389,14 @@ pub fn scope_exprs(p: &CScopePlan) -> Result<u64, SiftError> {
     }
     Ok(l)
 }
-
 pub fn input_layout(
     sp: *const CScopeSpec,
     n_ps: i32,
     n_exprs: i32,
     out: *mut CSiftScopeInputLayout,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let s = &*sp;
-        let mut n_sets = 0i32;
+        let (s, mut n_sets) = (&*sp, 0i32);
         for f in 0..s.ndim_filters.max(0) as usize {
             if (*s.dim_filters.add(f)).op == 7 {
                 n_sets += 1;
@@ -480,7 +465,6 @@ pub fn input_layout(
                     expr_scan_params: [l.expr_scan_params.0, l.expr_scan_params.1],
                     n_exprs: l.n_exprs,
                 };
-
                 Ok(())
             }
             Err(InputLayoutError::PsMismatch { actual, expected }) => Err(SiftError::invariant(
@@ -497,11 +481,6 @@ pub fn input_layout(
         }
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_input_layout` (called from `col/f2/agg/scope/*.c`).
-///
-/// # Safety
-/// `sp` and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_input_layout(
     sp: *const CScopeSpec,
@@ -511,7 +490,6 @@ pub unsafe extern "C" fn sift_agg_scope_input_layout(
 ) {
     unsafe { scope_pg_call((), || input_layout(sp, n_ps, n_exprs, out)) }
 }
-
 pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
     let src = if !p.summary_index.is_null() {
         p2u(p.summary_index)

@@ -1,9 +1,5 @@
-//! Direct Rust orchestration replacing `src/col/f2/lookup/read.c` (non-PG parts),
-//! backed by `#![forbid(unsafe_code)]` `sift-f2-part::{lookup_cache, lookup_decl, lookup_dict}`.
-
 use crate::f2::preagg::pdl::lookup::sift_host_lookup_seg_corrupt;
 use sift_pg_base::pg::frame::pg_result;
-
 #[inline]
 fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
     crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
@@ -66,27 +62,9 @@ unsafe fn sift_part_read_section_bytes(
 ) {
     unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec, off, len, dst) }
 }
+use crate::f2::consts::{SEC_DERIVED_LIST, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
+use crate::f2::preagg::common::{MemoryContextDelete, SIFT_DERIVED_LIST_BYPASS_ONLY};
 use crate::f2::preagg::lookup::cache::sift_derived_cache_entity;
-use crate::f2::preagg::lookup::orch::{
-    sift_derived_list_dirty_view, sift_host_lookup_cache_has_entity_idx, sift_host_lookup_conn_has,
-};
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_f2_derived::lookup::{
-    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_REFS_POOLED,
-    SIFT_LDEP_SLOT_BYPASS, make_lookup_spec,
-};
-use sift_f2_part::lookup::cache::collect_ref_prefetch_fks;
-use sift_f2_part::lookup::cache::derived_hdr_matches_view;
-use sift_f2_part::lookup::decl::DerivedPrefixErr;
-use sift_f2_part::lookup::decl::decode_derived_list_prefix;
-use sift_f2_part::lookup::decl::validate_legacy_dependencies;
-use sift_f2_part::lookup::dict::lookup_ref_outputs_match;
-
 use crate::f2::preagg::lookup::deps::{
     SiftDerivedListPart, SiftDerivedListRefSpan, SiftLookupDepsHdr, SiftLookupDepsSlot, align8,
     sift_lookup_deps_has_map, sift_lookup_deps_pruned, sift_lookup_spec_sig, sift_map_key_hash,
@@ -94,71 +72,62 @@ use crate::f2::preagg::lookup::deps::{
 use crate::f2::preagg::lookup::deps_sec::{
     sift_deps_sec_validate_header, sift_deps_sec_validate_spec,
 };
+use crate::f2::preagg::lookup::orch::{
+    sift_derived_list_dirty_view, sift_host_lookup_cache_has_entity_idx, sift_host_lookup_conn_has,
+};
 use crate::f2::preagg::ops::SiftPartDictC;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::guard::opt_slice;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_deps_pool_parse;
-use crate::host::sift_deps_ref_iter_init;
-use crate::host::sift_deps_ref_iter_next;
-use crate::host::sift_lookup_raw_open;
-use crate::host::sift_part_section;
-use crate::host::sift_rs_derived_list_validate_hdr;
-use crate::host::sift_rs_preagg_part_open_embedded;
-use crate::shared::CDerivedListBuildView;
-use crate::shared::CDerivedListHdr;
-use crate::shared::CLookupRawCubePart;
-use crate::shared::CSecDirEntry;
-use crate::shared::CSiftPart;
-use crate::shared::SiftDepsRefIter;
-use crate::shared::SiftDepsRefRec;
-use crate::shared::copy_hdr_and_dicts;
-
-use crate::f2::consts::{SEC_DERIVED_LIST, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
-use crate::f2::preagg::common::SIFT_DERIVED_LIST_BYPASS_ONLY;
-
-pub(crate) use crate::shared::DerivedStrHdr;
-
-pub(crate) use crate::shared::CDerivedLookupKey;
-
-pub(crate) use crate::shared::CDerivedLookupEntry;
-
-use crate::f2::preagg::common::MemoryContextDelete;
-
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-
+use crate::host::{
+    host_alloc_bytes, sift_deps_pool_parse, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
+    sift_lookup_raw_open, sift_part_section, sift_rs_derived_list_validate_hdr,
+    sift_rs_preagg_part_open_embedded,
+};
+use crate::shared::{
+    CDerivedListBuildView, CDerivedListHdr, CLookupRawCubePart, CSecDirEntry, CSiftPart,
+    SiftDepsRefIter, SiftDepsRefRec, copy_hdr_and_dicts,
+};
+pub(crate) use crate::shared::{CDerivedLookupEntry, CDerivedLookupKey, DerivedStrHdr};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::pg::PG_MAX_ALLOC_SIZE;
+use sift_f2_derived::lookup::{
+    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_REFS_POOLED,
+    SIFT_LDEP_SLOT_BYPASS, make_lookup_spec,
+};
+use sift_f2_part::lookup::cache::{collect_ref_prefetch_fks, derived_hdr_matches_view};
+use sift_f2_part::lookup::decl::{
+    DerivedPrefixErr, decode_derived_list_prefix, validate_legacy_dependencies,
+};
+use sift_f2_part::lookup::dict::lookup_ref_outputs_match;
 #[inline]
 fn hash_lookup_key(spec_sig: u32, key: &CDerivedLookupKey) -> i64 {
-    // SAFETY: `key.p[0..3]` cover `key.len[0..3]` bytes.
     unsafe {
         sift_map_key_hash(
             spec_sig, key.p[0], key.len[0], key.p[1], key.len[1], key.p[2], key.len[2],
         ) as i64
     }
 }
-
 #[inline]
 unsafe fn entry_out_slice<'a>(entry: *const CDerivedLookupEntry, idx: usize) -> Option<&'a [u8]> {
     if entry.is_null() {
         return None;
     }
-    // SAFETY: `entry` is non-null and `idx < 2`.
     let s = unsafe { (*entry).out[idx] };
     if s.is_null() {
         None
     } else {
-        // SAFETY: `s` points to valid `DerivedStrHdr` + `len` bytes.
         Some(unsafe { opt_slice(s.add(1).cast::<u8>(), (*s).len as usize) })
     }
 }
-
 #[inline]
 fn span_ok(off: u32, len: u32, limit: u64) -> bool {
     let uo = u64::from(off);
     uo >= (size_of::<CDerivedListHdr>() as u64) && uo <= limit && u64::from(len) <= limit - uo
 }
-
 fn seg_corrupt_ref_trunc(dlp: &SiftDerivedListPart) -> ! {
-    // SAFETY: `dlp` and `dlp.part` are valid.
     unsafe {
         let part = dlp.part;
         sift_host_lookup_seg_corrupt(
@@ -169,14 +138,12 @@ fn seg_corrupt_ref_trunc(dlp: &SiftDerivedListPart) -> ! {
         )
     }
 }
-
 unsafe fn read_dl_hdr_checked(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
     check_len: bool,
 ) -> (CDerivedListHdr, u64) {
-    // SAFETY: `rel`, `part`, and `sec` are valid.
     unsafe {
         let len = sift_part_section_length(rel, part, sec);
         if check_len && len < (size_of::<CDerivedListHdr>() as u64) {
@@ -211,13 +178,11 @@ unsafe fn read_dl_hdr_checked(
         (hdr, len)
     }
 }
-
 unsafe fn alloc_dlp_in_cx(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     cx_name: *const c_char,
 ) -> (*mut SiftDerivedListPart, *mut c_void) {
-    // SAFETY: allocates a child MemoryContext and zeroed `SiftDerivedListPart` inside it.
     unsafe {
         let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), cx_name);
         let old = MemoryContextSwitchTo(cx.cast());
@@ -230,7 +195,6 @@ unsafe fn alloc_dlp_in_cx(
         (dlp, old.cast())
     }
 }
-
 unsafe fn decode_prefix(
     section: *const c_void,
     size: u64,
@@ -239,7 +203,6 @@ unsafe fn decode_prefix(
     h: *mut CDerivedListHdr,
     dict: *mut SiftPartDictC,
 ) -> *const c_char {
-    // SAFETY: `section` covers `size` readable bytes.
     let bytes = unsafe { opt_slice(section.cast::<u8>(), size as usize) };
     let (n_out, dicts) = match decode_derived_list_prefix(bytes, len, ncols) {
         Ok(d) => d,
@@ -259,7 +222,6 @@ unsafe fn decode_prefix(
             return c"a derived list dictionary is invalid".as_ptr();
         }
     };
-    // SAFETY: `section` holds at least 168 bytes; `h` and `dict[..n_out]` are writable.
     unsafe {
         copy_hdr_and_dicts(
             section,
@@ -272,11 +234,6 @@ unsafe fn decode_prefix(
     }
     ptr::null()
 }
-
-/// Validates and decodes a `SEC_DERIVED_LIST` prefix (called via C wrapper `sift_derived_list_decode`).
-///
-/// # Safety
-/// `section[..len]`, `h`, and `dict[..2]` must be valid.
 pub unsafe fn sift_rs_derived_list_decode_api(
     section: *const c_void,
     len: u64,
@@ -284,17 +241,14 @@ pub unsafe fn sift_rs_derived_list_decode_api(
     h: *mut CDerivedListHdr,
     dict: *mut SiftPartDictC,
 ) -> *const c_char {
-    // SAFETY: delegates to `decode_prefix`.
     unsafe { decode_prefix(section, len, len, ncols, h, dict) }
 }
-
 unsafe fn read_dependencies(
     dlp: *mut SiftDerivedListPart,
     data: *const u8,
     off: u64,
     ng: u32,
 ) -> bool {
-    // SAFETY: `dlp` and `data` are valid.
     unsafe {
         let dh = &*(&raw const (*dlp).hdr).cast::<CDerivedListHdr>();
         let bytes = opt_slice(data, dh.preagg_off as usize);
@@ -312,14 +266,12 @@ unsafe fn read_dependencies(
         true
     }
 }
-
 unsafe fn load_deps_v2(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     dlp: *mut SiftDerivedListPart,
     full_validate: bool,
 ) {
-    // SAFETY: zero live `Drop` locals; opens and validates `SEC_LOOKUP_DEPS`.
     unsafe {
         let deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
         if deps_sec.is_null() {
@@ -389,13 +341,11 @@ unsafe fn load_deps_v2(
         }
     }
 }
-
 unsafe fn derived_list_open_impl(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     load_deps: bool,
 ) -> *mut SiftDerivedListPart {
-    // SAFETY: zero live `Drop` locals across PG allocations / section reads.
     unsafe {
         let sec = sift_part_section(part, SEC_DERIVED_LIST);
         if sec.is_null() {
@@ -478,42 +428,24 @@ unsafe fn derived_list_open_impl(
         dlp
     }
 }
-
-/// Opens `SEC_DERIVED_LIST` and loads dependencies (`sift_derived_list_open`).
-///
-/// # Safety
-/// `rel` and `part` must be valid.
 pub unsafe extern "C" fn sift_derived_list_open(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
-    // SAFETY: delegates to `derived_list_open_impl`.
     unsafe { derived_list_open_impl(rel, part, true) }
 }
-
-/// Opens `SEC_DERIVED_LIST` for query reads without eager deps (`sift_derived_list_open_query`).
-///
-/// # Safety
-/// `rel` and `part` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_open_query(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
-    // SAFETY: delegates to `derived_list_open_impl`.
     unsafe { derived_list_open_impl(rel, part, false) }
 }
-
-/// Opens `SEC_DERIVED_LIST` header & predicate only for refresh planning (`sift_derived_list_open_plan`).
-///
-/// # Safety
-/// `rel` and `part` must be valid.
 pub unsafe fn sift_derived_list_open_plan(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_OPEN_PLAN);
-    // SAFETY: zero live `Drop` locals across PG allocations / section reads.
     unsafe {
         let sec = sift_part_section(part, SEC_DERIVED_LIST);
         if sec.is_null() {
@@ -582,18 +514,12 @@ pub unsafe fn sift_derived_list_open_plan(
         dlp
     }
 }
-
-/// Lazily loads lookup dependencies for `dlp` (`sift_derived_list_load_deps`).
-///
-/// # Safety
-/// `dlp` must be null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPart) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_LOAD_DEPS);
     if dlp.is_null() {
         return;
     }
-    // SAFETY: zero live `Drop` locals across PG allocations / section reads.
     unsafe {
         if (*dlp).deps_loaded {
             return;
@@ -639,11 +565,6 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
         MemoryContextSwitchTo(old);
     }
 }
-
-/// Lazily opens the embedded raw cube of `dlp` (`sift_derived_list_raw_cube`).
-///
-/// # Safety
-/// `dlp` must be null or valid.
 pub unsafe fn sift_derived_list_raw_cube(
     dlp: *const SiftDerivedListPart,
 ) -> *mut CLookupRawCubePart {
@@ -651,7 +572,6 @@ pub unsafe fn sift_derived_list_raw_cube(
         return ptr::null_mut();
     }
     let mdlp = dlp.cast_mut();
-    // SAFETY: `dlp` is valid.
     unsafe {
         if !(*mdlp).has_raw_cube {
             return ptr::null_mut();
@@ -664,26 +584,14 @@ pub unsafe fn sift_derived_list_raw_cube(
         (*mdlp).raw_cube.cast()
     }
 }
-
-/// Closes a `SiftDerivedListPart` (`sift_derived_list_close`).
-///
-/// # Safety
-/// `dlp` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_close(dlp: *mut SiftDerivedListPart) {
-    // SAFETY: deletes PG context owning `dlp`.
     unsafe { MemoryContextDelete((*dlp).cx.cast()) };
 }
-
-/// Returns whether granule `g` of `dlp` depends on lookup tables (`sift_derived_list_granule_dependent`).
-///
-/// # Safety
-/// `dlp` must be valid.
 pub unsafe extern "C" fn sift_derived_list_granule_dependent(
     dlp: *const SiftDerivedListPart,
     g: u32,
 ) -> bool {
-    // SAFETY: `dlp` is valid.
     unsafe {
         if !dlp.is_null() && !(*dlp).deps_loaded {
             sift_derived_list_load_deps(dlp.cast_mut());
@@ -701,17 +609,11 @@ pub unsafe extern "C" fn sift_derived_list_granule_dependent(
                 || ((*(*dlp).dependent.add((g / 8) as usize) >> (g % 8)) & 1) != 0)
     }
 }
-
-/// Checks whether `part` matches the identity and predicate of `view` (`sift_derived_list_matches_view`).
-///
-/// # Safety
-/// `part` and `view` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_matches_view(
     part: *const SiftDerivedListPart,
     view: *const CDerivedListBuildView,
 ) -> bool {
-    // SAFETY: `part` and `view` are valid.
     unsafe {
         if (*view).snapshot.is_null() {
             return false;
@@ -731,11 +633,6 @@ pub unsafe extern "C" fn sift_derived_list_matches_view(
         derived_hdr_matches_view(ha, hb, wa, wb)
     }
 }
-
-/// Verifies exact probe refs for granule `g` against `cache` (`sift_derived_list_refs_match`).
-///
-/// # Safety
-/// `dlp` and `cache` must be valid.
 pub unsafe fn sift_derived_list_refs_match(
     dlp: *const SiftDerivedListPart,
     g: u32,
@@ -743,7 +640,6 @@ pub unsafe fn sift_derived_list_refs_match(
     route_changed: *mut bool,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LIST_REFS_MATCH);
-    // SAFETY: zero live `Drop` locals across PG cache probes / corruption calls.
     unsafe {
         if !route_changed.is_null() {
             route_changed.write(false);

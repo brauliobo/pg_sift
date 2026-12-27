@@ -1,23 +1,5 @@
-//! Direct Rust implementations of distinct key encoding (`sift_dkey_*`,
-//! `sift_distinct_row_key`), `sift_in_set_add_numeric`, and vectorized expression VM
-//! (`sift_vexpr_*`) replacing `src/host_pg/agg_exec_shells{,_ext}.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::HostMemCtx;
-use sift_abi::agg::SVEC_I32;
-use sift_abi::pg::{
-    BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
-    NUMERICOID, OIDOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
-};
-use sift_f1_col::wide_codec::SIFT_W128_OK;
-use sift_host::SiftError;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::abi::vec::CSiftBytes;
-use crate::abi::vec::CSiftStrView;
+use crate::abi::pg_leaves::c_try;
+use crate::abi::vec::{CSiftBytes, CSiftStrView};
 use crate::c::sift_host_free;
 use crate::distinct::key::{self, sift_dkey_reset};
 use crate::filter::eval::{CSiftInSet, CSiftPredValue};
@@ -31,9 +13,19 @@ use crate::vexpr::eval::{
     sift_rs_vexpr_finish_out, sift_rs_vexpr_step,
 };
 use crate::vexpr::types::{CSiftVexprProg, VEXPR_DATE_TRUNC, VEXPR_FLAG_CONST_B};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::agg::SVEC_I32;
+use sift_abi::pg::{
+    BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
+    NUMERICOID, OIDOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
+};
+use sift_f1_col::wide_codec::SIFT_W128_OK;
+use sift_host::SiftError;
 use sift_ht::hash::canon_f64_bits;
-
-use crate::abi::pg_leaves::c_try;
+use sift_pg_base::host_result;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe extern "C" {
     fn sift_distinct_varlena(
         d: u64,
@@ -53,75 +45,61 @@ use crate::common::{ERRCODE_DATETIME_RANGE, ERRCODE_DIV_ZERO, ERRCODE_SUBSTRING,
 use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::pipe::pg_exec::{vcal_date_to_ts_impl, vcal_date_trunc_impl, vcal_extract_impl};
 use crate::vexpr::host::sift_text_bytes_equal;
-
-// ============================================================================
-// 6. Distinct key encoding (`agg/distinct/{key,pg}`)
-// ============================================================================
-
 pub unsafe extern "C" fn sift_dkey_null(k: *mut CSiftBytes) {
-    // SAFETY: runs under `pg_rs_call`.
     unsafe { pg_run_void(|| key::append(&mut *k, &[0])) };
 }
-
 pub unsafe fn sift_dkey_i64(k: *mut CSiftBytes, v: i64) {
-    // SAFETY: runs under `pg_rs_call`.
     unsafe { pg_run_void(|| key::integer(&mut *k, v)) };
 }
-
 pub extern "C" fn sift_distinct_collation_ok(collid: u32) -> bool {
     collid == 0 || sift_text_bytes_equal(collid)
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_distinct_numeric_wire(d: u64) -> *mut c_void {
     let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
-        let mut data = ptr::null_mut();
-        let mut len = 0;
+        let (mut data, mut len) = (ptr::null_mut(), 0);
         out = unsafe { c_try(|| sift_distinct_wire(d, &mut data, &mut len))? };
         Ok(())
     });
     out
 }
-
 unsafe fn dkey_varlena_inner(
     k: *mut CSiftBytes,
     d: u64,
     trim_blanks: bool,
 ) -> Result<(), SiftError> {
-    let mut data = ptr::null_mut();
-    let mut copy = ptr::null_mut();
-    let len = unsafe { c_try(|| sift_distinct_varlena(d, trim_blanks, &mut data, &mut copy))? };
-    let res = unsafe { key::bytes(&mut *k, data, len) };
-    if !copy.is_null() {
-        unsafe { sift_host_free(copy) };
+    unsafe {
+        let (mut data, mut copy) = (ptr::null_mut(), ptr::null_mut());
+        let len = c_try(|| sift_distinct_varlena(d, trim_blanks, &mut data, &mut copy))?;
+        let res = key::bytes(&mut *k, data, len);
+        if !copy.is_null() {
+            sift_host_free(copy);
+        }
+        res
     }
-    res
 }
-
 unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftError> {
-    if typid == UUIDOID {
-        return unsafe { key::fixed16(&mut *k, &*(d as *const [u8; 16])) };
+    unsafe {
+        if typid == UUIDOID {
+            return key::fixed16(&mut *k, &*(d as *const [u8; 16]));
+        }
+        if typid == BYTEAOID {
+            return dkey_varlena_inner(k, d, false);
+        }
+        if typid != NUMERICOID {
+            return Err(SiftError::Invariant {
+                msg: format!("count distinct: a key from a datum of type {typid}"),
+            });
+        }
+        let (mut data, mut len) = (ptr::null_mut(), 0);
+        let wire = c_try(|| sift_distinct_wire(d, &mut data, &mut len))?;
+        let res = key::bytes(&mut *k, data, len);
+        sift_host_free(wire);
+        res
     }
-    if typid == BYTEAOID {
-        return unsafe { dkey_varlena_inner(k, d, false) };
-    }
-    if typid != NUMERICOID {
-        return Err(SiftError::Invariant {
-            msg: format!("count distinct: a key from a datum of type {typid}"),
-        });
-    }
-    let mut data = ptr::null_mut();
-    let mut len = 0;
-    let wire = unsafe { c_try(|| sift_distinct_wire(d, &mut data, &mut len))? };
-    let res = unsafe { key::bytes(&mut *k, data, len) };
-    unsafe { sift_host_free(wire) };
-    res
 }
-
 pub unsafe fn sift_dkey_vec(k: *mut CSiftBytes, v: *const CSiftVec, row: u32, slab: *const c_char) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         if key::vector(&mut *k, &*v, row, slab)? {
             let d = *(*v).data.cast::<u64>().add(row as usize);
@@ -130,7 +108,6 @@ pub unsafe fn sift_dkey_vec(k: *mut CSiftBytes, v: *const CSiftVec, row: u32, sl
         Ok(())
     });
 }
-
 pub unsafe extern "C" fn sift_distinct_row_key(
     k: *mut CSiftBytes,
     ncols: c_int,
@@ -138,7 +115,6 @@ pub unsafe extern "C" fn sift_distinct_row_key(
     values: *const u64,
     nulls: *const bool,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         sift_dkey_reset(k);
         let n = ncols.max(0) as usize;
@@ -179,16 +155,9 @@ pub unsafe extern "C" fn sift_distinct_row_key(
         Ok(())
     });
 }
-
-// ============================================================================
-// 7. Filter IN-set numeric addition (`agg/filter/eval.h`)
-// ============================================================================
-
 use sift_pg_base::abi::consts::SPK_INT;
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64, scale: c_int) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let s = &mut *set;
         let mut text = ptr::null_mut();
@@ -237,14 +206,8 @@ pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64,
         Ok(())
     });
 }
-
-// ============================================================================
-// 8. Vectorized expression VM (`agg/vexpr/vexpr.h`)
-// ============================================================================
-
 const E_TSRANGE: u8 = 7;
 const E_DATERANGE: u8 = 8;
-
 #[repr(C)]
 struct VexprExtReq {
     cxt: *mut c_void,
@@ -270,7 +233,6 @@ struct VexprExtReq {
     act: u32,
     n: u16,
 }
-
 fn sqlstate_err(sqlstate: u32, msg: &str) -> SiftError {
     SiftError::HostSqlState {
         sqlstate,
@@ -279,7 +241,6 @@ fn sqlstate_err(sqlstate: u32, msg: &str) -> SiftError {
         hint: String::new(),
     }
 }
-
 fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftError> {
     match fail.kind {
         0 => Err(SiftError::Range {
@@ -307,15 +268,12 @@ fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftEr
         _ => crate::pipe::callbacks::vexpr_raise_special(fail),
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_ctx_new(cxt: *mut HostMemCtx) -> *mut CSiftVexprCtx {
     crate::common::pg_run(ptr::null_mut(), || unsafe { new_context(cxt) })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_ctx_free(c: *mut CSiftVexprCtx) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         if !(*c).batch_cxt.is_null() {
             host_result!(sift_host_pg_mcxt_delete((*c).batch_cxt))?;
@@ -324,7 +282,6 @@ pub unsafe extern "C" fn sift_vexpr_ctx_free(c: *mut CSiftVexprCtx) {
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_eval(
     c: *mut CSiftVexprCtx,
@@ -334,7 +291,6 @@ pub unsafe extern "C" fn sift_vexpr_eval(
     n: u16,
     out: *mut CSiftVexprOut,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         if !(*c).batch_cxt.is_null() {
             host_result!(sift_host_pg_mcxt_reset((*c).batch_cxt))?;
@@ -488,7 +444,6 @@ pub unsafe extern "C" fn sift_vexpr_eval(
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_filter(
     c: *mut CSiftVexprCtx,
@@ -503,7 +458,6 @@ pub unsafe extern "C" fn sift_vexpr_filter(
         true_bits: ptr::null(),
         known_bits: ptr::null(),
     };
-    // SAFETY: evaluates `prog` and ANDs `out.true_bits` into `active`.
     unsafe {
         sift_vexpr_eval(c, prog, in_data, active.cast_const(), n, &mut out);
         let nw = usize::from(n).div_ceil(64);

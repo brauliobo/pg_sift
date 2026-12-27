@@ -3,9 +3,6 @@ use sift_f2_agg::unnest::two_stream_exec::{
     dict_resolve_todo, dict_scatter_keep, gather_dict_fixed, par_arm_cap,
 };
 use sift_vec::VEC_WORDS;
-
-/// # Safety
-/// All slices must match their declared bounds.
 pub unsafe fn sift_rs_unnest_dict_scatter_keep(
     codes: *const u32,
     valid0: *const u64,
@@ -15,7 +12,6 @@ pub unsafe fn sift_rs_unnest_dict_scatter_keep(
     elem_hi: u32,
     batch_keep: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if codes.is_null() || dict_keep.is_null() || batch_keep.is_null() || elem_lo >= elem_hi {
             return;
@@ -32,9 +28,6 @@ pub unsafe fn sift_rs_unnest_dict_scatter_keep(
         dict_scatter_keep(cs, v0, dict_n, dk, elem_lo as usize, hi, bk);
     }
 }
-
-/// # Safety
-/// The batch indices must address codes and valid bits. The dictionary has one extra null slot.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn resolve_codes(
     eidx: *const u32,
@@ -46,7 +39,6 @@ pub(crate) unsafe fn resolve_codes(
     todo: &mut [u32],
     dict_n: u32,
 ) -> (u32, bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if eidx.is_null() || codes.is_null() || seen.is_null() {
             return (0, true);
@@ -79,9 +71,6 @@ pub(crate) unsafe fn resolve_codes(
         (count as u32, all_valid)
     }
 }
-
-/// # Safety
-/// Input and output have width bytes per dictionary entry (including null) and per code.
 pub(crate) unsafe fn gather_fixed(
     dict_data: *const u8,
     dict_valid: *const u64,
@@ -91,7 +80,6 @@ pub(crate) unsafe fn gather_fixed(
     out_data: *mut u8,
     out_valid: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dict_data.is_null() || out_data.is_null() || out_valid.is_null() || width == 0 {
             return true;
@@ -111,7 +99,6 @@ pub(crate) unsafe fn gather_fixed(
         gather_dict_fixed(dd, dv, codes_out, width, data, valid)
     }
 }
-
 pub extern "C" fn sift_rs_two_stream_par_arm_cap(
     budget: u64,
     narms: i32,

@@ -1,47 +1,22 @@
-//! Live Rust planner & CustomScan executor for Sift Batch Aggregate (`agg_plan_join_batch_agg.c`),
-//! backed directly by `#![forbid(unsafe_code)]` `sift_planner::join_batch_agg`.
-
 #[cfg(feature = "host-pg")]
 pub mod exec;
-
+use crate::hooks::{batch_path_rows, child_resno, target_has};
+use crate::hooks::{call_join, sift_distinct_type_ok};
+use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
+use crate::plan::join::batch_pipe::SIFT_PIPE_MAX_COLS;
+use crate::plan::join::pg::{
+    ExprCbHeader, bms_singleton, list_append, list_len, list_make_ints, list_make_ptrs,
+    list_member, list_nth, list_nth_int, pg_call, pg_call_ret, pg_copy_object, pg_cost_gucs,
+    pg_equal, pg_expr_type_mod_coll, pg_node_tag, pg_var_info, u64_p, u64_pm,
+};
 use core::ffi::c_void;
-
 use sift_abi::agg::SAGG_COUNT_STAR;
 use sift_host::SiftError;
-use sift_planner::join::batch_agg::bagg_classify_agg_packed;
-use sift_planner::join::batch_agg::bagg_plan_costs;
-use sift_planner::join::batch_agg::bagg_plan_gate_ok;
-
-use crate::hooks::call_join;
-use crate::hooks::sift_distinct_type_ok;
-use crate::hooks::{batch_path_rows, child_resno, target_has};
-use crate::plan::consts::OUTER_VAR;
-use crate::plan::join::batch_pipe::SIFT_PIPE_MAX_COLS;
-use crate::plan::join::pg::ExprCbHeader;
-use crate::plan::join::pg::bms_singleton;
-use crate::plan::join::pg::list_append;
-use crate::plan::join::pg::list_len;
-use crate::plan::join::pg::list_make_ints;
-use crate::plan::join::pg::list_make_ptrs;
-use crate::plan::join::pg::list_member;
-use crate::plan::join::pg::list_nth;
-use crate::plan::join::pg::list_nth_int;
-use crate::plan::join::pg::pg_call;
-use crate::plan::join::pg::pg_call_ret;
-use crate::plan::join::pg::pg_copy_object;
-use crate::plan::join::pg::pg_cost_gucs;
-use crate::plan::join::pg::pg_equal;
-use crate::plan::join::pg::pg_expr_type_mod_coll;
-use crate::plan::join::pg::pg_node_tag;
-use crate::plan::join::pg::pg_var_info;
-use crate::plan::join::pg::u64_p;
-use crate::plan::join::pg::u64_pm;
 use sift_pg_agg_abi::agg::SIFT_AGG_MAX_KEYS;
-
+use sift_planner::join::batch_agg::{bagg_classify_agg_packed, bagg_plan_costs, bagg_plan_gate_ok};
 pub const BAGG_MAX_KEYS: usize = SIFT_AGG_MAX_KEYS;
 pub const BAGG_MAX_AGGS: usize = 64;
-
 fn plan_has_sift(p: u64) -> Result<bool, SiftError> {
     if p == 0 {
         return Ok(false);
@@ -63,7 +38,6 @@ fn plan_has_sift(p: u64) -> Result<bool, SiftError> {
     }
     Ok((tag == 10 && plan_has_sift(p3[3])?) || plan_has_sift(p0[3])? || plan_has_sift(p1[0])?)
 }
-
 fn cte_touches_sift(root: u64, rte: u64) -> Result<bool, SiftError> {
     let rte0 = join_host::complex::tail::range_table(rte, 0, 0, &[2])?;
     let rte1 = join_host::complex::tail::range_table(rte, 0, 1, &[2])?;
@@ -93,7 +67,6 @@ fn cte_touches_sift(root: u64, rte: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn unwrap_path(p: u64) -> Result<u64, SiftError> {
     let tag = (join_host::complex::tail::range_table(p, 0, 3, &[])?[0] & 0xff) as u32;
     if matches!(tag, 24 | 19 | 18 | 8 | 15) {
@@ -101,7 +74,6 @@ fn unwrap_path(p: u64) -> Result<u64, SiftError> {
     }
     Ok(0)
 }
-
 pub fn path_has_sift(root: u64, p: u64, allow_base_rel: bool) -> Result<bool, SiftError> {
     if p == 0 || root == 0 {
         return Ok(false);
@@ -167,23 +139,19 @@ pub fn path_has_sift(root: u64, p: u64, allow_base_rel: bool) -> Result<bool, Si
     }
     Ok(false)
 }
-
 pub extern "C" fn sift_agg_path_has_sift_op(
     root: *mut sift_abi::HostPlannerInfo,
     p: *const c_void,
 ) -> bool {
     pg_call_ret(false, || path_has_sift(u64_pm(root), u64_p(p), false))
 }
-
 #[repr(C)]
 struct VarCheck {
     hdr: ExprCbHeader,
     target: u64,
     ok: bool,
 }
-
 pub fn cb_walk_vars_in_target(ctx: *mut c_void, n: u64) -> Result<bool, SiftError> {
-    // SAFETY: `ctx` is a valid `*mut VarCheck`.
     let vc = unsafe { &mut *ctx.cast::<VarCheck>() };
     if n == 0 || !vc.ok {
         return Ok(false);
@@ -200,7 +168,6 @@ pub fn cb_walk_vars_in_target(ctx: *mut c_void, n: u64) -> Result<bool, SiftErro
     }
     Ok(join_host::mutate(n, u64_pm(vc), 1, &[])?[0] != 0)
 }
-
 fn expr_resolvable(target: u64, n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(true);
@@ -216,7 +183,6 @@ fn expr_resolvable(target: u64, n: u64) -> Result<bool, SiftError> {
     cb_walk_vars_in_target((&raw mut vc).cast::<c_void>(), n)?;
     Ok(vc.ok)
 }
-
 struct BaggPlanItem {
     kind: u32,
     aggref: u64,
@@ -226,7 +192,6 @@ struct BaggPlanItem {
     restype: u32,
     is_gen: bool,
 }
-
 #[repr(C)]
 struct BaggPlan {
     hdr: ExprCbHeader,
@@ -236,9 +201,7 @@ struct BaggPlan {
     ok: bool,
     keys_pass: bool,
 }
-
 pub fn cb_walk_collect_aggs(ctx: *mut c_void, n: u64) -> Result<bool, SiftError> {
-    // SAFETY: `ctx` is a valid `*mut BaggPlan`.
     let bp = unsafe { &mut *ctx.cast::<BaggPlan>() };
     if n == 0 || !bp.ok {
         return Ok(false);
@@ -323,18 +286,15 @@ pub fn cb_walk_collect_aggs(ctx: *mut c_void, n: u64) -> Result<bool, SiftError>
     }
     Ok(join_host::mutate(n, u64_pm(bp), 1, &[])?[0] != 0)
 }
-
 #[repr(C)]
 struct RemapOuterCtx {
     hdr: ExprCbHeader,
     tlist: u64,
 }
-
 pub fn cb_mutate_remap_outer(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
     }
-    // SAFETY: `ctx` is a valid `*mut RemapOuterCtx`.
     let c = unsafe { &*ctx.cast::<RemapOuterCtx>() };
     for i in 0..list_len(c.tlist)? {
         let te = list_nth(c.tlist, i)?;
@@ -366,8 +326,6 @@ pub fn cb_mutate_remap_outer(ctx: *mut c_void, n: u64) -> Result<u64, SiftError>
     }
     join_host::mutate(n, ctx as usize as u64, 0, &[]).map(|v| v[0])
 }
-
-/// Planner entrypoint for Sift Batch Aggregate (`sift_agg_batch_agg_paths`, called by `src/agg/inset/util_host.c`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_batch_agg_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -478,8 +436,7 @@ pub extern "C" fn sift_agg_batch_agg_paths(
                 return Ok(());
             }
         }
-        let mut scan_tlist = 0u64;
-        let mut agg_items = 0u64;
+        let (mut scan_tlist, mut agg_items) = (0u64, 0u64);
         for i in 0..list_len(bp.keys)? {
             let k = pg_copy_object(list_nth(bp.keys, i)?)?;
             let resno = (list_len(scan_tlist)? + 1) as u64;
@@ -538,7 +495,6 @@ pub extern "C" fn sift_agg_batch_agg_paths(
         Ok(())
     });
 }
-
 pub fn bagg_plan_path(
     _root: u64,
     _rel: u64,

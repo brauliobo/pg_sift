@@ -1,16 +1,3 @@
-//! Format 1 global-order cursor, Top-N tie-group walk & order execution
-//! (replaces `gorder_cursor.c` + `gorder_walk.c` state machines from `src/col/f1_engine/`).
-
-use crate::common::host_out;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::amscan::ord_merge::{
     sift_ordm_group, sift_ordm_short, sift_ordm_src, sift_ordm_str, sift_rs_ordm_next,
     sift_rs_ordm_open_from, sift_rs_ordm_state, sift_rs_ordm_values,
@@ -19,17 +6,22 @@ use crate::amscan::ord_merge_cut_group::{
     sift_ordm_pending, sift_ordm_pending_done, sift_rs_ordm_pend_str, sift_rs_ordm_skip,
 };
 use crate::amscan::{SiftOrdBoundC, SiftOrdMergeC};
+use crate::common::host_out;
+use crate::consts::SIFT_GORD_EXACT;
 use crate::engine::sift_rs_eng_walk_budget_calc;
 use crate::scan::SiftColZoneTestC;
 use crate::scan::prune::sift_rs_col_zone_rows;
 use crate::table::host_helpers::host_alloc;
-
-use crate::consts::SIFT_GORD_EXACT;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const GORD_SKIP_MIN: u64 = 2048;
 const GORD_VALUES_MIN: usize = 64;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
-
-/// Input specification for `sift_rs_f1_gwalk_run`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct GWalkRunSpec {
@@ -56,8 +48,6 @@ pub struct GWalkRunSpec {
     pub vis: f64,
     pub corr: f64,
 }
-
-/// Output winners written into PG `cx` memory by `sift_rs_f1_gwalk_run`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct GWalkWinnersOut {
@@ -70,8 +60,6 @@ pub struct GWalkWinnersOut {
     pub examined: u64,
     pub fetched: u64,
 }
-
-/// Thin PG host callbacks for tuple fetch, `ExecQual`, `datumCopy`, and virtual-slot filling.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct GWalkHostCbs {
@@ -137,7 +125,6 @@ pub struct GWalkHostCbs {
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
 }
-
 #[derive(Clone, Copy)]
 struct GRow {
     tid: CItemPointerData,
@@ -148,7 +135,6 @@ struct GRow {
     str_p: *const c_char,
     slen: u32,
 }
-
 #[derive(Clone, Copy)]
 struct GEnt {
     tid: CItemPointerData,
@@ -156,7 +142,6 @@ struct GEnt {
     exact: bool,
     at: usize,
 }
-
 struct TieGroup {
     ent: Vec<GEnt>,
     val: Vec<usize>,
@@ -166,7 +151,6 @@ struct TieGroup {
     key: i64,
     str_bytes: Vec<u8>,
 }
-
 impl TieGroup {
     fn new() -> Self {
         Self {
@@ -179,7 +163,6 @@ impl TieGroup {
             str_bytes: Vec::new(),
         }
     }
-
     fn same_key(&self, ties: bool, is_text: bool, row: &GRow) -> bool {
         if !ties {
             return false;
@@ -199,13 +182,11 @@ impl TieGroup {
         }
     }
 }
-
 #[inline]
 fn tid_to_key(tid: CItemPointerData) -> u64 {
     let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
     (u64::from(blk) << 16) | u64::from(tid.ip_posid)
 }
-
 #[inline]
 fn key_to_tid(k: u64) -> CItemPointerData {
     let blk = (k >> 16) as u32;
@@ -215,7 +196,6 @@ fn key_to_tid(k: u64) -> CItemPointerData {
         ip_posid: (k & 0xffff) as u16,
     }
 }
-
 struct CursorState {
     m: *mut SiftOrdMergeC,
     budget: u64,
@@ -225,7 +205,6 @@ struct CursorState {
     fetched: u64,
     over: bool,
 }
-
 impl CursorState {
     fn next(&mut self) -> Result<Option<GRow>, SiftError> {
         let mut key = 0i64;
@@ -266,7 +245,6 @@ impl CursorState {
             slen,
         }))
     }
-
     fn skip(&mut self, host: *mut c_void, cb: &GWalkHostCbs, n: u64) -> Result<u64, SiftError> {
         let lim = n.min(u64::from(u32::MAX)) as u32;
         let exact = host_out(0u32, |exact, eb| unsafe {
@@ -308,11 +286,6 @@ impl CursorState {
         Ok(u64::from(exact) + rows)
     }
 }
-
-/// Rust implementation of `gorder_cursor` + `gorder_walk` core execution loop.
-///
-/// # Safety
-/// All pointers must be valid per C-ABI contract.
 pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     spec: *const GWalkRunSpec,
     host: *mut c_void,
@@ -320,7 +293,6 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     out_w: *mut GWalkWinnersOut,
     out_ok: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sp, cb) = (&*spec, &*cbs);
         let m: *mut SiftOrdMergeC = host_out(ptr::null_mut(), |output, err| {
@@ -348,7 +320,6 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         let nucol: c_int = host_out(sp.nucol, |output, eb| {
             (cb.prepare_quals)(host, grouped, &mut has_quals, &mut uquals, output, eb)
         })?;
-
         let mut cur = CursorState {
             m,
             budget: sp.budget,
@@ -358,10 +329,8 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             fetched: 0,
             over: false,
         };
-
         if sp.has_clauses {
             let mut zrows = 0u64;
-
             sift_rs_col_zone_rows(
                 sp.colsource,
                 sp.zone,
@@ -386,23 +355,19 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 (*out_w).examined = cur.examined;
                 (*out_w).fetched = cur.fetched;
                 *out_ok = false;
-
                 return Ok(());
             }
             cur.fetches = fb;
         }
-
         let nk = sp.nkeys as usize;
         let mut skipped: u64 = 0;
         let mut win_val: Vec<usize> = Vec::new();
         let mut win_nul: Vec<bool> = Vec::new();
         let mut win_tid: Vec<u64> = Vec::new();
         let mut gr = TieGroup::new();
-
         if !has_quals && sp.skip >= GORD_SKIP_MIN {
             skipped = cur.skip(host, cb, sp.skip)?;
         }
-
         let mut close_group =
             |cur: &mut CursorState, gr: &mut TieGroup| -> Result<bool, SiftError> {
                 let gn = gr.ent.len();
@@ -535,7 +500,6 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 gr.nheld = 0;
                 Ok(skipped + (win_tid.len() as u64) >= u64::from(sp.rows))
             };
-
         let mut closed = false;
         while !closed {
             let Some(row) = cur.next()? else {
@@ -594,7 +558,6 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                     gr.nheld += 1;
                     let mut tv = [0usize; SIFT_AGG_MAX_KEYS];
                     let mut tn = [false; SIFT_AGG_MAX_KEYS];
-
                     sift_pg_base::host_result!((cb.extract_keys)(
                         host,
                         ptr::null_mut(),
@@ -631,7 +594,6 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         } else {
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
         };
-
         *out_w = GWalkWinnersOut {
             n: nwin as u32,
             room: nwin as u32,
@@ -643,7 +605,6 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             fetched: cur.fetched,
         };
         *out_ok = answered;
-
         Ok(())
     }
 }

@@ -1,19 +1,3 @@
-//! Top-N planner hooks, costing, offset pushdown, and spec pack/unpack
-//! (replaces Part 1 of `src/host_pg/agg_exec_topn_plan.c`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::pg::JSONBOID;
-use sift_host::SiftError;
-
-use crate::consts::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
-use crate::host::sift_agg_input_attno;
-use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::win::plan_exports::{
-    sift_rs_topn_index_key_type_ok, sift_rs_topn_int_order_type, sift_rs_topn_table_key_type_ok,
-};
-
 use crate::abi::par::{
     PG_CMD_SELECT, PG_COERCE_EXPLICIT_CALL, PG_F_INT8_INT2, PG_F_INT8_INT4,
     PG_F_JSONB_OBJECT_FIELD, PG_F_JSONB_OBJECT_FIELD_TEXT, PG_FIRST_NORMAL_OID, PG_LIMIT_COUNT,
@@ -31,30 +15,36 @@ use crate::abi::pg_leaves::{
     sift_path_disabled, sift_strip_relabel, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
+use crate::consts::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
+use crate::host::sift_agg_input_attno;
 use crate::host::{
     agg_planned_expr_may_raise, agg_planned_rinfos_may_raise, sift_agg_deparse_planning,
     sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_rel_sorted_by, sift_agg_scan_tlist,
     sift_agg_var_nonnull, sift_agg_vexpr_quals, sift_store_ops_for_oid,
 };
+use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::ile_keys_src::CSiftAggRelSource;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::vexpr::host::sift_agg_col_order_ok;
-
+use crate::win::plan_exports::{
+    sift_rs_topn_index_key_type_ok, sift_rs_topn_int_order_type, sift_rs_topn_table_key_type_ok,
+};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::JSONBOID;
+use sift_host::SiftError;
 unsafe fn sort_key_text(
     root: *mut sift_abi::HostPlannerInfo,
     e: *mut c_void,
 ) -> Result<String, SiftError> {
     let mut_e: *mut c_void = u64_p(plan_op(8, &[p_u64(e), p_u64(root)])?[0]);
-    // SAFETY: `sift_agg_deparse_planning` runs under `c_try`.
     let p = unsafe { c_try(|| sift_agg_deparse_planning(root, mut_e, false))? };
     Ok(cstr_from_ptr(p).to_owned())
 }
-
 pub unsafe extern "C" fn sift_agg_topn_desc(
     root: *mut sift_abi::HostPlannerInfo,
     nkeys: c_int,
 ) -> *mut sift_abi::PgList {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let rtf = node_fields(19, root.cast())?;
@@ -87,10 +77,8 @@ pub unsafe extern "C" fn sift_agg_topn_desc(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topn_bound(limit: *const c_void, offset: *const c_void) -> i64 {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if limit.is_null() || node_tag(limit.cast()) != PWT_TAG_CONST {
@@ -115,7 +103,6 @@ pub unsafe extern "C" fn sift_agg_topn_bound(limit: *const c_void, offset: *cons
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_topn_explain(
     es: *mut sift_abi::PgExplainState,
     keys: *const sift_abi::PgList,
@@ -123,7 +110,6 @@ pub unsafe extern "C" fn sift_agg_topn_explain(
     prefix: bool,
     ties: bool,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let mut labels: *mut c_void = ptr::null_mut();
@@ -156,9 +142,7 @@ pub unsafe extern "C" fn sift_agg_topn_explain(
         });
     }
 }
-
 pub unsafe fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) -> bool {
-    // SAFETY: `spec` is valid.
     unsafe {
         if (*spec).is_table {
             let ops = sift_store_ops_for_oid((*spec).indexoid, true)
@@ -175,7 +159,6 @@ pub unsafe fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) ->
         true
     }
 }
-
 unsafe fn count_param(mut n: *const c_void) -> Result<*const c_void, SiftError> {
     if node_tag(n.cast()) == PWT_TAG_FUNCEXPR {
         let ff = node_fields(4, n)?;
@@ -190,7 +173,6 @@ unsafe fn count_param(mut n: *const c_void) -> Result<*const c_void, SiftError> 
         Ok(ptr::null())
     }
 }
-
 unsafe fn count_ok(n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(true);
@@ -198,7 +180,6 @@ unsafe fn count_ok(n: *const c_void) -> Result<bool, SiftError> {
     if node_tag(n.cast()) == PWT_TAG_CONST {
         return Ok((node_fields(1, n)?[0] as u32) == INT8OID);
     }
-    // SAFETY: `count_param` inspects valid PG node `n`.
     let prm = unsafe { count_param(n)? };
     if prm.is_null() {
         return Ok(false);
@@ -206,7 +187,6 @@ unsafe fn count_ok(n: *const c_void) -> Result<bool, SiftError> {
     let pt = node_fields(2, prm)?[2] as u32;
     Ok(pt == INT8OID || pt == INT4OID || pt == INT2OID)
 }
-
 pub unsafe fn sift_agg_topn_count_value(
     params: *mut c_void,
     n: *const c_void,
@@ -215,7 +195,6 @@ pub unsafe fn sift_agg_topn_count_value(
     if n.is_null() {
         return false;
     }
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if node_tag(n.cast()) == PWT_TAG_CONST {
@@ -243,7 +222,6 @@ pub unsafe fn sift_agg_topn_count_value(
         })
     }
 }
-
 pub unsafe fn plan_rows(limit: *const c_void, offset: *const c_void) -> Result<f64, SiftError> {
     let lv = if !limit.is_null() && node_tag(limit.cast()) == PWT_TAG_CONST {
         let lf = node_fields(1, limit)?;
@@ -267,7 +245,6 @@ pub unsafe fn plan_rows(limit: *const c_void, offset: *const c_void) -> Result<f
     };
     Ok(lv + ov)
 }
-
 unsafe fn outputs_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     q: *const c_void,
@@ -276,7 +253,6 @@ unsafe fn outputs_may_raise(
     let tl: *const c_void = u64_p(qf[2]);
     let sc: *mut c_void = u64_p(qf[3]);
     let n = list_len(tl.cast());
-    // SAFETY: checks non-sort-key target expressions for raising ops.
     unsafe {
         for i in 0..n {
             let te = list_nth_ptr(tl.cast(), i);
@@ -291,7 +267,6 @@ unsafe fn outputs_may_raise(
     }
     Ok(false)
 }
-
 pub unsafe fn shape_ok(
     root: *mut sift_abi::HostPlannerInfo,
     spec: *mut CSiftAggTopNSpec,
@@ -303,7 +278,6 @@ pub unsafe fn shape_ok(
     let sc: *const c_void = u64_p(qf[3]);
     let lc: *mut c_void = u64_p(qf[6]);
     let lo: *mut c_void = u64_p(qf[7]);
-    // SAFETY: validates SELECT + ORDER BY + LIMIT shape.
     unsafe {
         if !agg_enabled()
             || qf[0] != PG_CMD_SELECT
@@ -336,7 +310,6 @@ pub unsafe fn shape_ok(
         Ok(lopt == PG_LIMIT_COUNT || (*spec).with_ties)
     }
 }
-
 pub struct TopNPlan {
     pub root: *mut sift_abi::HostPlannerInfo,
     pub rel: *mut c_void,
@@ -348,7 +321,6 @@ pub struct TopNPlan {
     pub quals: *mut sift_abi::PgList,
     pub lead: *mut c_void,
 }
-
 unsafe fn key_col(
     p: &mut TopNPlan,
     v: *const c_void,
@@ -357,7 +329,6 @@ unsafe fn key_col(
     let vf = node_fields(0, v)?;
     let vatt = vf[1] as i64 as i16;
     let vtype = vf[3] as u32;
-    // SAFETY: maps sort key Var to table or index column slot.
     unsafe {
         if p.spec.is_table {
             *key = core::mem::zeroed();
@@ -384,7 +355,6 @@ unsafe fn key_col(
         Ok(true)
     }
 }
-
 unsafe fn json_doc(n: *const c_void, relid: u32) -> Result<bool, SiftError> {
     if node_tag(n.cast()) == PWT_TAG_VAR {
         let vf = node_fields(0, n)?;
@@ -393,52 +363,48 @@ unsafe fn json_doc(n: *const c_void, relid: u32) -> Result<bool, SiftError> {
             && (vf[1] as i64 as i16) > 0
             && (vf[3] as u32) == JSONBOID);
     }
-    // SAFETY: `json_member` inspects valid PG node `n`.
     unsafe { json_member(n, relid, PG_F_JSONB_OBJECT_FIELD) }
 }
-
 unsafe fn json_member(n: *const c_void, relid: u32, fnoid: u32) -> Result<bool, SiftError> {
-    if node_tag(n.cast()) != PWT_TAG_OPEXPR {
-        return Ok(false);
+    unsafe {
+        if node_tag(n.cast()) != PWT_TAG_OPEXPR {
+            return Ok(false);
+        }
+        let of = node_fields(3, n)?;
+        if c_try(|| get_opcode(of[0] as u32))? != fnoid {
+            return Ok(false);
+        }
+        let args: *const sift_abi::PgList = u64_p(of[1]);
+        let a1 = list_nth_ptr(args, 1);
+        if node_tag(a1.cast()) != PWT_TAG_CONST || node_fields(1, a1)?[1] != 0 {
+            return Ok(false);
+        }
+        json_doc(list_nth_ptr(args, 0), relid)
     }
-    let of = node_fields(3, n)?;
-    // SAFETY: `get_opcode` runs under `c_try`.
-    if unsafe { c_try(|| get_opcode(of[0] as u32))? } != fnoid {
-        return Ok(false);
-    }
-    let args: *const sift_abi::PgList = u64_p(of[1]);
-    let a1 = list_nth_ptr(args, 1);
-    if node_tag(a1.cast()) != PWT_TAG_CONST || node_fields(1, a1)?[1] != 0 {
-        return Ok(false);
-    }
-    // SAFETY: `json_doc` inspects valid PG node `args[0]`.
-    unsafe { json_doc(list_nth_ptr(args, 0), relid) }
 }
-
 unsafe fn uncast(n: *const c_void) -> Result<*const c_void, SiftError> {
-    let tag = node_tag(n.cast());
-    if tag == PWT_TAG_RELABEL || tag == PWT_TAG_COERCEVIAIO {
-        // SAFETY: recursively strips valid PG relabel/coerce node.
-        return unsafe { uncast(u64_p(node_fields(22, n)?[0])) };
-    }
-    if tag != PWT_TAG_FUNCEXPR {
-        return Ok(n);
-    }
-    let ff = node_fields(4, n)?;
-    if ff[1] == PG_COERCE_EXPLICIT_CALL || (ff[0] as u32) >= PG_FIRST_NORMAL_OID {
-        return Ok(n);
-    }
-    let args: *const sift_abi::PgList = u64_p(ff[2]);
-    let na = list_len(args);
-    for i in 1..na {
-        if node_tag(list_nth_ptr(args, i).cast()) != PWT_TAG_CONST {
+    unsafe {
+        let tag = node_tag(n.cast());
+        if tag == PWT_TAG_RELABEL || tag == PWT_TAG_COERCEVIAIO {
+            return uncast(u64_p(node_fields(22, n)?[0]));
+        }
+        if tag != PWT_TAG_FUNCEXPR {
             return Ok(n);
         }
+        let ff = node_fields(4, n)?;
+        if ff[1] == PG_COERCE_EXPLICIT_CALL || (ff[0] as u32) >= PG_FIRST_NORMAL_OID {
+            return Ok(n);
+        }
+        let args: *const sift_abi::PgList = u64_p(ff[2]);
+        let na = list_len(args);
+        for i in 1..na {
+            if node_tag(list_nth_ptr(args, i).cast()) != PWT_TAG_CONST {
+                return Ok(n);
+            }
+        }
+        uncast(list_nth_ptr(args, 0))
     }
-    // SAFETY: recursively strips valid PG implicit cast node.
-    unsafe { uncast(list_nth_ptr(args, 0)) }
 }
-
 unsafe fn pg_reads_in_order(out: *const sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
     let plist: *const c_void = u64_p(node_fields(18, out.cast())?[2]);
     let n = list_len(plist.cast());
@@ -460,10 +426,8 @@ unsafe fn pg_reads_in_order(out: *const sift_abi::HostRelOptInfo) -> Result<bool
     }
     Ok(false)
 }
-
 unsafe fn json_key(p: &mut TopNPlan, sort: *mut c_void, k: usize) -> Result<bool, SiftError> {
     let relid = node_fields(17, p.rel)?[0] as u32;
-    // SAFETY: checks JSONB member sort key expression eligibility.
     unsafe {
         let typid = c_try(|| exprType(sort.cast()))?;
         let unc = uncast(sort)?;
@@ -481,7 +445,6 @@ unsafe fn json_key(p: &mut TopNPlan, sort: *mut c_void, k: usize) -> Result<bool
         Ok(true)
     }
 }
-
 pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let rtf = node_fields(19, p.root.cast())?;
     let qf = node_fields(20, u64_p(rtf[0]))?;
@@ -489,7 +452,6 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let tl: *mut c_void = u64_p(qf[2]);
     let relid = node_fields(17, p.rel)?[0] as u32;
     let n = list_len(sc.cast());
-    // SAFETY: compiles each ORDER BY SortGroupClause into `p.spec`.
     unsafe {
         for i in 0..n {
             let sgc = list_nth_ptr(sc.cast(), i);
@@ -536,13 +498,11 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 pub unsafe fn tlist_pos(
     tlist: *const sift_abi::PgList,
     inp: *const CSiftAggInput,
     col: i32,
 ) -> Result<i32, SiftError> {
-    // SAFETY: `sift_agg_input_attno` is pure Rust.
     let target = unsafe { sift_agg_input_attno(inp, col) };
     let n = list_len(tlist);
     for i in 0..n {
@@ -554,12 +514,10 @@ pub unsafe fn tlist_pos(
     }
     Ok(-1)
 }
-
 pub unsafe fn compile_outputs(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let of = node_fields(18, p.out.cast())?;
     let rf = node_fields(17, p.rel)?;
     let inv_tag = fast(10, 0, 1, 0) as i32;
-    // SAFETY: checks all scan_tlist entries are user attributes and cover all column sort keys.
     unsafe {
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, inv_tag))?.cast();
         let n = list_len(p.scan_tlist);
@@ -584,13 +542,11 @@ pub unsafe fn compile_outputs(p: &mut TopNPlan) -> Result<bool, SiftError> {
     }
     Ok(!p.scan_tlist.is_null())
 }
-
 pub unsafe fn compile_quals(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let rf = node_fields(17, p.rel)?;
     let relid = rf[0] as u32;
     let bri: *mut sift_abi::PgList = u64_p(rf[7]);
     let n = list_len(bri);
-    // SAFETY: validates non-pseudoconstant, non-raising quals compile against `p.inp`.
     unsafe {
         for i in 0..n {
             let ri = list_nth_ptr(bri, i);
@@ -617,9 +573,7 @@ pub unsafe fn compile_quals(p: &mut TopNPlan) -> Result<bool, SiftError> {
         })
     }
 }
-
 pub unsafe fn sift_agg_topn_leading_key_ordered(spec: *const CSiftAggTopNSpec) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let att = i32::from((*spec).key[0].attno);
@@ -638,5 +592,4 @@ pub unsafe fn sift_agg_topn_leading_key_ordered(spec: *const CSiftAggTopNSpec) -
         })
     }
 }
-
 pub use crate::topn::plan_cost::*;

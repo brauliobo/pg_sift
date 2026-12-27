@@ -1,20 +1,9 @@
-//! Rust top-level build pipeline (`sift_rs_col_ambuild`), build-source chooser
-//! (`choose`), and replaced-index rebuild (`from_index`) orchestration
-//! (replaces `sift_r3_bld_ambuild_exec`, `colb_choose`, `colb_old_open`, `colb_old_build`,
-//! and `serial_build` in `src/host_pg/f1_pg_build{,_btree}.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-#[cfg(feature = "testing")]
-use core::sync::atomic::Ordering;
-
-use sift_abi::{HostMemCtx, HostRel, PgIndexInfo};
-use sift_host::SiftError;
-
+use crate::build::btree_reuse;
 use crate::build::choose::{
     sift_rs_bld_choose_source, sift_rs_bld_heap_floor_us, sift_rs_bld_old_us,
 };
 use crate::build::orch::sift_rs_colb_format_choose_detail;
+use crate::build::pg::entry;
 use crate::build::run::sift_rs_colb_budget;
 use crate::build::{
     COLB_BTREE, COLB_HEAP, COLB_OLD, SIFT_BUILD_SOURCE_HEAP, SIFT_CHOICE_ADVICE, SIFT_CHOICE_AUTO,
@@ -27,10 +16,12 @@ use crate::build::{
     sift_test_col_from_index_used, sift_test_col_pick_blocks, sift_test_col_pick_entries,
     sift_test_col_pick_random, sift_test_col_pick_reads, sift_test_col_pick_spool_bytes,
 };
-
-use crate::build::btree_reuse;
-use crate::build::pg::entry;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::Ordering;
+use sift_abi::{HostMemCtx, HostRel, PgIndexInfo};
+use sift_host::SiftError;
 struct ChosenPlan {
     source: c_int,
     participants: c_int,
@@ -39,7 +30,6 @@ struct ChosenPlan {
     old: *mut c_void,
     cx: *mut HostMemCtx,
 }
-
 fn choose_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -121,7 +111,6 @@ fn choose_plan(
     let bt_ban = sift_test_col_build_btree.load(Ordering::Relaxed) < 0;
     #[cfg(not(feature = "testing"))]
     let bt_ban = false;
-
     let mut btree: *mut c_void = ptr::null_mut();
     let mut btrees: *const c_char = ptr::null();
     let mut bt_name: *const c_char = ptr::null();
@@ -129,7 +118,6 @@ fn choose_plan(
         (0.0, 0.0, 0.0, f64::MAX, 0.0);
     let (mut bt_measured, mut heap_priced, mut ranges, mut no_room) = (false, false, false, false);
     let (mut heap_us, mut heap_mb, mut room_mb) = (0.0, 0.0, 0.0);
-
     if key_cut && !bt_ban {
         let mut bc = btree_reuse::ReusePlan {
             arg0: heap.cast(),
@@ -235,7 +223,6 @@ fn choose_plan(
     sift_test_col_build_source_used.store(plan.source, Ordering::Relaxed);
     Ok(plan)
 }
-
 fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
     let mut c = btree_reuse::CloseIndexes {
         arg0: plan.old,
@@ -245,7 +232,6 @@ fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
     };
     unsafe { c.execute() }
 }
-
 pub(crate) fn ambuild_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -290,7 +276,6 @@ pub(crate) fn ambuild_impl(
     let cl = close_plan(&plan);
     run_res?;
     cl?;
-
     unsafe {
         build.finish(
             heap,

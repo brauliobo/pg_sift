@@ -1,25 +1,13 @@
-//! Rust inspection, stats, repair, and overflow-reap loops for Format 1 maintenance
-//! (`maint/{funcs,vacuum,overlay}.c`).
-
-use crate::common::host_out;
-use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
-use crate::seg::core::cseg_unit_impl;
-use crate::seg::core_exports::cseg_live_rows;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
+use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
+use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
 use crate::col::pg_prim::sift_cpg_cstr_to_text;
+use crate::common::{cstr_ptr_datum, host_out};
+use crate::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
+use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftLiveAuditC;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
+use crate::seg::core_exports::cseg_live_rows;
 use crate::seg::core_exports::sift_rs_cseg_live_rows;
 use crate::seg::dict_exports::sift_rs_cseg_dict;
 use crate::seg::maint_exports::sift_rs_cseg_reap_overflow;
@@ -29,32 +17,21 @@ use crate::seg::vers_live::{sift_rs_cseg_live_audit, sift_rs_cseg_live_repair};
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
-
-use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
-use crate::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::col::SIFT_COLK_GROUP;
+use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 const SIFT_COL_FORMAT_M1: u8 = 52;
-
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
     host_out(0usize, |output, err| unsafe {
         sift_cpg_cstr_to_text(s.as_ptr().cast::<c_char>(), s.len() as c_int, output, err)
     })
 }
-
-fn cptr_datum(s: *const c_char) -> Result<usize, SiftError> {
-    let bytes = unsafe { CStr::from_ptr(s) }.to_bytes();
-    host_out(0usize, |output, err| unsafe {
-        sift_cpg_cstr_to_text(
-            bytes.as_ptr().cast::<c_char>(),
-            bytes.len() as c_int,
-            output,
-            err,
-        )
-    })
-}
-
 use crate::common::put_row;
-
 /// C-ABI mirror of `SiftIndexStats` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -64,11 +41,6 @@ pub struct SiftIndexStatsC {
     pub rows: i64,
     pub dead_rows: i64,
 }
-
-/// Rust implementation of `sift_col_stats` segment loop.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_maint_stats_scan(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
@@ -76,31 +48,28 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
     nsegs: c_int,
     st: *mut SiftIndexStatsC,
 ) -> Result<(), SiftError> {
-    let out = unsafe { &mut *st };
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-        if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
-            let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
-            let mut live = 0u64;
-            let r = unsafe { sift_rs_cseg_live_rows(seg, &mut live) };
-            let cl = unsafe { cseg_close_impl(seg) };
-            r?;
-            cl?;
-            out.segments += 1;
-            out.rows += e.ndocs as i64;
-            out.dead_rows += (e.ndocs.saturating_sub(live)) as i64;
-        } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
-            let (mut nr, mut np) = (0u64, 0u64);
-            unsafe { sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np) }?;
-            out.buffered_rows += nr as i64;
+    unsafe {
+        let out = &mut *st;
+        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
+                let seg = cseg_open_impl(index, e, mcxt)?;
+                let mut live = 0u64;
+                let r = sift_rs_cseg_live_rows(seg, &mut live);
+                let cl = cseg_close_impl(seg);
+                r?;
+                cl?;
+                out.segments += 1;
+                out.rows += e.ndocs as i64;
+                out.dead_rows += (e.ndocs.saturating_sub(live)) as i64;
+            } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
+                let (mut nr, mut np) = (0u64, 0u64);
+                (sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np))?;
+                out.buffered_rows += nr as i64;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Rust implementation of `maint_reap_overflow` segment loop.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     index: *mut HostRel,
     scx: *mut HostMemCtx,
@@ -110,27 +79,24 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     dead_fn: *const c_void,
     dead_arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    for k in 0..(n.max(0) as usize) {
-        let idx = unsafe { *ord.add(k) } as usize;
-        let e = unsafe { &*segs.add(idx) };
-        if e.kind != SIFT_SEG_IMMUTABLE {
-            continue;
+    unsafe {
+        for k in 0..(n.max(0) as usize) {
+            let idx = (*ord.add(k)) as usize;
+            let e = &*segs.add(idx);
+            if e.kind != SIFT_SEG_IMMUTABLE {
+                continue;
+            }
+            let seg = cseg_open_impl(index, e, scx)?;
+            let mut dummy = 0i64;
+            let r = sift_rs_cseg_reap_overflow(seg, dead_fn, dead_arg, &mut dummy);
+            let cl = cseg_close_impl(seg);
+            r?;
+            cl?;
+            host_mcxt_reset(scx)?;
         }
-        let seg = unsafe { cseg_open_impl(index, e, scx) }?;
-        let mut dummy = 0i64;
-        let r = unsafe { sift_rs_cseg_reap_overflow(seg, dead_fn, dead_arg, &mut dummy) };
-        let cl = unsafe { cseg_close_impl(seg) };
-        r?;
-        cl?;
-        unsafe { host_mcxt_reset(scx) }?;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Rust implementation of `sift_col_repair` segment loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_repair_scan(
     index: *mut HostRel,
@@ -141,44 +107,41 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
     gate_cb: unsafe extern "C" fn(gate: c_int),
     rsi: *mut c_void,
 ) -> Result<(), SiftError> {
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-        if e.kind != SIFT_SEG_IMMUTABLE {
-            continue;
+    unsafe {
+        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            if e.kind != SIFT_SEG_IMMUTABLE {
+                continue;
+            }
+            gate_cb(15);
+            let seg = cseg_open_impl(index, e, mcxt)?;
+            let mut a: SiftLiveAuditC = MaybeUninit::zeroed().assume_init();
+            let r = if dry {
+                sift_rs_cseg_live_audit(seg, &mut a)
+            } else {
+                sift_rs_cseg_live_repair(seg, &mut a)
+            };
+            let cl = cseg_close_impl(seg);
+            r?;
+            cl?;
+            gate_cb(16);
+            if a.pages_damaged == 0 && a.units_lost == 0 && a.ndead_header == a.cleared {
+                continue;
+            }
+            put_row(
+                rsi,
+                [
+                    e.seg_gen as usize,
+                    a.pages_damaged as usize,
+                    a.units_lost as usize,
+                    a.ndead_header as usize,
+                    a.cleared as usize,
+                ],
+                [false; 5],
+            )?;
         }
-        unsafe { gate_cb(15) };
-        let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
-        let mut a: SiftLiveAuditC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let r = if dry {
-            unsafe { sift_rs_cseg_live_audit(seg, &mut a) }
-        } else {
-            unsafe { sift_rs_cseg_live_repair(seg, &mut a) }
-        };
-        let cl = unsafe { cseg_close_impl(seg) };
-        r?;
-        cl?;
-        unsafe { gate_cb(16) };
-        if a.pages_damaged == 0 && a.units_lost == 0 && a.ndead_header == a.cleared {
-            continue;
-        }
-        put_row(
-            rsi,
-            [
-                e.seg_gen as usize,
-                a.pages_damaged as usize,
-                a.units_lost as usize,
-                a.ndead_header as usize,
-                a.cleared as usize,
-            ],
-            [false; 5],
-        )?;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Rust implementation of `sift_col_f1_index_info` segment aggregation loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_index_info_scan(
     index: *mut HostRel,
@@ -194,39 +157,39 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
     pu_out: &mut i64,
     nwbuf_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
-    let mut nwbuf: c_int = 0;
-    let mut nplain: c_int = 0;
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-        if e.kind == SIFT_SEG_IMMUTABLE {
-            let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
-            let (mut s_pb, mut s_pu) = (0u64, 0u32);
-            let step = (|| -> Result<(), SiftError> {
-                unsafe { sift_rs_cseg_preagg_bytes(seg, &mut s_pb) }?;
-                unsafe { sift_rs_cseg_preagg_units(seg, &mut s_pu) }
-            })();
-            let nsb = unsafe { (*seg).nsb };
-            let cl = unsafe { cseg_close_impl(seg) };
-            step?;
-            cl?;
-            if (e.flags & SIFT_SEG_SCOPE) == 0 {
-                rows += e.ndocs as i64;
-            }
-            bytes += e.bytes as i64;
-            pb += s_pb as i64;
-            pu += i64::from(s_pu);
-            let keyed = (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED;
-            if keyed {
-                units += i64::from(nsb);
-            } else {
-                unsafe { *plain_segs.add(nplain as usize) = *e };
-                nplain += 1;
-            }
-        } else if e.kind != SIFT_SEG_TOMB {
-            nwbuf += 1;
-        }
-    }
     unsafe {
+        let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
+        let mut nwbuf: c_int = 0;
+        let mut nplain: c_int = 0;
+        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            if e.kind == SIFT_SEG_IMMUTABLE {
+                let seg = cseg_open_impl(index, e, mcxt)?;
+                let (mut s_pb, mut s_pu) = (0u64, 0u32);
+                let step = (|| -> Result<(), SiftError> {
+                    (sift_rs_cseg_preagg_bytes(seg, &mut s_pb))?;
+                    sift_rs_cseg_preagg_units(seg, &mut s_pu)
+                })();
+                let nsb = (*seg).nsb;
+                let cl = cseg_close_impl(seg);
+                step?;
+                cl?;
+                if (e.flags & SIFT_SEG_SCOPE) == 0 {
+                    rows += e.ndocs as i64;
+                }
+                bytes += e.bytes as i64;
+                pb += s_pb as i64;
+                pu += i64::from(s_pu);
+                let keyed = (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED;
+                if keyed {
+                    units += i64::from(nsb);
+                } else {
+                    *plain_segs.add(nplain as usize) = *e;
+                    nplain += 1;
+                }
+            } else if e.kind != SIFT_SEG_TOMB {
+                nwbuf += 1;
+            }
+        }
         *nplain_out = nplain;
         *rows_out = rows;
         *bytes_out = bytes;
@@ -234,14 +197,9 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
         *pb_out = pb;
         *pu_out = pu;
         *nwbuf_out = nwbuf;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Rust implementation of `sift_col_f1_leaves` segment+unit+dict tally loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     index: *mut HostRel,
@@ -262,12 +220,12 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     dn: *mut i64,
     db: *mut i64,
 ) -> Result<(), SiftError> {
-    let ncols = unsafe { (*sc).ncols.max(0) as usize };
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-        if e.kind != SIFT_SEG_IMMUTABLE {
-            continue;
-        }
-        unsafe {
+    unsafe {
+        let ncols = (*sc).ncols.max(0) as usize;
+        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            if e.kind != SIFT_SEG_IMMUTABLE {
+                continue;
+            }
             crate::seg::with_open_seg(index, e, mcxt, |seg| {
                 let nsb = (*seg).nsb;
                 for u in 0..nsb {
@@ -295,36 +253,28 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
                 Ok(())
             })?;
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Rust helper for `buf_share_due` (sums buffered rows across open/sealed wbufs).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_maint_buf_rows(
     index: *mut HostRel,
     segs: *const SiftSegEntry,
     nsegs: c_int,
     buf_out: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut buf = 0u64;
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-        if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
-            let (mut nr, mut np) = (0u64, 0u64);
-            unsafe { sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np) }?;
-            buf += nr;
+    unsafe {
+        let mut buf = 0u64;
+        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
+                let (mut nr, mut np) = (0u64, 0u64);
+                (sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np))?;
+                buf += nr;
+            }
         }
+        *buf_out = buf;
+        Ok(())
     }
-    *buf_out = buf;
-    Ok(())
 }
-
-/// Rust implementation of `sift_col_f1_segments` SRF loop.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_segments_sql(
     rsi: *mut c_void,
@@ -334,65 +284,62 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
     nsegs: c_int,
     tomb_entries: i64,
 ) -> Result<(), SiftError> {
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-        let mut v = [0usize; 12];
-        let mut nl = [false; 12];
-        v[0] = e.seg_gen as usize;
-        let kind_s = match e.kind {
-            SIFT_SEG_IMMUTABLE => "immutable",
-            SIFT_SEG_TOMB => "tombstones",
-            SIFT_SEG_WBUF_OPEN => "buffer",
-            _ => "sealed buffer",
-        };
-        v[1] = cstr_datum(kind_s)?;
-        if e.kind == SIFT_SEG_IMMUTABLE {
-            let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
-            let (mut live, mut pb) = (0u64, 0u64);
-            let step = (|| -> Result<(), SiftError> {
-                live = unsafe { cseg_live_rows(seg) }?;
-                unsafe { sift_rs_cseg_preagg_bytes(seg, &mut pb) }
-            })();
-            let (nsb, nextents) = unsafe { ((*seg).nsb, (*(*seg).hdr).nextents) };
-            let cl = unsafe { cseg_close_impl(seg) };
-            step?;
-            cl?;
-            v[2] = e.ndocs as usize;
-            v[3] = e.bytes as usize;
-            v[4] = e.sb_lo as usize;
-            v[5] = e.sb_hi as usize;
-            v[6] = nsb as usize;
-            v[7] = usize::from((e.flags & SIFT_SEG_DIRTY) != 0);
-            v[8] = e.ndocs.saturating_sub(live) as usize;
-            v[9] = nextents as usize;
-            v[10] = usize::from(e.format);
-            v[11] = pb as usize;
-        } else if e.kind == SIFT_SEG_TOMB {
-            v[2] = tomb_entries as usize;
-            for k in [3, 4, 5, 6, 7, 8, 9, 11] {
-                nl[k] = true;
+    unsafe {
+        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            let mut v = [0usize; 12];
+            let mut nl = [false; 12];
+            v[0] = e.seg_gen as usize;
+            let kind_s = match e.kind {
+                SIFT_SEG_IMMUTABLE => "immutable",
+                SIFT_SEG_TOMB => "tombstones",
+                SIFT_SEG_WBUF_OPEN => "buffer",
+                _ => "sealed buffer",
+            };
+            v[1] = cstr_datum(kind_s)?;
+            if e.kind == SIFT_SEG_IMMUTABLE {
+                let seg = cseg_open_impl(index, e, mcxt)?;
+                let (mut live, mut pb) = (0u64, 0u64);
+                let step = (|| -> Result<(), SiftError> {
+                    live = cseg_live_rows(seg)?;
+                    sift_rs_cseg_preagg_bytes(seg, &mut pb)
+                })();
+                let (nsb, nextents) = ((*seg).nsb, (*(*seg).hdr).nextents);
+                let cl = cseg_close_impl(seg);
+                step?;
+                cl?;
+                v[2] = e.ndocs as usize;
+                v[3] = e.bytes as usize;
+                v[4] = e.sb_lo as usize;
+                v[5] = e.sb_hi as usize;
+                v[6] = nsb as usize;
+                v[7] = usize::from((e.flags & SIFT_SEG_DIRTY) != 0);
+                v[8] = e.ndocs.saturating_sub(live) as usize;
+                v[9] = nextents as usize;
+                v[10] = usize::from(e.format);
+                v[11] = pb as usize;
+            } else if e.kind == SIFT_SEG_TOMB {
+                v[2] = tomb_entries as usize;
+                for k in [3, 4, 5, 6, 7, 8, 9, 11] {
+                    nl[k] = true;
+                }
+                v[10] = usize::from(e.format);
+                nl[10] = e.format < SIFT_COL_FORMAT_M1;
+            } else {
+                let (mut nr, mut np) = (0u64, 0u64);
+                (sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np))?;
+                v[2] = nr as usize;
+                v[3] = (np * (BLCKSZ as u64)) as usize;
+                for k in [4, 5, 6, 7, 8, 9, 11] {
+                    nl[k] = true;
+                }
+                v[10] = usize::from(e.format);
+                nl[10] = e.format < SIFT_COL_FORMAT_M1;
             }
-            v[10] = usize::from(e.format);
-            nl[10] = e.format < SIFT_COL_FORMAT_M1;
-        } else {
-            let (mut nr, mut np) = (0u64, 0u64);
-            unsafe { sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np) }?;
-            v[2] = nr as usize;
-            v[3] = (np * (BLCKSZ as u64)) as usize;
-            for k in [4, 5, 6, 7, 8, 9, 11] {
-                nl[k] = true;
-            }
-            v[10] = usize::from(e.format);
-            nl[10] = e.format < SIFT_COL_FORMAT_M1;
+            put_row(rsi, v, nl)?;
         }
-        put_row(rsi, v, nl)?;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Emits `sift_col_f1_leaves` rows into `rsi`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_leaves_emit(
     rsi: *mut c_void,
@@ -403,29 +350,29 @@ pub(crate) unsafe fn sift_rs_maint_leaves_emit(
     by: *const i64,
     db: *const i64,
 ) -> Result<(), SiftError> {
-    let ncols = unsafe { (*sc).ncols.max(0) as usize };
-    for c in 0..ncols {
-        let def = unsafe { &*(*sc).cols.add(c) };
-        let mut v = [0usize; 11];
-        v[0] = c;
-        v[1] = cptr_datum(unsafe { *paths.add(c) })?;
-        v[2] = cstr_datum(if def.kind == SIFT_COLK_GROUP {
-            "group"
-        } else {
-            "scalar"
-        })?;
-        v[3] = cptr_datum(unsafe { *types.add(c) })?;
-        for e in 0..5 {
-            v[4 + e] = unsafe { *ch.add(c * 5 + e) } as usize;
+    unsafe {
+        let ncols = (*sc).ncols.max(0) as usize;
+        for c in 0..ncols {
+            let def = &*(*sc).cols.add(c);
+            let mut v = [0usize; 11];
+            v[0] = c;
+            v[1] = cstr_ptr_datum(*paths.add(c))?;
+            v[2] = cstr_datum(if def.kind == SIFT_COLK_GROUP {
+                "group"
+            } else {
+                "scalar"
+            })?;
+            v[3] = cstr_ptr_datum(*types.add(c))?;
+            for e in 0..5 {
+                v[4 + e] = (*ch.add(c * 5 + e)) as usize;
+            }
+            v[9] = (*by.add(c)) as usize;
+            v[10] = (*db.add(c)) as usize;
+            put_row(rsi, v, [false; 11])?;
         }
-        v[9] = unsafe { *by.add(c) } as usize;
-        v[10] = unsafe { *db.add(c) } as usize;
-        put_row(rsi, v, [false; 11])?;
+        Ok(())
     }
-    Ok(())
 }
-
-/// C-ABI extent row passed between `sift_store_extent_map` and Rust sorting/emission.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ExtRowC {
@@ -437,36 +384,33 @@ pub struct ExtRowC {
     pub pending: bool,
     pub _pad1: [u8; 7],
 }
-
-/// Sorts extent rows by `start` block and emits them into `rsi` (`sift_col_f1_extents`).
-///
-/// # Safety
-/// `rows` must have `n` entries.
 pub(crate) unsafe fn sift_rs_maint_extents_emit(
     rsi: *mut c_void,
     rows: *mut ExtRowC,
     n: c_int,
 ) -> Result<(), SiftError> {
-    let nu = n.max(0) as usize;
-    if nu > 0 {
-        let slice = unsafe { core::slice::from_raw_parts_mut(rows, nu) };
-        slice.sort_by_key(|r| r.start);
-        for r in slice.iter() {
-            let what_s = unsafe { CStr::from_ptr(r.what) }.to_bytes();
-            let is_free = what_s == b"free extent";
-            let wd = cptr_datum(r.what)?;
-            put_row(
-                rsi,
-                [
-                    wd,
-                    r.seg_gen as usize,
-                    r.start as usize,
-                    r.nblocks as usize,
-                    usize::from(r.pending),
-                ],
-                [false, r.seg_gen == 0, false, false, !is_free],
-            )?;
+    unsafe {
+        let nu = n.max(0) as usize;
+        if nu > 0 {
+            let slice = core::slice::from_raw_parts_mut(rows, nu);
+            slice.sort_by_key(|r| r.start);
+            for r in slice.iter() {
+                let what_s = CStr::from_ptr(r.what).to_bytes();
+                let is_free = what_s == b"free extent";
+                let wd = cstr_ptr_datum(r.what)?;
+                put_row(
+                    rsi,
+                    [
+                        wd,
+                        r.seg_gen as usize,
+                        r.start as usize,
+                        r.nblocks as usize,
+                        usize::from(r.pending),
+                    ],
+                    [false, r.seg_gen == 0, false, false, !is_free],
+                )?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }

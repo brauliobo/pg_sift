@@ -1,12 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/dayblock_sparse.c`.
-//!
-//! Sparse DayBlock and multi-month key-packed DayBlock wire codecs.
-
-use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_SCOPE_MEAS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP,
     SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeShapeC,
@@ -29,7 +20,9 @@ use crate::f2::cube::wire::{
     scope_inner_lz4, si_append, wire_unzig, wire_zig,
 };
 use crate::f2::cube::{palloc, set_err};
-
+use core::ffi::{c_char, c_void};
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub const SP_ALL_SINGLETON: u8 = 1 << 0;
 pub const SP_ALL_MIDNIGHT: u8 = 1 << 1;
 pub const SP_HAS_BINS: u8 = 1 << 2;
@@ -38,12 +31,10 @@ pub const SP_MINMAX: u8 = 1 << 4;
 pub const SP_ALL_NORMAL: u8 = 1 << 5;
 pub const SP_KNOWN: u8 =
     SP_ALL_SINGLETON | SP_ALL_MIDNIGHT | SP_HAS_BINS | SP_HAS_FLOATS | SP_MINMAX | SP_ALL_NORMAL;
-
 #[inline]
 fn bins_zero5(b: &[u64; 5]) -> bool {
     (b[0] | b[1] | b[2] | b[3] | b[4]) == 0
 }
-
 #[inline]
 fn bins_at_most_one5(b: &[u64; 5]) -> bool {
     b[0] <= 1
@@ -53,95 +44,92 @@ fn bins_at_most_one5(b: &[u64; 5]) -> bool {
         && b[4] <= 1
         && (b[0] + b[1] + b[2] + b[3] + b[4]) <= 1
 }
-
 fn day_is_singleton(
     dt: &SiftScopeDayTableC,
     idx: u32,
     time_off_out: Option<&mut u64>,
     all_normal_out: Option<&mut bool>,
 ) -> bool {
-    // SAFETY: `idx < dt.n`.
-    let de = unsafe { &*dt.e.add(idx as usize) };
-    let sh = &dt.shape;
-    let nmeas = usize::from(sh.nmeas);
-    let mut all_norm = true;
-    if de.row_count != 1
-        || !de.has_time
-        || de.time_min != de.time_max
-        || de.time_nn != 1
-        || de.time_min_cnt != 1
-        || de.time_max_cnt != 1
-        || u32::from(sh.nmeas) > SIFT_SCOPE_MEAS_CAP
-    {
-        return false;
-    }
-    let dstart = sift_scope_day_start(de.day_id);
-    let dend = sift_scope_day_end(de.day_id);
-    if de.time_min < dstart || de.time_min >= dend {
-        return false;
-    }
-    for m in 0..nmeas {
-        // SAFETY: `de.slot < dt.cap` and `m < nmeas`.
-        let l = unsafe { &*dt.meas.add((de.slot as usize) * nmeas + m) };
-        let is_flt = mm_test(sh.float_meas, m as u32);
-        let is_bin = mm_test(sh.bin_meas, m as u32);
-        let base_flags =
-            (if is_flt { SIFT_SLA_FLOAT } else { 0 }) | (if is_bin { SIFT_SLA_BINS } else { 0 });
-        let leaf_stats_zero = |l: &crate::f2::cube::abi::SiftScopeLeafAggC| {
-            l.min == 0
-                && l.max == 0
-                && i128_from_a8(l.sum) == 0
-                && l.min_cnt == 0
-                && l.max_cnt == 0
-                && l.sum_f.to_bits() == 0
-                && bins_zero5(&l.bin_n)
-        };
-        if (l.zflags & SIFT_SLA_SKIP) != 0 {
-            if l.zflags != (base_flags | SIFT_SLA_SKIP) || l.nnull != 0 || !leaf_stats_zero(l) {
+    unsafe {
+        let de = &*dt.e.add(idx as usize);
+        let sh = &dt.shape;
+        let (nmeas, mut all_norm) = (usize::from(sh.nmeas), true);
+        if de.row_count != 1
+            || !de.has_time
+            || de.time_min != de.time_max
+            || de.time_nn != 1
+            || de.time_min_cnt != 1
+            || de.time_max_cnt != 1
+            || u32::from(sh.nmeas) > SIFT_SCOPE_MEAS_CAP
+        {
+            return false;
+        }
+        let dstart = sift_scope_day_start(de.day_id);
+        let dend = sift_scope_day_end(de.day_id);
+        if de.time_min < dstart || de.time_min >= dend {
+            return false;
+        }
+        for m in 0..nmeas {
+            let l = &*dt.meas.add((de.slot as usize) * nmeas + m);
+            let is_flt = mm_test(sh.float_meas, m as u32);
+            let is_bin = mm_test(sh.bin_meas, m as u32);
+            let base_flags = (if is_flt { SIFT_SLA_FLOAT } else { 0 })
+                | (if is_bin { SIFT_SLA_BINS } else { 0 });
+            let leaf_stats_zero = |l: &crate::f2::cube::abi::SiftScopeLeafAggC| {
+                l.min == 0
+                    && l.max == 0
+                    && i128_from_a8(l.sum) == 0
+                    && l.min_cnt == 0
+                    && l.max_cnt == 0
+                    && l.sum_f.to_bits() == 0
+                    && bins_zero5(&l.bin_n)
+            };
+            if (l.zflags & SIFT_SLA_SKIP) != 0 {
+                if l.zflags != (base_flags | SIFT_SLA_SKIP) || l.nnull != 0 || !leaf_stats_zero(l) {
+                    return false;
+                }
+                all_norm = false;
+                continue;
+            }
+            if l.zflags != base_flags {
                 return false;
             }
-            all_norm = false;
-            continue;
-        }
-        if l.zflags != base_flags {
-            return false;
-        }
-        if l.nnull == 1 {
-            if !leaf_stats_zero(l) {
+            if l.nnull == 1 {
+                if !leaf_stats_zero(l) {
+                    return false;
+                }
+                all_norm = false;
+                continue;
+            }
+            if l.nnull != 0 || l.min != l.max || l.min_cnt != 1 || l.max_cnt != 1 {
                 return false;
             }
-            all_norm = false;
-            continue;
-        }
-        if l.nnull != 0 || l.min != l.max || l.min_cnt != 1 || l.max_cnt != 1 {
-            return false;
-        }
-        if is_flt {
-            let s = 0.0f64 + f64::from_bits(l.min as u64);
-            if i128_from_a8(l.sum) != 0 || l.sum_f.to_bits() != s.to_bits() {
+            if is_flt {
+                let s = 0.0f64 + f64::from_bits(l.min as u64);
+                if i128_from_a8(l.sum) != 0 || l.sum_f.to_bits() != s.to_bits() {
+                    return false;
+                }
+            } else if i128_from_a8(l.sum) != i128::from(l.min) || l.sum_f.to_bits() != 0 {
                 return false;
             }
-        } else if i128_from_a8(l.sum) != i128::from(l.min) || l.sum_f.to_bits() != 0 {
-            return false;
+            let bins_ok = if is_bin {
+                bins_at_most_one5(&l.bin_n)
+            } else {
+                bins_zero5(&l.bin_n)
+            };
+            if !bins_ok {
+                return false;
+            }
         }
-        let bins_ok = if is_bin {
-            bins_at_most_one5(&l.bin_n)
-        } else {
-            bins_zero5(&l.bin_n)
-        };
-        if !bins_ok {
-            return false;
+        if let Some(t) = time_off_out {
+            *t = (de.time_min - dstart) as u64;
         }
+        if let Some(a) = all_normal_out {
+            *a = all_norm;
+        }
+        true
     }
-    if let Some(t) = time_off_out {
-        *t = (de.time_min - dstart) as u64;
-    }
-    if let Some(a) = all_normal_out {
-        *a = all_norm;
-    }
-    true
 }
-
 pub(crate) fn sparse_analyze_inner(dt: &SiftScopeDayTableC, start: u32, nentries: u32) -> u8 {
     let mut vf = SP_ALL_SINGLETON | SP_ALL_MIDNIGHT | SP_ALL_NORMAL;
     if mm_any(dt.shape.bin_meas) {
@@ -154,8 +142,7 @@ pub(crate) fn sparse_analyze_inner(dt: &SiftScopeDayTableC, start: u32, nentries
         vf |= SP_MINMAX;
     }
     for i in 0..nentries {
-        let mut toff = 0u64;
-        let mut an = true;
+        let (mut toff, mut an) = (0u64, true);
         if !day_is_singleton(dt, start + i, Some(&mut toff), Some(&mut an)) {
             vf &= !SP_ALL_SINGLETON;
             continue;
@@ -169,7 +156,6 @@ pub(crate) fn sparse_analyze_inner(dt: &SiftScopeDayTableC, start: u32, nentries
     }
     vf
 }
-
 pub(crate) fn sparse_write_header_vec(out: &mut Vec<u8>, sh: &SiftScopeShapeC, vf: u8) {
     put_u8(out, vf);
     put_var(out, u64::from(sh.nmeas));
@@ -180,7 +166,6 @@ pub(crate) fn sparse_write_header_vec(out: &mut Vec<u8>, sh: &SiftScopeShapeC, v
         put_mm(out, sh.bin_meas, u32::from(sh.nmeas));
     }
 }
-
 pub(crate) fn sparse_write_day_vec(
     out: &mut Vec<u8>,
     dt: &SiftScopeDayTableC,
@@ -188,10 +173,8 @@ pub(crate) fn sparse_write_day_vec(
     vf: u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut toff = 0u64;
-        let mut an = true;
+        let (mut toff, mut an) = (0u64, true);
         if !day_is_singleton(dt, idx, Some(&mut toff), Some(&mut an)) {
             if (vf & SP_ALL_SINGLETON) != 0 {
                 return set_err(
@@ -256,7 +239,6 @@ pub(crate) fn sparse_write_day_vec(
         SiftStatus::Ok
     }
 }
-
 pub(crate) fn sparse_read_header_inner(
     c: &mut WireCurC,
     sh: &mut SiftScopeShapeC,
@@ -273,8 +255,7 @@ pub(crate) fn sparse_read_header_inner(
         c.bad = true;
         return false;
     }
-    let mut fmask = SiftMeasMaskC::default();
-    let mut bmask = SiftMeasMaskC::default();
+    let (mut fmask, mut bmask) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
     if (vf & SP_HAS_FLOATS) != 0 {
         fmask = c.get_mm(nmeas as u32);
     }
@@ -292,7 +273,6 @@ pub(crate) fn sparse_read_header_inner(
     *vf_out = vf;
     true
 }
-
 pub(crate) unsafe fn sparse_read_day_inner(
     c: &mut WireCurC,
     sh: &SiftScopeShapeC,
@@ -302,7 +282,6 @@ pub(crate) unsafe fn sparse_read_day_inner(
     cube_out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (vf & SP_ALL_SINGLETON) == 0 {
             let kind = c.get_u8();
@@ -438,11 +417,8 @@ pub(crate) unsafe fn sparse_read_day_inner(
         Ok(!c.bad)
     }
 }
-
 pub(crate) mod key_lz4;
-
 pub use key_lz4::*;
-
 pub(crate) use key_lz4::{
     lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_key_walk_inner, sparse_merge_day_inner,
 };

@@ -1,13 +1,3 @@
-//! Live C-ABI cutover for `src/col/f1/store_ops_elem.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::pg::NUMERICOID;
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
     ARRAY_ELEMENT_VALUE, ARRAY_ITER_END, ARRAY_ITER_NULL, SCL_ARRAY, SCL_OBJECT, SCL_SCALAR,
@@ -19,8 +9,12 @@ use crate::abi::ws::{
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::table::col::api::SiftArrImg;
-
-/// Opaque Rust-owned C-ABI struct for `SiftF1Elems`.
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::pg::NUMERICOID;
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1ElemsC {
@@ -35,30 +29,24 @@ pub struct SiftF1ElemsC {
     poison: [u64; SIFT_VEC_WORDS],
     doc_valid: [u64; SIFT_VEC_WORDS],
 }
-
 #[inline]
 unsafe fn bit_at(bits: *const u64, i: u32) -> bool {
-    // SAFETY: `bits` holds bit `i`.
     unsafe { (((*bits.add((i >> 6) as usize)) >> (i & 63)) & 1) != 0 }
 }
-
 #[inline]
 unsafe fn bit_set(bits: *mut u64, i: u32) {
-    // SAFETY: `bits` holds bit `i`.
     unsafe { *bits.add((i >> 6) as usize) |= 1u64 << (i & 63) };
 }
-
 #[inline]
 unsafe fn src_int(data: *const c_void, vtype: c_int, idx: usize) -> i64 {
-    if vtype == SCV_I32 {
-        // SAFETY: `data` holds `i32` entries.
-        i64::from(unsafe { *(data as *const i32).add(idx) })
-    } else {
-        // SAFETY: `data` holds `i64` entries.
-        unsafe { *(data as *const i64).add(idx) }
+    unsafe {
+        if vtype == SCV_I32 {
+            i64::from(*(data as *const i32).add(idx))
+        } else {
+            *(data as *const i64).add(idx)
+        }
     }
 }
-
 pub unsafe fn f1_strview_impl(
     cx: *mut HostMemCtx,
     sv: &mut SiftStrViewC,
@@ -75,7 +63,6 @@ pub unsafe fn f1_strview_impl(
     };
     let l = len as usize;
     let pfx = l.min(4);
-    // SAFETY: `p` is valid for `l` bytes.
     unsafe {
         if pfx > 0 {
             ptr::copy_nonoverlapping(p, sv.prefix.as_mut_ptr(), pfx);
@@ -90,7 +77,6 @@ pub unsafe fn f1_strview_impl(
     }
     Ok(())
 }
-
 fn child_holds(l: &SiftSrcLeafC, typ: c_int, kind: bool) -> bool {
     if l.kind != SCL_SCALAR
         || l.wide
@@ -111,11 +97,6 @@ fn child_holds(l: &SiftSrcLeafC, typ: c_int, kind: bool) -> bool {
         _ => false,
     }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_elem_spec`.
-///
-/// # Safety
-/// `lay`, `child_leaf`, `child_type`, `out` must be valid pointers; `child_kind` may be null.
 pub unsafe fn sift_f1_elem_spec(
     lay: *const SiftSrcLayoutC,
     group_leaf: c_int,
@@ -125,7 +106,6 @@ pub unsafe fn sift_f1_elem_spec(
     child_kind: *const bool,
     out: &mut SiftF1ElemSpecC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lay_ref = &*lay;
         if group_leaf < 0
@@ -161,11 +141,6 @@ pub unsafe fn sift_f1_elem_spec(
         true
     }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_image_spec`.
-///
-/// # Safety
-/// `lay` and `out` must be valid pointers.
 pub unsafe fn sift_f1_image_spec(
     lay: *const SiftSrcLayoutC,
     leaf: c_int,
@@ -173,7 +148,6 @@ pub unsafe fn sift_f1_image_spec(
     typ: c_int,
     out: &mut SiftF1ElemSpecC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lay_ref = &*lay;
         if leaf < 0 || leaf >= lay_ref.nleaves {
@@ -203,44 +177,28 @@ pub unsafe fn sift_f1_image_spec(
         true
     }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_source_units`.
-///
-/// # Safety
-/// `base` must be a valid `SiftF1Src*`.
 pub unsafe fn sift_f1_source_units(base: *const c_void) -> u64 {
-    // SAFETY: `base` points to a valid `SiftF1Src`.
     unsafe { (*(base as *const SiftF1SrcC)).units_read }
 }
-
-/// Direct infallible C-ABI export of `sift_f1_source_elems`.
-///
-/// # Safety
-/// `base` must be a valid `SiftF1Src*`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_source_elems(base: *mut c_void) -> *const *const SiftF1ElemBatchC {
-    // SAFETY: `base` points to a valid `SiftF1Src`.
     unsafe { core::ptr::addr_of!((*(base as *const SiftF1SrcC)).elem_batch).cast() }
 }
-
 pub(crate) unsafe fn f1_elems_new_impl(
     cx: *mut HostMemCtx,
     spec: &SiftF1ElemSpecC,
     lay: &SiftSrcLayoutC,
 ) -> Result<*mut SiftF1ElemsC, SiftError> {
-    // SAFETY: allocates in `cx`.
-    let e = unsafe { pg_alloc(cx, size_of::<SiftF1ElemsC>(), 8, true)? } as *mut SiftF1ElemsC;
-    // SAFETY: `e` was just allocated; leaf indices in `spec` are valid.
     unsafe {
+        let e = (pg_alloc(cx, size_of::<SiftF1ElemsC>(), 8, true)?) as *mut SiftF1ElemsC;
         (*e).spec = *spec;
         (*e).group_id = (*lay.leaf.add(spec.group_leaf as usize)).id;
         for c in 0..(spec.nchild as usize) {
             (*e).vtype[c] = (*lay.leaf.add(spec.child_leaf[c] as usize)).vtype;
         }
+        Ok(e)
     }
-    Ok(e)
 }
-
 pub(crate) unsafe fn f1_elems_unit_impl(
     e: &mut SiftF1ElemsC,
     rd: *const c_void,
@@ -249,7 +207,6 @@ pub(crate) unsafe fn f1_elems_unit_impl(
     live: *const u64,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !e.spec.none_is_null {
             return Ok(());
@@ -259,7 +216,6 @@ pub(crate) unsafe fn f1_elems_unit_impl(
         let absent = pg_alloc(cx, bytes, 8, false)? as *mut u64;
         ptr::copy_nonoverlapping(live, absent, nw);
         let mut known = false;
-
         rd_filter_types_try(
             rd,
             src,
@@ -273,7 +229,6 @@ pub(crate) unsafe fn f1_elems_unit_impl(
         Ok(())
     }
 }
-
 unsafe fn range_overflows(ovf: *const u64, from: u32, to: u32) -> bool {
     if ovf.is_null() {
         return false;
@@ -281,7 +236,6 @@ unsafe fn range_overflows(ovf: *const u64, from: u32, to: u32) -> bool {
     let mut i = from;
     while i < to {
         let w = (i >> 6) as usize;
-        // SAFETY: `ovf` covers `[from, to)`.
         let bits = unsafe { *ovf.add(w) } >> (i & 63);
         let span = 64 - (i & 63);
         if bits != 0 && bits.trailing_zeros() < to - i {
@@ -291,28 +245,23 @@ unsafe fn range_overflows(ovf: *const u64, from: u32, to: u32) -> bool {
     }
     false
 }
-
 unsafe fn range_has_null(isnull: *const u8, from: u32, to: u32) -> bool {
     if isnull.is_null() {
         return false;
     }
     for i in from..to {
-        // SAFETY: `isnull` covers `[from, to)`.
         if unsafe { *isnull.add(i as usize) } != 0 {
             return true;
         }
     }
     false
 }
-
 fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
     if bits == 0 {
         return false;
     }
-    let fdata = v.data as *const f64;
-    let mut dummy: i64 = 0;
+    let (fdata, mut dummy) = (v.data as *const f64, 0i64);
     for e in from..to {
-        // SAFETY: `v.isnull` and `v.data` cover `[from, to)`.
         unsafe {
             if (v.isnull.is_null() || *v.isnull.add(e as usize) == 0)
                 && !crate::host::sift_unnest_float_int(
@@ -327,14 +276,12 @@ fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
     }
     false
 }
-
 unsafe fn row_held(
     e: &SiftF1ElemsC,
     group: &SiftSrcVecC,
     child: &[*const SiftSrcVecC],
     o: u32,
 ) -> bool {
-    // SAFETY: `group` and `child` arrays cover row `o` and its elements.
     unsafe {
         if !group.isnull.is_null() && *group.isnull.add(o as usize) != 0 {
             return e.spec.null_arrays;
@@ -372,7 +319,6 @@ unsafe fn row_held(
         true
     }
 }
-
 #[inline]
 const fn cell_size(typ: c_int) -> usize {
     if (typ as u32) == SVEC_STRVIEW {
@@ -381,7 +327,6 @@ const fn cell_size(typ: c_int) -> usize {
         size_of::<i64>()
     }
 }
-
 unsafe fn put_value(
     e: &SiftF1ElemsC,
     c: usize,
@@ -391,7 +336,6 @@ unsafe fn put_value(
     dst: u32,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if e.spec.child_kind[c] {
             *(data as *mut i64).add(dst as usize) = ARRAY_ELEMENT_VALUE;
@@ -424,7 +368,6 @@ unsafe fn put_value(
         Ok(())
     }
 }
-
 fn image_open(
     e: &SiftF1ElemsC,
     head: &SiftSrcVecC,
@@ -432,7 +375,6 @@ fn image_open(
     a: &mut SiftArrImg,
     buf: &mut [c_char; SIFT_SRC_DICT_ENTRY],
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (code, dict) = (*(head.data as *const u32).add(o as usize), &*head.dict);
         let (p_raw, len) = crate::store_run::batch::srcdict_lookup(dict, code, buf)?;
@@ -441,7 +383,6 @@ fn image_open(
         Ok(not_ovf && crate::table::col::api::sift_arr_img_open(a, e.spec.image, p, len))
     }
 }
-
 unsafe fn put_image(
     e: &SiftF1ElemsC,
     a: &mut SiftArrImg,
@@ -450,12 +391,9 @@ unsafe fn put_image(
     valid: *mut u64,
     cx: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         loop {
-            let mut ep = ptr::null();
-            let mut elen: u32 = 0;
-            let mut v: i64 = 0;
+            let (mut ep, mut elen, mut v) = (ptr::null(), 0u32, 0i64);
             let step =
                 crate::table::col::api::sift_arr_img_next(a, &mut ep, &mut elen, &mut v) as c_int;
             if step <= ARRAY_ITER_END {
@@ -472,7 +410,6 @@ unsafe fn put_image(
                         prefix: [0; 4],
                         u: [0; 8],
                     };
-
                     let pfx = l.min(4);
                     if pfx > 0 {
                         ptr::copy_nonoverlapping(ep, sv.prefix.as_mut_ptr(), pfx);
@@ -491,7 +428,6 @@ unsafe fn put_image(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn elems_batch(
     e: &mut SiftF1ElemsC,
@@ -502,12 +438,10 @@ unsafe fn elems_batch(
     mask: *const u64,
     cx: *mut HostMemCtx,
 ) -> Result<*const SiftF1ElemBatchC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         e.poison = [0; SIFT_VEC_WORDS];
         e.doc_valid = [0; SIFT_VEC_WORDS];
-        let mut total: u32 = 0;
-
+        let mut total = 0u32;
         if e.spec.image != 0 {
             let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
             let mut a: SiftArrImg = core::mem::zeroed();
@@ -565,7 +499,6 @@ unsafe fn elems_batch(
                 if !group.isnull.is_null() && *group.isnull.add(ord as usize) != 0 {
                     continue;
                 }
-
                 bit_set(e.doc_valid.as_mut_ptr(), j as u32);
                 let len = *group.eoff.add(ord as usize + 1) - *group.eoff.add(ord as usize);
                 e.lengths[j] = len;
@@ -599,7 +532,6 @@ unsafe fn elems_batch(
                             if !cv.isnull.is_null() && *cv.isnull.add(src as usize) != 0 {
                                 continue;
                             }
-
                             bit_set(valid[c], at + k);
                             put_value(e, c, cv, src, data[c], at + k, cx)?;
                         }
@@ -607,7 +539,6 @@ unsafe fn elems_batch(
                 }
             }
         }
-
         for b in 0..=(n / 64) {
             e.blocks[b] = e.offsets[(b * 64).min(n)];
         }
@@ -623,12 +554,10 @@ unsafe fn elems_batch(
         Ok(&e.out as *const SiftF1ElemBatchC)
     }
 }
-
 pub(crate) unsafe fn f1_src_fill_elems_impl(
     s: *mut c_void,
     b: &SiftAggBatchC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = s as *mut SiftF1SrcC;
         let (nelem, batch_cx, read_vec, ords) = (

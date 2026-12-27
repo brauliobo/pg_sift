@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/row_delta.c`.
-//!
-//! In-place key repair for rows-only deletions/moves and pure membership
-//! removals (`sift_scope_take_rows`, `sift_scope_patch_membership`,
-//! `sift_scope_keep_l2`, `sift_scope_free_taken`, `sift_scope_slice_swaps`).
-
-use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_MIN_SLICE_ROWS,
     SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PURE_GRANULE, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH,
@@ -44,45 +32,55 @@ use crate::f2::cube::repair_plan::{
 };
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::c_void;
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) unsafe fn load_node_refs_and_pid(
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     psub: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<([SiftScopeGranRefC; SIFT_SCOPE_L1_CAP], u32, u64), SiftStatus> {
-    let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-    let mut nr = 0u32;
-    // SAFETY: reads node refs.
-    crate::check_status(unsafe {
-        sift_rs_f2a_scope_node_refs(old, nd, refs.as_mut_ptr(), &mut nr, err)
-    })?;
-    let mut pid = 0u64;
-    if !psub.is_null() {
-        // SAFETY: reads node partition id.
-        crate::check_status(unsafe { sift_f2a_scope_node_part_id(old, nd, &mut pid, err) })?;
+    unsafe {
+        let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
+        let mut nr = 0u32;
+        crate::check_status(sift_rs_f2a_scope_node_refs(
+            old,
+            nd,
+            refs.as_mut_ptr(),
+            &mut nr,
+            err,
+        ))?;
+        let mut pid = 0u64;
+        if !psub.is_null() {
+            crate::check_status(sift_f2a_scope_node_part_id(old, nd, &mut pid, err))?;
+        }
+        Ok((refs, nr, pid))
     }
-    Ok((refs, nr, pid))
 }
-
 pub(super) unsafe fn init_sub_state_plain(
     shape: SiftScopeShapeC,
     has_time: bool,
     err: *mut SiftErrBuf,
 ) -> Result<SiftKeySubStateC, SiftStatus> {
-    let mut st_out = MaybeUninit::<SiftKeySubStateC>::zeroed();
-    // SAFETY: initializes `st_out`.
-    let st = unsafe {
-        sift_rs_f2a_scope_sub_state_init(st_out.as_mut_ptr(), shape, has_time, false, false, err)
-    };
-    if st.is_ok() {
-        // SAFETY: initialized on success.
-        Ok(unsafe { st_out.assume_init() })
-    } else {
-        Err(st)
+    unsafe {
+        let mut st_out = MaybeUninit::<SiftKeySubStateC>::zeroed();
+        let st = sift_rs_f2a_scope_sub_state_init(
+            st_out.as_mut_ptr(),
+            shape,
+            has_time,
+            false,
+            false,
+            err,
+        );
+        if st.is_ok() {
+            Ok(st_out.assume_init())
+        } else {
+            Err(st)
+        }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn apply_node_patch_and_sub(
     old: *const SiftScopeMetaC,
@@ -102,13 +100,11 @@ pub(super) unsafe fn apply_node_patch_and_sub(
     ok: &mut bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ng = grans.len();
         let gives_ptr = gives.as_ref().map_or(ptr::null(), |g| g.as_ptr());
         if status.is_ok() && *ok && ng > 0 {
-            let mut widened = false;
-            let mut pok = false;
+            let (mut widened, mut pok) = (false, false);
             *status = sift_rs_f2a_scope_patch_node(
                 old,
                 nd,
@@ -172,13 +168,10 @@ pub(super) unsafe fn apply_node_patch_and_sub(
         }
     }
 }
-
 pub(crate) mod patch;
-
 pub(crate) use patch::{
     sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows, sift_scope_slice_swaps,
 };
-
 #[inline]
 fn min_slice_rows(nrows: u32) -> u32 {
     if nrows <= 512 {
@@ -187,13 +180,11 @@ fn min_slice_rows(nrows: u32) -> u32 {
         SIFT_SCOPE_MIN_SLICE_ROWS.max(nrows / 4)
     }
 }
-
 struct DeltaPart {
     part_id: u64,
     taken: SiftKeySubStateC,
     live: SiftKeySubStateC,
 }
-
 struct Delta {
     spec_shape: SiftScopeShapeC,
     bin_cut: *const [f64; 2],
@@ -210,14 +201,12 @@ struct Delta {
     slices: Vec<SiftSliceSwapC>,
     sub_granules: *mut u64,
 }
-
 impl Delta {
     unsafe fn delta_part(
         &mut self,
         part_id: u64,
         err: *mut SiftErrBuf,
     ) -> Result<usize, SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             sift_f2a_phase_visit_row_delta(0);
             if let Some(pos) = self.parts.iter().position(|p| p.part_id == part_id) {
@@ -253,9 +242,7 @@ impl Delta {
             Ok(self.parts.len() - 1)
         }
     }
-
     unsafe fn free_all(&mut self, keep_outputs: bool) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             sift_f2a_phase_visit_row_delta(4);
             for p in &mut self.parts {
@@ -274,18 +261,14 @@ impl Delta {
         }
     }
 }
-
 fn cube_of(st: &SiftKeySubStateC, month: i32) -> *const SiftScopeCubeAccC {
     if month == SIFT_SCOPE_NO_MONTH {
         &st.all
     } else {
-        // SAFETY: searches sorted/unsorted month table.
         unsafe { sift_smonth_find(&st.months, month) }
     }
 }
-
 unsafe fn dset_has(c: *const SiftScopeCubeAccC, d: u32, id: i64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() {
             return false;
@@ -303,7 +286,6 @@ unsafe fn dset_has(c: *const SiftScopeCubeAccC, d: u32, id: i64) -> bool {
         slice.binary_search(&id).is_ok()
     }
 }
-
 unsafe extern "C" fn delta_gone_cb(
     arg: *const c_void,
     d: u32,
@@ -311,7 +293,6 @@ unsafe extern "C" fn delta_gone_cb(
     month: i32,
     part_id: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_row_delta(1);
         let dl = &*arg.cast::<Delta>();
@@ -327,7 +308,6 @@ unsafe extern "C" fn delta_gone_cb(
         false
     }
 }
-
 struct GranuleFold {
     into: [*mut SiftKeySubStateC; 3],
     ninto: usize,
@@ -336,7 +316,6 @@ struct GranuleFold {
     give: *mut SiftKeySubStateC,
     taken_from: usize,
 }
-
 unsafe fn fold_granule(
     dl: &mut Delta,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -344,7 +323,6 @@ unsafe fn fold_granule(
     f: &GranuleFold,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_row_delta(2);
         let caller_cx = sift_host_current_mcxt();
@@ -424,7 +402,6 @@ unsafe fn fold_granule(
         status
     }
 }
-
 unsafe fn put_slice_swap(
     dl: &mut Delta,
     slice_id: u32,
@@ -432,7 +409,6 @@ unsafe fn put_slice_swap(
     cube: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sb = crate::f2::cube::stringinfo_new(1024);
         let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast::<c_void>(), cube, err);
@@ -457,14 +433,12 @@ unsafe fn put_slice_swap(
         SiftStatus::Ok
     }
 }
-
 unsafe fn swap_slice(
     dl: &mut Delta,
     gref: SiftScopeGranRefC,
     cube: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_row_delta(3);
         let keeps = (*cube).row_count > 0;
@@ -479,7 +453,6 @@ unsafe fn swap_slice(
         Ok(keeps)
     }
 }
-
 fn keep_moved(dl: &mut Delta, from: usize) {
     sift_f2a_phase_visit_row_delta(5);
     let mut w = from;
@@ -493,7 +466,6 @@ fn keep_moved(dl: &mut Delta, from: usize) {
     dl.rows.truncate(w);
     dl.moved.clear();
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn take_node(
     dl: &mut Delta,
@@ -510,7 +482,6 @@ unsafe fn take_node(
     time_lost: &mut [bool; 4],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_row_delta(6);
         let (refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub, err)?;
@@ -519,7 +490,6 @@ unsafe fn take_node(
         let mut gives: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
         let mut ok = true;
         let mut status = SiftStatus::Ok;
-
         for &gref in refs.iter().take(nd.nrefs as usize) {
             if !ok || !status.is_ok() {
                 break;
@@ -640,7 +610,6 @@ unsafe fn take_node(
                 }
             }
         }
-
         apply_node_patch_and_sub(
             old,
             nd,
@@ -659,20 +628,13 @@ unsafe fn take_node(
             &mut ok,
             err,
         );
-
         if !status.is_ok() {
             return Err(status);
         }
         Ok(ok)
     }
 }
-
-/// C-ABI export for `sift_scope_keep_l2`.
-///
-/// # Safety
-/// `p` and `l2` must be valid.
 pub unsafe fn sift_scope_keep_l2(p: *mut SiftCubeKeyPlanC, l2: *mut SiftKeySubStateC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_row_delta(7);
         let (pr, l2r) = (&mut *p, &mut *l2);
@@ -684,15 +646,12 @@ pub unsafe fn sift_scope_keep_l2(p: *mut SiftCubeKeyPlanC, l2: *mut SiftKeySubSt
             let km =
                 palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
             let kd = palloc(size_of::<SiftScopeDayTableC>(), false).cast::<SiftScopeDayTableC>();
-
             *km = l2r.months;
             *kd = l2r.days;
-
             pr.kept_months = km;
             pr.kept_days = kd;
             return;
         }
-
         sift_smonth_free(&mut l2r.months);
         sift_sday_free(&mut l2r.days);
     }

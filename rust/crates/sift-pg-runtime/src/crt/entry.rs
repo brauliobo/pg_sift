@@ -1,16 +1,33 @@
+pub(crate) use crate::abi::consts::PG_NOTICE;
+use crate::abi::consts::{GUC_UNIT_KB, GUC_UNIT_MS, PGC_SIGHUP, PGC_SUSET, PGC_USERSET};
+pub use crate::abi::sift_types::{CSiftCatalog, CSiftMaintOptions};
 use crate::bm25::analyze::sift_analyze_init;
 use crate::bm25::bitmap_api::sift_init;
 use crate::bm25::bmw128::sift_post_init;
 use crate::bm25::kernels::sift_kernels_init;
 use crate::bm25::segment::sift_seg_init;
+pub use crate::crt::catalog_callbacks::*;
+use crate::crt::dispatch::{sift_dispatch_invalidate, sift_syscache_register};
 use crate::crt::host::pg_syms::{
     sift_async_maintenance, sift_catalog_state, sift_format_version, sift_format_write_ceiling,
     sift_maintenance_work_mem, sift_parallel_scan,
 };
+use crate::crt::pg_rs_call;
+use crate::crt::worker::sift_worker_define;
 use crate::f1::core::col_kern_scalar::sift_col_kernels_init;
+use crate::f1::leaf::leaf_b3::sift_col_rollup_worker_main;
+use crate::f1::maint::b2_mrg_exports::{
+    sift_col_maint_init, sift_col_maint_worker_main, sift_col_read_promote_worker_main,
+    sift_col_track_worker_main,
+};
 use crate::f1::store_run::sift_f1_store_ops_init;
+use crate::f1::track::b2_drop_worker::sift_col_track_orphans_main;
 use crate::hll::sift_hll_simd_init;
+pub(crate) use crate::pg::externs::{
+    GetCurrentStatementStartTimestamp, get_rel_name, get_rel_relkind,
+};
 use crate::root::nan_fold::sift_nan_init;
+use crate::runtime::cpu_api::{CSiftCpu, sift_cpu_init, sift_cpu_register};
 use crate::runtime::shm_par::sift_radix_simd_init;
 use crate::shred::sift_like_simd_init;
 use crate::sketches::sift_sbbf_init;
@@ -18,11 +35,10 @@ use crate::table::am::vm_recycle::sift_tbl_vm_recycle_init;
 use core::cell::{RefCell, UnsafeCell};
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
+use sift_abi::{SIFT_RS_ABI_VERSION, SiftErrBuf, SiftRsCpu, SiftStatus};
 pub(crate) use sift_pg_agg_abi::sys::crt_entry::ERRCODE_OUT_OF_MEM;
-use sift_pg_agg_abi::sys::crt_entry::EntryBuildInfo;
-use sift_pg_agg_abi::sys::crt_entry::EntryHash;
-use sift_pg_agg_abi::sys::crt_entry::EntryReport;
 pub use sift_pg_agg_abi::sys::crt_entry::PgConfigEnumEntry;
+use sift_pg_agg_abi::sys::crt_entry::{EntryBuildInfo, EntryHash, EntryReport};
 use sift_pg_agg_exec::expr_str::sift_vx_str_init;
 use sift_pg_agg_exec::kern::sift_aggk_hash_init;
 use sift_pg_agg_plan::plan::pb::exports::sift_agg_refuse_init;
@@ -30,28 +46,6 @@ use sift_pg_f2_storage::storage::codec::cfilt::simd::sift_cf_simd_init;
 use sift_pg_f2_storage::storage::codec::kern::sift_cc_kernels_init;
 use sift_pg_f2_storage::storage::codec::shred_kern::sift_shred_init;
 use std::ffi::CString;
-
-use sift_abi::{SIFT_RS_ABI_VERSION, SiftErrBuf, SiftRsCpu, SiftStatus};
-
-pub(crate) use crate::abi::consts::PG_NOTICE;
-use crate::abi::consts::{GUC_UNIT_KB, GUC_UNIT_MS, PGC_SIGHUP, PGC_SUSET, PGC_USERSET};
-pub use crate::abi::sift_types::CSiftCatalog;
-pub use crate::abi::sift_types::CSiftMaintOptions;
-pub use crate::crt::catalog_callbacks::*;
-use crate::crt::dispatch::{sift_dispatch_invalidate, sift_syscache_register};
-use crate::crt::pg_rs_call;
-use crate::crt::worker::sift_worker_define;
-use crate::f1::leaf::leaf_b3::sift_col_rollup_worker_main;
-use crate::f1::maint::b2_mrg_exports::{
-    sift_col_maint_init, sift_col_maint_worker_main, sift_col_read_promote_worker_main,
-    sift_col_track_worker_main,
-};
-use crate::f1::track::b2_drop_worker::sift_col_track_orphans_main;
-pub(crate) use crate::pg::externs::{
-    GetCurrentStatementStartTimestamp, get_rel_name, get_rel_relkind,
-};
-use crate::runtime::cpu_api::{CSiftCpu, sift_cpu_init, sift_cpu_register};
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CObjectAddress {
@@ -59,7 +53,6 @@ pub struct CObjectAddress {
     pub object_id: u32,
     pub object_sub_id: i32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftOptions {
@@ -85,7 +78,6 @@ pub struct CSiftOptions {
     pub vacuum_truncate: bool,
     pub _pad2: [u8; 3],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct PgReloptEnumEltDef {
@@ -93,7 +85,6 @@ pub(super) struct PgReloptEnumEltDef {
     pub(super) symbol_val: c_int,
 }
 unsafe impl Sync for PgReloptEnumEltDef {}
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct PgReloptParseElt {
@@ -102,7 +93,6 @@ pub(super) struct PgReloptParseElt {
     pub(super) offset: c_int,
     _rest: [u8; 8],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct PgTm {
@@ -118,10 +108,8 @@ pub(super) struct PgTm {
     pub(super) tm_gmtoff: c_long,
     pub(super) tm_zone: *const c_char,
 }
-
 pub(super) struct BackendCell<T>(pub(super) UnsafeCell<T>);
 unsafe impl<T> Sync for BackendCell<T> {}
-
 pub(super) static CATALOG_CELL: BackendCell<CSiftCatalog> =
     BackendCell(UnsafeCell::new(CSiftCatalog {
         am: 0,
@@ -137,7 +125,6 @@ pub(super) static CATALOG_CELL: BackendCell<CSiftCatalog> =
         max_score_func: 0,
         json_build_object_func: 0,
     }));
-
 pub(super) static DEFAULT_OPTS: BackendCell<CSiftOptions> =
     BackendCell(UnsafeCell::new(CSiftOptions {
         maintenance: CSiftMaintOptions {
@@ -167,7 +154,6 @@ pub(super) static DEFAULT_OPTS: BackendCell<CSiftOptions> =
         vacuum_truncate: true,
         _pad2: [0; 3],
     }));
-
 static FORMAT_VERSION_OPTS: [PgConfigEnumEntry; 7] = [
     PgConfigEnumEntry {
         name: c"2.0".as_ptr(),
@@ -205,7 +191,6 @@ static FORMAT_VERSION_OPTS: [PgConfigEnumEntry; 7] = [
         hidden: false,
     },
 ];
-
 static FORMAT_24_COMPAT_OPTS: [PgConfigEnumEntry; 3] = [
     PgConfigEnumEntry {
         name: c"base".as_ptr(),
@@ -223,20 +208,16 @@ static FORMAT_24_COMPAT_OPTS: [PgConfigEnumEntry; 3] = [
         hidden: false,
     },
 ];
-
 thread_local! {
     pub(super) static RELOPT_SAID: RefCell<(i64, Vec<String>)> = const { RefCell::new((0, Vec::new())) };
 }
-
-pub(crate) use crate::abi::consts::PG_ERROR;
-pub(crate) use crate::abi::consts::PG_LOG;
+pub(crate) use crate::abi::consts::{PG_ERROR, PG_LOG};
 pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) const ERRCODE_INVALID_PARAM_VAL: i32 = 50856066;
 pub(crate) const ACT_INSUFFICIENT_RESOURCES: i32 = 197;
 pub(crate) const ERRCODE_CONFIG_LIMIT_EXCEEDED: i32 = 16581;
 pub(crate) const ERRCODE_DISK_FULL_CODE: i32 = 4293;
 const PG_GUC_UNIT_MB: i32 = 67108864;
-
 unsafe extern "C" {
     static mut sift_max_expansions: c_int;
     static mut sift_progress_notices: bool;
@@ -255,7 +236,6 @@ unsafe extern "C" {
     static mut sift_vacuum_rewrite_limit: c_int;
     static mut sift_format_24_compat: c_int;
     static sift_cpu: CSiftCpu;
-
     pub(super) fn sysconf(name: c_int) -> c_long;
     pub(super) fn pg_get_timezone_offset(tz: *const c_void, gmtoff: *mut c_long) -> bool;
     pub(super) fn pg_next_dst_boundary(
@@ -269,7 +249,6 @@ unsafe extern "C" {
     ) -> c_int;
     pub(super) fn j2date(jd: c_int, year: *mut c_int, month: *mut c_int, day: *mut c_int);
     pub(super) fn DetermineTimeZoneOffset(tm: *mut PgTm, tzp: *mut c_void) -> c_int;
-
     fn sift_quarantine_plan_init();
     fn sift_col_init();
     fn sift_bm25_maint_init();
@@ -310,18 +289,16 @@ unsafe extern "C" {
         n: *mut c_int,
     ) -> *const u8;
 }
-
 pub(super) use crate::bm25::pg_a::ts::sift_analyze_validate_stemmer;
 use crate::bm25::pg_b::exports::{
     sift_maint_worker_main, sift_read_promote_worker_main, sift_wbuf_init,
 };
 use crate::crt::host::cache_prog::sift_cache_budget_define_gucs;
-use crate::crt::host::misc::sift_build_guard_init;
-use crate::crt::host::misc::sift_explain_init;
 #[cfg(feature = "testing")]
 use crate::crt::host::misc::sift_limits_init;
 #[cfg(feature = "testing")]
 use crate::crt::host::misc::sift_memcensus_init;
+use crate::crt::host::misc::{sift_build_guard_init, sift_explain_init};
 use crate::crt::host::shm_budget::sift_shm_budget_define_gucs;
 use crate::crt::host::worker_par::{
     sift_dispatch_begin, sift_dispatch_end, sift_ops_init, sift_worker_init,
@@ -344,7 +321,6 @@ use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_simd_init;
 pub(super) use sift_pg_f2_agg::common::get_rel_relam;
 pub(super) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 use sift_pg_f2_storage::manifest::core_f2_dsm_rt::sift_mf_combine_init;
-
 pub unsafe fn core_ereport(
     level: i32,
     code: i32,
@@ -360,7 +336,6 @@ pub unsafe fn core_ereport(
     r.p2 = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
     unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
 }
-
 pub unsafe fn core_ereport_err(
     level: i32,
     code: i32,
@@ -377,7 +352,6 @@ pub unsafe fn core_ereport_err(
     r.p2 = detail.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
     unsafe { r.call(err) }
 }
-
 pub unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut c_void) {
     let mut r = EntryHash::default();
     let mut eb = SiftErrBuf::zeroed();
@@ -386,7 +360,6 @@ pub unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut c_void) {
     let _ = unsafe { r.call(&mut eb) };
     (r.i32s_1, r.p1)
 }
-
 pub unsafe fn core_limits() -> [i64; 4] {
     let mut r = EntryHash::default();
     let mut eb = SiftErrBuf::zeroed();
@@ -394,7 +367,6 @@ pub unsafe fn core_limits() -> [i64; 4] {
     let _ = unsafe { r.call(&mut eb) };
     [r.i64s_0, r.i64s_1, r.i64s_2, r.i64s_3]
 }
-
 unsafe extern "C" fn check_maint_mem(
     kb: *mut c_int,
     _extra: *mut *mut c_void,
@@ -402,23 +374,22 @@ unsafe extern "C" fn check_maint_mem(
 ) -> bool {
     unsafe { *kb == -1 || *kb >= 1024 }
 }
-
 unsafe extern "C" fn catalog_invalidate_cb(_arg: usize, _cacheid: i32, _hashvalue: u32) {
     unsafe { sift_catalog_state = 0 };
     sift_dispatch_invalidate();
 }
-
 unsafe extern "C" fn rs_cpu_rebind_cb(cpu: *const CSiftCpu) {
-    if let Some(c) = unsafe { cpu.as_ref() } {
-        let r = SiftRsCpu {
-            flags: c.flags,
-            detected: c.detected as u32,
-            active: c.active as u32,
-        };
-        unsafe { crate::sift_rs_cpu_rebind(&r) };
+    unsafe {
+        if let Some(c) = cpu.as_ref() {
+            let r = SiftRsCpu {
+                flags: c.flags,
+                detected: c.detected as u32,
+                active: c.active as u32,
+            };
+            crate::sift_rs_cpu_rebind(&r);
+        }
     }
 }
-
 unsafe extern "C" {
     pub(super) fn sift_register_guc_bool(
         name: *const c_char,
@@ -508,7 +479,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe fn register_setting(
     name: &'static CStr,
     short: &'static CStr,
@@ -526,7 +496,6 @@ unsafe fn register_setting(
         })
     };
 }
-
 unsafe fn guc_bool(
     name: &'static CStr,
     short: &'static CStr,
@@ -543,7 +512,6 @@ unsafe fn guc_bool(
         })
     };
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn guc_int(
     name: &'static CStr,
@@ -566,7 +534,6 @@ unsafe fn guc_int(
         })
     };
 }
-
 pub unsafe fn guc_enum(
     name: &'static CStr,
     short: &'static CStr,
@@ -582,7 +549,6 @@ pub unsafe fn guc_enum(
         })
     };
 }
-
 fn define_gucs() {
     unsafe {
         sift_pg_agg_plan::plan::quarantine::pg_entry::sift_quarantine_define_gucs();
@@ -736,7 +702,6 @@ fn define_gucs() {
         sift_ops_init();
     }
 }
-
 pub(super) fn relopt_bool(
     kind: u32,
     name: &'static CStr,
@@ -750,7 +715,6 @@ pub(super) fn relopt_bool(
         })
     };
 }
-
 pub(super) fn relopt_int(
     kind: u32,
     name: &'static CStr,
@@ -766,7 +730,6 @@ pub(super) fn relopt_int(
         })
     };
 }
-
 pub(super) fn relopt_real(
     kind: u32,
     name: &'static CStr,
@@ -791,7 +754,6 @@ pub(super) fn relopt_real(
         })
     };
 }
-
 pub(super) unsafe fn relopt_str(
     kind: u32,
     name: &'static CStr,
@@ -805,7 +767,6 @@ pub(super) unsafe fn relopt_str(
         })
     };
 }
-
 pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
     let mut info = EntryBuildInfo::default();
     unsafe {
@@ -829,7 +790,6 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
             );
         }
         *loaded = build_id.cast();
-
         sift_build_guard_init();
         sift_dispatch_begin();
         sift_cpu_init();
@@ -849,7 +809,6 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         pg_rs_call(ptr::null_mut(), |eb| (host.init)(&rs_cpu, eb));
         (host.install_exec)();
         sift_cpu_register(rs_cpu_rebind_cb);
-
         sift_nan_init();
         sift_init();
         sift_cf_simd_init();
@@ -872,7 +831,6 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         sift_col_maint_init();
         sift_shred_init();
         sift_cc_kernels_init();
-
         define_gucs();
         sift_worker_init();
         let workers: [(i32, unsafe extern "C" fn(usize)); 10] = [
@@ -935,5 +893,4 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         }
     }
 }
-
 pub(crate) use crate::pg::externs::sift_catalog_write_ok;

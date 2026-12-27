@@ -1,17 +1,3 @@
-//! Lookup hash probing, bucket lookup/resize, and entity-month distinct counting (`scope/lookup.c`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::merge_lookup::{
-    SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY,
-    SCOPE_LKEY_MEMBER, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
-    ScopeAggAccState, fmix64, mix_hash_component,
-};
-use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
-
 use crate::f2::scope::common::{
     Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, ci128_to_i128, scope_rec_size, scope_rec_view,
 };
@@ -21,9 +7,17 @@ use crate::f2::scope::exec::lookup_prep::{
     pg_scope_ext_w_cur, table_tuple_eq, table_tuple_hash,
 };
 use crate::f2::scope::exec::map_each::sift_f2_scope_ent_dim_view;
-use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeGroupMC;
-
+use crate::shared::{SiftScopeCubeAccC, SiftScopeGroupMC};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::merge_lookup::{
+    SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY,
+    SCOPE_LKEY_MEMBER, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
+    ScopeAggAccState, fmix64, mix_hash_component,
+};
+use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 #[allow(clippy::too_many_arguments)]
 fn probe_lookup_table(
     ls: &LookupState,
@@ -37,7 +31,6 @@ fn probe_lookup_table(
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<Option<usize>, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let tbl = &ls.tables[k];
         let mut ik = [0i64; SCOPE_LOOKUP_MAX_KEYS];
@@ -64,8 +57,7 @@ fn probe_lookup_table(
                         *inexact = true;
                         return Ok(None);
                     }
-                    let mut td = 0usize;
-                    let mut found = false;
+                    let (mut td, mut found) = (0usize, false);
                     crate::check_status(pg_lookup_dict_text(
                         sc, dv as u32, &mut td, &mut found, err,
                     ))?;
@@ -87,7 +79,6 @@ fn probe_lookup_table(
         Ok(None)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_all_lookups(
     ls: &LookupState,
@@ -116,10 +107,7 @@ pub(crate) fn resolve_all_lookups(
         let hit = probe_lookup_table(
             ls, k, lk, sc, dim_keys, dim_slot, member_id, map_key, inexact, err,
         )?;
-        if *inexact {
-            return Ok(false);
-        }
-        if hit.is_none() && !lk.left {
+        if *inexact || (hit.is_none() && !lk.left) {
             return Ok(false);
         }
         slots[k] = hit;
@@ -140,7 +128,6 @@ pub(crate) fn resolve_all_lookups(
     }
     Ok(true)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn lookup_bucket_hash(
     info: &ScopeSpecInfo,
@@ -178,7 +165,6 @@ fn lookup_bucket_hash(
             0x517c_c1b7u32
         } else {
             let mut hv = 0u32;
-            // SAFETY: hashes lookup group datum under `SIFT_HOST_TRY`.
             crate::check_status(unsafe {
                 pg_lookup_group_hash(ls.pg_ctx.cast(), i as i32, lvals[i], &mut hv, err)
             })?;
@@ -192,7 +178,6 @@ fn lookup_bucket_hash(
     }
     Ok(hash)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn find_or_add_bucket(
     info: &ScopeSpecInfo,
@@ -243,7 +228,6 @@ pub(crate) fn find_or_add_bucket(
                 }
                 if !lnulls[i] {
                     let mut eq = false;
-                    // SAFETY: compares lookup group datums under `SIFT_HOST_TRY`.
                     crate::check_status(unsafe {
                         pg_lookup_group_eq(
                             ls.pg_ctx.cast(),
@@ -320,7 +304,6 @@ pub(crate) fn find_or_add_bucket(
     acc.ht[h] = (idx + 1) as u32;
     Ok(Some(idx))
 }
-
 pub(crate) fn lookup_dim_slots_ok(
     specs: &[LookupJoinSpec],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
@@ -338,7 +321,6 @@ pub(crate) fn lookup_dim_slots_ok(
     }
     true
 }
-
 pub(crate) fn accumulate_cube_slot(
     info: &ScopeSpecInfo,
     aggs_desc: &[ScopeAggDesc],
@@ -348,57 +330,57 @@ pub(crate) fn accumulate_cube_slot(
     b: &mut LookupBucket,
     inexact: &mut bool,
 ) {
-    b.has_rows = true;
-    let slot_nnull = if info.map_each && attno >= 0 && !cube.leaf.is_null() {
-        // SAFETY: `attno < cube.shape.nmeas`.
-        unsafe { (*cube.leaf.add(attno as usize)).nnull }
-    } else {
-        0
-    };
-    for (j, a) in aggs_desc.iter().enumerate() {
-        let use_att = if a.is_map { attno } else { a.attno };
-        let no_leaf =
-            (a.kind == 0 || (a.kind == SAGG_COUNT_DISTINCT && a.fclause == 0)) && !a.is_map;
-        let (lnnull, lzflags, lsum, lsum_f, lmin, lmax, lbins) = if no_leaf || cube.leaf.is_null() {
-            (0, 0, 0, 0.0, 0, 0, [0u64; 5])
+    unsafe {
+        b.has_rows = true;
+        let slot_nnull = if info.map_each && attno >= 0 && !cube.leaf.is_null() {
+            (*cube.leaf.add(attno as usize)).nnull
         } else {
-            // SAFETY: `use_att < cube.shape.nmeas`.
-            let lf = unsafe { &*cube.leaf.add(use_att.max(0) as usize) };
-            (
-                lf.nnull,
-                lf.zflags,
-                ci128_to_i128(lf.sum),
-                lf.sum_f,
-                lf.min,
-                lf.max,
-                lf.bin_n,
-            )
+            0
         };
-        let mut st: ScopeAggAccState = b.aggs[j].to_state();
-        if !crate::f2::scope::common::acc_leaf_exact(
-            &mut st,
-            a.kind,
-            a.fclause,
-            a.is_map,
-            info.map_each,
-            cube.row_count,
-            slot_nnull,
-            lnnull,
-            lzflags,
-            lsum,
-            lsum_f,
-            lmin,
-            lmax,
-            &lbins,
-            member_seq,
-        ) {
-            *inexact = true;
-            return;
+        for (j, a) in aggs_desc.iter().enumerate() {
+            let use_att = if a.is_map { attno } else { a.attno };
+            let no_leaf =
+                (a.kind == 0 || (a.kind == SAGG_COUNT_DISTINCT && a.fclause == 0)) && !a.is_map;
+            let (lnnull, lzflags, lsum, lsum_f, lmin, lmax, lbins) =
+                if no_leaf || cube.leaf.is_null() {
+                    (0, 0, 0, 0.0, 0, 0, [0u64; 5])
+                } else {
+                    let lf = &*cube.leaf.add(use_att.max(0) as usize);
+                    (
+                        lf.nnull,
+                        lf.zflags,
+                        ci128_to_i128(lf.sum),
+                        lf.sum_f,
+                        lf.min,
+                        lf.max,
+                        lf.bin_n,
+                    )
+                };
+            let mut st: ScopeAggAccState = b.aggs[j].to_state();
+            if !crate::f2::scope::common::acc_leaf_exact(
+                &mut st,
+                a.kind,
+                a.fclause,
+                a.is_map,
+                info.map_each,
+                cube.row_count,
+                slot_nnull,
+                lnnull,
+                lzflags,
+                lsum,
+                lsum_f,
+                lmin,
+                lmax,
+                &lbins,
+                member_seq,
+            ) {
+                *inexact = true;
+                return;
+            }
+            b.aggs[j] = ScopeAggAccC::from_state(st);
         }
-        b.aggs[j] = ScopeAggAccC::from_state(st);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn accumulate_dim_member_dist(
     sp: *const c_void,
@@ -414,41 +396,40 @@ pub(crate) fn accumulate_dim_member_dist(
     b: &mut LookupBucket,
     inexact: &mut bool,
 ) {
-    for (j, a) in aggs_desc.iter().enumerate() {
-        if *inexact {
-            break;
-        }
-        if a.kind != SAGG_COUNT_DISTINCT {
-            continue;
-        }
-        if !a.is_map && a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL {
-            // SAFETY: `gm[a.attno]` is valid.
-            if unsafe { (*gm.add(a.attno.max(0) as usize)).nn } == 0 {
+    unsafe {
+        for (j, a) in aggs_desc.iter().enumerate() {
+            if *inexact {
+                break;
+            }
+            if a.kind != SAGG_COUNT_DISTINCT {
                 continue;
             }
-        }
-        if a.is_map {
-            // SAFETY: `gm[attno]` is valid.
-            if unsafe { (*gm.add(attno.max(0) as usize)).nn } == 0 {
-                continue;
+            if !a.is_map && a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL {
+                if (*gm.add(a.attno.max(0) as usize)).nn == 0 {
+                    continue;
+                }
             }
+            if a.is_map {
+                if (*gm.add(attno.max(0) as usize)).nn == 0 {
+                    continue;
+                }
+            }
+            crate::f2::scope::exec::map_dim::bump_filtered_dist_agg(
+                sp,
+                sc,
+                dx,
+                ext,
+                j,
+                a.fclause,
+                keys,
+                dim_slot,
+                member_seq,
+                &mut b.aggs[j],
+                inexact,
+            );
         }
-        crate::f2::scope::exec::map_dim::bump_filtered_dist_agg(
-            sp,
-            sc,
-            dx,
-            ext,
-            j,
-            a.fclause,
-            keys,
-            dim_slot,
-            member_seq,
-            &mut b.aggs[j],
-            inexact,
-        );
     }
 }
-
 impl LookupAccum {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn count_distinct(
@@ -464,7 +445,6 @@ impl LookupAccum {
         inexact: &mut bool,
         err: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let ls = &*pg_scope_ext_lookup_ptr(ext).cast::<LookupState>();
             let w_cur = pg_scope_ext_w_cur(ext);

@@ -1,9 +1,3 @@
-//! Vulkan fast-kernel program shape analysis and specialization pipeline cache
-//! replacing `src/agg/vk/fast.c`.
-
-use core::ffi::c_void;
-use core::ptr;
-
 use crate::gpu::vk::abi::{
     FAST_CACHE, FAST_NSC, FAST_PRED_MAX, FastShape, SIFT_VK_ACT_ACT_NOTFALSE, SIFT_VK_ACT_CAST,
     SIFT_VK_ACT_CMP, SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_LOAD_CONST, SIFT_VK_ACT_MASK_AND,
@@ -13,12 +7,12 @@ use crate::gpu::vk::abi::{
     VK_SUCCESS, VkHandle, VkSpecializationInfo, VkSpecializationMapEntry,
 };
 use crate::gpu::vk::mem::fail;
-
+use core::ffi::c_void;
+use core::ptr;
 const NU_MAX: usize = 15;
 const FAGG_MAX: u32 = 8;
 const NONE_IDX: u32 = 15;
 const DENSE_WORD_BYTES: u64 = 10;
-
 const SC_NU: usize = 0;
 const SC_UC0: usize = 1;
 const SC_UC1: usize = 2;
@@ -32,7 +26,6 @@ const SC_ACOL: usize = 9;
 const SC_NKEYS: usize = 10;
 const SC_KCOL: usize = 11;
 const SC_WORDS: usize = 12;
-
 struct Analysis {
     reg_col: [i32; 16],
     reg_f64: [bool; 16],
@@ -50,7 +43,6 @@ struct Analysis {
     uf64: [bool; NU_MAX],
     nu: usize,
 }
-
 impl Analysis {
     fn new() -> Self {
         let mut s = Self {
@@ -73,7 +65,6 @@ impl Analysis {
         s.slot_set[0] = true;
         s
     }
-
     fn use_col(&mut self, col: i32, f64_ty: bool) -> i32 {
         for u in 0..self.nu {
             if self.ucol[u] == col && self.uf64[u] == f64_ty {
@@ -89,16 +80,13 @@ impl Analysis {
         self.nu += 1;
         u as i32
     }
-
     fn use_reg(&mut self, r: usize) -> i32 {
         self.use_col(self.reg_col[r], self.reg_f64[r])
     }
-
     fn reg_loaded(&self, r: usize) -> bool {
         r < 16 && self.reg_col[r] >= 0
     }
 }
-
 const fn reverse_cmp(cmp: u32) -> u8 {
     match cmp {
         SIFT_VK_CMP_LT => SIFT_VK_CMP_GT as u8,
@@ -108,7 +96,6 @@ const fn reverse_cmp(cmp: u32) -> u8 {
         _ => cmp as u8,
     }
 }
-
 fn cmp_column_const(an: &mut Analysis, op: &[u32], ty: u32, fl: u32, a: usize, b: usize) -> bool {
     if a >= 16 || b >= 16 {
         return false;
@@ -136,7 +123,6 @@ fn cmp_column_const(an: &mut Analysis, op: &[u32], ty: u32, fl: u32, a: usize, b
     an.pred_imm[idx] = imm;
     true
 }
-
 fn cast_reg(an: &mut Analysis, reg: usize, from: u32, to: u32) -> bool {
     if reg >= 16 || (!an.reg_loaded(reg) && !an.reg_const[reg]) {
         return false;
@@ -152,11 +138,9 @@ fn cast_reg(an: &mut Analysis, reg: usize, from: u32, to: u32) -> bool {
     }
     false
 }
-
 fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
     let mut an = Analysis::new();
     for i in 0..job.nops as usize {
-        // SAFETY: caller guarantees `job.ops` holds `job.nops * SIFT_VK_ACT_WORDS` words.
         let op = unsafe {
             core::slice::from_raw_parts(job.ops.add(i * SIFT_VK_ACT_WORDS), SIFT_VK_ACT_WORDS)
         };
@@ -167,7 +151,6 @@ fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
         let dst = (op[1] & 255) as usize;
         let a = ((op[1] >> 8) & 255) as usize;
         let b = ((op[1] >> 16) & 255) as usize;
-
         if dst >= 16 {
             return None;
         }
@@ -229,29 +212,24 @@ fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
     }
     Some(an)
 }
-
 fn col_has_no_nulls(job: &SiftVkJob, slot: usize) -> bool {
-    if job.gran.is_null() {
-        return false;
-    }
-    for gr in unsafe { sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize) } {
-        let c = gr.col[slot];
-        if c.is_null() {
+    unsafe {
+        if job.gran.is_null() {
             return false;
         }
-        // SAFETY: non-null chunk pointer.
-        if (unsafe { (*c).flags } & SIFT_VK_CF_ALL_VALID) == 0 {
-            return false;
+        for gr in sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize) {
+            let c = gr.col[slot];
+            if c.is_null() || ((*c).flags & SIFT_VK_CF_ALL_VALID) == 0 {
+                return false;
+            }
         }
+        true
     }
-    true
 }
-
 #[inline]
 fn pack(w: &mut u32, i: u32, v: u32) {
     *w |= (v & 15) << (4 * i);
 }
-
 fn dense_words(job: &SiftVkJob, shared_bytes: u32) -> u32 {
     if job.nkeys < 1 || job.nkeys > 2 {
         return 0;
@@ -270,17 +248,11 @@ fn dense_words(job: &SiftVkJob, shared_bytes: u32) -> u32 {
     }
     0
 }
-
-/// Computes fast-kernel specialization shape for `job` (`fast_shape`).
-///
-/// # Safety
-/// `job` and `fs` must be valid non-null pointers.
 pub unsafe extern "C" fn fast_shape(
     job: *const SiftVkJob,
     shared_bytes: u32,
     fs: *mut FastShape,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (j, out) = (&*job, &mut *fs);
         *out = FastShape::default();
@@ -369,18 +341,11 @@ pub unsafe extern "C" fn fast_shape(
         j.mode != SIFT_VK_DENSE || out.sc[SC_WORDS] != 0
     }
 }
-
-/// Checks whether a job qualifies for specialized fast compute kernels (`sift_vk_job_is_fast`).
-///
-/// # Safety
-/// `job` must be a valid non-null pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_job_is_fast(job: *const SiftVkJob, shared_bytes: u32) -> bool {
     let mut fs = FastShape::default();
-    // SAFETY: forwards validated `job` and stack `fs`.
     unsafe { fast_shape(job, shared_bytes, &mut fs) }
 }
-
 fn make_fast_pipeline(vk: &mut SiftVk, pl: usize, sc: &[u32; FAST_NSC]) -> VkHandle {
     let mut map = [VkSpecializationMapEntry::default(); FAST_NSC];
     for (i, m) in map.iter_mut().enumerate() {
@@ -401,7 +366,6 @@ fn make_fast_pipeline(vk: &mut SiftVk, pl: usize, sc: &[u32; FAST_NSC]) -> VkHan
     let Some(create_pipes) = vk.fns.create_compute_pipes else {
         return VK_NULL;
     };
-    // SAFETY: valid device, pipeline cache, and `VkComputePipelineCreateInfo`.
     let r = unsafe { create_pipes(vk.dev, vk.pipeline_cache, 1, &cpi, ptr::null(), &mut p) };
     if r != VK_SUCCESS {
         fail(vk, "vkCreateComputePipelines", r);
@@ -409,7 +373,6 @@ fn make_fast_pipeline(vk: &mut SiftVk, pl: usize, sc: &[u32; FAST_NSC]) -> VkHan
     }
     p
 }
-
 pub fn fast_pipeline(vk: &mut SiftVk, pl: usize, fs: &FastShape) -> VkHandle {
     let mut victim_idx: Option<usize> = None;
     for i in 0..FAST_CACHE {
@@ -433,7 +396,6 @@ pub fn fast_pipeline(vk: &mut SiftVk, pl: usize, fs: &FastShape) -> VkHandle {
     if !vk.fast[vi].pipe.is_null()
         && let Some(destroy) = vk.fns.destroy_pipe
     {
-        // SAFETY: destroys LRU fast pipeline handle.
         unsafe { destroy(vk.dev, vk.fast[vi].pipe, ptr::null()) };
     }
     let pipe = make_fast_pipeline(vk, pl, &fs.sc);
@@ -444,12 +406,10 @@ pub fn fast_pipeline(vk: &mut SiftVk, pl: usize, fs: &FastShape) -> VkHandle {
     vk.fast[vi].used = vk.clock;
     pipe
 }
-
 pub fn free_fast(vk: &mut SiftVk) {
     if let Some(destroy) = vk.fns.destroy_pipe {
         for i in 0..FAST_CACHE {
             if !vk.fast[i].pipe.is_null() {
-                // SAFETY: valid device and pipeline handle.
                 unsafe { destroy(vk.dev, vk.fast[i].pipe, ptr::null()) };
             }
         }

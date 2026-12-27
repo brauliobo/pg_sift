@@ -1,19 +1,3 @@
-//! Rust migration of `src/col/f2/agg/topn.c` (part 2):
-//! tournament expand/frontier/scan/fetch/close callbacks, theta pruning, and sparse row decoding.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::agg::SIFT_CELL_F8;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f2_agg::agg_topn::{
-    drop_worse_than_theta_f64, drop_worse_than_theta_i64, drop_worse_than_theta_null,
-    live_rows_collect,
-};
-use sift_vec::VEC_LEN;
-
 use super::bridge::{CF2AggCtx, CF2AggGran, CF2AggPart, eval_rows_impl};
 use super::topn::{
     CSiftTopNSchedTok, CSiftTournStats, SF2_ORDER_NONE, SF2_ORDER_REVERSE, SIFT_TOURN_MAX_KEYS,
@@ -21,57 +5,58 @@ use super::topn::{
     expand_partition, f64_order_i64, part_close, part_of, pending, push_granule,
 };
 use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::fill::pg_scan::mcxt_switch;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
-use crate::scan::fill::pg_scan::sift_pg_topn_op;
-use crate::scan::fill::pg_scan::sift_pg_topn_phase_and_cap;
+use crate::scan::fill::pg_scan::{
+    mcxt_switch, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_op,
+    sift_pg_topn_phase_and_cap,
+};
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin,
     sift_r3_rs_f2agg_granule_tids_rows, sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_slab,
     sift_r3_rs_f2agg_vet,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::agg::SIFT_CELL_F8;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_agg::agg_topn::{
+    drop_worse_than_theta_f64, drop_worse_than_theta_i64, drop_worse_than_theta_null,
+    live_rows_collect,
+};
 use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::CSiftTopNWinRow;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
-use sift_pg_f2_storage::storage::common::pg_rs_call;
-
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
+use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_vec::VEC_LEN;
 const TOPN_PROGRESS_INTERVAL: u32 = 4096;
-use sift_pg_f2_storage::consts::SIFT_VET_NONE;
-
 /// C-ABI mirror of `F2AggGranState` (`src/col/f2/agg/ffi.h`, 224 bytes).
 use crate::leaf::pg::CF2AggGranState;
-
+use sift_pg_f2_storage::consts::SIFT_VET_NONE;
 const _: () = {
     assert!(size_of::<CF2AggGranState>() == 224);
     assert!(offset_of!(CF2AggGranState, gran) == 192);
 };
-
 #[inline]
 unsafe fn sift_tourn_theta(t: *const c_void, key0: *mut i64, null0: *mut bool) -> bool {
     unsafe {
         sift_pg_agg_exec::compat::agg_core_b_ffi::pg_tourn::sift_tourn_theta(t.cast(), key0, null0)
     }
 }
-
 #[inline]
 unsafe fn sift_tourn_stats(t: *mut c_void) -> *mut CSiftTournStats {
     (unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::pg_tourn::sift_tourn_stats(t.cast()) })
         .cast()
 }
-
 #[inline]
 fn topn_expand_phase() -> i32 {
     sift_pg_topn_phase_and_cap(4) as i32
 }
-
 pub(super) unsafe extern "C" fn top_expand_cb(
     src: *mut c_void,
     t: *mut c_void,
     tok: *const c_void,
 ) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = src.cast::<TopSrc>();
@@ -123,13 +108,11 @@ pub(super) unsafe extern "C" fn top_expand_cb(
         });
     }
 }
-
 pub(super) unsafe extern "C" fn top_frontier_next_cb(
     src: *mut c_void,
     t: *mut c_void,
     tok: *const c_void,
 ) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = src.cast::<TopSrc>();
@@ -158,12 +141,9 @@ pub(super) unsafe extern "C" fn top_frontier_next_cb(
         });
     }
 }
-
 unsafe fn drop_worse_than_theta(s: &TopSrc, t: *mut c_void, g: &CF2AggGran, cand: *mut u64) -> u32 {
-    // SAFETY: `g.views` and `cand` cover `g.n`.
     unsafe {
-        let mut th = 0i64;
-        let mut th_null = false;
+        let (mut th, mut th_null) = (0i64, false);
         if !sift_tourn_theta(t, &mut th, &mut th_null) {
             return 0;
         }
@@ -202,7 +182,6 @@ unsafe fn drop_worse_than_theta(s: &TopSrc, t: *mut c_void, g: &CF2AggGran, cand
         pruned
     }
 }
-
 unsafe fn vet_granule(
     c: *mut CF2AggCtx,
     p: *const CF2AggPart,
@@ -211,7 +190,6 @@ unsafe fn vet_granule(
     mask: *mut u64,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: `tid` and `mask` cover `n`.
     unsafe {
         let why = f2agg_part_why(c.cast(), p.cast());
         let mut total = 0u32;
@@ -225,8 +203,7 @@ unsafe fn vet_granule(
         while r0 < n {
             let chunk = (VEC_LEN as c_int).min(n - r0);
             let words = (chunk as usize).div_ceil(64);
-            let w0 = (r0 as usize) / 64;
-            let mut any = 0u64;
+            let (w0, mut any) = ((r0 as usize) / 64, 0u64);
             for w in 0..words {
                 any |= *mask.add(w0 + w);
             }
@@ -249,7 +226,6 @@ unsafe fn vet_granule(
         total
     }
 }
-
 unsafe fn offer_rows(
     s: &TopSrc,
     t: *mut c_void,
@@ -259,7 +235,6 @@ unsafe fn offer_rows(
     granule: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `g` and `pass` cover `g.n`.
     unsafe {
         let phase = topn_expand_phase();
         let mut rows = g.n.max(0) as u32;
@@ -300,7 +275,6 @@ unsafe fn offer_rows(
         (crate::host().sift_progress_inputs)(phase, rows);
     }
 }
-
 #[inline]
 unsafe fn sparse_rows(
     bits: *const u64,
@@ -310,7 +284,6 @@ unsafe fn sparse_rows(
 ) -> (*const u16, c_int, bool) {
     let sparse = (ncnt as usize) * 4 < nu && (ncnt as usize) <= SIFT_POINT_ROWS_MAX;
     if sparse {
-        // SAFETY: `bits` covers `nu` rows.
         let _ = live_rows_collect(
             unsafe { opt_slice(bits, nu.div_ceil(64)) },
             nu,
@@ -322,9 +295,7 @@ unsafe fn sparse_rows(
         (ptr::null(), 0, false)
     }
 }
-
 pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, tok: *const c_void) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = src.cast::<TopSrc>();
@@ -397,8 +368,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     if nlive > 0 {
                         (*sift_tourn_stats(t)).key_rows += nu as u64;
                     }
-                    let mut th = 0i64;
-                    let mut th_null = false;
+                    let (mut th, mut th_null) = (0i64, false);
                     if nlive > 0 && sift_tourn_theta(t, &mut th, &mut th_null) {
                         let _ = sift_r3_rs_f2agg_granule_views_rows(
                             (*s).c.cast(),
@@ -504,7 +474,6 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
         });
     }
 }
-
 pub(super) unsafe extern "C" fn top_fetch_cb(
     src: *mut c_void,
     w: *const CSiftTopNWinRow,
@@ -514,7 +483,6 @@ pub(super) unsafe extern "C" fn top_fetch_cb(
     isnull: *mut bool,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: `src` is `TopSrc*`.
     unsafe {
         let s = src.cast::<TopSrc>();
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -533,9 +501,7 @@ pub(super) unsafe extern "C" fn top_fetch_cb(
     }
     ok
 }
-
 pub(super) unsafe extern "C" fn top_close_cb(src: *mut c_void) {
-    // SAFETY: `src` is `TopSrc*`.
     unsafe {
         let s = src.cast::<TopSrc>();
         pg_rs_call(ptr::null_mut(), |eb| {

@@ -1,17 +1,6 @@
-//! Rust-side dispatcher for Format 2 tiering ops (9, 11..21, 28..30) and
-//! `SiftTierBackend` / cache / prefetch / src `SIFT_HOST_TRY` wrappers,
-//! replacing ~400 LOC across `f2_tier_pg.c` and `f2_tier_pg_curl.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+use super::{CTierPgOp, tier_op_c};
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
+use crate::f2::storage::abi::consts::SIFT_COMPACT_TRY_JOIN;
 use crate::f2::storage::abi::structs::CSiftCompactCut;
 use crate::f2::storage::abi::{
     SIFT_PARTENTRY_HAS_COL_DELTA, sift_f2_pg_next_full_xid, sift_f2st_phase_visit,
@@ -29,15 +18,17 @@ use crate::f2::storage::tier::io::{
 };
 use crate::f2::storage::tier::obj::{SiftTierObjC, SiftTierPartRefC};
 use crate::f2::storage::tier::upload::{CTierObj, CTierReadReq, CTierReadStage};
-use crate::host::sift_cache_create_context_in;
-use crate::host::sift_derived_request_for_base;
-use crate::host::sift_wal_snapshot_conflict;
-
-use super::{CTierPgOp, tier_op_c};
-
-use crate::f2::storage::abi::consts::SIFT_COMPACT_TRY_JOIN;
+use crate::host::{
+    sift_cache_create_context_in, sift_derived_request_for_base, sift_wal_snapshot_conflict,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_TIER_CACHE_CHUNK: u32 = 65536;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CTierSrc {
@@ -45,7 +36,6 @@ pub(crate) struct CTierSrc {
     pub read: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
     pub arg: *mut c_void,
 }
-
 unsafe extern "C" fn file_put_tramp(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -60,7 +50,6 @@ unsafe extern "C" fn file_put_tramp(
         })
     }
 }
-
 unsafe extern "C" fn file_list_tramp(
     be: *mut CTierBackend,
     prefix: *const c_char,
@@ -73,7 +62,6 @@ unsafe extern "C" fn file_list_tramp(
         })
     }
 }
-
 static FILE_OPS: CTierBackendOps = CTierBackendOps {
     put: Some(file_put_tramp),
     head: Some(sift_r3_file_head),
@@ -88,9 +76,7 @@ static FILE_OPS: CTierBackendOps = CTierBackendOps {
     async_pop: None,
     async_cancel: None,
 };
-
 unsafe extern "C" fn pf_slot_cb_cleanup(arg: *mut c_void) {
-    // SAFETY: `arg` points to a `SiftTierPrefetch *` slot owned by the memory context.
     unsafe {
         let slot = arg.cast::<*mut crate::f2::storage::tier::prefetch::RustTierPrefetch>();
         if !(*slot).is_null() {
@@ -99,22 +85,17 @@ unsafe extern "C" fn pf_slot_cb_cleanup(arg: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" {
     fn pg_strong_random(buf: *mut c_void, len: usize) -> bool;
 }
-
 #[inline]
 pub(crate) fn sift_r3_tier_file_ops() -> *const c_void {
     (&raw const FILE_OPS).cast()
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_tier_src_len(src: *const c_void) -> u64 {
-    // SAFETY: `src` is a valid `SiftTierSrc`.
     unsafe { (*src.cast::<CTierSrc>()).len }
 }
-
 pub(crate) unsafe fn sift_r3_tier_src_read_try(
     src: *const c_void,
     off: u64,
@@ -122,9 +103,9 @@ pub(crate) unsafe fn sift_r3_tier_src_read_try(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st_int = unsafe { sift_f2_pg_check_interrupts_try(err) };
-    sift_pg_base::try_status!(st_int);
     unsafe {
+        let st_int = sift_f2_pg_check_interrupts_try(err);
+        sift_pg_base::try_status!(st_int);
         pg_try_into_err(err, move || {
             let s = &*src.cast::<CTierSrc>();
             if let Some(read) = s.read {
@@ -133,7 +114,6 @@ pub(crate) unsafe fn sift_r3_tier_src_read_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_tier_pf_register_cb(
     owner_cx: *mut sift_abi::HostMemCtx,
     pf_slot: *mut *mut c_void,
@@ -148,7 +128,6 @@ pub(crate) unsafe fn sift_r3_tier_pf_register_cb(
         )
     }
 }
-
 pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
     rel: *mut HostRel,
     remote: *mut c_void,
@@ -162,7 +141,6 @@ pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
     obj: *mut CTierObj,
     crc: *mut u32,
@@ -179,17 +157,14 @@ pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_be_has_get_batch(be: *const CTierBackend) -> bool {
-    // SAFETY: `be` is null or a valid `CTierBackend`.
     unsafe {
         !be.is_null()
             && !(*be).ops.is_null()
             && (*(*be).ops.cast::<CTierBackendOps>()).get_batch.is_some()
     }
 }
-
 pub(crate) unsafe fn sift_r3_be_head_try(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -207,7 +182,6 @@ pub(crate) unsafe fn sift_r3_be_head_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_be_get_try(
     be: *mut CTierBackend,
@@ -228,7 +202,6 @@ pub(crate) unsafe fn sift_r3_be_get_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_be_get_batch_try(
     be: *mut CTierBackend,
     gets: *const CTierRangeGet,
@@ -246,7 +219,6 @@ pub(crate) unsafe fn sift_r3_be_get_batch_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_be_del_try(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -263,7 +235,6 @@ pub(crate) unsafe fn sift_r3_be_del_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_be_list_try(
     be: *mut CTierBackend,
     prefix: *const c_char,
@@ -281,7 +252,6 @@ pub(crate) unsafe fn sift_r3_be_list_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_be_put_empty_try(
     be: *mut CTierBackend,
@@ -309,7 +279,6 @@ pub(crate) unsafe fn sift_r3_be_put_empty_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_be_upload_try(
     be: *mut CTierBackend,
@@ -339,7 +308,6 @@ pub(crate) unsafe fn sift_r3_be_upload_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_cache_read_staged_try(
     cache: *mut c_void,
@@ -371,7 +339,6 @@ pub(crate) unsafe fn sift_r3_cache_read_staged_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_cache_read_batch_staged_try(
     cache: *mut c_void,
@@ -402,7 +369,6 @@ pub(crate) unsafe fn sift_r3_cache_read_batch_staged_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_pf_read_try(
     pf: *mut c_void,
@@ -429,37 +395,35 @@ pub(crate) unsafe fn sift_r3_pf_read_try(
         })
     }
 }
-
 pub(crate) fn dispatch_tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
-    match op {
-        1..=5 | 7 | 8 | 10 | 22 | 24 | 25 | 27 => tier_op_c(op, a),
-        11 if a.n0 != 0 && a.n0 != 1 => tier_op_c(op, a),
-        6 => {
-            let parent = a.p1;
-            a.p0 = unsafe {
-                pg_try(move || {
+    unsafe {
+        match op {
+            1..=5 | 7 | 8 | 10 | 22 | 24 | 25 | 27 => tier_op_c(op, a),
+            11 if a.n0 != 0 && a.n0 != 1 => tier_op_c(op, a),
+            6 => {
+                let parent = a.p1;
+                a.p0 = pg_try(move || {
                     sift_cache_create_context_in(parent.cast(), c"sift cache tier policy".as_ptr())
                 })?
-                .cast()
-            };
-            Ok(())
+                .cast();
+                Ok(())
+            }
+            26 => {
+                let mut v = 0u64;
+                let vp = &raw mut v;
+                a.b0 = pg_try(move || pg_strong_random(vp.cast(), 8))?;
+                a.u0 = v;
+                Ok(())
+            }
+            23 => {
+                let rel = a.rel;
+                a.b0 = pg_try(move || crate::host::sift_tbl_check_publication(rel))?;
+                Ok(())
+            }
+            _ => dispatch_tier_op_rs(op, a),
         }
-        26 => {
-            let mut v = 0u64;
-            let vp = &raw mut v;
-            a.b0 = unsafe { pg_try(move || pg_strong_random(vp.cast(), 8))? };
-            a.u0 = v;
-            Ok(())
-        }
-        23 => {
-            let rel = a.rel;
-            a.b0 = unsafe { pg_try(move || crate::host::sift_tbl_check_publication(rel))? };
-            Ok(())
-        }
-        _ => dispatch_tier_op_rs(op, a),
     }
 }
-
 fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
     let ap: *mut CTierPgOp = a;
     unsafe {

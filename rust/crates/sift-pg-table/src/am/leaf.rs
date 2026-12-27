@@ -1,23 +1,13 @@
-//! Rust orchestration for common Table AM catalog/slot/trigger/WAL helpers
-//! (replacing `src/host_pg/table_am_pg.c` logic).
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
-use crate::am::opts::config_get_rs;
-use crate::am::opts::opt_rel_open;
-use crate::am::opts::opt_require_any_priv;
+use crate::am::opts::{config_get_rs, opt_rel_open, opt_require_any_priv};
 use crate::am::router::sift_tbl_paths_trg_notify;
 use crate::common::{INVALID_OID, pg_alloc_in, tbl_pg_ptr, tbl_pg_val, tbl_pg_void};
 use crate::f2::leaf::pfree;
-
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 const REPLICA_IDENTITY_NOTHING: u64 = b'n' as u64;
 const REPLICA_IDENTITY_FULL: u64 = b'f' as u64;
-
-/// Resolves `sift.<relname>` OID or `INVALID_OID` if schema/table missing.
 pub fn sift_cat_oid_rs(relname: &core::ffi::CStr) -> Result<u32, SiftError> {
     let nsp = crate::f2::pg::namespace_oid(c"sift".as_ptr().cast_mut().cast())?;
     if nsp == INVALID_OID {
@@ -28,9 +18,6 @@ pub fn sift_cat_oid_rs(relname: &core::ffi::CStr) -> Result<u32, SiftError> {
         nsp,
     )?)
 }
-
-/// Reads all `(name, val)` option rows for `relid` from `sift.table_option_values`,
-/// invoking `visit` for each row.
 pub fn read_option_rows_rs(
     relid: u32,
     missing_ok: bool,
@@ -64,14 +51,10 @@ pub fn read_option_rows_rs(
     let _ = crate::f2::pg::close_table(cfg, ACCESS_SHARE_LOCK);
     res
 }
-
-/// Invalidates relcache for `relid` after option catalog changes.
 pub fn opt_invalidate_rs(relid: u32) -> Result<(), SiftError> {
     crate::f2::pg::invalidate_class(relid)?;
     Ok(())
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_read_rows` (called by `table_f2_aux_pg.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_read_rows(
     relid: u32,
@@ -79,7 +62,6 @@ pub unsafe extern "C" fn sift_tbl_read_rows(
     visit: unsafe extern "C" fn(*const c_char, *const c_char, *mut c_void),
     arg: *mut c_void,
 ) {
-    // SAFETY: invokes fallible catalog scan inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             read_option_rows_rs(relid, missing_ok, |name, val| {
@@ -89,41 +71,37 @@ pub unsafe extern "C" fn sift_tbl_read_rows(
         });
     }
 }
-
-/// Rust implementation of `sift_tbl_slot_values` (detoasting external varlena attrs).
 pub fn slot_values_rs(
     desc: *mut c_void,
     slot: *mut sift_abi::HostSlot,
 ) -> Result<*mut c_void, SiftError> {
-    let a = crate::f2::pg::slot_attrs(slot.cast())?;
-    let base_vals = a.values.cast::<u64>();
-    let isnull = a.nulls.cast::<bool>();
-    let eff_desc = if desc.is_null() { a.desc } else { desc };
-    let natts = a.natts as usize;
-    let mut vals = base_vals;
-    for i in 0..natts {
-        // SAFETY: `isnull` and `base_vals` have `natts` elements from `slot_getallattrs`.
-        if unsafe { *isnull.add(i) } {
-            continue;
-        }
-        let d = unsafe { *vals.add(i) };
-        let ext = crate::f2::leaf_fast::external_attr(i as i64, eff_desc, d)? != 0;
-        if ext {
-            if vals == base_vals {
-                vals = pg_alloc_in(ptr::null_mut(), natts * core::mem::size_of::<u64>(), false)?
-                    .cast();
-                unsafe { ptr::copy_nonoverlapping(base_vals, vals, natts) };
+    unsafe {
+        let a = crate::f2::pg::slot_attrs(slot.cast())?;
+        let base_vals = a.values.cast::<u64>();
+        let isnull = a.nulls.cast::<bool>();
+        let eff_desc = if desc.is_null() { a.desc } else { desc };
+        let (natts, mut vals) = (a.natts as usize, base_vals);
+        for i in 0..natts {
+            if *isnull.add(i) {
+                continue;
             }
-            let det = crate::f2::pg::detoast_external(d as usize)? as u64;
-            unsafe { *vals.add(i) = det };
+            let d = *vals.add(i);
+            let ext = crate::f2::leaf_fast::external_attr(i as i64, eff_desc, d)? != 0;
+            if ext {
+                if vals == base_vals {
+                    vals =
+                        pg_alloc_in(ptr::null_mut(), natts * core::mem::size_of::<u64>(), false)?
+                            .cast();
+                    ptr::copy_nonoverlapping(base_vals, vals, natts);
+                }
+                let det = crate::f2::pg::detoast_external(d as usize)? as u64;
+                *vals.add(i) = det;
+            }
         }
+        Ok(vals.cast())
     }
-    Ok(vals.cast())
 }
-
-/// Rust implementation of `sift_tbl_slot_values_free`.
 pub fn slot_values_free_rs(_desc: *mut c_void, slot: *mut sift_abi::HostSlot, values: *mut c_void) {
-    // SAFETY: frees only detoasted copies differing from `slot->tts_values`.
     unsafe {
         let Ok(a) = crate::f2::pg::slot_attrs(slot.cast()) else {
             return;
@@ -142,15 +120,12 @@ pub fn slot_values_free_rs(_desc: *mut c_void, slot: *mut sift_abi::HostSlot, va
         }
     }
 }
-
 pub unsafe extern "C" fn sift_rs_tbl_slot_values(
     desc: *mut c_void,
     slot: *mut sift_abi::HostSlot,
 ) -> *mut c_void {
-    // SAFETY: detoasts slot values inside `SiftFfiFrame`.
     unsafe { tbl_pg_ptr(ptr::null_mut(), || slot_values_rs(desc, slot)) }
 }
-
 pub unsafe extern "C" fn sift_rs_tbl_slot_values_free(
     desc: *mut c_void,
     slot: *mut sift_abi::HostSlot,
@@ -158,7 +133,6 @@ pub unsafe extern "C" fn sift_rs_tbl_slot_values_free(
 ) {
     slot_values_free_rs(desc, slot, values);
 }
-
 fn identity_of_vals_rs(
     rel: *mut sift_abi::HostRel,
     values: *mut u64,
@@ -189,7 +163,6 @@ fn identity_of_vals_rs(
         if member {
             any = true;
         }
-        // SAFETY: `isnull` has `natts` entries.
         *slot_null = unsafe { *isnull.add(i) } || !member;
     }
     let _ = crate::f2::leaf_fast::free_bitmap(bms);
@@ -203,8 +176,6 @@ fn identity_of_vals_rs(
     )?;
     Ok(h)
 }
-
-/// Forms replica identity key tuple from either a slot (`from_slot = true`) or `HeapTuple`.
 pub fn identity_tuple_rs(
     rel: *mut sift_abi::HostRel,
     src: *mut c_void,
@@ -238,18 +209,13 @@ pub fn identity_tuple_rs(
     let h = identity_of_vals_rs(rel, vals.as_mut_ptr(), isnull.as_mut_ptr())?;
     Ok((h, !h.is_null()))
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_slot_old_key` (called by `table_f2_dml_pg.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_slot_old_key(
     rel: *mut sift_abi::HostRel,
     old: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: forms replica identity key tuple inside `SiftFfiFrame`.
     unsafe { tbl_pg_ptr(rel, || Ok(identity_tuple_rs(rel, old, true)?.0)) }
 }
-
-/// Rust helper for `sift_tbl_detoast_slot_tuple`.
 pub fn detoast_slot_tuple_rs(
     rel: *mut sift_abi::HostRel,
     slot: *mut sift_abi::HostSlot,
@@ -269,15 +235,12 @@ pub fn detoast_slot_tuple_rs(
     let a = res?;
     Ok((a.tuple, a.ok))
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_detoast_slot_tuple` (called by `table_f2_dml_pg.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
     rel: *mut sift_abi::HostRel,
     slot: *mut sift_abi::HostSlot,
     should_free: *mut bool,
 ) -> *mut c_void {
-    // SAFETY: detoasts slot tuple inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_ptr(rel, || {
             let (mtup, sf) = detoast_slot_tuple_rs(rel, slot)?;
@@ -286,10 +249,7 @@ pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
         })
     }
 }
-
-/// Direct Rust implementation behind `PG_FUNCTION_INFO_V1(sift_table_paths_trg)`.
 pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallInfo) -> *mut c_void {
-    // SAFETY: extracts trigger OIDs via leaf op and notifies path change in Rust.
     unsafe {
         let mut old_id: u32 = INVALID_OID;
         let mut new_id: u32 = INVALID_OID;
@@ -305,7 +265,6 @@ pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut sift_abi::HostCallIn
         ret
     }
 }
-
 pub unsafe extern "C" fn sift_tblref_in_rs(
     input: *const c_char,
     context: *mut c_void,
@@ -323,7 +282,6 @@ pub unsafe extern "C" fn sift_tblref_in_rs(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_table_option_values_trg_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> *mut c_void {
@@ -343,7 +301,6 @@ pub unsafe extern "C" fn sift_table_option_values_trg_rs(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -377,12 +334,10 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
         });
     }
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl12C([*const core::ffi::c_void; 6]);
 unsafe impl Sync for SiftFnTbl12C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_12_am_leaf: SiftFnTbl12C = SiftFnTbl12C([
     sift_rs_tbl_slot_values as *const core::ffi::c_void,

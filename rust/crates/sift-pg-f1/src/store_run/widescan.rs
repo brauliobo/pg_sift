@@ -1,18 +1,3 @@
-//! Live C-ABI cutover for `src/col/f1/widescan.c`.
-
-use crate::common::host_out;
-use core::ffi::c_int;
-use core::ptr;
-use sift_abi::col::{
-    SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC,
-};
-use sift_col_api::format::SIFT_COL_MAX_LANES;
-use sift_pg_base::host_result;
-
-use sift_abi::HostMemCtx;
-use sift_f1_col::wide_num::wide_zone_keeps;
-use sift_host::SiftError;
-
 use crate::abi::ws::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
@@ -25,16 +10,24 @@ use crate::abi::ws::{
     shape_test_try, sift_col_sel_count, sift_rs_col_filter, sift_rs_col_filter_lane,
     sift_rs_col_read, sift_rs_col_sel_alloc, sift_rs_col_zone,
 };
-use crate::common::invariant_err;
-use crate::common::pg_alloc_aligned as pg_alloc;
+use crate::common::host_out;
+use crate::common::{invariant_err, pg_alloc_aligned as pg_alloc};
 use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::col::{
+    SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC,
+};
+use sift_col_api::format::SIFT_COL_MAX_LANES;
+use sift_f1_col::wide_num::wide_zone_keeps;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const NC_FINITE: c_int = 0;
 const NC_NAN: c_int = 1;
-
 const SPECIAL_VERDICT: [[c_int; 6]; 3] = [
     [
         SIFT_COLW_NAN,
@@ -61,65 +54,46 @@ const SPECIAL_VERDICT: [[c_int; 6]; 3] = [
         SIFT_COLW_NONNULL,
     ],
 ];
-
 #[inline]
 unsafe fn is_wide_int(d: *const SiftColDef) -> bool {
-    // SAFETY: `d` is a valid `SiftColDef` pointer.
     unsafe { def_is_wide(d) && (*d).store == SIFT_COLS_INT }
 }
-
 #[inline]
 fn is_numeric_wide(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_NUMERIC && d.store == SIFT_COLS_INT && d.lanes == 2
 }
-
-/// Direct infallible C-ABI export of `sift_colw_is_wide_pred`.
-///
-/// # Safety
-/// `d` and `p` must be valid pointers.
 pub unsafe extern "C" fn sift_colw_is_wide_pred(
     d: *const SiftColDef,
     p: *const SiftColPredC,
 ) -> bool {
-    // SAFETY: `d` and `p` are valid pointers.
     unsafe { ((*p).op as u32) == SIFT_COL_CMP_SHAPE || is_wide_int(d) }
 }
-
 #[inline]
 unsafe fn bits_or(dst: *mut u64, src: *const u64, nwords: usize) {
     for w in 0..nwords {
-        // SAFETY: `dst` and `src` hold `nwords` words.
         unsafe { *dst.add(w) |= *src.add(w) };
     }
 }
-
 fn sel_copy_impl(unit: &SiftColUnitC, base: &SiftColSelC) -> Result<*mut SiftColSelC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = pg_alloc(ptr::null_mut(), size_of::<SiftColSelC>(), 8, false)? as *mut SiftColSelC;
         host_result!(sift_rs_col_sel_alloc(unit.src.cast(), base.n, s))?;
-
         ptr::copy_nonoverlapping(base.bits, (*s).bits, base.nwords as usize);
         (*s).count = base.count;
-
         Ok(s)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_colw_sel_copy(
     unit: *const SiftColUnitC,
     base: *const SiftColSelC,
     out: *mut *mut SiftColSelC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let s = unsafe { sel_copy_impl(&*(unit), &*base)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = s };
-    Ok(())
+    unsafe {
+        let s = sel_copy_impl(&*(unit), &*base)?;
+        *out = s;
+        Ok(())
+    }
 }
-
 unsafe fn lane_filter(
     unit: *const SiftColUnitC,
     leaf: c_int,
@@ -127,35 +101,34 @@ unsafe fn lane_filter(
     key: i64,
     sel: *mut SiftColSelC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `sel` is valid.
-    if unsafe { (*sel).count } == 0 {
-        return Ok(());
+    unsafe {
+        if (*sel).count == 0 {
+            return Ok(());
+        }
+        let v = SiftColValueC {
+            v: key as usize,
+            len: 0,
+            lo: 0,
+            isnull: false,
+            overflow: false,
+            xp: ptr::null(),
+            xplen: 0,
+            tag: 0,
+        };
+        let p = SiftColPredC {
+            col: leaf,
+            op,
+            nvals: 1,
+            vals: &v,
+            collid: 0,
+            exc_pass: false,
+        };
+        host_out(false, |output, err| {
+            sift_rs_col_filter_lane(unit, &p, sel, output, err)
+        })?;
+        Ok(())
     }
-    let v = SiftColValueC {
-        v: key as usize,
-        len: 0,
-        lo: 0,
-        isnull: false,
-        overflow: false,
-        xp: ptr::null(),
-        xplen: 0,
-        tag: 0,
-    };
-    let p = SiftColPredC {
-        col: leaf,
-        op,
-        nvals: 1,
-        vals: &v,
-        collid: 0,
-        exc_pass: false,
-    };
-    // SAFETY: `unit`, `p`, `sel` are valid.
-    host_out(false, |output, err| unsafe {
-        sift_rs_col_filter_lane(unit, &p, sel, output, err)
-    })?;
-    Ok(())
 }
-
 unsafe fn pair_cmp(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -164,7 +137,6 @@ unsafe fn pair_cmp(
     lo: i64,
     base: &SiftColSelC,
 ) -> Result<*mut SiftColSelC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = sel_copy_impl(&*(unit), base)?;
         let strict = if (op as u32) == SIFT_COL_CMP_GE {
@@ -174,38 +146,30 @@ unsafe fn pair_cmp(
         } else {
             op
         };
-
         lane_filter(unit, col, SIFT_COL_CMP_EQ as c_int, hi, b)?;
         lane_filter(unit, col + 1, op, lo, b)?;
-
         if (op as u32) == SIFT_COL_CMP_EQ {
             return Ok(b);
         }
         let a = sel_copy_impl(&*(unit), base)?;
-
         lane_filter(unit, col, strict, hi, a)?;
         bits_or((*a).bits, (*b).bits, (*a).nwords as usize);
         sift_col_sel_count(a);
-
         Ok(a)
     }
 }
-
 unsafe fn sel_assign(dst: *mut SiftColSelC, src: &SiftColSelC) {
-    // SAFETY: `dst` and `src` have the same `nwords`.
     unsafe {
         ptr::copy_nonoverlapping(src.bits, (*dst).bits, (*dst).nwords as usize);
         sift_col_sel_count(dst);
     }
 }
-
 unsafe fn colw_ovf_rows_impl(
     unit: *const SiftColUnitC,
     col: c_int,
     sel: &SiftColSelC,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(out, 0, sel.nwords as usize);
         let mut z: SiftColZoneC = core::mem::zeroed();
@@ -223,25 +187,19 @@ unsafe fn colw_ovf_rows_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_colw_ovf_rows(
     unit: *const SiftColUnitC,
     col: c_int,
     sel: *const SiftColSelC,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { colw_ovf_rows_impl(unit, col, &*sel, out) }
 }
-
 unsafe fn colw_apply(
     unit: *const SiftColUnitC,
     t: &SiftColWTestC,
     sel: *mut SiftColSelC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let col = t.pred.col;
         let numw = is_numeric_wide(&*crate::scan::source::ops::sift_col_def(
@@ -266,7 +224,6 @@ unsafe fn colw_apply(
             SIFT_COLW_NONE => {
                 ptr::write_bytes((*sel).bits, 0, nw);
                 (*sel).count = 0;
-
                 return Ok(false);
             }
             SIFT_COLW_ALL => {
@@ -299,13 +256,11 @@ unsafe fn colw_apply(
         Ok(sift_col_sel_count(sel) > 0)
     }
 }
-
 unsafe fn colw_filter_impl(
     unit: *const SiftColUnitC,
     p: &SiftColPredC,
     sel: *mut SiftColSelC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let col = p.col;
         let r: *mut SiftColSelC = match p.op as u32 {
@@ -364,45 +319,32 @@ unsafe fn colw_filter_impl(
                 )));
             }
         };
-
         sel_assign(sel, &*(r));
         Ok((*sel).count > 0)
     }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_colw_filter(
     unit: *const SiftColUnitC,
     p: *const SiftColPredC,
     sel: *mut SiftColSelC,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
     let r = unsafe { colw_filter_impl(unit, &*p, sel)? };
     *out = r;
     Ok(())
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_colw_prune(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     p: *const SiftColPredC,
     keep: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { colw_prune_impl(seg, &*p, keep) }
 }
-
 unsafe fn colw_prune_impl(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     p: &SiftColPredC,
     keep: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (p.op as u32) == SIFT_COL_CMP_NE || (p.op as u32) == SIFT_COL_CMP_NOTIN {
             return Ok(());
@@ -422,7 +364,6 @@ unsafe fn colw_prune_impl(
         if (p.op as u32) == SIFT_COL_CMP_SHAPE {
             let mut alt = [ptr::null::<SiftColPredC>(); 2];
             let mut npred: [c_int; 2] = [0; 2];
-
             let wt = { (*p.vals).v as *const SiftColWTestC };
             let nalt: c_int = host_out(0, |nalt, eb| {
                 colw_alts_try(wt, alt.as_mut_ptr(), npred.as_mut_ptr(), nalt, eb)
@@ -481,29 +422,22 @@ unsafe fn colw_prune_impl(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_col_read_lanes(
     unit: *const SiftColUnitC,
     col: c_int,
     sel: *const SiftColSelC,
     vecs: *mut SiftColVecC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `unit` and `unit.src` are valid.
-    let d = unsafe { &*crate::scan::source::ops::sift_col_def((*unit).src.cast(), col) };
-    let nlanes = usize::from(d.lanes).max(1);
-    for k in 0..nlanes {
-        // SAFETY: `vecs` holds `nlanes` entries.
-        unsafe { host_result!(sift_rs_col_read(unit, col + (k as c_int), sel, vecs.add(k))) }?;
+    unsafe {
+        let d = &*crate::scan::source::ops::sift_col_def((*unit).src.cast(), col);
+        let nlanes = usize::from(d.lanes).max(1);
+        for k in 0..nlanes {
+            (host_result!(sift_rs_col_read(unit, col + (k as c_int), sel, vecs.add(k))))?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 fn exact_key(def: &SiftColDef, d: usize, v: &mut SiftColValueC) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *v = core::mem::zeroed();
         if def_is_image(def) {
@@ -524,8 +458,7 @@ fn exact_key(def: &SiftColDef, d: usize, v: &mut SiftColValueC) -> Result<bool, 
             return Ok(true);
         }
         if def.store == SIFT_COLS_STR {
-            let mut len = 0u32;
-            let mut dscale = 0i32;
+            let (mut len, mut dscale) = (0u32, 0i32);
             let img = numeric_image_try(d, &mut len, &mut dscale)?;
             v.v = img as usize;
             v.len = len;
@@ -547,7 +480,6 @@ fn exact_key(def: &SiftColDef, d: usize, v: &mut SiftColValueC) -> Result<bool, 
         Ok(u_st == 0 && d_hi == u_hi && d_lo == u_lo)
     }
 }
-
 fn set_test_pred(
     t: &mut SiftColWTestC,
     def: &SiftColDef,
@@ -567,7 +499,6 @@ fn set_test_pred(
     };
     t.nan_passes = nan_passes;
 }
-
 unsafe fn numeric_cmp_test(
     t: &mut SiftColWTestC,
     def: &SiftColDef,
@@ -575,7 +506,6 @@ unsafe fn numeric_cmp_test(
     d: usize,
     mcxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cls = num_class_try(d)?;
         let v = pg_alloc(mcxt, size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
@@ -590,7 +520,6 @@ unsafe fn numeric_cmp_test(
         if op == 0 || op == 1 {
             (*v).v = fl_hi as usize;
             (*v).lo = fl_lo;
-
             if sf == 0 && sc == 0 && fl_hi == ce_hi && fl_lo == ce_lo {
                 set_test_pred(t, def, (SIFT_COL_CMP_EQ as c_int) + op, 1, v, op == 1);
             } else {
@@ -623,13 +552,11 @@ unsafe fn numeric_cmp_test(
                 (*v).v = fl_hi as usize;
                 (*v).lo = fl_lo;
             }
-
             set_test_pred(t, def, (SIFT_COL_CMP_EQ as c_int) + op, 1, v, op >= 4);
         }
         Ok(())
     }
 }
-
 unsafe fn list_test(
     t: &mut SiftColWTestC,
     def: &SiftColDef,
@@ -639,7 +566,6 @@ unsafe fn list_test(
     isnull: *const bool,
     mcxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cap = (nvals.max(1)) as usize;
         let keys = pg_alloc(mcxt, cap * size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
@@ -696,11 +622,6 @@ unsafe fn list_test(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_colw_test(
     def: *const SiftColDef,
     typid: u32,
@@ -711,7 +632,6 @@ pub unsafe fn sift_rs_colw_test(
     mcxt: *mut HostMemCtx,
     t: *mut SiftColWTestC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let def_ref = &*def;
         ptr::write_bytes(t, 0, 1);

@@ -1,59 +1,40 @@
-//! Direct Rust implementations replacing `src/host_pg/agg_exec_pipe.c`:
-//! `sift_agg_key_expr_{new,reset}`, `sift_agg_key_takes_nan`, `sift_agg_pipe_new`,
-//! `sift_agg_pipe_clone`, `sift_agg_pipe_semi`, `sift_agg_pipe_eval_expr`,
-//! `sift_agg_pipe_run`, `sift_agg_pipe_unmatched`, `sift_agg_pipe_finish`,
-//! plus `pg_check_filter_raises_rs` and `pg_reach_groups_rs` called by `pipe_ffi`.
-
+use super::direct;
 use crate::abi::handles::sift_cb_pipe_invoke_sink;
-use crate::host::sift_agg_result_vec_type;
-use crate::host::sift_agg_type_native;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::agg::{SVEC_DATUM, SVEC_I64};
-use sift_abi::pg::NUMERICOID;
-use sift_agg_vexpr::pipe::PIPE_MAX_DIMS;
-use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
-use sift_agg_vexpr::pipe::compute_resid_below;
-use sift_agg_vexpr::pipe::compute_slot_layout;
-use sift_agg_vexpr::pipe::mask_any_active;
-use sift_agg_vexpr::pipe::pay_vec_type;
-use sift_agg_vexpr::pipe::semi_pass_dim;
-use sift_host::SiftError;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::abi::pg_leaves::check_interrupts;
 use crate::abi::spec::{
     CSiftAggPipe, CSiftAggPipeBatch, CSiftAggPipeGate, CSiftAggSpec, SIFT_STAR_MAX_DIMS,
     SIFT_STAR_MAX_KEYS,
 };
 use crate::abi::vec::CSiftBatchSel;
+use crate::common::{pg_alloc_in, pg_base_type, pg_list_len, pg_list_nth, pg_run_void};
 use crate::filter::eval::{sift_clause_eval, sift_clause_pred_reach};
 use crate::host::sift_rs_pipe_run_pure;
 use crate::host::{pipe_is_pure, sift_agg_vec_fclause};
 use crate::host::{pipe_run_host, pipe_run_host_finish, pipe_run_host_unmatched};
+use crate::host::{sift_agg_result_vec_type, sift_agg_type_native};
 use crate::host::{sift_series_expand, sift_series_in};
+use crate::pg::externs::sift_host_pg_mcxt_delete;
 use crate::pipe::payload::sift_agg_pipe_pairs_of;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::join_series::CSiftSeriesIn;
 use crate::shared::plan::node_pipe::CPipePgArgs;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SVEC_DATUM, SVEC_I64};
+use sift_abi::pg::NUMERICOID;
+use sift_agg_vexpr::pipe::{
+    PIPE_MAX_DIMS, PIPE_SERIES_DIM, compute_resid_below, compute_slot_layout, mask_any_active,
+    pay_vec_type, semi_pass_dim,
+};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_planner::join::exec::CSiftSeriesCursor;
-
-use super::direct;
-use crate::common::{pg_alloc_in, pg_base_type, pg_list_len, pg_list_nth, pg_run_void};
-use crate::pg::externs::sift_host_pg_mcxt_delete;
-
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const SIFT_AGG_JOINED_DIM: usize = SIFT_STAR_MAX_DIMS;
 use crate::abi::spec::SIFT_AGG_MAX_FCOLS;
-
 #[repr(transparent)]
 struct SyncGate(CSiftAggPipeGate);
-
-// SAFETY: `NO_GATE` is immutable and all pointers inside it are null.
 unsafe impl Sync for SyncGate {}
-
-/// Immutable default gate (all null/false), matching `static const SiftAggPipeGate no_gate = {0}`.
 static NO_GATE: SyncGate = SyncGate(CSiftAggPipeGate {
     reach: ptr::null(),
     reach_arg: ptr::null_mut(),
@@ -72,23 +53,15 @@ static NO_GATE: SyncGate = SyncGate(CSiftAggPipeGate {
     joined_off: ptr::null(),
     derive_on: ptr::null(),
 });
-
 #[repr(C)]
 struct PipeSeriesCur {
     r#in: CSiftSeriesIn,
     cur: CSiftSeriesCursor,
     nb: *mut CSiftAggPipeBatch,
 }
-
 const _: () = assert!(core::mem::size_of::<PipeSeriesCur>() <= 16 * 8);
-
-/// Direct Rust handler replacing C `sift_agg_pipe_pg_host` for `the planner's pipe host`.
-///
-/// # Safety
-/// `a` and `a.pipe` must be valid.
 pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftError> {
     let p = a.pipe.cast::<CSiftAggPipe>();
-    // SAFETY: `p` is a valid `CSiftAggPipe`.
     unsafe {
         match op {
             1 => {
@@ -178,26 +151,21 @@ pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftEr
         }
     }
 }
-
 #[inline]
 unsafe fn spec_nvec(spec: &CSiftAggSpec) -> usize {
     let mut n = 2 * spec.naggs.max(0) as usize;
     let naggs = spec.naggs.max(0) as usize;
     for i in 0..naggs {
-        // SAFETY: `spec.agg` covers `naggs` entries.
         n += unsafe { (*spec.agg.add(i)).nxcols.max(0) as usize };
     }
     n + spec.nfcols.max(0) as usize
 }
-
 #[inline]
 fn spec_fvec(spec: &CSiftAggSpec) -> usize {
     unsafe { spec_nvec(spec) - spec.nfcols.max(0) as usize }
 }
-
 #[inline]
 pub unsafe fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = &*p.spec;
         let nkeys = sp.nkeys.max(0) as usize;
@@ -215,13 +183,7 @@ pub unsafe fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
         }
     }
 }
-
-/// Pure compute-thread sink call (`sift_agg_pipe_call_sink`), invoked directly by `pipe_ffi`.
-///
-/// # Safety
-/// `p` and `b` must be valid.
 pub unsafe fn pipe_call_sink_rs(p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch) {
-    // SAFETY: `p` and `b` are valid; `p.sink` is a pure C callback.
     unsafe {
         let pr = &mut *p;
         let br = &mut *b;
@@ -230,7 +192,6 @@ pub unsafe fn pipe_call_sink_rs(p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch)
         pr.rows_out += u64::from((*br.bs).n_active);
     }
 }
-
 fn init_null_joined_vec(
     p: &CSiftAggPipe,
     b: &mut CSiftAggPipeBatch,
@@ -238,39 +199,34 @@ fn init_null_joined_vec(
     j: usize,
     s: usize,
 ) -> Result<(), SiftError> {
-    let restype = unsafe { direct::key_expr_restype(*p.joined.add(j)) };
-    // SAFETY: `b.valid` and `b.vec` are allocated for `p.nslots`.
     unsafe {
-        let valid_ptr = b.valid.add(s * VEC_WORDS);
-        ptr::write_bytes(valid_ptr, 0, VEC_WORDS);
-        *b.vec.add(s) = CSiftVec {
-            data: (*b.data.add(s)).cast::<c_void>(),
-            valid: valid_ptr,
-            nan: ptr::null_mut(),
-            sel: ptr::null_mut(),
-            dict: ptr::null(),
-            len: bs.n_raw,
-            dense: true,
-            all_valid: false,
-            r#type: *p.r#type.add(s),
-            scale: 0,
-            typid: restype,
-            typlen: *p.typlen.add(s),
-            typbyval: *p.typbyval.add(s),
-        };
+        let restype = direct::key_expr_restype(*p.joined.add(j));
+        {
+            let valid_ptr = b.valid.add(s * VEC_WORDS);
+            ptr::write_bytes(valid_ptr, 0, VEC_WORDS);
+            *b.vec.add(s) = CSiftVec {
+                data: (*b.data.add(s)).cast::<c_void>(),
+                valid: valid_ptr,
+                nan: ptr::null_mut(),
+                sel: ptr::null_mut(),
+                dict: ptr::null(),
+                len: bs.n_raw,
+                dense: true,
+                all_valid: false,
+                r#type: *p.r#type.add(s),
+                scale: 0,
+                typid: restype,
+                typlen: *p.typlen.add(s),
+                typbyval: *p.typbyval.add(s),
+            };
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Checks FILTER clause raising expressions on active rows (`pg_check_filter_raises`).
-///
-/// # Safety
-/// `p` and `b` must be valid.
 pub unsafe fn pg_check_filter_raises_rs(
     p: *mut CSiftAggPipe,
     b: *mut CSiftAggPipeBatch,
 ) -> Result<(), SiftError> {
-    // SAFETY: `p`, `p.spec`, `p.gate`, `b`, and `b.bs` are valid.
     unsafe {
         let pr = &mut *p;
         let br = &mut *b;
@@ -279,7 +235,6 @@ pub unsafe fn pg_check_filter_raises_rs(
             return Ok(());
         }
         let clauses = direct::clause_bind_all(p)?;
-
         if clauses.is_null() {
             return Ok(());
         }
@@ -350,23 +305,15 @@ pub unsafe fn pg_check_filter_raises_rs(
         Ok(())
     }
 }
-
-/// Evaluates joined expressions (rowwise or batchwise) and dispatches to reach/sink/group
-/// (`pg_reach_groups`).
-///
-/// # Safety
-/// `p` and `b` must be valid.
 pub unsafe fn pg_reach_groups_rs(
     p: *mut CSiftAggPipe,
     b: *mut CSiftAggPipeBatch,
     rowwise: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `p`, `b`, and `b.bs` are valid.
     unsafe {
         let pr = &mut *p;
         let br = &mut *b;
-        let bs = &*br.bs;
-        let gate = &*pr.gate;
+        let (bs, gate) = (&*br.bs, &*pr.gate);
         let njoined = pr.njoined.max(0) as usize;
         let jbase = pr.pay_slot[SIFT_AGG_JOINED_DIM] as usize;
         if rowwise {
@@ -427,11 +374,6 @@ pub unsafe fn pg_reach_groups_rs(
         Ok(())
     }
 }
-
-/// Compiles a join key expression (`sift_agg_key_expr_new`).
-///
-/// # Safety
-/// `cx`, `x`, and `e` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_key_expr_new(
     cx: *mut c_void,
@@ -440,51 +382,34 @@ pub unsafe extern "C" fn sift_agg_key_expr_new(
     e: *mut c_void,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         out = direct::key_expr_new(cx, ps, x.cast(), e)?;
         Ok(())
     });
     out
 }
-
-/// Resets cached state of a join key expression (`sift_agg_key_expr_reset`).
-///
-/// # Safety
-/// `ke` must be null or valid.
 pub unsafe fn sift_agg_key_expr_reset(ke: *mut c_void) {
     if ke.is_null() {
         return;
     }
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe { direct::key_expr_reset(ke) });
 }
-
-/// Returns whether group key `i` accepts NaN (`sift_agg_key_takes_nan`).
-///
-/// # Safety
-/// `spec` must be valid and `i < spec.nkeys`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_key_takes_nan(spec: *const CSiftAggSpec, i: c_int) -> bool {
-    // SAFETY: `spec` is valid.
-    let sp = unsafe { &*spec };
-    if sp.rows {
-        return true;
+    unsafe {
+        let sp = &*spec;
+        if sp.rows {
+            return true;
+        }
+        let typid = (*sp.key.add(i as usize)).typid;
+        let mut base = 0u32;
+        pg_run_void(|| {
+            base = pg_base_type(typid)?;
+            Ok(())
+        });
+        base == NUMERICOID
     }
-    let typid = unsafe { (*sp.key.add(i as usize)).typid };
-    let mut base = 0u32;
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| {
-        base = pg_base_type(typid)?;
-        Ok(())
-    });
-    base == NUMERICOID
 }
-
-/// Allocates and initializes a `CSiftAggPipe` (`sift_agg_pipe_new` inner).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn pipe_new_inner(
     cx: *mut c_void,
     spec: *const CSiftAggSpec,
@@ -493,7 +418,6 @@ pub unsafe fn pipe_new_inner(
     nfact: c_int,
     ftype: *const u32,
 ) -> Result<*mut CSiftAggPipe, SiftError> {
-    // SAFETY: allocates all arrays in `cx` via `sift_host_alloc` (`SIFT_HOST_TRY`).
     unsafe {
         let p = pg_alloc_in::<CSiftAggPipe>(cx, 1, 0, true)?;
         let pr = &mut *p;
@@ -532,7 +456,6 @@ pub unsafe fn pipe_new_inner(
         pr.pay_slot = layout.pay_slot;
         pr.nslots = layout.nslots;
         let stop_dim = layout.stop_dim.max(0) as usize;
-
         let nslots = pr.nslots.max(1) as usize;
         pr.r#type = pg_alloc_in::<u32>(cx, nslots, 0, false)?;
         pr.typlen = pg_alloc_in::<i16>(cx, nslots, 0, true)?;
@@ -580,7 +503,6 @@ pub unsafe fn pipe_new_inner(
             };
             *pr.joined.add(j) = ke;
             let restype = direct::key_expr_restype(ke);
-
             let vt = if sift_agg_type_native(restype) {
                 sift_agg_result_vec_type(restype)
             } else {
@@ -599,10 +521,8 @@ pub unsafe fn pipe_new_inner(
         pr.arg_slot = pg_alloc_in::<c_int>(cx, nvec, 0, false)?;
         pr.keyvec = pg_alloc_in::<*mut CSiftVec>(cx, nkeys, 0, false)?;
         pr.argvec = pg_alloc_in::<*mut CSiftVec>(cx, nvec, 0, false)?;
-
         let resid = direct::resid_new(cx, x)?;
         pr.resid = resid;
-
         if !x.is_null() && !(*x).resid.is_null() && stop_dim > 0 {
             let nc = pg_list_len((*x).resid.cast())?;
             let mut cdims = vec![0i32; nc];
@@ -633,11 +553,6 @@ pub unsafe fn pipe_new_inner(
         Ok(p)
     }
 }
-
-/// Allocates and initializes a `SiftAggPipe` (`sift_agg_pipe_new`).
-///
-/// # Safety
-/// All pointers must satisfy `agg/pipe.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_new(
     cx: *mut c_void,
@@ -648,18 +563,12 @@ pub unsafe extern "C" fn sift_agg_pipe_new(
     ftype: *const u32,
 ) -> *mut CSiftAggPipe {
     let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         out = pipe_new_inner(cx, spec, group, rows, nfact, ftype)?;
         Ok(())
     });
     out
 }
-
-/// Clones `p` for parallel compute-thread execution (`sift_agg_pipe_clone`).
-///
-/// # Safety
-/// `cx`, `p`, and `sink` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_clone(
     cx: *mut c_void,
@@ -668,7 +577,6 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
     sink_arg: *mut c_void,
 ) -> *mut CSiftAggPipe {
     let mut out = ptr::null_mut();
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let pr = &*p;
         let c = pipe_new_inner(
@@ -701,13 +609,7 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
     });
     out
 }
-
-/// Enables semi-join deduplication on `slot` (`sift_agg_pipe_semi`).
-///
-/// # Safety
-/// `p` must be valid.
 pub unsafe extern "C" fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let pr = &mut *p;
         let sp = &*pr.spec;
@@ -724,21 +626,14 @@ pub unsafe extern "C" fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
         Ok(())
     });
 }
-
-/// Evaluates a late expression `e` against batch `b` in a temporary context (`sift_agg_pipe_eval_expr`).
-///
-/// # Safety
-/// `p`, `b`, and `e` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_eval_expr(
     p: *mut CSiftAggPipe,
     b: *mut CSiftAggPipeBatch,
     e: *mut c_void,
 ) {
-    // SAFETY: runs under `pg_rs_call`; deletes `tmp` context on both Ok and Err.
     pg_run_void(|| unsafe {
         let tmp = direct::tmp_mcxt_new()?;
-
         let eval_res = (|| {
             let ke = direct::key_expr_new(tmp.cast(), ptr::null_mut(), (*(*p).spec).ext, e)?;
             direct::key_expr_derive(p, ke, b, (*b).bs).map(|_| ())
@@ -748,66 +643,44 @@ pub unsafe extern "C" fn sift_agg_pipe_eval_expr(
         del_res
     });
 }
-
-/// Runs one fact batch through `pipe` (returns `Result` for internal Rust callers).
-///
-/// # Safety
-/// `p`, `fact`, and `bs` must be valid.
 pub unsafe fn pipe_run_inner(
     p: *mut CSiftAggPipe,
     fact: *const *mut CSiftVec,
     bs: *mut CSiftBatchSel,
 ) -> Result<(), SiftError> {
-    // SAFETY: `p` is valid.
-    let pure = unsafe { pipe_is_pure(&*p, (&raw const NO_GATE.0).cast::<c_void>()) };
-    if pure {
-        // SAFETY: pure compute path touches zero PG APIs.
-        unsafe { sift_rs_pipe_run_pure(p, fact.cast::<c_void>(), bs.cast::<c_void>()) };
-        Ok(())
-    } else {
-        pipe_run_host(p, fact as usize, bs as usize)
+    unsafe {
+        let pure = pipe_is_pure(&*p, (&raw const NO_GATE.0).cast::<c_void>());
+        if pure {
+            sift_rs_pipe_run_pure(p, fact.cast::<c_void>(), bs.cast::<c_void>());
+            Ok(())
+        } else {
+            pipe_run_host(p, fact as usize, bs as usize)
+        }
     }
 }
-
-/// Runs one fact batch through `p` (`sift_agg_pipe_run`).
-///
-/// # Safety
-/// `p`, `fact`, and `bs` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_run(
     p: *mut CSiftAggPipe,
     fact: *const *mut CSiftVec,
     bs: *mut CSiftBatchSel,
 ) {
-    // SAFETY: fast path for pure compute-thread pipes (ZERO `pg_rs_call` / `SiftFfiFrame`!).
-    if unsafe { pipe_is_pure(&*p, (&raw const NO_GATE.0).cast::<c_void>()) } {
-        unsafe { sift_rs_pipe_run_pure(p, fact.cast::<c_void>(), bs.cast::<c_void>()) };
-        return;
+    unsafe {
+        if pipe_is_pure(&*p, (&raw const NO_GATE.0).cast::<c_void>()) {
+            sift_rs_pipe_run_pure(p, fact.cast::<c_void>(), bs.cast::<c_void>());
+            return;
+        }
+        pg_run_void(|| pipe_run_host(p, fact as usize, bs as usize));
     }
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| pipe_run_host(p, fact as usize, bs as usize));
 }
-
-/// Emits unmatched rows of right/full dimension `d` (`sift_agg_pipe_unmatched`).
-///
-/// # Safety
-/// `p` and `dim` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_unmatched(
     p: *mut CSiftAggPipe,
     d: c_int,
     dim: *const c_void,
 ) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| pipe_run_host_unmatched(p, d.max(0) as usize, dim as usize));
 }
-
-/// Finalizes the pipeline (`sift_agg_pipe_finish`).
-///
-/// # Safety
-/// `p` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_finish(p: *mut CSiftAggPipe) {
-    // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| pipe_run_host_finish(p));
 }

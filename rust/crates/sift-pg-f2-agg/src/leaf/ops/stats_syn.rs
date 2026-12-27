@@ -1,28 +1,19 @@
-//! Rust leaf wrappers & migrated orchestration for `colstat`, `synopsis`, `card_shm`, `preagg_patch`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
-use sift_abi::agg::SIFT_CELL_INT;
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::patch::{CPatchCheckView, CRepatchView};
 use crate::stats::card_shm::{CCardShmKey, CCardShmViewExport, CCardShmViewImport};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::SIFT_CELL_INT;
+use sift_abi::ffi::CRelFileLocator;
 use sift_abi::ffi::CSiftCardZone;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
-
-use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
-
-// ---- card_shm ----
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_switch};
 pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
     rel: *mut HostRel,
     bytes: usize,
@@ -38,7 +29,6 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
     *failed_out = a.flag0;
     a.arg0
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     rel: *mut HostRel,
@@ -88,7 +78,6 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     *fblk = an.oid0;
     *tparts = an.oid1;
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     rel: *mut HostRel,
@@ -161,21 +150,21 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
         col_zones: rd.arg6.cast(),
     };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
     card_cx: *mut sift_abi::HostMemCtx,
     n_sample: u32,
     src: *const CSiftCardZone,
     err: *mut SiftErrBuf,
 ) -> *const CSiftCardZone {
-    let bytes = (n_sample as usize) * size_of::<CSiftCardZone>();
-    let cz = unsafe { pg_mcxt_alloc(card_cx, bytes, 0, false, err) };
-    if !cz.is_null() && bytes > 0 {
-        unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), cz.cast::<u8>(), bytes) };
+    unsafe {
+        let bytes = (n_sample as usize) * size_of::<CSiftCardZone>();
+        let cz = pg_mcxt_alloc(card_cx, bytes, 0, false, err);
+        if !cz.is_null() && bytes > 0 {
+            ptr::copy_nonoverlapping(src.cast::<u8>(), cz.cast::<u8>(), bytes);
+        }
+        cz.cast()
     }
-    cz.cast()
 }
-
 pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(
     fv: *const c_void,
     out: &mut CCardShmViewExport,
@@ -205,9 +194,6 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(
         o.col_zones = rd.arg6.cast();
     }
 }
-
-// ---- preagg_patch (migrated loops from f2_agg_pg_f2e_stats.c) ----
-
 pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
     pa: *const c_void,
     pb: *const c_void,
@@ -222,7 +208,6 @@ pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
     *idx_out = a.index3;
     *jleaf_out = a.index1;
 }
-
 pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     pa: *const c_void,
     pb: *const c_void,
@@ -234,7 +219,6 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     let a1 = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query() };
     let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };
     let oa = unsafe { leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query() };
-
     let sp = unsafe { &*a0.arg0.cast::<CSiftAggSpec>() };
     let first: *const c_int = a2.arg9.cast();
     let fcol_dim: *const c_int = a1.arg7.cast();
@@ -283,7 +267,6 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_repatch_view(
     pa: *const c_void,
     pb: *const c_void,
@@ -303,7 +286,6 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_view(
         patch_attno: oa.arg4.cast(),
     };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
     o: *const CSiftF2GranOffer,
@@ -315,7 +297,6 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
     isnull: *mut bool,
     n_out: &mut u16,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query();
         let mut it: CSiftColDeltaPatchIter = core::mem::zeroed();
@@ -345,18 +326,15 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
                 *n_out = n;
                 return false;
             }
-
             *rows.add(usize::from(n)) = p.row_ordinal;
             *values.add(usize::from(n)) = p.val_bits as i64;
             *isnull.add(usize::from(n)) = is_nl;
-
             n += 1;
         }
         *n_out = n;
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
     cd: *const CSiftPreaggCubeDesc,

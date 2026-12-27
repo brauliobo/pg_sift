@@ -1,17 +1,11 @@
-//! Direct C-ABI entrypoints & internal helpers replacing `src/col/f2/compact/hybrid_dict.c` (234 C LOC).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
+use crate::f2::consts::SEC_DICTS;
+pub use crate::f2::consts::SIFT_DICT_KIND_STR;
+pub(crate) use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD};
 use crate::f2::storage::abi::base::{
     CColIn, CGranuleDesc, CPartDict, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt,
     sift_f2d_part_section,
 };
+use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart};
 use crate::f2::storage::common::{corrupt_err, pg_rs_call_out};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -24,20 +18,13 @@ use crate::f2::storage::compact::hybrid::splice::sift_rs_hyb_encode_col_dcodes;
 use crate::f2::storage::granule::dec::exports::sift_chunk_close;
 use crate::f2::storage::part::base::api::sift_part_read_section_bytes;
 use crate::host::sift_colz_zstd_create_cdict;
-
-use crate::storage::compact::runner::pg_try::pg_try;
-use crate::storage::compact::runner::pg_try::pg_try_void;
-use crate::storage::compact::runner::pg_try::run_pg_call_out;
-
-use crate::f2::consts::SEC_DICTS;
-
-pub use crate::f2::consts::SIFT_DICT_KIND_STR;
-
-pub(crate) use crate::f2::consts::SIFT_DICT_KIND_FSST;
-
-pub(crate) use crate::f2::consts::SIFT_DICT_KIND_ZSTD;
-use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
-
+use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void, run_pg_call_out};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result_out;
 /// C-ABI mirror of `SiftDictsEntry` (`src/col/granule/part/int.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -47,7 +34,6 @@ pub(crate) struct CSiftDictsEntry {
     pub off: u64,
     pub len: u64,
 }
-
 /// C-ABI mirror of `SiftPartDicts` (`src/col/granule/granule.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -57,7 +43,6 @@ pub(crate) struct CSiftPartDicts {
     pub d: *mut CPartDict,
     pub dir: *mut CSiftDictsEntry,
 }
-
 /// C-ABI mirror of `SiftPartCodecs` (`src/col/granule/part/int.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -70,7 +55,6 @@ pub(crate) struct CSiftPartCodecs {
     pub raw: *mut *mut u8,
     pub rawlen: *mut u32,
 }
-
 /// C-ABI mirror of `SiftChunk` (`src/col/granule/filter.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -90,12 +74,10 @@ pub(crate) struct CSiftChunk {
     pub nnonnull: u32,
     pub _pad5: u32,
 }
-
 const _: () = assert!(size_of::<CSiftDictsEntry>() == 24);
 const _: () = assert!(size_of::<CSiftPartDicts>() == 24);
 const _: () = assert!(size_of::<CSiftPartCodecs>() == 48);
 const _: () = assert!(size_of::<CSiftChunk>() == 88);
-
 #[inline]
 unsafe fn sift_part_codec_dicts(
     rel: *mut HostRel,
@@ -103,7 +85,6 @@ unsafe fn sift_part_codec_dicts(
 ) -> *const CSiftPartDicts {
     (unsafe { crate::host::sift_part_codec_dicts(rel.cast(), part.cast()) }).cast()
 }
-
 #[inline]
 pub unsafe fn sift_part_read_granule_into(
     rel: *mut HostRel,
@@ -117,14 +98,11 @@ pub unsafe fn sift_part_read_granule_into(
         crate::host::sift_part_read_granule_into(rel.cast(), part.cast(), g, want, gd.cast(), dst)
     };
 }
-
 use crate::f2::storage::compact::sink::sift_granule_open_part;
-
 #[inline]
 unsafe fn sift_chunk_open(v: *const c_void, col_idx: c_int, ch: *mut CSiftChunk) {
     unsafe { crate::host::sift_chunk_open(v, col_idx, ch.cast()) };
 }
-
 #[inline]
 unsafe fn sift_cc_blob_ints(
     body: *const c_char,
@@ -139,20 +117,13 @@ unsafe fn sift_cc_blob_ints(
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_derived_cubes_fields, sift_f2c_hyb_put_cc_ints,
 };
-
 use crate::storage::compact::runner::pg_leaves::sift_f2c_hyb_cdict_register;
-
-/// Replaces `sift_w14_hyb_adopt_codecs_try` directly in Rust.
-///
-/// # Safety
-/// `rel`, `dom_part`, and `dp` must be valid.
 pub(crate) unsafe fn hyb_adopt_codecs_try(
     rel: *mut HostRel,
     dom_part: *const CSiftPart,
     dp: *mut CSiftHybridDictPlan,
     nc: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ds = pg_try(move || sift_part_codec_dicts(rel, dom_part))?;
         if ds.is_null() {
@@ -222,11 +193,6 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
         Ok(())
     }
 }
-
-/// Replaces `sift_w14_hyb_remap_chunk_try` directly in Rust.
-///
-/// # Safety
-/// All pointers match `hybrid_exec_ffi` invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn hyb_remap_chunk_try(
     hx_p: *const c_void,
@@ -238,7 +204,6 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
     nrows_out: *mut u32,
     refs_out: *mut CSiftChunkRef,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads granule bytes and copies chunk ref array under `pg_try`.
     unsafe {
         pg_try_void(move || {
             let hx = &*hx_p.cast::<CSiftHybridCtx>();
@@ -259,11 +224,6 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
         })
     }
 }
-
-/// Replaces `sift_w14_hyb_remap_encode_col_try` directly in Rust.
-///
-/// # Safety
-/// All pointers match `hybrid_exec_ffi` invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn hyb_remap_encode_col_try(
     hx_p: *const c_void,
@@ -277,7 +237,6 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
     codes_len_out: *mut u64,
     nnonnull_out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: decodes column codes, remaps via union code map, re-encodes cc_ints under `pg_try`.
     unsafe {
         pg_try_void(move || {
             let hx = &*hx_p.cast::<CSiftHybridCtx>();
@@ -312,31 +271,23 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_hybrid_encode_col_dcodes`.
 pub unsafe fn sift_hybrid_encode_col_dcodes(
     d: *const crate::f2::storage::abi::base::CDictEnc,
     sl: *const CColIn,
     nv: c_int,
 ) -> *mut u32 {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |dc| {
             sift_rs_hyb_encode_col_dcodes(d, sl, nv, dc)
         })
     }
 }
-
-/// # Safety
-/// `hx` must be valid; `p < ngens`, `c < ncols`.
 pub unsafe fn sift_hybrid_union_code(
     hx: *const CSiftHybridCtx,
     p: c_int,
     c: c_int,
     code: u64,
 ) -> u32 {
-    // SAFETY: checks bounds and reads remapped dictionary code.
     unsafe {
         let h = &*hx;
         let nc = (*h.spec).ncols;
@@ -359,16 +310,12 @@ pub unsafe fn sift_hybrid_union_code(
         *(*h.dp.code_map.add(k)).add(code as usize)
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_build_dict_plan`.
 pub unsafe fn sift_hybrid_build_dict_plan(
     hx: *mut CSiftHybridCtx,
     he: *const c_void,
     dom_has_pass: bool,
     part_has_pass: *const bool,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let h = &mut *hx;
         let (mut der_cubes, mut der_sketches, mut der_ncubes) = (ptr::null(), ptr::null(), 0);
@@ -403,9 +350,6 @@ pub unsafe fn sift_hybrid_build_dict_plan(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_remap_pass_granule`.
 pub unsafe fn sift_hybrid_remap_pass_granule(
     hx: *const CSiftHybridCtx,
     p: c_int,
@@ -415,7 +359,6 @@ pub unsafe fn sift_hybrid_remap_pass_granule(
     rec_out: *mut *mut c_char,
     res: *mut CSiftCompactResult,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let h = &*hx;
         pg_result_out(h.rel, false, |remapped| {
@@ -435,5 +378,4 @@ pub unsafe fn sift_hybrid_remap_pass_granule(
         })
     }
 }
-
 pub use crate::f2::storage::compact::runner::adopt_api::sift_mem_allocset_create;

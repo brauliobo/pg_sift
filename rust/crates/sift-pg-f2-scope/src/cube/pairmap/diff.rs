@@ -1,25 +1,19 @@
+use super::*;
 use sift_f2_cube::pairmap::{
     MemberSpan, PairMapSource, cluster_auto_flags, diff_pair_maps, group_pairs_by_key,
 };
-
-use super::*;
-
 struct FfiPairMapSrc<'a> {
     pm: &'a SiftScopePairMapC,
     err: *mut SiftErrBuf,
 }
-
 impl PairMapSource for FfiPairMapSrc<'_> {
     type Error = SiftStatus;
-
     #[inline]
     fn nmembers(&self) -> u32 {
         self.pm.nmembers
     }
-
     fn member_at(&self, pos: u32) -> Result<MemberSpan, SiftStatus> {
         let mut sp = SiftScopeMemberSpanC::default();
-        // SAFETY: `self.pm` and `self.err` are valid for the duration of diffing.
         crate::check_status(unsafe { spm_member_at_res(self.pm, pos, &mut sp, self.err) })?;
         Ok(MemberSpan {
             id: sp.id,
@@ -27,11 +21,9 @@ impl PairMapSource for FfiPairMapSrc<'_> {
             end: sp.end,
         })
     }
-
     fn raw_key_at(&self, pos: u64) -> Result<i64, SiftStatus> {
         let mut ord = 0u32;
         let mut out = 0i64;
-        // SAFETY: reads ordinal and resolves key for `self.pm`.
         unsafe {
             crate::check_status(spm_ordinal_at_res(self.pm, pos, &mut ord, self.err))?;
             crate::check_status(
@@ -45,28 +37,20 @@ impl PairMapSource for FfiPairMapSrc<'_> {
         Ok(out)
     }
 }
-
-/// FFI entrypoint for `sift_spm_owners`.
-///
-/// # Safety
-/// `pm` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_owners(
     pm: *const SiftScopePairMapC,
     member: i64,
     out: *mut SiftScopeOwnersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `pm` and `out` are valid.
     unsafe { spm_owners_res(pm, member, &mut *out, err) }
 }
-
 pub(crate) unsafe fn spm_next_res(
     it: &mut SiftScopeOwnersC,
     ord: &mut u32,
     has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if it.pm.is_null() {
             *has_out = false;
@@ -76,7 +60,6 @@ pub(crate) unsafe fn spm_next_res(
         while it.pos < it.end {
             let pos = it.pos;
             it.pos += 1;
-
             crate::try_status!(spm_ordinal_at_res(pm, pos, ord, err));
             if pm.probe.is_null() || pm.scope_keys.is_null() {
                 *has_out = true;
@@ -96,26 +79,15 @@ pub(crate) unsafe fn spm_next_res(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_spm_next`.
-///
-/// # Safety
-/// `it`, `ord`, and `has_out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_next(
     it: *mut SiftScopeOwnersC,
     ord: *mut u32,
     has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointers are valid.
     unsafe { spm_next_res(&mut *it, &mut *ord, &mut *has_out, err) }
 }
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-/// FFI entrypoint for `sift_spm_find`.
-///
-/// # Safety
-/// `pm`, `lo`, `hi`, and `found_out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_find(
     pm: *mut SiftScopePairMapC,
     member: i64,
@@ -125,7 +97,6 @@ pub unsafe fn sift_rs_f2a_spm_find(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = crate::f2::cube::empty_owners();
-    // SAFETY: looks up member owners and writes results to caller outputs.
     unsafe {
         crate::try_status!(spm_owners_res(pm, member, &mut it, err));
         *lo = it.pos;
@@ -134,11 +105,6 @@ pub unsafe fn sift_rs_f2a_spm_find(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_spm_owns_key`.
-///
-/// # Safety
-/// `pm` and `owns_out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_owns_key(
     pm: *const SiftScopePairMapC,
     member: i64,
@@ -147,14 +113,12 @@ pub unsafe fn sift_rs_f2a_spm_owns_key(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = crate::f2::cube::empty_owners();
-    // SAFETY: looks up member owners and probes sorted range.
     unsafe {
         crate::try_status!(spm_owners_res(pm, member, &mut it, err));
         let pmr = &*pm;
         while it.end.saturating_sub(it.pos) > 8 {
             let mid = it.pos + (it.end - it.pos) / 2;
-            let it_pm = &*it.pm;
-            let mut raw = 0u32;
+            let (it_pm, mut raw) = (&*it.pm, 0u32);
             crate::try_status!(spm_ordinal_at_res(it_pm, mid, &mut raw, err));
             let mut k = 0i64;
             crate::try_status!(if !it_pm.probe.is_null() {
@@ -183,11 +147,6 @@ pub unsafe fn sift_rs_f2a_spm_owns_key(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_spm_range_hits`.
-///
-/// # Safety
-/// `pm` and `hit_out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_range_hits(
     pm: *const SiftScopePairMapC,
     lo: i64,
@@ -195,7 +154,6 @@ pub unsafe fn sift_rs_f2a_spm_range_hits(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `pm` and `hit_out` are valid.
     unsafe {
         let pmr = &*pm;
         if pmr.probe.is_null() {
@@ -217,11 +175,7 @@ pub unsafe fn sift_rs_f2a_spm_range_hits(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `pm` and `member` must be valid pointers.
 pub(crate) unsafe fn sift_spm_first_multi(pm: *const SiftScopePairMapC, member: &mut i64) -> bool {
-    // SAFETY: `pm` and `member` are valid.
     unsafe {
         let pmr = &*pm;
         if !pmr.probe.is_null() {
@@ -236,11 +190,6 @@ pub(crate) unsafe fn sift_spm_first_multi(pm: *const SiftScopePairMapC, member: 
     }
     false
 }
-
-/// FFI entrypoint for `sift_spm_primary_key`.
-///
-/// # Safety
-/// `pm` and `key_out` must be valid; `multi` may be null.
 pub unsafe fn sift_rs_f2a_spm_primary_key(
     pm: *mut SiftScopePairMapC,
     member: i64,
@@ -249,15 +198,12 @@ pub unsafe fn sift_rs_f2a_spm_primary_key(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = crate::f2::cube::empty_owners();
-    // SAFETY: looks up member owners and reads first/second key.
     unsafe {
         crate::try_status!(spm_owners_res(pm, member, &mut it, err));
-        let mut first = 0u32;
-        let mut found = false;
+        let (mut first, mut found) = (0u32, false);
         crate::try_status!(spm_next_res(&mut it, &mut first, &mut found, err));
         if !multi.is_null() {
-            let mut second = 0u32;
-            let mut has_second = false;
+            let (mut second, mut has_second) = (0u32, false);
             if found {
                 crate::try_status!(spm_next_res(&mut it, &mut second, &mut has_second, err));
             }
@@ -271,11 +217,7 @@ pub unsafe fn sift_rs_f2a_spm_primary_key(
         }
     }
 }
-
-/// # Safety
-/// `pm` must be valid.
 pub(crate) unsafe fn sift_spm_single_pct(pm: *const SiftScopePairMapC) -> u32 {
-    // SAFETY: `pm` is valid.
     unsafe {
         let pmr = &*pm;
         if !pmr.probe.is_null() {
@@ -289,11 +231,7 @@ pub(crate) unsafe fn sift_spm_single_pct(pm: *const SiftScopePairMapC) -> u32 {
         csr_view(pmr).single_pct()
     }
 }
-
-/// # Safety
-/// `pm` must be valid.
 pub unsafe fn sift_spm_has_repeat(pm: *const SiftScopePairMapC) -> bool {
-    // SAFETY: `pm` is valid.
     unsafe {
         let pmr = &*pm;
         if !pmr.probe.is_null() {
@@ -302,11 +240,7 @@ pub unsafe fn sift_spm_has_repeat(pm: *const SiftScopePairMapC) -> bool {
         csr_view(pmr).has_repeat()
     }
 }
-
-/// # Safety
-/// `pm` must be valid.
 pub(crate) unsafe fn sift_spm_cluster_auto(pm: *const SiftScopePairMapC) -> u32 {
-    // SAFETY: `pm` is valid.
     unsafe {
         let pmr = &*pm;
         let pct = sift_spm_single_pct(pm);
@@ -316,13 +250,11 @@ pub(crate) unsafe fn sift_spm_cluster_auto(pm: *const SiftScopePairMapC) -> u32 
         cluster_auto_flags(pmr.nmembers, pct, rep, has_multi)
     }
 }
-
 unsafe fn diff_ffi_pairmaps(
     a: *const SiftScopePairMapC,
     b: *const SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<sift_f2_cube::pairmap::MemberKeyPair>, SiftStatus> {
-    // SAFETY: `a` and `b` are valid.
     let (sa, sb) = unsafe {
         (
             FfiPairMapSrc { pm: &*a, err },
@@ -331,11 +263,6 @@ unsafe fn diff_ffi_pairmaps(
     };
     diff_pair_maps(&sa, &sb)
 }
-
-/// FFI entrypoint for `sift_spm_diff`.
-///
-/// # Safety
-/// `a`, `b`, `dirty_out`, and `n_out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_diff(
     a: *const SiftScopePairMapC,
     b: *const SiftScopePairMapC,
@@ -343,34 +270,34 @@ pub unsafe fn sift_rs_f2a_spm_diff(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `a` and `b` are valid.
-    let pairs = match unsafe { diff_ffi_pairmaps(a, b, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let groups = group_pairs_by_key(&pairs);
-    // SAFETY: allocates members and dirty arrays in `CurrentMemoryContext` and fills them.
     unsafe {
-        let members = palloc(pairs.len().max(1) * size_of::<i64>(), false).cast::<i64>();
-        let dirty = palloc(groups.len().max(1) * size_of::<SiftScopeDirtyC>(), false)
-            .cast::<SiftScopeDirtyC>();
-        let mem_sl = slice::from_raw_parts_mut(members, pairs.len());
-        for (dst, p) in mem_sl.iter_mut().zip(pairs.iter()) {
-            *dst = p.member;
+        let pairs = match diff_ffi_pairmaps(a, b, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let groups = group_pairs_by_key(&pairs);
+        {
+            let members = palloc(pairs.len().max(1) * size_of::<i64>(), false).cast::<i64>();
+            let dirty = palloc(groups.len().max(1) * size_of::<SiftScopeDirtyC>(), false)
+                .cast::<SiftScopeDirtyC>();
+            let mem_sl = slice::from_raw_parts_mut(members, pairs.len());
+            for (dst, p) in mem_sl.iter_mut().zip(pairs.iter()) {
+                *dst = p.member;
+            }
+            let dirty_sl = slice::from_raw_parts_mut(dirty, groups.len());
+            for (dst, &(key, start, count)) in dirty_sl.iter_mut().zip(groups.iter()) {
+                *dst = SiftScopeDirtyC {
+                    key,
+                    members: members.add(start),
+                    nmembers: count,
+                    held: ptr::null(),
+                    nheld: 0,
+                    rows_only: false,
+                };
+            }
+            *dirty_out = dirty;
+            *n_out = groups.len() as u32;
         }
-        let dirty_sl = slice::from_raw_parts_mut(dirty, groups.len());
-        for (dst, &(key, start, count)) in dirty_sl.iter_mut().zip(groups.iter()) {
-            *dst = SiftScopeDirtyC {
-                key,
-                members: members.add(start),
-                nmembers: count,
-                held: ptr::null(),
-                nheld: 0,
-                rows_only: false,
-            };
-        }
-        *dirty_out = dirty;
-        *n_out = groups.len() as u32;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }

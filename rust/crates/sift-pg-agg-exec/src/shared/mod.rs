@@ -1,5 +1,3 @@
-//! `#[repr(C)]` data shared by aggregate execution and `sift-ffi`.
-
 #[cfg(feature = "host-pg")]
 pub mod col_f2_gpu_chunk;
 #[cfg(feature = "host-pg")]

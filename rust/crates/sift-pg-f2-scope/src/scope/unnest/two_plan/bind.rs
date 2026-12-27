@@ -1,39 +1,29 @@
-//! Dimension matching and arm binding (`bind_dim`, `bind_arm`, `two_stream_bind`) in Rust.
-
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_plan::{
     StreamArm, StreamPlan, same_expr_nodes, sift_star_lazy_same, sift_star_lazy_same_pay,
     t_pg_node_pred, t_pg_same_resid, two_stream_date_key,
 };
-use crate::host::agg_col_same;
-use crate::host::sift_star_dense_next;
-use crate::host::sift_star_probe_key;
-use crate::shared::CSiftAggExt;
-use crate::shared::CSiftAggPipe;
-use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftStarDim;
+use crate::host::{agg_col_same, sift_star_dense_next, sift_star_probe_key};
+use crate::shared::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec, CSiftStarDim};
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::two_stream_exec::build_rollup_dag;
 use sift_pg_base::abi::consts_shared::SSC_STR;
-
 struct SameColCtx<'a> {
     arm: &'a StreamArm,
     base: &'a CSiftAggSpec,
 }
-
 unsafe extern "C" fn same_col_cb(
     arg: *mut c_void,
     a: *const CSiftAggCol,
     b: *const CSiftAggCol,
 ) -> bool {
-    let ctx = unsafe { &*arg.cast::<SameColCtx<'_>>() };
-    unsafe { same_col(ctx.arm, ctx.base, &*a, &*b) }
+    unsafe {
+        let ctx = &*arg.cast::<SameColCtx<'_>>();
+        same_col(ctx.arm, ctx.base, &*a, &*b)
+    }
 }
-
 unsafe fn same_resid(
     arm: &StreamArm,
     base: &CSiftAggSpec,
@@ -52,77 +42,78 @@ unsafe fn same_resid(
         )
     }
 }
-
 fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
-    let spec = unsafe { &*(*arm.state).spec };
-    if a.src != b.src || a.typid != b.typid || a.scale != b.scale {
-        return false;
-    }
-    if a.src == UN_SRC_DIM {
-        return if a.dim == UN_JOINED_DIM {
-            b.dim == UN_JOINED_DIM
-                && unsafe {
+    unsafe {
+        let spec = &*(*arm.state).spec;
+        if a.src != b.src || a.typid != b.typid || a.scale != b.scale {
+            return false;
+        }
+        if a.src == UN_SRC_DIM {
+            return if a.dim == UN_JOINED_DIM {
+                b.dim == UN_JOINED_DIM && {
                     let jl = sift_r3_pg_list_nth((*spec.ext).jexpr.cast(), a.slot);
                     let jr = sift_r3_pg_list_nth((*base.ext).jexpr.cast(), b.slot);
                     same_resid(arm, base, jl.cast(), jr)
                 }
-        } else {
-            arm.dim[a.dim as usize] == b.dim && arm.pay[a.dim as usize][a.slot as usize] == b.slot
-        };
-    }
-    if a.derive == 0 || b.derive == 0 {
-        return agg_col_same(a, b);
-    }
-    let da = &spec.derive[(a.derive - 1) as usize];
-    let db = &base.derive[(b.derive - 1) as usize];
-    if da.kind != UN_SVD_PG_EXPR || db.kind != UN_SVD_PG_EXPR {
-        return false;
-    }
-    let mut ix: Box<CSiftAggPgItem> = Box::new(unsafe { core::mem::zeroed() });
-    let mut iy: Box<CSiftAggPgItem> = Box::new(unsafe { core::mem::zeroed() });
-    unsafe {
-        sift_agg_pgexpr_item(spec, da, &mut *ix);
-        sift_agg_pgexpr_item(base, db, &mut *iy);
-    }
-    if ix.nin != iy.nin || !unsafe { same_expr_nodes(arm.state, ix.expr, iy.expr) } {
-        return false;
-    }
-    for i in 0..(ix.nin.max(0) as usize) {
-        if !same_col(arm, base, &ix.col[i], &iy.col[i]) {
+            } else {
+                arm.dim[a.dim as usize] == b.dim
+                    && arm.pay[a.dim as usize][a.slot as usize] == b.slot
+            };
+        }
+        if a.derive == 0 || b.derive == 0 {
+            return agg_col_same(a, b);
+        }
+        let da = &spec.derive[(a.derive - 1) as usize];
+        let db = &base.derive[(b.derive - 1) as usize];
+        if da.kind != UN_SVD_PG_EXPR || db.kind != UN_SVD_PG_EXPR {
             return false;
         }
+        let mut ix: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+        let mut iy: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+        sift_agg_pgexpr_item(spec, da, &mut *ix);
+        sift_agg_pgexpr_item(base, db, &mut *iy);
+        if ix.nin != iy.nin || !same_expr_nodes(arm.state, ix.expr, iy.expr) {
+            return false;
+        }
+        for i in 0..(ix.nin.max(0) as usize) {
+            if !same_col(arm, base, &ix.col[i], &iy.col[i]) {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
-
 #[inline]
 fn star_pay_null(d: &CSiftStarDim, p: usize, i: usize) -> bool {
-    if d.dense {
-        !d.dnull[p].is_null() && ((unsafe { *d.dnull[p].add(i >> 6) } >> (i & 63)) & 1) != 0
-    } else {
-        let nc = d.null[d.shape.nkeys as usize + p];
-        !nc.is_null() && unsafe { *nc.add(i) } != 0
+    unsafe {
+        if d.dense {
+            !d.dnull[p].is_null() && ((*d.dnull[p].add(i >> 6) >> (i & 63)) & 1) != 0
+        } else {
+            let nc = d.null[d.shape.nkeys as usize + p];
+            !nc.is_null() && *nc.add(i) != 0
+        }
     }
 }
-
 #[inline]
 fn star_pay_bits(d: &CSiftStarDim, p: usize, i: usize) -> u64 {
-    if d.dense {
-        unsafe { *d.dpay[p].cast::<u64>().add(i) }
-    } else {
-        unsafe { *d.col[d.shape.nkeys as usize + p].add(i) }
+    unsafe {
+        if d.dense {
+            *d.dpay[p].cast::<u64>().add(i)
+        } else {
+            *d.col[d.shape.nkeys as usize + p].add(i)
+        }
     }
 }
-
 #[inline]
 fn star_pay_len(d: &CSiftStarDim, p: usize, i: usize) -> u32 {
-    if d.dense {
-        unsafe { *d.dlen[p].add(i) }
-    } else {
-        unsafe { *d.len[d.shape.nkeys as usize + p].add(i) }
+    unsafe {
+        if d.dense {
+            *d.dlen[p].add(i)
+        } else {
+            *d.len[d.shape.nkeys as usize + p].add(i)
+        }
     }
 }
-
 #[inline]
 fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
     if d.dense {
@@ -135,73 +126,72 @@ fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
     }
     false
 }
-
 fn same_pay(a: &CSiftStarDim, ap: usize, b: &CSiftStarDim, bp: usize) -> bool {
-    if a.shape.pcls[ap] != b.shape.pcls[bp] {
-        return false;
-    }
-    if a.arena == b.arena
-        && a.col[a.shape.nkeys as usize + ap] == b.col[b.shape.nkeys as usize + bp]
-        && a.dpay[ap] == b.dpay[bp]
-        && a.dnull[ap] == b.dnull[bp]
-        && a.null[a.shape.nkeys as usize + ap] == b.null[b.shape.nkeys as usize + bp]
-    {
-        return true;
-    }
-    let end = if a.dense { a.dcap } else { a.nrows } as u64;
-    let mut i = if a.dense {
-        unsafe { sift_star_dense_next(a, 0) }
-    } else {
-        0
-    };
-    while i < end {
-        let iu = i as usize;
-        let an = star_pay_null(a, ap, iu);
-        let bn = star_pay_null(b, bp, iu);
-        if an || bn {
-            if an != bn {
-                return false;
-            }
+    unsafe {
+        if a.shape.pcls[ap] != b.shape.pcls[bp] {
+            return false;
+        }
+        if a.arena == b.arena
+            && a.col[a.shape.nkeys as usize + ap] == b.col[b.shape.nkeys as usize + bp]
+            && a.dpay[ap] == b.dpay[bp]
+            && a.dnull[ap] == b.dnull[bp]
+            && a.null[a.shape.nkeys as usize + ap] == b.null[b.shape.nkeys as usize + bp]
+        {
+            return true;
+        }
+        let end = if a.dense { a.dcap } else { a.nrows } as u64;
+        let mut i = if a.dense {
+            sift_star_dense_next(a, 0)
         } else {
-            let av = star_pay_bits(a, ap, iu);
-            let bv = star_pay_bits(b, bp, iu);
-            if a.shape.pcls[ap] != SSC_STR {
-                if av != bv {
+            0
+        };
+        while i < end {
+            let iu = i as usize;
+            let an = star_pay_null(a, ap, iu);
+            let bn = star_pay_null(b, bp, iu);
+            if an || bn {
+                if an != bn {
                     return false;
                 }
             } else {
-                let l = star_pay_len(a, ap, iu);
-                if l != star_pay_len(b, bp, iu) {
-                    return false;
-                }
-                if l > 0 {
-                    let sa = unsafe {
-                        slice::from_raw_parts(a.arena.cast::<u8>().add(av as usize), l as usize)
-                    };
-                    let sb = unsafe {
-                        slice::from_raw_parts(b.arena.cast::<u8>().add(bv as usize), l as usize)
-                    };
-                    if sa != sb {
+                let av = star_pay_bits(a, ap, iu);
+                let bv = star_pay_bits(b, bp, iu);
+                if a.shape.pcls[ap] != SSC_STR {
+                    if av != bv {
                         return false;
+                    }
+                } else {
+                    let l = star_pay_len(a, ap, iu);
+                    if l != star_pay_len(b, bp, iu) {
+                        return false;
+                    }
+                    if l > 0 {
+                        let sa = slice::from_raw_parts(
+                            a.arena.cast::<u8>().add(av as usize),
+                            l as usize,
+                        );
+                        let sb = slice::from_raw_parts(
+                            b.arena.cast::<u8>().add(bv as usize),
+                            l as usize,
+                        );
+                        if sa != sb {
+                            return false;
+                        }
                     }
                 }
             }
+            i = if a.dense {
+                sift_star_dense_next(a, i + 1)
+            } else {
+                i + 1
+            };
         }
-        i = if a.dense {
-            unsafe { sift_star_dense_next(a, i + 1) }
-        } else {
-            i + 1
-        };
+        true
     }
-    true
 }
-
 fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let x = &a.shape;
-        let y = &b.shape;
-        let n = a.nrows as usize;
+        let (x, y, n) = (&a.shape, &b.shape, a.nrows as usize);
         if x.mode != y.mode
             || x.nkeys != y.nkeys
             || x.null_safe != y.null_safe
@@ -268,7 +258,6 @@ fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
         true
     }
 }
-
 unsafe fn bind_dim(
     arm: &mut StreamArm,
     is_base: bool,
@@ -278,62 +267,63 @@ unsafe fn bind_dim(
     b_p: *const CSiftStarDim,
     j: usize,
 ) -> bool {
-    let (x, y) = unsafe { (&*(*(*arm.state).spec).ext, &*base_spec.ext) };
-    let xd = &x.dim[d];
-    let yd = &y.dim[j];
-    let (a, b) = unsafe { (&*a_p, &*b_p) };
-    if a_p != b_p {
-        let ok = if !a.lazy.is_null() || !b.lazy.is_null() {
-            unsafe { sift_star_lazy_same(a.lazy, b.lazy) }
-        } else {
-            same_dim_keys(a, b)
-        };
-        if !ok {
-            return false;
-        }
-    }
-    for k in 0..(xd.nkeys.max(0) as usize) {
-        let ak = xdim_key_col(xd, k);
-        let bk = xdim_key_col(yd, k);
-        if xd.kx[k] == 0 || yd.kx[k] == 0 {
-            if xd.kx[k] != yd.kx[k] || !same_col(arm, base_spec, &ak, &bk) {
-                return false;
-            }
-        } else {
-            let kl = unsafe { sift_r3_pg_list_nth(x.kexpr.cast(), xd.kx[k] - 1) };
-            let kr = unsafe { sift_r3_pg_list_nth(y.kexpr.cast(), yd.kx[k] - 1) };
-            if !unsafe { same_resid(arm, base_spec, kl.cast(), kr) } {
+    unsafe {
+        let (x, y) = (&*(*(*arm.state).spec).ext, &*base_spec.ext);
+        let xd = &x.dim[d];
+        let yd = &y.dim[j];
+        let (a, b) = (&*a_p, &*b_p);
+        if a_p != b_p {
+            let ok = if !a.lazy.is_null() || !b.lazy.is_null() {
+                sift_star_lazy_same(a.lazy, b.lazy)
+            } else {
+                same_dim_keys(a, b)
+            };
+            if !ok {
                 return false;
             }
         }
-    }
-    for p in 0..(xd.npay.max(0) as usize) {
-        let mut q = 0usize;
-        while q < yd.npay.max(0) as usize {
-            let match_pay = xd.ptype[p] == yd.ptype[q]
-                && if !a.lazy.is_null() {
-                    unsafe { sift_star_lazy_same_pay(a.lazy, p as c_int, b.lazy, q as c_int) }
-                } else {
-                    same_pay(a, p, b, q)
-                };
-            if match_pay {
-                break;
+        for k in 0..(xd.nkeys.max(0) as usize) {
+            let ak = xdim_key_col(xd, k);
+            let bk = xdim_key_col(yd, k);
+            if xd.kx[k] == 0 || yd.kx[k] == 0 {
+                if xd.kx[k] != yd.kx[k] || !same_col(arm, base_spec, &ak, &bk) {
+                    return false;
+                }
+            } else {
+                let kl = sift_r3_pg_list_nth(x.kexpr.cast(), xd.kx[k] - 1);
+                let kr = sift_r3_pg_list_nth(y.kexpr.cast(), yd.kx[k] - 1);
+                if !same_resid(arm, base_spec, kl.cast(), kr) {
+                    return false;
+                }
             }
-            q += 1;
         }
-        if q == yd.npay.max(0) as usize {
-            return false;
+        for p in 0..(xd.npay.max(0) as usize) {
+            let mut q = 0usize;
+            while q < yd.npay.max(0) as usize {
+                let match_pay = xd.ptype[p] == yd.ptype[q]
+                    && if !a.lazy.is_null() {
+                        sift_star_lazy_same_pay(a.lazy, p as c_int, b.lazy, q as c_int)
+                    } else {
+                        same_pay(a, p, b, q)
+                    };
+                if match_pay {
+                    break;
+                }
+                q += 1;
+            }
+            if q == yd.npay.max(0) as usize {
+                return false;
+            }
+            arm.pay[d][p] = if is_base { p as c_int } else { q as c_int };
         }
-        arm.pay[d][p] = if is_base { p as c_int } else { q as c_int };
+        arm.dim[d] = j as c_int;
+        if same_resid(arm, base_spec, x.on[d].cast(), y.on[j]) {
+            return true;
+        }
+        arm.dim[d] = -1;
+        false
     }
-    arm.dim[d] = j as c_int;
-    if unsafe { same_resid(arm, base_spec, x.on[d].cast(), y.on[j]) } {
-        return true;
-    }
-    arm.dim[d] = -1;
-    false
 }
-
 fn flt_dim(x: &CSiftAggExt, d: &CSiftStarDim, i: usize) -> bool {
     let xd = &x.dim[i];
     x.on[i].is_null()
@@ -343,7 +333,6 @@ fn flt_dim(x: &CSiftAggExt, d: &CSiftStarDim, i: usize) -> bool {
         && xd.fsrc[0] == UN_SRC_ATTR
         && (xd.mode == UN_J_SEMI_EQUI || (xd.mode == UN_J_INNER_EQUI && d.unique_keys))
 }
-
 unsafe fn in_isect(ds: &[*const CSiftStarDim], s: *const CSiftStarDim, r: u32) -> bool {
     for &di in ds {
         if di != s && unsafe { sift_star_probe_key(di, s, r) } == 0 {
@@ -352,14 +341,12 @@ unsafe fn in_isect(ds: &[*const CSiftStarDim], s: *const CSiftStarDim, r: u32) -
     }
     true
 }
-
 unsafe fn bind_arm(
     plan: &mut StreamPlan,
     arm_idx: usize,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         let is_base = arm_idx == plan.base_idx;
@@ -389,8 +376,7 @@ unsafe fn bind_arm(
         for d in 0..xnd {
             arm.dim[d] = -1;
         }
-        let mut used = 0u32;
-        let mut empty = 0u32;
+        let (mut used, mut empty) = (0u32, 0u32);
         for d in 0..xnd {
             let a_p = ap.dim[d];
             if a_p.is_null() || !ap.found[d].is_null() || !(*a_p).finished {
@@ -424,8 +410,7 @@ unsafe fn bind_arm(
                     continue;
                 }
                 let a_p = ap.dim[d];
-                let a = &*a_p;
-                let mut m = 0u32;
+                let (a, mut m) = (&*a_p, 0u32);
                 let u2 = used
                     & !if arm.dim[d] < 0 {
                         0
@@ -594,8 +579,7 @@ unsafe fn bind_arm(
         let cur_cx = u_pg_mcxt_ctx(ptr::null_mut(), 1);
         for ri in 0..nr {
             let q = sift_r3_pg_list_nth(x.resid.cast(), ri);
-            let mut k = -1i32;
-            let mut nt = CUNodeInfo::default();
+            let (mut k, mut nt) = (-1i32, CUNodeInfo::default());
             u_pg_node_unpack(q, false, &mut nt);
             if nt.kind == UN_NODE_NULLTEST && !nt.b1 && nt.i1 == UN_NT_IS_NOT_NULL {
                 let ex = nt.p1.cast_mut();
@@ -642,61 +626,65 @@ unsafe fn bind_arm(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn two_stream_bind_inner(
     plan: &mut StreamPlan,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *ok_out = false;
-    let bi = plan.base_idx;
-    let mut b_ok = false;
-    crate::try_status!(unsafe { bind_arm(plan, bi, &mut b_ok, err) });
-    if !b_ok {
-        return SiftStatus::Ok;
-    }
-    let mut narms = plan.arms.len();
-    for a in 0..narms {
-        if a == bi {
-            continue;
+    unsafe {
+        *ok_out = false;
+        let (bi, mut b_ok) = (plan.base_idx, false);
+        crate::try_status!(bind_arm(plan, bi, &mut b_ok, err));
+        if !b_ok {
+            return SiftStatus::Ok;
         }
-        let mut a_ok = false;
-        crate::try_status!(unsafe { bind_arm(plan, a, &mut a_ok, err) });
-        if !a_ok {
-            narms = a;
-            plan.arms.truncate(a);
-            if a < 2 || bi >= a {
-                return SiftStatus::Ok;
+        let mut narms = plan.arms.len();
+        for a in 0..narms {
+            if a == bi {
+                continue;
             }
-            break;
-        }
-    }
-    let base = unsafe { &*(*plan.arms[bi].state).spec };
-    for a in 0..(base.naggs as usize) {
-        let fc = unsafe { (*base.agg.add(a)).fclause };
-        if fc > 0 {
-            let fl = unsafe { sift_r3_pg_list_nth(base.filter.cast(), fc - 1) };
-            let mut cb_ok = false;
-            crate::try_status!(unsafe {
-                u_pg_clause_bind(fl.cast(), base, &mut plan.filter[a], &mut cb_ok, err)
-            });
-            if !cb_ok {
-                return SiftStatus::Ok;
+            let mut a_ok = false;
+            crate::try_status!(bind_arm(plan, a, &mut a_ok, err));
+            if !a_ok {
+                narms = a;
+                plan.arms.truncate(a);
+                if a < 2 || bi >= a {
+                    return SiftStatus::Ok;
+                }
+                break;
             }
         }
+        let base = &*(*plan.arms[bi].state).spec;
+        for a in 0..(base.naggs as usize) {
+            let fc = (*base.agg.add(a)).fclause;
+            if fc > 0 {
+                let fl = sift_r3_pg_list_nth(base.filter.cast(), fc - 1);
+                let mut cb_ok = false;
+                crate::try_status!(u_pg_clause_bind(
+                    fl.cast(),
+                    base,
+                    &mut plan.filter[a],
+                    &mut cb_ok,
+                    err
+                ));
+                if !cb_ok {
+                    return SiftStatus::Ok;
+                }
+            }
+        }
+        let mut km = [0u32; 32];
+        let mut nn = [0u32; 32];
+        for a in 0..narms {
+            km[a] = plan.arms[a].key_mask;
+            nn[a] = plan.arms[a].notnull;
+        }
+        let dag = build_rollup_dag(&km[..narms], &nn[..narms]);
+        plan.rollup_parent[..narms].copy_from_slice(&dag.rollup_parent[..narms]);
+        plan.roots[..dag.nroots].copy_from_slice(&dag.roots[..dag.nroots]);
+        plan.children[..dag.nchildren].copy_from_slice(&dag.children[..dag.nchildren]);
+        plan.nroots = dag.nroots;
+        plan.nchildren = dag.nchildren;
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    let mut km = [0u32; 32];
-    let mut nn = [0u32; 32];
-    for a in 0..narms {
-        km[a] = plan.arms[a].key_mask;
-        nn[a] = plan.arms[a].notnull;
-    }
-    let dag = build_rollup_dag(&km[..narms], &nn[..narms]);
-    plan.rollup_parent[..narms].copy_from_slice(&dag.rollup_parent[..narms]);
-    plan.roots[..dag.nroots].copy_from_slice(&dag.roots[..dag.nroots]);
-    plan.children[..dag.nchildren].copy_from_slice(&dag.children[..dag.nchildren]);
-    plan.nroots = dag.nroots;
-    plan.nchildren = dag.nchildren;
-    *ok_out = true;
-    SiftStatus::Ok
 }

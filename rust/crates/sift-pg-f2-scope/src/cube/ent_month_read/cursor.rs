@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn em_next_entry(
     m: &SiftScopeMetaC,
@@ -17,7 +16,6 @@ unsafe fn em_next_entry(
     *found_out = false;
     let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
     while *at < hdr.nentries {
-        // SAFETY: reads entry `*at`.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
                 ptr::from_ref(&m.entity_month),
@@ -42,11 +40,6 @@ unsafe fn em_next_entry(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_scope_entity_month_cube`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
     m: *const SiftScopeMetaC,
@@ -60,7 +53,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = {
             *ok_out = false;
@@ -128,11 +120,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_read_cube_presence`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     m: *const SiftScopeMetaC,
@@ -145,7 +132,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     skip_io: *mut SiftMeasMaskC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, hr, er) = (&*m, &*hdr, &*e);
         if !bytes_fit(
@@ -180,7 +166,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
             ));
             p
         };
-
         let mut row_count = 0u64;
         let mut nnull = [0u64; SIFT_SCOPE_MEAS_CAP as usize];
         let mut zflags = [0u16; SIFT_SCOPE_MEAS_CAP as usize];
@@ -226,11 +211,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_em_presence_done`.
-///
-/// # Safety
-/// `grp_masks` must be valid for `ngrps` entries when `ngrps > 0` and non-null.
 pub unsafe fn sift_em_presence_done(
     present: SiftMeasMaskC,
     meas_mask: SiftMeasMaskC,
@@ -247,7 +227,6 @@ pub unsafe fn sift_em_presence_done(
     }
     mm_any(meas_mask) && mm_eq(mm_and(present, meas_mask), meas_mask)
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn for_each_em_entry(
     mr: &SiftScopeMetaC,
@@ -264,20 +243,17 @@ unsafe fn for_each_em_entry(
 ) -> SiftStatus {
     let mut hdr = SiftScopeEntityMonthHeaderC::default();
     let mut hok = false;
-    // SAFETY: opens entity_month header.
     let st = unsafe { sift_rs_f2a_em_open_sec_hdr(&mr.entity_month, &mut hdr, &mut hok, err) };
     if !st.is_ok() || !hok {
         return st;
     }
     let mut at = 0u32;
-    // SAFETY: seeks to first entry for `entity_id`.
     crate::try_status!(unsafe {
         sift_rs_f2a_em_find_entity(&mr.entity_month, &hdr, entity_id, &mut at, err)
     });
     let mut e = SiftScopeEntityMonthEntryC::default();
     loop {
         let mut found = false;
-        // SAFETY: reads next matching entry.
         crate::try_status!(unsafe {
             em_next_entry(
                 mr,
@@ -304,11 +280,6 @@ unsafe fn for_each_em_entry(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_scope_entity_month_presence`.
-///
-/// # Safety
-/// `m`, `present_mask_out`, `skip_mask_out`, and `any_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
     m: *const SiftScopeMetaC,
@@ -325,7 +296,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
     any_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = {
             *present_mask_out = mm_zero();
@@ -365,19 +335,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
             },
         );
         crate::try_status!(st);
-
         *present_mask_out = present;
         *skip_mask_out = skip;
         *any_out = any;
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_entity_months`.
-///
-/// # Safety
-/// `m`, `months` (for `max`), and `n_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
     m: *const SiftScopeMetaC,
@@ -389,7 +352,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = {
             *n_out = 0;
@@ -421,9 +383,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
         SiftStatus::Ok
     }
 }
-
 /* ---- Streaming k-way section cursor, split, stitch, and merge ---- */
-
 pub(super) struct EmSecCur {
     pub(super) sec: *const SiftScopeSectionC,
     pub(super) hdr: SiftScopeEntityMonthHeaderC,
@@ -441,7 +401,6 @@ pub(super) struct EmSecCur {
     pub(super) cur: SiftScopeEntityMonthEntryC,
     pub(super) valid: bool,
 }
-
 impl EmSecCur {
     pub(super) fn new(sec: *const SiftScopeSectionC) -> Self {
         Self {
@@ -462,13 +421,11 @@ impl EmSecCur {
             valid: false,
         }
     }
-
     pub(super) unsafe fn load_parts(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         if self.hdr.npart_ids > 0 {
             let off = self.hdr.entries_off
                 + u64::from(self.hdr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
             self.part_ids.resize(self.hdr.npart_ids as usize, 0);
-            // SAFETY: reads `part_ids` table.
             return unsafe {
                 sift_f2a_bytes_read(
                     self.sec,
@@ -481,9 +438,7 @@ impl EmSecCur {
         }
         SiftStatus::Ok
     }
-
     pub(super) unsafe fn next(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             self.valid = false;
             let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
@@ -562,12 +517,10 @@ impl EmSecCur {
         }
     }
 }
-
 #[inline]
 fn em_secheap_before(cur: &[EmSecCur], a: usize, b: usize) -> bool {
     em_key_cmp(&cur[a].k, &cur[b].k) == Ordering::Less
 }
-
 pub(super) fn em_secheap_push(heap: &mut Vec<usize>, val: usize, cur: &[EmSecCur]) {
     let mut i = heap.len();
     heap.push(val);
@@ -581,7 +534,6 @@ pub(super) fn em_secheap_push(heap: &mut Vec<usize>, val: usize, cur: &[EmSecCur
         }
     }
 }
-
 pub(super) fn em_secheap_sift_down(heap: &mut [usize], mut i: usize, cur: &[EmSecCur]) {
     let n = heap.len();
     loop {

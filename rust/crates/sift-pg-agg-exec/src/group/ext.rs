@@ -1,104 +1,74 @@
-//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/group/ext.c` (349 LOC).
-//!
-//! Covers `sift_agg_ext_kind`, `group_sum_f64_batch`, `group_ext_fold_row`, `group_ext_plain`,
-//! `group_ext_merge_text`, `group_ext_merge`, and `sift_rs_group_ext_datum` (moments, bool_or/and,
-//! count_rows, string_agg, min/max text). Uses libm `fma` only when PG contracts.
-
-use crate::spill::group_abi::SIFT_TSLOT_INLINE;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::agg::SAGG_BOOL_AND;
-use sift_abi::agg::SAGG_COUNT_ROWS;
-use sift_abi::agg::SAGG_STDDEV_POP;
-use sift_abi::agg::SAGG_STRING_AGG;
-use sift_abi::agg::SAGG_VAR_POP;
-use sift_abi::agg::SAGG_VAR_SAMP;
-use sift_abi::pg::VARHDRSZ;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use crate::abi::agg::{CAggAcc, CSiftAggGroup};
+use crate::abi::spec::CSiftAggCall;
 use crate::abi::vec::{CSiftGranuleDict, PG_MAX_ALLOC_SIZE};
 use crate::abi::vec::{CSiftStrView, SVEC_DICT32};
-use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::abi::agg::CAggAcc;
-use crate::abi::agg::CSiftAggGroup;
-use crate::abi::spec::CSiftAggCall;
 use crate::common::{status, vec_int_at, vec_is_valid};
 use crate::consts::{BOOLOID, FLOAT4OID, FLOAT8OID, SAGG_BOOL_OR, SAGG_MIN, SAGG_STDDEV_SAMP};
 use crate::group::gid_fold::{fsum_has_nan, gid_fsum_deposit};
-
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::spill::group_abi::SIFT_TSLOT_INLINE;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::agg::{
+    SAGG_BOOL_AND, SAGG_COUNT_ROWS, SAGG_STDDEV_POP, SAGG_STRING_AGG, SAGG_VAR_POP, SAGG_VAR_SAMP,
+};
+use sift_abi::pg::VARHDRSZ;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub const SIFT_MOM_OVERFLOW: i64 = 1;
 const SIFT_TSLOT_INLINE_MAX: usize = 8;
 const SIFT_AGG_FSUM_POS_ZERO: u64 = 8;
 const SIFT_AGG_FSUM_FLAG_SHIFT: u32 = 56;
-
 use crate::abi::{agg::CSiftTextArena, handles::resize_text};
 use crate::vexpr::ordered_set_scan::osa_accum_fused_val;
 use sift_host::SiftError;
-
 unsafe extern "C" {
     fn fma(x: f64, y: f64, z: f64) -> f64;
 }
-
-/// Maps PG aggregate name + arg type OID to extended `SiftAggKind` (`sift_agg_ext_kind`).
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated C string; `kind_out` must be writable.
 pub unsafe extern "C" fn sift_agg_ext_kind(
     name: *const c_char,
     argtype: u32,
     kind_out: *mut u32,
 ) -> bool {
-    // SAFETY: `name` is a valid C string.
-    let s = unsafe { CStr::from_ptr(name) }.to_bytes();
-    let matched = if argtype == FLOAT8OID || argtype == FLOAT4OID {
-        match s {
-            b"stddev" | b"stddev_samp" => Some(SAGG_STDDEV_SAMP),
-            b"stddev_pop" => Some(SAGG_STDDEV_POP),
-            b"variance" | b"var_samp" => Some(SAGG_VAR_SAMP),
-            b"var_pop" => Some(SAGG_VAR_POP),
-            _ => None,
+    unsafe {
+        let s = CStr::from_ptr(name).to_bytes();
+        let matched = if argtype == FLOAT8OID || argtype == FLOAT4OID {
+            match s {
+                b"stddev" | b"stddev_samp" => Some(SAGG_STDDEV_SAMP),
+                b"stddev_pop" => Some(SAGG_STDDEV_POP),
+                b"variance" | b"var_samp" => Some(SAGG_VAR_SAMP),
+                b"var_pop" => Some(SAGG_VAR_POP),
+                _ => None,
+            }
+        } else if argtype == BOOLOID {
+            match s {
+                b"bool_or" => Some(SAGG_BOOL_OR),
+                b"bool_and" | b"every" => Some(SAGG_BOOL_AND),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(k) = matched {
+            *kind_out = k;
+            true
+        } else {
+            false
         }
-    } else if argtype == BOOLOID {
-        match s {
-            b"bool_or" => Some(SAGG_BOOL_OR),
-            b"bool_and" | b"every" => Some(SAGG_BOOL_AND),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    if let Some(k) = matched {
-        // SAFETY: `kind_out` is writable.
-        unsafe { *kind_out = k };
-        true
-    } else {
-        false
     }
 }
-
 use crate::group::gid_fold::fsum_fast_bin_ok;
-
-/// Fast single-bin batch float8 sum into `acc` (`group_sum_f64_batch`).
-///
-/// # Safety
-/// `acc`, `v`, and `mask` must cover `n` rows.
 pub unsafe extern "C" fn group_sum_f64_batch(
     acc: *mut CAggAcc,
     v: *const f64,
     mask: *const u64,
     n: u16,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = &mut *acc;
         if fsum_has_nan(a) {
             return false;
         }
-        let mut bin = -1i32;
-        let mut saw_pzero = 0u8;
+        let (mut bin, mut saw_pzero) = (-1i32, 0u8);
         let n_u = usize::from(n);
         let words = n_u.div_ceil(64);
         for w in 0..words {
@@ -134,7 +104,6 @@ pub unsafe extern "C" fn group_sum_f64_batch(
         true
     }
 }
-
 #[inline]
 fn mom_add(acc: &mut CAggAcc, x: f64, fused: bool) {
     let n0 = acc.n as f64;
@@ -144,7 +113,6 @@ fn mom_add(acc: &mut CAggAcc, x: f64, fused: bool) {
     let sx = cur_sx + x;
     if acc.n > 0 {
         let tmp = if fused {
-            // SAFETY: pure libm `fma`.
             unsafe { fma(x, n, -sx) }
         } else {
             (x * n) - sx
@@ -163,7 +131,6 @@ fn mom_add(acc: &mut CAggAcc, x: f64, fused: bool) {
     acc.v1 = cur_sxx.to_bits() as i64;
     acc.n += 1;
 }
-
 #[inline]
 fn mom_merge(d: &mut CAggAcc, s: &CAggAcc) {
     if s.n == 0 {
@@ -173,14 +140,12 @@ fn mom_merge(d: &mut CAggAcc, s: &CAggAcc) {
         *d = *s;
         return;
     }
-    let n1 = d.n as f64;
-    let n2 = s.n as f64;
+    let (n1, n2) = (d.n as f64, s.n as f64);
     let d_sx = f64::from_bits(d.v0);
     let s_sx = f64::from_bits(s.v0);
     let d_sxx = f64::from_bits(d.v1 as u64);
     let s_sxx = f64::from_bits(s.v1 as u64);
-    let sx = d_sx + s_sx;
-    let tmp = d_sx / n1 - s_sx / n2;
+    let (sx, tmp) = (d_sx + s_sx, d_sx / n1 - s_sx / n2);
     let scale = (n1 / (n1 + n2)) * n2;
     let sxx = d_sxx + s_sxx + tmp * scale * tmp;
     if (sx.is_infinite() && !d_sx.is_infinite() && !s_sx.is_infinite())
@@ -193,7 +158,6 @@ fn mom_merge(d: &mut CAggAcc, s: &CAggAcc) {
     d.v0 = sx.to_bits();
     d.v1 = sxx.to_bits() as i64;
 }
-
 #[inline]
 fn count_row(acc: &mut CAggAcc, key: i64) {
     if acc.n > 0 && acc.v1 == key {
@@ -205,7 +169,6 @@ fn count_row(acc: &mut CAggAcc, key: i64) {
     acc.n += 1;
     acc.v1 = key;
 }
-
 #[inline]
 fn merge_rows(d: &mut CAggAcc, s: &CAggAcc) {
     if s.n == 0 {
@@ -224,10 +187,8 @@ fn merge_rows(d: &mut CAggAcc, s: &CAggAcc) {
         d.v1 = s.v1;
     }
 }
-
 #[inline]
 unsafe fn varlena_bytes(p: *const u8) -> (*const u8, usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b0 = *p;
         if (b0 & 1) != 0 {
@@ -240,7 +201,6 @@ unsafe fn varlena_bytes(p: *const u8) -> (*const u8, usize) {
         }
     }
 }
-
 #[inline]
 fn tslot_bytes(s: &CAggAcc) -> (*const u8, usize) {
     let len = s.v1 as usize;
@@ -251,14 +211,12 @@ fn tslot_bytes(s: &CAggAcc) -> (*const u8, usize) {
     };
     (ptr_b, len)
 }
-
 unsafe fn tslot_set(
     ar: &mut CSiftTextArena,
     s: &mut CAggAcc,
     p: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let room = ((s.aux as u64) >> 8) as usize;
         if len <= SIFT_TSLOT_INLINE_MAX {
@@ -290,7 +248,6 @@ unsafe fn tslot_set(
         Ok(())
     }
 }
-
 unsafe fn tslot_offer(
     ar: &mut CSiftTextArena,
     s: &mut CAggAcc,
@@ -298,7 +255,6 @@ unsafe fn tslot_offer(
     p: *const u8,
     len: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.n > 0 {
             let (wp, wlen) = tslot_bytes(s);
@@ -322,7 +278,6 @@ unsafe fn tslot_offer(
         Ok(())
     }
 }
-
 unsafe fn string_append(
     ar: &mut CSiftTextArena,
     s: &mut CAggAcc,
@@ -331,7 +286,6 @@ unsafe fn string_append(
     len: usize,
     add_n: i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sep_b, seplen) = if s.n == 0 || sep_ptr.is_null() {
             (ptr::null(), 0usize)
@@ -377,11 +331,6 @@ unsafe fn string_append(
         Ok(())
     }
 }
-
-/// Folds one row into an extended aggregate accumulator (`sift_rs_group_ext_fold_row`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_group_ext_fold_row(
     g_raw: *mut c_void,
     a_raw: *const c_void,
@@ -390,7 +339,6 @@ pub unsafe fn sift_rs_group_ext_fold_row(
     r: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: The caller provides the matching aggregate state, call, and vector.
     unsafe {
         status(
             fold_row(
@@ -404,7 +352,6 @@ pub unsafe fn sift_rs_group_ext_fold_row(
         )
     }
 }
-
 fn fold_row(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
@@ -412,10 +359,8 @@ fn fold_row(
     v: &CSiftVec,
     r: u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let kind = a.kind;
-        let ru = usize::from(r);
+        let (kind, ru) = (a.kind, usize::from(r));
         match kind {
             SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
                 let x = *v.data.cast::<f64>().add(ru);
@@ -452,7 +397,6 @@ fn fold_row(
                     let b = sv.as_bytes();
                     (b.as_ptr(), b.len())
                 };
-
                 if kind == SAGG_STRING_AGG {
                     let sep = a.sep.cast::<u8>();
                     string_append(ar, acc, sep, p, len, 1)
@@ -463,11 +407,6 @@ fn fold_row(
         }
     }
 }
-
-/// Folds active non-NULL rows of a batch into a plain extended accumulator (`sift_rs_group_ext_plain`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_ext_plain(
     g_raw: *mut c_void,
@@ -478,7 +417,6 @@ pub unsafe fn sift_rs_group_ext_plain(
     n_raw: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: The vector, selection mask and accumulator cover the active batch.
     unsafe {
         let tx = &mut (*g_raw.cast::<CSiftAggGroup>()).tx;
         let call = &*a_raw.cast::<CSiftAggCall>();
@@ -491,7 +429,6 @@ pub unsafe fn sift_rs_group_ext_plain(
         status(batch, err)
     }
 }
-
 unsafe fn merge_text(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
@@ -502,7 +439,6 @@ unsafe fn merge_text(
     if s.n == 0 {
         return Ok(());
     }
-    // SAFETY: The source text covers s.v1 bytes, including when stored inline.
     unsafe {
         if a.kind == SAGG_STRING_AGG {
             string_append(ar, d, a.sep.cast(), bytes, s.v1 as usize, s.n)
@@ -513,7 +449,6 @@ unsafe fn merge_text(
         }
     }
 }
-
 pub(crate) unsafe fn group_ext_merge_text(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -521,14 +456,8 @@ pub(crate) unsafe fn group_ext_merge_text(
     s: *const CAggAcc,
     bytes: *const core::ffi::c_char,
 ) -> Result<(), SiftError> {
-    // SAFETY: The spill decoder supplies the bytes for the current source state.
     unsafe { merge_text(&mut (*g).tx, &*a, &mut *d, &*s, bytes.cast()) }
 }
-
-/// Merges two extended aggregate states (`sift_rs_group_ext_merge`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_group_ext_merge(
     g_raw: *mut c_void,
     a_raw: *const c_void,
@@ -536,7 +465,6 @@ pub unsafe fn sift_rs_group_ext_merge(
     s_raw: *const CAggAcc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: The caller provides disjoint source and destination states.
     unsafe {
         status(
             group_ext_merge(g_raw.cast(), a_raw.cast(), d_raw, s_raw),
@@ -544,56 +472,48 @@ pub unsafe fn sift_rs_group_ext_merge(
         )
     }
 }
-
 pub(crate) unsafe fn group_ext_merge(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
     d: *mut CAggAcc,
     s: *const CAggAcc,
 ) -> Result<(), SiftError> {
-    // SAFETY: The caller provides disjoint source and destination states.
-    let (a, d, s) = unsafe { (&*a, &mut *d, &*s) };
-    let kind = a.kind;
-    match kind {
-        SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
-            mom_merge(d, s);
-            Ok(())
-        }
-        SAGG_BOOL_OR | SAGG_BOOL_AND => {
-            if s.n != 0 {
-                let is_or = kind == SAGG_BOOL_OR;
-                d.v0 = if d.n == 0 {
-                    s.v0
-                } else if is_or {
-                    d.v0 | s.v0
-                } else {
-                    d.v0 & s.v0
-                };
-                d.n += s.n;
+    unsafe {
+        let (a, d, s) = (&*a, &mut *d, &*s);
+        let kind = a.kind;
+        match kind {
+            SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
+                mom_merge(d, s);
+                Ok(())
             }
-            Ok(())
-        }
-        SAGG_COUNT_ROWS => {
-            merge_rows(d, s);
-            Ok(())
-        }
-        _ => {
-            if s.n == 0 {
-                return Ok(());
+            SAGG_BOOL_OR | SAGG_BOOL_AND => {
+                if s.n != 0 {
+                    let is_or = kind == SAGG_BOOL_OR;
+                    d.v0 = if d.n == 0 {
+                        s.v0
+                    } else if is_or {
+                        d.v0 | s.v0
+                    } else {
+                        d.v0 & s.v0
+                    };
+                    d.n += s.n;
+                }
+                Ok(())
             }
-            let (p, _) = tslot_bytes(s);
-            // SAFETY: merges text state into `d`.
-            unsafe { merge_text(&mut (*g).tx, a, d, s, p) }
+            SAGG_COUNT_ROWS => {
+                merge_rows(d, s);
+                Ok(())
+            }
+            _ => {
+                if s.n == 0 {
+                    return Ok(());
+                }
+                let (p, _) = tslot_bytes(s);
+                merge_text(&mut (*g).tx, a, d, s, p)
+            }
         }
     }
 }
-
-/// Decodes extended aggregate final state for the thin C Datum wrapper (`sift_rs_group_ext_final`).
-/// Returns tag: `0` = NULL, `1` = int64 (`i_out`), `2` = float8 (`f_out`), `3` = bool (`i_out != 0`),
-/// `4` = text (`p_out`, `len_out`), `-1` = overflow error.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_group_ext_final(
     a_raw: *const c_void,
@@ -603,7 +523,6 @@ pub unsafe extern "C" fn sift_rs_group_ext_final(
     p_out: *mut *const c_char,
     len_out: *mut u32,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (kind, acc) = ((*a_raw.cast::<CSiftAggCall>()).kind, &*acc_raw);
         if kind == SAGG_COUNT_ROWS {
@@ -643,10 +562,8 @@ pub unsafe extern "C" fn sift_rs_group_ext_final(
             }
             _ => {
                 let (p, len) = tslot_bytes(acc);
-
                 *p_out = p.cast();
                 *len_out = len as u32;
-
                 4
             }
         }

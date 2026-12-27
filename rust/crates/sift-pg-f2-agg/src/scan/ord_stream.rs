@@ -1,22 +1,17 @@
-//! C-ABI FFI cutover for `src/col/f2/scan/ord_stream.c` and `scan_sort_put`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scan::{ord_fan_in_window, ord_heap_heapify, ord_heap_sift_down};
-
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_realloc_ptr};
-use crate::leaf::pg::CSiftPlanPartList;
-use crate::leaf::pg::sift_f2as_pg_err_raise;
-use crate::leaf::pg::sift_f2as_pg_ord_check_interrupts;
-use crate::leaf::pg::sift_f2as_pg_ord_native_order_matches;
-use crate::leaf::pg::sift_f2as_pg_ord_sort_begin;
-use crate::leaf::pg::sift_f2as_pg_phase;
-use crate::leaf::pg::sift_f2as_pg_scan_errctx;
-use crate::leaf::pg::sift_f2as_pg_tuplesort_op;
-use crate::leaf::pg::sift_f2as_pg_work_mem_kb;
+use crate::consts::{
+    OFF_C_LOADED, OFF_C_POS, OFF_C_ROWS, OFF_C_SLAB_CURSOR, OFF_C_SLAB_FWD, OFF_C_SLAB_POS,
+    OFF_C_SLAB_SORT, OFF_C_WIN, OFF_OS_ALL_LEAVES, OFF_OS_CUR, OFF_OS_ENDED, OFF_OS_FWD,
+    OFF_OS_HEAP, OFF_OS_ITUP_OK, OFF_OS_LAST, OFF_OS_MAT_VALID, OFF_OS_NALL_LEAVES, OFF_OS_NCUR,
+    OFF_OS_NHEAP, OFF_OS_PART, OFF_OS_PHI, OFF_OS_PLAN, OFF_OS_PLO, OFF_OS_S, OFF_OS_STRIDE,
+    OFF_OS_WINDOW_ROWS, OFF_PLAN_PARTLISTS, OFF_S_CX, OFF_S_NSINK_LEAVES, OFF_S_ORD, OFF_S_ORD_OFF,
+    OFF_S_SINK_LEAVES, OFF_S_SORT, ORD_CURSOR_SIZE,
+};
+use crate::leaf::pg::{
+    CSiftPlanPartList, sift_f2as_pg_err_raise, sift_f2as_pg_ord_check_interrupts,
+    sift_f2as_pg_ord_native_order_matches, sift_f2as_pg_ord_sort_begin, sift_f2as_pg_phase,
+    sift_f2as_pg_scan_errctx, sift_f2as_pg_tuplesort_op, sift_f2as_pg_work_mem_kb,
+};
 use crate::scan::am_exec::scan_amgettuple_impl;
 use crate::scan::ord_cursor::{
     COrdPos, COrdRow, ord_cur_head_impl, ord_cur_restore_impl, ord_cur_sort_impl,
@@ -26,27 +21,16 @@ use crate::scan::ord_exec::{
     ord_begin_init_impl, ord_emit_row_impl, ord_end_slabs_impl, ord_part_cursors_impl,
     ord_sorted_gettuple_impl, scan_sort_put_impl,
 };
-
-// Verified byte offsets for `SiftOrdStream` (sizeof == 952) and `OrdCursor` (sizeof == 608).
-use crate::consts::{
-    OFF_C_LOADED, OFF_C_POS, OFF_C_ROWS, OFF_C_SLAB_CURSOR, OFF_C_SLAB_FWD, OFF_C_SLAB_POS,
-    OFF_C_SLAB_SORT, OFF_C_WIN, OFF_OS_ALL_LEAVES, OFF_OS_CUR, OFF_OS_ENDED, OFF_OS_FWD,
-    OFF_OS_HEAP, OFF_OS_ITUP_OK, OFF_OS_LAST, OFF_OS_MAT_VALID, OFF_OS_NALL_LEAVES, OFF_OS_NCUR,
-    OFF_OS_NHEAP, OFF_OS_PART, OFF_OS_PHI, OFF_OS_PLAN, OFF_OS_PLO, OFF_OS_S, OFF_OS_STRIDE,
-    OFF_OS_WINDOW_ROWS, OFF_PLAN_PARTLISTS, OFF_S_CX, OFF_S_NSINK_LEAVES, OFF_S_ORD, OFF_S_ORD_OFF,
-    OFF_S_SINK_LEAVES, OFF_S_SORT, ORD_CURSOR_SIZE,
-};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scan::{ord_fan_in_window, ord_heap_heapify, ord_heap_sift_down};
 const OFF_OS_SORT_FORWARD: usize = 652;
 const OFF_OS_MARK: usize = 928;
-
 const OFF_C_HEAD: usize = 508;
-
-// Verified offsets in `F2Scan` (`col/f2/scan/int.h`, sizeof == 5544).
-
-// Verified `OrdRow` offsets.
 const OFF_ROW_TID: usize = 0;
 const OFF_ROW_MAYBE: usize = 41;
-
 /// C-ABI mirror of `OrdMark` (`col/f2/scan/ord_int.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -59,48 +43,36 @@ pub struct COrdMark {
     pub ncur: c_int,
     pub pos: *mut COrdPos,
 }
-
 const _: () = {
     assert!(size_of::<COrdPos>() == 40);
     assert!(size_of::<COrdMark>() == 24);
 };
-
-use crate::leaf::pg::rd_off as rd;
-
-use crate::leaf::pg::wr_off as wr;
-
+use crate::leaf::pg::{rd_off as rd, wr_off as wr};
 #[inline]
 unsafe fn cursor_ptr(os: *mut c_void, idx: c_int) -> *mut c_void {
-    // SAFETY: `cur` points to `ncur` contiguous `OrdCursor`s; `idx` is within bounds.
     unsafe {
         let base: *mut u8 = rd(os, OFF_OS_CUR);
         base.add((idx as usize) * ORD_CURSOR_SIZE).cast::<c_void>()
     }
 }
-
 #[inline]
 unsafe fn ord_row_at(os: *const c_void, c: *const c_void, idx: c_int) -> *const c_void {
-    // SAFETY: `rows` holds `OrdRow` elements of byte stride `os->stride`.
     unsafe {
         let stride: usize = rd(os, OFF_OS_STRIDE);
         let rows: *const u8 = rd(c, OFF_C_ROWS);
         rows.add((idx as usize) * stride).cast::<c_void>()
     }
 }
-
 #[inline]
 unsafe fn ord_plan_nparts(os: *const c_void, part_idx: c_int) -> c_int {
-    // SAFETY: `os->plan->partlists[part_idx]` is valid for `plo..=phi`.
     unsafe {
         let plan: *const c_void = rd(os, OFF_OS_PLAN);
         let partlists: *const CSiftPlanPartList = rd(plan, OFF_PLAN_PARTLISTS);
         (*partlists.add(part_idx as usize)).nparts
     }
 }
-
 #[inline]
 unsafe fn ord_max_inputs(os: *const c_void) -> c_int {
-    // SAFETY: `os->plan->partlists` covers `plo..=phi`.
     unsafe {
         let plo: c_int = rd(os, OFF_OS_PLO);
         let phi: c_int = rd(os, OFF_OS_PHI);
@@ -114,10 +86,8 @@ unsafe fn ord_max_inputs(os: *const c_void) -> c_int {
         best
     }
 }
-
 #[inline]
 unsafe fn heap_before(os: *const c_void, a: i32, b: i32) -> bool {
-    // SAFETY: `os`, `cur[a]`, `cur[b]`, and their head rows are valid per caller contract.
     let (mut c, fwd) = unsafe {
         let base: *const u8 = rd(os, OFF_OS_CUR);
         let ca = base.add((a as usize) * ORD_CURSOR_SIZE).cast::<c_void>();
@@ -135,9 +105,7 @@ unsafe fn heap_before(os: *const c_void, a: i32, b: i32) -> bool {
     }
     c < 0 || (c == 0 && a < b)
 }
-
 unsafe fn heap_prime(os: *mut c_void, err: *mut SiftErrBuf) {
-    // SAFETY: `os` and `err` are valid per caller contract; `heap` holds at least `ncur` entries.
     unsafe {
         let ncur: c_int = rd(os, OFF_OS_NCUR);
         let fwd: bool = rd(os, OFF_OS_FWD);
@@ -160,9 +128,7 @@ unsafe fn heap_prime(os: *mut c_void, err: *mut SiftErrBuf) {
         }
     }
 }
-
 unsafe fn ord_fill(os: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `os` and `err` are valid per caller contract.
     unsafe {
         loop {
             let nheap: c_int = rd(os, OFF_OS_NHEAP);
@@ -188,9 +154,7 @@ unsafe fn ord_fill(os: *mut c_void, err: *mut SiftErrBuf) -> bool {
         }
     }
 }
-
 unsafe fn ord_next(scan: *mut HostF2Scan, os: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `scan`, `os`, and `err` are valid per caller contract.
     unsafe {
         let ended: bool = rd(os, OFF_OS_ENDED);
         if ended || !ord_fill(os, err) || err_failed(err) {
@@ -236,9 +200,7 @@ unsafe fn ord_next(scan: *mut HostF2Scan, os: *mut c_void, err: *mut SiftErrBuf)
         true
     }
 }
-
 unsafe fn ord_flip(os: *mut c_void, fwd: bool, err: *mut SiftErrBuf) {
-    // SAFETY: `os` and `err` are valid per caller contract.
     unsafe {
         if rd::<bool>(os, OFF_OS_ENDED) {
             wr(os, OFF_OS_NHEAP, 0i32);
@@ -259,9 +221,7 @@ unsafe fn ord_flip(os: *mut c_void, fwd: bool, err: *mut SiftErrBuf) {
         wr(os, OFF_OS_LAST, -1i32);
     }
 }
-
 unsafe fn order_inputs(os: *mut c_void, err: *mut SiftErrBuf) {
-    // SAFETY: `os` and `err` are valid per caller contract.
     unsafe {
         sift_f2as_pg_phase(7);
         let work_mem_kb = sift_f2as_pg_work_mem_kb();
@@ -310,11 +270,6 @@ unsafe fn order_inputs(os: *mut c_void, err: *mut SiftErrBuf) {
         sift_f2as_pg_tuplesort_op(sort_ptr, 0, err);
     }
 }
-
-/// Rust cutover for `sift_f2_ord_gettuple`.
-///
-/// # Safety
-/// `scan`, `s`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_gettuple(
     scan: *mut HostF2Scan,
     s: *mut c_void,
@@ -322,7 +277,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_gettuple(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = 'body: {
             let mut os: *mut c_void = rd(s, OFF_S_ORD);
@@ -376,17 +330,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_gettuple(
         finish_out(out, err, _res)
     }
 }
-
-/// Rust cutover for `sift_f2_ord_markpos`.
-///
-/// # Safety
-/// `s`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_markpos(
     s: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     'body: {
-        // SAFETY: `s` and `err` are valid per C-ABI contract.
         unsafe {
             let os: *mut c_void = rd(s, OFF_S_ORD);
             if os.is_null() {
@@ -448,18 +396,12 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_markpos(
     };
     err_status(err)
 }
-
-/// Rust cutover for `sift_f2_ord_restrpos`.
-///
-/// # Safety
-/// `scan`, `s`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_restrpos(
     scan: *mut HostF2Scan,
     s: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     'body: {
-        // SAFETY: `scan`, `s`, and `err` are valid per C-ABI contract.
         unsafe {
             let os: *mut c_void = rd(s, OFF_S_ORD);
             let sort_ptr: *mut c_void = rd(s, OFF_S_SORT);
@@ -531,11 +473,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_restrpos(
     };
     err_status(err)
 }
-
-/// Rust cutover for `sift_f2_scan_sort_put`.
-///
-/// # Safety
-/// `s`, `schema`, `views`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_f2_scan_sort_put(
     s: *mut c_void,
     schema: *const c_void,
@@ -548,9 +485,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_scan_sort_put(
     unsafe { scan_sort_put_impl(s, schema, tid, maybe, views, r, err) };
     err_status(err)
 }
-
 use crate::proj::ord::sift_r3_pg_scan_col_keys;
-
 pub unsafe extern "C" fn sift_r3_rs_f2_scan_col_keys(
     index: *mut HostRel,
     out: *mut c_void,

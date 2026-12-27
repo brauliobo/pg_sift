@@ -1,24 +1,4 @@
-//! Live Rust chunk/fold/point/OR/parallel iterator loops for `Sift Hybrid Scan`
-//! and `Sift Hybrid Aggregate`.
-
-use core::ptr;
-use core::slice;
-
-use sift_abi::agg::SAGG_C_DATUM;
-use sift_abi::col::SIFT_COLTAG_UNSURE;
-use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
-    TIMESTAMPTZOID,
-};
-use sift_host::SiftError;
-use sift_planner::hybrid_scan::{
-    INVALID_BLOCK_NUMBER, hybrid_fold_partition_masks, hybrid_match_page_next, hybrid_row_cmp,
-};
-
 use crate::guard::opt_slice;
-use crate::plan::s1::host::{S1Io, s1_ast_6, s1_exec, s1_exec_6, s1_exec_q};
-use sift_pg_agg_abi::acc_par_derive::CColView;
-
 use crate::plan::hybrid::bitmask::{
     CHybridRow, sift_hybrid_point_type, sift_hybrid_tid_of_core, sift_match_page_next,
 };
@@ -29,16 +9,26 @@ use crate::plan::hybrid::store::{
     hybrid_heap_check, hybrid_next_candidate, hybrid_next_hit, hybrid_or_remember,
     hybrid_recheck_tid, hybrid_rest_row,
 };
-
+use crate::plan::s1::host::{S1Io, s1_ast_6, s1_exec, s1_exec_6, s1_exec_q};
+use core::{ptr, slice};
+use sift_abi::agg::SAGG_C_DATUM;
+use sift_abi::col::SIFT_COLTAG_UNSURE;
+use sift_abi::pg::{
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
+    TIMESTAMPTZOID,
+};
+use sift_host::SiftError;
+use sift_pg_agg_abi::acc_par_derive::CColView;
+use sift_planner::hybrid_scan::{
+    INVALID_BLOCK_NUMBER, hybrid_fold_partition_masks, hybrid_match_page_next, hybrid_row_cmp,
+};
 pub const POINT_BATCH: usize = 256;
-
 pub fn setup_point_cols(
     sh: u64,
     ptr: *mut RustHybState,
     cols_p: u64,
     ncols: usize,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (cols, store_index) = (
             opt_slice(cols_p as usize as *const CSiftAggFoldCol, ncols),
@@ -104,15 +94,11 @@ pub fn setup_point_cols(
                 dict: ptr::null(),
             };
         }
-
         (*ptr).point_cols = pcs;
         (*ptr).point_views = views;
-
         Ok(true)
     }
 }
-
-/// Rust-owned chunk buffer for `Sift Hybrid Scan` Direction B.
 #[derive(Debug, Default)]
 pub struct HybridChunkBuf {
     pub rows: Vec<CHybridRow>,
@@ -123,7 +109,6 @@ pub struct HybridChunkBuf {
     pub chunk_full: bool,
     pub chunks_done: bool,
 }
-
 impl HybridChunkBuf {
     pub fn reset(&mut self, rows_budget: usize, full_rescan: bool) {
         self.rows.clear();
@@ -145,7 +130,6 @@ impl HybridChunkBuf {
             self.chunks_done = false;
         }
     }
-
     #[allow(clippy::too_many_arguments)]
     pub fn push(
         &mut self,
@@ -194,13 +178,11 @@ impl HybridChunkBuf {
         });
         Some(value_at)
     }
-
     pub fn mark_heap(&mut self) {
         if let Some(last) = self.rows.last_mut() {
             last.need_heap = true;
         }
     }
-
     pub fn finish(&mut self, ranked: bool) -> usize {
         if ranked && self.rows.len() > 1 {
             self.rows
@@ -208,7 +190,6 @@ impl HybridChunkBuf {
         }
         self.rows.len()
     }
-
     pub fn pop(&mut self) -> Option<(CHybridRow, Option<usize>)> {
         if self.pos >= self.rows.len() {
             return None;
@@ -222,11 +203,9 @@ impl HybridChunkBuf {
         };
         Some((row, va))
     }
-
     pub fn empty_and_active(&self) -> bool {
         self.rows.is_empty() && !self.chunks_done
     }
-
     pub fn sync_mem(&mut self, pg_used: usize, budget: usize) {
         if !self.chunk_full {
             let total = pg_used.saturating_add(
@@ -239,15 +218,12 @@ impl HybridChunkBuf {
         }
     }
 }
-
-/// Partitions `live`/`maybe` masks and dispatches `fold_batch_scored` (plus optional OR-remember).
 pub fn hyb_fold_sink_impl(
     sh: u64,
     ptr: *mut RustHybState,
     b_ptr: u64,
     is_or: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let b = &*(b_ptr as usize as *const CSiftHybridBatch);
         if !b.sel.is_null() {
@@ -309,18 +285,14 @@ pub fn hyb_fold_sink_impl(
         Ok(())
     }
 }
-
 pub fn check_interrupts() -> Result<(), SiftError> {
     sift_pg_base::pg::check_interrupts()
 }
-
 fn pull_point_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<(u64, f32)>, SiftError> {
-    // SAFETY: reading `sh->matches.it`.
     let has_mit = unsafe { !(*hyb_matches_ptr(ptr)).it.is_null() };
     loop {
         check_interrupts()?;
-        let mut key = 0u64;
-        let mut score = 0.0f32;
+        let (mut key, mut score) = (0u64, 0.0f32);
         if has_mit {
             if !hybrid_next_candidate(sh, &mut key, &mut score)? {
                 return Ok(None);
@@ -339,15 +311,12 @@ fn pull_point_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<(u64, f32)>,
         return Ok(Some((key, score)));
     }
 }
-
 fn pull_or_match_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<u64>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (has_rank, it) = ((*ptr).rank != 0, (*ptr).agg_it);
         loop {
             check_interrupts()?;
-            let mut key = 0u64;
-            let mut score = 0.0f32;
+            let (mut key, mut score) = (0u64, 0.0f32);
             if has_rank {
                 if !hybrid_next_hit(sh, &mut key, &mut score)? {
                     return Ok(None);
@@ -377,9 +346,7 @@ fn pull_or_match_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<u64>, Sif
         }
     }
 }
-
 fn fill_point_row(sh: u64, ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (batch_cx, heapslot, ncols) =
             ((*ptr).batch_cx, (*ptr).heapslot, (*ptr).point_cols.len());
@@ -460,7 +427,6 @@ fn fill_point_row(sh: u64, ptr: *mut RustHybState, r: usize) -> Result<(), SiftE
         Ok(())
     }
 }
-
 fn flush_point_batch(
     sh: u64,
     ptr: &mut RustHybState,
@@ -469,7 +435,6 @@ fn flush_point_batch(
     live: &[u64; POINT_BATCH / 64],
     n: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: short-lived read.
     let (ops, fold, batch_cx, views_p) = {
         (
             ptr.ops,
@@ -495,58 +460,51 @@ fn flush_point_batch(
     let _ = s1_exec_q(1, batch_cx, 0, 0, 0, 2)?;
     Ok(())
 }
-
-/// Runs the 256-row batched point-fold or OR-matches-fold loop in Rust.
 pub fn hyb_point_fold_loop_impl(
     sh: u64,
     ptr: *mut RustHybState,
     is_or_matches: bool,
 ) -> Result<(), SiftError> {
-    let mut keys = [0u64; POINT_BATCH];
-    let mut scores = [0f32; POINT_BATCH];
-    let mut n = 0usize;
-
-    loop {
-        check_interrupts()?;
-        let got = if is_or_matches {
-            pull_or_match_row(sh, ptr)?.map(|k| (k, 0.0f32))
-        } else {
-            pull_point_row(sh, ptr)?
-        };
-        let Some((key, score)) = got else {
-            break;
-        };
-        if n == POINT_BATCH {
-            let live = [u64::MAX; POINT_BATCH / 64];
-            flush_point_batch(sh, unsafe { &mut *(ptr) }, &keys, &scores, &live, n)?;
-            n = 0;
+    unsafe {
+        let mut keys = [0u64; POINT_BATCH];
+        let mut scores = [0f32; POINT_BATCH];
+        let mut n = 0usize;
+        loop {
+            check_interrupts()?;
+            let got = if is_or_matches {
+                pull_or_match_row(sh, ptr)?.map(|k| (k, 0.0f32))
+            } else {
+                pull_point_row(sh, ptr)?
+            };
+            let Some((key, score)) = got else {
+                break;
+            };
+            if n == POINT_BATCH {
+                let live = [u64::MAX; POINT_BATCH / 64];
+                flush_point_batch(sh, &mut *(ptr), &keys, &scores, &live, n)?;
+                n = 0;
+            }
+            fill_point_row(sh, ptr, n)?;
+            scores[n] = score;
+            keys[n] = key;
+            n += 1;
         }
-        fill_point_row(sh, ptr, n)?;
-        scores[n] = score;
-        keys[n] = key;
-        n += 1;
-    }
-    if n > 0 {
-        let mut live = [0u64; POINT_BATCH / 64];
-        for r in 0..n {
-            live[r >> 6] |= 1u64 << (r & 63);
+        if n > 0 {
+            let mut live = [0u64; POINT_BATCH / 64];
+            for r in 0..n {
+                live[r >> 6] |= 1u64 << (r & 63);
+            }
+            flush_point_batch(sh, &mut *(ptr), &keys, &scores, &live, n)?;
         }
-        flush_point_batch(sh, unsafe { &mut *(ptr) }, &keys, &scores, &live, n)?;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Parallel block-range BM25 match hit iterator (`par_iter_hit`).
-///
-/// # Safety
-/// Output pointers must be writable.
 pub unsafe fn hyb_par_iter_hit_impl(
     sh: u64,
     ptr: *mut RustHybState,
     key_out: *mut u64,
     score_out: *mut f32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *score_out = 0.0;
         let (it, pm_u, blk_lo, blk_hi) = (

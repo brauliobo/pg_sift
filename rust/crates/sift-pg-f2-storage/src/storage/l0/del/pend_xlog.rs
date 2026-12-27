@@ -1,8 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/del/pend_xlog.c` (codec/apply logic).
-
-use core::ffi::c_int;
-use core::ptr;
-
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::del::{
@@ -12,37 +7,34 @@ use crate::f2::storage::l0::del::{
     sift_r3_del_xid_to_fxid,
 };
 use crate::f2::storage::l0::delvec::{fxid_follows, fxid_is_valid, fxid_precedes};
-
+use core::ffi::c_int;
+use core::ptr;
 #[inline]
 fn is_pair(recs: *const CPendDelRec, n: c_int) -> bool {
     if n <= 1 {
         return false;
     }
-    // SAFETY: `n > 1`, so indices 0 and 1 are in bounds.
     let (t0, t1) = unsafe { ((*recs).tid, (*recs.add(1)).tid) };
     (t0 & SIFT_PD_TID_UPDATED) != 0 && (t1 & SIFT_PD_TID_SUCC) != 0
 }
-
 fn run_pairs(recs: *const CPendDelRec, n: c_int, max: c_int) -> c_int {
-    let (r0, r1) = unsafe { (*recs, *recs.add(1)) };
-    let mut k: c_int = 1;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    while k < max && is_pair(unsafe { recs.add((2 * k) as usize) }, n - 2 * k) {
-        let (rk0, rk1) = unsafe { (*recs.add((2 * k) as usize), *recs.add((2 * k + 1) as usize)) };
-        if rk0.xmax != r0.xmax
-            || rk0.cmax != r0.cmax
-            || rk0.tid != r0.tid.wrapping_add(k as u64)
-            || rk1.tid != r1.tid.wrapping_add(k as u64)
-        {
-            break;
+    unsafe {
+        let (r0, r1) = (*recs, *recs.add(1));
+        let mut k: c_int = 1;
+        while k < max && is_pair(recs.add((2 * k) as usize), n - 2 * k) {
+            let (rk0, rk1) = (*recs.add((2 * k) as usize), *recs.add((2 * k + 1) as usize));
+            if rk0.xmax != r0.xmax
+                || rk0.cmax != r0.cmax
+                || rk0.tid != r0.tid.wrapping_add(k as u64)
+                || rk1.tid != r1.tid.wrapping_add(k as u64)
+            {
+                break;
+            }
+            k += 1;
         }
-        k += 1;
+        k
     }
-    k
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_pd_encode(
     recs: *const CPendDelRec,
     n: c_int,
@@ -51,7 +43,6 @@ pub unsafe fn sift_pd_encode(
     out: *mut CPendDelRec,
     held: &mut c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut done: c_int = 0;
         let mut h: c_int = 0;
@@ -82,42 +73,35 @@ pub unsafe fn sift_pd_encode(
         done
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_pd_range_meta(recs: *const CPendDelRec, rec: *mut CXlPdAppend) {
-    // SAFETY: `rec` points to a valid `SiftXlPdAppend`, `recs` has `rec.take` entries.
-    let r = unsafe { &mut *rec };
-    r.min_xid = 0;
-    r.max_xid = 0;
-    for &item in unsafe { sift_pg_base::guard::opt_slice(recs, r.take as usize) } {
-        let f = sift_r3_del_xid_to_fxid(item.xmax);
-        if (item.tid & SIFT_PD_TID_SUCC) != 0 {
-            continue;
-        }
-        if (item.tid & SIFT_PD_TID_UPDATED) == 0 {
-            r.add_flags |= SIFT_PEND_DEL_PLAIN;
-        }
-        if !fxid_is_valid(r.min_xid) || fxid_precedes(f, r.min_xid) {
-            r.min_xid = f;
-        }
-        if !fxid_is_valid(r.max_xid) || fxid_follows(f, r.max_xid) {
-            r.max_xid = f;
+    unsafe {
+        let r = &mut *rec;
+        r.min_xid = 0;
+        r.max_xid = 0;
+        for &item in sift_pg_base::guard::opt_slice(recs, r.take as usize) {
+            let f = sift_r3_del_xid_to_fxid(item.xmax);
+            if (item.tid & SIFT_PD_TID_SUCC) != 0 {
+                continue;
+            }
+            if (item.tid & SIFT_PD_TID_UPDATED) == 0 {
+                r.add_flags |= SIFT_PEND_DEL_PLAIN;
+            }
+            if !fxid_is_valid(r.min_xid) || fxid_precedes(f, r.min_xid) {
+                r.min_xid = f;
+            }
+            if !fxid_is_valid(r.max_xid) || fxid_follows(f, r.max_xid) {
+                r.max_xid = f;
+            }
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_pd_apply(
     page: *mut u8,
     rec: *const CXlPdAppend,
     enc: *const CPendDelRec,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rec = &*rec;
-        // `SiftPageGetData(page)` is `page + 24` (`SizeOfPageHeaderData == 24`).
         let pd = &mut *page.add(24).cast::<CPendDelPageData>();
         let hdr_sz = core::mem::size_of::<CPendDelPageData>() as u32;
         if rec.is_new != 0 {

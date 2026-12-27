@@ -1,5 +1,3 @@
-//! `agg/plan/par` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod compute;
 #[cfg(feature = "host-pg")]

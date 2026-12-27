@@ -1,19 +1,12 @@
-//! Direct C-ABI entrypoints for BM25 sorted runs, cuts, segment read plans,
-//! and segment-to-run streaming (replaces `src/bm25/bridge/runs_host.c`).
-
-use crate::query_api::checked_call;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
-
 use crate::SiftSegEntry;
 use crate::host::{
     host_in_temp_mcxt, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch,
     pg_pfree, pg_spool_budget, pg_spool_close,
 };
 use crate::query_api::check_r3;
+use crate::query_api::checked_call;
+/// C-ABI mirror of `RunHome` in `src/bm25/runs.h`.
+pub use crate::runs::CRunHome;
 use crate::runs::io::io_varint_rs;
 use crate::runs::{
     CMergeOut, CRunReader, CSiftRun, CSiftSpoolRef, CSiftTermCut, sift_merge_fanin,
@@ -25,13 +18,13 @@ use crate::seg_api::{
     sift_segw_attrs, sift_segw_begin, sift_segw_captured_attrs, sift_segw_fields, sift_segw_finish,
 };
 use crate::writer::{CSiftSegmentWriter, sift_segw_spool, sift_segw_track, sift_segw_use_arena};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
 use sift_pg_core::sys::shm::bm25_runs::{
     sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_runs_note_term, sift_rs_seg_postings,
 };
-
-/// C-ABI mirror of `RunHome` in `src/bm25/runs.h`.
-pub use crate::runs::CRunHome;
-
 /// C-ABI mirror of `SiftRunPlan` in `src/bm25/runs.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -57,33 +50,23 @@ pub struct CSiftRunPlan {
     #[cfg(feature = "testing")]
     pub live: c_int,
 }
-
 use crate::dispatch::eval::runs_report_progress;
-use crate::dispatch::io::pg_attr_src_try;
-use crate::dispatch::io::pg_seg_postings_knob;
-pub(super) use crate::dispatch::io::pg_spool_delete;
-use crate::dispatch::io::pg_spool_limit_resident;
-use crate::dispatch::io::pg_spool_open;
-pub(super) use crate::dispatch::io::pg_spool_shared_named;
-pub(super) use crate::dispatch::io::runs_spool_export;
+use crate::dispatch::io::{
+    pg_attr_src_try, pg_seg_postings_knob, pg_spool_limit_resident, pg_spool_open,
+};
+pub(super) use crate::dispatch::io::{pg_spool_delete, pg_spool_shared_named, runs_spool_export};
 use crate::dispatch::pg_chunk_mcxt;
 #[cfg(feature = "testing")]
 pub(super) use crate::dispatch::pg_mcxt_allocated;
-
 #[inline]
 pub(super) fn merge_reader_bytes(budget: usize) -> usize {
     budget / 2
 }
-
 #[inline]
 pub(crate) fn merge_writer_bytes(budget: usize) -> usize {
     budget / 4
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn runs_run_note_term(run: *mut CSiftRun, len: c_int, df: u64, posbytes: u64) {
-    // SAFETY: `run` is valid.
     unsafe {
         sift_rs_runs_note_term(
             &raw mut (*run).maxdf,
@@ -95,39 +78,29 @@ pub unsafe fn runs_run_note_term(run: *mut CSiftRun, len: c_int, df: u64, posbyt
         );
     }
 }
-
 pub fn sift_seg_postings(budget: usize) -> u64 {
     let knob = pg_seg_postings_knob();
     sift_rs_seg_postings(budget, knob)
 }
-
 pub fn sift_merge_term_bytes(budget: usize) -> usize {
     let knob = pg_seg_postings_knob();
     sift_rs_merge_term_bytes(budget, knob)
 }
-
 std::thread_local! {
     static RUN_FILE_BUF: core::cell::RefCell<[u8; 32]> = const { core::cell::RefCell::new([0u8; 32]) };
 }
-
 fn fmt_run_file_stack(worker: c_int, run: c_int) -> [u8; 32] {
     let mut buf = [0u8; 32];
-    // SAFETY: writes NUL-terminated ASCII name into `buf`.
     unsafe { sift_rs_run_file_fmt(worker, run, buf.as_mut_ptr().cast(), buf.len()) };
     buf
 }
-
 pub fn sift_run_file(worker: c_int, run: c_int) -> *const c_char {
     RUN_FILE_BUF.with(|cell| {
         let mut b = cell.borrow_mut();
-        // SAFETY: writes NUL-terminated ASCII name into thread-local buffer.
         unsafe { sift_rs_run_file_fmt(worker, run, b.as_mut_ptr().cast(), b.len()) };
         b.as_ptr().cast::<c_char>()
     })
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn run_new(
     mcxt: *mut HostMemCtx,
     fileset: *mut c_void,
@@ -136,7 +109,6 @@ pub unsafe fn run_new(
     id: c_int,
     nfields: c_int,
 ) -> *mut CSiftRun {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut raw = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
@@ -144,26 +116,20 @@ pub unsafe fn run_new(
         let st = pg_alloc(mcxt, total, true, false, &mut raw, &mut eb);
         check_r3(st, &eb);
         let run = raw.cast::<CSiftRun>();
-
         (*run).nfields = nfields;
         (*run).resident_limit = usize::MAX;
         (*run).fileset = fileset;
         (*run).arena = arena;
         (*run).worker = worker;
         (*run).id = id;
-
         run
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn run_new_home(
     mcxt: *mut HostMemCtx,
     home: *mut CRunHome,
     fields: c_int,
 ) -> *mut CSiftRun {
-    // SAFETY: allocates run using `home`'s fileset/arena and increments `home->nfiles`.
     unsafe {
         let id = (*home).nfiles;
         (*home).nfiles += 1;
@@ -186,13 +152,11 @@ pub unsafe fn run_new_home(
         run
     }
 }
-
 pub(crate) unsafe fn run_open_write_status(
     run: *mut CSiftRun,
     out: *mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: opens shared named spool or zero-budget private spool.
     unsafe {
         let mut sp = ptr::null_mut();
         if !(*run).fileset.is_null() {
@@ -216,22 +180,16 @@ pub(crate) unsafe fn run_open_write_status(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn run_open_write(run: *mut CSiftRun) -> *mut c_void {
     let mut sp = ptr::null_mut();
-    // SAFETY: delegates to status helper.
     unsafe { checked_call(|eb| run_open_write_status(run, &mut sp, eb)) };
     sp
 }
-
 pub(crate) unsafe fn run_open_read_status(
     run: *mut CSiftRun,
     out: *mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: opens existing run spool if not already open.
     unsafe {
         if (*run).spool.is_null() {
             let name = fmt_run_file_stack((*run).worker, (*run).id);
@@ -248,9 +206,7 @@ pub(crate) unsafe fn run_open_read_status(
         SiftStatus::Ok
     }
 }
-
 fn run_close_local(run: &mut CSiftRun) {
-    // SAFETY: closes spool and deletes shared fileset entry if any.
     unsafe {
         if !run.spool.is_null() {
             pg_spool_close(run.spool);
@@ -261,17 +217,12 @@ fn run_close_local(run: &mut CSiftRun) {
         }
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn runs_run_release(run: *mut CSiftRun) {
-    // SAFETY: closes run's spool handle without deleting fileset backing.
     unsafe {
         pg_spool_close((*run).spool);
         (*run).spool = ptr::null_mut();
     }
 }
-
 unsafe fn merge_to_run_status(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -280,7 +231,6 @@ unsafe fn merge_to_run_status(
     out_run: *mut *mut CSiftRun,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: merges `runs[..nruns]` into a single new `CSiftRun`.
     unsafe {
         let out = run_new_home(pg_mcxt_current(), home, (**runs).nfields);
         let mut cxt = ptr::null_mut();
@@ -296,8 +246,7 @@ unsafe fn merge_to_run_status(
             let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
             mo.run = out;
             mo.home = home;
-            let mut positions = false;
-            let mut rd = ptr::null_mut();
+            let (mut positions, mut rd) = (false, ptr::null_mut());
             crate::try_status!(sift_rs_r3_io_init_write(&raw mut mo.io, out, budget, eb));
             crate::try_status!(sift_rs_r3_runs_open_readers(
                 runs,
@@ -365,9 +314,6 @@ unsafe fn merge_to_run_status(
         res
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_merge_to_run(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -375,16 +321,13 @@ pub unsafe fn sift_merge_to_run(
     home: *mut CRunHome,
 ) -> *mut CSiftRun {
     let mut out = ptr::null_mut();
-    // SAFETY: delegates to status helper.
     unsafe { checked_call(|eb| merge_to_run_status(runs, nruns, budget, home, &mut out, eb)) };
     out
 }
-
 struct ShrinkCtx {
     budget: usize,
     home: *mut CRunHome,
 }
-
 unsafe extern "C" fn shrink_merge_cb(
     arg: *mut c_void,
     sel: *mut *mut CSiftRun,
@@ -393,12 +336,8 @@ unsafe extern "C" fn shrink_merge_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sc = arg.cast::<ShrinkCtx>();
-    // SAFETY: delegates directly to Rust `merge_to_run_status`.
     unsafe { merge_to_run_status(sel, n, (*sc).budget, (*sc).home, out, eb) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_shrink_work(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -410,7 +349,6 @@ pub unsafe fn sift_shrink_work(
     }
     let mut docs_raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: gathers run doc counts and delegates to Rust shrink-work estimator.
     unsafe {
         check_r3(
             pg_alloc(
@@ -437,9 +375,6 @@ pub unsafe fn sift_shrink_work(
         work
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_shrink_runs(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -451,7 +386,6 @@ pub unsafe fn sift_shrink_runs(
         return nruns;
     }
     let mut sc = ShrinkCtx { budget, home };
-    // SAFETY: shrinks run count down to `target` via Rust shrink driver.
     unsafe {
         crate::query_api::checked_result(|| {
             sift_rs_r3_runs_shrink(
@@ -466,9 +400,6 @@ pub unsafe fn sift_shrink_runs(
     };
     target
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn runs_segw_begin(
     wt: *mut HostWriteTarget,
     seg_gen: u64,
@@ -481,7 +412,6 @@ pub unsafe fn runs_segw_begin(
     arena: *mut c_void,
 ) -> *mut CSiftSegmentWriter {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: opens segment writer and configures arena, attrs, and fields.
     unsafe {
         let sw = sift_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget);
         let mut attr_src = ptr::null_mut();
@@ -500,7 +430,6 @@ pub unsafe fn runs_segw_begin(
         sw
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn runs_open_and_begin(
     runs: *mut *mut CSiftRun,
@@ -514,11 +443,8 @@ pub(super) unsafe fn runs_open_and_begin(
     arg: *mut c_void,
     eb: &mut SiftErrBuf,
 ) -> (SiftStatus, *mut CRunReader, bool, CMergeOut) {
-    // SAFETY: opens run readers and initializes segment writer for merge.
     unsafe {
-        let mut positions = false;
-        let mut ndocs: u64 = 0;
-        let mut rd = ptr::null_mut();
+        let (mut positions, mut ndocs, mut rd) = (false, 0u64, ptr::null_mut());
         let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
         let st = sift_rs_r3_runs_open_readers(
             runs,
@@ -549,9 +475,6 @@ pub(super) unsafe fn runs_open_and_begin(
         (SiftStatus::Ok, rd, positions, mo)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_runs_write_tracked(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -563,7 +486,6 @@ pub unsafe fn sift_runs_write_tracked(
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let st = host_in_temp_mcxt(c"sift run merge", true, |cxt, _e| {
@@ -595,9 +517,6 @@ pub unsafe fn sift_runs_write_tracked(
         check_r3(st, &eb);
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_runs_write(
     runs: *mut *mut CSiftRun,
@@ -607,7 +526,6 @@ pub unsafe extern "C" fn sift_runs_write(
     ref_p: *const CSiftScoreRef,
     entry: *mut SiftSegEntry,
 ) {
-    // SAFETY: shrinks runs to fanin and writes segment.
     unsafe {
         let mut tmp = MaybeUninit::<CRunHome>::zeroed().assume_init();
         let budget = seg_maint_budget();
@@ -625,22 +543,14 @@ pub unsafe extern "C" fn sift_runs_write(
         );
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) {
-    // SAFETY: closes every run.
     unsafe {
         for i in 0..(nruns as usize) {
             run_close_local(&mut *(*runs.add(i)));
         }
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_runs_splittable(runs: *mut *mut CSiftRun, nruns: c_int) -> bool {
-    // SAFETY: checks trailer and fileset on every run.
     unsafe {
         for &r in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
             if (*r).trailer == 0 || (*r).fileset.is_null() {

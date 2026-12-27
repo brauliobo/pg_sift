@@ -1,24 +1,3 @@
-//! Preaggregate merging & dictionary union replacing `src/col/f2/preagg/merge.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
-use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
-
-use crate::c::sift_host_free;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_part_section;
-use crate::shared::CPartIn;
-use crate::shared::CPreaggGran;
-use crate::shared::CPreaggPart;
-use crate::shared::CSecInput;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPartDesc;
-use crate::shared::SiftPreaggCubeDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::super::corr::sift_rs_preagg_combine_cell;
 use super::super::derived_ledger_api::{sift_derived_get, sift_derived_record};
 use super::super::distinct::SiftDictEnc;
@@ -41,22 +20,25 @@ use super::delta_merge::{
 };
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CPreaggMergePart, CPreaggMergeRead, CPreaggSectionOpener};
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-
+use crate::c::sift_host_free;
+use crate::host::{host_alloc_bytes, sift_part_section};
+use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::shared::{
+    CPartIn, CPreaggGran, CPreaggPart, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
+use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
+use sift_pg_base::pg::frame::pg_rs_call;
 /* ---- 2. Merge & dictionary union replacing col/f2/preagg/merge.c ---- */
-
-/// Merges `n` part dictionaries (`sift_preagg_merge_dictionary`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_merge_dictionary(
     source: *const *const SiftPartDictC,
     n: c_int,
     out: *mut *mut SiftDictEnc,
 ) -> bool {
-    // SAFETY: `source[..n]` and `out` are valid.
     unsafe {
         *out = ptr::null_mut();
         let mut total = 0u64;
@@ -79,11 +61,6 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
         ok
     }
 }
-
-/// Unions dictionaries for `leaf` across `parts[..n]` (`sift_preagg_union_part_dicts`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_union_part_dicts(
     index: *mut sift_abi::HostRel,
     leaf: c_int,
@@ -93,7 +70,6 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
     out: *mut *mut SiftDictEnc,
     part_codes: *mut *const u32,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let nu = n.max(0) as usize;
         let source = host_alloc_bytes(nu.max(1) * size_of::<*const SiftPartDictC>(), false)
@@ -124,18 +100,12 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
         true
     }
 }
-
-/// Merges two preagg cells (`sift_preagg_cell_merge`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_preagg_cell_merge(
     cd: *const SiftPreaggCubeDesc,
     out: *mut c_void,
     inp: *const c_void,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: delegates directly to `sift_rs_preagg_combine_cell`.
     unsafe {
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_combine_cell(cd, out.cast(), inp.cast(), false, &mut ok)
@@ -143,11 +113,6 @@ pub unsafe fn sift_preagg_cell_merge(
     }
     ok
 }
-
-/// Opens an in-memory `(sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16)` section as a `SiftPreaggPart` (`sift_preagg_section_open`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_section_open(
     opener: *const CPreaggSectionOpener,
     data: *const c_void,
@@ -155,7 +120,6 @@ pub(crate) unsafe fn sift_preagg_section_open(
     rows: u64,
     ngranules: u32,
 ) -> *mut CPreaggPart {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let op = &*opener;
         let sec = [CSecInput {
@@ -179,9 +143,7 @@ pub(crate) unsafe fn sift_preagg_section_open(
         sift_preagg_part_open(op.index, part)
     }
 }
-
 unsafe extern "C" fn merge_guard_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to `MergeGuard`.
     unsafe {
         let mg = &mut *arg.cast::<MergeGuard>();
         if !mg.rs.is_null() {
@@ -190,11 +152,6 @@ unsafe extern "C" fn merge_guard_cb(arg: *mut c_void) {
         }
     }
 }
-
-/// Merges `n` preagg inputs provided by `read` (`sift_preagg_merge_inputs`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_merge_inputs(
     read: CPreaggMergeRead,
@@ -206,7 +163,6 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
     dicts: *const SiftPreaggMergeDictsC,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
         *len = 0;
@@ -224,7 +180,6 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
             next: ptr::null_mut(),
         };
         MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*mg).cb);
-
         const EMPTY_BUF: SiftPartBuf = SiftPartBuf {
             data: ptr::null_mut(),
             len: 0,
@@ -241,14 +196,11 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
         let mut first = [ptr::null_mut::<u32>(); SIFT_PREAGG_MAX_CUBES];
         let mut ncubes: c_int = 1;
         let mut result: *mut c_void = ptr::null_mut();
-
         'done: {
             let mut k: c_int = 0;
             while k < ncubes {
                 let ku = k as usize;
-                let mut gout = 0u32;
-                let mut ngroups = 0u32;
-                let mut covered = true;
+                let (mut gout, mut ngroups, mut covered) = (0u32, 0u32, true);
                 first[ku] =
                     host_alloc_bytes(((ng as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
                 if !(*mg).rs.is_null() {
@@ -431,16 +383,9 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
         result
     }
 }
-
 unsafe extern "C" fn read_part_cb(arg: *const c_void, at: c_int) -> CPreaggMergePart {
-    // SAFETY: `arg` points to `CPreaggMergePart[..n]`.
     unsafe { *arg.cast::<CPreaggMergePart>().add(at as usize) }
 }
-
-/// Merges `parts[..n]` (`sift_preagg_merge_parts`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_merge_parts(
     parts: *const CPreaggMergePart,
@@ -449,7 +394,6 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
     dicts: *const SiftPreaggMergeDictsC,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: `parts[..n]` and `len` are valid.
     unsafe {
         let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
         let mut ng: u64 = if by_granule { 0 } else { 1 };
@@ -484,11 +428,6 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
         )
     }
 }
-
-/// Subtracts retired global members from prior global rollup (`sift_preagg_global_subtract_ledger`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
     index: *mut sift_abi::HostRel,
@@ -502,7 +441,6 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
     out_record: &mut SiftDerivedRecord,
     out_desc: &mut SiftPartDesc,
 ) -> *const sift_pg_col::host::types::CSiftPart {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let retired = host_alloc_bytes((nret.max(1) as usize) * size_of::<*const c_void>(), false)
             .cast::<*const sift_pg_col::host::types::CSiftPart>();

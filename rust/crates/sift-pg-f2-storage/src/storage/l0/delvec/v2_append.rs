@@ -1,12 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/del/delvec_v2.c` and `src/col/f2/del/delvec_append.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
 use crate::f2::storage::common::{
@@ -25,7 +16,11 @@ use crate::f2::storage::l0::delvec::{
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_base_crc;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 fn read_cov_pages(
     rel: *mut HostRel,
     first_blk: u32,
@@ -33,30 +28,28 @@ fn read_cov_pages(
     need_bytes: usize,
     dst: &mut [u8],
 ) -> Result<(), SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_dv_phase_visit(0) };
-    let mut copied = 0usize;
-    let mut page_no = 0u32;
-    let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-    while copied < need_bytes {
-        let blk = (first_blk as u64 + page_no as u64) as u32;
-        let used = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr(), output, eb) }
-        })?;
-        let take = (need_bytes - copied).min(SIFT_PAGE_PAYLOAD);
-        if (used as usize) < take {
-            return Err(corrupt_err(format!(
-                "Block {blk}: truncated v2 deletion vector coverage page."
-            )));
+    unsafe {
+        sift_r3_dv_phase_visit(0);
+        let (mut copied, mut page_no) = (0usize, 0u32);
+        let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
+        while copied < need_bytes {
+            let blk = (first_blk as u64 + page_no as u64) as u32;
+            let used = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr(), output, eb)
+            })?;
+            let take = (need_bytes - copied).min(SIFT_PAGE_PAYLOAD);
+            if (used as usize) < take {
+                return Err(corrupt_err(format!(
+                    "Block {blk}: truncated v2 deletion vector coverage page."
+                )));
+            }
+            dst[copied..copied + take].copy_from_slice(&page_buf[..take]);
+            copied += take;
+            page_no += 1;
         }
-        dst[copied..copied + take].copy_from_slice(&page_buf[..take]);
-        copied += take;
-        page_no += 1;
+        Ok(())
     }
-    Ok(())
 }
-
 fn dv_read_coverage_impl(
     rel: *mut HostRel,
     d: *const CPartDesc,
@@ -64,13 +57,11 @@ fn dv_read_coverage_impl(
     nwords_out: &mut u32,
     stream_len_out: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_dv_phase_visit(1);
         *bits_out = ptr::null_mut();
         *nwords_out = 0;
         sift_pg_base::guard::write_opt(stream_len_out, 0);
-
         let (dv_blk, dv_gen) = (
             *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
             *desc_u64_mut(d.cast_mut(), DESC_DV_GEN_OFF),
@@ -103,7 +94,6 @@ fn dv_read_coverage_impl(
             }
             let first_ext = ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CExtent>());
             data_blk = first_ext.start;
-
             host_result!(sift_r3_dv_read_page_try(
                 rel,
                 data_blk,
@@ -125,13 +115,11 @@ fn dv_read_coverage_impl(
             cov = ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CDvCoverage>());
             bits = if expect_nwords > 0 {
                 let p = scope_alloc((expect_nwords as usize) * 8, false)?.cast::<u64>();
-
                 ptr::copy_nonoverlapping(
                     page_buf.as_ptr().add(hsz + csz),
                     p.cast::<u8>(),
                     (expect_nwords as usize) * 8,
                 );
-
                 p
             } else {
                 ptr::null_mut()
@@ -142,13 +130,11 @@ fn dv_read_coverage_impl(
             cov = ptr::read_unaligned(raw.as_ptr().add(hsz).cast::<CDvCoverage>());
             bits = if expect_nwords > 0 {
                 let p = scope_alloc((expect_nwords as usize) * 8, false)?.cast::<u64>();
-
                 ptr::copy_nonoverlapping(
                     raw.as_ptr().add(hsz + csz),
                     p.cast::<u8>(),
                     (expect_nwords as usize) * 8,
                 );
-
                 p
             } else {
                 ptr::null_mut()
@@ -174,15 +160,12 @@ fn dv_read_coverage_impl(
                 "Block {data_blk}: v2 deletion vector coverage bitmap checksum mismatch."
             )));
         }
-
         *bits_out = bits;
         *nwords_out = cov.nwords;
         sift_pg_base::guard::write_opt(stream_len_out, hcopy.stream_len);
-
         Ok(true)
     }
 }
-
 pub(crate) fn dv_v2_dirty_granules_impl(
     rel: *mut HostRel,
     d: *const CPartDesc,
@@ -190,11 +173,9 @@ pub(crate) fn dv_v2_dirty_granules_impl(
     dirty_bits: *mut u64,
     ndirty_out: &mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_dv_phase_visit(2);
-        let mut cov_bits = ptr::null_mut();
-        let mut cov_nwords = 0u32;
+        let (mut cov_bits, mut cov_nwords) = (ptr::null_mut(), 0u32);
         if !dv_read_coverage_impl(rel, d, &mut cov_bits, &mut cov_nwords, ptr::null_mut())? {
             return Ok(false);
         }
@@ -213,14 +194,11 @@ pub(crate) fn dv_v2_dirty_granules_impl(
                 res += (*cov_bits.add(w)).count_ones();
             }
         }
-
         scope_free(cov_bits);
         *ndirty_out = res;
-
         Ok(true)
     }
 }
-
 fn note_xid(h: &mut CDvHeaderData, xid: u32, next: u64) {
     if xid != 0 {
         let f = sift_r3_dv_xid_fxid_at(next, xid);
@@ -233,14 +211,12 @@ fn note_xid(h: &mut CDvHeaderData, xid: u32, next: u64) {
         h.flags = (h.flags | SIFT_DV_FLAG_HAS_XMAX) & !SIFT_DV_FLAG_ALL_SETTLED;
     }
 }
-
 fn encode_chunks(
     out: &mut Vec<u8>,
     h: &mut CDvHeaderData,
     marks: &mut [CDvMark],
     room: usize,
 ) -> bool {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let next = unsafe { sift_r3_dv_next_fxid() };
     marks.sort_by(|a, b| {
         a.granule
@@ -292,7 +268,6 @@ fn encode_chunks(
             SIFT_DV_DELTA_SETTLED
         };
         fn push_pod<T>(out: &mut Vec<u8>, v: &T) {
-            // SAFETY: `v` is a repr(C) POD header struct with no padding reads past its size.
             let sl = unsafe {
                 core::slice::from_raw_parts(
                     core::ptr::from_ref(v).cast::<u8>(),
@@ -333,7 +308,6 @@ fn encode_chunks(
     }
     true
 }
-
 fn dv_prepare_delta_impl(
     d: *const CPartDesc,
     img: *const c_void,
@@ -341,7 +315,6 @@ fn dv_prepare_delta_impl(
     n: c_int,
     cx: *mut HostMemCtx,
 ) -> Result<*mut CDvAppend, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_dv_phase_visit(3);
         let (dv_blk, dv_nblocks) = (
@@ -362,11 +335,9 @@ fn dv_prepare_delta_impl(
         let is_v2 = dv_hdr_is_v2(&*base);
         let hsz = core::mem::size_of::<CDvHeaderData>();
         let csz = core::mem::size_of::<CDvCoverage>();
-        let mut cov = CDvCoverage::default();
-        let mut cov_bytes = 0usize;
+        let (mut cov, mut cov_bytes) = (CDvCoverage::default(), 0usize);
         if is_v2 {
             ptr::copy_nonoverlapping(base.cast::<u8>().add(hsz), (&raw mut cov).cast::<u8>(), csz);
-
             cov_bytes = (cov.nwords as usize) * 8;
             if (hsz + csz + cov_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
                 return Ok(ptr::null_mut());
@@ -400,7 +371,6 @@ fn dv_prepare_delta_impl(
                 dirty.as_mut_ptr(),
                 cov_bytes,
             );
-
             let words = dirty.as_mut_ptr().cast::<u64>();
             for m in &sorted {
                 if m.granule < h.ngranules {
@@ -447,7 +417,6 @@ fn dv_prepare_delta_impl(
         Ok(app)
     }
 }
-
 pub unsafe fn sift_r3_dv_read_coverage(
     rel: *mut HostRel,
     d: *const CPartDesc,
@@ -465,9 +434,6 @@ pub unsafe fn sift_r3_dv_read_coverage(
         })
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_prepare_delta(
     d: *const CPartDesc,
     img: *const c_void,
@@ -480,35 +446,26 @@ pub unsafe fn sift_r3_dv_prepare_delta(
     *out = app;
     Ok(())
 }
-
 pub unsafe fn sift_r3_dv_write_delta(
     rel: *mut HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_dv_write_delta_try(rel, d, append, eb)) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dv_stream_untailed`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_stream_untailed(
     p_0: *mut HostRel,
     p_1: u32,
     p_2: *mut u32,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_dv_stream_untailed(p_0, p_1, p_2, out, eb)
         })
     }
 }
-
 pub unsafe fn sift_r3_dv_stream_untailed(
     rel: *mut HostRel,
     dv_blk: u32,
@@ -516,7 +473,6 @@ pub unsafe fn sift_r3_dv_stream_untailed(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_r3_dv_stream_untailed_try(rel, dv_blk, len_out, ok_out)

@@ -1,18 +1,11 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/card_mstats.c` (`col/f2/agg/ffi.h`):
-//! - `sift_f2_card_fill_col_stats`
-//! - `sift_f2_card_fold_mstats_joints`
-//! - `sift_agg_preagg_granule_cells`
-
 pub(crate) use crate::leaf::ops::sift_f2e_pg_granule_cell_inputs;
 pub(crate) mod card;
 mod card_abi;
 mod card_leaf;
 pub use card::*;
 pub use card_leaf::*;
-
 use core::ffi::{c_int, c_void};
 use core::slice;
-
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_plan::plan::cost::model::{sift_card_ndv, sift_card_ndv_multi};
 use sift_pg_f2_storage::storage::meta::mstats::{
@@ -25,18 +18,15 @@ use sift_pg_f2_storage::storage::meta::mstats::{
 use sift_pg_f2_storage::storage::meta::stats::{
     SiftColStatsC, sift_col_stats_get, sift_col_stats_nulls,
 };
-
 pub const CARD_MCV_CAPACITY: usize = 16;
 pub use crate::consts::CARD_HIST_BUCKETS;
 pub const SIFT_CARD_JOINT_MAX: usize = 8;
 pub use crate::consts::SIFT_CARD_MAX_PREDS;
-
 use crate::consts::{
     SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HIST_REST,
 };
 use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_MSTATS;
 const SIFT_MCV_IS_HASH: u32 = 1;
-
 /// C-ABI mirror of `SiftCardMcv` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -45,7 +35,6 @@ pub struct CSiftCardMcv {
     pub freq: f32,
     pub flags: u32,
 }
-
 /// C-ABI mirror of `SiftColCardStats` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -72,7 +61,6 @@ pub struct F2ColCardStats {
     pub hist_bounds: [i64; CARD_HIST_BUCKETS + 1],
     pub mcvs: [CSiftCardMcv; CARD_MCV_CAPACITY],
 }
-
 /// C-ABI mirror of `SiftCardJoint` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -82,7 +70,6 @@ pub struct CSiftCardJoint {
     pub pad: u32,
     pub ndv_est: f64,
 }
-
 /// C-ABI mirror of `F2CardMStatsSrc` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -95,37 +82,31 @@ pub struct CF2CardMStatsSrc {
     pub part_rows: u64,
     pub phys: *const i16,
 }
-
 #[derive(Copy, Clone, Default)]
 struct MvAcc {
     val: u64,
     count: f64,
 }
-
 #[inline]
 fn src_col(s: &CF2CardMStatsSrc, leaf: i32) -> i32 {
     if s.phys.is_null() {
         leaf
     } else {
-        // SAFETY: `leaf` is a valid column index into `s.phys`.
         i32::from(unsafe { *s.phys.add(leaf as usize) })
     }
 }
-
 #[inline]
 fn col_to_leaf(s: &CF2CardMStatsSrc, ncols: i32, col: i32) -> i32 {
     if s.phys.is_null() {
         return if col >= 0 && col < ncols { col } else { -1 };
     }
     for leaf in 0..ncols.max(0) as usize {
-        // SAFETY: `leaf < ncols` within `s.phys`.
         if i32::from(unsafe { *s.phys.add(leaf) }) == col {
             return leaf as i32;
         }
     }
     -1
 }
-
 fn sort_mv_desc(a: &mut [MvAcc]) {
     for i in 1..a.len() {
         let v = a[i];
@@ -137,7 +118,6 @@ fn sort_mv_desc(a: &mut [MvAcc]) {
         a[j] = v;
     }
 }
-
 #[inline]
 fn f2_ndv_union(max_part: f64, sum_parts: f64, read_rows: f64, total_rows: f64) -> f64 {
     let scale = if read_rows > 0.0 {
@@ -149,7 +129,6 @@ fn f2_ndv_union(max_part: f64, sum_parts: f64, read_rows: f64, total_rows: f64) 
     est = est.min(sum_parts * scale).min(total_rows);
     est.max(max_part.min(total_rows))
 }
-
 fn fold_mstats_col(
     cs: &mut F2ColCardStats,
     srcs: &[CF2CardMStatsSrc],
@@ -157,18 +136,12 @@ fn fold_mstats_col(
     read_rows: u64,
     total_rows: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut merged_ndv = SiftMStatsNdv::zeroed();
-        let mut has_ndv = false;
-        let mut is_hash = false;
-        let mut single_exact = false;
-        let mut single_est_ndv = 0u32;
-        let mut n_ms = 0usize;
-        let mut rep_total = 0.0f64;
+        let (mut has_ndv, mut is_hash, mut single_exact) = (false, false, false);
+        let (mut single_est_ndv, mut n_ms, mut rep_total) = (0u32, 0usize, 0.0f64);
         let mut mvs = [MvAcc::default(); CARD_MCV_CAPACITY * 4];
         let mut n_mv = 0usize;
-
         let mut hs = [SiftMStatsHistSrc {
             fences: core::ptr::null(),
             nb: 0,
@@ -181,7 +154,6 @@ fn fold_mstats_col(
         let mut hf_buf = [[0i64; SIFT_MSTATS_HIST_BINS + 1]; 16];
         let mut pm_buf = [[SiftMStatsMcv::default(); SIFT_MSTATS_MCV_MAX]; 17];
         let mut nh = 0usize;
-
         for s in srcs {
             let col = src_col(s, leaf);
             if !s.has_ms || col < 0 || col >= i32::from(s.ms.hdr.ncols) {
@@ -206,8 +178,7 @@ fn fold_mstats_col(
             let nm = sift_mstats_col_mcvs(&s.ms, col, pm_ptr, SIFT_MSTATS_MCV_MAX as c_int);
             let nm_usize = nm.clamp(0, SIFT_MSTATS_MCV_MAX as c_int) as usize;
             for item in &pm_buf[nh][..nm_usize] {
-                let wcnt = (item.count as f64) * s.weight;
-                let mut found = false;
+                let (wcnt, mut found) = ((item.count as f64) * s.weight, false);
                 for acc in &mut mvs[..n_mv] {
                     if acc.val == item.val_or_hash {
                         acc.count += wcnt;
@@ -238,11 +209,9 @@ fn fold_mstats_col(
                 }
             }
         }
-
         if n_ms == 0 {
             return false;
         }
-
         cs.flags |= SIFT_CSTAT_HAS_MSTATS;
         if has_ndv {
             let mut est = if n_ms == 1 && single_exact {
@@ -257,7 +226,6 @@ fn fold_mstats_col(
             cs.flags |= SIFT_CSTAT_HAS_NDV;
             cs.ndv_est = est.max(1.0);
         }
-
         if n_mv > 0 && rep_total > 0.0 {
             let keep = n_mv.min(CARD_MCV_CAPACITY);
             sort_mv_desc(&mut mvs[..n_mv]);
@@ -279,7 +247,6 @@ fn fold_mstats_col(
                 cs.flags |= SIFT_CSTAT_HAS_MCV;
             }
         }
-
         let mut kept = [0u64; CARD_MCV_CAPACITY];
         for (slot, mcv) in kept
             .iter_mut()
@@ -306,11 +273,6 @@ fn fold_mstats_col(
         true
     }
 }
-
-/// Direct C-ABI export of `sift_f2_card_fill_col_stats` (`src/col/f2/agg/ffi.h`).
-///
-/// # Safety
-/// `cs` must be valid; `srcs` must hold `nparts` valid entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
     cs: *mut F2ColCardStats,
@@ -321,7 +283,6 @@ pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
     represented_rows: u64,
     total_rows: u64,
 ) {
-    // SAFETY: forwards caller-validated pointers to `card_fill_col_stats_impl`.
     unsafe {
         card_fill_col_stats_impl(
             cs,
@@ -334,12 +295,6 @@ pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
         );
     }
 }
-
-/// Folds per-column NDV sketch, MCVs, equi-depth histogram, bytes, and nulls into `cs`
-/// (`sift_f2_card_fill_col_stats`).
-///
-/// # Safety
-/// `cs` must be valid; `srcs` must hold `nparts` valid entries.
 pub(crate) unsafe fn card_fill_col_stats_impl(
     cs: *mut F2ColCardStats,
     srcs: *const CF2CardMStatsSrc,
@@ -349,7 +304,6 @@ pub(crate) unsafe fn card_fill_col_stats_impl(
     represented_rows: u64,
     total_rows: u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cs.is_null() {
             return;
@@ -360,13 +314,8 @@ pub(crate) unsafe fn card_fill_col_stats_impl(
         } else {
             slice::from_raw_parts(srcs, nparts as usize)
         };
-
         let used_ms = fold_mstats_col(csr, src_slice, leaf, read_rows, total_rows);
-
-        let mut max_ndv = 0.0f64;
-        let mut sum_ndv = 0.0f64;
-        let mut bytes = 0.0f64;
-        let mut nulls = 0.0f64;
+        let (mut max_ndv, mut sum_ndv, mut bytes, mut nulls) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         let mut all_cs = true;
         for s in src_slice {
             let col = src_col(s, leaf);
@@ -400,11 +349,6 @@ pub(crate) unsafe fn card_fill_col_stats_impl(
         csr.null_rows = scaled_nulls.min(total_rows as f64) as u64;
     }
 }
-
-/// Folds column-pair joint NDV sketches across `srcs[0..nparts]` (`sift_f2_card_fold_mstats_joints`).
-///
-/// # Safety
-/// `srcs` must hold `nparts` entries; `out` must hold `SIFT_CARD_JOINT_MAX` writable entries.
 pub(crate) unsafe fn card_fold_mstats_joints_impl(
     srcs: *const CF2CardMStatsSrc,
     nparts: c_int,
@@ -413,7 +357,6 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
     total_rows: u64,
     out: *mut CSiftCardJoint,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return 0;
@@ -424,10 +367,8 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
             slice::from_raw_parts(srcs, nparts as usize)
         };
         let out_slice = slice::from_raw_parts_mut(out, SIFT_CARD_JOINT_MAX);
-
         let mut jndvs = [SiftMStatsNdv::zeroed(); SIFT_CARD_JOINT_MAX];
         let mut nj = 0usize;
-
         for s in src_slice {
             if !s.has_ms {
                 continue;
@@ -473,7 +414,6 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
                 sift_mstats_ndv_merge(&mut jndvs[idx], &sketch);
             }
         }
-
         for i in 0..nj {
             let mut est = (sift_mstats_ndv_estimate(&jndvs[i])) as f64;
             if read_rows > 0 && total_rows > read_rows && est > 0.0 {
@@ -485,27 +425,17 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
         nj as u32
     }
 }
-
-/// Estimates distinct cells per granule for preagg costing (`sift_agg_preagg_granule_cells`).
-///
-/// # Safety
-/// `view`, `ix`, and `spec` may be null or valid pointers.
 pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
     view: *const c_void,
     ix: *const c_void,
     spec: *const c_void,
     g_rows: f64,
 ) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut total_live = 0u64;
-        let mut spec_nkeys = 0i32;
+        let (mut total_live, mut spec_nkeys) = (0u64, 0i32);
         let mut leaves = [0u16; SIFT_CARD_MAX_PREDS];
         let mut ndvs = [0.0f64; SIFT_CARD_MAX_PREDS];
-        let mut nk = 0i32;
-        let mut joints = core::ptr::null();
-        let mut njoints = 0u32;
-
+        let (mut nk, mut joints, mut njoints) = (0i32, core::ptr::null(), 0u32);
         sift_f2e_pg_granule_cell_inputs(
             view,
             ix,
@@ -519,20 +449,17 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
             &mut njoints,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         );
-
         if spec.is_null() || spec_nkeys == 0 {
             return 1.0;
         }
         if view.is_null() || ix.is_null() || total_live == 0 || nk == 0 {
             return 50.0f64.min(g_rows.max(1.0));
         }
-
         let mut d = [0.0f64; SIFT_CARD_MAX_PREDS];
         let nk_usize = (nk as usize).min(SIFT_CARD_MAX_PREDS);
         for i in 0..nk_usize {
             d[i] = sift_card_ndv(ndvs[i], total_live as f64, g_rows);
         }
-
         if nk_usize == 2 && !joints.is_null() && njoints > 0 {
             let lo = leaves[0].min(leaves[1]);
             let hi = leaves[0].max(leaves[1]);
@@ -544,7 +471,6 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
                 }
             }
         }
-
         let multi = sift_card_ndv_multi(d.as_ptr(), nk_usize as c_int, g_rows, 0.0);
         multi.min(g_rows).max(1.0)
     }

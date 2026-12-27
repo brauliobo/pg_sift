@@ -1,19 +1,12 @@
-//! O(1) amortized sliding-window evaluator for bounded/custom `ROWS BETWEEN` frames
-//! (`src/agg/win/rolling.h`).
-
-use core::slice;
-use sift_abi::float::f8_cmp;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::win::frame_math::{rolling_ring_bytes, rolling_ring_cap};
-
 use crate::abi::vec::SVEC_F64;
-
 use crate::win::stream_abi::{
     CSiftWinFuncSpec, CSiftWinVal, RollingState, SIFT_WIN_FRAME_UNBOUNDED, SWIN_AVG, SWIN_COUNT,
     SWIN_COUNT_STAR, SWIN_FIRST_VALUE, SWIN_MAX, SWIN_MIN, SWIN_SUM, win_f8_add,
 };
-
+use core::slice;
+use sift_abi::float::f8_cmp;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_agg_exec::win::frame_math::{rolling_ring_bytes, rolling_ring_cap};
 #[inline]
 pub const fn rolling_needed_cap(fn_spec: &CSiftWinFuncSpec) -> u32 {
     rolling_ring_cap(
@@ -22,7 +15,6 @@ pub const fn rolling_needed_cap(fn_spec: &CSiftWinFuncSpec) -> u32 {
         SIFT_WIN_FRAME_UNBOUNDED,
     )
 }
-
 #[inline]
 pub const fn rolling_bytes(fn_spec: &CSiftWinFuncSpec) -> u64 {
     rolling_ring_bytes(
@@ -33,7 +25,6 @@ pub const fn rolling_bytes(fn_spec: &CSiftWinFuncSpec) -> u64 {
         size_of::<CSiftWinVal>() as u64,
     )
 }
-
 #[inline]
 pub fn rolling_reset(rs: &mut RollingState) {
     rs.dq_head = 0;
@@ -44,17 +35,14 @@ pub fn rolling_reset(rs: &mut RollingState) {
     rs.sum_i = 0;
     rs.sum_f = 0.0;
 }
-
 #[inline]
 pub unsafe fn rolling_push_input(rs: &mut RollingState, idx: u64, arg: CSiftWinVal, is_null: bool) {
     let sl = (idx & u64::from(rs.rb_cap - 1)) as usize;
-    // SAFETY: `sl < rs.rb_cap`.
     unsafe {
         *rs.rb_val.add(sl) = arg;
         *rs.rb_null.add(sl) = u8::from(is_null);
     }
 }
-
 #[inline]
 fn rolling_beats(fn_spec: &CSiftWinFuncSpec, prev: CSiftWinVal, cur: CSiftWinVal) -> bool {
     let mn = fn_spec.kind == SWIN_MIN;
@@ -67,7 +55,6 @@ fn rolling_beats(fn_spec: &CSiftWinFuncSpec, prev: CSiftWinVal, cur: CSiftWinVal
         cur.as_i64() >= prev.as_i64()
     }
 }
-
 pub unsafe fn rolling_eval(
     fn_spec: &CSiftWinFuncSpec,
     rs: &mut RollingState,
@@ -76,7 +63,6 @@ pub unsafe fn rolling_eval(
     out: &mut CSiftWinVal,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let flt = fn_spec.arg_type == SVEC_F64;
         let mask = u64::from(rs.rb_cap - 1);
@@ -100,8 +86,7 @@ pub unsafe fn rolling_eval(
             }
             return Ok(false);
         }
-        let lo = s_lo as u64;
-        let hi = s_hi as u64;
+        let (lo, hi) = (s_lo as u64, s_hi as u64);
         if fn_spec.kind == SWIN_COUNT_STAR {
             *out = CSiftWinVal::from_i64((hi - lo + 1) as i64);
             return Ok(true);
@@ -124,8 +109,7 @@ pub unsafe fn rolling_eval(
             && (fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG)
             && fn_spec.frame_start != SIFT_WIN_FRAME_UNBOUNDED
         {
-            let mut sum = 0.0f64;
-            let mut cnt = 0u64;
+            let (mut sum, mut cnt) = (0.0f64, 0u64);
             let span = hi - lo + 1;
             for step in 0..span {
                 let sl = ((lo + step) & mask) as usize;

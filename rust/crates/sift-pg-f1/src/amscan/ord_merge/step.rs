@@ -1,6 +1,5 @@
 use super::*;
 use sift_abi::ffi::CItemPointerData;
-
 unsafe fn cand_cmp(
     g: &SiftOrdMergeC,
     a: *const OrdMergeCurC,
@@ -8,7 +7,6 @@ unsafe fn cand_cmp(
     text: bool,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    // SAFETY: `g`, `a`, `b` are valid.
     unsafe {
         if (*a).cls != b.cls {
             return Ok(if (*a).cls < b.cls { -1 } else { 1 });
@@ -39,14 +37,12 @@ unsafe fn cand_cmp(
         })
     }
 }
-
 unsafe fn text_before(
     g: *const SiftOrdMergeC,
     a: *const OrdMergeCurC,
     b: *const OrdMergeCurC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `g`, `a`, `b` are valid.
     unsafe {
         if !(*a).have {
             return Ok(false);
@@ -57,16 +53,13 @@ unsafe fn text_before(
         Ok(cand_cmp(&*(g), a, &*(b), (*g).collid != 0, err)? < 0)
     }
 }
-
 unsafe fn text_replay(
     g: *mut SiftOrdMergeC,
     j: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` is valid.
     unsafe {
-        let k = (*g).ncur;
-        let mut w = j;
+        let (k, mut w) = ((*g).ncur, j);
         let mut node = (k + j) / 2;
         while node >= 1 {
             let tn = *(*g).tree.add(node as usize);
@@ -85,12 +78,9 @@ unsafe fn text_replay(
         Ok(())
     }
 }
-
 unsafe fn text_tournament(g: *mut SiftOrdMergeC, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `g` is valid.
     unsafe {
-        let k = (*g).ncur as usize;
-        let mut wp = ptr::null_mut();
+        let (k, mut wp) = ((*g).ncur as usize, ptr::null_mut());
         check_status(palloc_try(
             (2 * k).max(2) * size_of::<c_int>(),
             &mut wp,
@@ -126,7 +116,6 @@ unsafe fn text_tournament(g: *mut SiftOrdMergeC, err: *mut SiftErrBuf) -> Result
         body
     }
 }
-
 unsafe fn gord_next_tree(
     g: *mut SiftOrdMergeC,
     key: &mut i64,
@@ -134,7 +123,6 @@ unsafe fn gord_next_tree(
     tid: *mut CItemPointerData,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         if !(*g).started {
             (*g).prev = ptr::null_mut();
@@ -194,12 +182,10 @@ unsafe fn gord_next_tree(
         Ok(false)
     }
 }
-
 unsafe fn gord_pick(
     g: *mut SiftOrdMergeC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut OrdMergeCurC, SiftStatus> {
-    // SAFETY: `g` is valid.
     unsafe {
         if (*g).ncur == 2 {
             let a = *(*g).cur;
@@ -236,7 +222,6 @@ unsafe fn gord_pick(
         Ok(best)
     }
 }
-
 pub(crate) unsafe fn ordm_next_impl(
     g: *mut SiftOrdMergeC,
     key: *mut i64,
@@ -244,7 +229,6 @@ pub(crate) unsafe fn ordm_next_impl(
     tid: *mut CItemPointerData,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         (*g).repeat = false;
         if (*g).collid != 0
@@ -314,13 +298,11 @@ pub(crate) unsafe fn ordm_next_impl(
         }
     }
 }
-
 pub(crate) unsafe fn ordm_state_impl(
     g: *const SiftOrdMergeC,
     tid: *const CItemPointerData,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         let c = (*g).prev;
         if c.is_null() {
@@ -345,9 +327,6 @@ pub(crate) unsafe fn ordm_state_impl(
         Ok(ex)
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_ordm_open_from(
     prev: *mut SiftOrdMergeC,
     src: *mut crate::abi::src::SiftColSourceC,
@@ -361,7 +340,6 @@ pub unsafe extern "C" fn sift_rs_ordm_open_from(
     out: *mut *mut SiftOrdMergeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         match ordm_open_from_impl(
             prev,
@@ -383,9 +361,6 @@ pub unsafe extern "C" fn sift_rs_ordm_open_from(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_ordm_next(
     g: *mut SiftOrdMergeC,
     key: *mut i64,
@@ -394,7 +369,6 @@ pub unsafe extern "C" fn sift_rs_ordm_next(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         match ordm_next_impl(g, key, isnull, tid, err) {
             Ok(v) => {
@@ -405,16 +379,12 @@ pub unsafe extern "C" fn sift_rs_ordm_next(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_ordm_state(
     g: *const SiftOrdMergeC,
     tid: *const CItemPointerData,
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         match ordm_state_impl(g, tid, err) {
             Ok(v) => {
@@ -425,9 +395,6 @@ pub unsafe extern "C" fn sift_rs_ordm_state(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_ordm_values(
     g: *const SiftOrdMergeC,
     leaf: c_int,
@@ -438,14 +405,9 @@ pub unsafe extern "C" fn sift_rs_ordm_values(
     st_arr: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Delegates to `sift_rs_col_gorder_values`.
     unsafe { sift_rs_col_gorder_values((*g).src, leaf, seg, tid, n, val, st_arr, err) }
 }
-
-/// # Safety
-/// `g` must be a valid `SiftOrdMerge`.
 pub unsafe extern "C" fn sift_ordm_compact(g: *const SiftOrdMergeC) -> bool {
-    // SAFETY: `g` is valid.
     unsafe {
         for i in 0..(*g).ncur as usize {
             if sift_col_gorder_compact((*g).src, (*(*(*g).cur.add(i))).src, (*g).leaf) {
@@ -455,48 +417,24 @@ pub unsafe extern "C" fn sift_ordm_compact(g: *const SiftOrdMergeC) -> bool {
         false
     }
 }
-
-/// # Safety
-/// `g` must be a valid `SiftOrdMerge`.
 pub unsafe fn sift_ordm_repeated(g: *const SiftOrdMergeC) -> bool {
-    // SAFETY: `g` is valid.
     unsafe { (*g).repeat }
 }
-
-/// # Safety
-/// `g` must be a valid `SiftOrdMerge` with non-null `prev`.
 pub unsafe fn sift_ordm_src(g: *const SiftOrdMergeC) -> c_int {
-    // SAFETY: `g` and `(*g).prev` are valid.
     unsafe { (*(*g).prev).src }
 }
-
-/// # Safety
-/// `g` must be a valid `SiftOrdMerge`.
 pub unsafe fn sift_ordm_short(g: *const SiftOrdMergeC) -> bool {
-    // SAFETY: `g` is valid.
     unsafe { (*g).short_ }
 }
-
-/// # Safety
-/// `g` and `len` must be valid.
 pub unsafe fn sift_ordm_str(g: *const SiftOrdMergeC, len: &mut u32) -> *const c_char {
-    // SAFETY: `g` and `len` are valid.
     unsafe {
         *len = (*g).last_len;
         (*g).last_str.as_ptr() as *const c_char
     }
 }
-
-/// # Safety
-/// `g` must be a valid `SiftOrdMerge`.
 pub unsafe extern "C" fn sift_ordm_ends(g: *const SiftOrdMergeC) -> bool {
-    // SAFETY: `g` is valid.
     unsafe { (*g).ends }
 }
-
-/// # Safety
-/// `g` must be a valid `SiftOrdMerge`.
 pub unsafe fn sift_ordm_group(g: *const SiftOrdMergeC) -> c_int {
-    // SAFETY: `g` is valid.
     unsafe { (*g).grouped }
 }

@@ -1,10 +1,10 @@
-//! Thin C-ABI FFI adapter for dimension planning, slot header-batch/chunk-project/
-//! single-day-preagg helpers, and entity stride/ring/dead-row operations
-//! (`dims.c`, `slot.c`, `ent.c`).
-
+use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::store::host_palloc;
+use crate::scope::store::over::core::CSiftScopeNewest;
+use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use core::mem::size_of;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::dims_slot_ent_exec::{
@@ -15,14 +15,6 @@ use sift_f2_scope_store::dims_slot_ent_exec::{
 };
 use sift_f2_scope_store::over_exec::scale_time;
 use sift_host::SiftError;
-
-use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::scope::store::host_palloc;
-use crate::scope::store::over::core::CSiftScopeNewest;
-use crate::shared::SiftMeasMaskC;
-
-/// C ABI summary of one column schema entry for dimension decisions (`dims.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DimColMetaFfi {
@@ -46,7 +38,6 @@ pub struct DimColMetaFfi {
     pub absent: bool,
     pub pad0: [u8; 6],
 }
-
 pub(crate) fn to_dim_meta(c: &DimColMetaFfi) -> DimColMeta {
     DimColMeta {
         parent: c.parent,
@@ -69,9 +60,7 @@ pub(crate) fn to_dim_meta(c: &DimColMetaFfi) -> DimColMeta {
         absent: c.absent,
     }
 }
-
 /// Mirrors `sift_f2s_dim_zones` (`dims.c`).
-///
 pub(crate) fn sift_rs_f2b_dim_zones(
     col: &DimColMetaFfi,
     leaf: i32,
@@ -83,25 +72,17 @@ pub(crate) fn sift_rs_f2b_dim_zones(
     let m = to_dim_meta(&*col);
     dim_needs_zones(&m, leaf, member_leaf, time_leaf, explicit_dims, in_explicit)
 }
-
 /// Mirrors `sift_f2s_dim_reads` (`dims.c`).
-///
 pub(crate) fn sift_rs_f2b_dim_reads(col: &DimColMetaFfi, has_key_leaf_array: bool) -> bool {
     let m = to_dim_meta(&*col);
     dim_reads_leaf(&m, has_key_leaf_array)
 }
-
-/// Validates an explicit `dims = '...'` column list (`sift_f2s_dims_infer`).
-///
-/// # Safety
-/// `cols` covers `ncols`; `explicit_leaves` covers `nexplicit`.
 pub(crate) unsafe fn sift_rs_f2b_dims_validate_explicit(
     cols: *const DimColMetaFfi,
     ncols: u32,
     explicit_leaves: *const i32,
     nexplicit: u32,
 ) -> bool {
-    // SAFETY: slices bounded by caller-supplied lengths.
     let (raw_cols, leaves) = unsafe {
         (
             opt_slice(cols, ncols as usize),
@@ -111,10 +92,6 @@ pub(crate) unsafe fn sift_rs_f2b_dims_validate_explicit(
     let metas: Vec<DimColMeta> = raw_cols.iter().map(to_dim_meta).collect();
     validate_explicit_dim_list(&metas, leaves)
 }
-
-/// Validates and computes scaled time bounds + `(day_id, month_id)` for
-/// `sift_f2s_preagg_single_day` (`slot.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_single_day_time(
     zflags: u32,
@@ -138,11 +115,6 @@ pub(crate) fn sift_rs_f2b_single_day_time(
     *month_out = month;
     true
 }
-
-/// Marks `want[]` for base projection columns (`sift_f2s_project_want` in `ent.c`).
-///
-/// # Safety
-/// Slices must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_project_want_base(
     want: *mut bool,
@@ -160,7 +132,6 @@ pub(crate) unsafe fn sift_rs_f2b_project_want_base(
     nextra_rings: u32,
     want_extra: u8,
 ) {
-    // SAFETY: slices cover caller-specified lengths.
     let (w, bml, rl) = unsafe {
         (
             opt_slice_mut(want, ncols as usize),
@@ -182,7 +153,6 @@ pub(crate) unsafe fn sift_rs_f2b_project_want_base(
         want_extra,
     );
 }
-
 pub type EntOwnsFn = unsafe extern "C" fn(
     arg: *mut c_void,
     member: i64,
@@ -190,13 +160,11 @@ pub type EntOwnsFn = unsafe extern "C" fn(
     owns_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 unsafe fn write_newest_entries(
     rows: &[(i64, u32, u32)],
     out: *mut CSiftScopeNewest,
     n_out: &mut u32,
 ) {
-    // SAFETY: caller provides writable `out` buffer and `n_out`.
     unsafe {
         let dst = opt_slice_mut(out, rows.len());
         for (d, &(time, gidx, row_ord)) in dst.iter_mut().zip(rows.iter()) {
@@ -209,21 +177,16 @@ unsafe fn write_newest_entries(
         *n_out = rows.len() as u32;
     }
 }
-
 fn call_ent_owns(
     owns_cb: EntOwnsFn,
     owns_arg: *mut c_void,
     member: i64,
     key: i64,
 ) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-        unsafe { owns_cb(owns_arg, member, key, output, eb) }
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        owns_cb(owns_arg, member, key, output, eb)
     })
 }
-
-/// # Safety
-/// `dead` covers `ndead` entries; every other non-null pointer covers `n`.
 #[allow(clippy::too_many_arguments)]
 unsafe fn ent_columns<'a>(
     n: u32,
@@ -236,7 +199,6 @@ unsafe fn ent_columns<'a>(
     member_null: *const u8,
 ) -> EntColumns<'a> {
     let nu = n as usize;
-    // SAFETY: lengths are the caller's contract.
     unsafe {
         EntColumns {
             vals: opt_slice(vals, nu),
@@ -248,11 +210,6 @@ unsafe fn ent_columns<'a>(
         }
     }
 }
-
-/// Scans one time stride of a decoded granule (`ent_scan_stride` in `ent.c`).
-///
-/// # Safety
-/// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
     gidx: u32,
@@ -272,7 +229,6 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
     out: *mut CSiftScopeNewest,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cols = ent_columns(
             n,
@@ -291,11 +247,6 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
         Ok(())
     }
 }
-
-/// Scans an extra ring of a decoded granule (`ent_scan_ring` in `ent.c`).
-///
-/// # Safety
-/// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
     gidx: u32,
@@ -316,7 +267,6 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
     out: *mut CSiftScopeNewest,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cols = ent_columns(
             n,
@@ -335,11 +285,6 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
         Ok(())
     }
 }
-
-/// Selects row indices for `ent_granule_cube` (`ent.c`).
-///
-/// # Safety
-/// Slices cover `n` entries; `out_rows` holds at least `n` elements.
 pub(crate) unsafe fn sift_rs_f2b_select_granule_cube_rows(
     n: u32,
     month: i32,
@@ -349,7 +294,6 @@ pub(crate) unsafe fn sift_rs_f2b_select_granule_cube_rows(
     out_rows: *mut u32,
 ) -> u32 {
     let nu = n as usize;
-    // SAFETY: slices cover `nu` entries.
     let (ex, ts, tn, out) = unsafe {
         (
             if excluded.is_null() {
@@ -366,11 +310,6 @@ pub(crate) unsafe fn sift_rs_f2b_select_granule_cube_rows(
     out[..sel.len()].copy_from_slice(&sel);
     sel.len() as u32
 }
-
-/// Scales `time_min`/`time_max` of `n` `SiftTimeStride` records in place (`ent_strides` in `ent.c`).
-///
-/// # Safety
-/// `tmins` and `tmaxs` are handled via stride pointer and stride byte size.
 pub(crate) unsafe fn sift_rs_f2b_scale_tstrides_inplace(
     base: *mut u8,
     n: u32,
@@ -384,7 +323,6 @@ pub(crate) unsafe fn sift_rs_f2b_scale_tstrides_inplace(
     }
     for i in 0..(n as usize) {
         let row_off = i * stride_bytes;
-        // SAFETY: `base` covers `n` records of `stride_bytes` with aligned i64 fields at `min_off`/`max_off`.
         unsafe {
             let pmin = base.add(row_off + min_off).cast::<i64>();
             let pmax = base.add(row_off + max_off).cast::<i64>();
@@ -393,7 +331,6 @@ pub(crate) unsafe fn sift_rs_f2b_scale_tstrides_inplace(
         }
     }
 }
-
 fn gather_col<T: Copy>(
     src: *const T,
     ords: &[u16],
@@ -401,7 +338,6 @@ fn gather_col<T: Copy>(
     nd: usize,
 ) -> Result<*const T, SiftError> {
     let raw = host_palloc(nd.max(1) * size_of::<T>(), false)?.cast::<T>();
-    // SAFETY: `raw` covers `nd` items; `src` covers indexed rows.
     unsafe {
         let dst = opt_slice_mut(raw, nd);
         for (i, d) in dst.iter_mut().enumerate() {
@@ -411,12 +347,6 @@ fn gather_col<T: Copy>(
     }
     Ok(raw)
 }
-
-/// Gathers dead rows from `all` into a freshly allocated `SiftScopeRows` in the
-/// current PG memory context (`dead_rows_of` in `ent.c`).
-///
-/// # Safety
-/// `all`, `ords`, `out_ptr` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
     all: *const SiftScopeRowsFullC,
@@ -427,39 +357,38 @@ pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
     nmeas: u16,
     out_ptr: &mut *mut SiftScopeRowsFullC,
 ) -> Result<(), sift_host::SiftError> {
-    let nd_u = nd as usize;
-    // SAFETY: `all` and `ords` are valid caller pointers.
-    let (src, ord_sl) = unsafe { (&*all, opt_slice(ords, nd_u)) };
-    let r_ptr = host_palloc(size_of::<SiftScopeRowsFullC>(), true)?.cast::<SiftScopeRowsFullC>();
-    // SAFETY: `r_ptr` is newly zero-allocated `SiftScopeRowsFullC`.
-    let r = unsafe { &mut *r_ptr };
-    r.n = nd;
-    r.dset_filter_meas_p1 = src.dset_filter_meas_p1;
-    r.member = gather_col(src.member, ord_sl, few, nd_u)?;
-    r.member_null = gather_col(src.member_null, ord_sl, few, nd_u)?;
-    if !src.excluded.is_null() {
-        r.excluded = gather_col(src.excluded, ord_sl, few, nd_u)?;
-    }
-    if !src.time.is_null() {
-        r.time = gather_col(src.time, ord_sl, few, nd_u)?;
-        r.time_null = gather_col(src.time_null, ord_sl, few, nd_u)?;
-    }
-    for d in 0..usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP) {
-        if !src.dim[d].is_null() {
-            r.dim[d] = gather_col(src.dim[d], ord_sl, few, nd_u)?;
+    unsafe {
+        let nd_u = nd as usize;
+        let (src, ord_sl) = (&*all, opt_slice(ords, nd_u));
+        let r_ptr =
+            host_palloc(size_of::<SiftScopeRowsFullC>(), true)?.cast::<SiftScopeRowsFullC>();
+        let r = &mut *r_ptr;
+        r.n = nd;
+        r.dset_filter_meas_p1 = src.dset_filter_meas_p1;
+        r.member = gather_col(src.member, ord_sl, few, nd_u)?;
+        r.member_null = gather_col(src.member_null, ord_sl, few, nd_u)?;
+        if !src.excluded.is_null() {
+            r.excluded = gather_col(src.excluded, ord_sl, few, nd_u)?;
         }
-    }
-    for m in 0..usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
-        if !src.meas[m].is_null() {
-            r.meas[m] = gather_col(src.meas[m], ord_sl, few, nd_u)?;
-            r.meas_null[m] = gather_col(src.meas_null[m], ord_sl, few, nd_u)?;
+        if !src.time.is_null() {
+            r.time = gather_col(src.time, ord_sl, few, nd_u)?;
+            r.time_null = gather_col(src.time_null, ord_sl, few, nd_u)?;
         }
+        for d in 0..usize::from(ndims).min(SIFT_SCOPE_DIMS_CAP) {
+            if !src.dim[d].is_null() {
+                r.dim[d] = gather_col(src.dim[d], ord_sl, few, nd_u)?;
+            }
+        }
+        for m in 0..usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
+            if !src.meas[m].is_null() {
+                r.meas[m] = gather_col(src.meas[m], ord_sl, few, nd_u)?;
+                r.meas_null[m] = gather_col(src.meas_null[m], ord_sl, few, nd_u)?;
+            }
+        }
+        *out_ptr = r_ptr;
+        Ok(())
     }
-    *out_ptr = r_ptr;
-    Ok(())
 }
-
-/// C-ABI input for `sift_rs_f2b_plan_decode_sel` (`decode_sel` in `ent.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct F2bDecodeSelInC {
@@ -482,8 +411,6 @@ pub struct F2bDecodeSelInC {
     pub meas_mask: SiftMeasMaskC,
     pub map_mask: SiftMeasMaskC,
 }
-
-/// C-ABI output for `sift_rs_f2b_plan_decode_sel` (`decode_sel` in `ent.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct F2bDecodeSelPlanC {
@@ -495,9 +422,6 @@ pub struct F2bDecodeSelPlanC {
     pub dset_p1: u8,
     pub pad: [u8; 3],
 }
-
-/// Computes `decode_sel` control flags in safe Rust (`ent.c`).
-///
 pub(crate) fn sift_rs_f2b_plan_decode_sel(i: &F2bDecodeSelInC, out: &mut F2bDecodeSelPlanC) {
     let p = plan_decode_sel(&DecodeSelInput {
         need: i.need,
@@ -528,22 +452,11 @@ pub(crate) fn sift_rs_f2b_plan_decode_sel(i: &F2bDecodeSelInC, out: &mut F2bDeco
         pad: [0; 3],
     };
 }
-
-/// Writes `out[i] = !enl[i]` for `n` rows (`decode_sel` in `ent.c`).
-///
-/// # Safety
-/// `enl` and `out` cover `n` bytes.
 pub(crate) unsafe fn sift_rs_f2b_invert_nulls(enl: *const u8, n: u32, out: *mut u8) {
     let nu = n as usize;
-    // SAFETY: slices cover `nu` bytes.
     let (s, d) = unsafe { (opt_slice(enl, nu), opt_slice_mut(out, nu)) };
     invert_nulls_to_excluded(s, d);
 }
-
-/// Counts queried keys owned by `member` in an in-memory CSR pair map (`ent_owns_count`).
-///
-/// # Safety
-/// Slices cover declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_ent_owns_count_mem(
     member_ids: *const i64,
@@ -561,7 +474,6 @@ pub(crate) unsafe fn sift_rs_f2b_ent_owns_count_mem(
     if nmembers == 0 || nkeys == 0 {
         return 0;
     }
-    // SAFETY: slices cover declared lengths.
     let (mids, offs, ords, sks, ks) = unsafe {
         (
             opt_slice(member_ids, nmembers as usize),

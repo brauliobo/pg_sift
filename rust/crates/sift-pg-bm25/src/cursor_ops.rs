@@ -1,18 +1,3 @@
-//! Thin C-ABI shim driving `sift_cur` combinators (`AND`, `OR`, `ANDNOT`,
-//! `seek_eq`, `peek_gid`, `peek_pages`, `count`, `tids`) through
-//! `#![forbid(unsafe_code)]` `sift_bm25::bitmap::combinator`.
-
-use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::bitmap::combinator::{
-    CurHost, CurKind, and_seek_lim, andnot_seek_lim, cur_count, cur_est, cur_tids, or_seek_lim,
-    peek_gid_lim, seek_eq,
-};
-use sift_host::SiftError;
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use super::cursor::{
     cur_ended, sift_rs_gallop32, sift_rs_gr_decode, sift_rs_gr_prep_read, sift_rs_gr_seek_mem,
 };
@@ -21,8 +6,15 @@ use super::cursor_list::{
     sift_rs_or_sift_down, sift_rs_sort_and_kids,
 };
 use super::{SIFT_GRP_BYTES, SiftCur, active_kernels};
-
-/// Zero-longjmp host callbacks supplied by `src/bm25/bridge/bitmap.c`.
+use core::ffi::{CStr, c_char, c_int};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::bitmap::combinator::{
+    CurHost, CurKind, and_seek_lim, andnot_seek_lim, cur_count, cur_est, cur_tids, or_seek_lim,
+    peek_gid_lim, seek_eq,
+};
+use sift_host::SiftError;
+use sift_pg_core::bm25::simd::SiftGrp;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCurHostOps {
@@ -43,13 +35,11 @@ pub struct SiftCurHostOps {
     pub group_peek_try:
         Option<unsafe extern "C" fn(*const SiftCur, u64, *mut u8, *mut SiftErrBuf) -> SiftStatus>,
 }
-
 #[derive(Debug)]
 enum HostErr {
     Corrupt(&'static str),
     Host(SiftError),
 }
-
 impl From<HostErr> for SiftError {
     fn from(e: HostErr) -> Self {
         match e {
@@ -61,28 +51,23 @@ impl From<HostErr> for SiftError {
         }
     }
 }
-
 fn cstr_to_static(p: *const c_char) -> &'static str {
     if p.is_null() {
         return "corrupt posting data";
     }
-    // SAFETY: `p` is a static C string literal returned by `bm25` decoders.
     unsafe { CStr::from_ptr(p) }
         .to_str()
         .unwrap_or("corrupt posting data")
 }
-
 struct FfiCurHost {
     ops: SiftCurHostOps,
     tids_out: *mut u64,
 }
-
 impl FfiCurHost {
     #[inline]
     fn cur_ptr(id: usize) -> *mut SiftCur {
         id as *mut SiftCur
     }
-
     #[inline]
     fn fn_eq(
         a: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
@@ -94,9 +79,7 @@ impl FfiCurHost {
             _ => false,
         }
     }
-
     fn locate_gr(&self, c: *mut SiftCur, target: u32) -> Result<u32, HostErr> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let (start, has_loc, key, ng) = {
                 let st = (*c).state;
@@ -125,12 +108,9 @@ impl FfiCurHost {
         }
     }
 }
-
 impl CurHost for FfiCurHost {
     type Err = HostErr;
-
     fn kind(&self, id: usize) -> CurKind {
-        // SAFETY: `id` is a valid `*mut SiftCur`.
         let seek = unsafe { (*Self::cur_ptr(id)).seek };
         if Self::fn_eq(seek, self.ops.gr_seek_fn) {
             CurKind::Grouped
@@ -146,39 +126,25 @@ impl CurHost for FfiCurHost {
             CurKind::Other
         }
     }
-
     fn state(&self, id: usize) -> i32 {
-        // SAFETY: `id` is a valid `*mut SiftCur`.
         unsafe { (*Self::cur_ptr(id)).state }
     }
-
     fn set_state(&mut self, id: usize, st: i32) {
-        // SAFETY: `id` is a valid `*mut SiftCur`.
         unsafe { (*Self::cur_ptr(id)).state = st };
     }
-
     fn cur_gid(&self, id: usize) -> u32 {
-        // SAFETY: `id` is a valid `*mut SiftCur`.
         unsafe { (*Self::cur_ptr(id)).g.gid }
     }
-
     fn cur_pages(&self, id: usize) -> [u64; 4] {
-        // SAFETY: `id` is a valid `*mut SiftCur`.
         unsafe { (*Self::cur_ptr(id)).g.pages }
     }
-
     fn kids_len(&self, id: usize) -> usize {
-        // SAFETY: `id` is an operator `SiftCur`.
         unsafe { (*Self::cur_ptr(id)).u.op.k.max(0) as usize }
     }
-
     fn kid(&self, id: usize, idx: usize) -> usize {
-        // SAFETY: `idx < k` for operator `SiftCur`.
         unsafe { (*(*Self::cur_ptr(id)).u.op.kid.add(idx)) as usize }
     }
-
     fn gr_locate_and_decode(&mut self, id: usize, target: u32) -> Result<bool, HostErr> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let c = Self::cur_ptr(id);
             let (has_loc, has_read) = ((*c).u.gr.locate.is_some(), (*c).group_read.is_some());
@@ -198,13 +164,11 @@ impl CurHost for FfiCurHost {
                 return Ok(true);
             }
             let idx = self.locate_gr(c, target)?;
-
             (*c).u.gr.i = idx;
             if idx == (*c).u.gr.ng {
                 cur_ended(c);
                 return Ok(false);
             }
-
             let mut lo = 0u64;
             let mut len = 0u32;
             let mut err = ptr::null();
@@ -233,12 +197,9 @@ impl CurHost for FfiCurHost {
             Ok(!g.is_null())
         }
     }
-
     fn gr_peek_gid(&mut self, id: usize, target: u32) -> Result<u32, HostErr> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let c = Self::cur_ptr(id);
-
             if (*c).state == 2 {
                 return Ok(u32::MAX);
             }
@@ -246,9 +207,7 @@ impl CurHost for FfiCurHost {
                 (*c).u.gr.pi = (*c).u.gr.i;
                 return Ok((*c).g.gid);
             }
-
             let i = self.locate_gr(c, target)?;
-
             if i == (*c).u.gr.ng {
                 cur_ended(c);
                 return Ok(u32::MAX);
@@ -258,9 +217,7 @@ impl CurHost for FfiCurHost {
             Ok((*(*c).u.gr.key.add(rel)) >> 8)
         }
     }
-
     fn gr_peek_pages(&mut self, id: usize) -> Result<Option<[u64; 4]>, HostErr> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let c = Self::cur_ptr(id);
             if self.kind(id) != CurKind::Grouped {
@@ -295,12 +252,10 @@ impl CurHost for FfiCurHost {
             Ok(Some(pages))
         }
     }
-
     fn leaf_seek(&mut self, id: usize, target: u32) -> Result<bool, HostErr> {
         let c = Self::cur_ptr(id);
         if self.kind(id) == CurKind::List {
             let mut err = ptr::null();
-            // SAFETY: `c` is a valid LIST cursor.
             let g = unsafe { sift_rs_ls_seek(c, target, &mut err) };
             if !err.is_null() {
                 return Err(HostErr::Corrupt(cstr_to_static(err)));
@@ -313,57 +268,38 @@ impl CurHost for FfiCurHost {
             .ops
             .seek_ext_try
             .ok_or(HostErr::Corrupt("missing seek_ext_try"))?;
-        // SAFETY: `cb` wraps custom `c->seek` in `PG_TRY`.
         let rc = unsafe { cb(c, target, &mut g, &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
         }
         Ok(!g.is_null())
     }
-
     fn or_has_heap(&self, id: usize) -> bool {
-        // SAFETY: `id` is an OR cursor.
         unsafe { !(*Self::cur_ptr(id)).u.op.hp.is_null() }
     }
-
     fn or_heapified(&self, id: usize) -> bool {
-        // SAFETY: `id` is an OR cursor.
         unsafe { (*Self::cur_ptr(id)).u.op.heapified != 0 }
     }
-
     fn set_or_heapified(&mut self, id: usize, v: bool) {
-        // SAFETY: `id` is an OR cursor.
         unsafe { (*Self::cur_ptr(id)).u.op.heapified = u8::from(v) };
     }
-
     fn or_hlen(&self, id: usize) -> usize {
-        // SAFETY: `id` is an OR cursor.
         unsafe { (*Self::cur_ptr(id)).u.op.hlen.max(0) as usize }
     }
-
     fn set_or_hlen(&mut self, id: usize, n: usize) {
-        // SAFETY: `id` is an OR cursor.
         unsafe { (*Self::cur_ptr(id)).u.op.hlen = n as c_int };
     }
-
     fn or_heap_build(&mut self, id: usize) -> usize {
         let c = Self::cur_ptr(id);
-        // SAFETY: `c` is an OR cursor with `hp` and `kid[..k]`.
         unsafe { sift_rs_or_heap_build((*c).u.op.hp, (*c).u.op.kid, (*c).u.op.k).max(0) as usize }
     }
-
     fn or_heap_top(&self, id: usize) -> usize {
-        // SAFETY: caller ensures `hlen > 0`.
         unsafe { (*(*Self::cur_ptr(id)).u.op.hp) as usize }
     }
-
     fn or_heap_sift_down(&mut self, id: usize, hlen: usize, i: usize) {
-        // SAFETY: `hp[..hlen]` is valid.
         unsafe { sift_rs_or_sift_down((*Self::cur_ptr(id)).u.op.hp, hlen as c_int, i as c_int) };
     }
-
     fn or_heap_park_top(&mut self, id: usize, new_hlen: usize) {
-        // SAFETY: swaps `hp[0]` and `hp[new_hlen]` within `hp[..k]`.
         unsafe {
             let hp = (*Self::cur_ptr(id)).u.op.hp;
             let top = *hp;
@@ -371,37 +307,29 @@ impl CurHost for FfiCurHost {
             *hp.add(new_hlen) = top;
         }
     }
-
     fn or_merge_at(&mut self, id: usize, mg: u32, hlen: usize) {
-        // SAFETY: `c` is an OR cursor with valid heap.
         unsafe { sift_rs_or_merge_at(Self::cur_ptr(id), mg, hlen as c_int) };
     }
-
     fn and2_into(&mut self, dst: usize, a: usize, b: usize, mask: [u64; 4]) {
         let dc = Self::cur_ptr(dst);
         let ac = Self::cur_ptr(a);
         let bc = Self::cur_ptr(b);
-        // SAFETY: valid cursors and SIMD kernel dispatch.
         unsafe {
             (active_kernels().and2)(&(*ac).g, &(*bc).g, mask.as_ptr(), &mut (*dc).g, (*dc).buf)
         };
     }
-
     fn and2_self(&mut self, dst: usize, b: usize) {
         let dc = Self::cur_ptr(dst);
         let bc = Self::cur_ptr(b);
-        // SAFETY: valid cursors and SIMD kernel dispatch; copy mask to stack so aliasing is avoided.
         unsafe {
             let m = (*dc).g.pages;
             let g_copy = (*dc).g;
             (active_kernels().and2)(&g_copy, &(*bc).g, m.as_ptr(), &mut (*dc).g, (*dc).buf);
         }
     }
-
     fn or2_into(&mut self, dst: usize, acc_is_dst: bool, acc_id: usize, b: usize, buf_slot: usize) {
         let dc = Self::cur_ptr(dst);
         let bc = Self::cur_ptr(b);
-        // SAFETY: valid cursors and two-slot `SIFT_CUR_BUF`.
         unsafe {
             let out_buf = (*dc).buf.add((buf_slot & 1) * SIFT_GRP_BYTES);
             if acc_is_dst {
@@ -413,28 +341,20 @@ impl CurHost for FfiCurHost {
             }
         }
     }
-
     fn andnot_into(&mut self, dst: usize, a: usize, b: usize) {
         let dc = Self::cur_ptr(dst);
         let ac = Self::cur_ptr(a);
         let bc = Self::cur_ptr(b);
-        // SAFETY: valid cursors and SIMD kernel dispatch.
         unsafe { (active_kernels().andnot)(&(*ac).g, &(*bc).g, &mut (*dc).g, (*dc).buf) };
     }
-
     fn copy_grp(&mut self, dst: usize, src: usize) {
-        // SAFETY: both pointers are valid `SiftCur`.
         unsafe { (*Self::cur_ptr(dst)).g = (*Self::cur_ptr(src)).g };
     }
-
     fn and_count2(&self, a: usize, b: usize) -> u64 {
-        // SAFETY: both pointers are positioned `SiftCur`.
         unsafe { (active_kernels().and_count)(&(*Self::cur_ptr(a)).g, &(*Self::cur_ptr(b)).g) }
     }
-
     fn grp_count(&self, id: usize) -> u64 {
         let c = Self::cur_ptr(id);
-        // SAFETY: `c` is a positioned `SiftCur`.
         unsafe {
             let g = &(*c).g;
             if g.n != 0 {
@@ -445,10 +365,8 @@ impl CurHost for FfiCurHost {
             }
         }
     }
-
     fn cur_total(&self, id: usize) -> Option<u64> {
         let c = Self::cur_ptr(id);
-        // SAFETY: `c` is a valid `SiftCur`.
         if unsafe { (*c).state } != 0 {
             return None;
         }
@@ -458,9 +376,7 @@ impl CurHost for FfiCurHost {
             _ => None,
         }
     }
-
     fn grp_tids_append(&mut self, id: usize, out_pos: usize) -> usize {
-        // SAFETY: caller provides `tids_out` large enough for all yielded tids.
         unsafe {
             (active_kernels().tids)(
                 &(*Self::cur_ptr(id)).g,
@@ -469,23 +385,16 @@ impl CurHost for FfiCurHost {
             ) as usize
         }
     }
-
     fn gr_total(&self, id: usize) -> u64 {
-        // SAFETY: `id` is a GROUPED cursor.
         unsafe { u64::from((*Self::cur_ptr(id)).u.gr.total) }
     }
-
     fn ls_total(&self, id: usize) -> u64 {
-        // SAFETY: `id` is a LIST cursor.
         unsafe { u64::from((*Self::cur_ptr(id)).u.ls.n) }
     }
-
     fn op_est(&self, id: usize) -> u64 {
-        // SAFETY: `id` is an operator cursor.
         unsafe { (*Self::cur_ptr(id)).u.op.est }
     }
 }
-
 fn init_op_common(
     c: *mut SiftCur,
     seek: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
@@ -493,7 +402,6 @@ fn init_op_common(
     k: c_int,
     buf: *mut u8,
 ) {
-    // SAFETY: `c` is a valid writable `SiftCur`; zero header before union.
     unsafe {
         ptr::write_bytes(c.cast::<u8>(), 0, core::mem::offset_of!(SiftCur, u));
         (*c).seek = seek;
@@ -507,11 +415,6 @@ fn init_op_common(
         (*c).u.op.est = 0;
     }
 }
-
-/// Initializes a windowed GROUPED cursor (`sift_cur_window`).
-///
-/// # Safety
-/// `c` and `buf` must be valid writable pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_cur_init_window(
     c: *mut SiftCur,
@@ -523,7 +426,6 @@ pub unsafe extern "C" fn sift_rs_cur_init_window(
     read: Option<unsafe extern "C" fn(*mut SiftCur, u64, u32) -> *const u8>,
     gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
 ) {
-    // SAFETY: `c` is writable.
     unsafe {
         ptr::write_bytes(c.cast::<u8>(), 0, core::mem::offset_of!(SiftCur, u));
         (*c).seek = gr_seek_fn;
@@ -539,11 +441,6 @@ pub unsafe extern "C" fn sift_rs_cur_init_window(
         (*c).u.gr.first = 0;
     }
 }
-
-/// Initializes an `AND` combinator cursor and sorts `kid[..k]` by estimated size.
-///
-/// # Safety
-/// `ops`, `c`, `kid[..k]`, and `buf` must be valid.
 pub unsafe extern "C" fn sift_rs_cur_init_and(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
@@ -551,7 +448,6 @@ pub unsafe extern "C" fn sift_rs_cur_init_and(
     k: c_int,
     buf: *mut u8,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ops_val = *ops;
         init_op_common(c, ops_val.and_seek_fn, kid, k, buf);
@@ -570,17 +466,11 @@ pub unsafe extern "C" fn sift_rs_cur_init_and(
                 min_est = e;
             }
         }
-
         (*c).u.op.est = min_est;
         (*c).cur_kind = 2;
         sift_rs_sort_and_kids(kid, ests.as_mut_ptr(), k);
     }
 }
-
-/// Initializes an `OR` combinator cursor.
-///
-/// # Safety
-/// `ops`, `c`, `kid[..k]`, and `buf` must be valid.
 pub unsafe extern "C" fn sift_rs_cur_init_or(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
@@ -588,7 +478,6 @@ pub unsafe extern "C" fn sift_rs_cur_init_or(
     k: c_int,
     buf: *mut u8,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ops_val = *ops;
         init_op_common(c, ops_val.or_seek_fn, kid, k, buf);
@@ -604,28 +493,22 @@ pub unsafe extern "C" fn sift_rs_cur_init_or(
         (*c).u.op.est = sum;
     }
 }
-
-/// Initializes an `ANDNOT` combinator cursor (`kid[0] AND NOT kid[1]`).
-///
-/// # Safety
-/// `ops`, `c`, `kid[..2]`, and `buf` must be valid.
 pub unsafe extern "C" fn sift_rs_cur_init_andnot(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     kid: *mut *mut SiftCur,
     buf: *mut u8,
 ) {
-    // SAFETY: `ops` is valid.
-    let ops_val = unsafe { *ops };
-    init_op_common(c, ops_val.andnot_seek_fn, kid, 2, buf);
-    let host = FfiCurHost {
-        ops: ops_val,
-        tids_out: ptr::null_mut(),
-    };
-    // SAFETY: `kid[0]` is valid and `c` is writable.
-    unsafe { (*c).u.op.est = cur_est(&host, (*kid) as usize) };
+    unsafe {
+        let ops_val = *ops;
+        init_op_common(c, ops_val.andnot_seek_fn, kid, 2, buf);
+        let host = FfiCurHost {
+            ops: ops_val,
+            tids_out: ptr::null_mut(),
+        };
+        (*c).u.op.est = cur_est(&host, (*kid) as usize);
+    }
 }
-
 unsafe fn run_cur_seek<E: Into<SiftError>>(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
@@ -633,27 +516,22 @@ unsafe fn run_cur_seek<E: Into<SiftError>>(
     err: *mut SiftErrBuf,
     f: impl FnOnce(&mut FfiCurHost, usize) -> Result<bool, E>,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            // SAFETY: `ops` is valid.
-            let ops_v = unsafe { *ops };
-            let mut host = FfiCurHost {
-                ops: ops_v,
-                tids_out: ptr::null_mut(),
+    unsafe {
+        {
+            let _f = || {
+                let ops_v = *ops;
+                let mut host = FfiCurHost {
+                    ops: ops_v,
+                    tids_out: ptr::null_mut(),
+                };
+                let ok = f(&mut host, c as usize).map_err(Into::into)?;
+                *out_grp = if ok { &(*c).g } else { ptr::null() };
+                Ok(())
             };
-            let ok = f(&mut host, c as usize).map_err(Into::into)?;
-            // SAFETY: `out_grp` is writable and `c->g` is valid when `ok`.
-            unsafe { *out_grp = if ok { &(*c).g } else { ptr::null() } };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// Drives GROUPED cursor seek (in-memory or windowed/streamed).
-///
-/// # Safety
-/// `ops`, `c`, `out_grp`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_cur_gr_seek(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
@@ -661,18 +539,12 @@ pub unsafe extern "C" fn sift_rs_cur_gr_seek(
     out_grp: *mut *const SiftGrp,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees valid pointers per function contract.
     unsafe {
         run_cur_seek(ops, c, out_grp, err, |h, id| {
             h.gr_locate_and_decode(id, target)
         })
     }
 }
-
-/// Drives `AND` cursor seek.
-///
-/// # Safety
-/// `ops`, `c`, `out_grp`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_cur_and_seek(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
@@ -680,18 +552,12 @@ pub unsafe extern "C" fn sift_rs_cur_and_seek(
     out_grp: *mut *const SiftGrp,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees valid pointers per function contract.
     unsafe {
         run_cur_seek(ops, c, out_grp, err, |h, id| {
             and_seek_lim(h, id, target, u32::MAX)
         })
     }
 }
-
-/// Drives `OR` cursor seek.
-///
-/// # Safety
-/// `ops`, `c`, `out_grp`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_cur_or_seek(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
@@ -699,18 +565,12 @@ pub unsafe extern "C" fn sift_rs_cur_or_seek(
     out_grp: *mut *const SiftGrp,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees valid pointers per function contract.
     unsafe {
         run_cur_seek(ops, c, out_grp, err, |h, id| {
             or_seek_lim(h, id, target, u32::MAX)
         })
     }
 }
-
-/// Drives `ANDNOT` cursor seek.
-///
-/// # Safety
-/// `ops`, `c`, `out_grp`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_cur_andnot_seek(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
@@ -718,18 +578,12 @@ pub unsafe extern "C" fn sift_rs_cur_andnot_seek(
     out_grp: *mut *const SiftGrp,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees valid pointers per function contract.
     unsafe {
         run_cur_seek(ops, c, out_grp, err, |h, id| {
             andnot_seek_lim(h, id, target, u32::MAX)
         })
     }
 }
-
-/// Drives `sift_seek_eq`.
-///
-/// # Safety
-/// `ops`, `c`, `out_grp`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_cur_seek_eq(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
@@ -737,51 +591,38 @@ pub unsafe extern "C" fn sift_rs_cur_seek_eq(
     out_grp: *mut *const SiftGrp,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees valid pointers per function contract.
     unsafe { run_cur_seek(ops, c, out_grp, err, |h, id| seek_eq(h, id, gid)) }
 }
-
-/// Drives `sift_cur_peek_gid`.
-///
-/// # Safety
-/// `ops`, `c`, `out_gid` must be valid.
 pub unsafe fn sift_rs_cur_peek_gid(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
     out_gid: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ops` is valid.
-    let ops_v = unsafe { *ops };
-    let mut host = FfiCurHost {
-        ops: ops_v,
-        tids_out: ptr::null_mut(),
-    };
-    let gid = peek_gid_lim(&mut host, c as usize, target, u32::MAX).map_err(SiftError::from)?;
-    // SAFETY: `out_gid` is writable.
-    unsafe { *out_gid = gid };
-    Ok(())
+    unsafe {
+        let ops_v = *ops;
+        let mut host = FfiCurHost {
+            ops: ops_v,
+            tids_out: ptr::null_mut(),
+        };
+        let gid = peek_gid_lim(&mut host, c as usize, target, u32::MAX).map_err(SiftError::from)?;
+        *out_gid = gid;
+        Ok(())
+    }
 }
-
-/// Drives `sift_cur_peek_pages`.
-///
-/// # Safety
-/// `ops`, `c`, `pages_out[..4]`, `out_ok` must be valid.
 pub unsafe fn sift_rs_cur_peek_pages(
     ops: *const SiftCurHostOps,
     c: *const SiftCur,
     pages_out: *mut u64,
     out_ok: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ops` is valid.
-    let ops_v = unsafe { *ops };
-    let mut host = FfiCurHost {
-        ops: ops_v,
-        tids_out: ptr::null_mut(),
-    };
-    let res = host.gr_peek_pages(c as usize).map_err(SiftError::from)?;
-    // SAFETY: `pages_out[..4]` and `out_ok` are writable.
     unsafe {
+        let ops_v = *ops;
+        let mut host = FfiCurHost {
+            ops: ops_v,
+            tids_out: ptr::null_mut(),
+        };
+        let res = host.gr_peek_pages(c as usize).map_err(SiftError::from)?;
         match res {
             Some(pages) => {
                 ptr::copy_nonoverlapping(pages.as_ptr(), pages_out, 4);
@@ -789,49 +630,39 @@ pub unsafe fn sift_rs_cur_peek_pages(
             }
             None => *out_ok = 0,
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Drives `sift_cur_count`.
-///
-/// # Safety
-/// `ops`, `c`, `out_cnt` must be valid.
 pub unsafe fn sift_rs_cur_count(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     out_cnt: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ops` is valid.
-    let ops_v = unsafe { *ops };
-    let mut host = FfiCurHost {
-        ops: ops_v,
-        tids_out: ptr::null_mut(),
-    };
-    let total = cur_count(&mut host, c as usize).map_err(SiftError::from)?;
-    // SAFETY: `out_cnt` is writable.
-    unsafe { *out_cnt = total };
-    Ok(())
+    unsafe {
+        let ops_v = *ops;
+        let mut host = FfiCurHost {
+            ops: ops_v,
+            tids_out: ptr::null_mut(),
+        };
+        let total = cur_count(&mut host, c as usize).map_err(SiftError::from)?;
+        *out_cnt = total;
+        Ok(())
+    }
 }
-
-/// Drives `sift_tids`.
-///
-/// # Safety
-/// `ops`, `c`, `out_tids`, `out_n` must be valid.
 pub unsafe fn sift_rs_cur_tids(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     out_tids: *mut u64,
     out_n: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ops` is valid.
-    let ops_v = unsafe { *ops };
-    let mut host = FfiCurHost {
-        ops: ops_v,
-        tids_out: out_tids,
-    };
-    let n = cur_tids(&mut host, c as usize).map_err(SiftError::from)?;
-    // SAFETY: `out_n` is writable.
-    unsafe { *out_n = n };
-    Ok(())
+    unsafe {
+        let ops_v = *ops;
+        let mut host = FfiCurHost {
+            ops: ops_v,
+            tids_out: out_tids,
+        };
+        let n = cur_tids(&mut host, c as usize).map_err(SiftError::from)?;
+        *out_n = n;
+        Ok(())
+    }
 }

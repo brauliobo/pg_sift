@@ -1,26 +1,14 @@
-//! Thin C-ABI wrappers for BM25 text-index bridge cost model, multi-arm page union,
-//! and undecided-hit recheck driver backed by `#![forbid(unsafe_code)]` `sift_agg_exec::inset`.
-
 use core::ffi::{c_int, c_void};
 use core::slice;
-
+use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::inset::{search_key_first, text_bridge_cost, text_union_pick_arms};
-
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
 /// C-ABI mirror of `SiftPageMatch` (`src/bm25/ffi.h`).
 #[allow(unused_imports)]
 pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
-
 const _: () = {
     assert!(core::mem::size_of::<CSiftPageMatch>() == 208);
 };
-
-/// Computes BM25-bridge search cost and granule touch fraction (`sift_agg_text_cost`).
-///
-/// # Safety
-/// `touch_out`, when non-null, must point to a valid writable `f64`.
 pub unsafe extern "C" fn sift_rs_agg_text_cost_calc(
     tuples: f64,
     granule_rows: f64,
@@ -30,20 +18,12 @@ pub unsafe extern "C" fn sift_rs_agg_text_cost_calc(
     touch_out: *mut f64,
 ) -> f64 {
     let (cost, touch) = text_bridge_cost(tuples, granule_rows, sel, dict_cost, cpu_op_cost);
-    // SAFETY: caller guarantees `touch_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(touch_out, touch) };
     cost
 }
-
-/// Decides whether a key index scan beats walking BM25 postings (`sift_agg_search_key_first`).
 pub extern "C" fn sift_rs_agg_search_key_first_cmp(tuples: f64, sel: f64, postings: f64) -> bool {
     search_key_first(tuples, sel, postings)
 }
-
-/// Filters undecided bits (`offmask & !sure`) of `pm` via `recheck_fn`, clearing non-matching bits.
-///
-/// # Safety
-/// `pm`, `recheck_fn`, and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_text_recheck_page(
     pm: *mut CSiftPageMatch,
     recheck_ctx: *mut c_void,
@@ -56,7 +36,6 @@ pub unsafe extern "C" fn sift_rs_text_recheck_page(
     ) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let page = &mut *pm;
         if !page.recheck {
@@ -84,12 +63,6 @@ pub unsafe extern "C" fn sift_rs_text_recheck_page(
         SiftStatus::Ok
     }
 }
-
-/// Picks the smallest block across active arms, ORs their `offmask` into `out_page`, and
-/// writes matching arm indices.
-///
-/// # Safety
-/// `has[..narms]`, `pms[..narms]`, `out_page`, `matched_indices[..narms]`, and `nmatched_out` must be valid.
 pub unsafe extern "C" fn sift_rs_text_union_pick(
     narms: c_int,
     has: *const bool,
@@ -102,7 +75,6 @@ pub unsafe extern "C" fn sift_rs_text_union_pick(
     if n == 0 || has.is_null() || pms.is_null() || out_page.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid slices of length `n` and valid outputs.
     let (has_s, pms_s, dst, idx_s, n_out) = unsafe {
         (
             slice::from_raw_parts(has, n),

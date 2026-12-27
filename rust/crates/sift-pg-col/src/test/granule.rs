@@ -1,11 +1,12 @@
-//! Rust test harnesses replacing `src/col/granule/{framed_chunk_test,point_test}.c`.
-use core::ffi::{c_char, c_int};
-use core::mem::MaybeUninit;
-use core::ptr;
-use sift_pg_base::host_result;
-
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_POINT_ROWS_MAX;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_TIER_COLD_L2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_TIER_WARM_L1;
 use crate::host::f2_part::sift_rs_granule_encode;
 use crate::host::types::StringInfoDataC;
+use crate::{common::SIFT_ENC_FRAMED, common::SIFT_ENC_MASK};
 use crate::{
     host::f2_part::sift_rs_granule_f8, host::f2_part::sift_rs_granule_ints,
     host::f2_part::sift_rs_granule_open, host::f2_part::sift_rs_granule_point_f8,
@@ -18,26 +19,21 @@ use crate::{
 use crate::{host::types::CColIn, host::types::CGranuleDesc};
 use crate::{host::types::CGranuleIn, host::types::CGranuleView};
 use crate::{pg_prim::sift_cpg_pfree, pg_prim::sift_cpg_strinfo_init};
+use core::ffi::{c_char, c_int};
+use core::mem::MaybeUninit;
+use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::{SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_core::{
     abi::CSiftStrCell as CStrCell, abi::SiftChunkRef as CChunkRef,
     abi::SiftGranuleDict as CGranuleDict,
 };
-
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_POINT_ROWS_MAX;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_TIER_COLD_L2;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_TIER_WARM_L1;
-use crate::{common::SIFT_ENC_FRAMED, common::SIFT_ENC_MASK};
 const SIFT_CENC_STR_BLOCK: u8 = 22;
 const SIFT_CENC_FLOAT_BSS: u8 = 20;
 const FROZEN_FXID: u64 = 2;
-
 fn splitmix_next47(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut z = *state;
@@ -45,7 +41,6 @@ fn splitmix_next47(state: &mut u64) -> u64 {
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     (z ^ (z >> 31)) >> 17
 }
-
 fn cell_same(a: &CStrCell, b: &CStrCell) -> bool {
     if a.isnull != b.isnull {
         return false;
@@ -56,19 +51,16 @@ fn cell_same(a: &CStrCell, b: &CStrCell) -> bool {
     if a.len != b.len {
         return false;
     }
-    // SAFETY: `p` is valid for `len` bytes when `!isnull`.
     unsafe {
         core::slice::from_raw_parts(a.p.cast::<u8>(), a.len as usize)
             == core::slice::from_raw_parts(b.p.cast::<u8>(), b.len as usize)
     }
 }
-
 struct EncodedGranule {
     raw: Vec<u8>,
     view: CGranuleView,
     bytes: u32,
 }
-
 fn encode_and_open(
     col: &CColIn,
     tids: &[u64],
@@ -76,7 +68,6 @@ fn encode_and_open(
     framed: bool,
     compress_alg: i32,
 ) -> Result<EncodedGranule, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut gin: CGranuleIn = MaybeUninit::zeroed().assume_init();
         gin.nrows = tids.len() as c_int;
@@ -115,7 +106,6 @@ fn encode_and_open(
         };
         let desc_val = desc.assume_init();
         let mut view = MaybeUninit::<CGranuleView>::zeroed();
-
         sift_rs_granule_open(
             raw.as_ptr().cast(),
             desc_val.data_len,
@@ -129,7 +119,6 @@ fn encode_and_open(
         })
     }
 }
-
 fn framed_case_failures(
     is_str: bool,
     n: usize,
@@ -138,7 +127,6 @@ fn framed_case_failures(
     nl: &[bool],
     v: &CGranuleView,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut failures = 0;
         let mut wn = vec![false; n];
@@ -204,7 +192,6 @@ fn framed_case_failures(
                     };
                     to - from
                 ];
-
                 sift_rs_granule_strs_range(
                     v,
                     0,
@@ -241,7 +228,6 @@ fn framed_case_failures(
             } else {
                 let mut po = vec![0.0f64; m];
                 let mut pn = vec![false; m];
-
                 sift_rs_granule_point_f8(
                     v,
                     0,
@@ -261,11 +247,6 @@ fn framed_case_failures(
         Ok(failures)
     }
 }
-
-/// Rust test harness for `sift_test_f2_framed_chunks`.
-///
-/// # Safety
-/// Output pointers must be valid.
 pub unsafe fn sift_rs_test_f2_framed_chunks(
     is_str: bool,
     n_in: c_int,
@@ -319,7 +300,6 @@ pub unsafe fn sift_rs_test_f2_framed_chunks(
                 };
             }
         }
-        // SAFETY: zero-init `CColIn`.
         let mut col: CColIn = unsafe { MaybeUninit::zeroed().assume_init() };
         col.kind = if is_str {
             SIFT_CELL_STR as i32
@@ -348,7 +328,6 @@ pub unsafe fn sift_rs_test_f2_framed_chunks(
         bbytes = framed.bytes;
         failures += framed_case_failures(is_str, n, &fv, &strs, &nl, &plain.view)?;
         failures += framed_case_failures(is_str, n, &fv, &strs, &nl, &framed.view)?;
-        // SAFETY: `chunks[1]` sits immediately after `CGranuleHeader` (flexible array member).
         let (f_enc, p_enc) = unsafe {
             let f_ref = *framed.view.hdr.add(1).cast::<CChunkRef>().add(1);
             let p_ref = *plain.view.hdr.add(1).cast::<CChunkRef>().add(1);
@@ -376,7 +355,6 @@ pub unsafe fn sift_rs_test_f2_framed_chunks(
     *failures_out = failures;
     Ok(())
 }
-
 fn point_case_failures(
     kind: i32,
     pattern: i32,
@@ -384,7 +362,6 @@ fn point_case_failures(
     nulls: bool,
     rs: &mut u64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut iv = vec![0i64; n];
         let mut fv = vec![0.0f64; n];
@@ -500,7 +477,6 @@ fn point_case_failures(
                 let mut pd = MaybeUninit::<CGranuleDict>::zeroed();
                 let mut fcoded = false;
                 let mut pcoded = false;
-
                 sift_rs_granule_str_codes_cap(
                     v,
                     0,
@@ -510,7 +486,6 @@ fn point_case_failures(
                     fd.as_mut_ptr(),
                     &mut fcoded,
                 )?;
-
                 sift_rs_granule_point_str_codes(
                     v,
                     0,
@@ -545,11 +520,6 @@ fn point_case_failures(
         Ok(failures)
     }
 }
-
-/// Rust test harness for `sift_test_s55_granule_point`.
-///
-/// # Safety
-/// `failures_out` and `err` must be valid.
 pub unsafe extern "C" fn sift_rs_test_granule_point(
     n_in: c_int,
     seed: c_int,
@@ -572,7 +542,6 @@ pub unsafe extern "C" fn sift_rs_test_granule_point(
                 }
             }
         }
-        // SAFETY: `failures_out` is writable.
         unsafe { *failures_out = failures };
         Ok(())
     };

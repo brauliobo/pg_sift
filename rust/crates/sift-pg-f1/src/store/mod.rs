@@ -1,5 +1,3 @@
-//! Format 1 core storage, directory chain, freelist, space, and inspection modules.
-
 pub mod abi;
 pub mod dirchain;
 pub mod dirchain_memo;

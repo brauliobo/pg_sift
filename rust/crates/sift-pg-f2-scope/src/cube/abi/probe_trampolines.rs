@@ -1,22 +1,11 @@
-//! Rust-side `SiftScopePairProbe` vtable trampolines for `pck2`, `cow`, and `route`.
-//!
-//! Each trampoline receives `arg = *mut F2aProbeBox` whose first field at offset 0
-//! is `rs_state: *mut c_void` (independent of `#ifdef SIFT_TESTING` fields in
-//! `SiftScopePairProbe`), eliminating 16 `#[no_mangle]` micro-FFI exports and
-//! ~190 lines of C trampolines.
-
-use core::ffi::c_void;
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use super::{
     SiftRouteViewC, SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopeWriteC, sift_f2a_phase_visit,
 };
 use crate::f2::cube::route_api::{rs_out, rs_void};
-
-/// C-ABI vtable descriptor passed to `sift_f2a_probe_box_new` in `host_pg/f2_cube_pg.c`.
+use core::ffi::c_void;
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2aProbeVtableC {
@@ -36,7 +25,6 @@ pub struct F2aProbeVtableC {
     pub lazy_keys: bool,
     pub first_multi: i64,
 }
-
 impl Default for F2aProbeVtableC {
     fn default() -> Self {
         Self {
@@ -58,7 +46,6 @@ impl Default for F2aProbeVtableC {
         }
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_probe_box_new(
     vt: *const F2aProbeVtableC,
@@ -69,28 +56,24 @@ pub unsafe fn sift_f2a_probe_box_new(
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = super::SiftF2aPgArgs::new(&[nmembers, nkeys], &[vt.cast_mut().cast(), rs_state])
-        .unsigned(&[npairs]);
-    // SAFETY: `SIFT_HOST_TRY`-guarded op 6 constructs `F2aProbeBox`.
-    let st = unsafe { super::f2a_op(6, &mut a, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: `out` is valid.
-        unsafe { *out = a.p[2].cast() };
+    unsafe {
+        let mut a =
+            super::SiftF2aPgArgs::new(&[nmembers, nkeys], &[vt.cast_mut().cast(), rs_state])
+                .unsigned(&[npairs]);
+        let st = super::f2a_op(6, &mut a, err);
+        if st == SiftStatus::Ok {
+            *out = a.p[2].cast();
+        }
+        st
     }
-    st
 }
-
 #[inline]
 unsafe fn box_state(arg: *mut c_void) -> *mut c_void {
-    // SAFETY: `F2aProbeBox` stores `rs_state` at offset 0.
     unsafe { *arg.cast::<*mut c_void>() }
 }
-
 unsafe extern "C" fn pck2_pr_lb(arg: *mut c_void, member: i64) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_out(0u32, |o, eb| {
             crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_lower_bound(
                 st.cast(),
@@ -101,12 +84,9 @@ unsafe extern "C" fn pck2_pr_lb(arg: *mut c_void, member: i64) -> u32 {
         })
     }
 }
-
 unsafe extern "C" fn pck2_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMemberSpanC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_out(
             MaybeUninit::<SiftScopeMemberSpanC>::zeroed().assume_init(),
             |o, eb| {
@@ -120,12 +100,9 @@ unsafe extern "C" fn pck2_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMemberS
         )
     }
 }
-
 unsafe extern "C" fn pck2_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_out(0u32, |o, eb| {
             crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_ordinal_at(
                 st.cast(),
@@ -136,33 +113,27 @@ unsafe extern "C" fn pck2_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
         })
     }
 }
-
 unsafe extern "C" fn pck2_pr_key(arg: *mut c_void, pos: u32) -> i64 {
-    // SAFETY: `arg` points to a valid `F2aProbeBox`.
-    let st = unsafe { box_state(arg) };
-    // SAFETY: delegates directly to `sift_rs_f2a_pck2_probe_key_at`.
-    unsafe { crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_key_at(st.cast(), pos) }
+    unsafe {
+        let st = box_state(arg);
+        crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_key_at(st.cast(), pos)
+    }
 }
-
 unsafe extern "C" fn pck2_pr_close(arg: *mut c_void) {
-    // SAFETY: closes Rust state and frees PG-allocated `F2aProbeBox`.
     unsafe {
         let st = box_state(arg);
         crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_close(st.cast());
         crate::f2::cube::pfree(arg);
     }
 }
-
 unsafe extern "C" fn cow_pr_lookup(
     arg: *mut c_void,
     member: i64,
     first: *mut u64,
     end: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_out(false, |f, eb| {
             crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_lookup_member(
                 st.cast(),
@@ -175,31 +146,24 @@ unsafe extern "C" fn cow_pr_lookup(
         })
     }
 }
-
 unsafe extern "C" fn cow_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
-    // SAFETY: `arg` points to a valid `F2aProbeBox`.
     let st = unsafe { box_state(arg) };
     crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_ordinal_at(st, pos)
 }
-
 unsafe extern "C" fn cow_pr_key(arg: *mut c_void, pos: u32) -> i64 {
-    // SAFETY: `arg` points to a valid `F2aProbeBox`.
-    let st = unsafe { box_state(arg) };
-    // SAFETY: delegates directly to `sift_rs_f2a_cow_key_at`.
-    unsafe { crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_key_at(st.cast(), pos) }
-}
-
-unsafe extern "C" fn cow_pr_range(arg: *mut c_void, lo: i64, hi: i64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
+        crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_key_at(st.cast(), pos)
+    }
+}
+unsafe extern "C" fn cow_pr_range(arg: *mut c_void, lo: i64, hi: i64) -> bool {
+    unsafe {
+        let st = box_state(arg);
         rs_out(false, |h, eb| {
             crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_range_hits(st.cast(), lo, hi, h, eb)
         })
     }
 }
-
 unsafe extern "C" fn cow_pr_scan(
     arg: *mut c_void,
     lo: i64,
@@ -207,10 +171,8 @@ unsafe extern "C" fn cow_pr_scan(
     cb: *const c_void,
     ctx: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_void(|eb| {
             crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_scan_range(
                 st.cast(),
@@ -223,74 +185,55 @@ unsafe extern "C" fn cow_pr_scan(
         });
     }
 }
-
 unsafe extern "C" fn cow_pr_write(arg: *mut c_void, out: *mut SiftScopeWriteC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_void(|eb| {
             crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_write_pck2(st.cast(), out, eb)
         });
     }
 }
-
 unsafe extern "C" fn cow_pr_mat(arg: *mut c_void) -> *mut SiftScopePairMapC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_out(ptr::null_mut(), |o, eb| {
             crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_materialize(st, o, eb)
         })
     }
 }
-
 unsafe extern "C" fn cow_pr_close(arg: *mut c_void) {
-    // SAFETY: closes Rust state and frees PG-allocated `F2aProbeBox`.
     unsafe {
         let st = box_state(arg);
         crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_close(st.cast());
         crate::f2::cube::pfree(arg);
     }
 }
-
 unsafe extern "C" fn route_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMemberSpanC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_out(
             MaybeUninit::<SiftScopeMemberSpanC>::zeroed().assume_init(),
             |o, eb| crate::f2::cube::route::ops::sift_rs_f2a_route_member(st.cast(), pos, o, eb),
         )
     }
 }
-
 unsafe extern "C" fn route_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_out(0u32, |o, eb| {
             crate::f2::cube::route::ops::sift_rs_f2a_route_ordinal(st.cast(), pos, o, eb)
         })
     }
 }
-
 unsafe extern "C" fn route_pr_key(arg: *mut c_void, pos: u32) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = box_state(arg);
-
         rs_out(0i64, |o, eb| {
             crate::f2::cube::route::ops::sift_rs_f2a_route_key(st.cast(), pos, o, eb)
         })
     }
 }
-
 unsafe extern "C" fn route_pr_close(arg: *mut c_void) {
-    // SAFETY: records `route_close_visits` (id 168), frees `SiftRouteViewC` and `F2aProbeBox`.
     unsafe {
         sift_f2a_phase_visit(168);
         let st = box_state(arg);
@@ -298,7 +241,6 @@ unsafe extern "C" fn route_pr_close(arg: *mut c_void) {
         crate::f2::cube::pfree(arg);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn indexed_probe_vt(
     lower_bound: *const c_void,
@@ -324,7 +266,6 @@ fn indexed_probe_vt(
         ..F2aProbeVtableC::default()
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_pck2_init_probe(
@@ -350,10 +291,8 @@ pub(crate) unsafe fn sift_f2a_pck2_init_probe(
         has_multi,
         first_multi,
     );
-    // SAFETY: delegates allocation of `F2aProbeBox` + `SiftScopePairMap` to C.
     unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs, out, err) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2a_cow_init_probe(
     state: *mut c_void,
@@ -377,10 +316,8 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
         lazy_keys: true,
         ..F2aProbeVtableC::default()
     };
-    // SAFETY: delegates allocation of `F2aProbeBox` + `SiftScopePairMap` to C.
     unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs, out, err) }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_route_init_probe(
@@ -393,7 +330,6 @@ pub(crate) unsafe fn sift_f2a_route_init_probe(
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let view = crate::f2::cube::palloc(core::mem::size_of::<SiftRouteViewC>(), false);
         if view.is_null() {

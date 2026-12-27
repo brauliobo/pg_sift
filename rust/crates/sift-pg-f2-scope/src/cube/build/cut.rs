@@ -1,5 +1,4 @@
 use super::*;
-
 #[inline]
 unsafe fn sel_run_at(
     runs: *const SiftMemberRunC,
@@ -7,28 +6,26 @@ unsafe fn sel_run_at(
     i: usize,
     excl: u16,
 ) -> SiftMemberRunC {
-    // SAFETY: `i < nruns`.
-    let s = unsafe { *sel.add(i) };
-    if !runs.is_null() {
-        // SAFETY: `s` is a valid run index.
-        unsafe { *runs.add(s as usize) }
-    } else {
-        SiftMemberRunC {
-            start: s as u16,
-            len: 1,
-            excl,
-            uid: u16::MAX,
+    unsafe {
+        let s = *sel.add(i);
+        if !runs.is_null() {
+            *runs.add(s as usize)
+        } else {
+            SiftMemberRunC {
+                start: s as u16,
+                len: 1,
+                excl,
+                uid: u16::MAX,
+            }
         }
     }
 }
-
 unsafe fn member_rows(
     m: &mut SiftMembershipsC,
     sel: *mut u32,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_bld_phase_visit(6);
         let group = (*m).head >> 31;
@@ -46,7 +43,6 @@ unsafe fn member_rows(
         SiftStatus::Ok
     }
 }
-
 fn offer_run_topk(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
@@ -56,17 +52,14 @@ fn offer_run_topk(
     rn: &SiftMemberRunC,
     excl: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sp.time_leaf < 0 || (sp.flags & SIFT_SMETA_MULTISET) != 0 {
             return;
         }
-        let nrings = (*v.nrings) as usize;
-        let start = u32::from(rn.start);
+        let (nrings, start) = ((*v.nrings) as usize, u32::from(rn.start));
         let end = start + u32::from(rn.len);
         for r in start..end {
             let ri = r as usize;
-
             if rows.time_null.is_null() || *rows.time_null.add(ri) == 0 {
                 let ts = *rows.time.add(ri);
                 if sift_topk_wants(k.ring, ts) {
@@ -87,7 +80,6 @@ fn offer_run_topk(
         }
     }
 }
-
 unsafe fn fold_member_cube(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -96,7 +88,6 @@ unsafe fn fold_member_cube(
     thin: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mfr = &mut *mf;
         let gc = SiftScopeGranCubeC {
@@ -131,7 +122,6 @@ unsafe fn fold_member_cube(
         sift_rs_f2a_sbld_fold_gran_cube(b, k, &gc, excl, err)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn cut_apply_excl_run(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -148,7 +138,6 @@ unsafe fn cut_apply_excl_run(
     dual: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let keep_dual = dual && (sp.flags & SIFT_SMETA_NULL_FILTERED) == 0;
         if !folds.is_null() {
@@ -185,7 +174,6 @@ unsafe fn cut_apply_excl_run(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn granule_cut(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -198,13 +186,11 @@ pub(super) unsafe fn granule_cut(
     touched_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_bld_phase_visit(7);
         *touched_out = false;
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let mut want_em = em_want(v, gidx);
-
         if sp.key_shard_n > 1
             && h.member.has_min_max
             && h.member.nnull == 0
@@ -215,8 +201,7 @@ pub(super) unsafe fn granule_cut(
             crate::try_status!(spm_owners_res(v.pm, h.member.min, &mut chk, err));
             let mut need = false;
             while !need {
-                let mut o = 0u32;
-                let mut more = false;
+                let (mut o, mut more) = (0u32, false);
                 crate::try_status!(spm_next_res(&mut chk, &mut o, &mut more, err));
                 if !more {
                     break;
@@ -227,7 +212,6 @@ pub(super) unsafe fn granule_cut(
                 return SiftStatus::Ok;
             }
         }
-
         let mut rows_full = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
         let rows_full = rows_full.assume_init_mut();
         let mut map = ptr::null();
@@ -268,7 +252,6 @@ pub(super) unsafe fn granule_cut(
                 err,
             ));
         }
-
         let mut mset = SiftMembershipsC {
             cx: v.gran_cx,
             file: ptr::null_mut(),
@@ -293,7 +276,6 @@ pub(super) unsafe fn granule_cut(
         };
         let mut first_ord = u32::MAX;
         let mut one_key = (*v.mask_ptr).is_null();
-
         let first_owned_row = rows_full.first_owned_row;
         let mut r = if !want_em
             && rows_full.has_first_owners
@@ -359,8 +341,7 @@ pub(super) unsafe fn granule_cut(
             };
             let mut run_idx = u32::MAX;
             loop {
-                let mut ord = 0u32;
-                let mut more = false;
+                let (mut ord, mut more) = (0u32, false);
                 status = spm_next_res(&mut owners, &mut ord, &mut more, err);
                 if !status.is_ok() || !more {
                     break;
@@ -392,7 +373,6 @@ pub(super) unsafe fn granule_cut(
             }
             r += len;
         }
-
         if !status.is_ok() {
             if !mset.file.is_null() {
                 sift_host_buffile_close(mset.file);
@@ -411,17 +391,14 @@ pub(super) unsafe fn granule_cut(
             return status;
         }
         sift_f2a_bld_testing_memberships(b, mset.row_total, !mset.file.is_null());
-
         let sel = if !mset.items.is_null() {
             mset.items.cast::<u32>()
         } else {
             palloc_in(v.gran_cx, size_of::<u32>() * SIFT_GRANULE_ROWS, false).cast::<u32>()
         };
-
         let gp = mset.peak.max(sift_f2a_mcxt_mem_allocated(v.gran_cx, true))
             + size_of::<SiftMembershipsC>();
         *v.gran_peak = (*v.gran_peak).max(gp);
-
         let budget = *v.budget;
         let sh_terms = usize::from(sp.shape.ndims)
             + usize::from(sp.shape.nrollups)
@@ -433,7 +410,6 @@ pub(super) unsafe fn granule_cut(
             && rows.n >= mset.nuniq * 2
             && budget >= 512 * 1024
             && fold_est <= budget / 4;
-
         let mut folds = ptr::null_mut();
         let mut seen: *mut u32 = ptr::null_mut();
         let mut seen_gen = 0u32;
@@ -446,7 +422,6 @@ pub(super) unsafe fn granule_cut(
                     .cast::<u32>();
             }
         }
-
         while status.is_ok() && mset.head != u64::MAX {
             let ord = (mset.head >> 32) as u32;
             let k = match sbld_prepare_key(b, ord, err) {
@@ -492,7 +467,6 @@ pub(super) unsafe fn granule_cut(
                 status = close_ref(b, v, k, err);
                 continue;
             }
-
             let mut nruns = 0u32;
             status = member_rows(&mut mset, sel, &mut nruns, err);
             if !status.is_ok() {
@@ -560,8 +534,7 @@ pub(super) unsafe fn granule_cut(
                         offer_run_topk(v, sp, &mut *(k), rows, gidx, rn, false);
                     } else {
                         let mut rids = [0u32; SIFT_GRANULE_ROWS];
-                        let rlen = usize::from(rn.len);
-                        let rstart = u32::from(rn.start);
+                        let (rlen, rstart) = (usize::from(rn.len), u32::from(rn.start));
                         for (j, rid) in rids.iter_mut().enumerate().take(rlen) {
                             *rid = rstart + (j as u32);
                         }
@@ -634,11 +607,9 @@ pub(super) unsafe fn granule_cut(
             }
             sift_scube_free(thin.as_mut_ptr());
         }
-
         if !folds.is_null() {
             sift_rs_f2a_sbld_free_member_folds(b);
         }
-
         pfree(sel);
         if !mset.runs.is_null() {
             pfree(mset.runs);
@@ -646,7 +617,6 @@ pub(super) unsafe fn granule_cut(
         if !mset.file.is_null() {
             sift_host_buffile_close(mset.file);
         }
-
         if status.is_ok() {
             *touched_out = true;
         }

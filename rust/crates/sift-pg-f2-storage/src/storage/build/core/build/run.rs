@@ -1,14 +1,10 @@
-//! Split submodule of `build`.
-
 use super::*;
 use sift_pg_base::host_result;
-
 pub(super) unsafe fn write_part_rb(
     b: CBuildPtr,
     rb: *mut CRowBuf,
     flags: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `b` and `rb` are valid.
     unsafe {
         let f = b.f();
         let spec = f2rel_spec(f);
@@ -54,9 +50,7 @@ pub(super) unsafe fn write_part_rb(
         Ok(())
     }
 }
-
 pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
-    // SAFETY: `b` is valid.
     unsafe {
         if (**b_rb(b)).n == 0 {
             return Ok(());
@@ -65,7 +59,6 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
         sift_r3_st_rel_cut(b.f(), cut.as_mut_ptr());
         let epoch_kind = *cut.as_ptr().add(20).cast::<c_int>();
         let spec = f2rel_spec(b.f());
-
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
         sift_r3_bld_gate_write_try()?;
         let old = sift_r3_mcxt_current();
@@ -123,9 +116,7 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 pub(super) fn add_ended(b: CBuildPtr, del: CPendDelRec) -> Result<(), SiftError> {
-    // SAFETY: `b` is valid.
     unsafe {
         if *b_nended(b) == *b_capended(b) {
             let cap = (*b_capended(b) * 2).max(256);
@@ -150,9 +141,7 @@ pub(super) fn add_ended(b: CBuildPtr, del: CPendDelRec) -> Result<(), SiftError>
         Ok(())
     }
 }
-
 pub(super) fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
-    // SAFETY: `b` and `b.stage` are valid.
     unsafe {
         let rb = *b_rb(b);
         if rb.is_null() || (*rb).n == 0 {
@@ -174,11 +163,9 @@ pub(super) fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 pub(super) fn build_part_target_bytes(budget: usize) -> f64 {
     ((budget as f64) / 2.0).clamp(SIFT_BUILD_PART_FLOOR_BYTES, SIFT_BUILD_TARGET_PART_BYTES)
 }
-
 pub(super) fn build_sample_capacity(est_bytes: f64, budget: usize) -> c_int {
     let part_target = build_part_target_bytes(budget);
     let mem_cap = ((budget / (4 * SIFT_BOUND_BYTES)) as u64).max(64);
@@ -195,7 +182,6 @@ pub(super) fn build_sample_capacity(est_bytes: f64, budget: usize) -> c_int {
     }
     want.min(max_cap).min(mem_cap) as c_int
 }
-
 pub(super) fn build_target_parts(
     est_comp_bytes: f64,
     est_mem_bytes: f64,
@@ -230,13 +216,11 @@ pub(super) fn build_target_parts(
     }
     target.min(max_parts)
 }
-
 pub(crate) unsafe fn build_sample_plan(
     heap: *mut sift_abi::HostRel,
     budget: usize,
     concurrent: bool,
 ) -> Result<CColSample, SiftError> {
-    // SAFETY: `heap` is a valid Relation.
     unsafe {
         let mut pages = 0u32;
         let mut tuples = 0.0f64;
@@ -263,13 +247,11 @@ pub(crate) unsafe fn build_sample_plan(
         })
     }
 }
-
 pub(super) unsafe fn build_ranges(
     b: CBuildPtr,
     info: *mut c_void,
     plan: &CColSample,
 ) -> Result<(), SiftError> {
-    // SAFETY: `b` and `info` are valid.
     unsafe {
         let spec = &*f2rel_spec(b.f());
         if spec_int_keys(spec) == 0 || plan.pages == 0 || plan.tuples < 2.0 {
@@ -282,7 +264,6 @@ pub(super) unsafe fn build_ranges(
         })?;
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(sample_cx);
-
         let res = (|| -> Result<(), SiftError> {
             let split_keys = scope_alloc((plan.capacity as usize) * SIFT_BOUND_BYTES, false)?
                 .cast::<[u8; SIFT_BOUND_BYTES]>();
@@ -315,7 +296,6 @@ pub(super) unsafe fn build_ranges(
                 return Err(err_from_buf(visit_res, &eb));
             }
             sift_r3_bld_progress_build_count(sample.n, plan.capacity);
-
             let (mem_bpr, comp_bpr) = if (*sample.rb).n > 0 && sample.n >= 2 {
                 let srb_ref = &*sample.rb;
                 let used_mem = srb_ref.mem_bytes
@@ -333,7 +313,6 @@ pub(super) unsafe fn build_ranges(
             sift_r3_bs_rowbuf_free(sample.rb);
             host_result!(sift_r3_bs_shred_reset_keys_try(b.index().cast()))?;
             sift_r3_p1_mem_release_os(freed);
-
             if mem_bpr == 0.0 {
                 return Ok(());
             }
@@ -420,15 +399,12 @@ pub(super) unsafe fn build_ranges(
             }
             Ok(())
         })();
-
         sift_r3_mcxt_switch(old);
         sift_r3_rb_ctx_delete(sample_cx);
         res
     }
 }
-
 pub(super) unsafe fn serial_end(b_raw: *mut u8, outer: u32, unwind: bool) {
-    // SAFETY: `b_raw` is null or a valid `SiftF2Build`.
     unsafe {
         if !b_raw.is_null() {
             let b = CBuildPtr(b_raw);
@@ -442,9 +418,6 @@ pub(super) unsafe fn serial_end(b_raw: *mut u8, outer: u32, unwind: bool) {
         sift_r3_bld_set_col_building(outer);
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_build_cb(
     bs: *mut c_void,
@@ -454,7 +427,6 @@ pub unsafe extern "C" fn sift_r3_build_cb(
     tuple_is_alive: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
         if !(*b_unique(b)).is_null() && tuple_is_alive {
@@ -501,7 +473,6 @@ pub unsafe extern "C" fn sift_r3_build_cb(
         Ok(())
     })
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn shred_f2_row(
     b: CBuildPtr,
@@ -511,7 +482,6 @@ unsafe fn shred_f2_row(
     key: &mut [u8; SIFT_BOUND_BYTES],
 ) -> Result<u64, SiftError> {
     let mut tid64 = 0u64;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_r3_bld_f2_row_try(
             b.index().cast(),
@@ -528,7 +498,6 @@ unsafe fn shred_f2_row(
     }?;
     Ok(tid64)
 }
-
 unsafe fn push_shredded_row(
     b: CBuildPtr,
     rb: *mut CRowBuf,
@@ -550,9 +519,6 @@ unsafe fn push_shredded_row(
         )
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_build_sample_row(
     sample_ptr: *mut CBuildSample,
@@ -562,7 +528,6 @@ pub unsafe extern "C" fn sift_r3_build_sample_row(
     range: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let sample = &mut *sample_ptr;
         sample.cur_range = range;

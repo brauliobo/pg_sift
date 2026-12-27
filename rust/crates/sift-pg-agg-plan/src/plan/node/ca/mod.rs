@@ -15,21 +15,18 @@ pub(crate) trait Request: Sized {
         Ok(self)
     }
 }
-
 macro_rules! request {
     ($name:ident { $($field:ident: $ty:ty),* } |$a:ident, $err:ident| $call:expr) => {
         #[derive(Default, Clone, Copy)]
         pub(crate) struct $name {
             $(pub(crate) $field: $ty,)*
         }
-
         impl $name {
             pub(crate) unsafe fn execute_raw(&mut self, $err: *mut SiftErrBuf) -> SiftStatus {
                 let $a = self;
                 unsafe { $call }
             }
         }
-
         impl Request for $name {
             fn execute(&mut self) -> Result<(), SiftError> {
                 unsafe { sift_pg_base::host_result!(self.execute_raw()) }
@@ -37,7 +34,6 @@ macro_rules! request {
         }
     };
 }
-
 mod catalog;
 pub(crate) use catalog::*;
 mod plans;

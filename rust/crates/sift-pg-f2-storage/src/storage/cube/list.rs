@@ -1,17 +1,12 @@
-//! C-ABI FFI exports for Format 2.5 `SEC_SCOPE_LIST_CUBE` (`0x0425`, `SLC1`)
-//! (`src/col/f2/cube/list_cube.c`), backed by `sift_f2_cube::list_cube` + `CAbiHost`.
-
+use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
+use crate::f2::storage::codec::core::export_vec_buf;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::list_cube::{
     ListCubeBuilder, ListCubeReader, SiftScopeListCubeCell, SiftScopeListCubeGroup,
     SiftScopeListCubeHdr, merge_list_cubes,
 };
-
-use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
-use crate::f2::storage::codec::core::export_vec_buf;
 /// C-ABI mirror of `SiftScopeListCubeGroup` in `col/f2/cube/list_cube.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -26,7 +21,6 @@ pub struct CListCubeGroup {
     pub val_is_float: [u8; 2],
     pub pad2: [u8; 2],
 }
-
 impl From<CListCubeGroup> for SiftScopeListCubeGroup {
     fn from(g: CListCubeGroup) -> Self {
         Self {
@@ -40,7 +34,6 @@ impl From<CListCubeGroup> for SiftScopeListCubeGroup {
         }
     }
 }
-
 impl From<SiftScopeListCubeGroup> for CListCubeGroup {
     fn from(g: SiftScopeListCubeGroup) -> Self {
         Self {
@@ -56,7 +49,6 @@ impl From<SiftScopeListCubeGroup> for CListCubeGroup {
         }
     }
 }
-
 /// C-ABI mirror of `SiftScopeListCubeHdr` in `col/f2/cube/list_cube.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -74,7 +66,6 @@ pub struct CListCubeHdr {
     pub key_dir_off: u64,
     pub payload_off: u64,
 }
-
 impl From<SiftScopeListCubeHdr> for CListCubeHdr {
     fn from(h: SiftScopeListCubeHdr) -> Self {
         Self {
@@ -93,7 +84,6 @@ impl From<SiftScopeListCubeHdr> for CListCubeHdr {
         }
     }
 }
-
 /// C-ABI mirror of `SiftScopeListCubeCell` in `col/f2/cube/list_cube.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -108,7 +98,6 @@ pub struct CListCubeCell {
     pub val_min: [f64; 2],
     pub val_max: [f64; 2],
 }
-
 impl From<SiftScopeListCubeCell> for CListCubeCell {
     fn from(c: SiftScopeListCubeCell) -> Self {
         Self {
@@ -124,18 +113,13 @@ impl From<SiftScopeListCubeCell> for CListCubeCell {
         }
     }
 }
-
 struct RsListCubeBuilder {
     inner: Option<ListCubeBuilder>,
 }
-
-/// # Safety
-/// `groups` holds `ngroups` readable `CListCubeGroup` entries.
 pub unsafe fn sift_rs_slc_builder_new(groups: *const CListCubeGroup, ngroups: u16) -> *mut c_void {
     if groups.is_null() || ngroups == 0 {
         return ptr::null_mut();
     }
-    // SAFETY: caller guarantees `groups` holds `ngroups` readable entries.
     let gs: Vec<SiftScopeListCubeGroup> =
         unsafe { slice::from_raw_parts(groups, ngroups as usize) }
             .iter()
@@ -147,30 +131,19 @@ pub unsafe fn sift_rs_slc_builder_new(groups: *const CListCubeGroup, ngroups: u1
     }))
     .cast::<c_void>()
 }
-
-/// # Safety
-/// `b` is null or a live handle returned by `sift_rs_slc_builder_new`.
 pub unsafe fn sift_rs_slc_builder_drop(b: *mut c_void) {
     if !b.is_null() {
-        // SAFETY: reconstructs Box created in `sift_rs_slc_builder_new`.
         drop(unsafe { Box::from_raw(b.cast::<RsListCubeBuilder>()) });
     }
 }
-
-/// # Safety
-/// `b` is a live handle returned by `sift_rs_slc_builder_new`.
 pub unsafe fn sift_rs_slc_builder_invalidate(b: *mut c_void, group_idx: u8) {
     if b.is_null() {
         return;
     }
-    // SAFETY: caller passes a valid `RsListCubeBuilder`.
     if let Some(bld) = unsafe { (*b.cast::<RsListCubeBuilder>()).inner.as_mut() } {
         bld.invalidate(group_idx);
     }
 }
-
-/// # Safety
-/// `b` is a live handle; `strs`/`str_lens`/`str_nulls` hold `nstr` entries; `vals`/`val_nulls` hold `nval` entries.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_slc_builder_add(
     b: *mut c_void,
@@ -183,7 +156,6 @@ pub unsafe fn sift_rs_slc_builder_add(
     vals: *const f64,
     val_nulls: *const bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return;
@@ -195,7 +167,6 @@ pub unsafe fn sift_rs_slc_builder_add(
         let mut val_opts: [Option<f64>; 2] = [None; 2];
         if !strs.is_null() && !str_lens.is_null() && !str_nulls.is_null() {
             for (i, slot) in str_opts.iter_mut().enumerate() {
-                // `ListCubeBuilder::add` only reads `0..group.nstr`.
                 let is_null = *str_nulls.add(i);
                 if !is_null {
                     let sp = *strs.add(i);
@@ -220,9 +191,6 @@ pub unsafe fn sift_rs_slc_builder_add(
         bld.add(group_idx, scope_key, month, &str_opts, &val_opts);
     }
 }
-
-/// # Safety
-/// `b` is a live handle; `wrote_out` and `out_*` are writable.
 pub unsafe fn sift_rs_slc_builder_finish(
     b: *mut c_void,
     wrote_out: *mut bool,
@@ -230,7 +198,6 @@ pub unsafe fn sift_rs_slc_builder_finish(
     out_len: &mut usize,
     out_cap: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(wrote_out, false);
         if b.is_null() {
@@ -246,7 +213,6 @@ pub unsafe fn sift_rs_slc_builder_finish(
         Ok(())
     }
 }
-
 unsafe fn export_opt_cube(
     res: Option<Vec<u8>>,
     wrote_out: *mut bool,
@@ -254,20 +220,17 @@ unsafe fn export_opt_cube(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) {
-    let (wrote, buf) = match res {
-        Some(b) => (true, b),
-        None => (false, Vec::new()),
-    };
-    if wrote && !wrote_out.is_null() {
-        // SAFETY: caller guarantees `wrote_out` is writable.
-        unsafe { *wrote_out = true };
+    unsafe {
+        let (wrote, buf) = match res {
+            Some(b) => (true, b),
+            None => (false, Vec::new()),
+        };
+        if wrote && !wrote_out.is_null() {
+            *wrote_out = true;
+        }
+        export_vec_buf(buf, out_ptr, out_len, out_cap);
     }
-    // SAFETY: caller guarantees `out_*` are writable.
-    unsafe { export_vec_buf(buf, out_ptr, out_len, out_cap) };
 }
-
-/// # Safety
-/// `secs` and `lens` hold `nsrc` entries; each `secs[i]` holds `lens[i]` bytes; `wrote_out` and `out_*` are writable.
 pub(crate) unsafe fn sift_rs_slc_merge(
     secs: *const *const u8,
     lens: *const u64,
@@ -278,7 +241,6 @@ pub(crate) unsafe fn sift_rs_slc_merge(
     out_cap: &mut usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             sift_pg_base::guard::write_opt(wrote_out, false);
@@ -301,16 +263,12 @@ pub(crate) unsafe fn sift_rs_slc_merge(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// `bytes` holds `len` readable bytes; `hdr_out` is writable; `groups_out` is null or holds 4 writable entries.
 pub unsafe fn sift_rs_slc_read_header(
     bytes: *const u8,
     len: u64,
     hdr_out: *mut CListCubeHdr,
     groups_out: *mut CListCubeGroup,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if bytes.is_null() || len == 0 || hdr_out.is_null() {
             return false;
@@ -328,16 +286,12 @@ pub unsafe fn sift_rs_slc_read_header(
         true
     }
 }
-
-/// # Safety
-/// `bytes` holds `len` readable bytes; `offs_out`/`data_out` receive `palloc`'d buffers.
 pub(crate) unsafe fn sift_rs_slc_read_dict(
     bytes: *const u8,
     len: u64,
     offs_out: *mut *mut u32,
     data_out: *mut *mut c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if bytes.is_null() || len == 0 || offs_out.is_null() || data_out.is_null() {
             return false;
@@ -378,7 +332,6 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
             return false;
         }
         let mut off = 0usize;
-
         *offs_p = 0;
         for (i, s) in dict.iter().enumerate() {
             if !s.is_empty() {
@@ -389,13 +342,9 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
         }
         *offs_out = offs_p;
         *data_out = data_p.cast::<c_char>();
-
         true
     }
 }
-
-/// # Safety
-/// `bytes` holds `len` readable bytes; `cells_out`/`ncells_out` are writable.
 pub(crate) unsafe fn sift_rs_slc_read_key(
     bytes: *const u8,
     len: u64,
@@ -403,7 +352,6 @@ pub(crate) unsafe fn sift_rs_slc_read_key(
     cells_out: *mut *mut CListCubeCell,
     ncells_out: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !cells_out.is_null() {
             *cells_out = ptr::null_mut();
@@ -438,10 +386,8 @@ pub(crate) unsafe fn sift_rs_slc_read_key(
         for (i, c) in cells.iter().copied().enumerate() {
             ptr::write(dst.add(i), CListCubeCell::from(c));
         }
-
         *cells_out = dst;
         *ncells_out = cells.len() as u32;
-
         true
     }
 }

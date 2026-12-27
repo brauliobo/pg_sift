@@ -1,20 +1,9 @@
-//! `src/col/f1/scan/filter.c` live Rust implementation.
-
-use crate::scan::source::src_field;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::col::{
-    SIFT_COLS_STR, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX, SIFT_COLTAG_NONE,
-    SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
-};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, ctest_make_try, sift_r3_mcxt_switch};
+use crate::consts::SIFT_COL_FORMAT_KINDS;
 use crate::core::SiftCChunkC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::scan::point_scope::sift_rs_col_point_sel;
+use crate::scan::source::src_field;
 use crate::scan::source::{seg_test_status, sel_alloc_impl};
 #[cfg(feature = "testing")]
 use crate::scan::unit::col_nwords;
@@ -25,22 +14,24 @@ use crate::scan::{
     check_status, filter_run_window_try, filter_tids_pg_try, palloc_try, palloc0_try, pfree_try,
     pred_is_bound, set_ones, tidbridge_probe_sb, unit_group_pg_try, vet_pg_try,
 };
-use crate::store_run::widescan::sift_colw_is_wide_pred;
-use crate::store_run::widescan::sift_rs_colw_filter;
+use crate::store_run::widescan::{sift_colw_is_wide_pred, sift_rs_colw_filter};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::SiftSegEntryC;
-
-use crate::consts::SIFT_COL_FORMAT_KINDS;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
+use sift_abi::col::{
+    SIFT_COLS_STR, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX, SIFT_COLTAG_NONE,
+    SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
+};
+use sift_abi::{SiftErrBuf, SiftStatus};
 const TYPES_VALS: u32 =
     (1u32 << SIFT_COLTAG_STRING) | (1u32 << SIFT_COLTAG_NUMBER) | (1u32 << SIFT_COLTAG_BOOLEAN);
-
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
-
 #[inline]
 unsafe fn range_any(bits: *const u64, lo: u32, hi: u32) -> bool {
-    // SAFETY: `bits` covers `lo..hi`.
     unsafe {
         for i in lo..hi {
             if bit_test(bits, i) {
@@ -50,7 +41,6 @@ unsafe fn range_any(bits: *const u64, lo: u32, hi: u32) -> bool {
         false
     }
 }
-
 pub(crate) unsafe fn make_test_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     def: *const SiftColDef,
@@ -59,13 +49,11 @@ pub(crate) unsafe fn make_test_impl(
     t: *mut SiftCTestC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         (*src).cnt.tests_made += 1;
         check_status(ctest_make_try(def, dict as *mut c_void, p, t, err))
     }
 }
-
 unsafe fn chunk_filter_impl(
     cu: *mut ColUnitC,
     p: *const SiftColPredC,
@@ -75,7 +63,6 @@ unsafe fn chunk_filter_impl(
     merged: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `cu`, `p`, `sel` are valid.
     unsafe {
         let src = (*cu).src;
         let schema: *const SiftColSchema = src_field(src, CS_OFF_SCHEMA);
@@ -173,7 +160,6 @@ unsafe fn chunk_filter_impl(
         body
     }
 }
-
 pub(crate) unsafe fn filter_impl(
     unit: *const SiftColUnitC,
     preds: *const SiftColPredC,
@@ -181,7 +167,6 @@ pub(crate) unsafe fn filter_impl(
     sel: *mut SiftColSelC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `unit`, `preds`, `sel` are valid.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -208,8 +193,7 @@ pub(crate) unsafe fn filter_impl(
                 }
                 continue;
             }
-            let mut other = ptr::null();
-            let mut j = i + 1;
+            let (mut other, mut j) = (ptr::null(), i + 1);
             if pred_is_bound(pi) {
                 let lim = npreds.min(64);
                 while j < lim {
@@ -232,9 +216,7 @@ pub(crate) unsafe fn filter_impl(
         Ok((*sel).count > 0)
     }
 }
-
 fn unit_kinds(cu: &ColUnitC) -> bool {
-    // SAFETY: `cu` is valid.
     unsafe {
         if cu.seg.is_null() {
             crate::core::batch_copy::sift_cbatch_kinds_exact(cu.batch)
@@ -244,7 +226,6 @@ fn unit_kinds(cu: &ColUnitC) -> bool {
         }
     }
 }
-
 unsafe fn types_known(
     cu: *const ColUnitC,
     c: *const SiftCChunkC,
@@ -253,7 +234,6 @@ unsafe fn types_known(
     sel: *const u64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `cu` and `c` are valid.
     unsafe {
         let nw = (*c).n.div_ceil(64);
         let mut tp = ptr::null_mut();
@@ -264,9 +244,7 @@ unsafe fn types_known(
         ))?;
         let tagged = tp as *mut u64;
         crate::core::chunk::sift_cchunk_tag_bits(c, SIFT_COLTAG_UNKNOWN, tagged);
-        let mut unknown = 0u64;
-        let mut nulls_in = 0u64;
-        let mut vals_in = 0u64;
+        let (mut unknown, mut nulls_in, mut vals_in) = (0u64, 0u64, 0u64);
         for w in 0..nw {
             let tail = if w == (*c).n / 64 {
                 (1u64 << ((*c).n % 64)) - 1
@@ -306,9 +284,6 @@ unsafe fn types_known(
                 && (mask & TYPES_VALS) != TYPES_VALS))
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_filter(
     unit: *const SiftColUnitC,
     preds: *const SiftColPredC,
@@ -317,7 +292,6 @@ pub unsafe fn sift_rs_col_filter(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         match filter_impl(unit, preds, npreds, sel, err) {
             Ok(v) => {
@@ -328,9 +302,6 @@ pub unsafe fn sift_rs_col_filter(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_filter_points(
     unit: *const SiftColUnitC,
     preds: *const SiftColPredC,
@@ -340,7 +311,6 @@ pub unsafe extern "C" fn sift_rs_col_filter_points(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let mut skip = -1;
         crate::try_status!(sift_rs_col_point_sel(unit, sel, &mut skip, err));
@@ -355,8 +325,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_points(
             &mut rp,
             err,
         ));
-        let rest = rp as *mut SiftColPredC;
-        let mut n = 0;
+        let (rest, mut n) = (rp as *mut SiftColPredC, 0);
         for i in 0..npreds {
             if i != skip {
                 *rest.add(n as usize) = *preds.add(i as usize);
@@ -366,9 +335,6 @@ pub unsafe extern "C" fn sift_rs_col_filter_points(
         sift_rs_col_filter(unit, rest, n, sel, out, err)
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub(crate) unsafe fn sift_rs_col_filter_lane(
     unit: *const SiftColUnitC,
     p: *const SiftColPredC,
@@ -376,7 +342,6 @@ pub(crate) unsafe fn sift_rs_col_filter_lane(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let mut merged = false;
         match chunk_filter_impl(
@@ -396,9 +361,6 @@ pub(crate) unsafe fn sift_rs_col_filter_lane(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -410,7 +372,6 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -422,16 +383,14 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
         }
         *known = true;
         let bytes = ((*sel).nwords as usize).max(1) * size_of::<u64>();
-        let mut kp = ptr::null_mut();
-        let mut tp = ptr::null_mut();
+        let (mut kp, mut tp) = (ptr::null_mut(), ptr::null_mut());
         crate::try_status!(palloc0_try(bytes, &mut kp, err));
         let st2 = palloc_try(bytes, &mut tp, err);
         if st2 != SiftStatus::Ok {
             let _ = pfree_try(kp, err);
             return st2;
         }
-        let keep = kp as *mut u64;
-        let tagged = tp as *mut u64;
+        let (keep, tagged) = (kp as *mut u64, tp as *mut u64);
         let nw = (*sel).n.div_ceil(64);
         let body = (|| -> Result<bool, SiftStatus> {
             let mut c = core::mem::zeroed::<SiftCChunkC>();
@@ -504,9 +463,6 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 #[cfg(feature = "testing")]
 pub(crate) unsafe extern "C" fn sift_rs_col_ovf_bits(
     unit: *const SiftColUnitC,
@@ -515,7 +471,6 @@ pub(crate) unsafe extern "C" fn sift_rs_col_ovf_bits(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         ptr::write_bytes(bits, 0, col_nwords((*unit).nrows));
@@ -541,9 +496,6 @@ pub(crate) unsafe extern "C" fn sift_rs_col_ovf_bits(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_filter_group(
     unit: *const SiftColUnitC,
     gp: *const SiftColGroupPredC,
@@ -551,7 +503,6 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let res = (|| -> Result<bool, SiftStatus> {
@@ -612,9 +563,6 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_filter_tids(
     unit: *const SiftColUnitC,
     filter: *const c_void,
@@ -622,30 +570,21 @@ pub unsafe extern "C" fn sift_rs_col_filter_tids(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Delegates to PG hook.
     unsafe { filter_tids_pg_try((*unit).priv_ptr as *mut ColUnitC, filter, sel, out, err) }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_vet(
     unit: *const SiftColUnitC,
     sel: *mut SiftColSelC,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Delegates to PG hook.
     unsafe { vet_pg_try(unit, sel, out, err) }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_unit_bridge_may(
     unit: *const SiftColUnitC,
     bridge: *const c_void,
 ) -> bool {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *const ColUnitC;
         (*cu).v.keyed || tidbridge_probe_sb(bridge, (*cu).sb)

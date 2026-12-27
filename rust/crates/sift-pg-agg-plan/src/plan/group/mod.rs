@@ -1,5 +1,3 @@
-//! `agg/plan/group` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod approx;
 pub mod distinct_tiered;

@@ -1,5 +1,8 @@
-//! Rust cutover of `src/core/meta_peek.c`.
-
+use super::{CRelFileLocator, INVALID_OID, cstr_or_empty, set_err, sift_r3_host_rel_name};
+pub(crate) use crate::abi::consts::SIFT_FORMAT2_MAJOR;
+use crate::abi::consts::SIFT_MAGIC;
+pub use crate::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_KNOWN, SIFT_FMT_OTHER};
+use crate::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED};
 pub(crate) use crate::crt::host::io_meta::{
     sift_r3_host_api_am_is_derived, sift_r3_host_col_f1_track_step, sift_r3_host_col_is_index,
     sift_r3_host_col_meta_note_failure, sift_r3_host_f2_maint_step,
@@ -9,25 +12,16 @@ pub(crate) use crate::crt::host::io_meta::{
     sift_r3_host_meta_new_format_journal, sift_r3_host_meta_peek_block0,
     sift_r3_host_meta_rel_info, sift_r3_host_meta_test_create_f1, sift_r3_host_tbl_is_table,
 };
+use crate::f1::scan::check_status;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use super::{CRelFileLocator, INVALID_OID, cstr_or_empty, set_err, sift_r3_host_rel_name};
-pub use crate::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_KNOWN, SIFT_FMT_OTHER};
-use crate::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED};
-use crate::f1::scan::check_status;
-
-pub(crate) use crate::abi::consts::SIFT_FORMAT2_MAJOR;
-use crate::abi::consts::SIFT_MAGIC;
 const SIFT_PT_META_SHORT: u16 = 1;
 const SIFT_F2_META_STATE_FLAGS_OFFSET: usize = 36;
 use crate::abi::consts::SIFT_F2_META_PREFIX_QUARANTINED;
 const SIFT_NEW_FORMAT_DEPTH: usize = 4;
 const MAJOR_MEMO_N: usize = 16;
-
 pub use sift_pg_base::abi::engine::CMetaPeek;
-
 #[derive(Clone, Copy, Default)]
 struct MajorMemo {
     relid: u32,
@@ -35,13 +29,11 @@ struct MajorMemo {
     major: u16,
     minor: u16,
 }
-
 struct MetaPeekState {
     override_stack: [u16; SIFT_NEW_FORMAT_DEPTH],
     override_depth: usize,
     memo: [MajorMemo; MAJOR_MEMO_N],
 }
-
 impl MetaPeekState {
     const fn new() -> Self {
         Self {
@@ -56,15 +48,9 @@ impl MetaPeekState {
         }
     }
 }
-
 thread_local! {
     static META_STATE: RefCell<MetaPeekState> = const { RefCell::new(MetaPeekState::new()) };
 }
-
-/// Pure page parser for block 0 metapage (`peek_page` from `src/core/meta_peek.c`).
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_meta_peek_page(
     is_new: bool,
     layout_ok: bool,
@@ -80,7 +66,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_meta_peek_page(
     if is_new || !layout_ok || page_type != SIFT_PT_META_SHORT || used < base_sz || data.is_null() {
         return peek;
     }
-    // SAFETY: `used >= base_sz` guarantees header prefix is readable.
     let (magic, major, minor, f1_flags, f2_state_flags) = unsafe {
         let magic = core::ptr::read_unaligned(data.cast::<u32>());
         let major = core::ptr::read_unaligned(data.add(4).cast::<u16>());
@@ -110,20 +95,15 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_meta_peek_page(
     }
     peek
 }
-
-/// Replaces `sift_meta_inspect_compatible` from `src/core/meta_peek.c`.
 pub fn sift_meta_inspect_compatible(peek: CMetaPeek, am: i32) -> bool {
     !sift_r3_host_api_am_is_derived(am)
         || peek.status != SIFT_FMT_KNOWN
         || peek.major == SIFT_FORMAT2_MAJOR
 }
-
-/// Replaces `sift_meta_inspect_ops` from `src/core/meta_peek.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_inspect_ops(peek: CMetaPeek, table: bool) -> *const c_void {
     let (mut f2, mut f1_tbl, mut f1_dir) =
         (core::ptr::null(), core::ptr::null(), core::ptr::null());
-    // SAFETY: reads constant vtable pointers.
     unsafe { sift_r3_host_meta_inspect_ops_ptrs(&mut f2, &mut f1_tbl, &mut f1_dir) };
     if peek.major == SIFT_FORMAT2_MAJOR {
         f2
@@ -133,8 +113,6 @@ pub extern "C" fn sift_meta_inspect_ops(peek: CMetaPeek, table: bool) -> *const 
         core::ptr::null()
     }
 }
-
-/// Replaces `sift_meta_quarantine_ops` from `src/core/meta_peek.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_quarantine_ops(peek: CMetaPeek) -> *const c_void {
     if peek.status == SIFT_FMT_KNOWN {
@@ -143,8 +121,6 @@ pub extern "C" fn sift_meta_quarantine_ops(peek: CMetaPeek) -> *const c_void {
         core::ptr::null()
     }
 }
-
-/// Replaces `sift_tbl_push_new_format` from `src/core/meta_peek.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_push_new_format(major: u16) {
     META_STATE.with(|cell| {
@@ -156,8 +132,6 @@ pub extern "C" fn sift_tbl_push_new_format(major: u16) {
         }
     });
 }
-
-/// Replaces `sift_tbl_pop_new_format` from `src/core/meta_peek.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_pop_new_format() {
     META_STATE.with(|cell| {
@@ -167,8 +141,6 @@ pub extern "C" fn sift_tbl_pop_new_format() {
         }
     });
 }
-
-/// Replaces `sift_new_relation_format_major` from `src/core/meta_peek.c`.
 pub fn sift_new_relation_format_major() -> u16 {
     if sift_r3_host_meta_new_format_journal() {
         return SIFT_FORMAT_MAJOR;
@@ -189,22 +161,14 @@ pub fn sift_new_relation_format_major() -> u16 {
     }
     SIFT_FORMAT2_MAJOR
 }
-
-/// Replaces `sift_new_relation_format_minor` from `src/core/meta_peek.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_new_relation_format_minor() -> u16 {
     sift_r3_host_meta_format_version().min(sift_r3_host_meta_format_write_ceiling()) as u16
 }
-
-/// Replaces `sift_meta_memo_inval` from `src/core/meta_peek.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_memo_inval(rel: *mut HostRel) {
     let (mut oid, mut loc, mut rk, mut pers, mut hs): (u32, CRelFileLocator, c_char, c_char, bool) =
         (0, CRelFileLocator::default(), 0, 0, false);
-    // SAFETY: reads `Relation` fields.
     unsafe { sift_r3_host_meta_rel_info(rel, &mut oid, &mut loc, &mut rk, &mut pers, &mut hs) };
     META_STATE.with(|cell| {
         let mut s = cell.borrow_mut();
@@ -215,9 +179,7 @@ pub unsafe extern "C" fn sift_meta_memo_inval(rel: *mut HostRel) {
         }
     });
 }
-
 fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16), SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (mut oid, mut loc, mut rk, mut pers, mut has_storage): (
             u32,
@@ -226,7 +188,6 @@ fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16)
             c_char,
             bool,
         ) = (0, CRelFileLocator::default(), 0, 0, false);
-
         sift_r3_host_meta_rel_info(
             rel,
             &mut oid,
@@ -307,11 +268,6 @@ fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16)
         }
     }
 }
-
-/// Fallible Rust core of `sift_meta_resolve_major`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_meta_resolve_major(
     rel: *mut HostRel,
     out_major: *mut u16,
@@ -319,18 +275,12 @@ pub unsafe extern "C" fn sift_rs_r3_meta_resolve_major(
 ) -> SiftStatus {
     match resolve_version(rel, err) {
         Ok((maj, _)) => {
-            // SAFETY: `out_major` is writable.
             unsafe { *out_major = maj };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
-/// Fallible Rust core of `sift_meta_resolve_minor`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_meta_resolve_minor(
     rel: *mut HostRel,
     out_minor: *mut u16,
@@ -338,56 +288,38 @@ pub unsafe extern "C" fn sift_rs_r3_meta_resolve_minor(
 ) -> SiftStatus {
     match resolve_version(rel, err) {
         Ok((_, min)) => {
-            // SAFETY: `out_minor` is writable.
             unsafe { *out_minor = min };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
 fn is_f2_storage(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let (mut oid, mut loc, mut rk, mut pers, mut hs): (u32, CRelFileLocator, c_char, c_char, bool) =
         (0, CRelFileLocator::default(), 0, 0, false);
-    // SAFETY: reads `Relation` metadata.
     unsafe { sift_r3_host_meta_rel_info(rel, &mut oid, &mut loc, &mut rk, &mut pers, &mut hs) };
     if rk == b'i' as c_char {
         let mut peek = CMetaPeek::default();
-        // SAFETY: peeks block 0.
         check_status(unsafe { sift_r3_host_meta_peek_block0(rel, &mut peek, err) })?;
         return Ok(peek.major == SIFT_FORMAT2_MAJOR);
     }
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if rk == b'r' as c_char && unsafe { sift_r3_host_tbl_is_table(rel) } {
         let (maj, _) = resolve_version(rel, err)?;
         return Ok(maj == SIFT_FORMAT2_MAJOR);
     }
     Ok(false)
 }
-
-/// Fallible Rust core of `sift_maint_storage_failed`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_failed(
     rel: *mut HostRel,
     ed: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match is_f2_storage(rel, err) {
-        Ok(true) => {
-            // SAFETY: notes failure inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_host_col_meta_note_failure(rel, ed, err) }
-        }
+        Ok(true) => unsafe { sift_r3_host_col_meta_note_failure(rel, ed, err) },
         Ok(false) => SiftStatus::Ok,
         Err(st) => st,
     }
 }
-
-/// Fallible Rust core of `sift_maint_storage_step`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_step(
     rel: *mut HostRel,
     claim: *const c_void,
@@ -395,7 +327,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_step(
     out_step: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let is_f2 = match is_f2_storage(rel, err) {
             Ok(v) => v,
@@ -422,11 +353,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_maint_storage_step(
         sift_r3_host_f2_maint_step(rel, claim, out_step, err)
     }
 }
-
-/// Fallible Rust core of `sift_quar_meta_info`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_quar_meta_info(
     index: *mut HostRel,
     sqlerrcode: *mut i32,
@@ -435,7 +361,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_quar_meta_info(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut peek = CMetaPeek::default();
         st_try!(sift_r3_host_meta_peek_block0(index, &mut peek, err));

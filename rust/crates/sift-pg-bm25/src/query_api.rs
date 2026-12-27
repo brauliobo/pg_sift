@@ -1,15 +1,8 @@
-//! Direct C-ABI entrypoints for SiftQL parsing, analysis, weighing, deparsing,
-//! and document matching (replaces `src/bm25/bridge/query.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::fmt::Write as _;
-use core::ptr;
-
-use sift_abi::{SIFT_RS_ERR_HINT_CAP, SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_MAX_TERM_BYTES;
-
 use crate::analyze::RsAnalyzer;
 use crate::c::sift_host_limit_get;
+use crate::dispatch::{
+    sift_bm25_host_analyzer_ts_begin, sift_bm25_host_is_utf8, sift_bm25_host_verify_mbstr_try,
+};
 use crate::host::{bm25_raise, check_interrupts, pg_mcxt_current, pg_raise_err, rs_register_drop};
 #[cfg(feature = "host-pg")]
 use crate::query::sift_rs_query_weigh;
@@ -22,14 +15,13 @@ use crate::query_match::{
     sift_rs_query_leaf_match, sift_rs_query_match_doc,
 };
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
-
-use crate::dispatch::sift_bm25_host_analyzer_ts_begin;
-use crate::dispatch::sift_bm25_host_is_utf8;
-use crate::dispatch::sift_bm25_host_verify_mbstr_try;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::fmt::Write as _;
+use core::ptr;
+use sift_abi::{SIFT_RS_ERR_HINT_CAP, SiftErrBuf, SiftStatus};
+use sift_bm25::SIFT_MAX_TERM_BYTES;
 pub(crate) fn read_bm25_limits() -> SiftBm25Limits {
     let d = SiftBm25Limits::default();
-    // SAFETY: `sift_host_limit_get` is an infallible static lookup.
     unsafe {
         SiftBm25Limits {
             fields: sift_host_limit_get(c"fields".as_ptr(), i64::from(d.fields)) as i32,
@@ -52,47 +44,36 @@ pub(crate) fn read_bm25_limits() -> SiftBm25Limits {
         }
     }
 }
-
 #[inline]
 pub(crate) fn max_term_bytes() -> c_int {
-    // SAFETY: `sift_host_limit_get` is an infallible static lookup.
     unsafe { sift_host_limit_get(c"term_bytes".as_ptr(), SIFT_MAX_TERM_BYTES as i64) as c_int }
 }
-
 #[inline]
 pub(crate) fn is_utf8() -> bool {
     sift_bm25_host_is_utf8()
 }
-
 #[inline]
 pub(crate) fn check_bm25(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
-        // SAFETY: zero live `Drop` locals; `bm25_raise` diverges.
         unsafe { bm25_raise(st, eb) };
     }
 }
-
 #[inline]
 pub(crate) fn check_r3(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
-        // SAFETY: zero live `Drop` locals; `pg_raise_err` diverges.
         unsafe { pg_raise_err(st, eb) };
     }
 }
-
 #[inline]
 pub(crate) fn checked_call(call: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
     let mut err = SiftErrBuf::zeroed();
     let status = call(&mut err);
     check_r3(status, &err);
 }
-
 #[inline]
 pub(crate) fn checked_result(call: impl FnOnce() -> Result<(), sift_host::SiftError>) {
-    // SAFETY: checked_call provides the buffer and raises only after run_ffi returns.
     unsafe { checked_call(|err| crate::guard::run_ffi(err, call)) }
 }
-
 pub(crate) fn copy_c_field(dst: &mut [u8], len_out: &mut u32, s: &str) {
     let bytes = s.as_bytes();
     let n = bytes.len().min(dst.len().saturating_sub(1));
@@ -100,12 +81,10 @@ pub(crate) fn copy_c_field(dst: &mut [u8], len_out: &mut u32, s: &str) {
     dst[n] = 0;
     *len_out = n as u32;
 }
-
 struct QueryStackFmt<'a> {
     buf: &'a mut [u8],
     pos: usize,
 }
-
 impl core::fmt::Write for QueryStackFmt<'_> {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         let bytes = s.as_bytes();
@@ -116,7 +95,6 @@ impl core::fmt::Write for QueryStackFmt<'_> {
         Ok(())
     }
 }
-
 fn format_limit_err(msg: &str, detail: &str, hint: &str) -> SiftErrBuf {
     let mut eb = SiftErrBuf::zeroed();
     eb.status = SiftStatus::ErrLimit as u32;
@@ -127,7 +105,6 @@ fn format_limit_err(msg: &str, detail: &str, hint: &str) -> SiftErrBuf {
     }
     eb
 }
-
 fn raise_query_too_long(len: c_int, max_bytes: i64) -> ! {
     let mut detail_buf = [0u8; 160];
     let detail_len = {
@@ -144,10 +121,8 @@ fn raise_query_too_long(len: c_int, max_bytes: i64) -> ! {
     };
     let detail = core::str::from_utf8(&detail_buf[..detail_len]).unwrap_or("");
     let eb = format_limit_err("sift query is too long", detail, "");
-    // SAFETY: zero live `Drop` locals; `bm25_raise` diverges.
     unsafe { bm25_raise(SiftStatus::ErrLimit, &eb) };
 }
-
 fn raise_query_array_too_long(total_bytes: i64, max_bytes: i64) -> ! {
     let mut detail_buf = [0u8; 160];
     let detail_len = {
@@ -168,17 +143,10 @@ fn raise_query_array_too_long(total_bytes: i64, max_bytes: i64) -> ! {
         detail,
         "Search fewer terms or split the query.",
     );
-    // SAFETY: zero live `Drop` locals; `bm25_raise` diverges.
     unsafe { bm25_raise(SiftStatus::ErrLimit, &eb) };
 }
-
-/// Parses a SiftQL query (`sift_query_parse`).
-///
-/// # Safety
-/// `src` must hold `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mut SiftQuery {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = read_bm25_limits();
         if i64::from(len) > lim.query_bytes {
@@ -187,7 +155,6 @@ pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mu
         let mut eb = SiftErrBuf::zeroed();
         let vst = sift_bm25_host_verify_mbstr_try(src, len, &mut eb);
         check_r3(vst, &eb);
-
         let mut q = ptr::null_mut();
         eb = SiftErrBuf::zeroed();
         let st = crate::guard::run_ffi(&mut eb, || {
@@ -197,22 +164,15 @@ pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mu
         q
     }
 }
-
-/// Parses the OR of `n` SiftQL queries (`sift_query_parse_any`).
-///
-/// # Safety
-/// `srcs[..n]` and `lens[..n]` must be valid.
 pub unsafe fn sift_query_parse_any(
     srcs: *const *const c_char,
     lens: *const c_int,
     n: c_int,
 ) -> *mut SiftQuery {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = read_bm25_limits();
         let mut total_bytes = 0i64;
         let mut eb = SiftErrBuf::zeroed();
-
         for i in 0..n.max(0) as usize {
             let (s, l) = (*srcs.add(i), *lens.add(i));
             total_bytes += i64::from(l);
@@ -228,7 +188,6 @@ pub unsafe fn sift_query_parse_any(
                 check_r3(ist, &eb);
             }
         }
-
         let mut q = ptr::null_mut();
         eb = SiftErrBuf::zeroed();
         let st = crate::guard::run_ffi(&mut eb, || {
@@ -238,17 +197,11 @@ pub unsafe fn sift_query_parse_any(
         q
     }
 }
-
-/// Analyzes and normalizes a raw `SiftQuery` (`sift_query_analyze`).
-///
-/// # Safety
-/// `raw` and `a` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_analyze(
     raw: *const SiftQuery,
     a: *mut RsAnalyzer,
 ) -> *mut SiftQuery {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = read_bm25_limits();
         let mut q = ptr::null_mut();
@@ -277,11 +230,6 @@ pub unsafe extern "C" fn sift_query_analyze(
         q
     }
 }
-
-/// Applies per-field weights in place (`sift_query_weigh`).
-///
-/// # Safety
-/// `raw`, `names[..nf]`, and `weights[..nf]` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe extern "C" fn sift_query_weigh(
     raw: *mut SiftQuery,
@@ -291,19 +239,12 @@ pub(crate) unsafe extern "C" fn sift_query_weigh(
 ) -> *mut SiftQuery {
     let lim = read_bm25_limits();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides valid pointers.
     let st = unsafe { sift_rs_query_weigh(raw, nf, names, weights, &lim, is_utf8(), &mut eb) };
     check_bm25(st, &eb);
     raw
 }
-
-/// Deparses `q` to a `CurrentMemoryContext`-allocated string (`sift_query_deparse`).
-///
-/// # Safety
-/// `q` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut out = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
@@ -312,11 +253,6 @@ pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char 
         out
     }
 }
-
-/// Tests whether an analyzed leaf matches `term[..len]` (`sift_query_leaf_match`).
-///
-/// # Safety
-/// `leaf` and `term[..len]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_leaf_match(
     leaf: *const SiftQNode,
@@ -325,31 +261,18 @@ pub unsafe extern "C" fn sift_query_leaf_match(
 ) -> bool {
     let mut matched = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides valid pointers.
     let st = unsafe { sift_rs_query_leaf_match(leaf, term, len, is_utf8(), &mut matched, &mut eb) };
     check_bm25(st, &eb);
     matched
 }
-
-/// Computes shortest dead prefix length (`sift_query_leaf_dead_prefix`).
-///
-/// # Safety
-/// `leaf` and `term[..len]` must be valid.
 pub(crate) unsafe fn sift_query_leaf_dead_prefix(
     leaf: *const SiftQNode,
     term: *const c_char,
     len: c_int,
 ) -> c_int {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_query_leaf_dead_prefix(leaf, term, len, is_utf8()) }
 }
-
-/// Opens an analyzed document in `CurrentMemoryContext` (`sift_doc_open`).
-///
-/// # Safety
-/// `a` and `text[..len]` must be valid.
 pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int) -> *mut RsDoc {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = read_bm25_limits();
         let mut d = ptr::null_mut();
@@ -361,63 +284,34 @@ pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int)
         d
     }
 }
-
-/// Returns term frequency in `d` (`sift_doc_term_tf`).
-///
-/// # Safety
-/// `d` and `term[..len]` must be valid.
 pub(crate) unsafe extern "C" fn sift_doc_term_tf(
     d: *mut RsDoc,
     term: *const c_char,
     len: c_int,
 ) -> c_int {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_doc_term_tf(d, term, len, max_term_bytes()) }
 }
-
-/// Returns leaf max term frequency in `d` (`sift_doc_leaf_tf`).
-///
-/// # Safety
-/// `d` and `leaf` must be valid.
 pub(crate) unsafe extern "C" fn sift_doc_leaf_tf(d: *mut RsDoc, leaf: *const SiftQNode) -> c_int {
     let mut tf = 0;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides valid pointers.
     let st = unsafe { sift_rs_doc_leaf_tf(d, leaf, max_term_bytes(), &mut tf, &mut eb) };
     check_bm25(st, &eb);
     tf
 }
-
-/// Evaluates `n` against `d` (`sift_doc_match`).
-///
-/// # Safety
-/// `d` and `n` must be valid.
 pub(crate) unsafe extern "C" fn sift_doc_match(d: *mut RsDoc, n: *const SiftQNode) -> bool {
     let mut matched = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides valid pointers.
     let st = unsafe { sift_rs_doc_match(d, n, max_term_bytes(), &mut matched, &mut eb) };
     check_bm25(st, &eb);
     matched
 }
-
-/// Rechecks relaxed parts of `q` against `d` (`sift_doc_recheck`).
-///
-/// # Safety
-/// `q` and `d` must be valid.
 pub(crate) unsafe extern "C" fn sift_doc_recheck(q: *const SiftQuery, d: *mut RsDoc) -> bool {
     let mut matched = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides valid pointers.
     let st = unsafe { sift_rs_doc_recheck(q, d, max_term_bytes(), &mut matched, &mut eb) };
     check_bm25(st, &eb);
     matched
 }
-
-/// Evaluates `q` directly against raw `text[..len]` (`sift_query_match_doc`).
-///
-/// # Safety
-/// `q`, `a`, and `text[..len]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_match_doc(
     q: *const SiftQuery,
@@ -425,7 +319,6 @@ pub unsafe extern "C" fn sift_query_match_doc(
     text: *const c_char,
     len: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = read_bm25_limits();
         let mut matched = false;
@@ -438,11 +331,6 @@ pub unsafe extern "C" fn sift_query_match_doc(
         matched
     }
 }
-
-/// Opens `text[..len]` and rechecks `q` (`sift_query_recheck_doc`).
-///
-/// # Safety
-/// `q`, `a`, and `text[..len]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_recheck_doc(
     q: *const SiftQuery,
@@ -450,6 +338,5 @@ pub unsafe extern "C" fn sift_query_recheck_doc(
     text: *const c_char,
     len: c_int,
 ) -> bool {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_doc_recheck(q, sift_doc_open(a, text, len)) }
 }

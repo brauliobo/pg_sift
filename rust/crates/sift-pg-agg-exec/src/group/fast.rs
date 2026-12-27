@@ -1,45 +1,31 @@
-//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/group/fast.c` (429 LOC).
-//!
-//! Covers fixed-width inline key packing (`sift_pack_*`), batched byte keys
-//! (`sift_wide_batch_*`), composite dictionary-code caching (`sift_wide_dict_upsert`),
-//! and zero-copy string key batch upsert (`sift_str_batch_upsert`).
-
-use crate::vexpr::agg_kern::sift_aggk_hash_str_batch;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_pg_core::sys::simd::agg_kern::agg_hash_bytes;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_agg_group::pack::{inline_pack_get, inline_pack_key, inline_pack_plan};
-use sift_ht::hash::{hash_bytes, hash1};
-
+use crate::abi::agg::CSiftKeyDict;
 use crate::abi::vec::{CSiftAggSlot64, CSiftGranuleDict, CSiftSaltedHT, PG_MAX_ALLOC_SIZE};
 use crate::abi::vec::{CSiftStrView, SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_STRVIEW};
+use crate::abi::vec::{allocate, resize};
 use crate::c::sift_host_free;
+use crate::common::{vec_int_at, vec_is_valid};
+use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS};
 use crate::group::cmp::CSiftPackSpec;
 use crate::hash::table::{InsertKey, copy_key, ht_probe_insert, reserve_batch, upsert_lenpfx_lazy};
 use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::abi::agg::CSiftKeyDict;
-use crate::abi::vec::{allocate, resize};
-use crate::common::{vec_int_at, vec_is_valid};
+use crate::vexpr::agg_kern::sift_aggk_hash_str_batch;
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_agg_group::pack::{inline_pack_get, inline_pack_key, inline_pack_plan};
 use sift_host::SiftError;
-
-use crate::consts::SIFT_AGG_MAX_KEYS;
-use crate::consts::SIFT_PACK_MAX_KEYS;
+use sift_ht::hash::{hash_bytes, hash1};
+use sift_pg_core::sys::simd::agg_kern::agg_hash_bytes;
 const WIDE_DICT_KEYS: usize = 4;
 const WIDE_DICT_CAP: usize = 1024;
 const WIDE_DICT_PROBE: usize = 4;
-
 /// C-ABI mirror of `SiftInlineKey16` (`src/agg/planning.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftInlineKey16 {
     pub u64s: [u64; 2],
 }
-
 /// C-ABI mirror of `SiftWideBatch` (`src/agg/gen/gen.h`, size 64).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -53,7 +39,6 @@ pub struct CSiftWideBatch {
     pub cap_rows: u16,
     pub dcache: *mut CSiftWideDictCache,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct WideDictEnt {
@@ -63,8 +48,6 @@ struct WideDictEnt {
     slot: *mut CSiftAggSlot64,
     epoch: u32,
 }
-
-/// Opaque C-ABI cache for `SiftWideDictCache` (`src/agg/group/fast.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWideDictCache {
@@ -79,12 +62,10 @@ pub struct CSiftWideDictCache {
     dn: [u32; WIDE_DICT_KEYS],
     dbytes: [u32; WIDE_DICT_KEYS],
 }
-
 #[inline]
 fn null_key_hash() -> u64 {
     hash1(hash_bytes(&[]) ^ 1)
 }
-
 #[inline]
 fn grow_cap(cur: usize, need: usize) -> Option<usize> {
     if need > PG_MAX_ALLOC_SIZE {
@@ -100,7 +81,6 @@ fn grow_cap(cur: usize, need: usize) -> Option<usize> {
     }
     Some(cap)
 }
-
 #[cold]
 #[inline(never)]
 fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
@@ -113,7 +93,6 @@ fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError
     wb.cap = new_cap;
     Ok(())
 }
-
 #[inline(always)]
 fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     if need <= wb.cap {
@@ -121,7 +100,6 @@ fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     }
     batch_room_grow(wb, need)
 }
-
 #[derive(Copy, Clone)]
 struct WideKeyMeta {
     vtype: u32,
@@ -130,7 +108,6 @@ struct WideKeyMeta {
     data: *const u8,
     dict: *const CSiftGranuleDict,
 }
-
 impl WideKeyMeta {
     #[inline(always)]
     fn from_vec(kv: &CSiftVec) -> Self {
@@ -142,16 +119,12 @@ impl WideKeyMeta {
             dict: kv.dict.cast::<CSiftGranuleDict>(),
         }
     }
-
     #[inline(always)]
     unsafe fn is_valid(&self, r: usize) -> bool {
-        // SAFETY: `self.valid` covers word `r >> 6` when `!self.all_valid`.
         self.all_valid || ((unsafe { *self.valid.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
-
     #[inline(always)]
     unsafe fn int_at(&self, r: usize) -> i64 {
-        // SAFETY: `self.data` holds lanes matching `self.vtype` covering `r`.
         unsafe {
             match self.vtype {
                 SVEC_I32 => i64::from(*self.data.cast::<i32>().add(r)),
@@ -161,18 +134,12 @@ impl WideKeyMeta {
         }
     }
 }
-
-/// Plans fixed-width inline key packing (`sift_pack_plan`).
-///
-/// # Safety
-/// `width` and `sign` must cover `nk` elements (when `nk > 0`), and `ps` must be writable.
 pub unsafe fn sift_pack_plan(
     width: *const u8,
     sign: *const bool,
     nk: c_int,
     ps: *mut CSiftPackSpec,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut spec = CSiftPackSpec {
             nk,
@@ -196,18 +163,12 @@ pub unsafe fn sift_pack_plan(
         ok
     }
 }
-
-/// Packs one tuple of integer keys into a 16-byte inline key (`sift_pack_key`).
-///
-/// # Safety
-/// `ps`, `x` (`ps.nk` entries), and `k` must be valid pointers.
 pub unsafe fn sift_pack_key(
     ps: *const CSiftPackSpec,
     x: *const i64,
     nulls: u64,
     k: &mut CSiftInlineKey16,
 ) -> u64 {
-    // SAFETY: `ps`, `x[..ps.nk]`, and `k` are valid per caller contract.
     let (spec, vals) = unsafe {
         let spec = &*ps;
         (spec, slice::from_raw_parts(x, spec.nk as usize))
@@ -217,11 +178,6 @@ pub unsafe fn sift_pack_key(
     *k = CSiftInlineKey16 { u64s };
     h
 }
-
-/// Batch-packs rows `sel[0..n]` into hashes and inline keys (`sift_pack_batch`).
-///
-/// # Safety
-/// `ps`, `kv`, `sel`, `hash`, and `keys` must cover their respective lengths.
 pub unsafe extern "C" fn sift_pack_batch(
     ps: *const CSiftPackSpec,
     kv: *const *mut CSiftVec,
@@ -231,7 +187,6 @@ pub unsafe extern "C" fn sift_pack_batch(
     keys: *mut CSiftInlineKey16,
 ) {
     let n_u = usize::from(n);
-    // SAFETY: caller guarantees all arrays cover `nk` / `n`.
     let (spec, kvs, sel_s, hash_s, keys_s) = unsafe {
         let spec = &*ps;
         let nk = spec.nk as usize;
@@ -249,7 +204,6 @@ pub unsafe extern "C" fn sift_pack_batch(
         let mut nulls = 0u64;
         let r = usize::from(sel_s[k]);
         for (i, xi) in x.iter_mut().enumerate().take(nk) {
-            // SAFETY: `kvs[i]` is a valid `CSiftVec *` covering row `r`.
             let (valid, val) = unsafe {
                 let v = &*kvs[i];
                 let valid = vec_is_valid(v, r);
@@ -263,11 +217,6 @@ pub unsafe extern "C" fn sift_pack_batch(
         hash_s[k] = h;
     }
 }
-
-/// Extracts key `i` from a packed inline key (`sift_pack_get`).
-///
-/// # Safety
-/// `ps`, `k`, and `x` must be valid pointers.
 pub unsafe fn sift_pack_get(
     ps: *const CSiftPackSpec,
     k: *const CSiftInlineKey16,
@@ -275,7 +224,6 @@ pub unsafe fn sift_pack_get(
     x: *mut i64,
 ) -> bool {
     let idx = i as usize;
-    // SAFETY: `ps` and `k` are valid.
     let (spec, key) = unsafe { (&*ps, &*k) };
     let Some(val) = inline_pack_get(
         spec.width[idx],
@@ -286,22 +234,15 @@ pub unsafe fn sift_pack_get(
     ) else {
         return false;
     };
-    // SAFETY: `x` is writable.
     unsafe { *x = val };
     true
 }
-
-/// Initializes a `SiftWideBatch` via safe PG host allocations (`sift_rs_wide_batch_init`).
-///
-/// # Safety
-/// `wb` must be writable; `cx` and `err` must be valid or null.
 pub(crate) unsafe fn wide_batch_init(
     wb: *mut CSiftWideBatch,
     cx: *mut HostMemCtx,
     rows: u16,
 ) -> Result<(), SiftError> {
     let r = usize::from(rows);
-    // SAFETY: allocates buffers inside `cx` with `SIFT_HOST_TRY` and initializes `wb`.
     unsafe {
         let alloc = |len: usize| allocate(cx, len.max(1), 8, false);
         let buf = alloc(4096)?.cast();
@@ -322,13 +263,7 @@ pub(crate) unsafe fn wide_batch_init(
     }
     Ok(())
 }
-
-/// Frees a `SiftWideBatch` (`sift_wide_batch_free`).
-///
-/// # Safety
-/// `wb` must have been initialized by `sift_wide_batch_init`.
 pub unsafe extern "C" fn sift_wide_batch_free(wb: *mut CSiftWideBatch) {
-    // SAFETY: `wb` is valid.
     let b = unsafe { &mut *wb };
     let ptrs: [*mut core::ffi::c_void; 6] = [
         b.buf.cast(),
@@ -340,19 +275,16 @@ pub unsafe extern "C" fn sift_wide_batch_free(wb: *mut CSiftWideBatch) {
     ];
     for p in ptrs {
         if !p.is_null() {
-            // SAFETY: all non-null fields are PG allocations owned by `wb`.
             unsafe { sift_host_free(p) };
         }
     }
 }
-
 fn append_dict32_code(
     b: &mut CSiftWideBatch,
     at: &mut usize,
     kv: &CSiftVec,
     code: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: `kv.dict` is a valid `CSiftGranuleDict`.
     let (src, slen) = unsafe {
         let d = &*kv.dict.cast::<CSiftGranuleDict>();
         let off0 = *d.off.add(code) as usize;
@@ -362,10 +294,8 @@ fn append_dict32_code(
         )
     };
     let (mut buf, mut cap) = (b.buf, b.cap);
-    // SAFETY: appends length-prefixed dict string into `b.buf`.
     unsafe { write_len_bytes(b, &mut buf, &mut cap, at, src, slen) }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn upsert_strview_pass(
     ht: *mut CSiftSaltedHT,
@@ -377,7 +307,6 @@ unsafe fn upsert_strview_pass(
     n_usize: usize,
     null_hash: Option<u64>,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for k in 0..n_usize {
             let r = usize::from(*sel.add(k));
@@ -409,7 +338,6 @@ unsafe fn upsert_strview_pass(
         Ok(())
     }
 }
-
 #[inline(always)]
 unsafe fn ensure_cached_room(
     b: &mut CSiftWideBatch,
@@ -424,7 +352,6 @@ unsafe fn ensure_cached_room(
     }
     Ok(())
 }
-
 #[inline(always)]
 unsafe fn write_len_bytes(
     b: &mut CSiftWideBatch,
@@ -435,9 +362,7 @@ unsafe fn write_len_bytes(
     slen: u32,
 ) -> Result<(), SiftError> {
     let need = *at + 4 + slen as usize;
-    // SAFETY: ensures `*buf` has room for `need` bytes.
     unsafe { ensure_cached_room(b, buf, cap, need) }?;
-    // SAFETY: `*buf` has room for `need` bytes and `src` has `slen` bytes.
     unsafe {
         ptr::write_unaligned((*buf).add(*at).cast::<u32>(), slen);
         if slen > 0 {
@@ -447,7 +372,6 @@ unsafe fn write_len_bytes(
     *at = need;
     Ok(())
 }
-
 #[inline(always)]
 unsafe fn append_meta_key(
     b: &mut CSiftWideBatch,
@@ -457,7 +381,6 @@ unsafe fn append_meta_key(
     m: &WideKeyMeta,
     r: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.vtype == SVEC_DICT32 {
             let (src, slen) = {
@@ -480,11 +403,6 @@ unsafe fn append_meta_key(
         Ok(())
     }
 }
-
-/// Builds wide byte keys and hashes for rows `sel[0..n]` (`sift_rs_wide_batch_build`).
-///
-/// # Safety
-/// All pointers must be valid for their respective counts.
 pub unsafe fn sift_rs_wide_batch_build(
     wb: *mut CSiftWideBatch,
     kidx: *const c_int,
@@ -504,19 +422,16 @@ pub(crate) unsafe fn wide_batch_build(
     sel: *const u16,
     n: u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = &mut *wb;
         if n > b.cap_rows {
             let nr = usize::from(n);
-
             b.off = resize(b.off.cast(), nr * size_of::<u32>())?.cast();
             b.len = resize(b.len.cast(), nr * size_of::<u32>())?.cast();
             b.nulls = resize(b.nulls.cast(), nr * size_of::<u64>())?.cast();
             b.hash = resize(b.hash.cast(), nr * size_of::<u64>())?.cast();
             b.cap_rows = n;
         }
-
         let mut at = 0usize;
         let n_usize = usize::from(n);
         let nk_usize = nk as usize;
@@ -583,11 +498,6 @@ pub(crate) unsafe fn wide_batch_build(
         Ok(())
     }
 }
-
-/// Upserts a `SiftWideBatch` into a wide `SiftSaltedHT` (`sift_rs_wide_batch_upsert`).
-///
-/// # Safety
-/// `ht`, `wb`, `slots` (`n` entries), and `err` must be valid pointers.
 pub unsafe fn sift_rs_wide_batch_upsert(
     ht: *mut CSiftSaltedHT,
     wb: *const CSiftWideBatch,
@@ -603,7 +513,6 @@ pub(crate) unsafe fn wide_batch_upsert(
     n: u16,
     slots: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         reserve_batch(&mut *ht, u32::from(n))?;
         let b = &*wb;
@@ -633,11 +542,6 @@ pub(crate) unsafe fn wide_batch_upsert(
         Ok(())
     }
 }
-
-/// Composite key upsert with dictionary-code fast cache (`sift_rs_wide_dict_upsert`).
-///
-/// # Safety
-/// All pointers must be valid for their respective counts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_wide_dict_upsert(
     wb: *mut CSiftWideBatch,
@@ -685,7 +589,6 @@ pub(crate) unsafe fn wide_dict_upsert(
     slots: *mut *mut CSiftAggSlot64,
     handled_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *handled_out = false;
         if nk < 2 || (nk as usize) > WIDE_DICT_KEYS {
@@ -759,7 +662,6 @@ pub(crate) unsafe fn wide_dict_upsert(
                 }
             }
         }
-
         for k in 0..usize::from(n) {
             let r = usize::from(*sel.add(k));
             let mut vals = [0u64; WIDE_DICT_KEYS];
@@ -788,7 +690,6 @@ pub(crate) unsafe fn wide_dict_upsert(
                 if e.nulls == nulls && e.k == vals {
                     *slots.add(k) = e.slot;
                     *hash.add(k) = e.hash;
-
                     cached = true;
                     break;
                 }
@@ -806,16 +707,13 @@ pub(crate) unsafe fn wide_dict_upsert(
                     append_dict32_code(b, &mut at, kv, val_i as usize)?;
                 } else {
                     batch_room(b, at + 8)?;
-
                     ptr::copy_nonoverlapping(val_i.to_ne_bytes().as_ptr(), b.buf.add(at), 8);
-
                     at += 8;
                 }
             }
             let gh = hash1(hash_bytes(slice::from_raw_parts(b.buf, at)) ^ nulls);
             let mut found = false;
             let mut slot = ptr::null_mut();
-
             ht_probe_insert(
                 &mut *ht,
                 gh,
@@ -832,7 +730,6 @@ pub(crate) unsafe fn wide_dict_upsert(
                 slot,
                 epoch: dc.epoch,
             };
-
             *slots.add(k) = slot;
             *hash.add(k) = gh;
         }
@@ -840,11 +737,6 @@ pub(crate) unsafe fn wide_dict_upsert(
         Ok(())
     }
 }
-
-/// Zero-copy string key batch upsert (`sift_rs_str_batch_upsert`).
-///
-/// # Safety
-/// `ht`, `kv`, `sel`, `hash`, `slots`, and `err` must be valid pointers.
 pub(crate) unsafe fn str_batch_upsert(
     ht: *mut CSiftSaltedHT,
     kv: *const CSiftVec,
@@ -853,7 +745,6 @@ pub(crate) unsafe fn str_batch_upsert(
     hash: *mut u64,
     slots: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v_ref = &*kv;
         let views = v_ref.data.cast::<CSiftStrView>();
@@ -867,7 +758,6 @@ pub(crate) unsafe fn str_batch_upsert(
         let nh = null_key_hash();
         let n_usize = usize::from(n);
         upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, Some(nh))?;
-        // Re-resolve slot pointers if the table grew mid-batch.
         if (*ht).gen_id != gen0 {
             return upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, None);
         }

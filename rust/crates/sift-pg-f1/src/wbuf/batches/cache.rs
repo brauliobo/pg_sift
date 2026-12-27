@@ -1,11 +1,6 @@
 use super::*;
 use crate::common::host_out;
 use sift_abi::ffi::CRelFileLocator;
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_batches`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_cwbuf_batches(
     index: *mut sift_abi::HostRel,
@@ -17,7 +12,6 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches(
     out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
     let mut kr = KeyRead::default();
-    // SAFETY: caller provides valid pointers.
     let b = unsafe {
         batches_read(
             index,
@@ -34,21 +28,13 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches(
     *out = b;
     Ok(())
 }
-
-/// MemoryContextCallback invoked when a scan context holding a shared `BatchSet` ends.
-///
-/// # Safety
-/// `arg` must be a valid `BatchSetC*`.
 pub unsafe extern "C" fn set_release_cb(arg: *mut c_void) {
-    // SAFETY: `arg` is a valid `BatchSetC*`.
     let s = unsafe { &mut *(arg as *mut BatchSetC) };
     s.refs -= 1;
     if s.refs == 0 && !s.kept {
-        // SAFETY: deletes context owning `s`.
         unsafe { sift_r3_mcxt_delete(s.cx) };
     }
 }
-
 unsafe fn set_drop(s: *mut BatchSetC) {
     BCACHE.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -58,7 +44,6 @@ unsafe fn set_drop(s: *mut BatchSetC) {
             }
         }
     });
-    // SAFETY: `s` is valid.
     unsafe {
         (*s).kept = false;
         if (*s).refs == 0 {
@@ -66,9 +51,7 @@ unsafe fn set_drop(s: *mut BatchSetC) {
         }
     }
 }
-
 fn set_victim() -> *mut BatchSetC {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         BCACHE.with(|cell| {
             let c = cell.borrow();
@@ -85,51 +68,40 @@ fn set_victim() -> *mut BatchSetC {
         })
     }
 }
-
-/// Cache callback: oldest unreferenced `BatchSet` tick.
 #[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_oldest")]
 pub extern "C" fn sets_cache_oldest(_ctx: *mut c_void) -> u64 {
     let s = set_victim();
     if s.is_null() {
         u64::MAX
     } else {
-        // SAFETY: `s` is non-null.
         unsafe { (*s).used }
     }
 }
-
-/// Cache callback: evict oldest unreferenced `BatchSet`.
 #[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_evict")]
 pub extern "C" fn sets_cache_evict(_ctx: *mut c_void) -> bool {
     let s = set_victim();
     if s.is_null() {
         return false;
     }
-    // SAFETY: `s` is valid and unreferenced.
     unsafe { set_drop(s) };
     true
 }
-
 pub(crate) fn ensure_wbuf_cache_cxt(
     name: &'static core::ffi::CStr,
     register: unsafe extern "C" fn(),
 ) -> Result<*mut HostMemCtx, SiftError> {
-    // SAFETY: creates PG cache context via `SIFT_HOST_TRY`.
     let cxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
         cache_create_context_try(name.as_ptr(), output, err)
     })?;
-    // SAFETY: registers cache eviction callbacks.
     unsafe { register() };
     Ok(cxt)
 }
-
 unsafe fn set_new(
     index: *mut sift_abi::HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     dirver: u32,
 ) -> Result<*mut BatchSetC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let need_init = BCACHE.with(|c| c.borrow().sets_cxt.is_null());
         if need_init {
@@ -153,7 +125,6 @@ unsafe fn set_new(
             c.serial += 1;
             c.serial
         });
-
         let sr = &mut *s;
         sr.cx = cx;
         sr.schema = schema;
@@ -170,11 +141,9 @@ unsafe fn set_new(
             };
             sr.stamp[l].cx = cx;
         }
-
         Ok(s)
     }
 }
-
 unsafe fn stamp_new_dead(
     index: *mut sift_abi::HostRel,
     page: *mut u8,
@@ -182,7 +151,6 @@ unsafe fn stamp_new_dead(
     sl: &StampListC,
     dk: &mut Vec<u64>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = wbuf_page_dead_list_impl(
             index,
@@ -199,7 +167,6 @@ unsafe fn stamp_new_dead(
         }
         let mut pos = vec![0u32; (n as usize).max(1)];
         let mut key = vec![0u64; (n as usize).max(1)];
-
         let _ = wbuf_page_dead_list_impl(
             index,
             sl.hs,
@@ -210,7 +177,6 @@ unsafe fn stamp_new_dead(
             key.as_mut_ptr(),
             n,
         )?;
-
         let mut old = 0u32;
         for i in 0..(n as usize) {
             if old < st.dead {
@@ -237,9 +203,7 @@ unsafe fn stamp_new_dead(
         Ok(true)
     }
 }
-
 unsafe fn set_settle(s: &mut BatchSetC, index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut dk = Vec::<u64>::new();
         let mut page = vec![0u8; BLCKSZ];
@@ -307,16 +271,13 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut sift_abi::HostRel) -> Result
         Ok(true)
     }
 }
-
 unsafe fn set_kept_for(index: *mut sift_abi::HostRel, entry: &SiftSegEntryC) -> *mut BatchSetC {
     let mut loc = CRelFileLocator::default();
-    // SAFETY: reads `index->rd_locator`.
     unsafe { rel_locator(index.cast(), &mut loc) };
     BCACHE.with(|cell| {
         let c = cell.borrow();
         for &s in &c.sets {
             if !s.is_null() {
-                // SAFETY: `s` is valid.
                 let sr = unsafe { &*s };
                 if sr.rel == loc.rel_number && sr.db == loc.db_oid && sr.seg_gen == entry.r#gen {
                     return s;
@@ -326,13 +287,7 @@ unsafe fn set_kept_for(index: *mut sift_abi::HostRel, entry: &SiftSegEntryC) -> 
         ptr::null_mut()
     })
 }
-
-/// Direct C-ABI export of `sift_cwbuf_batches_forget`.
-///
-/// # Safety
-/// `index` must be a valid PostgreSQL `Relation`.
 pub unsafe fn sift_cwbuf_batches_forget(index: *mut sift_abi::HostRel) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
@@ -353,7 +308,6 @@ pub unsafe fn sift_cwbuf_batches_forget(index: *mut sift_abi::HostRel) {
         }
     }
 }
-
 unsafe fn set_refresh(
     s: &mut BatchSetC,
     r: &mut SiftCWbufReaderC,
@@ -362,7 +316,6 @@ unsafe fn set_refresh(
     schema: *const SiftColSchema,
     dirver: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.schema != schema {
             for i in 0..(s.n as usize) {
@@ -393,7 +346,6 @@ unsafe fn set_refresh(
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn cwbuf_batches_shared_impl(
     index: *mut sift_abi::HostRel,
@@ -405,7 +357,6 @@ unsafe fn cwbuf_batches_shared_impl(
     tok: *mut SiftCWbufTokenC,
     stamp: *mut u32,
 ) -> Result<*mut *mut SiftColBatchC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let tmp =
@@ -450,17 +401,14 @@ unsafe fn cwbuf_batches_shared_impl(
             }
             Ok(s)
         })();
-
         sift_r3_mcxt_switch(old);
         sift_r3_mcxt_delete(tmp);
-
         let s = res?;
         let st = sift_host_mcxt_register_cb(mcxt, set_release_cb, s.cast(), &mut eb);
         if !st.is_ok() {
             if !(*s).kept && (*s).refs == 0 {
                 sift_cache_delete_context((*s).cx);
             }
-
             return Err(err_from_buf(st, &eb));
         }
         let sr = &mut *s;
@@ -499,7 +447,6 @@ unsafe fn cwbuf_batches_shared_impl(
                 sr.kept = false;
             }
         }
-        // Update testing stats
         let mut total_rows: i64 = 0;
         for i in 0..(sr.n as usize) {
             total_rows += i64::from((**sr.b.add(i)).nrows);
@@ -515,7 +462,6 @@ unsafe fn cwbuf_batches_shared_impl(
                 batches: i64::from(sr.n),
             };
         });
-
         sr.used = crate::host::sift_cache_tick();
         if !stamp.is_null() {
             *stamp = set_stamp(sr);
@@ -536,11 +482,6 @@ unsafe fn cwbuf_batches_shared_impl(
         Ok(out)
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_batches_shared`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
@@ -554,7 +495,6 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
     stamp: *mut u32,
     out: *mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b =
             cwbuf_batches_shared_impl(index, &*entry, schema, dirver, mcxt, &mut *n, tok, stamp)?;
@@ -562,11 +502,6 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_batches_keys`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
     index: *mut sift_abi::HostRel,
@@ -581,13 +516,11 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
     partial: &mut bool,
     out: *mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *partial = false;
         let eref = &*entry;
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
-
         let mut read_whole = keys.is_null()
             || u16::from(eref.format) < SIFT_COL_FORMAT_WBUFKEY as u16
             || !set_kept_for(index, eref).is_null()
@@ -597,7 +530,6 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
                     w.seg_gen == eref.r#gen && w.rel == loc.rel_number && w.db == loc.db_oid
                 })
             });
-
         if !read_whole {
             let found_kr = BCACHE.with(|cell| {
                 let c = cell.borrow();
@@ -616,26 +548,21 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
                 let old = sift_r3_mcxt_switch(tmp);
                 let plan_res = (|| -> Result<bool, SiftError> {
                     let r = wbuf_open_impl(index, eref, schema, tmp)?;
-
                     wbuf_reader_keys(r, keys);
                     wbuf_keys_plan_impl(&mut *r)?;
                     Ok((*r).read_recs * 2 > (*r).page_recs)
                 })();
-
                 sift_r3_mcxt_switch(old);
                 sift_r3_mcxt_delete(tmp);
-
                 read_whole = plan_res?;
             }
         }
-
         if read_whole {
             let b =
                 cwbuf_batches_shared_impl(index, eref, schema, dirver, mcxt, &mut *n, tok, stamp)?;
             *out = b;
             return Ok(());
         }
-
         *partial = true;
         let mut kr = KeyRead::default();
         let b = batches_read(

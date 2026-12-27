@@ -1,6 +1,5 @@
-//! Format 1 segment verification leaf helpers (set, run, hll, point checks).
-
 use crate::common::host_out;
+pub(super) use crate::consts::{SIFT_COLC_KINDS, SIFT_COLC_TAGS};
 use crate::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
 use crate::seg::dict::cseg_dict_impl;
 use crate::seg::points::{sift_rs_cseg_point_has, sift_rs_cseg_point_is_tid};
@@ -10,23 +9,18 @@ use crate::seg::sets_exports::{sift_rs_cseg_hll, sift_rs_cseg_run_blob};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
 use crate::table::col::runs::{SiftCPaggColC, SiftCRunC, sift_crun_matches, sift_crun_total};
+pub(super) use crate::table::col::setsum::SIFT_CSET_BLOOM;
 use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
 use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_core::sys::hll::sift_hll_build_buf;
-
-pub(super) use crate::consts::{SIFT_COLC_KINDS, SIFT_COLC_TAGS};
-pub(super) use crate::table::col::setsum::SIFT_CSET_BLOOM;
 pub(super) const VERIFY_DUP_SCAN: u32 = 16;
-
 #[inline]
 pub(super) unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
-    // SAFETY: `bits.add` is valid and within bounds per caller contract.
     !bits.is_null() && unsafe { (*bits.add((i / 64) as usize) >> (i % 64)) & 1 } != 0
 }
-
 pub(super) fn zone_equal(def: &SiftColDef, a: &SiftCZoneC, b: &SiftCZoneC) -> bool {
     let fl = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
     if a.nvals != b.nvals
@@ -50,14 +44,12 @@ pub(super) fn zone_equal(def: &SiftColDef, a: &SiftCZoneC, b: &SiftCZoneC) -> bo
     }
     def.store != SIFT_COLS_STR || a.set == b.set
 }
-
 pub(super) unsafe fn verify_set(
     seg: *mut SiftColSegmentC,
     c: c_int,
     u: u32,
     col: &SiftCPaggColC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut len = 0u32;
         let blob = cseg_set_impl(seg, c, u, &mut len)?;
@@ -85,7 +77,6 @@ pub(super) unsafe fn verify_set(
         Ok(())
     }
 }
-
 pub(super) unsafe fn verify_run(
     seg: *mut SiftColSegmentC,
     c: c_int,
@@ -93,10 +84,8 @@ pub(super) unsafe fn verify_run(
     col: &SiftCPaggColC,
     keys: *const u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut r = SiftCRunC::default();
-        let mut at = 0u64;
+        let (mut r, mut at) = (SiftCRunC::default(), 0u64);
         if !cseg_run_impl(seg, c, u, &mut r, &mut at)? {
             return Ok(());
         }
@@ -117,14 +106,12 @@ pub(super) unsafe fn verify_run(
         Ok(())
     }
 }
-
 pub(super) unsafe fn verify_hll(
     seg: *mut SiftColSegmentC,
     c: c_int,
     u: u32,
     col: &SiftCPaggColC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut len = 0u32;
         let blob: *const u8 = sift_pg_base::guard::result_out(ptr::null(), |output| {
@@ -156,7 +143,6 @@ pub(super) unsafe fn verify_hll(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn verify_point_entry(
     seg: *mut SiftColSegmentC,
@@ -166,9 +152,7 @@ fn verify_point_entry(
     u: u32,
     listed: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut dense = false;
-    let mut has = false;
-    // SAFETY: verifies point directory contains `(key, row)`.
+    let (mut dense, mut has) = (false, false);
     unsafe { sift_rs_cseg_point_has(seg, c, key, row, &mut dense, &mut has) }?;
     if !has {
         return Err(seg_corrupt(format!(
@@ -180,7 +164,6 @@ fn verify_point_entry(
     }
     Ok(())
 }
-
 pub(super) unsafe fn verify_point(
     seg: *mut SiftColSegmentC,
     c: c_int,
@@ -190,7 +173,6 @@ pub(super) unsafe fn verify_point(
     keys: *const u64,
     listed: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pcnt = host_out(0u32, |output, err| {
             sift_rs_cseg_point_count(seg, c, output, err)
@@ -217,7 +199,6 @@ pub(super) unsafe fn verify_point(
         })?;
         if is_tid {
             let mut ok = false;
-
             sift_rs_cseg_point_check_tids(
                 seg, c, col.key, col.nulls, keys, col.n, listed, &mut ok,
             )?;
@@ -281,8 +262,7 @@ pub(super) unsafe fn verify_point(
                 continue;
             }
             let key = *col.key.add(i as usize);
-            let mut dense = false;
-            let mut has = false;
+            let (mut dense, mut has) = (false, false);
             sift_rs_cseg_point_has(seg, c, key, base + i, &mut dense, &mut has)?;
             if !has {
                 return Err(seg_corrupt(format!(

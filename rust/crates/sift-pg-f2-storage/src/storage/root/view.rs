@@ -1,19 +1,4 @@
-//! Direct C-ABI entrypoints replacing `src/col/f2/view.c`.
-
-use crate::f2::storage::granule::core::sift_exc_reader_close;
-use crate::f2::storage::granule::vec::layout::sift_vec_cursor_close;
-use crate::host::sift_col_numeric_exception;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::col::{
-    SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_JSONB,
-    SIFT_COLT_NUMERIC, SIFT_COLTAG_ARRAY, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
-};
-use sift_abi::format::SIFT_GRANULE_ROWS;
-
+use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
 use crate::f2::storage::abi::granule::{
     CChunkRef, CExcReader, CGranuleDict, COLUMN_PADDING_BYTES, SIFT_CHUNK_ALL_VALID,
     SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
@@ -22,17 +7,24 @@ use crate::f2::storage::abi::granule_gp::{
     CGranVecCursor, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
 };
 use crate::f2::storage::abi::structs::{CColView, CSiftRowBuf};
+use crate::f2::storage::granule::core::sift_exc_reader_close;
+use crate::f2::storage::granule::vec::layout::sift_vec_cursor_close;
 use crate::f2::storage::meta::rel_view::{
     scatter, sift_f2rs_collect_exc_rows, sift_f2rs_expand_keyp_mask,
 };
-
-use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
-
+use crate::host::sift_col_numeric_exception;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_JSONB,
+    SIFT_COLT_NUMERIC, SIFT_COLTAG_ARRAY, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
+};
+use sift_abi::format::SIFT_GRANULE_ROWS;
 static SIFT_ALL_VALID_ZEROES: [bool; SIFT_GRANULE_ROWS] = [false; SIFT_GRANULE_ROWS];
 static SIFT_ZERO_TAGS: [u8; SIFT_GRANULE_ROWS] = [0u8; SIFT_GRANULE_ROWS];
-
 use crate::f2::storage::abi::granule::CStrCell;
-
 /// C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -52,16 +44,12 @@ pub struct CSiftColDefView {
     pub _pad1: [u8; 5],
     pub name: *const c_char,
 }
-
 #[cfg(feature = "testing")]
 use sift_pg_agg_exec::abi::par::CSiftExecDictStats;
-
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_exec_dict_stats: CSiftExecDictStats;
-
     fn sift_cfstr_memo_active() -> *const c_void;
-
     fn sift_f2d_arena_try_call(
         a: *mut c_void,
         err: *mut c_void,
@@ -70,7 +58,6 @@ unsafe extern "C" {
     ) -> bool;
     fn sift_f2d_view_fail_numeric_exc();
 }
-
 #[inline]
 unsafe fn sift_granule_chunk_len(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -78,7 +65,6 @@ unsafe fn sift_granule_chunk_len(
 ) -> c_int {
     unsafe { crate::host::sift_granule_chunk_len(v, c) }
 }
-
 #[inline]
 unsafe fn sift_granule_exc_payload_in(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -89,7 +75,6 @@ unsafe fn sift_granule_exc_payload_in(
 ) -> *const c_char {
     unsafe { crate::host::sift_granule_exc_payload_in(v, c, r, er.cast(), len_out) }
 }
-
 #[inline]
 unsafe fn sift_granule_str_codes_cap(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -101,7 +86,6 @@ unsafe fn sift_granule_str_codes_cap(
 ) -> bool {
     unsafe { crate::host::sift_granule_str_codes_cap(v, c, dc, cap, nl, d.cast()) }
 }
-
 #[inline]
 unsafe fn sift_granule_strs(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -110,7 +94,6 @@ unsafe fn sift_granule_strs(
 ) {
     unsafe { crate::host::sift_granule_strs(v, c, sc.cast()) };
 }
-
 #[inline]
 unsafe fn sift_granule_point_str_codes(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -123,7 +106,6 @@ unsafe fn sift_granule_point_str_codes(
 ) -> bool {
     unsafe { crate::host::sift_granule_point_str_codes(v, c, rows, nrows, sc, sn, d.cast()) }
 }
-
 #[inline]
 unsafe extern "C" fn sift_granule_point_ints(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -135,7 +117,6 @@ unsafe extern "C" fn sift_granule_point_ints(
 ) {
     unsafe { crate::host::sift_granule_point_ints(v, c, rows, nrows, sv, sn) };
 }
-
 #[inline]
 unsafe extern "C" fn sift_granule_point_f8(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -147,7 +128,6 @@ unsafe extern "C" fn sift_granule_point_f8(
 ) {
     unsafe { crate::host::sift_granule_point_f8(v, c, rows, nrows, sv, sn) };
 }
-
 #[inline]
 unsafe fn sift_granule_point_strs(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -158,7 +138,6 @@ unsafe fn sift_granule_point_strs(
 ) {
     unsafe { crate::host::sift_granule_point_strs(v, c, rows, nrows, sv.cast()) };
 }
-
 #[inline]
 unsafe fn sift_granule_ints(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -168,7 +147,6 @@ unsafe fn sift_granule_ints(
 ) {
     unsafe { crate::host::sift_granule_ints(v, c, iv, nl) };
 }
-
 #[inline]
 unsafe fn sift_granule_f8(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -178,7 +156,6 @@ unsafe fn sift_granule_f8(
 ) {
     unsafe { crate::host::sift_granule_f8(v, c, fv, nl) };
 }
-
 #[inline]
 unsafe fn sift_granule_tags(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -187,7 +164,6 @@ unsafe fn sift_granule_tags(
 ) -> c_int {
     unsafe { crate::host::sift_granule_tags(v, c, tg) }
 }
-
 #[inline]
 unsafe fn sift_cfstr_memo_strs_in(
     memo: *const c_void,
@@ -199,12 +175,10 @@ unsafe fn sift_cfstr_memo_strs_in(
 ) -> bool {
     unsafe { crate::host::sift_cfstr_memo_strs_in(memo, v, c, rows, nrows, sc.cast()) }
 }
-
 #[inline]
 unsafe fn sift_vec_cursor_open_key_present(v: *const c_void, c: c_int, cur: *mut CGranVecCursor) {
     unsafe { crate::host::sift_vec_cursor_open_key_present(v, c, cur.cast()) };
 }
-
 #[inline]
 unsafe fn sift_vec_cursor_key_present(
     cur: *mut CGranVecCursor,
@@ -214,21 +188,16 @@ unsafe fn sift_vec_cursor_key_present(
 ) -> c_int {
     unsafe { crate::host::sift_vec_cursor_key_present(cur.cast(), off, cnt, mask) }
 }
-
 use sift_pg_core::sys::runtime::arena::{sift_alloc, sift_alloc0, sift_free};
-
 #[inline]
 fn cc_cap32(n: c_int) -> usize {
     let u = n.max(0) as usize;
     u.div_ceil(32) * 32 + COLUMN_PADDING_BYTES / 4
 }
-
 #[inline]
 fn col_def_has_path(d: &CSiftColDefView) -> bool {
-    // SAFETY: `d.path` is null or a valid NUL-terminated C string.
     !d.path.is_null() && unsafe { *d.path != 0 }
 }
-
 #[inline]
 fn cell_kind_of(store: u8) -> u32 {
     if store == SIFT_COLS_INT {
@@ -239,18 +208,12 @@ fn cell_kind_of(store: u8) -> u32 {
         SIFT_CELL_F8
     }
 }
-
-/// Decodes exception payloads for a column view (`sift_f2_decode_payloads`).
-///
-/// # Safety
-/// `v` and `cv` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_payloads(
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     cv: *mut CColView,
 ) {
-    // SAFETY: zero live `Drop` locals; uses arena-safe `sift_alloc`/`sift_alloc0`/`sift_free`.
     unsafe {
         let n = sift_granule_chunk_len(v, c);
         let rows = if n > 0 {
@@ -283,7 +246,6 @@ pub unsafe extern "C" fn sift_f2_decode_payloads(
         (*cv).xplen = xl.cast_const();
     }
 }
-
 unsafe fn strs_view(
     memo: *const c_void,
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -293,13 +255,11 @@ unsafe fn strs_view(
     codes: bool,
     cv: &mut CColView,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n.max(0) as usize;
         if codes {
             let cap = cc_cap32(n);
             let dc_bytes = (cap * size_of::<u32>()).max(nu * size_of::<u32>() + SIFT_VEC_PAD);
-
             let dc = sift_alloc(dc_bytes).cast::<u32>();
             let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
             if sift_granule_str_codes_cap(v, c, dc, cap as u32, nl, d) {
@@ -333,7 +293,6 @@ unsafe fn strs_view(
         }
     }
 }
-
 unsafe fn sparse_codes(
     v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
@@ -345,7 +304,6 @@ unsafe fn sparse_codes(
 ) -> bool {
     let nu = n.max(0) as usize;
     let nru = nrows.max(0) as usize;
-    // SAFETY: arena-safe allocations; zero live `Drop` locals.
     unsafe {
         let sc = sift_alloc(nru * size_of::<u32>()).cast::<u32>();
         let dc = sift_alloc0(nu * size_of::<u32>() + SIFT_VEC_PAD).cast::<u32>();
@@ -359,7 +317,6 @@ unsafe fn sparse_codes(
         true
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 unsafe fn sparse_scalar_view<T: Copy>(
@@ -381,7 +338,6 @@ unsafe fn sparse_scalar_view<T: Copy>(
     let nu = n.max(0) as usize;
     let nru = nrows.max(0) as usize;
     let mut sv_stack = [MaybeUninit::<T>::uninit(); SIFT_VEC_LEN];
-    // SAFETY: arena-safe allocation + point decode + scatter; zero live `Drop` locals.
     unsafe {
         let sv = if nru <= SIFT_VEC_LEN {
             sv_stack.as_mut_ptr().cast::<T>()
@@ -395,7 +351,6 @@ unsafe fn sparse_scalar_view<T: Copy>(
         dst.cast_const()
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn sparse_view(
     memo: *const c_void,
@@ -411,7 +366,6 @@ unsafe fn sparse_view(
     let nu = n.max(0) as usize;
     let nru = nrows.max(0) as usize;
     let mut sn_stack = [MaybeUninit::<bool>::uninit(); SIFT_VEC_LEN];
-    // SAFETY: arena-safe allocations and point decode; zero live `Drop` locals.
     unsafe {
         let sn = if nru <= SIFT_VEC_LEN {
             sn_stack.as_mut_ptr().cast::<bool>()
@@ -450,7 +404,6 @@ unsafe fn sparse_view(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn decode_view(
     memo: *const c_void,
@@ -462,7 +415,6 @@ unsafe fn decode_view(
     mut rows: *const u16,
     nrows: c_int,
 ) -> CColView {
-    // SAFETY: zero live `Drop` locals; arena-safe allocations and granule decode.
     unsafe {
         let mut cv: CColView = MaybeUninit::zeroed().assume_init();
         let def = &*d;
@@ -532,14 +484,8 @@ unsafe fn decode_view(
         cv
     }
 }
-
-/// Decodes a numeric exception datum from `cv` at row `r` (`sift_f2_view_numeric_exception`).
-///
-/// # Safety
-/// `cv` must be valid and `r` in bounds.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: c_int) -> usize {
-    // SAFETY: `cv` is valid and `r` is in bounds; zero live `Drop` locals.
     unsafe {
         let ru = r as usize;
         let len = if (*cv).xpay.is_null() {
@@ -558,11 +504,6 @@ pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: 
         sift_col_numeric_exception(pay, len)
     }
 }
-
-/// Decodes a granule column into a `ColView` (`sift_f2_decode_view`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_view(
     d: *const CSiftColDefView,
@@ -573,14 +514,8 @@ pub unsafe extern "C" fn sift_f2_decode_view(
     rows: *const u16,
     nrows: c_int,
 ) -> CColView {
-    // SAFETY: zero live `Drop` locals.
     unsafe { decode_view(sift_cfstr_memo_active(), d, v, c, n, codes, rows, nrows) }
 }
-
-/// Decodes selected elements of an element leaf into `*cv` (`sift_f2_decode_elem_view`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 pub unsafe fn sift_f2_decode_elem_view(
     d: *const CSiftColDefView,
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -589,14 +524,12 @@ pub unsafe fn sift_f2_decode_elem_view(
     nelems: c_int,
     cv: *mut CColView,
 ) {
-    // SAFETY: zero live `Drop` locals; arena-safe allocations and point decode.
     unsafe {
         let n = sift_granule_chunk_len(v, c);
         if n <= 0 || nelems <= 0 {
             return;
         }
-        let nu = n as usize;
-        let neu = nelems as usize;
+        let (nu, neu) = (n as usize, nelems as usize);
         let def = &*d;
         let nl = if (*cv).isnull.is_null() {
             let tg = sift_alloc(nu).cast::<u8>();
@@ -665,7 +598,6 @@ pub unsafe fn sift_f2_decode_elem_view(
         }
     }
 }
-
 struct DecodeViewArgs {
     memo: *const c_void,
     d: *const CSiftColDefView,
@@ -677,19 +609,12 @@ struct DecodeViewArgs {
     nrows: c_int,
     out: *mut CColView,
 }
-
 unsafe extern "C" fn decode_view_a_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to stack `DecodeViewArgs`; zero live `Drop` locals.
     unsafe {
         let a = &*arg.cast::<DecodeViewArgs>();
         *a.out = decode_view(a.memo, a.d, a.v, a.c, a.n, a.codes, a.rows, a.nrows);
     }
 }
-
-/// Worker-arena variant of `sift_f2_decode_view` (`sift_f2_decode_view_a`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_view_a(
@@ -716,17 +641,10 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
         nrows,
         out,
     };
-    // SAFETY: executes `decode_view_a_cb` inside C `SIFT_ARENA_TRY(a, err)`.
     unsafe { sift_f2d_arena_try_call(a, err, decode_view_a_cb, (&raw mut args).cast::<c_void>()) }
 }
-
-/// Decodes key-present boolean mask for `n` rows (`sift_f2_decode_keyp`).
-///
-/// # Safety
-/// `v` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_keyp(v: *const c_void, c: c_int, n: c_int) -> *mut bool {
-    // SAFETY: zero live `Drop` locals; arena-safe allocation.
     unsafe {
         let kp = sift_alloc0(n.max(0) as usize).cast::<bool>();
         let mut cur: CGranVecCursor = MaybeUninit::zeroed().assume_init();
@@ -743,14 +661,8 @@ pub unsafe extern "C" fn sift_f2_decode_keyp(v: *const c_void, c: c_int, n: c_in
         kp
     }
 }
-
-/// Builds a `ColView` borrowing column `col` of `rb` (`sift_f2_rowbuf_view`).
-///
-/// # Safety
-/// `rb` must be valid and `col` in bounds.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rowbuf_view(rb: *const CSiftRowBuf, col: c_int) -> CColView {
-    // SAFETY: `rb` is valid and `col` is within `rb.ncols`.
     unsafe {
         let cu = col as usize;
         CColView {

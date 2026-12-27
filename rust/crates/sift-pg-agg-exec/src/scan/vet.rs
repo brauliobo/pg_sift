@@ -1,24 +1,13 @@
-//! Live C-ABI replacement for `src/agg/vet.c` (241 LOC).
-//!
-//! Heap visibility vetting and `ctid` range masking over `SiftBatchSel`.
-//! PostgreSQL VM / PrefetchBuffer / `table_index_fetch_tuple` calls go through
-//! `SIFT_HOST_TRY` C trampolines in `aex_shells.c`.
-
+use crate::abi::spec::CSiftAggScanStats;
+use crate::abi::vec::CSiftBatchSel;
 use core::ffi::c_void;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_vec::VEC_LEN;
-
-use crate::abi::vec::CSiftBatchSel;
-
-use crate::abi::spec::CSiftAggScanStats;
-
 const SIFT_VET_NONE: u32 = 0;
 pub const SIFT_VET_UNSETTLED: u32 = 2;
 const SIFT_VET_FENCE: u32 = 3;
 pub const SIFT_VET_L0_SLAB: u32 = 4;
-
 pub fn vet_why(visible: bool, of_part: bool) -> u32 {
     if visible {
         SIFT_VET_NONE
@@ -28,9 +17,7 @@ pub fn vet_why(visible: bool, of_part: bool) -> u32 {
         SIFT_VET_L0_SLAB
     }
 }
-
 const VET_PREFETCH_DIST: i32 = 16;
-
 /// C-ABI mirror of `SiftAggVet` (`src/agg/ffi.h`, size 80).
 #[repr(C)]
 #[derive(Debug)]
@@ -47,36 +34,27 @@ pub struct CSiftAggVet {
     pub vm_trusted: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
     pub vm_arg: *mut c_void,
 }
-
 #[derive(Copy, Clone)]
 struct VetRow {
     blk: u32,
     off: u16,
     row: u16,
 }
-
 use crate::leaf::{
     sift_r3_vet_fetch_blkoff, sift_r3_vet_fetch_ctid, sift_r3_vet_is_mvcc,
     sift_r3_vet_prefetch_block, sift_r3_vet_prefetch_dist, sift_r3_vet_vm_all_visible,
     sift_r3_vet_vm_trusted,
 };
-
-/// Registers the visibility-map trust fence callback on `v`.
-///
-/// # Safety
-/// `v` must point to a valid `CSiftAggVet`.
 pub unsafe fn sift_agg_vet_fence(
     v: *mut CSiftAggVet,
     trusted: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
     arg: *mut c_void,
 ) {
-    // SAFETY: `v` is a valid writable `CSiftAggVet`.
     unsafe {
         (*v).vm_trusted = trusted;
         (*v).vm_arg = arg;
     }
 }
-
 unsafe fn row_visible(
     v: &mut CSiftAggVet,
     addr: u64,
@@ -87,14 +65,12 @@ unsafe fn row_visible(
     if blk != v.vm_blk {
         v.vm_blk = blk;
         let mut vis = false;
-        // SAFETY: trampoline wraps `VM_ALL_VISIBLE` in `SIFT_HOST_TRY`.
         crate::try_status!(unsafe { sift_r3_vet_vm_all_visible(v, blk, &mut vis, err) });
         v.vm_visible = vis;
     }
     *vis_out = v.vm_visible;
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn collect_dirty(
     v: &mut CSiftAggVet,
@@ -108,37 +84,36 @@ unsafe fn collect_dirty(
     vm_used: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ndirty = 0usize;
-    for w in 0..words {
-        let mut bits = bs.mask[w];
-        while bits != 0 {
-            let tz = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let r = w * 64 + tz;
-            // SAFETY: `tid` covers `off + r`.
-            let addr = unsafe { *tid.add(off + r) };
-            let mut skip = false;
-            if vm {
-                // SAFETY: `v` and `err` are valid.
-                crate::try_status!(unsafe { row_visible(v, addr, &mut skip, err) });
-                if skip {
-                    *vm_used = true;
+    unsafe {
+        let mut ndirty = 0usize;
+        for w in 0..words {
+            let mut bits = bs.mask[w];
+            while bits != 0 {
+                let tz = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let r = w * 64 + tz;
+                let addr = *tid.add(off + r);
+                let mut skip = false;
+                if vm {
+                    crate::try_status!(row_visible(v, addr, &mut skip, err));
+                    if skip {
+                        *vm_used = true;
+                    }
+                }
+                if !skip {
+                    dirty[ndirty] = VetRow {
+                        blk: (addr >> 16) as u32,
+                        off: addr as u16,
+                        row: r as u16,
+                    };
+                    ndirty += 1;
                 }
             }
-            if !skip {
-                dirty[ndirty] = VetRow {
-                    blk: (addr >> 16) as u32,
-                    off: addr as u16,
-                    row: r as u16,
-                };
-                ndirty += 1;
-            }
         }
+        *ndirty_out = ndirty;
+        SiftStatus::Ok
     }
-    *ndirty_out = ndirty;
-    SiftStatus::Ok
 }
-
 unsafe fn prefetch_to(
     heap: *mut HostRel,
     dirty: &[VetRow],
@@ -148,7 +123,6 @@ unsafe fn prefetch_to(
 ) -> Result<usize, SiftStatus> {
     while pf < dirty.len() && nblocks > 0 {
         if pf == 0 || dirty[pf].blk != dirty[pf - 1].blk {
-            // SAFETY: trampoline wraps `PrefetchBuffer` in `SIFT_HOST_TRY`.
             let st = unsafe { sift_r3_vet_prefetch_block(heap, dirty[pf].blk, err) };
             if !st.is_ok() {
                 return Err(st);
@@ -159,11 +133,6 @@ unsafe fn prefetch_to(
     }
     Ok(pf)
 }
-
-/// Rust entrypoint for `sift_agg_vet_mask`.
-///
-/// # Safety
-/// `v`, `tid`, `bs`, `active_out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_agg_vet_mask(
     v: *mut CSiftAggVet,
     tid: *const u64,
@@ -174,7 +143,6 @@ pub unsafe fn sift_rs_agg_vet_mask(
     active_out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v_ref, bs_ref) = (&mut *v, &mut *bs);
         let n_usize = n.max(0) as usize;
@@ -184,15 +152,12 @@ pub unsafe fn sift_rs_agg_vet_mask(
             off: 0,
             row: 0,
         }; VEC_LEN];
-        let mut active: u16 = 0;
+        let mut active = 0u16;
         for w in 0..words {
             active += bs_ref.mask[w].count_ones() as u16;
         }
         v_ref.vm_blk = INVALID_BLOCK_NUMBER;
-        let mut ndirty = 0usize;
-        let mut vm_used = false;
-        let mut fenced = false;
-
+        let (mut ndirty, mut vm_used, mut fenced) = (0usize, false, false);
         if why != SIFT_VET_NONE {
             let is_mvcc = sift_r3_vet_is_mvcc(v_ref.snap);
             crate::try_status!(collect_dirty(
@@ -232,10 +197,8 @@ pub unsafe fn sift_rs_agg_vet_mask(
                 ));
             }
         }
-
         let slice = &mut dirty[..ndirty];
-        let mut dist = 0i32;
-        let mut pf = 0usize;
+        let (mut dist, mut pf) = (0i32, 0usize);
         if slice.len() > 1 {
             slice.sort_unstable_by_key(|r| r.blk);
             if slice[0].blk != slice[slice.len() - 1].blk {
@@ -248,9 +211,7 @@ pub unsafe fn sift_rs_agg_vet_mask(
                 }
             }
         }
-
-        let mut dead: u16 = 0;
-        let mut blocks: u16 = 0;
+        let (mut dead, mut blocks) = (0u16, 0u16);
         for i in 0..slice.len() {
             let r = slice[i];
             if i == 0 || r.blk != slice[i - 1].blk {
@@ -272,7 +233,6 @@ pub unsafe fn sift_rs_agg_vet_mask(
                 dead += 1;
             }
         }
-
         if ndirty > 0 && !v_ref.stats.is_null() {
             let why_idx = if fenced { SIFT_VET_FENCE } else { why } as usize;
             let st = &mut *v_ref.stats;
@@ -281,7 +241,6 @@ pub unsafe fn sift_rs_agg_vet_mask(
             st.heap_vet_why[why_idx] += ndirty as u64;
             st.heap_rows_dead += u64::from(dead);
         }
-
         active -= dead;
         bs_ref.n_raw = n as u16;
         bs_ref.n_active = active;
@@ -291,11 +250,6 @@ pub unsafe fn sift_rs_agg_vet_mask(
         SiftStatus::Ok
     }
 }
-
-/// Rust entrypoint for `sift_agg_tid_mask`.
-///
-/// # Safety
-/// `v`, `tid`, `bs`, `active_out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_agg_tid_mask(
     v: *mut CSiftAggVet,
     lo: u64,
@@ -307,13 +261,11 @@ pub unsafe fn sift_rs_agg_tid_mask(
     active_out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v_ref, bs_ref) = (&mut *v, &mut *bs);
         let n_usize = n.max(0) as usize;
         let words = n_usize.div_ceil(64);
-        let mut active: u16 = 0;
-
+        let mut active = 0u16;
         for w in 0..words {
             let mut bits = bs_ref.mask[w];
             while bits != 0 {
@@ -333,8 +285,7 @@ pub unsafe fn sift_rs_agg_tid_mask(
                         } else if blk > lo_blk && blk < hi_blk {
                             true
                         } else {
-                            let mut found = false;
-                            let mut ctid = 0u64;
+                            let (mut found, mut ctid) = (false, 0u64);
                             let st =
                                 sift_r3_vet_fetch_ctid(v_ref, addr, &mut found, &mut ctid, err);
                             sift_pg_base::try_status!(st);
@@ -351,7 +302,6 @@ pub unsafe fn sift_rs_agg_tid_mask(
                 }
             }
         }
-
         bs_ref.n_raw = n as u16;
         bs_ref.n_active = active;
         bs_ref.all_active = active == n as u16;

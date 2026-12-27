@@ -1,19 +1,7 @@
-//! Rust outer-spine & dimension-join planner logic for Sift Two-Level Aggregate
-//! (replaces `src/host_pg/agg_exec_two_spine.c`, 528 LOC).
-
-use crate::abi::pg_leaves::list_len;
-use crate::abi::pg_leaves::list_nth_i32;
-use crate::abi::pg_leaves::list_nth_oid;
-use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg::TwoHostOp;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{PgList, SiftErrBuf, SiftStatus};
-
+use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_oid, list_nth_ptr};
 use crate::c::sift_host_alloc;
 use crate::shared::pg::CTgvIo;
+use crate::shared::pg::TwoHostOp;
 use crate::two::abi::{
     CTwoDim, CTwoPlan, TWO_DIM_INNER, TWO_DIM_SEMI, pg_bms_add_member, pg_bms_is_member,
     pg_bms_next_member, pg_lappend, pg_lappend_int, pg_lappend_oid, pg_node_op, pg_pull_vars,
@@ -23,52 +11,55 @@ use crate::two::plan_exports::{
     sift_rs_two_classify_join_dim, sift_rs_two_join_dims_within_budget,
     sift_rs_two_resolve_vars_side, sift_rs_two_vars_in_step_rels,
 };
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{PgList, SiftErrBuf, SiftStatus};
 pub unsafe fn vars_side(
     t: &CTwoPlan,
     e: *mut c_void,
     split_dim: c_int,
     eb: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    let vars = unsafe { pg_pull_vars(e, false, eb) }?;
-    let n = list_len(vars);
-    let mut sides = Vec::with_capacity(n.max(0) as usize);
-    for idx in 0..n {
-        let vio = unsafe { pg_node_op(6, list_nth_ptr(vars, idx), eb) }?;
-        let mut s: c_int = -2;
-        let [_, level, attribute, ..] = vio.i;
-        if level == 0 && attribute > 0 {
-            let [relation, ..] = vio.u;
-            let varno = relation as u32;
-            if varno == t.srti {
-                s = 0;
-            } else {
-                let lim = if split_dim < 0 {
-                    t.ndims
+    unsafe {
+        let vars = pg_pull_vars(e, false, eb)?;
+        let n = list_len(vars);
+        let mut sides = Vec::with_capacity(n.max(0) as usize);
+        for idx in 0..n {
+            let vio = pg_node_op(6, list_nth_ptr(vars, idx), eb)?;
+            let mut s: c_int = -2;
+            let [_, level, attribute, ..] = vio.i;
+            if level == 0 && attribute > 0 {
+                let [relation, ..] = vio.u;
+                let varno = relation as u32;
+                if varno == t.srti {
+                    s = 0;
                 } else {
-                    split_dim + 1
-                };
-                for d in 0..lim {
-                    // SAFETY: `t.dim` covers `t.ndims` entries.
-                    let rels = unsafe { (*t.dim.add(d as usize)).rels };
-                    if unsafe { pg_bms_is_member(varno as c_int, rels) } {
-                        s = if split_dim < 0 {
-                            d + 1
-                        } else if d == split_dim {
-                            1
-                        } else {
-                            0
-                        };
-                        break;
+                    let lim = if split_dim < 0 {
+                        t.ndims
+                    } else {
+                        split_dim + 1
+                    };
+                    for d in 0..lim {
+                        let rels = (*t.dim.add(d as usize)).rels;
+                        if pg_bms_is_member(varno as c_int, rels) {
+                            s = if split_dim < 0 {
+                                d + 1
+                            } else if d == split_dim {
+                                1
+                            } else {
+                                0
+                            };
+                            break;
+                        }
                     }
                 }
             }
+            sides.push(s);
         }
-        sides.push(s);
+        Ok(sift_rs_two_resolve_vars_side(sides.as_ptr(), n))
     }
-    Ok(unsafe { sift_rs_two_resolve_vars_side(sides.as_ptr(), n) })
 }
-
 pub unsafe fn two_side(
     t: &CTwoPlan,
     e: *mut c_void,
@@ -76,42 +67,41 @@ pub unsafe fn two_side(
 ) -> Result<c_int, SiftStatus> {
     unsafe { vars_side(t, e, -1, eb) }
 }
-
 unsafe fn in_step_rels(
     t: &CTwoPlan,
     dim_idx: c_int,
     e: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let hio = unsafe { pg_node_op(7, e, eb) }?;
-    let [forbidden, has_vars, ..] = hio.b;
-    if forbidden || !has_vars {
-        return Ok(false);
+    unsafe {
+        let hio = pg_node_op(7, e, eb)?;
+        let [forbidden, has_vars, ..] = hio.b;
+        if forbidden || !has_vars {
+            return Ok(false);
+        }
+        let vars = pg_pull_vars(e, false, eb)?;
+        let n = list_len(vars);
+        let mut sides = Vec::with_capacity(n.max(0) as usize);
+        for idx in 0..n {
+            let v = list_nth_ptr(vars, idx);
+            let vio = pg_node_op(6, v, eb)?;
+            let [_, level, attribute, ..] = vio.i;
+            let s = if level == 0 && attribute > 0 {
+                two_side(t, v, eb)?
+            } else {
+                -1
+            };
+            sides.push(s);
+        }
+        Ok(sift_rs_two_vars_in_step_rels(sides.as_ptr(), n, dim_idx))
     }
-    let vars = unsafe { pg_pull_vars(e, false, eb) }?;
-    let n = list_len(vars);
-    let mut sides = Vec::with_capacity(n.max(0) as usize);
-    for idx in 0..n {
-        let v = list_nth_ptr(vars, idx);
-        let vio = unsafe { pg_node_op(6, v, eb) }?;
-        let [_, level, attribute, ..] = vio.i;
-        let s = if level == 0 && attribute > 0 {
-            unsafe { two_side(t, v, eb) }?
-        } else {
-            -1
-        };
-        sides.push(s);
-    }
-    Ok(unsafe { sift_rs_two_vars_in_step_rels(sides.as_ptr(), n, dim_idx) })
 }
-
 unsafe fn dim_pair(
     t: &mut CTwoPlan,
     dim_idx: c_int,
     ri: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut io = CTgvIo::default().integers(&[0]).ptrs((ri.cast_mut(),));
         two_call(TwoHostOp::Plan as u32, &mut io, eb)?;
@@ -167,13 +157,11 @@ unsafe fn dim_pair(
         Ok(eff_op != 0)
     }
 }
-
 struct JoinStep {
     restrictlist: *mut PgList,
     dim: *mut sift_abi::HostRelOptInfo,
     kind: c_int,
 }
-
 unsafe fn decompose_join(
     t: &CTwoPlan,
     mut p: *const c_void,
@@ -226,7 +214,6 @@ unsafe fn decompose_join(
     }
     Ok(false)
 }
-
 unsafe fn dim_join(
     t: &mut CTwoPlan,
     dim_idx: c_int,
@@ -234,7 +221,6 @@ unsafe fn dim_join(
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let n = list_len(restrictlist);
-    // SAFETY: `t.dim` covers `dim_idx`.
     let dkind = unsafe { (*t.dim.add(dim_idx as usize)).kind };
     for i in 0..n {
         let ri = list_nth_ptr(restrictlist, i);
@@ -259,16 +245,13 @@ unsafe fn dim_join(
             d.match_quals = (unsafe { pg_lappend(d.match_quals.cast(), e, eb) }?).cast();
         }
     }
-    // SAFETY: checks `cell_keys != NIL`.
     Ok(unsafe { !(*t.dim.add(dim_idx as usize)).cell_keys.is_null() })
 }
-
 unsafe fn try_join_path(
     t: &mut CTwoPlan,
     p: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut steps = Vec::new();
         if !decompose_join(t, p, &mut steps, eb)? || steps.is_empty() {
@@ -326,7 +309,6 @@ unsafe fn try_join_path(
         Ok(true)
     }
 }
-
 pub unsafe fn two_candidates(
     root: *mut c_void,
     input: *mut c_void,
@@ -370,7 +352,6 @@ pub unsafe fn two_candidates(
     }
     Ok(cands)
 }
-
 pub unsafe fn two_from(
     t: &mut CTwoPlan,
     cand: *mut c_void,
@@ -414,7 +395,6 @@ pub unsafe fn two_from(
     *t = best;
     Ok(true)
 }
-
 pub unsafe fn two_pack_dims(
     dims_raw: *mut c_void,
     narms: c_int,
@@ -488,7 +468,6 @@ pub unsafe fn two_pack_dims(
     res = unsafe { pg_lappend(res, post, eb) }?;
     Ok(res.cast())
 }
-
 pub unsafe fn two_outer_parallel_safe(
     t: &CTwoPlan,
     output_rel: *mut c_void,

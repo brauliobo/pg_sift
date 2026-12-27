@@ -1,18 +1,13 @@
-//! Engine ABI types shared by `sift-ffi` and the `sift-pg-*` crates that call it through a host table.
-
+use super::consts::SIFT_PAGEMASK_WORDS;
+use super::consts_shared::SIFT_SR_PINS;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicU32};
-
 pub use sift_abi::engine::{CSiftSegEntry, SiftTidBridgePage};
 use sift_abi::ffi::{CSiftExtent, CSiftExtent as CExtent, CStringInfoData};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
-
-use super::consts::SIFT_PAGEMASK_WORDS;
-use super::consts_shared::SIFT_SR_PINS;
-
 /// C-ABI mirror of `SiftCpu` in `src/core/cpu.h` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -22,8 +17,6 @@ pub struct CSiftCpu {
     pub active: c_int,
 }
 const _: () = assert!(core::mem::size_of::<CAtomicSiftCpu>() == core::mem::size_of::<CSiftCpu>());
-
-/// Atomic-backed static storage matching `SiftCpu` ABI layout (12 bytes, zero `static mut`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CAtomicSiftCpu {
@@ -31,9 +24,7 @@ pub struct CAtomicSiftCpu {
     pub detected: AtomicI32,
     pub active: AtomicI32,
 }
-
 pub const SIFT_ERRCTX_NAME_LEN: usize = 2 * 64 + 2; // 2 * NAMEDATALEN + 2
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CErrorContextCallback {
@@ -41,7 +32,6 @@ pub struct CErrorContextCallback {
     pub callback: Option<unsafe extern "C" fn(*mut c_void)>,
     pub arg: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CErrCtx {
@@ -53,7 +43,6 @@ pub struct CErrCtx {
     pub what: *const c_char,
     pub name: [c_char; SIFT_ERRCTX_NAME_LEN],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CExplainLine {
@@ -62,7 +51,6 @@ pub struct CExplainLine {
     pub buf: CStringInfoData,
     pub open: bool,
 }
-
 /// Per-superblock page and lossy bitmasks (`src/core/filter.h` `SiftFilterSB`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -72,7 +60,6 @@ pub struct SiftFilterSB {
     pub pages: [u64; SIFT_PAGEMASK_WORDS],
     pub lossy: [u64; SIFT_PAGEMASK_WORDS],
 }
-
 /// Superblock/offset mask filter (`src/core/filter.h` `SiftFilter`).
 #[repr(C)]
 #[derive(Debug)]
@@ -88,9 +75,7 @@ pub struct SiftFilter {
     pub capsb: i64,
     pub caprow: i64,
 }
-
 pub const SIFT_META_SIZE: usize = 704;
-
 /// C-ABI `SiftDirSnapshot` prefix (736 bytes, `src/core/f1/page.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -109,53 +94,37 @@ const _: () = assert!(offset_of!(CSiftDirSnapshot, version) == 704);
 const _: () = assert!(offset_of!(CSiftDirSnapshot, nsegs) == 708);
 const _: () = assert!(offset_of!(CSiftDirSnapshot, chain) == 720);
 const _: () = assert!(offset_of!(CSiftDirSnapshot, nchain) == 728);
-
 impl CSiftDirSnapshot {
-    /// # Safety
-    /// `self` must be allocated with room for `self.nsegs` entries after the header.
     #[inline]
     pub unsafe fn segs_ptr(&self) -> *const CSiftSegEntry {
-        // SAFETY: flexible array `segs[]` starts immediately after the 736-byte header.
         unsafe { ptr::from_ref(self).byte_add(size_of::<Self>()).cast() }
     }
-
-    /// # Safety
-    /// `self` must be allocated with room for `self.nsegs` entries after the header.
     #[inline]
     pub unsafe fn segs_mut_ptr(&mut self) -> *mut CSiftSegEntry {
-        // SAFETY: flexible array `segs[]` starts immediately after the 736-byte header.
         unsafe { ptr::from_mut(self).byte_add(size_of::<Self>()).cast() }
     }
-
-    /// # Safety
-    /// `self` must be allocated with room for `self.nsegs` entries after the header.
     #[inline]
     pub unsafe fn segs_slice(&self) -> &[CSiftSegEntry] {
         let n = self.nsegs.max(0) as usize;
         if n == 0 {
             &[]
         } else {
-            // SAFETY: caller guarantees `self` was allocated with room for `self.nsegs` entries.
             unsafe { core::slice::from_raw_parts(self.segs_ptr(), n) }
         }
     }
-
     #[inline]
     pub fn total_bytes(&self) -> usize {
         size_of::<Self>() + (self.nsegs.max(0) as usize) * size_of::<CSiftSegEntry>()
     }
-
     #[inline]
     pub fn meta_u32(&self, off: usize) -> u32 {
         u32::from_ne_bytes(self.meta[off..off + 4].try_into().unwrap_or([0; 4]))
     }
-
     #[inline]
     pub fn meta_u64(&self, off: usize) -> u64 {
         u64::from_ne_bytes(self.meta[off..off + 8].try_into().unwrap_or([0; 8]))
     }
 }
-
 /// C-ABI `SiftMaintInputs` matching `core/maint/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -166,7 +135,6 @@ pub struct CSiftMaintInputs {
     pub _pad: c_int,
     pub bytes: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMemTracker {
@@ -187,7 +155,6 @@ pub struct CMemTracker {
     pub parent: *mut CMemTracker,
     pub base: usize,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CMetaPeek {
@@ -198,7 +165,6 @@ pub struct CMetaPeek {
     pub magic: u32,
     pub used: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParMember {
@@ -207,7 +173,6 @@ pub struct CParMember {
     pub joined: bool,
     pub next: *mut CParMember,
 }
-
 /// Snapshot visibility cache key (`src/core/visibility/snapkey.h` `SiftSnapVisKey`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -221,7 +186,6 @@ pub struct SiftSnapVisKey {
     pub recovery: bool,
     pub xids: *mut u32,
 }
-
 /// C-ABI mirror of `SiftSpoolPool` in `src/core/spool.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -229,7 +193,6 @@ pub struct CSiftSpoolPool {
     pub budget: usize,
     pub used: usize,
 }
-
 /// C-ABI mirror of `SiftSpoolRef` in `src/core/spool.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -238,9 +201,7 @@ pub struct CSiftSpoolRef {
     pub mem: u64,
     pub first: usize,
 }
-
 pub type CSrAheadFn = Option<unsafe extern "C" fn(*mut c_void, *mut u64, *mut u64) -> bool>;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CStreamReader {
@@ -273,7 +234,6 @@ pub struct CStreamReader {
     pub bas: *mut c_void,
 }
 const _: () = assert!(core::mem::size_of::<CStreamReader>() == 216);
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CMultiRange {
@@ -281,9 +241,7 @@ pub struct CMultiRange {
     pub off: u64,
     pub len: u64,
 }
-
 pub const SW_BATCH_PAGES: usize = 8;
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CExtentList {
@@ -292,9 +250,7 @@ pub struct CExtentList {
     pub cap: i32,
     pub max: i32,
 }
-
 pub type CWriteBytesFn = Option<unsafe extern "C" fn(*mut c_void, *const c_void, usize)>;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CStreamWriter {
@@ -317,7 +273,6 @@ pub struct CStreamWriter {
     pub emit_arg: *mut c_void,
 }
 const _: () = assert!(core::mem::size_of::<CStreamWriter>() == 160);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFreeStats {
@@ -328,8 +283,6 @@ pub struct CFreeStats {
     pub largest: i64,
 }
 const _: () = assert!(core::mem::size_of::<CFreeStats>() == 40);
-
-/// Probe verdict (`src/core/span.h` `SiftTidProbe`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiftTidProbe {
@@ -337,10 +290,8 @@ pub enum SiftTidProbe {
     Exact = 1,
     Lossy = 2,
 }
-
 pub type SiftTidBridgeSB = sift_abi::engine::SiftTidBridgeSB<SIFT_PAGEMASK_WORDS>;
 const _: () = assert!(size_of::<SiftTidBridgeSB>() == 24 + 16 * SIFT_PAGEMASK_WORDS);
-
 /// Columnar row locator (`src/core/span.h` `SiftTidRowLoc`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -350,7 +301,6 @@ pub struct SiftTidRowLoc {
     pub row_ord: u16,
 }
 const _: () = assert!(size_of::<SiftTidRowLoc>() == 8);
-
 /// Pending score / rowloc entry (`src/core/span.h` `SiftTidBridgePending`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -362,7 +312,6 @@ pub struct SiftTidBridgePending {
     pub has: u32,
     pub pad: u32,
 }
-
 /// Build-time open-addressing u32 -> u32 map (`src/core/span.h` `SiftTidBridgeMap`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -372,7 +321,6 @@ pub struct SiftTidBridgeMap {
     pub mask: u32,
     pub n: u32,
 }
-
 /// TID bridge state (`src/core/span.h` `SiftTidBridge`).
 #[repr(C)]
 #[derive(Debug)]
@@ -381,31 +329,24 @@ pub struct SiftTidBridge {
     pub flags: u32,
     pub mem_budget: usize,
     pub finalized: bool,
-
     pub sbs: *mut SiftTidBridgeSB,
     pub nsbs: u32,
     pub sb_cap: u32,
-
     pub pages: *mut SiftTidBridgePage,
     pub npages: u32,
     pub page_cap: u32,
-
     pub array_pool: *mut u16,
     pub array_len: u32,
     pub array_cap: u32,
-
     pub bm_pool: *mut [u64; SIFT_OFFMASK_WORDS],
     pub bm_len: u32,
     pub bm_cap: u32,
-
     pub scores: *mut f32,
     pub rowlocs: *mut SiftTidRowLoc,
-
     pub ntids: u64,
     pub min_tid: u64,
     pub max_tid: u64,
     pub blk_bloom_union: u64,
-
     pub pblk: *mut u32,
     pub pending: *mut SiftTidBridgePending,
     pub npending: u64,
@@ -416,11 +357,8 @@ pub struct SiftTidBridge {
     pub hot_page: u32,
     pub hot_blk: u32,
 }
-
 pub const SIFT_TBR_COMPACT: u32 = 1 << 6;
-
 pub type SiftVisNextFn = unsafe extern "C" fn(*mut c_void) -> u32;
-
 /// Exact C-ABI mirror of `SiftVis` in `src/core/span.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -450,22 +388,15 @@ pub struct CSiftVis {
     pub heap_checks: i64,
     pub heap_pages: i64,
 }
-
 pub const UNIQUE_CHECK_NO: c_int = 0;
-
 pub const UNIQUE_CHECK_YES: c_int = 1;
-
 pub const UNIQUE_CHECK_EXISTING: c_int = 3;
-
 pub const SIFT_SB_SHIFT: u32 = if cfg!(feature = "sb-shift-3") { 3 } else { 8 };
 pub const SIFT_BLK_SHIFT: u32 = if SIFT_SB_SHIFT < 4 { SIFT_SB_SHIFT } else { 4 };
 pub const SUPERBLOCK_PAGES: usize = 1 << SIFT_SB_SHIFT;
 pub const BLOCK_PAGES: usize = 1 << SIFT_BLK_SHIFT;
-
 pub const SIFT_WK_BM25_READ_PROMOTE: u32 = 1;
-
 pub const PG_ELEVEL_DEBUG1: i64 = 14;
-
 /// C-ABI `SiftLive` (40 bytes, `src/core/f1/page.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -479,7 +410,6 @@ pub struct CSiftLiveBridge {
     pub nbits: u64,
 }
 const _: () = assert!(size_of::<CSiftLiveBridge>() == 40);
-
 /// C-ABI mirror of `SiftLive2HeaderData` in `src/core/f1/page.h` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -493,7 +423,6 @@ pub struct SiftLive2HeaderDataC {
     pub rows_off: u64,
     pub tbl_off: u64,
 }
-
 /// C-ABI mirror of `SiftLive2BoundsHdr` in `src/core/f1/page.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -505,8 +434,6 @@ pub struct SiftLive2BoundsHdrC {
     pub checksum: u32,
     pub pad: u32,
 }
-
-/// Planner values as the aggregate planner's datum words carry them.
 pub mod plan {
     pub const CMD_SELECT: u64 = 1;
     pub const IS_NULL: u64 = 0;
@@ -516,14 +443,12 @@ pub mod plan {
     pub const RELOPT_OTHER_MEMBER_REL: u64 = 2;
     pub const AGG_REFUSE_NO_SOURCE: u32 = 2;
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CSrRange {
     pub off: u64,
     pub len: u64,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCheck {
@@ -534,7 +459,6 @@ pub struct CCheck {
     pub nproblems: i32,
     pub cx: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CSortRun {
@@ -543,7 +467,6 @@ pub struct CSortRun {
     pub fence: *mut u64,
     pub nblocks: u32,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CSortRunSet {
@@ -554,7 +477,6 @@ pub struct CSortRunSet {
     pub nruns: u32,
     pub capruns: u32,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CSortRunCur {
@@ -564,7 +486,6 @@ pub struct CSortRunCur {
     pub blkno: i64,
     pub blk: *mut u8,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CSegEntry {
@@ -581,7 +502,6 @@ pub struct CSegEntry {
     pub sum_dl: u64,
     pub bytes: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CApiSpace {
@@ -616,7 +536,6 @@ pub struct CApiSpace {
     pub maint_failures: u32,
     pub last_maint_at: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeyMap {
@@ -634,7 +553,6 @@ pub struct CSiftKeyMap {
     pub cx: *mut c_void,
     pub pol: [u64; 16], // >= sizeof(SiftCcPolicy)
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCDictHead {
@@ -642,10 +560,8 @@ pub struct CSiftCDictHead {
     pub n: u32,
     pub cap: u32,
 }
-
 impl Default for CApiSpace {
     fn default() -> Self {
-        // SAFETY: all fields are plain integers, bools, or raw pointers; zero is valid.
         unsafe { core::mem::zeroed() }
     }
 }

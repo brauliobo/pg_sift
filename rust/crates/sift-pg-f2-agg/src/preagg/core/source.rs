@@ -1,12 +1,3 @@
-//! Complete Rust cutover of `src/col/f2/agg/preagg_source.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::preagg::source_rank::{VisiblePartCand, select_and_sort_visible_parts};
-
 use super::abi::{
     ACCESS_SHARE_LOCK, CSiftAggBaseParts, CSiftDerivedBase, CSiftPlanSnapshot,
     CSiftPreaggIndexSpec, CSiftPreaggStored, CSiftPreaggVisibleParts, SIFT_AM_PREAGG,
@@ -25,19 +16,21 @@ use crate::common::host_free_ptr;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use crate::proj::host_store::sift_r3_rs_agg_host_base;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::preagg::source_rank::{VisiblePartCand, select_and_sort_visible_parts};
 use sift_pg_agg_plan::plan::quarantine::orch::sift_quarantine_planned;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::v2_join::sift_preagg_same_cube;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_part_meets_pend;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
 #[inline]
 pub(crate) const fn derived_is_slice(r: &SiftDerivedRecord) -> bool {
     (r.link.flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0
 }
-
 #[inline]
 pub(crate) const fn derived_slice_offset(r: &SiftDerivedRecord) -> u32 {
     if derived_is_slice(r) {
@@ -46,7 +39,6 @@ pub(crate) const fn derived_slice_offset(r: &SiftDerivedRecord) -> u32 {
         0
     }
 }
-
 #[inline]
 pub(crate) const fn derived_granule_span(r: &SiftDerivedRecord) -> u32 {
     if (r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
@@ -57,17 +49,14 @@ pub(crate) const fn derived_granule_span(r: &SiftDerivedRecord) -> u32 {
     }
     r.part.ngranules
 }
-
 #[inline]
 pub(crate) const fn derived_payload_base_granule(r: &SiftDerivedRecord) -> u32 {
     r.granule.wrapping_sub(derived_slice_offset(r))
 }
-
 #[inline]
 pub(crate) const fn derived_payload_slot(r: &SiftDerivedRecord, g: u32) -> u32 {
     derived_slice_offset(r).wrapping_add(g.wrapping_sub(r.granule))
 }
-
 #[inline]
 pub(crate) const fn preagg_dv_current(r: &SiftDerivedRecord, desc: &SiftPartDesc) -> bool {
     let want_dv_gen = if desc.dv_blk == INVALID_BLOCK_NUMBER {
@@ -79,7 +68,6 @@ pub(crate) const fn preagg_dv_current(r: &SiftDerivedRecord, desc: &SiftPartDesc
         && r.link.src_dv_gen == want_dv_gen
         && r.link.src_ndead == (desc.ndead as u32)
 }
-
 #[inline]
 pub(crate) fn preagg_record_unit(
     stored: *const CSiftPreaggStored,
@@ -89,7 +77,6 @@ pub(crate) fn preagg_record_unit(
     if stored.is_null() || record.is_null() || desc.is_null() {
         return SIFT_PREAGG_UNIT_NONE;
     }
-    // SAFETY: pointers checked non-null.
     let (sr, rr, dr) = unsafe { (&*stored, &*record, &*desc) };
     if sr.granularity == SIFT_PREAGG_GRANULE || sr.has_lookup {
         return SIFT_PREAGG_UNIT_PER_GRANULE;
@@ -129,14 +116,12 @@ pub(crate) fn preagg_record_unit(
     }
     SIFT_PREAGG_UNIT_NONE
 }
-
 #[inline]
 pub(crate) unsafe fn preagg_offer_reads_partials(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: pointers valid per contract.
     unsafe {
         let (sr, rr, or) = (&*stored, &*record, &*o);
         if or.gd.is_null() || sr.has_lookup || (rr.link.flags & SIFT_DERIVED_PART_PARTIALS) == 0 {
@@ -151,14 +136,12 @@ pub(crate) unsafe fn preagg_offer_reads_partials(
                 || (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0)
     }
 }
-
 #[inline]
 pub(super) unsafe fn preagg_record_covers_offer(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         let unit = preagg_record_unit(stored, record, (*o).desc.cast());
         if (*o).gd.is_null() {
@@ -171,12 +154,10 @@ pub(super) unsafe fn preagg_record_covers_offer(
         }
     }
 }
-
 pub unsafe extern "C" fn sift_preagg_bind_same_layout(
     layout: *const CSiftPreaggBindLayout,
     pp: *const super::abi::CSiftPreaggPart,
 ) -> bool {
-    // SAFETY: `layout` is valid; `pp` is null-checked.
     unsafe {
         let lr = &*layout;
         let pn = if pp.is_null() {
@@ -195,12 +176,10 @@ pub unsafe extern "C" fn sift_preagg_bind_same_layout(
         true
     }
 }
-
 pub unsafe extern "C" fn sift_preagg_bind_save_layout(
     layout: *mut CSiftPreaggBindLayout,
     pp: *const super::abi::CSiftPreaggPart,
 ) {
-    // SAFETY: `layout` is valid; `pp` is null-checked.
     unsafe {
         let lr = &mut *layout;
         lr.ncubes = if pp.is_null() {
@@ -215,7 +194,6 @@ pub unsafe extern "C" fn sift_preagg_bind_save_layout(
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
     heap: *mut HostRel,
@@ -230,7 +208,6 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
         nclean: 0,
         nparts: 0,
     };
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), empty, |err| {
             let mut parts: CSiftAggBaseParts = core::mem::zeroed();
@@ -299,7 +276,6 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
         })
     }
 }
-
 pub(crate) unsafe fn stored_candidates_inner(
     heap: *mut HostRel,
     preferred: u32,
@@ -310,7 +286,6 @@ pub(crate) unsafe fn stored_candidates_inner(
     if am == 0 {
         return ptr::null_mut();
     }
-    // SAFETY: guarded PG RelationGetIndexList + sift_relid_relam.
     unsafe {
         let indexes = sift_pg_pp_rel_op(4, preferred, heap, 0, ptr::null(), ptr::null(), err);
         return_on_error!(err, ptr::null_mut());
@@ -337,21 +312,18 @@ pub(crate) unsafe fn stored_candidates_inner(
         out.cast()
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_candidates(
     heap: *mut HostRel,
     preferred: u32,
     veto: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |eb| {
             stored_candidates_inner(heap, preferred, veto, eb)
         })
     }
 }
-
 pub(crate) unsafe fn stored_can_open_inner(
     heap: *mut HostRel,
     base: *mut c_void,
@@ -362,7 +334,6 @@ pub(crate) unsafe fn stored_can_open_inner(
     spec_out: *mut *const CSiftPreaggIndexSpec,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: guarded PG calls.
     unsafe {
         let di = pg_rel_info(derived.cast(), false, err);
         return_on_error!(err, false);
@@ -423,7 +394,6 @@ pub(crate) unsafe fn stored_can_open_inner(
         true
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_can_open(
     heap: *mut HostRel,
@@ -434,7 +404,6 @@ pub unsafe extern "C" fn sift_preagg_stored_can_open(
     binding: *mut CSiftDerivedBase,
     spec: *mut *const CSiftPreaggIndexSpec,
 ) -> bool {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |eb| {
             stored_can_open_inner(
@@ -443,7 +412,6 @@ pub unsafe extern "C" fn sift_preagg_stored_can_open(
         })
     }
 }
-
 pub(crate) unsafe fn stored_open_inner(
     stored: *mut CSiftPreaggStored,
     heap: *mut HostRel,
@@ -453,7 +421,6 @@ pub(crate) unsafe fn stored_open_inner(
     group_leaf: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: guarded PG calls.
     unsafe {
         let derived = sift_pg_pp_rel_op(
             2,
@@ -467,8 +434,7 @@ pub(crate) unsafe fn stored_open_inner(
         if derived.is_null() || has_err(err) {
             return false;
         }
-        let mut binding = CSiftDerivedBase::default();
-        let mut spec = ptr::null();
+        let (mut binding, mut spec) = (CSiftDerivedBase::default(), ptr::null());
         if !stored_can_open_inner(
             heap,
             base,
@@ -551,7 +517,6 @@ pub(crate) unsafe fn stored_open_inner(
         true
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_open(
     stored: *mut CSiftPreaggStored,
@@ -561,14 +526,12 @@ pub unsafe extern "C" fn sift_preagg_stored_open(
     fact_quals: *const c_void,
     group_leaf: c_int,
 ) -> bool {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |eb| {
             stored_open_inner(stored, heap, base, indexoid, fact_quals, group_leaf, eb)
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_open_shared(
     heap: *mut HostRel,
@@ -581,7 +544,6 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
     if group_leaf < 0 {
         return ptr::null_mut();
     }
-    // SAFETY: closes any opened stored preaggs before raising on PG error.
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |err| {
             let oids = stored_candidates_inner(heap, 0, ptr::null(), err);
@@ -625,6 +587,5 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
         })
     }
 }
-
 pub(crate) use super::source_ledger::*;
 pub(crate) use super::source_live::*;

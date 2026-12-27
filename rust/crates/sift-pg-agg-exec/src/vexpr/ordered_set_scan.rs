@@ -1,43 +1,34 @@
-//! Direct Rust implementations replacing `src/host_pg/agg_exec_shells_ext.c`:
-//! OSA FP-contraction probes (`osa_round`, `osa_accum_fused`), `exec_agg_explain`,
-//! `sift_agg_explain_{doc_reads,parts,preagg}`, `sift_agg_open_scan_run`,
-//! `sift_agg_osa_eligible`, and `agg_osa_takes`.
-
-use crate::host::sift_agg_star_cache;
-use crate::host::sift_agg_star_found_stats;
-use crate::host::sift_agg_star_key_filters;
-use crate::host::sift_agg_star_leaf_reads;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
 use crate::abi::inline::{sift_agg_spec_part_is_table, sift_agg_spec_part_oid};
 use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
 use crate::common::pg_run;
+use crate::common::{pg_list_len, pg_list_nth, pg_run_void};
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_mode, sift_agg_group_spill_parts,
     sift_agg_group_spill_stats,
 };
-use crate::host::sift_agg_explain_index;
-use crate::host::sift_agg_explain_parallel_strategy;
-use crate::host::sift_rs_build_batch_sel_mask;
+use crate::host::{
+    sift_agg_explain_index, sift_agg_explain_parallel_strategy, sift_rs_build_batch_sel_mask,
+};
+use crate::host::{
+    sift_agg_star_cache, sift_agg_star_found_stats, sift_agg_star_key_filters,
+    sift_agg_star_leaf_reads,
+};
+use crate::pipe::exec::{pipe_new_inner, pipe_run_inner};
 use crate::scan::open::{CSiftAggInCol, sift_rs_open_scan_bind_slots, sift_rs_open_scan_slot_of};
 use crate::scan::stats::{sift_agg_explain_scan_stats, sift_rs_explain_merge_budget};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::topn::rows::{sift_agg_rows_coded_out, sift_agg_rows_simd_pruned};
 use crate::topn::topk_run::sift_agg_topk_run_dropped;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{osa_accum_fused_cached, osa_round_cached};
+use sift_host::SiftError;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
-
-use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
-use crate::common::{pg_list_len, pg_list_nth, pg_run_void};
-use crate::pipe::exec::{pipe_new_inner, pipe_run_inner};
-
 unsafe extern "C" {
     fn sift_osa_sample(
         arr: bool,
@@ -54,7 +45,6 @@ unsafe extern "C" {
 pub fn osa_round_pair(array: bool) -> (bool, bool) {
     pg_run((false, false), || {
         let flags = osa_round_cached(array, |arr, frac, n, zeros, lo, hi| {
-            // SAFETY: The guarded sample writes one double into the caller's stack slot.
             let out = sift_pg_base::guard::host_out(0.0, |out, err| unsafe {
                 sift_osa_sample(arr, frac, n, zeros, lo, hi, out, err)
             })?;
@@ -66,23 +56,17 @@ pub fn osa_round_pair(array: bool) -> (bool, bool) {
 pub fn osa_accum_fused_val() -> bool {
     pg_run(false, || {
         osa_accum_fused_cached(|| {
-            // SAFETY: The guarded accumulator writes one double into the caller's stack slot.
             let out =
                 sift_pg_base::guard::host_out(0.0, |out, err| unsafe { sift_osa_accum(out, err) })?;
             Ok(out)
         })
     })
 }
-// ============================================================================
-// 2. EXPLAIN helpers (`agg/ffi.h` & `agg/exec/int.h`)
-// ============================================================================
-
 use crate::abi::pg_sys::{
     ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger,
     lappend, pstrdup,
 };
 use crate::pg::externs::get_rel_name;
-
 unsafe extern "C" {
     fn sift_ordered_eligible(agg: *const c_void) -> bool;
     fn sift_ordered_hypothetical(agg: *const c_void) -> bool;
@@ -107,8 +91,6 @@ unsafe extern "C" {
     fn sift_explain_group_stats(node: *mut c_void, es: *mut PgExplainState, spills: u64);
     fn sift_explain_devices(node: *mut c_void, es: *mut PgExplainState, found: *const c_void);
 }
-
-/// Snapshot of `SiftAggState` + `ExplainState` fields read by `exec_agg_explain`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ExplainStateSnap {
@@ -137,7 +119,6 @@ pub struct ExplainStateSnap {
     pub par_heap_reread_rows: u64,
     pub par_topk_dropped: u64,
 }
-
 fn explain_text(
     es: *mut PgExplainState,
     label: &CStr,
@@ -145,21 +126,17 @@ fn explain_text(
 ) -> Result<(), SiftError> {
     unsafe { c_try(|| ExplainPropertyText(label.as_ptr(), val, es)) }
 }
-
 fn explain_int(es: *mut PgExplainState, label: &CStr, val: i64) -> Result<(), SiftError> {
     unsafe { c_try(|| ExplainPropertyInteger(label.as_ptr(), ptr::null(), val, es)) }
 }
-
 fn explain_uint(es: *mut PgExplainState, label: &CStr, val: u64) -> Result<(), SiftError> {
     unsafe { c_try(|| ExplainPropertyUInteger(label.as_ptr(), ptr::null(), val, es)) }
 }
-
 unsafe fn explain_doc_reads_inner(
     spec: *const CSiftAggSpec,
     desc: *mut c_void,
     es: *mut PgExplainState,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = &*spec;
         let mut expansion: Vec<String> = Vec::new();
@@ -208,10 +185,7 @@ unsafe fn explain_doc_reads_inner(
             if nm > 0 {
                 let mut buf = String::new();
                 for m in 1..=nm {
-                    let mut name = ptr::null();
-                    let mut path = ptr::null_mut();
-                    let mut ty = ptr::null();
-
+                    let (mut name, mut path, mut ty) = (ptr::null(), ptr::null_mut(), ptr::null());
                     c_try(|| {
                         sift_explain_member(spec, desc, m as c_int, &mut name, &mut path, &mut ty)
                     })?;
@@ -250,12 +224,10 @@ unsafe fn explain_doc_reads_inner(
         Ok(())
     }
 }
-
 unsafe fn explain_parts_inner(
     spec: *const CSiftAggSpec,
     es: *mut PgExplainState,
 ) -> Result<(), SiftError> {
-    // SAFETY: `spec` is valid.
     let sp = unsafe { &*spec };
     if sp.nparts == 0 {
         return Ok(());
@@ -275,31 +247,26 @@ unsafe fn explain_parts_inner(
     }
     Ok(())
 }
-
 unsafe fn explain_preagg_inner(
     spec: *const CSiftAggSpec,
     stats: *const CSiftAggScanStats,
     es: *mut PgExplainState,
     analyze: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `spec` and `stats` are valid.
-    let (sp, st) = unsafe { (&*spec, &*stats) };
-    let oid = if st.derived_preagg_oid != 0 {
-        st.derived_preagg_oid
-    } else {
-        sp.derived_preagg
-    };
-    if oid != 0 && (!analyze || st.derived_preagg_used) {
-        let name = unsafe { c_try(|| get_rel_name(oid))? };
-        explain_text(es, c"Derived Index", name)?;
+    unsafe {
+        let (sp, st) = (&*spec, &*stats);
+        let oid = if st.derived_preagg_oid != 0 {
+            st.derived_preagg_oid
+        } else {
+            sp.derived_preagg
+        };
+        if oid != 0 && (!analyze || st.derived_preagg_used) {
+            let name = c_try(|| get_rel_name(oid))?;
+            explain_text(es, c"Derived Index", name)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Emits EXPLAIN properties for a `SiftAggState` (`exec_agg_explain`).
-///
-/// # Safety
-/// `node`, `ancestors`, and `es` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_explain(
     node: *mut c_void,
@@ -307,7 +274,6 @@ pub unsafe extern "C" fn exec_agg_explain(
     es: *mut PgExplainState,
 ) {
     use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
-    // SAFETY: runs under `pg_rs_call`; PG EXPLAIN calls run in `SIFT_HOST_TRY`.
     pg_run_void(|| unsafe {
         let mut snap = MaybeUninit::<ExplainStateSnap>::zeroed();
         sift_explain_snapshot(node, es, snap.as_mut_ptr());
@@ -318,7 +284,6 @@ pub unsafe extern "C" fn exec_agg_explain(
         let sp = &*s.spec;
         let st = &*s.stats;
         let heap_reread_rows = st.heap_reread_rows + s.par_heap_reread_rows;
-
         c_try(|| {
             sift_agg_explain_index(
                 es,
@@ -446,11 +411,6 @@ pub unsafe extern "C" fn exec_agg_explain(
         Ok(())
     });
 }
-
-// ============================================================================
-// 3. Open-scan driver (`agg/open_scan.h`, pub — zero external C callers)
-// ============================================================================
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum OrderedSetScanOp {
@@ -461,9 +421,7 @@ pub enum OrderedSetScanOp {
     OpenScanBqFilter = 5,
     OpenScanCloseSrc = 6,
 }
-
 const OPEN_SCAN_MAX_COLS: usize = 256;
-
 #[repr(C)]
 struct OpenScanRunCtx {
     ncols: c_int,
@@ -472,12 +430,10 @@ struct OpenScanRunCtx {
     vec: [CSiftVec; OPEN_SCAN_MAX_COLS],
     fact: [*mut CSiftVec; OPEN_SCAN_MAX_COLS],
 }
-
 unsafe extern "C" fn open_scan_bq_col(
     arg: *mut c_void,
     c: *const CSiftAggInCol,
 ) -> *const CSiftVec {
-    // SAFETY: `arg` points to `OpenScanRunCtx` live for the duration of `open_scan_run`.
     unsafe {
         let os = &mut *arg.cast::<OpenScanRunCtx>();
         let sl = sift_rs_open_scan_slot_of(os.cols, &mut os.ncols, c);
@@ -495,11 +451,6 @@ unsafe extern "C" fn open_scan_bq_col(
         &raw const os.vec[sl as usize]
     }
 }
-
-/// Runs a batch-source scan over an index or table without zone-scan ops.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn open_scan_run_inner(
     spec: *const CSiftAggSpec,
     group: *mut c_void,
@@ -509,9 +460,7 @@ pub unsafe fn open_scan_run_inner(
     index: *mut HostRel,
     stats: *mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // Allocate PG-backed SiftAggInput + OpenScanRunCtx via `OrderedSetScanOp::OpenScanInit as u32`.
         let mut init_a = SiftCoreBArgs {
             p0: estate.cast(),
             p1: heap.cast(),
@@ -519,7 +468,6 @@ pub unsafe fn open_scan_run_inner(
             ..SiftCoreBArgs::default()
         };
         cb_scan(OrderedSetScanOp::OpenScanInit as u32, &mut init_a)?;
-        // p0 = &in (palloc0'd in CurrentMemoryContext), p1 = in.col, u0 = in.indexoid, i0 = in.ncols
         let inp = init_a.p0;
         let cols_ptr = init_a.p1.cast::<CSiftAggInCol>();
         let indexoid = init_a.u0 as u32;
@@ -587,7 +535,6 @@ pub unsafe fn open_scan_run_inner(
         for i in 0..ncols {
             os.fact[i] = &raw mut os.vec[i];
         }
-        // Sync os.ncols back into `in.ncols` and open source.
         let mut oa = SiftCoreBArgs {
             p0: ops.cast_mut(),
             p1: estate.cast(),
@@ -597,7 +544,6 @@ pub unsafe fn open_scan_run_inner(
         };
         cb_scan(OrderedSetScanOp::OpenScanOpenSrc as u32, &mut oa)?;
         let src = oa.p0;
-
         let mut bs: CSiftBatchSel = core::mem::zeroed();
         let run_res: Result<(), SiftError> = (|| {
             loop {
@@ -629,15 +575,12 @@ pub unsafe fn open_scan_run_inner(
                     };
                     cb_scan(OrderedSetScanOp::OpenScanBqFilter as u32, &mut fa)?;
                 }
-
                 (*stats).batches += 1;
                 (*stats).rows += u64::from(bs.n_active);
-
                 pipe_run_inner(pipe, os.fact.as_ptr(), &mut bs)?;
             }
             Ok(())
         })();
-
         let mut ca = SiftCoreBArgs {
             p0: src,
             ..SiftCoreBArgs::default()
@@ -647,23 +590,10 @@ pub unsafe fn open_scan_run_inner(
         close_res
     }
 }
-
-// ============================================================================
-// 4. Ordered-set / hypothetical-set eligibility (`agg/osa/ffi.h`)
-// ============================================================================
-
-/// Checks whether `Aggref *a` is an eligible ordered-set or hypothetical-set aggregate
-/// (`sift_agg_osa_eligible`).
-///
-/// # Safety
-/// `a` must be a valid PG `Aggref *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const c_void) -> bool {
     unsafe { sift_ordered_eligible(a) }
 }
-
-/// # Safety
-/// `ga` and `nulls` must be valid.
 pub unsafe extern "C" fn agg_osa_takes(ga: *const c_void, nulls: *const bool) -> bool {
     unsafe { sift_ordered_hypothetical(ga) || !*nulls }
 }

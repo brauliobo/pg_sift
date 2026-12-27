@@ -1,15 +1,7 @@
-use crate::plan::pb::exports::join::sift_agg_marker_explain;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-use sift_pg_base::host_result;
-
 use super::ca::*;
 use crate::guard::call_host;
-use crate::hooks::fast;
-use crate::hooks::sift_agg_key_expr_reset;
-use crate::hooks::sift_agg_par_node_summary;
 use crate::hooks::{agg_gen_combine, agg_gen_finish, agg_gen_free, agg_gen_new, agg_gen_unbound};
+use crate::hooks::{fast, sift_agg_key_expr_reset, sift_agg_par_node_summary};
 use crate::hooks::{
     group_agg_datum, group_bulk_next, group_bulk_settle, group_compact_batch, group_compact_next,
     group_dist_init, group_gid_fold_slice, group_key_datums, group_sets_settle, group_tlht_next,
@@ -29,6 +21,10 @@ use crate::plan::order::bsort_cursor::{
     sift_bsort_begin_raw, sift_bsort_finish, sift_bsort_get_slot, sift_bsort_next_raw,
     sift_bsort_put_raw, sift_bsort_put_slot,
 };
+use crate::plan::pb::exports::join::sift_agg_marker_explain;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
     AllocSetContextCreateInternal, ExplainPropertyInteger, ExplainPropertyList,
     ExplainPropertyText, ExplainPropertyUInteger, FunctionCall1Coll, FunctionCall2Coll,
@@ -44,7 +40,7 @@ use sift_pg_agg_abi::stream_state::agg_state_tail;
 use sift_pg_agg_exec::group::fast::{
     sift_rs_wide_batch_build, sift_rs_wide_batch_upsert, sift_rs_wide_dict_upsert,
 };
-
+use sift_pg_base::host_result;
 unsafe extern "C" {
     fn ExplainOpenGroup(
         objtype: *const c_char,
@@ -71,7 +67,6 @@ unsafe extern "C" {
     ) -> bool;
     fn tuplestore_clear(ts: *mut c_void);
 }
-
 impl Request for MakeDatum {
     fn execute(&mut self) -> Result<(), SiftError> {
         let a = self;

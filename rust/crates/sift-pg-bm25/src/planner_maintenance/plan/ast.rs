@@ -1,14 +1,9 @@
-//! PostgreSQL planner nodes, lists, and catalog access.
-use crate::planner_maintenance::host;
+use crate::planner_maintenance::{host, pg_syms as pg};
 use core::ffi::c_void;
 use core::ptr;
-
-use sift_host::SiftError;
-
-use crate::planner_maintenance::pg_syms as pg;
 use pg::pg_try;
+use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
-
 /* ---- Normalized PG NodeTag discriminants ---- */
 pub(crate) const NT_VAR: i64 = 1;
 pub(crate) const NT_CONST: i64 = 2;
@@ -46,7 +41,6 @@ pub(crate) const NT_BITMAPHEAPSCAN: i64 = 34;
 pub(crate) const NT_BITMAPINDEXSCAN: i64 = 35;
 pub(crate) const NT_BITMAPAND: i64 = 36;
 pub(crate) const NT_BITMAPOR: i64 = 37;
-
 /* ---- CustomScan / CustomPath private slot indices ---- */
 pub(crate) const SIFT_PRIV_MODE: i64 = 1;
 pub(crate) const SIFT_PRIV_K: i64 = 2;
@@ -57,31 +51,25 @@ pub(crate) const SIFT_PRIV_KEYOPS: i64 = 7;
 pub(crate) const SIFT_PRIV_TIES: i64 = 10;
 pub(crate) const SIFT_PRIV_GROUP: i64 = 11;
 pub(crate) const SIFT_NPRIV: i64 = 12;
-
 pub(crate) use crate::consts::{
     SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED,
 };
-
 pub(crate) const SIFT_PUSHDOWN_OFF: i32 = 0;
 pub(crate) const SIFT_PUSHDOWN_FORCE: i32 = 2;
-
 /* ---- PG OID / Strategy / Enum constants ---- */
 pub(crate) use sift_abi::pg::{BOOLOID, FLOAT8OID, INT4OID, INT8OID, OIDOID, TEXTOID};
 #[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::INTERNALOID;
 pub(crate) use sift_pg_base::abi::consts::{BTREE_AM_OID, TEXTARRAYOID};
-
 pub(crate) const BTLESS_STRAT: i32 = 1;
 pub(crate) const BTLESSEQUAL_STRAT: i32 = 2;
 #[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::BTEQUAL_STRAT;
 pub(crate) const BTGREATEREQUAL_STRAT: i32 = 4;
 pub(crate) const BTGREATER_STRAT: i32 = 5;
-
 pub(crate) use crate::seg_abi::{
     SIFT_AT_EQ, SIFT_AT_ISNULL, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_AT_NOTNULL,
 };
-
 pub(crate) use host::{catalog as catalog_oids, settings as planner_globals};
 pub(crate) use host::{idx_info, index_clause_info, node_info as node_inspect, root_info};
 pub(crate) use host::{
@@ -102,14 +90,12 @@ pg_function!(bms_is_singleton(a: *mut sift_abi::PgBitmapset) -> bool => pg::bms_
 pg_function!(bms_singleton_member(a: *mut sift_abi::PgBitmapset) -> i32 => pg::bms_singleton_member(a));
 pg_function!(bms_next_member(a: *mut sift_abi::PgBitmapset, prev: i32) -> i32 => pg::bms_next_member(a, prev));
 pg_function!(bms_is_empty(a: *mut sift_abi::PgBitmapset) -> bool => a.is_null() || pg::bms_membership(a) == 0);
-
 pg_function!(make_int8_const(v: i64) -> *mut sift_abi::PgNode => pg::makeConst(INT8OID, -1, 0, 8, v as usize, false, true));
 pg_function!(make_int4_const(v: i32) -> *mut sift_abi::PgNode => pg::makeConst(INT4OID, -1, 0, 4, v as usize, false, true));
 pg_function!(make_oid_const(v: u32) -> *mut sift_abi::PgNode => pg::makeConst(OIDOID, -1, 0, 4, v as usize, false, true));
 pg_function!(make_bool_const(v: bool) -> *mut sift_abi::PgNode => pg::makeConst(BOOLOID, -1, 0, 1, usize::from(v), false, true));
 pg_function!(make_float8_const(v: f64) -> *mut sift_abi::PgNode =>
     pg::makeConst(FLOAT8OID, -1, 0, 8, v.to_bits() as usize, false, true));
-
 #[inline]
 pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(host::make_set(
@@ -121,7 +107,6 @@ pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut sift_abi::PgNode,
         set.len() as i64,
     )?)
 }
-
 #[inline]
 pub(crate) fn strip_relabel(
     node: *mut sift_abi::PgNode,
@@ -131,7 +116,6 @@ pub(crate) fn strip_relabel(
     }
     pg_try(|| unsafe { crate::bm25::sift_strip_relabel(node) })
 }
-
 #[inline]
 pub(crate) fn strip_implicit(
     node: *mut sift_abi::PgNode,

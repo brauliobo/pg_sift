@@ -1,44 +1,30 @@
-//! Live C-ABI FFI exports replacing pure RDEP dirty-granule evaluation and build-view
-//! packing in `src/col/f2/lookup/read_rdep.c`.
-
 use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_derived_list_view_cache,
     sift_host_lookup_cache_reset_scratch,
 };
 use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_derived_list_stamps_current;
+use crate::host::{host_alloc_bytes, sift_rdep_lookup_hash, sift_rdep_lookup_i64};
+use crate::preagg::decl::cstr_bytes;
+use crate::preagg::lookup::deps::{SiftDerivedListHdr, SiftDerivedListPart, SiftLookupDirtyView};
+#[cfg(feature = "testing")]
+use crate::preagg::sift_preagg_refresh_stats;
+use crate::shared::SiftRdepBmCtx;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::rdep::{
     SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
-
-use crate::host::host_alloc_bytes;
-use crate::host::sift_rdep_lookup_hash;
-use crate::host::sift_rdep_lookup_i64;
-use crate::shared::SiftRdepBmCtx;
-
-use crate::preagg::decl::cstr_bytes;
-use crate::preagg::lookup::deps::SiftDerivedListHdr;
-use crate::preagg::lookup::deps::SiftDerivedListPart;
-use crate::preagg::lookup::deps::SiftLookupDirtyView;
-#[cfg(feature = "testing")]
-use crate::preagg::sift_preagg_refresh_stats;
-
-// Verified byte offsets in `SiftDerivedListPart` (408 bytes) and `SiftDerivedListBuildView` (280 bytes):
 const DLP_OFF_RDEP_DATA: usize = 376;
 const DLP_OFF_RDEP_LEN: usize = 384;
-
 const VIEW_OFF_STAMPS: usize = 16;
 const VIEW_STAMPS_SIZE: usize = 48;
 const VIEW_OFF_PROBE: usize = 64;
 const VIEW_OFF_PROBE_BYTES: usize = 72;
 const VIEW_OFF_HEADER: usize = 80;
 const VIEW_OFF_WHERE: usize = 248;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct ViewPackMeta {
@@ -47,12 +33,6 @@ struct ViewPackMeta {
     probe_bytes: usize,
     where_bytes: usize,
 }
-
-/// Evaluates embedded RDEP postings for a derived-list part against `dirty` into a newly
-/// host-allocated granule bitmap `*dirty_bm_out`.
-///
-/// # Safety
-/// `dlp`, `dirty`, `dirty_bm_out`, and `nchanged_out` must match the C contract.
 pub unsafe fn sift_lookup_rdep_dirty_granules(
     dlp: *const SiftDerivedListPart,
     ng: u32,
@@ -60,11 +40,9 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
     dirty_bm_out: *mut *mut u8,
     nchanged_out: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *dirty_bm_out = ptr::null_mut();
         *nchanged_out = 0;
-
         if dlp.is_null() || dirty.is_null() || ng == 0 {
             return false;
         }
@@ -149,16 +127,12 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
         {
             sift_preagg_refresh_stats.logical_slices_changed += i64::from(ctx.nset);
         }
-
         *dirty_bm_out = ctx.bm;
         *nchanged_out = ctx.nset;
-
         true
     }
 }
-
 unsafe fn view_probe_and_where(base: *const u8) -> (usize, *const core::ffi::c_char, usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let probe_bytes = base.add(VIEW_OFF_PROBE_BYTES).cast::<usize>().read();
         let where_ptr = {
@@ -174,38 +148,24 @@ unsafe fn view_probe_and_where(base: *const u8) -> (usize, *const core::ffi::c_c
         (probe_bytes, where_ptr, where_bytes)
     }
 }
-
-/// Computes the packed byte size of a `SiftDerivedListBuildView` for parallel DSM transfer.
-///
-/// # Safety
-/// `view` may be null or a valid `SiftDerivedListBuildView`.
 pub(crate) unsafe fn sift_derived_list_view_pack_size(view: *const c_void) -> usize {
     if view.is_null() {
         return 0;
     }
-    // SAFETY: verified offsets in `SiftDerivedListBuildView`.
     let (probe_bytes, _, where_bytes) = unsafe { view_probe_and_where(view.cast::<u8>()) };
     size_of::<ViewPackMeta>()
         .saturating_add(probe_bytes)
         .saturating_add(where_bytes)
 }
-
-/// Serializes a `SiftDerivedListBuildView` into `buf` for parallel DSM transfer.
-///
-/// # Safety
-/// `view` must be valid; `buf` must hold at least `sift_derived_list_view_pack_size(view)` bytes.
 pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let base = view.cast::<u8>();
         let mut stamps = [0u8; VIEW_STAMPS_SIZE];
-
         ptr::copy_nonoverlapping(
             base.add(VIEW_OFF_STAMPS),
             stamps.as_mut_ptr(),
             VIEW_STAMPS_SIZE,
         );
-
         let header = base
             .add(VIEW_OFF_HEADER)
             .cast::<SiftDerivedListHdr>()
@@ -219,7 +179,6 @@ pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut 
             where_bytes,
         };
         let dst = buf.cast::<u8>();
-
         ptr::copy_nonoverlapping(
             (&raw const meta).cast::<u8>(),
             dst,
@@ -234,33 +193,23 @@ pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut 
         }
     }
 }
-
 #[inline]
 unsafe fn rdep_bm_bit_clear(bm: *const u8, g: u32) -> bool {
-    // SAFETY: `bm` covers `g >> 3` when non-null.
     !bm.is_null() && (unsafe { *bm.add((g >> 3) as usize) } & (1u8 << (g & 7))) == 0
 }
-
 unsafe fn eval_rdep_dirty_bm(
     src: *const SiftDerivedListPart,
     cache: *mut sift_abi::HostLookupCache,
     ng: u32,
 ) -> *mut u8 {
-    // SAFETY: `src` and `cache` are valid.
     unsafe {
         let dh = (&raw const (*src).hdr).cast::<crate::shared::CDerivedListHdr>();
         let dirty = sift_derived_list_dirty_view(cache, dh);
-        let mut dirty_bm = ptr::null_mut();
-        let mut nchanged: u32 = 0;
+        let (mut dirty_bm, mut nchanged) = (ptr::null_mut(), 0u32);
         let _ = sift_lookup_rdep_dirty_granules(src, ng, dirty, &mut dirty_bm, &mut nchanged);
         dirty_bm
     }
 }
-
-/// Checks whether granule `g` of `src` is current using cached RDEP bitmap (`sift_lookup_granule_current_rdep`).
-///
-/// # Safety
-/// `src` and `cache` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
     src: *const SiftDerivedListPart,
@@ -270,7 +219,6 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
     use crate::preagg::lookup::read_api::sift_derived_list_granule_dependent;
     use crate::preagg::lookup::read_api::sift_derived_list_refs_match;
     let msrc = src.cast_mut();
-    // SAFETY: zero live `Drop` locals across PG/cache calls.
     unsafe {
         if !sift_derived_list_granule_dependent(src, g) {
             #[cfg(feature = "testing")]
@@ -301,7 +249,6 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
         unchanged
     }
 }
-
 unsafe fn rdep_slot_current(
     src: *const SiftDerivedListPart,
     g: u32,
@@ -311,7 +258,6 @@ unsafe fn rdep_slot_current(
 ) -> bool {
     use crate::preagg::lookup::read_api::sift_derived_list_granule_dependent;
     use crate::preagg::lookup::read_api::sift_derived_list_refs_match;
-    // SAFETY: `src` and `cache` are valid.
     unsafe {
         if rdep_bm_bit_clear(dirty_bm, g) {
             #[cfg(feature = "testing")]
@@ -340,11 +286,6 @@ unsafe fn rdep_slot_current(
         unchanged && !route_changed
     }
 }
-
-/// Checks whether slots `[first_slot, first_slot + nslots)` are current (`sift_lookup_refs_current_rdep`).
-///
-/// # Safety
-/// `src` and `cache` must be valid.
 pub(crate) unsafe fn sift_lookup_refs_current_rdep(
     src: *const SiftDerivedListPart,
     first_slot: u32,
@@ -352,7 +293,6 @@ pub(crate) unsafe fn sift_lookup_refs_current_rdep(
     cache: *mut sift_abi::HostLookupCache,
     require_same_route: bool,
 ) -> bool {
-    // SAFETY: `src` and `cache` are valid.
     unsafe {
         let ng = (*(*src).part).hdr.ngranules;
         if u64::from(first_slot) + u64::from(nslots) > u64::from(ng) {
@@ -372,11 +312,6 @@ pub(crate) unsafe fn sift_lookup_refs_current_rdep(
         current
     }
 }
-
-/// Alias delegating to `sift_lookup_refs_current_rdep` (`sift_derived_list_refs_current`).
-///
-/// # Safety
-/// `src` and `cache` must be valid.
 pub(crate) unsafe fn sift_derived_list_refs_current(
     src: *const SiftDerivedListPart,
     first_slot: u32,
@@ -384,14 +319,8 @@ pub(crate) unsafe fn sift_derived_list_refs_current(
     cache: *mut sift_abi::HostLookupCache,
     require_same_route: bool,
 ) -> bool {
-    // SAFETY: delegates directly.
     unsafe { sift_lookup_refs_current_rdep(src, first_slot, nslots, cache, require_same_route) }
 }
-
-/// Computes per-slot staleness bitmap for `src` (`sift_derived_list_stale_slots`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_derived_list_stale_slots(
     source: *const c_void,
     ncols: core::ffi::c_int,
@@ -399,7 +328,6 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
     src: *const SiftDerivedListPart,
     verdict: *mut c_void,
 ) -> *mut u8 {
-    // SAFETY: zero live `Drop` locals across PG/cache calls.
     unsafe {
         if view.is_null()
             || (*view).snapshot.is_null()
@@ -429,11 +357,6 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
         stale
     }
 }
-
-/// Unpacks a serialized parallel-worker `SiftDerivedListBuildView` (`sift_derived_list_view_unpack`).
-///
-/// # Safety
-/// `buf[..len]` must be valid when `len > 0`; `cx` must be valid.
 pub(crate) unsafe fn sift_derived_list_view_unpack(
     buf: *const c_void,
     len: usize,
@@ -444,7 +367,6 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
     if len == 0 {
         return ptr::null_mut();
     }
-    // SAFETY: zero live `Drop` locals; allocates in `cx`.
     unsafe {
         let mut meta = core::mem::MaybeUninit::<ViewPackMeta>::zeroed();
         ptr::copy_nonoverlapping(

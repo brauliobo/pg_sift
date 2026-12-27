@@ -1,20 +1,17 @@
 use super::init::stream_topk_flush_block;
 use super::topk::{finish_topk_section, stream_record_root};
 use super::*;
-
 pub(super) unsafe fn begin_sec(
     s: &mut SiftEmitStreamState,
     tag: u16,
     err: *mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     let mut start = 0u64;
-    // SAFETY: begins section.
     let res = unsafe {
         sift_rs_f2a_emit_begin_section(s.out, s.dir.as_mut_ptr(), &mut s.nsec, tag, &mut start, err)
     };
     if res.is_ok() { Ok(start) } else { Err(res) }
 }
-
 unsafe fn write_sec_footer(
     out: *mut SiftScopeWriteC,
     cnt: u32,
@@ -23,32 +20,24 @@ unsafe fn write_sec_footer(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let f: [u32; 2] = [cnt, flags];
-    // SAFETY: writes footer count/flags.
     crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out, &f, err) });
-    // SAFETY: writes pool byte length.
     unsafe { crate::f2::cube::write_pod_st(out, &pool, err) }
 }
-
 unsafe fn stream_pool_and_pad(
     out: *mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
     flag: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: streams pool.
     crate::try_status!(unsafe { stream_and_close_pool(out, p, flag, err) });
-    // SAFETY: pads output.
     unsafe { sift_f2a_scope_write_pad(out, err) }
 }
-
 unsafe fn finish_excl_section(s: &mut SiftEmitStreamState, err: *mut SiftErrBuf) -> SiftStatus {
     let out = s.out;
-    // SAFETY: begins EXCL section.
     let start = match unsafe { begin_sec(s, SEC_SCOPE_EXCL, err) } {
         Ok(v) => v,
         Err(st) => return st,
     };
-    // SAFETY: streams excl payload pool and pads.
     crate::try_status!(unsafe {
         stream_pool_and_pad(out, &mut s.excl_pool, &mut s.has_excl_pool, err)
     });
@@ -85,18 +74,13 @@ unsafe fn finish_excl_section(s: &mut SiftEmitStreamState, err: *mut SiftErrBuf)
         ),
     ];
     for (pool, flag, off_slot) in pools {
-        // SAFETY: reads `out->len`.
         *off_slot = unsafe { (*out).len } - start;
-        // SAFETY: streams excl sub-pool and pads.
         crate::try_status!(unsafe { stream_pool_and_pad(out, pool, &mut *flag, err) });
     }
-    // SAFETY: writes excl footer.
     crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out, &ft, err) });
-    // SAFETY: ends EXCL section.
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn finish_desc_section(
     out: *mut SiftScopeWriteC,
@@ -110,7 +94,6 @@ unsafe fn finish_desc_section(
     cnt: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut start = 0u64;
         crate::try_status!(sift_rs_f2a_emit_begin_section(
@@ -124,17 +107,11 @@ unsafe fn finish_desc_section(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_emit_stream_finish`.
-///
-/// # Safety
-/// `st` and `em` must be valid.
 pub unsafe fn sift_rs_f2a_emit_stream_finish(
     st: *mut SiftEmitStreamState,
     em: *mut SiftEmitC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `st` and `em` are valid.
     let (s, emr) = unsafe { (&mut *st, &*em) };
     let out = s.out;
     let mut hdr = emr.hdr;
@@ -170,30 +147,20 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
         | if s.off64 { SIFT_SMETA_OFF64 } else { 0 }
         | if s.l0_off64 { SIFT_SMETA_L0_OFF64 } else { 0 }
         | if s.l1_off64 { SIFT_SMETA_L1_OFF64 } else { 0 };
-
-    // SAFETY: releases single-key scratch buffers.
     unsafe { s.free_tmp_arrays() };
-
-    // 2. Finish L1
-    // SAFETY: reads `out->len`.
     let pool_l1 = unsafe { (*out).len } - s.l1_start;
-    // SAFETY: pads output and streams L1 descriptors.
     crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
-    // SAFETY: streams L1 descriptors.
     crate::try_status!(unsafe {
         stream_and_close_pool(out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool, err)
     });
     if s.l1_off64 {
-        // SAFETY: streams L1 high offsets.
         crate::try_status!(unsafe {
             stream_and_close_pool(out, &mut s.l1_hi_pool, &mut s.has_l1_hi_pool, err)
         });
     } else if s.has_l1_hi_pool {
         s.has_l1_hi_pool = false;
-        // SAFETY: closes unused `l1_hi_pool`.
         unsafe { sift_scpool_close(&mut s.l1_hi_pool) };
     }
-    // SAFETY: writes L1 footer.
     crate::try_status!(unsafe {
         write_sec_footer(
             out,
@@ -203,50 +170,30 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             err,
         )
     });
-    // SAFETY: ends L1 section.
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, s.l1_start) };
-
-    // 3. TOPK
-    // SAFETY: finishes TOPK section.
     crate::try_status!(unsafe { finish_topk_section(s, err) });
-
-    // 4. MONTHMAP
-    // SAFETY: begins MONTHMAP section.
     let start = match unsafe { begin_sec(s, SEC_SCOPE_MONTHMAP, err) } {
         Ok(v) => v,
         Err(st) => return st,
     };
-    // SAFETY: streams monthmap pool.
     crate::try_status!(unsafe {
         stream_and_close_pool(out, &mut s.mm_pool, &mut s.has_mm_pool, err)
     });
-    // SAFETY: ends MONTHMAP section.
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
-
-    // 5. L2
-    // SAFETY: begins L2 section.
     let start = match unsafe { begin_sec(s, SEC_SCOPE_L2, err) } {
         Ok(v) => v,
         Err(st) => return st,
     };
-    // SAFETY: streams L2 payload pool.
     crate::try_status!(unsafe {
         stream_and_close_pool(out, &mut s.l2_pool, &mut s.has_l2_pool, err)
     });
-    // SAFETY: reads `out->len`.
     let pool_l2 = unsafe { (*out).len } - start;
-    // SAFETY: pads output.
     crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
-    // SAFETY: streams root descriptor pool.
     crate::try_status!(unsafe {
         stream_and_close_pool(out, &mut s.root_pool, &mut s.has_root_pool, err)
     });
-    // SAFETY: writes L2 footer.
     crate::try_status!(unsafe { write_sec_footer(out, s.nkeys, 0, pool_l2, err) });
-    // SAFETY: ends L2 section.
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
-
-    // 6 & 7. L2_YEAR & DAYBLOCKS
     if s.has_time {
         let time_secs: [(
             u16,
@@ -274,7 +221,6 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             ),
         ];
         for (tag, pay, has_pay, desc, has_desc, cnt) in time_secs {
-            // SAFETY: finishes time-indexed descriptor section.
             crate::try_status!(unsafe {
                 finish_desc_section(
                     out,
@@ -291,15 +237,9 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             });
         }
     }
-
-    // 8. EXCL
     if s.has_excl {
-        // SAFETY: finishes EXCL section.
         crate::try_status!(unsafe { finish_excl_section(s, err) });
     }
-
-    // 9. Tail sections + Trailer
-    // SAFETY: emits tail sections.
     crate::try_status!(unsafe {
         sift_rs_f2a_emit_tail_sections(
             out,
@@ -319,20 +259,12 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             err,
         )
     });
-    // SAFETY: closes stream and frees resources.
     unsafe { stream_close(st, false) };
     SiftStatus::Ok
 }
-
-/// C-ABI export for `sift_emit_stream_abort`.
-///
-/// # Safety
-/// `st` may be null or valid.
 pub unsafe fn sift_emit_stream_abort(st: *mut SiftEmitStreamState) {
-    // SAFETY: unwind-closes stream.
     unsafe { stream_close(st, true) };
 }
-
 unsafe fn dump_shard_pool(
     out: *mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
@@ -341,7 +273,6 @@ unsafe fn dump_shard_pool(
     len: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *off = (*out).len;
         let res = stream_and_close_pool(out, p, flag, err);
@@ -351,18 +282,12 @@ unsafe fn dump_shard_pool(
         res
     }
 }
-
-/// FFI entrypoint for `sift_emit_stream_shard_finish`.
-///
-/// # Safety
-/// `st`, `out`, and `ft` must be valid.
 pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
     st: *mut SiftEmitStreamState,
     out: *mut SiftScopeWriteC,
     ft: *mut SiftParShardFooterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, ftr) = (&mut *st, &mut *ft);
         if !s.shard_mode || s.in_key {
@@ -493,19 +418,12 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_emit_stream_stitch_info`.
-///
-/// # Safety
-/// `st` and `info` must be valid.
 pub unsafe fn sift_emit_stream_stitch_info(
     st: *mut SiftEmitStreamState,
     info: *mut SiftEmitStreamStitchC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *st;
-
         *info = SiftEmitStreamStitchC {
             out: s.out,
             l1_start: s.l1_start,
@@ -537,11 +455,6 @@ pub unsafe fn sift_emit_stream_stitch_info(
         };
     }
 }
-
-/// FFI entrypoint for `sift_emit_stream_stitch_root`.
-///
-/// # Safety
-/// `st` and `root` must be valid; `topk_bytes` must be valid for `topk_len` when `topk_len > 0`.
 pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
     st: *mut SiftEmitStreamState,
     root: *mut SiftScopeL2RootC,
@@ -550,7 +463,6 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
     need_off64: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, rr) = (&mut *st, &mut *root);
         let old = sift_f2a_mcxt_switch(s.mcxt);
@@ -591,16 +503,9 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
         status
     }
 }
-
-/// C-ABI export for `sift_key_rec_free`.
-///
-/// # Safety
-/// `rec` must be valid.
 pub unsafe fn sift_key_rec_free(rec: *mut SiftKeyRecC, free_node_blocks: bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rr = &mut *rec;
-
         if !rr.nodes.is_null() {
             if free_node_blocks {
                 for j in 0..rr.nnodes {

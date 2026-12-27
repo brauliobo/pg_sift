@@ -1,9 +1,3 @@
-use core::ptr;
-use core::sync::atomic::Ordering as AtomicOrdering;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use super::super::{
     err_from_buf_u32, internal_err, sift_r3_mcxt_delete, sift_r3_mcxt_mem_allocated,
     sift_r3_mcxt_set_parent, sift_r3_pfree, try_alloc,
@@ -14,28 +8,26 @@ use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaPatch, SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, col_kind,
 };
 use crate::manifest::col_delta::cd_att_bit;
-
-///
-/// # Safety
-/// `m` must be null or a valid unshared `CSiftColDeltaPartMap`; `err` valid or null.
+use core::ptr;
+use core::sync::atomic::Ordering as AtomicOrdering;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
     m: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if m.is_null() {
-            return Ok(());
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let map = unsafe { &*m };
-        if !map.under.is_null() {
-            return Err(internal_err(
-                "a column delta part map that lies over a shared one was freed as one owner's",
-            ));
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    unsafe {
+        let _f = || {
+            if m.is_null() {
+                return Ok(());
+            }
+            let map = &*m;
+            if !map.under.is_null() {
+                return Err(internal_err(
+                    "a column delta part map that lies over a shared one was freed as one owner's",
+                ));
+            }
             if !map.strpool.is_null() {
                 sift_r3_pfree(map.strpool);
             }
@@ -43,20 +35,16 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
             sift_r3_pfree(map.patch_pool);
             sift_r3_pfree(map.grans);
             sift_r3_pfree(m);
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// # Safety
-/// `cx` and `out` must be valid.
 pub unsafe fn sift_rs_col_delta_part_map_context(
     cx: *mut HostMemCtx,
     out: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let res = unsafe {
         sift_r3_cache_create_context_in_try(
             cx,
@@ -70,20 +58,15 @@ pub unsafe fn sift_rs_col_delta_part_map_context(
     *out = res;
     Ok(())
 }
-
-/// # Safety
-/// `map_cx` and `out` must be valid; `map` valid or null.
 pub unsafe fn sift_rs_col_delta_part_map_share(
     map_cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
     out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if map.is_null() {
             sift_r3_mcxt_delete(map_cx);
             *out = ptr::null_mut();
-
             return Ok(());
         }
         let mut root = PM_ROOT.load(AtomicOrdering::Relaxed);
@@ -112,17 +95,11 @@ pub unsafe fn sift_rs_col_delta_part_map_share(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_col_delta_part_map_unref`.
-///
-/// # Safety
-/// `map` must be null or a valid shared `CSiftColDeltaPartMap`; `err` valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
     mut map: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             loop {
@@ -150,10 +127,8 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
                     let under_bytes = if under.is_null() { 0 } else { (*under).bytes };
                     let freed = m.bytes.saturating_sub(under_bytes);
                     let cx = m.cx;
-
                     sift_r3_cache_delete_context(cx);
                     sift_r3_mem_release_os(freed);
-
                     map = under;
                 } else {
                     return Ok(());
@@ -163,14 +138,10 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// `cx` must be valid; `map` valid or null.
 pub unsafe fn sift_rs_col_delta_part_map_hold_in(
     cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let held = part_map_ref(map);
         if let Err(e) = sift_r3_register_pm_hold_try(cx, held) {
@@ -183,17 +154,11 @@ pub unsafe fn sift_rs_col_delta_part_map_hold_in(
         Ok(())
     }
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_gran_map`.
-///
-/// # Safety
-/// `m` must be null or a valid `CSiftColDeltaPartMap`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_gran_map(
     m: *const CSiftColDeltaPartMap,
     granule_id: u32,
 ) -> *const CSiftColDeltaGranMap {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             return ptr::null();
@@ -211,42 +176,26 @@ pub unsafe extern "C" fn sift_col_delta_gran_map(
         map.grans.add(lo)
     }
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_patches_all`.
-///
-/// # Safety
-/// `it` must be writable; `gm` valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_patches_all(
     it: *mut CSiftColDeltaPatchIter,
     gm: *const CSiftColDeltaGranMap,
 ) {
-    // SAFETY: caller provides valid `it`.
     unsafe { iter_init(&mut *it, gm, SIFT_COL_DELTA_MAP_LAYERS, 0, true) };
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_patches_of`.
-///
-/// # Safety
-/// `it` must be writable; `gm` valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_patches_of(
     it: *mut CSiftColDeltaPatchIter,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
 ) {
-    // SAFETY: caller provides valid `it`.
     unsafe { iter_init(&mut *it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
 }
-
-/// # Safety
-/// `gm` must be valid or null.
 pub unsafe fn sift_col_delta_find_row(
     mut gm: *const CSiftColDeltaGranMap,
     attnum: i16,
     row: u16,
 ) -> *const CSiftColDeltaPatch {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if gm.is_null() || ((*gm).attnum_bloom & cd_att_bit(attnum)) == 0 {
             return ptr::null();
@@ -266,13 +215,11 @@ pub unsafe fn sift_col_delta_find_row(
         ptr::null()
     }
 }
-
 fn apply_cell(
     cells: &mut COverlayCells,
     p: &CSiftColDeltaPatch,
     attnum: i16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = p.row_ordinal as usize;
         let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
@@ -310,7 +257,6 @@ fn apply_cell(
                 *dst.add(len) = 0;
                 dst.cast_const()
             };
-
             *cells.s.add(r) = CSiftStrCell {
                 p: copy.cast(),
                 len: if isnull { 0 } else { u32::from(p.vlen) },
@@ -320,15 +266,11 @@ fn apply_cell(
         Ok(())
     }
 }
-
-/// # Safety
-/// `cells` must be valid; `gm` valid or null.
 pub unsafe fn sift_rs_col_delta_apply_cells(
     cells: *mut COverlayCells,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &mut *cells;
         let mut it = CSiftColDeltaPatchIter {

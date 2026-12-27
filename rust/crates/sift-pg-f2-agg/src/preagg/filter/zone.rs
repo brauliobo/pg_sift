@@ -1,19 +1,12 @@
+use super::*;
+use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
-use crate::preagg::elem_month::CSiftF2GranOffer;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
     sift_f2_zone_verdict,
 };
-
-use super::*;
-use sift_abi::{HostRel, SiftErrBuf};
-
-/// Resolve the schema leaf index for a zone-testable FILTER predicate.
-///
-/// # Safety
-/// `spec`, `first`, `defs`, `pred`, and `leaf_out` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
     spec: *const c_void,
     first: *const c_int,
@@ -22,16 +15,13 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
     pred: *const c_void,
     leaf_out: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nfcols: c_int = 0;
         let mut nfilters: c_int = 0;
         let mut ndims: c_int = 0;
         let mut pi = CFilterPredInfo::default();
-
         crate::abi_readers::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims);
         sift_f2e_pg_pred_info(pred, &mut pi);
-
         if pi.vec < 0 || pi.vec >= nfcols {
             return false;
         }
@@ -45,8 +35,7 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
             return false;
         }
         let d = &*defs.add(leaf as usize);
-        let mut is_wide = false;
-        let mut has_path = false;
+        let (mut is_wide, mut has_path) = (false, false);
         sift_f2e_pg_col_def_flags(d, &mut is_wide, &mut has_path);
         if d.parent >= 0 || d.lane != 0 || is_wide || (d.flags & SIFT_COLD_LOSSY) != 0 || has_path {
             return false;
@@ -74,11 +63,6 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
         }
     }
 }
-
-/// Evaluate whether a granule zone proves `pred` is all-true (`want_all`) or all-false (`!want_all`).
-///
-/// # Safety
-/// `def`, `pred`, and `z` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_filter_pred_zone_match(
     def: *const SiftColDef,
     leaf: c_int,
@@ -87,7 +71,6 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_match(
     nrows: u32,
     want_all: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pi = CFilterPredInfo::default();
         sift_f2e_pg_pred_info(pred, &mut pi);
@@ -96,7 +79,6 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_match(
         } else {
             ZoneVerdict::ZNone
         };
-
         let colop = match pi.op {
             SPO_EQ => SIFT_COL_CMP_EQ,
             SPO_NE => SIFT_COL_CMP_NE,
@@ -144,7 +126,6 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_match(
             }
             _ => return false,
         };
-
         let mut val = SiftColValue {
             v: SiftColValUnion { i: 0 },
             len: 0,
@@ -175,8 +156,6 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_match(
         sift_f2_zone_verdict(def, &cp, z, nrows, false, ptr::null_mut()) == want
     }
 }
-
-/// Return true if 1-based FILTER clause `fclause` has a zone-testable conjunct or complete OR group.
 unsafe fn clause_any_group_empty(
     clauses: *const c_void,
     fidx: c_int,
@@ -186,7 +165,6 @@ unsafe fn clause_any_group_empty(
     let mut checked_groups = 0u32;
     let pred_at = |idx: c_int| -> (*const c_void, c_int) {
         let (mut ptr_p, mut grp, mut _vec) = (ptr::null(), 0, 0);
-        // SAFETY: `idx < npred`.
         unsafe { sift_f2e_pg_clause_pred_at(clauses, fidx, idx, &mut ptr_p, &mut grp, &mut _vec) };
         (ptr_p, grp)
     };
@@ -216,16 +194,12 @@ unsafe fn clause_any_group_empty(
     }
     false
 }
-
-/// # Safety
-/// `f` (may be null), `first`, and `schema` must be valid pointers.
 pub unsafe fn sift_agg_preagg_clause_zone_provable(
     f: *const SiftPreaggFcols,
     first: *const c_int,
     schema: *const c_void,
     fclause: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((fr, fidx)) = super::checked_fclause(f, fclause) else {
             return false;
@@ -235,12 +209,10 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
         sift_f2e_pg_schema_defs(schema, &mut defs, &mut ndefs);
         let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
         let mut fleaf: c_int = 0;
-
         for p in 0..npred {
             let mut pred_ptr = ptr::null();
             let mut grp: c_int = 0;
             let mut _vec: c_int = 0;
-
             sift_f2e_pg_clause_pred_at(fr.clauses, fidx, p, &mut pred_ptr, &mut grp, &mut _vec);
             if grp == 0 {
                 if sift_agg_filter_pred_zone_leaf(fr.spec, first, defs, ndefs, pred_ptr, &mut fleaf)
@@ -253,7 +225,6 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
             let mut pred_ptr = ptr::null();
             let mut grp: c_int = 0;
             let mut _vec: c_int = 0;
-
             sift_f2e_pg_clause_pred_at(fr.clauses, fidx, p, &mut pred_ptr, &mut grp, &mut _vec);
             if grp == 0 {
                 continue;
@@ -263,7 +234,6 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
                 let mut qpred = ptr::null();
                 let mut qgrp: c_int = 0;
                 let mut _qvec: c_int = 0;
-
                 sift_f2e_pg_clause_pred_at(fr.clauses, fidx, q, &mut qpred, &mut qgrp, &mut _qvec);
                 if qgrp == grp {
                     if !sift_agg_filter_pred_zone_leaf(
@@ -281,14 +251,12 @@ pub unsafe fn sift_agg_preagg_clause_zone_provable(
         false
     }
 }
-
 unsafe fn pred_zone_empty_offer(
     spec: *const c_void,
     first: *const c_int,
     o: &CSiftF2GranOffer,
     pred: *const c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut defs = ptr::null();
         let mut ndefs: c_int = 0;
@@ -304,8 +272,7 @@ unsafe fn pred_zone_empty_offer(
             nnull: 0,
             flags: 0,
         };
-        let mut nrows = 0u32;
-        let mut bloom = 0u64;
+        let (mut nrows, mut bloom) = (0u32, 0u64);
         if !sift_f2e_pg_residual_part_zone_check(
             o,
             phys_leaf,
@@ -325,30 +292,25 @@ unsafe fn pred_zone_empty_offer(
                 return false;
             }
         }
-
         sift_agg_filter_pred_zone_match(defs.add(fleaf as usize), fleaf, pred, &z, nrows, false)
     }
 }
-
 unsafe fn clause_zone_empty_offer(
     f: &SiftPreaggFcols,
     first: *const c_int,
     o: &CSiftF2GranOffer,
     fidx: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !*f.clause_ok.add(fidx as usize) {
             return false;
         }
         let npred = sift_f2e_pg_clause_npred(f.clauses, fidx);
-
         clause_any_group_empty(f.clauses, fidx, npred, |pred_ptr| {
             pred_zone_empty_offer(f.spec, first, o, pred_ptr)
         })
     }
 }
-
 unsafe extern "C" fn clause_zone_empty_sample_cb(
     f: *const SiftPreaggFcols,
     first: *const c_int,
@@ -360,7 +322,6 @@ unsafe extern "C" fn clause_zone_empty_sample_cb(
     nrows: u32,
     fidx: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let fr = &*f;
         if !*fr.clause_ok.add(fidx as usize) {
@@ -370,7 +331,6 @@ unsafe extern "C" fn clause_zone_empty_sample_cb(
         let mut ndefs: c_int = 0;
         sift_f2e_pg_schema_defs(schema, &mut defs, &mut ndefs);
         let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
-
         let pred_empty = |pred_ptr: *const c_void| -> bool {
             let mut fleaf: c_int = 0;
             if !sift_agg_filter_pred_zone_leaf(fr.spec, first, defs, ndefs, pred_ptr, &mut fleaf) {
@@ -385,7 +345,6 @@ unsafe extern "C" fn clause_zone_empty_sample_cb(
             if !crate::abi_readers::read_zone_at(rel, part, zs, fleaf, g, &mut z) {
                 return false;
             }
-
             sift_agg_filter_pred_zone_match(
                 defs.add(fleaf as usize),
                 fleaf,
@@ -395,30 +354,19 @@ unsafe extern "C" fn clause_zone_empty_sample_cb(
                 false,
             )
         };
-
         clause_any_group_empty(fr.clauses, fidx, npred, pred_empty)
     }
 }
-
-/// Return true if every residual FILTER clause in `pb->residual_fclause_mask` is zone-proven empty.
-///
-/// # Safety
-/// `pa`, `pb`, and `o` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_residual_empty(
     pa: *const c_void,
     pb: *const sift_abi::HostPreaggBlock,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut info = CFilterAggBindInfo::default();
-        let mut cd = ptr::null();
-        let mut fcol_dim = ptr::null();
-        let mut dict = ptr::null();
-        let mut eval_mask = 0u64;
-        let mut mask = 0u64;
-        let mut agg_mode = ptr::null();
-
+        let (mut cd, mut fcol_dim, mut dict, mut eval_mask) =
+            (ptr::null(), ptr::null(), ptr::null(), 0u64);
+        let (mut mask, mut agg_mode) = (0u64, ptr::null());
         sift_f2e_pg_filter_agg_info(pa, pb, 0, &mut info);
         sift_f2e_pg_pb_fcols_info(
             pb,
@@ -429,7 +377,6 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
             &mut mask,
             &mut agg_mode,
         );
-
         if mask == 0 {
             return true;
         }
@@ -451,11 +398,6 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
         true
     }
 }
-
-/// Sample granules to estimate the fraction where at least one residual FILTER clause is non-empty.
-///
-/// # Safety
-/// `pa`, `heap`, `base`, and `store` must be valid (or null where handled).
 pub(crate) unsafe fn sift_agg_preagg_residual_frac(
     pa: *const c_void,
     heap: *mut HostRel,
@@ -463,7 +405,6 @@ pub(crate) unsafe fn sift_agg_preagg_residual_frac(
     store: *const sift_pg_table::types::CSiftF2Store,
     residual_fclause_mask: u64,
 ) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if residual_fclause_mask == 0 {
             return 0.0;
@@ -473,7 +414,6 @@ pub(crate) unsafe fn sift_agg_preagg_residual_frac(
         if info.fc.is_null() || base.is_null() || store.is_null() {
             return 1.0;
         }
-
         sift_f2e_pg_residual_sample_frac(
             info.fc,
             info.first,

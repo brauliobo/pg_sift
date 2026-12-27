@@ -1,28 +1,21 @@
-//! Lock-free DSM open write-buffer totals table and write-buffer header summaries
-//! (migrated from `src/host_pg/bm25_wread.c`).
-
 use super::host;
+use super::wread::wbuf_walk_totals;
+use crate::SiftSegEntry;
+use crate::consts::{
+    SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_OPEN, SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF,
+};
 use crate::planner_maintenance::write_buffer;
 use core::cell::Cell;
 use core::hint::spin_loop;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
-
 use sift_abi::ffi::CRelFileLocator;
 use sift_host::SiftError;
-
-use super::wread::wbuf_walk_totals;
-use crate::SiftSegEntry;
-
-use crate::consts::{
-    SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_OPEN, SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF,
-};
 use sift_pg_base::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
 const WBUF_OPEN_SLOTS: usize = 256;
 const WBUF_OPEN_PROBES: usize = 8;
 const SIFT_WBUF_SUMMARY_SEALED: u32 = 0x0001;
 const SIFT_WBUF_HEADER_SIZE: usize = 104;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(super) struct WbufSummaryData {
@@ -31,24 +24,20 @@ pub(super) struct WbufSummaryData {
     ndocs: u64,
     sum_dl: u64,
 }
-
 #[repr(C)]
 struct WbufOpenSlot {
     tag: AtomicU64,
     ndocs: AtomicU64,
     sum_dl: AtomicU64,
 }
-
 #[derive(Copy, Clone)]
 struct OpenTablePtr {
     base: *mut u8,
     stride: usize,
 }
-
 thread_local! {
     static WBUF_OPEN_SHM: Cell<Option<OpenTablePtr>> = const { Cell::new(None) };
 }
-
 fn open_table() -> Result<OpenTablePtr, SiftError> {
     if let Some(t) = WBUF_OPEN_SHM.with(Cell::get) {
         return Ok(t);
@@ -61,21 +50,14 @@ fn open_table() -> Result<OpenTablePtr, SiftError> {
     WBUF_OPEN_SHM.with(|cell| cell.set(Some(t)));
     Ok(t)
 }
-
 #[inline]
 fn slot_ref(t: OpenTablePtr, idx: usize) -> &'static WbufOpenSlot {
-    // SAFETY: `t.base` points to `WBUF_OPEN_SLOTS` cache-line-aligned slots in DSM.
     unsafe {
         &*(t.base
             .add((idx & (WBUF_OPEN_SLOTS - 1)) * t.stride)
             .cast::<WbufOpenSlot>())
     }
 }
-
-/// Initializes a freshly-allocated `WbufOpenTable` in DSM (called from `sift_dsm_join`).
-///
-/// # Safety
-/// `base` must point to `WBUF_OPEN_SLOTS * stride` writable bytes aligned to `stride`.
 pub(crate) unsafe fn init_open_table_raw(base: *mut u8, stride: usize) {
     let t = OpenTablePtr { base, stride };
     for i in 0..WBUF_OPEN_SLOTS {
@@ -85,7 +67,6 @@ pub(crate) unsafe fn init_open_table_raw(base: *mut u8, stride: usize) {
         s.sum_dl.store(0, Ordering::Relaxed);
     }
 }
-
 #[inline]
 fn splitmix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -93,7 +74,6 @@ fn splitmix64(mut x: u64) -> u64 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     x ^ (x >> 31)
 }
-
 #[inline]
 fn wbuf_open_tag(loc: &CRelFileLocator, seg_gen: u64) -> u64 {
     let k0 = (u64::from(loc.spc_oid) << 32) | u64::from(loc.db_oid);
@@ -104,7 +84,6 @@ fn wbuf_open_tag(loc: &CRelFileLocator, seg_gen: u64) -> u64 {
     let even = h & !1u64;
     if even == 0 { 2 } else { even }
 }
-
 pub(crate) fn wbuf_open_add(
     loc: &CRelFileLocator,
     seg_gen: u64,
@@ -168,7 +147,6 @@ pub(crate) fn wbuf_open_add(
     }
     Ok(())
 }
-
 pub(crate) fn wbuf_open_clear(loc: &CRelFileLocator, seg_gen: u64) -> Result<(), SiftError> {
     if seg_gen == 0 {
         return Ok(());
@@ -187,7 +165,6 @@ pub(crate) fn wbuf_open_clear(loc: &CRelFileLocator, seg_gen: u64) -> Result<(),
     }
     Ok(())
 }
-
 pub(crate) fn wbuf_open_totals(
     loc: &CRelFileLocator,
     seg_gen: u64,
@@ -212,7 +189,6 @@ pub(crate) fn wbuf_open_totals(
     }
     Ok(None)
 }
-
 #[inline]
 pub(super) unsafe fn read_summary_from_page(
     page_data: *const u8,
@@ -221,7 +197,6 @@ pub(super) unsafe fn read_summary_from_page(
     if used < SIFT_WBUF_SUMMARY_OFF + core::mem::size_of::<WbufSummaryData>() {
         return None;
     }
-    // SAFETY: `page_data` has at least `used` readable bytes.
     let sum = unsafe {
         ptr::read_unaligned(
             page_data
@@ -231,7 +206,6 @@ pub(super) unsafe fn read_summary_from_page(
     };
     (sum.magic == SIFT_WBUF_SUMMARY_MAGIC).then_some(sum)
 }
-
 pub(crate) fn wbuf_stamp_summary(
     index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
@@ -287,7 +261,6 @@ pub(crate) fn wbuf_stamp_summary(
     write_res?;
     wbuf_open_clear(&loc, entry.seg_gen)
 }
-
 pub(crate) fn wbuf_summary(
     index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,

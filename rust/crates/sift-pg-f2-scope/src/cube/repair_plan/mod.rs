@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/repair_plan.c`.
-//!
-//! Cost-based repair plan selection, exact distinct-set pruning, and
-//! partition-contribution subtraction context (`SiftPartSubCtx`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_SCOPE_L1_CAP, SIFT_SCOPE_META_VER_V3, SIFT_SCOPE_NO_MONTH, SIFT_SMETA_L1_MEAS_ONLY,
     SIFT_SMETA_NATIVE_V3, SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftDsetGoneC,
@@ -30,21 +19,21 @@ use crate::f2::cube::part_contrib_codec::{
     sift_rs_f2a_pcontrib_encode, sift_rs_f2a_pcontrib_fold_blob,
 };
 use crate::f2::cube::{palloc, pfree};
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub mod plan;
-
 pub(crate) use plan::{sift_psub_free, sift_rs_f2a_psub_finish};
 pub use plan::{
     sift_rs_f2a_psub_add_many, sift_rs_f2a_psub_begin, sift_rs_f2a_psub_sub,
     sift_rs_f2a_psub_sub_many, sift_rs_f2a_scope_add_gran_into, sift_rs_f2a_scope_sub_dsets_exact,
 };
-
 #[inline]
 fn is_part_aligned(m: *const SiftScopeMetaC) -> bool {
     if m.is_null() {
         return false;
     }
-    // SAFETY: `m` is non-null.
     let mr = unsafe { &*m };
     if mr.hdr.version == SIFT_SCOPE_META_VER_V3
         && (mr.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0
@@ -55,11 +44,8 @@ fn is_part_aligned(m: *const SiftScopeMetaC) -> bool {
     (mr.hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0
         && mr.part_owner.len == u64::from(mr.hdr.nparts) * 8
 }
-
-use crate::f2::cube::part_contrib::shape_needs_pcontrib;
-
 use crate::f2::cube::dirty_sub::gran_in_ranges;
-
+use crate::f2::cube::part_contrib::shape_needs_pcontrib;
 unsafe fn count_dirty_granules(
     old: *const SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
@@ -68,14 +54,11 @@ unsafe fn count_dirty_granules(
     if p.old.is_null() || p.dirty_node.is_null() {
         return Ok(0);
     }
-    // SAFETY: `p.old` is non-null.
     let (l1_first, l1_count) = unsafe { ((*p.old).l1_first, (*p.old).l1_count) };
     let mut total = 0u64;
     for i in 0..l1_count {
-        // SAFETY: `i < l1_count`.
         let dn = unsafe { *p.dirty_node.add(i as usize) };
         let mask = if !p.dirty_refs.is_null() {
-            // SAFETY: `i < l1_count`.
             unsafe { *p.dirty_refs.add(i as usize) }
         } else {
             0
@@ -83,7 +66,6 @@ unsafe fn count_dirty_granules(
         if !dn && mask == 0 {
             continue;
         }
-        // SAFETY: reads L1 node.
         let nd = unsafe { crate::f2::cube::scope_node_at_val(old, l1_first + i, err)? };
         total += if dn {
             u64::from(nd.nrefs)
@@ -93,18 +75,14 @@ unsafe fn count_dirty_granules(
     }
     Ok(total)
 }
-
 fn restore_dirty_masks(p: &mut SiftCubeKeyPlanC, saved_node: &[bool], saved_refs: Option<&[u64]>) {
-    // SAFETY: copies saved dirty node flags back.
     unsafe { sift_pg_base::guard::write_slice(p.dirty_node, saved_node.as_ref()) };
     if !p.dirty_refs.is_null()
         && let Some(sr) = saved_refs
     {
-        // SAFETY: copies saved dirty ref bitmasks back.
         unsafe { sift_pg_base::guard::write_slice(p.dirty_refs, sr.as_ref()) };
     }
 }
-
 unsafe fn estimate_part_local(
     old: *const SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
@@ -113,7 +91,6 @@ unsafe fn estimate_part_local(
     ncold_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (l1_first, n) = ((*p.old).l1_first, (*p.old).l1_count);
         if !is_part_aligned(old) || n == 0 {
@@ -169,7 +146,6 @@ unsafe fn estimate_part_local(
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_meas_only_repair(
     old: *const SiftScopeMetaC,
@@ -186,7 +162,6 @@ unsafe fn plan_meas_only_repair(
     after_part_grans: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &mut *p;
         let n = (*pr.old).l1_count as usize;
@@ -236,7 +211,6 @@ unsafe fn plan_meas_only_repair(
             }
             Ok(ok)
         };
-
         let mut solved = false;
         let res: Result<(), SiftStatus> = (|| {
             if part_cost <= sub_cost {
@@ -269,11 +243,6 @@ unsafe fn plan_meas_only_repair(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_plan_key_repair`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
     old: *const SiftScopeMetaC,
@@ -289,7 +258,6 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
     after_part_grans_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (oldr, pr) = (&*old, &mut *p);
         if pr.old.is_null() || pr.dirty_node.is_null() {
@@ -380,7 +348,6 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
         SiftStatus::Ok
     }
 }
-
 unsafe extern "C" fn dirty_has_cb(
     arg: *const c_void,
     _d: u32,
@@ -388,27 +355,19 @@ unsafe extern "C" fn dirty_has_cb(
     _month: i32,
     _part_id: u64,
 ) -> bool {
-    // SAFETY: `arg` points to a valid `SiftScopeDirtyC`.
     let dr = unsafe { &*arg.cast::<SiftScopeDirtyC>() };
     if dr.nmembers == 0 || dr.members.is_null() {
         return false;
     }
-    // SAFETY: `dr.members` has `dr.nmembers` sorted entries.
     let s = unsafe { core::slice::from_raw_parts(dr.members, dr.nmembers as usize) };
     s.binary_search(&id).is_ok()
 }
-
-/// C-ABI export for `sift_dset_gone_dirty`.
-///
-/// # Safety
-/// `dirty` must remain valid for the lifetime of the returned `SiftDsetGoneC`.
 pub unsafe fn sift_dset_gone_dirty(dirty: *const SiftScopeDirtyC) -> SiftDsetGoneC {
     SiftDsetGoneC {
         fn_ptr: dirty_has_cb,
         arg: dirty.cast::<c_void>(),
     }
 }
-
 unsafe fn sub_cube_dsets_exact(
     dr: &mut SiftScopeCubeAccC,
     gone: *const SiftDsetGoneC,
@@ -429,22 +388,18 @@ unsafe fn sub_cube_dsets_exact(
             loss.dsets &= !(1u32 << d);
             continue;
         }
-        // SAFETY: `ds` is non-null.
         let dsr = unsafe { &mut *ds };
         if dsr.overflow {
             continue;
         }
         let mut w = 0u32;
         for i in 0..dsr.n {
-            // SAFETY: `i < dsr.n`.
             let id = unsafe { *dsr.ids.add(i as usize) };
             let mut is_gone = false;
-            // SAFETY: calls `gone->fn` inside `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
                 sift_f2a_call_dset_gone(gone, d, id, month, part_id, &mut is_gone, err)
             });
             if !is_gone {
-                // SAFETY: `w <= i < dsr.n`.
                 unsafe { *dsr.ids.add(w as usize) = id };
                 w += 1;
             }

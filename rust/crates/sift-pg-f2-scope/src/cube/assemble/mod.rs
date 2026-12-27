@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/assemble.c`.
-//!
-//! Refresh assembly: drop planning (`sift_plan_drops_ex`), key join helper
-//! (`sift_refresh_join_key_stream`), delta journal fast path, and full
-//! streaming refresh assembly (`sift_refresh_run`).
-
-use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64,
@@ -39,7 +27,10 @@ use crate::f2::cube::join::{sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_co
 use crate::f2::cube::kept::{
     sift_refresh_pool_inline, sift_rs_f2a_refresh_kept_load, sift_rs_f2a_refresh_kept_spool,
 };
-
+use core::ffi::c_void;
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(super) unsafe fn seek_fresh_key_st(
     fresh: *const SiftScopeMetaC,
     fresh_ik: &mut u32,
@@ -48,7 +39,6 @@ pub(super) unsafe fn seek_fresh_key_st(
     status: &mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: delegates to `seek_fresh_key`.
     match unsafe { seek_fresh_key(fresh, fresh_ik, key, fbuf, err) } {
         Ok(v) => v,
         Err(st) => {
@@ -57,12 +47,6 @@ pub(super) unsafe fn seek_fresh_key_st(
         }
     }
 }
-
-/// Advances `*fresh_ik` in `fresh` to the first key `>= key`, storing it in `fbuf` and
-/// returning whether an exact match was found.
-///
-/// # Safety
-/// `fresh` and `err` must be valid.
 pub(crate) unsafe fn seek_fresh_key(
     fresh: *const SiftScopeMetaC,
     fresh_ik: &mut u32,
@@ -70,25 +54,23 @@ pub(crate) unsafe fn seek_fresh_key(
     fbuf: &mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `fresh` is valid.
-    let nkeys = unsafe { (*fresh).hdr.nkeys };
-    while *fresh_ik < nkeys {
-        // SAFETY: peeks fresh root at `*fresh_ik`.
-        crate::check_status(unsafe { scope_root_at(fresh, *fresh_ik, fbuf, err) })?;
-        if fbuf.scope_key >= key {
-            return Ok(fbuf.scope_key == key);
+    unsafe {
+        let nkeys = (*fresh).hdr.nkeys;
+        while *fresh_ik < nkeys {
+            crate::check_status(scope_root_at(fresh, *fresh_ik, fbuf, err))?;
+            if fbuf.scope_key >= key {
+                return Ok(fbuf.scope_key == key);
+            }
+            *fresh_ik += 1;
         }
-        *fresh_ik += 1;
+        Ok(false)
     }
-    Ok(false)
 }
-
 pub(super) struct PeekStep {
     pub(super) prev_cx: *mut HostMemCtx,
     pub(super) st: SiftStatus,
     pub(super) take_left: bool,
 }
-
 pub(super) unsafe fn peek_merge_step(
     meta: *const SiftScopeMetaC,
     idx: u32,
@@ -99,7 +81,6 @@ pub(super) unsafe fn peek_merge_step(
     key_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<(bool, PeekStep), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let has = idx < nkeys;
         if has {
@@ -119,11 +100,6 @@ pub(super) unsafe fn peek_merge_step(
         ))
     }
 }
-
-/// Joins a planned key without ref-renumbering callbacks into `dst`.
-///
-/// # Safety
-/// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn join_key_plain(
     dst: *mut SiftEmitStreamState,
@@ -136,7 +112,6 @@ pub(crate) unsafe fn join_key_plain(
     emitted: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_f2a_refresh_join_key_stream`.
     unsafe {
         sift_rs_f2a_refresh_join_key_stream(
             dst,
@@ -153,11 +128,6 @@ pub(crate) unsafe fn join_key_plain(
         )
     }
 }
-
-/// Runs `sift_rs_f2a_mpost_refresh_merge` and turns `!mpok` into `ErrCorruptOtherData`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn merge_mpost_checked(
     old: *const SiftScopeMetaC,
     fresh: *const SiftScopeMetaC,
@@ -167,7 +137,6 @@ pub(crate) unsafe fn merge_mpost_checked(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut mpok = false;
-    // SAFETY: merges member postings into `mp_pool`.
     let st = unsafe {
         crate::f2::cube::mpost_read::sift_rs_f2a_mpost_refresh_merge(
             old, fresh, job, mp_pool, out_sec, &mut mpok, err,
@@ -182,7 +151,6 @@ pub(crate) unsafe fn merge_mpost_checked(
     }
     st
 }
-
 pub(super) unsafe fn copy_key_and_pcontrib(
     dst: *mut SiftEmitStreamState,
     (src_meta, src_ord, src_root): (*const SiftScopeMetaC, u32, *const SiftScopeL2RootC),
@@ -190,7 +158,6 @@ pub(super) unsafe fn copy_key_and_pcontrib(
     pcw: Option<(*mut SiftPartContribWriterC, u32, *mut SiftPcontribCursorC)>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ref_fn, ref_arg) = ref_cb.unwrap_or((ptr::null(), ptr::null_mut()));
         crate::try_status!(sift_rs_f2a_join_rec_copy_stream(
@@ -236,22 +203,18 @@ use crate::f2::cube::repair_plan::sift_rs_f2a_plan_key_repair;
 use crate::f2::cube::row_delta::sift_scope_slice_swaps;
 use crate::f2::cube::{palloc, palloc_huge, pfree, repalloc_or_alloc, set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
-
 use sift_abi::pg::BLCKSZ;
 const SIFT_SCOPE_SPILL_SLOTS_DEFAULT: usize = 2;
-
 #[inline]
 pub(crate) fn shape_needs_pcontrib(sh: &crate::f2::cube::abi::SiftScopeShapeC) -> bool {
     sh.ndims > 0 || sh.nrollups > 0 || sh.ndsets > 0
 }
-
 pub(crate) unsafe fn scope_slice_at(
     m: *const SiftScopeMetaC,
     i: u32,
     out: &mut SiftScopeL0SliceEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         if i >= mr.hdr.nl0_slices {
@@ -266,7 +229,6 @@ pub(crate) unsafe fn scope_slice_at(
             return SiftStatus::Ok;
         }
         let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
-
         crate::f2::cube::read_pod_into(
             ptr::from_ref(&mr.l0),
             mr.slices_off + u64::from(i) * esz,
@@ -275,9 +237,7 @@ pub(crate) unsafe fn scope_slice_at(
         )
     }
 }
-
 unsafe fn bytes_dup(src: *const c_void, len: usize) -> *mut u8 {
-    // SAFETY: records phase visit and allocates PG memory.
     unsafe {
         sift_f2a_phase_visit_refresh(0);
         let dst = palloc(len.max(1), false);
@@ -287,14 +247,10 @@ unsafe fn bytes_dup(src: *const c_void, len: usize) -> *mut u8 {
         dst
     }
 }
-
 unsafe fn dup_typed<T>(src: *const T, n: usize) -> *mut T {
-    // SAFETY: duplicates `n * size_of::<T>()` bytes into PG memory context.
     unsafe { bytes_dup(src.cast::<c_void>(), n * size_of::<T>()).cast::<T>() }
 }
-
 fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
-    // SAFETY: records phase visit and duplicates repair outputs into current context.
     unsafe {
         sift_f2a_phase_visit_refresh(1);
         let l1c = (*p.old).l1_count as usize;
@@ -328,11 +284,6 @@ fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
         }
     }
 }
-
-/// FFI entrypoint for `sift_plan_drops_ex`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     old: *const SiftScopeMetaC,
@@ -347,7 +298,6 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     job: *mut crate::cube::abi::RustRefreshJob,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &mut *p;
         pr.drop = ptr::null_mut();
@@ -366,8 +316,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             err,
         ));
         sift_f2a_mcxt_switch(repair_cx);
-        let mut exact_grans = 0u64;
-        let mut after_part_grans = 0u64;
+        let (mut exact_grans, mut after_part_grans) = (0u64, 0u64);
         let st = sift_rs_f2a_plan_key_repair(
             old,
             spec,
@@ -420,7 +369,6 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             let need = pr.ndrop + u32::from(nd.nrefs);
             if need > cap {
                 cap = (cap * 2).max(need);
-
                 pr.drop =
                     repalloc_or_alloc(pr.drop.cast::<c_void>(), (cap as usize) * 4).cast::<u32>();
                 pr.dead_slices =
@@ -431,7 +379,6 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
                 if !is_dirty && (mask & (1u64 << q)) == 0 {
                     continue;
                 }
-
                 *pr.drop.add(pr.ndrop as usize) = r.global_granule_idx;
                 pr.ndrop += 1;
                 if r.slice_id < SIFT_SCOPE_INLINE_SCAN {
@@ -449,9 +396,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
         SiftStatus::Ok
     }
 }
-
 /* ---- 2-slot LRU read cursor for fresh section during refresh ---- */
-
 pub(crate) struct SecCursor {
     base: SiftScopeSectionC,
     buf: [Vec<u8>; SIFT_SCOPE_SPILL_SLOTS_DEFAULT],
@@ -462,7 +407,6 @@ pub(crate) struct SecCursor {
     buf_cap: u32,
     wrapped: bool,
 }
-
 impl SecCursor {
     fn new() -> Self {
         Self {
@@ -476,14 +420,12 @@ impl SecCursor {
             wrapped: false,
         }
     }
-
     unsafe fn wrap(
         &mut self,
         sec: *mut SiftScopeSectionC,
         topk_blk_fn: *const c_void,
         cb: *const c_void,
     ) {
-        // SAFETY: `sec` is valid.
         let sr = unsafe { &mut *sec };
         if !sr.p.is_null() || sr.read.is_null() || sr.read == topk_blk_fn || sr.len == 0 {
             return;
@@ -499,11 +441,6 @@ impl SecCursor {
         self.wrapped = true;
     }
 }
-
-/// Callback invoked by `SiftScopeSection.read` for `SecCursor`.
-///
-/// # Safety
-/// `arg` and `dst` (for `len` bytes) must be valid.
 pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
     arg: *mut SecCursor,
     mut off: u64,
@@ -511,7 +448,6 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &mut *arg;
         let mut out = dst.cast::<u8>();
@@ -552,21 +488,14 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
             let avail = (c.buf_off[slot] + u64::from(c.buf_len[slot])) - off;
             let take = len.min(avail);
             let start = (off - c.buf_off[slot]) as usize;
-
             ptr::copy_nonoverlapping(c.buf[slot].as_ptr().add(start), out, take as usize);
             out = out.add(take as usize);
-
             off += take;
             len -= take;
         }
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_refresh_join_key_stream`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     st: *mut SiftEmitStreamState,
@@ -581,7 +510,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     emitted_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
         let snap = {
@@ -630,7 +558,6 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
         for r in 0..oldr.ntopk_rings {
             depth[r as usize] = sift_f2a_scope_ring_depth(snap.spec_ptr, sub_nkeys, r);
         }
-
         sift_rs_f2a_join_key_stream(
             st,
             snap.spec_ptr,
@@ -648,37 +575,29 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
         )
     }
 }
-
 pub(crate) struct SliceRank {
     rank: *const u32,
     base: u32,
     live_old: u32,
 }
-
-/// Callback invoked during refresh to renumber L0 slice IDs.
-///
-/// # Safety
-/// `arg` must point to a `SliceRank`.
 pub(crate) unsafe fn sift_rs_f2a_ranked_ref(
     arg: *mut SliceRank,
     mut rf: SiftScopeGranRefC,
 ) -> SiftScopeGranRefC {
-    // SAFETY: `arg` points to `SliceRank`.
-    let r = unsafe { &*arg };
-    if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
-        rf.slice_id = if rf.slice_id < r.base {
-            // SAFETY: `rf.slice_id < r.base`.
-            unsafe { *r.rank.add(rf.slice_id as usize) }
-        } else {
-            r.live_old + (rf.slice_id - r.base)
-        };
+    unsafe {
+        let r = &*arg;
+        if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
+            rf.slice_id = if rf.slice_id < r.base {
+                *r.rank.add(rf.slice_id as usize)
+            } else {
+                r.live_old + (rf.slice_id - r.base)
+            };
+        }
+        rf
     }
-    rf
 }
-
 fn em_finish_pool(em: &mut SiftEmitC, pool: *const SiftScopePoolC, have_pool: bool, keep_dm: bool) {
     if have_pool {
-        // SAFETY: `pool` is initialized.
         em.entity_month = unsafe { sift_scpool_section(pool) };
         if !keep_dm {
             em.hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
@@ -687,9 +606,7 @@ fn em_finish_pool(em: &mut SiftEmitC, pool: *const SiftScopePoolC, have_pool: bo
         em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
     }
 }
-
 pub(crate) mod delta_journal;
 pub mod run;
 pub(crate) mod stream;
-
 pub use run::*;

@@ -1,13 +1,11 @@
 use super::cursor::{EmSecCur, em_secheap_push, em_secheap_sift_down};
 use super::*;
-
 unsafe fn advance_secheap(
     heap: &mut Vec<usize>,
     cur: &mut [EmSecCur],
     idx: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: advances cursor `idx`.
     crate::try_status!(unsafe { cur[idx].next(err) });
     if cur[idx].valid {
         em_secheap_sift_down(heap, 0, cur);
@@ -20,11 +18,6 @@ unsafe fn advance_secheap(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_em_split`.
-///
-/// # Safety
-/// `job`, `cuts` (for `np`), and `n_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_split(
     job: *const c_void,
     cuts: *mut i64,
@@ -32,11 +25,9 @@ pub unsafe fn sift_rs_f2a_em_split(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_em_read(0);
         *n_out = 0;
-
         let mut nsrc = 0u32;
         let mut metas: *const *const SiftScopeMetaC = ptr::null();
         crate::try_status!(sift_f2a_merge_job_em_metas(
@@ -97,17 +88,11 @@ pub unsafe fn sift_rs_f2a_em_split(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_em_stitch`.
-///
-/// # Safety
-/// `eo` and `sec` must be valid.
 pub unsafe fn sift_rs_f2a_em_stitch(
     eo: *mut EmOutC,
     sec: *const SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let eor = {
             sift_f2a_phase_visit_em_read(1);
@@ -163,7 +148,6 @@ pub unsafe fn sift_rs_f2a_em_stitch(
         sift_f2a_scope_stream_range(eor.out, sec, c.hdr.cubes_off, end_off, err)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn em_merge_sections_impl(
     secs: *const SiftScopeSectionC,
@@ -184,33 +168,24 @@ unsafe fn em_merge_sections_impl(
     }
     let n = nsecs as usize;
     let mut cur: Vec<EmSecCur> = (0..n)
-        .map(|s| {
-            // SAFETY: `s < nsecs`.
-            EmSecCur::new(unsafe { secs.add(s) })
-        })
+        .map(|s| EmSecCur::new(unsafe { secs.add(s) }))
         .collect();
     let mut heap: Vec<usize> = Vec::with_capacity(n);
-
     for s in 0..n {
-        // SAFETY: `s < nsecs`.
         let sec = unsafe { secs.add(s) };
-        // SAFETY: `sec` is valid.
         if unsafe { (*sec).len } == 0 {
             continue;
         }
         let mut hok = false;
-        // SAFETY: opens section header.
         crate::try_status!(unsafe {
             sift_rs_f2a_em_open_sec_hdr(sec, &mut cur[s].hdr, &mut hok, err)
         });
         if !hok || cur[s].hdr.nentries == 0 {
             continue;
         }
-        // SAFETY: loads `part_ids`.
         crate::try_status!(unsafe { cur[s].load_parts(err) });
         if !lo.is_null() {
             let mut pos = 0u32;
-            // SAFETY: seeks lower bound `*lo`.
             crate::try_status!(unsafe {
                 sift_rs_f2a_em_find_entity(sec, &cur[s].hdr, *lo, &mut pos, err)
             });
@@ -218,7 +193,6 @@ unsafe fn em_merge_sections_impl(
         }
         if !hi.is_null() {
             let mut end_pos = 0u32;
-            // SAFETY: seeks upper bound `*hi`.
             crate::try_status!(unsafe {
                 sift_rs_f2a_em_find_entity(sec, &cur[s].hdr, *hi, &mut end_pos, err)
             });
@@ -232,7 +206,6 @@ unsafe fn em_merge_sections_impl(
             cur[s].drop_parts = drop_parts;
             cur[s].ndrop_parts = ndrop_parts;
         }
-        // SAFETY: primes cursor `s`.
         crate::try_status!(unsafe { cur[s].next(err) });
         if cur[s].valid {
             em_secheap_push(&mut heap, s, &cur);
@@ -241,36 +214,27 @@ unsafe fn em_merge_sections_impl(
     if heap.is_empty() {
         return SiftStatus::Ok;
     }
-
     let mut eo = MaybeUninit::<EmOutC>::zeroed();
-    // SAFETY: initializes streaming output builder.
     crate::try_status!(unsafe {
         sift_rs_f2a_em_out_init_budget(eo.as_mut_ptr(), out, pool_limit, budget, err)
     });
-    // SAFETY: `eo` was initialized.
     let eo = unsafe { eo.assume_init_mut() };
     let mut status = SiftStatus::Ok;
-
     while !heap.is_empty() {
         let s0 = heap[0];
         let best = cur[s0].k;
         let e0 = cur[s0].cur;
-
-        // SAFETY: checks PG interrupts.
         status = unsafe { sift_host_check_interrupts(err) };
         if !status.is_ok() {
             break;
         }
-        // SAFETY: advances cursor `s0` and updates heap.
         status = unsafe { advance_secheap(&mut heap, &mut cur, s0, err) };
         if !status.is_ok() {
             break;
         }
-
         let read_dm_len =
             |c: &EmSecCur, e: &SiftScopeEntityMonthEntryC| -> Result<u32, SiftStatus> {
                 let mut dm_bytes = 0u32;
-                // SAFETY: reads day mask wire length.
                 let dm_ok = unsafe {
                     em_dm_wire_len_inner(
                         c.sec,
@@ -295,7 +259,6 @@ unsafe fn em_merge_sections_impl(
                                 dst_dm: &mut SiftEmDayMasksC|
          -> Result<bool, SiftStatus> {
             let dm_bytes = read_dm_len(c, e)?;
-            // SAFETY: views bytes of entry cube + day mask.
             let (owned, bytes) = unsafe {
                 crate::f2::cube::bytes_view(
                     c.sec,
@@ -305,14 +268,12 @@ unsafe fn em_merge_sections_impl(
                 )?
             };
             let mut have = false;
-            // SAFETY: decodes cube bytes.
             let st = unsafe {
                 sift_rs_f2a_scube_read_bytes(
                     bytes, e.cube_len, dst_cube, true, true, &mut have, err,
                 )
             };
             if st.is_ok() && have && dm_bytes > 0 {
-                // SAFETY: decodes day mask bytes.
                 let _ = unsafe {
                     sift_em_dm_decode(
                         bytes.add(e.cube_len as usize),
@@ -322,13 +283,10 @@ unsafe fn em_merge_sections_impl(
                     )
                 };
             }
-            // SAFETY: frees temporary view copy.
             unsafe { pfree(owned) };
             if st.is_ok() { Ok(have) } else { Err(st) }
         };
-
         if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
-            // SAFETY: reads `eo.out->len`.
             let off = unsafe { sift_f2a_write_len(eo.out) } - eo.base;
             let dm_bytes = match read_dm_len(&cur[s0], &e0) {
                 Ok(v) => v,
@@ -337,7 +295,6 @@ unsafe fn em_merge_sections_impl(
                     break;
                 }
             };
-            // SAFETY: copies raw cube + day mask bytes directly to output.
             status = unsafe {
                 sift_f2a_scope_stream_range(
                     eo.out,
@@ -350,7 +307,6 @@ unsafe fn em_merge_sections_impl(
             if !status.is_ok() {
                 break;
             }
-            // SAFETY: pushes directory entry.
             status = unsafe {
                 sift_rs_f2a_em_out_push(eo, &best, off, e0.cube_len, e0.day_mask_len, err)
             };
@@ -360,7 +316,6 @@ unsafe fn em_merge_sections_impl(
         } else {
             let mut acc = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
             let mut dm_acc = MaybeUninit::<SiftEmDayMasksC>::zeroed();
-            // SAFETY: zero-initialized POD.
             let dm_acc = unsafe { dm_acc.assume_init_mut() };
             let mut have = match read_cube_and_dm(&cur[s0], &e0, acc.as_mut_ptr(), dm_acc) {
                 Ok(v) => v,
@@ -369,13 +324,11 @@ unsafe fn em_merge_sections_impl(
                     break;
                 }
             };
-
             while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
                 let sr = heap[0];
                 let er = cur[sr].cur;
                 let mut cb = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
                 let mut dm_r = MaybeUninit::<SiftEmDayMasksC>::zeroed();
-                // SAFETY: zero-initialized POD.
                 let dm_r = unsafe { dm_r.assume_init_mut() };
                 let cok = match read_cube_and_dm(&cur[sr], &er, cb.as_mut_ptr(), dm_r) {
                     Ok(v) => v,
@@ -386,24 +339,19 @@ unsafe fn em_merge_sections_impl(
                 };
                 if cok {
                     if !have {
-                        // SAFETY: initializes `acc` from `cb`.
                         unsafe {
                             *acc.as_mut_ptr() = cb.assume_init();
                         }
                         *dm_acc = *dm_r;
                         have = true;
                     } else {
-                        // SAFETY: merges `cb` into `acc` and `dm_r` into `dm_acc`.
                         status = unsafe { em_merge_cube(acc.as_mut_ptr(), cb.as_mut_ptr(), err) };
                         if !status.is_ok() {
                             break;
                         }
-                        // SAFETY: merges day masks.
                         unsafe { sift_em_dm_merge(dm_acc, dm_r) };
                     }
                 }
-
-                // SAFETY: advances cursor `sr` and updates heap.
                 status = unsafe { advance_secheap(&mut heap, &mut cur, sr, err) };
                 if !status.is_ok() {
                     break;
@@ -411,16 +359,13 @@ unsafe fn em_merge_sections_impl(
             }
             if !status.is_ok() {
                 if have {
-                    // SAFETY: frees partially accumulated cube.
                     unsafe { sift_scube_free(acc.as_mut_ptr()) };
                 }
                 break;
             }
             if have {
-                // SAFETY: emits merged cube and frees `acc`.
                 status =
                     unsafe { sift_rs_f2a_em_out_emit_cube(eo, &best, acc.as_ptr(), dm_acc, err) };
-                // SAFETY: frees `acc`.
                 unsafe { sift_scube_free(acc.as_mut_ptr()) };
                 if !status.is_ok() {
                     break;
@@ -428,29 +373,20 @@ unsafe fn em_merge_sections_impl(
             }
         }
     }
-
     if status.is_ok() {
-        // SAFETY: finishes section output.
         status = unsafe { sift_rs_f2a_em_out_finish(eo, err) };
     }
     let mut eb_f = SiftErrBuf::zeroed();
-    // SAFETY: frees output builder resources.
     let st_f = unsafe { sift_rs_f2a_em_out_free(eo, if status.is_ok() { err } else { &mut eb_f }) };
     crate::try_status!(status);
     st_f
 }
-
-/// FFI entrypoint for `sift_em_merge_sections`.
-///
-/// # Safety
-/// `secs` (for `nsecs`) and `out` must be valid.
 pub unsafe fn sift_rs_f2a_em_merge_sections(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `em_merge_sections_impl`.
     unsafe {
         em_merge_sections_impl(
             secs,
@@ -468,11 +404,6 @@ pub unsafe fn sift_rs_f2a_em_merge_sections(
         )
     }
 }
-
-/// FFI entrypoint for `sift_em_merge_range_budget`.
-///
-/// # Safety
-/// `secs` (for `nsecs`) and `out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     secs: *const SiftScopeSectionC,
@@ -484,7 +415,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `em_merge_sections_impl`.
     unsafe {
         em_merge_sections_impl(
             secs,
@@ -502,11 +432,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
         )
     }
 }
-
-/// FFI entrypoint for `sift_em_merge_filtered_parts`.
-///
-/// # Safety
-/// `extras` (for `nextras`) and `out` must be valid; other pointers may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     old_sec: *const SiftScopeSectionC,
@@ -519,7 +444,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut all = Vec::with_capacity((nextras as usize) + 1);
         if !old_sec.is_null() {
@@ -530,7 +454,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
         for i in 0..(nextras as usize) {
             all.push(*extras.add(i));
         }
-
         em_merge_sections_impl(
             all.as_ptr(),
             nextras + 1,
@@ -547,11 +470,6 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
         )
     }
 }
-
-/// FFI entrypoint for `sift_em_merge_filtered`.
-///
-/// # Safety
-/// `extras` (for `nextras`) and `out` must be valid; other pointers may be null.
 pub unsafe fn sift_rs_f2a_em_merge_filtered(
     old_sec: &SiftScopeSectionC,
     drop_ents: *const i64,
@@ -561,7 +479,6 @@ pub unsafe fn sift_rs_f2a_em_merge_filtered(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_f2a_em_merge_filtered_parts`.
     unsafe {
         sift_rs_f2a_em_merge_filtered_parts(
             old_sec,

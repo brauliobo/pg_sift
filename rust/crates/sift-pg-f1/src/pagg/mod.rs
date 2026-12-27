@@ -1,5 +1,3 @@
-//! Format 1 preaggregate build/read/rollup/superunit modules.
-
 pub mod build;
 pub mod opt;
 pub mod opt_parse;

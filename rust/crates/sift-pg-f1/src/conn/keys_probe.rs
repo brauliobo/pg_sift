@@ -1,19 +1,12 @@
-//! Format 1 parent keyset membership and btree probe batch cache
-//! (`src/col/f1/conn/{keys,probe}.c` core data structures cutover).
-
+use crate::common::check_host_st;
 use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
 use std::collections::HashMap;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::common::check_host_st;
-
 const KEYS_DENSE_SLOTS: u64 = 64;
 const PROBE_SEEN_MAX: usize = 1usize << 18;
-
 enum KeySetData {
     Dense {
         lo: i64,
@@ -26,37 +19,27 @@ enum KeySetData {
         again: Vec<bool>,
     },
 }
-
 struct KeySetState {
     data: KeySetData,
 }
-
 use crate::conn::pg::dispatch::sift_r3_conn_probe_seen_one;
-use crate::conn::pg::walk::sift_r3_conn_register_drop;
-use crate::conn::pg::walk::sift_r3_conn_scan_keys;
-
+use crate::conn::pg::walk::{sift_r3_conn_register_drop, sift_r3_conn_scan_keys};
 unsafe extern "C" fn drop_keyset_state(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: Pointer was allocated by `Box::into_raw` and is uniquely owned here.
         unsafe { drop(Box::from_raw(ptr.cast::<KeySetState>())) };
     }
 }
-
 unsafe extern "C" fn drop_probe_seen(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: Pointer was allocated by `Box::into_raw` and is uniquely owned here.
         unsafe { drop(Box::from_raw(ptr.cast::<HashMap<i64, bool>>())) };
     }
 }
-
 struct KeyStats {
     rows: u64,
     lo: i64,
     hi: i64,
 }
-
 unsafe extern "C" fn count_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
-    // SAFETY: `arg.cast` is valid and properly aligned per caller contract.
     let st = unsafe { &mut *arg.cast::<KeyStats>() };
     if st.rows == 0 {
         st.lo = k;
@@ -67,16 +50,13 @@ unsafe extern "C" fn count_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
     }
     st.rows += 1;
 }
-
 struct DenseFill {
     lo: i64,
     words: usize,
     bits: Vec<u64>,
     twice: Vec<u64>,
 }
-
 unsafe extern "C" fn set_bit_cb(arg: *mut c_void, k: i64, _k2: i64) {
-    // SAFETY: `arg.cast` is valid and properly aligned per caller contract.
     let df = unsafe { &mut *arg.cast::<DenseFill>() };
     let slot = (k as u64).wrapping_sub(df.lo as u64);
     let w = (slot / 64) as usize;
@@ -89,19 +69,13 @@ unsafe extern "C" fn set_bit_cb(arg: *mut c_void, k: i64, _k2: i64) {
     }
     df.bits[w] |= mask;
 }
-
 unsafe extern "C" fn add_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `push`.
     unsafe { (*arg.cast::<Vec<i64>>()).push(k) };
 }
-
-/// # Safety
-/// `a` must point to `n` writable `i64`s.
 pub unsafe fn sift_conn_keys_sort_unique(a: *mut i64, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    // SAFETY: `a` is valid and writable for the slice length.
     let sl = unsafe { core::slice::from_raw_parts_mut(a, n as usize) };
     sl.sort_unstable();
     let mut k = 0usize;
@@ -113,9 +87,6 @@ pub unsafe fn sift_conn_keys_sort_unique(a: *mut i64, n: u32) -> u32 {
     }
     k as u32
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_keyset_load(
     cx: *mut HostMemCtx,
     parent: *mut c_void,
@@ -124,7 +95,6 @@ pub unsafe fn sift_rs_conn_keyset_load(
     limit: usize,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut st = KeyStats {
             rows: 0,
@@ -132,7 +102,6 @@ pub unsafe fn sift_rs_conn_keyset_load(
             hi: 0,
         };
         let mut eb = SiftErrBuf::zeroed();
-
         sift_pg_base::host_result!(sift_r3_conn_scan_keys(
             parent,
             key,
@@ -165,7 +134,6 @@ pub unsafe fn sift_rs_conn_keyset_load(
                 bits: vec![0u64; words],
                 twice: Vec::new(),
             };
-
             sift_pg_base::host_result!(sift_r3_conn_scan_keys(
                 parent,
                 key,
@@ -181,7 +149,6 @@ pub unsafe fn sift_rs_conn_keyset_load(
             }
         } else {
             let mut keys: Vec<i64> = Vec::with_capacity(st.rows as usize);
-
             host_result!(sift_r3_conn_scan_keys(
                 parent,
                 key,
@@ -216,14 +183,8 @@ pub unsafe fn sift_rs_conn_keyset_load(
         Ok(())
     }
 }
-
-/// Pure C-ABI export for `sift_conn_keyset_has_one`.
-///
-/// # Safety
-/// `set` must be a valid pointer returned by `sift_conn_keyset_load`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_keyset_has_one(set: *const c_void, k: i64) -> bool {
-    // SAFETY: `set.cast` is valid and properly aligned per caller contract.
     let st = unsafe { &*set.cast::<KeySetState>() };
     match &st.data {
         KeySetData::Dense {
@@ -254,17 +215,11 @@ pub unsafe extern "C" fn sift_conn_keyset_has_one(set: *const c_void, k: i64) ->
         }
     }
 }
-
-/// Allocates a PG-context-managed Rust `HashMap<i64, bool>` for `SiftConnProbe.seen`.
-///
-/// # Safety
-/// `cx`, `out`, and `err` must be valid.
 pub unsafe fn sift_rs_probe_seen_new(
     cx: *mut HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let map = Box::into_raw(Box::new(HashMap::<i64, bool>::with_capacity(1024)));
@@ -280,11 +235,6 @@ pub unsafe fn sift_rs_probe_seen_new(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Runs `sift_conn_probe_batch` loop using Rust `HashMap<i64, bool>` memoization.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_probe_batch_loop(
     probe: *mut c_void,
@@ -296,7 +246,6 @@ pub unsafe fn sift_rs_conn_probe_batch_loop(
     one: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let seen = &mut *seen_ptr.cast::<HashMap<i64, bool>>();

@@ -1,13 +1,5 @@
-//! Liveness verification passes for `sift_seg_walk` (split from `walk_api.rs`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
 use crate::bmw128::sift_live2_bounds_checksum;
+use crate::consts::SIFT_LIVE2_BOUNDS_MAX;
 use crate::host::{host_alloc_arr_checked, pg_mcxt_current, pg_pfree};
 use crate::livebounds_api::{CSiftLive2BoundsHdr, seg_live_of};
 use crate::livebounds_walk::{
@@ -26,12 +18,13 @@ use crate::walk_api::{
     seg_live2_dirty, seg_live2_header, typealign8, walk_corrupt, walk_corrupt_fmt,
 };
 use crate::walk_post::sift_rs_walk_verify_live_legacy;
-
-use crate::consts::SIFT_LIVE2_BOUNDS_MAX;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
 pub(super) fn verify_live(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: verifies format-1 legacy liveness run.
     unsafe {
         let seg = w.seg;
         let l = seg_live_of(seg);
@@ -90,7 +83,7 @@ pub(super) fn verify_live(w: &mut Walk) {
             seg_live_copy(&l, live_start, llen, l_raw.cast(), &mut eb),
             &eb,
         );
-        let mut live: u64 = 0;
+        let mut live = 0u64;
         let dirty_flag = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         let rc = sift_rs_walk_verify_live_legacy(
             nsb,
@@ -123,10 +116,8 @@ pub(super) fn verify_live(w: &mut Walk) {
         }
     }
 }
-
 pub(super) fn verify_live2(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: verifies format >= 2 live2 rows, dirty bitmap, and persisted bound overrides.
     unsafe {
         let seg = (*w).seg;
         let l = seg_live_of(seg);
@@ -145,9 +136,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
         let mut l2 = ptr::null_mut();
         check_r3(sift_rs_r3_live2(seg, &mut l2, &mut eb), &eb);
         (*l2).rok = false;
-        let mut dead: u64 = 0;
-        let mut dead_dl: u64 = 0;
-        let mut rowbytes: u64 = 0;
+        let (mut dead, mut dead_dl, mut rowbytes) = (0u64, 0u64, 0u64);
         for i in 0..i64::from((*dm).nsb) {
             let mut r = CSiftDocSBRef::default();
             check_r3(sift_rs_r3_docref(seg, dm, i as u32, &mut r, &mut eb), &eb);
@@ -161,8 +150,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             let pages_match = if rows.is_null() {
                 false
             } else {
-                let rp = (*rows).pages;
-                let dp = (*dm).pagemask;
+                let (rp, dp) = ((*rows).pages, (*dm).pagemask);
                 rp[..dp.len()] == dp[..] && rp[dp.len()..].iter().all(|&w| w == 0)
             };
             if !pages_match {
@@ -173,8 +161,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             }
             rowbytes += (size_of::<CSiftLive2RegionData>() as u64)
                 + ((*dm).np as u64) * u64::from((*rows).w);
-            let mut sbdead: u64 = 0;
-            let mut k: usize = 0;
+            let (mut sbdead, mut k) = (0u64, 0usize);
             for p in 0..SIFT_SB_PAGES {
                 if (*(*dm).ix).rows[p].is_null() {
                     continue;
@@ -228,9 +215,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             );
         }
         pg_pfree(dirty_raw);
-
-        let mut bh = CSiftLive2BoundsHdr::default();
-        let mut has_bh = false;
+        let (mut bh, mut has_bh) = (CSiftLive2BoundsHdr::default(), false);
         check_r3(
             pg_live2_bounds_header(&l, &h, &mut bh, &mut has_bh, &mut eb),
             &eb,
@@ -296,10 +281,8 @@ pub(super) fn verify_live2(w: &mut Walk) {
         }
     }
 }
-
 pub(super) fn verify_dead2(w: &mut Walk) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: verifies dead-posting counts per term slot in live2 table.
     unsafe {
         let seg = w.seg;
         let l = seg_live_of(seg);

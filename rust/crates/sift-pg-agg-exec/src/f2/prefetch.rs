@@ -1,15 +1,8 @@
-//! Live C-ABI exports for `src/col/f2/prefetch/prefetch.h`, replacing
-//! `src/col/f2/prefetch/prefetch.c` (111 LOC).
-
+use crate::abi::vec::{host_alloc_huge, host_realloc_huge, sift_host_current_mcxt};
+use crate::c::{sift_host_free, sift_host_limit_get};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
-
-use crate::c::{sift_host_free, sift_host_limit_get};
-
-use crate::abi::vec::{host_alloc_huge, host_realloc_huge, sift_host_current_mcxt};
-
+use core::{ptr, slice};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_PF_MAX_GAP_PAGES;
 #[allow(unused_imports)]
@@ -17,24 +10,15 @@ use sift_pg_base::abi::consts::SIFT_PF_MIN_PAGES;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SIFT_PF_SINGLE_MIN_PAGES;
 const SIFT_PF_BUDGET_PAGES: i64 = 8192;
-
 pub use sift_pg_col::host::types::agg::{CSiftPfPlan, CSiftPfRun};
-
-/// Callback type for `SiftPfRange`.
 pub type SiftPfRangeFn =
     unsafe extern "C" fn(ctx: *mut c_void, g: u32, off: *mut u64, len: *mut u32) -> bool;
-
-/// Builds ascending disjoint survivor spans from `skipped[0..n)` (`sift_pf_survivor_spans`).
-///
-/// # Safety
-/// `skipped` (length `n`) and `spans` must be valid pointers.
 pub unsafe fn sift_pf_survivor_spans(
     skipped: *const bool,
     g0: u32,
     n: u32,
     spans: *mut [u32; 2],
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ns = 0usize;
         if n == 0 || skipped.is_null() || spans.is_null() {
@@ -59,22 +43,14 @@ pub unsafe fn sift_pf_survivor_spans(
         ns as c_int
     }
 }
-
-/// Returns whether prefetch window `window_index` should be read ahead (`sift_pf_window_wanted`).
 pub fn sift_pf_window_wanted(window_index: u32, dense: bool) -> bool {
     window_index == 0 || dense
 }
-
-/// Frees a `SiftPfPlan` (`sift_pf_free`).
-///
-/// # Safety
-/// `plan` must be null or a valid pointer returned by `sift_pf_plan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pf_free(plan: *mut CSiftPfPlan) {
     if plan.is_null() {
         return;
     }
-    // SAFETY: frees `runs` and `plan` in PG context.
     unsafe {
         if !(*plan).runs.is_null() {
             sift_host_free((*plan).runs);
@@ -82,11 +58,6 @@ pub unsafe extern "C" fn sift_pf_free(plan: *mut CSiftPfPlan) {
         sift_host_free(plan);
     }
 }
-
-/// Builds a page prefetch plan from granule spans (`sift_pf_plan`).
-///
-/// # Safety
-/// `range`, `ctx`, and `spans` (length `nspans`) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pf_plan(
     range: SiftPfRangeFn,
@@ -96,7 +67,6 @@ pub unsafe extern "C" fn sift_pf_plan(
     spans: *const [u32; 2],
     nspans: c_int,
 ) -> *mut CSiftPfPlan {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = sift_host_current_mcxt();
         let Ok(p_raw) = host_alloc_huge(cx, size_of::<CSiftPfPlan>(), 8, true, ptr::null_mut())
@@ -105,16 +75,13 @@ pub unsafe extern "C" fn sift_pf_plan(
         };
         let plan_p = p_raw.cast::<CSiftPfPlan>();
         let plan = &mut *plan_p;
-        let mut cap = 0u32;
-        let mut ngranules = 0u32;
+        let (mut cap, mut ngranules) = (0u32, 0u32);
         let budget = sift_host_limit_get(c"pf_budget_pages".as_ptr(), SIFT_PF_BUDGET_PAGES) as u64;
         let payload = u64::from(page_payload);
-
         'outer: for i in 0..nspans.max(0) as usize {
             let [start_g, end_g] = *spans.add(i);
             for g in start_g..end_g {
-                let mut off = 0u64;
-                let mut len = 0u32;
+                let (mut off, mut len) = (0u64, 0u32);
                 if !range(ctx, g, &mut off, &mut len) || len == 0 {
                     continue;
                 }
@@ -148,12 +115,10 @@ pub unsafe extern "C" fn sift_pf_plan(
                     plan.runs = ptr_r.cast::<CSiftPfRun>();
                     cap = ncap;
                 }
-
                 *plan.runs.add(plan.nruns as usize) = CSiftPfRun {
                     first,
                     npages: (last - first + 1) as u32,
                 };
-
                 plan.nruns += 1;
                 plan.total_pages += last - first + 1;
                 if plan.total_pages >= budget {
@@ -161,7 +126,6 @@ pub unsafe extern "C" fn sift_pf_plan(
                 }
             }
         }
-
         let min_pages = if ngranules <= 1 {
             SIFT_PF_SINGLE_MIN_PAGES
         } else {
@@ -174,14 +138,8 @@ pub unsafe extern "C" fn sift_pf_plan(
         plan_p
     }
 }
-
-/// Emits up to `max` ascending page indices from `plan` (`sift_pf_batch`).
-///
-/// # Safety
-/// `plan` and `pages` (length `max`) must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pf_batch(plan: *mut CSiftPfPlan, max: u32, pages: *mut u64) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *plan;
         let mut n = 0u32;
@@ -198,7 +156,6 @@ pub unsafe extern "C" fn sift_pf_batch(plan: *mut CSiftPfPlan, max: u32, pages: 
         n
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftPfPlan>() == 32);
     assert!(offset_of!(CSiftPfPlan, total_pages) == 16);

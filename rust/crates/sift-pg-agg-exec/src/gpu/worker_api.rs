@@ -1,20 +1,5 @@
-//! Rust GPU background worker & backend connection driver
-//! (replaces `src/host_pg/agg_exec_gpu_worker.c`, 620 LOC).
-//!
-//! All worker protocol loops, slot management, retry/abandon state machines,
-//! wire paging, and local/remote connection dispatch run in Rust. Irreducible
-
-use core::cell::Cell;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_gpu::shm::{SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES, slot_word_state};
-use sift_gpu::vk_types::SiftVkKey;
-
 use crate::c::{sift_host_alloc, sift_host_check_interrupts};
+pub use crate::consts::{MAX_ALLOC_SIZE, WAIT_SLICE_MS};
 use crate::gpu::slot::{
     SIFT_GPU_S_PAGE, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING, sift_gpu_slot_finish,
     sift_gpu_slot_move,
@@ -37,25 +22,23 @@ use crate::gpu::worker::{
 };
 use crate::shared::externs::{sift_apc_rank_cxt_new, sift_tgv_gpu_built};
 use crate::shared::pg::CTgvIo;
-
-pub use crate::consts::MAX_ALLOC_SIZE;
-pub use crate::consts::WAIT_SLICE_MS;
+use core::cell::Cell;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_gpu::shm::{SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES, slot_word_state};
+use sift_gpu::vk_types::SiftVkKey;
 pub const SIFT_GPU_LOCAL_BATCH_BYTES: u64 = 128 * 1024 * 1024;
 pub const SIFT_GPU_AUTO: c_int = 1;
 pub use crate::consts::SIFT_GPU_ON;
-
 use crate::consts::SIFT_GPU_W_READY;
 const SIFT_GPU_W_FAILED: u32 = 3;
 pub const SIFT_GPU_REQ_RUN: u32 = 0;
 pub const SIFT_GPU_REQ_RESIDENT: u32 = 1;
-
-pub use crate::consts::SIFT_VK_CANCELLED;
-pub use crate::consts::SIFT_VK_FAIL;
-pub use crate::consts::SIFT_VK_LOST;
-pub use crate::consts::SIFT_VK_OK;
-
+pub use crate::consts::{SIFT_VK_CANCELLED, SIFT_VK_FAIL, SIFT_VK_LOST, SIFT_VK_OK};
 pub type GpuResSink = unsafe extern "C" fn(u32, *const c_void, u32, u64, *mut c_void);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct WorkerExtra {
@@ -63,7 +46,6 @@ pub struct WorkerExtra {
     pub software: bool,
     pub device: [c_char; 64],
 }
-
 struct WorkerState {
     shm: *mut CSiftGpuShm,
     seat: SiftVkSeat,
@@ -72,7 +54,6 @@ struct WorkerState {
     cur: *const CSiftGpuSlot,
     gen_id: u32,
 }
-
 impl WorkerState {
     const fn zeroed() -> Self {
         Self {
@@ -93,28 +74,23 @@ impl WorkerState {
         }
     }
 }
-
 thread_local! {
     static SHM_PTR: Cell<*mut CSiftGpuShm> = const { Cell::new(ptr::null_mut()) };
     static WORKER_PTR: Cell<*mut WorkerState> = const { Cell::new(ptr::null_mut()) };
 }
-
 #[inline]
 pub unsafe fn write_cstr(dst: *mut c_char, cap: usize, src: &[u8]) {
     if dst.is_null() || cap == 0 {
         return;
     }
     let n = src.len().min(cap - 1);
-    // SAFETY: `dst` covers `cap` writable bytes.
     unsafe {
         ptr::copy_nonoverlapping(src.as_ptr().cast::<c_char>(), dst, n);
         *dst.add(n) = 0;
     }
 }
-
 #[inline]
 pub unsafe fn copy_cstr(dst: *mut c_char, cap: usize, src: *const c_char) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if src.is_null() {
             write_cstr(dst, cap, b"");
@@ -124,42 +100,32 @@ pub unsafe fn copy_cstr(dst: *mut c_char, cap: usize, src: *const c_char) {
         write_cstr(dst, cap, bytes);
     }
 }
-
 #[inline]
 pub unsafe fn stage_ptr(shm: *mut CSiftGpuShm, slot_idx: c_int) -> *mut c_char {
     let hdr_aligned = (size_of::<CSiftGpuShm>() + 63) & !63;
     let off = hdr_aligned + (slot_idx as usize) * SIFT_GPU_STAGE_BYTES;
-    // SAFETY: `shm` has full `SIFT_GPU_SHM_BYTES` allocation.
     unsafe { shm.cast::<c_char>().add(off) }
 }
-
 #[inline]
 pub fn now_us() -> i64 {
     let mut io = CTgvIo::default();
-    // SAFETY: `` calls `GetCurrentTimestamp()`.
     let _ = unsafe { crate::shared::externs::sift_gpu_pg_now(&raw mut io.i[0]) };
     io.i[0]
 }
-
 pub unsafe extern "C" fn query_cancelled() -> bool {
     let mut io = CTgvIo::default().integers(&[0]);
-    // SAFETY: checks `QueryCancelPending || ProcDiePending`.
     let _ = unsafe { crate::shared::externs::sift_gpu_pg_cancelled(io.i[0], &raw mut io.b[0]) };
     io.b[0]
 }
-
 unsafe extern "C" fn account_to(arg: *mut c_void, delta: i64) {
     if !arg.is_null() {
-        // SAFETY: `arg` points to `shm.host_bytes` (`AtomicU64`).
         let atom = unsafe { &*arg.cast::<core::sync::atomic::AtomicU64>() };
         atom.fetch_add(delta as u64, Ordering::Relaxed);
     }
 }
-
 #[inline]
 unsafe fn heartbeat(shm: *mut CSiftGpuShm) {
     if !shm.is_null() {
-        // SAFETY: `shm` is valid mapped DSM.
         unsafe {
             (*shm)
                 .heartbeat_us
@@ -167,9 +133,7 @@ unsafe fn heartbeat(shm: *mut CSiftGpuShm) {
         };
     }
 }
-
 unsafe extern "C" fn worker_cancelled() -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wp = WORKER_PTR.with(Cell::get);
         if wp.is_null() {
@@ -190,12 +154,9 @@ unsafe extern "C" fn worker_cancelled() -> bool {
         io.b[0]
     }
 }
-
 unsafe extern "C" fn shm_init_cb(ptr: *mut c_void, _size: usize) {
-    // SAFETY: initializes freshly mapped DSM segment.
     unsafe { sift_rs_gpu_shm_init(ptr.cast::<CSiftGpuShm>()) };
 }
-
 pub unsafe fn attach_shm(err: *mut SiftErrBuf) -> Result<*mut CSiftGpuShm, SiftStatus> {
     let cur = SHM_PTR.with(Cell::get);
     if !cur.is_null() {
@@ -203,7 +164,6 @@ pub unsafe fn attach_shm(err: *mut SiftErrBuf) -> Result<*mut CSiftGpuShm, SiftS
     }
     let mut io = CTgvIo::default();
     io.p[0] = shm_init_cb as *mut c_void;
-    // SAFETY: `` attaches or creates `SIFT_GPU_SHM_NAME` under `SIFT_HOST_TRY`.
     let st = unsafe { crate::shared::externs::sift_gpu_pg_attach(io.p[0], &raw mut io.p[1], err) };
     if st != SiftStatus::Ok {
         return Err(st);
@@ -213,9 +173,7 @@ pub unsafe fn attach_shm(err: *mut SiftErrBuf) -> Result<*mut CSiftGpuShm, SiftS
     SHM_PTR.with(|c| c.set(p));
     Ok(p)
 }
-
 unsafe extern "C" fn worker_exit_cb(_code: c_int, arg: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wp = WORKER_PTR.with(Cell::get);
         if wp.is_null() {
@@ -240,7 +198,6 @@ unsafe extern "C" fn worker_exit_cb(_code: c_int, arg: u64) {
         sift_vk_seat_close(&mut w.seat);
     }
 }
-
 unsafe fn worker_open(
     w: &mut WorkerState,
     device: *const c_char,
@@ -249,7 +206,6 @@ unsafe fn worker_open(
     err: *mut c_char,
     errlen: usize,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let opens = w.seat.opens;
         let vk = sift_vk_seat_follow(&mut w.seat, device, software, cache_bytes);
@@ -267,14 +223,12 @@ unsafe fn worker_open(
         true
     }
 }
-
 unsafe fn serve_run(
     w: &mut WorkerState,
     s: *mut CSiftGpuSlot,
     stage: *mut c_char,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &mut *s;
         let mut buf = stage;
@@ -327,7 +281,6 @@ unsafe fn serve_run(
             return SiftStatus::ErrOom;
         }
         let mut job: CSiftVkJob = core::mem::zeroed();
-
         sift_rs_gpu_wire_unpack(
             buf,
             &sr.job,
@@ -335,7 +288,6 @@ unsafe fn serve_run(
             grans_raw.cast::<CSiftVkGranule>(),
             &mut job,
         );
-
         let mut res: CSiftVkResult = core::mem::zeroed();
         let vk_st = sift_vk_run(
             w.seat.vk,
@@ -343,12 +295,10 @@ unsafe fn serve_run(
             Some(worker_cancelled),
             (&raw mut res).cast::<SiftVkResult>(),
         );
-
         let vk_err = sift_vk_error(w.seat.vk);
         sift_rs_gpu_worker_write_result(s, w.gen_id, stage, &res, vk_st, vk_err, eb)
     }
 }
-
 unsafe fn worker_open_or_copy(
     w: &mut WorkerState,
     device: *const c_char,
@@ -356,7 +306,6 @@ unsafe fn worker_open_or_copy(
     cache_mb: u32,
     err_dst: &mut [c_char],
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut err = [0; 160];
         if worker_open(
@@ -373,9 +322,7 @@ unsafe fn worker_open_or_copy(
         false
     }
 }
-
 unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (w, s, stage) = &mut *arg.cast::<(*mut WorkerState, *mut CSiftGpuSlot, *mut c_char)>();
         let (wr, sr) = (&mut **w, &mut **s);
@@ -392,13 +339,11 @@ unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> Sif
         let is_sw = (*sift_vk_caps(wr.seat.vk)).software;
         if !sr.software && is_sw {
             sr.status = SIFT_VK_FAIL;
-
             write_cstr(
                 sr.error.as_mut_ptr(),
                 sr.error.len(),
                 b"the only device is a software one, which sift.gpu = on alone may use",
             );
-
             return SiftStatus::Ok;
         }
         if sr.kind == SIFT_GPU_REQ_RESIDENT {
@@ -406,7 +351,6 @@ unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> Sif
             sr.status = if fit { SIFT_VK_OK } else { SIFT_VK_FAIL };
             if sr.status == SIFT_VK_OK {
                 let out_off = sift_rs_gpu_resident_out_off(sr.nkeys, size_of::<SiftVkKey>());
-
                 sift_vk_resident_batch(
                     wr.seat.vk,
                     (*stage)
@@ -421,9 +365,7 @@ unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> Sif
         serve_run(wr, *s, *stage, eb)
     }
 }
-
 unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *mut c_char) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut context = core::ptr::null_mut();
         if sift_apc_rank_cxt_new(
@@ -438,10 +380,8 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
         w.jobcx = context.cast::<HostMemCtx>();
         w.cur = s;
         w.gen_id = gen_id;
-
         (*s).error[0] = 0;
         ptr::write_bytes(&mut (*s).res, 0, 1);
-
         let mut tup = (w as *mut WorkerState, s, stage);
         let mut eb = SiftErrBuf::zeroed();
         let mut try_io = CTgvIo::default().ptrs((
@@ -459,7 +399,6 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
             &raw mut try_io.b[0],
         );
         if try_io.b[0] {
-            // Caught PG error or non-OK SiftStatus.
             {
                 let _ = sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING);
                 let _ = sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING);
@@ -493,9 +432,7 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
         sift_gpu_slot_finish(s, gen_id, SIFT_GPU_S_RUNNING);
     }
 }
-
 fn worker_idle_release(w: &mut WorkerState) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_vk_seat_close(&mut w.seat);
         let mut free_mask = 0u64;
@@ -509,9 +446,7 @@ fn worker_idle_release(w: &mut WorkerState) {
         let _ = crate::shared::externs::sift_gpu_pg_idle(io.p[0], io.u[0]);
     }
 }
-
 fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let shm = w.shm;
         let mut last_job = now_us();
@@ -537,7 +472,6 @@ fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
         }
         loop {
             let mut did = false;
-
             let _ = crate::shared::externs::sift_gpu_pg_reset();
             heartbeat(shm);
             for i in 0..SIFT_GPU_SLOTS {
@@ -574,14 +508,8 @@ fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
         sift_vk_seat_close(&mut w.seat);
     }
 }
-
-/// Rust entrypoint invoked by `PGDLLEXPORT void sift_gpu_worker_main(Datum)`.
-///
-/// # Safety
-/// Must only be invoked as a PostgreSQL dynamic background worker entrypoint.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sift_tgv_gpu_built() {
             let io = CTgvIo::default().integers(&[0]);
@@ -631,11 +559,9 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
             .integers(&[2])
             .ptrs((worker_exit_cb as *mut c_void, shm));
         let _ = crate::shared::externs::sift_gpu_pg_on_exit(reg.p[0], reg.p[1], ptr::null_mut());
-
         (*shm).worker_procno = my_procno;
         heartbeat(shm);
         worker_loop(&mut w, &extra);
-
         let ex = CTgvIo::default().integers(&[0]);
         let _ = crate::shared::externs::sift_gpu_pg_exit(ex.i[0]);
     }

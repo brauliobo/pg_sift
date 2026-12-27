@@ -1,12 +1,3 @@
-//! Rust runtime orchestration for Format 2 FSM ffi_bridge & unpublished release
-//! (`core/f2/fsm/ffi_bridge.c` + `core/f2/fsm/release.c`).
-
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_f2_fsm::wire::SiftFsmExtent;
-use sift_host::SiftError;
-
 use crate::f2::manifest::fsm::alloc::sift_rs_fsm_check_release_owner;
 use crate::f2::manifest::fsm::check::{
     sift_rs_fsm_check, sift_rs_fsm_quarantine_backpressure_eval, sift_rs_fsm_rehome_cut,
@@ -44,14 +35,17 @@ use crate::host::{
     sift_lease_page_drain, sift_lease_page_fill, sift_lease_page_recovered, sift_lease_page_room,
     sift_lease_page_take, sift_lease_retired_drain,
 };
+use core::ffi::c_int;
+use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_f2_fsm::wire::{
     SIFT_FSM_PAGE_CAP, SIFT_FSM_POOL_SPAN, SIFT_FSM_QUEUE_CAP, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES,
 };
+use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 const META_POOL_RETRY_EVERY: u32 = 8;
-
 use crate::f2::manifest::fsm::rt_reclaim::reclaim_maintenance_inner;
 use crate::f2::manifest::fsm::rt_slab::grow_meta_inner;
 use crate::f2::manifest::fsm::rt_sweep::{sift_fsm_note_orphans, sift_fsm_swept_clean_forget};
@@ -63,17 +57,9 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_standby_streams, sift_f2_pg_top_fxid,
 };
 use crate::f2::storage::part::preferred::sift_part_discard_preferred;
-
 const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
-
 use crate::f2::manifest::fm::{sift_r3_hold_interrupts, sift_r3_resume_interrupts};
-
 /* ---- Remaining ffi_bridge & release.c exports ---- */
-
-/// Direct C-ABI export replacing `sift_fsm_rehome_cut`.
-///
-/// # Safety
-/// `rel` must be valid.
 pub unsafe extern "C" fn sift_fsm_rehome_cut(
     rel: *mut sift_abi::HostRel,
     top: u32,
@@ -86,27 +72,18 @@ pub unsafe extern "C" fn sift_fsm_rehome_cut(
         })
     })
 }
-
-/// Direct C-ABI export replacing `sift_fsm_check`.
-///
-/// # Safety
-/// `rel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_check(rel: *mut sift_abi::HostRel) -> CSiftFsmStats {
-    pg_call_res(rel, || {
-        let mut st = CSiftFsmStats::default();
-        let is_index = unsafe { sift_f2_pg_rel_is_index(rel) };
-        unsafe { sift_rs_fsm_check(rel, is_index, &mut st) }?;
-        Ok(st)
-    })
+    unsafe {
+        pg_call_res(rel, || {
+            let mut st = CSiftFsmStats::default();
+            let is_index = sift_f2_pg_rel_is_index(rel);
+            (sift_rs_fsm_check(rel, is_index, &mut st))?;
+            Ok(st)
+        })
+    }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_cache_discard_rel`.
-///
-/// # Safety
-/// `rel` must be valid.
 pub unsafe fn sift_fsm_cache_discard_rel(rel: *mut sift_abi::HostRel) {
-    // SAFETY: clears per-relation backend FSM caches.
     unsafe {
         let loc = sift_f2_pg_rel_locator(rel);
         sift_part_discard_preferred(loc);
@@ -115,54 +92,44 @@ pub unsafe fn sift_fsm_cache_discard_rel(rel: *mut sift_abi::HostRel) {
         sift_fsm_meta_pool_forget(loc);
     }
 }
-
 fn quarantine_backpressure_inner(
     rel: *mut sift_abi::HostRel,
     min_blocks: u64,
     extra_blocks: u64,
 ) -> Result<bool, SiftError> {
-    reclaim_maintenance_inner(rel)?;
-    let my_xid = sift_f2_pg_top_fxid();
-    let target = if my_xid != 0 {
-        my_xid
-    } else {
-        sift_f2_pg_next_fxid()
-    };
-    let mut h = 0u64;
-    let mut vac = false;
-    let _stby_lag = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_f2_pg_horizon_try(rel, &mut h, &mut vac, output, eb)
-    })?;
-    let horizon_pinned = (h != 0 && h < target) || vac || sift_f2_pg_standby_streams();
-    let nblocks = rel_nblocks(rel)?;
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_rs_fsm_quarantine_backpressure_eval(
-            rel,
-            nblocks,
-            min_blocks,
-            extra_blocks,
-            horizon_pinned,
-            output,
-            eb,
-        )
-    })
+    unsafe {
+        reclaim_maintenance_inner(rel)?;
+        let my_xid = sift_f2_pg_top_fxid();
+        let target = if my_xid != 0 {
+            my_xid
+        } else {
+            sift_f2_pg_next_fxid()
+        };
+        let (mut h, mut vac) = (0u64, false);
+        let _stby_lag = sift_pg_base::guard::host_out(0u64, |output, eb| {
+            sift_f2_pg_horizon_try(rel, &mut h, &mut vac, output, eb)
+        })?;
+        let horizon_pinned = (h != 0 && h < target) || vac || sift_f2_pg_standby_streams();
+        let nblocks = rel_nblocks(rel)?;
+        sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_rs_fsm_quarantine_backpressure_eval(
+                rel,
+                nblocks,
+                min_blocks,
+                extra_blocks,
+                horizon_pinned,
+                output,
+                eb,
+            )
+        })
+    }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_quarantine_backpressure_min`.
-///
-/// # Safety
-/// `rel` must be valid.
 pub unsafe fn sift_fsm_quarantine_backpressure_min(
     rel: *mut sift_abi::HostRel,
     min_blocks: u64,
 ) -> bool {
     pg_call_res(rel, || quarantine_backpressure_inner(rel, min_blocks, 0))
 }
-
-/// Direct C-ABI export replacing `sift_fsm_quarantine_backpressure_for`.
-///
-/// # Safety
-/// `rel` must be valid.
 pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure_for(
     rel: *mut sift_abi::HostRel,
     extra_blocks: u64,
@@ -171,11 +138,6 @@ pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure_for(
         quarantine_backpressure_inner(rel, SIFT_FSM_PIN_MIN_BLOCKS, extra_blocks)
     })
 }
-
-/// Direct C-ABI export replacing `sift_fsm_quarantine_backpressure`.
-///
-/// # Safety
-/// `rel` must be valid.
 pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure(
     rel: *mut sift_abi::HostRel,
 ) -> bool {
@@ -183,7 +145,6 @@ pub(crate) unsafe extern "C" fn sift_fsm_quarantine_backpressure(
         quarantine_backpressure_inner(rel, SIFT_FSM_PIN_MIN_BLOCKS, 0)
     })
 }
-
 pub(crate) fn release_unpublished_inner(
     rel: *mut sift_abi::HostRel,
     single_blocks: bool,
@@ -191,40 +152,49 @@ pub(crate) fn release_unpublished_inner(
     extents: *mut CSiftExtent,
     count: *mut c_int,
 ) -> Result<(), SiftError> {
-    let cur_cnt = unsafe { *count };
-    if cur_cnt <= 0 {
-        return Ok(());
-    }
-    let mut cg = CtxGuard(CFsmCtx {
-        rel,
-        ..CFsmCtx::default()
-    });
-    ctx_lock_inner(&mut cg.0)?;
-    unsafe { sift_rs_fsm_check_release_owner(rel, single_blocks, blocks, extents, *count) }?;
-    while unsafe { *count } > 0 {
-        pg_check_interrupts()?;
-        let ok = release_unpublished_batch(&mut cg.0, single_blocks, blocks, extents, unsafe {
-            &mut *(count)
-        })?;
-        if !ok {
-            grow_meta_inner(&mut cg.0)?;
-            if !release_unpublished_batch(&mut cg.0, single_blocks, blocks, extents, unsafe {
-                &mut *(count)
-            })? {
-                return Err(SiftError::CorruptIndex {
+    unsafe {
+        let cur_cnt = *count;
+        if cur_cnt <= 0 {
+            return Ok(());
+        }
+        let mut cg = CtxGuard(CFsmCtx {
+            rel,
+            ..CFsmCtx::default()
+        });
+        ctx_lock_inner(&mut cg.0)?;
+        (sift_rs_fsm_check_release_owner(rel, single_blocks, blocks, extents, *count))?;
+        while *count > 0 {
+            pg_check_interrupts()?;
+            let ok = release_unpublished_batch(
+                &mut cg.0,
+                single_blocks,
+                blocks,
+                extents,
+                &mut *(count),
+            )?;
+            if !ok {
+                grow_meta_inner(&mut cg.0)?;
+                if !release_unpublished_batch(
+                    &mut cg.0,
+                    single_blocks,
+                    blocks,
+                    extents,
+                    &mut *(count),
+                )? {
+                    return Err(SiftError::CorruptIndex {
                     msg: "The allocator could not return an unpublished run after growing its reserve."
                         .to_owned(),
                     detail: String::new(),
                 });
+                }
+            }
+            if *count > 0 {
+                sift_f2_pg_point_try(c"sift-fsm-release-unpublished-batch".as_ptr())?;
             }
         }
-        if unsafe { *count } > 0 {
-            unsafe { sift_f2_pg_point_try(c"sift-fsm-release-unpublished-batch".as_ptr()) }?;
-        }
+        Ok(())
     }
-    Ok(())
 }
-
 fn release_unpublished_batch(
     c: &mut CFsmCtx,
     single_blocks: bool,
@@ -232,69 +202,64 @@ fn release_unpublished_batch(
     extents: *mut CSiftExtent,
     count: &mut c_int,
 ) -> Result<bool, SiftError> {
-    let rel = c.rel;
-    let mut i = *count - 1;
-    let mut off = 0u32;
-    let mut x = PgXlog::start(rel, c.buf0)?;
-    let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
-    let root = x.register_owned(root_buf, 0)?;
-    while i >= 0 && x.raw.n < XLOG_PAGE_LIMIT {
-        let ext = if single_blocks {
-            CSiftExtent {
-                start: unsafe { *blocks.add(i as usize) },
-                nblocks: 1,
-            }
-        } else {
-            unsafe { *extents.add(i as usize) }
-        };
-        if unsafe { slab_contains_in_inner(rel, root, &mut x.raw, ext.start)? } {
-            while off < ext.nblocks
-                && unsafe { slab_can_put_inner(rel, root, &mut x.raw, ext.start + off)? }
-            {
-                unsafe { slab_put_inner(rel, &mut x.raw, root, ext.start + off)? };
-                off += 1;
-            }
-        } else {
-            while off < ext.nblocks && x.raw.n < XLOG_PAGE_LIMIT {
-                let cls = sift_fsm_class_floor(u64::from(ext.nblocks - off));
-                let part = SiftFsmExtent {
-                    start: ext.start + off,
-                    nblocks: 1u32 << cls,
-                    fence: 0,
-                };
-                if unsafe { push_class_in_inner(c, &mut x.raw, root, cls, &part, 1)? } == 0 {
-                    break;
+    unsafe {
+        let (rel, mut i, mut off) = (c.rel, *count - 1, 0u32);
+        let mut x = PgXlog::start(rel, c.buf0)?;
+        let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
+        let root = x.register_owned(root_buf, 0)?;
+        while i >= 0 && x.raw.n < XLOG_PAGE_LIMIT {
+            let ext = if single_blocks {
+                CSiftExtent {
+                    start: *blocks.add(i as usize),
+                    nblocks: 1,
                 }
-                off += part.nblocks;
+            } else {
+                *extents.add(i as usize)
+            };
+            if slab_contains_in_inner(rel, root, &mut x.raw, ext.start)? {
+                while off < ext.nblocks
+                    && slab_can_put_inner(rel, root, &mut x.raw, ext.start + off)?
+                {
+                    slab_put_inner(rel, &mut x.raw, root, ext.start + off)?;
+                    off += 1;
+                }
+            } else {
+                while off < ext.nblocks && x.raw.n < XLOG_PAGE_LIMIT {
+                    let cls = sift_fsm_class_floor(u64::from(ext.nblocks - off));
+                    let part = SiftFsmExtent {
+                        start: ext.start + off,
+                        nblocks: 1u32 << cls,
+                        fence: 0,
+                    };
+                    if push_class_in_inner(c, &mut x.raw, root, cls, &part, 1)? == 0 {
+                        break;
+                    }
+                    off += part.nblocks;
+                }
+            }
+            if off < ext.nblocks {
+                break;
+            }
+            off = 0;
+            i -= 1;
+        }
+        if i + 1 == *count && off == 0 {
+            x.abort();
+            return Ok(false);
+        }
+        sift_fsm_root_seal(root);
+        x.finish()?;
+        if off > 0 && !single_blocks {
+            {
+                let slot = &mut *extents.add(i as usize);
+                slot.start += off;
+                slot.nblocks -= off;
             }
         }
-        if off < ext.nblocks {
-            break;
-        }
-        off = 0;
-        i -= 1;
+        *count = i + 1;
+        Ok(true)
     }
-    if i + 1 == *count && off == 0 {
-        x.abort();
-        return Ok(false);
-    }
-    unsafe { sift_fsm_root_seal(root) };
-    x.finish()?;
-    if off > 0 && !single_blocks {
-        unsafe {
-            let slot = &mut *extents.add(i as usize);
-            slot.start += off;
-            slot.nblocks -= off;
-        }
-    }
-    *count = i + 1;
-    Ok(true)
 }
-
-/// Direct C-ABI export replacing `sift_fsm_release_unpublished`.
-///
-/// # Safety
-/// `rel`, `ext`, and `n` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_unpublished(
     rel: *mut sift_abi::HostRel,
@@ -305,11 +270,6 @@ pub unsafe extern "C" fn sift_fsm_release_unpublished(
         release_unpublished_inner(rel, false, ptr::null(), ext, n)
     });
 }
-
-/// Direct C-ABI export replacing `sift_fsm_release_unpublished_blocks`.
-///
-/// # Safety
-/// `rel`, `blocks`, and `n` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks(
     rel: *mut sift_abi::HostRel,
@@ -320,172 +280,150 @@ pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks(
         release_unpublished_inner(rel, true, blocks, ptr::null_mut(), n)
     });
 }
-
-/// Direct C-ABI export replacing `sift_fsm_release_unpublished_quiet`.
-///
-/// # Safety
-/// `rel` may be null; `ext` and `n` must be valid.
 pub unsafe fn sift_fsm_release_unpublished_quiet(
     rel: *mut sift_abi::HostRel,
     ext: *mut CSiftExtent,
     n: *mut c_int,
 ) {
-    if rel.is_null() || n.is_null() || unsafe { *n } <= 0 {
-        return;
+    unsafe {
+        if rel.is_null() || n.is_null() || { *n } <= 0 {
+            return;
+        }
+        sift_r3_hold_interrupts();
+        if release_unpublished_inner(rel, false, ptr::null(), ext, n).is_err() {
+            sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel));
+        }
+        sift_r3_resume_interrupts();
     }
-    // SAFETY: holds interrupts and swallows any release error into orphan hints.
-    unsafe { sift_r3_hold_interrupts() };
-    if release_unpublished_inner(rel, false, ptr::null(), ext, n).is_err() {
-        unsafe { sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel)) };
-    }
-    unsafe { sift_r3_resume_interrupts() };
 }
-
-/// Direct C-ABI export replacing `sift_fsm_release_unpublished_blocks_quiet`.
-///
-/// # Safety
-/// `rel` may be null; `blocks` and `n` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release_unpublished_blocks_quiet(
     rel: *mut sift_abi::HostRel,
     blocks: *const u32,
     n: *mut c_int,
 ) {
-    if rel.is_null() || n.is_null() || unsafe { *n } <= 0 {
-        return;
+    unsafe {
+        if rel.is_null() || n.is_null() || { *n } <= 0 {
+            return;
+        }
+        sift_r3_hold_interrupts();
+        if release_unpublished_inner(rel, true, blocks, ptr::null_mut(), n).is_err() {
+            sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel));
+        }
+        sift_r3_resume_interrupts();
     }
-    // SAFETY: holds interrupts and swallows any release error into orphan hints.
-    unsafe { sift_r3_hold_interrupts() };
-    if release_unpublished_inner(rel, true, blocks, ptr::null_mut(), n).is_err() {
-        unsafe { sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel)) };
-    }
-    unsafe { sift_r3_resume_interrupts() };
 }
-
 /* ---- Meta pool lease refill & drain ---- */
-
-/// Direct C-ABI export replacing `sift_fsm_meta_pool_forget`.
-///
-/// # Safety
-/// `loc` must be valid.
 pub(crate) unsafe fn sift_fsm_meta_pool_forget(loc: *const CRelFileLocator) {
-    // SAFETY: delegates to Rust meta pool dry table.
     unsafe { sift_rs_fsm_meta_pool_forget(loc.cast::<CRsRelLocator>()) };
 }
-
 fn meta_pool_reclaim_retired(
     rel: *mut sift_abi::HostRel,
     pages: &mut [u32; SIFT_FSM_POOL_SPAN as usize],
 ) -> Result<bool, SiftError> {
-    let loc = unsafe { sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>() };
-    let mut recovered = false;
-    loop {
-        let n = unsafe { sift_lease_retired_drain(loc, pages.as_mut_ptr()) };
-        if n < 0 {
-            break;
-        }
-        if n > 0 {
-            unsafe { sift_fsm_track_alloc(rel) };
-        }
-        free_meta_batch_inner(rel, &pages[..n as usize])?;
-        recovered = true;
-    }
-    Ok(recovered)
-}
-
-fn meta_pool_refill(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
-    let loc_rs = unsafe { sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>() };
-    let loc_l = loc_rs.cast::<RelFileLocator>();
-    if !unsafe { sift_rs_fsm_meta_pool_should_refill(loc_rs, META_POOL_RETRY_EVERY) } {
-        return Ok(false);
-    }
-    let mut pool_lost = false;
-    if !unsafe { sift_lease_page_room(loc_l, &mut pool_lost) } {
-        return Ok(false);
-    }
-    let res: Result<i32, SiftError> = (|| {
-        let recovered = pool_lost && meta_pool_reclaim_retired(rel, &mut pages)?;
-        if recovered {
-            sift_lease_page_recovered();
-        }
-        let mut n = alloc_meta_batch_inner(rel, &mut pages, pool_lost && !recovered)?;
-        if n < 0 {
-            unsafe { sift_fsm_note_orphans(loc_rs.cast::<CRelFileLocator>()) };
-            let derived = unsafe { sift_f2_pg_rel_is_derived(rel) };
-            unsafe { sift_f2_pg_maint_request_try(rel, derived) }?;
-            n = 0;
-        }
-        Ok(n)
-    })();
-    let n = match res {
-        Ok(n) => n,
-        Err(e) => {
-            unsafe {
-                let _ = sift_lease_page_fill(ptr::null(), 0);
+    unsafe {
+        let loc = sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>();
+        let mut recovered = false;
+        loop {
+            let n = sift_lease_retired_drain(loc, pages.as_mut_ptr());
+            if n < 0 {
+                break;
             }
-            return Err(e);
+            if n > 0 {
+                sift_fsm_track_alloc(rel);
+            }
+            free_meta_batch_inner(rel, &pages[..n as usize])?;
+            recovered = true;
         }
-    };
-    let kept = unsafe { sift_lease_page_fill(pages.as_ptr(), n) };
-    if kept < n {
-        free_meta_batch_inner(rel, &pages[kept as usize..n as usize])?;
+        Ok(recovered)
     }
-    unsafe { sift_rs_fsm_meta_pool_set_dry(loc_rs, kept == 0) };
-    Ok(kept > 0)
 }
-
+fn meta_pool_refill(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+    unsafe {
+        let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
+        let loc_rs = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
+        let loc_l = loc_rs.cast::<RelFileLocator>();
+        if !sift_rs_fsm_meta_pool_should_refill(loc_rs, META_POOL_RETRY_EVERY) {
+            return Ok(false);
+        }
+        let mut pool_lost = false;
+        if !(sift_lease_page_room(loc_l, &mut pool_lost)) {
+            return Ok(false);
+        }
+        let res: Result<i32, SiftError> = (|| {
+            let recovered = pool_lost && meta_pool_reclaim_retired(rel, &mut pages)?;
+            if recovered {
+                sift_lease_page_recovered();
+            }
+            let mut n = alloc_meta_batch_inner(rel, &mut pages, pool_lost && !recovered)?;
+            if n < 0 {
+                sift_fsm_note_orphans(loc_rs.cast::<CRelFileLocator>());
+                let derived = sift_f2_pg_rel_is_derived(rel);
+                sift_f2_pg_maint_request_try(rel, derived)?;
+                n = 0;
+            }
+            Ok(n)
+        })();
+        let n = match res {
+            Ok(n) => n,
+            Err(e) => {
+                {
+                    let _ = sift_lease_page_fill(ptr::null(), 0);
+                }
+                return Err(e);
+            }
+        };
+        let kept = sift_lease_page_fill(pages.as_ptr(), n);
+        if kept < n {
+            free_meta_batch_inner(rel, &pages[kept as usize..n as usize])?;
+        }
+        sift_rs_fsm_meta_pool_set_dry(loc_rs, kept == 0);
+        Ok(kept > 0)
+    }
+}
 pub(crate) fn meta_pool_drain_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
-    let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
-    let loc = unsafe { sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>() };
-    let n = unsafe { sift_lease_page_drain(loc, pages.as_mut_ptr()) };
-    if n > 0 {
-        unsafe { sift_fsm_track_alloc(rel) };
-        free_meta_batch_inner(rel, &pages[..n as usize])?;
+    unsafe {
+        let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
+        let loc = sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>();
+        let n = sift_lease_page_drain(loc, pages.as_mut_ptr());
+        if n > 0 {
+            sift_fsm_track_alloc(rel);
+            free_meta_batch_inner(rel, &pages[..n as usize])?;
+        }
+        let _ = meta_pool_reclaim_retired(rel, &mut pages)?;
+        Ok(())
     }
-    let _ = meta_pool_reclaim_retired(rel, &mut pages)?;
-    Ok(())
 }
-
-/// Direct C-ABI export replacing `sift_fsm_meta_pool_drain`.
-///
-/// # Safety
-/// `rel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_meta_pool_drain(rel: *mut sift_abi::HostRel) {
     pg_call_res(rel, || meta_pool_drain_inner(rel));
 }
-
 pub(crate) fn alloc_meta_page_top_inner(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
-    unsafe { sift_fsm_track_alloc(rel) };
-    let loc_rs = unsafe { sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>() };
-    let loc_l = loc_rs.cast::<RelFileLocator>();
-    let mut blk = INVALID_BLOCK_NUMBER;
-    if !unsafe { sift_fsm_meta_move_active(rel) }
-        && (unsafe { sift_lease_page_take(loc_l, &mut blk, 1) }
-            || (meta_pool_refill(rel)? && unsafe { sift_lease_page_take(loc_l, &mut blk, 1) }))
-    {
-        return Ok(blk);
+    unsafe {
+        sift_fsm_track_alloc(rel);
+        let loc_rs = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
+        let loc_l = loc_rs.cast::<RelFileLocator>();
+        let mut blk = INVALID_BLOCK_NUMBER;
+        if !sift_fsm_meta_move_active(rel)
+            && (sift_lease_page_take(loc_l, &mut blk, 1)
+                || (meta_pool_refill(rel)? && sift_lease_page_take(loc_l, &mut blk, 1)))
+        {
+            return Ok(blk);
+        }
+        let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
+        let mut grew = false;
+        blk = alloc_meta_page_inner(&mut cg.0, &mut grew)?;
+        drop(cg);
+        if grew {
+            sift_rs_fsm_meta_pool_set_dry(loc_rs, false);
+        }
+        Ok(blk)
     }
-    let mut cg = CtxGuard(unsafe { ctx_open_shared_inner(rel)? });
-    let mut grew = false;
-    blk = alloc_meta_page_inner(&mut cg.0, &mut grew)?;
-    drop(cg);
-    if grew {
-        unsafe { sift_rs_fsm_meta_pool_set_dry(loc_rs, false) };
-    }
-    Ok(blk)
 }
-
-/// Direct C-ABI export replacing `sift_fsm_alloc_meta_page`.
-///
-/// # Safety
-/// `rel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_alloc_meta_page(rel: *mut sift_abi::HostRel) -> u32 {
     pg_call_res(rel, || alloc_meta_page_top_inner(rel))
 }
-
 pub(crate) fn prepare_struct_release_inner(
     rel: *mut sift_abi::HostRel,
     n: c_int,
@@ -508,7 +446,6 @@ pub(crate) fn prepare_struct_release_inner(
     }
     Ok(())
 }
-
 pub(crate) fn prepare_release_inner(
     rel: *mut sift_abi::HostRel,
     n: c_int,
@@ -519,7 +456,6 @@ pub(crate) fn prepare_release_inner(
     let mut cg = CtxGuard(unsafe { ctx_open_shared_inner(rel)? });
     queue_new_head_inner(&mut cg.0)
 }
-
 pub(crate) fn reserve_release_inner(
     rel: *mut sift_abi::HostRel,
     n: c_int,
@@ -540,7 +476,6 @@ pub(crate) fn reserve_release_inner(
     cg.0.buf0 = INVALID_BUFFER;
     Ok(buf0)
 }
-
 pub(crate) fn release_inner(
     rel: *mut sift_abi::HostRel,
     ext: &[CSiftExtent],
@@ -572,11 +507,6 @@ pub(crate) fn release_inner(
     }
     Ok(())
 }
-
-/// Direct C-ABI export replacing `sift_fsm_release`.
-///
-/// # Safety
-/// `rel` and `ext[0..n]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_release(
     rel: *mut sift_abi::HostRel,
@@ -588,12 +518,10 @@ pub unsafe extern "C" fn sift_fsm_release(
         return;
     }
     pg_call_res(rel, || {
-        // SAFETY: `ext` holds `n` readable extents.
         let slice = unsafe { core::slice::from_raw_parts(ext, n as usize) };
         release_inner(rel, slice, safexid)
     });
 }
-
 pub(crate) fn reclaim_rel_inner(
     rel: *mut sift_abi::HostRel,
     exclusive: bool,
@@ -616,20 +544,10 @@ pub(crate) fn reclaim_rel_inner(
     ctx_lock_inner(&mut cg.0)?;
     reclaim_locked_inner(&mut cg.0, ptr::null_mut())
 }
-
-/// Direct C-ABI export replacing `sift_fsm_reclaim`.
-///
-/// # Safety
-/// `rel` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_reclaim(rel: *mut sift_abi::HostRel) -> u64 {
     pg_call_res(rel, || reclaim_rel_inner(rel, false, false))
 }
-
-/// Direct C-ABI export replacing `sift_fsm_reclaim_exclusive`.
-///
-/// # Safety
-/// `rel` must be valid.
 pub unsafe fn sift_fsm_reclaim_exclusive(rel: *mut sift_abi::HostRel, keep_empty: bool) -> u64 {
     pg_call_res(rel, || reclaim_rel_inner(rel, true, keep_empty))
 }

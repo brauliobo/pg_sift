@@ -1,7 +1,4 @@
-//! Split submodule of `pdl_pg::derived_ops`.
-
 use crate::preagg::pdl::derived_run::*;
-
 pub(crate) unsafe fn sift_host_derived_status_run_pg(
     row: *mut c_void,
     heap: *mut sift_abi::HostRel,
@@ -26,7 +23,6 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
         *const crate::f2::preagg::derived::status::SiftDerivedDirty,
     ) -> *const c_char,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pg_call(|| {
             let mut meta = core::mem::zeroed::<CColMetaPageData>();
@@ -138,7 +134,6 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                 | (u64::from(ctx.out.dirty.dirty_known) << 1)
                 | (u64::from(is_scope) << 2)
                 | (u64::from(busy) << 3);
-
             sift_pdl_pg_status_row(
                 row,
                 (&raw const meta).cast_mut().cast(),
@@ -149,7 +144,6 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
         });
     }
 }
-
 pub(crate) unsafe fn sift_host_derived_note_building(
     index: *mut sift_abi::HostRel,
     is_scope: bool,
@@ -164,7 +158,6 @@ pub(crate) unsafe fn sift_host_derived_note_building(
         );
     }
 }
-
 pub(crate) unsafe fn sift_host_derived_publish_hooks(
     _index: *mut c_void,
     info: *const c_void,
@@ -176,7 +169,6 @@ pub(crate) unsafe fn sift_host_derived_publish_hooks(
     pg_call(|| {
         if !after {
             if !info.is_null() {
-                // SIFT_F2_PHASE_WRITE
                 sift_pdl_pg_f2_progress_phase(12)?;
             }
             sift_pdl_pg_ledger_crash(u64::from(is_proj && has_prev))?;
@@ -196,116 +188,114 @@ pub(crate) unsafe fn sift_host_derived_publish_hooks(
         Ok(())
     });
 }
-
 pub(crate) unsafe fn sift_host_derived_now_and_io(io_snap_out: *mut c_void) -> i64 {
     pg_call_val(|| {
         let a = sift_pdl_pg_get_current_timestamp(io_snap_out)?;
         Ok(a)
     })
 }
-
 pub(crate) unsafe fn sift_host_derived_log_io_debug(has_io: bool, io_snap: *const c_void) {
     pg_call(|| sift_pdl_pg_elog(io_snap.cast_mut(), u64::from(has_io)));
 }
-
 pub(crate) unsafe fn sift_host_derived_step_open(
     indexoid: u32,
     is_manual: bool,
     out: *mut CStepOpen,
 ) -> bool {
-    pg_call_val(|| {
-        unsafe { *out = CStepOpen::default() };
-        let hr = sift_pdl_pg_index_get_relation(u64::from(indexoid), 1)?;
-        let heapoid = hr as u32;
-        unsafe { (*out).heapoid = heapoid };
-        if heapoid == 0 {
-            unsafe { (*out).status = PDL_MSTEP_GONE };
-            return Ok(false);
-        }
-        let lh =
-            sift_pdl_pg_conditional_lock_relation_oid(u64::from(heapoid), PDL_ACCESS_SHARE_LOCK)?;
-        if lh == 0 {
-            unsafe { (*out).status = PDL_MSTEP_BUSY };
-            return Ok(false);
-        }
-        let heap = sift_pdl_pg_try_relation_open(u64::from(heapoid), PDL_NO_LOCK)?;
-        if heap.is_null() {
-            sift_pdl_pg_unlock_relation_oid(u64::from(heapoid), PDL_ACCESS_SHARE_LOCK)?;
-            unsafe { (*out).status = PDL_MSTEP_GONE };
-            return Ok(false);
-        }
-        let li = sift_pdl_pg_conditional_lock_relation_oid(
-            u64::from(indexoid),
-            PDL_SHARE_UPDATE_EXCL_LOCK,
-        )?;
-        if li == 0 {
-            sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
-            unsafe { (*out).status = PDL_MSTEP_BUSY };
-            return Ok(false);
-        }
-        let index = sift_pdl_pg_try_index_open(u64::from(indexoid), PDL_NO_LOCK)?;
-        let in_queue = (sift_pdl_maintenance_flags() & 64) != 0;
-        let bad = index.is_null()
-            || !unsafe { sift_am_oid_is_derived(rel_am(index)) }
-            || (rel_indflags(index) & 1) == 0
-            || (!is_manual
-                && in_queue
-                && (!unsafe { crate::host::sift_maint_worker_options(index.cast()) }
-                    || !derived_allows_async_refresh_rs(index.cast())?));
-        if bad {
-            if !index.is_null() {
-                sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
-            } else {
-                sift_pdl_pg_unlock_relation_oid(u64::from(indexoid), PDL_SHARE_UPDATE_EXCL_LOCK)?;
-            }
-            sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
-            unsafe { (*out).status = PDL_MSTEP_GONE };
-            return Ok(false);
-        }
-        let has_idx = || -> Result<bool, SiftError> {
-            let il = sift_pdl_pg_relation_get_index_list(heap)?;
-            let m = sift_pdl_pg_list_member_oid(il, u64::from(indexoid));
-            Ok(m != 0)
-        };
-        if !has_idx()? {
-            sift_pdl_pg_cache_invalidate_relcache(heap)?;
-            if !has_idx()? {
-                sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
-                sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
-                unsafe { (*out).status = PDL_MSTEP_BUSY };
+    unsafe {
+        pg_call_val(|| {
+            *out = CStepOpen::default();
+            let hr = sift_pdl_pg_index_get_relation(u64::from(indexoid), 1)?;
+            let heapoid = hr as u32;
+            (*out).heapoid = heapoid;
+            if heapoid == 0 {
+                (*out).status = PDL_MSTEP_GONE;
                 return Ok(false);
             }
-        }
-        let mut locks = ptr::null_mut();
-        let locked = unsafe {
-            crate::f2::scope::store::cur_rt::sift_derived_lock_inputs(
+            let lh = sift_pdl_pg_conditional_lock_relation_oid(
+                u64::from(heapoid),
+                PDL_ACCESS_SHARE_LOCK,
+            )?;
+            if lh == 0 {
+                (*out).status = PDL_MSTEP_BUSY;
+                return Ok(false);
+            }
+            let heap = sift_pdl_pg_try_relation_open(u64::from(heapoid), PDL_NO_LOCK)?;
+            if heap.is_null() {
+                sift_pdl_pg_unlock_relation_oid(u64::from(heapoid), PDL_ACCESS_SHARE_LOCK)?;
+                (*out).status = PDL_MSTEP_GONE;
+                return Ok(false);
+            }
+            let li = sift_pdl_pg_conditional_lock_relation_oid(
+                u64::from(indexoid),
+                PDL_SHARE_UPDATE_EXCL_LOCK,
+            )?;
+            if li == 0 {
+                sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
+                (*out).status = PDL_MSTEP_BUSY;
+                return Ok(false);
+            }
+            let index = sift_pdl_pg_try_index_open(u64::from(indexoid), PDL_NO_LOCK)?;
+            let in_queue = (sift_pdl_maintenance_flags() & 64) != 0;
+            let bad = index.is_null()
+                || !sift_am_oid_is_derived(rel_am(index))
+                || (rel_indflags(index) & 1) == 0
+                || (!is_manual
+                    && in_queue
+                    && (!crate::host::sift_maint_worker_options(index.cast())
+                        || !derived_allows_async_refresh_rs(index.cast())?));
+            if bad {
+                if !index.is_null() {
+                    sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
+                } else {
+                    sift_pdl_pg_unlock_relation_oid(
+                        u64::from(indexoid),
+                        PDL_SHARE_UPDATE_EXCL_LOCK,
+                    )?;
+                }
+                sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
+                (*out).status = PDL_MSTEP_GONE;
+                return Ok(false);
+            }
+            let has_idx = || -> Result<bool, SiftError> {
+                let il = sift_pdl_pg_relation_get_index_list(heap)?;
+                let m = sift_pdl_pg_list_member_oid(il, u64::from(indexoid));
+                Ok(m != 0)
+            };
+            if !has_idx()? {
+                sift_pdl_pg_cache_invalidate_relcache(heap)?;
+                if !has_idx()? {
+                    sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
+                    sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
+                    (*out).status = PDL_MSTEP_BUSY;
+                    return Ok(false);
+                }
+            }
+            let mut locks = ptr::null_mut();
+            let locked = crate::f2::scope::store::cur_rt::sift_derived_lock_inputs(
                 heap.cast(),
                 index.cast(),
                 &mut locks,
-            )
-        };
-        if !locked {
-            unsafe { crate::f2::scope::store::cur_rt::sift_f2s_scope_tables_unlock(locks) };
-            sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
-            sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
-            unsafe { (*out).status = PDL_MSTEP_BUSY };
-            return Ok(false);
-        }
-        unsafe {
+            );
+            if !locked {
+                crate::f2::scope::store::cur_rt::sift_f2s_scope_tables_unlock(locks);
+                sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
+                sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
+                (*out).status = PDL_MSTEP_BUSY;
+                return Ok(false);
+            }
             (*out).heap = heap.cast();
             (*out).index = index.cast();
             (*out).locks = locks;
             (*out).blocks_before = rel_nblocks(index);
             (*out).status = PDL_MSTEP_DONE;
-        }
-        Ok(true)
-    })
+            Ok(true)
+        })
+    }
 }
-
 pub(crate) fn sift_host_derived_wal_bytes() -> u64 {
     sift_pdl_wal_bytes()
 }
-
 pub(crate) fn sift_host_derived_maintain_open(indexoid: u32) -> *mut c_void {
     pg_call_val(|| {
         let hr = sift_pdl_pg_index_get_relation(u64::from(indexoid), 0)?;
@@ -318,7 +308,6 @@ pub(crate) fn sift_host_derived_maintain_open(indexoid: u32) -> *mut c_void {
         Ok(heap)
     })
 }
-
 pub(crate) unsafe fn sift_host_derived_maintain_close(heap: *mut sift_abi::HostRel) {
     pg_call(|| sift_pdl_pg_table_close(heap.cast(), PDL_ACCESS_SHARE_LOCK));
 }

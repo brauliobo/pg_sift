@@ -1,17 +1,11 @@
-//! Direct `#[unsafe(no_mangle)] extern "C"` exports for `filter`, `expr`, and `gen`
-//! planner symbols (eliminating C wrapper boilerplate from `agg_plan_leaf_ast.c`).
-
-use crate::plan::qual::exports::p2u;
-use core::ffi::{c_char, c_int, c_void};
-
 use crate::plan::expr::compile as s1_expr;
 use crate::plan::qual::clause as s1_filter;
+use crate::plan::qual::exports::p2u;
 use crate::plan::s1::host::{S1Io, s1_pg_call, s1_pg_ptr};
+use core::ffi::{c_char, c_int, c_void};
 use sift_pg_agg_abi::core_expr_str::CSiftAggDerive;
-
 #[inline]
 fn call_filter(entry: u32, a: [u64; 6], i0: i64) -> u64 {
-    // SAFETY: caller is a PG C entrypoint.
     unsafe {
         s1_pg_call(0u64, || {
             let mut io = S1Io {
@@ -25,10 +19,8 @@ fn call_filter(entry: u32, a: [u64; 6], i0: i64) -> u64 {
         })
     }
 }
-
 #[inline]
 fn call_expr(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
-    // SAFETY: caller is a PG C entrypoint.
     unsafe {
         s1_pg_call([0u64; 4], || {
             let mut io = S1Io {
@@ -42,9 +34,6 @@ fn call_expr(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
         })
     }
 }
-
-// ---- filter (entries 1..5) ----
-
 pub unsafe extern "C" fn sift_agg_clause_make(
     cx: *mut c_void,
     q: *const c_void,
@@ -54,7 +43,6 @@ pub unsafe extern "C" fn sift_agg_clause_make(
 ) -> bool {
     call_filter(1, [p2u(cx), p2u(q), p2u(s), p2u(o), p2u(c), 0], 0) != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_clause_make_params(
     cx: *mut c_void,
@@ -65,7 +53,6 @@ pub unsafe extern "C" fn sift_agg_clause_make_params(
 ) -> bool {
     call_filter(2, [p2u(cx), p2u(q), p2u(s), p2u(o), p2u(c), 0], 0) != 0
 }
-
 pub unsafe extern "C" fn sift_agg_clause_make_exec(
     cx: *mut c_void,
     q: *const c_void,
@@ -81,7 +68,6 @@ pub unsafe extern "C" fn sift_agg_clause_make_exec(
         i64::from(au),
     ) != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_clause_bind(
     cx: *mut c_void,
@@ -91,18 +77,13 @@ pub unsafe extern "C" fn sift_agg_clause_bind(
 ) -> bool {
     call_filter(4, [p2u(cx), p2u(q), p2u(s), p2u(o), 0, 0], 0) != 0
 }
-
 pub unsafe extern "C" fn sift_agg_filter_fold(a: *mut c_void) -> *mut c_void {
     call_filter(5, [p2u(a), 0, 0, 0, 0, 0], 0) as usize as *mut c_void
 }
-
-// ---- expr (entries 20..52) ----
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_exec(e: *const c_void) -> bool {
     call_expr(20, [p2u(e), 0, 0, 0, 0, 0], 0, 0)[0] != 0
 }
-
 pub unsafe extern "C" fn sift_agg_case_count_pred(
     e: *const c_void,
     sum: bool,
@@ -110,16 +91,13 @@ pub unsafe extern "C" fn sift_agg_case_count_pred(
 ) -> *const c_void {
     let out = call_expr(21, [p2u(e), 0, 0, 0, 0, 0], i64::from(sum), 0);
     if out[0] != 0 && !res.is_null() {
-        // SAFETY: caller provides writable `res`.
         unsafe { *res = out[1] as usize as *const c_void };
     }
     out[0] as usize as *const c_void
 }
-
 pub unsafe extern "C" fn sift_agg_strip_zero_interval(e: *const c_void) -> *const c_void {
     call_expr(22, [p2u(e), 0, 0, 0, 0, 0], 0, 0)[0] as usize as *const c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
@@ -127,14 +105,12 @@ pub unsafe extern "C" fn sift_agg_pgexpr_plan_ok(
 ) -> bool {
     call_expr(23, [p2u(root), p2u(e), 0, 0, 0, 0], 0, 0)[0] != 0
 }
-
 pub unsafe fn sift_agg_pgexpr_plan_ok_bound(
     root: *mut sift_abi::HostPlannerInfo,
     e: *const c_void,
 ) -> bool {
     call_expr(23, [p2u(root), p2u(e), 0, 0, 0, 0], 1, 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_vars(
     e: *const c_void,
@@ -142,7 +118,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_vars(
     elem_relid: u32,
     vars: *mut *mut sift_abi::PgList,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out = call_expr(
             24,
@@ -156,7 +131,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_vars(
         out[0] != 0
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_renumber(
     e: *const c_void,
@@ -164,14 +138,12 @@ pub unsafe extern "C" fn sift_agg_pgexpr_renumber(
     elem_relid: u32,
     vars: *const sift_abi::PgList,
 ) -> *mut c_void {
-    // SAFETY: forwards to guarded Rust dispatcher.
     unsafe {
         s1_pg_ptr(|| {
             s1_expr::pgexpr_renumber(p2u(e), u64::from(relid), u64::from(elem_relid), p2u(vars))
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_pgexpr_derive_of(
     root: *mut sift_abi::HostPlannerInfo,
     rs: *const c_void,
@@ -182,7 +154,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive_of(
     restype: *mut u32,
     items: *mut *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out = call_expr(
             26,
@@ -203,60 +174,49 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive_of(
         out[0] != 0
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_item_at(s: *const c_void, at: c_int, out: *mut c_void) {
     let _ = call_expr(27, [p2u(s), p2u(out), 0, 0, 0, 0], i64::from(at), 0);
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_item(
     s: *const c_void,
     d: *const CSiftAggDerive,
     out: *mut c_void,
 ) {
-    // SAFETY: `d` is a valid `CSiftAggDerive` pointer.
     let at = unsafe { (*d).aux };
     let _ = call_expr(27, [p2u(s), p2u(out), 0, 0, 0, 0], i64::from(at), 0);
 }
-
 pub unsafe extern "C" fn sift_agg_pgexpr_vec_type(s: *const c_void, d: *const c_void) -> u32 {
     call_expr(28, [p2u(s), p2u(d), 0, 0, 0, 0], 0, 0)[0] as u32
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_sourceless(s: *const c_void, d: *const c_void) -> bool {
     call_expr(29, [p2u(s), p2u(d), 0, 0, 0, 0], 0, 0)[0] != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derive_vec_type(s: *const c_void, d: *const c_void) -> u32 {
     call_expr(30, [p2u(s), p2u(d), 0, 0, 0, 0], 0, 0)[0] as u32
 }
-
 pub unsafe fn sift_agg_spec_pg_inputs(s: *const c_void) -> c_int {
     call_expr(31, [p2u(s), 0, 0, 0, 0, 0], 0, 0)[0] as c_int
 }
-
 pub unsafe extern "C" fn sift_agg_spec_serial_why(
     root: *mut sift_abi::HostPlannerInfo,
     s: *const c_void,
 ) -> *const c_char {
     call_expr(32, [p2u(root), p2u(s), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char
 }
-
 pub unsafe extern "C" fn sift_agg_spec_expr_serial_why(
     root: *mut sift_abi::HostPlannerInfo,
     s: *const c_void,
 ) -> *const c_char {
     call_expr(33, [p2u(root), p2u(s), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_reset_cache(x: *mut c_void) {
     let _ = call_expr(34, [p2u(x), 0, 0, 0, 0, 0], 0, 0);
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_open(
     cx: *mut c_void,
@@ -272,7 +232,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_open(
         0,
     )[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(
     x: *mut c_void,
@@ -281,7 +240,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(
 ) {
     let _ = call_expr(36, [p2u(x), p2u(inp), 0, 0, 0, 0], i64::from(r), 0);
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_eval(
     x: *mut c_void,
@@ -290,7 +248,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_eval(
 ) {
     let _ = call_expr(37, [p2u(x), p2u(inp), p2u(bs), 0, 0, 0], 3, 0);
 }
-
 pub unsafe fn sift_agg_coal_derive(
     x: *mut c_void,
     inp: *const *const c_void,
@@ -299,7 +256,6 @@ pub unsafe fn sift_agg_coal_derive(
 ) {
     let _ = call_expr(37, [p2u(x), p2u(inp), p2u(bs), p2u(out), 0, 0], 4, 0);
 }
-
 pub unsafe extern "C" fn sift_agg_pgexpr_derive_row(
     x: *mut c_void,
     inp: *const *const c_void,
@@ -314,7 +270,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive_row(
         i64::from(r),
     );
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_derive(
     x: *mut c_void,
@@ -324,11 +279,9 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive(
 ) {
     let _ = call_expr(37, [p2u(x), p2u(inp), p2u(bs), p2u(out), 0, 0], 6, 0);
 }
-
 pub unsafe fn sift_agg_pgexpr_resolve(x: *mut c_void) {
     let _ = call_expr(38, [p2u(x), 0, 0, 0, 0, 0], 0, 0);
 }
-
 pub unsafe extern "C" fn sift_agg_pgexpr_derive_end(
     x: *mut c_void,
     bs: *const c_void,
@@ -342,11 +295,9 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive_end(
         0,
     );
 }
-
 pub unsafe extern "C" fn sift_agg_pgexpr_derive_begin(x: *mut c_void, out: *mut c_void) {
     let _ = call_expr(40, [p2u(x), p2u(out), 0, 0, 0, 0], 0, 0);
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_bind(
     cx: *mut c_void,
@@ -363,7 +314,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_bind(
         0,
     )[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_of(
     cx: *mut c_void,
@@ -374,15 +324,12 @@ pub unsafe extern "C" fn sift_agg_pgexpr_of(
 ) -> *mut c_void {
     call_expr(42, [p2u(cx), p2u(s), p2u(d), p2u(it), p2u(pin), 0], 0, 0)[0] as usize as *mut c_void
 }
-
 pub unsafe extern "C" fn sift_agg_has_float_sum_avg(spec: *const c_void) -> bool {
     call_expr(43, [p2u(spec), 0, 0, 0, 0, 0], 0, 0)[0] != 0
 }
-
 pub unsafe fn sift_agg_ext_exprs(x: *const c_void) -> *mut c_void {
     call_expr(44, [p2u(x), 0, 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
-
 pub unsafe extern "C" fn sift_vn_derive_of(
     rs: *const c_void,
     e: *const c_void,
@@ -390,7 +337,6 @@ pub unsafe extern "C" fn sift_vn_derive_of(
 ) -> bool {
     call_expr(45, [p2u(rs), p2u(e), p2u(d), 0, 0, 0], 0, 0)[0] != 0
 }
-
 pub unsafe extern "C" fn sift_vn_derive(
     d: *const c_void,
     cond: *const *mut c_void,
@@ -406,15 +352,12 @@ pub unsafe extern "C" fn sift_vn_derive(
         0,
     );
 }
-
 pub unsafe extern "C" fn sift_vn_filter_to_case(a: *const c_void) -> *mut c_void {
     call_expr(47, [p2u(a), 0, 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
-
 pub unsafe extern "C" fn sift_vn_bind_agg(a: *const c_void, nonempty_groups: bool) -> *mut c_void {
     call_expr(48, [p2u(a), 0, 0, 0, 0, 0], i64::from(nonempty_groups), 0)[0] as usize as *mut c_void
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(
     expr: *mut c_void,
@@ -422,14 +365,12 @@ pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(
 ) -> *mut c_void {
     call_expr(50, [p2u(expr), 0, 0, 0, 0, 0], i64::from(rewrite), 0)[0] as usize as *mut c_void
 }
-
 pub unsafe extern "C" fn sift_vn_rewrite_tlist_opts(
     tlist: *mut sift_abi::PgList,
     rewrite: bool,
 ) -> *mut c_void {
     call_expr(51, [p2u(tlist), 0, 0, 0, 0, 0], i64::from(rewrite), 0)[0] as usize as *mut c_void
 }
-
 pub unsafe extern "C" fn sift_vn_rewrite_target_opts(
     target: *const c_void,
     rewrite: bool,

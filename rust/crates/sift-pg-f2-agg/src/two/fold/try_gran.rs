@@ -1,16 +1,4 @@
-//! Two-level preagg granule folding (`TwoFoldHost` directly in Rust) and granule-try
-//! pipeline (`two_preagg.c`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
-use sift_f2_agg::two_preagg::fold_engine::{
-    TwoFoldHost, run_emit_reduced, run_fold_cells, run_fold_dist,
-};
-use sift_f2_agg::two_preagg::par_reduce::fill_dense_sel_mask;
-
+use super::par::{TwoFoldGran, two_preagg_cell_accs, two_preagg_scale_accs};
 use crate::common::{err_failed, sift_host_pg_mcxt_reset};
 use crate::preagg::dist::sift_agg_preagg_dist_dvals_grow;
 use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
@@ -37,6 +25,14 @@ use crate::two::core::spine::{
     two_preagg_put_month_key,
 };
 use crate::two::shared::cache::{two_preagg_dist_cap, two_preagg_month_matches};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
+use sift_f2_agg::two_preagg::fold_engine::{
+    TwoFoldHost, run_emit_reduced, run_fold_cells, run_fold_dist,
+};
+use sift_f2_agg::two_preagg::par_reduce::fill_dense_sel_mask;
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::{
     sift_rs_cells_dist_update, sift_rs_cells_update,
@@ -45,9 +41,6 @@ use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
     CTwoHash, sift_rs_two_hash_next, sift_two_hash_slot_at,
 };
 use sift_pg_agg_exec::gather::sift_gather_width;
-
-use super::par::{TwoFoldGran, two_preagg_cell_accs, two_preagg_scale_accs};
-
 struct RsTwoFoldHost<'a> {
     ctx: &'a mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -68,10 +61,8 @@ struct RsTwoFoldHost<'a> {
     exact_float: bool,
     err: *mut SiftErrBuf,
 }
-
 impl RsTwoFoldHost<'_> {
     unsafe fn batch_reset_impl(&mut self) {
-        // SAFETY: `ctx.ev`, `ctx.kv_buf`, `ctx.rvalid` are valid per `two_preagg_ctx_init`.
         unsafe {
             if !self.ctx.sp.batch_cx.is_null() {
                 let _ = sift_host_pg_mcxt_reset(self.ctx.sp.batch_cx, self.err);
@@ -93,9 +84,7 @@ impl RsTwoFoldHost<'_> {
             }
         }
     }
-
     unsafe fn prep_batch_sel(&mut self, n: u32, bs: &mut CSiftBatchSel) {
-        // SAFETY: `ctx.ev` and `ctx.keyvec` are valid.
         unsafe {
             for c in 0..((*self.ctx.u).nel.max(0) as usize) {
                 self.ctx.ev[c].len = n as u16;
@@ -110,7 +99,6 @@ impl RsTwoFoldHost<'_> {
             fill_dense_sel_mask(n, &mut bs.mask);
         }
     }
-
     unsafe fn cell_dims(
         &mut self,
         grp: &CSiftPreaggGroupHdr,
@@ -118,7 +106,6 @@ impl RsTwoFoldHost<'_> {
         sp_slot: *mut c_void,
         n: u32,
     ) {
-        // SAFETY: `self.f`, `self.o`, `self.ctx` are valid.
         unsafe {
             let f = &*self.f;
             let nkeys = (*self.ctx.outer_spec).nkeys.max(0) as usize;
@@ -245,11 +232,9 @@ impl RsTwoFoldHost<'_> {
             }
         }
     }
-
     #[inline]
     unsafe fn slot_for(&self, sp_idx: u32) -> *mut c_void {
         if sp_idx != u32::MAX {
-            // SAFETY: `sp_rows` covers `sp_idx`.
             unsafe {
                 sift_two_hash_slot_at(
                     self.ctx.sp.hash.cast::<CTwoHash>(),
@@ -261,20 +246,15 @@ impl RsTwoFoldHost<'_> {
         }
     }
 }
-
 impl TwoFoldHost for RsTwoFoldHost<'_> {
     #[inline]
     fn has_err(&self) -> bool {
         err_failed(self.err)
     }
-
     fn batch_reset(&mut self) {
-        // SAFETY: `self.ctx` is valid.
         unsafe { self.batch_reset_impl() };
     }
-
     fn emit_cells(&mut self, n: u32) {
-        // SAFETY: `self.ctx` is valid.
         unsafe {
             let mut bs = core::mem::zeroed();
             self.prep_batch_sel(n, &mut bs);
@@ -294,9 +274,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             }
         }
     }
-
     fn emit_dist_batch(&mut self, aggs: &[i32], n: u32) {
-        // SAFETY: `self.ctx` and `aggs` are valid.
         unsafe {
             let mut bs = core::mem::zeroed();
             self.prep_batch_sel(n, &mut bs);
@@ -325,13 +303,10 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             }
         }
     }
-
     fn clear_period_row(&mut self) {
         self.ctx.has_period_row = false;
     }
-
     fn copy_reduced_group(&mut self, g: u32, n: u32) {
-        // SAFETY: `red_valid`, `red_keys`, `red_acc` cover `g`.
         unsafe {
             let nkeys = (*self.ctx.outer_spec).nkeys.max(0) as usize;
             let naggs = (*self.ctx.outer_spec).naggs.max(0) as usize;
@@ -355,10 +330,8 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             );
         }
     }
-
     fn match_cell(&mut self, c: u32, cmatch_out: &mut u32) -> bool {
         self.rows = ptr::null();
-        // SAFETY: `self.f`, `self.cd`, `self.o`, `self.ctx` are valid.
         unsafe {
             let f = &*self.f;
             if !*f.pass.add(c as usize) {
@@ -394,13 +367,11 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             true
         }
     }
-
     fn spine_probe_cached(&mut self, c: u32) -> Option<u32> {
         if !self.ctx.sp.spine_cache_ok {
             return None;
         }
         let mut n = 0u32;
-        // SAFETY: `self.cd`, `self.f`, `self.o` are valid.
         unsafe {
             let grp = &*pag_group(&*self.cd, (*self.f).gran.cells, c);
             if two_preagg_probe_spine_cached(
@@ -417,18 +388,14 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             }
         }
     }
-
     fn spine_probe_begin(&mut self, c: u32) {
-        // SAFETY: `self.cd`, `self.f`, `self.o` are valid.
         unsafe {
             let grp = &*pag_group(&*self.cd, (*self.f).gran.cells, c);
             two_preagg_probe_spine(self.ctx, &*self.o, grp, self.err);
         }
     }
-
     fn spine_probe_next(&mut self) -> bool {
         self.sp_slot = ptr::null_mut();
-        // SAFETY: `self.ctx.sp.hash` is valid.
         unsafe {
             let _ = sift_rs_two_hash_next(
                 self.ctx.sp.hash.cast::<CTwoHash>(),
@@ -438,29 +405,22 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         }
         !self.sp_slot.is_null()
     }
-
     fn set_period_idx(&mut self, p: u32) {
         if !self.rows.is_null() {
             self.ctx.has_period_row = true;
-            // SAFETY: `self.rows` covers `p`.
             self.ctx.period_row = unsafe { *self.rows.add(p as usize) };
         }
     }
-
     fn lookup_next(&mut self) -> bool {
         two_preagg_lookup_next(self.ctx, &self.first)
     }
-
     fn has_spine(&self) -> bool {
         self.has_spine
     }
-
     fn spine_depends_expand(&self) -> bool {
         self.spine_depends_expand
     }
-
     fn push_cell_row(&mut self, c: u32, spine_idx: u32, n: u32) {
-        // SAFETY: `self.cd`, `self.f`, `self.ctx` are valid.
         unsafe {
             let f = &*self.f;
             let grp_p = pag_group(&*self.cd, f.gran.cells, c);
@@ -502,9 +462,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             }
         }
     }
-
     fn push_dist_chunk(&mut self, c: u32, spine_idx: u32, n: u32, val_off: u32, take: u32) {
-        // SAFETY: `self.cd`, `self.f`, `self.ctx`, `self.cur_vals` are valid.
         unsafe {
             let f = &*self.f;
             let grp_p = pag_group(&*self.cd, f.gran.cells, c);
@@ -556,13 +514,10 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             }
         }
     }
-
     fn dist_set_vtype(&mut self, vtype: u32) {
         self.ctx.dv.r#type = vtype;
     }
-
     fn dist_zone_const(&mut self, agg_j: usize) -> Option<i64> {
-        // SAFETY: `dist_zones[agg_j]` and `o.gd` are valid for zone-const dist aggs.
         unsafe {
             let offer = &*self.o;
             let z = &*self.ctx.pb.dist_zones[agg_j].add(offer.g as usize);
@@ -574,10 +529,8 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             }
         }
     }
-
     fn dist_prepare_list(&mut self, agg_j: usize) -> u32 {
         let cap = two_preagg_dist_cap(&self.ctx.pb, agg_j);
-        // SAFETY: `self.f` and `self.ctx.acc` are valid.
         unsafe {
             if (*self.f).sets.is_null() {
                 let cx = sift_f2pg_two_chunk_cx(self.ctx.acc.cast::<c_void>());
@@ -591,7 +544,6 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         }
         cap
     }
-
     fn dist_prep_scalar_cell(
         &mut self,
         c: u32,
@@ -601,7 +553,6 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         bin_mask: u8,
         zval: i64,
     ) -> bool {
-        // SAFETY: `self.cd`, `self.f`, `self.ctx` are valid.
         unsafe {
             let cdr = &*self.cd;
             let grp_p = pag_group(cdr, (*self.f).gran.cells, c);
@@ -647,9 +598,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             true
         }
     }
-
     fn dist_prep_list_cell(&mut self, c: u32, d: i32, bin: i32, is_str: bool, cap: u32) -> u32 {
-        // SAFETY: `self.cd`, `self.f`, `self.ctx` are valid.
         unsafe {
             let cdr = &*self.cd;
             let f = &*self.f;
@@ -732,7 +681,6 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         }
     }
 }
-
 pub(crate) unsafe fn two_preagg_emit_reduced(
     ctx: &mut CTwoPreaggCtx,
     keys: *const CTwoKeyValue,
@@ -764,7 +712,6 @@ pub(crate) unsafe fn two_preagg_emit_reduced(
     };
     run_emit_reduced(&mut host, ngroups);
 }
-
 impl<'a> RsTwoFoldHost<'a> {
     fn new_for_gran(
         ctx: &'a mut CTwoPreaggCtx,
@@ -798,7 +745,6 @@ impl<'a> RsTwoFoldHost<'a> {
         }
     }
 }
-
 pub(crate) unsafe fn two_preagg_fold_cells(
     ctx: &mut CTwoPreaggCtx,
     o: &CSiftF2GranOffer,
@@ -807,12 +753,10 @@ pub(crate) unsafe fn two_preagg_fold_cells(
     err: *mut SiftErrBuf,
 ) {
     let has_period = ctx.use_month_cells || ctx.range_dim >= 0;
-    // SAFETY: `f` covers `nsel` entries in `sel`.
     let sel_s = unsafe { core::slice::from_raw_parts((*f).sel, (*f).nsel as usize) };
     let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, err);
     run_fold_cells(&mut host, sel_s, has_period);
 }
-
 pub(crate) unsafe fn two_preagg_fold_dist(
     ctx: &mut CTwoPreaggCtx,
     o: &CSiftF2GranOffer,
@@ -820,10 +764,8 @@ pub(crate) unsafe fn two_preagg_fold_dist(
     f: *const TwoFoldGran,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `ctx`, `cd`, `f` are valid.
     unsafe {
-        let pb = ctx.pb;
-        let cdr = &*cd;
+        let (pb, cdr) = (ctx.pb, &*cd);
         let nb = if cdr.bin_meas != 0 { 6 } else { 1 };
         let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
         let mut vtypes = [0u32; TWO_MAX_AGGS];
@@ -856,5 +798,4 @@ pub(crate) unsafe fn two_preagg_fold_dist(
         );
     }
 }
-
 pub(crate) use super::try_gran_exec::*;

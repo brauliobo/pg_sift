@@ -1,12 +1,10 @@
 use super::*;
-
 unsafe fn read_gen_run(
     info: &V3MetaInfo,
     i: u32,
     err: *mut SiftErrBuf,
 ) -> Result<ScopeGenerationRunV3C, SiftStatus> {
     let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
-    // SAFETY: reads generation run `i` from `info.part_dir`.
     unsafe {
         crate::f2::cube::read_pod(
             info.part_dir,
@@ -15,18 +13,12 @@ unsafe fn read_gen_run(
         )
     }
 }
-
-/// FFI entrypoint for `sift_v3_part_at`.
-///
-/// # Safety
-/// `m` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_part_at(
     m: *const crate::cube::abi::SiftScopeMetaC,
     i: u32,
     out: *mut SiftScopePartMapEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let info = query_v3_info(m);
         crate::try_status!(sift_f2a_scope_index_check(i, info.nparts, err));
@@ -34,28 +26,20 @@ pub unsafe fn sift_rs_f2a_v3_part_at(
             Ok(v) => v,
             Err(st) => return st,
         };
-
         *out = SiftScopePartMapEntryC {
             part_gen: run.part_gen,
             base_granule_idx: run.local_base as u32,
             ngranules: run.granule_count,
         };
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_v3_part_phys_first_at`.
-///
-/// # Safety
-/// `m` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_part_phys_first_at(
     m: *const crate::cube::abi::SiftScopeMetaC,
     i: u32,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let info = query_v3_info(m);
         if !info.is_v3 || i >= info.nparts {
@@ -70,18 +54,12 @@ pub unsafe fn sift_rs_f2a_v3_part_phys_first_at(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_v3_part_owner_at`.
-///
-/// # Safety
-/// `m` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_part_owner_at(
     m: *const crate::cube::abi::SiftScopeMetaC,
     i: u32,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(6);
         let info = query_v3_info(m);
@@ -92,8 +70,7 @@ pub unsafe fn sift_rs_f2a_v3_part_owner_at(
         let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
         let target_off = runs_base_off(&info.root_v3) + u64::from(i) * run_sz;
-        let mut lo = 0u64;
-        let mut hi = info.root_v3.npartitions;
+        let (mut lo, mut hi) = (0u64, info.root_v3.npartitions);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let sp: ScopePartitionV3C = match crate::f2::cube::read_pod(
@@ -117,11 +94,6 @@ pub unsafe fn sift_rs_f2a_v3_part_owner_at(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_v3_copy_parts`.
-///
-/// # Safety
-/// `m` and `parts` must be valid; `owners` and `phys_first` may be null.
 pub unsafe fn sift_rs_f2a_v3_copy_parts(
     m: *const crate::cube::abi::SiftScopeMetaC,
     parts: *mut SiftScopePartMapEntryC,
@@ -129,46 +101,54 @@ pub unsafe fn sift_rs_f2a_v3_copy_parts(
     phys_first: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::f2::cube::abi::sift_f2a_phase_visit_v3(7);
-    // SAFETY: queries v3 info.
-    let info = unsafe { query_v3_info(m) };
-    if !info.is_v3 {
-        if info.nparts > 0 {
-            let pbytes = u64::from(info.nparts) * (size_of::<SiftScopePartMapEntryC>() as u64);
-            // SAFETY: reads partmap entries.
-            crate::try_status!(unsafe {
-                sift_f2a_bytes_read(info.partmap, 0, pbytes, parts.cast::<c_void>(), err)
-            });
-            let obytes = u64::from(info.nparts) * 8;
-            // SAFETY: `info.part_owner` is valid.
-            if !owners.is_null() && unsafe { sift_f2a_section_len(info.part_owner) } == obytes {
-                // SAFETY: reads owner ids.
-                crate::try_status!(unsafe {
-                    sift_f2a_bytes_read(info.part_owner, 0, obytes, owners.cast::<c_void>(), err)
-                });
+    unsafe {
+        crate::f2::cube::abi::sift_f2a_phase_visit_v3(7);
+        let info = query_v3_info(m);
+        if !info.is_v3 {
+            if info.nparts > 0 {
+                let pbytes = u64::from(info.nparts) * (size_of::<SiftScopePartMapEntryC>() as u64);
+                crate::try_status!(sift_f2a_bytes_read(
+                    info.partmap,
+                    0,
+                    pbytes,
+                    parts.cast::<c_void>(),
+                    err
+                ));
+                let obytes = u64::from(info.nparts) * 8;
+                if !owners.is_null() && sift_f2a_section_len(info.part_owner) == obytes {
+                    crate::try_status!(sift_f2a_bytes_read(
+                        info.part_owner,
+                        0,
+                        obytes,
+                        owners.cast::<c_void>(),
+                        err
+                    ));
+                }
+            }
+            return SiftStatus::Ok;
+        }
+        for i in 0..info.nparts {
+            crate::try_status!(sift_rs_f2a_v3_part_at(m, i, parts.add(i as usize), err));
+            if !owners.is_null() {
+                crate::try_status!(sift_rs_f2a_v3_part_owner_at(
+                    m,
+                    i,
+                    owners.add(i as usize),
+                    err
+                ));
+            }
+            if !phys_first.is_null() {
+                crate::try_status!(sift_rs_f2a_v3_part_phys_first_at(
+                    m,
+                    i,
+                    phys_first.add(i as usize),
+                    err
+                ));
             }
         }
-        return SiftStatus::Ok;
+        SiftStatus::Ok
     }
-    for i in 0..info.nparts {
-        // SAFETY: reads part `i`.
-        crate::try_status!(unsafe { sift_rs_f2a_v3_part_at(m, i, parts.add(i as usize), err) });
-        if !owners.is_null() {
-            // SAFETY: reads owner `i`.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_v3_part_owner_at(m, i, owners.add(i as usize), err)
-            });
-        }
-        if !phys_first.is_null() {
-            // SAFETY: reads phys_first `i`.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_v3_part_phys_first_at(m, i, phys_first.add(i as usize), err)
-            });
-        }
-    }
-    SiftStatus::Ok
 }
-
 unsafe fn v3_find_run_in_part(
     part_dir: *const crate::cube::abi::SiftScopeSectionC,
     sp: &ScopePartitionV3C,
@@ -176,12 +156,10 @@ unsafe fn v3_find_run_in_part(
     run_out: &mut ScopeGenerationRunV3C,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(8);
         let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
-        let mut lo = 0u64;
-        let mut hi = sp.generation_runs_count;
+        let (mut lo, mut hi) = (0u64, sp.generation_runs_count);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let run: ScopeGenerationRunV3C =
@@ -201,7 +179,6 @@ unsafe fn v3_find_run_in_part(
         Ok(false)
     }
 }
-
 unsafe fn v3_part_dir_find_at_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
@@ -209,13 +186,11 @@ unsafe fn v3_part_dir_find_at_inner(
     out: &mut ScopePartitionV3C,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(9);
         let info = query_v3_info(m);
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
-        let mut lo = 0u64;
-        let mut hi = info.root_v3.npartitions;
+        let (mut lo, mut hi) = (0u64, info.root_v3.npartitions);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             crate::check_status(sift_f2a_bytes_read(
@@ -237,11 +212,6 @@ unsafe fn v3_part_dir_find_at_inner(
         Ok(false)
     }
 }
-
-/// FFI entrypoint for `sift_v3_part_dir_find_at`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid; `pidx_out` may be null.
 pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
     m: *const crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
@@ -250,21 +220,16 @@ pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `out` is valid.
-    match unsafe { v3_part_dir_find_at_inner(m, partition_id, pidx_out, &mut *out, err) } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+    unsafe {
+        match v3_part_dir_find_at_inner(m, partition_id, pidx_out, &mut *out, err) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
-/// FFI entrypoint for `sift_v3_resolve_local`.
-///
-/// # Safety
-/// `m` and `ok_out` must be valid; `part_gen` and `physical_granule` may be null.
 pub unsafe fn sift_rs_f2a_v3_resolve_local(
     m: *const crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
@@ -274,7 +239,6 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(10);
         let mut sp = ScopePartitionV3C::default();
@@ -293,7 +257,6 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
             Ok(v) => v,
             Err(st) => return st,
         };
-
         store_run_hit(
             hit.then_some(&run),
             local_granule,
@@ -303,7 +266,6 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
         )
     }
 }
-
 unsafe fn store_run_hit(
     run: Option<&ScopeGenerationRunV3C>,
     local_granule: u64,
@@ -311,7 +273,6 @@ unsafe fn store_run_hit(
     physical_granule: *mut u32,
     ok_out: &mut bool,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(run) = run.filter(|r| r.part_gen != 0) else {
             *ok_out = false;
@@ -327,33 +288,28 @@ unsafe fn store_run_hit(
         SiftStatus::Ok
     }
 }
-
 unsafe fn v3_find_gidx_part_run(
     m: *const crate::cube::abi::SiftScopeMetaC,
     gidx: u64,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(ScopePartitionV3C, ScopeGenerationRunV3C)>, SiftStatus> {
-    // SAFETY: queries v3 info.
-    let info = unsafe { query_v3_info(m) };
-    let p_sz = size_of::<ScopePartitionV3C>() as u64;
-    for p in 0..info.root_v3.npartitions {
-        // SAFETY: reads partition entry `p`.
-        let sp: ScopePartitionV3C = unsafe {
-            crate::f2::cube::read_pod(info.part_dir, info.root_v3.directory_off + p * p_sz, err)?
-        };
-        let mut run = ScopeGenerationRunV3C::default();
-        // SAFETY: searches generation runs of partition `p`.
-        if unsafe { v3_find_run_in_part(info.part_dir, &sp, gidx, &mut run, err)? } {
-            return Ok(Some((sp, run)));
+    unsafe {
+        let info = query_v3_info(m);
+        let p_sz = size_of::<ScopePartitionV3C>() as u64;
+        for p in 0..info.root_v3.npartitions {
+            let sp: ScopePartitionV3C = crate::f2::cube::read_pod(
+                info.part_dir,
+                info.root_v3.directory_off + p * p_sz,
+                err,
+            )?;
+            let mut run = ScopeGenerationRunV3C::default();
+            if v3_find_run_in_part(info.part_dir, &sp, gidx, &mut run, err)? {
+                return Ok(Some((sp, run)));
+            }
         }
+        Ok(None)
     }
-    Ok(None)
 }
-
-/// FFI entrypoint for `sift_v3_gidx_part`.
-///
-/// # Safety
-/// `m` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_gidx_part(
     m: *const crate::cube::abi::SiftScopeMetaC,
     gidx: u64,
@@ -362,14 +318,12 @@ pub unsafe fn sift_rs_f2a_v3_gidx_part(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(11);
         let hit = match v3_find_gidx_part_run(m, gidx, err) {
             Ok(v) => v,
             Err(st) => return st,
         };
-
         store_run_hit(
             hit.as_ref().map(|(_, r)| r),
             gidx,
@@ -379,18 +333,12 @@ pub unsafe fn sift_rs_f2a_v3_gidx_part(
         )
     }
 }
-
-/// FFI entrypoint for `sift_v3_granule_part_id`.
-///
-/// # Safety
-/// `m` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_granule_part_id(
     m: *const crate::cube::abi::SiftScopeMetaC,
     gidx: u64,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(12);
         let pid = match v3_find_gidx_part_run(m, gidx, err) {
@@ -402,28 +350,22 @@ pub unsafe fn sift_rs_f2a_v3_granule_part_id(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_v3_route_read_hdr`.
-///
-/// # Safety
-/// `hdr` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_route_read_hdr(
     m: *const crate::cube::abi::SiftScopeMetaC,
     hdr: *mut ScopeKeyPartRouteHdrC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `hdr` is valid.
-    match unsafe { v3_route_read_hdr_inner(m, &mut *hdr, err) } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+    unsafe {
+        match v3_route_read_hdr_inner(m, &mut *hdr, err) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn v3_route_key_range_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     hdr: &ScopeKeyPartRouteHdrC,
@@ -432,7 +374,6 @@ pub(crate) unsafe fn v3_route_key_range_inner(
     hi_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(13);
         let info = query_v3_info(m);
@@ -444,8 +385,7 @@ pub(crate) unsafe fn v3_route_key_range_inner(
                 err,
             )
         };
-        let mut lo = 0u32;
-        let mut span = hdr.nentries;
+        let (mut lo, mut span) = (0u32, hdr.nentries);
         while span > 0 {
             let half = span >> 1;
             let mid = lo + half;
@@ -475,7 +415,6 @@ pub(crate) unsafe fn v3_route_key_range_inner(
         SiftStatus::Ok
     }
 }
-
 unsafe fn sum_entry_cube_lens<T: Default>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     base_off: u64,
@@ -486,23 +425,16 @@ unsafe fn sum_entry_cube_lens<T: Default>(
     let e_sz = size_of::<T>() as u64;
     let mut live = 0u64;
     for i in 0..nentries {
-        // SAFETY: reads entry `i`.
         let e: T = unsafe { crate::f2::cube::read_pod(sec, base_off + u64::from(i) * e_sz, err)? };
         live += u64::from(cube_len_of(&e));
     }
     Ok(live)
 }
-
-/// FFI entrypoint for `sift_v3_unreachable_bytes`.
-///
-/// # Safety
-/// `m` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
     m: *const crate::cube::abi::SiftScopeMetaC,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(14);
         let info = query_v3_info(m);

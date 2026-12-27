@@ -1,16 +1,3 @@
-//! Pure-Rust helpers called from thin PG C hooks (`table_f2_pg.c`):
-//! - `sift_rs_f2_pr_build_prune` (SeqScan prune setup from compiled quals)
-//! - `sift_rs_cdxl_apply`, `sift_rs_cddir_apply_tail`, `sift_rs_cddir_apply_both`
-//! - `sift_rs_cd_touched_foreign_install` (touched & foreign host ops)
-
-use crate::host::{sift_cache_create_context, sift_cache_room};
-use core::cell::Cell;
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel};
-
 use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
 use crate::cd::bridge::sift_rs_cddir_apply_tail_anchor;
 use crate::cd::compact::CSiftColDeltaBatch;
@@ -20,21 +7,21 @@ use crate::cd::dir_cov_pg::{
 };
 use crate::cd::foreign::{CForeignHostOps, sift_rs_foreign_set_host_ops};
 use crate::cd::xlog::{CSiftColDeltaAnchor, CSiftXlCddirAppend, CSiftXlCddirNewHdr};
-use crate::host::pg_mcxt_reset;
-use crate::host::sift_cache_resync_context;
-use crate::host::sift_col_delta_page_append;
-use crate::host::sift_f2_pred_sets_new;
-use crate::host::sift_mem_release_os;
-use crate::host::sift_part_tail_apply;
-use crate::host::sift_r3_mcxt_current;
+use crate::common::{
+    SIFT_PAGE_HDR_SIZE, SIFT_XL_CDDIR_NEW_PAGE, SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV,
+};
+use crate::host::{
+    pg_mcxt_reset, sift_cache_resync_context, sift_col_delta_page_append, sift_f2_pred_sets_new,
+    sift_mem_release_os, sift_part_tail_apply, sift_r3_mcxt_current,
+};
+use crate::host::{sift_cache_create_context, sift_cache_room};
 use crate::host::{sift_f2_key_plan, sift_f2_store_rel};
 use crate::host::{sift_f2_key_set, sift_f2_time_window};
-use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::cd_anchor_sane;
 use crate::leaf::cd_fold::cd_invariant_fail;
-use crate::leaf::cd_op;
 use crate::leaf::lock::sift_rowlock_txn_cx;
 use crate::leaf::scan_prune::sift_rs_f2_prune_new;
+use crate::leaf::{CSiftF2PgIo, cd_op};
 use crate::lock::touched::{
     CTouchedHostOps, sift_rs_touched_cx_gone, sift_rs_touched_set_host_ops,
 };
@@ -42,35 +29,33 @@ use crate::types::sift_host_mcxt_register_cb;
 use crate::types::{CF2KeySet, CF2TimeWin};
 use crate::types::{CSiftF2Store, CSiftKeyPlan};
 use crate::types::{CSiftPartTailPageData, CSiftXlPartTailSet};
-use sift_pg_core::sys::common::CFullTransactionId;
-
-use crate::common::{
-    SIFT_PAGE_HDR_SIZE, SIFT_XL_CDDIR_NEW_PAGE, SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV,
-};
+use core::cell::Cell;
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_PART_TAIL_VER;
-
+use sift_pg_core::sys::common::CFullTransactionId;
 thread_local! {
     static TOUCHED_CB_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static FOREIGN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
-
 unsafe extern "C" fn touched_cx_gone_cb(_arg: *mut c_void) {
     TOUCHED_CB_CX.set(ptr::null_mut());
     sift_rs_touched_cx_gone();
 }
-
 unsafe extern "C" fn touched_host_txn_cx() -> *mut HostMemCtx {
-    let cx = unsafe { sift_rowlock_txn_cx() };
-    if cx != TOUCHED_CB_CX.get().cast() {
-        TOUCHED_CB_CX.set(cx.cast());
-        let mut eb = sift_abi::SiftErrBuf::zeroed();
-        let _ =
-            unsafe { sift_host_mcxt_register_cb(cx, touched_cx_gone_cb, ptr::null_mut(), &mut eb) };
+    unsafe {
+        let cx = sift_rowlock_txn_cx();
+        if cx != TOUCHED_CB_CX.get().cast() {
+            TOUCHED_CB_CX.set(cx.cast());
+            let mut eb = sift_abi::SiftErrBuf::zeroed();
+            let _ = sift_host_mcxt_register_cb(cx, touched_cx_gone_cb, ptr::null_mut(), &mut eb);
+        }
+        cx
     }
-    cx
 }
-
 unsafe extern "C" fn foreign_host_shared_cx() -> *mut HostMemCtx {
     let mut cx = FOREIGN_CX.get();
     if cx.is_null() {
@@ -81,14 +66,12 @@ unsafe extern "C" fn foreign_host_shared_cx() -> *mut HostMemCtx {
     }
     cx.cast()
 }
-
 unsafe extern "C" fn foreign_host_resync_cx() {
     let cx = FOREIGN_CX.get();
     if !cx.is_null() {
         unsafe { sift_cache_resync_context(cx.cast()) };
     }
 }
-
 unsafe extern "C" fn foreign_host_reset_cx() {
     let cx = FOREIGN_CX.get();
     if !cx.is_null() {
@@ -107,49 +90,44 @@ unsafe extern "C" fn foreign_host_reset_cx() {
         }
     }
 }
-
 static TOUCHED_HOST_OPS: CTouchedHostOps = CTouchedHostOps {
     txn_cx: touched_host_txn_cx,
     cache_room: sift_cache_room,
     release_os: sift_mem_release_os,
 };
-
 static FOREIGN_HOST_OPS: CForeignHostOps = CForeignHostOps {
     shared_cx: foreign_host_shared_cx,
     resync_cx: foreign_host_resync_cx,
     reset_cx: foreign_host_reset_cx,
     cache_room: sift_cache_room,
 };
-
 pub extern "C" fn sift_rs_cd_touched_foreign_install() {
     unsafe {
         sift_rs_touched_set_host_ops(&TOUCHED_HOST_OPS);
         sift_rs_foreign_set_host_ops(&FOREIGN_HOST_OPS);
     }
 }
-
 /* ---- Col-Delta WAL / Redo page appliers ---- */
-
 pub unsafe extern "C" fn sift_rs_cdxl_apply(
     page: *mut u8,
     dpage: *mut u8,
     b: *const CSiftColDeltaBatch,
 ) {
-    if !unsafe { sift_col_delta_page_append(page, b) } {
-        unsafe { cd_invariant_fail(c"a column delta batch that fit the page did not".as_ptr()) };
-    }
-    if !dpage.is_null() {
-        unsafe { sift_cddir_page_widen_last(dpage.cast(), b) };
+    unsafe {
+        if !sift_col_delta_page_append(page, b) {
+            cd_invariant_fail(c"a column delta batch that fit the page did not".as_ptr());
+        }
+        if !dpage.is_null() {
+            sift_cddir_page_widen_last(dpage.cast(), b);
+        }
     }
 }
-
 pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
     tpage: *mut u8,
     dblk: u32,
     ntot: u32,
     rec_p: *const CSiftXlCddirAppend,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rec = &*rec_p;
         let pt = &*tpage
@@ -161,7 +139,6 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
                 c"PartTail column delta anchor is invalid during CDDIR append".as_ptr(),
             );
         }
-
         sift_rs_cddir_apply_tail_anchor(
             ptr::from_mut(&mut a),
             dblk,
@@ -170,7 +147,6 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
             rec.min_xid,
             rec.max_xid,
         );
-
         let mut oio = CSiftF2PgIo {
             a: 13,
             cp0: tpage.cast(),
@@ -195,7 +171,6 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
         sift_part_tail_apply(tpage, &tset);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_cddir_apply_both(
     dpage: *mut u8,
@@ -207,7 +182,6 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
     cov: *const CSiftCdCoverage,
     ncov: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rec = &*rec_p;
         let v2 = (rec.flags & SIFT_XL_CDDIR_V2_COV) != 0;
@@ -233,7 +207,6 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
         }
         if (rec.flags & SIFT_XL_CDDIR_PREFIX) != 0 {
             let nh = &*nh_p;
-
             *dpage.add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() |= 1;
             *dpage.add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() = nh.prefix as u32;
         }
@@ -268,9 +241,7 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_both(
         }
     }
 }
-
 /* ---- Scan Prune builder called from `f2_pr_walk_ps` ---- */
-
 pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
     rel: *mut HostRel,
     st_p: *mut c_void,
@@ -278,7 +249,6 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
     npreds: c_int,
     bloom: u64,
 ) -> *const c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = &*st_p.cast::<CSiftF2Store>();
         let cx = sift_r3_mcxt_current();
@@ -304,7 +274,6 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
             );
         }
         let _ = sift_f2_time_window(ptr::from_ref(&f).cast(), preds.cast(), npreds, &mut tw);
-
         sift_rs_f2_prune_new(
             preds,
             psets.cast(),
@@ -317,12 +286,10 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
         )
     }
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl18C([*const core::ffi::c_void; 5]);
 unsafe impl Sync for SiftFnTbl18C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_18_cd_helpers: SiftFnTbl18C = SiftFnTbl18C([
     sift_rs_cd_touched_foreign_install as *const core::ffi::c_void,

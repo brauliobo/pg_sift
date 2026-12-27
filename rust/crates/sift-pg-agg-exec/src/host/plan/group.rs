@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`'s plan side.
-
 crate::agg_exec_hooks! {
     plan_group: PlanGroupHooks;
     [unsafe extern "C" ] unsafe fn sift_rs_tiered_add_slow(ts: *mut crate::shared::plan::dist_tiered::SiftRsTieredSet, gflat: *mut crate::shared::plan::group_du64_grouped::SiftRsDu64G, budget: u64, acc: *mut crate::shared::plan::expr_acc_wide::SiftAggAcc, gid: u32, val: u64, stats: *mut sift_planner::distinct_u64::SiftDuStats) -> i32;

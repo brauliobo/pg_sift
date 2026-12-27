@@ -1,5 +1,3 @@
-//! Format 1 lane and live-segment FFI modules.
-
 pub mod lane;
 pub mod live;
 pub mod live2;

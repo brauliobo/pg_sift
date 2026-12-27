@@ -1,21 +1,15 @@
 use super::access;
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
-use sift_abi::{HostBufFile, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::c::{sift_host_stringinfo_append, sift_host_zstd_decompress};
 use crate::f2::cube::abi::{SiftScopeSectionC, StringInfoDataC};
-use crate::shared::CSiftPartTailView;
-use crate::shared::CSiftPartitionEntry;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::scope::store::structs::CScopeParts;
-use crate::scope::store::types::CManifestRead;
-use crate::scope::store::types::CSecInput;
-
+use crate::scope::store::types::{CManifestRead, CSecInput};
+use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
+use sift_abi::{HostBufFile, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 pub(crate) unsafe fn sift_pg_mcxt_create(
     parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
@@ -155,7 +149,6 @@ pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
             access::sift_f2s_pg_mem_used_fuse_par_merge_worker(bm, &raw mut ma_u1, err)
         });
         let used = ma_u1 as usize;
-        // SiftMemTracker.hard_limit is at byte offset 40 (name:0, root_cx:8, cls:16, budget:24, soft_limit:32, hard_limit:40)
         let hard = unsafe { *(bm.byte_add(40).cast::<usize>()) };
         if size > hard || used > hard - size {
             return unsafe { access::sift_f2s_pg_error_w5a_batch_alloc(size as u64, err) };
@@ -232,9 +225,7 @@ pub(crate) unsafe fn sift_pg_xs_group(
         }
     }
 }
-
 /* ---- BufFile / FileSet / Spill / Spool / Colz / Part / Manifest / Horizon ---- */
-
 pub(crate) unsafe fn sift_pg_spool_new_file(
     mem: *mut c_void,
     file_out: *mut *mut HostBufFile,
@@ -376,7 +367,6 @@ pub(crate) unsafe fn sift_pg_fileset_create_parts(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     *out = ptr::null_mut();
-
     crate::try_status!(unsafe {
         access::sift_f2s_pg_palloc_object(fs, core::ptr::null_mut(), core::ptr::null_mut(), 0, err)
     });
@@ -498,7 +488,6 @@ pub(crate) unsafe fn sift_pg_spool_read_row<R>(
         access::sift_f2s_pg_spool_read(spool, row.cast(), core::mem::size_of::<R>() as u64, err)
     }
 }
-
 pub(crate) unsafe fn sift_pg_part_write_one(
     rel: *mut HostRel,
     part_gen: u64,

@@ -1,18 +1,12 @@
-//! C-ABI FFI exports for Format 2.4 compact palette + bit-packed `SEC_VERS` codec
-//! (`src/col/granule/part/int.h`), replacing `src/col/granule/part/vers_codec.c`.
-
+use crate::c::sift_host_free;
+use crate::f2::storage::common::host_alloc_raw;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
 use std::collections::HashMap;
-
-use crate::c::sift_host_free;
-use crate::f2::storage::common::host_alloc_raw;
-
 pub const SIFT_VERS_V2_MAGIC: u32 = 0x4356_5232; // "CVR2"
 pub const SIFT_VERS_V2_VERSION: u16 = 1;
 pub const SIFT_VERS_V2_PALETTE_MAX: u32 = 65_536;
 pub use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
-
 /// C-ABI mirror of `SiftRowVer` in `src/col/granule/granule.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -20,7 +14,6 @@ pub struct SiftRowVer {
     pub xmin: u32,
     pub cmin: u32,
 }
-
 /// C-ABI mirror of `SiftVersV2Hdr` in `src/col/granule/part/int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -32,14 +25,11 @@ pub struct SiftVersV2Hdr {
     pub palette_n: u32,
     pub total_rows: u32,
 }
-
 pub use crate::f2::storage::abi::SiftPartBuf;
-
 #[inline]
 const fn vers_key(rv: SiftRowVer) -> u64 {
     ((rv.xmin as u64) << 32) | (rv.cmin as u64)
 }
-
 #[inline]
 const fn vers_bit_width(palette_n: u32) -> u8 {
     if palette_n <= 1 {
@@ -56,7 +46,6 @@ const fn vers_bit_width(palette_n: u32) -> u8 {
         16
     }
 }
-
 #[inline]
 const fn vers_v2_idx_bytes(nrows: u64, bit_width: u8) -> u64 {
     if bit_width == 0 {
@@ -65,15 +54,11 @@ const fn vers_v2_idx_bytes(nrows: u64, bit_width: u8) -> u64 {
         (nrows * (bit_width as u64)).div_ceil(8)
     }
 }
-
 #[inline]
 const fn vers_v2_indices_off(palette_n: u32) -> u64 {
     (core::mem::size_of::<SiftVersV2Hdr>() as u64)
         + (palette_n as u64) * (core::mem::size_of::<SiftRowVer>() as u64)
 }
-
-/// # Safety
-/// `rows` holds `nrows` readable `SiftRowVer`s when non-null; `out_buf` and `out_len` are valid writable outputs.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_encode(
     rows: *const SiftRowVer,
@@ -81,7 +66,6 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
     out_buf: *mut *mut c_char,
     out_len: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !out_buf.is_null() {
             *out_buf = ptr::null_mut();
@@ -97,11 +81,9 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         }
         let raw_len = nrows * (core::mem::size_of::<SiftRowVer>() as u64);
         let row_slice = slice::from_raw_parts(rows, nrows as usize);
-
         let mut palette: Vec<SiftRowVer> = Vec::with_capacity(64);
         let mut map: HashMap<u64, u16> = HashMap::with_capacity(128);
         let mut idxs: Vec<u16> = Vec::with_capacity(nrows as usize);
-
         for &rv in row_slice {
             let key = vers_key(rv);
             if let Some(&idx) = map.get(&key) {
@@ -116,7 +98,6 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
                 idxs.push(idx);
             }
         }
-
         let palette_n = palette.len() as u32;
         let bw = vers_bit_width(palette_n);
         let idx_bytes = vers_v2_idx_bytes(nrows, bw);
@@ -125,7 +106,6 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         if total_len >= raw_len {
             return false;
         }
-
         let raw_ptr = host_alloc_raw(ptr::null_mut(), total_len as usize, 8, true);
         if raw_ptr.is_null() {
             return false;
@@ -141,13 +121,11 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         };
         ptr::write_unaligned(buf.as_mut_ptr().cast::<SiftVersV2Hdr>(), hdr);
         let pal_bytes = (palette_n as usize) * core::mem::size_of::<SiftRowVer>();
-
         ptr::copy_nonoverlapping(
             palette.as_ptr().cast::<u8>(),
             buf.as_mut_ptr().add(core::mem::size_of::<SiftVersV2Hdr>()),
             pal_bytes,
         );
-
         let packed = &mut buf[indices_off as usize..];
         match bw {
             1 | 2 | 4 => {
@@ -170,16 +148,11 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
             }
             _ => {}
         }
-
         *out_buf = raw_ptr.cast::<c_char>();
         *out_len = total_len;
-
         true
     }
 }
-
-/// # Safety
-/// `hdr_bytes` holds at least `min(sec_len, 16)` readable bytes; `out_hdr` is null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_validate_hdr(
     hdr_bytes: *const c_void,
@@ -190,7 +163,6 @@ pub unsafe extern "C" fn sift_vers_v2_validate_hdr(
     if hdr_bytes.is_null() || sec_len < core::mem::size_of::<SiftVersV2Hdr>() as u64 {
         return c"the compact row versions header is truncated".as_ptr();
     }
-    // SAFETY: `sec_len >= 16` and `hdr_bytes` is non-null.
     let h = unsafe { ptr::read_unaligned(hdr_bytes.cast::<SiftVersV2Hdr>()) };
     if h.magic != SIFT_VERS_V2_MAGIC || h.version != SIFT_VERS_V2_VERSION || h.flags != 0 {
         return c"the compact row versions header has invalid magic, version, or flags".as_ptr();
@@ -214,13 +186,9 @@ pub unsafe extern "C" fn sift_vers_v2_validate_hdr(
     if sec_len != expect_len {
         return c"the compact row versions section length does not match its header".as_ptr();
     }
-    // SAFETY: caller guarantees `out_hdr` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(out_hdr, h) };
     ptr::null()
 }
-
-/// # Safety
-/// `sec` holds `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_validate(
     sec: *const c_void,
@@ -228,7 +196,6 @@ pub unsafe extern "C" fn sift_vers_v2_validate(
     expect_rows: u64,
 ) -> *const c_char {
     let mut h = SiftVersV2Hdr::default();
-    // SAFETY: forwarding `sec` and `len` to `sift_vers_v2_validate_hdr`.
     let err = unsafe { sift_vers_v2_validate_hdr(sec, len, expect_rows, &mut h) };
     if !err.is_null() {
         return err;
@@ -238,7 +205,6 @@ pub unsafe extern "C" fn sift_vers_v2_validate(
     }
     let idx_off = vers_v2_indices_off(h.palette_n) as usize;
     let idx_len = vers_v2_idx_bytes(u64::from(h.total_rows), h.bit_width) as usize;
-    // SAFETY: `sift_vers_v2_validate_hdr` verified `len == idx_off + idx_len`.
     let packed = unsafe { slice::from_raw_parts(sec.cast::<u8>().add(idx_off), idx_len) };
     match h.bit_width {
         1 | 2 | 4 => {
@@ -270,10 +236,6 @@ pub unsafe extern "C" fn sift_vers_v2_validate(
     }
     ptr::null()
 }
-
-/// # Safety
-/// `palette` holds `palette_n` entries; `packed_bytes` holds `ceil((bit_off + nrows * bit_width) / 8)` bytes;
-/// `out` holds `nrows` writable `SiftRowVer`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_decode_slice(
     palette: *const SiftRowVer,
@@ -284,7 +246,6 @@ pub unsafe extern "C" fn sift_vers_v2_decode_slice(
     nrows: u32,
     out: *mut SiftRowVer,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nrows == 0 {
             return true;
@@ -346,16 +307,12 @@ pub unsafe extern "C" fn sift_vers_v2_decode_slice(
         }
     }
 }
-
-/// # Safety
-/// `vers` must be null or point to a valid `SiftPartBuf`; `fmt21_flags` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vers_v2_maybe_compact(
     allow_compact: bool,
     vers: *mut SiftPartBuf,
     fmt21_flags: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !allow_compact || vers.is_null() {
             return false;

@@ -1,5 +1,4 @@
 use super::*;
-
 #[derive(Default)]
 struct SubLosses {
     all: SiftScopeSubLossC,
@@ -11,7 +10,6 @@ struct SubLosses {
     time_day: bool,
     time_ex: bool,
 }
-
 unsafe fn sub_gran_checked(
     l2: *mut SiftKeySubStateC,
     src: *const SiftKeySubStateC,
@@ -20,7 +18,6 @@ unsafe fn sub_gran_checked(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sok = false;
-    // SAFETY: subtracts `src` from `l2`.
     let st = unsafe {
         sift_rs_f2a_scope_sub_gran_into(
             l2,
@@ -43,7 +40,6 @@ unsafe fn sub_gran_checked(
     }
     st
 }
-
 unsafe fn repair_l2_from_slices(
     old: *const SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
@@ -52,7 +48,6 @@ unsafe fn repair_l2_from_slices(
     loss_mo: &SiftScopeSubLossC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let need_all = sub_loss_any_group(loss_all);
         let need_mo = sub_loss_any_group(loss_mo);
@@ -140,7 +135,6 @@ unsafe fn repair_l2_from_slices(
         Ok(exact)
     }
 }
-
 unsafe extern "C" fn never_gone_cb(
     _arg: *const c_void,
     _d: u32,
@@ -150,11 +144,6 @@ unsafe extern "C" fn never_gone_cb(
 ) -> bool {
     false
 }
-
-/// FFI entrypoint for `sift_scope_subtract_key`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     old: *const SiftScopeMetaC,
@@ -169,7 +158,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     exact_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = {
             *exact_out = false;
@@ -189,9 +177,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             return st;
         }
         let l2 = l2.assume_init_mut();
-
-        let mut spec_shape = SiftScopeShapeC::default();
-        let mut old_src = ptr::null();
+        let (mut spec_shape, mut old_src) = (SiftScopeShapeC::default(), ptr::null());
         let mut bin_cut: *const [f64; 2] = ptr::null();
         let mut retired_lossless = false;
         if !spec.is_null() {
@@ -216,20 +202,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         } else {
             ptr::null()
         };
-
         let ret_slice = if nretired > 0 && !retired.is_null() {
             core::slice::from_raw_parts(retired, nretired as usize)
         } else {
             &[]
         };
-
         let mut psub = ptr::null_mut();
         let st = sift_rs_f2a_psub_begin(old, p, ord, l2, &mut psub, err);
         if !st.is_ok() {
             sift_scope_sub_state_free(l2);
             return st;
         }
-
         let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
         let mut patched: *mut SiftKeyNodeRecC = ptr::null_mut();
         let mut widened: Vec<bool> = Vec::new();
@@ -241,12 +224,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             .cast::<SiftKeyNodeRecC>();
             widened = vec![false; l1_count as usize];
         }
-
         let mut losses = SubLosses::default();
-        let mut exact = true;
-        let mut any_patched = false;
+        let (mut exact, mut any_patched) = (true, false);
         let mut status = SiftStatus::Ok;
-
         for i in 0..l1_count {
             if !exact || !status.is_ok() {
                 break;
@@ -320,7 +300,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 sift_scope_sub_state_free(node_st);
                 continue;
             }
-
             let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
             let mut nr = 0u32;
             status = sift_rs_f2a_scope_node_refs(old, &node, refs.as_mut_ptr(), &mut nr, err);
@@ -370,7 +349,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     Err(st) => status = st,
                 }
             }
-
             if status.is_ok() && exact && !all_dirty {
                 let mut pok = false;
                 status = sift_rs_f2a_scope_patch_node(
@@ -415,7 +393,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     }
                 }
             }
-
             if status.is_ok() && exact && !psub.is_null() && !grans.is_empty() {
                 let mut pid = 0u64;
                 status = sift_f2a_scope_node_part_id(old, &node, &mut pid, err);
@@ -434,7 +411,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     }
                 }
             }
-
             for g in &mut grans {
                 if status.is_ok() && exact {
                     status = sub_gran_checked(l2, g, &mut losses, &mut exact, err);
@@ -442,7 +418,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 sift_scope_sub_state_free(g);
             }
         }
-
         if status.is_ok() && exact && losses.time_all && !widened.is_empty() {
             for i in 0..l1_count {
                 if !exact || !status.is_ok() {
@@ -523,7 +498,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 }
             }
         }
-
         if status.is_ok() && exact && !gone.is_null() {
             status = sift_rs_f2a_scope_sub_dsets_exact(
                 l2,
@@ -571,7 +545,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             status = sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut exact, err);
         }
         sift_psub_free(psub.cast());
-
         if status.is_ok() && exact {
             sift_scope_keep_l2(p, l2);
             if any_patched {

@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn refresh_try_delta_journal(
     job: *mut crate::cube::abi::RustRefreshJob,
@@ -16,11 +15,9 @@ pub(super) unsafe fn refresh_try_delta_journal(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     *used_out = false;
-    // SAFETY: `old` and `fresh` are valid.
     let (oldr, freshr) = unsafe { (&*old, &*fresh) };
     let ov = oldr.delta_overlay;
     let ov_nkeys = if !ov.is_null() {
-        // SAFETY: `ov` is non-null.
         unsafe { (*ov).hdr.nkeys }
     } else {
         0
@@ -49,13 +46,11 @@ pub(super) unsafe fn refresh_try_delta_journal(
         return SiftStatus::Ok;
     }
     for i in 0..snap.nplans {
-        // SAFETY: `i < snap.nplans`.
         let pl = unsafe { &*snap.plans.add(i as usize) };
         if pl.old.is_null() || pl.from_overlay || pl.old_ord >= oldr.hdr.nkeys {
             return SiftStatus::Ok;
         }
         if i > 0 {
-            // SAFETY: `i - 1 < snap.nplans`.
             let prev = unsafe { &*snap.plans.add((i - 1) as usize) };
             if pl.old_ord <= prev.old_ord {
                 return SiftStatus::Ok;
@@ -65,7 +60,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
             let mut tmp_r = SiftScopeL2RootC::default();
             let mut tmp_o = 0u32;
             let mut found_p = ptr::null();
-            // SAFETY: checks if key already exists in `ov`.
             let st = unsafe {
                 sift_rs_f2a_scope_l2_find_ord(ov, pl.key, &mut tmp_r, &mut tmp_o, &mut found_p, err)
             };
@@ -74,8 +68,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
             }
         }
     }
-
-    // SAFETY: resets `delta_out` StringInfo.
     unsafe {
         (*sinfo.delta_out).len = 0;
         (*sinfo.delta_out).cursor = 0;
@@ -104,10 +96,8 @@ pub(super) unsafe fn refresh_try_delta_journal(
     if delta_em.part_owners.is_null() {
         delta_em.hdr.flags &= !(SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3);
     }
-
     let cur_cx = sift_host_current_mcxt();
     let mut delta_pcw = MaybeUninit::<SiftPartContribWriterC>::zeroed();
-    // SAFETY: initializes `delta_pcw`.
     crate::try_status!(unsafe {
         sift_rs_f2a_pcw_init_budget(
             delta_pcw.as_mut_ptr(),
@@ -117,28 +107,22 @@ pub(super) unsafe fn refresh_try_delta_journal(
             err,
         )
     });
-    // SAFETY: initialized above.
     let delta_pcw = unsafe { delta_pcw.assume_init_mut() };
     let mut ov_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
     let mut old_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
     let mut fresh_pcur = MaybeUninit::<SiftPcontribCursorC>::zeroed();
     if !ov.is_null() {
-        // SAFETY: initializes overlay cursor.
         crate::try_status!(unsafe {
             sift_rs_f2a_pcontrib_cursor_init(ov_pcur.as_mut_ptr(), ov, err)
         });
     }
-    // SAFETY: initializes old and fresh cursors.
     crate::try_status!(unsafe {
         sift_rs_f2a_pcontrib_cursor_init(old_pcur.as_mut_ptr(), old, err)
     });
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     crate::try_status!(unsafe {
         sift_rs_f2a_pcontrib_cursor_init(fresh_pcur.as_mut_ptr(), fresh, err)
     });
-
     let mut dst = ptr::null_mut();
-    // SAFETY: opens delta emit stream.
     crate::try_status!(unsafe {
         sift_rs_f2a_emit_stream_begin(
             sinfo.delta_out,
@@ -151,7 +135,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
         )
     });
     let mut key_cx = ptr::null_mut();
-    // SAFETY: creates `key_cx`.
     crate::try_status!(unsafe {
         sift_f2a_allocset_create(
             cur_cx,
@@ -160,7 +143,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
             err,
         )
     });
-
     let mut ovi = 0u32;
     let mut ip = 0u32;
     let mut fresh_ik = 0u32;
@@ -168,7 +150,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
     let mut status = SiftStatus::Ok;
     while status.is_ok() && (ovi < ov_nkeys || ip < snap.nplans) {
         let mut ovbuf = SiftScopeL2RootC::default();
-        // SAFETY: peeks overlay root `ovi`, switches to `key_cx`, and checks interrupts.
         let (_, step) = match unsafe {
             peek_merge_step(ov, ovi, ov_nkeys, &mut ovbuf, ip, snap, key_cx, err)
         } {
@@ -183,28 +164,23 @@ pub(super) unsafe fn refresh_try_delta_journal(
         if status.is_ok() {
             if step.take_left {
                 let pcw_opt = Some((ptr::from_mut(delta_pcw), out_keys, ov_pcur.as_mut_ptr()));
-                // SAFETY: copies overlay key and part contributions.
                 status =
                     unsafe { copy_key_and_pcontrib(dst, (ov, ovi, &ovbuf), None, pcw_opt, err) };
                 out_keys += 1;
                 ovi += 1;
             } else {
-                // SAFETY: `ip < snap.nplans`.
                 let pl = unsafe { &*snap.plans.add(ip as usize) };
                 let mut fbuf = SiftScopeL2RootC::default();
-                // SAFETY: advances `fresh_ik` to `pl.key`.
                 let has_f = unsafe {
                     seek_fresh_key_st(fresh, &mut fresh_ik, pl.key, &mut fbuf, &mut status, err)
                 };
                 ip += 1;
                 let mut kp = *pl;
                 if status.is_ok() {
-                    // SAFETY: loads spooled kept tables.
                     status = unsafe { sift_rs_f2a_refresh_kept_load(job, &mut kp, err) };
                 }
                 let mut emitted = false;
                 if status.is_ok() {
-                    // SAFETY: joins key into `dst`.
                     status = unsafe {
                         join_key_plain(
                             dst,
@@ -220,7 +196,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     };
                 }
                 if status.is_ok() && emitted {
-                    // SAFETY: copies filtered old part contributions.
                     status = unsafe {
                         sift_rs_f2a_pcw_copy_key_filtered(
                             delta_pcw,
@@ -242,7 +217,6 @@ pub(super) unsafe fn refresh_try_delta_journal(
                                 pl.npatched_pcontrib as usize,
                             )
                         } {
-                            // SAFETY: adds patched part contrib bytes.
                             status = unsafe {
                                 sift_rs_f2a_pcw_add_bytes(
                                     delta_pcw, out_keys, pc.part_id, pc.bytes, pc.len, err,
@@ -255,11 +229,9 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     }
                     if status.is_ok() && has_f {
                         let mut ford = 0u32;
-                        // SAFETY: gets ordinal of fresh root.
                         status =
                             unsafe { sift_rs_f2a_scope_root_ordinal(fresh, &fbuf, &mut ford, err) };
                         if status.is_ok() {
-                            // SAFETY: copies fresh part contributions.
                             status = unsafe {
                                 sift_rs_f2a_pcw_copy_key_filtered(
                                     delta_pcw,
@@ -280,16 +252,13 @@ pub(super) unsafe fn refresh_try_delta_journal(
                 }
             }
         }
-        // SAFETY: restores context and resets `key_cx`.
         unsafe {
             sift_f2a_mcxt_switch(prev_cx);
             sift_f2a_mcxt_reset(key_cx);
         }
     }
-    // SAFETY: deletes `key_cx`.
     unsafe { sift_f2a_mcxt_delete(key_cx) };
     if status.is_ok() {
-        // SAFETY: finishes delta part contributions.
         status = unsafe {
             sift_rs_f2a_pcw_finish(
                 delta_pcw,
@@ -303,17 +272,13 @@ pub(super) unsafe fn refresh_try_delta_journal(
         };
     }
     if status.is_ok() {
-        // SAFETY: finishes delta stream.
         status = unsafe { sift_rs_f2a_emit_stream_finish(dst, &mut delta_em, err) };
     }
     let mut eb_c = SiftErrBuf::zeroed();
-    // SAFETY: closes `delta_pcw`.
     let _ = unsafe { sift_rs_f2a_pcw_close(delta_pcw, &mut eb_c) };
     crate::try_status!(status);
-    // SAFETY: checks if non-empty delta journal was emitted.
     let dlen = unsafe { (*sinfo.delta_out).len };
     if out_keys == 0 || dlen == 0 {
-        // SAFETY: resets empty `delta_out`.
         unsafe {
             (*sinfo.delta_out).len = 0;
             (*sinfo.delta_out).cursor = 0;

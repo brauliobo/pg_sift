@@ -1,5 +1,4 @@
 use crate::leaf::dml::*;
-
 fn dml_store_locked_row(
     rel: *mut sift_abi::HostRel,
     s: *mut c_void,
@@ -12,7 +11,6 @@ fn dml_store_locked_row(
     }?;
     Ok(stored)
 }
-
 pub unsafe fn dml_insert_spec_try(
     rel: *mut sift_abi::HostRel,
     sl: *mut sift_abi::HostSlot,
@@ -37,7 +35,6 @@ pub unsafe fn dml_insert_spec_try(
     )?;
     Ok(())
 }
-
 pub unsafe fn dml_complete_spec_try(
     rel: *mut sift_abi::HostRel,
     sl: *mut sift_abi::HostSlot,
@@ -88,7 +85,6 @@ pub unsafe fn dml_complete_spec_try(
     }
     Ok(())
 }
-
 pub unsafe fn dml_fetch_row_scoped_try(
     rel: *mut sift_abi::HostRel,
     t: *mut c_void,
@@ -96,12 +92,13 @@ pub unsafe fn dml_fetch_row_scoped_try(
     sl: *mut sift_abi::HostSlot,
     o: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let _sc = RowScopeGuard::enter(c"sift f2 fetch row")?;
-    let ip = unsafe { *t.cast::<CItemPointerData>() };
-    let pk = ((u64::from(ip.bi_hi) << 16 | u64::from(ip.bi_lo)) << 16) | u64::from(ip.ip_posid);
-    unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, sn, sl, o) }
+    unsafe {
+        let _sc = RowScopeGuard::enter(c"sift f2 fetch row")?;
+        let ip = *t.cast::<CItemPointerData>();
+        let pk = ((u64::from(ip.bi_hi) << 16 | u64::from(ip.bi_lo)) << 16) | u64::from(ip.ip_posid);
+        sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, sn, sl, o)
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dml_tuple_delete_try(
     rel: *mut sift_abi::HostRel,
@@ -113,7 +110,6 @@ pub unsafe fn dml_tuple_delete_try(
     tf: *mut c_void,
     mv: bool,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 delete row")?;
         let s = store_open_impl(rel)?;
@@ -186,7 +182,6 @@ pub unsafe fn dml_tuple_delete_try(
                 if ok {
                     sift_f2_gbuf_unhold(loc.gb);
                     sift_tbl_vm_clear(rel, blk);
-
                     crate::leaf::serializable_check(rel, ptr::null_mut(), pk, 4)?;
                     let mut ts = ptr::null_mut();
                     sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts)?;
@@ -238,7 +233,6 @@ pub unsafe fn dml_tuple_delete_try(
         Ok(res)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dml_tuple_update_try(
     rel: *mut sift_abi::HostRel,
@@ -252,7 +246,6 @@ pub unsafe fn dml_tuple_update_try(
     lm_p: *mut c_int,
     ui_p: *mut c_int,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 update row")?;
         let s = store_open_impl(rel)?;
@@ -308,11 +301,9 @@ pub unsafe fn dml_tuple_update_try(
                                 continue;
                             }
                             let (mut on, mut nn, mut ov, mut nv) = (false, false, 0usize, 0usize);
-
                             crate::leaf::slot_fetch::sl_getattr_single_try(
                                 old, an, &mut on, &mut ov,
                             )?;
-
                             crate::leaf::slot_fetch::sl_getattr_single_try(
                                 sl.cast(),
                                 an,
@@ -396,7 +387,6 @@ pub unsafe fn dml_tuple_update_try(
                         loc.entry.key_lo.as_ptr(),
                         ptr::from_ref(&(*s).spec),
                     );
-
                     let found = crate::leaf::locate_cached_read_res(rel, s, op, &mut loc)?;
                     if !found {
                         res = TM_DELETED;
@@ -413,7 +403,6 @@ pub unsafe fn dml_tuple_update_try(
                     res = TM_DELETED;
                 } else {
                     let mut patch: CSiftColDeltaPlan = zeroed();
-
                     sift_rs_col_delta_plan(
                         rel,
                         s,
@@ -422,15 +411,12 @@ pub unsafe fn dml_tuple_update_try(
                         sl.cast(),
                         ptr::from_mut(&mut patch).cast(),
                     )?;
-
                     sift_f2_gbuf_unhold(loc.gb);
                     sift_tbl_vm_clear(rel, blk);
-
                     crate::leaf::serializable_check(rel, ptr::null_mut(), op, 4)?;
                     if patch.reason == SIFT_CD_OK {
                         sift_rs_col_delta_stage_plan(rel, ptr::from_ref(&patch).cast(), cid)?;
                         let mut rid = 0u32;
-
                         sift_tbl_rowlock_mark_col_delta(rel, op, cid);
                         sift_f2_pg_rel_info(
                             rel,
@@ -439,7 +425,6 @@ pub unsafe fn dml_tuple_update_try(
                             ptr::null_mut(),
                             ptr::null_mut(),
                         );
-
                         d_op(
                             2,
                             &mut CSiftF2PgIo {
@@ -449,7 +434,6 @@ pub unsafe fn dml_tuple_update_try(
                                 ..Default::default()
                             },
                         )?;
-
                         sift_f2_slot_mark_written(sl.cast(), cid);
                         *ui_p = if patch.summarizing {
                             TU_SUMMARIZING
@@ -468,7 +452,6 @@ pub unsafe fn dml_tuple_update_try(
                         let by_0 = stage_by(cur_x, 0)?;
                         sift_r3_stage_delete_update(ts, ok_k.as_ptr(), op, np, by_u)?;
                         sift_tbl_f2_record_update(rel, op, np, cur_x, cid);
-
                         crate::leaf::dml::dml_publish_staged_try(
                             rel,
                             s,
@@ -523,7 +506,6 @@ pub unsafe fn dml_tuple_update_try(
         run_res
     }
 }
-
 pub unsafe fn dml_bulk_add_try(
     b_p: *mut c_void,
     sl: *mut sift_abi::HostSlot,

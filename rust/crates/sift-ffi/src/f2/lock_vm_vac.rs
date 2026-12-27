@@ -1,37 +1,21 @@
-//! C-ABI FFI cutover for Format 2 vacuum chunk ordering (`vac_order.c`),
-//! VM span planning / orphan sweep / bitmap helpers (`vm/{pg,orphan,clear}.c`),
-//! 3-tier lock helpers (`lock/*`), DDL `F2ColMap` (`ddl.c`), and wide-blob
-//! validation (`blob.c`), backed by `#![forbid(unsafe_code)]` `sift-table-am`
-//! and `sift-table-f2`.
-
+use crate::f1::dml::common::host_alloc_in;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
-
+pub use sift_pg_base::abi::CSiftPartDesc;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::vac_order::{VacPartMeta, order_vac_chunks};
 use sift_table_am::vm_plan::{
     SIFT_TBL_OFFMASK_WORDS, SIFT_VM_WORDS_PER_PAGE, VmGapRange, vm_compute_orphan_gaps,
     vm_orphan_gap_contains, vm_orphan_reaped_check, vm_words_mark,
 };
-
-use crate::f1::dml::common::host_alloc_in;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
-// ============================================================================
-// 1. O(N log N) Vacuum Chunk Ordering (replaces `src/table/f2/vac_order.c`)
-// ============================================================================
-
-pub use sift_pg_base::abi::CSiftPartDesc;
-
 const _: () = assert!(size_of::<CSiftPartDesc>() == 312);
 const _: () = assert!(offset_of!(CSiftPartDesc, part_gen) == 0);
 const _: () = assert!(offset_of!(CSiftPartDesc, min_xid) == 32);
 const _: () = assert!(offset_of!(CSiftPartDesc, nbytes) == 72);
 const _: () = assert!(offset_of!(CSiftPartDesc, key_lo) == 80);
 const _: () = assert!(offset_of!(CSiftPartDesc, key_hi) == 120);
-
-/// C-ABI `SiftVacHeld` matching `src/table/f2/ffi.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftVacHeld {
@@ -39,11 +23,9 @@ pub struct CSiftVacHeld {
     pub _pad: i32,
     pub oldest: u64,
 }
-
 const _: () = assert!(size_of::<CSiftVacHeld>() == 16);
 const _: () = assert!(offset_of!(CSiftVacHeld, part) == 0);
 const _: () = assert!(offset_of!(CSiftVacHeld, oldest) == 8);
-
 #[inline]
 fn cmp_ordering_to_c(ord: core::cmp::Ordering) -> c_int {
     match ord {
@@ -52,14 +34,7 @@ fn cmp_ordering_to_c(ord: core::cmp::Ordering) -> c_int {
         core::cmp::Ordering::Greater => 1,
     }
 }
-
-/// `qsort` comparator ordering `const SiftPartDesc *` pointers by `(min_xid, part_gen)`
-/// (`sift_vac_by_age`).
-///
-/// # Safety
-/// `a` and `b` must each point to a valid `const CSiftPartDesc *`.
 pub unsafe extern "C" fn sift_vac_by_age(a: *const c_void, b: *const c_void) -> c_int {
-    // SAFETY: caller guarantees `a` and `b` point to valid `const CSiftPartDesc *` pointers.
     let (x, y) = unsafe {
         let xp = *(a.cast::<*const CSiftPartDesc>());
         let yp = *(b.cast::<*const CSiftPartDesc>());
@@ -71,30 +46,16 @@ pub unsafe extern "C" fn sift_vac_by_age(a: *const c_void, b: *const c_void) -> 
             .then_with(|| x.part_gen.cmp(&y.part_gen)),
     )
 }
-
-/// `qsort` comparator ordering `SiftVacHeld` entries by `(oldest, part)` (`sift_vac_by_held`).
-///
-/// # Safety
-/// `a` and `b` must each point to a valid `CSiftVacHeld`.
 pub unsafe extern "C" fn sift_vac_by_held(a: *const c_void, b: *const c_void) -> c_int {
-    // SAFETY: caller guarantees `a` and `b` point to valid `CSiftVacHeld` structs.
     let (x, y) = unsafe { (&*a.cast::<CSiftVacHeld>(), &*b.cast::<CSiftVacHeld>()) };
     cmp_ordering_to_c(x.oldest.cmp(&y.oldest).then_with(|| x.part.cmp(&y.part)))
 }
-
-/// O(N log N) chunk ordering attaching each small overlapping stray part (`nbytes < 16 KiB`)
-/// to its oldest overlapping host (`sift_vac_order_chunks`).
-///
-/// # Safety
-/// When `n > 0`, `chosen` must point to `n` valid readable/writable `*const CSiftPartDesc`
-/// pointers (each non-null), and `attached` must point to `n` writable `bool` slots.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_order_chunks(
     chosen: *mut *const CSiftPartDesc,
     n: c_int,
     attached: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n <= 0 || chosen.is_null() || attached.is_null() {
             return;
@@ -104,7 +65,6 @@ pub unsafe extern "C" fn sift_vac_order_chunks(
             slice::from_raw_parts_mut(chosen, len),
             slice::from_raw_parts_mut(attached, len),
         );
-
         let aged: Vec<*const CSiftPartDesc> = chosen_slice.to_vec();
         let metas: Vec<VacPartMeta> = aged
             .iter()
@@ -119,7 +79,6 @@ pub unsafe extern "C" fn sift_vac_order_chunks(
                 }
             })
             .collect();
-
         let out = order_vac_chunks(&metas);
         for (k, (&src_idx, &is_att)) in out.order.iter().zip(out.attached.iter()).enumerate() {
             chosen_slice[k] = aged[src_idx];
@@ -127,12 +86,6 @@ pub unsafe extern "C" fn sift_vac_order_chunks(
         }
     }
 }
-
-// ============================================================================
-// 2. Visibility Map Planning, Orphan Sweep & Bitmap (`vm/pg.c`, `vm/orphan.c`)
-// ============================================================================
-
-/// C-ABI `Span` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSpan {
@@ -142,10 +95,7 @@ pub struct CSpan {
     pub part_id: u32,
     pub part: *const c_void,
 }
-
 const _: () = assert!(size_of::<CSpan>() == 32);
-
-/// C-ABI `Spans` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSpans {
@@ -153,22 +103,13 @@ pub struct CSpans {
     pub n: i32,
     pub cap: i32,
 }
-
 const _: () = assert!(size_of::<CSpans>() == 16);
-
-/// `(lo, hi)` of `n` spans at `v`.
-///
-/// # Safety
-/// `v` must be null or readable for `n` elements.
 unsafe fn span_ranges(v: *const CSpan, n: c_int) -> Vec<(u64, u64)> {
-    // SAFETY: caller contract.
     unsafe { opt_slice(v, n.max(0) as usize) }
         .iter()
         .map(|s| (s.lo, s.hi))
         .collect()
 }
-
-/// C-ABI `VmPartial` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVmPartial {
@@ -178,20 +119,14 @@ pub struct CVmPartial {
     pub publish: bool,
     pub _pad: [u8; 2],
 }
-
 const _: () = assert!(size_of::<CVmPartial>() == 12);
-
-/// C-ABI `SiftVmClearRange` matching `src/table/f2/ffi.h` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftVmClearRange {
     pub lo: u32,
     pub hi: u32,
 }
-
 const _: () = assert!(size_of::<CSiftVmClearRange>() == 8);
-
-/// C-ABI `VmOrphanSweep` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVmOrphanSweep {
@@ -203,34 +138,21 @@ pub struct CVmOrphanSweep {
     pub ngaps: i32,
     pub _pad1: i32,
 }
-
 const _: () = assert!(size_of::<CVmOrphanSweep>() == 40);
 const _: () = assert!(offset_of!(CVmOrphanSweep, live) == 16);
 const _: () = assert!(offset_of!(CVmOrphanSweep, gaps) == 24);
 const _: () = assert!(offset_of!(CVmOrphanSweep, ngaps) == 32);
-
-/// C-ABI `ItemPointerData` matching PostgreSQL `storage/itemptr.h` (6 bytes).
 pub use sift_abi::ffi::CItemPointerData;
-
 const _: () = assert!(size_of::<CItemPointerData>() == 6);
-
 thread_local! {
     static VM_TID_SPANS: RefCell<Vec<(u64, u64)>> = const { RefCell::new(Vec::new()) };
 }
-
-/// Computes uncovered vblock gaps below `limit` from sorted `clean` and `unfit` spans
-/// (`sift_vm_orphan_gaps`).
-///
-/// # Safety
-/// `sw`, `clean`, and `unfit` must be valid pointers; `clean.v` and `unfit.v` must be valid for
-/// `clean.n` and `unfit.n` readable `CSpan` entries respectively.
 pub unsafe extern "C" fn sift_vm_orphan_gaps(
     sw: *mut CVmOrphanSweep,
     clean: *const CSpans,
     unfit: *const CSpans,
     limit: u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sw.is_null() || clean.is_null() || unfit.is_null() {
             return;
@@ -265,16 +187,10 @@ pub unsafe extern "C" fn sift_vm_orphan_gaps(
         sw_ref.gaps = gaps;
     }
 }
-
-/// Tests whether `blk` falls inside any gap of `sw` (`sift_vm_orphan_gap`).
-///
-/// # Safety
-/// `sw` must be a valid readable `CVmOrphanSweep`.
 pub unsafe extern "C" fn sift_vm_orphan_gap(sw: *const CVmOrphanSweep, blk: u32) -> bool {
     if sw.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `sw` is readable and `sw.gaps` has `ngaps` entries.
     let gaps_c = unsafe {
         let sw_ref = &*sw;
         opt_slice(sw_ref.gaps, sw_ref.ngaps.max(0) as usize)
@@ -282,26 +198,13 @@ pub unsafe extern "C" fn sift_vm_orphan_gap(sw: *const CVmOrphanSweep, blk: u32)
     let gaps: Vec<VmGapRange> = gaps_c.iter().map(|g| VmGapRange::new(g.lo, g.hi)).collect();
     vm_orphan_gap_contains(&gaps, blk)
 }
-
-/// Binary-searches sorted `entries[0..n]` for `vblock == blk` (`sift_vm_swept_find`).
-///
-/// # Safety
-/// When `n > 0`, `entries` must point to `n` readable sorted `CVmPartial` entries.
 pub unsafe extern "C" fn sift_vm_swept_find(entries: *const CVmPartial, n: u32, blk: u32) -> i32 {
-    // SAFETY: null-safe slice conversion guarded by caller length.
     let slice = unsafe { opt_slice(entries, n as usize) };
     match slice.binary_search_by_key(&blk, |e| e.vblock) {
         Ok(idx) => idx as i32,
         Err(_) => -1,
     }
 }
-
-/// Tests whether an index tuple `itemptr` is orphaned/reaped according to `sw`
-/// (`sift_vm_orphan_reaped`).
-///
-/// # Safety
-/// `itemptr` and `sw` must be valid readable pointers; `sw.live` must have
-/// `sw.n * SIFT_TBL_OFFMASK_WORDS` readable `u64` words.
 pub unsafe extern "C" fn sift_vm_orphan_reaped(
     itemptr: *const CItemPointerData,
     sw: *const CVmOrphanSweep,
@@ -309,10 +212,8 @@ pub unsafe extern "C" fn sift_vm_orphan_reaped(
     if itemptr.is_null() || sw.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `itemptr`, `sw`, and `sw`'s arrays are valid.
     let (blk, off, swept_idx, live_opt, gaps_c) = unsafe {
-        let ip = &*itemptr;
-        let sw_ref = &*sw;
+        let (ip, sw_ref) = (&*itemptr, &*sw);
         let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
         let entries = opt_slice(sw_ref.entries, sw_ref.n as usize);
         let swept_idx = entries.binary_search_by_key(&blk, |e| e.vblock).ok();
@@ -334,14 +235,7 @@ pub unsafe extern "C" fn sift_vm_orphan_reaped(
     };
     vm_orphan_reaped_check(blk, off, swept_idx, live_opt, &gaps)
 }
-
-/// Marks the even (all-visible) bits of `[lo, hi]` overlapping `[base, base + 32672)` in `words`
-/// (`sift_vm_words_mark` backend).
-///
-/// # Safety
-/// `words` must point to `1021` (`SIFT_VM_WORDS_PER_PAGE`) writable `u64` words.
 pub unsafe fn sift_rs_vm_words_mark(words: *mut u64, base: u64, lo: u64, hi: u64) {
-    // SAFETY: null-safe slice conversion for `SIFT_VM_WORDS_PER_PAGE` words.
     let w = unsafe { opt_slice_mut(words, SIFT_VM_WORDS_PER_PAGE) };
     vm_words_mark(w, base, lo, hi);
 }

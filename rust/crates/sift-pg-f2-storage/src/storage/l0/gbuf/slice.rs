@@ -1,13 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/gbuf/slice.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::f2::storage::common::{corrupt_err, maxalign_u64};
 use crate::f2::storage::granule::part::CLazyGranule;
@@ -20,49 +10,46 @@ use crate::f2::storage::l0::gbuf::{
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::guard::{err_from_uninit, host_try_uninit};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 #[derive(Copy, Clone)]
 struct SliceReq {
     chunk: usize,
     off: u32,
     len: u32,
 }
-
 #[inline]
 fn slice_prefix_len(base: u64, hdrlen: u32, data_len: u32) -> u32 {
     let rem_page =
         (SIFT_PAGE_PAYLOAD as u64) - ((base + hdrlen as u64 - 1) % (SIFT_PAGE_PAYLOAD as u64)) - 1;
     hdrlen + ((data_len - hdrlen) as u64).min(rem_page) as u32
 }
-
 fn alloc_in(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false, eb.as_mut_ptr()) };
     if p.is_null() {
         let st = match SiftStatus::from_u32(eb.status) {
             SiftStatus::Ok => SiftStatus::ErrOom,
             other => other,
         };
-        // SAFETY: C callback populated initialized error prefixes in `eb`.
         return Err(unsafe { err_from_uninit(st, &eb) });
     }
     Ok(p.cast())
 }
-
 fn read_slice_batch(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     gb: CGbufPtr,
     reqs: &[SliceReq],
 ) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cx = gb.cx();
         let (prefix_len, gran_base) = (*gb.prefix_len(), *gb.gran_base());
         let rec = (*gb.rec()).cast::<u8>();
         let (slices, maint) = (*gb.chunk_slices(), *gb.maint_io());
-
         if reqs.len() == 1 {
             let r = reqs[0];
             let buf = alloc_in(cx.cast(), r.len as usize, false)?;
@@ -84,7 +71,6 @@ fn read_slice_batch(
                             len: rem,
                             dst_off: 0,
                         };
-
                         sift_r3_gb_part_read_ranges_no_page_try(
                             rel,
                             part,
@@ -110,7 +96,6 @@ fn read_slice_batch(
             *slices.add(r.chunk) = buf.cast::<c_char>();
             return Ok(total_read);
         }
-
         let n = reqs.len();
         let mut ranges = Vec::with_capacity(n);
         let mut have = vec![0u32; n];
@@ -162,7 +147,6 @@ fn read_slice_batch(
                 *slices.add(r.chunk) = stage.add(dst_off[i] as usize).cast::<c_char>();
             } else {
                 let buf = alloc_in(cx.cast(), r.len as usize, false)?;
-
                 ptr::copy_nonoverlapping(rec.add(r.off as usize), buf, have[i] as usize);
                 if have[i] < r.len {
                     ptr::copy_nonoverlapping(
@@ -177,14 +161,12 @@ fn read_slice_batch(
         Ok(total_read)
     }
 }
-
 pub(crate) fn gbuf_ensure_chunks_impl(
     rel: *mut HostRel,
     gb: CGbufPtr,
     chunks: *const c_int,
     nchunks: c_int,
 ) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if nchunks <= 0 {
             return Ok(0);
@@ -196,7 +178,6 @@ pub(crate) fn gbuf_ensure_chunks_impl(
                 return Ok(0);
             }
             let mut out = 0u64;
-
             sift_r3_lazy_granule_load(rel, lazy.cast::<CLazyGranule>(), chunks, nchunks, &mut out)?;
             return Ok(out);
         }
@@ -247,25 +228,18 @@ pub(crate) fn gbuf_ensure_chunks_impl(
         Ok(bytes_read)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_gbuf_ensure_chunks`.
 pub unsafe fn sift_f2_gbuf_ensure_chunks(
     p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: *const c_int,
     p_3: c_int,
 ) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, 0, |out| {
             sift_r3_gbuf_ensure_chunks(p_0, p_1, p_2, p_3, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_gbuf_ensure_chunks(
     rel: *mut HostRel,
     gb_p: *mut c_void,
@@ -274,61 +248,41 @@ pub unsafe fn sift_r3_gbuf_ensure_chunks(
     out: *mut u64,
 ) -> Result<(), SiftError> {
     let n = gbuf_ensure_chunks_impl(rel, CGbufPtr(gb_p.cast()), chunks, nchunks)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = n };
     Ok(())
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_gbuf_load_maint`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_gbuf_load_maint`.
 pub unsafe extern "C" fn sift_f2_gbuf_load_maint(
     rel: *mut HostRel,
     gb_p: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(rel, || sift_r3_gbuf_load_maint(rel, gb_p)) };
     gb_p
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_gbuf_load_maint(
     rel: *mut HostRel,
     gb_p: *mut c_void,
 ) -> Result<(), SiftError> {
     let gb = CGbufPtr(gb_p.cast());
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *gb.maint_io() = true };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let nc = unsafe { *gb.nchunks() } as usize;
     let chunks: Vec<c_int> = (0..nc as c_int).collect();
     let _ = gbuf_ensure_chunks_impl(rel, gb, chunks.as_ptr(), nc as c_int)?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_gbuf_init_sliced`.
 pub unsafe fn sift_f2_gbuf_init_sliced(
     p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: *const bool,
     p_3: bool,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_r3_gbuf_init_sliced(p_0, p_1, p_2, p_3)) };
 }
-
 pub unsafe fn sift_r3_gbuf_init_sliced(
     rel: *mut HostRel,
     gb_p: *mut c_void,
     want: *const bool,
     load_chunks: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let gb = CGbufPtr(gb_p.cast());
         let part = gb.pin().part();
@@ -394,7 +348,6 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
                 )
             })
         })?;
-        // `view.chunks` is at offset 24 in `SiftGranuleView`.
         {
             *(&mut view as *mut CGranuleView)
                 .byte_add(24)

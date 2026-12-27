@@ -1,12 +1,8 @@
+use super::host_cb::pg_node_list;
 pub use sift_col_am::qual_pipeline::{
     QualPipeHost, run_bq_open, run_plan_optional, run_specialize_optional, run_split_quals,
 };
-
 use sift_host::SiftError;
-
-use super::host_cb::pg_node_list;
-
-/// PG `List` of `items`; an empty slice is `NIL` without a host call.
 pub fn pg_list(items: &[u64]) -> Result<u64, SiftError> {
     if items.is_empty() {
         Ok(0)

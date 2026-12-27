@@ -1,16 +1,3 @@
-//! Rust implementations for `SIFT_TESTING` Format-2 table SQL test functions.
-//! Keeps `table_f2_pg_vacuum.c` down to thin 3-line `PG_FUNCTION_INFO_V1` shims.
-
-use crate::host::{sift_f2_step_budget, sift_f2_store_par_stream};
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-use core::sync::atomic::{AtomicUsize, Ordering};
-use sift_pg_base::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_next_fxid};
-
-use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::cd::fold::sift_rs_col_delta_gc;
 use crate::cd::gc_orch::sift_tbl_cd_test_classify_entry;
 use crate::common::INVALID_BLOCK_NUMBER;
@@ -29,21 +16,23 @@ use crate::host::{
     sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_rs_shm_tid_lease_floor, sift_stage_find_delete,
     store_open_impl,
 };
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::c_op;
-use crate::leaf::d2_op;
+use crate::host::{sift_f2_step_budget, sift_f2_store_par_stream};
+use crate::leaf::SIFT_TBL_OFFMASK_WORDS;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan::sift_rs_test_last_scan_work;
-use crate::leaf::sift_f2_pg_vm_op_try;
+use crate::leaf::{CSiftF2PgIo, c_op, d2_op, sift_f2_pg_vm_op_try};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use core::sync::atomic::{AtomicUsize, Ordering};
+use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_next_fxid};
 use sift_pg_core::sys::common::CFullTransactionId;
-
-use crate::leaf::SIFT_TBL_OFFMASK_WORDS;
-
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
-
 pub unsafe extern "C" fn sift_rs_test_plan_index_run(
     index_rel: *mut HostRel,
     scan: *mut c_void,
@@ -100,7 +89,6 @@ pub unsafe extern "C" fn sift_rs_test_plan_index_run(
     );
     write_c_str(out_buf, cap, &s);
 }
-
 fn write_c_str(out_buf: *mut c_char, cap: usize, s: &str) {
     let b = s.as_bytes();
     let n = b.len().min(cap.saturating_sub(1));
@@ -109,17 +97,16 @@ fn write_c_str(out_buf: *mut c_char, cap: usize, s: &str) {
         *out_buf.add(n) = 0;
     }
 }
-
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
     rel: *mut HostRel,
     budget: i32,
     oldest_out: *mut u64,
 ) -> u64 {
-    let cap = sift_f2_step_budget();
-    let mut old_x = 0u64;
-    let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe {
-        sift_f2_pg_vm_op_try(
+    unsafe {
+        let cap = sift_f2_step_budget();
+        let mut old_x = 0u64;
+        let mut eb = SiftErrBuf::zeroed();
+        let _ = sift_f2_pg_vm_op_try(
             rel,
             14,
             0,
@@ -133,12 +120,11 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
             &mut old_x,
             ptr::null_mut(),
             &mut eb,
-        )
-    };
-    unsafe { *oldest_out = xid_fxid_at(sift_r3_host_read_next_fxid(), old_x as u32) };
-    cap.saturating_sub(cap.min(budget.max(0) as u64))
+        );
+        *oldest_out = xid_fxid_at(sift_r3_host_read_next_fxid(), old_x as u32);
+        cap.saturating_sub(cap.min(budget.max(0) as u64))
+    }
 }
-
 pub unsafe extern "C" fn sift_rs_test_plan_table_run(
     rel: *mut HostRel,
     snap: *mut c_void,
@@ -148,57 +134,58 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
     cap: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let store = store_open_impl(rel)?;
-            let leaf: c_int = 0;
-            let mut opts: crate::types::CSiftStoreScanOpts = unsafe { zeroed() };
-            opts.rel = rel;
-            opts.store = store;
-            opts.snap = snap.cast();
-            opts.leaves = &leaf;
-            opts.nleaves = 1;
-            let mut probe = CTestPlanProbe {
-                rel,
-                index: ptr::null_mut(),
-                table: ptr::null_mut(),
-                ref_size,
-                last: 0,
-                rows: 0,
-                refs: 0,
-                granules: 0,
-                staged: 0,
+    unsafe {
+        {
+            let _f = || {
+                let store = store_open_impl(rel)?;
+                let leaf: c_int = 0;
+                let mut opts: crate::types::CSiftStoreScanOpts = zeroed();
+                opts.rel = rel;
+                opts.store = store;
+                opts.snap = snap.cast();
+                opts.leaves = &leaf;
+                opts.nleaves = 1;
+                let mut probe = CTestPlanProbe {
+                    rel,
+                    index: ptr::null_mut(),
+                    table: ptr::null_mut(),
+                    ref_size,
+                    last: 0,
+                    rows: 0,
+                    refs: 0,
+                    granules: 0,
+                    staged: 0,
+                };
+                let scan = sift_f2_store_scan_open(ptr::from_ref(&opts));
+                let tbl = sift_f2_store_scan_open(ptr::from_ref(&opts));
+                probe.table = tbl;
+                {
+                    sift_f2_store_morsel_stream(
+                        tbl,
+                        sift_rs_test_plan_staged_dead as *mut c_void,
+                        ptr::from_mut(&mut probe).cast(),
+                    );
+                    let pk = sift_f2_store_par_stream(
+                        scan,
+                        bytes,
+                        sift_rs_test_plan_probe_page as *const c_void,
+                        ptr::from_mut(&mut probe).cast(),
+                    );
+                    LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
+                    sift_f2_store_scan_close(tbl);
+                    sift_f2_store_scan_close(scan);
+                }
+                let s = format!(
+                    "{} refs {} granules {} staged {} rows",
+                    probe.refs, probe.granules, probe.staged, probe.rows
+                );
+                write_c_str(out_buf, cap, &s);
+                Ok(())
             };
-            let scan = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
-            let tbl = unsafe { sift_f2_store_scan_open(ptr::from_ref(&opts)) };
-            probe.table = tbl;
-            unsafe {
-                sift_f2_store_morsel_stream(
-                    tbl,
-                    sift_rs_test_plan_staged_dead as *mut c_void,
-                    ptr::from_mut(&mut probe).cast(),
-                );
-                let pk = sift_f2_store_par_stream(
-                    scan,
-                    bytes,
-                    sift_rs_test_plan_probe_page as *const c_void,
-                    ptr::from_mut(&mut probe).cast(),
-                );
-                LAST_PLAN_PEAK.store(pk, Ordering::Relaxed);
-                sift_f2_store_scan_close(tbl);
-                sift_f2_store_scan_close(scan);
-            }
-            let s = format!(
-                "{} refs {} granules {} staged {} rows",
-                probe.refs, probe.granules, probe.staged, probe.rows
-            );
-            write_c_str(out_buf, cap, &s);
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
 pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
     oid: u32,
     next_vb: i64,
@@ -226,7 +213,6 @@ pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CTestPlanProbe {
@@ -240,7 +226,6 @@ pub struct CTestPlanProbe {
     pub granules: u32,
     pub staged: u32,
 }
-
 #[repr(C)]
 struct CParPlanPrefix {
     refs: *mut c_void,
@@ -250,7 +235,6 @@ struct CParPlanPrefix {
     staged_dead: *mut u64,
     nstaged: u32,
 }
-
 #[repr(C)]
 struct CF2BatchPrefix {
     _views: *const c_void,
@@ -261,7 +245,6 @@ struct CF2BatchPrefix {
     _part: *const c_void,
     n: c_int,
 }
-
 pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -298,7 +281,6 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
 fn test_open_rel(oid: u32, lock: u32, req: bool) -> Result<*mut HostRel, sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         a: oid,
@@ -310,7 +292,6 @@ fn test_open_rel(oid: u32, lock: u32, req: bool) -> Result<*mut HostRel, sift_ho
     c_op(34, &mut io)?;
     Ok(io.p1.cast())
 }
-
 fn test_close_rel(rel: *mut HostRel, lock: u32) {
     let _ = c_op(
         35,
@@ -321,7 +302,6 @@ fn test_close_rel(rel: *mut HostRel, lock: u32) {
         },
     );
 }
-
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
     rel: *mut HostRel,
     oldest: u64,
@@ -329,21 +309,21 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
     incomplete_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let mut oio = CSiftF2PgIo {
-                p0: rel.cast(),
-                b0: true,
-                ..Default::default()
-            };
-            d2_op(13, &mut oio)?;
-            let nindexes = oio.a as c_int;
-            let indexes = oio.p1.cast::<*mut c_void>();
-            let stats = oio.p2.cast::<*mut c_void>();
-            let fx = CFullTransactionId { value: oldest };
-            let seen: CVmOrphanSeen = CVmOrphanSeen::default();
-            let complete = unsafe {
-                sift_tbl_vm_vacuum_opts(
+    unsafe {
+        {
+            let _f = || {
+                let mut oio = CSiftF2PgIo {
+                    p0: rel.cast(),
+                    b0: true,
+                    ..Default::default()
+                };
+                d2_op(13, &mut oio)?;
+                let nindexes = oio.a as c_int;
+                let indexes = oio.p1.cast::<*mut c_void>();
+                let stats = oio.p2.cast::<*mut c_void>();
+                let fx = CFullTransactionId { value: oldest };
+                let seen: CVmOrphanSeen = CVmOrphanSeen::default();
+                let complete = sift_tbl_vm_vacuum_opts(
                     rel,
                     fx,
                     fx,
@@ -354,75 +334,74 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
                     false,
                     seen,
                     false,
-                )
-            };
-            let mut removed = 0i64;
-            for &st in unsafe { sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) } {
-                if !st.is_null() {
-                    let rem = unsafe { *st.byte_add(16).cast::<f64>() };
-                    removed += rem as i64;
+                );
+                let mut removed = 0i64;
+                for &st in sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) {
+                    if !st.is_null() {
+                        let rem = *st.byte_add(16).cast::<f64>();
+                        removed += rem as i64;
+                    }
                 }
-            }
-            let _ = d2_op(
-                13,
-                &mut CSiftF2PgIo {
-                    p0: rel.cast(),
-                    a: nindexes as u32,
-                    p1: indexes.cast(),
-                    b0: false,
-                    ..Default::default()
-                },
-            );
-            unsafe {
+                let _ = d2_op(
+                    13,
+                    &mut CSiftF2PgIo {
+                        p0: rel.cast(),
+                        a: nindexes as u32,
+                        p1: indexes.cast(),
+                        b0: false,
+                        ..Default::default()
+                    },
+                );
                 *removed_out = removed;
                 *incomplete_out = !complete;
-            }
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
-    }
-}
-
-pub unsafe extern "C" fn sift_rs_test_plan_staged_dead(arg: *mut c_void, id: u64) -> bool {
-    let p = unsafe { &*arg.cast::<CTestPlanProbe>() };
-    let (mut xm, mut cm, mut u, mut s) = (0u32, 0u32, false, 0u64);
-    unsafe { sift_stage_find_delete(p.rel, id, &mut xm, &mut cm, &mut u, &mut s) }
-}
-
-pub unsafe extern "C" fn sift_rs_test_plan_count_batch(arg: *mut c_void, batch_p: *const c_void) {
-    let p = unsafe { &mut *arg.cast::<CTestPlanProbe>() };
-    let b = unsafe { &*batch_p.cast::<CF2BatchPrefix>() };
-    for r in 0..b.n.max(0) as usize {
-        if b.live.is_null() || ((unsafe { *b.live.add(r / 64) } >> (r % 64)) & 1) != 0 {
-            p.rows += 1;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
         }
     }
 }
-
-pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut c_void, page_p: *const c_void) {
-    let p = unsafe { &mut *arg.cast::<CTestPlanProbe>() };
-    let page = unsafe { &*page_p.cast::<CParPlanPrefix>() };
-    assert!(
-        page.ref_bytes == p.ref_size,
-        "unexpected scan reference size"
-    );
-    for &id in unsafe { sift_pg_base::guard::opt_slice(page.staged_dead, page.nstaged as usize) } {
-        assert!(
-            p.refs == 0 && id > p.last && unsafe { sift_rs_test_plan_staged_dead(arg, id) },
-            "invalid order or visibility of staged deletes"
-        );
-        p.last = id;
-        p.staged += 1;
+pub unsafe extern "C" fn sift_rs_test_plan_staged_dead(arg: *mut c_void, id: u64) -> bool {
+    unsafe {
+        let p = &*arg.cast::<CTestPlanProbe>();
+        let (mut xm, mut cm, mut u, mut s) = (0u32, 0u32, false, 0u64);
+        sift_stage_find_delete(p.rel, id, &mut xm, &mut cm, &mut u, &mut s)
     }
-    for i in 0..page.nrefs as usize {
-        let rp = unsafe { page.refs.cast::<u8>().add(i * page.ref_bytes) };
-        let ng = unsafe { *rp.cast::<u32>() };
-        p.refs += 1;
-        p.granules += ng;
-        if !p.index.is_null() {
-            unsafe { sift_f2_scan_morsel(p.index.cast(), rp.cast(), 0, ng) };
-        } else {
-            unsafe {
+}
+pub unsafe extern "C" fn sift_rs_test_plan_count_batch(arg: *mut c_void, batch_p: *const c_void) {
+    unsafe {
+        let p = &mut *arg.cast::<CTestPlanProbe>();
+        let b = &*batch_p.cast::<CF2BatchPrefix>();
+        for r in 0..b.n.max(0) as usize {
+            if b.live.is_null() || ((*b.live.add(r / 64) >> (r % 64)) & 1) != 0 {
+                p.rows += 1;
+            }
+        }
+    }
+}
+pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut c_void, page_p: *const c_void) {
+    unsafe {
+        let p = &mut *arg.cast::<CTestPlanProbe>();
+        let page = &*page_p.cast::<CParPlanPrefix>();
+        assert!(
+            page.ref_bytes == p.ref_size,
+            "unexpected scan reference size"
+        );
+        for &id in sift_pg_base::guard::opt_slice(page.staged_dead, page.nstaged as usize) {
+            assert!(
+                p.refs == 0 && id > p.last && sift_rs_test_plan_staged_dead(arg, id),
+                "invalid order or visibility of staged deletes"
+            );
+            p.last = id;
+            p.staged += 1;
+        }
+        for i in 0..page.nrefs as usize {
+            let rp = page.refs.cast::<u8>().add(i * page.ref_bytes);
+            let ng = *rp.cast::<u32>();
+            p.refs += 1;
+            p.granules += ng;
+            if !p.index.is_null() {
+                sift_f2_scan_morsel(p.index.cast(), rp.cast(), 0, ng);
+            } else {
                 sift_f2_store_scan_morsel(
                     p.table,
                     rp.cast(),
@@ -435,20 +414,19 @@ pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut c_void, page_p: 
         }
     }
 }
-
 pub unsafe extern "C" fn sift_rs_test_locate_ref(
     oid: u32,
     tid: u64,
     out_found: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let f = || {
-        let rel = test_open_rel(oid, 1, true)?;
-        let res = (|| -> Result<bool, sift_host::SiftError> {
-            let store = store_open_impl(rel)?;
-            let mut loc: CSiftF2Loc = unsafe { zeroed() };
-            let f = unsafe {
-                sift_f2_locate_published_if(
+    unsafe {
+        let f = || {
+            let rel = test_open_rel(oid, 1, true)?;
+            let res = (|| -> Result<bool, sift_host::SiftError> {
+                let store = store_open_impl(rel)?;
+                let mut loc: CSiftF2Loc = zeroed();
+                let f = sift_f2_locate_published_if(
                     rel,
                     store,
                     tid,
@@ -458,20 +436,19 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
                     ptr::null(),
                     ptr::null_mut(),
                     ptr::from_mut(&mut loc),
-                )
-            };
-            if f {
-                unsafe { sift_f2_gbuf_unref(loc.gb) };
-            }
-            Ok(f)
-        })();
-        test_close_rel(rel, 1);
-        unsafe { *out_found = res? };
-        Ok(())
-    };
-    unsafe { sift_pg_base::guard::run_ffi(err, f) }
+                );
+                if f {
+                    sift_f2_gbuf_unref(loc.gb);
+                }
+                Ok(f)
+            })();
+            test_close_rel(rel, 1);
+            *out_found = res?;
+            Ok(())
+        };
+        sift_pg_base::guard::run_ffi(err, f)
+    }
 }
-
 pub unsafe extern "C" fn sift_rs_test_set_next_vblock(
     oid: u32,
     next_vb: u64,
@@ -509,14 +486,12 @@ pub unsafe extern "C" fn sift_rs_test_set_next_vblock(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
 pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
     oid: u32,
     do_gc: bool,
     out_bytes: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -555,10 +530,8 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                                     horizon,
                                     &mut gc,
                                 );
-
                                 sift_r3_mcxt_switch(outer);
                                 pg_mcxt_reset(work);
-
                                 r?;
                                 bytes += gc.bytes_written as i64;
                             } else {
@@ -567,10 +540,8 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                                     ptr::from_ref(&ce).cast(),
                                     CFullTransactionId { value: horizon },
                                 );
-
                                 sift_r3_mcxt_switch(outer);
                                 pg_mcxt_reset(work);
-
                                 bytes = bytes.max(b);
                             }
                         }
@@ -589,7 +560,6 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
         }
     }
 }
-
 pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
     oid: u32,
     step: *const c_char,
@@ -597,7 +567,6 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
     out_val: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -640,7 +609,6 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
         }
     }
 }
-
 pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize) {
     let mut w = crate::leaf::scan::CSiftScanWork::default();
     sift_rs_test_last_scan_work(&mut w);
@@ -655,12 +623,10 @@ pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize
         *buf.add(n) = 0;
     }
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl1C([*const core::ffi::c_void; 11]);
 unsafe impl Sync for SiftFnTbl1C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_1_test_sql: SiftFnTbl1C = SiftFnTbl1C([
     sift_rs_test_plan_index_run as *const core::ffi::c_void,

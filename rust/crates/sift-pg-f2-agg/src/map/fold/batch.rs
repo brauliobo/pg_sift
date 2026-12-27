@@ -1,38 +1,27 @@
-//! Batch preparation, group emission, and distinct-value decoding replacing `map_preagg.c`.
-
+use crate::common::{err_failed, make_sift_vec};
+use crate::consts::SVD_PG_EXPR;
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_chunk_cx, sift_pg_map_dist_batch_read, sift_pg_map_dist_read,
     sift_pg_map_dist_values, sift_pg_map_elem_eval, sift_pg_map_float_overflow,
     sift_pg_map_group_update_cells, sift_pg_map_group_update_dist, sift_pg_map_my_pid,
     sift_pg_map_un_emit_derive, sift_pg_map_un_emit_derive_all,
 };
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::agg::SVEC_I64;
-
-use crate::common::{err_failed, make_sift_vec};
 use crate::map::abi::CMapPreagg;
 use crate::map::emit::{
     map_dim_eval_jexpr_rs, sift_agg_map_dim_build_keys, sift_agg_map_dim_emit_prep,
 };
 use crate::map_helpers::{map_set_corrupt, map_spec_nvec};
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
-
-use crate::consts::SVD_PG_EXPR;
-
-/// Pure Rust equivalent of `prep_batch` (`map_preagg.c`).
-///
-/// # Safety
-/// `m` and `err` must be valid pointers.
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::agg::SVEC_I64;
 pub(crate) unsafe fn prep_batch_rs(
     m: *mut CMapPreagg,
     n: u32,
     eval_derives: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `m`, `m.u`, `m.spec`, and `err` are valid per caller contract.
     unsafe {
         let mr = &mut *m;
         let em = &(*mr.u).em;
@@ -137,18 +126,11 @@ pub(crate) unsafe fn prep_batch_rs(
         sift_agg_map_dim_build_keys(m, n);
     }
 }
-
-/// Pure Rust equivalent of `sift_pg_mp_emit_group` (`map_preagg.c`).
-///
-/// # Safety
-/// `m` and `err` must be valid pointers.
 pub(super) unsafe fn emit_group_rs(m: *mut CMapPreagg, ndist: c_int, n: u32, err: *mut SiftErrBuf) {
-    // SAFETY: `m`, `m.u`, `m.spec`, `m.argvec`, `m.keyvec` are valid.
     unsafe {
         let mr = &mut *m;
         let em = &(*mr.u).em;
-        let p = &*em.pipe;
-        let bs = em.obs;
+        let (p, bs) = (&*em.pipe, em.obs);
         let nvec = map_spec_nvec(mr.spec);
         for (j, &slot) in sift_pg_base::guard::opt_slice(p.arg_slot, nvec)
             .iter()
@@ -188,14 +170,8 @@ pub(super) unsafe fn emit_group_rs(m: *mut CMapPreagg, ndist: c_int, n: u32, err
         }
     }
 }
-
 const CORRUPT_DIST_MSG: &[u8] =
     b"sift: a set of distinct values names more codes than its dictionary holds";
-
-/// Pure Rust equivalent of `sift_pg_mp_dist_values_buf` (`map_preagg.c`).
-///
-/// # Safety
-/// `rref`, `dvals`, and `err` must be valid pointers.
 pub(super) unsafe fn dist_values_buf_rs(
     rref: *const CLiveDistRef,
     bytes: *const u8,
@@ -203,19 +179,14 @@ pub(super) unsafe fn dist_values_buf_rs(
     cap: u32,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: `sift_pg_map_dist_values` is `SIFT_HOST_TRY`-wrapped.
-    let nv = unsafe { sift_pg_map_dist_values(rref, bytes, dvals, cap, err) };
-    if !err_failed(err) && nv > cap {
-        // SAFETY: `err` is valid.
-        unsafe { map_set_corrupt(err, CORRUPT_DIST_MSG) };
+    unsafe {
+        let nv = sift_pg_map_dist_values(rref, bytes, dvals, cap, err);
+        if !err_failed(err) && nv > cap {
+            map_set_corrupt(err, CORRUPT_DIST_MSG);
+        }
+        nv
     }
-    nv
 }
-
-/// Pure Rust equivalent of `sift_pg_mp_dist_read_one` (`map_preagg.c`).
-///
-/// # Safety
-/// `gran`, `rref`, `dvals`, and `err` must be valid pointers.
 pub(super) unsafe fn dist_read_one_rs(
     gran: *const CLiveGran,
     rref: *const CLiveDistRef,
@@ -223,7 +194,6 @@ pub(super) unsafe fn dist_read_one_rs(
     cap: u32,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: `rref` and `gran` are valid.
     unsafe {
         let bytes = if (*rref).len > 0 {
             let p = sift_pg_map_dist_read(gran, rref, err);

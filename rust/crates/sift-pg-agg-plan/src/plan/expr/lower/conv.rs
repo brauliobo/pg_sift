@@ -1,9 +1,16 @@
-//! Recursive PostgreSQL `Expr` -> `SiftVexprNode` lowering engine (`sift_rs_vexpr_compile` / `sift_rs_vexpr_quals`).
-
+use super::string_lowering::{CSiftAggVexprFull, finish_vexpr_out, host_alloc_in, str_const_datum};
+use super::{
+    CSiftAggInCol, CSiftAggInMask, CSiftAggInput, CVxArgs, PG_BOOLOID, PG_JSONBOID, PG_NUMERICOID,
+    PG_TEXTOID, PG_VARCHAROID, SIFT_AGG_MAX_MASKS, VXO_CASE_WHEN_NTH, VXO_INPUT_HOLDS, VXO_INSPECT,
+    VXO_LIST_NTH, VXO_NUMERIC_CONST, VXO_NUMERIC_DATUM, VXO_PARAM_EVAL, VXO_QUAL_PREPASS,
+    VXO_TEXT_CONST, cstr_opt, input_add_inner, vx_op,
+};
+use crate::c::sift_host_limit_get;
+use crate::pg::externs::sift_host_pg_mcxt_create_small;
+use crate::plan::consts::{SVX_CONST, SVX_NULL};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::HostMemCtx;
 use sift_agg_vexpr::agg_root::agg_vec_type_decode;
 use sift_agg_vexpr::vexpr_plan::{
@@ -12,33 +19,12 @@ use sift_agg_vexpr::vexpr_plan::{
     plan_value_vec, pow10_for_scale,
 };
 use sift_host::SiftError;
-
-use crate::c::sift_host_limit_get;
-use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, SIFT_VEXPR_MAX_ARGS};
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
-
-use super::string_lowering::{CSiftAggVexprFull, finish_vexpr_out, host_alloc_in, str_const_datum};
-use super::{
-    CSiftAggInCol, CSiftAggInMask, CSiftAggInput, CVxArgs, PG_BOOLOID, PG_JSONBOID, PG_NUMERICOID,
-    PG_TEXTOID, PG_VARCHAROID, SIFT_AGG_MAX_MASKS, VXO_CASE_WHEN_NTH, VXO_INPUT_HOLDS, VXO_INSPECT,
-    VXO_LIST_NTH, VXO_NUMERIC_CONST, VXO_NUMERIC_DATUM, VXO_PARAM_EVAL, VXO_QUAL_PREPASS,
-    VXO_TEXT_CONST, cstr_opt, input_add_inner, vx_op,
+use sift_pg_agg_exec::consts::{
+    SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_COALESCE, SVX_COL, SVX_IS_NOT_NULL, SVX_IS_NULL,
+    SVX_MASK_IN, SVX_NOT, SVX_OR,
 };
-
-use crate::plan::consts::SVX_CONST;
-use crate::plan::consts::SVX_NULL;
-use sift_pg_agg_exec::consts::SVX_AND;
-use sift_pg_agg_exec::consts::SVX_BOOL_CONST;
-use sift_pg_agg_exec::consts::SVX_CASE;
-use sift_pg_agg_exec::consts::SVX_COALESCE;
-use sift_pg_agg_exec::consts::SVX_COL;
-use sift_pg_agg_exec::consts::SVX_IS_NOT_NULL;
-use sift_pg_agg_exec::consts::SVX_IS_NULL;
-use sift_pg_agg_exec::consts::SVX_MASK_IN;
-use sift_pg_agg_exec::consts::SVX_NOT;
-use sift_pg_agg_exec::consts::SVX_OR;
-
 const VX_TAG_RESTRICTINFO: c_int = 1;
 const VX_TAG_VAR: c_int = 2;
 const VX_TAG_CONST: c_int = 3;
@@ -53,7 +39,6 @@ const VX_TAG_BOOL: c_int = 11;
 const VX_TAG_NULLTEST: c_int = 12;
 const VX_TAG_CASE: c_int = 13;
 const VX_TAG_COALESCE: c_int = 14;
-
 #[derive(Debug)]
 pub struct ConvCtx {
     pub cxt: *mut HostMemCtx,
@@ -66,25 +51,20 @@ pub struct ConvCtx {
     pub out: *mut c_void,
     pub has_insets: bool,
 }
-
 impl ConvCtx {
     pub fn alloc_node(&mut self, kind: u32, vtype: u32) -> Result<*mut CSiftVexprNode, SiftError> {
         let n =
             host_alloc_in(self.cxt, size_of::<CSiftVexprNode>(), 0, true)?.cast::<CSiftVexprNode>();
-        // SAFETY: `n` was freshly zero-allocated in `self.cxt`.
         let nr = unsafe { &mut *n };
         nr.kind = kind;
         nr.r#type = vtype;
         Ok(n)
     }
-
     fn limit_args(&mut self) -> Result<usize, SiftError> {
-        // SAFETY: reads `vexpr_args` limit from host.
         let lim =
             unsafe { sift_host_limit_get(c"vexpr_args".as_ptr(), SIFT_VEXPR_MAX_ARGS as i64) };
         Ok((lim.max(0) as usize).min(SIFT_VEXPR_MAX_ARGS))
     }
-
     pub fn node_args(
         &mut self,
         kind: u32,
@@ -95,7 +75,6 @@ impl ConvCtx {
             return Ok(ptr::null_mut());
         }
         let n = self.alloc_node(kind, vtype)?;
-        // SAFETY: `n` is freshly allocated and `args.len() <= SIFT_VEXPR_MAX_ARGS`.
         let nr = unsafe { &mut *n };
         for (i, &arg) in args.iter().enumerate() {
             nr.args[i] = arg.cast_const();
@@ -103,7 +82,6 @@ impl ConvCtx {
         nr.nargs = args.len() as u16;
         Ok(n)
     }
-
     pub fn node_args2(
         &mut self,
         kind: u32,
@@ -113,16 +91,13 @@ impl ConvCtx {
     ) -> Result<*mut CSiftVexprNode, SiftError> {
         self.node_args(kind, vtype, &[a, b])
     }
-
     #[inline]
     pub fn is_bool(n: *const CSiftVexprNode) -> bool {
         if n.is_null() {
             return false;
         }
-        // SAFETY: `n` is a valid non-null `CSiftVexprNode`.
         unsafe { (*n).r#type == SVEC_BOOL }
     }
-
     pub fn list_nth(
         &mut self,
         list: *const c_void,
@@ -136,13 +111,11 @@ impl ConvCtx {
         vx_op(VXO_LIST_NTH, &mut a)?;
         Ok(a.ptr_b.cast_const())
     }
-
     fn mask_node(
         &mut self,
         attno: i16,
         key: *const c_char,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let inp = &mut *self.input;
             let i = input_col(inp.is_table, inp.nkeys, &inp.keys, attno);
@@ -195,7 +168,6 @@ impl ConvCtx {
             Ok(n)
         }
     }
-
     pub fn numeric_datum(
         &mut self,
         value: u64,
@@ -209,12 +181,10 @@ impl ConvCtx {
                 ..CVxArgs::default()
             };
             vx_op(VXO_NUMERIC_DATUM, &mut a)?;
-            // SAFETY: `n` is freshly allocated.
             unsafe { (*n).value = a.u64_b as usize };
         }
         Ok(n)
     }
-
     fn numeric_const(
         &mut self,
         value: u64,
@@ -226,7 +196,6 @@ impl ConvCtx {
                 return self.numeric_datum(value, true);
             };
             let n = self.alloc_node(SVX_NULL, vtype)?;
-            // SAFETY: `n` is freshly allocated.
             unsafe { (*n).scale = scale };
             return Ok(n);
         }
@@ -253,13 +222,11 @@ impl ConvCtx {
             return self.numeric_datum(value, false);
         }
         let n = self.alloc_node(SVX_CONST, sift_agg_vexpr::vexpr_plan::SVEC_NUM64)?;
-        // SAFETY: `n` is freshly allocated.
         let nr = unsafe { &mut *n };
         nr.i64_val = mul.i64_a;
         nr.scale = scale as i16;
         Ok(n)
     }
-
     fn const_node(
         &mut self,
         typid: u32,
@@ -267,7 +234,6 @@ impl ConvCtx {
         value: u64,
         isnull: bool,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if typid == PG_BOOLOID {
                 let n = self.alloc_node(SVX_BOOL_CONST, SVEC_BOOL)?;
@@ -305,7 +271,6 @@ impl ConvCtx {
             Ok(n)
         }
     }
-
     fn param_node(
         &mut self,
         p: *const c_void,
@@ -314,7 +279,6 @@ impl ConvCtx {
         let mut a = CVxArgs {
             ptr_a: p.cast_mut(),
             ptr_b: self.params,
-            // SAFETY: `self.input` is valid.
             ptr_c: unsafe { (*self.input).estate.cast() },
             ..CVxArgs::default()
         };
@@ -328,7 +292,6 @@ impl ConvCtx {
             self.const_node(info.u32_a, info.i32_b, a.u64_a, a.flag_b)
         }
     }
-
     fn var_node(&mut self, info: &CVxArgs) -> Result<*mut CSiftVexprNode, SiftError> {
         let varno = info.u32_c;
         let varlevelsup = info.u32_d;
@@ -401,17 +364,14 @@ impl ConvCtx {
         if slot < 0 {
             return Ok(ptr::null_mut());
         }
-        // SAFETY: `slot` is a valid index in `self.input.col`.
         let col = unsafe { (*self.input).col[slot as usize] };
         let n = self.alloc_node(SVX_COL, col.r#type)?;
-        // SAFETY: `n` is freshly allocated.
         let nr = unsafe { &mut *n };
         nr.aux = slot;
         nr.scale = col.scale;
         nr.prec = col.prec;
         Ok(n)
     }
-
     pub fn jsonb_exists_node(
         &mut self,
         args: *const c_void,
@@ -445,7 +405,6 @@ impl ConvCtx {
         }
         self.mask_node(dinfo.i32_c as i16, tk.str_a)
     }
-
     pub fn conv(&mut self, e: *const c_void) -> Result<*mut CSiftVexprNode, SiftError> {
         if e.is_null() {
             return Ok(ptr::null_mut());
@@ -552,14 +511,12 @@ impl ConvCtx {
                     args.push(self.conv(info.ptr_d)?);
                 }
                 let rty = if args.len() > 1 && !args[1].is_null() {
-                    // SAFETY: `args[1]` is non-null.
                     unsafe { (*args[1]).r#type }
                 } else {
                     SVEC_I64
                 };
                 let r = self.node_args(SVX_CASE, rty, &args)?;
                 if !r.is_null() {
-                    // SAFETY: `r` is freshly allocated.
                     let rr = unsafe { &mut *r };
                     rr.aux = nwhens;
                     rr.flag = !info.ptr_d.is_null();
@@ -577,7 +534,6 @@ impl ConvCtx {
                     args.push(self.conv(a)?);
                 }
                 let rty = if !args[0].is_null() {
-                    // SAFETY: `args[0]` is non-null.
                     unsafe { (*args[0]).r#type }
                 } else {
                     SVEC_I64
@@ -587,7 +543,6 @@ impl ConvCtx {
             _ => Ok(ptr::null_mut()),
         }
     }
-
     fn finish(self, root: *mut CSiftVexprNode, require_bool: bool) -> Result<bool, SiftError> {
         let ok = finish_vexpr_out(
             self.out,
@@ -596,12 +551,10 @@ impl ConvCtx {
             self.has_insets,
             require_bool,
         );
-        // SAFETY: `self.cxt` is a live scratch PG MemoryContext owned by `self`.
         unsafe { sift_r3_mcxt_delete(self.cxt) };
         Ok(ok)
     }
 }
-
 fn start_ctx(
     keep: *mut HostMemCtx,
     relid: u32,
@@ -609,7 +562,6 @@ fn start_ctx(
     input: *mut CSiftAggInput,
     out: *mut c_void,
 ) -> Result<ConvCtx, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         ptr::write_bytes(out.cast::<CSiftAggVexprFull>(), 0, 1);
         let cxt = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -633,7 +585,6 @@ fn start_ctx(
         })
     }
 }
-
 pub fn compile_single(
     keep: *mut HostMemCtx,
     expr: *const c_void,
@@ -646,14 +597,12 @@ pub fn compile_single(
     let root = match ctx.conv(expr) {
         Ok(r) => r,
         Err(e) => {
-            // SAFETY: `ctx.cxt` is a live scratch PG MemoryContext owned by `ctx`.
             unsafe { sift_r3_mcxt_delete(ctx.cxt) };
             return Err(e);
         }
     };
     ctx.finish(root, false)
 }
-
 pub fn compile_quals(
     keep: *mut HostMemCtx,
     clauses: *const sift_abi::PgList,
@@ -663,7 +612,6 @@ pub fn compile_quals(
     input: *mut CSiftAggInput,
     out: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut ctx = start_ctx(keep, relid, params, input, out)?;
         let mut root: *mut CSiftVexprNode = ptr::null_mut();

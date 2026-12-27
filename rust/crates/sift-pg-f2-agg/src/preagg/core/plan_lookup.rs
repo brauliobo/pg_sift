@@ -1,15 +1,3 @@
-//! Complete Rust cutover of `src/col/f2/agg/preagg_plan.c`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use std::collections::HashMap;
-use std::sync::Mutex;
-
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::preagg::plan_live::{LookupPlanState, lookup_elem_leaf_covered};
-use sift_f2_agg::preagg::source_rank::{analyze_lookup_cubes, find_lookup_raw_leaf};
-
 use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, SIFT_AGG_JOINED_DIM};
 use super::cost::lookup_ready_inner;
 use super::host::{
@@ -19,28 +7,30 @@ use super::host::{
     sift_pg_pp_note_stat, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
+use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
 use crate::map::kmap::sift_agg_pgexpr_item;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLK_SCALAR};
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::preagg::plan_live::{LookupPlanState, lookup_elem_leaf_covered};
+use sift_f2_agg::preagg::source_rank::{analyze_lookup_cubes, find_lookup_raw_leaf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
+pub(super) use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
+pub use sift_pg_agg_plan::plan::pb::price_bytes::CSiftAggAggPrice;
+use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_f2_scope::preagg::path::sift_preagg_find_group;
-
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::rel::sift_rs_col_plan_memo;
-
-use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
-use sift_pg_base::abi::SAGG_SRC_ATTR;
-
-pub use sift_pg_agg_plan::plan::pb::price_bytes::CSiftAggAggPrice;
-
-pub(super) use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
-
+use std::collections::HashMap;
+use std::sync::Mutex;
 const _: () = {
     assert!(size_of::<CSiftAggAggPrice>() == 128);
     assert!(size_of::<CSiftAggScopeRoute>() == 88);
 };
-
 #[derive(Clone)]
 pub(super) struct PreaggPlanCand {
     pub(super) inval: u64,
@@ -62,7 +52,6 @@ pub(super) struct PreaggPlanCand {
     pub(super) indpred: usize,
     pub(super) relname: usize,
 }
-
 impl Default for PreaggPlanCand {
     fn default() -> Self {
         Self {
@@ -80,7 +69,6 @@ impl Default for PreaggPlanCand {
             group_leaf: -1,
             lookup_raw_leaf: [-1, -1],
             lookup_ncols: 0,
-            // SAFETY: POD zeroed cube desc.
             lookup_cube: unsafe { core::mem::zeroed() },
             lookup_relid: [0, 0],
             indpred: 0,
@@ -88,22 +76,18 @@ impl Default for PreaggPlanCand {
         }
     }
 }
-
 struct LookupCacheSlot {
     glob: usize,
     state: LookupPlanState,
     cands: HashMap<(u32, u32, u32), PreaggPlanCand>,
 }
-
 struct PlanCaches {
     slots: [Option<LookupCacheSlot>; 4],
     next_slot: usize,
     memo_epoch: u64,
     memo_cands: HashMap<(u32, u32, u32), PreaggPlanCand>,
 }
-
 static PLAN_CACHES: Mutex<Option<PlanCaches>> = Mutex::new(None);
-
 fn with_caches<R, F: FnOnce(&mut PlanCaches) -> R>(f: F) -> R {
     let mut g = PLAN_CACHES.lock().unwrap_or_else(|e| e.into_inner());
     let pc = g.get_or_insert_with(|| PlanCaches {
@@ -114,23 +98,18 @@ fn with_caches<R, F: FnOnce(&mut PlanCaches) -> R>(f: F) -> R {
     });
     f(pc)
 }
-
 unsafe extern "C" fn lookup_cache_mark_cov(state: *mut c_void, query: usize, rtable_len: c_int) {
     if state.is_null() {
         return;
     }
-    // SAFETY: `state` points to a valid `LookupPlanState`.
     unsafe { (*state.cast::<LookupPlanState>()).mark_covered(query, rtable_len) };
 }
-
 unsafe extern "C" fn lookup_cache_add_rel(state: *mut c_void, level: usize, relid: u32) {
     if state.is_null() {
         return;
     }
-    // SAFETY: `state` points to a valid `LookupPlanState`.
     unsafe { (*state.cast::<LookupPlanState>()).level_add_relid(level, relid) };
 }
-
 unsafe extern "C" fn lookup_glob_gone(arg: *mut c_void) {
     let glob = arg as usize;
     with_caches(|pc| {
@@ -141,7 +120,6 @@ unsafe extern "C" fn lookup_glob_gone(arg: *mut c_void) {
         }
     });
 }
-
 unsafe fn ensure_glob_slot(glob: usize, cx: *mut c_void, err: *mut SiftErrBuf) -> usize {
     let existing = with_caches(|pc| {
         pc.slots
@@ -151,7 +129,6 @@ unsafe fn ensure_glob_slot(glob: usize, cx: *mut c_void, err: *mut SiftErrBuf) -
     if let Some(idx) = existing {
         return idx;
     }
-    // SAFETY: registers PG MemoryContextCallback to drop slot when PlannerGlobal context resets.
     let _ = unsafe {
         sift_pg_agg_exec::compat::execution_kernels::sift_host_mcxt_register_cb(
             cx.cast(),
@@ -171,7 +148,6 @@ unsafe fn ensure_glob_slot(glob: usize, cx: *mut c_void, err: *mut SiftErrBuf) -
         idx
     })
 }
-
 unsafe fn lookup_level_ensure(
     slot_idx: usize,
     level: *const c_void,
@@ -180,7 +156,6 @@ unsafe fn lookup_level_ensure(
     record_covered: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let fresh = with_caches(|pc| {
             pc.slots[slot_idx].as_ref().is_some_and(|s| {
@@ -217,7 +192,6 @@ unsafe fn lookup_level_ensure(
         });
     }
 }
-
 pub(super) unsafe fn lookup_rels_match(
     root: *mut c_void,
     relid0: u32,
@@ -227,12 +201,10 @@ pub(super) unsafe fn lookup_rels_match(
     if relid0 == 0 || relid1 == 0 {
         return false;
     }
-    // SAFETY: guarded PG PlannerInfo walk.
     unsafe {
         let mut chain: Vec<(*const c_void, *const c_void, c_int)> = Vec::new();
         let mut cur = root.cast_const();
-        let mut glob = 0usize;
-        let mut glob_cx = ptr::null_mut();
+        let (mut glob, mut glob_cx) = (0usize, ptr::null_mut());
         while !cur.is_null() {
             let ri = pg_plan_rel_info(cur.cast_mut().cast(), ptr::null_mut(), err);
             return_on_error!(err, false);
@@ -291,7 +263,6 @@ pub(super) unsafe fn lookup_rels_match(
         false
     }
 }
-
 unsafe fn find_lookup_raw(
     schema: *const SiftColSchema,
     group_leaf: c_int,
@@ -300,7 +271,6 @@ unsafe fn find_lookup_raw(
     if schema.is_null() || group_leaf < 0 || name.is_null() {
         return -1;
     }
-    // SAFETY: `schema` and `name` are valid.
     unsafe {
         let ncols = (*schema).ncols;
         if group_leaf >= ncols || *name == 0 {
@@ -330,7 +300,6 @@ unsafe fn find_lookup_raw(
         find_lookup_raw_leaf(gpath, name_s, &col_tuples)
     }
 }
-
 fn cand_leaf_covered(pc: &PreaggPlanCand, leaf: c_int) -> bool {
     let nd = usize::from(pc.lookup_cube.ndims);
     lookup_elem_leaf_covered(
@@ -342,16 +311,13 @@ fn cand_leaf_covered(pc: &PreaggPlanCand, leaf: c_int) -> bool {
         &pc.lookup_cube.dim_leaf[..nd],
     )
 }
-
 fn cand_leaf_is_key(pc: &PreaggPlanCand, leaf: c_int) -> bool {
     leaf >= 0 && (leaf == pc.lookup_raw_leaf[0] || leaf == pc.lookup_raw_leaf[1])
 }
-
 fn lookup_attr_excluded(spec: &CSiftAggSpec, c: &CSiftAggCol) -> bool {
     if c.src != SAGG_SRC_ATTR || c.derive != 0 || c.jleaf != 0 {
         return false;
     }
-    // SAFETY: `spec.key` covers `spec.nkeys`; `spec.ext` is null-checked.
     unsafe {
         if spec.nkeys > 0 {
             let ent = if spec.nkeys > 1 && (*spec.key).src == SAGG_SRC_DIM {
@@ -379,7 +345,6 @@ fn lookup_attr_excluded(spec: &CSiftAggSpec, c: &CSiftAggCol) -> bool {
         false
     }
 }
-
 unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> c_int {
     if schema.is_null() || c.src != SAGG_SRC_ATTR {
         return -1;
@@ -390,7 +355,6 @@ unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> 
         }
         return c.jleaf - 1;
     }
-    // SAFETY: `schema` is valid.
     unsafe {
         if c.attno <= 0 {
             return -1;
@@ -409,7 +373,6 @@ unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> 
         -1
     }
 }
-
 unsafe fn lookup_col_match(
     spec: &CSiftAggSpec,
     pc: &PreaggPlanCand,
@@ -419,7 +382,6 @@ unsafe fn lookup_col_match(
     want_all: bool,
     check_attr: bool,
 ) -> bool {
-    // SAFETY: `spec.derive` and `spec.ext` are valid per contract.
     unsafe {
         if c.derive > 0 {
             let d = &spec.derive[(c.derive - 1) as usize];
@@ -466,7 +428,6 @@ unsafe fn lookup_col_match(
         want_all
     }
 }
-
 unsafe fn lookup_expr_match(
     spec: &CSiftAggSpec,
     pc: &PreaggPlanCand,
@@ -477,7 +438,6 @@ unsafe fn lookup_expr_match(
     check_attr: bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if expr.is_null() {
             return want_all;
@@ -496,7 +456,6 @@ unsafe fn lookup_expr_match(
         if !ok || has_err(err) {
             return want_all;
         }
-
         let x = &*spec.ext;
         let nv = pg_list_len(vars.cast());
         let mut res = want_all;
@@ -519,7 +478,6 @@ unsafe fn lookup_expr_match(
         res
     }
 }
-
 pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
     spec: &CSiftAggSpec,
     pc: &PreaggPlanCand,
@@ -528,7 +486,6 @@ pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
     if spec.ext.is_null() {
         return true;
     }
-    // SAFETY: `spec.key` and `spec.ext` are valid.
     unsafe {
         for i in 0..(spec.nkeys.max(0) as usize) {
             let k = &*spec.key.add(i);
@@ -559,7 +516,6 @@ pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
         true
     }
 }
-
 pub(super) unsafe fn lookup_dims_cover(
     spec: &CSiftAggSpec,
     pc: &PreaggPlanCand,
@@ -569,7 +525,6 @@ pub(super) unsafe fn lookup_dims_cover(
     if spec.ext.is_null() {
         return true;
     }
-    // SAFETY: `spec.key` and `spec.ext` are valid.
     unsafe {
         let x = &*spec.ext;
         let jlen = pg_list_len(x.jexpr.cast());
@@ -614,7 +569,6 @@ pub(super) unsafe fn lookup_dims_cover(
         true
     }
 }
-
 pub(super) unsafe fn load_cand_lookup(
     entry: &mut PreaggPlanCand,
     heap: *mut HostRel,
@@ -626,7 +580,6 @@ pub(super) unsafe fn load_cand_lookup(
         return;
     }
     entry.lookup_checked = true;
-    // SAFETY: guarded PG calls.
     unsafe {
         sift_pg_pp_note_stat(4);
         let mut def = ptr::null();
@@ -683,7 +636,6 @@ pub(super) unsafe fn load_cand_lookup(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn plan_cand_get(
     root: *mut sift_abi::HostPlannerInfo,
@@ -694,14 +646,12 @@ pub(super) unsafe fn plan_cand_get(
     elem_unnest: bool,
     err: *mut SiftErrBuf,
 ) -> (PreaggPlanCand, Option<usize>, (u32, u32, u32), bool, u64) {
-    // SAFETY: guarded PG calls.
     unsafe {
         let env = pg_env();
         let heap_oid = pg_rel_info(heap, false, err).oid;
         let base_oid = pg_rel_info(base.cast(), false, err).oid;
         let key = (heap_oid, base_oid, ix_oid);
-        let mut plan_epoch = 0u64;
-        let mut memo_cx_h = ptr::null_mut();
+        let (mut plan_epoch, mut memo_cx_h) = (0u64, ptr::null_mut());
         sift_rs_col_plan_memo(&mut plan_epoch, &mut memo_cx_h, err);
         let memo_cx: *mut sift_abi::HostMemCtx = memo_cx_h;
         let (use_memo, slot_opt, cx) = if !memo_cx.is_null() {
@@ -823,7 +773,6 @@ pub(super) unsafe fn plan_cand_get(
         (entry, slot_opt, key, use_memo, plan_epoch)
     }
 }
-
 pub(super) fn save_cand(
     use_memo: bool,
     plan_epoch: u64,

@@ -1,7 +1,4 @@
-//! List-lookup test report scanners split from `test_stats`.
-
 use super::*;
-
 use crate::f2::consts::{SEC_DERIVED_LIST, SIFT_DERIVED_LEAF_BASE};
 use crate::f2::preagg::common::SIFT_PDIM_MONTH;
 const DLP_OFF_HDR: usize = 24;
@@ -10,8 +7,6 @@ const DLH_OFF_FK_LEAF: usize = 104;
 const DLH_OFF_N_OUT: usize = 110;
 const DLH_OFF_PREAGG_OFF: usize = 156;
 const DLH_OFF_PREAGG_LEN: usize = 160;
-
-/// Reports lookup list cells for a part (`sift_rs_test_derived_list_report_part`).
 pub unsafe fn sift_rs_test_derived_list_report_part(
     rel: *mut sift_abi::HostRel,
     part: *const CPart,
@@ -19,7 +14,6 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
     snap: *mut sift_abi::HostSnap,
     paired: bool,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let dl = sift_derived_list_open(rel, part.cast());
         if dl.is_null() {
@@ -120,14 +114,11 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
         sift_derived_list_close(dl);
     }
 }
-
-/// Reports lookup list cubes for a part (`sift_rs_test_derived_list_report_cubes`).
 pub unsafe fn sift_rs_test_derived_list_report_cubes(
     rel: *mut sift_abi::HostRel,
     part: *const CPart,
     rsi: *mut c_void,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let dl = sift_derived_list_open(rel, part.cast());
         let sec = sift_part_section(part.cast(), SEC_DERIVED_LIST);
@@ -158,9 +149,7 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
                     covered += 1;
                 }
             }
-            let mut derived = 0i32;
-            let mut fk = false;
-            let mut month = false;
+            let (mut derived, mut fk, mut month) = (0i32, false, false);
             for d in 0..usize::from(cd.ndims) {
                 if cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE {
                     derived += 1;

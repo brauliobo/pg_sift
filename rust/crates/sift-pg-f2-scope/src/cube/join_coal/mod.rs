@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/join_coal.c`.
-//!
-//! Level-1 node encoding, member-filter coalescing (exact / Bloom OR / range),
-//! dayblock key unpack, excluded key merge, and L2 source merging.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_MONTHS, SIFT_L1_MONTHS_FROM_DAYS,
     SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_L1_CAP,
@@ -36,20 +25,18 @@ use crate::f2::cube::object::{sift_bloom_add, sift_bloom_blocks, sift_rs_f2a_sco
 use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id;
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod merge_l2;
-
-pub(crate) use merge_l2::sift_rs_f2a_join_merge_l2_sources;
-
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
+pub(crate) use merge_l2::sift_rs_f2a_join_merge_l2_sources;
 const SIFT_SCOPE_EXACT_MEMBERS: u32 = 32;
 const L1_JOIN_MEMBERS_CAP: u32 = 4096;
-use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
-
 use crate::f2::cube::build_end::ext_top2_key_min;
-
+use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 use crate::f2::cube::join::block_fits;
-
 #[inline]
 const fn node_mem_mode(nd: &SiftScopeL1NodeC) -> u32 {
     if nd.bloom_len == 0 {
@@ -60,19 +47,15 @@ const fn node_mem_mode(nd: &SiftScopeL1NodeC) -> u32 {
         SIFT_COAL_MEM_EXACT
     }
 }
-
 #[inline]
 const fn bloom_fits_density(members: u64, bloom_len: u32) -> bool {
     bloom_len >= 32 && bloom_len.is_multiple_of(32) && members * 5 <= (bloom_len as u64) * 8
 }
-
 #[inline]
 const fn bloom_pop_fits(set_bits: u64, bloom_len: u32) -> bool {
     bloom_len >= 32 && bloom_len.is_multiple_of(32) && set_bits * 5 <= (bloom_len as u64) * 8 * 4
 }
-
 unsafe fn bloom_popcount(a: *const c_char, b: *const c_char, bloom_len: u32) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_join_coal(0);
         let mut bits = 0u64;
@@ -91,7 +74,6 @@ unsafe fn bloom_popcount(a: *const c_char, b: *const c_char, bloom_len: u32) -> 
         bits
     }
 }
-
 fn bloom_est_members(set_bits: u64, bloom_len: u32) -> u64 {
     let total = u64::from(bloom_len) * 8;
     if set_bits == 0 {
@@ -102,11 +84,6 @@ fn bloom_est_members(set_bits: u64, bloom_len: u32) -> u64 {
     }
     (-((total as f64) / 8.0) * (1.0 - (set_bits as f64) / (total as f64)).ln() + 0.5) as u64
 }
-
-/// FFI entrypoint for `sift_l1_encode_full_ex`.
-///
-/// # Safety
-/// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
     blk: *mut StringInfoDataC,
@@ -126,7 +103,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
     top2_min_rows: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_join_coal(1);
         let (blkr, dr, ar, mr) = (&mut *blk, &mut *d, &*all, &*months);
@@ -137,7 +113,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
         dr.ref_off = blkr.len as u32;
         crate::try_status!(sift_f2a_put_refs(blk, refs, nrefs, err));
         dr.ref_len = (blkr.len as u32) - dr.ref_off;
-
         if !members.is_null() && nmembers > 0 {
             dr.member_count = nmembers;
             if nmembers <= SIFT_SCOPE_EXACT_MEMBERS {
@@ -172,7 +147,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             dr.bloom_len = raw_bloom_len;
             dr.flags |= SIFT_L1_HAS_BLOOM;
         }
-
         dr.all_cube_off = blkr.len as u32;
         crate::try_status!(sift_rs_f2a_scube_write_ex(
             blk.cast::<c_void>(),
@@ -182,7 +156,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             err,
         ));
         dr.all_cube_len = (blkr.len as u32) - dr.all_cube_off;
-
         if mr.n > u32::from(u16::MAX) {
             return set_err_hint(
                 err,
@@ -191,7 +164,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 "Narrow the timestamp range per scope key.",
             );
         }
-
         let mut months_from_days = false;
         let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
         if !force_dense
@@ -222,7 +194,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 months_from_days = shape_ok && drows == mrows;
             }
         }
-
         if months_from_days {
             dr.nmonths = 0;
             dr.month_dir_off = 0;
@@ -245,7 +216,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 dr.month_dir_off = mdoff;
             }
         }
-
         if !days.is_null() {
             if (*days).n > 0 {
                 dr.day_off = blkr.len as u32;
@@ -267,11 +237,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_l1_encode_full`.
-///
-/// # Safety
-/// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
     blk: *mut StringInfoDataC,
@@ -290,10 +255,8 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
     excl_days: *const SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rc = (*all).row_count;
-
         sift_rs_f2a_l1_encode_full_ex(
             blk,
             d,
@@ -314,11 +277,6 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
         )
     }
 }
-
-/// C-ABI export for `sift_join_coalescible_state`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_join_coalescible_state(
     amode: u32,
     arefs: u32,
@@ -326,7 +284,6 @@ pub unsafe fn sift_join_coalescible_state(
     amembers: u64,
     b: *const SiftScopeL1NodeC,
 ) -> bool {
-    // SAFETY: `b` is valid.
     let br = unsafe { &*b };
     let bmode = node_mem_mode(br);
     if (br.flags & SIFT_L1_FULL_SHAPE) != 0 {
@@ -363,11 +320,6 @@ pub unsafe fn sift_join_coalescible_state(
     }
     false
 }
-
-/// C-ABI export for `sift_join_coalescible_pair`.
-///
-/// # Safety
-/// `a` and `b` must be valid.
 pub unsafe fn sift_join_coalescible_pair(a: &SiftScopeL1NodeC, b: &SiftScopeL1NodeC) -> bool {
     let (ar, br) = (&*a, &*b);
     if ((ar.flags | br.flags) & SIFT_L1_FULL_SHAPE) != 0 {
@@ -379,11 +331,8 @@ pub unsafe fn sift_join_coalescible_pair(a: &SiftScopeL1NodeC, b: &SiftScopeL1No
     } else {
         u64::from(ar.member_count)
     };
-    // SAFETY: forwards to `sift_join_coalescible_state`.
     unsafe { sift_join_coalescible_state(amode, u32::from(ar.nrefs), ar.bloom_len, amem, b) }
 }
-
-/// C-ABI export for `sift_join_bloom_pair_candidate`.
 pub fn sift_join_bloom_pair_candidate(
     amode: u32,
     arefs: u32,
@@ -406,11 +355,6 @@ pub fn sift_join_bloom_pair_candidate(
         && abloom_len.is_multiple_of(32)
         && abloom_len == br.bloom_len
 }
-
-/// FFI entrypoint for `sift_join_bloom_union_fits`.
-///
-/// # Safety
-/// `nd`, `blk`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
     cbloom: *const c_char,
     cbloom_len: u32,
@@ -420,7 +364,6 @@ pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ndr = &*nd;
         let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
@@ -447,11 +390,6 @@ pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_join_bloom_nodes_fit`.
-///
-/// # Safety
-/// `a`, `ablk`, `b`, `bblk`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
     ar: &SiftScopeL1NodeC,
     ablk: *const c_char,
@@ -478,7 +416,6 @@ pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
             "scope join: level-1 member filter outside block",
         );
     }
-    // SAFETY: bloom slice is within `ablk`.
     unsafe {
         sift_rs_f2a_join_bloom_union_fits(
             ablk.add((ar.bloom_off - abase) as usize),
@@ -491,18 +428,12 @@ pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
         )
     }
 }
-
-/// FFI entrypoint for `sift_join_key_has_coalescible`.
-///
-/// # Safety
-/// `m`, `root` (or null), and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     m: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         if root.is_null() {
@@ -532,11 +463,6 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_join_coal_fold_members`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
     nd: *const SiftScopeL1NodeC,
@@ -552,7 +478,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
     cbloom_members: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ndr, mr) = (&*nd, &mut *mode);
         let nmode = node_mem_mode(ndr);
@@ -611,7 +536,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
         }
         if *mr == SIFT_COAL_MEM_EXACT && nmode == SIFT_COAL_MEM_EXACT {
             let nm = ndr.bloom_len / 8;
-
             let need = *ncmembers + nm;
             if need > *cmembers_cap {
                 while *cmembers_cap < need {

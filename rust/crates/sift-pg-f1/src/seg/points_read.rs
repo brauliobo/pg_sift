@@ -1,13 +1,3 @@
-//! Format 1 segment point-directory & global-order footer parser
-//! (`src/col/f1/seg/seg.c` part 2: `seg_points_read`, `sift_cseg_point_bytes`, `sift_cseg_gorder_bytes`).
-
-use crate::common::host_out;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_KEYED,
     SIFT_COL_FORMAT_PACKED, SIFT_COL_FORMAT_ROOT, SIFT_CPOINT_EXACT, SIFT_CPOINT_MAGIC,
@@ -17,6 +7,7 @@ use crate::abi::bm::{
     SIFT_CPOINT_VERSION_ROWS, SIFT_SEC_DICT, SIFT_SEG_KEYED, sift_r3_mcxt_create,
 };
 use crate::common::align8_u64;
+use crate::common::host_out;
 use crate::host::{sift_cseg_pts_find, sift_cseg_pts_keep};
 use crate::seg::core::seg_read_impl;
 use crate::seg::{
@@ -26,17 +17,18 @@ use crate::seg::{
 use crate::table::col::gorder::read::SiftCGOrdHdrC;
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_pk_bytes};
 use crate::table::host_helpers::host_alloc;
-
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
 #[inline]
 fn point_version_ok(v: u32) -> bool {
     v == SIFT_CPOINT_VERSION_ROWS || v == SIFT_CPOINT_VERSION || v == SIFT_CPOINT_VERSION_ORD
 }
-
 #[inline]
 fn seg_keyed(seg: &SiftColSegmentC) -> bool {
     (seg.entry.flags & SIFT_SEG_KEYED) != 0 || seg.entry.format == SIFT_COL_FORMAT_KEYED
 }
-
 fn build_point_leaf(
     at: u64,
     rec: &[u32; 6],
@@ -62,11 +54,9 @@ fn build_point_leaf(
         pk,
     }
 }
-
 pub(crate) unsafe fn seg_points_read_impl(
     seg: *mut SiftColSegmentC,
 ) -> Result<*const PointLeafC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
@@ -86,7 +76,6 @@ pub(crate) unsafe fn seg_points_read_impl(
                 pv.dict_end = cr.dict_end;
                 pv.point_bytes = cr.point_bytes;
                 pv.gorder_bytes = cr.gorder_bytes;
-
                 pv.pt = host_alloc(s.mcxt, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
                 ptr::copy_nonoverlapping(cr.pt, pv.pt, ncols);
                 if !cr.go.is_null() {
@@ -99,11 +88,9 @@ pub(crate) unsafe fn seg_points_read_impl(
                     .cast();
                     ptr::copy_nonoverlapping(cr.go, pv.go, 2 * ncols);
                 }
-
                 return Ok(pv.pt);
             }
         }
-
         let rooted = s.entry.format >= SIFT_COL_FORMAT_ROOT;
         let mut foot = [0u64; 2];
         seg_read_impl(seg, sec.off + sec.len - 16, 16, foot.as_mut_ptr().cast())?;
@@ -122,7 +109,6 @@ pub(crate) unsafe fn seg_points_read_impl(
             }
             return Ok(ptr::null());
         }
-
         let hat = if rooted { sec.len - 32 } else { foot[0] };
         if !foot[0].is_multiple_of(8)
             || if rooted {
@@ -143,8 +129,7 @@ pub(crate) unsafe fn seg_points_read_impl(
         } else {
             0
         };
-        let nrecs = u64::from(hdr[2]) + u64::from(hdr[3]);
-        let reclen = SIFT_CPOINT_RECLEN;
+        let (nrecs, reclen) = (u64::from(hdr[2]) + u64::from(hdr[3]), SIFT_CPOINT_RECLEN);
         let recs_bytes = nrecs * reclen;
         if hdr[0] != SIFT_CPOINT_MAGIC
             || hdr[1] != tail1
@@ -162,20 +147,17 @@ pub(crate) unsafe fn seg_points_read_impl(
             )));
         }
         let rat = if rooted { hat - recs_bytes } else { hat + 16 };
-
         pv.pt = host_alloc(s.mcxt, ncols.max(1) * size_of::<PointLeafC>(), 8, true).cast();
         pv.go = if hdr[3] > 0 {
             host_alloc(s.mcxt, (2 * ncols).max(1) * size_of::<GOrdLeafC>(), 8, true).cast()
         } else {
             ptr::null_mut()
         };
-
         let mut recs = vec![0u8; recs_bytes as usize];
         if !recs.is_empty() {
             seg_read_impl(seg, sec.off + rat, recs.len(), recs.as_mut_ptr())?;
         }
-        let mut npk = 0u64;
-        let reclen_usize = SIFT_CPOINT_RECLEN as usize;
+        let (mut npk, reclen_usize) = (0u64, SIFT_CPOINT_RECLEN as usize);
         for i in 0..(hdr[2] as usize) {
             let base = i * reclen_usize;
             let w5 = u32::from_ne_bytes([
@@ -212,7 +194,6 @@ pub(crate) unsafe fn seg_points_read_impl(
                 ));
             }
             pars.resize(npk as usize, core::mem::zeroed());
-
             seg_read_impl(
                 seg,
                 sec.off + par,
@@ -220,12 +201,8 @@ pub(crate) unsafe fn seg_points_read_impl(
                 pars.as_mut_ptr().cast(),
             )?;
         }
-
-        let mut next = first;
-        let mut prev: i64 = -1;
-        let mut ipk = 0usize;
-        let crows_std = SIFT_CGORD_ROWS;
-        let crows_fine = SIFT_CGORD_ROWS_FINE;
+        let (mut next, mut prev) = (first, -1i64);
+        let (mut ipk, crows_std, crows_fine) = (0usize, SIFT_CGORD_ROWS, SIFT_CGORD_ROWS_FINE);
         let seg_rows_lim = SIFT_CPOINT_SEG_ROWS as u32;
         let tid_maxoff = SIFT_CPOINT_TID_MAXOFF as u32;
         for i in 0..(nrecs as usize) {
@@ -269,7 +246,6 @@ pub(crate) unsafe fn seg_points_read_impl(
                         i - (hdr[2] as usize)
                     )));
                 }
-
                 let mut gl: GOrdLeafC = core::mem::zeroed();
                 gl.at = sec.off + at;
                 gl.bytes = sz;
@@ -294,7 +270,6 @@ pub(crate) unsafe fn seg_points_read_impl(
                     sbits: 0,
                 };
                 *pv.go.add(rec[0] as usize) = gl;
-
                 prev = i64::from(rec[0]);
                 next += sz;
                 continue;
@@ -355,10 +330,8 @@ pub(crate) unsafe fn seg_points_read_impl(
                         rec[0]
                     )));
                 }
-
                 *pv.pt.add(rec[0] as usize) =
                     build_point_leaf(sec.off + at, &rec, mode, false, true, true, pk);
-
                 prev = i64::from(rec[0]);
                 next += sz;
                 continue;
@@ -396,7 +369,6 @@ pub(crate) unsafe fn seg_points_read_impl(
                     rec[0]
                 )));
             }
-
             *pv.pt.add(rec[0] as usize) = build_point_leaf(
                 sec.off + at,
                 &rec,
@@ -406,7 +378,6 @@ pub(crate) unsafe fn seg_points_read_impl(
                 false,
                 core::mem::zeroed(),
             );
-
             prev = i64::from(rec[0]);
             next += sz;
         }
@@ -432,7 +403,6 @@ pub(crate) unsafe fn seg_points_read_impl(
                     err,
                 )
             })?;
-
             let p: *mut SegPtsC = host_alloc(cx, size_of::<SegPtsC>(), 8, false).cast();
             let pt_copy: *mut PointLeafC =
                 host_alloc(cx, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
@@ -457,42 +427,33 @@ pub(crate) unsafe fn seg_points_read_impl(
         Ok(pv.pt)
     }
 }
-
-/// # Safety
-/// `seg`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_seg_points_read(
     seg: *mut SiftColSegmentC,
     out: *mut *const PointLeafC,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-    let p = unsafe { seg_points_read_impl(seg)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
-    unsafe { *out = p };
-    Ok(())
+    unsafe {
+        let p = seg_points_read_impl(seg)?;
+        *out = p;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `seg`, `out` must be valid.
 pub unsafe fn sift_rs_cseg_point_bytes(
     seg: *mut SiftColSegmentC,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-    let _ = unsafe { seg_points_read_impl(seg)? };
-    // SAFETY: `seg` is valid and non-null per caller contract.
-    unsafe { *out = (*(*seg).priv_ptr).point_bytes };
-    Ok(())
+    unsafe {
+        let _ = seg_points_read_impl(seg)?;
+        *out = (*(*seg).priv_ptr).point_bytes;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `seg`, `out` must be valid.
 pub unsafe fn sift_rs_cseg_gorder_bytes(
     seg: *mut SiftColSegmentC,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-    let _ = unsafe { seg_points_read_impl(seg)? };
-    // SAFETY: `seg` is valid and non-null per caller contract.
-    unsafe { *out = (*(*seg).priv_ptr).gorder_bytes };
-    Ok(())
+    unsafe {
+        let _ = seg_points_read_impl(seg)?;
+        *out = (*(*seg).priv_ptr).gorder_bytes;
+        Ok(())
+    }
 }

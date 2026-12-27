@@ -1,12 +1,6 @@
-//! C-ABI FFI exports for horizontal/vertical bitpacked column filter SIMD kernels
-//! (`src/col/granule/cfilt/{simd_x86,simd_neon}.c`).
-
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 #[inline(always)]
 unsafe fn vblock_row_store(out: *mut u64, r: u32, rmask: u32) {
-    // SAFETY: caller guarantees `out` holds `(rows + 1) / 2` u64s.
     unsafe {
         let slot = out.add((r >> 1) as usize);
         if (r & 1) == 0 {
@@ -16,22 +10,20 @@ unsafe fn vblock_row_store(out: *mut u64, r: u32, rmask: u32) {
         }
     }
 }
-
 unsafe fn range_w8_sc(p: *const u8, n: u32, a: u8, span: u8, out: *mut u64) {
-    let nw = (n as usize).div_ceil(64);
-    for w in 0..nw {
-        let mut m = 0u64;
-        let cnt = 64usize.min((n as usize) - w * 64);
-        for j in 0..cnt {
-            // SAFETY: `w * 64 + j < n`.
-            let v = unsafe { *p.add(w * 64 + j) };
-            m |= u64::from(v.wrapping_sub(a) <= span) << j;
+    unsafe {
+        let nw = (n as usize).div_ceil(64);
+        for w in 0..nw {
+            let mut m = 0u64;
+            let cnt = 64usize.min((n as usize) - w * 64);
+            for j in 0..cnt {
+                let v = *p.add(w * 64 + j);
+                m |= u64::from(v.wrapping_sub(a) <= span) << j;
+            }
+            *out.add(w) = m;
         }
-        // SAFETY: `w < nw`.
-        unsafe { *out.add(w) = m };
     }
 }
-
 unsafe fn vblock_scan_sc(
     src: *const u8,
     w: u32,
@@ -42,7 +34,6 @@ unsafe fn vblock_scan_sc(
     lim: u64,
     out: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
         for r in 0..rows {
@@ -75,13 +66,10 @@ unsafe fn vblock_scan_sc(
         }
     }
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod x86 {
-    use core::arch::x86_64::*;
-
     use super::vblock_row_store;
-
+    use core::arch::x86_64::*;
     #[inline(always)]
     const fn hpack_guard_bytes(bits: u32) -> u32 {
         if bits == 32 {
@@ -92,7 +80,6 @@ mod x86 {
             7 * bits + ((6 * bits) >> 3) + 16
         }
     }
-
     struct HpackLoad {
         sh0: __m256i,
         vsh0: __m256i,
@@ -106,11 +93,9 @@ mod x86 {
         guard: u32,
         total: usize,
     }
-
     impl HpackLoad {
         #[inline(always)]
         unsafe fn init(bits: u32, n: u32) -> Self {
-            // SAFETY: called inside AVX2 target feature.
             unsafe {
                 let z = _mm256_setzero_si256();
                 let mut l = Self {
@@ -175,17 +160,14 @@ mod x86 {
                 l
             }
         }
-
         #[inline(always)]
         fn word_fits(&self, w: u32) -> bool {
             let off = (w as usize) * (self.bits as usize) * 8;
             off + 7 * (self.bits as usize) + (self.guard as usize) <= self.total
                 || (self.bits == 32 && off + 256 <= self.total)
         }
-
         #[inline(always)]
         unsafe fn load8(&self, packed: *const u8, w: u32, g: u32) -> __m256i {
-            // SAFETY: `word_fits(w)` guarantees all loads stay inside `packed[..total]`.
             unsafe {
                 let p = packed.add(
                     (w as usize) * (self.bits as usize) * 8 + (g as usize) * (self.bits as usize),
@@ -231,7 +213,6 @@ mod x86 {
             }
         }
     }
-
     #[inline(always)]
     unsafe fn vblock_load8_avx2(
         a: *const u8,
@@ -242,7 +223,6 @@ mod x86 {
         vrsh: __m128i,
         vmask: __m256i,
     ) -> __m256i {
-        // SAFETY: called inside AVX2 target feature; `a`/`b` hold 128-byte rows.
         unsafe {
             let mut x = _mm256_srl_epi32(_mm256_loadu_si256(a.add(g * 32).cast()), vsh);
             if cross {
@@ -252,7 +232,6 @@ mod x86 {
             _mm256_and_si256(x, vmask)
         }
     }
-
     #[inline(always)]
     unsafe fn vblock_load16_avx512(
         a: *const u8,
@@ -263,7 +242,6 @@ mod x86 {
         vrsh: __m128i,
         vmask: __m512i,
     ) -> __m512i {
-        // SAFETY: called inside AVX-512 target feature; `a`/`b` hold 128-byte rows.
         unsafe {
             let mut x = _mm512_srl_epi32(_mm512_loadu_si512(a.add(half * 64).cast()), vsh);
             if cross {
@@ -273,9 +251,6 @@ mod x86 {
             _mm512_and_si512(x, vmask)
         }
     }
-
-    /// # Safety
-    /// Caller ensures AVX2 is supported and `p[..n]` / `out[..ceil(n/64)]` are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     pub unsafe extern "C" fn sift_cf_range_w8_avx2(
@@ -285,7 +260,6 @@ mod x86 {
         span: u8,
         out: *mut u64,
     ) {
-        // SAFETY: AVX2 enabled; caller guarantees `p[..n]` and `out[..ceil(n/64)]`.
         unsafe {
             let va = _mm256_set1_epi8(a as i8);
             let vs = _mm256_set1_epi8(span as i8);
@@ -315,9 +289,6 @@ mod x86 {
             }
         }
     }
-
-    /// # Safety
-    /// Caller ensures AVX2 is supported and `packed` / `out` buffers cover `n` values.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     pub unsafe extern "C" fn sift_cf_range_hpack_avx2(
@@ -331,7 +302,6 @@ mod x86 {
         if !(1..=32).contains(&bits) {
             return 0;
         }
-        // SAFETY: AVX2 enabled; `l.word_fits(w)` prevents reading past `packed`.
         unsafe {
             let l = HpackLoad::init(bits, n);
             let va = _mm256_set1_epi32(a as i32);
@@ -352,9 +322,6 @@ mod x86 {
             w * 64
         }
     }
-
-    /// # Safety
-    /// Caller ensures AVX2 is supported and `packed`, `bm`, and `out` buffers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     pub unsafe extern "C" fn sift_cf_bitmap_hpack_avx2(
@@ -369,7 +336,6 @@ mod x86 {
             return 0;
         }
         let lim32 = lim.min(u64::from(u32::MAX)) as u32;
-        // SAFETY: AVX2 enabled; masked gather only reads within `bm[..=lim32]`.
         unsafe {
             let l = HpackLoad::init(bits, n);
             let vlim = _mm256_set1_epi32(lim32 as i32);
@@ -400,9 +366,6 @@ mod x86 {
             w * 64
         }
     }
-
-    /// # Safety
-    /// Caller ensures AVX2 is supported and `packed`, `vals[..nset]`, and `out` are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     pub unsafe extern "C" fn sift_cf_set_hpack_avx2(
@@ -416,7 +379,6 @@ mod x86 {
         if !(1..=32).contains(&bits) || nset == 0 || nset > 16 {
             return 0;
         }
-        // SAFETY: AVX2 enabled; `nset` in `1..=16`.
         unsafe {
             let mut vkeys = [_mm256_setzero_si256(); 16];
             for (k, slot) in vkeys.iter_mut().enumerate().take(nset as usize) {
@@ -441,7 +403,6 @@ mod x86 {
             w * 64
         }
     }
-
     #[inline(always)]
     unsafe fn vblock_row_params(
         src: *const u8,
@@ -450,7 +411,6 @@ mod x86 {
     ) -> (*const u8, *const u8, bool, __m128i, __m128i) {
         let bp = r * w;
         let sh = bp & 31;
-        // SAFETY: `a` and `b` lie within the vertical block buffer.
         unsafe {
             let a = src.add(((bp >> 5) as usize) * 128);
             (
@@ -462,12 +422,10 @@ mod x86 {
             )
         }
     }
-
     #[inline(always)]
     const fn width_mask32(w: u32) -> i32 {
         (if w >= 32 { u32::MAX } else { (1u32 << w) - 1 }) as i32
     }
-
     #[inline(always)]
     unsafe fn vblock_set_run<V: Copy>(
         src: *const u8,
@@ -480,7 +438,6 @@ mod x86 {
         set1: impl Fn(i32) -> V,
         mut row_mask: impl FnMut(*const u8, *const u8, bool, __m128i, __m128i, V, &[V]) -> u32,
     ) {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if nset == 0 || nset > 16 {
                 return;
@@ -498,7 +455,6 @@ mod x86 {
             }
         }
     }
-
     struct VbRow<V: Copy> {
         a: *const u8,
         b: *const u8,
@@ -514,7 +470,6 @@ mod x86 {
         vbm0: V,
         bm32: *const i32,
     }
-
     #[inline(always)]
     unsafe fn vblock_bitmap_run<V: Copy>(
         src: *const u8,
@@ -530,11 +485,9 @@ mod x86 {
         let lim32 = lim.min(u64::from(u32::MAX)) as u32;
         let bm32 = bm.cast::<i32>();
         let small = lim32 < 32;
-        // SAFETY: `bm32` holds at least 1 word when `small`.
         let vbm0 = if small { set1(unsafe { *bm32 }) } else { vzero };
         let (vmask, vlim, v31, v1) = (set1(width_mask32(w)), set1(lim32 as i32), set1(31), set1(1));
         for r in 0..rows {
-            // SAFETY: `r < rows`.
             let (a, b, cross, vsh, vrsh) = unsafe { vblock_row_params(src, w, r) };
             let ctx = VbRow {
                 a,
@@ -551,13 +504,9 @@ mod x86 {
                 vbm0,
                 bm32,
             };
-            // SAFETY: `r < rows`.
             unsafe { vblock_row_store(out, r, row_mask(&ctx)) };
         }
     }
-
-    /// # Safety
-    /// Caller ensures AVX2 is supported and vertical block pointers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     pub unsafe extern "C" fn sift_cf_vblock_set_avx2(
@@ -568,7 +517,6 @@ mod x86 {
         nset: u32,
         out: *mut u64,
     ) {
-        // SAFETY: AVX2 enabled.
         unsafe {
             vblock_set_run(
                 src,
@@ -594,9 +542,6 @@ mod x86 {
             );
         }
     }
-
-    /// # Safety
-    /// Caller ensures AVX2 is supported and vertical block pointers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx2(
@@ -607,7 +552,6 @@ mod x86 {
         lim: u64,
         out: *mut u64,
     ) {
-        // SAFETY: AVX2 enabled.
         unsafe {
             vblock_bitmap_run(
                 src,
@@ -646,9 +590,6 @@ mod x86 {
             );
         }
     }
-
-    /// # Safety
-    /// Caller ensures AVX-512 is supported and vertical block pointers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
     pub unsafe extern "C" fn sift_cf_vblock_set_avx512(
@@ -659,7 +600,6 @@ mod x86 {
         nset: u32,
         out: *mut u64,
     ) {
-        // SAFETY: AVX-512 enabled.
         unsafe {
             vblock_set_run(
                 src,
@@ -684,9 +624,6 @@ mod x86 {
             );
         }
     }
-
-    /// # Safety
-    /// Caller ensures AVX-512 is supported and vertical block pointers are valid.
     #[inline(never)]
     #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx512(
@@ -697,7 +634,6 @@ mod x86 {
         lim: u64,
         out: *mut u64,
     ) {
-        // SAFETY: AVX-512 enabled.
         unsafe {
             vblock_bitmap_run(
                 src,
@@ -744,15 +680,10 @@ mod x86 {
         }
     }
 }
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 mod x86_fallback {
-    use core::ptr;
-
     use super::{range_w8_sc, vblock_scan_sc};
-
-    /// # Safety
-    /// Caller guarantees valid `p[..n]` and `out[..ceil(n/64)]`.
+    use core::ptr;
     pub unsafe extern "C" fn sift_cf_range_w8_avx2(
         p: *const u8,
         n: u32,
@@ -760,10 +691,8 @@ mod x86_fallback {
         span: u8,
         out: *mut u64,
     ) {
-        // SAFETY: forwards validated pointers.
         unsafe { range_w8_sc(p, n, a, span, out) };
     }
-
     pub extern "C" fn sift_cf_range_hpack_avx2(
         _packed: *const u8,
         _bits: u32,
@@ -774,7 +703,6 @@ mod x86_fallback {
     ) -> u32 {
         0
     }
-
     pub extern "C" fn sift_cf_bitmap_hpack_avx2(
         _packed: *const u8,
         _bits: u32,
@@ -785,7 +713,6 @@ mod x86_fallback {
     ) -> u32 {
         0
     }
-
     pub extern "C" fn sift_cf_set_hpack_avx2(
         _packed: *const u8,
         _bits: u32,
@@ -796,9 +723,6 @@ mod x86_fallback {
     ) -> u32 {
         0
     }
-
-    /// # Safety
-    /// Caller guarantees valid vertical block pointers.
     pub unsafe extern "C" fn sift_cf_vblock_set_avx2(
         src: *const u8,
         w: u32,
@@ -807,12 +731,8 @@ mod x86_fallback {
         nset: u32,
         out: *mut u64,
     ) {
-        // SAFETY: forwards validated pointers.
         unsafe { vblock_scan_sc(src, w, rows, vals, nset, ptr::null(), 0, out) };
     }
-
-    /// # Safety
-    /// Caller guarantees valid vertical block pointers.
     pub unsafe extern "C" fn sift_cf_vblock_set_avx512(
         src: *const u8,
         w: u32,
@@ -821,12 +741,8 @@ mod x86_fallback {
         nset: u32,
         out: *mut u64,
     ) {
-        // SAFETY: forwards validated pointers.
         unsafe { vblock_scan_sc(src, w, rows, vals, nset, ptr::null(), 0, out) };
     }
-
-    /// # Safety
-    /// Caller guarantees valid vertical block pointers.
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx2(
         src: *const u8,
         w: u32,
@@ -835,12 +751,8 @@ mod x86_fallback {
         lim: u64,
         out: *mut u64,
     ) {
-        // SAFETY: forwards validated pointers.
         unsafe { vblock_scan_sc(src, w, rows, ptr::null(), 0, bm, lim, out) };
     }
-
-    /// # Safety
-    /// Caller guarantees valid vertical block pointers.
     pub unsafe extern "C" fn sift_cf_vblock_bitmap_avx512(
         src: *const u8,
         w: u32,
@@ -849,27 +761,21 @@ mod x86_fallback {
         lim: u64,
         out: *mut u64,
     ) {
-        // SAFETY: forwards validated pointers.
         unsafe { vblock_scan_sc(src, w, rows, ptr::null(), 0, bm, lim, out) };
     }
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use x86::{
     sift_cf_bitmap_hpack_avx2, sift_cf_range_hpack_avx2, sift_cf_range_w8_avx2,
     sift_cf_set_hpack_avx2, sift_cf_vblock_bitmap_avx2, sift_cf_vblock_bitmap_avx512,
     sift_cf_vblock_set_avx2, sift_cf_vblock_set_avx512,
 };
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 pub use x86_fallback::{
     sift_cf_bitmap_hpack_avx2, sift_cf_range_hpack_avx2, sift_cf_range_w8_avx2,
     sift_cf_set_hpack_avx2, sift_cf_vblock_bitmap_avx2, sift_cf_vblock_bitmap_avx512,
     sift_cf_vblock_set_avx2, sift_cf_vblock_set_avx512,
 };
-
-/// # Safety
-/// Caller guarantees valid `p[..n]` and `out[..ceil(n/64)]`.
 pub unsafe extern "C" fn sift_cf_range_w8_neon(
     p: *const u8,
     n: u32,
@@ -877,10 +783,8 @@ pub unsafe extern "C" fn sift_cf_range_w8_neon(
     span: u8,
     out: *mut u64,
 ) {
-    // SAFETY: forwards validated pointers.
     unsafe { range_w8_sc(p, n, a, span, out) };
 }
-
 pub extern "C" fn sift_cf_range_hpack_neon(
     _packed: *const u8,
     _bits: u32,
@@ -891,7 +795,6 @@ pub extern "C" fn sift_cf_range_hpack_neon(
 ) -> u32 {
     0
 }
-
 pub extern "C" fn sift_cf_bitmap_hpack_neon(
     _packed: *const u8,
     _bits: u32,
@@ -902,7 +805,6 @@ pub extern "C" fn sift_cf_bitmap_hpack_neon(
 ) -> u32 {
     0
 }
-
 pub extern "C" fn sift_cf_set_hpack_neon(
     _packed: *const u8,
     _bits: u32,
@@ -913,9 +815,6 @@ pub extern "C" fn sift_cf_set_hpack_neon(
 ) -> u32 {
     0
 }
-
-/// # Safety
-/// Caller guarantees valid vertical block pointers.
 pub unsafe extern "C" fn sift_cf_vblock_set_neon(
     src: *const u8,
     w: u32,
@@ -924,12 +823,8 @@ pub unsafe extern "C" fn sift_cf_vblock_set_neon(
     nset: u32,
     out: *mut u64,
 ) {
-    // SAFETY: forwards validated pointers.
     unsafe { vblock_scan_sc(src, w, rows, vals, nset, ptr::null(), 0, out) };
 }
-
-/// # Safety
-/// Caller guarantees valid vertical block pointers.
 pub unsafe extern "C" fn sift_cf_vblock_bitmap_neon(
     src: *const u8,
     w: u32,
@@ -938,6 +833,5 @@ pub unsafe extern "C" fn sift_cf_vblock_bitmap_neon(
     lim: u64,
     out: *mut u64,
 ) {
-    // SAFETY: forwards validated pointers.
     unsafe { vblock_scan_sc(src, w, rows, ptr::null(), 0, bm, lim, out) };
 }

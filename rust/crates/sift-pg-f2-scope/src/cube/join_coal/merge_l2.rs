@@ -1,5 +1,4 @@
 use super::*;
-
 unsafe fn merge_kept_src(
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
@@ -9,7 +8,6 @@ unsafe fn merge_kept_src(
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut st = scube_merge_inner(all, sr.kept_cube, ptr::null(), err);
         if st.is_ok() && !months.is_null() && !sr.kept_months.is_null() {
@@ -24,7 +22,6 @@ unsafe fn merge_kept_src(
         st
     }
 }
-
 unsafe fn dayblocks_unpack_sec(
     sec: &SiftScopeSectionC,
     entries_off: u64,
@@ -33,7 +30,6 @@ unsafe fn dayblocks_unpack_sec(
     dst: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lo = match crate::f2::cube::lower_bound_u32(cnt, |mid| {
             let e: SiftScopeDayBlockEntryC =
@@ -80,18 +76,12 @@ unsafe fn dayblocks_unpack_sec(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_dayblocks_unpack_key`.
-///
-/// # Safety
-/// `m` and `dst` must be valid.
 pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     dst: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         if mr.dayblocks.len < 16 {
@@ -124,13 +114,11 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
         dayblocks_unpack_sec(&mr.dayblocks, off, f[0], key_ord, dst, err)
     }
 }
-
 unsafe fn excl_ensure(
     dstp: *mut *mut SiftKeyExclC,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !(*dstp).is_null() {
             return SiftStatus::Ok;
@@ -139,11 +127,6 @@ unsafe fn excl_ensure(
         crate::f2::cube::ensure_key_excl(dstp, shape, err)
     }
 }
-
-/// FFI entrypoint for `sift_scope_excl_merge_key`.
-///
-/// # Safety
-/// `m` and `dstp` must be valid.
 pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
     m: *const SiftScopeMetaC,
     key_ord: u32,
@@ -151,7 +134,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
     dstp: *mut *mut SiftKeyExclC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         let ft_sz = size_of::<SiftScopeExclFooterC>() as u64;
@@ -172,10 +154,8 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
             return SiftStatus::Ok;
         }
         let ek_sz = size_of::<SiftScopeExclKeyC>() as u64;
-        let mut lo = 0u32;
-        let mut hi = ft.nkeys;
-        let mut ek = SiftScopeExclKeyC::default();
-        let mut found = false;
+        let (mut lo, mut hi) = (0u32, ft.nkeys);
+        let (mut ek, mut found) = (SiftScopeExclKeyC::default(), false);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             crate::try_status!(sift_f2a_bytes_read(
@@ -220,7 +200,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
         let st = scube_merge_inner(&mut dst.all, &c, ptr::null(), err);
         sift_scube_free(&mut c);
         crate::try_status!(st);
-
         let mc_sz = size_of::<SiftScopeExclMonthCellC>() as u64;
         for i in 0..u32::from(ek.nmonths) {
             let mc: SiftScopeExclMonthCellC = match crate::f2::cube::read_pod(
@@ -263,31 +242,26 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
         SiftStatus::Ok
     }
 }
-
 unsafe fn merge_excl_into(
     dst: *mut *mut SiftKeyExclC,
     src: &SiftKeyExclC,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: ensures `*dst` exists.
-    crate::try_status!(unsafe { excl_ensure(dst, shape, err) });
-    // SAFETY: `*dst` is non-null.
-    let d = unsafe { &mut **dst };
-    // SAFETY: merges all, months, days.
-    crate::try_status!(unsafe { scube_merge_inner(&mut d.all, &src.all, ptr::null(), err) });
-    // SAFETY: merges months.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_smonth_merge(&mut d.months, shape, &src.months, ptr::null(), err)
-    });
-    // SAFETY: merges days.
-    unsafe { sift_rs_f2a_sday_merge(&mut d.days, shape, &src.days, ptr::null(), err) }
+    unsafe {
+        crate::try_status!(excl_ensure(dst, shape, err));
+        let d = &mut **dst;
+        crate::try_status!(scube_merge_inner(&mut d.all, &src.all, ptr::null(), err));
+        crate::try_status!(sift_rs_f2a_smonth_merge(
+            &mut d.months,
+            shape,
+            &src.months,
+            ptr::null(),
+            err
+        ));
+        sift_rs_f2a_sday_merge(&mut d.days, shape, &src.days, ptr::null(), err)
+    }
 }
-
-/// FFI entrypoint for `sift_join_merge_l2_sources`.
-///
-/// # Safety
-/// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
@@ -299,13 +273,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
     excl: *mut *mut SiftKeyExclC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_join_coal(4);
-        let mut shape = SiftScopeShapeC::default();
-        let mut flags = 0u32;
+        let (mut shape, mut flags) = (SiftScopeShapeC::default(), 0u32);
         sift_f2a_spec_join_info(spec, &mut shape, &mut flags);
-
         for s in 0..(nsrc as usize) {
             let sr = &*src.add(s);
             if sr.root.is_null() {
@@ -346,11 +317,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                         "scope join L2 merge: damaged native v3 partition cubes",
                     );
                 }
-                let mut ka = ptr::null_mut();
-                let mut km = ptr::null_mut();
-                let mut kd = ptr::null_mut();
-                let mut ke = ptr::null_mut();
-                let mut vok = false;
+                let (mut ka, mut km) = (ptr::null_mut(), ptr::null_mut());
+                let (mut kd, mut ke, mut vok) = (ptr::null_mut(), ptr::null_mut(), false);
                 crate::try_status!(sift_rs_f2a_v3_load_cold(
                     m,
                     sr.root,
@@ -374,18 +342,14 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                 }
                 if !ka.is_null() {
                     let st = scube_merge_inner(all, ka, ptr::null(), err);
-
                     sift_scube_free(ka);
                     pfree(ka);
-
                     crate::try_status!(st);
                 }
                 if !km.is_null() {
                     let st = sift_rs_f2a_smonth_merge(months, shape, km, ptr::null(), err);
-
                     sift_smonth_free(km);
                     pfree(km);
-
                     crate::try_status!(st);
                 }
                 if !kd.is_null() {
@@ -393,10 +357,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                     if !days.is_null() {
                         dst_st = sift_rs_f2a_sday_merge(days, shape, kd, ptr::null(), err);
                     }
-
                     sift_sday_free(kd);
                     pfree(kd);
-
                     crate::try_status!(dst_st);
                 }
                 if !ke.is_null() {
@@ -404,17 +366,14 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                     if (flags & SIFT_SMETA_DUAL_EXCL) != 0 && !excl.is_null() {
                         est = merge_excl_into(excl, &*ke, shape, err);
                     }
-
                     sift_scube_free(&mut (*ke).all);
                     sift_smonth_free(&mut (*ke).months);
                     sift_sday_free(&mut (*ke).days);
                     pfree(ke);
-
                     crate::try_status!(est);
                 }
                 continue;
             }
-
             let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
             let mut ok = false;
             crate::try_status!(sift_f2a_scope_key_cube(
@@ -435,7 +394,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
             let st = scube_merge_inner(all, c.as_ptr(), ptr::null(), err);
             sift_scube_free(c.as_mut_ptr());
             crate::try_status!(st);
-
             if rr.nmonths > 0 {
                 let dir_off = sift_f2a_l2_month_dir_off(sr.root);
                 let cbase = if (rr.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 {
@@ -485,7 +443,6 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                     crate::try_status!(st);
                 }
             }
-
             let ord = if sr.root_ord != u32::MAX {
                 sr.root_ord
             } else {

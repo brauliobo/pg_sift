@@ -1,25 +1,13 @@
-//! calls inside `host_try_copy` (`SIFT_HOST_TRY`).
-
+use crate::scope::store::cfg::structs::{CF2Store, CGranuleView, CPartDict, CPreaggCubesPrefix};
+use crate::scope::store::map_cells::{CSiftGranuleDict, CSiftStrCell};
+use crate::scope::store::pg::host_try_copy;
+use crate::scope::store::slot_abi::{CChainStamp, CTimeStride};
+use crate::scope::store::structs::{CScopeDv, CScopeDvGran};
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CGranuleView;
-use crate::scope::store::cfg::structs::CPartDict;
-use crate::scope::store::cfg::structs::CPreaggCubesPrefix;
-use crate::scope::store::map_cells::CSiftGranuleDict;
-use crate::scope::store::map_cells::CSiftStrCell;
-use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::slot_abi::CChainStamp;
-use crate::scope::store::slot_abi::CTimeStride;
-use crate::scope::store::structs::CScopeDv;
-use crate::scope::store::structs::CScopeDvGran;
-
 pub(crate) unsafe fn sift_pg_w5a_part_read_ranges<R>(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -279,7 +267,6 @@ pub(crate) unsafe fn sift_pg_mem_read_strs(
     if at.is_null() {
         return unsafe { sift_pg_granule_strs(v.cast(), leaf, cells, err) };
     }
-
     unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_granule_point_strs(
             i64::from(leaf),
@@ -568,9 +555,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_read<P, G>(
         })
     }
 }
-
 /* ---- DV / Pending Deletes / L0 / KeyStore / KeyMap / CDict / Par ---- */
-
 pub(crate) unsafe fn sift_pg_w5a_dv_read_stream(
     rel: *mut HostRel,
     d: *const CSiftPartDesc,

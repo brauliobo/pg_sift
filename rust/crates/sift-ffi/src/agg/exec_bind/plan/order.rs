@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanOrderHooks;
-
 pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
     #[cfg(feature = "host-pg")]
     sift_bsort_bytes_cmp: crate::agg::plan::order::bsort::sift_bsort_bytes_cmp,

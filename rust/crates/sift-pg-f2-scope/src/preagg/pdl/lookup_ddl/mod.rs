@@ -1,30 +1,20 @@
-//! Pure-Rust port of `src/host_pg/f2_lookup_pg_ddl.c`:
-//! list_lookup option parsing, SQL WHERE scanner, CoalesceExpr simplification,
-//! predicate safety walkers, journal discovery, and catalog resolution.
-
+use crate::f2::preagg::api::abi::{CColSchema, CListLookupSource};
+use crate::preagg::pdl::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use std::ffi::CString;
-
 use sift_host::SiftError;
-
-use crate::f2::preagg::api::abi::{CColSchema, CListLookupSource};
-use crate::preagg::pdl::*;
-
+use std::ffi::CString;
 mod predicate;
 mod resolve;
 pub use crate::preagg::pdl::lookup_ddl::predicate::*;
 pub use crate::preagg::pdl::lookup_ddl::resolve::*;
-
 pub(super) use crate::shared::CListLookupDecl;
 const _: () = assert!(size_of::<CListLookupDecl>() == 136);
 const _: () = assert!(core::mem::offset_of!(CListLookupDecl, where_sql) == 120);
 const _: () = assert!(core::mem::offset_of!(CListLookupDecl, bypass) == 128);
-
 pub(super) use crate::shared::CSchemaLeafMeta;
 const _: () = assert!(size_of::<CSchemaLeafMeta>() == 24);
-
 pub(crate) fn list_lookup_option_ptr(index: *const c_void) -> *const c_char {
     if rel_am(index) == sift_pdl_preagg_am() {
         let opts = rel_options(index).cast::<CPdlPreaggIndexOptions>();
@@ -33,14 +23,12 @@ pub(crate) fn list_lookup_option_ptr(index: *const c_void) -> *const c_char {
         }
         return opt_str_at(opts.cast(), unsafe { (*opts).list_lookup });
     }
-
     let Ok(isc) = sift_pdl_pg_col_is_index(index.cast_mut()) else {
         return ptr::null();
     };
     if isc == 0 {
         return ptr::null();
     }
-
     let Ok(co) = sift_pdl_pg_col_options(index.cast_mut()) else {
         return ptr::null();
     };
@@ -48,12 +36,9 @@ pub(crate) fn list_lookup_option_ptr(index: *const c_void) -> *const c_char {
         return ptr::null();
     }
     let opts = co as *const c_void;
-    // `SiftColOptions.list_lookup` offset: check via `sift_list_lookup_option` — wait: let's read offset safely via C if needed,
-    // actually let's check `SiftColOptions` offset! We'll probe it or read via leaf_b_query.
     let off = sift_pdl_list_lookup(opts);
     opt_str_at(opts, off)
 }
-
 pub(super) fn syntax_error(expected: &str) -> Result<(), SiftError> {
     ereport_err(
         PDL_ERR_SYNTAX,
@@ -62,25 +47,19 @@ pub(super) fn syntax_error(expected: &str) -> Result<(), SiftError> {
         None,
     )
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_is_bypass_suffix(p: *const c_char) -> bool {
     let mut ok = false;
     pg_call(|| unsafe { crate::host::sift_rs_lookup_is_bypass_suffix(p, &mut ok) });
     ok
 }
-
 pub(crate) fn list_lookup_parse_rs(
     p: *const c_char,
     unnest: *const c_char,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let d = palloc_pg(size_of::<CListLookupDecl>(), true)?.cast::<CListLookupDecl>();
-        let mut where_tail = ptr::null_mut();
-        let mut expected = ptr::null();
-        let mut rc = 0i32;
-
+        let (mut where_tail, mut expected, mut rc) = (ptr::null_mut(), ptr::null(), 0i32);
         crate::host::sift_rs_lookup_decl_parse(
             p,
             unnest,
@@ -106,7 +85,6 @@ pub(crate) fn list_lookup_parse_rs(
                 while matches!(*q, b' ' | b'\t' | b'\n' | b'\r' | 0x0c | 0x0b) {
                     q = q.add(1);
                 }
-
                 q
             };
             wp = skip_ws(wp);
@@ -141,7 +119,6 @@ pub(crate) fn list_lookup_parse_rs(
         Ok(d.cast())
     }
 }
-
 pub(crate) fn list_lookup_source_rs(
     index: *mut sift_abi::HostRel,
 ) -> Result<CListLookupSource, SiftError> {
@@ -159,7 +136,6 @@ pub(crate) fn list_lookup_source_rs(
         decl,
     })
 }
-
 pub(crate) fn walk_unsafe_predicate(node: *mut c_void, _arg: *mut c_void) -> bool {
     if node.is_null() {
         return false;
@@ -173,46 +149,43 @@ pub(crate) fn walk_unsafe_predicate(node: *mut c_void, _arg: *mut c_void) -> boo
     if tag == 3 || tag == 4 {
         return true;
     }
-
     sift_pdl_pg_expression_tree_walker(0, node, core::ptr::null_mut())
         .map(|a| a != 0)
         .unwrap_or(true)
 }
-
 pub(crate) fn walk_where_value_atts(node: *mut c_void, arg: *mut c_void) -> bool {
-    if node.is_null() {
-        return false;
-    }
-    let tag = sift_pdl_node_tag(node);
-    if tag == 6 {
-        let mut o = [0u64; 3];
-        sift_pdl_null_test(node, o.as_mut_ptr().cast());
-        let mut inner = o[0] as *mut c_void;
-        while !inner.is_null() && sift_pdl_node_tag(inner) == 5 {
-            inner = sift_pdl_relabel(inner);
-        }
-        if o[1] == 0 && !inner.is_null() && sift_pdl_node_tag(inner) == 1 {
+    unsafe {
+        if node.is_null() {
             return false;
         }
-    }
-    if tag == 1 {
-        let mut o = [0u64; 4];
-        sift_pdl_var(node, o.as_mut_ptr().cast());
-
-        if sift_pdl_pg_get_typlen(o[3]).is_ok_and(|len| len as i64 == -1) {
-            let atts_p = arg.cast::<*mut sift_abi::PgBitmapset>();
-            if let Ok(nb) = bms_add_pg(unsafe { *atts_p }, o[2] as i32) {
-                unsafe { *atts_p = nb };
+        let tag = sift_pdl_node_tag(node);
+        if tag == 6 {
+            let mut o = [0u64; 3];
+            sift_pdl_null_test(node, o.as_mut_ptr().cast());
+            let mut inner = o[0] as *mut c_void;
+            while !inner.is_null() && sift_pdl_node_tag(inner) == 5 {
+                inner = sift_pdl_relabel(inner);
+            }
+            if o[1] == 0 && !inner.is_null() && sift_pdl_node_tag(inner) == 1 {
+                return false;
             }
         }
-        return false;
+        if tag == 1 {
+            let mut o = [0u64; 4];
+            sift_pdl_var(node, o.as_mut_ptr().cast());
+            if sift_pdl_pg_get_typlen(o[3]).is_ok_and(|len| len as i64 == -1) {
+                let atts_p = arg.cast::<*mut sift_abi::PgBitmapset>();
+                if let Ok(nb) = bms_add_pg(*atts_p, o[2] as i32) {
+                    *atts_p = nb;
+                }
+            }
+            return false;
+        }
+        sift_pdl_pg_expression_tree_walker(1, node, arg)
+            .map(|a| a != 0)
+            .unwrap_or(false)
     }
-
-    sift_pdl_pg_expression_tree_walker(1, node, arg)
-        .map(|a| a != 0)
-        .unwrap_or(false)
 }
-
 pub(crate) fn walk_unverified_const_call(node: *mut c_void, _arg: *mut c_void) -> bool {
     if node.is_null() {
         return false;
@@ -232,12 +205,10 @@ pub(crate) fn walk_unverified_const_call(node: *mut c_void, _arg: *mut c_void) -
             return true;
         }
     }
-
     sift_pdl_pg_expression_tree_walker(2, node, core::ptr::null_mut())
         .map(|a| a != 0)
         .unwrap_or(false)
 }
-
 pub(crate) fn mut_simplify_notnull_coalesce(node: *mut c_void, lookup: *mut c_void) -> *mut c_void {
     if node.is_null() {
         return ptr::null_mut();
@@ -287,7 +258,6 @@ pub(crate) fn mut_simplify_notnull_coalesce(node: *mut c_void, lookup: *mut c_vo
         Ok(a)
     })
 }
-
 #[repr(C)]
 pub(crate) struct OwnerPredSubCtx {
     kind: i32,
@@ -296,7 +266,6 @@ pub(crate) struct OwnerPredSubCtx {
     text: *const c_char,
     qual: *mut c_void,
 }
-
 pub(crate) fn subxact_owner_predicate(arg: *mut OwnerPredSubCtx) {
     pg_call(|| {
         let p = unsafe { &mut *arg };
@@ -305,7 +274,6 @@ pub(crate) fn subxact_owner_predicate(arg: *mut OwnerPredSubCtx) {
         Ok(())
     });
 }
-
 pub(crate) fn list_lookup_prepare_error_rs(code: i32) -> bool {
     let cat = code & 0x0FFF;
     cat == PDL_ERR_CAT_SYNTAX
@@ -315,7 +283,6 @@ pub(crate) fn list_lookup_prepare_error_rs(code: i32) -> bool {
         || cat == PDL_ERR_CAT_CATALOG
         || code == PDL_ERR_RAISE_EXC
 }
-
 pub(crate) fn list_lookup_predicate_rs(
     index: *mut sift_abi::HostRel,
     lookup: *mut c_void,
@@ -352,7 +319,6 @@ pub(crate) fn list_lookup_predicate_rs(
     sift_pdl_pg_free_error_data(e)?;
     Ok(false)
 }
-
 pub(super) fn journal_index_rs(idx: *mut sift_abi::HostRel, heap: u32) -> Result<bool, SiftError> {
     if rel_indrelid(idx.cast()) != heap || (rel_indflags(idx.cast()) & 1) == 0 {
         return Ok(false);
@@ -369,7 +335,6 @@ pub(super) fn journal_index_rs(idx: *mut sift_abi::HostRel, heap: u32) -> Result
     if ok19 == 0 {
         return Ok(false);
     }
-
     let mj = sift_pdl_pg_meta_resolve_major(idx.cast())?;
     if mj as u16 != PDL_FMT2_MAJOR {
         return Ok(false);
@@ -377,7 +342,6 @@ pub(super) fn journal_index_rs(idx: *mut sift_abi::HostRel, heap: u32) -> Result
     let pr = sift_pdl_pg_relation_get_index_predicate(idx.cast())?;
     Ok(pr.is_null())
 }
-
 pub(crate) fn list_lookup_journal_rs(
     idx: *mut sift_abi::HostRel,
     heap: u32,
@@ -388,7 +352,6 @@ pub(crate) fn list_lookup_journal_rs(
     let jo = sift_pdl_pg_jrnl_on(idx.cast())?;
     Ok(jo != 0)
 }
-
 pub(crate) fn list_lookup_open_index_rs(
     oid: u32,
     ddl: bool,

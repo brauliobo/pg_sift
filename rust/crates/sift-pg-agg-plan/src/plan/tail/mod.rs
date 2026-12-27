@@ -1,5 +1,3 @@
-//! `agg/plan/tail` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod key_push;
 #[cfg(feature = "host-pg")]

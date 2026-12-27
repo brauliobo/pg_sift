@@ -1,5 +1,3 @@
-//! Stored, rollup-filled and distinct-set reads of a preaggregate part.
-
 use super::cells::{borrow_cell_span, span_unref, unpack_cells_into};
 use super::{
     PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, empty_preagg_gran, ensure_granule_dir_impl,
@@ -25,7 +23,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_host::SiftError;
-
 pub(super) fn gran_read_stored(
     rel: *mut sift_abi::HostRel,
     pp: &CPreaggPart,
@@ -35,7 +32,6 @@ pub(super) fn gran_read_stored(
     spec: *const c_void,
     out: &mut CPreaggGran,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let layout = pp.wire_layout;
         let byte_dir = is_byte_dir(layout);
@@ -82,9 +78,7 @@ pub(super) fn gran_read_stored(
                 let mut peek = [0u8; 2048];
                 let plen = (wlen as usize).min(peek.len());
                 preagg_read_bytes(rel, pp, from, plen as u64, peek.as_mut_ptr())?;
-                let mut need = 0u32;
-                let mut pruned = false;
-                let mut exceeded = false;
+                let (mut need, mut pruned, mut exceeded) = (0u32, false, false);
                 let ok = sift_preagg_soa_try_skip(
                     cd,
                     peek.as_ptr(),
@@ -184,14 +178,12 @@ pub(super) fn gran_read_stored(
                     false,
                 )?
                 .cast::<CPreaggSpan>();
-
                 raw.write(CPreaggSpan {
                     refs: 1,
                     _pad: 0,
                     cap: PREAGG_SPAN_BYTES,
                     owned: ptr::null_mut(),
                 });
-
                 r.span = raw;
             }
             for j in (g + 2)..=pp.hdr.ngranules {
@@ -235,7 +227,6 @@ pub(super) fn gran_read_stored(
         Ok(())
     }
 }
-
 pub(super) fn gran_read_filled(
     rel: *mut sift_abi::HostRel,
     pp: &CPreaggPart,
@@ -245,7 +236,6 @@ pub(super) fn gran_read_filled(
     spec: *const c_void,
     out: &mut CPreaggGran,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         f2c_phase_visit(F2C_PV_READ_FILLED);
         let cd = &pp.cube[cube as usize];
@@ -260,8 +250,7 @@ pub(super) fn gran_read_filled(
         gran_read_stored(rel, pp, 0, g, false, ptr::null(), &mut full)?;
         let rspec = spec.cast::<SiftPreaggReadSpec>().as_ref();
         if let Some(sw) = rspec.map(|s| s.slice_wlen).filter(|p| !p.is_null()) {
-            let mut wl1 = 0u64;
-            let mut wl0 = 0u64;
+            let (mut wl1, mut wl0) = (0u64, 0u64);
             if g < pp.hdr.ngranules {
                 {
                     let r1 = &mut *pp.read.add(cube as usize);
@@ -300,10 +289,8 @@ pub(super) fn gran_read_filled(
             stored.ncells,
             cells,
         );
-
         sift_host_free(full.cells);
         sift_host_free(stored.cells);
-
         if merged == u32::MAX {
             return Err(corrupt("the cells of a granule of a rollup"));
         }
@@ -313,7 +300,6 @@ pub(super) fn gran_read_filled(
         Ok(())
     }
 }
-
 pub(super) fn dist_span_read_impl(
     rel: *mut sift_abi::HostRel,
     pp: &CPreaggPart,

@@ -1,20 +1,15 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use crate::plan::host::inlines::{read_fields, set_pointers};
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{p2u, u2p};
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, struct_size,
 };
 use crate::plan::host::fields::*;
-
+use crate::plan::host::inlines::{read_fields, set_pointers};
+use crate::plan::host::{invoke, pg};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftWinFrameSpec {
@@ -23,7 +18,6 @@ pub struct SiftWinFrameSpec {
     frame_start: i32,
     frame_end: i32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftScopeMembers {
@@ -31,30 +25,19 @@ pub struct SiftScopeMembers {
     member: *mut u64,
     nkeys: *mut u32,
 }
-
-use crate::hooks::sift_store_ops_require;
-use crate::hooks::zone_cover;
-use crate::hooks::zone_offset_at;
+use crate::hooks::{
+    sift_agg_scaled_numeric_export as sift_agg_scaled_numeric, sift_store_ops_require,
+    sift_window_step, zone_cover, zone_offset_at,
+};
 use crate::plan::node::datum::sift_agg_numeric_from_words;
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::s1::exports::sift_agg_clause_make;
 use crate::plan::star::host::key_filters::sift_agg_star_set_key_filters;
 use crate::plan::star::run_exports::sift_agg_star_attr_pushes;
-
-use crate::hooks::sift_agg_scaled_numeric_export as sift_agg_scaled_numeric;
-use crate::hooks::sift_window_step;
-use sift_pg_agg_abi::externs::DirectFunctionCall1Coll;
-use sift_pg_agg_abi::externs::ExecIndexEvalRuntimeKeys;
-use sift_pg_agg_abi::externs::GetActiveSnapshot;
-use sift_pg_agg_abi::externs::cstring_to_text_with_len;
-use sift_pg_agg_abi::externs::index_close;
-use sift_pg_agg_abi::externs::index_open;
-use sift_pg_agg_abi::externs::numeric_int8;
-use sift_pg_agg_abi::externs::pnstrdup;
-use sift_pg_agg_abi::externs::pstrdup;
-use sift_pg_agg_abi::externs::table_close;
-use sift_pg_agg_abi::externs::table_open;
-
+use sift_pg_agg_abi::externs::{
+    DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, GetActiveSnapshot, cstring_to_text_with_len,
+    index_close, index_open, numeric_int8, pnstrdup, pstrdup, table_close, table_open,
+};
 unsafe extern "C" {
     pub fn ScanKeyEntryInitialize(
         sk: *mut c_void,
@@ -93,7 +76,6 @@ unsafe extern "C" {
     pub fn float8_numeric(fc: *mut c_void) -> u64;
     pub fn numeric_out(fc: *mut c_void) -> u64;
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggJsonValue {
@@ -101,7 +83,6 @@ pub struct SiftAggJsonValue {
     tlen: u32,
     value: u64,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftNumAvg {
@@ -110,7 +91,6 @@ pub struct SiftNumAvg {
     mag: [u64; 2],
     scale: i32,
 }
-
 #[inline]
 pub fn text_in_fn(ty: u32) -> *mut c_void {
     match ty {
@@ -122,7 +102,6 @@ pub fn text_in_fn(ty: u32) -> *mut c_void {
         _ => boolin as *mut c_void,
     }
 }
-
 pub fn jb_exc_text(pl: *mut c_void, ln: u64) -> Result<*mut c_void, SiftError> {
     let scalar = pg::json_scalar(pl, ln, true)?;
     if !scalar.scalar {
@@ -153,7 +132,6 @@ pub fn jb_exc_text(pl: *mut c_void, ln: u64) -> Result<*mut c_void, SiftError> {
         _ => Ok(ptr::null_mut()),
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftStarPush {
@@ -167,7 +145,6 @@ pub struct SiftStarPush {
     ranges: *mut c_void,
     empty: bool,
 }
-
 #[inline]
 pub fn int_key_datum(ty: u32, v: i64) -> u64 {
     match ty {
@@ -177,7 +154,6 @@ pub fn int_key_datum(ty: u32, v: i64) -> u64 {
         _ => v as u64,
     }
 }
-
 #[derive(Debug)]
 pub struct BatchSelection {
     pub data: *mut c_void,
@@ -204,7 +180,6 @@ pub fn prepare_batch(
     let nraw = fd_get(selection, FD_SIFTBATCHSEL_N_RAW);
     let bmask = fd_addr(selection, FD_SIFTBATCHSEL_MASK).cast::<u64>();
     let hd = header;
-    // Zero SiftBatchSel header (n_raw + mask + flags)
     fd_set_batch(
         hd,
         [
@@ -259,7 +234,6 @@ pub fn prepare_batch(
     } else {
         ptr::null_mut()
     };
-
     Ok(BatchSelection {
         data: u2p(vdata),
         valid: if av != 0 { ptr::null_mut() } else { u2p(vval) },
@@ -277,7 +251,6 @@ pub fn extract_json(
     flags: u64,
     length: u64,
 ) -> Result<u64, SiftError> {
-    // SAGG_C_F64=3, SAGG_C_TEXT=5; SAGG_JX_NULL=0, SAGG_JX_VALUE=1, SAGG_JX_RAISES=2
     let ty = type_id as u32;
     let cls = (flags & 0xFF) as u32;
     let jc = (flags >> 8) != 0;
@@ -350,7 +323,6 @@ pub fn extract_json(
             out.value = parsed.value;
         }
     }
-
     Ok(res)
 }
 pub fn check_json_cast(
@@ -388,7 +360,6 @@ pub fn check_json_cast(
     }
     let _ = pg::switch(old);
     let _ = DirectInputFunctionCallSafe as *const c_void;
-
     Ok(())
 }
 pub fn check_numeric_cast(type_id: u64, value: f64) -> Result<(), SiftError> {
@@ -406,7 +377,6 @@ pub fn check_numeric_cast(type_id: u64, value: f64) -> Result<(), SiftError> {
         _ => numeric_int8 as *mut c_void,
     };
     invoke::call!(DirectFunctionCall1Coll, u64_ptr_u32_u64, p2u(f), 0, num)?;
-
     Ok(())
 }
 pub fn make_clause(
@@ -437,93 +407,93 @@ pub fn scan_keys(
     count: *mut c_void,
     reuse: u64,
 ) -> Result<*mut c_void, SiftError> {
-    let ps = state;
-    let sr = source;
-    let nk_p = count.cast::<c_int>();
-    read_fields!(
-        sr,
-        ix = FD_SIFTAGGSCANSRC_INDEX,
-        hp = FD_SIFTAGGSCANSRC_HEAP,
-        ops = FD_SIFTAGGSCANSRC_OPS,
-        sp = FD_SIFTAGGSCANSRC_SPEC,
-        ks_cur = FD_SIFTAGGSCANSRC_KEYS,
-        nk_cur = FD_SIFTAGGSCANSRC_NKEYS,
-        sq_cur = FD_SIFTAGGSCANSRC_QUALS
-    );
-    let mut ks: *mut c_void = ptr::null_mut();
-    if reuse != 0 {
-        if ix != 0 {
-            unsafe { *nk_p = nk_cur as c_int };
-            ks = u2p(ks_cur);
+    unsafe {
+        let (ps, sr) = (state, source);
+        let nk_p = count.cast::<c_int>();
+        read_fields!(
+            sr,
+            ix = FD_SIFTAGGSCANSRC_INDEX,
+            hp = FD_SIFTAGGSCANSRC_HEAP,
+            ops = FD_SIFTAGGSCANSRC_OPS,
+            sp = FD_SIFTAGGSCANSRC_SPEC,
+            ks_cur = FD_SIFTAGGSCANSRC_KEYS,
+            nk_cur = FD_SIFTAGGSCANSRC_NKEYS,
+            sq_cur = FD_SIFTAGGSCANSRC_QUALS
+        );
+        let mut ks: *mut c_void = ptr::null_mut();
+        if reuse != 0 {
+            if ix != 0 {
+                *nk_p = nk_cur as c_int;
+                ks = u2p(ks_cur);
+            } else {
+                let zn = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_ZONE));
+                if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
+                    *nk_p = 0;
+                } else if invoke::bool_ptr_ptr_ptr(
+                    u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
+                    sq_cur,
+                    p2u(&raw mut ks),
+                    p2u(count),
+                )? == 0
+                {
+                    *nk_p = -1;
+                }
+            }
+        } else if ix != 0 {
+            let jq = fd_get(u2p(sp), FD_SIFTAGGSPEC_JSONQUAL);
+            let mut rt: *mut c_void = ptr::null_mut();
+            let mut nrt: c_int = 0;
+            invoke::call!(
+                sift_agg_qual_scankeys,
+                void_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr,
+                p2u(ps),
+                jq,
+                ix,
+                p2u(quals),
+                0,
+                p2u(&raw mut ks),
+                p2u(count),
+                p2u(&raw mut rt),
+                p2u(&raw mut nrt)
+            )?;
+            if nrt > 0 {
+                let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
+                invoke::call!(
+                    ExecIndexEvalRuntimeKeys,
+                    void_ptr_ptr_int,
+                    ec,
+                    p2u(rt),
+                    nrt as u64
+                )?;
+            }
         } else {
             let zn = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_ZONE));
             if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
-                unsafe { *nk_p = 0 };
-            } else if invoke::bool_ptr_ptr_ptr(
-                u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
-                sq_cur,
-                p2u(&raw mut ks),
-                p2u(count),
-            )? == 0
-            {
-                unsafe { *nk_p = -1 };
+                *nk_p = 0;
+            } else {
+                let jq = fd_get(u2p(sp), FD_SIFTAGGSPEC_JSONQUAL);
+                let sq = invoke::ptr_ptr_ptr_ptr_ptr(
+                    u2p(fd_get(zn, FD_SIFTZONEOPS_COMPILE_QUALS)),
+                    hp,
+                    p2u(quals),
+                    jq,
+                    p2u(context),
+                )?;
+                let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
+                invoke::void_ptr_ptr_ptr(u2p(fd_get(zn, FD_SIFTZONEOPS_BIND_QUALS)), hp, sq, ec)?;
+                if invoke::bool_ptr_ptr_ptr(
+                    u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
+                    sq,
+                    p2u(&raw mut ks),
+                    p2u(count),
+                )? == 0
+                {
+                    *nk_p = -1;
+                }
             }
         }
-    } else if ix != 0 {
-        let jq = fd_get(u2p(sp), FD_SIFTAGGSPEC_JSONQUAL);
-        let mut rt: *mut c_void = ptr::null_mut();
-        let mut nrt: c_int = 0;
-        invoke::call!(
-            sift_agg_qual_scankeys,
-            void_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr,
-            p2u(ps),
-            jq,
-            ix,
-            p2u(quals),
-            0,
-            p2u(&raw mut ks),
-            p2u(count),
-            p2u(&raw mut rt),
-            p2u(&raw mut nrt)
-        )?;
-        if nrt > 0 {
-            let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
-            invoke::call!(
-                ExecIndexEvalRuntimeKeys,
-                void_ptr_ptr_int,
-                ec,
-                p2u(rt),
-                nrt as u64
-            )?;
-        }
-    } else {
-        let zn = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_ZONE));
-        if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
-            unsafe { *nk_p = 0 };
-        } else {
-            let jq = fd_get(u2p(sp), FD_SIFTAGGSPEC_JSONQUAL);
-            let sq = invoke::ptr_ptr_ptr_ptr_ptr(
-                u2p(fd_get(zn, FD_SIFTZONEOPS_COMPILE_QUALS)),
-                hp,
-                p2u(quals),
-                jq,
-                p2u(context),
-            )?;
-            let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
-            invoke::void_ptr_ptr_ptr(u2p(fd_get(zn, FD_SIFTZONEOPS_BIND_QUALS)), hp, sq, ec)?;
-            if invoke::bool_ptr_ptr_ptr(
-                u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
-                sq,
-                p2u(&raw mut ks),
-                p2u(count),
-            )? == 0
-            {
-                unsafe { *nk_p = -1 };
-            }
-        }
+        Ok(ks)
     }
-    let result = ks;
-    Ok(result)
 }
 pub fn set_arm_gate(
     context: *mut c_void,
@@ -556,7 +526,6 @@ pub fn set_arm_gate(
             ],
         );
     }
-
     Ok(())
 }
 pub fn finish_batch(selection: *mut c_void, active: u64, rows: u64) -> Result<(), SiftError> {
@@ -567,7 +536,6 @@ pub fn finish_batch(selection: *mut c_void, active: u64, rows: u64) -> Result<()
             (FD_SIFTBATCHSEL_ALL_ACTIVE, u64::from(active == rows)),
         ],
     );
-
     Ok(())
 }
 pub fn init_equal_key(
@@ -589,7 +557,6 @@ pub fn init_equal_key(
         procedure,
         datum
     )?;
-
     Ok(())
 }
 pub fn combine_values(
@@ -620,7 +587,6 @@ pub fn set_frame(
         frame_end: end as i32,
     };
     unsafe { *frame.cast::<SiftWinFrameSpec>() = wf };
-
     Ok(())
 }
 pub fn allocate_window(
@@ -678,7 +644,6 @@ pub fn allocate_window(
             (FD_SIFTAGGWINDOWSPEC_ARG_SCALE, p2u(pa(nf * 2)?)),
         ],
     );
-
     Ok(())
 }
 pub fn scaled_numeric(low: u64, high: i64, scale: i64) -> Result<u64, SiftError> {
@@ -692,10 +657,8 @@ pub fn scaled_numeric(low: u64, high: i64, scale: i64) -> Result<u64, SiftError>
     Ok(result)
 }
 pub fn window_step(run: *mut c_void) -> Result<u64, SiftError> {
-    // SiftAggWindowRun first field is SiftWindowExec *w
     let w = unsafe { *run.cast::<*mut c_void>() };
-    let result = invoke::call!(sift_window_step, bool_ptr, p2u(w))?;
-    Ok(result)
+    Ok(invoke::call!(sift_window_step, bool_ptr, p2u(w))?)
 }
 pub fn average_numeric(average: *mut c_void) -> Result<u64, SiftError> {
     let na = unsafe { &*average.cast::<SiftNumAvg>() };
@@ -717,7 +680,6 @@ pub fn allocate_groups(
     let s = spec;
     let ec = counts.cast::<c_int>();
     let e = |i: usize| unsafe { *ec.add(i) as usize };
-
     let alloc = |i, allocate: fn(u64) -> Result<*mut c_void, SiftError>, size| {
         if e(i) == 0 {
             Ok(ptr::null_mut())
@@ -740,7 +702,6 @@ pub fn allocate_groups(
         ],
     );
     fd_set(s, FD_SCOPESPEC_LOOKUP_GROUPS, p2u(p4));
-
     Ok([p0, p1, p2, p3, p4])
 }
 pub fn allocate_columns(
@@ -750,7 +711,6 @@ pub fn allocate_columns(
     let s = spec;
     let ec = counts.cast::<c_int>();
     let e = |i: usize| unsafe { *ec.add(i) as usize };
-
     let p0 = if e(0) > 0 {
         pg::alloc((e(0) * 4) as u64)?
     } else {
@@ -770,7 +730,6 @@ pub fn allocate_columns(
             (FD_SCOPESPEC_AGG, p2),
         ],
     );
-
     Ok([p0, p1, p2])
 }
 pub fn topk_dimension(spec: *mut c_void, index: i64) -> *mut c_void {

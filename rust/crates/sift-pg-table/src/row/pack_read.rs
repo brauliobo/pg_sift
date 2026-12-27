@@ -1,33 +1,23 @@
-//! `SEC_ROW_PACK` (`RPK2` ver 1/2) reader, validator, and cell extractor.
-
-use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::sync::atomic::Ordering;
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use sift_abi::align::align8;
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_pg_base::guard::opt_slice;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_shred::hash::crc32c;
-use sift_table_f2::row::{
-    SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_VER,
-    SIFT_ROW_PACK_VER_1, SIFT_RPACK_CODEC_LZ4, SIFT_RPACK_CODEC_MASK, SIFT_RPACK_CODEC_RAW,
-};
-
 use crate::host_helpers::{host_alloc, write_err};
 use crate::row::pack::{
     BLOCKS_READ, EXTERNAL_CELLS, ROWS_READ, RPACK_NO_VALUE, SiftF2CellC, SiftRowPackBlkC,
     SiftRowPackBlockEntryV2C, SiftRowPackCellC, SiftRowPackColC, SiftRowPackRowC, SiftStrCellC,
     block_crc, column_valid, null_bytes, raw_len_max,
 };
-use sift_pg_base::c::sift_host_colz_available;
-use sift_pg_base::c::sift_host_lz4_decompress;
-
-/// Validates a `SiftRowPackHdr` + columns + CRC32C against `ncols`, `sec_len`, and `blk`.
-///
-/// # Safety
-/// `head` must be readable for `head_len` bytes; `err` must be null or writable.
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
+use sift_abi::align::align8;
+use sift_abi::format::SIFT_CC_ALG_LZ4;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::c::{sift_host_colz_available, sift_host_lz4_decompress};
+use sift_pg_base::guard::opt_slice;
+use sift_shred::hash::crc32c;
+use sift_table_f2::row::{
+    SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_VER,
+    SIFT_ROW_PACK_VER_1, SIFT_RPACK_CODEC_LZ4, SIFT_RPACK_CODEC_MASK, SIFT_RPACK_CODEC_RAW,
+};
 pub unsafe fn sift_rs_row_pack_validate_head(
     head: *const u8,
     head_len: usize,
@@ -36,7 +26,6 @@ pub unsafe fn sift_rs_row_pack_validate_head(
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if head.is_null() || ncols <= 0 || head_len < 32 {
             write_err(
@@ -46,7 +35,6 @@ pub unsafe fn sift_rs_row_pack_validate_head(
                 "",
                 "",
             );
-
             return SiftStatus::ErrCorruptData;
         }
         let bytes = core::slice::from_raw_parts(head, head_len);
@@ -59,7 +47,6 @@ pub unsafe fn sift_rs_row_pack_validate_head(
         let data_off = u64::from_le_bytes([
             bytes[24], bytes[25], bytes[26], bytes[27], bytes[28], bytes[29], bytes[30], bytes[31],
         ]);
-
         if magic != SIFT_ROW_PACK_MAGIC
             || (version != SIFT_ROW_PACK_VER_1 && version != SIFT_ROW_PACK_VER)
             || i32::from(h_ncols) != ncols
@@ -73,10 +60,8 @@ pub unsafe fn sift_rs_row_pack_validate_head(
                 "",
                 "",
             );
-
             return SiftStatus::ErrCorruptData;
         }
-
         let v2 = version == SIFT_ROW_PACK_VER;
         let meta_len = 32 + (ncols as usize) * 16;
         let need_head = meta_len + if v2 { 4 } else { 0 };
@@ -94,10 +79,8 @@ pub unsafe fn sift_rs_row_pack_validate_head(
                 "",
                 "",
             );
-
             return SiftStatus::ErrCorruptData;
         }
-
         if v2 {
             let stored_crc = u32::from_le_bytes([
                 bytes[meta_len],
@@ -113,11 +96,9 @@ pub unsafe fn sift_rs_row_pack_validate_head(
                     "",
                     "",
                 );
-
                 return SiftStatus::ErrCorruptData;
             }
         }
-
         for c in 0..(ncols as usize) {
             let o = 32 + c * 16;
             let col = SiftRowPackColC {
@@ -148,13 +129,6 @@ pub unsafe fn sift_rs_row_pack_validate_head(
         SiftStatus::Ok
     }
 }
-
-/// Validates a block entry, verifies CRC32C (v2), decompresses LZ4 if needed, and
-/// constructs a `palloc`'d `SiftRowPackBlk`.
-///
-/// # Safety
-/// `cols_bytes` has `ncols * 16` readable bytes; `payload` has `entry.comp_len` readable bytes;
-/// `out_blk` and `err` must be valid writable pointers.
 pub unsafe fn sift_rs_row_pack_decode_block(
     ncols: c_int,
     cols_bytes: *const u8,
@@ -166,7 +140,6 @@ pub unsafe fn sift_rs_row_pack_decode_block(
     out_blk: &mut *mut SiftRowPackBlkC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_blk = ptr::null_mut();
         if entry.is_null() || cols_bytes.is_null() || ncols <= 0 {
@@ -190,10 +163,8 @@ pub unsafe fn sift_rs_row_pack_decode_block(
                 "",
                 "",
             );
-
             return SiftStatus::ErrCorruptData;
         }
-
         let comp = opt_slice(payload, e.comp_len as usize);
         if v2 && block_crc(&e, comp) != e2.crc32c {
             write_err(
@@ -203,10 +174,8 @@ pub unsafe fn sift_rs_row_pack_decode_block(
                 "",
                 "",
             );
-
             return SiftStatus::ErrCorruptData;
         }
-
         let hdr_sz = core::mem::size_of::<SiftRowPackBlkC>();
         let cols_sz = (ncols as usize) * core::mem::size_of::<SiftRowPackColC>();
         let total = hdr_sz + cols_sz + (e.raw_len as usize);
@@ -216,7 +185,6 @@ pub unsafe fn sift_rs_row_pack_decode_block(
             return SiftStatus::ErrOom;
         }
         let blk_ptr = raw_ptr.cast::<SiftRowPackBlkC>();
-
         *blk_ptr = SiftRowPackBlkC {
             nrows: u32::from(e.nrows),
             len: e.raw_len,
@@ -224,7 +192,6 @@ pub unsafe fn sift_rs_row_pack_decode_block(
             pad: 0,
         };
         ptr::copy_nonoverlapping(cols_bytes, raw_ptr.add(hdr_sz), cols_sz);
-
         let dst_bytes = raw_ptr.add(hdr_sz + cols_sz);
         if codec == SIFT_RPACK_CODEC_RAW {
             sift_pg_base::guard::write_slice(dst_bytes, comp.as_ref());
@@ -237,7 +204,6 @@ pub unsafe fn sift_rs_row_pack_decode_block(
                     "",
                     "Rebuild pg_sift with liblz4 support.",
                 );
-
                 return SiftStatus::ErrUnsupported;
             }
             let mut de_eb = SiftErrBuf::zeroed();
@@ -256,11 +222,9 @@ pub unsafe fn sift_rs_row_pack_decode_block(
                     "",
                     "",
                 );
-
                 return SiftStatus::ErrCorruptData;
             }
         }
-
         if cfg!(feature = "testing") {
             BLOCKS_READ.fetch_add(1, Ordering::Relaxed);
         }
@@ -268,11 +232,9 @@ pub unsafe fn sift_rs_row_pack_decode_block(
         SiftStatus::Ok
     }
 }
-
 fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftStatus> {
     let base = core::ptr::from_ref(b).cast::<u8>();
     let cols_sz = usize::from(b.ncols) * core::mem::size_of::<SiftRowPackColC>();
-    // SAFETY: `b` has `b.len` payload bytes immediately following header + columns.
     let bytes = unsafe {
         core::slice::from_raw_parts(
             base.add(core::mem::size_of::<SiftRowPackBlkC>() + cols_sz),
@@ -292,11 +254,6 @@ fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftStatus> {
     }
     Ok(&bytes[from..to])
 }
-
-/// Non-longjmping backing for `sift_row_pack_holds`.
-///
-/// # Safety
-/// `b` must be a valid `SiftRowPackBlk`; `holds_out` and `err` must be valid writable pointers.
 pub unsafe fn sift_rs_row_pack_holds(
     b: *const SiftRowPackBlkC,
     row: u32,
@@ -304,7 +261,6 @@ pub unsafe fn sift_rs_row_pack_holds(
     holds_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *holds_out = false;
         if b.is_null() {
@@ -323,24 +279,17 @@ pub unsafe fn sift_rs_row_pack_holds(
             }
             Err(st) => {
                 write_err(err, st, "sift: a row of a row pack is damaged", "", "");
-
                 st
             }
         }
     }
 }
-
-/// Non-longjmping backing for `sift_row_pack_row`.
-///
-/// # Safety
-/// `b` must be a valid `SiftRowPackBlk`; `row_out` and `err` must be valid writable pointers.
 pub unsafe fn sift_rs_row_pack_row(
     b: *const SiftRowPackBlkC,
     row: u32,
     row_out: *mut *mut SiftRowPackRowC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *row_out = ptr::null_mut();
         if b.is_null() {
@@ -365,7 +314,6 @@ pub unsafe fn sift_rs_row_pack_row(
             return SiftStatus::ErrOom;
         }
         let rp = mem.cast::<SiftRowPackRowC>();
-
         let cols_dst = mem.add(head).cast::<SiftRowPackColC>();
         let off_dst = mem.add(head + cols_sz).cast::<u32>();
         let row_dst = mem.add(head + cols_sz + off_sz);
@@ -379,8 +327,6 @@ pub unsafe fn sift_rs_row_pack_row(
             row: row_dst,
             off: off_dst,
         };
-
-        // Place column offsets (`place_values`).
         let nbm = null_bytes(ncols);
         if rb.len() < 8 + nbm + 2 {
             write_err(
@@ -390,7 +336,6 @@ pub unsafe fn sift_rs_row_pack_row(
                 "",
                 "",
             );
-
             return SiftStatus::ErrCorruptOtherData;
         }
         let fixed_bytes = u16::from_le_bytes([rb[8 + nbm], rb[8 + nbm + 1]]) as usize;
@@ -413,7 +358,6 @@ pub unsafe fn sift_rs_row_pack_row(
                         "",
                         "",
                     );
-
                     return SiftStatus::ErrCorruptOtherData;
                 }
                 let slen = u16::from_le_bytes([rb[strs], rb[strs + 1]]);
@@ -440,10 +384,8 @@ pub unsafe fn sift_rs_row_pack_row(
                 "",
                 "",
             );
-
             return SiftStatus::ErrCorruptOtherData;
         }
-
         if cfg!(feature = "testing") {
             ROWS_READ.fetch_add(1, Ordering::Relaxed);
         }
@@ -451,17 +393,11 @@ pub unsafe fn sift_rs_row_pack_row(
         SiftStatus::Ok
     }
 }
-
-/// Reads column `col` out of a decoded `SiftRowPackRow`.
-///
-/// # Safety
-/// `r` must be a valid `SiftRowPackRow` with `0 <= col < r.ncols`; `cell` must be valid writable.
 pub unsafe fn sift_row_pack_cell(
     r: *const SiftRowPackRowC,
     col: c_int,
     cell: *mut SiftF2CellC,
 ) -> SiftRowPackCellC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if r.is_null() || cell.is_null() || col < 0 {
             return crate::row::pack::SiftRowPackCellC::Null;

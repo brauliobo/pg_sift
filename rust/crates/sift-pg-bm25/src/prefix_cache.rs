@@ -1,26 +1,17 @@
 //! C-ABI FFI replacement for `src/bm25/prefix_cache.c` (process-wide LRU cache of
-//! wide-leaf union blobs with 64-byte SIMD alignment and pin-safe deferred eviction).
-
+use super::SiftTermInfo;
+use crate::consts::SIFT_KERN_PAD;
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
 use sift_abi::ffi::CRelFileLocator;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-
-use super::SiftTermInfo;
-
-use crate::consts::SIFT_KERN_PAD;
-
-/// 64-byte aligned block storage for SIMD-safe padded posting blobs (100% safe allocation).
 #[repr(C, align(64))]
 #[derive(Copy, Clone)]
 struct Align64([u8; 64]);
-
 struct AlignedBlob {
     blocks: Box<[Align64]>,
 }
-
 impl AlignedBlob {
     fn from_padded(src: &[u8]) -> Self {
         let total = src.len() + SIFT_KERN_PAD;
@@ -30,15 +21,11 @@ impl AlignedBlob {
         unsafe { sift_pg_base::guard::write_slice(dst_ptr, src.as_ref()) };
         Self { blocks }
     }
-
     fn as_ptr(&self) -> *const u8 {
         self.blocks.as_ptr().cast::<u8>()
     }
 }
-
-// SAFETY: `AlignedBlob` owns immutable heap bytes (`Box<[Align64]>`).
 unsafe impl Send for AlignedBlob {}
-
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 struct PrefixKey {
     rel: CRelFileLocator,
@@ -51,7 +38,6 @@ struct PrefixKey {
     min_bound: u8,
     key: Box<[u8]>,
 }
-
 struct PrefixEntry {
     key: PrefixKey,
     info: SiftTermInfo,
@@ -63,18 +49,13 @@ struct PrefixEntry {
     stale: bool,
     pins: u32,
 }
-
-// SAFETY: `SiftTermInfo.inline_pos` is null for non-inline cached blobs and
-// cached union blobs never store interior pointers into caller memory.
 unsafe impl Send for PrefixEntry {}
-
 struct PrefixCache {
     next_id: u64,
     entries: HashMap<u64, PrefixEntry>,
     by_key: HashMap<PrefixKey, u64>,
     total_bytes: usize,
 }
-
 impl PrefixCache {
     fn new() -> Self {
         Self {
@@ -84,7 +65,6 @@ impl PrefixCache {
             total_bytes: 0,
         }
     }
-
     fn oldest_tick(&self) -> u64 {
         self.entries
             .values()
@@ -93,7 +73,6 @@ impl PrefixCache {
             .min()
             .unwrap_or(u64::MAX)
     }
-
     fn drop_entry(&mut self, id: u64) {
         if let Some(e) = self.entries.remove(&id) {
             if !e.stale {
@@ -102,7 +81,6 @@ impl PrefixCache {
             self.total_bytes = self.total_bytes.saturating_sub(e.bytes);
         }
     }
-
     fn evict_one(&mut self) -> bool {
         let Some((&victim_id, _)) = self
             .entries
@@ -115,11 +93,9 @@ impl PrefixCache {
         self.drop_entry(victim_id);
         true
     }
-
     fn evict_all(&mut self) {
         while self.evict_one() {}
     }
-
     fn ensure_room(&mut self, limit_bytes: usize, need: usize, stress: bool) -> bool {
         if limit_bytes == 0 || need > limit_bytes / 2 {
             return false;
@@ -134,7 +110,6 @@ impl PrefixCache {
         }
         true
     }
-
     #[allow(clippy::too_many_arguments)]
     fn find_id(
         &self,
@@ -187,55 +162,39 @@ impl PrefixCache {
         None
     }
 }
-
 static PREFIX_CACHE: LazyLock<Mutex<PrefixCache>> =
     LazyLock::new(|| Mutex::new(PrefixCache::new()));
-
-/// Cache-budget callback: returns oldest unpinned tick.
 pub extern "C" fn sift_rs_prefix_oldest(_ctx: *mut c_void) -> u64 {
     match PREFIX_CACHE.lock() {
         Ok(g) => g.oldest_tick(),
         Err(e) => e.into_inner().oldest_tick(),
     }
 }
-
-/// Cache-budget callback: evicts least recently used unpinned entry.
 pub extern "C" fn sift_rs_prefix_evict_one(_ctx: *mut c_void) -> bool {
     match PREFIX_CACHE.lock() {
         Ok(mut g) => g.evict_one(),
         Err(e) => e.into_inner().evict_one(),
     }
 }
-
-/// Cache-budget callback: evicts all unpinned entries.
 pub extern "C" fn sift_rs_prefix_evict_all(_ctx: *mut c_void) {
     match PREFIX_CACHE.lock() {
         Ok(mut g) => g.evict_all(),
         Err(e) => e.into_inner().evict_all(),
     }
 }
-
-/// Cache-budget callback: reports tracked bytes.
 pub extern "C" fn sift_rs_prefix_bytes(_ctx: *mut c_void) -> usize {
     match PREFIX_CACHE.lock() {
         Ok(g) => g.total_bytes,
         Err(e) => e.into_inner().total_bytes,
     }
 }
-
-/// Drops (or marks stale while pinned) all cached prefix unions for index file `loc`.
-///
-/// # Safety
-/// `loc` must point to a valid `CRelFileLocator`.
 pub unsafe fn sift_prefix_drop_file(loc: *const CRelFileLocator) {
-    // SAFETY: `loc` is valid.
     let target = unsafe { *loc };
     let mut cache = match PREFIX_CACHE.lock() {
         Ok(g) => g,
         Err(e) => e.into_inner(),
     };
-    let mut to_drop = Vec::new();
-    let mut to_stale = Vec::new();
+    let (mut to_drop, mut to_stale) = (Vec::new(), Vec::new());
     for (&id, e) in &cache.entries {
         if e.key.rel == target {
             if e.pins > 0 {
@@ -258,8 +217,6 @@ pub unsafe fn sift_prefix_drop_file(loc: *const CRelFileLocator) {
         cache.drop_entry(id);
     }
 }
-
-/// Parameters identifying a prefix-union cache probe.
 #[derive(Clone, Copy)]
 pub(crate) struct PrefixProbe {
     pub(crate) rel: *const CRelFileLocator,
@@ -275,7 +232,6 @@ pub(crate) struct PrefixProbe {
     pub(crate) key: *const c_char,
     pub(crate) keylen: c_int,
 }
-
 fn with_prefix_entry<R>(
     p: &PrefixProbe,
     default: R,
@@ -284,7 +240,6 @@ fn with_prefix_entry<R>(
     if p.key.is_null() || p.keylen <= 0 {
         return default;
     }
-    // SAFETY: `p.rel` and `p.key[..p.keylen]` are valid.
     let (rel_v, key_bytes) = unsafe {
         (
             *p.rel,
@@ -312,26 +267,15 @@ fn with_prefix_entry<R>(
     };
     f(id, e)
 }
-
-/// Checks if the prefix cache holds an entry with `nterms > lim`.
-///
-/// # Safety
-/// `p.rel` and `p.key[..p.keylen]` must be valid.
 pub(crate) fn sift_rs_prefix_cache_has(p: &PrefixProbe, lim: c_int) -> bool {
     with_prefix_entry(p, false, |_, e| e.nterms > lim as u64)
 }
-
-/// Looks up and pins a cached prefix union, returning `entry_id != 0` on hit.
-///
-/// # Safety
-/// `p.rel`, `p.key[..p.keylen]`, `info_out`, `left_out`, `blob_out` must be valid.
 pub(crate) unsafe fn sift_rs_prefix_cache_pin(
     p: &PrefixProbe,
     info_out: *mut SiftTermInfo,
     left_out: *mut u8,
     blob_out: &mut *const u8,
 ) -> u64 {
-    // SAFETY: `p.rel` and `p.key[..p.keylen]` are valid.
     unsafe {
         with_prefix_entry(p, 0, |id, e| {
             e.pins += 1;
@@ -345,8 +289,6 @@ pub(crate) unsafe fn sift_rs_prefix_cache_pin(
         })
     }
 }
-
-/// Unpins a previously pinned prefix-cache entry (called from host `MemoryContextCallback`).
 pub extern "C" fn sift_rs_prefix_cache_unpin(entry_id: u64, tick: u64) {
     let mut cache = match PREFIX_CACHE.lock() {
         Ok(g) => g,
@@ -367,11 +309,6 @@ pub extern "C" fn sift_rs_prefix_cache_unpin(entry_id: u64, tick: u64) {
         cache.drop_entry(entry_id);
     }
 }
-
-/// Stores a freshly built prefix union blob into the cache.
-///
-/// # Safety
-/// `rel`, `key[..keylen]`, `info` must be valid; `blob` null or readable for `info.post_len`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_prefix_cache_put(
     rel: *const CRelFileLocator,
@@ -392,7 +329,6 @@ pub unsafe extern "C" fn sift_rs_prefix_cache_put(
     tick: u64,
     stress: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if key.is_null() || keylen <= 0 || limit_bytes == 0 {
             return;

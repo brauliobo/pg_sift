@@ -1,40 +1,32 @@
 pub mod exports;
-
-use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
-use crate::f2::manifest::col_delta_types::{
-    CSiftColDeltaPatch, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL,
-    SIFT_CDCOL_KEY_ABSENT, SIFT_CELL_F8, SIFT_CELL_INT, col_kind, pack_col_flags,
-};
-
 use super::super::col_delta_overlay::{
     CSiftColDeltaGranMap, CSiftColDeltaPartMap, CSiftColDeltaPatchIter, sift_col_delta_patches_all,
     sift_col_delta_patches_of,
 };
 use super::super::{corrupt_index_err, sift_r3_current_mcxt, try_alloc};
 use super::*;
-
+use crate::f2::manifest::col_delta_types::{
+    CSiftColDeltaPatch, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL,
+    SIFT_CDCOL_KEY_ABSENT, SIFT_CELL_F8, SIFT_CELL_INT, col_kind, pack_col_flags,
+};
+use core::cmp::Ordering;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
 /* ---- view patching ---- */
-
 unsafe fn copy_buf<T>(src: *const T, n: usize, cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
-    let bytes = n.max(1) * size_of::<T>();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dst = unsafe { try_alloc(cx, bytes, false, false)? };
-    if n > 0 {
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), dst, n * size_of::<T>()) };
+    unsafe {
+        let bytes = n.max(1) * size_of::<T>();
+        let dst = try_alloc(cx, bytes, false, false)?;
+        if n > 0 {
+            ptr::copy_nonoverlapping(src.cast::<u8>(), dst, n * size_of::<T>());
+        }
+        Ok(dst.cast())
     }
-    Ok(dst.cast())
 }
-
 unsafe fn copy_view(v: &mut CColView, n: usize, cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    // SAFETY: clones all non-null column arrays of length `n` into `cx`.
     unsafe {
         if !v.keyp.is_null() {
             v.keyp = copy_buf(v.keyp, n, cx)?;
@@ -64,16 +56,13 @@ unsafe fn copy_view(v: &mut CColView, n: usize, cx: *mut HostMemCtx) -> Result<(
     }
     Ok(())
 }
-
 unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.n == 0 {
             return 0;
         }
         let offs = slice::from_raw_parts(d.off, (d.n as usize) + 1);
-        let mut lo = 0usize;
-        let mut hi = d.n as usize;
+        let (mut lo, mut hi) = (0usize, d.n as usize);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let (o0, o1) = (offs[mid], offs[mid + 1]);
@@ -93,13 +82,11 @@ unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
         d.n
     }
 }
-
 unsafe fn dict_to_strings(
     v: &mut CColView,
     n: usize,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: allocates string pointer & length arrays in `cx` and materializes dictionary codes.
     unsafe {
         let s: *mut *const u8 =
             try_alloc(cx, n.max(1) * size_of::<*const u8>(), true, false)?.cast();
@@ -125,31 +112,28 @@ unsafe fn dict_to_strings(
     }
     Ok(())
 }
-
 unsafe fn put_cell(
     v: &mut CColView,
     p: &CSiftColDeltaPatch,
     n: usize,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let r = p.row_ordinal as usize;
-    let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
-    if !v.keyp.is_null() {
-        // SAFETY: `r < n` within mutable `keyp` array.
-        unsafe { *v.keyp.cast_mut().add(r) = (p.flags & SIFT_CDCOL_KEY_ABSENT) == 0 };
-    }
-    if v.isnull.is_null() {
-        return Ok(());
-    }
-    let pkind = col_kind(p.flags);
-    if pkind != v.kind {
-        return Err(corrupt_index_err(format!(
-            "corrupt column delta: a patch of leaf {} holds cell kind {}, the leaf holds {}",
-            p.attnum, pkind, v.kind
-        )));
-    }
-    // SAFETY: `v`'s owned column arrays have length `n > r`.
     unsafe {
+        let r = p.row_ordinal as usize;
+        let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
+        if !v.keyp.is_null() {
+            *v.keyp.cast_mut().add(r) = (p.flags & SIFT_CDCOL_KEY_ABSENT) == 0;
+        }
+        if v.isnull.is_null() {
+            return Ok(());
+        }
+        let pkind = col_kind(p.flags);
+        if pkind != v.kind {
+            return Err(corrupt_index_err(format!(
+                "corrupt column delta: a patch of leaf {} holds cell kind {}, the leaf holds {}",
+                p.attnum, pkind, v.kind
+            )));
+        }
         *v.isnull.cast_mut().add(r) = isnull;
         *v.tag.cast_mut().add(r) = if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 {
             p.tag
@@ -185,10 +169,9 @@ unsafe fn put_cell(
             };
             *v.slen.cast_mut().add(r) = if isnull { 0 } else { u32::from(p.vlen) };
         }
+        Ok(())
     }
-    Ok(())
 }
-
 #[inline]
 fn patch_check(p: &CSiftColDeltaPatch, n: c_int) -> Result<(), SiftError> {
     if c_int::from(p.row_ordinal) >= n || p.attnum < SIFT_CD_ATT_TID_REMAP {
@@ -199,13 +182,11 @@ fn patch_check(p: &CSiftColDeltaPatch, n: c_int) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 unsafe fn remap_tids_inner(
     gm: *const CSiftColDeltaGranMap,
     tids: *mut u64,
     n: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if tids.is_null() {
             return Ok(());
@@ -228,20 +209,13 @@ unsafe fn remap_tids_inner(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cdi_remap_tids`.
-///
-/// # Safety
-/// `gm`, `tids`, `err` must be valid or null as appropriate.
 pub unsafe fn sift_rs_cdi_remap_tids(
     gm: *const CSiftColDeltaGranMap,
     tids: *mut u64,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { remap_tids_inner(gm, tids, n) }
 }
-
 unsafe fn resize_elem_arr_inner(
     src: *const c_void,
     esz: usize,
@@ -251,7 +225,6 @@ unsafe fn resize_elem_arr_inner(
     total: u32,
     cx: *mut HostMemCtx,
 ) -> Result<*mut u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let new_total = (total - old_cnt + new_cnt) as usize;
         let dst = try_alloc(cx, new_total.max(1) * esz, true, false)?;
@@ -262,7 +235,6 @@ unsafe fn resize_elem_arr_inner(
             }
             if total > off + old_cnt {
                 let tail = (total - off - old_cnt) as usize;
-
                 ptr::copy_nonoverlapping(
                     src_b.add(((off + old_cnt) as usize) * esz),
                     dst.add(((off + new_cnt) as usize) * esz),
@@ -273,9 +245,6 @@ unsafe fn resize_elem_arr_inner(
         Ok(dst)
     }
 }
-
-/// # Safety
-/// `cx` and `out` must be valid; `src` valid or null.
 pub unsafe fn sift_rs_cdi_resize_elem_arr(
     src: *const c_void,
     esz: usize,
@@ -286,12 +255,10 @@ pub unsafe fn sift_rs_cdi_resize_elem_arr(
     cx: *mut HostMemCtx,
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let dst = unsafe { resize_elem_arr_inner(src, esz, off, old_cnt, new_cnt, total, cx)? };
     *out = dst.cast();
     Ok(())
 }
-
 unsafe fn resize_view_field<T>(
     slot: &mut *const T,
     off: u32,
@@ -301,7 +268,6 @@ unsafe fn resize_view_field<T>(
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     if !slot.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         *slot = unsafe {
             resize_elem_arr_inner(
                 (*slot).cast(),
@@ -317,7 +283,6 @@ unsafe fn resize_view_field<T>(
     }
     Ok(())
 }
-
 unsafe fn copy_view_resize(
     v: &mut CColView,
     off: u32,
@@ -326,7 +291,6 @@ unsafe fn copy_view_resize(
     total: u32,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         resize_view_field(&mut v.isnull, off, old_cnt, new_cnt, total, cx)?;
         resize_view_field(&mut v.tag, off, old_cnt, new_cnt, total, cx)?;
@@ -346,7 +310,6 @@ unsafe fn copy_view_resize(
     }
     Ok(())
 }
-
 unsafe fn patch_group_views(
     patch: &CSiftColDeltaPatch,
     ncols: c_int,
@@ -357,10 +320,8 @@ unsafe fn patch_group_views(
     n: c_int,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut elem_off = 0u32;
-        let mut elem_total = 0u32;
+        let (mut elem_off, mut elem_total) = (0u32, 0u32);
         let payload = group_payload(patch);
         walk_group(
             payload,
@@ -386,9 +347,7 @@ unsafe fn patch_group_views(
                         return Ok(());
                     }
                     if elem_idx == 0 {
-                        let mut off = 0u32;
-                        let mut old_cnt = 0u32;
-                        let mut total = 0u32;
+                        let (mut off, mut old_cnt, mut total) = (0u32, 0u32, 0u32);
                         let target_r = usize::from(patch.row_ordinal);
                         for i in 0..n as usize {
                             let c = if *pv.isnull.add(i) {
@@ -456,7 +415,6 @@ unsafe fn patch_group_views(
                         v.xplen =
                             try_alloc(cx, view_n.max(1) * size_of::<u32>(), true, false)?.cast();
                     }
-
                     *v.xpay.cast_mut().add(idx) = cell.xp;
                     *v.xplen.cast_mut().add(idx) = cell.xplen;
                 } else if !v.xpay.is_null() {

@@ -1,24 +1,8 @@
-//! Batch-qual (`RustBq`) and `QualPipeHost` implementation for `s1_qual`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_host::SiftError;
-
 use crate::hooks::pg_list;
 use crate::hooks::{pg_bool, pg_op};
+use crate::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::plan::expr::compile::pgexpr_exec;
 use crate::plan::expr::lower::CSiftAggInput;
-use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_exec_6, s1_exec_q};
-use sift_abi::agg::{SVEC_DICT32, SVEC_I32};
-use sift_col_am::qual_pipeline::{QualPipeHost, run_bq_open};
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-
 use crate::plan::qual::batch::{
     RustPgQual, SIFT_AGG_BQ_RELID, bq_machine_eligible, bq_machine_runs, bq_plan_ok, bq_step,
     bq_text_slot, eval_null_test, pgqual_filter, pgqual_open, sq_text_clause,
@@ -27,16 +11,23 @@ use crate::plan::qual::batch_keys::{
     apply_bq_text_qual, bq_propagate_step_mask, finish_batch_sel, qual_narrow_i64_to_i32,
     sift_rs_qual_promote_op_ok, sift_rs_qual_promote_saop_ok,
 };
-
-use crate::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-
+use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_exec_6, s1_exec_q};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::agg::{SVEC_DICT32, SVEC_I32};
+use sift_col_am::qual_pipeline::{QualPipeHost, run_bq_open};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 #[derive(Debug)]
 pub struct RustBqText {
     pub slot: c_int,
     pub clause_index: c_int,
     pub q_ptr: u64,
 }
-
 #[derive(Debug)]
 pub struct RustBqStep {
     pub vx_ptr: u64,
@@ -44,7 +35,6 @@ pub struct RustBqStep {
     pub slot: c_int,
     pub step_ptr: u64,
 }
-
 #[derive(Debug)]
 pub struct RustBq {
     pub vx_ptr: u64,
@@ -61,16 +51,11 @@ pub struct RustBq {
     pub col: Vec<CSiftVec>,
     pub narrow: Vec<*mut i32>,
 }
-
-/// # Safety
-/// `p` must be null or from `Box::into_raw(Box::new(RustBq))`.
 unsafe extern "C" fn drop_bq(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: created by `Box::into_raw` in `bq_open`.
         let _ = unsafe { Box::from_raw(p.cast::<RustBq>()) };
     }
 }
-
 #[derive(Debug)]
 pub struct S1QualPipeHost {
     pub cx: u64,
@@ -85,7 +70,6 @@ pub struct S1QualPipeHost {
     pub split_in: u64,
     pub split_out: u64,
 }
-
 impl QualPipeHost for S1QualPipeHost {
     fn list_len(&self, l: u64) -> Result<usize, SiftError> {
         Ok(pg_op(1, l, 0, 0)? as usize)
@@ -155,7 +139,6 @@ impl QualPipeHost for S1QualPipeHost {
         pgexpr_exec(clause)
     }
     fn bq_add_text(&self, clause: u64, clause_idx: i32) -> Result<bool, SiftError> {
-        // SAFETY: `self.bq` is valid during `bq_open`.
         let bq = unsafe { &mut *self.bq };
         let tq_ptr = s1_ast_q(30, self.cx, 0, 0, 0, 8)?[0];
         let sl = bq_text_slot(bq.in_ptr, clause, tq_ptr)?;
@@ -174,7 +157,6 @@ impl QualPipeHost for S1QualPipeHost {
         Ok(bq_step(clause)? > 0)
     }
     fn bq_add_step(&self, clause: u64) -> Result<(), SiftError> {
-        // SAFETY: `self.bq` is valid during `bq_open`.
         let bq = unsafe { &mut *self.bq };
         let ql = pg_list_op(5, [clause, 0, 0, 0, 0, 0])?;
         let out = s1_ast_q(30, self.cx, clause, bq.in_ptr, 0, 9)?;
@@ -208,11 +190,9 @@ impl QualPipeHost for S1QualPipeHost {
         bq_machine_eligible(clause)
     }
     fn bq_machine_runs_one(&self, clause: u64) -> Result<bool, SiftError> {
-        // SAFETY: `self.bq` is valid during `bq_open`.
         bq_machine_runs(unsafe { (*self.bq).in_ptr }, clause)
     }
     fn bq_machine_open_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
-        // SAFETY: `self.bq` is valid during `bq_open`.
         let bq = unsafe { &mut *self.bq };
         let trial = s1_exec_q(
             1,
@@ -234,7 +214,6 @@ impl QualPipeHost for S1QualPipeHost {
         }
     }
     fn bq_machine_probe_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
-        // SAFETY: `self.bq` is valid during `bq_open`.
         let in_ptr = unsafe { (*self.bq).in_ptr };
         let tr = s1_exec_q(
             1,
@@ -249,7 +228,6 @@ impl QualPipeHost for S1QualPipeHost {
         Ok(ok)
     }
     fn bq_finish_open(&self, pg: &[u64], needs_exec: &[u64]) -> Result<(), SiftError> {
-        // SAFETY: `self.bq` is valid during `bq_open`.
         let bq = unsafe { &mut *self.bq };
         if !pg.is_empty() {
             bq.pg = pgqual_open(self.cx, pg_list(pg)?, bq.in_ptr, ptr::null_mut())?;
@@ -278,7 +256,6 @@ impl QualPipeHost for S1QualPipeHost {
         }
         let nkeys = hdr[1] as usize;
         let amsa = hdr[2] != 0;
-        // SAFETY: `indkey.values` has `nkeys` `AttrNumber` entries.
         let keys = unsafe { crate::guard::opt_slice(hdr[0] as usize as *const i16, nkeys) };
         for (i, &katt) in keys.iter().enumerate() {
             if katt == varattno {
@@ -327,7 +304,6 @@ impl QualPipeHost for S1QualPipeHost {
         Ok(s1_ast_6(30, [sa, 0, var, rhs, 0, 0], 12, i64::from(att))?[0])
     }
     fn try_spec_install_iq(&self, iq: u64) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let spec = &mut *self.spec;
             if !spec.ext.is_null() {
@@ -414,7 +390,6 @@ impl QualPipeHost for S1QualPipeHost {
             != 0)
     }
 }
-
 fn vexpr_filter_call(
     ctx: u64,
     vx_ptr: u64,
@@ -437,7 +412,6 @@ fn vexpr_filter_call(
         0,
     )?[0] as u16)
 }
-
 pub fn bq_open(
     cx: u64,
     quals: u64,
@@ -447,11 +421,9 @@ pub fn bq_open(
     prepared: *mut CSiftAggPgExpr,
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let old = s1_exec_q(1, cx, 0, 0, 0, 7)?[0];
         let in_copy = s1_exec_q(1, cx, size_of::<CSiftAggInput>() as u64, 0, 0, 0)?[0];
-
         *(in_copy as usize as *mut CSiftAggInput) = *(in_ptr as usize as *const CSiftAggInput);
         let bq_raw = Box::into_raw(Box::new(RustBq {
             vx_ptr: 0,
@@ -513,9 +485,7 @@ pub fn bq_open(
         Ok(bq_raw)
     }
 }
-
 pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (bq, bs) = (&mut *bq_ptr, &mut *bs_ptr);
         if bs.n_active == 0 {
@@ -610,7 +580,6 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
             if bs.n_active == 0 {
                 break;
             }
-
             apply_bq_text_qual(
                 t.q_ptr as usize as *const c_void,
                 &*bq.src[t.slot as usize],

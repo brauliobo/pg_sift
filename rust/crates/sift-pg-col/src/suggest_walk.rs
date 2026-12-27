@@ -1,9 +1,3 @@
-//! Rust JSONB document walker for `sift.suggest_paths` (replacing C `walk_container` /
-//! `walk_value` / `skip_container` / `suggest_doc` in `col_suggest_hooks.c`).
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
 use crate::{
     shred::pg::CR3JsonbVal, shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL,
     shred::pg::JBV_NUMERIC, shred::pg::JBV_STRING, shred::pg::sift_r3_check_stack_depth,
@@ -11,21 +5,20 @@ use crate::{
     shred::pg::sift_r3_jb_iter_init, shred::pg::sift_r3_jb_iter_next,
     shred::pg::sift_r3_jb_root_info, shred::pg::sift_r3_numeric_out,
 };
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_core::c::sift_host_free;
 use sift_shred::suggest::SuggestTree;
-
 pub(super) const WJB_DONE: c_int = 0;
-pub(super) use crate::common::WJB_ELEM;
-pub(super) use crate::common::WJB_KEY;
+pub(super) use crate::common::{WJB_ELEM, WJB_KEY};
 pub(super) use sift_abi::pg::WJB_VALUE;
 pub(super) const WJB_BEGIN_ARRAY: c_int = 4;
 pub(super) const WJB_END_ARRAY: c_int = 5;
 use crate::shred::abi::SIFT_SHRED_MAX_STEPS;
-pub(super) use sift_abi::pg::WJB_BEGIN_OBJECT;
-pub(super) use sift_abi::pg::WJB_END_OBJECT;
-
+pub(super) use sift_abi::pg::{WJB_BEGIN_OBJECT, WJB_END_OBJECT};
 fn walk_container(
     tree: &mut SuggestTree,
     over_mem: bool,
@@ -34,11 +27,9 @@ fn walk_container(
     is_obj: bool,
     depth: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         host_result!(sift_r3_check_stack_depth())?;
         sift_pg_base::pg::check_interrupts()?;
-
         let mut it = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_jb_iter_init(cont, output, eb)
         })?;
@@ -50,7 +41,6 @@ fn walk_container(
             len: 0,
         };
         let mut tok = WJB_DONE;
-
         let res = (|| -> Result<(), SiftError> {
             loop {
                 sift_pg_base::host_result!(sift_r3_jb_iter_next(
@@ -104,12 +94,10 @@ fn walk_container(
                 }
             }
         })();
-
         sift_r3_jb_iter_free(it);
         res
     }
 }
-
 fn walk_value(
     tree: &mut SuggestTree,
     over_mem: bool,
@@ -117,7 +105,6 @@ fn walk_value(
     v: &CR3JsonbVal,
     depth: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match v.ty {
             JBV_NULL => tree.record_hit(node, 0, 0, ""),
@@ -145,11 +132,6 @@ fn walk_value(
         Ok(())
     }
 }
-
-/// Walks one PG `Jsonb *` document into `SuggestTree`, returning whether the root was a container.
-///
-/// # Safety
-/// `tree`, `jb`, `cont_out`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_suggest_walk_doc(
     tree: *mut SuggestTree,
     jb: *const c_void,
@@ -157,12 +139,9 @@ pub unsafe extern "C" fn sift_rs_suggest_walk_doc(
     cont_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
-            let mut is_scalar = false;
-            let mut cont = ptr::null();
-            let mut cont_len = 0;
+            let (mut is_scalar, mut cont, mut cont_len) = (false, ptr::null(), 0);
             sift_r3_jb_root_info(jb, &mut is_scalar, &mut cont, &mut cont_len);
             if is_scalar {
                 *cont_out = false;

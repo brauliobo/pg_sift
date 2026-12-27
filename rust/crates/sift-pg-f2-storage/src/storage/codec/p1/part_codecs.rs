@@ -1,11 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/granule/part/codecs.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_limit_get};
 use crate::f2::storage::abi::base::{CColIn, CColPromo};
 use crate::f2::storage::abi::granule::{
@@ -25,7 +17,10 @@ use crate::f2::storage::codec::p1::{
 use crate::f2::storage::common::{err_from_buf, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_free, sb_init};
 use crate::f2::storage::l0::rowbuf::{CRows, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SIFT_CODEC_SAMPLE_STRS: usize = 2048;
 const SIFT_CODEC_SAMPLE_BYTES: u64 = 32768;
 const SIFT_CODEC_MIN_BYTES: u64 = 4096;
@@ -37,7 +32,6 @@ const SIFT_CODEC_FSST_ADOPT_PCT: u64 = 85;
 const SIFT_CODEC_ZSTD_MIN_BYTES: u64 = 32768;
 const SIFT_CODEC_ZSTD_PROBE: usize = 16384;
 const SIFT_CODEC_ZSTD_ADOPT_PCT: u64 = 94;
-
 struct StrSample {
     p: Vec<*const c_char>,
     len: Vec<u32>,
@@ -45,15 +39,11 @@ struct StrSample {
     total_nn: u64,
     total_bytes: u64,
 }
-
 #[inline]
 fn sampled(col: &CColIn, i: usize, cap: u32) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *col.slen.add(i) }.min(cap)
 }
-
 fn take_sample(col: &CColIn, n: usize) -> StrSample {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut total_nn = 0u64;
         let mut total_bytes = 0u64;
@@ -91,7 +81,6 @@ fn take_sample(col: &CColIn, n: usize) -> StrSample {
         }
     }
 }
-
 fn push_sampled_str(
     col: &CColIn,
     i: usize,
@@ -100,12 +89,10 @@ fn push_sampled_str(
     bytes: &mut u64,
 ) {
     let sl = sampled(col, i, SIFT_CODEC_SAMPLE_BYTES as u32);
-    // SAFETY: `i < n` within `col.s`.
     p.push(unsafe { *col.s.add(i) });
     len.push(sl);
     *bytes += sl as u64;
 }
-
 fn take_run(col: &CColIn, n: usize) -> StrSample {
     let cap = n.min(SIFT_CODEC_SAMPLE_STRS);
     let mut p = Vec::with_capacity(cap);
@@ -115,7 +102,6 @@ fn take_run(col: &CColIn, n: usize) -> StrSample {
         if p.len() >= SIFT_CODEC_SAMPLE_STRS || bytes >= SIFT_CODEC_SAMPLE_BYTES {
             break;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if col.isnull.is_null() || !unsafe { *col.isnull.add(i) } {
             push_sampled_str(col, i, &mut p, &mut len, &mut bytes);
         }
@@ -128,20 +114,16 @@ fn take_run(col: &CColIn, n: usize) -> StrSample {
         total_bytes: 0,
     }
 }
-
 fn coded_bytes(t: *const c_void, sm: &StrSample) -> u64 {
     let longest = sm.len.iter().copied().max().unwrap_or(0) as usize;
     let mut buf = vec![0u8; 2 * longest + 1];
     let mut coded = 0u64;
     for (&sp, &sl) in sm.p.iter().zip(sm.len.iter()) {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         coded += unsafe { sift_fsst_encode(t, sp, sl, buf.as_mut_ptr()) } as u64;
     }
     coded
 }
-
 fn block_bytes(sm: &StrSample, tier: c_int, alg: c_int) -> u64 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut raw = Vec::with_capacity((sm.bytes as usize).max(1));
         for (&sp, &sl) in sm.p.iter().zip(sm.len.iter()) {
@@ -185,12 +167,10 @@ fn block_bytes(sm: &StrSample, tier: c_int, alg: c_int) -> u64 {
         if best > 0 { best as u64 } else { sm.bytes }
     }
 }
-
 fn adopted(adopt: *const CPartDicts, col: c_int, kind: c_int) -> *const CGranulePartDict {
     if adopt.is_null() {
         return ptr::null();
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let a = unsafe { &*adopt };
     for d in unsafe { sift_pg_base::guard::opt_slice(a.d, a.n as usize) } {
         if d.col as c_int == col && d.kind as c_int == kind {
@@ -199,7 +179,6 @@ fn adopted(adopt: *const CPartDicts, col: c_int, kind: c_int) -> *const CGranule
     }
     ptr::null()
 }
-
 #[inline]
 fn fsst_run_ok(coded: u64, block: u64, tier: c_int) -> bool {
     if tier == SIFT_TIER_COLD_L2 {
@@ -208,7 +187,6 @@ fn fsst_run_ok(coded: u64, block: u64, tier: c_int) -> bool {
         coded * 3 < block * 4
     }
 }
-
 fn fsst_for(
     col: &CColIn,
     n: usize,
@@ -218,7 +196,6 @@ fn fsst_for(
     adopt: *const CGranulePartDict,
     table: &mut CStringInfoData,
 ) -> Result<(*mut c_void, u64), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let t = scope_alloc(SIFT_FSST_SIZE, false)?;
         let mut eb = SiftErrBuf::zeroed();
@@ -236,7 +213,6 @@ fn fsst_for(
                 return Ok((t, est));
             }
         }
-
         sift_fsst_train(
             t,
             sm.p.as_ptr(),
@@ -244,7 +220,6 @@ fn fsst_for(
             sm.p.len() as c_int,
             ptr::null_mut(),
         );
-
         let coded = coded_bytes(t, sm);
         let st = sift_r3_fsst_put_table_try(table, t, &mut eb);
         if st != SiftStatus::Ok {
@@ -266,9 +241,7 @@ fn fsst_for(
         }
     }
 }
-
 fn zstd_probe(col: &CColIn, n: usize, cdict: *const c_void) -> (u64, u64, u64) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut buf = Vec::with_capacity(SIFT_CODEC_ZSTD_PROBE);
         for i in 0..n {
@@ -303,7 +276,6 @@ fn zstd_probe(col: &CColIn, n: usize, cdict: *const c_void) -> (u64, u64, u64) {
         (with_dict, plain, buf.len() as u64)
     }
 }
-
 fn zstd_for(
     cx: *mut sift_abi::HostMemCtx,
     col: &CColIn,
@@ -312,7 +284,6 @@ fn zstd_for(
     fsst_est: u64,
     adopt: *const CGranulePartDict,
 ) -> Result<(*mut c_void, *mut u8, u32), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let zlim = sift_host_limit_get(c"zstd_dict_bytes".as_ptr(), 16_384) as u64;
         let mut dict_cap =
@@ -388,14 +359,11 @@ fn zstd_for(
         if keep {
             return Ok((cdict, dict, zlen as u32));
         }
-
         sift_r3_p1_cdict_disown(cb, cdict);
         scope_free(dict);
-
         Ok((ptr::null_mut(), ptr::null_mut(), 0))
     }
 }
-
 fn part_codecs_train_impl(
     rows: &CRows,
     tier: c_int,
@@ -403,7 +371,6 @@ fn part_codecs_train_impl(
     promos: *const CColPromo,
     adopt: *const CPartDicts,
 ) -> Result<*mut CPartCodecs, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let old = sift_r3_mcxt_current();
         let cx = super::wire::rb_ctx_create_named(old, c"sift part codecs")?;
@@ -517,18 +484,11 @@ fn part_codecs_train_impl(
         res
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_part_codecs_free(pc: *mut CPartCodecs) {
     if !pc.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_rb_ctx_delete((*pc).cx.cast()) };
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_codecs_train(
     rows: *const CRows,
     tier: c_int,
@@ -537,9 +497,7 @@ pub unsafe fn sift_r3_part_codecs_train(
     adopt: *const CPartDicts,
     out: *mut *mut CPartCodecs,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let pc = part_codecs_train_impl(unsafe { &*rows }, tier, dicts, promos, adopt)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = pc };
     Ok(())
 }

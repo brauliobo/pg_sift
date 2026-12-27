@@ -1,24 +1,18 @@
-//! Shared C-ABI structs, SIMD dispatch binding, and `SIFT_TESTING` counters for
-//! compressed filter kernels (`src/col/f2/portable.h`, `src/col/cfilt_stats.h`).
-
 #[cfg(feature = "testing")]
 use core::cell::Cell;
 use core::slice;
 #[cfg(feature = "testing")]
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering;
+use sift_granule::cfilt::{CfKind, CfResult, CfTest};
 #[cfg(feature = "testing")]
 use std::sync::Mutex;
-
-use sift_granule::cfilt::{CfKind, CfResult, CfTest};
-
 pub(crate) const BLOCK: u32 = 64;
 pub(crate) const SET_BITMAP_BITS: u64 = 1u64 << 18;
 #[cfg(feature = "testing")]
 pub use crate::f2::consts::SIFT_CFSTAT_PACKED_PASSES;
 #[cfg(feature = "testing")]
 pub use sift_pg_col::host::types::SIFT_CFSTAT_COUNT;
-
 /// C-ABI mirror of `SiftCfResult` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -28,7 +22,6 @@ pub enum SiftCfResult {
     Bits = 2,
     Unsupported = 3,
 }
-
 impl From<CfResult> for SiftCfResult {
     #[inline]
     fn from(r: CfResult) -> Self {
@@ -40,7 +33,6 @@ impl From<CfResult> for SiftCfResult {
         }
     }
 }
-
 /// C-ABI mirror of `SiftCfKind` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -53,7 +45,6 @@ pub enum SiftCfKind {
     NSet = 5,
     Member = 6,
 }
-
 /// C-ABI mirror of `SiftCfTest` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -66,7 +57,6 @@ pub struct SiftCfTest {
     pub member: *const u64,
     pub nmember: u32,
 }
-
 /// C-ABI mirror of `SiftCfBounds` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -75,7 +65,6 @@ pub struct SiftCfBounds {
     pub vmin: i64,
     pub vmax: i64,
 }
-
 /// C-ABI mirror of `SiftCfFor` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -87,7 +76,6 @@ pub struct SiftCfFor {
     pub range: SiftCfBounds,
     pub live: *const u64,
 }
-
 /// C-ABI mirror of `SiftCfRle` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -97,7 +85,6 @@ pub struct SiftCfRle {
     pub vals: *const i64,
     pub lens: *const u32,
 }
-
 /// C-ABI mirror of `SiftCfDict` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -109,24 +96,14 @@ pub struct SiftCfDict {
     pub match_bits: *const u64,
     pub live: *const u64,
 }
-
 pub use crate::f2::storage::codec::cfilt::simd::SiftCfSimdOps;
 use crate::f2::storage::codec::cfilt::simd::sift_cf_simd;
-
 #[inline]
 pub(crate) fn active_cf_simd() -> &'static SiftCfSimdOps {
-    // SAFETY: `sift_cf_simd` is initialized by `col/granule/cfilt/simd.c` (or test stub)
-    // to a valid `'static` `SiftCfSimdOps` table.
     unsafe { &*sift_cf_simd.load(Ordering::Relaxed) }
 }
-
-// ============================================================================
-// Testing counters (`SIFT_TESTING`)
-// ============================================================================
-
 #[cfg(feature = "testing")]
 type SiftCfiltStatHook = unsafe extern "C" fn(id: u32, delta: u64);
-
 #[cfg(feature = "testing")]
 static CFILT_LOCAL_STATS: [AtomicU64; SIFT_CFSTAT_COUNT] = [
     AtomicU64::new(0),
@@ -139,22 +116,18 @@ static CFILT_LOCAL_STATS: [AtomicU64; SIFT_CFSTAT_COUNT] = [
     AtomicU64::new(0),
     AtomicU64::new(0),
 ];
-
 #[cfg(feature = "testing")]
 static CFILT_STAT_HOOK: Mutex<Option<SiftCfiltStatHook>> = Mutex::new(None);
-
 #[cfg(feature = "testing")]
 thread_local! {
     static CFILT_FRAMED_DEPTH: Cell<i32> = const { Cell::new(0) };
     static CFILT_FRAMED_PACKED: Cell<bool> = const { Cell::new(false) };
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cfilt_stat_set_hook(hook: Option<SiftCfiltStatHook>) {
     *CFILT_STAT_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cfilt_stat_framed_begin() {
@@ -166,7 +139,6 @@ pub extern "C" fn sift_cfilt_stat_framed_begin() {
         }
     });
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cfilt_stat_framed_end() {
@@ -183,7 +155,6 @@ pub extern "C" fn sift_cfilt_stat_framed_end() {
         sift_cfilt_stat_add(SIFT_CFSTAT_PACKED_PASSES, 1);
     }
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cfilt_stat_add(id: u32, delta: u64) {
@@ -196,22 +167,17 @@ pub extern "C" fn sift_cfilt_stat_add(id: u32, delta: u64) {
     }
     let hook = *CFILT_STAT_HOOK.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(hook) = hook {
-        // SAFETY: hook is a C stat callback that never longjmps; lock already dropped.
         unsafe { hook(id, delta) };
     } else {
         CFILT_LOCAL_STATS[id as usize].fetch_add(delta, Ordering::Relaxed);
     }
 }
-
-/// # Safety
-/// `out` must point to at least `SIFT_CFSTAT_COUNT` writable `u64`s.
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cfilt_stat_read_local(out: *mut u64, reset: bool) {
     if out.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `out` holds `SIFT_CFSTAT_COUNT` writable u64s.
     let dst = unsafe { slice::from_raw_parts_mut(out, SIFT_CFSTAT_COUNT) };
     for (slot, stat) in dst.iter_mut().zip(CFILT_LOCAL_STATS.iter()) {
         *slot = if reset {
@@ -221,19 +187,12 @@ pub unsafe extern "C" fn sift_cfilt_stat_read_local(out: *mut u64, reset: bool) 
         };
     }
 }
-
 #[inline]
 pub(crate) fn cfstat_add(_id: u32, _delta: u64) {
     #[cfg(feature = "testing")]
     sift_cfilt_stat_add(_id, _delta);
 }
-
-// ============================================================================
-// Shared pure bit/test helpers
-// ============================================================================
-
 pub(crate) use crate::f2::storage::codec::core::bit_words as words_of;
-
 #[inline]
 pub(crate) const fn width_mask(bits: u32) -> u64 {
     if bits >= 64 {
@@ -242,46 +201,43 @@ pub(crate) const fn width_mask(bits: u32) -> u64 {
         (1u64 << bits) - 1
     }
 }
-
 #[inline]
 pub(crate) const fn is_range(t: &SiftCfTest) -> bool {
     matches!(t.kind, SiftCfKind::Range | SiftCfKind::NRange)
 }
-
 #[inline]
 pub(crate) fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
-    let kind = match t.kind {
-        SiftCfKind::None => CfKind::None,
-        SiftCfKind::All => CfKind::All,
-        SiftCfKind::Range => CfKind::Range,
-        SiftCfKind::NRange => CfKind::NotRange,
-        SiftCfKind::Set => CfKind::Set,
-        SiftCfKind::NSet => CfKind::NotSet,
-        SiftCfKind::Member => CfKind::Member,
-    };
-    let set = if t.nset == 0 || t.set.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `t.set` holds `t.nset` readable `i64`s.
-        unsafe { slice::from_raw_parts(t.set, t.nset as usize) }
-    };
-    let member_words = (t.nmember as usize).div_ceil(64);
-    let member = if member_words == 0 || t.member.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `t.member` holds `ceil(t.nmember / 64)` readable `u64`s.
-        unsafe { slice::from_raw_parts(t.member, member_words) }
-    };
-    CfTest {
-        kind,
-        lo: t.lo,
-        hi: t.hi,
-        set,
-        member,
-        nmember: t.nmember,
+    unsafe {
+        let kind = match t.kind {
+            SiftCfKind::None => CfKind::None,
+            SiftCfKind::All => CfKind::All,
+            SiftCfKind::Range => CfKind::Range,
+            SiftCfKind::NRange => CfKind::NotRange,
+            SiftCfKind::Set => CfKind::Set,
+            SiftCfKind::NSet => CfKind::NotSet,
+            SiftCfKind::Member => CfKind::Member,
+        };
+        let set = if t.nset == 0 || t.set.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(t.set, t.nset as usize)
+        };
+        let member_words = (t.nmember as usize).div_ceil(64);
+        let member = if member_words == 0 || t.member.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(t.member, member_words)
+        };
+        CfTest {
+            kind,
+            lo: t.lo,
+            hi: t.hi,
+            set,
+            member,
+            nmember: t.nmember,
+        }
     }
 }
-
 #[inline]
 pub(crate) fn bounds_verdict(t: &SiftCfTest, b: &SiftCfBounds) -> SiftCfResult {
     if t.kind == SiftCfKind::None {
@@ -302,7 +258,6 @@ pub(crate) fn bounds_verdict(t: &SiftCfTest, b: &SiftCfBounds) -> SiftCfResult {
         let set = if t.nset == 0 || t.set.is_null() {
             &[][..]
         } else {
-            // SAFETY: caller guarantees `t.set` holds `t.nset` sorted `i64`s.
             unsafe { slice::from_raw_parts(t.set, t.nset as usize) }
         };
         let idx = set.partition_point(|&v| v < b.vmin);
@@ -325,7 +280,6 @@ pub(crate) fn bounds_verdict(t: &SiftCfTest, b: &SiftCfBounds) -> SiftCfResult {
         SiftCfResult::Bits
     }
 }
-
 #[inline]
 pub(crate) fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: u32) -> SiftCfResult {
     if n == 0 {
@@ -341,8 +295,7 @@ pub(crate) fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: u32) -> Sift
     if rem != 0 {
         out[nw - 1] &= tail_mask;
     }
-    let mut cnt = 0u32;
-    let mut lcnt = 0u32;
+    let (mut cnt, mut lcnt) = (0u32, 0u32);
     for w in 0..nw {
         if let Some(lv) = live {
             let lw = if w + 1 == nw {
@@ -364,14 +317,12 @@ pub(crate) fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: u32) -> Sift
         SiftCfResult::Bits
     }
 }
-
 #[inline]
 pub(crate) fn invert_bits(out: &mut [u64], n: u32) {
     for w in out.iter_mut().take(words_of(n)) {
         *w = !*w;
     }
 }
-
 #[inline]
 pub(crate) fn offset_window(
     t: &SiftCfTest,
@@ -403,7 +354,6 @@ pub(crate) fn offset_window(
     }
     Ok((lo as u64, (hi - lo) as u64))
 }
-
 pub(crate) fn set_bitmap(
     t: &SiftCfTest,
     base: i64,
@@ -427,7 +377,6 @@ pub(crate) fn set_bitmap(
     let set = if t.nset == 0 || t.set.is_null() {
         &[][..]
     } else {
-        // SAFETY: caller guarantees `t.set` holds `t.nset` readable `i64`s.
         unsafe { slice::from_raw_parts(t.set, t.nset as usize) }
     };
     for &v in set {
@@ -438,12 +387,10 @@ pub(crate) fn set_bitmap(
     }
     Some((bm, top))
 }
-
 #[inline]
 pub(crate) fn bitmap_has(bm: &[u64], lim: u64, o: u64) -> bool {
     o <= lim && ((bm[(o >> 6) as usize] >> (o & 63)) & 1) != 0
 }
-
 pub(crate) fn collect_set_offsets(
     t: &SiftCfTest,
     base: i64,
@@ -454,7 +401,6 @@ pub(crate) fn collect_set_offsets(
     let set = if t.nset == 0 || t.set.is_null() {
         &[][..]
     } else {
-        // SAFETY: caller guarantees `t.set` holds `t.nset` readable `i64`s.
         unsafe { slice::from_raw_parts(t.set, t.nset as usize) }
     };
     let mut nvals = 0u32;
@@ -467,11 +413,8 @@ pub(crate) fn collect_set_offsets(
     }
     nvals
 }
-
 pub(crate) fn match_summary(match_bits: &[u64], dict_n: u32) -> (u32, u32, u32) {
-    let mut k = 0u32;
-    let mut first = dict_n;
-    let mut last = 0u32;
+    let (mut k, mut first, mut last) = (0u32, dict_n, 0u32);
     let nw = words_of(dict_n);
     for (w, &raw_word) in match_bits.iter().enumerate().take(nw) {
         let mut word = raw_word;
@@ -489,7 +432,6 @@ pub(crate) fn match_summary(match_bits: &[u64], dict_n: u32) -> (u32, u32, u32) 
     }
     (k, first, last)
 }
-
 #[inline]
 pub(crate) fn preflight_bits_n(bits: u32, max_bits: u32, n: u32) -> Option<SiftCfResult> {
     if bits > max_bits {
@@ -500,26 +442,24 @@ pub(crate) fn preflight_bits_n(bits: u32, max_bits: u32, n: u32) -> Option<SiftC
         None
     }
 }
-
 pub(crate) unsafe fn prepare_out_and_live<'a>(
     out: *mut u64,
     live: *const u64,
     n: u32,
 ) -> (&'a mut [u64], Option<&'a [u64]>) {
-    cfstat_add(0, 1);
-    let nw = words_of(n);
-    // SAFETY: caller guarantees `out` holds `nw` writable `u64`s.
-    let out_slice = unsafe { slice::from_raw_parts_mut(out, nw) };
-    out_slice.fill(0);
-    let live_slice = if live.is_null() {
-        None
-    } else {
-        // SAFETY: caller guarantees `live` holds `nw` readable `u64`s.
-        Some(unsafe { slice::from_raw_parts(live, nw) })
-    };
-    (out_slice, live_slice)
+    unsafe {
+        cfstat_add(0, 1);
+        let nw = words_of(n);
+        let out_slice = slice::from_raw_parts_mut(out, nw);
+        out_slice.fill(0);
+        let live_slice = if live.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(live, nw))
+        };
+        (out_slice, live_slice)
+    }
 }
-
 pub(crate) enum DictPreflight<'a> {
     Done(SiftCfResult),
     Scan {
@@ -529,7 +469,6 @@ pub(crate) enum DictPreflight<'a> {
         last: u32,
     },
 }
-
 pub(crate) unsafe fn dict_preflight<'a>(
     dict_n: u32,
     bits: u32,
@@ -551,7 +490,6 @@ pub(crate) unsafe fn dict_preflight<'a>(
     if match_bits.is_null() {
         return DictPreflight::Done(SiftCfResult::Unsupported);
     }
-    // SAFETY: caller guarantees `match_bits` holds `ceil(dict_n / 64)` readable `u64`s.
     let match_slice = unsafe { slice::from_raw_parts(match_bits, words_of(dict_n)) };
     let (k, first, last) = match_summary(match_slice, dict_n);
     if k == 0 {

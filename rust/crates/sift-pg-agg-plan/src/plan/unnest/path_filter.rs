@@ -1,5 +1,3 @@
-//! Submodule split from `path.rs`.
-
 use crate::hooks::{
     sift_rs_un_path_commute_op, sift_rs_un_path_compile_cnf, sift_rs_un_path_expand_atom,
     sift_rs_un_path_recheck_rows, sift_rs_un_path_validate_ints,
@@ -39,12 +37,9 @@ use sift_abi::pg::{
     BTLESS_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, FLOAT8OID, INT2OID, INT4OID, INT8OID,
     TEXTOID,
 };
-use sift_agg_exec::unnest::path::PathAtomSpec;
-use sift_agg_exec::unnest::path::PathExprNode;
-use sift_agg_exec::unnest::path::PathPredTerm;
+use sift_agg_exec::unnest::path::{PathAtomSpec, PathExprNode, PathPredTerm};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
-
 fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, SiftError> {
     match typid {
         TEXTOID => {
@@ -64,7 +59,6 @@ fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, Si
         _ => Ok(iv as u64),
     }
 }
-
 pub fn unnest_cmp_pred_inner(
     col: c_int,
     typid: u32,
@@ -123,7 +117,6 @@ pub fn unnest_cmp_pred_inner(
     let rhs = make_const(typid, -1, coll, i32::from(len), value, false, byval)?;
     make_opclause(opno, BOOLOID, false, lhs, rhs, 0, coll, true)
 }
-
 struct PathCtx<'a> {
     p: *mut c_void,
     rte: &'a mut CSiftAggElemRte,
@@ -132,7 +125,6 @@ struct PathCtx<'a> {
     keyed: bool,
     ok: bool,
 }
-
 unsafe fn fill_atom_spec(
     c: &mut PathCtx<'_>,
     key: *const c_char,
@@ -141,7 +133,6 @@ unsafe fn fill_atom_spec(
     out: &mut PathAtomSpec,
 ) -> Result<bool, SiftError> {
     let mut astext = false;
-    // SAFETY: `c.p` is valid `AggPlan`.
     let typ = unsafe { unnest_member_type_inner(c.p, c.rte, key, &mut astext)? };
     *out = PathAtomSpec {
         num_int_val: 0,
@@ -188,7 +179,6 @@ unsafe fn fill_atom_spec(
     out.kcol = unnest_rte_col_inner(c.rte, key, INT8OID, true)?;
     Ok(out.vcol >= 0 && out.kcol >= 0)
 }
-
 fn term_to_expr(
     t: &PathPredTerm,
     atoms: &[PathAtomSpec],
@@ -207,14 +197,12 @@ fn term_to_expr(
         unnest_cmp_pred_inner(t.col, t.typid, t.op, d)
     }
 }
-
 fn path_atom_spec_zero() -> PathAtomSpec {
     let mut spec: PathAtomSpec = PathAtomSpec::default();
     spec.vcol = -1;
     spec.kcol = -1;
     spec
 }
-
 unsafe fn atom_clause(
     c: &mut PathCtx<'_>,
     key: *const c_char,
@@ -222,36 +210,35 @@ unsafe fn atom_clause(
     lit: &CLit,
     neg: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut spec = path_atom_spec_zero();
-    let mut terms = [PathPredTerm {
-        col: 0,
-        typid: 0,
-        op: 0,
-        arg: 0,
-        is_kind: false,
-        _pad: [0; 3],
-    }; 4];
-    // SAFETY: `c.p` is valid.
-    if !unsafe { fill_atom_spec(c, key, op, lit, &mut spec)? } {
-        c.ok = false;
-        return Ok(ptr::null_mut());
+    unsafe {
+        let mut spec = path_atom_spec_zero();
+        let mut terms = [PathPredTerm {
+            col: 0,
+            typid: 0,
+            op: 0,
+            arg: 0,
+            is_kind: false,
+            _pad: [0; 3],
+        }; 4];
+        if !(fill_atom_spec(c, key, op, lit, &mut spec)?) {
+            c.ok = false;
+            return Ok(ptr::null_mut());
+        }
+        let nt = sift_rs_un_path_expand_atom(&spec, 0, neg, terms.as_mut_ptr(), 4);
+        if nt < 0 {
+            c.ok = false;
+            return Ok(ptr::null_mut());
+        }
+        let mut out = ptr::null_mut();
+        for t in &terms[..nt as usize] {
+            out = lappend(
+                out,
+                term_to_expr(t, core::slice::from_ref(&spec), core::slice::from_ref(lit))?,
+            )?;
+        }
+        Ok(out)
     }
-    // SAFETY: `terms` has 4 slots.
-    let nt = unsafe { sift_rs_un_path_expand_atom(&spec, 0, neg, terms.as_mut_ptr(), 4) };
-    if nt < 0 {
-        c.ok = false;
-        return Ok(ptr::null_mut());
-    }
-    let mut out = ptr::null_mut();
-    for t in &terms[..nt as usize] {
-        out = lappend(
-            out,
-            term_to_expr(t, core::slice::from_ref(&spec), core::slice::from_ref(lit))?,
-        )?;
-    }
-    Ok(out)
 }
-
 fn parse_filter_ast(
     c: &mut PathCtx<'_>,
     nodes: &mut Vec<PathExprNode>,
@@ -260,7 +247,6 @@ fn parse_filter_ast(
     v_buf: &mut [u8],
     v_type: i32,
 ) -> Result<i32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         check_stack_and_interrupts()?;
         let mut hr = requests::JsonPath::default();
@@ -385,9 +371,7 @@ fn parse_filter_ast(
         Ok(idx)
     }
 }
-
 unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let args = func_args(e)?;
         let mut silent = true;
@@ -442,9 +426,7 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
         ar.arg0 = filt_buf.as_mut_ptr().cast();
         ar.arg1 = expr_buf.as_mut_ptr().cast();
         let et = ar.execute()?.i32s[0];
-        let mut nodes = Vec::new();
-        let mut atoms = Vec::new();
-        let mut lits = Vec::new();
+        let (mut nodes, mut atoms, mut lits) = (Vec::new(), Vec::new(), Vec::new());
         let root = parse_filter_ast(c, &mut nodes, &mut atoms, &mut lits, &mut expr_buf, et)?;
         let mut offs = [0i32; PATH_CNF_CLAUSES + 1];
         let mut terms = vec![
@@ -489,7 +471,6 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
         Ok(out)
     }
 }
-
 unsafe fn object_clauses(
     c: &mut PathCtx<'_>,
     obj: *mut c_void,
@@ -527,7 +508,6 @@ unsafe fn object_clauses(
         dr.i32s[1] = ok.i32s[2];
         dr.arg0 = ok.arg1;
         let key_cstr = dr.execute()?.arg0.cast();
-        // SAFETY: `c.p` is valid.
         let clause = unsafe { atom_clause(c, key_cstr, SCMP_EQ, &lit, false)? };
         if !c.ok {
             return Ok(ptr::null_mut());
@@ -536,7 +516,6 @@ unsafe fn object_clauses(
     }
     Ok(out)
 }
-
 unsafe fn contains_parts(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_void, SiftError> {
     let Some((arr, sz)) = pattern_array(e)? else {
         return Ok(ptr::null_mut());
@@ -558,7 +537,6 @@ unsafe fn contains_parts(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c
         if o.i32s[0] != WJB_ELEM {
             break;
         }
-        // SAFETY: `c.p` is valid.
         let part = if o.i32s[1] == JBV_BINARY {
             unsafe { object_clauses(c, o.arg1, jbv_sz)? }
         } else {
@@ -571,7 +549,6 @@ unsafe fn contains_parts(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c
     }
     Ok(parts)
 }
-
 fn part_quals(clauses: *const c_void) -> Result<*mut c_void, SiftError> {
     let mut quals = ptr::null_mut();
     for i in 0..list_len(clauses)? {
@@ -585,7 +562,6 @@ fn part_quals(clauses: *const c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(quals)
 }
-
 fn exists_keys(e: *const c_void) -> Result<*mut c_void, SiftError> {
     let args = func_args(e)?;
     let k = node_inspect(strip_relabel(list_nth(args, 1)?)?)?;
@@ -605,7 +581,6 @@ fn exists_keys(e: *const c_void) -> Result<*mut c_void, SiftError> {
     let nl = dec.arg1.cast::<bool>();
     let mut keys = ptr::null_mut();
     for i in 0..n as usize {
-        // SAFETY: `deconstruct_array` populated `n` elements.
         let (is_null, val) = unsafe { (*nl.add(i), *el.add(i)) };
         if is_null {
             return Ok(ptr::null_mut());
@@ -614,14 +589,12 @@ fn exists_keys(e: *const c_void) -> Result<*mut c_void, SiftError> {
     }
     Ok(keys)
 }
-
 unsafe fn string_parts(
     c: &PathCtx<'_>,
     strings: *const c_void,
     any: bool,
 ) -> Result<*mut c_void, SiftError> {
     let mut astext = false;
-    // SAFETY: `c.p` is valid.
     let mt = unsafe { unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)? };
     let n = list_len(strings)?;
     if strings.is_null() || n as usize > SIFT_AGG_XPARTS || mt != TEXTOID || astext {
@@ -644,9 +617,7 @@ unsafe fn string_parts(
     }
     Ok(parts)
 }
-
 unsafe fn int_parts(c: &PathCtx<'_>, ints: *const c_void) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut astext = false;
         let typ = unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)?;
@@ -678,7 +649,6 @@ unsafe fn int_parts(c: &PathCtx<'_>, ints: *const c_void) -> Result<*mut c_void,
         Ok(parts)
     }
 }
-
 pub unsafe fn unnest_path_quals_inner(
     p: *mut c_void,
     rte: &mut CSiftAggElemRte,
@@ -694,7 +664,6 @@ pub unsafe fn unnest_path_quals_inner(
         ok: true,
     };
     let fid = call_func(e)?;
-    // SAFETY: `p` is valid `AggPlan`.
     let clauses = unsafe {
         if array_test_call_inner(e)? {
             array_test_parts_inner(e)?
@@ -724,7 +693,6 @@ pub unsafe fn unnest_path_quals_inner(
     }
     Ok(true)
 }
-
 fn collect_path_bound(
     expr: *const c_void,
     stream: c_int,
@@ -746,7 +714,6 @@ fn collect_path_bound(
         {
             let b = mcxt_alloc(ptr::null_mut(), size_of::<CSiftAggPathBound>(), false)?
                 .cast::<CSiftAggPathBound>();
-            // SAFETY: newly allocated `CSiftAggPathBound`.
             unsafe {
                 *b = CSiftAggPathBound {
                     stream,
@@ -763,33 +730,19 @@ fn collect_path_bound(
     }
     Ok(())
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_path_bounds`.
-///
-/// # Safety
-/// `x` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_path_bounds(x_ptr: *const CSiftAggExt) -> *mut c_void {
-    pg_call_ret(ptr::null_mut(), || {
-        // SAFETY: `x_ptr` is valid.
-        unsafe {
-            let x = &*x_ptr;
-            let mut bounds = ptr::null_mut();
-            for i in 0..list_len(x.test_quals)? {
-                let test = list_nth(x.test_quals, i)?;
-                if !list_nth(test, 1)?.is_null() {
-                    collect_path_bound(list_nth(test, 0)?, x.test[i as usize].stream, &mut bounds)?;
-                }
+    pg_call_ret(ptr::null_mut(), || unsafe {
+        let (x, mut bounds) = (&*x_ptr, ptr::null_mut());
+        for i in 0..list_len(x.test_quals)? {
+            let test = list_nth(x.test_quals, i)?;
+            if !list_nth(test, 1)?.is_null() {
+                collect_path_bound(list_nth(test, 0)?, x.test[i as usize].stream, &mut bounds)?;
             }
-            Ok(bounds)
         }
+        Ok(bounds)
     })
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_path_recheck_rows`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/ffi.h`.
 pub unsafe fn sift_agg_unnest_path_recheck_rows(
     held: *mut u64,
     nrows: u32,
@@ -798,6 +751,5 @@ pub unsafe fn sift_agg_unnest_path_recheck_rows(
     offsets: *const u32,
     bound: f64,
 ) {
-    // SAFETY: delegates directly to crate-internal implementation.
     unsafe { sift_rs_un_path_recheck_rows(held, nrows, values, valid, offsets, bound) };
 }

@@ -1,20 +1,13 @@
-//! Rust planning-check driver for `src/agg/expr/pg.h`, backed by `#![forbid(unsafe_code)]`
-//! `sift_col_am::expr_plan`.
-
+use super::expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
+use super::host_cb::{pg_children, pg_node_list, pg_op};
 use core::ffi::c_int;
-
 use sift_col_am::expr_plan::{
     ExprPlanHost, run_cache_ok, run_case_count_pred, run_coal_plan_init, run_collect_vars,
     run_leader_only, run_pgexpr_exec, run_plan_ok, run_strip_zero_interval,
 };
 use sift_host::SiftError;
-
-use super::expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
-use super::host_cb::{pg_children, pg_node_list, pg_op};
 use sift_pg_agg_plan::plan::s1::host::{S1Io, s1_ast};
-
 struct PgExprPlanHost;
-
 impl PgExprPlanHost {
     fn leaf(sub: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
         let mut io = S1Io {
@@ -26,7 +19,6 @@ impl PgExprPlanHost {
         s1_ast(16, &mut io)
     }
 }
-
 impl ExprPlanHost for PgExprPlanHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
         pg_op(9, n, 0, 0)
@@ -124,11 +116,6 @@ impl ExprPlanHost for PgExprPlanHost {
         Ok(Self::leaf(8, root, n, 0)? != 0)
     }
 }
-
-/// Dispatches `expr_plan` AST planning checks and walkers directly from Rust.
-///
-/// # Safety
-/// `pgx` must be valid for `mode == 7`.
 pub unsafe fn expr_plan_run(
     mode: c_int,
     a: u64,
@@ -138,9 +125,7 @@ pub unsafe fn expr_plan_run(
     pgx: *mut CSiftAggPgExpr,
 ) -> Result<(u64, u64, bool), SiftError> {
     let host = PgExprPlanHost;
-    let mut r_u64 = 0u64;
-    let mut r_u64_b = 0u64;
-    let mut r_bool = false;
+    let (mut r_u64, mut r_u64_b, mut r_bool) = (0u64, 0u64, false);
     match mode {
         1 => r_bool = run_pgexpr_exec(&host, a)?,
         2 => {
@@ -166,7 +151,6 @@ pub unsafe fn expr_plan_run(
         }
         6 => r_bool = run_leader_only(&host, a, b)?,
         7 => {
-            // SAFETY: caller passes valid `SiftAggPgExpr *` for mode 7.
             let x = unsafe { &mut *pgx };
             let nin = (x.nin.max(0) as usize).min(x.inputs.len());
             let in_types: Vec<(u32, i32)> =

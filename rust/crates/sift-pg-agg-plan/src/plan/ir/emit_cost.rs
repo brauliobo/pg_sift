@@ -1,40 +1,28 @@
-//! Rust replacement for `plan_emit.c`:
-//! Top-level `plan_statement` CTE trial orchestration, partitioned/table/index scan
-//! pricing, star-join pass costing, and rank-sort plan rewriting.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_host::SiftError;
-
 use crate::hooks::sift_f2d_granule_rows;
 use crate::plan::abi::star::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR};
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
+use crate::plan::bridge::support::{
+    leaf_q, list_len, list_nth, sift_agg_rel_card_view, sift_star_chunks, sift_star_parts_split,
+    sift_store_ops_for_oid,
+};
 use crate::plan::cost::scope::{
     SiftRsPartLeafPrice, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan,
     sift_rs_star_pass_cost, sift_rs_star_str_bytes,
 };
 use crate::plan::cte::trial::sift_rs_rank_sort_eligible;
+use crate::plan::ir::emit::*;
+use crate::plan::scope::scan_shell::{sift_star_cls_of_type, sift_star_shape_of};
 use crate::plan::star::exec::{sift_star_dense_est, sift_star_table_est};
 use crate::plan::star::row::sift_star_int_width;
+use crate::plan::star::run_exports::sift_agg_star_budget;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-
-use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
-use crate::plan::bridge::support::leaf_q;
-use crate::plan::bridge::support::list_len;
-use crate::plan::bridge::support::list_nth;
-use crate::plan::bridge::support::sift_agg_rel_card_view;
-use crate::plan::bridge::support::sift_star_chunks;
-use crate::plan::bridge::support::sift_star_parts_split;
-use crate::plan::bridge::support::sift_store_ops_for_oid;
-use crate::plan::scope::scan_shell::{sift_star_cls_of_type, sift_star_shape_of};
-use crate::plan::star::run_exports::sift_agg_star_budget;
-
-use crate::plan::ir::emit::*;
+use sift_pg_base::pg::frame::pg_result;
 /* ---- 2. Partitioned Scan Pricing ---- */
-
 fn leaves_alike(
     p: *const c_void,
     part_leaves: *const sift_abi::PgList,
@@ -46,14 +34,12 @@ fn leaves_alike(
     let tbl0 = (m0 & 1) != 0;
     let nc0 = ((m0 >> 8) & 0xff) as i32;
     let nkc0 = ((m0 >> 16) & 0xff) as i32;
-    // SAFETY: pure lookup.
     let ops0 = unsafe { sift_store_ops_for_oid(oid0, tbl0) };
     for k in 0..n {
         let leaf = list_nth(part_leaves.cast(), k);
         let mk = leaf_q(7, p, leaf, i64::from(k));
         let oid = (mk >> 32) as u32;
         let tbl = (mk & 1) != 0;
-        // SAFETY: pure lookup.
         if unsafe { sift_store_ops_for_oid(oid, tbl) } != ops0 || tbl != tbl0 {
             return Ok(false);
         }
@@ -83,7 +69,6 @@ fn leaves_alike(
     }
     Ok(true)
 }
-
 fn price_leaf_one(
     p: *const c_void,
     leaf: *mut c_void,
@@ -93,7 +78,6 @@ fn price_leaf_one(
     out: &mut SiftRsPartLeafPrice,
 ) -> Result<(), SiftError> {
     let mut a = planner::AggSpecOfSource::default();
-
     a.arg0 = p.cast_mut();
     a.arg1 = leaf;
     a.arg2 = core::ptr::from_mut(out).cast();
@@ -102,7 +86,6 @@ fn price_leaf_one(
     a.value0 = groups.to_bits();
     a.execute()
 }
-
 fn sum_leaves_rs(
     p: *const c_void,
     kind: c_int,
@@ -115,12 +98,9 @@ fn sum_leaves_rs(
     let part_leaves = pi[3] as usize as *const sift_abi::PgList;
     let n = list_len(part_leaves.cast());
     let alike = n > 8 && leaves_alike(p, part_leaves, n)?;
-    // SAFETY: `p` has `spec` embedded — check `sift_agg_part_prune_at_start` via leaf or query?
-    // Use op 21 sub 2 only when start_prune is true; read start_prune via `sift_agg_part_prune_at_start`!
     let start_prune = leaf_q(6, p, ptr::null(), 8) != 0;
     let prune_share = if start_prune {
         let mut a = planner::AggPartPruneStartShare::default();
-
         a.arg0 = p.cast_mut();
         a.number1 = i64::from(n);
         a.execute()?;
@@ -195,7 +175,6 @@ fn sum_leaves_rs(
     }
     let cpu_op = f64::from_bits(leaf_q(1, ptr::null(), ptr::null(), 6));
     let mut rows = 0.0f64;
-    // SAFETY: `leaves`, `startup`, `total`, `&mut rows` are valid.
     let _ = unsafe {
         sift_rs_price_partitioned_scan(
             leaves.as_ptr(),
@@ -211,7 +190,6 @@ fn sum_leaves_rs(
     };
     Ok(rows)
 }
-
 pub unsafe extern "C" fn sift_agg_partition_rows_cost(p: *const c_void, total: *mut f64) -> f64 {
     let mut rows = 0.0f64;
     crate::plan::bridge::support::pg_call(|| {
@@ -221,7 +199,6 @@ pub unsafe extern "C" fn sift_agg_partition_rows_cost(p: *const c_void, total: *
     });
     rows
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_void {
     let mut pi = [0u64; 16];
@@ -235,7 +212,6 @@ pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_vo
     let mut out = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
         let mut a = planner::AggAggPrice::default();
-
         a.arg0 = p;
         a.value0 = 1;
         a.execute()?;
@@ -244,10 +220,8 @@ pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_vo
     });
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f64) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pi = [0u64; 16];
         let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 0);
@@ -274,23 +248,19 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
             };
             let denom = (f64::from_bits(pi[13]) * elem_mult).max(1.0);
             let mut rshare = read;
-
             pg_result(ptr::null_mut(), || {
                 let mut a = planner::AggScopePlanRouteShare::default();
-
                 a.arg0 = p.cast_mut();
                 a.value0 = (join_rows / denom).min(1.0).to_bits();
                 a.execute()?;
                 rshare = f64::from_bits(a.value0);
                 Ok(())
             });
-
             read = read.min(rshare);
         }
         read
     }
 }
-
 pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_rows: f64) -> f64 {
     let mut pi = [0u64; 16];
     let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 0);
@@ -300,7 +270,6 @@ pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_ro
             let _ = sum_leaves_rs(p, 1, 0.0, &mut open, &mut scan)?;
         } else {
             let mut a = planner::AggRowsSourceScanPrice::default();
-
             a.arg0 = p.cast_mut();
             a.value2 = 0;
             a.execute()?;
@@ -309,17 +278,14 @@ pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_ro
         }
         Ok(())
     });
-    // SAFETY: `p` is valid.
     open + (scan - open) * unsafe { sift_agg_plan_read_share(p, join_rows) }
 }
-
 pub unsafe extern "C" fn sift_agg_plan_scan_cost(
     p: *mut c_void,
     groups: f64,
     startup: *mut f64,
     total: *mut f64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pi = [0u64; 16];
         let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 0);
@@ -328,18 +294,15 @@ pub unsafe extern "C" fn sift_agg_plan_scan_cost(
                 let _ = sum_leaves_rs(p, 0, groups, startup, total)?;
             } else {
                 let mut a = planner::AggRowsSourceScanPrice::default();
-
                 a.arg0 = p;
                 a.value0 = groups.to_bits();
                 a.value2 = 1;
                 a.execute()?;
-
                 *startup = f64::from_bits(a.value0);
                 *total = f64::from_bits(a.value1);
             }
             if pi[7] != 0 {
                 let mut ta = planner::AggTextCost::default();
-
                 ta.arg0 = p;
                 ta.execute()?;
                 let touch = f64::from_bits(ta.value0);
@@ -350,9 +313,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan_cost(
         });
     }
 }
-
 /* ---- 3. Star-Join Dimension & Pass Costing ---- */
-
 fn star_str_bytes(sh: &CSiftStarShape, width: f64) -> f64 {
     let mut kcls = [0u8; SIFT_STAR_MAX_KEYS];
     let mut pcls = [0u8; SIFT_STAR_MAX_PAY];
@@ -363,7 +324,6 @@ fn star_str_bytes(sh: &CSiftStarShape, width: f64) -> f64 {
         pcls[c] = u8::from(sh.pcls[c] == SSC_STR);
     }
     let max_align = f64::from_bits(leaf_q(1, ptr::null(), ptr::null(), 7));
-    // SAFETY: slices are valid.
     unsafe {
         sift_rs_star_str_bytes(
             kcls.as_ptr(),
@@ -375,7 +335,6 @@ fn star_str_bytes(sh: &CSiftStarShape, width: f64) -> f64 {
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_star_dim_bytes(
     mode: u32,
@@ -387,7 +346,6 @@ pub unsafe extern "C" fn sift_agg_star_dim_bytes(
     span: f64,
     budget: u64,
 ) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sh: CSiftStarShape = core::mem::zeroed();
         sh.mode = mode;
@@ -408,19 +366,16 @@ pub unsafe extern "C" fn sift_agg_star_dim_bytes(
         sift_star_dense_est(&sh, rows, span, strs)
     }
 }
-
 fn star_dim_bytes_and_reads(
     x: *const CSiftAggExt,
     d: c_int,
     rows: f64,
     width: f64,
 ) -> Result<(f64, f64, f64), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (ndims, span) = ((*x).ndims, (*x).dim[d as usize].span);
         let budget = sift_agg_star_budget(ndims);
         let mut la = planner::Limit::default();
-
         la.execute()?;
         let maxparts = la.value0 as f64;
         let mut sh: CSiftStarShape = core::mem::zeroed();
@@ -455,7 +410,6 @@ fn star_dim_bytes_and_reads(
         Ok((1.0, passes, bytes))
     }
 }
-
 pub unsafe extern "C" fn sift_agg_star_reads(
     x: *const CSiftAggExt,
     d: c_int,
@@ -467,13 +421,11 @@ pub unsafe extern "C" fn sift_agg_star_reads(
     crate::plan::bridge::support::pg_call(|| {
         let (r, pa, _) = star_dim_bytes_and_reads(x, d, rows, width)?;
         reads = r;
-        // SAFETY: `passes` is writable.
         unsafe { *passes = pa };
         Ok(())
     });
     reads
 }
-
 pub unsafe extern "C" fn sift_agg_star_pass_cost(
     x: *const CSiftAggExt,
     children: *mut sift_abi::PgList,
@@ -500,7 +452,6 @@ pub unsafe extern "C" fn sift_agg_star_pass_cost(
                 (pi[1] as i64) as f64,
             )?;
             let mut ca = planner::StripDisableCost::default();
-
             ca.arg0 = child;
             ca.execute()?;
             *slot = SiftRsStarDimPassIn {
@@ -512,7 +463,6 @@ pub unsafe extern "C" fn sift_agg_star_pass_cost(
         }
         let seq_cost = f64::from_bits(leaf_q(1, 1usize as *const c_void, ptr::null(), 7));
         let mut cost = 0.0f64;
-        // SAFETY: `dims`, `passes`, `cost` are valid.
         if unsafe {
             sift_rs_star_pass_cost(dims.as_ptr(), n as u32, scan, seq_cost, passes, &mut cost)
         } {
@@ -522,9 +472,7 @@ pub unsafe extern "C" fn sift_agg_star_pass_cost(
     });
     out_cost
 }
-
 /* ---- 4. Rank Sort Plan Rewriter ---- */
-
 fn rank_sort_ok(
     srt: *const c_void,
     child: *const c_void,
@@ -532,7 +480,6 @@ fn rank_sort_ok(
     bound: bool,
     parallel: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let num_cols = pi[6] as i64 as c_int;
         let col_idx = pi[7] as usize as *const i16;
@@ -550,7 +497,6 @@ fn rank_sort_ok(
                 break;
             }
             let mut a = planner::GetTleByResno::default();
-
             a.arg0 = child.cast_mut();
             a.number1 = i64::from(att);
             a.execute()?;
@@ -560,7 +506,6 @@ fn rank_sort_ok(
         }
         let single_int_cmp = if keys_ok && num_cols == 1 {
             let mut a = planner::PrepareSortSupportFromOrderingOp::default();
-
             a.value0 = u64::from(*sort_ops);
             a.value1 = u64::from(*colls);
             a.execute()?;
@@ -580,7 +525,6 @@ fn rank_sort_ok(
         ))
     }
 }
-
 fn rank_walk_list(plans: *mut sift_abi::PgList, parallel: bool) -> Result<(), SiftError> {
     let n = list_len(plans.cast());
     for i in 0..n {
@@ -590,7 +534,6 @@ fn rank_walk_list(plans: *mut sift_abi::PgList, parallel: bool) -> Result<(), Si
     }
     Ok(())
 }
-
 fn rank_walk(p: *mut c_void, bound: bool, parallel: bool) -> Result<*mut c_void, SiftError> {
     if p.is_null() {
         return Ok(ptr::null_mut());
@@ -613,7 +556,6 @@ fn rank_walk(p: *mut c_void, bound: bool, parallel: bool) -> Result<*mut c_void,
         9 => {
             if !lt.is_null() && rank_sort_ok(p, lt, &pi, bound, par)? {
                 let mut a = planner::MakeNode::default();
-
                 a.arg0 = p;
                 a.execute()?;
                 return Ok(a.arg1);
@@ -623,7 +565,6 @@ fn rank_walk(p: *mut c_void, bound: bool, parallel: bool) -> Result<*mut c_void,
     }
     Ok(p)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
     crate::plan::bridge::support::pg_call(|| {

@@ -2,10 +2,7 @@
 use super::*;
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::{pack, read_fields};
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-
+use crate::plan::host::{invoke, operations, pg};
 pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [sub, i1, ..] = io.i;
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -14,7 +11,6 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         0 => {
             let pl = u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN));
             let pt = node_tags(pl, false).2;
-            // ap_plan_tags 1-based: IndexScan=18, IndexOnlyScan=19, SeqScan=17, BitmapHeapScan=25, NestLoop=3, Limit=30, Sort=5, IncSort=6, Result=8, Memoize=41, SubqueryScan=7, Unique=42
             let tag: u64 = match pt {
                 18 => 1,
                 19 => 2,
@@ -379,7 +375,6 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
     }
 }
-
 const STAR_INDEX_ONLY_SCAN_FIELDS: [u16; 3] = [
     FD_INDEXONLYSCAN_INDEXQUAL,
     FD_INDEXONLYSCAN_INDEXTLIST,

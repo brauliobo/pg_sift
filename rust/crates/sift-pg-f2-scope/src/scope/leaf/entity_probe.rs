@@ -1,26 +1,13 @@
-//! Rust leaf wrappers & migrated orchestration for `f2_agg_pg_scope_ext.c`.
-
+use crate::f2::scope::common::Datum;
+use crate::host::{call_a, call_c, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_pfree};
+use crate::shared::{A_REL_OPEN_CLOSE, A_STORE_META, A_TYPE_OP, F2AggLeafArgs};
 use core::ffi::c_void;
 use core::mem::{size_of, zeroed};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
-
-use crate::f2::scope::common::Datum;
-use crate::host::call_a;
-use crate::host::call_c;
-use crate::host::pg_list_len;
-use crate::host::pg_list_nth;
-use crate::host::pg_mcxt_alloc;
-use crate::host::pg_pfree;
-use crate::shared::A_REL_OPEN_CLOSE;
-use crate::shared::A_STORE_META;
-use crate::shared::A_TYPE_OP;
-use crate::shared::F2AggLeafArgs;
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) unsafe fn f2s_pg_entity_op(
     sc: *mut sift_abi::HostScope,
     op: i32,
@@ -34,35 +21,36 @@ pub(crate) unsafe fn f2s_pg_entity_op(
     b_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([4, a1])
-        .ss_arr([op])
-        .is_arr([a0, span.lo, span.hi])
-        .bs_arr([span.all, span.hi_open])
-        .ptrs((sc, p0, p1, p2));
-    let mut blegs_buf = [0u64; 16];
-    if op == 15 {
-        a.p[3] = blegs_buf.as_mut_ptr().cast();
-    }
-    let st = unsafe { call_c(201, &mut a, err) };
-    if st == SiftStatus::Ok {
-        match op {
-            1 | 2 | 3 | 8 | 10 | 14 | 15 => unsafe { *b_out = a.b[0] },
-            4 | 16 => unsafe { *u_out = a.w[0] },
-            6 => unsafe {
-                *p0.cast::<*mut c_void>() = a.p[0];
+    unsafe {
+        let mut a = F2AggLeafArgs::default()
+            .ws_arr([4, a1])
+            .ss_arr([op])
+            .is_arr([a0, span.lo, span.hi])
+            .bs_arr([span.all, span.hi_open])
+            .ptrs((sc, p0, p1, p2));
+        let mut blegs_buf = [0u64; 16];
+        if op == 15 {
+            a.p[3] = blegs_buf.as_mut_ptr().cast();
+        }
+        let st = call_c(201, &mut a, err);
+        if st == SiftStatus::Ok {
+            match op {
+                1 | 2 | 3 | 8 | 10 | 14 | 15 => *b_out = a.b[0],
+                4 | 16 => *u_out = a.w[0],
+                6 => {
+                    *p0.cast::<*mut c_void>() = a.p[0];
+                    *u_out = a.w[0];
+                }
+                17 | 18 => *p2.cast::<*mut c_void>() = a.p[0],
+                _ => {}
+            }
+            if op == 10 || op == 14 {
                 *u_out = a.w[0];
-            },
-            17 | 18 => unsafe { *p2.cast::<*mut c_void>() = a.p[0] },
-            _ => {}
+            }
         }
-        if op == 10 || op == 14 {
-            unsafe { *u_out = a.w[0] };
-        }
+        st
     }
-    st
 }
-
 #[repr(C)]
 struct F2sBtreeCtx {
     heap: *mut HostRel,
@@ -73,7 +61,6 @@ struct F2sBtreeCtx {
     null_slot: *mut c_void,
     scan: *mut c_void,
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_btree_op(
     ctx_io: *mut *mut c_void,
@@ -196,7 +183,6 @@ pub(crate) unsafe fn f2s_pg_btree_op(
     }
     if op == 2 {
         let r = unsafe { &*bc };
-        // Save/restore `ec->ecxt_scantuple` (offset 8 of ExprContext: NodeTag:4,pad:4,ecxt_scantuple:8).
         let saved = unsafe { *ec.cast::<*mut c_void>().add(1) };
         let mut se = F2AggLeafArgs::ws(9, 21).ptrs((ec, if f0 { r.slot } else { r.null_slot }));
         unsafe { call_c(200, &mut se, err) };
@@ -212,7 +198,6 @@ pub(crate) unsafe fn f2s_pg_btree_op(
         }
         return st;
     }
-    // op == 3
     let att = p1 as isize as i32;
     let mut ga = leaf::custom_scan::SlotGetattr::new(att, p0);
     crate::try_status!(unsafe { ga.call(err) });
@@ -229,7 +214,6 @@ pub(crate) unsafe fn f2s_pg_btree_op(
     }
     st
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_two_op(
     op: i32,
@@ -247,15 +231,12 @@ pub(crate) unsafe fn f2s_pg_two_op(
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default();
     let set_p = |v: *mut c_void| {
-        // SAFETY: caller guarantees `p_out` is writable when non-null.
         unsafe { sift_pg_base::guard::write_opt(p_out, v) };
     };
     let set_i = |v: i64| {
-        // SAFETY: caller guarantees `i_out` is writable when non-null.
         unsafe { sift_pg_base::guard::write_opt(i_out, v) };
     };
     let set_b = |v: bool| {
-        // SAFETY: caller guarantees `b_out` is writable when non-null.
         unsafe { sift_pg_base::guard::write_opt(b_out, v) };
     };
     match op {
@@ -363,7 +344,6 @@ pub(crate) unsafe fn f2s_pg_two_op(
             SiftStatus::Ok
         }
         12 => {
-            // Op 12: map indpred, filter where, parse quals, compile vqual!
             let ispec = unsafe { &*d0.cast::<crate::shared::CSiftAggSpec>() };
             let ext = unsafe { &*ispec.ext };
             let mut where_l = ext.r#where;

@@ -1,33 +1,24 @@
-//! Pure Rust Format 1 table layout, schema cache, compression policy, preagg spec,
-//! seal writer flush, and paths/DDL checks (replacing `table_f1_seg_load_pg.c`).
-
+use crate::abi::bm::SIFT_COL_FORMAT_CALENDAR;
 use crate::abi::consts::{RELATION_RELATION_ID, SIFT_FORMAT_MAJOR};
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::col::{
-    SIFT_COLK_SCALAR, SIFT_COLS_VAR, SIFT_COLT_BYTEA, SIFT_COLT_OTHER, SIFT_COLT_TIMESTAMP,
-    SIFT_COLT_TIMESTAMPTZ,
-};
-use sift_abi::pg::JSONBOID;
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
 use crate::codec_policy::sift_cc_policy_for_columns;
 use crate::col::shred::pg::sift_shred_array_elem_ok;
 use crate::dml::c_prims::{
     MemoryContextSwitchTo, col_off, mcxt_create_small, mcxt_delete, rd_at, rel_off, wr_at,
 };
+use crate::dml::common::sift_col_format_minor;
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
+pub(crate) use crate::dml::leaf::CSealWriter;
 use crate::dml::leaf::{
     CSiftTblLayout, SIFT_COL_FORMAT_VERS, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_VERS,
     SIFT_TBL_LOOKUP_PCT, SIFT_TBL_OPT_COMPRESSION, SIFT_TBL_OPT_DICT_LOOKUP,
     SIFT_TBL_OPT_KEY_TABLE,
 };
-use crate::host::sift_col_shred_leaf;
-use crate::host::sift_col_type_of_oid;
+pub(crate) use crate::dml::seg_maint::{
+    aborted_runs_rs, drop_dead_groups_rs, freeze_groups_rs, group_bulkdelete_rs,
+    group_live_rows_rs, merge_rs,
+};
+use crate::host::{sift_col_shred_leaf, sift_col_type_of_oid};
 use crate::pagg::opt::{sift_cpagg_spec_calendar, sift_cpagg_spec_default};
 use crate::store::entry::sift_store_new_gen;
 use crate::table::am::leaf::sift_cat_oid_rs;
@@ -44,24 +35,22 @@ use crate::table::f2::leaf::{
     Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR, list_free,
     sift_tbl_is_table, tbl_q, tbl_q_cstr,
 };
-use sift_pg_col::host::types::SiftColShredAdapter;
-
-pub(crate) use crate::dml::seg_maint::{
-    aborted_runs_rs, drop_dead_groups_rs, freeze_groups_rs, group_bulkdelete_rs,
-    group_live_rows_rs, merge_rs,
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::col::{
+    SIFT_COLK_SCALAR, SIFT_COLS_VAR, SIFT_COLT_BYTEA, SIFT_COLT_OTHER, SIFT_COLT_TIMESTAMP,
+    SIFT_COLT_TIMESTAMPTZ,
 };
-
-use crate::abi::bm::SIFT_COL_FORMAT_CALENDAR;
-
-use crate::dml::common::sift_col_format_minor;
-pub(crate) use crate::dml::leaf::CSealWriter;
-
+use sift_abi::pg::JSONBOID;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
+use sift_pg_col::host::types::SiftColShredAdapter;
 #[inline]
 fn col_def_needs_wide(d: &CSiftColDefRaw) -> bool {
     let is_image = matches!(d.type_, 19..=22) || (d.store == 4 && matches!(d.type_, 9 | 13));
     d._pad2[0] > 0 || d._pad2[1] > 0 || matches!(d.type_, 15..=18) || is_image
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftColDefRaw {
@@ -78,7 +67,6 @@ struct CSiftColDefRaw {
     _pad2: [u8; 7],
     name: *const c_char,
 }
-
 impl Default for CSiftColDefRaw {
     fn default() -> Self {
         Self {
@@ -97,7 +85,6 @@ impl Default for CSiftColDefRaw {
         }
     }
 }
-
 pub(crate) fn tbl_col_format_rs(vers: bool) -> c_int {
     let minor = unsafe { sift_col_format_minor };
     if vers {
@@ -106,74 +93,73 @@ pub(crate) fn tbl_col_format_rs(vers: bool) -> c_int {
         minor
     }
 }
-
 #[inline]
 pub(crate) fn seg_is_unfrozen(kind: u32, flags: u32, format: u32, reserved: u32) -> bool {
     kind == u32::from(SIFT_SEG_IMMUTABLE)
         && ((flags & SIFT_SEG_VERS as u32) != 0
             || (format < SIFT_COL_FORMAT_VERS as u32 && reserved != 0))
 }
-
 pub(crate) fn declared_paths_rs(
     rel: *mut HostRel,
     skip: i16,
     extra: *const c_char,
 ) -> Result<Option<std::ffi::CString>, SiftError> {
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
-    let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
-    let mut specs: Vec<Option<String>> = vec![None; natts];
-    let reloid = sift_cat_oid_rs(c"table_paths")?;
-    if reloid != INVALID_OID {
-        let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
-        let pr = crate::table::f2::pg::open_table(reloid, 1)?;
-        let snap_raw = crate::table::f2::pg::transaction_snapshot()?;
-        let snap = crate::table::f2::pg::register_snapshot(snap_raw.cast())?;
-        let scan = crate::table::f2::pg::paths_scan(pr, snap.cast(), relid as u32)?;
-        let res = (|| -> Result<(), SiftError> {
-            loop {
-                let row = crate::table::f2::pg::paths_next(pr, scan)?;
-                if !row.ok {
-                    break;
-                }
-                let col_name = unsafe { cstr_str(row.name.cast()) };
-                let path_val = unsafe { cstr_str(row.path.cast()) }.to_owned();
-                for a in 1..=natts {
-                    if a as i16 == skip {
-                        continue;
+    unsafe {
+        let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
+        let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
+        let mut specs: Vec<Option<String>> = vec![None; natts];
+        let reloid = sift_cat_oid_rs(c"table_paths")?;
+        if reloid != INVALID_OID {
+            let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
+            let pr = crate::table::f2::pg::open_table(reloid, 1)?;
+            let snap_raw = crate::table::f2::pg::transaction_snapshot()?;
+            let snap = crate::table::f2::pg::register_snapshot(snap_raw.cast())?;
+            let scan = crate::table::f2::pg::paths_scan(pr, snap.cast(), relid as u32)?;
+            let res = (|| -> Result<(), SiftError> {
+                loop {
+                    let row = crate::table::f2::pg::paths_next(pr, scan)?;
+                    if !row.ok {
+                        break;
                     }
-                    let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc)?;
-                    if ai.dropped == 0
-                        && (ai.typid as u32) == JSONBOID
-                        && unsafe { cstr_str(ai.name.cast()) } == col_name
-                    {
-                        specs[a - 1] = Some(path_val.clone());
+                    let col_name = cstr_str(row.name.cast());
+                    let path_val = cstr_str(row.path.cast()).to_owned();
+                    for a in 1..=natts {
+                        if a as i16 == skip {
+                            continue;
+                        }
+                        let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc)?;
+                        if ai.dropped == 0
+                            && (ai.typid as u32) == JSONBOID
+                            && cstr_str(ai.name.cast()) == col_name
+                        {
+                            specs[a - 1] = Some(path_val.clone());
+                        }
                     }
                 }
-            }
-            Ok(())
-        })();
-        let _ = crate::table::f2::pg::end_scan(scan);
-        let _ = crate::table::f2::pg::unregister_snapshot(snap.cast());
-        let _ = crate::table::f2::pg::close_table(pr, 1);
-        res?;
-    }
-    if !extra.is_null() {
-        let es = unsafe { cstr_str(extra) };
-        if !es.is_empty() && skip >= 1 && (skip as usize) <= natts {
-            specs[(skip - 1) as usize] = Some(es.to_owned());
+                Ok(())
+            })();
+            let _ = crate::table::f2::pg::end_scan(scan);
+            let _ = crate::table::f2::pg::unregister_snapshot(snap.cast());
+            let _ = crate::table::f2::pg::close_table(pr, 1);
+            res?;
         }
+        if !extra.is_null() {
+            let es = cstr_str(extra);
+            if !es.is_empty() && skip >= 1 && (skip as usize) <= natts {
+                specs[(skip - 1) as usize] = Some(es.to_owned());
+            }
+        }
+        let joined: Vec<&str> = specs
+            .iter()
+            .filter_map(|s| s.as_deref())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if joined.is_empty() {
+            return Ok(None);
+        }
+        Ok(std::ffi::CString::new(joined.join(", ")).ok())
     }
-    let joined: Vec<&str> = specs
-        .iter()
-        .filter_map(|s| s.as_deref())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if joined.is_empty() {
-        return Ok(None);
-    }
-    Ok(std::ffi::CString::new(joined.join(", ")).ok())
 }
-
 pub(crate) fn layout_build_rs(
     rel: *mut HostRel,
     cxt: *mut HostMemCtx,
@@ -308,12 +294,10 @@ pub(crate) fn layout_build_rs(
     }
     Ok(l.cast())
 }
-
 pub(crate) fn layout_policy_rs(
     rel: *mut HostRel,
     l: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let st = tbl_rel_impl(rel)?;
         let schema: *const c_void = rd_at(l, 0);
@@ -359,7 +343,6 @@ pub(crate) fn layout_policy_rs(
         Ok(pol)
     }
 }
-
 pub(crate) fn pagg_spec_rs(
     rel: *mut HostRel,
     schema: *const c_void,
@@ -415,70 +398,72 @@ pub(crate) fn pagg_spec_rs(
     }
     Ok(())
 }
-
 pub(crate) fn seal_flush_rs(sw: &mut CSealWriter) -> Result<(), SiftError> {
-    let old = unsafe { MemoryContextSwitchTo(sw.cxt) };
-    let res = (|| -> Result<(), SiftError> {
-        let nrows: u32 = unsafe { rd_at(sw.batch, col_off::BATCH_NROWS) };
-        if nrows > 0 {
-            if sw.w.is_null() {
-                let schema: *const c_void = unsafe { rd_at(sw.l, 0) };
-                let wt = crate::table::f2::pg::write_begin(sw.rel, 1)?;
-                crate::table::f2::pg::write_expect(wt, sw.expect)?;
-                let gen_id = unsafe { sift_store_new_gen(sw.rel) };
-                let w = crate::dml::stor_direct::colw_begin(
-                    i64::from(sw.format),
-                    wt,
-                    schema.cast_mut(),
-                    sw.policy.cast_mut(),
-                    sw.cxt,
-                    gen_id,
-                    sw.budget as u64,
-                )? as usize as *mut c_void;
-                let mut sp = vec![0u8; 3512];
-                pagg_spec_rs(sw.rel, schema, sp.as_mut_ptr().cast())?;
-                crate::dml::stor_direct::colw_set_preagg(w, sp.as_mut_ptr().cast())?;
-                sw.wt = wt;
-                sw.w = w;
+    unsafe {
+        let old = MemoryContextSwitchTo(sw.cxt);
+        let res = (|| -> Result<(), SiftError> {
+            let nrows: u32 = rd_at(sw.batch, col_off::BATCH_NROWS);
+            if nrows > 0 {
+                if sw.w.is_null() {
+                    let schema: *const c_void = rd_at(sw.l, 0);
+                    let wt = crate::table::f2::pg::write_begin(sw.rel, 1)?;
+                    crate::table::f2::pg::write_expect(wt, sw.expect)?;
+                    let gen_id = sift_store_new_gen(sw.rel);
+                    let w = crate::dml::stor_direct::colw_begin(
+                        i64::from(sw.format),
+                        wt,
+                        schema.cast_mut(),
+                        sw.policy.cast_mut(),
+                        sw.cxt,
+                        gen_id,
+                        sw.budget as u64,
+                    )? as usize as *mut c_void;
+                    let mut sp = vec![0u8; 3512];
+                    pagg_spec_rs(sw.rel, schema, sp.as_mut_ptr().cast())?;
+                    crate::dml::stor_direct::colw_set_preagg(w, sp.as_mut_ptr().cast())?;
+                    sw.wt = wt;
+                    sw.w = w;
+                }
+                crate::dml::stor_direct::colw_add(sw.w, sw.batch)?;
             }
-            crate::dml::stor_direct::colw_add(sw.w, sw.batch)?;
-        }
-        Ok(())
-    })();
-    unsafe { MemoryContextSwitchTo(old) };
-    res
+            Ok(())
+        })();
+        MemoryContextSwitchTo(old);
+        res
+    }
 }
-
 pub(crate) fn layout_of_rs(
     rel: *mut HostRel,
     st: *mut sift_abi::HostTableState,
 ) -> Result<*const CSiftTblLayout, SiftError> {
-    let cur: *const CSiftTblLayout = unsafe { rd_at(st, rel_off::LAYOUT) };
-    if !cur.is_null() {
-        return Ok(cur);
+    unsafe {
+        let cur: *const CSiftTblLayout = rd_at(st, rel_off::LAYOUT);
+        if !cur.is_null() {
+            return Ok(cur);
+        }
+        let st_cxt: *mut HostMemCtx = rd_at(st, rel_off::CXT);
+        let paths = declared_paths_rs(rel, 0, ptr::null())?;
+        let l = layout_build_rs(rel, st_cxt, paths.as_deref())?;
+        wr_at(st, rel_off::LAYOUT, l);
+        Ok(l)
     }
-    let st_cxt: *mut HostMemCtx = unsafe { rd_at(st, rel_off::CXT) };
-    let paths = declared_paths_rs(rel, 0, ptr::null())?;
-    let l = layout_build_rs(rel, st_cxt, paths.as_deref())?;
-    unsafe { wr_at(st, rel_off::LAYOUT, l) };
-    Ok(l)
 }
-
 pub(crate) fn layout_adopt_rs(
     rel: *mut HostRel,
     st: *mut c_void,
     from: *mut c_void,
 ) -> Result<(), SiftError> {
-    let cur: *const c_void = unsafe { rd_at(st, rel_off::LAYOUT) };
-    if cur.is_null() {
-        let st_cxt: *mut HostMemCtx = unsafe { rd_at(st, rel_off::CXT) };
-        let paths = declared_paths_rs(from.cast(), 0, ptr::null())?;
-        let l = layout_build_rs(rel, st_cxt, paths.as_deref())?;
-        unsafe { wr_at(st, rel_off::LAYOUT, l) };
+    unsafe {
+        let cur: *const c_void = rd_at(st, rel_off::LAYOUT);
+        if cur.is_null() {
+            let st_cxt: *mut HostMemCtx = rd_at(st, rel_off::CXT);
+            let paths = declared_paths_rs(from.cast(), 0, ptr::null())?;
+            let l = layout_build_rs(rel, st_cxt, paths.as_deref())?;
+            wr_at(st, rel_off::LAYOUT, l);
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 pub(crate) fn layout_ready_rs(
     rel: *mut HostRel,
     st: *mut sift_abi::HostTableState,
@@ -486,7 +471,6 @@ pub(crate) fn layout_ready_rs(
     let _ = layout_of_rs(rel, st)?;
     Ok(())
 }
-
 pub(crate) fn layout_check_rs(rel: *mut HostRel) -> Result<(), SiftError> {
     let cx = mcxt_create_small(ptr::null_mut(), c"sift_table layout check")?;
     let paths = declared_paths_rs(rel, 0, ptr::null())?;
@@ -494,25 +478,23 @@ pub(crate) fn layout_check_rs(rel: *mut HostRel) -> Result<(), SiftError> {
     let _ = mcxt_delete(cx);
     r
 }
-
 pub(crate) fn schema_of_rs(
     rel: *mut HostRel,
     st: *mut sift_abi::HostTableState,
     dir: *const c_void,
     seg_idx: usize,
 ) -> Result<*mut c_void, SiftError> {
-    let segs: *const crate::store::types::CSiftSegEntry = unsafe {
-        crate::dml::c_prims::ptr_at(dir.cast_mut(), crate::dml::c_prims::dir_off::SEGS).cast()
-    };
-    Ok(gscan_schema_of_rs(rel, st, unsafe { segs.add(seg_idx) })?.cast_mut())
+    unsafe {
+        let segs: *const crate::store::types::CSiftSegEntry =
+            crate::dml::c_prims::ptr_at(dir.cast_mut(), crate::dml::c_prims::dir_off::SEGS).cast();
+        Ok(gscan_schema_of_rs(rel, st, segs.add(seg_idx))?.cast_mut())
+    }
 }
-
 pub unsafe extern "C" fn sift_tbl_f1_paths_check(
     rel: *mut HostRel,
     attno: i16,
     spec: *const c_char,
 ) {
-    // SAFETY: validates declared jsonb paths layout inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
             let cx = mcxt_create_small(ptr::null_mut(), c"sift_table paths layout")?;
@@ -523,10 +505,8 @@ pub unsafe extern "C" fn sift_tbl_f1_paths_check(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCallInfo) {
-    // SAFETY: runs paths check SQL function inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let args = crate::table::f2::pg::paths_args(fcinfo)?;
@@ -598,10 +578,8 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCallInfo) {
-    // SAFETY: runs DDL check event trigger inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let ev = crate::table::f2::leaf_fast::ddl_event(fcinfo.cast())?;
@@ -684,13 +662,11 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
         });
     }
 }
-
 pub(crate) fn load_row_work_unsafe_in_parallel_mode_rs(
     rel: *mut HostRel,
 ) -> Result<bool, SiftError> {
     Ok(crate::table::f2::tuple::load_restrictions(rel.cast(), true)? != 0)
 }
-
 pub(crate) fn bulk_refusal_rs(rel: *mut HostRel) -> Result<*const c_char, SiftError> {
     if crate::table::f2::tuple::has_triggers(rel.cast())? != 0 {
         return Ok(c"a trigger or a foreign key can read the table".as_ptr());
@@ -713,7 +689,6 @@ pub(crate) fn bulk_refusal_rs(rel: *mut HostRel) -> Result<*const c_char, SiftEr
         },
     )
 }
-
 fn shred_leaf_count(adapter: &SiftColShredAdapter, attno: usize) -> usize {
     unsafe { (*adapter.attr.add(attno)).n.max(0) as usize }
 }

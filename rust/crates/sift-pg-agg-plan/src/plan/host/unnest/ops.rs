@@ -3,11 +3,9 @@ use crate::abi::consts::ARRAY_SUBLINK;
 use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch, list_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
-use crate::plan::host::inspect;
-use crate::plan::host::pg;
+use crate::plan::host::{inspect, pg};
 use crate::plan::unnest::host::requests;
 use sift_host::SiftError;
-
 fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError> {
     let k = r.i32s[0];
     if op == 35 {
@@ -204,7 +202,6 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
     }
     Ok(())
 }
-
 impl requests::Equal {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -212,7 +209,6 @@ impl requests::Equal {
         Ok(r)
     }
 }
-
 impl requests::CopyNode {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -220,7 +216,6 @@ impl requests::CopyNode {
         Ok(r)
     }
 }
-
 impl requests::ExpressionInfo {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
@@ -231,11 +226,9 @@ impl requests::ExpressionInfo {
             5 => a.collation,
             _ => a.input_collation,
         };
-
         Ok(r)
     }
 }
-
 impl requests::StripRelabel {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -243,7 +236,6 @@ impl requests::StripRelabel {
         Ok(r)
     }
 }
-
 impl requests::FunctionArgs {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -251,7 +243,6 @@ impl requests::FunctionArgs {
         Ok(r)
     }
 }
-
 impl requests::MakeValue {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
@@ -277,20 +268,16 @@ impl requests::MakeValue {
                 u64::from(r.i32s[3] != 0),
             )?
         };
-
         Ok(r)
     }
 }
-
 impl requests::BooleanConstant {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         r.arg0 = pg::bool_const(u64::from(r.i32s[0] != 0), u64::from(r.i32s[1] != 0))?;
-
         Ok(r)
     }
 }
-
 impl requests::NullConstant {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -299,20 +286,16 @@ impl requests::NullConstant {
             i64::from(r.i32s[0]),
             u64::from(r.u32s[1]),
         )?;
-
         Ok(r)
     }
 }
-
 impl requests::BooleanExpression {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         r.arg0 = pg::bool_expr(i64::from(r.i32s[0]), r.arg0, i64::from(r.i32s[1]))?;
-
         Ok(r)
     }
 }
-
 impl requests::MakeOperator {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -326,11 +309,9 @@ impl requests::MakeOperator {
             u64::from(r.u32s[3]),
             i64::from(r.i32s[1]),
         )?;
-
         Ok(r)
     }
 }
-
 impl requests::ImplicitAnd {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -338,7 +319,6 @@ impl requests::ImplicitAnd {
         Ok(r)
     }
 }
-
 impl requests::ExplicitAnd {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -346,16 +326,13 @@ impl requests::ExplicitAnd {
         Ok(r)
     }
 }
-
 impl requests::FromExpression {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         r.arg0 = pg::from_expr(r.arg0, r.arg1)?;
-
         Ok(r)
     }
 }
-
 impl requests::TargetEntry {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -366,20 +343,16 @@ impl requests::TargetEntry {
             0,
             i64::from(r.i32s[1]),
         )?;
-
         Ok(r)
     }
 }
-
 impl requests::MakeString {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         r.arg0 = pg::make_string(r.arg0, 1)?;
-
         Ok(r)
     }
 }
-
 impl requests::VarClause {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -387,7 +360,6 @@ impl requests::VarClause {
         Ok(r)
     }
 }
-
 impl requests::VarNumbers {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -395,7 +367,6 @@ impl requests::VarNumbers {
         Ok(r)
     }
 }
-
 impl requests::LevelVars {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -403,7 +374,6 @@ impl requests::LevelVars {
         Ok(r)
     }
 }
-
 impl requests::EntryByNumber {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -411,7 +381,6 @@ impl requests::EntryByNumber {
         Ok(r)
     }
 }
-
 impl requests::ChangeVars {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let r = self;
@@ -421,20 +390,16 @@ impl requests::ChangeVars {
             u64::from(r.u32s[1]),
             i64::from(r.i32s[0]),
         )?;
-
         Ok(r)
     }
 }
-
 impl requests::FixOperators {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let r = self;
         pg::ast_fix_ops(r.arg0)?;
-
         Ok(r)
     }
 }
-
 impl requests::Volatile {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -442,7 +407,6 @@ impl requests::Volatile {
         Ok(r)
     }
 }
-
 impl requests::Subplans {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -450,7 +414,6 @@ impl requests::Subplans {
         Ok(r)
     }
 }
-
 impl requests::Aggregates {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -458,7 +421,6 @@ impl requests::Aggregates {
         Ok(r)
     }
 }
-
 impl requests::Windows {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -466,7 +428,6 @@ impl requests::Windows {
         Ok(r)
     }
 }
-
 impl requests::Sublinks {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -474,7 +435,6 @@ impl requests::Sublinks {
         Ok(r)
     }
 }
-
 impl requests::Children {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -482,7 +442,6 @@ impl requests::Children {
         Ok(r)
     }
 }
-
 impl requests::Mutate {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -491,11 +450,9 @@ impl requests::Mutate {
             1 => pg::mutate_query(r.arg0, r.arg1, r.arg2, r.i32s[1])?,
             _ => pg::short_mutate(r.arg0, r.arg1, r.arg2, r.arg3.cast(), r.arg4)?,
         };
-
         Ok(r)
     }
 }
-
 impl requests::Walk {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -504,11 +461,9 @@ impl requests::Walk {
         } else {
             pg::walk_query(r.arg0, r.arg1, r.arg2, r.i32s[1])?
         };
-
         Ok(r)
     }
 }
-
 impl requests::EditNode {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
@@ -516,27 +471,22 @@ impl requests::EditNode {
         Ok(r)
     }
 }
-
 impl requests::CheckStack {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let r = self;
         pg::ast_check_stack()?;
-
         Ok(r)
     }
 }
-
 impl requests::ExpandRte {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let out = pg::ast_expand_rte(r.arg0, i64::from(r.i32s[0]))?;
         r.arg0 = out.names;
         r.arg1 = out.columns;
-
         Ok(r)
     }
 }
-
 impl requests::Permissions {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -544,7 +494,6 @@ impl requests::Permissions {
         Ok(r)
     }
 }
-
 impl requests::BaseType {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -552,7 +501,6 @@ impl requests::BaseType {
         Ok(r)
     }
 }
-
 impl requests::ElementType {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -560,7 +508,6 @@ impl requests::ElementType {
         Ok(r)
     }
 }
-
 impl requests::ArrayType {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -568,7 +515,6 @@ impl requests::ArrayType {
         Ok(r)
     }
 }
-
 impl requests::OperatorInfo {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
@@ -580,11 +526,9 @@ impl requests::OperatorInfo {
             8 => r.arg0 = a.name,
             _ => r.u64s[0] = a.strict,
         }
-
         Ok(r)
     }
 }
-
 impl requests::FunctionInfo {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
@@ -594,11 +538,9 @@ impl requests::FunctionInfo {
             12 => a.strict,
             _ => a.volatility as u8 as i8 as i64 as u64,
         };
-
         Ok(r)
     }
 }
-
 impl requests::Deterministic {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -606,17 +548,14 @@ impl requests::Deterministic {
         Ok(r)
     }
 }
-
 impl requests::JoinSupport {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let a = pg::join_support(u64::from(r.u32s[0]), u64::from(r.u32s[1]))?;
         r.u64s[0] = (a.flags >> 1) & 1;
-
         Ok(r)
     }
 }
-
 impl requests::TypeLayout {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -625,21 +564,17 @@ impl requests::TypeLayout {
         r.i32s[0] = a.len as i32;
         r.i32s[1] = a.byval as i32;
         r.i32s[2] = a.align as i32;
-
         Ok(r)
     }
 }
-
 impl requests::TypeCache {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
         let a = pg::type_cache(u64::from(r.u32s[0]), if op == 15 { 1 } else { 0x200 })?;
         r.u64s[0] = if op == 15 { a.eq } else { a.btree_family };
-
         Ok(r)
     }
 }
-
 impl requests::BtreeClass {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -647,11 +582,9 @@ impl requests::BtreeClass {
         let opc = a;
         let a = pg::opclass_family(opc as u32)?;
         r.u64s[0] = a;
-
         Ok(r)
     }
 }
-
 impl requests::BtreeFamily {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -659,7 +592,6 @@ impl requests::BtreeFamily {
         Ok(r)
     }
 }
-
 impl requests::OperatorStrategy {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -667,7 +599,6 @@ impl requests::OperatorStrategy {
         Ok(r)
     }
 }
-
 impl requests::FamilyMember {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -678,11 +609,9 @@ impl requests::FamilyMember {
             i64::from(r.i32s[0]),
         )?;
         r.u64s[0] = a;
-
         Ok(r)
     }
 }
-
 impl requests::AttributeLayout {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -690,21 +619,17 @@ impl requests::AttributeLayout {
         r.u32s[0] = a.ty as u32;
         r.i32s[0] = a.typmod as i32;
         r.u32s[1] = a.collation as u32;
-
         Ok(r)
     }
 }
-
 impl requests::AttributeName {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let a = pg::lookup_operator(u64::from(r.u32s[0]), u64::from(r.u32s[1]), 1, r.arg0)?;
         r.u64s[0] = a;
-
         Ok(r)
     }
 }
-
 impl requests::PageCost {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -712,7 +637,6 @@ impl requests::PageCost {
         Ok(r)
     }
 }
-
 impl requests::HasSubclass {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -720,27 +644,22 @@ impl requests::HasSubclass {
         Ok(r)
     }
 }
-
 impl requests::RelationInfo {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let relation_info = inspect::relation_info(r.arg0);
         r.u64s[0] = relation_info.oid;
-
         Ok(r)
     }
 }
-
 impl requests::IndexPredicate {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let a = pg::index_predicate(r.arg0)?;
         r.arg0 = a;
-
         Ok(r)
     }
 }
-
 impl requests::Strategies {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -748,17 +667,14 @@ impl requests::Strategies {
         Ok(r)
     }
 }
-
 impl requests::WorkLimit {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let settings = crate::plan::host::snapshot::plan_limits();
         r.u64s[0] = settings.in_elems;
-
         Ok(r)
     }
 }
-
 impl requests::PlannerSettings {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let settings = crate::plan::host::snapshot::planner_settings();
@@ -767,32 +683,26 @@ impl requests::PlannerSettings {
         r.i64s[0] = settings.work_mem;
         r.u32s[0] =
             (u32::from((settings.flags & 8) != 0)) | (u32::from((settings.flags & 128) != 0) << 1);
-
         Ok(r)
     }
 }
-
 impl requests::ClampRows {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let a = pg::clamp_rows(r.f64s[0])?;
         r.f64s[0] = a;
-
         Ok(r)
     }
 }
-
 impl requests::QualCost {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let a = pg::qual_cost(r.arg0, r.arg1.cast(), 0)?;
         r = Self::default();
         r.f64s[..2].copy_from_slice(&[a.startup, a.per_tuple]);
-
         Ok(r)
     }
 }
-
 impl requests::Selectivity {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
@@ -804,21 +714,17 @@ impl requests::Selectivity {
             core::ptr::null_mut(),
         )?;
         r.f64s[0] = a;
-
         Ok(r)
     }
 }
-
 impl requests::VariableStats {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let a = pg::variable_stats(r.arg0, r.arg1, 1, r.f64s[0])?;
         r.f64s[0] = a.value;
-
         Ok(r)
     }
 }
-
 impl requests::CatalogCheck {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
@@ -836,7 +742,6 @@ impl requests::CatalogCheck {
             p = [r.arg0, r.arg1]
         )?;
         r.u64s[0] = a.u[0];
-
         Ok(r)
     }
 }

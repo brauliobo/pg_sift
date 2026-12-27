@@ -1,21 +1,16 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/two_preagg_star_read.c` (`col/f2/agg/two_preagg_int.h`):
-//! - `two_preagg_star_read_spec`
-
 pub(crate) use crate::leaf::ops::{sift_f2e_pg_two_star_in_values, sift_f2e_pg_two_star_read_view};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_INT64, SIFT_PREAGG_MAX_DIMS,
 };
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::sift_agg_preagg_apply_pred_bound;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_pg_base::c::sift_host_hash_bytes_ext;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-
 /// C-ABI mirror of `SiftPreaggDimBound` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -30,7 +25,6 @@ pub struct CSiftPreaggDimBound {
     pub span_lo: *const i64,
     pub span_hi: *const i64,
 }
-
 /// C-ABI mirror of `SiftPreaggReadSpec` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,8 +45,6 @@ pub struct CSiftPreaggReadSpec {
     pub budget_work: *mut f64,
     pub budget_all_blocks: *mut bool,
 }
-
-/// Extracted view of the `TwoPreaggCtx` fields needed by `two_preagg_star_read_spec`.
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoStarReadView {
     pub pred: *const SiftColPred,
@@ -60,13 +52,10 @@ pub struct CTwoStarReadView {
     pub pred_dim: *const c_int,
     pub dict: *const CSiftKeyDict,
 }
-
 const _: () = {
     assert!(size_of::<CSiftPreaggDimBound>() == 48);
 };
-
 fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut h = u64::from(spec.bound_mask);
         for d in 0..usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS) {
@@ -95,11 +84,6 @@ fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &CSiftPreaggReadSpec) -> u64 {
         h | 1
     }
 }
-
-/// Builds a bounded `SiftPreaggReadSpec` from star fact predicates (`two_preagg_star_read_spec`).
-///
-/// # Safety
-/// `ctx`, `o`, `cd`, `spec`, and `key` must be valid pointers.
 pub(crate) unsafe fn two_preagg_star_read_spec(
     ctx: *mut c_void,
     o: *const CSiftF2GranOffer,
@@ -107,7 +91,6 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
     spec: *mut CSiftPreaggReadSpec,
     key: &mut u64,
 ) -> *const CSiftPreaggReadSpec {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *key = 0;
         if ctx.is_null() || o.is_null() || cd.is_null() || spec.is_null() {
@@ -125,7 +108,6 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
         sift_f2e_pg_two_star_read_view(ctx, &mut sv);
         ptr::write_bytes(spec, 0, 1);
         let (cdr, spr) = (&*cd, &mut *spec);
-
         if sv.npred > 0 && !sv.pred.is_null() && !sv.pred_dim.is_null() {
             let preds = slice::from_raw_parts(sv.pred, sv.npred as usize);
             for (k, p) in preds.iter().enumerate() {

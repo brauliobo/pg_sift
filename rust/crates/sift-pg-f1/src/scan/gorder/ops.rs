@@ -1,9 +1,6 @@
 use super::*;
 use crate::scan::source::seg_nsb;
 use sift_abi::col::SIFT_COLS_INT;
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_str(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -13,7 +10,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_str(
     out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let (j, v) = gorder_src(src, i);
         if j < src_field::<c_int>(src, CS_OFF_NSEG) {
@@ -26,9 +22,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_str(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_strrank(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -39,7 +32,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_strrank(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let (j, v) = gorder_src(src, i);
         if j < src_field::<c_int>(src, CS_OFF_NSEG) {
@@ -109,16 +101,12 @@ pub unsafe extern "C" fn sift_rs_col_gorder_strrank(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_col_gorder_cuts(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     _col: c_int,
     cuts: &mut SiftCGOrdCutsC,
 ) -> bool {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let (j, _) = gorder_src(src, i);
         if j >= src_field::<c_int>(src, CS_OFF_NSEG) {
@@ -132,15 +120,11 @@ pub unsafe fn sift_col_gorder_cuts(
         true
     }
 }
-
-/// # Safety
-/// `src` must be valid.
 pub unsafe extern "C" fn sift_col_gorder_compact(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
 ) -> bool {
-    // SAFETY: `src` is valid.
     unsafe {
         let (j, _) = gorder_src(src, i);
         j < src_field::<c_int>(src, CS_OFF_NSEG)
@@ -150,9 +134,6 @@ pub unsafe extern "C" fn sift_col_gorder_compact(
             )
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_info(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -162,7 +143,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_info(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let (j, v) = gorder_src(src, i);
         if j < src_field::<c_int>(src, CS_OFF_NSEG) {
@@ -175,8 +155,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_info(
             }
             let slot = gorder_slot(src, j, col);
             if c.gends {
-                let mut head = 0u32;
-                let mut vtotal = 0u32;
+                let (mut head, mut vtotal) = (0u32, 0u32);
                 return cseg_gorder_ends_try(
                     c.seg,
                     slot,
@@ -197,9 +176,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_info(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_range(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -210,7 +186,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_range(
     ne: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let (j, v) = gorder_src(src, i);
         if j < src_field::<c_int>(src, CS_OFF_NSEG) {
@@ -242,16 +217,12 @@ pub unsafe extern "C" fn sift_rs_col_gorder_range(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_col_gorder_groups(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     ngroups: *mut u32,
 ) -> bool {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let (j, _) = gorder_src(src, i);
         if src_field::<c_int>(src, CS_OFF_GALEAF1) == 0 || j >= src_field::<c_int>(src, CS_OFF_NSEG)
@@ -263,9 +234,6 @@ pub unsafe extern "C" fn sift_col_gorder_groups(
         true
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_group_at(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -278,7 +246,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_group_at(
     ne: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let (j, _) = gorder_src(src, i);
         let seg = (*src_field::<*mut ColCursorC>(src, CS_OFF_SEG).add(j as usize)).seg;
@@ -295,14 +262,12 @@ pub unsafe extern "C" fn sift_rs_col_gorder_group_at(
         )
     }
 }
-
 #[inline]
 unsafe fn gorder_seg_slot(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
 ) -> Result<(*mut sift_pg_col::host::types::SiftColSegmentC, c_int), *mut ColGOrdMemC> {
-    // SAFETY: `src` is valid.
     unsafe {
         let (j, v) = gorder_src(src, i);
         if j < src_field::<c_int>(src, CS_OFF_NSEG) {
@@ -313,9 +278,6 @@ unsafe fn gorder_seg_slot(
         }
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_seek(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -328,7 +290,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_seek(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
             Ok((seg, slot)) => {
@@ -350,8 +311,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_seek(
                 Err(st) => return st,
             }
         }
-        let mut lo = vs;
-        let mut hi = ve;
+        let (mut lo, mut hi) = (vs, ve);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let mk = *(*g).key.add(mid as usize);
@@ -365,9 +325,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_seek(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_before(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -382,7 +339,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_before(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
             Ok((seg, slot)) => {
@@ -398,8 +354,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_before(
                 Err(st) => return st,
             }
         } else {
-            let mut l = vs;
-            let mut h = ve;
+            let (mut l, mut h) = (vs, ve);
             while l < h {
                 let mid = l + (h - l) / 2;
                 let mk = *(*g).key.add(mid as usize);
@@ -417,9 +372,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_before(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_head(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -429,7 +381,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_head(
     buf: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let (j, v) = gorder_src(src, i);
         let stored = j < src_field::<c_int>(src, CS_OFF_NSEG);
@@ -461,13 +412,11 @@ pub unsafe extern "C" fn sift_rs_col_gorder_head(
         SiftStatus::Ok
     }
 }
-
 unsafe fn gorder_clean_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     c: *mut ColCursorC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `src` and `c` are valid.
     unsafe {
         let seg = (*c).seg;
         let nsb = seg_nsb(seg);
@@ -527,16 +476,12 @@ unsafe fn gorder_clean_impl(
         Ok(clean)
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_clean(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         if i >= src_field::<c_int>(src, CS_OFF_NSEG)
             || (src_field::<u32>(src, CS_OFF_FLAGS) & COLO_TABLE) != 0
@@ -555,9 +500,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_clean(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_exact(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -565,7 +507,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_exact(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let res = (|| -> Result<c_int, SiftStatus> {
             if i >= src_field::<c_int>(src, CS_OFF_NSEG)
@@ -722,14 +663,12 @@ pub unsafe extern "C" fn sift_rs_col_gorder_exact(
         }
     }
 }
-
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
 struct ValPair {
     seg: c_int,
     tid: u64,
     at: u32,
 }
-
 unsafe fn unit_values(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
@@ -740,7 +679,6 @@ unsafe fn unit_values(
     st_arr: *mut u8,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         if (*(*seg_schema(seg)).cols.add(col as usize)).store != SIFT_COLS_INT {
             return Ok(false);
@@ -797,9 +735,6 @@ unsafe fn unit_values(
         body
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_gorder_values(
     src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
@@ -810,7 +745,6 @@ pub unsafe fn sift_rs_col_gorder_values(
     st_arr: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         ptr::write_bytes(st_arr, 0, n as usize);
         let n1 = (n as usize).max(1);

@@ -1,23 +1,14 @@
-//! Thin C-ABI shims bridging whole-section `SEC_SKIP_INDEX` splicing (`hybrid_splice.c`),
-//! `SEC_COMPACT_LINEAGE` assembly (`lineage.c`), and generic draft capture (`transform_draft.c`)
-//! to `#![forbid(unsafe_code)]` `sift-f2-compact::skip_splice`.
-
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::compact::lineage::{CSiftTransformPart, CSiftTransformRun, to_xrun_c};
+use crate::guard::opt_slice;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
-
 use sift_f2_compact::skip_splice::{
     GenericDraftPartIn, LineageSrcInput, capture_generic_draft_parts,
 };
-
-use crate::f2::storage::abi::SiftPartDesc;
-use crate::guard::opt_slice;
-
-use crate::f2::storage::common::pg_alloc_cur;
-use crate::f2::storage::compact::lineage::{CSiftTransformPart, CSiftTransformRun, to_xrun_c};
-
-/// C-ABI descriptor for one source in `sift_rs_lineage_build_section`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLineageSrcIn {
@@ -31,7 +22,6 @@ pub struct CLineageSrcIn {
     pub folded: bool,
     pub _pad: u8,
 }
-
 impl From<&CLineageSrcIn> for LineageSrcInput {
     #[inline]
     fn from(s: &CLineageSrcIn) -> Self {
@@ -47,11 +37,6 @@ impl From<&CLineageSrcIn> for LineageSrcInput {
         }
     }
 }
-
-/// Captures generic `SiftTransformDraft` arrays (`sift_transform_draft_capture_generic`).
-///
-/// # Safety
-/// `inputs` is a strided array of `nold` `SiftPartDesc`s; `outputs` holds `nnew` `SiftPartDesc`s.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_capture_generic(
     inputs: *const u8,
@@ -69,7 +54,6 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
     runs_out: *mut *mut CSiftTransformRun,
     nruns_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let to_in = |d: &SiftPartDesc| GenericDraftPartIn {
             part_gen: d.part_gen,
@@ -107,7 +91,6 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
                 let raw = pg_alloc_cur(ps.len() * size_of::<CSiftTransformPart>(), false)?
                     .cast::<CSiftTransformPart>();
                 for (i, p) in ps.iter().enumerate() {
-
                         raw.add(i).write(CSiftTransformPart {
                             r#gen: p.generation,
                             rows: p.rows,
@@ -117,7 +100,6 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
                             ngranules: p.ngranules,
                             flags: p.flags,
                         });
-
                 }
                 Ok(raw)
             };
@@ -133,13 +115,11 @@ pub(crate) unsafe fn sift_rs_xform_capture_generic(
             }
             r
         };
-
         flags_out.write(res.flags);
         srcs_out.write(srcs_pg);
         outs_out.write(outs_pg);
         runs_out.write(runs_pg);
         nruns_out.write(res.runs.len() as u32);
-
         Ok(())
     }
 }

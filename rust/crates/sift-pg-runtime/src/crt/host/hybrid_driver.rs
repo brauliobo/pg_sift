@@ -1,16 +1,12 @@
-//! Rust Hybrid Scan driver replacing `src/host_pg/hybrid_driver.c`.
-
 use super::pg;
 use super::{set_invariant, sift_par_host_pfree};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-pub use sift_pg_agg_abi::sys::hybrid_driver::CSiftHybridBatch;
-pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridBatchCheck;
-pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridHeapCheck;
-pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridHitFn;
-pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridPageFn;
-pub use sift_pg_agg_abi::sys::hybrid_driver::SiftHybridSink;
+pub use sift_pg_agg_abi::sys::hybrid_driver::{
+    CSiftHybridBatch, SiftHybridBatchCheck, SiftHybridHeapCheck, SiftHybridHitFn, SiftHybridPageFn,
+    SiftHybridSink,
+};
 use sift_pg_agg_plan::plan::hybrid::sel::{
     SiftGranuleSelC as CSiftGranuleSel, sift_granule_sel_compose,
 };
@@ -32,25 +28,17 @@ use crate::root::tidbridge_probe::{
     sift_tidbridge_finalize, sift_tidbridge_probe_tid, sift_tidbridge_probe_vec,
 };
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-
-// =========================================================================
-// Hybrid Scan Driver (replaces `src/host_pg/hybrid_driver.c` 100% in Rust)
-// =========================================================================
-
 const SIFT_HYB_COL_TO_BM25: c_int = 1;
 const SIFT_HYB_BM25_TO_COL: c_int = 2;
 const SIFT_HYB_HOST_TABLE_INT: c_int =
     sift_pg_agg_plan::plan::hybrid::state::SIFT_HYB_HOST_TABLE as c_int;
 const SIFT_TIDB_POINT_MAX: u64 = 256;
 const HYB_B_BYTES_PER_HIT: usize = 192;
-
 #[inline]
 fn hyb_b_first_hits(k: i64) -> u64 {
     (4u64.saturating_mul(k as u64)).max(256)
 }
-
 pub use sift_pg_agg_plan::plan::hybrid::state::CSiftHybridStats;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridStore {
@@ -69,7 +57,6 @@ pub struct CSiftHybridStore {
         ),
     >,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftHybridRun {
@@ -89,36 +76,33 @@ pub struct CSiftHybridRun {
     pub batch_check: Option<SiftHybridBatchCheck>,
     pub check_arg: *mut c_void,
 }
-
 fn hybrid_account(r: &mut CSiftHybridRun) {
-    // SAFETY: `r.br` is finalized non-null `SiftTidBridge`.
-    let br = unsafe { &*r.br };
-    r.stats.chunks += 1;
-    r.stats.bridge_tids += br.ntids;
-    let bytes = unsafe { sift_tidbridge_bytes(r.br) };
-    if bytes > r.stats.peak_bytes {
-        r.stats.peak_bytes = bytes;
-    }
-    if br.nsbs > 0 && !br.sbs.is_null() {
-        let sbs = unsafe { core::slice::from_raw_parts(br.sbs, br.nsbs as usize) };
-        for sb in sbs {
-            for w in 0..sb.page_mask.len() {
-                let lossy = u64::from(sb.lossy_mask[w].count_ones());
-                let total = u64::from(sb.page_mask[w].count_ones());
-                r.stats.pages_lossy += lossy;
-                r.stats.pages_exact += total - lossy;
+    unsafe {
+        let br = &*r.br;
+        r.stats.chunks += 1;
+        r.stats.bridge_tids += br.ntids;
+        let bytes = sift_tidbridge_bytes(r.br);
+        if bytes > r.stats.peak_bytes {
+            r.stats.peak_bytes = bytes;
+        }
+        if br.nsbs > 0 && !br.sbs.is_null() {
+            let sbs = core::slice::from_raw_parts(br.sbs, br.nsbs as usize);
+            for sb in sbs {
+                for w in 0..sb.page_mask.len() {
+                    let lossy = u64::from(sb.lossy_mask[w].count_ones());
+                    let total = u64::from(sb.page_mask[w].count_ones());
+                    r.stats.pages_lossy += lossy;
+                    r.stats.pages_exact += total - lossy;
+                }
             }
         }
     }
 }
-
 struct BuildArg {
     run: *mut CSiftHybridRun,
     rowloc: bool,
 }
-
 unsafe extern "C" fn hybrid_build_sink(arg: *mut c_void, b_ptr: *const CSiftHybridBatch) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ba = &*arg.cast::<BuildArg>();
         let (r, b) = (&mut *ba.run, &*b_ptr);
@@ -154,13 +138,11 @@ unsafe extern "C" fn hybrid_build_sink(arg: *mut c_void, b_ptr: *const CSiftHybr
         }
     }
 }
-
 struct EmitArg {
     run: *mut CSiftHybridRun,
     sink: SiftHybridSink,
     sink_arg: *mut c_void,
 }
-
 fn account_granule_sel(stats: &mut CSiftHybridStats, sel: &CSiftGranuleSel) {
     match sel.kind {
         SIFT_GSEL_EMPTY => stats.granules_empty += 1,
@@ -171,9 +153,7 @@ fn account_granule_sel(stats: &mut CSiftHybridStats, sel: &CSiftGranuleSel) {
         _ => {}
     }
 }
-
 unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybridBatch) {
-    // SAFETY: runs inside `pg_rs_call` so any PG error in `batch_check`/`heap_check`/`sink` unwinds cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let ea = &*arg.cast::<EmitArg>();
@@ -195,7 +175,6 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
             }
             let live = live_p.cast::<u64>();
             let score = score_p.cast::<f32>();
-
             let st = (|| -> SiftStatus {
                 r.stats.rows_probed += n as u64;
                 let kept = if !b.score.is_null() {
@@ -279,14 +258,12 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                 }
                 SiftStatus::Ok
             })();
-
             sift_par_host_pfree(live_p);
             sift_par_host_pfree(score_p);
             st
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_begin(
     parent: *mut HostMemCtx,
@@ -296,7 +273,6 @@ pub unsafe extern "C" fn sift_hybrid_begin(
     heap_check: Option<SiftHybridHeapCheck>,
     check_arg: *mut c_void,
 ) -> *mut CSiftHybridRun {
-    // SAFETY: creates hybrid MemoryContext, validates invariants, initializes `CSiftHybridRun`.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             let mut cx = ptr::null_mut();
@@ -341,33 +317,25 @@ pub unsafe extern "C" fn sift_hybrid_begin(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_end(run: *mut CSiftHybridRun) {
-    // SAFETY: deletes hybrid run MemoryContext.
     unsafe { crate::crt::host::leaf::q::mcxt_delete((*run).mcxt) };
 }
-
 pub unsafe extern "C" fn sift_hybrid_set_limit(run: *mut CSiftHybridRun, limit: i64) {
-    // SAFETY: `run` is valid.
     unsafe { (*run).limit = limit };
 }
-
 pub unsafe extern "C" fn sift_hybrid_set_batch_check(
     run: *mut CSiftHybridRun,
     check: Option<SiftHybridBatchCheck>,
 ) {
-    // SAFETY: `run` is valid.
     unsafe { (*run).batch_check = check };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_a_bridge(
     run: *mut CSiftHybridRun,
     want_rowloc: bool,
     plan_recheck: bool,
 ) -> *const SiftTidBridge {
-    // SAFETY: drives direction A bridge construction via `SIFT_HOST_TRY` store scan.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
             let r = &mut *run;
@@ -416,10 +384,8 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64) -> bool {
-    // SAFETY: probes TID bridge and runs `heap_check` under `SIFT_HOST_TRY` if required.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             let r = &mut *run;
@@ -456,7 +422,6 @@ pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64
         })
     }
 }
-
 unsafe fn finish_tidbridge_chunk(
     r: &mut CSiftHybridRun,
     count: u64,
@@ -464,19 +429,19 @@ unsafe fn finish_tidbridge_chunk(
     unit: &str,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    if count == 0 {
-        return Ok(false);
+    unsafe {
+        if count == 0 {
+            return Ok(false);
+        }
+        sift_tidbridge_finalize(r.br);
+        if ((*r.br).flags & SIFT_TBR_HAS_LOSSY) != 0 {
+            let msg = format!("sift: a {chunk} of {count} {unit} fits its byte budget");
+            return Err(set_invariant(eb, &msg));
+        }
+        hybrid_account(r);
+        Ok(true)
     }
-    // SAFETY: finalizes bridge and checks no-lossy invariant.
-    unsafe { sift_tidbridge_finalize(r.br) };
-    if (unsafe { (*r.br).flags } & SIFT_TBR_HAS_LOSSY) != 0 {
-        let msg = format!("sift: a {chunk} of {count} {unit} fits its byte budget");
-        return Err(unsafe { set_invariant(eb, &msg) });
-    }
-    hybrid_account(r);
-    Ok(true)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_b_chunk(
     run: *mut CSiftHybridRun,
@@ -484,7 +449,6 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
     arg: *mut c_void,
     with_scores: bool,
 ) -> bool {
-    // SAFETY: reads next chunk of BM25 hits into TID bridge.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             let r = &mut *run;
@@ -522,9 +486,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
                 if !keep_going {
                     break;
                 }
-                let mut key = 0u64;
-                let mut score = 0.0f32;
-                let mut got = false;
+                let (mut key, mut score, mut got) = (0u64, 0.0f32, false);
                 st_try!(super::return_value(&mut got, |result| {
                     pg::sift_crt_pg_hybrid_hit(
                         next as *mut c_void,
@@ -555,14 +517,12 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
     run: *mut CSiftHybridRun,
     next: SiftHybridPageFn,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: reads next chunk of unscored page masks into compact TID bridge.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             let r = &mut *run;
@@ -575,8 +535,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
             } else {
                 sift_tidbridge_reset(r.br);
             }
-            let mut pages = 0u64;
-            let mut blk = 0u32;
+            let (mut pages, mut blk) = (0u64, 0u32);
             let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
             loop {
                 if pages != 0 && sift_tidbridge_bytes(r.br) >= r.budget {
@@ -609,14 +568,12 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_b_emit(
     run: *mut CSiftHybridRun,
     sink: SiftHybridSink,
     sink_arg: *mut c_void,
 ) {
-    // SAFETY: invokes `store->scan_bridge` passing `hybrid_emit_sink`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let r = &mut *run;

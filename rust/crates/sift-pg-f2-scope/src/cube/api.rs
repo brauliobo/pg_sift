@@ -1,18 +1,8 @@
-//! Direct C-ABI entrypoints for external F2 scope/agg callers of `f2a_cube_ffi`.
-
+use crate::cube::abi::*;
+use crate::cube::route_api::{rs_out, rs_void};
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
 use sift_abi::HostMemCtx;
-
-use crate::cube::abi::*;
-use crate::cube::route_api::rs_out;
-use crate::cube::route_api::rs_void;
-
-/// Direct C-ABI entrypoint `sift_dayblock_pack_month`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dayblock_pack_month(
     key_ord: u32,
@@ -24,7 +14,6 @@ pub unsafe extern "C" fn sift_dayblock_pack_month(
     base: u64,
     entry: *mut SiftScopeDayBlockEntryC,
 ) {
-    // SAFETY: delegates via `rs_void` to `dayblock::pack::sift_rs_f2a_dayblock_pack_month`.
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::dayblock::pack::sift_rs_f2a_dayblock_pack_month(
@@ -33,18 +22,12 @@ pub unsafe extern "C" fn sift_dayblock_pack_month(
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_dayblock_unpack_to_table`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dayblock_unpack_to_table(
     bytes: *const c_char,
     entry: *const SiftScopeDayBlockEntryC,
     dst: *mut SiftScopeDayTableC,
 ) -> bool {
-    // SAFETY: delegates via `rs_out` to `dayblock::unpack::sift_rs_f2a_dayblock_unpack_to_table`.
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::dayblock::unpack::sift_rs_f2a_dayblock_unpack_to_table(
@@ -53,11 +36,6 @@ pub unsafe extern "C" fn sift_dayblock_unpack_to_table(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_em_add_cube`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_add_cube(
     a: *mut SiftEntityMonthAccC,
@@ -66,7 +44,6 @@ pub unsafe extern "C" fn sift_em_add_cube(
     is_excl: u8,
     src: *const SiftScopeCubeAccC,
 ) {
-    // SAFETY: delegates via `rs_void` to `ent_month::finish::sift_rs_f2a_em_add_cube`.
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(
@@ -75,11 +52,6 @@ pub unsafe extern "C" fn sift_em_add_cube(
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_em_begin`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_begin(
     mcxt: *mut HostMemCtx,
@@ -88,7 +60,6 @@ pub unsafe extern "C" fn sift_em_begin(
     budget: usize,
     nrows: u64,
 ) -> *mut SiftEntityMonthAccC {
-    // SAFETY: delegates via `rs_out` to `ent_month::run_writer::sift_rs_f2a_em_begin`.
     unsafe {
         rs_out(ptr::null_mut(), |o, eb| {
             crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
@@ -97,35 +68,23 @@ pub unsafe extern "C" fn sift_em_begin(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_em_finish`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_finish(
     a: *mut SiftEntityMonthAccC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
 ) -> bool {
-    // SAFETY: delegates via `rs_out` to `ent_month::finish::sift_rs_f2a_em_finish`.
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(a, out, o, eb)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_em_merge_sections`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_merge_sections(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
 ) {
-    // SAFETY: delegates via `rs_void` to `ent_month_read::merge_sec::sift_rs_f2a_em_merge_sections`.
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::ent_month_read::merge_sec::sift_rs_f2a_em_merge_sections(
@@ -134,25 +93,14 @@ pub unsafe extern "C" fn sift_em_merge_sections(
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_em_nentries`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_em_nentries(sec: *const SiftScopeSectionC) -> u32 {
-    // SAFETY: delegates via `rs_out` to `ent_month_read::sift_rs_f2a_em_nentries`.
     unsafe {
         rs_out(0u32, |o, eb| {
             crate::f2::cube::ent_month_read::sift_rs_f2a_em_nentries(sec, o, eb)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_emit_begin_section`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_emit_begin_section(
     out: *mut SiftScopeWriteC,
@@ -160,7 +108,6 @@ pub unsafe extern "C" fn sift_emit_begin_section(
     nsec: *mut u32,
     tag: u16,
 ) -> u64 {
-    // SAFETY: delegates via `rs_out` to `emit::sections::sift_rs_f2a_emit_begin_section`.
     unsafe {
         rs_out(0u64, |o, eb| {
             crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(
@@ -169,41 +116,24 @@ pub unsafe extern "C" fn sift_emit_begin_section(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_l1_days_read`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l1_days_read(
     bytes: *const c_char,
     len: u32,
     dst: *mut SiftScopeDayTableC,
 ) -> bool {
-    // SAFETY: delegates via `rs_out` to `dayblock::unpack::sift_rs_f2a_l1_days_read`.
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_read(bytes, len, dst, o, eb)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_l1_days_write`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l1_days_write(days: *const SiftScopeDayTableC, out: *mut c_void) {
-    // SAFETY: delegates via `rs_void` to `dayblock::unpack::sift_rs_f2a_l1_days_write`.
     unsafe {
         rs_void(|eb| crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_days_write(days, out, eb))
     };
 }
-
-/// Direct C-ABI entrypoint `sift_l1_excl_read`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l1_excl_read(
     bytes: *const c_char,
@@ -212,7 +142,6 @@ pub unsafe extern "C" fn sift_l1_excl_read(
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
 ) -> bool {
-    // SAFETY: delegates via `rs_out` to `dayblock::unpack::sift_rs_f2a_l1_excl_read`.
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_excl_read(
@@ -221,11 +150,6 @@ pub unsafe extern "C" fn sift_l1_excl_read(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_l1_excl_write`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l1_excl_write(
     all: *const SiftScopeCubeAccC,
@@ -233,42 +157,24 @@ pub unsafe extern "C" fn sift_l1_excl_write(
     days: *const SiftScopeDayTableC,
     out: *mut c_void,
 ) {
-    // SAFETY: delegates via `rs_void` to `dayblock::unpack::sift_rs_f2a_l1_excl_write`.
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::dayblock::unpack::sift_rs_f2a_l1_excl_write(all, months, days, out, eb)
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_mpost_check`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_check(s: *const SiftScopeSectionC) -> bool {
-    // SAFETY: delegates via `rs_out` to `mpost_read::sift_rs_f2a_mpost_check`.
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::mpost_read::sift_rs_f2a_mpost_check(s, o, eb)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_mpost_close`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_close(a: *mut SiftMpostAccC) {
-    // SAFETY: delegates via `rs_void` to `mpost::sift_rs_f2a_mpost_close`.
     unsafe { rs_void(|eb| crate::f2::cube::mpost::sift_rs_f2a_mpost_close(a, eb)) };
 }
-
-/// Direct C-ABI entrypoint `sift_mpost_finish`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_finish(
     a: *mut SiftMpostAccC,
@@ -278,7 +184,6 @@ pub unsafe extern "C" fn sift_mpost_finish(
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) {
-    // SAFETY: delegates via `rs_void` to `mpost::serialize::sift_rs_f2a_mpost_finish`.
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::mpost::serialize::sift_rs_f2a_mpost_finish(
@@ -287,11 +192,6 @@ pub unsafe extern "C" fn sift_mpost_finish(
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_mpost_finish_ver`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_finish_ver(
     a: *mut SiftMpostAccC,
@@ -302,7 +202,6 @@ pub unsafe extern "C" fn sift_mpost_finish_ver(
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) {
-    // SAFETY: delegates via `rs_void` to `mpost::serialize::sift_rs_f2a_mpost_finish_ver`.
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::mpost::serialize::sift_rs_f2a_mpost_finish_ver(
@@ -311,25 +210,14 @@ pub unsafe extern "C" fn sift_mpost_finish_ver(
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_mpost_init`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_init(
     a: *mut SiftMpostAccC,
     mcxt: *mut HostMemCtx,
     budget: *mut SiftScopePoolBudgetC,
 ) {
-    // SAFETY: delegates via `rs_void` to `mpost::sift_rs_f2a_mpost_init`.
     unsafe { rs_void(|eb| crate::f2::cube::mpost::sift_rs_f2a_mpost_init(a, mcxt, budget, eb)) };
 }
-
-/// Direct C-ABI entrypoint `sift_mpost_lookup_parts`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_lookup_parts(
     old: *const SiftScopeMetaC,
@@ -342,7 +230,6 @@ pub unsafe extern "C" fn sift_mpost_lookup_parts(
     cb: *const c_void,
     cb_arg: *mut c_void,
 ) -> bool {
-    // SAFETY: delegates via `rs_out` to `mpost_read::lookup::sift_rs_f2a_mpost_lookup_parts`.
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::mpost_read::lookup::sift_rs_f2a_mpost_lookup_parts(
@@ -361,18 +248,12 @@ pub unsafe extern "C" fn sift_mpost_lookup_parts(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_mpost_merge_sources`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_merge_sources(
     job: *const c_void,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) -> bool {
-    // SAFETY: delegates via `rs_out` to `mpost_read::merge::sift_rs_f2a_mpost_merge_sources`.
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(
@@ -381,11 +262,6 @@ pub unsafe extern "C" fn sift_mpost_merge_sources(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_mpost_note`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_note(
     a: *mut SiftMpostAccC,
@@ -393,16 +269,10 @@ pub unsafe extern "C" fn sift_mpost_note(
     member: i64,
     gidx: u32,
 ) {
-    // SAFETY: delegates via `rs_void` to `mpost::sift_rs_f2a_mpost_note`.
     unsafe {
         rs_void(|eb| crate::f2::cube::mpost::sift_rs_f2a_mpost_note(a, part_id, member, gidx, eb))
     };
 }
-
-/// Direct C-ABI entrypoint `sift_mpost_refresh_merge`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_refresh_merge(
     old: *const SiftScopeMetaC,
@@ -411,7 +281,6 @@ pub unsafe extern "C" fn sift_mpost_refresh_merge(
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) -> bool {
-    // SAFETY: delegates via `rs_out` to `mpost_read::merge::sift_rs_f2a_mpost_refresh_merge`.
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_refresh_merge(
@@ -420,11 +289,6 @@ pub unsafe extern "C" fn sift_mpost_refresh_merge(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_pair_iter_diff`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_pair_iter_diff(
     old_it: *mut SiftPairIterC,
     new_it: *mut SiftPairIterC,
@@ -433,7 +297,6 @@ pub(crate) unsafe fn sift_pair_iter_diff(
     old_pairs: *mut u64,
     new_pairs: *mut u64,
 ) {
-    // SAFETY: delegates via `rs_void` to `pair_ckpt::view::sift_rs_f2a_pair_iter_diff`.
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pair_iter_diff(
@@ -442,29 +305,17 @@ pub(crate) unsafe fn sift_pair_iter_diff(
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_pck2_exact`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_pck2_exact(s: *const SiftScopeSectionC) -> bool {
-    // SAFETY: delegates via `rs_out` to `pair_ckpt::sift_rs_f2a_pck2_exact`.
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(s, o, eb)
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_pck2_iter_open_from`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_pck2_iter_open_from(
     s: *const SiftScopeSectionC,
     start_member: i64,
 ) -> *mut SiftPairIterC {
-    // SAFETY: delegates via `rs_out` to `pair_ckpt::iter::sift_rs_f2a_pck2_iter_open_from`.
     unsafe {
         rs_out(ptr::null_mut(), |o, eb| {
             crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_iter_open_from(
@@ -476,11 +327,6 @@ pub(crate) unsafe fn sift_pck2_iter_open_from(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_pck2_overlay_pairmap`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_pck2_overlay_pairmap(
     s: *const SiftScopeSectionC,
     edits: *mut SiftScopePairMapC,
@@ -488,7 +334,6 @@ pub(crate) unsafe fn sift_pck2_overlay_pairmap(
     nchanged: u32,
     hint_nkeys: u32,
 ) -> *mut SiftScopePairMapC {
-    // SAFETY: delegates via `rs_out` to `pair_ckpt_cow::write::sift_rs_f2a_pck2_overlay_pairmap`.
     unsafe {
         rs_out(ptr::null_mut(), |o, eb| {
             crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_pck2_overlay_pairmap(
@@ -497,18 +342,12 @@ pub(crate) unsafe fn sift_pck2_overlay_pairmap(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_scope_build_add_part_owned`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_build_add_part_owned(
     b: *mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
     ngranules: u32,
     part_id: u64,
 ) -> u32 {
-    // SAFETY: delegates via `rs_out` to `build::sift_rs_f2a_scope_build_add_part_owned`.
     unsafe {
         rs_out(0u32, |o, eb| {
             crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
@@ -517,35 +356,22 @@ pub(crate) unsafe fn sift_scope_build_add_part_owned(
         })
     }
 }
-
-/// Direct C-ABI entrypoint `sift_scope_build_begin`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_build_begin(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
 ) -> *mut crate::cube::abi::RustScopeBuild {
-    // SAFETY: delegates via `rs_out` to `build::sift_rs_f2a_scope_build_begin`.
     unsafe {
         rs_out(ptr::null_mut(), |o, eb| {
             crate::f2::cube::build::sift_rs_f2a_scope_build_begin(spec, pm, o, eb)
         })
     }
 }
-
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_em_live as sift_scope_build_em_live;
-
-/// Direct C-ABI entrypoint `sift_scope_build_end`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_build_end(
     b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) {
-    // SAFETY: delegates via `rs_void` to `build_end::emit::exports::sift_rs_f2a_scope_build_end`.
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
@@ -554,30 +380,19 @@ pub(crate) unsafe fn sift_scope_build_end(
         })
     };
 }
-
-/// Direct C-ABI entrypoint `sift_scope_build_key_bytes`.
 pub(crate) fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
-    // SAFETY: delegates directly to `build_run::sift_rs_f2a_scope_build_key_bytes`.
     crate::f2::cube::build_run::sift_rs_f2a_scope_build_key_bytes(shape, timed)
 }
-
-/// Direct C-ABI entrypoint `sift_scope_build_on_granule`.
-///
-/// # Safety
-/// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_build_on_granule(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
 ) {
-    // SAFETY: delegates via `rs_void` to `build::pass::sift_rs_f2a_scope_build_on_granule`.
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(b, src, gidx, eb)
         })
     };
 }
-
-pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_reports_granule as sift_scope_build_reports_granule;
-
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_ring_order as sift_scope_build_ring_order;
+pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_reports_granule as sift_scope_build_reports_granule;

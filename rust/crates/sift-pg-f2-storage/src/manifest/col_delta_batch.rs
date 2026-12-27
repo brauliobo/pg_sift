@@ -1,14 +1,3 @@
-//! Live C-ABI FFI batch encoding and decoding exports replacing
-//! `src/core/f2/col_delta/batch_enc.c`.
-
-use core::ffi::c_char;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_f2_manifest::col_delta::{
-    SIFT_CD_ATT_TID_REMAP, SiftColDeltaColHdr, SiftColDeltaEntryHdr, cd_att_bit, cd_tid_bit,
-};
-
 use super::col_delta_types::{
     BATCH_FIXED_BYTES, CSiftCell, CSiftColDeltaCol, CSiftColDeltaTarget, SIFT_CDCOL_GROUP_REPLACE,
     SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT, SIFT_CDENT_BATCH_FLAGS,
@@ -22,16 +11,14 @@ use super::col_delta_types::{
 pub use super::col_delta_types::{
     CSiftColDeltaBatch, CSiftColDeltaMove, CSiftColDeltaPatch, CSiftColDeltaRecs, CSiftColDeltaRun,
 };
-
-// ============================================================================
-// 1. Batch Encoding & Decoding (replaces `src/core/f2/col_delta/batch_enc.c`)
-// ============================================================================
-
-/// # Safety
-/// `rec` must point to at least `sizeof(SiftColDeltaEntryHdr) + 2` readable bytes.
+use core::ffi::c_char;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_f2_manifest::col_delta::{
+    SIFT_CD_ATT_TID_REMAP, SiftColDeltaColHdr, SiftColDeltaEntryHdr, cd_att_bit, cd_tid_bit,
+};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_rec_rows(rec: *const u8) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rec.is_null() {
             return 0;
@@ -45,16 +32,12 @@ pub unsafe extern "C" fn sift_col_delta_rec_rows(rec: *const u8) -> u32 {
         }
     }
 }
-
-/// # Safety
-/// `it` must be writable; `[p, end)` must be a valid range of whole records.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_recs_init(
     it: *mut CSiftColDeltaRecs,
     p: *const u8,
     end: *const u8,
 ) {
-    // SAFETY: caller passes a valid writable `CSiftColDeltaRecs`.
     if let Some(iter) = unsafe { it.as_mut() } {
         iter.p = p;
         iter.end = end;
@@ -63,62 +46,54 @@ pub unsafe extern "C" fn sift_col_delta_recs_init(
         iter.hdrs_only = false;
     }
 }
-
-/// # Safety
-/// `it` must be writable; `[p, end)` must be a valid range of whole records.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_recs_init_hdrs(
     it: *mut CSiftColDeltaRecs,
     p: *const u8,
     end: *const u8,
 ) {
-    // SAFETY: delegates to `sift_col_delta_recs_init` with the same valid pointers.
-    unsafe { sift_col_delta_recs_init(it, p, end) };
-    // SAFETY: caller passes a valid writable `CSiftColDeltaRecs`.
-    if let Some(iter) = unsafe { it.as_mut() } {
-        iter.hdrs_only = true;
+    unsafe {
+        sift_col_delta_recs_init(it, p, end);
+        if let Some(iter) = it.as_mut() {
+            iter.hdrs_only = true;
+        }
     }
 }
-
-/// # Safety
-/// `it` must point to an initialized iterator positioned at a batch row; `out` writable.
 pub(crate) unsafe fn sift_col_delta_recs_patch(
     it: *const CSiftColDeltaRecs,
     k: i32,
     out: *mut CSiftColDeltaPatch,
 ) {
-    // SAFETY: caller passes valid `it` and `out`.
-    let (Some(iter), Some(dst)) = (unsafe { it.as_ref() }, unsafe { out.as_mut() }) else {
-        return;
-    };
-    let idx = k as usize;
-    if idx >= SIFT_COL_DELTA_MAX_COLS_PER_REC {
-        return;
-    }
-    let col = &iter.cols[idx];
-    *dst = CSiftColDeltaPatch {
-        row_ordinal: iter.prev_ord as u16,
-        attnum: col.attnum,
-        flags: pack_col_flags(col.cell.isnull, col.kind),
-        tag: 0,
-        vlen: 0,
-        val_bits: 0,
-    };
-    if col.cell.isnull {
-        return;
-    }
-    if col.kind == SIFT_CELL_F8 {
-        dst.val_bits = col.cell.f.to_bits();
-    } else if col.kind == SIFT_CELL_STR {
-        dst.val_bits = col.cell.s as usize as u64;
-        dst.vlen = col.cell.slen as u16;
-    } else {
-        dst.val_bits = col.cell.i as u64;
+    unsafe {
+        let (Some(iter), Some(dst)) = (it.as_ref(), out.as_mut()) else {
+            return;
+        };
+        let idx = k as usize;
+        if idx >= SIFT_COL_DELTA_MAX_COLS_PER_REC {
+            return;
+        }
+        let col = &iter.cols[idx];
+        *dst = CSiftColDeltaPatch {
+            row_ordinal: iter.prev_ord as u16,
+            attnum: col.attnum,
+            flags: pack_col_flags(col.cell.isnull, col.kind),
+            tag: 0,
+            vlen: 0,
+            val_bits: 0,
+        };
+        if col.cell.isnull {
+            return;
+        }
+        if col.kind == SIFT_CELL_F8 {
+            dst.val_bits = col.cell.f.to_bits();
+        } else if col.kind == SIFT_CELL_STR {
+            dst.val_bits = col.cell.s as usize as u64;
+            dst.vlen = col.cell.slen as u16;
+        } else {
+            dst.val_bits = col.cell.i as u64;
+        }
     }
 }
-
-/// # Safety
-/// `h` and `out` must be valid; either `it` (when `rec` is null) or `rec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_decode_move(
     it: *const CSiftColDeltaRecs,
@@ -126,7 +101,6 @@ pub unsafe extern "C" fn sift_col_delta_decode_move(
     h: *const SiftColDeltaEntryHdr,
     out: *mut CSiftColDeltaMove,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(hdr), Some(dst)) = (h.as_ref(), out.as_mut()) else {
             return false;
@@ -160,13 +134,11 @@ pub unsafe extern "C" fn sift_col_delta_decode_move(
         true
     }
 }
-
 unsafe fn recs_open_batch(
     iter: &mut CSiftColDeltaRecs,
     rec: *const u8,
     h: &SiftColDeltaEntryHdr,
 ) -> *const u8 {
-    // SAFETY: `rec` is a verified batch record of `h.rec_bytes` bytes.
     unsafe {
         let mut p = rec.add(BATCH_FIXED_BYTES);
         iter.bh = *h;
@@ -189,16 +161,13 @@ unsafe fn recs_open_batch(
         p
     }
 }
-
 unsafe fn recs_row(
     iter: &mut CSiftColDeltaRecs,
     rec_out: &mut *const u8,
     h_out: &mut SiftColDeltaEntryHdr,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut p = iter.rows;
-        let end = iter.rows_end;
+        let (mut p, end) = (iter.rows, iter.rows_end);
         let Some((p1, dx_ord)) = get_varint64_n(p, end) else {
             return false;
         };
@@ -273,7 +242,6 @@ unsafe fn recs_row(
             row_ordinal: iter.prev_ord as u16,
             tid: iter.prev_tid,
         };
-        // `sift_col_delta_encode` never throws.
         let n = sift_col_delta_encode(
             iter.buf.as_mut_ptr(),
             SIFT_COL_DELTA_MAX_REC_BYTES as u32,
@@ -292,16 +260,12 @@ unsafe fn recs_row(
         true
     }
 }
-
-/// # Safety
-/// `it`, `rec`, and `h` must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_recs_next(
     it: *mut CSiftColDeltaRecs,
     rec: *mut *const u8,
     h: *mut SiftColDeltaEntryHdr,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(iter), Some(rec_out), Some(h_out)) = (it.as_mut(), rec.as_mut(), h.as_mut())
         else {
@@ -323,7 +287,6 @@ pub unsafe extern "C" fn sift_col_delta_recs_next(
         recs_row(iter, rec_out, h_out)
     }
 }
-
 const ERR_BATCH_FLAGS: &[u8] = b"a batch has flags or a column count the format does not allow\0";
 const ERR_BATCH_TOO_SHORT: &[u8] = b"a batch is shorter than its header and its columns\0";
 const ERR_FEW_ROWS: &[u8] = b"a batch has fewer rows than the format makes a batch of\0";
@@ -332,21 +295,16 @@ const ERR_BATCH_ROW: &[u8] = b"the row of a batch is not one of the format\0";
 const ERR_BAD_ROW_ADDR: &[u8] = b"a batch names a row the format does not have\0";
 const ERR_TRAILING: &[u8] = b"a batch has bytes past its rows\0";
 const ERR_PAD: &[u8] = b"the padding of a batch is not zero\0";
-
 #[inline]
 const fn cstr_ptr(s: &'static [u8]) -> *const c_char {
     s.as_ptr().cast::<c_char>()
 }
-
-/// # Safety
-/// `rec` must be valid for `avail` readable bytes; `summary` is optional.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_batch_check(
     rec: *const u8,
     avail: u32,
     summary: *mut CSiftColDeltaBatch,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rec.is_null() || (avail as usize) < size_of::<SiftColDeltaEntryHdr>() {
             return cstr_ptr(ERR_BATCH_TOO_SHORT);
@@ -379,11 +337,9 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
         }
         let mut p = rec.add(BATCH_FIXED_BYTES);
         let end = rec.add(rec_bytes);
-        let mut prev: i16 = -1;
-        let mut remap: i32 = -1;
+        let (mut prev, mut remap) = (-1i16, -1i32);
         let mut col_hdrs = [SiftColDeltaColHdr::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
         let mut sum_ref = summary.as_mut();
-
         for (k, ch_slot) in col_hdrs.iter_mut().take(usize::from(h.ncols)).enumerate() {
             let ch = ptr::read_unaligned(p.cast::<SiftColDeltaColHdr>());
             p = p.add(size_of::<SiftColDeltaColHdr>());
@@ -409,13 +365,10 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
             prev = ch.attnum;
             *ch_slot = ch;
         }
-
         let mut ord = i64::from(h.row_ordinal);
         let mut tid = hdr_tid(&h) as i64;
-        let mut tid_bloom = 0u64;
-        let mut remapped_tid = 0u64;
+        let (mut tid_bloom, mut remapped_tid) = (0u64, 0u64);
         let mut seen_str = [false; SIFT_COL_DELTA_MAX_COLS_PER_REC];
-
         for r in 0..nrows {
             let Some((p1, x_ord)) = get_varint64_n(p, end) else {
                 return cstr_ptr(ERR_BATCH_ROW);
@@ -485,7 +438,6 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
             }
             p = p2;
         }
-
         let rem = (end as usize).saturating_sub(p as usize);
         if rem >= 8 {
             return cstr_ptr(ERR_TRAILING);
@@ -501,18 +453,13 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
         ptr::null()
     }
 }
-
-/// # Safety
-/// `r` must point to a writable `CSiftColDeltaRun`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_run_init(r: *mut CSiftColDeltaRun) {
-    // SAFETY: caller passes a valid writable `CSiftColDeltaRun`.
     if let Some(run) = unsafe { r.as_mut() } {
         run.nrows = 0;
         run.nbytes = 0;
     }
 }
-
 struct DecodedRow {
     h: SiftColDeltaEntryHdr,
     attnum: [i16; SIFT_COL_DELTA_MAX_COLS_PER_REC],
@@ -521,9 +468,7 @@ struct DecodedRow {
     s: [*const u8; SIFT_COL_DELTA_MAX_COLS_PER_REC],
     slen: [u16; SIFT_COL_DELTA_MAX_COLS_PER_REC],
 }
-
 unsafe fn row_of(rec: *const u8) -> (SiftColDeltaEntryHdr, Option<DecodedRow>) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>());
         if (h.flags & !SIFT_CDENT_BATCH_FLAGS) != 0 || h.ncols == 0 {
@@ -564,7 +509,6 @@ unsafe fn row_of(rec: *const u8) -> (SiftColDeltaEntryHdr, Option<DecodedRow>) {
         (h, Some(row))
     }
 }
-
 fn run_alike(r: &CSiftColDeltaRun, row: &DecodedRow) -> bool {
     let f = &r.first;
     if f.part_gen != row.h.part_gen
@@ -583,7 +527,6 @@ fn run_alike(r: &CSiftColDeltaRun, row: &DecodedRow) -> bool {
     }
     true
 }
-
 fn str_again(r: &CSiftColDeltaRun, row: &DecodedRow, k: usize) -> bool {
     if r.prev_soff[k] < 0 || r.prev_slen[k] != row.slen[k] {
         return false;
@@ -593,11 +536,9 @@ fn str_again(r: &CSiftColDeltaRun, row: &DecodedRow, k: usize) -> bool {
     if len == 0 {
         return true;
     }
-    // SAFETY: `row.s[k]` points to `len` readable bytes from the input record.
     let rhs = unsafe { slice::from_raw_parts(row.s[k], len) };
     &r.rows[off..off + len] == rhs
 }
-
 fn batch_bytes(r: &CSiftColDeltaRun, extra: usize) -> usize {
     align8(
         BATCH_FIXED_BYTES
@@ -606,7 +547,6 @@ fn batch_bytes(r: &CSiftColDeltaRun, extra: usize) -> usize {
             + extra,
     )
 }
-
 fn row_bytes(r: &CSiftColDeltaRun, row: &DecodedRow) -> usize {
     let mut n = varint_len(zigzag(
         i64::from(row.h.row_ordinal).wrapping_sub(i64::from(r.prev_ord)),
@@ -633,126 +573,117 @@ fn row_bytes(r: &CSiftColDeltaRun, row: &DecodedRow) -> usize {
     }
     n
 }
-
 fn run_put(r: &mut CSiftColDeltaRun, rec: *const u8, row: &DecodedRow) {
-    if r.nrows == 0 {
-        r.nbytes = 0;
-        r.first = row.h;
-        // SAFETY: `rec` holds `row.h.rec_bytes <= 4096` readable bytes.
-        unsafe {
+    unsafe {
+        if r.nrows == 0 {
+            r.nbytes = 0;
+            r.first = row.h;
             ptr::copy_nonoverlapping(rec, r.single.as_mut_ptr(), usize::from(row.h.rec_bytes));
+            r.attnum = row.attnum;
+            for k in 0..usize::from(row.h.ncols) {
+                r.cflags[k] = batch_cflags(row.cflags[k]);
+            }
+            r.prev_i = [0; SIFT_COL_DELTA_MAX_COLS_PER_REC];
+            r.prev_soff = [-1; SIFT_COL_DELTA_MAX_COLS_PER_REC];
+            r.prev_slen = [0; SIFT_COL_DELTA_MAX_COLS_PER_REC];
+            r.prev_ord = u32::from(row.h.row_ordinal);
+            r.prev_tid = hdr_tid(&row.h);
         }
-        r.attnum = row.attnum;
+        let mut pos = r.nbytes as usize;
+        put_varint(
+            zigzag(i64::from(row.h.row_ordinal).wrapping_sub(i64::from(r.prev_ord))),
+            &mut r.rows,
+            &mut pos,
+        );
+        put_varint(
+            zigzag((hdr_tid(&row.h) as i64).wrapping_sub(r.prev_tid as i64)),
+            &mut r.rows,
+            &mut pos,
+        );
         for k in 0..usize::from(row.h.ncols) {
-            r.cflags[k] = batch_cflags(row.cflags[k]);
+            let kind = col_kind(row.cflags[k]);
+            let isnull = (row.cflags[k] & SIFT_CDCOL_IS_NULL) != 0;
+            if kind == SIFT_CELL_STR {
+                if isnull {
+                    put_varint(STR_NULL, &mut r.rows, &mut pos);
+                } else if str_again(r, row, k) {
+                    put_varint(STR_AGAIN, &mut r.rows, &mut pos);
+                } else {
+                    let slen = usize::from(row.slen[k]);
+                    put_varint((slen as u64) << 1, &mut r.rows, &mut pos);
+                    r.prev_soff[k] = pos as i32;
+                    r.prev_slen[k] = row.slen[k];
+                    if slen > 0 {
+                        let src = slice::from_raw_parts(row.s[k], slen);
+                        r.rows[pos..pos + slen].copy_from_slice(src);
+                        pos += slen;
+                    }
+                }
+            } else if isnull {
+                continue;
+            } else if kind == SIFT_CELL_F8 {
+                let bytes = (row.v[k] as u64).to_le_bytes();
+                r.rows[pos..pos + 8].copy_from_slice(&bytes);
+                pos += 8;
+            } else {
+                put_varint(
+                    zigzag(row.v[k].wrapping_sub(r.prev_i[k])),
+                    &mut r.rows,
+                    &mut pos,
+                );
+                r.prev_i[k] = row.v[k];
+            }
         }
-        r.prev_i = [0; SIFT_COL_DELTA_MAX_COLS_PER_REC];
-        r.prev_soff = [-1; SIFT_COL_DELTA_MAX_COLS_PER_REC];
-        r.prev_slen = [0; SIFT_COL_DELTA_MAX_COLS_PER_REC];
         r.prev_ord = u32::from(row.h.row_ordinal);
         r.prev_tid = hdr_tid(&row.h);
+        r.nbytes = pos as u32;
+        r.nrows += 1;
     }
-    let mut pos = r.nbytes as usize;
-    put_varint(
-        zigzag(i64::from(row.h.row_ordinal).wrapping_sub(i64::from(r.prev_ord))),
-        &mut r.rows,
-        &mut pos,
-    );
-    put_varint(
-        zigzag((hdr_tid(&row.h) as i64).wrapping_sub(r.prev_tid as i64)),
-        &mut r.rows,
-        &mut pos,
-    );
-    for k in 0..usize::from(row.h.ncols) {
-        let kind = col_kind(row.cflags[k]);
-        let isnull = (row.cflags[k] & SIFT_CDCOL_IS_NULL) != 0;
-        if kind == SIFT_CELL_STR {
-            if isnull {
-                put_varint(STR_NULL, &mut r.rows, &mut pos);
-            } else if str_again(r, row, k) {
-                put_varint(STR_AGAIN, &mut r.rows, &mut pos);
-            } else {
-                let slen = usize::from(row.slen[k]);
-                put_varint((slen as u64) << 1, &mut r.rows, &mut pos);
-                r.prev_soff[k] = pos as i32;
-                r.prev_slen[k] = row.slen[k];
-                if slen > 0 {
-                    // SAFETY: `row.s[k]` holds `slen` readable bytes.
-                    let src = unsafe { slice::from_raw_parts(row.s[k], slen) };
-                    r.rows[pos..pos + slen].copy_from_slice(src);
-                    pos += slen;
-                }
-            }
-        } else if isnull {
-            continue;
-        } else if kind == SIFT_CELL_F8 {
-            let bytes = (row.v[k] as u64).to_le_bytes();
-            r.rows[pos..pos + 8].copy_from_slice(&bytes);
-            pos += 8;
-        } else {
-            put_varint(
-                zigzag(row.v[k].wrapping_sub(r.prev_i[k])),
-                &mut r.rows,
-                &mut pos,
-            );
-            r.prev_i[k] = row.v[k];
-        }
-    }
-    r.prev_ord = u32::from(row.h.row_ordinal);
-    r.prev_tid = hdr_tid(&row.h);
-    r.nbytes = pos as u32;
-    r.nrows += 1;
 }
-
 unsafe fn run_take(r: &mut CSiftColDeltaRun, out: *mut u8) -> u32 {
-    if r.nrows == 0 {
-        return 0;
-    }
-    if r.nrows == 1 {
-        let n = u32::from(r.first.rec_bytes);
-        r.nrows = 0;
-        // SAFETY: `out` has capacity for at least `n` bytes.
-        unsafe { ptr::copy_nonoverlapping(r.single.as_ptr(), out, n as usize) };
-        return n;
-    }
-    let mut h = r.first;
-    let nrows = r.nrows as u16;
-    h.flags |= SIFT_CDENT_FLAG_BATCH;
-    let total = batch_bytes(r, 0);
-    h.rec_bytes = total as u16;
-    // SAFETY: `out` holds at least `total <= 4096` writable bytes.
     unsafe {
-        ptr::write_bytes(out, 0, total);
-        let mut p = out;
-        ptr::write_unaligned(p.cast::<SiftColDeltaEntryHdr>(), h);
-        p = p.add(size_of::<SiftColDeltaEntryHdr>());
-        ptr::write_unaligned(p.cast::<u16>(), nrows);
-        ptr::write_unaligned(p.add(2).cast::<u16>(), 0u16);
-        p = p.add(4);
-        for k in 0..usize::from(h.ncols) {
-            let ch = SiftColDeltaColHdr {
-                attnum: r.attnum[k],
-                flags: r.cflags[k],
-                pad: 0,
-            };
-            ptr::write_unaligned(p.cast::<SiftColDeltaColHdr>(), ch);
-            p = p.add(size_of::<SiftColDeltaColHdr>());
+        if r.nrows == 0 {
+            return 0;
         }
-        ptr::copy_nonoverlapping(r.rows.as_ptr(), p, r.nbytes as usize);
+        if r.nrows == 1 {
+            let n = u32::from(r.first.rec_bytes);
+            r.nrows = 0;
+            ptr::copy_nonoverlapping(r.single.as_ptr(), out, n as usize);
+            return n;
+        }
+        let (mut h, nrows) = (r.first, r.nrows as u16);
+        h.flags |= SIFT_CDENT_FLAG_BATCH;
+        let total = batch_bytes(r, 0);
+        h.rec_bytes = total as u16;
+        {
+            ptr::write_bytes(out, 0, total);
+            let mut p = out;
+            ptr::write_unaligned(p.cast::<SiftColDeltaEntryHdr>(), h);
+            p = p.add(size_of::<SiftColDeltaEntryHdr>());
+            ptr::write_unaligned(p.cast::<u16>(), nrows);
+            ptr::write_unaligned(p.add(2).cast::<u16>(), 0u16);
+            p = p.add(4);
+            for k in 0..usize::from(h.ncols) {
+                let ch = SiftColDeltaColHdr {
+                    attnum: r.attnum[k],
+                    flags: r.cflags[k],
+                    pad: 0,
+                };
+                ptr::write_unaligned(p.cast::<SiftColDeltaColHdr>(), ch);
+                p = p.add(size_of::<SiftColDeltaColHdr>());
+            }
+            ptr::copy_nonoverlapping(r.rows.as_ptr(), p, r.nbytes as usize);
+        }
+        r.nrows = 0;
+        total as u32
     }
-    r.nrows = 0;
-    total as u32
 }
-
-/// # Safety
-/// `r` and `out` (at least `SIFT_COL_DELTA_RUN_OUT_BYTES` bytes) must be valid; `rec` optional.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_run_feed(
     r: *mut CSiftColDeltaRun,
     rec: *const u8,
     out: *mut u8,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(run) = r.as_mut() else {
             return 0;

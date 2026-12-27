@@ -1,13 +1,6 @@
-//! Portable Rust replacement for `src/bm25/liveness.c` (deleted).
-//!
-//! Handles segment liveness (format 1 rank-bits and format 2 live2 rows),
-//! live totals/stats, dead-posting table scanning/recount, single-doc deletion,
-//! and bulkdelete across PostgreSQL, SQLite, and MariaDB.
-
 mod api;
 mod core;
 mod dead;
-
 pub use api::{
     sift_rs_r3_live2, sift_rs_r3_live2_rows, sift_rs_r3_seg_key_live, sift_rs_r3_seg_live_count,
     sift_rs_r3_seg_live_cursor, sift_rs_r3_seg_live_mask, sift_rs_r3_seg_live_rank,

@@ -1,15 +1,11 @@
-use crate::ile::leaf;
-use crate::ile::native;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::guard::run_ffi;
 use crate::hooks::{pg_children, pg_op};
+use crate::ile::{leaf, native};
 use crate::plan::cte::leaf::{p_list_nth_int, p_list_nth_oid};
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub type IleMutCb = unsafe extern "C" fn(
     node: *mut c_void,
     ctx: *mut c_void,
@@ -17,7 +13,6 @@ pub type IleMutCb = unsafe extern "C" fn(
     recurse_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 unsafe extern "C" {
     fn sift_ile_tree_mutate(
         node: *mut c_void,
@@ -29,22 +24,16 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 pub use crate::pg::p2u as ptr_u64;
-
 #[inline]
 pub fn u64_ptr<T>(v: u64) -> *mut T {
     v as usize as *mut T
 }
-
-/// Action returned by a Rust tree mutator callback passed to [`tree_mutate`].
 #[derive(Debug)]
 pub enum MutAction {
     Replace(*mut c_void),
     Recurse,
 }
-
-/// Runs PostgreSQL `expression_tree_mutator` / `query_tree_mutator` with a Rust callback.
 pub fn tree_mutate<F>(
     node: *mut c_void,
     is_query: bool,
@@ -64,7 +53,6 @@ where
     where
         F: FnMut(*mut c_void) -> Result<MutAction, SiftError>,
     {
-        // SAFETY: `ctx` points to the live `F` closure on the caller's stack; `err` is writable.
         unsafe {
             run_ffi(err, || {
                 let func = &mut *ctx.cast::<F>();
@@ -82,17 +70,13 @@ where
             })
         }
     }
-
     let f_ptr = (&raw mut f).cast::<c_void>();
-    let out = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-        // SAFETY: `sift_ile_tree_mutate` runs under `SIFT_HOST_TRY`; `f` stays live for the call.
-        unsafe { sift_ile_tree_mutate(node, is_query, flags, tramp::<F>, f_ptr, out, eb) }
+    let out = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
+        sift_ile_tree_mutate(node, is_query, flags, tramp::<F>, f_ptr, out, eb)
     })?;
     Ok(out)
 }
-
 /* ---- Shared AST / List / Catalog convenience wrappers ---- */
-
 #[inline]
 pub fn list_len(l: *const c_void) -> Result<i32, SiftError> {
     if l.is_null() {
@@ -100,42 +84,34 @@ pub fn list_len(l: *const c_void) -> Result<i32, SiftError> {
     }
     Ok(pg_op(1, ptr_u64(l), 0, 0)? as i32)
 }
-
 #[inline]
 pub fn list_nth(l: *const c_void, idx: i32) -> Result<*mut c_void, SiftError> {
     Ok(u64_ptr(pg_op(2, ptr_u64(l), 0, i64::from(idx))?))
 }
-
 #[inline]
 pub fn list_nth_int(l: *const PgList, idx: i32) -> Result<i32, SiftError> {
     Ok(p_list_nth_int(ptr_u64(l), idx as usize))
 }
-
 #[inline]
 pub fn list_nth_oid(l: *const PgList, idx: i32) -> Result<u32, SiftError> {
     Ok(p_list_nth_oid(ptr_u64(l), idx as usize))
 }
-
 #[inline]
 pub fn list_append(l: *mut PgList, item: *mut c_void) -> Result<*mut PgList, SiftError> {
     Ok(native::append_ptr(l as *mut _, item as *mut _)?.cast())
 }
-
 #[inline]
 pub fn list_append_int(l: *mut PgList, v: i32) -> Result<*mut PgList, SiftError> {
     Ok(native::append_int_ptr(l as *mut _, v as i64 as u64)?.cast())
 }
-
 #[inline]
 pub fn list_concat(a: *mut PgList, b: *const PgList) -> Result<*mut PgList, SiftError> {
     Ok(native::concat_ptr(a as *mut _, b as *mut _)?.cast())
 }
-
 #[inline]
 pub fn list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
     Ok(native::copy_list_ptr(l as *mut _)?.cast())
 }
-
 #[inline]
 pub fn node_tag(n: *const c_void) -> Result<i32, SiftError> {
     if n.is_null() {
@@ -143,47 +119,38 @@ pub fn node_tag(n: *const c_void) -> Result<i32, SiftError> {
     }
     Ok(pg_op(9, ptr_u64(n), 0, 0)? as i32)
 }
-
 #[inline]
 pub fn copy_object(n: *const c_void) -> Result<*mut c_void, SiftError> {
     Ok(u64_ptr(pg_op(4, ptr_u64(n), 0, 0)?))
 }
-
 #[inline]
 pub fn nodes_equal(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
     Ok(pg_op(3, ptr_u64(a), ptr_u64(b), 0)? != 0)
 }
-
 #[inline]
 pub fn expr_type(n: *const c_void) -> Result<u32, SiftError> {
     Ok(pg_op(6, ptr_u64(n), 0, 0)? as u32)
 }
-
 #[inline]
 pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
     Ok(pg_op(6, u64::from(oid), 0, 3)? as u32)
 }
-
 #[inline]
 pub fn children_of(n: *const c_void, kind: c_int, flags: c_int) -> Result<Vec<u64>, SiftError> {
     pg_children(ptr_u64(n), kind, flags, false)
 }
-
 #[inline]
 pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() {
         None
     } else {
-        // SAFETY: caller provides a valid NUL-terminated C string from PG catalog/AST.
         unsafe { CStr::from_ptr(p) }.to_str().ok()
     }
 }
-
 #[inline]
 pub fn pg_alloc_in(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     native::alloc_ptr(cx as *mut _, sz.max(1) as u64, zero)
 }
-
 #[inline]
 pub fn pg_free(p: *mut c_void) -> Result<(), SiftError> {
     if !p.is_null() {
@@ -191,12 +158,10 @@ pub fn pg_free(p: *mut c_void) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[inline]
 pub fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
     Ok(native::switch_ptr(cx as *mut _)?.cast())
 }
-
 #[inline]
 pub fn pg_globals() -> Result<PgGlobals, SiftError> {
     let w = native::cost_params_raw()?;
@@ -220,7 +185,6 @@ pub fn pg_globals() -> Result<PgGlobals, SiftError> {
         max_parallel_workers_per_gather: (w[4] >> 32) as u32 as i32,
     })
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct PgGlobals {
     pub cpu_operator_cost: f64,
@@ -234,8 +198,6 @@ pub struct PgGlobals {
     pub planning_without_sift_agg: bool,
     pub max_parallel_workers_per_gather: i32,
 }
-
-/// Returns `(left, right, opno, inputcollid)` if `n` is a binary `OpExpr`.
 #[inline]
 pub fn opexpr_binary(
     n: *const c_void,
@@ -251,22 +213,17 @@ pub fn opexpr_binary(
     let coll = pg_op(12, ptr_u64(n), 0, 2)? as u32;
     Ok(Some((list_nth(args, 0)?, list_nth(args, 1)?, opno, coll)))
 }
-
-/// Returns `(lo, hi)` written to nullable out-pointers.
 #[inline]
 pub unsafe fn write_opt_pair(val: Option<(i64, i64)>, lo_out: *mut i64, hi_out: *mut i64) -> bool {
     let Some((lo, hi)) = val else {
         return false;
     };
-    // SAFETY: out pointers are nullable or writable.
     unsafe {
         sift_pg_base::guard::write_opt(lo_out, lo);
         sift_pg_base::guard::write_opt(hi_out, hi);
     }
     true
 }
-
-/// Returns `(lhs, rhs, opno, inputcollid)` if `n` is a 2-arg `OR` `ScalarArrayOpExpr`.
 #[inline]
 pub fn saop_or_binary(
     n: *const c_void,
@@ -287,8 +244,6 @@ pub fn saop_or_binary(
         coll,
     )))
 }
-
-/// Sets `target` cost/width and creates a `RTE_SUBQUERY` dimension `RelOptInfo`.
 pub fn make_subquery_dim_rel(
     root: *mut sift_abi::HostPlannerInfo,
     template: *const c_void,
@@ -309,17 +264,10 @@ pub fn make_subquery_dim_rel(
         0,
     )
 }
-
-/// Reads an `IndexOptInfo.indexkeys` slice (`int *`, 4 bytes per element).
-///
-/// # Safety
-/// `ptr` must point to at least `len` `c_int` entries (or be null when `len == 0`).
 #[inline]
 pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
-    // SAFETY: caller guarantees `ptr` holds `len` `int` entries from `IndexOptInfo.indexkeys`.
     unsafe { crate::guard::opt_slice(u64_ptr::<i32>(ptr), len) }
 }
-
 pub const TAG_VAR: i32 = sift_pg_base::abi::consts::TAG_VAR_WORD as i32;
 pub const TAG_CONST: i32 = sift_pg_base::abi::consts::TAG_CONST_WORD as i32;
 pub const TAG_PARAM: i32 = sift_pg_base::abi::consts::TAG_PARAM_WORD as i32;
@@ -366,10 +314,8 @@ pub const TAG_SEQ_SCAN: i32 = 77;
 pub use crate::plan::consts::TAG_SUBLINK_INT as TAG_SUBLINK;
 pub const TAG_SUBPLAN: i32 = 21;
 pub const TAG_WINFUNC: i32 = 13;
-
 use crate::plan::host::client::{fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
-
 pub(super) fn remap_var(
     var: *mut c_void,
     relation: Option<u64>,
@@ -387,7 +333,6 @@ pub(super) fn remap_var(
     }
     fd_set(var, FD_VAR_VARNULLINGRELS, 0);
 }
-
 pub(super) fn reset_subquery(rte: *mut c_void) {
     fd_set_batch(
         rte,
@@ -403,7 +348,6 @@ pub(super) fn reset_subquery(rte: *mut c_void) {
         ],
     );
 }
-
 pub(super) fn raise_cte_level(rte: *mut c_void, by: u64) {
     fd_set(
         rte,
@@ -411,7 +355,6 @@ pub(super) fn raise_cte_level(rte: *mut c_void, by: u64) {
         fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP) + by,
     );
 }
-
 pub(super) fn set_join_quals(query: *mut c_void, quals: u64) {
     fd_set(
         u64_ptr(fd_get(query, FD_QUERY_JOINTREE)),

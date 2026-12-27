@@ -1,19 +1,3 @@
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_wire::key_journal::dirty::{
-    DirtyCollector, JournalMapSpec, MAP_SPECS_MAX, MapSpecMemo, MapSpecSet, capture_map_mode,
-    classify_map_edit, make_kind, spec_key_mask,
-};
-use sift_host::SiftError;
-
-use crate::f2::storage::common::{
-    check_eb, copy_slice_to_pg, err_from_buf, pg_rs_call, pg_rs_call_out,
-};
-use crate::guard::run_ffi;
-
 use super::identity::resolve_identity;
 use super::prims::{
     CConnKeys, CConnStamp, CJournalDirty, CJrnlRelMeta, SIFT_CONN_OK, SIFT_JID_OK,
@@ -27,22 +11,32 @@ use super::prims::{
     sift_jrnl_memo_valid,
 };
 use super::{hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
-
+use crate::f2::storage::common::{
+    check_eb, copy_slice_to_pg, err_from_buf, pg_rs_call, pg_rs_call_out,
+};
+use crate::guard::run_ffi;
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_wire::key_journal::dirty::{
+    DirtyCollector, JournalMapSpec, MAP_SPECS_MAX, MapSpecMemo, MapSpecSet, capture_map_mode,
+    classify_map_edit, make_kind, spec_key_mask,
+};
+use sift_host::SiftError;
 thread_local! {
     static MAP_SPEC_MEMO: RefCell<MapSpecMemo> = const { RefCell::new(MapSpecMemo::new()) };
 }
-
 unsafe fn tuple_map_hash(
     heap: *mut HostRel,
     tup: *mut c_void,
     spec: *const JournalMapSpec,
 ) -> Result<(i64, bool), SiftError> {
-    unsafe { sift_f2s3_jrnl_visit(18, 1) };
-    let mut h = 0i64;
-    let mut has = false;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_f2s3_jrnl_tuple_map_hash_try(
+    unsafe {
+        sift_f2s3_jrnl_visit(18, 1);
+        let (mut h, mut has) = (0i64, false);
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f2s3_jrnl_tuple_map_hash_try(
             heap,
             ptr::null_mut(),
             tup,
@@ -53,14 +47,12 @@ unsafe fn tuple_map_hash(
             &mut h,
             &mut has,
             &mut eb,
-        )
-    };
-    check_eb(st, &eb)?;
-    Ok((h, has))
+        );
+        check_eb(st, &eb)?;
+        Ok((h, has))
+    }
 }
-
 unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2s3_jrnl_visit(17, 1);
         let mut eb = SiftErrBuf::zeroed();
@@ -75,7 +67,6 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
         if let Some(set) = MAP_SPEC_MEMO.with(|m| m.borrow().get(heap_oid, index_oid, gen_val)) {
             return Ok(set);
         }
-
         sift_f2s3_jrnl_visit(16, 1);
         let mut lk = [0i16; 64];
         let mut k0 = [0i16; 64];
@@ -108,7 +99,6 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
             sift_f2s3_jrnl_visit(15, 1);
             set.add(lk[i], k0[i], k1[i], sig[i]);
         }
-
         let valid = sift_jrnl_memo_valid(true, gen_val);
         if valid {
             MAP_SPEC_MEMO.with(|m| m.borrow_mut().put(heap_oid, index_oid, gen_val, set));
@@ -116,7 +106,6 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
         Ok(set)
     }
 }
-
 unsafe fn capture_maps(
     heap: *mut HostRel,
     index_oid: u32,
@@ -124,7 +113,6 @@ unsafe fn capture_maps(
     repl: *mut c_void,
     attrs: u64,
 ) -> Result<(u32, u64, bool), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2s3_jrnl_visit(19, 1);
         let set = map_specs(heap, index_oid)?;
@@ -135,7 +123,6 @@ unsafe fn capture_maps(
         };
         if set.overflow {
             hold_edit_impl(index_oid, 0, op, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, attrs)?;
-
             return Ok((0, 0, false));
         }
         if set.n == 0 {
@@ -163,7 +150,6 @@ unsafe fn capture_maps(
             }
             let (kind, eflags) =
                 classify_map_edit(has_old, has_new, !repl.is_null(), attrs, km, spec.sig);
-
             hold_edit_impl(
                 index_oid,
                 kind,
@@ -186,9 +172,6 @@ unsafe fn capture_maps(
         Ok((tag, spec64, true))
     }
 }
-
-/// # Safety
-/// `heap` and `old` must be valid; `replacement` may be null.
 pub(crate) unsafe fn journal_ended_inner(
     index_oid: u32,
     att: i16,
@@ -297,9 +280,6 @@ pub(crate) unsafe fn journal_ended_inner(
         Ok(())
     }
 }
-
-/// # Safety
-/// `index`, `heap`, `values`, `isnull`, and `heap_tid` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_added(
     index: *mut HostRel,
@@ -308,7 +288,6 @@ pub unsafe extern "C" fn sift_f2_journal_added(
     isnull: *const bool,
     heap_tid: *const c_void,
 ) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
@@ -491,9 +470,6 @@ pub unsafe extern "C" fn sift_f2_journal_added(
         });
     }
 }
-
-/// # Safety
-/// `heap`, `index`, `stamp`, `snap`, and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_dirty(
     heap: *mut HostRel,
@@ -505,7 +481,6 @@ pub unsafe extern "C" fn sift_f2_journal_dirty(
     spec64: u64,
     out: *mut CJournalDirty,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         *out = CJournalDirty::default();
         pg_rs_call_out(index, SIFT_CONN_OK, |why_out, eb| {

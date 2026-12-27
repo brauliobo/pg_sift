@@ -1,51 +1,31 @@
-//! JSONB / native-array shredding adapter replacing `src/col/jsonb.c`.
-
 use crate::col::am::tramps_c::sift_col_options_paths;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{align_of, size_of};
-use core::ptr;
-#[cfg(feature = "testing")]
-use core::sync::atomic::{AtomicBool, Ordering};
-
-use sift_abi::HostMemCtx;
-
+use crate::col::shred::abi::{
+    SIFT_SHRED_ABSENT, SIFT_SHRED_ASTEXT, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8,
+    SIFT_SHRED_INT2, SIFT_SHRED_INT4, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY, SIFT_SHRED_NULL,
+    SIFT_SHRED_OVERFLOW, SIFT_SHRED_TEXT, SIFT_SHRED_VALUE,
+};
 use crate::root::col::abi::{
     SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
     SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2,
     SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SiftColDef, SiftColRow, SiftColValue,
 };
 use crate::root::host_alloc_in;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{align_of, size_of};
+use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::HostMemCtx;
 use sift_pg_table::host_helpers::host_strdup_bytes;
-
-use crate::col::shred::abi::SIFT_SHRED_ASTEXT;
-use crate::col::shred::abi::SIFT_SHRED_BOOL;
-use crate::col::shred::abi::SIFT_SHRED_FLOAT4;
-use crate::col::shred::abi::SIFT_SHRED_FLOAT8;
-use crate::col::shred::abi::SIFT_SHRED_INT2;
-use crate::col::shred::abi::SIFT_SHRED_INT4;
-use crate::col::shred::abi::SIFT_SHRED_TEXT;
-
-use crate::col::shred::abi::SIFT_SHRED_ABSENT;
-use crate::col::shred::abi::SIFT_SHRED_NULL;
-use crate::col::shred::abi::SIFT_SHRED_OVERFLOW;
-use crate::col::shred::abi::SIFT_SHRED_VALUE;
-
-use crate::col::shred::abi::SIFT_SHRED_MAP;
-use crate::col::shred::abi::SIFT_SHRED_NO_KEY;
-
-/// Testing toggle (`src/col/pg.h` `sift_test_col_no_present`).
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_no_present: AtomicBool = AtomicBool::new(false);
-
 pub use sift_pg_col::host::types::SiftColShredAdapter;
 use sift_pg_col::host::types::{LeafKind, ShredAttr, ShredLeaf};
 pub(crate) use sift_pg_col::host::types::{SlotData, SpecColInfo, SpecGroupInfo};
-
 unsafe fn sift_shred_reset_keys(sh: *mut c_void) {
     unsafe { crate::col::shred::exports::sift_shred_reset_keys(sh.cast()) }
 }
-
 use crate::col::shred::host::{
     sift_flip7_jsonb_desc_attr_info, sift_flip7_jsonb_doc_group_info,
     sift_flip7_jsonb_doc_group_key, sift_flip7_jsonb_doc_pay, sift_flip7_jsonb_doc_slot,
@@ -53,7 +33,6 @@ use crate::col::shred::host::{
     sift_flip7_jsonb_shred_row_fill, sift_flip7_jsonb_shred_set_pay_fn, sift_flip7_jsonb_spec_col,
     sift_flip7_jsonb_spec_group, sift_flip7_jsonb_spec_parse,
 };
-
 fn leading_key(path: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     if path.first() == Some(&b'"') {
@@ -80,7 +59,6 @@ fn leading_key(path: &[u8]) -> Vec<u8> {
     }
     out
 }
-
 fn leaf_type(t: c_int) -> (u8, u8) {
     match t {
         SIFT_SHRED_BOOL => (SIFT_COLS_INT, SIFT_COLT_BOOL),
@@ -92,19 +70,16 @@ fn leaf_type(t: c_int) -> (u8, u8) {
         _ => (SIFT_COLS_INT, SIFT_COLT_INT8),
     }
 }
-
 unsafe fn take_image_marks(
     cx: *mut HostMemCtx,
     paths: *const c_char,
     attr: *mut ShredAttr,
     natts: c_int,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bytes = CStr::from_ptr(paths).to_bytes();
         let mut out = Vec::with_capacity(bytes.len());
-        let mut depth = 0i32;
-        let mut start = true;
+        let (mut depth, mut start) = (0i32, true);
         for (idx, &b) in bytes.iter().enumerate() {
             if b == b'{' {
                 depth += 1;
@@ -141,35 +116,26 @@ unsafe fn take_image_marks(
         host_strdup_bytes(cx, &out)
     }
 }
-
-/// Strips leading `+` array-image marks from a `paths` option string.
-///
-/// # Safety
-/// `paths` must be a valid NUL-terminated C string.
 pub unsafe fn sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_char {
     if paths.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: allocates in `CurrentMemoryContext`.
     unsafe { take_image_marks(ptr::null_mut(), paths, ptr::null_mut(), 0) }
 }
-
 unsafe fn attr_of(a: &SiftColShredAdapter, path: *const c_char) -> Result<usize, Vec<u8>> {
-    // SAFETY: `path` is NUL-terminated.
-    let key = leading_key(unsafe { CStr::from_ptr(path) }.to_bytes());
-    for i in 1..=(a.natts as usize) {
-        // SAFETY: `a.attr` has `a.natts + 1` elements.
-        let at = unsafe { &*a.attr.add(i) };
-        if !at.name.is_null() {
-            // SAFETY: `at.name` is NUL-terminated.
-            if unsafe { CStr::from_ptr(at.name) }.to_bytes() == key.as_slice() {
-                return Ok(i);
+    unsafe {
+        let key = leading_key(CStr::from_ptr(path).to_bytes());
+        for i in 1..=(a.natts as usize) {
+            let at = &*a.attr.add(i);
+            if !at.name.is_null() {
+                if CStr::from_ptr(at.name).to_bytes() == key.as_slice() {
+                    return Ok(i);
+                }
             }
         }
+        Err(key)
     }
-    Err(key)
 }
-
 unsafe fn add_leaf(
     at: &mut ShredAttr,
     kind: LeafKind,
@@ -181,7 +147,6 @@ unsafe fn add_leaf(
 ) -> *mut ShredLeaf {
     let idx = at.n as usize;
     at.n += 1;
-    // SAFETY: `at.leaf` was pre-sized for `ncols + ngroups * 2 + 2` leaves.
     let l = unsafe { &mut *at.leaf.add(idx) };
     l.kind = kind;
     l.col = col;
@@ -202,11 +167,6 @@ unsafe fn add_leaf(
     };
     l
 }
-
-/// Core implementation of `sift_col_shred_create_for`; returns null and writes unknown key to `bad_key_out` on error.
-///
-/// # Safety
-/// `mcxt`, `desc`, and `paths` must be valid pointers; `bad_key_out` may be null or writable for `bad_key_cap` bytes.
 pub unsafe fn sift_rs_col_shred_create_for(
     mcxt: *mut HostMemCtx,
     desc: *const c_void,
@@ -216,7 +176,6 @@ pub unsafe fn sift_rs_col_shred_create_for(
     bad_key_cap: usize,
     eb: *mut sift_abi::SiftErrBuf,
 ) -> Result<*mut SiftColShredAdapter, sift_abi::SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a_ptr = crate::root::filter::host_alloc_typed::<SiftColShredAdapter>(mcxt, 1, true);
         if a_ptr.is_null() {
@@ -231,10 +190,8 @@ pub unsafe fn sift_rs_col_shred_create_for(
         a.natts = natts;
         a.mcxt = mcxt;
         a.attr = attr_ptr;
-
         for i in 1..=natts_u {
-            let mut is_jsonb = false;
-            let mut is_array = false;
+            let (mut is_jsonb, mut is_array) = (false, false);
             let name_ptr =
                 sift_flip7_jsonb_desc_attr_info(desc, i as c_int, &mut is_jsonb, &mut is_array);
             if (is_jsonb || is_array) && !name_ptr.is_null() {
@@ -245,15 +202,12 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 at.array = is_array;
             }
         }
-
         let cleaned = take_image_marks(mcxt, paths, a.attr, natts);
-        let mut ncols = 0i32;
-        let mut ngroups = 0i32;
+        let (mut ncols, mut ngroups) = (0i32, 0i32);
         a.spec = sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups, eb)?;
         if a.spec.is_null() || ngroups < 1 {
             return Ok(ptr::null_mut());
         }
-
         let per_attr = (ncols as usize) + (ngroups as usize) * 2 + 2;
         for i in 1..=natts_u {
             let lp = host_alloc_in(
@@ -265,16 +219,13 @@ pub unsafe fn sift_rs_col_shred_create_for(
             .cast::<ShredLeaf>();
             (*a.attr.add(i)).leaf = lp;
         }
-
         let write_bad_key = |bad: &[u8]| {
             if !bad_key_out.is_null() && bad_key_cap > 0 {
                 let n = bad.len().min(bad_key_cap - 1);
-
                 ptr::copy_nonoverlapping(bad.as_ptr(), bad_key_out.cast::<u8>(), n);
                 *bad_key_out.add(n) = 0;
             }
         };
-
         for c in 0..ncols {
             let mut ci = SpecColInfo::default();
             sift_flip7_jsonb_spec_col(a.spec, c, &mut ci);
@@ -297,7 +248,6 @@ pub unsafe fn sift_rs_col_shred_create_for(
                     0,
                 );
                 let (store, ctype) = leaf_type(ci.shred_type);
-
                 (*l).def.store = store;
                 (*l).def.col_type = ctype;
                 if ci.shred_type == SIFT_SHRED_ASTEXT {
@@ -305,7 +255,6 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 }
             }
         }
-
         for g in 1..ngroups {
             let mut gi = SpecGroupInfo::default();
             sift_flip7_jsonb_spec_group(a.spec, g, &mut gi);
@@ -321,17 +270,14 @@ pub unsafe fn sift_rs_col_shred_create_for(
             let gname_bytes = CStr::from_ptr(gi.name).to_bytes();
             let gpath = host_strdup_bytes(mcxt, gname_bytes);
             let gl = add_leaf(at, LeafKind::Group, -1, SIFT_COLK_GROUP, gpath, -1, g);
-
             (*gl).def.store = SIFT_COLS_INT;
             (*gl).def.col_type = SIFT_COLT_INT8;
-
             if gi.kind == SIFT_SHRED_MAP {
                 let mut kbuf = Vec::with_capacity(gname_bytes.len() + 4);
                 kbuf.extend_from_slice(gname_bytes);
                 kbuf.extend_from_slice(b"#key");
                 let kpath = host_strdup_bytes(mcxt, &kbuf);
                 let kl = add_leaf(at, LeafKind::MapKey, gid, SIFT_COLK_SCALAR, kpath, -1, g);
-
                 (*kl).def.store = SIFT_COLS_STR;
                 (*kl).def.col_type = SIFT_COLT_TEXT;
             }
@@ -341,7 +287,6 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 let cpath = host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes());
                 let cl = add_leaf(at, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g);
                 let (store, ctype) = leaf_type(ci.shred_type);
-
                 (*cl).def.store = store;
                 (*cl).def.col_type = ctype;
                 if ci.shred_type == SIFT_SHRED_ASTEXT {
@@ -349,17 +294,10 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 }
             }
         }
-
         Ok(a_ptr)
     }
 }
-
-/// Appends `#present` leaves to `a` according to bitmask `present`.
-///
-/// # Safety
-/// `a` must be a valid `SiftColShredAdapter`.
 pub unsafe fn sift_rs_col_shred_add_present(a: *mut SiftColShredAdapter, present: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(a) = a.as_mut() else {
             return;
@@ -373,69 +311,41 @@ pub unsafe fn sift_rs_col_shred_add_present(a: *mut SiftColShredAdapter, present
                 pbuf.extend_from_slice(b"#present");
                 let path = host_strdup_bytes(a.mcxt, &pbuf);
                 let l = add_leaf(at, LeafKind::Present, -1, SIFT_COLK_SCALAR, path, -1, -1);
-
                 (*l).def.store = SIFT_COLS_INT;
                 (*l).def.col_type = SIFT_COLT_BOOL;
             }
         }
     }
 }
-
-/// Drops the trailing `#present` leaf of `attno` if present.
-///
-/// # Safety
-/// `a` must be a valid `SiftColShredAdapter` and `1 <= attno <= a.natts`.
 pub unsafe fn sift_col_shred_drop_present(a: *mut SiftColShredAdapter, attno: c_int) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(a) = a.as_mut() else {
             return false;
         };
         let at = &mut *a.attr.add(attno as usize);
-        if at.n == 0 {
-            return false;
-        }
-        if (*at.leaf.add((at.n - 1) as usize)).kind != LeafKind::Present {
+        if at.n == 0 || (*at.leaf.add((at.n - 1) as usize)).kind != LeafKind::Present {
             return false;
         }
         at.n -= 1;
         true
     }
 }
-
-/// Returns the bitmask of 1-based jsonb attributes of `index` that carry a `#present` leaf.
-///
-/// # Safety
-/// `index` must be a valid PostgreSQL `Relation`.
 pub unsafe fn sift_col_present_attrs(index: *const c_void, which: c_int) -> u32 {
     #[cfg(feature = "testing")]
     let no_present = sift_test_col_no_present.load(Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let no_present = false;
-    // SAFETY: inspects PG relation syscache inside `PG_TRY`.
     unsafe { sift_flip7_jsonb_present_mask(index, which, no_present) }
 }
-
-/// Returns the number of shredded leaves for attribute `attno`.
-///
-/// # Safety
-/// `a` must be valid and `1 <= attno <= a.natts`.
 pub unsafe fn sift_col_shred_nleaves(a: *const SiftColShredAdapter, attno: c_int) -> c_int {
-    // SAFETY: caller guarantees `a` and `attno` are valid.
     unsafe { (*(*a).attr.add(attno as usize)).n }
 }
-
-/// Copies the `i`-th leaf definition of attribute `attno` into `*def`.
-///
-/// # Safety
-/// `a` and `def` must be valid pointers and `i < sift_col_shred_nleaves(a, attno)`.
 pub unsafe fn sift_col_shred_leaf(
     a: *const SiftColShredAdapter,
     attno: c_int,
     i: c_int,
     def: *mut SiftColDef,
 ) {
-    // SAFETY: caller guarantees `a`, `attno`, `i`, and `def` are valid.
     unsafe {
         let at = &*(*a).attr.add(attno as usize);
         *def = (*at.leaf.add(i as usize)).def;
@@ -444,56 +354,33 @@ pub unsafe fn sift_col_shred_leaf(
         }
     }
 }
-
-/// Resets map key dictionary on `a`'s lazy shredder if created.
-///
-/// # Safety
-/// `a` may be null or a valid `SiftColShredAdapter`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter) {
-    // SAFETY: caller guarantees `a` is null or valid.
-    if let Some(a) = unsafe { a.as_ref() }
-        && !a.sh.is_null()
-    {
-        // SAFETY: resets shredder keys.
-        unsafe { sift_shred_reset_keys(a.sh) };
-    }
-}
-
-/// Enables overflow payload retention on `a`.
-///
-/// # Safety
-/// `a` must be a valid `SiftColShredAdapter`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_shred_keep_payloads(a: *mut SiftColShredAdapter) {
-    // SAFETY: caller guarantees `a` is valid.
-    if let Some(a) = unsafe { a.as_mut() } {
-        a.keep_payloads = true;
-        if !a.sh.is_null() {
-            // SAFETY: installs jsonb payload serializer on `a.sh`.
-            unsafe { sift_flip7_jsonb_shred_set_pay_fn(a.sh) };
+    unsafe {
+        if let Some(a) = a.as_ref()
+            && !a.sh.is_null()
+        {
+            sift_shred_reset_keys(a.sh);
         }
     }
 }
-
-/// Returns whether array attribute `attno` retains its whole image beside elements.
-///
-/// # Safety
-/// `a` must be valid and `1 <= attno <= a.natts`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_shred_keep_payloads(a: *mut SiftColShredAdapter) {
+    unsafe {
+        if let Some(a) = a.as_mut() {
+            a.keep_payloads = true;
+            if !a.sh.is_null() {
+                sift_flip7_jsonb_shred_set_pay_fn(a.sh);
+            }
+        }
+    }
+}
 pub unsafe fn sift_col_shred_keeps_image(a: *const SiftColShredAdapter, attno: c_int) -> bool {
-    // SAFETY: caller guarantees `a` and `attno` are valid.
     unsafe { (*(*a).attr.add(attno as usize)).image }
 }
-
-/// Sets the base leaf offset for array attribute `attno`.
-///
-/// # Safety
-/// `a` must be valid and `1 <= attno <= a.natts`.
 pub unsafe fn sift_col_shred_set_base(a: *mut SiftColShredAdapter, attno: c_int, base: c_int) {
-    // SAFETY: caller guarantees `a` and `attno` are valid.
     unsafe { (*(*a).attr.add(attno as usize)).base = base };
 }
-
 unsafe fn keep_payload(
     v: &mut SiftColValue,
     sh: *const c_void,
@@ -501,10 +388,8 @@ unsafe fn keep_payload(
     key: i32,
     slot: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut len = 0u32;
-        let mut tag = 0u8;
+        let (mut len, mut tag) = (0u32, 0u8);
         let p = sift_flip7_jsonb_doc_pay(sh, key, slot, &mut len, &mut tag);
         if p.is_null() {
             return;
@@ -521,7 +406,6 @@ unsafe fn keep_payload(
         v.tag = tag;
     }
 }
-
 unsafe fn set_value(
     v: &mut SiftColValue,
     sh: *const c_void,
@@ -531,7 +415,6 @@ unsafe fn set_value(
     shred_type: c_int,
     slot: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *v = SiftColValue::zeroed();
         let mut sd = SlotData::default();
@@ -564,11 +447,6 @@ unsafe fn set_value(
         }
     }
 }
-
-/// Shreds one tuple into `row->val` / `row->elem` in `mcxt`.
-///
-/// # Safety
-/// `a`, `values`, `isnull`, `row`, `first`, and `mcxt` must be valid pointers.
 pub unsafe fn sift_rs_col_shred_row_rc(
     a: *mut SiftColShredAdapter,
     values: *const usize,
@@ -578,7 +456,6 @@ pub unsafe fn sift_rs_col_shred_row_rc(
     mcxt: *mut HostMemCtx,
     rc: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(a) = a.as_mut() else {
             return true;
@@ -615,7 +492,6 @@ pub unsafe fn sift_rs_col_shred_row_rc(
         if !ok {
             return false;
         }
-
         let row_ref = &mut *row;
         for i in 1..=natts_u {
             let at = &*a.attr.add(i);
@@ -626,7 +502,6 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                     LeafKind::RootCol => {
                         let mut ci = SpecColInfo::default();
                         sift_flip7_jsonb_spec_col(a.spec, lf.col, &mut ci);
-
                         set_value(
                             &mut *row_ref.val.add(base_slot + l),
                             a.sh,
@@ -638,10 +513,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                         );
                     }
                     LeafKind::Group => {
-                        let mut n = 0u32;
-                        let mut lstate = 0u8;
-                        let mut ltag = 0u8;
-
+                        let (mut n, mut lstate, mut ltag) = (0u32, 0u8, 0u8);
                         sift_flip7_jsonb_doc_group_info(
                             a.sh,
                             lf.group,
@@ -649,7 +521,6 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             &mut lstate,
                             &mut ltag,
                         );
-
                         let gv = &mut *row_ref.val.add(base_slot + l);
                         *gv = SiftColValue::zeroed();
                         if lstate != SIFT_SHRED_VALUE {
@@ -727,17 +598,11 @@ pub unsafe fn sift_rs_col_shred_row_rc(
         true
     }
 }
-
-/// Helper for `sift_col_shred_create`: retrieves index `paths`, `desc`, and `natts` via C hooks.
-///
-/// # Safety
-/// `index`, `desc_out`, `natts_out` must be valid pointers.
 pub unsafe fn sift_rs_col_shred_index_paths(
     index: *const c_void,
     desc_out: *mut *const c_void,
     natts_out: *mut c_int,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let paths = sift_col_options_paths(index.cast_mut().cast());
         if paths.is_null() {

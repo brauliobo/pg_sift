@@ -1,9 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::{host_op, new_node, pack, read_fields};
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{invoke, pg};
 #[derive(Default)]
 pub(crate) struct BlockingPath {
     pub(crate) root: *mut c_void,
@@ -15,7 +13,6 @@ pub(crate) struct BlockingPath {
 impl BlockingPath {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [rt, p, dr] = [a.root, a.path, a.dimensions.cast()];
         let nb = a.blocking != 0;
         let pt = node_tags(p, false).3;
@@ -93,11 +90,9 @@ impl BlockingPath {
         } else {
             a.kind = 0;
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct OwnedPaths {
     pub(crate) root: *mut c_void,
@@ -107,7 +102,6 @@ pub(crate) struct OwnedPaths {
 impl OwnedPaths {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let ow = u2p(invoke::call!(
             sift_agg_join_own_paths,
             ptr_ptr_ptr,
@@ -120,11 +114,9 @@ impl OwnedPaths {
             need_block: nb,
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct ProbeQuals {
     pub(crate) root: *mut c_void,
@@ -133,7 +125,6 @@ pub(crate) struct ProbeQuals {
 impl ProbeQuals {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let jt = u2p(fd_get(
             u2p(fd_get(a.root, FD_PLANNERINFO_PARSE)),
             FD_QUERY_JOINTREE,
@@ -161,11 +152,9 @@ impl ProbeQuals {
         } else {
             ptr::null_mut()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct DimensionQuals {
     pub(crate) root: *mut c_void,
@@ -176,7 +165,6 @@ pub(crate) struct DimensionQuals {
 impl DimensionQuals {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [rt, d, pq] = [a.root, a.dimension, a.quals];
         let [on, nk] = fd_batch(d, [FD_SIFTAGGJOINDIM_ON, FD_SIFTAGGJOINDIM_NKEYS]);
         let mut rz = invoke::call!(agg_rinfos_may_raise, bool_ptr, on)? != 0
@@ -191,11 +179,9 @@ impl DimensionQuals {
             )?;
         }
         a.raises = u64::from(rz);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct ElementColumn {
     pub(crate) shape: *mut c_void,
@@ -204,7 +190,6 @@ pub(crate) struct ElementColumn {
 impl ElementColumn {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         read_fields!(
             a.shape,
             el = FD_SIFTAGGJOINSHAPE_ELEM_LEFT,
@@ -218,11 +203,9 @@ impl ElementColumn {
             let nw = pg::concat_unique(u2p(resid), u2p(bri))?;
             fd_set(a.shape, FD_SIFTAGGJOINSHAPE_RESID, p2u(nw));
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct Coercion {
     pub(crate) node: *mut c_void,
@@ -232,7 +215,6 @@ pub(crate) struct Coercion {
 impl Coercion {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let n = a.node;
         if node_tags(n, false).1 == 13 {
             let [arg, bt] = fd_batch(n, [FD_BOOLEANTEST_ARG, FD_BOOLEANTEST_BOOLTESTTYPE]);
@@ -250,11 +232,9 @@ impl Coercion {
         } else {
             *a = Default::default();
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct JoinPasses {
     pub(crate) plan: *mut c_void,
@@ -265,7 +245,6 @@ pub(crate) struct JoinPasses {
 impl JoinPasses {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [p, c, rs] = [a.plan, a.clause, a.rest];
         let ps = a.passes as u32;
         let fl = member_flags(p, c, rs.cast())?;
@@ -340,11 +319,9 @@ impl JoinPasses {
         } else {
             ptr::null_mut()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct Residuals {
     pub(crate) plan: *mut c_void,
@@ -354,7 +331,6 @@ pub(crate) struct Residuals {
 impl Residuals {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [p, c] = [a.plan, a.clause];
         let mut rs = ptr::null_mut();
         let pt0 = member_flags(p, c, &mut rs)?;
@@ -425,11 +401,9 @@ impl Residuals {
             flags: 1,
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct IndexColumn {
     pub(crate) column: i64,
@@ -441,7 +415,6 @@ impl IndexColumn {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let mut ap = SiftApArgs::default();
-
         host_op!(ap, star_exec, u = [2], p = [a.index], i = [2])?;
         let idx = a.column as u64;
         *a = Self {
@@ -450,11 +423,9 @@ impl IndexColumn {
             column: arr_rw(ap.p[0], 2, idx, false, 1) as i64,
             ..Default::default()
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct ScanKey {
     pub(crate) column: i64,
@@ -466,7 +437,6 @@ pub(crate) struct ScanKey {
 impl ScanKey {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         read_fields!(
             a.constant,
             cv = FD_CONST_CONSTVALUE,
@@ -475,11 +445,9 @@ impl ScanKey {
         );
         let dc = pg::copy_datum(cv, bv as i64, cl as i64)?;
         bridge::init_equal_key(a.key, a.column, a.collation, a.procedure, dc)?;
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct PlannedVar {
     pub(crate) state: *mut c_void,
@@ -488,7 +456,6 @@ pub(crate) struct PlannedVar {
 impl PlannedVar {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [ps, v] = [a.state, a.variable];
         let pl = u2p(fd_get(ps, FD_PLANSTATE_PLAN));
         let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
@@ -506,11 +473,9 @@ impl PlannedVar {
         } else {
             a.state = v;
         }
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct IndexMetadata {
     pub(crate) count: i64,
@@ -522,7 +487,6 @@ impl IndexMetadata {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let mut ap = SiftApArgs::default();
-
         host_op!(ap, star_exec, u = [2], p = [a.index], i = [2])?;
         *a = Self {
             index: ap.p[0],
@@ -530,11 +494,9 @@ impl IndexMetadata {
             families: pb_cb(12),
             count: (ap.u[0] & 0xFFFF_FFFF) as i32 as i64,
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct LazyIndex {
     pub(crate) column: i64,
@@ -548,7 +510,6 @@ pub(crate) struct LazyIndex {
 impl LazyIndex {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         let [lz, ix, ic, ep, cs] = [a.lazy, a.index, a.clause, a.expression, a.context];
         let [ci, oix] = fd_batch(lz, [FD_SIFTSTARLAZY_CLOSE_INDEX, FD_SIFTSTARLAZY_INDEX]);
         if ci != 0 && oix != 0 {
@@ -556,11 +517,8 @@ impl LazyIndex {
         }
         let nk = fd_get(fd_addr(lz, FD_SIFTSTARLAZY_SPEC), FD_SIFTAGGSPEC_NKEYS) as usize; // wait: SiftStarLazy.spec.nkeys!
         let _ = nk;
-        // Forward to existing `sift_star_lazy_set_index`? No, this IS `sift_star_lazy_set_index`!
-        // Read `lz->spec.nkeys` via FD_SIFTSTARLAZY_SPEC_NKEYS and copy!
         let nkeys = fd_get(lz, FD_SIFTSTARLAZY_SPEC_NKEYS) as usize;
         let nc = a.column as usize;
-        // SAFETY: caller provides valid buffers of lengths `nkeys` and `nc`.
         unsafe {
             ptr::copy_nonoverlapping(
                 ic.cast::<u8>(),
@@ -589,11 +547,9 @@ impl LazyIndex {
                 (FD_SIFTSTARLAZY_SPEC_DIR, a.count as u64),
             ],
         );
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct ExpressionSafety {
     pub(crate) root: *mut c_void,
@@ -603,17 +559,14 @@ pub(crate) struct ExpressionSafety {
 impl ExpressionSafety {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         a.raises = u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
             a.root.cast(),
             a.expression,
             core::ptr::null_mut(),
         )?);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct JoinTests {
     pub(crate) count: i64,
@@ -625,7 +578,6 @@ pub(crate) struct JoinTests {
 impl JoinTests {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         read_fields!(
             a.shape,
             rs = FD_SIFTAGGJOINSHAPE_RESID,
@@ -643,11 +595,9 @@ impl JoinTests {
             clauses: u2p(el).cast(),
             count: nd as i64,
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct DeferredSafety {
     pub(crate) root: *mut c_void,
@@ -657,16 +607,13 @@ pub(crate) struct DeferredSafety {
 impl DeferredSafety {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
         a.raises = u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(
             a.root.cast(),
             a.expression,
         )?);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct Dimension {
     pub(crate) count: i64,
@@ -676,11 +623,8 @@ pub(crate) struct Dimension {
 impl Dimension {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
-        // Access `sh->dim[a.count]` using `FD_SIFTAGGJOINSHAPE_DIM` and `sizeof(SiftAggJoinDim)`
         let dim_base = p2u(fd_addr(a.shape, FD_SIFTAGGJOINSHAPE_DIM));
         let d = (dim_base + (a.count as u64) * 384) as usize as *mut c_void;
-
         read_fields!(
             d,
             on = FD_SIFTAGGJOINDIM_ON,
@@ -693,11 +637,9 @@ impl Dimension {
             join_info: u2p(ji),
             count: nk as i64,
         };
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct ProbeSafety {
     pub(crate) dimension: i64,
@@ -710,11 +652,8 @@ pub(crate) struct ProbeSafety {
 impl ProbeSafety {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-
-        // Access `sh->dim[a.dimension]` using `FD_SIFTAGGJOINSHAPE_DIM` and `sizeof(SiftAggJoinDim)`
         let dim_base = p2u(fd_addr(a.shape, FD_SIFTAGGJOINSHAPE_DIM));
         let d = (dim_base + (a.dimension as u64) * 384) as usize as *mut c_void;
-
         let pr = arr_rw(
             fd_addr(d, FD_SIFTAGGJOINDIM_PROBE),
             8,
@@ -727,11 +666,9 @@ impl ProbeSafety {
             pr as *mut _,
             a.quals,
         )?);
-
         Ok(())
     }
 }
-
 #[derive(Default)]
 pub(crate) struct HasTests {
     pub(crate) plan: *mut c_void,

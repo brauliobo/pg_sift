@@ -1,10 +1,6 @@
-//! Split submodule of `exec_read`.
-
 use super::*;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
 unsafe fn apply_dv_selection(dg: *const CDvGran, nrows: u16, mut selected: *mut bool) -> *mut bool {
-    // SAFETY: `dg` may be null.
     unsafe {
         if !dg.is_null() {
             let mut dead = [0u64; SIFT_DV_MASK_WORDS];
@@ -26,7 +22,6 @@ unsafe fn apply_dv_selection(dg: *const CDvGran, nrows: u16, mut selected: *mut 
         selected
     }
 }
-
 #[cfg(feature = "testing")]
 fn count_non_pred_leaves(want: &[bool], pred_want: &[bool]) -> i64 {
     want.iter()
@@ -34,7 +29,6 @@ fn count_non_pred_leaves(want: &[bool], pred_want: &[bool]) -> i64 {
         .filter(|&(c, &wanted)| wanted && (pred_want.is_empty() || !pred_want[c]))
         .count() as i64
 }
-
 unsafe fn compute_passthrough_leaves(
     input: &CPreaggPartInput,
     spec: *const CPreaggIndexSpec,
@@ -44,7 +38,6 @@ unsafe fn compute_passthrough_leaves(
     pred_want: *const bool,
     dicts: *const *const SiftDictEnc,
 ) -> *mut bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if spec.is_null() || (*spec).dict_leaves.is_null() || dicts.is_null() {
             return ptr::null_mut();
@@ -94,7 +87,6 @@ unsafe fn compute_passthrough_leaves(
         pass
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn decode_rowbuf_cols(
     input: &CPreaggPartInput,
@@ -106,7 +98,6 @@ unsafe fn decode_rowbuf_cols(
     rb_out: *mut *mut CRowBuf,
     cols_out: *mut CColIn,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let rb = sift_rowbuf_new(layout);
         sift_rowbuf_add_granule_cols(
@@ -130,7 +121,6 @@ unsafe fn decode_rowbuf_cols(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_granule_selection(
     input: *const CPreaggPartInput,
@@ -145,7 +135,6 @@ unsafe fn eval_granule_selection(
     sel_out: &mut *mut bool,
     kept_out: &mut c_int,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut rb = ptr::null_mut();
         if !decode_rowbuf_cols(&*(input), view, gm, layout, want_mask, nrows, &mut rb, cols) {
@@ -169,8 +158,6 @@ unsafe fn eval_granule_selection(
         true
     }
 }
-
-/// Decodes one base granule into `cols` + `selection` (`sift_preagg_read_granule` core).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn read_granule_exec(
     input: *const CPreaggPartInput,
@@ -196,10 +183,8 @@ pub(crate) unsafe fn read_granule_exec(
         *mut bool,
     ),
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let base = (*input).base;
-        let part = (*input).part;
+        let (base, part) = ((*input).base, (*input).part);
         let layout = &(*(*base).store).spec;
         let dg = if !(*input).dv.is_null() {
             sift_dv_granule((*input).dv, g)
@@ -219,7 +204,6 @@ pub(crate) unsafe fn read_granule_exec(
         let mut kept = c_int::from((*gd).nrows);
         let view: CGranuleView;
         let pass: *mut bool;
-
         if two_stage {
             sift_part_read_granule_into((*base).rel, part, g, pred_phys, gd, bytes);
             #[cfg(feature = "testing")]
@@ -362,18 +346,14 @@ pub(crate) unsafe fn read_granule_exec(
         true
     }
 }
-
-/// Computes col-delta attribute watch mask for image dict + predicate attributes.
 pub(crate) unsafe fn image_cd_watch_exec(
     store: *const CF2Store,
     local_dicts: *const c_void,
     pred_attrs: *const c_void,
     base: *const CDerivedBase,
 ) -> u64 {
-    // SAFETY: pointers are valid.
     unsafe {
-        let mut watch = 0u64;
-        let mut leaf = -1;
+        let (mut watch, mut leaf) = (0u64, -1);
         loop {
             leaf = bms_next_member(local_dicts.cast(), leaf);
             if leaf < 0 {
@@ -407,8 +387,6 @@ pub(crate) unsafe fn image_cd_watch_exec(
         watch
     }
 }
-
-/// Extracts element-level row mapping for delta subtraction.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn delta_elem_layout_exec(
     cd: *const crate::shared::SiftPreaggCubeDesc,
@@ -424,7 +402,6 @@ pub(crate) unsafe fn delta_elem_layout_exec(
     offsets_out: &mut *const u32,
     offsets_len_out: &mut u32,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let hdr = (*v).hdr;
         let nchunks = (*hdr).nchunks;
@@ -494,8 +471,6 @@ pub(crate) unsafe fn delta_elem_layout_exec(
         true
     }
 }
-
-/// Opens a base granule and subtracts dead rows from all cubes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gran_open_and_subtract_exec(
     base_rel: *mut c_void,
@@ -510,7 +485,6 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
     rows: *const u16,
     nrows: u16,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let bytes = MemoryContextAllocHuge(sift_f2c_current_mem_ctx(), (*gd).data_len as usize)
             .cast::<c_char>();
@@ -521,7 +495,6 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
         }
         let v = sift_granule_open_part(base_rel.cast(), bpart, bytes, (*gd).data_len, gd);
         let mut ok = true;
-        // SiftPreaggReads is 48 bytes (check offset: 4*u32 + 2*bool + pad + 3*ptr = 16 + 8 + 24 = 48)
         for k in 0..(ncubes as usize) {
             if !ok {
                 break;
@@ -538,8 +511,6 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
         ok
     }
 }
-
-/// Collects CD-fold corrections across all col-delta-patched granules of `bpart`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cd_fold_collect_corrs_exec(
     base: *const CDerivedBase,
@@ -558,7 +529,6 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
     fold_rows_out: &mut u64,
     scanned_bytes_out: &mut u64,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let layout = &(*(*base).store).spec;
         let pinput = CPreaggPartInput {
@@ -573,9 +543,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
         let phys_want = sift_preagg_physical_columns((&raw const pinput).cast(), want);
         sift_corr_row_init(corr, (*base).rel, work_cx.cast());
         (*corr).enabled = true;
-        let mut dvi = 0;
-        let mut fold_rows = 0u64;
-        let mut scanned = 0u64;
+        let (mut dvi, mut fold_rows, mut scanned) = (0, 0u64, 0u64);
         let ng = (*bpart).hdr.ngranules;
         for g in 0..ng {
             let gm = sift_col_delta_gran_map(cd_map.cast(), g).cast::<CColDeltaGranMap>();
@@ -657,8 +625,6 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
         true
     }
 }
-
-/// Patches a preagg section in-memory with collected CD corrections.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn patch_cd_section_exec(
     index: *mut sift_abi::HostRel,
@@ -673,7 +639,6 @@ pub(crate) unsafe fn patch_cd_section_exec(
     out_data: &mut *mut c_void,
     out_len: &mut u64,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if corr.ncorrs > 0 {
             let corrs = CTransformPreaggCorrs {
@@ -718,8 +683,6 @@ pub(crate) unsafe fn patch_cd_section_exec(
         true
     }
 }
-
-/// Initializes predicate + input buffers for DV-delta folding.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn dv_pred_begin_exec(
     heap: *mut sift_abi::HostRel,
@@ -731,7 +694,6 @@ pub(crate) unsafe fn dv_pred_begin_exec(
     pred_phys_out: &mut *mut bool,
     input_buf: &mut CPreaggPartInput,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         *pred_buf = sift_derived_predicate_begin(heap, (*spec).predicate);
         let ncols = (*spec).plan.ncols as usize;
@@ -750,14 +712,9 @@ pub(crate) unsafe fn dv_pred_begin_exec(
         *input_buf = tmp;
     }
 }
-
-/// Releases predicate buffer for DV-delta folding.
 pub(crate) unsafe fn dv_pred_end_exec(pred_buf: *mut CDerivedPredicate) {
-    // SAFETY: delegates to PG predicate teardown.
     unsafe { sift_derived_predicate_end(pred_buf.cast()) }
 }
-
-/// Appends one part's DV-delta granules to `build.am_state`.
 pub(crate) unsafe fn dv_state_append_exec(
     build: *mut SiftDerivedBuildPrefix,
     base_rel: *mut c_void,
@@ -766,7 +723,6 @@ pub(crate) unsafe fn dv_state_append_exec(
     grans: *const CPreaggDvGran,
     ngrans: c_int,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut st = (*build).am_state.cast::<CPreaggDvState>();
         let max_deltas = (PG_MAX_ALLOC_SIZE / size_of::<CPreaggDvPart>()) as c_int;

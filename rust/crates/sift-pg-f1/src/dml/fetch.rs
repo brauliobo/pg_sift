@@ -1,26 +1,17 @@
-//! Live C-ABI FFI bridge for Format 1 ANALYZE, TID fetch, latest TID,
-//! index-delete, and index-build HOT chain state machines.
-
 use super::scan::F1ScanOp;
+use super::scan::{CF1IndexDelItem, CF1ScanIo, PgF1ScanHost, call_io};
+use crate::guard::opt_slice_mut;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
 use sift_host::SiftError;
 use sift_table_f1::scan_engine::{
     F1IndexDelItem, F1ScanEngine, run_build_chain, run_fetch_visible, run_get_latest_tid,
     run_index_delete_tuples,
 };
-
-use super::scan::{CF1IndexDelItem, CF1ScanIo, PgF1ScanHost, call_io};
-use crate::guard::opt_slice_mut;
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f1_scan_analyze_blk(
     rs: *mut c_void,
     scan: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: `rs` is a valid `F1ScanEngine`.
     let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
     let mut host = PgF1ScanHost {
         scan,
@@ -29,9 +20,6 @@ pub(crate) unsafe fn sift_rs_f1_scan_analyze_blk(
     };
     eng.analyze_next_block(&mut host)
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
     rs: *mut c_void,
     scan: *mut c_void,
@@ -40,7 +28,6 @@ pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
     deadrows: *mut f64,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (eng, lv, dd) = (
             &mut *rs.cast::<F1ScanEngine>(),
@@ -57,9 +44,6 @@ pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_fetch_visible(
     ctx: *mut c_void,
@@ -77,16 +61,12 @@ pub(crate) unsafe fn sift_rs_f1_fetch_visible(
         call_io(ctx, F1ScanOp::FetchVisStep as c_int, &mut io)?;
         Ok((io.b0, io.b1, (io.b != 0).then_some(io.b)))
     })?;
-    // SAFETY: caller provides writable `found_out` and optional `all_dead_out`.
     unsafe {
         *found_out = found;
         sift_pg_base::guard::write_opt(all_dead_out, dead);
     }
     Ok(())
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f1_latest_tid(
     ctx: *mut c_void,
     key: u64,
@@ -103,9 +83,6 @@ pub(crate) unsafe fn sift_rs_f1_latest_tid(
     *out_key = latest;
     Ok(())
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
     ctx: *mut c_void,
@@ -116,7 +93,6 @@ pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
     final_out: &mut c_int,
     horizon_out: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides `nitems` writable `CF1IndexDelItem` entries.
     let slice = unsafe { opt_slice_mut(items, nitems.max(0) as usize) };
     let mut vec: Vec<F1IndexDelItem> = slice
         .iter()
@@ -147,9 +123,6 @@ pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
     *horizon_out = horizon;
     Ok(())
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_build_chain(
     ctx: *mut c_void,

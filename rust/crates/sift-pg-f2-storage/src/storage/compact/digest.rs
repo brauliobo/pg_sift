@@ -1,36 +1,24 @@
-//! Live C-ABI cutover for `src/col/f2/compact/digest.c`.
-
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::format::SIFT_F2_FMT_2_4;
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_compact::digest::CompactLineageGran;
-use sift_f2_wire::transform_log::SiftTransformState;
-
 use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::{
     CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftHybClassItem, CSiftHybridCtx,
     CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf, CSiftTransformEventView, CSiftTransformState,
 };
-
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_compact::digest::CompactLineageGran;
+use sift_f2_wire::transform_log::SiftTransformState;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_GSTATE_HASH_SEED0: u64 = 0x9E37_79B9_7F4A_7C15;
 const SIFT_GSTATE_HASH_SEED1: u64 = 0xBF58_476D_1CE4_E5B9;
 const SIFT_TRANSFORM_VERSION_V2: u16 = 2;
 const SIFT_XFORM_F_COL_LINEAGE: u16 = 512;
 const SIFT_XFORM_STATE_GRAN_FOLD: u16 = 2;
-
-use crate::f2::consts::SIFT_GSTATE_HAS_DV;
-
-use crate::f2::consts::SIFT_GSTATE_HAS_DELTA;
-
-use crate::f2::consts::SIFT_GSTATE_DV_SETTLED;
-
+use crate::f2::consts::{SIFT_GSTATE_DV_SETTLED, SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV};
 use crate::f2::consts::{SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_NO_DV_SLICE};
 use crate::f2::storage::abi::consts::{COL_IN_SIZE, SIFT_GSTATE_HDR_FOLDED};
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTransformColDigest {
@@ -39,7 +27,6 @@ pub struct CTransformColDigest {
     pub hash_lo: u64,
     pub hash_hi: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CGranuleState {
@@ -55,15 +42,12 @@ pub struct CGranuleState {
     pub col_off: u32,
     pub col_count: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CTransformColDigest>() == 24);
 const _: () = assert!(core::mem::size_of::<CGranuleState>() == 56);
-
 use crate::f2::storage::build::hooks::sift_f2d_hash_bytes_ext;
 use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_meta_resolve_minor_try, sift_f2d_rowbuf_to_col_in,
 };
-
 #[inline]
 pub(crate) unsafe fn sift_f2d_granule_state_serialize_cols_try(
     entries: *const c_void,
@@ -86,27 +70,21 @@ pub(crate) unsafe fn sift_f2d_granule_state_serialize_cols_try(
         )
     }
 }
-
 use crate::f2::storage::build::delta_hooks::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
-
 use crate::f2::storage::root::stor::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
-
 #[inline]
 fn digest_mix(h0: &mut u64, h1: &mut u64, data: *const u8, len: c_int) {
-    // SAFETY: calls PG `hash_bytes_extended`.
     unsafe {
         *h0 = sift_f2d_hash_bytes_ext(data, len, *h0);
         *h1 = sift_f2d_hash_bytes_ext(data, len, *h1);
     }
 }
-
 unsafe fn digest_one_col(
     cols: *const u8,
     c: usize,
     nrows: c_int,
     attnum: i16,
 ) -> Option<CTransformColDigest> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let col = &*cols.cast::<CColIn>().add(c);
         let kind = col.kind;
@@ -125,7 +103,6 @@ unsafe fn digest_one_col(
         let mut h1 = SIFT_GSTATE_HASH_SEED1 ^ (((nrows as u64) << 32) | (nv as u64));
         let kind_byte = kind as u8;
         digest_mix(&mut h0, &mut h1, &kind_byte, 1);
-
         if nv > 0 {
             let isnull = col.isnull;
             if !isnull.is_null() {
@@ -187,31 +164,22 @@ unsafe fn digest_one_col(
         })
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_col_lineage_write_allowed`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_col_lineage_write_allowed`.
 pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut HostRel) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, false, |out| {
             sift_rs_col_lineage_write_allowed(p_0, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_col_lineage_write_allowed(
     rel: *mut HostRel,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rel.is_null() || !sift_f2d_f24_ext_write_allowed() {
             *ok_out = false;
             return Ok(());
         }
-
         let minor = sift_pg_base::guard::host_out(0u16, |minor, eb| {
             sift_f2d_meta_resolve_minor_try(rel, minor, eb)
         })?;
@@ -219,25 +187,18 @@ pub unsafe fn sift_rs_col_lineage_write_allowed(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_col_digest_cols`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_col_digest_cols`.
 pub unsafe fn sift_col_digest_cols(
     p_0: *mut HostRel,
     p_1: *const u8,
     p_2: c_int,
     p_3: c_int,
 ) -> *mut CTransformColDigest {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_col_digest_cols(p_0, p_1, p_2, p_3, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_col_digest_cols(
     rel: *mut HostRel,
     cols: *const u8,
@@ -245,13 +206,11 @@ pub unsafe fn sift_rs_col_digest_cols(
     nrows: c_int,
     out_ptr: *mut *mut CTransformColDigest,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_ptr = ptr::null_mut();
         if cols.is_null() || ncols <= 0 {
             return Ok(());
         }
-
         let store = sift_pg_base::guard::host_out(ptr::null(), |store, eb| {
             sift_f2d_store_open_try(rel, store, eb)
         })?;
@@ -280,31 +239,23 @@ pub unsafe fn sift_rs_col_digest_cols(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_col_digest_rowbuf`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_col_digest_rowbuf`.
 pub unsafe fn sift_col_digest_rowbuf(
     p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: *const c_void,
 ) -> *mut CTransformColDigest {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_col_digest_rowbuf(p_0, p_1, p_2, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_col_digest_rowbuf(
     rel: *mut HostRel,
     rb: *mut c_void,
     spec: *const c_void,
     out_ptr: *mut *mut CTransformColDigest,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_ptr = ptr::null_mut();
         if rb.is_null() || spec.is_null() {
@@ -324,9 +275,6 @@ pub unsafe fn sift_rs_col_digest_rowbuf(
         Ok(())
     }
 }
-
-/// # Safety
-/// `hx`, `items`, and `out` are valid pointers.
 pub unsafe fn sift_hybrid_match_col_lineage(
     hx: *const c_void,
     items: *const u8,
@@ -335,17 +283,14 @@ pub unsafe fn sift_hybrid_match_col_lineage(
     out: *mut u8,
     ng: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hxr = &*hx.cast::<CSiftHybridCtx>();
-        let draft = hxr.draft;
-        let spec = hxr.spec;
+        let (draft, spec) = (hxr.draft, hxr.spec);
         let nc = (*spec).ncols;
         if draft.is_null() || nc <= 0 || ng == 0 || total == 0 {
             return;
         }
-        let kb = usize::from(hxr.km_spec_key_bytes);
-        let tot = total as usize;
+        let (kb, tot) = (usize::from(hxr.km_spec_key_bytes), total as usize);
         let mut used = vec![false; tot];
         let items_p = items.cast::<CSiftHybClassItem>();
         let out_p = out.cast::<CSiftHybridOutGran>();
@@ -359,8 +304,7 @@ pub unsafe fn sift_hybrid_match_col_lineage(
             if og.is_pass || dd.is_null() || gnrows == 0 {
                 continue;
             }
-            let has_src = og.has_lineage_src;
-            let mut matched: isize = -1;
+            let (has_src, mut matched) = (og.has_lineage_src, -1isize);
             let item_ok = |i: usize| -> Option<&CSiftHybClassItem> {
                 let it = &*items_p.add(i);
                 (it.rewrite && !it.src_col_digests.is_null() && it.src_nrows == u32::from(gnrows))
@@ -412,8 +356,7 @@ pub unsafe fn sift_hybrid_match_col_lineage(
                 .src_col_digests
                 .cast::<CTransformColDigest>()
                 .cast_const();
-            let mut diff_bloom = 0u64;
-            let mut same_cols = 0usize;
+            let (mut diff_bloom, mut same_cols) = (0u64, 0usize);
             for (c, &sdc) in sift_pg_base::guard::opt_slice(sd, nc as usize)
                 .iter()
                 .enumerate()
@@ -438,23 +381,19 @@ pub unsafe fn sift_hybrid_match_col_lineage(
         }
     }
 }
-
 pub unsafe fn sift_rs_xform_build_folded_gs(
     ev: *const c_void,
     nsrcs: u32,
     srcs: *const u8,
     out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_ptr = ptr::null_mut();
         if ev.is_null() {
             return Ok(());
         }
         let evr = &*ev.cast::<CSiftTransformEventView>();
-        let ver = evr.hdr.version;
-        let hflags = evr.hdr.flags;
-        let nstates = evr.hdr.nstates;
+        let (ver, hflags, nstates) = (evr.hdr.version, evr.hdr.flags, evr.hdr.nstates);
         if ver < SIFT_TRANSFORM_VERSION_V2
             || (hflags & SIFT_XFORM_F_COL_LINEAGE) == 0
             || nstates == 0
@@ -471,15 +410,13 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
         let states = evr.states;
         let cdigs = evr.col_digests.cast::<CTransformColDigest>();
         let ncdigs = u64::from(evr.ncol_digests);
-
         let mut entries: Vec<CGranuleState> = Vec::new();
         let mut cols_buf: Vec<CTransformColDigest> = Vec::new();
         for st in sift_pg_base::guard::opt_slice(states, nstates as usize) {
             if (st.flags & u32::from(SIFT_XFORM_STATE_GRAN_FOLD)) == 0 {
                 continue;
             }
-            let sidx = st.src_idx;
-            let gran = st.granule;
+            let (sidx, gran) = (st.src_idx, st.granule);
             if sidx >= nsrcs {
                 continue;
             }
@@ -521,7 +458,6 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
         if entries.is_empty() {
             return Ok(());
         }
-
         host_result!(sift_f2d_granule_state_serialize_cols_try(
             entries.as_ptr().cast::<c_void>(),
             entries.len() as u32,
@@ -533,6 +469,5 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
         Ok(())
     }
 }
-
 const _: () = assert!(size_of::<CSiftTransformState>() == size_of::<SiftTransformState>());
 const _: () = assert!(size_of::<CSiftCompactLineageGran>() == size_of::<CompactLineageGran>());

@@ -1,24 +1,19 @@
-//! Live C-ABI cutover replacing `src/col/f2/l0/stage.c`.
-
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-
 use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_stage_algo::{
     STAGE_TID_TOMB, stage_tid_htab_cap, stage_tid_htab_find_exact, stage_tid_htab_find_insert,
     stage_tid_htab_has, stage_tid_htab_last_row,
 };
 use sift_host::SiftError;
-
 pub(crate) unsafe fn rb_alloc_typed<T>(
     cx: *mut HostMemCtx,
     count: usize,
     zero: bool,
 ) -> Result<*mut T, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates `count * size_of::<T>()` bytes in `cx` via `sift_r3_rb_alloc`.
     let p =
         unsafe { sift_r3_rb_alloc(cx, count * core::mem::size_of::<T>(), zero, false, &mut eb) }
             .cast::<T>();
@@ -27,7 +22,6 @@ pub(crate) unsafe fn rb_alloc_typed<T>(
     }
     Ok(p)
 }
-
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
 use crate::f2::storage::common::{
     MAX_ALLOC_SIZE, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
@@ -57,13 +51,11 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_ctx_delete};
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator};
-
 const SIFT_STG_POINT_PROBES: u64 = 16;
 const SIFT_STG_TID_TOMB: u32 = STAGE_TID_TOMB;
 const SIFT_STAGE_SUB_ABORT: c_int = 3;
 const SIFT_STAGE_SUB_COMMIT: c_int = 4;
 const SIFT_STAGE_FREE: c_int = 5;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CStageTidSlot {
@@ -71,21 +63,15 @@ struct CStageTidSlot {
     part_idx: u32,
     row_idx: u32,
 }
-
 static STAGE_EPOCH: AtomicU64 = AtomicU64::new(0);
 static SPEC_LAST_GEN: AtomicU64 = AtomicU64::new(0);
-
 thread_local! {
     static STAGES: RefCell<Vec<*mut HostTransactionStage>> = const { RefCell::new(Vec::new()) };
     static STAGES_MEM: RefCell<u64> = const { RefCell::new(0) };
 }
-
-// Verified SiftTxnStage extra accessors (sizeof == 608).
-
 use crate::f2::manifest::aux::sift_l0_bounds_widen;
 use crate::f2::storage::l0::rowbuf::CPartSpec;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add;
-
 #[inline]
 unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
     if n == 0 || a == b {
@@ -94,19 +80,12 @@ unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
     if a.is_null() || b.is_null() {
         return false;
     }
-    // SAFETY: caller ensures `a` and `b` are readable for `n` bytes when non-null.
     unsafe { crate::guard::opt_slice(a, n) == crate::guard::opt_slice(b, n) }
 }
-
-/// Compares two `SiftPartSpec` structs by value and backing arrays (`sift_r3_stg_same_spec`).
-///
-/// # Safety
-/// `a_ptr` and `b_ptr` must be valid non-null `SiftPartSpec` pointers.
 pub(crate) unsafe fn same_part_spec(
     a_ptr: *const sift_pg_base::abi::CSiftPartSpec,
     b_ptr: *const c_void,
 ) -> bool {
-    // SAFETY: caller upholds validity of `a_ptr` and `b_ptr`.
     unsafe {
         let a = &*a_ptr.cast::<CPartSpec>();
         let b = &*b_ptr.cast::<CPartSpec>();
@@ -136,7 +115,6 @@ pub(crate) unsafe fn same_part_spec(
             )
     }
 }
-
 #[inline]
 pub unsafe fn sift_r3_stg_bulk_budget() -> u64 {
     let wm = unsafe { sift_r3_stg_work_mem_bytes() };
@@ -161,7 +139,6 @@ pub unsafe fn sift_r3_stg_rowbuf_drop_sub_try(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn sift_r3_stg_rowbuf_drops_move_last(
     rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
@@ -177,31 +154,34 @@ pub unsafe fn sift_r3_stg_rowbuf_has_wide(
     rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     sub: u32,
 ) -> bool {
-    if rb.is_null() {
-        return false;
-    }
-    let r = unsafe { &*rb.cast::<crate::f2::storage::abi::structs::CSiftRowBuf>() };
-    if r.tag.is_null() || r.xpay.is_null() {
-        return false;
-    }
-    for c in 0..r.ncols.max(0) as usize {
-        if (!r.parent.is_null() && unsafe { *r.parent.add(c) } >= 0)
-            || unsafe { *r.tag.add(c) }.is_null()
-            || unsafe { *r.xpay.add(c) }.is_null()
-        {
-            continue;
+    unsafe {
+        if rb.is_null() {
+            return false;
         }
-        let (tc, xc) = unsafe { (*r.tag.add(c), *r.xpay.add(c)) };
-        for i in 0..r.n.max(0) as usize {
-            if (sub == 0 || unsafe { *r.subxid.add(i) } == sub)
-                && unsafe { *tc.add(i) } == sift_abi::col::SIFT_COLTAG_WIDE_BLOB
-                && !unsafe { *xc.add(i) }.is_null()
+        let r = &*rb.cast::<crate::f2::storage::abi::structs::CSiftRowBuf>();
+        if r.tag.is_null() || r.xpay.is_null() {
+            return false;
+        }
+        for c in 0..r.ncols.max(0) as usize {
+            if (!r.parent.is_null() && *r.parent.add(c) >= 0) || { *r.tag.add(c) }.is_null() || {
+                *r.xpay.add(c)
+            }
+            .is_null()
             {
-                return true;
+                continue;
+            }
+            let (tc, xc) = (*r.tag.add(c), *r.xpay.add(c));
+            for i in 0..r.n.max(0) as usize {
+                if (sub == 0 || { *r.subxid.add(i) } == sub)
+                    && *tc.add(i) == sift_abi::col::SIFT_COLTAG_WIDE_BLOB
+                    && !(*xc.add(i)).is_null()
+                {
+                    return true;
+                }
             }
         }
+        false
     }
-    false
 }
 #[inline]
 pub unsafe fn sift_r3_stg_fsm_note_orphans_loc(loc: *const CRelFileLocator) {
@@ -219,13 +199,10 @@ pub unsafe fn sift_r3_stg_cdi_changed(st: *mut HostTransactionStage) {
 pub unsafe fn sift_r3_stg_cdi_sub_aborted(st: *mut c_void) {
     unsafe { sift_cdi_cache_sub_aborted(st) };
 }
-
 use crate::f2::storage::col_delta::srv_stage::{
     sift_cdi_cache_free, sift_cdi_cache_staged_changed, sift_cdi_cache_sub_aborted,
 };
-
 use crate::f2::storage::compact::runner::rust_deps::sift_fsm_note_orphans;
-
 pub use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_stg_alloc_new_try, sift_r3_stg_bulk_when_loading_try,
     sift_r3_stg_check_ser_conflict_try, sift_r3_stg_define_gucs, sift_r3_stg_host_event_try,
@@ -234,15 +211,12 @@ pub use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_stg_rel_close, sift_r3_stg_stage_rel_open_try, sift_r3_stg_update_pool_ptr,
     sift_r3_stg_update_pool_reset, sift_r3_stg_update_pool_set_budget, sift_r3_stg_work_mem_bytes,
 };
-
 #[inline]
 unsafe fn sift_r3_host_rel_oid(rel: *mut HostRel) -> u32 {
     unsafe { crate::pg::externs::sift_r3_host_rel_oid(rel) }
 }
-
 #[inline]
 fn stage_mem(st: *mut HostTransactionStage) -> u64 {
-    // SAFETY: reads memory accounting fields from valid `SiftTxnStage`.
     unsafe {
         let base = *st_mem_bytes_mut(st);
         let capd = (*st_capdels_mut(st)).max(0) as u64 * core::mem::size_of::<CStageDel>() as u64;
@@ -255,10 +229,8 @@ fn stage_mem(st: *mut HostTransactionStage) -> u64 {
         base + capd + dcap + th
     }
 }
-
 #[inline]
 fn stage_holds(st: *mut HostTransactionStage) -> bool {
-    // SAFETY: reads staged-content flags from valid `SiftTxnStage`.
     unsafe {
         !(*st_updates_slot(st)).is_null()
             || *st_ndels_mut(st) > 0
@@ -266,18 +238,16 @@ fn stage_holds(st: *mut HostTransactionStage) -> bool {
             || *st_total_rows_mut(st) > 0
     }
 }
-
 fn host_mem_set(st: *mut HostTransactionStage, bytes: u64) {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let cur = unsafe { *st_host_mem_mut(st) };
-    STAGES_MEM.with(|m| {
-        let mut v = m.borrow_mut();
-        *v = v.wrapping_add(bytes).wrapping_sub(cur);
-    });
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { *st_host_mem_mut(st) = bytes };
+    unsafe {
+        let cur = *st_host_mem_mut(st);
+        STAGES_MEM.with(|m| {
+            let mut v = m.borrow_mut();
+            *v = v.wrapping_add(bytes).wrapping_sub(cur);
+        });
+        *st_host_mem_mut(st) = bytes;
+    }
 }
-
 fn stage_find(loc: &CRelFileLocator) -> *mut HostTransactionStage {
     STAGES
         .with(|c| {
@@ -290,29 +260,24 @@ fn stage_find(loc: &CRelFileLocator) -> *mut HostTransactionStage {
         })
         .cast()
 }
-
 fn stage_of(rel: *mut HostRel) -> *mut HostTransactionStage {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
-    let st = stage_find(&loc);
-    if !st.is_null() {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { *st_relid_mut(st) = sift_r3_stg_relid(rel) };
+    unsafe {
+        let loc = sift_r3_uniq_rel_locator(rel);
+        let st = stage_find(&loc);
+        if !st.is_null() {
+            *st_relid_mut(st) = sift_r3_stg_relid(rel);
+        }
+        st
     }
-    st
 }
-
 unsafe extern "C" fn is_dropped_cb(
     _rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     r: c_int,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0_bms_is_member(arg, r) }
 }
-
 fn stage_compact(st: *mut HostTransactionStage) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if *st_ndropped_mut(st) == 0 {
             return Ok(());
@@ -336,26 +301,21 @@ fn stage_compact(st: *mut HostTransactionStage) -> Result<(), SiftError> {
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-
             sift_r3_l0_bms_free((*p).dropped);
             (*p).dropped = ptr::null_mut();
             (*p).ndropped = 0;
             sift_stage_part_changed(st, p);
         }
-
         *st_ndropped_mut(st) = 0;
         sift_stage_tid_invalidate(st);
-
         Ok(())
     }
 }
-
 fn flush_stage_rows_impl(
     rel: *mut HostRel,
     st: *mut HostTransactionStage,
     at_end: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         if *st_total_rows_mut(st) > 0 {
@@ -372,17 +332,14 @@ fn flush_stage_rows_impl(
         Ok(())
     }
 }
-
 fn flush_rows_and_deletes_impl(
     rel: *mut HostRel,
     st: *mut HostTransactionStage,
     at_end: bool,
     drain: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut npages = 0;
-        let mut pages = ptr::null_mut();
+        let (mut npages, mut pages) = (0, ptr::null_mut());
         sift_r3_stage_del_pages(st, &mut npages, &mut pages)?;
         if drain {
             sift_r3_stage_drain_updates(rel, st)?;
@@ -393,9 +350,7 @@ fn flush_rows_and_deletes_impl(
         Ok(())
     }
 }
-
 fn free_stage(st: *mut HostTransactionStage) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let _ = sift_pg_base::guard::run_ffi(&mut eb, || {
@@ -409,16 +364,13 @@ fn free_stage(st: *mut HostTransactionStage) -> Result<(), SiftError> {
             }
         }
         host_mem_set(st, 0);
-
         sift_r3_stg_cdi_free(st);
         sift_stage_reset_parts(st);
         *st_ndels_mut(st) = 0;
         *st_dels_disordered_mut(st) = false;
-
         Ok(())
     }
 }
-
 fn drop_stage(st: *mut HostTransactionStage) -> Result<(), SiftError> {
     free_stage(st)?;
     STAGES.with(|c| {
@@ -427,14 +379,11 @@ fn drop_stage(st: *mut HostTransactionStage) -> Result<(), SiftError> {
             v.remove(pos);
         }
     });
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_rb_ctx_delete(st_cx(st)) };
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
     Ok(())
 }
-
 fn tid_htab_put(st: *mut HostTransactionStage, tid: u64, part_idx: u32, row_idx: u32) {
-    // SAFETY: `st` has an allocated `tid_htab` of `mask + 1` slots.
     unsafe {
         let len = (*st_tid_htab_mask_mut(st) as usize) + 1;
         let slots = raw_slice_mut(*st_tid_htab_slot(st), len);
@@ -450,9 +399,7 @@ fn tid_htab_put(st: *mut HostTransactionStage, tid: u64, part_idx: u32, row_idx:
         *st_tid_htab_live_mut(st) += 1;
     }
 }
-
 fn tid_htab_build(st: *mut HostTransactionStage) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cap = {
             let live = *st_total_rows_mut(st) as u32;
@@ -488,22 +435,18 @@ fn tid_htab_build(st: *mut HostTransactionStage) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn tid_htab_ensure(st: *mut HostTransactionStage) -> Result<(), SiftError> {
-    // SAFETY: reads `tid_htab_valid` from valid `st`.
     if !unsafe { *st_tid_htab_valid_mut(st) } {
         tid_htab_build(st)?;
     }
     Ok(())
 }
-
 fn tid_htab_find(
     st: *mut HostTransactionStage,
     tid: u64,
     part_idx: u32,
     row_idx: u32,
 ) -> *mut CStageTidSlot {
-    // SAFETY: `st` has a valid `tid_htab` of `mask + 1` slots.
     unsafe {
         let ht = *st_tid_htab_slot(st);
         let len = (*st_tid_htab_mask_mut(st) as usize) + 1;
@@ -516,18 +459,14 @@ fn tid_htab_find(
         }
     }
 }
-
 fn tid_htab_has(st: *const HostTransactionStage, tid: u64) -> bool {
-    // SAFETY: `st` has a valid `tid_htab` of `mask + 1` slots.
     unsafe {
         let len = (*st_tid_htab_mask_mut(st.cast_mut()) as usize) + 1;
         let slots = raw_slice(*st_tid_htab_slot(st.cast_mut()), len);
         stage_tid_htab_has(slots.len(), tid, |i| (slots[i].tid, slots[i].part_idx))
     }
 }
-
 fn tid_last_row(st: *const HostTransactionStage, tid: u64) -> Option<(u32, u32)> {
-    // SAFETY: `st` has a valid `tid_htab` of `mask + 1` slots.
     unsafe {
         let len = (*st_tid_htab_mask_mut(st.cast_mut()) as usize) + 1;
         let slots = raw_slice(*st_tid_htab_slot(st.cast_mut()), len);
@@ -536,13 +475,11 @@ fn tid_last_row(st: *const HostTransactionStage, tid: u64) -> Option<(u32, u32)>
         })
     }
 }
-
 fn part_holds_in(p: &CStagePart, lo: u64, hi: u64) -> bool {
     let nr = rb_n(p.rb).max(0) as usize;
     if nr == 0 || hi < p.tid_min || lo > p.tid_max {
         return false;
     }
-    // SAFETY: `rb_tid(p.rb)` holds `nr` entries; checks bitmapset membership per candidate.
     unsafe {
         let tids = raw_slice(rb_tid(p.rb), nr);
         for (r, &t) in tids.iter().enumerate() {
@@ -553,9 +490,7 @@ fn part_holds_in(p: &CStagePart, lo: u64, hi: u64) -> bool {
     }
     false
 }
-
 fn bound_stages(keep: *const HostTransactionStage) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let budget = 2 * sift_r3_stg_bulk_budget();
         let cur_mem = || STAGES_MEM.with(|m| *m.borrow());
@@ -601,7 +536,6 @@ fn bound_stages(keep: *const HostTransactionStage) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn stage_row_impl(
     rel: *mut HostRel,
@@ -616,83 +550,84 @@ fn stage_row_impl(
     elem: *const *const u8,
     row_bounds: *const CL0Bounds,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rb = unsafe { (*p).rb };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_switch(rb_cx(rb)) };
-    let have = rb_n(rb) > 0;
-    if st_row_source(st) == SIFT_STAGE_HEAP_REFS && rb_ncols(rb) == 0 {
-        // SAFETY: calls direct Rust `sift_l0_bounds_widen`.
-        unsafe {
-            let b =
-                sift_l0_bounds_widen(have, (&raw const (*p).l0_bounds).cast(), row_bounds.cast());
-            ptr::copy_nonoverlapping(
-                (&raw const b).cast::<u8>(),
-                (&raw mut (*p).l0_bounds).cast::<u8>(),
-                core::mem::size_of::<CL0Bounds>(),
-            );
-        }
-    } else {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
-        unsafe {
-            let rb_b = crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_from_cells(
-                st_spec(st),
-                key,
-                cells,
-            );
-
-            let b = sift_l0_bounds_widen(
-                have,
-                (&raw const (*p).l0_bounds).cast(),
-                (&raw const rb_b).cast(),
-            );
-            ptr::copy_nonoverlapping(
-                (&raw const b).cast::<u8>(),
-                (&raw mut (*p).l0_bounds).cast::<u8>(),
-                core::mem::size_of::<CL0Bounds>(),
-            );
-        }
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    let rc =
-        // SAFETY: calls Rust `sift_r3_rowbuf_add` directly.
-        unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_rowbuf_add(rb.cast(), tid, xmin, cmin, sub, key, cells.cast(), elem.cast())) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_mcxt_switch(old) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        let sm = st_sub_max_mut(st);
-        if sub > *sm {
-            *sm = sub;
+        let rb = (*p).rb;
+        let old = sift_r3_mcxt_switch(rb_cx(rb));
+        let have = rb_n(rb) > 0;
+        if st_row_source(st) == SIFT_STAGE_HEAP_REFS && rb_ncols(rb) == 0 {
+            {
+                let b = sift_l0_bounds_widen(
+                    have,
+                    (&raw const (*p).l0_bounds).cast(),
+                    row_bounds.cast(),
+                );
+                ptr::copy_nonoverlapping(
+                    (&raw const b).cast::<u8>(),
+                    (&raw mut (*p).l0_bounds).cast::<u8>(),
+                    core::mem::size_of::<CL0Bounds>(),
+                );
+            }
+        } else {
+            {
+                let rb_b = crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_from_cells(
+                    st_spec(st),
+                    key,
+                    cells,
+                );
+                let b = sift_l0_bounds_widen(
+                    have,
+                    (&raw const (*p).l0_bounds).cast(),
+                    (&raw const rb_b).cast(),
+                );
+                ptr::copy_nonoverlapping(
+                    (&raw const b).cast::<u8>(),
+                    (&raw mut (*p).l0_bounds).cast::<u8>(),
+                    core::mem::size_of::<CL0Bounds>(),
+                );
+            }
         }
+        let mut eb = SiftErrBuf::zeroed();
+        let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_r3_rowbuf_add(
+                rb.cast(),
+                tid,
+                xmin,
+                cmin,
+                sub,
+                key,
+                cells.cast(),
+                elem.cast(),
+            )
+        });
+        sift_r3_mcxt_switch(old);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        {
+            let sm = st_sub_max_mut(st);
+            if sub > *sm {
+                *sm = sub;
+            }
+        }
+        stage_row_added_impl(st, p, tid)?;
+        let rc = sift_r3_stg_bulk_when_loading_try(rel, st, &mut eb);
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        if *st_bulk_rows_mut(st) > 0 {
+            stage_compact(st)?;
+            sift_r3_stage_bulk_check(rel, st, p)?;
+        } else if stage_mem(st) >= sift_r3_stg_work_mem_bytes() {
+            flush_stage_rows_impl(rel, st, false)?;
+        }
+        bound_stages(ptr::null())
     }
-    stage_row_added_impl(st, p, tid)?;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_stg_bulk_when_loading_try(rel, st, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if unsafe { *st_bulk_rows_mut(st) } > 0 {
-        stage_compact(st)?;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_stage_bulk_check(rel, st, p) }?;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    } else if stage_mem(st) >= unsafe { sift_r3_stg_work_mem_bytes() } {
-        flush_stage_rows_impl(rel, st, false)?;
-    }
-    bound_stages(ptr::null())
 }
-
 fn stage_row_added_impl(
     st: *mut HostTransactionStage,
     p: *mut CStagePart,
     tid: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rb = (*p).rb;
         let row = rb_n(rb) - 1;
@@ -702,7 +637,6 @@ fn stage_row_added_impl(
                 (*p).sub_disordered = true;
             }
         }
-
         sift_stage_part_changed(st, p);
         let mn = st_tid_min_mut(st);
         let mx = st_tid_max_mut(st);
@@ -718,7 +652,6 @@ fn stage_row_added_impl(
         if tid > (*p).tid_max {
             (*p).tid_max = tid;
         }
-
         if *st_tid_htab_valid_mut(st) {
             let used = (*st_tid_htab_used_mut(st)) as u64;
             let cap = (*st_tid_htab_mask_mut(st)) as u64 + 1;
@@ -732,7 +665,6 @@ fn stage_row_added_impl(
         Ok(())
     }
 }
-
 fn add_delete_impl(
     st: *mut HostTransactionStage,
     key: *const u8,
@@ -741,7 +673,6 @@ fn add_delete_impl(
     by: CStageBy,
     is_update: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ndels_p = st_ndels_mut(st);
         let cap_p = st_capdels_mut(st);
@@ -754,7 +685,6 @@ fn add_delete_impl(
                 ptr::copy_nonoverlapping(cur, nd, *ndels_p as usize);
                 scope_free(cur);
             }
-
             *st.byte_add(504).cast::<*mut CStageDel>() = nd;
             *cap_p = ncap;
         }
@@ -770,7 +700,6 @@ fn add_delete_impl(
         rec.cmax = by.cid;
         rec.subxid = by.sub;
         rec.is_update = is_update;
-
         ptr::copy_nonoverlapping(key, rec._head.as_mut_ptr(), SIFT_BOUND_BYTES);
         *dels.add(idx) = rec;
         *ndels_p = (idx + 1) as c_int;
@@ -778,7 +707,6 @@ fn add_delete_impl(
         if by.sub > *sm {
             *sm = by.sub;
         }
-
         let (htab, hcap) = (*st_del_htab_slot(st), *st_del_htab_cap_mut(st));
         if htab.is_null() || ((idx + 1) as u32) * 4 > hcap * 3 {
             stage_del_index_reset_impl(st)?;
@@ -801,7 +729,6 @@ fn add_delete_impl(
         Ok(())
     }
 }
-
 pub mod api;
 pub mod del;
 pub mod flush;
@@ -809,7 +736,6 @@ pub(crate) mod flush_orch;
 pub mod part;
 pub mod stage_exports;
 pub use stage_exports::*;
-
 sift_pg_base::ptr_field_accessors! {
     fn st_relid_mut(st: *mut HostTransactionStage) -> *mut u32 = @8;
     pub(crate) fn st_mem_bytes_mut(st: *mut HostTransactionStage) -> *mut u64 = @440;
@@ -828,7 +754,6 @@ sift_pg_base::ptr_field_accessors! {
     fn part_mem_seen_mut(p: *mut CStagePart) -> *mut u64 = @96;
     fn part_rows_seen_mut(p: *mut CStagePart) -> *mut u32 = @104;
 }
-
 sift_pg_base::ptr_field_accessors! { val;
     fn st_locator(st: *const HostTransactionStage) -> CRelFileLocator = @12;
     pub(crate) fn st_host_stage(st: *const HostTransactionStage) -> *mut c_void = @544;

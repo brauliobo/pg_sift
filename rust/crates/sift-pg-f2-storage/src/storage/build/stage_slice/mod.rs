@@ -1,12 +1,20 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/stage_slice.c`, backed by safe
-//! `sift_f2_l0::stage_slice`.
-
 pub mod exports;
-pub use exports::*;
-
+use crate::c::{sift_host_colz_available, sift_host_colz_bound};
+pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::abi::granule_gp::{
+    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT,
+    SIFT_CELL_STR, host_colz_compress,
+};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc};
+use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_free, sb_init};
+use crate::f2::storage::l0::rowbuf::{
+    CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, rowbuf_is_child, rowbuf_is_group,
+};
 use core::ffi::c_int;
 use core::ptr;
-
+pub use exports::*;
 use sift_f2_l0::stage_slice::{
     SIFT_STAGE_CHUNK_ROWS as RS_STAGE_CHUNK_ROWS, all_rows_frozen, is_group_empty,
     row_at as rs_row_at, scan_child_col_stats, scan_top_col_flags, write_child_ints,
@@ -20,22 +28,6 @@ pub use sift_f2_l0::stage_slice::{
     STAGE_ENC_RAW, STAGE_ENC_U8, STAGE_ENC_U16, STAGE_ENC_U32, STAGE_SLICE_MAGIC,
 };
 use sift_host::SiftError;
-
-use crate::c::{sift_host_colz_available, sift_host_colz_bound};
-use crate::f2::storage::abi::base::CPendDelRec;
-use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::abi::granule_gp::{
-    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT,
-    SIFT_CELL_STR, host_colz_compress,
-};
-use crate::f2::storage::common::{MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc};
-use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_free, sb_init};
-use crate::f2::storage::l0::rowbuf::{
-    CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, rowbuf_is_child, rowbuf_is_group,
-};
-
-pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
-
 /// C-ABI mirror of `StageSliceHdr` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -45,7 +37,6 @@ pub struct CStageSliceHdr {
     pub nrows: u32,
     pub ndels: u32,
 }
-
 /// C-ABI mirror of `StageChunkHdr` (20 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -57,7 +48,6 @@ pub struct CStageChunkHdr {
     pub alg: u8,
     pub _pad: [u8; 3],
 }
-
 /// C-ABI mirror of `SiftF2StageDel` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -66,7 +56,6 @@ pub struct CSliceStageDel {
     pub xmax: u32,
     pub cmax: u32,
 }
-
 /// C-ABI mirror of `StageDelHash` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -75,27 +64,22 @@ pub struct CStageDelHash {
     pub slots: *mut u32,
     pub mask: usize,
 }
-
 const _: () = assert!(core::mem::size_of::<CStageSliceHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CStageChunkHdr>() == 20);
 const _: () = assert!(core::mem::size_of::<CSliceStageDel>() == 12);
 const _: () = assert!(core::mem::size_of::<CStageDelHash>() == 24);
-
 #[inline]
 pub fn sift_r3_stage_progress_spill(active: bool) {
     crate::host::sift_progress_spill(active);
 }
-
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_stage_buffile_tell, sift_r3_stage_count_chunk,
 };
-
 fn row_raw_est(rb: &CRowBuf, r: usize) -> u64 {
     let ncols = rb.ncols.max(0) as usize;
     let nrows = (r + 1).max(rb.n.max(0) as usize);
     let ngroups = rb.ngroups.max(0) as usize;
     let mut bytes = (SIFT_BOUND_BYTES + 16) as u64 + (ncols as u64) * 10;
-    // SAFETY: `rb` column pointer tables hold `ncols` entries; each top column holds `nrows` entries.
     unsafe {
         let kinds = raw_slice(rb.kinds, ncols);
         for (c, &kind) in kinds.iter().enumerate() {
@@ -141,7 +125,6 @@ fn row_raw_est(rb: &CRowBuf, r: usize) -> u64 {
     }
     bytes
 }
-
 fn col_meta_slices(
     rb: &CRowBuf,
     c: usize,
@@ -153,7 +136,6 @@ fn col_meta_slices(
     Option<&[u32]>,
     c_int,
 ) {
-    // SAFETY: caller guarantees column `c` arrays hold at least `col_len` entries.
     unsafe {
         let nu = raw_slice(*rb.isnull.add(c), col_len);
         let tg = raw_slice(*rb.tag.add(c), col_len);
@@ -166,7 +148,6 @@ fn col_meta_slices(
         (nu, tg, xp, xl, *rb.kinds.add(c))
     }
 }
-
 fn write_col_slice_perm(
     rb: &CRowBuf,
     perm: Option<&[i32]>,
@@ -177,7 +158,6 @@ fn write_col_slice_perm(
     empty_group: bool,
     out: &mut Vec<u8>,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if hi <= lo {
             out.push(if empty_group {
@@ -230,7 +210,6 @@ fn write_col_slice_perm(
         }
     }
 }
-
 fn write_child_slice_perm(
     rb: &CRowBuf,
     perm: Option<&[i32]>,
@@ -240,7 +219,6 @@ fn write_child_slice_perm(
     g: usize,
     out: &mut Vec<u8>,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nrows = match perm {
             Some(p) => p[lo..hi]
@@ -322,9 +300,7 @@ fn write_child_slice_perm(
         }
     }
 }
-
 fn compress_stage(alg: c_int, raw: &[u8], comp_tmp: &mut Vec<u8>) -> usize {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let bound = sift_host_colz_bound(alg as u8, raw.len());
         if bound == 0 || bound > MAX_ALLOC_SIZE {
@@ -333,7 +309,6 @@ fn compress_stage(alg: c_int, raw: &[u8], comp_tmp: &mut Vec<u8>) -> usize {
         if comp_tmp.len() < bound {
             comp_tmp.resize(bound, 0);
         }
-
         host_colz_compress(
             alg,
             1,
@@ -344,7 +319,6 @@ fn compress_stage(alg: c_int, raw: &[u8], comp_tmp: &mut Vec<u8>) -> usize {
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn encode_chunk(
     rb: &CRowBuf,
@@ -357,7 +331,6 @@ fn encode_chunk(
     comp_tmp: &mut Vec<u8>,
     payloads: &mut Vec<u8>,
 ) -> CStageChunkHdr {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nrows_total = match perm {
             Some(p) => p[lo..hi]
@@ -412,7 +385,6 @@ fn encode_chunk(
         let del_tuples: Vec<(u32, u32, u32)> =
             dels.iter().map(|d| (d.row_idx, d.xmax, d.cmax)).collect();
         write_stage_dels(&del_tuples, (lo - row_base) as u32, raw);
-
         let mut hdr = CStageChunkHdr {
             comp_len: raw.len() as u32,
             raw_len: raw.len() as u32,
@@ -447,7 +419,6 @@ fn encode_chunk(
         hdr
     }
 }
-
 fn append_slice_perm_impl(
     rb: &CRowBuf,
     perm_ptr: *const c_int,
@@ -461,7 +432,6 @@ fn append_slice_perm_impl(
     let hi = hi_i.max(0) as usize;
     let ndels = ndels_i.max(0) as usize;
     let total_rows = hi.saturating_sub(lo);
-    // SAFETY: caller provides `hi` elements when `perm_ptr` is non-null, and `ndels` delete entries.
     let (perm, dels_all) = unsafe {
         (
             if perm_ptr.is_null() {
@@ -473,16 +443,11 @@ fn append_slice_perm_impl(
         )
     };
     let mut hdrs = Vec::with_capacity((total_rows / 64).max(16));
-    let mut raw = Vec::new();
-    let mut comp_tmp = Vec::new();
-    let mut payloads = Vec::new();
-    let mut d_at = 0usize;
-    let mut raw_len = 0usize;
+    let (mut raw, mut comp_tmp, mut payloads) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut d_at, mut raw_len) = (0usize, 0usize);
     let mut c_lo = lo;
     while c_lo < hi {
-        let mut c_hi = c_lo;
-        let mut est = 0u64;
-        let d_start = d_at;
+        let (mut c_hi, mut est, d_start) = (c_lo, 0u64, d_at);
         while c_hi < hi && (c_hi - c_lo) < RS_STAGE_CHUNK_ROWS {
             let add = row_raw_est(rb, rs_row_at(perm, c_hi));
             if c_hi > c_lo && est + add > SIFT_STAGE_CHUNK_TARGET_RAW {

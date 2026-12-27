@@ -1,33 +1,25 @@
-//! Format 1 per-relation leaf/zone/preagg/meta query FFI entrypoints (`src/col/f1/rel_cache.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_host::SiftError;
-
 use super::rel_cache::*;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
+use crate::abi::ws::SiftColLeafMemoC;
 use crate::bm25::SiftSegEntry;
 use crate::common::check_host_st;
 use crate::root::pg_callbacks::{dir_read_snap, mcxt_delete};
 use crate::root::relation_access::{SiftColPreStatsC, rc_index_meta_read_rs};
 use crate::seg::SiftColLeafStatsC;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::prune::sift_rs_cseg_gorder_chunks;
-
-use crate::abi::ws::SiftColLeafMemoC;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result;
 pub(crate) unsafe fn col_gorder_chunks_impl(
     index: *mut HostRel,
     leaf: c_int,
     flags: u32,
     complete_only: bool,
 ) -> Result<f64, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let RcFoldCtx { cx, .. } = rc_fold_begin_ctx(index, 0)?;
         let res: Result<f64, SiftError> = (|| {
@@ -68,71 +60,68 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
         res
     }
 }
-
 pub unsafe fn col_pre_stats_impl(
     index: *mut HostRel,
     scope: bool,
 ) -> Result<*const c_void, SiftError> {
-    let _ = leaf_cache_entry(index, ptr::null())?;
-    let (key, _, _, _) = unsafe { rc_index_info(index)? };
-    let cls_i = usize::from(scope);
-    let existing = with_cache_state(|st| {
-        st.entries
-            .get(&key)
-            .map_or(ptr::null_mut(), |e| e.cls[cls_i].pre)
-    });
-    if !existing.is_null() {
-        return Ok(existing);
-    }
-    let sz = size_of::<SiftColPreStatsC>();
-    let mut pre_buf = vec![0u8; sz];
-    let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 1, scope, false)? };
-    let fold_r = fold_segments(
-        index,
-        segs,
-        nsegs,
-        true,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        pre_buf.as_mut_ptr().cast::<c_void>(),
-    );
-    if !snap.is_null() {
-        unsafe { crate::execution_kernels::sift_dir_free(snap) };
-    }
-    fold_r?;
-
-    let _ = leaf_cache_entry(index, ptr::null())?;
-    let Some(entry_cx) = with_cache_state(|st| st.entries.get(&key).map(|e| e.cx)) else {
-        return Err(SiftError::InvalidParam {
-            msg: "leaf cache entry missing".into(),
+    unsafe {
+        let _ = leaf_cache_entry(index, ptr::null())?;
+        let (key, _, _, _) = rc_index_info(index)?;
+        let cls_i = usize::from(scope);
+        let existing = with_cache_state(|st| {
+            st.entries
+                .get(&key)
+                .map_or(ptr::null_mut(), |e| e.cls[cls_i].pre)
         });
-    };
-    let pre_ptr = unsafe {
-        let p = crate::common::alloc_huge_in(entry_cx, sz, false)?;
-        ptr::copy_nonoverlapping(pre_buf.as_ptr(), p.cast::<u8>(), sz);
-        p
-    };
-    with_cache_state(|st| {
-        if let Some(e) = st.entries.get_mut(&key)
-            && e.cx == entry_cx
-        {
-            e.cls[cls_i].pre = pre_ptr;
+        if !existing.is_null() {
+            return Ok(existing);
         }
-    });
-    Ok(pre_ptr)
+        let sz = size_of::<SiftColPreStatsC>();
+        let mut pre_buf = vec![0u8; sz];
+        let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, scope, false)?;
+        let fold_r = fold_segments(
+            index,
+            segs,
+            nsegs,
+            true,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            pre_buf.as_mut_ptr().cast::<c_void>(),
+        );
+        if !snap.is_null() {
+            crate::execution_kernels::sift_dir_free(snap);
+        }
+        fold_r?;
+        let _ = leaf_cache_entry(index, ptr::null())?;
+        let Some(entry_cx) = with_cache_state(|st| st.entries.get(&key).map(|e| e.cx)) else {
+            return Err(SiftError::InvalidParam {
+                msg: "leaf cache entry missing".into(),
+            });
+        };
+        let pre_ptr = {
+            let p = crate::common::alloc_huge_in(entry_cx, sz, false)?;
+            ptr::copy_nonoverlapping(pre_buf.as_ptr(), p.cast::<u8>(), sz);
+            p
+        };
+        with_cache_state(|st| {
+            if let Some(e) = st.entries.get_mut(&key)
+                && e.cx == entry_cx
+            {
+                e.cls[cls_i].pre = pre_ptr;
+            }
+        });
+        Ok(pre_ptr)
+    }
 }
-
 unsafe fn col_index_meta_impl(
     index: *mut HostRel,
     memo: *mut SiftColLeafMemoC,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut plan = 0u64;
         let cx = sift_col_plan_memo(&mut plan);
         let (key, _, _, _) = rc_index_info(index)?;
         let has_memo = !memo.is_null();
-
         if cx.is_null() {
             let (meta, snap) = rc_index_meta_read_rs(index)?;
             let lres = if has_memo {
@@ -150,7 +139,6 @@ unsafe fn col_index_meta_impl(
             }
             return Ok(meta);
         }
-
         let cached = with_cache_state(|st| {
             if st.meta_plan != plan {
                 st.meta_memo.clear();
@@ -167,7 +155,6 @@ unsafe fn col_index_meta_impl(
             }
             return Ok(meta);
         }
-
         let old = crate::execution_kernels::sift_r3_mcxt_switch(cx);
         let read_r = rc_index_meta_read_rs(index);
         let (meta, lres) = match read_r {
@@ -205,11 +192,6 @@ unsafe fn col_index_meta_impl(
         Ok(meta)
     }
 }
-
-/// Public C entrypoint `sift_col_leaf_stats`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_leaf_stats(
     index: *mut HostRel,
@@ -220,11 +202,6 @@ pub unsafe extern "C" fn sift_col_leaf_stats(
         Ok(if scope { ls1 } else { ls0 })
     })
 }
-
-/// Public C entrypoint `sift_col_zones`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *const c_void {
     cache_value(|| {
@@ -232,11 +209,6 @@ pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *co
         Ok(if scope { z1 } else { z0 })
     })
 }
-
-/// Public C entrypoint `sift_col_index_meta`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_index_meta(
     index: *mut HostRel,
@@ -244,7 +216,6 @@ pub unsafe extern "C" fn sift_col_index_meta(
 ) -> *mut c_void {
     unsafe { cache_value(|| col_index_meta_impl(index, memo)) }
 }
-
 #[cfg(feature = "testing")]
 pub unsafe fn col_leaf_fold_check_impl(
     index: *mut HostRel,
@@ -261,7 +232,6 @@ pub unsafe fn col_leaf_fold_check_impl(
         Ok((n, n, true))
     }
 }
-
 fn cache_value<T: Default>(read: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = T::default();
     unsafe {

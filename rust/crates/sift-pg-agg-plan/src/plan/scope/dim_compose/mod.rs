@@ -1,22 +1,13 @@
-//! Rust host implementations replacing `src/host_pg/agg_plan_scope_dim_compose.c`
-//! and `src/host_pg/agg_plan_scope_plan_ext.c`.
 #![allow(dead_code)]
-
 #[cfg(feature = "host-pg")]
 pub mod dimension_groups;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_scope_plan::dim::arr_flag_path_matches;
-use sift_scope_plan::dim::dim_rel_budget_ok;
-use sift_scope_plan::join_graph::{
-    RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, facts_joininfo_ok,
-};
-use sift_scope_plan::plan_core::measure_json_retry_cast;
-
 use crate::plan::abi::scope::{CScopeDimGroup, CScopeDimRel, CScopePlan};
+use crate::plan::consts::{
+    F_JSONB_EXISTS, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR,
+    INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID, OID_BOOL, OID_INT2, OID_INT4, OID_INT8,
+    OID_TEXT, OID_VARCHAR, SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT,
+    SIFT_SLDIM_INT_BYTE as SIFT_SLDIM_INT,
+};
 use crate::plan::scope::dim_map::{sift_agg_scope_add_dim_group, sift_agg_scope_find_layout_dim};
 use crate::plan::scope::matching::pairs::plain_table;
 use crate::plan::scope::periods::is_int_type;
@@ -28,27 +19,20 @@ use crate::plan::scope::pg_leaf::{
     scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
-
-use crate::plan::consts::F_JSONB_EXISTS;
-use crate::plan::consts::F_JSONB_PATH_EXISTS;
-use crate::plan::consts::F_JSONB_PATH_EXISTS_OPR;
-use crate::plan::consts::INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID;
-use crate::plan::consts::OID_BOOL;
-use crate::plan::consts::OID_INT2;
-use crate::plan::consts::OID_INT4;
-use crate::plan::consts::OID_INT8;
-use crate::plan::consts::OID_TEXT;
-use crate::plan::consts::OID_VARCHAR;
-use crate::plan::consts::SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT;
-use crate::plan::consts::SIFT_SLDIM_INT_BYTE as SIFT_SLDIM_INT;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_scope_plan::dim::{arr_flag_path_matches, dim_rel_budget_ok};
+use sift_scope_plan::join_graph::{
+    RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, facts_joininfo_ok,
+};
+use sift_scope_plan::plan_core::measure_json_retry_cast;
 const SIFT_SLDIM_KEY_EXISTS: u8 = 2;
 const SIFT_SLDIM_ARR_FLAGS: u8 = 3;
-
 #[inline]
 pub fn pack_special_joins(
     join_info_list: u64,
 ) -> Result<(Vec<u32>, Vec<SpecialJoinDesc>), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = list_len(join_info_list)?;
         let mut pool = Vec::new();
@@ -56,7 +40,6 @@ pub fn pack_special_joins(
         if n <= 0 {
             return Ok((pool, sjs));
         }
-        // Use the exact `sift_scope_pack_sjs` leaf so min_lh/syn_lh/min_rh/syn_rh match PG verbatim.
         let mut c_pool = CScopeRtiPool {
             data: ptr::null_mut(),
             len: 0,
@@ -96,21 +79,18 @@ pub fn pack_special_joins(
         Ok((pool, sjs))
     }
 }
-
 #[repr(C)]
 struct CScopeRtiPool {
     data: *mut u32,
     len: c_int,
     cap: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CRsRtiSpan {
     off: u32,
     len: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CRsSpecialJoin {
@@ -121,9 +101,7 @@ struct CRsSpecialJoin {
     min_rh: CRsRtiSpan,
     syn_rh: CRsRtiSpan,
 }
-
 pub fn dim_fk_col(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {
-    // SAFETY: `p` and `dim_rels[k]` are valid.
     let (fact_id, fk_att) = unsafe {
         let pl = &*p;
         (
@@ -134,25 +112,24 @@ pub fn dim_fk_col(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {
     let fv = cat(1, fact_id, 0, 0, &[0, 0, 0, 0, fk_att as u64])?[0];
     index_col(p, u2p(fv))
 }
-
 pub fn add_dim_str(p: *mut CScopePlan, s: &str) -> Result<i32, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    let n = list_len(p2u(pl.spec.dim_strs))?;
-    for idx in 0..n {
-        let item = list_nth(p2u(pl.spec.dim_strs), idx)?;
-        let sp = pg(7, item, 0, 30)?[0];
-        let existing = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(sp)) };
-        if existing == s {
-            return Ok(idx);
+    unsafe {
+        let pl = &mut *p;
+        let n = list_len(p2u(pl.spec.dim_strs))?;
+        for idx in 0..n {
+            let item = list_nth(p2u(pl.spec.dim_strs), idx)?;
+            let sp = pg(7, item, 0, 30)?[0];
+            let existing = crate::guard::cstr_or_empty(u2p::<c_char>(sp));
+            if existing == s {
+                return Ok(idx);
+            }
         }
+        let cs = cstr_to_pg(s)?;
+        let st = cat(1, p2u(cs), 3, 0, &[])?[0];
+        pl.spec.dim_strs = u2p(lappend(p2u(pl.spec.dim_strs), st)?);
+        Ok(n)
     }
-    let cs = cstr_to_pg(s)?;
-    let st = cat(1, p2u(cs), 3, 0, &[])?[0];
-    pl.spec.dim_strs = u2p(lappend(p2u(pl.spec.dim_strs), st)?);
-    Ok(n)
 }
-
 fn const_int_or_bool(c_node: u64) -> Result<Option<i64>, SiftError> {
     let kc = pg(5, c_node, 0, 0)?;
     if kc[0] != 0 {
@@ -167,51 +144,45 @@ fn const_int_or_bool(c_node: u64) -> Result<Option<i64>, SiftError> {
     };
     Ok(Some(val))
 }
-
 pub fn scalar_dim(
     p: *const CScopePlan,
     n: *const c_void,
     kind_out: *mut u8,
 ) -> Result<i32, SiftError> {
-    let (t, bare) = strip_relabel(p2u(n))?;
-    if t == 1 {
-        let col = index_col(p, u2p(bare))?;
-        if col < 1 {
+    unsafe {
+        let (t, bare) = strip_relabel(p2u(n))?;
+        if t == 1 {
+            let col = index_col(p, u2p(bare))?;
+            if col < 1 {
+                return Ok(-1);
+            }
+            let vt = pg(4, bare, 0, 1)?[0] as u32;
+            let k = if is_int_type(vt) || vt == OID_BOOL {
+                SIFT_SLDIM_INT
+            } else if vt == OID_TEXT || vt == OID_VARCHAR {
+                SIFT_SLDIM_DICT
+            } else {
+                return Ok(-1);
+            };
+            let d = sift_agg_scope_find_layout_dim(p, col, 0, k);
+            if d >= 0 && !kind_out.is_null() {
+                *kind_out = k;
+            }
+            return Ok(d);
+        }
+        let jr = cat(5, p2u(p), bare, 1, &[0])?;
+        if jr[0] == 0 || (jr[2] as u32) != OID_TEXT {
             return Ok(-1);
         }
-        let vt = pg(4, bare, 0, 1)?[0] as u32;
-        let k = if is_int_type(vt) || vt == OID_BOOL {
-            SIFT_SLDIM_INT
-        } else if vt == OID_TEXT || vt == OID_VARCHAR {
-            SIFT_SLDIM_DICT
-        } else {
-            return Ok(-1);
-        };
-        let d = unsafe { sift_agg_scope_find_layout_dim(p, col, 0, k) };
+        let attno = jr[1] as u32 as i32;
+        let jleaf = (jr[1] >> 32) as u32 as i32;
+        let d = sift_agg_scope_find_layout_dim(p, attno, jleaf, SIFT_SLDIM_DICT);
         if d >= 0 && !kind_out.is_null() {
-            // SAFETY: caller passes valid out pointer.
-            unsafe { *kind_out = k };
+            *kind_out = SIFT_SLDIM_DICT;
         }
-        return Ok(d);
+        Ok(d)
     }
-    let jr = cat(5, p2u(p), bare, 1, &[0])?;
-    if jr[0] == 0 || (jr[2] as u32) != OID_TEXT {
-        return Ok(-1);
-    }
-    let attno = jr[1] as u32 as i32;
-    let jleaf = (jr[1] >> 32) as u32 as i32;
-    let d = unsafe { sift_agg_scope_find_layout_dim(p, attno, jleaf, SIFT_SLDIM_DICT) };
-    if d >= 0 && !kind_out.is_null() {
-        // SAFETY: caller passes valid out pointer.
-        unsafe { *kind_out = SIFT_SLDIM_DICT };
-    }
-    Ok(d)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_scalar_dim` (called from `plan_fuse_scope.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_scalar_dim(
     p: *const CScopePlan,
@@ -220,106 +191,103 @@ pub unsafe extern "C" fn sift_agg_scope_scalar_dim(
 ) -> c_int {
     unsafe { scope_pg_call(-1, || scalar_dim(p, n, kind_out)) }
 }
-
 fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)>, SiftError> {
-    let t = tag(n)?;
-    let (fid, args) = if t == 4 {
-        let fe = pg(7, n, 0, 2)?;
-        (fe[1] as u32, fe[0])
-    } else if t == 3 {
-        let op = pg(7, n, 0, 1)?;
-        (pg(6, op[1], 0, 19)?[0] as u32, op[0])
-    } else {
-        return Ok(None);
-    };
-    let nargs = list_len(args)?;
-    let mut vars_node = 0u64;
-    if fid == F_JSONB_PATH_EXISTS {
-        if nargs != 2 && nargs != 4 {
+    unsafe {
+        let t = tag(n)?;
+        let (fid, args) = if t == 4 {
+            let fe = pg(7, n, 0, 2)?;
+            (fe[1] as u32, fe[0])
+        } else if t == 3 {
+            let op = pg(7, n, 0, 1)?;
+            (pg(6, op[1], 0, 19)?[0] as u32, op[0])
+        } else {
+            return Ok(None);
+        };
+        let nargs = list_len(args)?;
+        let mut vars_node = 0u64;
+        if fid == F_JSONB_PATH_EXISTS {
+            if nargs != 2 && nargs != 4 {
+                return Ok(None);
+            }
+            if nargs == 4 {
+                let (st, silent) = strip_relabel(list_nth(args, 3)?)?;
+                if st != 2 {
+                    return Ok(None);
+                }
+                let sc = pg(5, silent, 0, 0)?;
+                if sc[0] != 0 || (sc[2] & 0xFF) != 0 {
+                    return Ok(None);
+                }
+                vars_node = list_nth(args, 2)?;
+            }
+        } else if fid != F_JSONB_PATH_EXISTS_OPR || nargs != 2 {
             return Ok(None);
         }
-        if nargs == 4 {
-            let (st, silent) = strip_relabel(list_nth(args, 3)?)?;
-            if st != 2 {
-                return Ok(None);
+        let (dt, doc) = strip_relabel(list_nth(args, 0)?)?;
+        let (pt, path_arg) = strip_relabel(list_nth(args, 1)?)?;
+        if dt != 1 || pt != 2 {
+            return Ok(None);
+        }
+        let pc = pg(5, path_arg, 0, 0)?;
+        if pc[0] != 0 {
+            return Ok(None);
+        }
+        let col = index_col(p, u2p(doc))?;
+        if col < 1 {
+            return Ok(None);
+        }
+        let jr = cat(4, pc[2], vars_node, 4, &[])?;
+        if jr[0] == 0 {
+            return Ok(None);
+        }
+        let arr_key = if jr[1] != 0 {
+            Some(crate::guard::cstr_or_empty(u2p::<c_char>(jr[1])))
+        } else {
+            None
+        };
+        let fld = crate::guard::cstr_or_empty(u2p::<c_char>(jr[2]));
+        let lit = crate::guard::cstr_or_empty(u2p::<c_char>(jr[3]));
+        let pl = &*p;
+        let o_fl = exec(5, p2u(pl.ops), 100, 0, &[])?[0];
+        if (o_fl & 1024) == 0 {
+            return Ok(None);
+        }
+        let ncols = cat(5, p2u(p), 0, 1, &[0, 0, 0, 0, 0, 0, 0, 1])?[0] as i32;
+        if ncols <= 0 {
+            return Ok(None);
+        }
+        for d in 0..pl.layout.ndims.max(0) as usize {
+            let ld = &pl.layout.dims[d];
+            if ld.kind != SIFT_SLDIM_ARR_FLAGS || ld.col != col || ld.path < 1 {
+                continue;
             }
-            let sc = pg(5, silent, 0, 0)?;
-            if sc[0] != 0 || (sc[2] & 0xFF) != 0 {
-                return Ok(None);
+            let cd = cat(
+                5,
+                p2u(p),
+                0,
+                1,
+                &[(ld.path - 1) as u64, 0, 0, 0, 0, 0, 0, 1],
+            )?;
+            let parent_idx = cd[3] as i64 as i32;
+            if parent_idx < 0 || cd[2] == 0 {
+                continue;
             }
-            vars_node = list_nth(args, 2)?;
-        }
-    } else if fid != F_JSONB_PATH_EXISTS_OPR || nargs != 2 {
-        return Ok(None);
-    }
-    let (dt, doc) = strip_relabel(list_nth(args, 0)?)?;
-    let (pt, path_arg) = strip_relabel(list_nth(args, 1)?)?;
-    if dt != 1 || pt != 2 {
-        return Ok(None);
-    }
-    let pc = pg(5, path_arg, 0, 0)?;
-    if pc[0] != 0 {
-        return Ok(None);
-    }
-    let col = index_col(p, u2p(doc))?;
-    if col < 1 {
-        return Ok(None);
-    }
-    let jr = cat(4, pc[2], vars_node, 4, &[])?;
-    if jr[0] == 0 {
-        return Ok(None);
-    }
-    let arr_key = if jr[1] != 0 {
-        Some(unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(jr[1])) })
-    } else {
-        None
-    };
-    let fld = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(jr[2])) };
-    let lit = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(jr[3])) };
-    // Check `ops->jsonb->exact_values` and read schema leaves
-    // SAFETY: `p` is valid readable `CScopePlan`.
-    let pl = unsafe { &*p };
-    let o_fl = exec(5, p2u(pl.ops), 100, 0, &[])?[0];
-    if (o_fl & 1024) == 0 {
-        return Ok(None);
-    }
-    let ncols = cat(5, p2u(p), 0, 1, &[0, 0, 0, 0, 0, 0, 0, 1])?[0] as i32;
-    if ncols <= 0 {
-        return Ok(None);
-    }
-    for d in 0..pl.layout.ndims.max(0) as usize {
-        let ld = &pl.layout.dims[d];
-        if ld.kind != SIFT_SLDIM_ARR_FLAGS || ld.col != col || ld.path < 1 {
-            continue;
-        }
-        let cd = cat(
-            5,
-            p2u(p),
-            0,
-            1,
-            &[(ld.path - 1) as u64, 0, 0, 0, 0, 0, 0, 1],
-        )?;
-        let parent_idx = cd[3] as i64 as i32;
-        if parent_idx < 0 || cd[2] == 0 {
-            continue;
-        }
-        let pcd = cat(5, p2u(p), 0, 1, &[parent_idx as u64, 0, 0, 0, 0, 0, 0, 1])?;
-        let ppath =
-            (pcd[2] != 0).then(|| unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(pcd[2])) });
-        let cpath = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(cd[2])) };
-        if !arr_flag_path_matches(ppath, cpath, arr_key, fld) {
-            continue;
-        }
-        for b in 0..ld.nflags as usize {
-            let fstr = unsafe { crate::guard::cstr_or_empty(ld.flags[b].as_ptr()) };
-            if fstr == lit {
-                return Ok(Some((d as i32, b as i32)));
+            let pcd = cat(5, p2u(p), 0, 1, &[parent_idx as u64, 0, 0, 0, 0, 0, 0, 1])?;
+            let ppath = (pcd[2] != 0).then(|| crate::guard::cstr_or_empty(u2p::<c_char>(pcd[2])));
+            let cpath = crate::guard::cstr_or_empty(u2p::<c_char>(cd[2]));
+            if !arr_flag_path_matches(ppath, cpath, arr_key, fld) {
+                continue;
+            }
+            for b in 0..ld.nflags as usize {
+                let fstr = crate::guard::cstr_or_empty(ld.flags[b].as_ptr());
+                if fstr == lit {
+                    return Ok(Some((d as i32, b as i32)));
+                }
             }
         }
+        Ok(None)
     }
-    Ok(None)
 }
-
 pub fn dim_match_arr_filter(
     p: *const CScopePlan,
     filter: *const c_void,
@@ -343,57 +311,56 @@ pub fn dim_match_arr_filter(
     }
     Ok(false)
 }
-
 fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, SiftError> {
-    if tag(n)? != 3 {
-        return Ok(None);
+    unsafe {
+        if tag(n)? != 3 {
+            return Ok(None);
+        }
+        let op = pg(7, n, 0, 1)?;
+        let pl = &*p;
+        let o_fl = exec(5, p2u(pl.ops), 100, 0, &[])?[0];
+        if pg(6, op[1], 0, 19)?[0] as u32 != F_JSONB_EXISTS
+            || list_len(op[0])? != 2
+            || (o_fl & 4096) == 0
+        {
+            return Ok(None);
+        }
+        let (dt, doc) = strip_relabel(list_nth(op[0], 0)?)?;
+        let (kt, key) = strip_relabel(list_nth(op[0], 1)?)?;
+        if dt != 1 || kt != 2 {
+            return Ok(None);
+        }
+        let kc = pg(5, key, 0, 0)?;
+        if kc[0] != 0 || kc[1] as u32 != OID_TEXT {
+            return Ok(None);
+        }
+        let col = index_col(p, u2p(doc))?;
+        if col < 1 {
+            return Ok(None);
+        }
+        let ks = text_datum_to_string(kc[2])?;
+        let cks = cstr_to_pg(&ks)?;
+        let kl = list_make1(cat(1, p2u(cks), 3, 0, &[])?[0])?;
+        let leaf = exec(
+            5,
+            p2u(pl.ops),
+            13,
+            1,
+            &[
+                u64::from(pl.spec.relid),
+                u64::from(pl.spec.is_table),
+                col as u64,
+                kl,
+            ],
+        )?[0] as i64 as i32;
+        let d = if leaf >= 0 {
+            sift_agg_scope_find_layout_dim(p, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS)
+        } else {
+            -1
+        };
+        Ok(if d >= 0 { Some(d) } else { None })
     }
-    let op = pg(7, n, 0, 1)?;
-    // SAFETY: `p` is valid readable `CScopePlan`.
-    let pl = unsafe { &*p };
-    let o_fl = exec(5, p2u(pl.ops), 100, 0, &[])?[0];
-    if pg(6, op[1], 0, 19)?[0] as u32 != F_JSONB_EXISTS
-        || list_len(op[0])? != 2
-        || (o_fl & 4096) == 0
-    {
-        return Ok(None);
-    }
-    let (dt, doc) = strip_relabel(list_nth(op[0], 0)?)?;
-    let (kt, key) = strip_relabel(list_nth(op[0], 1)?)?;
-    if dt != 1 || kt != 2 {
-        return Ok(None);
-    }
-    let kc = pg(5, key, 0, 0)?;
-    if kc[0] != 0 || kc[1] as u32 != OID_TEXT {
-        return Ok(None);
-    }
-    let col = index_col(p, u2p(doc))?;
-    if col < 1 {
-        return Ok(None);
-    }
-    let ks = text_datum_to_string(kc[2])?;
-    let cks = cstr_to_pg(&ks)?;
-    let kl = list_make1(cat(1, p2u(cks), 3, 0, &[])?[0])?;
-    let leaf = exec(
-        5,
-        p2u(pl.ops),
-        13,
-        1,
-        &[
-            u64::from(pl.spec.relid),
-            u64::from(pl.spec.is_table),
-            col as u64,
-            kl,
-        ],
-    )?[0] as i64 as i32;
-    let d = if leaf >= 0 {
-        unsafe { sift_agg_scope_find_layout_dim(p, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS) }
-    } else {
-        -1
-    };
-    Ok(if d >= 0 { Some(d) } else { None })
 }
-
 #[derive(Debug)]
 pub struct DimPredOut {
     pub kind: u8,
@@ -403,7 +370,6 @@ pub struct DimPredOut {
     pub bit: i32,
     pub sval: *const c_char,
 }
-
 fn bool_var_dim_pred(
     p: *const CScopePlan,
     var_node: u64,
@@ -424,7 +390,6 @@ fn bool_var_dim_pred(
         sval: ptr::null(),
     }))
 }
-
 pub fn dim_extract_pred(
     p: *const CScopePlan,
     clause_raw: *const c_void,
@@ -571,9 +536,7 @@ pub fn dim_extract_pred(
     }
     Ok(None)
 }
-
 pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `p`, `dim_rels[k]`, and `spec.dim_joins[k]` are valid.
     let (root, dr, pk_att, pk_type, out_exprs, flt_exprs) = unsafe {
         let pl = &*p;
         let dr_s = &*pl.dim_rels.add(k as usize);
@@ -609,7 +572,6 @@ pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut c_void, Si
     let ch = pg(10, dr, 0, 3)?[3];
     Ok(u2p(cat(1, root, 4, 1, &[dr, ch, pt])?[0]))
 }
-
 pub fn scope_ec_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
     let opf = cat(3, u64::from(typid), 13, 1, &[0x200])?[0] as u32;
     let e0 = pg(11, ec, 0, 0)?;
@@ -620,7 +582,6 @@ pub fn scope_ec_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
         && list_member_oid(e1[0], opf)?
         && (coll == 0 || pg(6, u64::from(coll), 0, 29)?[0] != 0))
 }
-
 fn find_unique_1col_index(
     drel: u64,
     pk_att: i16,
@@ -640,22 +601,18 @@ fn find_unique_1col_index(
     }
     Ok(0)
 }
-
 pub fn scope_unique_col_oid(drel: u64, pk_att: i16, ec: u64) -> Result<u32, SiftError> {
     let ec_opfs = pg(11, ec, 0, 1)?[0];
     find_unique_1col_index(drel, pk_att, |opf| list_member_oid(ec_opfs, opf))
 }
-
 pub fn scope_unique_col(drel: u64, pk_att: i16, ec: u64) -> Result<bool, SiftError> {
     Ok(scope_unique_col_oid(drel, pk_att, ec)? != 0)
 }
-
 pub fn scope_unique_op_index(drel: u64, pk_att: i16, opno: u32) -> Result<u32, SiftError> {
     find_unique_1col_index(drel, pk_att, |opf| {
         Ok(pg(6, u64::from(opno), u64::from(opf), 23)?[0] == 3)
     })
 }
-
 pub fn add_dim_rel(
     p: *mut CScopePlan,
     drel: *mut c_void,
@@ -663,77 +620,76 @@ pub fn add_dim_rel(
     extra: *mut sift_abi::PgGroupPathExtra,
     dim_relids: *mut *mut c_void,
 ) -> Result<bool, SiftError> {
-    if drel.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    let root = p2u(pl.root);
-    let dr = p2u(drel);
-    let d0 = pg(10, dr, 0, 0)?;
-    let d3 = pg(10, dr, 0, 3)?;
-    let mut is_union_all = false;
-    if (d3[0] & 1) == 0
-        || d0[2] != 0
-        || d3[3] == 0
-        || !dim_rel_source_ok(root, dr, &mut is_union_all)?
-        || pg(6, root, dr, 37)?[0] == 0
-        || !dim_rel_budget_ok(
-            f64::from_bits(pg(10, dr, 0, 4)?[0]),
-            f64::from_bits(pg(10, p2u(pl.pairs), 0, 4)?[0]),
-            f64::from_bits(pg(10, p2u(pl.fact), 0, 4)?[0]),
-        )
-    {
-        return Ok(false);
-    }
-    for i in 0..list_len(d0[1])? {
-        let cl = pg(7, list_nth(d0[1], i)?, 0, 12)?[0];
-        if pg(6, cl, 0, 44)?[0] == 0 || pg(6, root, cl, 40)?[0] != 0 {
+    unsafe {
+        if drel.is_null() {
             return Ok(false);
         }
-    }
-    let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) =
-        (false, 0i16, 0i16, 0u32, 0u32);
-    let mut used_out = false;
-    if !dim_join_edge(
-        root,
-        p2u(pl.fact),
-        dr,
-        &mut is_left,
-        &mut pk_att,
-        &mut fk_att,
-        &mut pk_type,
-        &mut pk_index,
-        !is_union_all,
-        false,
-    )? || !check_dim_output_usage(
-        root,
-        d0[0] as u32,
-        p2u(out),
-        p2u(extra),
-        pk_att,
-        &mut used_out,
-    )? {
-        return Ok(false);
-    }
-    // SAFETY: `pl.dim_rels` has capacity for all dim rels.
-    unsafe {
-        let slot = pl.ndim_rels as usize;
-        *pl.dim_rels.add(slot) = CScopeDimRel {
-            rel: drel,
+        let pl = &mut *p;
+        let root = p2u(pl.root);
+        let dr = p2u(drel);
+        let d0 = pg(10, dr, 0, 0)?;
+        let d3 = pg(10, dr, 0, 3)?;
+        let mut is_union_all = false;
+        if (d3[0] & 1) == 0
+            || d0[2] != 0
+            || d3[3] == 0
+            || !dim_rel_source_ok(root, dr, &mut is_union_all)?
+            || pg(6, root, dr, 37)?[0] == 0
+            || !dim_rel_budget_ok(
+                f64::from_bits(pg(10, dr, 0, 4)?[0]),
+                f64::from_bits(pg(10, p2u(pl.pairs), 0, 4)?[0]),
+                f64::from_bits(pg(10, p2u(pl.fact), 0, 4)?[0]),
+            )
+        {
+            return Ok(false);
+        }
+        for i in 0..list_len(d0[1])? {
+            let cl = pg(7, list_nth(d0[1], i)?, 0, 12)?[0];
+            if pg(6, cl, 0, 44)?[0] == 0 || pg(6, root, cl, 40)?[0] != 0 {
+                return Ok(false);
+            }
+        }
+        let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) =
+            (false, 0i16, 0i16, 0u32, 0u32);
+        let mut used_out = false;
+        if !dim_join_edge(
+            root,
+            p2u(pl.fact),
+            dr,
+            &mut is_left,
+            &mut pk_att,
+            &mut fk_att,
+            &mut pk_type,
+            &mut pk_index,
+            !is_union_all,
+            false,
+        )? || !check_dim_output_usage(
+            root,
+            d0[0] as u32,
+            p2u(out),
+            p2u(extra),
             pk_att,
-            fk_att,
-            pk_type,
-            pk_index: 0,
-            left: is_left,
-            check_dup: is_union_all,
-        };
-        pl.ndim_rels += 1;
-        *dim_relids = u2p(bms_add(p2u(*dim_relids), d0[0] as i32)?);
+            &mut used_out,
+        )? {
+            return Ok(false);
+        }
+        {
+            let slot = pl.ndim_rels as usize;
+            *pl.dim_rels.add(slot) = CScopeDimRel {
+                rel: drel,
+                pk_att,
+                fk_att,
+                pk_type,
+                pk_index: 0,
+                left: is_left,
+                check_dup: is_union_all,
+            };
+            pl.ndim_rels += 1;
+            *dim_relids = u2p(bms_add(p2u(*dim_relids), d0[0] as i32)?);
+        }
+        Ok(true)
     }
-    Ok(true)
 }
-
 pub fn dim_compose_setup(
     root: *mut sift_abi::HostPlannerInfo,
     in_rel: *mut c_void,
@@ -747,7 +703,6 @@ pub fn dim_compose_setup(
     if ok {
         let v = collect_rtis(rels)?;
         let arr = pg_alloc_typed::<c_int>(v.len(), false)?;
-        // SAFETY: `arr` holds `v.len()` writable ints.
         unsafe {
             crate::guard::opt_slice_mut(arr, v.len()).copy_from_slice(&v);
             *rtis_out = arr;
@@ -756,5 +711,4 @@ pub fn dim_compose_setup(
     }
     Ok(ok)
 }
-
 pub use crate::plan::scope::dim_compose::dimension_groups::*;

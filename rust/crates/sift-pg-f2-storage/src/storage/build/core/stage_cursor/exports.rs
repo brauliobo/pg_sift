@@ -1,11 +1,4 @@
-//! C-ABI exports for `stage_cursor.rs`.
-
 use crate::storage::build::core::stage_cursor::*;
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_stage_cursor_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_cursor_open(
     p_0: *mut sift_abi::HostMemCtx,
@@ -18,7 +11,6 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_open(
     p_7: bool,
     p_8: *mut CStringInfoData,
 ) -> *mut CStageSliceCursor {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
@@ -29,7 +21,6 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_open(
         )
     }
 }
-
 pub unsafe fn sift_r3_f2_stage_cursor_open(
     merge_cx: *mut sift_abi::HostMemCtx,
     slice: *const CStageSlice,
@@ -43,7 +34,6 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
     out: *mut *mut CStageSliceCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         *out = stage_cursor_open_impl(
             merge_cx,
@@ -59,42 +49,28 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
         Ok(())
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_stage_cursor_close`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_cursor_close(p_0: *mut CStageSliceCursor) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_f2_stage_cursor_close(p_0, eb)
         })
     };
 }
-
 pub unsafe fn sift_r3_f2_stage_cursor_close(
     cur: *mut CStageSliceCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe { stage_cursor_close_impl(cur) })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
     a_ptr: *const CStageSliceCursor,
     b_ptr: *const CStageSliceCursor,
     keys_cover_order: bool,
 ) -> c_int {
-    // SAFETY: `a_ptr` and `b_ptr` are valid cursors positioned at live rows.
     unsafe {
-        let a = &*a_ptr;
-        let b = &*b_ptr;
-        let ra = a.row as usize;
-        let rb = b.row as usize;
+        let (a, b) = (&*a_ptr, &*b_ptr);
+        let (ra, rb) = (a.row as usize, b.row as usize);
         let ka = slice::from_raw_parts(a.keys.add(ra).cast::<u8>().add(16), SIFT_BOUND_BYTES - 16);
         let kb = slice::from_raw_parts(b.keys.add(rb).cast::<u8>().add(16), SIFT_BOUND_BYTES - 16);
         let c = match ka.cmp(kb) {
@@ -151,25 +127,18 @@ pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_stage_cursor_emit`.
 pub unsafe fn sift_f2_stage_cursor_emit(
     p_0: *mut CStageSliceCursor,
     p_1: *mut CRowBuf,
     p_2: *mut CSliceStageDel,
     p_3: *mut bool,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_f2_stage_cursor_emit(p_0, p_1, p_2, p_3, eb)
         })
     };
 }
-
 pub unsafe fn sift_r3_f2_stage_cursor_emit(
     cur: *mut CStageSliceCursor,
     dst_rb: *mut CRowBuf,
@@ -177,32 +146,23 @@ pub unsafe fn sift_r3_f2_stage_cursor_emit(
     has_del_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         stage_cursor_emit_impl(cur, dst_rb, del_out, has_del_out)
     })
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_stage_cursor_advance`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_cursor_advance(p_0: *mut CStageSliceCursor) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
             sift_r3_f2_stage_cursor_advance(p_0, out, eb)
         })
     }
 }
-
 pub unsafe fn sift_r3_f2_stage_cursor_advance(
     cur_ptr: *mut CStageSliceCursor,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let cur = &mut *cur_ptr;
         cur.row += 1;

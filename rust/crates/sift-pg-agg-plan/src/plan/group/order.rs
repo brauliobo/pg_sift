@@ -1,43 +1,30 @@
-//! Direct C-ABI implementation of `src/agg/gen/gen.h`
-//! (replaces the `agg/group/order.c` portion of `src/host_pg/agg_exec_vexpr_ext.c`).
-//!
-//! All group-sort orchestration, sweep eligibility, sort-key attno wiring, and
-//! EXPLAIN formatting run in Rust; irreducible PG TupleDesc/ExprState/SysCache
-//! calls go through `vector_leaf` (`SIFT_HOST_TRY`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_agg_abi::host_rt::VexprHostOp;
-
-use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, SiftErrBuf, SiftStatus};
-use sift_col_am::osa::{
-    group_order_column_spread_ok, group_order_explain_text, group_order_sort_attnos,
-    group_order_sweep_eligible,
-};
-
 use crate::c::sift_host_limit_get;
 use crate::hooks::sift_agg_sweep_lead_col;
 use crate::hooks::{
     explain_int, explain_text, explain_uint, mcxt_delete, mcxt_reset, ord_work_mem_bytes,
 };
+use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 use crate::plan::order::bsort::{
     CSiftBlockSort, sift_bsort_end, sift_bsort_spilled, sift_bsort_stats,
     sift_rs_bsort_begin_tuple, sift_rs_bsort_finish, sift_rs_bsort_put_slot,
 };
 use crate::plan::order::bsort_cursor::sift_rs_bsort_get_slot;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, SiftErrBuf, SiftStatus};
+use sift_col_am::osa::{
+    group_order_column_spread_ok, group_order_explain_text, group_order_sort_attnos,
+    group_order_sweep_eligible,
+};
 use sift_pg_agg_abi::acc_sweep::CSiftAggSweepLead;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_TOPK_ITEMS};
 use sift_pg_agg_abi::externs::{sift_apc_rank_cxt_new, vector_leaf};
 use sift_pg_agg_abi::host_rt::CTgvIo;
+use sift_pg_agg_abi::host_rt::VexprHostOp;
+pub use sift_pg_agg_exec::shared::plan::group_order::SWEEP_GROUP_BYTES;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
-
-use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
-pub use sift_pg_agg_exec::shared::plan::group_order::SWEEP_GROUP_BYTES;
-
 pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
-
-/// Opaque Rust state backing `SiftAggOrder *` (`src/agg/gen/gen.h`).
 #[derive(Debug)]
 pub struct SiftAggOrder {
     cx: *mut HostMemCtx,
@@ -54,7 +41,6 @@ pub struct SiftAggOrder {
     econtext: *mut PgExprContext,
     groups: u64,
 }
-
 unsafe fn expr_of(
     spec: &CSiftAggSpec,
     idx: usize,
@@ -66,16 +52,13 @@ unsafe fn expr_of(
     let mut io = CTgvIo::default();
     io.p[0] = spec.ord_expr;
     io.i[0] = idx as i64;
-    // SAFETY: `VexprHostOp::ListNth as u32` reads element `idx` from `spec.ord_expr`.
     let st = unsafe { vector_leaf(VexprHostOp::ListNth as u32, &mut io, eb) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
     Ok(io.p[1])
 }
-
 unsafe fn sort_begin(o: &mut SiftAggOrder, eb: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = &*o.spec;
         let nord = (spec.nord.max(0) as usize).min(SIFT_AGG_MAX_TOPK_ITEMS);
@@ -105,7 +88,6 @@ unsafe fn sort_begin(o: &mut SiftAggOrder, eb: *mut SiftErrBuf) -> SiftStatus {
         let lim = sift_host_limit_get(c"bsort_bytes".as_ptr(), (MAX_ALLOC_SIZE / 4) as i64);
         let wm = ord_work_mem_bytes() as u64;
         let budget = wm.min(lim.max(0) as u64);
-
         sift_rs_bsort_begin_tuple(
             o.cx.cast(),
             o.desc,
@@ -122,7 +104,6 @@ unsafe fn sort_begin(o: &mut SiftAggOrder, eb: *mut SiftErrBuf) -> SiftStatus {
         )
     }
 }
-
 unsafe fn sort_groups(
     o: &mut SiftAggOrder,
     slot: *mut c_void,
@@ -131,7 +112,6 @@ unsafe fn sort_groups(
     is_band: bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         st_try!(sort_begin(o, eb));
         let mut context = core::ptr::null_mut();
@@ -172,11 +152,6 @@ unsafe fn sort_groups(
         sift_rs_bsort_finish(o.sort, eb)
     }
 }
-
-/// Runs ordered group sorting (`sift_agg_order_run`).
-///
-/// # Safety
-/// All PostgreSQL pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_order_run(
     cx: *mut HostMemCtx,
@@ -187,7 +162,6 @@ pub unsafe extern "C" fn sift_agg_order_run(
     arg: *mut c_void,
 ) -> *mut SiftAggOrder {
     let mut out: *mut SiftAggOrder = ptr::null_mut();
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut order = Box::new(SiftAggOrder {
@@ -225,15 +199,9 @@ pub unsafe extern "C" fn sift_agg_order_run(
     }
     out
 }
-
-/// Fetches the next ordered group tuple into `slot` (`sift_agg_order_next`).
-///
-/// # Safety
-/// `o` and `slot` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_void) -> bool {
     let mut got = false;
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let ord = &mut *o;
@@ -300,17 +268,11 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_
     }
     got
 }
-
-/// Ends ordered group sorting and frees `SiftAggOrder` (`sift_agg_order_end`).
-///
-/// # Safety
-/// `o` must be a valid pointer returned by `sift_agg_order_run`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
     if o.is_null() {
         return;
     }
-    // SAFETY: reclaims `Box<SiftAggOrder>` and releases PG resources inside `tgv_pg_rs_call`.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let ord = Box::from_raw(o);
@@ -326,11 +288,6 @@ pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
         });
     }
 }
-
-/// Starts a zone-order sweep when eligible (`sift_agg_order_sweep`).
-///
-/// # Safety
-/// All PostgreSQL pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_order_sweep(
     spec: *const CSiftAggSpec,
@@ -341,7 +298,6 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
     desc: *mut c_void,
 ) -> *mut c_void {
     let mut out: *mut c_void = ptr::null_mut();
-    // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let sp = &*spec;
@@ -417,7 +373,6 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
     }
     out
 }
-
 unsafe fn explain_groups_inner(
     spec: *const CSiftAggSpec,
     o: *const SiftAggOrder,
@@ -425,7 +380,6 @@ unsafe fn explain_groups_inner(
     es: *mut PgExplainState,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() {
             return SiftStatus::Ok;
@@ -461,7 +415,6 @@ unsafe fn explain_groups_inner(
                     st_try!(explain_uint(es, lbl.as_ptr(), ptr::null(), val, eb));
                 }
             }
-
             for (lbl, val, is_int) in [
                 (c"Groups Sorted".as_ptr(), ord.groups, false),
                 (c"Group Sort Key Count".as_ptr(), sp.nord as u64, true),
@@ -483,7 +436,6 @@ unsafe fn explain_groups_inner(
         }
         let mut line = group_order_explain_text(ord.groups, sp.nord, ord.batches, spills);
         line.push('\0');
-
         explain_text(
             es,
             c"Group Order".as_ptr(),
@@ -492,11 +444,6 @@ unsafe fn explain_groups_inner(
         )
     }
 }
-
-/// Emits EXPLAIN ANALYZE properties for ordered groups (`sift_agg_explain_groups`).
-///
-/// # Safety
-/// `spec`, `o`, and `es` satisfy C-ABI contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_groups(
     spec: *const CSiftAggSpec,
@@ -504,7 +451,6 @@ pub unsafe extern "C" fn sift_agg_explain_groups(
     spills: u64,
     es: *mut PgExplainState,
 ) {
-    // SAFETY: `explain_groups_inner` drops all `String` locals before returning to `tgv_pg_rs_call`.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             explain_groups_inner(spec, o, spills, es, eb)

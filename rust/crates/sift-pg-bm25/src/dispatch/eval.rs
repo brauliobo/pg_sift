@@ -1,28 +1,17 @@
-//! Evaluation and write-buffer term frequencies.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::pg_leaf;
-use std::collections::HashMap;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::SiftAnalyzerConfig;
 use crate::analyze_api::sift_analyzer_create;
-use crate::dispatch::host_try_out;
-use crate::dispatch::host_try_void;
-use crate::dispatch::io::bm25_budget_check;
-use crate::dispatch::io::host_phase_visit;
-use crate::dispatch::io::pg_analyzer_cfg_from_index;
-use crate::dispatch::pg_alloc;
-use crate::dispatch::pg_mcxt_switch;
-use crate::dispatch::rs_register_drop;
+use crate::dispatch::io::{bm25_budget_check, host_phase_visit, pg_analyzer_cfg_from_index};
+use crate::dispatch::{host_try_out, host_try_void, pg_alloc, pg_mcxt_switch, rs_register_drop};
 use crate::eval_abi::{CSiftIndexState, CSiftWbufDoc, CWbufTermEnt};
 use crate::posting_tf_api::sift_post_rewind;
 use crate::seg_abi::{CItemPointerData, CSiftSegment, SIFT_MAX_TERM_BYTES};
 use crate::{SiftCur, SiftSegEntry};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg_leaf;
+use std::collections::HashMap;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct EvalMultiRange {
@@ -30,28 +19,21 @@ struct EvalMultiRange {
     off: u64,
     len: u64,
 }
-
 /* ---- Rust-native WbufTermEnt table (replaces PG HTAB in eval_mtab_*) ---- */
-
 struct RsWbufMtab {
     map: HashMap<[u8; SIFT_MAX_TERM_BYTES + 1], Box<CWbufTermEnt>>,
 }
-
 unsafe extern "C" fn drop_wbuf_mtab(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: allocated by `Box::into_raw` in `eval_mtab_inc`.
         drop(unsafe { Box::from_raw(p.cast::<RsWbufMtab>()) });
     }
 }
-
 pub(crate) unsafe fn eval_mtab_count(mtab: *mut c_void) -> c_int {
     if mtab.is_null() {
         return 0;
     }
-    // SAFETY: `mtab` is an `RsWbufMtab` owned by the query `MemoryContext`.
     unsafe { (*mtab.cast::<RsWbufMtab>()).map.len() as c_int }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_mtab_inc(
     mtab_slot: *mut *mut c_void,
@@ -89,60 +71,52 @@ pub(crate) unsafe fn eval_mtab_inc(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn eval_mtab_dump(
     mtab: *mut c_void,
     out: *mut CWbufTermEnt,
     cap: c_int,
 ) -> c_int {
-    if mtab.is_null() || cap <= 0 {
-        return 0;
-    }
-    let tab = unsafe { &*mtab.cast::<RsWbufMtab>() };
-    let mut n = 0usize;
-    let lim = cap as usize;
-    for ent in tab.map.values() {
-        if n >= lim {
-            break;
+    unsafe {
+        if mtab.is_null() || cap <= 0 {
+            return 0;
         }
-        unsafe { *out.add(n) = **ent };
-        n += 1;
+        let tab = &*mtab.cast::<RsWbufMtab>();
+        let (mut n, lim) = (0usize, cap as usize);
+        for ent in tab.map.values() {
+            if n >= lim {
+                break;
+            }
+            *out.add(n) = **ent;
+            n += 1;
+        }
+        n as c_int
     }
-    n as c_int
 }
-
 /* ---- Eval knobs, dir, state open, prefetch, list, vis, callbacks ---- */
-
 #[inline]
 pub(crate) fn eval_prefix_budget() -> u64 {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.u3
 }
-
 #[inline]
 pub(crate) fn eval_max_expansions() -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i1 as c_int
 }
-
 #[inline]
 pub(crate) fn eval_limit_query_leaves() -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i2 as c_int
 }
-
 #[inline]
 pub(crate) fn eval_limit_plan_expansions() -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i3 as c_int
 }
-
 #[inline]
 pub(crate) unsafe fn eval_count_gate(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 0).call(err) }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_dir_nsegs(dir: *const c_void) -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.i1 as c_int
 }
-
 #[inline]
 pub(crate) unsafe fn eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSegEntry {
     let base = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }
@@ -150,12 +124,10 @@ pub(crate) unsafe fn eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSe
         .cast::<SiftSegEntry>();
     unsafe { base.add(i as usize) }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_dir_bytes(dir: *const c_void) -> usize {
     unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u1 as usize
 }
-
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     #[link_name = "sift_dir_read"]
@@ -171,7 +143,6 @@ unsafe extern "C" {
     #[link_name = "sift_vis_filter_page"]
     fn embed_vis_filter_page(vis: *mut c_void, blk: u32, offmask: *mut u64) -> c_int;
 }
-
 #[inline]
 pub(crate) unsafe fn eval_dir_read(
     index: *mut HostRel,
@@ -191,7 +162,6 @@ pub(crate) unsafe fn eval_dir_read(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32) {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() };
@@ -200,7 +170,6 @@ pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32
         *b = c.f1 as f32;
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_index_k1_b(index: *mut HostRel, k1: *mut f32, b: *mut f32) {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 2, p0: index).run() };
@@ -209,12 +178,10 @@ pub(crate) unsafe fn eval_index_k1_b(index: *mut HostRel, k1: *mut f32, b: *mut 
         *b = c.f1 as f32;
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_query_leaves_err(max_leaves: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 0, i1: i64::from(max_leaves)).call(err) }
 }
-
 pub(crate) unsafe fn eval_state_open_dir_raw(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
@@ -287,7 +254,6 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn eval_sr_prefetch_multi(
     srs: *const *mut c_void,
     offs: *const u64,
@@ -295,7 +261,6 @@ pub(crate) unsafe fn eval_sr_prefetch_multi(
     n: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 {
             return SiftStatus::Ok;
@@ -327,7 +292,6 @@ pub(crate) unsafe fn eval_sr_prefetch_multi(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_cs_append(
     list_ptr: *mut *mut c_void,
@@ -341,7 +305,6 @@ pub(crate) unsafe fn eval_cs_append(
             .0
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_call_next_range(
     cb: unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool,
@@ -353,7 +316,6 @@ pub(crate) unsafe fn eval_call_next_range(
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, lo, hi)) }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_vis_sb_mask(
     vis: *mut c_void,
@@ -370,7 +332,6 @@ pub(crate) unsafe fn eval_vis_sb_mask(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_vis_filter_page(
     vis: *mut c_void,
@@ -392,7 +353,6 @@ pub(crate) unsafe fn eval_vis_filter_page(
         })
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_call_verify(
@@ -406,7 +366,6 @@ pub(crate) unsafe fn eval_call_verify(
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc)) }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_call_group_verify(
@@ -429,7 +388,6 @@ pub(crate) unsafe fn eval_call_group_verify(
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc, keys, nullmask)) }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_call_page_fn(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const u64),
@@ -440,7 +398,6 @@ pub(crate) unsafe fn eval_call_page_fn(
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, blk, offmask)) }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_call_page_step(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
@@ -452,9 +409,7 @@ pub(crate) unsafe fn eval_call_page_step(
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, blk, offmask)) }
 }
-
 /* ---- Wbuf bridge (PG calls Rust wread directly; embed returns no-op) ---- */
-
 #[inline]
 pub(crate) unsafe fn eval_wbuf_bloom_has(bloom: *const u64, nwords: c_int, hash: u32) -> bool {
     #[cfg(feature = "host-pg")]
@@ -467,7 +422,6 @@ pub(crate) unsafe fn eval_wbuf_bloom_has(bloom: *const u64, nwords: c_int, hash:
         false
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_wbuf_has_field_totals(entry: *const SiftSegEntry) -> bool {
     #[cfg(feature = "host-pg")]
@@ -480,7 +434,6 @@ pub(crate) unsafe fn eval_wbuf_has_field_totals(entry: *const SiftSegEntry) -> b
         false
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_wbuf_open(
@@ -492,24 +445,23 @@ pub(crate) unsafe fn eval_wbuf_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    #[cfg(feature = "host-pg")]
-    {
-        unsafe {
+    unsafe {
+        #[cfg(feature = "host-pg")]
+        {
             crate::guard::run_ffi(err, || {
                 crate::planner_maintenance::wread::wbuf_open_st(
                     index, entry, mcxt, filter, arg, out,
                 )
             })
         }
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (index, entry, mcxt, filter, arg, err);
-        unsafe { *out = ptr::null_mut() };
-        SiftStatus::Ok
+        #[cfg(not(feature = "host-pg"))]
+        {
+            let _ = (index, entry, mcxt, filter, arg, err);
+            *out = ptr::null_mut();
+            SiftStatus::Ok
+        }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_wbuf_next(
     r: *mut c_void,
@@ -517,22 +469,21 @@ pub(crate) unsafe fn eval_wbuf_next(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    #[cfg(feature = "host-pg")]
-    {
-        unsafe {
+    unsafe {
+        #[cfg(feature = "host-pg")]
+        {
             crate::guard::run_ffi(err, || {
                 crate::planner_maintenance::wread::wbuf_next_st(r, doc, out)
             })
         }
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (r, doc, err);
-        unsafe { *out = false };
-        SiftStatus::Ok
+        #[cfg(not(feature = "host-pg"))]
+        {
+            let _ = (r, doc, err);
+            *out = false;
+            SiftStatus::Ok
+        }
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_wbuf_finish(
@@ -545,9 +496,9 @@ pub(crate) unsafe fn eval_wbuf_finish(
     sum_dl: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    #[cfg(feature = "host-pg")]
-    {
-        unsafe {
+    unsafe {
+        #[cfg(feature = "host-pg")]
+        {
             crate::guard::run_ffi(err, || {
                 crate::planner_maintenance::wread::wbuf_finish_st(
                     r,
@@ -560,45 +511,36 @@ pub(crate) unsafe fn eval_wbuf_finish(
                 )
             })
         }
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (r, note_walked, fields, fdocs, fsum, err);
-        unsafe {
+        #[cfg(not(feature = "host-pg"))]
+        {
+            let _ = (r, note_walked, fields, fdocs, fsum, err);
             sift_pg_base::guard::write_opt(ndocs, 0);
             sift_pg_base::guard::write_opt(sum_dl, 0);
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
     }
 }
-
 /* ---- Rank & Runs wrappers ---- */
-
 #[inline]
 pub(crate) fn rank_test_mode() -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i4 as c_int
 }
-
 #[inline]
 pub(crate) fn rank_work_mem_kb() -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i4 as c_int
 }
-
 #[inline]
 pub(crate) fn rank_limit_batch_leaves() -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i5 as c_int
 }
-
 #[inline]
 pub(crate) fn rank_limit_batch_units() -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i6 as c_int
 }
-
 #[inline]
 pub(crate) fn rank_visit_phase(kind: c_int) {
     host_phase_visit(if kind == 0 { 7 } else { 8 });
 }
-
 #[inline]
 pub(crate) unsafe fn rank_budget_check(bytes: usize, err: *mut SiftErrBuf) -> SiftStatus {
     let wm = rank_work_mem_kb();
@@ -614,17 +556,14 @@ pub(crate) unsafe fn rank_budget_check(bytes: usize, err: *mut SiftErrBuf) -> Si
         })
     }
 }
-
 pub(crate) unsafe fn rank_cur_rewind_list(posting_list: *mut c_void) {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 2, p0: posting_list).run() };
     let n = c.i1.max(0) as usize;
     let elems = c.p1.cast::<*mut c_void>();
     for i in 0..n {
-        // SAFETY: `ListCell` holds a single pointer (`void *ptr_value`).
         unsafe { sift_post_rewind((*elems.add(i)).cast()) };
     }
 }
-
 pub(crate) unsafe fn rank_cur_reset_ops(ops_list: *mut c_void) {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 2, p0: ops_list).run() };
     let n = c.i1.max(0) as usize;
@@ -636,7 +575,6 @@ pub(crate) unsafe fn rank_cur_reset_ops(ops_list: *mut c_void) {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_bridge_intersect_pages(
     bsb: *const crate::eval_abi::CSiftTidBridgeSB,
@@ -649,7 +587,6 @@ pub(crate) unsafe fn rank_bridge_intersect_pages(
     }
     .b0
 }
-
 #[inline]
 pub(crate) unsafe fn rank_hitspill_begin(
     mcxt: *mut HostMemCtx,
@@ -669,7 +606,6 @@ pub(crate) unsafe fn rank_hitspill_begin(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_hitspill_put(
     s: *mut c_void,
@@ -688,7 +624,6 @@ pub(crate) unsafe fn rank_hitspill_put(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_hitspill_finish(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "host-pg")]
@@ -701,7 +636,6 @@ pub(crate) unsafe fn rank_hitspill_finish(s: *mut c_void, err: *mut SiftErrBuf) 
         SiftStatus::Ok
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_hitspill_next_pair(
     s: *mut c_void,
@@ -724,7 +658,6 @@ pub(crate) unsafe fn rank_hitspill_next_pair(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 pub(crate) unsafe fn rank_hitspill_end(s: *mut c_void) {
     #[cfg(feature = "host-pg")]
@@ -736,27 +669,22 @@ pub(crate) unsafe fn rank_hitspill_end(s: *mut c_void) {
         let _ = s;
     }
 }
-
 #[inline]
 pub(crate) fn runs_test_fanin() -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1).run() }.i5 as c_int
 }
-
 #[inline]
 pub(crate) fn runs_test_sample_bytes() -> u64 {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.u4
 }
-
 #[inline]
 pub(crate) fn runs_limit_resident(cur: usize) -> usize {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 1, u0: cur as u64).run() }.u0 as usize
 }
-
 #[inline]
 pub(crate) fn runs_visit_finish() {
     host_phase_visit(9);
 }
-
 #[inline]
 pub(crate) unsafe fn runs_test_merge_term(
     nterms: u32,
@@ -769,7 +697,6 @@ pub(crate) unsafe fn runs_test_merge_term(
             .0
     }
 }
-
 #[inline]
 pub(crate) unsafe fn runs_report_progress(
     cb: unsafe extern "C" fn(u64, u64),

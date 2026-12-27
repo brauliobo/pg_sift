@@ -1,14 +1,9 @@
-//! Format 1 index verification (`src/col/f1/verify.c` cutover).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-
 use crate::abi::bm::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_SCOPE_MAX};
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef, SiftColSchema};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
 use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
-
 /// C-ABI mirror of `RowHash` in `src/col/f1/verify.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -27,7 +22,6 @@ pub struct RowHashC {
     pub sleaf: c_int,
     pub skey: i64,
 }
-
 impl Default for RowHashC {
     fn default() -> Self {
         Self {
@@ -47,14 +41,11 @@ impl Default for RowHashC {
         }
     }
 }
-
 const _: () = assert!(size_of::<RowHashC>() == 120);
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_verify_inval: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
-
 #[inline]
 fn murmurhash64(mut data: u64) -> u64 {
     let mut h = data;
@@ -66,7 +57,6 @@ fn murmurhash64(mut data: u64) -> u64 {
     data = h;
     data
 }
-
 #[inline]
 fn hash_combine64(a: u64, b: u64) -> u64 {
     a ^ b
@@ -74,7 +64,6 @@ fn hash_combine64(a: u64, b: u64) -> u64 {
         .wrapping_add(a << 54)
         .wrapping_add(a >> 2)
 }
-
 fn hash_one_value(
     rh: &mut RowHashC,
     def: &SiftColDef,
@@ -82,7 +71,6 @@ fn hash_one_value(
     col: c_int,
     elem_idx: i64,
 ) {
-    // SAFETY: `row` is a valid `*const SiftColRowC` and `col`/`elem_idx` are in bounds.
     let v = unsafe {
         let rr = &*(row.cast::<SiftColRowC>());
         if elem_idx < 0 {
@@ -103,7 +91,6 @@ fn hash_one_value(
     } else if isnull {
         1
     } else if def.store == SIFT_COLS_STR {
-        // SAFETY: `sp` has `slen` bytes when non-null non-overflow string.
         unsafe { crate::c::sift_host_hash_bytes_ext(sp, slen as usize, 3) }
     } else if def.store == SIFT_COLS_INT {
         iv as u64
@@ -122,11 +109,6 @@ fn hash_one_value(
         rh.known &= tag != SIFT_COLTAG_UNKNOWN;
     }
 }
-
-/// Computes `RowHashC` for a decoded or heap-formed `SiftColRow`.
-///
-/// # Safety
-/// `sc_ptr`, `row`, `kept`, `out_rh` must be valid pointers.
 pub(crate) unsafe fn vfy_row_hash_impl(
     sc_ptr: *const SiftColSchema,
     row: *const c_void,
@@ -134,7 +116,6 @@ pub(crate) unsafe fn vfy_row_hash_impl(
     kept: *const bool,
     out_rh: &mut RowHashC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sc = &*sc_ptr;
         let ncols = sc.ncols as usize;
@@ -164,9 +145,6 @@ pub(crate) unsafe fn vfy_row_hash_impl(
         *out_rh = rh;
     }
 }
-
-/// Checks whether scope row `s` matches entity row `e`.
-///
 pub(crate) fn vfy_scope_same_impl(er: &RowHashC, sr: &RowHashC, so: c_int, partial: bool) -> bool {
     if !partial {
         if er.strovf {
@@ -183,18 +161,11 @@ pub(crate) fn vfy_scope_same_impl(er: &RowHashC, sr: &RowHashC, so: c_int, parti
         }
     }
 }
-
-/// Finds the unique derived scope leaf non-null for row `r` in a scope segment batch.
-/// Returns `>= 0` leaf index, `-1` if none, `-2` if multiple.
-///
-/// # Safety
-/// `sc_ptr`, `null_ptrs` must be valid pointers.
 pub(crate) unsafe fn vfy_scope_leaf_of_impl(
     sc_ptr: *const SiftColSchema,
     null_ptrs: *const *const u64,
     r: u32,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sc = &*sc_ptr;
         let ncols = sc.ncols as usize;

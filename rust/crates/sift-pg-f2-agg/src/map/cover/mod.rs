@@ -1,25 +1,10 @@
-//! Direct Rust cutover for `src/col/f2/agg/map_preagg_cover.c`
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::fold_cover`.
-
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cover_parts, sift_pg_map_inline_ok, sift_pg_map_rel_has_embedded_preagg,
 };
 pub(crate) mod combine;
 pub mod lifecycle;
-
-use crate::guard::run_ffi;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::format::{SIFT_PART_EXT_PREAGG, SIFT_ZONE_NONE};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_agg::map_preagg::fold_cover::{
-    classify_map_date_zone, map_can_try_fast_stored, map_should_skip_stored_cand,
-    select_combine_date_spans,
-};
-use sift_f2_agg::preagg_pred::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
-
 use crate::common::{err_failed, finish_out, host_alloc_in};
+use crate::guard::run_ffi;
 use crate::map::abi::{
     CMapCombineSpan, CMapLazyStored, CMapPreagg, CMapPreaggStored, CMapStoredPartCache,
 };
@@ -39,19 +24,24 @@ use combine::{
     bind_payload_cb_rs, date_classify_rs, fold_raw_span_rs, open_month_day_recs_rs,
     sift_pg_map_stored_elem_record, sift_preagg_stored_scan, stored_is_month_for_leaf_rs,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::format::{SIFT_PART_EXT_PREAGG, SIFT_ZONE_NONE};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f2_agg::map_preagg::fold_cover::{
+    classify_map_date_zone, map_can_try_fast_stored, map_should_skip_stored_cand,
+    select_combine_date_spans,
+};
+use sift_f2_agg::preagg_pred::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
-
-use sift_pg_f2_storage::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;
-
 use sift_pg_f2_storage::consts::{
     SLUG_COST_EXCEEDS, SLUG_L0_PART, SLUG_NO_MATCHING_CUBE, SLUG_NO_PREAGG,
 };
-
+use sift_pg_f2_storage::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
 #[inline]
 unsafe fn set_cost_miss(miss_reason: *mut *const c_char, miss_fixable: *mut bool) {
-    // SAFETY: caller provides valid writable out pointers.
     unsafe {
         if !miss_reason.is_null() {
             *miss_reason = SLUG_COST_EXCEEDS.as_ptr().cast::<c_char>();
@@ -59,9 +49,7 @@ unsafe fn set_cost_miss(miss_reason: *mut *const c_char, miss_fixable: *mut bool
         sift_pg_base::guard::write_opt(miss_fixable, false);
     }
 }
-
 fn has_viable_stored(m: &CMapPreagg, rej_mask: u64) -> bool {
-    // SAFETY: `m` valid.
     unsafe {
         let n = sift_pg_map_list_len(m.stored.cast());
         for idx in 0..n {
@@ -73,10 +61,8 @@ fn has_viable_stored(m: &CMapPreagg, rej_mask: u64) -> bool {
         false
     }
 }
-
 #[inline]
 unsafe fn update_no_cube_flags(mr: &mut CMapPreagg, m: *const CMapPreagg) {
-    // SAFETY: `m` valid.
     unsafe {
         if !has_viable_stored(&*(m), mr.stored_rejected_mask) {
             mr.permanent_no_cube = true;
@@ -85,7 +71,6 @@ unsafe fn update_no_cube_flags(mr: &mut CMapPreagg, m: *const CMapPreagg) {
         }
     }
 }
-
 unsafe fn stored_rec_and_budget_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -95,7 +80,6 @@ unsafe fn stored_rec_and_budget_rs(
     ce_out: &mut *mut CMapStoredPartCache,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    // SAFETY: pointers validated by caller.
     unsafe {
         let rec = sift_pg_map_stored_elem_record(st, o, err);
         *rec_out = rec;
@@ -117,11 +101,6 @@ unsafe fn stored_rec_and_budget_rs(
         if rej2 { 2 } else { 1 }
     }
 }
-
-/// Classifies non-range date-zone overlap against a month/day split.
-///
-/// # Safety
-/// `o`, `split`, and out pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn classify_date_span_rs(
     unaligned_date_span: bool,
@@ -137,20 +116,15 @@ pub(crate) unsafe fn classify_date_span_rs(
     if o.is_null() {
         return;
     }
-    // SAFETY: `o` and `split` checked non-null.
     unsafe {
-        let or = &*o;
-        let sp = &*split;
+        let (or, sp) = (&*o, &*split);
         let same_preds = unaligned_date_span
             && or.npreds == npred_u
             && span_lo >= 0
             && span_lo < or.npreds
             && span_hi >= 0
             && span_hi < or.npreds;
-        let mut has_date_zone = false;
-        let mut z_nnull = 0u32;
-        let mut gmin = 0i64;
-        let mut gmax = 0i64;
+        let (mut has_date_zone, mut z_nnull, mut gmin, mut gmax) = (false, 0u32, 0i64, 0i64);
         if same_preds && !or.zones.is_null() {
             let zp = *or.zones.add(span_lo as usize);
             let exc = !or.exceptions.is_null() && *or.exceptions.add(span_lo as usize);
@@ -189,11 +163,6 @@ pub(crate) unsafe fn classify_date_span_rs(
         *try_combine_out = dec.try_combine;
     }
 }
-
-/// Rust implementation of `map_try_combine_month_day`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn try_combine_month_day_rs(
     m: *mut CMapPreagg,
@@ -209,7 +178,6 @@ pub(crate) unsafe fn try_combine_month_day_rs(
     if m.is_null() || o.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let mr = &mut *m;
         let or = &*o;
@@ -291,7 +259,6 @@ pub(crate) unsafe fn try_combine_month_day_rs(
         (*preds.add(lo_idx as usize)).vals = ptr::addr_of!(tmp_lo);
         (*preds.add(hi_idx as usize)).op = SIFT_COL_CMP_LE;
         (*preds.add(hi_idx as usize)).vals = ptr::addr_of!(tmp_hi);
-
         sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
         sub_o.rows_pass = false;
         if same_preds && !or.decided.is_null() {
@@ -392,7 +359,6 @@ pub(crate) unsafe fn try_combine_month_day_rs(
         true
     }
 }
-
 unsafe fn bind_granule_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -403,7 +369,6 @@ unsafe fn bind_granule_rs(
     if m.is_null() || o.is_null() {
         return false;
     }
-    // SAFETY: `m` and `o` checked non-null.
     unsafe {
         let mr = &mut *m;
         let or = &*o;
@@ -437,9 +402,7 @@ unsafe fn bind_granule_rs(
         };
         if or.phys.is_null() && !mr.stored.is_null() {
             let mut span_leaf: c_int = -1;
-            let mut skip_month = false;
-            let mut prefer_month = false;
-            let mut combined = false;
+            let (mut skip_month, mut prefer_month, mut combined) = (false, false, false);
             date_classify_rs(
                 m,
                 o,
@@ -490,8 +453,7 @@ unsafe fn bind_granule_rs(
             };
             let fast_idx = if fast_tried { mr.pb.stored_idx } else { -1 };
             if fast_tried {
-                let mut rec = ptr::null();
-                let mut ce = ptr::null_mut();
+                let (mut rec, mut ce) = (ptr::null(), ptr::null_mut());
                 let brc =
                     stored_rec_and_budget_rs(m, o, fast_stored, fast_idx, &mut rec, &mut ce, err);
                 return_on_error!(err, false);
@@ -539,8 +501,7 @@ unsafe fn bind_granule_rs(
                         set_cost_miss(miss_reason, miss_fixable);
                         continue;
                     }
-                    let mut rec = ptr::null();
-                    let mut ce = ptr::null_mut();
+                    let (mut rec, mut ce) = (ptr::null(), ptr::null_mut());
                     let brc = stored_rec_and_budget_rs(
                         m,
                         o,
@@ -623,11 +584,6 @@ unsafe fn bind_granule_rs(
         false
     }
 }
-
-/// Rust entrypoint for `sift_agg_map_preagg_try_granule`.
-///
-/// # Safety
-/// `m`, `o`, `out`, and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
     m: *mut CMapPreagg,
@@ -635,111 +591,105 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ok = false;
-    let _f = || {
-        if m.is_null() || o.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `m` and `o` checked non-null.
-        unsafe {
-            let mr = &mut *m;
-            let or = &*o;
-            let grp = (*(*mr.u).pipe).group;
-            if grp.is_null() || !sift_agg_group_takes_cells(grp.cast()) {
+    unsafe {
+        let mut ok = false;
+        let _f = || {
+            if m.is_null() || o.is_null() {
                 return Ok(());
             }
-            let part_gen = (*or.desc).part_gen;
-            if mr.permanent_no_cube
-                || (mr.bound && mr.part_gen == part_gen && mr.part_no_cube && !or.gd.is_null())
             {
-                crate::preagg::core::sift_preagg_note_miss(
-                    mr.misses.as_mut_ptr().cast(),
-                    or.rel.cast(),
-                    SLUG_NO_MATCHING_CUBE.as_ptr().cast::<c_char>(),
-                    true,
-                );
-                return Ok(());
-            }
-            let nlazy = sift_pg_map_list_len(mr.lazy_stored.cast());
-            let mut has_lazy = false;
-            for i in 0..nlazy {
-                let cand =
-                    &*sift_pg_map_list_nth(mr.lazy_stored.cast(), i).cast::<CMapLazyStored>();
-                if !cand.opened && cand.rej_part_gen != part_gen {
-                    has_lazy = true;
-                    break;
+                let mr = &mut *m;
+                let or = &*o;
+                let grp = (*(*mr.u).pipe).group;
+                if grp.is_null() || !sift_agg_group_takes_cells(grp.cast()) {
+                    return Ok(());
                 }
-            }
-            let ext_flags = (*or.desc).ext_flags;
-            let gflags = if !or.gd.is_null() { (*or.gd).flags } else { 0 };
-            if mr.stored.is_null()
-                && !has_lazy
-                && ((ext_flags & SIFT_PART_EXT_PREAGG) == 0
-                    || or.gd.is_null()
-                    || (gflags & SIFT_GDESC_HAS_PREAGG) == 0)
-            {
-                if !(*mr.spec).derived_list_veto.is_null()
-                    && sift_pg_map_veto_has_cost_exceeds((*mr.spec).derived_list_veto)
+                let part_gen = (*or.desc).part_gen;
+                if mr.permanent_no_cube
+                    || (mr.bound && mr.part_gen == part_gen && mr.part_no_cube && !or.gd.is_null())
                 {
-                    let cov = &mut (*(*mr.u).stats).coverage;
-                    if cov.reason[0] == 0 {
-                        let src = b"cube_cost_exceeds_raw";
-                        let n = src.len().min(cov.reason.len() - 1);
-                        for (i, &b) in src[..n].iter().enumerate() {
-                            cov.reason[i] = b as c_char;
-                        }
-                        cov.reason[n] = 0;
+                    crate::preagg::core::sift_preagg_note_miss(
+                        mr.misses.as_mut_ptr().cast(),
+                        or.rel.cast(),
+                        SLUG_NO_MATCHING_CUBE.as_ptr().cast::<c_char>(),
+                        true,
+                    );
+                    return Ok(());
+                }
+                let nlazy = sift_pg_map_list_len(mr.lazy_stored.cast());
+                let mut has_lazy = false;
+                for i in 0..nlazy {
+                    let cand =
+                        &*sift_pg_map_list_nth(mr.lazy_stored.cast(), i).cast::<CMapLazyStored>();
+                    if !cand.opened && cand.rej_part_gen != part_gen {
+                        has_lazy = true;
+                        break;
                     }
                 }
-                let slug = if (*or.desc).level == 0 {
-                    SLUG_L0_PART
+                let ext_flags = (*or.desc).ext_flags;
+                let gflags = if !or.gd.is_null() { (*or.gd).flags } else { 0 };
+                if mr.stored.is_null()
+                    && !has_lazy
+                    && ((ext_flags & SIFT_PART_EXT_PREAGG) == 0
+                        || or.gd.is_null()
+                        || (gflags & SIFT_GDESC_HAS_PREAGG) == 0)
+                {
+                    if !(*mr.spec).derived_list_veto.is_null()
+                        && sift_pg_map_veto_has_cost_exceeds((*mr.spec).derived_list_veto)
+                    {
+                        let cov = &mut (*(*mr.u).stats).coverage;
+                        if cov.reason[0] == 0 {
+                            let src = b"cube_cost_exceeds_raw";
+                            let n = src.len().min(cov.reason.len() - 1);
+                            for (i, &b) in src[..n].iter().enumerate() {
+                                cov.reason[i] = b as c_char;
+                            }
+                            cov.reason[n] = 0;
+                        }
+                    }
+                    let slug = if (*or.desc).level == 0 {
+                        SLUG_L0_PART
+                    } else {
+                        SLUG_NO_PREAGG
+                    };
+                    crate::preagg::core::sift_preagg_note_miss(
+                        mr.misses.as_mut_ptr().cast(),
+                        or.rel.cast(),
+                        slug.as_ptr().cast::<c_char>(),
+                        true,
+                    );
+                    return Ok(());
+                }
+                let (mut miss_reason, mut miss_fixable) = (ptr::null(), true);
+                if !mr.bound
+                    || mr.part_gen != part_gen
+                    || !mr.stored.is_null()
+                    || has_lazy
+                    || or.gd.is_null()
+                {
+                    ok = bind_granule_rs(m, o, &mut miss_reason, &mut miss_fixable, err);
                 } else {
-                    SLUG_NO_PREAGG
-                };
-                crate::preagg::core::sift_preagg_note_miss(
-                    mr.misses.as_mut_ptr().cast(),
-                    or.rel.cast(),
-                    slug.as_ptr().cast::<c_char>(),
-                    true,
-                );
-                return Ok(());
+                    mr.preds_checked = false;
+                    let _ = map_try_bound_rs(
+                        m,
+                        o,
+                        ptr::null_mut(),
+                        &mut miss_reason,
+                        &mut miss_fixable,
+                        &mut ok,
+                        err,
+                    );
+                }
+                if !err_failed(err) && !ok {
+                    map_note_miss_rs(m, o, miss_reason, miss_fixable);
+                }
             }
-            let mut miss_reason = ptr::null();
-            let mut miss_fixable = true;
-            if !mr.bound
-                || mr.part_gen != part_gen
-                || !mr.stored.is_null()
-                || has_lazy
-                || or.gd.is_null()
-            {
-                ok = bind_granule_rs(m, o, &mut miss_reason, &mut miss_fixable, err);
-            } else {
-                mr.preds_checked = false;
-                let _ = map_try_bound_rs(
-                    m,
-                    o,
-                    ptr::null_mut(),
-                    &mut miss_reason,
-                    &mut miss_fixable,
-                    &mut ok,
-                    err,
-                );
-            }
-            if !err_failed(err) && !ok {
-                map_note_miss_rs(m, o, miss_reason, miss_fixable);
-            }
-        }
-        Ok(())
-    };
-    let _ = unsafe { run_ffi(err, _f) };
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, ok) }
+            Ok(())
+        };
+        let _ = run_ffi(err, _f);
+        finish_out(out, err, ok)
+    }
 }
-
-/// Rust entrypoint for `sift_agg_map_preagg_cover`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_map_preagg_cover(
     m: *mut CMapPreagg,
     snap: *mut sift_abi::HostSnap,
@@ -748,38 +698,38 @@ pub unsafe fn sift_rs_map_preagg_cover(
     ret_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut out = ptr::null();
-    let _ = {
-        let _f = || {
-            if m.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `m` checked non-null.
-            unsafe {
-                let mr = &*m;
-                if mr.stored.is_null() || !sift_agg_group_takes_cells((*(*mr.u).pipe).group.cast())
-                {
+    unsafe {
+        let mut out = ptr::null();
+        let _ = {
+            let _f = || {
+                if m.is_null() {
                     return Ok(());
                 }
-                let u = &*mr.u;
-                out = sift_pg_map_cover_parts(
-                    u.vet_heap.cast(),
-                    u.host,
-                    snap,
-                    u.ps.router,
-                    mr.stored,
-                    skip,
-                    nskip,
-                    m,
-                    err,
-                );
-            }
-            Ok(())
+                {
+                    let mr = &*m;
+                    if mr.stored.is_null()
+                        || !sift_agg_group_takes_cells((*(*mr.u).pipe).group.cast())
+                    {
+                        return Ok(());
+                    }
+                    let u = &*mr.u;
+                    out = sift_pg_map_cover_parts(
+                        u.vet_heap.cast(),
+                        u.host,
+                        snap,
+                        u.ps.router,
+                        mr.stored,
+                        skip,
+                        nskip,
+                        m,
+                        err,
+                    );
+                }
+                Ok(())
+            };
+            run_ffi(err, _f)
         };
-        unsafe { run_ffi(err, _f) }
-    };
-    // SAFETY: caller provides a valid writable `ret_out` pointer (or null).
-    unsafe { finish_out(ret_out, err, out) }
+        finish_out(ret_out, err, out)
+    }
 }
-
 pub use sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;

@@ -1,17 +1,7 @@
-//! Rust preaggregate arm orchestration for Sift Two-Level Aggregate,
-//! split from `two_exec_api.rs`.
-
-use crate::abi::pg_leaves::list_len;
-use crate::abi::pg_leaves::list_nth_i32;
-use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg::TwoHostOp;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{PgBitmapset, PgCustomScanState, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
-
+use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_ptr};
 use crate::c::sift_host_alloc;
 use crate::shared::pg::CTgvIo;
+use crate::shared::pg::TwoHostOp;
 use crate::two::abi::{
     CTwoStateTail, SIFT_AGG_MAX_KEYS, TWO_DIM_SPINE_LEFT, pg_bms_add_member, pg_bms_del_member,
     pg_bms_free, pg_bms_is_member, pg_bms_next_member, pg_bms_num_members, pg_expr_type_info,
@@ -31,7 +21,9 @@ use crate::two::plan_exports::{
     CTwoArmRunDecision, sift_rs_two_build_arm_order, sift_rs_two_key_in_all_sets,
     sift_rs_two_preagg_arm_state_ok, sift_rs_two_preagg_dims_ok, sift_rs_two_select_arm_mode,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{PgBitmapset, PgCustomScanState, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
 unsafe fn preagg_arm_plan(
     st_ptr: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
@@ -98,13 +90,11 @@ unsafe fn preagg_arm_plan(
     *ist_out = custom_scan;
     Ok(true)
 }
-
 unsafe fn two_spine_unique_for_outer(
     st: &CTwoStateTail,
     hash: *mut CTwoHash,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sift_two_hash_unique_keys(hash) {
             return Ok(true);
@@ -147,7 +137,6 @@ unsafe fn two_spine_unique_for_outer(
         res
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn run_preagg_arm(
     st_ptr: *mut PgCustomScanState,
@@ -179,14 +168,12 @@ unsafe fn run_preagg_arm(
     }?;
     Ok(completed)
 }
-
 pub unsafe fn two_run_preagg(
     st_ptr: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
     fold_out: &mut *mut TwoFold,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let narms = list_len(st.arms);
@@ -362,13 +349,11 @@ pub unsafe fn two_run_preagg(
         let mut rem_arms: *mut c_void = ptr::null_mut();
         let mut rem_ids: *mut PgList = ptr::null_mut();
         let mut bailed = false;
-
         let mut cio = CTgvIo::default().integers(&[0]).ptrs((st_ptr,));
         two_call(TwoHostOp::StateCss as u32, &mut cio, eb)?;
         let [_, custom_plans, descriptor, ..] = cio.p;
         let custom_ps = custom_plans;
         let scan_desc = descriptor;
-
         let run_res = (|| -> Result<(), SiftStatus> {
             if st.ndims == 1 {
                 let new_hash = super::abi::output(|out| {
@@ -478,7 +463,6 @@ pub unsafe fn two_run_preagg(
                     let mut run_preagg =
                         pg_bms_is_member(a, eligible) && !pg_bms_is_member(a, shared_bailed);
                     let mut dec = CTwoArmRunDecision::default();
-
                     sift_rs_two_select_arm_mode(
                         multi,
                         pg_bms_is_member(a, st.disjoint_arms),
@@ -491,7 +475,6 @@ pub unsafe fn two_run_preagg(
                         run_preagg,
                         &mut dec,
                     );
-
                     if run_preagg && dec.defer && data_bailed && !rem_arms.is_null() {
                         let arm = list_nth_ptr(st.arms, a);
                         let can_add = super::ops_exec::stream_can_add(
@@ -532,7 +515,6 @@ pub unsafe fn two_run_preagg(
                                 .ptrs((plan_at(a),))
                                 .flags(&[dec.bail_no_cube]);
                             two_call(TwoHostOp::Extplan as u32, &mut bnc, eb_in)?;
-
                             run_preagg_arm(
                                 st_ptr,
                                 estate,
@@ -621,7 +603,6 @@ pub unsafe fn two_run_preagg(
                                 fold = ptr::null_mut();
                             }
                             st.group = ptr::null_mut();
-
                             super::ops::free_group(active_grp)
                                 .map_err(|e| crate::guard::write_error(eb, &e))?;
                         }
@@ -669,7 +650,6 @@ pub unsafe fn two_run_preagg(
                         let nrem = list_len(rem_arms.cast());
                         for ri in 0..nrem {
                             let pend = list_nth_ptr(rem_arms.cast(), ri);
-
                             super::abi::check(super::fold::sift_rs_two_fold_arm(
                                 fold,
                                 pend,
@@ -681,7 +661,6 @@ pub unsafe fn two_run_preagg(
                         pg_list_free(rem_ids);
                         rem_arms = ptr::null_mut();
                         rem_ids = ptr::null_mut();
-
                         super::abi::check(super::fold::sift_rs_two_fold_arm(
                             fold,
                             arm,
@@ -717,7 +696,6 @@ pub unsafe fn two_run_preagg(
                         }
                         for ri in 0..nrem {
                             let arm = list_nth_ptr(rem_arms.cast(), ri);
-
                             super::abi::check(super::fold::sift_rs_two_fold_arm(
                                 fold,
                                 arm,
@@ -734,7 +712,6 @@ pub unsafe fn two_run_preagg(
             }
             Ok(())
         })();
-
         if !active_grp.is_null() && active_grp != st.group {
             let _ = super::ops::free_group(active_grp)
                 .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e));

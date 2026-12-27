@@ -1,7 +1,5 @@
 use super::*;
-
 unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.loaded {
             return Ok(true);
@@ -42,11 +40,6 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_scope_topk_read_blocks`.
-///
-/// # Safety
-/// `arg` must be a valid `TopKBlocks`; `dst` must be writable for `len` bytes.
 pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
     arg: *mut TopKBlocks,
     off: u64,
@@ -54,7 +47,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = &mut *(arg);
         if !b.loaded {
@@ -70,8 +62,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
                 Err(st) => return st,
             }
         }
-        let mut lo = 0u32;
-        let mut hi = b.count;
+        let (mut lo, mut hi) = (0u32, b.count);
         while lo + 1 < hi {
             let mid = lo + (hi - lo) / 2;
             if (*b.fences.add(mid as usize)).raw_off <= off {
@@ -113,7 +104,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
         SiftStatus::Ok
     }
 }
-
 pub(super) struct MetaTopkGet {
     pub(super) topk: SiftScopeSectionC,
     pub(super) raw: *mut c_char,
@@ -121,7 +111,6 @@ pub(super) struct MetaTopkGet {
     pub(super) nkeys: u32,
     pub(super) ntr: u32,
 }
-
 pub(super) unsafe fn meta_topk_get(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaTopkGet {
     let mut info = MetaTopkGet {
         topk: crate::f2::cube::empty_section(),
@@ -130,7 +119,6 @@ pub(super) unsafe fn meta_topk_get(m: *const crate::cube::abi::SiftScopeMetaC) -
         nkeys: 0,
         ntr: 0,
     };
-    // SAFETY: queries `m->topk` fields.
     unsafe {
         sift_f2a_meta_topk_get(
             m,
@@ -143,18 +131,12 @@ pub(super) unsafe fn meta_topk_get(m: *const crate::cube::abi::SiftScopeMetaC) -
     }
     info
 }
-
-/// FFI entrypoint for `sift_scope_topk_open_blocks`.
-///
-/// # Safety
-/// `m` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
     m: *mut crate::cube::abi::SiftScopeMetaC,
     wide: bool,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let MetaTopkGet {
             mut topk,
@@ -176,10 +158,8 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
                 return SiftStatus::Ok;
             }
             topk.len = (*b.fences.add(b.count as usize)).raw_off;
-
             sift_f2a_meta_topk_set(m, &topk, b.cx, b.disk.len, false);
             *ok_out = true;
-
             return SiftStatus::Ok;
         }
         let n = nkeys.div_ceil(SIFT_SCOPE_KEY_BLOCK);
@@ -247,18 +227,12 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_topk_can_append`.
-///
-/// # Safety
-/// `old` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_can_append(
     old: *const crate::cube::abi::SiftScopeMetaC,
     add_len: u64,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let MetaTopkGet {
             topk,
@@ -298,14 +272,12 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
         SiftStatus::Ok
     }
 }
-
 unsafe fn topk_copy_all(
     sec: *const SiftScopeSectionC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*sec;
         if sr.len == 0 {
@@ -356,11 +328,6 @@ unsafe fn topk_copy_all(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_topk_append_blocks`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
     old: *const crate::cube::abi::SiftScopeMetaC,
     pat_topk: *const SiftScopeSectionC,
@@ -369,14 +336,12 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
     delta_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let MetaTopkGet { topk: old_topk, .. } = meta_topk_get(old);
         let read_fn = sift_f2a_topk_read_blocks_fn();
         if old_topk.read != read_fn {
             *delta_out = old_topk.len;
             *flags_out = 0;
-
             if old_topk.len > 0 {
                 crate::try_status!(sift_f2a_scope_stream_range(
                     out,
@@ -391,8 +356,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
         let (b, pat) = (&mut *(old_topk.arg.cast::<TopKBlocks>()), &*pat_topk);
         let n = b.count;
         let (la, lz) = (*b.fences.add((n - 1) as usize), *b.fences.add(n as usize));
-        let last_raw = lz.raw_off - la.raw_off;
-        let last_stored = lz.stored_off - la.stored_off;
+        let (last_raw, last_stored) = (lz.raw_off - la.raw_off, lz.stored_off - la.stored_off);
         let new_raw = last_raw + pat.len;
         *delta_out = lz.raw_off;
         if pat.len == 0 {
@@ -464,14 +428,12 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
         st
     }
 }
-
 pub(super) unsafe fn write_topk_fences_dir(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     fences: &[SiftScopeTopKBlock64C],
     flags_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let end_f = fences.last().copied().unwrap_or_default();
         let (st, flag) =

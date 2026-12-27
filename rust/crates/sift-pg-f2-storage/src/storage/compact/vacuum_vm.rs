@@ -1,15 +1,9 @@
-//! Live C-ABI cutover replacing the pure dirty-set bitset engine in
-//! `src/col/f2/vacuum/vm.c`, backed by `sift-f2-compact::vm`.
-
+use crate::c::sift_host_free;
+use crate::f2::storage::common::pg_alloc_cur;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_f2_compact::vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
-
-use crate::c::sift_host_free;
-use crate::f2::storage::common::pg_alloc_cur;
-
 /// C-ABI mirror of `SiftVmDirtySet` in `src/col/granule/filter.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -21,32 +15,26 @@ pub struct CVmDirtySet {
     pub all_dirty: bool,
     pub _pad1: [u8; 7],
 }
-
 const _: () = assert!(size_of::<CVmDirtySet>() == 32);
-
 #[inline]
 const fn vm_words(n: u64) -> usize {
     (n.saturating_add(63) / 64) as usize
 }
-
 #[inline]
 const fn range_mask(lo: u32, hi: u32) -> u64 {
     (u64::MAX << (lo % 64)) & (u64::MAX >> (63 - (hi % 64)))
 }
-
 #[inline]
 fn add_bits(ds: &mut CVmDirtySet, w: u32, bits: u64) {
     if bits == 0 {
         return;
     }
     let wu = w as usize;
-    // SAFETY: `w` is within `blocks` and `w / 64` within `nonempty` per `ds` initialization.
     unsafe {
         *ds.blocks.add(wu) |= bits;
         *ds.nonempty.add(wu / 64) |= 1u64 << (wu % 64);
     }
 }
-
 #[inline]
 fn next_nonempty(ds: &CVmDirtySet, first: u32, last: u32) -> u32 {
     if first > last {
@@ -55,7 +43,6 @@ fn next_nonempty(ds: &CVmDirtySet, first: u32, last: u32) -> u32 {
     for w in (first / 64)..=(last / 64) {
         let lo = first.max(w * 64);
         let hi = last.min(w * 64 + 63);
-        // SAFETY: `w` lies within `nonempty` allocated for `nheap_blocks`.
         let bits = unsafe { *ds.nonempty.add(w as usize) } & range_mask(lo, hi);
         if bits != 0 {
             return w * 64 + bits.trailing_zeros();
@@ -63,14 +50,11 @@ fn next_nonempty(ds: &CVmDirtySet, first: u32, last: u32) -> u32 {
     }
     last.saturating_add(1)
 }
-
 #[inline]
 fn dirty_in_word(ds: &CVmDirtySet, w: u32, lo: u32, hi: u32) -> u64 {
-    // SAFETY: `w` lies within `blocks` allocated for `nheap_blocks`.
     let word = unsafe { *ds.blocks.add(w as usize) };
     word & range_mask(lo.max(w * 64), hi.min(w * 64 + 63))
 }
-
 fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
     {
         if ds.all_dirty || hi >= ds.nheap_blocks {
@@ -98,13 +82,7 @@ fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
         false
     }
 }
-
-/// Initializes a `SiftVmDirtySet` (`sift_vm_dirty_init`).
-///
-/// # Safety
-/// `ds` must point to writable `CVmDirtySet` storage.
 pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let init = |err| {
             let _f = || {
@@ -112,7 +90,6 @@ pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
                 let ne_words = vm_words(nwords as u64);
                 let blocks = pg_alloc_cur(nwords * size_of::<u64>(), true)?.cast::<u64>();
                 let nonempty = pg_alloc_cur(ne_words * size_of::<u64>(), true)?.cast::<u64>();
-
                 ds.write(CVmDirtySet {
                     nheap_blocks,
                     _pad0: 0,
@@ -121,7 +98,6 @@ pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
                     all_dirty: false,
                     _pad1: [0; 7],
                 });
-
                 Ok(())
             };
             crate::guard::run_ffi(err, _f)
@@ -129,13 +105,7 @@ pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
         crate::storage::common::pg_rs_call(ptr::null_mut(), init);
     }
 }
-
-/// Marks every block in `[from_blk, ds.nheap_blocks)` as dirty when VM pages are absent.
-///
-/// # Safety
-/// `ds` must be initialized by `sift_vm_dirty_init`.
 pub(crate) unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32) {
-    // SAFETY: `ds` is valid per caller contract.
     let d = unsafe { &mut *ds };
     let total_words = vm_words(u64::from(d.nheap_blocks)) as u32;
     let first_w = from_blk / 64;
@@ -144,11 +114,6 @@ pub(crate) unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32
         add_bits(d, w, u64::MAX << shift);
     }
 }
-
-/// Scans `nwords` 64-bit visibility-map words starting at `base`.
-///
-/// # Safety
-/// `ds` must be initialized; `words` must hold `nwords` readable `u64`s.
 pub unsafe fn sift_vm_dirty_scan_words(
     ds: *mut CVmDirtySet,
     base: u32,
@@ -158,7 +123,6 @@ pub unsafe fn sift_vm_dirty_scan_words(
     if nwords <= 0 || words.is_null() {
         return;
     }
-    // SAFETY: `ds` is valid and `words` holds `nwords` entries.
     let (d, ws) = unsafe { (&mut *ds, slice::from_raw_parts(words, nwords as usize)) };
     for (w, &word) in ws.iter().enumerate() {
         let b = u64::from(base) + (w as u64) * u64::from(SIFT_VM_BLOCKS_PER_WORD);
@@ -174,14 +138,8 @@ pub unsafe fn sift_vm_dirty_scan_words(
         add_bits(d, (b / 64) as u32, clear << (b % 64));
     }
 }
-
-/// Frees the bitset buffers of `ds` and zeroes it.
-///
-/// # Safety
-/// `ds` must point to a valid `CVmDirtySet`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_free(ds: *mut CVmDirtySet) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &mut *ds;
         if !d.all_dirty {
@@ -202,11 +160,6 @@ pub unsafe extern "C" fn sift_vm_dirty_free(ds: *mut CVmDirtySet) {
         };
     }
 }
-
-/// Collects dirty heap blocks in `[lo, hi]` into `out[..max]`, or returns `-1` on overflow/all_dirty.
-///
-/// # Safety
-/// `ds` must be valid; `out` must hold `max` writable `u32` elements when `max > 0`.
 pub(crate) unsafe fn sift_vm_dirty_collect(
     ds: *const CVmDirtySet,
     lo: u32,
@@ -214,7 +167,6 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
     out: *mut u32,
     max: c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &*ds;
         if d.all_dirty || hi >= d.nheap_blocks {
@@ -238,27 +190,15 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
         n
     }
 }
-
-/// Returns true if any block in `[lo, hi]` is dirty.
-///
-/// # Safety
-/// `ds` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vm_dirty_overlaps(ds: *const CVmDirtySet, lo: u32, hi: u32) -> bool {
-    // SAFETY: `ds` is valid per caller contract.
     unsafe { overlaps_impl(&*ds, lo, hi, u64::MAX) }
 }
-
-/// Returns true if any dirty block in `[lo, hi]` matches `bloom`.
-///
-/// # Safety
-/// `ds` must be valid.
 pub(crate) unsafe fn sift_vm_dirty_overlaps_bloom(
     ds: *const CVmDirtySet,
     lo: u32,
     hi: u32,
     bloom: u64,
 ) -> bool {
-    // SAFETY: `ds` is valid per caller contract.
     unsafe { overlaps_impl(&*ds, lo, hi, bloom) }
 }

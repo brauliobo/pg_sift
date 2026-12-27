@@ -1,5 +1,3 @@
-//! Shared BM25 bitmap/posting C-ABI mirrors, constants, and callback helpers.
-
 /// C-ABI mirror of `SiftTermInfo` in `src/bm25/dict/dict.h` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -18,7 +16,6 @@ pub struct SiftTermInfo {
     pub max_bound: u8,
     pub slot: i32,
 }
-
 /// C-ABI mirror of `SiftSegEntry` in `src/core/f1/page.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -36,7 +33,6 @@ pub struct SiftSegEntry {
     pub sum_dl: u64,
     pub bytes: u64,
 }
-
 /// C-ABI mirror of `SiftBm25` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -47,51 +43,29 @@ pub struct SiftBm25 {
     pub c0: f32,
     pub c1: f32,
 }
-
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_codec::kernels::bits_of;
-
-use sift_pg_core::bm25::simd::SiftGrp;
-use sift_pg_core::bm25::simd::SiftKernels;
-
-/// `SIFT_LIST_BLOCK` (256) matching `src/bm25/query/query.h`.
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_LIST_BLOCK;
-/// `SIFT_LIST_SLICE` (16) matching `src/bm25/query/query.h`.
+use sift_pg_core::bm25::simd::{SiftGrp, SiftKernels};
 pub const SIFT_LIST_SLICE: u32 = 16;
-/// `SIFT_GROUP_SHIFT` (8) matching `src/bm25/query/query.h`.
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_GROUP_SHIFT;
-/// `SIFT_GROUP_PAGES` (256) matching `src/bm25/query/query.h`.
 pub use sift_pg_core::bm25::simd::SIFT_GROUP_PAGES;
-/// `SIFT_LIST_OB_MAX` (9) matching `src/bm25/query/query.h`.
 pub const SIFT_LIST_OB_MAX: u32 = 9;
-/// `SIFT_MAX_W` (64) matching `src/bm25/query/query.h`.
 pub const SIFT_MAX_W: u32 = 64;
-/// `SIFT_GRP_BYTES` (256 * 64 = 16384) matching `src/bm25/query/query.h`.
 pub const SIFT_GRP_BYTES: usize = (SIFT_GROUP_PAGES as usize) * (SIFT_MAX_W as usize);
-/// `SIFT_OR_HEAP_MIN` (8) matching `src/bm25/query/query.h`.
 pub const SIFT_OR_HEAP_MIN: c_int = 8;
-
-/// Blob kinds matching `src/bm25/query/query.h`.
 pub const SIFT_LIST: c_int = 1;
 pub const SIFT_GROUPED: c_int = 2;
-
-/// Blob flags matching `src/bm25/query/query.h`.
 pub const SIFT_F_TF: u8 = 1;
 pub const SIFT_F_POFF64: u8 = 2;
-
-/// Container types matching `src/bm25/query/query.h`.
 pub const SIFT_CT_AUTO: c_int = 0;
 pub const SIFT_CT_ARRAY: c_int = 2;
 pub const SIFT_CT_PACKED: c_int = 3;
-
-/// `PACKED_TYPE` marker matching `src/bm25/bitmap/int.h`.
 pub const PACKED_TYPE: u32 = 0xE0;
-/// `packed_w[]` matching `src/bm25/bitmap/int.h`.
 pub const PACKED_W: [u8; 11] = [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64];
-
 /// C-ABI mirror of `sift_enc_opts` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -102,7 +76,6 @@ pub struct SiftEncOpts {
     pub tf: c_int,
     pub poff64: c_int,
 }
-
 /// C-ABI mirror of `ef_blk` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -115,7 +88,6 @@ pub struct EfBlk {
     pub highs: *const u8,
     pub end: *const u8,
 }
-
 /// C-ABI mirror of `sift_cur.gr` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -134,7 +106,6 @@ pub struct SiftCurGr {
     pub poff_is_64: u8,
     pub locate: Option<unsafe extern "C" fn(*mut SiftCur, u32, u32) -> u32>,
 }
-
 /// C-ABI mirror of `sift_cur.ls` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -157,7 +128,6 @@ pub struct SiftCurLs {
     pub cpos: u64,
     pub blk: [u64; SIFT_LIST_BLOCK],
 }
-
 /// C-ABI mirror of `sift_cur.op` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -169,8 +139,6 @@ pub struct SiftCurOp {
     pub heapified: u8,
     pub est: u64,
 }
-
-/// Union payload of `sift_cur`.
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union SiftCurPayload {
@@ -178,13 +146,11 @@ pub union SiftCurPayload {
     pub ls: SiftCurLs,
     pub op: SiftCurOp,
 }
-
 impl core::fmt::Debug for SiftCurPayload {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("SiftCurPayload { .. }")
     }
 }
-
 /// C-ABI mirror of `struct sift_cur` in `src/bm25/query/query.h`.
 #[repr(C)]
 pub struct SiftCur {
@@ -201,7 +167,6 @@ pub struct SiftCur {
     pub ub1: u32,
     pub u: SiftCurPayload,
 }
-
 impl core::fmt::Debug for SiftCur {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SiftCur")
@@ -211,49 +176,36 @@ impl core::fmt::Debug for SiftCur {
             .finish()
     }
 }
-
-/// Active BM25 bitmap SIMD kernel dispatch table (exported directly from Rust).
 #[unsafe(no_mangle)]
 pub static sift_k: core::sync::atomic::AtomicPtr<SiftKernels> = core::sync::atomic::AtomicPtr::new(
     (&raw const sift_pg_core::bm25::simd::sift_kern_scalar).cast_mut(),
 );
-
-/// Returns the active `SiftKernels` table pointer (never null).
 #[inline]
 pub(crate) fn active_kernels() -> &'static SiftKernels {
-    // SAFETY: `sift_k` is initialized to `&sift_kern_scalar` and only ever points
-    // to static `SiftKernels` tables (`sift_kern_scalar`, `avx2`, `avx512`, `neon`).
     unsafe { &*sift_k.load(core::sync::atomic::Ordering::Relaxed) }
 }
-
-/// Software SWAR 64-bit popcount (zero `popcnt` instruction for x86-64 baseline ISA).
 #[inline]
 pub(crate) const fn swar_pc64(mut x: u64) -> u32 {
     x -= (x >> 1) & 0x5555_5555_5555_5555;
     x = (x & 0x3333_3333_3333_3333) + ((x >> 2) & 0x3333_3333_3333_3333);
     (((x + (x >> 4)) & 0x0F0F_0F0F_0F0F_0F0F).wrapping_mul(0x0101_0101_0101_0101) >> 56) as u32
 }
-
 #[inline]
 pub(crate) const fn tid_blk(t: u64) -> u32 {
     (t >> 16) as u32
 }
-
 #[inline]
 pub(crate) const fn tid_off(t: u64) -> u32 {
     (t & 0xffff) as u32
 }
-
 #[inline]
 pub(crate) const fn tid_gid(t: u64) -> u32 {
     (t >> (16 + SIFT_GROUP_SHIFT)) as u32
 }
-
 #[inline]
 pub(crate) const fn sift_tid(blk: u32, off: u32) -> u64 {
     ((blk as u64) << 16) | (off as u64)
 }
-
 #[inline]
 pub(crate) const fn packed_w_of(ctype: u32) -> u32 {
     let idx = (ctype & 0x1f) as usize;
@@ -263,12 +215,10 @@ pub(crate) const fn packed_w_of(ctype: u32) -> u32 {
         0
     }
 }
-
 #[inline]
 pub(crate) const fn packed_bytes(n: u32, ob: u32) -> usize {
     33 + ((n as usize) * (ob as usize)).div_ceil(8) + (n as usize).div_ceil(8)
 }
-
 #[inline]
 pub(crate) const fn ef_l(u: u64, cnt: u32) -> u32 {
     if u > cnt as u64 {
@@ -277,17 +227,14 @@ pub(crate) const fn ef_l(u: u64, cnt: u32) -> u32 {
         0
     }
 }
-
 #[inline]
 pub(crate) const fn ef_lows(cnt: u32, l: u32) -> usize {
     ((cnt as usize) * (l as usize)).div_ceil(8)
 }
-
 #[inline]
 pub(crate) const fn ef_highs(u: u64, cnt: u32, l: u32) -> usize {
     (cnt as u64 + ((u - 1) >> l)).div_ceil(8) as usize
 }
-
 #[inline]
 pub(crate) const fn blk_cnt(n: u32, i: u32) -> u32 {
     let rem = n - i;
@@ -297,27 +244,20 @@ pub(crate) const fn blk_cnt(n: u32, i: u32) -> u32 {
         SIFT_LIST_BLOCK as u32
     }
 }
-
 #[inline]
 pub(crate) const fn group_width_ok(w: u32) -> bool {
     w != 0 && ((w <= 8 && (w & (w - 1)) == 0) || (w <= SIFT_MAX_W && (w & 7) == 0))
 }
-
 #[inline]
 pub(crate) unsafe fn ld32(p: *const u8) -> u32 {
-    // SAFETY: caller ensures `p` has 4 readable bytes.
     u32::from_le_bytes(unsafe { ptr::read_unaligned(p.cast::<[u8; 4]>()) })
 }
-
 #[inline]
 pub(crate) unsafe fn ld64u(p: *const u8) -> u64 {
-    // SAFETY: caller ensures `p` has 8 readable bytes.
     u64::from_le_bytes(unsafe { ptr::read_unaligned(p.cast::<[u8; 8]>()) })
 }
-
 #[inline]
 pub(crate) unsafe fn ld_upto8(p: *const u8, end: *const u8) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rem = end.offset_from(p) as usize;
         if rem >= 8 {
@@ -330,10 +270,8 @@ pub(crate) unsafe fn ld_upto8(p: *const u8, end: *const u8) -> u64 {
         u64::from_le_bytes(buf)
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_stn(p: *mut u8, w: u32, v: u64) {
-    // SAFETY: caller guarantees `w` is 1, 2, 4, or 8 and `p[..w]` is writable.
     unsafe {
         match w {
             1 => *p = v as u8,
@@ -343,45 +281,40 @@ pub(crate) unsafe fn sift_stn(p: *mut u8, w: u32, v: u64) {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn get_varint_n(mut p: *const u8, end: *const u8) -> Option<(u64, *const u8)> {
-    let mut x = 0u64;
-    let mut s = 0u32;
-    while p < end && s < 56 {
-        // SAFETY: `p < end` within caller's slice.
-        let b = unsafe { *p };
-        // SAFETY: advancing by 1 within `..=end`.
-        p = unsafe { p.add(1) };
-        x |= u64::from(b & 0x7f) << s;
-        if (b & 0x80) == 0 {
-            return Some((x, p));
+    unsafe {
+        let (mut x, mut s) = (0u64, 0u32);
+        while p < end && s < 56 {
+            let b = *p;
+            p = p.add(1);
+            x |= u64::from(b & 0x7f) << s;
+            if (b & 0x80) == 0 {
+                return Some((x, p));
+            }
+            s += 7;
         }
-        s += 7;
+        None
     }
-    None
 }
-
 #[inline]
 pub(crate) unsafe fn get_varint_padded(
     mut p: *const u8,
 ) -> Result<(u64, *const u8), *const c_char> {
-    let mut x = 0u64;
-    let mut s = 0u32;
-    while s < 56 {
-        // SAFETY: caller guarantees blob is followed by SIFT_KERN_PAD zero bytes.
-        let b = unsafe { *p };
-        // SAFETY: advancing by 1 within padded blob.
-        p = unsafe { p.add(1) };
-        x |= u64::from(b & 0x7f) << s;
-        if (b & 0x80) == 0 {
-            return Ok((x, p));
+    unsafe {
+        let (mut x, mut s) = (0u64, 0u32);
+        while s < 56 {
+            let b = *p;
+            p = p.add(1);
+            x |= u64::from(b & 0x7f) << s;
+            if (b & 0x80) == 0 {
+                return Ok((x, p));
+            }
+            s += 7;
         }
-        s += 7;
+        Err(c"varint longer than 56 bits".as_ptr())
     }
-    Err(c"varint longer than 56 bits".as_ptr())
 }
-
 #[inline]
 pub(crate) fn cb_status_ok(
     st: sift_abi::SiftStatus,
@@ -393,14 +326,12 @@ pub(crate) fn cb_status_ok(
         Err(sift_host::SiftError::from_err_buf(st, eb))
     }
 }
-
 #[inline]
 pub(crate) fn cb_missing(name: &str) -> sift_host::SiftError {
     sift_host::SiftError::Invariant {
         msg: format!("missing {name}"),
     }
 }
-
 #[inline]
 pub(crate) fn cb_call_bytes(
     cb: Option<
@@ -417,10 +348,8 @@ pub(crate) fn cb_call_bytes(
 ) -> Result<(), sift_host::SiftError> {
     let f = cb.ok_or_else(|| cb_missing(name))?;
     let mut eb = sift_abi::SiftErrBuf::default();
-    // SAFETY: `f` wraps a zero-longjmp C host write callback.
     cb_status_ok(unsafe { f(ctx, data.as_ptr(), data.len(), &mut eb) }, &eb)
 }
-
 #[inline]
 pub(crate) fn cb_call_unit(
     cb: Option<
@@ -434,22 +363,18 @@ pub(crate) fn cb_call_unit(
 ) -> Result<(), sift_host::SiftError> {
     let f = cb.ok_or_else(|| cb_missing(name))?;
     let mut eb = sift_abi::SiftErrBuf::default();
-    // SAFETY: `f` wraps a zero-longjmp C host callback.
     cb_status_ok(unsafe { f(ctx, &mut eb) }, &eb)
 }
-
 #[inline]
 pub(crate) fn cb_call_interrupts(
     cb: Option<unsafe extern "C" fn(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus>,
 ) -> Result<(), sift_host::SiftError> {
     if let Some(f) = cb {
         let mut eb = sift_abi::SiftErrBuf::default();
-        // SAFETY: `f` wraps `CHECK_FOR_INTERRUPTS` in `PG_TRY`.
         cb_status_ok(unsafe { f(&mut eb) }, &eb)?;
     }
     Ok(())
 }
-
 #[inline]
 pub(crate) fn cb_call_term(
     cb: Option<
@@ -466,7 +391,6 @@ pub(crate) fn cb_call_term(
 ) -> Result<(), sift_host::SiftError> {
     let f = cb.ok_or_else(|| cb_missing(name))?;
     let mut eb = sift_abi::SiftErrBuf::default();
-    // SAFETY: `f` wraps a zero-longjmp C term callback.
     let st = unsafe {
         f(
             ctx,
@@ -477,7 +401,6 @@ pub(crate) fn cb_call_term(
     };
     cb_status_ok(st, &eb)
 }
-
 #[inline]
 pub(crate) fn cb_call_term_arg<T>(
     cb: Option<
@@ -496,7 +419,6 @@ pub(crate) fn cb_call_term_arg<T>(
 ) -> Result<(), sift_host::SiftError> {
     let f = cb.ok_or_else(|| cb_missing(name))?;
     let mut eb = sift_abi::SiftErrBuf::default();
-    // SAFETY: `f` wraps a zero-longjmp C term callback with extra value argument.
     let st = unsafe {
         f(
             ctx,

@@ -1,5 +1,3 @@
-//! Cell spans and decoding of one granule of a preaggregate cube.
-
 use super::{PREAGG_SPAN_BYTES, SIZEOF_SOA_GRAN, sift_r3_chunk_ctx};
 use crate::c::sift_host_free;
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
@@ -22,12 +20,10 @@ use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_ROW;
 use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 use sift_host::SiftError;
-
 pub(super) fn span_unref(span: *mut CPreaggSpan) {
     if span.is_null() {
         return;
     }
-    // SAFETY: `span` is a valid `CPreaggSpan` allocated in PG memory context.
     unsafe {
         (*span).refs -= 1;
         if (*span).refs == 0 {
@@ -38,14 +34,12 @@ pub(super) fn span_unref(span: *mut CPreaggSpan) {
         }
     }
 }
-
 pub(super) fn borrow_cell_span(
     r: &mut CPreaggRead,
     read_cx: *mut sift_abi::HostMemCtx,
     mlen: usize,
     span_out: &mut *mut CPreaggSpan,
 ) -> Result<*mut u8, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let aligned = align8(mlen as u64) as usize;
         if !r.cell_span.is_null() && (*r.cell_span).refs == 1 {
@@ -57,14 +51,12 @@ pub(super) fn borrow_cell_span(
             span_unref(r.cell_span);
             let raw =
                 pg_alloc_in(read_cx, size_of::<CPreaggSpan>() + cap, false)?.cast::<CPreaggSpan>();
-
             raw.write(CPreaggSpan {
                 refs: 1,
                 _pad: 0,
                 cap: cap as u64,
                 owned: ptr::null_mut(),
             });
-
             r.cell_span = raw;
             r.cell_used = 0;
         }
@@ -77,7 +69,6 @@ pub(super) fn borrow_cell_span(
         Ok(dst)
     }
 }
-
 fn unpack_v2_cells(cd: &SiftPreaggCubeDesc, src: &[u8], dst: &mut [u8], ncells: u32) {
     let csize = cd.cell_size() as usize;
     let wsize = layout_wire_cell_size(cd, SIFT_PAG_WIRE_LEGACY_V2) as usize;
@@ -91,9 +82,6 @@ fn unpack_v2_cells(cd: &SiftPreaggCubeDesc, src: &[u8], dst: &mut [u8], ncells: 
         }
     }
 }
-
-/// `bytes` writable bytes for the cells of one granule: in the cube's shared span when
-/// borrowing, else in the current memory context.
 fn cell_dest<'a>(
     r: &mut CPreaggRead,
     read_cx: *mut sift_abi::HostMemCtx,
@@ -106,17 +94,14 @@ fn cell_dest<'a>(
     } else {
         pg_alloc_cur(bytes, false)?
     };
-    // SAFETY: `dst` is a fresh reservation of `bytes` writable bytes.
     Ok(unsafe { slice::from_raw_parts_mut(dst, bytes) })
 }
-
 fn unpack_soa_only(
     cd: &SiftPreaggCubeDesc,
     raw: &[u8],
     spec: *const c_void,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let soa = pg_alloc_cur(SIZEOF_SOA_GRAN, true)?.cast::<c_void>();
         let ok = sift_preagg_soa_gran_unpack_projected(
@@ -137,8 +122,6 @@ fn unpack_soa_only(
         Ok(ok)
     }
 }
-
-/// Decodes the AoS cells of a byte-addressed granule straight into their destination.
 #[allow(clippy::too_many_arguments)]
 fn unpack_byte_cells(
     cd: &SiftPreaggCubeDesc,
@@ -180,8 +163,6 @@ fn unpack_byte_cells(
     };
     Ok(true)
 }
-
-/// Runs the projected SoA-slice decoder, reporting an exceeded budget through `spec`.
 fn unpack_soa_slice<'a>(
     c_cd: &SiftPreaggCubeDesc,
     raw: &[u8],
@@ -189,29 +170,28 @@ fn unpack_soa_slice<'a>(
     pruned_all: &mut bool,
     alloc: impl FnOnce(usize) -> Option<&'a mut [u8]>,
 ) -> Option<usize> {
-    let budget = spec.map_or(ptr::null_mut(), |s| s.budget_exceeded);
-    // SAFETY: the caller's spec and its `span_lo`/`span_hi` arrays are valid.
-    let rs = spec.map(|s| unsafe { read_spec_to_rust(s) });
-    let res = soa_gran_unpack_projected_into(&c_cd.to_rust(), raw, rs.as_ref(), alloc).ok()?;
-    if !budget.is_null() {
-        // SAFETY: caller passed writable `budget_exceeded`.
-        unsafe { budget.write(res.budget_exceeded) };
-    }
-    *pruned_all = res.pruned_all;
-    #[cfg(feature = "testing")]
-    if !res.budget_exceeded {
-        record_decode_blocks(
-            res.stats.blocks_decoded,
-            res.stats.blocks_pruned,
-            res.stats.stream_bytes_decoded,
-        );
-        if let Some(&kind) = raw.first().filter(|_| res.ncells > 0) {
-            record_soa_decode_phase(c_cd, kind, res.ncells);
+    unsafe {
+        let budget = spec.map_or(ptr::null_mut(), |s| s.budget_exceeded);
+        let rs = spec.map(|s| read_spec_to_rust(s));
+        let res = soa_gran_unpack_projected_into(&c_cd.to_rust(), raw, rs.as_ref(), alloc).ok()?;
+        if !budget.is_null() {
+            budget.write(res.budget_exceeded);
         }
+        *pruned_all = res.pruned_all;
+        #[cfg(feature = "testing")]
+        if !res.budget_exceeded {
+            record_decode_blocks(
+                res.stats.blocks_decoded,
+                res.stats.blocks_pruned,
+                res.stats.stream_bytes_decoded,
+            );
+            if let Some(&kind) = raw.first().filter(|_| res.ncells > 0) {
+                record_soa_decode_phase(c_cd, kind, res.ncells);
+            }
+        }
+        Some(res.ncells)
     }
-    Some(res.ncells)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn unpack_cells_into(
     pp: &CPreaggPart,
@@ -225,45 +205,43 @@ pub(super) fn unpack_cells_into(
     spec: *const c_void,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `pp.read` is a valid PG chunk pointer.
-    let read_cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
-    if !byte_dir {
-        let dst = cell_dest(r, read_cx.cast(), borrow, mlen, &mut out.span)?;
-        out.cells = dst.as_mut_ptr().cast();
-        out.borrowed = borrow;
-        #[cfg(feature = "testing")]
-        count_cell_dest(borrow);
-        if layout == SIFT_PAG_WIRE_LEGACY_V2 {
-            unpack_v2_cells(cd, raw, dst, out.ncells);
-        } else {
-            dst.copy_from_slice(&raw[..mlen]);
+    unsafe {
+        let read_cx = sift_r3_chunk_ctx(pp.read.cast());
+        if !byte_dir {
+            let dst = cell_dest(r, read_cx.cast(), borrow, mlen, &mut out.span)?;
+            out.cells = dst.as_mut_ptr().cast();
+            out.borrowed = borrow;
+            #[cfg(feature = "testing")]
+            count_cell_dest(borrow);
+            if layout == SIFT_PAG_WIRE_LEGACY_V2 {
+                unpack_v2_cells(cd, raw, dst, out.ncells);
+            } else {
+                dst.copy_from_slice(&raw[..mlen]);
+            }
+            return Ok(true);
         }
-        return Ok(true);
+        let rspec = spec.cast::<SiftPreaggReadSpec>().as_ref();
+        let soa_only = layout == SIFT_PAG_WIRE_SOA
+            && rspec.is_some_and(|s| s.soa_only)
+            && raw.first() != Some(&SIFT_SOA_SLICE_ROW);
+        let ok = if soa_only {
+            unpack_soa_only(cd, raw, spec, out)?
+        } else {
+            unpack_byte_cells(cd, layout, raw, rspec, r, read_cx.cast(), borrow, out)?
+        };
+        if !ok {
+            return Ok(false);
+        }
+        out.borrowed = borrow && out.soa.is_null();
+        #[cfg(feature = "testing")]
+        if !borrow || !out.cells.is_null() {
+            count_cell_dest(borrow);
+        }
+        Ok(true)
     }
-    // SAFETY: `spec` is null or a valid `SiftPreaggReadSpec`.
-    let rspec = unsafe { spec.cast::<SiftPreaggReadSpec>().as_ref() };
-    let soa_only = layout == SIFT_PAG_WIRE_SOA
-        && rspec.is_some_and(|s| s.soa_only)
-        && raw.first() != Some(&SIFT_SOA_SLICE_ROW);
-    let ok = if soa_only {
-        unpack_soa_only(cd, raw, spec, out)?
-    } else {
-        unpack_byte_cells(cd, layout, raw, rspec, r, read_cx.cast(), borrow, out)?
-    };
-    if !ok {
-        return Ok(false);
-    }
-    out.borrowed = borrow && out.soa.is_null();
-    #[cfg(feature = "testing")]
-    if !borrow || !out.cells.is_null() {
-        count_cell_dest(borrow);
-    }
-    Ok(true)
 }
-
 #[cfg(feature = "testing")]
 fn count_cell_dest(borrow: bool) {
-    // SAFETY: single-backend test counters.
     unsafe {
         if borrow {
             sift_preagg_read_stats.cell_borrows += 1;

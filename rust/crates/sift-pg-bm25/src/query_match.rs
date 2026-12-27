@@ -1,11 +1,10 @@
-//! C-ABI FFI exports for SiftQL term matchers and exact document evaluation (`src/bm25/query/match.c`),
-//! backed by `sift_bm25::query::match_doc`.
-
+use crate::analyze::RsAnalyzer;
+use crate::dispatch::sift_bm25_host_regex_exec;
 use crate::guard::opt_slice;
+use crate::query::{bytes_to_pg_wchars, u32_to_qkind};
+use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int, c_void};
 use core::slice;
-use std::collections::HashMap;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::{SIFT_TERM_TAIL, term_encode_field_lim};
 use sift_bm25::query::{
@@ -16,15 +15,8 @@ use sift_bm25::{
     SIFT_MAX_TF, SIFT_PREFIX_SEP,
 };
 use sift_host::SiftError;
-
-use crate::analyze::RsAnalyzer;
-use crate::query::{bytes_to_pg_wchars, u32_to_qkind};
-use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
-
-use crate::dispatch::sift_bm25_host_regex_exec;
-
+use std::collections::HashMap;
 fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ltext = opt_slice(leaf.text.cast::<u8>(), leaf.textlen.max(0) as usize);
         match u32_to_qkind(leaf.kind) {
@@ -66,11 +58,6 @@ fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, S
         }
     }
 }
-
-/// Evaluates whether an analyzed leaf matches `term[0..len]` (`sift_query_leaf_match` backend).
-///
-/// # Safety
-/// `leaf` and `out_match` must be valid; `term` must hold `len` readable bytes.
 pub unsafe extern "C" fn sift_rs_query_leaf_match(
     leaf: *const SiftQNode,
     term: *const c_char,
@@ -79,7 +66,6 @@ pub unsafe extern "C" fn sift_rs_query_leaf_match(
     out_match: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -95,18 +81,12 @@ pub unsafe extern "C" fn sift_rs_query_leaf_match(
         }
     }
 }
-
-/// Returns bytes of the shortest prefix of `term` that no extension can match (`sift_query_leaf_dead_prefix`).
-///
-/// # Safety
-/// `leaf` must be valid; `term` must hold `len` readable bytes.
 pub unsafe extern "C" fn sift_rs_query_leaf_dead_prefix(
     leaf: *const SiftQNode,
     term: *const c_char,
     len: c_int,
     utf8: bool,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(node) = leaf.as_ref() else {
             return 0;
@@ -127,18 +107,11 @@ pub unsafe extern "C" fn sift_rs_query_leaf_dead_prefix(
         fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as c_int
     }
 }
-
-// ============================================================================
-// Document evaluation (`SiftDoc`)
-// ============================================================================
-
 struct DocTok {
     term: Vec<u8>,
     pos: u32,
     sec: u8,
 }
-
-/// Heap-allocated document view behind opaque `SiftDoc*`, dropped via `MemoryContextCallback`.
 #[derive(Debug)]
 pub struct RsDoc {
     utf8: bool,
@@ -146,7 +119,6 @@ pub struct RsDoc {
     grouped: Option<HashMap<Vec<u8>, Vec<usize>>>,
     field_dl_cache: [i32; SIFT_MAX_FIELDS],
 }
-
 impl core::fmt::Debug for DocTok {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("DocTok")
@@ -156,7 +128,6 @@ impl core::fmt::Debug for DocTok {
             .finish()
     }
 }
-
 impl RsDoc {
     fn open(an: &RsAnalyzer, text: &[u8], lim: SiftBm25Limits) -> Result<Self, SiftError> {
         an.check_fold_len(text.len() as c_int, &lim, false)?;
@@ -193,7 +164,6 @@ impl RsDoc {
             field_dl_cache: [0; SIFT_MAX_FIELDS],
         })
     }
-
     fn ensure_grouped(&mut self) {
         if self.grouped.is_some() {
             return;
@@ -204,7 +174,6 @@ impl RsDoc {
         }
         self.grouped = Some(map);
     }
-
     fn leaf_match_word(
         &self,
         leaf: &SiftQNode,
@@ -220,9 +189,7 @@ impl RsDoc {
         }
         leaf_match_inner(leaf, word, self.utf8)
     }
-
     fn eval_phrase(&mut self, n: &SiftQNode) -> bool {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if n.nterms <= 0 || n.terms.is_null() || n.termlens.is_null() {
                 return false;
@@ -238,7 +205,6 @@ impl RsDoc {
             let term_at =
                 |i: usize| -> &[u8] { opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize) };
             let off_at = |i: usize| -> u32 { offs.map_or(i as u32, |o| o[i].max(0) as u32) };
-
             self.ensure_grouped();
             let Some(ref map) = self.grouped else {
                 return false;
@@ -289,16 +255,13 @@ impl RsDoc {
             false
         }
     }
-
     fn children(n: &SiftQNode) -> impl Iterator<Item = &SiftQNode> {
-        // SAFETY: the query owns the child array and all nodes for its lifetime.
         unsafe {
             opt_slice(n.child, n.nchild.max(0) as usize)
                 .iter()
                 .map(|&p| &*p)
         }
     }
-
     fn eval_node(&mut self, n: &SiftQNode, max_term_bytes: usize) -> Result<bool, SiftError> {
         let kind = u32_to_qkind(n.kind);
         if n.field > 0 && kind != QKind::Phrase {
@@ -330,7 +293,6 @@ impl RsDoc {
             QKind::All => Ok(true),
             QKind::Term => {
                 self.ensure_grouped();
-                // SAFETY: `n.text` holds `n.textlen` readable bytes.
                 let ltext = unsafe { opt_slice(n.text.cast::<u8>(), n.textlen.max(0) as usize) };
                 Ok(self.grouped.as_ref().is_some_and(|m| m.contains_key(ltext)))
             }
@@ -349,16 +311,13 @@ impl RsDoc {
             }
         }
     }
-
     fn has_phrase(n: &SiftQNode) -> bool {
         u32_to_qkind(n.kind) == QKind::Phrase || Self::children(n).any(Self::has_phrase)
     }
-
     fn recheck(&mut self, q: &SiftQuery, max_term_bytes: usize) -> Result<bool, SiftError> {
         if !q.needs_recheck || q.root.is_null() {
             return Ok(true);
         }
-        // SAFETY: `q.root` is non-null and valid.
         let r = unsafe { &*q.root };
         if u32_to_qkind(r.kind) != QKind::And {
             return self.eval_node(r, max_term_bytes);
@@ -371,11 +330,6 @@ impl RsDoc {
         Ok(true)
     }
 }
-
-/// Opens a `RsDoc` for repeated recheck/TF queries (ownership registered on `CurrentMemoryContext`).
-///
-/// # Safety
-/// `a` and `out_doc` must be valid; `text` must hold `len` readable bytes.
 pub unsafe fn sift_rs_doc_open(
     a: *mut RsAnalyzer,
     text: *const c_char,
@@ -383,7 +337,6 @@ pub unsafe fn sift_rs_doc_open(
     lim: *const SiftBm25Limits,
     out_doc: *mut *mut RsDoc,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid `a`.
     let an = unsafe { a.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_doc_open: null analyzer".to_owned(),
     })?;
@@ -392,42 +345,21 @@ pub unsafe fn sift_rs_doc_open(
             msg: "sift_doc_open: null output".to_owned(),
         });
     }
-    // SAFETY: `lim` is null or valid.
     let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
-    // SAFETY: caller guarantees `text` holds `len` readable bytes.
     let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
     let doc = RsDoc::open(an, src, limits)?;
-    // SAFETY: `out_doc` validated non-null above.
     unsafe { *out_doc = Box::into_raw(Box::new(doc)) };
     Ok(())
 }
-
-/// Drops a `RsDoc` when its owning `CurrentMemoryContext` resets or deletes.
-///
-/// # Safety
-/// `d` must be null or a pointer returned by `sift_rs_doc_open` not yet dropped.
 pub unsafe extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
     if !d.is_null() {
-        // SAFETY: `d` was allocated by `Box::into_raw` in `sift_rs_doc_open`.
         let _ = unsafe { Box::from_raw(d.cast::<RsDoc>()) };
     }
 }
-
-/// Returns the total token count of `d` (`sift_doc_ntokens`).
-///
-/// # Safety
-/// `d` must be null or a valid `RsDoc`.
 pub unsafe extern "C" fn sift_doc_ntokens(d: *const RsDoc) -> c_int {
-    // SAFETY: caller guarantees valid `d`.
     unsafe { d.as_ref() }.map_or(0, |doc| doc.toks.len() as c_int)
 }
-
-/// Returns the index-equivalent document length of 1-based `field` (`sift_doc_field_dl`).
-///
-/// # Safety
-/// `d` must be null or a valid `RsDoc`.
 pub unsafe extern "C" fn sift_doc_field_dl(d: *mut RsDoc, field: c_int) -> c_int {
-    // SAFETY: caller guarantees valid `d`.
     let Some(doc) = (unsafe { d.as_mut() }) else {
         return 0;
     };
@@ -453,25 +385,18 @@ pub unsafe extern "C" fn sift_doc_field_dl(d: *mut RsDoc, field: c_int) -> c_int
     }
     dl
 }
-
-/// Returns exact occurrence count of an index term (including field/prefix terms) in `d`.
-///
-/// # Safety
-/// `d` must be null or a valid `RsDoc`; `term` must hold `len` readable bytes.
 pub unsafe extern "C" fn sift_rs_doc_term_tf(
     d: *mut RsDoc,
     term: *const c_char,
     len: c_int,
     max_term_bytes: c_int,
 ) -> c_int {
-    // SAFETY: caller guarantees valid `d`.
     let Some(doc) = (unsafe { d.as_mut() }) else {
         return 0;
     };
     if len <= 0 || term.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees `term` holds `len` readable bytes.
     let mut bytes = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
     let mut field = 0u8;
     if bytes[0] >= SIFT_FIELD_BASE && usize::from(bytes[0] - SIFT_FIELD_BASE) < SIFT_MAX_FIELDS {
@@ -499,7 +424,6 @@ pub unsafe extern "C" fn sift_rs_doc_term_tf(
             .filter(|&&ti| doc.toks[ti].sec + 1 == field)
             .count() as c_int;
     }
-    // Fallback for hashed overlong field term (`doc_find_field` in `match.c`).
     if bytes.len() >= SIFT_TERM_TAIL
         && &bytes[bytes.len() - SIFT_TERM_TAIL..bytes.len() - SIFT_TERM_TAIL + 3] == b"\xEF\xBF\xBF"
     {
@@ -518,11 +442,6 @@ pub unsafe extern "C" fn sift_rs_doc_term_tf(
     }
     0
 }
-
-/// Returns maximum TF of any single term matched by expansion `leaf` in `d` (`sift_doc_leaf_tf`).
-///
-/// # Safety
-/// `d`, `leaf`, and `out_tf` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_doc_leaf_tf(
     d: *mut RsDoc,
     leaf: *const SiftQNode,
@@ -532,7 +451,6 @@ pub unsafe extern "C" fn sift_rs_doc_leaf_tf(
 ) -> SiftStatus {
     {
         let _f = || {
-            // SAFETY: caller guarantees valid `d` and `leaf`.
             let (Some(doc), Some(node)) = (unsafe { d.as_mut() }, unsafe { leaf.as_ref() }) else {
                 return Err(SiftError::InvalidParam {
                     msg: "sift_doc_leaf_tf: null argument".to_owned(),
@@ -569,14 +487,12 @@ pub unsafe extern "C" fn sift_rs_doc_leaf_tf(
                     }
                 }
             }
-            // SAFETY: caller guarantees `out_tf` is writable when non-null.
             unsafe { sift_pg_base::guard::write_opt(out_tf, best as c_int) };
             Ok(())
         };
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
 unsafe fn run_doc_bool<T>(
     d: *mut RsDoc,
     arg: *const T,
@@ -588,7 +504,6 @@ unsafe fn run_doc_bool<T>(
 ) -> SiftStatus {
     {
         let _f = || {
-            // SAFETY: caller guarantees valid `d` and `arg`.
             let (Some(doc), Some(val)) = (unsafe { d.as_mut() }, unsafe { arg.as_ref() }) else {
                 return Err(SiftError::InvalidParam {
                     msg: format!("{fn_name}: null argument"),
@@ -596,18 +511,12 @@ unsafe fn run_doc_bool<T>(
             };
             let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
             let m = f(doc, val, lim)?;
-            // SAFETY: caller guarantees `out_match` is writable when non-null.
             unsafe { sift_pg_base::guard::write_opt(out_match, m) };
             Ok(())
         };
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-
-/// Evaluates a single `SiftQNode` against `d` (`sift_doc_match` backend).
-///
-/// # Safety
-/// `d`, `n`, and `out_match` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_doc_match(
     d: *mut RsDoc,
     n: *const SiftQNode,
@@ -615,7 +524,6 @@ pub unsafe extern "C" fn sift_rs_doc_match(
     out_match: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarding caller contract to `run_doc_bool`.
     unsafe {
         run_doc_bool(
             d,
@@ -628,11 +536,6 @@ pub unsafe extern "C" fn sift_rs_doc_match(
         )
     }
 }
-
-/// Rechecks relaxed phrase subtrees of `q` against `d` (`sift_doc_recheck` backend).
-///
-/// # Safety
-/// `q`, `d`, and `out_match` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_doc_recheck(
     q: *const SiftQuery,
     d: *mut RsDoc,
@@ -640,7 +543,6 @@ pub unsafe extern "C" fn sift_rs_doc_recheck(
     out_match: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarding caller contract to `run_doc_bool`.
     unsafe {
         run_doc_bool(
             d,
@@ -653,11 +555,6 @@ pub unsafe extern "C" fn sift_rs_doc_recheck(
         )
     }
 }
-
-/// Evaluates analyzed query `q` directly against raw `text[0..len]` (`sift_query_match_doc`).
-///
-/// # Safety
-/// `q`, `a`, and `out_match` must be valid; `text` must hold `len` readable bytes.
 pub unsafe fn sift_rs_query_match_doc(
     q: *const SiftQuery,
     a: *mut RsAnalyzer,
@@ -666,7 +563,6 @@ pub unsafe fn sift_rs_query_match_doc(
     lim: *const SiftBm25Limits,
     out_match: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(cq), Some(an)) = (q.as_ref(), a.as_ref()) else {
             return Err(SiftError::InvalidParam {

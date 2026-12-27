@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/build.c`.
-//!
-//! One-pass scope summary builder: lifecycle (`sift_scope_build_begin`),
-//! part registration, dictionary seeding, per-granule whole/cut ingestion
-//! (`sift_scope_build_on_granule`), and pass2 / pass_list drivers.
-
-use core::ffi::{CStr, c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::{sift_host_buffile_close, sift_host_check_interrupts};
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_HOMES_LACK, SIFT_SCOPE_BUILD_MEM_DEF, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP,
@@ -69,10 +57,12 @@ use crate::f2::cube::route::{
 };
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_get, sift_sdict_init, sift_sdict_intern};
 use crate::f2::cube::{palloc_in, pfree, repalloc_or_alloc, set_err, set_err_hint};
-
+use core::ffi::{CStr, c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 const L1_MEMBERS_CAP: u32 = 4096;
 use sift_abi::format::SIFT_GRANULE_ROWS;
-
 #[inline]
 const fn scope_min_slice_rows(nrows: u32) -> u32 {
     if nrows <= 512 {
@@ -83,26 +73,21 @@ const fn scope_min_slice_rows(nrows: u32) -> u32 {
         SIFT_SCOPE_MIN_SLICE_ROWS
     }
 }
-
 #[inline]
 pub(crate) const fn scope_independent_slices(flags: u32, time_leaf: i16) -> bool {
     (flags & (SIFT_SMETA_L1_MEAS_ONLY | SIFT_SMETA_DUAL_EXCL)) == SIFT_SMETA_L1_MEAS_ONLY
         && time_leaf < 0
 }
-
 #[inline]
 const fn sbld_key_in_shard(sp: &SiftBuildSpecSnapC, ord: u32) -> bool {
     sp.key_shard_n <= 1 || (ord % sp.key_shard_n) == sp.key_shard_id
 }
-
 #[inline]
 const fn sbld_em_in_shard(sp: &SiftBuildSpecSnapC, member: i64) -> bool {
     sp.key_shard_n <= 1 || ((member as u64) % (sp.key_shard_n as u64)) == (sp.key_shard_id as u64)
 }
-
 #[inline]
 fn sbld_mpost_want(v: &SiftBuildViewC, gidx: u32) -> bool {
-    // SAFETY: reads `mpost.active` and `mask`.
     unsafe {
         if !(*v.mpost).active {
             return false;
@@ -111,10 +96,8 @@ fn sbld_mpost_want(v: &SiftBuildViewC, gidx: u32) -> bool {
         m.is_null() || (gidx >= (*m).all_lo && gidx < (*m).all_hi)
     }
 }
-
 #[inline]
 fn em_want(v: &SiftBuildViewC, gidx: u32) -> bool {
-    // SAFETY: checks `em` liveness and optional granule mask.
     unsafe {
         if !sift_em_live(*v.em_ptr) {
             return false;
@@ -123,18 +106,12 @@ fn em_want(v: &SiftBuildViewC, gidx: u32) -> bool {
         m.is_null() || (gidx >= (*m).all_lo && gidx < (*m).all_hi)
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_begin`.
-///
-/// # Safety
-/// `spec`, `pm`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_begin(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     out: *mut *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
         let sp = {
@@ -180,7 +157,6 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
             let msg = format!("scope build: a null filter on leaf {}", sp.null_filter_leaf);
             return set_err(err, SiftStatus::ErrInvariant, &msg);
         }
-
         let budget = if sp.mem_budget > 0 {
             sp.mem_budget
         } else {
@@ -189,7 +165,6 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
         let mut b = ptr::null_mut();
         crate::try_status!(sift_f2a_bld_alloc_build(spec, pm, budget, &mut b, err));
         let v = bld_view(b);
-
         *v.multi_part_ids = sp.multi_part_ids;
         if !sp.source.is_null() {
             *v.total_granules = sp.source_granules;
@@ -210,7 +185,6 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
         *v.env_cap = budget as usize;
         *v.acc_limit = (budget as usize) / 2;
         *v.acc_room = (budget as usize) / 2;
-
         let st = sift_rs_f2a_sbld_state_begin(b, err);
         if st.is_ok() {
             *out = b;
@@ -218,11 +192,6 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
         st
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_add_part_owned`.
-///
-/// # Safety
-/// `b` and `base_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     b: *mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
@@ -231,7 +200,6 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     base_out: *mut u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: switches into `acc_cx`, grows part arrays in `mcxt`, records part.
     unsafe {
         let v = bld_view(b);
         let base = *v.total_granules;
@@ -293,16 +261,10 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_scope_build_set_last_phys_first`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_set_last_phys_first(
     b: *mut crate::cube::abi::RustScopeBuild,
     phys_first: u32,
 ) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let v = bld_view(b);
         if *v.nparts > 0 && !(*v.part_phys_first_ptr).is_null() {
@@ -310,18 +272,12 @@ pub unsafe fn sift_rs_f2a_scope_build_set_last_phys_first(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_set_list_cube`.
-///
-/// # Safety
-/// `b` may be null; `data` must span `len` bytes if non-null.
 pub unsafe fn sift_rs_f2a_scope_build_set_list_cube(
     b: *mut crate::cube::abi::RustScopeBuild,
     data: *const c_char,
     len: u64,
 ) {
     if !b.is_null() && !data.is_null() && len > 0 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             let v = bld_view(b);
             *v.list_cube = SiftScopeSectionC {
@@ -334,26 +290,15 @@ pub unsafe fn sift_rs_f2a_scope_build_set_list_cube(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_ring_order`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_ring_order(
     b: *mut crate::cube::abi::RustScopeBuild,
     order: *const c_void,
 ) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let v = bld_view(b);
         *v.ring_order_ptr = order;
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_seed_strs`.
-///
-/// # Safety
-/// `b` must be valid; `strs` must span `n` pointers when `n > 0`.
 pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
     b: *mut crate::cube::abi::RustScopeBuild,
     strs: *const *const c_char,
@@ -361,7 +306,6 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
     n: u32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let v = bld_view(b);
         for (i, &s) in sift_pg_base::guard::opt_slice(strs, n as usize)
@@ -378,25 +322,18 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_scope_build_seed_dict`.
-///
-/// # Safety
-/// `b` and `old` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
     b: *mut crate::cube::abi::RustScopeBuild,
     old: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp, oldr) = {
             let v = bld_view(b);
             let sp = bld_spec(&v);
             (v, sp, &*old)
         };
-        let mut flat = *oldr;
-        let mut owned = ptr::null_mut();
+        let (mut flat, mut owned) = (*oldr, ptr::null_mut());
         let mut src: *const SiftScopeMetaC = old;
         if oldr.dict.p.is_null() && oldr.dict.len <= SIFT_SCOPE_POOL_INLINE {
             crate::try_status!(sift_f2a_bytes_view(
@@ -412,9 +349,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
         let mut status;
         let mut code = 0u32;
         loop {
-            let mut str_owned = ptr::null_mut();
-            let mut len = 0u32;
-            let mut sptr = ptr::null();
+            let (mut str_owned, mut len, mut sptr) = (ptr::null_mut(), 0u32, ptr::null());
             status = sift_rs_f2a_scope_dict_get(
                 src.cast::<c_void>(),
                 code,
@@ -423,10 +358,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
                 &mut sptr,
                 err,
             );
-            if !status.is_ok() {
-                break;
-            }
-            if sptr.is_null() {
+            if !status.is_ok() || sptr.is_null() {
                 break;
             }
             let got = sift_sdict_intern(v.dict, sptr, len);
@@ -458,24 +390,16 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
         status
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_set_mask`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_set_mask(
     b: *mut crate::cube::abi::RustScopeBuild,
     mask: *const SiftScopeGranMaskC,
 ) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let v = bld_view(b);
         *v.mask_ptr = mask;
     }
 }
-
 fn key_takes(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32, gidx: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sbld_key_in_shard(sp, ord) {
             return false;
@@ -505,18 +429,12 @@ fn key_takes(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32, gidx: u32) -
         false
     }
 }
-
-/// FFI entrypoint for `sift_sbld_member_note`.
-///
-/// # Safety
-/// `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_member_note(
     k: *mut KeyAccC,
     member: i64,
     coded: bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let kr = &mut *k;
         if kr.nrefs == 0 && kr.mcount == 0 {
@@ -570,13 +488,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_note(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_ref_append`.
-///
-/// # Safety
-/// `k` must be valid and `k.nrefs < SIFT_SCOPE_L1_CAP`.
 pub unsafe fn sift_rs_f2a_sbld_ref_append(k: *mut KeyAccC, gidx: u32, slice_id: u32) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let kr = unsafe { &mut *k };
     if kr.nrefs == 0 {
         kr.first_arrival = kr.narrivals;
@@ -591,13 +503,11 @@ pub unsafe fn sift_rs_f2a_sbld_ref_append(k: *mut KeyAccC, gidx: u32, slice_id: 
     }
     kr.narrivals += 1;
 }
-
 pub(super) unsafe fn sbld_prepare_key(
     b: *mut crate::cube::abi::RustScopeBuild,
     ord: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut KeyAccC, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::check_status(sift_rs_f2a_sbld_cut_if_full(b, err))?;
         let mut k = ptr::null_mut();
@@ -606,11 +516,9 @@ pub(super) unsafe fn sbld_prepare_key(
         if st.is_ok() { Ok(k) } else { Err(st) }
     }
 }
-
 pub(crate) mod cut;
 pub(crate) mod pass;
 pub(crate) mod whole;
-
 use cut::granule_cut;
 use whole::{
     close_ref, em_fold_granule, em_fold_rows, first_owner, granule_whole, key_ensure_l1_excl,

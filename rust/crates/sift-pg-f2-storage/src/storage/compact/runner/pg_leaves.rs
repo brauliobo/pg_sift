@@ -1,53 +1,35 @@
-//! Rust implementations of Compact and Xform PG leaves replacing ~420 LOC of
-//! `src/host_pg/f2_compact_pg.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
-
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::abi::consts::{
+    SIFT_IOS_MAINT_SEQ, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_LINEAGE,
+};
 use crate::f2::storage::abi::structs::{
     CSiftColIn, CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRows,
 };
 use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformRootView,
 };
-
-use crate::storage::compact::runner::pg_try::CCompactFoldCallbacks;
-use crate::storage::compact::runner::pg_try::pg_try_into_err;
-
-use crate::f2::storage::abi::consts::{
-    SIFT_IOS_MAINT_SEQ, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_LINEAGE,
-};
-
+use crate::storage::compact::runner::pg_try::{CCompactFoldCallbacks, pg_try_into_err};
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::wire::SiftColMetaPageData;
 #[repr(C)]
 struct HybCdictCb {
     cdict: *mut c_void,
 }
-
 #[repr(C)]
 struct TransformRootPin {
     pin_id: u64,
 }
-
 unsafe extern "C" {
     static sift_compact_fold: *const CCompactFoldCallbacks;
-
 }
-
-use crate::f2::storage::compact::runner::f2cv_vac_op::sift_f2st_phase_visit;
-
-use crate::f2::storage::compact::runner::f2cv_vac_op::sift_col_meta_read;
-
+use crate::f2::storage::compact::runner::f2cv_vac_op::{sift_col_meta_read, sift_f2st_phase_visit};
 pub use crate::host::sift_mem_allocset_create;
-
 unsafe extern "C" fn hyb_cdict_free(arg: *mut c_void) {
-    // SAFETY: `arg` points to a PG-allocated `HybCdictCb`.
     unsafe {
         let h = &mut *arg.cast::<HybCdictCb>();
         if !h.cdict.is_null() {
@@ -56,15 +38,12 @@ unsafe extern "C" fn hyb_cdict_free(arg: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn root_pin_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to a PG-allocated `TransformRootPin`.
     unsafe {
         sift_f2st_phase_visit(5);
         crate::f2::storage::compact::runner::xform_rcache_api::sift_transform_root_pin_release(arg);
     }
 }
-
 pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
     rel: *mut HostRel,
     part_id: u64,
@@ -109,13 +88,10 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
         })
     }
 }
-
 #[inline]
 pub(crate) fn sift_f2c_fold_vtable() -> *const CCompactFoldCallbacks {
-    // SAFETY: reads global `sift_compact_fold` pointer.
     unsafe { sift_compact_fold }
 }
-
 pub(crate) unsafe fn sift_f2c_fold_open(
     rel: *mut HostRel,
     e: &CSiftPartitionEntry,
@@ -136,7 +112,6 @@ pub(crate) unsafe fn sift_f2c_fold_open(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2c_fold_folds_part(fold: *mut c_void, part_gen: u64) -> bool {
     unsafe {
         let vt = sift_compact_fold;
@@ -149,7 +124,6 @@ pub(crate) unsafe fn sift_f2c_fold_folds_part(fold: *mut c_void, part_gen: u64) 
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2c_fold_leaves(fold: *mut c_void) -> *const bool {
     unsafe {
         let vt = sift_compact_fold;
@@ -162,7 +136,6 @@ pub(crate) unsafe fn sift_f2c_fold_leaves(fold: *mut c_void) -> *const bool {
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2c_fold_apply(
     fold: *mut c_void,
     part_gen: u64,
@@ -178,7 +151,6 @@ pub(crate) unsafe fn sift_f2c_fold_apply(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2c_fold_prepare(
     fold: *mut c_void,
     part_id: u64,
@@ -192,7 +164,6 @@ pub(crate) unsafe fn sift_f2c_fold_prepare(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2c_fold_commit(
     fold: *mut c_void,
@@ -215,7 +186,6 @@ pub(crate) unsafe fn sift_f2c_fold_commit(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2c_fold_finish(fold: *mut c_void, committed: bool, holdoff: u32) {
     unsafe {
         if let Some(f) = (*sift_compact_fold).finish {
@@ -223,7 +193,6 @@ pub(crate) unsafe fn sift_f2c_fold_finish(fold: *mut c_void, committed: bool, ho
         }
     }
 }
-
 pub(crate) fn sift_f2c_fold_row_tids_fn()
 -> Option<unsafe extern "C" fn(*mut c_void, u64, u32, *mut u64, u32)> {
     unsafe {
@@ -231,7 +200,6 @@ pub(crate) fn sift_f2c_fold_row_tids_fn()
         if vt.is_null() { None } else { (*vt).row_tids }
     }
 }
-
 pub(crate) unsafe fn sift_f2c_hyb_fold_granule(fold: *mut c_void, part_gen: u64, g: u32) -> bool {
     unsafe {
         match (*sift_compact_fold).folds_granule {
@@ -240,20 +208,16 @@ pub(crate) unsafe fn sift_f2c_hyb_fold_granule(fold: *mut c_void, part_gen: u64,
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2c_hyb_set_io_seq(part: *mut CSiftPart) {
-    // SAFETY: `part` is valid.
     unsafe { (*part).io_mode = SIFT_IOS_MAINT_SEQ };
 }
-
 pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
 ) -> u16 {
     unsafe { crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, e.cast()).flags }
 }
-
 pub(crate) unsafe fn sift_f2c_edit_init_online(
     edit: *mut c_void,
     part_id: u64,
@@ -273,7 +237,6 @@ pub(crate) unsafe fn sift_f2c_edit_init_online(
         };
     }
 }
-
 pub(crate) unsafe fn sift_f2c_edit_set_publish(
     edit: *mut c_void,
     add_parts: *const CSiftPartDesc,
@@ -291,7 +254,6 @@ pub(crate) unsafe fn sift_f2c_edit_set_publish(
         ed.committed = committed;
     }
 }
-
 pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
     rel: *mut HostRel,
     new_ref: *const CSiftManifestScopeRef,
@@ -314,7 +276,6 @@ pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
     }
     applied
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
     rel: *mut HostRel,
@@ -363,7 +324,6 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
         )
     }
 }
-
 unsafe fn register_cleanup<T>(
     cx: *mut HostMemCtx,
     data: T,
@@ -384,15 +344,9 @@ unsafe fn register_cleanup<T>(
         Some(p)
     }
 }
-
 pub(crate) unsafe fn sift_f2c_hyb_cdict_register(cx: *mut HostMemCtx, cdict: *mut c_void) {
     unsafe { register_cleanup(cx, HybCdictCb { cdict }, hyb_cdict_free) };
 }
-
-/// Exported to `src/host_pg/f2_scope_pg_lin_leaf.c` (replaces C implementation in `f2_compact_pg.c`).
-///
-/// # Safety
-/// `rel`, `meta`, and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_find_lineage_ref(
     rel: *mut HostRel,
@@ -423,7 +377,6 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
         found
     }
 }
-
 pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(
     rel: *mut HostRel,
     compat_out: &mut u64,
@@ -435,7 +388,6 @@ pub(crate) unsafe fn sift_xform_pg_meta_compat_has_lineage(
         sift_transform_find_lineage_ref(rel, &meta, &mut r)
     }
 }
-
 pub(crate) unsafe fn sift_xform_pg_meta_dir_fields(
     meta: *const c_void,
     nscopes: &mut u32,
@@ -449,7 +401,6 @@ pub(crate) unsafe fn sift_xform_pg_meta_dir_fields(
         *dir_gen = m.scope_dir_gen;
     }
 }
-
 pub(crate) unsafe fn sift_xform_pg_attach_pin(out: *mut CSiftTransformRootView, pin_id: u64) {
     unsafe {
         let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
@@ -458,7 +409,6 @@ pub(crate) unsafe fn sift_xform_pg_attach_pin(out: *mut CSiftTransformRootView, 
         }
     }
 }
-
 pub(crate) unsafe fn sift_xform_pg_take_pin_id(cache_pin: *mut c_void) -> u64 {
     unsafe {
         if cache_pin.is_null() {

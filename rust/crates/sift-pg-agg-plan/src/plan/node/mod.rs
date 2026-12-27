@@ -1,10 +1,3 @@
-//! live C-ABI cutovers (`agg::plan::node`) for:
-//! `datum`, `dim_cache`, `dim_keyed`, `explain_bounds`, `first_latest`,
-//! `fuse_safety`, `group_ht`, `misc`, and `node`.
-//!
-//! Every C-ABI entrypoint executes inside `pg_rs_call` + `run_ffi` so zero
-//! `siglongjmp` unwinds ever cross a live Rust `Drop` frame.
-
 use sift_pg_base::host_result;
 #[cfg(feature = "host-pg")]
 pub mod callbacks;
@@ -30,24 +23,23 @@ pub mod misc;
 pub mod pipe;
 #[cfg(feature = "host-pg")]
 pub mod scan;
+pub(crate) mod snapshot;
 #[cfg(feature = "host-pg")]
 pub mod stream;
-
-pub(crate) mod snapshot;
 use self::ca::Request;
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-use std::ffi::CString;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+pub use crate::abi::consts::{
+    RECORDOID, SAGG_SRC_ATTR, SIFT_STAR_MAX_DIMS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR,
+};
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::guard::run_ffi;
 use crate::hooks::pg_op;
-use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
-use sift_pg_base::pg::frame::pg_rs_call;
-
+pub use crate::plan::consts::{
+    DEFAULT_COLLATION_OID, FIRST_NORMAL_OBJECT_ID, PG_CATALOG_NAMESPACE,
+    SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM,
+};
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
+pub use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
 pub use sift_abi::agg::{
     SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT_ROWS, SAGG_SUM, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT,
     SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64,
@@ -55,51 +47,32 @@ pub use sift_abi::agg::{
 };
 pub use sift_abi::ffi::CSiftInterval16;
 pub use sift_abi::hash::SIFT_FIB64;
+pub use sift_abi::pg::{BITOID, MONEY_OID as CASHOID, RECORDARRAYOID, VARBITOID};
 pub use sift_abi::pg::{
     BOOLOID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
-
-pub use crate::abi::consts::RECORDOID;
-pub use crate::plan::consts::DEFAULT_COLLATION_OID;
-pub use crate::plan::consts::FIRST_NORMAL_OBJECT_ID;
-pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
-pub use sift_abi::pg::BITOID;
-pub use sift_abi::pg::MONEY_OID as CASHOID;
-pub use sift_abi::pg::RECORDARRAYOID;
-pub use sift_abi::pg::VARBITOID;
-
-pub use crate::abi::consts::SAGG_SRC_ATTR;
-pub use crate::abi::consts::SIFT_STAR_MAX_DIMS;
-pub use crate::abi::consts::SIFT_VEC_ALIGN;
-pub use crate::abi::consts::SIFT_VEC_PAD;
-pub use crate::abi::consts::SVD_PG_EXPR;
-pub use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
-pub use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
-pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
-pub use sift_pg_agg_exec::consts::SSO_SCAN;
-
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
+pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
+use sift_pg_base::pg::frame::pg_rs_call;
+use std::ffi::CString;
 pub(crate) mod ca;
-
 pub fn reset_expr(ctx: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: The expression context belongs to the executing node.
     unsafe {
         sift_pg_agg_abi::pwt_pg_leaves::c_try(|| {
             sift_pg_agg_exec::abi::pg_sys::sift_plan_reset(ctx)
         })
     }
 }
-
 pub fn clear_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
-    // SAFETY: The scan owns the tuple slot.
     unsafe {
         sift_pg_agg_abi::pwt_pg_leaves::c_try(|| {
             sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)
         })
     }
 }
-
-/// Appends `len` bytes from `src` onto a `SiftHugeBytes` buffer (`op == 34`, `w[0] == 15`, `s[0] == 2`).
 #[inline]
 pub fn hbytes_put(buf: *mut c_void, src: *const c_void, len: u32) -> Result<(), SiftError> {
     let mut a = ca::GroupUpdate::default();
@@ -110,8 +83,6 @@ pub fn hbytes_put(buf: *mut c_void, src: *const c_void, len: u32) -> Result<(), 
     a.oid1 = len;
     a.execute()
 }
-
-/// Extracts `(paramno, paramval)` from a `NestLoopParam` node (`op == 24`, `w[0] == 5`, `b[1] == true`).
 #[inline]
 pub fn nlp_param(nlp: *mut c_void) -> Result<(i32, *mut c_void), SiftError> {
     let mut pa = ca::Append::default();
@@ -121,8 +92,6 @@ pub fn nlp_param(nlp: *mut c_void) -> Result<(i32, *mut c_void), SiftError> {
     pa.execute()?;
     Ok((pa.index0, pa.arg2))
 }
-
-/// Fetches `(es_query_cxt, tts_tupleDescriptor, ecxt_per_tuple_memory)` via `op == 32`, `w[0] == 8`, `s[0] == 2`.
 #[inline]
 pub fn exec_slot_meta(
     node: *mut c_void,
@@ -131,7 +100,6 @@ pub fn exec_slot_meta(
     ec: *mut c_void,
 ) -> Result<(*mut c_void, *mut c_void, *mut c_void), SiftError> {
     let mut meta = ca::Slot::default();
-
     meta.arg0 = node;
     meta.arg1 = estate.cast();
     meta.arg2 = scan_slot.cast();
@@ -139,20 +107,13 @@ pub fn exec_slot_meta(
     meta.execute()?;
     Ok((meta.arg4, meta.arg5, meta.arg6))
 }
-
-/// Runs a fallible Rust body inside `pg_rs_call` + `run_ffi` (void return).
 #[inline]
 pub fn rs_void<F: FnOnce() -> Result<(), SiftError>>(f: F) {
-    // SAFETY: `run_ffi` catches panics and drops all Rust locals before returning status;
-    // `pg_rs_call` only calls `sift_pg_raise_status` after `f` has returned.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| run_ffi(eb, f)) };
 }
-
-/// Runs a fallible Rust body inside `pg_rs_call` + `run_ffi`, returning a `Copy` value.
 #[inline]
 pub fn rs_out<T: Copy + Default, F: FnOnce() -> Result<T, SiftError>>(f: F) -> T {
     let mut out = T::default();
-    // SAFETY: `out` is `Copy` (no `Drop`), and `f` drops all locals before `pg_rs_call` raises.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             run_ffi(eb, || {
@@ -163,8 +124,6 @@ pub fn rs_out<T: Copy + Default, F: FnOnce() -> Result<T, SiftError>>(f: F) -> T
     }
     out
 }
-
-/// Allocates memory in `cx` (null => `CurrentMemoryContext`) via `sift_host_alloc`.
 #[inline]
 pub fn pg_alloc_cx(
     cx: *mut sift_abi::HostMemCtx,
@@ -174,40 +133,30 @@ pub fn pg_alloc_cx(
 ) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let sz = bytes.max(1);
-    // SAFETY: `sift_host_alloc` is `SIFT_HOST_TRY`-guarded and never longjmps.
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, align, zero, &mut eb) };
     if ptr.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
     }
     Ok(ptr)
 }
-
-/// Reallocates PG-allocated memory via `sift_host_realloc`.
 #[inline]
 pub fn pg_realloc(ptr: *mut c_void, new_bytes: usize) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_realloc` is `SIFT_HOST_TRY`-guarded and never longjmps.
     let out = unsafe { sift_host_realloc(ptr, ptr::null_mut(), new_bytes.max(1), &mut eb) };
     if out.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
     }
     Ok(out)
 }
-
-/// Frees a PG-allocated pointer via `sift_host_free`.
 #[inline]
 pub fn pg_free(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was allocated in a PostgreSQL `MemoryContext`.
         unsafe { sift_host_free(ptr) };
     }
 }
-
-/// Duplicates a Rust `&str` as a NUL-terminated string inside `cx`.
 pub fn pg_strdup_cx(cx: *mut sift_abi::HostMemCtx, s: &str) -> Result<*mut c_char, SiftError> {
     let n = s.len();
     let p = pg_alloc_cx(cx, n + 1, 1, false)?.cast::<u8>();
-    // SAFETY: `p` has room for `n + 1` bytes.
     unsafe {
         if n > 0 {
             ptr::copy_nonoverlapping(s.as_ptr(), p, n);
@@ -216,76 +165,62 @@ pub fn pg_strdup_cx(cx: *mut sift_abi::HostMemCtx, s: &str) -> Result<*mut c_cha
     }
     Ok(p.cast::<c_char>())
 }
-
-/// Registers a reset callback on PostgreSQL `MemoryContext` `cx`.
 #[inline]
 pub fn pg_mcxt_register(
     cx: *mut sift_abi::HostMemCtx,
     cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: `sift_host_mcxt_register_cb` is `SIFT_HOST_TRY`-guarded.
     unsafe { host_result!(sift_host_mcxt_register_cb(cx, cb, arg)) }
 }
-
-/// Rust-side `MemoryContext`-owned handle slot (replaces throwing C `sift_rs_own`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct OwnedSlot {
     pub ptr: *mut c_void,
     pub drop_fn: unsafe extern "C" fn(*mut c_void),
 }
-
 unsafe extern "C" fn owned_slot_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    // SAFETY: `arg` points to an `OwnedSlot` allocated in the dying `MemoryContext`.
-    let slot = unsafe { &mut *arg.cast::<OwnedSlot>() };
-    let p = slot.ptr;
-    slot.ptr = ptr::null_mut();
-    if !p.is_null() {
-        // SAFETY: `p` has not been dropped yet and matches `drop_fn`.
-        unsafe { (slot.drop_fn)(p) };
+    unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let slot = &mut *arg.cast::<OwnedSlot>();
+        let p = slot.ptr;
+        slot.ptr = ptr::null_mut();
+        if !p.is_null() {
+            (slot.drop_fn)(p);
+        }
     }
 }
-
-/// Attaches a Rust heap pointer `ptr` (freed by `drop_fn`) to PostgreSQL `MemoryContext` `cx`.
 pub fn own_in_cx(
     cx: *mut sift_abi::HostMemCtx,
     ptr: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut OwnedSlot, SiftError> {
-    let slot = pg_alloc_cx(cx, size_of::<OwnedSlot>(), align_of::<OwnedSlot>(), false)?
-        .cast::<OwnedSlot>();
-    // SAFETY: `slot` is freshly allocated and aligned for `OwnedSlot`.
     unsafe {
+        let slot = pg_alloc_cx(cx, size_of::<OwnedSlot>(), align_of::<OwnedSlot>(), false)?
+            .cast::<OwnedSlot>();
         *slot = OwnedSlot { ptr, drop_fn };
+        if let Err(e) = pg_mcxt_register(cx, owned_slot_cb, slot.cast()) {
+            drop_fn(ptr);
+            return Err(e);
+        }
+        Ok(slot)
     }
-    if let Err(e) = pg_mcxt_register(cx, owned_slot_cb, slot.cast()) {
-        // SAFETY: callback was not registered, so caller owns `ptr`; drop immediately.
-        unsafe { drop_fn(ptr) };
-        return Err(e);
-    }
-    Ok(slot)
 }
-
-/// Disarms `slot` (if non-null) and drops its owned pointer once.
 pub unsafe fn owned_drop(slot: *mut OwnedSlot) {
-    if slot.is_null() {
-        return;
-    }
-    // SAFETY: caller ensures `slot` is valid.
-    let s = unsafe { &mut *slot };
-    let p = s.ptr;
-    s.ptr = ptr::null_mut();
-    if !p.is_null() {
-        // SAFETY: `p` is live and matches `s.drop_fn`.
-        unsafe { (s.drop_fn)(p) };
+    unsafe {
+        if slot.is_null() {
+            return;
+        }
+        let s = &mut *slot;
+        let p = s.ptr;
+        s.ptr = ptr::null_mut();
+        if !p.is_null() {
+            (s.drop_fn)(p);
+        }
     }
 }
-
-/// Creates a PG AllocSet context via `op == 6`.
 pub fn pg_mcxt_create(
     kind: u32,
     parent: *mut sift_abi::HostMemCtx,
@@ -298,8 +233,6 @@ pub fn pg_mcxt_create(
     a.execute()?;
     Ok(a.arg1.cast())
 }
-
-/// Resolves domain base type (`sift_base_type`).
 #[inline]
 pub fn base_type(typid: u32) -> Result<u32, SiftError> {
     if typid >= FIRST_NORMAL_OBJECT_ID {
@@ -308,28 +241,20 @@ pub fn base_type(typid: u32) -> Result<u32, SiftError> {
         Ok(typid)
     }
 }
-
-/// Checks `sift_text_bytes_equal(collid)`.
 #[inline]
 pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
     Ok(pg_op(25, u64::from(collid), 0, 8)? != 0)
 }
-
-/// Pure Rust `sift_agg_class(typid)`.
 #[inline]
 pub fn agg_class(typid: u32) -> i32 {
     crate::hooks::sift_r3_sp_agg_class(typid)
 }
-
-/// Reads PostgreSQL runtime GUCs and scalar budgets via `op == 18`.
 #[inline]
 pub(crate) fn pg_gucs() -> Result<ca::Budgets, SiftError> {
     let mut a = ca::Budgets::default();
     a.execute()?;
     Ok(a)
 }
-
-/// Shared PG List / Bitmapset leaf helpers via `op == 25`.
 #[inline]
 pub fn pg_list_len(list: *const sift_abi::PgList) -> Result<usize, SiftError> {
     if list.is_null() {
@@ -337,12 +262,10 @@ pub fn pg_list_len(list: *const sift_abi::PgList) -> Result<usize, SiftError> {
     }
     Ok(pg_op(1, list as usize as u64, 0, 0)? as usize)
 }
-
 #[inline]
 pub fn pg_list_nth(list: *const sift_abi::PgList, idx: usize) -> Result<*mut c_void, SiftError> {
     Ok(pg_op(2, list as usize as u64, 0, idx as i64)? as usize as *mut c_void)
 }
-
 #[inline]
 pub fn pg_list_nth_int(list: *const sift_abi::PgList, idx: usize) -> Result<i32, SiftError> {
     let mut a = ca::ListNumber::default();
@@ -351,7 +274,6 @@ pub fn pg_list_nth_int(list: *const sift_abi::PgList, idx: usize) -> Result<i32,
     a.execute()?;
     Ok(a.value0 as i32)
 }
-
 #[inline]
 pub fn pg_list_nth_oid(list: *const sift_abi::PgList, idx: usize) -> Result<u32, SiftError> {
     let mut a = ca::ListNumber::default();
@@ -361,7 +283,6 @@ pub fn pg_list_nth_oid(list: *const sift_abi::PgList, idx: usize) -> Result<u32,
     a.execute()?;
     Ok(a.value0 as u32)
 }
-
 #[inline]
 pub fn pg_lappend(
     list: *mut sift_abi::PgList,
@@ -373,7 +294,6 @@ pub fn pg_lappend(
     a.execute()?;
     Ok(a.arg1)
 }
-
 #[inline]
 pub fn pg_lappend_int(list: *mut sift_abi::PgList, v: i32) -> Result<*mut c_void, SiftError> {
     let mut a = ca::List::default();
@@ -383,7 +303,6 @@ pub fn pg_lappend_int(list: *mut sift_abi::PgList, v: i32) -> Result<*mut c_void
     a.execute()?;
     Ok(a.arg1)
 }
-
 #[inline]
 pub fn pg_lappend_oid(list: *mut sift_abi::PgList, oid: u32) -> Result<*mut c_void, SiftError> {
     let mut a = ca::List::default();
@@ -393,7 +312,6 @@ pub fn pg_lappend_oid(list: *mut sift_abi::PgList, oid: u32) -> Result<*mut c_vo
     a.execute()?;
     Ok(a.arg1)
 }
-
 #[inline]
 pub fn pg_list_make2(x: *mut c_void, y: *mut c_void) -> Result<*mut sift_abi::PgList, SiftError> {
     let mut a = ca::List::default();
@@ -403,7 +321,6 @@ pub fn pg_list_make2(x: *mut c_void, y: *mut c_void) -> Result<*mut sift_abi::Pg
     a.execute()?;
     Ok(a.arg1.cast())
 }
-
 #[inline]
 pub fn pg_list_copy(list: *const sift_abi::PgList) -> Result<*mut sift_abi::PgList, SiftError> {
     let mut a = ca::List::default();
@@ -412,7 +329,6 @@ pub fn pg_list_copy(list: *const sift_abi::PgList) -> Result<*mut sift_abi::PgLi
     a.execute()?;
     Ok(a.arg1.cast())
 }
-
 #[inline]
 pub fn pg_list_concat(
     l1: *mut sift_abi::PgList,
@@ -425,7 +341,6 @@ pub fn pg_list_concat(
     a.execute()?;
     Ok(a.arg1.cast())
 }
-
 #[inline]
 pub fn pg_list_free(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
     if !list.is_null() {
@@ -436,7 +351,6 @@ pub fn pg_list_free(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[inline]
 pub fn pg_bms_add(bms: *mut sift_abi::PgBitmapset, x: i32) -> Result<*mut c_void, SiftError> {
     let mut a = ca::List::default();
@@ -446,7 +360,6 @@ pub fn pg_bms_add(bms: *mut sift_abi::PgBitmapset, x: i32) -> Result<*mut c_void
     a.execute()?;
     Ok(a.arg1)
 }
-
 #[inline]
 pub fn pg_bms_free(bms: *mut sift_abi::PgBitmapset) -> Result<(), SiftError> {
     if !bms.is_null() {
@@ -457,7 +370,6 @@ pub fn pg_bms_free(bms: *mut sift_abi::PgBitmapset) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[inline]
 pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: i32) -> Result<i32, SiftError> {
     if bms.is_null() {
@@ -469,7 +381,6 @@ pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: i32) -> Result<i32, 
     a.execute()?;
     Ok(a.index1)
 }
-
 #[inline]
 pub fn pg_bms_subset(
     sub: *const c_void,
@@ -482,35 +393,28 @@ pub fn pg_bms_subset(
     a.execute()?;
     Ok(a.index1 != 0)
 }
-
-/// Converts a Rust `&str` to a lossy `CString` (replaces interior NUL with space).
 #[inline]
 pub fn cstring_lossy(s: &str) -> CString {
     CString::new(s).unwrap_or_else(|_| {
         CString::new(s.replace('\0', " ")).unwrap_or_else(|_| CString::default())
     })
 }
-
 pub fn arm_state(state: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let s = snapshot::plan_state(state, false)?;
     Ok((s.outer, s.plan))
 }
-
 pub fn arm_scan(state: *mut c_void) -> Result<(u32, *mut c_void), SiftError> {
     let s = snapshot::scan_state(state, ptr::null_mut())?;
     Ok((s.kind, s.child_or_index))
 }
-
 pub fn arm_tree(plan: *mut c_void) -> Result<(bool, *mut c_void), SiftError> {
     let s = snapshot::plan_tree(plan, ptr::null_mut())?;
     Ok((s.sort_or_gather, s.quals))
 }
-
 pub fn arm_details(plan: *mut c_void) -> Result<(u32, u32, bool), SiftError> {
     let s = snapshot::plan_details(plan)?;
     Ok((s.kind, s.subtype, s.aggregate))
 }
-
 pub fn group_sort_ref(clause: *mut c_void) -> Result<u32, SiftError> {
     Ok(ca::Sortref {
         oid0: 3,
@@ -520,12 +424,10 @@ pub fn group_sort_ref(clause: *mut c_void) -> Result<u32, SiftError> {
     .run()?
     .oid2)
 }
-
 pub fn scan_plan_qual(state: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let s = snapshot::scan_node(state)?;
     Ok((s.plan, s.arg6))
 }
-
 pub fn dimension_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -538,7 +440,6 @@ pub fn dimension_path(
     .run()?
     .arg2)
 }
-
 pub fn projection_context(
     expr_context: *mut sift_abi::PgExprContext,
     slot: *mut c_void,

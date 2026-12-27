@@ -1,18 +1,10 @@
-//! Format 1 segment deep verification (`src/col/f1/seg/maint.c` part 2:
-//! `sift_cseg_verify` and all unit/dict/vers/set/run/hll/point/ktab checks).
-
-use crate::common::host_out;
-use core::ffi::c_int;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_host::SiftError;
-
+use super::maint_verify_parts::*;
 use crate::abi::bm::{
     RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_COUNT,
     SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_TAGS,
     SIFT_COL_MAX_COLS, SIFT_CRUN_ORD, SIFT_SEG_DIRTY, sift_r3_mcxt_current,
 };
+use crate::common::host_out;
 use crate::core::enc::sift_rs_cchunk_zone;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
 use crate::core::{
@@ -21,9 +13,7 @@ use crate::core::{
 use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_unit_impl;
-use crate::seg::core::sift_r3_live_ndead;
+use crate::seg::core::{cseg_close_impl, cseg_unit_impl, sift_r3_live_ndead};
 use crate::seg::dict::cseg_dict_impl;
 use crate::seg::dict_exports::{sift_rs_cseg_dict_counted, sift_rs_cseg_dict_hashed};
 use crate::seg::dict_search::{
@@ -52,9 +42,10 @@ use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT
 use crate::table::col::dict_order::{sift_cdict_str, sift_cstr_cmp};
 use crate::table::col::ktab::{SiftCKtab, sift_ktab_add, sift_ktab_begin, sift_ktab_check};
 use crate::table::col::runs::{SiftCPaggColC, SiftCRunC};
-
-use super::maint_verify_parts::*;
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 unsafe fn verify_unit(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -63,16 +54,13 @@ unsafe fn verify_unit(
     kt: *mut SiftCKtab,
     crows: &mut [Vec<u32>],
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let r = &*s.sbdir.add(u as usize);
         let sc = s.schema;
-        let ncols = (*sc).ncols as usize;
-        let mut len = 0u32;
+        let (ncols, mut len) = ((*sc).ncols as usize, 0u32);
         let rec = cseg_unit_impl(seg, u, &mut len)?;
-        let mut clen = 0u32;
-        let mut elen = 0u32;
+        let (mut clen, mut elen) = (0u32, 0u32);
         let cube = cseg_cube_impl(seg, u, &mut clen)?;
         let ecube = cseg_ecube_impl(seg, u, &mut elen)?;
         let mut v: SiftCUnitViewC = core::mem::zeroed();
@@ -100,13 +88,11 @@ unsafe fn verify_unit(
                 )));
             }
         }
-
         let mut group_elems = [0u64; SIFT_COL_MAX_COLS];
         let mut pcol: Vec<SiftCPaggColC> = vec![core::mem::zeroed(); ncols];
         let mut kept_vals: Vec<Vec<i64>> = vec![Vec::new(); ncols];
         let mut kept_nulls: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let fmt = s.entry.format;
-
         for c in 0..ncols {
             let def = &*(*sc).cols.add(c);
             let expected_n = if def.parent < 0 {
@@ -174,7 +160,6 @@ unsafe fn verify_unit(
             }
             let mut vals = vec![0i64; (ch.n as usize) + SIFT_COL_PAD / 8];
             host_result!(sift_r3_cchunk_decode(&ch, vals.as_mut_ptr()))?;
-
             let mut stored = SiftCZoneC::default();
             let computed = host_out(SiftCZoneC::default(), |computed, eb| {
                 sift_rs_cchunk_zone(&ch, u32::from(def.store), computed, eb)
@@ -201,8 +186,7 @@ unsafe fn verify_unit(
                 hi: 0,
             };
             if def.store == SIFT_COLS_INT {
-                let mut la = SiftCLeafAggC::default();
-                let mut sa = SiftCAggC::default();
+                let (mut la, mut sa) = (SiftCLeafAggC::default(), SiftCAggC::default());
                 sift_cpagg_leaf(&pc, &mut la);
                 sift_rs_cseg_agg(seg, c as c_int, u, &mut sa)?;
                 if sa.sum.lo != la.sum.lo
@@ -217,7 +201,6 @@ unsafe fn verify_unit(
                     )));
                 }
             }
-
             verify_set(seg, c as c_int, u, &pc)?;
             verify_run(seg, c as c_int, u, &pc, keys.as_ptr())?;
             verify_hll(seg, c as c_int, u, &pc)?;
@@ -227,7 +210,6 @@ unsafe fn verify_unit(
                 None
             };
             verify_point(seg, c as c_int, u, &pc, grp, keys.as_ptr(), &mut listed[c])?;
-
             if def.store == SIFT_COLS_STR && ch.enc != SIFT_COLENC_ISTR {
                 let d = cseg_dict_impl(seg, c as c_int)?;
                 let dn = (*d).n;
@@ -277,7 +259,6 @@ unsafe fn verify_unit(
                 };
             }
         }
-
         if !kt.is_null() {
             sift_ktab_add(kt, pcol.as_ptr(), r.nrows);
         }
@@ -297,9 +278,7 @@ unsafe fn verify_unit(
             )));
         }
         if fmt >= SIFT_COL_FORMAT_EXCEPT {
-            let mut xlen = 0u32;
-            let mut xelen = 0u32;
-            let mut xcube = ptr::null();
+            let (mut xlen, mut xelen, mut xcube) = (0u32, 0u32, ptr::null());
             let mut xecube = ptr::null();
             sift_rs_cseg_xcube(seg, u, &mut xlen, &mut xcube)?;
             sift_rs_cseg_xecube(seg, u, &mut xelen, &mut xecube)?;
@@ -345,13 +324,10 @@ unsafe fn verify_unit(
         Ok(())
     }
 }
-
 unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
-        let ncols = (*s.schema).ncols as usize;
-        let fmt = s.entry.format;
+        let (ncols, fmt) = ((*s.schema).ncols as usize, s.entry.format);
         for c in 0..ncols {
             if (*(*s.schema).cols.add(c)).store != SIFT_COLS_STR {
                 continue;
@@ -415,14 +391,10 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `out` must be valid.
 pub unsafe fn sift_rs_cseg_verify(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let ncols = (*s.schema).ncols as usize;
@@ -436,12 +408,10 @@ pub unsafe fn sift_rs_cseg_verify(
         }
         let cur = sift_r3_mcxt_current();
         let kt = sift_ktab_begin(s.schema, haskt.as_ptr(), cur);
-
         sift_rs_cseg_live_verify(seg)?;
         sift_rs_cseg_verify_mirror(seg)?;
         verify_vers(seg)?;
         verify_dicts(seg)?;
-
         let mut crows: Vec<Vec<u32>> = vec![Vec::new(); ncols];
         for (c, row_vec) in crows.iter_mut().enumerate() {
             let counted = sift_pg_base::guard::result_out(false, |output| {
@@ -455,7 +425,6 @@ pub unsafe fn sift_rs_cseg_verify(
         sift_rs_cseg_verify_points(seg)?;
         sift_rs_cseg_verify_lst(seg)?;
         sift_rs_cseg_net_verify(seg)?;
-
         let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut listed = vec![0u64; ncols];
         for u in 0..s.nsb {
@@ -525,8 +494,7 @@ pub unsafe fn sift_rs_cseg_verify(
             if want != 0 {
                 let mut have = 0u32;
                 for u in 0..s.nsb {
-                    let mut r = SiftCRunC::default();
-                    let mut at = 0u64;
+                    let (mut r, mut at) = (SiftCRunC::default(), 0u64);
                     if cseg_run_impl(seg, c as c_int, u, &mut r, &mut at)? {
                         have |= if r.kind == SIFT_CRUN_ORD {
                             RUNS_ORD

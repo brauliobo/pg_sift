@@ -1,28 +1,19 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_scope.c` (`col/f2/agg/ffi.h`):
-//! - `sift_agg_preagg_scope_bind`
-//! - `sift_agg_preagg_scope_cell_mult`
-//! - `sift_agg_preagg_scope_scale_cell`
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
+use crate::consts::SIFT_PSCOPE_NONE;
 use crate::preagg::core::sift_agg_preagg_row_dim;
 use crate::preagg::dist::sift_agg_preagg_find_dim_kind;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PREAGG_MAX_DIMS,
 };
 use crate::source::table_arms::sift_f2_agg_unit_weights;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_pg_agg_plan::plan::scope::scan::sift_agg_scope_weight_str;
 use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_weight_i64;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
-
-use crate::consts::SIFT_PSCOPE_NONE;
 const SIFT_PSCOPE_MEMBERSHIP: u32 = 1;
 const SIFT_PSCOPE_MULTIPLICITY: u32 = 2;
-
 pub use sift_pg_f2_scope::shared::CSiftKeyDict;
-
 /// C-ABI mirror of `SiftPreaggGroupHdr` (`src/col/f2/preagg/v2.h`, 144 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -34,19 +25,12 @@ pub struct CSiftPreaggGroupHdr {
     pub pad2: u32,
     pub keys: [i64; SIFT_PREAGG_MAX_DIMS],
 }
-
 pub use sift_pg_f2_scope::shared::CSiftPreaggScopeBind;
-
 const _: () = {
     assert!(size_of::<CSiftKeyDict>() == 48);
     assert!(size_of::<CSiftPreaggGroupHdr>() == 144);
     assert!(size_of::<CSiftPreaggScopeBind>() == 16);
 };
-
-/// Binds scope membership/multiplicity onto a preagg cube dimension (`sift_agg_preagg_scope_bind`).
-///
-/// # Safety
-/// `o`, `cd`, and `out` must be valid pointers; `weights` may be null.
 pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
     weights: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -54,18 +38,15 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
     raw_leaf: c_int,
     out: *mut CSiftPreaggScopeBind,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return false;
         }
-
         *out = CSiftPreaggScopeBind {
             mode: SIFT_PSCOPE_NONE,
             scope_dim: -1,
             weights: ptr::null(),
         };
-
         if weights.is_null() {
             return true;
         }
@@ -94,7 +75,6 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
             return false;
         }
         let unit = sift_f2_agg_unit_weights(weights);
-
         (*out).mode = if unit {
             SIFT_PSCOPE_MEMBERSHIP
         } else {
@@ -102,15 +82,9 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
         };
         (*out).scope_dim = dim;
         (*out).weights = weights;
-
         true
     }
 }
-
-/// Computes effective cell multiplicity under scope binding `sb` (`sift_agg_preagg_scope_cell_mult`).
-///
-/// # Safety
-/// `sb`, `cd`, `dicts`, and `grp` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
     sb: *const CSiftPreaggScopeBind,
@@ -118,7 +92,6 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
     dicts: *const CSiftKeyDict,
     grp: *const CSiftPreaggGroupHdr,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sb.is_null() {
             return 1;
@@ -146,7 +119,6 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
             }
             let code = key as usize;
             let (start, end) = (*d.off.add(code), *d.off.add(code + 1));
-
             sift_agg_scope_weight_str(
                 sbr.weights.cast(),
                 d.bytes.add(start as usize),
@@ -162,12 +134,6 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
         }
     }
 }
-
-/// Scales cell accumulators by join multiplicity `mult` (skipping `COUNT(DISTINCT)`)
-/// (`sift_agg_preagg_scope_scale_cell`).
-///
-/// # Safety
-/// `sb`, `spec`, and `acc` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
     sb: *const CSiftPreaggScopeBind,
@@ -175,14 +141,14 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
     acc: *mut c_void,
     mult: u32,
 ) -> bool {
-    if sb.is_null() {
-        return true;
+    unsafe {
+        if sb.is_null() {
+            return true;
+        }
+        let sbr = &*sb;
+        if sbr.mode != SIFT_PSCOPE_MULTIPLICITY || mult <= 1 {
+            return true;
+        }
+        crate::abi_readers::scope_scale_all(spec, acc, mult)
     }
-    // SAFETY: `sb` is non-null.
-    let sbr = unsafe { &*sb };
-    if sbr.mode != SIFT_PSCOPE_MULTIPLICITY || mult <= 1 {
-        return true;
-    }
-    // SAFETY: PG_TRY-guarded C helper loops over `spec->agg[j]` and calls `sift_agg_scope_scale_acc`.
-    unsafe { crate::abi_readers::scope_scale_all(spec, acc, mult) }
 }

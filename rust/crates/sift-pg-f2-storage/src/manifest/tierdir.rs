@@ -1,13 +1,15 @@
-//! Live C-ABI cutover replacing `src/core/f2/manifest/tierdir.c`.
-//!
-//! O(k log N) copy-on-write B+tree editor for Format 2.4 tiered part refs,
-//! backed by `sift-f2-manifest::tierdir` page codecs & validators and
-//! `CAbiHost` for zero extra disk reads/writes.
-
+use super::{INVALID_BLOCK_NUMBER, corrupt_err};
+use crate::c::CAbiHost;
+use crate::f2::manifest::aux::sift_rs_tierdir_find;
+use crate::f2::manifest::mf::io::{
+    CSiftManifestEdit, MfChange, MfCreated, MfTree, sift_mf_pg_max_standby_delay,
+    write_image_inner, write_pages_inner,
+};
+use crate::f2::manifest::mf::rt_parts::new_gen_inner;
+use crate::f2::manifest::pg_io::sift_f2_pg_now_us;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::{ptr, slice};
-
 use sift_f2_manifest::tierdir::{
     TierDirPage, apply_tier_compat_flags, check_tier_refs, expire_tier_ref, format_tier_interior,
     format_tier_leaf, merge_tier_leaf_ops, read_tier_page, tier_grace_us, tier_int_route,
@@ -18,33 +20,17 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, RelHandle, SiftError};
-
-use crate::c::CAbiHost;
-use crate::f2::manifest::aux::sift_rs_tierdir_find;
-use crate::f2::manifest::mf::io::{
-    CSiftManifestEdit, MfChange, MfCreated, MfTree, sift_mf_pg_max_standby_delay,
-    write_image_inner, write_pages_inner,
-};
-use crate::f2::manifest::mf::rt_parts::new_gen_inner;
-use crate::f2::manifest::pg_io::sift_f2_pg_now_us;
-
-use super::{INVALID_BLOCK_NUMBER, corrupt_err};
-
 const SIFT_TIER_MAX_REFS: u32 = 16_777_216;
-
 #[derive(Copy, Clone)]
 struct TierOp {
     part_gen: u64,
     is_drop: bool,
     tref: SiftTierPartRef,
 }
-
-/// Direct C-ABI export replacing `sift_tier_grace_us`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tier_grace_us() -> i64 {
     tier_grace_us(sift_mf_pg_max_standby_delay())
 }
-
 pub(crate) fn apply_tier_inner(meta: &mut SiftColMetaPageData, ch: &MfChange) {
     meta.tier_dir_blk = ch.tier_dir_blk;
     meta.ntier_parts = ch.ntier_parts;
@@ -56,11 +42,9 @@ pub(crate) fn apply_tier_inner(meta: &mut SiftColMetaPageData, ch: &MfChange) {
         ch.tier_has_v2,
     );
 }
-
 fn int_route(keys: &[SiftTierDirKey], pgen: u64) -> usize {
     tier_int_route(keys, pgen)
 }
-
 fn merge_leaf_ops(refs: &[SiftTierPartRef], ops: &[TierOp]) -> (Vec<SiftTierPartRef>, bool) {
     let tuples: Vec<(u64, bool, SiftTierPartRef)> = ops
         .iter()
@@ -68,7 +52,6 @@ fn merge_leaf_ops(refs: &[SiftTierPartRef], ops: &[TierOp]) -> (Vec<SiftTierPart
         .collect();
     merge_tier_leaf_ops(refs, &tuples)
 }
-
 struct TierEditCtx<'a> {
     rel: *mut sift_abi::HostRel,
     t: &'a mut MfTree,
@@ -79,24 +62,20 @@ struct TierEditCtx<'a> {
     created_start: usize,
     root_shrank: bool,
 }
-
 impl TierEditCtx<'_> {
     fn rel_handle(&self) -> RelHandle {
         RelHandle::from_raw(self.rel)
     }
-
     fn edit_gen(&mut self) -> Result<u64, SiftError> {
         if self.pgen == 0 {
             self.pgen = new_gen_inner(self.rel, 1)?;
         }
         Ok(self.pgen)
     }
-
     fn add_old(&mut self, blk: u32) -> Result<(), SiftError> {
         self.ch.old.push(blk);
         Ok(())
     }
-
     fn alloc_blks(&mut self, n: usize) -> Result<Vec<u32>, SiftError> {
         let mut blks = Vec::with_capacity(n);
         for _ in 0..n {
@@ -104,7 +83,6 @@ impl TierEditCtx<'_> {
         }
         Ok(blks)
     }
-
     fn read_page(
         &mut self,
         blk: u32,
@@ -126,7 +104,6 @@ impl TierEditCtx<'_> {
         self.t.state.pages_read += 1;
         Ok(page)
     }
-
     unsafe fn write_tier_pages<T>(
         &mut self,
         items: &[T],
@@ -166,12 +143,10 @@ impl TierEditCtx<'_> {
         write_pages_inner(self.rel, &blks, &imgs)?;
         Ok(keys)
     }
-
     unsafe fn write_leaf_pages(
         &mut self,
         refs: &[SiftTierPartRef],
     ) -> Result<Vec<SiftTierDirKey>, SiftError> {
-        // SAFETY: forwards to `write_tier_pages`.
         unsafe {
             self.write_tier_pages(
                 refs,
@@ -188,13 +163,11 @@ impl TierEditCtx<'_> {
             )
         }
     }
-
     unsafe fn write_int_pages(
         &mut self,
         level: u16,
         children: &[SiftTierDirKey],
     ) -> Result<Vec<SiftTierDirKey>, SiftError> {
-        // SAFETY: forwards to `write_tier_pages`.
         unsafe {
             self.write_tier_pages(
                 children,
@@ -212,7 +185,6 @@ impl TierEditCtx<'_> {
             )
         }
     }
-
     unsafe fn edit_node(
         &mut self,
         blk: u32,
@@ -222,7 +194,6 @@ impl TierEditCtx<'_> {
         parent: Option<&SiftTierDirKey>,
         ops: &[TierOp],
     ) -> Result<(Vec<SiftTierDirKey>, u16, bool), SiftError> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let page = self.read_page(blk, expected_level, max_gen, is_root, parent)?;
             match page {
@@ -343,7 +314,6 @@ impl TierEditCtx<'_> {
             }
         }
     }
-
     fn restamp_promoted_root(
         &mut self,
         old_blk: u32,
@@ -368,7 +338,6 @@ impl TierEditCtx<'_> {
         Ok(new_blk)
     }
 }
-
 unsafe fn find_tier_one(
     rel: *mut sift_abi::HostRel,
     t: &mut MfTree,
@@ -376,14 +345,11 @@ unsafe fn find_tier_one(
     part_gen: u64,
     out_ref: *mut SiftTierPartRef,
 ) -> Result<bool, SiftError> {
-    let mut found = false;
-    let mut pages = 0i32;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let (mut found, mut pages) = (false, 0i32);
     unsafe { sift_rs_tierdir_find(rel, meta, part_gen, out_ref, &mut found, &mut pages) }?;
     t.state.pages_read += pages;
     Ok(found)
 }
-
 unsafe fn prepare_tier_ops(
     rel: *mut sift_abi::HostRel,
     t: &mut MfTree,
@@ -394,7 +360,6 @@ unsafe fn prepare_tier_ops(
     ndrop_in: c_int,
     expire_gens: &[u64],
 ) -> Result<Vec<TierOp>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if meta.tier_dir_blk == INVALID_BLOCK_NUMBER && meta.ntier_parts != 0 {
             return Err(corrupt_err(format!(
@@ -484,8 +449,7 @@ unsafe fn prepare_tier_ops(
             });
         }
         let mut ops = Vec::with_capacity(set.len() + drops.len());
-        let mut di = 0usize;
-        let mut si = 0usize;
+        let (mut di, mut si) = (0usize, 0usize);
         while di < drops.len() || si < set.len() {
             if si == set.len() || (di < drops.len() && drops[di] < set[si].part_gen) {
                 ops.push(TierOp {
@@ -515,7 +479,6 @@ unsafe fn prepare_tier_ops(
         Ok(ops)
     }
 }
-
 pub(crate) fn build_tier_inner(
     rel: *mut sift_abi::HostRel,
     t: &mut MfTree,
@@ -524,7 +487,6 @@ pub(crate) fn build_tier_inner(
     expire_gens: &[u64],
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if e.nset_tier <= 0 && e.ndrop_tier <= 0 && expire_gens.is_empty() {
             return Ok(());
@@ -552,8 +514,7 @@ pub(crate) fn build_tier_inner(
             root_shrank: false,
         };
         let mut top: Vec<SiftTierDirKey> = Vec::new();
-        let mut top_level: u16 = 0;
-        let mut changed = false;
+        let (mut top_level, mut changed) = (0u16, false);
         if !ops.is_empty() {
             if meta.tier_dir_blk == INVALID_BLOCK_NUMBER {
                 let refs: Vec<SiftTierPartRef> = ops.iter().map(|o| o.tref).collect();

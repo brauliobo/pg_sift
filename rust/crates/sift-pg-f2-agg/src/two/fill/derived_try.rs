@@ -1,17 +1,5 @@
-//! Two-level preagg payload binding, month/day combination, and granule trial.
-
 use super::derived::*;
 use super::derived_bind::bind_cubes;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
-use sift_f2_agg::two_preagg::derived_bind::{
-    build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat,
-};
-
 use crate::common::{err_failed, sift_host_pg_mcxt_reset};
 use crate::preagg::dist::{sift_agg_preagg_elem_cal_ok, sift_agg_preagg_pred_bind_alloc};
 use crate::preagg::elem::{
@@ -40,12 +28,18 @@ use crate::two::shared::cache::{
     two_preagg_bind_part, two_preagg_has_viable_stored, two_preagg_shared_flush_all,
     two_preagg_shared_open_part,
 };
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
+use sift_f2_agg::two_preagg::derived_bind::{
+    build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat,
+};
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-
 unsafe fn bind_payload(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -57,7 +51,6 @@ unsafe fn bind_payload(
     if let Some(si) = schema_incompat.as_deref_mut() {
         *si = false;
     }
-    // SAFETY: `ctx` and `o` are valid.
     unsafe {
         let der_gen = if record.is_null() {
             0
@@ -107,9 +100,7 @@ unsafe fn bind_payload(
             ctx.bound_record = *record;
             record = &raw const ctx.bound_record;
         }
-        let mut part = ptr::null();
-        let mut derived = ptr::null_mut();
-        let mut pp = ptr::null();
+        let (mut part, mut derived, mut pp) = (ptr::null(), ptr::null_mut(), ptr::null());
         if !ctx.shared.is_null()
             && !record.is_null()
             && two_preagg_shared_open_part(
@@ -313,7 +304,6 @@ unsafe fn bind_payload(
         ctx.pb.usable
     }
 }
-
 unsafe fn bind_payload_cb(
     ctx: &mut CTwoPreaggCtx,
     try_fn: Option<unsafe fn(&mut CTwoPreaggCtx, *const CSiftF2GranOffer, *mut SiftErrBuf) -> bool>,
@@ -328,7 +318,6 @@ unsafe fn bind_payload_cb(
     }
     let has_incompat = incompat.is_some();
     let mut local_incompat = false;
-    // SAFETY: `ctx` and `o` are valid.
     unsafe {
         if !bind_payload(
             ctx,
@@ -348,8 +337,7 @@ unsafe fn bind_payload_cb(
             }
             return false;
         }
-        let offer = &*o;
-        let mut all_unusable = has_incompat;
+        let (offer, mut all_unusable) = (&*o, has_incompat);
         let has_dc = !ctx.derived_cubes.is_null();
         let mut cand_p = if has_dc {
             ctx.derived_cubes
@@ -466,7 +454,6 @@ unsafe fn bind_payload_cb(
         false
     }
 }
-
 unsafe fn two_try_combine_month_day(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -476,7 +463,6 @@ unsafe fn two_try_combine_month_day(
     if try_fn.is_none() || ctx.range_dim >= 0 {
         return false;
     }
-    // SAFETY: `ctx`, `o` are valid.
     unsafe {
         let mut st_buf = [ptr::null_mut::<c_void>(); 64];
         let n_st =
@@ -567,7 +553,6 @@ unsafe fn two_try_combine_month_day(
         ok
     }
 }
-
 unsafe fn try_stored_elem(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -576,7 +561,6 @@ unsafe fn try_stored_elem(
 ) -> bool {
     let cached_stored = ctx.pb.stored;
     let fast_tried = ctx.bound && ctx.pb.usable && !cached_stored.is_null();
-    // SAFETY: `ctx.stored` is a PG `List *` of `CSiftPreaggStored *`.
     unsafe {
         if fast_tried {
             let rec = sift_f2pg_two_stored_elem_record(cached_stored, o, err);
@@ -610,14 +594,12 @@ unsafe fn try_stored_elem(
         false
     }
 }
-
 pub(crate) unsafe fn two_preagg_bind_or_try_granule(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     try_fn: Option<unsafe fn(&mut CTwoPreaggCtx, *const CSiftF2GranOffer, *mut SiftErrBuf) -> bool>,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `ctx` and `o` are valid.
     unsafe {
         let offer = &*o;
         let desc = &*offer.desc.cast::<CSiftPartDesc>();
@@ -668,12 +650,10 @@ pub(crate) unsafe fn two_preagg_bind_or_try_granule(
         }
     }
 }
-
 pub(crate) unsafe fn two_preagg_bind_granule(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `ctx` and `o` are valid.
     let _ = unsafe { two_preagg_bind_or_try_granule(ctx, o, None, err) };
 }

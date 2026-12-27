@@ -1,42 +1,28 @@
-//! Format 1 connection fill, staleness check, and aggregate found-proof
-//! (`src/col/f1/conn/{fill,found,journal_ops}.c` cutover).
-
-use crate::common::host_out;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
+use crate::common::host_out;
 use crate::conn::{
     SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnKeysC, conn_changed_impl, sift_conn_keys_free,
 };
 use crate::seg::SiftColSegmentC;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
-use crate::seg::core::sift_r3_dir_segs;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use crate::seg::core_exports::sift_rs_col_dir_read;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 const FILL_SCAN_NS_PER_PARENT_ROW: f64 = 130.0;
 const FILL_PROBE_NS_PER_KEY: f64 = 3500.0;
-
 use crate::conn::pg::dispatch::sift_r3_scope_maint_work_mem_kb;
-use crate::conn::pg::walk::sift_r3_conn_stamp_inserted_since;
-use crate::conn::pg::walk::sift_r3_conn_wbuf_rows;
-
+use crate::conn::pg::walk::{sift_r3_conn_stamp_inserted_since, sift_r3_conn_wbuf_rows};
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_conn_fill: c_int;
     static sift_col_connect_refresh_pct: c_int;
 }
-
 pub fn sift_fill_list_limit() -> usize {
     (sift_r3_scope_maint_work_mem_kb()) * 1024 / 8
 }
-
-/// Pure C-ABI export for `sift_conn_probe_cheaper_than`.
 pub fn sift_conn_probe_cheaper_than(rows: u64, read_ns: f64) -> bool {
     #[cfg(feature = "testing")]
     {
-        // SAFETY: `sift_test_conn_fill` is a single-threaded PostgreSQL backend global.
         let mode = unsafe { sift_test_conn_fill };
         if mode != 0 {
             return mode == 2;
@@ -44,13 +30,9 @@ pub fn sift_conn_probe_cheaper_than(rows: u64, read_ns: f64) -> bool {
     }
     (rows as f64) * FILL_PROBE_NS_PER_KEY < read_ns
 }
-
 pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
     sift_conn_probe_cheaper_than(rows, parent_rows * FILL_SCAN_NS_PER_PARENT_ROW)
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_stale_one(
     heap: *mut sift_abi::HostRel,
@@ -62,7 +44,6 @@ pub unsafe fn sift_rs_conn_stale_one(
     st: *const SiftConnStampC,
     stale_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = *st;
         if sr.lineage != now_lineage {
@@ -70,8 +51,7 @@ pub unsafe fn sift_rs_conn_stale_one(
             return Ok(());
         }
         let pct = sift_col_connect_refresh_pct;
-        let limit = rows * f64::from(pct) / 100.0;
-        let mut keys = SiftConnKeysC::default();
+        let (limit, mut keys) = (rows * f64::from(pct) / 100.0, SiftConnKeysC::default());
         let why = conn_changed_impl(
             heap,
             pindex.cast(),
@@ -101,9 +81,6 @@ pub unsafe fn sift_rs_conn_stale_one(
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_found_proof(
     index: *mut sift_abi::HostRel,
     c: c_int,
@@ -111,21 +88,17 @@ pub unsafe fn sift_rs_conn_found_proof(
     clean: *mut bool,
     why_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| {
             sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err)
         })?;
-
         *oldest = SiftConnStampC::default();
         *clean = true;
-
         let mut nsegs: c_int = 0;
         let segs = sift_r3_dir_segs(dir, &mut nsegs);
         let n = nsegs.max(0) as usize;
         for i in 0..n {
-            let mut is_wbuf = false;
-            let mut rows = 0u64;
+            let (mut is_wbuf, mut rows) = (false, 0u64);
             sift_r3_conn_wbuf_rows(index, segs.add(i), &mut is_wbuf, &mut rows)?;
             if is_wbuf && rows > 0 {
                 *why_out = c"write buffer".as_ptr();
@@ -133,8 +106,7 @@ pub unsafe fn sift_rs_conn_found_proof(
             }
         }
         let cur = sift_r3_mcxt_current();
-        let mut old_st = SiftConnStampC::default();
-        let mut all_clean = true;
+        let (mut old_st, mut all_clean) = (SiftConnStampC::default(), true);
         let mut why: *const c_char = ptr::null();
         for e in sift_pg_base::guard::opt_slice(segs, n) {
             if e.kind != SIFT_SEG_IMMUTABLE {
@@ -158,7 +130,6 @@ pub unsafe fn sift_rs_conn_found_proof(
                 old_st = st;
             }
         }
-
         *oldest = old_st;
         *clean = all_clean;
         *why_out = if !why.is_null() {
@@ -168,7 +139,6 @@ pub unsafe fn sift_rs_conn_found_proof(
         } else {
             ptr::null()
         };
-
         Ok(())
     }
 }

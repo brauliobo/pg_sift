@@ -1,24 +1,16 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_source_preds.c` (`col/f2/agg/preagg_source.h`):
-//! - `sift_preagg_cube_covers_preds`
-//! - `sift_preagg_plan_layout_preds_ok` (control-flow-inverted when `cube_ok` is present)
-
 pub(crate) use crate::leaf::ops::sift_f2e_pg_bms_is_member;
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-
 use crate::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::source::pred::CSiftPredSet;
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
 use sift_abi::format::SIFT_PCUBE_KIND;
+pub use sift_pg_f2_scope::shared::CSiftPreaggBindLayout;
+pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
 };
 use sift_pg_table::col::api::SiftColSchema;
-
-pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
-
-pub use sift_pg_f2_scope::shared::CSiftPreaggBindLayout;
-
 #[inline]
 pub(crate) fn offer_pred_set(o: &CSiftF2GranOffer, k: usize) -> *mut CSiftPredSet {
     if o.psets.is_null() {
@@ -26,7 +18,6 @@ pub(crate) fn offer_pred_set(o: &CSiftF2GranOffer, k: usize) -> *mut CSiftPredSe
     }
     o.psets.cast::<CSiftPredSet>().wrapping_add(k)
 }
-
 /// C-ABI mirror of `SiftPreaggPlanPredQuery` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -43,12 +34,6 @@ pub struct CSiftPreaggPlanPredQuery {
     pub cube_ok: Option<unsafe extern "C" fn(*const CSiftPreaggCubeDesc, *mut c_void) -> bool>,
     pub cube_arg: *mut c_void,
 }
-
-/// Checks whether cube `cd` (plus offer zones/decided flags) covers `preds[0..npred]`
-/// (`sift_preagg_cube_covers_preds`).
-///
-/// # Safety
-/// `cd` and either `o` or `schema` must be valid; `preds` holds `npred` entries.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
     cd: *const CSiftPreaggCubeDesc,
@@ -61,7 +46,6 @@ pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
     uncovered_out: *mut c_int,
     decided_ok_out: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cd.is_null() {
             return false;
@@ -77,11 +61,8 @@ pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
         } else {
             slice::from_raw_parts(preds, npred as usize)
         };
-
-        let mut uncovered = 0i32;
-        let mut decided_ok = true;
+        let (mut uncovered, mut decided_ok) = (0i32, true);
         let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-
         for (k, p) in ps.iter().enumerate() {
             let phys = if !o.is_null() {
                 (*o).offer_leaf(p.col)
@@ -143,24 +124,15 @@ pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
             }
             decided_ok = false;
         }
-
         sift_pg_base::guard::write_opt(uncovered_out, uncovered);
         sift_pg_base::guard::write_opt(decided_ok_out, decided_ok);
         uncovered == 0 || (!o.is_null() && decided_ok)
     }
 }
-
-/// Evaluates whether cube `c` of `q.layout` satisfies `q` (called by C trampoline
-/// `sift_preagg_plan_layout_preds_ok` which invokes optional `q.cube_ok` in C first so no C
-/// callback ever runs across Rust frames).
-///
-/// # Safety
-/// `q` must be valid with `0 <= c < q.layout.ncubes`.
 pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(
     q: *const CSiftPreaggPlanPredQuery,
     c: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if q.is_null() || c < 0 {
             return false;
@@ -201,8 +173,7 @@ pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(
                 && (*o).npreds == qr.npred
                 && !(*o).gd.is_null()
         };
-        let mut uncovered = 0i32;
-        let mut decided_ok = true;
+        let (mut uncovered, mut decided_ok) = (0i32, true);
         if sift_preagg_cube_covers_preds(
             cd,
             o,

@@ -1,12 +1,6 @@
-//! C-ABI FFI exports for `bitscatter` (`src/core/f2/ffi.h`) and
-//! Split-Block Bloom Filter (`src/core/sbbf.h`), replacing
-//! `src/core/f2/bitscatter.c` and `src/core/sbbf.c`.
-
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicU32, Ordering};
-
+use core::{ptr, slice};
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON};
 use sift_sketches::bitscatter::{count_valid, scatter_valid};
 #[cfg(not(feature = "simd-none"))]
@@ -14,19 +8,6 @@ use sift_sketches::sbbf::SBBF_SALT;
 use sift_sketches::sbbf::{
     SBBF_BLOCK_BYTES, bit_mask, block_of, blocks_for, fpr, hash_bytes, hash_i64, nblocks,
 };
-
-// ============================================================================
-// 1. bitscatter (`src/core/f2/ffi.h`)
-// ============================================================================
-
-/// Spreads `dense_bits` (valid rows only) into `row_bits` (`0..nrows`) according
-/// to `valid_bits`, using BMI2 PDEP on AVX2 + fast-BMI2 CPUs and scalar fallback
-/// elsewhere.
-///
-/// # Safety
-/// When `nrows > 0`, `row_bits` and `valid_bits` must point to at least
-/// `ceil(nrows / 64)` `u64` words; `dense_bits` must point to at least
-/// `ceil(valid_count / 64)` `u64` words (non-overlapping with `row_bits`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bits_scatter_valid(
     row_bits: *mut u64,
@@ -34,7 +15,6 @@ pub unsafe extern "C" fn sift_bits_scatter_valid(
     valid_bits: *const u64,
     nrows: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nrows == 0 || row_bits.is_null() || valid_bits.is_null() {
             return;
@@ -53,7 +33,6 @@ pub unsafe extern "C" fn sift_bits_scatter_valid(
         } else {
             slice::from_raw_parts(dense_bits, dense_words)
         };
-
         if sift_simd::cpu_state().use_avx2_bmi2_fast() {
             sift_simd::bits::bitscatter_valid(row_slice, dense_slice, valid_slice, nrows);
         } else {
@@ -61,11 +40,6 @@ pub unsafe extern "C" fn sift_bits_scatter_valid(
         }
     }
 }
-
-// ============================================================================
-// 2. Split-Block Bloom Filter (`src/core/sbbf.h`)
-// ============================================================================
-
 /// C-ABI dispatch table matching `SiftSbbfOps` in `src/core/sbbf.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,38 +52,25 @@ pub struct SiftSbbfOps {
         mask: u64,
     ) -> u64,
 }
-
 #[inline(always)]
 unsafe fn sbbf_block_ptr(blocks: *mut c_void, hash: u64, nb: u32) -> *mut u8 {
     let off = (block_of(hash, nb) as usize) * SBBF_BLOCK_BYTES;
-    // SAFETY: caller guarantees `blocks` holds `nb` contiguous 32-byte blocks and `block_of < nb`.
     unsafe { blocks.cast::<u8>().add(off) }
 }
-
-/// # Safety
-/// Pure hash function over a 64-bit integer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_hash_i64(v: i64) -> u64 {
     hash_i64(v)
 }
-
-/// # Safety
-/// `p` must be valid for `len` readable bytes when `len > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_hash_bytes(p: *const c_void, len: u32) -> u64 {
     if len == 0 || p.is_null() {
         return hash_bytes(&[]);
     }
-    // SAFETY: caller guarantees `p` is valid for `len` readable bytes.
     let bytes = unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) };
     hash_bytes(bytes)
 }
-
-/// # Safety
-/// `blocks` must point to `nblocks * 32` writable bytes (`nblocks >= 1`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_insert_scalar(blocks: *mut c_void, nblocks: u32, hash: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if blocks.is_null() || nblocks == 0 {
             return;
@@ -122,54 +83,48 @@ pub unsafe extern "C" fn sift_sbbf_insert_scalar(blocks: *mut c_void, nblocks: u
         }
     }
 }
-
-/// # Safety
-/// `blocks` must point to `nblocks * 32` readable bytes (`nblocks >= 1`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe_scalar(
     blocks: *const c_void,
     nblocks: u32,
     hash: u64,
 ) -> bool {
-    if blocks.is_null() || nblocks == 0 {
-        return false;
-    }
-    // SAFETY: `blocks` has `nblocks` 32-byte blocks.
-    let b = unsafe { sbbf_block_ptr(blocks.cast_mut(), hash, nblocks) };
-    for j in 0..8usize {
-        // SAFETY: `4 * j + 4 <= 32` inside the selected block; unaligned load supported.
-        let w = unsafe { ptr::read_unaligned(b.add(4 * j).cast::<u32>()) };
-        if (w & bit_mask(hash, j)) == 0 {
+    unsafe {
+        if blocks.is_null() || nblocks == 0 {
             return false;
         }
+        let b = sbbf_block_ptr(blocks.cast_mut(), hash, nblocks);
+        for j in 0..8usize {
+            let w = ptr::read_unaligned(b.add(4 * j).cast::<u32>());
+            if (w & bit_mask(hash, j)) == 0 {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
-
 unsafe extern "C" fn sbbf_probe_word_scalar(
     blocks: *const c_void,
     nblocks: u32,
     hashes: *const u64,
     mask: u64,
 ) -> u64 {
-    if blocks.is_null() || hashes.is_null() || nblocks == 0 {
-        return 0;
-    }
-    let mut hit = 0u64;
-    let mut m = mask;
-    while m != 0 {
-        let i = m.trailing_zeros();
-        // SAFETY: caller guarantees `hashes[i]` is readable for every set bit `i` of `mask`.
-        let h = unsafe { *hashes.add(i as usize) };
-        // SAFETY: `blocks` holds `nblocks` readable 32-byte blocks.
-        if unsafe { sift_sbbf_probe_scalar(blocks, nblocks, h) } {
-            hit |= 1u64 << i;
+    unsafe {
+        if blocks.is_null() || hashes.is_null() || nblocks == 0 {
+            return 0;
         }
-        m &= m - 1;
+        let (mut hit, mut m) = (0u64, mask);
+        while m != 0 {
+            let i = m.trailing_zeros();
+            let h = *hashes.add(i as usize);
+            if sift_sbbf_probe_scalar(blocks, nblocks, h) {
+                hit |= 1u64 << i;
+            }
+            m &= m - 1;
+        }
+        hit
     }
-    hit
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2")]
@@ -178,11 +133,9 @@ unsafe extern "C" fn sbbf_insert_avx2(blocks: *mut c_void, nblocks: u32, hash: u
         __m256i, _mm256_loadu_si256, _mm256_mullo_epi32, _mm256_or_si256, _mm256_set1_epi32,
         _mm256_sllv_epi32, _mm256_srli_epi32, _mm256_storeu_si256,
     };
-
     if blocks.is_null() || nblocks == 0 {
         return;
     }
-    // SAFETY: `SBBF_SALT` is 32 bytes; `blocks` has `nblocks` 32-byte blocks; AVX2 enabled.
     unsafe {
         let salt = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
         let sh = _mm256_srli_epi32(_mm256_mullo_epi32(_mm256_set1_epi32(hash as i32), salt), 27);
@@ -191,7 +144,6 @@ unsafe extern "C" fn sbbf_insert_avx2(blocks: *mut c_void, nblocks: u32, hash: u
         _mm256_storeu_si256(b, _mm256_or_si256(_mm256_loadu_si256(b), mask));
     }
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2")]
@@ -205,13 +157,10 @@ unsafe extern "C" fn sbbf_probe_word_avx2(
         __m256i, _mm256_loadu_si256, _mm256_mullo_epi32, _mm256_set1_epi32, _mm256_sllv_epi32,
         _mm256_srli_epi32, _mm256_testc_si256,
     };
-
     if blocks.is_null() || hashes.is_null() || nblocks == 0 {
         return 0;
     }
-    let mut hit = 0u64;
-    let mut m = mask;
-    // SAFETY: `SBBF_SALT` is 32 bytes; AVX2 enabled; caller guarantees `blocks` and set-bit `hashes[i]`.
+    let (mut hit, mut m) = (0u64, mask);
     unsafe {
         let salt = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
         let one = _mm256_set1_epi32(1);
@@ -228,15 +177,12 @@ unsafe extern "C" fn sbbf_probe_word_avx2(
     }
     hit
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512dq,avx512vl,avx2")]
 unsafe extern "C" fn sbbf_insert_avx512(blocks: *mut c_void, nblocks: u32, hash: u64) {
-    // SAFETY: AVX-512 implies AVX2; same 256-bit single-block insert.
     unsafe { sbbf_insert_avx2(blocks, nblocks, hash) };
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512dq,avx512vl,avx2")]
@@ -252,13 +198,10 @@ unsafe extern "C" fn sbbf_probe_word_avx512(
         _mm512_mullo_epi32, _mm512_set1_epi32, _mm512_sllv_epi32, _mm512_srli_epi32,
         _mm512_test_epi32_mask,
     };
-
     if blocks.is_null() || hashes.is_null() || nblocks == 0 {
         return 0;
     }
-    let mut hit = 0u64;
-    let mut m = mask;
-    // SAFETY: AVX-512F/DQ/VL enabled; caller guarantees `blocks` and set-bit `hashes[i]`.
+    let (mut hit, mut m) = (0u64, mask);
     unsafe {
         let salt256 = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
         let salt512 = _mm512_broadcast_i32x8(salt256);
@@ -307,7 +250,6 @@ unsafe extern "C" fn sbbf_probe_word_avx512(
     }
     hit
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
 unsafe extern "C" fn sbbf_insert_neon(blocks: *mut c_void, nblocks: u32, hash: u64) {
@@ -315,11 +257,9 @@ unsafe extern "C" fn sbbf_insert_neon(blocks: *mut c_void, nblocks: u32, hash: u
         vdupq_n_u32, vld1q_u8, vld1q_u32, vmulq_u32, vorrq_u32, vreinterpretq_s32_u32,
         vreinterpretq_u8_u32, vreinterpretq_u32_u8, vshlq_u32, vshrq_n_u32, vst1q_u8,
     };
-
     if blocks.is_null() || nblocks == 0 {
         return;
     }
-    // SAFETY: AArch64 NEON baseline; `SBBF_SALT` has 8 u32s; `blocks` has `nblocks` 32-byte blocks.
     unsafe {
         let hv = vdupq_n_u32(hash as u32);
         let one = vdupq_n_u32(1);
@@ -348,7 +288,6 @@ unsafe extern "C" fn sbbf_insert_neon(blocks: *mut c_void, nblocks: u32, hash: u
         );
     }
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
 unsafe extern "C" fn sbbf_probe_word_neon(
@@ -361,13 +300,10 @@ unsafe extern "C" fn sbbf_probe_word_neon(
         vbicq_u32, vdupq_n_u32, vld1q_u8, vld1q_u32, vmaxvq_u32, vmulq_u32, vorrq_u32,
         vreinterpretq_s32_u32, vreinterpretq_u32_u8, vshlq_u32, vshrq_n_u32,
     };
-
     if blocks.is_null() || hashes.is_null() || nblocks == 0 {
         return 0;
     }
-    let mut hit = 0u64;
-    let mut m = mask;
-    // SAFETY: AArch64 NEON baseline; caller guarantees `blocks` and set-bit `hashes[i]`.
+    let (mut hit, mut m) = (0u64, mask);
     unsafe {
         let s0 = vld1q_u32(SBBF_SALT.as_ptr());
         let s1 = vld1q_u32(SBBF_SALT.as_ptr().add(4));
@@ -395,55 +331,47 @@ unsafe extern "C" fn sbbf_probe_word_neon(
     }
     hit
 }
-
 #[unsafe(no_mangle)]
 pub static sift_sbbf_ops_scalar: SiftSbbfOps = SiftSbbfOps {
     insert: sift_sbbf_insert_scalar,
     probe_word: sbbf_probe_word_scalar,
 };
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[unsafe(no_mangle)]
 pub static sift_sbbf_ops_avx2: SiftSbbfOps = SiftSbbfOps {
     insert: sbbf_insert_avx2,
     probe_word: sbbf_probe_word_avx2,
 };
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 #[unsafe(no_mangle)]
 pub static sift_sbbf_ops_avx2: SiftSbbfOps = SiftSbbfOps {
     insert: sift_sbbf_insert_scalar,
     probe_word: sbbf_probe_word_scalar,
 };
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[unsafe(no_mangle)]
 pub static sift_sbbf_ops_avx512: SiftSbbfOps = SiftSbbfOps {
     insert: sbbf_insert_avx512,
     probe_word: sbbf_probe_word_avx512,
 };
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 #[unsafe(no_mangle)]
 pub static sift_sbbf_ops_avx512: SiftSbbfOps = SiftSbbfOps {
     insert: sift_sbbf_insert_scalar,
     probe_word: sbbf_probe_word_scalar,
 };
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[unsafe(no_mangle)]
 pub static sift_sbbf_ops_neon: SiftSbbfOps = SiftSbbfOps {
     insert: sbbf_insert_neon,
     probe_word: sbbf_probe_word_neon,
 };
-
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "aarch64")))]
 #[unsafe(no_mangle)]
 pub static sift_sbbf_ops_neon: SiftSbbfOps = SiftSbbfOps {
     insert: sift_sbbf_insert_scalar,
     probe_word: sbbf_probe_word_scalar,
 };
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_ops_for(level: u32) -> *const SiftSbbfOps {
     let snap = sift_simd::cpu_state().snapshot();
@@ -469,57 +397,37 @@ pub extern "C" fn sift_sbbf_ops_for(level: u32) -> *const SiftSbbfOps {
     );
     &sift_sbbf_ops_scalar
 }
-
 #[inline]
 fn sbbf_active_ops() -> &'static SiftSbbfOps {
     let level = sift_simd::cpu_state().active_level();
     let ptr = sift_sbbf_ops_for(level);
-    // SAFETY: `sift_sbbf_ops_for` always returns a valid `'static` ops table pointer.
     unsafe { &*ptr }
 }
-
-pub fn sift_sbbf_init() {
-    // Active level is read atomically from `sift_simd::cpu_state()`.
-}
-
-/// # Safety
-/// `blocks` must point to `nblocks * 32` writable bytes (`nblocks >= 1`).
+pub fn sift_sbbf_init() {}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_insert(blocks: *mut c_void, nblocks: u32, hash: u64) {
-    // SAFETY: forwarding caller's pointer/length preconditions to the active ops table.
     unsafe { (sbbf_active_ops().insert)(blocks, nblocks, hash) };
 }
-
-/// # Safety
-/// `blocks` must be 4-byte aligned and point to `nblocks * 32` writable bytes (`nblocks >= 1`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_insert_atomic(blocks: *mut c_void, nblocks: u32, hash: u64) {
-    if blocks.is_null() || nblocks == 0 {
-        return;
-    }
-    // SAFETY: caller guarantees 4-byte aligned `blocks` with `nblocks` 32-byte blocks.
-    let base = unsafe { sbbf_block_ptr(blocks, hash, nblocks).cast::<u32>() };
-    for j in 0..8usize {
-        let bit = bit_mask(hash, j);
-        // SAFETY: `base.add(j)` is 4-byte aligned and within the selected block.
-        let atom = unsafe { AtomicU32::from_ptr(base.add(j)) };
-        if (atom.load(Ordering::Relaxed) & bit) != bit {
-            atom.fetch_or(bit, Ordering::Relaxed);
+    unsafe {
+        if blocks.is_null() || nblocks == 0 {
+            return;
+        }
+        let base = sbbf_block_ptr(blocks, hash, nblocks).cast::<u32>();
+        for j in 0..8usize {
+            let bit = bit_mask(hash, j);
+            let atom = AtomicU32::from_ptr(base.add(j));
+            if (atom.load(Ordering::Relaxed) & bit) != bit {
+                atom.fetch_or(bit, Ordering::Relaxed);
+            }
         }
     }
 }
-
-/// # Safety
-/// `blocks` must point to `nblocks * 32` readable bytes (`nblocks >= 1`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe(blocks: *const c_void, nblocks: u32, hash: u64) -> bool {
-    // SAFETY: `&hash` is readable for bit 0 (`mask = 1`).
     unsafe { (sbbf_active_ops().probe_word)(blocks, nblocks, &hash, 1) != 0 }
 }
-
-/// # Safety
-/// `ops` must be a valid `SiftSbbfOps`; `blocks` must hold `nblocks * 32` bytes;
-/// `hashes` must hold `n` u64s; `io_mask` must hold `ceil(n / 64)` writable u64s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe_batch_at(
     ops: *const SiftSbbfOps,
@@ -529,15 +437,13 @@ pub unsafe extern "C" fn sift_sbbf_probe_batch_at(
     io_mask: *mut u64,
     n: u16,
 ) -> u16 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ops.is_null() || io_mask.is_null() || n == 0 {
             return 0;
         }
         let probe_word = (*ops).probe_word;
         let nw = usize::from(n).div_ceil(64);
-        let rem = usize::from(n) & 63;
-        let mut left = 0u32;
+        let (rem, mut left) = (usize::from(n) & 63, 0u32);
         for w in 0..nw {
             let mask_slot = &mut *io_mask.add(w);
             let live = if w + 1 == nw && rem != 0 {
@@ -556,7 +462,6 @@ pub unsafe extern "C" fn sift_sbbf_probe_batch_at(
         left as u16
     }
 }
-
 unsafe fn sbbf_probe_groups(
     ops: &SiftSbbfOps,
     blocks: *const c_void,
@@ -565,8 +470,7 @@ unsafe fn sbbf_probe_groups(
     nhashes: u32,
     all: bool,
 ) -> bool {
-    let mut from = 0usize;
-    let total = nhashes as usize;
+    let (mut from, total) = (0usize, nhashes as usize);
     while from < total {
         let len = (total - from).min(64);
         let full = if len == 64 {
@@ -574,7 +478,6 @@ unsafe fn sbbf_probe_groups(
         } else {
             (1u64 << len) - 1
         };
-        // SAFETY: `hashes.add(from)` has `len` readable entries matching set bits in `full`.
         let hit = unsafe { (ops.probe_word)(blocks, nblocks, hashes.add(from), full) };
         if if all { hit != full } else { hit != 0 } {
             return !all;
@@ -583,9 +486,6 @@ unsafe fn sbbf_probe_groups(
     }
     all
 }
-
-/// # Safety
-/// `ops` must be valid; `blocks` must hold `nblocks * 32` bytes; `hashes` must hold `nhashes` entries.
 pub unsafe fn sift_sbbf_probe_any_at(
     ops: *const SiftSbbfOps,
     blocks: *const c_void,
@@ -596,12 +496,8 @@ pub unsafe fn sift_sbbf_probe_any_at(
     if ops.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid `ops`, `blocks`, `hashes`.
     unsafe { sbbf_probe_groups(&*ops, blocks, nblocks, hashes, nhashes, false) }
 }
-
-/// # Safety
-/// `ops` must be valid; `blocks` must hold `nblocks * 32` bytes; `hashes` must hold `nhashes` entries.
 pub unsafe fn sift_sbbf_probe_all_at(
     ops: *const SiftSbbfOps,
     blocks: *const c_void,
@@ -612,12 +508,8 @@ pub unsafe fn sift_sbbf_probe_all_at(
     if ops.is_null() {
         return nhashes == 0;
     }
-    // SAFETY: caller guarantees valid `ops`, `blocks`, `hashes`.
     unsafe { sbbf_probe_groups(&*ops, blocks, nblocks, hashes, nhashes, true) }
 }
-
-/// # Safety
-/// `blocks` must hold `nblocks * 32` bytes; `hashes` must hold `n` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe_any(
     blocks: *const c_void,
@@ -625,12 +517,8 @@ pub unsafe extern "C" fn sift_sbbf_probe_any(
     hashes: *const u64,
     n: u32,
 ) -> bool {
-    // SAFETY: caller guarantees valid `blocks` and `hashes`.
     unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, hashes, n, false) }
 }
-
-/// # Safety
-/// `blocks` must hold `nblocks * 32` bytes; `hashes` must hold `n` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_probe_all(
     blocks: *const c_void,
@@ -638,20 +526,16 @@ pub unsafe extern "C" fn sift_sbbf_probe_all(
     hashes: *const u64,
     n: u32,
 ) -> bool {
-    // SAFETY: caller guarantees valid `blocks` and `hashes`.
     unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, hashes, n, true) }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_nblocks(ndistinct: u32, bits_per_key: u32) -> u32 {
     nblocks(ndistinct, bits_per_key)
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_blocks_for(n_keys: u64, bits_per_key: u32) -> u32 {
     blocks_for(n_keys, bits_per_key)
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_fpr(n_keys: u64, nblocks: u32) -> f64 {
     fpr(n_keys, nblocks)

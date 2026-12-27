@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/native_v3.c`.
-//!
-//! Format 2.3 native partition-local `ScopeRootV3` directory, generation runs,
-//! CRC32C, emission, and route lookup.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
-use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SEC_SCOPE_KEY_PART_ROUTE, SEC_SCOPE_PART_CUBES, SEC_SCOPE_PART_DIR, SIFT_PART_CONTRIB_MAGIC,
     SIFT_SCOPE_KEY_ROUTE_MAGIC, SIFT_SCOPE_ROOT_V3_MAGIC, SIFT_SCOPE_ROOT_V3_VER,
@@ -23,21 +11,22 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::part_contrib_codec::pcontrib_read_hdr_inner;
 use crate::f2::cube::pfree;
 use crate::f2::cube::wire::put_pod;
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_void};
+use core::mem::{offset_of, size_of};
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod lookup;
-
 pub(crate) use lookup::v3_route_key_range_inner;
 pub use lookup::{
     sift_rs_f2a_v3_copy_parts, sift_rs_f2a_v3_gidx_part, sift_rs_f2a_v3_granule_part_id,
     sift_rs_f2a_v3_part_dir_find_at, sift_rs_f2a_v3_part_owner_at, sift_rs_f2a_v3_route_read_hdr,
 };
-
 #[derive(Copy, Clone, Debug)]
 struct V3PartOrder {
     part_id: u64,
     orig_idx: u32,
 }
-
 fn v3_crc32c_update(mut crc: u32, data: &[u8]) -> u32 {
     crate::f2::cube::abi::sift_f2a_phase_visit_v3(0);
     for &byte in data {
@@ -52,11 +41,7 @@ fn v3_crc32c_update(mut crc: u32, data: &[u8]) -> u32 {
     }
     crc
 }
-
-/// # Safety
-/// `buf` must be readable for `len` bytes when `len >= size_of::<ScopeRootV3C>()`.
 pub(crate) unsafe fn sift_v3_part_dir_crc(buf: *const c_char, len: u64) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rsz = size_of::<ScopeRootV3C>() as u64;
         if len < rsz || buf.is_null() {
@@ -73,7 +58,6 @@ pub(crate) unsafe fn sift_v3_part_dir_crc(buf: *const c_char, len: u64) -> u32 {
         crc ^ 0xFFFF_FFFF
     }
 }
-
 fn build_part_dir_vec(
     parts: &[SiftScopePartMapEntryC],
     owners: &[u64],
@@ -83,7 +67,6 @@ fn build_part_dir_vec(
     root_flags: u16,
     streams: &[ScopeStreamV3C],
 ) -> Vec<u8> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(1);
         let nparts = parts.len();
@@ -113,8 +96,7 @@ fn build_part_dir_vec(
         let mut runs = Vec::with_capacity(nparts);
         let runs_off =
             (size_of::<ScopeRootV3C>() + npartitions * size_of::<ScopePartitionV3C>()) as u64;
-        let mut i = 0usize;
-        let mut p = 0usize;
+        let (mut i, mut p) = (0usize, 0usize);
         while i < nparts {
             let mut j = i;
             pdirs[p].partition_id = ord[i].part_id;
@@ -165,17 +147,14 @@ fn build_part_dir_vec(
             put_pod(&mut out, s);
         }
         root.crc32c = sift_v3_part_dir_crc(out.as_ptr().cast::<c_char>(), out.len() as u64);
-
         ptr::copy_nonoverlapping(
             ptr::from_ref(&root).cast::<u8>(),
             out.as_mut_ptr(),
             size_of::<ScopeRootV3C>(),
         );
-
         out
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_part_dir_raw(
     parts: *const SiftScopePartMapEntryC,
@@ -187,7 +166,6 @@ unsafe fn build_part_dir_raw(
     root_flags: u16,
     streams: &[ScopeStreamV3C],
 ) -> Vec<u8> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p_sl = if nparts == 0 {
             &[][..]
@@ -207,11 +185,6 @@ unsafe fn build_part_dir_raw(
         build_part_dir_vec(p_sl, o_sl, pf_opt, owner_gen, epoch, root_flags, streams)
     }
 }
-
-/// FFI entrypoint for `sift_v3_emit_part_dir`.
-///
-/// # Safety
-/// `out`, `dir`, `nsec`, `em`, and `hdr` must be valid.
 pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
@@ -220,17 +193,11 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
     hdr: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(3);
-        let mut parts = ptr::null();
-        let mut owners = ptr::null();
-        let mut phys_first = ptr::null();
-        let mut nparts = 0u32;
-        let mut max_part_gen = 0u64;
-        let mut meta_epoch = 0u64;
-        let mut pcontrib_sec = ptr::null();
-        let mut owned_parts = ptr::null_mut();
+        let (mut parts, mut owners, mut phys_first) = (ptr::null(), ptr::null(), ptr::null());
+        let (mut nparts, mut max_part_gen, mut meta_epoch) = (0u32, 0u64, 0u64);
+        let (mut pcontrib_sec, mut owned_parts) = (ptr::null(), ptr::null_mut());
         let mut owned_owners = ptr::null_mut();
         crate::try_status!(sift_f2a_emit_v3_part_dir_inputs(
             em.cast(),
@@ -255,7 +222,6 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
                 Err(e) => {
                     pfree(owned_parts);
                     pfree(owned_owners);
-
                     return e;
                 }
             };
@@ -289,10 +255,8 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
             SIFT_SRV3_NO_GLOBAL_L2,
             &streams[..nstreams],
         );
-
         pfree(owned_parts);
         pfree(owned_owners);
-
         let mut s = 0u64;
         crate::try_status!(sift_f2a_emit_begin_section(
             out,
@@ -306,11 +270,6 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
         sift_f2a_emit_end_section(out, dir, nsec, s, err)
     }
 }
-
-/// FFI entrypoint for `sift_v3_emit_part_cubes`.
-///
-/// # Safety
-/// `out`, `dir`, `nsec` must be valid; `pcontrib` may be null.
 pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
@@ -322,12 +281,10 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
     if pcontrib.is_null() {
         return SiftStatus::Ok;
     }
-    // SAFETY: `pcontrib` is non-null.
     if unsafe { sift_f2a_section_len(pcontrib) } == 0 {
         return SiftStatus::Ok;
     }
     let mut pchdr = SiftScopePartContribHdrC::default();
-    // SAFETY: reads part_contrib header.
     let ok = match unsafe { pcontrib_read_hdr_inner(pcontrib, &mut pchdr, err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -339,7 +296,6 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
     let mut nkeys_routed = 0u32;
     let mut prev_key = u32::MAX;
     for i in 0..pchdr.nentries {
-        // SAFETY: reads `SiftScopePartContribEntryC` from section.
         let e: SiftScopePartContribEntryC = match unsafe {
             crate::f2::cube::read_pod(pcontrib, pchdr.dir_off + u64::from(i) * pe_sz, err)
         } {
@@ -361,17 +317,14 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
         payload_bytes: pchdr.dir_off,
     };
     let mut s = 0u64;
-    // SAFETY: begins route section and writes route header.
     let mut st = unsafe {
         sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_KEY_PART_ROUTE, &mut s, err)
     };
     if st.is_ok() {
-        // SAFETY: writes route header.
         st = unsafe { crate::f2::cube::write_pod_st(out, &rhdr, err) };
     }
     crate::try_status!(st);
     for i in 0..pchdr.nentries {
-        // SAFETY: reads `SiftScopePartContribEntryC` from section.
         let pe: SiftScopePartContribEntryC = match unsafe {
             crate::f2::cube::read_pod(pcontrib, pchdr.dir_off + u64::from(i) * pe_sz, err)
         } {
@@ -384,25 +337,19 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
             partition_id: pe.part_id,
             cube_off: pe.cube_off,
         };
-        // SAFETY: writes route entry.
         crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out, &re, err) });
     }
-    // SAFETY: ends route section.
     crate::try_status!(unsafe { sift_f2a_emit_end_section(out, dir, nsec, s, err) });
-    // SAFETY: begins part cubes section.
     crate::try_status!(unsafe {
         sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_PART_CUBES, &mut s, err)
     });
     if pchdr.dir_off > 0 {
-        // SAFETY: streams cube payload range.
         crate::try_status!(unsafe {
             sift_f2a_scope_stream_range(out, pcontrib, 0, pchdr.dir_off, err)
         });
     }
-    // SAFETY: ends part cubes section.
     unsafe { sift_f2a_emit_end_section(out, dir, nsec, s, err) }
 }
-
 pub(crate) struct V3MetaInfo {
     pub is_v3: bool,
     pub nparts: u32,
@@ -414,23 +361,20 @@ pub(crate) struct V3MetaInfo {
     pub part_owner: *const crate::cube::abi::SiftScopeSectionC,
     pub part_contrib: *const crate::cube::abi::SiftScopeSectionC,
 }
-
 pub(crate) unsafe fn query_v3_info(m: *const crate::cube::abi::SiftScopeMetaC) -> V3MetaInfo {
-    // SAFETY: POD/pointer fields initialized immediately by `sift_f2a_meta_v3_info`.
-    let mut info: V3MetaInfo = unsafe { core::mem::zeroed() };
-    let V3MetaInfo {
-        is_v3,
-        nparts,
-        root_v3,
-        part_dir,
-        key_part_route,
-        part_cubes,
-        partmap,
-        part_owner,
-        part_contrib,
-    } = &mut info;
-    // SAFETY: queries v3 fields from `SiftScopeMeta`.
     unsafe {
+        let mut info: V3MetaInfo = core::mem::zeroed();
+        let V3MetaInfo {
+            is_v3,
+            nparts,
+            root_v3,
+            part_dir,
+            key_part_route,
+            part_cubes,
+            partmap,
+            part_owner,
+            part_contrib,
+        } = &mut info;
         sift_f2a_meta_v3_info(
             m,
             is_v3,
@@ -443,21 +387,18 @@ pub(crate) unsafe fn query_v3_info(m: *const crate::cube::abi::SiftScopeMetaC) -
             part_owner,
             part_contrib,
         );
+        info
     }
-    info
 }
-
 #[inline]
 fn runs_base_off(r: &ScopeRootV3C) -> u64 {
     r.directory_off + r.npartitions * (size_of::<ScopePartitionV3C>() as u64)
 }
-
 pub(crate) unsafe fn v3_route_read_hdr_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     hdr: &mut ScopeKeyPartRouteHdrC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             return Ok(false);
@@ -482,18 +423,12 @@ pub(crate) unsafe fn v3_route_read_hdr_inner(
                 == rlen)
     }
 }
-
-/// FFI entrypoint for `sift_v3_meta_open`.
-///
-/// # Safety
-/// `m` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_meta_open(
     m: *mut crate::cube::abi::SiftScopeMetaC,
     lazy: bool,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(5);
         let info = query_v3_info(m);
@@ -520,8 +455,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        let pdir_end = root.directory_off + root.npartitions * p_sz;
-        let mut total_runs = 0u64;
+        let (pdir_end, mut total_runs) = (root.directory_off + root.npartitions * p_sz, 0u64);
         for p in 0..root.npartitions {
             let sp: ScopePartitionV3C = match crate::f2::cube::read_pod(
                 info.part_dir,

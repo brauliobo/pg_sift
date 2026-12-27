@@ -1,28 +1,14 @@
-//! C-ABI FFI exports for document bagging (`sift_analyze_doc`), spare term buffers,
-//! prefix expansion (`sift_analyzer_expand_prefixes`), and streaming document analysis
-//! (`sift_analyze_source`), delegating directly to `sift_bm25::analyze`.
-
-use crate::guard::opt_slice;
-use crate::guard::run_ffi;
+use crate::analyze::RsAnalyzer;
+use crate::guard::{opt_slice, run_ffi};
+use crate::{SiftBm25Limits, SiftTermFreq};
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
-use std::collections::HashMap;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::{field_term_index, term_encode_field_lim};
 use sift_bm25::varint::term_hash64;
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF, SIFT_PREFIX_SEP};
 use sift_host::SiftError;
-
-use crate::analyze::RsAnalyzer;
-use crate::{SiftBm25Limits, SiftTermFreq};
-
-/// Analyzes `text[0..len]` into a sorted bag of distinct `SiftTermFreq` entries (`sift_analyze_doc`).
-/// Sets `*out_nterms = -1` (with `SiftStatus::Ok`) when `build_budget` is exceeded so the caller
-/// spills and retries, matching `src/bm25/analyze/analyze.c`.
-///
-/// # Safety
-/// `a`, `out`, `dl`, and `out_nterms` must be valid pointers; `text` holds `len` readable bytes.
+use std::collections::HashMap;
 pub unsafe extern "C" fn sift_rs_analyze_doc(
     a: *mut RsAnalyzer,
     text: *const c_char,
@@ -33,7 +19,6 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
     out_nterms: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
@@ -46,13 +31,11 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
                 sift_pg_base::guard::write_opt(out_nterms, -1);
                 return Ok(());
             }
-
             let max_terms = limits.doc_terms.max(1) as usize;
             let max_tf = limits.term_tf.min(u32::from(SIFT_MAX_TF));
             let max_dl = u64::from(limits.doc_length.min(u32::from(SIFT_MAX_DL)));
             let max_term_bytes = (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
             let mut ts_err: Option<SiftError> = None;
-
             let (bag, doc_len) = if !an.ts.is_null() {
                 let mut cb = |w: &mut [u8], n: usize| an.call_ts_stem(w, n, &mut ts_err);
                 let res = an.inner.analyze_doc_with_opts(
@@ -78,7 +61,6 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
                         max_dl,
                     )?
             };
-
             let est_bytes = bag
                 .iter()
                 .map(|t| t.term.len() + t.pos.len() + core::mem::size_of::<SiftTermFreq>())
@@ -87,7 +69,6 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
                 sift_pg_base::guard::write_opt(out_nterms, -1);
                 return Ok(());
             }
-
             an.buf.clear();
             an.pbuf.clear();
             an.terms.clear();
@@ -98,14 +79,12 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
                 let (poff, plen) = if t.pos.is_empty() {
                     (0, 0)
                 } else {
-                    let po = an.pbuf.len();
-                    let pl = t.pos.len() as u32;
+                    let (po, pl) = (an.pbuf.len(), t.pos.len() as u32);
                     an.pbuf.extend_from_slice(&t.pos);
                     (po, pl)
                 };
                 spans.push((toff, t.term.len() as u16, t.tf, t.hash, poff, plen));
             }
-
             let buf_ptr = an.buf.as_ptr().cast::<c_char>();
             let pbuf_ptr = an.pbuf.as_ptr();
             an.terms.reserve(spans.len());
@@ -126,7 +105,6 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
                     r#ref: 0,
                 });
             }
-
             {
                 if let Some(p) = dl.as_mut() {
                     *p = u32::from(doc_len);
@@ -143,17 +121,11 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
         run_ffi(err, _f)
     }
 }
-
-/// Reusable spare `SiftTermFreq[n]` buffer owned by `a` (`sift_analyzer_spare_terms`).
-///
-/// # Safety
-/// `a` must be a valid `RsAnalyzer`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_spare_terms(
     a: *mut RsAnalyzer,
     n: usize,
 ) -> *mut SiftTermFreq {
-    // SAFETY: caller guarantees valid `a`.
     let Some(an) = (unsafe { a.as_mut() }) else {
         return ptr::null_mut();
     };
@@ -178,11 +150,6 @@ pub unsafe extern "C" fn sift_analyzer_spare_terms(
     }
     an.spare.as_mut_ptr()
 }
-
-/// Expands synthetic prefix terms from already-analyzed base terms (`sift_analyzer_expand_prefixes`).
-///
-/// # Safety
-/// `a`, `out`, and `out_nterms` must be valid; `input` holds `nterms` valid entries.
 pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
     a: *mut RsAnalyzer,
     input: *const SiftTermFreq,
@@ -192,7 +159,6 @@ pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
     out_nterms: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
@@ -212,12 +178,10 @@ pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
             let max_tf = limits.term_tf.min(u32::from(SIFT_MAX_TF));
             let nfields = usize::from(an.c_cfg.nfields);
             let in_slice = slice::from_raw_parts(input, nterms as usize);
-
             let mut pfx_map: HashMap<Vec<u8>, usize> = HashMap::new();
             let mut pfx_entries: Vec<(usize, u16, u32, u32)> = Vec::new();
             let mut pfx_buf = Vec::new();
             let mut kept: Vec<SiftTermFreq> = Vec::with_capacity(in_slice.len());
-
             for item in in_slice {
                 if item.len == 0 || item.term.is_null() {
                     continue;
@@ -235,8 +199,7 @@ pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
                     if let Some(&idx) = pfx_map.get(pfx) {
                         pfx_entries[idx].2 = pfx_entries[idx].2.saturating_add(u32::from(item.tf));
                     } else {
-                        let idx = pfx_entries.len();
-                        let off = pfx_buf.len();
+                        let (idx, off) = (pfx_entries.len(), pfx_buf.len());
                         pfx_buf.extend_from_slice(pfx);
                         let h32 = (term_hash64(pfx) >> 32) as u32;
                         pfx_map.insert(pfx.to_vec(), idx);
@@ -244,7 +207,6 @@ pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
                     }
                 });
             }
-
             let total = kept.len() + pfx_entries.len();
             if total > max_terms {
                 return Err(SiftError::Limit {
@@ -281,7 +243,6 @@ pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
         run_ffi(err, _f)
     }
 }
-
 /// One emitted term from `sift_rs_analyze_emit_word` (word, field word, or prefix term).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -291,12 +252,6 @@ pub struct SiftSourceTerm {
     pub pos: u32,
     pub positioned: bool,
 }
-
-/// Expands one scanned word (plus optional field word and prefix terms) into a small output batch
-/// in `a.pfx_buf` for `sift_analyze_source` (so `rs_bridge.c` invokes `emit` in pure C!).
-///
-/// # Safety
-/// `a`, `word`, `out_terms`, `out_count` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_analyze_emit_word(
     a: *mut RsAnalyzer,
     word: *const c_char,
@@ -308,7 +263,6 @@ pub unsafe extern "C" fn sift_rs_analyze_emit_word(
     out_cap: c_int,
     out_count: *mut c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(an) = a.as_mut() else {
             return;
@@ -322,7 +276,6 @@ pub unsafe extern "C" fn sift_rs_analyze_emit_word(
         let positioned = an.inner.positions_enabled();
         let utf8 = an.inner.utf8();
         let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
-
         an.pfx_buf.clear();
         let mut spans: Vec<(usize, usize, bool)> =
             Vec::with_capacity(2 + 2 * usize::from(an.c_cfg.prefix_len));
@@ -336,13 +289,11 @@ pub unsafe extern "C" fn sift_rs_analyze_emit_word(
                 spans.push((poff, pfx.len(), false));
             });
         };
-
         push_one(wbytes);
         if section >= 0 && (section as usize) < nfields {
             let fterm = term_encode_field_lim((section + 1) as u8, wbytes, utf8, lim);
             push_one(&fterm);
         }
-
         let base = an.pfx_buf.as_ptr().cast::<c_char>();
         let n = spans.len().min(out_cap as usize);
         for (i, &(off, slen, is_pos)) in spans.iter().take(n).enumerate() {

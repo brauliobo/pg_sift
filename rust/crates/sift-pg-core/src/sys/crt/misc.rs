@@ -1,7 +1,4 @@
-//! Rust cutover of `src/core/shrink.c` and `src/core/adapt_pipe.c`.
-
 use core::ffi::c_char;
-
 const SHRINK_BLOCK_NAMES: [&[u8]; 7] = [
     b"none\0",
     b"standby\0",
@@ -11,16 +8,12 @@ const SHRINK_BLOCK_NAMES: [&[u8]; 7] = [
     b"meta_slab_pinned\0",
     b"below_threshold\0",
 ];
-
-/// Replaces `sift_shrink_block_name` from `src/core/shrink.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shrink_block_name(why: u32) -> *const c_char {
     let idx = (why as usize).min(SHRINK_BLOCK_NAMES.len() - 1);
     SHRINK_BLOCK_NAMES[idx].as_ptr().cast::<c_char>()
 }
-
 /* ---- Adaptive predicate pipeline (replaces src/core/adapt_pipe.c) ---- */
-
 pub const SIFT_APIPE_MAX_OPS: usize = 64;
 const SIFT_APIPE_WARMUP_GRAN: u32 = 4;
 const SIFT_APIPE_EPOCH_GRAN: u32 = 16;
@@ -30,10 +23,8 @@ const SIFT_APIPE_EWMA_ALPHA: f64 = 0.25;
 const SIFT_APIPE_DENSE_SURVIVAL: f64 = 0.5;
 const SIFT_APIPE_IO_WEIGHT_WARM: f64 = 0.05;
 const SIFT_APIPE_IO_WEIGHT_COLD: f64 = 0.8;
-
 const SPSTAGE_SKIP_INDEX: i32 = 0;
 const PRIOR_CPU_NS: [f64; 5] = [2.0, 5.0, 12.0, 25.0, 200.0];
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CAdaptOp {
@@ -51,7 +42,6 @@ pub struct CAdaptOp {
     pub rows_out: u64,
     pub early_exits: u64,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CAdaptivePipeline {
@@ -67,12 +57,10 @@ pub struct CAdaptivePipeline {
     pub reorders: u32,
     pub io_cold: bool,
 }
-
 #[inline]
 fn ewma(cur: f64, x: f64) -> f64 {
     cur + SIFT_APIPE_EWMA_ALPHA * (x - cur)
 }
-
 #[inline]
 fn rank_of(p: &CAdaptivePipeline, op: &CAdaptOp, prev: Option<&CAdaptOp>) -> f64 {
     let w_io = if p.io_cold {
@@ -88,13 +76,11 @@ fn rank_of(p: &CAdaptivePipeline, op: &CAdaptOp, prev: Option<&CAdaptOp>) -> f64
     let denom = if drop > 0.01 { drop } else { 0.01 };
     (op.ewma_cpu_ns + w_io * io) / denom
 }
-
 #[inline]
 fn same_block(a: &CAdaptOp, b: &CAdaptOp) -> bool {
     a.barrier_group == b.barrier_group
         && (a.stage == SPSTAGE_SKIP_INDEX) == (b.stage == SPSTAGE_SKIP_INDEX)
 }
-
 #[inline]
 fn block_key(op: &CAdaptOp) -> i32 {
     (if op.stage == SPSTAGE_SKIP_INDEX {
@@ -103,10 +89,8 @@ fn block_key(op: &CAdaptOp) -> i32 {
         256
     }) + i32::from(op.barrier_group)
 }
-
 fn make_next(p: &mut CAdaptivePipeline) {
-    let mut n_active = 0usize;
-    let n_ops = p.n_ops as usize;
+    let (mut n_active, n_ops) = (0usize, p.n_ops as usize);
     for i in 0..n_ops {
         let idx = p.order[i];
         if !p.ops[idx as usize].disabled {
@@ -116,12 +100,9 @@ fn make_next(p: &mut CAdaptivePipeline) {
     }
     p.n_active = n_active as u16;
 }
-
 fn reorder(p: &mut CAdaptivePipeline) {
     let n_ops = p.n_ops as usize;
-    let mut changed = true;
-    let mut swapped = false;
-    let mut pass = 0usize;
+    let (mut changed, mut swapped, mut pass) = (true, false, 0usize);
     while changed && pass < n_ops {
         changed = false;
         for i in 0..n_ops.saturating_sub(1) {
@@ -147,7 +128,6 @@ fn reorder(p: &mut CAdaptivePipeline) {
         p.reorders = p.reorders.wrapping_add(1);
     }
 }
-
 fn explore(p: &mut CAdaptivePipeline) {
     if p.n_ops == 0 {
         return;
@@ -164,8 +144,7 @@ fn explore(p: &mut CAdaptivePipeline) {
     if at == n_active || p.ops[want as usize].stage == SPSTAGE_SKIP_INDEX {
         return;
     }
-    let mut first = n_active;
-    let mut i = at;
+    let (mut first, mut i) = (n_active, at);
     while i > 0 && same_block(&p.ops[p.next[i - 1] as usize], &p.ops[want as usize]) {
         first = i - 1;
         i -= 1;
@@ -176,25 +155,14 @@ fn explore(p: &mut CAdaptivePipeline) {
     p.next.copy_within(first..at, first + 1);
     p.next[first] = want;
 }
-
-/// Replaces `sift_apipe_init` from `src/core/adapt_pipe.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_init(p: *mut CAdaptivePipeline) {
-    // SAFETY: caller provides a valid writable `SiftAdaptivePipeline`.
     unsafe {
         core::ptr::write_bytes(p, 0, 1);
         (*p).gran_survival = 1.0;
         (*p).next_explore_at = SIFT_APIPE_EXPLORE_GRAN;
     }
 }
-
-/// Replaces `sift_apipe_add` from `src/core/adapt_pipe.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_add(
     p: *mut CAdaptivePipeline,
@@ -203,7 +171,6 @@ pub unsafe extern "C" fn sift_apipe_add(
     stage: i32,
     barrier_group: u8,
 ) -> u16 {
-    // SAFETY: caller provides a valid writable `SiftAdaptivePipeline`.
     let p = unsafe { &mut *p };
     let slot = p.n_ops;
     debug_assert!((slot as usize) < SIFT_APIPE_MAX_OPS);
@@ -221,14 +188,8 @@ pub unsafe extern "C" fn sift_apipe_add(
     p.n_ops = slot + 1;
     slot
 }
-
-/// Replaces `sift_apipe_start` from `src/core/adapt_pipe.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_start(p: *mut CAdaptivePipeline) {
-    // SAFETY: caller provides a valid writable `SiftAdaptivePipeline`.
     let p = unsafe { &mut *p };
     let n_ops = p.n_ops as usize;
     for i in 0..n_ops {
@@ -250,11 +211,6 @@ pub unsafe extern "C" fn sift_apipe_start(p: *mut CAdaptivePipeline) {
     }
     make_next(p);
 }
-
-/// Replaces `sift_apipe_record` from `src/core/adapt_pipe.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_record(
     p: *mut CAdaptivePipeline,
@@ -264,16 +220,13 @@ pub unsafe extern "C" fn sift_apipe_record(
     cpu_ns: f64,
     io_bytes: f64,
 ) {
-    // SAFETY: caller provides a valid writable `SiftAdaptivePipeline`.
     let p = unsafe { &mut *p };
     if rows_in == 0 {
         return;
     }
     let op = &mut p.ops[slot as usize];
     let n = f64::from(rows_in);
-    let pass = f64::from(rows_out) / n;
-    let cpu = cpu_ns / n;
-    let io = io_bytes / n;
+    let (pass, cpu, io) = (f64::from(rows_out) / n, cpu_ns / n, io_bytes / n);
     if !op.seen {
         op.ewma_pass = pass;
         op.ewma_cpu_ns = cpu;
@@ -290,14 +243,8 @@ pub unsafe extern "C" fn sift_apipe_record(
         op.early_exits = op.early_exits.wrapping_add(1);
     }
 }
-
-/// Replaces `sift_apipe_granule_done` from `src/core/adapt_pipe.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_granule_done(p: *mut CAdaptivePipeline, survived: bool) {
-    // SAFETY: caller provides a valid writable `SiftAdaptivePipeline`.
     let p = unsafe { &mut *p };
     let sv = if survived { 1.0 } else { 0.0 };
     p.gran_survival = if p.granules_seen == 0 {
@@ -318,26 +265,14 @@ pub unsafe extern "C" fn sift_apipe_granule_done(p: *mut CAdaptivePipeline, surv
         p.next_explore_at = p.next_explore_at.wrapping_add(SIFT_APIPE_EXPLORE_GRAN);
     }
 }
-
-/// Replaces `sift_apipe_order` from `src/core/adapt_pipe.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_order(p: *const CAdaptivePipeline, n: *mut u16) -> *const u16 {
-    // SAFETY: caller provides valid `p` and writable `n`.
     unsafe {
         *n = (*p).n_active;
         (*p).next.as_ptr()
     }
 }
-
-/// Replaces `sift_apipe_dense` from `src/core/adapt_pipe.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_apipe_dense(p: *const CAdaptivePipeline) -> bool {
-    // SAFETY: caller provides a valid `SiftAdaptivePipeline`.
     unsafe { (*p).gran_survival >= SIFT_APIPE_DENSE_SURVIVAL }
 }

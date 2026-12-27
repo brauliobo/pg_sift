@@ -1,35 +1,26 @@
-//! Rust numeric-expression & Aggref rewrite driver for `src/agg/expr/pg.h`,
-//! backed by `#![forbid(unsafe_code)]` `sift_col_am::expr_num`.
-
+use super::host_cb::{pg_bool, pg_i64, pg_node_list, pg_op};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
-
+use sift_abi::pg::{BOOLOID, INT8OID, NUMERICOID};
 use sift_col_am::expr_num::{
     ExprNumHost, NumFactor, match_vn_derive, run_bind_agg, run_case_mut_aggref, run_filter_to_case,
     run_null_mut_aggref,
 };
 use sift_host::SiftError;
-
-use super::host_cb::{pg_bool, pg_i64, pg_node_list, pg_op};
-use sift_abi::pg::{BOOLOID, INT8OID, NUMERICOID};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::expr::numeric::sift_rs_vn_parse_scaled;
 use sift_pg_agg_plan::plan::s1::host::{
     pg_list_op, pg_make_i64_const, pg_make_node, pg_make_null_const, pg_make_op,
     pg_make_zero_const, s1_ast_q,
 };
-
 const F_COUNT_STAR: u64 = 2803;
 const F_COUNT_ANY: u64 = 2147;
 const IS_NOT_TRUE: u64 = 1;
-
 const SIFT_VN_MAX_FACTORS: usize = 3;
-
 struct CNumHost {
     rs: u64,
     cols: RefCell<Vec<CSiftAggCol>>,
 }
-
 impl CNumHost {
     fn new(rs: u64) -> Self {
         Self {
@@ -37,12 +28,9 @@ impl CNumHost {
             cols: RefCell::new(Vec::with_capacity(SIFT_VN_MAX_FACTORS)),
         }
     }
-
     fn count_star_of(a: u64) -> Result<u64, SiftError> {
-        // bit0=aggstar(1), bit2=clear args/argtypes, bit6=INT8OID aggtype/transtype
         pg_make_node(8, [a, F_COUNT_STAR, 0, 0, 0, 0], 1 | 4 | 64)
     }
-
     fn filtered_of(a: u64, cond: u64, val: u64, cs: bool) -> Result<u64, SiftError> {
         let base = if cs { Self::count_star_of(a)? } else { a };
         let ccopy = pg_op(4, cond, 0, 0)?;
@@ -53,13 +41,10 @@ impl CNumHost {
             pg_make_node(8, [base, 0, ccopy, vcopy, 0, 0], 2 | 16)
         }
     }
-
     fn count_arg_of(a: u64, arg: u64, filter: u64) -> Result<u64, SiftError> {
         let vcopy = pg_op(4, arg, 0, 0)?;
-        // bit1=set aggfilter, bit3=sift_agg_arg_list(v)+argtypes+collid, bit6=INT8OID
         pg_make_node(8, [a, F_COUNT_ANY, filter, vcopy, 0, 0], 2 | 8 | 64)
     }
-
     fn unless_none(nc: u64, wn: u64, inner: u64) -> Result<u64, SiftError> {
         let z = pg_make_i64_const(0)?;
         let none = pg_make_op(0, BOOLOID, nc, z, 0, Some(c"="), INT8OID, INT8OID)?;
@@ -68,14 +53,12 @@ impl CNumHost {
         let itype = pg_op(6, inner, 0, 0)?;
         pg_make_node(2, [itype, 0, wl, inner, 0, 0], -1)
     }
-
     fn coalesce_zero(aggtype: u32, expr: u64) -> Result<u64, SiftError> {
         let z0 = pg_make_zero_const(aggtype)?;
         let args = pg_list_op(2, [expr, z0, 0, 0, 0, 0])?;
         pg_make_node(3, [u64::from(aggtype), args, 0, 0, 0, 0], 0)
     }
 }
-
 impl ExprNumHost for CNumHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
         pg_op(9, n, 0, 0)
@@ -196,7 +179,6 @@ impl ExprNumHost for CNumHost {
         let cstr = s1_ast_q(21, k, 0, 0, 0, 8)?[0] as usize as *const c_char;
         let mut v = 0i64;
         let mut sc: c_int = 0;
-        // SAFETY: `cstr` is a NUL-terminated string returned by `numeric_out`.
         if unsafe { sift_rs_vn_parse_scaled(cstr, &mut v, &mut sc) } {
             Ok(Some((v, sc)))
         } else {
@@ -208,7 +190,6 @@ impl ExprNumHost for CNumHost {
         if cols.len() >= SIFT_VN_MAX_FACTORS {
             return Ok(None);
         }
-        // SAFETY: zero-init `CSiftAggCol`.
         let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
         let res = s1_ast_q(
             20,
@@ -304,12 +285,9 @@ impl ExprNumHost for CNumHost {
         let wl = pg_list_op(5, [w, 0, 0, 0, 0, 0])?;
         let def = pg_make_null_const(ct, cm, cc)?;
         let ce = pg_make_node(2, [u64::from(ct), u64::from(cc), wl, def, 0, 0], -1)?;
-        // bit1=aggfilter=NULL, bit4=replace first TE expr (without overwriting aggargtypes? wait: filter_to_case keeps aggargtypes, so use bit7=replace TE expr only!)
         pg_make_node(8, [a, 0, 0, ce, 0, 0], 2 | 128)
     }
 }
-
-/// Runs `match_vn_derive` directly from Rust and returns `(factors, resolved_cols, scale)`.
 pub fn expr_num_derive(
     rs: u64,
     e: u64,
@@ -321,8 +299,6 @@ pub fn expr_num_derive(
         None => Ok(None),
     }
 }
-
-/// Unified Aggref rewrite entrypoint (`mode`: `1=filter_to_case`, `2=bind_agg`, `3=case_mut`, `4=null_mut`).
 pub fn expr_num_rewrite(mode: c_int, node: u64, nonempty_groups: bool) -> Result<u64, SiftError> {
     let host = CNumHost::new(0);
     match mode {

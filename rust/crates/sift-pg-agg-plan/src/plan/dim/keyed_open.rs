@@ -1,36 +1,29 @@
-//! Keyed dimension shape check, open, next, and close (`src/agg/ffi.h`).
-
-use crate::plan::node::ca::{self, Request};
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-
-use sift_abi::HostRel;
-use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
-use sift_host::SiftError;
-
 use crate::c::sift_host_hash_bytes_ext;
 use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
 };
 use crate::hooks::{pg_children_iter, pg_op};
-use crate::plan::dim::keyed_driver::CShmKeyedScopeKey;
-use crate::plan::dim::keyed_driver::run::{
-    keyed_close_run, keyed_fallback_open_run, keyed_next_run, keyed_shm_open_run,
-};
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::ffi::CSiftConnStamp;
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
-
 use crate::plan::dim::cache::{SiftDimTry, dimcache_journal_try, dimcache_unstable};
 use crate::plan::dim::keyed::{
     RsKeyedDim, drop_rs_keyed_dim, drop_slot, nestloop_params, shm_attach, shm_epochs,
 };
+use crate::plan::dim::keyed_driver::CShmKeyedScopeKey;
+use crate::plan::dim::keyed_driver::run::{
+    keyed_close_run, keyed_fallback_open_run, keyed_next_run, keyed_shm_open_run,
+};
+use crate::plan::node::ca::{self, Request};
 use crate::plan::node::{
     INT8OID, SIFT_FIB64, own_in_cx, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_list_len,
     pg_list_nth, pg_mcxt_create, rs_out, rs_void,
 };
-
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
+use sift_abi::HostRel;
+use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
+use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
+use sift_host::SiftError;
+use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
@@ -62,10 +55,8 @@ fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn heap_btree_meta(heap: *mut HostRel, btree: *mut c_void) -> Result<ca::Predicate, SiftError> {
-    let mut loc_h = CRelFileLocator::default();
-    let mut loc_b = CRelFileLocator::default();
+    let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
     let mut ha = ca::Predicate::default();
     ha.oid0 = 2;
     ha.arg0 = heap.cast();
@@ -75,7 +66,6 @@ fn heap_btree_meta(heap: *mut HostRel, btree: *mut c_void) -> Result<ca::Predica
     ha.execute()?;
     Ok(ha)
 }
-
 fn keyed_is_type_sensitive(
     inner: *mut c_void,
     heap: *mut HostRel,
@@ -85,11 +75,8 @@ fn keyed_is_type_sensitive(
     let scan_ps = ia.outer;
     let sa = crate::plan::node::snapshot::plan_state(scan_ps, false)?;
     let scan_plan = sa.plan;
-
     let ha = heap_btree_meta(heap, btree)?;
-    let natts = ha.index0;
-    let desc = ha.arg3;
-    let pred = ha.arg2;
+    let (natts, desc, pred) = (ha.index0, ha.arg3, ha.arg2);
     for i in 0..natts {
         let aa = ca::Attr {
             oid0: 3,
@@ -107,8 +94,6 @@ fn keyed_is_type_sensitive(
         return Ok(true);
     }
     let p1 = crate::plan::node::snapshot::plan_details(scan_plan)?;
-    // IndexScan: p1.expressions=indexqual, p1.keys=indexorderby
-    // IndexOnlyScan: p1.expressions=indexqual, p1.secondary=recheckqual, p1.keys=indexorderby, p1.ordering=indextlist
     if !p1.ordering.is_null() {
         Ok(custom_type_walk(p1.expressions)?
             || custom_type_walk(p1.secondary)?
@@ -120,7 +105,6 @@ fn keyed_is_type_sensitive(
         Ok(true)
     }
 }
-
 fn keyed_shape(
     mut ps: *mut c_void,
     k: &mut RsKeyedDim,
@@ -140,7 +124,6 @@ fn keyed_shape(
     let a = crate::plan::node::snapshot::plan_state(ps, false)?;
     let b = crate::plan::node::snapshot::scan_state(ps, core::ptr::null_mut())?;
     if b.kind != 8 || !b.simple {
-        // w[1] == 8 denotes NestLoopState
         return Ok(None);
     }
     k.loop_ps = ps;
@@ -151,7 +134,6 @@ fn keyed_shape(
     loop {
         let op0 = crate::plan::node::snapshot::plan_tree(outer_plan, ptr::null_mut())?;
         if op0.sort_or_gather {
-            // Sort / IncrementalSort / Gather / GatherMerge
             outer_plan = op0.left;
         } else {
             break;
@@ -160,7 +142,6 @@ fn keyed_shape(
     let nlp = crate::plan::node::snapshot::plan_details(nl_plan)?;
     let op1 = crate::plan::node::snapshot::plan_details(outer_plan)?;
     let ib = crate::plan::node::snapshot::scan_state(k.inner, core::ptr::null_mut())?;
-    // JOIN_INNER=0, JOIN_LEFT=1; joinqual==NIL; nestParams!=NIL; outer is sift_agg_plan_methods; inner is plain LimitState.
     if (nlp.option != 0 && nlp.option != 1)
         || !nlp.expressions.is_null()
         || nlp.secondary.is_null()
@@ -191,7 +172,6 @@ fn keyed_shape(
     let sa = crate::plan::node::snapshot::plan_state(scan_ps, false)?;
     let sb = crate::plan::node::snapshot::scan_state(scan_ps, core::ptr::null_mut())?;
     if sa.has_subplans || sb.parallel || sb.kind != 10 {
-        // w[1] == 10 denotes IndexScanState or IndexOnlyScanState; sb.parallel = parallel_aware
         return Ok(None);
     }
     let mut params_bms = ptr::null_mut();
@@ -222,9 +202,7 @@ fn keyed_shape(
     }
     Ok(Some((heap, btree)))
 }
-
 fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let psa = crate::plan::node::snapshot::plan_state(ps, false)?;
         let snap = psa.snapshot;
@@ -244,8 +222,7 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
         let sig = CStr::from_ptr(id_a.identity.cast::<c_char>())
             .to_string_lossy()
             .into_owned();
-        let mut loc_h = CRelFileLocator::default();
-        let mut loc_b = CRelFileLocator::default();
+        let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
         let mut ha = ca::Predicate::default();
         ha.oid0 = 2;
         ha.arg0 = heap;
@@ -310,8 +287,7 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
             k.shm_type_epoch = st;
             let c_skey: CShmKeyedScopeKey = skey.into();
             let limit = sift_cache_limit_bytes();
-            let mut generation = 0u64;
-            let mut stamp = CSiftConnStamp::default();
+            let (mut generation, mut stamp) = (0u64, CSiftConnStamp::default());
             let mut lcache = ptr::null_mut();
             let ok = keyed_shm_open_run(
                 core::ptr::from_mut(k).cast(),
@@ -342,7 +318,6 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
             }
         }
         k.scratch = pg_mcxt_create(5, k.t.mcx, c"sift keyed dimension tuple")?;
-
         sift_pg_base::host_result!(super::keyed::sift_keyed_slots(
             params,
             k.inner,
@@ -352,11 +327,6 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
         Ok(true)
     }
 }
-
-/// Opens a keyed dimension probe cache (`sift_dimcache_keyed_open`).
-///
-/// # Safety
-/// `ps` and `parent` must be valid pointers.
 pub unsafe extern "C" fn sift_dimcache_keyed_open(
     ps: *mut c_void,
     parent: *mut sift_abi::HostMemCtx,
@@ -423,40 +393,33 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
         }
     })
 }
-
 pub(crate) unsafe fn keyed_next(k: *mut RsKeyedDim) -> Result<*mut c_void, SiftError> {
-    // SAFETY: the star executor owns the open dimension until keyed_close.
     unsafe { keyed_next_run(k.cast(), (*k).shm_active, (*k).shm_gen, (*k).local_cache) }
 }
-
-/// Closes keyed dimension cache (`sift_dimcache_keyed_close`).
-///
-/// # Safety
-/// `k` must be a valid `SiftKeyedDim` pointer not yet closed.
 pub unsafe extern "C" fn sift_dimcache_keyed_close(k_ptr: *mut RsKeyedDim) {
-    rs_void(|| {
-        // SAFETY: caller guarantees `k_ptr` is valid.
-        let (hit, key, mcx, shm_active, shm_gen, se, st, le, lt, ts, lc) = unsafe {
-            let k = &*k_ptr;
-            (
-                k.hit_slot,
-                k.key_slot,
-                k.t.mcx,
-                k.shm_active,
-                k.shm_gen,
-                k.shm_expr_epoch,
-                k.shm_type_epoch,
-                k.t.expr_epoch,
-                k.t.type_epoch,
-                k.t.type_sensitive,
-                k.local_cache,
-            )
-        };
-        drop_slot(hit.cast())?;
-        drop_slot(key.cast())?;
-        keyed_close_run(k_ptr.cast(), shm_active, shm_gen, se, st, le, lt, ts, lc)?;
-        // SAFETY: `mcx` owns `RsKeyedDim` via `owned` callback, so deleting `mcx` drops `RsKeyedDim`.
-        unsafe { sift_cache_delete_context(mcx) };
-        Ok(())
-    });
+    unsafe {
+        rs_void(|| {
+            let (hit, key, mcx, shm_active, shm_gen, se, st, le, lt, ts, lc) = {
+                let k = &*k_ptr;
+                (
+                    k.hit_slot,
+                    k.key_slot,
+                    k.t.mcx,
+                    k.shm_active,
+                    k.shm_gen,
+                    k.shm_expr_epoch,
+                    k.shm_type_epoch,
+                    k.t.expr_epoch,
+                    k.t.type_epoch,
+                    k.t.type_sensitive,
+                    k.local_cache,
+                )
+            };
+            drop_slot(hit.cast())?;
+            drop_slot(key.cast())?;
+            keyed_close_run(k_ptr.cast(), shm_active, shm_gen, se, st, le, lt, ts, lc)?;
+            sift_cache_delete_context(mcx);
+            Ok(())
+        });
+    }
 }

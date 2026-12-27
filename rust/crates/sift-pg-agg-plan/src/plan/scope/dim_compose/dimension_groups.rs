@@ -1,9 +1,5 @@
-//! Submodule `ext` split from `scope_dim_rt`.
-
 use super::*;
-
 /* ---- plan_ext (`agg_plan_scope_plan_ext.c`) ---- */
-
 pub fn pext_match_json(
     p: *const CScopePlan,
     arg: *const c_void,
@@ -61,19 +57,16 @@ pub fn pext_match_json(
     }
     Ok(false)
 }
-
 pub fn strip_nullingrels(n: u64) -> Result<u64, SiftError> {
     let cp = copy_obj(n)?;
     Ok(cat(2, cp, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 9])?[0])
 }
-
 pub fn null_expr(_root: u64, relid: u32, e: u64) -> Result<u64, SiftError> {
     let cp = copy_obj(e)?;
     let out = cat(2, cp, 1, 0, &[u64::from(relid), 0, 0, 0, 0, 0, 0, 9])?[0];
     let _ = pg(6, out, 0, 59)?;
     Ok(out)
 }
-
 pub fn expr_hashable_det(g: u64) -> Result<bool, SiftError> {
     let (bt, bare) = strip_relabel(g)?;
     let (ty, _, coll) = expr_type_mod_coll(g)?;
@@ -88,22 +81,15 @@ pub fn expr_hashable_det(g: u64) -> Result<bool, SiftError> {
     let hash_proc = (tc[1] >> 32) as u32;
     Ok(eq_opr != 0 && hash_proc != 0)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_expr_hashable_det`.
-///
-/// # Safety
-/// `g` must be a valid PG `Node*`.
 pub unsafe extern "C" fn sift_agg_scope_expr_hashable_det(g: *const c_void) -> bool {
     unsafe { scope_pg_call(false, || expr_hashable_det(p2u(g))) }
 }
-
 pub fn expr_only_rel(root: u64, n: u64, relid: u32) -> Result<bool, SiftError> {
     let vnos = pg(6, root, n, 55)?[0];
     let ok = bms_count(vnos)? == 1 && bms_is_member(relid as i32, vnos)?;
     bms_free(vnos)?;
     Ok(ok)
 }
-
 pub fn collect_rel_atts_bad(n: u64, relid: u32, grp_atts: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -123,7 +109,6 @@ pub fn collect_rel_atts_bad(n: u64, relid: u32, grp_atts: u64) -> Result<bool, S
     }
     Ok(false)
 }
-
 pub fn dim_out_walk(
     root: u64,
     relid: u32,
@@ -188,7 +173,6 @@ pub fn dim_out_walk(
     }
     Ok(false)
 }
-
 pub fn check_dim_output_usage(
     root: u64,
     relid: u32,
@@ -271,7 +255,6 @@ pub fn check_dim_output_usage(
     *used_out = true;
     Ok(grp_exprs != 0)
 }
-
 pub fn union_all_branch_ok(q: u64, n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -312,7 +295,6 @@ pub fn union_all_branch_ok(q: u64, n: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn union_all_query_ok(q: u64) -> Result<bool, SiftError> {
     if q == 0 {
         return Ok(false);
@@ -334,7 +316,6 @@ pub fn union_all_query_ok(q: u64) -> Result<bool, SiftError> {
         && pg(6, q, 0, 9)?[0] == 0
         && union_all_branch_ok(q, q1[0])?)
 }
-
 pub fn dim_rel_source_ok(
     root: u64,
     drel: u64,
@@ -432,7 +413,6 @@ pub fn dim_rel_source_ok(
     }
     Ok(false)
 }
-
 pub fn has_enforced_fk(
     root: u64,
     fact: u64,
@@ -466,7 +446,6 @@ pub fn has_enforced_fk(
     let _ = cat(3, f_rel, 6, 0, &[PG_LOCK_NO_LOCK])?;
     Ok(found)
 }
-
 pub fn scope_facts_joininfo_ok(root: u64, fact: u64, dim_relids: u64) -> Result<bool, SiftError> {
     let (mut pool, sjs) = pack_special_joins(pg(10, root, 0, 1)?[1])?;
     let f_ji = pg(10, fact, 0, 3)?[2];
@@ -492,7 +471,6 @@ pub fn scope_facts_joininfo_ok(root: u64, fact: u64, dim_relids: u64) -> Result<
     let f_id = pg(10, fact, 0, 0)?[0] as u32;
     Ok(facts_joininfo_ok(&pool, f_id, &dims, &jis, &sjs))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn dim_join_edge(
     root: u64,
@@ -647,7 +625,6 @@ pub fn dim_join_edge(
     }
     Ok(true)
 }
-
 pub fn register_dim_out_expr(
     p: *mut CScopePlan,
     k: i32,
@@ -655,7 +632,6 @@ pub fn register_dim_out_expr(
     e: *mut c_void,
     is_group_key: bool,
 ) -> Result<i32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let pl = &mut *p;
         for i in 0..pl.spec.ngroup_dims {
@@ -684,7 +660,6 @@ pub fn register_dim_out_expr(
             pl.spec.ngroup_key_dims += 1;
         }
         let (ty, _, coll) = expr_type_mod_coll(p2u(e))?;
-
         *pl.spec.dim_groups.add(slot as usize) = CScopeDimGroup {
             expr: e,
             dim: d,
@@ -693,7 +668,6 @@ pub fn register_dim_out_expr(
             join: k,
             attr: 1 + nout_list,
         };
-
         pl.spec.dim_mask |= 1u32 << (d as u32);
         if slot == 0 {
             pl.spec.group_dim = d;
@@ -703,7 +677,6 @@ pub fn register_dim_out_expr(
         Ok(slot)
     }
 }
-
 pub fn dim_rel_layout_dim(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {
     let col = dim_fk_col(p, k)?;
     Ok(if col > 0 {
@@ -712,7 +685,6 @@ pub fn dim_rel_layout_dim(p: *const CScopePlan, k: i32) -> Result<i32, SiftError
         -1
     })
 }
-
 pub fn pext_expr_single_rel(
     root: *mut sift_abi::HostPlannerInfo,
     n: *mut c_void,
@@ -733,7 +705,6 @@ pub fn pext_expr_single_rel(
     bms_free(vnos)?;
     Ok(ok)
 }
-
 pub fn pext_topk_dim_rel_ok(
     root: *mut sift_abi::HostPlannerInfo,
     drel: *mut c_void,
@@ -758,12 +729,10 @@ pub fn pext_topk_dim_rel_ok(
     }
     Ok(true)
 }
-
 pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), SiftError> {
     if n == 0 || !*ok || tag(n)? == 21 {
         return Ok(());
     }
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &*p };
     for i in 0..pl.spec.ngroup_dims {
         let existing = unsafe { (*pl.spec.dim_groups.add(i as usize)).expr };
@@ -797,7 +766,6 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
     }
     Ok(())
 }
-
 pub fn pext_walk_dim_outs(
     p: *mut CScopePlan,
     out: *mut c_void,
@@ -814,13 +782,11 @@ pub fn pext_walk_dim_outs(
     }
     Ok(ok)
 }
-
 pub fn topk_dim_expr(
     p: *mut CScopePlan,
     e: u64,
     dim_needed: &mut [bool],
 ) -> Result<i32, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &mut *p };
     if pl.ndim_rels == 0 || e == 0 {
         return Ok(-1);
@@ -850,9 +816,7 @@ pub fn topk_dim_expr(
     }
     Ok(-1)
 }
-
 pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftError> {
-    // SAFETY: `p`, `dim_rels[k]`, and `spec.topk_dims[k]` are valid.
     let dr = unsafe { p2u((*(*p).dim_rels.add(k as usize)).rel) };
     let d0 = pg(10, dr, 0, 0)?;
     let mut quals = 0u64;
@@ -862,15 +826,12 @@ pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftErr
         let _ = pg(6, q, 0, 59)?;
         quals = lappend(quals, q)?;
     }
-    // `ScopeTopkDim` layout: bool left, Oid pk_index, int fk_col, int16 fk_att, Oid fk_type, List *quals
-    // SAFETY: `topk_dims` has `ndim_rels` elements.
     unsafe {
         let td = (*p).spec.topk_dims.cast::<CScopeTopkDim>().add(k as usize);
         (*td).quals = u2p(quals);
     }
     Ok(())
 }
-
 /// C-ABI mirror of `ScopeTopkDim` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -882,7 +843,6 @@ pub struct CScopeTopkDim {
     pub fk_type: u32,
     pub quals: *mut c_void,
 }
-
 #[inline]
 pub fn pext_ref_pair(ref_list: *const c_void) -> Result<(i32, i32), SiftError> {
     Ok((
@@ -890,7 +850,6 @@ pub fn pext_ref_pair(ref_list: *const c_void) -> Result<(i32, i32), SiftError> {
         list_nth_int(p2u(ref_list), 1)?,
     ))
 }
-
 #[inline]
 pub fn pext_append_map_meas(
     p: *mut CScopePlan,
@@ -902,7 +861,6 @@ pub fn pext_append_map_meas(
     let t1 = cat(1, path as i64 as u64, 4, 0, &[])?[0];
     let t2 = cat(1, p2u(key), 3, 0, &[])?[0];
     let triple = lappend(lappend(list_make1(t0)?, t1)?, t2)?;
-    // SAFETY: `p` is valid writable `CScopePlan`.
     unsafe {
         let pl = &mut *p;
         pl.spec.map_meas = u2p(lappend(p2u(pl.spec.map_meas), triple)?);

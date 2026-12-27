@@ -1,52 +1,38 @@
-//! C-ABI structs, constants, and `SIFT_HOST_TRY` PostgreSQL hook declarations
-//! For (`reader*`, `src_*`, `store_ops*`, `store_prune`, `widescan`).
-
-use core::ffi::{c_char, c_int, c_void};
-pub use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
+pub use crate::consts::{SIFT_COL_IDXPAD, SIFT_SRC_PAD};
 use crate::core::SiftCZoneC;
 use crate::core::ctest::SiftCTestC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC, SiftSrcZoneTestsC};
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColDictC;
-
-pub use crate::consts::{SIFT_COL_IDXPAD, SIFT_SRC_PAD};
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+pub use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 pub const SIFT_NIMG_TEXT_MAX: usize = 147_458;
 pub const SIFT_COL_W128_TEXT: usize = 48;
 pub const SIFT_SRC_DICT_ENTRY: usize = 255;
 pub use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 pub const SIFT_SRC_MAX_BOUNDS: usize = 12;
 pub const SIFT_SRC_MAX_SETS: usize = 4;
+pub use crate::abi::consts_shared::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+pub use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO};
 pub use crate::consts::{SIFT_COLSRC_MAX_LEAVES, SIFT_PAGG_CAL, SIFT_SRC_CAL, SIFT_SRCZONE_MAX};
 pub use crate::table::col::runs::SIFT_CRUN_HEAD_MAX;
-
-pub use crate::abi::consts_shared::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-pub use crate::consts::SIFT_AGG_MAX_COLS;
-pub use crate::consts::SIFT_AGG_SCORE_ATTNO;
 pub const JSON_LEAF_ATTR_BASE: c_int = 16384;
 pub use crate::consts::SIFT_F1_MAX_ELEM_COLS;
 pub const SIFT_F1_MAX_ELEM_ARRAYS: usize = 4;
 pub const SIFT_F1_MAX_TYPE_TESTS: usize = 8;
-pub use crate::abi::consts_shared::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_RANGE_LIST};
-
 pub use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
-pub use crate::consts::SCV_F64;
-
-pub use crate::consts::SCL_SCALAR;
+pub use crate::abi::consts_shared::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_RANGE_LIST};
+pub use crate::consts::{SCL_SCALAR, SCV_F64};
 pub const SCL_ARRAY: c_int = 1;
 pub const SCL_OBJECT: c_int = 2;
-
 pub use crate::consts::{SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64};
-
 pub use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
     SIFT_COL_CMP_SHAPE,
 };
-
 pub use sift_pg_core::sys::root::col::abi::SIFT_COLW_NONE;
 pub const SIFT_COLW_ALL: c_int = 1;
 pub use sift_pg_core::sys::root::col::abi::SIFT_COLW_NONNULL;
@@ -54,61 +40,45 @@ pub const SIFT_COLW_NONNULL_NONAN: c_int = 3;
 pub const SIFT_COLW_NAN: c_int = 4;
 pub const SIFT_COLW_PRED: c_int = 5;
 pub use sift_pg_core::sys::root::col::abi::SIFT_COLW_SHAPE;
-
 pub const SIFT_COLW_IN: c_int = 6;
 pub const SIFT_COLW_NOTIN: c_int = 7;
 pub const SIFT_COLW_ISNULL: c_int = 8;
 pub const SIFT_COLW_NOTNULL: c_int = 9;
 pub const SIFT_COLW_SHAPE_FIRST: c_int = 16;
-
 pub(crate) use crate::table::col_am::preds_core::{SIFT_COL_ROUND_DOWN, SIFT_COL_ROUND_UP};
-
 pub const SIFT_SRC_JT_NONE: u32 = 0x20;
 pub const SIFT_SRC_JT_ALL: u32 = 0x7F;
 pub use crate::consts::SSN_ISNULL;
-
 pub use crate::consts::{SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS};
-
 pub const SIFT_CAGG_LOOSE: u32 = 4;
 pub use crate::consts::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW};
-
-pub use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
-};
-
 pub use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT,
 };
-
+pub use sift_abi::agg::{
+    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
+};
 pub const JSON_EXTRACT_VALUE: c_int = 1;
 pub use sift_abi::agg::JSON_EXTRACT_RAISES;
 pub const JSON_EXTRACT_INEXACT: c_int = 3;
-
 pub const ARRAY_ITER_END: c_int = 0;
 pub const ARRAY_ITER_NULL: c_int = 1;
 pub use crate::abi::consts_shared::SIFT_ARR_TEXT;
 pub const ARRAY_ELEMENT_VALUE: i64 = 1;
-
 pub const SIFT_F1_JSON_VALUE: u8 = 1;
 pub const SIFT_F1_JSON_TYPE: u8 = 2;
 pub const SIFT_F1_JSON_PRESENT: u8 = 3;
 pub const SIFT_F1_JSON_HELD: u8 = 4;
 pub const SIFT_F1_JSON_NUM_MATCH: u8 = 5;
-
 pub use crate::abi::consts_shared::{BT_EQUAL_STRATEGY, SK_ISNULL};
+pub(crate) use crate::consts::CASHOID;
 pub use crate::table::col_am::preds::{COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE};
 pub use crate::table::common::SK_SEARCHARRAY;
-
-// Standard PostgreSQL OIDs
-pub(crate) use crate::consts::CASHOID;
-
 pub const PG_ENUM_TYPE_KIND: c_char = b'e' as c_char;
-
 #[inline]
 pub const fn col_nwords(n: usize) -> usize {
     n.div_ceil(512) * 8
 }
-
 #[inline]
 pub const fn col_ovf_bit(i: c_int) -> u32 {
     if i >= 31 {
@@ -117,7 +87,6 @@ pub const fn col_ovf_bit(i: c_int) -> u32 {
         1u32 << (i as u32)
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcWideC {
@@ -138,9 +107,7 @@ pub struct SiftSrcWideC {
     pub key: *mut u64,
     pub txt: *mut c_char,
 }
-
 pub use sift_pg_col::host::types::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftColWTestC};
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcSelC {
@@ -154,7 +121,6 @@ pub struct SiftSrcSelC {
     pub idxcap: u32,
     pub heapoid: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColLaneInfoC {
@@ -163,7 +129,6 @@ pub struct SiftColLaneInfoC {
     pub ovf: bool,
     pub dict: SiftColDictC,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColZoneC {
@@ -180,7 +145,6 @@ pub struct SiftColZoneC {
     pub inline_vals: bool,
     pub pad_45: [u8; 3],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcDictC {
@@ -201,7 +165,6 @@ pub struct SiftSrcDictC {
     pub full: Option<unsafe extern "C" fn(gctx: *const c_void, self_ptr: *mut SiftSrcDictC)>,
     pub gctx: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcVecC {
@@ -212,7 +175,6 @@ pub struct SiftSrcVecC {
     pub ovf: *const u64,
     pub eoff: *const u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcBufC {
@@ -220,7 +182,6 @@ pub struct SiftSrcBufC {
     pub isnull: *mut u8,
     pub ovf: *mut u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcLeafBufC {
@@ -229,7 +190,6 @@ pub struct SiftSrcLeafBufC {
     pub isnull: *mut u8,
     pub ovf: *mut u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcUnitC {
@@ -238,7 +198,6 @@ pub struct SiftSrcUnitC {
     pub nsu: u32,
     pub priv_ptr: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcZoneC {
@@ -248,7 +207,6 @@ pub struct SiftSrcZoneC {
     pub nnull: u32,
     pub inexact: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcUnitAggC {
@@ -268,7 +226,6 @@ pub struct SiftSrcUnitAggC {
     pub is_const: bool,
     pub loose: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcPresenceC {
@@ -278,7 +235,6 @@ pub struct SiftSrcPresenceC {
     pub nkeys: u32,
     pub keys: *const i64,
 }
-
 impl Default for SiftSrcPresenceC {
     fn default() -> Self {
         Self {
@@ -290,7 +246,6 @@ impl Default for SiftSrcPresenceC {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcHistC {
@@ -308,7 +263,6 @@ pub struct SiftSrcHistC {
     pub max: [*const i64; SIFT_SRC_MAX_MEAS],
     pub grain: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcRollupC {
@@ -329,7 +283,6 @@ pub struct SiftSrcRollupC {
     pub minf: [*const f64; SIFT_SRC_MAX_MEAS],
     pub maxf: [*const f64; SIFT_SRC_MAX_MEAS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcRollupNeedMeasC {
@@ -337,7 +290,6 @@ pub struct SiftSrcRollupNeedMeasC {
     pub sums: bool,
     pub minmax: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcRollupNeedC {
@@ -347,16 +299,13 @@ pub struct SiftSrcRollupNeedC {
     pub nmeas: c_int,
     pub meas: [SiftSrcRollupNeedMeasC; SIFT_SRC_MAX_MEAS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCHeadEntC {
     pub key: i64,
     pub addr: u64,
 }
-
 pub use crate::table::col::runs::SiftCRunC;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1IdxC {
@@ -383,7 +332,6 @@ pub struct SiftF1IdxC {
     pub ugen: u64,
     pub wseq: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftAggGranCountsC {
@@ -398,14 +346,12 @@ pub struct SiftAggGranCountsC {
     pub reread: u64,
     pub point_rows: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColLeafMemoC {
     pub leaves: *const c_void,
     pub scope_leaves: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1RangeC {
@@ -413,7 +359,6 @@ pub struct SiftF1RangeC {
     pub sb_lo: u32,
     pub sb_hi: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1TypeTestC {
@@ -422,7 +367,6 @@ pub struct SiftF1TypeTestC {
     pub key: bool,
     pub rootless: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1ElemSpecC {
@@ -438,7 +382,6 @@ pub struct SiftF1ElemSpecC {
     pub child_null_raises: [bool; SIFT_F1_MAX_ELEM_COLS],
     pub child_int_bits: [u8; SIFT_F1_MAX_ELEM_COLS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftArrayLayoutC {
@@ -448,7 +391,6 @@ pub struct SiftArrayLayoutC {
     pub lengths: *const u32,
     pub offsets: *const u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1ElemBatchC {
@@ -458,7 +400,6 @@ pub struct SiftF1ElemBatchC {
     pub child_data: [*const c_void; SIFT_F1_MAX_ELEM_COLS],
     pub child_valid: [*const u64; SIFT_F1_MAX_ELEM_COLS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1ScanC {
@@ -480,7 +421,6 @@ pub struct SiftF1ScanC {
     pub bound_att: c_int,
     pub elems: *const SiftColPruneC,
 }
-
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftStrViewC {
@@ -488,14 +428,12 @@ pub struct SiftStrViewC {
     pub prefix: [u8; 4],
     pub u: [u8; 8],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1RelC {
     pub rel: *mut HostRel,
     pub heap: *mut HostRel,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftStoreAttC {
@@ -508,7 +446,6 @@ pub struct SiftStoreAttC {
     pub is_jsonb: bool,
     pub is_wide: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftStoreSchemaC {
@@ -523,7 +460,6 @@ pub struct SiftStoreSchemaC {
     pub leaf_kinds: *mut c_int,
     pub leaf_hints: *mut u8,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftStoreStatsC {
@@ -533,7 +469,6 @@ pub struct SiftStoreStatsC {
     pub row_frac: f64,
     pub pad_32: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcBoundC {
@@ -546,9 +481,7 @@ pub struct SiftSrcBoundC {
     pub vals: *const i64,
     pub isnull: bool,
 }
-
 pub use sift_pg_base::abi::sift_types::SiftParPlanC;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftUnitZoneC {
@@ -561,7 +494,6 @@ pub struct SiftUnitZoneC {
     pub vals: bool,
     pub pad_50: [u8; 6],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAggJsonValueC {
@@ -569,14 +501,12 @@ pub struct SiftAggJsonValueC {
     pub tlen: u32,
     pub value: usize,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftStarRangeC {
     pub lo: i64,
     pub hi: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftStarPushC {
@@ -586,14 +516,12 @@ pub struct SiftStarPushC {
     pub ranges: *const SiftStarRangeC,
     pub pad_64: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVexprMaskInC {
     pub bits: *const u64,
     pub valid: *const u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAggBatchC {
@@ -604,7 +532,6 @@ pub struct SiftAggBatchC {
     pub tag: *const u64,
     pub pad_40: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1SrcElemsC {
@@ -613,18 +540,12 @@ pub struct SiftF1SrcElemsC {
     pub nchild: c_int,
     pub child: [c_int; SIFT_F1_MAX_ELEM_COLS],
 }
-
 mod array_hooks;
 mod column_hooks;
 mod plan_hooks;
 pub use array_hooks::*;
 pub use plan_hooks::*;
-
 impl SiftStrViewC {
-    /// Constructs a `SiftStrView` matching C's `sift_vstr_make`.
-    ///
-    /// # Safety
-    /// `ptr` must be valid for `len` bytes when `len > 0`.
     #[inline]
     pub unsafe fn make(ptr: *const u8, len: u32) -> Self {
         let mut sv = Self {

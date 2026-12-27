@@ -253,7 +253,6 @@ pub unsafe fn vector_leaf(op: u32, io: &mut CTgvIo, err: *mut SiftErrBuf) -> Sif
         let [i0, i1, i2, ..] = &mut (*io).i;
         let [b0, b1, b2, b3, ..] = &mut (*io).b;
         let [f0, f1, ..] = &mut (*io).f;
-
         match (op, *i0) {
             (1, _) => sift_vx_inspect(
                 *p0, i0, i1, i2, u0, u1, u2, u3, u4, b0, b1, p1, p2, p3, p4, err,

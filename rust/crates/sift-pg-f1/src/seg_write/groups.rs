@@ -1,13 +1,3 @@
-//! Key groups for Format 1 scope segments (`seg_write/groups.c` cutover).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_PAGG_KEYGROUP_MINMAX_GROUPS,
     SIFT_PAGG_KEYGROUP_PERMILLE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN,
@@ -31,9 +21,13 @@ use crate::table::col::api::{
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc, si_append, si_reset};
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const KG_ROWS_MIN: u32 = 1024;
-
 #[inline]
 pub(crate) const fn super_x(merged: usize, extra: usize, rollup: bool, sets: u32) -> u64 {
     (merged as u64)
@@ -41,7 +35,6 @@ pub(crate) const fn super_x(merged: usize, extra: usize, rollup: bool, sets: u32
         | ((sets as u64) << 56)
         | (if rollup { 1u64 << 63 } else { 0 })
 }
-
 pub(crate) struct KeyGroups {
     pub cx: *mut HostMemCtx,
     pub spec: SiftCPaggSpecC,
@@ -69,14 +62,11 @@ pub(crate) struct KeyGroups {
     pub setsoff: *mut u64,
     pub sets: StringInfoDataC,
 }
-
 fn kg_spec(w: &ColSegWriter, g: &mut KeyGroups) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*w.schema;
         let ncols = s.ncols as usize;
         let mut seen = [false; SIFT_COL_MAX_COLS];
-
         g.spec = w.pagg;
         g.spec.ndims = 0;
         g.spec.nrollups = 0;
@@ -101,7 +91,6 @@ fn kg_spec(w: &ColSegWriter, g: &mut KeyGroups) {
         g.calspec.ndims = 0;
         g.calspec.nrollups = 0;
         g.calspec.cal_groups = SIFT_PAGG_KEYGROUP_CAL_GROUPS;
-
         for d in 0..(w.pagg.ndims as usize) {
             let mut dim = w.pagg.dim[d];
             let leaf_idx = dim.leaf as usize;
@@ -146,14 +135,12 @@ fn kg_spec(w: &ColSegWriter, g: &mut KeyGroups) {
         }
     }
 }
-
 fn kg_room(g: &mut KeyGroups, nrows: u32) {
     if g.rows + nrows <= g.valcap {
         return;
     }
     g.valcap = (g.valcap * 2).max(g.rows + nrows).min(SIFT_SUPER_KEY_ROWS);
     for i in 0..g.nleaf {
-        // SAFETY: `g.vals[i]` was allocated by host allocator in `mcxt`.
         unsafe {
             let cur = *g.vals.add(i);
             *g.vals.add(i) =
@@ -161,9 +148,7 @@ fn kg_room(g: &mut KeyGroups, nrows: u32) {
         }
     }
 }
-
 fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !w.keyed || w.keycol < 0 || w.pagg.super_fan == 0 || w.pagg.off || w.pagg.ndims == 0 {
             return Ok(false);
@@ -206,7 +191,6 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         }
         let nl = g.nleaf.max(1);
         let cap = g.cap as usize;
-
         g.vals = host_alloc(w.mcxt, nl * size_of::<*mut i64>(), 8, false).cast();
         g.nulls = host_alloc(w.mcxt, nl * size_of::<*mut u64>(), 8, false).cast();
         g.ovf = host_alloc(w.mcxt, nl * size_of::<*mut u64>(), 8, false).cast();
@@ -227,7 +211,6 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         *g.cubeoff = 0;
         g.setsoff = host_alloc(w.mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
         *g.setsoff = 0;
-
         host_result!(sift_r3_mcxt_create(
             w.mcxt,
             c"sift col key groups".as_ptr(),
@@ -240,11 +223,9 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-
 fn kg_reset(g: &mut KeyGroups) {
     let words = (g.rows as usize) / 64 + 2;
     for i in 0..g.nleaf {
-        // SAFETY: `g.anynull`, `g.anyovf`, `g.nulls`, `g.ovf`, `g.ready` are valid for `g.nleaf`.
         unsafe {
             if *g.anynull.add(i) {
                 ptr::write_bytes(*g.nulls.add(i), 0, words);
@@ -260,9 +241,7 @@ fn kg_reset(g: &mut KeyGroups) {
     g.nunits = 0;
     g.rows = 0;
 }
-
 fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n as usize;
         let mut blobs = vec![ptr::null::<u8>(); nu];
@@ -289,9 +268,7 @@ fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC)
         }
     }
 }
-
 fn kg_cols(w: &ColSegWriter, g: &KeyGroups) -> Vec<SiftCPaggColC> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncols = (*w.schema).ncols as usize;
         let empty_col = SiftCPaggColC {
@@ -328,9 +305,7 @@ fn kg_cols(w: &ColSegWriter, g: &KeyGroups) -> Vec<SiftCPaggColC> {
         cols
     }
 }
-
 fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         si_reset(core::ptr::from_mut(part).cast());
         let mut leaf = [0i32; SIFT_PAGG_MAX_DIMS];
@@ -357,7 +332,6 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
             sift_r3_si_init(cur, si)?;
         }
         let cols = kg_cols(w, g);
-
         sift_cpagg_cube(
             w.schema,
             &g.calspec,
@@ -367,7 +341,6 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
             (&raw mut days).cast(),
             (&raw mut none).cast(),
         );
-
         let mut mask = 0u32;
         if days.len > 0 {
             let mut h: SiftCHistC = core::mem::zeroed();
@@ -402,7 +375,6 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
                 mask |= 1u32 << ord;
             }
             let dlen = days.len as u64;
-
             let p_ptr = core::ptr::from_mut(part).cast::<c_void>();
             let _ = si_append(p_ptr, &dlen.to_ne_bytes());
             let _ = si_append(
@@ -419,15 +391,12 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
                 core::slice::from_raw_parts(sets.data.cast::<u8>(), sets.len as usize),
             );
         }
-
         host_free(days.data);
         host_free(none.data);
         host_free(sets.data);
-
         Ok(mask)
     }
 }
-
 fn kg_extra(
     w: &ColSegWriter,
     g: &KeyGroups,
@@ -435,7 +404,6 @@ fn kg_extra(
     extra: &mut StringInfoDataC,
     rollup: &mut StringInfoDataC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut h: SiftCHistC = core::mem::zeroed();
         let cur = sift_r3_mcxt_current();
@@ -463,7 +431,6 @@ fn kg_extra(
             unit_bytes += (*w.sbdir.add((g.first as usize) + i)).len as usize;
         }
         let cols = kg_cols(w, g);
-
         sift_cpagg_cube(
             w.schema,
             &xs,
@@ -475,7 +442,6 @@ fn kg_extra(
         );
     }
 }
-
 fn kg_push(
     g: &mut KeyGroups,
     first: u32,
@@ -486,12 +452,10 @@ fn kg_push(
     setmask: u32,
     rollup: &StringInfoDataC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if g.ng == g.cap {
             g.cap *= 2;
             let cap = g.cap as usize;
-
             g.gfirst = host_realloc(g.gfirst.cast(), cap * size_of::<u32>()).cast();
             g.gn = host_realloc(g.gn.cast(), cap * size_of::<u32>()).cast();
             g.xsplit = host_realloc(g.xsplit.cast(), cap * size_of::<u64>()).cast();
@@ -530,9 +494,7 @@ fn kg_push(
         }
     }
 }
-
 pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(mut g) = w.kg.take() else {
             return Ok(());
@@ -551,22 +513,16 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     kg_merged(w, g.first, g.nunits, &mut merged);
                     kg_extra(w, &g, &merged, &mut extra, &mut rollup);
                     let setmask = kg_sets(w, &g, &mut sets)?;
-                    let g_first = g.first;
-                    let g_nunits = g.nunits;
-
+                    let (g_first, g_nunits) = (g.first, g.nunits);
                     kg_push(
                         &mut g, g_first, g_nunits, &merged, &extra, &sets, setmask, &rollup,
                     );
-
-                    let fan = u32::from(w.pagg.super_fan);
-                    let mut at = 0u32;
+                    let (fan, mut at) = (u32::from(w.pagg.super_fan), 0u32);
                     while g_nunits > fan && at + SIFT_SUPER_MIN_FAN <= g_nunits {
                         let n = fan.min(g_nunits - at);
                         si_reset((&raw mut merged).cast());
                         kg_merged(w, g_first + at, n, &mut merged);
-
                         kg_push(&mut g, g_first + at, n, &merged, &none, &none, 0, &none);
-
                         at += fan;
                     }
                     Ok(())
@@ -583,13 +539,11 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
         res
     }
 }
-
 pub(crate) fn segw_kg_add(
     w: &mut ColSegWriter,
     cols: &[SiftCPaggColC],
     nrows: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !w.kg_known {
             let _ = kg_begin(w)?;
@@ -629,8 +583,6 @@ pub(crate) fn segw_kg_add(
         let rows_off = g.rows as usize;
         for i in 0..g.nleaf {
             let c = &cols[g.leaf[i]];
-            // reserved the value range. Non-null input columns and masks cover nrows.
-
             let rptr = g.ready.add(i);
             *rptr = *rptr && c.ready && c.n == nrows;
             let vdst = (*g.vals.add(i)).add(rows_off);

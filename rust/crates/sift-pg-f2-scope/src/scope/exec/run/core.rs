@@ -1,58 +1,29 @@
-//! Complete Rust migration of `src/col/f2/agg/scope/pg_core_bridge.c`:
-//! dim-set preparation, Top-N reachability, live member coverage proofs,
-//! key-list & key-rel grouping, time windows, and bucket datums.
-
+use crate::f2::consts::SIFT_SCOPE_TOPK_CAP;
+use crate::f2::cube::abi::{
+    SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeNewestC,
+};
+use crate::f2::scope::common::{Datum, Oid, check_interrupts};
+use crate::f2::scope::exec::core::SiftScopeDimSetC;
+use crate::scope::exec::run::abi::{
+    CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL,
+};
+use crate::scope::exec::run::pg::{
+    child_next, css_meta, deconstruct_array_raw, eval_expr, f2s_pg_entity_op,
+    f2s_pg_live_key_members, f2s_pg_rel_op, init_and_eval_expr, list_nth, pg_alloc, pg_pfree,
+    rel_close, rel_info, rel_open, scope_dict_count, scope_dict_find, scope_dict_get_raw,
+    scope_l2_find, scope_view, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
+};
+pub use crate::scope::exec::run::window::*;
+use crate::shared::{CScopeSpec, CSiftScopeUnionProbe, SiftScopeCubeAccC};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::{
     sort_dedup_i64, subset_sorted_i64, topk_month_rows_above, topk_reach_max_req,
 };
 use sift_f2_cube::shape::scope_month_of;
-
-use crate::f2::cube::abi::{
-    SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeNewestC,
-};
-use crate::f2::scope::common::{Datum, Oid, check_interrupts};
-use crate::f2::scope::exec::core::SiftScopeDimSetC;
-use crate::shared::CScopeSpec;
-use crate::shared::CSiftScopeUnionProbe;
-use crate::shared::SiftScopeCubeAccC;
 use sift_pg_base::pg::frame::pg_rs_call;
-
-use crate::scope::exec::run::abi::CSiftScopeDimExec;
-use crate::scope::exec::run::abi::SDFLT_IN_SET;
-use crate::scope::exec::run::abi::SIFT_L2_HAS_TOPK;
-use crate::scope::exec::run::abi::SIFT_L2_TOPK_PARTIAL;
-use crate::scope::exec::run::pg::child_next;
-use crate::scope::exec::run::pg::css_meta;
-use crate::scope::exec::run::pg::deconstruct_array_raw;
-use crate::scope::exec::run::pg::eval_expr;
-use crate::scope::exec::run::pg::f2s_pg_entity_op;
-use crate::scope::exec::run::pg::f2s_pg_live_key_members;
-use crate::scope::exec::run::pg::f2s_pg_rel_op;
-use crate::scope::exec::run::pg::init_and_eval_expr;
-use crate::scope::exec::run::pg::list_nth;
-use crate::scope::exec::run::pg::pg_alloc;
-use crate::scope::exec::run::pg::pg_pfree;
-use crate::scope::exec::run::pg::rel_close;
-use crate::scope::exec::run::pg::rel_info;
-use crate::scope::exec::run::pg::rel_open;
-use crate::scope::exec::run::pg::scope_dict_count;
-use crate::scope::exec::run::pg::scope_dict_find;
-use crate::scope::exec::run::pg::scope_dict_get_raw;
-use crate::scope::exec::run::pg::scope_l2_find;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::scube_free;
-use crate::scope::exec::run::pg::sift_f2e_pg_varlena_bytes;
-use crate::scope::exec::run::pg::slot_col;
-
-pub use crate::scope::exec::run::window::*;
-
-use crate::f2::consts::SIFT_SCOPE_TOPK_CAP;
-
 #[inline]
 pub fn int_key_of(typid: Oid, d: Datum) -> i64 {
     match typid {
@@ -61,7 +32,6 @@ pub fn int_key_of(typid: Oid, d: Datum) -> i64 {
         _ => d as i64,
     }
 }
-
 #[inline]
 pub fn int_key_datum(typid: Oid, v: i64) -> Datum {
     match typid {
@@ -70,8 +40,6 @@ pub fn int_key_datum(typid: Oid, v: i64) -> Datum {
         _ => v as Datum,
     }
 }
-
-/// Sorts `(key, orig_idx)` ascending and deduplicates keeping first occurrence.
 pub fn sort_dedup_key_idx(keys: &[i64]) -> (Vec<i64>, Vec<u32>) {
     let mut pairs: Vec<(i64, u32)> = keys
         .iter()
@@ -89,7 +57,6 @@ pub fn sort_dedup_key_idx(keys: &[i64]) -> (Vec<i64>, Vec<u32>) {
     }
     (out_k, out_i)
 }
-
 pub unsafe fn scope_key_code(
     typid: Oid,
     km: *mut c_void,
@@ -122,7 +89,6 @@ pub unsafe fn scope_key_code(
         Ok(out)
     }
 }
-
 pub unsafe fn scope_key_datum(
     typid: Oid,
     km: *mut c_void,
@@ -155,9 +121,6 @@ pub unsafe fn scope_key_datum(
         Ok(out)
     }
 }
-
-// ---- 1. Dim-set preparation ----
-
 unsafe fn prepare_set(
     ps: *mut c_void,
     expr: *mut c_void,
@@ -168,7 +131,6 @@ unsafe fn prepare_set(
     set: &mut SiftScopeDimSetC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (arr, isnull, _) = init_and_eval_expr(ps, expr, ec, err)?;
         set.has_null = isnull;
@@ -259,7 +221,6 @@ unsafe fn prepare_set(
         Ok(())
     }
 }
-
 pub unsafe fn dim_sets_prepare(
     css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
@@ -294,49 +255,47 @@ pub unsafe fn dim_sets_prepare(
     }
     Ok(())
 }
-
 pub unsafe fn dim_set_init_preds(
     pr: &crate::shared::SiftColPred,
     sc: *const sift_abi::HostScope,
     is_str: bool,
     err: *mut SiftErrBuf,
 ) -> Result<SiftScopeDimSetC, SiftStatus> {
-    let mut out = SiftScopeDimSetC {
-        vals: ptr::null_mut(),
-        n: 0,
-        has_null: false,
-        missing: false,
-        empty: pr.nvals == 0,
-    };
-    if pr.nvals <= 0 {
-        return Ok(out);
-    }
-    let sv = unsafe { scope_view(sc) };
-    let mut vals = Vec::with_capacity(pr.nvals as usize);
-    for pv in unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) } {
-        let code = if is_str {
-            unsafe { scope_dict_find(sv.meta, pv.v.s, pv.len, err)? }
-        } else {
-            unsafe { pv.v.i }
+    unsafe {
+        let mut out = SiftScopeDimSetC {
+            vals: ptr::null_mut(),
+            n: 0,
+            has_null: false,
+            missing: false,
+            empty: pr.nvals == 0,
         };
-        if is_str && code < 0 {
-            out.missing = true;
-        } else {
-            vals.push(code);
+        if pr.nvals <= 0 {
+            return Ok(out);
         }
+        let sv = scope_view(sc);
+        let mut vals = Vec::with_capacity(pr.nvals as usize);
+        for pv in sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) {
+            let code = if is_str {
+                scope_dict_find(sv.meta, pv.v.s, pv.len, err)?
+            } else {
+                pv.v.i
+            };
+            if is_str && code < 0 {
+                out.missing = true;
+            } else {
+                vals.push(code);
+            }
+        }
+        let u = sort_dedup_i64(&mut vals);
+        let buf = (pg_alloc(u.max(1) * size_of::<i64>(), false, err)?).cast::<i64>();
+        if u > 0 {
+            ptr::copy_nonoverlapping(vals.as_ptr(), buf, u);
+        }
+        out.vals = buf;
+        out.n = u as i32;
+        Ok(out)
     }
-    let u = sort_dedup_i64(&mut vals);
-    let buf = unsafe { pg_alloc(u.max(1) * size_of::<i64>(), false, err)? }.cast::<i64>();
-    if u > 0 {
-        unsafe { ptr::copy_nonoverlapping(vals.as_ptr(), buf, u) };
-    }
-    out.vals = buf;
-    out.n = u as i32;
-    Ok(out)
 }
-
-// ---- 2. Top-N reachability & live member coverage ----
-
 pub unsafe fn meta_topk_in_reach_impl(
     meta: *const SiftScopeMetaC,
     keys: *const i64,
@@ -345,7 +304,6 @@ pub unsafe fn meta_topk_in_reach_impl(
     want: i32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hi_month = scope_month_of(hi);
         let max_req = topk_reach_max_req(want);
@@ -398,8 +356,7 @@ pub unsafe fn meta_topk_in_reach_impl(
                 if b.month_id < hi_month {
                     break;
                 }
-                let mut mc = SiftScopeCubeAccC::default();
-                let mut has = false;
+                let (mut mc, mut has) = (SiftScopeCubeAccC::default(), false);
                 crate::check_status(
                     crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
                         meta,
@@ -432,11 +389,6 @@ pub unsafe fn meta_topk_in_reach_impl(
         Ok(true)
     }
 }
-
-/// Direct C-ABI export replacing `sift_f2_scope_meta_topk_in_reach` (`pg_core_bridge.c`).
-///
-/// # Safety
-/// `meta` and `keys` must be valid pointers per C contract.
 pub unsafe fn sift_f2_scope_meta_topk_in_reach(
     meta: *const SiftScopeMetaC,
     keys: *const i64,
@@ -445,7 +397,6 @@ pub unsafe fn sift_f2_scope_meta_topk_in_reach(
     want: c_int,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: `pg_rs_call` catches PG errors via `SiftErrBuf` and raises after Rust locals drop.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             match meta_topk_in_reach_impl(meta, keys, nkeys, hi, want, eb) {
@@ -459,7 +410,6 @@ pub unsafe fn sift_f2_scope_meta_topk_in_reach(
     }
     ok
 }
-
 unsafe fn members_covered_impl(
     base_oid: Oid,
     summary_oid: Oid,
@@ -469,26 +419,26 @@ unsafe fn members_covered_impl(
     nvals: i32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let base = unsafe { rel_open(base_oid, true, true, err)? };
-    let summary = if summary_oid != 0 {
-        match unsafe { rel_open(summary_oid, false, true, err) } {
-            Ok(s) => s,
-            Err(st) => {
-                unsafe { rel_close(base, true, false) };
-                return Err(st);
+    unsafe {
+        let base = rel_open(base_oid, true, true, err)?;
+        let summary = if summary_oid != 0 {
+            match rel_open(summary_oid, false, true, err) {
+                Ok(s) => s,
+                Err(st) => {
+                    rel_close(base, true, false);
+                    return Err(st);
+                }
             }
-        }
-    } else {
-        ptr::null_mut()
-    };
-    let mut ok = false;
-    let mut ret_st = SiftStatus::Ok;
-    if !base.is_null() && (summary_oid == 0 || !summary.is_null()) {
-        let owner = if !summary.is_null() { summary } else { base };
-        let is_tbl = unsafe { rel_info(base).0 };
-        let (mut live, mut nlive, mut got_live) = (ptr::null_mut(), 0i32, false);
-        ret_st = unsafe {
-            f2s_pg_live_key_members(
+        } else {
+            ptr::null_mut()
+        };
+        let mut ok = false;
+        let mut ret_st = SiftStatus::Ok;
+        if !base.is_null() && (summary_oid == 0 || !summary.is_null()) {
+            let owner = if !summary.is_null() { summary } else { base };
+            let is_tbl = rel_info(base).0;
+            let (mut live, mut nlive, mut got_live) = (ptr::null_mut(), 0i32, false);
+            ret_st = f2s_pg_live_key_members(
                 base.cast(),
                 owner.cast(),
                 is_tbl,
@@ -500,30 +450,23 @@ unsafe fn members_covered_impl(
                 &mut nlive,
                 &mut got_live,
                 err,
-            )
-        };
-        if ret_st == SiftStatus::Ok && got_live {
-            let lsl = unsafe { crate::guard::opt_slice(live, nlive as usize) };
-            let vsl = unsafe { crate::guard::opt_slice(vals, nvals as usize) };
-            ok = subset_sorted_i64(lsl, vsl);
+            );
+            if ret_st == SiftStatus::Ok && got_live {
+                let lsl = crate::guard::opt_slice(live, nlive as usize);
+                let vsl = crate::guard::opt_slice(vals, nvals as usize);
+                ok = subset_sorted_i64(lsl, vsl);
+            }
+            pg_pfree(live);
         }
-        unsafe { pg_pfree(live) };
-    }
-    unsafe {
         rel_close(summary, false, false);
         rel_close(base, true, false);
-    }
-    if ret_st != SiftStatus::Ok {
-        Err(ret_st)
-    } else {
-        Ok(ok)
+        if ret_st != SiftStatus::Ok {
+            Err(ret_st)
+        } else {
+            Ok(ok)
+        }
     }
 }
-
-/// Direct C-ABI export replacing `sift_f2_scope_members_covered` (`pg_core_bridge.c`).
-///
-/// # Safety
-/// `vals` must hold `nvals` readable `i64`s when `nvals > 0`.
 pub unsafe extern "C" fn sift_f2_scope_members_covered(
     base_oid: Oid,
     summary_oid: Oid,
@@ -533,7 +476,6 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
     nvals: c_int,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: `pg_rs_call` catches PG errors and raises after locals drop.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             match members_covered_impl(base_oid, summary_oid, ord, key, vals, nvals, eb) {
@@ -547,7 +489,6 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
     }
     ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn verify_member_cover(
     css: *mut sift_abi::PgCustomScanState,
@@ -562,7 +503,6 @@ pub unsafe fn verify_member_cover(
     fallback: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sp.has_member_cover && !sp.has_member_rel && !sp.has_cover_probe {
             return Ok(true);
@@ -578,7 +518,6 @@ pub unsafe fn verify_member_cover(
             base
         };
         let cm = css_meta(css);
-
         if sp.has_cover_probe {
             let mut pr: CSiftScopeUnionProbe = core::mem::zeroed();
             let opened = crate::host::sift_agg_scope_union_probe_open(
@@ -607,14 +546,12 @@ pub unsafe fn verify_member_cover(
             );
             if st != SiftStatus::Ok {
                 crate::host::sift_agg_scope_union_probe_close(&mut pr);
-
                 return Err(st);
             }
             if leg_match
                 && crate::host::sift_agg_scope_union_probe_has_via_key(&mut pr, keys[0], snap)
             {
                 crate::host::sift_agg_scope_union_probe_close(&mut pr);
-
                 return Ok(true);
             }
             let (live, nlive, got_live) =
@@ -622,7 +559,6 @@ pub unsafe fn verify_member_cover(
                     Ok(v) => v,
                     Err(st) => {
                         crate::host::sift_agg_scope_union_probe_close(&mut pr);
-
                         return Err(st);
                     }
                 };
@@ -631,7 +567,6 @@ pub unsafe fn verify_member_cover(
                 crate::host::sift_agg_scope_union_probe_close(&mut pr);
                 *fallback =
                     c"live scope member set exceeds memory budget for coverage proof".as_ptr();
-
                 return Ok(false);
             }
             let mut ok = true;
@@ -639,7 +574,6 @@ pub unsafe fn verify_member_cover(
                 if let Err(ist) = check_interrupts(err) {
                     pg_pfree(live);
                     crate::host::sift_agg_scope_union_probe_close(&mut pr);
-
                     return Err(ist);
                 }
                 let mv = *live.add(i);
@@ -653,17 +587,14 @@ pub unsafe fn verify_member_cover(
                     break;
                 }
             }
-
             pg_pfree(live);
             crate::host::sift_agg_scope_union_probe_close(&mut pr);
-
             if !ok {
                 *fallback =
                     c"covering scope does not contain all live members of the scope key".as_ptr();
             }
             return Ok(ok);
         }
-
         let (live, nlive, got_live) =
             fetch_live_key_members(base, owner, sp, snap, km, keys[0], err)?;
         if !got_live {
@@ -808,7 +739,6 @@ pub unsafe fn verify_member_cover(
         Ok(ok)
     }
 }
-
 unsafe fn fetch_live_key_members(
     base: *mut c_void,
     owner: *mut c_void,
@@ -818,9 +748,9 @@ unsafe fn fetch_live_key_members(
     key: i64,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut i64, i32, bool), SiftStatus> {
-    let (mut live, mut nlive, mut got) = (ptr::null_mut::<i64>(), 0i32, false);
-    let st = unsafe {
-        f2s_pg_live_key_members(
+    unsafe {
+        let (mut live, mut nlive, mut got) = (ptr::null_mut::<i64>(), 0i32, false);
+        let st = f2s_pg_live_key_members(
             base,
             owner,
             sp.is_table,
@@ -832,11 +762,11 @@ unsafe fn fetch_live_key_members(
             &mut nlive,
             &mut got,
             err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        unsafe { pg_pfree(live) };
-        return Err(st);
+        );
+        if st != SiftStatus::Ok {
+            pg_pfree(live);
+            return Err(st);
+        }
+        Ok((live, nlive, got))
     }
-    Ok((live, nlive, got))
 }

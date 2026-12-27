@@ -1,21 +1,5 @@
-//! Format 1 tombstone WAL writes, pair-journal directory append, header/page
-//! reads, and rewrite helpers, replacing `core_f1_lane_tomb_ext_pg.c` and
-//! `core_f1_lane_tomb_ext2_pg.c`.
-
 pub(crate) mod prelude {
     #![allow(unused_imports)]
-    pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
-    pub(crate) use core::mem::size_of;
-    pub(crate) use core::ptr;
-    pub(crate) use core::sync::atomic::{AtomicU32, AtomicU64 as A64, Ordering as AOrd};
-    #[cfg(feature = "testing")]
-    pub(crate) use core::sync::atomic::{AtomicU64, Ordering};
-
-    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
-    pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SIFT_MAGIC};
-    pub(crate) use sift_maint::tomb::SIFT_TOMB_CAP;
-
     pub(crate) use crate::c::{sift_host_alloc, sift_host_free};
     pub(crate) use crate::consts::SIFT_PAGE_DATA_OFFSET;
     pub(crate) use crate::dml::tomb_dv::sift_dv_slots_of;
@@ -56,19 +40,27 @@ pub(crate) mod prelude {
         CPairJournalPageSummaryV1, CRewriteState, CSiftTombChan, TombKeepDvFn, TombKeepFn,
         sift_rs_f1_tomb_chan_same, tomb_journal_make_summary,
     };
+    pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
+    pub(crate) use core::mem::size_of;
+    pub(crate) use core::ptr;
+    pub(crate) use core::sync::atomic::{AtomicU32, AtomicU64 as A64, Ordering as AOrd};
+    #[cfg(feature = "testing")]
+    pub(crate) use core::sync::atomic::{AtomicU64, Ordering};
+    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
+    pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SIFT_MAGIC};
+    pub(crate) use sift_maint::tomb::SIFT_TOMB_CAP;
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 }
 use self::prelude::*;
 use crate::store::host::{InspectRuntime, StoreTomb};
-use sift_pg_base::pg_leaf;
-
 pub(crate) use crate::tomb::page_access::sift_tomb_entries;
 pub(crate) use crate::tomb::rewrite::{
     f1tw_prepare_dv2_rs, f1tw_rewrite_alloc_hdr_rs, f1tw_rewrite_drain_and_publish_rs,
     f1tw_rewrite_finish_hdr_rs, f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs,
 };
-
 pub(crate) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
+use sift_pg_base::pg_leaf;
 pub(crate) const SIFT_TOMB_MAGIC: u32 = 0x544F_4D42;
 pub(crate) const SIFT_TOMB_PAGE_INIT: usize = 8;
 pub(crate) const SIFT_TOMB_HDR_OFF: usize = 104;
@@ -82,14 +74,12 @@ pub(crate) const SIFT_PJDIR_V2_VERSION: u16 = 2;
 pub(crate) const SIFT_FORMAT_MINOR_PJDIR_CRC: u16 = 11;
 pub(crate) use sift_abi::format::SIFT_F2_FMT_2_4;
 pub(crate) const SIFT_TOMB_JOURNAL_FIRST: u16 = 3;
-
 #[cfg(feature = "testing")]
 pub static J_PAGES_READ: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
 pub static J_RECORDS_READ: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
 pub static J_PAGES_SKIPPED: AtomicU64 = AtomicU64::new(0);
-
 #[inline]
 pub(crate) fn f1lt_journal_test_note(pages_read: u64, records_read: u64, pages_skipped: u64) {
     #[cfg(feature = "testing")]
@@ -103,7 +93,6 @@ pub(crate) fn f1lt_journal_test_note(pages_read: u64, records_read: u64, pages_s
         let _ = (pages_read, records_read, pages_skipped);
     }
 }
-
 /// C-ABI `SiftTombHdr` (48 bytes, `src/core/f1/tomb/tomb.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -115,16 +104,12 @@ pub(crate) struct CSiftTombHdr {
     pub(crate) keys: CSiftTombKeys,
 }
 const _: () = assert!(size_of::<CSiftTombHdr>() == SIFT_TOMB_HDR_SIZE);
-
-/// C-ABI `SiftTombPage` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CSiftTombPage {
     pub(crate) next: u32,
     pub(crate) nent: u32,
 }
-
-/// C-ABI `SiftTombAppend` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTombAppend {
@@ -133,8 +118,6 @@ pub struct CSiftTombAppend {
     pub count: c_int,
 }
 const _: () = assert!(size_of::<CSiftTombAppend>() == 12);
-
-/// C-ABI `SiftPairJrnlDirPage` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct CSiftPairJrnlDirPage {
@@ -143,13 +126,11 @@ pub(crate) struct CSiftPairJrnlDirPage {
     pub(crate) version: u16,
     pub(crate) reserved: u16,
 }
-
 #[repr(C)]
 pub(crate) struct JournalPageSlot {
     pub(crate) generation: u64,
     pub(crate) sum: CPairJournalPageSummaryV1,
 }
-
 #[repr(C)]
 pub(crate) struct SiftJournalPages {
     pub(crate) generation: u64,
@@ -159,67 +140,51 @@ pub(crate) struct SiftJournalPages {
     pub(crate) _pad: u16,
     pub(crate) page: [JournalPageSlot; 512],
 }
-
 #[repr(C)]
 pub(crate) struct MinorArg {
     pub(crate) target: u16,
     pub(crate) changed: bool,
 }
-
 #[repr(C)]
 pub(crate) struct TombSwap {
     pub(crate) old_gen: u64,
     pub(crate) fresh: CSiftSegEntry,
 }
-
 #[inline]
 pub(crate) unsafe fn tomb_hdr_ptr(page: *mut u8) -> *mut CSiftTombHdr {
-    // SAFETY: `SIFT_TOMB_HDR(page)` is at `SIFT_PAGE_DATA_OFFSET + 104`.
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF).cast() }
 }
-
 #[inline]
 pub(crate) unsafe fn tomb_page_ptr(page: *mut u8) -> *mut CSiftTombPage {
-    // SAFETY: `SIFT_TOMB_PAGE(page)` is at `SIFT_PAGE_DATA_OFFSET`.
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET).cast() }
 }
-
 #[inline]
 pub(crate) unsafe fn tomb_ents_ptr(page: *mut u8) -> *mut CSiftTomb {
-    // SAFETY: `SIFT_TOMB_ENTS(page)` is at `SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT`.
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT).cast() }
 }
-
 #[inline]
 pub(crate) unsafe fn pjdir_page_ptr(page: *mut u8) -> *mut CSiftPairJrnlDirPage {
-    // SAFETY: `SIFT_PJDIR_PAGE(page)` is at `SIFT_PAGE_DATA_OFFSET`.
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET).cast() }
 }
-
 pub(crate) fn pjdir_query(page: *mut u8) -> (bool, bool, u16) {
     let mut a = pg_leaf!(InspectRuntime; n0: 21, p0: page);
     unsafe { a.read() };
     (a.b0, a.b1, a.n1 as u16)
 }
-
 pub(crate) fn pjdir_seal(page: *mut u8) {
     let mut a = pg_leaf!(InspectRuntime; n0: 22, p0: page);
     unsafe { a.read() };
 }
-
 pub(crate) fn pjdir_geom(v2: bool) -> (usize, u16) {
     let mut a = pg_leaf!(InspectRuntime; n0: 23, b0: v2);
     unsafe { a.read() };
     (a.n1 as usize, a.n2 as u16)
 }
-
 #[inline]
 pub(crate) unsafe fn pjdir_ents_ptr(page: *mut u8, v2: bool) -> *mut CPairJournalPageSummaryV1 {
     let (init_b, _) = pjdir_geom(v2);
-    // SAFETY: entries start immediately after `sift_pjdir_init_bytes(v2)`.
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET + init_b).cast() }
 }
-
 pub(crate) fn tomb_corrupt_rs(
     rel: *mut sift_abi::HostRel,
     detail: &str,
@@ -229,13 +194,11 @@ pub(crate) fn tomb_corrupt_rs(
     let msg = format!("relation \"{rname}\" has a corrupted tombstone log");
     raise_damage_data(rel, &msg, Some(detail), err)
 }
-
 pub(crate) fn f1lt_tomb_corrupt_cstr(
     rel: *mut sift_abi::HostRel,
     detail: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides a valid NUL-terminated C string.
     let d = if detail.is_null() {
         ""
     } else {
@@ -243,7 +206,6 @@ pub(crate) fn f1lt_tomb_corrupt_cstr(
     };
     tomb_corrupt_rs(rel, d, err)
 }
-
 pub(crate) fn store_meta_minor_rs(
     idx: *mut sift_abi::HostRel,
     out: &mut u16,
@@ -255,8 +217,7 @@ pub(crate) fn store_meta_minor_rs(
         *out = 0;
         return SiftStatus::Ok;
     }
-    let mut b = INVALID_BUFFER;
-    let mut p = ptr::null_mut();
+    let (mut b, mut p) = (INVALID_BUFFER, ptr::null_mut());
     crate::try_status!(lane_read_locked_rs(
         idx,
         SIFT_METAPAGE_BLKNO,
@@ -265,7 +226,6 @@ pub(crate) fn store_meta_minor_rs(
         &mut p,
         err,
     ));
-    // SAFETY: `p` is a locked metapage.
     unsafe {
         let d = p.add(SIFT_PAGE_DATA_OFFSET);
         let magic = ptr::read_unaligned(d.cast::<u32>());
@@ -280,9 +240,7 @@ pub(crate) fn store_meta_minor_rs(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -> bool {
-    // SAFETY: `m` is `SiftMetaPageData` (minor at offset 6), `a` is `MinorArg`.
     unsafe {
         let ma = &mut *(a.cast::<MinorArg>());
         let mp = m.byte_add(6).cast::<u16>();
@@ -295,7 +253,6 @@ pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -
         true
     }
 }
-
 pub(crate) fn store_meta_upgrade_minor_rs(
     idx: *mut sift_abi::HostRel,
     target: u16,
@@ -312,19 +269,15 @@ pub(crate) fn store_meta_upgrade_minor_rs(
     };
     meta_update_rs(idx, stamp_minor_cb, ptr::from_mut(&mut a).cast(), err)
 }
-
 /* ---- SortRun, HTAB, SyncBatch, CLOG/Vis compatibility helpers ---- */
-
 pub(crate) unsafe fn f1lt_srun_add_rs(
     s: *mut CTombSortRunSet,
     recs: *const c_void,
     n: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls Rust `sift_rs_r3_srun_add` directly.
     unsafe { sift_rs_r3_srun_add(s.cast(), recs, n, err) }
 }
-
 pub(crate) unsafe fn f1lt_srun_range_rs(
     s: *const CTombSortRunSet,
     lo: u64,
@@ -334,10 +287,8 @@ pub(crate) unsafe fn f1lt_srun_range_rs(
     cap: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls Rust `sift_rs_r3_srun_range` directly.
     unsafe { sift_rs_r3_srun_range(s.cast(), lo, hi, out, n, cap, err) }
 }
-
 pub(crate) unsafe fn f1lt_srun_cur_init_rs(
     c: *mut CTombSortRunCur,
     s: *const CTombSortRunSet,
@@ -346,21 +297,20 @@ pub(crate) unsafe fn f1lt_srun_cur_init_rs(
     cxt: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let run_ptr = if run_idx >= 0 {
-        // SAFETY: `s` has valid `runs` array of `CSortRun` (32 bytes each).
-        unsafe { (*s).runs.byte_add(run_idx as usize * 32).cast() }
-    } else {
-        ptr::null()
-    };
-    let cx = if cxt.is_null() {
-        crate::store::host::current_mcxt()
-    } else {
-        cxt
-    };
-    // SAFETY: calls Rust `sift_rs_r3_srun_cur_init` directly.
-    unsafe { sift_rs_r3_srun_cur_init(c.cast(), run_ptr, recsz, cx.cast(), err) }
+    unsafe {
+        let run_ptr = if run_idx >= 0 {
+            (*s).runs.byte_add(run_idx as usize * 32).cast()
+        } else {
+            ptr::null()
+        };
+        let cx = if cxt.is_null() {
+            crate::store::host::current_mcxt()
+        } else {
+            cxt
+        };
+        sift_rs_r3_srun_cur_init(c.cast(), run_ptr, recsz, cx.cast(), err)
+    }
 }
-
 pub(crate) unsafe fn f1lt_srun_cur_seek_rs(
     c: *mut CTombSortRunCur,
     s: *const CTombSortRunSet,
@@ -368,23 +318,19 @@ pub(crate) unsafe fn f1lt_srun_cur_seek_rs(
     lo: u64,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `s.runs` holds `CSortRun` (32 bytes each).
     unsafe {
         let run_ptr = (*s).runs.byte_add(run_idx as usize * 32).cast();
         sift_srun_cur_seek(c.cast(), run_ptr, lo);
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn f1lt_srun_cur_peek_rs(
     c: *mut CTombSortRunCur,
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls Rust `sift_rs_r3_srun_cur_peek` directly.
     unsafe { sift_rs_r3_srun_cur_peek(c.cast(), out, err) }
 }
-
 pub(crate) unsafe fn f1lt_srun_cur_next_rs(
     c: *mut CTombSortRunCur,
     _err: *mut SiftErrBuf,
@@ -392,17 +338,14 @@ pub(crate) unsafe fn f1lt_srun_cur_next_rs(
     unsafe { (*c).pos += 1 };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn f1lt_srun_cur_chunk_rs(
     c: *mut CTombSortRunCur,
     n_out: *mut u32,
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls Rust `sift_rs_r3_srun_cur_chunk` directly.
     unsafe { sift_rs_r3_srun_cur_chunk(c.cast(), n_out, out, err) }
 }
-
 pub(crate) unsafe fn f1lt_hotm_enter_rs(
     hotm_slot: *mut *mut c_void,
     cxt: *mut sift_abi::HostMemCtx,
@@ -413,13 +356,11 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
     let mut a = pg_leaf!(StoreTomb; n0: 0, p0: hotm_slot, p1: cxt, u0: succ, u1: pred);
     unsafe { a.call(err) }
 }
-
 pub(crate) unsafe fn f1lt_hotm_spill_rs(
     hotm_slot: *mut *mut c_void,
     hotspilled: *mut CTombSortRunSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a = pg_leaf!(StoreTomb; n0: 1);
         a.p0 = *hotm_slot;
@@ -436,7 +377,6 @@ pub(crate) unsafe fn f1lt_hotm_spill_rs(
         st
     }
 }
-
 pub(crate) unsafe fn f1lt_tomb_table_count_rs(
     rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
@@ -445,7 +385,6 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (seg, tl) = (&*e, &*t);
         if seg.kind != sift_f1_store::dir_substrate::wire::SiftSegKind::WbufOpen as u8
@@ -471,16 +410,12 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
             let ptr_n = ptr::addr_of!((*tomb_hdr_ptr(page)).nentries).cast::<A64>();
             (*ptr_n).load(AOrd::Acquire)
         };
-
         crate::store::host::ReleaseBuffer(b);
         *n_out = val;
         *ok_out = true;
-
         SiftStatus::Ok
     }
 }
-
-/// Reads and checks a tombstone journal head page.
 pub(crate) fn read_tomb_head(
     rel: *mut sift_abi::HostRel,
     blk: u32,
@@ -491,43 +426,41 @@ pub(crate) fn read_tomb_head(
     let ptype = u32::from(SIFT_PT_WBUFHEADER);
     crate::store::host::read_checked_buf(rel, blk, mode, ptype, generation, err)
 }
-
 pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
     rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     out: *mut CTombHdrInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `e`.
-    let seg = unsafe { *e };
-    let (b, p) = match read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation, err) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let used = buf_page_info(b).used as usize;
-    // SAFETY: `p` is a checked WBUFHEADER page; `out` is writable.
     unsafe {
-        let th = &*tomb_hdr_ptr(p);
-        let lh = &*lane_hdr_ptr(p);
-        let o = &mut *out;
-        o.nentries = th.nentries;
-        o.head = lh.lanes[0].head;
-        o.tail = lh.lanes[0].tail;
-        o.dir_head = lh.lanes[SIFT_TOMB_DIR_LANE].head;
-        o.dir_tail = lh.lanes[SIFT_TOMB_DIR_LANE].tail;
-        o.has_chan = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_NOKEYS;
-        if o.has_chan {
-            o.chan = th.chan;
+        let seg = *e;
+        let (b, p) = match read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let used = buf_page_info(b).used as usize;
+        {
+            let th = &*tomb_hdr_ptr(p);
+            let lh = &*lane_hdr_ptr(p);
+            let o = &mut *out;
+            o.nentries = th.nentries;
+            o.head = lh.lanes[0].head;
+            o.tail = lh.lanes[0].tail;
+            o.dir_head = lh.lanes[SIFT_TOMB_DIR_LANE].head;
+            o.dir_tail = lh.lanes[SIFT_TOMB_DIR_LANE].tail;
+            o.has_chan = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_NOKEYS;
+            if o.has_chan {
+                o.chan = th.chan;
+            }
+            o.keys_cover = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE;
+            if o.keys_cover {
+                o.keys = th.keys;
+            }
+            UnlockReleaseBuffer(b);
         }
-        o.keys_cover = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE;
-        if o.keys_cover {
-            o.keys = th.keys;
-        }
-        UnlockReleaseBuffer(b);
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn f1lt_read_tomb_page_rs(
     rel: *mut sift_abi::HostRel,
     generation: u64,
@@ -538,11 +471,9 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
     read_out: *mut CSiftTombPageRead,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut buf = INVALID_BUFFER;
-        let mut p = ptr::null_mut();
-        let mut cond = false;
+        let (mut p, mut cond) = (ptr::null_mut(), false);
         let mode = if published { 0 } else { PG_BUF_SHARE };
         crate::try_status!(read_buf_op(
             rel,
@@ -587,7 +518,6 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
             }
             (nent, nx)
         };
-
         let r = &mut *read_out;
         r.nent = final_nent;
         r.next = next;
@@ -599,12 +529,10 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
                 cnt,
             );
         }
-
         release(buf);
         SiftStatus::Ok
     }
 }
-
 pub(crate) fn jdir_validate_buf_rs(
     rel: *mut sift_abi::HostRel,
     buf: i32,
@@ -612,13 +540,11 @@ pub(crate) fn jdir_validate_buf_rs(
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::try_status!(check_page_rs(rel, buf, SIFT_PT_WBUFDATA, generation, err));
-    let info = buf_page_info(buf);
-    let (_v2, crc_ok, _) = pjdir_query(info.page);
-    // SAFETY: `info.page` is a valid checked page.
-    let dp = unsafe { *pjdir_page_ptr(info.page) };
-    // SAFETY: calls Rust `sift_rs_f1_jdir_validate` directly.
     unsafe {
+        crate::try_status!(check_page_rs(rel, buf, SIFT_PT_WBUFDATA, generation, err));
+        let info = buf_page_info(buf);
+        let (_v2, crc_ok, _) = pjdir_query(info.page);
+        let dp = *pjdir_page_ptr(info.page);
         crate::guard::run_ffi(err, || {
             sift_rs_f1_jdir_validate(
                 rel,
@@ -633,7 +559,6 @@ pub(crate) fn jdir_validate_buf_rs(
         })
     }
 }
-
 pub(crate) unsafe fn f1lt_jdir_read_page_rs(
     rel: *mut sift_abi::HostRel,
     generation: u64,
@@ -644,46 +569,44 @@ pub(crate) unsafe fn f1lt_jdir_read_page_rs(
     snap_out: *mut CPjdirPageSnapshot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut b = INVALID_BUFFER;
-    let mut p = ptr::null_mut();
-    crate::try_status!(lane_read_locked_rs(
-        rel,
-        blk,
-        PG_BUF_SHARE as i32,
-        &mut b,
-        &mut p,
-        err
-    ));
-    let st = jdir_validate_buf_rs(rel, b, generation, blk, err);
-    if !st.is_ok() {
-        // SAFETY: `b` is locked and pinned.
-        unsafe { UnlockReleaseBuffer(b) };
-        return st;
-    }
-    let (v2, _, _) = pjdir_query(p);
-    // SAFETY: `p` is a validated PJDIR page; outputs are writable.
     unsafe {
-        let dp = *pjdir_page_ptr(p);
-        let nr = dp.head.nrecs;
-        (*snap_out).nrecs = nr;
-        (*snap_out).next = dp.head.next;
-        let ncopy = if from_pos < nr {
-            (nr - from_pos).min(cap_out)
-        } else {
-            0
-        };
-        if ncopy > 0 {
-            ptr::copy_nonoverlapping(
-                pjdir_ents_ptr(p, v2).add(from_pos as usize),
-                ents_out,
-                ncopy as usize,
-            );
+        let (mut b, mut p) = (INVALID_BUFFER, ptr::null_mut());
+        crate::try_status!(lane_read_locked_rs(
+            rel,
+            blk,
+            PG_BUF_SHARE as i32,
+            &mut b,
+            &mut p,
+            err
+        ));
+        let st = jdir_validate_buf_rs(rel, b, generation, blk, err);
+        if !st.is_ok() {
+            UnlockReleaseBuffer(b);
+            return st;
         }
-        UnlockReleaseBuffer(b);
+        let (v2, _, _) = pjdir_query(p);
+        {
+            let dp = *pjdir_page_ptr(p);
+            let nr = dp.head.nrecs;
+            (*snap_out).nrecs = nr;
+            (*snap_out).next = dp.head.next;
+            let ncopy = if from_pos < nr {
+                (nr - from_pos).min(cap_out)
+            } else {
+                0
+            };
+            if ncopy > 0 {
+                ptr::copy_nonoverlapping(
+                    pjdir_ents_ptr(p, v2).add(from_pos as usize),
+                    ents_out,
+                    ncopy as usize,
+                );
+            }
+            UnlockReleaseBuffer(b);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(crate) fn jpages_store_rs(
     log: *mut CSiftTombLog,
     generation: u64,
@@ -694,7 +617,6 @@ pub(crate) fn jpages_store_rs(
         return SiftStatus::Ok;
     }
     visit_phase(2);
-    // SAFETY: `log` is a valid `CSiftTombLog`.
     unsafe {
         let l = &mut *log;
         if l.journal_pages.is_null() {
@@ -719,10 +641,8 @@ pub(crate) fn jpages_store_rs(
     }
     SiftStatus::Ok
 }
-
 pub(crate) fn tomb_jdir_init_page_rs(p: *mut u8, v2: bool) {
     let (init_b, _) = pjdir_geom(v2);
-    // SAFETY: `p` is a writable page buffer.
     unsafe {
         sift_lane_init_page(p, init_b);
         let dp = &mut *pjdir_page_ptr(p);
@@ -743,7 +663,6 @@ pub(crate) fn tomb_jdir_init_page_rs(p: *mut u8, v2: bool) {
         pjdir_seal(p);
     }
 }
-
 pub(crate) fn jdir_put_summary_rs(
     dp: *mut u8,
     v2: bool,
@@ -751,7 +670,6 @@ pub(crate) fn jdir_put_summary_rs(
     sum: &CPairJournalPageSummaryV1,
 ) {
     let (init_b, _) = pjdir_geom(v2);
-    // SAFETY: `dp` is a writable registered PJDIR page copy and `idx < cap`.
     unsafe {
         *pjdir_ents_ptr(dp, v2).add(idx as usize) = *sum;
         (*lane_head_ptr(dp)).nrecs = idx + 1;

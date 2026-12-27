@@ -1,18 +1,20 @@
-//! Window function spec compiler (`sift_agg_win_order_free`, `sift_agg_win_func_spec`)
-//! (replaces Part 2 of `src/host_pg/agg_exec_topn_plan.c`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::abi::bridges::{
     sift_rs_win_func_arg_type_ok, sift_rs_win_func_kind_by_name, sift_rs_win_func_result_oid,
     sift_rs_win_order_free,
 };
+use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_VAR};
+use crate::abi::pg_leaves::{
+    c_try, datumCopy, get_func_namespace, list_len, list_nth_ptr, node_fields, node_tag,
+    pg_type_len_byval, pwt_pg_entry, u64_p,
+};
 use crate::abi::vec::{SVEC_DATUM, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
+use crate::abi::win_topn::CSiftWinFrameSpec;
 use crate::c::sift_host_limit_get;
+use crate::consts::PG_CATALOG_NAMESPACE;
 use crate::consts::{BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID};
+use crate::host::{sift_agg_input_add_text, sift_agg_input_add_value, sift_agg_input_add_var};
+use crate::pg::externs::get_func_name;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::plan_exports::{sift_rs_win_arg_vec_ok, sift_rs_win_is_value_kind};
 use crate::win::stream_abi::{
@@ -20,30 +22,18 @@ use crate::win::stream_abi::{
     SWIN_COUNT_STAR, SWIN_CUME_DIST, SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LAST_VALUE,
     SWIN_LEAD, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK, SWIN_RANK, SWIN_ROW_NUMBER,
 };
-
-use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_VAR};
-use crate::abi::pg_leaves::{
-    c_try, datumCopy, get_func_namespace, list_len, list_nth_ptr, node_fields, node_tag,
-    pg_type_len_byval, pwt_pg_entry, u64_p,
-};
-use crate::abi::win_topn::CSiftWinFrameSpec;
-use crate::host::{sift_agg_input_add_text, sift_agg_input_add_value, sift_agg_input_add_var};
-use crate::pg::externs::get_func_name;
-use crate::shared::plan::expr_lower::CSiftAggInput;
-
-use crate::consts::PG_CATALOG_NAMESPACE;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 #[inline]
 fn f4_datum_wide(d: u64) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
-
 unsafe fn add_arg_col(
     inp: *mut CSiftAggInput,
     v: *const c_void,
     kind: u32,
 ) -> Result<i32, SiftError> {
-    // SAFETY: delegates to `sift_agg_input_add_*` under `c_try`.
     unsafe {
         if sift_rs_win_is_value_kind(kind) {
             let slot = c_try(|| sift_agg_input_add_text(inp, v))?;
@@ -56,7 +46,6 @@ unsafe fn add_arg_col(
         }
     }
 }
-
 unsafe fn lag_value(
     n: *const c_void,
     typid: u32,
@@ -76,7 +65,6 @@ unsafe fn lag_value(
     if arg_type == SVEC_NUM64 || arg_type == SVEC_NUM128 {
         return Ok(false);
     }
-    // SAFETY: `fs` is valid.
     unsafe {
         fs.has_default = true;
         if typid == FLOAT8OID {
@@ -99,10 +87,8 @@ unsafe fn lag_value(
     }
     Ok(true)
 }
-
 pub unsafe fn win_pg_catalog_name(wf: *const c_void) -> Result<*mut core::ffi::c_char, SiftError> {
     let fnoid = node_fields(9, wf)?[0] as u32;
-    // SAFETY: checks `pg_catalog` namespace and looks up function name.
     unsafe {
         if c_try(|| get_func_namespace(fnoid))? != PG_CATALOG_NAMESPACE {
             return Ok(ptr::null_mut());
@@ -110,9 +96,7 @@ pub unsafe fn win_pg_catalog_name(wf: *const c_void) -> Result<*mut core::ffi::c
         c_try(|| get_func_name(fnoid))
     }
 }
-
 unsafe fn kind_of(wf: *const c_void) -> Result<Option<u32>, SiftError> {
-    // SAFETY: looks up `pg_catalog` function name and maps to `SiftWinFuncKind`.
     unsafe {
         let name = win_pg_catalog_name(wf)?;
         let mut k = 0u32;
@@ -122,7 +106,6 @@ unsafe fn kind_of(wf: *const c_void) -> Result<Option<u32>, SiftError> {
         Ok(Some(k))
     }
 }
-
 unsafe fn int4_arg(
     inp: *mut CSiftAggInput,
     n: *const c_void,
@@ -130,7 +113,6 @@ unsafe fn int4_arg(
     slot_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     let tag = node_tag(n.cast());
-    // SAFETY: populates constant or Var int4 argument in `fs`.
     unsafe {
         if tag == PWT_TAG_CONST {
             let cf = node_fields(1, n)?;
@@ -157,12 +139,9 @@ unsafe fn int4_arg(
     }
     Ok(false)
 }
-
 pub unsafe fn sift_agg_win_order_free(w: *const CSiftWindowSpec) -> bool {
-    // SAFETY: delegates to pure Rust `sift_rs_win_order_free`.
     unsafe { sift_rs_win_order_free(w) }
 }
-
 pub unsafe fn sift_agg_win_func_spec(
     inp: *mut CSiftAggInput,
     wf: *const c_void,
@@ -170,7 +149,6 @@ pub unsafe fn sift_agg_win_func_spec(
     s: *mut CSiftAggWindowSpec,
     f: c_int,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let fu = f as usize;

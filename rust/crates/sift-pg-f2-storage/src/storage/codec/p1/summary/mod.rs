@@ -1,21 +1,8 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/p1_summary.c`.
-
 mod observe;
 pub(crate) use self::observe::{
     rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_begin,
     sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
 };
-
-use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_l0::p1_observe::{
-    P1_FAST_SLOTS, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col,
-    scan_key_presence, tags_have_exc, xorshift64,
-};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_hash_bytes, sift_host_realloc};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
@@ -36,18 +23,22 @@ use crate::f2::storage::l0::rowbuf::{
     CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete,
     sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_free,
 };
-
+use core::ffi::{c_char, c_void};
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_l0::p1_observe::{
+    P1_FAST_SLOTS, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col,
+    scan_key_presence, tags_have_exc, xorshift64,
+};
+use sift_host::SiftError;
 pub(crate) fn p1_hll_estimate_impl(hll: *const u64) -> u64 {
     if hll.is_null() {
         return 0;
     }
-    // SAFETY: caller provides a 64-word HLL register buffer.
     let regs = unsafe { &*hll.cast::<[u64; 64]>() };
     hll_estimate(regs)
 }
-
 pub(crate) fn p1_dict_set_free_impl(cs: &mut CP1ColSummary) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         if !cs.dict_bytes.data.is_null() {
             scope_free(cs.dict_bytes.data);
@@ -68,9 +59,7 @@ pub(crate) fn p1_dict_set_free_impl(cs: &mut CP1ColSummary) {
     cs.dict_cap = 0;
     cs.dict_slot_cap = 0;
 }
-
 fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let slots = scope_alloc((new_slot_cap as usize) * 4, false)?.cast::<i32>();
         ptr::write_bytes(slots.cast::<u8>(), 0xFF, (new_slot_cap as usize) * 4);
@@ -93,13 +82,10 @@ fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), Sift
         Ok(())
     }
 }
-
 #[inline]
 fn p1_fast_str_slot(s: *const c_char, len: u32) -> usize {
-    // SAFETY: `s` holds `len` readable bytes when `len > 0`.
     fast_str_slot(unsafe { raw_slice(s.cast::<u8>(), len as usize) })
 }
-
 pub(crate) fn dict_set_insert_id(
     cs: &mut CP1ColSummary,
     s: *const c_char,
@@ -108,7 +94,6 @@ pub(crate) fn dict_set_insert_id(
     freq: u64,
     mut is_new: Option<&mut bool>,
 ) -> Result<i32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if let Some(ref mut fl) = is_new {
             **fl = false;
@@ -170,7 +155,6 @@ pub(crate) fn dict_set_insert_id(
             let ncap = cs.dict_max.min(cs.dict_cap * 2);
             unsafe fn repalloc_t<T>(slot: &mut *mut T, n: usize) -> Result<(), SiftError> {
                 let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: reallocates `slot` to `n` elements of `T`.
                 let p = unsafe {
                     sift_host_realloc(
                         (*slot).cast(),
@@ -185,19 +169,15 @@ pub(crate) fn dict_set_insert_id(
                 *slot = p.cast();
                 Ok(())
             }
-
             repalloc_t(&mut cs.dict_off, ncap as usize)?;
             repalloc_t(&mut cs.dict_len, ncap as usize)?;
             repalloc_t(&mut cs.dict_freq, ncap as usize)?;
-
             cs.dict_cap = ncap;
         }
         let idx = cs.dict_n as usize;
-
         *cs.dict_off.add(idx) = cs.dict_bytes.len as u32;
         *cs.dict_len.add(idx) = len;
         *cs.dict_freq.add(idx) = freq;
-
         if len > 0 {
             sb_append_raw(&mut cs.dict_bytes, s.cast::<u8>(), len as usize)?;
         }
@@ -209,13 +189,11 @@ pub(crate) fn dict_set_insert_id(
         Ok(idx as i32)
     }
 }
-
 fn p1_summary_begin_impl(
     f: &CF2Rel,
     budget: usize,
     seed: u64,
 ) -> Result<*mut CP1WorkerSummary, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let old = sift_r3_mcxt_current();
         let cx = super::wire::rb_ctx_create_named(old, c"sift f2 p1 summary")?;
@@ -291,7 +269,6 @@ fn p1_summary_begin_impl(
         res
     }
 }
-
 fn observe_str_sample(
     prng: &mut u64,
     cs: &mut CP1ColSummary,
@@ -299,7 +276,6 @@ fn observe_str_sample(
     len: u32,
     tag: u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let clen = len.min(512);
         if cs.sample_cap == 0 {
@@ -318,11 +294,9 @@ fn observe_str_sample(
             } else {
                 ptr::null_mut()
             };
-
             *cs.str_samp.add(pos) = copy;
             *cs.str_samp_len.add(pos) = clen;
             *cs.str_samp_tag.add(pos) = tag;
-
             cs.str_samp_bytes += clen as u64;
             return Ok(());
         }
@@ -339,19 +313,16 @@ fn observe_str_sample(
                 } else {
                     ptr::null_mut()
                 };
-
                 scope_free(*cs.str_samp.add(pos));
                 *cs.str_samp.add(pos) = copy;
                 *cs.str_samp_len.add(pos) = clen;
                 *cs.str_samp_tag.add(pos) = tag;
-
                 cs.str_samp_bytes = ((cs.str_samp_bytes as i64) + delta) as u64;
             }
         }
         Ok(())
     }
 }
-
 #[inline]
 fn p1_int_seen_add(cs: &mut CP1ColSummary, v: i64) {
     for j in 0..cs.int_ndist as usize {

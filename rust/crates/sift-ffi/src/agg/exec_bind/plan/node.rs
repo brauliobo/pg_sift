@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanNodeHooks;
-
 pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     arm_state: crate::agg::plan::node::arm_state,
@@ -22,7 +19,8 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     exec_agg_bind_params: crate::agg::plan::node::callbacks::exec_agg_bind_params,
     #[cfg(feature = "host-pg")]
-    sift_rs_col_scan_opfamily_clause: crate::agg::plan::node::col_scan::sift_rs_col_scan_opfamily_clause,
+    sift_rs_col_scan_opfamily_clause:
+        crate::agg::plan::node::col_scan::sift_rs_col_scan_opfamily_clause,
     #[cfg(feature = "host-pg")]
     sift_agg_key_generic: crate::agg::plan::node::datum::sift_agg_key_generic,
     #[cfg(feature = "host-pg")]
@@ -44,7 +42,8 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_explain_grouping: crate::agg::plan::node::explain::sift_agg_explain_grouping,
     #[cfg(feature = "host-pg")]
-    sift_agg_explain_parallel_strategy: crate::agg::plan::node::explain_parallel::sift_agg_explain_parallel_strategy,
+    sift_agg_explain_parallel_strategy:
+        crate::agg::plan::node::explain_parallel::sift_agg_explain_parallel_strategy,
     #[cfg(feature = "host-pg")]
     sift_agg_explain: crate::agg::plan::node::explain_stats::sift_agg_explain,
     #[cfg(feature = "host-pg")]
@@ -82,8 +81,9 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_agg_linear: crate::agg::plan::node::misc::sift_agg_agg_linear,
     #[cfg(feature = "host-pg")]
-        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    sift_agg_fifo_close: |a0| unsafe { crate::agg::plan::node::misc::sift_agg_fifo_close(a0.cast()) },
+    sift_agg_fifo_close: |a0| unsafe {
+        crate::agg::plan::node::misc::sift_agg_fifo_close(a0.cast())
+    },
     #[cfg(feature = "host-pg")]
     pipe_is_pure: crate::agg::plan::node::pipe::exports::pipe_is_pure,
     #[cfg(feature = "host-pg")]

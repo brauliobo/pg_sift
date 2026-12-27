@@ -1,25 +1,14 @@
-//! Custom scan query binding and keyed page attribute reads.
-
-use crate::index_access::guarded_call;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::bm25::sift_mem_allocset_create;
-use crate::bm25::sift_sr_release;
+use crate::bm25::{sift_mem_allocset_create, sift_sr_release};
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftQuery};
 use crate::eval_api::{
     sift_iter_begin, sift_plan_bind, sift_plan_bind_shared, sift_state_query, sift_state_query_any,
 };
 use crate::host::pg_mcxt_switch;
+use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
 use crate::index_access::host::doc::bm25a_leaf_doc;
-use crate::index_access::host::scan::bm25a_leaf_cscan;
-use crate::index_access::host::scan::bm25a_leaf_fb;
+use crate::index_access::host::scan::{bm25a_leaf_cscan, bm25a_leaf_fb};
 use crate::index_access::host::system::Bm25aCall;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED};
@@ -34,15 +23,17 @@ use crate::seg_abi::{
 };
 use crate::seg_api::{sift_seg_attr_ncols, sift_seg_block_attr, sift_seg_docs};
 use crate::seg_live_api::sift_seg_page_live;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 unsafe extern "C" {
     pub(crate) fn bm25a_csc_ranked_vis(h: *mut c_void, tid: *mut CItemPointerData) -> bool;
 }
-
 use crate::consts::SIFT_BIND_SCORE;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
-
 #[inline]
 fn attr_to_datum_rs(typid: u32, v: i64) -> u64 {
     match typid {
@@ -52,14 +43,13 @@ fn attr_to_datum_rs(typid: u32, v: i64) -> u64 {
         _ => v as u64,
     }
 }
-
 #[inline]
 fn attr_get_rs(a: &CSiftAttrBlock, pg: usize, slot: usize, v: &mut i64) -> u8 {
-    if a.norows || a.row[pg].is_null() {
-        return SIFT_AV_UNKNOWN;
-    }
-    if a.width == c_int::from(SIFT_ATTR_RAW) {
-        unsafe {
+    unsafe {
+        if a.norows || a.row[pg].is_null() {
+            return SIFT_AV_UNKNOWN;
+        }
+        if a.width == c_int::from(SIFT_ATTR_RAW) {
             ptr::copy_nonoverlapping(
                 a.row[pg].add(slot * 8),
                 core::ptr::from_mut(v).cast::<u8>(),
@@ -67,28 +57,24 @@ fn attr_get_rs(a: &CSiftAttrBlock, pg: usize, slot: usize, v: &mut i64) -> u8 {
             );
             return *a.row[pg].add((a.nslots[pg] as usize) * 8 + slot);
         }
-    }
-    let w = a.width as u64;
-    let bit = (slot as u64) * w;
-    let mut code = 0u64;
-    unsafe {
+        let w = a.width as u64;
+        let (bit, mut code) = ((slot as u64) * w, 0u64);
         ptr::copy_nonoverlapping(
             a.row[pg].add((bit >> 3) as usize),
             (&raw mut code).cast::<u8>(),
             8,
         );
+        code = (code >> (bit & 7)) & ((1u64 << w) - 1);
+        if code == 0 {
+            return SIFT_AV_NULL;
+        }
+        if code == a.unk {
+            return SIFT_AV_UNKNOWN;
+        }
+        *v = (a.base as u64).wrapping_add(code).wrapping_sub(1) as i64;
+        SIFT_AV_VALUE
     }
-    code = (code >> (bit & 7)) & ((1u64 << w) - 1);
-    if code == 0 {
-        return SIFT_AV_NULL;
-    }
-    if code == a.unk {
-        return SIFT_AV_UNKNOWN;
-    }
-    *v = (a.base as u64).wrapping_add(code).wrapping_sub(1) as i64;
-    SIFT_AV_VALUE
 }
-
 #[repr(C)]
 struct RsKeyedPage {
     blk: u32,
@@ -101,7 +87,6 @@ struct RsKeyedPage {
     keyinclude: *const c_int,
     keytype: *const u32,
 }
-
 pub(crate) unsafe fn csc_bind_queries_inner(
     pg_handles: *mut c_void,
     st: *mut CSiftIndexState,
@@ -175,7 +160,6 @@ pub(crate) unsafe fn csc_bind_queries_inner(
         }
     }
 }
-
 fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
     unsafe {
         let pl = &*h.plan;
@@ -243,7 +227,6 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
         -1
     }
 }
-
 pub(crate) unsafe fn cscan_keyed_sub_rs(
     op: c_int,
     pg_handles: *mut c_void,
@@ -321,7 +304,6 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
         })
     }
 }
-
 pub(crate) unsafe fn fb_begin_rs(
     node: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,

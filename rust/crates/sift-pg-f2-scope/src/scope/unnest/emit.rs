@@ -1,32 +1,18 @@
-//! Rust-owned `unnest/emit` (`emit_pairs`, `heap_flush`, `emit_heap_row`, `emit_test_heap_row`).
-//! Zero `#[unsafe(no_mangle)]` exports — called directly from `unnest_run`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::dict_map::emit::dict_emit_pairs_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{json_raise_col, member_heap_col};
-use crate::host::sift_agg_gate_reads;
-use crate::host::sift_f2_pull_stats;
-use crate::host::sift_gather_width;
-use crate::host::sift_mem_used;
-use crate::host::sift_un_derive_clear;
-use crate::host::sift_un_emit_derive_ins;
-use crate::host::sift_un_fn_late;
-use crate::shared::CSiftVec;
-use crate::shared::SIFT_AGG_MAX_DERIVE;
-use sift_abi::agg::SVEC_DICT32;
-use sift_abi::agg::SVEC_F64;
-use sift_abi::agg::SVEC_I64;
-
-/// # Safety
-/// `u`, `fact`, and `err` must be valid (`elems` may be null).
+use crate::host::{
+    sift_agg_gate_reads, sift_f2_pull_stats, sift_gather_width, sift_mem_used,
+    sift_un_derive_clear, sift_un_emit_derive_ins, sift_un_fn_late,
+};
+use crate::shared::{CSiftVec, SIFT_AGG_MAX_DERIVE};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn emit_pairs_inner(
     u: &mut CUnRun,
     fact: *const CSiftVec,
@@ -34,39 +20,37 @@ pub(crate) unsafe fn emit_pairs_inner(
     m: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !elems.is_null() && unsafe { (*elems).r#type } == SVEC_DICT32 {
-        let mut handled = false;
-        crate::try_status!(unsafe { dict_emit_pairs_inner(u, fact, elems, m, &mut handled, err) });
-        if handled {
-            return SiftStatus::Ok;
-        }
-    }
-    let pm_mask = u.parent_match_mask;
-    if pm_mask != 0 {
-        let m_u = m as usize;
-        // SAFETY: `u.pidx` holds `m` parent row indices.
-        let (pidx, pipe) = unsafe { (slice::from_raw_parts(u.pidx, m_u), &mut *u.pipe) };
-        pipe.pre_mask = pm_mask;
-        let mut pm = pm_mask;
-        while pm != 0 {
-            let d = pm.trailing_zeros() as usize;
-            pm &= pm - 1;
-            let src = u.parent_match[d];
-            let dst = unsafe { slice::from_raw_parts_mut(u.parent_match_out[d], m_u) };
-            for (slot, &pi) in dst.iter_mut().zip(pidx.iter()) {
-                *slot = unsafe { *src.add(pi as usize) };
+    unsafe {
+        if !elems.is_null() && { (*elems).r#type } == SVEC_DICT32 {
+            let mut handled = false;
+            crate::try_status!(dict_emit_pairs_inner(u, fact, elems, m, &mut handled, err));
+            if handled {
+                return SiftStatus::Ok;
             }
-            pipe.pre_match[d] = u.parent_match_out[d];
         }
-        let st = unsafe { u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0, err) };
-        pipe.pre_mask = 0;
-        return st;
+        let pm_mask = u.parent_match_mask;
+        if pm_mask != 0 {
+            let m_u = m as usize;
+            let (pidx, pipe) = (slice::from_raw_parts(u.pidx, m_u), &mut *u.pipe);
+            pipe.pre_mask = pm_mask;
+            let mut pm = pm_mask;
+            while pm != 0 {
+                let d = pm.trailing_zeros() as usize;
+                pm &= pm - 1;
+                let src = u.parent_match[d];
+                let dst = slice::from_raw_parts_mut(u.parent_match_out[d], m_u);
+                for (slot, &pi) in dst.iter_mut().zip(pidx.iter()) {
+                    *slot = *src.add(pi as usize);
+                }
+                pipe.pre_match[d] = u.parent_match_out[d];
+            }
+            let st = u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0, err);
+            pipe.pre_mask = 0;
+            return st;
+        }
+        u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0, err)
     }
-    unsafe { u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0, err) }
 }
-
-/// # Safety
-/// `u`, `fact`, and `err` must be valid.
 pub(crate) unsafe fn heap_flush_inner(
     u: &mut CUnRun,
     fact: *const CSiftVec,
@@ -90,41 +74,41 @@ pub(crate) unsafe fn heap_flush_inner(
         )
     }
 }
-
 unsafe fn heap_row_kept(
     u: &mut CUnRun,
     tid: u64,
     kept_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut found = false;
-    crate::try_status!(unsafe { sift_f2agg_unnest_qual(u, tid, &mut found, kept_out, err) });
-    // SAFETY: updates reread stats.
     unsafe {
-        let gr = (*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>()).granules_read;
-        (*u.stats).heap_reread_rows += 1;
-        (*u.stats).grans_reread += u64::from(gr != u.reread_gran);
-        u.reread_gran = gr;
+        let mut found = false;
+        crate::try_status!(sift_f2agg_unnest_qual(u, tid, &mut found, kept_out, err));
+        {
+            let gr = (*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>()).granules_read;
+            (*u.stats).heap_reread_rows += 1;
+            (*u.stats).grans_reread += u64::from(gr != u.reread_gran);
+            u.reread_gran = gr;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 unsafe extern "C" fn heap_read_trampoline(
     u: *mut CUnRun,
     p: c_int,
     row: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ur = unsafe { &mut *u };
-    if p < ur.ncols {
-        unsafe { member_heap_col(ur, p as usize, row, err) }
-    } else if ((ur.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
-        unsafe { json_raise_col(ur, (p - ur.ncols) as usize, row, err) }
-    } else {
-        SiftStatus::Ok
+    unsafe {
+        let ur = &mut *u;
+        if p < ur.ncols {
+            member_heap_col(ur, p as usize, row, err)
+        } else if ((ur.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
+            json_raise_col(ur, (p - ur.ncols) as usize, row, err)
+        } else {
+            SiftStatus::Ok
+        }
     }
 }
-
 unsafe fn held_row_reads(
     u: &mut CUnRun,
     row: u32,
@@ -152,7 +136,6 @@ unsafe fn held_row_reads(
     *any_out = any;
     SiftStatus::Ok
 }
-
 unsafe fn heap_next_chunk(
     u: &mut CUnRun,
     h: &mut CUHeapIter,
@@ -160,11 +143,9 @@ unsafe fn heap_next_chunk(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_mem_used(u.rmt.as_mut_ptr().cast());
         MemoryContextReset(u.ccx);
-
         if let Err(st) = check_interrupts(err) {
             return st;
         }
@@ -208,7 +189,6 @@ unsafe fn heap_next_chunk(
         SiftStatus::Ok
     }
 }
-
 unsafe fn heap_chunks(
     u: &mut CUnRun,
     fact: *const CSiftVec,
@@ -220,64 +200,72 @@ unsafe fn heap_chunks(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *kept_out = 0;
-    for c in 0..(u.nel as usize) {
-        ev[c].r#type = u.st[0].etype[c];
-    }
-    let catch_err = !u.stream_rejected.is_null() || unsafe { sift_un_fn_late(u.x) };
-    let mut h = CUHeapIter {
-        st: ptr::null(),
-        it: ptr::null_mut(),
-        done: true,
-        _pad: [0; 7],
-    };
-    let mut ferr = ptr::null_mut();
-    crate::try_status!(unsafe { u_pg_heap_open(u, 0, &mut h, catch_err, &mut ferr, err) });
-    if !ferr.is_null() {
-        if !u.stream_rejected.is_null() {
-            unsafe {
-                *u.stream_rejected = true;
-                FreeErrorData(ferr.cast());
+    unsafe {
+        *kept_out = 0;
+        for c in 0..(u.nel as usize) {
+            ev[c].r#type = u.st[0].etype[c];
+        }
+        let catch_err = !u.stream_rejected.is_null() || { sift_un_fn_late(u.x) };
+        let mut h = CUHeapIter {
+            st: ptr::null(),
+            it: ptr::null_mut(),
+            done: true,
+            _pad: [0; 7],
+        };
+        let mut ferr = ptr::null_mut();
+        crate::try_status!(u_pg_heap_open(u, 0, &mut h, catch_err, &mut ferr, err));
+        if !ferr.is_null() {
+            if !u.stream_rejected.is_null() {
+                {
+                    *u.stream_rejected = true;
+                    FreeErrorData(ferr.cast());
+                }
+                *ok_out = false;
+                return SiftStatus::Ok;
             }
+            crate::try_status!(heap_flush_inner(u, fact, err));
+            let kind = if (*u.x).elem.semi {
+                UN_FN_EXISTS
+            } else {
+                UN_FN_JOIN
+            };
+            crate::try_status!(u_pg_emit_late(
+                u,
+                fact,
+                ev.as_ptr(),
+                row,
+                read,
+                ferr,
+                kind,
+                -2,
+                err
+            ));
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        crate::try_status!(unsafe { heap_flush_inner(u, fact, err) });
-        let kind = if unsafe { (*u.x).elem.semi } {
-            UN_FN_EXISTS
-        } else {
-            UN_FN_JOIN
-        };
-        crate::try_status!(unsafe {
-            u_pg_emit_late(u, fact, ev.as_ptr(), row, read, ferr, kind, -2, err)
-        });
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    let old = unsafe { u_pg_mcxt_ctx(u.ccx, 2) };
-    let mut st: SiftStatus;
-    loop {
-        let mut nel = 0u32;
-        st = unsafe { heap_next_chunk(u, &mut h, ev, &mut nel, err) };
-        if st != SiftStatus::Ok || nel == 0 {
-            break;
-        }
-        let mut keep = ptr::null();
-        let mut late: *mut *mut c_void = ptr::null_mut();
-        st = unsafe { u_pg_heap_late_keep(u, ev.as_mut_ptr(), nel, &mut keep, &mut late, err) };
-        if st != SiftStatus::Ok {
-            break;
-        }
-        if count {
-            for k in 0..(nel as usize) {
-                let has_l = !late.is_null() && !unsafe { *late.add(k) }.is_null();
-                let ok_k = keep.is_null() || (unsafe { (*keep.add(k >> 6) >> (k & 63)) & 1 }) != 0;
-                *kept_out += u32::from(has_l || ok_k);
+        let old = u_pg_mcxt_ctx(u.ccx, 2);
+        let mut st: SiftStatus;
+        loop {
+            let mut nel = 0u32;
+            st = heap_next_chunk(u, &mut h, ev, &mut nel, err);
+            if st != SiftStatus::Ok || nel == 0 {
+                break;
             }
-        } else {
-            let mut added = 0u32;
-            st = unsafe {
-                u_pg_pair_buf_op(
+            let mut keep = ptr::null();
+            let mut late: *mut *mut c_void = ptr::null_mut();
+            st = u_pg_heap_late_keep(u, ev.as_mut_ptr(), nel, &mut keep, &mut late, err);
+            if st != SiftStatus::Ok {
+                break;
+            }
+            if count {
+                for k in 0..(nel as usize) {
+                    let has_l = !late.is_null() && !(*late.add(k)).is_null();
+                    let ok_k = keep.is_null() || ((*keep.add(k >> 6) >> (k & 63)) & 1) != 0;
+                    *kept_out += u32::from(has_l || ok_k);
+                }
+            } else {
+                let mut added = 0u32;
+                st = u_pg_pair_buf_op(
                     u.hb.as_mut_ptr().cast(),
                     &u.em,
                     fact,
@@ -290,20 +278,19 @@ unsafe fn heap_chunks(
                     2,
                     &mut added,
                     err,
-                )
-            };
-            if st != SiftStatus::Ok {
-                break;
+                );
+                if st != SiftStatus::Ok {
+                    break;
+                }
+                *kept_out += added;
             }
-            *kept_out += added;
         }
+        u_pg_mcxt_ctx(old, 2);
+        crate::try_status!(st);
+        *ok_out = true;
+        SiftStatus::Ok
     }
-    unsafe { u_pg_mcxt_ctx(old, 2) };
-    crate::try_status!(st);
-    *ok_out = true;
-    SiftStatus::Ok
 }
-
 #[inline]
 unsafe fn pair_buf_push_none(
     u: &mut CUnRun,
@@ -329,18 +316,16 @@ unsafe fn pair_buf_push_none(
         )
     }
 }
-
 unsafe fn heap_emit(
     u: &mut CUnRun,
     fact: *const CSiftVec,
     row: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ev: [CSiftVec; UN_XELEM_COLS] = unsafe { core::mem::zeroed() };
-    let mut kept = 0u32;
-    let mut ok = false;
-    crate::try_status!(unsafe {
-        heap_chunks(
+    unsafe {
+        let mut ev: [CSiftVec; UN_XELEM_COLS] = core::mem::zeroed();
+        let (mut kept, mut ok) = (0u32, false);
+        crate::try_status!(heap_chunks(
             u,
             fact,
             row,
@@ -350,14 +335,13 @@ unsafe fn heap_emit(
             &mut kept,
             &mut ok,
             err,
-        )
-    });
-    if ok && unsafe { (*u.x).elem.left } && kept == 0 {
-        crate::try_status!(unsafe { pair_buf_push_none(u, fact, row, err) });
+        ));
+        if ok && (*u.x).elem.left && kept == 0 {
+            crate::try_status!(pair_buf_push_none(u, fact, row, err));
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 struct HeapRowCb {
     u: *mut CUnRun,
     fact: *const CSiftVec,
@@ -365,27 +349,25 @@ struct HeapRowCb {
     whole: bool,
     st: SiftStatus,
 }
-
 unsafe extern "C" fn heap_row_run_cb(arg: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let hr = unsafe { &mut *arg.cast::<HeapRowCb>() };
-    let u = unsafe { &mut *hr.u };
-    hr.st = if !hr.whole {
-        let s1 = unsafe { heap_emit(u, hr.fact, hr.row, err) };
-        if s1 != SiftStatus::Ok {
-            s1
+    unsafe {
+        let hr = &mut *arg.cast::<HeapRowCb>();
+        let u = &mut *hr.u;
+        hr.st = if !hr.whole {
+            let s1 = heap_emit(u, hr.fact, hr.row, err);
+            if s1 != SiftStatus::Ok {
+                s1
+            } else {
+                heap_flush_inner(u, hr.fact, err)
+            }
         } else {
-            unsafe { heap_flush_inner(u, hr.fact, err) }
-        }
-    } else {
-        unsafe {
             *u.pidx = hr.row;
             *u.eidx = UN_GATHER_NONE;
             emit_pairs_inner(u, hr.fact, ptr::null(), 1, err)
-        }
-    };
-    hr.st
+        };
+        hr.st
+    }
 }
-
 unsafe fn heap_pairs(
     u: &mut CUnRun,
     fact: *const CSiftVec,
@@ -394,7 +376,6 @@ unsafe fn heap_pairs(
     whole: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if read.is_null() {
             if whole {
@@ -404,8 +385,7 @@ unsafe fn heap_pairs(
         }
         crate::try_status!(heap_flush_inner(u, fact, err));
         let mut ev: [CSiftVec; UN_XELEM_COLS] = core::mem::zeroed();
-        let mut kept = 0u32;
-        let mut ok = whole;
+        let (mut kept, mut ok) = (0u32, whole);
         if !whole {
             crate::try_status!(heap_chunks(
                 u, fact, row, read, true, &mut ev, &mut kept, &mut ok, err
@@ -469,9 +449,6 @@ unsafe fn heap_pairs(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u`, `fact`, and `err` must be valid.
 pub(crate) unsafe fn emit_heap_row_inner(
     u: &mut CUnRun,
     fact: *const CSiftVec,
@@ -479,45 +456,44 @@ pub(crate) unsafe fn emit_heap_row_inner(
     row: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rmt_root = unsafe { un_rmt_root_cx(u) };
-    let old = unsafe { u_pg_mcxt_ctx(rmt_root, 2) };
-    let mut kept = false;
-    let mut st = unsafe { heap_row_kept(u, tid, &mut kept, err) };
-    if st == SiftStatus::Ok && kept {
-        let rt = unsafe { (*u.x).row_tests };
-        if rt {
-            for p in 0..(2 * u.ncols as usize) {
-                st = if p < u.ncols as usize {
-                    unsafe { member_heap_col(u, p, row, err) }
-                } else if ((u.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
-                    unsafe { json_raise_col(u, p - u.ncols as usize, row, err) }
-                } else {
-                    SiftStatus::Ok
-                };
-                if st != SiftStatus::Ok {
-                    break;
+    unsafe {
+        let rmt_root = un_rmt_root_cx(u);
+        let old = u_pg_mcxt_ctx(rmt_root, 2);
+        let mut kept = false;
+        let mut st = heap_row_kept(u, tid, &mut kept, err);
+        if st == SiftStatus::Ok && kept {
+            let rt = (*u.x).row_tests;
+            if rt {
+                for p in 0..(2 * u.ncols as usize) {
+                    st = if p < u.ncols as usize {
+                        member_heap_col(u, p, row, err)
+                    } else if ((u.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
+                        json_raise_col(u, p - u.ncols as usize, row, err)
+                    } else {
+                        SiftStatus::Ok
+                    };
+                    if st != SiftStatus::Ok {
+                        break;
+                    }
+                }
+                if st == SiftStatus::Ok {
+                    st = heap_pairs(u, fact, row, ptr::null(), false, err);
+                }
+            } else {
+                let mut reads: Vec<*mut c_void> = Vec::new();
+                let mut any = false;
+                st = held_row_reads(u, row, &mut reads, &mut any, err);
+                if st == SiftStatus::Ok {
+                    let rp = if any { reads.as_ptr() } else { ptr::null() };
+                    st = heap_pairs(u, fact, row, rp, false, err);
                 }
             }
-            if st == SiftStatus::Ok {
-                st = unsafe { heap_pairs(u, fact, row, ptr::null(), false, err) };
-            }
-        } else {
-            let mut reads: Vec<*mut c_void> = Vec::new();
-            let mut any = false;
-            st = unsafe { held_row_reads(u, row, &mut reads, &mut any, err) };
-            if st == SiftStatus::Ok {
-                let rp = if any { reads.as_ptr() } else { ptr::null() };
-                st = unsafe { heap_pairs(u, fact, row, rp, false, err) };
-            }
         }
-    }
-    unsafe {
         u_pg_mcxt_ctx(old, 2);
         MemoryContextResetOnly(rmt_root);
+        st
     }
-    st
 }
-
 #[inline]
 fn need_met(xt: &crate::shared::CSiftAggXTest, yes: bool, known: bool) -> bool {
     xt.need == 0
@@ -529,7 +505,6 @@ fn need_met(xt: &crate::shared::CSiftAggXTest, yes: bool, known: bool) -> bool {
             !yes
         }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn heap_flags(
     u: &mut CUnRun,
@@ -542,7 +517,6 @@ unsafe fn heap_flags(
     groups_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *groups_out = false;
         let x = &*u.x;
@@ -562,9 +536,7 @@ unsafe fn heap_flags(
             known[k] = true;
             yes[k] = false;
             if !u.heap_test[k].is_null() {
-                let mut ok_v = false;
-                let mut iv = 0i64;
-                let mut fv = 0.0f64;
+                let (mut ok_v, mut iv, mut fv) = (false, 0i64, 0.0f64);
                 crate::try_status!(u_pg_heap_val(
                     u.heap_test[k],
                     u.econtext.cast(),
@@ -722,25 +694,18 @@ unsafe fn heap_flags(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u` and `err` must be valid.
 pub(crate) unsafe fn emit_test_heap_row_inner(
     u: &mut CUnRun,
     tid: u64,
     row: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rmt_root = un_rmt_root_cx(u);
         let old = u_pg_mcxt_ctx(rmt_root, 2);
         let mut yes = [false; UN_XTESTS];
         let mut known = [false; UN_XTESTS];
-        let mut kept = false;
-        let mut groups = false;
-        let mut ferr = ptr::null_mut();
-        let mut estg = -1i32;
+        let (mut kept, mut groups, mut ferr, mut estg) = (false, false, ptr::null_mut(), -1i32);
         let mut reads: Vec<*mut c_void> = Vec::new();
         let mut any_read = false;
         let mut st = heap_row_kept(u, tid, &mut kept, err);
@@ -815,10 +780,8 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
             }
             st = heap_pairs(u, u.fv, row, read_p, x.row_tests, err);
         }
-
         u_pg_mcxt_ctx(old, 2);
         MemoryContextResetOnly(rmt_root);
-
         st
     }
 }

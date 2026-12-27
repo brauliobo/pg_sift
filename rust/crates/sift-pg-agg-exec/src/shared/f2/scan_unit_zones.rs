@@ -1,5 +1,3 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (f2 scan unit zones).
-
 /// C-ABI mirror of `SiftUnitZone` (`src/core/scan_types.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

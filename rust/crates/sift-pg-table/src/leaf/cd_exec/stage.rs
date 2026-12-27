@@ -1,7 +1,5 @@
 use crate::leaf::cd_exec::*;
-
 /* ---- 3. Ops & Disk Reader ---- */
-
 unsafe extern "C" fn cdi_op_vis(c: *mut c_void, x: u32, cid: u32) -> bool {
     if c.is_null() {
         return false;
@@ -17,7 +15,6 @@ unsafe extern "C" fn cdi_op_inprog(_c: *mut c_void, x: u32) -> bool {
 unsafe extern "C" fn cdi_op_abort(_c: *mut c_void, x: u32) -> bool {
     (unsafe { sift_f2_pg_xid_flags(x) } & 7) == 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_ops_make(
     o: *mut CSiftColDeltaOps,
@@ -34,11 +31,9 @@ pub unsafe extern "C" fn sift_col_delta_ops_make(
         };
     }
 }
-
 pub unsafe fn sift_col_delta_ops_init(o: *mut CSiftColDeltaOps, v: *mut c_void) {
     unsafe { sift_col_delta_ops_make(o, v, cdi_op_vis) };
 }
-
 fn cdi_retry_recycled(r: *mut c_void, b: u32, s: u64, v: u64) -> Result<(), SiftError> {
     if unsafe { sift_standby_recycled(r.cast(), b, s, v) } {
         cd_op(
@@ -56,7 +51,6 @@ fn cdi_retry_recycled(r: *mut c_void, b: u32, s: u64, v: u64) -> Result<(), Sift
     }
     Ok(())
 }
-
 pub(super) fn cdi_read_typed_rs(
     d: &mut CSiftColDeltaDiskReader,
     tp: u16,
@@ -64,81 +58,75 @@ pub(super) fn cdi_read_typed_rs(
     dst: *mut c_char,
     count_read: bool,
 ) -> Result<(), SiftError> {
-    if count_read {
-        CD_READS.fetch_add(1, Ordering::Relaxed);
-    }
-    let mut buf = 0i32;
-    let mut page = ptr::null_mut();
-    unsafe { sift_f2_pg_blk_read_try(d.rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page) }?;
     unsafe {
+        if count_read {
+            CD_READS.fetch_add(1, Ordering::Relaxed);
+        }
+        let (mut buf, mut page) = (0i32, ptr::null_mut());
+        (sift_f2_pg_blk_read_try(d.rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
         ptr::copy_nonoverlapping(page, dst.cast::<u8>(), 8192);
         sift_f2_pg_buf_unlock_release(buf);
-    }
-    cd_op(
-        7,
-        &mut CSiftF2PgIo {
-            a: 3,
-            p0: d.rel.cast(),
-            p1: dst.cast(),
-            b: blk,
-            c: (u32::from(tp) << 16) | (d.part_id & 0xFFFF),
-            u0: u64::from(d.part_id),
-            u1: d.snap_manifest_ver,
-            ..Default::default()
-        },
-    )?;
-    let mut sio = CSiftF2PgIo {
-        a: 4,
-        cp0: dst.cast(),
-        ..Default::default()
-    };
-    cd_op(7, &mut sio)?;
-    if !sio.b1 {
-        let mut lio = CSiftF2PgIo {
-            a: 13,
+        cd_op(
+            7,
+            &mut CSiftF2PgIo {
+                a: 3,
+                p0: d.rel.cast(),
+                p1: dst.cast(),
+                b: blk,
+                c: (u32::from(tp) << 16) | (d.part_id & 0xFFFF),
+                u0: u64::from(d.part_id),
+                u1: d.snap_manifest_ver,
+                ..Default::default()
+            },
+        )?;
+        let mut sio = CSiftF2PgIo {
+            a: 4,
             cp0: dst.cast(),
             ..Default::default()
         };
-        cd_op(7, &mut lio)?;
-        cdi_retry_recycled(d.rel.cast(), blk, lio.u1, d.snap_manifest_ver)?;
+        cd_op(7, &mut sio)?;
+        if !sio.b1 {
+            let mut lio = CSiftF2PgIo {
+                a: 13,
+                cp0: dst.cast(),
+                ..Default::default()
+            };
+            cd_op(7, &mut lio)?;
+            cdi_retry_recycled(d.rel.cast(), blk, lio.u1, d.snap_manifest_ver)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 unsafe extern "C" fn cdi_read_pg_cb(c: *mut c_void, b: u32, dst: *mut c_char) -> *const c_char {
-    let d = unsafe { &mut *c.cast::<CSiftColDeltaDiskReader>() };
-    let rel = d.rel;
     unsafe {
+        let d = &mut *c.cast::<CSiftColDeltaDiskReader>();
+        let rel = d.rel;
         crate::common::tbl_pg_void(rel, || {
             cdi_read_typed_rs(d, SIFT_PT_COL_DELTA, b, dst, true)
         });
+        ptr::null()
     }
-    ptr::null()
 }
-
 unsafe extern "C" fn cdi_read_dir_cb(c: *mut c_void, b: u32, dst: *mut c_char) -> *const c_char {
-    let d = unsafe { &mut *c.cast::<CSiftColDeltaDiskReader>() };
-    let rel = d.rel;
     unsafe {
+        let d = &mut *c.cast::<CSiftColDeltaDiskReader>();
+        let rel = d.rel;
         crate::common::tbl_pg_void(rel, || {
             cdi_read_typed_rs(d, SIFT_PT_COL_DELTA_DIR, b, dst, false)
         });
-    }
-    if !d.head_mask.is_null() {
-        let h_fl = unsafe { *dst.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>() };
-        let h_cm = unsafe { *dst.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>() };
-        unsafe {
+        if !d.head_mask.is_null() {
+            let h_fl = *dst.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
+            let h_cm = *dst.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>();
             *d.head_mask = if (h_fl & SIFT_CDDIR_CHAIN_MASK) != 0 {
                 h_cm
             } else {
                 u32::MAX
             };
+            d.head_mask = ptr::null_mut();
         }
-        d.head_mask = ptr::null_mut();
+        ptr::null()
     }
-    ptr::null()
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_disk_reader(
     d: *mut CSiftColDeltaDiskReader,
@@ -149,15 +137,12 @@ pub unsafe extern "C" fn sift_col_delta_disk_reader(
         ctx: d.cast(),
     }
 }
-
 /* ---- 4. IO / Plan / Stage (`cd_io.rs`) ---- */
-
 pub unsafe fn cdi_head_mask_read_try(
     d_p: *mut c_void,
     tv_p: *const c_void,
     o_p: *mut CHeadMaskInfo,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (d, tv, o) = (
             &mut *d_p.cast::<CSiftColDeltaDiskReader>(),
@@ -194,7 +179,6 @@ pub unsafe fn cdi_head_mask_read_try(
             };
             cd_op(7, &mut sio)?;
             o.sum_ok = sio.b1;
-
             sift_rs_decode_head_mask_page(
                 blk.as_ptr().cast(),
                 dir,
@@ -209,7 +193,6 @@ pub unsafe fn cdi_head_mask_read_try(
         Ok(())
     }
 }
-
 fn cdi_read_cap_rs(
     rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
@@ -218,43 +201,43 @@ fn cdi_read_cap_rs(
     pr: *const CSiftColDeltaPrune,
     c: *mut CSiftColDeltaChain,
 ) -> Result<bool, SiftError> {
-    let mut d = CSiftColDeltaDiskReader {
-        rel,
-        part_id: e.part_id as u32,
-        snap_manifest_ver: smv,
-        head_mask: ptr::null_mut(),
-    };
-    let r = unsafe { sift_col_delta_disk_reader(&mut d) };
-    unsafe { *c = zeroed() };
-    if tv.has_col_delta
-        && !pr.is_null()
-        && unsafe { (*pr).attnum_bloom } != 0
-        && (unsafe { sift_col_delta_head_mask(&mut d, ptr::from_ref(tv).cast()) }
-            & cd_chain_mask(unsafe { (*pr).attnum_bloom }))
-            == 0
-    {
-        return Ok(false);
-    }
-    let (mut why, mut rec) = (ptr::null(), false);
-    if !unsafe { sift_col_delta_load_chain_view(rel, e, tv, &r, pr, smv, c, &mut why, &mut rec) } {
-        return Ok(false);
-    }
-    if !why.is_null() {
-        let a: CSiftColDeltaAnchor =
-            unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
-        if rec {
-            let st = cd_anchor_stamp(&a);
-            cdi_retry_recycled(rel.cast(), a.delta_head_blkno, st, smv)?;
-        }
-        let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
-        return Err(cd_corrupt_err(
+    unsafe {
+        let mut d = CSiftColDeltaDiskReader {
             rel,
-            &format!("{ws} (partition {}).", e.part_id),
-        ));
+            part_id: e.part_id as u32,
+            snap_manifest_ver: smv,
+            head_mask: ptr::null_mut(),
+        };
+        let r = sift_col_delta_disk_reader(&mut d);
+        *c = zeroed();
+        if tv.has_col_delta
+            && !pr.is_null()
+            && (*pr).attnum_bloom != 0
+            && (sift_col_delta_head_mask(&mut d, ptr::from_ref(tv).cast())
+                & cd_chain_mask((*pr).attnum_bloom))
+                == 0
+        {
+            return Ok(false);
+        }
+        let (mut why, mut rec) = (ptr::null(), false);
+        if !(sift_col_delta_load_chain_view(rel, e, tv, &r, pr, smv, c, &mut why, &mut rec)) {
+            return Ok(false);
+        }
+        if !why.is_null() {
+            let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&tv.col_delta).cast());
+            if rec {
+                let st = cd_anchor_stamp(&a);
+                cdi_retry_recycled(rel.cast(), a.delta_head_blkno, st, smv)?;
+            }
+            let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
+            return Err(cd_corrupt_err(
+                rel,
+                &format!("{ws} (partition {}).", e.part_id),
+            ));
+        }
+        Ok(true)
     }
-    Ok(true)
 }
-
 fn cdi_load_pruned_rs(
     rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
@@ -262,7 +245,6 @@ fn cdi_load_pruned_rs(
     pr: *const CSiftColDeltaPrune,
     c: *mut CSiftColDeltaChain,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         *c = zeroed();
         if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
@@ -303,17 +285,15 @@ fn cdi_load_pruned_rs(
         cdi_read_cap_rs(rel, &now, &tv, smv, pr, c)
     }
 }
-
 struct CdiSettledOps {
     vis: *mut CSiftTblVis,
     last: u32,
     unsettled: bool,
 }
-
 unsafe extern "C" fn cdi_settled_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> bool {
-    let s = unsafe { &mut *ctx.cast::<CdiSettledOps>() };
-    let mut snap_ty = 0i32;
     unsafe {
+        let s = &mut *ctx.cast::<CdiSettledOps>();
+        let mut snap_ty = 0i32;
         sift_f2_pg_snap_info(
             (*s.vis).snap.cast(),
             &mut snap_ty,
@@ -321,18 +301,17 @@ unsafe extern "C" fn cdi_settled_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> b
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-        )
-    };
-    if snap_ty == SNAPSHOT_ANY && x != s.last && x >= 3 {
-        let fl = unsafe { sift_f2_pg_xid_flags(x) };
-        if (fl & 1) == 0 {
-            s.last = x;
-            s.unsettled |= (fl & 2) != 0;
+        );
+        if snap_ty == SNAPSHOT_ANY && x != s.last && x >= 3 {
+            let fl = sift_f2_pg_xid_flags(x);
+            if (fl & 1) == 0 {
+                s.last = x;
+                s.unsettled |= (fl & 2) != 0;
+            }
         }
+        cdi_op_vis(s.vis.cast(), x, cid)
     }
-    unsafe { cdi_op_vis(s.vis.cast(), x, cid) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cdi_read_captured_try(
     r: *mut c_void,
@@ -343,18 +322,19 @@ pub unsafe fn cdi_read_captured_try(
     c: *mut CSiftColDeltaChain,
     o: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let res = cdi_read_cap_rs(
-        r.cast(),
-        unsafe { &*e.cast::<CSiftPartitionEntry>() },
-        unsafe { &*tv.cast::<CSiftPartTailView>() },
-        smv,
-        p,
-        c,
-    )?;
-    unsafe { *o = res };
-    Ok(())
+    unsafe {
+        let res = cdi_read_cap_rs(
+            r.cast(),
+            &*e.cast::<CSiftPartitionEntry>(),
+            &*tv.cast::<CSiftPartTailView>(),
+            smv,
+            p,
+            c,
+        )?;
+        *o = res;
+        Ok(())
+    }
 }
-
 pub unsafe fn cdi_load_pruned_try(
     r: *mut c_void,
     e: *const c_void,
@@ -363,14 +343,12 @@ pub unsafe fn cdi_load_pruned_try(
     c: *mut CSiftColDeltaChain,
     o: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = cdi_load_pruned_rs(r.cast(), &*e.cast::<CSiftPartitionEntry>(), smv, p, c)?;
         *o = res;
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cdi_load_map_pruned_try(
     r: *mut c_void,
@@ -383,7 +361,6 @@ pub unsafe fn cdi_load_map_pruned_try(
     set: *mut bool,
     mo: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ch: CSiftColDeltaChain = zeroed();
         let loaded = if !tv.is_null() {
@@ -438,7 +415,6 @@ pub unsafe fn cdi_load_map_pruned_try(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cdi_part_att_bloom_try(
     r: *mut c_void,
@@ -450,7 +426,6 @@ pub unsafe fn cdi_part_att_bloom_try(
     inp: u64,
     bo: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*part_p.cast::<CSiftPartDesc>();
         let pr = CSiftColDeltaPrune {
@@ -468,7 +443,6 @@ pub unsafe fn cdi_part_att_bloom_try(
                 ..Default::default()
             };
             cd_op(7, &mut io)?;
-
             *bo = io.u0;
             sift_col_delta_part_map_free(m);
         } else {
@@ -477,7 +451,6 @@ pub unsafe fn cdi_part_att_bloom_try(
         Ok(())
     }
 }
-
 pub unsafe fn cdi_plan_try(
     rel: *mut sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
@@ -486,7 +459,6 @@ pub unsafe fn cdi_plan_try(
     nw_sl: *mut c_void,
     plan_p: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (store, loc, plan) = (
             &*store_p,
@@ -601,7 +573,6 @@ pub unsafe fn cdi_plan_try(
         if row_in_part {
             let mut cur: CSiftPartitionEntry = zeroed();
             let mut found = false;
-
             sift_r3_del_manifest_find_entry_try(
                 rel,
                 loc.entry.part_id,
@@ -655,13 +626,11 @@ pub unsafe fn cdi_plan_try(
         Ok(())
     }
 }
-
 pub unsafe fn cdi_stage_plan_try(
     rel: *mut sift_abi::HostRel,
     plan_p: *const c_void,
     cid: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let plan = &*plan_p.cast::<CSiftColDeltaPlan>();
         let store = store_open_impl(rel)?;
@@ -703,7 +672,6 @@ pub unsafe fn cdi_stage_plan_try(
                 cdf_flush_rs(rel, ts, false, false)?;
             }
         }
-
         cdf_stage_rs(
             ts,
             plan.part_id,
@@ -715,7 +683,6 @@ pub unsafe fn cdi_stage_plan_try(
         Ok(())
     }
 }
-
 pub unsafe fn cdi_fresh_entry_try(
     rel: *mut sift_abi::HostRel,
     pid: u64,
@@ -737,5 +704,4 @@ pub unsafe fn cdi_fresh_entry_try(
     }
     Ok(())
 }
-
 /* ---- 5. Writers / Protected Attrs / ChainOut / Entry / Verdict ---- */

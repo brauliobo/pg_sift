@@ -1,11 +1,16 @@
-//! Format 2 `aminsert`, settled manifest, `ambulkdelete`, `amvacuumcleanup`,
-//! and `sift_f2_track_probe_heap` (replaces `src/host_pg/f2_root_pg_write.c`).
-
+use crate::c::sift_host_free;
+use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
+use crate::f2::storage::common::{err_from_buf, pg_rs_call_out};
+use crate::f2::storage::root::pg_prims::{
+    sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_mf_read_range_try,
+};
+use crate::guard::{opt_slice, run_ffi};
+use crate::host::sift_horizon_vacuum_read_end;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
-
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -14,18 +19,6 @@ use sift_f2_part::probe_write::{
     should_probe_part, sort_and_group_probe_hits,
 };
 use sift_host::SiftError;
-
-use crate::c::sift_host_free;
-use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
-use crate::f2::storage::common::{err_from_buf, pg_rs_call_out};
-use crate::f2::storage::root::pg_prims::{
-    sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_mf_read_range_try,
-};
-use crate::guard::{opt_slice, run_ffi};
-use crate::host::sift_horizon_vacuum_read_end;
-
-use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
-
 #[derive(Copy, Clone, Default, Debug)]
 struct VacStatsAccum {
     parts_clean_skipped: u64,
@@ -36,13 +29,11 @@ struct VacStatsAccum {
     sparse_hash_probes: u64,
     slab_rows_offered: u64,
 }
-
 struct WriteGlobals {
     vac: VacStatsAccum,
     cic_scope_validating: bool,
     cic_scope_deferred_slabs: bool,
 }
-
 thread_local! {
     static WRITE_ST: RefCell<WriteGlobals> = RefCell::new(WriteGlobals {
         vac: VacStatsAccum::default(),
@@ -50,7 +41,6 @@ thread_local! {
         cic_scope_deferred_slabs: false,
     });
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CVacStatsOut {
@@ -62,7 +52,6 @@ pub struct CVacStatsOut {
     pub sparse_hash_probes: i64,
     pub slab_rows_offered: i64,
 }
-
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_f2s3_vac_stats_rs(reset: bool, out: *mut CVacStatsOut) {
     WRITE_ST.with(|c| {
@@ -83,7 +72,6 @@ pub(crate) unsafe fn sift_f2s3_vac_stats_rs(reset: bool, out: *mut CVacStatsOut)
         }
     });
 }
-
 pub(crate) fn sift_f2s3_vac_stat_bump_rs(which: c_int, delta: u64) {
     WRITE_ST.with(|c| {
         let v = &mut c.borrow_mut().vac;
@@ -99,7 +87,6 @@ pub(crate) fn sift_f2s3_vac_stat_bump_rs(which: c_int, delta: u64) {
         }
     });
 }
-
 pub(crate) fn sift_f2s3_write_should_probe_part_rs(
     has_probe: bool,
     probe_all: bool,
@@ -115,7 +102,6 @@ pub(crate) fn sift_f2s3_write_should_probe_part_rs(
         SIFT_MAX_PART_LEVEL as u8,
     )
 }
-
 pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
     skip: *const bool,
     ng: u32,
@@ -132,7 +118,6 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
     *skipped_out = skipped;
     cnt as c_int
 }
-
 pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -187,7 +172,6 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
         })
     }
 }
-
 pub(crate) fn sift_f2s3_write_set_cic_scope_rs(validating: bool, deferred_out: *mut bool) {
     WRITE_ST.with(|c| {
         let mut st = c.borrow_mut();
@@ -198,17 +182,11 @@ pub(crate) fn sift_f2s3_write_set_cic_scope_rs(validating: bool, deferred_out: *
         st.cic_scope_deferred_slabs = false;
     });
 }
-
-use crate::storage::root::dml::prims::sift_f2s3_wr_ambulkdelete_try;
-use crate::storage::root::dml::prims::sift_f2s3_wr_aminsert_try;
-use crate::storage::root::dml::prims::sift_f2s3_wr_amvacuumcleanup_try;
-use crate::storage::root::dml::prims::sift_f2s3_wr_apply_del_bulk_try;
-use crate::storage::root::dml::prims::sift_f2s3_wr_overlay_rows;
-use crate::storage::root::dml::prims::sift_f2s3_wr_part_heads_try;
-use crate::storage::root::dml::prims::sift_f2s3_wr_probe_index_parts_try;
-use crate::storage::root::dml::prims::sift_f2s3_wr_settle_entry_try;
-use crate::storage::root::dml::prims::sift_f2s3_wr_step_spent;
-
+use crate::storage::root::dml::prims::{
+    sift_f2s3_wr_ambulkdelete_try, sift_f2s3_wr_aminsert_try, sift_f2s3_wr_amvacuumcleanup_try,
+    sift_f2s3_wr_apply_del_bulk_try, sift_f2s3_wr_overlay_rows, sift_f2s3_wr_part_heads_try,
+    sift_f2s3_wr_probe_index_parts_try, sift_f2s3_wr_settle_entry_try, sift_f2s3_wr_step_spent,
+};
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_aminsert(
     index: *mut HostRel,
@@ -237,7 +215,6 @@ pub unsafe extern "C" fn sift_f2_aminsert(
         })
     }
 }
-
 unsafe fn try_settled_manifest_impl(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -342,7 +319,6 @@ unsafe fn try_settled_manifest_impl(
     *out = mr;
     Ok(true)
 }
-
 pub unsafe fn sift_f2_try_settled_manifest(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -358,7 +334,6 @@ pub unsafe fn sift_f2_try_settled_manifest(
         })
     }
 }
-
 pub unsafe fn sift_f2_settled_manifest(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -369,7 +344,6 @@ pub unsafe fn sift_f2_settled_manifest(
     }
     mr
 }
-
 pub(crate) unsafe fn track_probe_heap_try(
     rel: *mut HostRel,
     heap: *mut HostRel,
@@ -401,7 +375,6 @@ pub(crate) unsafe fn track_probe_heap_try(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_f2_ambulkdelete(
     info: *mut c_void,
     stats: *mut c_void,
@@ -414,7 +387,6 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_f2_amvacuumcleanup(
     info: *mut c_void,
     stats: *mut c_void,

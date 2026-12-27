@@ -1,35 +1,17 @@
-//! CustomScan plan builders (`sift_plan_scan`, `sift_plan_count`, `score_outputs`).
-
-use crate::planner_maintenance::host;
-use crate::planner_maintenance::planner;
-use crate::planner_maintenance::planner_costs;
+use crate::planner_maintenance::plan::ast::{
+    SIFT_MODE_RANKED, SIFT_NPRIV, SIFT_PRIV_K, SIFT_PRIV_MODE, copy_object, idx_info, list_append,
+    list_copy_head, list_len, list_nth, node_inspect,
+};
+use crate::planner_maintenance::plan::attr::filter_plan_deps;
+use crate::planner_maintenance::plan_match::{
+    cuts_from_above, param_limits, reads_score_of, rel_secured, scan_match_clause, score_exprs,
+    score_walker_collect,
+};
+use crate::planner_maintenance::{host, planner, planner_costs};
 use core::ptr;
-
 use sift_bm25::planner_rules::plan_use_limit_params;
 use sift_host::SiftError;
-
-use crate::planner_maintenance::plan::ast::SIFT_MODE_RANKED;
-use crate::planner_maintenance::plan::ast::SIFT_NPRIV;
-use crate::planner_maintenance::plan::ast::SIFT_PRIV_K;
-use crate::planner_maintenance::plan::ast::SIFT_PRIV_MODE;
-use crate::planner_maintenance::plan::ast::copy_object;
-use crate::planner_maintenance::plan::ast::idx_info;
-use crate::planner_maintenance::plan::ast::list_append;
-use crate::planner_maintenance::plan::ast::list_copy_head;
-use crate::planner_maintenance::plan::ast::list_len;
-use crate::planner_maintenance::plan::ast::list_nth;
-use crate::planner_maintenance::plan::ast::node_inspect;
-use crate::planner_maintenance::plan::attr::filter_plan_deps;
-use crate::planner_maintenance::plan_match::cuts_from_above;
-use crate::planner_maintenance::plan_match::param_limits;
-use crate::planner_maintenance::plan_match::reads_score_of;
-use crate::planner_maintenance::plan_match::rel_secured;
-use crate::planner_maintenance::plan_match::scan_match_clause;
-use crate::planner_maintenance::plan_match::score_exprs;
-use crate::planner_maintenance::plan_match::score_walker_collect;
-
 /* ---- CustomScan Plan builders (`bm25_plan_path.c` lines 660-805) ---- */
-
 pub(crate) fn score_outputs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -43,7 +25,6 @@ pub(crate) fn score_outputs(
     }
     Ok(tlist)
 }
-
 pub(crate) fn plan_scan(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -146,7 +127,6 @@ pub(crate) fn plan_scan(
     }
     Ok(cs)
 }
-
 pub(crate) fn plan_count(
     root: *mut sift_abi::HostPlannerInfo,
     best: *mut sift_abi::PgNode,

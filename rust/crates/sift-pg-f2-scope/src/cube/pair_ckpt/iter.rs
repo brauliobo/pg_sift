@@ -1,9 +1,4 @@
 use super::*;
-
-/// FFI entrypoint for `sift_pck2_lookup`.
-///
-/// # Safety
-/// `s`, `keys` (for `max`), and `n_out` must be valid.
 pub unsafe fn sift_rs_f2a_pck2_lookup(
     s: *const SiftScopeSectionC,
     member: i64,
@@ -12,20 +7,15 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pck2(4);
         *n_out = 0;
-
-        let mut h = SiftPairCkptV2HdrC::default();
-        let mut hok = false;
+        let (mut h, mut hok) = (SiftPairCkptV2HdrC::default(), false);
         let st = sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok, err);
         if !st.is_ok() || !hok || h.nblocks == 0 {
             return st;
         }
-        let mut bidx = 0u64;
-        let mut blk = SiftPairBlockV2C::default();
-        let mut found = false;
+        let (mut bidx, mut blk, mut found) = (0u64, SiftPairBlockV2C::default(), false);
         let st = sift_rs_f2a_pck2_find_block(s, &h, member, &mut bidx, &mut blk, &mut found, err);
         if !st.is_ok() || !found {
             return st;
@@ -52,8 +42,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
             }
             let nd = if singleton { 1 } else { cur.get_var() };
             if cur_mem == member {
-                let mut total = 0u64;
-                let mut k = 0i64;
+                let (mut total, mut k) = (0u64, 0i64);
                 for j in 0..nd {
                     if cur.bad {
                         break;
@@ -71,10 +60,8 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
                         total += 1;
                     }
                 }
-
                 pfree(owned);
                 *n_out = total.min(u64::from(u32::MAX)) as u32;
-
                 return SiftStatus::Ok;
             }
             if cur_mem > member {
@@ -94,9 +81,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
         SiftStatus::Ok
     }
 }
-
 /* ---- Streaming Iterators (Pck2Iter, SpmIter, RouteIter) ---- */
-
 struct Pck2IterState {
     s: *const SiftScopeSectionC,
     h: SiftPairCkptV2HdrC,
@@ -111,10 +96,8 @@ struct Pck2IterState {
     key_idx: u64,
     prev_key: i64,
 }
-
 impl Pck2IterState {
     unsafe fn fetch_block(&mut self, idx: u64, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             sift_f2a_phase_visit_pck2(5);
             crate::try_status!(pck2_read_block(self.s, &self.h, idx, &mut self.blk, err));
@@ -134,7 +117,6 @@ impl Pck2IterState {
             SiftStatus::Ok
         }
     }
-
     fn cur(&self) -> WireCurC {
         let mut c = WireCurC::from_raw(
             self.buf
@@ -146,24 +128,17 @@ impl Pck2IterState {
         c.bad = self.cur_bad;
         c
     }
-
     fn save_cur(&mut self, c: &WireCurC) {
         self.cur_off = (c.p as usize).saturating_sub(self.buf.as_ptr() as usize);
         self.cur_bad = c.bad;
     }
 }
-
-/// FFI callback for `Pck2Iter.next`.
-///
-/// # Safety
-/// `arg`, `out`, and `has_out` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
     arg: *mut c_void,
     out: *mut SiftPairRunC,
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let it = {
             sift_f2a_phase_visit_pck2(6);
@@ -190,14 +165,12 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
                 it.prev_key = k;
                 it.key_idx += 1;
                 it.keys_rem -= 1;
-
                 *out = SiftPairRunC {
                     member: it.cur_mem,
                     key: k,
                     mult,
                 };
                 *has_out = true;
-
                 return SiftStatus::Ok;
             }
             if it.mem_idx >= it.blk.nmembers {
@@ -230,26 +203,18 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
         }
     }
 }
-
-/// FFI callback for `Pck2Iter.close`.
-///
-/// # Safety
-/// `arg` must be a `Box<Pck2IterState>` pointer.
 pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_close(arg: *mut c_void) {
-    // SAFETY: records phase visit and drops boxed state.
     unsafe {
         sift_f2a_phase_visit_pck2(7);
         drop(Box::from_raw(arg.cast::<Pck2IterState>()));
     }
 }
-
 unsafe fn pck2_iter_open_opt(
     s: *const SiftScopeSectionC,
     start_member: Option<i64>,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(h) = (match pck2_begin_open(s, 8, out, err) {
             Ok(v) => v,
@@ -274,8 +239,7 @@ unsafe fn pck2_iter_open_opt(
         if let Some(start_member) = start_member
             && st_box.h.nblocks > 0
         {
-            let mut bidx = 0u64;
-            let mut found = false;
+            let (mut bidx, mut found) = (0u64, false);
             crate::try_status!(sift_rs_f2a_pck2_find_block(
                 s,
                 &st_box.h,
@@ -323,52 +287,33 @@ unsafe fn pck2_iter_open_opt(
         st
     }
 }
-
-/// FFI entrypoint for `sift_pck2_iter_open`.
-///
-/// # Safety
-/// `s` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_pck2_iter_open(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `s`, `out`, and `err` are valid.
     unsafe { pck2_iter_open_opt(s, None, out, err) }
 }
-
-/// FFI entrypoint for `sift_pck2_iter_open_from`.
-///
-/// # Safety
-/// `s` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_pck2_iter_open_from(
     s: *const SiftScopeSectionC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `s`, `out`, and `err` are valid.
     unsafe { pck2_iter_open_opt(s, Some(start_member), out, err) }
 }
-
 struct SpmIterState {
     pm: *const SiftScopePairMapC,
     m_idx: u32,
     span: SiftScopeMemberSpanC,
     pos: u64,
 }
-
-/// FFI callback for `SpmIter.next`.
-///
-/// # Safety
-/// `arg`, `out`, and `has_out` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_spm_iter_next(
     arg: *mut c_void,
     out: *mut SiftPairRunC,
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let it = {
             sift_f2a_phase_visit_pck2(9);
@@ -403,40 +348,26 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_iter_next(
             it.pos += 1;
             mult += 1;
         }
-
         *out = SiftPairRunC {
             member: it.span.id,
             key: k,
             mult,
         };
         *has_out = true;
-
         SiftStatus::Ok
     }
 }
-
-/// FFI callback for `SpmIter.close`.
-///
-/// # Safety
-/// `arg` must be a `Box<SpmIterState>` pointer.
 pub unsafe extern "C" fn sift_rs_f2a_spm_iter_close(arg: *mut c_void) {
-    // SAFETY: records phase visit and drops boxed state.
     unsafe {
         sift_f2a_phase_visit_pck2(10);
         drop(Box::from_raw(arg.cast::<SpmIterState>()));
     }
 }
-
-/// FFI entrypoint for `sift_spm_iter_open`.
-///
-/// # Safety
-/// `pm` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_spm_iter_open(
     pm: *const SiftScopePairMapC,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pck2(11);
         let st_box = Box::new(SpmIterState {
@@ -453,18 +384,12 @@ pub unsafe fn sift_rs_f2a_spm_iter_open(
         st
     }
 }
-
-/// FFI entrypoint for `sift_spm_iter_open_from`.
-///
-/// # Safety
-/// `pm` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_spm_iter_open_from(
     pm: *const SiftScopePairMapC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pck2(11);
         let mut lb = 0u32;
@@ -483,7 +408,6 @@ pub unsafe fn sift_rs_f2a_spm_iter_open_from(
         st
     }
 }
-
 pub(super) struct RouteIterState {
     pub(super) v: SiftRouteViewC,
     pub(super) m_idx: u32,

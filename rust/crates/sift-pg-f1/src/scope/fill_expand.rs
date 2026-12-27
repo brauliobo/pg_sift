@@ -1,12 +1,3 @@
-//! Format 1 scope fill row expansion (`sift_rs_scope_fill_expand`).
-
-use core::ffi::c_int;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::SiftErrBuf;
-use sift_host::SiftError;
-
 use crate::c::sift_host_limit_get;
 use crate::common::{check_host_st, regrow_huge_in};
 use crate::scope::SiftScopePairC;
@@ -14,9 +5,11 @@ use crate::scope::fill::{
     ScopeFillState, SiftScopeFillHeadC, pairs_distinct, run_answer, run_trim,
     sift_r3_scope_probe_close_run, sift_r3_scope_probe_open_run, sift_r3_scope_refuse_entries,
 };
-
-/// # Safety
-/// All pointers must be valid.
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_fill_expand(
     f: *mut SiftScopeFillHeadC,
@@ -29,14 +22,12 @@ pub unsafe fn sift_rs_scope_fill_expand(
     cap_io: *mut u32,
     out_n: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = &mut *(*f).state.cast::<ScopeFillState>();
         let m = &mut st.maps[scope as usize];
         let max_entries = sift_host_limit_get(c"scope_batch_entries".as_ptr(), 1i64 << 31) as u32;
         let mut n = 0u32;
         let mut eb = SiftErrBuf::zeroed();
-
         let mut push_pair = |r: u32, k: i64| -> Result<(), SiftError> {
             let mut cap = *cap_io;
             if n == cap {
@@ -46,20 +37,15 @@ pub unsafe fn sift_rs_scope_fill_expand(
                 cap = cap.saturating_mul(2).max(1024).min(max_entries);
                 let row_bytes = (cap as usize) * core::mem::size_of::<u32>();
                 let key_bytes = (cap as usize) * core::mem::size_of::<i64>();
-
                 *row_out = regrow_huge_in(ptr::null_mut(), (*row_out).cast(), row_bytes)?.cast();
                 *key_out = regrow_huge_in(ptr::null_mut(), (*key_out).cast(), key_bytes)?.cast();
-
                 *cap_io = cap;
             }
-
             *(*row_out).add(n as usize) = r;
             *(*key_out).add(n as usize) = k;
-
             n += 1;
             Ok(())
         };
-
         if let Some(ref pairs) = m.pairs {
             for r in 0..nrows {
                 let is_null =
@@ -77,11 +63,8 @@ pub unsafe fn sift_rs_scope_fill_expand(
             *out_n = n;
             return Ok(());
         }
-
         let hops = m.hops;
-
-        let mut run_v = ptr::null_mut();
-        let mut run_g = ptr::null_mut();
+        let (mut run_v, mut run_g) = (ptr::null_mut(), ptr::null_mut());
         let Some(pd) = m.d.as_mut() else {
             return Err(SiftError::InvalidParam {
                 msg: "scope direct probe missing".into(),
@@ -102,7 +85,6 @@ pub unsafe fn sift_rs_scope_fill_expand(
         } else {
             (None, None)
         };
-
         let res = (|| -> Result<(), SiftError> {
             let mut own: Vec<SiftScopePairC> = Vec::new();
             for r in 0..nrows {
@@ -116,7 +98,6 @@ pub unsafe fn sift_rs_scope_fill_expand(
                 if let (Some(pv), Some(pg)) = (pv_opt.as_deref_mut(), pg_opt.as_deref_mut()) {
                     run_trim(pv);
                     run_trim(pg);
-
                     own.clear();
                     let (ds, dn) = run_answer(pd, run_d, member)?;
                     for p in &pd.pool[ds..ds + dn] {
@@ -144,7 +125,6 @@ pub unsafe fn sift_rs_scope_fill_expand(
             }
             Ok(())
         })();
-
         if let (Some(pv), Some(pg)) = (pv_opt, pg_opt) {
             let _ = sift_r3_scope_probe_close_run(run_g, pg.km, &mut eb);
             let _ = sift_r3_scope_probe_close_run(run_v, pv.km, &mut eb);

@@ -1,12 +1,7 @@
-//! C-ABI FFI helpers for Format 1 core storage (`dirchain`, `freelist`).
-
+use crate::dml::common::host_alloc_in;
 use core::mem::{offset_of, size_of};
 use core::slice;
-
 use sift_f1_store::dir_substrate::wire::SIFT_BOUND_BYTES;
-
-use crate::dml::common::host_alloc_in;
-
 /// C-ABI `SiftChainRef` matching `src/core/f1/page.h` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -24,7 +19,6 @@ const _: () = assert!(offset_of!(CSiftChainRef, n) == 4);
 const _: () = assert!(offset_of!(CSiftChainRef, generation) == 8);
 const _: () = assert!(offset_of!(CSiftChainRef, lineage) == 16);
 const _: () = assert!(offset_of!(CSiftChainRef, lo) == 24);
-
 /// C-ABI `SiftDirPart` matching `src/core/f1/dirchain/dirchain.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -34,13 +28,11 @@ pub struct CSiftDirPart {
     pub n: u32,
     pub lo: [u8; SIFT_BOUND_BYTES],
 }
-
 const _: () = assert!(size_of::<CSiftDirPart>() == 56);
 const _: () = assert!(offset_of!(CSiftDirPart, lineage) == 0);
 const _: () = assert!(offset_of!(CSiftDirPart, first) == 8);
 const _: () = assert!(offset_of!(CSiftDirPart, n) == 12);
 const _: () = assert!(offset_of!(CSiftDirPart, lo) == 16);
-
 /// C-ABI `SiftFreeExtent` matching `src/core/f1/page.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -49,21 +41,12 @@ pub struct CSiftFreeExtent {
     pub nblocks: u32,
     pub safexid: u64,
 }
-
 const _: () = assert!(size_of::<CSiftFreeExtent>() == 16);
-
-/// Extracts directory partition descriptors from `leaves[0..nleaves]` into a host-allocated
-/// `CSiftDirPart` array (`sift_dirchain_parts` backend).
-///
-/// # Safety
-/// `leaves` must be readable for `nleaves` elements when `nleaves > 0`; `out_parts` must be a
-/// valid writable pointer.
 pub unsafe fn sift_rs_f1_dirchain_parts(
     leaves: *const CSiftChainRef,
     nleaves: u32,
     out_parts: *mut *mut CSiftDirPart,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_parts.is_null() {
             return 0;

@@ -1,16 +1,10 @@
-//! C-ABI FFI exports for `src/col/f2/tier/{hash.c,sigv4.c}` and the pure range
-//! planner (`sift_tier_plan_ranges` from `prefetch.h`), backed by `sift-f2-tier`.
-
+pub use crate::f2::consts::SIFT_TIER_OK;
+use crate::f2::storage::common::host_palloc;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
-
 use sift_f2_tier::TierStatus;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{PrefetchPlan, RawRange};
-
-use crate::f2::storage::common::host_palloc;
-
-pub use crate::f2::consts::SIFT_TIER_OK;
 pub const SIFT_TIER_E_ARG: i32 = 1;
 pub const SIFT_TIER_E_URI: i32 = 2;
 pub const SIFT_TIER_E_NO_CURL: i32 = 3;
@@ -18,7 +12,6 @@ pub const SIFT_TIER_E_NO_CRED: i32 = 4;
 pub const SIFT_TIER_E_IO: i32 = 5;
 pub use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND};
 pub const SIFT_TIER_E_TOO_LARGE: i32 = 9;
-
 /// C-ABI mirror of `SiftTierErr` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -26,7 +19,6 @@ pub struct SiftTierErrC {
     pub code: i32,
     pub msg: [c_char; 224],
 }
-
 impl Default for SiftTierErrC {
     fn default() -> Self {
         Self {
@@ -35,7 +27,6 @@ impl Default for SiftTierErrC {
         }
     }
 }
-
 pub(crate) fn map_tier_status(st: TierStatus) -> i32 {
     match st {
         TierStatus::Arg => SIFT_TIER_E_ARG,
@@ -49,14 +40,12 @@ pub(crate) fn map_tier_status(st: TierStatus) -> i32 {
         TierStatus::TooLarge => SIFT_TIER_E_TOO_LARGE,
     }
 }
-
 pub(crate) unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str) -> i32 {
     if !err.is_null() {
         let mut buf = [0u8; 224];
         let b = msg.as_bytes();
         let n = b.len().min(223);
         buf[..n].copy_from_slice(&b[..n]);
-        // SAFETY: `err` is valid writable storage.
         unsafe {
             (*err).code = code;
             ptr::copy_nonoverlapping(buf.as_ptr().cast::<c_char>(), (*err).msg.as_mut_ptr(), 224);
@@ -64,21 +53,15 @@ pub(crate) unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str
     }
     code
 }
-
-/// # Safety
-/// `data` must be readable for `len` bytes when `len > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_crc32c_extend(crc: u32, data: *const c_void, len: usize) -> u32 {
     if len == 0 || data.is_null() {
         return crc;
     }
-    // SAFETY: `data` is readable for `len` bytes.
     let bytes = unsafe { slice::from_raw_parts(data.cast::<u8>(), len) };
     crc32c_extend(crc, bytes)
 }
-
 /* ---- Pure range coalescer (`sift_tier_plan_ranges`) ---- */
-
 /// C-ABI mirror of `SiftTierRawRange` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -86,7 +69,6 @@ pub struct SiftTierRawRangeC {
     pub off: u64,
     pub len: u64,
 }
-
 /// C-ABI mirror of `SiftTierPlanRange` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,15 +78,11 @@ pub struct SiftTierPlanRangeC {
     pub useful_bytes: u64,
     pub gap_bytes: u64,
 }
-
-/// # Safety
-/// `input` must hold `nin` valid entries when `nin > 0`; `out` must be valid writable storage.
 pub unsafe fn sift_tier_plan_ranges(
     input: *const SiftTierRawRangeC,
     nin: i32,
     out: *mut *mut SiftTierPlanRangeC,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return 0;

@@ -1,39 +1,26 @@
-//! Identifier-span SQL expression rewriting and DDL rename tracking state replacing `src/col/names.c`.
-
+use crate::col::names::sift_flip7_quote_identifier;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use std::sync::Mutex;
-
 use sift_pg_table::host_helpers::host_strdup_bytes;
-
-use crate::col::names::sift_flip7_quote_identifier;
-
+use std::sync::Mutex;
 struct BeforeState {
     relid: u32,
     schema: Vec<u8>,
     name: Vec<u8>,
 }
-
 static BEFORE_STATE: Mutex<BeforeState> = Mutex::new(BeforeState {
     relid: 0,
     schema: Vec::new(),
     name: Vec::new(),
 });
-
 static FOLLOWING_FLAG: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
-/// Returns whether the rename-following event trigger is active.
 pub fn sift_rs_names_is_following() -> bool {
     FOLLOWING_FLAG.load(core::sync::atomic::Ordering::Acquire)
 }
-
-/// Sets the rename-following active flag.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_names_set_following(val: bool) {
     FOLLOWING_FLAG.store(val, core::sync::atomic::Ordering::Release);
 }
-
-/// Clears the pre-`SET SCHEMA` table identity snapshot.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_names_before_clear() {
     if let Ok(mut st) = BEFORE_STATE.lock() {
@@ -42,17 +29,11 @@ pub extern "C" fn sift_rs_names_before_clear() {
         st.name.clear();
     }
 }
-
-/// Records the table OID, schema, and name before `ALTER TABLE .. SET SCHEMA`.
-///
-/// # Safety
-/// `schema` and `name` must be valid NUL-terminated C strings.
 pub unsafe extern "C" fn sift_rs_names_before_set(
     relid: u32,
     schema: *const c_char,
     name: *const c_char,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if let Ok(mut st) = BEFORE_STATE.lock() {
             st.relid = relid;
@@ -68,11 +49,6 @@ pub unsafe extern "C" fn sift_rs_names_before_set(
         }
     }
 }
-
-/// Reads the stored pre-`SET SCHEMA` schema and name for `relid` into `CurrentMemoryContext`.
-///
-/// # Safety
-/// `schema_out` and `name_out` must be valid writable pointers.
 pub unsafe extern "C" fn sift_rs_names_before_get(
     relid: u32,
     schema_out: *mut *mut c_char,
@@ -84,7 +60,6 @@ pub unsafe extern "C" fn sift_rs_names_before_get(
     if st.relid == 0 || st.relid != relid {
         return false;
     }
-    // SAFETY: allocates NUL-terminated copies in `CurrentMemoryContext`.
     unsafe {
         let s = host_strdup_bytes(ptr::null_mut(), &st.schema);
         let n = host_strdup_bytes(ptr::null_mut(), &st.name);
@@ -93,12 +68,10 @@ pub unsafe extern "C" fn sift_rs_names_before_get(
     }
     true
 }
-
 #[inline]
 fn ident_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'$' || (b & 0x80) != 0
 }
-
 fn ident_end(sql: &[u8], mut p: usize) -> usize {
     if sql.get(p) == Some(&b'"') {
         p += 1;
@@ -119,14 +92,6 @@ fn ident_end(sql: &[u8], mut p: usize) -> usize {
     }
     p
 }
-
-/// Splices renamed column references at parsed byte offsets `locs[0..nlocs]` inside
-/// `sql` (`"SELECT " + expr`) replacing the trailing identifier of each reference with
-/// `quote_identifier(to)`, returning the rewritten expression after `prefix_len`.
-///
-/// # Safety
-/// `sql` and `to` must be valid NUL-terminated C strings; when `nlocs > 0`, `locs` must hold
-/// `nlocs` readable `c_int` offsets within `sql`.
 pub unsafe fn sift_rs_names_splice_expr(
     sql: *const c_char,
     prefix_len: usize,
@@ -134,7 +99,6 @@ pub unsafe fn sift_rs_names_splice_expr(
     nlocs: c_int,
     to: *const c_char,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sql.is_null() || to.is_null() {
             return ptr::null_mut();
@@ -146,7 +110,6 @@ pub unsafe fn sift_rs_names_splice_expr(
         } else {
             CStr::from_ptr(q_ptr).to_bytes()
         };
-
         let mut sorted_locs: Vec<usize> = if nlocs > 0 && !locs.is_null() {
             core::slice::from_raw_parts(locs, nlocs as usize)
                 .iter()
@@ -156,7 +119,6 @@ pub unsafe fn sift_rs_names_splice_expr(
             Vec::new()
         };
         sorted_locs.sort_unstable();
-
         let mut out = Vec::with_capacity(sql_bytes.len() + 32);
         let mut at = 0usize;
         for loc in sorted_locs {

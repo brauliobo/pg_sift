@@ -1,44 +1,27 @@
-//! Rust leaf wrappers & migrated orchestration for `preagg_filter`, `preagg_cells`,
-//! `preagg_soa`, `preagg_map`, `preagg_cost_hdr`, `unit_zones`, `card_mstats`, `proj_merge`,
-//! `scan_zones`, `scan_chunk_filter`, `preagg_elem*`, and `preagg_count`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
-use sift_abi::agg::SAGG_COUNT_STAR;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use crate::consts::ASRC_MEAS;
 use crate::preagg::cells::{
     CCellsAggInfo, CPreaggCellsView, CSiftPreaggDistRef, CSiftPreaggMeasure,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::CSiftKeyDict;
 use crate::source::totals::CAggAcc;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::SAGG_COUNT_STAR;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
-use sift_pg_f2_storage::storage::leaf::A_STAT_PHASE;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::call_b;
-use sift_pg_f2_storage::storage::leaf::pg_chunk_cx;
-use sift_pg_f2_storage::storage::leaf::pg_list_free;
-use sift_pg_f2_storage::storage::leaf::pg_list_len;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
-use sift_pg_f2_storage::storage::leaf::pg_pfree;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{
+    A_STAT_PHASE, F2AggLeafArgs, call_a, call_b, pg_chunk_cx, pg_list_free, pg_list_len,
+    pg_list_nth, pg_mcxt_alloc, pg_pfree,
+};
 use sift_pg_table::col::api::SiftColSchema;
-
-use crate::consts::ASRC_MEAS;
-
-// ---- preagg_cells ----
-
 pub(crate) unsafe fn sift_f2e_pg_cells_f64_sum_acc(hi: f64, lo: f64, n: i64, out: *mut CAggAcc) {
     let _a = unsafe { leaf::preaggregate::GroupAccOfF64Sum::new(hi, lo, n, out.cast()).query() };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_view(
     pa: *mut c_void,
     pb: *const sift_abi::HostPreaggBlock,
@@ -91,7 +74,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_view(
     o.gran_pruned_all = ag.b[0];
     o.gran_soa = ag.p[1];
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_agg_info(
     pa: *const c_void,
     pb: *const sift_abi::HostPreaggBlock,
@@ -115,7 +97,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_agg_info(
         };
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_line_acc(
     pb: *const sift_abi::HostPreaggBlock,
     j: c_int,
@@ -133,7 +114,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_line_acc(
     };
     a.flag0
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_hll_acc<R>(
     pb: *const sift_abi::HostPreaggBlock,
     gran: *const c_void,
@@ -151,7 +131,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_hll_acc<R>(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_cond_lookup(
     pb: *const sift_abi::HostPreaggBlock,
     granule: u32,
@@ -175,13 +154,11 @@ pub(crate) unsafe fn sift_f2e_pg_cells_cond_lookup(
     }
     a.flag0
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_has_bin_out(pa: *const c_void, i: c_int) -> bool {
     let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };
     let bin_out: *const *mut i64 = a2.arg8.cast();
     unsafe { !(*bin_out.add(i as usize)).is_null() }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_kb_bin_key(
     pa: *mut c_void,
     pb: *const sift_abi::HostPreaggBlock,
@@ -192,7 +169,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_kb_bin_key(
     let mut a = leaf::preaggregate::AggKeyBin::new(i, pa, pb.cast_mut().cast(), vec.cast());
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_dist_batch_read(
     gran: *const c_void,
     refs: *const *const CSiftPreaggDistRef,
@@ -208,7 +184,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_dist_batch_read(
     );
     unsafe { a.call(err) == SiftStatus::Ok }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
     pa: *mut c_void,
     need: u32,
@@ -217,7 +192,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
     acc_out: &mut *mut CAggAcc,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a0 = leaf::preaggregate::Spec {
             arg0: pa,
@@ -243,10 +217,8 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
             if nc.is_null() || na.is_null() {
                 return false;
             }
-
             pg_pfree(fold_cells.cast());
             pg_pfree(fold_acc.cast());
-
             fold_cells = nc.cast();
             fold_acc = na.cast();
             let mut st = F2AggLeafArgs::ws(0, 4).ws_arr([0, ncap]).ptrs((
@@ -266,7 +238,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
         true
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_scope_mult_scale<G>(
     _pa: *const c_void,
     pb: *const sift_abi::HostPreaggBlock,
@@ -285,7 +256,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_scope_mult_scale<G>(
     *mult_out = a.value0 as u32;
     true
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_scope_scale(
     pa: *const c_void,
     pb: *const sift_abi::HostPreaggBlock,
@@ -303,7 +273,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_scope_scale(
     };
     a.flag0
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
     pa: *const c_void,
     dims_out: *mut *const c_void,
@@ -335,7 +304,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
     }
     true
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_star_dim_info(
     pa: *const c_void,
     pb: *const sift_abi::HostPreaggBlock,
@@ -356,7 +324,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_dim_info(
         }
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_cells_star_expand_all(
     dim: *const c_void,
     n: u16,
@@ -379,9 +346,6 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_expand_all(
         .query()
     };
 }
-
-// ---- preagg_map (migrated loops from f2_agg_pg_f2e_tot.c) ----
-
 pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
     spec_p: *const c_void,
     agg_leaf: *const c_int,
@@ -389,7 +353,6 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
     pb_p: *mut c_void,
     parent_out: &mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = &*spec_p.cast::<CSiftAggSpec>();
         let oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query();
@@ -442,7 +405,6 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
         true
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_pb_set_map_dim(pb: *mut c_void, dim: c_int) {
     let _a = unsafe {
         F2AggLeafArgs::default()
@@ -451,7 +413,6 @@ pub(crate) unsafe fn sift_f2e_pg_pb_set_map_dim(pb: *mut c_void, dim: c_int) {
             .qb(106)
     };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_pb_map_fold_view(
     pb_p: *const sift_abi::HostPreaggBlock,
     spec_p: *const c_void,
@@ -476,7 +437,6 @@ pub(crate) unsafe fn sift_f2e_pg_pb_map_fold_view(
         *naggs_out = (*spec_p.cast::<CSiftAggSpec>()).naggs;
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
     spec_p: *const c_void,
@@ -526,7 +486,6 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
     }
     matched
 }
-
 pub(crate) unsafe fn sift_f2e_pg_preagg_merge_cells<G>(
     pa: *mut c_void,
     pb: *const sift_abi::HostPreaggBlock,

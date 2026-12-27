@@ -1,5 +1,3 @@
-//! Upward-free core runtime, root utilities, CRT leaves, SHM leaves and SIMD kernel tables.
-
 pub mod common;
 #[cfg(feature = "host-pg")]
 pub mod crt;

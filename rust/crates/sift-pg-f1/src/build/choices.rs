@@ -1,16 +1,7 @@
-//! Format 1 build choices, scope reports & help entrypoints
-//! (`src/col/f1/build/{choices,scope}.c` cutover).
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::HostRel;
-
 use crate::abi::bm::{SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SEEKORD};
-
 use crate::build::pg::spill::sift_r3_ch_scope_report;
-
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::HostRel;
 pub unsafe extern "C" fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
     if minor >= i32::from(SIFT_COL_FORMAT_SCOPE) {
         c"5.0".as_ptr()
@@ -22,9 +13,6 @@ pub unsafe extern "C" fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
         c"3.7".as_ptr()
     }
 }
-
-/// # Safety
-/// `heap`, `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_choices_say(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -33,25 +21,16 @@ pub unsafe fn sift_rs_col_choices_say(
 ) -> Result<(), sift_host::SiftError> {
     crate::build::choices_driver::choices_say_impl(heap, index, kinds, build)
 }
-
-/// # Safety
-/// `fcinfo` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_index_choices(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), sift_host::SiftError> {
     crate::build::choices_driver::index_choices_impl(fcinfo)
 }
-
-/// # Safety
-/// `fcinfo` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_help(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), sift_host::SiftError> {
     crate::build::choices_driver::help_impl(fcinfo)
 }
-
-/// # Safety
-/// `what` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_scope_refuse(
     what: *const c_char,
     limit: f64,
@@ -66,9 +45,6 @@ pub unsafe fn sift_rs_scope_refuse(
         .unwrap_or("");
     crate::build::spill_orch::scope_refuse(ws, limit, entries, rows, estimated, before, added)
 }
-
-/// # Safety
-/// `index`, `r` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_scope_report(
     index: *mut HostRel,
     r: *const c_void,
@@ -78,6 +54,5 @@ pub unsafe fn sift_rs_scope_report(
     before: u64,
     added: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: checks multiplicity limit and emits scope build NOTICE.
     unsafe { sift_r3_ch_scope_report(index, r, s, rows, entries, before, added) }
 }

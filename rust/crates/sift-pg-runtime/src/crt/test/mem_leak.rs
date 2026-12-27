@@ -1,18 +1,3 @@
-//! Leak and memtrack SQL tests and runtime telemetry hooks (`#[cfg(feature = "testing")]`),
-//! replacing `src/host_pg/core_test_mem_pg.c`.
-
-use crate::crt::test::TestMaintenance;
-use crate::crt::test::TestMemory;
-use crate::crt::test::TestRelation;
-use crate::crt::test::TestRoot;
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
-use sift_col_am::memtrack_telemetry::{assert_limit_bytes, classify_leak_kind};
-
 use crate::abi::consts::ERRCODE_INTERNAL_ERROR;
 use crate::crt::host::memory_transactions::sift_r3_host_hash_mem_limit;
 use crate::crt::host::shm_budget::sift_shm_mem_admitted;
@@ -23,30 +8,25 @@ use crate::crt::memtrack_telemetry::{
     sift_rs_memt_mark_count, sift_rs_memt_mark_get, sift_rs_memt_note, sift_rs_memt_reset,
 };
 use crate::crt::pg_rs_call;
-use crate::crt::test::CtResult;
-use crate::crt::test::ct_err;
-use crate::crt::test::fc_bool;
-use crate::crt::test::fc_i32;
-use crate::crt::test::fc_oid;
-use crate::crt::test::fc_text;
-use crate::crt::test::res_row;
-use crate::crt::test::sift_core_test_guc_var;
-use crate::crt::test::srf_init;
-use crate::crt::test::srf_per_query_mcxt;
-use crate::crt::test::srf_put;
-use crate::crt::test::text_datum;
+use crate::crt::test::{
+    CtResult, ct_err, fc_bool, fc_i32, fc_oid, fc_text, res_row, sift_core_test_guc_var, srf_init,
+    srf_per_query_mcxt, srf_put, text_datum,
+};
+use crate::crt::test::{TestMaintenance, TestMemory, TestRelation, TestRoot};
 use crate::f1::store::host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
-
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
+use sift_col_am::memtrack_telemetry::{assert_limit_bytes, classify_leak_kind};
+use sift_pg_base::pg_leaf;
 const SIFT_TEST_PHASE_AGG_INPUT: i64 = 111;
 const SIFT_TEST_PHASE_AGG_HANDOFF: i64 = 112;
 const SIFT_TEST_PHASE_MEM_SLOTS: i64 = 113;
 const SIFT_PAR_BUDGET_MIN_SLICE: u64 = 64 * 1024;
-
 static EXIT_HOOK_REG: AtomicBool = AtomicBool::new(false);
-
 use crate::crt::memtrack::CMemTracker;
 const _: () = assert!(core::mem::size_of::<CMemTracker>() == 112);
-
 #[repr(C)]
 #[derive(Default)]
 struct CRssReport {
@@ -57,12 +37,10 @@ struct CRssReport {
     trimmed: bool,
     _pad: [u8; 7],
 }
-
 fn tracker_args(op: u32) -> TestMemory {
     let a = pg_leaf!(TestMemory; n1: op, n0: 6);
     a
 }
-
 fn mcxt_info(
     cx: *mut HostMemCtx,
     recursive: bool,
@@ -79,7 +57,6 @@ fn mcxt_info(
     };
     Ok((a.p1, a.p2, name, a.b0, a.u0, a.p4))
 }
-
 fn report_contexts_rs(parent: *mut c_void, parent_name: &str, err: *mut SiftErrBuf) {
     let Ok((mut cx, _, _, _, _, _)) = mcxt_info(parent.cast(), false, err) else {
         return;
@@ -100,7 +77,6 @@ fn report_contexts_rs(parent: *mut c_void, parent_name: &str, err: *mut SiftErrB
         cx = next;
     }
 }
-
 pub(crate) fn leaked_contexts_exit_cb() {
     let mut eb = SiftErrBuf::zeroed();
     if let Ok((_, _, name, _, _, _)) = mcxt_info(ptr::null_mut(), false, &mut eb) {
@@ -109,7 +85,6 @@ pub(crate) fn leaked_contexts_exit_cb() {
         }
     }
 }
-
 pub(crate) fn log_marks_exit_cb() {
     let mut eb = SiftErrBuf::zeroed();
     let n = sift_rs_memt_mark_count();
@@ -138,14 +113,12 @@ pub(crate) fn log_marks_exit_cb() {
         }
     }
 }
-
 fn ensure_exit_hook(err: *mut SiftErrBuf) {
     if !EXIT_HOOK_REG.swap(true, Ordering::Relaxed) {
         let mut a = pg_leaf!(TestMemory; n1: 1, n0: 0);
         let _ = crate::crt::test::checked(unsafe { a.call(err) });
     }
 }
-
 fn walk_kinds_rs(cx: *mut c_void, k: *mut c_void, err: *mut SiftErrBuf) {
     let Ok((mut child, _, name, _, alloc_self, _)) = mcxt_info(cx.cast(), false, err) else {
         return;
@@ -160,17 +133,14 @@ fn walk_kinds_rs(cx: *mut c_void, k: *mut c_void, err: *mut SiftErrBuf) {
         child = next;
     }
 }
-
 fn phase_gate_val() -> i32 {
     unsafe { *sift_core_test_guc_var(84).cast::<i32>() }
 }
-
 fn my_pid(err: *mut SiftErrBuf) -> i32 {
     let mut a = pg_leaf!(TestMaintenance; n0: 6);
     let _ = crate::crt::test::checked(unsafe { a.call(err) });
     a.n2 as i32
 }
-
 fn serial_tracker(t: &CMemTracker, err: *mut SiftErrBuf) -> bool {
     if phase_gate_val() == 0 || t.name.is_null() || t.root_cx.is_null() {
         return false;
@@ -181,7 +151,6 @@ fn serial_tracker(t: &CMemTracker, err: *mut SiftErrBuf) -> bool {
     }
     mcxt_info(t.root_cx, false, err).is_ok_and(|(_, _, n, _, _, _)| n == "sift agg groups")
 }
-
 pub(crate) fn serial_release_cb(arg: *mut c_void) {
     let mut eb = SiftErrBuf::zeroed();
     let bytes = mcxt_info(arg.cast(), true, &mut eb).map_or(0, |x| x.4);
@@ -192,7 +161,6 @@ pub(crate) fn serial_release_cb(arg: *mut c_void) {
     );
     let _ = raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None, &mut eb);
 }
-
 fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> CtResult<()> {
     let parent_name = if t.parent.is_null() {
         "none".to_owned()
@@ -221,7 +189,6 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> Ct
     };
     crate::crt::test::checked(unsafe { wa.call(err) })
 }
-
 fn note_tree_rs(
     name: *const c_char,
     root_cx: *mut HostMemCtx,
@@ -254,13 +221,11 @@ fn note_tree_rs(
         sift_rs_memt_kinds_drop(k);
     }
 }
-
 pub unsafe fn sift_leak_test_init() {
     let mut eb = SiftErrBuf::zeroed();
     let mut a = pg_leaf!(TestMemory; n1: 0, n0: 0);
     let _ = crate::crt::test::checked(unsafe { a.call(&mut eb) });
 }
-
 pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     unsafe {
@@ -286,13 +251,11 @@ pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
         });
     }
 }
-
 pub unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     let mut eb = SiftErrBuf::zeroed();
     note_tree_rs(t.name, t.root_cx, used, t.budget, false, &mut eb);
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
     let check_on = unsafe { *sift_core_test_guc_var(49).cast::<bool>() };
@@ -337,7 +300,6 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_assert_within(t_ptr: *mut HostMemTracker) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
@@ -353,7 +315,6 @@ pub unsafe extern "C" fn sift_mem_assert_within(t_ptr: *mut HostMemTracker) {
         sift_mem_assert_sample(t_ptr);
     }
 }
-
 unsafe extern "C" fn emit_trace_cb(
     fc: *mut c_void,
     scope: *const c_char,
@@ -374,7 +335,6 @@ unsafe extern "C" fn emit_trace_cb(
         .err()
         .unwrap_or(SiftStatus::Ok)
 }
-
 unsafe extern "C" fn emit_kind_cb(
     fc: *mut c_void,
     scope: *const c_char,
@@ -395,7 +355,6 @@ unsafe extern "C" fn emit_kind_cb(
         .err()
         .unwrap_or(SiftStatus::Ok)
 }
-
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         49 => {
@@ -541,7 +500,6 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         _ => Err(ct_err("unknown mem_leak test id", err)),
     }
 }
-
 fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     const CLASS_NAMES: [&CStr; 3] = [c"work", c"hash", c"maint"];
     const BUDGETS: [u64; 3] = [131_072, 262_144, 1_048_576];

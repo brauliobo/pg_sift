@@ -1,28 +1,19 @@
-//! Live C-ABI cutover for `src/col/f2/compact/dict.c`.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
-use core::{ptr, slice};
-use sift_pg_base::pg::frame::pg_result_out;
-use std::collections::BinaryHeap;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::common::{err_from_buf, oom_err};
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_int, c_void};
+use core::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_result_out;
+use std::collections::BinaryHeap;
 const PART_DICT_SIZE: usize = 40;
 use crate::f2::storage::abi::consts::COL_IN_SIZE;
-
-/// Global switch matching `bool sift_compact_dict_remap = true;`.
 #[unsafe(no_mangle)]
 pub static sift_compact_dict_remap: AtomicBool = AtomicBool::new(true);
-
 pub use crate::f2::storage::abi::base::CPartDict;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCodeMap {
@@ -30,7 +21,6 @@ pub struct CCodeMap {
     pub n: u32,
     pub _pad: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CDictMerge {
@@ -40,31 +30,25 @@ pub struct CDictMerge {
     pub dict: *mut CPartDict,
     pub map: *mut CCodeMap,
 }
-
 pub use crate::f2::storage::abi::base::CDictEnc;
-
 const _: () = assert!(core::mem::size_of::<CPartDict>() == PART_DICT_SIZE);
 const _: () = assert!(core::mem::size_of::<CCodeMap>() == 16);
 const _: () = assert!(core::mem::size_of::<CDictMerge>() == 32);
 const _: () = assert!(core::mem::size_of::<CDictEnc>() == 40);
-
 use crate::f2::storage::build::compact_hooks::sift_f2d_compact_open_input_try;
 use crate::f2::storage::build::delta_hooks::{
     sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values,
 };
 use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
-
 struct OwnedDict {
     off: Vec<u32>,
     bytes: Vec<u8>,
 }
-
 impl OwnedDict {
     #[inline]
     fn n(&self) -> usize {
         self.off.len().saturating_sub(1)
     }
-
     #[inline]
     fn entry(&self, idx: usize) -> &[u8] {
         let lo = self.off[idx] as usize;
@@ -72,13 +56,11 @@ impl OwnedDict {
         &self.bytes[lo..hi]
     }
 }
-
 struct HeapItem<'a> {
     part: usize,
     idx: usize,
     bytes: &'a [u8],
 }
-
 impl Eq for HeapItem<'_> {}
 impl PartialEq for HeapItem<'_> {
     fn eq(&self, other: &Self) -> bool {
@@ -87,7 +69,6 @@ impl PartialEq for HeapItem<'_> {
 }
 impl Ord for HeapItem<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
-        // Min-heap via Reverse order: smaller bytes first, tie-break smaller part index.
         other
             .bytes
             .cmp(self.bytes)
@@ -99,16 +80,13 @@ impl PartialOrd for HeapItem<'_> {
         Some(self.cmp(other))
     }
 }
-
 fn merge_column(
     m: &mut CDictMerge,
     c: usize,
     inputs: &[OwnedDict],
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let nparts = m.nparts as usize;
-        let ncols = m.ncols as usize;
+        let (nparts, ncols) = (m.nparts as usize, m.ncols as usize);
         let mut maps: Vec<*mut u32> = Vec::with_capacity(nparts);
         let mut heap: BinaryHeap<HeapItem<'_>> = BinaryHeap::with_capacity(nparts);
         for (k, d) in inputs.iter().enumerate() {
@@ -117,13 +95,11 @@ fn merge_column(
             if to.is_null() {
                 return Err(oom_err());
             }
-
             *m.map.add(k * ncols + c) = CCodeMap {
                 to,
                 n: dn as u32,
                 _pad: 0,
             };
-
             maps.push(to);
             if dn > 0 {
                 heap.push(HeapItem {
@@ -136,7 +112,7 @@ fn merge_column(
         let mut out_off: Vec<u32> = Vec::with_capacity(16);
         let mut out_bytes: Vec<u8> = Vec::new();
         out_off.push(0);
-        let mut out_n: u32 = 0;
+        let mut out_n = 0u32;
         while let Some(top) = heap.pop() {
             let mut ieb = SiftErrBuf::zeroed();
             let ist = sift_host_check_interrupts(&mut ieb);
@@ -146,7 +122,6 @@ fn merge_column(
             let target = top.bytes;
             out_bytes.extend_from_slice(target);
             out_off.push(out_bytes.len() as u32);
-            // Assign `out_n` to `top` and every equal entry at the heap root.
             *maps[top.part].add(top.idx) = out_n;
             if top.idx + 1 < inputs[top.part].n() {
                 heap.push(HeapItem {
@@ -178,7 +153,6 @@ fn merge_column(
         if p_off.is_null() || p_bytes.is_null() {
             return Err(oom_err());
         }
-
         sift_pg_base::guard::write_slice(p_off, out_off.as_ref());
         if !out_bytes.is_empty() {
             ptr::copy_nonoverlapping(
@@ -192,16 +166,10 @@ fn merge_column(
         od.n = out_n;
         od.off = p_off;
         od.bytes = p_bytes;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_dict_merge_plan_from`.
 #[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dict_merge_plan_from`.
 pub unsafe fn sift_dict_merge_plan_from(
     p_0: *mut HostRel,
     p_1: u32,
@@ -213,14 +181,12 @@ pub unsafe fn sift_dict_merge_plan_from(
     p_7: *const *const c_void,
     p_8: usize,
 ) -> *mut CDictMerge {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_dict_merge_plan_from(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_dict_merge_plan_from(
     rel: *mut HostRel,
     part_id: u32,
@@ -233,15 +199,12 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
     max_bytes: usize,
     out_ptr: *mut *mut CDictMerge,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = &*spec.cast::<CSiftPartSpec>();
-        let ncols = sp.ncols as usize;
-        let spec_kinds = sp.kinds;
+        let (ncols, spec_kinds) = (sp.ncols as usize, sp.kinds);
         let nsort = sp.nsort.max(0) as usize;
         let sort_cols = sp.sort_cols;
         let np = nparts.max(0) as usize;
-
         let m = pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictMerge>(), true)
             .cast::<CDictMerge>();
         let kinds = pg_alloc(ptr::null_mut(), ncols.max(1) * 4, false).cast::<i32>();
@@ -265,7 +228,6 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
         mr.kinds = kinds;
         mr.dict = dict;
         mr.map = map;
-
         let remap_on = sift_compact_dict_remap.load(AtomicOrdering::Relaxed);
         let mut merged = vec![false; ncols];
         let mut any = false;
@@ -277,7 +239,6 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
             *slot = remap_on && !keep && !is_sort && is_str && np > 0;
             any |= *slot;
         }
-
         if any {
             let mut per_col: Vec<Vec<OwnedDict>> = (0..ncols).map(|_| Vec::new()).collect();
             let mut sizes = vec![0usize; ncols];
@@ -384,36 +345,29 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
         Ok(())
     }
 }
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_dict_merge_spec`.
 pub unsafe fn sift_dict_merge_spec(
     m: *const CDictMerge,
     spec: *const CSiftPartSpec,
 ) -> CSiftPartSpec {
-    let mut out: CSiftPartSpec = unsafe { core::mem::zeroed() };
-    unsafe { sift_rs_dict_merge_spec(m, spec.cast(), (&raw mut out).cast()) };
-    out
+    unsafe {
+        let mut out: CSiftPartSpec = core::mem::zeroed();
+        sift_rs_dict_merge_spec(m, spec.cast(), (&raw mut out).cast());
+        out
+    }
 }
-
 pub unsafe fn sift_rs_dict_merge_spec(m: *const CDictMerge, spec: *const u8, out: *mut u8) {
-    // SAFETY: copies 176-byte `SiftPartSpec` and replaces `kinds` at offset 8.
     unsafe {
         ptr::copy_nonoverlapping(spec, out, 176);
         let kinds = (*m).kinds.cast_const();
         ptr::write_unaligned(out.add(8).cast::<*const i32>(), kinds);
     }
 }
-
-/// # Safety
-/// `m`, `rb`, `cols`, and `res` are valid pointers.
 pub unsafe fn sift_dict_merge_finish(
     m: *const CDictMerge,
     rb: *const c_void,
     cols: *mut u8,
     res: *mut u8,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mr, rbr) = (&*m, &*rb.cast::<CSiftRowBuf>());
         let rb_i = rbr.i.cast::<*const i64>();
@@ -429,7 +383,7 @@ pub unsafe fn sift_dict_merge_finish(
             let nvals = sift_f2d_rowbuf_values(rb, c as c_int) as usize;
             let (code, isnull) = (*rb_i.add(c), *rb_null.add(c));
             let mut used = vec![false; dn];
-            let mut nn: u32 = 0;
+            let mut nn = 0u32;
             for i in 0..nvals {
                 if !*isnull.add(i) {
                     used[(*code.add(i)) as usize] = true;
@@ -437,7 +391,7 @@ pub unsafe fn sift_dict_merge_finish(
                 }
             }
             let mut rank = vec![0u32; dn];
-            let mut nd: u32 = 0;
+            let mut nd = 0u32;
             for u in 0..dn {
                 if used[u] {
                     rank[u] = nd;
@@ -445,10 +399,8 @@ pub unsafe fn sift_dict_merge_finish(
                 }
             }
             let col = cols.add(c * COL_IN_SIZE);
-
             ptr::write_unaligned(col.cast::<i32>(), SIFT_CELL_STR as i32);
             ptr::write_unaligned(col.add(8).cast::<*const i64>(), ptr::null());
-
             if nd > 0 && nd <= sift_f2d_part_dict_max(nn) {
                 let pd = pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictEnc>(), true)
                     .cast::<CDictEnc>();
@@ -468,10 +420,8 @@ pub unsafe fn sift_dict_merge_finish(
                 for (u, &is_u) in used.iter().enumerate() {
                     if is_u {
                         let (o0, o1) = (*d.off.add(u), *d.off.add(u + 1));
-
                         *pp.add(k) = d.bytes.add(o0 as usize);
                         *plen.add(k) = o1 - o0;
-
                         k += 1;
                     }
                 }
@@ -480,7 +430,6 @@ pub unsafe fn sift_dict_merge_finish(
                         *dcode.add(i) = rank[*code.add(i) as usize];
                     }
                 }
-
                 ptr::write_unaligned(col.add(88).cast::<*const u32>(), dcode);
                 ptr::write_unaligned(col.add(96).cast::<*const CDictEnc>(), pd);
                 let dc = ptr::read_unaligned(res.add(88).cast::<u64>());
@@ -499,12 +448,10 @@ pub unsafe fn sift_dict_merge_finish(
                     if !*isnull.add(i) {
                         let idx = (*code.add(i)) as usize;
                         let (o0, o1) = (*d.off.add(idx), *d.off.add(idx + 1));
-
                         *sp.add(i) = d.bytes.add(o0 as usize);
                         *slen.add(i) = o1 - o0;
                     }
                 }
-
                 ptr::write_unaligned(col.add(24).cast::<*const *const c_char>(), sp);
                 ptr::write_unaligned(col.add(32).cast::<*const u32>(), slen);
             }

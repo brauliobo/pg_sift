@@ -1,58 +1,38 @@
-//! BM25 maintenance ops, read-triggered open-wbuf promotion, background worker
-//! orchestration, step failure recording, and parallel/serial range merges
-//! (migrated from `src/host_pg/bm25_maint.c`).
-
-use super::hook_dispatch;
-use super::host;
 use super::pg_syms::pg_try;
-use super::sql_workers;
-use crate::bm25::sift_store_new_gen;
-use crate::planner_maintenance::maintenance;
-use crate::runs::entry::sift_runs_write;
-use crate::runs::segs_api::sift_run_from_segment;
-use crate::runs::segs_api::sift_seg_read_plan_admit;
-use crate::runs::segs_api::sift_segs_write;
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use maintenance::merge_budget_for_cb;
-
-use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_bm25::build_plan::merge_range_bytes;
-
-use sift_host::SiftError;
-
 use super::seg_sql::open_seg_rs;
 use super::step::{claim, merge_next, promote_next, unclaim};
 use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
+use super::{hook_dispatch, host, sql_workers};
 use crate::SiftSegEntry;
-use crate::dispatch::io::pg_bulkdelete_stats_add;
-use crate::dispatch::io::pg_dir_segs;
-use crate::dispatch::io::seg_maint_budget;
-use crate::dispatch::pg_mcxt_create;
-use crate::dispatch::pg_mcxt_current;
-use crate::dispatch::pg_mcxt_delete;
-use crate::dispatch::pg_mcxt_switch;
+use crate::bm25::sift_store_new_gen;
+pub(crate) use crate::consts::SIFT_STEP_IDLE;
+use crate::dispatch::io::{pg_bulkdelete_stats_add, pg_dir_segs, seg_maint_budget};
+use crate::dispatch::{pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch};
 use crate::guard::opt_slice;
 use crate::liveness::{sift_rs_r3_seg_bulkdelete, sift_rs_r3_seg_refresh_dead};
 use crate::livestream::sift_rs_r3_seg_live_stats;
+use crate::planner_maintenance::maintenance;
+use crate::runs::entry::sift_runs_write;
+use crate::runs::segs_api::{sift_run_from_segment, sift_seg_read_plan_admit, sift_segs_write};
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment};
 use crate::segment::sift_seg_close;
-
-pub(crate) use crate::consts::SIFT_STEP_IDLE;
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use maintenance::merge_budget_for_cb;
 pub use sift_abi::engine::SIFT_STEP_FAILED;
+use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_bm25::build_plan::merge_range_bytes;
+use sift_host::SiftError;
 pub(crate) use sift_pg_base::abi::consts::SIFT_STEP_DONE;
 pub(crate) const SIFT_STEP_BUSY: i32 = 3;
-
-pub(crate) use sift_abi::engine::SIFT_GOAL_BACKGROUND;
-pub(crate) use sift_abi::engine::SIFT_GOAL_VACUUM;
-#[allow(unused_imports)]
-pub(crate) use sift_pg_base::abi::consts::SIFT_GOAL_ANY;
-
 use crate::consts::{
     MAX_MERGE_FANIN, MAX_RANGES, RANGES_PER_PARTICIPANT, SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN,
 };
+pub(crate) use sift_abi::engine::{SIFT_GOAL_BACKGROUND, SIFT_GOAL_VACUUM};
+#[allow(unused_imports)]
+pub(crate) use sift_pg_base::abi::consts::SIFT_GOAL_ANY;
 pub const SIFT_JOB_PROMOTE: i32 = 1;
 const SIFT_WK_BM25_MAINT: i32 = 0;
 use sift_pg_base::abi::engine::SIFT_WK_BM25_READ_PROMOTE;
@@ -60,11 +40,9 @@ const WBUF_WALK_PRICE: f64 = 250.0;
 const WBUF_PROMOTE_PRICE: f64 = 55000.0;
 const WBUF_PROMOTE_HALF: f64 = 0.5;
 const WBUF_READ_MIN_DOCS: u64 = 2000;
-
 thread_local! {
     static WBUF_LOOKED: RefCell<([(u32, i64); 8], usize)> = const { RefCell::new(([(0, 0); 8], 0)) };
 }
-
 pub(super) fn with_temp_segment<T>(
     parent: *mut sift_abi::HostMemCtx,
     name: &core::ffi::CStr,
@@ -72,17 +50,18 @@ pub(super) fn with_temp_segment<T>(
     entry: &SiftSegEntry,
     f: impl FnOnce(*mut CSiftSegment) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let mut cx = ptr::null_mut();
-    host_status!(pg_mcxt_create, parent, name.as_ptr(), false, &raw mut cx)?;
-    let result = open_seg_rs(index, entry, cx, true).and_then(|seg| {
-        let result = f(seg);
-        unsafe { sift_seg_close(seg) };
+    unsafe {
+        let mut cx = ptr::null_mut();
+        host_status!(pg_mcxt_create, parent, name.as_ptr(), false, &raw mut cx)?;
+        let result = open_seg_rs(index, entry, cx, true).and_then(|seg| {
+            let result = f(seg);
+            sift_seg_close(seg);
+            result
+        });
+        pg_mcxt_delete(cx);
         result
-    });
-    unsafe { pg_mcxt_delete(cx) };
-    result
+    }
 }
-
 fn with_seg_cx(
     name: &core::ffi::CStr,
     index: *mut sift_abi::HostRel,
@@ -105,7 +84,6 @@ fn with_seg_cx(
     }
     res
 }
-
 pub(crate) fn bulkdelete_immutable(
     index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
@@ -113,24 +91,26 @@ pub(crate) fn bulkdelete_immutable(
     cb_state: *mut c_void,
     stats: *mut c_void,
 ) -> Result<(), SiftError> {
-    with_seg_cx(c"sift bulkdelete segment", index, entry, |seg| {
-        let mut rem = 0i64;
-        let mut kept = 0i64;
-        let cb_fn: unsafe extern "C" fn(*mut sift_abi::ffi::CItemPointerData, *mut c_void) -> bool =
-            unsafe { ptr::read((&raw const cb).cast()) };
-        host_status!(
-            sift_rs_r3_seg_bulkdelete,
-            seg,
-            cb_fn,
-            cb_state,
-            &raw mut rem,
-            &raw mut kept
-        )?;
-        unsafe { pg_bulkdelete_stats_add(stats, kept, rem) };
-        Ok(())
-    })
+    unsafe {
+        with_seg_cx(c"sift bulkdelete segment", index, entry, |seg| {
+            let (mut rem, mut kept) = (0i64, 0i64);
+            let cb_fn: unsafe extern "C" fn(
+                *mut sift_abi::ffi::CItemPointerData,
+                *mut c_void,
+            ) -> bool = ptr::read((&raw const cb).cast());
+            host_status!(
+                sift_rs_r3_seg_bulkdelete,
+                seg,
+                cb_fn,
+                cb_state,
+                &raw mut rem,
+                &raw mut kept
+            )?;
+            pg_bulkdelete_stats_add(stats, kept, rem);
+            Ok(())
+        })
+    }
 }
-
 fn dir_read_entries(
     index: *mut sift_abi::HostRel,
 ) -> Result<(*mut c_void, Vec<SiftSegEntry>, f32, f32), SiftError> {
@@ -141,12 +121,10 @@ fn dir_read_entries(
     let segs = unsafe { opt_slice(segs_ptr, n.max(0) as usize) }.to_vec();
     Ok((snap.cast(), segs, r.k1 as f32, r.b as f32))
 }
-
 fn dir_free(snap: *mut c_void) -> Result<(), SiftError> {
     maintenance::free_dir(snap.cast())?;
     Ok(())
 }
-
 fn dirty_segment(index: *mut sift_abi::HostRel, seg_gen: u64) -> Result<bool, SiftError> {
     let (snap, segs, _, _) = dir_read_entries(index)?;
     let dirty = segs.iter().any(|s| {
@@ -155,7 +133,6 @@ fn dirty_segment(index: *mut sift_abi::HostRel, seg_gen: u64) -> Result<bool, Si
     dir_free(snap)?;
     Ok(dirty)
 }
-
 pub(crate) fn refresh_dead_tables(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let (snap, segs, k1, b) = dir_read_entries(index)?;
     let rf = CSiftScoreRef {
@@ -185,7 +162,6 @@ pub(crate) fn refresh_dead_tables(index: *mut sift_abi::HostRel) -> Result<(), S
     let _ = dir_free(snap);
     res
 }
-
 pub(crate) fn open_buffer_due(
     index: *mut sift_abi::HostRel,
     reads_paid: bool,
@@ -215,7 +191,6 @@ pub(crate) fn open_buffer_due(
     let _ = dir_free(snap);
     res
 }
-
 pub(crate) fn maint_wbuf_walked(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
@@ -254,7 +229,6 @@ pub(crate) fn maint_wbuf_walked(
     }
     Ok(())
 }
-
 pub(crate) fn worker_step(
     indexoid: u32,
     start: i64,
@@ -301,7 +275,6 @@ pub(crate) fn worker_step(
     maintenance::finish_step(index, mt, old, cx)?;
     Ok(r)
 }
-
 pub(crate) fn worker_main(main_arg: u64, promote: bool) -> Result<(), SiftError> {
     let conn = host::worker_connect(
         main_arg,
@@ -326,7 +299,6 @@ pub(crate) fn worker_main(main_arg: u64, promote: bool) -> Result<(), SiftError>
     maintenance::worker_stay(u64::from(indexoid), start, promote)?;
     Ok(())
 }
-
 pub(crate) fn record_meta_failure(
     index: *mut sift_abi::HostRel,
     err_data: *mut sift_abi::PgErrorData,
@@ -334,7 +306,6 @@ pub(crate) fn record_meta_failure(
     super::pg_syms::pg_try(|| host::record_failure(index, err_data))?;
     Ok(())
 }
-
 pub(crate) fn maint_worker_failed_after_abort(
     kind: *const c_void,
     indexoid: u32,
@@ -353,7 +324,6 @@ pub(crate) fn maint_worker_failed_after_abort(
     maintenance::free_error(err_data)?;
     Ok(())
 }
-
 pub(crate) fn run_step(
     index: *mut sift_abi::HostRel,
     propagate: bool,
@@ -379,9 +349,7 @@ pub(crate) fn run_step(
     maintenance::free_error(err)?;
     Ok(SIFT_STEP_FAILED)
 }
-
 /* ---- Parallel & serial range merge (`bm25_maint.c` lines 555-828) ---- */
-
 pub(crate) fn merge_range_workers() -> Result<i32, SiftError> {
     let r = host::worker_limits();
     if r.restricted {
@@ -389,40 +357,37 @@ pub(crate) fn merge_range_workers() -> Result<i32, SiftError> {
     }
     Ok((r.workers as i32).min(MAX_RANGES as i32 - 1))
 }
-
 fn open_live(
     index: *mut sift_abi::HostRel,
     ins: &[SiftSegEntry],
     mcxt: *mut sift_abi::HostMemCtx,
     bas: *mut c_void,
 ) -> Result<(Vec<*mut CSiftSegment>, u64, u64), SiftError> {
-    let mut segs = Vec::with_capacity(ins.len());
-    let mut ndocs = 0u64;
-    let mut sum_dl = 0u64;
-    for e in ins {
-        let seg = open_seg_rs(index, e, mcxt, true)?;
-        unsafe { (*seg).sr.bas = bas };
-        let mut d = 0u64;
-        let mut dl = 0u64;
-        let lr = host_status!(sift_rs_r3_seg_live_stats, seg, &raw mut d, &raw mut dl);
-        if lr.is_err() || d == 0 {
-            unsafe { sift_seg_close(seg) };
-            lr?;
-            continue;
+    unsafe {
+        let mut segs = Vec::with_capacity(ins.len());
+        let (mut ndocs, mut sum_dl) = (0u64, 0u64);
+        for e in ins {
+            let seg = open_seg_rs(index, e, mcxt, true)?;
+            (*seg).sr.bas = bas;
+            let (mut d, mut dl) = (0u64, 0u64);
+            let lr = host_status!(sift_rs_r3_seg_live_stats, seg, &raw mut d, &raw mut dl);
+            if lr.is_err() || d == 0 {
+                sift_seg_close(seg);
+                lr?;
+                continue;
+            }
+            segs.push(seg);
+            ndocs += d;
+            sum_dl += dl;
         }
-        segs.push(seg);
-        ndocs += d;
-        sum_dl += dl;
+        Ok((segs, ndocs, sum_dl))
     }
-    Ok((segs, ndocs, sum_dl))
 }
-
 fn close_live(segs: &[*mut CSiftSegment]) {
     for &seg in segs {
         unsafe { sift_seg_close(seg) };
     }
 }
-
 fn merge_stream_runs(
     index: *mut sift_abi::HostRel,
     wt: *mut sift_abi::HostWriteTarget,
@@ -430,39 +395,37 @@ fn merge_stream_runs(
     rf: *const CSiftScoreRef,
     neu: *mut SiftSegEntry,
 ) -> Result<i32, SiftError> {
-    let beg = sql_workers::merge_context(false)?;
-    let cx = beg.context;
-    let old = beg.previous;
-    let mt = beg.tracker;
-    let budget = beg.budget;
-    let res = (|| -> Result<i32, SiftError> {
-        let mut runs = Vec::with_capacity(ins.len());
-        for e in ins {
-            let run = with_temp_segment(cx, c"sift segment dump", index, e, |seg| {
-                pg_try(|| unsafe { sift_run_from_segment(seg, rf, cx) })
-            })?;
-            if !run.is_null() {
-                runs.push(run);
+    unsafe {
+        let beg = sql_workers::merge_context(false)?;
+        let (cx, old, mt, budget) = (beg.context, beg.previous, beg.tracker, beg.budget);
+        let res = (|| -> Result<i32, SiftError> {
+            let mut runs = Vec::with_capacity(ins.len());
+            for e in ins {
+                let run = with_temp_segment(cx, c"sift segment dump", index, e, |seg| {
+                    pg_try(|| sift_run_from_segment(seg, rf, cx))
+                })?;
+                if !run.is_null() {
+                    runs.push(run);
+                }
             }
-        }
-        if !runs.is_empty() {
-            pg_try(|| unsafe {
-                sift_runs_write(
-                    runs.as_mut_ptr(),
-                    runs.len() as c_int,
-                    wt,
-                    sift_store_new_gen(index),
-                    rf,
-                    neu,
-                )
-            })?;
-        }
-        Ok(i32::from(!runs.is_empty()))
-    })();
-    let _ = sql_workers::finish_context(cx, old, mt, budget);
-    res
+            if !runs.is_empty() {
+                pg_try(|| {
+                    sift_runs_write(
+                        runs.as_mut_ptr(),
+                        runs.len() as c_int,
+                        wt,
+                        sift_store_new_gen(index),
+                        rf,
+                        neu,
+                    )
+                })?;
+            }
+            Ok(i32::from(!runs.is_empty()))
+        })();
+        let _ = sql_workers::finish_context(cx, old, mt, budget);
+        res
+    }
 }
-
 fn merge_alone(
     index: *mut sift_abi::HostRel,
     wt: *mut sift_abi::HostWriteTarget,
@@ -471,10 +434,7 @@ fn merge_alone(
     neu: *mut SiftSegEntry,
 ) -> Result<i32, SiftError> {
     let beg = sql_workers::merge_context(true)?;
-    let cx = beg.context;
-    let old = beg.previous;
-    let mt = beg.tracker;
-    let bas = beg.strategy;
+    let (cx, old, mt, bas) = (beg.context, beg.previous, beg.tracker, beg.strategy);
     let budget = beg.budget;
     let res = (|| -> Result<i32, SiftError> {
         let (mut segs, _, _) = open_live(index, ins, cx, bas)?;
@@ -500,7 +460,6 @@ fn merge_alone(
     let _ = sql_workers::finish_context(cx, old, mt, budget);
     res
 }
-
 pub(super) fn merge_admission(ins: &[SiftSegEntry]) -> Result<(i32, i32, bool), SiftError> {
     let mut nworkers = merge_range_workers()?;
     let mut stream = false;
@@ -516,7 +475,6 @@ pub(super) fn merge_admission(ins: &[SiftSegEntry]) -> Result<(i32, i32, bool), 
     })?;
     Ok((admitted, nworkers, stream))
 }
-
 pub(crate) fn merge_ranges(
     index: *mut sift_abi::HostRel,
     wt: *mut sift_abi::HostWriteTarget,

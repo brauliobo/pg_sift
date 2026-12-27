@@ -1,27 +1,17 @@
-//! state/wire serialization, tokenize, filter build, SHM test helpers, and
-//! SQL status/API/inspect orchestration in Rust.
-
-use crate::crt::host::pg;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
-
 use crate::abi::consts::{
     PROGRESS_COMMAND_CREATE_INDEX, PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY,
 };
-use crate::crt::host::ERRCODE_WRONG_OBJECT_TYPE;
-use crate::crt::host::pg_syms::ACCESS_SHARE_LOCK;
-use crate::crt::host::pg_syms::CErrorDataHead;
-use crate::crt::host::pg_syms::FreeErrorData;
-use crate::crt::host::pg_syms::IndexGetRelation;
-use crate::crt::host::pg_syms::MyDatabaseId;
-use crate::crt::host::pg_syms::relation_close;
-use crate::crt::host::pg_syms::sift_catalog;
-use crate::crt::host::set_pg_err;
+use crate::crt::host::pg;
+use crate::crt::host::pg_syms::{
+    ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, IndexGetRelation, MyDatabaseId,
+    relation_close, sift_catalog,
+};
+use crate::crt::host::{ERRCODE_WRONG_OBJECT_TYPE, set_pg_err};
 use crate::csys::sql_api::CApiRel;
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sql_inspect_space(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -32,7 +22,6 @@ pub(crate) unsafe fn sql_inspect_space(
         pg::sift_crt_pg_space(a_p0, a_p1, &mut a_ret, err)
     }
 }
-
 pub(crate) unsafe fn sql_inspect_maint(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -44,7 +33,6 @@ pub(crate) unsafe fn sql_inspect_maint(
         pg::sift_crt_pg_maintain(a_p0, a_p1, a_u0, &mut a_ret, err)
     }
 }
-
 pub(crate) unsafe fn sql_inspect_status(
     mut a_p0: *mut c_void,
     mut a_p1: *mut c_void,
@@ -59,11 +47,9 @@ pub(crate) unsafe fn sql_inspect_status(
         a_p0 = r;
         a_p1 = row;
         a_p2 = sp;
-
         pg::sift_crt_pg_status(a_p0, a_p1, a_p2, &mut a_ret, err)
     }
 }
-
 pub(crate) unsafe fn sql_fg_pace_enter(
     a_u0: u64,
     out_ret: &mut u64,
@@ -71,7 +57,6 @@ pub(crate) unsafe fn sql_fg_pace_enter(
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_pace_enter(a_u0, 0, out_ret, err) }
 }
-
 pub(crate) unsafe fn sql_tbl_opts_unapp(
     a_p0: *mut c_void,
     out_ret: &mut u64,
@@ -87,12 +72,10 @@ pub(crate) unsafe fn sql_tbl_opts_unapp(
             *out_ret = 0;
             return SiftStatus::Ok;
         }
-
         let a_u0 = u64::from(peek.major);
         pg::sift_crt_pg_unapplied(a_p0, a_u0, out_ret, err)
     }
 }
-
 pub(crate) unsafe fn sql_l0_backlog_due(
     mut a_p0: *mut c_void,
     out_ret: &mut u64,
@@ -110,7 +93,6 @@ pub(crate) unsafe fn sql_l0_backlog_due(
         pg::sift_crt_pg_backlog(a_p0, out_ret, err)
     }
 }
-
 unsafe fn inspectable_relation(relid: u32, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
     unsafe {
         let mut oid = 0;
@@ -124,7 +106,6 @@ unsafe fn inspectable_relation(relid: u32, err: *mut SiftErrBuf) -> Result<u32, 
         Ok(oid as u32)
     }
 }
-
 pub(crate) unsafe fn sql_api_open(
     a_p0: *mut c_void,
     a_u0: u64,
@@ -214,7 +195,6 @@ pub(crate) unsafe fn sql_api_open(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sql_maint_f2_probe(
     a_u0: u64,
     out_ret: &mut u64,
@@ -226,7 +206,6 @@ pub(crate) unsafe fn sql_maint_f2_probe(
             Err(st) => return st,
         };
         let mut oa_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_try_relation(
             u64::from(relid),
             i64::from(ACCESS_SHARE_LOCK),
@@ -244,7 +223,6 @@ pub(crate) unsafe fn sql_maint_f2_probe(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sql_relid_is_der(
     a_u0: u64,
     out_ret: &mut u64,
@@ -256,7 +234,6 @@ pub(crate) unsafe fn sql_relid_is_der(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sql_status_peek_ops(
     a_p0: *mut c_void,
     out_p1: &mut *mut c_void,
@@ -310,7 +287,6 @@ pub(crate) unsafe fn sql_status_peek_ops(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sql_collect_cands(
     a_u0: u64,
     a_u1: u64,
@@ -396,14 +372,12 @@ pub(crate) unsafe fn sql_collect_cands(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sql_active_idxs(
     out_p0: &mut *mut c_void,
     out_u0: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        // Collect active CREATE INDEX OIDs from backend progress stats
         let mut oids = Vec::new();
         let mut reindex = Vec::new();
         let mut nb_ret: u64 = 0;
@@ -449,7 +423,6 @@ pub(crate) unsafe fn sql_active_idxs(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sql_status_guarded(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -489,7 +462,6 @@ pub(crate) unsafe fn sql_status_guarded(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sql_status_emit(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -513,7 +485,6 @@ pub(crate) unsafe fn sql_status_emit(
                 nulls[N] = true;
             } else {
                 let mut da_ret: u64 = 0;
-
                 st_try!(pg::sift_crt_pg_cstring_text(
                     row.derived_lag.cast_mut().cast(),
                     &mut da_ret,
@@ -531,13 +502,11 @@ pub(crate) unsafe fn sql_status_emit(
         }
     }
 }
-
 pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rel = a_p0;
         let relid = crate::crt::host::sift_r3_host_rel_oid(rel.cast());
         let mut ca_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_acl_check(
             u64::from(crate::crt::host::pg_syms::GetUserId()),
             u64::from(relid),
@@ -551,7 +520,6 @@ pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut c_void, err: *mut SiftErrBuf) 
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn qual_copy_opexpr(
     a_p0: *mut PgNode,
     out_i0: &mut i64,
@@ -572,7 +540,6 @@ pub(crate) unsafe fn qual_copy_opexpr(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn qual_deconstruct_arr(
     a_p0: *mut c_void,
     a_u0: u64,

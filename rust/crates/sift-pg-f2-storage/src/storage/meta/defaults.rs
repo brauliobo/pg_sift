@@ -1,23 +1,16 @@
-//! Live C-ABI cutover for `src/col/f2/defaults.c` (`SEC_SCHEMA_DEFAULTS`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::SiftErrBuf;
-use sift_f2_wire::page::crc32c;
-
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, pg_alloc, pg_free};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::SiftErrBuf;
+use sift_f2_wire::page::crc32c;
 const SIFT_DEFAULTS_MAGIC: u32 = 1_279_673_427;
 const SIFT_DEFAULTS_VERSION: u16 = 1;
 const SIFT_DEFAULT_FLAG_NULL: u8 = 1;
 const SIFT_DEFAULTS_MAX_ATTNUM: u32 = 1664;
 const SIFT_DEFAULTS_MAX_VALUE: u32 = 16_777_216;
 const SIFT_DEFAULTS_MAX_BYTES: u64 = 67_108_864;
-
 use crate::abi::consts::{SIFT_DEFAULT_F8, SIFT_DEFAULT_INT, SIFT_DEFAULT_STR};
-
 use crate::f2::storage::abi::consts::SIFT_DEFAULTS_OK;
 const SIFT_DEFAULTS_SHORT: c_int = 1;
 const SIFT_DEFAULTS_TRAILING: c_int = 2;
@@ -34,11 +27,7 @@ const SIFT_DEFAULTS_OVERLAP: c_int = 12;
 const SIFT_DEFAULTS_PADDING_BAD: c_int = 13;
 const SIFT_DEFAULTS_TOO_BIG: c_int = 14;
 const SIFT_DEFAULTS_MISMATCH: c_int = 15;
-
-pub use sift_pg_table::types::CDefaultVal;
-
-pub use sift_pg_table::types::CSchemaDefaults;
-
+pub use sift_pg_table::types::{CDefaultVal, CSchemaDefaults};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct CDefaultsHdr {
@@ -51,7 +40,6 @@ struct CDefaultsHdr {
     values_len: u32,
     reserved: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct CDefaultsEnt {
@@ -62,10 +50,8 @@ struct CDefaultsEnt {
     len: u32,
     reserved: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CDefaultsHdr>() == 32);
 const _: () = assert!(core::mem::size_of::<CDefaultsEnt>() == 16);
-
 const STATUS_TEXT: [&[u8]; 16] = [
     b"ok\0",
     b"the section is shorter than its header says\0",
@@ -84,14 +70,11 @@ const STATUS_TEXT: [&[u8]; 16] = [
     b"a default value is larger than a part keeps\0",
     b"the defaults of the part and of the catalog differ\0",
 ];
-
+use crate::f2::storage::abi::granule::maxalign64 as align8;
 use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_limit_defaults_attnum, sift_f2d_limit_defaults_bytes,
     sift_f2d_limit_defaults_total_bytes,
 };
-
-use crate::f2::storage::abi::granule::maxalign64 as align8;
-
 #[inline]
 fn value_len(v: &CDefaultVal) -> u32 {
     if v.isnull {
@@ -102,50 +85,39 @@ fn value_len(v: &CDefaultVal) -> u32 {
         8
     }
 }
-
 #[inline]
 fn attnum_ok(a: i64) -> bool {
-    // SAFETY: reads test-overridable limit.
     let lim = unsafe { sift_f2d_limit_defaults_attnum() };
     a >= 1 && a <= lim
 }
-
 fn value_ok(v: &CDefaultVal) -> bool {
     if v.isnull {
         return v.kind >= SIFT_DEFAULT_INT && v.kind <= SIFT_DEFAULT_STR && v.slen == 0;
     }
     if v.kind == SIFT_DEFAULT_STR {
-        // SAFETY: reads test-overridable limit.
         let lim = unsafe { sift_f2d_limit_defaults_bytes() };
         u64::from(v.slen) <= lim && (!v.s.is_null() || v.slen == 0)
     } else {
         v.kind == SIFT_DEFAULT_INT || v.kind == SIFT_DEFAULT_F8
     }
 }
-
 fn find_default(d: &CSchemaDefaults, attnum: i16) -> Option<&CDefaultVal> {
     if d.n <= 0 || d.e.is_null() {
         return None;
     }
-    // SAFETY: `d.e` holds `d.n` entries sorted by `attnum`.
     let arr = unsafe { slice::from_raw_parts(d.e, d.n as usize) };
     arr.binary_search_by_key(&attnum, |e| e.attnum)
         .ok()
         .map(|i| &arr[i])
 }
-
 fn is_dropped(d: &CSchemaDefaults, attnum: i16) -> bool {
     if d.ndropped <= 0 || d.dropped.is_null() {
         return false;
     }
-    // SAFETY: `d.dropped` holds `d.ndropped` sorted `i16`s.
     let arr = unsafe { slice::from_raw_parts(d.dropped, d.ndropped as usize) };
     arr.binary_search(&attnum).is_ok()
 }
-
-/// Allocates an empty `SiftSchemaDefaults`.
 pub extern "C" fn sift_defaults_new() -> *mut CSchemaDefaults {
-    // SAFETY: allocates zeroed struct in CurrentMemoryContext.
     unsafe {
         pg_alloc(
             ptr::null_mut(),
@@ -155,12 +127,8 @@ pub extern "C" fn sift_defaults_new() -> *mut CSchemaDefaults {
     }
     .cast::<CSchemaDefaults>()
 }
-
-/// # Safety
-/// `d` is null or allocated by `sift_defaults_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return;
@@ -172,20 +140,15 @@ pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
                 pg_free(sp.cast_mut().cast::<c_void>());
             }
         }
-
         pg_free(dr.e.cast::<c_void>());
         pg_free(dr.dropped.cast::<c_void>());
         pg_free(d.cast::<c_void>());
     }
 }
-
-/// # Safety
-/// `d` and `v` are valid pointers.
 pub unsafe extern "C" fn sift_defaults_add(
     d: *mut CSchemaDefaults,
     v: *const CDefaultVal,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dr, vr) = (&mut *d, &*v);
         let max_bytes = sift_f2d_limit_defaults_total_bytes();
@@ -234,9 +197,7 @@ pub unsafe extern "C" fn sift_defaults_add(
         SIFT_DEFAULTS_OK
     }
 }
-
 unsafe fn grow_pg_array<T>(arr: &mut *mut T, cap: &mut c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *cap = if *cap == 0 { 8 } else { *cap * 2 };
         let bytes = (*cap as usize) * core::mem::size_of::<T>();
@@ -248,11 +209,7 @@ unsafe fn grow_pg_array<T>(arr: &mut *mut T, cap: &mut c_int) {
         };
     }
 }
-
-/// # Safety
-/// `d` is a valid `SiftSchemaDefaults*`.
 pub unsafe extern "C" fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attnum: i16) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dr = &mut *d;
         if !attnum_ok(i64::from(attnum)) {
@@ -275,15 +232,11 @@ pub unsafe extern "C" fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attn
         SIFT_DEFAULTS_OK
     }
 }
-
-/// # Safety
-/// `d`, `out`, and `len` are valid pointers.
 pub unsafe extern "C" fn sift_defaults_encode(
     d: *mut CSchemaDefaults,
     out: *mut *mut u8,
     len: *mut u64,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dr = &mut *d;
         let max_bytes = sift_f2d_limit_defaults_total_bytes();
@@ -319,7 +272,6 @@ pub unsafe extern "C" fn sift_defaults_encode(
                 len: vlen,
                 reserved: 0,
             };
-
             ptr::write(ent_ptr.add(i), ent);
             if !v.isnull {
                 if v.kind == SIFT_DEFAULT_INT {
@@ -338,7 +290,6 @@ pub unsafe extern "C" fn sift_defaults_encode(
                     ptr::copy_nonoverlapping(v.s, vals_ptr.add(off as usize), v.slen as usize);
                 }
             }
-
             off += align8(u64::from(vlen));
         }
         if nd > 0 {
@@ -359,25 +310,19 @@ pub unsafe extern "C" fn sift_defaults_encode(
             values_len: values as u32,
             reserved: 0,
         };
-
         ptr::write(buf.cast::<CDefaultsHdr>(), hdr);
         dr.stamp = stamp;
         *len = total;
         *out = buf;
-
         SIFT_DEFAULTS_OK
     }
 }
-
-/// # Safety
-/// `buf` holds `len` readable bytes; `out` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_decode(
     buf: *const u8,
     len: u64,
     out: *mut *mut CSchemaDefaults,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
         let hdr_sz = core::mem::size_of::<CDefaultsHdr>() as u64;
@@ -420,7 +365,6 @@ pub unsafe extern "C" fn sift_defaults_decode(
         if crc32c(&bytes[hdr_sz as usize..]) != h.stamp {
             return SIFT_DEFAULTS_CRC_BAD;
         }
-
         let d = sift_defaults_new();
         let vals = &bytes[values_at as usize..];
         let mut off = 0u64;
@@ -529,15 +473,12 @@ pub unsafe extern "C" fn sift_defaults_decode(
             sift_defaults_free(d);
             return st;
         }
-
         (*d).stamp = h.stamp;
         *out = d;
-
         let _ = SIFT_DEFAULTS_MAX_BYTES;
         SIFT_DEFAULTS_OK
     }
 }
-
 fn val_equal(a: &CDefaultVal, b: &CDefaultVal) -> bool {
     if a.attnum != b.attnum || a.kind != b.kind || a.isnull != b.isnull {
         return false;
@@ -557,21 +498,15 @@ fn val_equal(a: &CDefaultVal, b: &CDefaultVal) -> bool {
     if a.slen == 0 {
         return true;
     }
-    // SAFETY: `a.s` and `b.s` each hold `a.slen` readable bytes.
     let sa = unsafe { slice::from_raw_parts(a.s, a.slen as usize) };
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let sb = unsafe { slice::from_raw_parts(b.s, b.slen as usize) };
     sa == sb
 }
-
-/// # Safety
-/// `part`, `catalog`, and `bad_attnum` are valid pointers.
 pub unsafe extern "C" fn sift_defaults_check(
     part: *const CSchemaDefaults,
     catalog: *const CSchemaDefaults,
     bad_attnum: *mut i16,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pr, cr) = (&*part, &*catalog);
         for pe in sift_pg_base::guard::opt_slice(pr.e, pr.n as usize) {
@@ -591,8 +526,6 @@ pub unsafe extern "C" fn sift_defaults_check(
         SIFT_DEFAULTS_OK
     }
 }
-
-/// Returns human-readable message for a `SiftDefaultsStatus`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_defaults_status_text(st: c_int) -> *const c_char {
     let idx = (st as usize).min(STATUS_TEXT.len() - 1);

@@ -1,5 +1,4 @@
 use super::*;
-
 fn live_rows(
     sp: &SiftBuildSpecSnapC,
     h: &SiftScopeGranHeadC,
@@ -20,14 +19,11 @@ fn live_rows(
     *out = h.filter.nnull;
     SiftStatus::Ok
 }
-
 unsafe fn part_idx_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u32) -> u32 {
-    let mut lo = 0u32;
-    let mut span = nparts;
+    let (mut lo, mut span) = (0u32, nparts);
     while span > 0 {
         let half = span >> 1;
         let mid = lo + half;
-        // SAFETY: `mid < nparts`.
         let p = unsafe { &*parts.add(mid as usize) };
         if p.base_granule_idx + p.ngranules <= gidx {
             lo = mid + 1;
@@ -38,29 +34,22 @@ unsafe fn part_idx_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u
     }
     lo
 }
-
 unsafe fn part_gen_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u32) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let lo = unsafe { part_idx_in(parts, nparts, gidx) };
-    if lo < nparts {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { (*parts.add(lo as usize)).part_gen }
-    } else {
-        0
+    unsafe {
+        let lo = part_idx_in(parts, nparts, gidx);
+        if lo < nparts {
+            (*parts.add(lo as usize)).part_gen
+        } else {
+            0
+        }
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_on_granule`.
-///
-/// # Safety
-/// `b` and `src` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_on_granule(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b);
@@ -70,19 +59,14 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let old_cx = sift_f2a_mcxt_switch(v.acc_cx);
         *v.caller_ptr = old_cx;
-
         let mut status = sift_host_check_interrupts(err);
         if !status.is_ok() {
             sift_f2a_mcxt_switch(old_cx);
             return status;
         }
-
         let mut h = SiftScopeGranHeadC::default();
-        let mut active_gen = 0u64;
-        let mut active_part_id = 0u64;
-        let mut has_source = false;
+        let (mut active_gen, mut active_part_id, mut has_source) = (0u64, 0u64, false);
         let mut has_write_owners = false;
-
         sift_f2a_mcxt_reset(v.gran_cx);
         *v.in_granule = true;
         sift_f2a_bld_source_active(
@@ -110,14 +94,11 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
         status = sift_f2a_gran_source_head(src, gidx, &mut h, err);
         sift_f2a_mcxt_switch(prev);
-
         if !status.is_ok() {
             *v.in_granule = false;
             sift_f2a_mcxt_switch(old_cx);
-
             return status;
         }
-
         *v.stats_core.add(CUBE_GRANULES) += 1;
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
             status = sift_rs_f2a_homes_runs(v.homes, src, gidx, &h, *v.caller_ptr, err);
@@ -151,7 +132,6 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 err,
             );
         }
-
         let mut nlive = 0u32;
         if status.is_ok() {
             status = live_rows(&sp, &h, &mut nlive, err);
@@ -161,8 +141,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 *v.stats_core.add(ST_SKIPPED) += 1;
             } else if nlive == 0 && dual {
                 let mut owners = crate::f2::cube::empty_owners();
-                let mut first = 0u32;
-                let mut found = false;
+                let (mut first, mut found) = (0u32, false);
                 if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
                     status =
                         first_owner(v.pm, h.member.min, &mut owners, &mut first, &mut found, err);
@@ -187,8 +166,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 }
             } else if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
                 let mut owners = crate::f2::cube::empty_owners();
-                let mut first = 0u32;
-                let mut found = false;
+                let (mut first, mut found) = (0u32, false);
                 status = first_owner(v.pm, h.member.min, &mut owners, &mut first, &mut found, err);
                 if status.is_ok() {
                     if found {
@@ -216,8 +194,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 if status.is_ok() && (sp.flags & SIFT_SMETA_CLUSTERED_11) != 0 {
                     status = sift_rs_f2a_homes_runs(v.homes, src, gidx, &h, *v.caller_ptr, err);
                 }
-                let mut fit = 0u32;
-                let o = ord as u32;
+                let (mut fit, o) = (0u32, ord as u32);
                 if status.is_ok() {
                     status = sift_rs_f2a_homes_fit(v.homes, v.pm, o, &mut fit, err);
                 }
@@ -282,11 +259,9 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 }
             }
         }
-
         if status.is_ok() {
             *v.run_granules += 1;
             *v.in_granule = false;
-
             status = sift_rs_f2a_sbld_enforce_budget(b, err);
         } else {
             *v.in_granule = false;
@@ -295,27 +270,19 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         status
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_pass2`.
-///
-/// # Safety
-/// `b` and `src` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_pass2(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `b`, `src`, and `err` are valid.
     unsafe { build_pass_common(b, src, None, err) }
 }
-
 unsafe fn build_pass_common(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: Option<(*const u32, u32)>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = bld_view(b);
         let total_g = *v.total_granules;
@@ -395,11 +362,6 @@ unsafe fn build_pass_common(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_pass_list`.
-///
-/// # Safety
-/// `b`, `src`, and `gidx` (for `n > 0`) must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_pass_list(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -407,6 +369,5 @@ pub unsafe fn sift_rs_f2a_scope_build_pass_list(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `b`, `src`, `gidx` (for `n > 0`), and `err` are valid.
     unsafe { build_pass_common(b, src, Some((gidx, n)), err) }
 }

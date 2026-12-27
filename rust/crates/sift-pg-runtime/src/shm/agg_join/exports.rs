@@ -1,89 +1,52 @@
-//! External C-ABI exports and `pub(crate)` internal Rust entrypoints replacing
-//! `agg_plan_join_{common,a,b,c,dim_guard,raise_order}.c`.
-
+use super::{JoinExtCtx, call_join, run_join, run_join_ctx};
+use crate::shm::agg_join::ext::pairs;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
-use sift_col_api::agg_join::rels::note_try_fact_call;
-use sift_col_api::agg_join::rels::test_try_fact_calls;
+use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
 use sift_host::SiftError;
-
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
-use sift_pg_agg_plan::plan::join::pg::OID_DATE;
-use sift_pg_agg_plan::plan::join::pg::OID_TIMESTAMP;
-use sift_pg_agg_plan::plan::join::pg::SAGG_RCAT_EVAL_ORDER;
-use sift_pg_agg_plan::plan::join::pg::SIFT_AGG_ARM_SINGLE;
-use sift_pg_agg_plan::plan::join::pg::SIFT_AGG_REFUSE_JSON_ORDER;
-use sift_pg_agg_plan::plan::join::pg::jpg;
-use sift_pg_agg_plan::plan::join::pg::jpg_in;
-use sift_pg_agg_plan::plan::join::pg::jpg4;
-use sift_pg_agg_plan::plan::join::pg::list_append;
-use sift_pg_agg_plan::plan::join::pg::list_len;
-use sift_pg_agg_plan::plan::join::pg::list_make_ptrs;
-use sift_pg_agg_plan::plan::join::pg::list_nth;
-use sift_pg_agg_plan::plan::join::pg::p_u64;
-use sift_pg_agg_plan::plan::join::pg::pc_u64;
-use sift_pg_agg_plan::plan::join::pg::pg_call;
-use sift_pg_agg_plan::plan::join::pg::pg_call_ret;
-use sift_pg_agg_plan::plan::join::pg::pg_cost_gucs;
-use sift_pg_agg_plan::plan::join::pg::pg_var_info;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::u64_pm;
-
-use super::JoinExtCtx;
-use super::call_join;
-use super::run_join;
-use super::run_join_ctx;
-use crate::shm::agg_join::ext::pairs;
-
+use sift_pg_agg_plan::plan::join::pg::{
+    OID_DATE, OID_TIMESTAMP, SAGG_RCAT_EVAL_ORDER, SIFT_AGG_ARM_SINGLE, SIFT_AGG_REFUSE_JSON_ORDER,
+    jpg, jpg_in, jpg4, list_append, list_len, list_make_ptrs, list_nth, p_u64, pc_u64, pg_call,
+    pg_call_ret, pg_cost_gucs, pg_var_info, u64_p, u64_pm,
+};
 #[derive(Copy, Clone, Default)]
 struct TouchMemo {
     epoch: u64,
     root: u64,
     val: bool,
 }
-
 thread_local! {
     static TOUCH_MEMO: RefCell<([TouchMemo; 8], usize)> =
         const { RefCell::new(([TouchMemo { epoch: 0, root: 0, val: false }; 8], 0)) };
 }
-
-// ---- pub(crate) Rust entrypoints shared across join modules ----
-
 #[inline]
 pub const fn date_ts_pair(a: u32, b: u32) -> bool {
     (a == OID_DATE && b == OID_TIMESTAMP) || (a == OID_TIMESTAMP && b == OID_DATE)
 }
-
 pub fn join_key_types_agree(f: u32, d: u32, coll: u32) -> Result<bool, SiftError> {
     Ok(call_join(1, &[u64::from(f), u64::from(d), u64::from(coll)])? != 0)
 }
-
 pub fn join_ec_equates(ec: u64) -> Result<bool, SiftError> {
     Ok(call_join(3, &[ec])? != 0)
 }
-
 pub fn join_std_ec_ops(ec: u64) -> Result<bool, SiftError> {
     Ok(call_join(4, &[ec])? != 0)
 }
-
 pub fn join_key_op(ri: u64) -> Result<(u64, bool), SiftError> {
     let mut ov = [0u64; 2];
     run_join(6, &[ri, 1], &mut ov)?;
     Ok((ov[0], ov[1] != 0))
 }
-
 pub fn join_dim_rel_readable(root: u64, rel: u64) -> Result<bool, SiftError> {
     let mut ov = [0u64; 2];
     run_join(7, &[root, rel, 0], &mut ov)?;
     Ok(ov[0] != 0)
 }
-
 pub fn join_dim_rel_ok(root: u64, rel: u64, nd: i32) -> Result<bool, SiftError> {
     Ok(call_join(9, &[root, rel, nd as u64])? != 0)
 }
-
 pub fn join_dim_rel_passes(
     root: u64,
     rel: u64,
@@ -96,7 +59,6 @@ pub fn join_dim_rel_passes(
         &[root, rel, nd as u64, u64::from(mode), u64::from(on_pairs)],
     )? != 0)
 }
-
 pub fn join_charge_and_lift(
     fact: u64,
     out_rel: u64,
@@ -120,7 +82,6 @@ pub fn join_charge_and_lift(
     )?;
     Ok(f64::from_bits(ov[0]))
 }
-
 pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<(), SiftError> {
     let p0 = jpg4(89, p, 0, 0, &[])?;
     let p1 = jpg4(90, p, 0, 0, &[])?;
@@ -135,7 +96,6 @@ pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<
     )?;
     let share = f64::from_bits(res[0]);
     let keys = f64::from_bits(res[1]);
-    // SAFETY: `p1[0]` is `&p->spec`.
     let cur_share = unsafe {
         (&*pc_u64::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>(p1[0]))
             .key_share
@@ -145,7 +105,6 @@ pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<
     }
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn join_add_result(
     p: u64,
@@ -187,28 +146,23 @@ pub fn join_add_result(
     }
     Ok(())
 }
-
 pub fn child_resno(tlist: u64, v: u64) -> Result<i32, SiftError> {
     let (varno, varattno, _, _, _, _, _) = pg_var_info(v)?;
     Ok(call_join(25, &[tlist, u64::from(varno), i64::from(varattno) as u64])? as i32)
 }
-
 pub fn target_has(target: u64, v: u64) -> Result<bool, SiftError> {
     let exprs = jpg(25, target, 0, 5)?;
     let (varno, varattno, _, _, _, _, _) = pg_var_info(v)?;
     Ok(call_join(26, &[exprs, u64::from(varno), i64::from(varattno) as u64])? != 0)
 }
-
 pub fn batch_path_rows(path: u64) -> Result<f64, SiftError> {
     Ok(f64::from_bits(call_join(30, &[path])?))
 }
-
 pub fn join_collect_lateral(root: u64, base: u64, topk: bool) -> Result<(u64, u64), SiftError> {
     let mut ov = [0u64; 2];
     run_join(31, &[root, base, u64::from(topk)], &mut ov)?;
     Ok((ov[0], ov[1]))
 }
-
 pub fn join_fact_empty_reads(
     root: u64,
     out_rel: u64,
@@ -220,11 +174,9 @@ pub fn join_fact_empty_reads(
     run_join(101, &[root, out_rel, cut, fact, sh], &mut ov)?;
     Ok((ov[0] as u32, ov[1], ov[2] != 0))
 }
-
 pub fn join_fact_needs_elem(root: u64, lns: u64, f: i32) -> Result<bool, SiftError> {
     Ok(call_join(32, &[root, lns, f as u32 as u64])? != 0)
 }
-
 pub fn join_for_clauses_rs(
     root: u64,
     base: u64,
@@ -240,15 +192,12 @@ pub fn join_for_clauses_rs(
     )?;
     Ok(ov[0] != 0)
 }
-
 pub fn join_place_period(sh: u64, ri: u64) -> Result<bool, SiftError> {
     Ok(call_join(50, &[sh, ri])? != 0)
 }
-
 pub fn join_place_bound(root: u64, sh: u64, ri: u64) -> Result<bool, SiftError> {
     Ok(call_join(51, &[root, sh, ri])? != 0)
 }
-
 pub fn join_make_periods_rs(
     root: u64,
     sh: u64,
@@ -264,21 +213,17 @@ pub fn join_make_periods_rs(
     )?;
     Ok(ov[0] != 0)
 }
-
 pub fn join_placeholder_in_quals(root: u64, base: u64) -> Result<bool, SiftError> {
     Ok(call_join(62, &[root, base])? != 0)
 }
-
 pub fn join_seed_resid(p: u64, sh: u64) -> Result<bool, SiftError> {
     let root = jpg4(89, p, 0, 0, &[])?[0];
     Ok(call_join(63, &[p, root, sh])? != 0)
 }
-
 pub fn join_seed_dims(p: u64, sh: u64, extra: u64, allow_tests: bool) -> Result<bool, SiftError> {
     let root = jpg4(89, p, 0, 0, &[])?[0];
     Ok(call_join(80, &[p, root, sh, extra, u64::from(allow_tests)])? != 0)
 }
-
 pub fn join_prep_test_dim(
     root: u64,
     upper: u64,
@@ -289,9 +234,7 @@ pub fn join_prep_test_dim(
     run_join(90, &[root, upper, out_rel, sh], &mut ov)?;
     Ok((ov[0] != 0, ov[1] != 0))
 }
-
 pub(crate) fn join_test_dims_reordered(_p: u64, sh: u64) -> Result<bool, SiftError> {
-    // SAFETY: `sh` is a valid `CSiftAggJoinShape*`.
     let td_bad = unsafe { (&*pc_u64::<CSiftAggJoinShape>(sh)).td_bad };
     if td_bad {
         let msg = b"EXISTS test dimension error-order proof failed\0";
@@ -305,21 +248,17 @@ pub(crate) fn join_test_dims_reordered(_p: u64, sh: u64) -> Result<bool, SiftErr
     }
     Ok(td_bad)
 }
-
 pub fn join_cut_rels(root: u64, out_rel: u64) -> Result<u64, SiftError> {
     call_join(100, &[root, out_rel])
 }
-
 pub fn join_raise_order_ok(p: u64, sh: u64, cut: u64) -> Result<bool, SiftError> {
     let p0 = jpg4(89, p, 0, 0, &[])?;
     Ok(call_join(102, &[p, p0[0], p0[2], sh, cut])? != 0)
 }
-
 pub fn join_rows_quiet(p: u64, sh: u64) -> Result<bool, SiftError> {
     let root = jpg4(89, p, 0, 0, &[])?[0];
     Ok(call_join(103, &[p, root, sh])? != 0)
 }
-
 fn par_paths(o: u64) -> Result<u64, SiftError> {
     let gucs = pg_cost_gucs()?;
     if ((jpg4(58, o, 0, 0, &[])?[0] >> 19) & 1) != 0 && gucs.max_parallel_workers_per_gather > 0 {
@@ -328,7 +267,6 @@ fn par_paths(o: u64) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn empty_reads_call(
     root: u64,
@@ -349,7 +287,6 @@ fn empty_reads_call(
     )?;
     Ok((ov[0] as u32, ov[1]))
 }
-
 pub(crate) fn join_empty_reads_dims(
     root: u64,
     o: u64,
@@ -360,7 +297,6 @@ pub(crate) fn join_empty_reads_dims(
     let par = par_paths(o)?;
     empty_reads_call(root, own, par, fact, elem_rels, false, false, true)
 }
-
 pub(crate) fn join_empty_reads_paths_dims(
     root: u64,
     ps: u64,
@@ -371,7 +307,6 @@ pub(crate) fn join_empty_reads_paths_dims(
     let par_l = if par != 0 { list_make_ptrs(&[par])? } else { 0 };
     empty_reads_call(root, ps, par_l, fact, elem_rels, false, false, true)
 }
-
 pub(crate) fn join_probe_empty_reads(
     root: u64,
     o: u64,
@@ -383,7 +318,6 @@ pub(crate) fn join_probe_empty_reads(
     let par = par_paths(o)?;
     Ok(empty_reads_call(root, own, par, fact, elem_rels, true, key_raises, false)?.0)
 }
-
 pub(crate) fn join_first_quals(root: u64, fact: u64) -> Result<u64, SiftError> {
     let bri = jpg4(58, fact, 0, 0, &[])?[2];
     let ord = jpg(134, root, bri, 0)?;
@@ -396,28 +330,21 @@ pub(crate) fn join_first_quals(root: u64, fact: u64) -> Result<u64, SiftError> {
     jpg(105, quals, 0, 0)?;
     Ok(quals)
 }
-
-// ---- External C-ABI exports (only symbols called by non-owned C files) ----
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_key_types_agree(f: u32, d: u32, c: u32) -> bool {
     pg_call_ret(false, || join_key_types_agree(f, d, c))
 }
-
 pub extern "C" fn sift_agg_key_type_ok(t: u32) -> bool {
     pg_call_ret(false, || Ok(call_join(2, &[u64::from(t)])? != 0))
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_ec_equates(ec: *const c_void) -> bool {
     pg_call_ret(false, || join_ec_equates(u64_p(ec)))
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_std_ec_ops(ec: *const c_void) -> bool {
     pg_call_ret(false, || join_std_ec_ops(u64_p(ec)))
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_dim_rel_ok(
     r: *mut c_void,
@@ -426,13 +353,9 @@ pub extern "C" fn sift_agg_dim_rel_ok(
 ) -> bool {
     pg_call_ret(false, || join_dim_rel_ok(u64_pm(r), u64_pm(rel), nd))
 }
-
 pub extern "C" fn sift_agg_in_target(rel: *const c_void, v: *const c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(11, &[u64_p(rel), u64_p(v)])? != 0))
 }
-
-/// # Safety
-/// `fn_ptr` is a valid C predicate callback; `root`, `base`, `arg` match its contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_for_clauses(
     root: *mut c_void,
@@ -454,9 +377,6 @@ pub unsafe extern "C" fn sift_agg_join_for_clauses(
         Ok(ov[0] != 0)
     })
 }
-
-/// # Safety
-/// `null_safe` is null or a valid writable `*mut bool`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_key_op(
     ri: *const c_void,
@@ -466,33 +386,26 @@ pub unsafe extern "C" fn sift_agg_join_key_op(
         let mut ov = [0u64; 2];
         run_join(6, &[u64_p(ri), u64::from(!null_safe.is_null())], &mut ov)?;
         if !null_safe.is_null() {
-            // SAFETY: caller guarantees `null_safe` is writable.
             unsafe { *null_safe = ov[1] != 0 };
         }
         Ok(pc_u64(ov[0]))
     })
 }
-
-/// # Safety
-/// `limited` must be a valid writable `*mut bool`.
 pub unsafe extern "C" fn sift_agg_dim_rel_readable_lim(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     limited: *mut bool,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: caller guarantees `limited` is valid.
-        let lim_in = unsafe { *limited };
-        let mut ov = [0u64; 2];
-        run_join(7, &[u64_pm(root), u64_pm(rel), u64::from(lim_in)], &mut ov)?;
-        // SAFETY: caller guarantees `limited` is writable.
-        unsafe { *limited = ov[1] != 0 };
-        Ok(ov[0] != 0)
-    })
+    unsafe {
+        pg_call_ret(false, || {
+            let lim_in = *limited;
+            let mut ov = [0u64; 2];
+            run_join(7, &[u64_pm(root), u64_pm(rel), u64::from(lim_in)], &mut ov)?;
+            *limited = ov[1] != 0;
+            Ok(ov[0] != 0)
+        })
+    }
 }
-
-/// # Safety
-/// `span_out` and `sparse_out` are null or valid writable pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_dim_dense_bytes(
     root: *mut sift_abi::HostPlannerInfo,
@@ -505,33 +418,32 @@ pub unsafe extern "C" fn sift_agg_dim_dense_bytes(
     span_out: *mut f64,
     sparse_out: *mut bool,
 ) -> f64 {
-    pg_call_ret(0.0, || {
-        let mut ov = [0u64; 3];
-        run_join(
-            8,
-            &[
-                u64_pm(root),
-                u64_p(rel),
-                u64::from(mode),
-                nkeys as u64,
-                u64_p(dvar),
-                u64::from(ftype),
-                budget,
-            ],
-            &mut ov,
-        )?;
-        if !span_out.is_null() {
-            // SAFETY: caller guarantees writable pointer.
-            unsafe { *span_out = f64::from_bits(ov[1]) };
-        }
-        if !sparse_out.is_null() {
-            // SAFETY: caller guarantees writable pointer.
-            unsafe { *sparse_out = ov[2] != 0 };
-        }
-        Ok(f64::from_bits(ov[0]))
-    })
+    unsafe {
+        pg_call_ret(0.0, || {
+            let mut ov = [0u64; 3];
+            run_join(
+                8,
+                &[
+                    u64_pm(root),
+                    u64_p(rel),
+                    u64::from(mode),
+                    nkeys as u64,
+                    u64_p(dvar),
+                    u64::from(ftype),
+                    budget,
+                ],
+                &mut ov,
+            )?;
+            if !span_out.is_null() {
+                *span_out = f64::from_bits(ov[1]);
+            }
+            if !sparse_out.is_null() {
+                *sparse_out = ov[2] != 0;
+            }
+            Ok(f64::from_bits(ov[0]))
+        })
+    }
 }
-
 pub extern "C" fn sift_agg_join_key_prune_one(
     p: *mut c_void,
     fvar: *const c_void,
@@ -540,7 +452,6 @@ pub extern "C" fn sift_agg_join_key_prune_one(
 ) {
     pg_call(|| join_key_prune_one(u64_pm(p), u64_p(fvar), u64_pm(dim_rel), u64_p(dvar)));
 }
-
 pub extern "C" fn sift_agg_join_charge_and_lift(
     fact: *const c_void,
     out_rel: *mut c_void,
@@ -560,7 +471,6 @@ pub extern "C" fn sift_agg_join_charge_and_lift(
         )
     })
 }
-
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_agg_join_add_result(
     p: *mut c_void,
@@ -585,7 +495,6 @@ pub extern "C" fn sift_agg_join_add_result(
         )
     });
 }
-
 pub extern "C" fn sift_agg_rels_have_index(
     root: *mut sift_abi::HostPlannerInfo,
     relids: *mut sift_abi::PgBitmapset,
@@ -594,7 +503,6 @@ pub extern "C" fn sift_agg_rels_have_index(
         Ok(call_join(23, &[u64_pm(root), u64_pm(relids)])? != 0)
     })
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool {
     pg_call_ret(false, || {
@@ -627,16 +535,13 @@ pub extern "C" fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) 
         Ok(v)
     })
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_test_try_fact_calls(reset: bool) -> i64 {
     test_try_fact_calls(reset)
 }
-
 pub fn note_try_fact() {
     note_try_fact_call();
 }
-
 fn run_joinrel_entry(
     op: u32,
     root: *mut sift_abi::HostPlannerInfo,
@@ -663,7 +568,6 @@ fn run_joinrel_entry(
         )
     });
 }
-
 pub fn sift_agg_materialize_inner(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
@@ -674,9 +578,6 @@ pub fn sift_agg_materialize_inner(
 ) {
     run_joinrel_entry(110, root, joinrel, outerrel, innerrel, jointype, extra);
 }
-
-/// # Safety
-/// `jointype` and `restrictlist` must be valid writable pointers when returning `true`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_path_info(
     cp: *const c_void,
@@ -690,7 +591,6 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
         }
         let jt = jpg(14, list_nth(info[2], 5)?, 0, 3)? as i64 as c_int;
         let rl = list_nth(info[2], 6)?;
-        // SAFETY: caller guarantees writable out pointers.
         unsafe {
             *jointype = jt;
             *restrictlist = p_u64(rl);
@@ -698,7 +598,6 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
         Ok(true)
     })
 }
-
 pub fn sift_agg_join_paths(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
@@ -709,11 +608,9 @@ pub fn sift_agg_join_paths(
 ) {
     run_joinrel_entry(111, root, joinrel, outerrel, innerrel, jointype, extra);
 }
-
 pub extern "C" fn sift_agg_placeholder_is_expr(r: *mut c_void, v: *mut c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(61, &[u64_pm(r), u64_pm(v)])? != 0))
 }
-
 pub extern "C" fn sift_agg_join_is_sip_path(p: *const c_void) -> bool {
     pg_call_ret(false, || {
         let a = u64_p(p);
@@ -722,11 +619,9 @@ pub extern "C" fn sift_agg_join_is_sip_path(p: *const c_void) -> bool {
             && (jpg4(153, a, 0, 0, &[])?[0] & 8) != 0)
     })
 }
-
 pub extern "C" fn sift_agg_join_has_custom_path(p: *const c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(64, &[u64_p(p), 0])? != 0))
 }
-
 pub extern "C" fn sift_agg_join_path_raises(
     r: *mut c_void,
     p: *const c_void,
@@ -736,11 +631,9 @@ pub extern "C" fn sift_agg_join_path_raises(
         Ok(call_join(65, &[u64_pm(r), u64_p(p), u64_p(jq)])? != 0)
     })
 }
-
 pub extern "C" fn sift_agg_join_need_block(r: *mut c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(67, &[u64_pm(r)])? != 0))
 }
-
 pub extern "C" fn sift_agg_join_whole_input_block(
     r: *mut c_void,
     p: *const c_void,
@@ -750,28 +643,23 @@ pub extern "C" fn sift_agg_join_whole_input_block(
         Ok(call_join(68, &[u64_pm(r), u64_p(p), u64::from(nb)])? != 0)
     })
 }
-
 pub extern "C" fn sift_agg_join_subquery_blocking(r: *mut c_void, p: *const c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(69, &[u64_pm(r), u64_p(p)])? != 0))
 }
-
 pub extern "C" fn sift_agg_pair_expr(p: *mut c_void, e: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         Ok(p_u64(pairs::pair_expr(u64_pm(p), u64_pm(e))?))
     })
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_whole_input(p: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || Ok(p_u64(jpg(21, u64_pm(p), 0, 0)?)))
 }
-
 pub extern "C" fn sift_agg_join_own_paths(r: *mut c_void, o: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         Ok(p_u64(call_join(130, &[u64_pm(r), u64_pm(o)])?))
     })
 }
-
 pub extern "C" fn sift_agg_join_first_quals(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
@@ -780,16 +668,12 @@ pub extern "C" fn sift_agg_join_first_quals(
         Ok(p_u64(join_first_quals(u64_pm(root), u64_p(fact))?))
     })
 }
-
 pub extern "C" fn sift_agg_spec_ext(p: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         let root = jpg4(89, u64_pm(p), 0, 0, &[])?[0];
         Ok(p_u64(call_join(81, &[u64_pm(p), root])?))
     })
 }
-
-/// # Safety
-/// `guards` and `any_row_guards` must be valid writable pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_join_dim_guards(
     root: *mut sift_abi::HostPlannerInfo,
@@ -815,7 +699,6 @@ pub unsafe extern "C" fn sift_agg_join_dim_guards(
             ],
             &mut ov,
         )?;
-        // SAFETY: caller guarantees writable out pointers.
         unsafe {
             *guards = ov[1] as u32;
             *any_row_guards = ov[2] as u32;
@@ -823,13 +706,11 @@ pub unsafe extern "C" fn sift_agg_join_dim_guards(
         Ok(ov[0] != 0)
     })
 }
-
 pub extern "C" fn sift_agg_join_scan_path(p: *const c_void) -> bool {
     pg_call_ret(false, || {
         Ok(((jpg4(504, u64_p(p), 0, 3, &[])?[0] >> 8) & 1) != 0)
     })
 }
-
 pub extern "C" fn sift_agg_join_cut_rels(r: *mut c_void, o: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         Ok(p_u64(join_cut_rels(u64_pm(r), u64_pm(o))?))

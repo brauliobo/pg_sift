@@ -1,16 +1,7 @@
-//! Live C-ABI cutover replacing `src/col/f2/uniq/parts.c`.
-
 mod refresh;
 pub(crate) use self::refresh::{
     sift_r3_uniq_parts_prune, sift_uniq_parts_forget, uniq_cache_alloc_ctx,
 };
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_ctx_reset};
@@ -34,7 +25,10 @@ use crate::f2::storage::part::base::format_abi::{
     SIFT_PART_DESC_UNIQUE_FILTER, pd_header_blk_mut, pd_min_xid_mut, pd_nrows_mut, pd_part_gen_mut,
     pd_section_flags_mut,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const PART_ROWS_MAX: u64 = 1_048_576;
 const DIRECT_ROWS_THRESHOLD: u64 = 16384;
 const COVERED_MAX: usize = 4096;
@@ -46,7 +40,6 @@ const UNION_BLOCK_WORDS: usize = 8;
 const UNION_BLOCKS_MIN: u32 = 1024;
 const UNION_BLOCKS_MAX: u32 = 262_144;
 const UNION_BITS_PER_KEY: u64 = 8;
-
 #[derive(Copy, Clone)]
 struct Covered {
     id: CUniqPartId,
@@ -58,7 +51,6 @@ struct Covered {
     ntags: u32,
     nblocks: u32,
 }
-
 #[repr(C)]
 struct PartsFilter {
     cx: *mut HostMemCtx, // MUST be at offset 0 for C filter_drop!
@@ -81,13 +73,11 @@ struct PartsFilter {
     tomb_budget_bytes: usize,
     rest_partlists: *mut CPlanPartList,
 }
-
 struct ProbeRange {
     first: c_int,
     count: c_int,
     keys: CF2KeySet,
 }
-
 #[inline]
 fn tag_mix(tag: u32) -> u64 {
     let mut h = (tag as u64).wrapping_mul(SIFT_FIB64);
@@ -95,10 +85,8 @@ fn tag_mix(tag: u32) -> u64 {
     h = h.wrapping_mul(SIFT_FOLD64);
     h ^ (h >> 29)
 }
-
 #[inline]
 fn union_has(f: &PartsFilter, tag: u32) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h = tag_mix(tag);
         let block = f
@@ -113,10 +101,8 @@ fn union_has(f: &PartsFilter, tag: u32) -> bool {
         true
     }
 }
-
 #[inline]
 fn union_put(f: &mut PartsFilter, tag: u32) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h = tag_mix(tag);
         let block = f
@@ -129,15 +115,12 @@ fn union_put(f: &mut PartsFilter, tag: u32) {
         f.count += 1;
     }
 }
-
 #[inline]
 fn union_capacity(f: &PartsFilter) -> u32 {
     (((f.ublocks as u64) * (UNION_BLOCK_WORDS as u64) * 64) / UNION_BITS_PER_KEY) as u32
 }
-
 #[inline]
 fn desc_part_id(d: *const CPartDesc) -> CUniqPartId {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let dm = d.cast_mut();
         CUniqPartId {
@@ -148,24 +131,18 @@ fn desc_part_id(d: *const CPartDesc) -> CUniqPartId {
         }
     }
 }
-
 #[inline]
 fn desc_nrows(d: *const CPartDesc) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *pd_nrows_mut(d.cast_mut()) }
 }
-
 #[inline]
 fn desc_sec_flags(d: *const CPartDesc) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *pd_section_flags_mut(d.cast_mut()) }
 }
-
 fn covered_find<'a>(f: &'a PartsFilter, id: &CUniqPartId) -> Option<&'a Covered> {
     if f.ncovered <= 0 || f.covered.is_null() {
         return None;
     }
-    // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
     let slice = unsafe { core::slice::from_raw_parts(f.covered, f.ncovered as usize) };
     let idx = slice
         .binary_search_by_key(&id.part_gen, |c| c.id.part_gen)
@@ -177,13 +154,11 @@ fn covered_find<'a>(f: &'a PartsFilter, id: &CUniqPartId) -> Option<&'a Covered>
         None
     }
 }
-
 fn bloom_make(
     f: &PartsFilter,
     tags: &[u32],
     extra_bytes: usize,
 ) -> Result<Option<(*mut u64, u32)>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = tags.len() as u32;
         let bpk = if (n as u64) > DIRECT_ROWS_THRESHOLD * 4 {
@@ -207,34 +182,33 @@ fn bloom_make(
         Ok(Some((words, nblocks)))
     }
 }
-
 fn parse_filter_sec(
     buf: *const sift_abi::HostSnap,
     len: u64,
 ) -> Option<(CUniqFilterHdr, *const u8)> {
-    if buf.is_null() || (len as usize) < core::mem::size_of::<CUniqFilterHdr>() {
-        return None;
+    unsafe {
+        if buf.is_null() || (len as usize) < core::mem::size_of::<CUniqFilterHdr>() {
+            return None;
+        }
+        let hdr = ptr::read_unaligned(buf.cast::<CUniqFilterHdr>());
+        if hdr.magic != SIFT_UNIQ_FILTER_MAGIC
+            || hdr.version != SIFT_UNIQ_FILTER_VERSION
+            || hdr.nprobes as usize != SIFT_UNIQ_BLOOM_PROBES
+            || hdr.flags != 0
+            || hdr.nblocks == 0
+            || (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize
+                > SIFT_UNIQ_BLOOM_MAX_BYTES
+            || len
+                != (core::mem::size_of::<CUniqFilterHdr>()
+                    + (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize)
+                    as u64
+        {
+            return None;
+        }
+        let words = buf.cast::<u8>().add(core::mem::size_of::<CUniqFilterHdr>());
+        Some((hdr, words))
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hdr = unsafe { ptr::read_unaligned(buf.cast::<CUniqFilterHdr>()) };
-    if hdr.magic != SIFT_UNIQ_FILTER_MAGIC
-        || hdr.version != SIFT_UNIQ_FILTER_VERSION
-        || hdr.nprobes as usize != SIFT_UNIQ_BLOOM_PROBES
-        || hdr.flags != 0
-        || hdr.nblocks == 0
-        || (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize > SIFT_UNIQ_BLOOM_MAX_BYTES
-        || len
-            != (core::mem::size_of::<CUniqFilterHdr>()
-                + (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize)
-                as u64
-    {
-        return None;
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let words = unsafe { buf.cast::<u8>().add(core::mem::size_of::<CUniqFilterHdr>()) };
-    Some((hdr, words))
 }
-
 #[allow(clippy::too_many_arguments)]
 fn cover(
     f: &mut PartsFilter,
@@ -248,7 +222,6 @@ fn cover(
     arg: *mut c_void,
     out: &mut Covered,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let id = desc_part_id(d);
         let has_sec = (desc_sec_flags(d) & SIFT_PART_DESC_UNIQUE_FILTER) != 0;
@@ -256,11 +229,8 @@ fn cover(
         let large = nrows > DIRECT_ROWS_THRESHOLD;
         let loc = sift_r3_uniq_rel_locator(index);
         let mut eb = SiftErrBuf::zeroed();
-
         if large || has_sec {
-            let mut bloom = ptr::null_mut();
-            let mut nblocks = 0u32;
-            let mut ntags = 0u32;
+            let (mut bloom, mut nblocks, mut ntags) = (ptr::null_mut(), 0u32, 0u32);
             if uniq_persist_load_impl(&loc, &id, f.cx, &mut bloom, &mut nblocks, &mut ntags)? {
                 *out = Covered {
                     id,
@@ -277,8 +247,7 @@ fn cover(
             }
         }
         if has_sec {
-            let mut raw_len = 0u64;
-            let mut raw = ptr::null_mut();
+            let (mut raw_len, mut raw) = (0u64, ptr::null_mut());
             let rc = sift_r3_uniq_read_part_sec_try(
                 index,
                 partition_id,
@@ -291,8 +260,7 @@ fn cover(
                 return Err(err_from_buf(rc, &eb));
             }
             if !raw.is_null() {
-                let mut oom = false;
-                let mut loaded = false;
+                let (mut oom, mut loaded) = (false, false);
                 if let Some((hdr, words)) = parse_filter_sec(raw, raw_len) {
                     let bytes = uniq_bloom_bytes(hdr.nblocks);
                     if !sift_r3_uniq_cache_room(bytes) {
@@ -331,11 +299,9 @@ fn cover(
                 }
             }
         }
-
         let cap = nrows.max(1) as u32;
         let mut tags = vec![0u32; cap as usize];
-        let mut ntags = 0u32;
-        let mut ok = false;
+        let (mut ntags, mut ok) = (0u32, false);
         let rc = sift_r3_uniq_read_part_tags_try(
             index,
             heap,
@@ -353,7 +319,6 @@ fn cover(
             return Err(err_from_buf(rc, &eb));
         }
         let tslice = &tags[..ntags as usize];
-
         if large {
             let made = if ok { bloom_make(f, tslice, 0)? } else { None };
             if let Some((bloom, nblocks)) = made {
@@ -374,7 +339,6 @@ fn cover(
             f.full = true;
             return Ok(false);
         }
-
         let fits = ok && f.count.saturating_add(ntags) <= union_capacity(f);
         let tag_bytes = (ntags.max(1) as usize) * 4;
         let made = if fits {
@@ -411,43 +375,41 @@ fn cover(
         }
     }
 }
-
 fn union_reset(f: &mut PartsFilter, blocks: u32, keep: &[Covered]) -> Result<usize, SiftError> {
-    let bytes = (blocks as usize) * UNION_BLOCK_WORDS * 8;
-    if !f.ubits.is_null() {
-        unsafe { scope_free(f.ubits) };
-        f.ubits = ptr::null_mut();
-    }
-    f.count = 0;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    f.full = !unsafe { sift_r3_uniq_cache_room(bytes) };
-    if f.full {
-        return Ok(0);
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let ubits = unsafe { sift_r3_rb_alloc(f.cx, bytes, true, false, &mut eb) }.cast::<u64>();
-    if ubits.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    f.ubits = ubits;
-    f.ublocks = blocks;
-    let cap = union_capacity(f);
-    let mut k = 0usize;
-    while k < keep.len() && (keep[k].tags.is_null() || f.count.saturating_add(keep[k].ntags) <= cap)
-    {
-        if !keep[k].tags.is_null() {
-            for i in 0..keep[k].ntags as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                union_put(f, unsafe { *keep[k].tags.add(i) });
-            }
+    unsafe {
+        let bytes = (blocks as usize) * UNION_BLOCK_WORDS * 8;
+        if !f.ubits.is_null() {
+            scope_free(f.ubits);
+            f.ubits = ptr::null_mut();
         }
-        k += 1;
+        f.count = 0;
+        f.full = !sift_r3_uniq_cache_room(bytes);
+        if f.full {
+            return Ok(0);
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let ubits = (sift_r3_rb_alloc(f.cx, bytes, true, false, &mut eb)).cast::<u64>();
+        if ubits.is_null() {
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+        }
+        f.ubits = ubits;
+        f.ublocks = blocks;
+        let cap = union_capacity(f);
+        let mut k = 0usize;
+        while k < keep.len()
+            && (keep[k].tags.is_null() || f.count.saturating_add(keep[k].ntags) <= cap)
+        {
+            if !keep[k].tags.is_null() {
+                for i in 0..keep[k].ntags as usize {
+                    union_put(f, *keep[k].tags.add(i));
+                }
+            }
+            k += 1;
+        }
+        f.full = k < keep.len();
+        Ok(k)
     }
-    f.full = k < keep.len();
-    Ok(k)
 }
-
 fn union_fit(f: &mut PartsFilter, rows: u64, keep: &[Covered]) -> Result<usize, SiftError> {
     let mut blocks = UNION_BLOCKS_MIN;
     while blocks < UNION_BLOCKS_MAX
@@ -463,9 +425,7 @@ fn union_fit(f: &mut PartsFilter, rows: u64, keep: &[Covered]) -> Result<usize, 
     }
     Ok(keep.len())
 }
-
 fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         if f.rest_cx.is_null() {

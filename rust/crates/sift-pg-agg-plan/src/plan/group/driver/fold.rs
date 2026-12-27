@@ -1,86 +1,47 @@
-//! Scalar and plain-batch accumulator folding for `group::driver`.
-
 use super::GroupDriverOp;
+use super::{CGrpArgs, exact_float, host_op, nan_mask, raise_fold_err, to_acc, write_acc};
+use crate::guard::opt_slice;
+use crate::hooks::{
+    aggk, group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain,
+    sift_rs_group_dist_plain, vec_int_at,
+};
+use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_group_ext_plain};
 use core::ffi::c_int;
 use core::ptr;
-
-use sift_agg_vexpr::agg_root::group_sum_f64_exact_batch;
-use sift_agg_vexpr::group::Acc;
-use sift_agg_vexpr::group::FoldErr;
-use sift_agg_vexpr::group::SAGG_ARG_MAX;
-use sift_agg_vexpr::group::SAGG_ARG_MIN;
-use sift_agg_vexpr::group::SAGG_AVG;
-use sift_agg_vexpr::group::SAGG_COUNT;
-use sift_agg_vexpr::group::SAGG_COUNT_STAR;
-use sift_agg_vexpr::group::SAGG_GROUPING;
-use sift_agg_vexpr::group::SAGG_MAX;
-use sift_agg_vexpr::group::SAGG_MIN;
-use sift_agg_vexpr::group::SAGG_SUM;
-use sift_agg_vexpr::group::acc_add_i128;
-use sift_agg_vexpr::group::acc_f64;
-use sift_agg_vexpr::group::acc_f64_row;
-use sift_agg_vexpr::group::acc_set_f64;
-use sift_agg_vexpr::group::acc_wide_add_i64;
-use sift_agg_vexpr::group::acc_wide_add_i128;
-use sift_agg_vexpr::group::acc_wide_add_i256;
-use sift_agg_vexpr::group::agg_nan_op_index;
-use sift_agg_vexpr::group::agg_takes_nan;
-use sift_agg_vexpr::group::argacc_offer;
-use sift_agg_vexpr::group::count_nan_rows;
-use sift_agg_vexpr::group::f8_add_checked;
-use sift_agg_vexpr::group::f8_takes;
-use sift_agg_vexpr::group::fold_nan;
-use sift_agg_vexpr::group::fsum_add;
-use sift_agg_vexpr::group::is_ext_call;
-use sift_agg_vexpr::group::is_gen_kind;
-use sift_agg_vexpr::group::is_sum_wide;
-use sift_agg_vexpr::group::kind_distinct;
-use sift_agg_vexpr::group::ord_u64_of_f64;
-use sift_agg_vexpr::group::ord_u64_of_i64;
-use sift_agg_vexpr::group::row_is_valid;
-use sift_host::SiftError;
-use sift_vec::VEC_WORDS;
-
-use crate::guard::opt_slice;
-use crate::hooks::aggk;
-use crate::hooks::group_dist_tiers;
-use crate::hooks::group_filter_take;
-use crate::hooks::sift_rs_group_dist_fused_plain;
-use crate::hooks::sift_rs_group_dist_plain;
-use crate::hooks::vec_int_at;
-use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_group_ext_plain};
 use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW};
+use sift_agg_vexpr::agg_root::group_sum_f64_exact_batch;
+use sift_agg_vexpr::group::{
+    Acc, FoldErr, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_GROUPING,
+    SAGG_MAX, SAGG_MIN, SAGG_SUM, acc_add_i128, acc_f64, acc_f64_row, acc_set_f64,
+    acc_wide_add_i64, acc_wide_add_i128, acc_wide_add_i256, agg_nan_op_index, agg_takes_nan,
+    argacc_offer, count_nan_rows, f8_add_checked, f8_takes, fold_nan, fsum_add, is_ext_call,
+    is_gen_kind, is_sum_wide, kind_distinct, ord_u64_of_f64, ord_u64_of_i64, row_is_valid,
+};
+use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::agg::CSiftAggCall;
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-
-use super::{CGrpArgs, exact_float, host_op, nan_mask, raise_fold_err, to_acc, write_acc};
-
+use sift_vec::VEC_WORDS;
 pub unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
     if v.all_valid {
         return true;
     }
     let nw = (r >> 6) + 1;
-    // SAFETY: caller guarantees `v.valid` covers bit `r`.
     let bits = unsafe { opt_slice(v.valid, nw) };
     row_is_valid(false, Some(bits), r)
 }
-
 #[inline]
 fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
     if v.nan.is_null() {
         return false;
     }
     let nw = (r >> 6) + 1;
-    // SAFETY: caller guarantees `v.nan` covers bit `r`.
     let bits = unsafe { opt_slice(v.nan, nw) };
     row_is_valid(false, Some(bits), r)
 }
-
 #[inline]
 fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match cmp.r#type {
             SVEC_I32 => {
@@ -98,9 +59,7 @@ fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
         }
     }
 }
-
 fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = match v.r#type {
             SVEC_NUM256 => {
@@ -122,7 +81,6 @@ fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError
         Ok(())
     }
 }
-
 #[inline]
 fn for_each_set_row(
     mks: &[u64],
@@ -143,14 +101,12 @@ fn for_each_set_row(
     }
     Ok(())
 }
-
 unsafe fn wide_batch_inner(
     acc: &mut Acc,
     v: &CSiftVec,
     mk: *const u64,
     n_raw: u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.r#type == SVEC_NUM64 {
             let sum = (aggk().sum_i64_to_i128)(
@@ -169,7 +125,6 @@ unsafe fn wide_batch_inner(
         for_each_set_row(mks, n_raw, |r| wide_row_inner(acc, v, r))
     }
 }
-
 unsafe fn sum_f64_batch_inner(
     acc_c: &mut CAggAcc,
     x: *const f64,
@@ -177,7 +132,6 @@ unsafe fn sum_f64_batch_inner(
     n_raw: u16,
     nan_op: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nmask = nan_mask(nan_op);
         if exact_float() {
@@ -206,7 +160,6 @@ unsafe fn sum_f64_batch_inner(
         Ok(())
     }
 }
-
 pub unsafe fn fold_row_inner(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -215,7 +168,6 @@ pub unsafe fn fold_row_inner(
     v2_p: *const CSiftVec,
     r: u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (call, acc_c) = (&*a, &mut *acc_p);
         let r_u = r as usize;
@@ -308,14 +260,12 @@ pub unsafe fn fold_row_inner(
         Ok(())
     }
 }
-
 pub unsafe fn plain_batch_inner(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     bs: *const CSiftBatchSel,
     argvec: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (grp, st, bsel) = (&mut *g, &mut *set, &*bs);
         let spec = &*grp.spec;

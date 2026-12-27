@@ -1,47 +1,36 @@
-//! C-ABI FFI exports for `src/col/shred/kern.c` scalar kernel table and
-//! runtime SIMD dispatch (`sift_shred_kernels_scalar`, `sift_shred_kern`,
-//! `sift_shred_kernels_for`, `sift_shred_init`).
-
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use core::{ptr, slice};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::SIFT_SIMD_NEON;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 use sift_pg_core::sys::runtime::cpu_api::{CSiftCpu, sift_cpu_register};
-
 use sift_pg_core::sys::simd::shred_kern::{
     SiftShredKernels, sift_shred_kernels_avx2, sift_shred_kernels_avx512, sift_shred_kernels_neon,
 };
-
 unsafe extern "C" {
     static sift_cpu: CSiftCpu;
 }
-
 unsafe extern "C" fn state_counts_scalar(state: *const u8, n: u32, counts: *mut u32) {
-    let mut c = [0u32; 4];
-    if n > 0 && !state.is_null() {
-        // SAFETY: caller guarantees `state` holds `n` bytes in `0..=3`.
-        let s = unsafe { slice::from_raw_parts(state, n as usize) };
-        for &b in s {
-            c[usize::from(b & 3)] += 1;
+    unsafe {
+        let mut c = [0u32; 4];
+        if n > 0 && !state.is_null() {
+            let s = slice::from_raw_parts(state, n as usize);
+            for &b in s {
+                c[usize::from(b & 3)] += 1;
+            }
+        }
+        if !counts.is_null() {
+            slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c);
         }
     }
-    if !counts.is_null() {
-        // SAFETY: caller guarantees `counts` holds 4 writable u32s.
-        unsafe { slice::from_raw_parts_mut(counts, 4) }.copy_from_slice(&c);
-    }
 }
-
 unsafe extern "C" fn state_bits_scalar(state: *const u8, n: u32, nulls: *mut u64, ovf: *mut u64) {
     if n == 0 || state.is_null() || nulls.is_null() || ovf.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid buffers for `n` rows.
     unsafe { sift_pg_core::sys::simd::shred_kern::state_bits_sc(state, n, nulls, ovf) };
 }
-
 unsafe extern "C" fn minmax_i64_scalar(
     state: *const u8,
     val: *const i64,
@@ -52,10 +41,8 @@ unsafe extern "C" fn minmax_i64_scalar(
     if n == 0 || state.is_null() || val.is_null() || min.is_null() || max.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid buffers for `n` rows and writable `min`/`max`.
     unsafe { sift_pg_core::sys::simd::shred_kern::minmax_sc(state, val, n, 0i64, min, max) }
 }
-
 unsafe extern "C" fn minmax_f64_scalar(
     state: *const u8,
     val: *const f64,
@@ -66,10 +53,8 @@ unsafe extern "C" fn minmax_f64_scalar(
     if n == 0 || state.is_null() || val.is_null() || min.is_null() || max.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid buffers for `n` rows and writable `min`/`max`.
     unsafe { sift_pg_core::sys::simd::shred_kern::minmax_sc(state, val, n, 0.0f64, min, max) }
 }
-
 #[unsafe(no_mangle)]
 pub static sift_shred_kernels_scalar: SiftShredKernels = SiftShredKernels {
     state_counts: state_counts_scalar,
@@ -77,15 +62,12 @@ pub static sift_shred_kernels_scalar: SiftShredKernels = SiftShredKernels {
     minmax_i64: minmax_i64_scalar,
     minmax_f64: minmax_f64_scalar,
 };
-
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static sift_shred_kern: AtomicPtr<SiftShredKernels> =
     AtomicPtr::new((&raw const sift_shred_kernels_scalar).cast_mut());
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_kernels_for(level: i32) -> *const SiftShredKernels {
-    // SAFETY: `sift_cpu` is initialized at startup and read-only afterward.
     let detected = unsafe { sift_cpu.detected };
     if level > detected {
         return ptr::null();
@@ -113,23 +95,17 @@ pub extern "C" fn sift_shred_kernels_for(level: i32) -> *const SiftShredKernels 
     );
     &raw const sift_shred_kernels_scalar
 }
-
 unsafe extern "C" fn shred_rebind(cpu: *const sift_pg_core::sys::runtime::cpu_api::CSiftCpu) {
     if cpu.is_null() {
         return;
     }
-    // SAFETY: `cpu` is valid for the duration of the rebind callback.
     let active = unsafe { (*cpu).active };
     sift_shred_kern.store(sift_shred_kernels_for(active).cast_mut(), Ordering::Release);
 }
-
 static SHRED_INIT_DONE: AtomicBool = AtomicBool::new(false);
-
-/// Idempotently registers the shredder SIMD rebind callback with `sift_cpu_register`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shred_init() {
     if !SHRED_INIT_DONE.swap(true, Ordering::AcqRel) {
-        // SAFETY: `sift_cpu_register` accepts a valid C callback pointer.
         unsafe { sift_cpu_register(shred_rebind) };
     }
 }

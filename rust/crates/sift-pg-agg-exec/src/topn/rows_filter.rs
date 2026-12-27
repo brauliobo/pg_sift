@@ -1,26 +1,18 @@
-//! Dictionary code-range binary search and SIMD leading-key filter for `topn/rows.c`.
-
-use crate::leaf::sift_r3_rows_text_worst_bytes;
-use core::ptr;
-
-use sift_vec::VEC_WORDS;
-
 use crate::abi::vec::CSiftGranuleDict;
 use crate::abi::vec::{CSiftBatchSel, SVEC_F64, SVEC_I32, SVEC_I64};
+use crate::common::aggk;
 use crate::consts::{FLOAT4OID, INT2OID};
+use crate::leaf::sift_r3_rows_text_worst_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_colk;
-
-use crate::common::aggk;
 use crate::topn::rows::{
     CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_COLW_32, bound_value, one_key,
     rows_worst, sift_r3_rows_datum_f4_wide,
 };
-
+use core::ptr;
+use sift_vec::VEC_WORDS;
 unsafe fn dict_search(d: &CSiftGranuleDict, p: *const u8, len: u32, strict: bool) -> u32 {
-    let mut lo = 0u32;
-    let mut hi = d.n;
-    // SAFETY: binary searches sorted byte-ordered granule dictionary.
+    let (mut lo, mut hi) = (0u32, d.n);
     unsafe {
         let needle = core::slice::from_raw_parts(p, len as usize);
         while lo < hi {
@@ -51,21 +43,17 @@ unsafe fn dict_search(d: &CSiftGranuleDict, p: *const u8, len: u32, strict: bool
     }
     lo
 }
-
 pub unsafe fn code_range(
     r: &CSiftAggRows,
     k0: &CSiftVec,
     err: *mut sift_abi::SiftErrBuf,
 ) -> Result<(u32, u32), sift_abi::SiftStatus> {
-    let mut worst = 0u64;
-    let mut worst_null = false;
-    // SAFETY: queries worst string and binary searches `k0->dict`.
+    let (mut worst, mut worst_null) = (0u64, false);
     unsafe {
         if !rows_worst(r, 0, &mut worst, &mut worst_null) || worst_null {
             return Ok((0, u32::MAX));
         }
-        let mut p = ptr::null();
-        let mut len = 0u32;
+        let (mut p, mut len) = (ptr::null(), 0u32);
         let st = sift_r3_rows_text_worst_bytes(worst, &mut p, &mut len, err);
         if !st.is_ok() {
             return Err(st);
@@ -80,7 +68,6 @@ pub unsafe fn code_range(
         })
     }
 }
-
 pub unsafe fn simd_filter_key0(
     r: &mut CSiftAggRows,
     bs: &CSiftBatchSel,
@@ -95,7 +82,6 @@ pub unsafe fn simd_filter_key0(
     }
     let words = usize::from(bs.n_raw).div_ceil(64);
     let mut keep = [0u64; VEC_WORDS];
-    // SAFETY: invokes SIMD range/compare kernels on `k0->data`.
     unsafe {
         if coded {
             if lo == 0 && hi == u32::MAX {
@@ -129,8 +115,7 @@ pub unsafe fn simd_filter_key0(
         if !r.simd_key0 || !matches!(k0.r#type, SVEC_I32 | SVEC_I64 | SVEC_F64) {
             return false;
         }
-        let mut worst = 0u64;
-        let mut worst_null = false;
+        let (mut worst, mut worst_null) = (0u64, false);
         if !rows_worst(r, 0, &mut worst, &mut worst_null) {
             return false;
         }

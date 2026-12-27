@@ -1,6 +1,3 @@
-//! Thin C-ABI shims bridging `src/col/f2/compact/{transform_log.c, transform_root_cache.c, compact.c}`
-//! to `#![forbid(unsafe_code)]` `sift-f2-compact::xform_wire`.
-
 pub mod batch;
 pub mod capture;
 pub mod draft;
@@ -9,21 +6,18 @@ pub mod log;
 pub mod ops;
 pub mod resolve;
 pub mod root_cache;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
-use crate::guard::{opt_slice, opt_slice_mut};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::xform_wire::{
     RootParseErr, XformEvCache, compact_par_share_slices, parse_root_bytes_layout,
 };
-
 thread_local! {
     static EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTransformOutEntry {
@@ -31,9 +25,7 @@ pub struct CSiftTransformOutEntry {
     pub dir_idx: u32,
     pub dst_idx: u32,
 }
-
 const _: () = assert!(size_of::<CSiftTransformOutEntry>() == 16);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTransformRoot {
@@ -47,9 +39,7 @@ pub struct CSiftTransformRoot {
     pub by_sequence_blk: u32,
     pub directory_gen: u64,
 }
-
 const _: () = assert!(size_of::<CSiftTransformRoot>() == 48);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTransformDirHdr {
@@ -57,9 +47,7 @@ pub struct CSiftTransformDirHdr {
     pub nout_idx: u32,
     pub retired_seq: u64,
 }
-
 const _: () = assert!(size_of::<CSiftTransformDirHdr>() == 16);
-
 /// C-ABI mirror of `SiftTransformRootView` (`src/col/f2/journal.h`, 96 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -71,19 +59,10 @@ pub struct CSiftTransformRootView {
     pub backing: *mut c_void,
     pub cache_pin: *mut c_void,
 }
-
 const _: () = assert!(size_of::<CSiftTransformRootView>() == 96);
-
 /// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/journal.h`).
 pub use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
-
 const _: () = assert!(size_of::<CSiftTransformDraft>() == 144);
-
-/// Validates and parses `SiftTransformRoot` into `out_view` (`sift_transform_parse_root_bytes`).
-/// `rc_out`: 0 = ok, 1 = not root, 2 = unsupported version (`ver_out` set), 3 = truncated, 4 = invalid len.
-///
-/// # Safety
-/// `raw` holds `len` readable bytes; `out_view`, `rc_out`, `ver_out`, `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_xform_parse_root(
     raw: *mut u8,
@@ -93,7 +72,6 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
     ver_out: *mut u16,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let bytes = opt_slice(raw.cast_const(), len as usize);
@@ -132,17 +110,13 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
                 Err(RootParseErr::Truncated) => (3, 0),
                 Err(RootParseErr::InvalidLength) => (4, 0),
             };
-
             rc_out.write(rc);
             ver_out.write(ver);
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// C-ABI descriptor for one parallel share slice (`share_of` in `par.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CParShareSlice {
@@ -152,11 +126,6 @@ pub struct CParShareSlice {
     pub lo: u32,
     pub hi: u32,
 }
-
-/// Partitions `granule_counts[0..nin)` into slices for parallel share `s` of `nshares`.
-///
-/// # Safety
-/// `granule_counts` and `out_slices` hold `nin` elements; `n_out` and `err` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_compact_par_share(
     granule_counts: *const u32,
@@ -168,7 +137,6 @@ pub(crate) unsafe fn sift_rs_compact_par_share(
     n_out: *mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let n = nin.max(0) as usize;

@@ -1,64 +1,4 @@
-//! Core PG catalog cache, reloptions, restrict writers, leaf adapters,
-//! and unified C -> Rust callback multiplexer (`sift_rs_core_cb`).
-
-use core::ffi::{CStr, c_char, c_int, c_long, c_void};
-use core::ptr;
-use sift_pg_agg_abi::sys::crt_entry::EntryCatalog;
-use sift_pg_agg_abi::sys::crt_entry::EntryCatalogDelete;
-use sift_pg_agg_abi::sys::crt_entry::EntryCatalogInsert;
-use sift_pg_agg_abi::sys::crt_entry::EntryCatalogUpdate;
-use sift_pg_agg_abi::sys::crt_entry::EntryCreateHeap;
-use sift_pg_agg_abi::sys::crt_entry::EntryCreateTrigger;
-use sift_pg_agg_abi::sys::crt_entry::EntryDefineIndex;
-use sift_pg_agg_abi::sys::crt_entry::EntryDeleteDependency;
-use sift_pg_agg_abi::sys::crt_entry::EntryDeleteObject;
-use sift_pg_agg_abi::sys::crt_entry::EntryExpressionDependency;
-use sift_pg_agg_abi::sys::crt_entry::EntryHash;
-use sift_pg_agg_abi::sys::crt_entry::EntryIndexState;
-use sift_pg_agg_abi::sys::crt_entry::EntryOptionName;
-use sift_pg_agg_abi::sys::crt_entry::EntryOwner;
-use sift_pg_agg_abi::sys::crt_entry::EntryQuote;
-use sift_pg_agg_abi::sys::crt_entry::EntryRecordDependency;
-use sift_pg_agg_abi::sys::crt_entry::EntryReloptions;
-use sift_pg_agg_abi::sys::crt_entry::EntryResultSet;
-use sift_pg_agg_abi::sys::crt_entry::EntrySnapshot;
-use sift_pg_agg_abi::sys::crt_entry::EntryStats;
-use sift_pg_agg_abi::sys::crt_entry::EntryVacuumError;
-use std::ffi::CString;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-
 use crate::crt::cachebudget_ops::{sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash};
-use crate::crt::entry::CATALOG_CELL;
-use crate::crt::entry::CObjectAddress;
-use crate::crt::entry::CSiftCatalog;
-use crate::crt::entry::CSiftOptions;
-use crate::crt::entry::DEFAULT_OPTS;
-use crate::crt::entry::DetermineTimeZoneOffset;
-use crate::crt::entry::ERRCODE_INVALID_PARAM_VAL;
-use crate::crt::entry::GetCurrentStatementStartTimestamp;
-use crate::crt::entry::PG_ERROR;
-use crate::crt::entry::PG_NOTICE;
-use crate::crt::entry::PgReloptEnumEltDef;
-use crate::crt::entry::PgReloptParseElt;
-use crate::crt::entry::PgTm;
-use crate::crt::entry::RELOPT_SAID;
-use crate::crt::entry::core_ereport;
-use crate::crt::entry::core_limits;
-use crate::crt::entry::get_rel_name;
-use crate::crt::entry::get_rel_relam;
-use crate::crt::entry::get_rel_relkind;
-use crate::crt::entry::j2date;
-use crate::crt::entry::pg_get_timezone_offset;
-use crate::crt::entry::pg_init_core;
-use crate::crt::entry::pg_next_dst_boundary;
-use crate::crt::entry::relopt_bool;
-use crate::crt::entry::relopt_int;
-use crate::crt::entry::relopt_real;
-use crate::crt::entry::relopt_str;
-use crate::crt::entry::sift_am_oid_is_derived;
-use crate::crt::entry::sift_analyze_validate_stemmer;
-use crate::crt::entry::sift_catalog_write_ok;
 #[cfg(feature = "testing")]
 use crate::crt::entry::sift_col_test_reloptions;
 #[cfg(feature = "testing")]
@@ -68,14 +8,30 @@ use crate::crt::entry::sift_proj_test_reloptions;
 #[cfg(feature = "testing")]
 use crate::crt::entry::sift_scope_test_reloptions;
 use crate::crt::entry::sysconf;
+use crate::crt::entry::{
+    CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS,
+    DetermineTimeZoneOffset, ERRCODE_INVALID_PARAM_VAL, GetCurrentStatementStartTimestamp,
+    PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgReloptParseElt, PgTm, RELOPT_SAID, core_ereport,
+    core_limits, get_rel_name, get_rel_relam, get_rel_relkind, j2date, pg_get_timezone_offset,
+    pg_init_core, pg_next_dst_boundary, relopt_bool, relopt_int, relopt_real, relopt_str,
+    sift_am_oid_is_derived, sift_analyze_validate_stemmer, sift_catalog_write_ok,
+};
 use crate::crt::host::pg_syms::sift_catalog_state;
-
+use core::ffi::{CStr, c_char, c_int, c_long, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_pg_agg_abi::sys::crt_entry::{
+    EntryCatalog, EntryCatalogDelete, EntryCatalogInsert, EntryCatalogUpdate, EntryCreateHeap,
+    EntryCreateTrigger, EntryDefineIndex, EntryDeleteDependency, EntryDeleteObject,
+    EntryExpressionDependency, EntryHash, EntryIndexState, EntryOptionName, EntryOwner, EntryQuote,
+    EntryRecordDependency, EntryReloptions, EntryResultSet, EntrySnapshot, EntryStats,
+    EntryVacuumError,
+};
+use std::ffi::CString;
 /* ---- Catalog cache, reloptions, and notices ---- */
-
 pub unsafe fn sift_catalog_absent() -> bool {
     unsafe { sift_catalog_state == 1 }
 }
-
 fn cat_lookup_oid(kind: i32, name: &'static CStr) -> u32 {
     let mut r = EntryCatalog::default();
     r.i32s_0 = kind;
@@ -83,7 +39,6 @@ fn cat_lookup_oid(kind: i32, name: &'static CStr) -> u32 {
     unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
     r.u32s_0
 }
-
 fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
     let mut r = EntryCatalog::default();
     r.i32s_0 = 4;
@@ -94,7 +49,6 @@ fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
     unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
     r.u32s_1
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_catalog() -> *const CSiftCatalog {
     unsafe {
@@ -126,7 +80,6 @@ pub unsafe extern "C" fn sift_catalog() -> *const CSiftCatalog {
         CATALOG_CELL.0.get()
     }
 }
-
 fn relopt_first_mention(name: &str) -> bool {
     let now = unsafe { GetCurrentStatementStartTimestamp() };
     RELOPT_SAID.with(|cell| {
@@ -144,7 +97,6 @@ fn relopt_first_mention(name: &str) -> bool {
         true
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rel_label(relid: u32) -> *const c_char {
     let mut r = EntryQuote::default();
@@ -157,7 +109,6 @@ pub unsafe extern "C" fn sift_rel_label(relid: u32) -> *const c_char {
         r.p0.cast()
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *const c_char) {
     let os = unsafe { CStr::from_ptr(old) }.to_string_lossy();
@@ -170,7 +121,6 @@ pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *c
         unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
     let ns = unsafe { CStr::from_ptr(name) }.to_string_lossy();
@@ -184,7 +134,6 @@ pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
         unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *mut c_void {
     let mut r = EntryReloptions::default();
@@ -235,7 +184,6 @@ pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *
         o.cast()
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSiftOptions {
     let mut r = EntryHash::default();
@@ -250,7 +198,6 @@ pub unsafe extern "C" fn sift_index_options(index: *mut HostRel) -> *const CSift
         DEFAULT_OPTS.0.get()
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_options_stemmer(opts: *const CSiftOptions) -> *const c_char {
     unsafe {
@@ -262,7 +209,6 @@ pub unsafe extern "C" fn sift_options_stemmer(opts: *const CSiftOptions) -> *con
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_options_fields(opts: *const CSiftOptions) -> *const c_char {
     unsafe {
@@ -274,10 +220,8 @@ pub unsafe extern "C" fn sift_options_fields(opts: *const CSiftOptions) -> *cons
         }
     }
 }
-
 #[cfg(feature = "testing")]
 unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ams: [&CStr; 5] = [
             c"sift",
@@ -363,15 +307,12 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
                 pr.p0 = fcinfo.cast();
                 pr.p1 = vals.as_mut_ptr().cast();
                 pr.p2 = nulls.as_mut_ptr().cast();
-
                 sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| pr.call(err));
             }
         }
     }
 }
-
 /* ---- Restrict writers ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_catalog_write_guard(what: *const c_char) {
     if !unsafe { sift_catalog_write_ok() } {
@@ -380,7 +321,6 @@ pub unsafe extern "C" fn sift_catalog_write_guard(what: *const c_char) {
         unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cat_update(catalog: *mut c_void, tup: *mut c_void) {
     unsafe {
@@ -391,7 +331,6 @@ pub unsafe extern "C" fn sift_cat_update(catalog: *mut c_void, tup: *mut c_void)
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cat_insert(catalog: *mut c_void, tup: *mut c_void) {
     unsafe {
@@ -402,7 +341,6 @@ pub unsafe extern "C" fn sift_cat_insert(catalog: *mut c_void, tup: *mut c_void)
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void) {
     unsafe {
@@ -413,7 +351,6 @@ pub unsafe extern "C" fn sift_cat_delete(catalog: *mut c_void, tid: *mut c_void)
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_depend(
     dependent: *const CObjectAddress,
@@ -429,7 +366,6 @@ pub unsafe extern "C" fn sift_depend(
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_depend_expr(
     dependent: *const CObjectAddress,
@@ -447,7 +383,6 @@ pub unsafe extern "C" fn sift_depend_expr(
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_undepend(
     class_id: u32,
@@ -467,7 +402,6 @@ pub unsafe extern "C" fn sift_undepend(
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_create_trigger(
     stmt: *mut c_void,
@@ -486,7 +420,6 @@ pub unsafe extern "C" fn sift_create_trigger(
     }
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_drop_object(object: *const CObjectAddress) {
     unsafe {
@@ -501,7 +434,6 @@ pub unsafe extern "C" fn sift_drop_object(object: *const CObjectAddress) {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> CObjectAddress {
     let mut out = CObjectAddress::default();
@@ -515,7 +447,6 @@ pub unsafe extern "C" fn sift_create_index(relid: u32, stmt: *mut c_void) -> COb
     }
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_set_state(index: u32, action: c_int) {
     unsafe {
@@ -526,7 +457,6 @@ pub unsafe extern "C" fn sift_index_set_state(index: u32, action: c_int) {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_create_matview(
     name: *const c_char,
@@ -549,7 +479,6 @@ pub unsafe extern "C" fn sift_create_matview(
         r.u32s_0
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_change_owner(relid: u32, owner_id: u32) {
     unsafe {
@@ -560,7 +489,6 @@ pub unsafe extern "C" fn sift_change_owner(relid: u32, owner_id: u32) {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err));
     }
 }
-
 pub(crate) fn sysconf_ram_bytes() -> u64 {
     const SC_PAGESIZE: c_int = 30;
     const SC_PHYS_PAGES: c_int = 85;
@@ -572,7 +500,6 @@ pub(crate) fn sysconf_ram_bytes() -> u64 {
         0
     }
 }
-
 pub(crate) fn nan_probe_add(op: c_int, prev_sig: bool, next_sig: bool, want_bits: &mut u64) -> u64 {
     let prev = if prev_sig {
         0x7ff0_0000_0000_0001u64
@@ -612,7 +539,6 @@ pub(crate) fn nan_probe_add(op: c_int, prev_sig: bool, next_sig: bool, want_bits
     *want_bits = want;
     r.u64s_2
 }
-
 pub(crate) unsafe fn pg_snap_read(
     snap: *const sift_abi::HostSnap,
     out: &mut crate::root::vis_snapkey::PgSnapFields,
@@ -631,12 +557,10 @@ pub(crate) unsafe fn pg_snap_read(
     (*out).xip = r.p1.cast();
     (*out).subxip = r.p2.cast();
 }
-
 pub(crate) unsafe fn tz_is_utc(tz: *const c_void) -> bool {
     let mut off: c_long = 0;
     unsafe { pg_get_timezone_offset(tz, &mut off) && off == 0 }
 }
-
 pub(crate) unsafe fn tz_next_dst(
     tz: *const c_void,
     unix_secs: i64,
@@ -661,7 +585,6 @@ pub(crate) unsafe fn tz_next_dst(
     *boundary_secs = boundary;
     r
 }
-
 pub(crate) unsafe fn tz_local_offset(tz: *const c_void, local: i64) -> i64 {
     use crate::abi::consts::USECS_PER_MINUTE;
     use sift_abi::pg::USECS_PER_HOUR;
@@ -692,19 +615,16 @@ pub(crate) unsafe fn tz_local_offset(tz: *const c_void, local: i64) -> i64 {
         -(DetermineTimeZoneOffset(&mut tm, tz.cast_mut()) as i64) * USECS_PER_SEC
     }
 }
-
 pub unsafe fn cache_create_context(name: *const c_char) -> *mut HostMemCtx {
     let mut out = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_rs_r3_cache_create_context(name, &mut out, &mut eb) };
     out
 }
-
 pub(crate) unsafe fn cache_destroy_hash(htab: *mut c_void) {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_rs_r3_cache_destroy_hash(htab, &mut eb) };
 }
-
 pub(crate) unsafe fn hash_create(
     name: *const c_char,
     nelem: c_long,
@@ -723,7 +643,6 @@ pub(crate) unsafe fn hash_create(
     let _ = unsafe { r.call(&mut eb) };
     r.p2
 }
-
 pub(crate) unsafe fn hash_search(
     htab: *mut c_void,
     key: *const c_void,
@@ -740,7 +659,6 @@ pub(crate) unsafe fn hash_search(
     let _ = unsafe { r.call(&mut eb) };
     r.p2
 }
-
 pub unsafe fn mcxt_register_cb(
     cx: *mut HostMemCtx,
     cb: *mut crate::root::cache::slot::PgMemCtxCallback,
@@ -759,12 +677,9 @@ pub unsafe fn mcxt_register_cb(
         let _ = r.call(&mut eb);
     }
 }
-
 /* ---- Reloption registration ---- */
-
 const LOCK_SHARE_UPD_EXCL: i32 = 4;
 use crate::abi::consts::LOCK_ACCESS_EXCL;
-
 static ANALYZER_NAMES: [PgReloptEnumEltDef; 3] = [
     PgReloptEnumEltDef {
         string_val: c"text".as_ptr(),
@@ -779,7 +694,6 @@ static ANALYZER_NAMES: [PgReloptEnumEltDef; 3] = [
         symbol_val: 0,
     },
 ];
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
     relopt_bool(
@@ -808,7 +722,6 @@ pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
         LOCK_SHARE_UPD_EXCL,
     );
 }
-
 pub(super) fn define_reloptions() {
     unsafe {
         let k = sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), 0, |out, err| {
@@ -881,9 +794,7 @@ pub(super) fn define_reloptions() {
         relopt_bool(k, c"vacuum_truncate", c"VACUUM gives the free blocks at the end of the index file back to the operating system (takes a brief exclusive lock when it can)", true, LOCK_SHARE_UPD_EXCL);
     }
 }
-
 /* ---- Unified C -> Rust callback multiplexer ---- */
-
 pub unsafe fn core_callback(
     host: &'static crate::RuntimeHost,
     id: u32,

@@ -1,7 +1,4 @@
-//! Calls from the columnar layer into the domains the embedding crate owns, registered once at load.
-
 use std::sync::OnceLock;
-
 macro_rules! host_group {
     ($group:ident: $Host:ident { $($(#[$meta:meta])* $kind:ident $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?;)* }) => {
         #[derive(Debug)]
@@ -16,8 +13,6 @@ macro_rules! host_group {
     (@call [$($head:tt)*] fallible_c $($rest:tt)*) => { host_group!(@call [$($head)*] fallible $($rest)*); };
     (@call [$($head:tt)*] fallible $group:ident $name:ident($($arg:ident: $ty:ty),*)) => {
         $($head)*
-        /// # Safety
-        /// The contract of the registered target.
         #[inline]
         pub unsafe fn $name($($arg: $ty),*) -> Result<(), sift_host::SiftError> {
             unsafe { sift_pg_base::host_result!((crate::host::get().$group.$name)($($arg),*)) }
@@ -42,17 +37,13 @@ macro_rules! host_group {
     };
     (@raw [$($head:tt)*] $group:ident $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
         $($head)*
-        /// # Safety
-        /// The contract of the registered function of the same name.
         #[inline]
         #[allow(clippy::too_many_arguments)]
         pub unsafe fn $name($($arg: $ty),*) $(-> $ret)? {
-            // SAFETY: forwarded to the caller of this wrapper.
             unsafe { (crate::host::get().$group.$name)($($arg),*) }
         }
     };
 }
-
 pub mod agg;
 pub mod f1;
 pub mod f2;
@@ -61,8 +52,6 @@ pub mod f2_store;
 pub mod sys;
 pub mod table;
 pub mod types;
-
-/// The function table the embedding crate registers.
 #[derive(Debug)]
 pub struct ColHost {
     pub agg: agg::AggHost,
@@ -73,18 +62,10 @@ pub struct ColHost {
     pub sys: sys::SysHost,
     pub table: table::TableHost,
 }
-
 static HOST: OnceLock<&'static ColHost> = OnceLock::new();
-
-/// Installs the table; the first registration wins.
 pub fn register(host: &'static ColHost) {
     let _ = HOST.set(host);
 }
-
-/// The registered table.
-///
-/// # Panics
-/// When nothing was registered: `sift_rs_init` registers it before any columnar entry point runs.
 #[inline]
 pub fn get() -> &'static ColHost {
     match HOST.get() {

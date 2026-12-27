@@ -1,22 +1,10 @@
-//! Direct C-ABI FFI cutover for `src/col/f2/agg/map_preagg.c`
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::fold_cover`.
-
 mod batch;
 mod dist_plan;
-
-pub(crate) use batch::{prep_batch_rs, sift_pg_map_chunk_cx};
-pub(crate) use dist_plan::*;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_f2_agg::map_preagg::fold_cover::{
-    map_bin_direct_counts, map_bin_mask_sum, map_rows_count_tag,
-};
-use sift_f2_agg::map_preagg::kmap::pag_enum_hash;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::common::err_failed;
+pub(crate) use crate::consts::{
+    DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SIFT_PAG_NBINS,
+};
+use crate::consts::{MAP_BIN_COUNT, MAP_DIST_ONLY, MAP_ROWS_COUNT, MAP_ROWS_ONLY};
 use crate::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS, make_str_view};
 pub(crate) use crate::map::contract::sift_agg_map_enum_hash_count;
 use crate::map::dim::sift_agg_map_dim_ldim_first;
@@ -33,27 +21,27 @@ use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
 use crate::preagg::live::{CLiveGran, CLivePartDict};
 use crate::preagg::scope::{CSiftPreaggGroupHdr, sift_agg_preagg_scope_cell_mult};
 use crate::source::totals::CAggAcc;
+pub(crate) use batch::{prep_batch_rs, sift_pg_map_chunk_cx};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+pub(crate) use dist_plan::*;
 use sift_abi::SiftErrBuf;
 pub(crate) use sift_abi::agg::{SAGG_C_I32, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
+use sift_f2_agg::map_preagg::fold_cover::{
+    map_bin_direct_counts, map_bin_mask_sum, map_rows_count_tag,
+};
+use sift_f2_agg::map_preagg::kmap::pag_enum_hash;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_scale_acc;
 pub(crate) use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_spec_scalable;
 use sift_pg_base::guard::opt_slice;
-
-pub(crate) use crate::consts::{
-    DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SIFT_PAG_NBINS,
-};
-use crate::consts::{MAP_BIN_COUNT, MAP_DIST_ONLY, MAP_ROWS_COUNT, MAP_ROWS_ONLY};
-
 pub(crate) use sift_pg_f2_storage::consts::SIFT_PAG_DIST_LIST_MAX;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) const SIFT_PAG_DIST_PACKED_MAX: u32 = 8192;
 pub(crate) use crate::consts::{SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PSCOPE_NONE};
 pub(crate) const SPILL_MEMORY_CLASS: u32 = 5;
-
 use crate::map::contract::pag_bins_size;
-
 use crate::map::dim::pag_enum_size;
-
 #[inline]
 const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     if (cd.flags & (1 << 3)) != 0 {
@@ -62,9 +50,7 @@ const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
         0
     }
 }
-
 use crate::map::dim::pag_cell_ndist;
-
 #[inline]
 pub(crate) const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
     144 + (cd.nmeasures as usize) * 48
@@ -73,26 +59,18 @@ pub(crate) const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
         + pag_cell_ndist(cd) * 8
         + (cd.nsketches as usize) * 8
 }
-
 #[inline]
 pub(crate) const fn pag_dist_off(cd: &CSiftPreaggCubeDesc, slot: usize) -> usize {
     pag_cell_size(cd) - pag_cell_ndist(cd) * 8 + slot * 8
 }
-
 #[inline]
 const fn pag_fact_off(cd: &CSiftPreaggCubeDesc) -> usize {
     144 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd)
 }
-
 use batch::{
     dist_read_one_rs, dist_values_buf_rs, emit_group_rs, sift_pg_map_dist_batch_read,
     sift_pg_map_float_overflow, sift_pg_map_my_pid,
 };
-
-/// Direct C-ABI export of `sift_agg_map_dist_gran_ok`.
-///
-/// # Safety
-/// All pointers match `sift_agg_map_dist_gran_ok`.
 pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -104,7 +82,6 @@ pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
     if m.is_null() {
         return false;
     }
-    // SAFETY: `m` checked non-null and holds valid `pb` and `spec`.
     unsafe {
         let mr = &mut *m;
         sift_agg_preagg_dist3_cells_ok(
@@ -129,21 +106,14 @@ pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
         )
     }
 }
-
-/// Direct C-ABI export of `sift_agg_map_cell_passes`.
-///
-/// # Safety
-/// All pointers match `sift_agg_map_cell_passes`.
 pub(crate) unsafe fn sift_agg_map_cell_passes(
     m: *const CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> bool {
-    // SAFETY: same cell and binding contract.
     unsafe { !m.is_null() && map_cell_weight(m, o, cd, grp, (*(*m).u).ps.npred) != 0 }
 }
-
 #[inline(always)]
 unsafe fn map_cell_weight(
     m: *const CMapPreagg,
@@ -152,7 +122,6 @@ unsafe fn map_cell_weight(
     grp: *const CSiftPreaggGroupHdr,
     npred: c_int,
 ) -> u32 {
-    // SAFETY: the caller supplies the live binding and its predicate prefix.
     unsafe {
         let mr = &*m;
         if !mr.list_ext.is_null() {
@@ -209,9 +178,7 @@ unsafe fn map_cell_weight(
         }
     }
 }
-
 pub(crate) unsafe fn batch_reset_impl(m: *mut CMapPreagg) {
-    // SAFETY: `m` and `m.u` are live scan state.
     unsafe {
         let mr = &mut *m;
         let nel = (*mr.u).nel.max(0) as usize;
@@ -234,7 +201,6 @@ pub(crate) unsafe fn batch_reset_impl(m: *mut CMapPreagg) {
         sift_agg_map_dim_batch_reset(m);
     }
 }
-
 unsafe fn cell_acc_impl(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
@@ -246,7 +212,6 @@ unsafe fn cell_acc_impl(
     out: *mut CAggAcc,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `m`, `cd`, `grp`, `out` are valid pointers.
     unsafe {
         let mr = &mut *m;
         let meas = *mr.pb.meas.add(j);
@@ -303,14 +268,12 @@ unsafe fn cell_acc_impl(
         let _ = cd;
     }
 }
-
 pub(crate) unsafe fn emit_cells_impl(
     m: *mut CMapPreagg,
     ndist: c_int,
     n: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `prep_batch_rs` and `emit_group_rs` wrap PG calls in `SIFT_HOST_TRY`.
     unsafe {
         prep_batch_rs(m, n, true, err);
         if err_failed(err) {
@@ -323,13 +286,11 @@ pub(crate) unsafe fn emit_cells_impl(
         emit_group_rs(m, ndist, n, err);
     }
 }
-
 unsafe fn batch_push_impl(m: *mut CMapPreagg, mut n: u32, err: *mut SiftErrBuf) -> u32 {
     n += 1;
     if (n as usize) < VEC_LEN {
         return n;
     }
-    // SAFETY: `m` is valid.
     unsafe {
         emit_cells_impl(m, 0, n, err);
         if !err_failed(err) {
@@ -338,7 +299,6 @@ unsafe fn batch_push_impl(m: *mut CMapPreagg, mut n: u32, err: *mut SiftErrBuf) 
     }
     0
 }
-
 unsafe fn push_bins_impl(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
@@ -346,13 +306,11 @@ unsafe fn push_bins_impl(
     mut n: u32,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: `m`, `cd`, `grp` are valid.
     unsafe {
         let bins = &*grp
             .byte_add(144 + ((*cd).nmeasures as usize) * 48)
             .cast::<[u32; 5]>();
-        let mut left = (*grp).row_count;
-        let mut whole = true;
+        let (mut left, mut whole) = ((*grp).row_count, true);
         let naggs = (*(*m).spec).naggs.max(0) as usize;
         #[allow(clippy::needless_range_loop)]
         for b in 0..=SIFT_PAG_NBINS {
@@ -398,7 +356,6 @@ unsafe fn push_bins_impl(
         n
     }
 }
-
 unsafe fn fold_cell_count_only(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
@@ -410,7 +367,6 @@ unsafe fn fold_cell_count_only(
     if cnt == 0 {
         return n;
     }
-    // SAFETY: `m`, `cd`, `grp` are valid.
     unsafe {
         let naggs = (*(*m).spec).naggs.max(0) as usize;
         crate::map_helpers::map_cell_dims_rs(m, grp, n, err);
@@ -427,7 +383,6 @@ unsafe fn fold_cell_count_only(
         batch_push_impl(m, n, err)
     }
 }
-
 unsafe fn fold_cell_enum_group(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
@@ -435,7 +390,6 @@ unsafe fn fold_cell_enum_group(
     mut n: u32,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: `m`, `cd`, `grp` hold valid enum section and dictionary.
     unsafe {
         let cdr = &*cd;
         let base = grp.cast::<u8>();
@@ -448,8 +402,7 @@ unsafe fn fold_cell_enum_group(
             None
         };
         let pd = &*(*m).pb.enum_dict.cast::<CLivePartDict>();
-        let ec = (*m).pb.enum_group_col as usize;
-        let nd = pd.n as usize;
+        let (ec, nd) = ((*m).pb.enum_group_col as usize, pd.n as usize);
         let offs = opt_slice(pd.off, nd + 1);
         for s in 0..4 {
             let cnt = u64::from(match nn {
@@ -478,7 +431,6 @@ unsafe fn fold_cell_enum_group(
         n
     }
 }
-
 pub(crate) unsafe fn fold_cell_one_impl(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
@@ -487,7 +439,6 @@ pub(crate) unsafe fn fold_cell_one_impl(
     mut n: u32,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: `m`, `cd`, `grp` are valid.
     unsafe {
         let naggs = (*(*m).spec).naggs.max(0) as usize;
         for p in 0..cmatch {

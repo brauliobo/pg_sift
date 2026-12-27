@@ -1,25 +1,13 @@
+use crate::group::cmp::CSiftCompact;
+use crate::par::group_key::*;
+use crate::par::tseries::CSiftParGroupBatch;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_ht::hash::hash1;
-
-use sift_pg_core::sys::runtime::shm_par::CRadixOut;
-use sift_pg_core::sys::runtime::shm_par::sift_radix_reserve_flush;
-
-use crate::group::cmp::CSiftCompact;
-use crate::par::tseries::CSiftParGroupBatch;
-
-use crate::par::group_key::*;
-
-/// Returns fixed byte size of a word-only record (`pgk_word_rec_size`).
-///
-/// # Safety
-/// `sp` must be a valid pointer.
+use sift_pg_core::sys::runtime::shm_par::{CRadixOut, sift_radix_reserve_flush};
 pub unsafe extern "C" fn pgk_word_rec_size(sp: *const CSiftParGroupSpec, partial: bool) -> u32 {
-    // SAFETY: `sp` is valid.
     let s = unsafe { &*sp };
     let n = i32::from(s.nk) + i32::from(s.nsum);
     let words = if partial {
@@ -31,17 +19,11 @@ pub unsafe extern "C" fn pgk_word_rec_size(sp: *const CSiftParGroupSpec, partial
     };
     8 * words
 }
-
-/// Computes total record bytes and string payload bytes for a batch (`pgk_batch_bytes`).
-///
-/// # Safety
-/// `sp`, `b`, and `strbytes` must be valid pointers.
 pub unsafe extern "C" fn pgk_batch_bytes(
     sp: *const CSiftParGroupSpec,
     b: *const CSiftParGroupBatch,
     strbytes: *mut usize,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, batch) = (&*sp, &*b);
         let base_rec = if s.strs != 0 {
@@ -49,8 +31,7 @@ pub unsafe extern "C" fn pgk_batch_bytes(
         } else {
             u64::from(pgk_word_rec_size(sp, false))
         };
-        let mut bytes = u64::from(batch.n) * base_rec;
-        let mut sb = 0usize;
+        let (mut bytes, mut sb) = (u64::from(batch.n) * base_rec, 0usize);
         for j in 0..s.nk as usize {
             if !is_str(s, j) {
                 continue;
@@ -67,12 +48,10 @@ pub unsafe extern "C" fn pgk_batch_bytes(
         bytes
     }
 }
-
 #[inline]
 unsafe fn radix_reserve_local(o: *mut c_void, part: u32, len: u32) -> *mut u8 {
     let ro = o.cast::<CRadixOut>();
     let pi = part as usize;
-    // SAFETY: `ro` points to a valid initialized `CRadixOut` and `pi < 64`.
     unsafe {
         let fill = u32::from((*ro).fill[pi]);
         if len > SIFT_RADIX_LINE as u32 - fill {
@@ -83,7 +62,6 @@ unsafe fn radix_reserve_local(o: *mut c_void, part: u32, len: u32) -> *mut u8 {
         (*ro).line[pi].0.as_mut_ptr().add(fill as usize)
     }
 }
-
 unsafe fn put_words(
     o: *mut c_void,
     part: u32,
@@ -91,16 +69,13 @@ unsafe fn put_words(
     partial: bool,
     r: &CSiftParGroupRow,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let words = (pgk_word_rec_size(sp, partial) / 8) as usize;
         let dst = radix_reserve_local(o, part, (8 * words) as u32).cast::<u64>();
         if dst.is_null() {
             return false;
         }
-        let nk = sp.nk as usize;
-        let nsum = sp.nsum as usize;
-
+        let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
         ptr::copy_nonoverlapping(r.key.as_ptr(), dst, nk);
         let mut i = nk;
         if partial {
@@ -115,11 +90,9 @@ unsafe fn put_words(
             *dst.add(i) = 0;
             i += 1;
         }
-
         true
     }
 }
-
 unsafe fn put_mixed(
     o: *mut c_void,
     part: u32,
@@ -128,7 +101,6 @@ unsafe fn put_mixed(
     r: &CSiftParGroupRow,
     h32: &[u32; 32],
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut size = 8u64 * (u64::from(sp.nk) + u64::from(sp.nsum) + u64::from(partial));
         for j in 0..sp.nk as usize {
@@ -152,7 +124,6 @@ unsafe fn put_mixed(
             } else {
                 r.key[j]
             };
-
             ptr::copy_nonoverlapping(hdr.to_ne_bytes().as_ptr(), q, 8);
             q = q.add(8);
             if body > 0 {
@@ -173,11 +144,6 @@ unsafe fn put_mixed(
         true
     }
 }
-
-/// Writes row `r` to its hash partition in `SiftRadixOut` `o` (`pgk_put`).
-///
-/// # Safety
-/// `c`, `sp`, `o`, and `r` must be valid pointers.
 pub unsafe extern "C" fn pgk_put(
     c: *const CSiftCompact,
     sp: *const CSiftParGroupSpec,
@@ -185,7 +151,6 @@ pub unsafe extern "C" fn pgk_put(
     partial: bool,
     r: *const CSiftParGroupRow,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (t, spec, row) = (&*c, &*sp, &*r);
         let mut h32 = [0u32; 32];
@@ -217,11 +182,6 @@ pub unsafe extern "C" fn pgk_put(
         }
     }
 }
-
-/// Writes row `r` to explicit partition `part` of `SiftRadixOut` `o` (`pgk_put_to`).
-///
-/// # Safety
-/// `sp`, `o`, and `r` must be valid pointers.
 pub unsafe extern "C" fn pgk_put_to(
     sp: *const CSiftParGroupSpec,
     o: *mut c_void,
@@ -229,7 +189,6 @@ pub unsafe extern "C" fn pgk_put_to(
     partial: bool,
     r: *const CSiftParGroupRow,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spec, row) = (&*sp, &*r);
         let h32 = [0u32; 32];
@@ -240,11 +199,6 @@ pub unsafe extern "C" fn pgk_put_to(
         }
     }
 }
-
-/// Parses one serialized radix record at `b` into `r` and `h32` (`pgk_parse`).
-///
-/// # Safety
-/// `sp`, `b`, `r`, and `h32` must be valid pointers.
 pub unsafe extern "C" fn pgk_parse(
     sp: *const CSiftParGroupSpec,
     partial: bool,
@@ -252,16 +206,13 @@ pub unsafe extern "C" fn pgk_parse(
     r: *mut CSiftParGroupRow,
     h32: *mut u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spec, row) = (&*sp, &mut *r);
         let mut q = b;
         for j in 0..spec.nk as usize {
             let mut x_b = [0u8; 8];
-
             ptr::copy_nonoverlapping(q, x_b.as_mut_ptr(), 8);
             q = q.add(8);
-
             let x = u64::from_ne_bytes(x_b);
             if !is_str(spec, j) {
                 row.key[j] = x;
@@ -294,17 +245,11 @@ pub unsafe extern "C" fn pgk_parse(
         }
     }
 }
-
-/// Compares two parallel group keys (`pgk_cmp`).
-///
-/// # Safety
-/// `sp` and pointer fields inside `a` and `b` must be valid.
 pub unsafe extern "C" fn pgk_cmp(
     sp: *const CSiftParGroupSpec,
     a: CSiftParGroupKey,
     b: CSiftParGroupKey,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*sp;
         let nkeys = (i32::from(s.nk) - i32::from(s.has_knulls)) as usize;

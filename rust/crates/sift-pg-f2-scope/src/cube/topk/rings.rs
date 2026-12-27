@@ -3,11 +3,6 @@ use super::monthmap::{
     monthmap_ngranules_inner, monthmap_nmonths_inner,
 };
 use super::*;
-
-/// FFI entrypoint for `sift_scope_monthmap_granules`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -17,7 +12,6 @@ pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `r` is valid.
     match unsafe { monthmap_granules_inner(m, &*r, month, out, max, err) } {
         Ok(n) => {
             *n_out = n;
@@ -26,21 +20,16 @@ pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
         Err(st) => st,
     }
 }
-
 /* ---- 3. Newest rows & extra rings ---- */
-
 struct NewestSet<'a> {
     e: &'a mut [SiftScopeNewestC],
     n: usize,
 }
-
 impl<'a> NewestSet<'a> {
     #[inline]
     fn cmp_item(a: &SiftScopeNewestC, b: &SiftScopeNewestC) -> i32 {
-        // SAFETY: pure comparison on valid references.
         unsafe { sift_newest_cmp(a, b) }
     }
-
     fn sift_up(&mut self, mut i: usize) {
         while i > 0 {
             let p = (i - 1) / 2;
@@ -52,7 +41,6 @@ impl<'a> NewestSet<'a> {
             }
         }
     }
-
     fn sift_down_len(slice: &mut [SiftScopeNewestC], mut i: usize) {
         let n = slice.len();
         loop {
@@ -72,7 +60,6 @@ impl<'a> NewestSet<'a> {
             i = m;
         }
     }
-
     fn offer(&mut self, c: SiftScopeNewestC) {
         if self.n < self.e.len() {
             let idx = self.n;
@@ -84,7 +71,6 @@ impl<'a> NewestSet<'a> {
             Self::sift_down_len(&mut self.e[..self.n], 0);
         }
     }
-
     fn finish(&mut self) {
         let mut n = self.n;
         while n > 1 {
@@ -96,7 +82,6 @@ impl<'a> NewestSet<'a> {
         }
     }
 }
-
 #[inline]
 fn span_month_local(month_id: i32) -> SiftScopeSpanC {
     let end = sift_scope_month_end(month_id);
@@ -107,9 +92,7 @@ fn span_month_local(month_id: i32) -> SiftScopeSpanC {
         hi: end,
     }
 }
-
 use crate::f2::cube::overlay::span_meets as span_meets_local;
-
 unsafe fn scan_months(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -118,55 +101,63 @@ unsafe fn scan_months(
     set: &mut NewestSet<'_>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads monthmap counts.
-    let nb_est = match unsafe { monthmap_nmonths_inner(m, r, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let mut bk = vec![SiftScopeMonthBucketC::default(); nb_est.max(1) as usize];
-    // SAFETY: reads buckets.
-    let nb = match unsafe { monthmap_buckets_inner(m, r, bk.as_mut_ptr(), nb_est, err) } {
-        Ok(v) => v as usize,
-        Err(st) => return st,
-    };
-    let mut nrefs = 0u32;
-    // SAFETY: counts key refs.
-    crate::try_status!(unsafe { sift_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs, err) });
-    let mut refs = vec![SiftScopeGranRefC::default(); nrefs.max(1) as usize];
-    let mut got_refs = 0u32;
-    // SAFETY: reads key refs.
-    crate::try_status!(unsafe {
-        sift_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got_refs, err)
-    });
-    // SAFETY: reads monthmap granule count.
-    let ng_cap = match unsafe { monthmap_ngranules_inner(m, r, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let mut ords = vec![0u32; ng_cap.max(1) as usize];
-    let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS as usize];
-    for bucket in &bk[..nb] {
-        let ms = span_month_local(bucket.month_id);
-        if let Some(b) = bound
-            && ms.lo > b.time
-        {
-            continue;
-        }
-        if set.n == set.e.len() && !ms.hi_open && ms.hi <= set.e[0].time {
-            break;
-        }
-        // SAFETY: reads bucket granule ordinals.
-        let ng = match unsafe {
-            monthmap_bucket_granules_inner(m, r, bucket, ords.as_mut_ptr(), ng_cap, err)
-        } {
+    unsafe {
+        let nb_est = match monthmap_nmonths_inner(m, r, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let mut bk = vec![SiftScopeMonthBucketC::default(); nb_est.max(1) as usize];
+        let nb = match monthmap_buckets_inner(m, r, bk.as_mut_ptr(), nb_est, err) {
             Ok(v) => v as usize,
             Err(st) => return st,
         };
-        for &ord in &ords[..ng] {
-            let gr = refs[ord as usize];
-            // SAFETY: scans matching strides in reverse chronological order.
-            let st = unsafe {
-                scan_granule_strides(
+        let mut nrefs = 0u32;
+        crate::try_status!(sift_f2a_scope_key_refs(
+            m,
+            r,
+            ptr::null_mut(),
+            &mut nrefs,
+            err
+        ));
+        let mut refs = vec![SiftScopeGranRefC::default(); nrefs.max(1) as usize];
+        let mut got_refs = 0u32;
+        crate::try_status!(sift_f2a_scope_key_refs(
+            m,
+            r,
+            refs.as_mut_ptr(),
+            &mut got_refs,
+            err
+        ));
+        let ng_cap = match monthmap_ngranules_inner(m, r, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let mut ords = vec![0u32; ng_cap.max(1) as usize];
+        let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS as usize];
+        for bucket in &bk[..nb] {
+            let ms = span_month_local(bucket.month_id);
+            if let Some(b) = bound
+                && ms.lo > b.time
+            {
+                continue;
+            }
+            if set.n == set.e.len() && !ms.hi_open && ms.hi <= set.e[0].time {
+                break;
+            }
+            let ng = match monthmap_bucket_granules_inner(
+                m,
+                r,
+                bucket,
+                ords.as_mut_ptr(),
+                ng_cap,
+                err,
+            ) {
+                Ok(v) => v as usize,
+                Err(st) => return st,
+            };
+            for &ord in &ords[..ng] {
+                let gr = refs[ord as usize];
+                let st = scan_granule_strides(
                     e,
                     gr,
                     r.scope_key,
@@ -187,36 +178,42 @@ unsafe fn scan_months(
                             set.offer(row);
                         }
                     },
-                )
-            };
-            crate::try_status!(st);
+                );
+                crate::try_status!(st);
+            }
         }
+        set.finish();
+        SiftStatus::Ok
     }
-    set.finish();
-    SiftStatus::Ok
 }
-
 unsafe fn read_key_refs(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<SiftScopeGranRefC>, SiftStatus> {
-    let mut nrefs = 0u32;
-    // SAFETY: counts key refs.
-    crate::check_status(unsafe {
-        sift_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs, err)
-    })?;
-    let mut refs = vec![SiftScopeGranRefC::default(); nrefs as usize];
-    let mut got = 0u32;
-    if nrefs > 0 {
-        // SAFETY: reads key refs.
-        crate::check_status(unsafe {
-            sift_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got, err)
-        })?;
+    unsafe {
+        let mut nrefs = 0u32;
+        crate::check_status(sift_f2a_scope_key_refs(
+            m,
+            r,
+            ptr::null_mut(),
+            &mut nrefs,
+            err,
+        ))?;
+        let mut refs = vec![SiftScopeGranRefC::default(); nrefs as usize];
+        let mut got = 0u32;
+        if nrefs > 0 {
+            crate::check_status(sift_f2a_scope_key_refs(
+                m,
+                r,
+                refs.as_mut_ptr(),
+                &mut got,
+                err,
+            ))?;
+        }
+        Ok(refs)
     }
-    Ok(refs)
 }
-
 unsafe fn scan_granule_strides<C>(
     e: *const sift_abi::HostScopeEntity,
     gr: SiftScopeGranRefC,
@@ -228,28 +225,28 @@ unsafe fn scan_granule_strides<C>(
     mut want_stride: impl FnMut(&C, &SiftTimeStrideC) -> bool,
     mut on_row: impl FnMut(&mut C, SiftScopeNewestC),
 ) -> SiftStatus {
-    let mut st_ptr = ptr::null();
-    let mut nst = 0u32;
-    // SAFETY: reads time strides.
-    crate::try_status!(unsafe {
-        sift_f2a_ent_strides(e, gr.global_granule_idx, &mut st_ptr, &mut nst, err)
-    });
-    let strides = if nst == 0 {
-        &[][..]
-    } else {
-        // SAFETY: `st_ptr` has `nst` entries.
-        unsafe { slice::from_raw_parts(st_ptr, nst as usize) }
-    };
-    let n = strides.len();
-    for step in 0..n {
-        let s = if reverse { n - 1 - step } else { step };
-        if !want_stride(ctx, &strides[s]) {
-            continue;
-        }
-        let mut nr = 0u32;
-        // SAFETY: scans stride rows.
-        crate::try_status!(unsafe {
-            sift_f2a_ent_scan_stride(
+    unsafe {
+        let (mut st_ptr, mut nst) = (ptr::null(), 0u32);
+        crate::try_status!(sift_f2a_ent_strides(
+            e,
+            gr.global_granule_idx,
+            &mut st_ptr,
+            &mut nst,
+            err
+        ));
+        let strides = if nst == 0 {
+            &[][..]
+        } else {
+            slice::from_raw_parts(st_ptr, nst as usize)
+        };
+        let n = strides.len();
+        for step in 0..n {
+            let s = if reverse { n - 1 - step } else { step };
+            if !want_stride(ctx, &strides[s]) {
+                continue;
+            }
+            let mut nr = 0u32;
+            crate::try_status!(sift_f2a_ent_scan_stride(
                 e,
                 gr.global_granule_idx,
                 s as u32,
@@ -258,21 +255,19 @@ unsafe fn scan_granule_strides<C>(
                 rows.as_mut_ptr(),
                 &mut nr,
                 err,
-            )
-        });
-        for &row in &rows[..nr as usize] {
-            on_row(ctx, row);
+            ));
+            for &row in &rows[..nr as usize] {
+                on_row(ctx, row);
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 #[derive(Copy, Clone)]
 struct RingGran {
     zmax: i64,
     gr: SiftScopeGranRefC,
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn ring_granules(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -284,14 +279,11 @@ unsafe fn ring_granules(
     bound: Option<&SiftScopeNewestC>,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<RingGran>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let refs = read_key_refs(m, r, err)?;
         let mut g = Vec::with_capacity(refs.len());
         for &gr in &refs {
-            let mut zmin = 0i64;
-            let mut zmax = 0i64;
-            let mut ok = false;
+            let (mut zmin, mut zmax, mut ok) = (0i64, 0i64, false);
             crate::check_status(sift_f2a_ent_ring_zone(
                 e,
                 gr.global_granule_idx,
@@ -314,7 +306,6 @@ unsafe fn ring_granules(
         Ok(g)
     }
 }
-
 unsafe fn ring_walk(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -324,7 +315,6 @@ unsafe fn ring_walk(
     set: &mut NewestSet<'_>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = match ring_granules(m, r, ring, e, i64::MIN, i64::MAX, bound, err) {
             Ok(v) => v,
@@ -358,7 +348,6 @@ unsafe fn ring_walk(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn latest_ring_raw(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -371,7 +360,6 @@ unsafe fn latest_ring_raw(
     from_ring: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *from_ring = 0;
         if n == 0 {
@@ -382,10 +370,8 @@ unsafe fn latest_ring_raw(
         } else {
             sift_scope_ring_present(m, r, ring)
         };
-        let mut set_n = 0usize;
-        let mut last = SiftScopeNewestC::default();
-        let mut bounded = false;
-        let mut spill = true;
+        let (mut set_n, mut last) = (0usize, SiftScopeNewestC::default());
+        let (mut bounded, mut spill) = (false, true);
         if !filtered && present {
             let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
             let mut k = 0u32;
@@ -457,12 +443,7 @@ unsafe fn latest_ring_raw(
         Ok(set_n as u32)
     }
 }
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-/// FFI entrypoint for `sift_scope_latest`.
-///
-/// # Safety
-/// Pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_latest(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -475,21 +456,16 @@ pub unsafe fn sift_rs_f2a_scope_latest(
     got_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointers are valid.
-    match unsafe { latest_ring_raw(m, &*r, 0, n, filtered, e, out, &mut *from_ring, err) } {
-        Ok(got) => {
-            // SAFETY: `got_out` is valid.
-            unsafe { *got_out = got };
-            SiftStatus::Ok
+    unsafe {
+        match latest_ring_raw(m, &*r, 0, n, filtered, e, out, &mut *from_ring, err) {
+            Ok(got) => {
+                *got_out = got;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
-/// FFI entrypoint for `sift_scope_latest_ring`.
-///
-/// # Safety
-/// Pointers must be valid (`tie_at_cut` may be null).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_latest_ring(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -504,7 +480,6 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
     got_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ring >= meta_topk_info(m).ntopk_rings {
             return set_err(
@@ -540,21 +515,14 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
         if kept > 0 {
             ptr::copy_nonoverlapping(tmp.as_ptr(), out, kept as usize);
         }
-
         *from_ring = fr.min(kept);
         if !tie_at_cut.is_null() {
             *tie_at_cut = got > n && tmp[n as usize].time == tmp[(n - 1) as usize].time;
         }
         *got_out = kept;
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_ring_ties`.
-///
-/// # Safety
-/// Pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_ring_ties(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -566,7 +534,6 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ring >= meta_topk_info(m).ntopk_rings {
             return set_err(
@@ -650,50 +617,46 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `spec` and `cand` (for `ncand`) must be valid.
 pub(crate) unsafe fn sift_scope_rings_pick(
     spec: *mut c_void,
     cand: *const SiftScopeRingCandC,
     ncand: u32,
 ) -> u32 {
-    let mut member_leaf = 0i16;
-    let mut time_leaf = 0i16;
-    // SAFETY: reads `member_leaf` and `time_leaf` from `spec`.
-    unsafe { sift_f2a_spec_rings_info(spec.cast(), &mut member_leaf, &mut time_leaf) };
-    let mut ok: Vec<SiftScopeRingCandC> = Vec::with_capacity(ncand as usize);
-    for &c in unsafe { sift_pg_base::guard::opt_slice(cand, ncand.max(0) as usize) } {
-        if c.leaf >= 0
-            && c.leaf != member_leaf
-            && c.leaf != time_leaf
-            && (SIFT_RING_KIND_TIMESTAMP..=SIFT_RING_KIND_ORDINAL).contains(&c.kind)
-            && c.nrows > 0
-            && (c.nrows - c.nnull) * 100 >= c.nrows * SIFT_SCOPE_RING_NONNULL_PCT
-        {
-            ok.push(c);
-        }
-    }
-    ok.sort_unstable_by(|x, y| {
-        let xs = u128::from(x.nrows - x.nnull) * u128::from(y.nrows);
-        let ys = u128::from(y.nrows - y.nnull) * u128::from(x.nrows);
-        x.kind
-            .cmp(&y.kind)
-            .then_with(|| ys.cmp(&xs))
-            .then_with(|| x.leaf.cmp(&y.leaf))
-    });
-    let mut extra = [-1i16; 3];
-    let mut rings = 1u32;
-    if time_leaf >= 0 {
-        for c in &ok {
-            if rings >= SIFT_SCOPE_TOPK_RINGS_CAP as u32 {
-                break;
+    unsafe {
+        let (mut member_leaf, mut time_leaf) = (0i16, 0i16);
+        sift_f2a_spec_rings_info(spec.cast(), &mut member_leaf, &mut time_leaf);
+        let mut ok: Vec<SiftScopeRingCandC> = Vec::with_capacity(ncand as usize);
+        for &c in sift_pg_base::guard::opt_slice(cand, ncand.max(0) as usize) {
+            if c.leaf >= 0
+                && c.leaf != member_leaf
+                && c.leaf != time_leaf
+                && (SIFT_RING_KIND_TIMESTAMP..=SIFT_RING_KIND_ORDINAL).contains(&c.kind)
+                && c.nrows > 0
+                && (c.nrows - c.nnull) * 100 >= c.nrows * SIFT_SCOPE_RING_NONNULL_PCT
+            {
+                ok.push(c);
             }
-            extra[(rings - 1) as usize] = c.leaf;
-            rings += 1;
         }
+        ok.sort_unstable_by(|x, y| {
+            let xs = u128::from(x.nrows - x.nnull) * u128::from(y.nrows);
+            let ys = u128::from(y.nrows - y.nnull) * u128::from(x.nrows);
+            x.kind
+                .cmp(&y.kind)
+                .then_with(|| ys.cmp(&xs))
+                .then_with(|| x.leaf.cmp(&y.leaf))
+        });
+        let mut extra = [-1i16; 3];
+        let mut rings = 1u32;
+        if time_leaf >= 0 {
+            for c in &ok {
+                if rings >= SIFT_SCOPE_TOPK_RINGS_CAP as u32 {
+                    break;
+                }
+                extra[(rings - 1) as usize] = c.leaf;
+                rings += 1;
+            }
+        }
+        sift_f2a_spec_rings_set(spec.cast(), rings as u8, extra.as_ptr());
+        rings
     }
-    // SAFETY: updates `spec->extra_leaf` and `spec->ntopk_rings`.
-    unsafe { sift_f2a_spec_rings_set(spec.cast(), rings as u8, extra.as_ptr()) };
-    rings
 }

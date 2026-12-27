@@ -1,9 +1,8 @@
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use crate::common::{sift_agg_json_text_unambiguous, sift_f2_agg_strip_relabel_node};
+use crate::consts::{
+    RELKIND_INDEX, RELKIND_RELATION, SIFT_AGG_JMEMBER_VATT, SIFT_DYNP_I64_EQ, SIFT_DYNP_I64_RANGE,
+    SIFT_DYNP_STR_EQ, TEXT_EQ_OP,
+};
 use crate::leaf::pg_context::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_attr_info, f2_ext1, f2_op_err, f2_op_strat, f2_palloc_in, f2_pstrdup,
@@ -12,15 +11,12 @@ use crate::leaf::pg_req::{
     sift_f2as_type_oid, wr_off,
 };
 use crate::source::qual_dim::sift_r3_rs_dyn_int_range;
-
-use crate::common::{sift_agg_json_text_unambiguous, sift_f2_agg_strip_relabel_node};
-use crate::consts::{
-    RELKIND_INDEX, RELKIND_RELATION, SIFT_AGG_JMEMBER_VATT, SIFT_DYNP_I64_EQ, SIFT_DYNP_I64_RANGE,
-    SIFT_DYNP_STR_EQ, TEXT_EQ_OP,
-};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::consts::{F_JSONB_TYPEOF, SIFT_AGG_BQ_RELID};
 /* ---- 2. agg/zones_dyn.c ---- */
-
 unsafe fn f2as_dyn_typeof_num(
     clause: *const c_void,
     jatt: i16,
@@ -87,7 +83,6 @@ unsafe fn f2as_dyn_typeof_num(
     *kout = jr.p[2].cast();
     true
 }
-
 unsafe fn f2as_dyn_host_att(
     host_rf: &SiftF2AsPgReq,
     doc: *const c_void,
@@ -128,7 +123,6 @@ unsafe fn f2as_dyn_host_att(
         0
     }
 }
-
 unsafe fn f2as_dyn_member_var(
     spec: *const c_void,
     td: *mut c_void,
@@ -186,7 +180,6 @@ unsafe fn f2as_dyn_member_var(
     }
     true
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn f2as_dyn_extract_int(
     spec: *const c_void,
@@ -276,7 +269,6 @@ unsafe fn f2as_dyn_extract_int(
     *lout = typid;
     true
 }
-
 unsafe fn dyn_member_side(
     spec: *const c_void,
     td: *mut c_void,
@@ -308,14 +300,12 @@ unsafe fn dyn_member_side(
     }
     false
 }
-
 pub unsafe fn sift_f2as_pg_agg_dyn_preds(
     spec: *const c_void,
     host: *mut c_void,
     n_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *n_out = 0;
         let vqual: *const c_void = rd_off(spec, 6888);

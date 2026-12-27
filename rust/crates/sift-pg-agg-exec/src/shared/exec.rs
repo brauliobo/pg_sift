@@ -1,7 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (exec).
-
 use crate::shared::exec_consts::SIFT_AMEM_COUNT;
-
 /// C-ABI mirror of `SiftAggBudget` (`src/agg/ffi.h`, size 120).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

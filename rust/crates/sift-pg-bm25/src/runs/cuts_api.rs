@@ -1,12 +1,3 @@
-//! Parallel run cuts and range writing (split from `runs_api.rs`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 #[cfg(feature = "testing")]
 use crate::host::pg_mcxt_current;
 #[cfg(feature = "testing")]
@@ -19,19 +10,21 @@ use crate::query_api::check_r3;
 use crate::runs::entry::CSiftRunPlan;
 #[cfg(feature = "testing")]
 use crate::runs::entry::pg_mcxt_allocated;
-use crate::runs::entry::pg_spool_delete;
-use crate::runs::entry::pg_spool_shared_named;
-use crate::runs::entry::run_open_read_status;
-use crate::runs::entry::runs_open_and_begin;
-use crate::runs::entry::runs_run_release;
-use crate::runs::entry::runs_spool_export;
+use crate::runs::entry::{
+    pg_spool_delete, pg_spool_shared_named, run_open_read_status, runs_open_and_begin,
+    runs_run_release, runs_spool_export,
+};
 use crate::runs::{
     CMergeOut, CRunIO, CSiftRun, CSiftTermCut, sift_rs_r3_runs_cuts, sift_rs_r3_runs_merge_docs,
     sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_open_readers, sift_rs_r3_runs_seek_range,
 };
 use crate::seg_abi::CSiftScoreRef;
 use crate::writer::CSiftSegmentWriter;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn open_samples(
     io: &mut CRunIO,
     win: *mut u8,
@@ -40,10 +33,8 @@ unsafe fn open_samples(
     plan: *mut CSiftRunPlan,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: prepares sample trailer stream in `io`.
     unsafe {
-        let _ = plan;
-        let mut sp = ptr::null_mut();
+        let (_, mut sp) = (plan, ptr::null_mut());
         crate::try_status!(run_open_read_status(run, &mut sp, eb));
         io.buf = win;
         io.cap = 2048;
@@ -75,9 +66,6 @@ unsafe fn open_samples(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_runs_cuts(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -86,18 +74,15 @@ pub unsafe fn sift_runs_cuts(
     plan: &mut CSiftRunPlan,
     name: *const c_char,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let (res, ncuts) = host_in_temp_mcxt(c"sift run cuts", false, |cxt, _e| {
-            let mut ios_raw = ptr::null_mut();
-            let mut wins_raw = ptr::null_mut();
-            let mut pool = ptr::null_mut();
+            let (mut ios_raw, mut wins_raw, mut pool) =
+                (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             let mut offsets = ptr::null_mut();
             let mut ncuts: c_int = 0;
             let mut live: c_int = 0;
-            let mut samples: u64 = 0;
-            let mut comparisons: u64 = 0;
+            let (mut samples, mut comparisons) = (0u64, 0u64);
             let res = (|| -> SiftStatus {
                 crate::try_status!(pg_alloc(
                     cxt.cast(),
@@ -208,9 +193,6 @@ pub unsafe fn sift_runs_cuts(
         ncuts
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_runs_write_docs(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -222,7 +204,6 @@ pub unsafe fn sift_runs_write_docs(
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) -> *mut CSiftSegmentWriter {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let (st, sw) = host_in_temp_mcxt(c"sift run docs", false, |_cxt, _e| {
@@ -243,9 +224,6 @@ pub unsafe fn sift_runs_write_docs(
         sw
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_runs_write_range(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -255,13 +233,10 @@ pub unsafe fn sift_runs_write_range(
     hi: *const CSiftTermCut,
     rw: *mut CSiftSegmentWriter,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let st = host_in_temp_mcxt(c"sift run range", false, |_cxt, _e| {
-            let mut positions = false;
-            let mut ndocs: u64 = 0;
-            let mut rd = ptr::null_mut();
+            let (mut positions, mut ndocs, mut rd) = (false, 0u64, ptr::null_mut());
             let st = (|| -> SiftStatus {
                 crate::try_status!(sift_rs_r3_runs_open_readers(
                     runs,

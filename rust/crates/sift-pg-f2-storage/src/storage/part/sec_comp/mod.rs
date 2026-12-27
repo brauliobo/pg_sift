@@ -1,6 +1,18 @@
-//! Live C-ABI cutover for `src/col/f2/part/sec_comp.c`, backed by
-//! `sift_f2_part::sec_comp` and `sift_f2_wire::tags`.
-
+use crate::c::sift_host_check_interrupts;
+use crate::f2::consts::SIFT_PREAGG_MAGIC;
+use crate::f2::storage::abi::base::{
+    CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS,
+    SEC_DERIVED_LIST, SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG,
+    SEC_PREAGG_CELL_COUNTS, SEC_PREAGG_ROLLUP, pg_alloc, pg_free, sift_f2d_colz_available,
+    sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress,
+    sift_f2d_colz_decompress_prefix, sift_f2d_format_version, sift_f2d_mcxt_create,
+    sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try, sift_f2d_part_read_bytes_try,
+    sift_f2d_rel_nblocks,
+};
+use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, invalid_err, oom_err, unsupported_err,
+};
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -9,7 +21,6 @@ use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1,
     SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5,
 };
-
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::sec_comp::{SIFT_SEC_BLK_CACHE_SLOTS, SIFT_SEC_DECOMP_MAX, SiftSecCompression};
 use sift_f2_wire::caps::{
@@ -28,38 +39,17 @@ use sift_f2_wire::tags::{
     SiftSecBlockHdr, section_allows_blocked, section_allows_compress, section_codec_valid,
     section_flags_allowed, section_known,
 };
-
-use crate::c::sift_host_check_interrupts;
-use crate::f2::storage::abi::base::{
-    CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS,
-    SEC_DERIVED_LIST, SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG,
-    SEC_PREAGG_CELL_COUNTS, SEC_PREAGG_ROLLUP, pg_alloc, pg_free, sift_f2d_colz_available,
-    sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress,
-    sift_f2d_colz_decompress_prefix, sift_f2d_format_version, sift_f2d_mcxt_create,
-    sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try, sift_f2d_part_read_bytes_try,
-    sift_f2d_rel_nblocks,
-};
-use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
-use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, invalid_err, oom_err, unsupported_err,
-};
-
-use crate::f2::consts::SIFT_PREAGG_MAGIC;
 const SIFT_PREAGG_VERSION: u16 = 5;
 const SIFT_PREAGG_SOA_VERSION: u16 = 8;
 const SIFT_PREAGG_SEEK_VERSION: u16 = 9;
 use crate::f2::consts::SIFT_DERIVED_MAGIC;
 const SIFT_DERIVED_HDR_SIZE: usize = 168;
 const SIFT_PREAGG_HDR_SIZE: usize = 32;
-
 const BLOCK_SCRATCH_SHRINK_THRESHOLD: usize = 64 * 1024;
-
 thread_local! {
     static BLOCK_COMP_SCRATCH: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
 }
-
 struct BlockScratchGuard(Vec<u8>);
-
 impl BlockScratchGuard {
     #[inline]
     fn take(len: usize) -> Self {
@@ -69,13 +59,11 @@ impl BlockScratchGuard {
         }
         Self(buf)
     }
-
     #[inline]
     fn slice_mut(&mut self, len: usize) -> &mut [u8] {
         &mut self.0[..len]
     }
 }
-
 impl Drop for BlockScratchGuard {
     fn drop(&mut self) {
         let mut buf = core::mem::take(&mut self.0);
@@ -85,7 +73,6 @@ impl Drop for BlockScratchGuard {
         BLOCK_COMP_SCRATCH.with(|slot| slot.set(buf));
     }
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSecBlockDir {
@@ -97,13 +84,11 @@ pub struct CSecBlockDir {
     cached_data: [*mut u8; SIFT_SEC_BLK_CACHE_SLOTS],
     cache_tick: u32,
 }
-
 static STAT_DIR_OPENS: AtomicU64 = AtomicU64::new(0);
 static STAT_BLOCKS_DECODED: AtomicU64 = AtomicU64::new(0);
 static STAT_CACHE_HITS: AtomicU64 = AtomicU64::new(0);
 static STAT_BYTES_DECODED: AtomicU64 = AtomicU64::new(0);
 static STAT_COMP_BYTES_READ: AtomicU64 = AtomicU64::new(0);
-
 pub fn sift_blocked_sec_stats() -> CBlockedSecStats {
     CBlockedSecStats {
         dir_opens: STAT_DIR_OPENS.load(Ordering::Relaxed),
@@ -113,8 +98,6 @@ pub fn sift_blocked_sec_stats() -> CBlockedSecStats {
         comp_bytes_read: STAT_COMP_BYTES_READ.load(Ordering::Relaxed),
     }
 }
-
-/// Resets blocked-section test counters.
 pub fn sift_blocked_sec_stats_reset() {
     STAT_DIR_OPENS.store(0, Ordering::Relaxed);
     STAT_BLOCKS_DECODED.store(0, Ordering::Relaxed);
@@ -122,17 +105,13 @@ pub fn sift_blocked_sec_stats_reset() {
     STAT_BYTES_DECODED.store(0, Ordering::Relaxed);
     STAT_COMP_BYTES_READ.store(0, Ordering::Relaxed);
 }
-
 use crate::f2::storage::l0::rdep_read::range_within;
-
 #[inline]
 const fn alloc_size_valid(sz: u64) -> bool {
     sz <= PG_MAX_ALLOC_SIZE as u64
 }
-
 fn check_interrupts() -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_check_interrupts` is SIFT_HOST_TRY-guarded.
     let st = unsafe { sift_host_check_interrupts(&mut eb) };
     if st != SiftStatus::Ok {
         Err(err_from_buf(st, &eb))
@@ -140,7 +119,6 @@ fn check_interrupts() -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-
 unsafe fn read_sec_raw(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -149,7 +127,6 @@ unsafe fn read_sec_raw(
     len: u64,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !range_within(off, len, sec.len) {
             return Err(corrupt_err(format!(
@@ -162,7 +139,6 @@ unsafe fn read_sec_raw(
         }
         if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             let payload = (*part).inline_payload.cast::<u8>();
-
             ptr::copy_nonoverlapping(payload.add((sec.off + off) as usize), dst, len as usize);
             return Ok(());
         }
@@ -170,7 +146,6 @@ unsafe fn read_sec_raw(
         Ok(())
     }
 }
-
 fn validate_blocked_hdr(
     sec: &CSecDirEntry,
     hdr: &SiftSecBlockHdr,
@@ -183,25 +158,21 @@ fn validate_blocked_hdr(
     }
     sift_f2_part::sec_comp::validate_blocked_hdr_fields(sec.tag, sec.len, hdr)
 }
-
 pub(crate) unsafe fn create_mcxt(
     name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: creates a child PG memory context under `CurrentMemoryContext`.
     let cx = unsafe { sift_f2d_mcxt_create(ptr::null_mut(), name.as_ptr(), &mut eb) };
     if cx.is_null() {
         return Err(err_from_buf(SiftStatus::ErrOom, &eb));
     }
     Ok(cx)
 }
-
 unsafe fn compress_section_blocked(
     sec: &mut CCrcSecInput,
     alg: c_int,
     cxp: &mut *mut HostMemCtx,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let blk_sz = SIFT_SEC_BLOCK_SIZE;
         let nblocks = sec.len.div_ceil(u64::from(blk_sz)) as u32;
@@ -228,21 +199,18 @@ unsafe fn compress_section_blocked(
         } else {
             Vec::new()
         };
-
         let mut pos = dir_bytes;
         for b in 0..nblocks {
             let raw_off = u64::from(b) * u64::from(blk_sz);
             let raw_len = u64::from(blk_sz).min(sec.len - raw_off) as u32;
             let src_ptr = if let Some(fill_fn) = sec.fill {
                 check_interrupts()?;
-
                 fill_fn(
                     sec.fill_arg,
                     raw_off,
                     u64::from(raw_len),
                     fill_buf.as_mut_ptr().cast::<c_void>(),
                 );
-
                 fill_buf.as_ptr()
             } else {
                 sec.data.cast::<u8>().add(raw_off as usize)
@@ -277,7 +245,6 @@ unsafe fn compress_section_blocked(
             ptr::write(descs.add(b as usize), desc);
             pos += u64::from(store_len);
         }
-
         let mut hdr = SiftSecBlockHdr {
             magic: SIFT_SEC_BLK_MAGIC,
             version: SIFT_SEC_BLK_VER,
@@ -298,7 +265,6 @@ unsafe fn compress_section_blocked(
         ));
         hdr.dir_crc32c = h.finalize();
         ptr::write(out.cast::<SiftSecBlockHdr>(), hdr);
-
         sec.data = out.cast::<c_void>();
         sec.len = pos;
         sec.fill = None;
@@ -308,13 +274,11 @@ unsafe fn compress_section_blocked(
         Ok(true)
     }
 }
-
 fn compress_sections_impl(
     secs: &mut [CCrcSecInput],
     allow_blocked: bool,
     allow_f24_comp: bool,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let alg = if sift_f2d_colz_available(c_int::from(SIFT_CC_ALG_ZSTD)) {
             SIFT_CC_ALG_ZSTD
@@ -391,7 +355,6 @@ fn compress_sections_impl(
         Ok(cx)
     }
 }
-
 unsafe fn decode_one_block(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -400,7 +363,6 @@ unsafe fn decode_one_block(
     blk: u32,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bd = &*dir.descs.add(blk as usize);
         if bd.alg == u16::from(SIFT_CC_ALG_NONE) {
@@ -425,7 +387,6 @@ unsafe fn decode_one_block(
             let comp_len = bd.comp_len as usize;
             let mut scratch = BlockScratchGuard::take(comp_len);
             let comp = scratch.slice_mut(comp_len);
-
             read_sec_raw(
                 rel,
                 part,
@@ -459,12 +420,10 @@ unsafe fn decode_one_block(
         Ok(())
     }
 }
-
 fn cache_find(dir: &CSecBlockDir, blk: u32) -> Option<usize> {
     (0..SIFT_SEC_BLK_CACHE_SLOTS)
         .find(|&s| dir.cached_blk[s] == blk && !dir.cached_data[s].is_null())
 }
-
 unsafe fn cache_get(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -472,39 +431,38 @@ unsafe fn cache_get(
     dir: &mut CSecBlockDir,
     blk: u32,
 ) -> Result<*const u8, sift_host::SiftError> {
-    if let Some(slot) = cache_find(dir, blk) {
+    unsafe {
+        if let Some(slot) = cache_find(dir, blk) {
+            dir.cache_tick = dir.cache_tick.wrapping_add(1);
+            dir.cached_age[slot] = dir.cache_tick;
+            STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+            return Ok(dir.cached_data[slot].cast_const());
+        }
+        let mut slot = 0usize;
+        for s in 1..SIFT_SEC_BLK_CACHE_SLOTS {
+            if dir.cached_blk[s] == u32::MAX {
+                slot = s;
+                break;
+            }
+            if dir.cached_blk[slot] != u32::MAX && dir.cached_age[s] < dir.cached_age[slot] {
+                slot = s;
+            }
+        }
+        if dir.cached_data[slot].is_null() {
+            let p = pg_alloc(dir.cx, dir.hdr.block_size as usize, false);
+            if p.is_null() {
+                return Err(oom_err());
+            }
+            dir.cached_data[slot] = p;
+        }
+        let dst = dir.cached_data[slot];
+        decode_one_block(rel, part, sec, dir, blk, dst)?;
+        dir.cached_blk[slot] = blk;
         dir.cache_tick = dir.cache_tick.wrapping_add(1);
         dir.cached_age[slot] = dir.cache_tick;
-        STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-        return Ok(dir.cached_data[slot].cast_const());
+        Ok(dst.cast_const())
     }
-    let mut slot = 0usize;
-    for s in 1..SIFT_SEC_BLK_CACHE_SLOTS {
-        if dir.cached_blk[s] == u32::MAX {
-            slot = s;
-            break;
-        }
-        if dir.cached_blk[slot] != u32::MAX && dir.cached_age[s] < dir.cached_age[slot] {
-            slot = s;
-        }
-    }
-    if dir.cached_data[slot].is_null() {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let p = unsafe { pg_alloc(dir.cx, dir.hdr.block_size as usize, false) };
-        if p.is_null() {
-            return Err(oom_err());
-        }
-        dir.cached_data[slot] = p;
-    }
-    let dst = dir.cached_data[slot];
-    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    unsafe { decode_one_block(rel, part, sec, dir, blk, dst)? };
-    dir.cached_blk[slot] = blk;
-    dir.cache_tick = dir.cache_tick.wrapping_add(1);
-    dir.cached_age[slot] = dir.cache_tick;
-    Ok(dst.cast_const())
 }
-
 fn check_comp_hdr(
     sec: &CSecDirEntry,
     hdr: &SiftSecCompression,
@@ -533,9 +491,7 @@ fn check_comp_hdr(
     }
     Ok(())
 }
-
 fn preagg_section_compat(sec: &CCrcSecInput) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sec.data.is_null()
             || sec.fill.is_some()
@@ -550,9 +506,7 @@ fn preagg_section_compat(sec: &CCrcSecInput) -> u64 {
                 return 0;
             }
             let dhdr = ptr::read_unaligned(sec.data.cast::<CSiftDerivedListHdr>());
-            let magic = dhdr.magic;
-            let preagg_off = dhdr.preagg_off;
-            let preagg_len = dhdr.preagg_len;
+            let (magic, preagg_off, preagg_len) = (dhdr.magic, dhdr.preagg_off, dhdr.preagg_len);
             if magic != SIFT_DERIVED_MAGIC
                 || (preagg_len as usize) < SIFT_PREAGG_HDR_SIZE
                 || (preagg_off as usize) < SIFT_DERIVED_HDR_SIZE
@@ -585,17 +539,12 @@ fn preagg_section_compat(sec: &CCrcSecInput) -> u64 {
         }
     }
 }
-
-/// # Safety
-/// `dir` is a valid `SiftSecBlockDir*`.
 pub unsafe fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
     if dir.is_null() {
         0
     } else {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         unsafe { (*dir).hdr.raw_len }
     }
 }
-
 mod blocked_sections;
 pub use blocked_sections::*;

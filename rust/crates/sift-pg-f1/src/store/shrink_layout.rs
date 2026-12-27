@@ -1,14 +1,4 @@
-//! Online shrink execution and `SiftShrinkLayout` simulation (`src/core/f1/relocate.c`, deleted),
-//! backed by `core_relocate` and `sift-f1-store`.
-
 use crate::common::host_out;
-use core::ffi::c_void;
-use core::{ptr, slice};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
-use sift_abi::HostRel;
-use sift_f1_store::dir_substrate::wire::SiftSegKind;
-
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS};
 use crate::store::relocate::{
     RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftPiece, ShrinkSeg, load_free_extents,
@@ -17,9 +7,11 @@ use crate::store::relocate::{
     sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try,
 };
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_store_shrink`.
+use core::ffi::c_void;
+use core::{ptr, slice};
+use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f1_store::dir_substrate::wire::SiftSegKind;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_shrink(
     rel: *mut HostRel,
@@ -32,7 +24,6 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
     nrelease_out: *mut i32,
     written_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let entry = &*entry_ptr;
         let mut hdrcopy = [0u8; SIFT_BLCKSZ];
@@ -47,9 +38,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
         let mut parts = if newhdr != INVALID_BLOCK_NUMBER {
             let (p, _) =
                 pack_shift_pieces(nextents, &pieces, keep, maxblocks, |want, min_b, limit| {
-                    let mut got = 0u32;
-                    let mut blk = INVALID_BLOCK_NUMBER;
-
+                    let (mut got, mut blk) = (0u32, INVALID_BLOCK_NUMBER);
                     sift_f1s_wt_reserve_below_try(wt, want, min_b, limit, &mut got, &mut blk)?;
                     if blk == INVALID_BLOCK_NUMBER {
                         Ok(None)
@@ -84,19 +73,14 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_shrink_layout`.
 pub(crate) unsafe fn sift_rs_f1_shrink_layout(
     rel: *mut HostRel,
     snap: *const sift_abi::HostSnap,
     out: &mut *mut RsShrinkLayout,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut segs_ptr, mut nsegs) = (ptr::null(), 0i32);
         let (mut chain_ptr, mut nchain) = (ptr::null(), 0i32);
-
         sift_f1s_dir_snap_chain_segs(
             snap.cast(),
             &mut segs_ptr,
@@ -104,7 +88,6 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
             &mut chain_ptr,
             &mut nchain,
         );
-
         let segs_slice = crate::guard::opt_slice(segs_ptr, nsegs as usize);
         let mut segs = Vec::new();
         for s in segs_slice {
@@ -152,24 +135,12 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
         Ok(())
     }
 }
-
-/// Direct C export: `sift_store_shrink_layout_free`.
-///
-/// # Safety
-/// `l` must be null or returned by `sift_store_shrink_layout`.
 pub(crate) unsafe fn sift_store_shrink_layout_free(l: *mut RsShrinkLayout) {
     if !l.is_null() {
-        // SAFETY: `l` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(l) });
     }
 }
-
-/// Direct C export: `sift_store_shrink_above`.
-///
-/// # Safety
-/// `l` must point to a valid `RsShrinkLayout`.
 pub(crate) unsafe fn sift_store_shrink_above(l: *const RsShrinkLayout, keep: u32) -> i64 {
-    // SAFETY: `l` is valid.
     let lay = unsafe { &*l };
     let mut blocks: i64 = lay.chain.iter().filter(|&&b| b >= keep).count() as i64;
     for s in &lay.segs {
@@ -181,7 +152,6 @@ pub(crate) unsafe fn sift_store_shrink_above(l: *const RsShrinkLayout, keep: u32
     }
     blocks
 }
-
 fn shrink_take(free: &mut [CSiftFreeExtent], want: u32, min: u32, keep: u32) -> Option<u32> {
     let best = relocation_pick(free, min, keep)?;
     let got = want.min(free[best].nblocks.min(keep - free[best].start));
@@ -189,7 +159,6 @@ fn shrink_take(free: &mut [CSiftFreeExtent], want: u32, min: u32, keep: u32) -> 
     free[best].nblocks -= got;
     Some(got)
 }
-
 fn shrink_seg_fits(free: &mut [CSiftFreeExtent], s: &ShrinkSeg, keep: u32) -> bool {
     let mut pieces = Vec::new();
     for (x, &e) in s.ext.iter().enumerate() {
@@ -208,8 +177,7 @@ fn shrink_seg_fits(free: &mut [CSiftFreeExtent], s: &ShrinkSeg, keep: u32) -> bo
     if pieces.is_empty() || shrink_take(free, 1, 1, keep).is_none() {
         return false;
     }
-    let mut nparts = 0usize;
-    let mut ndata = 0usize;
+    let (mut nparts, mut ndata) = (0usize, 0usize);
     for p in &pieces {
         let mut left = p.run.start + p.run.nblocks - p.run.start.max(keep);
         if p.ext < 0 {
@@ -233,17 +201,11 @@ fn shrink_seg_fits(free: &mut [CSiftFreeExtent], s: &ShrinkSeg, keep: u32) -> bo
     }
     relocation_leaves_spare(free, nparts + 1, 0)
 }
-
-/// Direct C export: `sift_store_shrink_fits`.
-///
-/// # Safety
-/// `l` must point to a valid `RsShrinkLayout`.
 pub(crate) unsafe fn sift_store_shrink_fits(
     l: *const RsShrinkLayout,
     keep: u32,
     chain_spare: u32,
 ) -> bool {
-    // SAFETY: `l` is valid.
     let lay = unsafe { &*l };
     let mut free = lay.free.clone();
     for s in &lay.segs {

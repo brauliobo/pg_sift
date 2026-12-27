@@ -1,13 +1,4 @@
-//! Partition/unit walking, slab scanning, and top-level `sift_f2_scan_collect`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
-use sift_host::SiftError;
-
+use crate::f2::consts::INVALID_BLK;
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::manifest::core::sift_manifest_overlaps;
 use crate::f2::storage::abi::structs::{
@@ -40,11 +31,13 @@ use crate::f2::storage::part::prune::{
     CF2TimeWin, sift_f2_entry_meets_time, sift_f2_l0_bounds_wanted, sift_f2_part_meets_time,
 };
 use crate::f2::storage::root::entry::sift_f2_staged_index;
-use crate::host::sift_f2_row_verdict;
-use crate::host::sift_f2_scan_used_cols;
-
-use crate::f2::consts::INVALID_BLK;
-
+use crate::host::{sift_f2_row_verdict, sift_f2_scan_used_cols};
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
+use sift_host::SiftError;
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_pinned(
     rel: *mut HostRel,
@@ -58,7 +51,6 @@ unsafe fn scan_pinned(
     px: *const HostPendingIndex,
     snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let has_cd = !tv.is_null() && (*tv).has_col_delta;
         let mut dop = CScanOp {
@@ -179,7 +171,6 @@ unsafe fn scan_pinned(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_part(
     rel: *mut HostRel,
@@ -193,55 +184,56 @@ unsafe fn scan_part(
     px: *const HostPendingIndex,
     snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
-    if unsafe { sparse_part_scan_impl(rel, s, f, schema, e, tv, ver, d, px, snap)? } {
-        return Ok(());
-    }
-    let has_cd = !tv.is_null() && unsafe { (*tv).has_col_delta };
-    let mut pop = CScanOp {
-        rel,
-        desc: d,
-        e,
-        ..Default::default()
-    };
-    pg_op(27, &mut pop)?;
-    struct PinGuard(*mut CSiftF2PartPin);
-    impl Drop for PinGuard {
-        fn drop(&mut self) {
-            let mut mop = CScanOp {
-                pin: self.0,
-                ..Default::default()
-            };
-            unsafe { sift_scan_pg_misc_cb(1, &mut mop) };
+    unsafe {
+        if sparse_part_scan_impl(rel, s, f, schema, e, tv, ver, d, px, snap)? {
+            return Ok(());
         }
+        let has_cd = !tv.is_null() && (*tv).has_col_delta;
+        let mut pop = CScanOp {
+            rel,
+            desc: d,
+            e,
+            ..Default::default()
+        };
+        pg_op(27, &mut pop)?;
+        struct PinGuard(*mut CSiftF2PartPin);
+        impl Drop for PinGuard {
+            fn drop(&mut self) {
+                let mut mop = CScanOp {
+                    pin: self.0,
+                    ..Default::default()
+                };
+                unsafe { sift_scan_pg_misc_cb(1, &mut mop) };
+            }
+        }
+        let _pg = PinGuard(pop.pin);
+        let info = CScanPgInfo::load(s);
+        let use_part_cx = !info.flag(FLG_HAS_PINWIN);
+        let (_reset_guard, part_cx) = ensure_part_cx_guard(s, &info)?;
+        let _mcxt_guard = if use_part_cx {
+            pg_mcxt_reset(part_cx.cast());
+            Some(McxtRestoreGuard::switch_to(part_cx.cast()))
+        } else {
+            None
+        };
+        let mut zop = CScanOp {
+            rel,
+            s,
+            pin: pop.pin,
+            e,
+            desc: d,
+            px,
+            b1: has_cd,
+            b2: false,
+            ..Default::default()
+        };
+        pg_op(24, &mut zop)?;
+        if !zop.b0 {
+            scan_pinned(rel, s, f, schema, e, tv, ver, pop.pin, px, snap)?;
+        }
+        Ok(())
     }
-    let _pg = PinGuard(pop.pin);
-    let info = unsafe { CScanPgInfo::load(s) };
-    let use_part_cx = !info.flag(FLG_HAS_PINWIN);
-    let (_reset_guard, part_cx) = unsafe { ensure_part_cx_guard(s, &info)? };
-    let _mcxt_guard = if use_part_cx {
-        unsafe { pg_mcxt_reset(part_cx.cast()) };
-        Some(unsafe { McxtRestoreGuard::switch_to(part_cx.cast()) })
-    } else {
-        None
-    };
-    let mut zop = CScanOp {
-        rel,
-        s,
-        pin: pop.pin,
-        e,
-        desc: d,
-        px,
-        b1: has_cd,
-        b2: false,
-        ..Default::default()
-    };
-    pg_op(24, &mut zop)?;
-    if !zop.b0 {
-        unsafe { scan_pinned(rel, s, f, schema, e, tv, ver, pop.pin, px, snap)? };
-    }
-    Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_slab_impl(
     rel: *mut HostRel,
@@ -379,9 +371,6 @@ pub(crate) unsafe fn scan_slab_impl(
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `scan_slab`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_slab(
@@ -394,12 +383,10 @@ pub unsafe extern "C" fn scan_slab(
     px: *const HostPendingIndex,
     snap: *mut HostSnap,
 ) {
-    run_pg(rel, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { scan_slab_impl(rel, s, f, schema, e, l0_head, px, snap) }
+    run_pg(rel, || unsafe {
+        scan_slab_impl(rel, s, f, schema, e, l0_head, px, snap)
     });
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn walk_units_impl(
     rel: *mut HostRel,
@@ -412,7 +399,6 @@ pub(crate) unsafe fn walk_units_impl(
     fn_cb: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let info = CScanPgInfo::load(s);
         if want_px && info.flag(FLG_FRONTIER_READY) {
@@ -488,7 +474,6 @@ pub(crate) unsafe fn walk_units_impl(
             if !in_window && !slab_ok {
                 sift_scan_pg_stat(STAT_PARTITIONS_TIME_SKIPPED, 1);
                 sift_scan_pg_stat(STAT_PARTS_TIME_SKIPPED, list.nparts.max(0) as u64);
-
                 continue;
             }
             let mut px: *mut HostPendingIndex = ptr::null_mut();
@@ -556,9 +541,6 @@ pub(crate) unsafe fn walk_units_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `walk_units`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn walk_units(
@@ -572,83 +554,73 @@ pub unsafe extern "C" fn walk_units(
     fn_cb: *const c_void,
     arg: *mut c_void,
 ) {
-    run_pg(rel, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { walk_units_impl(rel, s, plan, snap, staged, nstaged, want_px, fn_cb, arg) }
+    run_pg(rel, || unsafe {
+        walk_units_impl(rel, s, plan, snap, staged, nstaged, want_px, fn_cb, arg)
     });
 }
-
 #[repr(C)]
 struct CollectCtx {
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
     snap: *mut HostSnap,
 }
-
 unsafe extern "C" fn collect_unit_cb(
     s: *mut HostF2Scan,
     rel: *mut HostRel,
     u: *const CF2Unit,
     arg: *mut c_void,
 ) {
-    run_pg(rel, || {
-        // SAFETY: `u` and `arg` are valid pointers.
-        unsafe {
-            let c = &*arg.cast::<CollectCtx>();
-            let ur = &*u;
-            if ur.d.is_null() {
-                let l0_head = if ur.tv.is_null() {
-                    INVALID_BLK
-                } else {
-                    (*ur.tv).l0_head
-                };
-                return scan_slab_impl(rel, s, c.f, c.schema, ur.e, l0_head, ur.px, c.snap);
-            }
-            let patched = !ur.tv.is_null() && (*ur.tv).has_col_delta;
-            sift_scan_pg_set(s, 2, ur.d as usize);
-            sift_scan_pg_set(s, 1, 0);
-            let info = CScanPgInfo::load(s);
-            let mut answered = false;
-            if info.flag(FLG_HAS_PART_SINK) && info.npreds == 0 {
-                let clean = info.flag(FLG_WHOLE_PARTS)
-                    && ur.px.is_null()
-                    && (*ur.d).dv_blk == INVALID_BLK
-                    && !patched;
-                let mut psop = CScanOp {
-                    s,
-                    desc: ur.d,
-                    b1: clean,
-                    ..Default::default()
-                };
-                pg_op(22, &mut psop)?;
-                answered = psop.b0;
-            }
-            let info2 = CScanPgInfo::load(s);
-            sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED) && !patched));
-            if !answered {
-                scan_part(
-                    rel,
-                    s,
-                    c.f,
-                    c.schema,
-                    ur.e,
-                    ur.tv,
-                    ur.manifest_ver,
-                    ur.d,
-                    ur.px,
-                    c.snap,
-                )?;
-            }
-            Ok(())
+    run_pg(rel, || unsafe {
+        let c = &*arg.cast::<CollectCtx>();
+        let ur = &*u;
+        if ur.d.is_null() {
+            let l0_head = if ur.tv.is_null() {
+                INVALID_BLK
+            } else {
+                (*ur.tv).l0_head
+            };
+            return scan_slab_impl(rel, s, c.f, c.schema, ur.e, l0_head, ur.px, c.snap);
         }
+        let patched = !ur.tv.is_null() && (*ur.tv).has_col_delta;
+        sift_scan_pg_set(s, 2, ur.d as usize);
+        sift_scan_pg_set(s, 1, 0);
+        let info = CScanPgInfo::load(s);
+        let mut answered = false;
+        if info.flag(FLG_HAS_PART_SINK) && info.npreds == 0 {
+            let clean = info.flag(FLG_WHOLE_PARTS)
+                && ur.px.is_null()
+                && (*ur.d).dv_blk == INVALID_BLK
+                && !patched;
+            let mut psop = CScanOp {
+                s,
+                desc: ur.d,
+                b1: clean,
+                ..Default::default()
+            };
+            pg_op(22, &mut psop)?;
+            answered = psop.b0;
+        }
+        let info2 = CScanPgInfo::load(s);
+        sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED) && !patched));
+        if !answered {
+            scan_part(
+                rel,
+                s,
+                c.f,
+                c.schema,
+                ur.e,
+                ur.tv,
+                ur.manifest_ver,
+                ur.d,
+                ur.px,
+                c.snap,
+            )?;
+        }
+        Ok(())
     });
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_collect`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut HostF2Scan) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut meta = CScanOp {
             s,
@@ -677,14 +649,16 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut HostF2S
             }
             impl Drop for CollectGuard {
                 fn drop(&mut self) {
-                    if self.has_grans {
-                        let mut pop = CScanOp {
-                            p0: self.prev_cache,
-                            ..Default::default()
-                        };
-                        unsafe { sift_scan_pg_misc_cb(0, &mut pop) };
+                    unsafe {
+                        if self.has_grans {
+                            let mut pop = CScanOp {
+                                p0: self.prev_cache,
+                                ..Default::default()
+                            };
+                            sift_scan_pg_misc_cb(0, &mut pop);
+                        }
+                        sift_scan_pg_set(self.s, 4, 0);
                     }
-                    unsafe { sift_scan_pg_set(self.s, 4, 0) };
                 }
             }
             let _cg = CollectGuard {
@@ -716,8 +690,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut HostF2S
                     }
                 }
             }
-            let mut nstaged = 0i32;
-            let mut staged = ptr::null_mut();
+            let (mut nstaged, mut staged) = (0i32, ptr::null_mut());
             sift_r3_stage_dead(rel, meta.snap, &mut nstaged, &mut staged)?;
             if !info.flag(FLG_COMPILED) {
                 let mut cop = CScanOp {

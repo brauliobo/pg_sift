@@ -1,23 +1,8 @@
-//! Pure-Rust GPU plan orchestration and leaf wrappers, replacing
-//! `src/host_pg/f2_storage_pg_gpu.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::agg::{SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_CELL_STR};
-use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
-    SIFT_COL_CMP_LT,
-};
-use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_check_interrupts, sift_host_free};
+use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
+use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DICT_KIND_STR};
 use crate::f2::storage::abi::base::{CColValue, CPartDesc};
+use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
 use crate::f2::storage::abi::granule::{CGranuleView, CZone};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
@@ -54,13 +39,20 @@ use crate::f2::storage::root::stor::{
 use crate::f2::storage::store::store_open_impl;
 use crate::host::sift_gpu_dead_count;
 use crate::host::{CR3AdmittedPart, CR3GpuQueryView, CSiftGpuDictView};
-
-use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_CELL_STR};
+use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT,
+};
+use sift_abi::format::SIFT_DV_MASK_WORDS;
+use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_exec::gpu::scan_api::CSiftGpuQueryFull;
-
-use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DICT_KIND_STR};
-use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
-
+use sift_pg_base::host_result;
 #[inline]
 fn sift_gpu_dict_leaf_ok(kind: c_int, hint: u8) -> bool {
     kind == SIFT_CELL_STR as c_int && hint == SIFT_CHINT_AUTO
@@ -72,14 +64,12 @@ const VM_BLOCKS_PER_BYTE: u32 = 4;
 const VM_BLOCKS_PER_PAGE: u32 = (VISIBILITY_MAP_BYTES as u32) * VM_BLOCKS_PER_BYTE;
 const VM_WORD_BLOCKS: u32 = 32;
 const VM_VISIBLE_BITS: u64 = 0x5555_5555_5555_5555;
-
 #[repr(C)]
 struct KeyPrune {
     f: CSiftF2Rel,
     ks: CF2KeySet,
     plan: [u8; 1368],
 }
-
 #[repr(C)]
 struct HeapVm {
     heap: *mut HostRel,
@@ -87,7 +77,6 @@ struct HeapVm {
     mvcc: bool,
     guard: [u8; 104],
 }
-
 #[repr(C)]
 struct PlanWalk {
     q: *const CSiftGpuQueryFull,
@@ -98,9 +87,7 @@ struct PlanWalk {
     att_bloom: u64,
     cur_pdel: *mut c_void,
 }
-
 use crate::f2::storage::abi::base::CColPred;
-
 #[inline]
 fn col_op_of(cmp: c_int) -> c_int {
     if cmp == SCMP_EQ {
@@ -115,18 +102,17 @@ fn col_op_of(cmp: c_int) -> c_int {
         SIFT_COL_CMP_GE as c_int
     }
 }
-
 pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {
-    let mut r = SiftF2StorReq::default().with_i32s([8]);
-    r.p[1] = si;
-    let mut eb = SiftErrBuf::zeroed();
-    if unsafe { st_op(2, &mut r, &mut eb) } != SiftStatus::Ok {
-        unsafe { ptr::write_bytes(si.cast::<u8>(), 0, 24) };
+    unsafe {
+        let mut r = SiftF2StorReq::default().with_i32s([8]);
+        r.p[1] = si;
+        let mut eb = SiftErrBuf::zeroed();
+        if st_op(2, &mut r, &mut eb) != SiftStatus::Ok {
+            ptr::write_bytes(si.cast::<u8>(), 0, 24);
+        }
     }
 }
-
 pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQueryView) {
-    // SAFETY: the planner passes a live SiftGpuQuery for this call.
     let q = unsafe { &*q_raw.cast::<CSiftGpuQueryFull>() };
     let rel = q.rel;
     let Ok(store) = store_open_impl(rel) else {
@@ -142,7 +128,6 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
     o.heap = q.heap;
     o.store = store.cast();
     o.snap = q.snap;
-    // SAFETY: the open relation supplies the locator and the output owns its storage.
     unsafe { sift_f2d_rel_locator(rel, &raw mut o.loc) };
     o.ncols = q.ncols;
     for c in 0..o.ncols as usize {
@@ -158,7 +143,6 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
     o.zone[..nz].copy_from_slice(&q.zone[..nz]);
     o.ops = crate::f2::storage::root::stor::stor_sift_globals().p[1];
 }
-
 pub unsafe fn sift_r3_gpu_plan_cx_create(
     mcxt: *mut HostMemCtx,
     priv_ptr: *mut c_void,
@@ -169,36 +153,32 @@ pub unsafe fn sift_r3_gpu_plan_cx_create(
     unsafe {
         *plan_cx_out = ptr::null_mut();
         *load_cx_out = ptr::null_mut();
-    }
-    let res = (|| -> Result<(), SiftError> {
-        let pcx = unsafe { stor_mcxt_create(mcxt, c"sift gpu plan".as_ptr(), 0)? };
-        let lcx = unsafe { stor_mcxt_create(pcx, c"sift gpu chunks".as_ptr(), 0)? };
-        let cb_fn = crate::host::sift_rs_gpu_f2_drop_priv as *mut c_void;
-        unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            let pcx = stor_mcxt_create(mcxt, c"sift gpu plan".as_ptr(), 0)?;
+            let lcx = stor_mcxt_create(pcx, c"sift gpu chunks".as_ptr(), 0)?;
+            let cb_fn = crate::host::sift_rs_gpu_f2_drop_priv as *mut c_void;
             stor_mcxt_reg_cb(mcxt, cb_fn, priv_ptr, ptr::null_mut())?;
             *plan_cx_out = pcx;
             *load_cx_out = lcx;
-        }
-        Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
-}
-
-pub unsafe fn sift_r3_gpu_release_pin(slot_ptr: *mut c_void) {
-    if slot_ptr.is_null() {
-        return;
+            Ok(())
+        })();
+        unit_to_status(res, err)
     }
-    let slot = slot_ptr.cast::<CGbufPinSlot>();
-    let pin = unsafe { (*slot).pin };
-    if !pin.is_null() {
-        unsafe {
+}
+pub unsafe fn sift_r3_gpu_release_pin(slot_ptr: *mut c_void) {
+    unsafe {
+        if slot_ptr.is_null() {
+            return;
+        }
+        let slot = slot_ptr.cast::<CGbufPinSlot>();
+        let pin = (*slot).pin;
+        if !pin.is_null() {
             pin_slot_detach(slot);
             *pin.add(112).cast::<i32>() -= 1;
             sift_f2_pin_release(pin.cast());
         }
     }
 }
-
 pub unsafe fn sift_r3_gpu_key_prune_begin(
     q_raw: *const c_void,
     plan_cx: *mut HostMemCtx,
@@ -208,13 +188,11 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
     nkey_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *kp_out = ptr::null_mut();
         *possible_out = false;
         *has_in_vals_out = false;
         *nkey_out = 0;
-
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(plan_cx);
         let res = (|| -> Result<(), SiftError> {
@@ -275,7 +253,6 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 preds.len() as c_int,
                 ptr::addr_of_mut!((*kp).ks),
             );
-
             sift_f2_key_plan(
                 ptr::addr_of!((*kp).f).cast(),
                 schema.cols.cast(),
@@ -284,18 +261,13 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 ptr::addr_of_mut!((*kp).ks),
                 (*kp).plan.as_mut_ptr().cast(),
             );
-
-            // SiftKeyPlan.state is first c_int; SiftF2KeySet.n_in_vals is c_int at offset 1808? Check:
-            // SiftF2KeySet: n(4)+pad(4)+range[16](1664)+... let's check via plan state and ks!
             let kp_ref = &*kp;
             let plan_state = i32::from_ne_bytes(kp_ref.plan[0..4].try_into().unwrap_or([0; 4]));
             let n_in_vals = kp_ref.ks.n_in_vals as c_int;
-
             *possible_out = poss && plan_state != SIFT_KEY_PLAN_EMPTY;
             *has_in_vals_out = n_in_vals > 0;
             *nkey_out = (*kp).f.nkey;
             *kp_out = kp.cast();
-
             drop(in_vecs);
             Ok(())
         })();
@@ -303,89 +275,90 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
         unit_to_status(res, err)
     }
 }
-
 pub unsafe fn sift_r3_gpu_needs_heap_vet(
     q_raw: *const c_void,
     vet_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *vet_out = false };
-    let res = (|| -> Result<(), SiftError> {
-        // SAFETY: the planner passes a live SiftGpuQuery for this call.
-        let q = unsafe { &*q_raw.cast::<CSiftGpuQueryFull>() };
-        let rel = q.rel;
-        let store = store_open_impl(rel)?;
-        let s0 = unsafe { stor_store_info(store, 0) };
-        if s0.i32s[7] != 0 {
-            let mut meta = [0u8; 384];
-            let mut mr = SiftF2StorReq::default()
-                .with_i32s([6])
-                .ptrs((rel, meta.as_mut_ptr()));
-            st_op_res(6, &mut mr)?;
-            let mut vr =
-                SiftF2StorReq::default()
-                    .with_i32s([5])
-                    .ptrs((rel, store, meta.as_mut_ptr()));
-            st_op_res(3, &mut vr)?;
-            unsafe { *vet_out = vr.u64s[0] != 0 };
-        }
-        Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
-}
-
-fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftError> {
-    let mut b = first;
-    while b <= last {
-        let page_end = (u64::from(last)).min(
-            (u64::from(b) / u64::from(VM_BLOCKS_PER_PAGE) + 1) * u64::from(VM_BLOCKS_PER_PAGE) - 1,
-        ) as u32;
-        if (b & 0xFFFF) == 0 {
-            let mut eb = SiftErrBuf::zeroed();
-            if unsafe { sift_host_check_interrupts(&mut eb) } != SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(
-                    SiftStatus::ErrCanceled,
-                    &eb,
-                ));
+    unsafe {
+        *vet_out = false;
+        let res = (|| -> Result<(), SiftError> {
+            let q = &*q_raw.cast::<CSiftGpuQueryFull>();
+            let rel = q.rel;
+            let store = store_open_impl(rel)?;
+            let s0 = stor_store_info(store, 0);
+            if s0.i32s[7] != 0 {
+                let mut meta = [0u8; 384];
+                let mut mr = SiftF2StorReq::default()
+                    .with_i32s([6])
+                    .ptrs((rel, meta.as_mut_ptr()));
+                st_op_res(6, &mut mr)?;
+                let mut vr =
+                    SiftF2StorReq::default()
+                        .with_i32s([5])
+                        .ptrs((rel, store, meta.as_mut_ptr()));
+                st_op_res(3, &mut vr)?;
+                *vet_out = vr.u64s[0] != 0;
             }
-        }
-        let mut vr = SiftF2StorReq::default()
-            .with_i32s([2, vm.vmbuf])
-            .with_u32s([b])
-            .p(0, vm.heap);
-        st_op_res(6, &mut vr)?;
-        vm.vmbuf = vr.i32s[1];
-        if (vr.u32s[1] & VISIBILITYMAP_ALL_VISIBLE as u32) == 0 || vr.p[1].is_null() {
-            return Ok(false);
-        }
-        let map = vr.p[1].cast::<u8>();
-        while b <= page_end {
-            let at = b % VM_BLOCKS_PER_PAGE;
-            if at % VM_WORD_BLOCKS == 0 && b + VM_WORD_BLOCKS - 1 <= page_end {
-                let w = u64::from_ne_bytes(unsafe {
-                    *(map
-                        .add((at / VM_BLOCKS_PER_BYTE) as usize)
-                        .cast::<[u8; 8]>())
-                });
-                if (w & VM_VISIBLE_BITS) != VM_VISIBLE_BITS {
-                    return Ok(false);
-                }
-                b += VM_WORD_BLOCKS - 1;
-            } else {
-                let byte = unsafe { *map.add((at / VM_BLOCKS_PER_BYTE) as usize) };
-                if ((u32::from(byte) >> (2 * (at % VM_BLOCKS_PER_BYTE)))
-                    & VISIBILITYMAP_ALL_VISIBLE as u32)
-                    == 0
-                {
-                    return Ok(false);
-                }
-            }
-            b += 1;
-        }
+            Ok(())
+        })();
+        unit_to_status(res, err)
     }
-    Ok(true)
 }
-
+fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftError> {
+    unsafe {
+        let mut b = first;
+        while b <= last {
+            let page_end = (u64::from(last)).min(
+                (u64::from(b) / u64::from(VM_BLOCKS_PER_PAGE) + 1) * u64::from(VM_BLOCKS_PER_PAGE)
+                    - 1,
+            ) as u32;
+            if (b & 0xFFFF) == 0 {
+                let mut eb = SiftErrBuf::zeroed();
+                if sift_host_check_interrupts(&mut eb) != SiftStatus::Ok {
+                    return Err(crate::f2::storage::common::err_from_buf(
+                        SiftStatus::ErrCanceled,
+                        &eb,
+                    ));
+                }
+            }
+            let mut vr = SiftF2StorReq::default()
+                .with_i32s([2, vm.vmbuf])
+                .with_u32s([b])
+                .p(0, vm.heap);
+            st_op_res(6, &mut vr)?;
+            vm.vmbuf = vr.i32s[1];
+            if (vr.u32s[1] & VISIBILITYMAP_ALL_VISIBLE as u32) == 0 || vr.p[1].is_null() {
+                return Ok(false);
+            }
+            let map = vr.p[1].cast::<u8>();
+            while b <= page_end {
+                let at = b % VM_BLOCKS_PER_PAGE;
+                if at % VM_WORD_BLOCKS == 0 && b + VM_WORD_BLOCKS - 1 <= page_end {
+                    let w = u64::from_ne_bytes(
+                        *(map
+                            .add((at / VM_BLOCKS_PER_BYTE) as usize)
+                            .cast::<[u8; 8]>()),
+                    );
+                    if (w & VM_VISIBLE_BITS) != VM_VISIBLE_BITS {
+                        return Ok(false);
+                    }
+                    b += VM_WORD_BLOCKS - 1;
+                } else {
+                    let byte = *map.add((at / VM_BLOCKS_PER_BYTE) as usize);
+                    if ((u32::from(byte) >> (2 * (at % VM_BLOCKS_PER_BYTE)))
+                        & VISIBILITYMAP_ALL_VISIBLE as u32)
+                        == 0
+                    {
+                        return Ok(false);
+                    }
+                }
+                b += 1;
+            }
+        }
+        Ok(true)
+    }
+}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gpu_plan_begin_walk(
     q_raw: *const c_void,
@@ -398,13 +371,11 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
     xmin_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *walk_out = ptr::null_mut();
         *manifest_out = 0;
         *npartitions_out = 0;
         *xmin_out = 0;
-
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(plan_cx);
         let res = (|| -> Result<(), SiftError> {
@@ -426,17 +397,14 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             let ver = plan_manifest_ver(view);
             let mut si = SiftF2StorReq::default().with_i32s([4]).p(0, snap);
             st_fast(1, &mut si);
-
             (*w).q = q;
             (*w).store = store;
             (*w).view = view;
             (*w).has_vm = vet;
             (*w).vm.vmbuf = INVALID_BUFFER;
-
             if vet {
                 (*w).vm.heap = q.heap;
                 (*w).vm.mvcc = si.i32s[2] != 0;
-
                 let mut vr = SiftF2StorReq::default()
                     .with_i32s([5, 0])
                     .ptrs((rel, (*w).vm.guard.as_mut_ptr()))
@@ -453,20 +421,17 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
                 st_fast(2, &mut br);
                 bloom |= br.u64s[0];
             }
-
             (*w).att_bloom = bloom;
             *walk_out = w.cast();
             *manifest_out = ver;
             *npartitions_out = plan_npartitions(view);
             *xmin_out = si.u64s[0];
-
             Ok(())
         })();
         sift_r3_mcxt_switch(old);
         unit_to_status(res, err)
     }
 }
-
 pub unsafe fn sift_r3_gpu_plan_part_begin(
     walk_p: *mut c_void,
     part_idx: c_int,
@@ -475,12 +440,10 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
     has_cd_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *nparts_out = 0;
         *has_l0_out = false;
         *has_cd_out = false;
-
         let w = &mut *walk_p.cast::<PlanWalk>();
         let idx = part_idx as usize;
         let e = plan_partitions(w.view).add(idx * SIZEOF_PARTITION_ENTRY);
@@ -496,10 +459,7 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
         let st = st_op(6, &mut pr, err);
         if st == SiftStatus::Ok {
             w.cur_pdel = pr.p[2];
-            // SiftPartTailView.has_col_delta is bool at offset 64 (check!) -> wait: col_delta at 64, has_col_delta? Let's read safely:
-            // Wait: SiftPartTailView has_col_delta is checked via tv: let's verify exact offset!
             let has_cd = *tv.add(217).cast::<bool>();
-
             *nparts_out = (*plan_partlists(w.view).add(idx)).nparts;
             *has_l0_out = tv_l0_head(tv) != INVALID_BLOCK_NUMBER;
             *has_cd_out = has_cd;
@@ -507,15 +467,15 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
         st
     }
 }
-
 pub unsafe fn sift_r3_gpu_plan_part_end(walk_p: *mut c_void) {
-    let w = unsafe { &mut *walk_p.cast::<PlanWalk>() };
-    if !w.cur_pdel.is_null() {
-        unsafe { sift_pdel_idx_free(w.cur_pdel.cast()) };
-        w.cur_pdel = ptr::null_mut();
+    unsafe {
+        let w = &mut *walk_p.cast::<PlanWalk>();
+        if !w.cur_pdel.is_null() {
+            sift_pdel_idx_free(w.cur_pdel.cast());
+            w.cur_pdel = ptr::null_mut();
+        }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gpu_plan_desc_at(
     walk_p: *mut c_void,
@@ -528,7 +488,6 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
     skip_out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (w, kp) = (&*walk_p.cast::<PlanWalk>(), &*kp_p.cast::<KeyPrune>());
         let d = (*plan_partlists(w.view).add(part_idx as usize))
@@ -537,14 +496,11 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
         let nrows = *d.byte_add(56).cast::<u64>();
         let skip = nrows == 0
             || (has_in_vals && !has_cd && !sift_f2_part_overlaps(d.cast(), (&raw const kp.ks)));
-
         *desc_out = d.cast();
         *skip_out = skip;
-
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gpu_admit_part_pg(
     walk_p: *mut c_void,
@@ -558,18 +514,15 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         *why_out = ptr::null();
-
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(plan_cx);
         let res = (|| -> Result<(), SiftError> {
             let w = &mut *walk_p.cast::<PlanWalk>();
             let q = &*w.q;
-            let rel = q.rel;
-            let idx = part_idx as usize;
+            let (rel, idx) = (q.rel, part_idx as usize);
             let e = plan_partitions(w.view).add(idx * SIZEOF_PARTITION_ENTRY);
             let tv = plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW);
             let part_id = *e.cast::<u64>();
@@ -697,7 +650,6 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     let zbytes = (ng as usize) * size_of::<CZone>();
                     let zbuf = stor_mcxt_alloc_zero(plan_cx, zbytes.max(1))?.cast::<CZone>();
                     o.zone[c] = zbuf;
-
                     host_result!(sift_r3_part_read_section_bytes(
                         rel.cast(),
                         part.cast(),
@@ -742,11 +694,9 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 }
                 let pslot = stor_mcxt_alloc_zero(plan_cx, size_of::<CGbufPinSlot>())?
                     .cast::<CGbufPinSlot>();
-
                 pin_slot_attach(pin.cast(), pslot, ptr::null_mut());
                 *pin.byte_add(112).cast::<i32>() += 1;
                 sift_f2_pin_disown(pin);
-
                 o.pin = pin;
                 o.pin_slot = pslot.cast();
                 o.part = part;
@@ -766,20 +716,20 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
         unit_to_status(res, err)
     }
 }
-
 pub unsafe fn sift_r3_gpu_plan_walk_end(walk_p: *mut c_void) {
-    let w = unsafe { &mut *walk_p.cast::<PlanWalk>() };
-    if !w.cur_pdel.is_null() {
-        unsafe { sift_pdel_idx_free(w.cur_pdel.cast()) };
-        w.cur_pdel = ptr::null_mut();
-    }
-    if w.vm.vmbuf != INVALID_BUFFER {
-        let mut r = SiftF2StorReq::default().with_i32s([8, 6, w.vm.vmbuf]);
-        st_fast(2, &mut r);
-        w.vm.vmbuf = INVALID_BUFFER;
+    unsafe {
+        let w = &mut *walk_p.cast::<PlanWalk>();
+        if !w.cur_pdel.is_null() {
+            sift_pdel_idx_free(w.cur_pdel.cast());
+            w.cur_pdel = ptr::null_mut();
+        }
+        if w.vm.vmbuf != INVALID_BUFFER {
+            let mut r = SiftF2StorReq::default().with_i32s([8, 6, w.vm.vmbuf]);
+            st_fast(2, &mut r);
+            w.vm.vmbuf = INVALID_BUFFER;
+        }
     }
 }
-
 pub unsafe fn sift_r3_gpu_part_spans(
     q_raw: *const c_void,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -789,11 +739,9 @@ pub unsafe fn sift_r3_gpu_part_spans(
     nspans_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *spans_out = ptr::null_mut();
         *nspans_out = 0;
-
         let res = (|| -> Result<(), SiftError> {
             let q = &*q_raw.cast::<CSiftGpuQueryFull>();
             let rel = q.rel;
@@ -812,7 +760,6 @@ pub unsafe fn sift_r3_gpu_part_spans(
             if n > 0 {
                 let bytes = (n as usize) * size_of::<[u32; 2]>();
                 let arr = stor_mcxt_alloc_zero(plan_cx, bytes)?;
-
                 ptr::copy_nonoverlapping(sp.as_ptr(), arr.cast::<u8>(), bytes);
                 *spans_out = arr.cast();
             }
@@ -821,7 +768,6 @@ pub unsafe fn sift_r3_gpu_part_spans(
         unit_to_status(res, err)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gpu_load_granule_view(
     rel: *mut HostRel,
@@ -835,7 +781,6 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
     nrows_ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *nrows_ok_out = false;
         let mut lg = core::mem::zeroed::<CLazyGranule>();
@@ -847,7 +792,7 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
         });
         sift_pg_base::try_status!(st);
         if u32::from(lg.gd.nrows) == expected_nrows {
-            let mut bytes: u64 = 0;
+            let mut bytes = 0u64;
             let st = crate::guard::run_ffi(err, || {
                 sift_r3_lazy_granule_load(rel, &mut lg, chunks, nchunks, &mut bytes)
             });

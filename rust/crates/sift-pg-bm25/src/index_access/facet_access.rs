@@ -1,30 +1,19 @@
-//! Facet access checks, row security, forward scans and sorting.
-
-use crate::index_access::guarded_call;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
-
 use crate::analyze_api::sift_analyze_doc;
-use crate::bm25::sift_mem_sort_kb;
-use crate::bm25::sift_quarantine_require;
-use crate::bm25::sift_vis_begin;
-use crate::bm25::sift_vis_end;
-use crate::bm25::sift_vis_fetch;
+use crate::bm25::{
+    sift_mem_sort_kb, sift_quarantine_require, sift_vis_begin, sift_vis_end, sift_vis_fetch,
+};
+use crate::consts::SIFT_ANALYZER_KEYWORD;
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::CSiftIndexState;
 use crate::host::{pg_mcxt_reset, pg_mcxt_switch};
 use crate::index_access::doc::sift_bm25_slot_doc;
+use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
 use crate::index_access::host::scan::bm25a_leaf_facet;
-use crate::index_access::host::system::Bm25aCall;
-use crate::index_access::host::system::Bm25aIndexInfo;
-use crate::index_access::host::system::bm25a_check_interrupts_try;
-use crate::index_access::host::system::bm25a_ereport_try;
-use crate::index_access::host::system::bm25a_index_info;
-use crate::index_access::host::system::bm25a_rel_name;
+use crate::index_access::host::system::{
+    Bm25aCall, Bm25aIndexInfo, bm25a_check_interrupts_try, bm25a_ereport_try, bm25a_index_info,
+    bm25a_rel_name,
+};
 use crate::index_access::ranges_exec::check_st;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BuildIndexInfo, CreateExecutorState,
@@ -36,12 +25,13 @@ use crate::planner_maintenance::pg_syms::{
     tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot,
     tuplesort_set_bound, tuplestore_puttupleslot,
 };
-
-use crate::consts::SIFT_ANALYZER_KEYWORD;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::SPI_OK_SELECT;
 const TIDARRAYOID: u32 = 1010;
 const SPI_OK_CONNECT: c_int = 1;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn facet_sort_next_rs(
     sort: *mut c_void,
@@ -69,7 +59,6 @@ unsafe fn facet_sort_next_rs(
         }
     }
 }
-
 fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
     unsafe {
         let i = index_open(sift_rel_must_exist(oid), ACCESS_SHARE_LOCK);
@@ -98,7 +87,6 @@ fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
         (i.cast(), info)
     }
 }
-
 pub(crate) unsafe fn facet_open_check_rs(
     index_oid: u32,
     findex_oid: u32,
@@ -164,13 +152,11 @@ pub(crate) unsafe fn facet_open_check_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_srf_init_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), SiftError> {
     unsafe { guarded_call(|| InitMaterializedSRF(fcinfo, 0)) }
 }
-
 pub(crate) unsafe fn facet_rls_spi_rs(
     rls_ctx: *mut c_void,
     versions: *mut u64,
@@ -198,8 +184,7 @@ pub(crate) unsafe fn facet_rls_spi_rs(
                 *es.add(i) = tp as usize;
             }
             let arr = construct_array(es, n as c_int, TIDOID, 6, false, b's' as c_char);
-            let mut at = TIDARRAYOID;
-            let mut arg = arr as usize;
+            let (mut at, mut arg) = (TIDARRAYOID, arr as usize);
             if SPI_connect() != SPI_OK_CONNECT {
                 check_st(
                     bm25a_ereport_try(
@@ -237,7 +222,6 @@ pub(crate) unsafe fn facet_rls_spi_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_rls_close_rs(rls_ctx: *mut c_void) {
     if rls_ctx.is_null() {
         return;
@@ -253,7 +237,6 @@ pub(crate) unsafe fn facet_rls_close_rs(rls_ctx: *mut c_void) {
         })
     };
 }
-
 #[repr(C)]
 struct RsFctFwd {
     heap: *mut HostRel,
@@ -263,7 +246,6 @@ struct RsFctFwd {
     slot: *mut HostSlot,
     vis: *mut c_void,
 }
-
 pub(crate) unsafe fn facet_fwd_open_rs(
     heap: *mut HostRel,
     findex: *mut c_void,
@@ -292,7 +274,6 @@ pub(crate) unsafe fn facet_fwd_open_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_fwd_visit_rs(
     fwd: *mut c_void,
@@ -319,8 +300,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
                     let mut dp = ptr::null();
                     let mut dlen: c_int = 0;
                     pos_text_slice(doc, &mut dp, &mut dlen);
-                    let mut ts = ptr::null_mut();
-                    let mut dl = 0u32;
+                    let (mut ts, mut dl) = (ptr::null_mut(), 0u32);
                     let an = (*fst.cast::<CSiftIndexState>()).analyzer;
                     if sift_analyze_doc(an.cast(), dp, dlen, &mut ts, &mut dl) > 0 {
                         let t0 = &*ts;
@@ -334,7 +314,6 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
         })
     }
 }
-
 pub(crate) unsafe fn facet_fwd_close_rs(fwd: *mut c_void) {
     let _ = unsafe {
         guarded_call(|| {
@@ -347,7 +326,6 @@ pub(crate) unsafe fn facet_fwd_close_rs(fwd: *mut c_void) {
         })
     };
 }
-
 #[repr(C)]
 struct RsFctBufSort {
     desc: *mut sift_abi::PgTupleDesc,
@@ -355,7 +333,6 @@ struct RsFctBufSort {
     put: *mut HostSlot,
     got: *mut HostSlot,
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_buf_tsort_op_rs(
     op: c_int,
@@ -441,14 +418,12 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
         })
     }
 }
-
 #[repr(C)]
 struct RsFctRedSort {
     sort: *mut c_void,
     put: *mut HostSlot,
     got: *mut HostSlot,
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_reduce_op_rs(
     op: c_int,
@@ -574,7 +549,6 @@ pub(crate) unsafe fn facet_reduce_op_rs(
         })
     }
 }
-
 pub(crate) fn facet_sort_kb_rs(kb: c_int) -> c_int {
     sift_mem_sort_kb(kb)
 }

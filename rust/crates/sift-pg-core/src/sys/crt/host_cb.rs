@@ -1,11 +1,7 @@
+use crate::guard::host_try_uninit;
 use core::ffi::{c_int, c_void};
-
 use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::guard::host_try_uninit;
-
-/// Generic PostgreSQL host callback signature guarded by `SIFT_HOST_TRY` in C.
 pub type PgOpCb = unsafe extern "C" fn(
     ctx: *mut c_void,
     op: u32,
@@ -15,41 +11,31 @@ pub type PgOpCb = unsafe extern "C" fn(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
-/// Reusable thin host handle forwarding opcodes to a C `SIFT_HOST_TRY` dispatcher.
 #[derive(Copy, Clone, Debug)]
 pub struct PgHost {
     pub ctx: *mut c_void,
     pub cb: PgOpCb,
 }
-
 impl PgHost {
     #[inline]
     pub const fn new(ctx: *mut c_void, cb: PgOpCb) -> Self {
         Self { ctx, cb }
     }
-
     #[inline]
     pub fn call(&self, op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
         let mut out = 0u64;
-        host_try_uninit(|eb| {
-            // SAFETY: caller ensures `self.ctx` and `self.cb` stay valid for this FFI call.
-            unsafe { (self.cb)(self.ctx, op, a, b, c, &mut out, eb) }
-        })?;
+        host_try_uninit(|eb| unsafe { (self.cb)(self.ctx, op, a, b, c, &mut out, eb) })?;
         Ok(out)
     }
-
     #[inline]
     pub fn call_bool(&self, op: u32, a: u64, b: u64, c: i64) -> Result<bool, SiftError> {
         Ok(self.call(op, a, b, c)? != 0)
     }
-
     #[inline]
     pub fn call_i64(&self, op: u32, a: u64, b: u64, c: i64) -> Result<i64, SiftError> {
         Ok(self.call(op, a, b, c)? as i64)
     }
 }
-
 unsafe extern "C" {
     fn sift_agg_node_list(
         nodes: *const u64,
@@ -69,7 +55,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe extern "C" {
     fn sift_ast_length(node: *const PgList) -> u64;
     fn sift_ast_nth(node: *const PgList, index: c_int) -> u64;
@@ -188,7 +173,6 @@ unsafe extern "C" {
     fn sift_ast_scalar_args(node: *mut PgNode) -> u64;
     fn sift_ast_scalar_collation(node: *mut PgNode) -> u64;
 }
-
 #[inline]
 fn ast_result(
     call: impl FnOnce(*mut u64, *mut SiftErrBuf) -> SiftStatus,
@@ -197,11 +181,9 @@ fn ast_result(
     host_try_uninit(|eb| call(&mut out, eb))?;
     Ok(out)
 }
-
 #[inline]
 pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
     let node = a as *mut PgNode;
-    // SAFETY: each selector identifies the PG node type and arguments supplied by the caller.
     Ok(unsafe {
         match (op, c) {
             (1, _) => sift_ast_length(a as *const PgList),
@@ -312,31 +294,24 @@ pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
 pub fn pg_bool(op: u32, a: u64, b: u64, c: i64) -> Result<bool, SiftError> {
     Ok(pg_op(op, a, b, c)? != 0)
 }
-
 #[inline]
 pub fn pg_i64(op: u32, a: u64, b: u64, c: i64) -> Result<i64, SiftError> {
     Ok(pg_op(op, a, b, c)? as i64)
 }
-
 #[inline]
 pub fn pg_node_list(nodes: &[u64], conjunction: bool) -> Result<u64, SiftError> {
     let mut out = 0;
-    host_try_uninit(|eb| {
-        // SAFETY: nodes contains one live PG pointer per item and out receives the result.
-        unsafe {
-            sift_agg_node_list(
-                nodes.as_ptr(),
-                nodes.len() as c_int,
-                conjunction,
-                &mut out,
-                eb,
-            )
-        }
+    host_try_uninit(|eb| unsafe {
+        sift_agg_node_list(
+            nodes.as_ptr(),
+            nodes.len() as c_int,
+            conjunction,
+            &mut out,
+            eb,
+        )
     })?;
     Ok(out)
 }
-
-/// Stack-buffered iterator over direct child pointers of a PG AST node (zero heap allocation for <= 16 children).
 #[derive(Debug)]
 pub struct PgChildrenIter {
     stack: [u64; 16],
@@ -344,10 +319,8 @@ pub struct PgChildrenIter {
     len: usize,
     idx: usize,
 }
-
 impl Iterator for PgChildrenIter {
     type Item = u64;
-
     #[inline]
     fn next(&mut self) -> Option<u64> {
         if self.idx >= self.len {
@@ -361,17 +334,13 @@ impl Iterator for PgChildrenIter {
         self.idx += 1;
         Some(item)
     }
-
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         let rem = self.len - self.idx;
         (rem, Some(rem))
     }
 }
-
 impl ExactSizeIterator for PgChildrenIter {}
-
-/// Iterates direct child pointers of a PG AST node without heap allocation when `len <= 16`.
 #[inline]
 pub fn pg_children_iter(
     node: u64,
@@ -401,8 +370,6 @@ pub fn pg_children_iter(
         idx: 0,
     })
 }
-
-/// Collects direct child pointers of a PG AST node (`kind`: 0=expr, 1=query, 2=rte, 3=rtable).
 pub fn pg_children(
     node: u64,
     kind: i32,
@@ -413,7 +380,6 @@ pub fn pg_children(
         Ok(items.to_vec())
     })
 }
-
 pub fn with_pg_children<T>(
     node: u64,
     kind: i32,
@@ -434,7 +400,6 @@ pub fn with_pg_children<T>(
     collect(&mut buf)?;
     visit(&buf)
 }
-
 pub fn pg_children_into(
     node: u64,
     kind: i32,
@@ -443,20 +408,17 @@ pub fn pg_children_into(
     buf: &mut [u64],
 ) -> Result<usize, SiftError> {
     let mut n = 0;
-    host_try_uninit(|eb| {
-        // SAFETY: the collector writes at most buf.len() children and reports the full count.
-        unsafe {
-            sift_agg_pg_children(
-                node,
-                kind,
-                flags,
-                skip_const_list,
-                buf.as_mut_ptr(),
-                buf.len() as c_int,
-                &mut n,
-                eb,
-            )
-        }
+    host_try_uninit(|eb| unsafe {
+        sift_agg_pg_children(
+            node,
+            kind,
+            flags,
+            skip_const_list,
+            buf.as_mut_ptr(),
+            buf.len() as c_int,
+            &mut n,
+            eb,
+        )
     })?;
     Ok(n as usize)
 }

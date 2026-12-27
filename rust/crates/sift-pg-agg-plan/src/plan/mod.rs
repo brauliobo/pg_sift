@@ -1,5 +1,3 @@
-//! `agg/plan` modules.
-
 pub mod abi;
 pub mod bridge;
 pub mod common;

@@ -1,31 +1,18 @@
-//! Thin C-ABI FFI shims for `src/table/f2/col_delta/{exec_pg,dir_pg}.c`
-//! page record extraction, posting scans, point visits (replacing C inline
-//! `sift_col_delta_recs_more` / `sift_col_delta_recs_skip_batch` loops), and
-//! page header decoding.
-
+use crate::common::{host_call, init_page_recs};
+use crate::host::{sift_col_delta_collector_page, sift_col_delta_decode_col};
+use crate::host::{sift_col_delta_decode_move, sift_col_delta_recs_next};
+use crate::host_helpers::host_alloc;
+use crate::types::{CSiftColDeltaCollector, CSiftColDeltaTarget};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
-use sift_table_f2::col_delta::page;
-
-use crate::host::sift_col_delta_collector_page;
-use crate::host::sift_col_delta_decode_col;
-use crate::host::{sift_col_delta_decode_move, sift_col_delta_recs_next};
-use crate::host_helpers::host_alloc;
-use crate::types::CSiftColDeltaCollector;
-use crate::types::CSiftColDeltaTarget;
-
-use crate::common::{host_call, init_page_recs};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::PAGE_DATA_OFF;
-
-/// C-ABI layout matching `CPointRecInfo` (`src/table/f2/col_delta/exec_pg.c`, 24 bytes).
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_table_f2::col_delta::page;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPointRecInfo {
@@ -35,14 +22,7 @@ pub struct CPointRecInfo {
     pub pad: u16,
     pub move_tid: u64,
 }
-
 const _: () = assert!(size_of::<CPointRecInfo>() == 24);
-
-/// Extracts all records and their byte offsets from `page` (skipping `skip` records
-/// when `idx == 0`) into `palloc`-allocated `*recs_out` / `*offs_out` (`dir_pg.c`).
-///
-/// # Safety
-/// `page` must be an 8192-byte column-delta page; output pointers writable.
 pub unsafe fn sift_rs_cdc_page_recs_extract(
     page: *const c_char,
     idx: c_int,
@@ -58,7 +38,6 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
             detail: String::new(),
         });
     }
-    // SAFETY: `page` points to an 8192-byte column-delta page; outputs are writable.
     unsafe {
         let (_, mut it) = init_page_recs(page, false);
         let mut rec_ptr = ptr::null();
@@ -114,11 +93,6 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
     }
     Ok(())
 }
-
-/// Decodes `ncols` column attribute numbers from an encoded record (`dir_pg.c`).
-///
-/// # Safety
-/// `rec` must have `rec_bytes` readable bytes; `out` must have `ncols` writable `i16`s.
 pub unsafe fn sift_rs_cdc_decode_col_attnums(
     rec: *const u8,
     rec_bytes: u16,
@@ -132,7 +106,6 @@ pub unsafe fn sift_rs_cdc_decode_col_attnums(
     if usize::from(rec_bytes) < hdr_sz {
         return false;
     }
-    // SAFETY: `rec` has `rec_bytes` bytes and `out` has `ncols` writable elements.
     unsafe {
         let mut p = rec.add(hdr_sz);
         let end = rec.add(usize::from(rec_bytes));
@@ -148,22 +121,15 @@ pub unsafe fn sift_rs_cdc_decode_col_attnums(
     }
     true
 }
-
-/// Scans all record postings on `page` into a `palloc`-allocated `CPointRecInfo[]` (`exec_pg.c`).
-///
-/// # Safety
-/// `page` must be an 8192-byte column-delta page; output pointers writable.
 pub unsafe fn sift_rs_cdp_scan_page_postings(
     page: *const c_char,
     out: *mut *mut CPointRecInfo,
     n_out: &mut u32,
 ) -> Result<(), SiftError> {
     let mut items: Vec<CPointRecInfo> = Vec::with_capacity(64);
-    // SAFETY: iterates validated column-delta page records.
     unsafe {
         let (_, mut it) = init_page_recs(page, true);
-        let mut rec_ptr = ptr::null();
-        let mut h = SiftColDeltaEntryHdr::default();
+        let (mut rec_ptr, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
             let mut mv = crate::types::CSiftColDeltaMove::default();
             let tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) {
@@ -198,16 +164,12 @@ pub unsafe fn sift_rs_cdp_scan_page_postings(
     }
     Ok(())
 }
-
-/// Phase-visit counts collected during `sift_rs_cdp_visit_page`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CVisitPageStats {
     pub records: u64,
     pub batches_skipped: u64,
     pub granule_records: u64,
 }
-
-/// Safe `SIFT_HOST_TRY`-wrapped visibility and record-collection callbacks for `sift_rs_cdp_visit_page`.
 pub type CdpVisTryFn = unsafe extern "C" fn(
     ops: *const c_void,
     xmin: u32,
@@ -215,18 +177,12 @@ pub type CdpVisTryFn = unsafe extern "C" fn(
     vis_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 pub type CdpCollectTryFn = unsafe extern "C" fn(
     col: *mut CSiftColDeltaCollector,
     rec: *const u8,
     h: *const SiftColDeltaEntryHdr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
-/// Executes the full `sift_r3_cdp_visit_page_try` loop in Rust (`exec_pg.c`).
-///
-/// # Safety
-/// All non-null pointers must be valid per caller contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cdp_visit_page(
     pg: *const c_char,
@@ -238,7 +194,6 @@ pub unsafe fn sift_rs_cdp_visit_page(
     collect_try: CdpCollectTryFn,
     stats_out: &mut CVisitPageStats,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `pg` is an 8192-byte page; `t`, `stats_out`, and callbacks are valid per caller contract.
     unsafe {
         let (page_bytes, mut it) = init_page_recs(pg, col.is_null());
         if !col.is_null() {
@@ -249,8 +204,7 @@ pub unsafe fn sift_rs_cdp_visit_page(
             sift_col_delta_collector_page(col, chain_pages);
         }
         let target = &mut *t;
-        let mut stats = CVisitPageStats::default();
-        let mut rec_ptr = ptr::null();
+        let (mut stats, mut rec_ptr) = (CVisitPageStats::default(), ptr::null());
         let mut h = SiftColDeltaEntryHdr::default();
         while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
             let mut mv = crate::types::CSiftColDeltaMove::default();
@@ -295,11 +249,6 @@ pub unsafe fn sift_rs_cdp_visit_page(
     }
     Ok(())
 }
-
-/// Decodes head-mask page header fields from an 8192-byte dir or data page (`exec_pg.c`).
-///
-/// # Safety
-/// `page` must be 8192 bytes; output pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_decode_head_mask_page(
     page: *const c_char,
@@ -311,7 +260,6 @@ pub unsafe fn sift_rs_decode_head_mask_page(
     count_out: &mut u32,
     mask_out: &mut u32,
 ) {
-    // SAFETY: `page` points to an 8192-byte page and output pointers are writable.
     unsafe {
         let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
         if let Some(f) = page::decode_head_mask_page(buf, is_dir) {
@@ -324,11 +272,6 @@ pub unsafe fn sift_rs_decode_head_mask_page(
         }
     }
 }
-
-/// Extracts `(gen, lsn, used, crc)` from an 8192-byte page (`exec_pg.c`).
-///
-/// # Safety
-/// `page` must be 8192 bytes; output pointers writable.
 pub unsafe fn sift_rs_decode_head_page_stamp(
     page: *const c_char,
     gen_out: &mut u64,
@@ -336,7 +279,6 @@ pub unsafe fn sift_rs_decode_head_page_stamp(
     used_out: &mut u32,
     crc_out: &mut u32,
 ) {
-    // SAFETY: `page` points to an 8192-byte page and output pointers are writable.
     unsafe {
         let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
         if let Some(s) = page::decode_head_page_stamp(buf) {
@@ -347,18 +289,12 @@ pub unsafe fn sift_rs_decode_head_page_stamp(
         }
     }
 }
-
-/// Extracts `(prev_blk, min_xid, max_xid)` from an 8192-byte column-delta page (`dir_pg.c`).
-///
-/// # Safety
-/// `page` must be 8192 bytes; output pointers writable.
 pub unsafe fn sift_rs_decode_cd_page_prev_xids(
     page: *const c_char,
     prev_out: &mut u32,
     lo_out: &mut u64,
     hi_out: &mut u64,
 ) {
-    // SAFETY: `page` points to an 8192-byte page and output pointers are writable.
     unsafe {
         let buf = opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ);
         if let Some(x) = page::decode_cd_page_prev_xids(buf) {
@@ -368,8 +304,6 @@ pub unsafe fn sift_rs_decode_cd_page_prev_xids(
         }
     }
 }
-
-/// Computes `SIFT_CDENT_FLAG_HAS_TIME0 | SIFT_CDENT_FLAG_HAS_TIME1` for `attno`.
 pub fn sift_rs_time_col_flags_for_att(
     attno: c_int,
     time_col0_attno: c_int,
@@ -377,8 +311,6 @@ pub fn sift_rs_time_col_flags_for_att(
 ) -> u8 {
     page::time_col_flags_for_att(attno, time_col0_attno, time_col1_attno)
 }
-
-/// Checks whether a cached `CPointTailHolder` matches the current read.
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_point_tail_cache_hit(
     cacheable: bool,
@@ -407,12 +339,6 @@ pub fn sift_rs_point_tail_cache_hit(
         tail_blk,
     )
 }
-
-/// Evaluates column-delta admission policy (`sift_col_delta_admit` + `col_delta_max_pages`)
-/// for `sift_r3_cdi_plan_try` (`exec_pg.c`).
-///
-/// # Safety
-/// `cols` must have `nchanged` readable entries when `!overflow && nchanged <= 32`; `stg` may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cdi_admit_plan(
     live_attrs: c_int,
@@ -432,14 +358,11 @@ pub unsafe fn sift_rs_cdi_admit_plan(
     use crate::host::{sift_col_delta_admit, sift_col_delta_payload_bytes};
     use crate::host_helpers::host_limit;
     use crate::types::CSiftColDeltaPolicyIn;
-
     use sift_pg_base::abi::consts_shared::SIFT_CD_OK;
     const SIFT_CD_CHAIN_FULL: c_int = 9;
     use sift_pg_base::abi::consts_shared::{
         SIFT_COL_DELTA_MAX_COLS_PER_REC, SIFT_COL_DELTA_MAX_PAGES,
     };
-
-    // SAFETY: calls admission helpers on validated pointers.
     unsafe {
         let payload_bytes = if overflow || nchanged > SIFT_COL_DELTA_MAX_COLS_PER_REC as i32 {
             u32::MAX

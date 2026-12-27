@@ -1,89 +1,53 @@
-//! Pure-Rust replacements for C `static inline` header helpers previously
-//! declared as `extern "C"` in `f2c_preagg_derived_ffi`.
-
+use crate::c::sift_host_free;
+use crate::consts::SIFT_PAG_WIRE_SOA;
+use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
+use crate::f2::preagg::common::{SIFT_DERIVED_LIST_REFS, SIFT_DERIVED_LOOKUP_REFS};
 use crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::pdl::preagg::{
     sift_host_f25_write_allowed, sift_host_stat_add, sift_r3_memctx_switch,
 };
+use crate::host::{cd_att_bit, col_kind, patch_next, sift_col_delta_find_row, wire_layout_buf};
+pub(crate) use crate::host::{sift_f2d_f24_ext_write_allowed, sift_r3_rb_granule_rows};
+use crate::preagg::api::abi::{CColDeltaPatch, CF2Store, CPart};
+use crate::preagg::delta::SiftStrCellC;
+use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::preagg::derived::ops::SiftExtentC;
+use crate::preagg::derived_ledger_api::record_granule_span;
+use crate::shared::{
+    CDerivedListHdr, CPreaggPart, CSiftU64Set, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_LEGACY_V2,
+    SiftPartBuf, SiftPreaggCubeDesc,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_f2_preagg::wire::{PreaggCubeDesc, WireLayout, detect_wire_layout};
-
-use crate::c::sift_host_free;
-use crate::consts::SIFT_PAG_WIRE_SOA;
-use crate::host::cd_att_bit;
-use crate::host::col_kind;
-use crate::host::patch_next;
-use crate::host::sift_col_delta_find_row;
-use crate::host::wire_layout_buf;
-use crate::shared::CDerivedListHdr;
-use crate::shared::CPreaggPart;
-use crate::shared::CSiftU64Set;
-use crate::shared::SIFT_PAG_WIRE_COMPACT;
-use crate::shared::SIFT_PAG_WIRE_LEGACY_V2;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPreaggCubeDesc;
-use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
-
-use crate::preagg::api::abi::CColDeltaPatch;
-use crate::preagg::api::abi::CF2Store;
-use crate::preagg::api::abi::CPart;
-use crate::preagg::delta::SiftStrCellC;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::ops::SiftExtentC;
-use crate::preagg::derived_ledger_api::record_granule_span;
-
-use crate::f2::preagg::common::{SIFT_DERIVED_LIST_REFS, SIFT_DERIVED_LOOKUP_REFS};
-
-use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
-
-pub(crate) use crate::host::sift_f2d_f24_ext_write_allowed;
-pub(crate) use crate::host::sift_r3_rb_granule_rows;
-
 use sift_pg_agg_exec::abi::pg_sys::repalloc_huge;
+use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 unsafe extern "C" {
-
     pub(crate) fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool;
-
 }
-
 use crate::f2::preagg::common::{MemoryContextAllocHuge, bms_next_member};
-
-/// Replaces `MemoryContextSwitchTo` (`static inline` in PG `palloc.h`).
 #[inline]
 pub unsafe fn pg_memctx_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    // SAFETY: delegates to `sift_r3_memctx_switch` in `f2_preagg_pg_bridge.c`.
     unsafe { sift_r3_memctx_switch(cx) }
 }
-
-/// Replaces `sift_part_gen_of`.
 #[inline]
 pub(crate) unsafe fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    // SAFETY: `part` is a valid `CPart`.
     unsafe { (*part.cast::<CPart>()).hdr.part_gen }
 }
-
-/// Replaces `sift_derived_part_share`.
 #[inline]
 pub(crate) unsafe fn derived_part_share(rec: *const SiftDerivedRecord) -> f64 {
-    // SAFETY: `rec` is valid.
     unsafe {
         let r = &*rec;
         f64::from(record_granule_span(r)) / f64::from(r.part.ngranules.max(1))
     }
 }
-
-/// Replaces `sift_derived_list_link_flags`.
 #[inline]
 pub(crate) unsafe fn derived_list_link_flags(section: *const CDerivedListHdr) -> u32 {
     if section.is_null() {
         return 0;
     }
-    // SAFETY: `section` begins with `CDerivedListHdr`.
     let hdr = unsafe { &*section };
     if (hdr.flags & SIFT_DERIVED_LIST_REFS) != 0 {
         SIFT_DERIVED_LOOKUP_REFS
@@ -91,16 +55,14 @@ pub(crate) unsafe fn derived_list_link_flags(section: *const CDerivedListHdr) ->
         0
     }
 }
-
-/// Replaces `sift_preagg_part_delta_ok`.
 #[inline]
 pub(crate) const fn preagg_part_delta_ok(nrows: u64, ndead: u64) -> bool {
-    let cap = SIFT_PREAGG_DEAD_MAX as u64 * 8;
-    let pct = nrows * SIFT_PREAGG_DEAD_PCT / 100;
+    let (cap, pct) = (
+        SIFT_PREAGG_DEAD_MAX as u64 * 8,
+        nrows * SIFT_PREAGG_DEAD_PCT / 100,
+    );
     ndead <= if cap < pct { cap } else { pct }
 }
-
-/// Replaces `sift_preagg_cost_synopsis_may_carry`.
 #[inline]
 pub(crate) unsafe fn preagg_cost_synopsis_may_carry(
     ledger: *const SiftDerivedLedger,
@@ -109,10 +71,8 @@ pub(crate) unsafe fn preagg_cost_synopsis_may_carry(
     if previous.is_null() {
         return false;
     }
-    // SAFETY: `ledger` and `previous` are valid.
     unsafe {
-        let l = &*ledger;
-        let p = &*previous;
+        let (l, p) = (&*ledger, &*previous);
         if l.n <= 64
             || p.header.total_derived_bytes == 0
             || p.header.base_relnumber != l.header.base_relnumber
@@ -120,16 +80,12 @@ pub(crate) unsafe fn preagg_cost_synopsis_may_carry(
         {
             return false;
         }
-        let prev_b = p.header.total_derived_bytes;
-        let cur_b = l.header.total_derived_bytes;
+        let (prev_b, cur_b) = (p.header.total_derived_bytes, l.header.total_derived_bytes);
         let diff_b = cur_b.abs_diff(prev_b);
         diff_b.saturating_mul(10) <= prev_b
     }
 }
-
-/// Replaces `sift_part_buf_reserve`.
 pub(crate) unsafe fn part_buf_reserve(b: *mut SiftPartBuf, extra: u64) {
-    // SAFETY: zero live `Drop` locals across PG allocations.
     unsafe {
         let buf = &mut *b;
         let need = buf.len.saturating_add(extra);
@@ -148,13 +104,10 @@ pub(crate) unsafe fn part_buf_reserve(b: *mut SiftPartBuf, extra: u64) {
         }
     }
 }
-
-/// Replaces `sift_part_buf_append`.
 pub(crate) unsafe fn part_buf_append(b: *mut SiftPartBuf, src: *const c_void, n: usize) {
     if n == 0 {
         return;
     }
-    // SAFETY: reserves space then copies bytes.
     unsafe {
         part_buf_reserve(b, n as u64);
         let buf = &mut *b;
@@ -162,8 +115,6 @@ pub(crate) unsafe fn part_buf_append(b: *mut SiftPartBuf, src: *const c_void, n:
         buf.len += n as u64;
     }
 }
-
-/// Replaces `sift_preagg_budget_add_granule`.
 #[inline]
 pub(crate) unsafe fn preagg_budget_add_granule(
     b: *mut c_void,
@@ -171,7 +122,6 @@ pub(crate) unsafe fn preagg_budget_add_granule(
     nrows: c_int,
     ncols: c_int,
 ) {
-    // SAFETY: `SiftPreaggBudget` has `data: u64` at 0, `elem_data: u64` at 8.
     unsafe {
         let p = b.cast::<u64>();
         let nr = nrows.max(0) as u64;
@@ -180,25 +130,19 @@ pub(crate) unsafe fn preagg_budget_add_granule(
         *p.add(1) = (*p.add(1)).saturating_add(bytes.max(nr * nc * 4));
     }
 }
-
-/// Replaces `sift_preagg_wire_layout_buf`.
 #[inline]
 pub(crate) unsafe fn preagg_wire_layout_buf(raw: *const c_void, len: u64) -> u32 {
     if raw.is_null() {
         return 0;
     }
-    // SAFETY: `raw[..len]` is valid.
     let slice = unsafe { core::slice::from_raw_parts(raw.cast::<u8>(), len as usize) };
     wire_layout_buf(slice)
 }
-
-/// Replaces `sift_preagg_cube_desc_unpack`.
 pub(crate) unsafe fn preagg_cube_desc_unpack(
     ver: u16,
     src: *const c_void,
     dst: *mut SiftPreaggCubeDesc,
 ) {
-    // SAFETY: `src` holds either 88B legacy or 152B widened cube desc; `dst` is writable.
     unsafe {
         let is_legacy = ver <= 4;
         if !is_legacy {
@@ -232,13 +176,9 @@ pub(crate) unsafe fn preagg_cube_desc_unpack(
         }
     }
 }
-
-/// Replaces `sift_preagg_part_cube_stats` (`bytes` and `est_cells`).
 pub(crate) unsafe fn preagg_part_cube_stats(pp: *const CPreaggPart, k: c_int) -> (u64, f64) {
-    // SAFETY: `pp` and `k` are valid.
     unsafe {
-        let p = &*pp;
-        let ku = k as usize;
+        let (p, ku) = (&*pp, k as usize);
         let cd = &p.cube[ku];
         let start = cd.cells_off;
         let end = if k + 1 < c_int::from(p.hdr.ncubes) {
@@ -274,16 +214,12 @@ pub(crate) unsafe fn preagg_part_cube_stats(pp: *const CPreaggPart, k: c_int) ->
         (bytes, est_cells)
     }
 }
-
-/// Replaces `sift_preagg_inputs_att_bloom`.
 pub(crate) unsafe fn preagg_inputs_att_bloom(
     inputs: *const sift_abi::PgBitmapset,
     store: *const CF2Store,
 ) -> u64 {
-    // SAFETY: `inputs` is a PG `Bitmapset`, `store` is `CF2Store`.
     unsafe {
-        let st = &*store;
-        let mut bloom = 0u64;
+        let (st, mut bloom) = (&*store, 0u64);
         let mut leaf: c_int = -1;
         loop {
             leaf = bms_next_member(inputs, leaf);
@@ -300,8 +236,6 @@ pub(crate) unsafe fn preagg_inputs_att_bloom(
         bloom
     }
 }
-
-/// Replaces `sift_preagg_patch_points`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn preagg_patch_points(
     gm: *const c_void,
@@ -316,7 +250,6 @@ pub(crate) unsafe fn preagg_patch_points(
     if gm.is_null() || n == 0 {
         return true;
     }
-    // SAFETY: `gm`, `rows`, and output buffers are valid.
     unsafe {
         for i in 0..usize::from(n) {
             let p = sift_col_delta_find_row(gm.cast(), (leaf + 1) as i16, *rows.add(i));
@@ -359,16 +292,11 @@ pub(crate) unsafe fn preagg_patch_points(
         true
     }
 }
-
-/// Replaces `sift_col_delta_patch_next`.
 #[inline]
 pub(crate) unsafe fn col_delta_patch_next(it: *mut c_void) -> *const CColDeltaPatch {
-    // SAFETY: delegates to `patch_next`.
     unsafe { patch_next(&mut *it.cast()) }
 }
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-/// Replaces `sift_excl_union_u16`.
 pub(crate) unsafe fn excl_union_u16(
     a: *const u16,
     na: c_int,
@@ -377,7 +305,6 @@ pub(crate) unsafe fn excl_union_u16(
     out: *mut u16,
     cap: u16,
 ) -> u16 {
-    // SAFETY: `a[..na]`, `b[..nb]`, `out[..cap]` are valid.
     unsafe {
         let (na, nb, cap) = (na.max(0) as usize, nb.max(0) as usize, usize::from(cap));
         let (mut i, mut j, mut n) = (0usize, 0usize, 0usize);
@@ -402,11 +329,8 @@ pub(crate) unsafe fn excl_union_u16(
         n as u16
     }
 }
-
-/// Replaces `sift_tail_blocks_from`.
 pub(crate) unsafe fn tail_blocks_from(ext: *const SiftExtentC, n: u32, cut: u32) -> u64 {
     let mut blocks = 0u64;
-    // SAFETY: `ext[..n]` is valid.
     unsafe {
         for e in sift_pg_base::guard::opt_slice(ext, n as usize) {
             let end = u64::from(e.start) + u64::from(e.nblocks);
@@ -417,11 +341,8 @@ pub(crate) unsafe fn tail_blocks_from(ext: *const SiftExtentC, n: u32, cut: u32)
     }
     blocks
 }
-
-/// Replaces `sift_tail_stream_hi`.
 pub(crate) unsafe fn tail_stream_hi(stream: *const SiftExtentC, nstream: u32) -> u32 {
     let mut hi = 0u32;
-    // SAFETY: `stream[..nstream]` is valid.
     unsafe {
         for e in sift_pg_base::guard::opt_slice(stream, nstream as usize) {
             hi = hi.max(e.start + e.nblocks);
@@ -429,28 +350,20 @@ pub(crate) unsafe fn tail_stream_hi(stream: *const SiftExtentC, nstream: u32) ->
     }
     hi
 }
-
 #[inline]
 const fn u64_slot(mask: u64, k: u64) -> u64 {
     let h = k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     (h ^ (h >> 32)) & mask
 }
-
 #[inline]
 unsafe fn bit_get(used: *const u64, p: u64) -> bool {
-    // SAFETY: `p <= mask` and `used` has `(mask + 1) / 64` words.
     unsafe { ((*used.add((p >> 6) as usize) >> (p & 63)) & 1) != 0 }
 }
-
 #[inline]
 unsafe fn bit_set(used: *mut u64, p: u64) {
-    // SAFETY: `p <= mask` and `used` has `(mask + 1) / 64` words.
     unsafe { *used.add((p >> 6) as usize) |= 1u64 << (p & 63) };
 }
-
-// The table of the smallest set is inside the struct, as the C side of a shared set expects.
 fn u64set_alloc(s: &mut CSiftU64Set, cap: u64) {
-    // SAFETY: `s` is a live set; a table outside it is allocated in `s.cxt`.
     unsafe {
         let words = cap as usize / 64;
         s.mask = cap - 1;
@@ -464,19 +377,15 @@ fn u64set_alloc(s: &mut CSiftU64Set, cap: u64) {
         ptr::write_bytes(s.used, 0, words);
     }
 }
-
 unsafe fn u64set_free_table(s: &mut CSiftU64Set, key: *mut u64, used: *mut u64) {
     if key != s.stack_key.as_mut_ptr() {
-        // SAFETY: a table outside the set was allocated by `u64set_alloc`.
         unsafe {
             sift_host_free(key);
             sift_host_free(used);
         }
     }
 }
-
 pub(crate) unsafe fn u64set_init(set: *mut CSiftU64Set, n: u64) {
-    // SAFETY: `set` points to a `SiftU64Set`.
     unsafe {
         let s = &mut *set;
         let mut cap = s.stack_key.len() as u64;
@@ -488,9 +397,7 @@ pub(crate) unsafe fn u64set_init(set: *mut CSiftU64Set, n: u64) {
         u64set_alloc(s, cap);
     }
 }
-
 pub(crate) unsafe fn u64set_has(set: *const CSiftU64Set, k: u64) -> bool {
-    // SAFETY: `set` was initialized with `u64set_init`.
     unsafe {
         let s = &*set;
         if s.used.is_null() {
@@ -506,16 +413,12 @@ pub(crate) unsafe fn u64set_has(set: *const CSiftU64Set, k: u64) -> bool {
         false
     }
 }
-
 pub(crate) unsafe fn u64set_add(set: *mut CSiftU64Set, k: u64) -> bool {
-    // SAFETY: `set` was initialized with `u64set_init`.
     unsafe {
         let s = &mut *set;
         let cap = s.mask + 1;
         if s.n * 2 >= cap {
-            let old_cap = cap;
-            let old_key = s.key;
-            let old_used = s.used;
+            let (old_cap, old_key, old_used) = (cap, s.key, s.used);
             u64set_alloc(s, old_cap * 2);
             for i in 0..old_cap {
                 if bit_get(old_used, i) {
@@ -543,9 +446,7 @@ pub(crate) unsafe fn u64set_add(set: *mut CSiftU64Set, k: u64) -> bool {
         true
     }
 }
-
 pub(crate) unsafe fn u64set_free(set: *mut CSiftU64Set) {
-    // SAFETY: `set` was initialized with `u64set_init`.
     unsafe {
         let s = &mut *set;
         let (key, used) = (s.key, s.used);

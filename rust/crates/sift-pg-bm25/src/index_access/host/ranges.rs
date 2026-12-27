@@ -1,25 +1,17 @@
-//! Extract and Ranges leaf wrappers.
-
 use crate::index_access::guarded_call;
+use crate::index_access::host::build::{
+    Bm25aRangesInfo, Bm25aVarlenaInfo, bm25a_leaf_extract, bm25a_leaf_ranges,
+};
+use crate::index_access::host::system::{Bm25aCall, leaf_try};
+use crate::pg::server::BufFileWrite;
+use crate::planner_maintenance::pg_syms::tuplesort_performsort;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::index_access::host::build::Bm25aRangesInfo;
-use crate::index_access::host::build::Bm25aVarlenaInfo;
-use crate::index_access::host::build::bm25a_leaf_extract;
-use crate::index_access::host::build::bm25a_leaf_ranges;
-use crate::index_access::host::system::Bm25aCall;
-use crate::index_access::host::system::leaf_try;
-
-use crate::pg::server::BufFileWrite;
-use crate::planner_maintenance::pg_syms::tuplesort_performsort;
-
 unsafe extern "C" {
     pub fn BufFileCreateTemp(inter_xact: bool) -> *mut c_void;
     fn tuplesort_rescan(state: *mut c_void);
 }
-
 pub(crate) unsafe fn bm25a_extract_inspect_datum(val: u64, out: *mut Bm25aVarlenaInfo) {
     let a = Bm25aCall::new((out,)).uints([val]);
     unsafe { a.invoke_infallible(bm25a_leaf_extract, 0) };
@@ -109,16 +101,16 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new((sort,));
-    let st = unsafe { bm25a_leaf_extract(15, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
+    unsafe {
+        let mut a = Bm25aCall::new((sort,));
+        let st = bm25a_leaf_extract(15, &mut a, err);
+        if st == SiftStatus::Ok {
             *ptr_out = a.p[1].cast();
             *len_out = a.u[0] as usize;
             *ok_out = a.b[0];
         }
+        st
     }
-    st
 }
 pub(crate) use crate::planner_maintenance::pg_syms::tuplesort_end as bm25a_extract_tsort_end;
 pub(crate) unsafe fn bm25a_ranges_info(shared: *const c_void, out: *mut Bm25aRangesInfo) {

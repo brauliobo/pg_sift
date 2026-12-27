@@ -1,5 +1,4 @@
 use sift_pg_table::host::ManifestBHost;
-
 pub(super) static TABLE: ManifestBHost = ManifestBHost {
     #[cfg(feature = "host-pg")]
     sift_col_delta_stage_part_bytes:

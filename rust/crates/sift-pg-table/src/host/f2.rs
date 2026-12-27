@@ -1,9 +1,6 @@
-//! Calls from the table code into the f2 layer.
-
 use crate::types::{CColView, CSiftPredSet, SiftColPred, SiftPreaggDecl};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 host_table! {
 f2 F2Host;
 #[allow(non_snake_case)]

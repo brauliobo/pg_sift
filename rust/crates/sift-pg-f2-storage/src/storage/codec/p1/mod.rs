@@ -1,26 +1,18 @@
-//! Live C-ABI cutover replacing `src/col/granule/part/codecs.c`,
-//! `src/col/f2/build/p1_summary.c`, and `src/col/f2/build/p1_codecs.c`.
-
 pub mod api;
 pub mod merge;
 pub mod part_codecs;
 pub mod summary;
 pub mod wire;
-
-pub use merge::*;
-pub use part_codecs::*;
-pub(crate) use summary::*;
-pub use wire::*;
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::CR3DictEnc;
 use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, CRows};
-
+use core::ffi::{c_char, c_int, c_void};
+pub use merge::*;
+pub use part_codecs::*;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+pub(crate) use summary::*;
+pub use wire::*;
 pub const P1_SUM_MAGIC: u32 = 0x5031_5332;
 pub const P1_SC_MAGIC: u32 = 0x5343_3230;
 pub const P1_HLL_REGS: usize = 512;
@@ -33,18 +25,15 @@ pub const SIFT_P1_F8_SAMPLES: usize = 4096;
 pub const SIFT_P1_PREAGG_SAMPLES: usize = 16384;
 pub const SIFT_P1_INT_CARD_CAP: usize = 32;
 pub use crate::abi::consts::SIFT_ZSTD_DICT_MIN_BYTES;
-pub use crate::f2::storage::abi::consts::SIFT_DICTS_CHUNK;
-
 pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
+pub use crate::f2::storage::abi::consts::SIFT_DICTS_CHUNK;
 pub const SIFT_ZSTD_DICT_SAMPLE_CAP: usize = 131_072;
 pub use crate::abi::consts::SIFT_ZSTD_L2_LEVEL;
 pub use crate::f2::storage::abi::consts::{SIFT_PAG_DIST_BM_BITS, SIFT_PREAGG_PLAN_SIZE};
-
 #[inline]
 pub(crate) fn dict_pack_nc(kind: c_int, nc: u32) -> u16 {
     ((kind as u16) << 12) | ((nc as u16) & 0x0FFF)
 }
-
 #[inline]
 pub fn fmix64(mut k: u64) -> u64 {
     k ^= k >> 33;
@@ -54,21 +43,18 @@ pub fn fmix64(mut k: u64) -> u64 {
     k ^= k >> 33;
     k
 }
-
 #[inline]
 pub(crate) fn rowbuf_values(rb: &CRowBuf, c: usize) -> u32 {
-    if crate::f2::storage::l0::rowbuf::rowbuf_is_child(rb, c) {
-        // SAFETY: `rb.parent[c]` is a valid group column index.
-        let p = unsafe { *rb.parent.add(c) } as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *rb.nelem.add(p) }
-    } else {
-        rb.n as u32
+    unsafe {
+        if crate::f2::storage::l0::rowbuf::rowbuf_is_child(rb, c) {
+            let p = (*rb.parent.add(c)) as usize;
+            *rb.nelem.add(p)
+        } else {
+            rb.n as u32
+        }
     }
 }
-
 pub use sift_pg_col::host::types::{CDictsEntry, CPartCodecs};
-
 /// C-ABI mirror of `SiftP1ColSummary` (952 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -111,7 +97,6 @@ pub struct CP1ColSummary {
     pub str_samp_bytes: u64,
     pub f8_samp: *mut f64,
 }
-
 /// C-ABI mirror of `SiftP1WorkerSummary` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -129,7 +114,6 @@ pub struct CP1WorkerSummary {
     pub preagg_mem_cap: usize,
     pub prng_state: u64,
 }
-
 /// C-ABI mirror of `SiftDictLookup` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -138,7 +122,6 @@ pub struct CDictLookup {
     pub mask: u32,
     pub _pad: u32,
 }
-
 /// C-ABI mirror of `SiftP1ScopeCol` (312 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -160,7 +143,6 @@ pub struct CP1ScopeCol {
     pub dict_len: *mut u32,
     pub dict_freq: *mut u64,
 }
-
 /// C-ABI mirror of `SiftBuildSharedCodecs` (13616 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -187,7 +169,6 @@ pub struct CBuildSharedCodecs {
     pub non_null: *mut u64,
     pub scope_cols: *mut CP1ScopeCol,
 }
-
 /// Partial C-ABI mirror of `SiftF2Rel` (312 bytes; `spec` at offset 136).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -201,7 +182,6 @@ pub struct CF2Rel {
     pub _mid1: [u8; 64],
     pub spec: CPartSpec,
 }
-
 const _: () = assert!(core::mem::size_of::<CDictsEntry>() == 24);
 const _: () = assert!(core::mem::size_of::<CPartCodecs>() == 48);
 const _: () = assert!(core::mem::size_of::<CP1ColSummary>() == 952);
@@ -210,16 +190,13 @@ const _: () = assert!(core::mem::size_of::<CDictLookup>() == 16);
 const _: () = assert!(core::mem::size_of::<CP1ScopeCol>() == 312);
 const _: () = assert!(core::mem::size_of::<CBuildSharedCodecs>() == 13616);
 const _: () = assert!(core::mem::size_of::<CF2Rel>() == 312);
-
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in,
 };
-
 #[inline]
 unsafe fn sift_r3_host_mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
     unsafe { crate::pg::externs::sift_r3_host_mcxt_allocated(cx, recurse) }
 }
-
 #[inline]
 pub unsafe fn sift_r3_p1_zstd_train_dict(
     dict: *mut u8,
@@ -230,7 +207,6 @@ pub unsafe fn sift_r3_p1_zstd_train_dict(
 ) -> usize {
     unsafe { crate::host::sift_colz_zstd_train_dict(dict.cast(), cap, samples, sizes, ns) }
 }
-
 #[inline]
 pub unsafe fn sift_r3_p1_zstd_compress_zdict(
     cdict: *const c_void,
@@ -241,32 +217,26 @@ pub unsafe fn sift_r3_p1_zstd_compress_zdict(
 ) -> usize {
     unsafe { crate::host::sift_colz_compress_zdict(cdict.cast_mut(), src, src_len, dst, dst_cap) }
 }
-
 #[inline]
 pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut HostMemCtx) -> usize {
     unsafe { sift_r3_host_mcxt_allocated(cx, true) }
 }
-
 #[inline]
 pub fn sift_r3_p1_mem_release_os(bytes: usize) {
     crate::host::sift_mem_release_os(bytes);
 }
-
 #[inline]
 pub unsafe fn sift_r3_p1_mem_delete_release(cx: *mut HostMemCtx) {
     unsafe { crate::host::sift_mem_delete_release(cx) };
 }
-
 #[inline]
 pub fn sift_r3_p1_mem_trim_if_free(min_bytes: usize) {
     crate::host::sift_mem_trim_if_free(min_bytes);
 }
-
 #[inline]
 pub unsafe fn sift_r3_p1_preagg_decl_distinct(decl: *const c_void, col: c_int) -> bool {
     unsafe { crate::host::sift_preagg_decl_distinct(decl.cast(), col) }
 }
-
 #[inline]
 pub unsafe fn sift_r3_p1_promo_infer_try(
     col: *const CColIn,
@@ -284,7 +254,6 @@ pub unsafe fn sift_r3_p1_promo_infer_try(
     }
     Ok(())
 }
-
 #[inline]
 pub unsafe fn sift_r3_p1_preagg_v2_plan_try(
     rows: *const CRows,

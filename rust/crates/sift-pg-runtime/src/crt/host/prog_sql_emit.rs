@@ -1,5 +1,3 @@
-//! Progress SQL SRF and Explain orchestration (part 2: usage, explain, legacy, test frames).
-
 use super::cache_prog::{
     sift_r3_host_mcxt_delete, sift_r3_host_my_db, sift_r3_host_phase_visit,
     sift_r3_host_prog_phase_count,
@@ -25,20 +23,17 @@ use crate::crt::{PhaseVisit, cstr_or_empty, pg_rs_call};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgExplainState, SiftErrBuf, SiftStatus};
-
 unsafe fn explain_reading(
     es: *mut PgExplainState,
     r: &CProgressRow,
     m: &Reading,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &r.participants[0];
         let phases = phases_slice();
         let resources = resources_slice();
         let phase = &phases[r.phase as usize];
-
         st_try!(explain_open(es, c"Resource", None, true, err));
         if let Some(ri) = m.res_idx {
             let res = &resources[ri];
@@ -167,7 +162,6 @@ unsafe fn explain_reading(
         explain_close(es, c"Resource", None, true, err)
     }
 }
-
 fn emit_reading(
     out: &mut ReportCtx,
     r: &CProgressRow,
@@ -175,7 +169,6 @@ fn emit_reading(
     ordinal: c_int,
     m: &Reading,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let err = out.err;
         if !out.es.is_null() {
@@ -191,7 +184,6 @@ fn emit_reading(
         let p = (r.phase as usize != phases.len()).then(|| &phases[r.phase as usize]);
         let d = m.res_idx.map(|ri| &resources[ri]);
         let old = pg::sift_crt_pg_switch_context(out.scratch.cast()) as usize as *mut HostMemCtx;
-
         let st = (|| -> SiftStatus {
             let mut f = Fields::new();
             let src = if out.local { c"last" } else { c"live" };
@@ -331,26 +323,21 @@ fn emit_reading(
             st_try!(f.lbl(46, reason_p, err));
             super::crt_put_srf_row(out.rsi, &f.v, &f.nulls, err)
         })();
-
         pg::sift_crt_pg_switch_context(old.cast());
         crate::crt::host::leaf::q::mcxt_reset(out.scratch);
-
         st
     }
 }
-
 fn emit_sample_rows(
     out: &mut ReportCtx,
     r: &CProgressRow,
     s: &CProgressSample,
     ordinal: c_int,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlSampleRows as i32);
         let phase_count = sift_r3_host_prog_phase_count();
         let resources = resources_slice();
-
         if r.phase == phase_count {
             let lbl = cstr_or_empty(r.label.as_ptr());
             let build = r.job == SIFT_JOB_NONE;
@@ -478,7 +465,6 @@ fn emit_sample_rows(
                 &Reading::obs(c"bytes.written".as_ptr(), c"bytes".as_ptr(), s.bytes),
             ));
         }
-
         for i in 0..(r.ncells.max(0) as usize) {
             let ri = r.ids[i] as usize;
             let d = &resources[ri];
@@ -517,7 +503,6 @@ fn emit_sample_rows(
             }
             st_try!(emit_reading(out, r, s, ordinal, &m));
         }
-
         for (i, name) in IO_NAMES.iter().enumerate() {
             let unit = if i == IO_WAL_BYTES {
                 c"bytes"
@@ -534,7 +519,6 @@ fn emit_sample_rows(
                 &Reading::obs(name.as_ptr(), unit.as_ptr(), s.io[i]),
             ));
         }
-
         for i in 0..IO_COUNT {
             let Some(bname) = io_byte_name(i) else {
                 continue;
@@ -549,13 +533,11 @@ fn emit_sample_rows(
         SiftStatus::Ok
     }
 }
-
 unsafe fn row_visible(
     r: &CProgressRow,
     local: bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let my_db = sift_r3_host_my_db();
         let uid = super::pg_syms::GetUserId();
@@ -582,46 +564,42 @@ unsafe fn row_visible(
         crate::crt::host::sql_inspect::may_inspect_inner(r.heap, err)
     }
 }
-
 unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
-    // SAFETY: `arg` points to `ReportCtx`, `r` is valid `CProgressRow`.
-    let out = unsafe { &mut *arg.cast::<ReportCtx>() };
-    if out.status != SiftStatus::Ok {
-        return;
-    }
-    sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32);
-    let row = unsafe { &*r };
-    let mut sum = unsafe { sift_progress_sum(r) };
-    match unsafe { row_visible(row, out.local, out.err) } {
-        Ok(false) => return,
-        Err(st) => {
-            out.status = st;
+    unsafe {
+        let out = &mut *arg.cast::<ReportCtx>();
+        if out.status != SiftStatus::Ok {
             return;
         }
-        Ok(true) => {}
-    }
-    unsafe {
-        sift_rs_r3_prog_count_workers(r, out.local, &mut sum, &mut out.attached, &mut out.finished);
-    }
-    out.status = emit_sample_rows(out, row, &sum, -1);
-    if out.status != SiftStatus::Ok {
-        return;
-    }
-    for i in 0..PROGRESS_PARTICIPANTS {
-        if row.participants[i].pid != 0 {
-            out.status = emit_sample_rows(out, row, &row.participants[i], i as c_int);
-            if out.status != SiftStatus::Ok {
+        sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32);
+        let row = &*r;
+        let mut sum = sift_progress_sum(r);
+        match row_visible(row, out.local, out.err) {
+            Ok(false) => return,
+            Err(st) => {
+                out.status = st;
                 return;
+            }
+            Ok(true) => {}
+        }
+        sift_rs_r3_prog_count_workers(r, out.local, &mut sum, &mut out.attached, &mut out.finished);
+        out.status = emit_sample_rows(out, row, &sum, -1);
+        if out.status != SiftStatus::Ok {
+            return;
+        }
+        for i in 0..PROGRESS_PARTICIPANTS {
+            if row.participants[i].pid != 0 {
+                out.status = emit_sample_rows(out, row, &row.participants[i], i as c_int);
+                if out.status != SiftStatus::Ok {
+                    return;
+                }
             }
         }
     }
 }
-
 pub(crate) unsafe fn sift_crt_resource_usage(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceUsage as i32);
         let mut rsi = ptr::null_mut();
@@ -637,7 +615,6 @@ pub(crate) unsafe fn sift_crt_resource_usage(
                 err,
             )
         }));
-
         let mut out = ReportCtx {
             rsi,
             es: ptr::null_mut(),
@@ -652,14 +629,12 @@ pub(crate) unsafe fn sift_crt_resource_usage(
         let h = sift_progress_last();
         let mut loss = 0u64;
         let mut epoch = 0i64;
-
         sift_progress_visit(
             Some(report_row_cb),
             (&raw mut out).cast(),
             &mut loss,
             &mut epoch,
         );
-
         if out.status == SiftStatus::Ok
             && (epoch == 0 || crate::crt::host::leaf::q::may_read_stats() != 0)
         {
@@ -694,7 +669,6 @@ pub(crate) unsafe fn sift_crt_resource_usage(
                 super::crt_put_srf_row(out.rsi, &f.v, &f.nulls, err)
             })();
         }
-
         if out.status == SiftStatus::Ok && !h.is_null() {
             let hist = &*h;
             out.local = true;
@@ -706,18 +680,15 @@ pub(crate) unsafe fn sift_crt_resource_usage(
                 }
             }
         }
-
         sift_r3_host_mcxt_delete(scratch);
         out.status
     }
 }
-
 pub unsafe fn sift_progress_explain(
     es: *mut PgExplainState,
     phase: c_int,
     row: *const CProgressRow,
 ) {
-    // SAFETY: pushes/pops `SiftFfiFrame` and emits EXPLAIN resource groups.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_host_phase_visit(PhaseVisit::ProgressSqlExplain as i32);
@@ -758,7 +729,6 @@ pub unsafe fn sift_progress_explain(
         });
     }
 }
-
 unsafe fn progress_legacy_inner(
     r: &CProgressRow,
     rsi: *mut c_void,
@@ -847,19 +817,17 @@ unsafe fn progress_legacy_inner(
         )
     }
 }
-
 pub(super) struct LegacyCtx {
     pub(super) rsi: *mut c_void,
     pub(super) err: *mut SiftErrBuf,
     pub(super) status: SiftStatus,
 }
-
 pub(super) unsafe extern "C" fn legacy_visit_cb(r: *const CProgressRow, arg: *mut c_void) {
-    // SAFETY: `arg` points to `LegacyCtx`.
-    let ctx = unsafe { &mut *arg.cast::<LegacyCtx>() };
-    if ctx.status == SiftStatus::Ok {
-        ctx.status = unsafe { progress_legacy_inner(&*r, ctx.rsi, ctx.err) };
+    unsafe {
+        let ctx = &mut *arg.cast::<LegacyCtx>();
+        if ctx.status == SiftStatus::Ok {
+            ctx.status = progress_legacy_inner(&*r, ctx.rsi, ctx.err);
+        }
     }
 }
-
 pub(crate) use super::prog_sql_rows::*;

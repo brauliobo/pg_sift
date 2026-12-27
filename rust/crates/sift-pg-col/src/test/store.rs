@@ -1,19 +1,10 @@
-use crate::leaves::granules;
-use crate::leaves::pg_leaf;
-use crate::leaves::testing;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_host::SiftError;
-
 use crate::host::f1::{
     col_leaf_fold_check_impl, col_pre_stats_impl, sift_col_unit_stored, sift_colk_cut_near,
     sift_rs_col_adopt_partitions, sift_rs_cseg_close, sift_rs_cseg_open,
 };
 use crate::host::types::agg::SiftSegEntry;
 use crate::host::types::{SIFT_CFSTAT_COUNT, SiftColPreStatsC, SiftColUnitC, SiftDirPartC};
+use crate::leaves::{granules, pg_leaf, testing};
 use crate::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
     sift_cpg_f8_datum, sift_cpg_fn_extra, sift_cpg_fn_mcxt, sift_cpg_index_close,
@@ -23,30 +14,20 @@ use crate::pg_prim::{
 };
 use crate::shred::exports::{sift_rs_shred_create, sift_shred_free};
 use crate::shred::pg::sift_rs_shred_jsonb;
-use crate::test::misc::ACCESS_SHARE;
-use crate::test::misc::CdictCacheStatsC;
-use crate::test::misc::CountCacheRs;
-use crate::test::misc::ParticipantC;
-use crate::test::misc::SIFT_SB_PAGES;
-use crate::test::misc::StreamDictStatsC;
-use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
-use crate::test::misc::TestScanRs;
-use crate::test::misc::cstr_arg;
-use crate::test::misc::next_unit;
-use crate::test::misc::res_row;
-use crate::test::misc::sift_cdict_cache_stats;
-use crate::test::misc::sift_col_pre_folds;
-use crate::test::misc::sift_shred_spec_parse;
-use crate::test::misc::sift_stream_dict_stats;
-use crate::test::misc::sift_test_cut_sort_cut;
-use crate::test::misc::sift_test_cut_sort_disk_kb;
-use crate::test::misc::sift_test_cut_sort_rows;
-use crate::test::misc::sift_test_seg_flip_at;
-use crate::test::misc::sift_test_seg_flip_mask;
-use crate::test::misc::text_datum_cstr;
+use crate::test::misc::{
+    ACCESS_SHARE, CdictCacheStatsC, CountCacheRs, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC,
+    TEST_ROW_EXCL as ROW_EXCL, TestScanRs, cstr_arg, next_unit, res_row, sift_cdict_cache_stats,
+    sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats, sift_test_cut_sort_cut,
+    sift_test_cut_sort_disk_kb, sift_test_cut_sort_rows, sift_test_seg_flip_at,
+    sift_test_seg_flip_mask, text_datum_cstr,
+};
 use crate::test::shred::{sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_core::sys::runtime::cpu_api::{sift_cpu, sift_simd_level_name};
-
 pub(super) fn run_store_alloc_cache(
     sub: i64,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -289,7 +270,6 @@ pub(super) fn run_store_alloc_cache(
         }
     }
 }
-
 pub(super) fn run_part_op(
     sub: i64,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -455,7 +435,6 @@ pub(super) fn run_part_op(
         }
     }
 }
-
 pub fn dispatch_extra_test(
     id: i32,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -552,7 +531,6 @@ pub fn dispatch_extra_test(
         _ => Ok(0),
     }
 }
-
 pub(super) fn visibility_counts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {
     let result;
     let rel = crate::test::misc::open_arg_relation(fcinfo, ACCESS_SHARE)?;
@@ -605,7 +583,6 @@ pub(super) fn visibility_counts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<u
     result = out as u64;
     Ok(result as usize)
 }
-
 pub(super) fn leaf_stats(
     fcinfo: *mut sift_abi::HostCallInfo,
     sub: i64,
@@ -656,22 +633,21 @@ pub(super) fn leaf_stats(
     }?;
     Ok(result as usize)
 }
-
 pub(super) fn next_stored_unit(scan: *mut c_void) -> Result<Option<(*mut c_void, u32)>, SiftError> {
-    let ts = unsafe { &*scan.cast::<TestScanRs>() };
-    loop {
-        let mut unit = MaybeUninit::<SiftColUnitC>::zeroed();
-        if !next_unit(ts, unsafe { unit.assume_init_mut() })? {
-            return Ok(None);
-        }
-        let mut segment = ptr::null_mut();
-        let mut number = 0;
-        if unsafe { sift_col_unit_stored(unit.as_ptr(), &mut segment, &mut number) } {
-            return Ok(Some((segment.cast(), number)));
+    unsafe {
+        let ts = &*scan.cast::<TestScanRs>();
+        loop {
+            let mut unit = MaybeUninit::<SiftColUnitC>::zeroed();
+            if !next_unit(ts, unit.assume_init_mut())? {
+                return Ok(None);
+            }
+            let (mut segment, mut number) = (ptr::null_mut(), 0);
+            if sift_col_unit_stored(unit.as_ptr(), &mut segment, &mut number) {
+                return Ok(Some((segment.cast(), number)));
+            }
         }
     }
 }
-
 pub(super) fn json_roundtrip(
     p0: *mut c_void,
     ac: *mut c_void,
@@ -685,10 +661,10 @@ pub(super) fn json_roundtrip(
     p3: *mut c_void,
     i1: i64,
 ) -> Result<(), SiftError> {
-    let fcinfo = p0;
-    let eq_cb: unsafe extern "C" fn(*const u8, *const u8, usize) -> bool =
-        unsafe { *(&raw const ac).cast() };
     unsafe {
+        let fcinfo = p0;
+        let eq_cb: unsafe extern "C" fn(*const u8, *const u8, usize) -> bool =
+            *(&raw const ac).cast();
         host_result!(sift_rs_test_dyn_jsonb_roundtrip(
             p5,
             sift_cpg_arg_i32(fcinfo.cast(), 1),
@@ -708,45 +684,43 @@ pub(super) fn json_roundtrip(
         ))
     }
 }
-
 pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {
-    let jb = unsafe { pg_leaf!([jc_res], testing::sift_cm_test_json_arg, fcinfo.cast()) }?;
-    let stxt_p = cstr_arg(fcinfo, 1)?;
-    let stxt = unsafe { CStr::from_ptr(stxt_p) }.to_str().unwrap_or("");
-    let extra = unsafe { sift_cpg_fn_extra(fcinfo) }.cast::<CountCacheRs>();
-    let cc = if extra.is_null() || unsafe { (*extra).spec != stxt } {
-        let fn_mcxt = unsafe { sift_cpg_fn_mcxt(fcinfo) };
-        let old = unsafe { sift_cpg_mcxt_switch(fn_mcxt) };
-        let r = (|| -> Result<*mut crate::shred::abi::CSiftShred, SiftError> {
-            let spec = unsafe { sift_shred_spec_parse(stxt_p) };
-            let mut sh = ptr::null_mut();
-            unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh) }?;
-            Ok(sh)
-        })();
-        unsafe { sift_cpg_mcxt_switch(old) };
-        let sh = r?;
-        if extra.is_null() {
-            let b = Box::into_raw(Box::new(CountCacheRs {
-                spec: stxt.to_owned(),
-                sh,
-            }));
-            unsafe { sift_cpg_set_fn_extra(fcinfo, b.cast()) };
-            b
-        } else {
-            unsafe {
+    unsafe {
+        let jb = pg_leaf!([jc_res], testing::sift_cm_test_json_arg, fcinfo.cast())?;
+        let stxt_p = cstr_arg(fcinfo, 1)?;
+        let stxt = CStr::from_ptr(stxt_p).to_str().unwrap_or("");
+        let extra = sift_cpg_fn_extra(fcinfo).cast::<CountCacheRs>();
+        let cc = if extra.is_null() || { (*extra).spec != stxt } {
+            let fn_mcxt = sift_cpg_fn_mcxt(fcinfo);
+            let old = sift_cpg_mcxt_switch(fn_mcxt);
+            let r = (|| -> Result<*mut crate::shred::abi::CSiftShred, SiftError> {
+                let spec = sift_shred_spec_parse(stxt_p);
+                let mut sh = ptr::null_mut();
+                (sift_rs_shred_create(spec, ptr::null(), false, &mut sh))?;
+                Ok(sh)
+            })();
+            sift_cpg_mcxt_switch(old);
+            let sh = r?;
+            if extra.is_null() {
+                let b = Box::into_raw(Box::new(CountCacheRs {
+                    spec: stxt.to_owned(),
+                    sh,
+                }));
+                sift_cpg_set_fn_extra(fcinfo, b.cast());
+                b
+            } else {
                 sift_shred_free((*extra).sh);
                 (*extra).spec = stxt.to_owned();
                 (*extra).sh = sh;
+                extra
             }
+        } else {
             extra
-        }
-    } else {
-        extra
-    };
-    unsafe { sift_rs_shred_jsonb((*cc).sh, jb) }?;
-    Ok(unsafe { sift_rs_test_shred_count_vals((*cc).sh) } as usize)
+        };
+        (sift_rs_shred_jsonb((*cc).sh, jb))?;
+        Ok((sift_rs_test_shred_count_vals((*cc).sh)) as usize)
+    }
 }
-
 pub(super) fn fold_result(
     fcinfo: *mut sift_abi::HostCallInfo,
     tot: i64,

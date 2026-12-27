@@ -1,14 +1,20 @@
-//! BM25 planner INCLUDE attribute tests, semi-join pushdown tests, and bitmap
-//! filter pushdown costing (migrated from `src/host_pg/bm25_plan_attr.c`).
-
-use crate::planner_maintenance::hook_dispatch;
-use crate::planner_maintenance::host;
-use crate::planner_maintenance::planner;
-use crate::planner_maintenance::planner_costs;
+use crate::dispatch::pg_pfree;
+use crate::guard::opt_slice;
+use crate::planner_maintenance::plan::ast::{
+    BOOLOID, BTEQUAL_STRAT, BTGREATER_STRAT, BTGREATEREQUAL_STRAT, BTLESS_STRAT, BTLESSEQUAL_STRAT,
+    BTREE_AM_OID, NT_BITMAPAND, NT_BITMAPANDPATH, NT_BITMAPHEAPPATH, NT_BITMAPINDEXSCAN,
+    NT_BITMAPOR, NT_BITMAPORPATH, NT_BOOLEXPR, NT_CONST, NT_INDEXPATH, NT_NULLTEST, NT_OPEXPR,
+    NT_PARAM, NT_SAOP, NT_VAR, SIFT_AT_EQ, SIFT_AT_ISNULL, SIFT_AT_NE, SIFT_AT_NOT_IN,
+    SIFT_AT_NOTNULL, SIFT_ATTR_MAXCOLS, SIFT_PUSHDOWN_OFF, bms_add_member, bms_is_member,
+    bms_is_singleton, bms_next_member, bms_singleton_member, copy_object, index_clause_info,
+    list_append, list_len, list_nth, list_nth_oid, list_truncate, make_int8_blob_const,
+    make_int8_const, make_oid_const, node_inspect, planner_globals, root_info, strip_implicit,
+    strip_relabel,
+};
+use crate::planner_maintenance::plan_match::rinfo_pushable;
+use crate::planner_maintenance::{hook_dispatch, host, planner, planner_costs};
 use core::ffi::c_void;
 use core::ptr;
-use sift_pg_base::sys::pg_layout;
-
 use sift_bm25::planner_math::{
     PushdownSpan, attr_commute_op, attr_op_from_btree_strat, btree_descent_cost,
     filter_estimate_finish, saop_descents as rs_saop_descents, saop_saving_cost as rs_saop_saving,
@@ -18,65 +24,12 @@ use sift_bm25::planner_rules::{
     attr_is_int_type, attr_saop_op, attr_semi_sj_safe, attr_semi_worthwhile, attr_type_compat,
 };
 use sift_host::SiftError;
-
-use crate::dispatch::pg_pfree;
-use crate::guard::opt_slice;
-use crate::planner_maintenance::plan::ast::BOOLOID;
-use crate::planner_maintenance::plan::ast::BTEQUAL_STRAT;
-use crate::planner_maintenance::plan::ast::BTGREATER_STRAT;
-use crate::planner_maintenance::plan::ast::BTGREATEREQUAL_STRAT;
-use crate::planner_maintenance::plan::ast::BTLESS_STRAT;
-use crate::planner_maintenance::plan::ast::BTLESSEQUAL_STRAT;
-use crate::planner_maintenance::plan::ast::BTREE_AM_OID;
-use crate::planner_maintenance::plan::ast::NT_BITMAPAND;
-use crate::planner_maintenance::plan::ast::NT_BITMAPANDPATH;
-use crate::planner_maintenance::plan::ast::NT_BITMAPHEAPPATH;
-use crate::planner_maintenance::plan::ast::NT_BITMAPINDEXSCAN;
-use crate::planner_maintenance::plan::ast::NT_BITMAPOR;
-use crate::planner_maintenance::plan::ast::NT_BITMAPORPATH;
-use crate::planner_maintenance::plan::ast::NT_BOOLEXPR;
-use crate::planner_maintenance::plan::ast::NT_CONST;
-use crate::planner_maintenance::plan::ast::NT_INDEXPATH;
-use crate::planner_maintenance::plan::ast::NT_NULLTEST;
-use crate::planner_maintenance::plan::ast::NT_OPEXPR;
-use crate::planner_maintenance::plan::ast::NT_PARAM;
-use crate::planner_maintenance::plan::ast::NT_SAOP;
-use crate::planner_maintenance::plan::ast::NT_VAR;
-use crate::planner_maintenance::plan::ast::SIFT_AT_EQ;
-use crate::planner_maintenance::plan::ast::SIFT_AT_ISNULL;
-use crate::planner_maintenance::plan::ast::SIFT_AT_NE;
-use crate::planner_maintenance::plan::ast::SIFT_AT_NOT_IN;
-use crate::planner_maintenance::plan::ast::SIFT_AT_NOTNULL;
-use crate::planner_maintenance::plan::ast::SIFT_ATTR_MAXCOLS;
-use crate::planner_maintenance::plan::ast::SIFT_PUSHDOWN_OFF;
-use crate::planner_maintenance::plan::ast::bms_add_member;
-use crate::planner_maintenance::plan::ast::bms_is_member;
-use crate::planner_maintenance::plan::ast::bms_is_singleton;
-use crate::planner_maintenance::plan::ast::bms_next_member;
-use crate::planner_maintenance::plan::ast::bms_singleton_member;
-use crate::planner_maintenance::plan::ast::copy_object;
-use crate::planner_maintenance::plan::ast::index_clause_info;
-use crate::planner_maintenance::plan::ast::list_append;
-use crate::planner_maintenance::plan::ast::list_len;
-use crate::planner_maintenance::plan::ast::list_nth;
-use crate::planner_maintenance::plan::ast::list_nth_oid;
-use crate::planner_maintenance::plan::ast::list_truncate;
-use crate::planner_maintenance::plan::ast::make_int8_blob_const;
-use crate::planner_maintenance::plan::ast::make_int8_const;
-use crate::planner_maintenance::plan::ast::make_oid_const;
-use crate::planner_maintenance::plan::ast::node_inspect;
-use crate::planner_maintenance::plan::ast::planner_globals;
-use crate::planner_maintenance::plan::ast::root_info;
-use crate::planner_maintenance::plan::ast::strip_implicit;
-use crate::planner_maintenance::plan::ast::strip_relabel;
-use crate::planner_maintenance::plan_match::rinfo_pushable;
-
 use sift_pg_base::abi::consts::RELKIND_RELATION;
 use sift_pg_base::abi::engine::plan::IS_NULL;
+use sift_pg_base::sys::pg_layout;
 const PG_BLCKSZ: u32 = sift_abi::pg::BLCKSZ as u32;
 use sift_abi::pg::NOT_EXPR;
 const WHOLE_HEAP: PushdownSpan = PushdownSpan { lo: 0.0, hi: 1.0 };
-
 pub(crate) fn scan_include_col(
     ii: *mut sift_abi::HostIndexOptInfo,
     expr: *mut sift_abi::PgNode,
@@ -109,7 +62,6 @@ pub(crate) fn scan_include_col(
     }
     Ok((-1, 0))
 }
-
 fn cmp_op(opno: u32, coltype: u32) -> Result<i32, SiftError> {
     let r = planner::strategy(u64::from(opno), u64::from(coltype))?;
     if !r.valid {
@@ -121,7 +73,6 @@ fn cmp_op(opno: u32, coltype: u32) -> Result<i32, SiftError> {
     }
     Ok(attr_op_from_btree_strat(strat))
 }
-
 fn add_test(
     mut tests: *mut sift_abi::PgList,
     col: i32,
@@ -137,7 +88,6 @@ fn add_test(
     tests = list_append(tests, make_int8_const(i64::from(param_idx))?)?;
     Ok(tests)
 }
-
 fn attr_param_node(
     n: *mut sift_abi::PgNode,
     coltype: u32,
@@ -165,7 +115,6 @@ fn attr_param_node(
         ptr::null_mut()
     })
 }
-
 fn qual_test(
     ii: *mut sift_abi::HostIndexOptInfo,
     clause: *mut sift_abi::PgNode,
@@ -300,7 +249,6 @@ fn qual_test(
     }
     Ok(false)
 }
-
 pub(crate) fn scan_attr_tests(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -337,7 +285,6 @@ pub(crate) fn scan_attr_tests(
     let all = !tested.is_null() && list_len(tested) == nres;
     Ok((tests, params, sel, all))
 }
-
 fn add_semi(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
@@ -357,9 +304,7 @@ fn add_semi(
     if kv.tag != NT_VAR {
         return Ok(false);
     }
-    let kvarno = kv.kind as u32;
-    let kvarattno = kv.number;
-    let kvartype = kv.oid as u32;
+    let (kvarno, kvarattno, kvartype) = (kv.kind as u32, kv.number, kv.oid as u32);
     if kv.level != 0
         || kvarno == relid
         || !attr_type_compat(ty, kvartype)
@@ -400,7 +345,6 @@ fn add_semi(
     *sel *= (dim_info.rows / dim_info.tuples).min(1.0);
     Ok(true)
 }
-
 fn semi_var_pair(
     a: *mut sift_abi::PgNode,
     b: *mut c_void,
@@ -414,8 +358,7 @@ fn semi_var_pair(
     if va.tag != NT_VAR || vb.tag != NT_VAR || !va.child.is_null() || !vb.child.is_null() {
         return Ok(None);
     }
-    let ano = va.kind as u32;
-    let bno = vb.kind as u32;
+    let (ano, bno) = (va.kind as u32, vb.kind as u32);
     if ano == relid && (dim_relid == 0 || bno == dim_relid) && bno != relid {
         return Ok(Some((a, b, false)));
     }
@@ -424,7 +367,6 @@ fn semi_var_pair(
     }
     Ok(None)
 }
-
 fn semi_pair_safe(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
@@ -454,7 +396,6 @@ fn semi_pair_safe(
     }
     Ok(true)
 }
-
 pub(crate) fn scan_semi_tests(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -561,9 +502,7 @@ pub(crate) fn scan_semi_tests(
     }
     Ok((semi, rels, sel))
 }
-
 /* ---- Bitmap filter pushdown (`bm25_plan_attr.c` lines 420-841) ---- */
-
 pub(crate) fn filter_bitmap_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -606,7 +545,6 @@ pub(crate) fn filter_bitmap_path(
     }
     Ok(best)
 }
-
 fn index_correlation(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -614,7 +552,6 @@ fn index_correlation(
 ) -> Result<f64, SiftError> {
     Ok(hook_dispatch::index_correlation(root, rel, ii)?)
 }
-
 fn qual_span(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -625,11 +562,8 @@ fn qual_span(
     if !qb.valid {
         return Ok(WHOLE_HEAP);
     }
-    let strat = qb.strategy as i32;
-    let valtype = qb.datatype as u32;
-    let min_v = qb.min;
-    let max_v = qb.max;
-    let mut span = WHOLE_HEAP;
+    let (strat, valtype, min_v) = (qb.strategy as i32, qb.datatype as u32, qb.min);
+    let (max_v, mut span) = (qb.max, WHOLE_HEAP);
     if strat == BTEQUAL_STRAT || strat == BTGREATER_STRAT || strat == BTGREATEREQUAL_STRAT {
         span.lo = planner_costs::opclause_sel(
             root,
@@ -653,7 +587,6 @@ fn qual_span(
     }
     Ok(span)
 }
-
 fn path_span(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -709,7 +642,6 @@ fn path_span(
         _ => Ok(WHOLE_HEAP),
     }
 }
-
 fn saop_saving_calc(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -770,7 +702,6 @@ fn saop_saving_calc(
         g.seq_page_cost,
     ))
 }
-
 #[derive(Copy, Clone, Default)]
 pub(crate) struct FilterEst {
     pub cost: f64,
@@ -778,20 +709,15 @@ pub(crate) struct FilterEst {
     pub start: f64,
     pub span: f64,
 }
-
 pub(crate) fn filter_estimate(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     bp: *mut sift_abi::PgNode,
 ) -> Result<FilterEst, SiftError> {
     let bm = hook_dispatch::bitmap_cost(root, rel, bp)?;
-    let bitmapqual = bm.qual;
-    let pages = bm.pages;
-    let mut index_cost = bm.cost;
-    let bitmap_sel = bm.selectivity;
-    let tuples = bm.rows;
-    let rel_tuples = bm.tuples as f64;
-    let rel_pages = bm.rel_pages as f64;
+    let (bitmapqual, pages, mut index_cost) = (bm.qual, bm.pages, bm.cost);
+    let (bitmap_sel, tuples) = (bm.selectivity, bm.rows);
+    let (rel_tuples, rel_pages) = (bm.tuples as f64, bm.rel_pages as f64);
     let maxentries = bm.entries as f64;
     index_cost -= saop_saving_calc(root, rel, bitmapqual)?;
     let corr = if node_inspect(bitmapqual).tag == NT_INDEXPATH {
@@ -820,7 +746,6 @@ pub(crate) fn filter_estimate(
         span: sp,
     })
 }
-
 pub(crate) fn filter_plan_deps(
     root: *mut sift_abi::HostPlannerInfo,
     bitmap: *mut sift_abi::PgNode,

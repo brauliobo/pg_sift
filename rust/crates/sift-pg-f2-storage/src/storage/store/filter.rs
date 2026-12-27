@@ -1,28 +1,25 @@
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::root::api::{sift_dyn_find_subcol, sift_dyn_part_attno};
 use crate::storage::store::op_dispatch_scan::skip_kind_is_bloom;
-use crate::storage::store::types_scan::CSiftDynStats;
-use crate::storage::store::types_scan::CSiftPartDict;
+use crate::storage::store::types_scan::{CSiftDynStats, CSiftPartDict};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 #[inline]
 unsafe fn sift_dyn_part_stats(p: *const c_void) -> CSiftDynStats {
-    let s = unsafe { crate::f2::storage::root::api::sift_dyn_part_stats(p) };
-    // SAFETY: layout-identical 56-byte `#[repr(C)]` mirrors of `SiftDynStats`.
-    unsafe { ptr::read((&raw const s)) }
+    unsafe {
+        let s = crate::f2::storage::root::api::sift_dyn_part_stats(p);
+        ptr::read((&raw const s))
+    }
 }
-
 #[inline]
 unsafe fn sift_dyn_subcol_zone(p: *const c_void, subcol: c_int, g: u32) -> *const c_void {
     unsafe { crate::f2::storage::root::api::sift_dyn_subcol_zone(p, subcol, g).cast() }
 }
-
 #[inline]
 unsafe fn sift_cfilt_compile(cp: *mut c_void, def: *const c_void, p: *const c_void) -> bool {
     unsafe { crate::host::sift_cfilt_compile(cp, def, p) }
 }
-
 #[inline]
 unsafe fn sift_granule_filter_compressed_live_ex(
     v: *const c_void,
@@ -43,13 +40,9 @@ unsafe fn sift_granule_filter_compressed_live_ex(
         )
     }
 }
-
-use crate::f2::storage::build::scan::op_dispatch::sift_part_dict_load;
-
-use crate::f2::storage::build::scan::op_dispatch::sift_dict_pred_prepare;
-
-use crate::f2::storage::build::scan::op_dispatch::sift_fsst_pred_prepare;
-
+use crate::f2::storage::build::scan::op_dispatch::{
+    sift_dict_pred_prepare, sift_fsst_pred_prepare, sift_part_dict_load,
+};
 #[inline]
 unsafe fn sift_granule_exc_payload(
     v: *const c_void,
@@ -59,7 +52,6 @@ unsafe fn sift_granule_exc_payload(
 ) -> *const c_char {
     unsafe { crate::host::sift_granule_exc_payload(v.cast(), col, i, len) }
 }
-
 #[inline]
 unsafe fn sift_granule_str_codes(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -70,7 +62,6 @@ unsafe fn sift_granule_str_codes(
 ) -> bool {
     unsafe { crate::host::sift_granule_str_codes(v, col, codes, isnull, dict) }
 }
-
 #[inline]
 unsafe fn sift_granule_tags(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -79,7 +70,6 @@ unsafe fn sift_granule_tags(
 ) -> c_int {
     unsafe { crate::host::sift_granule_tags(v, col, tag) }
 }
-
 pub(super) fn active_filters(
     filter: *mut c_void,
     active: *mut c_void,
@@ -100,7 +90,6 @@ pub(super) fn active_filters(
         })
     }
 }
-
 pub(super) fn filter_compressed(
     view: *mut c_void,
     filter: *mut c_void,
@@ -123,7 +112,6 @@ pub(super) fn filter_compressed(
         })
     }
 }
-
 pub(super) fn load_dict(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -132,7 +120,6 @@ pub(super) fn load_dict(
 ) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || sift_part_dict_load(rel, part, col, kind).cast_mut().cast()) }
 }
-
 pub(super) fn prepare_dict(
     pred: *mut c_void,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -145,7 +132,6 @@ pub(super) fn prepare_dict(
         })
     }
 }
-
 pub(super) fn prepare_fsst(
     pred: *mut c_void,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -158,7 +144,6 @@ pub(super) fn prepare_fsst(
         })
     }
 }
-
 pub(super) fn open_skip(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -167,7 +152,6 @@ pub(super) fn open_skip(
         pg_try(move || crate::f2::storage::root::trampolines::sift_skip_open(rel, part).cast())
     }
 }
-
 pub(super) fn skip_query(
     skip: *mut c_void,
     def: *mut c_void,
@@ -188,7 +172,6 @@ pub(super) fn skip_query(
         })
     }
 }
-
 pub(super) fn probe_skip(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -214,7 +197,6 @@ pub(super) fn probe_skip(
         })
     }
 }
-
 pub(super) fn point_dir(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
@@ -225,7 +207,6 @@ pub(super) fn point_dir(
         })
     }
 }
-
 pub(super) fn point_candidates(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -251,7 +232,6 @@ pub(super) fn point_candidates(
         })
     }
 }
-
 pub(super) fn next_candidate(candidates: *mut c_void, granule: u64) -> Result<u64, SiftError> {
     unsafe {
         pg_try(move || {
@@ -264,7 +244,6 @@ pub(super) fn next_candidate(candidates: *mut c_void, granule: u64) -> Result<u6
         })
     }
 }
-
 pub(super) fn candidate_rows(
     candidates: *mut c_void,
     dst: *mut c_void,
@@ -282,7 +261,6 @@ pub(super) fn candidate_rows(
         })
     }
 }
-
 pub(super) fn verify_rows(
     candidates: *mut c_void,
     view: *mut c_void,
@@ -300,7 +278,6 @@ pub(super) fn verify_rows(
         })
     }
 }
-
 pub(super) fn seed_filter(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -322,7 +299,6 @@ pub(super) fn seed_filter(
         })
     }
 }
-
 pub(super) fn pin_dynamic(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
@@ -331,7 +307,6 @@ pub(super) fn pin_dynamic(
         pg_try(move || crate::f2::storage::root::trampolines::sift_f2_pin_dyn(rel, pin).cast_mut())
     }
 }
-
 pub(super) fn dynamic_stats(
     part: *mut sift_pg_col::host::types::CSiftPart,
     stats: *mut c_void,
@@ -344,7 +319,6 @@ pub(super) fn dynamic_stats(
         })
     }
 }
-
 pub(super) fn find_subcol(
     part: *mut sift_pg_col::host::types::CSiftPart,
     key: *mut c_void,
@@ -352,7 +326,6 @@ pub(super) fn find_subcol(
 ) -> Result<c_int, SiftError> {
     unsafe { pg_try(move || sift_dyn_find_subcol(part.cast(), key.cast(), len as u32)) }
 }
-
 pub(super) fn subcol_zone(
     part: *mut sift_pg_col::host::types::CSiftPart,
     subcol: c_int,
@@ -360,7 +333,6 @@ pub(super) fn subcol_zone(
 ) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || sift_dyn_subcol_zone(part.cast(), subcol, granule as u32).cast_mut()) }
 }
-
 pub(super) fn zone_admits(
     rel: *mut sift_abi::HostRel,
     schema: *mut c_void,
@@ -388,7 +360,6 @@ pub(super) fn zone_admits(
         })
     }
 }
-
 pub(super) fn blocks_pred(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
@@ -416,7 +387,6 @@ pub(super) fn blocks_pred(
         })
     }
 }
-
 pub(super) fn pred_row(
     def: *mut c_void,
     pred: *mut c_void,
@@ -431,7 +401,6 @@ pub(super) fn pred_row(
         })
     }
 }
-
 pub(super) fn refuse_int(
     def: *mut c_void,
     pred: *mut c_void,
@@ -451,7 +420,6 @@ pub(super) fn refuse_int(
         })
     }
 }
-
 pub(super) fn exc_payload(
     view: *mut c_void,
     phys: c_int,
@@ -459,7 +427,7 @@ pub(super) fn exc_payload(
 ) -> Result<(*mut c_void, u64), SiftError> {
     unsafe {
         pg_try(move || {
-            let mut len: u32 = 0;
+            let mut len = 0u32;
             let payload: *mut c_void = sift_granule_exc_payload(view, phys, row, &mut len)
                 .cast_mut()
                 .cast();
@@ -468,7 +436,6 @@ pub(super) fn exc_payload(
         })
     }
 }
-
 pub(super) fn string_codes(
     view: *mut sift_pg_col::host::types::CGranuleView,
     codes: *mut c_void,
@@ -478,7 +445,6 @@ pub(super) fn string_codes(
 ) -> Result<bool, SiftError> {
     unsafe { pg_try(move || sift_granule_str_codes(view, phys, codes.cast(), nulls.cast(), dict)) }
 }
-
 pub(super) fn tags(
     view: *mut sift_pg_col::host::types::CGranuleView,
     dst: *mut c_void,
@@ -490,7 +456,6 @@ pub(super) fn tags(
         })
     }
 }
-
 pub(super) fn decode_view(
     def: *mut c_void,
     view: *mut sift_pg_col::host::types::CGranuleView,
@@ -516,7 +481,6 @@ pub(super) fn decode_view(
         })
     }
 }
-
 pub(super) fn decode_payloads(
     view: *mut sift_pg_col::host::types::CGranuleView,
     dst: *mut c_void,
@@ -528,7 +492,6 @@ pub(super) fn decode_payloads(
         })
     }
 }
-
 pub(super) fn decode_elems(
     def: *mut c_void,
     view: *mut sift_pg_col::host::types::CGranuleView,
@@ -550,7 +513,6 @@ pub(super) fn decode_elems(
         })
     }
 }
-
 pub(super) fn compile_filter(
     filter: *mut c_void,
     def: *mut c_void,
@@ -558,7 +520,6 @@ pub(super) fn compile_filter(
 ) -> Result<bool, SiftError> {
     unsafe { pg_try(move || sift_cfilt_compile(filter, def, pred)) }
 }
-
 pub(super) fn init_filter(
     filter: *mut c_void,
     ops: *mut c_void,
@@ -579,7 +540,6 @@ pub(super) fn init_filter(
         })
     }
 }
-
 pub(super) fn unsupported_column(name: *mut c_void) -> Result<(), SiftError> {
     use crate::f2::storage::tier::policy::{PG_ERROR, POLICY_UNSUPPORTED, pg_ereport};
     let col = if name.is_null() {
@@ -600,7 +560,6 @@ pub(super) fn unsupported_column(name: *mut c_void) -> Result<(), SiftError> {
         ),
     )
 }
-
 pub(super) fn numeric_nan() -> Result<(), SiftError> {
     use crate::f2::storage::tier::policy::{PG_ERROR, POLICY_UNSUPPORTED, pg_ereport};
     pg_ereport(
@@ -610,7 +569,6 @@ pub(super) fn numeric_nan() -> Result<(), SiftError> {
         Some("Run the statement with sift.enable_agg = off."),
     )
 }
-
 pub(super) fn undecidable_qual() -> Result<(), SiftError> {
     use crate::f2::storage::tier::policy::{PG_ERROR, POLICY_UNSUPPORTED, pg_ereport};
     pg_ereport(
@@ -620,7 +578,6 @@ pub(super) fn undecidable_qual() -> Result<(), SiftError> {
         Some("Run the statement with sift.enable_agg = off: the heap decides such a qual."),
     )
 }
-
 pub(super) fn wide(
     store: *mut sift_pg_table::types::CSiftF2Store,
     rel: *mut sift_abi::HostRel,
@@ -645,7 +602,6 @@ pub(super) fn wide(
         })
     }
 }
-
 pub(super) fn numeric(value: i64, scale: c_int) -> Result<(*mut c_void, u64), SiftError> {
     unsafe {
         pg_try(move || {
@@ -656,7 +612,6 @@ pub(super) fn numeric(value: i64, scale: c_int) -> Result<(*mut c_void, u64), Si
         })
     }
 }
-
 pub(super) fn numeric_exception(
     payload: *mut c_void,
     len: u64,

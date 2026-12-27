@@ -1,9 +1,9 @@
-//! Live C-ABI cutover replacing `src/col/f2/vac_sparse.c`.
-//!
-//! Global sparse VACUUM dead-TID discovery, binary range search, column-delta
-//! remap checking, granule bloom filtering, and hash-bucket ordered
-//! `SEC_TID_HASH` batch probing.
-
+use super::col_delta_idx::{CSiftCdRemapCursor, CSiftCdRemapMap};
+use super::{
+    INVALID_BLOCK_NUMBER, corrupt_err, err_from_buf, sift_fmix64, sift_r3_current_mcxt,
+    sift_r3_pfree, sift_tid_block_bit, try_alloc, try_realloc,
+};
+use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_idx::remap::{
     sift_cd_remap_granule_in_dirty, sift_cd_remap_part_cursor_init, sift_cd_remap_supersedes,
 };
@@ -11,37 +11,22 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::c::sift_host_check_interrupts;
-
-use super::col_delta_idx::{CSiftCdRemapCursor, CSiftCdRemapMap};
-use super::{
-    INVALID_BLOCK_NUMBER, corrupt_err, err_from_buf, sift_fmix64, sift_r3_current_mcxt,
-    sift_r3_pfree, sift_tid_block_bit, try_alloc, try_realloc,
-};
-
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const SIFT_SPARSE_VACUUM_BLOCKS: usize = 250_000;
 const SIFT_SPARSE_DIRTY_SHARE: usize = 16;
 const SIFT_SPARSE_HASH_BATCH: usize = 16_384;
 const SIFT_SPARSE_SLOT_WINDOW: usize = 16 << 20;
 const SIFT_SPARSE_DENSITY_WARMUP: usize = 32;
 const SIFT_TID_HASH_VER_V3: u16 = 3;
-
 use crate::f2::consts::SIFT_SEC_FLAG_INLINE;
 use crate::f2::manifest::common::MAX_ALLOC_SIZE;
-
 static SPARSE_REMAP_CHECKS: AtomicU64 = AtomicU64::new(0);
 static SPARSE_REMAP_DV_READS: AtomicU64 = AtomicU64::new(0);
-
 pub use crate::f2::storage::abi::structs::CSiftByteRange;
 pub use sift_abi::ffi::CSiftTidIndexEntry;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTidHashHdr {
@@ -51,7 +36,6 @@ pub struct CSiftTidHashHdr {
     pub log2_buckets: u32,
     pub nrows: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CSiftTidHashSlotV2 {
@@ -59,7 +43,6 @@ struct CSiftTidHashSlotV2 {
     fp16: u16,
     granule_id: u16,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CSiftTidHashSlotV3 {
@@ -68,22 +51,18 @@ struct CSiftTidHashSlotV3 {
     fp16: u16,
     pad: u16,
 }
-
 pub use sift_abi::ffi::CSiftGranuleDesc;
 const _: () = assert!(size_of::<CSiftTidIndexEntry>() == 24);
 const _: () = assert!(size_of::<CSiftByteRange>() == 16);
 const _: () = assert!(size_of::<CSiftTidHashHdr>() == 16);
 const _: () = assert!(size_of::<CSiftGranuleDesc>() == 64);
-
 unsafe fn sift_r3_vac_vm_info(vm: *const c_void, out_all_dirty: &mut bool, out_nheap: &mut u32) {
     let ds = unsafe { &*vm.cast::<crate::f2::storage::compact::vacuum_vm::CVmDirtySet>() };
     (*out_all_dirty, *out_nheap) = (ds.all_dirty, ds.nheap_blocks);
 }
-
 fn sift_r3_vac_maint_budget(div: c_int) -> usize {
     crate::host::sift_mem_budget_bytes(2, div, 1)
 }
-
 unsafe fn sift_r3_vac_vm_dirty_collect_try(
     vm: *const c_void,
     lo: u32,
@@ -104,7 +83,6 @@ unsafe fn sift_r3_vac_vm_dirty_collect_try(
     *out_n = n;
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn sift_r3_vac_open_part_masks_try(
     rel: *mut HostRel,
@@ -142,28 +120,24 @@ unsafe fn sift_r3_vac_open_part_masks_try(
     }
     SiftStatus::Ok
 }
-
 unsafe fn sift_r3_vac_part_ngranules(part: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     unsafe { (*part).hdr.ngranules }
 }
-
 unsafe fn sift_r3_vac_dv_mask_has(masks: *const c_void, granule_id: u32, row: u16) -> bool {
-    if masks.is_null() {
-        return false;
-    }
-    let m = unsafe {
-        &*masks
+    unsafe {
+        if masks.is_null() {
+            return false;
+        }
+        let m = &*masks
             .cast::<crate::f2::storage::l0::delvec::CDvMask>()
-            .add(granule_id as usize)
-    };
-    !m.bits.is_null() && (unsafe { *m.bits.add((row >> 6) as usize) } & (1u64 << (row & 63))) != 0
+            .add(granule_id as usize);
+        !m.bits.is_null() && (*m.bits.add((row >> 6) as usize) & (1u64 << (row & 63))) != 0
+    }
 }
-
 unsafe fn sift_r3_vac_part_desc_info(d: *const c_void, pg: &mut u64, dv: &mut u32, nr: &mut u64) {
     let desc = unsafe { &*d.cast::<crate::f2::storage::abi::base::CPartDesc>() };
     (*pg, *dv, *nr) = (desc.part_gen, desc.dv_blk, desc.nrows);
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn sift_r3_vac_tid_hash_setup_try(
     rel: *mut HostRel,
@@ -191,7 +165,6 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
         })
     }
 }
-
 unsafe fn sift_r3_vac_part_read_ranges_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -212,7 +185,6 @@ unsafe fn sift_r3_vac_part_read_ranges_try(
         )
     }
 }
-
 unsafe fn sift_r3_vac_part_read_tids_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -232,29 +204,20 @@ unsafe fn sift_r3_vac_part_read_tids_try(
         )
     }
 }
-
 use crate::f2::storage::root::stor::{sift_r3_vac_record_tid_try, sift_r3_vac_scan_block_cb_try};
-
 #[inline]
 const fn sparse_too_dense(ndead: usize, scanned: usize, ndirty: usize, max_dead: usize) -> bool {
     scanned >= SIFT_SPARSE_DENSITY_WARMUP
         && (ndead as u128) * (ndirty as u128) > (max_dead as u128) * (scanned as u128)
 }
-
 #[inline]
 fn tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
     (sift_fmix64(tid) >> (64 - log2_buckets)) as u32
 }
-
 #[inline]
 fn tid_hash_fp(tid: u64) -> u16 {
     (sift_fmix64(tid) & 0xFFFF) as u16
 }
-
-/// Direct C-ABI export replacing `sift_vac_sparse_range`.
-///
-/// # Safety
-/// `tids` must be valid for `ntids` when `ntids > 0`; `from` and `to` writable.
 pub(crate) unsafe fn sift_vac_sparse_range(
     tids: *const u64,
     ntids: c_int,
@@ -266,7 +229,6 @@ pub(crate) unsafe fn sift_vac_sparse_range(
     let s = if ntids <= 0 || tids.is_null() {
         &[]
     } else {
-        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
         unsafe { slice::from_raw_parts(tids, ntids as usize) }
     };
     let a = s.partition_point(|&v| v < lo);
@@ -274,11 +236,6 @@ pub(crate) unsafe fn sift_vac_sparse_range(
     *from = a as c_int;
     *to = b as c_int;
 }
-
-/// Direct C-ABI export replacing `sift_vac_sparse_granule_hits`.
-///
-/// # Safety
-/// Pointers must be valid or null as allowed by C signature.
 pub(crate) unsafe fn sift_vac_sparse_granule_hits(
     rm: *const CSiftCdRemapMap,
     vm: *const c_void,
@@ -288,14 +245,11 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
     part_tids: *const u64,
     npart_tids: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if t.is_null() {
             return true;
         }
-        let mut part_gen = 0u64;
-        let mut dv_blk = 0u32;
-        let mut nrows = 0u64;
+        let (mut part_gen, mut dv_blk, mut nrows) = (0u64, 0u32, 0u64);
         sift_r3_vac_part_desc_info(d, &mut part_gen, &mut dv_blk, &mut nrows);
         if !rm.is_null() && sift_cd_remap_granule_in_dirty(rm, part_gen, g, vm) {
             return true;
@@ -304,9 +258,7 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
             return false;
         }
         let tidx = &*t;
-        let mut from = 0;
-        let mut to = 0;
-
+        let (mut from, mut to) = (0, 0);
         sift_vac_sparse_range(
             part_tids,
             npart_tids,
@@ -323,15 +275,6 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
         false
     }
 }
-
-/// FFI entrypoint for `sift_vac_sparse_collect`.
-///
-/// # Safety
-/// All pointers must be valid; `err` valid or null.
-/// Direct C-ABI entrypoint replacing `sift_vac_sparse_collect`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_vac_sparse_collect`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_sparse_collect(
     vm: *const c_void,
@@ -340,14 +283,12 @@ pub unsafe extern "C" fn sift_vac_sparse_collect(
     out_tids: *mut *mut u64,
     out_ntids: *mut c_int,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(ptr::null_mut(), false, |ok| {
             sift_rs_vac_sparse_collect(vm, callback, callback_state, out_tids, out_ntids, ok)
         })
     }
 }
-
 pub(crate) unsafe fn sift_rs_vac_sparse_collect(
     vm: *const c_void,
     callback: *const c_void,
@@ -356,14 +297,11 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
     out_ntids: *mut c_int,
     out_ok: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_tids = ptr::null_mut();
         *out_ntids = 0;
         *out_ok = false;
-
-        let mut all_dirty = false;
-        let mut nheap = 0u32;
+        let (mut all_dirty, mut nheap) = (false, 0u32);
         sift_r3_vac_vm_info(vm, &mut all_dirty, &mut nheap);
         if all_dirty || nheap == 0 {
             return Ok(());
@@ -376,7 +314,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         let mut dirty_blks = vec![0u32; max_dirty.max(1)];
         let mut ndirty_i: c_int = 0;
         let mut eb = SiftErrBuf::default();
-
         sift_r3_vac_vm_dirty_collect_try(
             vm,
             0,
@@ -400,8 +337,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         let mut cap = (ndirty * 4).max(64).min(max_dead);
         let cx = sift_r3_current_mcxt();
         let mut dead_tids: *mut u64 = try_alloc(cx, cap * size_of::<u64>(), false, false)?.cast();
-        let mut ndead = 0usize;
-        let mut ok = true;
+        let (mut ndead, mut ok) = (0usize, true);
         let mut blk_buf = [0u64; 512];
         for (b, &blk) in dirty_blks[..ndirty].iter().enumerate() {
             let ist = sift_host_check_interrupts(&mut eb);
@@ -453,23 +389,12 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
             sift_r3_pfree(dead_tids);
             return Ok(());
         }
-
         *out_tids = dead_tids;
         *out_ntids = ndead as c_int;
         *out_ok = true;
-
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_vac_sparse_remaps`.
-///
-/// # Safety
-/// All pointers must be valid or null as allowed; `err` valid or null.
-/// Direct C-ABI entrypoint replacing `sift_vac_sparse_remaps`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_vac_sparse_remaps`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_sparse_remaps(
@@ -485,7 +410,6 @@ pub unsafe extern "C" fn sift_vac_sparse_remaps(
     record: *const c_void,
     arg: *mut c_void,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(rel, || {
             sift_rs_vac_sparse_remaps(
@@ -504,7 +428,6 @@ pub unsafe extern "C" fn sift_vac_sparse_remaps(
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
     rel: *mut HostRel,
@@ -519,14 +442,11 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
     record: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rm.is_null() || sparse_ntids <= 0 {
             return Ok(());
         }
-        let mut part_gen = 0u64;
-        let mut dv_blk = INVALID_BLOCK_NUMBER;
-        let mut nrows = 0u64;
+        let (mut part_gen, mut dv_blk, mut nrows) = (0u64, INVALID_BLOCK_NUMBER, 0u64);
         sift_r3_vac_part_desc_info(d, &mut part_gen, &mut dv_blk, &mut nrows);
         let mut cur = CSiftCdRemapCursor {
             rm: ptr::null(),
@@ -569,15 +489,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_vac_sparse_probe_hash`.
-///
-/// # Safety
-/// All pointers must be valid or null as allowed; `err` valid or null.
-/// Direct C-ABI entrypoint replacing `sift_vac_sparse_probe_hash`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_vac_sparse_probe_hash`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
@@ -593,7 +504,6 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
     arg: *mut c_void,
     probes_done: *mut u64,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(rel, || {
             sift_rs_vac_sparse_probe_hash(
@@ -612,7 +522,6 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
     rel: *mut HostRel,
@@ -627,15 +536,10 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
     arg: *mut c_void,
     probes_done: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut part_gen = 0u64;
-        let mut dv_blk = 0u32;
-        let mut nrows = 0u64;
+        let (mut part_gen, mut dv_blk, mut nrows) = (0u64, 0u32, 0u64);
         sift_r3_vac_part_desc_info(d, &mut part_gen, &mut dv_blk, &mut nrows);
-        let mut se_off = 0u64;
-        let mut se_flags = 0u32;
-        let mut inline_payload = ptr::null();
+        let (mut se_off, mut se_flags, mut inline_payload) = (0u64, 0u32, ptr::null());
         let mut hdr = CSiftTidHashHdr {
             magic: 0,
             version: 0,
@@ -644,7 +548,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             nrows: 0,
         };
         let mut eb = SiftErrBuf::default();
-
         host_result!(sift_r3_vac_tid_hash_setup_try(
             rel,
             part,
@@ -663,7 +566,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
         let entries_at = size_of::<CSiftTidHashHdr>() as u64
             + ((1u64 << hdr.log2_buckets) + 1) * size_of::<u32>() as u64;
         let is_inline = (se_flags & SIFT_SEC_FLAG_INLINE as u32) != 0;
-
         let read_ranges = |ranges: &[CSiftByteRange], dst: &mut [u8]| -> Result<(), SiftError> {
             if ranges.is_empty() {
                 return Ok(());
@@ -678,7 +580,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                 }
                 return Ok(());
             }
-
             host_result!(sift_r3_vac_part_read_ranges_try(
                 rel,
                 part,
@@ -688,7 +589,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             ))?;
             Ok(())
         };
-
         let ntids_u = ntids.max(0) as usize;
         let mut w0 = 0usize;
         while w0 < ntids_u {
@@ -736,13 +636,11 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                     span_bytes[idx * 4 + 3],
                 ]);
             }
-
             let mut vfy: Vec<(u32, u32, u64)> = Vec::new();
             let mut u0 = 0usize;
             while u0 < nu {
                 let mut u1 = u0;
-                let mut nnon = 0usize;
-                let mut total_slot_bytes = 0usize;
+                let (mut nnon, mut total_slot_bytes) = (0usize, 0usize);
                 while u1 < nu {
                     let s0 = spans[2 * u1];
                     let s1 = spans[2 * u1 + 1];
@@ -873,17 +771,11 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
         Ok(())
     }
 }
-
-/// Testing counter reader/resetter for `sift_test_f2_vac_remap_stats`.
-///
-/// # Safety
-/// `checks_out` and `dv_reads_out` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_vac_remap_stats_take(
     checks_out: *mut u64,
     dv_reads_out: *mut u64,
 ) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *checks_out = SPARSE_REMAP_CHECKS.swap(0, Ordering::Relaxed);
         *dv_reads_out = SPARSE_REMAP_DV_READS.swap(0, Ordering::Relaxed);

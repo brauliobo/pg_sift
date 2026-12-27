@@ -1,26 +1,15 @@
-//! Shared single-definition PG/C externs used by multiple `ap_host_*`/`pb_ap`/`s1_ap` modules.
 #![cfg(feature = "host-pg")]
 #![allow(dead_code)]
-
 pub use crate::hooks::group_int_datum;
 pub use crate::hooks::sift_col_rel;
-use core::ffi::{c_int, c_void};
-
 pub use crate::pg::externs::IndexGetRelation;
-pub use sift_pg_agg_abi::externs::CreateExecutorState;
-pub use sift_pg_agg_abi::externs::GetActiveSnapshot;
-pub use sift_pg_agg_abi::externs::InitMaterializedSRF;
-pub use sift_pg_agg_abi::externs::RelationGetNumberOfBlocksInFork;
-pub use sift_pg_agg_abi::externs::compute_parallel_worker;
-pub use sift_pg_agg_abi::externs::index_endscan;
-pub use sift_pg_agg_abi::externs::pnstrdup;
-pub use sift_pg_agg_abi::externs::sift_vis_nblocks;
-pub use sift_pg_agg_abi::externs::try_index_open;
-pub use sift_pg_agg_abi::externs::tuplestore_end;
-
 pub use crate::plan::node::direct::tuplestore_gettupleslot;
-pub use sift_pg_agg_abi::externs::ExecIndexEvalRuntimeKeys;
-
+use core::ffi::{c_int, c_void};
+pub use sift_pg_agg_abi::externs::{
+    CreateExecutorState, ExecIndexEvalRuntimeKeys, GetActiveSnapshot, InitMaterializedSRF,
+    RelationGetNumberOfBlocksInFork, compute_parallel_worker, index_endscan, pnstrdup,
+    sift_vis_nblocks, try_index_open, tuplestore_end,
+};
 unsafe extern "C" {
     pub fn CreateStandaloneExprContext() -> *mut sift_abi::PgExprContext;
     pub fn ExecIndexBuildScanKeys(

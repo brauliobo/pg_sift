@@ -1,17 +1,6 @@
-//! Full Rust implementation of shared Sift Hybrid store binding, adaptive routing,
-//! heap/visibility verification, and EXPLAIN strategy, driven directly against
-//! `HybShell` (`agg_plan_leaf_hybrid.c`, op 50) and `RustHybState`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_cost::hybrid_cost::{HybridDir, HybridEst, HybridHost, hybrid_pick};
-use sift_host::SiftError;
-use sift_planner::hybrid_scan::{hybrid_key_set_scale, hybrid_runtime_route_decide};
-
 use crate::hooks::pg_op;
-use crate::plan::s1::host::{S1Io, s1_exec, s1_exec_6, s1_exec_q};
-
+use crate::plan::consts::TAG_VAR;
+use crate::plan::consts::{SIFT_HYB_ARRAY_GUESS, SIFT_TIDB_POINT_MAX};
 use crate::plan::hybrid::bitmask::{
     CItemPointerData, CSiftMatchKeys, hybrid_visible_batch_impl, match_keys_next_impl,
     sift_hybrid_tid_of_core,
@@ -23,14 +12,16 @@ use crate::plan::hybrid::state::{
     SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, hyb_explain_bool, hyb_explain_text, hyb_matches_ptr,
     hyb_plan_recheck_needed, hyb_run_stats, hyb_shell_ptrs, hyb_state_detach, hyb_state_ptr,
 };
-
-use crate::plan::consts::TAG_VAR;
-use crate::plan::consts::{SIFT_HYB_ARRAY_GUESS, SIFT_TIDB_POINT_MAX};
+use crate::plan::s1::host::{S1Io, s1_exec, s1_exec_6, s1_exec_q};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_cost::hybrid_cost::{HybridDir, HybridEst, HybridHost, hybrid_pick};
+use sift_host::SiftError;
+use sift_planner::hybrid_scan::{hybrid_key_set_scale, hybrid_runtime_route_decide};
 const SIFT_HYB_TABLE_ROW: f64 = 0.2;
 #[allow(unused_imports)]
 use crate::abi::consts::SK_ISNULL;
 use crate::plan::consts::SIFT_BIND_SCORE_LONG as SIFT_BIND_SCORE;
-
 #[inline]
 const fn dir_to_u32(d: HybridDir) -> u32 {
     match d {
@@ -41,10 +32,8 @@ const fn dir_to_u32(d: HybridDir) -> u32 {
         HybridDir::Or => 4,
     }
 }
-
 pub fn hybrid_close(sh: u64) -> Result<(), SiftError> {
     let ptr = hyb_state_ptr(sh)?;
-    // SAFETY: reading handle fields before closing.
     let (heapslot, text_index, store_index) =
         unsafe { ((*ptr).heapslot, (*ptr).text_index, (*ptr).store_index) };
     let _ = s1_exec_q(2, heapslot, 0, 0, 0, 5)?;
@@ -54,9 +43,7 @@ pub fn hybrid_close(sh: u64) -> Result<(), SiftError> {
     }
     hyb_state_detach(sh)
 }
-
 pub fn has_store_quals(sh: u64, ptr: *mut RustHybState) -> Result<bool, SiftError> {
-    // SAFETY: short-lived read.
     let (is_table, ops, tq, nscan, nextp) = unsafe {
         (
             (*ptr).is_table,
@@ -72,9 +59,7 @@ pub fn has_store_quals(sh: u64, ptr: *mut RustHybState) -> Result<bool, SiftErro
         Ok(nscan > 0 || nextp > 0)
     }
 }
-
 pub fn hybrid_bind(sh: u64) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (ptr, p) = hyb_shell_ptrs(sh)?;
         let work_mem_kb = p[19] as i64;
@@ -84,7 +69,6 @@ pub fn hybrid_bind(sh: u64) -> Result<bool, SiftError> {
         };
         let old_cx = s1_exec_q(1, cxt, 0, 0, 0, 7)?[0];
         let _ = s1_exec_6(50, [sh, 23, heap, 0, 0, 0], 28, 0)?;
-
         let or_col_empty = !eval_quals(sh, ptr, work_mem_kb)?;
         let empty = or_col_empty && dir != SIFT_HYB_OR;
         let (rt_ec, text_index, has_par_scan, shared_dir, adaptive, par_b_only, q_states) = {
@@ -100,7 +84,6 @@ pub fn hybrid_bind(sh: u64) -> Result<bool, SiftError> {
                 (*ptr).queries.clone(),
             )
         };
-
         let mut qtexts = Vec::with_capacity(q_states.len());
         for qs in q_states {
             let ev = s1_exec_6(3, [qs, rt_ec, 0, 0, 0, 0], 6, 0)?;
@@ -224,7 +207,6 @@ pub fn hybrid_bind(sh: u64) -> Result<bool, SiftError> {
                 }
             }
             let hints_exact = nexists > 0 && hints_taken == nhint && nhint == nexists;
-
             (*ptr).nscan = nscan;
             (*ptr).hints_taken = hints_taken;
             (*ptr).hints_exact = hints_exact;
@@ -248,9 +230,7 @@ pub fn hybrid_bind(sh: u64) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-
 pub fn hybrid_bind_candidates(sh: u64, bridge: u64, scored: bool) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         let (mut plan, ist, bq_p, bq_n) = (
@@ -282,20 +262,17 @@ pub fn hybrid_bind_candidates(sh: u64, bridge: u64, scored: bool) -> Result<(), 
         Ok(())
     }
 }
-
 pub fn hybrid_open_visibility(sh: u64) -> Result<(), SiftError> {
-    let ptr = hyb_state_ptr(sh)?;
-    // SAFETY: short-lived read.
-    let (heap, text_index, plan) = unsafe { ((*ptr).heap, (*ptr).text_index, (*ptr).plan) };
-    let dv = s1_exec_6(50, [sh, 13, plan, 0, 0, 0], 29, 0)?[0];
-    let _ = s1_exec_6(50, [sh, 10, heap, text_index, dv, 0], 28, 0)?;
-    // SAFETY: short-lived write.
-    unsafe { (*ptr).vis_open = true };
-    Ok(())
+    unsafe {
+        let ptr = hyb_state_ptr(sh)?;
+        let (heap, text_index, plan) = ((*ptr).heap, (*ptr).text_index, (*ptr).plan);
+        let dv = s1_exec_6(50, [sh, 13, plan, 0, 0, 0], 29, 0)?[0];
+        let _ = s1_exec_6(50, [sh, 10, heap, text_index, dv, 0], 28, 0)?;
+        (*ptr).vis_open = true;
+        Ok(())
+    }
 }
-
 pub fn hybrid_finish(sh: u64) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         let (started, rank, vis_open, ist, or_rows, or_slot, run, gsk) = (
@@ -336,7 +313,6 @@ pub fn hybrid_finish(sh: u64) -> Result<(), SiftError> {
             let _ = s1_exec_6(50, [sh, 11, run, 0, 0, 0], 29, 0)?;
         }
         let _ = s1_exec_6(50, [sh, 9, 0, 0, 0, 0], 29, 0)?;
-
         (*ptr).or_rows = 0;
         (*ptr).or_slot = 0;
         (*ptr).or_taken.clear();
@@ -347,13 +323,10 @@ pub fn hybrid_finish(sh: u64) -> Result<(), SiftError> {
         (*ptr).ist = 0;
         (*ptr).vis_open = false;
         (*ptr).started = false;
-
         Ok(())
     }
 }
-
 pub fn hybrid_unscored_plan(sh: u64) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         let (scored_plan, ist, bq_p, bq_n) = (
@@ -378,7 +351,6 @@ pub fn hybrid_unscored_plan(sh: u64) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn scan_struct_of(
     ptr: *mut RustHybState,
     br: u64,
@@ -386,7 +358,6 @@ fn scan_struct_of(
     gsk: &mut u64,
     ps: &mut u64,
 ) -> CSiftHybridScan {
-    // SAFETY: short-lived read of `RustHybState` fields.
     unsafe {
         let st = &*ptr;
         let with_leaves = br != 0 || st.scan_columns;
@@ -421,9 +392,7 @@ fn scan_struct_of(
         }
     }
 }
-
 fn survey_granules(sh: u64, ptr: *mut RustHybState) -> Result<f64, SiftError> {
-    // SAFETY: short-lived read.
     let (is_table, est2, ops, mut gs, mut gsk, mut ps) = unsafe {
         (
             (*ptr).is_table,
@@ -447,9 +416,7 @@ fn survey_granules(sh: u64, ptr: *mut RustHybState) -> Result<f64, SiftError> {
     let _ = s1_exec(50, &mut sio)?;
     Ok(sio.f[0])
 }
-
 pub fn hybrid_runtime_route(sh: u64, agg: bool) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (ptr, p) = hyb_shell_ptrs(sh)?;
         let work_mem_kb = p[19] as i64;
@@ -562,24 +529,20 @@ pub fn hybrid_runtime_route(sh: u64, agg: bool) -> Result<bool, SiftError> {
         let r = hybrid_runtime_route_decide(
             has_plan, docs, is_table, has_sq, surv, adaptive, cur_dir, picked,
         );
-
         (*ptr).empty = r.empty;
         (*ptr).dir = r.new_dir;
         if r.resolved {
             (*ptr).resolved = true;
         }
-
         Ok(r.proceed)
     }
 }
-
 pub fn hybrid_heap_check(sh: u64, key: u64, quals: bool) -> Result<bool, SiftError> {
     let ptr = hyb_state_ptr(sh)?;
     let f = s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?;
     if f[0] == 0 {
         return Ok(false);
     }
-    // SAFETY: short-lived update and read.
     let (qual_ec, heapslot, heap_quals, res_st, ex_st, hints_exact, scan_slot, scan_tlist) = unsafe {
         (*ptr).fetched = true;
         (*ptr).fetched_tid = f[1];
@@ -625,10 +588,8 @@ pub fn hybrid_heap_check(sh: u64, key: u64, quals: bool) -> Result<bool, SiftErr
     }
     Ok(hints_exact || ex_st == 0 || s1_exec_q(3, ex_st, qual_ec, 0, 0, 7)?[0] != 0)
 }
-
 pub fn hybrid_or_remember(sh: u64, key: u64) -> Result<(), SiftError> {
     let ptr = hyb_state_ptr(sh)?;
-    // SAFETY: short-lived mutation of `or_taken`.
     unsafe {
         let st = &mut *ptr;
         if st.or_taken.len() < st.or_taken_max {
@@ -639,15 +600,12 @@ pub fn hybrid_or_remember(sh: u64, key: u64) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[inline]
 fn tid_to_key(tid: CItemPointerData) -> u64 {
     let blk = (u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo);
     (blk << 16) | u64::from(tid.ip_posid)
 }
-
 pub fn hybrid_rest_row(sh: u64, tid_ptr: u64) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         let key0 = tid_to_key(*(tid_ptr as usize as *const CItemPointerData));
@@ -678,26 +636,21 @@ pub fn hybrid_rest_row(sh: u64, tid_ptr: u64) -> Result<bool, SiftError> {
         Ok(heap_quals == 0 || s1_exec_q(3, heap_quals, qual_ec, 0, 0, 7)?[0] == 0)
     }
 }
-
 pub fn hybrid_recheck_tid(sh: u64, tid_ptr: u64) -> Result<bool, SiftError> {
     let ptr = hyb_state_ptr(sh)?;
-    // SAFETY: short-lived read.
     let (chunk_cxt, plan) = unsafe { ((*ptr).chunk_cxt, (*ptr).plan) };
     Ok(s1_exec_6(50, [sh, tid_ptr, chunk_cxt, plan, 1, 0], 18, 0)?[0] != 0)
 }
-
 pub fn hybrid_next_candidate(
     sh: u64,
     key_out: *mut u64,
     score_out: *mut f32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         let mk_ptr = (*ptr).matches_ptr as usize as *mut CSiftMatchKeys;
         loop {
-            let mut k = 0u64;
-            let mut sc = 0.0f32;
+            let (mut k, mut sc) = (0u64, 0.0f32);
             if !match_keys_next_impl(mk_ptr, &mut k, &mut sc)? {
                 return Ok(false);
             }
@@ -709,45 +662,38 @@ pub fn hybrid_next_candidate(
             if sure {
                 *key_out = k;
                 *score_out = sc;
-
                 return Ok(true);
             }
             let mut tid = sift_hybrid_tid_of_core(k);
             if hybrid_recheck_tid(sh, (&raw mut tid) as usize as u64)? {
                 *key_out = k;
                 *score_out = sc;
-
                 return Ok(true);
             }
         }
     }
 }
-
 pub fn hybrid_next_hit(sh: u64, key_out: *mut u64, score_out: *mut f32) -> Result<bool, SiftError> {
-    let ptr = hyb_state_ptr(sh)?;
-    // SAFETY: short-lived read.
-    let rank = unsafe { (*ptr).rank };
-    let mut io = S1Io {
-        a: [sh, rank, 0, 0, 0, 0],
-        i: [19, 0, 0, 0],
-        f: [0.0; 4],
-        out: [0; 4],
-    };
-    let _ = s1_exec(50, &mut io)?;
-    if io.out[0] == 0 {
-        return Ok(false);
-    }
-    // SAFETY: caller provides writable outputs.
     unsafe {
+        let ptr = hyb_state_ptr(sh)?;
+        let rank = (*ptr).rank;
+        let mut io = S1Io {
+            a: [sh, rank, 0, 0, 0, 0],
+            i: [19, 0, 0, 0],
+            f: [0.0; 4],
+            out: [0; 4],
+        };
+        let _ = s1_exec(50, &mut io)?;
+        if io.out[0] == 0 {
+            return Ok(false);
+        }
         *key_out = io.out[1];
         *score_out = io.f[0] as f32;
+        Ok(true)
     }
-    Ok(true)
 }
-
 pub fn hybrid_explain_strategy(sh: u64, ancestors: u64, es: u64) -> Result<(), SiftError> {
     let ptr = hyb_state_ptr(sh)?;
-    // SAFETY: short-lived read.
     let (dir, adaptive, resolved, point, is_table, pushed_quals, cs) = unsafe {
         (
             (*ptr).dir,
@@ -780,9 +726,7 @@ pub fn hybrid_explain_strategy(sh: u64, ancestors: u64, es: u64) -> Result<(), S
     }
     Ok(())
 }
-
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match entry {
             237 => r.out[0] = u64::from(hybrid_heap_check(r.a[0], r.a[1], r.i[0] != 0)?),
@@ -853,7 +797,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     16,
                     0,
                 )?;
-
                 (*ptr).granules_seen = gs;
                 (*ptr).granules_skipped = gsk;
                 (*ptr).parts_skipped = ps;
@@ -879,7 +822,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     (*ptr).vis_ptr,
                     &*(r.a[1] as usize as *const CSiftHybridBatch),
                 );
-
                 hybrid_visible_batch_impl(
                     vis,
                     b.tid,

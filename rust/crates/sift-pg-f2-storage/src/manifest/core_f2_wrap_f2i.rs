@@ -1,49 +1,25 @@
-//! Unified `pub(crate)` PG leaf wrappers for `f2_rt_inspect` (`sift_f2i_pg_*`)
-//! and `sift_fsm_repack_phase_visit`.
-
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-
+use super::CSiftPartTailView;
 use crate::manifest::core_f2::Cf2Alloc;
-use crate::manifest::core_f2::Cf2CompactCut;
-use crate::manifest::core_f2::Cf2Crowded;
-use crate::manifest::core_f2::Cf2DirtyGranules;
-use crate::manifest::core_f2::Cf2FoldDue;
-use crate::manifest::core_f2::Cf2Heap;
-use crate::manifest::core_f2::Cf2InspectDead;
-use crate::manifest::core_f2::Cf2InspectParts;
-use crate::manifest::core_f2::Cf2MetaNow;
-use crate::manifest::core_f2::Cf2OpenDesc;
-use crate::manifest::core_f2::Cf2OpenPart;
-use crate::manifest::core_f2::Cf2Partition;
-use crate::manifest::core_f2::Cf2PendingIndex;
-use crate::manifest::core_f2::Cf2PendingLive;
-use crate::manifest::core_f2::Cf2PendingPages;
-use crate::manifest::core_f2::Cf2ReadGuard;
-use crate::manifest::core_f2::Cf2ReadSection;
-use crate::manifest::core_f2::Cf2SlabRows;
-use crate::manifest::core_f2::Cf2Status;
-use crate::manifest::core_f2::Cf2Vacuum;
-use crate::manifest::core_f2::PeekPhase;
+use crate::manifest::core_f2::*;
+use crate::manifest::core_f2::{
+    Cf2CompactCut, Cf2Crowded, Cf2DirtyGranules, Cf2FoldDue, Cf2Heap, Cf2InspectDead,
+    Cf2InspectParts, Cf2MetaNow, Cf2OpenDesc, Cf2OpenPart, Cf2Partition, Cf2PendingIndex,
+    Cf2PendingLive, Cf2PendingPages, Cf2ReadGuard, Cf2ReadSection, Cf2SlabRows, Cf2Status,
+    Cf2Vacuum, PeekPhase,
+};
+use crate::manifest::core_f2_wrap::*;
+use crate::manifest::rt::inspect::{CF2StatusFill, CInspectSpace, SiftF2PartitionFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_base::pg_leaf;
-
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::inspect::CSecDirEntry;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry,
 };
-
-use super::CSiftPartTailView;
-use crate::manifest::core_f2::*;
-use crate::manifest::core_f2_wrap::*;
-use crate::manifest::rt::inspect::CF2StatusFill;
-use crate::manifest::rt::inspect::CInspectSpace;
-use crate::manifest::rt::inspect::SiftF2PartitionFn;
-use sift_f2_manifest::inspect::CSecDirEntry;
-
+use sift_pg_base::pg_leaf;
 /* ---- `f2_rt_inspect` wrappers (`sift_f2i_pg_*`) ---- */
-
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_horizon_guard_try(
     rel: *mut HostRel,
@@ -182,7 +158,6 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
             return st2;
         }
         let raw = pa.p1.cast::<u64>();
-        // Verified via GCC probe: sizeof(SiftPendDelRec) == 16, offsetof(tid) == 0.
         for i in 0..n {
             *raw.add(i) = *recs.add(i * 16).cast::<u64>();
         }
@@ -253,7 +228,6 @@ pub(crate) unsafe fn sift_f2i_pg_compact_due_try(
     };
     st
 }
-
 unsafe fn part_dirty_granules_rs(
     rel: *mut HostRel,
     d: *const SiftPartDesc,
@@ -300,7 +274,6 @@ unsafe fn part_dirty_granules_rs(
                 sift_pg_base::try_status!(ga.call(err));
                 let dir = ga.p2.cast::<u8>();
                 grows.reserve(ng as usize);
-                // Verified via GCC probe: sizeof(SiftGranuleDesc) == 64, offsetof(nrows) == 12.
                 for g in 0..ng as usize {
                     grows.push(*dir.add(g * 64 + 12).cast::<u16>());
                 }
@@ -321,7 +294,6 @@ unsafe fn part_dirty_granules_rs(
             let mut sa = pg_leaf!(Cf2ReadSection; p1: part, p0: rel, b0: true);
             sift_pg_base::try_status!(sa.call(err));
             let tix = sa.p2.cast::<u8>();
-            // Verified via GCC probe: sizeof(SiftTidIndexEntry) == 24.
             if !tix.is_null() && sa.u0 == u64::from(ng) * 24 {
                 for g in 0..ng as usize {
                     if (bits[g >> 6] & (1u64 << (g & 63))) == 0
@@ -336,7 +308,6 @@ unsafe fn part_dirty_granules_rs(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
     rel: *mut HostRel,
     part_id: u32,
@@ -372,7 +343,6 @@ pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
         )
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_part_dirty_remote_try(
     rel: *mut HostRel,

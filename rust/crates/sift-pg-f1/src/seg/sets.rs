@@ -1,24 +1,14 @@
-//! Format 1 segment small-set summaries, presence, HLL sketches, key tables,
-//! and sorted runs (`seg/sets.c` cutover).
-
-use crate::common::host_out;
-use crate::seg::core::seg_read_impl;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     HLL_MAGIC, RUNS_IDENT, RUNS_MAGIC, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_MAGIC, SETS_PRES,
     SIFT_COL_FORMAT_HLL, SIFT_COL_FORMAT_KTAB, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS,
     SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
 };
+use crate::common::host_out;
 use crate::common::{align8_u64, check_host_st};
 use crate::core::ctest::{COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, SiftCTestC};
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, bit_test};
 use crate::host::{sift_cseg_sets_find, sift_cseg_sets_keep};
+use crate::seg::core::seg_read_impl;
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{
     HLL_DENSE, HLL_LIST, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES,
@@ -32,8 +22,12 @@ use crate::table::col::setsum_query::{
     sift_cset_may_hold, sift_cset_members, sift_cset_open, sift_cset_span,
 };
 use crate::table::host_helpers::host_alloc;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_host::SiftError;
 use sift_pg_core::sys::hll::sift_hll_leaf_ok;
-
 const SET_PROBE_KEYS: usize = 64;
 const SET_PROBE_WORK: u64 = 4 * 1024 * 1024;
 const SET_OPEN_MAX: u64 = 1 << 20;
@@ -41,7 +35,6 @@ const SET_MEMO_N: usize = 4;
 const SET_UNSEEN: u8 = 0;
 const SET_NONE: u8 = 1;
 const SET_OPEN: u8 = 2;
-
 #[repr(C)]
 struct SetsOpenC {
     dir: *mut u64,
@@ -53,12 +46,10 @@ struct SetsOpenC {
     mnext: c_int,
     blobs: *mut u8,
 }
-
 #[inline]
 fn seg_within(room: u64, off: u64, a: u64, b: u64) -> bool {
     off <= room && a <= room - off && b <= room - off - a
 }
-
 #[inline]
 pub(crate) fn crun_bytes(kind: u8, n: u32) -> u64 {
     if kind == 1 {
@@ -74,7 +65,6 @@ pub(crate) fn crun_bytes(kind: u8, n: u32) -> u64 {
         SIFT_CRUN_HDR as u64
     }
 }
-
 unsafe fn blob_records(
     seg: *mut SiftColSegmentC,
     what: &str,
@@ -84,7 +74,6 @@ unsafe fn blob_records(
     flags_ok: u32,
     leaf_ok: unsafe fn(*const SiftColSchema, *const SiftColDef) -> bool,
 ) -> Result<*mut SetsLeafC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let ncols = (*s.schema).ncols as usize;
@@ -107,7 +96,6 @@ unsafe fn blob_records(
             )));
         }
         let mut rec = vec![SetsLeafC::default(); sh.nleaves as usize];
-
         seg_read_impl(
             seg,
             at + (size_of::<SetsHeaderC>() as u64),
@@ -119,7 +107,7 @@ unsafe fn blob_records(
             + u64::from(sh.nleaves) * (size_of::<SetsLeafC>() as u64);
         let out: *mut SetsLeafC =
             host_alloc(s.mcxt, ncols.max(1) * size_of::<SetsLeafC>(), 8, true).cast();
-        let mut prev: i64 = -1;
+        let mut prev = -1i64;
         for (i, r) in rec.iter().enumerate() {
             let rel = r.dir_off.wrapping_sub(off);
             let valid_leaf = (r.leaf as usize) < ncols
@@ -155,49 +143,37 @@ unsafe fn blob_records(
         Ok(out)
     }
 }
-
 unsafe fn hll_leaf_ok_wrap(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    // SAFETY: `hll_ffi::SiftColDef` and `col_api::SiftColDef` share identical C-ABI layout.
     unsafe { sift_hll_leaf_ok(s.cast(), d) }
 }
-
 unsafe fn set_leaf_ok_wrap(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    // SAFETY: `sift_cset_leaf_ok` is a Rust FFI helper.
     unsafe { sift_cset_leaf_ok(s, d) }
 }
-
 unsafe fn run_leaf_ok_wrap(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    // SAFETY: `sift_crun_leaf_ok` is a Rust FFI helper.
     unsafe { sift_crun_leaf_ok(s, d) }
 }
-
 pub(super) unsafe fn seg_read_struct<T: Default>(
     seg: *mut SiftColSegmentC,
     at: u64,
 ) -> Result<T, SiftError> {
     let mut val = T::default();
-    // SAFETY: reads `size_of::<T>()` bytes into stack `val`.
     unsafe { seg_read_impl(seg, at, size_of::<T>(), (&raw mut val).cast()) }?;
     Ok(val)
 }
-
 pub(super) unsafe fn create_small_mcxt(
     parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    // SAFETY: creates small child MemoryContext under `parent`.
     host_out(ptr::null_mut(), |output, err| unsafe {
         sift_r3_mcxt_create(parent, name.as_ptr(), true, output, err)
     })
 }
-
 pub(super) unsafe fn pagg_sub_span(
     seg: *mut SiftColSegmentC,
     min_fmt: u8,
     min_ver: u32,
     slot_off: usize,
 ) -> Result<Option<(u64, u64, usize)>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         if s.entry.format < min_fmt {
@@ -222,7 +198,6 @@ pub(super) unsafe fn pagg_sub_span(
         Ok(Some((base_off, sub_len, ncols)))
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_sets_unit_blob(
     seg: *mut SiftColSegmentC,
@@ -235,11 +210,8 @@ pub(super) unsafe fn read_sets_unit_blob(
     len_out: *mut u32,
     label: &str,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let nsb = (*seg).nsb;
-        let mut blob = ptr::null();
-
+        let (nsb, mut blob) = ((*seg).nsb, ptr::null());
         sift_r3_seg_unit_blob(
             seg, nsb, u, sl.dir_off, sl.bytes, dir_slot, buf, cap, len_out, &mut blob,
         )?;
@@ -256,7 +228,6 @@ pub(super) unsafe fn read_sets_unit_blob(
         Ok(blob)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn load_sets_like_leaf(
     seg: *mut SiftColSegmentC,
@@ -277,7 +248,6 @@ unsafe fn load_sets_like_leaf(
         Option<&mut *mut *mut c_void>,
     ),
 ) -> Result<Option<SetsLeafC>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((base_off, sub_bytes, ncols)) = pagg_sub_span(seg, min_fmt, min_ver, slot_off)?
         else {
@@ -298,12 +268,10 @@ unsafe fn load_sets_like_leaf(
         Ok((r.dir_off != 0).then_some(r))
     }
 }
-
 pub(crate) unsafe fn seg_set_leaf_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<Option<SetsLeafC>, SiftError> {
-    // SAFETY: loads small-set leaf metadata.
     unsafe {
         load_sets_like_leaf(
             seg,
@@ -320,21 +288,18 @@ pub(crate) unsafe fn seg_set_leaf_impl(
         )
     }
 }
-
 pub(crate) unsafe fn cseg_set_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *len_out = 0;
         let Some(sl) = seg_set_leaf_impl(seg, col)? else {
             return Ok(ptr::null());
         };
         let pv = &mut *(*seg).priv_ptr;
-
         read_sets_unit_blob(
             seg,
             col,
@@ -348,12 +313,10 @@ pub(crate) unsafe fn cseg_set_impl(
         )
     }
 }
-
 pub(crate) unsafe fn hll_leaf_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<Option<SetsLeafC>, SiftError> {
-    // SAFETY: loads sketch leaf metadata.
     unsafe {
         load_sets_like_leaf(
             seg,
@@ -370,13 +333,11 @@ pub(crate) unsafe fn hll_leaf_impl(
         )
     }
 }
-
 pub(crate) unsafe fn seg_ktab_span_impl(
     seg: *mut SiftColSegmentC,
     off_out: &mut u64,
     len_out: &mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: looks up key-table span in pagg header.
     let Some((base_off, sec_len, _)) =
         (unsafe { pagg_sub_span(seg, SIFT_COL_FORMAT_KTAB, 8, 14)? })
     else {
@@ -386,12 +347,10 @@ pub(crate) unsafe fn seg_ktab_span_impl(
     *len_out = sec_len;
     Ok(true)
 }
-
 pub(crate) unsafe fn seg_run_leaf_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<Option<SetsLeafC>, SiftError> {
-    // SAFETY: loads sorted-run leaf metadata.
     unsafe {
         load_sets_like_leaf(
             seg,
@@ -408,7 +367,6 @@ pub(crate) unsafe fn seg_run_leaf_impl(
         )
     }
 }
-
 pub(crate) unsafe fn cseg_run_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -416,7 +374,6 @@ pub(crate) unsafe fn cseg_run_impl(
     r: *mut SiftCRunC,
     at_out: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(rl) = seg_run_leaf_impl(seg, col)? else {
             return Ok(false);
@@ -428,7 +385,6 @@ pub(crate) unsafe fn cseg_run_impl(
         let rslot = pv.rundir.add(c);
         if (*rslot).is_null() {
             let label = format!("sorted-run directory of leaf {col}");
-
             *rslot =
                 super::pagg::read_monotone_u64_dir(seg, s.mcxt, base, s.nsb, rl.bytes, &label)?;
         }
@@ -459,23 +415,18 @@ pub(crate) unsafe fn cseg_run_impl(
         Ok(true)
     }
 }
-
 pub(crate) unsafe fn cseg_run_kinds_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `seg` is valid.
     Ok(unsafe { seg_run_leaf_impl(seg, col)? }.map_or(0, |r| r.flags))
 }
-
 fn set_may_pass(s: &SiftCSetC, t: &SiftCTestC, codes: &[i64], ncodes: i32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match t.kind {
             COL_TEST_RANGE => sift_cset_may_hold(s, t.lo, t.hi),
             COL_TEST_SET => {
-                let mut lo = 0i64;
-                let mut hi = 0i64;
+                let (mut lo, mut hi) = (0i64, 0i64);
                 let span = sift_cset_span(s, &mut lo, &mut hi);
                 let slice = core::slice::from_raw_parts(t.set, t.nset as usize);
                 let start = if span {
@@ -518,17 +469,14 @@ fn set_may_pass(s: &SiftCSetC, t: &SiftCTestC, codes: &[i64], ncodes: i32) -> bo
         }
     }
 }
-
 unsafe fn set_open(
     seg: *mut SiftColSegmentC,
     col: c_int,
     sl: &SetsLeafC,
 ) -> Result<*mut SetsOpenC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
-        let pv = &*s.priv_ptr;
-        let c = col as usize;
+        let (pv, c) = (&*s.priv_ptr, col as usize);
         let mut o: *mut SetsOpenC = (*pv.setopen.add(c)).cast();
         if !o.is_null() || sl.bytes > SET_OPEN_MAX {
             return Ok(o);
@@ -543,7 +491,6 @@ unsafe fn set_open(
             let mut dummy_len = 0u32;
             let _ = cseg_set_impl(seg, col, 0, &mut dummy_len)?;
             let nsb = s.nsb as usize;
-
             let or = &mut *o;
             or.dir = host_alloc(cx, (nsb + 1) * size_of::<u64>(), 8, false).cast();
             ptr::copy_nonoverlapping(*pv.setdir.add(c), or.dir, nsb + 1);
@@ -573,7 +520,6 @@ unsafe fn set_open(
         Ok(o)
     }
 }
-
 unsafe fn set_unit(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -581,7 +527,6 @@ unsafe fn set_unit(
     u: u32,
     tmp: &mut SiftCSetC,
 ) -> Result<*const SiftCSetC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() {
             let mut blen = 0u32;
@@ -615,7 +560,6 @@ unsafe fn set_unit(
         }
     }
 }
-
 pub(crate) unsafe fn cseg_prune_sets_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -625,7 +569,6 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
     uhi: u32,
     setcut: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if t.kind != COL_TEST_RANGE && t.kind != COL_TEST_SET && t.kind != COL_TEST_LUT {
             return Ok(());
@@ -678,10 +621,8 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
             }
             if memo.is_null() {
                 let slot = or.mnext as usize;
-
                 memo = or.memo.add(slot * nsb);
                 ptr::write_bytes(memo, 0, nsb);
-
                 or.mlo[slot] = t.lo;
                 or.mhi[slot] = t.hi;
                 or.mnext = ((slot + 1) % SET_MEMO_N) as c_int;

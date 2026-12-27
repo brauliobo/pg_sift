@@ -1,26 +1,18 @@
-//! Replaces section 1 (fuse lead-key spans, qual sets, gates, pass prep) and
-//! section 3 (JSONB exception reading/raising) of `src/host_pg/plan_bridge_qual_fuse.c`.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use core::ffi::{c_char, c_void};
-use core::ptr;
-use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-
-use sift_host::SiftError;
-use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
-
 use super::{
     PB_TAG_SAOP as TAG_SAOP, bms_is_member, list_len, list_nth, node_tag, pg_equal, pg_lappend,
     pg_mcxt_delete, pg_mcxt_switch,
 };
+use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR};
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
-
-use crate::plan::consts::BT_EQUAL_STRAT;
-use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
-use crate::plan::consts::INDEX_VAR;
+use crate::plan::host::pg;
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_host::SiftError;
 use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
+use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
 fn int_of_const(e: *const c_void) -> Option<i64> {
     if e.is_null() || node_tag(e) != TAG_CONST {
         return None;
@@ -34,7 +26,6 @@ fn int_of_const(e: *const c_void) -> Option<i64> {
         _ => None,
     }
 }
-
 fn lead_var(n: *const c_void, att: i32) -> bool {
     if node_tag(n) != TAG_VAR {
         return false;
@@ -42,7 +33,6 @@ fn lead_var(n: *const c_void, att: i32) -> bool {
     let vi = query::var_info(n.cast_mut());
     vi.varno == INDEX_VAR as u64 && vi.attno == att as i64
 }
-
 fn bounded_keys_rs(
     quals: *const sift_abi::PgList,
     att: i32,
@@ -54,7 +44,6 @@ fn bounded_keys_rs(
     let mut shi = [0i64; SIFT_FUSE_MAX_SPANS];
     let mut sn = 0usize;
     let mut has_array = false;
-
     for i in 0..list_len(quals.cast()) {
         let q = list_nth(quals.cast(), i);
         let tag = node_tag(q);
@@ -115,12 +104,10 @@ fn bounded_keys_rs(
     }
     Ok(Some(out))
 }
-
 #[derive(Clone, Debug)]
 pub struct QualSet {
     pub ents: Vec<(u64, *const c_void)>,
 }
-
 impl QualSet {
     fn build(quals: *const sift_abi::PgList) -> Result<Self, SiftError> {
         let n = list_len(quals.cast()) as usize;
@@ -133,7 +120,6 @@ impl QualSet {
         ents.sort_by_key(|&(hash, _)| hash);
         Ok(Self { ents })
     }
-
     fn has(&self, hash: u64, q: *const c_void) -> Result<bool, SiftError> {
         let mut lo = self.ents.partition_point(|&(h, _)| h < hash);
         while lo < self.ents.len() && self.ents[lo].0 == hash {
@@ -145,7 +131,6 @@ impl QualSet {
         Ok(false)
     }
 }
-
 pub fn may_union_rs(a_arm: *const c_void, b_arm: *const c_void) -> Result<bool, SiftError> {
     let mut info = backend::jstar_fuse::fuse::FuseArm {
         arm: a_arm.cast_mut(),
@@ -168,7 +153,6 @@ pub fn may_union_rs(a_arm: *const c_void, b_arm: *const c_void) -> Result<bool, 
     }
     Ok(false)
 }
-
 pub fn fuse_describe_rs(
     arm: *mut c_void,
     rel: *mut c_void,
@@ -176,7 +160,6 @@ pub fn fuse_describe_rs(
     spec: *const c_void,
 ) -> Result<(), SiftError> {
     let mut init = backend::jstar_fuse::fuse::ArmKeys::default();
-
     init.arm = arm;
     init.relation = rel;
     init.spec = spec.cast_mut();
@@ -207,7 +190,6 @@ pub fn fuse_describe_rs(
             hi_v[i] = h;
         }
         let mut wr = backend::jstar_fuse::fuse::KeySpans::default();
-
         wr.arm = arm;
         wr.keys = lo_v.as_ptr().cast_mut().cast();
         wr.spans = hi_v.as_ptr().cast_mut().cast();
@@ -216,7 +198,6 @@ pub fn fuse_describe_rs(
     }
     Ok(())
 }
-
 fn common_quals_from_sets(qsets: &[QualSet]) -> Result<*mut c_void, SiftError> {
     if qsets.is_empty() {
         return Ok(ptr::null_mut());
@@ -236,7 +217,6 @@ fn common_quals_from_sets(qsets: &[QualSet]) -> Result<*mut c_void, SiftError> {
     }
     Ok(common)
 }
-
 fn own_quals_from_sets(qset: &QualSet, shared: &QualSet) -> Result<*mut c_void, SiftError> {
     let mut own: *mut c_void = ptr::null_mut();
     for &(h, q) in &qset.ents {
@@ -246,7 +226,6 @@ fn own_quals_from_sets(qset: &QualSet, shared: &QualSet) -> Result<*mut c_void, 
     }
     Ok(own)
 }
-
 pub fn fuse_gates_fit_rs(c: *const c_void) -> Result<bool, SiftError> {
     let mut ci = backend::jstar_fuse::fuse::GateContext {
         cohort: c.cast_mut(),
@@ -258,14 +237,12 @@ pub fn fuse_gates_fit_rs(c: *const c_void) -> Result<bool, SiftError> {
     let narms = ci.count as usize;
     let same_keys = (ci.same_keys & 1) != 0;
     let union_n = ci.keys as usize;
-
     let res = (|| -> Result<bool, SiftError> {
         let mut qsets = Vec::with_capacity(narms);
         let mut specs = Vec::with_capacity(narms);
         let mut all_lookup = true;
         for i in 0..narms {
             let mut ai = backend::jstar_fuse::fuse::CohortArm::default();
-
             ai.cohort = c.cast_mut();
             ai.index = i as i64;
             ai.execute()?;
@@ -297,7 +274,6 @@ pub fn fuse_gates_fit_rs(c: *const c_void) -> Result<bool, SiftError> {
     let _ = pg_mcxt_delete(cx.cast());
     res
 }
-
 pub fn fuse_prep_pass_rs(
     c: *mut c_void,
     arms: *mut c_void,
@@ -314,14 +290,12 @@ pub fn fuse_prep_pass_rs(
     ci.execute()?;
     let narms = ci.count as usize;
     let same_keys = (ci.same_keys & 1) != 0;
-
     let mut qsets = Vec::with_capacity(narms);
     let mut common: *mut c_void = ptr::null_mut();
     let mut quals: *mut sift_abi::PgList = ptr::null_mut();
     if !same_keys {
         for i in 0..narms {
             let mut qi = backend::jstar_fuse::fuse::FuseScanArm::default();
-
             qi.arm = c;
             qi.spec = arms;
             qi.index = i as i64;
@@ -352,7 +326,6 @@ pub fn fuse_prep_pass_rs(
     };
     ks.execute()?;
     let keys = ks.root;
-
     let shared = if !same_keys {
         Some(QualSet::build(common.cast())?)
     } else {
@@ -374,7 +347,6 @@ pub fn fuse_prep_pass_rs(
     }
     Ok(keys)
 }
-
 pub fn json_exc_read_rs(
     typid: u32,
     jsonb_cast: bool,
@@ -388,7 +360,6 @@ pub fn json_exc_read_rs(
         let cls_a = backend::sift_range::type_features(None, typid as u64)?;
         let cls = cls_a.class as u32;
         let mut ja = backend::jstar_fuse::fuse::ExtractJson::default();
-
         ja.type_id = typid as u64;
         ja.column = (cls as u64) | (u64::from(jsonb_cast) << 8);
         ja.flags = len as u64;

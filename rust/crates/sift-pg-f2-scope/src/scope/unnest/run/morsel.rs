@@ -1,24 +1,16 @@
-//! Rust implementation of `sift_f2_unnest_par_ops` (`morsel.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
 use crate::f2::scope::unnest::run::{unnest_batch_inner, unnest_open_run_inner};
-use crate::host::sift_f2_pull_stats;
-use crate::host::sift_f2_staged_index;
-use crate::host::sift_r3_rs_pull_begin_units;
-use crate::host::sift_r3_rs_pull_end;
-use crate::host::sift_r3_rs_pull_next;
-use crate::host::sift_r3_rs_pull_unit;
-use crate::host::sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;
-use crate::shared::CSiftAggScanStats;
-use crate::shared::CSiftAggSpec;
-
+use crate::host::{
+    sift_f2_pull_stats, sift_f2_staged_index, sift_r3_rs_pull_begin_units, sift_r3_rs_pull_end,
+    sift_r3_rs_pull_next, sift_r3_rs_pull_unit,
+    sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule,
+};
+use crate::shared::{CSiftAggScanStats, CSiftAggSpec};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[repr(C, align(64))]
 struct UMorselState {
     u: CUnRun,
@@ -29,9 +21,7 @@ struct UMorselState {
     cx: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 }
-
 unsafe extern "C" fn um_try_granule(arg: *mut c_void, offer: *const c_void) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *arg.cast::<UMorselState>();
         let mut eb = SiftErrBuf::uninit_header();
@@ -57,9 +47,6 @@ unsafe extern "C" fn um_try_granule(arg: *mut c_void, offer: *const c_void) -> b
         st == SiftStatus::Ok && hit
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
     spec: *const CSiftAggSpec,
@@ -73,7 +60,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = sift_f2agg_mcxt_create(
             ptr::null_mut(),
@@ -128,9 +114,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
     scan: *mut c_void,
@@ -142,7 +125,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
     is_stream: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *scan.cast::<UMorselState>();
         if is_stream {
@@ -154,21 +136,16 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
                 if rbuf.is_null() {
                     return status_from_err(err);
                 }
-
                 (*out).ref_bytes = 456;
                 (*out).refs = rbuf;
             }
             return SiftStatus::Ok;
         }
-
         u_pg_par_plan_scan(
             p.heap, p.index, p.u.snap, router, bytes, emit, arg, out, err,
         )
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
     scan: *mut c_void,
@@ -179,7 +156,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
     is_stream: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *scan.cast::<UMorselState>();
         if is_stream {
@@ -206,9 +182,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         st
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
     scan: *mut c_void,
@@ -218,7 +191,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *scan.cast::<UMorselState>();
         if p.u.where_empty {
@@ -248,15 +220,11 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
         st
     }
 }
-
-/// # Safety
-/// `scan` and `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_unnest_morsel_end(
     scan: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *scan.cast::<UMorselState>();
         if !p.u.pull.is_null() {
@@ -266,10 +234,8 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_end(
             let _ = u_pg_map_end(p.map, err);
         }
         let cx = p.cx;
-
         sift_f2_unnest_close((&raw mut p.u).cast());
         MemoryContextDelete(cx);
-
         let _ = c_int::default();
         SiftStatus::Ok
     }

@@ -1,52 +1,31 @@
-//! Rust implementation of `agg_exec_lat_memo.c` (`lateral_memo` + `exists_rel`
-//! plain u64::from(RTE_RELATION) dimension builder), backed by `sift_agg_vexpr::lateral_memo_ops`
-//! and `sift_planner::exists_rel_plan`.
-
 use super::native;
+use super::safety::{node_may_raise_impl, planned_query_may_raise_impl};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, RTE_RELATION};
+use crate::abi::consts::{BMS_SINGLETON, JOIN_ANTI, PARAM_EXTERN};
+use crate::hooks::pg_op;
 use crate::ile::leaf;
-use crate::ile::pg::remap_var;
-use crate::ile::pg::reset_subquery;
+use crate::ile::pg::{
+    MutAction, TAG_ALT_SUBPLAN, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_SUBPLAN, TAG_VAR,
+    copy_object, expr_type, list_append, list_len, list_nth, node_tag, pg_globals, ptr_u64,
+    tree_mutate, u64_ptr,
+};
+use crate::ile::pg::{remap_var, reset_subquery};
+use crate::ile_pg_entry;
+use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_INFROMCL, FD_RANGETBLENTRY_PERMINFOINDEX};
 use crate::plan::host::pg::bms_free;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
+use sift_pg_agg_exec::shared::fields;
 use sift_planner::exists_rel_plan::{
     EXISTS_REL_ACT_ADD_ON, EXISTS_REL_ACT_EQUI_A, EXISTS_REL_ACT_EQUI_B, EXISTS_REL_ACT_PUSH_BASE,
     EXISTS_REL_ACT_REJECT, EXISTS_REL_ACT_SKIP_LATER_DIM, classify_exists_rel_clause,
     exists_rel_has_later_dim, exists_rel_match_or_resid, exists_rel_probe_ok,
     exists_rel_subquery_cost,
 };
-
-use crate::hooks::pg_op;
-use crate::ile_pg_entry;
-use crate::plan::abi::join::CSiftAggJoinShape;
-
-use super::safety::{node_may_raise_impl, planned_query_may_raise_impl};
-use crate::abi::consts::{BMS_SINGLETON, JOIN_ANTI, PARAM_EXTERN};
-use crate::ile::pg::MutAction;
-use crate::ile::pg::TAG_ALT_SUBPLAN;
-use crate::ile::pg::TAG_OPEXPR;
-use crate::ile::pg::TAG_PARAM;
-use crate::ile::pg::TAG_PLACEHOLDER_VAR;
-use crate::ile::pg::TAG_SUBPLAN;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::pg_globals;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::tree_mutate;
-use crate::ile::pg::u64_ptr;
-
 fn remap_single_var(n: *mut c_void, from: u32) -> Result<Option<*mut c_void>, SiftError> {
     if n.is_null() {
         return Ok(None);
@@ -87,7 +66,6 @@ fn remap_single_var(n: *mut c_void, from: u32) -> Result<Option<*mut c_void>, Si
     })?;
     Ok((ok && !out.is_null()).then_some(out))
 }
-
 fn rel_key_side(
     root: *mut sift_abi::HostPlannerInfo,
     side: *mut c_void,
@@ -124,7 +102,6 @@ fn rel_key_side(
     )?;
     Ok(Some((mv.cast_const(), side.cast_const())))
 }
-
 fn clause_has_later_dim(
     sh: *const CSiftAggJoinShape,
     clause: *const c_void,
@@ -146,7 +123,6 @@ fn clause_has_later_dim(
     }
     Ok(exists_rel_has_later_dim(&roles, at))
 }
-
 fn add_rel_equi_keys(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
@@ -157,7 +133,6 @@ fn add_rel_equi_keys(
     base_clauses: &mut *mut sift_abi::PgList,
     is_left: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `sh` is valid and `at < 16`.
     let jd_ptr = unsafe { &raw mut (*sh).dim[at as usize] };
     for i in 0..list_len(on_clauses.cast())? {
         let c = list_nth(on_clauses.cast(), i)?;
@@ -265,22 +240,18 @@ fn add_rel_equi_keys(
                     return Ok(false);
                 }
                 if mor == EXISTS_REL_ACT_ADD_ON {
-                    // SAFETY: `jd_ptr` is valid.
                     unsafe { (*jd_ptr).on = list_append((*jd_ptr).on, c)? };
                 }
             }
             EXISTS_REL_ACT_ADD_ON => {
-                // SAFETY: `jd_ptr` is valid.
                 unsafe { (*jd_ptr).on = list_append((*jd_ptr).on, c)? };
             }
             EXISTS_REL_ACT_SKIP_LATER_DIM => {}
             _ => return Ok(false),
         }
     }
-    // SAFETY: `jd_ptr` is valid.
     Ok(unsafe { (*jd_ptr).nkeys } > 0)
 }
-
 pub fn exists_plain_rel_dim_impl(
     root: *mut sift_abi::HostPlannerInfo,
     sub_home: *mut c_void,
@@ -421,7 +392,6 @@ pub fn exists_plain_rel_dim_impl(
         remap_var(col, Some(u64::from(relid)), None, None);
         leaf::add_new_column(target, col)?;
     }
-    // SAFETY: `sh` is valid and `at < 16`.
     let jd = unsafe { &mut (*sh).dim[at as usize] };
     for k in 0..(jd.nkeys.max(0) as usize) {
         if jd.kexpr[k].is_null() {
@@ -489,7 +459,6 @@ pub fn exists_plain_rel_dim_impl(
         leaf::add_new_column(target, copy_object(anti_var)?)?;
         let nt = native::make_ptr(8, 1, ptr_u64(anti_var), 0, 0, 0, 0, 0, 0)?;
         let ri = native::change_ptr(ptr_u64(root), 8, ptr_u64(nt), 0)?;
-        // SAFETY: `resid_out` is writable.
         unsafe { *resid_out = list_append(*resid_out, ri)? };
     }
     let dim = crate::ile::pg::make_subquery_dim_rel(root, rel, relid, target, sub)?;
@@ -515,7 +484,6 @@ pub fn exists_plain_rel_dim_impl(
     }
     Ok(true)
 }
-
 pub unsafe fn sift_agg_exists_plain_rel_dim(
     root: *mut sift_abi::HostPlannerInfo,
     sub_home: *mut c_void,

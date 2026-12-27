@@ -1,16 +1,3 @@
-//! Part binding, granule matching, visibility, and folding for `preagg.c` Rust cutover.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::format::SIFT_PART_EXT_PREAGG;
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::preagg::core_bind::{
-    ASRC_DIST, hybrid_range_pred_ok, preagg_excl_subtractable, preagg_part_cube_better,
-};
-
 use super::abi::{
     CPaAggBind, CPartBind, CSiftAggPreagg, CSiftF2StoreView, CSiftPreaggCostInput,
     CSiftPreaggCubeStats, CSiftPreaggGran, CSiftPreaggIndexSpec, SEC_VARIANT_EXC,
@@ -46,6 +33,15 @@ use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::sift_agg_preagg_build_read_spec;
 use crate::preagg::time::sift_agg_preagg_quals_safe;
 use crate::source::totals::sift_agg_totals_try_granule;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::format::SIFT_PART_EXT_PREAGG;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::preagg::core_bind::{
+    ASRC_DIST, hybrid_range_pred_ok, preagg_excl_subtractable, preagg_part_cube_better,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
@@ -58,7 +54,6 @@ use sift_pg_f2_scope::preagg::meta::{
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn preagg_matches_inner(
     spec: *const CSiftAggSpec,
@@ -76,7 +71,6 @@ pub(crate) unsafe fn preagg_matches_inner(
     residual_frac: *mut f64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         sift_pg_base::guard::write_opt(hybrid_used, false);
         sift_pg_base::guard::write_opt(matched_cube, 0);
@@ -125,7 +119,6 @@ pub(crate) unsafe fn preagg_matches_inner(
             ptr::null()
         };
         pb.ncond_streams = dr.ncond_streams;
-
         let mut best: c_int = -1;
         let mut best_cost = f64::MAX;
         let mut best_hybrid = false;
@@ -133,7 +126,6 @@ pub(crate) unsafe fn preagg_matches_inner(
         let ncols = (*stv.schema).ncols;
         let cols = (*stv.schema).cols;
         let gran_rows = f64::from(pg_env().gran_rows.max(1));
-
         for k in 0..(dr.plan.ncubes.max(0) as usize) {
             let cd = &dr.plan.cube[k];
             let score = bind_cube(
@@ -234,18 +226,15 @@ pub(crate) unsafe fn preagg_matches_inner(
         best >= 0 && !has_err(err)
     }
 }
-
 pub(crate) unsafe fn preagg_bind_part_inner(
     pa: *mut CSiftAggPreagg,
     o: *const CSiftF2GranOffer,
     record: *const SiftDerivedRecord,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `pa` and `o` are valid.
     unsafe {
         let par = &mut *pa;
-        let or = &*o;
-        let sr = &*par.spec;
+        let (or, sr) = (&*o, &*par.spec);
         if if !record.is_null() {
             par.stored_quals_unusable
         } else {
@@ -466,20 +455,17 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         !has_err(err) && (*pa).pb.usable
     }
 }
-
 unsafe fn paths_exact(
     pa: *const CSiftAggPreagg,
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         if (*pb).nexc == 0 {
             return true;
         }
-        let mut hdr = ptr::null();
-        let par = &*pa;
+        let (mut hdr, par) = (ptr::null(), &*pa);
         let sr = &*par.spec;
         for i in 0..(sr.nkeys.max(0) as usize) {
             if par.key_leaf[i] >= 0
@@ -506,7 +492,6 @@ unsafe fn paths_exact(
         sift_agg_preagg_quals_exact(pb, o, &mut hdr, err)
     }
 }
-
 unsafe fn correct_cells(
     pa: &CSiftAggPreagg,
     pb: *const CPartBind,
@@ -516,10 +501,8 @@ unsafe fn correct_cells(
     nexcl: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
-        let pbr = &*pb;
-        let or = &*o;
+        let (pbr, or) = (&*pb, &*o);
         let cd = &(*pbr.pp).cube[pbr.cube as usize];
         let (ncols, _) = part_hdr_dims(or.part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
@@ -533,8 +516,7 @@ unsafe fn correct_cells(
         });
         return_on_error!(err, false);
         if pbr.map_dim >= 0 {
-            let sr = &*pa.spec;
-            let cols = (*or.schema).cols;
+            let (sr, cols) = (&*pa.spec, (*or.schema).cols);
             for j in 0..(sr.naggs.max(0) as usize) {
                 let al = *pa.agg_leaf.add(j);
                 if al >= 0 && (*cols.add(al as usize)).parent >= 0 {
@@ -571,13 +553,11 @@ unsafe fn correct_cells(
         !has_err(err) && ok
     }
 }
-
 pub(crate) unsafe fn preagg_granule_visible_inner(
     pa: *const CSiftAggPreagg,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         let or = &*o;
         if or.vis == SIFT_GVIS_HEAP as u32 {
@@ -614,7 +594,6 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
         !has_err(err) && !conflict
     }
 }
-
 unsafe fn read_and_fold_inner(
     pa: *mut CSiftAggPreagg,
     o: *const CSiftF2GranOffer,
@@ -622,7 +601,6 @@ unsafe fn read_and_fold_inner(
     nexcl: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         let par = &mut *pa;
         let or = &*o;
@@ -710,8 +688,7 @@ unsafe fn read_and_fold_inner(
                 ))
         {
             let ok = if (*pb_ptr).map_dim >= 0 {
-                let mut o_adj = *or;
-                let mut gd_adj = *or.gd;
+                let (mut o_adj, mut gd_adj) = (*or, *or.gd);
                 if (*pb_ptr).map_dim == 0 && nexcl > 0 {
                     gd_adj.nrows = gd_adj.nrows.saturating_sub(nexcl as u16);
                     o_adj.gd = &gd_adj;
@@ -750,11 +727,6 @@ unsafe fn read_and_fold_inner(
         done && !has_err(err)
     }
 }
-
-/// Direct C-ABI export of `sift_agg_preagg_try_granule` (`src/col/f2/agg/preagg.c`).
-///
-/// # Safety
-/// `arg` must be a valid `SiftAggPreagg *`; `o` must be a valid `const SiftF2GranOffer *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_try_granule(
     arg: *mut c_void,
@@ -764,7 +736,6 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
     if pa.is_null() || o.is_null() {
         return false;
     }
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
             sift_host_check_interrupts(err);
@@ -793,8 +764,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
                 return false;
             }
             let or = &*o;
-            let part_gen = (*or.desc).part_gen;
-            let level = (*or.desc).level;
+            let (part_gen, level) = ((*or.desc).part_gen, (*or.desc).level);
             let ext_flags = (*or.desc).ext_flags;
             if (ext_flags & SIFT_PART_EXT_PREAGG) == 0 {
                 let slug = if level == 0 {

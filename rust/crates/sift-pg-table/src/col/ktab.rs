@@ -1,29 +1,22 @@
-//! C-ABI FFI exports for Format 1 segment key tables (`src/col/f1/ffi.h`),
-//! replacing `src/col/f1/ktab.c`.
-
+use crate::col::api::{SiftColDef, SiftColSchema};
+use crate::col::runs::SiftCPaggColC;
 use crate::col::setsum::bit_test;
+use crate::host_helpers::{host_alloc, host_free, host_realloc, le_i64, si_append};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::bytes::u64_at;
 use sift_abi::col::{
     SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4,
     SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
 pub use sift_f1_store::f1_preagg::SIFT_PAGG_MAX_MEAS;
-
-use sift_abi::HostMemCtx;
-use sift_shred::hash::sift_fib64;
-
-use crate::col::api::{SiftColDef, SiftColSchema};
-use crate::col::runs::SiftCPaggColC;
-use crate::host_helpers::{host_alloc, host_free, host_realloc, le_i64, si_append};
 pub use sift_pg_base::abi::consts::SIFT_COL_MAX_COLS;
-
 pub use sift_pg_col::host::types::{SIFT_KTAB_MEAS, SiftCHistDimC, SiftW128C};
+use sift_shred::hash::sift_fib64;
 const SIFT_KTAB_MAX_GROUPS: u32 = 16384;
 const SIFT_KTAB_PERMILLE: usize = 30;
 const KT_NONE: u32 = u32::MAX;
-
 /// Prefix of `SiftCPaggSpec` in `src/col/f1/portable.h` covering fields read/written
 /// by `sift_ktab_spec` and `sift_cset_keys_parse`.
 #[repr(C)]
@@ -52,7 +45,6 @@ pub struct SiftCPaggSpecHeadC {
     pub lookup_pct: u8,
     pub pres: [bool; SIFT_COL_MAX_COLS],
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 struct KtMeas {
     nn: u32,
@@ -61,7 +53,6 @@ struct KtMeas {
     mx: i64,
     sum: [u64; 2],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct KtGroup {
@@ -70,7 +61,6 @@ struct KtGroup {
     pad: u32,
     m: [KtMeas; SIFT_KTAB_MEAS],
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 struct KtHdr {
     leaf: u32,
@@ -79,7 +69,6 @@ struct KtHdr {
     nullg: u16,
     meas: [i16; SIFT_KTAB_MEAS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct KtLeaf {
@@ -94,8 +83,6 @@ struct KtLeaf {
     hg: *mut u32,
     grp: *mut KtGroup,
 }
-
-/// Opaque accumulator allocated entirely in `mcxt` (zero Rust-heap leaks on context reset).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftCKtab {
@@ -105,17 +92,14 @@ pub struct SiftCKtab {
     leaf: *mut KtLeaf,
     meas_ok: [bool; SIFT_COL_MAX_COLS],
 }
-
 #[inline]
 const fn kt_rec_size(nm: usize) -> usize {
     16 + nm * 40
 }
-
 #[inline]
 const fn blob_size(ng: u32, nm: usize) -> usize {
     16 + (ng as usize) * kt_rec_size(nm)
 }
-
 #[inline]
 fn meas_leaf(d: &SiftColDef) -> bool {
     d.parent < 0
@@ -132,7 +116,6 @@ fn meas_leaf(d: &SiftColDef) -> bool {
                 | SIFT_COLT_TIMESTAMPTZ
         )
 }
-
 #[inline]
 const fn meas_rank(d: &SiftColDef) -> c_int {
     if d.col_type == SIFT_COLT_NUMERIC {
@@ -150,10 +133,8 @@ const fn meas_rank(d: &SiftColDef) -> c_int {
         4
     }
 }
-
 fn ktab_measures(s: &SiftColSchema, c: usize, meas: &mut [i16; SIFT_KTAB_MEAS]) -> c_int {
     let ncols = s.ncols.max(0) as usize;
-    // SAFETY: caller guarantees `s.cols` has `ncols` entries.
     let cols = unsafe { core::slice::from_raw_parts(s.cols, ncols) };
     let mut n = 0usize;
     for rank in 0..=4 {
@@ -169,31 +150,24 @@ fn ktab_measures(s: &SiftColSchema, c: usize, meas: &mut [i16; SIFT_KTAB_MEAS]) 
     }
     n as c_int
 }
-
 #[inline]
 fn slot_of(k: i64, mask: u32) -> u32 {
     ((sift_fib64(k as u64) >> 40) as u32) & mask
 }
-
 #[inline]
 unsafe fn bits_any(bits: *const u64, n: u32) -> bool {
     if bits.is_null() || n == 0 {
         return false;
     }
     let nw = (n as usize).div_ceil(64);
-    // SAFETY: `bits` covers `nw` u64 words.
     let slice = unsafe { core::slice::from_raw_parts(bits, nw) };
     slice.iter().any(|&w| w != 0)
 }
-
 #[inline]
 fn usable(c: &SiftCPaggColC, nrows: u32) -> bool {
-    // SAFETY: `c.ovf` covers `nrows` bits.
     c.ready && c.n == nrows && !unsafe { bits_any(c.ovf, nrows) }
 }
-
 unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let new_cap = if l.cap > 0 { l.cap * 2 } else { 256 };
         let bytes = (new_cap as usize) * core::mem::size_of::<KtGroup>();
@@ -241,13 +215,11 @@ unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
         }
     }
 }
-
 unsafe fn add_group(cx: *mut HostMemCtx, l: &mut KtLeaf) -> u32 {
     if l.ng == SIFT_KTAB_MAX_GROUPS {
         return KT_NONE;
     }
     if l.ng == l.cap {
-        // SAFETY: `cx` is valid.
         unsafe { grow_leaf(cx, l) };
         if l.grp.is_null() || l.hg.is_null() {
             return KT_NONE;
@@ -257,9 +229,7 @@ unsafe fn add_group(cx: *mut HostMemCtx, l: &mut KtLeaf) -> u32 {
     l.ng += 1;
     g
 }
-
 unsafe fn group_of(cx: *mut HostMemCtx, l: &mut KtLeaf, isnull: bool, k: i64) -> *mut KtGroup {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if isnull {
             if l.nullg == KT_NONE {
@@ -292,12 +262,10 @@ unsafe fn group_of(cx: *mut HostMemCtx, l: &mut KtLeaf, isnull: bool, k: i64) ->
         while *l.hg.add(h as usize) != KT_NONE {
             h = (h + 1) & mask;
         }
-
         *l.hg.add(h as usize) = g;
         l.grp.add(g as usize)
     }
 }
-
 fn live_meas(t: &SiftCKtab, l: &KtLeaf) -> c_int {
     let mut nm = 0;
     while nm < l.nm && t.meas_ok[l.meas[nm as usize] as usize] {
@@ -305,52 +273,47 @@ fn live_meas(t: &SiftCKtab, l: &KtLeaf) -> c_int {
     }
     nm
 }
-
 fn encode_leaf_blob(l: &KtLeaf, nm: c_int) -> Vec<u8> {
-    let nm_us = nm as usize;
-    let mut sorted: Vec<KtGroup> = Vec::with_capacity(l.ng as usize);
-    for g in 0..l.ng {
-        if g != l.nullg {
-            // SAFETY: `g < l.ng <= l.cap`.
-            sorted.push(unsafe { *l.grp.add(g as usize) });
+    unsafe {
+        let nm_us = nm as usize;
+        let mut sorted: Vec<KtGroup> = Vec::with_capacity(l.ng as usize);
+        for g in 0..l.ng {
+            if g != l.nullg {
+                sorted.push(*l.grp.add(g as usize));
+            }
         }
-    }
-    sorted.sort_unstable_by_key(|g| g.key);
-    if l.nullg != KT_NONE {
-        // SAFETY: `l.nullg < l.ng <= l.cap`.
-        sorted.push(unsafe { *l.grp.add(l.nullg as usize) });
-    }
-    let mut out = Vec::with_capacity(blob_size(l.ng, nm_us));
-    out.extend_from_slice(&(l.leaf as u32).to_le_bytes());
-    out.extend_from_slice(&l.ng.to_le_bytes());
-    out.extend_from_slice(&(nm as u16).to_le_bytes());
-    let nullg_flag: u16 = if l.nullg != KT_NONE { 1 } else { 0 };
-    out.extend_from_slice(&nullg_flag.to_le_bytes());
-    for m_idx in 0..SIFT_KTAB_MEAS {
-        let mv = if m_idx < nm_us { l.meas[m_idx] } else { 0 };
-        out.extend_from_slice(&mv.to_le_bytes());
-    }
-    for g in &sorted {
-        out.extend_from_slice(&g.key.to_le_bytes());
-        out.extend_from_slice(&g.cnt.to_le_bytes());
-        out.extend_from_slice(&g.pad.to_le_bytes());
-        for m in g.m.iter().take(nm_us) {
-            out.extend_from_slice(&m.nn.to_le_bytes());
-            out.extend_from_slice(&m.pad.to_le_bytes());
-            out.extend_from_slice(&m.mn.to_le_bytes());
-            out.extend_from_slice(&m.mx.to_le_bytes());
-            out.extend_from_slice(&m.sum[0].to_le_bytes());
-            out.extend_from_slice(&m.sum[1].to_le_bytes());
+        sorted.sort_unstable_by_key(|g| g.key);
+        if l.nullg != KT_NONE {
+            sorted.push(*l.grp.add(l.nullg as usize));
         }
+        let mut out = Vec::with_capacity(blob_size(l.ng, nm_us));
+        out.extend_from_slice(&(l.leaf as u32).to_le_bytes());
+        out.extend_from_slice(&l.ng.to_le_bytes());
+        out.extend_from_slice(&(nm as u16).to_le_bytes());
+        let nullg_flag: u16 = if l.nullg != KT_NONE { 1 } else { 0 };
+        out.extend_from_slice(&nullg_flag.to_le_bytes());
+        for m_idx in 0..SIFT_KTAB_MEAS {
+            let mv = if m_idx < nm_us { l.meas[m_idx] } else { 0 };
+            out.extend_from_slice(&mv.to_le_bytes());
+        }
+        for g in &sorted {
+            out.extend_from_slice(&g.key.to_le_bytes());
+            out.extend_from_slice(&g.cnt.to_le_bytes());
+            out.extend_from_slice(&g.pad.to_le_bytes());
+            for m in g.m.iter().take(nm_us) {
+                out.extend_from_slice(&m.nn.to_le_bytes());
+                out.extend_from_slice(&m.pad.to_le_bytes());
+                out.extend_from_slice(&m.mn.to_le_bytes());
+                out.extend_from_slice(&m.mx.to_le_bytes());
+                out.extend_from_slice(&m.sum[0].to_le_bytes());
+                out.extend_from_slice(&m.sum[1].to_le_bytes());
+            }
+        }
+        out
     }
-    out
 }
-
-/// # Safety
-/// `s` and `spec` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut SiftCPaggSpecHeadC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || spec.is_null() {
             return;
@@ -369,15 +332,11 @@ pub unsafe extern "C" fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut Sift
         }
     }
 }
-
-/// # Safety
-/// `s`, `key` (`s.ncols` bools), and `mcxt` must be valid.
 pub unsafe extern "C" fn sift_ktab_begin(
     s: *const SiftColSchema,
     key: *const bool,
     mcxt: *mut HostMemCtx,
 ) -> *mut SiftCKtab {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || key.is_null() {
             return ptr::null_mut();
@@ -402,7 +361,6 @@ pub unsafe extern "C" fn sift_ktab_begin(
         t.cx = mcxt;
         t.leaf = leaves;
         t.nleaf = 0;
-
         for c in 0..ncols.min(SIFT_COL_MAX_COLS) {
             t.meas_ok[c] = true;
             let (is_key, col) = (*key.add(c), &*sr.cols.add(c));
@@ -419,11 +377,7 @@ pub unsafe extern "C" fn sift_ktab_begin(
         if t.nleaf > 0 { t_ptr } else { ptr::null_mut() }
     }
 }
-
-/// # Safety
-/// `t` must be returned by `sift_ktab_begin`; `cols` must have `t.s.ncols` entries.
 pub unsafe extern "C" fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPaggColC, nrows: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if t.is_null() || cols.is_null() {
             return;
@@ -482,11 +436,7 @@ pub unsafe extern "C" fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPagg
         }
     }
 }
-
-/// # Safety
-/// `t` must be valid; `out` must be a valid `StringInfo`.
 pub unsafe extern "C" fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if t.is_null() || out.is_null() {
             return;
@@ -511,9 +461,6 @@ pub unsafe extern "C" fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: 
         }
     }
 }
-
-/// # Safety
-/// `s`, `p` (`len` bytes), `cx`, `out` must be valid.
 pub unsafe extern "C" fn sift_ktab_decode(
     s: *const SiftColSchema,
     p: *const u8,
@@ -521,7 +468,6 @@ pub unsafe extern "C" fn sift_ktab_decode(
     cx: *mut HostMemCtx,
     out: *mut SiftCHistDimC,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || p.is_null() || out.is_null() || (len as usize) < 16 {
             return 0;
@@ -566,7 +512,6 @@ pub unsafe extern "C" fn sift_ktab_decode(
                 return 0;
             }
         }
-
         ptr::write_bytes(out, 0, 1);
         let dim = &mut *out;
         dim.leaf = h.leaf as c_int;
@@ -574,9 +519,7 @@ pub unsafe extern "C" fn sift_ktab_decode(
         dim.has_null = h.nullg != 0;
         dim.minmax = true;
         dim.nmeas = nm as c_int;
-
         let ng_us = h.ng as usize;
-
         dim.key = host_alloc(cx, ng_us * 8, 8, false).cast::<i64>();
         dim.count = host_alloc(cx, ng_us * 4, 4, false).cast::<u32>();
         if dim.key.is_null() || dim.count.is_null() {
@@ -596,7 +539,6 @@ pub unsafe extern "C" fn sift_ktab_decode(
                 return 0;
             }
         }
-
         let rec_sz = kt_rec_size(nm);
         for i in 0..ng_us {
             let off = 16 + i * rec_sz;
@@ -606,10 +548,8 @@ pub unsafe extern "C" fn sift_ktab_decode(
             ]);
             let gcnt = u32::from_le_bytes([rec[8], rec[9], rec[10], rec[11]]);
             let gpad = u32::from_le_bytes([rec[12], rec[13], rec[14], rec[15]]);
-
             *dim.key.add(i) = gkey;
             *dim.count.add(i) = gcnt;
-
             if gpad != 0 || (h.nullg != 0 && i == ng_us - 1 && gkey != 0) {
                 return 0;
             }
@@ -625,7 +565,6 @@ pub unsafe extern "C" fn sift_ktab_decode(
                 let mx = le_i64(km, 16);
                 let sum_lo = u64_at(km, 24);
                 let sum_hi = u64_at(km, 32);
-
                 *dim.nn[m].add(i) = nn;
                 *dim.sum[m].add(i) = SiftW128C {
                     lo: sum_lo,
@@ -644,11 +583,7 @@ pub unsafe extern "C" fn sift_ktab_decode(
         size as u32
     }
 }
-
-/// # Safety
-/// `t` and `d` must be valid pointers.
 pub unsafe extern "C" fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHistDimC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if t.is_null() || d.is_null() {
             return false;
@@ -682,9 +617,7 @@ pub unsafe extern "C" fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHis
         if er.ngroups != dr.ngroups || er.has_null != dr.has_null {
             return false;
         }
-        let ng = er.ngroups as usize;
-        let nm = dr.nmeas as usize;
-
+        let (ng, nm) = (er.ngroups as usize, dr.nmeas as usize);
         if core::slice::from_raw_parts(er.key, ng) != core::slice::from_raw_parts(dr.key, ng)
             || core::slice::from_raw_parts(er.count, ng)
                 != core::slice::from_raw_parts(dr.count, ng)
@@ -705,7 +638,6 @@ pub unsafe extern "C" fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHis
                 return false;
             }
         }
-
         true
     }
 }

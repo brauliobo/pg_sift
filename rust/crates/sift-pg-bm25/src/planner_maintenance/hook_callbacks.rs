@@ -1,38 +1,27 @@
-//! PostgreSQL callbacks for planning, transaction staging and verification.
-
 use super::host;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::sys::pg_layout;
-
-use sift_host::SiftError;
-
 use crate::SiftAnalyzerConfig;
-use crate::bm25::sift_agg_live_outer_paths;
-use crate::bm25::sift_agg_live_upper_paths;
-use crate::bm25::sift_agg_refuse_enter_level;
-use crate::bm25::sift_agg_refuse_leave_level;
-use crate::bm25::sift_agg_upper_paths;
-use crate::bm25::sift_query_touches_sift;
+use crate::bm25::{
+    sift_agg_live_outer_paths, sift_agg_live_upper_paths, sift_agg_refuse_enter_level,
+    sift_agg_refuse_leave_level, sift_agg_upper_paths, sift_query_touches_sift,
+};
 use crate::host::pg_mcxt_switch;
-
 use crate::planner_maintenance::pg_syms::{
     AbortCurrentTransaction, CopyErrorData, FlushErrorState, GetTransactionSnapshot,
     PopActiveSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, makeConst,
     makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
-use crate::planner_maintenance::plan::ast::list_len;
-use crate::planner_maintenance::plan::ast::list_nth;
+use crate::planner_maintenance::plan::ast::{list_len, list_nth};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::pg::INT8OID;
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::plan::AGG_REFUSE_NO_SOURCE;
-
+use sift_pg_base::sys::pg_layout;
 const SIFT_ADAPTIVE_SMALL: c_int = 1;
 const SIFT_ADAPTIVE_LARGE: c_int = 2;
-
 unsafe extern "C" {
     fn bm25_run_with_agg_force(cb: unsafe extern "C" fn(*mut c_void), ctx: *mut c_void);
 }
-
 fn append_score_target_entries(
     query: *mut c_void,
     src: *mut c_void,
@@ -71,7 +60,6 @@ fn append_score_target_entries(
     }
     Ok(())
 }
-
 unsafe fn run_upper_arms_rs(
     r: *mut c_void,
     st: c_int,
@@ -95,9 +83,6 @@ unsafe fn run_upper_arms_rs(
         }
     }
 }
-
-/// # Safety
-/// Called from PG maintenance worker error handler with a valid `MemoryContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_failed(
     kind: *const c_char,
@@ -116,9 +101,6 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
         super::maint::maint_worker_failed_after_abort(kind.cast(), oid, name.cast_mut().cast(), err)
     });
 }
-
-/// # Safety
-/// Called from C `sift_f1_verify_run` as `step_store` callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
     crate::index_access::pg_call(ptr::null_mut(), || {
@@ -138,9 +120,6 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
         })
     });
 }
-
-/// # Safety
-/// Called from C `table_index_build_scan` during `sift_verify(..., heap => true)`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
     _index: *mut c_void,
@@ -180,9 +159,6 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
         })
     });
 }
-
-/// # Safety
-/// Called from C `returning_mut_cb` on a matching `FuncExpr`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_returning_lookup_rs(
     node: *mut c_void,
@@ -223,29 +199,25 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
         ptr::null_mut()
     }
 }
-
-/// # Safety
-/// Called from C `stage_xact` callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_stage_xact(kind: c_int, speculating: *mut c_int) {
-    crate::index_access::pg_call(ptr::null_mut(), || {
-        if kind == 1 {
-            if crate::planner_maintenance::wbuf_stage::staged_any() {
-                pg_try(|| unsafe { PushActiveSnapshot(GetTransactionSnapshot()) })?;
-                let res = crate::planner_maintenance::wbuf_stage::flush_all_stages();
-                pg_try(|| unsafe { PopActiveSnapshot() })?;
-                res?;
+    unsafe {
+        crate::index_access::pg_call(ptr::null_mut(), || {
+            if kind == 1 {
+                if crate::planner_maintenance::wbuf_stage::staged_any() {
+                    pg_try(|| PushActiveSnapshot(GetTransactionSnapshot()))?;
+                    let res = crate::planner_maintenance::wbuf_stage::flush_all_stages();
+                    pg_try(|| PopActiveSnapshot())?;
+                    res?;
+                }
+            } else if kind == 2 {
+                crate::planner_maintenance::wbuf_stage::free_stages();
+                *speculating = 0;
             }
-        } else if kind == 2 {
-            crate::planner_maintenance::wbuf_stage::free_stages();
-            unsafe { *speculating = 0 };
-        }
-        Ok(())
-    });
+            Ok(())
+        });
+    }
 }
-
-/// # Safety
-/// `parse` must be a valid PostgreSQL `Query *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
     parse: *mut sift_abi::PgNode,
@@ -306,9 +278,6 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         Ok(())
     });
 }
-
-/// # Safety
-/// Arguments must be valid PostgreSQL `create_upper_paths_hook` pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
     r: *mut c_void,
@@ -328,8 +297,10 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
         ex: *mut c_void,
     }
     unsafe extern "C" fn arms_cb(p: *mut c_void) {
-        let ctx = unsafe { &*p.cast::<UpperCtx>() };
-        unsafe { run_upper_arms_rs(ctx.r, ctx.st, ctx.in_rel, ctx.out_rel, ctx.ex) };
+        unsafe {
+            let ctx = &*p.cast::<UpperCtx>();
+            run_upper_arms_rs(ctx.r, ctx.st, ctx.in_rel, ctx.out_rel, ctx.ex);
+        }
     }
     crate::index_access::pg_call(ptr::null_mut(), || {
         let done = pg_try(|| unsafe {

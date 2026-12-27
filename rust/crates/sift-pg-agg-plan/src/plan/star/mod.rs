@@ -1,5 +1,3 @@
-//! `agg/plan/star` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod dense;
 #[cfg(feature = "host-pg")]

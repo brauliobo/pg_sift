@@ -2,7 +2,6 @@ use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
 use core::ffi::c_void;
 use sift_host::SiftError;
-
 unsafe extern "C" {
     fn sift_sql_pg_share(index: i64, amount: i64);
     fn sift_sql_pg_refusal(index: i64, limit: i64);
@@ -228,7 +227,6 @@ unsafe extern "C" {
 }
 #[inline]
 pub fn execute(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    // SAFETY: The SQL and streaming callers supply live planner or executor objects.
     unsafe {
         match op {
             1 => c_try(|| sift_sql_pg_share(a.i0, a.i1))?,

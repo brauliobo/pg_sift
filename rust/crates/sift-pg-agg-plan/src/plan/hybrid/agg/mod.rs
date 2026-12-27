@@ -1,24 +1,10 @@
-//! Full Rust execution driver for `Sift Hybrid Aggregate` (serial & parallel),
-//! driven directly against `HybShell` (`agg_plan_leaf_hybrid.c`, op 50) and `RustHybState`.
-
 #[cfg(feature = "host-pg")]
 pub mod dispatch;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_planner::hybrid_scan::{
-    INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS, hybrid_par_chunk_budget, hybrid_par_morsel_blocks,
-    hybrid_par_plan_units,
-};
-
 use crate::guard::opt_slice;
-use crate::hooks::pg_op;
-use crate::hooks::sift_agg_group_mode;
-use crate::plan::par::coord::sift_agg_par_strategy_name;
-use crate::plan::s1::host::{S1Io, s1_ast_6, s1_exec, s1_exec_6, s1_exec_q};
-
+use crate::hooks::{pg_op, sift_agg_group_mode};
+use crate::plan::consts::{
+    PAGES_PER_SUPERBLOCK as SIFT_SB_PAGES, SIFT_RADIX_DSM_POOL_MAX_BYTES, SIFT_TIDB_POINT_MAX,
+};
 use crate::plan::hybrid::bitmask::{
     CHybridParHdr, hybrid_par_hdr_init_core, hybrid_par_hdr_publish_core,
     hybrid_par_hdr_totals_core,
@@ -39,14 +25,17 @@ use crate::plan::hybrid::store::{
     hybrid_bind, hybrid_bind_candidates, hybrid_close, hybrid_explain_strategy, hybrid_finish,
     hybrid_open_visibility, hybrid_runtime_route,
 };
-
-use crate::plan::consts::PAGES_PER_SUPERBLOCK as SIFT_SB_PAGES;
-use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES;
-use crate::plan::consts::SIFT_TIDB_POINT_MAX;
+use crate::plan::par::coord::sift_agg_par_strategy_name;
+use crate::plan::s1::host::{S1Io, s1_ast_6, s1_exec, s1_exec_6, s1_exec_q};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_planner::hybrid_scan::{
+    INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS, hybrid_par_chunk_budget, hybrid_par_morsel_blocks,
+    hybrid_par_plan_units,
+};
 const SIFT_HYB_PAR_MAGIC: u32 = 0x5348_5041;
-
 /* ---- Hybrid Aggregate ---- */
-
 fn agg_fold_begin(
     sh: u64,
     ops: u64,
@@ -64,9 +53,7 @@ fn agg_fold_begin(
     let _ = s1_exec(50, &mut fio)?;
     Ok(fio.out)
 }
-
 fn hyb_run_point_fold(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (has_rank, has_mit, p3) = (
             (*ptr).rank != 0,
@@ -82,9 +69,7 @@ fn hyb_run_point_fold(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> 
         Ok(())
     }
 }
-
 fn fold_rows(sh: u64, ptr: *mut RustHybState, cols_p: u64, ncols: usize) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (_, p) = hyb_shell_ptrs(sh)?;
         let wm_kb = p[19] as i64;
@@ -133,13 +118,11 @@ fn fold_rows(sh: u64, ptr: *mut RustHybState, cols_p: u64, ncols: usize) -> Resu
             )?;
             let dv = s1_exec_6(50, [sh, 13, plan, 0, 0, 0], 29, 0)?[0];
             let _ = s1_exec_6(50, [sh, 10, heap, text_index, dv, 0], 28, 0)?;
-
             (*ptr).recheck_all = recheck_all;
             (*ptr).scan_columns = true;
             (*ptr).or_taken_max = hyb_or_taken_max(wm_kb);
             (*ptr).or_taken.clear();
             (*ptr).vis_open = true;
-
             hyb_start_or_tail(sh, ptr, or_col_empty, true)?;
             hyb_point_fold_loop_impl(sh, ptr, true)?;
             let agg_it = {
@@ -231,9 +214,7 @@ fn fold_rows(sh: u64, ptr: *mut RustHybState, cols_p: u64, ncols: usize) -> Resu
         Ok(())
     }
 }
-
 fn agg_par_publish(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
-    // SAFETY: short-lived check.
     let (hdr, run, stats, gs, gsk) = unsafe {
         let Some(par) = (*ptr).agg_par.as_mut() else {
             return Ok(());
@@ -257,7 +238,6 @@ fn agg_par_publish(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
     };
     let fs = s1_exec_6(50, [sh, 4, 0, 0, 0, 0], 28, 0)?;
     let is_worker = s1_exec_6(50, [sh, 3, 0, 0, 0, 0], 28, 0)?[1] != 0;
-    // SAFETY: `hdr` is a valid aligned `CHybridParHdr *`.
     unsafe {
         hybrid_par_hdr_publish_core(
             hdr,
@@ -272,9 +252,7 @@ fn agg_par_publish(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 fn agg_par_shutdown(sh: u64, ptr: *mut RustHybState, is_rescan: bool) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (has_par, run, agg_hdr, hdr, have_total, dir_dp, dir_buf) = {
             let Some(par) = (*ptr).agg_par.as_ref() else {
@@ -334,7 +312,6 @@ fn agg_par_shutdown(sh: u64, ptr: *mut RustHybState, is_rescan: bool) -> Result<
         Ok(())
     }
 }
-
 fn agg_par_init_or_reinit(
     sh: u64,
     ptr: *mut RustHybState,
@@ -342,7 +319,6 @@ fn agg_par_init_or_reinit(
     chunk: u64,
     reinit: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (heap, text_index, mcx, prev_run, prev_dp, prev_buf) = {
             let par = (*ptr)
@@ -459,5 +435,4 @@ fn agg_par_init_or_reinit(
         Ok(())
     }
 }
-
 pub use crate::plan::hybrid::agg::dispatch::dispatch;

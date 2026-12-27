@@ -1,13 +1,8 @@
-//! Scope route caching, clearing, and static explain reasons for
-//! `agg::plan::scope::route_plan`, plus the C-ABI export `sift_agg_scope_route_free`.
-
+use crate::plan::bridge::support::host_free_ptr;
 use core::cell::RefCell;
 use core::ffi::c_char;
 use core::ptr;
 pub use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
-
-use crate::plan::bridge::support::host_free_ptr;
-
 struct SharedRouteEntry {
     cx: usize,
     index: u32,
@@ -18,26 +13,19 @@ struct SharedRouteEntry {
     keys: Vec<i64>,
     router: usize,
 }
-
 thread_local! {
     static SHARED_ROUTES: RefCell<Vec<SharedRouteEntry>> = const { RefCell::new(Vec::new()) };
 }
-
-/// Frees a linked list of `SiftAggScopeRoute` (`sift_agg_scope_route_free`).
-///
-/// # Safety
-/// `r` must be null or a valid host-allocated `SiftAggScopeRoute` list.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_free(mut r: *mut CSiftAggScopeRoute) {
-    while !r.is_null() {
-        // SAFETY: `r` is a valid `SiftAggScopeRoute*`.
-        let next = unsafe { (*r).next };
-        // SAFETY: `r` was allocated via `palloc` / `sift_host_alloc`.
-        unsafe { host_free_ptr(r) };
-        r = next;
+    unsafe {
+        while !r.is_null() {
+            let next = (*r).next;
+            host_free_ptr(r);
+            r = next;
+        }
     }
 }
-
 pub fn scope_route_cache_get(
     cx: usize,
     index: u32,
@@ -63,7 +51,6 @@ pub fn scope_route_cache_get(
         None
     })
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn scope_route_cache_put(
     cx: usize,
@@ -91,24 +78,14 @@ pub fn scope_route_cache_put(
         !had_cx
     })
 }
-
 pub fn scope_route_cache_clear_cx(cx: usize) {
     SHARED_ROUTES.with(|routes| {
         routes.borrow_mut().retain(|e| e.cx != cx);
     });
 }
-
-/// Clears runtime star-bound router pointers on a `SiftAggScopeRoute` chain.
-///
-/// # Safety
-/// `head` must be null or a valid writable `CSiftAggScopeRoute` list.
 pub unsafe fn scope_route_clear_star_list(head: *mut CSiftAggScopeRoute) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        if head.is_null() {
-            return false;
-        }
-        if !(*head).keys.is_null() {
+        if head.is_null() || !(*head).keys.is_null() {
             return false;
         }
         let mut cur = head;
@@ -123,7 +100,6 @@ pub unsafe fn scope_route_clear_star_list(head: *mut CSiftAggScopeRoute) -> bool
         true
     }
 }
-
 pub fn scope_route_placed_msg(is_array_sublink: bool) -> *const c_char {
     if is_array_sublink {
         c"ARRAY(SELECT ..) over the scope relation is an InitPlan the planner runs before the scan, so this plan joins as written; the statement is also planned with IN (SELECT ..) in its place where the sub-select has no ORDER BY, LIMIT, DISTINCT or aggregate, and the cheaper plan runs (sift.explain_why of the IN form says why it is not read from the units)".as_ptr()
@@ -131,7 +107,6 @@ pub fn scope_route_placed_msg(is_array_sublink: bool) -> *const c_char {
         c"a sub-select over the scope relation is a plan of its own (NOT IN, OR, a scalar sub-select, a MATERIALIZED CTE, the select list): only a join, IN or EXISTS that PostgreSQL pulls up into the join is read from the units".as_ptr()
     }
 }
-
 pub fn scope_route_unread_msg(
     agg_scope: bool,
     enable_agg: bool,

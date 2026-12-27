@@ -1,13 +1,9 @@
-//! Rust DDL name-tracking orchestration (replaces `follow_ddl`, `follow_column`,
-//! `follow_attribute`, `follow_references`, `follow_table_options`, `follow_catalogs_column`,
-//! `change_of`, and `sift_col_names_before` in `src/host_pg/col_names.c`).
-
-use crate::leaves::access;
-use crate::leaves::pg_leaf;
+#[allow(unused_imports)]
+use crate::abi::consts::LOCK_ACCESS_SHARE;
+#[allow(unused_imports)]
+use crate::abi::consts::LOCK_NO;
+use crate::leaves::{access, pg_leaf};
 use crate::names;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
 use crate::{
     host::sys::sift_names_renamed_option, host::sys::sift_names_renamed_options,
     host::types::SiftNameChange, host::types::SiftNameKind,
@@ -16,16 +12,12 @@ use crate::{
     host::sys::sift_rs_names_before_clear, host::sys::sift_rs_names_before_get,
     host::sys::sift_rs_names_before_set,
 };
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-#[allow(unused_imports)]
-use crate::abi::consts::LOCK_ACCESS_SHARE;
-#[allow(unused_imports)]
-use crate::abi::consts::LOCK_NO;
 const LOCK_SHARE_UPDATE_EXCLUSIVE: i64 = 4;
 const LOCK_ACCESS_EXCLUSIVE: i64 = 8;
-
 const SQL_REFERRING_INDEXES: &CStr = c"SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_am a ON a.oid = c.relam AND a.amname IN ('sift_col', 'sift_scope', 'sift_preagg', 'sift_proj') WHERE c.relkind IN ('i', 'I') AND EXISTS (SELECT 1 FROM unnest(c.reloptions) o WHERE o ~ '^(connect|scope|pairs|list_lookup)=') ORDER BY c.oid";
 const SQL_DDL_COMMANDS: &CStr = c"SELECT objid FROM pg_catalog.pg_event_trigger_ddl_commands() WHERE classid = 'pg_catalog.pg_class'::pg_catalog.regclass";
 const SQL_TABLE_OPT_UPDATE: &CStr =
@@ -38,9 +30,7 @@ const SQL_COL_TABLE_PATHS: &CStr = c"UPDATE sift.table_paths SET spec = sift._na
 const SQL_COL_TABLE_OPTS: &CStr = c"UPDATE sift.table_option_values SET value = sift._names_option(name, value, $2, $3) WHERE rel::pg_catalog.oid = $1 AND sift._names_option(name, value, $2, $3) IS DISTINCT FROM value";
 const SQL_COL_TTL: &CStr =
     c"UPDATE sift.ttl_policies SET col = $3 WHERE relid::pg_catalog.oid = $1 AND col = $2";
-
 fn spi_oids(sql: &CStr, err_msg: &CStr) -> Result<Vec<u32>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (c_p2, c_i0) = pg_leaf!(
             [c_p2, c_i0],
@@ -53,7 +43,6 @@ fn spi_oids(sql: &CStr, err_msg: &CStr) -> Result<Vec<u32>, SiftError> {
         Ok(sl.to_vec())
     }
 }
-
 fn catalog_exists(name: &CStr) -> Result<bool, SiftError> {
     unsafe {
         pg_leaf!(
@@ -63,7 +52,6 @@ fn catalog_exists(name: &CStr) -> Result<bool, SiftError> {
         )
     }
 }
-
 fn update_oid_text_text(
     sql: &CStr,
     relid: u32,
@@ -80,7 +68,6 @@ fn update_oid_text_text(
         )
     }
 }
-
 fn update_text_oid_text(
     sql: &CStr,
     a: *const c_char,
@@ -97,7 +84,6 @@ fn update_text_oid_text(
         )
     }
 }
-
 fn update_text_text(sql: &CStr, a: *const c_char, b: *const c_char) -> Result<(), SiftError> {
     unsafe {
         pg_leaf!(
@@ -108,7 +94,6 @@ fn update_text_text(sql: &CStr, a: *const c_char, b: *const c_char) -> Result<()
         )
     }
 }
-
 fn open_rel(is_index: bool, oid: u32, lock: i64) -> Result<*mut c_void, SiftError> {
     let mut rel = ptr::null_mut();
     crate::guard::call_host(|eb| unsafe {
@@ -133,11 +118,9 @@ fn close_rel(is_index: bool, rel: *mut sift_abi::HostRel, lock: i64) -> Result<(
 fn cci() -> Result<(), SiftError> {
     unsafe { pg_leaf!(crate::ks::sift_ks_advance_command) }
 }
-
 fn set_options(index: *mut sift_abi::HostRel, renamed: *mut c_void) -> Result<(), SiftError> {
     unsafe { pg_leaf!(access::sift_cm_names_set_options, index.cast(), renamed) }
 }
-
 fn capture_derived(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -152,7 +135,6 @@ fn capture_derived(
     }?;
     Ok(c_b0.then_some((c_u0 as u32, c_u1 as u32)))
 }
-
 fn rekey_derived(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -169,15 +151,12 @@ fn rekey_derived(
         )
     }
 }
-
 fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let index = open_rel(true, indexoid, LOCK_ACCESS_EXCLUSIVE)?;
         let built = crate::pg_prim::sift_cpg_rel_kind(index.cast()) as u8 == b'i';
         let renamed = sift_names_renamed_options(index.cast(), ch);
         close_rel(true, index.cast(), LOCK_NO)?;
-
         pg_leaf!(
             access::sift_cm_names_rename_attribute,
             u64::from(indexoid),
@@ -199,13 +178,10 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), 
         close_rel(true, index2.cast(), LOCK_NO)
     }
 }
-
 fn derived_am(oid: u32) -> Result<(u64, bool), SiftError> {
     unsafe { pg_leaf!([am, derived], access::sift_cm_derived_am, u64::from(oid)) }
 }
-
 fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let heap = open_rel(false, heapoid, LOCK_NO)?;
         let (oids, count) = pg_leaf!([oids, count], access::sift_cm_index_oids, heap)?;
@@ -256,47 +232,43 @@ fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), Si
         close_rel(false, heap.cast(), LOCK_NO)
     }
 }
-
 fn follow_references(ch: &SiftNameChange) -> Result<(), SiftError> {
-    let oids = spi_oids(SQL_REFERRING_INDEXES, c"sift: referring indexes failed")?;
-    for indexoid in oids {
-        let index = open_rel(true, indexoid, LOCK_ACCESS_SHARE)?;
-        // SAFETY: `index` is open and `ch` is valid.
-        let named = !unsafe { sift_names_renamed_options(index.cast(), ch) }.is_null();
-        close_rel(true, index.cast(), LOCK_ACCESS_SHARE)?;
-        if !named {
-            continue;
+    unsafe {
+        let oids = spi_oids(SQL_REFERRING_INDEXES, c"sift: referring indexes failed")?;
+        for indexoid in oids {
+            let index = open_rel(true, indexoid, LOCK_ACCESS_SHARE)?;
+            let named = !sift_names_renamed_options(index.cast(), ch).is_null();
+            close_rel(true, index.cast(), LOCK_ACCESS_SHARE)?;
+            if !named {
+                continue;
+            }
+            let mut index = open_rel(true, indexoid, LOCK_SHARE_UPDATE_EXCLUSIVE)?;
+            let renamed = sift_names_renamed_options(index.cast(), ch);
+            if !renamed.is_null() {
+                let (_, is_derived) = derived_am(indexoid)?;
+                let (mut heap, mut identity) = (ptr::null_mut(), None);
+                if is_derived {
+                    let info = crate::am::relation_access::cm_rel_info(index.cast());
+                    heap = open_rel(false, info.heap_oid, LOCK_ACCESS_SHARE)?;
+                    identity = capture_derived(heap.cast(), index.cast())?;
+                }
+                set_options(index.cast(), renamed)?;
+                if let Some((bhash, shash)) = identity {
+                    cci()?;
+                    close_rel(true, index.cast(), LOCK_NO)?;
+                    index = open_rel(true, indexoid, LOCK_NO)?;
+                    rekey_derived(heap.cast(), index.cast(), bhash, shash)?;
+                }
+                if !heap.is_null() {
+                    close_rel(false, heap.cast(), LOCK_ACCESS_SHARE)?;
+                }
+            }
+            close_rel(true, index.cast(), LOCK_NO)?;
         }
-        let mut index = open_rel(true, indexoid, LOCK_SHARE_UPDATE_EXCLUSIVE)?;
-        // SAFETY: `index` is open and `ch` is valid.
-        let renamed = unsafe { sift_names_renamed_options(index.cast(), ch) };
-        if !renamed.is_null() {
-            let (_, is_derived) = derived_am(indexoid)?;
-            let mut heap = ptr::null_mut();
-            let mut identity = None;
-            if is_derived {
-                let info = unsafe { crate::am::relation_access::cm_rel_info(index.cast()) };
-                heap = open_rel(false, info.heap_oid, LOCK_ACCESS_SHARE)?;
-                identity = capture_derived(heap.cast(), index.cast())?;
-            }
-            set_options(index.cast(), renamed)?;
-            if let Some((bhash, shash)) = identity {
-                cci()?;
-                close_rel(true, index.cast(), LOCK_NO)?;
-                index = open_rel(true, indexoid, LOCK_NO)?;
-                rekey_derived(heap.cast(), index.cast(), bhash, shash)?;
-            }
-            if !heap.is_null() {
-                close_rel(false, heap.cast(), LOCK_ACCESS_SHARE)?;
-            }
-        }
-        close_rel(true, index.cast(), LOCK_NO)?;
+        Ok(())
     }
-    Ok(())
 }
-
 fn follow_table_options(ch: &SiftNameChange) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !catalog_exists(c"table_option_values")? {
             return Ok(());
@@ -320,7 +292,6 @@ fn follow_table_options(ch: &SiftNameChange) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 fn follow_catalogs_column(heapoid: u32, ch: &SiftNameChange) -> Result<(), SiftError> {
     let tables: [(&CStr, &CStr); 5] = [
         (c"scope_follows", SQL_COL_SCOPE_FOLLOWS),
@@ -336,9 +307,7 @@ fn follow_catalogs_column(heapoid: u32, ch: &SiftNameChange) -> Result<(), SiftE
     }
     Ok(())
 }
-
 fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (st_i0, st_p1, st_p2, st_p3, st_u1) = pg_leaf!(
             [st_i0, st_p1, st_p2, st_p3, st_u1],
@@ -369,8 +338,7 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
                 ch.to = st_p3.cast();
             }
             5 => {
-                let mut bschema = ptr::null_mut();
-                let mut bname = ptr::null_mut();
+                let (mut bschema, mut bname) = (ptr::null_mut(), ptr::null_mut());
                 if !sift_rs_names_before_get(relid, &mut bschema, &mut bname) {
                     return Err(SiftError::Invariant {
                         msg: format!(
@@ -389,52 +357,37 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
         Ok(Some(ch))
     }
 }
-
-/// Rust entrypoint for `sift_col_names_before` event trigger.
-///
-/// # Safety
-/// `fcinfo` and `eb` must be valid.
 pub unsafe fn sift_rs_col_names_before(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c_p1 = ptr::null_mut();
-    let mut c_p2 = ptr::null_mut();
-    let mut c_u0: u64 = 0;
     unsafe {
-        pg_leaf!(
+        let (mut c_p1, mut c_p2) = (ptr::null_mut(), ptr::null_mut());
+        let mut c_u0 = 0u64;
+        (pg_leaf!(
             access::sift_cm_names_before_ddl,
             fcinfo.cast(),
             &mut c_u0,
             &mut c_p1,
             &mut c_p2
-        )
-    }?;
-    sift_rs_names_before_clear();
-    let relid = c_u0 as u32;
-    if relid != 0 {
-        // SAFETY: `c_p1` and `c_p2` are valid NUL-terminated strings from op 5.
-        unsafe { sift_rs_names_before_set(relid, c_p1.cast(), c_p2.cast()) };
+        ))?;
+        sift_rs_names_before_clear();
+        let relid = c_u0 as u32;
+        if relid != 0 {
+            sift_rs_names_before_set(relid, c_p1.cast(), c_p2.cast());
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Rust entrypoint for `follow_ddl` inside `sift_col_names_follow`.
-///
-/// # Safety
-/// `stmt` and `eb` must be valid.
 pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
     stmt: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
-            let mut st_i0: i64 = 0;
-            let mut st_p1 = ptr::null_mut();
-            let mut st_p2 = ptr::null_mut();
-            let mut st_p3 = ptr::null_mut();
-            let mut st_u1: u64 = 0;
-
+            let mut st_i0 = 0i64;
+            let (mut st_p1, mut st_p2, mut st_p3) =
+                (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            let mut st_u1 = 0u64;
             pg_leaf!(
                 access::sift_cm_names_change_info,
                 stmt,
@@ -470,9 +423,7 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
                     return Ok(());
                 };
                 if ch.kind == SiftNameKind::Column {
-                    let mut inh_i1: i64 = 0;
-                    let mut inh_p0 = ptr::null_mut();
-
+                    let (mut inh_i1, mut inh_p0) = (0i64, ptr::null_mut());
                     pg_leaf!(
                         access::sift_cm_names_inheritors,
                         u64::from(relid),
@@ -495,9 +446,7 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
                     if ch.kind == SiftNameKind::Table {
                         crate::host::f1::sift_rs_ks_follow_names(ch.relid)?;
                         if catalog_exists(c"projections")? {
-                            let mut q_p4 = ptr::null_mut();
-                            let mut q_p5 = ptr::null_mut();
-
+                            let (mut q_p4, mut q_p5) = (ptr::null_mut(), ptr::null_mut());
                             pg_leaf!(
                                 access::sift_cm_names_qualified_names,
                                 ch.from_schema.cast_mut().cast(),

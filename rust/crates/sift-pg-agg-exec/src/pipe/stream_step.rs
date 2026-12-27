@@ -1,26 +1,14 @@
-//! Live C-ABI replacement for `src/agg/stream_exec.c` (328 LOC).
-//!
-//! Sorted streaming `GROUP BY` and Top-N merge executor over pre-ordered part
-//! cursors. All C callbacks (`next`, `emit_group`, `emit_row`) invoke through
-//! `SIFT_HOST_TRY`-protected trampolines in `aex_shells.c` so zero
-//! `siglongjmp` unwinds ever cross a Rust stack frame.
-
-use core::cmp::Ordering;
-use core::ffi::c_void;
-use core::mem::{align_of, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::abi::vec::{SVEC_F64, SVEC_I32};
 use crate::c::sift_host_free;
 use crate::common::{alloc_pg_bytes, f8_takes, realloc_pg_bytes};
 use crate::shared::exec_abi_vec::CSiftVec;
-
+use core::cmp::Ordering;
+use core::ffi::c_void;
+use core::mem::{align_of, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_STREAM_NO_LIMIT: u64 = u64::MAX;
-
 pub use sift_abi::ffi::CSiftI128;
-
 /// C-ABI mirror of `SiftStreamBatch` (size 48).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -32,7 +20,6 @@ pub struct CSiftStreamBatch {
     pub filter: *const *const u64,
     pub mask: *const u64,
 }
-
 /// C-ABI mirror of `SiftStreamVal` (size 80, align 16).
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug)]
@@ -47,7 +34,6 @@ pub struct CSiftStreamVal {
     pub fmin: f64,
     pub fmax: f64,
 }
-
 /// C-ABI mirror of `SiftStreamGroup` (size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -57,7 +43,6 @@ pub struct CSiftStreamGroup {
     pub rows: u64,
     pub v: *mut CSiftStreamVal,
 }
-
 /// C-ABI mirror of `SiftStreamRow` (size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -67,7 +52,6 @@ pub struct CSiftStreamRow {
     pub val: i64,
     pub val_null: bool,
 }
-
 /// C-ABI mirror of `SiftPartCursor` (size 72).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,7 +62,6 @@ pub struct CSiftPartCursor {
     pub pos: u16,
     pub live: bool,
 }
-
 /// C-ABI mirror of `SiftStreamExec` (size 216).
 #[repr(C)]
 #[derive(Debug)]
@@ -100,59 +83,48 @@ pub struct CSiftStreamExec {
     pub emit_row: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow)>,
     pub arg: *mut c_void,
 }
-
 use crate::leaf::{
     sift_r3_stream_call_emit_group, sift_r3_stream_call_emit_row, sift_r3_stream_call_next,
 };
-
 #[inline]
 fn vec_i64(v: &CSiftVec, r: usize) -> i64 {
-    if v.r#type == SVEC_I32 {
-        // SAFETY: `v.data` holds `i32` elements covering `r`.
-        i64::from(unsafe { *v.data.cast::<i32>().add(r) })
-    } else {
-        // SAFETY: `v.data` holds `i64` elements covering `r`.
-        unsafe { *v.data.cast::<i64>().add(r) }
+    unsafe {
+        if v.r#type == SVEC_I32 {
+            i64::from(*v.data.cast::<i32>().add(r))
+        } else {
+            *v.data.cast::<i64>().add(r)
+        }
     }
 }
-
 #[inline]
 fn vec_null(v: &CSiftVec, r: usize) -> bool {
     if v.all_valid {
         false
     } else {
-        // SAFETY: `v.valid` covers word `r >> 6`.
         ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) == 0
     }
 }
-
 #[inline]
 fn vec_nan(v: &CSiftVec, r: usize) -> bool {
     if v.nan.is_null() {
         false
     } else {
-        // SAFETY: `v.nan` covers word `r >> 6`.
         ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
 }
-
 #[inline]
 fn row_active(b: &CSiftStreamBatch, r: usize) -> bool {
     if b.mask.is_null() {
         true
     } else {
-        // SAFETY: `b.mask` covers word `r >> 6`.
         ((unsafe { *b.mask.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
 }
-
 fn batch_row(b: &CSiftStreamBatch, nkeys: usize, r: usize, out: &mut CSiftStreamRow) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for i in 0..nkeys {
             let kv = &**b.keys.add(i);
             let isnull = vec_null(kv, r);
-
             *out.key_nulls.add(i) = isnull;
             *out.key.add(i) = if isnull { 0 } else { vec_i64(kv, r) };
         }
@@ -173,12 +145,10 @@ fn batch_row(b: &CSiftStreamBatch, nkeys: usize, r: usize, out: &mut CSiftStream
         out.val = if vn { 0 } else { vec_i64(v0, r) };
     }
 }
-
 fn row_cmp(se: &CSiftStreamExec, a: &CSiftStreamRow, b: &CSiftStreamRow) -> Ordering {
     let nkeys = se.nkeys as usize;
     let mut ord = Ordering::Equal;
     for i in 0..nkeys {
-        // SAFETY: `a` and `b` key arrays hold `nkeys` elements.
         let (an, bn, ak, bk) = unsafe {
             (
                 *a.key_nulls.add(i),
@@ -202,7 +172,6 @@ fn row_cmp(se: &CSiftStreamExec, a: &CSiftStreamRow, b: &CSiftStreamRow) -> Orde
     }
     if se.descending { ord.reverse() } else { ord }
 }
-
 #[inline]
 fn finish_one(se: &mut CSiftStreamExec) {
     se.emitted = se.emitted.wrapping_add(1);
@@ -212,7 +181,6 @@ fn finish_one(se: &mut CSiftStreamExec) {
         se.done = true;
     }
 }
-
 unsafe fn group_close(se: &mut CSiftStreamExec, err: *mut SiftErrBuf) -> SiftStatus {
     if !se.has_cur_group {
         return SiftStatus::Ok;
@@ -221,7 +189,6 @@ unsafe fn group_close(se: &mut CSiftStreamExec, err: *mut SiftErrBuf) -> SiftSta
     if se.emitted >= se.offset_count
         && let Some(emit_fn) = se.emit_group
     {
-        // SAFETY: `sift_r3_stream_call_emit_group` wraps callback in `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
             sift_r3_stream_call_emit_group(emit_fn, se.arg, &se.cur_group, err)
         });
@@ -229,11 +196,9 @@ unsafe fn group_close(se: &mut CSiftStreamExec, err: *mut SiftErrBuf) -> SiftSta
     finish_one(se);
     SiftStatus::Ok
 }
-
 fn group_is(se: &CSiftStreamExec, r: &CSiftStreamRow) -> bool {
     let nkeys = se.nkeys as usize;
     for i in 0..nkeys {
-        // SAFETY: `cur_group` and `r` key arrays hold `nkeys` elements.
         unsafe {
             if *se.cur_group.key.add(i) != *r.key.add(i)
                 || *se.cur_group.key_nulls.add(i) != *r.key_nulls.add(i)
@@ -244,12 +209,9 @@ fn group_is(se: &CSiftStreamExec, r: &CSiftStreamRow) -> bool {
     }
     true
 }
-
 fn group_open(se: &mut CSiftStreamExec, r: &CSiftStreamRow) {
-    let nkeys = se.nkeys as usize;
-    let nvals = se.nvals as usize;
+    let (nkeys, nvals) = (se.nkeys as usize, se.nvals as usize);
     se.cur_group.rows = 0;
-    // SAFETY: `cur_group` buffers were allocated for `nvals` / `nkeys`.
     unsafe {
         ptr::write_bytes(se.cur_group.v, 0, nvals);
         ptr::copy_nonoverlapping(r.key, se.cur_group.key, nkeys);
@@ -257,7 +219,6 @@ fn group_open(se: &mut CSiftStreamExec, r: &CSiftStreamRow) {
     }
     se.has_cur_group = true;
 }
-
 #[inline]
 fn fold_f64(v: &mut CSiftStreamVal, x: f64) {
     if v.n == 0 {
@@ -277,7 +238,6 @@ fn fold_f64(v: &mut CSiftStreamVal, x: f64) {
     }
     v.n += 1;
 }
-
 #[inline]
 fn fold_i64(v: &mut CSiftStreamVal, x: i64) {
     if v.n == v.n_nan {
@@ -297,11 +257,9 @@ fn fold_i64(v: &mut CSiftStreamVal, x: i64) {
     v.sum.lo = next as u64;
     v.sum.hi = (next >> 64) as i64;
 }
-
 fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) {
     let nvals = b.nvals as usize;
     for s in 0..nvals {
-        // SAFETY: `b.filter`, `b.val`, and `g.v` each hold `nvals` slots.
         unsafe {
             let fmask = *b.filter.add(s);
             if !fmask.is_null() && ((*fmask.add(r >> 6) >> (r & 63)) & 1) == 0 {
@@ -327,7 +285,6 @@ fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) {
         }
     }
 }
-
 unsafe fn feed(
     se: &mut CSiftStreamExec,
     b: &CSiftStreamBatch,
@@ -335,7 +292,6 @@ unsafe fn feed(
     r: &CSiftStreamRow,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if se.rows_mode {
             if se.emitted >= se.offset_count
@@ -360,7 +316,6 @@ unsafe fn feed(
         SiftStatus::Ok
     }
 }
-
 unsafe fn cursor_head(
     se_nkeys: usize,
     c: &mut CSiftPartCursor,
@@ -381,7 +336,6 @@ unsafe fn cursor_head(
         c.batch.n = 0;
         if let Some(next_fn) = c.next {
             let mut got = false;
-            // SAFETY: trampoline wraps `next_fn` in `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
                 sift_r3_stream_call_next(next_fn, c.src, &mut c.batch, &mut got, err)
             });
@@ -393,7 +347,6 @@ unsafe fn cursor_head(
     *found_out = false;
     SiftStatus::Ok
 }
-
 unsafe fn cursor_consume(
     se: &mut CSiftStreamExec,
     c_idx: usize,
@@ -401,7 +354,6 @@ unsafe fn cursor_consume(
     row: &mut CSiftStreamRow,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nkeys = se.nkeys as usize;
         loop {
@@ -430,11 +382,6 @@ unsafe fn cursor_consume(
         }
     }
 }
-
-/// Rust entrypoint for `sift_stream_init`.
-///
-/// # Safety
-/// `se` must be writable and `err` valid or null.
 pub unsafe fn sift_rs_stream_init(
     se: *mut CSiftStreamExec,
     nkeys: i32,
@@ -448,7 +395,6 @@ pub unsafe fn sift_rs_stream_init(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: zero-initialize `se` and allocate scratch arrays in current PG context.
     unsafe {
         ptr::write_bytes(se, 0, 1);
         let s = &mut *se;
@@ -456,7 +402,6 @@ pub unsafe fn sift_rs_stream_init(
         s.nvals = nvals;
         let nk = nkeys.max(0) as usize;
         let nv = nvals.max(0) as usize;
-
         let alloc_arr =
             |count: usize, elem_size: usize, align: usize| -> Result<*mut c_void, SiftStatus> {
                 let p = alloc_pg_bytes(ptr::null_mut(), count * elem_size, align, false, err);
@@ -482,13 +427,11 @@ pub unsafe fn sift_rs_stream_init(
             return SiftStatus::ErrOom;
         };
         s.cur_group.v = p.cast();
-
         for i in 0..3 {
             let Ok(pk) = alloc_arr(nk, size_of::<i64>(), align_of::<i64>()) else {
                 return SiftStatus::ErrOom;
             };
             s.scratch[i].key = pk.cast();
-
             let pn = alloc_pg_bytes(ptr::null_mut(), nk * size_of::<bool>(), 1, false, err);
             if pn.is_null() {
                 return SiftStatus::ErrOom;
@@ -506,18 +449,12 @@ pub unsafe fn sift_rs_stream_init(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_stream_add_source`.
-///
-/// # Safety
-/// `se` must be valid and `err` valid or null.
 pub unsafe fn sift_rs_stream_add_source(
     se: *mut CSiftStreamExec,
     next: Option<unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool>,
     src: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `se` is a valid initialized `CSiftStreamExec`.
     unsafe {
         let s = &mut *se;
         let new_len = (s.n_parts as usize) + 1;
@@ -546,14 +483,8 @@ pub unsafe fn sift_rs_stream_add_source(
     }
     SiftStatus::Ok
 }
-
-/// Frees all allocations owned by `SiftStreamExec`.
-///
-/// # Safety
-/// `se` must point to a valid initialized `CSiftStreamExec`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
-    // SAFETY: frees PG allocations owned by `se`.
     unsafe {
         let s = &mut *se;
         if !s.cursors.is_null() {
@@ -570,17 +501,11 @@ pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
         s.n_parts = 0;
     }
 }
-
-/// Rust entrypoint for `sift_stream_step`.
-///
-/// # Safety
-/// `se`, `more_out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_stream_step(
     se: *mut CSiftStreamExec,
     more_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *se;
         if s.done {
@@ -591,10 +516,7 @@ pub unsafe fn sift_rs_stream_step(
         let mut best = s.scratch[1];
         let mut second = s.scratch[2];
         let mut first_idx: Option<usize> = None;
-        let mut have_second = false;
-        let nkeys = s.nkeys as usize;
-        let nparts = s.n_parts as usize;
-
+        let (mut have_second, nkeys, nparts) = (false, s.nkeys as usize, s.n_parts as usize);
         for i in 0..nparts {
             let mut found = false;
             crate::try_status!(cursor_head(

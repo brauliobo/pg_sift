@@ -1,5 +1,3 @@
-//! Columnar testing harnesses (compiled only under `host-pg` + `testing`).
-
 pub mod granule;
 pub mod gucs;
 pub mod misc;

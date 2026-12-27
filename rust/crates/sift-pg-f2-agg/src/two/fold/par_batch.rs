@@ -1,16 +1,5 @@
-//! Two-level preagg batch init, flush, scratch reuse, and granule enqueue.
-
 use super::par::*;
-
-use core::ffi::{c_int, c_void};
-use core::mem::{align_of, size_of};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gran_bytes};
-use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
-
+use super::try_gran::{two_preagg_emit_reduced, two_preagg_fold_dist};
 use crate::common::{err_failed, err_status, sift_host_pg_mcxt_delete};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::source::totals::CAggAcc;
@@ -32,14 +21,17 @@ use crate::two::shared::cache::{
     two_shared_comp_unref, two_shared_dim_ref, two_shared_dim_unref, two_shared_dist_ref,
     two_shared_dist_unref, two_shared_sel_ref, two_shared_sel_unref,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::{align_of, size_of};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gran_bytes};
+use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-
-use super::try_gran::{two_preagg_emit_reduced, two_preagg_fold_dist};
-
 fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
-    // SAFETY: `ctx.outer_spec` and `ctx.keyvec` are valid.
     unsafe {
         let spec = &*ctx.outer_spec;
         if ctx.range_dim >= 0
@@ -71,10 +63,7 @@ fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
             return false;
         }
         for j in 0..(spec.naggs.max(0) as usize) {
-            let mut is_gen = false;
-            let mut ext = false;
-            let mut ovf = false;
-            let mut op = 0u8;
+            let (mut is_gen, mut ext, mut ovf, mut op) = (false, false, false, 0u8);
             let mut nan = 0u8;
             sift_f2pg_two_agg_par_meta(
                 &*spec.agg.add(j),
@@ -91,17 +80,11 @@ fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
         true
     }
 }
-
-/// Initializes the per-context granule batch and parallel worker metadata (`two_preagg_batch_init`).
-///
-/// # Safety
-/// `ctx` must be a valid `TwoPreaggCtx *` with `ctx.gcx`, `ctx.outer_spec`, and `ctx.keyvec` set.
 pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
     let _: Result<(), sift_host::SiftError> = (|| {
         if ctx.is_null() {
             return Ok(());
         }
-        // SAFETY: `ctx` checked non-null.
         unsafe {
             let cr = &mut *ctx;
             let exact_float = sift_f2pg_two_exact_float();
@@ -110,9 +93,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             let mut agg_op = [0u8; TWO_MAX_AGGS];
             let mut agg_nan = [0u8; TWO_MAX_AGGS];
             for j in 0..naggs {
-                let mut is_gen = false;
-                let mut ext = false;
-                let mut ovf = false;
+                let (mut is_gen, mut ext, mut ovf) = (false, false, false);
                 sift_f2pg_two_agg_par_meta(
                     &*(*cr.outer_spec).agg.add(j),
                     &mut is_gen,
@@ -169,13 +150,10 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
         Ok(())
     })();
 }
-
 #[inline]
 pub(crate) fn two_preagg_batch_is_sync(ctx: &CTwoPreaggCtx) -> bool {
     ctx.batch.is_null() || unsafe { (*ctx.batch.cast::<TwoPreaggBatchBox>()).threads < 2 }
 }
-
-/// Preserves `w26-opt-preagg-soa-and-rollup` pass/sel scratch buffer reuse across granules.
 pub(crate) unsafe fn two_preagg_batch_sel_scratch(
     ctx: &mut CTwoPreaggCtx,
     ncells: u32,
@@ -183,7 +161,6 @@ pub(crate) unsafe fn two_preagg_batch_sel_scratch(
     sel_out: &mut *mut u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `ctx.batch` is a valid `TwoPreaggBatchBox`.
     unsafe {
         let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
         if ncells > batch.pass_cap {
@@ -211,12 +188,10 @@ pub(crate) unsafe fn two_preagg_batch_sel_scratch(
         *sel_out = batch.sel_buf;
     }
 }
-
 unsafe fn release_gran(f_ptr: *mut TwoFoldGran, err: *mut SiftErrBuf) {
     if f_ptr.is_null() {
         return;
     }
-    // SAFETY: `f_ptr` was created via `Box::into_raw` in `two_preagg_batch_add`.
     unsafe {
         let f = Box::from_raw(f_ptr);
         preagg_span_unref(f.gran.span);
@@ -237,9 +212,7 @@ unsafe fn release_gran(f_ptr: *mut TwoFoldGran, err: *mut SiftErrBuf) {
         }
     }
 }
-
 unsafe fn merge_gran(ctx: &mut CTwoPreaggCtx, f_ptr: *mut TwoFoldGran, err: *mut SiftErrBuf) {
-    // SAFETY: `f_ptr` is valid.
     unsafe {
         let old = sift_f2pg_two_mcxt_switch((*f_ptr).cx);
         sift_f2pg_two_err_op(0, ptr::null(), err);
@@ -250,14 +223,12 @@ unsafe fn merge_gran(ctx: &mut CTwoPreaggCtx, f_ptr: *mut TwoFoldGran, err: *mut
         release_gran(f_ptr, err);
     }
 }
-
 unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
     let nw = batch.threads.min(batch.n as i32);
     batch.next.store(0, Ordering::Release);
     for i in 0..(batch.n as usize) {
         batch.ready[i].store(0, Ordering::Release);
     }
-    // SAFETY: `batch.ctx` and queued granules are valid; `batch_worker` is PG-free.
     unsafe {
         if batch.can_reduce && batch.n > 1 {
             let nwu = nw.max(0) as usize;
@@ -352,12 +323,10 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
         }
     }
 }
-
 pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx, err: *mut SiftErrBuf) {
     if ctx.batch.is_null() {
         return;
     }
-    // SAFETY: `ctx.batch` is a live `TwoPreaggBatchBox`.
     unsafe {
         let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
         if batch.n == 0 {
@@ -369,13 +338,9 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx, err: *mu
             }
             return;
         }
-        let bind = ctx.pb;
-        let comp = ctx.comp_ix;
-        let use_month_cells = ctx.use_month_cells;
-        let has_const_month = ctx.has_const_month;
-        let const_month = ctx.const_month;
+        let (bind, comp, use_month_cells) = (ctx.pb, ctx.comp_ix, ctx.use_month_cells);
+        let (has_const_month, const_month) = (ctx.has_const_month, ctx.const_month);
         run_batch(batch, err);
-        // Equivalent to PG_FINALLY: always drain worker pool and release any remaining granules.
         if (crate::host().sift_par_pool_busy)() {
             batch_stop(core::ptr::from_mut(batch).cast::<c_void>());
             (crate::host().sift_par_pool_drain)();
@@ -397,29 +362,24 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx, err: *mu
         batch.bytes = 0;
     }
 }
-
-/// Flushes queued granules in `TwoPreaggBatch` (`two_preagg_batch_flush`).
-///
-/// # Safety
-/// `arg` (`TwoPreaggCtx *`) and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = {
-        let _f = || {
-            if !arg.is_null() {
-                // SAFETY: `arg` is `TwoPreaggCtx *`.
-                unsafe { two_preagg_batch_flush_rs(&mut *arg.cast::<CTwoPreaggCtx>(), err) };
-            }
-            Ok(())
+    unsafe {
+        let _ = {
+            let _f = || {
+                if !arg.is_null() {
+                    two_preagg_batch_flush_rs(&mut *arg.cast::<CTwoPreaggCtx>(), err);
+                }
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    err_status(err)
+        err_status(err)
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_batch_add(
     ctx: &mut CTwoPreaggCtx,
@@ -432,12 +392,10 @@ pub(crate) unsafe fn two_preagg_batch_add(
     shared_sel: *mut TwoSharedSel,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `ctx`, `ctx.batch`, `o` are valid.
     unsafe {
         let batch_ptr = ctx.batch.cast::<TwoPreaggBatchBox>();
         let sync_only = (*batch_ptr).threads < 2;
-        let budget = (*batch_ptr).budget;
-        let key_mask = (*batch_ptr).key_mask;
+        let (budget, key_mask) = ((*batch_ptr).budget, (*batch_ptr).key_mask);
         let offer = &*o;
         let gd = if offer.gd.is_null() {
             core::mem::zeroed()

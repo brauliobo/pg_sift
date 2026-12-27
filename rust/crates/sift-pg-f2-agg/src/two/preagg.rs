@@ -1,30 +1,3 @@
-//! Rust port of direct datum, hybrid scan, preagg cover, two_preagg_ctx, and
-//! callback helpers previously in `host_pg/f2_agg_pg_f2as.c` / `_ord.c` / `_scan.c` / `_sink.c`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64};
-use sift_abi::pg::DATEOID;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
-use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth};
-use crate::leaf::pg_req::{
-    SiftF2AsPgReq, f2_cur_mcxt, f2_ext1, f2_mcxt_create, f2_mcxt_switch, f2_op_err,
-    f2_palloc_aligned, f2_palloc_in, f2_rel_close, f2_rel_fields, f2_rel_open, ptr_off_mut, rd_off,
-    sift_f2as_filter_action, sift_f2as_index_info, sift_f2as_rel_info, sift_f2as_slot_action,
-    sift_f2as_slot_info, sift_f2as_snapshot, sift_f2as_sort_put, wr_off,
-};
-use crate::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
-use crate::two::core::spine::{two_preagg_find_month_leaf, two_preagg_joins_ok};
-use crate::two::fold::par_batch::two_preagg_batch_init;
-use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_month_unit_stride;
-use sift_pg_agg_exec::gather::sift_gather_width;
-use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
-use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
-
 use crate::common::{
     MemoryContextReset, RecoveryInProgress, sift_agg_key_generic, sift_agg_par_end,
     sift_f2pg_two_sort_stored, two_preagg_batch_flush, two_preagg_close_stored,
@@ -36,8 +9,28 @@ use crate::consts::{
     STWO_KEY_DERIVE, STWO_KEY_DIM, STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_NONE, STWO_KEY_RDIM_PAY,
     STWO_KEY_SPINE,
 };
+use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::leaf::pg_req::{
+    SiftF2AsPgReq, f2_cur_mcxt, f2_ext1, f2_mcxt_create, f2_mcxt_switch, f2_op_err,
+    f2_palloc_aligned, f2_palloc_in, f2_rel_close, f2_rel_fields, f2_rel_open, ptr_off_mut, rd_off,
+    sift_f2as_filter_action, sift_f2as_index_info, sift_f2as_rel_info, sift_f2as_slot_action,
+    sift_f2as_slot_info, sift_f2as_snapshot, sift_f2as_sort_put, wr_off,
+};
+use crate::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
+use crate::two::core::spine::{two_preagg_find_month_leaf, two_preagg_joins_ok};
+use crate::two::fold::par_batch::two_preagg_batch_init;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64};
+use sift_abi::pg::DATEOID;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_month_unit_stride;
+use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_plan::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-
+use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
+use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
 unsafe extern "C" {
     fn two_preagg_spine_init(ctx: *mut c_void) -> bool;
     fn two_preagg_spine_close(ctx: *mut c_void);
@@ -47,9 +40,7 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_preagg_read_stats: [u64; 32];
 }
-
 /* ---- Preagg cover parts, elem_distinct, two_preagg_ctx ---- */
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_preagg_cover_parts(
     heap: *mut HostRel,
@@ -250,7 +241,6 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
     }
     plan
 }
-
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_preagg_cover_parts(
@@ -275,7 +265,6 @@ pub unsafe extern "C" fn sift_preagg_cover_parts(
     }
     r
 }
-
 pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) -> bool {
     let am = unsafe { (*(crate::host().sift_catalog)()).preagg_am };
     if am == 0 {
@@ -332,12 +321,10 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) ->
     }
     found
 }
-
 #[inline]
 fn agg_class_i32(typid: u32) -> bool {
     matches!(typid, 21 | 23 | 1082) // INT2OID, INT4OID, DATEOID
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
     ctx: *mut c_void,
@@ -360,7 +347,6 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
     shared: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(ctx.cast::<u8>(), 0, 123_360);
         let inner_ext: *const c_void = rd_off(inner_spec, 6904);
@@ -485,7 +471,6 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         if !two_preagg_spine_init(ctx) {
             two_preagg_spine_close(ctx);
             wr_off(u, 296, ptr::null_mut::<c_void>());
-
             let mut uc = SiftF2AsPgReq::sub(9).p(0, u);
             let _ = f2_op_err(12, &mut uc, err);
             return false;
@@ -540,7 +525,6 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 if crate::common::err_failed(err) {
                     return false;
                 }
-
                 wr_off(ctx, 520 + i * 4, pay);
                 wr_off(ctx, 2696 + i * 8, rval);
                 let rv = ptr_off_mut(ctx, 648 + i * 64);
@@ -591,7 +575,6 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         if crate::common::err_failed(err) {
             return false;
         }
-
         let dvp = ptr_off_mut(ctx, 6304);
         ptr::write_bytes(dvp.cast::<u8>(), 0, 64);
         wr_off(dvp, 0, dv_data);
@@ -605,19 +588,16 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         wr_off(ctx, 6536, gcx);
         wr_off(ctx, 6544, gscx);
         wr_off(u, 43_448, router);
-
         let mut mr = SiftF2AsPgReq::sub(17).i(1, 8).p(0, ptr_off_mut(ctx, 6424));
         if f2_op_err(12, &mut mr, err) != SiftStatus::Ok {
             return false;
         }
-
         ptr::write_bytes(list_bind.cast::<u8>(), 0, 72);
         wr_off(list_bind, 0, u);
         wr_off(list_bind, 8, ext);
         wr_off(list_bind, 16, gcx);
         wr_off(list_bind, 64, ptr_off_mut(ctx, 6424));
         wr_off(ctx, 20_832, list_bind);
-
         if !shared.is_null() || !shared_stored.is_null() {
             let mut noted = false;
             let veto: *const c_void = rd_off(inner_spec, 25_968);
@@ -662,7 +642,6 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 }
                 wr_off(s, 7718, true);
             }
-
             wr_off(ctx, 20_744, out_list);
             wr_off(ctx, 20_824, sgran);
             sift_f2pg_two_sort_stored(ctx, err);
@@ -670,7 +649,6 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         } else {
             two_preagg_open_stored(ctx);
         }
-
         two_preagg_batch_init(ctx.cast());
         wr_off(
             u,
@@ -683,11 +661,9 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             two_preagg_batch_flush as *const () as *const c_void,
         );
         wr_off(u, 43_432, ctx);
-
         true
     }
 }
-
 pub unsafe fn sift_r3_pg_two_preagg_ctx_finish(ctx: *mut c_void, err: *mut SiftErrBuf) {
     unsafe { two_preagg_close_stored(ctx) };
     let mut mr = SiftF2AsPgReq::sub(17)
@@ -706,9 +682,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_finish(ctx: *mut c_void, err: *mut SiftE
         let _ = f2_op_err(12, &mut uc, err);
     }
 }
-
 /* ---- C -> Rust callback handlers routed from sift_r3_rs_cb_dispatch ---- */
-
 pub(crate) unsafe fn f2as_ord_release_rs(arg: *mut c_void) {
     unsafe {
         wr_off(arg, 708, false); // os->mat_valid = false
@@ -727,7 +701,6 @@ pub(crate) unsafe fn f2as_ord_release_rs(arg: *mut c_void) {
         wr_off(arg, 888, 0);
     }
 }
-
 pub(crate) unsafe fn f2as_pin_slot_release_rs(arg: *mut c_void) {
     let pin: *mut CSiftF2PartPin = unsafe { rd_off(arg, 24) };
     if !pin.is_null() {
@@ -739,7 +712,6 @@ pub(crate) unsafe fn f2as_pin_slot_release_rs(arg: *mut c_void) {
         }
     }
 }
-
 pub(crate) unsafe fn f2as_table_par_done_rs(arg: *mut c_void) {
     unsafe {
         let par: *mut c_void = rd_off(arg, 5944);
@@ -747,7 +719,6 @@ pub(crate) unsafe fn f2as_table_par_done_rs(arg: *mut c_void) {
         wr_off(arg, 5944, ptr::null_mut::<c_void>());
     }
 }
-
 pub(crate) unsafe fn f2as_sort_put_key_rs(s: *mut c_void, key: u64) {
     let put: *mut c_void = unsafe { rd_off(s, 2360) };
     let sort: *mut c_void = unsafe { rd_off(s, 2352) };

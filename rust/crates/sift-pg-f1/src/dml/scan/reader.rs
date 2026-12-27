@@ -1,36 +1,25 @@
-//! Live C-ABI cutover for `src/table/f1/{scan,fetch,analyze,gscan/*,reader*}.c` (9 files deleted),
-//! backed by `sift-table-f1`.
-//!
-//! All loops use pure scalar operations (no hardware POPCNT / AVX, no `mul_add`) so baseline
-//! x86-64 ISA checks pass cleanly.
-
+use crate::abi::consts::SIFT_TBL_REC_DEAD;
+use crate::common::limit_err;
+use crate::dml::mvcc::{
+    CSiftTblDel, CSiftTblRowVer, sift_tbl_del_state, sift_tbl_visible, sift_tbl_xid_removable,
+};
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::pg::FIRST_NORMAL_XID;
-use std::collections::HashMap;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_table_f1::mvcc::DelState;
-
-use crate::abi::consts::SIFT_TBL_REC_DEAD;
-use crate::common::limit_err;
-use crate::dml::mvcc::{
-    CSiftTblDel, CSiftTblRowVer, sift_tbl_del_state, sift_tbl_visible, sift_tbl_xid_removable,
-};
+use std::collections::HashMap;
 const ANALYZE_ROWS_PER_TARGET: f64 = 4.0;
 const WIN_MIN_ROWS: u32 = 256;
 const WIN_SHARE: u64 = 2;
 const WIN_ROW_BYTES: u64 = 24;
 pub(crate) use crate::consts::SIFT_COL_UNIT_MAX_ROWS;
-
 pub const BUILD_SKIP: i32 = 0;
 pub const BUILD_LIVE: i32 = 1;
 pub const BUILD_RECENTLY_DEAD: i32 = 2;
-
-/// C-ABI `SiftTblScanSeg` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblScanSeg {
@@ -40,10 +29,7 @@ pub struct CSiftTblScanSeg {
     pub vcap: u16,
     pub npages: u16,
 }
-
 const _: () = assert!(size_of::<CSiftTblScanSeg>() == 24);
-
-/// C-ABI `SiftTblCursor` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblCursor {
@@ -56,12 +42,8 @@ pub struct CSiftTblCursor {
     pub transitions: u64,
     pub reversals: u64,
 }
-
 const _: () = assert!(size_of::<CSiftTblCursor>() == 48);
-
 pub use crate::table::lock::row::CItemPointer;
-
-/// Compact `(vbase, count)` range passed from C for write-buffer window queries.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWbufSpan {
@@ -69,14 +51,11 @@ pub struct CSiftWbufSpan {
     pub count: u32,
     pub _pad: u32,
 }
-
 use crate::dml::leaf::{
     t1_xact_wait_try as sift_t1_xact_wait_try, t1_xid_did_commit as sift_t1_xid_did_commit,
     t1_xid_follows as sift_t1_xid_follows, t1_xid_in_progress as sift_t1_xid_in_progress,
     t1_xid_is_current as sift_t1_xid_is_current, t1_xid_precedes as sift_t1_xid_precedes,
 };
-
-/// Pure scalar 64-bit popcount (safe under x86-64 baseline ISA checks).
 #[inline]
 fn popcnt_u64(mut x: u64) -> u32 {
     x = x - ((x >> 1) & 0x5555_5555_5555_5555);
@@ -84,11 +63,6 @@ fn popcnt_u64(mut x: u64) -> u32 {
     x = (x + (x >> 4)) & 0x0F0F_0F0F_0F0F_0F0F;
     ((x.wrapping_mul(0x0101_0101_0101_0101)) >> 56) as u32
 }
-
-/// Resolves ordinal page index using the stateful scan cursor (`scan_load_ordinal`).
-///
-/// # Safety
-/// `segs` must hold `nseg` elements; `cursor`, `seg_idx_out`, `page_idx_out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     segs: *const CSiftTblScanSeg,
     nseg: i32,
@@ -100,8 +74,6 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     if nseg <= 0 || segs.is_null() {
         return false;
     }
-    // SAFETY: `segs` has `nseg` valid entries and `cursor` is writable.
-    // SAFETY: `cursor` is valid and properly aligned per caller contract.
     let (seg_slice, c) = unsafe { (slice::from_raw_parts(segs, nseg as usize), &mut *cursor) };
     c.comparisons += 2;
     while ordinal < c.first && c.index > 0 {
@@ -127,11 +99,6 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     *page_idx_out = ordinal - c.first;
     true
 }
-
-/// Binary searches `segs[0..nseg]` for the segment whose `[vbase, vbase + vcap)` holds `vblock`.
-///
-/// # Safety
-/// `segs` must hold `nseg` ascending segments.
 pub(crate) unsafe fn sift_rs_f1_scan_find_vblock_seg(
     segs: *const CSiftTblScanSeg,
     nseg: i32,
@@ -140,10 +107,8 @@ pub(crate) unsafe fn sift_rs_f1_scan_find_vblock_seg(
     if nseg <= 0 || segs.is_null() {
         return -1;
     }
-    // SAFETY: `segs` has `nseg` valid entries.
     let seg_slice = unsafe { slice::from_raw_parts(segs, nseg as usize) };
-    let vb = vblock as u64;
-    let mut lo = 0usize;
+    let (vb, mut lo) = (vblock as u64, 0usize);
     let mut hi = seg_slice.len();
     while lo < hi {
         let mid = (lo + hi) / 2;
@@ -158,11 +123,6 @@ pub(crate) unsafe fn sift_rs_f1_scan_find_vblock_seg(
     }
     -1
 }
-
-/// Builds the column-group vblock complement ranges and thinning factor for ANALYZE.
-///
-/// # Safety
-/// `segs` holds `nseg` entries; `ranges_out` holds `(nseg + 1) * 2` `u64` entries.
 pub(crate) unsafe fn sift_rs_f1_analyze_plan(
     segs: *const CSiftTblScanSeg,
     nseg: i32,
@@ -174,7 +134,6 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
     total_v_out: &mut u64,
     keep_out: &mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nseg.max(0) as usize;
         let seg_slice = if n > 0 {
@@ -183,9 +142,7 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
             &[]
         };
         let ranges = slice::from_raw_parts_mut(ranges_out, (n + 1) * 2);
-        let mut at = 0u64;
-        let mut nranges = 0usize;
-        let mut total_v = 0u64;
+        let (mut at, mut nranges, mut total_v) = (0u64, 0usize, 0u64);
         for seg in seg_slice.iter().take(n) {
             let end = seg.vbase;
             if end > at {
@@ -209,11 +166,6 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
         *keep_out = keep.max(1) as u32;
     }
 }
-
-/// Maps logical group vblock ordinal `n` to physical vblock using `ranges[0..2*nranges]`.
-///
-/// # Safety
-/// `ranges` holds `2 * nranges` `u64` values; `vblock_out` is writable.
 pub(crate) unsafe fn sift_rs_f1_analyze_group_vblock(
     ranges: *const u64,
     nranges: i32,
@@ -223,7 +175,6 @@ pub(crate) unsafe fn sift_rs_f1_analyze_group_vblock(
     if nranges <= 0 || ranges.is_null() {
         return false;
     }
-    // SAFETY: `ranges` has `2 * nranges` values.
     let sl = unsafe { slice::from_raw_parts(ranges, (nranges as usize) * 2) };
     for i in 0..(nranges as usize) {
         let len = sl[2 * i + 1] - sl[2 * i];
@@ -235,9 +186,6 @@ pub(crate) unsafe fn sift_rs_f1_analyze_group_vblock(
     }
     false
 }
-
-/// Computes ANALYZE chunk `[cur, end)` and weight for group chunk `c`.
-///
 pub(crate) fn sift_rs_f1_analyze_group_block(
     an_p: u64,
     ndpages: u32,
@@ -263,11 +211,6 @@ pub(crate) fn sift_rs_f1_analyze_group_block(
     *end_out = end;
     *weight_out = weight;
 }
-
-/// Builds the Fibonacci-hashed thinning bitmask for an ANALYZE group vblock.
-///
-/// # Safety
-/// `mask_out` must hold `(max_off + 63) / 64` `u64` words.
 pub(crate) unsafe fn sift_rs_f1_analyze_thin_mask(
     vblock: u32,
     keep: u32,
@@ -275,7 +218,6 @@ pub(crate) unsafe fn sift_rs_f1_analyze_thin_mask(
     mask_out: *mut u64,
 ) {
     let nwords = (max_off as usize).div_ceil(64);
-    // SAFETY: `mask_out` holds `nwords` `u64` words.
     let mask = unsafe { slice::from_raw_parts_mut(mask_out, nwords) };
     mask.fill(0);
     let k = keep.max(1) as u64;
@@ -289,13 +231,7 @@ pub(crate) unsafe fn sift_rs_f1_analyze_thin_mask(
         }
     }
 }
-
-/// Counts set bits in `offmask[0..4]` using scalar popcount.
-///
-/// # Safety
-/// `offmask` must hold 4 `u64` words.
 pub(crate) unsafe fn sift_rs_f1_offmask_popcount(offmask: *const u64) -> i32 {
-    // SAFETY: `offmask` has 4 words.
     let m = unsafe { slice::from_raw_parts(offmask, SIFT_OFFMASK_WORDS) };
     let mut sum = 0u32;
     for &w in m {
@@ -303,17 +239,10 @@ pub(crate) unsafe fn sift_rs_f1_offmask_popcount(offmask: *const u64) -> i32 {
     }
     sum as i32
 }
-
-/// Clears `deleted[0..4]` bits from `offmask[0..4]` and returns remaining popcount.
-///
-/// # Safety
-/// Both pointers must hold 4 `u64` words.
 pub(crate) unsafe fn sift_rs_f1_offmask_andnot_count(
     offmask: *mut u64,
     deleted: *const u64,
 ) -> i32 {
-    // SAFETY: both slices have 4 words.
-    // SAFETY: `deleted` is valid and readable for the slice length.
     let (m, d) = unsafe {
         (
             slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS),
@@ -327,45 +256,34 @@ pub(crate) unsafe fn sift_rs_f1_offmask_andnot_count(
     }
     left as i32
 }
-
-/// Tests whether a HOT chain starting at `first` is dead for every snapshot (`index_delete_tuples`).
-///
-/// # Safety
-/// `rel`, `st`, `first`, and `xid_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
     rel: *mut HostRel,
     st: *const sift_abi::HostTableState,
     first: *const CSiftTblDel,
     xid_out: &mut u32,
 ) -> bool {
-    // SAFETY: `first` is valid.
-    let mut del = unsafe { *first };
-    let mut latest = 0u32;
-    loop {
-        let gone = (del.state == DelState::Deleted as i32 || del.state == DelState::Updated as i32)
-            // SAFETY: checks removability via PG global vis horizon.
-            && unsafe { sift_tbl_xid_removable(rel, del.xid) };
-        if !gone {
-            *xid_out = latest;
-            return false;
+    unsafe {
+        let (mut del, mut latest) = (*first, 0u32);
+        loop {
+            let gone = (del.state == DelState::Deleted as i32
+                || del.state == DelState::Updated as i32)
+                && sift_tbl_xid_removable(rel, del.xid);
+            if !gone {
+                *xid_out = latest;
+                return false;
+            }
+            if latest == 0 || sift_t1_xid_follows(del.xid, latest) {
+                latest = del.xid;
+            }
+            if !del.hot {
+                *xid_out = latest;
+                return true;
+            }
+            let succ = del.succ;
+            sift_tbl_del_state(st, succ, &mut del);
         }
-        if latest == 0 || sift_t1_xid_follows(del.xid, latest) {
-            latest = del.xid;
-        }
-        if !del.hot {
-            *xid_out = latest;
-            return true;
-        }
-        let succ = del.succ;
-        // SAFETY: queries deletion state of next HOT link.
-        unsafe { sift_tbl_del_state(st, succ, &mut del) };
     }
 }
-
-/// Computes `BuildVerdict` for `sift_tbl_index_build_range_scan` (`analyze.c`).
-///
-/// # Safety
-/// `rel`, `st`, `rv`, `verdict_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f1_build_verdict(
     rel: *mut HostRel,
     st: *const sift_abi::HostTableState,
@@ -377,7 +295,6 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
     verdict_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*rv;
         let verdict = if mvcc {
@@ -430,11 +347,6 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
         SiftStatus::Ok
     }
 }
-
-/// Binary searches `tids[0..n]` for the first entry with `block >= vblock` (`gscan/cache.c`).
-///
-/// # Safety
-/// `tids` must hold `n` sorted `ItemPointerData` entries.
 pub(crate) unsafe fn sift_rs_f1_gscan_block_start(
     tids: *const CItemPointer,
     n: u32,
@@ -443,10 +355,8 @@ pub(crate) unsafe fn sift_rs_f1_gscan_block_start(
     if n == 0 || tids.is_null() {
         return 0;
     }
-    // SAFETY: `tids` has `n` valid entries.
     let sl = unsafe { slice::from_raw_parts(tids, n as usize) };
-    let mut lo = 0usize;
-    let mut hi = sl.len();
+    let (mut lo, mut hi) = (0usize, sl.len());
     while lo < hi {
         let mid = (lo + hi) / 2;
         if sl[mid].block() < vblock {
@@ -457,11 +367,6 @@ pub(crate) unsafe fn sift_rs_f1_gscan_block_start(
     }
     lo as u32
 }
-
-/// Scans an exception payload blob `(u16 attno, u32 len, bytes)*` for `attno` (`gscan/row.c`).
-///
-/// # Safety
-/// `base` holds `total_len` bytes; `ptr_out` and `len_out` are writable.
 pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
     base: *const u8,
     total_len: u32,
@@ -469,7 +374,6 @@ pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
     ptr_out: &mut *const u8,
     len_out: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if base.is_null() || total_len < 6 {
             return false;
@@ -487,7 +391,6 @@ pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
             if a as i32 == attno {
                 *ptr_out = base.add(off);
                 *len_out = l;
-
                 return true;
             }
             off += len;
@@ -495,8 +398,6 @@ pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
         false
     }
 }
-
-/// Computes `win_rows` for a group scan (`gscan/gscan.c`).
 pub(crate) fn sift_rs_f1_gscan_win_rows(point: bool, work_mem_bytes: u64, natts: i32) -> u32 {
     if point {
         return WIN_MIN_ROWS;
@@ -508,11 +409,6 @@ pub(crate) fn sift_rs_f1_gscan_win_rows(point: bool, work_mem_bytes: u64, natts:
         .min(SIFT_COL_UNIT_MAX_ROWS as u64) as u32;
     clamped & !63u32
 }
-
-/// Computes the next write-buffer window boundary for `reader.c` (`wbuf_window`).
-///
-/// # Safety
-/// `spans` holds `nwbuf` elements (when `nwbuf > 0`).
 pub(crate) unsafe fn sift_rs_f1_reader_wbuf_window(
     spans: *const CSiftWbufSpan,
     nwbuf: i32,
@@ -522,13 +418,11 @@ pub(crate) unsafe fn sift_rs_f1_reader_wbuf_window(
 ) -> u32 {
     let n = nwbuf.max(0) as usize;
     let sl = if n > 0 {
-        // SAFETY: `spans` holds `n` entries.
         unsafe { slice::from_raw_parts(spans, n) }
     } else {
         &[]
     };
-    let mut next = range_hi;
-    let sb64 = sb as u64;
+    let (mut next, sb64) = (range_hi, sb as u64);
     let sbp = sb_pages.max(1);
     for sp in sl {
         if sp.count == 0 {
@@ -545,11 +439,6 @@ pub(crate) unsafe fn sift_rs_f1_reader_wbuf_window(
     }
     next
 }
-
-/// Checks whether superblock `sb` overlaps any non-empty write-buffer span (`wbuf_has`).
-///
-/// # Safety
-/// `spans` holds `nwbuf` elements (when `nwbuf > 0`).
 pub(crate) unsafe fn sift_rs_f1_reader_wbuf_has(
     spans: *const CSiftWbufSpan,
     nwbuf: i32,
@@ -558,7 +447,6 @@ pub(crate) unsafe fn sift_rs_f1_reader_wbuf_has(
 ) -> bool {
     let n = nwbuf.max(0) as usize;
     let sl = if n > 0 {
-        // SAFETY: `spans` holds `n` entries.
         unsafe { slice::from_raw_parts(spans, n) }
     } else {
         &[]
@@ -577,11 +465,6 @@ pub(crate) unsafe fn sift_rs_f1_reader_wbuf_has(
     }
     false
 }
-
-/// Computes `exact_share` for `sift_f1_tbl_stats` (`reader_meta.c`).
-///
-/// # Safety
-/// `vcaps` holds `nwbuf` elements (when `nwbuf > 0`).
 pub(crate) unsafe fn sift_rs_f1_reader_exact_share(
     vcaps: *const u32,
     nwbuf: i32,
@@ -591,7 +474,6 @@ pub(crate) unsafe fn sift_rs_f1_reader_exact_share(
 ) -> f64 {
     let n = nwbuf.max(0) as usize;
     let sl = if n > 0 {
-        // SAFETY: `vcaps` has `n` entries.
         unsafe { slice::from_raw_parts(vcaps, n) }
     } else {
         &[]
@@ -604,8 +486,6 @@ pub(crate) unsafe fn sift_rs_f1_reader_exact_share(
     let dirty = wbuf + nsb * (1.0 - (-dead / nsb).exp());
     (1.0 - dirty / nsb).max(0.0)
 }
-
-/// Opaque Rust wide-leaf image dictionary builder (`reader_read.c`).
 #[derive(Debug)]
 pub struct RsWideDict {
     limit: usize,
@@ -613,8 +493,6 @@ pub struct RsWideDict {
     offsets: Vec<u32>,
     bytes: Vec<u8>,
 }
-
-/// Creates a new wide-leaf dictionary builder.
 pub(crate) fn sift_rs_f1_wide_dict_new(limit: usize) -> *mut RsWideDict {
     Box::into_raw(Box::new(RsWideDict {
         limit,
@@ -623,11 +501,6 @@ pub(crate) fn sift_rs_f1_wide_dict_new(limit: usize) -> *mut RsWideDict {
         bytes: Vec::with_capacity(4096),
     }))
 }
-
-/// Interns one datum image into `dict`, padding each entry to 8-byte alignment.
-///
-/// # Safety
-/// `dict`, `img`, `code_out`, `col_name`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
     dict: *mut RsWideDict,
     img: *const u8,
@@ -636,7 +509,6 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
     code_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = &mut *dict;
         let data = if len == 0 {
@@ -677,11 +549,6 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
         SiftStatus::Ok
     }
 }
-
-/// Returns sizes and pointers of the built wide dictionary before C copies them into `wcxt`.
-///
-/// # Safety
-/// `dict` and all output pointers must be valid.
 pub(crate) unsafe fn sift_rs_f1_wide_dict_view(
     dict: *const RsWideDict,
     nd_out: &mut u32,
@@ -689,7 +556,6 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_view(
     bytes_ptr_out: &mut *const u8,
     nbytes_out: &mut usize,
 ) {
-    // SAFETY: `dict` and outputs are valid.
     let d = unsafe { &*dict };
     *nd_out = (d.offsets.len() - 1) as u32;
     *off_ptr_out = d.offsets.as_ptr();
@@ -700,14 +566,8 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_view(
     };
     *nbytes_out = d.bytes.len();
 }
-
-/// Drops a `RsWideDict` built by `sift_rs_f1_wide_dict_new`.
-///
-/// # Safety
-/// `dict` must be null or returned by `sift_rs_f1_wide_dict_new`.
 pub(crate) unsafe fn sift_rs_f1_wide_dict_drop(dict: *mut RsWideDict) {
     if !dict.is_null() {
-        // SAFETY: `dict` was allocated with `Box::into_raw`.
         drop(unsafe { Box::from_raw(dict) });
     }
 }

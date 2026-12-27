@@ -1,11 +1,4 @@
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_host::SiftError;
-use sift_pg_base::sys::pg_layout;
-
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
-
 use crate::abi::pg_leaves::{
     c_try, fn_ptr, invariant_check, list_len, list_nth_ptr, mcxt_alloc0, mcxt_create_small,
     mcxt_cur, node_fields,
@@ -22,8 +15,12 @@ use crate::shared::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::shared::plan::node_exec::CSiftAggExec;
 use crate::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 use crate::vexpr::expr_str::{CSiftVxOut, sift_vx_out_init};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
-
+use sift_pg_base::sys::pg_layout;
 #[repr(C)]
 struct CSiftAggKeyExpr {
     x: *mut CSiftAggPgExpr,
@@ -31,7 +28,6 @@ struct CSiftAggKeyExpr {
     col: [c_int; SIFT_AGG_MAX_COLS],
     out: CSiftVxOut,
 }
-
 pub(super) unsafe fn key_expr_new(
     context: *mut c_void,
     state: *mut c_void,
@@ -39,8 +35,7 @@ pub(super) unsafe fn key_expr_new(
     expr: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let x = &*ext;
-        let cx = context.cast();
+        let (x, cx) = (&*ext, context.cast());
         let ke = mcxt_alloc0(cx, size_of::<CSiftAggKeyExpr>())?.cast::<CSiftAggKeyExpr>();
         let mut vars = ptr::null_mut();
         let ok = c_try(|| {
@@ -75,14 +70,12 @@ pub(super) unsafe fn key_expr_new(
         Ok(ke.cast())
     }
 }
-
 pub(super) unsafe fn key_expr_reset(key: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let ke = &*key.cast::<CSiftAggKeyExpr>();
         c_try(|| crate::host::sift_agg_pgexpr_reset_cache(ke.x.cast()))
     }
 }
-
 pub(super) unsafe fn key_expr_derive(
     pipe: *mut CSiftAggPipe,
     key: *mut c_void,
@@ -108,23 +101,19 @@ pub(super) unsafe fn key_expr_derive(
         Ok(&raw mut ke.out.vec)
     }
 }
-
 pub(super) unsafe fn key_expr_restype(key: *mut c_void) -> u32 {
     unsafe {
         let ke = &*key.cast::<CSiftAggKeyExpr>();
         (*ke.x).restype
     }
 }
-
 pub(super) fn type_layout(typid: u32) -> Result<(i16, bool), SiftError> {
     unsafe {
-        let mut tl = 0i16;
-        let mut tbv = false;
+        let (mut tl, mut tbv) = (0i16, false);
         c_try(|| get_typlenbyval(typid, &raw mut tl, &raw mut tbv))?;
         Ok((tl, tbv))
     }
 }
-
 pub(super) unsafe fn resid_new(
     context: *mut c_void,
     ext: *const CSiftAggExt,
@@ -135,7 +124,6 @@ pub(super) unsafe fn resid_new(
         })?)
     }
 }
-
 pub(super) unsafe fn resid_cond_dim(
     ext: *const CSiftAggExt,
     expr: *mut c_void,
@@ -163,7 +151,6 @@ pub(super) unsafe fn resid_cond_dim(
         Ok(n)
     }
 }
-
 pub(super) unsafe fn joined_key(exec: *mut CSiftAggExec, index: usize) -> Option<*mut c_void> {
     unsafe {
         let keys = exec.as_ref()?.joined;
@@ -174,7 +161,6 @@ pub(super) unsafe fn joined_key(exec: *mut CSiftAggExec, index: usize) -> Option
         (!key.is_null()).then_some(key)
     }
 }
-
 pub(super) unsafe fn clause_bind_all(
     pipe: *mut CSiftAggPipe,
 ) -> Result<*mut CSiftClause, SiftError> {
@@ -196,7 +182,6 @@ pub(super) unsafe fn clause_bind_all(
         })
     }
 }
-
 pub(super) unsafe fn gate_op(
     pipe: *mut CSiftAggPipe,
     arg: *mut c_void,
@@ -221,7 +206,6 @@ pub(super) unsafe fn gate_op(
         })
     }
 }
-
 pub(super) unsafe fn derive_row_begin(key: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let ke = &mut *key.cast::<CSiftAggKeyExpr>();
@@ -230,7 +214,6 @@ pub(super) unsafe fn derive_row_begin(key: *mut c_void) -> Result<(), SiftError>
         })
     }
 }
-
 pub(super) unsafe fn derive_row_step(
     pipe: *mut CSiftAggPipe,
     key: *mut c_void,
@@ -246,8 +229,7 @@ pub(super) unsafe fn derive_row_step(
         for i in 0..(ke.nin as usize) {
             inp[i] = b.vec.add(p.rslot[ke.col[i] as usize] as usize);
         }
-        let r = row;
-        let av = valid;
+        let (r, av) = (row, valid);
         c_try(|| {
             crate::host::sift_agg_pgexpr_derive_row(
                 ke.x.cast(),
@@ -259,7 +241,6 @@ pub(super) unsafe fn derive_row_step(
         })
     }
 }
-
 pub(super) unsafe fn derive_row_end(
     key: *mut c_void,
     selection: *mut CSiftBatchSel,
@@ -274,14 +255,12 @@ pub(super) unsafe fn derive_row_end(
         Ok(&raw mut ke.out.vec)
     }
 }
-
 pub(super) unsafe fn reach_sink_group(
     pipe: *mut CSiftAggPipe,
     batch: *mut CSiftAggPipeBatch,
 ) -> Result<(), SiftError> {
     unsafe {
-        let p = &*pipe;
-        let b = &*batch;
+        let (p, b) = (&*pipe, &*batch);
         c_try(|| {
             if !(*p.gate).reach.is_null() {
                 let f: unsafe extern "C" fn(
@@ -316,11 +295,9 @@ pub(super) unsafe fn reach_sink_group(
         })
     }
 }
-
 pub(super) fn tmp_mcxt_new() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     Ok(mcxt_create_small(mcxt_cur(), c"sift late jexpr")?)
 }
-
 pub(super) unsafe fn resid_filter(
     pipe: *mut CSiftAggPipe,
     batch: *mut CSiftAggPipeBatch,
@@ -330,8 +307,7 @@ pub(super) unsafe fn resid_filter(
     head: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let p = &*pipe;
-        let b = &*batch;
+        let (p, b) = (&*pipe, &*batch);
         let nrcol = (*(*p.spec).ext).nrcol as usize;
         let mut rv = [ptr::null::<CSiftVec>(); SIFT_AGG_RESID_COLS];
         for i in 0..nrcol {
@@ -347,7 +323,6 @@ pub(super) unsafe fn resid_filter(
         })
     }
 }
-
 pub(super) unsafe fn resid_free(pipe: *mut CSiftAggPipe) -> Result<(), SiftError> {
     unsafe {
         let p = &mut *pipe;

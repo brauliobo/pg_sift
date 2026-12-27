@@ -1,5 +1,10 @@
-//! Rust cutover of `src/core/writer.c` (write target run allocation, extent subtraction, stream writer state machine).
-
+use super::verify::CExtent;
+use super::{
+    MAX_BLOCK_NUMBER, cstr_or_empty, set_err, sift_r3_host_check_interrupts, sift_r3_host_rel_name,
+};
+pub use crate::abi::consts::{
+    SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_LAYOUT, SIFT_WRITE_SHARED,
+};
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_pfree;
 pub(crate) use crate::crt::host::io_stream::{
     sift_r3_host_extlist_add, sift_r3_host_page_data_ptr, sift_r3_host_page_init_data,
@@ -9,36 +14,16 @@ pub(crate) use crate::crt::host::io_stream::{
     sift_r3_host_wt_log_batch, sift_r3_host_wt_put_bulk, sift_r3_host_wt_shared_take,
     sift_r3_host_wt_spare_push, sift_r3_host_wt_spare_take,
 };
+use crate::f1::scan::check_status;
 use core::ffi::c_void;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use super::verify::CExtent;
-use super::{
-    MAX_BLOCK_NUMBER, cstr_or_empty, set_err, sift_r3_host_check_interrupts, sift_r3_host_rel_name,
-};
-pub use crate::abi::consts::{
-    SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_LAYOUT, SIFT_WRITE_SHARED,
-};
-use crate::f1::scan::check_status;
-
 const RUN_MIN: u32 = 16;
 const RUN_MAX: u32 = 1024;
 const RUN_BIG: u32 = 8192;
 const EXTENT_TARGET: u64 = 256;
 use crate::abi::consts::SIFT_PT_DATA;
-pub use sift_pg_base::abi::engine::SW_BATCH_PAGES;
-
-pub use sift_pg_base::abi::engine::CExtentList;
-
-pub use sift_pg_base::abi::engine::CWriteBytesFn;
-
-pub use sift_pg_base::abi::engine::CStreamWriter;
-
-/// Pure interval subtraction `a \ b` on disjoint extent lists (`extents_subtract` from `src/core/writer.c`).
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
+pub use sift_pg_base::abi::engine::{CExtentList, CStreamWriter, CWriteBytesFn, SW_BATCH_PAGES};
 pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
     wt: *mut sift_abi::HostWriteTarget,
     a: *mut CExtent,
@@ -48,7 +33,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
     out_ptr: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (n_a, n_b) = ((*na).max(0) as usize, nb.max(0) as usize);
         let mut va = Vec::with_capacity(n_a);
@@ -61,7 +45,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
         }
         va.sort_unstable_by_key(|e| e.start);
         vb.sort_unstable_by_key(|e| e.start);
-
         let mut result = Vec::with_capacity(n_a + n_b);
         let mut j = 0usize;
         for ext in &va {
@@ -90,7 +73,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
                 });
             }
         }
-
         let alloc_count = result.len().max(1);
         let mut raw = core::ptr::null_mut();
         st_try!(sift_r3_host_wt_alloc_in_owner(
@@ -106,24 +88,16 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
         if !a.is_null() {
             sift_r3_host_pfree(a.cast::<c_void>());
         }
-
         *na = result.len() as i32;
         *out_ptr = dst;
-
         SiftStatus::Ok
     }
 }
-
-/// Pure sort + trailing-run trim for `bulk_release_spare`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_bulk_trim_spare(
     spare: *mut CExtent,
     nspare: *mut i32,
     next_blk: *mut u32,
 ) {
-    // SAFETY: `nspare`, `next_blk`, and `spare[0..*nspare)` are valid.
     unsafe {
         let n = (*nspare).max(0) as usize;
         if n == 0 {
@@ -131,8 +105,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_bulk_trim_spare(
         }
         let slice = core::slice::from_raw_parts_mut(spare, n);
         slice.sort_unstable_by_key(|e| e.start);
-        let mut len = n;
-        let mut nxt = *next_blk;
+        let (mut len, mut nxt) = (n, *next_blk);
         while len > 0 && slice[len - 1].start + slice[len - 1].nblocks == nxt {
             len -= 1;
             nxt = slice[len].start;
@@ -141,17 +114,10 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_bulk_trim_spare(
         *next_blk = nxt;
     }
 }
-
-/// Replaces `sift_sw_tell` from `src/core/writer.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sw_tell(sw: *const CStreamWriter) -> u64 {
-    // SAFETY: `sw` is valid.
     unsafe { (*sw).pos }
 }
-
 fn wt_take(
     wt: *mut sift_abi::HostWriteTarget,
     want: u32,
@@ -159,7 +125,6 @@ fn wt_take(
     got: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut start = 0u32;
         if sift_r3_host_wt_spare_take(wt, want, min, &mut start, got) {
@@ -191,11 +156,6 @@ fn wt_take(
         Ok(start)
     }
 }
-
-/// Fallible Rust core of `sift_wt_reserve`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_wt_reserve(
     wt: *mut sift_abi::HostWriteTarget,
     nblocks: u32,
@@ -205,18 +165,15 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_wt_reserve(
     let mut got = 0u32;
     match wt_take(wt, nblocks, nblocks, &mut got, err) {
         Ok(blk) => {
-            // SAFETY: `out_blk` is writable.
             unsafe { *out_blk = blk };
             SiftStatus::Ok
         }
         Err(st) => st,
     }
 }
-
 #[inline]
 fn run_cap(sw: &CStreamWriter) -> u32 {
     let share = ((sw.pos / (SIFT_PAGE_PAYLOAD as u64)) / 16) as u32;
-    // SAFETY: reads `wt->expect` and `wt->bulk`.
     let (expect, is_bulk) = unsafe {
         (
             sift_r3_host_wt_expect(sw.wt),
@@ -229,10 +186,8 @@ fn run_cap(sw: &CStreamWriter) -> u32 {
         RUN_MAX.max(RUN_BIG.min(share))
     }
 }
-
 #[inline]
 fn run_min(sw: &CStreamWriter) -> u32 {
-    // SAFETY: reads `wt->expect`.
     let expect = unsafe { sift_r3_host_wt_expect(sw.wt) };
     if expect == 0 {
         return RUN_MIN.max(sw.grow / 4);
@@ -246,10 +201,8 @@ fn run_min(sw: &CStreamWriter) -> u32 {
     }
     RUN_MIN.max(sw.grow.min((expect / EXTENT_TARGET) as u32))
 }
-
 #[inline]
 fn run_want(sw: &CStreamWriter, min: u32) -> u32 {
-    // SAFETY: reads `wt->expect`.
     let raw_expect = unsafe { sift_r3_host_wt_expect(sw.wt) };
     if raw_expect == 0 {
         return sw.grow;
@@ -262,22 +215,18 @@ fn run_want(sw: &CStreamWriter, min: u32) -> u32 {
     };
     min.max(sw.grow.min(rem))
 }
-
 fn sw_log_local(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
     let n = sw.nlocal;
     if n <= 0 {
         return SiftStatus::Ok;
     }
-    // SAFETY: logs `n` pages from `sw.local` inside `SIFT_HOST_TRY`.
     st_try!(unsafe {
         sift_r3_host_wt_log_batch(sw.wt.cast(), sw.local_blk.as_ptr(), sw.local, n, err)
     });
     sw.nlocal = 0;
     SiftStatus::Ok
 }
-
 fn sw_flush(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if sw.page.is_null() {
             return SiftStatus::Ok;
@@ -300,9 +249,7 @@ fn sw_flush(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
         sift_r3_host_check_interrupts(err)
     }
 }
-
 fn sw_start_page(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if sw.run_next == sw.run_end {
             let min = run_min(sw);
@@ -333,18 +280,12 @@ fn sw_start_page(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-
-/// Fallible Rust core of `sift_sw_write`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_sw_write(
     sw_ptr: *mut CStreamWriter,
     data: *const c_void,
     mut len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sw = &mut *sw_ptr;
         if let Some(emit_fn) = sw.emit {
@@ -368,11 +309,9 @@ pub unsafe extern "C" fn sift_rs_r3_sw_write(
                 st_try!(sw_start_page(sw, err));
             }
             let n = len.min(SIFT_PAGE_PAYLOAD - sw.used);
-
             let dst = sift_r3_host_page_data_ptr(sw.page).add(sw.used);
             core::ptr::copy_nonoverlapping(p, dst, n);
             p = p.add(n);
-
             sw.used += n;
             sw.pos += n as u64;
             len -= n;
@@ -380,18 +319,12 @@ pub unsafe extern "C" fn sift_rs_r3_sw_write(
         SiftStatus::Ok
     }
 }
-
-/// Fallible Rust core of `sift_sw_finish`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_sw_finish(
     sw_ptr: *mut CStreamWriter,
     out_nextents: *mut i32,
     out_ext: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sw = &mut *sw_ptr;
         st_try!(sw_flush(sw, err));
@@ -403,10 +336,8 @@ pub unsafe extern "C" fn sift_rs_r3_sw_finish(
             st_try!(sift_r3_host_wt_spare_push(sw.wt, sw.run_next, rem, err));
         }
         sw.run_next = sw.run_end;
-
         *out_nextents = sw.ext.n;
         *out_ext = sw.ext.ext;
-
         SiftStatus::Ok
     }
 }

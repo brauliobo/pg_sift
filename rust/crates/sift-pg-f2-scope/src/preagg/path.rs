@@ -1,24 +1,17 @@
-//! Thin C-ABI FFI bridge for `src/col/f2/preagg/path.c`, backed by
-//! `#![forbid(unsafe_code)]` `sift-f2-preagg::path`.
-
+use super::decl::{
+    SiftColDef, SiftColSchema, c_col_to_safe, c_schema_to_safe, cstr_str, host_alloc_cstr,
+};
+use super::soa_pack::SiftPreaggSketchSpec;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::host::host_alloc_bytes;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_f2_preagg::path::{
     ListLookupDecl, MeasureFn, PreaggPathMeasure, PreaggPathSpec, dimension_kind, filter_kind,
     find_group, validate_paths, validate_sketch_path,
 };
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_DIMS;
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::host_alloc_bytes;
-
-use super::decl::{
-    SiftColDef, SiftColSchema, c_col_to_safe, c_schema_to_safe, cstr_str, host_alloc_cstr,
-};
-use super::soa_pack::SiftPreaggSketchSpec;
-
 /// C-ABI mirror of `SiftListLookupDecl` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -36,7 +29,6 @@ pub struct SiftListLookupDecl {
     pub where_clause: *mut c_char,
     pub bypass: *mut c_char,
 }
-
 /// C-ABI mirror of `SiftPreaggPathMeasure` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -45,7 +37,6 @@ pub struct SiftPreaggPathMeasure {
     pub fn_kind: u32,
     pub fact: bool,
 }
-
 /// C-ABI mirror of `SiftPreaggPathSpec` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,7 +52,6 @@ pub struct SiftPreaggPathSpec {
     pub per_fact: bool,
     pub list_lookup: *const SiftListLookupDecl,
 }
-
 /// C-ABI mirror of `SiftPreaggPaths` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -75,17 +65,14 @@ pub struct SiftPreaggPaths {
     pub raw: [c_int; 2],
     pub bypass: c_int,
 }
-
 #[inline]
 unsafe fn opt_cstr(p: *const c_char) -> Option<String> {
     if p.is_null() {
         None
     } else {
-        // SAFETY: `p` is non-null and NUL-terminated per caller contract.
         Some(unsafe { cstr_str(p) }.to_owned())
     }
 }
-
 fn measure_fn_from_u32(v: u32) -> MeasureFn {
     match v {
         0 => MeasureFn::CountStar,
@@ -97,59 +84,37 @@ fn measure_fn_from_u32(v: u32) -> MeasureFn {
         _ => MeasureFn::CountDistinct,
     }
 }
-
-/// Finds the shredded group leaf matching `name` in `base`.
-///
-/// # Safety
-/// `base` and `name` must be valid.
 pub unsafe fn sift_preagg_find_group(base: *const SiftColSchema, name: *const c_char) -> c_int {
-    if name.is_null() {
-        return -1;
+    unsafe {
+        if name.is_null() {
+            return -1;
+        }
+        let (Some(schema), nm) = (c_schema_to_safe(base), cstr_str(name)) else {
+            return -1;
+        };
+        find_group(&schema, nm).map_or(-1, |idx| idx as c_int)
     }
-    // SAFETY: `base` and `name` are valid per caller contract.
-    let (Some(schema), nm) = (unsafe { c_schema_to_safe(base) }, unsafe { cstr_str(name) }) else {
-        return -1;
-    };
-    find_group(&schema, nm).map_or(-1, |idx| idx as c_int)
 }
-
-/// Returns the `SiftPreaggDimKind` for a column leaf, or 0 if unsupported as a dimension.
-///
-/// # Safety
-/// `d` must be valid.
 pub unsafe fn sift_preagg_dimension_kind(d: *const SiftColDef) -> u32 {
-    // SAFETY: `d` is null or valid per caller contract.
     let Some(dr) = (unsafe { d.as_ref() }) else {
         return 0;
     };
     let col = c_col_to_safe(dr);
     dimension_kind(&col).map_or(0, |k| k as u32)
 }
-
-/// Returns the filter dimension kind for a column leaf, or 0 if unsupported.
-///
-/// # Safety
-/// `d` must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_filter_kind(d: *const SiftColDef) -> u32 {
-    // SAFETY: `d` is null or valid per caller contract.
     let Some(dr) = (unsafe { d.as_ref() }) else {
         return 0;
     };
     let col = c_col_to_safe(dr);
     filter_kind(&col).map_or(0, |k| k as u32)
 }
-
-/// Validates and resolves all paths of a `SiftPreaggPathSpec` against `base`.
-///
-/// # Safety
-/// `base`, `spec`, and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_paths_validate(
     base: *const SiftColSchema,
     spec: *const SiftPreaggPathSpec,
     out: *mut SiftPreaggPaths,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(schema), sp) = (c_schema_to_safe(base), &*spec) else {
             return host_alloc_cstr("invalid preagg schema");
@@ -200,7 +165,6 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
             Ok(p) => p,
             Err(e) => return host_alloc_cstr(&e.to_string()),
         };
-
         let mut dim_arr = [0; SIFT_PREAGG_MAX_DIMS];
         for (i, &leaf) in resolved.dims.iter().enumerate() {
             dim_arr[i] = leaf as c_int;
@@ -216,7 +180,6 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
         } else {
             ptr::null_mut()
         };
-
         *out = SiftPreaggPaths {
             group: resolved.group.map_or(-1, |g| g as c_int),
             dim: dim_arr,
@@ -230,15 +193,9 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
             ],
             bypass: resolved.bypass.map_or(-1, |b| b as c_int),
         };
-
         ptr::null()
     }
 }
-
-/// Validates and resolves a sketch path (HLL or KLL) against `base`.
-///
-/// # Safety
-/// `base`, `name`, and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_sketch_path(
     base: *const SiftColSchema,
@@ -248,7 +205,6 @@ pub unsafe extern "C" fn sift_preagg_sketch_path(
     k: u16,
     out: *mut SiftPreaggSketchSpec,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(schema), nm) = (c_schema_to_safe(base), cstr_str(name)) else {
             return host_alloc_cstr("invalid preagg schema");
@@ -262,7 +218,6 @@ pub unsafe extern "C" fn sift_preagg_sketch_path(
                     k: spec.k,
                     pad: spec.pad,
                 };
-
                 ptr::null()
             }
             Err(e) => host_alloc_cstr(&e.to_string()),

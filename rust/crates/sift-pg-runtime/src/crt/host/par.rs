@@ -1,9 +1,6 @@
-//! Rust orchestration and leaf adapters replacing `src/host_pg/par_host.c`.
-
-use crate::crt::host::ERRCODE_PROGRAM_LIMIT_EXCEEDED;
-use crate::crt::host::pg;
-use crate::crt::host::set_pg_err;
-use crate::crt::host::sift_r3_host_check_interrupts;
+use crate::crt::host::{
+    ERRCODE_PROGRAM_LIMIT_EXCEEDED, pg, set_pg_err, sift_r3_host_check_interrupts,
+};
 use crate::crt::pg_rs_call;
 use crate::csys::par_morsel::{
     CParArenas, CParCfg, CParOps, CParRange, FallbackItemFn, FeedSlotFn, FinishFn, MayFeedFn,
@@ -20,11 +17,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-
-// =========================================================================
-// 3. Par Pool / Morsel Host Adapters & Entrypoints (`par_host.c` -> Rust)
-// =========================================================================
-
 #[inline]
 pub(crate) fn sift_par_host_usable() -> bool {
     unsafe {
@@ -35,98 +27,80 @@ pub(crate) fn sift_par_host_usable() -> bool {
         ) != 0
     }
 }
-
 #[inline]
 pub(crate) fn sift_par_host_max_parallel_workers() -> c_int {
     unsafe { (i64::from(crate::crt::host::pg_syms::max_parallel_workers) as u64) as c_int }
 }
-
 #[inline]
 pub(crate) fn sift_par_host_max_per_gather() -> c_int {
     unsafe {
         (i64::from(crate::crt::host::pg_syms::max_parallel_workers_per_gather) as u64) as c_int
     }
 }
-
 #[inline]
 pub(crate) fn sift_par_host_parallel_scan_on() -> bool {
     unsafe { crate::crt::host::pg_syms::sift_parallel_scan }
 }
-
 #[inline]
 pub(crate) fn sift_par_host_my_procno() -> c_int {
     unsafe { (i64::from(crate::crt::host::pg_syms::MyProcNumber) as u64) as c_int }
 }
-
 #[inline]
 pub(crate) fn sift_par_host_lease_get() -> *mut CParLease {
     (crate::crt::host::leaf::q_sql::par_lease_get() as usize as *mut c_void).cast()
 }
-
 #[inline]
 pub(crate) fn sift_par_host_lease_clear() {
     crate::crt::host::leaf::q_sql::par_lease_clear();
 }
-
 #[inline]
 pub(crate) fn sift_par_host_register_exit() {
     crate::crt::host::leaf::q_sql::par_pool_reg_exit();
 }
-
 #[inline]
 pub(crate) fn sift_par_host_aux_workers(delta: c_int) {
     crate::crt::host::pg_syms::sift_maint_aux_workers((i64::from(delta)) as c_int);
 }
-
 #[inline]
 pub(crate) fn sift_par_host_colz_init() {
     crate::crt::host::leaf::q_sql::par_colz_init();
 }
-
 #[inline]
 pub(crate) fn sift_par_host_colz_fini() {
     crate::crt::host::leaf::q_sql::par_colz_fini();
 }
-
 #[inline]
 pub(crate) fn sift_par_host_should_cancel() -> bool {
     crate::crt::host::leaf::q_sql::par_should_cancel() != 0
 }
-
 pub(crate) unsafe fn sift_par_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_r3_host_check_interrupts(err) }
 }
-
 #[inline]
 pub(crate) fn sift_par_host_interrupt_pending() -> bool {
     unsafe { u64::from(crate::crt::host::pg_syms::InterruptPending != 0) != 0 }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_par_host_sigmask_push(saved_buf: *mut u8, saved_cap: usize) -> bool {
     unsafe {
         crate::crt::host::leaf::q_sql::par_sigmask_push(saved_buf.cast(), saved_cap as i64) != 0
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_par_host_sigmask_pop(saved_buf: *const u8) {
     unsafe { crate::crt::host::leaf::q_sql::par_sigmask_pop(saved_buf.cast()) };
 }
-
 pub(crate) unsafe fn sift_par_host_alloc_morsel_queue(
     bytes: usize,
     out: *mut *mut CMorselQueue,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SIFT_PAR_SHM_ALIGN == 128
     unsafe {
         crate::crt::host::return_value(out, |result| {
             pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0, result, err)
         })
     }
 }
-
 pub(crate) unsafe fn sift_par_host_call_feed(
     f: FeedSlotFn,
     ctx: *mut c_void,
@@ -140,7 +114,6 @@ pub(crate) unsafe fn sift_par_host_call_feed(
         })
     }
 }
-
 pub(crate) unsafe fn sift_par_host_call_release(
     f: ReleaseSlotFn,
     ctx: *mut c_void,
@@ -149,7 +122,6 @@ pub(crate) unsafe fn sift_par_host_call_release(
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_par_give(f as *mut c_void, ctx, u64::from(item), err) }
 }
-
 pub(crate) unsafe fn sift_par_host_call_may_feed(
     f: MayFeedFn,
     ctx: *mut c_void,
@@ -162,7 +134,6 @@ pub(crate) unsafe fn sift_par_host_call_may_feed(
         })
     }
 }
-
 pub(crate) unsafe fn sift_par_host_call_fallback(
     f: FallbackItemFn,
     ctx: *mut c_void,
@@ -171,7 +142,6 @@ pub(crate) unsafe fn sift_par_host_call_fallback(
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_par_give(f as *mut c_void, ctx, u64::from(item), err) }
 }
-
 pub(crate) unsafe fn sift_par_host_call_seal(
     f: SealFn,
     ctx: *mut c_void,
@@ -193,7 +163,6 @@ pub(crate) unsafe fn sift_par_host_call_seal(
         })
     }
 }
-
 pub(crate) unsafe fn sift_par_host_call_finish(
     f: FinishFn,
     ctx: *mut c_void,
@@ -201,7 +170,6 @@ pub(crate) unsafe fn sift_par_host_call_finish(
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_par_finish(f as *mut c_void, ctx, err) }
 }
-
 pub(crate) unsafe fn sift_par_host_call_overflow_drain(
     f: OverflowDrainFn,
     ctx: *mut c_void,
@@ -219,30 +187,22 @@ pub(crate) unsafe fn sift_par_host_call_overflow_drain(
         )
     }
 }
-
-// ---- Par pool callbacks & direct public C-ABI exports ----
-
 pub(crate) unsafe fn sift_crt_par_lease_init(lease: *mut CParLease) {
     unsafe { sift_rs_par_lease_init(lease) };
 }
-
 pub(crate) fn sift_crt_par_pool_before_shmem_exit() {
     sift_rs_par_pool_before_shmem_exit();
 }
-
 pub(crate) fn sift_crt_par_pool_proc_exit() {
     sift_rs_par_pool_proc_exit();
 }
-
 pub(crate) fn sift_crt_par_pool_fork_child() {
     sift_rs_par_pool_fork_child();
 }
-
 #[cfg(feature = "testing")]
 pub(crate) fn sift_crt_test_par_pool_idle() -> bool {
     sift_rs_test_par_pool_idle()
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_morsel_init_weighted(
     q: *mut CMorselQueue,
@@ -251,9 +211,9 @@ pub unsafe extern "C" fn sift_morsel_init_weighted(
     work: *const u64,
     n_participants: u32,
 ) {
-    if !unsafe { sift_rs_morsel_init_weighted(q, n_parts, granules, work, n_participants) } {
-        let det = format!("A parallel scan holds at most {} granules.", u32::MAX);
-        unsafe {
+    unsafe {
+        if !sift_rs_morsel_init_weighted(q, n_parts, granules, work, n_participants) {
+            let det = format!("A parallel scan holds at most {} granules.", u32::MAX);
             pg_rs_call(ptr::null_mut(), |eb| {
                 set_pg_err(
                     eb,
@@ -266,7 +226,6 @@ pub unsafe extern "C" fn sift_morsel_init_weighted(
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_morsel_init(
     q: *mut CMorselQueue,
@@ -276,12 +235,10 @@ pub unsafe extern "C" fn sift_morsel_init(
 ) {
     unsafe { sift_morsel_init_weighted(q, n_parts, granules, ptr::null(), n_participants) };
 }
-
 #[inline]
 fn align_up(v: usize, align: usize) -> usize {
     (v + (align - 1)) & !(align - 1)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_arenas_create(
     cx: *mut c_void,
@@ -290,7 +247,6 @@ pub unsafe extern "C" fn sift_par_arenas_create(
     state_bytes: usize,
     work_bytes: usize,
 ) -> *mut CParArenas {
-    // SIFT_ARENA_ALIGN == 64, PG_CACHE_LINE_SIZE == 128, MCXT_ALLOC_HUGE == 1, MCXT_ALLOC_ZERO == 4
     let sz0 = align_up(scratch_bytes, 64);
     let sz1 = align_up(state_bytes, 64);
     let sz2 = align_up(work_bytes, 64);
@@ -327,12 +283,10 @@ pub unsafe extern "C" fn sift_par_arenas_create(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_pool_wait() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_par_pool_wait(eb)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_run(
     cfg: *const CParCfg,
@@ -341,8 +295,7 @@ pub unsafe extern "C" fn sift_par_run(
     arenas: *mut CParArenas,
     rel: *mut HostRel,
 ) -> bool {
-    let mut ok = true;
-    let mut rethrow_worker = false;
+    let (mut ok, mut rethrow_worker) = (true, false);
     let mut werr = CShmErr {
         code: 0,
         arg0: 0,

@@ -1,14 +1,9 @@
-//! `sift_col` reloption descriptor table (`Sync`-safe `&'static CStr` entries).
-
 use core::ffi::{CStr, c_int};
 use core::ptr;
-
 use sift_col_am::options::{
     SIFT_COL_DEAD_AUTO, SIFT_DEFAULT_WRITE_BUFFER_LIMIT, SIFT_SUPER_DEFAULT_FAN, SIFT_SUPER_MAX_FAN,
 };
-
 pub use sift_pg_col::host::types::CReloptDesc;
-
 #[derive(Copy, Clone, Debug)]
 pub struct ReloptSpec {
     pub kind: c_int,
@@ -25,7 +20,6 @@ pub struct ReloptSpec {
     pub validator_id: c_int,
     pub lockmode: c_int,
 }
-
 impl ReloptSpec {
     pub fn to_c(self) -> CReloptDesc {
         CReloptDesc {
@@ -45,7 +39,6 @@ impl ReloptSpec {
         }
     }
 }
-
 const fn r_int(
     name: &'static CStr,
     desc: &'static CStr,
@@ -69,7 +62,6 @@ const fn r_int(
         lockmode: 0,
     }
 }
-
 const fn r_real(name: &'static CStr, desc: &'static CStr, d: f64, lo: f64, hi: f64) -> ReloptSpec {
     ReloptSpec {
         kind: 1,
@@ -87,7 +79,6 @@ const fn r_real(name: &'static CStr, desc: &'static CStr, d: f64, lo: f64, hi: f
         lockmode: 0,
     }
 }
-
 const fn r_bool(name: &'static CStr, desc: &'static CStr, d: bool) -> ReloptSpec {
     ReloptSpec {
         kind: 2,
@@ -105,7 +96,6 @@ const fn r_bool(name: &'static CStr, desc: &'static CStr, d: bool) -> ReloptSpec
         lockmode: 0,
     }
 }
-
 const fn r_str(
     name: &'static CStr,
     desc: &'static CStr,
@@ -129,7 +119,6 @@ const fn r_str(
         lockmode,
     }
 }
-
 const fn r_enum(kind: c_int, name: &'static CStr, desc: &'static CStr) -> ReloptSpec {
     ReloptSpec {
         kind,
@@ -147,7 +136,6 @@ const fn r_enum(kind: c_int, name: &'static CStr, desc: &'static CStr) -> Relopt
         lockmode: 0,
     }
 }
-
 pub static COL_RELOPTS: &[ReloptSpec] = &[
     r_int(c"compact_l0_threshold", c"L0 parts before compaction", -1, -1, i32::MAX),
     r_real(c"dead_scale_factor", c"Dead row fraction for rewrite", -1.0, -1.0, 1.0),

@@ -1,10 +1,3 @@
-//! Host bridge and C-caller trampolines for `sift-keystore` (replaces `col_ks.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::am::relation_access::{
     EXCLUSIVE_LOCK, cm_rel_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree,
     sift_cpg_rel_name, sift_cpg_rel_oid, sift_r3_raise_err_try,
@@ -13,18 +6,18 @@ use crate::host::f1::sift_rs_ks_finish_layout;
 use crate::host::types::{
     CDICT_HEADER_U32S, CDictInfo, CDirSnapView, CKeystoreNeed, CSiftSegEntry, VRUN_HEAD_SIZE,
 };
-use crate::pg_prim::{sift_cpg_check_interrupts, sift_cpg_dir_free, sift_cpg_unlock_page};
-use crate::pg_rs_call;
-use sift_pg_core::sys::root::extent::SiftExtent as CSiftExtent;
-
 pub use crate::ks_catalog::{
     ks_dep_scan, sift_keystore_follow_names, sift_ks_collect_all_drop_heaps_try,
     sift_ks_drop_unused_for_heap_try, sift_ks_ensure_one_try, sift_ks_find_try,
     sift_ks_follow_names_try, sift_ks_follow_owner_try, sift_ks_init_store_if_exists_try,
 };
-
+use crate::pg_prim::{sift_cpg_check_interrupts, sift_cpg_dir_free, sift_cpg_unlock_page};
+use crate::pg_rs_call;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_core::sys::root::extent::SiftExtent as CSiftExtent;
 pub(super) const SIFT_KEYSTORE_MERGE_LOCK_BLKNO: u32 = 6;
-
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct KsRelation {
@@ -323,7 +316,6 @@ pub(super) unsafe extern "C" fn vs_refuse_ibld(
     unsafe { vs_refuse_rel(t.cast()) };
     0.0
 }
-
 pub unsafe fn sift_ks_own_view(
     cx: *mut HostMemCtx,
     ptr_v: *mut c_void,
@@ -333,7 +325,6 @@ pub unsafe fn sift_ks_own_view(
     let mut slot = ptr::null_mut();
     unsafe { crate::pg_prim::sift_cpg_mcxt_register_drop(cx, ptr_v, drop_fn, &mut slot, err) }
 }
-
 pub unsafe fn sift_ks_rel_info(
     rel: *mut HostRel,
     oid_out: &mut u32,
@@ -341,62 +332,56 @@ pub unsafe fn sift_ks_rel_info(
     name_buf: *mut u8,
     name_cap: usize,
 ) {
-    let info = unsafe { cm_rel_info(rel) };
     unsafe {
+        let info = cm_rel_info(rel);
         *oid_out = sift_cpg_rel_oid(rel);
         *file_out = info.file_number;
-    }
-    if name_cap > 0 {
-        let nm = unsafe { sift_cpg_rel_name(rel) };
-        let len = unsafe { core::ffi::CStr::from_ptr(nm) }
-            .to_bytes()
-            .len()
-            .min(name_cap - 1);
-        unsafe {
+        if name_cap > 0 {
+            let nm = sift_cpg_rel_name(rel);
+            let len = core::ffi::CStr::from_ptr(nm)
+                .to_bytes()
+                .len()
+                .min(name_cap - 1);
             ptr::copy_nonoverlapping(nm.cast::<u8>(), name_buf, len);
             *name_buf.add(len) = 0;
         }
     }
 }
-
 pub unsafe fn sift_ks_finish_layout_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_ks_finish_layout(rel) }
 }
-
 pub unsafe fn sift_ks_dir_read_try(
     rel: *mut HostRel,
     empty: bool,
     out: &mut CDirSnapView,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-        (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-    let st = if empty {
-        unsafe { sift_ks_empty_dir(&mut snap, &mut segs, &mut nsegs, &mut ver, err) }
-    } else {
-        unsafe {
+    unsafe {
+        let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
+            (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
+        let st = if empty {
+            sift_ks_empty_dir(&mut snap, &mut segs, &mut nsegs, &mut ver, err)
+        } else {
             crate::pg_prim::sift_cpg_dir_read(
                 rel, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, err,
             )
-        }
-    };
-    if st == SiftStatus::Ok {
-        *out = CDirSnapView {
-            snap,
-            segs: segs.cast(),
-            nsegs,
-            version: ver as u32,
         };
+        if st == SiftStatus::Ok {
+            *out = CDirSnapView {
+                snap,
+                segs: segs.cast(),
+                nsegs,
+                version: ver as u32,
+            };
+        }
+        st
     }
-    st
 }
-
 pub unsafe fn sift_ks_dir_free(snap: *mut c_void) {
     if !snap.is_null() {
         unsafe { sift_cpg_dir_free(snap) };
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_ks_write_run_try(
     rel: *mut HostRel,
@@ -412,7 +397,6 @@ pub unsafe fn sift_ks_write_run_try(
     meta_flag: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut out = match crate::common::init_strinfo(err) {
             Ok(s) => s,
@@ -450,14 +434,12 @@ pub unsafe fn sift_ks_write_run_try(
             sift_cpg_pfree(out.data.cast());
             return st;
         }
-
         let st = crate::pg_prim::sift_cpg_wt_finish(wt, err);
         if st != SiftStatus::Ok {
             sift_cpg_pfree(out.data.cast());
             return st;
         }
-        let mut rel_ext = ptr::null_mut();
-        let mut nrel = 0i32;
+        let (mut rel_ext, mut nrel) = (ptr::null_mut(), 0i32);
         let mut old_gens = [0u64; 4];
         if nold > 0 {
             let sz = (nold as usize) * 33 * core::mem::size_of::<CSiftExtent>();
@@ -503,7 +485,6 @@ pub unsafe fn sift_ks_write_run_try(
             if st != SiftStatus::Ok {
                 crate::host::sys::sift_extension_unlock(rel);
                 sift_cpg_pfree(out.data.cast());
-
                 return st;
             }
             cur = crate::host::f1::sift_rs_ks_merge_current_check(
@@ -539,15 +520,12 @@ pub unsafe fn sift_ks_write_run_try(
         st
     }
 }
-
 pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut HostRel) {
     unsafe { sift_cpg_unlock_page(rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
 }
-
 pub unsafe fn sift_ks_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_cpg_check_interrupts(err) }
 }
-
 pub(super) unsafe fn vs_refuse_rel(rel: *mut HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {

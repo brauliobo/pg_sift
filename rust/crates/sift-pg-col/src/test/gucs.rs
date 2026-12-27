@@ -1,14 +1,9 @@
-//! Table-driven `SIFT_TESTING` GUC registration for `sift_col` (migrated from `col_f1_pg_test.c`).
-
-use crate::leaves::pg_leaf;
-use crate::leaves::testing;
+use crate::leaves::{pg_leaf, testing};
 use core::ffi::{CStr, c_char, c_double, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicI64, AtomicU64};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
 #[unsafe(no_mangle)]
 pub static sift_cseg_dict_blocks: AtomicU64 = AtomicU64::new(0);
 #[unsafe(no_mangle)]
@@ -31,7 +26,6 @@ pub static sift_test_col_spool_est_bytes: AtomicI32 = AtomicI32::new(0);
 pub static sift_test_col_spool_ranges: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub static sift_test_eq_sel_cnt: AtomicI64 = AtomicI64::new(0);
-
 unsafe extern "C" {
     static mut sift_col_wbuf_ref: bool;
     static mut sift_col_wbuf_key_range: bool;
@@ -65,8 +59,6 @@ unsafe extern "C" {
     static mut sift_test_derived_change_audit: bool;
     static mut sift_test_scope_no_dsets: bool;
     static mut sift_test_scope_no_checkpoint_diff: bool;
-
-    // Int GUC backing globals
     static mut sift_test_col_rollup_panic: c_int;
     static mut sift_test_col_merge_error: c_int;
     static mut sift_test_col_gorder_rows: c_int;
@@ -118,17 +110,12 @@ unsafe extern "C" {
     static mut sift_test_check_index_passes: c_int;
     static mut sift_test_check_heap_passes: c_int;
     static mut sift_test_check_rechecks: c_int;
-
-    // Real GUC backing globals
     static mut sift_col_auto_merge_fragmentation: c_double;
     static mut sift_col_auto_merge_wal_pct: c_double;
     static mut sift_col_auto_merge_buffer_pct: c_double;
-
-    // String GUC backing globals
     static mut sift_test_dsm_fail: *mut c_char;
     static mut sift_test_maint_crash: *mut c_char;
 }
-
 fn reg_bool(name: &CStr, desc: &'static CStr, var: *mut bool, boot: bool) -> Result<(), SiftError> {
     unsafe {
         pg_leaf!(
@@ -140,7 +127,6 @@ fn reg_bool(name: &CStr, desc: &'static CStr, var: *mut bool, boot: bool) -> Res
         )
     }
 }
-
 fn reg_int(
     name: &CStr,
     desc: &'static CStr,
@@ -165,7 +151,6 @@ fn reg_int(
         )
     }
 }
-
 fn reg_real(
     name: &CStr,
     desc: &'static CStr,
@@ -186,7 +171,6 @@ fn reg_real(
         )
     }
 }
-
 fn reg_str(
     name: &CStr,
     desc: &'static CStr,
@@ -203,7 +187,6 @@ fn reg_str(
         )
     }
 }
-
 fn register_bool_gucs() -> Result<(), SiftError> {
     let bools: &[(&CStr, &CStr, *mut bool, bool)] = &[
         (c"sift.test_legacy_part_tail", c"Testing: new Format 2 relations store tail pointers in the manifest instead of in PartTail pages.", &raw mut sift_test_legacy_part_tail, false),
@@ -244,7 +227,6 @@ fn register_bool_gucs() -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 fn register_int_gucs() -> Result<(), SiftError> {
     const IMAX: i64 = i32::MAX as i64;
     let ints: &[(&CStr, &CStr, *mut c_int, i64, i64, i64, bool, bool)] = &[
@@ -314,10 +296,6 @@ fn register_int_gucs() -> Result<(), SiftError> {
     }
     Ok(())
 }
-
-///
-/// # Safety
-/// Must be called during extension `_PG_init` on the PostgreSQL backend thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_test_gucs(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {

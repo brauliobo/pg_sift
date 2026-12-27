@@ -1,11 +1,10 @@
 //! BM25 full-text engine: analysis, postings, ranking, its SIMD kernels and its PostgreSQL C-ABI.
-
-pub(crate) use sift_pg_base::c;
-pub(crate) use sift_pg_base::guard;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg;
 pub(crate) use sift_pg_base::try_status;
-
+pub(crate) use sift_pg_base::{c, guard};
+pub mod abi;
+pub mod bitmap_abi;
 pub mod bm25;
 pub mod bm25_kern;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -14,18 +13,14 @@ mod bm25_kern_avx2;
 mod bm25_kern_avx512;
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod bm25_kern_neon;
+pub mod consts;
 pub mod dispatch;
 pub mod entry;
 pub mod eval_direct;
 pub mod rank;
 pub mod rank_direct;
-
-pub mod abi;
-pub mod bitmap_abi;
-pub mod consts;
 pub use abi::*;
 pub use bitmap_abi::*;
-
 pub mod analyze;
 pub mod analyze_api;
 pub mod analyze_doc;

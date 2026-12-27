@@ -1,16 +1,4 @@
-//! Shared sel/comp/dim/dist caches and static stored-plan pruning.
-
 use super::cache::*;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_f2_agg::two_preagg::comp_exec::{two_ctx_needs_hybrid_month, two_dist_span_ok};
-use sift_f2_agg::two_preagg::shared_coord::{
-    SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey,
-};
-
 use crate::common::err_failed;
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::elem::sift_agg_preagg_range_month_aligned;
@@ -34,8 +22,14 @@ use crate::two::core::pg::{
     sift_f2pg_two_rstat_inc,
 };
 use crate::two::fold::par::{TwoDistSet, TwoFoldGran, two_preagg_cal_key};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_f2_agg::two_preagg::comp_exec::{two_ctx_needs_hybrid_month, two_dist_span_ok};
+use sift_f2_agg::two_preagg::shared_coord::{
+    SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey,
+};
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_sel_get(
     ctx: &mut CTwoPreaggCtx,
@@ -54,7 +48,6 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
     {
         return ptr::null_mut();
     }
-    // SAFETY: `ctx.shared`, `ctx.pb.pp`, `cd` are valid.
     unsafe {
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
         let mapped_nn = if ctx.ext.is_null() {
@@ -104,7 +97,6 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
         s
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_comp_get(
     ctx: &CTwoPreaggCtx,
@@ -118,7 +110,6 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
     if ctx.shared.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `ctx.shared`, `cd` are valid.
     unsafe {
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
         let cdr = &*cd;
@@ -178,7 +169,6 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
         sc
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn two_preagg_shared_dim_get(
     ctx: &CTwoPreaggCtx,
@@ -201,7 +191,6 @@ unsafe fn two_preagg_shared_dim_get(
     {
         return ptr::null_mut();
     }
-    // SAFETY: `ssel`, `ctx.shared`, `cd` are valid.
     unsafe {
         let sselr = &*ssel;
         if sselr.nsel == 0 {
@@ -248,9 +237,7 @@ unsafe fn two_preagg_shared_dim_get(
         let nc = gran.ncells as usize;
         let mut vals = vec![CTwoKeyValue::default(); nc];
         let mut valid = vec![0u8; nc];
-        let mut ok = true;
-        let cdr = &*cd;
-        let du = dim as usize;
+        let (mut ok, cdr, du) = (true, &*cd, dim as usize);
         for si in 0..(sselr.nsel as usize) {
             let c = sselr.sel[si];
             let cu = c as usize;
@@ -305,7 +292,6 @@ unsafe fn two_preagg_shared_dim_get(
         sd
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_dist_get(
     ctx: &CTwoPreaggCtx,
@@ -324,7 +310,6 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
     if ctx.shared.is_null() || ssel.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `ssel`, `ctx.shared`, `cd` are valid.
     unsafe {
         let sselr = &*ssel;
         if sselr.nsel == 0 {
@@ -348,9 +333,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         }
         let cdr = &*cd;
         let mut lo = u64::MAX;
-        let mut hi = 0u64;
-        let mut used = 0u64;
-        let mut nvalues = 0u64;
+        let (mut hi, mut used, mut nvalues) = (0u64, 0u64, 0u64);
         for si in 0..(sselr.nsel as usize) {
             let grp = pag_group(cdr, gran.cells, sselr.sel[si]);
             let dref = &*pag_dist_ref(cdr, grp, c_int::from(dim), c_int::from(bin));
@@ -406,7 +389,6 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         sd
     }
 }
-
 pub(crate) unsafe fn two_preagg_shared_attach_dims(
     ctx: &CTwoPreaggCtx,
     f: &mut TwoFoldGran,
@@ -419,7 +401,6 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
     if ctx.shared.is_null() || f.nsel == 0 || f.shared_sel.is_null() {
         return;
     }
-    // SAFETY: `ctx.ext`, `ctx.plan`, `ctx.keyvec` are valid.
     unsafe {
         let mut m = f.key_mask;
         while m != 0 {
@@ -466,7 +447,6 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
         }
     }
 }
-
 fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStored) -> bool {
     if st.granularity != TWO_PREAGG_PART || st.plan_layout.ncubes <= 0 {
         return true;
@@ -481,7 +461,6 @@ fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStore
     } else {
         true
     };
-    // SAFETY: `ctx.u` and `ctx.u->pipe` are valid.
     unsafe {
         let rdim = if ctx.range_dim >= 0 && !(*ctx.u).pipe.is_null() {
             (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast::<c_void>()
@@ -522,7 +501,6 @@ fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStore
         false
     }
 }
-
 pub(crate) unsafe fn two_preagg_prune_stored_static(
     ctx: &mut CTwoPreaggCtx,
     host: *mut c_void,
@@ -530,7 +508,6 @@ pub(crate) unsafe fn two_preagg_prune_stored_static(
     if ctx.stored.is_null() {
         return true;
     }
-    // SAFETY: `ctx.stored` is a PG `List *` of `CSiftPreaggStored *`.
     unsafe {
         let no_emb = !host.is_null() && !sift_f2pg_two_rel_has_emb_preagg(host.cast());
         let list = pg_list_ptrs(ctx.stored);
@@ -549,12 +526,10 @@ pub(crate) unsafe fn two_preagg_prune_stored_static(
         true
     }
 }
-
 pub(crate) fn two_preagg_ctx_needs_hybrid_month(ctx: &CTwoPreaggCtx) -> bool {
     if !ctx.allow_partial_month || ctx.stored.is_null() {
         return false;
     }
-    // SAFETY: `ctx.u->pipe` and `ctx.stored` are valid.
     unsafe {
         let aligned = ctx.range_dim >= 0
             && !(*ctx.u).pipe.is_null()

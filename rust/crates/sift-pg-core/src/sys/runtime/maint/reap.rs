@@ -1,22 +1,13 @@
-//! C-ABI FFI exports for maintenance worker lifecycle, dead-PID/lease reaping,
-//! and relation read-heat decay (`src/core/maint/sched_reap.c` -> `sift-maint::sched::reap`).
-
+use crate::sys::runtime::maint::sched::{
+    CMaintRelHold, CMaintSlot, CMaintWorkerSlot, SIFT_MAINT_REL_HOLDS, maint_kind_from_u8,
+};
 use core::cell::Cell;
 use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
 use sift_maint::step_fsm::kind_backoff_us;
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, SkipReason};
 use sift_shm::fmix32;
-
-use crate::sys::runtime::maint::sched::CMaintRelHold;
-use crate::sys::runtime::maint::sched::CMaintSlot;
-use crate::sys::runtime::maint::sched::CMaintWorkerSlot;
-use crate::sys::runtime::maint::sched::SIFT_MAINT_REL_HOLDS;
-use crate::sys::runtime::maint::sched::maint_kind_from_u8;
-
 const MAINT_HEAT_SLOTS: usize = 1024;
-
 #[derive(Copy, Clone, Debug)]
 pub struct CWorkerTicket {
     pub worker: i32,
@@ -24,7 +15,6 @@ pub struct CWorkerTicket {
     pub pool: u8,
     pub session_launched: u8,
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CReapOwners {
     pub gen_seen: u32,
@@ -32,13 +22,11 @@ pub struct CReapOwners {
     pub _pad: [u8; 3],
     pub worker_gen: [i32; MAX_WORKERS],
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CReapClaimOut {
     pub slot_idx: i32,
     pub backoff_us: i64,
 }
-
 #[inline]
 unsafe fn free_worker_slot(ws: &mut CMaintWorkerSlot, active_workers: *mut u32) {
     let generation = ws.generation;
@@ -46,14 +34,8 @@ unsafe fn free_worker_slot(ws: &mut CMaintWorkerSlot, active_workers: *mut u32) 
         generation,
         ..CMaintWorkerSlot::default()
     };
-    // SAFETY: `active_workers` is a valid aligned DSM `u32` atomic.
     unsafe { (&*active_workers.cast::<AtomicU32>()).fetch_sub(1, Ordering::AcqRel) };
 }
-
-/// Free one worker slot and decrement `active_workers`.
-///
-/// # Safety
-/// `workers` holds `MAX_WORKERS` entries; `active_workers` is a valid DSM `u32` atomic.
 pub unsafe fn sift_rs_maint_worker_free(
     workers: *mut CMaintWorkerSlot,
     active_workers: *mut u32,
@@ -62,14 +44,8 @@ pub unsafe fn sift_rs_maint_worker_free(
     if workers.is_null() || active_workers.is_null() || w < 0 || (w as usize) >= MAX_WORKERS {
         return;
     }
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe { free_worker_slot(&mut *workers.add(w as usize), active_workers) };
 }
-
-/// Clear any starting (`state == 1`) worker slots when `incompatible != 0`.
-///
-/// # Safety
-/// `workers` holds `MAX_WORKERS` entries; `active_workers` is a valid DSM `u32` atomic.
 pub unsafe fn sift_rs_maint_worker_clear_starting(
     workers: *mut CMaintWorkerSlot,
     active_workers: *mut u32,
@@ -77,7 +53,6 @@ pub unsafe fn sift_rs_maint_worker_clear_starting(
     if workers.is_null() || active_workers.is_null() {
         return;
     }
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         for ws in slice::from_raw_parts_mut(workers, MAX_WORKERS) {
             if ws.state == 1 {
@@ -86,11 +61,6 @@ pub unsafe fn sift_rs_maint_worker_clear_starting(
         }
     }
 }
-
-/// Transition a worker slot to `state = 2` (running) on connect.
-///
-/// # Safety
-/// `workers` holds `MAX_WORKERS` entries; `active_workers` is valid; caller holds `m->lock` exclusively.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_worker_started(
     workers: *mut CMaintWorkerSlot,
@@ -109,7 +79,6 @@ pub unsafe fn sift_rs_maint_worker_started(
     {
         return false;
     }
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let arr = slice::from_raw_parts_mut(workers, MAX_WORKERS);
         let taken = arr.iter().filter(|w| w.state != 0).count() as i32;
@@ -138,11 +107,6 @@ pub unsafe fn sift_rs_maint_worker_started(
         ok
     }
 }
-
-/// True if any worker slot `< worker` serves `db`.
-///
-/// # Safety
-/// `workers` holds `MAX_WORKERS` entries; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_worker_has_earlier(
     workers: *const CMaintWorkerSlot,
     worker: i32,
@@ -152,15 +116,9 @@ pub unsafe fn sift_rs_maint_worker_has_earlier(
         return false;
     }
     let lim = (worker as usize).min(MAX_WORKERS);
-    // SAFETY: caller holds `m->lock`.
     let arr = unsafe { slice::from_raw_parts(workers, lim) };
     arr.iter().any(|w| w.state != 0 && w.db == db)
 }
-
-/// Retire a throttled worker if an earlier slot already serves its database.
-///
-/// # Safety
-/// `workers` holds `MAX_WORKERS` entries; `active_workers` valid; caller holds `m->lock` exclusively.
 pub unsafe fn sift_rs_maint_worker_retire_throttled(
     workers: *mut CMaintWorkerSlot,
     active_workers: *mut u32,
@@ -174,7 +132,6 @@ pub unsafe fn sift_rs_maint_worker_retire_throttled(
     {
         return false;
     }
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let ws = &*workers.add(worker as usize);
         if ws.state == 2
@@ -187,11 +144,6 @@ pub unsafe fn sift_rs_maint_worker_retire_throttled(
         false
     }
 }
-
-/// Retire an excess worker when active workers exceed `maxw`.
-///
-/// # Safety
-/// `workers` holds `MAX_WORKERS` entries; `active_workers` valid; caller holds `m->lock` exclusively.
 pub unsafe fn sift_rs_maint_worker_retire_excess(
     workers: *mut CMaintWorkerSlot,
     active_workers: *mut u32,
@@ -206,7 +158,6 @@ pub unsafe fn sift_rs_maint_worker_retire_excess(
     {
         return false;
     }
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let arr = slice::from_raw_parts(workers, MAX_WORKERS);
         let taken = arr.iter().filter(|w| w.state != 0).count() as i32;
@@ -218,12 +169,6 @@ pub unsafe fn sift_rs_maint_worker_retire_excess(
         false
     }
 }
-
-/// Collect distinct sorted owner PIDs from workers, claimed slots, and relation holds.
-/// Returns the number of unique PIDs written into `pids_out`.
-///
-/// # Safety
-/// Caller holds `m->lock`; all pointers valid with stated capacities.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_collect_owner_pids(
     workers: *const CMaintWorkerSlot,
@@ -241,7 +186,6 @@ pub unsafe fn sift_rs_maint_collect_owner_pids(
     if workers.is_null() || slots.is_null() || pids_out.is_null() {
         return 0;
     }
-    // SAFETY: caller holds `m->lock` and all slices are valid.
     unsafe {
         let w_arr = slice::from_raw_parts(workers, MAX_WORKERS);
         let s_arr = slice::from_raw_parts(slots, MAINT_SLOTS);
@@ -249,7 +193,6 @@ pub unsafe fn sift_rs_maint_collect_owner_pids(
         let mut lapsed = false;
         let mut worker_gen = [-1i32; MAX_WORKERS];
         let mut pids = Vec::with_capacity(MAX_WORKERS + c_arr.len() + SIFT_MAINT_REL_HOLDS);
-
         for (w, ws) in w_arr.iter().enumerate() {
             let running = ws.state == 2;
             lapsed |= ws.state == 1 && ws.lease_until < now;
@@ -287,13 +230,6 @@ pub unsafe fn sift_rs_maint_collect_owner_pids(
         out_n
     }
 }
-
-/// Reap lapsed worker leases, dead worker slots, dead rel_holds, and collect dead claimed slots
-/// (marking their `failures`, `crashes`, `last_skip` and returning their backoff durations for C
-/// to call `sift_maint_unclaim`/`sift_maint_requeue`/`sift_maint_tally_end`).
-///
-/// # Safety
-/// Caller holds `m->lock` exclusively; all pointers valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_reap_dead(
     workers: *mut CMaintWorkerSlot,
@@ -315,7 +251,6 @@ pub unsafe fn sift_rs_maint_reap_dead(
     if workers.is_null() || active_workers.is_null() || slots.is_null() {
         return 0;
     }
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let dead = if ndead == 0 || dead_pids.is_null() {
             &[][..]
@@ -376,21 +311,13 @@ pub unsafe fn sift_rs_maint_reap_dead(
         count
     }
 }
-
-/// Compute failure backoff in microseconds via `sift_maint::step_fsm::kind_backoff_us`.
 pub fn sift_rs_maint_kind_backoff_us(kind: u8, failures: u32, naptime_ms: u32) -> i64 {
     let mk = maint_kind_from_u8(kind);
     kind_backoff_us(mk, failures, naptime_ms)
 }
-
 thread_local! {
     static HEAT_READS: Cell<u32> = const { Cell::new(0) };
 }
-
-/// Sampled 1-in-128 relation read heat increment (`sift_maint_heat_note`).
-///
-/// # Safety
-/// `heat` must point to `MAINT_HEAT_SLOTS` (1024) aligned DSM `u32` atomics.
 pub unsafe fn sift_rs_maint_heat_note(heat: *mut u32, rel: u32) {
     if heat.is_null() {
         return;
@@ -402,28 +329,16 @@ pub unsafe fn sift_rs_maint_heat_note(heat: *mut u32, rel: u32) {
     });
     if (next & 127) == 0 {
         let idx = (fmix32(rel) as usize) % MAINT_HEAT_SLOTS;
-        // SAFETY: `idx < MAINT_HEAT_SLOTS` within DSM `heat[1024]`.
         unsafe { (&*heat.add(idx).cast::<AtomicU32>()).fetch_add(1, Ordering::Relaxed) };
     }
 }
-
-/// Read relation heat counter (`sift_maint_heat`).
-///
-/// # Safety
-/// `heat` must point to `MAINT_HEAT_SLOTS` (1024) aligned DSM `u32` atomics.
 pub unsafe fn sift_rs_maint_heat(heat: *const u32, rel: u32) -> u32 {
     if heat.is_null() {
         return 0;
     }
     let idx = (fmix32(rel) as usize) % MAINT_HEAT_SLOTS;
-    // SAFETY: `idx < MAINT_HEAT_SLOTS` within DSM `heat[1024]`.
     unsafe { (&*heat.add(idx).cast::<AtomicU32>()).load(Ordering::Relaxed) }
 }
-
-/// Halve all heat counters once per `naptime_ms` (`sift_maint_heat_decay_due`).
-///
-/// # Safety
-/// `heat` holds 1024 aligned DSM `u32` atomics; `heat_decayed_us` is a valid DSM `u64` atomic.
 pub unsafe fn sift_rs_maint_heat_decay_due(
     heat: *mut u32,
     heat_decayed_us: *mut u64,
@@ -433,7 +348,6 @@ pub unsafe fn sift_rs_maint_heat_decay_due(
     if heat.is_null() || heat_decayed_us.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid DSM atomics.
     unsafe {
         let ts_a = &*heat_decayed_us.cast::<AtomicU64>();
         let at = ts_a.load(Ordering::Relaxed);

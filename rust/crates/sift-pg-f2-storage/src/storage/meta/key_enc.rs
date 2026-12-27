@@ -1,14 +1,9 @@
-//! C-ABI FFI exports for order-preserving sort key encoding (`src/col/f2/key/marks.h`),
-//! backed by `sift_f2_wire::key_marks::enc` and replacing `src/col/f2/key/enc.c`.
-
 use core::cmp::Ordering;
 use core::slice;
-
 use sift_f2_wire::key_marks::enc::{
     SiftKeyCol, SiftKeyKind, SiftKeySpec, SiftKeyVal as WireKeyVal, encode_key_tuple,
     encode_key_val, key_tuple_cmp, key_val_cmp, key_val_encodable,
 };
-
 /// C-ABI mirror of `SiftKeyVal` in `src/col/f2/key/marks.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -19,12 +14,6 @@ pub struct SiftKeyValC {
     pub p: *const u8,
     pub len: u32,
 }
-
-/// Converts a C `SiftKeyVal` into a borrowed `sift_f2_wire::key_marks::SiftKeyVal`.
-///
-/// # Safety
-/// If `c.kind` is `Uuid`, `Numeric`, or `Text` and `!v.isnull` and `v.len > 0`,
-/// `v.p` must be valid for `v.len` readable bytes.
 pub(crate) fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Option<WireKeyVal<'a>> {
     if v.isnull {
         return Some(WireKeyVal::Null);
@@ -40,41 +29,29 @@ pub(crate) fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Option<Wi
             } else if v.p.is_null() {
                 return None;
             } else {
-                // SAFETY: caller guarantees `v.p` is readable for `v.len` bytes.
                 unsafe { slice::from_raw_parts(v.p, v.len as usize) }
             };
             Some(WireKeyVal::Bytes(bytes))
         }
     }
 }
-
-/// # Safety
-/// `s` must be null or point to a valid `SiftKeySpec`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_spec_valid(s: *const SiftKeySpec) -> bool {
     if s.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid `s`.
     unsafe { (*s).is_valid() }
 }
-
-/// # Safety
-/// `c` and `v` must point to valid `SiftKeyCol` and `SiftKeyValC`.
 pub unsafe fn sift_key_val_encodable(c: *const SiftKeyCol, v: *const SiftKeyValC) -> bool {
     if c.is_null() || v.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid `c` and `v`.
     let (col, val) = unsafe { (&*c, &*v) };
     let Some(w) = c_val_to_wire(col, val) else {
         return false;
     };
     key_val_encodable(col, w)
 }
-
-/// # Safety
-/// `c`, `v` must be valid; `out` must be writable for `cap` bytes; `truncated` may be null.
 pub unsafe fn sift_key_enc_val(
     c: *const SiftKeyCol,
     v: *const SiftKeyValC,
@@ -82,7 +59,6 @@ pub unsafe fn sift_key_enc_val(
     cap: u32,
     truncated: *mut bool,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() || v.is_null() || (cap > 0 && out.is_null()) {
             return 0;
@@ -107,10 +83,6 @@ pub unsafe fn sift_key_enc_val(
         }
     }
 }
-
-/// # Safety
-/// `s` must be valid; `vals` must hold `n` entries when `n > 0`; `out` must hold
-/// `s.key_bytes` writable bytes; `truncated` may be null.
 pub unsafe fn sift_key_enc_tuple(
     s: *const SiftKeySpec,
     vals: *const SiftKeyValC,
@@ -118,7 +90,6 @@ pub unsafe fn sift_key_enc_tuple(
     out: *mut u8,
     truncated: *mut bool,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || out.is_null() {
             return 0;
@@ -142,9 +113,6 @@ pub unsafe fn sift_key_enc_tuple(
         }
         match encode_key_tuple(spec, &wire_vals[..count], dst) {
             Ok((written, trunc)) => {
-                // Note: `sift_key_enc_tuple` in C does not set `*truncated = true` solely
-                // because `len == key_bytes` when no subsequent column overflows; `encode_key_tuple`
-                // only sets `trunc` when `len >= kb` and another column remains or a value overflows.
                 if trunc && !truncated.is_null() {
                     *truncated = true;
                 }
@@ -157,9 +125,6 @@ pub unsafe fn sift_key_enc_tuple(
         }
     }
 }
-
-/// # Safety
-/// `c`, `a`, and `b` must point to valid `SiftKeyCol` and `SiftKeyValC`.
 pub unsafe fn sift_key_val_cmp(
     c: *const SiftKeyCol,
     a: *const SiftKeyValC,
@@ -168,7 +133,6 @@ pub unsafe fn sift_key_val_cmp(
     if c.is_null() || a.is_null() || b.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees valid pointers.
     let (col, va, vb) = unsafe { (&*c, &*a, &*b) };
     let (Some(wa), Some(wb)) = (c_val_to_wire(col, va), c_val_to_wire(col, vb)) else {
         return 0;
@@ -179,15 +143,11 @@ pub unsafe fn sift_key_val_cmp(
         Ordering::Greater => 1,
     }
 }
-
-/// # Safety
-/// `spec` must be valid; `a` and `b` must hold `spec.ncols` valid `SiftKeyValC` entries.
 pub unsafe fn sift_key_tuple_cmp(
     spec: *const SiftKeySpec,
     a: *const SiftKeyValC,
     b: *const SiftKeyValC,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if spec.is_null() || a.is_null() || b.is_null() {
             return 0;

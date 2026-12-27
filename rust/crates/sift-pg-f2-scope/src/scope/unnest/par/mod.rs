@@ -1,15 +1,3 @@
-//! Rust-owned parallel unnest driver (`par.c`), eliminating `pg_par.c` completely!
-//! Zero `#[unsafe(no_mangle)]` exports — called directly from `unnest_run`.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-use std::sync::Arc;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::unnest::parallel_streams::{copy_bits_shifted, copy_valid_bits, par_threads_fit};
-use sift_vec::VEC_WORDS;
-
 use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::dict_map::dict_fill_slot_inner;
 use crate::f2::scope::unnest::par_gen::{
@@ -17,29 +5,29 @@ use crate::f2::scope::unnest::par_gen::{
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::{par_elem_keep, par_fold_slot, par_next_batch, par_redo};
-use crate::host::sift_gather_width;
-use crate::host::sift_par_group_create;
-use crate::host::sift_par_pool_threads;
-use crate::host::sift_par_unnest_shape;
-use crate::host::sift_rs_par_run;
-use crate::shared::CParCfg;
-use crate::shared::CParOps;
-use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftF2ElemStream;
-use crate::shared::CSiftParGroupHooks;
-use crate::shared::CSiftParWordShape;
-use crate::shared::CSiftVec;
-use sift_abi::agg::SVEC_DICT32;
-use sift_abi::agg::SVEC_STRVIEW;
+use crate::host::{
+    sift_gather_width, sift_par_group_create, sift_par_pool_threads, sift_par_unnest_shape,
+    sift_rs_par_run,
+};
+use crate::shared::{
+    CParCfg, CParOps, CSiftAggSpec, CSiftF2ElemStream, CSiftParGroupHooks, CSiftParWordShape,
+    CSiftVec,
+};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::unnest::parallel_streams::{copy_bits_shifted, copy_valid_bits, par_threads_fit};
 use sift_pg_agg_exec::par::group_p2::sift_par_group_ops;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_core::sys::runtime::shm_par::CShmErr;
-
+use sift_vec::VEC_WORDS;
+use std::sync::Arc;
 pub mod gen_types;
 mod slot;
 pub use slot::UnParSlotFull;
 use slot::*;
-
 struct UnParState {
     u: *mut CUnRun,
     spec: *const CSiftAggSpec,
@@ -68,7 +56,6 @@ struct UnParState {
     err: *mut SiftErrBuf,
     cb_status: SiftStatus,
 }
-
 impl UnParState {
     fn snap_acquire(&mut self, c: usize, src: *const CSiftGranuleDict) -> Arc<DictSnap> {
         let s = unsafe { &*src };
@@ -104,7 +91,6 @@ impl UnParState {
         self.cur_snap[c] = Some(Arc::clone(&arc));
         arc
     }
-
     fn element_bytes(&self, es: &CSiftF2ElemStream, elem: u32) -> usize {
         let mut bytes = 0usize;
         let mut bits = self.estr;
@@ -133,7 +119,6 @@ impl UnParState {
         }
         bytes
     }
-
     fn next_chunk(&mut self, chunk: &mut UnChunk) -> bool {
         let b = unsafe { &*self.cursor.batch };
         let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
@@ -185,7 +170,6 @@ impl UnParState {
         chunk.end = self.cursor.elem;
         progress
     }
-
     fn read_chunk(&mut self, chunk: &mut UnChunk) -> bool {
         while self.cursor.batch.is_null() || !self.next_chunk(chunk) {
             let u = unsafe { &mut *self.u };
@@ -220,9 +204,7 @@ impl UnParState {
         }
         true
     }
-
     fn slot_fill(&mut self, slot_idx: usize, chunk: &UnChunk) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let b = &*self.cursor.batch;
             let es = &*b.elem.cast::<CSiftF2ElemStream>();
@@ -273,13 +255,11 @@ impl UnParState {
                 .enumerate()
             {
                 let w = self.widths[i];
-
                 ptr::copy_nonoverlapping(
                     src_col.data.cast::<u8>(),
                     sl.base.data[i].cast::<u8>(),
                     (n as usize) * w,
                 );
-
                 sl.base.col[i] = CSiftVec {
                     data: sl.base.data[i],
                     valid: sl.base.valid[i],
@@ -315,7 +295,6 @@ impl UnParState {
                 let dict_ptr = self.slot_snaps[slot_idx][c]
                     .as_ref()
                     .map_or(ptr::null(), |s| ptr::addr_of!(s.c_dict));
-
                 fill_slot_elem_vec(
                     sl,
                     c,
@@ -326,7 +305,6 @@ impl UnParState {
                     type_id,
                     dict_ptr.cast(),
                 );
-
                 let dst_words = (nelems as usize).div_ceil(64) + 1;
                 let dst_sl = slice::from_raw_parts_mut(sl.base.evalid[c], dst_words);
                 let src_sl = if es.child_valid[c].is_null() {
@@ -387,7 +365,6 @@ impl UnParState {
             }
         }
     }
-
     fn mark_folded(&mut self, seq: u32, on: bool) {
         let idx = (seq >> 3) as usize;
         if idx >= self.folded.len() {
@@ -400,7 +377,6 @@ impl UnParState {
             self.folded[idx] &= !(1u8 << (seq & 7));
         }
     }
-
     fn was_folded(&self, seq: u32) -> bool {
         if seq >= self.nbatch {
             return true;
@@ -409,7 +385,6 @@ impl UnParState {
         idx < self.folded.len() && ((self.folded[idx] >> (seq & 7)) & 1) != 0
     }
 }
-
 unsafe extern "C" fn grp_fill_cb(
     ctx: *mut c_void,
     worker: i32,
@@ -419,13 +394,13 @@ unsafe extern "C" fn grp_fill_cb(
     out: *mut crate::shared::CSiftParGroupBatch,
     err: *mut crate::shared::CSiftErr,
 ) -> bool {
-    let r = unsafe { &mut *ctx.cast::<UnParState>() };
-    let sl = &r.slots[(lo as usize) % r.nslots];
-    if let Some(plan) = &r.plan {
-        let w = &mut r.gw[worker as usize];
-        par_gen_fill(plan, r.left, w, sl, out, err.cast())
-    } else {
-        unsafe {
+    unsafe {
+        let r = &mut *ctx.cast::<UnParState>();
+        let sl = &r.slots[(lo as usize) % r.nslots];
+        if let Some(plan) = &r.plan {
+            let w = &mut r.gw[worker as usize];
+            par_gen_fill(plan, r.left, w, sl, out, err.cast())
+        } else {
             sift_par_unnest_batch(
                 r.un,
                 worker,
@@ -436,23 +411,22 @@ unsafe extern "C" fn grp_fill_cb(
         }
     }
 }
-
 unsafe extern "C" fn grp_emit_cb(
     ctx: *mut c_void,
     worker: i32,
     row: *const crate::shared::CSiftParGroupRow,
 ) {
-    let r = unsafe { &*ctx.cast::<UnParState>() };
-    unsafe { sift_agg_gsink_emit(r.sink, worker, row.cast()) };
+    unsafe {
+        let r = &*ctx.cast::<UnParState>();
+        sift_agg_gsink_emit(r.sink, worker, row.cast());
+    }
 }
-
 unsafe extern "C" fn op_feed_cb(ctx: *mut c_void, item: u32) -> bool {
     let r = unsafe { &mut *ctx.cast::<UnParState>() };
     if r.cb_status != SiftStatus::Ok {
         return false;
     }
-    let at = (item as usize) % r.nslots;
-    let mut chunk = UnChunk::default();
+    let (at, mut chunk) = ((item as usize) % r.nslots, UnChunk::default());
     if !r.read_chunk(&mut chunk) {
         return false;
     }
@@ -466,7 +440,6 @@ unsafe extern "C" fn op_feed_cb(ctx: *mut c_void, item: u32) -> bool {
     r.mark_folded(seq, true);
     true
 }
-
 unsafe extern "C" fn op_release_cb(ctx: *mut c_void, item: u32) {
     let r = unsafe { &mut *ctx.cast::<UnParState>() };
     let at = (item as usize) % r.nslots;
@@ -474,20 +447,20 @@ unsafe extern "C" fn op_release_cb(ctx: *mut c_void, item: u32) {
         r.slot_snaps[at][c] = None;
     }
 }
-
 unsafe extern "C" fn op_fallback_cb(ctx: *mut c_void, item: u32) {
-    let r = unsafe { &mut *ctx.cast::<UnParState>() };
-    let at = (item as usize) % r.nslots;
-    let seq = r.seq[at];
-    r.mark_folded(seq, false);
-    slot_materialize_dict(&mut r.slots[at]);
-    let u = unsafe { &mut *r.u };
-    let st = unsafe { par_fold_slot(u, &r.slots[at], r.err) };
-    if st != SiftStatus::Ok {
-        r.cb_status = st;
+    unsafe {
+        let r = &mut *ctx.cast::<UnParState>();
+        let at = (item as usize) % r.nslots;
+        let seq = r.seq[at];
+        r.mark_folded(seq, false);
+        slot_materialize_dict(&mut r.slots[at]);
+        let u = &mut *r.u;
+        let st = par_fold_slot(u, &r.slots[at], r.err);
+        if st != SiftStatus::Ok {
+            r.cb_status = st;
+        }
     }
 }
-
 unsafe extern "C" fn op_phase1_cb(
     ctx: *mut c_void,
     t: i32,
@@ -497,22 +470,23 @@ unsafe extern "C" fn op_phase1_cb(
     d: *mut u32,
     e: *mut CShmErr,
 ) -> bool {
-    let r = unsafe { &*ctx.cast::<UnParState>() };
     unsafe {
+        let r = &*ctx.cast::<UnParState>();
         (sift_par_group_ops.phase1.unwrap_unchecked())(r.grp, t, lo, hi, sc.cast(), d, e.cast())
     }
 }
-
 unsafe extern "C" fn op_prepare_cb(ctx: *mut c_void, t: i32, e: *mut CShmErr) -> bool {
-    let r = unsafe { &*ctx.cast::<UnParState>() };
-    unsafe { (sift_par_group_ops.prepare.unwrap_unchecked())(r.grp, t, e.cast()) }
+    unsafe {
+        let r = &*ctx.cast::<UnParState>();
+        (sift_par_group_ops.prepare.unwrap_unchecked())(r.grp, t, e.cast())
+    }
 }
-
 unsafe extern "C" fn op_seal_cb(ctx: *mut c_void, np: *mut u32, e: *mut CShmErr) -> bool {
-    let r = unsafe { &*ctx.cast::<UnParState>() };
-    unsafe { (sift_par_group_ops.seal.unwrap_unchecked())(r.grp, np, e.cast()) }
+    unsafe {
+        let r = &*ctx.cast::<UnParState>();
+        (sift_par_group_ops.seal.unwrap_unchecked())(r.grp, np, e.cast())
+    }
 }
-
 unsafe extern "C" fn op_phase2_cb(
     ctx: *mut c_void,
     t: i32,
@@ -520,26 +494,28 @@ unsafe extern "C" fn op_phase2_cb(
     w: *mut sift_pg_core::sys::runtime::shm_par::CShmArena,
     e: *mut CShmErr,
 ) -> bool {
-    let r = unsafe { &*ctx.cast::<UnParState>() };
-    unsafe { (sift_par_group_ops.phase2.unwrap_unchecked())(r.grp, t, p, w.cast(), e.cast()) }
-}
-
-unsafe extern "C" fn op_finish_cb(ctx: *mut c_void) {
-    let r = unsafe { &*ctx.cast::<UnParState>() };
-    unsafe { (sift_par_group_ops.finish.unwrap_unchecked())(r.grp) };
-}
-
-unsafe extern "C" fn op_ovf_cb(_ctx: *mut c_void, _l: *const crate::shared::CParRange, _n: u32) {}
-
-unsafe extern "C" fn par_fold_cb(ctx: *mut c_void, row: *const c_void) {
-    let r = unsafe { &*ctx.cast::<UnParState>() };
-    if let Some(plan) = &r.plan {
-        par_gen_fold(r.g, &r.sh, plan, row.cast());
-    } else {
-        unsafe { sift_agg_pin_fold_words(r.g, r.spec, (&raw const r.sh).cast(), row) };
+    unsafe {
+        let r = &*ctx.cast::<UnParState>();
+        (sift_par_group_ops.phase2.unwrap_unchecked())(r.grp, t, p, w.cast(), e.cast())
     }
 }
-
+unsafe extern "C" fn op_finish_cb(ctx: *mut c_void) {
+    unsafe {
+        let r = &*ctx.cast::<UnParState>();
+        (sift_par_group_ops.finish.unwrap_unchecked())(r.grp);
+    }
+}
+unsafe extern "C" fn op_ovf_cb(_ctx: *mut c_void, _l: *const crate::shared::CParRange, _n: u32) {}
+unsafe extern "C" fn par_fold_cb(ctx: *mut c_void, row: *const c_void) {
+    unsafe {
+        let r = &*ctx.cast::<UnParState>();
+        if let Some(plan) = &r.plan {
+            par_gen_fold(r.g, &r.sh, plan, row.cast());
+        } else {
+            sift_agg_pin_fold_words(r.g, r.spec, (&raw const r.sh).cast(), row);
+        }
+    }
+}
 fn log_par_done(nbatch: u32, nthreads: i32, kept: bool) {
     let msg = format!(
         "sift agg unnest: {} batches on {} threads, {}",
@@ -553,11 +529,6 @@ fn log_par_done(nbatch: u32, nthreads: i32, kept: bool) {
     );
     unsafe { crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
 }
-
-/// Direct Rust-internal parallel unnest execution (replaces `sift_agg_unnest_par`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn agg_unnest_par_inner(
     u: &mut CUnRun,
     spec_p: *const CSiftAggSpec,
@@ -566,7 +537,6 @@ pub(crate) unsafe fn agg_unnest_par_inner(
     ran_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ran_out = false;
         let ncols = u.ncols.max(0) as usize;
@@ -648,8 +618,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
         }
         let left = x.elem.left;
         let plan_active = plan.is_some();
-        let mut un_ptr = ptr::null_mut();
-        let mut sink_ptr = ptr::null_mut();
+        let (mut un_ptr, mut sink_ptr) = (ptr::null_mut(), ptr::null_mut());
         let mut ar_ptr = ptr::null_mut();
         let st = u_pg_par_setup(
             pg_cx,
@@ -741,8 +710,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
             finish: Some(op_finish_cb),
             overflow_drain: Some(op_ovf_cb),
         };
-        let mut done = false;
-        let mut rethrow = false;
+        let (mut done, mut rethrow) = (false, false);
         let mut werr: CShmErr = core::mem::zeroed();
         let st = sift_rs_par_run(
             &cfg,
@@ -790,8 +758,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
                 return rst;
             }
             state.cursor = UnCursor::default();
-            let mut seq = 0u32;
-            let mut chunk = UnChunk::default();
+            let (mut seq, mut chunk) = (0u32, UnChunk::default());
             while state.read_chunk(&mut chunk) {
                 let was = state.was_folded(seq);
                 seq = seq.wrapping_add(1);

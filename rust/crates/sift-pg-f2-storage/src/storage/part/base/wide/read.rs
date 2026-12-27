@@ -1,7 +1,4 @@
-//! Split submodule of `wide`.
-
 use super::*;
-
 pub(crate) fn wide_read_ranges_impl(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -15,19 +12,16 @@ pub(crate) fn wide_read_ranges_impl(
     }
     let cache_put = mode != SIFT_IOS_MAINT_SEQ;
     if n == 1 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let r0 = unsafe { *ranges };
         return wide_read_one(
             rel,
             part,
             r0.off,
             r0.len as u64,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { dst_base.add(r0.dst_off as usize) },
             cache_put,
         );
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let wp = unsafe { &*part_wide(part).cast::<CWidePart>() };
     let mut pieces: Vec<(u32, u64, u32, u32)> = Vec::with_capacity((n as usize) * 2 + 8);
     for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, n as usize) } {
@@ -44,7 +38,6 @@ pub(crate) fn wide_read_ranges_impl(
                 part,
                 off,
                 len,
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { dst_base.add(r.dst_off as usize) },
                 cache_put,
             )?;
@@ -54,7 +47,6 @@ pub(crate) fn wide_read_ranges_impl(
         let mut hi = wp.ngranules;
         while lo < hi {
             let mid = lo + ((hi - lo) >> 1);
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let g = unsafe { &*wp.granules.add(mid as usize) };
             if g.virt_off + g.data_len as u64 <= off {
                 lo = mid + 1;
@@ -64,7 +56,6 @@ pub(crate) fn wide_read_ranges_impl(
         }
         if lo >= wp.ngranules
             || off + len
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 > unsafe {
                     (*wp.granules.add(lo as usize)).virt_off
                         + (*wp.granules.add(lo as usize)).data_len as u64
@@ -75,17 +66,14 @@ pub(crate) fn wide_read_ranges_impl(
                 part,
                 off,
                 len,
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { dst_base.add(r.dst_off as usize) },
                 cache_put,
             )?;
             continue;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let gi = unsafe { &*wp.granules.add(lo as usize) };
         let rel_lo = (off - gi.virt_off) as u32;
         let rel_hi = (off + len - gi.virt_off) as u32;
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
         unsafe { ptr::write_bytes(dst_base.add(r.dst_off as usize), 0, len as usize) };
         if rel_lo < gi.hdr_len {
             let h_hi = rel_hi.min(gi.hdr_len);
@@ -97,11 +85,9 @@ pub(crate) fn wide_read_ranges_impl(
             ));
         }
         if rel_hi > gi.hdr_len && gi.nchunks_stored > 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let cs = unsafe { wp.chunks.add(gi.chunk_base as usize) };
             let mut ci = first_chunk(cs, gi.nchunks_stored, rel_lo);
             while ci < gi.nchunks_stored {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let c = unsafe { &*cs.add(ci as usize) };
                 if c.virt_off >= rel_hi {
                     break;
@@ -128,37 +114,24 @@ pub(crate) fn wide_read_ranges_impl(
             sid,
             raw_off,
             plen as u64,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { dst_base.add(dst_off as usize) },
             cache_put,
         )?;
     }
     Ok(())
 }
-
-// ---- Non-throwing direct C export ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_wide_disk_bytes(wp: *const CWidePart) -> u64 {
     if wp.is_null() {
         0
     } else {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { (*wp).meta.phys_bytes }
     }
 }
-
-// ---- Throwing C entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_wide_open(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut *mut CWidePart,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sec = sift_part_section(part, SEC_WIDE_STREAMS);
         let msz = core::mem::size_of::<CWideMeta>() as u64;
@@ -168,7 +141,6 @@ pub unsafe fn sift_r3_wide_open(
             ));
         }
         let mut m = CWideMeta::default();
-
         ptr::copy_nonoverlapping(
             part_inline_payload(part)
                 .add((*sec).off as usize)
@@ -176,7 +148,6 @@ pub unsafe fn sift_r3_wide_open(
             (&raw mut m).cast::<u8>(),
             msz as usize,
         );
-
         let mut check = m;
         check.crc32c = 0;
         if m.magic != SIFT_WIDE_META_MAGIC
@@ -238,7 +209,6 @@ pub unsafe fn sift_r3_wide_open(
         let crc = if ih.version >= SIFT_WIDE_FORMAT_VER {
             let mut ih_check = ih;
             ih_check.crc32c = 0;
-
             sift_r3_part_crc32c_pair(
                 (&raw const ih_check).cast(),
                 ihsz as usize,
@@ -275,7 +245,6 @@ pub unsafe fn sift_r3_wide_open(
                 Some(c) => alloc_in(c, sz, false)?,
                 None => scope_alloc(sz, false)?,
             };
-            // SAFETY: `*at + sz <= body.len()` validated by caller.
             unsafe { ptr::copy_nonoverlapping(body.as_ptr().add(*at), p.cast::<u8>(), sz) };
             *at += sz;
             Ok(p.cast::<T>())
@@ -284,7 +253,6 @@ pub unsafe fn sift_r3_wide_open(
         let granules: *mut CWideGranIdx = take_copy(body, &mut at, sz_gr, None)?;
         let chunks: *mut CWideChunkLoc = take_copy(body, &mut at, sz_ch, Some(cx))?;
         let marks: *mut u8 = take_copy(body, &mut at, sz_mk, None)?;
-
         *wp = CWidePart {
             cx,
             meta: m,
@@ -300,13 +268,9 @@ pub unsafe fn sift_r3_wide_open(
             n_marks: ih.n_marks,
         };
         *out = wp;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_wide_read_bytes(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -316,9 +280,6 @@ pub unsafe fn sift_r3_wide_read_bytes(
 ) -> Result<(), sift_host::SiftError> {
     wide_read_bytes_impl(rel, part, off, len, dst)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_wide_read_ranges(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -334,9 +295,6 @@ pub unsafe extern "C" fn sift_r3_wide_read_ranges(
         })
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -349,7 +307,6 @@ pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let wp_p = part_wide(part).cast::<CWidePart>();
@@ -467,14 +424,10 @@ pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_wide_check(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wp_p = part_wide(part).cast::<CWidePart>();
         if wp_p.is_null() {

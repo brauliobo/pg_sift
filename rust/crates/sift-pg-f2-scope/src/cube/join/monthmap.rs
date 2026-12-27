@@ -1,9 +1,4 @@
 use super::*;
-
-/// Rolls `td` up to `months` (when non-null), merges into `days` (when non-null), and frees `td`.
-///
-/// # Safety
-/// `td` must be an initialized `SiftScopeDayTableC`; non-null output tables and `err` must be valid.
 pub(crate) unsafe fn merge_and_free_days(
     td: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
@@ -11,7 +6,6 @@ pub(crate) unsafe fn merge_and_free_days(
     days: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut st = SiftStatus::Ok;
         if !months.is_null() {
@@ -24,7 +18,6 @@ pub(crate) unsafe fn merge_and_free_days(
         st
     }
 }
-
 unsafe fn merge_excl_into(
     shape: SiftScopeShapeC,
     dstp: *mut *mut SiftKeyExclC,
@@ -33,7 +26,6 @@ unsafe fn merge_excl_into(
     ed: *const SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates `*dstp` if null.
     let dst = unsafe {
         if (*dstp).is_null() {
             let p = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
@@ -48,16 +40,12 @@ unsafe fn merge_excl_into(
         }
         &mut *(*dstp)
     };
-    // SAFETY: merges all/months/days into `*dstp`.
     crate::try_status!(unsafe { sift_rs_f2a_scube_merge(&mut dst.all, ea, ptr::null(), err) });
-    // SAFETY: merges months.
     crate::try_status!(unsafe {
         sift_rs_f2a_smonth_merge(&mut dst.months, shape, em, ptr::null(), err)
     });
-    // SAFETY: merges days.
     unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, ed, ptr::null(), err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn decode_node_block(
     spec_shape: SiftScopeShapeC,
@@ -77,7 +65,6 @@ pub(super) unsafe fn decode_node_block(
     c_excl: *mut *mut SiftKeyExclC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bsec = SiftScopeSectionC {
             p: blk,
@@ -138,7 +125,6 @@ pub(super) unsafe fn decode_node_block(
         }
         sift_scube_free(&mut c);
         crate::try_status!(merge_st);
-
         if nd.nmonths > 0 && (!months.is_null() || !c_months.is_null()) {
             let csz = size_of::<SiftScopeMonthCellC>();
             let dir_bytes = u32::from(nd.nmonths) * (csz as u32);
@@ -152,13 +138,11 @@ pub(super) unsafe fn decode_node_block(
             let dir = blk.add((nd.month_dir_off - base) as usize);
             for j in 0..usize::from(nd.nmonths) {
                 let mut cell = SiftScopeMonthCellC::default();
-
                 ptr::copy_nonoverlapping(
                     dir.add(j * csz).cast::<u8>(),
                     ptr::from_mut(&mut cell).cast::<u8>(),
                     csz,
                 );
-
                 let mut mc = match read_blk_cube(
                     cell.cube_off,
                     cell.cube_len,
@@ -185,7 +169,6 @@ pub(super) unsafe fn decode_node_block(
                 crate::try_status!(mst);
             }
         }
-
         let need_mo = (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0
             && (!months.is_null() || !c_months.is_null());
         if nd.day_len > 0 && (!days.is_null() || !c_days.is_null() || need_mo) {
@@ -248,7 +231,6 @@ pub(super) unsafe fn decode_node_block(
                 crate::try_status!(st2);
             }
         }
-
         if (spec_flags & SIFT_SMETA_DUAL_EXCL) != 0
             && nd.excl_len > 0
             && (!excl.is_null() || !c_excl.is_null())
@@ -296,7 +278,6 @@ pub(super) unsafe fn decode_node_block(
         SiftStatus::Ok
     }
 }
-
 unsafe fn join_ring(
     src: &[SiftJoinSrcC],
     ring: u32,
@@ -305,16 +286,13 @@ unsafe fn join_ring(
     partial_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cap = SIFT_SCOPE_TOPK_CAP * src.len().max(1);
         let mut cand = Vec::with_capacity(cap);
         let mut cand_excl = Vec::with_capacity(cap);
         let mut limit = SiftScopeNewestC::default();
-        let mut limited = false;
-        let mut none_valid = false;
+        let (mut limited, mut none_valid) = (false, false);
         h.depth = depth;
-
         for s in src {
             if s.root.is_null() {
                 continue;
@@ -400,7 +378,6 @@ unsafe fn join_ring(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn join_rings(
     src: &[SiftJoinSrcC],
     nrings: u32,
@@ -409,7 +386,6 @@ pub(super) unsafe fn join_rings(
     rec: &mut SiftKeyRecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut h = [SiftTopKHeapC {
             n: 0,
@@ -421,8 +397,7 @@ pub(super) unsafe fn join_rings(
             e: ptr::null_mut(),
             order: ptr::null(),
         }; SIFT_SCOPE_TOPK_RINGS_CAP];
-        let mut partial = 0u32;
-        let mut any = false;
+        let (mut partial, mut any) = (0u32, false);
         let mut status = SiftStatus::Ok;
         for r in 0..nrings {
             let d = if !depth.is_null() {
@@ -479,7 +454,6 @@ pub(super) unsafe fn join_rings(
         status
     }
 }
-
 unsafe fn map_months(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -487,7 +461,6 @@ unsafe fn map_months(
     acc: &mut SiftMonthMapAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if r.is_null() {
             return SiftStatus::Ok;
@@ -533,7 +506,6 @@ unsafe fn map_months(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn join_monthmap(
     src: &[SiftJoinSrcC],
     ns: &[NodeSrc],
@@ -541,7 +513,6 @@ pub(super) unsafe fn join_monthmap(
     rec: &mut SiftKeyRecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut maps: Vec<Vec<u32>> = Vec::with_capacity(src.len());
         let mut bases: Vec<Vec<u32>> = Vec::with_capacity(src.len());
@@ -568,11 +539,9 @@ pub(super) unsafe fn join_monthmap(
             maps.push(vec![NO_ORD; at as usize]);
             bases.push(base);
         }
-
         let mut total = 0u32;
         for node_s in ns {
-            let si = node_s.origin as usize;
-            let ni = node_s.idx as usize;
+            let (si, ni) = (node_s.origin as usize, node_s.idx as usize);
             let from = bases[si][ni] as usize;
             let has_dirty = !src[si].dirty_refs.is_null() && { *src[si].dirty_refs.add(ni) != 0 };
             if has_dirty {
@@ -598,7 +567,6 @@ pub(super) unsafe fn join_monthmap(
                 total += u32::from(node_s.nd.nrefs);
             }
         }
-
         let mut acc = MaybeUninit::<SiftMonthMapAccC>::zeroed();
         let acc = acc.assume_init_mut();
         let mut status = SiftStatus::Ok;

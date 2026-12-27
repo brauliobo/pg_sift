@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn emit_stream_alloc_init(
     parent: *mut HostMemCtx,
@@ -12,7 +11,6 @@ unsafe fn emit_stream_alloc_init(
     pool_limit: u64,
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftEmitStreamState, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut mcxt = ptr::null_mut();
         crate::check_status(sift_f2a_allocset_exact_create(
@@ -34,8 +32,6 @@ unsafe fn emit_stream_alloc_init(
         } else {
             SIFT_EMIT_STREAM_POOL_CAP
         };
-
-        // the two Rust `Vec` fields properly via `ptr::write`.
         let b = {
             let mut uninit = Box::new(MaybeUninit::<SiftEmitStreamState>::zeroed());
             let p = uninit.as_mut_ptr();
@@ -51,7 +47,6 @@ unsafe fn emit_stream_alloc_init(
             b.has_excl = has_excl;
             b
         };
-
         let raw = Box::into_raw(b);
         let st = sift_f2a_emit_stream_register_reset(mcxt, raw.cast::<c_void>(), err);
         if !st.is_ok() {
@@ -61,7 +56,6 @@ unsafe fn emit_stream_alloc_init(
             }
             return Err(st);
         }
-
         let s = &mut *raw;
         let init_list = |items: &mut [(
             *mut SiftScopePoolC,
@@ -179,11 +173,6 @@ unsafe fn emit_stream_alloc_init(
         Ok(raw)
     }
 }
-
-/// FFI entrypoint for `sift_emit_stream_begin`.
-///
-/// # Safety
-/// `em`, `parent`, and `st_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     flat: *mut StringInfoDataC,
@@ -194,7 +183,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     st_out: &mut *mut SiftEmitStreamState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (caller, emr) = (sift_host_current_mcxt(), &*em);
         let use_opt = !emr.legacy_f2
@@ -284,11 +272,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_emit_stream_shard_begin`.
-///
-/// # Safety
-/// `l1_out` and `st_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
     l1_out: &mut SiftScopeWriteC,
@@ -300,7 +283,6 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
     st_out: &mut *mut SiftEmitStreamState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let caller = sift_host_current_mcxt();
         let raw = match emit_stream_alloc_init(
@@ -312,16 +294,13 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
                 return st;
             }
         };
-
         (*raw).out = l1_out;
         (*raw).l1_start = (*l1_out).len;
         sift_f2a_mcxt_switch(caller);
         *st_out = raw;
-
         SiftStatus::Ok
     }
 }
-
 unsafe fn stream_put_ring_as(
     out: *mut StringInfoDataC,
     rec: &SiftKeyRecC,
@@ -329,47 +308,50 @@ unsafe fn stream_put_ring_as(
     nrings: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    for r in 0..nrings {
-        let mut e = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
-        // SAFETY: reads ring count.
-        let mut n = unsafe { sift_ring_count(&rec.root, r) };
-        if !rec.from.is_null() {
-            // SAFETY: reads ring from source meta.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_scope_topk_get_ring(rec.from, &rec.root, r, e.as_mut_ptr(), &mut n, err)
-            });
-        } else {
-            // SAFETY: reads ring from inline `rec.topk`.
-            let start = unsafe { sift_ring_start(&rec.root, r, rec.topk_wide) };
-            // SAFETY: decodes topk entries.
-            unsafe {
+    unsafe {
+        for r in 0..nrings {
+            let mut e = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
+            let mut n = sift_ring_count(&rec.root, r);
+            if !rec.from.is_null() {
+                crate::try_status!(sift_rs_f2a_scope_topk_get_ring(
+                    rec.from,
+                    &rec.root,
+                    r,
+                    e.as_mut_ptr(),
+                    &mut n,
+                    err
+                ));
+            } else {
+                let start = sift_ring_start(&rec.root, r, rec.topk_wide);
                 sift_topk_read(
                     rec.topk.add(start as usize),
                     n,
                     rec.topk_wide,
                     e.as_mut_ptr(),
-                )
+                );
+            }
+            let h = SiftTopKHeapC {
+                n,
+                cap: SIFT_SCOPE_TOPK_CAP as u32,
+                depth: 0,
+                dropped: false,
+                invalid: false,
+                excl_bits: 0,
+                e: e.as_mut_ptr(),
+                order: ptr::null(),
             };
+            let mut _wlen = 0u32;
+            crate::try_status!(sift_rs_f2a_topk_write(
+                &h,
+                wide,
+                out.cast::<c_void>(),
+                &mut _wlen,
+                err
+            ));
         }
-        let h = SiftTopKHeapC {
-            n,
-            cap: SIFT_SCOPE_TOPK_CAP as u32,
-            depth: 0,
-            dropped: false,
-            invalid: false,
-            excl_bits: 0,
-            e: e.as_mut_ptr(),
-            order: ptr::null(),
-        };
-        let mut _wlen = 0u32;
-        // SAFETY: encodes ring in target width.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_topk_write(&h, wide, out.cast::<c_void>(), &mut _wlen, err)
-        });
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(super) unsafe fn stream_pack_topk_block(
     out: *mut StringInfoDataC,
     start: u64,
@@ -377,7 +359,6 @@ pub(super) unsafe fn stream_pack_topk_block(
     packed_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *packed_out = false;
         let or = &mut *out;
@@ -415,12 +396,10 @@ pub(super) unsafe fn stream_pack_topk_block(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn stream_topk_flush_block(
     s: &mut SiftEmitStreamState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_f2a_mcxt_switch(s.mcxt);
         s.topk_dir.push(SiftScopeTopKBlock64C {
@@ -448,14 +427,12 @@ pub(super) unsafe fn stream_topk_flush_block(
         st
     }
 }
-
 pub(super) unsafe fn stream_topk_append_raw(
     s: &mut SiftEmitStreamState,
     rec: &SiftKeyRecC,
     bytes: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rec.topk_wide != s.wide {
             return stream_put_ring_as(&mut s.topk_blk, rec, s.wide, s.nrings, err);

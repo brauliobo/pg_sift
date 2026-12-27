@@ -1,19 +1,13 @@
-//! Live C-ABI cutover for `src/table/f1/{seg,freeze,load/*,vacuum/*}.c` (9 files deleted),
-//! backed by `sift-table-f1`.
-
+use crate::consts::{LOAD_SBS, SIFT_MERGE_FANIN};
+use crate::dml::leaf::LOAD_MAX_GROUPS;
+use crate::dml::mvcc::sift_tbl_xid_aborted;
+use crate::store::types::CSiftSegEntry;
 use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicI32};
 use sift_abi::pg::FIRST_NORMAL_XID;
-
-use crate::dml::mvcc::sift_tbl_xid_aborted;
-use crate::store::types::CSiftSegEntry;
-
-use crate::consts::{LOAD_SBS, SIFT_MERGE_FANIN};
-use crate::dml::leaf::LOAD_MAX_GROUPS;
 const LOAD_MIN_UNITS: i32 = 2;
 const RING_SLOTS_MAX: i32 = 8;
 const PASS_READS: f64 = 38.0;
-
 /* ---- Global GUCs exported to C (originally in freeze.c, load.c, vacuum.c, maint.c) ---- */
 #[unsafe(no_mangle)]
 pub static sift_tbl_dead_rewrite_pct: AtomicI32 = AtomicI32::new(30);
@@ -37,7 +31,6 @@ pub static sift_tbl_auto_defrag_coalesce: AtomicBool = AtomicBool::new(true);
 pub static sift_tbl_auto_defrag_indexes: AtomicBool = AtomicBool::new(true);
 #[unsafe(no_mangle)]
 pub static sift_tbl_async_promote: AtomicBool = AtomicBool::new(false);
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_load_publish: AtomicI32 = AtomicI32::new(0);
@@ -53,43 +46,33 @@ pub static sift_test_load_segment_kb: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_vacuum_batch_bytes: AtomicI32 = AtomicI32::new(0);
-
-/// C-ABI `SiftKey[2]` run pair `[lo, hi]`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CKeyRun {
     pub lo: u64,
     pub hi: u64,
 }
-
 use crate::dml::leaf::{
     t1_xid_did_commit as sift_t1_xid_did_commit, t1_xid_is_current as sift_t1_xid_is_current,
     t1_xid_precedes as sift_t1_xid_precedes,
 };
-
-/// Picks up to `SIFT_MERGE_FANIN` smallest segments (`merge_smallest` in `freeze.c`).
-///
-/// # Safety
-/// `cand` has `n` entries; `sel` has room for at least `SIFT_MERGE_FANIN` entries.
 pub(crate) unsafe fn sift_rs_f1_freeze_pick_smallest(
     cand: *mut CSiftSegEntry,
     n: i32,
     sel: *mut CSiftSegEntry,
 ) -> i32 {
-    if n < 2 || cand.is_null() || sel.is_null() {
-        return 0;
+    unsafe {
+        if n < 2 || cand.is_null() || sel.is_null() {
+            return 0;
+        }
+        let sl = slice::from_raw_parts_mut(cand, n as usize);
+        sl.sort_by_key(|e| (e.bytes, e.generation));
+        let take = sl.len().min(SIFT_MERGE_FANIN as usize);
+        let out = slice::from_raw_parts_mut(sel, take);
+        out.copy_from_slice(&sl[..take]);
+        take as i32
     }
-    // SAFETY: `cand` holds `n` entries and `sel` has room for `take`.
-    let sl = unsafe { slice::from_raw_parts_mut(cand, n as usize) };
-    sl.sort_by_key(|e| (e.bytes, e.generation));
-    let take = sl.len().min(SIFT_MERGE_FANIN as usize);
-    // SAFETY: `sel` is valid and writable for the slice length.
-    let out = unsafe { slice::from_raw_parts_mut(sel, take) };
-    out.copy_from_slice(&sl[..take]);
-    take as i32
 }
-
-/// Compares candidate dead-row ratio against threshold and current best (`merge_most_dead`).
 pub(crate) fn sift_rs_f1_freeze_dead_better(
     dead: u64,
     ndocs: u64,
@@ -98,15 +81,9 @@ pub(crate) fn sift_rs_f1_freeze_dead_better(
     best_docs: u64,
 ) -> bool {
     let pct_u = pct.max(0) as u128;
-    let d = dead as u128;
-    let n = ndocs as u128;
+    let (d, n) = (dead as u128, ndocs as u128);
     d * 100 > n * pct_u && d * (best_docs as u128) > (best_dead as u128) * n
 }
-
-/// Expands adjacent small segments around `sel[0]` (when `n == 1`) or finds a small adjacent run (`n == 0`).
-///
-/// # Safety
-/// `all` has `na` entries; `sel` has room for `na.max(1)` entries.
 pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
     all: *mut CSiftSegEntry,
     na: i32,
@@ -114,7 +91,6 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
     sel: *mut CSiftSegEntry,
     n: i32,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if na <= 0 || all.is_null() || sel.is_null() {
             return n;
@@ -168,81 +144,63 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
         }
     }
 }
-
-/// Checks whether every unfrozen live row in a unit was committed before `oldest` (`group_final`).
-///
-/// # Safety
-/// `xm` holds `nrows` `u32` values; `live` holds `(nrows + 63) / 64` `u64` words.
 pub(crate) unsafe fn sift_rs_f1_vac_group_final_unit(
     xm: *const u32,
     live: *const u64,
     nrows: u32,
     oldest: u32,
 ) -> bool {
-    let n = nrows as usize;
-    if n == 0 {
-        return true;
-    }
-    // SAFETY: `xm` and `live` cover `nrows` rows.
-    let xms = unsafe { slice::from_raw_parts(xm, n) };
-    // SAFETY: `live` is valid and readable for the slice length.
-    let bm = unsafe { slice::from_raw_parts(live, n.div_ceil(64)) };
-    let mut memo_xid = 0u32;
-    let mut memo_final = false;
-    for i in 0..n {
-        if xms[i] != 0 && ((bm[i / 64] >> (i % 64)) & 1) != 0 {
-            if xms[i] != memo_xid || memo_xid == 0 {
-                memo_xid = xms[i];
-                memo_final =
-                    sift_t1_xid_precedes(memo_xid, oldest) && sift_t1_xid_did_commit(memo_xid);
-            }
-            if !memo_final {
-                return false;
+    unsafe {
+        let n = nrows as usize;
+        if n == 0 {
+            return true;
+        }
+        let xms = slice::from_raw_parts(xm, n);
+        let bm = slice::from_raw_parts(live, n.div_ceil(64));
+        let (mut memo_xid, mut memo_final) = (0u32, false);
+        for i in 0..n {
+            if xms[i] != 0 && ((bm[i / 64] >> (i % 64)) & 1) != 0 {
+                if xms[i] != memo_xid || memo_xid == 0 {
+                    memo_xid = xms[i];
+                    memo_final =
+                        sift_t1_xid_precedes(memo_xid, oldest) && sift_t1_xid_did_commit(memo_xid);
+                }
+                if !memo_final {
+                    return false;
+                }
             }
         }
+        true
     }
-    true
 }
-
-/// Tests whether a unit has any live row whose inserting xid aborted (`unit_aborted_runs` phase 1).
-///
-/// # Safety
-/// `xm` holds `nrows` values; `live` holds `(nrows + 63) / 64` words.
 pub(crate) unsafe fn sift_rs_f1_vac_unit_has_aborted(
     xm: *const u32,
     live: *const u64,
     nrows: u32,
 ) -> bool {
-    let n = nrows as usize;
-    if n == 0 {
-        return false;
+    unsafe {
+        let n = nrows as usize;
+        if n == 0 {
+            return false;
+        }
+        let xms = slice::from_raw_parts(xm, n);
+        let bm = slice::from_raw_parts(live, n.div_ceil(64));
+        let (mut memo_xid, mut memo_aborted) = (0u32, false);
+        for i in 0..n {
+            if ((bm[i / 64] >> (i % 64)) & 1) == 0 {
+                continue;
+            }
+            if xms[i] != memo_xid {
+                memo_xid = xms[i];
+                memo_aborted = memo_xid >= FIRST_NORMAL_XID && sift_tbl_xid_aborted(memo_xid);
+            }
+            if memo_aborted {
+                return true;
+            }
+        }
+        false
     }
-    // SAFETY: `xm` and `live` cover `nrows` rows.
-    let xms = unsafe { slice::from_raw_parts(xm, n) };
-    // SAFETY: `live` is valid and readable for the slice length.
-    let bm = unsafe { slice::from_raw_parts(live, n.div_ceil(64)) };
-    let mut memo_xid = 0u32;
-    let mut memo_aborted = false;
-    for i in 0..n {
-        if ((bm[i / 64] >> (i % 64)) & 1) == 0 {
-            continue;
-        }
-        if xms[i] != memo_xid {
-            memo_xid = xms[i];
-            memo_aborted = memo_xid >= FIRST_NORMAL_XID && sift_tbl_xid_aborted(memo_xid);
-        }
-        if memo_aborted {
-            return true;
-        }
-    }
-    false
 }
-
-/// Coalesces live aborted-xid rows of a unit into consecutive `[lo, hi]` key runs (`unit_aborted_runs`).
-/// Calls `emit(ctx, lo, hi)` for each run.
-///
-/// # Safety
-/// `xm`, `live`, `keys` cover `nrows` rows; `emit` is a valid non-throwing C callback (or PG alloc).
 pub(crate) unsafe fn sift_rs_f1_vac_unit_collect_aborted(
     xm: *const u32,
     live: *const u64,
@@ -255,10 +213,6 @@ pub(crate) unsafe fn sift_rs_f1_vac_unit_collect_aborted(
     if n == 0 || max_runs == 0 {
         return 0;
     }
-    // SAFETY: input arrays cover `nrows`, `out_runs` has `max_runs` slots.
-    // SAFETY: `live` is valid and readable for the slice length.
-    // SAFETY: `keys` is valid and readable for the slice length.
-    // SAFETY: `out_runs` is valid and writable for the slice length.
     let (xms, bm, ks, out) = unsafe {
         (
             slice::from_raw_parts(xm, n),
@@ -267,12 +221,8 @@ pub(crate) unsafe fn sift_rs_f1_vac_unit_collect_aborted(
             slice::from_raw_parts_mut(out_runs, max_runs),
         )
     };
-    let mut memo_xid = 0u32;
-    let mut memo_aborted = false;
-    let mut open = false;
-    let mut lo = 0u64;
-    let mut hi = 0u64;
-    let mut count = 0usize;
+    let (mut memo_xid, mut memo_aborted, mut open, mut lo) = (0u32, false, false, 0u64);
+    let (mut hi, mut count) = (0u64, 0usize);
     for i in 0..n {
         if ((bm[i / 64] >> (i % 64)) & 1) == 0 {
             continue;
@@ -303,55 +253,46 @@ pub(crate) unsafe fn sift_rs_f1_vac_unit_collect_aborted(
     }
     count
 }
-
-/// Counts live rows in an unfrozen unit whose inserter committed or is current (`unfrozen_live_rows`).
-///
-/// # Safety
-/// `live` covers `nrows` bits; `xm` (when `has_vers`) covers `nrows` xids.
 pub(crate) unsafe fn sift_rs_f1_vac_unfrozen_live_unit(
     xm: *const u32,
     live: *const u64,
     nrows: u32,
     has_vers: bool,
 ) -> u64 {
-    let n = nrows as usize;
-    if n == 0 {
-        return 0;
-    }
-    // SAFETY: `live` covers `nrows` bits.
-    let bm = unsafe { slice::from_raw_parts(live, n.div_ceil(64)) };
-    let xms = if has_vers {
-        // SAFETY: `xm` covers `nrows` values when `has_vers`.
-        unsafe { slice::from_raw_parts(xm, n) }
-    } else {
-        &[]
-    };
-    let mut memo_xid = 0u32;
-    let mut memo_counts = true;
-    let mut total = 0u64;
-    for i in 0..n {
-        if ((bm[i / 64] >> (i % 64)) & 1) == 0 {
-            continue;
+    unsafe {
+        let n = nrows as usize;
+        if n == 0 {
+            return 0;
         }
-        if has_vers {
-            let x = xms[i];
-            if x != memo_xid {
-                memo_xid = x;
-                // SAFETY: queries PG transaction status.
-                memo_counts =
-                    x < FIRST_NORMAL_XID || sift_t1_xid_is_current(x) || sift_t1_xid_did_commit(x);
+        let bm = slice::from_raw_parts(live, n.div_ceil(64));
+        let xms = if has_vers {
+            slice::from_raw_parts(xm, n)
+        } else {
+            &[]
+        };
+        let (mut memo_xid, mut memo_counts, mut total) = (0u32, true, 0u64);
+        for i in 0..n {
+            if ((bm[i / 64] >> (i % 64)) & 1) == 0 {
+                continue;
             }
-            if memo_counts {
+            if has_vers {
+                let x = xms[i];
+                if x != memo_xid {
+                    memo_xid = x;
+                    memo_counts = x < FIRST_NORMAL_XID
+                        || sift_t1_xid_is_current(x)
+                        || sift_t1_xid_did_commit(x);
+                }
+                if memo_counts {
+                    total += 1;
+                }
+            } else {
                 total += 1;
             }
-        } else {
-            total += 1;
         }
+        total
     }
-    total
 }
-
-/// Computes `dead_over` heuristic for auto-defrag (`vacuum/maint.c`).
 pub(crate) fn sift_rs_f1_vac_dead_over(
     next_vblock: u64,
     sb_pages: u64,
@@ -365,8 +306,6 @@ pub(crate) fn sift_rs_f1_vac_dead_over(
     let dirty_share = 1.0 - (-(tombs as f64) / nsb).exp();
     (reads as f64) * dirty_share >= PASS_READS
 }
-
-/// Computes `load_groups` for bulk load (`load/load.c`).
 pub(crate) fn sift_rs_f1_load_groups(
     can_parallel: bool,
     max_workers: i32,
@@ -383,9 +322,6 @@ pub(crate) fn sift_rs_f1_load_groups(
         .min(by_mem)
         .max(1)
 }
-
-/// Computes `per` and `ngroups` for `load_share_units` (`load/write.c`).
-///
 pub(crate) fn sift_rs_f1_load_share_units(
     units: i32,
     bytes: usize,
@@ -404,8 +340,6 @@ pub(crate) fn sift_rs_f1_load_share_units(
     *per_out = per;
     (units + per - 1) / per
 }
-
-/// Computes ring slot count (`nslots`) for `load_ring_start` (`load/ring.c`).
 pub(crate) fn sift_rs_f1_load_ring_nslots(
     nworkers: i32,
     maint_mem_bytes: u64,

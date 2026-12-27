@@ -1,48 +1,30 @@
-//! C-ABI FFI bridge for PG-version-independent planner IR, cost engine,
-//! scope planning, CTE trial driver, cohort fusion, JSONB safety, qual/grain
-//! algebra, and refusal tracing (`sift-plan-ir`, `sift-cost`,
-//! `sift-scope-plan`, `sift-planner`).
-
 use core::ffi::c_char;
 use core::slice;
-
 use sift_plan_ir::{
     HookStage, PathCost, PgCostParams, PgRuntimeCaps, PlanDecision, QueryIr, RefusalTrace,
     StoreCatalogSnapshot, UpperKind,
 };
 use sift_planner::{CteTrialDriver, PlannerConfig};
-
-/// Opaque handle owning a Rust [`QueryIr`].
 #[derive(Debug)]
 pub struct SiftRsQueryIr {
     pub inner: QueryIr,
 }
-
-/// Opaque handle owning a Rust [`StoreCatalogSnapshot`].
 #[derive(Debug)]
 pub struct SiftRsCatalog {
     pub inner: StoreCatalogSnapshot,
 }
-
-/// Opaque handle owning a Rust [`PlanDecision`].
 #[derive(Debug)]
 pub struct SiftRsPlanDecision {
     pub inner: PlanDecision,
 }
-
-/// Opaque handle owning a sans-IO [`CteTrialDriver`].
 #[derive(Debug)]
 pub struct SiftRsCteDriver {
     pub inner: CteTrialDriver,
 }
-
-/// Opaque handle owning a [`RefusalTrace`].
 #[derive(Debug)]
 pub struct SiftRsRefusalTrace {
     pub inner: RefusalTrace,
 }
-
-/// C-ABI snapshot of PG 17 / 18 / 19 / 20-dev runtime capabilities.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRsPgCaps {
@@ -54,7 +36,6 @@ pub struct SiftRsPgCaps {
     pub supports_not_enforced: bool,
     pub supports_explain_sift: bool,
 }
-
 impl From<SiftRsPgCaps> for PgRuntimeCaps {
     fn from(c: SiftRsPgCaps) -> Self {
         Self {
@@ -68,8 +49,6 @@ impl From<SiftRsPgCaps> for PgRuntimeCaps {
         }
     }
 }
-
-/// C-ABI snapshot of PostgreSQL planner GUC cost parameters.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRsPgCostParams {
@@ -92,7 +71,6 @@ pub struct SiftRsPgCostParams {
     pub enable_indexscan: bool,
     pub enable_seqscan: bool,
 }
-
 impl From<SiftRsPgCostParams> for PgCostParams {
     fn from(p: SiftRsPgCostParams) -> Self {
         Self {
@@ -117,8 +95,6 @@ impl From<SiftRsPgCostParams> for PgCostParams {
         }
     }
 }
-
-/// C-ABI snapshot of Sift planner GUC toggles.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRsPlannerConfig {
@@ -132,7 +108,6 @@ pub struct SiftRsPlannerConfig {
     pub enable_adaptive_keys: bool,
     pub force_agg: bool,
 }
-
 impl From<SiftRsPlannerConfig> for PlannerConfig {
     fn from(c: SiftRsPlannerConfig) -> Self {
         Self {
@@ -148,8 +123,6 @@ impl From<SiftRsPlannerConfig> for PlannerConfig {
         }
     }
 }
-
-/// C-ABI normalized path cost.
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct SiftRsPathCost {
@@ -157,7 +130,6 @@ pub struct SiftRsPathCost {
     pub startup: f64,
     pub total: f64,
 }
-
 impl From<PathCost> for SiftRsPathCost {
     fn from(c: PathCost) -> Self {
         Self {
@@ -167,7 +139,6 @@ impl From<PathCost> for SiftRsPathCost {
         }
     }
 }
-
 impl From<SiftRsPathCost> for PathCost {
     fn from(c: SiftRsPathCost) -> Self {
         Self {
@@ -177,7 +148,6 @@ impl From<SiftRsPathCost> for PathCost {
         }
     }
 }
-
 pub fn decode_hook_stage(stage: u8, upper_kind: u8) -> HookStage {
     match stage {
         0 => HookStage::PlannerTop,
@@ -196,33 +166,19 @@ pub fn decode_hook_stage(stage: u8, upper_kind: u8) -> HookStage {
         }
     }
 }
-
-/// Runs an infallible export body, answering `fallback` if it panics.
 #[cfg(feature = "host-pg")]
 pub fn guard_or<T>(fallback: T, f: impl FnOnce() -> T) -> T {
     crate::ffi_catch_or!(fallback, f())
 }
-
-/// Reads an optional `(ptr, len)` UTF-8 byte slice safely into a `String`.
-///
-/// # Safety
-/// If `ptr` is non-null and `len > 0`, `ptr` must point to `len` readable bytes.
 pub unsafe fn c_bytes_to_string(ptr: *const c_char, len: usize) -> String {
     if ptr.is_null() || len == 0 {
         return String::new();
     }
-    // SAFETY: caller upholds that `ptr` is valid for `len` bytes.
     let bytes = unsafe { slice::from_raw_parts(ptr.cast::<u8>(), len) };
     String::from_utf8_lossy(bytes).into_owned()
 }
-
-/// Drops a boxed handle allocated by `agg::plan`.
-///
-/// # Safety
-/// `ptr` must be null or a pointer returned by the matching `*_new` constructor.
 pub unsafe fn drop_boxed<T>(ptr: *mut T) {
     if !ptr.is_null() {
-        // SAFETY: caller upholds ownership of a `Box::into_raw` pointer of type `T`.
         drop(unsafe { Box::from_raw(ptr) });
     }
 }

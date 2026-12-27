@@ -1,33 +1,20 @@
-//! Column-delta input bitmap filtering for `map_preagg` (replacing `sift_agg_map_cd_filter` in
-//! `src/col/f2/agg/map_preagg_bound.c`).
-
-pub(crate) use crate::leaf::ops::{sift_pg_map_filter_inputs_bms, sift_pg_map_pull_quals_attnos};
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::format::SIFT_PCUBE_ELEM_ENUM;
-
 use crate::common::err_failed;
+use crate::consts::{DIST_SRC_ZONE_CONST, MAP_DIST_ONLY, SIFT_PSCOPE_NONE};
+pub(crate) use crate::leaf::ops::{sift_pg_map_filter_inputs_bms, sift_pg_map_pull_quals_attnos};
 use crate::map::abi::{CMapBind, CMapF2Store, CMapPreagg, CMapPreaggStored};
 use crate::map::fold::DIST_SRC_DIM;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-
-use crate::consts::{DIST_SRC_ZONE_CONST, MAP_DIST_ONLY, SIFT_PSCOPE_NONE};
-
-/// Computes the cube dimension usage bitmask for `map_cd_filter_rs`.
-///
-/// # Safety
-/// `m` and `pb` must be valid pointers.
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::format::SIFT_PCUBE_ELEM_ENUM;
 pub(crate) unsafe fn used_dim_mask_rs(m: *const CMapPreagg, pb: *const CMapBind) -> u32 {
     if m.is_null() || pb.is_null() {
         return 0;
     }
     let mut dmask = 0u32;
-    // SAFETY: `m` and `pb` checked non-null.
     unsafe {
-        let mr = &*m;
-        let pbr = &*pb;
+        let (mr, pbr) = (&*m, &*pb);
         let mut mark = |d: c_int| {
             if (0..32).contains(&d) {
                 dmask |= 1u32 << (d as u32);
@@ -77,13 +64,11 @@ pub(crate) unsafe fn used_dim_mask_rs(m: *const CMapPreagg, pb: *const CMapBind)
     }
     dmask
 }
-
 #[inline]
 fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
     if leaf < 0 || leaf >= store.ncols {
         return;
     }
-    // SAFETY: `leaf < store.ncols`; `leaf_attno` and `att_first` valid for store.
     unsafe {
         let attno = *store.leaf_attno.add(leaf as usize);
         let first = *store.att_first.add(attno as usize);
@@ -99,14 +84,12 @@ fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
         }
     }
 }
-
 #[inline]
 fn mark_cube(used: &mut [u64], store: &CMapF2Store, cd: &CSiftPreaggCubeDesc, bail: &mut bool) {
     if cd.nsketches > 0 {
         *bail = true;
         return;
     }
-
     for i in 0..(cd.nmeasures as usize) {
         mark_leaf(used, store, c_int::from(cd.meas_leaf[i]));
     }
@@ -117,11 +100,6 @@ fn mark_cube(used: &mut [u64], store: &CMapF2Store, cd: &CSiftPreaggCubeDesc, ba
         mark_leaf(used, store, c_int::from(cd.enum_leaf));
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_cd_filter` (`map_preagg_bound.c`).
-///
-/// # Safety
-/// `m`, `att_bloom_out`, `inputs_out`, and `err` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn map_cd_filter_rs(
     m: *const CMapPreagg,
@@ -133,7 +111,6 @@ pub(crate) unsafe fn map_cd_filter_rs(
     inputs_out: &mut *const sift_abi::PgBitmapset,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: pointers checked non-null before deref.
     unsafe {
         *att_bloom_out = if !stored.is_null() {
             (*stored).att_bloom
@@ -148,8 +125,7 @@ pub(crate) unsafe fn map_cd_filter_rs(
         if stored.is_null() {
             return;
         }
-        let st = &*stored;
-        let mr = &*m;
+        let (st, mr) = (&*stored, &*m);
         let u = &*mr.u;
         if st.inputs.is_null()
             || st.binding.store.is_null()
@@ -198,7 +174,6 @@ pub(crate) unsafe fn map_cd_filter_rs(
         if !(*mr.spec).scope_weights.is_null() && u.scope_col >= 0 && u.scope_col < u.ncols {
             mark_leaf(&mut used, store, (*u.cols.add(u.scope_col as usize)).leaf);
         }
-
         let mut attnos = [0i32; 256];
         let natt = sift_pg_map_pull_quals_attnos(
             st.index,
@@ -224,10 +199,8 @@ pub(crate) unsafe fn map_cd_filter_rs(
                 }
             }
         }
-
         if !pb.is_null() && !cd.is_null() {
-            let pbr = &*pb;
-            let cdr = &*cd;
+            let (pbr, cdr) = (&*pb, &*cd);
             let dmask = used_dim_mask_rs(m, pb);
             if !pbr.eb.vq.is_null() {
                 let vq = &*pbr.eb.vq;
@@ -255,7 +228,6 @@ pub(crate) unsafe fn map_cd_filter_rs(
                 }
             }
         }
-
         let mut new_bloom = st.att_bloom;
         let filtered = sift_pg_map_filter_inputs_bms(
             st.inputs,

@@ -15,27 +15,16 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-/// Reads the raw segment array pointer and count from an already-read `SiftDirSnapshot`.
-///
-/// # Safety
-/// `dir` must be a valid `SiftDirSnapshot*` and `nsegs_out` writable.
 pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(
     dir: *mut c_void,
     nsegs_out: &mut c_int,
 ) -> *mut SiftSegEntry {
-    // SAFETY: `SiftDirSnapshot` stores `uint16 nsegs` at byte offset 4, `SiftSegEntry segs[]` at 8.
     unsafe {
         let n = *dir.byte_add(4).cast::<u16>() as c_int;
         *nsegs_out = n;
         dir.byte_add(8).cast::<SiftSegEntry>()
     }
 }
-
-// =========================================================================
-// Sort PG helpers (replacing `f1_pg_order_write.c` sort functions)
-// =========================================================================
-
 pub(crate) unsafe fn sift_r3_sort_pg_begin(
     cx: *mut HostMemCtx,
     nleaf: c_int,
@@ -44,13 +33,11 @@ pub(crate) unsafe fn sift_r3_sort_pg_begin(
     let c = unsafe { pg::sort_create(cx.cast(), i64::from(nleaf), i64::from(work_kb)) }?;
     Ok(c as usize as *mut c_void)
 }
-
 pub(crate) unsafe fn sift_r3_sort_pg_ts_begin(
     pg_ts: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::sort_start(pg_ts) }
 }
-
 pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
     pg_ts: *mut c_void,
     count_stats: bool,
@@ -58,14 +45,12 @@ pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
 ) -> SiftStatus {
     unsafe { pg::raw::sort_end(pg_ts, count_stats, err).0 }
 }
-
 unsafe fn pack_sort_row(
     schema: *const SiftColSchema,
     row: *const SiftColRowC,
     k: &SortKeysC,
     buf: *mut StringInfoDataC,
 ) {
-    // SAFETY: resets PG StringInfo and writes varlena header + 8-byte ver + packed row.
     unsafe {
         (*buf).len = 0;
         if !(*buf).data.is_null() {
@@ -78,7 +63,6 @@ unsafe fn pack_sort_row(
         ptr::write_unaligned((*buf).data.cast::<u32>(), sz);
     }
 }
-
 pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
     pg_ts: *mut c_void,
     schema: *const SiftColSchema,
@@ -87,14 +71,11 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
     buf: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pack_sort_row(schema, row, &*(k), buf);
-
         pg::raw::sort_put(pg_ts, k.cast_mut().cast(), (*buf).data.cast(), err).0
     }
 }
-
 pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
     schema: *const SiftColSchema,
     row: &SiftColRowC,
@@ -103,21 +84,18 @@ pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
     len_out: &mut u32,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: packs row and reads `buf.len`.
     unsafe {
         pack_sort_row(schema, row, &*(k), buf);
         *len_out = (*buf).len as u32;
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_r3_sort_pg_perform(
     pg_ts: *mut c_void,
     rows: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::sort_perform(pg_ts, rows) }
 }
-
 pub(crate) unsafe fn sift_r3_sort_pg_next(
     pg_ts: *mut c_void,
     schema: *const SiftColSchema,
@@ -127,37 +105,34 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = crate::pg_value!(unsafe { pg::raw::sort_next(pg_ts, err) });
-    let q = c as usize as *const u8;
-    if q.is_null() {
-        // SAFETY: valid out pointer.
-        unsafe { *got_out = false };
-        return SiftStatus::Ok;
-    }
-    // SAFETY: unpacks sorted row in `rcx`, adds to batch `b`, resets `rcx`.
     unsafe {
-        let ver = ptr::read_unaligned(q.cast::<[u32; 2]>());
-        let old = crate::abi::bm::sift_r3_mcxt_switch(rcx);
-        let _ = sift_colrow_unpack(q.add(8).cast(), schema, in_row);
-        crate::abi::bm::sift_r3_mcxt_switch(old);
-        crate::try_status!(sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err));
-        crate::try_status!(crate::abi::bm::sift_r3_mcxt_reset(rcx, err));
-        *got_out = true;
+        let c = crate::pg_value!(pg::raw::sort_next(pg_ts, err));
+        let q = c as usize as *const u8;
+        if q.is_null() {
+            *got_out = false;
+            return SiftStatus::Ok;
+        }
+        {
+            let ver = ptr::read_unaligned(q.cast::<[u32; 2]>());
+            let old = crate::abi::bm::sift_r3_mcxt_switch(rcx);
+            let _ = sift_colrow_unpack(q.add(8).cast(), schema, in_row);
+            crate::abi::bm::sift_r3_mcxt_switch(old);
+            crate::try_status!(sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err));
+            crate::try_status!(crate::abi::bm::sift_r3_mcxt_reset(rcx, err));
+            *got_out = true;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::sort_drop(pg_ts, err).0 }
 }
-
 pub(crate) fn sift_r3_sort_spill_gate(
     rows: u64,
     nranges: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::spill_gate(rows, i64::from(nranges)) }
 }
-
 pub(crate) unsafe fn sift_r3_sort_read_keys(
     _schema: *const SiftColSchema,
     leaf: *const c_int,
@@ -166,7 +141,6 @@ pub(crate) unsafe fn sift_r3_sort_read_keys(
     k: &mut SortKeysC,
 ) {
     let nl = (nleaf.max(0) as usize).min(SIFT_COL_CUT_MAX);
-    // SAFETY: `leaf[..nl]`, `row.val`, and `k` are valid per caller contract.
     unsafe {
         let kr = &mut *k;
         let rr = &*row;
@@ -182,7 +156,6 @@ pub(crate) unsafe fn sift_r3_sort_read_keys(
         kr.key[nl] = ((u64::from(blk) << 16) | u64::from(tid.ip_posid)) as i64;
     }
 }
-
 pub(crate) unsafe fn sift_r3_sort_row_init(
     cx: *mut HostMemCtx,
     ncols: c_int,
@@ -192,7 +165,6 @@ pub(crate) unsafe fn sift_r3_sort_row_init(
     let n = ncols.max(0) as usize;
     let val_sz = n.max(1) * core::mem::size_of::<SiftColValueC>();
     let elem_sz = (n + 1) * core::mem::size_of::<*mut SiftColValueC>();
-    // SAFETY: allocates zeroed buffers in `cx` via `sift_cpg_palloc`.
     unsafe {
         let mut v = ptr::null_mut();
         crate::try_status!(crate::col::pg_prim::sift_cpg_palloc(
@@ -207,7 +179,6 @@ pub(crate) unsafe fn sift_r3_sort_row_init(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
     schema: *const SiftColSchema,
     row: &mut SiftColRowC,
@@ -215,10 +186,8 @@ pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
     key: i64,
     kept: *const bool,
 ) {
-    // SAFETY: `schema`, `row.val`, and optional `kept` are valid for `0..schema.ncols`.
     unsafe {
-        let sr = &*schema;
-        let vals = row.val;
+        let (sr, vals) = (&*schema, row.val);
         for id in 0..(sr.ncols.max(0) as usize) {
             let col = &*sr.cols.add(id);
             if col.parent >= 0 {

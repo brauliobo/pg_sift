@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/route_parts.c`.
-//!
-//! Part-provenance entity route writer and two-pass streaming k-way merge
-//! (`sift_ent_route_write_parts`, `sift_ent_route_delta_merge`, `sift_ent_route_union`).
-
-use core::cmp::Ordering;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_ENT_ROUTE_FENCE, SIFT_ENT_ROUTE_HAS_PARTS, SIFT_ENT_ROUTE_MAGIC,
@@ -24,16 +12,17 @@ use crate::f2::cube::route::{
 };
 use crate::f2::cube::{set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
-
+use core::cmp::Ordering;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod merge;
-
 pub use merge::{
     sift_rs_f2a_ent_route_delta_merge, sift_rs_f2a_ent_route_union,
     sift_rs_f2a_ent_route_write_parts,
 };
-
 const ROUTE_CUR_BATCH: usize = 256;
-
 #[inline]
 fn part_rec_cmp(x: &SiftEntRoutePartRecC, y: &SiftEntRoutePartRecC) -> Ordering {
     x.entity_id
@@ -41,12 +30,10 @@ fn part_rec_cmp(x: &SiftEntRoutePartRecC, y: &SiftEntRoutePartRecC) -> Ordering 
         .then_with(|| x.home.cmp(&y.home))
         .then_with(|| x.part_gen.cmp(&y.part_gen))
 }
-
 struct U64Set {
     vals: Vec<u64>,
     slots: Vec<u32>,
 }
-
 impl U64Set {
     fn new() -> Self {
         Self {
@@ -54,7 +41,6 @@ impl U64Set {
             slots: Vec::new(),
         }
     }
-
     #[inline]
     fn hash(mut v: u64) -> u32 {
         v ^= v >> 33;
@@ -62,7 +48,6 @@ impl U64Set {
         v ^= v >> 33;
         v as u32
     }
-
     fn grow_ht(&mut self, nslots: usize) {
         self.slots = vec![0u32; nslots];
         let mask = nslots - 1;
@@ -74,7 +59,6 @@ impl U64Set {
             self.slots[h] = (i + 1) as u32;
         }
     }
-
     fn add(&mut self, v: u64) {
         if self.slots.is_empty() {
             self.grow_ht(64);
@@ -93,7 +77,6 @@ impl U64Set {
         self.slots[h] = self.vals.len() as u32;
     }
 }
-
 struct RoutePartCur {
     v: SiftRouteViewC,
     raw: *const SiftScopeSectionC,
@@ -120,7 +103,6 @@ struct RoutePartCur {
     home_buf: Vec<i64>,
     cur: SiftEntRoutePartRecC,
 }
-
 impl RoutePartCur {
     fn empty() -> Self {
         Self {
@@ -150,12 +132,10 @@ impl RoutePartCur {
             cur: SiftEntRoutePartRecC::default(),
         }
     }
-
     unsafe fn entity_id(&mut self, idx: u32, err: *mut SiftErrBuf) -> Result<i64, SiftStatus> {
         if idx < self.id_buf_lo || idx >= self.id_buf_lo + self.id_buf_n {
             self.id_buf_lo = idx;
             self.id_buf_n = (ROUTE_CUR_BATCH as u32).min(self.v.h.nentities - idx);
-            // SAFETY: reads batch of entity ids.
             crate::check_status(unsafe {
                 sift_f2a_bytes_read(
                     self.v.s,
@@ -168,9 +148,7 @@ impl RoutePartCur {
         }
         Ok(self.id_buf[(idx - self.id_buf_lo) as usize])
     }
-
     unsafe fn next(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             self.valid = false;
             if !self.raw.is_null() {
@@ -263,7 +241,6 @@ impl RoutePartCur {
             SiftStatus::Ok
         }
     }
-
     unsafe fn rewind(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         self.raw_pos = 0;
         self.tr_pos = 0;
@@ -274,10 +251,8 @@ impl RoutePartCur {
         self.ent_pos = 0;
         self.home_pos = 0;
         self.home_cnt = 0;
-        // SAFETY: advances to first valid item.
         unsafe { self.next(err) }
     }
-
     unsafe fn init_section(
         &mut self,
         sec: *const SiftScopeSectionC,
@@ -285,7 +260,6 @@ impl RoutePartCur {
         fallback_gen: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if sec.is_null() || (*sec).len == 0 {
                 return SiftStatus::Ok;
@@ -347,7 +321,6 @@ impl RoutePartCur {
         }
     }
 }
-
 fn rheap_sift_up(heap: &mut [usize], mut i: usize, curs: &[RoutePartCur]) {
     while i > 0 {
         let p = (i - 1) / 2;
@@ -359,13 +332,11 @@ fn rheap_sift_up(heap: &mut [usize], mut i: usize, curs: &[RoutePartCur]) {
         }
     }
 }
-
 fn rheap_sift_down(heap: &mut [usize], mut i: usize, curs: &[RoutePartCur]) {
     let n = heap.len();
     loop {
         let l = 2 * i + 1;
-        let r = l + 1;
-        let mut m = i;
+        let (r, mut m) = (l + 1, i);
         if l < n && part_rec_cmp(&curs[heap[l]].cur, &curs[heap[m]].cur) == Ordering::Less {
             m = l;
         }
@@ -379,7 +350,6 @@ fn rheap_sift_down(heap: &mut [usize], mut i: usize, curs: &[RoutePartCur]) {
         i = m;
     }
 }
-
 unsafe fn kway_next(
     curs: &mut [RoutePartCur],
     heap: &mut Vec<usize>,
@@ -392,7 +362,6 @@ unsafe fn kway_next(
     let best = curs[heap[0]].cur;
     while !heap.is_empty() && part_rec_cmp(&curs[heap[0]].cur, &best) == Ordering::Equal {
         let s = heap[0];
-        // SAFETY: advances cursor `s`.
         crate::check_status(unsafe { curs[s].next(err) })?;
         if curs[s].valid {
             rheap_sift_down(heap, 0, curs);
@@ -407,13 +376,11 @@ unsafe fn kway_next(
     *out = best;
     Ok(true)
 }
-
 unsafe fn write_empty_route_parts(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     max_part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hd = SiftEntRouteHeaderC {
             magic: SIFT_ENT_ROUTE_MAGIC,

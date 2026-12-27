@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/ent_month_day.c`.
-//!
-//! Per-(entity, month) day-presence bitmasks for rolling-day distinct entity
-//! counts in `SEC_SCOPE_ENTITY_MONTH`.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_wire::meas_mask::SIFT_SCOPE_MEAS_WORDS;
-
 use crate::f2::cube::abi::{
     EmSlotHdrC, SIFT_EM_DM_WIDE_LEN, SIFT_EM_DM_WIRE_BYTES, SIFT_SCOPE_MEAS_CAP,
     SIFT_SCOPE_NO_MONTH, SiftEmDayMaskHdrC, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC,
@@ -24,7 +12,11 @@ use crate::f2::cube::dayblock::{
 };
 use crate::f2::cube::extrema::{mm_and, mm_andnot, mm_any, mm_or, mm_popcount, mm_set};
 use crate::f2::cube::wire::{put_pod, si_append};
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_wire::meas_mask::SIFT_SCOPE_MEAS_WORDS;
 #[inline]
 fn mm_next(m: &mut SiftMeasMaskC) -> Option<u32> {
     let mut w = m.to_wire();
@@ -32,11 +24,6 @@ fn mm_next(m: &mut SiftMeasMaskC) -> Option<u32> {
     *m = SiftMeasMaskC::from_wire(w);
     r
 }
-
-/// FFI entrypoint for `sift_em_dm_encode`.
-///
-/// # Safety
-/// `dm` (may be null), `out`, and `len_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_dm_encode(
     dm: *const SiftEmDayMasksC,
     nmeas: u32,
@@ -44,7 +31,6 @@ pub unsafe fn sift_rs_f2a_em_dm_encode(
     len_out: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dm.is_null() {
             *len_out = 0;
@@ -56,8 +42,7 @@ pub unsafe fn sift_rs_f2a_em_dm_encode(
             return SiftStatus::Ok;
         }
         let lim = nmeas.min(SIFT_SCOPE_MEAS_CAP);
-        let mut full = SiftMeasMaskC::default();
-        let mut part = SiftMeasMaskC::default();
+        let (mut full, mut part) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
         let skip = dmr.skip_mask;
         for m in 0..lim {
             let mm = dmr.meas_day_mask[m as usize] & dmr.day_mask;
@@ -118,7 +103,6 @@ pub unsafe fn sift_rs_f2a_em_dm_encode(
         st
     }
 }
-
 pub(crate) unsafe fn em_dm_wire_len_inner(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
@@ -126,39 +110,37 @@ pub(crate) unsafe fn em_dm_wire_len_inner(
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `sec` is valid.
-    let slen = unsafe { sift_f2a_section_len(sec) };
-    if entry_dmlen < SIFT_EM_DM_WIDE_LEN {
-        *len_out = u32::from(entry_dmlen);
-        return Ok(entry_dmlen == 0 || (off <= slen && u64::from(entry_dmlen) <= slen - off));
+    unsafe {
+        let slen = sift_f2a_section_len(sec);
+        if entry_dmlen < SIFT_EM_DM_WIDE_LEN {
+            *len_out = u32::from(entry_dmlen);
+            return Ok(entry_dmlen == 0 || (off <= slen && u64::from(entry_dmlen) <= slen - off));
+        }
+        if off > slen || 2 > slen - off {
+            return Ok(false);
+        }
+        let mut wlen = 0u16;
+        let st = sift_f2a_bytes_read(sec, off, 2, ptr::from_mut(&mut wlen).cast::<c_void>(), err);
+        if !st.is_ok() {
+            return Err(st);
+        }
+        let min_hdr = (size_of::<u16>() + size_of::<u32>() + size_of::<u16>()) as u16;
+        if wlen < min_hdr
+            || usize::from(wlen) > SIFT_EM_DM_WIRE_BYTES
+            || u64::from(wlen) > slen - off
+        {
+            return Ok(false);
+        }
+        *len_out = u32::from(wlen);
+        Ok(true)
     }
-    if off > slen || 2 > slen - off {
-        return Ok(false);
-    }
-    let mut wlen = 0u16;
-    // SAFETY: reads 2-byte length via `SIFT_HOST_TRY`.
-    let st =
-        unsafe { sift_f2a_bytes_read(sec, off, 2, ptr::from_mut(&mut wlen).cast::<c_void>(), err) };
-    if !st.is_ok() {
-        return Err(st);
-    }
-    let min_hdr = (size_of::<u16>() + size_of::<u32>() + size_of::<u16>()) as u16;
-    if wlen < min_hdr || usize::from(wlen) > SIFT_EM_DM_WIRE_BYTES || u64::from(wlen) > slen - off {
-        return Ok(false);
-    }
-    *len_out = u32::from(wlen);
-    Ok(true)
 }
-
-/// # Safety
-/// `bytes` (for `len` bytes) and `out` must be valid.
 pub unsafe fn sift_em_dm_decode(
     bytes: *const c_char,
     len: u32,
     wide: bool,
     out: *mut SiftEmDayMasksC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(out, 0, 1);
         let or = &mut *out;
@@ -173,9 +155,7 @@ pub unsafe fn sift_em_dm_decode(
                 return false;
             }
             let mut hdr = SiftEmDayMaskHdrC::default();
-
             ptr::copy_nonoverlapping(sl.as_ptr(), ptr::from_mut(&mut hdr).cast::<u8>(), hdr_sz);
-
             let npart = hdr.part_meas_mask.count_ones() as usize;
             if sl.len() != hdr_sz + npart * size_of::<u32>() {
                 return false;
@@ -190,8 +170,7 @@ pub unsafe fn sift_em_dm_decode(
                 or.meas_day_mask[fm.trailing_zeros() as usize] = hdr.day_mask;
                 fm &= fm - 1;
             }
-            let mut pos = hdr_sz;
-            let mut pm = hdr.part_meas_mask;
+            let (mut pos, mut pm) = (hdr_sz, hdr.part_meas_mask);
             while pm != 0 {
                 let v = u32::from_ne_bytes([sl[pos], sl[pos + 1], sl[pos + 2], sl[pos + 3]]);
                 pos += 4;
@@ -213,10 +192,8 @@ pub unsafe fn sift_em_dm_decode(
         if sl.len() < hdr_sz {
             return false;
         }
-        let mut full = SiftMeasMaskC::default();
-        let mut part = SiftMeasMaskC::default();
-        let mut skip = SiftMeasMaskC::default();
-        let mut pos = 8usize;
+        let (mut full, mut part) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
+        let (mut skip, mut pos) = (SiftMeasMaskC::default(), 8usize);
         for mask in [&mut full, &mut part, &mut skip] {
             for w in &mut mask.w[..nwords] {
                 *w = u64::from_ne_bytes(sl[pos..pos + 8].try_into().unwrap_or([0; 8]));
@@ -240,29 +217,25 @@ pub unsafe fn sift_em_dm_decode(
         true
     }
 }
-
-/// # Safety
-/// `dst` must be valid; `src` may be null.
 pub unsafe fn sift_em_dm_merge(dst: *mut SiftEmDayMasksC, src: *const SiftEmDayMasksC) {
-    // SAFETY: `dst` is valid.
-    let dr = unsafe { &mut *dst };
-    if !dr.valid || src.is_null() {
-        dr.valid = false;
-        return;
-    }
-    // SAFETY: `src` is non-null.
-    let sr = unsafe { &*src };
-    if !sr.valid {
-        dr.valid = false;
-        return;
-    }
-    dr.day_mask |= sr.day_mask;
-    dr.skip_mask = mm_or(dr.skip_mask, sr.skip_mask);
-    for m in 0..(SIFT_SCOPE_MEAS_CAP as usize) {
-        dr.meas_day_mask[m] |= sr.meas_day_mask[m];
+    unsafe {
+        let dr = &mut *dst;
+        if !dr.valid || src.is_null() {
+            dr.valid = false;
+            return;
+        }
+        let sr = &*src;
+        if !sr.valid {
+            dr.valid = false;
+            return;
+        }
+        dr.day_mask |= sr.day_mask;
+        dr.skip_mask = mm_or(dr.skip_mask, sr.skip_mask);
+        for m in 0..(SIFT_SCOPE_MEAS_CAP as usize) {
+            dr.meas_day_mask[m] |= sr.meas_day_mask[m];
+        }
     }
 }
-
 #[inline]
 fn em_dm_day_bit(h: &mut EmSlotHdrC, day: i32) -> Option<u32> {
     let d = day - sift_scope_day_of(sift_scope_month_start(h.k.month_id));
@@ -274,9 +247,6 @@ fn em_dm_day_bit(h: &mut EmSlotHdrC, day: i32) -> Option<u32> {
     h.day_mask |= bit;
     Some(bit)
 }
-
-/// # Safety
-/// `h`, `dm`, `sh`, and `valid` must be valid.
 pub unsafe fn sift_em_dm_add_row(
     h: *mut EmSlotHdrC,
     dm: *mut u32,
@@ -284,7 +254,6 @@ pub unsafe fn sift_em_dm_add_row(
     valid: *const bool,
     ts: i64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (hr, shr) = (&mut *h, &*sh);
         if hr.k.month_id == SIFT_SCOPE_NO_MONTH || !sift_day_time_ok(ts) {
@@ -301,16 +270,12 @@ pub unsafe fn sift_em_dm_add_row(
         }
     }
 }
-
-/// # Safety
-/// `h`, `dm`, `sh`, and `src` must be valid.
 pub unsafe fn sift_em_dm_add_cube(
     h: *mut EmSlotHdrC,
     dm: *mut u32,
     sh: &SiftScopeShapeC,
     src: *const SiftScopeCubeAccC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (hr, shr, sr) = (&mut *h, &*sh, &*src);
         if hr.k.month_id == SIFT_SCOPE_NO_MONTH
@@ -337,9 +302,6 @@ pub unsafe fn sift_em_dm_add_cube(
         }
     }
 }
-
-/// # Safety
-/// `dh`, `ddm`, `sh`, and `sdm` must be valid.
 pub unsafe fn sift_em_dm_merge_slot(
     dh: *mut EmSlotHdrC,
     ddm: *mut u32,
@@ -347,27 +309,23 @@ pub unsafe fn sift_em_dm_merge_slot(
     sdm: *const u32,
     nmeas: u32,
 ) {
-    // SAFETY: `dh` and `sh` are valid.
-    let (dhr, shr) = unsafe { (&mut *dh, &*sh) };
-    dhr.day_mask |= shr.day_mask;
-    if shr.day_unknown() {
-        dhr.set_day_unknown(true);
-    }
-    for m in 0..(nmeas as usize) {
-        // SAFETY: `m < nmeas`.
-        unsafe { *ddm.add(m) |= *sdm.add(m) };
+    unsafe {
+        let (dhr, shr) = (&mut *dh, &*sh);
+        dhr.day_mask |= shr.day_mask;
+        if shr.day_unknown() {
+            dhr.set_day_unknown(true);
+        }
+        for m in 0..(nmeas as usize) {
+            *ddm.add(m) |= *sdm.add(m);
+        }
     }
 }
-
-/// # Safety
-/// `h`, `dm`, and `out` must be valid.
 pub unsafe fn sift_em_dm_from_slot(
     h: *const EmSlotHdrC,
     dm: *const u32,
     nmeas: u32,
     out: *mut SiftEmDayMasksC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(out, 0, 1);
         let (hr, or) = (&*h, &mut *out);
@@ -383,11 +341,6 @@ pub unsafe fn sift_em_dm_from_slot(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_entity_month_day_presence`.
-///
-/// # Safety
-/// All output pointers and `m` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
     m: *const c_void,
@@ -406,17 +359,14 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
     ret_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *any_row_out = false;
         *present_mask_out = SiftMeasMaskC::default();
         *skip_mask_out = SiftMeasMaskC::default();
         *unknown_out = false;
         *ret_out = false;
-
         let em_sec = sift_f2a_meta_em_sec(m.cast());
-        let mut hdr = SiftScopeEntityMonthHeaderC::default();
-        let mut opened = false;
+        let (mut hdr, mut opened) = (SiftScopeEntityMonthHeaderC::default(), false);
         let st = sift_f2a_em_open_sec_hdr(em_sec, &mut hdr, &mut opened, err);
         if !st.is_ok() || !opened {
             return st;
@@ -427,8 +377,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
         crate::try_status!(sift_f2a_em_find_entity(
             em_sec, &hdr, entity_id, &mut at, err
         ));
-        let mut present = SiftMeasMaskC::default();
-        let mut skip = SiftMeasMaskC::default();
+        let (mut present, mut skip) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
         let mut any_row = false;
         let ent_sz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
         while at < hdr.nentries {
@@ -535,12 +484,10 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
             }
             at += 1;
         }
-
         *any_row_out = any_row;
         *present_mask_out = present;
         *skip_mask_out = skip;
         *ret_out = any_row;
-
         SiftStatus::Ok
     }
 }

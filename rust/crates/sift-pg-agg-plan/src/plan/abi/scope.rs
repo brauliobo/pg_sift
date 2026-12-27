@@ -1,15 +1,6 @@
-//! Verified `#[repr(C)]` ABI mirrors for Sift's own scope planner & executor structs
-//! (`src/agg/star/ffi.h`, `src/agg/star/ffi.h`, `src/col/pg.h`,
-//! `src/core/store/ops.h`).
-//!
-//! Every struct size, alignment, and field offset is verified by `scripts/check/rust-abi.py`.
-
 #![allow(missing_debug_implementations)]
-
 use core::ffi::{c_char, c_int, c_void};
-
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
-
 pub const SCOPE_LAYOUT_MEAS: usize = 128;
 pub const SCOPE_LAYOUT_DIMS: usize = 8;
 pub const SCOPE_LAYOUT_ROLLUPS: usize = 4;
@@ -22,9 +13,7 @@ pub const SCOPE_MAX_BIN_BANDS_C: usize = 6;
 pub const SCOPE_MAX_LC_FILTERS_C: usize = 16;
 pub const SCOPE_MAX_LC_COLS_C: usize = 32;
 pub const SCOPE_LOOKUP_MAX_KEYS_C: usize = 8;
-
 pub use sift_pg_f2_storage::host::CSiftMeasMask;
-
 /// C-ABI mirror of `SiftScopeLayoutDim` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -35,7 +24,6 @@ pub struct CSiftScopeLayoutDim {
     pub nflags: u8,
     pub flags: [[c_char; SCOPE_LAYOUT_FLAG_LEN]; SCOPE_LAYOUT_FLAGS],
 }
-
 /// C-ABI mirror of `SiftScopeLayoutRollup` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -43,7 +31,6 @@ pub struct CSiftScopeLayoutRollup {
     pub nd: u8,
     pub dim: [u8; 3],
 }
-
 /// C-ABI mirror of `SiftScopeLayoutListCube` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -56,7 +43,6 @@ pub struct CSiftScopeLayoutListCube {
     pub val_leaf: [u16; SCOPE_LAYOUT_LC_VAL],
     pub val_is_float: [u8; SCOPE_LAYOUT_LC_VAL],
 }
-
 /// C-ABI mirror of `SiftScopeLayout` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -85,7 +71,6 @@ pub struct CSiftScopeLayout {
     pub nlist_cubes: u8,
     pub list_cubes: [CSiftScopeLayoutListCube; SCOPE_LAYOUT_LIST_CUBES],
 }
-
 /// C-ABI mirror of `SiftScopeLeg` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -101,7 +86,6 @@ pub struct CSiftScopeLeg {
     pub via_btree: u32,
     pub via_pred: *mut c_void,
 }
-
 /// C-ABI mirror of `ScopeListCubeFilter` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -111,7 +95,6 @@ pub struct CScopeListCubeFilter {
     pub is_where: u8,
     pub val_idx: i16,
 }
-
 /// C-ABI mirror of `ScopeDimFilter` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -124,7 +107,6 @@ pub struct CScopeDimFilter {
     pub funcid: u32,
     pub collid: u32,
 }
-
 /// C-ABI mirror of `ScopeDimGroup` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -136,7 +118,6 @@ pub struct CScopeDimGroup {
     pub join: c_int,
     pub attr: c_int,
 }
-
 /// C-ABI mirror of `ScopeDimJoin` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -149,7 +130,6 @@ pub struct CScopeDimJoin {
     pub out_exprs: *mut c_void,
     pub filter_exprs: *mut c_void,
 }
-
 /// C-ABI mirror of `ScopeLookupKey` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -163,7 +143,6 @@ pub struct CScopeLookupKey {
     pub opno: u32,
     pub ec: *const c_void,
 }
-
 /// C-ABI mirror of `ScopeLookupJoin` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -174,7 +153,6 @@ pub struct CScopeLookupJoin {
     pub nout: c_int,
     pub out_exprs: *mut c_void,
 }
-
 /// C-ABI mirror of `ScopeLookupGroup` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -187,7 +165,6 @@ pub struct CScopeLookupGroup {
     pub is_key: bool,
     pub has_map_key: bool,
 }
-
 /// C-ABI mirror of `ScopeLookupRel` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -197,7 +174,6 @@ pub struct CScopeLookupRel {
     pub nkeys: c_int,
     pub keys: [CScopeLookupKey; SCOPE_LOOKUP_MAX_KEYS_C],
 }
-
 /// C-ABI mirror of `ScopeKeyGroup` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -205,7 +181,6 @@ pub struct CScopeKeyGroup {
     pub r#type: u32,
     pub coll: u32,
 }
-
 /// C-ABI mirror of `ScopeDimRel` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -218,7 +193,6 @@ pub struct CScopeDimRel {
     pub left: bool,
     pub check_dup: bool,
 }
-
 /// C-ABI mirror of `ScopeSpec` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -325,7 +299,6 @@ pub struct CScopeSpec {
     pub lc_filters: [CScopeListCubeFilter; SCOPE_MAX_LC_FILTERS_C],
     pub lc_filter_vals: *mut c_void,
 }
-
 /// C-ABI mirror of `ScopePlan` (`src/agg/star/ffi.h`).
 #[repr(C)]
 pub struct CScopePlan {
@@ -407,11 +380,8 @@ pub struct CScopePlan {
     pub lc_col_str: [i8; SCOPE_MAX_LC_COLS_C],
     pub lc_col_val: [i8; SCOPE_MAX_LC_COLS_C],
 }
-
 pub use sift_pg_agg_exec::abi::win_topn::CSiftScopeMemberWeight;
-
 pub type CSiftScopeWeights = sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights<CSiftAggCol>;
-
 /// C-ABI mirror of `SiftScopeUnionProbe` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -436,7 +406,6 @@ pub struct CSiftScopeUnionProbe {
     pub leg0_ok: bool,
     pub leg1_ok: bool,
 }
-
 /// C-ABI mirror of `SiftScopeSemi` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -446,7 +415,6 @@ pub struct CSiftScopeSemi {
     pub folded: u32,
     pub folded_att: i16,
 }
-
 /// C-ABI prefix mirror of `SiftScopeOps` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -463,20 +431,13 @@ pub struct CSiftScopeOpsPrefix {
     pub key_codes: Option<unsafe extern "C" fn(u32, u32) -> bool>,
     pub exec: *const c_void,
 }
-
 unsafe extern "C" {
     fn palloc(size: usize) -> *mut c_void;
 }
-
-/// Regrows a PG-`palloc`ed dynamic array in place (doubling from `init_cap`).
-///
-/// # Safety
-/// `*ptr` must be null or previously allocated by PG `palloc`/`repalloc` in current `MemoryContext`.
 pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, init_cap: c_int) {
     if len == *cap {
         let new_cap = if *cap == 0 { init_cap } else { *cap * 2 };
         let bytes = (new_cap as usize) * core::mem::size_of::<T>();
-        // SAFETY: allocates or regrows in current PG `MemoryContext`.
         let raw = unsafe {
             if ptr.is_null() {
                 palloc(bytes)
@@ -488,26 +449,19 @@ pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, 
         *cap = new_cap;
     }
 }
-
-/// Allocates a PG array of `items.len()` elements mapped via `f` (or null when empty).
-///
-/// # Safety
-/// Must be called inside a valid PG `MemoryContext`.
 pub unsafe fn pg_palloc_map<S, T>(items: &[S], f: impl Fn(&S) -> T) -> *mut T {
-    if items.is_empty() {
-        return core::ptr::null_mut();
+    unsafe {
+        if items.is_empty() {
+            return core::ptr::null_mut();
+        }
+        let raw: *mut T = (palloc(items.len() * core::mem::size_of::<T>())).cast();
+        let dst = crate::guard::opt_slice_mut(raw, items.len());
+        for (d, s) in dst.iter_mut().zip(items.iter()) {
+            *d = f(s);
+        }
+        raw
     }
-    // SAFETY: PG `palloc` allocates writable buffer for `items.len()` `T`s.
-    let raw: *mut T = unsafe { palloc(items.len() * core::mem::size_of::<T>()) }.cast();
-    // SAFETY: `raw` is newly allocated for `items.len()` writable elements.
-    let dst = unsafe { crate::guard::opt_slice_mut(raw, items.len()) };
-    for (d, s) in dst.iter_mut().zip(items.iter()) {
-        *d = f(s);
-    }
-    raw
 }
-
-/// Constructs a plain `CSiftAggCol` with `(attno, typid, scale)` and zeroed metadata.
 #[inline]
 pub const fn plain_agg_col(attno: i32, typid: u32, scale: i32) -> CSiftAggCol {
     CSiftAggCol {

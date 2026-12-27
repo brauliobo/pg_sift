@@ -1,18 +1,12 @@
-//! C-ABI layout mirrors for Format 2 Top-N tournament sources (`topn.rs`).
-
-use core::ffi::c_int;
-use core::mem::{offset_of, size_of};
-use sift_abi::HostMemCtx;
-
-use sift_abi::format::SIFT_KEY_ORDER_MAX;
-
 use super::bridge::{
     CF2AggCtx, CF2AggPart, CF2Src, F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS, SIFT_AGG_MAX_MASKS,
 };
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-
+use core::ffi::c_int;
+use core::mem::{offset_of, size_of};
+use sift_abi::HostMemCtx;
+use sift_abi::format::SIFT_KEY_ORDER_MAX;
 pub(super) use sift_pg_agg_exec::abi::par::SIFT_TOURN_MAX_KEYS;
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 /// C-ABI mirror of `SiftTopNSchedTok` (`src/agg/two/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -27,19 +21,10 @@ pub(super) struct CSiftTopNSchedTok {
     pub tie_prio: u8,
     pub pad: u8,
 }
-
-pub(super) use sift_pg_agg_exec::abi::win_topn::CSiftTournOps;
-
-pub(super) use sift_pg_agg_exec::abi::win_topn::CSiftTournStats;
-
+pub use sift_pg_agg_exec::abi::win_topn::{CSiftAggTopNSource, CSiftAggTopNSpec};
+pub(super) use sift_pg_agg_exec::abi::win_topn::{CSiftTournOps, CSiftTournStats};
 pub(super) use sift_pg_agg_exec::gpu::scan::CSiftGpuCand;
-
 pub(super) use sift_pg_agg_exec::gpu::scan_api::CSiftAggTopNDevice;
-
-pub use sift_pg_agg_exec::abi::win_topn::CSiftAggTopNSpec;
-
-pub use sift_pg_agg_exec::abi::win_topn::CSiftAggTopNSource;
-
 const _: () = {
     assert!(size_of::<CSiftTopNSchedTok>() == 32);
     assert!(size_of::<CSiftTournOps>() == 24);
@@ -54,7 +39,6 @@ const _: () = {
     assert!(offset_of!(CSiftAggTopNSpec, with_ties) == 296);
     assert!(size_of::<CSiftAggTopNSource>() == 96);
 };
-
 #[repr(C)]
 pub(super) struct TopPart {
     pub part: *mut CF2AggPart,
@@ -62,7 +46,6 @@ pub(super) struct TopPart {
     pub boundz: [*mut SiftZone; F2_MAX_SCAN_BOUNDS],
     pub r#match: u32,
 }
-
 #[repr(C)]
 pub(super) struct TopSrc {
     pub cx: *mut HostMemCtx,

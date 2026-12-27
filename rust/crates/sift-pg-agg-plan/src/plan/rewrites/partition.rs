@@ -1,15 +1,4 @@
-//! Rust implementation of partitioned aggregate planning (`part`), replacing
-//! `src/host_pg/agg_plan_pl_part.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_planner::plan_rewrites::dispatch_entry;
-
 use crate::hooks::{
     sift_agg_part_prune_at_start, sift_agg_part_prune_plan, sift_store_caps_intersect,
     sift_store_ops_for_oid,
@@ -21,34 +10,28 @@ use crate::plan::abi::rewrite::{
     CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_VAR as TAG_VAR,
     agg_kind_distinct,
 };
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make2;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::palloc;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::{
+    copy_object, expr_kids, expr_replace_kids, list_len, list_make2, list_nth, list_to_vec, palloc,
+    run_pg, tag_of,
+};
 use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::fuse::api::{sift_agg_fuse_plan_ok, sift_agg_fuse_plan_paths};
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::ir::emit_cost::sift_agg_partition_rows_cost;
 use crate::plan::pb::exports::card::sift_agg_reads_other_score;
 use crate::plan::pb::exports::sift_agg_plan_fact_ok;
-use crate::plan::rewrites::plan::add_group_path_impl;
-use crate::plan::rewrites::plan::compile_on_impl;
-use crate::plan::rewrites::plan::index_usable_impl;
+use crate::plan::rewrites::partition_sig::build_source_sig_rs;
+use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_usable_impl};
 use crate::plan::tail::topn_cost::rows_add_impl;
 use crate::plan::tail::topn_rows::rows_compile_impl;
-
-use crate::plan::rewrites::partition_sig::build_source_sig_rs;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_planner::plan_rewrites::dispatch_entry;
 struct PartRunState {
     root: u64,
     parent: u64,
@@ -65,7 +48,6 @@ struct PartRunState {
     last_sig: Vec<u8>,
     sig_cx: u64,
 }
-
 fn var_to_top(n: u64, root: u64, leaf: u64, top: u32, ok: &mut bool) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
@@ -89,7 +71,6 @@ fn var_to_top(n: u64, root: u64, leaf: u64, top: u32, ok: &mut bool) -> Result<u
     }
     expr_replace_kids(n, &nkids)
 }
-
 fn run_part_compile(pc: &mut PartRunState, p: *mut CAggPlan) -> Result<bool, SiftError> {
     if pc.use_part_stmt {
         if pc.topk > 0 {
@@ -101,7 +82,6 @@ fn run_part_compile(pc: &mut PartRunState, p: *mut CAggPlan) -> Result<bool, Sif
         Ok(invoke::bool_ptr_ptr(u2p(pc.compile_fn), p2u(p), pc.stmt)? != 0)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn pt_ext_dispatch(
     pc: Option<&mut PartRunState>,
@@ -113,7 +93,6 @@ fn pt_ext_dispatch(
     in_i32: &[i32],
     io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -347,7 +326,6 @@ fn pt_ext_dispatch(
                     } else {
                         let ia1 = node_get(50, sa[2], 1);
                         let ib1 = node_get(50, sb[2], 1);
-
                         core::slice::from_raw_parts(u2p::<i32>(ia1[0]), nc_a)
                             == core::slice::from_raw_parts(u2p::<i32>(ib1[0]), nc_b)
                             && core::slice::from_raw_parts(u2p::<u32>(ia1[1]), nk_a)
@@ -370,7 +348,6 @@ fn pt_ext_dispatch(
                         let ncolumns = (i0[1] & 0xFFFF) as usize;
                         node_set(23, cp, 2, copy_object(i0[3])?, copy_object(i0[2])?);
                         let ik = palloc(ncolumns * 4)?;
-
                         ptr::copy_nonoverlapping(u2p::<i32>(i1[0]), u2p::<i32>(ik), ncolumns);
                         node_set(23, cp, 3, ik, 0);
                         f.index = u2p(cp);
@@ -399,10 +376,8 @@ fn pt_ext_dispatch(
                     let cur_cx = node_get(55, 0, 1)[3];
                     for (k, &sp) in in_u64.iter().enumerate() {
                         let sf = node_get(56, sp, 0);
-
                         *u2p::<u32>(rels).add(k) = sf[0] as u32;
                         *u2p::<bool>(is_t).add(k) = sf[1] != 0;
-
                         let ops_k =
                             invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, sf[0], sf[1])?;
                         f.ops = u2p(invoke::call!(
@@ -534,7 +509,6 @@ fn pt_ext_dispatch(
         Ok(out)
     }
 }
-
 fn run_part_rw(entry: u32, pc: Option<&mut PartRunState>, args: &[u64]) -> Result<u64, SiftError> {
     let cell = core::cell::RefCell::new(pc);
     let _ext = PlanRestHost::bind(|op, a, b, c, u, i, b8| {
@@ -546,7 +520,6 @@ fn run_part_rw(entry: u32, pc: Option<&mut PartRunState>, args: &[u64]) -> Resul
     dispatch_entry(entry, &host, args, &mut out)?;
     Ok(out[0])
 }
-
 pub fn top_attno_of_impl(root: u64, leaf: u64, top: u32, attno: i16) -> Result<i16, SiftError> {
     Ok(run_part_rw(
         16,
@@ -554,11 +527,9 @@ pub fn top_attno_of_impl(root: u64, leaf: u64, top: u32, attno: i16) -> Result<i
         &[root, leaf, u64::from(top), u64::from(attno as u16)],
     )? as i16)
 }
-
 pub fn partitioned_rel_ok_impl(root: u64, rel: u64) -> Result<bool, SiftError> {
     Ok(run_part_rw(22, None, &[root, rel])? != 0)
 }
-
 fn run_part_plan(
     root: u64,
     input_rel: u64,
@@ -588,11 +559,9 @@ fn run_part_plan(
     if run_part_rw(21, Some(&mut pc), &[root, input_rel, leaves, p2u(first)])? == 0 {
         return Ok(0);
     }
-    // SAFETY: `first` points to caller-owned `CAggPlan`.
     unsafe { (*first).part_leaves = u2p(leaves) };
     Ok(leaves)
 }
-
 pub fn partition_paths_impl(
     root: u64,
     input_rel: u64,
@@ -622,7 +591,6 @@ pub fn partition_paths_impl(
     };
     add_group_path_impl(&raw mut first, output_rel, group_exprs, having)
 }
-
 pub fn add_rows_partition_paths_impl(
     root: u64,
     input_rel: u64,
@@ -653,9 +621,6 @@ pub fn add_rows_partition_paths_impl(
     };
     rows_add_impl(&raw mut first, k, rows / div, fed, scan, 0, 0.0, 0.0)
 }
-
-// ---- Exported C-ABI entrypoints ----
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_top_attno_of(
     root: *mut sift_abi::HostPlannerInfo,
@@ -663,17 +628,14 @@ pub unsafe extern "C" fn sift_agg_top_attno_of(
     top: u32,
     attno: i16,
 ) -> i16 {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(0, || top_attno_of_impl(p2u(root), p2u(leaf), top, attno)) }
 }
-
 pub unsafe extern "C" fn sift_agg_leaf_attno_of(
     root: *mut sift_abi::HostPlannerInfo,
     leaf: *const c_void,
     top: u32,
     attno: i16,
 ) -> i16 {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(0, || {
             Ok(run_part_rw(
@@ -689,55 +651,45 @@ pub unsafe extern "C" fn sift_agg_leaf_attno_of(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_index_as_parent(
     root: *mut sift_abi::HostPlannerInfo,
     leaf: *const c_void,
     top: u32,
     ix: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(0u64, || {
             run_part_rw(18, None, &[p2u(root), p2u(leaf), u64::from(top), p2u(ix)])
         })
     })
 }
-
 pub unsafe extern "C" fn sift_agg_table_attnos(
     root: *mut sift_abi::HostPlannerInfo,
     leaf: *const c_void,
     top: *const c_void,
 ) -> *const i16 {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(0u64, || {
             run_part_rw(19, None, &[p2u(root), p2u(leaf), p2u(top)])
         })
     })
 }
-
 pub unsafe fn sift_agg_live_leaves(
     root: *mut sift_abi::HostPlannerInfo,
     parent: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || run_part_rw(20, None, &[p2u(root), p2u(parent)])) })
 }
-
 pub unsafe extern "C" fn sift_agg_partitioned_rel_ok(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
 ) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || partitioned_rel_ok_impl(p2u(root), p2u(rel))) }
 }
-
 pub unsafe extern "C" fn sift_agg_join_fact_ok(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
 ) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             Ok(
@@ -747,7 +699,6 @@ pub unsafe extern "C" fn sift_agg_join_fact_ok(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_partition_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -756,7 +707,6 @@ pub unsafe extern "C" fn sift_agg_partition_paths(
     extra: *mut c_void,
     group_exprs: *mut sift_abi::PgList,
 ) {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
             partition_paths_impl(
@@ -769,7 +719,6 @@ pub unsafe extern "C" fn sift_agg_partition_paths(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fact_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -779,7 +728,6 @@ pub unsafe extern "C" fn sift_agg_fact_paths(
     add: *mut c_void,
     stmt: *const c_void,
 ) {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
             let mut first = CAggPlan::zeroed();
@@ -801,20 +749,6 @@ pub unsafe extern "C" fn sift_agg_fact_paths(
             };
             let _ = run_part_rw(23, Some(&mut pc), &[p2u(root), p2u(fact), p2u(out)])?;
             Ok(())
-        });
-    }
-}
-
-pub unsafe fn sift_agg_add_rows_partition_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    k: u32,
-) {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg((), || {
-            add_rows_partition_paths_impl(p2u(root), p2u(input_rel), p2u(output_rel), k)
         });
     }
 }

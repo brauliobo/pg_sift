@@ -1,14 +1,8 @@
-//! Live C-ABI cutover replacing `src/col/f2/l0/xlog.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-
 use crate::f2::storage::granule::part::write_abi::sift_r3_gpw_xid_to_fxid;
 use crate::f2::storage::l0::ops::{
     CXlL0Append, sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
 };
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
+use core::ffi::{c_char, c_int, c_void};
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_xlog_append(
     rel: *mut sift_abi::HostRel,
@@ -23,9 +17,7 @@ pub unsafe fn sift_r3_l0_xlog_append(
     seal: bool,
     batch: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // Verified SiftL0BatchHeader: nrows@0 (u32), bytes@4 (u32), xmin@8 (u32)
         let (bytes, xmin) = (
             *batch.byte_add(4).cast::<u32>(),
             *batch.byte_add(8).cast::<u32>(),
@@ -47,22 +39,14 @@ pub unsafe fn sift_r3_l0_xlog_append(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void) -> Result<(), sift_host::SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0_xlog_redo_try(r) }?;
     Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_xlog_desc(
     buf: *mut c_void,
     r: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0_xlog_desc_try(buf, r) }?;
     Ok(())
 }

@@ -1,30 +1,16 @@
-//! Live C-ABI export for `src/agg/gen/gen.h` (`sstr_batch`), replacing
-//! `src/agg/group/str.c` (86 LOC).
-//!
-//! Thin FFI boundary delegating hashing/probing to `#![forbid(unsafe_code)]`
-//! `sift_agg_group::keytab_ops`.
-
-use core::ffi::c_void;
-use core::ptr;
-use core::slice;
-
-use sift_agg_group::keytab::compact_str_find_off;
-use sift_agg_group::keytab::compact_str_probe;
-use sift_agg_group::keytab::compact_str_tag;
-use sift_agg_group::keytab::hash_dict32_compact_batch;
-
-use crate::abi::vec::{CSiftStrView, SVEC_DICT32};
-use crate::shared::exec_abi_vec::CSiftVec;
-
 use crate::abi::vec::CSiftGranuleDict;
+use crate::abi::vec::{CSiftStrView, SVEC_DICT32};
 use crate::group::cmp::{CSiftCompact, sstr_put};
-
+use crate::shared::exec_abi_vec::CSiftVec;
+use core::ffi::c_void;
+use core::{ptr, slice};
+use sift_agg_group::keytab::{
+    compact_str_find_off, compact_str_probe, compact_str_tag, hash_dict32_compact_batch,
+};
 #[inline]
 pub unsafe fn sstr_upsert(c: &mut CSiftCompact, h32: u32, bytes: &[u8]) -> *mut u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let tab_words = (c.cap as usize) * 2;
-        let arena_used = c.intern.used;
+        let (tab_words, arena_used) = ((c.cap as usize) * 2, c.intern.used);
         let (base, is_empty) = {
             let tab = slice::from_raw_parts(c.tab, tab_words);
             let arena = if arena_used == 0 || c.intern.arena.is_null() {
@@ -47,28 +33,20 @@ pub unsafe fn sstr_upsert(c: &mut CSiftCompact, h32: u32, bytes: &[u8]) -> *mut 
             if !sstr_put(c, bytes.as_ptr().cast(), bytes.len() as u32) {
                 return ptr::null_mut();
             }
-
             let s = c.tab.add(base);
             *s = u64::from(h32) | (off << 32);
             *s.add(1) = bytes.len() as u64;
-
             c.count += 1;
         }
         c.tab.add(base)
     }
 }
-
-/// Inserts `n` rows from text vector `kv` into single-text-key `SiftCompact` (`sstr_batch`).
-///
-/// # Safety
-/// `c`, `g_raw` (`SiftAggGroup *`), and `kv` must be valid pointers.
 pub unsafe extern "C" fn sstr_batch(
     c: *mut CSiftCompact,
     g_raw: *mut c_void,
     kv: *const CSiftVec,
     n: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n_u = usize::from(n);
         let (t, vec, sel, hashes) = {
@@ -92,7 +70,6 @@ pub unsafe extern "C" fn sstr_batch(
         } else {
             Some(slice::from_raw_parts(vec.valid, valid_words))
         };
-
         if vec.r#type == SVEC_DICT32 {
             let (codes, dict_off, dict_bytes, code_ent) = {
                 let dict = &*vec.dict.cast::<CSiftGranuleDict>();
@@ -118,9 +95,7 @@ pub unsafe extern "C" fn sstr_batch(
                 code_ent,
                 hashes,
             );
-            let cw = t.cw as usize;
-            let cshift = t.cshift as u32;
-            let cinc = t.cinc;
+            let (cw, cshift, cinc) = (t.cw as usize, t.cshift as u32, t.cinc);
             for (k, &h) in hashes.iter().enumerate() {
                 let s = if h == 0 {
                     t.null_group.as_mut_ptr()
@@ -155,7 +130,6 @@ pub unsafe extern "C" fn sstr_batch(
             }
             return;
         }
-
         let views = slice::from_raw_parts(vec.data.cast::<CSiftStrView>(), max_row);
         for (k, &r16) in sel.iter().enumerate() {
             let r = usize::from(r16);
@@ -168,8 +142,7 @@ pub unsafe extern "C" fn sstr_batch(
             let bytes = views[r].as_bytes();
             hashes[k] = u64::from(compact_str_tag(bytes));
         }
-        let cw = t.cw as usize;
-        let cinc = t.cinc;
+        let (cw, cinc) = (t.cw as usize, t.cinc);
         for (k, &h) in hashes.iter().enumerate() {
             let s = if h == 0 {
                 t.null_group.as_mut_ptr()

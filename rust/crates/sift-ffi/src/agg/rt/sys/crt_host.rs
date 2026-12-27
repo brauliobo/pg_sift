@@ -1,14 +1,10 @@
-//! `sift-ffi` targets of the aggregate planner's host table: sys crt host.
-
 use sift_pg_agg_plan::hooks::SysCrtHostHooks;
-
 pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     sift_mem_allocset_create_export: {
         unsafe extern "C" fn sift_mem_allocset_create_export(
             a0: *mut sift_abi::HostMemCtx,
             a1: *const core::ffi::c_char,
         ) -> *mut sift_abi::HostMemCtx {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::sys::crt::host::runtime_ext::sift_mem_allocset_create(a0.cast(), a1.cast())
                     .cast()
@@ -21,7 +17,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
             a0: *mut sift_abi::HostMemCtx,
             a1: *const core::ffi::c_char,
         ) -> *mut sift_abi::HostMemCtx {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create(
                     a0.cast(),
@@ -42,7 +37,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     sift_r3_host_mcxt_delete: crate::sys::crt::host::cache_prog::sift_r3_host_mcxt_delete,
     sift_hybrid_a_accept: {
         unsafe extern "C" fn sift_hybrid_a_accept(a0: *mut core::ffi::c_void, a1: u64) -> bool {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_a_accept(a0.cast(), a1) }
         }
         sift_hybrid_a_accept
@@ -53,7 +47,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
             a1: bool,
             a2: bool,
         ) -> *const core::ffi::c_void {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::sys::crt::host::hybrid_driver::sift_hybrid_a_bridge(a0.cast(), a1, a2).cast()
             }
@@ -67,7 +60,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
             a2: *mut core::ffi::c_void,
             a3: bool,
         ) -> bool {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::sys::crt::host::hybrid_driver::sift_hybrid_b_chunk(a0.cast(), a1, a2, a3)
             }
@@ -80,7 +72,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
             a1: sift_pg_agg_abi::sys::hybrid_driver::SiftHybridPageFn,
             a2: *mut core::ffi::c_void,
         ) -> bool {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::sys::crt::host::hybrid_driver::sift_hybrid_b_chunk_pages(a0.cast(), a1, a2)
             }
@@ -93,7 +84,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
             a1: sift_pg_agg_abi::sys::hybrid_driver::SiftHybridSink,
             a2: *mut core::ffi::c_void,
         ) {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_b_emit(a0.cast(), a1, a2) }
         }
         sift_hybrid_b_emit
@@ -107,7 +97,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
             a4: Option<sift_pg_agg_abi::sys::hybrid_driver::SiftHybridHeapCheck>,
             a5: *mut core::ffi::c_void,
         ) -> *mut core::ffi::c_void {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::sys::crt::host::hybrid_driver::sift_hybrid_begin(
                     a0,
@@ -124,7 +113,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     },
     sift_hybrid_end: {
         unsafe extern "C" fn sift_hybrid_end(a0: *mut core::ffi::c_void) {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_end(a0.cast()) }
         }
         sift_hybrid_end
@@ -134,7 +122,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
             a0: *mut core::ffi::c_void,
             a1: Option<sift_pg_agg_abi::sys::hybrid_driver::SiftHybridBatchCheck>,
         ) {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::sys::crt::host::hybrid_driver::sift_hybrid_set_batch_check(a0.cast(), a1)
             }
@@ -143,7 +130,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     },
     sift_hybrid_set_limit: {
         unsafe extern "C" fn sift_hybrid_set_limit(a0: *mut core::ffi::c_void, a1: i64) {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_set_limit(a0.cast(), a1) }
         }
         sift_hybrid_set_limit
@@ -162,7 +148,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
             a1: *mut sift_abi::HostMemCtx,
             a2: usize,
         ) {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::sys::crt::host::runtime_ext::sift_mem_commit(a0.cast(), a1, a2) }
         }
         sift_mem_commit
@@ -181,7 +166,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
             a1: *const core::ffi::c_void,
             a2: *mut core::ffi::c_void,
         ) -> *const core::ffi::c_void {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::sys::crt::host::store::sift_store_caps_intersect(a0.cast(), a1.cast(), a2)
                     .cast()
@@ -191,21 +175,18 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     },
     sift_store_ops_for_oid: {
         unsafe extern "C" fn sift_store_ops_for_oid(a0: u32, a1: bool) -> *const core::ffi::c_void {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::sys::crt::host::store::sift_store_ops_for_oid(a0, a1).cast() }
         }
         sift_store_ops_for_oid
     },
     sift_store_ops_require: {
         unsafe extern "C" fn sift_store_ops_require(a0: u32, a1: bool) -> *const core::ffi::c_void {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast() }
         }
         sift_store_ops_require
     },
     sift_store_order_ops: {
         unsafe extern "C" fn sift_store_order_ops(a0: u32, a1: bool) -> *const core::ffi::c_void {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::sys::crt::host::store::sift_store_order_ops(a0, a1).cast() }
         }
         sift_store_order_ops

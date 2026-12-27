@@ -1,42 +1,25 @@
-//! Live C-ABI FFI exports replacing pure helpers in `src/col/f2/preagg/v2_join.c`.
-
+use super::sketch::SiftPreaggSketchRef;
+use super::soa_pack::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
+use crate::f2::consts::SIFT_PAG_AGG_CAP;
 use crate::f2::preagg::pdl::preagg::sift_f2c_limit_preagg_off_max;
+use crate::host::maxalign64 as align8;
+use crate::host::part_buf_append;
+use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::slice;
 use sift_abi::format::SIFT_PCUBE_KIND;
-
 use sift_f2_preagg::wire::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES,
 };
-
-use crate::host::part_buf_append;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPreaggCubeDesc;
-use crate::shared::SiftPreaggGroupHdr;
-
-use super::sketch::SiftPreaggSketchRef;
-use super::soa_pack::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
-
-use crate::f2::consts::SIFT_PAG_AGG_CAP;
-
-use crate::host::maxalign64 as align8;
-
 #[inline]
 const fn join_sec_within(base: u64, off: u64, len: u64, slen: u64) -> bool {
     base <= slen && off <= slen - base && len <= (slen - base) - off
 }
-
-/// Returns true iff two `SiftPreaggCubeDesc` descriptors have identical cube shape & metadata.
-///
-/// # Safety
-/// `a` and `b` must be valid.
 pub unsafe fn sift_preagg_same_cube(
     a: *const SiftPreaggCubeDesc,
     b: *const SiftPreaggCubeDesc,
 ) -> bool {
-    // SAFETY: `a` and `b` are valid per caller contract.
-    // SAFETY: `b` is valid per caller contract.
     let (ca, cb) = unsafe { (&*a, &*b) };
     let mask =
         SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN;
@@ -56,11 +39,6 @@ pub unsafe fn sift_preagg_same_cube(
         && ca.bin_cut[0].to_bits() == cb.bin_cut[0].to_bits()
         && ca.bin_cut[1].to_bits() == cb.bin_cut[1].to_bits()
 }
-
-/// Copies all sketch blobs referenced by `group` from `sec` into `data`, updating offsets in place.
-///
-/// # Safety
-/// `cd`, `group`, `sec` (`len` bytes), and `data` must be valid.
 pub unsafe extern "C" fn sift_preagg_copy_sketches(
     cd: *const SiftPreaggCubeDesc,
     group: *mut SiftPreaggGroupHdr,
@@ -68,7 +46,6 @@ pub unsafe extern "C" fn sift_preagg_copy_sketches(
     len: u64,
     data: *mut SiftPartBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &*cd;
         if c.nsketches == 0 {
@@ -87,8 +64,7 @@ pub unsafe extern "C" fn sift_preagg_copy_sketches(
             if r.len == 0 {
                 continue;
             }
-            let off = u64::from(r.off);
-            let rlen = u64::from(r.len);
+            let (off, rlen) = (u64::from(r.off), u64::from(r.len));
             if hdr.dist_off == 0 || !join_sec_within(hdr.dist_off, off, rlen, len) {
                 return false;
             }
@@ -102,11 +78,6 @@ pub unsafe extern "C" fn sift_preagg_copy_sketches(
         true
     }
 }
-
-/// Checks whether a PAG2 section with per-cube `cell_bytes` and `dist_len` fits section limits.
-///
-/// # Safety
-/// `cube` and `cell_bytes` must hold `ncubes` entries when `ncubes > 0`.
 pub unsafe fn sift_preagg_v2_bytes_fit(
     ncubes: c_int,
     cube: *const SiftPreaggCubeDesc,
@@ -115,47 +86,42 @@ pub unsafe fn sift_preagg_v2_bytes_fit(
     dist_len: u64,
     ncells: u64,
 ) -> bool {
-    let nc = ncubes.max(0) as usize;
-    let off_max = sift_f2c_limit_preagg_off_max();
-    let dir_bytes = align8((u64::from(ng) + 1) * 4);
-    let mut dir_off = (size_of::<SiftPreaggSecHdr>() as u64)
-        + (nc as u64) * (size_of::<SiftPreaggCubeDesc>() as u64);
-    let cube_s = if nc == 0 {
-        &[]
-    } else {
-        // SAFETY: `cube` holds `nc` entries.
-        unsafe { slice::from_raw_parts(cube, nc) }
-    };
-    let cb_s = if nc == 0 {
-        &[]
-    } else {
-        // SAFETY: `cell_bytes` holds `nc` entries.
-        unsafe { slice::from_raw_parts(cell_bytes, nc) }
-    };
-    for j in 0..nc.saturating_sub(1) {
-        dir_off += dir_bytes
-            + u64::from(cube_s[j].nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64)
-            + cb_s[j];
+    unsafe {
+        let nc = ncubes.max(0) as usize;
+        let off_max = sift_f2c_limit_preagg_off_max();
+        let dir_bytes = align8((u64::from(ng) + 1) * 4);
+        let mut dir_off = (size_of::<SiftPreaggSecHdr>() as u64)
+            + (nc as u64) * (size_of::<SiftPreaggCubeDesc>() as u64);
+        let cube_s = if nc == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(cube, nc)
+        };
+        let cb_s = if nc == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(cell_bytes, nc)
+        };
+        for j in 0..nc.saturating_sub(1) {
+            dir_off += dir_bytes
+                + u64::from(cube_s[j].nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64)
+                + cb_s[j];
+        }
+        let last_cube = if nc > 0 {
+            dir_bytes
+                + u64::from(cube_s[nc - 1].nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64)
+                + cb_s[nc - 1]
+        } else {
+            0
+        };
+        let total = dir_off + last_cube + dist_len;
+        ncells <= u64::from(u32::MAX)
+            && dist_len <= off_max
+            && dir_off <= off_max
+            && total <= u64::from(u32::MAX)
+            && total <= SIFT_PAG_AGG_CAP
     }
-    let last_cube = if nc > 0 {
-        dir_bytes
-            + u64::from(cube_s[nc - 1].nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64)
-            + cb_s[nc - 1]
-    } else {
-        0
-    };
-    let total = dir_off + last_cube + dist_len;
-    ncells <= u64::from(u32::MAX)
-        && dist_len <= off_max
-        && dir_off <= off_max
-        && total <= u64::from(u32::MAX)
-        && total <= SIFT_PAG_AGG_CAP
 }
-
-/// Checks whether a PAG2 section built from `SiftPartBuf` cell arrays fits section limits.
-///
-/// # Safety
-/// `cube` and `cells` must hold `ncubes` entries; `dist` must be valid.
 pub unsafe fn sift_preagg_v2_cells_fit(
     ncubes: c_int,
     cube: *const SiftPreaggCubeDesc,
@@ -164,7 +130,6 @@ pub unsafe fn sift_preagg_v2_cells_fit(
     dist: *const SiftPartBuf,
     ncells: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = (ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
         let mut bytes = [0u64; SIFT_PREAGG_MAX_CUBES];

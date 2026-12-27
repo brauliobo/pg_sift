@@ -1,6 +1,3 @@
-//! Direct C-ABI entrypoints for pre-aggregate excluded/pending/dead/unseen row sets
-//! (replaces `src/col/f2/preagg/delta_rows.c`).
-
 use crate::f2::preagg::pdl::preagg::{
     sift_preagg_host_pending_mask_visit, sift_preagg_host_pending_rows,
     sift_preagg_host_unseen_rows,
@@ -14,19 +11,15 @@ unsafe fn sift_dv_visible_rows(
 ) -> u16 {
     unsafe { crate::host::sift_dv_visible_rows(g.cast(), snap, out, max) }
 }
+use super::api::abi::CColDeltaGranMap;
+use super::overlay::{sift_preagg_excluded_cap, sift_preagg_mask_rows, sift_preagg_merge_excluded};
+use crate::f2::consts::{SIFT_GVIS_HEAP, SIFT_GVIS_PER_ROW};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_f2_preagg::delta_rows::PREAGG_DEAD_MAX;
-
-use super::api::abi::CColDeltaGranMap;
-use super::overlay::{sift_preagg_excluded_cap, sift_preagg_mask_rows, sift_preagg_merge_excluded};
-
-use crate::f2::consts::{SIFT_GVIS_HEAP, SIFT_GVIS_PER_ROW};
 const SIFT_CD_ATT_TID_REMAP_BIT: u64 = 1;
-
 #[repr(C)]
 struct CF2GranOffer {
     rel: *mut sift_abi::HostRel,
@@ -55,7 +48,6 @@ const _: () = assert!(offset_of!(CF2GranOffer, pend_hit) == 112);
 const _: () = assert!(offset_of!(CF2GranOffer, patch) == 120);
 const _: () = assert!(offset_of!(CF2GranOffer, px) == 136);
 const _: () = assert!(offset_of!(CF2GranOffer, vis) == 144);
-
 #[derive(Copy, Clone, Default)]
 struct OfferRowInfo {
     has_gd: bool,
@@ -66,10 +58,8 @@ struct OfferRowInfo {
     is_per_row: bool,
     nrows: u16,
 }
-
 #[inline]
 unsafe fn offer_info(o: *const CF2GranOffer) -> OfferRowInfo {
-    // SAFETY: `o` is a valid `SiftF2GranOffer`.
     unsafe {
         let offer = &*o;
         let gm = if offer.vis == SIFT_GVIS_HEAP {
@@ -92,47 +82,31 @@ unsafe fn offer_info(o: *const CF2GranOffer) -> OfferRowInfo {
         }
     }
 }
-
-/// Returns whether the offered granule has any pending delete row (`sift_preagg_has_pending_row`).
-///
-/// # Safety
-/// `o` must be a valid `SiftF2GranOffer`.
 pub unsafe fn sift_preagg_has_pending_row(o: *const c_void) -> bool {
-    // SAFETY: `o` is valid.
-    let info = unsafe { offer_info(o.cast()) };
-    if !info.pend_hit && !(info.has_px && info.gran_remaps) {
-        return false;
+    unsafe {
+        let info = offer_info(o.cast());
+        if !info.pend_hit && !(info.has_px && info.gran_remaps) {
+            return false;
+        }
+        if !info.has_gd || !info.has_px {
+            return true;
+        }
+        sift_preagg_host_pending_rows(o, ptr::null_mut(), 0) != 0
     }
-    if !info.has_gd || !info.has_px {
-        return true;
-    }
-    // SAFETY: `o` is valid; zero live `Drop` locals.
-    unsafe { sift_preagg_host_pending_rows(o, ptr::null_mut(), 0) != 0 }
 }
-
-/// Populates bitmask `dead` with pending-delete rows (`sift_preagg_pending_mask`).
-///
-/// # Safety
-/// `o` and `dead` must be valid.
 pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool {
-    let mut rows = [0u16; PREAGG_DEAD_MAX];
-    // SAFETY: `o` is valid; zero live `Drop` locals.
-    let n = unsafe { sift_preagg_host_pending_rows(o, rows.as_mut_ptr(), PREAGG_DEAD_MAX as u16) };
-    sift_preagg_host_pending_mask_visit();
-    if usize::from(n) > PREAGG_DEAD_MAX {
-        return false;
+    unsafe {
+        let mut rows = [0u16; PREAGG_DEAD_MAX];
+        let n = sift_preagg_host_pending_rows(o, rows.as_mut_ptr(), PREAGG_DEAD_MAX as u16);
+        sift_preagg_host_pending_mask_visit();
+        if usize::from(n) > PREAGG_DEAD_MAX {
+            return false;
+        }
+        sift_preagg_mask_rows(rows.as_ptr(), c_int::from(n), dead);
+        true
     }
-    // SAFETY: `rows[..n]` and `dead` are valid.
-    unsafe { sift_preagg_mask_rows(rows.as_ptr(), c_int::from(n), dead) };
-    true
 }
-
-/// Collects ascending dead rows (DV + pending deletes) into `dead` (`sift_preagg_dead_rows`).
-///
-/// # Safety
-/// `o` and `dead[..PREAGG_DEAD_MAX]` must be valid.
 pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let info = offer_info(o.cast());
         if !info.has_gd {
@@ -159,7 +133,6 @@ pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
         if usize::from(ndv) > PREAGG_DEAD_MAX || usize::from(npend) > PREAGG_DEAD_MAX {
             return -1;
         }
-
         sift_preagg_merge_excluded(
             dv.as_ptr(),
             c_int::from(ndv),
@@ -170,13 +143,7 @@ pub unsafe fn sift_preagg_dead_rows(o: *const c_void, dead: *mut u16) -> c_int {
         )
     }
 }
-
-/// Collects ascending excluded rows (dead + unseen) into `excl` (`sift_preagg_excl_rows`).
-///
-/// # Safety
-/// `o` and `excl[..PREAGG_DEAD_MAX]` must be valid.
 pub unsafe fn sift_preagg_excl_rows(o: *const c_void, excl: *mut u16) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut dead = [0u16; PREAGG_DEAD_MAX];
         let mut unseen = [0u16; PREAGG_DEAD_MAX];
@@ -196,7 +163,6 @@ pub unsafe fn sift_preagg_excl_rows(o: *const c_void, excl: *mut u16) -> c_int {
         if nunseen < 0 {
             return -1;
         }
-
         sift_preagg_merge_excluded(
             dead.as_ptr(),
             ndead,

@@ -1,21 +1,15 @@
-//! Rust cutover of `src/core/progress_sql.c` (aggregation, reason-mask formatting, notice formatting, reading classification).
-
-pub(crate) use crate::crt::host::cache_prog::{
-    sift_r3_host_prog_am_op, sift_r3_host_prog_emit_notice, sift_r3_host_prog_notices_enabled,
-    sift_r3_host_prog_phase_op,
-};
-use crate::crt::worker::sift_job_name;
-use crate::root::format_ux::sift_fmt_bytes;
-use crate::root::format_ux::sift_fmt_count;
-use crate::root::format_ux::sift_fmt_duration;
-use core::ffi::c_char;
-
 use super::progress::{
     CBoundValue, CProgressRow, CProgressSample, IO_COUNT, IO_TEMP_BLKS_WRITTEN, PROGRESS_OVERFLOW,
     PROGRESS_PARTICIPANTS, SIFT_JOB_NONE, sift_r3_host_prog_phase_count,
 };
 use super::{PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_now_us, sift_r3_host_phase_visit};
-
+pub(crate) use crate::crt::host::cache_prog::{
+    sift_r3_host_prog_am_op, sift_r3_host_prog_emit_notice, sift_r3_host_prog_notices_enabled,
+    sift_r3_host_prog_phase_op,
+};
+use crate::crt::worker::sift_job_name;
+use crate::root::format_ux::{sift_fmt_bytes, sift_fmt_count, sift_fmt_duration};
+use core::ffi::c_char;
 const REBUILD_REASON_NAMES: [&str; 8] = [
     "new_part",
     "dv",
@@ -26,9 +20,7 @@ const REBUILD_REASON_NAMES: [&str; 8] = [
     "dict_or_meta",
     "full_part",
 ];
-
 const DEFER_REASON_NAMES: [&str; 4] = ["budget", "lock_waiter", "cursor", "unsettled_carry"];
-
 #[inline]
 fn merge_counter(loss: &mut i32, v: &mut u64, add: u64) {
     if u64::MAX - *v < add {
@@ -37,14 +29,8 @@ fn merge_counter(loss: &mut i32, v: &mut u64, add: u64) {
         *v += add;
     }
 }
-
-/// Replaces `sift_progress_sum` from `src/core/progress_sql.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_progress_sum(r: *const CProgressRow) -> CProgressSample {
     sift_r3_host_phase_visit(PhaseVisit::ProgressSqlSum as i32);
-    // SAFETY: `r` is valid.
     let row = unsafe { &*r };
     let mut sum = row.participants[0];
     for i in 1..PROGRESS_PARTICIPANTS {
@@ -67,11 +53,6 @@ pub unsafe fn sift_progress_sum(r: *const CProgressRow) -> CProgressSample {
     }
     sum
 }
-
-/// Formats a rebuild or defer reason bitmask into `out[0..cap)`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_prog_format_reason(
     mask: u16,
     is_defer: bool,
@@ -95,19 +76,12 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_prog_format_reason(
     }
     let text = if s.is_empty() { "none" } else { &s };
     if !out.is_null() && cap > 0 {
-        // SAFETY: `out` has capacity `cap`.
         let slice = unsafe { core::slice::from_raw_parts_mut(out, cap) };
         copy_cstr(slice, text);
     }
     u64::from(mask.count_ones())
 }
-
-/// Resolves operation label for `ProgressRow`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_prog_operation(r: *const CProgressRow) -> *const c_char {
-    // SAFETY: `r` is valid and host helpers read constant tables/catalog.
     unsafe {
         let row = &*r;
         if row.phase != sift_r3_host_prog_phase_count() {
@@ -119,36 +93,26 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_prog_operation(r: *const CProgressRow
         sift_r3_host_prog_am_op(row.am)
     }
 }
-
 fn fmt_ux(f: unsafe extern "C" fn(*mut c_char, usize, u64) -> *const c_char, v: u64) -> String {
     let mut buf: [c_char; 64] = [0; 64];
-    // SAFETY: `buf` is 64 bytes writable, returned pointer is NUL-terminated.
     unsafe {
         let p = f(buf.as_mut_ptr(), buf.len(), v);
         cstr_or_empty(p).to_owned()
     }
 }
-
 fn fmt_dur(us: i64) -> String {
     let mut buf: [c_char; 64] = [0; 64];
-    // SAFETY: `buf` is 64 bytes writable.
     unsafe {
         let p = sift_fmt_duration(buf.as_mut_ptr(), buf.len(), us);
         cstr_or_empty(p).to_owned()
     }
 }
-
-/// Replaces `sift_progress_notice` from `src/core/progress_sql.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_progress_notice(
     r: &CProgressRow,
     name: *const c_char,
     since: i64,
     next: *const c_char,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sift_r3_host_prog_notices_enabled() {
             return;
@@ -168,7 +132,6 @@ pub(crate) unsafe fn sift_progress_notice(
             };
             (row, name_str, next_opt, job_str)
         };
-
         if row.phase_seq == 0 {
             let next_s = next_opt.unwrap_or("");
             let msg = format!("sift: {name_str} {job_str}: starting {next_s}");
@@ -177,7 +140,6 @@ pub(crate) unsafe fn sift_progress_notice(
             sift_r3_host_prog_emit_notice(cbuf.as_ptr());
             return;
         }
-
         let now = sift_r3_host_now_us();
         let sum = sift_progress_sum(r);
         let label = cstr_or_empty(row.label.as_ptr());
@@ -218,7 +180,6 @@ pub(crate) unsafe fn sift_progress_notice(
             line.push_str(&format!("{amt} written, "));
         }
         line.push_str(&fmt_dur(now - since));
-
         let msg = if let Some(next_s) = next_opt {
             format!("sift: {name_str} {job_str}: {line}); starting {next_s}")
         } else {
@@ -234,19 +195,12 @@ pub(crate) unsafe fn sift_progress_notice(
         sift_r3_host_prog_emit_notice(cbuf.as_ptr());
     }
 }
-
-/// Computes `SiftBoundValue` byte multiplication with overflow check (`v * 8192`).
 pub(crate) extern "C" fn sift_rs_r3_prog_pages_to_bytes(pages: u64) -> CBoundValue {
     match pages.checked_mul(8192) {
         Some(b) => CBoundValue::known(b),
         None => CBoundValue::unknown(),
     }
 }
-
-/// Helper to count attached and finished parallel participants for `report_row`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_prog_count_workers(
     r: *const CProgressRow,
     local: bool,
@@ -254,11 +208,9 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_prog_count_workers(
     out_attached: *mut i32,
     out_finished: *mut i32,
 ) {
-    // SAFETY: `r`, `sum`, `out_attached`, `out_finished` are valid pointers.
     unsafe {
         let row = &*r;
-        let mut attached = 0i32;
-        let mut finished = 0i32;
+        let (mut attached, mut finished) = (0i32, 0i32);
         for i in 1..PROGRESS_PARTICIPANTS {
             let s = &row.participants[i];
             if s.pid == 0 {

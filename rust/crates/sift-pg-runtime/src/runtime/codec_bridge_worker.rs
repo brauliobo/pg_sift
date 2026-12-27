@@ -1,18 +1,11 @@
-//! Arena-scoped worker codec entrypoints (`sift_cc_*_a`) and portable shredder
-//! spec parser bridge (`sift_shred_spec_parse*`), split from `codec_bridge_ffi.rs`.
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::runtime::arena::{
     SIFT_ARENA_ALIGN, arena_bump, arena_bump_zero, copy_cbytes, fill_arena_full, sift_util_raise,
 };
-use crate::runtime::codec::CSiftCc;
-use crate::runtime::codec::cc_call_a;
-use crate::runtime::codec::fill_worker_err;
+use crate::runtime::codec::{CSiftCc, cc_call_a, fill_worker_err};
 use crate::runtime::shm_par::{CShmArena, CShmErr};
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::codec::blob::{
     sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes,
 };
@@ -22,13 +15,7 @@ use sift_pg_f2_storage::storage::codec::core::{
     sift_rs_cc_filter_member_live, sift_rs_cc_get, sift_rs_cc_open, sift_rs_cc_sum,
 };
 use sift_pg_f2_storage::storage::codec::shred_spec::{CSiftShredSpec, sift_rs_shred_spec_parse};
-
 const SHRED_LIMIT_HINT: &str = "Reduce the number or length of shredded paths in the paths option.";
-
-// ---- Arena-scoped worker entrypoints (zero setjmp/longjmp, pure Rust) ----
-
-/// # Safety
-/// `a`, `err`, `blob`, and `cc` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_open_rows_a(
     a: *mut CShmArena,
@@ -39,7 +26,6 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
     nrows: u32,
     cc: *mut *mut c_void,
 ) -> bool {
-    // SAFETY: clears `err` and allocates lazy `CSiftCc` in `a`.
     unsafe {
         ptr::write_bytes(err, 0, 1);
         let raw = arena_bump_zero(a, core::mem::size_of::<CSiftCc>(), SIFT_ARENA_ALIGN);
@@ -65,9 +51,6 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
     }
     true
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_decode_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_a(
     a: *mut CShmArena,
@@ -75,16 +58,12 @@ pub unsafe extern "C" fn sift_cc_decode_a(
     c: *const c_void,
     dst: *mut i64,
 ) -> bool {
-    // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || sift_rs_cc_decode(rs, dst))
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_decode_head_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_head_a(
     a: *mut CShmArena,
@@ -93,16 +72,12 @@ pub unsafe extern "C" fn sift_cc_decode_head_a(
     w: u32,
     dst: *mut i64,
 ) -> bool {
-    // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || sift_rs_cc_decode_head(rs, w, dst))
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_decode_u32_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_u32_a(
     a: *mut CShmArena,
@@ -110,16 +85,12 @@ pub unsafe extern "C" fn sift_cc_decode_u32_a(
     c: *const c_void,
     dst: *mut u32,
 ) -> bool {
-    // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || sift_rs_cc_decode_u32(rs, dst))
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_decode_f8_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_f8_a(
     a: *mut CShmArena,
@@ -127,16 +98,12 @@ pub unsafe extern "C" fn sift_cc_decode_f8_a(
     c: *const c_void,
     dst: *mut f64,
 ) -> bool {
-    // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || sift_rs_cc_decode_f8(rs, dst))
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_decode_sel_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_sel_a(
     a: *mut CShmArena,
@@ -146,16 +113,12 @@ pub unsafe extern "C" fn sift_cc_decode_sel_a(
     m: u32,
     dst: *mut i64,
 ) -> bool {
-    // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || sift_rs_cc_decode_sel(rs, idx, m, dst))
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_get_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_get_a(
     a: *mut CShmArena,
@@ -164,12 +127,8 @@ pub unsafe extern "C" fn sift_cc_get_a(
     row: u32,
     key: *mut i64,
 ) -> bool {
-    // SAFETY: forwarded through `cc_call_a`.
     unsafe { cc_call_a(a, err, c, |rs, eb| sift_rs_cc_get(rs, row, key, eb)) }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_decode_off32_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_off32_a(
     a: *mut CShmArena,
@@ -178,16 +137,12 @@ pub unsafe extern "C" fn sift_cc_decode_off32_a(
     dst: *mut u32,
     fits: *mut bool,
 ) -> bool {
-    // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || sift_rs_cc_decode_off32(rs, dst, fits))
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_filter_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_filter_a(
     a: *mut CShmArena,
@@ -197,16 +152,12 @@ pub unsafe extern "C" fn sift_cc_filter_a(
     hi: i64,
     bits: *mut u64,
 ) -> bool {
-    // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || sift_rs_cc_filter_live(rs, lo, hi, ptr::null(), bits))
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_filter_member_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_filter_member_a(
     a: *mut CShmArena,
@@ -216,7 +167,6 @@ pub unsafe extern "C" fn sift_cc_filter_member_a(
     nmember: u32,
     bits: *mut u64,
 ) -> bool {
-    // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || {
@@ -225,9 +175,6 @@ pub unsafe extern "C" fn sift_cc_filter_member_a(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_sum_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_sum_a(
     a: *mut CShmArena,
@@ -237,10 +184,8 @@ pub unsafe extern "C" fn sift_cc_sum_a(
     sum: *mut i64,
     count: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut s = 0i64;
-        let mut cnt = 0u64;
+        let (mut s, mut cnt) = (0i64, 0u64);
         let ok = cc_call_a(a, err, c, |rs, eb| {
             crate::guard::run_ffi(eb, || sift_rs_cc_sum(rs, bits, &mut s, &mut cnt))
         });
@@ -251,9 +196,6 @@ pub unsafe extern "C" fn sift_cc_sum_a(
         ok
     }
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_decode_strs_dict_a` contracts.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
@@ -268,7 +210,6 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
     bytes: *mut *mut c_char,
     ddict: *const c_void,
 ) -> bool {
-    // SAFETY: validates header, allocates arrays in `a`, and decodes without longjmp.
     unsafe {
         ptr::write_bytes(err, 0, 1);
         let mut eb = SiftErrBuf::zeroed();
@@ -305,9 +246,6 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
     }
     true
 }
-
-/// # Safety
-/// Caller upholds `sift_cc_decode_bits_a` contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_bits_a(
     a: *mut CShmArena,
@@ -317,7 +255,6 @@ pub unsafe extern "C" fn sift_cc_decode_bits_a(
     nbits: u32,
     words: *mut u64,
 ) -> bool {
-    // SAFETY: decodes bit vector without longjmp and rewinds `a` on success.
     unsafe {
         ptr::write_bytes(err, 0, 1);
         let mark = (*a).used;
@@ -331,45 +268,38 @@ pub unsafe extern "C" fn sift_cc_decode_bits_a(
     }
     true
 }
-
-// ---- Portable shredder spec parser bridge (formerly `col/shred/spec.c`) ----
-
 unsafe fn shred_spec_parse_common(text: *const c_char, one_level: bool) -> *mut CSiftShredSpec {
-    let mut spec = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_shred_spec_parse` never longjmps.
-    let st = unsafe { sift_rs_shred_spec_parse(text, one_level, &mut spec, &mut eb) };
-    if !st.is_ok() {
-        if eb.msg[0] == 0 {
-            eb.msg_len = copy_cbytes(&mut eb.msg, b"invalid sift shred paths\0");
-        }
-        let mapped = match st {
-            SiftStatus::ErrSyntax | SiftStatus::ErrHostPropagate => st,
-            SiftStatus::ErrLimit => {
-                if eb.hint[0] == 0 {
-                    eb.hint_len = copy_cbytes(&mut eb.hint, SHRED_LIMIT_HINT.as_bytes());
+    unsafe {
+        let mut spec = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_rs_shred_spec_parse(text, one_level, &mut spec, &mut eb);
+        if !st.is_ok() {
+            if eb.msg[0] == 0 {
+                eb.msg_len = copy_cbytes(&mut eb.msg, b"invalid sift shred paths\0");
+            }
+            let mapped = match st {
+                SiftStatus::ErrSyntax | SiftStatus::ErrHostPropagate => st,
+                SiftStatus::ErrLimit => {
+                    if eb.hint[0] == 0 {
+                        eb.hint_len = copy_cbytes(&mut eb.hint, SHRED_LIMIT_HINT.as_bytes());
+                    }
+                    SiftStatus::ErrLimit
                 }
-                SiftStatus::ErrLimit
-            }
-            _ => {
-                eb.detail[0] = 0;
-                eb.detail_len = 0;
-                eb.hint[0] = 0;
-                eb.hint_len = 0;
-                SiftStatus::ErrInvalidParam
-            }
-        };
-        eb.status = mapped as u32;
-        // SAFETY: zero live `Drop` locals; `sift_util_raise` diverges.
-        unsafe { sift_util_raise(ptr::null_mut(), mapped, &eb) };
+                _ => {
+                    eb.detail[0] = 0;
+                    eb.detail_len = 0;
+                    eb.hint[0] = 0;
+                    eb.hint_len = 0;
+                    SiftStatus::ErrInvalidParam
+                }
+            };
+            eb.status = mapped as u32;
+            sift_util_raise(ptr::null_mut(), mapped, &eb);
+        }
+        spec
     }
-    spec
 }
-
-/// # Safety
-/// `text` must be a valid NUL-terminated C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_spec_parse(text: *const c_char) -> *mut CSiftShredSpec {
-    // SAFETY: forwarded to `shred_spec_parse_common`.
     unsafe { shred_spec_parse_common(text, false) }
 }

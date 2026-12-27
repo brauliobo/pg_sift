@@ -1,11 +1,7 @@
-//! C-ABI FFI exports for `sift-maint` scheduler core structures, 4 intrusive binary heaps
-//! (`sched_index.c`), and tail/clean stamp rings (`sched_tail.c`).
-
+pub use crate::abi::consts::SIFT_MAINT_REL_HOLDS;
 use core::cell::RefCell;
 use core::slice;
 pub use sift_abi::format::SIFT_BOUND_BYTES;
-
-pub use crate::abi::consts::SIFT_MAINT_REL_HOLDS;
 use sift_maint::sched::heaps::{
     HeapKind, HeapSlot, heap_cmp_slot, heap_push_slice, heap_remove_slice,
 };
@@ -14,7 +10,6 @@ use sift_maint::types::{
     PacerTier,
 };
 use sift_shm::fmix64;
-
 pub const SIFT_MAINT_REL_BUCKETS: usize = 16384;
 pub const SIFT_MAINT_DB_DIR_CAP: usize = 2048;
 pub const SIFT_MAINT_DB_DIR_HASH: usize = 2 * SIFT_MAINT_DB_DIR_CAP;
@@ -27,11 +22,6 @@ pub const SIFT_HEAP_COLD: u8 = 0x04;
 pub const SIFT_REFRESH_BUILDING_FAST: u8 = 0x01;
 pub const SIFT_REFRESH_BUILDING_SCOPE: u8 = 0x02;
 const CLEAN_LOCAL_SLOTS: usize = 32;
-
-// ============================================================================
-// 1. Exact C-ABI Mirrors of `SiftMaintShmem` Element Structs (`sched.h`)
-// ============================================================================
-
 /// Exact 128-byte mirror of `SiftMaintSlot` in `src/core/maint/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -72,7 +62,6 @@ pub struct CMaintSlot {
     pub backoff_hits: u8,
     pub backed_off: bool,
 }
-
 /// Exact 24-byte mirror of `SiftMaintWorkerSlot`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -85,7 +74,6 @@ pub struct CMaintWorkerSlot {
     pub db: u32,
     pub lease_until: i64,
 }
-
 /// Exact 32-byte mirror of `SiftMaintDbDir`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -96,7 +84,6 @@ pub struct CMaintDbDir {
     pub tier_count: [u32; PacerTier::COUNT],
     pub head: i32,
 }
-
 /// Exact 24-byte mirror of `SiftMaintDbState`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -109,7 +96,6 @@ pub struct CMaintDbState {
     pub tail_deferred: bool,
     pub _pad: [u8; 2],
 }
-
 /// Exact 24-byte mirror of `SiftMaintRelHold`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -121,7 +107,6 @@ pub struct CMaintRelHold {
     pub count: u32,
     pub pad: u32,
 }
-
 /// Exact 48-byte mirror of `SiftMaintLive`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -135,27 +120,22 @@ pub struct CMaintLive {
     pub _pad: [u8; 3],
     pub aux_workers: i32,
 }
-
 /// Exact 40-byte mirror of `SiftMaintPartKey` (`refresh.base` at offset 20).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintPartKey {
     pub raw: [u8; SIFT_BOUND_BYTES],
 }
-
 impl CMaintPartKey {
     #[inline]
     pub fn refresh_base(&self) -> u32 {
         u32::from_ne_bytes([self.raw[20], self.raw[21], self.raw[22], self.raw[23]])
     }
-
     #[inline]
     pub fn refresh_flags(&self) -> u8 {
         self.raw[24]
     }
 }
-
-/// Zero-copy pointer view into `SiftMaintShmem` (immune to `LWLock` / `SIFT_TESTING` offsets).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintShmemView {
@@ -194,7 +174,6 @@ pub struct CMaintShmemView {
     pub max_workers: i32,
     pub max_derived_workers: i32,
 }
-
 #[inline]
 pub const fn maint_kind_from_u8(kind: u8) -> MaintKind {
     match kind {
@@ -214,18 +193,15 @@ pub const fn maint_kind_from_u8(kind: u8) -> MaintKind {
         _ => MaintKind::L0Settle,
     }
 }
-
 #[inline]
 pub const fn slot_part_parallel(kind: u8, part_id: u64) -> bool {
     maint_kind_from_u8(kind).is_part_parallel(part_id)
 }
-
 impl HeapSlot for CMaintSlot {
     #[inline]
     fn heap_key(&self) -> (u32, i64, i64) {
         (self.score, self.enqueued_at, self.not_before)
     }
-
     #[inline]
     fn set_heap_pos(&mut self, kind: HeapKind, pos: u16) {
         match kind {
@@ -235,12 +211,10 @@ impl HeapSlot for CMaintSlot {
         }
     }
 }
-
 #[inline]
 pub fn heap_cmp_slots(slots: &[CMaintSlot], kind: HeapKind, a: u16, b: u16) -> bool {
     heap_cmp_slot(slots, kind, a, b)
 }
-
 #[inline]
 fn ready_heap_ptrs(view: &CMaintShmemView, cold: usize) -> (*mut u16, *mut u16) {
     if cold == 0 {
@@ -249,22 +223,11 @@ fn ready_heap_ptrs(view: &CMaintShmemView, cold: usize) -> (*mut u16, *mut u16) 
         (view.ready_max_cold, view.ready_age_cold)
     }
 }
-
-// ============================================================================
-// 2. 4-Heap Index FFI (`src/core/maint/sched_index.c`)
-// ============================================================================
-
 pub extern "C" fn sift_maint_rel_bucket(db: u32, rel: u32) -> u32 {
     let k = (u64::from(db) << 32) | u64::from(rel);
     (fmix64(k) & ((SIFT_MAINT_REL_BUCKETS as u64) - 1)) as u32
 }
-
-/// Initialize all 4 heaps, hash bucket heads, and per-db directory metadata.
-///
-/// # Safety
-/// `v` must point to a valid `CMaintShmemView` over locked `SiftMaintShmem`.
 pub unsafe fn sift_rs_maint_idx_init(v: &CMaintShmemView) {
-    // SAFETY: caller holds lock and `v` points to valid `SiftMaintShmem` arrays.
     unsafe {
         let view = &*v;
         *view.nevict = 0;
@@ -284,18 +247,11 @@ pub unsafe fn sift_rs_maint_idx_init(v: &CMaintShmemView) {
         }
     }
 }
-
-/// Insert slot `i` into `(db, rel)` dlist, `db_dir[d]` dlist (where `d` was acquired by C or `-1`),
-/// eviction min-heap, and ready/delay heaps.
-///
-/// # Safety
-/// `v` must be valid; `0 <= i < MAINT_SLOTS`; caller holds `m->lock` exclusively.
 pub unsafe fn sift_rs_maint_idx_insert(v: &CMaintShmemView, i: i32, db_dir_idx: i32) {
     if i < 0 || (i as usize) >= MAINT_SLOTS {
         return;
     }
     let idx = i as usize;
-    // SAFETY: caller holds `m->lock` exclusively and all view slices are valid.
     unsafe {
         let view = &*v;
         let slots = slice::from_raw_parts_mut(view.slot, MAINT_SLOTS);
@@ -304,8 +260,6 @@ pub unsafe fn sift_rs_maint_idx_insert(v: &CMaintShmemView, i: i32, db_dir_idx: 
         let tier = usize::from(slots[idx].tier).min(PacerTier::COUNT - 1);
         let cold = usize::from(tier > PacerTier::P1.index());
         let not_before = slots[idx].not_before;
-
-        // Link into (db, rel) bucket dlist.
         let rb = sift_maint_rel_bucket(db, rel) as usize;
         let rel_head = slice::from_raw_parts_mut(view.rel_head, SIFT_MAINT_REL_BUCKETS);
         let old_head = rel_head[rb];
@@ -315,8 +269,6 @@ pub unsafe fn sift_rs_maint_idx_insert(v: &CMaintShmemView, i: i32, db_dir_idx: 
             slots[old_head as usize].rel_prev = i;
         }
         rel_head[rb] = i;
-
-        // Link into per-db directory dlist.
         if db_dir_idx >= 0 && (db_dir_idx as usize) < SIFT_MAINT_DB_DIR_CAP {
             let dir = &mut *view.db_dir.add(db_dir_idx as usize);
             slots[idx].db_dir_idx = db_dir_idx as u16;
@@ -337,12 +289,9 @@ pub unsafe fn sift_rs_maint_idx_insert(v: &CMaintShmemView, i: i32, db_dir_idx: 
             slots[idx].db_next = -1;
             *view.db_dir_overflow += 1;
         }
-
-        // Insert into eviction min-heap and ready/delay heaps.
         slots[idx].heap_flags = if cold != 0 { SIFT_HEAP_COLD } else { 0 };
         let evict_h = slice::from_raw_parts_mut(view.evict_heap, MAINT_SLOTS);
         heap_push_slice(slots, HeapKind::Evict, evict_h, &mut *view.nevict, i as u16);
-
         if not_before > 0 {
             slots[idx].heap_flags |= SIFT_HEAP_IN_DELAY;
             let delay_h = slice::from_raw_parts_mut(view.delay_heap, MAINT_SLOTS);
@@ -368,18 +317,11 @@ pub unsafe fn sift_rs_maint_idx_insert(v: &CMaintShmemView, i: i32, db_dir_idx: 
         }
     }
 }
-
-/// Remove slot `i` from `(db, rel)` dlist, `db_dir` dlist, and heaps.
-/// Returns the `db_dir` index to release if its count dropped to 0, else `-1`.
-///
-/// # Safety
-/// `v` must be valid; `0 <= i < MAINT_SLOTS`; caller holds `m->lock` exclusively.
 pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
     if i < 0 || (i as usize) >= MAINT_SLOTS {
         return -1;
     }
     let idx = i as usize;
-    // SAFETY: caller holds `m->lock` exclusively and all view slices are valid.
     unsafe {
         let view = &*v;
         let slots = slice::from_raw_parts_mut(view.slot, MAINT_SLOTS);
@@ -388,8 +330,6 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
         let tier = usize::from(slots[idx].tier).min(PacerTier::COUNT - 1);
         let flags = slots[idx].heap_flags;
         let cold = usize::from((flags & SIFT_HEAP_COLD) != 0);
-
-        // Unlink from (db, rel) bucket dlist.
         let rb = sift_maint_rel_bucket(db, rel) as usize;
         let rel_prev = slots[idx].rel_prev;
         let rel_next = slots[idx].rel_next;
@@ -403,8 +343,6 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
         }
         slots[idx].rel_prev = -1;
         slots[idx].rel_next = -1;
-
-        // Unlink from per-db directory dlist.
         let mut release_dir = -1i32;
         let d_u16 = slots[idx].db_dir_idx;
         if d_u16 != SIFT_MAINT_NO_POS {
@@ -434,8 +372,6 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
         } else if *view.db_dir_overflow > 0 {
             *view.db_dir_overflow -= 1;
         }
-
-        // Remove from eviction heap and ready/delay heaps.
         let evict_pos = usize::from(slots[idx].evict_pos);
         let ready_pos = usize::from(slots[idx].ready_pos);
         let age_pos = usize::from(slots[idx].age_pos);
@@ -447,7 +383,6 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
             &mut *view.nevict,
             evict_pos,
         );
-
         if (flags & SIFT_HEAP_IN_DELAY) != 0 {
             let delay_h = slice::from_raw_parts_mut(view.delay_heap, MAINT_SLOTS);
             heap_remove_slice(
@@ -480,13 +415,7 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
         release_dir
     }
 }
-
-/// Return lowest-priority evictable victim strictly below `score` (`QuarantineMark` never evicted).
-///
-/// # Safety
-/// `v` must be valid; caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_evict_victim(v: &CMaintShmemView, score: u32) -> i32 {
-    // SAFETY: caller holds `m->lock` and `v` is valid.
     unsafe {
         let view = &*v;
         if *view.nevict == 0 {
@@ -500,11 +429,6 @@ pub unsafe fn sift_rs_maint_evict_victim(v: &CMaintShmemView, score: u32) -> i32
         if s.score < score { victim as i32 } else { -1 }
     }
 }
-
-// ============================================================================
-// 3. Tail Shrink Cursors & Clean-Relation Stamps (`src/core/maint/sched_tail.c`)
-// ============================================================================
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTailCursor {
@@ -514,7 +438,6 @@ pub struct CTailCursor {
     pub progress: bool,
     pub _pad: u8,
 }
-
 impl Default for CTailCursor {
     fn default() -> Self {
         Self {
@@ -526,14 +449,12 @@ impl Default for CTailCursor {
         }
     }
 }
-
 impl CTailCursor {
     #[inline]
     fn is_running(&self) -> bool {
         self.key[0] != 0 || self.progress || self.stalls > 0
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintTailSlot {
@@ -541,7 +462,6 @@ pub struct CMaintTailSlot {
     pub rel: u32,
     pub cursor: CTailCursor,
 }
-
 /// Exact 80-byte mirror of `SiftMaintCleanStamp`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -562,11 +482,6 @@ pub struct CMaintCleanStamp {
     pub has_hot_parts: bool,
     pub _pad: [u8; 3],
 }
-
-/// Lookup tail cursor for `(db, rel)` in SHM `tail[64]`.
-///
-/// # Safety
-/// `slots` holds `MAINT_TAIL_CURSORS_CAP` entries; `out` is writable.
 pub unsafe fn sift_rs_maint_tail_get(
     slots: *const CMaintTailSlot,
     db: u32,
@@ -577,17 +492,11 @@ pub unsafe fn sift_rs_maint_tail_get(
     if slots.is_null() {
         return;
     }
-    // SAFETY: caller holds `m->lock` and `slots` holds 64 entries.
     let arr = unsafe { slice::from_raw_parts(slots, MAINT_TAIL_CURSORS_CAP) };
     if let Some(found) = arr.iter().find(|s| s.rel == rel && s.db == db) {
         *out = found.cursor;
     }
 }
-
-/// Store or clear tail cursor for `(db, rel)` in SHM `tail[64]`.
-///
-/// # Safety
-/// `slots` holds `MAINT_TAIL_CURSORS_CAP` entries; `tail_next` and `cursor` are valid.
 pub unsafe fn sift_rs_maint_tail_set(
     slots: *mut CMaintTailSlot,
     tail_next: *mut u32,
@@ -598,7 +507,6 @@ pub unsafe fn sift_rs_maint_tail_set(
     if slots.is_null() || tail_next.is_null() || cursor.is_null() {
         return;
     }
-    // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let cur = *cursor;
         let running = cur.is_running();
@@ -631,23 +539,16 @@ pub unsafe fn sift_rs_maint_tail_set(
         }
     }
 }
-
 struct LocalCleanRing {
     slots: [CMaintCleanStamp; CLEAN_LOCAL_SLOTS],
     next: u32,
 }
-
 thread_local! {
     static LOCAL_CLEAN: RefCell<LocalCleanRing> = RefCell::new(LocalCleanRing {
         slots: [CMaintCleanStamp::default(); CLEAN_LOCAL_SLOTS],
         next: 0,
     });
 }
-
-/// Lookup clean-relation stamp in SHM `clean[256]` (or backend-local 32-slot ring when `slots == NULL`).
-///
-/// # Safety
-/// When `slots` is non-null, it holds `MAINT_CLEAN_SLOTS_CAP` entries and caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_clean_get(
     slots: *const CMaintCleanStamp,
     db: u32,
@@ -655,7 +556,6 @@ pub unsafe fn sift_rs_maint_clean_get(
     relnum: u32,
     out: *mut CMaintCleanStamp,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if relnum == 0 || out.is_null() {
             return false;
@@ -686,63 +586,58 @@ pub unsafe fn sift_rs_maint_clean_get(
         false
     }
 }
-
-/// Store clean-relation stamp into SHM `clean[256]` (or backend-local 32-slot ring when `slots == NULL`).
-///
-/// # Safety
-/// When `slots` is non-null, it holds `MAINT_CLEAN_SLOTS_CAP` entries, `clean_next` is valid, and caller holds `m->lock`.
 pub unsafe fn sift_rs_maint_clean_set(
     slots: *mut CMaintCleanStamp,
     clean_next: *mut u32,
     stamp: *const CMaintCleanStamp,
 ) {
-    if stamp.is_null() {
-        return;
-    }
-    // SAFETY: `stamp` validated non-null.
-    let st = unsafe { *stamp };
-    if st.relnum == 0 {
-        return;
-    }
-    if slots.is_null() {
-        LOCAL_CLEAN.with(|cell| {
-            let mut ring = cell.borrow_mut();
-            let idx = ring
-                .slots
+    unsafe {
+        if stamp.is_null() {
+            return;
+        }
+        let st = *stamp;
+        if st.relnum == 0 {
+            return;
+        }
+        if slots.is_null() {
+            LOCAL_CLEAN.with(|cell| {
+                let mut ring = cell.borrow_mut();
+                let idx = ring
+                    .slots
+                    .iter()
+                    .position(|s| s.relnum == st.relnum && s.db == st.db && s.spc == st.spc)
+                    .or_else(|| {
+                        ring.slots
+                            .iter()
+                            .position(|s| s.relnum == 0 && s.db == 0 && s.spc == 0)
+                    })
+                    .unwrap_or_else(|| {
+                        let pos = (ring.next as usize) % CLEAN_LOCAL_SLOTS;
+                        ring.next = ring.next.wrapping_add(1);
+                        pos
+                    });
+                ring.slots[idx] = st;
+            });
+            return;
+        }
+        if clean_next.is_null() {
+            return;
+        }
+        {
+            let arr = slice::from_raw_parts_mut(slots, MAINT_CLEAN_SLOTS_CAP);
+            let idx = arr
                 .iter()
                 .position(|s| s.relnum == st.relnum && s.db == st.db && s.spc == st.spc)
                 .or_else(|| {
-                    ring.slots
-                        .iter()
+                    arr.iter()
                         .position(|s| s.relnum == 0 && s.db == 0 && s.spc == 0)
                 })
                 .unwrap_or_else(|| {
-                    let pos = (ring.next as usize) % CLEAN_LOCAL_SLOTS;
-                    ring.next = ring.next.wrapping_add(1);
+                    let pos = (*clean_next as usize) % MAINT_CLEAN_SLOTS_CAP;
+                    *clean_next = (*clean_next).wrapping_add(1);
                     pos
                 });
-            ring.slots[idx] = st;
-        });
-        return;
-    }
-    if clean_next.is_null() {
-        return;
-    }
-    // SAFETY: caller holds `m->lock` exclusively and `slots` holds 256 entries.
-    unsafe {
-        let arr = slice::from_raw_parts_mut(slots, MAINT_CLEAN_SLOTS_CAP);
-        let idx = arr
-            .iter()
-            .position(|s| s.relnum == st.relnum && s.db == st.db && s.spc == st.spc)
-            .or_else(|| {
-                arr.iter()
-                    .position(|s| s.relnum == 0 && s.db == 0 && s.spc == 0)
-            })
-            .unwrap_or_else(|| {
-                let pos = (*clean_next as usize) % MAINT_CLEAN_SLOTS_CAP;
-                *clean_next = (*clean_next).wrapping_add(1);
-                pos
-            });
-        arr[idx] = st;
+            arr[idx] = st;
+        }
     }
 }

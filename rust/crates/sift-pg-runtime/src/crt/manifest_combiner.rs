@@ -1,15 +1,10 @@
-//! Rust cutover of `src/core/manifest_combiner.c`.
-
+use super::{CRelFileLocator, sift_fmix64, sift_fold64};
 pub(crate) use crate::crt::host::runtime::sift_r3_host_mc_submit;
 pub(crate) use crate::crt::host::shm::sift_comb_queue_init;
-pub use crate::shm::combiner::CCombArena;
-pub use crate::shm::combiner::CCombHdr;
 use crate::shm::combiner::sift_comb_pool_init;
+pub use crate::shm::combiner::{CCombArena, CCombHdr};
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use super::{CRelFileLocator, sift_fmix64, sift_fold64};
-
 pub const SIFT_MC_QUEUES: usize = 512;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_MC_MAX_BATCH;
@@ -18,14 +13,12 @@ pub const SIFT_MC_GATHER_SPINS: u32 = 8000;
 use crate::abi::consts::SIFT_MC_ENTRY_BYTES;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_MC_MAX_RELEASE;
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CManifestExtent {
     pub start: u32,
     pub nblocks: u32,
 }
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CManifestEntryDelta {
@@ -39,58 +32,41 @@ pub struct CManifestEntryDelta {
     pub release_blk: u32,
     pub pad: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CMcSlotHdr {
     pub hdr: CCombHdr,
     pub locator: CRelFileLocator,
 }
-
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CMcSlot {
     pub h: CMcSlotHdr,
     pub delta: CManifestEntryDelta,
 }
-
 pub type CMcPublishFn =
     unsafe extern "C" fn(*mut c_void, *const *const CManifestEntryDelta, u32) -> u64;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CMcAdapter {
     pub publish: CMcPublishFn,
     pub ctx: *mut c_void,
 }
-
-/// Queue index for `RelFileLocator` (`sift_mc_queue_index`).
 #[inline]
 pub const fn mc_queue_index(rel: &CRelFileLocator) -> usize {
     let key = ((rel.db_oid as u64) << 32) | (rel.spc_oid as u64);
     (sift_fmix64(sift_fold64(key, rel.rel_number as u64)) as usize) & (SIFT_MC_QUEUES - 1)
 }
-
-/// Checks whether two combiner slots belong to the same relation.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_mc_same_relation(
     lead: *const CCombHdr,
     other: *const CCombHdr,
 ) -> bool {
-    // SAFETY: combiner slots embed `CMcSlotHdr` at offset 0.
     unsafe {
         let a = &*lead.cast::<CMcSlotHdr>();
         let b = &*other.cast::<CMcSlotHdr>();
         a.locator == b.locator
     }
 }
-
-/// Extracts delta pointers for a combiner batch.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_mc_extract_deltas(
     batch: *const *mut CCombHdr,
     n: u32,
@@ -98,18 +74,12 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_extract_deltas(
 ) {
     let count = (n as usize).min(SIFT_MC_MAX_BATCH);
     for i in 0..count {
-        // SAFETY: `batch[i]` points to a `CMcSlot` and `out_deltas` has capacity `SIFT_MC_MAX_BATCH`.
         unsafe {
             let slot = (*batch.add(i)).cast::<CMcSlot>();
             *out_deltas.add(i) = &raw const (*slot).delta;
         }
     }
 }
-
-/// Writes the published version back into every combiner slot in the batch.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_mc_finish_batch(
     batch: *const *mut CCombHdr,
     n: u32,
@@ -117,7 +87,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_finish_batch(
 ) {
     let count = (n as usize).min(SIFT_MC_MAX_BATCH);
     for i in 0..count {
-        // SAFETY: `batch[i]` is a valid writable `CCombHdr`.
         unsafe {
             let hdr = *batch.add(i);
             (*hdr).result = 0;
@@ -125,11 +94,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_finish_batch(
         }
     }
 }
-
-/// Replaces `sift_mc_init` from `src/core/manifest_combiner.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_mc_init(
     mc: *mut c_void,
     tranche_id: i32,
@@ -137,7 +101,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_init(
     queues_offset: usize,
     queue_stride: usize,
 ) {
-    // SAFETY: caller provides cacheline-aligned `SiftManifestCommitCombiner` buffer.
     unsafe {
         core::ptr::write_bytes(mc.cast::<u8>(), 0, mc_total_bytes);
         sift_comb_pool_init(mc.cast());
@@ -147,11 +110,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_init(
         }
     }
 }
-
-/// Fallible Rust core of `sift_mc_commit`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_mc_commit(
     mc: *mut c_void,
     queues_offset: usize,
@@ -164,7 +122,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mc_commit(
     out_version: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `rel` and `delta` are valid inputs; `mc` points to `SiftManifestCommitCombiner`.
     unsafe {
         let queue_idx = mc_queue_index(&*rel);
         let mut local: CMcSlot = core::mem::zeroed();

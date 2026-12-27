@@ -1,9 +1,10 @@
-//! C-ABI FFI exports for `SEC_KEY_MARKS` ver 1/2 (`src/col/f2/key/marks.h`),
-//! backed by `sift_f2_wire::key_marks` and replacing `src/col/f2/key/marks.c`.
-
+use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
+#[cfg(feature = "host-pg")]
+use crate::f2::storage::common::{collect_c_blobs, host_palloc_copy};
+use crate::f2::storage::common::{host_palloc, host_pfree, host_repalloc};
+use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple};
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
-
 #[cfg(feature = "host-pg")]
 use sift_f2_wire::key_marks::builder::concat_key_marks;
 use sift_f2_wire::key_marks::builder::{
@@ -17,13 +18,6 @@ use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_MARKS_VERSION, SIFT_KEY_MARKS_VERSION_V2, SIFT_KEY_SUBGRAN_ROWS, SiftKeySpec,
 };
 use sift_f2_wire::key_marks::reader::KeyMarks;
-
-use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
-#[cfg(feature = "host-pg")]
-use crate::f2::storage::common::{collect_c_blobs, host_palloc_copy};
-use crate::f2::storage::common::{host_palloc, host_pfree, host_repalloc};
-use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple};
-
 /// C-ABI mirror of `SiftKeyMarks` in `src/col/f2/key/marks.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,8 +36,6 @@ pub struct SiftKeyMarksC {
     pub sub_off: *const u32,
     pub sub_base: *const u8,
 }
-
-/// Host-context-allocated builder backing opaque `SiftKeyMarksBuilder`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftKeyMarksBuilder {
@@ -61,7 +53,6 @@ pub struct SiftKeyMarksBuilder {
     sub_off: *mut u32,
     sub_bytes: *mut u8,
 }
-
 fn key_marks_err_cstr(msg: &str) -> *const c_char {
     match msg {
         "the key marks are shorter than their header" => {
@@ -118,15 +109,11 @@ fn key_marks_err_cstr(msg: &str) -> *const c_char {
         _ => c"the key marks are invalid".as_ptr(),
     }
 }
-
-/// # Safety
-/// `spec` must point to a valid `SiftKeySpec`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_marks_begin(
     spec: *const SiftKeySpec,
     has_hi: bool,
 ) -> *mut SiftKeyMarksBuilder {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if spec.is_null() {
             return ptr::null_mut();
@@ -137,23 +124,17 @@ pub unsafe extern "C" fn sift_key_marks_begin(
         if b.is_null() {
             return ptr::null_mut();
         }
-
         (*b).spec = sp;
         (*b).has_hi = has_hi;
         (*b).exact = true;
-
         b
     }
 }
-
-/// # Safety
-/// `b` must be null or a valid `SiftKeyMarksBuilder`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_marks_enable_subgran(b: *mut SiftKeyMarksBuilder, time_col: u16) {
     if b.is_null() {
         return;
     }
-    // SAFETY: `b` is valid.
     let br = unsafe { &mut *b };
     if !br.has_hi {
         return;
@@ -162,9 +143,6 @@ pub unsafe extern "C" fn sift_key_marks_enable_subgran(b: *mut SiftKeyMarksBuild
     br.sub_time_col = time_col;
     br.sub_stride = key_marks_sub_stride(br.spec.key_bytes, time_col);
 }
-
-/// # Safety
-/// `b` must be null or a valid `SiftKeyMarksBuilder`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_marks_cap_subgran(
     b: *mut SiftKeyMarksBuilder,
@@ -173,7 +151,6 @@ pub unsafe extern "C" fn sift_key_marks_cap_subgran(
     if b.is_null() {
         return;
     }
-    // SAFETY: `b` is valid.
     let br = unsafe { &mut *b };
     if !br.has_sub {
         return;
@@ -185,9 +162,6 @@ pub unsafe extern "C" fn sift_key_marks_cap_subgran(
         br.has_sub = false;
     }
 }
-
-/// # Safety
-/// `b`, `first`, and `last` must be valid when `b` is non-null and subgran is enabled.
 pub unsafe fn sift_key_marks_add_sub(
     b: *mut SiftKeyMarksBuilder,
     first: *const SiftKeyValC,
@@ -195,7 +169,6 @@ pub unsafe fn sift_key_marks_add_sub(
     time_min: i64,
     time_max: i64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return;
@@ -220,7 +193,6 @@ pub unsafe fn sift_key_marks_add_sub(
             br.sub_cap = ncap;
         }
         let mut cut = false;
-
         let dst = br
             .sub_bytes
             .add((br.nsub as usize) * (br.sub_stride as usize));
@@ -236,20 +208,15 @@ pub unsafe fn sift_key_marks_add_sub(
             ptr::copy_nonoverlapping(time_min.to_le_bytes().as_ptr(), dst.add(kb * 2), 8);
             ptr::copy_nonoverlapping(time_max.to_le_bytes().as_ptr(), dst.add(kb * 2 + 8), 8);
         }
-
         br.exact &= !cut;
         br.nsub += 1;
     }
 }
-
-/// # Safety
-/// `b` and `first` must be valid; `last` must be valid when `b.has_hi` is true.
 pub unsafe fn sift_key_marks_add(
     b: *mut SiftKeyMarksBuilder,
     first: *const SiftKeyValC,
     last: *const SiftKeyValC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             return;
@@ -288,7 +255,6 @@ pub unsafe fn sift_key_marks_add(
             br.cap = ncap;
         }
         let mut cut = false;
-
         let dst = br.bytes.add((br.n as usize) * stride);
         sift_key_enc_tuple(&br.spec, first, i32::from(br.spec.ncols), dst, &mut cut);
         if br.has_hi {
@@ -300,7 +266,6 @@ pub unsafe fn sift_key_marks_add(
                 &mut cut,
             );
         }
-
         br.exact &= !cut;
         br.n += 1;
         if br.has_sub && !br.sub_off.is_null() {
@@ -308,127 +273,116 @@ pub unsafe fn sift_key_marks_add(
         }
     }
 }
-
-/// # Safety
-/// `buf` must be null or readable for `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_marks_aux_bytes(buf: *const c_void, len: u64) -> u64 {
     if buf.is_null() || (len as usize) < SiftKeyMarksHdr::WIRE_SIZE {
         return len;
     }
-    // SAFETY: caller guarantees `buf` is readable for `len` bytes.
     let bytes = unsafe { slice::from_raw_parts(buf.cast::<u8>(), len as usize) };
     key_marks_aux_bytes(bytes)
 }
-
-/// # Safety
-/// `b` must be a valid `SiftKeyMarksBuilder`; `len` must be valid writable storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_marks_finish(
     b: *mut SiftKeyMarksBuilder,
     len: *mut u64,
 ) -> *mut c_void {
-    if b.is_null() {
-        // SAFETY: caller guarantees `len` is writable when non-null.
-        unsafe { sift_pg_base::guard::write_opt(len, 0) };
-        return ptr::null_mut();
-    }
-    // SAFETY: `b` is valid and owned by this call (freed before return).
-    let out = unsafe {
-        let br = &*b;
-        let body = key_marks_base_size(br.n, br.spec.key_bytes, br.has_hi)
-            - (SiftKeyMarksHdr::WIRE_SIZE as u64);
-        let emit_sub = br.has_sub && br.has_hi && br.nsub > 0 && !br.sub_off.is_null();
-        let sub_off_len = if emit_sub {
-            key_marks_sub_off_bytes(br.n)
-        } else {
-            0
-        };
-        let sub_body_len = if emit_sub {
-            u64::from(br.nsub) * u64::from(br.sub_stride)
-        } else {
-            0
-        };
-        let total = (SiftKeyMarksHdr::WIRE_SIZE as u64)
-            + body
-            + if emit_sub {
-                (SiftKeySubMarksHdr::WIRE_SIZE as u64) + sub_off_len + sub_body_len
+    unsafe {
+        if b.is_null() {
+            sift_pg_base::guard::write_opt(len, 0);
+            return ptr::null_mut();
+        }
+        let out = {
+            let br = &*b;
+            let body = key_marks_base_size(br.n, br.spec.key_bytes, br.has_hi)
+                - (SiftKeyMarksHdr::WIRE_SIZE as u64);
+            let emit_sub = br.has_sub && br.has_hi && br.nsub > 0 && !br.sub_off.is_null();
+            let sub_off_len = if emit_sub {
+                key_marks_sub_off_bytes(br.n)
             } else {
                 0
             };
-
-        let mut flags = 0u32;
-        if br.has_hi {
-            flags |= SIFT_KEY_MARKS_HAS_HI;
-        }
-        if br.exact {
-            flags |= SIFT_KEY_MARKS_EXACT;
-        }
-        if emit_sub {
-            flags |= SIFT_KEY_MARKS_SUBGRAN;
-        }
-        let hdr = SiftKeyMarksHdr {
-            magic: SIFT_KEY_MARKS_MAGIC,
-            version: if emit_sub {
-                SIFT_KEY_MARKS_VERSION_V2
+            let sub_body_len = if emit_sub {
+                u64::from(br.nsub) * u64::from(br.sub_stride)
             } else {
-                SIFT_KEY_MARKS_VERSION
-            },
-            nkey_cols: br.spec.ncols,
-            key_bytes: br.spec.key_bytes,
-            ngranules: br.n,
-            flags,
-        };
-        let dst = host_palloc(total as usize, true);
-        if !dst.is_null() {
-            let mut hbuf = [0u8; SiftKeyMarksHdr::WIRE_SIZE];
-            let _ = hdr.encode(&mut hbuf);
-            ptr::copy_nonoverlapping(hbuf.as_ptr(), dst, SiftKeyMarksHdr::WIRE_SIZE);
-            if body > 0 && !br.bytes.is_null() {
-                ptr::copy_nonoverlapping(
-                    br.bytes,
-                    dst.add(SiftKeyMarksHdr::WIRE_SIZE),
-                    body as usize,
-                );
+                0
+            };
+            let total = (SiftKeyMarksHdr::WIRE_SIZE as u64)
+                + body
+                + if emit_sub {
+                    (SiftKeySubMarksHdr::WIRE_SIZE as u64) + sub_off_len + sub_body_len
+                } else {
+                    0
+                };
+            let mut flags = 0u32;
+            if br.has_hi {
+                flags |= SIFT_KEY_MARKS_HAS_HI;
+            }
+            if br.exact {
+                flags |= SIFT_KEY_MARKS_EXACT;
             }
             if emit_sub {
-                let sh = SiftKeySubMarksHdr {
-                    total_sub: br.nsub,
-                    frame_rows: SIFT_KEY_SUBGRAN_ROWS,
-                    time_col: br.sub_time_col,
-                };
-                let mut shbuf = [0u8; SiftKeySubMarksHdr::WIRE_SIZE];
-                let _ = sh.encode(&mut shbuf);
-                let mut at = SiftKeyMarksHdr::WIRE_SIZE + body as usize;
-                ptr::copy_nonoverlapping(
-                    shbuf.as_ptr(),
-                    dst.add(at),
-                    SiftKeySubMarksHdr::WIRE_SIZE,
-                );
-                at += SiftKeySubMarksHdr::WIRE_SIZE;
-                ptr::copy_nonoverlapping(
-                    br.sub_off.cast::<u8>(),
-                    dst.add(at),
-                    ((br.n as usize) + 1) * 4,
-                );
-                at += sub_off_len as usize;
-                if sub_body_len > 0 && !br.sub_bytes.is_null() {
-                    ptr::copy_nonoverlapping(br.sub_bytes, dst.add(at), sub_body_len as usize);
-                }
+                flags |= SIFT_KEY_MARKS_SUBGRAN;
             }
-            sift_pg_base::guard::write_opt(len, total);
-        }
-        host_pfree(br.bytes);
-        host_pfree(br.sub_off);
-        host_pfree(br.sub_bytes);
-        host_pfree(b);
-        dst
-    };
-    out.cast()
+            let hdr = SiftKeyMarksHdr {
+                magic: SIFT_KEY_MARKS_MAGIC,
+                version: if emit_sub {
+                    SIFT_KEY_MARKS_VERSION_V2
+                } else {
+                    SIFT_KEY_MARKS_VERSION
+                },
+                nkey_cols: br.spec.ncols,
+                key_bytes: br.spec.key_bytes,
+                ngranules: br.n,
+                flags,
+            };
+            let dst = host_palloc(total as usize, true);
+            if !dst.is_null() {
+                let mut hbuf = [0u8; SiftKeyMarksHdr::WIRE_SIZE];
+                let _ = hdr.encode(&mut hbuf);
+                ptr::copy_nonoverlapping(hbuf.as_ptr(), dst, SiftKeyMarksHdr::WIRE_SIZE);
+                if body > 0 && !br.bytes.is_null() {
+                    ptr::copy_nonoverlapping(
+                        br.bytes,
+                        dst.add(SiftKeyMarksHdr::WIRE_SIZE),
+                        body as usize,
+                    );
+                }
+                if emit_sub {
+                    let sh = SiftKeySubMarksHdr {
+                        total_sub: br.nsub,
+                        frame_rows: SIFT_KEY_SUBGRAN_ROWS,
+                        time_col: br.sub_time_col,
+                    };
+                    let mut shbuf = [0u8; SiftKeySubMarksHdr::WIRE_SIZE];
+                    let _ = sh.encode(&mut shbuf);
+                    let mut at = SiftKeyMarksHdr::WIRE_SIZE + body as usize;
+                    ptr::copy_nonoverlapping(
+                        shbuf.as_ptr(),
+                        dst.add(at),
+                        SiftKeySubMarksHdr::WIRE_SIZE,
+                    );
+                    at += SiftKeySubMarksHdr::WIRE_SIZE;
+                    ptr::copy_nonoverlapping(
+                        br.sub_off.cast::<u8>(),
+                        dst.add(at),
+                        ((br.n as usize) + 1) * 4,
+                    );
+                    at += sub_off_len as usize;
+                    if sub_body_len > 0 && !br.sub_bytes.is_null() {
+                        ptr::copy_nonoverlapping(br.sub_bytes, dst.add(at), sub_body_len as usize);
+                    }
+                }
+                sift_pg_base::guard::write_opt(len, total);
+            }
+            host_pfree(br.bytes);
+            host_pfree(br.sub_off);
+            host_pfree(br.sub_bytes);
+            host_pfree(b);
+            dst
+        };
+        out.cast()
+    }
 }
-
-/// # Safety
-/// `blob` must be readable for `len` bytes; `spec` and `km` must be valid pointers.
 pub unsafe fn sift_key_marks_open(
     blob: *const c_void,
     len: u64,
@@ -436,7 +390,6 @@ pub unsafe fn sift_key_marks_open(
     ngranules: u32,
     km: *mut SiftKeyMarksC,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if blob.is_null() || (len as usize) < SiftKeyMarksHdr::WIRE_SIZE {
             return c"the key marks are shorter than their header".as_ptr();
@@ -472,7 +425,6 @@ pub unsafe fn sift_key_marks_open(
                     } else {
                         (ptr::null(), ptr::null(), 0)
                     };
-
                     ptr::write(
                         km,
                         SiftKeyMarksC {
@@ -502,11 +454,7 @@ pub unsafe fn sift_key_marks_open(
         }
     }
 }
-
-/// # Safety
-/// `km` must point to a valid `SiftKeyMarksC` initialized by `sift_key_marks_open`.
 pub(crate) unsafe fn sift_key_marks_check(km: *const SiftKeyMarksC) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if km.is_null() {
             return ptr::null();
@@ -573,9 +521,6 @@ pub(crate) unsafe fn sift_key_marks_check(km: *const SiftKeyMarksC) -> *const c_
         ptr::null()
     }
 }
-
-/// # Safety
-/// `blob` must be readable for `len` bytes; `spec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_marks_verify(
     blob: *const c_void,
@@ -584,7 +529,6 @@ pub unsafe extern "C" fn sift_key_marks_verify(
     ngranules: u32,
 ) -> *const c_char {
     let mut km = core::mem::MaybeUninit::<SiftKeyMarksC>::uninit();
-    // SAFETY: forwards caller preconditions to `sift_key_marks_open` and `sift_key_marks_check`.
     unsafe {
         let err = sift_key_marks_open(blob, len, spec, ngranules, km.as_mut_ptr());
         if !err.is_null() {
@@ -593,9 +537,6 @@ pub unsafe extern "C" fn sift_key_marks_verify(
         sift_key_marks_check(km.as_ptr())
     }
 }
-
-/// # Safety
-/// `blob` must be a `palloc`'d buffer of `len` bytes; `spec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_marks_sound(
     blob: *mut c_void,
@@ -603,7 +544,6 @@ pub unsafe extern "C" fn sift_key_marks_sound(
     spec: *const SiftKeySpec,
     ngranules: u32,
 ) -> *mut c_void {
-    // SAFETY: verifies `blob` before either returning it or freeing it.
     unsafe {
         if sift_key_marks_verify(blob, len, spec, ngranules).is_null() {
             return blob;
@@ -612,9 +552,6 @@ pub unsafe extern "C" fn sift_key_marks_sound(
     }
     ptr::null_mut()
 }
-
-/// # Safety
-/// `blobs` and `lens` must hold `n` valid entries when `n > 0`; `len` must be valid writable storage.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_key_marks_concat(
     blobs: *const *const c_void,
@@ -622,7 +559,6 @@ pub(crate) unsafe fn sift_key_marks_concat(
     n: i32,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(slices) = collect_c_blobs(blobs, lens, n, SiftKeyMarksHdr::WIRE_SIZE) else {
             return ptr::null_mut();
@@ -630,7 +566,6 @@ pub(crate) unsafe fn sift_key_marks_concat(
         let Ok(out_vec) = concat_key_marks(&slices) else {
             return ptr::null_mut();
         };
-        // Double-check spec validity if header had invalid ncols/key_bytes.
         let Ok(hdr) = SiftKeyMarksHdr::decode(&out_vec) else {
             return ptr::null_mut();
         };

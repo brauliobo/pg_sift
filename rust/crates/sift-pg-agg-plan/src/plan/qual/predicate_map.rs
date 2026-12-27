@@ -1,50 +1,23 @@
-//! Live C-ABI exports for `src/agg/filter/pg.c` pure predicate mapping and serialization.
-
+use crate::abi::consts::{SPK_F64, SPK_INT, SPK_STR, SPO_GT, SPO_IN, SPO_NE, SPO_NOT_NULL};
+use crate::plan::consts::SPO_EQ;
 use core::ffi::{c_int, c_void};
-
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, VARCHAROID,
 };
-
-// `SiftPredOp` discriminants (`src/agg/filter/ffi.h`).
-use crate::abi::consts::SPO_GT;
-use crate::abi::consts::SPO_IN;
-use crate::abi::consts::SPO_NE;
-use crate::abi::consts::SPO_NOT_NULL;
-use crate::plan::consts::SPO_EQ;
-use sift_pg_f2_storage::consts::SPO_GE;
-use sift_pg_f2_storage::consts::SPO_LE;
-use sift_pg_f2_storage::consts::SPO_LT;
-
-// `SiftPredKind` discriminants (`src/agg/filter/ffi.h`).
-use crate::abi::consts::SPK_F64;
-use crate::abi::consts::SPK_INT;
-use crate::abi::consts::SPK_STR;
-
-// PostgreSQL btree strategy numbers (`access/stratnum.h`).
-use sift_scope_plan::window::BT_EQUAL;
-use sift_scope_plan::window::BT_GREATER;
-use sift_scope_plan::window::BT_GREATER_EQUAL;
-use sift_scope_plan::window::BT_LESS;
-use sift_scope_plan::window::BT_LESS_EQUAL;
-
-// `NumPlace` discriminants.
+use sift_pg_f2_storage::consts::{SPO_GE, SPO_LE, SPO_LT};
+use sift_scope_plan::window::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
 const NUM_AT: u32 = 0;
 const NUM_INSIDE: u32 = 1;
 const NUM_ABOVE: u32 = 2;
 const NUM_BELOW: u32 = 3;
 const NUM_NAN: u32 = 4;
-
 use sift_abi::pg::VARHDRSZ;
-
-/// Decodes the display scale from a PostgreSQL `numeric(p, s)` typmod (`sift_agg_numeric_typmod_scale`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_numeric_typmod_scale(typmod: i32) -> c_int {
     (((typmod - VARHDRSZ) & 0x7ff) ^ 1024) - 1024
 }
-
 pub fn filter_op_of(strategy: c_int) -> Option<u32> {
     match strategy {
         BT_LESS => Some(SPO_LT),
@@ -55,7 +28,6 @@ pub fn filter_op_of(strategy: c_int) -> Option<u32> {
         _ => None,
     }
 }
-
 pub fn filter_num_map(op: u32, place: u32, key: i64) -> Option<(u32, i64)> {
     let lower = op == SPO_LT || op == SPO_LE;
     let (mapped_op, raw_i) = match place {
@@ -113,7 +85,6 @@ pub fn filter_num_map(op: u32, place: u32, key: i64) -> Option<(u32, i64)> {
     };
     Some((mapped_op, final_i))
 }
-
 pub fn filter_pred_kind(col_class: u32, coltype: u32, valtype: u32, op: u32) -> Option<u32> {
     let is_int = |t: u32| matches!(t, INT2OID | INT4OID | INT8OID);
     let is_text = |t: u32| matches!(t, TEXTOID | VARCHAROID);
@@ -129,6 +100,4 @@ pub fn filter_pred_kind(col_class: u32, coltype: u32, valtype: u32, op: u32) -> 
         _ => None,
     }
 }
-
-/// Unused-import guard for `c_void`.
 pub const _FILTER_PG_READY: usize = core::mem::size_of::<*mut c_void>();

@@ -1,24 +1,14 @@
-//! Live C-ABI replacement for `src/agg/gpu/slot.c` (500 LOC).
-//!
-//! Atomic generation-tagged GPU worker slot state machine, wire job layout and
-//! slice packer, and paged result streamer backed by `sift-gpu::shm` constants.
-
+use crate::common::alloc_pg_bytes;
+use crate::consts::WAIT_SLICE_MS;
+use crate::gpu::wire::{CSiftGpuShm, CSiftGpuSlot, CSiftVkJob, CSiftVkResult};
 use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_gpu::{
     SIFT_GPU_SLOTS, SIFT_GPU_STAGE_BYTES, SIFT_GPU_STALE_US, SIFT_VK_RETRY_WORDS, slot_word_gen,
 };
-
-use crate::common::alloc_pg_bytes;
-
-use crate::gpu::wire::{CSiftGpuShm, CSiftGpuSlot, CSiftVkJob, CSiftVkResult};
-
-use crate::consts::WAIT_SLICE_MS;
 const SLOT_WAIT_MS: i32 = 20;
-
 pub use crate::consts::SIFT_GPU_W_READY;
 pub const SIFT_GPU_S_FREE: u32 = 0;
 const SIFT_GPU_S_CLAIMED: u32 = 1;
@@ -27,106 +17,63 @@ pub const SIFT_GPU_S_RUNNING: u32 = 3;
 pub const SIFT_GPU_S_REQ_PAGE: u32 = 4;
 pub const SIFT_GPU_S_PAGE: u32 = 5;
 const SIFT_GPU_S_DONE: u32 = 6;
-
 use crate::consts::SIFT_GPU_PART_ACC;
 const SIFT_GPU_PART_CAND: u32 = 1;
 const SIFT_GPU_PART_RETRY: u32 = 2;
-
-use crate::consts::SIFT_VK_DENSE;
-use crate::consts::SIFT_VK_OK;
-use crate::consts::SIFT_VK_PARTIAL;
-use crate::consts::SIFT_VK_UNGROUPED;
-
+use crate::consts::{SIFT_VK_DENSE, SIFT_VK_OK, SIFT_VK_PARTIAL, SIFT_VK_UNGROUPED};
 type GpuResSink = unsafe extern "C" fn(u32, *const c_void, u32, u64, *mut c_void);
-
 pub use crate::leaf::sift_r3_gpu_set_latch;
 use crate::leaf::{
     sift_r3_gpu_call_sink, sift_r3_gpu_my_proc, sift_r3_gpu_now_us, sift_r3_gpu_pid_alive,
     sift_r3_gpu_pid_gone, sift_r3_gpu_wait_slice,
 };
-
 #[inline]
 const fn slot_word(gen_id: u32, st: u32) -> u64 {
     ((gen_id as u64) << 32) | (st as u64)
 }
-
 #[inline]
 const fn slot_state(word: u64) -> u32 {
     word as u32
 }
-
 #[inline]
 unsafe fn slot_read(s: *const CSiftGpuSlot) -> u64 {
-    // SAFETY: `s` is a valid `SiftGpuSlot`.
     unsafe { (*s).word.load(Ordering::Relaxed) }
 }
-
 #[inline]
 unsafe fn slot_cancelled(s: *const CSiftGpuSlot, gen_id: u32) -> bool {
-    // SAFETY: `s` is a valid `SiftGpuSlot`.
     unsafe { (*s).cancelled.load(Ordering::Relaxed) == gen_id }
 }
-
 #[inline]
 const fn result_has_data(status: u32) -> bool {
     status == SIFT_VK_OK || status == SIFT_VK_PARTIAL
 }
-
-/// Returns whether the GPU worker process recorded in `shm` is alive.
-///
-/// # Safety
-/// `shm` must point to a valid `SiftGpuShm`.
 pub unsafe extern "C" fn sift_gpu_worker_alive(shm: *const CSiftGpuShm) -> bool {
-    // SAFETY: `shm` is a valid `SiftGpuShm`.
-    let pid = unsafe { (*shm).worker_pid.load(Ordering::Relaxed) };
-    // SAFETY: `sift_r3_gpu_pid_alive` performs `kill(pid, 0)`.
-    pid != 0 && unsafe { sift_r3_gpu_pid_alive(pid as i32) }
+    unsafe {
+        let pid = (*shm).worker_pid.load(Ordering::Relaxed);
+        pid != 0 && sift_r3_gpu_pid_alive(pid as i32)
+    }
 }
-
-/// Returns whether the GPU worker heartbeat is fresh or the worker PID is alive.
-///
-/// # Safety
-/// `shm` must point to a valid `SiftGpuShm`.
 pub unsafe extern "C" fn sift_gpu_worker_fresh(shm: *mut CSiftGpuShm) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hb = (*shm).heartbeat_us.load(Ordering::Relaxed);
         let now = sift_r3_gpu_now_us();
         now.wrapping_sub(hb) < SIFT_GPU_STALE_US || sift_gpu_worker_alive(shm)
     }
 }
-
-/// Atomically moves slot `s` from `(gen, from)` to `(gen, to)`.
-///
-/// # Safety
-/// `s` must point to a valid `SiftGpuSlot`.
 pub unsafe fn sift_gpu_slot_move(s: *mut CSiftGpuSlot, gen_id: u32, from: u32, to: u32) -> bool {
     let expected = slot_word(gen_id, from);
     let desired = slot_word(gen_id, to);
-    // SAFETY: `s` is a valid `SiftGpuSlot`.
     unsafe {
         (*s).word
             .compare_exchange(expected, desired, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
     }
 }
-
-/// Publishes state `st` for generation `gen_id` after a write barrier.
-///
-/// # Safety
-/// `s` must point to a valid `SiftGpuSlot`.
 pub unsafe fn sift_gpu_slot_set(s: *mut CSiftGpuSlot, gen_id: u32, st: u32) {
     fence(Ordering::Release);
-    // SAFETY: `s` is a valid `SiftGpuSlot`.
     unsafe { (*s).word.store(slot_word(gen_id, st), Ordering::Relaxed) };
 }
-
-/// Marks slot `(gen_id, from)` done, wakes owner, and frees if owner cancelled.
-///
-/// # Safety
-/// `s` must point to a valid `SiftGpuSlot`.
 pub unsafe fn sift_gpu_slot_finish(s: *mut CSiftGpuSlot, gen_id: u32, from: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let owner = (*s).owner_procno;
         if !sift_gpu_slot_move(s, gen_id, from, SIFT_GPU_S_DONE) {
@@ -138,9 +85,7 @@ pub unsafe fn sift_gpu_slot_finish(s: *mut CSiftGpuSlot, gen_id: u32, from: u32)
         }
     }
 }
-
 unsafe fn owner_gone(s: *const CSiftGpuSlot, gen_id: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         fence(Ordering::Acquire);
         if (*s).owner_gen != gen_id {
@@ -151,9 +96,7 @@ unsafe fn owner_gone(s: *const CSiftGpuSlot, gen_id: u32) -> bool {
         pid != 0 && sift_r3_gpu_pid_gone(pid)
     }
 }
-
 unsafe fn try_claim(s: *mut CSiftGpuSlot, gen_out: *mut u32) -> bool {
-    // SAFETY: reads/updates `SiftGpuSlot` fields.
     unsafe {
         let mut w = slot_read(s);
         let st = slot_state(w);
@@ -180,8 +123,7 @@ unsafe fn try_claim(s: *mut CSiftGpuSlot, gen_out: *mut u32) -> bool {
         {
             return false;
         }
-        let mut my_pid = 0i32;
-        let mut my_procno = 0i32;
+        let (mut my_pid, mut my_procno) = (0i32, 0i32);
         sift_r3_gpu_my_proc(&mut my_pid, &mut my_procno);
         (*s).owner_pid = my_pid;
         (*s).owner_procno = my_procno;
@@ -190,18 +132,12 @@ unsafe fn try_claim(s: *mut CSiftGpuSlot, gen_out: *mut u32) -> bool {
         true
     }
 }
-
-/// Rust entrypoint for `sift_gpu_slot_claim`.
-///
-/// # Safety
-/// `shm`, `gen_out`, `idx_out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_gpu_slot_claim(
     shm: *mut CSiftGpuShm,
     gen_out: *mut u32,
     idx_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut waited = 0;
         while waited < SLOT_WAIT_MS {
@@ -219,11 +155,6 @@ pub unsafe fn sift_rs_gpu_slot_claim(
         SiftStatus::Ok
     }
 }
-
-/// Rust entrypoint for `sift_gpu_slot_wait`.
-///
-/// # Safety
-/// `shm`, `s`, `state_out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_gpu_slot_wait(
     shm: *mut CSiftGpuShm,
     s: *mut CSiftGpuSlot,
@@ -231,7 +162,6 @@ pub unsafe fn sift_rs_gpu_slot_wait(
     state_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         loop {
             let word = slot_read(s);
@@ -252,11 +182,6 @@ pub unsafe fn sift_rs_gpu_slot_wait(
         }
     }
 }
-
-/// Rust entrypoint for `sift_gpu_slot_page` / `sift_gpu_slot_req_page`.
-///
-/// # Safety
-/// `s`, `ok_out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_gpu_slot_handoff(
     s: *mut CSiftGpuSlot,
     gen_id: u32,
@@ -264,17 +189,14 @@ pub unsafe fn sift_rs_gpu_slot_handoff(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_gpu_slot_set(s, gen_id, target_state);
         sift_r3_gpu_set_latch((*s).owner_procno);
-
         loop {
             if slot_cancelled(s, gen_id) || owner_gone(s, gen_id) {
                 (*s).cancelled.store(gen_id, Ordering::Relaxed);
                 sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_RUNNING);
                 *ok_out = false;
-
                 return SiftStatus::Ok;
             }
             if slot_read(s) == slot_word(gen_id, SIFT_GPU_S_RUNNING) {
@@ -285,7 +207,6 @@ pub unsafe fn sift_rs_gpu_slot_handoff(
         }
     }
 }
-
 #[inline]
 const fn acc_rec_bytes(mode: u32, naggs: u32, rec_words: u32) -> u32 {
     if rec_words > 0 {
@@ -296,7 +217,6 @@ const fn acc_rec_bytes(mode: u32, naggs: u32, rec_words: u32) -> u32 {
         8
     }
 }
-
 struct StreamPart {
     kind: u32,
     total: u64,
@@ -305,7 +225,6 @@ struct StreamPart {
     carry: u32,
     spill: [u8; SIFT_VK_RETRY_WORDS * 8],
 }
-
 unsafe fn stream_part_feed(
     sp: &mut StreamPart,
     mut src: *const u8,
@@ -314,12 +233,10 @@ unsafe fn stream_part_feed(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rb = u64::from(sp.rec_bytes);
         if sp.carry > 0 {
             let take = len.min(rb - u64::from(sp.carry)) as usize;
-
             ptr::copy_nonoverlapping(src, sp.spill.as_mut_ptr().add(sp.carry as usize), take);
             sp.carry += take as u32;
             src = src.add(take);
@@ -361,11 +278,6 @@ unsafe fn stream_part_feed(
         SiftStatus::Ok
     }
 }
-
-/// Rust entrypoint for `sift_gpu_slot_stream`.
-///
-/// # Safety
-/// `shm`, `s`, `stage`, `res`, `ok_out` must be valid; `err` valid or null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_gpu_slot_stream(
     shm: *mut CSiftGpuShm,
@@ -378,7 +290,6 @@ pub unsafe fn sift_rs_gpu_slot_stream(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (acc_bytes, cand_bytes, retry_words, mode, naggs, rec_words) = {
             let slot = &*s;
@@ -431,9 +342,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
         }
         let bytes = parts[0].total + parts[1].total + parts[2].total;
         let mut part_rem = parts[0].total;
-        let mut pi = 0usize;
-        let mut off = 0u64;
-
+        let (mut pi, mut off) = (0usize, 0u64);
         while off < bytes {
             let n = (bytes - off).min(SIFT_GPU_STAGE_BYTES as u64);
             let mut pos = 0u64;
@@ -479,11 +388,6 @@ pub unsafe fn sift_rs_gpu_slot_stream(
         SiftStatus::Ok
     }
 }
-
-/// Rust entrypoint for `sift_gpu_result_feed`.
-///
-/// # Safety
-/// `job`, `res` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_gpu_result_feed(
     job: *const CSiftVkJob,
     res: *const CSiftVkResult,
@@ -491,10 +395,8 @@ pub unsafe fn sift_rs_gpu_result_feed(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `SiftVkJob` and `SiftVkResult` fields.
     unsafe {
-        let job = &*job;
-        let res = &*res;
+        let (job, res) = (&*job, &*res);
         let acc_cnt = if !res.acc.is_null() && res.acc_words > 0 {
             let rb = acc_rec_bytes(job.mode, job.naggs, res.rec_words);
             ((u64::from(res.acc_words) * 8) / u64::from(rb)) as u32
@@ -520,11 +422,6 @@ pub unsafe fn sift_rs_gpu_result_feed(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_gpu_slot_result`.
-///
-/// # Safety
-/// `shm`, `s`, `stage`, `res`, `ok_out` must be valid; `err` valid or null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_gpu_slot_result(
     shm: *mut CSiftGpuShm,
@@ -536,11 +433,8 @@ pub unsafe fn sift_rs_gpu_slot_result(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads slot metadata and allocates contiguous result buffer in `cx`.
     unsafe {
-        let acc = (*s).acc_bytes;
-        let cand = (*s).cand_bytes;
-        let retry_words = (*s).res.retry_words;
+        let (acc, cand, retry_words) = ((*s).acc_bytes, (*s).cand_bytes, (*s).res.retry_words);
         let bytes = acc + cand + u64::from(retry_words) * 8;
         let data = if bytes > 0 {
             let p = alloc_pg_bytes(cx, bytes as usize, 8, false, err).cast::<u8>();
@@ -586,13 +480,7 @@ pub unsafe fn sift_rs_gpu_slot_result(
     }
     SiftStatus::Ok
 }
-
-/// Abandons a slot generation on backend error/cancel.
-///
-/// # Safety
-/// `shm` and `s` must be valid pointers.
 pub unsafe fn sift_gpu_slot_abandon(shm: *mut CSiftGpuShm, s: *mut CSiftGpuSlot, gen_id: u32) {
-    // SAFETY: atomically records cancellation and frees or wakes worker.
     unsafe {
         let _ = (*s).cancelled.swap(gen_id, Ordering::SeqCst);
         let w = slot_read(s);

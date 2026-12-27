@@ -1,9 +1,5 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (sys root zoneoff).
-
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use sift_abi::HostMemCtx;
-
 /// Piecewise-constant timezone offset cache (`src/core/ffi.h` `ZoneOff`).
 #[repr(C)]
 #[derive(Debug)]

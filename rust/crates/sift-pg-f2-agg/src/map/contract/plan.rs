@@ -1,26 +1,14 @@
-//! Plan-time cube contract, required-dim validation, calendar/qual checks, and row-elems
-//! replacing `src/col/f2/agg/map_preagg_contract.c`.
-
+use super::{CMapCubeCoverage, CMapEnumBindCtx, map_enum_bind_rs, map_plan_match_cubes_rs};
+use crate::common::{err_failed, finish_out};
+use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SVD_PG_EXPR};
+use crate::consts::{
+    SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_WEEK,
+    SIFT_DATEBIN_YEAR,
+};
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_elem_cells_ok_f2, sift_pg_map_elem_eval_open, sift_pg_map_family_meta_read,
     sift_pg_map_quals_cal_aligned, sift_pg_map_quals_varattnos,
 };
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::{SAGG_C_TEXT, SAGG_COUNT_DISTINCT, SVEC_STRVIEW};
-use sift_abi::col::{
-    SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
-};
-use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
-use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::map_preagg::contract_emit::{
-    PlanMapAgg, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, agg_class_for_oid,
-};
-
-use super::{CMapCubeCoverage, CMapEnumBindCtx, map_enum_bind_rs, map_plan_match_cubes_rs};
-use crate::common::{err_failed, finish_out};
 use crate::map::abi::{
     CMapBind, CMapBindLayout, CMapFamilyMeta, CMapPreagg, CMapPreaggCubeStats, CMapPreaggIndexSpec,
     CMapPreaggStored, SIFT_PREAGG_MAX_CUBES,
@@ -43,53 +31,50 @@ use crate::preagg::elem::dicts::{
     sift_agg_preagg_fn_ok,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SAGG_C_TEXT, SAGG_COUNT_DISTINCT, SVEC_STRVIEW};
+use sift_abi::col::{
+    SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+};
+use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
+use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::map_preagg::contract_emit::{
+    PlanMapAgg, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, agg_class_for_oid,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
-
-use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SVD_PG_EXPR};
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_base::abi::{SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR};
-use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
-
-use crate::consts::{
-    SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_WEEK,
-    SIFT_DATEBIN_YEAR,
-};
 use sift_pg_f2_storage::consts::SIFT_PREAGG_RAW_ROW_ELEMS;
+use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
+use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 const SIFT_DATEBIN_HOUR: i64 = 3_600_000_000;
 const SIFT_DATEBIN_MINUTE: i64 = 60_000_000;
-
 #[inline]
 unsafe fn sift_agg_elem_filter_only(spec: *const CSiftAggSpec, eev: *const c_void) -> u64 {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only(spec, eev) }
 }
-
 #[inline]
 unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_int) -> c_int {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem(spec, fclause) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_map_elem_filter_only(
     spec: *const CSiftAggSpec,
     eev: *const c_void,
 ) -> u64 {
-    // SAFETY: non-throwing C helper.
     unsafe { sift_agg_elem_filter_only(spec, eev) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_map_dist_notnull_elem(
     spec: *const CSiftAggSpec,
     fclause: c_int,
 ) -> c_int {
-    // SAFETY: non-throwing C helper.
     unsafe { sift_agg_dist_notnull_elem(spec, fclause) }
 }
-
-/// Pure Rust equivalent of `sift_preagg_physical_cost`.
 #[inline]
 pub(crate) fn map_physical_cost(
     cube_bytes: f64,
@@ -99,8 +84,7 @@ pub(crate) fn map_physical_cost(
     cell_size: u32,
     ndims: u8,
 ) -> f64 {
-    let io_work = cube_bytes / 144.0;
-    let base_work = uncovered_rows + fallback_work;
+    let (io_work, base_work) = (cube_bytes / 144.0, uncovered_rows + fallback_work);
     let tie_break = f64::from(ndims) * 0.01 + f64::from(cell_size) * 0.0001;
     let empty_pen = if cube_bytes <= 0.0 && est_cells <= 0.0 {
         1e12
@@ -109,8 +93,6 @@ pub(crate) fn map_physical_cost(
     };
     empty_pen + base_work + io_work + est_cells + tie_break
 }
-
-/// Pure Rust equivalent of `sift_preagg_fallback_work`.
 #[inline]
 pub(crate) fn map_fallback_work(
     uncovered_nf_preds: c_int,
@@ -122,16 +104,10 @@ pub(crate) fn map_fallback_work(
         + if elem_only { gran_rows * 0.5 } else { 0.0 }
         + f64::from(extra_checks) * (gran_rows * 0.02)
 }
-
-/// Pure Rust equivalent of `sift_preagg_cube_time_grain`.
-///
-/// # Safety
-/// `cd` must be valid; `schema` may be null or valid.
 pub(crate) unsafe fn map_cube_time_grain(
     cd: &CSiftPreaggCubeDesc,
     schema: *const CSiftColSchema,
 ) -> u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut finest = 0u8;
         for d in 0..(cd.ndims as usize) {
@@ -171,11 +147,6 @@ pub(crate) unsafe fn map_cube_time_grain(
         finest
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_preagg_spec_ok`.
-///
-/// # Safety
-/// `spec` and `err` must be valid; `eev` and `dims_out` may be null.
 pub(crate) unsafe fn map_preagg_spec_ok_rs(
     spec: *const CSiftAggSpec,
     eev: *const c_void,
@@ -185,7 +156,6 @@ pub(crate) unsafe fn map_preagg_spec_ok_rs(
     if spec.is_null() {
         return false;
     }
-    // SAFETY: `spec` checked non-null.
     unsafe {
         let sr = &*spec;
         if sr.ext.is_null() || !(*sr.ext).unnest {
@@ -203,14 +173,12 @@ pub(crate) unsafe fn map_preagg_spec_ok_rs(
         true
     }
 }
-
 unsafe fn spec_col_leaf(
     spec: &CSiftAggSpec,
     schema: &CSiftColSchema,
     first: *const c_int,
     c: &CSiftAggCol,
 ) -> c_int {
-    // SAFETY: `spec.ext` and `first` valid per caller.
     unsafe {
         if c.src == SAGG_SRC_ELEM {
             let el = &(*spec.ext).elem;
@@ -238,13 +206,11 @@ unsafe fn spec_col_leaf(
         -1
     }
 }
-
 unsafe fn attno_leaf(schema: &CSiftColSchema, first: *const c_int, attno: c_int) -> c_int {
     if map_vatt_is_json(attno) {
         return map_vatt_leaf(attno);
     }
     if attno > 0 && !first.is_null() {
-        // SAFETY: `first` covers positive `attno`.
         let leaf = unsafe { *first.add(attno as usize) };
         if leaf >= 0 && leaf < schema.ncols {
             return leaf;
@@ -252,12 +218,10 @@ unsafe fn attno_leaf(schema: &CSiftColSchema, first: *const c_int, attno: c_int)
     }
     -1
 }
-
 unsafe fn schema_zone_const_col_ok(schema: *const CSiftColSchema, leaf: c_int) -> bool {
     if schema.is_null() || leaf < 0 {
         return false;
     }
-    // SAFETY: `schema` checked non-null.
     unsafe {
         let sr = &*schema;
         if leaf >= sr.ncols {
@@ -272,7 +236,6 @@ unsafe fn schema_zone_const_col_ok(schema: *const CSiftColSchema, leaf: c_int) -
             && d.store == SIFT_COLS_INT
     }
 }
-
 fn cube_has_day_or_month_dim(
     cd: &CSiftPreaggCubeDesc,
     schema: &CSiftColSchema,
@@ -280,7 +243,6 @@ fn cube_has_day_or_month_dim(
     day_ok: bool,
     month_ok: bool,
 ) -> bool {
-    // SAFETY: `leaf` checked in bounds by caller.
     let ct = unsafe { (*schema.cols.cast::<SiftColDef>().add(leaf as usize)).col_type };
     let day_kind = if day_ok {
         preagg_day_dim_for_col(ct) as u8
@@ -292,16 +254,12 @@ fn cube_has_day_or_month_dim(
             continue;
         }
         let k = cd.dim_kind[d];
-        if day_kind != 0 && k == day_kind {
-            return true;
-        }
-        if month_ok && preagg_is_month_dim_for_col(k, ct) {
+        if (day_kind != 0 && k == day_kind) || (month_ok && preagg_is_month_dim_for_col(k, ct)) {
             return true;
         }
     }
     false
 }
-
 unsafe fn cube_req_leaf_ok(
     cd: *const CSiftPreaggCubeDesc,
     schema: *const CSiftColSchema,
@@ -318,7 +276,6 @@ unsafe fn cube_req_leaf_ok(
     if leaf < 0 || schema.is_null() {
         return false;
     }
-    // SAFETY: `schema` and `cd` valid.
     unsafe {
         let sr = &*schema;
         if leaf >= sr.ncols {
@@ -337,7 +294,6 @@ unsafe fn cube_req_leaf_ok(
         false
     }
 }
-
 unsafe fn rcol_expr_req_dims_ok(
     spec: &CSiftAggSpec,
     schema: &CSiftColSchema,
@@ -348,7 +304,6 @@ unsafe fn rcol_expr_req_dims_ok(
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut vars = ptr::null_mut();
-    // SAFETY: `sift_pg_map_pgexpr_vars` is `SIFT_HOST_TRY`-wrapped.
     unsafe {
         if !sift_pg_map_pgexpr_vars(e, &mut vars, err) || err_failed(err) {
             return !err_failed(err);
@@ -374,11 +329,6 @@ unsafe fn rcol_expr_req_dims_ok(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_cube_req_dims_ok`.
-///
-/// # Safety
-/// All pointers must be valid (optional `dim_direct_out` may be null).
 pub(crate) unsafe fn map_cube_req_dims_ok_rs(
     spec: *const CSiftAggSpec,
     schema: *const CSiftColSchema,
@@ -388,14 +338,12 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut direct = true;
-    // SAFETY: optional pointers checked before deref.
     unsafe {
         sift_pg_base::guard::write_opt(dim_direct_out, true);
         if spec.is_null() || schema.is_null() || cd.is_null() {
             return true;
         }
-        let sr = &*spec;
-        let sch = &*schema;
+        let (sr, sch) = (&*spec, &*schema);
         let mut range_dim: c_int = -1;
         let mut shift_derive: c_int = -1;
         let mut shift_jexpr: c_int = -1;
@@ -431,8 +379,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
             if !map_key_bin(spec, i as c_int).is_null() {
                 break;
             }
-            let mut unit = 0u32;
-            let mut iv_pay = -1;
+            let (mut unit, mut iv_pay) = (0u32, -1);
             let mut civ = [0u8; 16];
             if k.derive > 0 {
                 let ok = sift_pg_map_month_expr_derive(
@@ -531,11 +478,6 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_layout_req_dims_ok`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_layout_req_dims_ok_rs(
     spec: *const CSiftAggSpec,
     base: *mut c_void,
@@ -546,7 +488,6 @@ pub(crate) unsafe fn map_layout_req_dims_ok_rs(
     if spec.is_null() || schema.is_null() {
         return true;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let lr = &*layout;
         if lr.ncubes <= 0 {
@@ -564,7 +505,6 @@ pub(crate) unsafe fn map_layout_req_dims_ok_rs(
         false
     }
 }
-
 unsafe fn leaf_cal_aligned(
     schema: &CSiftColSchema,
     first: *const c_int,
@@ -576,7 +516,6 @@ unsafe fn leaf_cal_aligned(
     if leaf < 0 || leaf >= schema.ncols {
         return true;
     }
-    // SAFETY: `leaf < schema.ncols`.
     unsafe {
         let ct = (*schema.cols.cast::<SiftColDef>().add(leaf as usize)).col_type;
         if ct != SIFT_COLT_DATE {
@@ -590,7 +529,6 @@ unsafe fn leaf_cal_aligned(
         sift_pg_map_quals_cal_aligned(quals, first, leaf, err)
     }
 }
-
 unsafe fn plan_cube_cal_aligned(
     spec: &CSiftAggSpec,
     schema: &CSiftColSchema,
@@ -601,10 +539,8 @@ unsafe fn plan_cube_cal_aligned(
     if spec.ext.is_null() {
         return true;
     }
-    // SAFETY: `spec.ext` and `cd` valid.
     unsafe {
-        let x = &*spec.ext;
-        let mut range_leaf = -1;
+        let (x, mut range_leaf) = (&*spec.ext, -1);
         for d in 0..(x.ndims.max(0) as usize) {
             let xd = &x.dim[d];
             if xd.mode == SAGG_J_RANGE_SMALL && xd.nkeys > 0 && xd.fsrc[0] == SAGG_SRC_ATTR {
@@ -638,7 +574,6 @@ unsafe fn plan_cube_cal_aligned(
         true
     }
 }
-
 unsafe fn plan_cube_covers_map_quals(
     spec: &CSiftAggSpec,
     base: *mut c_void,
@@ -647,7 +582,6 @@ unsafe fn plan_cube_covers_map_quals(
     cd: *const CSiftPreaggCubeDesc,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `spec`, `schema`, `cd` valid.
     unsafe {
         let lists = [
             spec.fact_quals.cast_const(),
@@ -688,7 +622,6 @@ unsafe fn plan_cube_covers_map_quals(
         true
     }
 }
-
 pub(super) struct PlanAstCtx {
     pub(super) spec: *const CSiftAggSpec,
     pub(super) base: *mut c_void,
@@ -696,7 +629,6 @@ pub(super) struct PlanAstCtx {
     pub(super) first: *const c_int,
     pub(super) cube_stats: *const CMapPreaggCubeStats,
 }
-
 pub(super) unsafe fn plan_cube_ast_ok_rs(
     c: &PlanAstCtx,
     cd: *const CSiftPreaggCubeDesc,
@@ -704,7 +636,6 @@ pub(super) unsafe fn plan_cube_ast_ok_rs(
     dim_direct_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `c` fields and `cd` valid.
     unsafe {
         if !map_cube_req_dims_ok_rs(c.spec, c.schema, c.first, cd, dim_direct_out, err)
             || err_failed(err)
@@ -720,9 +651,7 @@ pub(super) unsafe fn plan_cube_ast_ok_rs(
             && !err_failed(err)
     }
 }
-
 pub(super) fn plan_cube_score_rs(c: &PlanAstCtx, k: usize, cd: &CSiftPreaggCubeDesc) -> (u8, f64) {
-    // SAFETY: `c.schema` and `c.cube_stats` valid when non-null.
     unsafe {
         let grain = map_cube_time_grain(cd, c.schema);
         let cost = if !c.cube_stats.is_null() {
@@ -741,12 +670,6 @@ pub(super) fn plan_cube_score_rs(c: &PlanAstCtx, k: usize, cd: &CSiftPreaggCubeD
         (grain, cost)
     }
 }
-
-/// Rust entrypoint for `sift_agg_map_preagg_plan_match` (called by `preagg_cost.c` via
-/// 3-line `SIFT_RS_CALL` trampoline in `src/host_pg/f2_agg_pg_f2e_map.c`).
-///
-/// # Safety
-/// All pointers match `sift_agg_map_preagg_plan_match`.
 pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
     spec: *const CSiftAggSpec,
     base: *mut c_void,
@@ -757,104 +680,97 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ok = false;
-    let _ = {
-        let _f = || {
-            if spec.is_null() || definition.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `spec` and `definition` checked non-null.
-            unsafe {
-                let sr = &*spec;
-                let def = &*definition;
-                if sr.ext.is_null()
-                    || !def.lookup_decl.is_null()
-                    || (def.granularity != SIFT_PREAGG_GRANULE
-                        && def.granularity != SIFT_PREAGG_PART)
-                    || def.group_leaf != (*sr.ext).elem.group_leaf
+    unsafe {
+        let mut ok = false;
+        let _ = {
+            let _f = || {
+                if spec.is_null() || definition.is_null() {
+                    return Ok(());
+                }
                 {
-                    return Ok(());
+                    let (sr, def) = (&*spec, &*definition);
+                    if sr.ext.is_null()
+                        || !def.lookup_decl.is_null()
+                        || (def.granularity != SIFT_PREAGG_GRANULE
+                            && def.granularity != SIFT_PREAGG_PART)
+                        || def.group_leaf != (*sr.ext).elem.group_leaf
+                    {
+                        return Ok(());
+                    }
+                    let nn_col = map_notnull_col_rs(spec);
+                    let mut eev = ptr::null_mut();
+                    if nn_col < 0 && !(*sr.ext).elem_where.is_null() {
+                        eev = sift_pg_map_elem_eval_open((*sr.ext).elem_where, err);
+                        return_on_error!(err, Ok(()));
+                    }
+                    let mut dims = 0u64;
+                    if !map_preagg_spec_ok_rs(spec, eev, &mut dims, err) || err_failed(err) {
+                        return Ok(());
+                    }
+                    let mut first = ptr::null();
+                    let schema = sift_pg_map_host_schema(base, sr.is_table, true, &mut first, err);
+                    if err_failed(err) || schema.is_null() {
+                        return Ok(());
+                    }
+                    let naggs = sr.naggs.max(0) as usize;
+                    let mut plan_aggs = Vec::with_capacity(naggs);
+                    for a in sift_pg_base::guard::opt_slice(sr.agg, naggs) {
+                        plan_aggs.push(PlanMapAgg {
+                            kind: a.kind,
+                            arg_src: a.arg.src,
+                            arg_slot: a.arg.slot,
+                            arg_cls: agg_class_for_oid(a.arg.typid),
+                            dist_leaf: if a.kind == SAGG_COUNT_DISTINCT {
+                                spec_col_leaf(sr, &*schema, first, &a.arg)
+                            } else {
+                                -1
+                            },
+                            fclause: a.fclause,
+                            dist_nn_slot: if a.kind == SAGG_COUNT_DISTINCT && a.fclause > 0 {
+                                sift_pg_map_dist_notnull_elem(spec, a.fclause)
+                            } else {
+                                -1
+                            },
+                        });
+                    }
+                    let actx = PlanAstCtx {
+                        spec,
+                        base,
+                        schema,
+                        first,
+                        cube_stats,
+                    };
+                    let el = &(*sr.ext).elem;
+                    let want_kind = if sift_agg_preagg_fn_map(el.r#fn) {
+                        SIFT_PCUBE_ELEMENTS
+                    } else {
+                        SIFT_PCUBE_KIND
+                    };
+                    let fonly = sift_pg_map_elem_filter_only(spec, eev);
+                    ok = map_plan_match_cubes_rs(
+                        &actx,
+                        def.plan_cube.as_ptr(),
+                        def.plan_ncubes,
+                        want_kind,
+                        el.col_leaf.as_ptr(),
+                        el.ncols,
+                        dims,
+                        fonly,
+                        nn_col,
+                        &plan_aggs,
+                        matched_cube,
+                        cov_out,
+                        err,
+                    );
                 }
-                let nn_col = map_notnull_col_rs(spec);
-                let mut eev = ptr::null_mut();
-                if nn_col < 0 && !(*sr.ext).elem_where.is_null() {
-                    eev = sift_pg_map_elem_eval_open((*sr.ext).elem_where, err);
-                    return_on_error!(err, Ok(()));
-                }
-                let mut dims = 0u64;
-                if !map_preagg_spec_ok_rs(spec, eev, &mut dims, err) || err_failed(err) {
-                    return Ok(());
-                }
-                let mut first = ptr::null();
-                let schema = sift_pg_map_host_schema(base, sr.is_table, true, &mut first, err);
-                if err_failed(err) || schema.is_null() {
-                    return Ok(());
-                }
-                let naggs = sr.naggs.max(0) as usize;
-                let mut plan_aggs = Vec::with_capacity(naggs);
-                for a in sift_pg_base::guard::opt_slice(sr.agg, naggs) {
-                    plan_aggs.push(PlanMapAgg {
-                        kind: a.kind,
-                        arg_src: a.arg.src,
-                        arg_slot: a.arg.slot,
-                        arg_cls: agg_class_for_oid(a.arg.typid),
-                        dist_leaf: if a.kind == SAGG_COUNT_DISTINCT {
-                            spec_col_leaf(sr, &*schema, first, &a.arg)
-                        } else {
-                            -1
-                        },
-                        fclause: a.fclause,
-                        dist_nn_slot: if a.kind == SAGG_COUNT_DISTINCT && a.fclause > 0 {
-                            sift_pg_map_dist_notnull_elem(spec, a.fclause)
-                        } else {
-                            -1
-                        },
-                    });
-                }
-                let actx = PlanAstCtx {
-                    spec,
-                    base,
-                    schema,
-                    first,
-                    cube_stats,
-                };
-                let el = &(*sr.ext).elem;
-                let want_kind = if sift_agg_preagg_fn_map(el.r#fn) {
-                    SIFT_PCUBE_ELEMENTS
-                } else {
-                    SIFT_PCUBE_KIND
-                };
-                let fonly = sift_pg_map_elem_filter_only(spec, eev);
-                ok = map_plan_match_cubes_rs(
-                    &actx,
-                    def.plan_cube.as_ptr(),
-                    def.plan_ncubes,
-                    want_kind,
-                    el.col_leaf.as_ptr(),
-                    el.ncols,
-                    dims,
-                    fonly,
-                    nn_col,
-                    &plan_aggs,
-                    matched_cube,
-                    cov_out,
-                    err,
-                );
-            }
-            Ok(())
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    // SAFETY: `out` and `err` are valid.
-    unsafe { finish_out(out, err, ok) }
+        finish_out(out, err, ok)
+    }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_row_elems`.
-///
-/// # Safety
-/// `m` and `err` must be valid pointers.
 pub(crate) unsafe fn map_row_elems_rs(m: *const CMapPreagg, err: *mut SiftErrBuf) -> f64 {
-    // SAFETY: `m` is valid.
     unsafe {
         let mr = &*m;
         if mr.member_rows_read > 0 {
@@ -891,11 +807,6 @@ pub(crate) unsafe fn map_row_elems_rs(m: *const CMapPreagg, err: *mut SiftErrBuf
         SIFT_PREAGG_RAW_ROW_ELEMS
     }
 }
-
-/// Pure Rust equivalent of `map_enum_bind_dispatch` (`sift_agg_map_enum_{filters,where,group}_bind`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_enum_bind_dispatch_rs(
     mode: u8,
     m: *const CMapPreagg,
@@ -905,7 +816,6 @@ pub(crate) unsafe fn map_enum_bind_dispatch_rs(
     col: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `m`, `o`, `cd`, `pb` valid.
     unsafe {
         let mr = &*m;
         let spec = &*mr.spec;

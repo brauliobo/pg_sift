@@ -1,52 +1,34 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-use sift_f2_manifest::wire::SiftColDeltaAnchor;
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaBatch, SIFT_CDPG_LEAVES, SIFT_COL_DELTA_MAX_REC_BYTES,
 };
 use crate::manifest::INVALID_BLOCK_NUMBER;
 use crate::manifest::col_delta::*;
-use crate::manifest::err_from_buf;
-use crate::manifest::internal_err;
-use crate::manifest::page_get_used;
-use crate::manifest::page_init_part;
-use crate::manifest::page_layout_ok;
-use crate::manifest::page_opaque_flags;
-use crate::manifest::page_opaque_type;
-use crate::manifest::page_seal;
-use crate::manifest::page_set_used;
-use crate::manifest::page_sum_ok;
-use crate::manifest::sift_r3_current_mcxt;
-use crate::manifest::sift_r3_pfree;
-use crate::manifest::try_alloc;
-use crate::manifest::try_realloc;
-
-///
-/// # Safety
-/// `b` must be valid writable; `rec` must point to a valid record; `err` valid or null.
+use crate::manifest::{
+    err_from_buf, internal_err, page_get_used, page_init_part, page_layout_ok, page_opaque_flags,
+    page_opaque_type, page_seal, page_set_used, page_sum_ok, sift_r3_current_mcxt, sift_r3_pfree,
+    try_alloc, try_realloc,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+use sift_f2_manifest::wire::SiftColDeltaAnchor;
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType};
 pub unsafe fn sift_rs_col_delta_batch_add(
     b: *mut CSiftColDeltaBatch,
     next: u64,
     rec: *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let batch = &mut *b;
         let mut h = SiftColDeltaEntryHdr::default();
-
         ptr::copy_nonoverlapping(
             rec,
             (&raw mut h).cast::<u8>(),
             size_of::<SiftColDeltaEntryHdr>(),
         );
-
         if batch.nbytes + u32::from(h.rec_bytes) > batch.cap {
             batch.cap = (batch.cap * 2).max(SIFT_COL_DELTA_MAX_REC_BYTES as u32);
             batch.bytes = if batch.bytes.is_null() {
@@ -55,27 +37,21 @@ pub unsafe fn sift_rs_col_delta_batch_add(
                 try_realloc(batch.bytes.cast(), batch.cap as usize, false)?
             };
         }
-
         ptr::copy_nonoverlapping(
             rec,
             batch.bytes.add(batch.nbytes as usize),
             h.rec_bytes as usize,
         );
         batch_note_record(batch, next, rec, &h)?;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// `b` and `head` must be valid writable pointers.
 pub unsafe fn sift_rs_col_delta_batch_split(
     b: *mut CSiftColDeltaBatch,
     room: u32,
     next: u64,
     head: *mut CSiftColDeltaBatch,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (batch, head_ref) = (&mut *b, &mut *head);
         let mut prefix = batch_slice(batch, 0, room, next)?;
@@ -84,9 +60,7 @@ pub unsafe fn sift_rs_col_delta_batch_split(
             return Ok(());
         }
         let copy = try_alloc(sift_r3_current_mcxt(), prefix.nbytes as usize, false, false)?;
-
         ptr::copy_nonoverlapping(prefix.bytes, copy, prefix.nbytes as usize);
-
         prefix.bytes = copy;
         prefix.cap = prefix.nbytes;
         *head_ref = prefix;
@@ -100,26 +74,14 @@ pub unsafe fn sift_rs_col_delta_batch_split(
         Ok(())
     }
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_batch_free`.
-///
-/// # Safety
-/// `b` must be a valid writable `CSiftColDeltaBatch`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch) {
-    // SAFETY: `b` is valid.
     let batch = unsafe { &mut *b };
     if !batch.bytes.is_null() {
-        // SAFETY: `batch.bytes` was allocated via palloc.
         unsafe { sift_r3_pfree(batch.bytes) };
     }
     *batch = empty_batch();
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_page_init`.
-///
-/// # Safety
-/// `page` must point to a writable `BLCKSZ`-byte buffer.
 pub unsafe fn sift_col_delta_page_init(
     page: *mut u8,
     pgen: u64,
@@ -127,7 +89,6 @@ pub unsafe fn sift_col_delta_page_init(
     prev_blk: u32,
     chain_pages: u16,
 ) {
-    // SAFETY: caller provides a writable `BLCKSZ` page buffer.
     let buf = unsafe { &mut *page.cast::<[u8; BLCKSZ]>() };
     let hdr = sift_f2_manifest::col_delta::SiftColDeltaPageData {
         magic: SIFT_COL_DELTA_MAGIC,
@@ -151,7 +112,6 @@ pub unsafe fn sift_col_delta_page_init(
     page_set_used(buf, size_of::<CSiftColDeltaPageData>() as u32);
     page_seal(buf);
 }
-
 fn decode_cd_page_hdr(page: &[u8; BLCKSZ]) -> CSiftColDeltaPageData {
     let d =
         sift_f2_manifest::col_delta::SiftColDeltaPageData::decode(&page[SIFT_PAGE_DATA_OFFSET..])
@@ -172,7 +132,6 @@ fn decode_cd_page_hdr(page: &[u8; BLCKSZ]) -> CSiftColDeltaPageData {
         tid_bloom: d.tid_bloom,
     }
 }
-
 fn encode_cd_page_hdr(page: &mut [u8; BLCKSZ], h: &CSiftColDeltaPageData) {
     let d = sift_f2_manifest::col_delta::SiftColDeltaPageData {
         magic: h.magic,
@@ -194,13 +153,7 @@ fn encode_cd_page_hdr(page: &mut [u8; BLCKSZ], h: &CSiftColDeltaPageData) {
             [SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()],
     );
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_page_append`.
-///
-/// # Safety
-/// `page` must point to a writable `BLCKSZ`-byte page; `b` must be valid.
 pub unsafe fn sift_col_delta_page_append(page: *mut u8, b: *const CSiftColDeltaBatch) -> bool {
-    // SAFETY: caller provides valid writable `page` and readable `batch` (with `batch.bytes[0..nbytes]`).
     let (buf, batch, payload) = unsafe {
         let buf = &mut *page.cast::<[u8; BLCKSZ]>();
         let batch = &*b;
@@ -235,7 +188,6 @@ pub unsafe fn sift_col_delta_page_append(page: *mut u8, b: *const CSiftColDeltaB
     page_seal(buf);
     true
 }
-
 fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> *const c_char {
     let mut seen = empty_batch();
     let used = page_get_used(page) as usize;
@@ -244,7 +196,6 @@ fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> *const c_cha
     let mut n: c_int = 0;
     while off < end_off {
         let slice = &page[off..end_off];
-        // SAFETY: `slice` bounds one or more whole records inside `page`.
         let why = unsafe { record_check(slice.as_ptr(), slice.len() as u32, &mut seen) };
         if !why.is_null() {
             return why;
@@ -252,7 +203,6 @@ fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> *const c_cha
         let Ok(rh) = SiftColDeltaEntryHdr::decode(slice) else {
             return c"a record of a page is truncated".as_ptr();
         };
-        // SAFETY: `record_check` validated record header and length inside `slice`.
         n += unsafe { sift_col_delta_rec_rows(slice.as_ptr()) } as c_int;
         off += rh.rec_bytes as usize;
     }
@@ -276,11 +226,6 @@ fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> *const c_cha
     }
     ptr::null()
 }
-
-/// FFI entrypoint for `sift_col_delta_page_summary`.
-///
-/// # Safety
-/// `page` must be a readable `BLCKSZ` page; `seen` writable; `err` valid or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
     page: *const u8,
@@ -288,7 +233,6 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        // SAFETY: caller provides valid `page` and writable `seen`.
         let (buf, out) = unsafe { (&*page.cast::<[u8; BLCKSZ]>(), &mut *seen) };
         *out = empty_batch();
         let used = page_get_used(buf) as usize;
@@ -297,7 +241,6 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
         while off < end_off {
             let slice = &buf[off..end_off];
             let rh = SiftColDeltaEntryHdr::decode(slice)?;
-            // SAFETY: validated record fits within `slice`.
             unsafe {
                 bloom_of_record(out, &rh, slice.as_ptr())?;
                 out.nentries = out
@@ -310,14 +253,8 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_page_check`.
-///
-/// # Safety
-/// `page` must point to a readable `BLCKSZ`-byte page.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_char {
-    // SAFETY: caller provides a readable `BLCKSZ` page buffer.
     let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
     if !page_layout_ok(buf) {
         return c"a page of the chain is not laid out as a page of the index".as_ptr();
@@ -339,13 +276,7 @@ pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_
     }
     check_records(buf, &h)
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_batch_pages`.
-///
-/// # Safety
-/// `b` must be valid.
 pub(crate) unsafe fn sift_col_delta_batch_pages(b: *const CSiftColDeltaBatch) -> u32 {
-    // SAFETY: caller provides valid batch with `bytes[0..nbytes]`.
     let bytes = unsafe {
         let batch = &*b;
         if batch.nbytes == 0 {
@@ -370,9 +301,6 @@ pub(crate) unsafe fn sift_col_delta_batch_pages(b: *const CSiftColDeltaBatch) ->
     }
     pages
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_chain_append(
     w: *const c_void,
     a: *mut SiftColDeltaAnchor,
@@ -381,7 +309,6 @@ pub unsafe fn sift_rs_col_delta_chain_append(
     max_pages: u32,
     out_remaining: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (anchor, batch) = (&mut *a, &mut *b);
         let fresh = !anchor_has_chain(anchor);
@@ -390,7 +317,6 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         let mut flags = anchor.flags | anchor_flags_of(batch.page_flags);
         let bmin = batch.min_xid;
         let bmax = batch.max_xid;
-
         if u32::from(anchor.npages) > max_pages || (fresh && max_pages == 0) {
             *out_remaining = u32::from(batch.nentries);
             return Ok(());
@@ -451,7 +377,6 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             remaining -= u32::from(part.nentries);
             if !indexed && anchor.npages >= SIFT_CDDIR_FLAT_PAGES {
                 let mut new_dir = INVALID_BLOCK_NUMBER;
-
                 sift_r3_cd_writer_dir_promote_try(
                     w,
                     data_head,
@@ -463,7 +388,6 @@ pub unsafe fn sift_rs_col_delta_chain_append(
                 indexed = true;
             }
             let mut new_blk = INVALID_BLOCK_NUMBER;
-
             sift_r3_cd_writer_new_page_try(
                 w,
                 &part,
@@ -487,7 +411,6 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         }
         if !added.is_empty() {
             let mut new_dir = INVALID_BLOCK_NUMBER;
-
             sift_r3_cd_writer_dir_add_try(
                 w,
                 anchor.delta_head_blkno,
@@ -506,17 +429,11 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         Ok(())
     }
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_check_link`.
-///
-/// # Safety
-/// `page` must point to a readable `BLCKSZ`-byte page.
 pub unsafe extern "C" fn sift_col_delta_check_link(
     page: *const u8,
     depth: c_int,
     prev: u32,
 ) -> *const c_char {
-    // SAFETY: caller provides a readable `BLCKSZ` page.
     let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
     let h = decode_cd_page_hdr(buf);
     if c_int::from(h.chain_pages) != depth {
@@ -527,9 +444,6 @@ pub unsafe extern "C" fn sift_col_delta_check_link(
     }
     ptr::null()
 }
-
-/// # Safety
-/// `anchor`, `reader`, `out`, `out_why` must be valid; `prune` valid or null.
 pub unsafe fn sift_rs_col_delta_chain_read_pruned(
     anchor: *const SiftColDeltaAnchor,
     reader: *const c_void,
@@ -537,7 +451,6 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
     out: *mut CSiftColDeltaChain,
     out_why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (anc, chain) = (&*anchor, &mut *out);
         *chain = CSiftColDeltaChain {
@@ -604,14 +517,8 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
         Ok(())
     }
 }
-
-/// Direct C-ABI export replacing `sift_col_delta_chain_free`.
-///
-/// # Safety
-/// `c` must be a valid writable `CSiftColDeltaChain`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {
-    // SAFETY: `c` is valid.
     let ch = unsafe { &mut *c };
     if !ch.arena.is_null() {
         unsafe { sift_r3_pfree(ch.arena) };
@@ -631,9 +538,6 @@ pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {
         nchain: 0,
     };
 }
-
-/// # Safety
-/// `last`, `ops`, `out` must be valid; `loc` valid or null.
 pub unsafe fn sift_rs_col_delta_judge(
     loc: *const c_void,
     tid: u64,
@@ -642,7 +546,6 @@ pub unsafe fn sift_rs_col_delta_judge(
     ops: *const c_void,
     out: &mut CSiftColDeltaVerdict,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = &*last;
         let mut v = CSiftColDeltaVerdict {
@@ -659,7 +562,6 @@ pub unsafe fn sift_rs_col_delta_judge(
         let mut in_progress = false;
         let mut visible = false;
         let mut acked = false;
-
         sift_r3_cd_ops_judge_try(
             loc,
             tid,

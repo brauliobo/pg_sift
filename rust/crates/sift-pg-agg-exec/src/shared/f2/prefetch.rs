@@ -1,12 +1,7 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (f2 source store ops prefetch).
-
-use crate::shared::col_f2_gpu_plan::CSiftGpuDictView;
-use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
+use crate::shared::col_f2_gpu_plan::{CSiftGpuDictView, CSiftGpuPlan};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
-use sift_gpu::SiftVkKey;
-use sift_gpu::SiftVkTabKey;
-
+use sift_gpu::{SiftVkKey, SiftVkTabKey};
 /// C-ABI mirror of `SiftGpuOps` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

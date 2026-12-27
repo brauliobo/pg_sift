@@ -1,12 +1,3 @@
-//! `src/col/f1/amscan/ord_merge.c` and `ord_merge_buf.c` live Rust implementation.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::amscan::ord_merge_cut_group::ordm_group_next_impl;
 use crate::amscan::{
     GBUF_OFF_ADDR, GBUF_OFF_AFROM, GBUF_OFF_AN, GBUF_OFF_AT, GBUF_OFF_CM, GBUF_OFF_COMPACT,
@@ -26,17 +17,19 @@ use crate::scan::{
     SIFT_CGORD_ROWS, SiftCGOrdWantC, alloc_in_try, check_status, chunk_mcxt, palloc_try, pfree_try,
 };
 use crate::wbuf::cache_create_context_try;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 const GORD_HEAD_MIN: u32 = 32;
 const GBUF_KEEP: usize = 64;
-
 static GBUF_CX: AtomicPtr<HostMemCtx> = AtomicPtr::new(ptr::null_mut());
 static GBUF_SPARE: [AtomicPtr<c_void>; GBUF_KEEP] =
     [const { AtomicPtr::new(ptr::null_mut()) }; GBUF_KEEP];
 static NGBUF_SPARE: AtomicUsize = AtomicUsize::new(0);
 static GBUF_USED: AtomicU64 = AtomicU64::new(0);
 static GBUF_REGISTERED: AtomicBool = AtomicBool::new(false);
-
 pub fn sift_rs_gbuf_oldest() -> u64 {
     if NGBUF_SPARE.load(Ordering::Relaxed) > 0 {
         GBUF_USED.load(Ordering::Relaxed)
@@ -44,7 +37,6 @@ pub fn sift_rs_gbuf_oldest() -> u64 {
         u64::MAX
     }
 }
-
 pub fn sift_rs_gbuf_evict_pick() -> *mut c_void {
     let n = NGBUF_SPARE.load(Ordering::Relaxed);
     if n == 0 {
@@ -53,16 +45,11 @@ pub fn sift_rs_gbuf_evict_pick() -> *mut c_void {
     NGBUF_SPARE.store(n - 1, Ordering::Relaxed);
     GBUF_SPARE[n - 1].swap(ptr::null_mut(), Ordering::Relaxed)
 }
-
-/// # Safety
-/// Called by `ordm_buf_put` or `gord_release` from C or Rust.
 pub unsafe fn ordm_buf_put(b: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = NGBUF_SPARE.load(Ordering::Relaxed);
         if n >= GBUF_KEEP {
             crate::common::pg_free(b);
-
             return;
         }
         if !GBUF_REGISTERED.swap(true, Ordering::Relaxed) {
@@ -70,13 +57,10 @@ pub unsafe fn ordm_buf_put(b: *mut c_void) {
         }
         GBUF_SPARE[n].store(b, Ordering::Relaxed);
         NGBUF_SPARE.store(n + 1, Ordering::Relaxed);
-
         GBUF_USED.store(crate::host::sift_cache_tick(), Ordering::Relaxed);
     }
 }
-
 pub(crate) unsafe fn ordm_buf_get_impl(err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: Single-threaded PG backend.
     unsafe {
         let n = NGBUF_SPARE.load(Ordering::Relaxed);
         let b = if n > 0 {
@@ -110,12 +94,8 @@ pub(crate) unsafe fn ordm_buf_get_impl(err: *mut SiftErrBuf) -> Result<*mut c_vo
         Ok(b)
     }
 }
-
-/// # Safety
-/// Called by the `MemoryContextCallback` registered on `SiftOrdMerge.cxt`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ordm_release(arg: *mut c_void) {
-    // SAFETY: `arg` is a valid `SiftOrdMergeC`.
     unsafe {
         let g = arg as *mut SiftOrdMergeC;
         for i in 0..(*g).ncur as usize {
@@ -126,16 +106,12 @@ pub unsafe extern "C" fn sift_rs_ordm_release(arg: *mut c_void) {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn gbuf_write<T: Copy>(b: *mut c_void, off: usize, v: T) {
-    // SAFETY: `b` is a valid `SiftCGOrdBuf`.
     unsafe { ptr::write((b as *mut u8).add(off) as *mut T, v) }
 }
-
 #[inline]
 pub(crate) unsafe fn cur_addr_ok(b: *const c_void, p: u32) -> bool {
-    // SAFETY: `b` is valid.
     unsafe {
         let at: u32 = gbuf_read(b, GBUF_OFF_AT);
         let afrom: u32 = gbuf_read(b, GBUF_OFF_AFROM);
@@ -143,14 +119,12 @@ pub(crate) unsafe fn cur_addr_ok(b: *const c_void, p: u32) -> bool {
         p.wrapping_sub(at).wrapping_sub(afrom) < an
     }
 }
-
 pub(crate) unsafe fn ordm_cur_fill_impl(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     p: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` and `c` are valid.
     unsafe {
         let b = (*c).buf;
         let at: u32 = gbuf_read(b, GBUF_OFF_AT);
@@ -174,7 +148,6 @@ pub(crate) unsafe fn ordm_cur_fill_impl(
         ))
     }
 }
-
 pub(crate) unsafe fn cur_at_impl(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
@@ -183,7 +156,6 @@ pub(crate) unsafe fn cur_at_impl(
     addr: &mut u64,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` and `c` are valid.
     unsafe {
         let b = (*c).buf;
         let at: u32 = gbuf_read(b, GBUF_OFF_AT);
@@ -204,19 +176,16 @@ pub(crate) unsafe fn cur_at_impl(
         Ok(())
     }
 }
-
 unsafe fn cur_group(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `g` and `c` are valid.
     unsafe {
         if (*c).ge <= (*c).vs {
             return Ok(false);
         }
-        let mut k = 0i64;
-        let mut a = 0u64;
+        let (mut k, mut a) = (0i64, 0u64);
         cur_at_impl(g, c, (*c).ge - 1, &mut k, &mut a, err)?;
         if (*c).lazy && k < (*g).far {
             (*c).vs = (*c).ge;
@@ -236,10 +205,8 @@ unsafe fn cur_group(
         Ok(true)
     }
 }
-
 #[inline]
 unsafe fn cur_cut(g: &SiftOrdMergeC, c: *const OrdMergeCurC, nulls: bool) -> bool {
-    // SAFETY: `g` and `c` are valid.
     unsafe {
         if !(*c).ends {
             return false;
@@ -254,13 +221,11 @@ unsafe fn cur_cut(g: &SiftOrdMergeC, c: *const OrdMergeCurC, nulls: bool) -> boo
         }
     }
 }
-
 unsafe fn cur_enter(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` and `c` are valid.
     unsafe {
         let nulls = ((*c).region == 0) == (*g).nulls_first;
         if nulls {
@@ -277,7 +242,6 @@ unsafe fn cur_enter(
         Ok(())
     }
 }
-
 pub(super) unsafe fn copy_gorder_str(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
@@ -285,10 +249,8 @@ pub(super) unsafe fn copy_gorder_str(
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: `g`, `c`, and `dst` are valid.
     unsafe {
-        let mut len = 0u32;
-        let mut s = ptr::null();
+        let (mut len, mut s) = (0u32, ptr::null());
         check_status(sift_rs_col_gorder_str(
             (*g).src,
             (*c).src,
@@ -304,14 +266,12 @@ pub(super) unsafe fn copy_gorder_str(
         Ok(len)
     }
 }
-
 unsafe fn cur_str(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     k: i64,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` and `c` are valid.
     unsafe {
         if (*c).skey == k {
             return Ok(());
@@ -321,13 +281,11 @@ unsafe fn cur_str(
         Ok(())
     }
 }
-
 unsafe fn cur_next(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` and `c` are valid.
     unsafe {
         if (*c).gm {
             return ordm_group_next_impl(g, c, err);
@@ -341,8 +299,7 @@ unsafe fn cur_next(
             if (*c).pos < (*c).end {
                 let p = (*c).pos;
                 (*c).pos += 1;
-                let mut k = 0i64;
-                let mut a = 0u64;
+                let (mut k, mut a) = (0i64, 0u64);
                 cur_at_impl(g, c, p, &mut k, &mut a, err)?;
                 if (*c).lazy && !nulls && !(*g).desc && k > (*g).far {
                     (*c).pos -= 1;
@@ -383,13 +340,11 @@ unsafe fn cur_next(
         }
     }
 }
-
 unsafe fn cur_start(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` and `c` are valid.
     unsafe {
         (*c).region = 0;
         (*c).have = false;
@@ -406,14 +361,12 @@ unsafe fn cur_start(
         cur_next(g, c, err)
     }
 }
-
 unsafe fn cur_window(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     b: *const SiftOrdBoundC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` and `c` are valid; `b` valid if `(*g).bounded`.
     unsafe {
         let has_lo = (*g).bounded && (*b).has_lo;
         let has_hi = (*g).bounded && (*b).has_hi;
@@ -459,13 +412,11 @@ unsafe fn cur_window(
         Ok(())
     }
 }
-
 unsafe fn gord_in_window(
     g: *mut SiftOrdMergeC,
     j: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` is valid.
     unsafe {
         let idx = if (*g).desc { (*g).nin - 1 - j } else { j } as usize;
         let v = *(*g).in_arr.add(idx);
@@ -482,9 +433,7 @@ unsafe fn gord_in_window(
         Ok(())
     }
 }
-
 unsafe fn gord_in_advance(g: *mut SiftOrdMergeC, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    // SAFETY: `g` is valid.
     unsafe {
         if (*g).in_arr.is_null() || (*g).iin + 1 >= (*g).nin {
             return Ok(false);
@@ -498,7 +447,6 @@ unsafe fn gord_in_advance(g: *mut SiftOrdMergeC, err: *mut SiftErrBuf) -> Result
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ordm_open_from_impl(
     prev: *mut SiftOrdMergeC,
@@ -512,7 +460,6 @@ pub(crate) unsafe fn ordm_open_from_impl(
     cxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftOrdMergeC, SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         let want = SiftCGOrdWantC {
             rows: rows as u32,
@@ -525,8 +472,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
             bygroup: b.is_null(),
             pad_25: [0; 7],
         };
-        let mut grouped = -1;
-        let mut n = -1;
+        let (mut grouped, mut n) = (-1, -1);
         check_status(sift_rs_col_gorder_open(
             src,
             leaf,
@@ -702,12 +648,9 @@ pub(crate) unsafe fn ordm_open_from_impl(
         Ok(g)
     }
 }
-
 mod step;
 pub use step::*;
-
 #[inline]
 pub(crate) unsafe fn gbuf_read<T: Copy>(b: *const c_void, off: usize) -> T {
-    // SAFETY: `b` is a valid `SiftCGOrdBuf`.
     unsafe { ptr::read((b as *const u8).add(off) as *const T) }
 }

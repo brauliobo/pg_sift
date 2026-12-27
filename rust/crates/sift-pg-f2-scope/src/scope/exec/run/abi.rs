@@ -1,31 +1,21 @@
-//! Verified `#[repr(C)]` ABI mirrors and direct `CScopeSpec` readers for
-//! F2 scope & two_scope execution.
-
 #![allow(missing_debug_implementations)]
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-pub use sift_pg_agg_abi::f2_scope_exec_run::CSiftMemTracker;
-
-use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MIN};
-use sift_f2_agg::scope::exec_ext::ScopeSpanC;
-use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
-
-use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
-
 use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMetaC, SiftScopeMonthTableC};
+use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 use crate::f2::scope::common::{Datum, Oid, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::lookup_prep::{LookupGroupSpec, LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS};
 use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
-use crate::shared::CScopeKeyGroup;
-use crate::shared::CScopeSpec;
-use crate::shared::SCOPE_LAYOUT_MEAS;
-use crate::shared::SiftMeasMaskC;
-use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeShapeC;
-
+use crate::shared::{
+    CScopeKeyGroup, CScopeSpec, SCOPE_LAYOUT_MEAS, SiftMeasMaskC, SiftScopeCubeAccC,
+    SiftScopeShapeC,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MIN};
+use sift_f2_agg::scope::exec_ext::ScopeSpanC;
+use sift_f2_agg::two_scope::ScopeMonthWindowC;
+use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
+pub use sift_pg_agg_abi::f2_scope_exec_run::CSiftMemTracker;
 pub const SCOPE_FCLAUSE_DIST_DIM: i32 = 1024;
 pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
 pub const SCOPE_FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
@@ -41,18 +31,14 @@ pub use crate::f2::consts::{
     SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_NULL_FILTERED,
 };
 pub use crate::f2::scope::common::{SIFT_GONE_ABORT, SIFT_L2_HAS_TOPK, SIFT_SCOPE_MEMBERS_BATCH};
-pub use sift_scope_plan::spec::SCOPE_COL_KEY;
-pub use sift_scope_plan::spec::SCOPE_COL_KEYS;
-pub use sift_scope_plan::spec::SCOPE_COL_MONTH;
+pub use sift_scope_plan::spec::{SCOPE_COL_KEY, SCOPE_COL_KEYS, SCOPE_COL_MONTH};
 pub const SCOPE_COL_HEAP: i32 = -4;
 pub const SIFT_SCOPE_DIM_JOIN_MAX_KEYS: usize = 4096;
 pub const SIFT_SCOPE_KEY_REL_MAX_KEYS: usize = 65536;
 pub const SIFT_SCOPE_DIM_EXT_MAX_KEYS: usize = 4096;
-pub use crate::f2::scope::common::DIST_FALLBACK_MAX_MEMBERS;
-
 pub use crate::f2::consts::SIFT_SCOPE_TOPK_RINGS_CAP;
+pub use crate::f2::scope::common::DIST_FALLBACK_MAX_MEMBERS;
 pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
-
 /// C-ABI mirror of `SiftScopeJoinKeys` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -60,7 +46,6 @@ pub struct CSiftScopeJoinKeys {
     pub nkeys: c_int,
     pub keys: *mut i64,
 }
-
 /// C-ABI mirror of `SiftScopeFilterExec` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -69,7 +54,6 @@ pub struct CSiftScopeFilterExec {
     pub str_missing: bool,
     pub set: SiftScopeDimSetC,
 }
-
 /// C-ABI mirror of `SiftScopeDimExec` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -77,7 +61,6 @@ pub struct CSiftScopeDimExec {
     pub joins: *mut CSiftScopeJoinKeys,
     pub filters: *mut CSiftScopeFilterExec,
 }
-
 /// C-ABI mirror of `SiftScopeJoinExt` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -94,7 +77,6 @@ pub struct CSiftScopeJoinExt {
     pub filter_nkeys: *mut c_int,
     pub filter_nulls: *mut bool,
 }
-
 /// C-ABI mirror of `SiftScopeDimGroupExec` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -107,7 +89,6 @@ pub struct CSiftScopeDimGroupExec {
     pub null_val: Datum,
     pub null_isnull: bool,
 }
-
 /// C-ABI mirror of `SiftScopeDerivedInput` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -117,7 +98,6 @@ pub struct CSiftScopeDerivedInput {
     pub in_typmod: i32,
     pub in_collid: Oid,
 }
-
 /// C-ABI mirror of `SiftScopeDerivedDim` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -128,7 +108,6 @@ pub struct CSiftScopeDerivedDim {
     pub ninputs: c_int,
     pub inputs: *mut CSiftScopeDerivedInput,
 }
-
 /// C-ABI mirror of `SiftScopeDimExt` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -144,13 +123,8 @@ pub struct CSiftScopeDimExt {
     pub w_cur: *const ScopeMonthWindowC,
     pub lookup: *mut c_void,
 }
-
-pub use sift_pg_agg_plan::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
-
 pub use sift_pg_agg_exec::unnest::leaf::CPgInterval;
-
-/// Tail of the PG scope custom-scan state starting at the `spec` pointer.
-/// Offset from the enclosing `CustomScanState` is resolved dynamically in C via `f2s_pg_state_tail`.
+pub use sift_pg_agg_plan::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 #[repr(C)]
 pub struct CScopeStateTail {
     pub spec: *mut CScopeSpec,
@@ -214,8 +188,6 @@ pub struct CScopeStateTail {
     pub query_cx: *mut c_void,
     pub derived: *mut CSiftScopeDerivedDim,
 }
-
-/// Snapshot returned by `f2s_pg_scope_view`.
 #[derive(Copy, Clone)]
 pub struct ScopeView {
     pub meta: *const SiftScopeMetaC,
@@ -239,7 +211,6 @@ pub struct ScopeView {
     pub member_leaf: i32,
     pub flags: u32,
 }
-
 impl ScopeView {
     #[inline]
     pub const fn has_added_cube(&self) -> bool {
@@ -262,7 +233,6 @@ impl ScopeView {
         (self.flags & 16) != 0
     }
 }
-
 /// C-ABI mirror of `SiftScopeListCubeGroup` (`src/col/f2/del/pend.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -277,7 +247,6 @@ pub struct CSiftScopeListCubeGroup {
     pub val_is_float: [u8; SIFT_SLC_MAX_VAL],
     pub pad2: [u8; 2],
 }
-
 /// C-ABI mirror of `SiftScopeListCubeHdr` (`src/col/f2/del/pend.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -295,7 +264,6 @@ pub struct CSiftScopeListCubeHdr {
     pub key_dir_off: u64,
     pub payload_off: u64,
 }
-
 /// C-ABI mirror of `SiftScopeListCubeKeyEntry` (`src/col/f2/del/pend.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -307,11 +275,7 @@ pub struct CSiftScopeListCubeKeyEntry {
     pub ncells: u32,
     pub flags: u32,
 }
-
-pub use sift_pg_f2_storage::host::CSiftScopeStorage;
-
-pub use sift_pg_f2_storage::host::CScopeMemberArrays;
-
+pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
 /// C-ABI mirror of `SiftF2ScopeCfg` (`src/col/f2/tier/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -349,10 +313,6 @@ pub struct CSiftF2ScopeCfg {
     pub report_progress: bool,
     pub run: *const c_void,
 }
-
-///
-/// # Safety
-/// `sp` must be null or a valid `CScopeSpec`; `sc` must be null or a valid `SiftF2Scope`.
 pub unsafe fn read_spec_info(
     sp_p: *const c_void,
     sc_p: *const sift_abi::HostScope,
@@ -362,7 +322,6 @@ pub unsafe fn read_spec_info(
     if sp_p.is_null() {
         return;
     }
-    // SAFETY: `sp_p` is a valid `CScopeSpec`.
     let sp = unsafe { &*sp_p.cast::<CScopeSpec>() };
     out.ncols = sp.ncols;
     out.naggs = sp.naggs;
@@ -406,15 +365,12 @@ pub unsafe fn read_spec_info(
     out.map_slots[..SCOPE_LAYOUT_MEAS].copy_from_slice(&sp.map_slots);
     if !sc_p.is_null() {
         let sv = unsafe { crate::scope::exec::run::pg::scope_view(sc_p) };
-        // SAFETY: `sv.meta` is a valid `SiftScopeMetaC`.
         let m = unsafe { &*sv.meta };
         for d in 0..SIFT_SCOPE_DIMS_CAP {
             out.dim_kinds[d] = u32::from(m.dim_desc[d].kind);
         }
     }
 }
-
-/// Checks whether any lookup join in `sp` has a `SCOPE_LKEY_MEMBER` key.
 pub fn spec_has_member_lookup(sp: &CScopeSpec) -> bool {
     if sp.nlookups <= 0 || sp.lookups.is_null() {
         return false;
@@ -428,30 +384,22 @@ pub fn spec_has_member_lookup(sp: &CScopeSpec) -> bool {
     }
     false
 }
-
-///
-/// # Safety
-/// `sp_p` must be a valid `CScopeSpec` with `0 <= j < sp.naggs`.
 #[inline]
 pub unsafe fn read_agg_desc(sp_p: *const CScopeSpec, j: i32, out: &mut ScopeAggDesc) {
-    // SAFETY: `sp_p` and `j` are valid.
-    let sp = unsafe { &*sp_p };
-    // SAFETY: `j < sp.naggs`.
-    let a = unsafe { &*sp.agg.add(j as usize) };
-    *out = ScopeAggDesc {
-        kind: a.kind,
-        fclause: a.fclause,
-        attno: a.arg.attno,
-        restype: a.restype,
-        arg_typid: a.arg.typid,
-        arg_scale: a.arg.scale,
-        is_map: sp.map_each && j < 32 && ((sp.map_agg_mask >> (j as u32)) & 1) != 0,
-    };
+    unsafe {
+        let sp = &*sp_p;
+        let a = &*sp.agg.add(j as usize);
+        *out = ScopeAggDesc {
+            kind: a.kind,
+            fclause: a.fclause,
+            attno: a.arg.attno,
+            restype: a.restype,
+            arg_typid: a.arg.typid,
+            arg_scale: a.arg.scale,
+            is_map: sp.map_each && j < 32 && ((sp.map_agg_mask >> (j as u32)) & 1) != 0,
+        };
+    }
 }
-
-///
-/// # Safety
-/// `sp_p`, `sc_p`, `dx_p` must be valid pointers with `0 <= f < sp.ndim_filters`.
 pub unsafe fn read_dim_filter_desc(
     sp_p: *const CScopeSpec,
     sc_p: *const sift_abi::HostScope,
@@ -459,7 +407,6 @@ pub unsafe fn read_dim_filter_desc(
     f: i32,
     out: &mut ScopeDimFilterDesc,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         const SDFLT_JOIN_KEYS: u8 = 4;
         let (sp, dx) = (&*sp_p, &*dx_p);
@@ -489,71 +436,55 @@ pub unsafe fn read_dim_filter_desc(
         };
     }
 }
-
-///
-/// # Safety
-/// `sp_p` must be valid with `0 <= k < sp.nlookups`.
 pub unsafe fn read_lookup_join_spec(sp_p: *const CScopeSpec, k: i32, out: &mut LookupJoinSpec) {
-    // SAFETY: `sp_p` and `k` are valid.
-    let sp = unsafe { &*sp_p };
-    let lk = unsafe { &*sp.lookups.add(k as usize) };
-    *out = LookupJoinSpec {
-        nkeys: lk.nkeys,
-        nout: lk.nout,
-        left: lk.left,
-        ..LookupJoinSpec::default()
-    };
-    for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
-        out.key_kind[j] = lk.keys[j].kind;
-        out.key_dim[j] = lk.keys[j].dim;
-        out.key_coll[j] = lk.keys[j].coll;
-    }
-}
-
-///
-/// # Safety
-/// `sp_p` must be valid with `0 <= s < sp.nlookup_groups`.
-pub unsafe fn read_lookup_group_spec(sp_p: *const CScopeSpec, s: i32, out: &mut LookupGroupSpec) {
-    // SAFETY: `sp_p` and `s` are valid.
-    let sp = unsafe { &*sp_p };
-    let lg = unsafe { &*sp.lookup_groups.add(s as usize) };
-    *out = LookupGroupSpec {
-        lookup: lg.lookup,
-        attr: lg.attr,
-        is_key: lg.is_key,
-        has_map_key: lg.has_map_key,
-        typid: lg.r#type,
-        coll: lg.coll,
-    };
-}
-
-/// Direct Rust reader replacing `sift_f2_scope_has_agg_kind`.
-///
-/// # Safety
-/// `sp_p` must be a valid `CScopeSpec`.
-pub unsafe fn spec_has_agg_kind(sp_p: *const CScopeSpec, distinct: bool) -> bool {
-    // SAFETY: `sp_p` is valid.
-    let sp = unsafe { &*sp_p };
-    for a in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
-        let hit = if distinct {
-            a.kind == SAGG_COUNT_DISTINCT && a.fclause != SCOPE_FCLAUSE_DIST_DIM
-        } else {
-            a.kind == SAGG_MIN || a.kind == SAGG_MAX
+    unsafe {
+        let sp = &*sp_p;
+        let lk = &*sp.lookups.add(k as usize);
+        *out = LookupJoinSpec {
+            nkeys: lk.nkeys,
+            nout: lk.nout,
+            left: lk.left,
+            ..LookupJoinSpec::default()
         };
-        if hit {
-            return true;
+        for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
+            out.key_kind[j] = lk.keys[j].kind;
+            out.key_dim[j] = lk.keys[j].dim;
+            out.key_coll[j] = lk.keys[j].coll;
         }
     }
-    false
 }
-
-/// Direct Rust reader replacing `sift_f2_scope_is_scalar`.
-///
-/// # Safety
-/// `sp_p` must be a valid `CScopeSpec`.
+pub unsafe fn read_lookup_group_spec(sp_p: *const CScopeSpec, s: i32, out: &mut LookupGroupSpec) {
+    unsafe {
+        let sp = &*sp_p;
+        let lg = &*sp.lookup_groups.add(s as usize);
+        *out = LookupGroupSpec {
+            lookup: lg.lookup,
+            attr: lg.attr,
+            is_key: lg.is_key,
+            has_map_key: lg.has_map_key,
+            typid: lg.r#type,
+            coll: lg.coll,
+        };
+    }
+}
+pub unsafe fn spec_has_agg_kind(sp_p: *const CScopeSpec, distinct: bool) -> bool {
+    unsafe {
+        let sp = &*sp_p;
+        for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
+            let hit = if distinct {
+                a.kind == SAGG_COUNT_DISTINCT && a.fclause != SCOPE_FCLAUSE_DIST_DIM
+            } else {
+                a.kind == SAGG_MIN || a.kind == SAGG_MAX
+            };
+            if hit {
+                return true;
+            }
+        }
+        false
+    }
+}
 #[inline]
 pub unsafe fn spec_is_scalar(sp_p: *const CScopeSpec) -> bool {
-    // SAFETY: `sp_p` is valid.
     let sp = unsafe { &*sp_p };
     !sp.topk
         && !sp.by_key
@@ -566,32 +497,15 @@ pub unsafe fn spec_is_scalar(sp_p: *const CScopeSpec) -> bool {
         && sp.nlookup_key_groups == 0
         && sp.nbin_bands == 0
 }
-
-/// Direct Rust reader replacing `sift_f2_scope_flat_need`.
-///
-/// # Safety
-/// `q_p` must be a valid `CSiftScopeQueryNeeds`.
 #[inline]
 pub unsafe fn flat_need(q_p: *const c_void) -> bool {
-    // SAFETY: `q_p` is a valid `CSiftScopeQueryNeeds`.
     let q = unsafe { &*q_p.cast::<crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds>() };
     q.has_need && q.need.dim_mask == 0 && !q.distinct
 }
-
-/// Reads `sp.key_rel_groups[c]`.
-///
-/// # Safety
-/// `sp` and `c` must be valid.
 #[inline]
 pub unsafe fn key_rel_group_at(sp: &CScopeSpec, c: usize) -> CScopeKeyGroup {
-    // SAFETY: caller guarantees `c < sp.nkey_rel_key_groups`.
     unsafe { *sp.key_rel_groups.cast::<CScopeKeyGroup>().add(c) }
 }
-
-/// Computes `ScopeInputLayout` identically to `sift_agg_scope_input_layout` (`src/agg/scope/path.c`).
-///
-/// # Safety
-/// `sp` must be a valid `CScopeSpec`.
 pub unsafe fn scope_input_layout(
     sp: &CScopeSpec,
     n_ps: i32,
@@ -652,7 +566,6 @@ pub unsafe fn scope_input_layout(
         nperiods: sp.nperiods,
     };
     sift_vec::scope_plan::spec_codec::compute_input_layout(layout_params).unwrap_or_else(|_| {
-        // Fallback unreachable when planner built valid layout.
         sift_vec::scope_plan::spec_codec::ScopeInputLayout {
             ps_dim_joins: (1, sp.ndim_joins),
             ps_key_rel: -1,
@@ -673,8 +586,6 @@ pub unsafe fn scope_input_layout(
         }
     })
 }
-
-/// Helper converting `ScopeSpanC` (`sift_f2_agg`) to `CSiftScopeSpan` (`f2b_scope_ffi`).
 #[inline]
 pub const fn to_f2b_span(s: ScopeSpanC) -> crate::f2::scope::store::caches::CSiftScopeSpan {
     crate::f2::scope::store::caches::CSiftScopeSpan {

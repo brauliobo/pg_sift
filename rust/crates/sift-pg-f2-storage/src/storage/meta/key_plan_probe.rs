@@ -1,13 +1,3 @@
-//! C-ABI FFI exports for `SiftKeyPlan` probing, span bisecting, and row-bound
-//! tightening (`src/col/f2/key/plan.h`), part 2 of 2 (with `key_plan.rs`).
-
-use core::cmp::Ordering;
-use core::{ptr, slice};
-
-use sift_f2_wire::key_marks::enc::{
-    SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeySpec,
-};
-
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val};
 use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
 use crate::f2::storage::meta::key_plan::{
@@ -15,46 +5,44 @@ use crate::f2::storage::meta::key_plan::{
     SIFT_KEY_PRED_LE, SIFT_KEY_PRED_LT, SiftKeyPlanC, SiftMarkRangeC, bound_enc, bound_image,
     bound_succ, plan_range, plan_ranges_mut,
 };
-
+use core::cmp::Ordering;
+use core::{ptr, slice};
+use sift_f2_wire::key_marks::enc::{
+    SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeySpec,
+};
 unsafe fn km_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
     let kb = usize::from(km.key_bytes);
     let stride = kb * if km.has_hi { 2 } else { 1 };
-    // SAFETY: `g < km.ngranules` and `km.base` holds `km.ngranules * stride` bytes.
     unsafe { slice::from_raw_parts(km.base.add((g as usize) * stride), kb) }
 }
-
 unsafe fn km_hi(km: &SiftKeyMarksC, g: u32) -> Option<&[u8]> {
     if !km.has_hi {
         return None;
     }
     let kb = usize::from(km.key_bytes);
-    // SAFETY: `g < km.ngranules` and `hi` follows `lo`.
     Some(unsafe { slice::from_raw_parts(km.base.add((g as usize) * kb * 2 + kb), kb) })
 }
-
 fn below_range(km: &SiftKeyMarksC, g: u32, r: &SiftMarkRangeC) -> bool {
-    if !r.has_lo {
-        return false;
+    unsafe {
+        if !r.has_lo {
+            return false;
+        }
+        let kb = usize::from(km.key_bytes);
+        let top = if let Some(hi) = km_hi(km, g) {
+            hi
+        } else if g + 1 >= km.ngranules {
+            return false;
+        } else {
+            km_lo(km, g + 1)
+        };
+        top < &r.lo[..kb]
     }
-    let kb = usize::from(km.key_bytes);
-    // SAFETY: `g < km.ngranules`.
-    let top = if let Some(hi) = unsafe { km_hi(km, g) } {
-        hi
-    } else if g + 1 >= km.ngranules {
-        return false;
-    } else {
-        // SAFETY: `g + 1 < km.ngranules`.
-        unsafe { km_lo(km, g + 1) }
-    };
-    top < &r.lo[..kb]
 }
-
 fn above_range(km: &SiftKeyMarksC, g: u32, r: &SiftMarkRangeC) -> bool {
     if !r.has_hi {
         return false;
     }
     let kb = usize::from(km.key_bytes);
-    // SAFETY: `g < km.ngranules`.
     let lo = unsafe { km_lo(km, g) };
     match lo.cmp(&r.hi[..kb]) {
         Ordering::Greater => true,
@@ -62,10 +50,8 @@ fn above_range(km: &SiftKeyMarksC, g: u32, r: &SiftMarkRangeC) -> bool {
         Ordering::Less => false,
     }
 }
-
 fn first_not_below(km: &SiftKeyMarksC, r: &SiftMarkRangeC) -> u32 {
-    let mut lo = 0u32;
-    let mut hi = km.ngranules;
+    let (mut lo, mut hi) = (0u32, km.ngranules);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         if below_range(km, mid, r) {
@@ -76,10 +62,8 @@ fn first_not_below(km: &SiftKeyMarksC, r: &SiftMarkRangeC) -> u32 {
     }
     lo
 }
-
 fn first_above(km: &SiftKeyMarksC, r: &SiftMarkRangeC) -> u32 {
-    let mut lo = 0u32;
-    let mut hi = km.ngranules;
+    let (mut lo, mut hi) = (0u32, km.ngranules);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         if above_range(km, mid, r) {
@@ -90,15 +74,11 @@ fn first_above(km: &SiftKeyMarksC, r: &SiftMarkRangeC) -> u32 {
     }
     lo
 }
-
-/// # Safety
-/// `km`, `plan`, and `spans` must be valid; `spans` must hold `sift_key_span_capacity` pairs.
 pub unsafe fn sift_key_marks_spans(
     km: *const SiftKeyMarksC,
     plan: *const SiftKeyPlanC,
     spans: *mut [u32; 2],
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if km.is_null() || plan.is_null() || spans.is_null() {
             return 0;
@@ -119,7 +99,6 @@ pub unsafe fn sift_key_marks_spans(
             if g0 >= g1 {
                 continue;
             }
-
             if n > 0 && g0 <= (*spans.add(n - 1))[1] {
                 let prev = &mut *spans.add(n - 1);
                 prev[1] = prev[1].max(g1);
@@ -131,12 +110,9 @@ pub unsafe fn sift_key_marks_spans(
         n as i32
     }
 }
-
 fn lead_range(plan: &SiftKeyPlanC, at: u64, key_bytes: u8) -> SiftMarkRangeC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let lead = &*plan.lead;
-        let n_u64 = plan.n as u64;
+        let (lead, n_u64) = (&*plan.lead, plan.n as u64);
         let tail = plan_range(plan, (at % n_u64) as usize);
         let val = *lead.vals.add((at / n_u64) as usize);
         let v = SiftKeyValC {
@@ -163,8 +139,7 @@ fn lead_range(plan: &SiftKeyPlanC, at: u64, key_bytes: u8) -> SiftMarkRangeC {
             u32::from(key_bytes),
             &mut p.trunc,
         );
-        let plen = p.len as usize;
-        let kb = usize::from(key_bytes);
+        let (plen, kb) = (p.len as usize, usize::from(key_bytes));
         r.lo[..plen].copy_from_slice(&p.b[..plen]);
         r.lo[plen..kb].copy_from_slice(&tail.lo[..kb - plen]);
         if !p.trunc && tail.has_hi {
@@ -180,16 +155,12 @@ fn lead_range(plan: &SiftKeyPlanC, at: u64, key_bytes: u8) -> SiftMarkRangeC {
         r
     }
 }
-
-/// # Safety
-/// `km`, `plan`, and `spans` must be valid; `plan.lead` must be non-null.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_key_marks_list_spans(
     km: *const SiftKeyMarksC,
     plan: *const SiftKeyPlanC,
     spans: *mut [u32; 2],
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if km.is_null() || plan.is_null() || spans.is_null() {
             return 0;
@@ -201,12 +172,10 @@ pub(crate) unsafe fn sift_key_marks_list_spans(
         let lead = &*pl.lead;
         let end_g = first_above(k, &lead.row);
         let total = u64::from(lead.nvals) * (pl.n as u64);
-        let mut at = 0u64;
-        let mut n = 0usize;
+        let (mut at, mut n) = (0u64, 0usize);
         let start_g = first_not_below(k, &lead.row);
         for g in start_g..end_g {
-            let mut lo = at;
-            let mut hi = total;
+            let (mut lo, mut hi) = (at, total);
             while lo < hi {
                 let m = lo + (hi - lo) / 2;
                 let r = lead_range(pl, m, k.key_bytes);
@@ -224,7 +193,6 @@ pub(crate) unsafe fn sift_key_marks_list_spans(
             if below_range(k, g, &r) {
                 continue;
             }
-
             if n == 0 || (*spans.add(n - 1))[1] != g {
                 *spans.add(n) = [g, g + 1];
                 n += 1;
@@ -235,16 +203,12 @@ pub(crate) unsafe fn sift_key_marks_list_spans(
         n as i32
     }
 }
-
-/// # Safety
-/// `plan` must point to a valid `SiftKeyPlanC`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_key_span_capacity(plan: *const SiftKeyPlanC, ngranules: u32) -> u32 {
     let cap = ngranules / 2 + ngranules % 2;
     if plan.is_null() {
         return cap;
     }
-    // SAFETY: caller guarantees valid `plan`.
     let pl = unsafe { &*plan };
     if !pl.lead.is_null() {
         cap
@@ -252,7 +216,6 @@ pub(crate) unsafe fn sift_key_span_capacity(plan: *const SiftKeyPlanC, ngranules
         cap.min(pl.n.max(1) as u32)
     }
 }
-
 fn range_ends_before(r: &SiftMarkRangeC, lo: &[u8]) -> bool {
     if !r.has_hi {
         return false;
@@ -263,16 +226,12 @@ fn range_ends_before(r: &SiftMarkRangeC, lo: &[u8]) -> bool {
         Ordering::Greater => false,
     }
 }
-
-/// # Safety
-/// `plan` must be valid; `lo` and `hi` must be readable for `key_bytes` bytes.
 pub unsafe fn sift_key_plan_overlaps(
     plan: *const SiftKeyPlanC,
     lo: *const u8,
     hi: *const u8,
     key_bytes: u8,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if plan.is_null() {
             return true;
@@ -288,8 +247,7 @@ pub unsafe fn sift_key_plan_overlaps(
         } else {
             pl.n.max(0) as u64
         };
-        let mut a = 0u64;
-        let mut b = count;
+        let (mut a, mut b) = (0u64, count);
         if !pl.lead.is_null() {
             while a < b {
                 let m = a + (b - a) / 2;
@@ -323,7 +281,6 @@ pub unsafe fn sift_key_plan_overlaps(
         }
     }
 }
-
 fn range_tighten(s: &SiftKeySpec, r: &mut SiftMarkRangeC, lo: Option<&Bound>, hi: Option<&Bound>) {
     let mut img = [0u8; SIFT_KEY_BYTES_MAX as usize];
     if let Some(l) = lo {
@@ -344,9 +301,6 @@ fn range_tighten(s: &SiftKeySpec, r: &mut SiftMarkRangeC, lo: Option<&Bound>, hi
         }
     }
 }
-
-/// # Safety
-/// `spec` and `plan` must be valid; `vals` must hold `n` valid entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_plan_row_bound(
     spec: *const SiftKeySpec,
@@ -355,7 +309,6 @@ pub unsafe extern "C" fn sift_key_plan_row_bound(
     vals: *const SiftKeyValC,
     n: i32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if spec.is_null() || plan.is_null() || vals.is_null() {
             return;

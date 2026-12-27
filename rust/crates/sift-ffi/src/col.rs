@@ -1,5 +1,3 @@
-//! The functions `sift-pg-col` calls back into, registered by [`crate::sift_rs_init`].
-
 pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColHost {
     agg: sift_pg_col::host::agg::AggHost {
         #[cfg(feature = "host-pg")]

@@ -1,16 +1,21 @@
-//! Operations for callback-driven Format 2.1–2.5
-//! derived directory and EpochTree I/O in
-//! `src/col/f2/derived/{ledger_epochs,ledger_dir_v4_write,ledger_dir}.c`.
-
+use crate::c::CAbiHost;
 use crate::f2::preagg::pdl::derived_run::sift_derived_v3_phase_visit;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::host::host_alloc_bytes;
+use crate::preagg::derived::abi::{
+    DerivedBranchEntry, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
+};
+use crate::preagg::derived::epochs::{
+    SiftDerivedEpoch, SiftDerivedWatermark, sift_derived_epoch_digest,
+};
+use crate::preagg::derived::ledger::{from_wire_epoch, to_wire_epoch};
+use crate::preagg::derived::ops::to_wire_branch;
+use crate::preagg::{format_24_ext_write_allowed, host_err_from_buf};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_derived::host_io::dir::OldV2V3Dir;
-use sift_f2_derived::host_io::dir::count_dir_touched_pages;
-use sift_f2_derived::host_io::dir::write_v2_v3_dir_io;
+use sift_f2_derived::host_io::dir::{OldV2V3Dir, count_dir_touched_pages, write_v2_v3_dir_io};
 use sift_f2_derived::host_io::epochs::{OldEpochTree, read_epoch_chain_io, read_epoch_tree_io};
 use sift_f2_derived::host_io::v4_write::{
     OldV4Dir, V4RootMeta, write_v4_dir_io, write_v4_dir_stream_io,
@@ -22,24 +27,6 @@ use sift_f2_wire::epoch_wire::{
 };
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
-
-use crate::c::CAbiHost;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::host_alloc_bytes;
-
-use crate::preagg::derived::abi::DerivedBranchEntry;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedLinkHeader;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::epochs::SiftDerivedEpoch;
-use crate::preagg::derived::epochs::SiftDerivedWatermark;
-use crate::preagg::derived::epochs::sift_derived_epoch_digest;
-use crate::preagg::derived::ledger::from_wire_epoch;
-use crate::preagg::derived::ledger::to_wire_epoch;
-use crate::preagg::derived::ops::to_wire_branch;
-use crate::preagg::format_24_ext_write_allowed;
-use crate::preagg::host_err_from_buf;
-
 pub type SiftPageReadTryFn =
     unsafe extern "C" fn(*mut c_void, u32, *mut u8, *mut SiftErrBuf) -> SiftStatus;
 pub type SiftMetaAllocTryFn =
@@ -50,8 +37,6 @@ pub type SiftRecGetTryFn =
     unsafe extern "C" fn(*mut c_void, c_int, *mut u8, *mut SiftErrBuf) -> SiftStatus;
 pub type SiftRecNextTryFn =
     unsafe extern "C" fn(*mut c_void, *mut u8, *mut bool, *mut SiftErrBuf) -> SiftStatus;
-
-/// C-ABI bundle of `SIFT_HOST_TRY`-guarded page/alloc/write callbacks.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDerivedIoHostC {
@@ -60,26 +45,20 @@ pub struct SiftDerivedIoHostC {
     pub alloc_meta: Option<SiftMetaAllocTryFn>,
     pub write_pages: Option<SiftPagesWriteTryFn>,
 }
-
 pub(crate) fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     host_err_from_buf(st, eb)
 }
-
 pub(crate) struct CPageHost(pub(crate) SiftDerivedIoHostC);
-
 impl DerivedPageHost for CPageHost {
     fn note_read_epochs(&mut self) {
         crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_EPOCHS);
     }
-
     fn note_write_epochs(&mut self) {
         crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_WRITE_EPOCHS);
     }
-
     fn note_v3_check_branch(&mut self) {
         sift_derived_v3_phase_visit(0);
     }
-
     fn note_v3_branch_summary(&mut self) {
         sift_derived_v3_phase_visit(1);
     }
@@ -90,14 +69,12 @@ impl DerivedPageHost for CPageHost {
             });
         };
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `read_page` wraps PG buffer read in `SIFT_HOST_TRY` and writes `BLCKSZ` bytes.
         let rc = unsafe { f(self.0.ctx, blk, out.as_mut_ptr(), &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
         Ok(())
     }
-
     fn alloc_meta(&mut self) -> Result<u32, SiftError> {
         let Some(f) = self.0.alloc_meta else {
             return Err(SiftError::InvalidParam {
@@ -106,14 +83,12 @@ impl DerivedPageHost for CPageHost {
         };
         let mut blk = u32::MAX;
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `alloc_meta` wraps PG block allocation in `SIFT_HOST_TRY`.
         let rc = unsafe { f(self.0.ctx, &mut blk, &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
         Ok(blk)
     }
-
     fn write_pages(&mut self, blks: &[u32], images: &[[u8; BLCKSZ]]) -> Result<(), SiftError> {
         let Some(f) = self.0.write_pages else {
             return Err(SiftError::InvalidParam {
@@ -121,7 +96,6 @@ impl DerivedPageHost for CPageHost {
             });
         };
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `blks` and `images` have matching lengths; `write_pages` wraps PG XLOG in `SIFT_HOST_TRY`.
         let rc = unsafe {
             f(
                 self.0.ctx,
@@ -137,17 +111,14 @@ impl DerivedPageHost for CPageHost {
         Ok(())
     }
 }
-
 pub(crate) struct CRecReader {
     pub(crate) ctx: *mut c_void,
     pub(crate) get_fn: SiftRecGetTryFn,
 }
-
 impl DerivedRecReader for CRecReader {
     fn get_raw(&mut self, idx: usize) -> Result<[u8; 384], SiftError> {
         let mut buf = [0u8; 384];
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `get_fn` wraps `sift_derived_get` in `SIFT_HOST_TRY` and writes 384 bytes.
         let rc = unsafe { (self.get_fn)(self.ctx, idx as c_int, buf.as_mut_ptr(), &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
@@ -155,18 +126,15 @@ impl DerivedRecReader for CRecReader {
         Ok(buf)
     }
 }
-
 struct CRecStream {
     ctx: *mut c_void,
     next_fn: SiftRecNextTryFn,
 }
-
 impl DerivedRecStream for CRecStream {
     fn next_raw(&mut self) -> Result<Option<[u8; 384]>, SiftError> {
         let mut buf = [0u8; 384];
         let mut found = false;
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `next_fn` wraps spool/bsort read in `SIFT_HOST_TRY` and writes 384 bytes.
         let rc = unsafe { (self.next_fn)(self.ctx, buf.as_mut_ptr(), &mut found, &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
@@ -174,7 +142,6 @@ impl DerivedRecStream for CRecStream {
         Ok(found.then_some(buf))
     }
 }
-
 fn to_wire_wm(w: &SiftDerivedWatermark) -> WireWatermark {
     WireWatermark {
         version: w.part_gen,
@@ -182,85 +149,77 @@ fn to_wire_wm(w: &SiftDerivedWatermark) -> WireWatermark {
         count: w.count,
     }
 }
-
 unsafe fn extract_epochs(ptr: *const SiftDerivedEpoch, n: usize) -> Vec<WireEpoch> {
     if ptr.is_null() || n == 0 {
         return Vec::new();
     }
-    // SAFETY: caller guarantees `ptr` covers `n` epochs.
     unsafe { opt_slice(ptr, n) }
         .iter()
         .map(to_wire_epoch)
         .collect()
 }
-
 fn build_root_meta<'a>(
     led: &SiftDerivedLedger,
     epochs_wire: &'a [WireEpoch],
     ext_allowed: bool,
 ) -> V4RootMeta<'a> {
-    let mut lh = [0u8; 48];
-    // SAFETY: `SiftDerivedLinkHeader` is 48-byte `#[repr(C)]` POD.
     unsafe {
+        let mut lh = [0u8; 48];
         ptr::copy_nonoverlapping(
             ptr::from_ref::<SiftDerivedLinkHeader>(&led.header).cast::<u8>(),
             lh.as_mut_ptr(),
             48,
         );
-    }
-    let cert = [
-        WireConnStamp {
-            lineage: led.certified_lookup[0].lineage,
-            xmin: led.certified_lookup[0].xmin,
-            reserved: led.certified_lookup[0].reserved,
-        },
-        WireConnStamp {
-            lineage: led.certified_lookup[1].lineage,
-            xmin: led.certified_lookup[1].xmin,
-            reserved: led.certified_lookup[1].reserved,
-        },
-    ];
-    // SAFETY: `led.epochs` covers `led.validated.count` items when non-null.
-    let digest = unsafe { sift_derived_epoch_digest(led.epochs.cast_const(), led.validated.count) };
-    let resume = WireResume {
-        src_gen: led.resume.src_gen,
-        granule: led.resume.granule,
-        flags: led.resume.flags,
-    };
-    V4RootMeta {
-        link_header_bytes: lh,
-        link_mode: led.header.link_mode,
-        nrecords: led.n.max(0) as usize,
-        has_dv: led.has_dv,
-        lookup_certified: led.lookup_certified,
-        certified_lookup: cert,
-        has_diag: led.has_diag,
-        diag_flags: led.diag_flags,
-        diag_dirty_granules: led.diag_dirty_granules,
-        total_slack_bytes: led.total_slack_bytes,
-        corr_ack_seq: led.corr_ack_seq,
-        next_slice_id: led.next_slice_id,
-        resume,
-        validated: to_wire_wm(&led.validated),
-        epochs: epochs_wire,
-        epoch_digest: digest,
-        ext_write_allowed: ext_allowed,
+        let cert = [
+            WireConnStamp {
+                lineage: led.certified_lookup[0].lineage,
+                xmin: led.certified_lookup[0].xmin,
+                reserved: led.certified_lookup[0].reserved,
+            },
+            WireConnStamp {
+                lineage: led.certified_lookup[1].lineage,
+                xmin: led.certified_lookup[1].xmin,
+                reserved: led.certified_lookup[1].reserved,
+            },
+        ];
+        let digest = sift_derived_epoch_digest(led.epochs.cast_const(), led.validated.count);
+        let resume = WireResume {
+            src_gen: led.resume.src_gen,
+            granule: led.resume.granule,
+            flags: led.resume.flags,
+        };
+        V4RootMeta {
+            link_header_bytes: lh,
+            link_mode: led.header.link_mode,
+            nrecords: led.n.max(0) as usize,
+            has_dv: led.has_dv,
+            lookup_certified: led.lookup_certified,
+            certified_lookup: cert,
+            has_diag: led.has_diag,
+            diag_flags: led.diag_flags,
+            diag_dirty_granules: led.diag_dirty_granules,
+            total_slack_bytes: led.total_slack_bytes,
+            corr_ack_seq: led.corr_ack_seq,
+            next_slice_id: led.next_slice_id,
+            resume,
+            validated: to_wire_wm(&led.validated),
+            epochs: epochs_wire,
+            epoch_digest: digest,
+            ext_write_allowed: ext_allowed,
+        }
     }
 }
-
 unsafe fn prepare_epoch_read(
     host: *const SiftDerivedIoHostC,
     mark: *const SiftDerivedWatermark,
     check: *const SiftDerivedEpoch,
 ) -> (CPageHost, WireWatermark, Option<Vec<WireEpoch>>) {
-    // SAFETY: `host` and `mark` are readable; `check` optional.
     unsafe {
         let wm = to_wire_wm(&*mark);
         let chk = (!check.is_null()).then(|| extract_epochs(check, wm.count as usize));
         (CPageHost(*host), wm, chk)
     }
 }
-
 unsafe fn extract_wire_branches(
     root_branches: *const DerivedBranchEntry,
     nroot_branches: c_int,
@@ -268,14 +227,12 @@ unsafe fn extract_wire_branches(
     if root_branches.is_null() || nroot_branches <= 0 {
         return Vec::new();
     }
-    // SAFETY: `root_branches` covers `nroot_branches` entries.
     unsafe { opt_slice(root_branches, nroot_branches as usize) }
         .iter()
         .copied()
         .map(to_wire_branch)
         .collect()
 }
-
 fn make_rec_readers(
     cur_ctx: *mut c_void,
     cur_get: SiftRecGetTryFn,
@@ -293,7 +250,6 @@ fn make_rec_readers(
         }),
     )
 }
-
 unsafe fn write_dir_out_result(
     blocks: &[u32],
     reused: u64,
@@ -303,18 +259,12 @@ unsafe fn write_dir_out_result(
     reused_out: *mut u64,
     root_out: *mut u32,
 ) {
-    // SAFETY: active PG MemoryContext; output pointers are writable.
     unsafe {
         copy_blocks_out(blocks, blocks_out, nblocks_out);
         sift_pg_base::guard::write_opt(reused_out, reused);
         *root_out = root_blk;
     }
 }
-
-/// Reads and validates a `PGE1`/`PGE2` epoch chain (`sift_derived_read_epochs`).
-///
-/// # Safety
-/// `host`, `mark`, optional `check`, optional `ledger`, `same_out`, `pages_read_out` valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
     host: *const SiftDerivedIoHostC,
@@ -324,37 +274,32 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
     same_out: &mut bool,
     pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `host` and `mark` are valid.
-    let (mut h, wm, chk) = unsafe { prepare_epoch_read(host, mark, check) };
-    let collect = !ledger.is_null();
-    let res = read_epoch_chain_io(&mut h, &wm, chk.as_deref(), collect)?;
-    // SAFETY: output pointers and optional `ledger` arrays are valid.
     unsafe {
-        if let Some(led) = ledger.as_mut() {
-            led.epochs_rev = res.is_rev;
-            let base_blk = led.nblocks.max(0) as usize;
-            led.nblocks += res.blocks.len() as c_int;
-            if !led.blocks.is_null() && !res.blocks.is_empty() {
-                let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
-                dst.copy_from_slice(&res.blocks);
-            }
-            if !led.epochs.is_null() && !res.epochs.is_empty() {
-                let dst = opt_slice_mut(led.epochs, res.epochs.len());
-                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                    *d = from_wire_epoch(*e);
+        let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
+        let collect = !ledger.is_null();
+        let res = read_epoch_chain_io(&mut h, &wm, chk.as_deref(), collect)?;
+        {
+            if let Some(led) = ledger.as_mut() {
+                led.epochs_rev = res.is_rev;
+                let base_blk = led.nblocks.max(0) as usize;
+                led.nblocks += res.blocks.len() as c_int;
+                if !led.blocks.is_null() && !res.blocks.is_empty() {
+                    let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
+                    dst.copy_from_slice(&res.blocks);
+                }
+                if !led.epochs.is_null() && !res.epochs.is_empty() {
+                    let dst = opt_slice_mut(led.epochs, res.epochs.len());
+                    for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
+                        *d = from_wire_epoch(*e);
+                    }
                 }
             }
+            *same_out = res.same;
+            *pages_read_out = res.pages_read;
         }
-        *same_out = res.same;
-        *pages_read_out = res.pages_read;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Reads and validates a Format 2.5 `PGE3` EpochTree (`sift_derived_read_epoch_tree`).
-///
-/// # Safety
-/// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
     host: *const SiftDerivedIoHostC,
@@ -366,49 +311,47 @@ pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
     same_out: &mut bool,
     pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `host` and `mark` are valid.
-    let (mut h, wm, chk) = unsafe { prepare_epoch_read(host, mark, check) };
-    let collect = !ledger.is_null();
-    let res = read_epoch_tree_io(
-        &mut h,
-        &CAbiHost,
-        &wm,
-        levels,
-        expected_pages,
-        chk.as_deref(),
-        collect,
-    )?;
-    // SAFETY: active PG MemoryContext for `epoch_leaf_end`; output pointers are valid.
     unsafe {
-        if let Some(led) = ledger.as_mut() {
-            let base_blk = led.nblocks.max(0) as usize;
-            if !led.blocks.is_null() && !res.blocks.is_empty() {
-                let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
-                dst.copy_from_slice(&res.blocks);
-            }
-            led.nblocks = (base_blk + res.blocks.len()) as c_int;
-            if !led.epochs.is_null() && !res.epochs.is_empty() {
-                let dst = opt_slice_mut(led.epochs, res.epochs.len());
-                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                    *d = from_wire_epoch(*e);
+        let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
+        let collect = !ledger.is_null();
+        let res = read_epoch_tree_io(
+            &mut h,
+            &CAbiHost,
+            &wm,
+            levels,
+            expected_pages,
+            chk.as_deref(),
+            collect,
+        )?;
+        {
+            if let Some(led) = ledger.as_mut() {
+                let base_blk = led.nblocks.max(0) as usize;
+                if !led.blocks.is_null() && !res.blocks.is_empty() {
+                    let dst = opt_slice_mut(led.blocks.add(base_blk), res.blocks.len());
+                    dst.copy_from_slice(&res.blocks);
+                }
+                led.nblocks = (base_blk + res.blocks.len()) as c_int;
+                if !led.epochs.is_null() && !res.epochs.is_empty() {
+                    let dst = opt_slice_mut(led.epochs, res.epochs.len());
+                    for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
+                        *d = from_wire_epoch(*e);
+                    }
+                }
+                led.epoch_nleaves = res.leaf_ends.len() as c_int;
+                if !res.leaf_ends.is_empty() {
+                    let ptr = host_alloc_bytes(res.leaf_ends.len() * size_of::<c_int>(), false)
+                        .cast::<c_int>();
+                    opt_slice_mut(ptr, res.leaf_ends.len()).copy_from_slice(&res.leaf_ends);
+                    led.epoch_leaf_end = ptr;
                 }
             }
-            led.epoch_nleaves = res.leaf_ends.len() as c_int;
-            if !res.leaf_ends.is_empty() {
-                let ptr = host_alloc_bytes(res.leaf_ends.len() * size_of::<c_int>(), false)
-                    .cast::<c_int>();
-                opt_slice_mut(ptr, res.leaf_ends.len()).copy_from_slice(&res.leaf_ends);
-                led.epoch_leaf_end = ptr;
-            }
+            *same_out = res.same;
+            *pages_read_out = res.pages_read;
         }
-        *same_out = res.same;
-        *pages_read_out = res.pages_read;
+        Ok(())
     }
-    Ok(())
 }
-
 unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: *mut *mut u32, nblocks_out: *mut c_int) {
-    // SAFETY: active PG MemoryContext; `blocks_out` and `nblocks_out` are writable.
     unsafe {
         let ptr = host_alloc_bytes(blocks.len().max(1) * size_of::<u32>(), false).cast::<u32>();
         if !blocks.is_empty() {
@@ -418,11 +361,6 @@ unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: *mut *mut u32, nblocks_out
         *nblocks_out = blocks.len() as c_int;
     }
 }
-
-/// Streams a bsort source into a Format 2.5 V4 derived directory (`v4_write_stream_bsort`).
-///
-/// # Safety
-/// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
     host: &SiftDerivedIoHostC,
@@ -435,7 +373,6 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
     nblocks_out: *mut c_int,
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut h, led, epochs, ext_ok) = {
             let led = &*ledger;
@@ -448,14 +385,11 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
             next_fn: stream_next,
         };
         let res = write_v4_dir_stream_io(&mut h, &mut st, &CAbiHost, &meta, generation, allow_lz4)?;
-
         copy_blocks_out(&res.blocks, blocks_out, nblocks_out);
         *root_out = res.root_blk;
-
         Ok(())
     }
 }
-
 unsafe fn prepare_dir_write_base(
     host: *const SiftDerivedIoHostC,
     ledger: *const SiftDerivedLedger,
@@ -468,7 +402,6 @@ unsafe fn prepare_dir_write_base(
     bool,
     Vec<sift_f2_wire::epoch_wire::DerivedBranchEntry>,
 ) {
-    // SAFETY: `host`, `ledger`, and optional `root_branches` are valid for the FFI call.
     unsafe {
         let led = &*ledger;
         let ep = extract_epochs(led.epochs.cast_const(), led.validated.count as usize);
@@ -476,11 +409,6 @@ unsafe fn prepare_dir_write_base(
         (CPageHost(*host), led, ep, format_24_ext_write_allowed(), rb)
     }
 }
-
-/// Writes a Format 2.5 V4 derived directory with CoW reuse (`sift_derived_v4_dir_write`).
-///
-/// # Safety
-/// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     host: &SiftDerivedIoHostC,
@@ -501,7 +429,6 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     reused_out: &mut u64,
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut h, led, epochs, ext_ok, rb_vec) =
             prepare_dir_write_base(host, ledger, root_branches, nroot_branches);
@@ -562,7 +489,6 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
             below,
             allow_lz4,
         )?;
-
         write_dir_out_result(
             &res.blocks,
             res.reused_pages,
@@ -572,15 +498,9 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
             reused_out,
             root_out,
         );
-
         Ok(())
     }
 }
-
-/// Counts directory pages rewritten by CoW below `below` (`sift_derived_dir_touched_pages`).
-///
-/// # Safety
-/// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
     previous: *const SiftDerivedLedger,
@@ -590,7 +510,6 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
     below: u32,
     out_touched: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `previous` (optional), `records` (optional), `moved_gens[..nmoved]` are valid.
     let touched = unsafe {
         let Some(p) = previous.as_ref() else {
             *out_touched = 1;
@@ -635,11 +554,6 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
     *out_touched = touched;
     Ok(())
 }
-
-/// Writes a versioned derived directory with CoW reuse (`sift_derived_dir_write`).
-///
-/// # Safety
-/// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     host: &SiftDerivedIoHostC,
@@ -663,7 +577,6 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     reused_out: &mut u64,
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut h, led, epochs, ext_ok, rb_vec) =
             prepare_dir_write_base(host, ledger, root_branches, nroot_branches);
@@ -727,7 +640,6 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
             generation,
             below,
         )?;
-
         write_dir_out_result(
             &res.blocks,
             res.reused_pages,
@@ -737,7 +649,6 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
             reused_out,
             root_out,
         );
-
         Ok(())
     }
 }

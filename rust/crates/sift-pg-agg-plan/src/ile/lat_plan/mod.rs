@@ -1,12 +1,22 @@
-//! Rust implementation of `agg_exec_lat_plan.c` (`sift_agg_lateral_join_dim`,
-//! `sift_agg_lateral_join_exists_dim`, `sift_agg_lateral_adopt`), implementing
-//! `sift_ht::lateral_driver::LatPlanHost` directly in Rust.
-
+use super::lat_keys::{
+    key_cols_impl, key_cols_query_impl, lift_outer_cols_impl, remap_columns_impl, subquery_rte_impl,
+};
+use super::lat_memo::{CSiftAggLatLevels, lat_levels_query, lat_levels_walk};
 use super::native;
 use crate::abi::consts::TIDOID;
+use crate::hooks::pg_op;
 use crate::ile::leaf;
-use crate::ile::pg::remap_var;
-use crate::ile::pg::set_join_quals;
+use crate::ile::pg::{
+    TAG_CONST, TAG_PROJECTION_PATH, TAG_VAR, copy_object, expr_type, index_opt_keys, list_append,
+    list_concat, list_copy, list_len, list_nth, node_tag, pg_globals, ptr_u64, u64_ptr,
+};
+use crate::ile::pg::{remap_var, set_join_quals};
+use crate::ile_pg_entry;
+use crate::plan::abi::join::CSiftAggLateralDim;
+use crate::plan::consts::{
+    INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
+    SELF_ITEM_PTR_ATTNO_LONG as SELF_ITEM_PTR_ATTNO,
+};
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::{
     FD_QUERY_DISTINCTCLAUSE, FD_QUERY_HASDISTINCTON, FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET,
@@ -15,39 +25,10 @@ use crate::plan::host::fields::{
 };
 use core::ffi::c_void;
 use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-
 use sift_abi::pg::{BTGREATER_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, INT8OID};
 use sift_host::SiftError;
-
-use crate::hooks::pg_op;
-use crate::ile_pg_entry;
-use crate::plan::abi::join::CSiftAggLateralDim;
-
-use super::lat_keys::{
-    key_cols_impl, key_cols_query_impl, lift_outer_cols_impl, remap_columns_impl, subquery_rte_impl,
-};
-use super::lat_memo::{CSiftAggLatLevels, lat_levels_query, lat_levels_walk};
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_PROJECTION_PATH;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::index_opt_keys;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_concat;
-use crate::ile::pg::list_copy;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::pg_globals;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::u64_ptr;
-
-use crate::plan::consts::INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID;
-use crate::plan::consts::SELF_ITEM_PTR_ATTNO_LONG as SELF_ITEM_PTR_ATTNO;
+use sift_pg_agg_exec::shared::fields;
 const LAT_PLAN_TAG_LIMIT_PATH: i32 = 70;
-
 #[derive(Default, Debug)]
 pub struct Ties {
     pub keys: *mut sift_abi::PgList,
@@ -59,7 +40,6 @@ pub struct Ties {
     pub gates: *mut sift_abi::PgList,
     pub gate_quals: *mut sift_abi::PgList,
 }
-
 pub fn count_of(n: *mut c_void) -> Result<i64, SiftError> {
     if n.is_null() {
         return Ok(-1);
@@ -74,14 +54,12 @@ pub fn count_of(n: *mut c_void) -> Result<i64, SiftError> {
     }
     Ok(pg_op(11, ptr_u64(c), 0, 1)? as i64)
 }
-
 pub fn needed_column(attrs: *const c_void, attno: i16, fl_low: i32) -> Result<bool, SiftError> {
     Ok(
         native::bitmap_bool(ptr_u64(attrs), 1, (i32::from(attno) - fl_low) as i64 as u64)?
             || native::bitmap_bool(ptr_u64(attrs), 1, (-fl_low) as i64 as u64)?,
     )
 }
-
 pub fn visible_outputs(
     attrs: *const c_void,
     q: *mut c_void,
@@ -114,14 +92,12 @@ pub fn visible_outputs(
     }
     Ok((visible.cast(), junk))
 }
-
 pub fn scan_of(mut p: *const c_void) -> Result<*const c_void, SiftError> {
     while !p.is_null() && matches!(node_tag(p)?, LAT_PLAN_TAG_LIMIT_PATH | TAG_PROJECTION_PATH) {
         p = u64_ptr(native::path_info_raw(p as *mut _)?[1]);
     }
     Ok(p)
 }
-
 pub fn native_scan(lateral: *const c_void) -> Result<*const c_void, SiftError> {
     let subroot = fields::relation(ptr_u64(lateral))[2];
     let plist = u64_ptr::<c_void>(native::upper_raw(4, subroot, 0, 0, 0, 0, 0, 0)?[1]);
@@ -137,7 +113,6 @@ pub fn native_scan(lateral: *const c_void) -> Result<*const c_void, SiftError> {
     }
     scan_of(best)
 }
-
 pub fn add_sort_clause(
     q: *mut c_void,
     te: *mut c_void,
@@ -150,7 +125,6 @@ pub fn add_sort_clause(
     *out = list_append(*out, sgc)?;
     Ok(true)
 }
-
 pub fn init_dim_query(
     attrs: *const c_void,
     sub: *const c_void,
@@ -183,7 +157,6 @@ pub fn init_dim_query(
     fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
     Ok((q, junk, keys_out))
 }
-
 fn make_tid_te() -> Result<*mut c_void, SiftError> {
     let tid_v = native::var_ptr(
         1,
@@ -201,7 +174,6 @@ fn make_tid_te() -> Result<*mut c_void, SiftError> {
         1,
     )
 }
-
 pub fn dimension_query(
     attrs: *const c_void,
     sub: *const c_void,
@@ -236,7 +208,6 @@ pub fn dimension_query(
         } else {
             let ix5 = native::join_path_raw(1, ptr_u64(ix), 0, 0, 0, 0, 0, 0, 0)?;
             let nk = ix5[1] as usize;
-            // SAFETY: `IndexOptInfo.indexkeys` holds `nk` `int` entries.
             let iks = unsafe { index_opt_keys(ix5[7], nk) };
             let r1 = u64_ptr::<c_void>(pg_op(22, ptr_u64(q), 1, 0)?);
             let relid = pg_op(22, ptr_u64(r1), 0, 2)?;
@@ -288,7 +259,6 @@ pub fn dimension_query(
     }
     Ok(q)
 }
-
 pub fn ranked_query(
     attrs: *const c_void,
     sub: *const c_void,
@@ -413,7 +383,6 @@ pub fn ranked_query(
     let qual = u64_ptr::<c_void>(pg_op(7, ptr_u64(b1), ptr_u64(b2), 2)?);
     native::upper_ptr(15, ptr_u64(rte), 0, ptr_u64(qual), ptr_u64(tlist), 0, 0, 0)
 }
-
 pub fn keyed_query(
     attrs: *const c_void,
     sub: *const c_void,
@@ -465,7 +434,6 @@ pub fn keyed_query(
     fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
     Ok(q)
 }
-
 pub fn dimension_rel(
     root: *mut sift_abi::HostPlannerInfo,
     lateral: *const c_void,
@@ -547,7 +515,6 @@ pub fn dimension_rel(
     }
     Ok(if qok { dim } else { ptr::null_mut() })
 }
-
 pub fn attach_dim_path(dim: *mut c_void, subpath: *mut c_void) -> Result<(), SiftError> {
     let spw = native::join_path_raw(2, ptr_u64(subpath), 0, 0, 0, 0, 0, 0, 0)?;
     let g = pg_globals()?;
@@ -555,7 +522,6 @@ pub fn attach_dim_path(dim: *mut c_void, subpath: *mut c_void) -> Result<(), Sif
     leaf::subquery_path(dim, subpath, tot)?;
     Ok(())
 }
-
 pub fn ungated_sub(
     sub: *const c_void,
     t: &Ties,
@@ -592,7 +558,6 @@ pub fn ungated_sub(
         Ok(q)
     }
 }
-
 #[derive(Debug)]
 pub struct SupArg<'a> {
     pub sub: *const c_void,
@@ -604,10 +569,8 @@ pub struct SupArg<'a> {
     pub unique: bool,
     pub fl_low: i32,
 }
-
 pub unsafe extern "C" fn dim_sup_cb(attrs: *const c_void, arg: *mut c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        // SAFETY: `arg` points to `SupArg`.
         let c = unsafe { &*arg.cast::<SupArg<'_>>() };
         let dq = dimension_query(attrs, c.sub, c.t, c.unique, c.ix, c.fl_low)?;
         if dq.is_null() {
@@ -622,10 +585,8 @@ pub unsafe extern "C" fn dim_sup_cb(attrs: *const c_void, arg: *mut c_void) -> *
         })
     })
 }
-
 pub unsafe extern "C" fn keyed_sup_cb(attrs: *const c_void, arg: *mut c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        // SAFETY: `arg` points to `SupArg`.
         let c = unsafe { &*arg.cast::<SupArg<'_>>() };
         let sub = ungated_sub(c.sub, c.t, attrs, c.map, c.fl_low)?;
         if sub.is_null() {
@@ -634,9 +595,7 @@ pub unsafe extern "C" fn keyed_sup_cb(attrs: *const c_void, arg: *mut c_void) ->
         keyed_query(attrs, sub, c.keys, c.t, c.cols, c.fl_low)
     })
 }
-
 pub use super::lat_run::*;
-
 pub unsafe extern "C" fn sift_agg_lateral_join_dim(
     root: *mut sift_abi::HostPlannerInfo,
     home: *mut c_void,
@@ -647,7 +606,6 @@ pub unsafe extern "C" fn sift_agg_lateral_join_dim(
     at: core::ffi::c_int,
 ) -> bool {
     ile_pg_entry!(false, {
-        // SAFETY: `sh` is valid.
         let nd = unsafe { (*sh).nd };
         lateral_join_dim_impl(
             root,
@@ -664,36 +622,6 @@ pub unsafe extern "C" fn sift_agg_lateral_join_dim(
         )
     })
 }
-
-pub unsafe fn sift_agg_lateral_join_exists_dim(
-    root: *mut sift_abi::HostPlannerInfo,
-    home: *mut c_void,
-    map: *const u32,
-    lateral: *mut c_void,
-    relid: u32,
-    sh: *mut crate::plan::abi::join::CSiftAggJoinShape,
-    at: core::ffi::c_int,
-    sp: *const c_void,
-    outer_resid_len: core::ffi::c_int,
-    ndims: core::ffi::c_int,
-) -> bool {
-    ile_pg_entry!(false, {
-        lateral_join_dim_impl(
-            root,
-            home,
-            map,
-            lateral,
-            relid,
-            sh,
-            at,
-            true,
-            sp,
-            outer_resid_len,
-            ndims,
-        )
-    })
-}
-
 pub unsafe extern "C" fn sift_agg_lateral_adopt(
     root: *mut sift_abi::HostPlannerInfo,
     dim_paths: *const sift_abi::PgList,

@@ -1,16 +1,3 @@
-//! Live overlay preparation, delta adjustment, and derived folding (`preagg_stored.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_f2_agg::preagg::source_rank::{
-    LivePartCheck, PartBindSlotAction, dv_masks_equal, live_parts_need_overlay,
-    partbind_slot_action,
-};
-
 use super::abi::{
     CLivePart, CPartBind, CSiftAggPreagg, CSiftDerivedLeafInput, CSiftPlanSnapshot,
     CSiftPreaggGran, SIFT_COV_DIRECT, SIFT_COV_REFOLD, SIFT_DERIVED_BATCH_CD,
@@ -42,6 +29,15 @@ use crate::preagg::soa::sift_agg_preagg_build_read_spec;
 use crate::preagg::time::sift_agg_preagg_quals_safe;
 use crate::source::pred::CSiftPredSet;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::format::SIFT_DV_MASK_WORDS;
+use sift_f2_agg::preagg::source_rank::{
+    LivePartCheck, PartBindSlotAction, dv_masks_equal, live_parts_need_overlay,
+    partbind_slot_action,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
@@ -51,14 +47,11 @@ use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::compact::exec::CSiftDvGran;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
-
 pub(super) unsafe fn fill_live_checks(parts: *const CLivePart, n: usize) -> Vec<LivePartCheck> {
     let mut out = Vec::with_capacity(n);
-    // SAFETY: `parts` covers `n` entries.
     unsafe {
         for p in sift_pg_base::guard::opt_slice(parts, n) {
-            let dr = &*p.desc;
-            let rr = &*p.record;
+            let (dr, rr) = (&*p.desc, &*p.record);
             out.push(LivePartCheck {
                 part_gen: dr.part_gen,
                 ngranules: dr.ngranules,
@@ -72,7 +65,6 @@ pub(super) unsafe fn fill_live_checks(parts: *const CLivePart, n: usize) -> Vec<
     }
     out
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_granule_live_cov(
     pa: *mut CSiftAggPreagg,
@@ -90,7 +82,6 @@ unsafe fn eval_granule_live_cov(
     direct_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> *const c_char {
-    // SAFETY: pointers valid.
     unsafe {
         let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
             pruned: false,
@@ -129,7 +120,6 @@ unsafe fn eval_granule_live_cov(
         )
     }
 }
-
 unsafe fn dv_gran_matches(
     baseline: *const c_void,
     dead: *const c_void,
@@ -138,9 +128,7 @@ unsafe fn dv_gran_matches(
 ) -> bool {
     let mut bm = [0u64; SIFT_DV_MASK_WORDS];
     let mut dm = [0u64; SIFT_DV_MASK_WORDS];
-    let mut bn = 0u16;
-    let mut dn = 0u16;
-    // SAFETY: guarded dv_mask64.
+    let (mut bn, mut dn) = (0u16, 0u16);
     unsafe {
         if !baseline.is_null() {
             sift_r3_dv_mask64(
@@ -159,7 +147,6 @@ unsafe fn dv_gran_matches(
     }
     dv_masks_equal(u32::from(bn), &bm, u32::from(dn), &dm)
 }
-
 pub(super) unsafe fn prior_cd_for_offer(
     pa: *const CSiftAggPreagg,
     o: *const CSiftF2GranOffer,
@@ -169,7 +156,6 @@ pub(super) unsafe fn prior_cd_for_offer(
     if applied[2] == 0 {
         return ptr::null_mut();
     }
-    // SAFETY: pointers valid.
     unsafe {
         let or = &*o;
         if or.rel.is_null() || or.desc.is_null() || or.snap.is_null() {
@@ -227,7 +213,6 @@ pub(super) unsafe fn prior_cd_for_offer(
         ptr::null_mut()
     }
 }
-
 unsafe fn adjust_part(
     pa: *mut CSiftAggPreagg,
     gran: *mut CSiftPreaggGran,
@@ -238,11 +223,9 @@ unsafe fn adjust_part(
     cost: *mut CSiftDeltaStats,
     err: *mut SiftErrBuf,
 ) -> *const c_char {
-    // SAFETY: pointers valid.
     unsafe {
         sift_pg_pp_note_stat(100);
-        let desc = &*p.desc;
-        let rec = &*p.record;
+        let (desc, rec) = (&*p.desc, &*p.record);
         let has_cd = (rec.link.flags & SIFT_DERIVED_BATCH_CD) != 0;
         if p.tail.is_null()
             || (!has_cd
@@ -300,8 +283,7 @@ unsafe fn adjust_part(
         if !has_err(err) && reason.is_null() && has_cd {
             cd_sec = stored_cd_inner(&mut (*pa).stored, p.record, err);
         }
-        let before = (*cost).granules;
-        let mut g = 0u32;
+        let (before, mut g) = ((*cost).granules, 0u32);
         while !has_err(err) && reason.is_null() && g < desc.ngranules {
             sift_host_check_interrupts(err);
             if has_err(err) {
@@ -346,9 +328,7 @@ unsafe fn adjust_part(
             };
             let mut prior_cd: *mut c_void = ptr::null_mut();
             let mut prior_gm: *const c_void = ptr::null();
-            let mut has_applied = false;
-            let mut cd_matches = true;
-            let mut dv_diff = false;
+            let (mut has_applied, mut cd_matches, mut dv_diff) = (false, true, false);
             if has_cd {
                 let applied = cd_slot_digest(cd_sec, g);
                 if !cd_is_zero(applied) {
@@ -442,7 +422,6 @@ unsafe fn adjust_part(
         reason
     }
 }
-
 pub(super) unsafe fn prepare_live(
     pa: *mut CSiftAggPreagg,
     gran: &mut CSiftPreaggGran,
@@ -453,15 +432,12 @@ pub(super) unsafe fn prepare_live(
     cost: &mut CSiftDeltaStats,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         sift_pg_pp_note_stat(109);
         let mut reason: *const c_char = ptr::null();
-        let rr = &*record;
-        let or = &*o;
+        let (rr, or) = (&*record, &*o);
         if !parts.is_null() {
-            let base_cells = (*gran).ncells;
-            let mut work_cap = 0u32;
+            let (base_cells, mut work_cap) = ((*gran).ncells, 0u32);
             for i in 0..(count.max(0) as usize) {
                 if !reason.is_null() || has_err(err) {
                     break;
@@ -506,9 +482,7 @@ pub(super) unsafe fn prepare_live(
             }
             let mut prior_cd: *mut c_void = ptr::null_mut();
             let mut prior_gm: *const c_void = ptr::null();
-            let mut has_applied = false;
-            let mut cd_matches = true;
-            let mut dv_diff = false;
+            let (mut has_applied, mut cd_matches, mut dv_diff) = (false, true, false);
             if (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0 {
                 let pb = &(*pa).pb;
                 let cd = if pb.bound
@@ -588,7 +562,6 @@ pub(super) unsafe fn prepare_live(
         true
     }
 }
-
 pub(super) unsafe fn fold_derived(
     pa: *mut CSiftAggPreagg,
     record: *const SiftDerivedRecord,
@@ -599,7 +572,6 @@ pub(super) unsafe fn fold_derived(
     ng: u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid.
     unsafe {
         let par = &mut *pa;
         let mut bound = *offer;

@@ -1,19 +1,13 @@
-//! Live C-ABI vacuum index batch, col_delta fold, and F2 cost helpers, backed by
-//! `#![forbid(unsafe_code)]` `sift_table_f2::{vacuum, scan}`.
-
+use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
+use crate::f2::pend_probe::{
+    sift_rs_f2_orphan_batch_free, sift_rs_f2_orphan_batch_new, sift_rs_f2_orphan_batch_take,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-
+use sift_abi::ffi::CItemPointerData;
 use sift_table_am::cost::SIFT_TBL_COST_UNIT_US;
 use sift_table_f2::scan::tbl_f2_fetch_cost;
 use sift_table_f2::vacuum::tbl_vacuum_tid_limit;
-
-use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
-use crate::f2::pend_probe::sift_rs_f2_orphan_batch_free;
-use crate::f2::pend_probe::sift_rs_f2_orphan_batch_new;
-use crate::f2::pend_probe::sift_rs_f2_orphan_batch_take;
-use sift_abi::ffi::CItemPointerData;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftVacOrphanBatch {
@@ -21,12 +15,8 @@ pub struct CSiftVacOrphanBatch {
     pub rs: *mut c_void,
     pub deferred: bool,
 }
-
-use crate::leaf::vm::maint_step_info;
-use crate::leaf::vm::vm_fold_col_deltas_try;
+use crate::leaf::vm::{maint_step_info, vm_fold_col_deltas_try};
 use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
-
-/// Computes the budgeted dead-TID limit for a maintenance vacuum step.
 pub fn sift_rs_tbl_vacuum_tid_limit(
     step_active: bool,
     step_spent: bool,
@@ -36,8 +26,6 @@ pub fn sift_rs_tbl_vacuum_tid_limit(
 ) -> u64 {
     tbl_vacuum_tid_limit(step_active, step_spent, used_bytes, cap, nindexes)
 }
-
-/// Computes the F2 index fetch cost for an `IndexPath`.
 pub fn sift_rs_tbl_f2_fetch_cost(
     is_index_only: bool,
     nrows: f64,
@@ -52,8 +40,6 @@ pub fn sift_rs_tbl_f2_fetch_cost(
         SIFT_TBL_COST_UNIT_US,
     )
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_fetch_cost_eval` for `f2_fetch_cost_cb`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f2_fetch_cost_eval(
     is_index_only: bool,
@@ -63,18 +49,11 @@ pub extern "C" fn sift_tbl_f2_fetch_cost_eval(
 ) -> f64 {
     sift_rs_tbl_f2_fetch_cost(is_index_only, nrows, nattrs, bounded_key_follows_storage)
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vacuum_tid_limit`.
 pub fn sift_tbl_vacuum_tid_limit(cap: u64, nindexes: c_int) -> u64 {
-    let mut active = false;
-    let mut spent = false;
-    let mut bytes = 0u64;
+    let (mut active, mut spent, mut bytes) = (false, false, 0u64);
     maint_step_info(cap, &mut active, &mut spent, &mut bytes);
     tbl_vacuum_tid_limit(active, spent, bytes, cap, nindexes)
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vacuum_orphan_batch_init`.
-///
 pub fn sift_tbl_vacuum_orphan_batch_init(batch: &mut CSiftVacOrphanBatch, limit: u64) {
     batch.limit = limit;
     batch.deferred = false;
@@ -84,17 +63,11 @@ pub fn sift_tbl_vacuum_orphan_batch_init(batch: &mut CSiftVacOrphanBatch, limit:
         ptr::null_mut()
     };
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vacuum_orphan_batch_take`.
-///
-/// # Safety
-/// `batch` and `itemptr` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_vacuum_orphan_batch_take(
     batch: *mut CSiftVacOrphanBatch,
     itemptr: *const CItemPointerData,
 ) -> bool {
-    // SAFETY: caller guarantees valid pointers.
     unsafe {
         if (*batch).limit == u64::MAX {
             return true;
@@ -105,13 +78,7 @@ pub unsafe extern "C" fn sift_tbl_vacuum_orphan_batch_take(
         sift_rs_f2_orphan_batch_take((*batch).rs, tid, &mut (*batch).deferred)
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_vacuum_orphan_batch_free`.
-///
-/// # Safety
-/// `batch` must be valid.
 pub unsafe fn sift_tbl_vacuum_orphan_batch_free(batch: &mut CSiftVacOrphanBatch) {
-    // SAFETY: frees boxed orphan batch state if allocated.
     unsafe {
         if !batch.rs.is_null() {
             sift_rs_f2_orphan_batch_free(batch.rs);
@@ -119,7 +86,6 @@ pub unsafe fn sift_tbl_vacuum_orphan_batch_free(batch: &mut CSiftVacOrphanBatch)
         }
     }
 }
-
 pub unsafe fn fold_col_deltas_res(
     rel: *mut sift_abi::HostRel,
     operation: *const c_char,
@@ -153,16 +119,10 @@ pub unsafe fn fold_col_deltas_res(
         Ok(())
     }
 }
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_fold_col_deltas`.
-///
-/// # Safety
-/// `rel` and `operation` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_fold_col_deltas(
     rel: *mut sift_abi::HostRel,
     operation: *const c_char,
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_void(rel, || fold_col_deltas_res(rel, operation)) };
 }

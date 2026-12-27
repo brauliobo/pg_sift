@@ -1,20 +1,16 @@
 #![allow(dead_code)]
-
+pub use crate::abi::sift_types::SiftApArgs;
 use crate::plan::host::pg as host_pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
 use sift_host::SiftError;
 use sift_pg_sys as pg;
-
-pub use crate::abi::sift_types::SiftApArgs;
 pub(crate) mod read {
     macro_rules! fields {
         ($($name:ident => $getter:ident $(, $convert:ident)?);* $(;)?) => {$(
             #[inline]
             pub(crate) fn $name(ptr: u64) -> u64 {
                 if ptr == 0 { return 0; }
-                // SAFETY: planner handles address the live node of the getter's declared type.
                 unsafe { fields!(@value sift_pg_sys::$getter(ptr as *const _) $(, $convert)?) }
             }
         )*};
@@ -201,24 +197,18 @@ pub(crate) mod read {
         var_typmod => pg_var_typmod;
     }
 }
-
 #[inline]
 pub fn fd_get(p: *const c_void, id: u16) -> u64 {
-    // SAFETY: planner field IDs describe the live host struct or a null handle.
     unsafe { pg::pg_ap_field(id).read(p) }
 }
-
 #[inline]
 pub fn fd_set(p: *mut c_void, id: u16, val: u64) {
-    // SAFETY: planner setters have exclusive access to this host field.
     unsafe { pg::pg_ap_field(id).write(p, val) }
 }
-
 #[inline]
 pub fn fd_addr(p: *mut c_void, id: u16) -> *mut c_void {
     pg::pg_ap_field(id).addr(p)
 }
-
 #[inline(always)]
 pub fn fd_batch<const N: usize>(p: *const c_void, ids: [u16; N]) -> [u64; N] {
     let mut values = [0; N];
@@ -227,14 +217,12 @@ pub fn fd_batch<const N: usize>(p: *const c_void, ids: [u16; N]) -> [u64; N] {
     }
     values
 }
-
 #[inline]
 pub fn fd_set_batch<const N: usize>(p: *mut c_void, pairs: [(u16, u64); N]) {
     for (id, value) in pairs {
         fd_set(p, id, value);
     }
 }
-
 #[inline]
 pub fn arr_rw(base: *mut c_void, elem_sz: u64, idx: u64, wr: bool, val_or_sgn: u64) -> u64 {
     let field = pg::ApField::element(elem_sz as u8, val_or_sgn != 0);
@@ -242,7 +230,6 @@ pub fn arr_rw(base: *mut c_void, elem_sz: u64, idx: u64, wr: bool, val_or_sgn: u
     if base.is_null() {
         return 0;
     }
-    // SAFETY: caller supplies a live array and the index and width of its element.
     unsafe {
         if wr {
             field.write(p, val_or_sgn);
@@ -252,11 +239,9 @@ pub fn arr_rw(base: *mut c_void, elem_sz: u64, idx: u64, wr: bool, val_or_sgn: u
         }
     }
 }
-
 #[inline]
 pub fn node_tags(mut n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8, *mut c_void) {
     while !n.is_null() {
-        // SAFETY: n is a live node, and only RelabelType has its argument followed.
         unsafe {
             let tag = pg::pg_node_tag(n.cast());
             if !strip_relabel || tag != pg::pg_layout().t_relabeltype {
@@ -268,26 +253,20 @@ pub fn node_tags(mut n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8,
     }
     (0, 0, 0, 0, ptr::null_mut())
 }
-
 #[inline]
 fn list_cell(l: *const sift_abi::PgList, idx: i64) -> *mut sift_pg_sys::ListCell {
-    // SAFETY: the caller supplies an index into the live list.
     unsafe { pg::pg_list_nth_cell(l.cast(), idx as usize).expect("valid list index") }
 }
 pub(crate) fn list_int(l: *const sift_abi::PgList, idx: i64) -> u64 {
-    // SAFETY: the list is an IntList.
     unsafe { pg::pg_cell_int(list_cell(l, idx)) as u64 }
 }
 pub(crate) fn list_oid(l: *const sift_abi::PgList, idx: i64) -> u64 {
-    // SAFETY: the list is an OidList.
     unsafe { pg::pg_cell_oid(list_cell(l, idx)) as u64 }
 }
 pub(crate) fn list_slot(l: *const sift_abi::PgList, idx: i64) -> u64 {
-    // SAFETY: the list is a pointer list.
     unsafe { list_cell(l, idx).byte_add(pg::pg_layout().cell_ptr) as u64 }
 }
 pub(crate) fn list_replace(l: *const sift_abi::PgList, idx: i64, value: *mut c_void) {
-    // SAFETY: the planner owns this mutable list cell.
     unsafe { (list_slot(l, idx) as *mut *mut c_void).write(value) }
 }
 pub(crate) fn contains_int(l: *const sift_abi::PgList, v: i64) -> u64 {
@@ -299,34 +278,26 @@ pub(crate) fn contains_oid(l: *const sift_abi::PgList, v: u64) -> u64 {
 pub(crate) fn contains_ptr(l: *const sift_abi::PgList, v: *mut c_void) -> u64 {
     u64::from((0..list_length(l)).any(|i| list_ptr(l, i as i64) == v as u64))
 }
-
 #[inline]
 pub(crate) fn list_length(l: *const sift_abi::PgList) -> u64 {
-    // SAFETY: planner lists are NIL or live in the current PG context.
     unsafe { pg::pg_list_len(l.cast()) as u64 }
 }
-
 #[inline]
 pub(crate) fn list_ptr(l: *const sift_abi::PgList, idx: i64) -> u64 {
-    // SAFETY: the caller supplies a pointer list and a valid index.
     unsafe { pg::pg_list_nth_ptr(l.cast(), idx as usize).expect("valid list index") as u64 }
 }
-
 #[inline]
 pub(crate) fn ptr_list_slice<'a>(l: *const sift_abi::PgList) -> &'a [u64] {
     let n = list_length(l) as usize;
     if n == 0 {
         return &[];
     }
-    // SAFETY: a non-empty pointer list stores n contiguous pointer-sized cells.
     unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<u64>(), n) }
 }
-
 #[inline]
 pub(crate) fn ptr_list_vec(l: *const sift_abi::PgList) -> Vec<u64> {
     ptr_list_slice(l).to_vec()
 }
-
 #[inline]
 fn emit_node<E>(
     v: u64,
@@ -338,7 +309,6 @@ fn emit_node<E>(
     }
     visit(v)
 }
-
 #[inline]
 fn emit_list<E>(
     list: u64,
@@ -355,9 +325,6 @@ fn emit_list<E>(
     }
     Ok(false)
 }
-
-/// Visits direct children of common expression nodes (`!query`) without FFI.
-/// Returns `Ok(Some(stopped))` when handled directly, or `Ok(None)` to fall back to C.
 #[inline]
 pub(crate) fn try_visit_expr_children<E>(
     node: u64,
@@ -385,7 +352,6 @@ pub(crate) fn try_visit_expr_children<E>(
         12 => emit_list(read::bool_args(node), mutate, &mut visit)?,
         19 => emit_node(read::tle_expr(node), mutate, &mut visit)?,
         16 => {
-            // SAFETY: node is a live RelabelType.
             let arg = unsafe { pg::pg_relabel_arg(node as *const _) as u64 };
             emit_node(arg, mutate, &mut visit)?
         }
@@ -449,9 +415,6 @@ pub(crate) fn try_visit_expr_children<E>(
     };
     Ok(Some(stopped))
 }
-
-/// Fast-path direct Rust child collection for common expression nodes (`!query`).
-/// Returns `Some(count)` when handled directly without FFI, or `None` to fall back to C.
 #[inline]
 pub(crate) fn try_expr_children_fast(
     node: u64,
@@ -478,30 +441,25 @@ pub(crate) fn try_expr_children_fast(
     };
     Some(n)
 }
-
 #[inline(always)]
 pub(crate) fn bitmap(p: *const sift_abi::PgBitmapset) -> Bitmap {
     Bitmap(p)
 }
-
 pub(crate) struct Bitmap(*const sift_abi::PgBitmapset);
 impl Bitmap {
     #[inline(always)]
     fn words(&self) -> &[usize] {
-        // SAFETY: the plan owns the live set for the duration of this read.
         unsafe { pg::pg_bitmap_words(self.0.cast()) }
     }
     pub(crate) fn equals(&self, other: Self) -> bool {
         self.words() == other.words()
     }
-
     pub(crate) fn count(&self) -> u64 {
         self.words()
             .iter()
             .map(|word| u64::from(word.count_ones()))
             .sum()
     }
-
     pub(crate) fn membership(&self) -> u64 {
         let Some((last, rest)) = self.words().split_last() else {
             return 0;
@@ -512,14 +470,12 @@ impl Bitmap {
             2
         }
     }
-
     pub(crate) fn member(&self, index: i32) -> bool {
         let bit = index as usize;
         self.words()
             .get(bit / usize::BITS as usize)
             .is_some_and(|w| w & (1usize << (bit % usize::BITS as usize)) != 0)
     }
-
     pub(crate) fn next(&self, prev: i32) -> i32 {
         let start = (prev + 1) as usize;
         let width = usize::BITS as usize;
@@ -536,7 +492,6 @@ impl Bitmap {
         }
         -2
     }
-
     pub(crate) fn subset(&self, other: Self) -> bool {
         self.words().len() <= other.words().len()
             && self
@@ -545,14 +500,12 @@ impl Bitmap {
                 .zip(other.words())
                 .all(|(a, b)| a & !b == 0)
     }
-
     pub(crate) fn overlaps(&self, other: Self) -> bool {
         self.words()
             .iter()
             .zip(other.words())
             .any(|(a, b)| a & b != 0)
     }
-
     pub(crate) fn window(&self, start: i32) -> [u64; 4] {
         let mut out = [0; 4];
         let mut bit = self.next(start - 1);
@@ -568,17 +521,13 @@ impl Bitmap {
         out
     }
 }
-
-/// `pull_var_clause(node, flags)`; `flags` are the `PVC_*` constants.
 #[inline]
 pub fn pull_vars(node: *mut c_void, flags: c_int) -> Result<*mut c_void, SiftError> {
     Ok(host_pg::ast_var_clause(node, i64::from(flags))?)
 }
-
 pub use super::inspect::struct_size;
 #[inline]
 pub(crate) fn slot_has_row(slot: *const sift_abi::HostSlot) -> bool {
-    // SAFETY: A non-null executor result is a live TupleTableSlot.
     !slot.is_null()
         && unsafe { pg::pg_slot_flags(slot.cast()) } & pg::pg_layout().tts_flag_empty as u16 == 0
 }

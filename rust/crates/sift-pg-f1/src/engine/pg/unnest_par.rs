@@ -1,25 +1,17 @@
-//! Public Format 1 unnest entrypoints (`sift_f1_unnest_run`, `sift_f1_unnest_run_arms`)
-//! and `sift_f1_unnest_par_ops` vtable callbacks.
-
 use crate::abi::pg_req::{ParallelJson, RootMemory};
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostMemCtx, HostRel, HostSnap};
-use sift_host::SiftError;
-
 use crate::abi::ws::SiftF1RangeC;
-
-use crate::engine::pg::unnest::UnRun;
-use crate::engine::pg::unnest::new_unrun_zeroed;
+use crate::engine::pg::unnest::{UnRun, new_unrun_zeroed};
 use crate::engine::unnest_exec::{
     sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl, unnest_read_impl,
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::root::pg_callbacks::{cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 struct F1UnPar {
     u: UnRun,
     heap: *mut HostRel,
@@ -29,7 +21,6 @@ struct F1UnPar {
     cx: *mut HostMemCtx,
     morsel_cx: *mut HostMemCtx,
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_unnest_run(
     spec: *const c_void,
@@ -49,7 +40,6 @@ pub unsafe extern "C" fn sift_f1_unnest_run(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_f1_unnest_run_arms(
     cohort: *mut c_void,
     arms: *const c_void,
@@ -64,7 +54,6 @@ pub unsafe extern "C" fn sift_f1_unnest_run_arms(
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     spec: *const c_void,
@@ -122,7 +111,6 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     }
     out
 }
-
 pub unsafe extern "C" fn sift_rs_f1_unpar_plan(
     scan: *mut c_void,
     _router: *const c_void,
@@ -130,7 +118,6 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_plan(
 ) {
     unsafe { pg_result(ptr::null_mut(), || (&*scan.cast::<F1UnPar>()).plan(out)) };
 }
-
 pub unsafe extern "C" fn sift_rs_f1_unpar_morsel_begin(
     scan: *mut c_void,
     view: *const u64,
@@ -140,7 +127,6 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel_begin(
         (*scan.cast::<F1UnPar>()).view = if nview > 0 { view.cast() } else { ptr::null() };
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
     scan: *mut c_void,
     into: *mut c_void,
@@ -158,7 +144,6 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
             };
             let old = mcxt_switch(p.morsel_cx);
             (*p.u.pipe.cast::<CSiftAggPipe>()).group = into;
-
             let result = unnest_read_impl(
                 &mut p.u,
                 p.heap,
@@ -174,19 +159,16 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
             let mut p = Box::from_raw(scan.cast::<F1UnPar>());
-
             let result = crate::engine::pg::unnest_open::close_run(&mut p.u);
             mcxt_delete(p.cx);
             result
         });
     }
 }
-
 impl F1UnPar {
     unsafe fn plan(&self, out: *mut c_void) -> Result<(), SiftError> {
         let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 9, p0: self.heap, p1: self.index, p2: self.snap, p3: self.cx, p4: out);

@@ -1,25 +1,17 @@
-//! Rust port of ordered-scan, scan_prepare, view_datum, sort, col_keys,
-//! lead_range, amcanreturn, returned_tuple, and frontier walk/partition functions
-//! previously in `f2_agg_pg_f2as_ord.c`, `_sink.c`, and `_scan.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_op_err, f2_palloc_in, ptr_off_mut, rd_off, sift_f2as_bounds_wanted,
     sift_f2as_entry_time, sift_f2as_note_parts, sift_f2as_part_time, sift_f2as_part_wanted,
     sift_f2as_scan_bound, sift_f2as_scan_stat, sift_f2as_select_entry, sift_f2as_slab_wanted,
     sift_f2as_unit, wr_off,
 };
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::manifest::core::sift_manifest_overlaps;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftF2Rel, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-
 /* ---- Frontier walk_begin & partition_step ---- */
-
 pub unsafe fn sift_f2as_pg_frontier_walk_begin(
     rel: *mut HostRel,
     s: *mut c_void,
@@ -96,9 +88,6 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
         .position(|&col| col == bleaf + 1)
         .map_or(-1, |i| i as c_int);
     let mver: u64 = unsafe { rd_off(plan, 16) };
-    // CFrontierWalkView layout in `scan_frontier.rs`:
-    // bound(0), bleaf(8), lead_key(12), sort_flag0: u32(16), time_slot(20),
-    // npartitions(24), first(28), manifest_ver(32), staged_px(40), tails(48), plan_hydrated(56)
     unsafe {
         wr_off(out, 0, bound);
         wr_off(out, 8, bleaf);
@@ -114,7 +103,6 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
     }
     total
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_frontier_partition_step(
     rel: *mut HostRel,
@@ -130,7 +118,6 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
     pinfo_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut fr = SiftF2AsPgReq::sub(0).p(0, rel);
         if f2_op_err(3, &mut fr, err) != SiftStatus::Ok {
@@ -239,7 +226,6 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
         if nparts <= 0 {
             return 0;
         }
-        // CFrontierPartInfo: desc(0), has_col_delta(8), cd_flags: u16(10), wanted(12), in_time(13), sizeof=16
         let arr = f2_palloc_in(ptr::null_mut(), nparts as usize * 16, false, err);
         if crate::common::err_failed(err) {
             return 0;
@@ -269,17 +255,14 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
                 let _ = sift_f2as_scan_stat(&mut st1, err);
             }
             let elem = ptr_off_mut(arr, p * 16);
-
             wr_off(elem, 0, d);
             wr_off(elem, 8, hcd);
             wr_off(elem, 10, cd_flags);
             wr_off(elem, 12, wanted);
             wr_off(elem, 13, in_t);
         }
-
         *pinfo_out = arr;
         *nparts_out = nparts;
-
         1
     }
 }

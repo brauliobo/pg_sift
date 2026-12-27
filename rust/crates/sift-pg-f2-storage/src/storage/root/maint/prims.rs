@@ -1,20 +1,16 @@
-use core::ffi::{c_int, c_void};
-
-use sift_abi::ffi::CByteRange;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_part::rel_view::LeafCensusC;
-use sift_f2_part::tid_locate::GranuleDescC;
-
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::compact::runner::vac::maint_api::{
     sift_f2_step_budget, sift_maint_step_spent,
 };
-
 use crate::f2::storage::root::maint::inspect::{
     CInspFastMeta, CInspRelInfo, CInspScopeLens, CInspSecInfo,
 };
 use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC};
-
+use core::ffi::{c_int, c_void};
+use sift_abi::ffi::CByteRange;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_part::rel_view::LeafCensusC;
+use sift_f2_part::tid_locate::GranuleDescC;
 pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -54,7 +50,6 @@ pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
         })
     }
 }
-
 pub(super) unsafe fn sift_f2s3_maint_read_ranges_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -75,7 +70,6 @@ pub(super) unsafe fn sift_f2s3_maint_read_ranges_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_maint_seg_corrupt_try(
     _rel: *mut c_void,
     part_gen: u64,
@@ -97,7 +91,6 @@ pub(super) unsafe fn sift_f2s3_maint_seg_corrupt_try(
         })
     }
 }
-
 pub(super) unsafe fn sift_f2s3_maint_check_open_try(
     indexoid: u32,
     errctx_buf: *mut c_void,
@@ -115,11 +108,9 @@ pub(super) unsafe fn sift_f2s3_maint_check_open_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_maint_check_close(index: *mut HostRel, errctx_buf: *mut c_void) {
     unsafe { f2e_close(index, true, errctx_buf) };
 }
-
 pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
     fcinfo: *mut sift_abi::HostCallInfo,
     index_out: &mut *mut HostRel,
@@ -128,22 +119,18 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
     unsafe {
         let mut idx = core::ptr::null_mut();
         sift_pg_base::guard::host_out(0, |output, eb| f2e_open(fcinfo, 0, &mut idx, output, eb))?;
-
         let mut result_out = core::ptr::null_mut();
         if let Err(e) = sift_pg_base::host_result!(f2e_srf(fcinfo, 0, &mut result_out)) {
             f2e_close(idx.cast(), true, core::ptr::null_mut());
             return Err(e);
         }
-
         sift_pg_base::guard::host_out(core::ptr::null(), |output, eb| {
             f2e_schema(idx.cast(), ncols_out, output, eb)
         })?;
         *index_out = idx.cast();
-
         Ok(())
     }
 }
-
 pub(super) unsafe fn sift_f2s3_maint_leaves_part_stats_try(
     index: *mut HostRel,
     part: *const CSiftPart,
@@ -158,7 +145,6 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_part_stats_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_maint_leaves_emit_close_try(
     fcinfo: *mut sift_abi::HostCallInfo,
     index: *mut HostRel,
@@ -170,7 +156,6 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_emit_close_try(
         crate::storage::root::maint::sql::maint_leaves_emit_close_rs(fcinfo, index, lc, ncols, err)
     }
 }
-
 pub(super) unsafe fn sift_f2s3_maint_sql_dispatch_try(
     fn_id: c_int,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -181,14 +166,12 @@ pub(super) unsafe fn sift_f2s3_maint_sql_dispatch_try(
         crate::storage::root::maint::sql::maint_sql_dispatch_rs(fn_id, fcinfo, datum_out, err)
     }
 }
-
 pub(super) unsafe fn sift_f2s3_maint_verify_try(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::storage::root::maint::sql::maint_verify_rs(fcinfo, err) }
 }
-
 pub(super) unsafe fn sift_f2s3_pack_due_try(
     rel: *mut HostRel,
     due_out: &mut bool,
@@ -196,7 +179,6 @@ pub(super) unsafe fn sift_f2s3_pack_due_try(
     *due_out = crate::f2::manifest::mf::rt_read::manifest_pack_due_inner(rel)?;
     Ok(())
 }
-
 pub(super) unsafe fn sift_f2s3_pack_read_packable_try(
     rel: *mut HostRel,
     ents_out: &mut *mut CSiftPartitionEntry,
@@ -220,7 +202,6 @@ pub(super) unsafe fn sift_f2s3_pack_read_packable_try(
         })
     }
 }
-
 pub(super) unsafe fn sift_f2s3_pack_item_len_try(
     rel: *mut HostRel,
     d: *const CSiftPartDesc,
@@ -228,9 +209,8 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
     len_out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-
     use crate::f2::consts::SIFT_PACKED_SLOT_MAX_BYTES;
+    use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
     unsafe {
         let dr = &*d;
         let packable = (dr.ext_flags & SIFT_PART_EXT_REMOTE) == 0
@@ -250,7 +230,6 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
         st
     }
 }
-
 pub(super) unsafe fn sift_f2s3_pack_commit_batch_try(
     rel: *mut HostRel,
     cands: *const PackCand,
@@ -272,15 +251,12 @@ pub(super) unsafe fn sift_f2s3_pack_commit_batch_try(
         )
     }
 }
-
 pub(super) fn sift_f2s3_pack_step_budget() -> u64 {
     sift_f2_step_budget()
 }
-
 pub(super) fn sift_f2s3_pack_step_spent(budget: u64) -> bool {
     sift_maint_step_spent(budget)
 }
-
 pub(super) unsafe fn sift_f2s3_pack_meta_compat_try(
     rel: *mut HostRel,
     compat_out: &mut u64,
@@ -289,7 +265,6 @@ pub(super) unsafe fn sift_f2s3_pack_meta_compat_try(
     *compat_out = m.common.compat_flags;
     Ok(())
 }
-
 pub(super) unsafe fn sift_f2s3_pack_rehome_tail_commit_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -305,7 +280,6 @@ pub(super) unsafe fn sift_f2s3_pack_rehome_tail_commit_try(
         Ok(())
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_open_try(
     relid: u32,
     for_granules: bool,
@@ -339,7 +313,6 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
         })
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
     rel: *mut HostRel,
     is_derived: bool,
@@ -350,7 +323,6 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
         let blocks_out = sift_pg_base::guard::host_out(0, |output, eb| {
             f2e_guard(rel, is_derived, guarded_out, output, eb)
         })?;
-
         let nb = blocks_out;
         let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
         let mut st = crate::f2::manifest::common::CSiftFsmStats::default();
@@ -378,11 +350,9 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
         Ok(())
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_end_census(rel: *mut HostRel, guarded: bool) {
     unsafe { f2e_unguard(rel, guarded) };
 }
-
 pub(super) unsafe fn sift_f2s3_insp_part_hdr(
     part: *const CSiftPart,
     stream_bytes_out: &mut u64,
@@ -397,7 +367,6 @@ pub(super) unsafe fn sift_f2s3_insp_part_hdr(
         *ngranules_out = (*part).hdr.ngranules;
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_part_sec(
     part: *const CSiftPart,
     idx: c_int,
@@ -412,7 +381,6 @@ pub(super) unsafe fn sift_f2s3_insp_part_sec(
         };
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_part_open_raw_try(
     rel: *mut HostRel,
     header_blk: u32,
@@ -429,7 +397,6 @@ pub(super) unsafe fn sift_f2s3_insp_part_open_raw_try(
     *out = p;
     st
 }
-
 pub(super) unsafe fn sift_f2s3_insp_gran_exact_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -451,7 +418,6 @@ pub(super) unsafe fn sift_f2s3_insp_gran_exact_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_col_stats_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -467,7 +433,6 @@ pub(super) unsafe fn sift_f2s3_insp_col_stats_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_scope_lens_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -486,7 +451,6 @@ pub(super) unsafe fn sift_f2s3_insp_scope_lens_try(
         Ok(())
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_derived_parts_try(
     rel: *mut HostRel,
     cb: unsafe extern "C" fn(*mut HostRel, u64, *const CSiftPartDesc, *mut c_void),
@@ -495,7 +459,6 @@ pub(super) unsafe fn sift_f2s3_insp_derived_parts_try(
 ) -> SiftStatus {
     unsafe { f2e_derived_parts(rel, cb, arg, err) }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_pages_exact_try(
     rel: *mut HostRel,
     nblocks: u32,
@@ -513,7 +476,6 @@ pub(super) unsafe fn sift_f2s3_insp_pages_exact_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_cd_npages_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -525,7 +487,6 @@ pub(super) unsafe fn sift_f2s3_insp_cd_npages_try(
         Ok(())
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_emit_breakdown_try(
     fcinfo: *mut sift_abi::HostCallInfo,
     bytes: *const u64,
@@ -537,7 +498,6 @@ pub(super) unsafe fn sift_f2s3_insp_emit_breakdown_try(
         crate::storage::root::maint::sql::insp_emit_breakdown_rs(fcinfo, bytes, total, rows, err)
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_emit_sections_try(
     fcinfo: *mut sift_abi::HostCallInfo,
     rel: *mut HostRel,
@@ -552,7 +512,6 @@ pub(super) unsafe fn sift_f2s3_insp_emit_sections_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_shrink_detail_try(
     fcinfo: *mut sift_abi::HostCallInfo,
     rel: *mut HostRel,
@@ -567,7 +526,6 @@ pub(super) unsafe fn sift_f2s3_insp_shrink_detail_try(
         )
     }
 }
-
 pub(super) unsafe fn sift_f2s3_insp_granules_run_try(
     fcinfo: *mut sift_abi::HostCallInfo,
     rel: *mut HostRel,
@@ -582,7 +540,6 @@ pub(super) unsafe fn sift_f2s3_insp_granules_run_try(
         )
     }
 }
-
 unsafe extern "C" {
     pub(super) fn sift_f2s3_insp_close(handle_buf: *mut c_void);
     pub(super) fn sift_f2s3_pack_stage_pace_try(
@@ -606,7 +563,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 use super::sql_ffi::{
     f2e_close, f2e_derived_parts, f2e_diagnostic_open, f2e_guard, f2e_open, f2e_schema, f2e_srf,
     f2e_unguard,

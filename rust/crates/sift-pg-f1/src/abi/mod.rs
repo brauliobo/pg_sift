@@ -1,7 +1,4 @@
-//! Format 1 C-ABI struct mirrors and PostgreSQL leaf request structs.
-
 pub use sift_pg_base::abi::*;
-
 #[cfg(feature = "host-pg")]
 pub mod bm;
 #[cfg(feature = "host-pg")]

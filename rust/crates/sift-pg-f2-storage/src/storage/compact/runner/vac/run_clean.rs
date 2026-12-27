@@ -1,18 +1,3 @@
-//! Vacuum settle, clean-stamp, and owed-work helpers split from `vac_run_api.rs`.
-
-//! `vac_run_op_try` dispatcher and helpers split from `vac_run_api.rs`.
-
-//! Direct C-ABI entrypoints & `vac_run_op_try` dispatcher replacing `src/col/f2/vacuum/run.c` (989 C LOC).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel};
-
 use crate::f2::storage::abi::base::{
     CRelFileLocator, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
     sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_rel_locator, sift_f2d_rel_nblocks,
@@ -32,25 +17,24 @@ use crate::f2::storage::part::prune::{sift_f2_hot_cut, sift_f2_rel_cut};
 use crate::f2::storage::root::pg_prims::{VacReadGuard, sift_f2_pg_vac_delay_point_try};
 use crate::f2::storage::tier::vac::sift_rs_vac_fsm_reusable;
 use crate::host::sift_worker_paced;
-
-use crate::storage::compact::runner::pg_try::PG_EXCLUSIVE_LOCK;
-use crate::storage::compact::runner::pg_try::PartLockGuard;
-use crate::storage::compact::runner::pg_try::SIFT_PART_COMPACT;
-use crate::storage::compact::runner::pg_try::pg_try;
-use crate::storage::compact::runner::pg_try::pg_try_void;
-use crate::storage::compact::runner::pg_try::run_pg_call_out;
+use crate::storage::compact::runner::pg_try::{
+    PG_EXCLUSIVE_LOCK, PartLockGuard, SIFT_PART_COMPACT, part_pd_head, pg_try, pg_try_void,
+    run_pg_call_out,
+};
 use crate::storage::compact::runner::vac::maint_api::sift_f2_fold_pages;
-
-use crate::storage::compact::runner::pg_try::part_pd_head;
 use crate::storage::compact::runner::vac::run_api::*;
-
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub(crate) unsafe fn settle_due(
     rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     horizon: u64,
     backpressure: bool,
 ) {
-    // SAFETY: flushes due slabs, folds pending deletes, consolidates DVs within step budget.
     unsafe {
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
         let budget = sift_f2_step_budget();
@@ -96,13 +80,11 @@ pub(crate) unsafe fn settle_due(
         pg_free(mr.entries);
     }
 }
-
 pub(crate) unsafe fn delta_work_remains(
     rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     partition: *const CSiftPartitionEntry,
 ) -> bool {
-    // SAFETY: re-reads partition col_delta anchor and checks fold-due.
     unsafe {
         let mut entry: CSiftPartitionEntry = zeroed();
         if !sift_manifest_find_entry(
@@ -124,20 +106,16 @@ pub(crate) unsafe fn delta_work_remains(
             || sift_f2_fold_due_raw(rel, npages, flags, entry.total_bytes)
     }
 }
-
-/// # Safety
 #[repr(C)]
 pub(crate) struct OwedCompactHdr {
     pub(crate) n: c_int,
     _pad: u32,
 }
-
 pub(crate) unsafe extern "C" fn owed_lookup_compact(
     rel: *mut HostRel,
     arg: *const c_void,
     _level: c_int,
 ) {
-    // SAFETY: runs foreground compactions on owed partition entries.
     unsafe {
         let hdr = &*arg.cast::<OwedCompactHdr>();
         let entries = arg
@@ -171,9 +149,7 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(
         sift_f2d_mcxt_delete(cx);
     }
 }
-
 pub(crate) unsafe fn defer_scopes(rel: *mut HostRel, scoped: bool) {
-    // SAFETY: defers scope refresh and prunes bridge.
     unsafe {
         if scoped {
             let _ = sift_f2_scope_request_refresh(rel);
@@ -181,9 +157,7 @@ pub(crate) unsafe fn defer_scopes(rel: *mut HostRel, scoped: bool) {
         sift_f2s_bridge_prune(rel);
     }
 }
-
 pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void, _level: c_int) {
-    // SAFETY: executes deferred scope refresh + tail shrink/relocate.
     unsafe {
         let mut skip_scope = false;
         let scoped = sift_f2_scoped(rel);
@@ -207,16 +181,13 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
         let _ = sift_fsm_tail_shrink(rel, false);
     }
 }
-
 fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         pg_result_out(ptr::null_mut(), 0u64, |reusable| {
             sift_rs_vac_fsm_reusable(fs.class_blocks.as_ptr(), SIFT_FSM_NCLASSES, reusable)
         })
     }
 }
-
 pub(crate) unsafe fn clean_maint_fast_path(
     rel: *mut HostRel,
     mode: c_int,
@@ -224,7 +195,6 @@ pub(crate) unsafe fn clean_maint_fast_path(
     cut: CSiftCompactCut,
     meta_out: &mut CSiftColMeta,
 ) -> bool {
-    // SAFETY: checks clean maintenance stamp against current metapage & FSM stats.
     unsafe {
         if mode == SIFT_F2_VACUUM_MERGE_ALL
             || changed
@@ -304,7 +274,6 @@ pub(crate) unsafe fn clean_maint_fast_path(
         true
     }
 }
-
 pub(crate) unsafe fn clean_maint_record(
     rel: *mut HostRel,
     meta: &CSiftColMeta,
@@ -312,10 +281,8 @@ pub(crate) unsafe fn clean_maint_record(
     settled_version: u64,
     cut: CSiftCompactCut,
 ) {
-    // SAFETY: records clean stamp when all partitions and FSM are completely clean.
     unsafe {
-        let m = &*meta;
-        let r = &*mr;
+        let (m, r) = (&*meta, &*mr);
         if settled_version == 0
             || sift_f2_scoped(rel)
             || m.manifest_version != settled_version
@@ -372,9 +339,7 @@ pub(crate) unsafe fn clean_maint_record(
         sift_maint_clean_set((&raw const stamp).cast());
     }
 }
-
 pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: &CSiftColMeta, lock_skipped: bool) {
-    // SAFETY: updates PG stats, pops errctx, logs trace.
     unsafe {
         let vr = &mut *v;
         (*vr.stats).num_pages = sift_f2d_rel_nblocks(vr.rel);
@@ -389,7 +354,6 @@ pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: &CSiftColMeta, lock_skipp
         sift_f2_pace_pay();
     }
 }
-
 pub(crate) unsafe fn hand_off_entries(
     rel: *mut HostRel,
     spec: *const CSiftPartSpec,
@@ -398,7 +362,6 @@ pub(crate) unsafe fn hand_off_entries(
     cut: CSiftCompactCut,
     backpressure: bool,
 ) -> bool {
-    // SAFETY: hands off autovacuum partition work to background maintenance queue.
     unsafe {
         if !sift_f2v_is_autovac() || !sift_maint_here_available() {
             return false;
@@ -419,8 +382,6 @@ pub(crate) unsafe fn hand_off_entries(
         ok
     }
 }
-
-/// Caller upholds PostgreSQL C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_vac_fold_high_cd(
     rel: *mut HostRel,
@@ -433,7 +394,6 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
     keep_dead: bool,
     progress: *mut bool,
 ) -> c_int {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call`.
     unsafe {
         let (mut _mp, mut budget, mut _l0) = (0u32, 0u64, 0u32);
         sift_f2v_limits_cd_fold(&mut _mp, &mut budget, &mut _l0);
@@ -469,9 +429,6 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
         step
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_foreground(
     rel: *mut HostRel,
@@ -486,7 +443,6 @@ pub unsafe fn sift_compact_foreground(
     l0_only: bool,
     cd_written: *mut u64,
 ) -> c_int {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call_out(rel, SIFT_MSTEP_DONE, || {
             sift_f2v_visit(2);
@@ -564,16 +520,12 @@ pub unsafe fn sift_compact_foreground(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants.
 pub(crate) unsafe fn sift_f2_vac_shrink_tail(
     rel: *mut HostRel,
     horizon: u64,
     hot_cut: i64,
     cursor: *mut CSiftMaintCursor,
 ) -> CSiftTailShrinkResult {
-    // SAFETY: zero live `Drop` locals across throwing PG/FSM calls.
     unsafe {
         sift_maint_stage(TRUNCATE_PHASE as u32, 0, 2);
         let shrink = sift_fsm_tail_shrink(rel, false);

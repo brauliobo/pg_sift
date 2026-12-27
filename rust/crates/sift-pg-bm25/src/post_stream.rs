@@ -1,22 +1,12 @@
-//! Thin C-ABI shim driving `SiftPostStream` / `SiftPostWindow` / Format 11 LIST
-//! streaming / streamed TF decoding through `#![forbid(unsafe_code)]`
-//! `sift_bm25::posting::stream_driver`.
-
-use core::ffi::{c_int, c_void};
-
 use super::SiftCur;
+use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::SiftBmw128 as SafeBmw128;
 use sift_bm25::posting::stream_driver::{PostStreamHost, PostStreamState, StreamPhase};
-use sift_bm25::posting::tf::CGroupBounds;
-use sift_bm25::posting::tf::CTfPos;
+use sift_bm25::posting::tf::{CGroupBounds, CTfPos};
 use sift_host::SiftError;
-
-/// Opaque Rust handle backing `SiftPostStream`.
 #[derive(Debug)]
 pub struct RsPostStream(PostStreamState);
-
-/// Host callbacks supplied by `src/bm25/bridge/posting.c`.
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPostStreamOps {
     pub read_bytes: Option<
@@ -34,8 +24,6 @@ pub struct SiftPostStreamOps {
         Option<unsafe extern "C" fn(*mut u8, *const u8, *const u8, *const u8, *mut CTfPos, u32)>,
     pub bmw128_ub_scan: Option<unsafe extern "C" fn(*const u8, u32, f32, f32, f32) -> f32>,
 }
-
-/// Output metadata from `sift_rs_ps_open`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPostStreamOpenOut {
@@ -48,35 +36,29 @@ pub struct SiftPostStreamOpenOut {
     pub list_w: u32,
     pub plen: u64,
 }
-
 fn errbuf_to_sift(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     SiftError::from_err_buf(st, eb)
 }
-
 struct HostAdapter {
     ctx: *mut c_void,
     ops: SiftPostStreamOps,
     tf_out: *mut u8,
 }
-
 impl PostStreamHost for HostAdapter {
     fn read_bytes(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
         let cb = self.ops.read_bytes.ok_or_else(|| SiftError::Invariant {
             msg: "missing read_bytes".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `post_read` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, off, dst.as_mut_ptr(), dst.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(errbuf_to_sift(st, &eb));
         }
         Ok(())
     }
-
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         if let Some(cb) = self.ops.check_interrupts {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: `cb` wraps `CHECK_FOR_INTERRUPTS` in `PG_TRY`.
             let st = unsafe { cb(&mut eb) };
             if st != SiftStatus::Ok {
                 return Err(errbuf_to_sift(st, &eb));
@@ -84,7 +66,6 @@ impl PostStreamHost for HostAdapter {
         }
         Ok(())
     }
-
     fn on_phase(&mut self, phase: StreamPhase) {
         if let Some(cb) = self.ops.on_phase {
             let code = match phase {
@@ -95,56 +76,41 @@ impl PostStreamHost for HostAdapter {
                 StreamPhase::PostWindowSeek => 4,
                 StreamPhase::PostOpenStream => 5,
             };
-            // SAFETY: non-throwing phase counter hook.
             unsafe { cb(code) };
         }
     }
-
     fn on_meta_bytes(&mut self, bytes: usize) {
         if let Some(cb) = self.ops.on_meta_bytes {
-            // SAFETY: testing stats hook.
             unsafe { cb(bytes) };
         }
     }
-
     fn on_meta_decoded(&mut self, n: u32) {
         if let Some(cb) = self.ops.on_meta_decoded {
-            // SAFETY: testing stats hook.
             unsafe { cb(n) };
         }
     }
-
     fn on_resident_groups(&mut self, n: u32) {
         if let Some(cb) = self.ops.on_resident_groups {
-            // SAFETY: testing stats hook.
             unsafe { cb(n) };
         }
     }
-
     fn on_stream_group(&mut self) {
         if let Some(cb) = self.ops.on_stream_group {
-            // SAFETY: testing stats hook.
             unsafe { cb() };
         }
     }
-
     fn on_stream_bytes(&mut self, bytes: usize) {
         if let Some(cb) = self.ops.on_stream_bytes {
-            // SAFETY: testing stats hook.
             unsafe { cb(self.ctx, bytes) };
         }
     }
-
     fn on_tf_decode(&mut self, is_block: bool, cnt: u32) {
         if let Some(cb) = self.ops.on_tf_decode {
-            // SAFETY: testing stats hook.
             unsafe { cb(is_block, cnt) };
         }
     }
-
     fn decode_tf(&mut self, l1: &[u8], nib: &[u8], esc: &[u8], pos: &mut CTfPos, cnt: u32) {
         if let Some(cb) = self.ops.tf_decode {
-            // SAFETY: slices include `SIFT_KERN_PAD` trailing zero bytes; `tf_out` holds `cnt` bytes.
             unsafe {
                 cb(
                     self.tf_out,
@@ -157,7 +123,6 @@ impl PostStreamHost for HostAdapter {
             }
         }
     }
-
     fn bmw128_ub_scan(
         &mut self,
         arr: &[SafeBmw128],
@@ -173,11 +138,9 @@ impl PostStreamHost for HostAdapter {
         for i in 0..n {
             raw[i * 4..(i + 1) * 4].copy_from_slice(&arr[i].to_le_bytes());
         }
-        // SAFETY: `raw[..n * 4]` holds `n` valid 4-byte `SiftBmw128` entries.
         unsafe { cb(raw.as_ptr(), n as u32, k1_1mb, k1_b_inv, w_scale) }
     }
 }
-
 impl HostAdapter {
     fn new(ctx: *mut c_void, ops: SiftPostStreamOps) -> Self {
         Self {
@@ -187,11 +150,6 @@ impl HostAdapter {
         }
     }
 }
-
-/// Opens a `RsPostStream`.
-///
-/// # Safety
-/// `ops`, `meta_out`, `out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ps_open(
     ctx: *mut c_void,
@@ -206,18 +164,16 @@ pub unsafe fn sift_rs_ps_open(
     meta_out: *mut SiftPostStreamOpenOut,
     out: *mut *mut RsPostStream,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ops` is valid.
-    let ops_v = unsafe { *ops };
-    let mut host = HostAdapter {
-        ctx,
-        ops: ops_v,
-        tf_out: core::ptr::null_mut(),
-    };
-    let (st, meta) = PostStreamState::open(
-        &mut host, post_off, blob_len, codec_len, df, nnib, pos_len, flags,
-    )?;
-    // SAFETY: output pointers are writable.
     unsafe {
+        let ops_v = *ops;
+        let mut host = HostAdapter {
+            ctx,
+            ops: ops_v,
+            tf_out: core::ptr::null_mut(),
+        };
+        let (st, meta) = PostStreamState::open(
+            &mut host, post_off, blob_len, codec_len, df, nnib, pos_len, flags,
+        )?;
         *meta_out = SiftPostStreamOpenOut {
             ng: meta.ng,
             nbmw: meta.nbmw,
@@ -229,106 +185,47 @@ pub unsafe fn sift_rs_ps_open(
             plen: meta.plen,
         };
         *out = Box::into_raw(Box::new(RsPostStream(st)));
+        Ok(())
     }
-    Ok(())
 }
-
-/// Clones a `RsPostStream` with fresh scratch buffers (`sift_post_clone`).
-///
-/// # Safety
-/// `src` must be valid.
 pub unsafe extern "C" fn sift_rs_ps_clone(src: *const RsPostStream) -> *mut RsPostStream {
-    // SAFETY: `src` is valid.
     let cloned = unsafe { (*src).0.clone_fresh() };
     Box::into_raw(Box::new(RsPostStream(cloned)))
 }
-
-/// Drops a `RsPostStream`.
-///
-/// # Safety
-/// `s` must be null or returned by `sift_rs_ps_open` / `sift_rs_ps_clone`.
 pub unsafe extern "C" fn sift_rs_ps_drop(s: *mut RsPostStream) {
     if !s.is_null() {
-        // SAFETY: `s` was allocated with `Box::into_raw`.
         drop(unsafe { Box::from_raw(s) });
     }
 }
-
-/// Returns basic metadata (`is_list`, `nwin`, `nrows`, `groups`, `plen`, `list_ob`, `list_w`).
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe extern "C" fn sift_rs_ps_is_list(s: *const RsPostStream) -> bool {
-    // SAFETY: `s` is valid.
     unsafe { (*s).0.is_list }
 }
-
-/// Returns `nwin` of `RsPostStream`.
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe extern "C" fn sift_rs_ps_nwin(s: *const RsPostStream) -> u32 {
-    // SAFETY: `s` is valid.
     unsafe { (*s).0.nwin }
 }
-
-/// Returns `nrows` of `RsPostStream`.
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe extern "C" fn sift_rs_ps_nrows(s: *const RsPostStream) -> u32 {
-    // SAFETY: `s` is valid.
     unsafe { (*s).0.nrows }
 }
-
-/// Returns `groups` stream offset of `RsPostStream`.
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe extern "C" fn sift_rs_ps_groups_off(s: *const RsPostStream) -> u64 {
-    // SAFETY: `s` is valid.
     unsafe { (*s).0.groups }
 }
-
-/// Returns `plen` of `RsPostStream`.
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe extern "C" fn sift_rs_ps_plen(s: *const RsPostStream) -> u64 {
-    // SAFETY: `s` is valid.
     unsafe { (*s).0.plen }
 }
-
-/// Returns Format 11 sidecar bytes of `RsPostStream`.
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe extern "C" fn sift_rs_ps_fmt11_bytes(s: *const RsPostStream) -> u64 {
-    // SAFETY: `s` is valid.
     unsafe { (*s).0.fmt11_bytes() }
 }
-
-/// Resets streamed LIST cursor state on rewind (`list_span_idx = 0`) and returns `(ob, w)`.
-///
-/// # Safety
-/// `s`, `ob_out`, and `w_out` must be valid.
 pub unsafe extern "C" fn sift_rs_ps_rewind_list(
     s: *mut RsPostStream,
     ob_out: *mut u8,
     w_out: *mut u32,
 ) {
-    // SAFETY: `s` and output pointers are valid.
     unsafe {
         (*s).0.list_span_idx = 0;
         *ob_out = (*s).0.list_ob;
         *w_out = (*s).0.list_w;
     }
 }
-
-/// Loads window containing `i` and returns pointer to its `CGroupBounds` entry.
-///
-/// # Safety
-/// `s`, `ops`, `out` must be valid.
 pub unsafe fn sift_rs_ps_window_bound(
     s: *mut RsPostStream,
     ctx: *mut c_void,
@@ -336,25 +233,20 @@ pub unsafe fn sift_rs_ps_window_bound(
     i: u32,
     out: *mut *const CGroupBounds,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s` and `ops` are valid.
-    let (st, ops_v) = unsafe { (&mut (*s).0, *ops) };
-    let mut host = HostAdapter {
-        ctx,
-        ops: ops_v,
-        tf_out: core::ptr::null_mut(),
-    };
-    let slot = st.ensure_window(&mut host, i)?;
-    let w = &st.win[slot];
-    let p = &w.bounds[(i - w.first) as usize] as *const CGroupBounds;
-    // SAFETY: `out` is writable.
-    unsafe { *out = p };
-    Ok(())
+    unsafe {
+        let (st, ops_v) = (&mut (*s).0, *ops);
+        let mut host = HostAdapter {
+            ctx,
+            ops: ops_v,
+            tf_out: core::ptr::null_mut(),
+        };
+        let slot = st.ensure_window(&mut host, i)?;
+        let w = &st.win[slot];
+        let p = &w.bounds[(i - w.first) as usize] as *const CGroupBounds;
+        *out = p;
+        Ok(())
+    }
 }
-
-/// Returns `sift_post_window_max_bound`.
-///
-/// # Safety
-/// `s`, `ops`, `out` must be valid.
 pub unsafe fn sift_rs_ps_window_max_bound(
     s: *const RsPostStream,
     ctx: *mut c_void,
@@ -362,19 +254,14 @@ pub unsafe fn sift_rs_ps_window_max_bound(
     win: u32,
     out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s` and `ops` are valid.
-    let (st, ops_v) = unsafe { (&(*s).0, *ops) };
-    let mut host = HostAdapter::new(ctx, ops_v);
-    let v = st.window_max_bound(&mut host, win)?;
-    // SAFETY: `out` is writable.
-    unsafe { *out = v };
-    Ok(())
+    unsafe {
+        let (st, ops_v) = (&(*s).0, *ops);
+        let mut host = HostAdapter::new(ctx, ops_v);
+        let v = st.window_max_bound(&mut host, win)?;
+        *out = v;
+        Ok(())
+    }
 }
-
-/// Executes `sift_post_window_seek`.
-///
-/// # Safety
-/// `s`, `ops`, `out` must be valid.
 pub unsafe fn sift_rs_ps_window_seek(
     s: *mut RsPostStream,
     ctx: *mut c_void,
@@ -383,23 +270,18 @@ pub unsafe fn sift_rs_ps_window_seek(
     gid: u32,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s` and `ops` are valid.
-    let (st, ops_v) = unsafe { (&mut (*s).0, *ops) };
-    let mut host = HostAdapter {
-        ctx,
-        ops: ops_v,
-        tf_out: core::ptr::null_mut(),
-    };
-    let idx = st.window_seek_gid(&mut host, start, gid)?;
-    // SAFETY: `out` is writable.
-    unsafe { *out = idx };
-    Ok(())
+    unsafe {
+        let (st, ops_v) = (&mut (*s).0, *ops);
+        let mut host = HostAdapter {
+            ctx,
+            ops: ops_v,
+            tf_out: core::ptr::null_mut(),
+        };
+        let idx = st.window_seek_gid(&mut host, start, gid)?;
+        *out = idx;
+        Ok(())
+    }
 }
-
-/// Executes `post_locate`: seeks `gid` from `start` and binds `cur->gr` pointers to the loaded window.
-///
-/// # Safety
-/// `s`, `cur`, `ops`, `out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ps_locate(
     s: *mut RsPostStream,
@@ -410,7 +292,6 @@ pub unsafe fn sift_rs_ps_locate(
     gid: u32,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (st, ops_v) = (&mut (*s).0, *ops);
         let mut host = HostAdapter {
@@ -423,7 +304,6 @@ pub unsafe fn sift_rs_ps_locate(
             let slot = st.ensure_window(&mut host, idx)?;
             let w = &st.win[slot];
             let wide = st.wide;
-
             (*cur).u.gr.first = w.first;
             (*cur).u.gr.key = w.key.as_ptr();
             (*cur).u.gr.base = w.base.as_ptr();
@@ -435,11 +315,6 @@ pub unsafe fn sift_rs_ps_locate(
         Ok(())
     }
 }
-
-/// Reads group payload bytes into `RsPostStream.payload`.
-///
-/// # Safety
-/// `s`, `ops`, `out` must be valid.
 pub unsafe fn sift_rs_ps_group_read(
     s: *mut RsPostStream,
     ctx: *mut c_void,
@@ -448,23 +323,18 @@ pub unsafe fn sift_rs_ps_group_read(
     len: u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s` and `ops` are valid.
-    let (st, ops_v) = unsafe { (&mut (*s).0, *ops) };
-    let mut host = HostAdapter {
-        ctx,
-        ops: ops_v,
-        tf_out: core::ptr::null_mut(),
-    };
-    let slice = st.read_group_payload(&mut host, off, len)?;
-    // SAFETY: `out` is writable.
-    unsafe { *out = slice.as_ptr() };
-    Ok(())
+    unsafe {
+        let (st, ops_v) = (&mut (*s).0, *ops);
+        let mut host = HostAdapter {
+            ctx,
+            ops: ops_v,
+            tf_out: core::ptr::null_mut(),
+        };
+        let slice = st.read_group_payload(&mut host, off, len)?;
+        *out = slice.as_ptr();
+        Ok(())
+    }
 }
-
-/// Returns whether group `gr_i` has `SIFT_GS_ALL_TF1`.
-///
-/// # Safety
-/// `s`, `ops`, `out` must be valid.
 pub unsafe fn sift_rs_ps_group_all_tf1(
     s: *mut RsPostStream,
     ctx: *mut c_void,
@@ -472,19 +342,14 @@ pub unsafe fn sift_rs_ps_group_all_tf1(
     gr_i: u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s` and `ops` are valid.
-    let (st, ops_v) = unsafe { (&mut (*s).0, *ops) };
-    let mut host = HostAdapter::new(ctx, ops_v);
-    let v = st.group_all_tf1(&mut host, gr_i)?;
-    // SAFETY: `out` is writable.
-    unsafe { *out = v };
-    Ok(())
+    unsafe {
+        let (st, ops_v) = (&mut (*s).0, *ops);
+        let mut host = HostAdapter::new(ctx, ops_v);
+        let v = st.group_all_tf1(&mut host, gr_i)?;
+        *out = v;
+        Ok(())
+    }
 }
-
-/// Decodes a streamed TF range `[blk_rank, blk_rank + blk_cnt)` into `tf_out`.
-///
-/// # Safety
-/// `s`, `ops`, `tf_out[..blk_cnt]`, and `err` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ps_tf_range(
     s: *mut RsPostStream,
@@ -499,23 +364,19 @@ pub(crate) unsafe fn sift_rs_ps_tf_range(
     is_block: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `s` and `ops` are valid.
-        let (st, ops_v) = unsafe { (&mut (*s).0, *ops) };
-        let mut host = HostAdapter {
-            ctx,
-            ops: ops_v,
-            tf_out,
+    unsafe {
+        let _f = || {
+            let (st, ops_v) = (&mut (*s).0, *ops);
+            let mut host = HostAdapter {
+                ctx,
+                ops: ops_v,
+                tf_out,
+            };
+            st.decode_tf_range(&mut host, gr_i, base, n, blk_rank, blk_cnt, is_block)
         };
-        st.decode_tf_range(&mut host, gr_i, base, n, blk_rank, blk_cnt, is_block)
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Computes `sift_post_bmw128_ub` for a streamed cursor.
-///
-/// # Safety
-/// `s`, `ops`, `out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ps_bmw128_ub(
     s: *const RsPostStream,
@@ -529,23 +390,18 @@ pub unsafe fn sift_rs_ps_bmw128_ub(
     w_scale: f32,
     out: *mut f32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `s` and `ops` are valid.
-    let (st, ops_v) = unsafe { (&(*s).0, *ops) };
-    let mut host = HostAdapter {
-        ctx,
-        ops: ops_v,
-        tf_out: core::ptr::null_mut(),
-    };
-    let v = st.bmw128_ub(&mut host, rank_lo, rank_hi, k1, b, avgdl, w_scale)?;
-    // SAFETY: `out` is writable.
-    unsafe { *out = v };
-    Ok(())
+    unsafe {
+        let (st, ops_v) = (&(*s).0, *ops);
+        let mut host = HostAdapter {
+            ctx,
+            ops: ops_v,
+            tf_out: core::ptr::null_mut(),
+        };
+        let v = st.bmw128_ub(&mut host, rank_lo, rank_hi, k1, b, avgdl, w_scale)?;
+        *out = v;
+        Ok(())
+    }
 }
-
-/// Loads target span (or extends overlapping spans) for streamed Format 11 LIST cursor seeking.
-///
-/// # Safety
-/// `s`, `cur`, `ops`, `ls_seek_try`, `out_grp` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ps_list_seek(
     s: *mut RsPostStream,
@@ -563,13 +419,11 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
     >,
     out_grp: &mut *const sift_pg_core::bm25::simd::SiftGrp,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (st, ops_v) = (&mut (*s).0, *ops);
         let seek_cb = ls_seek_try.ok_or_else(|| SiftError::Invariant {
             msg: "missing ls_seek_try".to_owned(),
         })?;
-
         if (*cur).state == 2 {
             *out_grp = core::ptr::null();
             return Ok(());
@@ -578,7 +432,6 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
             *out_grp = &(*cur).g;
             return Ok(());
         }
-
         let mut host = HostAdapter {
             ctx,
             ops: ops_v,
@@ -608,10 +461,8 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
                     bind_list_span(&mut *(cur), &st.payload, slice.len, slice.prev, slice.n);
                     continue;
                 }
-
                 (*cur).state = 2;
                 *out_grp = core::ptr::null();
-
                 return Ok(());
             }
             let (at_end, gid) = ((*cur).u.ls.i == (*cur).u.ls.n, (*g).gid);
@@ -635,17 +486,13 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
                     });
                 }
             }
-
             (*cur).g.base += st.list_span_lo;
             *out_grp = &(*cur).g;
-
             return Ok(());
         }
     }
 }
-
 fn bind_list_span(cur: &mut SiftCur, payload: &[u8], len: usize, prev: u64, n: u32) {
-    // SAFETY: `cur` is a valid LIST cursor and `payload[..len]` stays alive until next load.
     unsafe {
         let p = payload.as_ptr();
         cur.u.ls.p = p;

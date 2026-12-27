@@ -1,5 +1,3 @@
-//! Submodule split from `cells.rs`.
-
 use crate::hooks::{sift_agg_cells_agg_ok, sift_agg_cells_filter_dims, sift_agg_cells_range_dim};
 use crate::hooks::{sift_rs_un_cells_classify_key, sift_rs_un_ext_elem_slots};
 use crate::hooks::{sift_rs_un_cells_spec_header_ok, sift_rs_un_cells_vqual_oid_ok};
@@ -37,7 +35,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
-
 fn vqual_atom_ok(
     atom: *const c_void,
     attno: &mut i32,
@@ -101,7 +98,6 @@ fn vqual_atom_ok(
     let strat = sr.execute()?.u64s[0] as i32;
     Ok((BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat))
 }
-
 pub fn vqual_absent_leaf_inner(clause: *const c_void) -> Result<c_int, SiftError> {
     let cn = node_inspect(clause)?;
     if cn.tag != TAG_BOOLEXPR || cn.i32s[0] != NOT_EXPR || list_len(cn.ptrs[0])? == 0 {
@@ -118,16 +114,10 @@ pub fn vqual_absent_leaf_inner(clause: *const c_void) -> Result<c_int, SiftError
         Ok(-1)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_cells_vqual_absent_leaf`.
-///
-/// # Safety
-/// `clause` must be valid PG `Node` or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cells_vqual_absent_leaf(clause: *const c_void) -> c_int {
     pg_call_ret(-1, || vqual_absent_leaf_inner(clause))
 }
-
 fn vqual_array_var_ok(
     v_node: &crate::plan::unnest::host::SiftUnPgNode,
     arr_type: u32,
@@ -153,7 +143,6 @@ fn vqual_array_var_ok(
     sr.u32s[1] = family;
     Ok(sr.execute()?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
 }
-
 fn vqual_param_array_ok(clause: *const c_void) -> Result<bool, SiftError> {
     let cn = node_inspect(clause)?;
     if cn.tag != TAG_SAOP
@@ -172,7 +161,6 @@ fn vqual_param_array_ok(clause: *const c_void) -> Result<bool, SiftError> {
     }
     vqual_array_var_ok(&lhs, rhs.u32s[0], cn.u32s[0])
 }
-
 fn vqual_excl_ok(clause: *const c_void) -> Result<bool, SiftError> {
     let cn = node_inspect(clause)?;
     if cn.tag != TAG_SAOP || cn.i32s[0] != 0 || list_len(cn.ptrs[0])? != 2 {
@@ -193,12 +181,10 @@ fn vqual_excl_ok(clause: *const c_void) -> Result<bool, SiftError> {
     let lim = requests::WorkLimit::default().execute()?.u64s[0] as i64;
     Ok(i64::from(ainfo.i32s[1]) <= lim && ainfo.i32s[2] == 0)
 }
-
 pub unsafe fn cells_vqual_ok_inner(
     spec_ptr: *const CSiftAggSpec,
     rdim: c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let spec = &*spec_ptr;
         let vlen = list_len(spec.vqual)?;
@@ -208,9 +194,7 @@ pub unsafe fn cells_vqual_ok_inner(
         if spec.vqual.is_null() {
             return Ok(true);
         }
-        let mut attno = 0i32;
-        let mut vartype = 0u32;
-        let mut ok = true;
+        let (mut attno, mut vartype, mut ok) = (0i32, 0u32, true);
         for i in 0..vlen {
             let clause = list_nth(spec.vqual, i)?;
             if spec.naggs == 0 && vqual_absent_leaf_inner(clause)? >= 0 {
@@ -267,18 +251,9 @@ pub unsafe fn cells_vqual_ok_inner(
         Ok(ok && (attno == 0 || rdim < 0 || vartype == (*spec.ext).dim[rdim as usize].ftype[0]))
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_cells_vqual_ok`.
-///
-/// # Safety
-/// `spec` must be valid.
 pub unsafe fn sift_agg_cells_vqual_ok(spec: *const CSiftAggSpec, rdim: c_int) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `spec` is valid.
-        unsafe { cells_vqual_ok_inner(spec, rdim) }
-    })
+    pg_call_ret(false, || unsafe { cells_vqual_ok_inner(spec, rdim) })
 }
-
 unsafe fn spec_ok(
     spec_ptr: *const CSiftAggSpec,
     allow_vqual: bool,
@@ -286,7 +261,6 @@ unsafe fn spec_ok(
     ldim_out: &mut c_int,
     kdim_out: &mut c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let spec = &*spec_ptr;
         let x = spec.ext;
@@ -325,9 +299,7 @@ unsafe fn spec_ok(
         Ok(true)
     }
 }
-
 pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let spec = &*spec_ptr;
         let rdim = if !spec.ext.is_null() {
@@ -394,55 +366,38 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
         Ok(false)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_cells_may_raise`.
-///
-/// # Safety
-/// `spec` must be valid.
 pub unsafe fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> bool {
-    pg_call_ret(true, || {
-        // SAFETY: `spec` is valid.
-        unsafe { cells_may_raise_inner(spec) }
-    })
+    pg_call_ret(true, || unsafe { cells_may_raise_inner(spec) })
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_filter_only`.
-///
-/// # Safety
-/// `spec` must be valid; `ee` may be null.
 pub unsafe extern "C" fn sift_agg_elem_filter_only(
     spec_ptr: *const CSiftAggSpec,
     ee: *const c_void,
 ) -> u64 {
-    pg_call_ret(0, || {
-        // SAFETY: `spec_ptr` is valid.
-        unsafe {
-            let spec = &*spec_ptr;
-            let mut other = elem_eval_cols_inner(ee)?;
-            let mut only = 0u64;
-            for i in 0..spec.nkeys as usize {
-                let _ = col_dims(spec, &*spec.key.add(i), &mut other)?;
-            }
-            for k in 0..spec.nderive as usize {
-                let _ = derive_dims(spec, k, &mut other)?;
-            }
-            other |= sift_rs_un_ext_elem_slots(spec.ext);
-            let mut f = filter_cols(spec_ptr, false)?;
-            while f != 0 {
-                let idx = f.trailing_zeros() as usize;
-                f &= f - 1;
-                let c = &spec.fcol[idx];
-                if c.derive > 0 {
-                    let _ = col_dims(spec, c, &mut other)?;
-                } else if c.src == SAGG_SRC_ELEM {
-                    only |= 1u64 << (c.slot as u32);
-                }
-            }
-            Ok(only & !other)
+    pg_call_ret(0, || unsafe {
+        let spec = &*spec_ptr;
+        let mut other = elem_eval_cols_inner(ee)?;
+        let mut only = 0u64;
+        for i in 0..spec.nkeys as usize {
+            let _ = col_dims(spec, &*spec.key.add(i), &mut other)?;
         }
+        for k in 0..spec.nderive as usize {
+            let _ = derive_dims(spec, k, &mut other)?;
+        }
+        other |= sift_rs_un_ext_elem_slots(spec.ext);
+        let mut f = filter_cols(spec_ptr, false)?;
+        while f != 0 {
+            let idx = f.trailing_zeros() as usize;
+            f &= f - 1;
+            let c = &spec.fcol[idx];
+            if c.derive > 0 {
+                let _ = col_dims(spec, c, &mut other)?;
+            } else if c.src == SAGG_SRC_ELEM {
+                only |= 1u64 << (c.slot as u32);
+            }
+        }
+        Ok(only & !other)
     })
 }
-
 pub unsafe fn elem_cells_ok_f2_inner(
     spec_ptr: *const CSiftAggSpec,
     ee: *const c_void,
@@ -450,13 +405,9 @@ pub unsafe fn elem_cells_ok_f2_inner(
     allow_vqual: bool,
     allow_month: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `spec_ptr` is valid.
     unsafe {
         let spec = &*spec_ptr;
-        let mut ldim = -1;
-        let mut kdim = -1;
-        let mut has_month = false;
-        let mut ok = true;
+        let (mut ldim, mut kdim, mut has_month, mut ok) = (-1, -1, false, true);
         let mut jexpr_ok = [false; SIFT_AGG_MAX_KEYS];
         let mut derive_ok = [false; SIFT_AGG_MAX_DERIVE];
         *dims = elem_eval_cols_inner(ee)?;
@@ -599,11 +550,6 @@ pub unsafe fn elem_cells_ok_f2_inner(
         Ok(ok && (!allow_month || spec.nbins == 0 || has_month))
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_cells_ok_f2`.
-///
-/// # Safety
-/// `spec` and `dims` must be valid; `ee` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
     spec: *const CSiftAggSpec,
@@ -612,24 +558,17 @@ pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
     allow_vqual: bool,
     allow_month: bool,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `spec` and `dims` are valid.
-        unsafe { elem_cells_ok_f2_inner(spec, ee, &mut *dims, allow_vqual, allow_month) }
+    pg_call_ret(false, || unsafe {
+        elem_cells_ok_f2_inner(spec, ee, &mut *dims, allow_vqual, allow_month)
     })
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_cells_ok`.
-///
-/// # Safety
-/// `spec` and `dims` must be valid; `ee` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_cells_ok(
     spec: *const CSiftAggSpec,
     ee: *const c_void,
     dims: *mut u64,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `spec` and `dims` are valid.
-        unsafe { elem_cells_ok_f2_inner(spec, ee, &mut *dims, false, false) }
+    pg_call_ret(false, || unsafe {
+        elem_cells_ok_f2_inner(spec, ee, &mut *dims, false, false)
     })
 }

@@ -1,24 +1,17 @@
-//! Live C-ABI cutover for `src/core/f1/live/repair.c` (deleted), backed by `sift-f1-store`.
-
+use crate::common::corrupt_index_err;
 use crate::common::host_out;
+use crate::consts::{
+    SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_SIZE,
+};
 use crate::guard::opt_slice;
 use crate::store::shims::{sift_f1c_live_rewrite_page_try, sift_f1c_read_page_raw_try};
 use crate::store::store::rel_name;
 use sift_abi::align::align8;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
 use sift_f1_store::dir_substrate::wire::SiftPageType;
-
-use crate::common::corrupt_index_err;
-use crate::consts::{
-    SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_SIZE,
-};
-
 const LIVE_HDR_SIZE: usize = 8;
-
 pub use crate::bm25::seg_abi::CSiftLive;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLiveUnit {
@@ -26,7 +19,6 @@ pub struct CSiftLiveUnit {
     pub nrows: u32,
     pub rank_base: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLiveAudit {
@@ -39,17 +31,14 @@ pub struct CSiftLiveAudit {
     pub pages_written: u32,
     pub _pad2: u32,
 }
-
 #[inline]
 const fn live_start(nsb: u32) -> usize {
     LIVE_HDR_SIZE + align8((nsb as usize).div_ceil(8))
 }
-
 #[inline]
 const fn live_total_bytes(l: &CSiftLive) -> u64 {
     live_start(l.nsb) as u64 + l.nbits.div_ceil(8)
 }
-
 #[inline]
 const fn page_bytes(l: &CSiftLive, i: u32) -> u32 {
     let lo = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
@@ -65,7 +54,6 @@ const fn page_bytes(l: &CSiftLive, i: u32) -> u32 {
         }
     }
 }
-
 fn page_layout_ok(page: &[u8; SIFT_BLCKSZ]) -> bool {
     let pd_lower = usize::from(u16_at(page, 12));
     let pd_upper = usize::from(u16_at(page, 14));
@@ -75,15 +63,12 @@ fn page_layout_ok(page: &[u8; SIFT_BLCKSZ]) -> bool {
         && pd_lower <= pd_upper
         && pd_upper == pd_special
 }
-
 fn page_used(page: &[u8; SIFT_BLCKSZ]) -> u32 {
     u32::from(u16_at(page, 12)).saturating_sub(SIFT_PAGE_DATA_OFFSET as u32)
 }
-
 fn header_ok(l: &CSiftLive, i: u32, page: &[u8; SIFT_BLCKSZ]) -> bool {
     page_layout_ok(page) && page_used(page) == page_bytes(l, i)
 }
-
 fn special_ok(page: &[u8; SIFT_BLCKSZ], generation: u64) -> bool {
     let sp = &page[SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
     let ptype = u16_at(sp, 0);
@@ -92,7 +77,6 @@ fn special_ok(page: &[u8; SIFT_BLCKSZ], generation: u64) -> bool {
     let gen_val = u64_at(sp, 8);
     ptype == SiftPageType::Live as u16 && flags == 0 && part_id == 0 && gen_val == generation
 }
-
 fn any_cleared(buf: &[u8], buf_first: u64, first: u64, end: u64) -> bool {
     let mut r = first;
     while r < end {
@@ -108,15 +92,12 @@ fn any_cleared(buf: &[u8], buf_first: u64, first: u64, end: u64) -> bool {
     }
     false
 }
-
-/// Scalar byte popcount (never emits POPCNT instruction on x86-64 baseline).
 #[inline]
 const fn popcnt_u8(mut x: u8) -> u32 {
     x = (x & 0x55) + ((x >> 1) & 0x55);
     x = (x & 0x33) + ((x >> 2) & 0x33);
     ((x + (x >> 4)) & 0x0F) as u32
 }
-
 struct LiveWalk<'a> {
     l: &'a CSiftLive,
     units: &'a [CSiftLiveUnit],
@@ -126,7 +107,6 @@ struct LiveWalk<'a> {
     live: u64,
     audit: CSiftLiveAudit,
 }
-
 impl<'a> LiveWalk<'a> {
     fn unit_done(&mut self) {
         let u = &self.units[self.u];
@@ -140,7 +120,6 @@ impl<'a> LiveWalk<'a> {
         }
         self.u_found = false;
     }
-
     fn walk_bits(&mut self, i: u32, image: &[u8], nbytes: u32) {
         let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
         let s = live_start(self.l.nsb) as u64;
@@ -187,7 +166,6 @@ impl<'a> LiveWalk<'a> {
             self.unit_done();
         }
     }
-
     fn walk_page(&mut self, i: u32, image: &[u8], nbytes: u32) {
         let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
         let s = live_start(self.l.nsb) as u64;
@@ -198,7 +176,6 @@ impl<'a> LiveWalk<'a> {
         self.walk_bits(i, image, nbytes);
     }
 }
-
 fn run_live_walk<'a>(
     l: &'a CSiftLive,
     units: &'a [CSiftLiveUnit],
@@ -253,7 +230,6 @@ fn run_live_walk<'a>(
     for i in 0..l.npages {
         let blk = l.first + i;
         let nbytes = page_bytes(l, i);
-        // SAFETY: reads raw 8 KiB page copy under SIFT_HOST_TRY.
         unsafe {
             sift_pg_base::host_result!(sift_f1c_read_page_raw_try(l.index, blk, page.as_mut_ptr()))
         }?;
@@ -291,16 +267,12 @@ fn run_live_walk<'a>(
     w.head[4..8].copy_from_slice(&ndead_u32.to_le_bytes());
     Ok(w)
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_live_audit`.
 pub unsafe fn sift_rs_f1_live_audit(
     l: *const CSiftLive,
     units: *const CSiftLiveUnit,
     nunits: u32,
     a_out: *mut CSiftLiveAudit,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (lv, us) = (&*l, opt_slice(units, nunits as usize));
         let w = run_live_walk(lv, us)?;
@@ -308,16 +280,12 @@ pub unsafe fn sift_rs_f1_live_audit(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_live_repair`.
 pub unsafe fn sift_rs_f1_live_repair(
     l: *const CSiftLive,
     units: *const CSiftLiveUnit,
     nunits: u32,
     a_out: *mut CSiftLiveAudit,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let (lv, us) = (&*l, opt_slice(units, nunits as usize));

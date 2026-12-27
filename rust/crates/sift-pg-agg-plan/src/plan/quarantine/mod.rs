@@ -1,5 +1,3 @@
-//! `agg/plan/quarantine` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod orch;
 #[cfg(feature = "host-pg")]

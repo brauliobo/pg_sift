@@ -1,29 +1,19 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_time.c` (`col/f2/agg/preagg_internal.h`):
-//! - `sift_agg_preagg_time_bound_qual`
-//! - `sift_agg_preagg_quals_safe`
-
+use crate::common::host_alloc_in;
+use crate::consts::PREAGG_QUAL_MAX_LEAVES;
+use crate::consts::{PQ_AND, PQ_PRED};
 pub(crate) use crate::leaf::ops::{sift_f2e_pg_partbind_quals_exc, sift_f2e_pg_time_bound_of};
+use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
-use crate::common::host_alloc_in;
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LT};
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
+pub use sift_pg_f2_storage::host::CSiftPreaggQual;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-
-use crate::consts::PREAGG_QUAL_MAX_LEAVES;
-
-use crate::consts::{PQ_AND, PQ_PRED};
-
-pub use sift_pg_f2_storage::host::CSiftPreaggQual;
-
-/// Extracted `SiftTimeBound` fields from `sift_agg_time_bound_of`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTimeBoundOut {
     pub vartype: u32,
@@ -39,13 +29,10 @@ pub struct CTimeBoundOut {
     pub safe_lo: i64,
     pub safe_hi: i64,
 }
-
 const _: () = {
     assert!(size_of::<CSiftPreaggQual>() == 144);
 };
-
 use crate::preagg::core::pred::sift_agg_preagg_qual_col;
-
 unsafe fn init_bound_pred(
     q: *mut CSiftPreaggQual,
     leaf_id: c_int,
@@ -54,7 +41,6 @@ unsafe fn init_bound_pred(
     val: i64,
     nvals: c_int,
 ) {
-    // SAFETY: `q` is valid writable memory.
     let qr = unsafe { &mut *q };
     qr.kind = PQ_PRED;
     qr.leaf_id = leaf_id;
@@ -87,18 +73,11 @@ unsafe fn init_bound_pred(
     qr.safe_lo = tb.safe_lo;
     qr.safe_hi = tb.safe_hi;
 }
-
-/// Compiles an inverse half-open time-expression qual into `SiftPreaggQual`
-/// (`sift_agg_preagg_time_bound_qual`).
-///
-/// # Safety
-/// `clause`, `q`, and `nleaves` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
     clause: *const c_void,
     q: *mut CSiftPreaggQual,
     nleaves: *mut c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if clause.is_null() || q.is_null() || nleaves.is_null() {
             return false;
@@ -128,18 +107,14 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
             if kids.is_null() {
                 return false;
             }
-
             (*q).kind = PQ_AND;
             (*q).nkids = 2;
             (*q).kids = kids;
-
             let l0 = *nl;
             let l1 = *nl + 1;
             *nl += 2;
-
             init_bound_pred(kids, l0, &tb, SIFT_COL_CMP_GE, tb.lo, 1);
             init_bound_pred(kids.add(1), l1, &tb, SIFT_COL_CMP_LT, tb.hi, 1);
-
             return true;
         }
         if tb.has_lo || tb.has_hi {
@@ -160,7 +135,6 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
         false
     }
 }
-
 unsafe fn qual_pred_safe(
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -168,7 +142,6 @@ unsafe fn qual_pred_safe(
     exc: *const c_void,
     nexc: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let qr = &*q;
         if !qr.may_raise {
@@ -187,10 +160,7 @@ unsafe fn qual_pred_safe(
             return false;
         }
         let phys = or.offer_leaf(col);
-        if phys < 0 {
-            return false;
-        }
-        if sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
+        if phys < 0 || sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
             return false;
         }
         let mut zv = SiftZone::default();
@@ -213,27 +183,16 @@ unsafe fn qual_pred_safe(
         )
     }
 }
-
-/// Checks domain safety of all `pb->quals` on offered granule `o` (`sift_agg_preagg_quals_safe`).
-///
-/// # Safety
-/// `pb` and `o` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_quals_safe(
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pb.is_null() || o.is_null() {
             return false;
         }
-        let mut quals = ptr::null();
-        let mut nquals = 0i32;
-        let mut exc = ptr::null();
-        let mut nexc = 0i32;
-
+        let (mut quals, mut nquals, mut exc, mut nexc) = (ptr::null(), 0i32, ptr::null(), 0i32);
         sift_f2e_pg_partbind_quals_exc(pb, &mut quals, &mut nquals, &mut exc, &mut nexc);
-
         for k in 0..nquals.max(0) as usize {
             let q = quals.add(k);
             let qr = &*q;

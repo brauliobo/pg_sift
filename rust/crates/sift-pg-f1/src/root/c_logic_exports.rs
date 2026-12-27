@@ -1,18 +1,12 @@
-//! Thin PG C-ABI shims for Format 1 build_par, colspool, pagg subtraction,
-//! and rollup queue helpers, backed by `#![forbid(unsafe_code)]` `sift_f1_col::f1_c_logic`.
-
+use crate::bm25::SiftSegEntry;
+use crate::core::wide::SiftW128C;
+use crate::pagg::types::{SiftCHistDimC, SiftCRollupC};
 use core::ffi::c_int;
 use core::{ptr, slice};
-
 use sift_f1_col::f1_c_logic::{
     MeasColsMut, MeasColsRef, RollupDimRef, hist_subtract_groups, merge_slice_room,
     par_participants, rollup_find_finish, rollup_find_pop, rollup_is_done, rollup_subtract_tuples,
 };
-
-use crate::bm25::SiftSegEntry;
-use crate::core::wide::SiftW128C;
-use crate::pagg::types::{SiftCHistDimC, SiftCRollupC};
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_par_participants(
     rows: f64,
@@ -22,9 +16,6 @@ pub extern "C" fn sift_rs_col_par_participants(
 ) -> c_int {
     par_participants(rows, cols, point_dir, maxp)
 }
-
-/// # Safety
-/// `in_segs[..n]` must be readable when `n > 0`.
 pub unsafe fn sift_rs_col_merge_slice_room(
     in_segs: *const SiftSegEntry,
     n: c_int,
@@ -32,18 +23,15 @@ pub unsafe fn sift_rs_col_merge_slice_room(
     nslices: c_int,
     max_segs: u64,
 ) -> c_int {
-    // SAFETY: `in_segs[..n]` is readable when non-null and positive.
     let segs = unsafe { crate::guard::opt_slice(in_segs, n.max(0) as usize) };
     let bytes: Vec<u64> = segs.iter().map(|s| s.bytes).collect();
     merge_slice_room(&bytes, writer_budget, nslices, max_segs)
 }
-
 struct OwnedMergeMeas {
     nn: Vec<u32>,
     sum: Option<Vec<i128>>,
     sumf: Option<Vec<f64>>,
 }
-
 fn meas_views_mut(owned: &mut [OwnedMergeMeas]) -> Vec<MeasColsMut<'_>> {
     owned
         .iter_mut()
@@ -54,7 +42,6 @@ fn meas_views_mut(owned: &mut [OwnedMergeMeas]) -> Vec<MeasColsMut<'_>> {
         })
         .collect()
 }
-
 fn meas_views_ref(owned: &[OwnedMergeMeas]) -> Vec<MeasColsRef<'_>> {
     owned
         .iter()
@@ -65,7 +52,6 @@ fn meas_views_ref(owned: &[OwnedMergeMeas]) -> Vec<MeasColsRef<'_>> {
         })
         .collect()
 }
-
 unsafe fn copy_meas_from_c(
     nmeas: usize,
     len: usize,
@@ -73,7 +59,6 @@ unsafe fn copy_meas_from_c(
     sum: &[*mut SiftW128C],
     sumf: &[*mut f64],
 ) -> Vec<OwnedMergeMeas> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut out = Vec::with_capacity(nmeas);
         for m in 0..nmeas {
@@ -98,7 +83,6 @@ unsafe fn copy_meas_from_c(
         out
     }
 }
-
 struct MeasTargets<'a> {
     nmeas: &'a mut c_int,
     meas: &'a mut [i16],
@@ -110,9 +94,7 @@ struct MeasTargets<'a> {
     minf: Option<&'a mut [*mut f64]>,
     maxf: Option<&'a mut [*mut f64]>,
 }
-
 fn write_back_and_drop(mut t: MeasTargets<'_>, bad: &[bool], owned: &[OwnedMergeMeas], len: usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = (*t.nmeas).max(0) as usize;
         let mut to = 0usize;
@@ -149,23 +131,16 @@ fn write_back_and_drop(mut t: MeasTargets<'_>, bad: &[bool], owned: &[OwnedMerge
         *t.nmeas = to as c_int;
     }
 }
-
-/// Rust backend for `src/col/f1/pagg.c:hist_subtract`.
-///
-/// # Safety
-/// `h` and `x` must point to valid `SiftCHistDim` structures.
 pub(crate) unsafe extern "C" fn sift_rs_col_hist_subtract(
     h: *mut SiftCHistDimC,
     x: *const SiftCHistDimC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if h.is_null() || x.is_null() {
             return false;
         }
         let (hr, xr) = (&mut *h, &*x);
-        let h_len = hr.ngroups as usize;
-        let x_len = xr.ngroups as usize;
+        let (h_len, x_len) = (hr.ngroups as usize, xr.ngroups as usize);
         let h_nm = hr.nmeas.max(0) as usize;
         let x_nm = xr.nmeas.max(0) as usize;
         let (h_keys, h_count, x_keys, x_count, mut h_owned, x_owned) = (
@@ -208,38 +183,31 @@ pub(crate) unsafe extern "C" fn sift_rs_col_hist_subtract(
         true
     }
 }
-
 unsafe fn rollup_dims_from_c<'a>(
     nd: usize,
     len: usize,
     keys: &[*mut i64],
     isnulls: &[*mut u8],
 ) -> Vec<RollupDimRef<'a>> {
-    let mut dims = Vec::with_capacity(nd);
-    for k in 0..nd {
-        dims.push(RollupDimRef {
-            // SAFETY: `keys[k]` covers `len` tuples when non-null.
-            keys: unsafe { crate::guard::opt_slice(keys[k], len) },
-            isnull: if isnulls[k].is_null() {
-                None
-            } else {
-                // SAFETY: `isnulls[k]` covers `len` bytes.
-                Some(unsafe { slice::from_raw_parts(isnulls[k], len) })
-            },
-        });
+    unsafe {
+        let mut dims = Vec::with_capacity(nd);
+        for k in 0..nd {
+            dims.push(RollupDimRef {
+                keys: crate::guard::opt_slice(keys[k], len),
+                isnull: if isnulls[k].is_null() {
+                    None
+                } else {
+                    Some(slice::from_raw_parts(isnulls[k], len))
+                },
+            });
+        }
+        dims
     }
-    dims
 }
-
-/// Rust backend for `src/col/f1/pagg.c:rollup_subtract`.
-///
-/// # Safety
-/// `r` and `x` must point to valid `SiftCRollup` structures.
 pub(crate) unsafe extern "C" fn sift_rs_col_rollup_subtract(
     r: *mut SiftCRollupC,
     x: *const SiftCRollupC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if r.is_null() || x.is_null() {
             return false;
@@ -247,8 +215,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_subtract(
         let (rr, xr) = (&mut *r, &*x);
         let r_nd = rr.ndims.max(0) as usize;
         let x_nd = xr.ndims.max(0) as usize;
-        let r_len = rr.ntuples as usize;
-        let x_len = xr.ntuples as usize;
+        let (r_len, x_len) = (rr.ntuples as usize, xr.ntuples as usize);
         let r_nm = rr.nmeas.max(0) as usize;
         let x_nm = xr.nmeas.max(0) as usize;
         let (r_dims, x_dims, r_count, x_count, mut r_owned, x_owned) = (
@@ -290,8 +257,6 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_subtract(
         true
     }
 }
-
-/// Flat descriptor of one `RollupDone` entry in `src/col/f1/rollup.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct RollupDoneC {
@@ -301,8 +266,6 @@ pub struct RollupDoneC {
     pub hash: u32,
     pub _pad1: u32,
 }
-
-/// Flat descriptor of one `RollupReq` entry in `src/col/f1/rollup.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct RollupReqC {
@@ -315,9 +278,6 @@ pub struct RollupReqC {
     pub _pad: [u8; 7],
     pub at: i64,
 }
-
-/// # Safety
-/// `done[..ndone]` must be readable when `ndone > 0`.
 pub(crate) unsafe extern "C" fn sift_rs_col_rollup_is_done(
     done: *const RollupDoneC,
     ndone: c_int,
@@ -325,28 +285,20 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_is_done(
     seg_gen: u64,
     hash: u32,
 ) -> bool {
-    // SAFETY: `done[..ndone]` is readable when non-null and positive.
     let s = unsafe { crate::guard::opt_slice(done, ndone.max(0) as usize) };
     let tuples: Vec<(u32, u64, u32)> = s.iter().map(|d| (d.index, d.seg_gen, d.hash)).collect();
     rollup_is_done(&tuples, index, seg_gen, hash)
 }
-
-/// # Safety
-/// `reqs[..nreq]` must be readable when `nreq > 0`.
 pub(crate) unsafe extern "C" fn sift_rs_col_rollup_find_pop(
     reqs: *const RollupReqC,
     nreq: c_int,
     db: u32,
     index: u32,
 ) -> c_int {
-    // SAFETY: `reqs[..nreq]` is readable when non-null and positive.
     let s = unsafe { crate::guard::opt_slice(reqs, nreq.max(0) as usize) };
     let tuples: Vec<(u32, u32, bool)> = s.iter().map(|r| (r.db, r.index, r.busy)).collect();
     rollup_find_pop(&tuples, db, index).map_or(-1, |i| i as c_int)
 }
-
-/// # Safety
-/// `reqs[..nreq]` must be readable when `nreq > 0`.
 pub(crate) unsafe extern "C" fn sift_rs_col_rollup_find_finish(
     reqs: *const RollupReqC,
     nreq: c_int,
@@ -354,7 +306,6 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_find_finish(
     index: u32,
     seg_gen: u64,
 ) -> c_int {
-    // SAFETY: `reqs[..nreq]` is readable when non-null and positive.
     let s = unsafe { crate::guard::opt_slice(reqs, nreq.max(0) as usize) };
     let tuples: Vec<(u32, u32, u64)> = s.iter().map(|r| (r.db, r.index, r.seg_gen)).collect();
     rollup_find_finish(&tuples, db, index, seg_gen).map_or(-1, |i| i as c_int)

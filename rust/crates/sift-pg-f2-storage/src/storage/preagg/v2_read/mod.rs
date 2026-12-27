@@ -1,12 +1,7 @@
-//! Live C-ABI cutover replacing the reader path of `src/col/f2/preagg/v2_read.c`,
-//! backed by `sift-f2-preagg`.
-
 use crate::host::sift_r3_chunk_ctx;
-
 mod cells;
 pub mod entry;
 mod gran;
-
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{pg_alloc_in, sift_f2c_current_mem_ctx};
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
@@ -17,39 +12,36 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_host::SiftError;
-
 const PREAGG_SPAN_BYTES: u64 = 2 * 8192;
 const SIFT_SEC_BLOCK_SIZE: u64 = 65536;
 const SIZEOF_SOA_GRAN: usize = 432;
-
 pub(crate) fn ensure_granule_dir_impl(
     rel: *mut sift_abi::HostRel,
     pp: &CPreaggPart,
     cd: &SiftPreaggCubeDesc,
     r: &mut CPreaggRead,
 ) -> Result<(), SiftError> {
-    if !r.dir.is_null() {
-        return Ok(());
+    unsafe {
+        if !r.dir.is_null() {
+            return Ok(());
+        }
+        let n = (pp.hdr.ngranules as usize) + 1;
+        let bytes = n * size_of::<u32>();
+        let cx = sift_r3_chunk_ctx(pp.read.cast());
+        let dir_ptr = pg_alloc_in(cx.cast(), bytes, false)?.cast::<u32>();
+        preagg_read_bytes(
+            rel,
+            pp,
+            u64::from(cd.gran_dir_off),
+            bytes as u64,
+            dir_ptr.cast(),
+        )?;
+        let dir_s = slice::from_raw_parts(dir_ptr, n);
+        check_granule_dir_impl(cd, pp.wire_layout, dir_s, pp.hdr.ngranules, pp.sec_len)?;
+        r.dir = dir_ptr;
+        Ok(())
     }
-    let n = (pp.hdr.ngranules as usize) + 1;
-    let bytes = n * size_of::<u32>();
-    // SAFETY: `pp.read` is a valid PG chunk pointer.
-    let cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
-    let dir_ptr = pg_alloc_in(cx.cast(), bytes, false)?.cast::<u32>();
-    preagg_read_bytes(
-        rel,
-        pp,
-        u64::from(cd.gran_dir_off),
-        bytes as u64,
-        dir_ptr.cast(),
-    )?;
-    // SAFETY: `dir_ptr` holds `n` readable `u32`s.
-    let dir_s = unsafe { slice::from_raw_parts(dir_ptr, n) };
-    check_granule_dir_impl(cd, pp.wire_layout, dir_s, pp.hdr.ngranules, pp.sec_len)?;
-    r.dir = dir_ptr;
-    Ok(())
 }
-
 pub(crate) fn empty_preagg_gran(
     rel: *mut sift_abi::HostRel,
     pp: *const CPreaggPart,

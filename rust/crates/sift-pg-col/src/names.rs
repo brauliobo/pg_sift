@@ -1,15 +1,3 @@
-//! Host bridge, SQL handlers, and C-caller trampolines for col name tracking and
-//! `suggest_paths` (replaces `src/host_pg/col_names.c`).
-
-use crate::leaves::access;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use std::ffi::CString;
-use std::format;
-use std::vec::Vec;
-
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, cm_rel_info, sift_cpg_arg_cstr, sift_cpg_arg_isnull,
     sift_cpg_arg_oid, sift_cpg_mcxt_current, sift_cpg_rel_kind, sift_cpg_rel_must_exist,
@@ -30,13 +18,19 @@ use crate::host::sys::{
 use crate::host::types::SiftNameChange;
 use crate::host::types::agg::{SiftRsScopeRelView, SiftRsScopeSpecView};
 use crate::ks::sift_keystore_follow_names;
+use crate::leaves::access;
 use crate::names_driver::{sift_rs_col_names_before, sift_rs_col_names_follow_ddl};
 use crate::pg_prim::{
     sift_cpg_arg_i32, sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
     sift_cpg_mcxt_switch,
 };
 use crate::pg_rs_call_out;
+use crate::scope::declaration::NOTICE_ELEVEL;
 use crate::suggest_walk::sift_rs_suggest_walk_doc;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::JSONBOID;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::sys::crt::col_names_orch::{
     CConnItem, CListLookupItem, CScopeItem, CScopeRel, sift_rs_names_rewrite_connect,
     sift_rs_names_rewrite_list_lookup, sift_rs_names_rewrite_pairs, sift_rs_names_rewrite_scope,
@@ -44,10 +38,9 @@ use sift_pg_core::sys::crt::col_names_orch::{
 use sift_pg_core::sys::root::col::suggest::{
     sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_free, sift_rs_suggest_new,
 };
-
-use crate::scope::declaration::NOTICE_ELEVEL;
-use sift_abi::pg::JSONBOID;
-
+use std::ffi::CString;
+use std::format;
+use std::vec::Vec;
 unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
     if p.is_null() {
         std::borrow::Cow::Borrowed("")
@@ -55,18 +48,15 @@ unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
         unsafe { CStr::from_ptr(p) }.to_string_lossy()
     }
 }
-
 pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
     let mut out = ident;
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_r3_proj_quote_ident(ident, &mut out, &mut eb) };
     out
 }
-
 unsafe extern "C" fn names_quote_quiet(ident: *const c_char) -> *const c_char {
     unsafe { sift_flip7_quote_identifier(ident) }
 }
-
 unsafe extern "C" fn names_resolve_quiet(
     host: u32,
     schema: *const c_char,
@@ -84,7 +74,6 @@ unsafe extern "C" fn names_resolve_quiet(
     }
     .unwrap_or(0)
 }
-
 unsafe extern "C" fn names_opt_quiet(
     opt: *const c_char,
     text: *const c_char,
@@ -93,7 +82,6 @@ unsafe extern "C" fn names_opt_quiet(
 ) -> *const c_char {
     unsafe { sift_names_list_option(opt, text, from, to) }
 }
-
 unsafe extern "C" fn names_expr_quiet(
     text: *const c_char,
     from: *const c_char,
@@ -107,7 +95,6 @@ unsafe extern "C" fn names_expr_quiet(
         text
     }
 }
-
 fn host_ns_name(host: u32) -> *const c_char {
     let mut c_res = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
@@ -119,7 +106,6 @@ fn host_ns_name(host: u32) -> *const c_char {
         c"".as_ptr()
     }
 }
-
 pub unsafe fn sift_flip7_names_connect_text(
     text: *const c_char,
     host: u32,
@@ -158,7 +144,6 @@ pub unsafe fn sift_flip7_names_connect_text(
     unsafe { sift_conn_specs_free(all) };
     res
 }
-
 fn conv_scope_rel(r: SiftRsScopeRelView) -> CScopeRel {
     CScopeRel {
         schema: r.schema,
@@ -168,13 +153,11 @@ fn conv_scope_rel(r: SiftRsScopeRelView) -> CScopeRel {
         index_name: r.index_name,
     }
 }
-
 pub unsafe fn sift_flip7_names_scope_text(
     text: *const c_char,
     host: u32,
     chg: *const SiftNameChange,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut parsed = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
@@ -227,13 +210,11 @@ pub unsafe fn sift_flip7_names_scope_text(
         res
     }
 }
-
 pub unsafe fn sift_flip7_names_pairs_text(
     text: *const c_char,
     host: u32,
     chg: *const SiftNameChange,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wrapped = CString::new(format!("_scope: member -> {}", cstr_lossy(text))).unwrap();
         let mut parsed = ptr::null_mut();
@@ -269,7 +250,6 @@ pub unsafe fn sift_flip7_names_pairs_text(
         res
     }
 }
-
 pub unsafe fn sift_flip7_names_list_lookup_text(
     text: *const c_char,
     host: u32,
@@ -298,12 +278,10 @@ pub unsafe fn sift_flip7_names_list_lookup_text(
         )
     }
 }
-
 pub unsafe fn sift_flip7_names_renamed_options_walk(
     index: *mut HostRel,
     chg: *const SiftNameChange,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::default();
         let info = cm_rel_info(index);
@@ -352,9 +330,6 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(
         out_list
     }
 }
-
-// ---- sift_names_rewrite_expr + suggest_spec + SQL dispatchers ----
-
 pub unsafe fn rewrite_expr_try(
     text: *const c_char,
     from: *const c_char,
@@ -386,7 +361,6 @@ pub unsafe fn rewrite_expr_try(
     }
     SiftStatus::Ok
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_names_rewrite_expr(
     text: *const c_char,
@@ -399,7 +373,6 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
         })
     }
 }
-
 pub unsafe fn suggest_spec_try(
     rel: *mut HostRel,
     attno: i16,
@@ -445,7 +418,6 @@ pub unsafe fn suggest_spec_try(
     );
     final_st
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_suggest_spec(
     rel: *mut HostRel,
@@ -462,7 +434,6 @@ pub unsafe extern "C" fn sift_col_suggest_spec(
         })
     }
 }
-
 unsafe fn require_names_args(
     fcinfo: *mut sift_abi::HostCallInfo,
     function: &str,
@@ -480,7 +451,6 @@ unsafe fn require_names_args(
     }
     SiftStatus::Ok
 }
-
 pub unsafe fn names_sql_dispatch(
     id: i32,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -488,7 +458,6 @@ pub unsafe fn names_sql_dispatch(
     isnull: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match id {
             40 => {
@@ -501,7 +470,6 @@ pub unsafe fn names_sql_dispatch(
             }
             42 => {
                 *isnull = true;
-
                 let trigger_info = access::sift_cm_trigger_info(fcinfo.cast());
                 if !trigger_info.event_trigger {
                     return sift_r3_raise_err_try(
@@ -513,7 +481,6 @@ pub unsafe fn names_sql_dispatch(
                     );
                 }
                 let stmt = trigger_info.statement;
-
                 access::sift_cm_names_check_rename(
                     stmt,
                     sift_rs_names_set_following as *mut c_void,
@@ -687,7 +654,6 @@ pub unsafe fn names_sql_dispatch(
         }
     }
 }
-
 pub(crate) unsafe fn sift_cm_names_rekey_attribute(
     index2: *mut c_void,
     pos: i64,
@@ -695,7 +661,6 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
     p2: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = index2;
         let mut rekeyed = false;

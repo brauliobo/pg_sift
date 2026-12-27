@@ -1,15 +1,11 @@
-//! C-ABI FFI cutover for Format 1 `sift_table` (`core_pg.c`, `scan_pg.c`, `vac_pg.c`),
-//! backed by `#![forbid(unsafe_code)]` `sift-table-f1`.
-
+#[cfg(feature = "host-pg")]
+use crate::guard::{opt_slice, opt_slice_mut};
 #[cfg(feature = "host-pg")]
 use core::cell::RefCell;
 #[cfg(feature = "host-pg")]
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
-
-#[cfg(feature = "host-pg")]
-use crate::guard::{opt_slice, opt_slice_mut};
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -19,7 +15,6 @@ use sift_table_f1::relcache::{
     match_wbuf_gens, plan_append_rec, plan_overflow_write,
 };
 use sift_table_f1::relcache::{find_page_rec_offset, vers_offmask_rank};
-
 /// C-ABI `SiftTblVerPage` matching `src/table/f1/ffi.h` (88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -30,35 +25,21 @@ pub struct CSiftTblVerPage {
     pub _pad: u32,
     pub offmask: [u64; SIFT_OFFMASK_WORDS],
 }
-
 const _: () = assert!(size_of::<CSiftTblVerPage>() == 88);
 const _: () = assert!(offset_of!(CSiftTblVerPage, xmin) == 0);
 const _: () = assert!(offset_of!(CSiftTblVerPage, cmin) == 8);
 const _: () = assert!(offset_of!(CSiftTblVerPage, first) == 16);
 const _: () = assert!(offset_of!(CSiftTblVerPage, offmask) == 24);
-
 #[cfg(feature = "host-pg")]
 #[derive(Default)]
 struct F1HostRelCache {
     cache: F1RelCache<usize, usize>,
     drain: F1RelXactPlan<usize, usize>,
 }
-
 #[cfg(feature = "host-pg")]
 thread_local! {
     static F1_REL_CACHE: RefCell<F1HostRelCache> = RefCell::new(F1HostRelCache::default());
 }
-
-// ============================================================================
-// 1. Format 1 Relcache & `rd_amcache` retirement state machine (`core_pg.c`)
-// ============================================================================
-
-/// Looks up `relid` in the backend Format 1 relation cache, retiring the old
-/// context if `rd_amcache` was cleared, the entry was invalidated, or
-/// `relnumber` changed.
-///
-/// # Safety
-/// `st_out` must be a valid writable pointer.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_rs_f1_relcache_lookup(
     relid: u32,
@@ -67,30 +48,27 @@ pub(crate) unsafe fn sift_rs_f1_relcache_lookup(
     tick: u64,
     st_out: *mut *mut c_void,
 ) -> bool {
-    if st_out.is_null() {
-        return false;
-    }
-    let found = F1_REL_CACHE.with(|c| {
-        c.borrow_mut()
-            .cache
-            .lookup_or_retire(relid, relnumber, has_amcache, tick)
-    });
-    match found {
-        Some(addr) => {
-            // SAFETY: caller provides writable `st_out`.
-            unsafe { *st_out = addr as *mut c_void };
-            true
+    unsafe {
+        if st_out.is_null() {
+            return false;
         }
-        None => {
-            // SAFETY: caller provides writable `st_out`.
-            unsafe { *st_out = ptr::null_mut() };
-            false
+        let found = F1_REL_CACHE.with(|c| {
+            c.borrow_mut()
+                .cache
+                .lookup_or_retire(relid, relnumber, has_amcache, tick)
+        });
+        match found {
+            Some(addr) => {
+                *st_out = addr as *mut c_void;
+                true
+            }
+            None => {
+                *st_out = ptr::null_mut();
+                false
+            }
         }
     }
 }
-
-/// Installs a newly allocated `(SiftTblRel *, MemoryContext)` pair into the
-/// Format 1 relation cache.
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_install(
     relid: u32,
@@ -105,16 +83,12 @@ pub(crate) fn sift_rs_f1_relcache_install(
             .install(relid, relnumber, tick, st as usize, cxt as usize);
     });
 }
-
-/// Marks a cached Format 1 relation entry invalid (e.g. on `TRUNCATE`).
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_mark_invalid(relid: u32) {
     F1_REL_CACHE.with(|c| {
         let _ = c.borrow_mut().cache.mark_invalid(relid);
     });
 }
-
-/// Prepares transaction-end retirement and trimming queues.
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_xact_begin() {
     F1_REL_CACHE.with(|c| {
@@ -124,8 +98,6 @@ pub(crate) fn sift_rs_f1_relcache_xact_begin() {
         h.drain.keep_states.extend(plan.keep_states);
     });
 }
-
-/// Prepares backend-exit cleanup queue draining all retired and live contexts.
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_exit_begin() {
     F1_REL_CACHE.with(|c| {
@@ -135,7 +107,6 @@ pub(crate) fn sift_rs_f1_relcache_exit_begin() {
         h.drain.keep_states.clear();
     });
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
 unsafe fn write_opt_ptr(next: Option<usize>, out: *mut *mut c_void) -> bool {
@@ -144,40 +115,22 @@ unsafe fn write_opt_ptr(next: Option<usize>, out: *mut *mut c_void) -> bool {
     }
     match next {
         Some(addr) => {
-            // SAFETY: caller provides writable `out`.
             unsafe { *out = addr as *mut c_void };
             true
         }
         None => false,
     }
 }
-
-/// Pops the next context pointer scheduled for `MemoryContextDelete`.
-///
-/// # Safety
-/// `cxt_out` must be a valid writable pointer.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_rs_f1_relcache_pop_delete(cxt_out: &mut *mut c_void) -> bool {
     let next = F1_REL_CACHE.with(|c| c.borrow_mut().drain.delete_cxts.pop());
-    // SAFETY: caller upholds `cxt_out` contract.
     unsafe { write_opt_ptr(next, cxt_out) }
 }
-
-/// Pops the next live `SiftTblRel *` scheduled for transaction-end trimming.
-///
-/// # Safety
-/// `st_out` must be a valid writable pointer.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_rs_f1_relcache_pop_keep(st_out: &mut *mut c_void) -> bool {
     let next = F1_REL_CACHE.with(|c| c.borrow_mut().drain.keep_states.pop());
-    // SAFETY: caller upholds `st_out` contract.
     unsafe { write_opt_ptr(next, st_out) }
 }
-
-/// Returns the oldest evictable cache tick (`u64::MAX` if none).
-///
-/// # Safety
-/// `used_in_xact` must be a valid non-throwing predicate function pointer.
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_oldest(
     used_in_xact: Option<unsafe extern "C" fn(u64) -> bool>,
@@ -186,23 +139,16 @@ pub(crate) fn sift_rs_f1_relcache_oldest(
         return u64::MAX;
     };
     F1_REL_CACHE.with(|c| {
-        // SAFETY: `pred` is a non-throwing PG cache tick check (`sift_cache_used_in_xact`).
         c.borrow()
             .cache
             .oldest_evictable_tick(|t| unsafe { pred(t) })
     })
 }
-
-/// Evicts the oldest unused cache entry and writes its `MemoryContext` to `cxt_out`.
-///
-/// # Safety
-/// `used_in_xact` must be a valid non-throwing predicate; `cxt_out` must be writable.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_rs_f1_relcache_evict(
     used_in_xact: Option<unsafe extern "C" fn(u64) -> bool>,
     cxt_out: *mut *mut sift_abi::HostMemCtx,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cxt_out.is_null() {
             return false;
@@ -220,17 +166,6 @@ pub(crate) unsafe fn sift_rs_f1_relcache_evict(
         }
     }
 }
-
-// ============================================================================
-// 2. Write-buffer page_rec, vers rank, directory refresh, overflow & append
-// ============================================================================
-
-/// Validates and locates the `SiftTblRec` for TID offset `off` inside an 8 KiB Format 1
-/// write-buffer page (`sift_tbl_page_rec` backend).
-///
-/// # Safety
-/// `page` must point to a readable `SIFT_RS_BLCKSZ`-byte page; `rec_out` must be writable;
-/// `err` must be null or a valid writable `SiftErrBuf`.
 pub unsafe fn sift_rs_f1_tbl_page_rec(
     page: *const u8,
     generation: u64,
@@ -238,7 +173,6 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
     rec_out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if rec_out.is_null() {
@@ -259,28 +193,18 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Computes `(xmin, cmin)` for 1-based TID offset `off` inside a Format 1 `SiftTblVerPage`
-/// (`sift_tbl_vers_rowver` backend).
-///
-/// # Safety
-/// `vp`, `xmin_out`, and `cmin_out` must be valid pointers; when `vp.xmin` is non-null,
-/// `vp.xmin` and `vp.cmin` must hold enough entries for the rank of `off`.
 pub unsafe fn sift_rs_f1_vers_rowver(
     vp: *const CSiftTblVerPage,
     off: u32,
     xmin_out: *mut u32,
     cmin_out: *mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if xmin_out.is_null() || cmin_out.is_null() {
             return;
         }
-
         *xmin_out = 0;
         *cmin_out = 0;
-
         if vp.is_null() {
             return;
         }
@@ -294,12 +218,6 @@ pub unsafe fn sift_rs_f1_vers_rowver(
         }
     }
 }
-
-/// Matches each `new_gens[i]` against `old_gens[0..nold]`, writing old index or `-1` into
-/// `match_out[i]` (`sift_tbl_refresh_full`).
-///
-/// # Safety
-/// Slices must be valid for their declared lengths when non-empty.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_rs_f1_match_wbuf_gens(
     old_gens: *const u64,
@@ -308,8 +226,6 @@ pub(crate) unsafe fn sift_rs_f1_match_wbuf_gens(
     nnew: usize,
     match_out: *mut i32,
 ) {
-    // SAFETY: null-safe slice conversion guarded by caller lengths.
-    // SAFETY: null-safe mutable slice conversion guarded by caller length.
     let (old_s, new_s, out_s) = unsafe {
         (
             opt_slice(old_gens, nold),
@@ -323,9 +239,6 @@ pub(crate) unsafe fn sift_rs_f1_match_wbuf_gens(
     let matched = match_wbuf_gens(old_s, new_s);
     out_s[..matched.len()].copy_from_slice(&matched);
 }
-
-/// Plans overflow page count and wide-row classification (`write_overflow`).
-///
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_plan_overflow(
     tuple_len: u32,
@@ -338,9 +251,6 @@ pub(crate) fn sift_rs_f1_plan_overflow(
     *npg_out = plan.npg;
     *wide_out = plan.wide;
 }
-
-/// Plans `SiftTblRec` flags, inline length, and aligned byte size (`sift_tbl_append`).
-///
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_plan_append_rec(
     tuple_len: u32,
@@ -354,14 +264,6 @@ pub(crate) fn sift_rs_f1_plan_append_rec(
     *inline_len_out = plan.inline_len;
     *need_out = plan.need;
 }
-
-// ============================================================================
-// 4. Vacuum / auto-defrag / cluster-copy helpers (`vac_pg.c`)
-// ============================================================================
-
-/// Evaluates `sift_tbl_auto_defrag_tick` watermarks and returns whether background
-/// maintenance should be requested.
-///
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_auto_defrag_eval(
     wm_tombs: &mut u64,

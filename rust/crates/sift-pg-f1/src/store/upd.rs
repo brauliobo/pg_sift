@@ -1,20 +1,14 @@
-//! Live C-ABI cutover for `store_update`, `check_dir_result`, `sift_wal_flush_inserted`,
-//! and `SIFT_TESTING` fault injection in `src/core/f1/store/store.c` (deleted).
-
+use crate::common::{invariant_err, limit_err};
 use crate::guard::opt_slice;
 #[cfg(feature = "testing")]
 use crate::store::shims::{sift_f1c_test_is_bgworker, sift_f1c_test_sigkill};
 use crate::store::store::rel_name;
+use crate::store::types::CSiftSegEntry;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::collections::HashSet;
-
 use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
-
-use crate::common::{invariant_err, limit_err};
-use crate::store::types::CSiftSegEntry;
-
+use std::collections::HashSet;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_space_crash: AtomicI32 = AtomicI32::new(0);
@@ -51,23 +45,15 @@ pub static sift_test_crash_clear: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_clears: AtomicI32 = AtomicI32::new(0);
-
 #[cfg(feature = "testing")]
 static DIR_BOOKS_PENDING: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "testing")]
 static DIR_WAIT_PENDING: AtomicBool = AtomicBool::new(false);
-
 unsafe extern "C" {
-
     #[cfg(feature = "testing")]
     #[cfg(feature = "testing")]
     fn sift_test_wait(gate: i32);
 }
-
-/// Validates the mutator's result (`check_dir_result` in `store.c`).
-///
-/// # Safety
-/// `segs` must be readable for `nsegs` elements when `nsegs > 0`; `err` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_check_dir_result(
     index: *mut HostRel,
@@ -103,7 +89,6 @@ pub unsafe fn sift_rs_f1_check_dir_result(
             "Run sift.merge() on the index.",
         ));
     }
-    // SAFETY: caller guarantees `segs` holds `nsegs` readable entries.
     let slice = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
     let mut seen = HashSet::with_capacity(slice.len());
     for s in slice {
@@ -130,8 +115,6 @@ pub unsafe fn sift_rs_f1_check_dir_result(
     }
     Ok(())
 }
-
-/// Computes `seg_minor` for a directory segment entry (`store.c`).
 pub extern "C" fn sift_rs_f1_seg_minor(
     is_bm25_am: bool,
     kind: u8,
@@ -157,7 +140,6 @@ pub extern "C" fn sift_rs_f1_seg_minor(
         minor_base
     }
 }
-
 #[cfg(feature = "testing")]
 fn dir_fault_match(after: bool) -> bool {
     let crash_dir = sift_test_crash_dir.load(Ordering::Relaxed);
@@ -171,22 +153,18 @@ fn dir_fault_match(after: bool) -> bool {
     let target = if after { -updates } else { updates };
     crash_dir == target
 }
-
 #[cfg(feature = "testing")]
 fn dir_fault_here(after: bool) -> bool {
     dir_fault_match(after) && (after || !sift_test_crash_chain.load(Ordering::Relaxed))
 }
-
 #[cfg(feature = "testing")]
 fn dir_wait() {
     if crate::host::sift_extension_any_held() {
         DIR_WAIT_PENDING.store(true, Ordering::Relaxed);
     } else {
-        // SAFETY: enters test wait gate.
         unsafe { sift_test_wait(13) };
     }
 }
-
 #[unsafe(no_mangle)]
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_store_space_test_point(phase: i32) {
@@ -194,17 +172,14 @@ pub extern "C" fn sift_store_space_test_point(phase: i32) {
         sift_f1c_test_sigkill(0, 0, phase, 0);
     }
 }
-
 #[unsafe(no_mangle)]
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_store_dir_test_unlocked() {
     if !DIR_WAIT_PENDING.swap(false, Ordering::Relaxed) {
         return;
     }
-    // SAFETY: enters test wait gate after extension lock released.
     unsafe { sift_test_wait(13) };
 }
-
 #[unsafe(no_mangle)]
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_store_dir_test_enter() {
@@ -214,11 +189,6 @@ pub extern "C" fn sift_store_dir_test_enter() {
         dir_wait();
     }
 }
-
-/// Evaluates chain fault point; returns `true` when C should run `sigkill/fault_error(kind, 1, updates)`.
-///
-/// # Safety
-/// `kind_out` and `updates_out` must be writable when non-null.
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_f1_dir_test_chain_point(
     kind_out: *mut i32,
@@ -227,7 +197,6 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_chain_point(
     if !sift_test_crash_chain.load(Ordering::Relaxed) || !dir_fault_match(false) {
         return false;
     }
-    // SAFETY: caller guarantees non-null out pointers are writable.
     unsafe {
         if !kind_out.is_null() {
             *kind_out = sift_test_crash_kind.load(Ordering::Relaxed);
@@ -238,11 +207,6 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_chain_point(
     }
     true
 }
-
-/// Evaluates `sift_store_dir_test_leave`; returns `1` for `fault_error(true, updates)` on C side, `0` otherwise.
-///
-/// # Safety
-/// `updates_out` must be writable when non-null.
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_f1_dir_test_leave(publish: bool, updates_out: *mut i32) -> i32 {
     if !dir_fault_here(true) {
@@ -253,7 +217,6 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_leave(publish: bool, updates_out: *
         if kind == 2 {
             dir_wait();
         } else if kind == 1 {
-            // SAFETY: caller guarantees non-null `updates_out` is writable.
             if let Some(out) = unsafe { updates_out.as_mut() } {
                 *out = sift_test_dir_updates.load(Ordering::Relaxed);
             }
@@ -264,11 +227,6 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_leave(publish: bool, updates_out: *
     }
     0
 }
-
-/// Evaluates `sift_store_dir_test_books`; returns `1` for `fault_error(true, updates)` on C side, `0` otherwise.
-///
-/// # Safety
-/// `updates_out` must be writable when non-null.
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_f1_dir_test_books(updates_out: *mut i32) -> i32 {
     if !DIR_BOOKS_PENDING.swap(false, Ordering::Relaxed) {
@@ -278,7 +236,6 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_books(updates_out: *mut i32) -> i32
     if kind == 2 {
         dir_wait();
     } else if kind == 1 {
-        // SAFETY: caller guarantees non-null `updates_out` is writable.
         if let Some(out) = unsafe { updates_out.as_mut() } {
             *out = sift_test_dir_updates.load(Ordering::Relaxed);
         }
@@ -286,11 +243,6 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_books(updates_out: *mut i32) -> i32
     }
     0
 }
-
-/// Evaluates `sift_store_dir_test_point`; returns `true` when C should run `sigkill/fault_error`.
-///
-/// # Safety
-/// `kind_out`, `msg_kind_out`, and `updates_out` must be writable when non-null.
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_f1_dir_test_point(
     after: bool,
@@ -302,7 +254,6 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_point(
     if kind == 2 || (kind == 1 && after) || !dir_fault_here(after) {
         return false;
     }
-    // SAFETY: caller guarantees non-null out pointers are writable.
     unsafe {
         sift_pg_base::guard::write_opt(kind_out, kind);
         sift_pg_base::guard::write_opt(msg_kind_out, if after { 3 } else { 2 });
@@ -312,7 +263,6 @@ pub unsafe extern "C" fn sift_rs_f1_dir_test_point(
     }
     true
 }
-
 #[unsafe(no_mangle)]
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_store_clear_test_point() {

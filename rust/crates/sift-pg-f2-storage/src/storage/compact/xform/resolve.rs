@@ -1,10 +1,3 @@
-//! Direct C-ABI entrypoints replacing `src/col/f2/compact/transform_resolve.c`.
-
-use core::ffi::c_void;
-use core::mem::zeroed;
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
 use crate::f2::storage::compact::xform::ops::{
@@ -12,16 +5,16 @@ use crate::f2::storage::compact::xform::ops::{
     sift_rs_xform_has_folded, sift_rs_xform_read_preagg_corrs, sift_rs_xform_resolve_preagg,
     sift_rs_xform_source_gens, sift_rs_xform_to_scope_log,
 };
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_resolve_preagg`.
+use core::ffi::c_void;
+use core::mem::zeroed;
+use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe fn sift_transform_resolve_preagg(
     base_rel: *mut c_void,
     part: *const CSiftPart,
     previous: *const c_void,
     out: *mut CSiftCompactLineageView,
 ) -> bool {
-    // SAFETY: `part` is valid; zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_f2_pg_xform_visit(1);
         let p = &*part;
@@ -40,16 +33,12 @@ pub unsafe fn sift_transform_resolve_preagg(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_resolve_preagg_desc`.
 pub unsafe fn sift_transform_resolve_preagg_desc(
     base_rel: *mut c_void,
     desc: *const CSiftPartDesc,
     previous: *const c_void,
     out: *mut CSiftCompactLineageView,
 ) -> bool {
-    // SAFETY: `desc` is valid; zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let d = &*desc;
         pg_result_out(base_rel.cast(), false, |ok| {
@@ -67,15 +56,11 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_source_gens`.
 pub unsafe fn sift_transform_source_gens(
     base_rel: *mut c_void,
     part: *const CSiftPart,
     gens: *mut c_void,
 ) -> bool {
-    // SAFETY: `part` is valid; zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_f2_pg_xform_visit(2);
         let pgen = (*part).hdr.part_gen;
@@ -84,22 +69,15 @@ pub unsafe fn sift_transform_source_gens(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_to_scope_log`.
 pub unsafe fn sift_transform_to_scope_log(
     rel: *mut sift_abi::HostRel,
     log: *mut CSiftLineageLog,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_f2_pg_xform_visit(3);
         pg_result_out(rel, false, |ok| sift_rs_xform_to_scope_log(rel, log, ok))
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_has_folded`.
 pub unsafe fn sift_transform_has_folded(
     rel: *mut sift_abi::HostRel,
     retired: *const u64,
@@ -107,7 +85,6 @@ pub unsafe fn sift_transform_has_folded(
     deltas_only: bool,
     rows: *mut u64,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_f2_pg_xform_visit(4);
         pg_result_out(rel, false, |folded| {
@@ -115,30 +92,22 @@ pub unsafe fn sift_transform_has_folded(
         })
     }
 }
-
-/// # Safety
-/// `c` must be null or point to a valid `SiftTransformPreaggCorrs`.
 pub unsafe fn sift_transform_preagg_corrs_free(c: *mut CSiftTransformPreaggCorrs) {
     if c.is_null() {
         return;
     }
-    // SAFETY: frees PG-allocated fields and zeroes `c`.
     unsafe {
         pg_free((*c).corrs);
         pg_free((*c).payload);
         *c = zeroed();
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_read_preagg_corrs`.
 pub unsafe fn sift_transform_read_preagg_corrs(
     base_rel: *mut c_void,
     part: *const CSiftPart,
     previous: *const c_void,
     out: *mut CSiftTransformPreaggCorrs,
 ) -> bool {
-    // SAFETY: zero-initializes `out`, then calls `sift_rs_xform_read_preagg_corrs`.
     unsafe {
         *out = zeroed();
         if base_rel.is_null() || part.is_null() {

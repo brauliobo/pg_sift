@@ -1,16 +1,3 @@
-//! Rust migration of `src/col/f2/agg/member.c` (part 2):
-//! map-member layout caching, `fill_map_member`, `fill_member_impl`, and member raise helpers.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::agg::{SAGG_C_F64, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
-use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::pg::{JSONBOID, TEXTOID};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use super::member::{
     Cell, CellKind, cut_cell, finish_member_cell, leaf_cell, member_cell, put_cell, row_cell,
     sift_f2_agg_dict_resolve_cached, tests_key,
@@ -18,18 +5,22 @@ use super::member::{
 use super::{CAggCol, CAggScan, F2ScanBatch, SIFT_AGG_MAX_MAP_LAYOUTS, mark_raise_bit};
 use crate::common::{err_failed, host_alloc_in};
 use crate::scan::batch::member_match_rust;
-use crate::scan::fill::pg_scan::sift_f2agg_mcxt_create;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_reset;
-use crate::scan::fill::pg_scan::sift_pg_mem_jb_op;
-use crate::scan::fill::pg_scan::sift_pg_sf_batch_op;
-use crate::scan::fill::pg_scan::sift_pg_sf_json_op;
-use crate::scan::fill::pg_scan::sift_pg_sf_stat_op;
+use crate::scan::fill::pg_scan::{
+    sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset, sift_pg_mem_jb_op, sift_pg_sf_batch_op,
+    sift_pg_sf_json_op, sift_pg_sf_stat_op,
+};
 use crate::source::pred::CColView;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::agg::{SAGG_C_F64, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
+use sift_abi::ffi::CSiftArrayLayout;
+use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_array_layout_runs;
-
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const SIFT_EL_MAP_ELEM_VALUE_DECODES: c_int = 5;
-
 unsafe fn map_layout_for(
     s: *mut CAggScan,
     views: *const CColView,
@@ -37,7 +28,6 @@ unsafe fn map_layout_for(
     gran_n: c_int,
     err: *mut SiftErrBuf,
 ) -> *const CSiftArrayLayout {
-    // SAFETY: `s` and `views` are valid for the active granule.
     unsafe {
         let g = &*views.add(group_leaf as usize);
         if (*s).map_lay_views != views {
@@ -93,14 +83,12 @@ unsafe fn map_layout_for(
         lay_ptr
     }
 }
-
 unsafe fn ensure_deferred_leaf(
     b: *const F2ScanBatch,
     views: *const CColView,
     mut leaf: c_int,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `b` and `views` are valid when non-null.
     unsafe {
         if (*views.add(leaf as usize)).isnull.is_null()
             && !b.is_null()
@@ -117,7 +105,6 @@ unsafe fn ensure_deferred_leaf(
         }
     }
 }
-
 #[inline]
 unsafe fn put_cell_or_raise(
     s: *mut CAggScan,
@@ -127,7 +114,6 @@ unsafe fn put_cell_or_raise(
     raises: &mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `s`, `cr`, `m` are valid.
     unsafe {
         if put_cell(s, cr, i, m, err) {
             return true;
@@ -137,7 +123,6 @@ unsafe fn put_cell_or_raise(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fill_map_member(
     s: *mut CAggScan,
@@ -149,11 +134,9 @@ unsafe fn fill_map_member(
     mask: *const u64,
     err: *mut SiftErrBuf,
 ) -> *mut u64 {
-    // SAFETY: `s`, `c`, `views`, `mask` satisfy scan invariants.
     unsafe {
         let cr = &mut *c;
-        let mem = &*cr.member;
-        let b = (*s).cur_batch;
+        let (mem, b) = (&*cr.member, (*s).cur_batch);
         let gran_n = if !b.is_null() { (*b).n } else { off + n };
         let g = &*views.add(mem.group as usize);
         let lay = map_layout_for(s, views, mem.group, gran_n, err);
@@ -166,7 +149,6 @@ unsafe fn fill_map_member(
         let mut lost_row = [false; VEC_LEN];
         let mut match_u16 = [0u16; VEC_LEN];
         let mut raises: *mut u64 = ptr::null_mut();
-
         if nruns > 0 {
             ensure_deferred_leaf(b, views, mem.key, err);
             return_on_error!(err, ptr::null_mut());
@@ -274,10 +256,8 @@ unsafe fn fill_map_member(
         raises
     }
 }
-
 #[inline]
 unsafe fn row_members(c: &CAggCol, views: *const CColView, r: usize) -> u32 {
-    // SAFETY: `c.member` and `views` are valid.
     unsafe {
         let grp = (*c.member).group;
         if grp < 0 || *(*views.add(grp as usize)).isnull.add(r) {
@@ -287,21 +267,14 @@ unsafe fn row_members(c: &CAggCol, views: *const CColView, r: usize) -> u32 {
         }
     }
 }
-
 #[inline]
 unsafe fn members_before(c: &CAggCol, views: *const CColView, r: usize) -> u32 {
     let mut e = 0u32;
     for i in 0..r {
-        // SAFETY: `i < r` within granule view bounds.
         e += unsafe { row_members(c, views, i) };
     }
     e
 }
-
-/// Fills a member column slice (`sift_f2_agg_fill_member`).
-///
-/// # Safety
-/// All pointers must satisfy `AggScan` batch invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fill_member_impl(
     s: *mut CAggScan,
@@ -313,7 +286,6 @@ pub(crate) unsafe fn fill_member_impl(
     mask: *const u64,
     err: *mut SiftErrBuf,
 ) -> *mut u64 {
-    // SAFETY: caller guarantees valid `s`, `c`, `views`, `mask`.
     unsafe {
         let cr = &mut *c;
         cr.valid.fill(0);
@@ -377,7 +349,6 @@ pub(crate) unsafe fn fill_member_impl(
         raises
     }
 }
-
 unsafe fn member_cell_at_row(
     s: *mut CAggScan,
     c: *const CAggCol,
@@ -386,10 +357,8 @@ unsafe fn member_cell_at_row(
     r: c_int,
     err: *mut SiftErrBuf,
 ) -> Cell {
-    // SAFETY: caller guarantees valid `s`, `c`, `views`.
     unsafe {
-        let cr = &*c;
-        let ru = r as usize;
+        let (cr, ru) = (&*c, r as usize);
         let row_tid = if tid.is_null() { 0 } else { *tid.add(ru) };
         member_cell(
             s,
@@ -403,11 +372,6 @@ unsafe fn member_cell_at_row(
         )
     }
 }
-
-/// Raises PostgreSQL's exact cast error for member row `r` (`sift_f2_agg_member_raise`).
-///
-/// # Safety
-/// All pointers must be valid for row `r`.
 pub(crate) unsafe fn member_raise_impl(
     s: *mut CAggScan,
     c: *const CAggCol,
@@ -416,7 +380,6 @@ pub(crate) unsafe fn member_raise_impl(
     r: c_int,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller guarantees valid `s`, `c`, `views`.
     unsafe {
         let cr = &*c;
         let m = member_cell_at_row(s, c, views, tid, r, err);
@@ -444,11 +407,6 @@ pub(crate) unsafe fn member_raise_impl(
         );
     }
 }
-
-/// Builds a lazy-raising `Expr*` for member row `r` (`sift_f2_agg_member_raise_expr`).
-///
-/// # Safety
-/// All pointers must be valid for row `r`.
 pub(crate) unsafe fn member_raise_expr_impl(
     s: *mut CAggScan,
     c: *const CAggCol,
@@ -457,7 +415,6 @@ pub(crate) unsafe fn member_raise_expr_impl(
     r: c_int,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller guarantees valid `s`, `c`, `views`.
     unsafe {
         let cr = &*c;
         let m = member_cell_at_row(s, c, views, tid, r, err);

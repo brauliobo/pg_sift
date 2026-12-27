@@ -1,45 +1,33 @@
-//! Live C-ABI FFI exports replacing `src/col/f2/preagg/plan.c`.
-
+use super::decl::{SiftPreaggDecl, sift_preagg_cube_declared, sift_preagg_decl_distinct};
+use super::distinct::SiftDictEnc;
+use super::elem::sift_pag_add_elem_cubes;
+use super::elem_map::sift_pag_add_map_row_cubes;
+pub use crate::abi::consts::{SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_F4, SIFT_CHINT_NUM64};
+pub use crate::f2::consts::SIFT_PREAGG_V2_MAX_DIST;
+pub use crate::f2::consts::{
+    SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST, SIFT_CHINT_NUM128,
+};
+use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 pub use sift_abi::col::SIFT_COLTAG_JNULL;
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG};
-
 use sift_f2_preagg::wire::{
     SIFT_PAG_DIST_BM_BITS, SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_ENUM_SLOTS, SIFT_PCUBE_ELEM_ENUM,
     SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
 };
-
-use crate::shared::SiftPreaggCubeDesc;
-
-use super::decl::{SiftPreaggDecl, sift_preagg_cube_declared, sift_preagg_decl_distinct};
-use super::distinct::SiftDictEnc;
-use super::elem::sift_pag_add_elem_cubes;
-use super::elem_map::sift_pag_add_map_row_cubes;
-
-pub use crate::abi::consts::{SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_F4, SIFT_CHINT_NUM64};
-pub use crate::f2::consts::{
-    SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST, SIFT_CHINT_NUM128,
-};
-
-pub use crate::f2::consts::SIFT_PREAGG_V2_MAX_DIST;
 pub const SIFT_PAG_DECLARED_GROUPS: u32 = 4096;
 pub use crate::f2::consts::{SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN};
-
 pub use crate::f2::preagg::common::SIFT_PDIM_MONTH;
-
 pub use crate::f2::preagg::common::{
     SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
 };
-
 const PAG_BUCKET_DIST_MAX_CARD: u32 = 4096;
 const PAG_SAMPLE_ROWS: usize = 16384;
 const PAG_SPARSE_PERCENT: u32 = 2;
-
 pub use sift_pg_f2_storage::host::SiftColIn;
-
 const _: () = assert!(size_of::<SiftColIn>() == 120);
 const _: () = assert!(offset_of!(SiftColIn, i) == 8);
 const _: () = assert!(offset_of!(SiftColIn, f) == 16);
@@ -51,9 +39,7 @@ const _: () = assert!(offset_of!(SiftColIn, dcode) == 88);
 const _: () = assert!(offset_of!(SiftColIn, pdict) == 96);
 const _: () = assert!(offset_of!(SiftColIn, astext) == 104);
 const _: () = assert!(offset_of!(SiftColIn, promo) == 112);
-
 pub use sift_pg_f2_storage::host::SiftRows;
-
 const _: () = assert!(size_of::<SiftRows>() == 320);
 const _: () = assert!(offset_of!(SiftRows, cols) == 32);
 const _: () = assert!(offset_of!(SiftRows, sort_cols) == 48);
@@ -62,21 +48,16 @@ const _: () = assert!(offset_of!(SiftRows, preagg_decl) == 96);
 const _: () = assert!(offset_of!(SiftRows, preagg_share) == 112);
 const _: () = assert!(offset_of!(SiftRows, map_key) == 120);
 const _: () = assert!(offset_of!(SiftRows, time_cols) == 132);
-
 pub use sift_pg_f2_storage::host::SiftPreaggPlan;
-
 const _: () = assert!(size_of::<SiftPreaggPlan>() == 13472);
 const _: () = assert!(offset_of!(SiftPreaggPlan, ncubes) == 4);
 const _: () = assert!(offset_of!(SiftPreaggPlan, ncols) == 8);
 const _: () = assert!(offset_of!(SiftPreaggPlan, exempt) == 16);
 const _: () = assert!(offset_of!(SiftPreaggPlan, cube) == 32);
 const _: () = assert!(offset_of!(SiftPreaggPlan, sketches) == 7328);
-
 pub use sift_pg_f2_storage::host::SiftPreaggShare;
-
 const _: () = assert!(size_of::<SiftPreaggShare>() == 13544);
 const _: () = assert!(offset_of!(SiftPreaggShare, plan) == 8);
-
 #[derive(Copy, Clone, Default)]
 struct ColInfo {
     numeric: bool,
@@ -85,9 +66,7 @@ struct ColInfo {
     mkind: u8,
     card: u32,
 }
-
 pub(crate) use crate::f2::preagg::distinct::fmix64;
-
 #[inline]
 pub(crate) fn pag_date_month(day: i32) -> i32 {
     let z = i64::from(day) + 10_957 + 719_468;
@@ -100,13 +79,11 @@ pub(crate) fn pag_date_month(day: i32) -> i32 {
     let y = yoe + era * 400 + i64::from(m <= 2);
     ((y - 2000) * 12 + (m - 1)) as i32
 }
-
 #[inline]
 fn listed(v: &[c_int], n: c_int, leaf: c_int) -> bool {
     let len = (n.max(0) as usize).min(v.len());
     v[..len].contains(&leaf)
 }
-
 #[inline]
 fn col_plain(c: &SiftColIn) -> bool {
     c.group1 == 0
@@ -115,24 +92,17 @@ fn col_plain(c: &SiftColIn) -> bool {
         && c.hint != SIFT_CHINT_KEY_PRESENT
         && c.hint != SIFT_CHINT_DOC_PRESENT
 }
-
-/// Counts distinct non-null values in a strided sample of `col` up to `cap + 1`.
-///
-/// # Safety
-/// `col` must be valid with `col.i` (and optional `col.isnull`) covering `n` elements.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pag_sample_distinct(
     col: *const SiftColIn,
     n: c_int,
     cap: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if col.is_null() || n <= 0 {
             return 0;
         }
-        let c = &*col;
-        let nu = n as usize;
+        let (c, nu) = (&*col, n as usize);
         let size = ((cap as usize).saturating_mul(4))
             .next_power_of_two()
             .max(1);
@@ -140,8 +110,7 @@ pub unsafe extern "C" fn sift_pag_sample_distinct(
         let step = (nu / PAG_SAMPLE_ROWS).max(1);
         let mut vals = vec![0i64; size];
         let mut used = vec![false; size];
-        let mut nd = 0u32;
-        let mut r = 0usize;
+        let (mut nd, mut r) = (0u32, 0usize);
         while r < nu && nd <= cap {
             if !c.isnull.is_null() && *c.isnull.add(r) {
                 r += step;
@@ -162,32 +131,21 @@ pub unsafe extern "C" fn sift_pag_sample_distinct(
         nd
     }
 }
-
-/// Returns true iff dictionary codes are available for column `c` / encoder `d`.
-///
-/// # Safety
-/// `c` must be valid; `d` may be null.
 pub(crate) unsafe fn sift_pag_dict_codes_kept(c: *const SiftColIn, d: *const SiftDictEnc) -> bool {
     if c.is_null() || d.is_null() {
         return false;
     }
-    // SAFETY: `c` and `d` are non-null and valid.
-    // SAFETY: `d` is valid.
     let (cr, dr) = unsafe { (&*c, &*d) };
     !cr.dcode.is_null() || !cr.pdict.is_null() || !dr.row_codes.is_null()
 }
-
 fn sample_sparse(col: &SiftColIn, n: usize) -> bool {
     if col.isnull.is_null() || n == 0 {
         return false;
     }
     let step = (n / PAG_SAMPLE_ROWS).max(1);
-    let mut sampled = 0u32;
-    let mut nonnull = 0u32;
-    let mut r = 0usize;
+    let (mut sampled, mut nonnull, mut r) = (0u32, 0u32, 0usize);
     while r < n {
         sampled += 1;
-        // SAFETY: `r < n` lies within `col.isnull`.
         if !unsafe { *col.isnull.add(r) } {
             nonnull += 1;
         }
@@ -195,33 +153,28 @@ fn sample_sparse(col: &SiftColIn, n: usize) -> bool {
     }
     nonnull > 0 && nonnull * 100 <= sampled * PAG_SPARSE_PERCENT
 }
-
 fn sample_astext_tags(col: &SiftColIn, n: usize) -> (u32, u32) {
-    let step = (n / PAG_SAMPLE_ROWS).max(1);
-    let mut nonnull = 0u32;
-    let mut bad = 0u32;
-    let mut r = 0usize;
-    while r < n {
-        // SAFETY: `r < n` lies within `col.isnull` when non-null.
-        if !col.isnull.is_null() && unsafe { *col.isnull.add(r) } {
-            r += step;
-            continue;
-        }
-        nonnull += 1;
-        if !col.tag.is_null() {
-            // SAFETY: `r < n` lies within `col.tag`.
-            let t = unsafe { *col.tag.add(r) };
-            if t != 0 && t != SIFT_COLTAG_JNULL {
-                bad += 1;
+    unsafe {
+        let step = (n / PAG_SAMPLE_ROWS).max(1);
+        let (mut nonnull, mut bad, mut r) = (0u32, 0u32, 0usize);
+        while r < n {
+            if !col.isnull.is_null() && *col.isnull.add(r) {
+                r += step;
+                continue;
             }
+            nonnull += 1;
+            if !col.tag.is_null() {
+                let t = *col.tag.add(r);
+                if t != 0 && t != SIFT_COLTAG_JNULL {
+                    bad += 1;
+                }
+            }
+            r += step;
         }
-        r += step;
+        (nonnull, bad)
     }
-    (nonnull, bad)
 }
-
 unsafe fn col_info(rows: &SiftRows, dicts: *const *const SiftDictEnc, c: usize) -> ColInfo {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (col, dc) = (&*rows.cols.add(c), rows.preagg_decl.as_ref());
         let buckets = dc.is_some_and(|d| d.nbuckets > 0);
@@ -290,21 +243,14 @@ unsafe fn col_info(rows: &SiftRows, dicts: *const *const SiftDictEnc, c: usize) 
         ci
     }
 }
-
-/// Extracts row `r`'s group key for planning cardinality checks.
-///
-/// # Safety
-/// `col` must cover row `r`; `dict` must cover `r` if `col` is a string without `dcode`.
 pub(crate) unsafe fn sift_pag_plan_key(
     col: *const SiftColIn,
     dict: *const SiftDictEnc,
     kind: u32,
     r: c_int,
 ) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let c = &*col;
-        let ru = r as usize;
+        let (c, ru) = (&*col, r as usize);
         if kind == u32::from(SIFT_PDIM_NULLFLAG) {
             return i64::from(c.isnull.is_null() || !*c.isnull.add(ru));
         }
@@ -331,7 +277,6 @@ pub(crate) unsafe fn sift_pag_plan_key(
         }
     }
 }
-
 unsafe fn groups_fit(
     rows: &SiftRows,
     dicts: *const *const SiftDictEnc,
@@ -341,7 +286,6 @@ unsafe fn groups_fit(
     ng: usize,
     limit: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let size = ((limit as usize + 1) * 2).next_power_of_two();
         let mut seen = vec![0u64; size];
@@ -377,7 +321,6 @@ unsafe fn groups_fit(
         true
     }
 }
-
 fn cube_payload(
     cd: &mut SiftPreaggCubeDesc,
     dc: &SiftPreaggDecl,
@@ -409,7 +352,6 @@ fn cube_payload(
         }
     }
 }
-
 fn add_cube(
     plan: &mut SiftPreaggPlan,
     dc: &SiftPreaggDecl,
@@ -432,7 +374,6 @@ fn add_cube(
     }
     cube_payload(cd, dc, ci, nc, dims);
 }
-
 fn declared_dims(dc: &SiftPreaggDecl, ci: &[ColInfo], nc: usize) -> Vec<c_int> {
     let mut dims = Vec::new();
     for i in 0..(dc.ndims.max(0) as usize) {
@@ -447,7 +388,6 @@ fn declared_dims(dc: &SiftPreaggDecl, ci: &[ColInfo], nc: usize) -> Vec<c_int> {
     }
     dims
 }
-
 fn bucket_dist(
     rows: &SiftRows,
     ci: &[ColInfo],
@@ -456,7 +396,6 @@ fn bucket_dist(
     ng: usize,
     dist: &mut [c_int],
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(dc) = rows.preagg_decl.as_ref() else {
             return 0;
@@ -553,18 +492,12 @@ fn bucket_dist(
         nedist
     }
 }
-
-/// Computes the bucket-distinct leaf list for derived-list planning.
-///
-/// # Safety
-/// `rows`, `dicts`, and `dist` (`SIFT_PREAGG_MAX_DIST` entries) must be valid.
 pub(crate) unsafe fn sift_pag_derived_dist(
     rows: *const SiftRows,
     dicts: *const *const SiftDictEnc,
     ncols: c_int,
     dist: *mut c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*rows;
         let nc = ncols.max(0) as usize;
@@ -577,13 +510,7 @@ pub(crate) unsafe fn sift_pag_derived_dist(
         bucket_dist(r, &info, nc, &dir, 1, dist_s) as c_int
     }
 }
-
-/// Initializes a basic 1-cube (`count(*)`) plan for `ncols`.
-///
-/// # Safety
-/// `plan` must be valid and writable.
 pub unsafe extern "C" fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) {
-    // SAFETY: `plan` is valid and writable.
     unsafe {
         ptr::write_bytes(plan, 0, 1);
         (*plan).ncubes = 1;
@@ -591,7 +518,6 @@ pub unsafe extern "C" fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPre
         (*plan).cube[0].max_groups_per_gran = 1;
     }
 }
-
 unsafe fn plan_rows(
     rows: &SiftRows,
     dicts: *const *const SiftDictEnc,
@@ -599,62 +525,62 @@ unsafe fn plan_rows(
     ng: usize,
     plan: &mut SiftPreaggPlan,
 ) {
-    let nc = rows.ncols.max(0) as usize;
-    // SAFETY: `plan` is valid and writable.
-    unsafe { sift_preagg_basic_plan(rows.ncols, plan) };
-    // SAFETY: `rows.preagg_decl` is null or valid.
-    let Some(dc) = (unsafe { rows.preagg_decl.as_ref() }) else {
-        return;
-    };
-    let mut ci = Vec::with_capacity(nc.max(1));
-    for c in 0..nc {
-        // SAFETY: `c < nc`.
-        ci.push(unsafe { col_info(rows, dicts, c) });
-    }
-    let mut edist: [c_int; SIFT_PREAGG_MAX_DIST] = [0; SIFT_PREAGG_MAX_DIST];
-    let nedist = bucket_dist(rows, &ci, nc, gstart, ng, &mut edist);
-    // SAFETY: valid pointers.
     unsafe {
-        sift_pag_add_elem_cubes(rows, dicts, plan, edist.as_ptr(), nedist as c_int, true);
-    }
-    if dc.nmeas > 0 {
-        for (c, info) in ci.iter_mut().enumerate().take(nc) {
-            info.numeric &= listed(&dc.meas, dc.nmeas, c as c_int);
-        }
-    }
-    let dims = declared_dims(dc, &ci, nc);
-    if dc.ndims > 0 || dc.ndist > 0 {
-        cube_payload(&mut plan.cube[0], dc, &ci, nc, &[]);
-    }
-    let row_first = plan.ncubes;
-    for &d in &dims {
-        if plan.ncubes as usize >= SIFT_PREAGG_MAX_CUBES {
-            break;
-        }
-        add_cube(plan, dc, &ci, nc, &[d]);
-    }
-    let row_last = plan.ncubes;
-    if dims.len() > 1
-        && (plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES
-        // SAFETY: valid inputs.
-        && unsafe { groups_fit(rows, dicts, &ci, &dims, gstart, ng, SIFT_PAG_DECLARED_GROUPS) }
-    {
-        add_cube(plan, dc, &ci, nc, &dims);
-    }
-    let mut kinds = [0u8; SIFT_PREAGG_MAX_DIMS];
-    for (i, &d) in dims.iter().enumerate() {
-        kinds[i] = ci[d as usize].dkind;
-    }
-    let mut map_rank = [0u32; SIFT_PREAGG_MAX_CUBES];
-    for k in (row_first.max(0) as usize)..(row_last.max(0) as usize) {
-        map_rank[k] = if plan.cube[k].dim_kind[0] == SIFT_PDIM_NULLFLAG {
-            0
-        } else {
-            ci[usize::from(plan.cube[k].dim_leaf[0])].card + 1
+        let nc = rows.ncols.max(0) as usize;
+        sift_preagg_basic_plan(rows.ncols, plan);
+        let Some(dc) = rows.preagg_decl.as_ref() else {
+            return;
         };
-    }
-    // SAFETY: valid pointers.
-    unsafe {
+        let mut ci = Vec::with_capacity(nc.max(1));
+        for c in 0..nc {
+            ci.push(col_info(rows, dicts, c));
+        }
+        let mut edist: [c_int; SIFT_PREAGG_MAX_DIST] = [0; SIFT_PREAGG_MAX_DIST];
+        let nedist = bucket_dist(rows, &ci, nc, gstart, ng, &mut edist);
+        sift_pag_add_elem_cubes(rows, dicts, plan, edist.as_ptr(), nedist as c_int, true);
+        if dc.nmeas > 0 {
+            for (c, info) in ci.iter_mut().enumerate().take(nc) {
+                info.numeric &= listed(&dc.meas, dc.nmeas, c as c_int);
+            }
+        }
+        let dims = declared_dims(dc, &ci, nc);
+        if dc.ndims > 0 || dc.ndist > 0 {
+            cube_payload(&mut plan.cube[0], dc, &ci, nc, &[]);
+        }
+        let row_first = plan.ncubes;
+        for &d in &dims {
+            if plan.ncubes as usize >= SIFT_PREAGG_MAX_CUBES {
+                break;
+            }
+            add_cube(plan, dc, &ci, nc, &[d]);
+        }
+        let row_last = plan.ncubes;
+        if dims.len() > 1
+            && (plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES
+            && groups_fit(
+                rows,
+                dicts,
+                &ci,
+                &dims,
+                gstart,
+                ng,
+                SIFT_PAG_DECLARED_GROUPS,
+            )
+        {
+            add_cube(plan, dc, &ci, nc, &dims);
+        }
+        let mut kinds = [0u8; SIFT_PREAGG_MAX_DIMS];
+        for (i, &d) in dims.iter().enumerate() {
+            kinds[i] = ci[d as usize].dkind;
+        }
+        let mut map_rank = [0u32; SIFT_PREAGG_MAX_CUBES];
+        for k in (row_first.max(0) as usize)..(row_last.max(0) as usize) {
+            map_rank[k] = if plan.cube[k].dim_kind[0] == SIFT_PDIM_NULLFLAG {
+                0
+            } else {
+                ci[usize::from(plan.cube[k].dim_leaf[0])].card + 1
+            };
+        }
         sift_pag_add_map_row_cubes(
             rows,
             dicts,
@@ -668,15 +594,13 @@ unsafe fn plan_rows(
             edist.as_ptr(),
             nedist as c_int,
         );
-    }
-    for k in 0..(plan.ncubes.max(0) as usize) {
-        // SAFETY: `rows.preagg_decl` and `&plan.cube[k]` are valid.
-        if unsafe { sift_preagg_cube_declared(rows.preagg_decl, &plan.cube[k]) } {
-            plan.exempt |= 1u64 << k;
+        for k in 0..(plan.ncubes.max(0) as usize) {
+            if sift_preagg_cube_declared(rows.preagg_decl, &plan.cube[k]) {
+                plan.exempt |= 1u64 << k;
+            }
         }
     }
 }
-
 unsafe fn leaf_holds(
     rows: &SiftRows,
     dicts: *const *const SiftDictEnc,
@@ -684,7 +608,6 @@ unsafe fn leaf_holds(
     is_str: bool,
     is_flt: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if leaf >= rows.ncols.max(0) as usize {
             return false;
@@ -700,13 +623,11 @@ unsafe fn leaf_holds(
         c.kind == if is_flt { SIFT_CELL_F8 } else { SIFT_CELL_INT }
     }
 }
-
 unsafe fn plan_holds(
     rows: &SiftRows,
     dicts: *const *const SiftDictEnc,
     plan: &SiftPreaggPlan,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = rows.ncols.max(0) as usize;
         for k in 0..(plan.ncubes.max(0) as usize) {
@@ -755,11 +676,6 @@ unsafe fn plan_holds(
         true
     }
 }
-
-/// Chooses the PAG2 cube plan for a part (reusing shared plan when compatible).
-///
-/// # Safety
-/// `rows`, `dicts`, `gstart` (`ng + 1` entries), and `plan` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_plan(
     rows: *const SiftRows,
@@ -768,7 +684,6 @@ pub unsafe extern "C" fn sift_preagg_v2_plan(
     ng: c_int,
     plan: *mut SiftPreaggPlan,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (r, pl) = (&*rows, &mut *plan);
         let ngu = ng.max(0) as usize;

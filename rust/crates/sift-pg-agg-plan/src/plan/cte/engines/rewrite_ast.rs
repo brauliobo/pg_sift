@@ -1,12 +1,10 @@
 use super::*;
-use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::bridge::pt::plan_bridge_dispatch;
+use crate::plan::bridge::pt::{PlanRestHost, plan_bridge_dispatch};
 use sift_planner::plan_rewrites::{
     ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead,
 };
 impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     type Error = SiftError;
-
     fn node_tag(&self, ptr: u64) -> Result<u64, Self::Error> {
         Ok(rewrite_tag(ptr, 0)?[0])
     }
@@ -183,7 +181,6 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     ) -> Result<[u64; 4], SiftError> {
         plan_bridge_dispatch(op, a, b, c, in_u64, in_i32, io_u8)
     }
-
     fn ext(
         &self,
         op: u32,

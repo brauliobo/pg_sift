@@ -1,30 +1,23 @@
+use crate::col::pg_prim::{
+    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc,
+    sift_cpg_rel_oid,
+};
+use crate::guard::call_host;
+use crate::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
+use crate::keycols::{sift_rs_col_auto_redecide, sift_rs_col_redecide_busy};
 use crate::leaf::pg;
+use crate::leaf::segment_callbacks::{sift_r3_dir_copy, sift_r3_dir_segs, sift_r3_mem_init_sub};
+use crate::maint::maintenance_hooks::maint_use_partitions_rs;
+use crate::maint::merge::driver::MrgEnv;
+use crate::maint::merge::hooks::*;
+use crate::maint::worker_dispatch::directory_segments;
+use crate::order::streams::sift_rs_colk_recorded;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::col::pg_prim::{
-    sift_cpg_dir_read, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
-    sift_cpg_palloc, sift_cpg_rel_oid,
-};
-use crate::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
-use crate::keycols::{sift_rs_col_auto_redecide, sift_rs_col_redecide_busy};
-
-use crate::leaf::segment_callbacks::{sift_r3_dir_copy, sift_r3_dir_segs, sift_r3_mem_init_sub};
-use crate::maint::maintenance_hooks::maint_use_partitions_rs;
-use crate::order::streams::sift_rs_colk_recorded;
-use crate::seg::core_exports::sift_rs_col_dir_read;
-
-use crate::maint::merge::hooks::*;
-
-use crate::guard::call_host;
-use crate::maint::merge::driver::MrgEnv;
 use sift_host::SiftError;
-
 type Ptr = *mut c_void;
-
 pub(crate) fn environment(index: *mut HostRel, workers: i64) -> Result<MrgEnv, SiftError> {
     let p = workers.max(1);
     let q = unsafe { pg::maintenance_settings(index.cast(), p, 1) };
@@ -66,25 +59,13 @@ pub(crate) struct DirectoryResult {
 pub(crate) fn directory(index: *mut HostRel, column: bool) -> Result<DirectoryResult, SiftError> {
     let mut result = DirectoryResult::default();
     call_host(|eb| {
-        let (mut snap, mut segs, mut nsegs) = (ptr::null_mut(), ptr::null_mut(), 0);
-        if column {
-            let st = unsafe { sift_rs_col_dir_read(index, 0, false, ptr::null(), &mut snap, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
-        } else {
-            let (mut ver, mut meta) = (0u64, ptr::null_mut());
-            crate::try_status!(unsafe {
-                sift_cpg_dir_read(
-                    index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
-                )
-            });
-        }
-        result.snapshot = snap;
-        result.segments = segs.cast();
-
-        result.count = i64::from(nsegs);
+        let dir = match unsafe { directory_segments(index, column, eb) } {
+            Ok(dir) => dir,
+            Err(st) => return st,
+        };
+        result.snapshot = dir.snap;
+        result.segments = dir.segs.cast();
+        result.count = i64::from(dir.nsegs);
         SiftStatus::Ok
     })?;
     Ok(result)
@@ -343,7 +324,6 @@ pub(crate) fn refill_due(index: *mut HostRel) -> Result<bool, SiftError> {
             return SiftStatus::Ok;
         }
         let (st, fc) = unsafe { pg::raw::scope_floor_stale(st_p, eb) };
-
         let mut eb2 = SiftErrBuf::zeroed();
         let _ = unsafe { pg::raw::scope_stale_end(st_p, &mut eb2).0 };
         if st == SiftStatus::Ok {
@@ -411,7 +391,6 @@ pub(crate) fn allocate(
     track: i64,
     copy: bool,
 ) -> Result<AllocateResult, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut result = AllocateResult::default();
         call_host(|eb| {

@@ -1,18 +1,30 @@
-//! Rust implementation of `agg_exec_exists_plan.c`, implementing
-//! `sift_ht::exists_driver::ExistsPlanHost` directly in Rust.
-
+use super::keys_src::{CSiftAggKey, unique_index_on};
+use super::lat_memo::exists_plain_rel_dim_impl;
+use super::lat_plan::lateral_join_dim_impl;
 use super::native;
+use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
+use crate::abi::consts::DATERANGEOID;
+use crate::abi::consts::{
+    BMS_SINGLETON, JOIN_ANTI, JOIN_LEFT, PARAM_EXEC, PARAM_EXTERN, RELOPT_BASEREL,
+};
+use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
 use crate::abi::consts::{
     RTE_RELATION, RTE_RESULT, RTE_SUBQUERY, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI,
 };
+use crate::hooks::pg_op;
 use crate::ile::leaf;
-use crate::ile::pg::remap_var;
-use crate::ile::pg::reset_subquery;
+use crate::ile::pg::{
+    MutAction, TAG_ALT_SUBPLAN, TAG_CONST, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_SUBPLAN, TAG_VAR,
+    copy_object, list_append, list_copy, list_len, list_nth, node_tag, pg_alloc_in, ptr_u64,
+    tree_mutate, u64_ptr,
+};
+use crate::ile::pg::{remap_var, reset_subquery};
+use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
+pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
+use crate::plan::consts::EXISTS_SUBLINK_ID as EXISTS_SUBLINK;
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_agg_exec::shared::fields;
-
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
     EX_REFUSE_CHILD_UNAVAIL, EX_REFUSE_DIM_BUDGET, EX_REFUSE_DIM_RAISE, EX_REFUSE_FILTER_RAISE,
@@ -23,41 +35,7 @@ use sift_ht::exists_plan::{
     EX_J_INNER_EQUI, EX_J_LEFT_EQUI, EX_J_RANGE_SMALL, EX_J_RIGHT_EQUI, ExDateRangeIr, ExEcIr,
     ExMainDimIr, ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr, ex_star_preserves_dim,
 };
-
-use crate::hooks::pg_op;
-use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
-
-use super::keys_src::{CSiftAggKey, unique_index_on};
-use super::lat_memo::exists_plain_rel_dim_impl;
-use super::lat_plan::lateral_join_dim_impl;
-use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
-use crate::abi::consts::{
-    BMS_SINGLETON, JOIN_ANTI, JOIN_LEFT, PARAM_EXEC, PARAM_EXTERN, RELOPT_BASEREL,
-};
-use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
-use crate::ile::pg::MutAction;
-use crate::ile::pg::TAG_ALT_SUBPLAN;
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_PARAM;
-use crate::ile::pg::TAG_PLACEHOLDER_VAR;
-use crate::ile::pg::TAG_SUBPLAN;
-use crate::ile::pg::TAG_VAR;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_copy;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::pg_alloc_in;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::tree_mutate;
-use crate::ile::pg::u64_ptr;
-
-use crate::abi::consts::DATERANGEOID;
-use crate::plan::consts::EXISTS_SUBLINK_ID as EXISTS_SUBLINK;
-
-pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
-
+use sift_pg_agg_exec::shared::fields;
 pub fn exists_subplan_impl(clause: *const c_void) -> Result<*const c_void, SiftError> {
     if !clause.is_null()
         && node_tag(clause)? == TAG_SUBPLAN
@@ -68,7 +46,6 @@ pub fn exists_subplan_impl(clause: *const c_void) -> Result<*const c_void, SiftE
         Ok(ptr::null())
     }
 }
-
 pub fn subst_subplan(
     node: *mut c_void,
     sp: *const c_void,
@@ -128,7 +105,6 @@ pub fn subst_subplan(
         Ok(MutAction::Recurse)
     })
 }
-
 #[derive(Debug)]
 pub struct IleExHost {
     pub root: *mut sift_abi::HostPlannerInfo,
@@ -142,13 +118,10 @@ pub struct IleExHost {
     pub outer_resid_len: i32,
     pub ok: bool,
 }
-
 impl IleExHost {
     fn shape(&self) -> &CSiftAggJoinShape {
-        // SAFETY: `self.sh` is valid.
         unsafe { &*self.sh }
     }
-
     fn nmain(&self) -> usize {
         let s = self.shape();
         let n = if s.semi || !s.test_dims.is_null() {
@@ -158,7 +131,6 @@ impl IleExHost {
         };
         n.clamp(0, 16) as usize
     }
-
     fn closing_right_idx(&self) -> Option<usize> {
         let s = self.shape();
         let nm = self.nmain();
@@ -170,7 +142,6 @@ impl IleExHost {
         }
         None
     }
-
     fn element_rel(
         &mut self,
         sub_rte: *const c_void,
@@ -212,7 +183,6 @@ impl IleExHost {
             ptr_u64(sub_rel),
         )
     }
-
     fn in_root(&mut self, ri: *const c_void) -> Result<*mut c_void, SiftError> {
         let riw = native::make_raw(13, ptr_u64(ri), 0, 0, 0, 0, 0, 0, 0)?;
         let cl = subst_subplan(
@@ -230,7 +200,6 @@ impl IleExHost {
         Ok(c)
     }
 }
-
 impl ExistsPlanHost for IleExHost {
     fn extend_meta(&mut self, is_td: bool) -> Result<ExExtendMeta, SiftError> {
         let s = *self.shape();
@@ -284,9 +253,7 @@ impl ExistsPlanHost for IleExHost {
             sh_nd: s.nd,
         })
     }
-
     fn sub_meta(&mut self, plan_id: i32) -> Result<ExSubMeta, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let glob = fields::planner(ptr_u64(self.root))[2];
             let subroots = u64_ptr::<c_void>(fields::global(glob)[0]);
@@ -400,14 +367,12 @@ impl ExistsPlanHost for IleExHost {
             })
         }
     }
-
     fn init_elem_and_map(
         &mut self,
         is_td: bool,
         elem_id: u32,
         lat_ids: &[u32],
     ) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let srw = fields::planner(ptr_u64(self.sub));
             let arr = u64_ptr::<*mut c_void>(srw[6]);
@@ -455,7 +420,6 @@ impl ExistsPlanHost for IleExHost {
                     true,
                 )?
                 .cast::<CSiftAggExistsTestDim>();
-
                 *tdp = CSiftAggExistsTestDim {
                     ri: self.ri,
                     sp: self.sp,
@@ -470,7 +434,6 @@ impl ExistsPlanHost for IleExHost {
                     elem_quals: ptr::null_mut(),
                     resid: ptr::null_mut(),
                 };
-
                 self.td = tdp;
                 if s.test_dims.is_null() {
                     s.nmain = s.nd;
@@ -492,9 +455,7 @@ impl ExistsPlanHost for IleExHost {
             Ok(true)
         }
     }
-
     fn elem_base_quals(&mut self, is_td: bool, elem_id: u32) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
             let el = *arr.add(elem_id as usize);
@@ -523,7 +484,6 @@ impl ExistsPlanHost for IleExHost {
             Ok(true)
         }
     }
-
     fn rel_join_quals(
         &mut self,
         rel_id: u32,
@@ -531,7 +491,6 @@ impl ExistsPlanHost for IleExHost {
         left_flags: &[bool],
     ) -> Result<Vec<ExClauseMeta>, SiftError> {
         let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
-        // SAFETY: `rel_id` is valid.
         let rel = unsafe { *arr.add(rel_id as usize) };
         let ji = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[7]);
         let mut out = Vec::new();
@@ -558,29 +517,24 @@ impl ExistsPlanHost for IleExHost {
         }
         Ok(out)
     }
-
     fn push_root_resid(&mut self, is_td: bool, ri: ExPtr) -> Result<bool, SiftError> {
         let c = self.in_root(u64_ptr(ri.0))?;
         if c.is_null() {
             return Ok(false);
         }
         if is_td {
-            // SAFETY: `self.td` is valid when `is_td`.
             unsafe { (*self.td).resid = list_append((*self.td).resid, c)? };
         } else {
-            // SAFETY: `self.sh` is valid.
             unsafe { (*self.sh).resid = list_append((*self.sh).resid, c)? };
         }
         Ok(true)
     }
-
     fn rel_on_and_base_clauses(
         &mut self,
         rel_id: u32,
         is_left: bool,
     ) -> Result<ExRelClauses, SiftError> {
         let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
-        // SAFETY: `rel_id` is valid.
         let rel = unsafe { *arr.add(rel_id as usize) };
         let rw = native::rel_info_raw(rel as *mut _)?;
         let ji = u64_ptr::<c_void>(rw[7]);
@@ -637,7 +591,6 @@ impl ExistsPlanHost for IleExHost {
         }
         Ok((jv, ev, bv))
     }
-
     fn add_one_dim(
         &mut self,
         is_td: bool,
@@ -648,7 +601,6 @@ impl ExistsPlanHost for IleExHost {
         on_ris: &[ExPtr],
         base_ris: &[ExPtr],
     ) -> Result<u8, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
             let rel = *arr.add(rel_id as usize);
@@ -740,10 +692,8 @@ impl ExistsPlanHost for IleExHost {
             Ok(0)
         }
     }
-
     fn test_dim_post_data(&mut self) -> Result<ExTestDimPost, SiftError> {
         let s = *self.shape();
-        // SAFETY: `self.td` was initialized by `init_elem_and_map(true, ...)`.
         let td = unsafe { &*self.td };
         let fact_id = native::rel_info_raw(s.fact as *mut _)?[0] as u32;
         let elem_id = native::rel_info_raw(td.elem_rel as *mut _)?[0] as u32;
@@ -842,7 +792,6 @@ impl ExistsPlanHost for IleExHost {
             vars,
         })
     }
-
     fn refuse(&mut self, code: u8) -> Result<(), SiftError> {
         let (kind, cat, msg): (u64, u64, *const c_char) = match code {
             EX_REFUSE_MAX_DIMS => (
@@ -872,7 +821,6 @@ impl ExistsPlanHost for IleExHost {
         leaf::report(kind, cat, ptr_u64(msg))?;
         Ok(())
     }
-
     fn main_dims_meta(&mut self) -> Result<ExMainDimsMeta, SiftError> {
         let s = *self.shape();
         if !s.semi {
@@ -990,7 +938,6 @@ impl ExistsPlanHost for IleExHost {
         }
         Ok((true, out))
     }
-
     fn split_precheck_and_run(&mut self) -> Result<bool, SiftError> {
         Ok(false)
     }

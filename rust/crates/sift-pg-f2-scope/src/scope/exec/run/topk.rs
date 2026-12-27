@@ -1,17 +1,8 @@
-//! Complete Rust migration of Top-N multi-key merge, heap fetch, dimension
-//! enrichment, and time-nullability checks (`pg_dim_fetch_ext.c` + `pg_exec_bridge.c`).
-
-use core::ffi::c_char;
-use core::ptr;
-
-use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64};
-use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::exec::{TopRowC, topn_merge_kway, topn_sort_rows};
-use sift_f2_agg::scope::exec_ext::{ScopeSpanC, check_int_fk_range};
-use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_of, scope_year_of};
-
+use super::abi::{
+    SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_SCOPE_MEMBERS_BATCH, SIFT_SMETA_DUAL_EXCL,
+    SIFT_SMETA_NULL_FILTERED, TOPK_KEY_LIMIT,
+};
+pub use super::topk_fetch::topk_run;
 use crate::f2::cube::abi::{
     SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopeNewestC,
 };
@@ -19,32 +10,23 @@ use crate::f2::scope::common::{Datum, Oid};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::over::core::CSiftF2ScopeCell;
 use crate::host::agg_class_of_oid;
-use crate::shared::CScopeSpec;
-use crate::shared::SiftScopeCubeAccC;
-
-use super::abi::{
-    SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_SCOPE_MEMBERS_BATCH, SIFT_SMETA_DUAL_EXCL,
-    SIFT_SMETA_NULL_FILTERED, TOPK_KEY_LIMIT,
-};
 use crate::scope::exec::run::core::meta_topk_in_reach_impl;
-use crate::scope::exec::run::pg::cstring_to_text;
-use crate::scope::exec::run::pg::f2s_pg_datum_op;
-use crate::scope::exec::run::pg::f2s_pg_entity_op;
-use crate::scope::exec::run::pg::f2s_pg_rel_op;
-use crate::scope::exec::run::pg::pg_pfree;
-use crate::scope::exec::run::pg::scope_excl_cube_checked;
-use crate::scope::exec::run::pg::scope_key_cube;
-use crate::scope::exec::run::pg::scope_l2_find;
-use crate::scope::exec::run::pg::scope_months_live_vec;
-use crate::scope::exec::run::pg::scope_need;
-use crate::scope::exec::run::pg::scope_root_ordinal_checked;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::scube_free;
-
-pub use super::topk_fetch::topk_run;
-
+use crate::scope::exec::run::pg::{
+    cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, f2s_pg_rel_op, pg_pfree,
+    scope_excl_cube_checked, scope_key_cube, scope_l2_find, scope_months_live_vec, scope_need,
+    scope_root_ordinal_checked, scope_view, scube_free,
+};
+use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
+use core::ffi::c_char;
+use core::ptr;
+use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64};
+use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::exec::{TopRowC, topn_merge_kway, topn_sort_rows};
+use sift_f2_agg::scope::exec_ext::{ScopeSpanC, check_int_fk_range};
+use sift_f2_agg::two_scope::ScopeMonthWindowC;
+use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_of, scope_year_of};
 const TOPN_WINDOW_READ_MAX: u32 = 4096;
-
 pub(super) unsafe fn rel_schema_first(
     rel: *mut HostRel,
     is_table: bool,
@@ -73,14 +55,12 @@ pub(super) unsafe fn rel_schema_first(
     })?;
     Ok((cols_p.cast(), first_p.cast(), indkey_p.cast()))
 }
-
 pub unsafe fn cell_datum(
     scale: i32,
     typid: Oid,
     c: &CSiftF2ScopeCell,
     err: *mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match agg_class_of_oid(typid) {
             SAGG_C_I32 => Ok((c.i as i32 as u32) as Datum),
@@ -127,7 +107,6 @@ pub unsafe fn cell_datum(
         }
     }
 }
-
 pub(super) fn convert_int_fk(from_type: Oid, d: Datum, to_type: Oid) -> Option<Datum> {
     let to_b = match to_type {
         INT2OID => 2u8,
@@ -150,15 +129,11 @@ pub(super) fn convert_int_fk(from_type: Oid, d: Datum, to_type: Oid) -> Option<D
         _ => v as Datum,
     })
 }
-
-// ---- 1. Time-never-null & known_timed ----
-
 unsafe fn excl_time_never_null(
     sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sv = scope_view(sc);
         let key_ord = scope_root_ordinal_checked(sv.meta, root, err)?;
@@ -194,8 +169,7 @@ unsafe fn excl_time_never_null(
             }
         }
         if in_years == 0 {
-            let mut em = ptr::null_mut();
-            let mut nem = 0u32;
+            let (mut em, mut nem) = (ptr::null_mut(), 0u32);
             let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_months(
                 sv.meta, key_ord, &mut em, &mut nem, err,
             );
@@ -227,7 +201,6 @@ unsafe fn excl_time_never_null(
         Ok(false)
     }
 }
-
 pub unsafe fn known_timed(
     sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
@@ -235,30 +208,29 @@ pub unsafe fn known_timed(
     excl: bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let sv = unsafe { scope_view(sc) };
-    if root.is_null() || sv.nchanged != 0 {
-        return Ok(false);
-    }
-    let rf = unsafe { (*root).flags };
-    if (rf & SIFT_L2_NULL_TIME_KNOWN) == 0 || (rf & SIFT_L2_HAS_NULL_TIME) != 0 {
-        return Ok(false);
-    }
-    let mut added_nt = false;
-    crate::check_status(unsafe {
-        crate::guard::run_ffi(err, || {
+    unsafe {
+        let sv = scope_view(sc);
+        if root.is_null() || sv.nchanged != 0 {
+            return Ok(false);
+        }
+        let rf = (*root).flags;
+        if (rf & SIFT_L2_NULL_TIME_KNOWN) == 0 || (rf & SIFT_L2_HAS_NULL_TIME) != 0 {
+            return Ok(false);
+        }
+        let mut added_nt = false;
+        crate::check_status(crate::guard::run_ffi(err, || {
             crate::f2::scope::store::added_rows::sift_rs_f2b_added_null_time(sc, key, &mut added_nt)
-        })
-    })?;
-    if added_nt {
-        return Ok(false);
+        }))?;
+        if added_nt {
+            return Ok(false);
+        }
+        let excl_len = (*sv.meta).excl.len;
+        if !excl || excl_len == 0 {
+            return Ok(true);
+        }
+        excl_time_never_null(sc, root, err)
     }
-    let excl_len = unsafe { (*sv.meta).excl.len };
-    if !excl || excl_len == 0 {
-        return Ok(true);
-    }
-    unsafe { excl_time_never_null(sc, root, err) }
 }
-
 unsafe fn time_never_null(
     sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
@@ -266,90 +238,86 @@ unsafe fn time_never_null(
     stored: bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let sv = unsafe { scope_view(sc) };
-    if root.is_null() || (stored && sv.nchanged > 0) {
-        return Ok(false);
-    }
-    let m = unsafe { &*sv.meta };
-    let dual_unfiltered = !stored
-        && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
-        && (m.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0;
-    if sv.nchanged == 0 && (unsafe { (*root).flags } & SIFT_L2_NULL_TIME_KNOWN) != 0 {
-        let mut added_nt = false;
-        crate::check_status(unsafe {
-            crate::guard::run_ffi(err, || {
+    unsafe {
+        let sv = scope_view(sc);
+        if root.is_null() || (stored && sv.nchanged > 0) {
+            return Ok(false);
+        }
+        let m = &*sv.meta;
+        let dual_unfiltered = !stored
+            && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
+            && (m.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0;
+        if sv.nchanged == 0 && ((*root).flags & SIFT_L2_NULL_TIME_KNOWN) != 0 {
+            let mut added_nt = false;
+            crate::check_status(crate::guard::run_ffi(err, || {
                 crate::f2::scope::store::added_rows::sift_rs_f2b_added_null_time(
                     sc,
                     key,
                     &mut added_nt,
                 )
-            })
-        })?;
-        if (unsafe { (*root).flags } & SIFT_L2_HAS_NULL_TIME) != 0 || added_nt {
+            }))?;
+            if ((*root).flags & SIFT_L2_HAS_NULL_TIME) != 0 || added_nt {
+                return Ok(false);
+            }
+            if !dual_unfiltered || m.excl.len == 0 || { excl_time_never_null(sc, root, err)? } {
+                return Ok(true);
+            }
+        }
+        if stored && sv.has_added_cube() {
             return Ok(false);
         }
-        if !dual_unfiltered || m.excl.len == 0 || unsafe { excl_time_never_null(sc, root, err)? } {
-            return Ok(true);
-        }
-    }
-    if stored && sv.has_added_cube() {
-        return Ok(false);
-    }
-    let mut q = CSiftScopeQueryNeeds {
-        month: SIFT_SCOPE_NO_MONTH,
-        has_need: true,
-        need: unsafe { scope_need(sc) },
-        unfiltered_excl: !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-        ..CSiftScopeQueryNeeds::default()
-    };
-    let all = if stored {
-        unsafe { (*root).row_count }
-    } else {
-        let mut c = SiftScopeCubeAccC::default();
-        let mut exact = false;
-        if !unsafe { scope_key_cube(sc, key, &q, &mut c, &mut exact, err)? } {
-            return Ok(exact);
-        }
-        let rc = c.row_count;
-        unsafe { scube_free(&mut c) };
-        rc
-    };
-    let months = unsafe { scope_months_live_vec(sv.meta, root, sv.entity, err)? };
-    let mut in_months = 0u64;
-    for mo in months {
-        if in_months >= all {
-            break;
-        }
-        q.month = mo;
-        let mut c = SiftScopeCubeAccC::default();
-        let got = if stored {
-            let mut h = false;
-            crate::check_status(unsafe {
-                crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
-                    sv.meta,
-                    root,
-                    q.month,
-                    SiftScopeNeedMaskC::default(),
-                    &raw mut c,
-                    &mut h,
-                    err,
-                )
-            })?;
-            h
-        } else {
-            let mut exact = false;
-            unsafe { scope_key_cube(sc, key, &q, &mut c, &mut exact, err)? }
+        let mut q = CSiftScopeQueryNeeds {
+            month: SIFT_SCOPE_NO_MONTH,
+            has_need: true,
+            need: scope_need(sc),
+            unfiltered_excl: !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+            ..CSiftScopeQueryNeeds::default()
         };
-        if got {
-            in_months = in_months.wrapping_add(c.row_count);
-            unsafe { scube_free(&mut c) };
+        let all = if stored {
+            (*root).row_count
+        } else {
+            let (mut c, mut exact) = (SiftScopeCubeAccC::default(), false);
+            if !(scope_key_cube(sc, key, &q, &mut c, &mut exact, err)?) {
+                return Ok(exact);
+            }
+            let rc = c.row_count;
+            scube_free(&mut c);
+            rc
+        };
+        let months = scope_months_live_vec(sv.meta, root, sv.entity, err)?;
+        let mut in_months = 0u64;
+        for mo in months {
+            if in_months >= all {
+                break;
+            }
+            q.month = mo;
+            let mut c = SiftScopeCubeAccC::default();
+            let got = if stored {
+                let mut h = false;
+                crate::check_status(
+                    crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
+                        sv.meta,
+                        root,
+                        q.month,
+                        SiftScopeNeedMaskC::default(),
+                        &raw mut c,
+                        &mut h,
+                        err,
+                    ),
+                )?;
+                h
+            } else {
+                let mut exact = false;
+                scope_key_cube(sc, key, &q, &mut c, &mut exact, err)?
+            };
+            if got {
+                in_months = in_months.wrapping_add(c.row_count);
+                scube_free(&mut c);
+            }
         }
+        Ok(in_months == all)
     }
-    Ok(in_months == all)
 }
-
-// ---- 2. Top-N Multi-Key Collection & K-Way Merge ----
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn topn_collect_key(
     sc: *mut sift_abi::HostScope,
@@ -372,7 +340,6 @@ unsafe fn topn_collect_key(
     } else {
         i64::MAX
     };
-
     if w.ranged && ring != 0 {
         unsafe {
             *why = c"a window of the facts is read from the ring of their time leaf alone".as_ptr()
@@ -748,7 +715,6 @@ unsafe fn topn_collect_key(
     c_rows.truncate(have);
     Ok(Some(c_rows))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn topn_multi(
     sc: *mut sift_abi::HostScope,
@@ -760,10 +726,8 @@ pub(super) unsafe fn topn_multi(
     why: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(Vec<CSiftF2ScopeCell>, Vec<i64>)>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut rings_ok = false;
-        let mut ring_u = 0u32;
+        let (mut rings_ok, mut ring_u) = (false, 0u32);
         crate::check_status(f2s_pg_entity_op(
             sc,
             14,
@@ -784,7 +748,6 @@ pub(super) unsafe fn topn_multi(
             } else {
                 c"more keys than one top-N merges".as_ptr()
             };
-
             return Ok(None);
         }
         if keys.is_empty() || w.empty {
@@ -806,8 +769,7 @@ pub(super) unsafe fn topn_multi(
         if nleaves == 0 || merged.is_empty() {
             return Ok(Some((Vec::new(), row_keys)));
         }
-        let mut rr = Vec::new();
-        let mut aa = Vec::new();
+        let (mut rr, mut aa) = (Vec::new(), Vec::new());
         for m in &merged {
             if m.added {
                 aa.push(crate::f2::scope::store::added_rows::CSiftF2ScopeAdded {

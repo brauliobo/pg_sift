@@ -1,13 +1,5 @@
-//! C-ABI FFI exports for Format 1 unit parsing, chunk lookup, offmasks, and row keys.
-
-use core::ffi::c_int;
-use core::{ptr, slice};
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::core::chunk::sift_cchunk_parse;
+use crate::core::unit::UNIT_HEAD;
 use crate::core::unit::{
     chunk_fits_leaf, get_packed, keyed_corrupt_err, keyed_decode, keyed_dir_bytes, keyed_get,
     keyed_load_inner, keyed_page_offsets_inner, page_offsets_plain, page_sparse_len_inner,
@@ -19,9 +11,11 @@ use crate::core::{
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, swar_popcount64,
 };
 use crate::table::col::api::SiftColSchema;
-
-use crate::core::unit::UNIT_HEAD;
-
+use core::ffi::c_int;
+use core::{ptr, slice};
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 fn unit_parse_chunks(
     rec: *const u8,
     avail: u32,
@@ -31,7 +25,6 @@ fn unit_parse_chunks(
     chunks: bool,
     mut pos: u64,
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         pos = (pos + 3) & !3u64;
         let ncols = schema.ncols.max(0) as usize;
@@ -77,7 +70,6 @@ fn unit_parse_chunks(
         true
     }
 }
-
 fn unit_parse_inner(
     rec: *const u8,
     avail: u32,
@@ -86,7 +78,6 @@ fn unit_parse_inner(
     v: *mut SiftCUnitViewC,
     chunks: bool,
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if rec.is_null()
             || schema.is_null()
@@ -244,11 +235,6 @@ fn unit_parse_inner(
         unit_parse_chunks(rec, avail, len, sr, vr, chunks, pos)
     }
 }
-
-/// Parses and validates a complete unit record (`sift_cunit_parse`).
-///
-/// # Safety
-/// `rec` must be 8-byte aligned and readable for `len` bytes; `schema` and `v` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cunit_parse(
     rec: *const u8,
@@ -258,11 +244,6 @@ pub unsafe extern "C" fn sift_cunit_parse(
 ) -> bool {
     unit_parse_inner(rec, len, len, schema, v, true)
 }
-
-/// Parses the prefix header and chunk table of a lazily read unit record (`sift_cunit_parse_head`).
-///
-/// # Safety
-/// `rec` must be 8-byte aligned and readable for `avail` bytes; `schema` and `v` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cunit_parse_head(
     rec: *const u8,
@@ -273,11 +254,6 @@ pub unsafe extern "C" fn sift_cunit_parse_head(
 ) -> bool {
     unit_parse_inner(rec, avail, len, schema, v, false)
 }
-
-/// Rust backend for `sift_cunit_chunk`.
-///
-/// # Safety
-/// `v`, `c`, `present_out` must be valid; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_chunk(
     v: *const SiftCUnitViewC,
@@ -286,7 +262,6 @@ pub unsafe extern "C" fn sift_rs_cunit_chunk(
     present_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if v.is_null() || c.is_null() || present_out.is_null() || col < 0 {
@@ -311,11 +286,6 @@ pub unsafe extern "C" fn sift_rs_cunit_chunk(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Rust backend for `sift_cunit_page_block`.
-///
-/// # Safety
-/// `v` must be valid with `kbody` loaded; `blk_out` writable; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_page_block(
     v: *const SiftCUnitViewC,
@@ -324,7 +294,6 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
     blk_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if v.is_null() || blk_out.is_null() {
@@ -349,30 +318,18 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Returns sparse bitmap byte length for page `p` (`sift_cunit_page_sparse_len`).
-///
-/// # Safety
-/// `v` must be valid and `p < v.npages`.
 pub unsafe fn sift_cunit_page_sparse_len(v: *const SiftCUnitViewC, p: u32) -> u32 {
     if v.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees valid `v`.
     page_sparse_len_inner(unsafe { &*v }, p)
 }
-
-/// Rust backend for `sift_cunit_page_offmask_at`.
-///
-/// # Safety
-/// `v` must be valid with `kbody` present; `offmask` must hold `SIFT_OFFMASK_WORDS` writable `u64`s.
 pub unsafe fn sift_rs_cunit_page_offmask_at(
     v: *const SiftCUnitViewC,
     p: u32,
     soff: u32,
     offmask: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.is_null() || offmask.is_null() {
             return Ok(());
@@ -411,11 +368,6 @@ pub unsafe fn sift_rs_cunit_page_offmask_at(
         Ok(())
     }
 }
-
-/// Rust backend for `sift_cunit_page_offmask`.
-///
-/// # Safety
-/// `v` must be valid with `kbody` present; `offmask` must hold `SIFT_OFFMASK_WORDS` writable `u64`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_page_offmask(
     v: *const SiftCUnitViewC,
@@ -423,21 +375,18 @@ pub unsafe extern "C" fn sift_rs_cunit_page_offmask(
     offmask: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if v.is_null() {
-        return SiftStatus::Ok;
+    unsafe {
+        if v.is_null() {
+            return SiftStatus::Ok;
+        }
+        let soff = page_sparse_off(&*v, p);
+        crate::guard::run_ffi(err, || sift_rs_cunit_page_offmask_at(v, p, soff, offmask))
     }
-    // SAFETY: caller guarantees valid `v`.
-    let soff = page_sparse_off(unsafe { &*v }, p);
-    // SAFETY: forwards to `sift_rs_cunit_page_offmask_at`.
-    unsafe { crate::guard::run_ffi(err, || sift_rs_cunit_page_offmask_at(v, p, soff, offmask)) }
 }
-
 fn row_page_inner(v: &SiftCUnitViewC, row: u32) -> u32 {
-    let mut lo = 0u32;
-    let mut hi = v.npages;
+    let (mut lo, mut hi) = (0u32, v.npages);
     while hi - lo > 1 {
         let mid = (lo + hi) / 2;
-        // SAFETY: `mid < v.npages`.
         if unsafe { *v.rowstart.add(mid as usize) } <= row {
             lo = mid;
         } else {
@@ -446,11 +395,6 @@ fn row_page_inner(v: &SiftCUnitViewC, row: u32) -> u32 {
     }
     lo
 }
-
-/// Rust backend for `sift_cunit_row_page`.
-///
-/// # Safety
-/// `v` must be valid with `kbody` present; `page_out` writable; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_row_page(
     v: *const SiftCUnitViewC,
@@ -458,26 +402,19 @@ pub unsafe extern "C" fn sift_rs_cunit_row_page(
     page_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if v.is_null() || page_out.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `v` is valid.
-        unsafe {
+    unsafe {
+        let _f = || {
+            if v.is_null() || page_out.is_null() {
+                return Ok(());
+            }
             keyed_load_inner(v.cast_mut())?;
             *page_out = row_page_inner(&*v, row);
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Returns page index of `row` starting hint at page `p` (`sift_cunit_row_page_from`).
-///
-/// # Safety
-/// `v` must be valid with `rowstart` loaded.
 pub unsafe fn sift_cunit_row_page_from(v: *const SiftCUnitViewC, p: u32, row: u32) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.is_null() {
             return 0;
@@ -494,11 +431,6 @@ pub unsafe fn sift_cunit_row_page_from(v: *const SiftCUnitViewC, p: u32, row: u3
         row_page_inner(vr, row)
     }
 }
-
-/// Rust backend for `sift_cunit_keys`.
-///
-/// # Safety
-/// `v` must be valid with `kbody` present; `keys` must hold `v.nrows` writable `u64`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keys(
     v: *const SiftCUnitViewC,
@@ -506,7 +438,6 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
     keys: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if v.is_null() || keys.is_null() {
@@ -551,7 +482,6 @@ pub unsafe extern "C" fn sift_rs_cunit_keys(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 fn find_rows_plain(
     v: &SiftCUnitViewC,
     sb: u32,
@@ -559,11 +489,8 @@ fn find_rows_plain(
     rows: &mut [u32],
     mut at: Option<&mut [u64]>,
 ) -> u32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut p = 0u32;
-        let mut soff = 0usize;
-        let mut found = 0usize;
+        let (mut p, mut soff, mut found) = (0u32, 0usize, 0usize);
         for &key in keys {
             if p >= v.npages {
                 break;
@@ -606,11 +533,6 @@ fn find_rows_plain(
         found as u32
     }
 }
-
-/// Finds row ordinals in a plain unit matching ascending `keys[0..n]` (`sift_cunit_find_rows`).
-///
-/// # Safety
-/// `v` must be valid; `keys` and `rows` must cover `n` entries.
 pub unsafe fn sift_cunit_find_rows(
     v: *const SiftCUnitViewC,
     sb: u32,
@@ -621,9 +543,6 @@ pub unsafe fn sift_cunit_find_rows(
     if v.is_null() || keys.is_null() || rows.is_null() || n == 0 {
         return 0;
     }
-    // SAFETY: caller guarantees valid `v`, `keys[0..n]`, `rows[0..n]`.
-    // SAFETY: `keys` has `n` readable entries.
-    // SAFETY: `rows` has `n` writable entries.
     let (vr, ks, rs) = unsafe {
         (
             &*v,
@@ -633,11 +552,6 @@ pub unsafe fn sift_cunit_find_rows(
     };
     find_rows_plain(vr, sb, ks, rs, None)
 }
-
-/// Rust backend for `sift_cunit_find_hits`.
-///
-/// # Safety
-/// `v` must be valid with `kbody` present; `keys`, `rows`, `at` must cover `n` entries.
 pub unsafe fn sift_rs_cunit_find_hits(
     v: *const SiftCUnitViewC,
     sb: u32,
@@ -647,7 +561,6 @@ pub unsafe fn sift_rs_cunit_find_hits(
     at: *mut u64,
     found_out: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.is_null() {
             return Ok(());
@@ -671,7 +584,6 @@ pub unsafe fn sift_rs_cunit_find_hits(
         Ok(())
     }
 }
-
 fn sparse_offset(bm: &[u8], mut i: u32) -> u32 {
     let mut o = 0u32;
     loop {
@@ -691,11 +603,6 @@ fn sparse_offset(bm: &[u8], mut i: u32) -> u32 {
         i -= 1;
     }
 }
-
-/// Rust backend for `sift_cunit_row_keys`.
-///
-/// # Safety
-/// `v` must be valid with `kbody` present; `ords` and `out` must cover `n` entries.
 pub unsafe fn sift_rs_cunit_row_keys(
     v: *const SiftCUnitViewC,
     sb: u32,
@@ -704,7 +611,6 @@ pub unsafe fn sift_rs_cunit_row_keys(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if v.is_null() || n == 0 || ords.is_null() || out.is_null() {
@@ -729,8 +635,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
                 } else {
                     None
                 };
-                let mut k = 0usize;
-                let mut p = 0u32;
+                let (mut k, mut p) = (0usize, 0u32);
                 while k < oslice.len() {
                     p = sift_cunit_row_page_from(v, p, oslice[k]);
                     let blk = u64::from(*vr2.blocks.add(p as usize)) << 16;
@@ -758,8 +663,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
                 }
                 return Ok(());
             }
-            let mut k = 0usize;
-            let mut bm_off = 0usize;
+            let (mut k, mut bm_off) = (0usize, 0usize);
             for p in 0..vr.npages {
                 if k >= oslice.len() {
                     break;

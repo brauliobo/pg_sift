@@ -1,22 +1,9 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_soa.c` (`col/f2/agg/preagg_internal.h`):
-//! - `sift_agg_preagg_tighten_bound`
-//! - `sift_agg_preagg_apply_pred_bound`
-//! - `sift_agg_preagg_build_read_spec`
-//! - `sift_agg_preagg_fold_soa`
-
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_soa_build_read_spec_masks, sift_f2e_pg_soa_finish_batch,
     sift_f2e_pg_soa_fold_prepare,
 };
 pub(crate) mod fold;
-
-pub use fold::*;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-
-use sift_vec::VEC_WORDS;
-
+use crate::consts::{PQ_AND, PQ_PRED};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
     SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
@@ -26,6 +13,9 @@ use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::time::CSiftPreaggQual;
 use crate::source::totals::CAggAcc;
 use crate::two::star_read::{CSiftPreaggDimBound, CSiftPreaggReadSpec};
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+pub use fold::*;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
@@ -33,14 +23,7 @@ use sift_abi::col::{
 use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-
-// SiftPreaggDimKind extras
-
-// SiftColOp
-
-// PreaggQualKind
-use crate::consts::{PQ_AND, PQ_PRED};
-
+use sift_vec::VEC_WORDS;
 /// C-ABI mirror of `SiftPreaggSoaGran` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,8 +38,6 @@ pub struct CSiftPreaggSoaGran {
     pub meas_mask: u16,
     pub meas: [*mut c_void; SIFT_PREAGG_MAX_MEAS],
 }
-
-/// Extracted view for `sift_agg_preagg_fold_soa`.
 #[derive(Copy, Clone, Debug)]
 pub struct CSoaFoldView {
     pub cd: *const CSiftPreaggCubeDesc,
@@ -78,27 +59,18 @@ pub struct CSoaFoldView {
     pub kb_any_null: *mut bool,
     pub has_bin_out: *const bool,
 }
-
 #[inline]
 unsafe fn sift_host_check_interrupts(err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
     (unsafe { crate::preagg::core::host::sift_host_check_interrupts(err) }) as sift_abi::SiftStatus
 }
-
 use crate::preagg::elem::is_dict_dim;
-
 #[inline]
 const fn pag_dim_unsigned(kind: u8) -> bool {
     kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32 || kind == SIFT_PDIM_NULLFLAG
 }
-
-use crate::preagg::dist::trunc_is_date;
-
-use crate::preagg::dist::trunc_stride;
-
+use crate::preagg::dist::{trunc_is_date, trunc_stride};
 use crate::preagg::elem::ts_finite;
-
 use crate::preagg::elem_month::calendar_date_timestamp as calendar_date_ts;
-
 #[inline]
 fn tighten_bound(
     b: &mut CSiftPreaggDimBound,
@@ -131,11 +103,6 @@ fn tighten_bound(
         b.has_hi = true;
     }
 }
-
-/// Tightens a single dimension's SoA read-spec bound (`sift_agg_preagg_tighten_bound`).
-///
-/// # Safety
-/// `spec` must be valid and `0 <= d < SIFT_PREAGG_MAX_DIMS`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_tighten_bound(
     spec: *mut CSiftPreaggReadSpec,
@@ -150,7 +117,6 @@ pub unsafe fn sift_agg_preagg_tighten_bound(
     if spec.is_null() || d < 0 || (d as usize) >= SIFT_PREAGG_MAX_DIMS {
         return;
     }
-    // SAFETY: `spec` is non-null.
     let spr = unsafe { &mut *spec };
     let du = d as usize;
     if require_nonnull {
@@ -159,9 +125,7 @@ pub unsafe fn sift_agg_preagg_tighten_bound(
     }
     tighten_bound(&mut spr.dim_bound[du], uns, set_lo, lo, set_hi, hi);
 }
-
 unsafe fn dict_lookup_code(d: &CSiftGranuleDict, s: *const c_char, slen: u32) -> Option<u32> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.n == 0 || d.off.is_null() || d.bytes.is_null() {
             return None;
@@ -189,12 +153,6 @@ unsafe fn dict_lookup_code(d: &CSiftGranuleDict, s: *const c_char, slen: u32) ->
         None
     }
 }
-
-/// Applies predicate `p` on cube dimension `d` to SoA block-pruning `spec`
-/// (`sift_agg_preagg_apply_pred_bound`).
-///
-/// # Safety
-/// `cd`, `p`, and `spec` must be valid; `dicts` may be null or cover `d`.
 pub unsafe fn sift_agg_preagg_apply_pred_bound(
     cd: *const CSiftPreaggCubeDesc,
     dicts: *const CSiftKeyDict,
@@ -211,14 +169,10 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         return;
     }
     let du = d as usize;
-    // SAFETY: pointers are valid.
-    // SAFETY: `p` is valid.
-    // SAFETY: `spec` is valid.
     let (cdr, pr, spr) = unsafe { (&*cd, &*p, &mut *spec) };
     let kind = cdr.dim_kind[du];
     let uns = pag_dim_unsigned(kind);
     let b = &mut spr.dim_bound[du];
-
     if pr.op == SIFT_COL_CMP_ISNULL {
         spr.bound_mask |= 1u16 << du;
         if kind == SIFT_PDIM_NULLFLAG {
@@ -240,21 +194,18 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
     if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
         match pr.op {
             SIFT_COL_CMP_EQ if pr.nvals >= 1 => {
-                // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, v, true, v);
             }
             SIFT_COL_CMP_GE if pr.nvals >= 1 => {
-                // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, v, false, 0);
             }
             SIFT_COL_CMP_GT if pr.nvals >= 1 => {
-                // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
@@ -265,14 +216,12 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 }
             }
             SIFT_COL_CMP_LE if pr.nvals >= 1 => {
-                // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, false, 0, true, v);
             }
             SIFT_COL_CMP_LT if pr.nvals >= 1 => {
-                // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
@@ -288,13 +237,10 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 if pr.nvals <= 0 || pr.vals.is_null() {
                     tighten_bound(b, false, true, 1, true, 0);
                 } else {
-                    // SAFETY: `pr.vals` holds `pr.nvals` entries.
                     let vals = unsafe { slice::from_raw_parts(pr.vals, pr.nvals as usize) };
-                    // SAFETY: integer constants use union field `i`.
                     let mut lo = unsafe { vals[0].v.i };
                     let mut hi = lo;
                     for v in &vals[1..] {
-                        // SAFETY: integer constant uses union field `i`.
                         let vi = unsafe { v.v.i };
                         lo = lo.min(vi);
                         hi = hi.max(vi);
@@ -306,17 +252,14 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         }
         return;
     }
-
     if trunc_is_date(kind) {
         if pr.op == SIFT_COL_CMP_EQ && pr.nvals >= 1 {
-            // SAFETY: `pr.vals[0]` holds date constant.
             if let Some(ts) = calendar_date_ts(unsafe { (*pr.vals).v.i }) {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, ts, true, ts);
             }
         } else if (pr.op == SIFT_COL_CMP_GE || pr.op == SIFT_COL_CMP_GT) && pr.nvals >= 1 {
-            // SAFETY: `pr.vals[0]` holds date constant.
             let day = unsafe { (*pr.vals).v.i } + i64::from(pr.op == SIFT_COL_CMP_GT);
             if let Some(ts) = calendar_date_ts(day) {
                 spr.bound_mask |= 1u16 << du;
@@ -324,7 +267,6 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 tighten_bound(b, false, true, ts, false, 0);
             }
         } else if (pr.op == SIFT_COL_CMP_LE || pr.op == SIFT_COL_CMP_LT) && pr.nvals >= 1 {
-            // SAFETY: `pr.vals[0]` holds date constant.
             let day = unsafe { (*pr.vals).v.i } - i64::from(pr.op == SIFT_COL_CMP_LT);
             if let Some(ts) = calendar_date_ts(day) {
                 spr.bound_mask |= 1u16 << du;
@@ -337,13 +279,11 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
             if pr.nvals <= 0 || pr.vals.is_null() {
                 tighten_bound(b, false, true, 1, true, 0);
             } else {
-                // SAFETY: `pr.vals` holds `pr.nvals` entries.
                 let vals = unsafe { slice::from_raw_parts(pr.vals, pr.nvals as usize) };
                 let mut lo = i64::MAX;
                 let mut hi = i64::MIN;
                 let mut any = false;
                 for v in vals {
-                    // SAFETY: date constant uses union field `i`.
                     if let Some(ts) = calendar_date_ts(unsafe { v.v.i }) {
                         if !any || ts < lo {
                             lo = ts;
@@ -363,7 +303,6 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         }
         return;
     }
-
     if kind == SIFT_PDIM_MONTH {
         if pr.nvals >= 1
             && matches!(
@@ -375,7 +314,6 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                     | SIFT_COL_CMP_LT
             )
         {
-            // SAFETY: `pr.vals[0]` holds date constant.
             let vi = unsafe { (*pr.vals).v.i };
             if (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&vi) {
                 let m = i64::from(pag_date_month(vi as i32));
@@ -392,17 +330,13 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         }
         return;
     }
-
     if kind == SIFT_PDIM_DICT32 && !dicts.is_null() {
-        // SAFETY: `du < cd.ndims` within `dicts`.
         let dict = unsafe { &(*dicts.add(du)).d };
         if dict.n > 0 {
             if pr.op == SIFT_COL_CMP_EQ && pr.nvals >= 1 {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
-                // SAFETY: `pr.vals[0]` holds string constant.
                 let v0 = unsafe { &*pr.vals };
-                // SAFETY: `v0.v.s` is valid for `v0.len` bytes.
                 if let Some(code) = unsafe { dict_lookup_code(dict, v0.v.s, v0.len) } {
                     tighten_bound(b, uns, true, i64::from(code), true, i64::from(code));
                 } else {
@@ -415,10 +349,8 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 let mut hi = 0u32;
                 let mut any = false;
                 if pr.nvals > 0 && !pr.vals.is_null() {
-                    // SAFETY: `pr.vals` holds `pr.nvals` entries.
                     let vals = unsafe { slice::from_raw_parts(pr.vals, pr.nvals as usize) };
                     for vj in vals {
-                        // SAFETY: `vj.v.s` is valid for `vj.len` bytes.
                         if let Some(code) = unsafe { dict_lookup_code(dict, vj.v.s, vj.len) } {
                             if !any || code < lo {
                                 lo = code;
@@ -439,7 +371,6 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         }
     }
 }
-
 unsafe fn apply_qual_bounds(
     cd: *const CSiftPreaggCubeDesc,
     dict: *const CSiftKeyDict,
@@ -447,7 +378,6 @@ unsafe fn apply_qual_bounds(
     q: *const CSiftPreaggQual,
     spec: *mut CSiftPreaggReadSpec,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if q.is_null() {
             return;
@@ -465,12 +395,6 @@ unsafe fn apply_qual_bounds(
         }
     }
 }
-
-/// Builds a projected SoA `SiftPreaggReadSpec` with dimension/measure masks and predicate bounds
-/// (`sift_agg_preagg_build_read_spec`).
-///
-/// # Safety
-/// `pa`, `pb`, `o`, and `spec` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
     pa: *const c_void,
     pb: *const c_void,
@@ -478,7 +402,6 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
     allow_soa_only: bool,
     spec: *mut CSiftPreaggReadSpec,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pa.is_null() || pb.is_null() || o.is_null() || spec.is_null() {
             return;
@@ -490,7 +413,6 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
         let mut quals = ptr::null();
         let mut nquals = 0i32;
         let mut qual_dim = ptr::null();
-
         sift_f2e_pg_soa_build_read_spec_masks(
             pa,
             pb,
@@ -504,7 +426,6 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
             &mut nquals,
             &mut qual_dim,
         );
-
         let or = &*o;
         for (k, &d) in sift_pg_base::guard::opt_slice(pred_dim, or.npreds.max(0) as usize)
             .iter()

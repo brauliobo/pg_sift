@@ -1,20 +1,3 @@
-//! OR-of-ANDs vqual compilation, implication proof, and zone/month verdicts (`preagg_pred.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_TEXT};
-use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
-use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_f2_agg::map_preagg::contract_emit::{SAGG_C_TEXT, agg_class_for_oid};
-use sift_f2_agg::preagg_pred::{
-    SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PREAGG_VQUAL_MAX_SPANS, VqSpan, Z_ALL,
-    Z_MAYBE, Z_NONE, vq_eval_zone, vq_intersect_spans, vq_interval_verdict, vq_merge_spans,
-    vq_ranges_implied, vq_span_apply_op,
-};
-
 use super::host::{
     has_err, offer_leaf_of, pg_alloc_cur, pg_list_append_ptr, pg_list_len, pg_list_member_ptr,
     pg_list_nth, pg_node_view, pg_rel_info, run_pg_ret, sift_pag_month_first_day,
@@ -29,16 +12,27 @@ use crate::preagg::dist::{
 };
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::time::CSiftPreaggQual;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_TEXT};
+use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
+use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_f2_agg::map_preagg::contract_emit::{SAGG_C_TEXT, agg_class_for_oid};
+use sift_f2_agg::preagg_pred::{
+    SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PREAGG_VQUAL_MAX_SPANS, VqSpan, Z_ALL,
+    Z_MAYBE, Z_NONE, vq_eval_zone, vq_intersect_spans, vq_interval_verdict, vq_merge_spans,
+    vq_ranges_implied, vq_span_apply_op,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftZone, ZoneVerdict};
-
 unsafe fn vq_arm_span(
     arm: *const CSiftPreaggQual,
     attno: &mut c_int,
     vartype: &mut u32,
 ) -> Option<VqSpan> {
-    // SAFETY: `arm` is valid.
     unsafe {
         let ar = &*arm;
         let (kids, n) = if ar.kind == PQ_AND {
@@ -85,7 +79,6 @@ unsafe fn vq_arm_span(
         Some(span)
     }
 }
-
 unsafe fn vq_find_leaf(
     o: *const CSiftF2GranOffer,
     attno: c_int,
@@ -94,10 +87,8 @@ unsafe fn vq_find_leaf(
     if let Some(co) = col_out.as_deref() {
         let _ = co;
     }
-    // SAFETY: `o` is valid.
     unsafe {
-        let or = &*o;
-        let mut idx_att = attno;
+        let (or, mut idx_att) = (&*o, attno);
         let ri = pg_rel_info(or.rel, false, ptr::null_mut());
         if ri.is_index {
             let found = sift_pg_pp_rel_op(
@@ -136,14 +127,12 @@ unsafe fn vq_find_leaf(
         -1
     }
 }
-
 unsafe fn vq_compile_span_clause(
     clause: *const c_void,
     vq: &mut CSiftPreaggVqual,
     span_clauses: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `vq` is writable; `clause` is valid.
     unsafe {
         let mut pq: CSiftPreaggQual = core::mem::zeroed();
         let mut nleaves = 0;
@@ -199,13 +188,11 @@ unsafe fn vq_compile_span_clause(
         true
     }
 }
-
 pub unsafe fn vqual_compile_inner(
     spec: *const CSiftAggSpec,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> *mut CSiftPreaggVqual {
-    // SAFETY: `spec` and `o` are valid.
     unsafe {
         let sr = &*spec;
         let vq_len = pg_list_len(sr.vqual.cast());
@@ -314,23 +301,16 @@ pub unsafe fn vqual_compile_inner(
         if lf < 0 { ptr::null_mut() } else { vq }
     }
 }
-
-/// Direct C-ABI export of `sift_agg_preagg_vqual_compile` (`src/col/f2/agg/preagg_pred.c`).
-///
-/// # Safety
-/// Pointers match `sift_agg_preagg_vqual_compile`.
 pub unsafe extern "C" fn sift_agg_preagg_vqual_compile(
     spec: *const CSiftAggSpec,
     o: *const CSiftF2GranOffer,
 ) -> *mut CSiftPreaggVqual {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |eb| {
             vqual_compile_inner(spec, o, eb)
         })
     }
 }
-
 pub(crate) unsafe fn sift_agg_preagg_vqual_implied(
     vq: *const CSiftPreaggVqual,
     dim: *const c_void,
@@ -339,7 +319,6 @@ pub(crate) unsafe fn sift_agg_preagg_vqual_implied(
     if vq.is_null() {
         return false;
     }
-    // SAFETY: `vq` and `dim` are valid.
     unsafe {
         let vqr = &*vq;
         if vqr.always_true {
@@ -363,11 +342,6 @@ pub(crate) unsafe fn sift_agg_preagg_vqual_implied(
         )
     }
 }
-
-/// Direct C-ABI export of `sift_agg_preagg_map_vqual_bind` (`src/col/f2/agg/preagg_pred.c`).
-///
-/// # Safety
-/// Pointers match `sift_agg_preagg_map_vqual_bind`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
     eb: *mut CSiftPreaggElemBind,
@@ -379,7 +353,6 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
     vqual_exact: *const c_void,
     pcx: *mut c_void,
 ) -> bool {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
             let sr = &*spec;
@@ -431,11 +404,6 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_preagg_vqual_absence` (`src/col/f2/agg/preagg_pred.c`).
-///
-/// # Safety
-/// `vq` and `o` must be valid pointers.
 #[inline]
 const fn u32_to_zv(v: u32) -> ZoneVerdict {
     match v {
@@ -444,16 +412,13 @@ const fn u32_to_zv(v: u32) -> ZoneVerdict {
         _ => ZoneVerdict::ZMaybe,
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_vqual_absence(
     vq: *const CSiftPreaggVqual,
     o: *const CSiftF2GranOffer,
 ) -> ZoneVerdict {
-    // SAFETY: `vq` and `o` are valid.
     unsafe {
-        let vqr = &*vq;
-        let or = &*o;
+        let (vqr, or) = (&*vq, &*o);
         if or.gd.is_null() {
             return if !vqr.absent_zones.is_null() {
                 ZoneVerdict::ZMaybe
@@ -491,7 +456,6 @@ pub unsafe extern "C" fn sift_agg_preagg_vqual_absence(
         verdict
     }
 }
-
 pub(crate) unsafe fn sift_agg_preagg_vqual_zone(
     vq: *const CSiftPreaggVqual,
     z: *const SiftZone,
@@ -501,7 +465,6 @@ pub(crate) unsafe fn sift_agg_preagg_vqual_zone(
     if vq.is_null() {
         return ZoneVerdict::ZMaybe;
     }
-    // SAFETY: `vq` is non-null; `z` is null-checked.
     unsafe {
         let vqr = &*vq;
         let nsp = vqr.nspans.max(0) as usize;
@@ -533,12 +496,10 @@ pub(crate) unsafe fn sift_agg_preagg_vqual_zone(
         ))
     }
 }
-
 pub(crate) unsafe fn sift_agg_preagg_vqual_month(vq: *const c_void, month_id: i32) -> ZoneVerdict {
     if vq.is_null() {
         return ZoneVerdict::ZMaybe;
     }
-    // SAFETY: `vq` is a valid `CSiftPreaggVqual`.
     unsafe {
         let vqr = &*vq.cast::<CSiftPreaggVqual>();
         if vqr.always_true {

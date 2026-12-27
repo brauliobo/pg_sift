@@ -1,28 +1,14 @@
-//! Live C-ABI cutover for `src/col/f1/wbuf/lookup.c`.
-
-use crate::common::host_out;
-use crate::wbuf::core_wbuf::corrupt_index;
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
 use crate::c::sift_host_hash_bytes_ext;
-use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::pg_realloc;
+use crate::common::host_out;
 use crate::common::{err_from_buf, invariant_err};
+use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
 use crate::core::batch::SiftColRowC;
 use crate::core::ctest::SiftColPredC;
 use crate::host::sift_cache_delete_context;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
+use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::core_wbuf::{wbuf_cursor_set, wbuf_payload_key, wbuf_rec_at_impl};
 use crate::wbuf::pending::{wbuf_count_rows_impl, wbuf_flush_for_read_impl};
 use crate::wbuf::read::{
@@ -36,9 +22,16 @@ use crate::wbuf::{
     lane_bulkdelete_try, lane_extents_try, lane_npages_try, lane_verify_try, page_data,
     page_data_mut, recsize, rel_locator, tid_cmp, tid_valid, wbuf_hs,
 };
-
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::col::SIFT_COLS_STR;
+use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const WBUF_CACHE_LEAVES: usize = 16;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct WbufEntC {
@@ -46,7 +39,6 @@ struct WbufEntC {
     tid: CItemPointerData,
     next: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 struct WbufLeafC {
@@ -66,12 +58,10 @@ struct WbufLeafC {
     capover: u32,
     over: *mut CItemPointerData,
 }
-
 struct LookupCache {
     cxt: *mut HostMemCtx,
     leaves: [*mut WbufLeafC; WBUF_CACHE_LEAVES],
 }
-
 impl Default for LookupCache {
     fn default() -> Self {
         Self {
@@ -80,11 +70,9 @@ impl Default for LookupCache {
         }
     }
 }
-
 thread_local! {
 static LOOKUP_CACHE: RefCell<LookupCache> = RefCell::new(LookupCache::default());
 }
-
 unsafe fn leaf_free(lf: *mut WbufLeafC) {
     LOOKUP_CACHE.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -94,12 +82,9 @@ unsafe fn leaf_free(lf: *mut WbufLeafC) {
             }
         }
     });
-    // SAFETY: deletes PG cache child context owning `lf`.
     unsafe { sift_cache_delete_context((*lf).cx) };
 }
-
 fn leaf_victim() -> *mut WbufLeafC {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         LOOKUP_CACHE.with(|cell| {
             let c = cell.borrow();
@@ -116,43 +101,33 @@ fn leaf_victim() -> *mut WbufLeafC {
         })
     }
 }
-
-/// Cache callback: oldest unpinned lookup leaf tick.
 #[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_oldest")]
 pub extern "C" fn lookup_cache_oldest(_ctx: *mut c_void) -> u64 {
     let lf = leaf_victim();
     if lf.is_null() {
         u64::MAX
     } else {
-        // SAFETY: `lf` is non-null.
         unsafe { (*lf).used }
     }
 }
-
-/// Cache callback: evict oldest unpinned lookup leaf.
 #[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_evict")]
 pub extern "C" fn lookup_cache_evict(_ctx: *mut c_void) -> bool {
     let lf = leaf_victim();
     if lf.is_null() {
         return false;
     }
-    // SAFETY: `lf` is valid and unpinned.
     unsafe { leaf_free(lf) };
     true
 }
-
 #[inline]
 fn leaf_hash(is_str: bool, v: &SiftColValueC) -> u64 {
     if is_str {
-        // SAFETY: `v.v` points to `v.len` valid bytes.
         unsafe { sift_host_hash_bytes_ext(v.v as *const u8, v.len as usize, 0) }
     } else {
         crate::table::col::point::sift_cpoint_hash(v.v as i64)
     }
 }
-
 fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if lf.n == lf.cap {
             let grown = 64u32.max(lf.cap * 2);
@@ -187,26 +162,21 @@ fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<(), Sif
         }
         let b = ((h as u32) & (lf.nbuckets - 1)) as usize;
         let idx = lf.n as usize;
-
         let prev = *lf.bucket.add(b);
         *lf.ent.add(idx) = WbufEntC { h, tid, next: prev };
         lf.n += 1;
         *lf.bucket.add(b) = lf.n;
-
         Ok(())
     }
 }
-
 unsafe fn leaf_get(
     index: *mut HostRel,
     entry: &SiftSegEntryC,
     col: c_int,
 ) -> Result<*mut WbufLeafC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
-
         let need_init = LOOKUP_CACHE.with(|cell| cell.borrow().cxt.is_null());
         if need_init {
             let cxt = super::batches::ensure_wbuf_cache_cxt(
@@ -215,13 +185,11 @@ unsafe fn leaf_get(
             )?;
             LOOKUP_CACHE.with(|cell| cell.borrow_mut().cxt = cxt);
         }
-
         let mut to_drop = Vec::<*mut WbufLeafC>::new();
         let mut hit: *mut WbufLeafC = ptr::null_mut();
         let mut free_slot: Option<usize> = None;
         let mut lru_slot: Option<usize> = None;
         let mut lru_used: u64 = u64::MAX;
-
         LOOKUP_CACHE.with(|cell| {
             let c = cell.borrow();
             for (i, &lf) in c.leaves.iter().enumerate() {
@@ -249,7 +217,6 @@ unsafe fn leaf_get(
                 }
             }
         });
-
         if !hit.is_null() {
             return Ok(hit);
         }
@@ -267,7 +234,6 @@ unsafe fn leaf_get(
                 "write buffer lookup: every cached leaf is being read",
             ));
         };
-
         let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
         let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
             allocset_cache_try(
@@ -292,13 +258,7 @@ unsafe fn leaf_get(
         Ok(lf)
     }
 }
-
-/// Direct C-ABI export of `sift_cwbuf_lookup_forget`.
-///
-/// # Safety
-/// `index` must be a valid PostgreSQL `Relation`.
 pub unsafe fn sift_cwbuf_lookup_forget(index: *mut HostRel) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
@@ -318,21 +278,18 @@ pub unsafe fn sift_cwbuf_lookup_forget(index: *mut HostRel) {
         }
     }
 }
-
 unsafe fn leaf_fill(
     lf: &mut WbufLeafC,
     index: *mut HostRel,
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tmp = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer lookup")?;
         let old = sift_r3_mcxt_switch(tmp);
         let res = (|| -> Result<(), SiftError> {
             let r = wbuf_open_impl(index, entry, schema, tmp)?;
-            let sref = &*schema;
-            let col = lf.col as usize;
+            let (sref, col) = (&*schema, lf.col as usize);
             let is_str = (*sref.cols.add(col)).store == SIFT_COLS_STR;
             for l in 0..SIFT_LANES {
                 let head = (*r).it.head[l];
@@ -374,18 +331,11 @@ unsafe fn leaf_fill(
             sift_cwbuf_close(r);
             Ok(())
         })();
-
         sift_r3_mcxt_switch(old);
         sift_r3_mcxt_delete(tmp);
-
         res
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_lookup`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_lookup(
     index: *mut HostRel,
@@ -397,14 +347,11 @@ pub unsafe fn sift_rs_cwbuf_lookup(
     rows: &mut u64,
     out: &mut *mut CItemPointerData,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (eref, pref, sref) = (&*entry, &*pred, &*schema);
         let lf = leaf_get(index, eref, pref.col)?;
-
         (*lf).used = crate::host::sift_cache_tick();
         (*lf).pinned = true;
-
         let res = (|| -> Result<*mut CItemPointerData, SiftError> {
             leaf_fill(&mut *lf, index, eref, schema)?;
             let lfr = &*lf;
@@ -464,11 +411,6 @@ pub unsafe fn sift_rs_cwbuf_lookup(
         }
     }
 }
-
-/// Callback invoked from `sift_lane_bulkdelete` via C trampoline to collect live records on a page.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_wbuf_collect_rows(
     index: *mut HostRel,
     hs: usize,
@@ -477,7 +419,6 @@ pub unsafe fn sift_rs_wbuf_collect_rows(
     tids: *mut CItemPointerData,
     n_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = PageCursorC {
             index,
@@ -494,7 +435,6 @@ pub unsafe fn sift_rs_wbuf_collect_rows(
             if (h.flags & (SIFT_COLR_CONT | SIFT_COLR_DELETED)) == 0 {
                 *offs.add(n as usize) = c.hs + c.pos;
                 *tids.add(n as usize) = h.tid;
-
                 n += 1;
             }
             c.pos += sz;
@@ -503,23 +443,12 @@ pub unsafe fn sift_rs_wbuf_collect_rows(
         Ok(())
     }
 }
-
-/// Direct infallible callback for `sift_lane_bulkdelete`: marks a record deleted in place.
-///
-/// # Safety
-/// `page` must be valid and `off` must point to a `SiftColRecHead`.
 pub unsafe fn sift_rs_wbuf_flag_row(page: *mut u8, off: usize) {
-    // SAFETY: `page_data_mut(page) + off` points to `SiftColRecHeadC`.
     unsafe {
         let h = page_data_mut(page).add(off) as *mut SiftColRecHeadC;
         (*h).flags |= SIFT_COLR_DELETED;
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_bulkdelete`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_bulkdelete(
     index: *mut HostRel,
@@ -530,12 +459,10 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             wbuf_flush_for_read_impl(index)?;
             let hs = wbuf_hs(u16::from((*entry).format));
-
             sift_pg_base::host_result!(lane_bulkdelete_try(
                 index,
                 entry,
@@ -551,51 +478,33 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_pages`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_pages(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     n: *mut c_int,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: flushes pending rows.
-    unsafe { wbuf_flush_for_read_impl(index)? };
-    // SAFETY: queries lane extents via `SIFT_HOST_TRY`.
-    unsafe { host_result!(lane_extents_try(index, entry, n, out)) }?;
-    Ok(())
+    unsafe {
+        wbuf_flush_for_read_impl(index)?;
+        host_result!(lane_extents_try(index, entry, n, out))?;
+        Ok(())
+    }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_summary`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_summary(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     nrows: *mut u64,
     npages: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         wbuf_flush_for_read_impl(index)?;
         let nr = wbuf_count_rows_impl(index, &*entry, false)?;
         let np: u64 = host_out(0, |output, err| lane_npages_try(index, entry, output, err))?;
-
         *nrows = nr;
         *npages = 1 + np;
-
         Ok(())
     }
 }
-
-/// Callback invoked from `sift_lane_verify` via C trampoline to validate one page.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_wbuf_verify_page(
     index: *mut HostRel,
     hs: usize,
@@ -603,7 +512,6 @@ pub unsafe fn sift_rs_wbuf_verify_page(
     page: *mut u8,
     blk: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = PageCursorC {
             index,
@@ -614,7 +522,7 @@ pub unsafe fn sift_rs_wbuf_verify_page(
         };
         wbuf_cursor_set(&mut c, page);
         let lhead = &*(page_data(page) as *const SiftLanePageHeadC);
-        let mut nrecs: u64 = 0;
+        let mut nrecs = 0u64;
         let known_flags = SIFT_COLR_DELETED | SIFT_COLR_CONT | SIFT_COLR_XMIN | SIFT_COLR_REF;
         while c.pos < c.used {
             let mut sz = 0usize;
@@ -650,10 +558,8 @@ pub unsafe fn sift_rs_wbuf_verify_page(
                     unknown: false,
                     v: 0,
                 };
-
                 let pay = (h as *const SiftColRecHeadC).add(1).cast();
                 wbuf_payload_key(schema, leaf, h.flags, pay, h.len as usize, &mut key);
-
                 let has_keys = (ph.lane.flags & SIFT_WBUFPAGE_KEYS) != 0;
                 if key.has && (!has_keys || key.v < ph.kmin || key.v > ph.kmax) {
                     let kmin = if has_keys { ph.kmin } else { 0 };
@@ -675,24 +581,18 @@ pub unsafe fn sift_rs_wbuf_verify_page(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_verify`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_verify(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         wbuf_flush_for_read_impl(index)?;
         let hs = wbuf_hs(u16::from((*entry).format));
         host_result!(lane_verify_try(index, entry, hs, schema))?;
         let r = wbuf_open_impl(index, &*entry, schema, ptr::null_mut())?;
-        let mut live: u64 = 0;
+        let mut live = 0u64;
         let res = (|| -> Result<(), SiftError> {
             let mut row: SiftColRowC = core::mem::zeroed();
             let mut deleted = false;

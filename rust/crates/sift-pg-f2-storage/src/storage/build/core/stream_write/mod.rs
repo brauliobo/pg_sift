@@ -1,38 +1,31 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/stream_write.c`.
-
 mod exports;
 pub use self::exports::{
     sift_r3_build_rowbuf_reset, sift_r3_part_stream_begin, sift_r3_part_stream_free,
     sift_r3_part_stream_push_cursor_row, sift_r3_part_stream_set_epoch,
     sift_r3_stream_flush_granule,
 };
-use sift_pg_base::host_result;
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-
+use sift_pg_base::host_result;
 pub(super) unsafe fn begin_preagg_with_plan(
     w: CStreamPtr,
     plan: *const c_void,
 ) -> Result<(), SiftError> {
-    let pa = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: initializes preagg builder inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_bs_preagg_begin_try(*w.rel(), plan, *w.pa_cap(), output, eb) }
-    })?;
-    // SAFETY: `w` is valid.
-    unsafe { *w.pa() = pa };
-    Ok(())
+    unsafe {
+        let pa = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_bs_preagg_begin_try(*w.rel(), plan, *w.pa_cap(), output, eb)
+        })?;
+        *w.pa() = pa;
+        Ok(())
+    }
 }
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CColIn, CPartBuf, CPendDelRec};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, sift_f2d_gran_part_buf_reset};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current, sift_r3_mcxt_switch,
 };
+use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stream_finish::{
     ensure_gran_arrays_impl, stream_write_bytes_impl,
 };
@@ -77,16 +70,11 @@ use crate::f2::storage::l0::rowbuf::{
     sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset,
 };
 use crate::f2::storage::part::base::format_abi::payload_pages;
-
-use crate::f2::storage::build::core::build::run_status;
-
-use crate::f2::storage::build::core::build::check_host;
-
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
-    // SAFETY: `cur.spec` and `cur.cols` are valid for `spec.ncols` columns.
     unsafe {
-        let spec = &*cur.spec;
-        let mut bytes = 0u64;
+        let (spec, mut bytes) = (&*cur.spec, 0u64);
         for c in 0..spec.ncols as usize {
             let cv = &*cur.cols.add(c);
             let parent = if !spec.parent.is_null() {
@@ -125,9 +113,7 @@ fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
         bytes
     }
 }
-
 pub(crate) unsafe fn build_rowbuf_reset_impl(rb: *mut CRowBuf) {
-    // SAFETY: `rb` is a valid `SiftRowBuf`.
     unsafe {
         let r = &mut *rb;
         sift_r3_bs_str_arena_free(r.strs.as_mut_ptr().cast());
@@ -155,9 +141,7 @@ pub(crate) unsafe fn build_rowbuf_reset_impl(rb: *mut CRowBuf) {
         r.mem_bytes = (r.max as u64) * (r.row_slot_bytes as u64);
     }
 }
-
 unsafe fn buf_recycle(b: *mut CPartBuf) -> Result<(), SiftError> {
-    // SAFETY: `b` is a valid `SiftPartBuf`.
     unsafe {
         if (*b).cap > STREAM_KEEP_BUF_BYTES {
             scope_free((*b).data);
@@ -172,9 +156,7 @@ unsafe fn buf_recycle(b: *mut CPartBuf) -> Result<(), SiftError> {
         check_host(sift_r3_saux_part_buf_reserve(b, 1, &mut eb), &eb)
     }
 }
-
 fn shared_dict_col(w: CStreamPtr, c: usize) -> *const c_void {
-    // SAFETY: `w` is a valid `SiftPartStreamWriter` and `c < ncols`.
     unsafe {
         let sh = *w.shared();
         if sh.is_null() {
@@ -188,9 +170,7 @@ fn shared_dict_col(w: CStreamPtr, c: usize) -> *const c_void {
         }
     }
 }
-
 fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, SiftError> {
-    // SAFETY: `w` is a valid `SiftPartStreamWriter` with non-null `shared` and dict for column `c`.
     unsafe {
         let col = &*(*w.gcols()).add(c);
         let nv = if col.group1 > 0 {
@@ -225,9 +205,7 @@ fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, SiftError
         Ok(dc)
     }
 }
-
 pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> {
-    // SAFETY: `w` is a valid `SiftPartStreamWriter`.
     unsafe {
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(*w.cx());
@@ -242,7 +220,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             let spec = f2rel_spec(f);
             let g = *w.ngranules();
             let mut eb = SiftErrBuf::zeroed();
-
             if !*w.has_kmin() {
                 ptr::copy_nonoverlapping(
                     (*rb).keys.cast::<u8>(),
@@ -264,11 +241,9 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                     w.cluster_gate()
                 ))?;
             }
-
             ensure_gran_arrays_impl(w, g)?;
             let mut rows0: CRows = core::mem::zeroed();
             sift_r3_bs_rowbuf_rows_try(rb, *w.gcols(), spec, &mut rows0)?;
-
             let sh = *w.shared();
             for c in 0..nc as usize {
                 let promo = if !sh.is_null() {
@@ -286,7 +261,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                     (*(*w.gcols()).add(c)).dcode = dict_codes(w, c, cnt)?;
                 }
             }
-
             if (*w.agg_totals()).is_null() && g == 0 {
                 let ver = sift_pg_base::guard::host_out(0u16, |output, eb| {
                     sift_r3_bs_part_write_version_try(*w.rel(), 0, output, eb)
@@ -297,7 +271,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                     *w.agg_totals() = at;
                 }
             }
-
             let mut sum = CGranuleSummaryState {
                 pmin: *w.pmin(),
                 pmax: *w.pmax(),
@@ -312,7 +285,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 agg_totals: *w.agg_totals(),
                 comp_bytes: *w.gdata_comp_bytes(),
             };
-
             if *w.want_preagg() && (*w.pa()).is_null() && g == 0 {
                 let mut plan_buf = vec![0u8; SIFT_PREAGG_PLAN_SIZE];
                 let gs0 = [0, cnt];
@@ -336,7 +308,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                     begin_preagg_with_plan(w, plan_buf.as_ptr().cast())?;
                 }
             }
-
             let is_cold = *w.tier() >= crate::f2::storage::abi::granule_gp::SIFT_TIER_WARM_L1;
             let mut framed_large = false;
             if (*spec).ncol_ids == 0
@@ -382,7 +353,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 _pad2: [0; 6],
             };
             sift_r3_bs_granule_xid_bounds((*rb).xmin, cnt, &mut gi);
-
             {
                 let g_old = sift_r3_mcxt_current();
                 sift_r3_mcxt_switch(*w.granule_cx());
@@ -412,13 +382,11 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 sift_r3_mcxt_switch(g_old);
                 gres?;
             }
-
             let enc = *w.granule_enc();
             let gdesc = (*w.dir()).add(g as usize);
             (*gdesc).data_off = *w.gdata_bytes();
             *w.gdata_bytes() += enc.len;
             stream_write_bytes_impl(w, enc.data, enc.len, false, 0)?;
-
             if !(*w.pa()).is_null() {
                 if g >= *w.pa_cap() {
                     let old_cap = *w.pa_cap();
@@ -445,9 +413,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 (*gdesc).flags |=
                     SIFT_GDESC_HAS_PREAGG | if added { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }
-
             sift_r3_bs_derived_add_try(*w.derived(), g, *w.gcols(), cnt, gi.dicts.cast(), enc.len)?;
-
             *w.tid_min() = if g == 0 {
                 (*gdesc).tid_min
             } else {
@@ -458,7 +424,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             } else {
                 (*w.tid_max()).max((*gdesc).tid_max)
             };
-
             sift_r3_bs_granule_summarize_try(
                 g,
                 cnt,
@@ -483,7 +448,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             *w.pmax() = sum.pmax;
             *w.unfrozen() = sum.unfrozen;
             *w.gdata_comp_bytes() = sum.comp_bytes;
-
             sift_r3_stream_km_add(w.0.cast(), *w.gcols(), cnt)?;
             if !(*w.daymask()).is_null() {
                 let tc = ((*spec).time_cols[0] - 1) as usize;
@@ -502,7 +466,6 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             if !(*w.uniq_filter()).is_null() {
                 { sift_r3_bs_uniq_filter_add_try(*w.uniq_filter(), *w.gcols(), nc, cnt as u32) }?;
             }
-
             *w.ngranules() += 1;
             *w.total_rows() += cnt as u64;
             sift_r3_rb_ctx_reset(*w.granule_cx());

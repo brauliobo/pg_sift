@@ -1,13 +1,3 @@
-//! `vac_maint_op_try` dispatcher split from `vac_maint_api.rs`.
-
-//! Direct C-ABI entrypoints & `vac_maint_op_try` dispatcher replacing `src/col/f2/vacuum/maint.c` (808 C LOC).
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{pg_free, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::core::sift_compact_light_maybe;
@@ -19,21 +9,20 @@ use crate::f2::storage::compact::vac_req_seal::sift_f2_vac_seal_parts;
 use crate::f2::storage::l0::ops::l0_api::sift_l0_slab_flush_at;
 use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::host::sift_horizon_vacuum_read_end;
-
-use crate::storage::compact::runner::pg_try::pg_try_void;
-use crate::storage::compact::runner::pg_try::run_pg_call;
-use crate::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request;
-use crate::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request_settle;
-use crate::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request_tier;
-use crate::storage::compact::runner::vac::req_plan_api::sift_f2_vac_request_parts;
-use crate::storage::compact::runner::vac::run_api::sift_f2_vac_compact_partition;
-use crate::storage::compact::runner::vac::run_api::sift_f2_vac_fold_high_cd;
-use crate::storage::compact::runner::vac::run_api::sift_f2_vac_shrink_tail;
-
+use crate::storage::compact::runner::pg_try::{pg_try_void, run_pg_call};
 use crate::storage::compact::runner::vac::maint_api::*;
-
+use crate::storage::compact::runner::vac::req_plan_api::{
+    sift_f2_maint_request, sift_f2_maint_request_settle, sift_f2_maint_request_tier,
+    sift_f2_vac_request_parts,
+};
+use crate::storage::compact::runner::vac::run_api::{
+    sift_f2_vac_compact_partition, sift_f2_vac_fold_high_cd, sift_f2_vac_shrink_tail,
+};
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_host::SiftError;
 unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
-    // SAFETY: dispatches one maintenance step primitive inside `pg_try`.
     unsafe {
         let cr = &mut *c;
         let mr = &mut *m;
@@ -194,8 +183,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
             }
             17 => sift_fsm_reclaim_maintenance(cr.rel),
             18 => {
-                let rel = cr.rel;
-                let claim = cr.claim;
+                let (rel, claim) = (cr.rel, cr.claim);
                 run_pg_call(rel, || {
                     let _vac = VacReadGuard::begin(rel)?;
                     pg_try_void(move || {
@@ -328,16 +316,10 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
         }
     }
 }
-
-/// Replaces `sift_w14_maint_op` directly in Rust.
-///
-/// # Safety
-/// `ctx` points to a live `MaintHostCtx`; `m` is writable.
 pub(crate) unsafe fn vac_maint_op_try(
     ctx: *mut c_void,
     op: c_int,
     m: *mut CW14VacOp,
 ) -> Result<(), SiftError> {
-    // SAFETY: dispatches `maint_op_inner` inside `pg_try`.
     unsafe { pg_try_void(move || maint_op_inner(ctx.cast(), op, m)) }
 }

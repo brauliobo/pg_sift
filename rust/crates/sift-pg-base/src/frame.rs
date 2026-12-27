@@ -1,14 +1,11 @@
 use core::ffi::c_void;
-
 pub trait FramePointers {
     fn write<const N: usize>(self, slots: &mut [*mut c_void; N]);
 }
-
 impl FramePointers for () {
     #[inline]
     fn write<const N: usize>(self, _: &mut [*mut c_void; N]) {}
 }
-
 macro_rules! pointer_tuples {
     ($($ty:ident $slot:tt),+) => {
         impl<$($ty),+> FramePointers for ($(*mut $ty,)+) {
@@ -20,7 +17,6 @@ macro_rules! pointer_tuples {
         }
     };
 }
-
 pointer_tuples!(A 0);
 pointer_tuples!(A 0, B 1);
 pointer_tuples!(A 0, B 1, C 2);
@@ -30,7 +26,6 @@ pointer_tuples!(A 0, B 1, C 2, D 3, E 4, F 5);
 pointer_tuples!(A 0, B 1, C 2, D 3, E 4, F 5, G 6);
 pointer_tuples!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
 pointer_tuples!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
-
 #[macro_export]
 macro_rules! frame_pointers {
     () => {
@@ -39,7 +34,6 @@ macro_rules! frame_pointers {
             self.p[slot] = value.cast();
             self
         }
-
         #[inline]
         pub fn ptrs(mut self, values: impl $crate::frame::FramePointers) -> Self {
             values.write(&mut self.p);

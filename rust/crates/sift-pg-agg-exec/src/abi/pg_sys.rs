@@ -1,16 +1,12 @@
-//! PostgreSQL server & `agg_exec_pg_pwt.c` `extern "C"` declarations.
-
-use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{
-    HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus,
-};
-
 pub use crate::pg::externs::{
     BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset,
     bms_is_member, get_func_name, get_hash_memory_limit, index_close, table_close, work_mem,
 };
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::{
+    HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus,
+};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
-
 pub use sift_pg_base::pg::server::{
     AllocSetContextCreateInternal, BufFileReadExact, BufFileSeek, BufFileWrite, ChangeVarNodes,
     CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool,
@@ -25,7 +21,6 @@ pub use sift_pg_base::pg::server::{
     shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, table_open,
     table_slot_create,
 };
-
 unsafe extern "C" {
     pub fn sift_pwt_try_call(
         f: unsafe extern "C" fn(*mut c_void),
@@ -217,7 +212,6 @@ unsafe extern "C" {
     pub static cpu_operator_cost: f64;
     pub static TTSOpsVirtual: c_void;
     pub static TTSOpsMinimalTuple: c_void;
-
     /* ---- Sift exported globals ---- */
     pub static sift_parallel_scan: bool;
     pub static sift_agg_par_min_rows: c_int;
@@ -225,7 +219,6 @@ unsafe extern "C" {
     pub static sift_test_phase_gate: c_int;
     #[cfg(feature = "testing")]
     pub static mut sift_exec_dict_stats: crate::abi::par::CSiftExecDictStats;
-
     pub fn repalloc(p: *mut c_void, sz: usize) -> *mut c_void;
     pub fn repalloc_huge(p: *mut c_void, sz: usize) -> *mut c_void;
     pub fn GetMemoryChunkSpace(p: *mut c_void) -> usize;
@@ -360,24 +353,18 @@ unsafe extern "C" {
         value: u64,
         es: *mut sift_abi::PgExplainState,
     );
-
 }
-
 unsafe extern "C" {
     pub static proc_exit_inprogress: bool;
     pub static sift_gpu_cache_mb: c_int;
     pub static sift_gpu_device: *const c_char;
     pub static sift_gpu_mode: c_int;
 }
-
 pub(crate) fn ordering_op_properties(
     opno: u32,
 ) -> Result<Option<(u32, u32, c_int)>, sift_host::SiftError> {
-    let mut family = 0;
-    let mut input = 0;
-    // PG 17 writes an int16, PG 18+ a CompareType. Both write the low bytes on little-endian hosts.
+    let (mut family, mut input) = (0, 0);
     let mut strategy: c_int = 0;
-    // SAFETY: all three outputs are live and aligned for either server ABI.
     let found = unsafe {
         super::pg_leaves::c_try(|| {
             get_ordering_op_properties(opno, &raw mut family, &raw mut input, &raw mut strategy)

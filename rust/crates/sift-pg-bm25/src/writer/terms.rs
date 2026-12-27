@@ -1,15 +1,6 @@
-//! Term/range ingestion and segment finalization C-ABI entrypoints for `CSiftSegmentWriter`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::pg::BLCKSZ;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::{SiftSegEntry, SiftTermInfo};
-
+use super::CSiftSegmentWriter;
+use super::attrs::{report_write, sw_pad4, write_segfmt};
+use super::sb::{postw_open, start_terms};
 use crate::host::{pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write, set_err};
 use crate::seg_abi::{
     CSiftScoreRef, SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_SEC_POSTINGS,
@@ -18,13 +9,13 @@ use crate::seg_abi::{
     seg_postw_emit_term, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
     seg_wt_write_seghdr, sift_field_term,
 };
-
-use super::CSiftSegmentWriter;
-use super::attrs::{report_write, sw_pad4, write_segfmt};
-use super::sb::{postw_open, start_terms};
-
-/// # Safety
-/// `w`, `term`, and `out_pw` must be valid.
+use crate::{SiftSegEntry, SiftTermInfo};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub unsafe extern "C" fn sift_rs_r3_segw_begin_term(
     w: *mut CSiftSegmentWriter,
     term: *const u8,
@@ -32,7 +23,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin_term(
     out_pw: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let w = &mut *w;
         if w.pw.is_null() {
@@ -61,9 +51,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin_term(
     }
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn emit_term_trampoline(arg: *mut c_void, info: *const SiftTermInfo) {
-    // SAFETY: `arg` is `&CSiftSegmentWriter` with `emit.is_some()`.
     unsafe {
         let w = &*arg.cast::<CSiftSegmentWriter>();
         if let Some(cb) = w.emit {
@@ -71,14 +59,10 @@ unsafe extern "C" fn emit_term_trampoline(arg: *mut c_void, info: *const SiftTer
         }
     }
 }
-
-/// # Safety
-/// `w` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_segw_end_term(
     w: *mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `w`.
     unsafe {
         let w = &mut *w;
         if w.emit.is_some() {
@@ -139,9 +123,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_end_term(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_segw_begin_range(
     post: *mut sift_pg_base::abi::engine::CStreamWriter,
     ent: *mut c_void,
@@ -153,7 +134,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin_range(
     out_w: *mut *mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates zeroed writer in `mcxt`.
     unsafe {
         let raw =
             match crate::host::host_alloc_typed::<CSiftSegmentWriter>(mcxt, 1, true, false, err) {
@@ -173,9 +153,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin_range(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_r3_segw_receive_term(
     w: *mut CSiftSegmentWriter,
@@ -187,7 +164,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_receive_term(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf = [0u8; 4096];
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let w = &mut *w;
         let info_ref = &mut *info;
@@ -238,21 +214,14 @@ pub unsafe extern "C" fn sift_rs_r3_segw_receive_term(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `w` and `sp` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_segw_adopt_fst(
     w: *mut CSiftSegmentWriter,
     sp: *mut c_void,
     estimate: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe { seg_dictw_adopt_fst((*w).dw, sp, estimate, err) }
 }
-
-/// # Safety
-/// `ent`, `term`, `info`, `out_len` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_segw_range_entry(
     ent: *mut c_void,
     term: *mut u8,
@@ -260,7 +229,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_range_entry(
     out_len: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let mut tlen = 0u8;
         crate::try_status!(pg_spool_read(ent, (&raw mut tlen).cast(), 1, err));
@@ -275,9 +243,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_range_entry(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_segw_adopt_range(
     w: *mut CSiftSegmentWriter,
     post: *mut c_void,
@@ -286,7 +251,6 @@ pub unsafe extern "C" fn sift_rs_r3_segw_adopt_range(
     rf: *const CSiftScoreRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let w = &mut *w;
         let r = &*rf;
@@ -361,15 +325,11 @@ pub unsafe extern "C" fn sift_rs_r3_segw_adopt_range(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `w` and `entry` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_segw_finish(
     w: *mut CSiftSegmentWriter,
     entry: *mut SiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `w` and `entry`.
     unsafe {
         let w = &mut *w;
         if w.pw.is_null()
@@ -393,8 +353,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_finish(
         if let Err(st) = report_write(w, err) {
             return st;
         }
-        let mut ext = ptr::null_mut();
-        let mut n = 0;
+        let (mut ext, mut n) = (ptr::null_mut(), 0);
         crate::try_status!(seg_sw_finish(w.sw, &raw mut ext, &raw mut n, err));
         let nsb = w.hdr.sb_hi - w.hdr.sb_lo + 1;
         if !w.liverows.is_null() {

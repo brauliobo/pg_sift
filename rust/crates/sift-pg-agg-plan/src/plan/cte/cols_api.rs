@@ -1,22 +1,4 @@
-//! Public entrypoints and table/index schema setup for `pl_cte_cols`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::cte;
-use crate::plan::host::pg;
-use core::ffi::c_int;
-
-use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID,
-    TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
-};
-use sift_host::SiftError;
-use sift_planner::plan_rewrites::cols;
-
-use crate::plan::host::client::read;
-use crate::plan::rewrites::planner::remap_parent_schema_rs;
-use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
 use crate::plan::cte::cols::{col_mut_rs, host_att, store_att, with_cols_host, zero_col};
 use crate::plan::cte::leaf::{
     FD_AP_COLREL, FD_AP_ELEM_REL, FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_NUM_PATHS, FD_AP_OPS,
@@ -27,7 +9,18 @@ use crate::plan::cte::leaf::{
     FD_SCH_ATT_NLEAVES, FD_SCH_ATT_OPFAM, FD_SCH_ATTS, FD_SCH_LEAVES, FD_SCH_NATTS, NK_VAR,
     PL_MAX_TUPLE_ATTR, arr_get, arr_set, fd_addr, fd_get, fd_set, node_tags, p_bms_add, pred,
 };
-
+use crate::plan::host::client::read;
+use crate::plan::host::cte;
+use crate::plan::host::pg;
+use crate::plan::rewrites::planner::remap_parent_schema_rs;
+use core::ffi::c_int;
+use sift_abi::pg::{
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID,
+    TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
+};
+use sift_host::SiftError;
+use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_planner::plan_rewrites::cols;
 fn fast_plain_var_col(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
     if e == 0 || node_tags(e).1 != NK_VAR || fd_get(p, FD_AP_OPS) == 0 {
         return Ok(false);
@@ -63,7 +56,6 @@ fn fast_plain_var_col(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
     if att <= 0 || satt <= 0 || pred(155, p, satt as u64, cls)? == 0 {
         return Ok(false);
     }
-    // SAFETY: `co` points to a valid caller-provided `CSiftAggCol`.
     let dst = unsafe { &mut *(co as usize as *mut CSiftAggCol) };
     *dst = CSiftAggCol {
         attno: att,
@@ -73,49 +65,41 @@ fn fast_plain_var_col(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
     };
     Ok(true)
 }
-
 pub fn plan_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
     if fast_plain_var_col(p, e, co)? {
         return Ok(true);
     }
     with_cols_host(co, |h| cols::run_column_of(h, p, e, num_ok))
 }
-
 pub fn plan_read_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
     if fast_plain_var_col(p, e, co)? {
         return Ok(true);
     }
     with_cols_host(co, |h| cols::run_plan_read_column(h, p, e, num_ok))
 }
-
 pub fn read_of_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
     if fast_plain_var_col(p, e, co)? {
         return Ok(true);
     }
     with_cols_host(co, |h| cols::run_read_of(h, p, e, num_ok))
 }
-
 pub fn plan_doc_column_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
     Ok(e != 0
         && pred(48, e, 0, 0)? != 0
         && with_cols_host(co, |h| cols::run_plan_doc_column(h, p, e))?)
 }
-
 pub fn plan_expr_column_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
     with_cols_host(co, |h| cols::run_plan_expr_column(h, p, e))
 }
-
 pub fn resolve_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
     Ok(plan_column_rs(p, e, num_ok, co)? || cte::columns(&[4, p, co, e, 10, 0, 0, 0])?[0] != 0)
 }
-
 pub fn resolve_datum_col_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
     Ok(with_cols_host(co, |h| cols::run_datum_column_of(h, p, e))?
         || plan_doc_column_rs(p, e, co)?
         || plan_read_column_rs(p, e, num_ok, co)?
         || cte::columns(&[4, p, co, e, 10, 0, 0, 0])?[0] != 0)
 }
-
 pub fn member_vatt_rs(p: u64, e: u64) -> Result<(i32, u32), SiftError> {
     let flag = cte::columns(&[4, p, 0, e, 12, 0, 0, 0])?[0] as i64 as i32;
     if flag != 0 {
@@ -129,7 +113,6 @@ pub fn member_vatt_rs(p: u64, e: u64) -> Result<(i32, u32), SiftError> {
     let res = cte::columns(&[4, p, cp, 0, 11, 0, 0, 0])?;
     Ok((res[0] as i64 as i32, res[1] as u32))
 }
-
 pub fn plan_json_vars_or_test_rs(
     p: u64,
     e: u64,
@@ -141,35 +124,28 @@ pub fn plan_json_vars_or_test_rs(
     }
     with_cols_host(0, |h| cols::run_json_vars(h, p, e, values, is_test))
 }
-
 pub fn doc_nulls_as_presence_rs(p: u64, e: u64) -> Result<u64, SiftError> {
     if e == 0 || pred(48, e, 0, 0)? == 0 {
         return pred(63, e, 0, 0);
     }
     col_mut_rs(p, e, 2)
 }
-
 pub fn gen_raises_rs(aggs: u64) -> Result<bool, SiftError> {
     with_cols_host(0, |h| cols::run_gen_raises(h, aggs))
 }
-
 pub fn piped_keeps_fact_rs(p: u64) -> Result<bool, SiftError> {
     with_cols_host(0, |h| cols::run_piped_keeps_fact(h, p))
 }
-
 pub fn derived_col_rs(p: u64, e: u64, key: bool, co: u64) -> Result<bool, SiftError> {
     Ok(e != 0 && with_cols_host(co, |h| cols::run_derived_col(h, p, e, key))?)
 }
-
 pub fn pg_derived_col_rs(p: u64, e: u64, key: bool, co: u64) -> Result<bool, SiftError> {
     Ok(e != 0 && with_cols_host(co, |h| cols::run_pg_derived_col(h, p, e, key))?)
 }
-
 pub fn single_refused_rs(p: u64) -> Result<(), SiftError> {
     with_cols_host(0, |h| cols::run_single_refused(h, p))?;
     Ok(())
 }
-
 pub fn plan_rows_notnull_rs(p: u64) -> Result<u64, SiftError> {
     let x = fd_get(p, FD_AP_XSEED);
     let att = if fd_get(p, FD_AP_ELEM_REL) != 0
@@ -199,7 +175,6 @@ pub fn plan_rows_notnull_rs(p: u64) -> Result<u64, SiftError> {
     }
     Ok(nn)
 }
-
 pub fn plan_opfamily_rs(p: u64, att: i32) -> u32 {
     if fd_get(p, FD_AP_IS_TABLE) != 0 {
         let of = fd_get(fd_addr(p, FD_AP_SCH), FD_SCH_ATT_OPFAM);
@@ -209,7 +184,6 @@ pub fn plan_opfamily_rs(p: u64, att: i32) -> u32 {
         arr_get(of, 4, (att - 1) as u64, false) as u32
     }
 }
-
 pub fn plan_table_rs(p: u64, relid: u32) -> Result<bool, SiftError> {
     let ops = pred(148, u64::from(relid), 1, 0)?;
     fd_set(p, FD_AP_OPS, ops)?;
@@ -235,7 +209,6 @@ pub fn plan_table_rs(p: u64, relid: u32) -> Result<bool, SiftError> {
             core::ptr::null_mut(),
             core::ptr::null_mut(),
         );
-        // SAFETY: `tab_att` and schema arrays cover `na` and `own_natts + 1` elements.
         unsafe {
             remap_parent_schema_rs(
                 na,
@@ -292,7 +265,6 @@ pub fn plan_table_rs(p: u64, relid: u32) -> Result<bool, SiftError> {
     cte::columns(&[8, p, 4, u64::from(relid), 0, 0, 0, 0])?;
     Ok(is_tab)
 }
-
 pub fn plan_index_rs(p: u64, irel: u64) -> Result<(), SiftError> {
     let colrel = pred(147, irel, 0, 0)?;
     fd_set(p, FD_AP_COLREL, colrel)?;
@@ -321,7 +293,6 @@ pub fn plan_index_rs(p: u64, irel: u64) -> Result<(), SiftError> {
     cte::columns(&[8, p, 5, irel, 0, 0, 0, 0])?;
     Ok(())
 }
-
 pub fn read_numeric_path_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
     let np = fd_get(p, FD_AP_NUM_PATHS) != 0 && (pred(157, p, 0, 0)? & 8) != 0;
     if !np || e == 0 || pred(71, e, 0, 0)? as u32 != NUMERICOID {

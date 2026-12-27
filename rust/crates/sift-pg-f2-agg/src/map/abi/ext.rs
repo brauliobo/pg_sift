@@ -1,27 +1,12 @@
-//! Companion C-ABI struct mirrors for `map_preagg` (`map_abi/ext.rs`).
-
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-
+pub use sift_pg_f2_scope::shared::{
+    CMapBindLayout, CMapFilterDim, CMapListBindCtx, CMapResidExpr, CMapTwoExtPlan, CMapUnCol,
+    CMapUnStream,
+};
 pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
-
-pub use sift_pg_f2_scope::shared::CMapResidExpr;
-
-pub use sift_pg_f2_scope::shared::CMapUnCol;
-
-pub use sift_pg_f2_scope::shared::CMapUnStream;
-
-pub use sift_pg_f2_scope::shared::CMapFilterDim;
-
-pub use sift_pg_f2_scope::shared::CMapBindLayout;
-
-pub use sift_pg_f2_scope::shared::CMapListBindCtx;
-
-pub use sift_pg_f2_scope::shared::CMapTwoExtPlan;
-
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapDerivedBase {
@@ -30,7 +15,6 @@ pub struct CMapDerivedBase {
     pub leaf: *const c_int,
     pub _pad0: [u8; 8],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPreaggStored {
@@ -48,7 +32,6 @@ pub struct CMapPreaggStored {
     pub rejected: bool,
     pub _pad4: [u8; 61],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPreaggPart {
@@ -64,7 +47,6 @@ pub struct CMapPreaggPart {
     pub wire_layout: u32,
     pub _pad4: [u8; 8],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapDerivedListPart {
@@ -74,7 +56,6 @@ pub struct CMapDerivedListPart {
     pub preagg: *const CMapPreaggPart,
     pub _pad2: [u8; 128],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapCellCountsHdr {
@@ -83,7 +64,6 @@ pub struct CMapCellCountsHdr {
     pub ngranules: u32,
     pub _pad1: [u8; 4],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapLazyStored {
@@ -95,7 +75,6 @@ pub struct CMapLazyStored {
     pub _pad1: [u8; 7],
     pub rej_part_gen: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPreaggIndexSpec {
@@ -110,7 +89,6 @@ pub struct CMapPreaggIndexSpec {
     pub lookup_decl: *const c_void,
     pub _pad4: [u8; 5512],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPreaggCubeStats {
@@ -120,7 +98,6 @@ pub struct CMapPreaggCubeStats {
     pub ndims: u8,
     pub _pad0: [u8; 3],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPlanPredQuery {
@@ -138,7 +115,6 @@ pub struct CMapPlanPredQuery {
     pub cube_ok: Option<unsafe extern "C" fn(*const CSiftPreaggCubeDesc, *mut c_void) -> bool>,
     pub cube_arg: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapCovReq {
@@ -157,7 +133,6 @@ pub struct CMapCovReq {
     pub cal_date_source: bool,
     pub _pad2: [u8; 7],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapCostInput {
@@ -170,7 +145,6 @@ pub struct CMapCostInput {
     pub ndims: u8,
     pub _pad1: [u8; 3],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapFamilyMeta {
@@ -179,7 +153,6 @@ pub struct CMapFamilyMeta {
     pub _pad1: [u8; 24],
     pub cube: [[u8; 72]; SIFT_PREAGG_MAX_CUBES],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapF2Store {
@@ -192,7 +165,6 @@ pub struct CMapF2Store {
     pub leaf_attno: *const i16,
     pub _pad3: [u8; 384],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapColRel {
@@ -202,7 +174,6 @@ pub struct CMapColRel {
     pub first: *const c_int,
     pub _pad2: [u8; 112],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapAggExec {
@@ -213,14 +184,12 @@ pub struct CMapAggExec {
     pub map_joined: *mut *mut c_void,
     pub map_resid: *mut *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapAggPgIn {
     pub typid: u32,
     pub scale: c_int,
 }
-
 const _: () = {
     assert!(size_of::<CMapResidExpr>() == 1304);
     assert!(offset_of!(CMapResidExpr, pg) == 8);

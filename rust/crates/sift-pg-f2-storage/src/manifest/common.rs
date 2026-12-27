@@ -1,11 +1,7 @@
-//! Shared ABI types, page helpers, and host wrappers for `f2::manifest`.
-
 use core::ffi::c_void;
-
+pub use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
 use sift_host::{Host, RelHandle, SiftError};
-
-pub use sift_abi::ffi::CSiftExtent;
 /// C-ABI mirror of `SiftFsmSlabTable` header (`src/core/f2/meta.h`, 8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -13,9 +9,7 @@ pub struct CSiftFsmSlabTableHdr {
     pub nslabs: u32,
     pub chain: u32,
 }
-
 pub use sift_pg_table::types::CSiftFsmStats;
-
 /// C-ABI mirror of `SiftTailCoarse` (`src/core/f2/meta.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -27,43 +21,23 @@ pub struct CSiftTailCoarse {
     pub beyond_hw: u64,
     pub total: u64,
 }
-
 pub use sift_pg_table::types::CSiftPartTailView;
-
-/// Checks PG interrupts via `CAbiHost`.
 pub(crate) fn check_c_interrupts() -> Result<(), SiftError> {
     if crate::c::CAbiHost.interrupt_pending() {
         crate::c::CAbiHost.check_interrupts_slow()?;
     }
     Ok(())
 }
-
-/// Non-null immutable pointer unwrap returning `InvalidParam` on null.
-///
-/// # Safety
-/// `p` must be null or point to a valid readable `T`.
 pub(crate) unsafe fn req_ref<'a, T>(p: *const T, fn_name: &str) -> Result<&'a T, SiftError> {
-    // SAFETY: caller upholds pointer validity when non-null.
     unsafe { p.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
         msg: format!("{fn_name}: null pointer"),
     })
 }
-
-/// Non-null mutable pointer unwrap returning `InvalidParam` on null.
-///
-/// # Safety
-/// `p` must be null or point to a valid writable `T`.
 pub(crate) unsafe fn req_mut<'a, T>(p: *mut T, fn_name: &str) -> Result<&'a mut T, SiftError> {
-    // SAFETY: caller upholds pointer validity when non-null.
     unsafe { p.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
         msg: format!("{fn_name}: null output pointer"),
     })
 }
-
-/// Optional writable page buffer unwrap.
-///
-/// # Safety
-/// When non-null, `page` must point to `SIFT_RS_BLCKSZ` writable bytes.
 pub(crate) unsafe fn opt_page_mut<'a>(
     page: *mut u8,
     label: &str,
@@ -71,24 +45,16 @@ pub(crate) unsafe fn opt_page_mut<'a>(
     if page.is_null() {
         Ok(None)
     } else {
-        // SAFETY: caller guarantees `page` holds `SIFT_RS_BLCKSZ` writable bytes.
         Ok(Some(unsafe { page_mut(page, label) }?))
     }
 }
-
-/// Reads a `BLCKSZ` page and unwraps one writable output pointer.
-///
-/// # Safety
-/// `page` must point to `SIFT_RS_BLCKSZ` readable bytes and `out` to a writable `T`.
 pub(crate) unsafe fn page_ref_and_out<'a, T>(
     page: *const u8,
     out: *mut T,
     fn_name: &str,
 ) -> Result<(&'a [u8; SIFT_RS_BLCKSZ], &'a mut T), SiftError> {
-    // SAFETY: caller guarantees valid `page` and `out`.
     unsafe { Ok((page_ref(page, fn_name)?, req_mut(out, fn_name)?)) }
 }
-
 pub(crate) fn require_rel(rel: *mut HostRel, fn_name: &str) -> Result<RelHandle, SiftError> {
     if rel.is_null() {
         return Err(SiftError::InvalidParam {
@@ -97,9 +63,6 @@ pub(crate) fn require_rel(rel: *mut HostRel, fn_name: &str) -> Result<RelHandle,
     }
     Ok(RelHandle::from_raw(rel))
 }
-
-/// # Safety
-/// `page` must be non-null and point to `SIFT_RS_BLCKSZ` readable bytes.
 pub(crate) unsafe fn page_ref<'a>(
     page: *const u8,
     fn_name: &str,
@@ -109,12 +72,8 @@ pub(crate) unsafe fn page_ref<'a>(
             msg: format!("{fn_name}: page pointer must not be null"),
         });
     }
-    // SAFETY: caller guarantees `page` points to `SIFT_RS_BLCKSZ` readable bytes.
     Ok(unsafe { &*page.cast::<[u8; SIFT_RS_BLCKSZ]>() })
 }
-
-/// # Safety
-/// `page` must be non-null and point to `SIFT_RS_BLCKSZ` writable bytes.
 pub(crate) unsafe fn page_mut<'a>(
     page: *mut u8,
     fn_name: &str,
@@ -124,14 +83,8 @@ pub(crate) unsafe fn page_mut<'a>(
             msg: format!("{fn_name}: page pointer must not be null"),
         });
     }
-    // SAFETY: caller guarantees `page` points to `SIFT_RS_BLCKSZ` writable bytes.
     Ok(unsafe { &mut *page.cast::<[u8; SIFT_RS_BLCKSZ]>() })
 }
-
-/// Null-safe input slice helper returning `&[]` when `n == 0` and an error if `n > 0` with null `ptr`.
-///
-/// # Safety
-/// When `n > 0`, `ptr` must point to `n` valid readable `T` values.
 pub(crate) unsafe fn in_slice<'a, T>(
     ptr: *const T,
     n: usize,
@@ -145,16 +98,8 @@ pub(crate) unsafe fn in_slice<'a, T>(
             msg: format!("{label}: pointer must not be null"),
         });
     }
-    // SAFETY: caller guarantees `ptr` holds `n` readable `T` values.
     Ok(unsafe { core::slice::from_raw_parts(ptr, n) })
 }
-
-/// Writes `items` into a caller-provided output buffer `out[0..out_cap]` and stores
-/// `items.len()` into `out_n`, enforcing capacity and null checks.
-///
-/// # Safety
-/// `out` must have room for `out_cap` writable `T` values when `items` is non-empty;
-/// `out_n` must be writable.
 pub(crate) unsafe fn write_out_slice<T: Copy>(
     items: &[T],
     out: *mut T,
@@ -162,42 +107,39 @@ pub(crate) unsafe fn write_out_slice<T: Copy>(
     out_n: *mut u32,
     fn_name: &str,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller passes a valid writable `out_n`.
-    let Some(n_dst) = (unsafe { out_n.as_mut() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: format!("{fn_name}: out_n must not be null"),
-        });
-    };
-    if items.len() > out_cap {
-        return Err(SiftError::Range {
-            msg: format!(
-                "{fn_name}: {} items exceed output capacity {out_cap}",
-                items.len()
-            ),
-        });
-    }
-    if !items.is_empty() {
-        if out.is_null() {
+    unsafe {
+        let Some(n_dst) = out_n.as_mut() else {
             return Err(SiftError::InvalidParam {
-                msg: format!("{fn_name}: out must not be null"),
+                msg: format!("{fn_name}: out_n must not be null"),
+            });
+        };
+        if items.len() > out_cap {
+            return Err(SiftError::Range {
+                msg: format!(
+                    "{fn_name}: {} items exceed output capacity {out_cap}",
+                    items.len()
+                ),
             });
         }
-        // SAFETY: `out` has capacity `out_cap >= items.len()`.
-        unsafe { sift_pg_base::guard::write_slice(out, items.as_ref()) };
+        if !items.is_empty() {
+            if out.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: format!("{fn_name}: out must not be null"),
+                });
+            }
+            sift_pg_base::guard::write_slice(out, items.as_ref());
+        }
+        *n_dst = items.len() as u32;
+        Ok(())
     }
-    *n_dst = items.len() as u32;
-    Ok(())
 }
-
 pub(crate) use sift_abi::hash::SIFT_FIB64;
 pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::{
     BLCKSZ, Crc32cHasher, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET,
     SIFT_PAGE_SPECIAL_OFFSET, SiftPageType,
 };
-
 #[inline]
 pub(crate) const fn sift_fmix64(mut x: u64) -> u64 {
     x ^= x >> 33;
@@ -206,12 +148,10 @@ pub(crate) const fn sift_fmix64(mut x: u64) -> u64 {
     x = x.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
     x ^ (x >> 33)
 }
-
 #[inline]
 pub(crate) const fn sift_tid_block_bit(tid: u64) -> u64 {
     1u64 << (((tid >> 16).wrapping_mul(SIFT_FIB64)) >> 58)
 }
-
 #[inline]
 pub(crate) fn corrupt_err(msg: impl Into<String>) -> SiftError {
     SiftError::CorruptIndex {
@@ -219,7 +159,6 @@ pub(crate) fn corrupt_err(msg: impl Into<String>) -> SiftError {
         detail: String::new(),
     }
 }
-
 #[inline]
 pub(crate) fn corrupt_index_err(msg: impl Into<String>) -> SiftError {
     SiftError::CorruptIndex {
@@ -227,12 +166,10 @@ pub(crate) fn corrupt_index_err(msg: impl Into<String>) -> SiftError {
         detail: String::new(),
     }
 }
-
 #[inline]
 pub(crate) fn internal_err(msg: impl Into<String>) -> SiftError {
     SiftError::Invariant { msg: msg.into() }
 }
-
 #[inline]
 pub(crate) fn oom_err() -> SiftError {
     SiftError::Oom {
@@ -240,7 +177,6 @@ pub(crate) fn oom_err() -> SiftError {
         hint: String::new(),
     }
 }
-
 #[inline]
 pub(crate) fn err_from_buf_u32(raw: u32, eb: &SiftErrBuf) -> SiftError {
     let st = match raw {
@@ -256,21 +192,17 @@ pub(crate) fn err_from_buf_u32(raw: u32, eb: &SiftErrBuf) -> SiftError {
     };
     err_from_buf(st, eb)
 }
-
 pub(crate) use crate::guard::err_from_buf;
-
 #[inline]
 pub(crate) fn page_get_used(page: &[u8; BLCKSZ]) -> u32 {
     let lower = u16::from_ne_bytes([page[12], page[13]]);
     u32::from(lower).saturating_sub(SIFT_PAGE_DATA_OFFSET as u32)
 }
-
 #[inline]
 pub fn page_set_used(page: &mut [u8; BLCKSZ], n: u32) {
     let lower = (SIFT_PAGE_DATA_OFFSET as u32 + n) as u16;
     page[12..14].copy_from_slice(&lower.to_ne_bytes());
 }
-
 #[inline]
 pub(crate) fn page_opaque_type(page: &[u8; BLCKSZ]) -> u16 {
     u16::from_ne_bytes([
@@ -278,7 +210,6 @@ pub(crate) fn page_opaque_type(page: &[u8; BLCKSZ]) -> u16 {
         page[SIFT_PAGE_SPECIAL_OFFSET + 1],
     ])
 }
-
 #[inline]
 pub(crate) fn page_opaque_flags(page: &[u8; BLCKSZ]) -> u16 {
     u16::from_ne_bytes([
@@ -286,14 +217,12 @@ pub(crate) fn page_opaque_flags(page: &[u8; BLCKSZ]) -> u16 {
         page[SIFT_PAGE_SPECIAL_OFFSET + 3],
     ])
 }
-
 #[inline]
 pub(crate) fn page_opaque_gen(page: &[u8; BLCKSZ]) -> u64 {
     let mut b = [0u8; 8];
     b.copy_from_slice(&page[SIFT_PAGE_SPECIAL_OFFSET + 8..SIFT_PAGE_SPECIAL_OFFSET + 16]);
     u64::from_ne_bytes(b)
 }
-
 #[inline]
 pub(crate) fn page_layout_ok(page: &[u8; BLCKSZ]) -> bool {
     let lower = u16::from_ne_bytes([page[12], page[13]]) as usize;
@@ -305,7 +234,6 @@ pub(crate) fn page_layout_ok(page: &[u8; BLCKSZ]) -> bool {
         && upper <= special
         && (upper == special || page_opaque_type(page) == SiftPageType::FsmMeta as u16)
 }
-
 #[inline]
 pub(crate) fn page_payload_crc(page: &[u8; BLCKSZ]) -> u32 {
     let used = page_get_used(page) as usize;
@@ -316,14 +244,12 @@ pub(crate) fn page_payload_crc(page: &[u8; BLCKSZ]) -> u32 {
     h.update(&page[upper..special]);
     h.finalize()
 }
-
 #[inline]
 pub(crate) fn page_seal(page: &mut [u8; BLCKSZ]) {
     let crc = page_payload_crc(page);
     let off = SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF;
     page[off..off + 4].copy_from_slice(&crc.to_ne_bytes());
 }
-
 #[inline]
 pub(crate) fn page_sum_ok(page: &[u8; BLCKSZ]) -> bool {
     let used = page_get_used(page) as usize;
@@ -334,13 +260,13 @@ pub(crate) fn page_sum_ok(page: &[u8; BLCKSZ]) -> bool {
     let stored = u32::from_ne_bytes([page[off], page[off + 1], page[off + 2], page[off + 3]]);
     stored == page_payload_crc(page)
 }
-
 #[inline]
 pub(crate) fn page_init_part(page: &mut [u8; BLCKSZ], ptype: u16, pgen: u64, part_id: u32) {
     page.fill(0);
-    // Standard PG PageInit(page, BLCKSZ, sizeof(SiftPageOpaqueData))
-    let lower = SIFT_PAGE_DATA_OFFSET as u16;
-    let special = SIFT_PAGE_SPECIAL_OFFSET as u16;
+    let (lower, special) = (
+        SIFT_PAGE_DATA_OFFSET as u16,
+        SIFT_PAGE_SPECIAL_OFFSET as u16,
+    );
     let pv: u16 = ((BLCKSZ as u16) & 0xFF00) | 4;
     page[12..14].copy_from_slice(&lower.to_ne_bytes());
     page[14..16].copy_from_slice(&special.to_ne_bytes());
@@ -355,19 +281,13 @@ pub(crate) fn page_init_part(page: &mut [u8; BLCKSZ], ptype: u16, pgen: u64, par
     page[SIFT_PAGE_SPECIAL_OFFSET + 8..SIFT_PAGE_SPECIAL_OFFSET + 16]
         .copy_from_slice(&pgen.to_ne_bytes());
 }
-
-pub(crate) use crate::manifest::fm::sift_r3_alloc_size_valid;
 pub use crate::manifest::fm::sift_r3_current_mcxt;
-pub(crate) use crate::manifest::fm::sift_r3_gen_mcxt_create_try;
-pub(crate) use crate::manifest::fm::sift_r3_mcxt_mem_allocated;
-pub(crate) use crate::manifest::fm::sift_r3_mcxt_set_parent;
-pub(crate) use crate::manifest::fm::sift_r3_palloc_try;
-pub(crate) use crate::manifest::fm::sift_r3_pfree;
-pub(crate) use crate::manifest::fm::sift_r3_repalloc_try;
-pub(crate) use crate::manifest::fm::sift_r3_top_xact_mcxt;
-
+pub(crate) use crate::manifest::fm::{
+    sift_r3_alloc_size_valid, sift_r3_gen_mcxt_create_try, sift_r3_mcxt_mem_allocated,
+    sift_r3_mcxt_set_parent, sift_r3_palloc_try, sift_r3_pfree, sift_r3_repalloc_try,
+    sift_r3_top_xact_mcxt,
+};
 pub(crate) use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
-
 #[inline]
 pub(crate) unsafe fn try_alloc(
     cx: *mut HostMemCtx,
@@ -376,7 +296,6 @@ pub(crate) unsafe fn try_alloc(
     huge: bool,
 ) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
-    // SAFETY: `sift_r3_palloc_try` is `SIFT_HOST_TRY`-guarded and writes error details to `eb`.
     let p = unsafe { sift_r3_palloc_try(cx, bytes.max(1), zero, huge, &mut eb) };
     if p.is_null() {
         return Err(if eb.status != SiftStatus::Ok as u32 {
@@ -387,7 +306,6 @@ pub(crate) unsafe fn try_alloc(
     }
     Ok(p.cast())
 }
-
 #[inline]
 pub(crate) unsafe fn try_realloc(
     ptr: *mut c_void,
@@ -395,7 +313,6 @@ pub(crate) unsafe fn try_realloc(
     huge: bool,
 ) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
-    // SAFETY: `sift_r3_repalloc_try` is `SIFT_HOST_TRY`-guarded and writes error details to `eb`.
     let p = unsafe { sift_r3_repalloc_try(ptr, bytes.max(1), huge, &mut eb) };
     if p.is_null() {
         return Err(if eb.status != SiftStatus::Ok as u32 {
@@ -406,8 +323,6 @@ pub(crate) unsafe fn try_realloc(
     }
     Ok(p.cast())
 }
-
-// Deduplicated domain constants.
 pub use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK};
 pub const SIFT_BLK_SCOPE: u32 = 11;
 pub const SIFT_CDENT_FLAG_TAG_BYTE: u8 = 1 << 5;
@@ -420,12 +335,8 @@ pub use crate::abi::consts::SIFT_F2_SPLIT_LOCK_BLKNO;
 pub use crate::f2::consts::SIFT_COMPAT_PACK_OWNERS;
 pub const SIFT_FSM_BLKNO: u32 = 1;
 pub const SIFT_FSM_PAGE_HDR_SIZE: usize = 24;
-pub use crate::abi::consts::SIFT_PART_CHANGE;
-pub use crate::abi::consts::SIFT_PART_TAIL_VER;
-pub use crate::f2::consts::SIFT_L0_SLAB_MAGIC;
-pub use crate::f2::consts::SIFT_WALK_EAGER;
-
-// Deduplicated domain structs.
+pub use crate::abi::consts::{SIFT_PART_CHANGE, SIFT_PART_TAIL_VER};
+pub use crate::f2::consts::{SIFT_L0_SLAB_MAGIC, SIFT_WALK_EAGER};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftFsmPageHdr {

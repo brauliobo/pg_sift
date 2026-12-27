@@ -1,25 +1,18 @@
-//! Live C-ABI cutover for `src/col/f1/store_ops_par.c`.
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::ws::{
     SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, col_rel_first_att,
     f1_idx_reader_ptr, f1_tbl_reader_ptr, par_end_try, par_morsel_begin_try, par_morsel_try,
     par_unmatched_try, rd_begin_try, rd_close_try, rd_has_zone, rd_next_try, rd_nsb_try,
     rd_open_try, rd_view_export_try, rd_view_size, rd_zone_try,
 };
-use crate::common::invariant_err;
-use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::store_run::zone::f1_key_scan_impl;
-use crate::store_run::zone::f1_star_prunes_impl;
+use crate::common::host_out;
+use crate::common::{invariant_err, pg_alloc_aligned as pg_alloc};
+use crate::store_run::zone::{f1_key_scan_impl, f1_star_prunes_impl};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
-
+use sift_pg_base::host_result;
 /// Layout-matched C-ABI mirror of `F1ParScan` used by thin C fold helpers.
 #[repr(C)]
 #[derive(Debug)]
@@ -42,9 +35,6 @@ pub struct F1ParScanC {
     pub key_scan: SiftF1ScanC,
     pub cube: *mut c_void,
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_par_begin(
     spec: *const c_void,
@@ -60,7 +50,6 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
     emit_arg: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if index.is_null() == quals.is_null() {
             return Err(invariant_err(
@@ -77,7 +66,6 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
         if !index.is_null() {
             f1_star_prunes_impl(index, star, &mut key_scan)?;
         }
-
         *s = F1ParScanC {
             spec,
             heap,
@@ -98,11 +86,9 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
             cube: ptr::null_mut(),
         };
         *out = s.cast();
-
         Ok(())
     }
 }
-
 pub(crate) unsafe fn f1_par_plan_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -110,7 +96,6 @@ pub(crate) unsafe fn f1_par_plan_impl(
     cx: *mut HostMemCtx,
     out: &mut SiftParPlanC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rd = if index.is_null() {
             f1_tbl_reader_ptr()
@@ -147,9 +132,6 @@ pub(crate) unsafe fn f1_par_plan_impl(
         rd_close_try(rd, src)
     }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_par_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -157,40 +139,25 @@ pub(crate) unsafe fn sift_rs_f1_par_plan(
     cx: *mut HostMemCtx,
     out: *mut SiftParPlanC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { f1_par_plan_impl(heap, index, snap, cx, &mut *out) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_par_plan_cb(
     scan: *mut c_void,
     out: *mut SiftParPlanC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `scan` is a valid `F1ParScanC*`.
-    let s = unsafe { &*(scan as *const F1ParScanC) };
-    // SAFETY: `s` fields and `out` are valid.
-    unsafe { f1_par_plan_impl(s.heap, s.index, s.snap, s.cx, &mut *out) }
+    unsafe {
+        let s = &*(scan as *const F1ParScanC);
+        f1_par_plan_impl(s.heap, s.index, s.snap, s.cx, &mut *out)
+    }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe extern "C" fn sift_rs_f1_par_morsel_begin(
     scan: *mut c_void,
     view: *const u64,
     nview: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates fold/cube creation via `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_host_try(err, |eb| par_morsel_begin_try(scan, view, nview, eb)) }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe extern "C" fn sift_rs_f1_par_morsel(
     scan: *mut c_void,
     into: *mut c_void,
@@ -198,12 +165,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_morsel(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates fold drain via `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_host_try(err, |eb| par_morsel_try(scan, into, first, n, eb)) }
 }
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_par_zones(
     scan: *mut c_void,
     plan: *const SiftParPlanC,
@@ -211,7 +174,6 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
     out: *mut SiftUnitZoneC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, pl) = (&*(scan as *const F1ParScanC), &*plan);
         let rd = if s.index.is_null() {
@@ -274,27 +236,15 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe extern "C" fn sift_rs_f1_par_unmatched(
     scan: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates unmatched flush via `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_host_try(err, |eb| par_unmatched_try(scan, eb)) }
 }
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe extern "C" fn sift_rs_f1_par_end(
     scan: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates cleanup via `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_host_try(err, |eb| par_end_try(scan, eb)) }
 }

@@ -1,26 +1,9 @@
-//! C-ABI FFI cutover for `src/col/f2/sink/ext_table.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_f2_agg::scan::{
-    SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_UNKNOWN, elem_kind_val,
-    elem_unheld, pull_array_unheld, push_unique_leaf,
-};
-use sift_vec::{VEC_ALIGN, VEC_PAD, VEC_WORDS};
-
 use crate::common::{err_failed, host_alloc_in};
-use crate::leaf::pg::CF2Batch;
-use crate::leaf::pg::CSiftStoreScanOpts;
-use crate::leaf::pg::sift_f2as_pg_err_raise;
-use crate::leaf::pg::sift_f2as_pg_path_key_leaves;
-use crate::leaf::pg::sift_f2as_pg_store_open;
-use crate::leaf::pg::sift_f2as_pg_store_scan_close;
-use crate::leaf::pg::sift_f2as_pg_store_scan_next;
-use crate::leaf::pg::sift_f2as_pg_store_scan_open;
-use crate::leaf::pg::sift_r3_pg_mcxt_switch;
+use crate::leaf::pg::{
+    CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_path_key_leaves,
+    sift_f2as_pg_store_open, sift_f2as_pg_store_scan_close, sift_f2as_pg_store_scan_next,
+    sift_f2as_pg_store_scan_open, sift_r3_pg_mcxt_switch,
+};
 use crate::sink::child::sift_f2_pull_child_ints;
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl};
 use crate::sink::image::{CSiftStrCell, sift_f2_pull_image_elems};
@@ -31,11 +14,19 @@ use crate::sink::slice::{
     pull_field_mut, pull_put_cell_impl, pull_spec, pull_stat_add, sift_f2_pull_jtype_view,
 };
 use crate::source::pred::CColView;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::SiftErrBuf;
+use sift_f2_agg::scan::{
+    SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_UNKNOWN, elem_kind_val,
+    elem_unheld, pull_array_unheld, push_unique_leaf,
+};
 use sift_pg_agg_exec::f2_bridge_stream::{sift_f2_pull_nan_reset, sift_f2_pull_put_nan};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
-
+use sift_vec::{VEC_ALIGN, VEC_PAD, VEC_WORDS};
 #[repr(C)]
 struct CPullTable {
     o: CSiftStoreScanOpts,
@@ -46,7 +37,6 @@ struct CPullTable {
     part: *mut c_void,
     b: CF2Batch,
 }
-
 #[inline]
 unsafe fn sift_array_layout_from_lengths(
     lens: *const i64,
@@ -58,12 +48,9 @@ unsafe fn sift_array_layout_from_lengths(
         sift_pg_col::gran::tramps_b::sift_array_layout_from_lengths(lens, isnull, n, out.cast())
     };
 }
-
 /* ---- ext_table.c ---- */
-
 #[inline]
 fn view_cell(cv: &CColView, at: usize) -> CSiftCell {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match cv.kind {
             SIFT_CELL_INT => {
@@ -102,18 +89,12 @@ fn view_cell(cv: &CColView, at: usize) -> CSiftCell {
         }
     }
 }
-
-/// Internal Rust helper replacing `table_fill_slice` (`ext_table.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_table_fill_slice_impl(
     p: *mut c_void,
     off: u16,
     cnt: u16,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = pull_spec(p);
         let (vec_arr, valid_arr, bools_arr, tbl) = (
@@ -123,7 +104,6 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
             &*pull_field::<*const CPullTable>(p, OFF_TBL),
         );
         let views = tbl.b.views;
-
         for i in 0..spec.ncols.max(0) {
             let idx = i as usize;
             let col_spec = *spec.col.add(idx);
@@ -133,10 +113,8 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
                 *valid_arr.add(idx),
             );
             let is_bools = !(*bools_arr.add(idx)).is_null();
-
             ptr::write_bytes(p_valid, 0, VEC_WORDS);
             sift_f2_pull_nan_reset(p, i);
-
             let mut nulls = false;
             for j in 0..u32::from(cnt) {
                 let ju = j as usize;
@@ -178,33 +156,29 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
         }
     }
 }
-
-/// Direct helper for `table_payload` (`ext_table.c`).
-///
-/// # Safety
-/// `p` and `len` must be valid pointers.
 pub(crate) unsafe fn pull_table_payload_impl(
     p: *mut c_void,
     i: c_int,
     at: u32,
     len: *mut u32,
 ) -> *const c_char {
-    let spec = unsafe { pull_spec(p) };
-    let leaf = unsafe { (*spec.col.add(i as usize)).leaf };
-    let tbl = unsafe { &*pull_field::<*const CPullTable>(p, OFF_TBL) };
-    let views = tbl.b.views;
-    let cv = unsafe { &*views.add(leaf as usize) };
-    if cv.xpay.is_null() {
-        return ptr::null();
+    unsafe {
+        let spec = pull_spec(p);
+        let leaf = (*spec.col.add(i as usize)).leaf;
+        let tbl = { &*pull_field::<*const CPullTable>(p, OFF_TBL) };
+        let views = tbl.b.views;
+        let cv = &*views.add(leaf as usize);
+        if cv.xpay.is_null() {
+            return ptr::null();
+        }
+        let xp = *cv.xpay.add(at as usize);
+        if xp.is_null() {
+            return ptr::null();
+        }
+        *len = *cv.xplen.add(at as usize);
+        xp
     }
-    let xp = unsafe { *cv.xpay.add(at as usize) };
-    if xp.is_null() {
-        return ptr::null();
-    }
-    unsafe { *len = *cv.xplen.add(at as usize) };
-    xp
 }
-
 unsafe fn table_granule(
     p: *mut c_void,
     views: *const CColView,
@@ -213,13 +187,11 @@ unsafe fn table_granule(
     bn: u32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         pull_reset_granule_impl(p, err);
         return_on_error!(err);
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
         let old = sift_r3_pg_mcxt_switch(gcx);
-
         let words = (bn as usize).div_ceil(64) + 1;
         let p_live =
             host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
@@ -235,7 +207,6 @@ unsafe fn table_granule(
             *pull_field_mut::<*mut u64>(p, OFF_LIVE) = p_live;
             *pull_field_mut::<*mut u64>(p, OFF_POISON) = p_poison;
         }
-
         let spec = pull_spec(p);
         let grp_arr = pull_field::<*mut CPullGroup>(p, OFF_GRP);
         for g in 0..spec.ngroups.max(0) {
@@ -268,7 +239,6 @@ unsafe fn table_granule(
                 }
                 continue;
             }
-            // `table_layout(p, g)`
             let gr = &mut *grp_arr.add(gu);
             if sg.leaf < 0 {
                 pull_no_layout_impl(p, g);
@@ -297,8 +267,6 @@ unsafe fn table_granule(
             }
             sift_array_layout_from_lengths(lcv.i, lcv.isnull, bn, &mut gr.lay);
             gr.n_elems = gr.lay.n_elems;
-
-            // `table_child(p, g, c)` for each child column
             for c in 0..sg.nchild.max(0) {
                 let cu = c as usize;
                 let pc = sg.child[cu];
@@ -335,7 +303,6 @@ unsafe fn table_granule(
                                 elem_kind_val(isnull, tg, SIFT_COLTAG_JNULL);
                         } else if !isnull {
                             let cell = view_cell(ccv, e);
-
                             pull_put_cell_impl(
                                 p,
                                 vt,
@@ -345,7 +312,6 @@ unsafe fn table_granule(
                                 false,
                                 err,
                             );
-
                             if err_failed(err) {
                                 break;
                             }
@@ -370,9 +336,7 @@ unsafe fn table_granule(
                 break;
             }
         }
-
         if !err_failed(err) && spec.ngroups > 0 {
-            // `poison_key_rows(p)`
             let key_leaf = { pull_field::<*const bool>(p, OFF_KEY_LEAF) };
             for i in 0..spec.ncols.max(0) as usize {
                 let leaf = (*spec.col.add(i)).leaf as usize;
@@ -393,50 +357,38 @@ unsafe fn table_granule(
                 }
             }
         }
-
         pull_stat_add(p, STAT_GRANULES_READ, 1);
         sift_r3_pg_mcxt_switch(old);
     }
 }
-
-/// Internal Rust helper replacing `table_advance` (`ext_table.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_table_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    let tbl = unsafe { &mut *pull_field::<*mut CPullTable>(p, OFF_TBL) };
-    let got = unsafe {
-        sift_f2as_pg_store_scan_next(
+    unsafe {
+        let tbl = &mut *pull_field::<*mut CPullTable>(p, OFF_TBL);
+        let got = sift_f2as_pg_store_scan_next(
             tbl.scan,
             &mut tbl.part,
             &mut tbl.run,
             &mut tbl.at,
             ptr::from_mut(&mut tbl.b),
             err,
-        )
-    };
-    if err_failed(err) || !got {
-        return false;
+        );
+        if err_failed(err) || !got {
+            return false;
+        }
+        let (views, tid, live) = (tbl.b.views, tbl.b.tid, tbl.b.live);
+        let bn = tbl.b.n.max(0) as u32;
+        table_granule(p, views, tid, live, bn, err);
+        !err_failed(err)
     }
-    let views = tbl.b.views;
-    let tid = tbl.b.tid;
-    let live = tbl.b.live;
-    let bn = tbl.b.n.max(0) as u32;
-    unsafe { table_granule(p, views, tid, live, bn, err) };
-    !err_failed(err)
 }
-
-/// Internal Rust helper replacing `table_end` (`ext_table.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_table_end_impl(p: *mut c_void, err: *mut SiftErrBuf) {
-    let tbl = unsafe { &*pull_field::<*const CPullTable>(p, OFF_TBL) };
-    if !tbl.scan.is_null() {
-        unsafe { sift_f2as_pg_store_scan_close(tbl.scan, err) };
+    unsafe {
+        let tbl = { &*pull_field::<*const CPullTable>(p, OFF_TBL) };
+        if !tbl.scan.is_null() {
+            sift_f2as_pg_store_scan_close(tbl.scan, err);
+        }
     }
 }
-
 static TABLE_HOST: CSiftF2PullHost = CSiftF2PullHost {
     advance: None,
     fill_slice: None,
@@ -444,13 +396,7 @@ static TABLE_HOST: CSiftF2PullHost = CSiftF2PullHost {
     end: None,
     visible: true,
 };
-
-/// Internal Rust helper replacing `sift_f2_pull_table_begin` (`ext_table.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftF2Pull *`.
 pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = pull_spec(p);
         if spec.nmasks != 0 {
@@ -462,7 +408,6 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
                 c"".as_ptr(),
                 err,
             );
-
             return;
         }
         let max_leaves = ((spec.ncols.max(0) as usize)
@@ -507,7 +452,6 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
                 *nan.add(cs.leaf as usize) = true;
             }
         }
-
         let o = &mut (*t).o;
         o.rel = rel.cast();
         o.store = store;
@@ -526,7 +470,6 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         o.nskip_gens = spec.nskip_gens;
         o.plan = spec.plan.cast();
         (*t).scan = sift_f2as_pg_store_scan_open(o, err);
-
         return_on_error!(err);
         {
             *pull_field_mut::<*mut CPullTable>(p, OFF_TBL) = t;

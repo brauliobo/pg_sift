@@ -1,16 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/merge_par.c`.
-//!
-//! Parallel key-range scope merge planner (`sift_scope_par_merge_plan`),
-//! SHM handoff pool setup (`sift_scope_par_merge_set_handoff`), worker
-//! execution (`sift_scope_par_merge_worker`), and leader shard stitching
-//! (`sift_scope_par_merge_finish`).
-
-use core::ffi::{CStr, c_char, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     EmOutC, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,
@@ -53,38 +40,34 @@ use crate::f2::cube::pool::sift_rs_f2a_scpool_append;
 use crate::f2::cube::topk::sift_rings_bytes;
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::{CStr, c_char, c_void};
+use core::mem::{MaybeUninit, offset_of, size_of};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod finish;
 pub(crate) mod stitch;
-
 const SHARD_IO_BUF: usize = 64 * 1024;
 const SHARD_DESC_BATCH: usize = 256;
 const SHARD_ROOT_BATCH: usize = 64;
 const SHARD_MIN_SLOT: u64 = 64 * 1024;
-
-/// Stack-allocated NUL-terminated shard filename (zero heap allocation, cannot leak).
 pub(super) struct ShardNameBuf {
     buf: [u8; 1024],
 }
-
 impl ShardNameBuf {
     #[inline]
     pub(super) fn as_ptr(&self) -> *const u8 {
         self.buf.as_ptr()
     }
 }
-
 fn format_shard_name(prefix: *const c_char, idx: u32) -> ShardNameBuf {
     let mut out = ShardNameBuf { buf: [0u8; 1024] };
     let p_bytes = if prefix.is_null() {
         &[][..]
     } else {
-        // SAFETY: `prefix` is a NUL-terminated C string.
         unsafe { CStr::from_ptr(prefix) }.to_bytes()
     };
     let mut num_buf = [0u8; 16];
-    let mut n = idx;
-    let mut nlen = 0usize;
+    let (mut n, mut nlen) = (idx, 0usize);
     loop {
         num_buf[nlen] = b'0' + (n % 10) as u8;
         nlen += 1;
@@ -106,7 +89,6 @@ fn format_shard_name(prefix: *const c_char, idx: u32) -> ShardNameBuf {
     out.buf[pos + d_copy] = 0;
     out
 }
-
 unsafe fn shard_copy_to_write(
     hr: *mut c_void,
     mut off: u64,
@@ -115,25 +97,30 @@ unsafe fn shard_copy_to_write(
     buf: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cap = buf.len() as u64;
-    while len > 0 {
-        let take = cap.min(len);
-        // SAFETY: checks interrupts.
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        // SAFETY: reads shard chunk.
-        crate::try_status!(unsafe {
-            sift_f2a_handoff_read(hr, off, take, buf.as_mut_ptr().cast::<c_void>(), err)
-        });
-        // SAFETY: writes chunk to destination.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_write(dst, buf.as_ptr().cast::<c_void>(), take, err)
-        });
-        off += take;
-        len -= take;
+    unsafe {
+        let cap = buf.len() as u64;
+        while len > 0 {
+            let take = cap.min(len);
+            crate::try_status!(sift_host_check_interrupts(err));
+            crate::try_status!(sift_f2a_handoff_read(
+                hr,
+                off,
+                take,
+                buf.as_mut_ptr().cast::<c_void>(),
+                err
+            ));
+            crate::try_status!(sift_f2a_scope_write(
+                dst,
+                buf.as_ptr().cast::<c_void>(),
+                take,
+                err
+            ));
+            off += take;
+            len -= take;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 unsafe fn key_weight(
     job: &SiftScopeMergeJobC,
     o: u32,
@@ -142,12 +129,10 @@ unsafe fn key_weight(
     w_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut key = 0i64;
         crate::try_status!(spm_key_of_res(&*job.pm, o, &mut key, err));
-        let mut w = 0u64;
-        let mut nhave = 0u32;
+        let (mut w, mut nhave) = (0u64, 0u32);
         for s in 0..(job.nsrc as usize) {
             let m = (*job.src.add(s)).meta;
             let nkeys = (*m).hdr.nkeys;
@@ -164,11 +149,6 @@ unsafe fn key_weight(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_par_merge_plan`.
-///
-/// # Safety
-/// `plan` and `ok_out` must be valid; `job` may be null.
 pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
     job: *const SiftScopeMergeJobC,
     np: i32,
@@ -176,7 +156,6 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = {
             ptr::write_bytes(plan, 0, 1);
@@ -194,8 +173,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         {
             return SiftStatus::Ok;
         }
-        let mut total_l0 = 0u64;
-        let mut total_l1 = 0u64;
+        let (mut total_l0, mut total_l1) = (0u64, 0u64);
         for s in 0..(jr.nsrc as usize) {
             let m = &*(*jr.src.add(s)).meta;
             pr.slice_base[s] = total_l0 as u32;
@@ -231,7 +209,6 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
             *ok_out = pr.em_ranges > 0;
             return SiftStatus::Ok;
         }
-
         let mut cursor = [0u32; SIFT_SCOPE_PAR_MERGE_MAX_SRC];
         let mut rbuf = [SiftScopeL2RootC::default(); SIFT_SCOPE_PAR_MERGE_MAX_SRC];
         let mut total_w = 0u64;
@@ -244,10 +221,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         cursor.fill(0);
         let heavy_thresh = (total_w / u64::from(2 * (np as u32))).max(1);
         let mut rem_w = total_w;
-        let mut nitems = 0u32;
-        let mut cur_lo = 0u32;
-        let mut cur_w = 0u64;
-
+        let (mut nitems, mut cur_lo, mut cur_w) = (0u32, 0u32, 0u64);
         for o in 0..nkeys {
             let rem_slots = if nitems < target_items {
                 u64::from(target_items - nitems)
@@ -346,39 +320,33 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_scope_par_merge_set_handoff`.
-///
-/// # Safety
-/// `plan` must be valid.
 pub(crate) unsafe fn sift_scope_par_merge_set_handoff(
     plan: *mut SiftScopeParMergePlanC,
     shm_cap: u64,
 ) {
-    // SAFETY: `plan` is valid.
-    let pr = unsafe { &mut *plan };
-    let max_shards = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC) as u32;
-    let total_shards = pr.active_items + pr.em_ranges;
-    pr.pool_nslots = 0;
-    pr.pool_next = 0;
-    pr.pool_free_n = 0;
-    pr.pool_slot_cap = 0;
-    if total_shards == 0 || shm_cap < 4096 {
-        return;
+    unsafe {
+        let pr = &mut *plan;
+        let max_shards = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC) as u32;
+        let total_shards = pr.active_items + pr.em_ranges;
+        pr.pool_nslots = 0;
+        pr.pool_next = 0;
+        pr.pool_free_n = 0;
+        pr.pool_slot_cap = 0;
+        if total_shards == 0 || shm_cap < 4096 {
+            return;
+        }
+        let mut nslots = u64::from(total_shards).min((shm_cap / SHARD_MIN_SLOT).max(1)) as u32;
+        if nslots > max_shards {
+            nslots = max_shards;
+        }
+        pr.pool_slot_cap = (shm_cap / u64::from(nslots)) & !7u64;
+        if pr.pool_slot_cap == 0 {
+            return;
+        }
+        sift_f2a_par_plan_spin_init(plan);
+        pr.pool_nslots = nslots;
     }
-    let mut nslots = u64::from(total_shards).min((shm_cap / SHARD_MIN_SLOT).max(1)) as u32;
-    if nslots > max_shards {
-        nslots = max_shards;
-    }
-    pr.pool_slot_cap = (shm_cap / u64::from(nslots)) & !7u64;
-    if pr.pool_slot_cap == 0 {
-        return;
-    }
-    // SAFETY: initializes PG spinlock.
-    unsafe { sift_f2a_par_plan_spin_init(plan) };
-    pr.pool_nslots = nslots;
 }
-
 unsafe fn merge_members(
     job: &SiftScopeMergeJobC,
     plan: &SiftScopeParMergePlanC,
@@ -388,7 +356,6 @@ unsafe fn merge_members(
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_merge_par(0);
         let mut secs = Vec::with_capacity(job.nsrc as usize);
@@ -405,7 +372,6 @@ unsafe fn merge_members(
         } else {
             ptr::from_ref(&plan.em_cuts[(range + 1) as usize])
         };
-
         sift_rs_f2a_em_merge_range_budget(
             secs.as_ptr(),
             job.nsrc,
@@ -418,11 +384,6 @@ unsafe fn merge_members(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_par_merge_worker`.
-///
-/// # Safety
-/// `job`, `plan`, `fs`, and `prefix` must be valid; `shm` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
     job: *const SiftScopeMergeJobC,
@@ -432,16 +393,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
     shm: *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (jr, pr, m0) = (&*job, &mut *plan, &*(*(*job).src).meta);
         let has_time = m0.hdr.time_leaf >= 0;
         let has_excl = (m0.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        let mut part_budget = 0usize;
-        let mut shard_lim = 0u64;
-        let mut spec_pb = ptr::null_mut();
+        let (mut part_budget, mut shard_lim, mut spec_pb) = (0usize, 0u64, ptr::null_mut());
         sift_f2a_par_worker_budgets(job, &mut part_budget, &mut shard_lim, &mut spec_pb);
-
         let cur_cx = sift_host_current_mcxt();
         let mut wcx = ptr::null_mut();
         crate::try_status!(sift_f2a_allocset_exact_create(
@@ -457,7 +414,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             &mut local_budget
         };
         let hw_cb = sift_f2a_handoff_write_cb();
-
         let mut status = SiftStatus::Ok;
         loop {
             let ord = sift_f2a_par_plan_next_order_add(plan);
@@ -488,7 +444,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             };
             let mut hw = [0u64; 182];
             let mut st_ptr: *mut SiftEmitStreamState = ptr::null_mut();
-
             let (slot_shm, slot_cap) = if slot >= 0 {
                 (
                     shm.add((slot as usize) * (pr.pool_slot_cap as usize)),
@@ -526,7 +481,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                     if item_st.is_ok() {
                         sift_emit_stream_set_budget(st_ptr, pb);
                         sift_emit_stream_share_room(st_ptr, part_budget as u64);
-
                         item_st = sift_rs_f2a_scope_merge_key_range(
                             job,
                             pr.slice_base.as_ptr(),
@@ -571,14 +525,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                     sift_f2a_par_plan_slot_release(plan, slot);
                 }
                 sift_f2a_mcxt_switch(old);
-
                 status = item_st;
                 break;
             }
-
             sift_f2a_mcxt_switch(old);
             sift_f2a_mcxt_reset_release(wcx);
-
             if is_key_item && !jr.range_done.is_null() {
                 status = sift_f2a_merge_job_range_done(job, err);
                 if !status.is_ok() {
@@ -586,7 +537,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 }
             }
         }
-
         sift_f2a_mcxt_delete_release(wcx);
         status
     }

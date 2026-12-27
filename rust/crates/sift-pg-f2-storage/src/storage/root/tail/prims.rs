@@ -1,14 +1,3 @@
-//! Shared C-ABI types and thin PG leaf primitive imports for `f2_tail_ffi`.
-
-use core::ffi::{c_int, c_void};
-
-use sift_abi::ffi::CSiftManifestScopeRef;
-use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_wire::tail_pass::rehome::Stats as RehomeStats;
-use sift_f2_wire::tail_pass::relocate::Cursor as TailCursor;
-use sift_f2_wire::tail_plan::{Extent, Part, Span};
-
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
 use crate::f2::storage::abi::structs::{
     CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
@@ -22,32 +11,32 @@ pub use crate::f2::storage::root::tail::stream::{
     sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_stream_partlist_try,
 };
 use crate::guard::opt_slice;
-
+use core::ffi::{c_int, c_void};
+use sift_abi::ffi::CSiftManifestScopeRef;
+use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_wire::tail_pass::rehome::Stats as RehomeStats;
+use sift_f2_wire::tail_pass::relocate::Cursor as TailCursor;
+use sift_f2_wire::tail_plan::{Extent, Part, Span};
 pub const SIFT_TAIL_MOVE_HOLDERS: usize = 32;
 pub use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
 pub const SIFT_TAIL_LIST_PAGES: c_int = (SIFT_TAIL_MOVE_BLOCKS / 64) as c_int;
 pub use crate::f2::consts::SIFT_TAIL_MAX_PIECES;
 pub const HEADER_ONLY: u32 = u32::MAX - 1;
-
 pub const TAIL_PART: u32 = 0;
 pub const TAIL_SCOPE: u32 = 1;
 pub const TAIL_SCOPE_CHUNK: u32 = 2;
-
 pub const PIECES_MOVED: c_int = 0;
 pub const PIECES_NO_ROOM: c_int = 1;
 pub const PIECES_SKIPPED: c_int = 2;
-
+pub use crate::f2::consts::SIFT_SCOPEREF_HELD;
+pub use crate::f2::consts::{SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES};
 pub use crate::f2::consts::{SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LIVE, SIFT_SCOPEREF_PREBUILT};
+pub use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
 pub use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-
-pub use crate::f2::consts::SIFT_SCOPEREF_HELD;
-pub use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
-
-pub use crate::f2::consts::{SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES};
 pub const SIFT_FSM_REHOME_SLACK: u32 = 4;
 pub use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
-
 /// C-ABI mirror of `TailItem` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -62,7 +51,6 @@ pub struct CTailItem {
     pub scope_slot: u32,
     pub scope_root_blocks: u64,
 }
-
 impl Default for CTailItem {
     fn default() -> Self {
         Self {
@@ -78,7 +66,6 @@ impl Default for CTailItem {
         }
     }
 }
-
 /// C-ABI mirror of `SiftTailPart` (`src/col/f2/portable.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -89,7 +76,6 @@ pub struct CTailPart {
     pub dv_hi: u32,
     pub dv_blocks: u32,
 }
-
 impl Default for CTailPart {
     fn default() -> Self {
         Self {
@@ -101,14 +87,10 @@ impl Default for CTailPart {
         }
     }
 }
-
 impl CTailPart {
-    /// # Safety
-    /// `stream` must hold `nstream` readable extents for `'t`.
     pub(crate) unsafe fn as_part<'t>(&self) -> Part<'t> {
         let n = usize::try_from(self.nstream).unwrap_or(0);
         Part {
-            // SAFETY: caller upholds stream lifetime.
             stream: unsafe { opt_slice(self.stream, n) },
             meta_hi: self.meta_hi,
             dv_hi: self.dv_hi,
@@ -116,7 +98,6 @@ impl CTailPart {
         }
     }
 }
-
 /// C-ABI mirror of `TailResume` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -134,7 +115,6 @@ pub struct CTailResume {
     pub checkpoint: CSiftPartitionEntry,
     pub prepared: u64,
 }
-
 /// C-ABI mirror of `TailList` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -145,7 +125,6 @@ pub struct CTailList {
     pub parts: *mut CSiftPartDesc,
     pub nparts: c_int,
 }
-
 /// C-ABI mirror of `Tail` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -165,7 +144,6 @@ pub struct CTail {
     pub n: c_int,
     pub cap: c_int,
 }
-
 /// C-ABI mirror of `ScopeChunkExtent` (`src/col/skip/skip.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -175,8 +153,6 @@ pub struct CScopeChunkExtent {
     pub header_blk: u32,
     pub extent_count: u32,
 }
-
-/// Snapshot of relation meta, FSM space, and flags read in one C primitive.
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTailRelSnap {
@@ -201,7 +177,6 @@ pub struct CTailRelSnap {
     pub scanned_here: bool,
     pub paced_keeps_dead: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTailIoSnap {
@@ -213,7 +188,6 @@ pub struct CTailIoSnap {
     pub temp_read: i64,
     pub temp_written: i64,
 }
-
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTailOwnerCounters {
     pub list_pages: u64,
@@ -221,13 +195,11 @@ pub struct CTailOwnerCounters {
     pub owner_writes: u64,
     pub owner_peak: u64,
 }
-
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTailLockRes {
     pub lock_skipped: bool,
     pub standby_skipped: bool,
 }
-
 #[inline]
 pub fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32 {
     if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
@@ -236,7 +208,6 @@ pub fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32 {
         sift_abi::pg::INVALID_BLOCK_NUMBER
     }
 }
-
 #[inline]
 pub fn tail_blocks_from(ext: &[Extent], cut: u32) -> u64 {
     let mut blocks = 0u64;
@@ -248,11 +219,9 @@ pub fn tail_blocks_from(ext: &[Extent], cut: u32) -> u64 {
     }
     blocks
 }
-
 pub unsafe fn sift_f2s3_tail_meta_hw(meta: *const c_void) -> u32 {
     unsafe { (*(meta.cast::<sift_f2_manifest::wire::SiftColMetaPageData>())).high_water }
 }
-
 pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
@@ -265,15 +234,12 @@ pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
         Ok(())
     }
 }
-
 pub unsafe fn sift_f2s3_tail_mcxt_bytes(cx: *mut sift_abi::HostMemCtx, recurse: bool) -> usize {
     unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated(cx, recurse) }
 }
-
 pub unsafe fn sift_f2s3_tail_mcxt_current() -> *mut sift_abi::HostMemCtx {
     unsafe { crate::f2::storage::build::metadata_hooks::sift_f2d_current_mcxt() }
 }
-
 pub unsafe fn sift_f2s3_tail_rel_snap_try(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -281,7 +247,6 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
     out: &mut CTailRelSnap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
         let st =
@@ -299,14 +264,12 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
             sift_pg_base::try_status!(st);
         }
         let am_derived = m.common.am_kind == 3 || m.common.am_kind == 4;
-
         *out = CTailRelSnap {
             high_water: m.high_water,
             partdir_level: m.partdir_level,
             nscopes: m.nscopes as c_int,
             manifest_version: m.manifest_version,
             next_gen: m.next_gen,
-
             reusable,
             quarantine: fsm_shrink.quarantine_blocks,
             struct_pending: fsm_shrink.struct_pending_blocks,
@@ -316,7 +279,6 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
         sift_tail_rel_info(rel, store, am_derived, out, err)
     }
 }
-
 pub unsafe fn sift_f2s3_tail_owner_counters(out: &mut CTailOwnerCounters) {
     unsafe {
         let os = &raw const crate::f2::manifest::mf::io::sift_owner_stats;
@@ -328,7 +290,6 @@ pub unsafe fn sift_f2s3_tail_owner_counters(out: &mut CTailOwnerCounters) {
         };
     }
 }
-
 pub unsafe fn sift_f2s3_tail_fsm_is_meta_try(
     rel: *mut HostRel,
     blk: u32,
@@ -337,7 +298,6 @@ pub unsafe fn sift_f2s3_tail_fsm_is_meta_try(
 ) -> SiftStatus {
     unsafe { crate::f2::manifest::fsm::check::sift_rs_fsm_is_meta_block(rel, blk, out, err) }
 }
-
 pub unsafe fn sift_f2s3_tail_fsm_alloc_below_try(
     rel: *mut HostRel,
     want: u64,
@@ -351,7 +311,6 @@ pub unsafe fn sift_f2s3_tail_fsm_alloc_below_try(
     *n_out = n;
     Ok(())
 }
-
 pub unsafe fn sift_f2s3_tail_fsm_release_try(
     rel: *mut HostRel,
     exts: *const CExtent,
@@ -369,9 +328,7 @@ pub unsafe fn sift_f2s3_tail_fsm_release_try(
         })
     }
 }
-
 pub use crate::f2::manifest::fsm::rehome_coalesce::sift_rs_fsm_move_meta_below as sift_f2s3_tail_fsm_move_meta_below_try;
-
 pub unsafe fn sift_f2s3_tail_fsm_action_try(
     rel: *mut HostRel,
     action: c_int,
@@ -457,18 +414,15 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
             _ => SiftStatus::Ok,
         }
     };
-    // SAFETY: caller guarantees `out_u64` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(out_u64, v) };
     st
 }
-
 pub unsafe fn sift_f2s3_tail_note_orphans(rel: *mut HostRel) {
     unsafe {
         let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(rel);
         crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc);
     }
 }
-
 pub unsafe fn sift_f2s3_tail_mf_leaf_from_try(
     rel: *mut HostRel,
     key: *const u8,
@@ -482,7 +436,6 @@ pub unsafe fn sift_f2s3_tail_mf_leaf_from_try(
         Ok(())
     }
 }
-
 pub unsafe fn sift_f2s3_tail_mf_parts_bounded_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -503,7 +456,6 @@ pub unsafe fn sift_f2s3_tail_mf_parts_bounded_try(
         Ok(())
     }
 }
-
 pub unsafe fn sift_f2s3_tail_mf_scopes_try(
     rel: *mut HostRel,
     _high_water: u32,
@@ -527,7 +479,6 @@ pub unsafe fn sift_f2s3_tail_mf_scopes_try(
         })
     }
 }
-
 pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -544,7 +495,6 @@ pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
     };
     crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit).map(|_| ())
 }
-
 pub unsafe fn sift_f2s3_tail_mf_rehome_owners_try(
     rel: *mut HostRel,
     cut: u32,
@@ -557,7 +507,6 @@ pub unsafe fn sift_f2s3_tail_mf_rehome_owners_try(
     *done_out = done;
     Ok(())
 }
-
 pub unsafe fn sift_f2s3_tail_mf_scopedir_from_try(
     rel: *mut HostRel,
     lo: u32,
@@ -566,7 +515,6 @@ pub unsafe fn sift_f2s3_tail_mf_scopedir_from_try(
 ) -> SiftStatus {
     unsafe { crate::f2::manifest::aux::sift_rs_scopedir_from(rel, lo, has_out, err) }
 }
-
 pub unsafe fn sift_f2s3_tail_part_move_try(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -576,8 +524,8 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
     mv_out: &mut CPartMove,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
+    unsafe {
+        let st = crate::guard::run_ffi(err, || {
             crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(
                 rel,
                 part,
@@ -587,17 +535,16 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
                 core::ptr::null_mut(),
                 mv_out,
             )
-        })
-    };
-    sift_pg_base::try_status!(st);
-    #[cfg(feature = "testing")]
-    {
-        let st2 = unsafe { sift_tail_test_move(err) };
-        sift_pg_base::try_status!(st2);
+        });
+        sift_pg_base::try_status!(st);
+        #[cfg(feature = "testing")]
+        {
+            let st2 = sift_tail_test_move(err);
+            sift_pg_base::try_status!(st2);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub unsafe fn sift_f2s3_tail_dv_copy_try(
     rel: *mut HostRel,
     from: *const CExtent,
@@ -610,9 +557,7 @@ pub unsafe fn sift_f2s3_tail_dv_copy_try(
         crate::f2::storage::root::tail::stream::tail_dv_copy_rs(rel, from, to, n, dv_gen, err)
     }
 }
-
 pub use super::prims_tail::*;
-
 unsafe extern "C" {
     pub fn sift_f2s3_tail_stats_ptr() -> *mut RehomeStats;
     pub fn sift_f2s3_tail_visit(tag: c_int);

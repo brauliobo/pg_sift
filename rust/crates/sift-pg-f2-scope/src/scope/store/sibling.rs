@@ -1,11 +1,10 @@
-//! Thin FFI shims bridging `src/col/f2/scope/sibling_preagg.c` and
-//! `src/col/scope/journal.c` to `#![forbid(unsafe_code)]` `sift-f2-scope-store`.
-
+use crate::scope::store::host_palloc;
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::state::opt_slice;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::scope_journal::{
     PendingJournalState, is_managed_journal_comment, journal_worker_range_start,
@@ -16,14 +15,7 @@ use sift_f2_scope_store::sibling_preagg_match::{
     PreaggCubeDescInput, ScopeMapMeasCheck, ScopeMatchTarget, cmp_sibling_cand,
     match_sibling_preagg_cube,
 };
-
-use crate::scope::store::host_palloc;
-use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::state::opt_slice;
-
 /* ---- 1. sibling_preagg.c FFI ---- */
-
-/// Flat FFI input for matching one sibling preagg cube against a scope target.
 #[derive(Copy, Clone, Debug)]
 pub struct SiblingMatchInFfi {
     pub cd_flags: u8,
@@ -56,8 +48,6 @@ pub struct SiblingMatchInFfi {
     pub map_has_bins: *const bool,
     pub map_bin_cuts: *const [f64; 2],
 }
-
-/// Output mapping written by `sift_rs_f2b_sibling_match_cube`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiblingMatchOutFfi {
@@ -71,16 +61,10 @@ pub struct SiblingMatchOutFfi {
     pub meas_map: [i32; 128],
     pub meas_from_dim: [i32; 128],
 }
-
-/// Runs covering sibling preagg cube matching in safe Rust.
-///
-/// # Safety
-/// `inp`, `out`, and `err` must be valid pointers.
 pub(crate) fn sift_rs_f2b_sibling_match_cube(
     inp: &SiblingMatchInFfi,
     out: &mut SiblingMatchOutFfi,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: borrows all slices described by `inp`.
     let res = unsafe {
         let r = &*inp;
         let cd = PreaggCubeDescInput {
@@ -137,8 +121,6 @@ pub(crate) fn sift_rs_f2b_sibling_match_cube(
     }
     Ok(())
 }
-
-/// Candidate comparator for `qsort` in `sibling_preagg.c`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_sibling_cmp_cand(
     a_gran: u8,
@@ -158,14 +140,7 @@ pub(crate) fn sift_rs_f2b_sibling_cmp_cand(
         core::cmp::Ordering::Greater => 1,
     }
 }
-
 /* ---- 2. col/scope/journal.c FFI ---- */
-
-/// Merges two-path journal changed keys (`k[0]`, `k[2]`, and grouped members) in safe Rust,
-/// allocating PG `keys`/`kept`/`added` arrays when within `cap`.
-///
-/// # Safety
-/// Input slices must be valid for their counts; output pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_journal_merge_two_path(
     k0_keys: *const i64,
@@ -186,7 +161,6 @@ pub unsafe fn sift_rs_f2b_journal_merge_two_path(
     added_out: *mut *mut bool,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let merged = merge_two_path_changed(
             opt_slice(k0_keys, k0_n as usize),
@@ -208,7 +182,6 @@ pub unsafe fn sift_rs_f2b_journal_merge_two_path(
         let keys_p = host_palloc(alloc_n * size_of::<i64>(), false)?.cast::<i64>();
         let kept_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
         let added_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
-
         if n > 0 {
             ptr::copy_nonoverlapping(res.keys.as_ptr(), keys_p, n);
             ptr::copy_nonoverlapping(res.kept.as_ptr(), kept_p, n);
@@ -219,15 +192,9 @@ pub unsafe fn sift_rs_f2b_journal_merge_two_path(
         *kept_out = kept_p;
         *added_out = added_p;
         *n_out = n as u32;
-
         Ok(())
     }
 }
-
-/// Computes deadlock-free OID-sorted deduplicated start-journal index order.
-///
-/// # Safety
-/// `rel_oids`, `jidx_oids`, and `out_idx` must span `n` entries; `out_n` must be valid.
 pub unsafe fn sift_rs_f2b_journal_order_start(
     rel_oids: *const u32,
     jidx_oids: *const u32,
@@ -235,36 +202,28 @@ pub unsafe fn sift_rs_f2b_journal_order_start(
     out_idx: *mut u32,
     out_n: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: borrows input OID slices.
-    let entries: Vec<(u32, u32, i32)> = unsafe {
-        let rels = opt_slice(rel_oids, n as usize);
-        let jidxs = opt_slice(jidx_oids, n as usize);
-        (0..n as usize)
-            .map(|i| (rels[i], jidxs[i], i as i32))
-            .collect()
-    };
-    let ordered = order_dedup_start_journals(&entries);
-    // SAFETY: `out_idx` has room for `ordered.len() <= n` indices; `out_n` is valid.
     unsafe {
+        let entries: Vec<(u32, u32, i32)> = {
+            let rels = opt_slice(rel_oids, n as usize);
+            let jidxs = opt_slice(jidx_oids, n as usize);
+            (0..n as usize)
+                .map(|i| (rels[i], jidxs[i], i as i32))
+                .collect()
+        };
+        let ordered = order_dedup_start_journals(&entries);
         for (i, &idx) in ordered.iter().enumerate() {
             *out_idx.add(i) = idx as u32;
         }
         *out_n = ordered.len() as u32;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Checks whether stored scope-floor journal lineages differ from active lineages.
-///
-/// # Safety
-/// `stored` (for `nstored`) and `live` (for `nlive`) must be valid.
 pub unsafe fn sift_rs_f2b_journal_floor_changed(
     stored: *const u64,
     nstored: u32,
     live: *const u64,
     nlive: u32,
 ) -> bool {
-    // SAFETY: borrows lineage slices.
     let (s, l) = unsafe {
         (
             opt_slice(stored, nstored as usize),
@@ -273,43 +232,31 @@ pub unsafe fn sift_rs_f2b_journal_floor_changed(
     };
     scope_floor_lineage_changed(s, l)
 }
-
 /* ---- 3. col/scope/make.c & col/scope/journal_fill.c FFI ---- */
-
 thread_local! {
     static PENDING_JOURNALS: RefCell<PendingJournalState> =
         const { RefCell::new(PendingJournalState::new()) };
 }
-
-/// Checks if a pg_description comment marks a sift-managed scope journal (`make.c`).
-///
-/// # Safety
-/// `comment` is null or a valid NUL-terminated C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_managed_journal_comment(comment: *const c_char) -> bool {
     let s = if comment.is_null() {
         None
     } else {
-        // SAFETY: `comment` is a valid NUL-terminated C string.
         unsafe { CStr::from_ptr(comment) }.to_str().ok()
     };
     is_managed_journal_comment(s)
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_pending_journal_add(index_oid: u32, subxid: u32) {
     PENDING_JOURNALS.with(|p| p.borrow_mut().add(index_oid, subxid));
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_pending_journal_forget(index_oid: u32) {
     PENDING_JOURNALS.with(|p| p.borrow_mut().forget(index_oid));
 }
-
 pub extern "C" fn sift_rs_f2b_pending_journal_has(index_oid: u32) -> bool {
     PENDING_JOURNALS.with(|p| p.borrow().contains(index_oid))
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_pending_journal_subxact(
     is_abort: bool,
@@ -318,42 +265,27 @@ pub extern "C" fn sift_rs_f2b_pending_journal_subxact(
 ) {
     PENDING_JOURNALS.with(|p| p.borrow_mut().on_subxact(is_abort, subxid, parent_subxid));
 }
-
 pub extern "C" fn sift_rs_f2b_pending_journal_clear() {
     PENDING_JOURNALS.with(|p| p.borrow_mut().clear());
 }
-
-/// Returns active pending journal OIDs allocated in `CurrentMemoryContext` (`make.c`).
-///
-/// # Safety
-/// `oids_out`, `n_out` are writable.
 pub unsafe fn sift_rs_f2b_pending_journal_list(
     oids_out: *mut *mut u32,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oids = PENDING_JOURNALS.with(|p| p.borrow().active_oids());
         if oids.is_empty() {
             *oids_out = ptr::null_mut();
             *n_out = 0;
-
             return Ok(());
         }
         let buf = host_palloc(oids.len() * size_of::<u32>(), false)?.cast::<u32>();
-
         sift_pg_base::guard::write_slice(buf, oids.as_ref());
         *oids_out = buf;
         *n_out = oids.len() as u32;
-
         Ok(())
     }
 }
-
-/// Sorts `(joids[i], heaps[i])` by ascending `heap` and emits group boundaries (`make.c`).
-///
-/// # Safety
-/// `joids`/`heaps`/`sorted_joids_out` cover `n`; `group_heaps_out` covers `n`; `group_starts_out` covers `n + 1`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f2b_group_journals_by_heap(
     joids: *const u32,
@@ -363,27 +295,19 @@ pub unsafe extern "C" fn sift_rs_f2b_group_journals_by_heap(
     group_heaps_out: *mut u32,
     group_starts_out: *mut u32,
 ) -> u32 {
-    let nu = n as usize;
-    // SAFETY: input slices cover `nu`.
-    let (js, hs) = unsafe { (opt_slice(joids, nu), opt_slice(heaps, nu)) };
-    let pairs: Vec<(u32, u32)> = js.iter().copied().zip(hs.iter().copied()).collect();
-    let (sj, gh, gs) = order_and_group_journals_by_heap(&pairs);
-    // SAFETY: outputs cover declared lengths.
     unsafe {
+        let nu = n as usize;
+        let (js, hs) = (opt_slice(joids, nu), opt_slice(heaps, nu));
+        let pairs: Vec<(u32, u32)> = js.iter().copied().zip(hs.iter().copied()).collect();
+        let (sj, gh, gs) = order_and_group_journals_by_heap(&pairs);
         sift_pg_base::guard::write_slice(sorted_joids_out, sj.as_ref());
         sift_pg_base::guard::write_slice(group_heaps_out, gh.as_ref());
         for (i, &st) in gs.iter().enumerate() {
             *group_starts_out.add(i) = st as u32;
         }
+        gh.len() as u32
     }
-    gh.len() as u32
 }
-
-/// Plans unique sorted heap attributes, 2-lane slot indices, worker count, and work_kb
-/// for `fill_journals` (`src/col/scope/journal_fill.c`).
-///
-/// # Safety
-/// `indkeys` covers `n * 2`; `attrs_out` covers `n * 2`; `lanes_out` covers `n * 2`; scalar outs writable.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f2b_plan_journal_fill(
@@ -400,12 +324,10 @@ pub unsafe extern "C" fn sift_rs_f2b_plan_journal_fill(
     workers_out: *mut i32,
     work_kb_out: *mut i32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n as usize;
         let iks = opt_slice(indkeys, nu);
         let plan = plan_journal_fill(iks, blocks, can_parallel, max_pw, max_pmw, maint_kb);
-
         if !plan.attrs.is_empty() {
             ptr::copy_nonoverlapping(plan.attrs.as_ptr(), attrs_out, plan.attrs.len());
         }
@@ -417,8 +339,6 @@ pub unsafe extern "C" fn sift_rs_f2b_plan_journal_fill(
         *work_kb_out = plan.work_kb;
     }
 }
-
-/// Computes starting block for parallel journal fill worker (`range_start` in `journal_fill.c`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_journal_range_start(blocks: u32, workers: i32, worker: i32) -> u32 {
     journal_worker_range_start(blocks, workers, worker)

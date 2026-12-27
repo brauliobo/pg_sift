@@ -1,8 +1,4 @@
-//! Split submodule of `merge_exec`.
-
 use super::*;
-
-/// Rebuilds a compacted lookup-derived part (`sift_merge_lookup_part_build` implementation).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn merge_lookup_part_build_exec(
     heap: *mut sift_abi::HostRel,
@@ -17,13 +13,10 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
     all_base_ref: bool,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let desc = &(*src).part;
-        let ng = desc.ngranules;
-        let ns = (*lin).hdr.nsources as usize;
-        let ncols = (*spec).plan.ncols as usize;
-        let base_rel = (*base).rel;
+        let (ng, ns) = (desc.ngranules, (*lin).hdr.nsources as usize);
+        let (ncols, base_rel) = ((*spec).plan.ncols as usize, (*base).rel);
         let dir = sift_part_granule_dir(base_rel, base_part.cast());
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
         let remap = match (*(*(*base).store).host).build_col_remap {
@@ -127,8 +120,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         };
         let mut want: *mut bool = ptr::null_mut();
         let mut phys_want: *mut bool = ptr::null_mut();
-        let mut pred_want = ptr::null_mut();
-        let mut pred_phys = ptr::null_mut();
+        let (mut pred_want, mut pred_phys) = (ptr::null_mut(), ptr::null_mut());
         let mut gran_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         if any_dirty {
             predicate = sift_derived_predicate_begin(heap, (*spec).predicate);

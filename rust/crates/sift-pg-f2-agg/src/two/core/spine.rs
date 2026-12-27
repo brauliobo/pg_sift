@@ -1,25 +1,3 @@
-//! Two-level preagg spine LEFT JOIN probing, outer key vector emission, jexpr/derive
-//! evaluation, and shifted-month helpers (`two_preagg_spine.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{PgList, SiftErrBuf, SiftStatus};
-use sift_f2_agg::two_preagg::comp_exec::{two_join_zero_key_ok, two_plan_mult_invariant};
-
-use crate::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
-use crate::preagg::dist::sift_agg_preagg_dim_filter_ok;
-use crate::preagg::elem_month::sift_agg_preagg_star_vec_type;
-use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggBin, CSiftAggSpec};
-use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
-use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
-    CTwoHash, sift_two_hash_has_match, sift_two_hash_spilled,
-};
-use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_nn_elem;
-
 use super::abi::{
     CSiftAggPgIn, CSiftAggPgItem, CSiftTwoCellsPlan, CSiftTwoExtPlan, CSiftTwoKeyPlan, CTwoJExpr,
     CTwoPreaggCtx, CTwoReqAttr, CTwoSpineProbeEntry, CTwoUnRun, TWO_KEY_ATTR, TWO_KEY_CONST,
@@ -37,12 +15,26 @@ use super::pg::{
     sift_f2pg_two_make_slot, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_open_eev,
     sift_f2pg_two_tupdesc_atttypid, sift_f2pg_two_type_info,
 };
-
+use crate::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
+use crate::preagg::dist::sift_agg_preagg_dim_filter_ok;
+use crate::preagg::elem_month::sift_agg_preagg_star_vec_type;
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{PgList, SiftErrBuf, SiftStatus};
+use sift_f2_agg::two_preagg::comp_exec::{two_join_zero_key_ok, two_plan_mult_invariant};
+use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggBin, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
+use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
+    CTwoHash, sift_two_hash_has_match, sift_two_hash_spilled,
+};
+use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use sift_pg_agg_plan::plan::consts::SSC_STR;
 use sift_pg_agg_plan::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_nn_elem;
 pub(super) const TWO_SPINE_CACHE_SLOTS: usize = 256;
 pub(super) const TWO_SPINE_CACHE_MAX_ROWS: u32 = 8192;
-
 #[inline]
 pub fn fmix64(mut x: u64) -> u64 {
     x ^= x >> 33;
@@ -51,7 +43,6 @@ pub fn fmix64(mut x: u64) -> u64 {
     x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     x ^ (x >> 33)
 }
-
 #[inline]
 fn agg_key_bin(spec: &CSiftAggSpec, key: c_int) -> Option<&CSiftAggBin> {
     for b in 0..(spec.nbins.max(0) as usize) {
@@ -61,11 +52,6 @@ fn agg_key_bin(spec: &CSiftAggSpec, key: c_int) -> Option<&CSiftAggBin> {
     }
     None
 }
-
-/// Allocates a key vector buffer for outer key `i` (`two_preagg_alloc_key_vec`).
-///
-/// # Safety
-/// `ctx` and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_alloc_key_vec(
     ctx: *mut CTwoPreaggCtx,
@@ -73,64 +59,61 @@ pub unsafe extern "C" fn sift_rs_two_preagg_alloc_key_vec(
     typid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = {
-        let _f = || {
-            if ctx.is_null() || i < 0 || (i as usize) >= TWO_MAX_KEYS {
-                return Ok(());
-            }
-            // SAFETY: `ctx` checked non-null.
-            unsafe {
-                let mut base = 0u32;
-                let mut typlen = 0i16;
-                let mut typbyval = false;
-                sift_f2pg_two_type_info(typid, &mut base, &mut typlen, &mut typbyval, err);
-                return_on_error!(err, Ok(()));
-                let vt = sift_agg_vec_type_of(base);
-                let datum = vt == TWO_SVEC_DATUM;
-                let data = sift_f2pg_two_mcxt_alloc(
-                    ptr::null_mut(),
-                    TWO_VEC_LEN * 16 + SIFT_VEC_PAD,
-                    SIFT_VEC_ALIGN,
-                    false,
-                    err,
-                );
-                let valid = sift_f2pg_two_mcxt_alloc(
-                    ptr::null_mut(),
-                    (TWO_VEC_WORDS + 1) * size_of::<u64>(),
-                    0,
-                    true,
-                    err,
-                )
-                .cast::<u64>();
-                return_on_error!(err, Ok(()));
-                let iu = i as usize;
-                let cr = &mut *ctx;
-                cr.kv_buf[iu] = CSiftVec {
-                    data,
-                    valid,
-                    len: 0,
-                    r#type: vt,
-                    all_valid: false,
-                    dense: true,
-                    typbyval: datum && typbyval,
-                    typlen: if datum { typlen } else { 0 },
-                    typid: if datum { base } else { 0 },
-                    ..cr.kv_buf[iu]
-                };
-                cr.keyvec[iu] = &raw mut cr.kv_buf[iu];
-            }
-            Ok(())
+    unsafe {
+        let _ = {
+            let _f = || {
+                if ctx.is_null() || i < 0 || (i as usize) >= TWO_MAX_KEYS {
+                    return Ok(());
+                }
+                {
+                    let (mut base, mut typlen, mut typbyval) = (0u32, 0i16, false);
+                    sift_f2pg_two_type_info(typid, &mut base, &mut typlen, &mut typbyval, err);
+                    return_on_error!(err, Ok(()));
+                    let vt = sift_agg_vec_type_of(base);
+                    let datum = vt == TWO_SVEC_DATUM;
+                    let data = sift_f2pg_two_mcxt_alloc(
+                        ptr::null_mut(),
+                        TWO_VEC_LEN * 16 + SIFT_VEC_PAD,
+                        SIFT_VEC_ALIGN,
+                        false,
+                        err,
+                    );
+                    let valid = sift_f2pg_two_mcxt_alloc(
+                        ptr::null_mut(),
+                        (TWO_VEC_WORDS + 1) * size_of::<u64>(),
+                        0,
+                        true,
+                        err,
+                    )
+                    .cast::<u64>();
+                    return_on_error!(err, Ok(()));
+                    let iu = i as usize;
+                    let cr = &mut *ctx;
+                    cr.kv_buf[iu] = CSiftVec {
+                        data,
+                        valid,
+                        len: 0,
+                        r#type: vt,
+                        all_valid: false,
+                        dense: true,
+                        typbyval: datum && typbyval,
+                        typlen: if datum { typlen } else { 0 },
+                        typid: if datum { base } else { 0 },
+                        ..cr.kv_buf[iu]
+                    };
+                    cr.keyvec[iu] = &raw mut cr.kv_buf[iu];
+                }
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    err_status(err)
+        err_status(err)
+    }
 }
-
 fn plan_mult_invariant(plan: *const CSiftTwoCellsPlan) -> bool {
     if plan.is_null() {
         return false;
     }
-    // SAFETY: `plan` checked non-null.
     let pl = unsafe { &*plan };
     let na = pl.naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
     let mut srcs = [0u8; TWO_MAX_AGGS];
@@ -139,11 +122,6 @@ fn plan_mult_invariant(plan: *const CSiftTwoCellsPlan) -> bool {
     }
     two_plan_mult_invariant(&srcs[..na])
 }
-
-/// Validates that all star join dimensions are compatible with two-level preagg (`two_preagg_joins_ok`).
-///
-/// # Safety
-/// `ctx`, `u`, `plan`, and optional `ext` must be valid pointers.
 pub(crate) unsafe extern "C" fn two_preagg_joins_ok(
     ctx: *mut CTwoPreaggCtx,
     u: *const CTwoUnRun,
@@ -153,12 +131,10 @@ pub(crate) unsafe extern "C" fn two_preagg_joins_ok(
     if ctx.is_null() || u.is_null() {
         return false;
     }
-    // SAFETY: `ctx` and `u` checked non-null; internal pointers valid per `UnRun` invariant.
     unsafe {
         let cr = &mut *ctx;
         let ur = &*u;
-        let p = &*ur.pipe;
-        let x = &*ur.x;
+        let (p, x) = (&*ur.pipe, &*ur.x);
         if x.ndims > 0 && !ur.where_preds {
             return false;
         }
@@ -232,11 +208,6 @@ pub(crate) unsafe extern "C" fn two_preagg_joins_ok(
         true
     }
 }
-
-/// Locates the base schema leaf for the month/calendar grouping key (`two_preagg_find_month_leaf`).
-///
-/// # Safety
-/// `u` and optional `ext` must be valid pointers.
 pub(crate) unsafe extern "C" fn two_preagg_find_month_leaf(
     u: *const CTwoUnRun,
     ext: *const CSiftTwoExtPlan,
@@ -244,7 +215,6 @@ pub(crate) unsafe extern "C" fn two_preagg_find_month_leaf(
     if u.is_null() {
         return -1;
     }
-    // SAFETY: `u` checked non-null.
     unsafe {
         let ur = &*u;
         let spec = &*ur.spec;
@@ -282,7 +252,6 @@ pub(crate) unsafe extern "C" fn two_preagg_find_month_leaf(
         -1
     }
 }
-
 fn add_jexpr_attr(ctx: &mut CTwoPreaggCtx, raw_leaf: c_int, typid: u32) -> c_int {
     let sp = &mut ctx.sp;
     let is_str = agg_class(typid) == TWO_SAGG_C_TEXT;
@@ -304,7 +273,6 @@ fn add_jexpr_attr(ctx: &mut CTwoPreaggCtx, raw_leaf: c_int, typid: u32) -> c_int
     sp.njattr += 1;
     idx as c_int
 }
-
 fn bind_two_jexpr_in(
     ctx: &mut CTwoPreaggCtx,
     je: &mut CTwoJExpr,
@@ -313,7 +281,6 @@ fn bind_two_jexpr_in(
     attr_slot: c_int,
     pin: &mut CSiftAggPgIn,
 ) -> bool {
-    // SAFETY: `ctx.ext` and `ctx.u` are valid.
     unsafe {
         if rc.derive == 0
             && rc.src == TWO_SAGG_SRC_DIM
@@ -344,13 +311,11 @@ fn bind_two_jexpr_in(
         true
     }
 }
-
 unsafe fn init_one_two_jexpr(
     ctx: &mut CTwoPreaggCtx,
     kp: &CSiftTwoKeyPlan,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let is_jx = kp.kind == TWO_KEY_JEXPR;
         for j in 0..(ctx.sp.njexpr.max(0) as usize) {
@@ -430,285 +395,293 @@ unsafe fn init_one_two_jexpr(
         slot_idx as c_int
     }
 }
-
-/// Initializes spine probing, element eval, jexprs, and filter clauses (`two_preagg_spine_init`).
-///
-/// # Safety
-/// `ctx`, `out`, and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
     ctx: *mut CTwoPreaggCtx,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ok = false;
-    let _ = {
-        let _f = || {
-            if ctx.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `ctx` checked non-null.
-            unsafe {
-                let cr = &mut *ctx;
-                cr.sp.key_jexpr = [-1; TWO_MAX_KEYS];
-                cr.sp.spine_jexpr = [-1; TWO_STAR_MAX_KEYS];
-                if cr.ext.is_null()
-                    || ((*cr.ext).elem_notnull_cols == 0 && (*cr.ext).mapped_elem_quals.is_null())
-                {
-                    cr.eev = (*cr.u).eev;
-                    cr.eev_cols = sift_f2pg_two_eev_cols(cr.eev);
-                } else {
-                    let ext = &*cr.ext;
-                    let nn = if ext.elem_notnull_cols != 0 {
-                        ext.elem_notnull_cols.trailing_zeros() as c_int
-                    } else {
-                        -1
-                    };
-                    let mut ew_ptrs = [ptr::null_mut::<c_void>(); 64];
-                    let ew_list = (*(*cr.inner_spec).ext).elem_where;
-                    let n_ew = sift_f2pg_two_list_copy(
-                        ew_list.cast(),
-                        false,
-                        ew_ptrs.as_mut_ptr().cast::<c_void>(),
-                        64,
-                    );
-                    let mut kept: *mut PgList = ptr::null_mut();
-                    for k in 0..(n_ew.min(64) as usize) {
-                        let q = ew_ptrs[k];
-                        if !sift_f2_unnest_nn_elem(q, nn) {
-                            kept = sift_f2pg_two_list_lappend(ptr::null_mut(), kept, q, false, err);
-                            return_on_error!(err, Ok(()));
-                        }
-                    }
-                    cr.eev = sift_f2pg_two_open_eev(
-                        kept,
-                        ext.mapped_elem_quals.cast(),
-                        &mut cr.eev_cols,
-                        err,
-                    );
-                    return_on_error!(err, Ok(()));
-                }
-                if cr.ext.is_null() {
-                    ok = true;
+    unsafe {
+        let mut ok = false;
+        let _ = {
+            let _f = || {
+                if ctx.is_null() {
                     return Ok(());
                 }
-                let ext = &*cr.ext;
-                cr.sp.hash = ext.spine_hash;
-                if !cr.sp.hash.is_null() {
-                    cr.sp.probe_slot = sift_f2pg_two_make_slot(ext.arm_desc, err).cast();
-                    cr.sp.spine_cx = sift_f2pg_two_make_ecxt(err).cast();
-                    cr.sp.batch_cx = sift_f2agg_mcxt_create(
-                        ptr::null_mut(),
-                        c"sift two preagg spine batch".as_ptr(),
-                        err,
-                    );
-                    return_on_error!(err, Ok(()));
-                    let nkeys = (*cr.outer_spec).nkeys as usize;
-                    for i in 0..nkeys {
-                        if ext.keys[i].kind == TWO_KEY_SPINE {
-                            cr.sp.spine_expr[i] = sift_f2pg_two_init_expr(
-                                ext.outer_inputs.cast(),
-                                ext.keys[i].idx,
-                                err,
-                            );
-                            return_on_error!(err, Ok(()));
-                        }
-                    }
-                }
-                let ur = &*cr.u;
-                let pipe = &*ur.pipe;
-                let mut m = ext.lookup_dims;
-                while m != 0 {
-                    let d = m.trailing_zeros() as usize;
-                    m &= m - 1;
-                    let dr = &*pipe.dim[d];
-                    cr.sp.lookup_leaf[d] = if dr.shape.nkeys > 0 {
-                        (*ur.cols.add(pipe.fslot[d][0] as usize)).leaf
-                    } else {
-                        -1
-                    };
-                    if dr.shape.nkeys > 0 && !dr.unique_keys {
-                        cr.sp.lookup_expand |= 1u32 << (d as u32);
-                    }
-                }
-                if !cr.sp.hash.is_null()
-                    && !sift_two_hash_spilled(cr.sp.hash.cast::<CTwoHash>())
-                    && !sift_two_hash_has_match(cr.sp.hash.cast::<CTwoHash>())
-                    && ext.n_spine_keys > 0
-                    && (ext.n_spine_keys as usize) <= TWO_STAR_MAX_KEYS
                 {
-                    let mut cache_ok = true;
-                    for s in 0..(ext.n_spine_keys as usize) {
-                        let kp = &ext.spine_keys[s];
-                        let att = kp.attno;
-                        if kp.kind == TWO_KEY_RDIM_PAY
-                            || (kp.kind == TWO_KEY_SHIFTED_MONTH && ext.month_iv_pay >= 0)
-                            || (kp.kind == TWO_KEY_DIM
-                                && ((cr.sp.lookup_expand >> (kp.dim as u32)) & 1) != 0)
-                        {
-                            cr.sp.spine_depends_expand = true;
-                        }
-                        if att < 1
-                            || matches!(kp.kind, TWO_KEY_JEXPR | TWO_KEY_DERIVE | TWO_KEY_CONST)
-                            || (kp.kind == TWO_KEY_RDIM_PAY
-                                && (cr.range_dim < 0 || pipe.dim[cr.range_dim as usize].is_null()))
-                        {
-                            cache_ok = false;
+                    let cr = &mut *ctx;
+                    cr.sp.key_jexpr = [-1; TWO_MAX_KEYS];
+                    cr.sp.spine_jexpr = [-1; TWO_STAR_MAX_KEYS];
+                    if cr.ext.is_null()
+                        || ((*cr.ext).elem_notnull_cols == 0
+                            && (*cr.ext).mapped_elem_quals.is_null())
+                    {
+                        cr.eev = (*cr.u).eev;
+                        cr.eev_cols = sift_f2pg_two_eev_cols(cr.eev);
+                    } else {
+                        let ext = &*cr.ext;
+                        let nn = if ext.elem_notnull_cols != 0 {
+                            ext.elem_notnull_cols.trailing_zeros() as c_int
                         } else {
-                            let typid = sift_f2pg_two_tupdesc_atttypid(
-                                ext.arm_desc.cast(),
-                                c_int::from(att),
-                            );
-                            let vt = match kp.kind {
-                                TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => {
-                                    sift_agg_vec_type_of(typid)
-                                }
-                                TWO_KEY_ELEM => ur.st[0].etype[kp.idx as usize],
-                                TWO_KEY_RDIM_PAY => sift_agg_preagg_star_vec_type(
-                                    pipe.dim[cr.range_dim as usize],
-                                    kp.idx,
-                                ),
-                                _ => sift_agg_vec_type_of(typid),
-                            };
-                            cr.sp.spine_key_type[s] = vt as u8;
-                            if !matches!(
-                                vt,
-                                TWO_SVEC_I32 | TWO_SVEC_I64 | TWO_SVEC_BOOL | TWO_SVEC_STRVIEW
-                            ) {
-                                cache_ok = false;
+                            -1
+                        };
+                        let mut ew_ptrs = [ptr::null_mut::<c_void>(); 64];
+                        let ew_list = (*(*cr.inner_spec).ext).elem_where;
+                        let n_ew = sift_f2pg_two_list_copy(
+                            ew_list.cast(),
+                            false,
+                            ew_ptrs.as_mut_ptr().cast::<c_void>(),
+                            64,
+                        );
+                        let mut kept: *mut PgList = ptr::null_mut();
+                        for k in 0..(n_ew.min(64) as usize) {
+                            let q = ew_ptrs[k];
+                            if !sift_f2_unnest_nn_elem(q, nn) {
+                                kept = sift_f2pg_two_list_lappend(
+                                    ptr::null_mut(),
+                                    kept,
+                                    q,
+                                    false,
+                                    err,
+                                );
+                                return_on_error!(err, Ok(()));
                             }
                         }
-                    }
-                    if cache_ok {
-                        cr.sp.spine_cache_ok = true;
-                        cr.sp.probe_cache_cx = sift_f2agg_mcxt_create(
-                            ptr::null_mut(),
-                            c"sift two preagg spine cache".as_ptr(),
+                        cr.eev = sift_f2pg_two_open_eev(
+                            kept,
+                            ext.mapped_elem_quals.cast(),
+                            &mut cr.eev_cols,
                             err,
                         );
                         return_on_error!(err, Ok(()));
-                        cr.sp.probe_cache = sift_f2pg_two_mcxt_alloc(
-                            cr.sp.probe_cache_cx,
-                            TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(),
-                            16,
-                            true,
+                    }
+                    if cr.ext.is_null() {
+                        ok = true;
+                        return Ok(());
+                    }
+                    let ext = &*cr.ext;
+                    cr.sp.hash = ext.spine_hash;
+                    if !cr.sp.hash.is_null() {
+                        cr.sp.probe_slot = sift_f2pg_two_make_slot(ext.arm_desc, err).cast();
+                        cr.sp.spine_cx = sift_f2pg_two_make_ecxt(err).cast();
+                        cr.sp.batch_cx = sift_f2agg_mcxt_create(
+                            ptr::null_mut(),
+                            c"sift two preagg spine batch".as_ptr(),
                             err,
-                        )
-                        .cast::<CTwoSpineProbeEntry>();
+                        );
                         return_on_error!(err, Ok(()));
+                        let nkeys = (*cr.outer_spec).nkeys as usize;
+                        for i in 0..nkeys {
+                            if ext.keys[i].kind == TWO_KEY_SPINE {
+                                cr.sp.spine_expr[i] = sift_f2pg_two_init_expr(
+                                    ext.outer_inputs.cast(),
+                                    ext.keys[i].idx,
+                                    err,
+                                );
+                                return_on_error!(err, Ok(()));
+                            }
+                        }
                     }
-                }
-                if ext.mapping_entity_dim >= 0 {
-                    let ed = ext.mapping_entity_dim as usize;
-                    cr.sp.entity_star = pipe.dim[ed];
-                    cr.sp.entity_raw_leaf = if (*pipe.dim[ed]).shape.nkeys > 0 {
-                        (*ur.cols.add(pipe.fslot[ed][0] as usize)).leaf
-                    } else {
-                        -1
+                    let ur = &*cr.u;
+                    let (pipe, mut m) = (&*ur.pipe, ext.lookup_dims);
+                    while m != 0 {
+                        let d = m.trailing_zeros() as usize;
+                        m &= m - 1;
+                        let dr = &*pipe.dim[d];
+                        cr.sp.lookup_leaf[d] = if dr.shape.nkeys > 0 {
+                            (*ur.cols.add(pipe.fslot[d][0] as usize)).leaf
+                        } else {
+                            -1
+                        };
+                        if dr.shape.nkeys > 0 && !dr.unique_keys {
+                            cr.sp.lookup_expand |= 1u32 << (d as u32);
+                        }
+                    }
+                    if !cr.sp.hash.is_null()
+                        && !sift_two_hash_spilled(cr.sp.hash.cast::<CTwoHash>())
+                        && !sift_two_hash_has_match(cr.sp.hash.cast::<CTwoHash>())
+                        && ext.n_spine_keys > 0
+                        && (ext.n_spine_keys as usize) <= TWO_STAR_MAX_KEYS
+                    {
+                        let mut cache_ok = true;
+                        for s in 0..(ext.n_spine_keys as usize) {
+                            let kp = &ext.spine_keys[s];
+                            let att = kp.attno;
+                            if kp.kind == TWO_KEY_RDIM_PAY
+                                || (kp.kind == TWO_KEY_SHIFTED_MONTH && ext.month_iv_pay >= 0)
+                                || (kp.kind == TWO_KEY_DIM
+                                    && ((cr.sp.lookup_expand >> (kp.dim as u32)) & 1) != 0)
+                            {
+                                cr.sp.spine_depends_expand = true;
+                            }
+                            if att < 1
+                                || matches!(kp.kind, TWO_KEY_JEXPR | TWO_KEY_DERIVE | TWO_KEY_CONST)
+                                || (kp.kind == TWO_KEY_RDIM_PAY
+                                    && (cr.range_dim < 0
+                                        || pipe.dim[cr.range_dim as usize].is_null()))
+                            {
+                                cache_ok = false;
+                            } else {
+                                let typid = sift_f2pg_two_tupdesc_atttypid(
+                                    ext.arm_desc.cast(),
+                                    c_int::from(att),
+                                );
+                                let vt = match kp.kind {
+                                    TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => {
+                                        sift_agg_vec_type_of(typid)
+                                    }
+                                    TWO_KEY_ELEM => ur.st[0].etype[kp.idx as usize],
+                                    TWO_KEY_RDIM_PAY => sift_agg_preagg_star_vec_type(
+                                        pipe.dim[cr.range_dim as usize],
+                                        kp.idx,
+                                    ),
+                                    _ => sift_agg_vec_type_of(typid),
+                                };
+                                cr.sp.spine_key_type[s] = vt as u8;
+                                if !matches!(
+                                    vt,
+                                    TWO_SVEC_I32 | TWO_SVEC_I64 | TWO_SVEC_BOOL | TWO_SVEC_STRVIEW
+                                ) {
+                                    cache_ok = false;
+                                }
+                            }
+                        }
+                        if cache_ok {
+                            cr.sp.spine_cache_ok = true;
+                            cr.sp.probe_cache_cx = sift_f2agg_mcxt_create(
+                                ptr::null_mut(),
+                                c"sift two preagg spine cache".as_ptr(),
+                                err,
+                            );
+                            return_on_error!(err, Ok(()));
+                            cr.sp.probe_cache = sift_f2pg_two_mcxt_alloc(
+                                cr.sp.probe_cache_cx,
+                                TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(),
+                                16,
+                                true,
+                                err,
+                            )
+                            .cast::<CTwoSpineProbeEntry>();
+                            return_on_error!(err, Ok(()));
+                        }
+                    }
+                    if ext.mapping_entity_dim >= 0 {
+                        let ed = ext.mapping_entity_dim as usize;
+                        cr.sp.entity_star = pipe.dim[ed];
+                        cr.sp.entity_raw_leaf = if (*pipe.dim[ed]).shape.nkeys > 0 {
+                            (*ur.cols.add(pipe.fslot[ed][0] as usize)).leaf
+                        } else {
+                            -1
+                        };
+                    }
+                    let init_key_attr_or_jexpr = |cr: &mut CTwoPreaggCtx,
+                                                  kp: CSiftTwoKeyPlan,
+                                                  raw_leaf: &mut c_int,
+                                                  jexpr: &mut c_int|
+                     -> bool {
+                        if kp.kind == TWO_KEY_ATTR {
+                            *raw_leaf =
+                                (*ur.cols.add((*pipe.key_slot.add(kp.idx as usize)) as usize)).leaf;
+                        } else if kp.kind == TWO_KEY_JEXPR || kp.kind == TWO_KEY_DERIVE {
+                            let ji = init_one_two_jexpr(cr, &kp, err);
+                            if ji < 0 || err_failed(err) {
+                                return false;
+                            }
+                            *jexpr = ji;
+                        }
+                        true
                     };
-                }
-                let init_key_attr_or_jexpr = |cr: &mut CTwoPreaggCtx,
-                                              kp: CSiftTwoKeyPlan,
-                                              raw_leaf: &mut c_int,
-                                              jexpr: &mut c_int|
-                 -> bool {
-                    if kp.kind == TWO_KEY_ATTR {
-                        *raw_leaf =
-                            (*ur.cols.add((*pipe.key_slot.add(kp.idx as usize)) as usize)).leaf;
-                    } else if kp.kind == TWO_KEY_JEXPR || kp.kind == TWO_KEY_DERIVE {
-                        let ji = init_one_two_jexpr(cr, &kp, err);
-                        if ji < 0 || err_failed(err) {
-                            return false;
-                        }
-                        *jexpr = ji;
-                    }
-                    true
-                };
-                let nkeys = (*cr.outer_spec).nkeys as usize;
-                for i in 0..nkeys {
-                    let mut rl = cr.sp.attr_raw_leaf[i];
-                    let mut je = cr.sp.key_jexpr[i];
-                    if !init_key_attr_or_jexpr(cr, ext.keys[i], &mut rl, &mut je) {
-                        return Ok(());
-                    }
-                    cr.sp.attr_raw_leaf[i] = rl;
-                    cr.sp.key_jexpr[i] = je;
-                }
-                for s in 0..(ext.n_spine_keys.max(0) as usize) {
-                    let mut rl = cr.sp.spine_attr_raw_leaf[s];
-                    let mut je = cr.sp.spine_jexpr[s];
-                    if !init_key_attr_or_jexpr(cr, ext.spine_keys[s], &mut rl, &mut je) {
-                        return Ok(());
-                    }
-                    cr.sp.spine_attr_raw_leaf[s] = rl;
-                    cr.sp.spine_jexpr[s] = je;
-                }
-                if (cr.sp.njexpr > 0 || ext.nconsts > 0) && cr.sp.batch_cx.is_null() {
-                    cr.sp.batch_cx = sift_f2agg_mcxt_create(
-                        ptr::null_mut(),
-                        c"sift two preagg spine batch".as_ptr(),
-                        err,
-                    );
-                    return_on_error!(err, Ok(()));
-                }
-                if ext.filter_ecol >= 0 {
-                    let naggs = (*cr.outer_spec).naggs as usize;
-                    for j in 0..naggs {
-                        if ext.agg_fclause[j] <= 0 {
-                            continue;
-                        }
-                        if !sift_f2pg_two_bind_filter_clause(cr, j as c_int, err) || err_failed(err)
-                        {
+                    let nkeys = (*cr.outer_spec).nkeys as usize;
+                    for i in 0..nkeys {
+                        let mut rl = cr.sp.attr_raw_leaf[i];
+                        let mut je = cr.sp.key_jexpr[i];
+                        if !init_key_attr_or_jexpr(cr, ext.keys[i], &mut rl, &mut je) {
                             return Ok(());
                         }
+                        cr.sp.attr_raw_leaf[i] = rl;
+                        cr.sp.key_jexpr[i] = je;
                     }
+                    for s in 0..(ext.n_spine_keys.max(0) as usize) {
+                        let mut rl = cr.sp.spine_attr_raw_leaf[s];
+                        let mut je = cr.sp.spine_jexpr[s];
+                        if !init_key_attr_or_jexpr(cr, ext.spine_keys[s], &mut rl, &mut je) {
+                            return Ok(());
+                        }
+                        cr.sp.spine_attr_raw_leaf[s] = rl;
+                        cr.sp.spine_jexpr[s] = je;
+                    }
+                    if (cr.sp.njexpr > 0 || ext.nconsts > 0) && cr.sp.batch_cx.is_null() {
+                        cr.sp.batch_cx = sift_f2agg_mcxt_create(
+                            ptr::null_mut(),
+                            c"sift two preagg spine batch".as_ptr(),
+                            err,
+                        );
+                        return_on_error!(err, Ok(()));
+                    }
+                    if ext.filter_ecol >= 0 {
+                        let naggs = (*cr.outer_spec).naggs as usize;
+                        for j in 0..naggs {
+                            if ext.agg_fclause[j] <= 0 {
+                                continue;
+                            }
+                            if !sift_f2pg_two_bind_filter_clause(cr, j as c_int, err)
+                                || err_failed(err)
+                            {
+                                return Ok(());
+                            }
+                        }
+                    }
+                    ok = true;
                 }
-                ok = true;
-            }
-            Ok(())
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    // SAFETY: `out` and `err` checked by caller.
-    unsafe { finish_out(out, err, ok) }
+        finish_out(out, err, ok)
+    }
 }
-
-/// Closes spine slots, expr contexts, and probe caches (`two_preagg_spine_close`).
-///
-/// # Safety
-/// `ctx` and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_spine_close(
     ctx: *mut CTwoPreaggCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = {
-        let _f = || {
-            if ctx.is_null() {
-                return Ok(());
-            }
-            // SAFETY: `ctx` checked non-null.
-            unsafe {
-                let cr = &mut *ctx;
-                for j in 0..(cr.sp.njexpr.max(0) as usize) {
-                    let je = &cr.sp.jexpr[j];
-                    if je.pg_owned && !je.pg.is_null() {
-                        sift_f2pg_two_drop_slot_cx(ptr::null_mut(), ptr::null_mut(), je.pg, err);
+    unsafe {
+        let _ = {
+            let _f = || {
+                if ctx.is_null() {
+                    return Ok(());
+                }
+                {
+                    let cr = &mut *ctx;
+                    for j in 0..(cr.sp.njexpr.max(0) as usize) {
+                        let je = &cr.sp.jexpr[j];
+                        if je.pg_owned && !je.pg.is_null() {
+                            sift_f2pg_two_drop_slot_cx(
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                                je.pg,
+                                err,
+                            );
+                        }
+                    }
+                    sift_f2pg_two_drop_slot_cx(
+                        cr.sp.probe_slot,
+                        cr.sp.spine_cx,
+                        ptr::null_mut(),
+                        err,
+                    );
+                    if !cr.sp.batch_cx.is_null() {
+                        let _ = sift_host_pg_mcxt_delete(cr.sp.batch_cx, err);
+                    }
+                    if !cr.sp.probe_cache_cx.is_null() {
+                        let _ = sift_host_pg_mcxt_delete(cr.sp.probe_cache_cx, err);
                     }
                 }
-                sift_f2pg_two_drop_slot_cx(cr.sp.probe_slot, cr.sp.spine_cx, ptr::null_mut(), err);
-                if !cr.sp.batch_cx.is_null() {
-                    let _ = sift_host_pg_mcxt_delete(cr.sp.batch_cx, err);
-                }
-                if !cr.sp.probe_cache_cx.is_null() {
-                    let _ = sift_host_pg_mcxt_delete(cr.sp.probe_cache_cx, err);
-                }
-            }
-            Ok(())
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    err_status(err)
+        err_status(err)
+    }
 }
-
 pub(crate) use super::spine_emit::*;

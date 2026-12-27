@@ -1,5 +1,4 @@
-//! Rust cutover of `src/core/sortruns.c`.
-
+use super::{BLCKSZ, sift_r3_host_check_interrupts};
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_pfree;
 pub(crate) use crate::crt::host::io_meta::{
     sift_r3_host_srun_alloc_in, sift_r3_host_srun_buffile_close_quiet,
@@ -9,18 +8,10 @@ pub(crate) use crate::crt::host::io_meta::{
     sift_r3_host_srun_resowner_leave, sift_r3_host_srun_resowner_release,
     sift_r3_host_srun_test_phase,
 };
+use crate::f1::scan::check_status;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use super::{BLCKSZ, sift_r3_host_check_interrupts};
-use crate::f1::scan::check_status;
-
-pub use sift_pg_base::abi::engine::CSortRun;
-
-pub use sift_pg_base::abi::engine::CSortRunSet;
-
-pub use sift_pg_base::abi::engine::CSortRunCur;
-
+pub use sift_pg_base::abi::engine::{CSortRun, CSortRunCur, CSortRunSet};
 struct RunWriter {
     set: *mut CSortRunSet,
     file: *mut c_void,
@@ -29,19 +20,14 @@ struct RunWriter {
     capfence: u32,
     run: CSortRun,
 }
-
 #[inline]
 unsafe fn rec_key(rec: *const u8) -> u64 {
-    // SAFETY: every sort-run record starts with an 8-byte key.
     unsafe { core::ptr::read_unaligned(rec.cast::<u64>()) }
 }
-
 fn run_close(r: &mut CSortRun) {
-    let f = r.file;
-    let fence = r.fence;
+    let (f, fence) = (r.file, r.fence);
     r.file = core::ptr::null_mut();
     r.fence = core::ptr::null_mut();
-    // SAFETY: closes temp file quietly and frees fence array.
     unsafe {
         sift_r3_host_srun_buffile_close_quiet(f);
         if !fence.is_null() {
@@ -49,10 +35,8 @@ fn run_close(r: &mut CSortRun) {
         }
     }
 }
-
 impl RunWriter {
     fn begin(set: *mut CSortRunSet, err: *mut SiftErrBuf) -> Result<Self, SiftStatus> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let cxt = (*set).cxt;
             let mut file = core::ptr::null_mut();
@@ -74,7 +58,6 @@ impl RunWriter {
             if st != SiftStatus::Ok {
                 sift_r3_host_srun_buffile_close_quiet(file);
                 sift_r3_host_pfree(blk_raw);
-
                 return Err(st);
             }
             Ok(Self {
@@ -92,10 +75,8 @@ impl RunWriter {
             })
         }
     }
-
     fn flush(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         let used = self.used as usize;
-        // SAFETY: zero-pads tail of `BLCKSZ` buffer and writes full block to BufFile.
         unsafe {
             core::ptr::write_bytes(self.blk.add(used), 0, BLCKSZ - used);
             st_try!(sift_r3_host_srun_buffile_write(
@@ -105,9 +86,7 @@ impl RunWriter {
         self.used = 0;
         SiftStatus::Ok
     }
-
     fn put(&mut self, rec: *const u8, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let (cxt, recsz) = ((*self.set).cxt, (*self.set).recsz);
             if self.used == 0 {
@@ -124,14 +103,10 @@ impl RunWriter {
                     self.capfence = next_cap;
                     self.run.fence = grown.cast::<u64>();
                 }
-
                 *self.run.fence.add(self.run.nblocks as usize) = rec_key(rec);
-
                 self.run.nblocks += 1;
             }
-
             core::ptr::copy_nonoverlapping(rec, self.blk.add(self.used as usize), recsz as usize);
-
             self.used += recsz;
             self.run.n += 1;
             if self.used as usize == BLCKSZ {
@@ -140,7 +115,6 @@ impl RunWriter {
             SiftStatus::Ok
         }
     }
-
     fn finish(mut self, err: *mut SiftErrBuf) -> Result<CSortRun, SiftStatus> {
         if self.used > 0 {
             let st = self.flush(err);
@@ -149,14 +123,11 @@ impl RunWriter {
                 return Err(st);
             }
         }
-        // Flush dirty BufFile tail now so a later close during abort cannot raise temp_file_limit.
-        // SAFETY: seeks to block 0 inside `SIFT_HOST_TRY`.
         let st = unsafe { sift_r3_host_srun_buffile_seek_block(self.file, 0, err) };
         if st != SiftStatus::Ok {
             self.abort();
             return Err(st);
         }
-        // SAFETY: frees scratch block buffer.
         unsafe { sift_r3_host_pfree(self.blk.cast::<c_void>()) };
         self.blk = core::ptr::null_mut();
         let mut r = self.run;
@@ -165,26 +136,18 @@ impl RunWriter {
         self.run.fence = core::ptr::null_mut();
         Ok(r)
     }
-
     fn abort(mut self) {
         self.run.file = self.file;
         self.file = core::ptr::null_mut();
         run_close(&mut self.run);
         if !self.blk.is_null() {
-            // SAFETY: frees scratch block buffer.
             unsafe { sift_r3_host_pfree(self.blk.cast::<c_void>()) };
             self.blk = core::ptr::null_mut();
         }
     }
 }
-
-/// Replaces `sift_srun_init` from `src/core/sortruns.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_srun_init(s: *mut CSortRunSet, cxt: *mut sift_abi::HostMemCtx, recsz: u32) {
     debug_assert!(BLCKSZ.is_multiple_of(recsz as usize) && recsz >= 8);
-    // SAFETY: `s` is valid writable `SiftSortRunSet`.
     unsafe {
         *s = CSortRunSet {
             cxt: cxt.cast(),
@@ -196,11 +159,6 @@ pub unsafe fn sift_srun_init(s: *mut CSortRunSet, cxt: *mut sift_abi::HostMemCtx
         };
     }
 }
-
-/// Fallible Rust core of `sift_srun_cur_init`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_srun_cur_init(
     c: *mut CSortRunCur,
     run: *const CSortRun,
@@ -208,11 +166,9 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_init(
     cxt: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut blk = core::ptr::null_mut();
-    // SAFETY: allocates `BLCKSZ` cursor buffer in `cxt`.
-    st_try!(unsafe { sift_r3_host_srun_alloc_in(cxt, BLCKSZ, &mut blk, err) });
-    // SAFETY: `c` is valid writable `SiftSortRunCur`.
     unsafe {
+        let mut blk = core::ptr::null_mut();
+        st_try!(sift_r3_host_srun_alloc_in(cxt, BLCKSZ, &mut blk, err));
         *c = CSortRunCur {
             run,
             recsz,
@@ -220,20 +176,14 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_init(
             blkno: -1,
             blk: blk.cast::<u8>(),
         };
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
-/// Fallible Rust core of `sift_srun_cur_peek`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_srun_cur_peek(
     c: *mut CSortRunCur,
     out_rec: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cur = &mut *c;
         let run = &*cur.run;
@@ -255,18 +205,12 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_peek(
         SiftStatus::Ok
     }
 }
-
-/// Fallible Rust core of `sift_srun_cur_chunk`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_srun_cur_chunk(
     c: *mut CSortRunCur,
     out_n: *mut u32,
     out_rec: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rec = core::ptr::null();
         st_try!(sift_rs_r3_srun_cur_peek(c, &mut rec, err));
@@ -275,24 +219,18 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_chunk(
             return SiftStatus::Ok;
         }
         let cur = &mut *c;
-        let run = &*cur.run;
-        let per = (BLCKSZ as u64) / u64::from(cur.recsz);
+        let (run, per) = (&*cur.run, (BLCKSZ as u64) / u64::from(cur.recsz));
         let n = (per - cur.pos % per).min(run.n - cur.pos) as u32;
         cur.pos += u64::from(n);
-
         *out_n = n;
         *out_rec = rec;
-
         SiftStatus::Ok
     }
 }
-
 fn run_start_block(r: &CSortRun, lo: u64) -> u32 {
-    let mut l = 0u32;
-    let mut h = r.nblocks;
+    let (mut l, mut h) = (0u32, r.nblocks);
     while l < h {
         let mid = l + (h - l) / 2;
-        // SAFETY: `mid < r.nblocks`.
         if unsafe { *r.fence.add(mid as usize) } < lo {
             l = mid + 1;
         } else {
@@ -301,13 +239,7 @@ fn run_start_block(r: &CSortRun, lo: u64) -> u32 {
     }
     l.saturating_sub(1)
 }
-
-/// Replaces `sift_srun_cur_seek` from `src/core/sortruns.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_srun_cur_seek(c: *mut CSortRunCur, run: *const CSortRun, lo: u64) {
-    // SAFETY: `c` and `run` are valid.
     unsafe {
         let cur = &mut *c;
         let r = &*run;
@@ -316,9 +248,7 @@ pub unsafe fn sift_srun_cur_seek(c: *mut CSortRunCur, run: *const CSortRun, lo: 
         cur.blkno = -1;
     }
 }
-
 fn merge_last(s: *mut CSortRunSet, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (cxt, recsz, a_ptr, b_ptr) = {
             let n = (*s).nruns as usize;
@@ -343,16 +273,13 @@ fn merge_last(s: *mut CSortRunSet, err: *mut SiftErrBuf) -> SiftStatus {
             sift_r3_host_pfree(ca.blk.cast::<c_void>());
             return st;
         }
-
         let mut old_owner = core::ptr::null_mut();
         let st = sift_r3_host_srun_resowner_enter(&raw mut (*s).resowner, &mut old_owner, err);
         if st != SiftStatus::Ok {
             sift_r3_host_pfree(ca.blk.cast::<c_void>());
             sift_r3_host_pfree(cb.blk.cast::<c_void>());
-
             return st;
         }
-
         let merged = (|| -> Result<CSortRun, SiftStatus> {
             let mut w = RunWriter::begin(s, err)?;
             let st_p = sift_r3_host_srun_test_phase(true, err);
@@ -360,8 +287,7 @@ fn merge_last(s: *mut CSortRunSet, err: *mut SiftErrBuf) -> SiftStatus {
                 w.abort();
                 return Err(st_p);
             }
-            let mut ra = core::ptr::null();
-            let mut rb = core::ptr::null();
+            let (mut ra, mut rb) = (core::ptr::null(), core::ptr::null());
             let st_a = sift_rs_r3_srun_cur_peek(&mut ca, &mut ra, err);
             if st_a != SiftStatus::Ok {
                 w.abort();
@@ -399,41 +325,31 @@ fn merge_last(s: *mut CSortRunSet, err: *mut SiftErrBuf) -> SiftStatus {
             }
             w.finish(err)
         })();
-
         sift_r3_host_srun_resowner_leave(old_owner);
         sift_r3_host_pfree(ca.blk.cast::<c_void>());
         sift_r3_host_pfree(cb.blk.cast::<c_void>());
-
         match merged {
             Ok(out) => {
                 run_close(&mut *a_ptr);
                 run_close(&mut *b_ptr);
                 *a_ptr = out;
                 (*s).nruns -= 1;
-
                 SiftStatus::Ok
             }
             Err(st) => st,
         }
     }
 }
-
-/// Fallible Rust core of `sift_srun_add`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_srun_add(
     s: *mut CSortRunSet,
     recs: *const c_void,
     n: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 {
             return SiftStatus::Ok;
         }
-
         if (*s).nruns == (*s).capruns {
             let next_cap = ((*s).capruns * 2).max(8);
             let mut grown = core::ptr::null_mut();
@@ -447,14 +363,12 @@ pub unsafe extern "C" fn sift_rs_r3_srun_add(
             (*s).capruns = next_cap;
             (*s).runs = grown.cast::<CSortRun>();
         }
-
         let mut old_owner = core::ptr::null_mut();
         crate::try_status!(sift_r3_host_srun_resowner_enter(
             &raw mut (*s).resowner,
             &mut old_owner,
             err
         ));
-
         let recsz = (*s).recsz as usize;
         let res = (|| -> Result<CSortRun, SiftStatus> {
             let mut w = RunWriter::begin(s, err)?;
@@ -473,13 +387,11 @@ pub unsafe extern "C" fn sift_rs_r3_srun_add(
             }
             w.finish(err)
         })();
-
         sift_r3_host_srun_resowner_leave(old_owner);
         let out = match res {
             Ok(r) => r,
             Err(st) => return st,
         };
-
         let idx = (*s).nruns as usize;
         *(*s).runs.add(idx) = out;
         (*s).nruns += 1;
@@ -495,21 +407,13 @@ pub unsafe extern "C" fn sift_rs_r3_srun_add(
             }
             st_try!(merge_last(s, err));
         }
-
         SiftStatus::Ok
     }
 }
-
-/// Replaces `sift_srun_reset` from `src/core/sortruns.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_srun_reset(s: *mut CSortRunSet) {
-    // SAFETY: `s` is valid.
     unsafe {
-        let n = (*s).nruns as usize;
-        let owner = (*s).resowner;
+        let (n, owner) = ((*s).nruns as usize, (*s).resowner);
         (*s).nruns = 0;
         (*s).resowner = core::ptr::null_mut();
         for i in 0..n {
@@ -520,11 +424,6 @@ pub unsafe extern "C" fn sift_srun_reset(s: *mut CSortRunSet) {
         }
     }
 }
-
-/// Fallible Rust core of `sift_srun_range`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_srun_range(
     s: *const CSortRunSet,
     lo: u64,
@@ -534,7 +433,6 @@ pub unsafe extern "C" fn sift_rs_r3_srun_range(
     cap: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (nruns, recsz, cxt, runs) = ((*s).nruns as usize, (*s).recsz, (*s).cxt, (*s).runs);
         for i in 0..nruns {

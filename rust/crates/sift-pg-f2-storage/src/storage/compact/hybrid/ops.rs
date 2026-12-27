@@ -1,17 +1,5 @@
-//! FFI bridge for `sift-f2-compact::hybrid_ops` backing
-//! `src/col/f2/compact/{hybrid,hybrid_write,hybrid_encode,hybrid_dict,hybrid_lookup,hybrid_point}.c`.
-
-use core::ffi::{c_char, c_int};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_compact::hybrid_ops::{
-    EmitGranSummary, HybLineageItem, SIFT_KEY_BYTES_MAX, choose_subrange_splits,
-    classify_granule_xids, compute_emit_dir_layout, compute_time_strides, compute_zone_f8,
-    compute_zone_int, hybrid_parts_disjoint, hybrid_pass_should_freeze,
-    match_interleave_rew_lineage, pack_str_dict_flat, plan_hyb_fill_chunks,
-};
-
+/// C-ABI mirror of `SiftChunkRef` (16 bytes).
+pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 use crate::f2::storage::abi::base::{
     CColIn, CDictEnc, CGranuleDesc, CRowVer, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc,
 };
@@ -19,15 +7,17 @@ use crate::f2::storage::abi::structs::{CSiftHybClassItem, CSiftHybridOutGran, CS
 use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::guard::{opt_slice, opt_slice_mut};
-
-pub use sift_pg_table::types::CSiftZone;
-
+use core::ffi::{c_char, c_int};
+use core::ptr;
 pub use sift_abi::ffi::CSiftTimeStride;
-
-/// C-ABI mirror of `SiftChunkRef` (16 bytes).
-pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
-
-/// C-ABI output step for `sift_rs_hyb_fill_plan`.
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_compact::hybrid_ops::{
+    EmitGranSummary, HybLineageItem, SIFT_KEY_BYTES_MAX, choose_subrange_splits,
+    classify_granule_xids, compute_emit_dir_layout, compute_time_strides, compute_zone_f8,
+    compute_zone_int, hybrid_parts_disjoint, hybrid_pass_should_freeze,
+    match_interleave_rew_lineage, pack_str_dict_flat, plan_hyb_fill_chunks,
+};
+pub use sift_pg_table::types::CSiftZone;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CHybFillStep {
@@ -38,7 +28,6 @@ pub struct CHybFillStep {
     pub copy_len: usize,
     pub zero_len: usize,
 }
-
 /// C-ABI mirror of `SiftDerivedListHdr` (prefix + full 64 bytes? Wait — check via opaque bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -50,14 +39,8 @@ pub struct CHybXidOut {
     pub hi_xid: u32,
     pub single_cmin: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftTimeStride>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftChunkRef>() == 16);
-
-/// Multi-way key-disjoint subrange split planner (`choose_subrange_splits`).
-///
-/// # Safety
-/// `grans` holds `ng` entries; `cuts_out` holds `max_cuts` entries; `ncuts_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_choose_splits(
     nkey_cols: u8,
@@ -69,7 +52,6 @@ pub(crate) unsafe fn sift_rs_hyb_choose_splits(
     max_cuts: c_int,
     ncuts_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ncuts_out.is_null() {
             return Err(invalid_err("null ncuts_out"));
@@ -94,40 +76,31 @@ pub(crate) unsafe fn sift_rs_hyb_choose_splits(
         Ok(())
     }
 }
-
-/// Checks if `at[0..ngens)` are keyed and strictly key-disjoint (`sift_compact_hybrid_parts_disjoint`).
-///
-/// Direct C-ABI export of `sift_compact_hybrid_parts_disjoint` (`hybrid_write.c`).
-///
-/// # Safety
-/// `at` holds `ngens` pointers to `SiftPartDesc`.
 pub unsafe fn sift_compact_hybrid_parts_disjoint(
     at: *const *const CSiftPartDesc,
     ngens: c_int,
 ) -> bool {
-    let n = ngens.max(0) as usize;
-    if n <= 1 || at.is_null() {
-        return true;
-    }
-    // SAFETY: `at` holds `n` non-null pointers.
-    let ptrs = unsafe { opt_slice(at, n) };
-    let mut flags = Vec::with_capacity(n);
-    let mut los = Vec::with_capacity(n);
-    let mut his = Vec::with_capacity(n);
-    for &p in ptrs {
-        if p.is_null() {
-            return false;
+    unsafe {
+        let n = ngens.max(0) as usize;
+        if n <= 1 || at.is_null() {
+            return true;
         }
-        // SAFETY: `p` is non-null.
-        let d = unsafe { &*p };
-        flags.push(d.flags);
-        los.push(d.key_lo);
-        his.push(d.key_hi);
+        let ptrs = opt_slice(at, n);
+        let mut flags = Vec::with_capacity(n);
+        let mut los = Vec::with_capacity(n);
+        let mut his = Vec::with_capacity(n);
+        for &p in ptrs {
+            if p.is_null() {
+                return false;
+            }
+            let d = &*p;
+            flags.push(d.flags);
+            los.push(d.key_lo);
+            his.push(d.key_hi);
+        }
+        hybrid_parts_disjoint(&flags, &los, &his)
     }
-    hybrid_parts_disjoint(&flags, &los, &his)
 }
-
-/// Live `sift_hybrid_pass_freeze_gd` decision backed by `hybrid_pass_should_freeze`.
 pub(crate) extern "C" fn sift_rs_hyb_should_freeze(
     gd_flags: u32,
     has_hc: bool,
@@ -135,11 +108,6 @@ pub(crate) extern "C" fn sift_rs_hyb_should_freeze(
 ) -> bool {
     hybrid_pass_should_freeze(gd_flags, has_hc, xid_status)
 }
-
-/// Plans streaming copy/zero chunks for `hyb_fill_cb`.
-///
-/// # Safety
-/// `dir` holds `ng` entries; `cur_at_inout`, `reset_out`, `steps_out`, `nsteps_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_fill_plan(
     dir: *const CGranuleDesc,
@@ -151,42 +119,37 @@ pub(crate) unsafe fn sift_rs_hyb_fill_plan(
     steps_out: *mut *mut CHybFillStep,
     nsteps_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    if cur_at_inout.is_null() || reset_out.is_null() || steps_out.is_null() || nsteps_out.is_null()
-    {
-        return Err(invalid_err("null hyb_fill_plan arg"));
-    }
-    // SAFETY: `dir` holds `ng` entries.
-    let ds = unsafe { opt_slice(dir, ng as usize) };
-    let offs: Vec<u64> = ds.iter().map(|d| d.data_off).collect();
-    let lens: Vec<u32> = ds.iter().map(|d| d.data_len).collect();
-    // SAFETY: `cur_at_inout` is non-null.
-    let mut at = unsafe { *cur_at_inout };
-    let (reset, steps) = plan_hyb_fill_chunks(&offs, &lens, &mut at, off, n);
-    let c_steps: Vec<CHybFillStep> = steps
-        .into_iter()
-        .map(|s| CHybFillStep {
-            gran_idx: s.gran_idx,
-            _pad: 0,
-            out_off: s.out_off,
-            in_rec_off: s.in_rec_off,
-            copy_len: s.copy_len,
-            zero_len: s.zero_len,
-        })
-        .collect();
-    // SAFETY: writes outputs in caller's PG MemoryContext.
     unsafe {
+        if cur_at_inout.is_null()
+            || reset_out.is_null()
+            || steps_out.is_null()
+            || nsteps_out.is_null()
+        {
+            return Err(invalid_err("null hyb_fill_plan arg"));
+        }
+        let ds = opt_slice(dir, ng as usize);
+        let offs: Vec<u64> = ds.iter().map(|d| d.data_off).collect();
+        let lens: Vec<u32> = ds.iter().map(|d| d.data_len).collect();
+        let mut at = *cur_at_inout;
+        let (reset, steps) = plan_hyb_fill_chunks(&offs, &lens, &mut at, off, n);
+        let c_steps: Vec<CHybFillStep> = steps
+            .into_iter()
+            .map(|s| CHybFillStep {
+                gran_idx: s.gran_idx,
+                _pad: 0,
+                out_off: s.out_off,
+                in_rec_off: s.in_rec_off,
+                copy_len: s.copy_len,
+                zero_len: s.zero_len,
+            })
+            .collect();
         *cur_at_inout = at;
         *reset_out = reset;
         *steps_out = pg_dup_slice(&c_steps)?;
         *nsteps_out = c_steps.len() as u32;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Applies 1:1 rewritten-granule lineage matches onto `out[0..ng)` (`interleave_side`).
-///
-/// # Safety
-/// `items` holds `total` entries; `out` holds `ng` entries.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_match_rew_lineage(
     items: *const CSiftHybClassItem,
@@ -198,8 +161,6 @@ pub(crate) unsafe fn sift_rs_hyb_match_rew_lineage(
     aborted_dropped: u64,
     cross_granule: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `items` holds `total` entries; `out` holds `ng` entries.
-    // SAFETY: `out` holds `ng` mutable entries.
     let (c_items, outs) = unsafe {
         (
             opt_slice(items, total as usize),
@@ -239,11 +200,6 @@ pub(crate) unsafe fn sift_rs_hyb_match_rew_lineage(
     }
     Ok(())
 }
-
-/// Computes `xmin`/`cmin` summary and optional `SiftRowVer[]` for one re-encoded granule.
-///
-/// # Safety
-/// `xmin`/`cmin` hold `cnt` entries; output pointers writable.
 pub(crate) unsafe fn sift_rs_hyb_classify_xids(
     xmin: *const u32,
     cmin: *const u32,
@@ -251,7 +207,6 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
     out: *mut CHybXidOut,
     vers_out: *mut *mut CRowVer,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() {
             return Err(invalid_err("null xid out"));
@@ -259,7 +214,6 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
         let n = cnt.max(0) as usize;
         let (xs, cs) = (opt_slice(xmin, n), opt_slice(cmin, n));
         let s = classify_granule_xids(xs, cs);
-
         *out = CHybXidOut {
             all_frozen: s.all_frozen,
             single_xact: s.single_xact,
@@ -268,7 +222,6 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
             hi_xid: s.hi_xid,
             single_cmin: s.single_cmin,
         };
-
         if !vers_out.is_null() {
             if !s.all_frozen && !s.single_xact && n > 0 {
                 let vers: Vec<CRowVer> = (0..n)
@@ -285,11 +238,6 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
         Ok(())
     }
 }
-
-/// Computes per-column zone maps, `km_broken`, and optional time strides for `sift_hybrid_encode_slice`.
-///
-/// # Safety
-/// `gcols` holds `nc` `CColIn`; `chunk_encs` holds `nc` u16; `sort_cols` holds `nsort` i32.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
     gcols: *const CColIn,
@@ -304,7 +252,6 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
     tstrides_out: *mut *mut CSiftTimeStride,
     ntstrides_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if zones_out.is_null() || km_broken_out.is_null() {
             return Err(invalid_err("null zones/km_broken out"));
@@ -313,7 +260,6 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
         let nrows = cnt.max(0) as usize;
         let (cols, encs) = (opt_slice(gcols, ncols), opt_slice(chunk_encs, ncols));
         let mut zones = vec![CSiftZone::default(); ncols.max(1)];
-
         for c in 0..ncols {
             let col = &cols[c];
             let nv = if col.group1 > 0 {
@@ -359,8 +305,6 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
                 };
             }
         }
-
-        // Check `key_rows_unorderable`.
         let nsk = nsort_km.max(0) as usize;
         let scols = opt_slice(sort_cols, nsk);
         let mut broken = false;
@@ -389,10 +333,8 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
                 }
             }
         }
-
         *zones_out = pg_dup_slice(&zones)?;
         *km_broken_out = broken;
-
         if time_col > 0 && !tstrides_out.is_null() && !ntstrides_out.is_null() {
             let tc = &cols[(time_col - 1) as usize];
             let vals = opt_slice(tc.i, nrows);
@@ -405,26 +347,17 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
                 .into_iter()
                 .map(|(time_min, time_max)| CSiftTimeStride { time_min, time_max })
                 .collect();
-
             *tstrides_out = pg_dup_slice(&ts)?;
             *ntstrides_out = ts.len() as u32;
         }
         Ok(())
     }
 }
-
-/// Lays out a remapped granule header, CRC32C, `tid_end`, and optional record (`remap_layout`).
-///
-/// Packs a `SiftDictEnc` into flat `(offsets, bytes)` arrays (`build_point_rew_dicts`).
-///
-/// # Safety
-/// `enc` must be non-null; `off_out` and `bytes_out` writable.
 pub(crate) unsafe fn sift_rs_hyb_pack_str_dict_flat(
     enc: *const CDictEnc,
     off_out: *mut *mut u32,
     bytes_out: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if enc.is_null() || off_out.is_null() || bytes_out.is_null() {
             return Err(invalid_err("null pack_str_dict_flat arg"));
@@ -445,19 +378,12 @@ pub(crate) unsafe fn sift_rs_hyb_pack_str_dict_flat(
         if b_ptr.is_null() {
             return Err(oom_err());
         }
-
         sift_pg_base::guard::write_slice(b_ptr, bytes.as_ref());
         *off_out = o_ptr;
         *bytes_out = b_ptr.cast();
-
         Ok(())
     }
 }
-
-/// Populates `dir[0..ng)`, `tix[0..ng)`, `tid_end[0..ng)` and computes emit totals (`emit_subpart`).
-///
-/// # Safety
-/// All output arrays hold `ng` entries; `in_ngranules` holds `ngens` entries.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_dir_layout(
     grans: *const CSiftHybridOutGran,
@@ -475,7 +401,6 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_dir_layout(
     all_concat_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if gtotal_out.is_null()
@@ -519,14 +444,12 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_dir_layout(
                 t_dst[i] = gs[i].tix;
                 e_dst[i] = gs[i].tid_end;
             }
-
             *gtotal_out = lay.gtotal;
             *nrows_out = lay.nrows;
             *pmin_out = lay.pmin;
             *pmax_out = lay.pmax;
             *unfrozen_out = lay.unfrozen;
             *all_concat_out = lay.all_concat;
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)

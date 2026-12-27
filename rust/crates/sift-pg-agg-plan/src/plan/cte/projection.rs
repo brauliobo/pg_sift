@@ -1,22 +1,5 @@
-//! Safe Rust adapter for `sift-plan-ir::cte_projection_driver`, backed by
-//! `pl_cte_leaf`, `pl_cte_tree`, and direct Rust calls (zero C proj dispatcher).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::cte;
-use std::collections::BTreeSet;
-
-use sift_host::SiftError;
-use sift_plan_ir::cte::hoist_driver::run_has_agg_or_window;
-use sift_plan_ir::cte::projection_driver::CteProjectionHost;
-use sift_plan_ir::cte::projection_driver::ProjExprWalkItems;
-use sift_plan_ir::cte::projection_driver::ProjJoinEqInfo;
-use sift_plan_ir::cte::projection_driver::ProjTleInfo;
-use sift_plan_ir::cte::projection_driver::QueryFilterItems;
-use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::pg_contain_volatile;
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
     FD_COALESCE_ARGS, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RTE_FUNCS,
     FD_RTE_GROUPEXPRS, FD_RTE_TABLEFUNC, FD_RTE_VALUES, FD_SET_COMBINE_OP, FD_SL_SUBSELECT,
@@ -33,7 +16,14 @@ use crate::plan::cte::tree::{
     WalkCtrl, child_cols_read, make_null_const_like, walk_expr, walk_query,
 };
 use crate::plan::host::client::read;
-
+use crate::plan::host::cte;
+use sift_host::SiftError;
+use sift_plan_ir::cte::hoist_driver::run_has_agg_or_window;
+use sift_plan_ir::cte::projection_driver::{
+    CteProjectionHost, ProjExprWalkItems, ProjJoinEqInfo, ProjTleInfo, QueryFilterItems,
+};
+use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
+use std::collections::BTreeSet;
 impl CteProjectionHost for PgCteHost {
     fn tle_info(&self, te: PgPtr) -> ProjTleInfo {
         let p = te.0;
@@ -46,7 +36,6 @@ impl CteProjectionHost for PgCteHost {
             expr: PgPtr(expr),
         }
     }
-
     fn tle_expr_by_resno(&self, tlist: PgPtr, resno: i16) -> (bool, PgPtr) {
         let te = pred(105, tlist.0, resno as i64 as u64, 0).unwrap_or(0);
         if te == 0 {
@@ -55,7 +44,6 @@ impl CteProjectionHost for PgCteHost {
             (true, PgPtr(read::tle_expr(te)))
         }
     }
-
     fn rte_extra_exprs(&self, rte: PgPtr) -> (PgPtr, PgPtr, PgPtr, PgPtr, bool) {
         let p = rte.0;
         let rk = read::rte_kind(p);
@@ -76,29 +64,23 @@ impl CteProjectionHost for PgCteHost {
             is_other,
         )
     }
-
     fn setop_is_union(&self, setop: PgPtr) -> bool {
         fd_get(setop.0, FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
     }
-
     fn expr_has_sublink(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         Ok(pred(111, n.0, 0, 0)? != 0)
     }
-
     fn var_nulling_has(&self, var: PgPtr, rti: u32) -> bool {
         p_bms_member(read::var_nulling(var.0), rti as i32)
     }
-
     fn relids_in_jointree(&mut self, n: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
         let bms = pred(46, n.0, 1, 0)?;
         Ok(self.bms_members(PgPtr(bms)).into_iter().collect())
     }
-
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = pred(102, quals.0, 0, 0)?;
         Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
     }
-
     fn join_eq_info(&mut self, clause: PgPtr) -> Result<ProjJoinEqInfo, SiftError> {
         let ns = pred(114, clause.0, 0, 0)? != 0;
         let inner = if ns {
@@ -133,7 +115,6 @@ impl CteProjectionHost for PgCteHost {
             arg1: PgPtr(a1),
         })
     }
-
     fn left_column_nonconstant(
         &mut self,
         q: PgPtr,
@@ -143,7 +124,6 @@ impl CteProjectionHost for PgCteHost {
         let stk: Vec<u64> = stack.iter().map(|p| p.0).collect();
         run_left_column_nonconstant_rs(q.0, &stk, var.0)
     }
-
     fn projection_source(
         &mut self,
         q: PgPtr,
@@ -154,7 +134,6 @@ impl CteProjectionHost for PgCteHost {
         let stk: Vec<u64> = stack.iter().map(|p| p.0).collect();
         run_projection_source_rs(q.0, &stk, rti, cross)
     }
-
     fn right_grouped_barrier(
         &mut self,
         q: PgPtr,
@@ -164,7 +143,6 @@ impl CteProjectionHost for PgCteHost {
         let stk: Vec<u64> = stack.iter().map(|p| p.0).collect();
         run_right_grouped_barrier_rs(q.0, &stk, node.0)
     }
-
     fn collect_proj_expr_items(
         &mut self,
         expr: PgPtr,
@@ -205,7 +183,6 @@ impl CteProjectionHost for PgCteHost {
             subqueries,
         })
     }
-
     fn collect_query_proj_exprs(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let p = q.0;
         let mut out = Vec::new();
@@ -217,7 +194,6 @@ impl CteProjectionHost for PgCteHost {
         }
         Ok(out)
     }
-
     fn cols_read(&mut self, q: PgPtr, rti: u32) -> Result<(bool, BTreeSet<i16>), SiftError> {
         let (bms, all) = child_cols_read(q.0, rti, true, 0, 0, false)?;
         let cols = self
@@ -228,11 +204,9 @@ impl CteProjectionHost for PgCteHost {
         p_bms_free(bms);
         Ok((all, cols))
     }
-
     fn expr_prunable_subq(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
         Ok(!pg_contain_volatile(expr)? && pred(4, expr.0, 0, 0)? == 0)
     }
-
     fn expr_prunable_mat_cte(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
         let p = expr.0;
         Ok(pred(22, p, 0, 0)? != 0
@@ -242,16 +216,13 @@ impl CteProjectionHost for PgCteHost {
             && pred(1, p, 0, 0)? == 0
             && pred(3, p, 0, 0)? == 0)
     }
-
     fn replace_te_with_null(&mut self, te: PgPtr) -> Result<(), SiftError> {
         let nc = make_null_const_like(read::tle_expr(te.0))?;
         fd_set(te.0, FD_TE_EXPR, nc)
     }
-
     fn has_agg_or_window(&mut self, q: PgPtr) -> Result<bool, SiftError> {
         run_has_agg_or_window(self, q, q, 16)
     }
-
     fn collect_query_sublinks_and_joins(
         &mut self,
         q: PgPtr,
@@ -294,7 +265,6 @@ impl CteProjectionHost for PgCteHost {
         )?;
         Ok(QueryFilterItems { sublinks, joins })
     }
-
     fn query_reads_rls(&mut self, root: PgPtr) -> Result<bool, SiftError> {
         Ok(pred(11, root.0, 0, 0)? != 0)
     }

@@ -1,34 +1,22 @@
-//! Thin FFI shims bridging `list_meas.c` row folding/exactness,
-//! `lineage_handoff.c` V3 run replay, `sibling_preagg.c` map-granule assembly,
-//! and `build_fused.c` layout/clustering to `#![forbid(unsafe_code)]`
-//! `sift-f2-scope-store`.
-
+use crate::scope::store::map_cells::CSiftStrCell;
+use crate::scope::store::state::opt_slice;
 use core::ffi::{c_char, c_void};
 use core::slice;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::fuse_plan::fuse_clustering_decide;
 use sift_f2_scope_store::list_meas::{
     LIST_ENUM_MAX, MEAS_ASIDE, check_list_slab_exact, fold_list_row_range,
 };
 use sift_f2_scope_store::sibling_preagg_exec::step_preagg_gran_record;
-
-use crate::scope::store::map_cells::CSiftStrCell;
-use crate::scope::store::state::opt_slice;
-
 #[inline]
 pub(crate) unsafe fn opt_some_slice<'a, T>(p: *const T, n: usize) -> Option<&'a [T]> {
     if p.is_null() {
         None
     } else {
-        // SAFETY: caller guarantees `p` spans `n` elements when non-null.
         Some(unsafe { slice::from_raw_parts(p, n) })
     }
 }
-
 /* ---- 1. list_meas.c row folding & slab exactness ---- */
-
-/// Per-enum-leaf decoded column view passed from `decode_one_list` in `list_meas.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ListEnumLeafFfi {
@@ -41,11 +29,6 @@ pub struct ListEnumLeafFfi {
     pub tags: *const u8,
     pub target_code: [i32; LIST_ENUM_MAX],
 }
-
-/// Folds all `nrows` of one list measure inside `decode_one_list` in safe Rust.
-///
-/// # Safety
-/// All non-null input/output slices must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
     nrows: u32,
@@ -74,10 +57,8 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
     enum_meas: *const *mut i64,
     enum_nl: *const *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    let nr = nrows as usize;
-    let ne = nelem as usize;
+    let (nr, ne) = (nrows as usize, nelem as usize);
     let nen = (nenums as usize).min(LIST_ENUM_MAX);
-    // SAFETY: borrows all decoded granule arrays and output column slices.
     unsafe {
         let at_sl = if at.is_null() {
             None
@@ -99,7 +80,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
         let want_en = opt_slice(want_enum, nen);
         let em_ptrs = opt_slice(enum_meas, nen);
         let enl_ptrs = opt_slice(enum_nl, nen);
-
         for i in 0..nr {
             let row = at_sl.map_or(i, |a| usize::from(a[i]));
             let parent_aside = !ptags.is_null() && *ptags.add(row) != 0;
@@ -175,11 +155,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
     }
     Ok(())
 }
-
-/// Checks slab exactness for one list measure in safe Rust (`list_slab_exact`).
-///
-/// # Safety
-/// All non-null slices must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
     nrows: u32,
@@ -197,7 +172,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
     if nr == 0 || estart.is_null() {
         return true;
     }
-    // SAFETY: borrows slab slices for exactness check.
     unsafe {
         let es = slice::from_raw_parts(estart, nr + 1);
         let ne = es[nr] as usize;
@@ -236,11 +210,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
         )
     }
 }
-
-/// Folds a single slab row for `sift_f2s_list_slab` in safe Rust.
-///
-/// # Safety
-/// All non-null slices must cover `e0..e1`; `val_out` and `isnull_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
     e0: u32,
@@ -260,7 +229,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
     val_out: *mut i64,
     isnull_out: *mut u8,
 ) {
-    // SAFETY: borrows element range slices and writes outputs.
     unsafe {
         let end = e1 as usize;
         let vn = opt_slice(vnull, end);
@@ -310,13 +278,8 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
         }
     }
 }
-
 /* ---- 2. lineage_handoff.c V3 pure run replay ---- */
-
 /* ---- 3. sibling_preagg.c validation & map-granule assembly ---- */
-
-/// Validates and steps one derived granule-link record (`collect_part_records`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_preagg_step_gran(
     g: u32,
@@ -346,13 +309,7 @@ pub(crate) fn sift_rs_f2b_preagg_step_gran(
         None => false,
     }
 }
-
 /* ---- 4. build_fused.c clustering ---- */
-
-/// Evaluates fused-build granule clustering heuristic (`fuse_clustering`).
-///
-/// # Safety
-/// `first_key_cb` must use `SIFT_HOST_TRY`; `flags_out` and `err` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
     want_flags: u32,
@@ -375,7 +332,6 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
         |i| {
             let mut v = -1i64;
             let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `first_key_cb` wraps PG calls in `SIFT_HOST_TRY`.
             let st = unsafe { first_key_cb(cb_arg, i, &mut v, &mut eb) };
             crate::scope::store::status_to_err(st, &eb)?;
             Ok::<_, sift_host::SiftError>(if v < 0 { None } else { Some(v as u32) })

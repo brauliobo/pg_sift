@@ -1,43 +1,32 @@
-//! Live C-ABI exports for `src/agg/par/{node,scan,units,group_fold,scope,twostage,radix_run,topk}.c`.
-//!
-//! Pure Rust strategy naming, share/budget/local-cap math, DSM chunk-pool sizing,
-//! unit zone-order sorting/pruning, HT batch-growth estimation, and stats folding.
-
+use crate::plan::consts::{
+    SAGG_P_RADIX_GROUPED_INT as SAGG_P_RADIX_GROUPED,
+    SAGG_P_RADIX_UNGROUPED_DIST_INT as SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_ROWS_INT as SAGG_P_ROWS,
+    SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE,
+};
 use core::ffi::{c_char, c_int, c_void};
-
-use sift_ht::hash::hash1;
-
 use sift_abi::agg::{
     SAGG_AVG, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN,
     SAGG_SUM,
 };
+use sift_abi::agg::{SAGG_AVG_DISTINCT, SAGG_SUM_DISTINCT};
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_ht::hash::hash1;
 use sift_pg_agg_exec::consts::{CALL_OFF_KIND, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS};
-
-use crate::plan::consts::SAGG_P_RADIX_GROUPED_INT as SAGG_P_RADIX_GROUPED;
-use crate::plan::consts::SAGG_P_RADIX_UNGROUPED_DIST_INT as SAGG_P_RADIX_UNGROUPED_DIST;
-use crate::plan::consts::SAGG_P_ROWS_INT as SAGG_P_ROWS;
-use crate::plan::consts::SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE;
-
-use sift_abi::agg::SAGG_AVG_DISTINCT;
-use sift_abi::agg::SAGG_SUM_DISTINCT;
-
 use sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES;
 const SIFT_PAR_LOCAL_BYTES: u64 = 32 << 20;
-use crate::plan::consts::SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE;
-use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES;
+use crate::plan::consts::{
+    SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE,
+    SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES,
+};
 use sift_pg_base::abi::consts::SIFT_PAR_SCAN_BYTES;
 const SIFT_PAR_POOL_BIG_GROUPS: f64 = 400_000.0;
 const SIFT_PAR_POOL_BIG: f64 = 1.5;
 const SIFT_PAR_POOL_SAFETY: f64 = 1.25;
 const SIFT_PAR_DIST_FLAT_SHARE: f64 = 0.3;
-
-use crate::plan::consts::SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS;
-use crate::plan::consts::SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK;
-use sift_pg_agg_exec::abi::vec::SIFT_HT_MAX_LOAD_DEN;
-use sift_pg_agg_exec::abi::vec::SIFT_HT_MAX_LOAD_NUM;
-
-/// Returns human-readable name for a `SiftAggParStrategy` (`sift_agg_par_strategy_name`).
+use crate::plan::consts::{
+    SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS, SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK,
+};
+use sift_pg_agg_exec::abi::vec::{SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM};
 pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
     match strategy {
         SAGG_P_TWO_STAGE => c"two-stage".as_ptr(),
@@ -47,13 +36,7 @@ pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
         _ => c"serial".as_ptr(),
     }
 }
-
-/// Counts distinct aggregates in `spec` (`sift_agg_par_count_distinct`).
-///
-/// # Safety
-/// `spec` must be a valid `SiftAggSpec` pointer.
 pub unsafe extern "C" fn sift_agg_par_count_distinct(spec: *const c_void) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let base = spec.cast::<u8>();
         let (naggs, agg_ptr) = (
@@ -78,8 +61,6 @@ pub unsafe extern "C" fn sift_agg_par_count_distinct(spec: *const c_void) -> u32
         n
     }
 }
-
-/// Computes per-participant share bytes (`sift_rs_par_share`).
 pub fn sift_rs_par_share(
     slot_bytes: u64,
     stage_cap: u32,
@@ -91,8 +72,6 @@ pub fn sift_rs_par_share(
     let owners = if is_ungrouped_dist { 2u64 } else { 1u64 };
     (avail / owners).clamp(SIFT_PAR_MIN_SHARE_BYTES, SIFT_PAR_LOCAL_BYTES)
 }
-
-/// Computes effective local-table export cap (`sift_rs_par_local_cap`).
 pub fn sift_rs_par_local_cap(
     slot_bytes: u64,
     budget: u64,
@@ -108,8 +87,6 @@ pub fn sift_rs_par_local_cap(
     let rem = slot_bytes.saturating_sub(fixed) / owners;
     budget.min(rem.max(SIFT_PAR_MIN_SHARE_BYTES))
 }
-
-/// Computes DSM chunk-pool budget (`sift_rs_par_chunk_budget`).
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_par_chunk_budget(
     rows: f64,
@@ -147,30 +124,17 @@ pub fn sift_rs_par_chunk_budget(
     let cap = (hash_mem_limit as f64 * 0.50).min(SIFT_RADIX_DSM_POOL_MAX_BYTES);
     cap.min(bytes)
 }
-
-/// Elementwise adds `n` `u64` stat counters (`sift_rs_par_add_u64s`).
-///
-/// # Safety
-/// `dst` and `src` must point to at least `n` valid `u64`s.
 pub unsafe fn sift_rs_par_add_u64s(dst: *mut u64, src: *const u64, n: usize) {
     for i in 0..n {
-        // SAFETY: `dst` and `src` cover `n` `u64` elements.
         unsafe { *dst.add(i) = (*dst.add(i)).wrapping_add(*src.add(i)) };
     }
 }
-
-/// Checks whether a type supports unit zone-order bounds (`sift_rs_par_zone_bound_type`).
 pub fn sift_rs_par_zone_bound_type(typid: u32) -> bool {
     matches!(
         typid,
         INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
     )
 }
-
-/// Checks whether a unit is excluded by a Top-N bound (`sift_rs_par_unit_excluded`).
-///
-/// # Safety
-/// `stop_out` must be writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_unit_excluded(
     active: bool,
@@ -184,37 +148,35 @@ pub unsafe fn sift_rs_par_unit_excluded(
     zone_ordered: bool,
     stop_out: *mut bool,
 ) -> bool {
-    // SAFETY: `stop_out` is valid.
-    unsafe { *stop_out = false };
-    if !active || !known {
-        return false;
-    }
-    if worst_null {
-        if !nulls_first {
+    unsafe {
+        *stop_out = false;
+        if !active || !known {
             return false;
         }
-    } else {
-        let keep = if ties {
-            if desc {
-                best_val >= bound_val
-            } else {
-                best_val <= bound_val
+        if worst_null {
+            if !nulls_first {
+                return false;
             }
-        } else if desc {
-            best_val > bound_val
         } else {
-            best_val < bound_val
-        };
-        if keep {
-            return false;
+            let keep = if ties {
+                if desc {
+                    best_val >= bound_val
+                } else {
+                    best_val <= bound_val
+                }
+            } else if desc {
+                best_val > bound_val
+            } else {
+                best_val < bound_val
+            };
+            if keep {
+                return false;
+            }
         }
+        *stop_out = zone_ordered;
+        true
     }
-    // SAFETY: `stop_out` is valid.
-    unsafe { *stop_out = zone_ordered };
-    true
 }
-
-/// Computes worst-case HT resize growth for adding `rows` to a single set (`sift_rs_par_ht_growth`).
 pub fn sift_rs_par_ht_growth(
     count: u32,
     capacity: u32,
@@ -224,8 +186,7 @@ pub fn sift_rs_par_ht_growth(
     ext_stride: u32,
     rows: u32,
 ) -> u64 {
-    let groups = u64::from(count) + u64::from(rows);
-    let mut growth = 0u64;
+    let (groups, mut growth) = (u64::from(count) + u64::from(rows), 0u64);
     if groups > u64::from(grow_at) {
         let mut cap = u64::from(capacity).max(SIFT_HT_MIN_SLOTS);
         while groups > cap * SIFT_HT_MAX_LOAD_NUM / SIFT_HT_MAX_LOAD_DEN {
@@ -243,13 +204,9 @@ pub fn sift_rs_par_ht_growth(
     }
     growth
 }
-
-/// Computes routing hash for an empty grouping set (`sift_rs_par_plain_set_hash`).
 pub fn sift_rs_par_plain_set_hash(set_idx: u32) -> u64 {
     hash1(u64::from(set_idx))
 }
-
-/// Checks whether a scope-worker aggregate call is mergeable (`sift_rs_par_scope_mergeable`).
 pub fn sift_rs_par_scope_mergeable(kind: u32, arg_class: u32, exact_float: bool) -> bool {
     match kind {
         SAGG_COUNT_STAR | SAGG_COUNT | SAGG_COUNT_DISTINCT | SAGG_MIN | SAGG_MAX => true,

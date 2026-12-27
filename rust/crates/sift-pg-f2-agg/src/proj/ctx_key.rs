@@ -1,42 +1,33 @@
-//! C-ABI FFI cutover for:
-//! - `src/col/f2/agg/proj/ctx.c` (`col/f2/agg/proj/ffi.h`)
-//! - `src/col/f2/agg/proj/key.c` (`col/f2/agg/proj/ffi.h`)
-
+use crate::common::host_alloc_in;
+use crate::common::{err_failed, err_status, finish_out};
+use crate::consts::{
+    BTEQUAL as BTEQUAL_STRAT, BTGREATER as BTGREATER_STRAT, BTLESS as BTLESS_STRAT,
+};
+use crate::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::externs::sift_f2e_pg_collate_is_c;
-
+use core::{ptr, slice};
+use sift_abi::format::SIFT_KEY_NULLS_FIRST;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
 use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::proj::{
     ProjKeyClass, proj_cell_kind_of, proj_key_class_of, proj_part_binary_search,
     proj_query_pred_classify,
 };
-
-use crate::common::host_alloc_in;
-use sift_abi::format::SIFT_KEY_NULLS_FIRST;
-use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
 use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjCand, CSiftAggProjChoice, CSiftAggProjCost, CSiftAggProjInput, CSiftAggProjPred,
     CSiftAggProjQuery, CSiftPartDesc, CSiftProjColumns, CSiftProjConst, CSiftProjKey,
     CSiftProjLink, CSiftProjPartServe, CSiftProjParts, CSiftProjPred, CSiftProjSpec, SIFT_KEY_DESC,
     SIFT_PROJ_MAX_COLS, SPO_IN, SPO_IS_NOT_NULL, SPO_IS_NULL, SPS_BASE, sift_agg_proj_choose,
 };
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::shared::externs::sift_f2e_pg_collate_is_c;
+use sift_pg_base::abi::consts_shared::COL_STRAT_NE;
 use sift_pg_f2_storage::storage::derived::core::{
     sift_proj_link_of, sift_proj_part_meets_pend, sift_proj_serve_part,
 };
-
-use crate::common::{err_failed, err_status, finish_out};
-use crate::consts::BTEQUAL as BTEQUAL_STRAT;
-use crate::consts::BTGREATER as BTGREATER_STRAT;
-use crate::consts::BTLESS as BTLESS_STRAT;
-use crate::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::abi::consts_shared::COL_STRAT_NE;
-
 /// C-ABI mirror of `SiftProjServeIn` (`src/col/f2/proj/proj.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -49,7 +40,6 @@ struct CSiftProjServeIn {
     proj_att_bloom: u64,
     proj_key_bloom: u64,
 }
-
 /// C-ABI mirror of `SiftAggProjSource` (`src/col/f2/agg/proj/ffi.h`, 408 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -63,7 +53,6 @@ pub struct CSiftAggProjSource {
     pub serve: *mut CSiftProjPartServe,
     pub nserved: c_int,
 }
-
 /// C-ABI mirror of `SiftAggBaseParts` prefix/layout (`src/col/f2/agg/proj/ffi.h`, 104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -79,7 +68,6 @@ pub struct CSiftAggBaseParts {
     pub dirty_pad: [u64; 4],
     pub nseg: c_int,
 }
-
 /// C-ABI mirror of `SiftAggProjCtx` (`src/col/f2/agg/proj/ffi.h`, 152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -91,14 +79,12 @@ pub struct CSiftAggProjCtx {
     pub src: *mut CSiftAggProjSource,
     pub nsrc: c_int,
 }
-
 const _: () = {
     assert!(size_of::<CSiftProjServeIn>() == 48);
     assert!(size_of::<CSiftAggProjSource>() == 408);
     assert!(size_of::<CSiftAggBaseParts>() == 104);
     assert!(size_of::<CSiftAggProjCtx>() == 152);
 };
-
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CKeyScanMeta {
     pub(crate) att: u32,
@@ -112,18 +98,14 @@ pub(crate) struct CKeyScanMeta {
     pub(crate) leaf_scale: c_int,
     pub(crate) array_nitems: c_int,
 }
-
 use crate::proj::host::{
     sift_r3_pg_proj_ctx_choose_env, sift_r3_pg_proj_ctx_open_parts, sift_r3_pg_proj_key_fill_vals,
     sift_r3_pg_proj_key_meta, sift_r3_pg_proj_part_missing_err, sift_r3_pg_proj_plan_rest_rows,
     sift_r3_pg_proj_rest_stage_and_slabs,
 };
-
 #[allow(unused_imports)]
 pub(crate) use sift_pg_base::pg::externs::sift_f2e_pg_collation_deterministic;
-
 fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = &c.base;
         let n = b.n.max(0) as usize;
@@ -153,24 +135,17 @@ fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {
                 proj_key_bloom: s.key_bloom,
             };
             let srv = sift_proj_serve_part(ptr::from_ref(&inp).cast());
-
             *s.serve.add(i) = CSiftProjPartServe {
                 serve: srv.serve,
                 why: srv.why,
                 proj_gen: srv.proj_gen,
             };
-
             if srv.serve != SPS_BASE {
                 s.nserved += 1;
             }
         }
     }
 }
-
-/// Rust worker behind `sift_agg_proj_ctx_open` / `sift_agg_proj_ctx_open_ro` (`ctx.c`).
-///
-/// # Safety
-/// `c` and `h` must be valid pointers.
 pub(crate) unsafe fn sift_r3_rs_proj_ctx_open(
     c: *mut CSiftAggProjCtx,
     h: *const c_void,
@@ -178,7 +153,6 @@ pub(crate) unsafe fn sift_r3_rs_proj_ctx_open(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = 'body: {
             if c.is_null() || h.is_null() {
@@ -197,17 +171,11 @@ pub(crate) unsafe fn sift_r3_rs_proj_ctx_open(
         finish_out(out, err, _res)
     }
 }
-
-/// Direct export of `sift_agg_proj_ctx_choose` (`ctx.c`).
-///
-/// # Safety
-/// `c` and `q` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
     c: *const CSiftAggProjCtx,
     q: *const CSiftAggProjQuery,
 ) -> CSiftAggProjChoice {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() || q.is_null() {
             return CSiftAggProjChoice {
@@ -260,11 +228,6 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
         ch
     }
 }
-
-/// Rust worker behind `sift_agg_proj_rest_size` (`ctx.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
     c: *const CSiftAggProjCtx,
     s: *const CSiftAggProjSource,
@@ -272,12 +235,10 @@ pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
     bytes: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let (ctx, src) = (&*c, &*s);
-            let mut r = 0.0f64;
-            let mut b = 0.0f64;
+            let (mut r, mut b) = (0.0f64, 0.0f64);
             for i in 0..ctx.base.n.max(0) as usize {
                 if (*src.serve.add(i)).serve == SPS_BASE {
                     let pd = &*ctx.base.part.add(i);
@@ -292,11 +253,6 @@ pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
         err_status(err)
     }
 }
-
-/// Rust worker behind `sift_agg_proj_plan_rest_rows` (`ctx.c`).
-///
-/// # Safety
-/// `h_ptr` and `name` must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_proj_plan_rest_rows(
     h_ptr: *const c_void,
     name: *const c_char,
@@ -304,24 +260,17 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_plan_rest_rows(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: f64 = { sift_r3_pg_proj_plan_rest_rows(h_ptr, name, all, err) };
         finish_out(out, err, _res)
     }
 }
-
-/// Rust worker behind `sift_agg_proj_part_of` (`ctx.c`).
-///
-/// # Safety
-/// `s` must be a valid `SiftAggProjSource *`.
 pub(crate) unsafe fn sift_r3_rs_proj_part_of(
     s: *const CSiftAggProjSource,
     gen_id: u64,
     out: &mut *const CSiftPartDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: *const CSiftPartDesc = 'body: {
             if s.is_null() {
@@ -340,18 +289,12 @@ pub(crate) unsafe fn sift_r3_rs_proj_part_of(
         finish_out(out, err, _res)
     }
 }
-
-/// Direct export of `sift_agg_proj_served_gens` (`ctx.c`).
-///
-/// # Safety
-/// `c`, `s`, and `n_out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_proj_served_gens(
     c: *const CSiftAggProjCtx,
     s: *const CSiftAggProjSource,
     n_out: *mut c_int,
 ) -> *mut u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ctx, src) = (&*c, &*s);
         let nb = ctx.base.n.max(0) as usize;
@@ -371,13 +314,7 @@ pub unsafe extern "C" fn sift_agg_proj_served_gens(
         gens
     }
 }
-
-/// Direct export of `sift_agg_proj_query_pred` (`ctx.c`).
-///
-/// # Safety
-/// `p` must be a valid `SiftProjPred *`.
 pub(crate) unsafe fn sift_agg_proj_query_pred(p: *const CSiftProjPred) -> CSiftAggProjPred {
-    // SAFETY: `p` is valid.
     let pr = unsafe { &*p };
     let (op, sel) = proj_query_pred_classify(pr.op, pr.nvals);
     CSiftAggProjPred {
@@ -387,13 +324,9 @@ pub(crate) unsafe fn sift_agg_proj_query_pred(p: *const CSiftProjPred) -> CSiftA
         sel,
     }
 }
-
 /* ---- proj/key.c ---- */
-
-/// Direct export of `sift_proj_type_supported` (`key.c`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: bool) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match typid {
             TEXTOID | VARCHAROID => {
@@ -414,11 +347,6 @@ pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: boo
         }
     }
 }
-
-/// Rust worker behind `sift_agg_proj_pred_of_key` (`key.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
     store: *const sift_pg_table::types::CSiftF2Store,
     td: *mut c_void,
@@ -428,7 +356,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
     ret_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = 'body: {
             let mut meta = CKeyScanMeta {
@@ -459,7 +386,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
                     nvals: 0,
                     vals: ptr::null(),
                 };
-
                 break 'body true;
             }
             let is_array = (meta.flags & SK_SEARCHARRAY) != 0;
@@ -509,7 +435,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
             if vals.is_null() {
                 break 'body false;
             }
-
             *out = CSiftProjPred {
                 leaf: meta.leaf as i16,
                 op: if is_array {
@@ -521,10 +446,8 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
                 nvals: 1,
                 vals,
             };
-
             let kc_u32 = kc as u32;
             let _ = (SK_ISNULL, CStr::from_bytes_with_nul);
-
             sift_r3_pg_proj_key_fill_vals(
                 sk,
                 kc_u32,
@@ -541,11 +464,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
         finish_out(ret_out, err, _res)
     }
 }
-
-/// Rust worker behind `sift_agg_proj_preds_of_keys` (`key.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_proj_preds_of_keys(
     store: *const sift_pg_table::types::CSiftF2Store,
     td: *mut c_void,
@@ -557,7 +475,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_preds_of_keys(
     ret_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = 'body: {
             let n = nkeys.max(0) as usize;

@@ -1,5 +1,3 @@
-//! `agg/plan/abi` modules.
-
 pub mod ir;
 #[cfg(feature = "host-pg")]
 pub mod join;

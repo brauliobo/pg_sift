@@ -1,21 +1,9 @@
-//! Format 1 segment zones, leaf statistics, and zone-based unit pruning
-//! (`seg/zone.c` + `seg/prune.c` cutover).
-
-use crate::common::host_out;
-use crate::seg::core::seg_read_impl;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::HostMemCtx;
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     DICTS_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, SIFT_COL_FORMAT_HEADS, SIFT_COL_FORMAT_KINDS,
     SIFT_COL_MAX_COLS, SIFT_COLK_GROUP, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP,
     SIFT_SEG_LSTATS, ZONES_MAGIC, ZoneArraysC,
 };
+use crate::common::host_out;
 use crate::common::{align8, align8_u64};
 use crate::core::unit_read::sift_cunit_parse_head;
 use crate::core::{
@@ -23,8 +11,8 @@ use crate::core::{
     SiftCUnitViewC, SiftCZoneC,
 };
 use crate::host::{sift_cseg_zones_find, sift_cseg_zones_keep};
-use crate::seg::gorder::sub::cseg_gorder_has_impl;
-use crate::seg::gorder::sub::seg_gord_leaf_impl;
+use crate::seg::core::seg_read_impl;
+use crate::seg::gorder::sub::{cseg_gorder_has_impl, seg_gord_leaf_impl};
 use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl, seg_set_leaf_impl};
 use crate::seg::{
     LST_ANY_INL, LST_ANY_OVF, LST_HAS_JNULL, LST_HAS_OVF, LST_HAS_RANGE, LST_HAS_SUM, LST_NOKINDS,
@@ -37,18 +25,19 @@ use crate::table::col::api::{
 };
 use crate::table::col::runs::SiftCRunC;
 use crate::table::host_helpers::host_alloc;
-
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const SET_STATS_UNITS: u32 = 64;
 const OVF_STATS_UNITS: u32 = 4;
-
 use sift_abi::col::SIFT_COLD_ASTEXT;
-
 #[inline]
 fn col_def_has_kinds(def: &SiftColDef) -> bool {
-    // SAFETY: `def.path` is null or a valid NUL-terminated C string.
     unsafe { crate::table::col::api::def_has_kinds(def) }
 }
-
 #[inline]
 fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
     let n = nsb as usize;
@@ -59,34 +48,19 @@ fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
             0
         }
 }
-
 #[inline]
 fn lst_stride(nsb: u32) -> u32 {
     nsb.div_ceil(SIFT_COL_ZONE_SAMPLE).max(1)
 }
-
-/// Direct pure C-ABI export for `sift_lst_sampled`.
-///
-/// # Safety
-/// `def` must be a valid `SiftColDef` pointer.
 pub unsafe extern "C" fn sift_lst_sampled(def: *const SiftColDef) -> bool {
-    // SAFETY: caller guarantees valid `def`.
     let d = unsafe { &*def };
     d.store == SIFT_COLS_INT && d.kind != SIFT_COLK_GROUP
 }
-
-/// Direct pure C-ABI export for `sift_lst_nsample`.
 pub fn sift_lst_nsample(nsb: u32) -> u32 {
     let st = lst_stride(nsb);
     nsb.div_ceil(st)
 }
-
-/// Direct pure C-ABI export for `sift_col_leaf_stats_init`.
-///
-/// # Safety
-/// `acc` must be a valid writable `SiftColLeafStatsC` pointer.
 pub unsafe fn sift_col_leaf_stats_init(acc: *mut SiftColLeafStatsC) {
-    // SAFETY: caller guarantees valid `acc`.
     let a = unsafe { &mut *acc };
     *a = SiftColLeafStatsC {
         min: i64::MAX,
@@ -96,7 +70,6 @@ pub unsafe fn sift_col_leaf_stats_init(acc: *mut SiftColLeafStatsC) {
         ..Default::default()
     };
 }
-
 #[inline]
 fn kinds_exact_at(format: i32, def: &SiftColDef, nnull: u32, nvals: u32) -> bool {
     if format >= i32::from(SIFT_COL_FORMAT_KINDS) || !col_def_has_kinds(def) {
@@ -104,10 +77,8 @@ fn kinds_exact_at(format: i32, def: &SiftColDef, nnull: u32, nvals: u32) -> bool
     }
     nnull == 0 && !((def.flags & SIFT_COLD_ASTEXT) != 0 && nvals > 0)
 }
-
 pub(crate) unsafe fn sample_zone(z: &ZoneArraysC, u: u32) -> (i64, i64) {
     let idx = u as usize;
-    // SAFETY: `idx < nsb`.
     unsafe {
         if (*z.flags.add(idx) & SIFT_COLZ_OVERFLOW) != 0 {
             (i64::MIN, i64::MAX)
@@ -118,7 +89,6 @@ pub(crate) unsafe fn sample_zone(z: &ZoneArraysC, u: u32) -> (i64, i64) {
         }
     }
 }
-
 fn zone_stats(
     def: &SiftColDef,
     format: i32,
@@ -127,7 +97,6 @@ fn zone_stats(
     acc: &mut SiftColLeafStatsC,
 ) {
     for u in 0..(nsb as usize) {
-        // SAFETY: `u < nsb`.
         let (nnull, nvals, flags, mn, mx, sm) = unsafe {
             (
                 *z.nnull.add(u),
@@ -170,11 +139,6 @@ fn zone_stats(
         }
     }
 }
-
-/// Direct pure C-ABI export for `sift_lst_leaf`.
-///
-/// # Safety
-/// `def`, `z`, `out`, and optional `lo`/`hi` (for `sift_lst_nsample(nsb)` items) must be valid.
 pub unsafe extern "C" fn sift_lst_leaf(
     def: *const SiftColDef,
     format: c_int,
@@ -185,12 +149,10 @@ pub unsafe extern "C" fn sift_lst_leaf(
     hi: *mut i64,
 ) {
     let mut a = SiftColLeafStatsC::default();
-    // SAFETY: initializes `a` and runs `zone_stats`.
     unsafe {
         sift_col_leaf_stats_init(&mut a);
         zone_stats(&*def, format, nsb, &*z, &mut a);
-        let zr = &*z;
-        let mut fl = 0u32;
+        let (zr, mut fl) = (&*z, 0u32);
         if a.has_range {
             fl |= LST_HAS_RANGE;
         }
@@ -236,9 +198,7 @@ pub unsafe extern "C" fn sift_lst_leaf(
         }
     }
 }
-
 unsafe fn zone_words(cx: *mut HostMemCtx, z: &mut ZoneArraysC, nsb: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nw = (nsb as usize).div_ceil(64);
         let (wmin, wmax, wbad) = {
@@ -264,7 +224,6 @@ unsafe fn zone_words(cx: *mut HostMemCtx, z: &mut ZoneArraysC, nsb: u32) {
                     *wbad.add(w / 64) |= 1u64 << (w % 64);
                 }
             }
-
             *wmin.add(w) = mn;
             *wmax.add(w) = mx;
         }
@@ -273,16 +232,13 @@ unsafe fn zone_words(cx: *mut HostMemCtx, z: &mut ZoneArraysC, nsb: u32) {
         z.wbad = wbad;
     }
 }
-
 pub(crate) unsafe fn zone_arrays_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
 ) -> Result<*const ZoneArraysC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
-        let pv = &*s.priv_ptr;
-        let c = col as usize;
+        let (pv, c) = (&*s.priv_ptr, col as usize);
         let zslot = pv.zones.add(c);
         if (*zslot).is_null() && head_cached() {
             *zslot = sift_cseg_zones_find(seg.cast(), col).cast();
@@ -291,7 +247,6 @@ pub(crate) unsafe fn zone_arrays_impl(
             let (ncols, def) = ((*s.schema).ncols as usize, &*(*s.schema).cols.add(c));
             let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
             let sz = zone_block_size(def, s.nsb);
-
             let cx = super::sets::create_small_mcxt(s.mcxt, c"sift cache segment zones")?;
             let tab = read_leaf_offset_table(seg, sec.off, ncols, ZONES_MAGIC, "ZONES")?;
             let off = tab[c];
@@ -303,9 +258,7 @@ pub(crate) unsafe fn zone_arrays_impl(
             let z: *mut ZoneArraysC = host_alloc(cx, size_of::<ZoneArraysC>(), 8, true).cast();
             let blk: *mut u8 = host_alloc(cx, sz.max(1), 8, false).cast();
             seg_read_impl(seg, sec.off + off, sz, blk)?;
-
             let nsb = s.nsb as usize;
-
             let zr = &mut *z;
             let mn = blk.cast::<i64>();
             let mx = mn.add(nsb);
@@ -338,21 +291,16 @@ pub(crate) unsafe fn zone_arrays_impl(
         Ok(*zslot)
     }
 }
-
-/// # Safety
-/// `seg`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_zone(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     out: *mut SiftCZoneC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let z = &*zone_arrays_impl(seg, col)?;
         let def = &*(*(*seg).schema).cols.add(col as usize);
         let idx = u as usize;
-
         let o = &mut *out;
         *o = SiftCZoneC::default();
         o.min = *z.min.add(idx);
@@ -369,11 +317,9 @@ pub unsafe fn sift_rs_cseg_zone(
         if !z.set.is_null() {
             o.set = *z.set.add(idx);
         }
-
         Ok(())
     }
 }
-
 unsafe fn read_leaf_offset_table(
     seg: *mut SiftColSegmentC,
     sec_off: u64,
@@ -381,23 +327,21 @@ unsafe fn read_leaf_offset_table(
     magic: u32,
     label: &str,
 ) -> Result<[u64; SIFT_COL_MAX_COLS], SiftError> {
-    let mut hdr = [0u32; 2];
-    // SAFETY: reads 8-byte section header.
-    unsafe { seg_read_impl(seg, sec_off, 8, hdr.as_mut_ptr().cast()) }?;
-    if hdr[0] != magic || hdr[1] != (ncols as u32) {
-        return Err(seg_corrupt(format!(
-            "{label} section starts with 0x{:08x}, {} leaves.",
-            hdr[0], hdr[1]
-        )));
+    unsafe {
+        let mut hdr = [0u32; 2];
+        seg_read_impl(seg, sec_off, 8, hdr.as_mut_ptr().cast())?;
+        if hdr[0] != magic || hdr[1] != (ncols as u32) {
+            return Err(seg_corrupt(format!(
+                "{label} section starts with 0x{:08x}, {} leaves.",
+                hdr[0], hdr[1]
+            )));
+        }
+        let mut tab = [0u64; SIFT_COL_MAX_COLS];
+        (seg_read_impl(seg, sec_off + 8, ncols * 8, tab.as_mut_ptr().cast()))?;
+        Ok(tab)
     }
-    let mut tab = [0u64; SIFT_COL_MAX_COLS];
-    // SAFETY: reads `ncols` offsets.
-    unsafe { seg_read_impl(seg, sec_off + 8, ncols * 8, tab.as_mut_ptr().cast()) }?;
-    Ok(tab)
 }
-
 unsafe fn dict_count(seg: *mut SiftColSegmentC, col: c_int) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let sec = seg_sec_ref(s, SIFT_SEC_DICT);
@@ -412,9 +356,7 @@ unsafe fn dict_count(seg: *mut SiftColSegmentC, col: c_int) -> Result<u32, SiftE
         Ok(n)
     }
 }
-
 pub(crate) unsafe fn cseg_kinds_exact_impl(seg: *mut SiftColSegmentC) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         if s.entry.format >= SIFT_COL_FORMAT_KINDS as u8 {
@@ -437,17 +379,14 @@ pub(crate) unsafe fn cseg_kinds_exact_impl(seg: *mut SiftColSegmentC) -> Result<
         Ok(true)
     }
 }
-
 unsafe fn sample_overflow(
     seg: *mut SiftColSegmentC,
     col: c_int,
     z: &ZoneArraysC,
     acc: &mut SiftColLeafStatsC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let s = &*seg;
-        let mut flagged = 0u32;
+        let (s, mut flagged) = (&*seg, 0u32);
         for u in 0..(s.nsb as usize) {
             if ((*z.flags.add(u)) & SIFT_COLZ_OVERFLOW) != 0 {
                 flagged += 1;
@@ -464,9 +403,7 @@ unsafe fn sample_overflow(
             if !cur.is_multiple_of(stride) {
                 continue;
             }
-            let mut len = 0u32;
-            let mut avail = 0u32;
-            let mut rec = ptr::null();
+            let (mut len, mut avail, mut rec) = (0u32, 0u32, ptr::null());
             sift_r3_cseg_unit_head(seg, u, &mut len, &mut avail, &mut rec)?;
             let mut v: SiftCUnitViewC = core::mem::zeroed();
             if !sift_cunit_parse_head(rec, avail, len, s.schema, &mut v) {
@@ -500,9 +437,7 @@ unsafe fn sample_overflow(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn lst_block(seg: *mut SiftColSegmentC) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
@@ -541,15 +476,11 @@ pub(crate) unsafe fn lst_block(seg: *mut SiftColSegmentC) -> Result<*const u8, S
         Ok(pv.lst)
     }
 }
-
 #[inline]
 unsafe fn lst_leaf_ref<'a>(blk: *const u8, col: usize) -> &'a LstLeafC {
-    // SAFETY: `blk` starts with `LstHeaderC` followed by `ncols` `LstLeafC`s.
     unsafe { &*blk.add(size_of::<LstHeaderC>()).cast::<LstLeafC>().add(col) }
 }
-
 pub(crate) unsafe fn lst_sample(blk: *const u8, col: usize) -> *const i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = &*blk.cast::<LstHeaderC>();
         let off = lst_leaf_ref(blk, col).sample_off;
@@ -562,11 +493,7 @@ pub(crate) unsafe fn lst_sample(blk: *const u8, col: usize) -> *const i64 {
         blk.add(off as usize).cast::<i64>()
     }
 }
-
-/// # Safety
-/// `seg` and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let blk = lst_block(seg)?;
         if blk.is_null() {
@@ -624,16 +551,13 @@ pub unsafe fn sift_rs_cseg_verify_lst(seg: *mut SiftColSegmentC) -> Result<(), S
         Ok(())
     }
 }
-
 pub(crate) unsafe fn cseg_leaf_stats_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
     acc: &mut SiftColLeafStatsC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let s = &*seg;
-        let c = col as usize;
+        let (s, c) = (&*seg, col as usize);
         let def = &*(*s.schema).cols.add(c);
         let blk = lst_block(seg)?;
         let l = if blk.is_null() {
@@ -691,9 +615,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
         }
         if s.entry.format >= SIFT_COL_FORMAT_HEADS && cseg_run_kinds_impl(seg, col)? != 0 {
             let stride = (s.nsb / SET_STATS_UNITS).max(1);
-            let mut seen = 0u32;
-            let mut with = 0u32;
-            let mut u = 0u32;
+            let (mut seen, mut with, mut u) = (0u32, 0u32, 0u32);
             while u < s.nsb {
                 let mut r = SiftCRunC {
                     kind: 0,
@@ -755,9 +677,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                 acc.set_sampled += 1.0;
                 if !blob.is_null() && blen >= SIFT_CSET_HDR as u32 {
                     let mut n = 0u32;
-
                     ptr::copy_nonoverlapping(blob.add(4), (&raw mut n).cast::<u8>(), 4);
-
                     acc.set_units += 1.0;
                     acc.set_keys += f64::from(n);
                 }
@@ -769,14 +689,10 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `acc` must be valid pointers.
 pub unsafe fn sift_rs_cseg_leaf_stats(
     seg: *mut SiftColSegmentC,
     col: c_int,
     acc: *mut SiftColLeafStatsC,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` and `acc` are valid.
     unsafe { cseg_leaf_stats_impl(seg, col, &mut *acc) }
 }

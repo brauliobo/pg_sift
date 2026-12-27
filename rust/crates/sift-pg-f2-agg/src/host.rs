@@ -1,5 +1,4 @@
 use std::sync::OnceLock;
-
 #[allow(missing_debug_implementations)]
 pub struct F2AggHost {
     pub sift_cache_adopt_in:
@@ -62,14 +61,10 @@ pub struct F2AggHost {
     pub zone_cover:
         unsafe extern "C" fn(*mut sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff, i64, i64),
 }
-
 static HOST: OnceLock<&'static F2AggHost> = OnceLock::new();
-
-/// Installs the table; later calls keep the first one.
 pub fn register_host(table: &'static F2AggHost) {
     HOST.get_or_init(|| table);
 }
-
 #[inline]
 pub(crate) fn host() -> &'static F2AggHost {
     match HOST.get() {

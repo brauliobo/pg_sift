@@ -1,11 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/part/dyn_part.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
@@ -18,7 +10,10 @@ use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 fn find_sec(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<CSecInput> {
     for &s in unsafe { sift_pg_base::guard::opt_slice(secs, nsec as usize) } {
         if s.tag == tag {
@@ -27,7 +22,6 @@ fn find_sec(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<CSecInput> 
     }
     None
 }
-
 pub(crate) fn dyn_part_build_sec_impl(
     rel: *mut HostRel,
     pin: &CPartIn,
@@ -35,7 +29,6 @@ pub(crate) fn dyn_part_build_sec_impl(
     nsec: &mut c_int,
     hdr_ver: u16,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if hdr_ver < SIFT_PARTHDR_VERSION_2_1 || rel.is_null() {
             return Ok(false);
@@ -78,7 +71,6 @@ pub(crate) fn dyn_part_build_sec_impl(
         {
             return Ok(false);
         }
-
         let gdir = gdir_sec.data.cast::<CGranuleDesc>();
         let old = sift_r3_mcxt_current();
         let create_ctx = |parent: *mut HostMemCtx,
@@ -97,10 +89,8 @@ pub(crate) fn dyn_part_build_sec_impl(
             }
         };
         sift_r3_mcxt_switch(scratch);
-
         let mut dsec;
-        let mut tmp_part = ptr::null_mut();
-        let mut has_dicts = false;
+        let (mut tmp_part, mut has_dicts) = (ptr::null_mut(), false);
         if let Some(ds) = dicts_sec
             && ds.len > 0
         {
@@ -109,7 +99,6 @@ pub(crate) fn dyn_part_build_sec_impl(
                 Err(e) => {
                     sift_r3_mcxt_switch(old);
                     sift_r3_rb_ctx_delete(scratch);
-
                     return Err(e);
                 }
             };
@@ -120,7 +109,6 @@ pub(crate) fn dyn_part_build_sec_impl(
                 off: 0,
                 len: ds.len,
             };
-
             let h = &mut *part_hdr_mut(tp);
             h.part_gen = pin.part_gen;
             h.ncols = pin.ncols;
@@ -128,11 +116,9 @@ pub(crate) fn dyn_part_build_sec_impl(
             *part_secdir_mut(tp) = &mut dsec;
             *part_inline_payload_mut(tp) = ds.data.cast_mut().cast();
             *part_inline_len_mut(tp) = ds.len as u32;
-
             tmp_part = tp;
             has_dicts = true;
         }
-
         let mut wire: *mut c_void = ptr::null_mut();
         let mut wire_len = 0u64;
         let res = (|| -> Result<(), SiftError> {
@@ -156,10 +142,8 @@ pub(crate) fn dyn_part_build_sec_impl(
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-
             let mut gbuf: Vec<u8> = Vec::new();
-            let mut non_empty = 0u64;
-            let mut incomplete = false;
+            let (mut non_empty, mut incomplete) = (0u64, false);
             let loop_res = (|| -> Result<(), SiftError> {
                 for g in 0..ng {
                     if incomplete {
@@ -231,10 +215,8 @@ pub(crate) fn dyn_part_build_sec_impl(
             sift_r3_dyn_builder_free(b);
             loop_res
         })();
-
         sift_r3_mcxt_switch(old);
         sift_r3_rb_ctx_delete(scratch);
-
         res?;
         if wire.is_null() || wire_len == 0 {
             return Ok(false);

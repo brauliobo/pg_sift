@@ -1,9 +1,3 @@
-//! Direct C-ABI exports and Rust helpers for scope dimensions, backed by
-//! `#![forbid(unsafe_code)]` `sift_scope_plan::dim_core` and `scope_dim_rt`.
-
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{
     CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopePlan, CScopeSpec, CSiftScopeLayout,
@@ -23,24 +17,14 @@ use crate::plan::scope::pg_leaf::{
     expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, list_nth, list_nth_int, p2u,
     scope_pg_call, tag, u2p,
 };
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
 use sift_host::SiftError;
-use sift_scope_plan::dim::DimAggCheck;
-use sift_scope_plan::dim::DimFilterPack;
-use sift_scope_plan::dim::DimGroupPack;
-use sift_scope_plan::dim::DimJoinPack;
-use sift_scope_plan::dim::DimPackHdr;
-use sift_scope_plan::dim::DimPredKind;
-use sift_scope_plan::dim::LayoutDimDesc;
-use sift_scope_plan::dim::LayoutRollupDesc;
-use sift_scope_plan::dim::compile_dim_filter_pred;
-use sift_scope_plan::dim::compile_dim_qual_pred;
-use sift_scope_plan::dim::finalize_dims;
-use sift_scope_plan::dim::find_layout_dim;
-use sift_scope_plan::dim::is_dim_col;
-use sift_scope_plan::dim::make_dim_fclause;
-use sift_scope_plan::dim::pack_dims;
-use sift_scope_plan::dim::unpack_dims;
-
+use sift_scope_plan::dim::{
+    DimAggCheck, DimFilterPack, DimGroupPack, DimJoinPack, DimPackHdr, DimPredKind, LayoutDimDesc,
+    LayoutRollupDesc, compile_dim_filter_pred, compile_dim_qual_pred, finalize_dims,
+    find_layout_dim, is_dim_col, make_dim_fclause, pack_dims, unpack_dims,
+};
 pub fn layout_dims_vec(layout: &CSiftScopeLayout) -> Vec<LayoutDimDesc> {
     let n = (layout.ndims.max(0) as usize).min(layout.dims.len());
     layout.dims[..n]
@@ -52,7 +36,6 @@ pub fn layout_dims_vec(layout: &CSiftScopeLayout) -> Vec<LayoutDimDesc> {
         })
         .collect()
 }
-
 fn parse_pred_kind(kind: u8) -> Option<DimPredKind> {
     match kind {
         0 => Some(DimPredKind::NullTest),
@@ -64,7 +47,6 @@ fn parse_pred_kind(kind: u8) -> Option<DimPredKind> {
         _ => None,
     }
 }
-
 pub unsafe fn sift_agg_scope_find_layout_dim(
     p: *const CScopePlan,
     col: c_int,
@@ -80,7 +62,6 @@ pub unsafe fn sift_agg_scope_find_layout_dim(
     }
     res
 }
-
 pub unsafe fn sift_agg_scope_is_dim_col(p: *const CScopePlan, col: c_int) -> bool {
     let mut ok = false;
     {
@@ -91,178 +72,172 @@ pub unsafe fn sift_agg_scope_is_dim_col(p: *const CScopePlan, col: c_int) -> boo
     }
     ok
 }
-
 pub unsafe fn sift_agg_scope_add_dim_group(p: *mut CScopePlan) -> c_int {
-    let mut slot = 0;
-    {
-        if let Some(plan) = unsafe { p.as_mut() } {
-            unsafe {
+    unsafe {
+        let mut slot = 0;
+        {
+            if let Some(plan) = p.as_mut() {
                 pg_regrow_array(
                     &mut plan.spec.dim_groups,
                     plan.spec.ngroup_dims,
                     &mut plan.cap_groups,
                     4,
                 );
+                slot = plan.spec.ngroup_dims;
+                plan.spec.ngroup_dims += 1;
             }
-            slot = plan.spec.ngroup_dims;
-            plan.spec.ngroup_dims += 1;
         }
+        slot
     }
-    slot
 }
-
-/// Direct C-ABI export of `sift_agg_scope_add_dim_filter` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// `p` must be a valid writable `CScopePlan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_add_dim_filter(
     p: *mut CScopePlan,
     flt: CScopeDimFilter,
 ) -> bool {
-    let mut ok = false;
-    sift_pg_base::ffi_catch_or!((), {
-        if let Some(plan) = unsafe { p.as_mut() } {
-            unsafe {
+    unsafe {
+        let mut ok = false;
+        sift_pg_base::ffi_catch_or!((), {
+            if let Some(plan) = p.as_mut() {
                 pg_regrow_array(
                     &mut plan.spec.dim_filters,
                     plan.spec.ndim_filters,
                     &mut plan.cap_filters,
                     4,
                 );
+                let idx = plan.spec.ndim_filters as usize;
+                let dst = opt_slice_mut(plan.spec.dim_filters, idx + 1);
+                dst[idx] = flt;
+                plan.spec.ndim_filters += 1;
+                if (0..32).contains(&flt.dim) {
+                    plan.spec.dim_mask |= 1u32 << (flt.dim as u32);
+                }
+                ok = true;
             }
-            let idx = plan.spec.ndim_filters as usize;
-            let dst = unsafe { opt_slice_mut(plan.spec.dim_filters, idx + 1) };
-            dst[idx] = flt;
-            plan.spec.ndim_filters += 1;
-            if (0..32).contains(&flt.dim) {
-                plan.spec.dim_mask |= 1u32 << (flt.dim as u32);
-            }
-            ok = true;
-        }
-    });
-    ok
+        });
+        ok
+    }
 }
-
 pub unsafe fn sift_agg_scope_compile_dim_out_group(p: *mut CScopePlan, g: *mut c_void) -> bool {
     unsafe { sift_agg_scope_dim_out_slot(p, g) >= 0 }
 }
-
 pub unsafe fn sift_agg_scope_compile_dim_joins(p: *mut CScopePlan) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        plan.spec.ndim_joins = 0;
-        plan.dim_flt_null_exprs = ptr::null_mut();
-        let n = plan.ndim_rels.max(0) as usize;
-        let dims = layout_dims_vec(&plan.layout);
-        for k in 0..n {
-            let col = dim_fk_col(p, k as c_int)?;
-            let d = if col > 0 {
-                find_layout_dim(&dims, col, 0, 0)
-            } else {
-                -1
-            };
-            if d < 0 {
+    unsafe {
+        let mut ok = false;
+        let _: Result<(), sift_host::SiftError> = (|| {
+            let Some(plan) = p.as_mut() else {
                 return Ok(());
-            }
-            let dr = unsafe { opt_slice(plan.dim_rels, n) }[k];
-            let dj = &mut unsafe { opt_slice_mut(plan.spec.dim_joins, n) }[k];
-            dj.dim = d;
-            dj.left = dr.left;
-            dj.check_dup = dr.check_dup;
-            dj.nout = list_len(p2u(dj.out_exprs))?;
-            if !dr.left {
-                let flt = CScopeDimFilter {
-                    dim: d,
-                    op: 4,
-                    neg: 0,
-                    ival: k as i64,
-                    str_idx: 0,
-                    funcid: 0,
-                    collid: 0,
+            };
+            plan.spec.ndim_joins = 0;
+            plan.dim_flt_null_exprs = ptr::null_mut();
+            let n = plan.ndim_rels.max(0) as usize;
+            let dims = layout_dims_vec(&plan.layout);
+            for k in 0..n {
+                let col = dim_fk_col(p, k as c_int)?;
+                let d = if col > 0 {
+                    find_layout_dim(&dims, col, 0, 0)
+                } else {
+                    -1
                 };
-                if !unsafe { sift_agg_scope_add_dim_filter(p, flt) } {
+                if d < 0 {
                     return Ok(());
                 }
-            } else if dr.check_dup && (0..32).contains(&d) {
-                plan.spec.dim_mask |= 1u32 << (d as u32);
+                let dr = opt_slice(plan.dim_rels, n)[k];
+                let dj = &mut opt_slice_mut(plan.spec.dim_joins, n)[k];
+                dj.dim = d;
+                dj.left = dr.left;
+                dj.check_dup = dr.check_dup;
+                dj.nout = list_len(p2u(dj.out_exprs))?;
+                if !dr.left {
+                    let flt = CScopeDimFilter {
+                        dim: d,
+                        op: 4,
+                        neg: 0,
+                        ival: k as i64,
+                        str_idx: 0,
+                        funcid: 0,
+                        collid: 0,
+                    };
+                    if !sift_agg_scope_add_dim_filter(p, flt) {
+                        return Ok(());
+                    }
+                } else if dr.check_dup && (0..32).contains(&d) {
+                    plan.spec.dim_mask |= 1u32 << (d as u32);
+                }
             }
-        }
-        plan.spec.ndim_joins = plan.ndim_rels;
-        ok = true;
-        Ok(())
-    })();
-    ok
+            plan.spec.ndim_joins = plan.ndim_rels;
+            ok = true;
+            Ok(())
+        })();
+        ok
+    }
 }
-
 pub unsafe fn sift_agg_scope_finalize_dims(p: *mut CScopePlan) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        let grain = if plan.spec.by_month && !plan.month_expr.is_null() {
-            expr_grain(plan.month_expr)? as u8
-        } else {
-            0
-        };
-        let naggs = plan.spec.naggs.max(0) as usize;
-        let aggs: Vec<DimAggCheck> = unsafe { opt_slice(plan.spec.agg, naggs) }
-            .iter()
-            .map(|a| DimAggCheck {
-                kind: a.kind,
-                attno: a.arg.attno,
-                fclause: a.fclause,
-            })
-            .collect();
-        let nrollups = (plan.layout.nrollups.max(0) as usize).min(plan.layout.rollups.len());
-        let rollups: Vec<LayoutRollupDesc> = plan.layout.rollups[..nrollups]
-            .iter()
-            .map(|r| {
-                let mut m = 0u32;
-                for &di in &r.dim[..(r.nd as usize).min(3)] {
-                    m |= 1u32 << u32::from(di);
+    unsafe {
+        let mut ok = false;
+        let _: Result<(), sift_host::SiftError> = (|| {
+            let Some(plan) = p.as_mut() else {
+                return Ok(());
+            };
+            let grain = if plan.spec.by_month && !plan.month_expr.is_null() {
+                expr_grain(plan.month_expr)? as u8
+            } else {
+                0
+            };
+            let naggs = plan.spec.naggs.max(0) as usize;
+            let aggs: Vec<DimAggCheck> = opt_slice(plan.spec.agg, naggs)
+                .iter()
+                .map(|a| DimAggCheck {
+                    kind: a.kind,
+                    attno: a.arg.attno,
+                    fclause: a.fclause,
+                })
+                .collect();
+            let nrollups = (plan.layout.nrollups.max(0) as usize).min(plan.layout.rollups.len());
+            let rollups: Vec<LayoutRollupDesc> = plan.layout.rollups[..nrollups]
+                .iter()
+                .map(|r| {
+                    let mut m = 0u32;
+                    for &di in &r.dim[..(r.nd as usize).min(3)] {
+                        m |= 1u32 << u32::from(di);
+                    }
+                    LayoutRollupDesc { dim_mask: m }
+                })
+                .collect();
+            let Some((used, use_rollup)) = finalize_dims(
+                plan.spec.dim_mask,
+                !plan.leaf.is_null(),
+                plan.spec.by_month,
+                grain,
+                plan.spec.map_each,
+                plan.map_has_cuts,
+                plan.spec.map_agg_mask,
+                plan.layout.bin_meas.w,
+                &aggs,
+                &rollups,
+            ) else {
+                return Ok(());
+            };
+            plan.spec.has_dim_usage = used;
+            plan.spec.use_rollup = use_rollup;
+            let ng = plan.spec.ngroup_dims.max(0) as usize;
+            for s in 0..ng {
+                let dg = &mut opt_slice_mut(plan.spec.dim_groups, ng)[s];
+                if dg.join == -2 {
+                    let re = derived_dim_rewrite(p, dg.expr)?;
+                    if re.is_null() {
+                        return Ok(());
+                    }
+                    dg.attr = list_len(p2u(plan.spec.dim_strs))?;
+                    plan.spec.dim_strs = u2p(lappend(p2u(plan.spec.dim_strs), p2u(re))?);
                 }
-                LayoutRollupDesc { dim_mask: m }
-            })
-            .collect();
-        let Some((used, use_rollup)) = finalize_dims(
-            plan.spec.dim_mask,
-            !plan.leaf.is_null(),
-            plan.spec.by_month,
-            grain,
-            plan.spec.map_each,
-            plan.map_has_cuts,
-            plan.spec.map_agg_mask,
-            plan.layout.bin_meas.w,
-            &aggs,
-            &rollups,
-        ) else {
-            return Ok(());
-        };
-        plan.spec.has_dim_usage = used;
-        plan.spec.use_rollup = use_rollup;
-        let ng = plan.spec.ngroup_dims.max(0) as usize;
-        for s in 0..ng {
-            let dg = &mut unsafe { opt_slice_mut(plan.spec.dim_groups, ng) }[s];
-            if dg.join == -2 {
-                let re = derived_dim_rewrite(p, dg.expr)?;
-                if re.is_null() {
-                    return Ok(());
-                }
-                dg.attr = list_len(p2u(plan.spec.dim_strs))?;
-                plan.spec.dim_strs = u2p(lappend(p2u(plan.spec.dim_strs), p2u(re))?);
             }
-        }
-        ok = true;
-        Ok(())
-    })();
-    ok
+            ok = true;
+            Ok(())
+        })();
+        ok
+    }
 }
-
 impl From<&CScopeDimFilter> for DimFilterPack {
     fn from(f: &CScopeDimFilter) -> Self {
         Self {
@@ -276,7 +251,6 @@ impl From<&CScopeDimFilter> for DimFilterPack {
         }
     }
 }
-
 impl From<&CScopeDimGroup> for DimGroupPack {
     fn from(g: &CScopeDimGroup) -> Self {
         Self {
@@ -288,7 +262,6 @@ impl From<&CScopeDimGroup> for DimGroupPack {
         }
     }
 }
-
 impl From<&CScopeDimJoin> for DimJoinPack {
     fn from(j: &CScopeDimJoin) -> Self {
         Self {
@@ -300,7 +273,6 @@ impl From<&CScopeDimJoin> for DimJoinPack {
         }
     }
 }
-
 unsafe fn map_opt_vec<S, T>(p: *const S, n: c_int) -> Vec<T>
 where
     for<'a> &'a S: Into<T>,
@@ -310,11 +282,6 @@ where
         .map(Into::into)
         .collect()
 }
-
-/// Direct C-ABI export of `sift_agg_scope_dim_pack` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// `s` must be a valid readable `CScopeSpec`.
 pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c_void {
     unsafe {
         scope_pg_call(ptr::null_mut(), || {
@@ -347,11 +314,6 @@ pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_dim_unpack` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// `packed` must be null or a valid PG `List*`; `s` must be a valid writable `CScopeSpec`.
 pub unsafe extern "C" fn sift_agg_scope_dim_unpack(packed: *const c_void, s: *mut CScopeSpec) {
     unsafe {
         scope_pg_call((), || {
@@ -413,140 +375,141 @@ pub unsafe extern "C" fn sift_agg_scope_dim_unpack(packed: *const c_void, s: *mu
         });
     }
 }
-
 pub unsafe fn sift_agg_scope_compile_dim_filter(
     p: *mut CScopePlan,
     filter: *const c_void,
     fclause_out: *mut c_int,
 ) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let (Some(plan), Some(fc_slot)) = (unsafe { p.as_mut() }, unsafe { fclause_out.as_mut() })
-        else {
-            return Ok(());
-        };
-        if plan.ndim_rels > 0
-            && unsafe { sift_agg_scope_compile_dim_join_filter(p, filter, fclause_out) }
-        {
-            ok = true;
-            return Ok(());
-        }
-        let Some(pred) = dim_extract_pred(p, filter, false)? else {
-            return Ok(());
-        };
-        let Some(pk) = parse_pred_kind(pred.kind) else {
-            return Ok(());
-        };
-        let s_opt = if pred.sval.is_null() {
-            None
-        } else {
-            unsafe { CStr::from_ptr(pred.sval) }.to_str().ok()
-        };
-        let Some(res) = compile_dim_filter_pred(pk, pred.dim, pred.neg, pred.ival, s_opt) else {
-            return Ok(());
-        };
-        plan.spec.dim_mask |= res.dim_bit;
-        if let Some(need_s) = res.need_str {
-            let sidx = add_dim_str(p, &need_s)?;
-            *fc_slot = make_dim_fclause(res.tag, res.dim, res.neg, sidx);
-        } else {
-            *fc_slot = res.fclause;
-        }
-        ok = true;
-        Ok(())
-    })();
-    ok
-}
-
-pub unsafe fn sift_agg_scope_compile_dim_qual(p: *mut CScopePlan, clause: *mut c_void) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        if tag(p2u(clause))? == 5 {
-            ok = unsafe { sift_agg_scope_compile_dim_set(p.cast(), clause) };
-            return Ok(());
-        }
-        let Some(pred) = dim_extract_pred(p, clause, true)? else {
-            return Ok(());
-        };
-        let Some(pk) = parse_pred_kind(pred.kind) else {
-            return Ok(());
-        };
-        let Some(r) = compile_dim_qual_pred(pk, pred.dim, pred.neg, pred.ival, pred.bit) else {
-            return Ok(());
-        };
-        let str_idx = if r.need_str && !pred.sval.is_null() {
-            let s = unsafe { crate::guard::cstr_or_empty(pred.sval) };
-            add_dim_str(p, s)?
-        } else {
-            0
-        };
-        let flt = CScopeDimFilter {
-            dim: r.dim,
-            op: r.op,
-            neg: r.neg,
-            ival: r.ival,
-            str_idx,
-            funcid: 0,
-            collid: 0,
-        };
-        ok = unsafe { sift_agg_scope_add_dim_filter(p, flt) };
-        Ok(())
-    })();
-    ok
-}
-
-pub unsafe fn sift_agg_scope_compile_dim_group(p: *mut CScopePlan, g: *mut c_void) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        let ng = plan.spec.ngroup_dims.max(0) as usize;
-        let dgs = unsafe { opt_slice(plan.spec.dim_groups, ng) };
-        for dg in dgs {
-            if dg.join < 0 && expr_eq(p2u(dg.expr), p2u(g))? {
+    unsafe {
+        let mut ok = false;
+        let _: Result<(), sift_host::SiftError> = (|| {
+            let (Some(plan), Some(fc_slot)) = (p.as_mut(), fclause_out.as_mut()) else {
+                return Ok(());
+            };
+            if plan.ndim_rels > 0 && sift_agg_scope_compile_dim_join_filter(p, filter, fclause_out)
+            {
                 ok = true;
                 return Ok(());
             }
-        }
-        if !expr_hashable_det(p2u(g))? {
-            return Ok(());
-        }
-        let mut kind = 0u8;
-        let mut d = scalar_dim(p, g, &mut kind)?;
-        let (dmask, derived) = if d < 0 {
-            let mut dm = 0u32;
-            if !derived_dim_match(p, g, &mut d, &mut dm)? {
+            let Some(pred) = dim_extract_pred(p, filter, false)? else {
+                return Ok(());
+            };
+            let Some(pk) = parse_pred_kind(pred.kind) else {
+                return Ok(());
+            };
+            let s_opt = if pred.sval.is_null() {
+                None
+            } else {
+                CStr::from_ptr(pred.sval).to_str().ok()
+            };
+            let Some(res) = compile_dim_filter_pred(pk, pred.dim, pred.neg, pred.ival, s_opt)
+            else {
+                return Ok(());
+            };
+            plan.spec.dim_mask |= res.dim_bit;
+            if let Some(need_s) = res.need_str {
+                let sidx = add_dim_str(p, &need_s)?;
+                *fc_slot = make_dim_fclause(res.tag, res.dim, res.neg, sidx);
+            } else {
+                *fc_slot = res.fclause;
+            }
+            ok = true;
+            Ok(())
+        })();
+        ok
+    }
+}
+pub unsafe fn sift_agg_scope_compile_dim_qual(p: *mut CScopePlan, clause: *mut c_void) -> bool {
+    unsafe {
+        let mut ok = false;
+        let _: Result<(), sift_host::SiftError> = (|| {
+            if tag(p2u(clause))? == 5 {
+                ok = sift_agg_scope_compile_dim_set(p.cast(), clause);
                 return Ok(());
             }
-            (dm, true)
-        } else {
-            (1u32 << (d as u32), false)
-        };
-        let slot = unsafe { sift_agg_scope_add_dim_group(p) };
-        let (ty, _, coll) = expr_type_mod_coll(p2u(g))?;
-        plan.spec.ngroup_key_dims += 1;
-        let dst = unsafe { opt_slice_mut(plan.spec.dim_groups, (slot + 1) as usize) };
-        dst[slot as usize] = CScopeDimGroup {
-            expr: g,
-            dim: d,
-            r#type: ty,
-            coll,
-            join: if derived { -2 } else { -1 },
-            attr: 0,
-        };
-        plan.spec.dim_mask |= dmask;
-        if slot == 0 {
-            plan.spec.group_dim = d;
-            plan.spec.group_dim_type = ty;
-            plan.dim_group_expr = g;
-        }
-        ok = true;
-        Ok(())
-    })();
-    ok
+            let Some(pred) = dim_extract_pred(p, clause, true)? else {
+                return Ok(());
+            };
+            let Some(pk) = parse_pred_kind(pred.kind) else {
+                return Ok(());
+            };
+            let Some(r) = compile_dim_qual_pred(pk, pred.dim, pred.neg, pred.ival, pred.bit) else {
+                return Ok(());
+            };
+            let str_idx = if r.need_str && !pred.sval.is_null() {
+                let s = crate::guard::cstr_or_empty(pred.sval);
+                add_dim_str(p, s)?
+            } else {
+                0
+            };
+            let flt = CScopeDimFilter {
+                dim: r.dim,
+                op: r.op,
+                neg: r.neg,
+                ival: r.ival,
+                str_idx,
+                funcid: 0,
+                collid: 0,
+            };
+            ok = sift_agg_scope_add_dim_filter(p, flt);
+            Ok(())
+        })();
+        ok
+    }
 }
-
+pub unsafe fn sift_agg_scope_compile_dim_group(p: *mut CScopePlan, g: *mut c_void) -> bool {
+    unsafe {
+        let mut ok = false;
+        let _: Result<(), sift_host::SiftError> = (|| {
+            let Some(plan) = p.as_mut() else {
+                return Ok(());
+            };
+            let ng = plan.spec.ngroup_dims.max(0) as usize;
+            let dgs = opt_slice(plan.spec.dim_groups, ng);
+            for dg in dgs {
+                if dg.join < 0 && expr_eq(p2u(dg.expr), p2u(g))? {
+                    ok = true;
+                    return Ok(());
+                }
+            }
+            if !expr_hashable_det(p2u(g))? {
+                return Ok(());
+            }
+            let mut kind = 0u8;
+            let mut d = scalar_dim(p, g, &mut kind)?;
+            let (dmask, derived) = if d < 0 {
+                let mut dm = 0u32;
+                if !derived_dim_match(p, g, &mut d, &mut dm)? {
+                    return Ok(());
+                }
+                (dm, true)
+            } else {
+                (1u32 << (d as u32), false)
+            };
+            let slot = sift_agg_scope_add_dim_group(p);
+            let (ty, _, coll) = expr_type_mod_coll(p2u(g))?;
+            plan.spec.ngroup_key_dims += 1;
+            let dst = opt_slice_mut(plan.spec.dim_groups, (slot + 1) as usize);
+            dst[slot as usize] = CScopeDimGroup {
+                expr: g,
+                dim: d,
+                r#type: ty,
+                coll,
+                join: if derived { -2 } else { -1 },
+                attr: 0,
+            };
+            plan.spec.dim_mask |= dmask;
+            if slot == 0 {
+                plan.spec.group_dim = d;
+                plan.spec.group_dim_type = ty;
+                plan.dim_group_expr = g;
+            }
+            ok = true;
+            Ok(())
+        })();
+        ok
+    }
+}
 pub unsafe fn sift_agg_scope_dim_join_paths(p: *mut CScopePlan) -> *mut c_void {
     let mut paths = 0u64;
     let _: Result<(), sift_host::SiftError> = (|| {

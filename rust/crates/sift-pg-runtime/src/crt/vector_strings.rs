@@ -1,19 +1,11 @@
-//! Thin C-ABI FFI shim for `src/agg/vexpr/ext_pg.c`, backed by `#![forbid(unsafe_code)]`
-//! `sift_col_am::vexpr_ext_ops`.
-
-use core::ffi::{c_int, c_void};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_col_am::vexpr_eval::fold_ascii_case;
-use sift_col_am::vexpr_eval::has_high_byte;
-
 use crate::c::sift_host_alloc;
 use crate::guard::{opt_slice, opt_slice_mut};
+use core::ffi::{c_int, c_void};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_col_am::vexpr_eval::{fold_ascii_case, has_high_byte};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
-use sift_pg_agg_plan::plan::expr::vector::sift_rs_vx_concat_valid;
-use sift_pg_agg_plan::plan::expr::vector::sift_rs_vx_vword;
-
+use sift_pg_agg_plan::plan::expr::vector::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
+use sift_pg_base::host_result;
 #[inline]
 fn make_strview(bytes: &[u8], ptr: *const u8) -> CSiftStrView {
     let mut prefix = [0u8; 4];
@@ -34,10 +26,8 @@ fn make_strview(bytes: &[u8], ptr: *const u8) -> CSiftStrView {
         u: sift_pg_agg_exec::CSiftStrViewTail { tail },
     }
 }
-
 #[inline]
 fn strview_bytes(sv: &CSiftStrView) -> &[u8] {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let len = sv.len as usize;
         if len <= 12 {
@@ -48,11 +38,6 @@ fn strview_bytes(sv: &CSiftStrView) -> &[u8] {
         }
     }
 }
-
-/// Executes `VEXPR_STR_CONCAT` over `a`, `b` into `d` (allocating >12-byte results in `bcx`).
-///
-/// # Safety
-/// All vector and bitmap pointers must be valid for `n` rows; `bcx` valid for `sift_host_alloc`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_ext_str_concat(
     bcx: *mut HostMemCtx,
@@ -64,7 +49,6 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
     n: u16,
     fail_at: *mut c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_rs_vx_concat_valid(d, a, b, strict, n);
         let nw = usize::from(n).div_ceil(64);
@@ -116,12 +100,6 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
         }
     }
 }
-
-/// Executes `VEXPR_STR_UNARY` (`lower`/`upper`) ASCII fast path in Rust, delegating non-ASCII rows
-/// to a `SIFT_HOST_TRY`-guarded callback `slow_cb`.
-///
-/// # Safety
-/// All vector and bitmap pointers must be valid for `n` rows; `slow_cb` must not unwind via `siglongjmp`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_ext_str_unary(
     bcx: *mut HostMemCtx,
@@ -145,7 +123,6 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
     ) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let nw = usize::from(n).div_ceil(64);
@@ -197,9 +174,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
                             }
                         }
                     } else {
-                        let mut ptr = core::ptr::null();
-                        let mut out_len = 0u32;
-
+                        let (mut ptr, mut out_len) = (core::ptr::null(), 0u32);
                         host_result!(slow_cb(
                             slow_ctx,
                             s.as_ptr(),
@@ -221,11 +196,6 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Computes `d->valid` and `chk` mask for `VEXPR_STR_SUBSTR`.
-///
-/// # Safety
-/// All vector and bitmap pointers must cover `n` rows.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vx_ext_substr_masks(
     d: *mut CSiftVec,
@@ -237,7 +207,6 @@ pub unsafe fn sift_rs_vx_ext_substr_masks(
     n: u16,
     chk_out: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nw = usize::from(n).div_ceil(64);
         let (a_ref, st_ref, ln_ref, d_ref) = (&*a, &*st, &*ln, &mut *d);

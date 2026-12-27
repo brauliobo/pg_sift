@@ -1,17 +1,7 @@
-//! C-ABI FFI exports for `sift-maint` policies:
-//! - Standby horizon 8-slot seqlock ring & wraparound check (`pace.c` -> `sift_maint::horizon`)
-//! - Unified WAL token-bucket & page pacing deadline (`pace.c` -> `sift_maint::wal_budget`)
-//! - Physical standby WAL sender evaluation (`standby.c` -> `sift_maint::standby`)
-//! - VACUUM rewrite cap/budget & parallel space deferral (`vacuum.c`/`vacuum_owed.c` -> `sift_maint::vacuum_policy`)
-//! - Crash-loop marker/counter file tracking & quarantine escalation (`crash.c` -> `sift_maint::crash`)
-
+use crate::sys::runtime::maint::sched::maint_kind_from_u8;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
-use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-
 use sift_maint::crash::CRASH_LIMIT;
 use sift_maint::horizon::{
     HORIZON_RING_SLOTS, HORIZON_SAMPLE_SECS, STANDBY_SAFE_LAG_SECS, wraparound_urgent,
@@ -24,23 +14,17 @@ use sift_maint::vacuum_policy::{
     VacuumPolicyAction, VacuumRewritePolicy, rewrite_budget, rewrite_cap,
 };
 use sift_maint::wal_budget::{WalRateBucket, f2_step_budget, pace_deadline_us, pace_units};
-
-use crate::sys::runtime::maint::sched::maint_kind_from_u8;
-
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 const SAMPLE_INTERVAL_US: i64 = HORIZON_SAMPLE_SECS * 1_000_000;
 const SAFE_LAG_US: i64 = STANDBY_SAFE_LAG_SECS * 1_000_000;
-
-// ============================================================================
-// 1. Standby Horizon Ring (`src/core/ffi.h`)
-// ============================================================================
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CHorizonSample {
     pub ts: AtomicI64,
     pub horizon: AtomicU64,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CStandbyHorizon {
@@ -48,25 +32,17 @@ pub struct CStandbyHorizon {
     pub head: AtomicU32,
     pub slot: [CHorizonSample; HORIZON_RING_SLOTS],
 }
-
-/// # Safety
-/// `r` must point to a valid writable `SiftStandbyHorizon`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_ring_init(r: *mut CStandbyHorizon) {
     if r.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `r` points to 136 writable bytes.
     unsafe { ptr::write_bytes(r, 0, 1) };
 }
-
-/// # Safety
-/// `r` must point to a valid `SiftStandbyHorizon` in SHM or backend memory.
 pub unsafe fn sift_horizon_ring_record(r: *mut CStandbyHorizon, now: i64, raw: u64) -> bool {
     if r.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `r` is valid and properly aligned.
     let ring = unsafe { &*r };
     let v = ring.version.load(Ordering::Acquire);
     if (v & 1) != 0
@@ -93,16 +69,10 @@ pub unsafe fn sift_horizon_ring_record(r: *mut CStandbyHorizon, now: i64, raw: u
     ring.version.store(v.wrapping_add(2), Ordering::Release);
     true
 }
-
-/// Read lagged horizon from seqlock ring (`sift_horizon_ring_lagged`).
-///
-/// # Safety
-/// `r` must point to a valid `SiftStandbyHorizon`.
 pub unsafe fn sift_rs_horizon_ring_lagged(r: *const CStandbyHorizon, now: i64, raw: u64) -> u64 {
     if r.is_null() {
         return raw;
     }
-    // SAFETY: caller guarantees `r` is valid.
     let ring = unsafe { &*r };
     let mut copy = [(0i64, 0u64); HORIZON_RING_SLOTS];
     let mut ok = false;
@@ -142,7 +112,6 @@ pub unsafe fn sift_rs_horizon_ring_lagged(r: *const CStandbyHorizon, now: i64, r
     };
     h.min(raw)
 }
-
 pub fn sift_rs_horizon_wraparound_urgent(
     next_xid: u32,
     oldest_xid: u32,
@@ -150,40 +119,22 @@ pub fn sift_rs_horizon_wraparound_urgent(
 ) -> bool {
     wraparound_urgent(next_xid, oldest_xid, freeze_max_age.max(0) as u32)
 }
-
-// ============================================================================
-// 2. WAL Rate Bucket & Page Pacing (`src/core/ffi.h`)
-// ============================================================================
-
 pub fn sift_f2_pace_deadline_us(now_us: u64, wal_due_us: u64, units: u32, delay_ms: c_int) -> u64 {
     pace_deadline_us(now_us, wal_due_us, units, delay_ms)
 }
-
 pub fn sift_rs_f2_pace_units(acc: &mut u64, npages: u64) -> u32 {
     pace_units(&mut *acc, npages)
 }
-
 pub fn sift_rs_f2_step_budget(sync_standby_active: bool) -> u64 {
     f2_step_budget(sync_standby_active)
 }
-
-/// Lock-free CAS reservation on a DSM `pg_atomic_uint64` WAL token bucket.
-///
-/// # Safety
-/// `bucket` must point to a valid aligned DSM `u64` atomic.
 pub unsafe fn sift_rs_wal_reserve(bucket: *mut u64, now_us: u64, bytes: u64, kbps: i32) -> u64 {
     if bucket.is_null() {
         return now_us;
     }
-    // SAFETY: caller guarantees `bucket` is a valid aligned DSM `pg_atomic_uint64`.
     let atom = unsafe { &*bucket.cast::<AtomicU64>() };
     WalRateBucket::reserve_atomic(atom, now_us, bytes, kbps)
 }
-
-// ============================================================================
-// 3. Physical Standby WAL Sender Evaluation (`src/core/maint/standby.c`)
-// ============================================================================
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CWalSenderSample {
@@ -195,7 +146,6 @@ pub struct CWalSenderSample {
     pub write_lsn: u64,
     pub flush_lsn: u64,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStandbyResult {
     pub found: bool,
@@ -203,11 +153,6 @@ pub struct CStandbyResult {
     pub max_lag_bytes: u64,
     pub replay_floor_lsn: u64,
 }
-
-/// Evaluate physical standby senders using `sift_maint::standby::{evaluate_senders, blocks_tail}`.
-///
-/// # Safety
-/// `samples` must hold `n` elements when `n > 0`; `out` must be writable.
 pub unsafe fn sift_rs_standby_evaluate(
     insert_lsn: u64,
     samples: *const CWalSenderSample,
@@ -216,10 +161,7 @@ pub unsafe fn sift_rs_standby_evaluate(
     standby_conflicts: bool,
     out: &mut CStandbyResult,
 ) {
-    let raw: &[CWalSenderSample] = {
-        // SAFETY: caller guarantees `samples` has `n` valid entries.
-        unsafe { crate::guard::opt_slice(samples, n as usize) }
-    };
+    let raw: &[CWalSenderSample] = { unsafe { crate::guard::opt_slice(samples, n as usize) } };
     let converted: Vec<WalSenderSample> = raw
         .iter()
         .map(|s| WalSenderSample {
@@ -248,33 +190,19 @@ pub unsafe fn sift_rs_standby_evaluate(
         replay_floor_lsn: status.replay_floor_lsn,
     };
 }
-
-// ============================================================================
-// 4. VACUUM Rewrite & Parallel Deferral Policy (`vacuum.c` / `vacuum_owed.c`)
-// ============================================================================
-
 pub fn sift_rs_vacuum_rewrite_cap(limit_mb: i32) -> u64 {
     rewrite_cap(limit_mb.max(0) as u32)
 }
-
 pub fn sift_rs_vacuum_rewrite_budget(limit_mb: i32, aggressive: bool, is_autovacuum: bool) -> u64 {
     rewrite_budget(limit_mb.max(0) as u32, aggressive, is_autovacuum)
 }
-
 pub fn sift_rs_vacuum_parallel_defer(in_parallel_mode: bool, has_active_snapshot: bool) -> bool {
     matches!(
         VacuumRewritePolicy::check_parallel_space_step(in_parallel_mode, has_active_snapshot),
         VacuumPolicyAction::DeferToPreCommit
     )
 }
-
-// ============================================================================
-// 5. Crash Marker / Counter Persistence & Escalation (`src/core/maint/crash.c`)
-// ============================================================================
-
 const CRASH_SUBDIR: &str = "pg_sift/maint_crash";
-
-/// Outcome for one reaped leftover crash marker.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCrashReapEvent {
     pub db: u32,
@@ -284,29 +212,24 @@ pub struct CCrashReapEvent {
     pub crashes: u32,
     pub backoff_us: i64,
 }
-
 fn cstr_path(p: *const c_char) -> Option<PathBuf> {
     if p.is_null() {
         return None;
     }
-    // SAFETY: caller passes a valid NUL-terminated `DataDir` path.
     let s = unsafe { CStr::from_ptr(p) }.to_str().ok()?;
     Some(PathBuf::from(s))
 }
-
 fn write_err_msg(dst: *mut c_char, cap: usize, msg: &str) {
     if dst.is_null() || cap == 0 {
         return;
     }
     let bytes = msg.as_bytes();
     let n = bytes.len().min(cap - 1);
-    // SAFETY: `dst` points to `cap` writable bytes.
     unsafe {
         ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast::<u8>(), n);
         *dst.add(n) = 0;
     }
 }
-
 fn ensure_crash_dir(data_dir: &Path) -> Result<PathBuf, String> {
     let pg_sift = data_dir.join("pg_sift");
     fs::create_dir_all(&pg_sift).map_err(|e| {
@@ -324,7 +247,6 @@ fn ensure_crash_dir(data_dir: &Path) -> Result<PathBuf, String> {
     })?;
     Ok(dir)
 }
-
 fn write_atomic(path: &Path, content: &str, pid: i32, label: &str) -> Result<(), String> {
     let tmp = PathBuf::from(format!("{}.tmp.{pid}", path.display()));
     let mut f = fs::File::create(&tmp)
@@ -347,7 +269,6 @@ fn write_atomic(path: &Path, content: &str, pid: i32, label: &str) -> Result<(),
     }
     Ok(())
 }
-
 fn unlink_ignore_enoent(path: &Path) -> Result<(), String> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -358,7 +279,6 @@ fn unlink_ignore_enoent(path: &Path) -> Result<(), String> {
         )),
     }
 }
-
 fn read_crash_count(dir: &Path, db: u32, rel: u32, kind: u8) -> Result<u32, (i32, String)> {
     let path = dir.join(format!("cnt_{db}_{rel}_{kind}"));
     let raw = match fs::read_to_string(&path) {
@@ -384,11 +304,6 @@ fn read_crash_count(dir: &Path, db: u32, rel: u32, kind: u8) -> Result<u32, (i32
             )
         })
 }
-
-/// Write `run_<worker>` atomically. Returns `0` on OK, `1` on I/O error.
-///
-/// # Safety
-/// `data_dir` is NUL-terminated; `err_buf` has `err_cap` writable bytes.
 pub unsafe fn sift_rs_crash_begin(
     data_dir: *const c_char,
     worker: i32,
@@ -417,11 +332,6 @@ pub unsafe fn sift_rs_crash_begin(
     }
     0
 }
-
-/// Remove `run_<worker>` (ignoring ENOENT). Returns `0` on OK, `1` on I/O error.
-///
-/// # Safety
-/// `data_dir` is NUL-terminated; `err_buf` has `err_cap` writable bytes.
 pub unsafe fn sift_rs_crash_end(
     data_dir: *const c_char,
     worker: i32,
@@ -438,11 +348,6 @@ pub unsafe fn sift_rs_crash_end(
     }
     0
 }
-
-/// Remove `cnt_<db>_<rel>_<kind>` (ignoring ENOENT). Returns `0` on OK, `1` on I/O error.
-///
-/// # Safety
-/// `data_dir` is NUL-terminated; `err_buf` has `err_cap` writable bytes.
 pub unsafe fn sift_rs_crash_count_delete(
     data_dir: *const c_char,
     db: u32,
@@ -463,7 +368,6 @@ pub unsafe fn sift_rs_crash_count_delete(
     }
     0
 }
-
 fn open_crash_dir(
     data_dir: *const c_char,
     err_buf: *mut c_char,
@@ -486,12 +390,6 @@ fn open_crash_dir(
         }
     }
 }
-
-/// Reap all leftover `run_*` markers, increment `cnt_*`, and fill `events_out[0..*count_out]`.
-/// Returns `0` on OK, `1` on I/O error, `2` on malformed marker/counter (`SIFT_DAMAGE_OTHER_DATA`).
-///
-/// # Safety
-/// `data_dir` is NUL-terminated; `events_out` holds `max_events`; `count_out` and `err_buf` valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_crash_reap_leftovers(
     data_dir: *const c_char,
@@ -577,7 +475,6 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
             kind_backoff_us(mk, crashes, naptime_ms)
         };
         if !events_out.is_null() && emitted < max_events {
-            // SAFETY: `emitted < max_events` within caller-owned output buffer.
             unsafe {
                 *events_out.add(emitted as usize) = CCrashReapEvent {
                     db,
@@ -594,16 +491,6 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
     *count_out = emitted;
     0
 }
-
-/// Walk `cnt_<db>_<rel>_*`: if `clear` is true, unlink them; otherwise check if max >= CRASH_LIMIT
-/// and write reason into `reason_buf`. Returns:
-/// - `0`: OK, below threshold (or cleared)
-/// - `1`: OK, `>= CRASH_LIMIT` (reason written into `reason_buf`)
-/// - `-1`: I/O error (message in `err_buf`)
-/// - `-2`: malformed counter file (message in `err_buf`)
-///
-/// # Safety
-/// `data_dir` is NUL-terminated; buffers are writable up to their stated capacities.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_crash_walk_rel(
     data_dir: *const c_char,

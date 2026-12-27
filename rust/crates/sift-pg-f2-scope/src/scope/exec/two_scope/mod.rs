@@ -1,41 +1,25 @@
-//! Live C-ABI FFI exports for `src/col/f2/agg/two_scope/*`.
-
 pub mod exec_bind;
 pub mod exec_collect;
 pub mod exec_emit;
 pub mod exec_plan;
-
+use crate::shared::{
+    CSiftVec, SiftCI128A8, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC,
+    SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeShapeC,
+};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::slice;
-
+use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_f2_agg::two_scope::{
     AggAccC, DaySpan, DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX, ScopeMonthWindowC,
     TwoScopeAccPlanC, TwoScopeDimCollector, TwoScopeDimFilter, build_one_group_acc,
     intersect_day_spans, merge_day_spans, window_from_days,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
-
-use crate::shared::CSiftVec;
-use crate::shared::SiftCI128A8;
-use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeDimC;
-use crate::shared::SiftScopeGroupBinsC;
-use crate::shared::SiftScopeGroupExtC;
-use crate::shared::SiftScopeGroupMC;
-use crate::shared::SiftScopeLeafAggC;
-use crate::shared::SiftScopeShapeC;
-use sift_abi::agg::SVEC_BOOL;
-use sift_abi::agg::SVEC_DATUM;
-use sift_abi::agg::SVEC_F64;
-use sift_abi::agg::SVEC_I32;
-use sift_abi::agg::SVEC_STRVIEW;
-
 #[inline]
 const fn ci128_to_i128(x: SiftCI128A8) -> i128 {
     ((x.hi as u128) << 64 | (x.lo as u128)) as i128
 }
-
 #[inline]
 const fn i128_to_ci128(v: i128) -> SiftCI128A8 {
     SiftCI128A8 {
@@ -43,7 +27,6 @@ const fn i128_to_ci128(v: i128) -> SiftCI128A8 {
         hi: ((v as u128) >> 64) as u64,
     }
 }
-
 /// C-ABI mirror of `TwoEmitGroup` (`src/col/f2/agg/two_scope/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -62,8 +45,6 @@ pub struct TwoEmitGroupC {
     pub min_bits: i64,
     pub max_bits: i64,
 }
-
-/// C-ABI descriptor for one dim filter passed from `two_scope/pg_bridge.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct TwoScopeDimFilterC {
@@ -79,8 +60,6 @@ pub struct TwoScopeDimFilterC {
     pub set_missing: bool,
     pub set_empty: bool,
 }
-
-/// C-ABI descriptor for list-measure slot mapping during `collect_dim_groups`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct TwoScopeCollectDescC {
@@ -97,13 +76,10 @@ pub struct TwoScopeCollectDescC {
     pub period_row: u32,
     pub month_bucket: i32,
 }
-
-/// Opaque handle returned to C for entity-month distinct dedup after `collect_dim_groups`.
 #[derive(Debug)]
 pub struct TwoScopeCollectorHandle {
     collector: TwoScopeDimCollector,
 }
-
 fn shape_rec_layout(shape: &SiftScopeShapeC, nk: u32) -> (usize, usize, usize, usize) {
     let keys_off = 0usize;
     let _ = keys_off;
@@ -130,11 +106,9 @@ fn shape_rec_layout(shape: &SiftScopeShapeC, nk: u32) -> (usize, usize, usize, u
     let rec_size = gb_off + gb_bytes;
     (gm_off, ge_off, gb_off, rec_size)
 }
-
 fn shape_bin_ord(shape: &SiftScopeShapeC, slot: u32) -> usize {
     let w_idx = (slot / 64) as usize;
-    let bit = slot & 63;
-    let mut pop = 0usize;
+    let (bit, mut pop) = (slot & 63, 0usize);
     for w in shape.bin_meas.w.iter().take(w_idx) {
         pop += w.count_ones() as usize;
     }
@@ -144,57 +118,48 @@ fn shape_bin_ord(shape: &SiftScopeShapeC, slot: u32) -> usize {
     }
     pop
 }
-
 fn shape_bin_test(shape: &SiftScopeShapeC, slot: u32) -> bool {
     let w_idx = (slot / 64) as usize;
     let bit = slot & 63;
     w_idx < shape.bin_meas.w.len() && ((shape.bin_meas.w[w_idx] >> bit) & 1) != 0
 }
-
 unsafe fn convert_filters<'a>(
     raw: *const TwoScopeDimFilterC,
     n: i32,
 ) -> Vec<TwoScopeDimFilter<'a>> {
-    if raw.is_null() || n <= 0 {
-        return Vec::new();
+    unsafe {
+        if raw.is_null() || n <= 0 {
+            return Vec::new();
+        }
+        let slice_in = slice::from_raw_parts(raw, n as usize);
+        let mut out = Vec::with_capacity(slice_in.len());
+        for f in slice_in {
+            let vals = crate::guard::opt_slice(f.set_vals, f.set_n as usize);
+            out.push(TwoScopeDimFilter {
+                dim: f.dim.max(0) as usize,
+                op: f.op,
+                is_str: f.is_str,
+                ival: f.ival,
+                str_code: f.str_code,
+                str_missing: f.str_missing,
+                set: DimSetSpec {
+                    vals,
+                    has_null: f.set_has_null,
+                    missing: f.set_missing,
+                    empty: f.set_empty,
+                },
+            });
+        }
+        out
     }
-    // SAFETY: caller guarantees `raw` points to `n` valid `TwoScopeDimFilterC` entries.
-    let slice_in = unsafe { slice::from_raw_parts(raw, n as usize) };
-    let mut out = Vec::with_capacity(slice_in.len());
-    for f in slice_in {
-        // SAFETY: caller guarantees `f.set_vals` holds `f.set_n as usize` readable elements when non-null.
-        let vals = unsafe { crate::guard::opt_slice(f.set_vals, f.set_n as usize) };
-        out.push(TwoScopeDimFilter {
-            dim: f.dim.max(0) as usize,
-            op: f.op,
-            is_str: f.is_str,
-            ival: f.ival,
-            str_code: f.str_code,
-            str_missing: f.str_missing,
-            set: DimSetSpec {
-                vals,
-                has_null: f.set_has_null,
-                missing: f.set_missing,
-                empty: f.set_empty,
-            },
-        });
-    }
-    out
 }
-
-/// # Safety
-/// `sp` must point to `n` writable `DaySpan` elements when `n > 0`.
 pub unsafe extern "C" fn sift_rs_two_scope_merge_day_spans(sp: *mut DaySpan, n: i32) -> i32 {
     if sp.is_null() || n <= 0 {
         return 0;
     }
-    // SAFETY: caller guarantees `sp` is valid for `n` elements.
     let s = unsafe { slice::from_raw_parts_mut(sp, n as usize) };
     merge_day_spans(s) as i32
 }
-
-/// # Safety
-/// `a`, `b`, and `out` must be valid for `na`, `nb`, and `max_out` elements respectively.
 pub unsafe extern "C" fn sift_rs_two_scope_intersect_day_spans(
     a: *const DaySpan,
     na: i32,
@@ -203,7 +168,6 @@ pub unsafe extern "C" fn sift_rs_two_scope_intersect_day_spans(
     out: *mut DaySpan,
     max_out: i32,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if na <= 0 || nb <= 0 || a.is_null() || b.is_null() {
             return 0;
@@ -218,15 +182,10 @@ pub unsafe extern "C" fn sift_rs_two_scope_intersect_day_spans(
         let Some(res) = intersect_day_spans(sa, sb, max_out as usize) else {
             return -1;
         };
-
         sift_pg_base::guard::write_slice(out, res.as_ref());
-
         res.len() as i32
     }
 }
-
-/// # Safety
-/// `s` and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_two_scope_window_from_days(
     s: *const DaySpan,
     unit: i64,
@@ -235,15 +194,8 @@ pub unsafe extern "C" fn sift_rs_two_scope_window_from_days(
     if s.is_null() || out.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `s` and `out` are valid pointers.
     unsafe { *out = window_from_days(*s, unit) };
 }
-
-/// Collects and hash-folds all dim groups of `sd` into a Rust `TwoScopeCollectorHandle`
-/// and writes `TwoEmitGroupC` rows into `out_groups` (capacity >= `sd.ngroups`).
-///
-/// # Safety
-/// All non-null pointers must satisfy their documented sizes and lifetimes.
 pub unsafe fn sift_rs_two_scope_collect_dim_groups(
     cube: *const SiftScopeCubeAccC,
     sd: *const SiftScopeDimC,
@@ -256,7 +208,6 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
     ngroups_out: &mut u32,
     handle_out: *mut *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cube.is_null() || sd.is_null() || dim_slot.is_null() || out_groups.is_null() {
             return false;
@@ -265,7 +216,6 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
         let mut dslot = [-1i32; SIFT_SCOPE_DIMS_CAP];
         let dslot_in = slice::from_raw_parts(dim_slot, SIFT_SCOPE_DIMS_CAP);
         dslot.copy_from_slice(dslot_in);
-
         if d.avg_slot < 0 || (d.avg_slot as u32) >= u32::from(c.shape.nmeas) {
             return false;
         }
@@ -284,7 +234,6 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
         let need_cnt = d.cnt_slot >= 0
             && (d.cnt_slot as u32) < u32::from(c.shape.nmeas)
             && ((d.list_need_mask >> (d.cnt_slot as u32)) & 1) != 0;
-
         for i in 0..(dim.ngroups as usize) {
             let rec_ptr = dim.groups.cast::<u8>().add(i * rec_size);
             let keys = slice::from_raw_parts(rec_ptr.cast::<i64>(), nk as usize);
@@ -352,7 +301,6 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
                 return false;
             }
         }
-
         let ng = collector.groups.len();
         for (idx, g) in collector.groups.iter().enumerate() {
             let mut cg = TwoEmitGroupC {
@@ -379,25 +327,16 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
             for e in 0..SIFT_SCOPE_LIST_ENUM_MAX {
                 cg.enum_leaf[e].sum = i128_to_ci128(g.enum_sums[e]);
             }
-
             out_groups.add(idx).write(cg);
         }
         *ngroups_out = ng as u32;
         if !handle_out.is_null() {
             let boxed = Box::new(TwoScopeCollectorHandle { collector });
-
             *handle_out = Box::into_raw(boxed).cast();
         }
         true
     }
 }
-
-/// Probes entity-month cube dim groups against `handle`, writing matched group indices
-/// (deduped for `ei_plus_1`) into `out_matched_idx` (capacity >= `sd.ngroups`).
-/// Returns `false` if an inexact filter match occurs.
-///
-/// # Safety
-/// All pointers must be valid for their declared lengths.
 pub unsafe fn sift_rs_two_scope_ent_month_match(
     handle: *mut TwoScopeCollectorHandle,
     c: &SiftScopeCubeAccC,
@@ -411,7 +350,6 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
     out_matched_idx: *mut u32,
     nmatched_out: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if handle.is_null() || esd.is_null() || edim_slot.is_null() || out_matched_idx.is_null() {
             return false;
@@ -425,7 +363,6 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
         let (gm_off, _ge_off, _gb_off, rec_size) = shape_rec_layout(&c.shape, enk);
         let flts = convert_filters(filters, nfilters);
         let mut nmatched = 0usize;
-
         for i in 0..(dim.ngroups as usize) {
             let rec_ptr = dim.groups.cast::<u8>().add(i * rec_size);
             let keys = slice::from_raw_parts(rec_ptr.cast::<i64>(), enk as usize);
@@ -443,7 +380,6 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
             {
                 Ok(Some(bi)) => {
                     *out_matched_idx.add(nmatched) = bi as u32;
-
                     nmatched += 1;
                 }
                 Ok(None) => {}
@@ -454,22 +390,11 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
         true
     }
 }
-
-/// Drops a `TwoScopeCollectorHandle`.
-///
-/// # Safety
-/// `ptr` must be null or a pointer returned by `sift_rs_two_scope_collect_dim_groups`.
 pub unsafe fn sift_rs_two_scope_collector_drop(ptr: *mut TwoScopeCollectorHandle) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` came from `Box::into_raw`.
         drop(unsafe { Box::from_raw(ptr) });
     }
 }
-
-/// Computes `AggAccC[naggs]` from `TwoEmitGroupC` (`build_group_acc`).
-///
-/// # Safety
-/// `plans` and `acc_out` must hold `naggs` elements; `g` must be valid.
 pub unsafe extern "C" fn sift_rs_two_scope_build_group_acc(
     plans: *const TwoScopeAccPlanC,
     naggs: i32,
@@ -479,9 +404,6 @@ pub unsafe extern "C" fn sift_rs_two_scope_build_group_acc(
     if plans.is_null() || g.is_null() || acc_out.is_null() || naggs <= 0 {
         return;
     }
-    // SAFETY: caller guarantees `g` is valid.
-    // SAFETY: caller guarantees `plans` has `naggs` elements.
-    // SAFETY: caller guarantees `acc_out` has `naggs` writable elements.
     let (grp, pl, out) = unsafe {
         (
             &*g,
@@ -506,61 +428,49 @@ pub unsafe extern "C" fn sift_rs_two_scope_build_group_acc(
         );
     }
 }
-
-/// Replicates row 0 of `CSiftVec` across `0..n` (`replicate_key_row0`).
-///
-/// # Safety
-/// `v` must be a valid `CSiftVec` with `data` and `valid` sized for at least `n` rows.
 pub unsafe fn sift_rs_two_scope_replicate_key_row0(vec: &mut CSiftVec, n: u32) {
-    if n == 0 {
-        return;
-    }
-    let nwords = (n as usize).div_ceil(64);
-    if vec.valid.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `valid` has `nwords` words.
-    let valid = unsafe { slice::from_raw_parts_mut(vec.valid, nwords) };
-    if (valid[0] & 1) == 0 {
-        valid.fill(0);
-        return;
-    }
-    for (w, slot) in valid.iter_mut().enumerate() {
-        *slot = if w + 1 < nwords || (n & 63) == 0 {
-            !0u64
-        } else {
-            (1u64 << (n & 63)) - 1
-        };
-    }
-    if vec.data.is_null() || n <= 1 {
-        return;
-    }
-    let count = n as usize;
-    // SAFETY: `data` holds `count` elements of the variant's type.
     unsafe {
-        match vec.r#type {
-            SVEC_I32 => splat_first::<i32>(vec.data, count),
-            SVEC_BOOL => splat_first::<u8>(vec.data, count),
-            SVEC_F64 => splat_first::<f64>(vec.data, count),
-            SVEC_STRVIEW => splat_first::<[u64; 2]>(vec.data, count),
-            SVEC_DATUM => splat_first::<usize>(vec.data, count),
-            _ => splat_first::<i64>(vec.data, count),
+        if n == 0 {
+            return;
+        }
+        let nwords = (n as usize).div_ceil(64);
+        if vec.valid.is_null() {
+            return;
+        }
+        let valid = slice::from_raw_parts_mut(vec.valid, nwords);
+        if (valid[0] & 1) == 0 {
+            valid.fill(0);
+            return;
+        }
+        for (w, slot) in valid.iter_mut().enumerate() {
+            *slot = if w + 1 < nwords || (n & 63) == 0 {
+                !0u64
+            } else {
+                (1u64 << (n & 63)) - 1
+            };
+        }
+        if vec.data.is_null() || n <= 1 {
+            return;
+        }
+        let count = n as usize;
+        {
+            match vec.r#type {
+                SVEC_I32 => splat_first::<i32>(vec.data, count),
+                SVEC_BOOL => splat_first::<u8>(vec.data, count),
+                SVEC_F64 => splat_first::<f64>(vec.data, count),
+                SVEC_STRVIEW => splat_first::<[u64; 2]>(vec.data, count),
+                SVEC_DATUM => splat_first::<usize>(vec.data, count),
+                _ => splat_first::<i64>(vec.data, count),
+            }
         }
     }
 }
-
 #[inline]
 unsafe fn splat_first<T: Copy>(data: *mut c_void, count: usize) {
-    // SAFETY: caller guarantees `data` holds `count >= 1` writable `T` elements.
     let sl = unsafe { slice::from_raw_parts_mut(data.cast::<T>(), count) };
     let v0 = sl[0];
     sl[1..].fill(v0);
 }
-
-/// Checks that all required list-measure slots in `cube` are present and not skipped.
-///
-/// # Safety
-/// `cube` and `desc` must be valid pointers.
 pub unsafe fn sift_rs_two_scope_cube_slots_exact(
     c: &SiftScopeCubeAccC,
     d: &TwoScopeCollectDescC,
@@ -569,7 +479,6 @@ pub unsafe fn sift_rs_two_scope_cube_slots_exact(
     if c.leaf.is_null() || d.avg_slot < 0 || (d.avg_slot as u32) >= nmeas {
         return false;
     }
-    // SAFETY: `c.leaf` holds `nmeas` valid `SiftScopeLeafAggC` entries.
     let leaves = unsafe { slice::from_raw_parts(c.leaf, nmeas as usize) };
     use sift_f2_cube::shape::SIFT_SLA_SKIP;
     if (leaves[d.avg_slot as usize].zflags & SIFT_SLA_SKIP) != 0 {
@@ -593,18 +502,6 @@ pub unsafe fn sift_rs_two_scope_cube_slots_exact(
     }
     true
 }
-
-/// Builds a flat `TwoEmitGroupC` from `cube` (`collect_flat_group`).
-/// Returns:
-/// - `0`: empty (`nn == 0`), nothing to emit
-/// - `1`: built `out_group`, no dset needed
-/// - `2`: built `out_group`, use `dset[0]`
-/// - `3`: built `out_group`, use `dset[1]`
-/// - `4`: built `out_group`, needs entity-month fallback
-/// - `-1`: refused / inexact
-///
-/// # Safety
-/// `cube`, `desc`, and `out_group` must be valid pointers.
 pub unsafe fn sift_rs_two_scope_build_flat_group(
     cube: *const SiftScopeCubeAccC,
     d: &TwoScopeCollectDescC,
@@ -612,7 +509,6 @@ pub unsafe fn sift_rs_two_scope_build_flat_group(
     dset_filter_meas: i32,
     out_group: *mut TwoEmitGroupC,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cube.is_null() || out_group.is_null() {
             return -1;
@@ -665,9 +561,7 @@ pub unsafe fn sift_rs_two_scope_build_flat_group(
                 g.enum_leaf[e] = leaves[es];
             }
         }
-
         out_group.write(g);
-
         if !need_dist_ent {
             return 1;
         }
@@ -684,8 +578,6 @@ pub unsafe fn sift_rs_two_scope_build_flat_group(
         4
     }
 }
-
-/// Validates whether a `SiftColOp` is supported for a DICT or INT scope dim filter.
 pub fn sift_rs_two_scope_dim_op_ok(op: u32, is_dict: bool, text_bytes_eq: bool) -> bool {
     use sift_f2_agg::two_scope::{
         COL_CMP_EQ, COL_CMP_GE, COL_CMP_GT, COL_CMP_IN, COL_CMP_ISNULL, COL_CMP_LE, COL_CMP_LT,

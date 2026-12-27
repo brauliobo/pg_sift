@@ -1,46 +1,26 @@
-//! Emit, unpack, upsert, and teardown helpers for `SiftCompact` (`src/agg/gen/gen.h`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
-
-use sift_agg_group::keytab::compact_inline_upsert_key;
-use sift_agg_group::keytab::compact_next_occupied_slot;
-use sift_agg_group::keytab::compact_strk_slot_key;
-
-use crate::abi::vec::CSiftAggSlot64;
-use crate::c::sift_host_free;
-use crate::group::cmp::{CSiftCompact, cmp_bytes, cmp_free_all};
-
 use crate::abi::agg::CAggAcc;
 use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::vec::CSiftAggSlot64;
+use crate::c::sift_host_free;
 use crate::consts::{SAGG_AVG, SAGG_SUM};
+use crate::group::cmp::{CSiftCompact, cmp_bytes, cmp_free_all};
 use crate::group::compact::{cmp_count, state_words};
 use crate::group::fast::{CSiftInlineKey16, sift_pack_get};
-
-/// Returns the row count of a compact slot (`group_compact_count`).
-///
-/// # Safety
-/// `set_raw` and `slot` must be valid pointers.
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_agg_group::keytab::{
+    compact_inline_upsert_key, compact_next_occupied_slot, compact_strk_slot_key,
+};
 pub unsafe extern "C" fn group_compact_count(set_raw: *const c_void, slot: *const u64) -> u64 {
-    // SAFETY: reads `set->cmp` and slot count.
-    let c = unsafe { &*(*set_raw.cast::<CAggSet>()).cmp };
-    // SAFETY: `slot` is valid.
-    unsafe { cmp_count(c, slot) }
+    unsafe {
+        let c = &*(*set_raw.cast::<CAggSet>()).cmp;
+        cmp_count(c, slot)
+    }
 }
-
-/// Advances a compact table cursor (`sift_rs_compact_next_slot`).
-///
-/// # Safety
-/// `c_raw` and `at` must be valid pointers.
 pub unsafe fn sift_rs_compact_next_slot(c_raw: *const CSiftCompact, at: *mut u64) -> *const u64 {
-    // SAFETY: `c_raw`, `at`, and `c.tab[..cap*sw]` are valid per caller contract.
     unsafe {
         let c = &*c_raw;
-        let cur = *at as usize;
-        let cap = c.cap as usize;
-        let sw = c.sw as usize;
-        let cw = c.cw as usize;
+        let (cur, cap, sw, cw) = (*at as usize, c.cap as usize, c.sw as usize, c.cw as usize);
         let cshift = c.cshift as u32;
         if cur < cap && !c.tab.is_null() {
             let tab = slice::from_raw_parts(c.tab, cap * sw);
@@ -57,28 +37,20 @@ pub unsafe fn sift_rs_compact_next_slot(c_raw: *const CSiftCompact, at: *mut u64
         ptr::null()
     }
 }
-
-/// Unpacks compact slot accumulators into `acc[0..naggs]` (`group_compact_acc`).
-///
-/// # Safety
-/// `g_raw`, `set_raw`, `slot`, and `acc` must be valid pointers.
 pub unsafe fn group_compact_acc(
     g_raw: *const c_void,
     set_raw: *const c_void,
     slot: *const u64,
     acc: *mut CAggAcc,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (c, spec) = {
             let g = &*g_raw.cast::<CSiftAggGroup>();
             let set = &*set_raw.cast::<CAggSet>();
             (&*set.cmp, &*g.spec)
         };
-        let naggs = spec.naggs as usize;
-        let aggs = spec.agg;
+        let (naggs, aggs) = (spec.naggs as usize, spec.agg);
         let count = cmp_count(c, slot) as i64;
-
         for j in 0..naggs {
             let dst = &mut *acc.add(j);
             *dst = CAggAcc {
@@ -93,13 +65,11 @@ pub unsafe fn group_compact_acc(
                 let words = state_words(a) as usize;
                 let kind = a.kind;
                 *dst = CAggAcc::default();
-
                 ptr::copy_nonoverlapping(
                     slot.add(wo as usize).cast::<u8>(),
                     ptr::from_mut(dst).cast::<u8>(),
                     words * 8,
                 );
-
                 if words == 2 && (kind == SAGG_SUM || kind == SAGG_AVG) {
                     dst.v1 = if (dst.v0 as i64) < 0 { -1 } else { 0 };
                 }
@@ -107,18 +77,12 @@ pub unsafe fn group_compact_acc(
         }
     }
 }
-
-/// Extracts key column `i` from a compact slot (`sift_rs_compact_slot_key`).
-///
-/// # Safety
-/// `c_raw`, `slot`, and `x` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_compact_slot_key(
     c_raw: *const CSiftCompact,
     slot: *const u64,
     i: c_int,
     x: *mut i64,
 ) -> bool {
-    // SAFETY: `c_raw`, `slot[..c.kw]`, and `x` are valid per caller contract.
     unsafe {
         let c = &*c_raw;
         if c.kw == 1 {
@@ -146,11 +110,6 @@ pub unsafe extern "C" fn sift_rs_compact_slot_key(
         sift_pack_get(&c.pack, &k, i, x)
     }
 }
-
-/// Extracts the string slice for a text key in a compact slot (`sift_rs_compact_slot_text`).
-///
-/// # Safety
-/// `c_raw`, `slot`, `p_out`, and `len_out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_compact_slot_text(
     c_raw: *const CSiftCompact,
     slot: *const u64,
@@ -158,7 +117,6 @@ pub unsafe extern "C" fn sift_rs_compact_slot_text(
     p_out: *mut *const c_char,
     len_out: *mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &*c_raw;
         if c.strm {
@@ -175,7 +133,6 @@ pub unsafe extern "C" fn sift_rs_compact_slot_text(
         }
     }
 }
-
 pub(crate) unsafe fn compact_upsert(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -207,8 +164,7 @@ pub(crate) unsafe fn compact_upsert(
             if !sift_rs_compact_slot_key(c, slot, i, &mut value) {
                 nulls |= 1u64 << i;
             } else if i == c.strk {
-                let mut text = ptr::null();
-                let mut len = 0;
+                let (mut text, mut len) = (ptr::null(), 0);
                 sift_rs_compact_slot_text(c, slot, value, &mut text, &mut len);
                 crate::leaf::append_text_key(buf, text.cast(), len)?;
             } else {
@@ -218,50 +174,39 @@ pub(crate) unsafe fn compact_upsert(
         crate::spill::group::insert_wide(ht, &*buf, nulls)
     }
 }
-
-/// Returns total bytes held by the compact table (`group_compact_bytes`).
-///
-/// # Safety
-/// `set_raw` must be a valid `AggSet *`.
 pub unsafe fn group_compact_bytes(set_raw: *const c_void) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = (*set_raw.cast::<CAggSet>()).cmp;
         if c.is_null() { 0 } else { cmp_bytes(c) }
     }
 }
-
-/// Frees the compact table attached to `set` (`group_compact_free`).
-///
-/// # Safety
-/// `set_raw` must be a valid `AggSet *`.
 pub unsafe extern "C" fn group_compact_free(set_raw: *mut c_void) {
-    // SAFETY: `set_raw` points to a valid `CAggSet`.
-    let set = unsafe { &mut *set_raw.cast::<CAggSet>() };
-    let c_ptr = set.cmp;
-    if c_ptr.is_null() {
-        return;
-    }
-    // SAFETY: `c_ptr` is valid and owns all its sub-allocations.
     unsafe {
-        cmp_free_all(c_ptr);
-        let c = &*c_ptr;
-        if !c.emit_acc.is_null() {
-            sift_host_free(c.emit_acc);
+        let set = &mut *set_raw.cast::<CAggSet>();
+        let c_ptr = set.cmp;
+        if c_ptr.is_null() {
+            return;
         }
-        if !c.code_id.is_null() {
-            sift_host_free(c.code_id);
+        {
+            cmp_free_all(c_ptr);
+            let c = &*c_ptr;
+            if !c.emit_acc.is_null() {
+                sift_host_free(c.emit_acc);
+            }
+            if !c.code_id.is_null() {
+                sift_host_free(c.code_id);
+            }
+            if !c.code_ent.is_null() {
+                sift_host_free(c.code_ent);
+            }
+            if !c.rowk.is_null() {
+                sift_host_free(c.rowk);
+            }
+            if !c.word.is_null() {
+                sift_host_free(c.word);
+            }
+            sift_host_free(c_ptr);
         }
-        if !c.code_ent.is_null() {
-            sift_host_free(c.code_ent);
-        }
-        if !c.rowk.is_null() {
-            sift_host_free(c.rowk);
-        }
-        if !c.word.is_null() {
-            sift_host_free(c.word);
-        }
-        sift_host_free(c_ptr);
+        set.cmp = ptr::null_mut();
     }
-    set.cmp = ptr::null_mut();
 }

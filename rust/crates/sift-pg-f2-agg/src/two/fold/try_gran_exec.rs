@@ -1,13 +1,4 @@
-//! Two-level preagg per-granule cube matching and entry point.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::format::SIFT_PART_EXT_PREAGG;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
-
+use super::par::{two_preagg_batch_add, two_preagg_batch_is_sync, two_preagg_batch_sel_scratch};
 use crate::common::{err_failed, finish_out, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::dist::{
@@ -40,15 +31,18 @@ use crate::two::shared::cache::{
     two_preagg_has_viable_stored, two_preagg_shared_read_gran, two_preagg_shared_sel_get,
 };
 use crate::two::star_read::{CSiftPreaggReadSpec, two_preagg_star_read_spec};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_PART_EXT_PREAGG;
 use sift_abi::format::SIFT_PCUBE_PER_FACT;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-
-use super::par::{two_preagg_batch_add, two_preagg_batch_is_sync, two_preagg_batch_sel_scratch};
-
 unsafe fn prep_partial_months(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -57,7 +51,6 @@ unsafe fn prep_partial_months(
     month_dim: c_int,
     date_leaf: c_int,
 ) -> bool {
-    // SAFETY: `ctx`, `o`, `cd` are valid.
     unsafe {
         if !sift_agg_preagg_elem_cal_ok(
             o,
@@ -96,13 +89,11 @@ unsafe fn prep_partial_months(
         true
     }
 }
-
 unsafe fn two_preagg_try_cube(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `ctx`, `ctx.pb`, `o` are valid.
     unsafe {
         let offer = &*o;
         let allow_partial = ctx.allow_partial_month
@@ -490,13 +481,11 @@ unsafe fn two_preagg_try_cube(
         done && !err_failed(err)
     }
 }
-
 unsafe fn two_preagg_try_bound(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `ctx` and `o` are valid.
     unsafe {
         let offer = &*o;
         if !offer.patch.is_null() && ctx.pb.stored.is_null() {
@@ -533,13 +522,11 @@ unsafe fn two_preagg_try_bound(
         false
     }
 }
-
 pub(crate) unsafe fn two_preagg_try_granule_rs(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `ctx`, `ctx.outer_group`, `o` are valid.
     unsafe {
         if !sift_agg_group_takes_cells(ctx.outer_group.cast()) || !two_preagg_pair_gran_ok(ctx, o) {
             return false;
@@ -579,11 +566,6 @@ pub(crate) unsafe fn two_preagg_try_granule_rs(
         ok && !err_failed(err)
     }
 }
-
-/// Attempts to answer one granule (or whole part) from preagg cubes (`two_preagg_try_granule`).
-///
-/// # Safety
-/// `arg` (`TwoPreaggCtx *`), `o`, `out`, and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_preagg_try_granule(
     arg: *mut c_void,
@@ -591,7 +573,6 @@ pub unsafe extern "C" fn sift_rs_two_preagg_try_granule(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ok = false;
         let _ = {

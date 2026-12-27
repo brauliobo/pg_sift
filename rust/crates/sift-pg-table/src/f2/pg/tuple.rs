@@ -123,7 +123,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 pg_call!(clear_slot(in_slot: *mut c_void) => sift_table_pg_clear_slot);
 pg_call!(store_virtual(in_slot: *mut c_void) => sift_table_pg_store_virtual);
 pg_call!(copy_tuple(in_tuple: *mut c_void) -> *mut c_void => sift_table_pg_copy_tuple);

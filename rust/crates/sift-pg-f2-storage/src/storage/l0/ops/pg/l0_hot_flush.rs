@@ -1,14 +1,3 @@
-//! Pure-Rust L0 core, xlog, hot-partition, and shard_dir PG leaf wrappers
-//! replacing `src/host_pg/f2_l0_pg.c`, `f2_l0_pg_slab.c` hot helpers, and `f2_l0_pg_stage.c` shard_dir leaves.
-
-use core::ffi::c_void;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
@@ -30,19 +19,20 @@ use crate::f2::storage::l0::ops::{
 };
 use crate::f2::storage::l0::rowbuf::{CRowBuf, sift_r3_rowbuf_new_named, sift_rowbuf_free};
 use crate::f2::storage::root::stor::stor_rel_info;
-use crate::storage::l0::ops::pg::l0::sift_r3_l0_hot_scan_dir_try;
-use crate::storage::l0::ops::pg::l0::sift_r3_l0_part_lock_acquire_try;
-use crate::storage::l0::ops::pg::l0_hot::DirFlushStamp;
-use crate::storage::l0::ops::pg::l0_hot::HotFlushCtx;
-use crate::storage::l0::ops::pg::l0_hot::hot_gate;
-use crate::storage::l0::ops::pg::l0_hot::hot_part_lock_release;
-use crate::storage::l0::ops::pg::l0_hot::hot_shm_load_sync;
-use crate::storage::l0::ops::pg::l0_hot::hot_xid_floor;
-use crate::storage::l0::ops::pg::l0_hot::requeue_draining_flush;
-use crate::storage::l0::ops::pg::l0_hot::rs_add_flush_stamp;
-use crate::storage::l0::ops::pg::l0_hot::rs_admit_hot_part;
-use crate::storage::l0::ops::pg::l0_hot::rs_flush_anchor;
-use crate::storage::l0::ops::pg::l0_hot::rs_flush_publish;
+use crate::storage::l0::ops::pg::l0::{
+    sift_r3_l0_hot_scan_dir_try, sift_r3_l0_part_lock_acquire_try,
+};
+use crate::storage::l0::ops::pg::l0_hot::{
+    DirFlushStamp, HotFlushCtx, hot_gate, hot_part_lock_release, hot_shm_load_sync, hot_xid_floor,
+    requeue_draining_flush, rs_add_flush_stamp, rs_admit_hot_part, rs_flush_anchor,
+    rs_flush_publish,
+};
+use core::ffi::c_void;
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Result<(), SiftError> {
     let mut edit = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
     edit.part_id = hf.part_id;
@@ -55,7 +45,6 @@ unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Res
     edit.committed = &mut hf.committed;
     manifest_commit_inner(rel, &edit).map(|_| ())
 }
-
 unsafe fn hot_flush_read_write_part(
     rel: *mut HostRel,
     part_id: u64,
@@ -66,7 +55,6 @@ unsafe fn hot_flush_read_write_part(
     adm_ptr: *const c_void,
     budgeted_gate: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
             spec.cast(),
@@ -93,7 +81,6 @@ unsafe fn hot_flush_read_write_part(
             hot_gate(1)?;
         }
         let mut adm = false;
-
         sift_r3_l0_slab_write_part(
             rel,
             part_id,
@@ -106,7 +93,6 @@ unsafe fn hot_flush_read_write_part(
         Ok(adm)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_hot_flush_body_try(
     t: *mut c_void,
@@ -122,7 +108,6 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
     part_out: &mut CPartDesc,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *admitted_out = false;
         *has_part_out = false;
@@ -326,7 +311,6 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
         unit_to_status(res, err)
     }
 }
-
 pub unsafe fn sift_r3_l0_hot_flush_post_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -354,7 +338,6 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
     }
     SiftStatus::Ok
 }
-
 pub unsafe fn sift_r3_l0_hot_test_fatal_try(part_id: u64) -> Result<(), SiftError> {
     let mut r = SiftF2BlReq::default()
         .with_i32s([2, 5])

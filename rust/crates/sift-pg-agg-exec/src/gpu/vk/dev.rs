@@ -1,9 +1,4 @@
-//! Vulkan device open, close, calibration, and `sift_vk_test_dcol` (`agg/vk/{dev,test}.c`).
-
 use crate::gpu::vk::abi;
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-
 #[allow(unused_imports)]
 use crate::gpu::vk::abi::*;
 use crate::gpu::vk::cache::{cache_find_idx, free_tabs, make_cache};
@@ -14,63 +9,59 @@ use crate::gpu::vk::mem::{
 };
 use crate::gpu::vk::pipe::{free_pipelines, free_slots, make_pipelines, make_slots};
 use crate::gpu::vk::run::{settle_all, wait_slot};
-
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
 macro_rules! load_dev_fn {
-    ($gdpa:expr, $dev:expr, $name:literal, $ty:ty) => {{
-        // SAFETY: `gdpa` returns a Vulkan device function pointer matching `$ty`.
-        unsafe { $gdpa($dev, $name.as_ptr().cast::<c_char>()).map(|p| cast_vk_fn::<$ty>(p)) }
-    }};
+    ($gdpa:expr, $dev:expr, $name:literal, $ty:ty) => {{ unsafe { $gdpa($dev, $name.as_ptr().cast::<c_char>()).map(|p| cast_vk_fn::<$ty>(p)) } }};
 }
-
 fn pick_queues(vk: &mut SiftVk) -> bool {
-    let Some(get_qfp) = vk.fns.get_phys_qfp else {
-        return false;
-    };
-    let mut nq = 0u32;
-    // SAFETY: queries queue family count.
-    unsafe { get_qfp(vk.pd, &mut nq, ptr::null_mut()) };
-    let mut nq = nq.min(32);
-    let mut qfp = [VkQueueFamilyProperties {
-        queue_flags: 0,
-        queue_count: 0,
-        timestamp_valid_bits: 0,
-        min_image_transfer_granularity: abi::VkExtent3D {
-            width: 0,
-            height: 0,
-            depth: 0,
-        },
-    }; 32];
-    // SAFETY: reads queue family properties.
-    unsafe { get_qfp(vk.pd, &mut nq, qfp.as_mut_ptr()) };
-    vk.cf = u32::MAX;
-    vk.tf = u32::MAX;
-    for (i, q) in qfp[..nq as usize].iter().enumerate() {
-        if (q.queue_flags & VK_QUEUE_COMPUTE_BIT) != 0
-            && (vk.cf == u32::MAX || (q.queue_flags & VK_QUEUE_GRAPHICS_BIT) == 0)
-        {
-            vk.cf = i as u32;
-            vk.stamps = q.timestamp_valid_bits > 0 && vk.props.timestamp_period() > 0.0;
+    unsafe {
+        let Some(get_qfp) = vk.fns.get_phys_qfp else {
+            return false;
+        };
+        let mut nq = 0u32;
+        get_qfp(vk.pd, &mut nq, ptr::null_mut());
+        let mut nq = nq.min(32);
+        let mut qfp = [VkQueueFamilyProperties {
+            queue_flags: 0,
+            queue_count: 0,
+            timestamp_valid_bits: 0,
+            min_image_transfer_granularity: abi::VkExtent3D {
+                width: 0,
+                height: 0,
+                depth: 0,
+            },
+        }; 32];
+        get_qfp(vk.pd, &mut nq, qfp.as_mut_ptr());
+        vk.cf = u32::MAX;
+        vk.tf = u32::MAX;
+        for (i, q) in qfp[..nq as usize].iter().enumerate() {
+            if (q.queue_flags & VK_QUEUE_COMPUTE_BIT) != 0
+                && (vk.cf == u32::MAX || (q.queue_flags & VK_QUEUE_GRAPHICS_BIT) == 0)
+            {
+                vk.cf = i as u32;
+                vk.stamps = q.timestamp_valid_bits > 0 && vk.props.timestamp_period() > 0.0;
+            }
         }
-    }
-    if vk.cf == u32::MAX {
-        write_cstr(&mut vk.err, "device has no compute queue");
-        return false;
-    }
-    for (i, q) in qfp[..nq as usize].iter().enumerate() {
-        if (q.queue_flags & VK_QUEUE_TRANSFER_BIT) != 0
-            && (q.queue_flags & (VK_QUEUE_COMPUTE_BIT | VK_QUEUE_GRAPHICS_BIT)) == 0
-        {
-            vk.tf = i as u32;
+        if vk.cf == u32::MAX {
+            write_cstr(&mut vk.err, "device has no compute queue");
+            return false;
         }
+        for (i, q) in qfp[..nq as usize].iter().enumerate() {
+            if (q.queue_flags & VK_QUEUE_TRANSFER_BIT) != 0
+                && (q.queue_flags & (VK_QUEUE_COMPUTE_BIT | VK_QUEUE_GRAPHICS_BIT)) == 0
+            {
+                vk.tf = i as u32;
+            }
+        }
+        vk.split_queues = vk.tf != u32::MAX;
+        if !vk.split_queues {
+            vk.tf = vk.cf;
+        }
+        vk.caps.dedicated_transfer = vk.split_queues;
+        true
     }
-    vk.split_queues = vk.tf != u32::MAX;
-    if !vk.split_queues {
-        vk.tf = vk.cf;
-    }
-    vk.caps.dedicated_transfer = vk.split_queues;
-    true
 }
-
 fn calibrate(vk: &mut SiftVk) {
     let ccb = vk.slot[0].ccb;
     let fence = vk.slot[0].fence;
@@ -101,7 +92,6 @@ fn calibrate(vk: &mut SiftVk) {
     else {
         return;
     };
-    // SAFETY: valid device, command buffer, arena, and fence handles.
     unsafe {
         if reset_cb(ccb, 0) != VK_SUCCESS || begin_cb(ccb, &bi) != VK_SUCCESS {
             return;
@@ -138,7 +128,6 @@ fn calibrate(vk: &mut SiftVk) {
         reset_f(vk.dev, 1, &fence);
     }
 }
-
 fn load_device_fns(vk: &mut SiftVk) {
     let Some(gdpa) = vk.fns.get_dev_proc_addr else {
         return;
@@ -223,9 +212,7 @@ fn load_device_fns(vk: &mut SiftVk) {
     vk.fns.get_qp_res = load_dev_fn!(gdpa, d, b"vkGetQueryPoolResults\0", abi::PfnGetQpRes);
     vk.fns.dev_wait_idle = load_dev_fn!(gdpa, d, b"vkDeviceWaitIdle\0", abi::PfnDevWaitIdle);
 }
-
 fn make_device(vk: &mut SiftVk, cache_bytes: u64) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let prio = 1.0f32;
         let qi = [
@@ -317,9 +304,7 @@ fn make_device(vk: &mut SiftVk, cache_bytes: u64) -> bool {
         true
     }
 }
-
 fn release_dev(vk: &mut SiftVk) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !vk.dev.is_null() {
             if !vk.lost
@@ -361,17 +346,11 @@ fn release_dev(vk: &mut SiftVk) {
         }
     }
 }
-
-/// Closes a Vulkan device handle (`sift_vk_close`).
-///
-/// # Safety
-/// `vk` must be null or a pointer returned by `sift_vk_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_close(vk: *mut SiftVk) {
     if vk.is_null() {
         return;
     }
-    // SAFETY: `vk` was allocated via `Box::into_raw` in `sift_vk_open`.
     let mut b = unsafe { Box::from_raw(vk) };
     let old = sigs_block();
     if b.inflight {
@@ -382,11 +361,6 @@ pub unsafe extern "C" fn sift_vk_close(vk: *mut SiftVk) {
     let acc = b.accounted;
     account(&mut b, -acc);
 }
-
-/// Opens a Vulkan device and VRAM chunk cache (`sift_vk_open`).
-///
-/// # Safety
-/// `device` (if non-null) and `err[..errlen]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_open(
     device: *const c_char,
@@ -395,118 +369,113 @@ pub unsafe extern "C" fn sift_vk_open(
     err: *mut c_char,
     errlen: usize,
 ) -> *mut SiftVk {
-    let mut vk = SiftVk::new_zeroed();
-    if !open_instance(&mut vk, err, errlen) {
-        if !vk.inst.is_null() {
-            drop_instance(&mut vk);
-        }
-        return ptr::null_mut();
-    }
-    let sel = if device.is_null() {
-        ""
-    } else {
-        // SAFETY: caller passes valid NUL-terminated string.
-        unsafe { CStr::from_ptr(device) }.to_str().unwrap_or("")
-    };
-    let mut pr = Vec::with_capacity(MAXDEV);
-    let old = sigs_block();
-    let mut probe_err: [c_char; 256] = [0; 256];
-    let n = probe_all(&vk, &mut pr, probe_err.as_mut_ptr(), probe_err.len());
-    if n < 0 {
-        vk.err = probe_err;
-    }
-    let pick = if n < 0 {
-        -1
-    } else {
-        choose(&pr, sel, allow_software)
-    };
-    let mut ok = false;
-    if n >= 0 && pick < 0 {
-        let msg = if !sel.is_empty() {
-            format!("no Vulkan device matches \"{sel}\"")
-        } else {
-            "no usable hardware Vulkan device (sift.gpu = on takes a software one)".to_owned()
-        };
-        write_cstr(&mut vk.err, &msg);
-    } else if pick >= 0 && !pr[pick as usize].info.usable {
-        let p = &pr[pick as usize];
-        write_cstr(
-            &mut vk.err,
-            &format!(
-                "\"{}\": {}",
-                cstr_to_str(&p.info.name),
-                cstr_to_str(&p.info.why)
-            ),
-        );
-    } else if pick >= 0 {
-        let p = &pr[pick as usize];
-        let d = &p.info;
-        vk.pd = p.pd;
-        vk.props.set_timestamp_period(0.0);
-        if let Some(f) = vk.fns.get_phys_props {
-            // SAFETY: valid physical device and props struct.
-            unsafe { f(vk.pd, &mut vk.props) };
-        }
-        let mut mp2 = VkPhysicalDeviceMemoryProperties2 {
-            s_type: VK_STYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2,
-            p_next: ptr::null_mut(),
-            memory_properties: vk.mp,
-        };
-        if let Some(f) = vk.fns.get_phys_mem_props2 {
-            // SAFETY: valid physical device and mp2.
-            unsafe { f(vk.pd, &mut mp2) };
-            vk.mp = mp2.memory_properties;
-        }
-        write_cstr(&mut vk.caps.name, cstr_to_str(&d.name));
-        vk.caps.software = d.r#type == 4;
-        vk.caps.ext_budget = p.budget;
-        vk.caps.ext_pci = p.pcibus;
-        vk.caps.subgroup_size = p.subgroup;
-        vk.caps.shared_bytes = p.shared_bytes;
-        vk.caps.pcie_gbps = d.pcie_gbps;
-        vk.caps.vram_bytes = d.vram_bytes;
-        vk.caps.pci_bus = d.pci_bus;
-        vk.caps.pci_dev = d.pci_dev;
-        vk.caps.uma = d.r#type == 1;
-        for i in 0..vk.mp.memory_type_count.min(32) as usize {
-            let mt = vk.mp.memory_types[i];
-            let both = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
-            if (mt.property_flags & both) == both
-                && (mt.heap_index as usize) < 16
-                && vk.mp.memory_heaps[mt.heap_index as usize].size >= (512 << 20)
-            {
-                vk.caps.rebar = true;
+    unsafe {
+        let mut vk = SiftVk::new_zeroed();
+        if !open_instance(&mut vk, err, errlen) {
+            if !vk.inst.is_null() {
+                drop_instance(&mut vk);
             }
+            return ptr::null_mut();
         }
-        ok = pick_queues(&mut vk) && make_device(&mut vk, cache_bytes);
-        vk.caps.vram_budget_free = heap_budget_free(&vk);
-    }
-    sigs_restore(&old);
-    if !ok {
-        let msg = cstr_to_str(&vk.err);
-        write_cstr_ptr(
-            err,
-            errlen,
-            if msg.is_empty() {
-                "the Vulkan device cannot be opened"
+        let sel = if device.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(device).to_str().unwrap_or("")
+        };
+        let mut pr = Vec::with_capacity(MAXDEV);
+        let old = sigs_block();
+        let mut probe_err: [c_char; 256] = [0; 256];
+        let n = probe_all(&vk, &mut pr, probe_err.as_mut_ptr(), probe_err.len());
+        if n < 0 {
+            vk.err = probe_err;
+        }
+        let pick = if n < 0 {
+            -1
+        } else {
+            choose(&pr, sel, allow_software)
+        };
+        let mut ok = false;
+        if n >= 0 && pick < 0 {
+            let msg = if !sel.is_empty() {
+                format!("no Vulkan device matches \"{sel}\"")
             } else {
-                msg
-            },
-        );
-        let old2 = sigs_block();
-        release_dev(&mut vk);
-        sigs_restore(&old2);
-        return ptr::null_mut();
+                "no usable hardware Vulkan device (sift.gpu = on takes a software one)".to_owned()
+            };
+            write_cstr(&mut vk.err, &msg);
+        } else if pick >= 0 && !pr[pick as usize].info.usable {
+            let p = &pr[pick as usize];
+            write_cstr(
+                &mut vk.err,
+                &format!(
+                    "\"{}\": {}",
+                    cstr_to_str(&p.info.name),
+                    cstr_to_str(&p.info.why)
+                ),
+            );
+        } else if pick >= 0 {
+            let p = &pr[pick as usize];
+            let d = &p.info;
+            vk.pd = p.pd;
+            vk.props.set_timestamp_period(0.0);
+            if let Some(f) = vk.fns.get_phys_props {
+                f(vk.pd, &mut vk.props);
+            }
+            let mut mp2 = VkPhysicalDeviceMemoryProperties2 {
+                s_type: VK_STYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2,
+                p_next: ptr::null_mut(),
+                memory_properties: vk.mp,
+            };
+            if let Some(f) = vk.fns.get_phys_mem_props2 {
+                f(vk.pd, &mut mp2);
+                vk.mp = mp2.memory_properties;
+            }
+            write_cstr(&mut vk.caps.name, cstr_to_str(&d.name));
+            vk.caps.software = d.r#type == 4;
+            vk.caps.ext_budget = p.budget;
+            vk.caps.ext_pci = p.pcibus;
+            vk.caps.subgroup_size = p.subgroup;
+            vk.caps.shared_bytes = p.shared_bytes;
+            vk.caps.pcie_gbps = d.pcie_gbps;
+            vk.caps.vram_bytes = d.vram_bytes;
+            vk.caps.pci_bus = d.pci_bus;
+            vk.caps.pci_dev = d.pci_dev;
+            vk.caps.uma = d.r#type == 1;
+            for i in 0..vk.mp.memory_type_count.min(32) as usize {
+                let mt = vk.mp.memory_types[i];
+                let both =
+                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+                if (mt.property_flags & both) == both
+                    && (mt.heap_index as usize) < 16
+                    && vk.mp.memory_heaps[mt.heap_index as usize].size >= (512 << 20)
+                {
+                    vk.caps.rebar = true;
+                }
+            }
+            ok = pick_queues(&mut vk) && make_device(&mut vk, cache_bytes);
+            vk.caps.vram_budget_free = heap_budget_free(&vk);
+        }
+        sigs_restore(&old);
+        if !ok {
+            let msg = cstr_to_str(&vk.err);
+            write_cstr_ptr(
+                err,
+                errlen,
+                if msg.is_empty() {
+                    "the Vulkan device cannot be opened"
+                } else {
+                    msg
+                },
+            );
+            let old2 = sigs_block();
+            release_dev(&mut vk);
+            sigs_restore(&old2);
+            return ptr::null_mut();
+        }
+        vk.usable = true;
+        vk.batch = 1;
+        Box::into_raw(vk)
     }
-    vk.usable = true;
-    vk.batch = 1;
-    Box::into_raw(vk)
 }
-
-/// Reads back a decoded cached column for testing (`sift_vk_test_dcol`).
-///
-/// # Safety
-/// `vk`, `k`, `vals`, and `valid` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_test_dcol(
     vk: *mut SiftVk,
@@ -514,7 +483,6 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
     vals: *mut i64,
     valid: *mut u8,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, key) = (&mut *vk, &*k);
         if !settle_all(v) {
@@ -555,7 +523,6 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
         ) else {
             return false;
         };
-
         if reset_cb(ccb, 0) != VK_SUCCESS || begin_cb(ccb, &bi) != VK_SUCCESS {
             return false;
         }
@@ -564,14 +531,12 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
         if submit_cb(v.cq, 1, &si, fence) != VK_SUCCESS {
             return false;
         }
-
         v.slot[0].busy = true;
         v.inflight = true;
         if !wait_slot(v, 0, None) {
             return false;
         }
         let m = v.rhost.map.cast::<u8>();
-
         let vbits = if vw != 0 {
             m.add(dw as usize * 4).cast::<u32>()
         } else {
@@ -594,7 +559,6 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
                 ((*vbits.add(r >> 5) >> (r & 31)) & 1) as u8
             };
         }
-
         true
     }
 }

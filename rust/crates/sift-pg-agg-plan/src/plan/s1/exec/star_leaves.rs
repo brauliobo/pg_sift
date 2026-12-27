@@ -2,15 +2,10 @@
 use super::*;
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::{host_op, pack};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, operations, pg};
 fn star_join_parts() -> u64 {
     crate::plan::host::snapshot::store_settings().block_limits >> 32
 }
-
 pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [sub, i1, ..] = io.i;
     let [a0, a1, a2, a3, a4, _] = io.a;
@@ -160,7 +155,6 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         _ => Ok(fd_get(u2p(a0), FD_ESTATE_ES_QUERY_CXT)),
     }
 }
-
 pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [sub, i1, ..] = io.i;
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -271,7 +265,6 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             ),
             8 => invoke::call!(sift_star_intersect_empty, bool_ptr, a0),
             _ => {
-                // SAGG_SRC_ATTR == 0, SAGG_SRC_ELEM == 2
                 let src = if a1 != 0 { 0u64 } else { 2u64 };
                 if a1 != 0 {
                     invoke::call!(
@@ -352,7 +345,6 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(r)
             }
             6 => {
-                // SAFETY: `sift_ap_s1_cb(4)` returns static fn ptr `ap_s1_star_emit_nulls`.
                 let cb = unsafe { sift_ap_s1_cb(4) };
                 invoke::call!(
                     sift_star_radix_stream_nulls,
@@ -459,7 +451,6 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         },
     }
 }
-
 const INDEX_QUALS_FIELDS: [u16; 4] = [
     FD_INDEXSCAN_INDEXORDERBY,
     FD_INDEXSCAN_INDEXQUALORIG,

@@ -1,7 +1,4 @@
-//! ile targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::IleHooks;
-
 pub const ILE: IleHooks = IleHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_spec_pack: sift_pg_agg_plan::ile::host_spec::sift_agg_spec_pack,

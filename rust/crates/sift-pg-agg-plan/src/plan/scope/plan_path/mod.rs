@@ -1,37 +1,8 @@
-//! Rust host implementations replacing `src/host_pg/agg_plan_scope_plan.c`
-//! and `src/host_pg/agg_plan_scope_path.c`.
 #![allow(dead_code)]
-
 #[cfg(feature = "host-pg")]
 pub mod emit;
 #[cfg(feature = "host-pg")]
 pub mod path;
-
-use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_scope_plan::plan_core::{
-    rows_counted_ok, summary_shape_ok, topk_shape_ok, validate_topk_tie,
-};
-use sift_vec::scope_plan::path_engine::ReadPriceIn;
-use sift_vec::scope_plan::path_engine::ScanPriceIn;
-use sift_vec::scope_plan::path_engine::candidate_cost_total;
-use sift_vec::scope_plan::path_engine::out_price_delta;
-use sift_vec::scope_plan::path_engine::read_price_compute;
-use sift_vec::scope_plan::path_engine::run_detach_summary_paths;
-use sift_vec::scope_plan::path_engine::run_out_has_summary_path;
-use sift_vec::scope_plan::path_engine::run_pathkey_is_month_asc;
-use sift_vec::scope_plan::path_engine::run_reattach_summary_paths;
-use sift_vec::scope_plan::path_engine::run_take_child;
-use sift_vec::scope_plan::path_engine::scan_price_compute;
-use sift_vec::scope_plan::spec_codec::InputLayoutError;
-use sift_vec::scope_plan::spec_codec::InputLayoutParams;
-use sift_vec::scope_plan::spec_codec::compute_input_layout;
-
 use crate::plan::abi::scope::{CScopePlan, CScopeSpec, plain_agg_col};
 use crate::plan::scope::compile::{compile_fact_quals_rs, sift_rs_scope_plan_compile_agg};
 use crate::plan::scope::dim_compose::dimension_groups::{CScopeTopkDim, topk_dim_expr};
@@ -61,17 +32,28 @@ use crate::plan::scope::pg_leaf::{
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::route_plan::plan::route_share_summary;
 use crate::plan::scope::route_plan::route_keys_eval;
+use core::cell::Cell;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
-
+use sift_scope_plan::plan_core::{
+    rows_counted_ok, summary_shape_ok, topk_shape_ok, validate_topk_tie,
+};
+use sift_vec::scope_plan::path_engine::{
+    ReadPriceIn, ScanPriceIn, candidate_cost_total, out_price_delta, read_price_compute,
+    run_detach_summary_paths, run_out_has_summary_path, run_pathkey_is_month_asc,
+    run_reattach_summary_paths, run_take_child, scan_price_compute,
+};
+use sift_vec::scope_plan::spec_codec::{InputLayoutError, InputLayoutParams, compute_input_layout};
 const TOPK_LIMIT: f64 = sift_scope_plan::spec::SCOPE_TOPK_MAX as f64;
 use crate::abi::consts::BTREE_AM_OID;
-use crate::plan::consts::SCOPE_TOPK_MAX_KEYS;
-use crate::plan::consts::SIFT_AGG_MAX_KEYS_INT as SIFT_AGG_MAX_KEYS;
-
+use crate::plan::consts::{SCOPE_TOPK_MAX_KEYS, SIFT_AGG_MAX_KEYS_INT as SIFT_AGG_MAX_KEYS};
 thread_local! {
     static DETACHED_SKIP_PREAGG_OUT: Cell<u64> = const { Cell::new(0) };
 }
-
 /// C-ABI mirror of `SiftScopeInputLayout` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -93,11 +75,8 @@ pub struct CSiftScopeInputLayout {
     pub expr_scan_params: [c_int; 2],
     pub n_exprs: c_int,
 }
-
 /* ---- Column / measure / fact helpers (`agg_plan_scope_path.c`) ---- */
-
 pub fn index_col(p: *const CScopePlan, v: *const c_void) -> Result<i32, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let v0 = pg(4, p2u(v), 0, 0)?;
     let fid = pg(10, p2u(pl.fact), 0, 0)?[0];
@@ -123,17 +102,10 @@ pub fn index_col(p: *const CScopePlan, v: *const c_void) -> Result<i32, SiftErro
     }
     Ok(-1)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_index_col` (called from `plan_bridge_scope.c`).
-///
-/// # Safety
-/// `p` and `v` must be valid PG planner pointers.
 pub unsafe extern "C" fn sift_agg_scope_index_col(p: *const CScopePlan, v: *const c_void) -> c_int {
     unsafe { scope_pg_call(-1, || index_col(p, v)) }
 }
-
 pub fn fact_attno(p: *const CScopePlan, col: i32) -> Result<i16, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     if !pl.index.is_null() {
         return Ok(pg(12, p2u(pl.index), (col - 1) as u64, 1)?[0] as i16);
@@ -144,47 +116,44 @@ pub fn fact_attno(p: *const CScopePlan, col: i32) -> Result<i16, SiftError> {
     let fid = pg(10, p2u(pl.fact), 0, 0)?[0];
     Ok(cat(5, p2u(pl.root), 9, 4, &[p2u(pl.leaf), fid, col as u64])?[0] as i64 as i16)
 }
-
 pub fn opfamily(p: *const CScopePlan, col: i32) -> Result<u32, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
-    let pl = unsafe { &*p };
-    if pl.index.is_null() {
-        Ok(unsafe { *pl.table_opfamily.add(col as usize) })
-    } else {
-        Ok(pg(12, p2u(pl.index), (col - 1) as u64, 1)?[1] as u32)
+    unsafe {
+        let pl = &*p;
+        if pl.index.is_null() {
+            Ok(*pl.table_opfamily.add(col as usize))
+        } else {
+            Ok(pg(12, p2u(pl.index), (col - 1) as u64, 1)?[1] as u32)
+        }
     }
 }
-
 pub fn measure_col(
     p: *mut CScopePlan,
     arg: *const c_void,
     is_f8_leaf: *mut bool,
 ) -> Result<i32, SiftError> {
-    // SAFETY: caller guarantees `is_f8_leaf` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(is_f8_leaf, false) };
-    if tag(p2u(arg))? == 1 {
-        let col = index_col(p, arg)?;
-        // SAFETY: `p` is valid readable `CScopePlan`.
-        let pl = unsafe { &*p };
-        if col > 0 {
-            for m in 0..pl.layout.nmeas.max(0) as usize {
-                if pl.layout.meas_col[m] == col
-                    && pl.layout.meas_path[m] == 0
-                    && pl.layout.meas_key[m][0] == 0
-                {
-                    return Ok(m as i32);
+    unsafe {
+        sift_pg_base::guard::write_opt(is_f8_leaf, false);
+        if tag(p2u(arg))? == 1 {
+            let col = index_col(p, arg)?;
+            let pl = &*p;
+            if col > 0 {
+                for m in 0..pl.layout.nmeas.max(0) as usize {
+                    if pl.layout.meas_col[m] == col
+                        && pl.layout.meas_path[m] == 0
+                        && pl.layout.meas_key[m][0] == 0
+                    {
+                        return Ok(m as i32);
+                    }
                 }
             }
+            return Ok(-1);
         }
-        return Ok(-1);
+        Ok(sift_agg_scope_measure_json(p, arg, is_f8_leaf))
     }
-    Ok(unsafe { sift_agg_scope_measure_json(p, arg, is_f8_leaf) })
 }
-
 pub fn measure_of(p: *mut CScopePlan, arg: *const c_void) -> Result<i32, SiftError> {
     measure_col(p, arg, ptr::null_mut())
 }
-
 pub fn fact_ok(root: *mut HostPlannerInfo, rel: *mut c_void) -> Result<bool, SiftError> {
     if rel.is_null() {
         return Ok(false);
@@ -193,102 +162,97 @@ pub fn fact_ok(root: *mut HostPlannerInfo, rel: *mut c_void) -> Result<bool, Sif
     let r3 = pg(10, p2u(rel), 0, 3)?;
     Ok((r3[0] & 1) != 0 && plain_table(rte_fetch(p2u(root), r0[0] as u32)?)? && r0[2] == 0)
 }
-
 /* ---- Plan compile helpers (`agg_plan_scope_plan.c`) ---- */
-
 pub fn member_var(p: *const CScopePlan, n: u64) -> Result<bool, SiftError> {
     let (t, bare) = strip_relabel(n)?;
     Ok(t == 1 && index_col(p, u2p(bare))? == unsafe { (*p).layout.member_col })
 }
-
 fn compile_walk(n: u64, p: *mut CScopePlan) -> Result<bool, SiftError> {
-    if n == 0 {
-        return Ok(false);
-    }
-    let t = tag(n)?;
-    if t == 23 || t == 22 {
-        return Ok(true);
-    }
-    if t == 21 {
-        return Ok(!unsafe { sift_rs_scope_plan_compile_agg(p, u2p(n)) });
-    }
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &*p };
-    if key_var(p, u2p(n))? && (pl.spec.by_key || pl.spec.key_given) {
-        unsafe { sift_rs_scope_plan_add_col(p, u2p(n), -1) };
-        return Ok(false);
-    }
-    if pl.spec.by_member && member_var(p, n)? {
-        unsafe { sift_rs_scope_plan_add_col(p, u2p(n), -5) };
-        return Ok(false);
-    }
-    if !pl.month_expr.is_null() && expr_eq(n, p2u(pl.month_expr))? {
-        unsafe { sift_rs_scope_plan_add_col(p, u2p(n), -2) };
-        return Ok(false);
-    }
-    for i in 0..pl.spec.ngroup_dims {
-        let de = unsafe { (*pl.spec.dim_groups.add(i as usize)).expr };
-        if expr_eq(n, p2u(de))? {
-            unsafe { sift_rs_scope_plan_add_col(p, u2p(n), -6 - i * 8) };
+    unsafe {
+        if n == 0 {
             return Ok(false);
         }
-    }
-    for i in 0..list_len(p2u(pl.key_rel_group_exprs))? {
-        if expr_eq(n, list_nth(p2u(pl.key_rel_group_exprs), i)?)? {
-            unsafe { sift_rs_scope_plan_add_col(p, u2p(n), -6 - 1 - i * 8) };
-            return Ok(false);
-        }
-    }
-    let pc = period_col(p, u2p(n))?;
-    if pc != 0 {
-        unsafe { sift_rs_scope_plan_add_col(p, u2p(n), pc) };
-        return Ok(false);
-    }
-    let mut slot = -1i32;
-    let mut kind = 3i32;
-    if pl.spec.map_each {
-        let s = unsafe { sift_agg_scope_map_each_out_col(p, u2p(n)) };
-        if s >= 0 {
-            slot = s;
-            kind = 3;
-        }
-    }
-    if slot < 0 && pl.spec.list_cube {
-        let s = list_cube_out_col(p, u2p(n))?;
-        if s >= 0 {
-            slot = s;
-            kind = 7;
-        }
-    }
-    if slot < 0 && pl.spec.nlookup_groups > 0 {
-        let s = unsafe { sift_agg_scope_lookup_out_col(p, u2p(n)) };
-        if s >= 0 {
-            slot = s;
-            kind = 5;
-        }
-    }
-    if slot >= 0 {
-        unsafe { sift_rs_scope_plan_add_col(p, u2p(n), -6 - kind - slot * 8) };
-        return Ok(false);
-    }
-    if !pl.bin_band_expr.is_null() && expr_eq(n, p2u(pl.bin_band_expr))? {
-        unsafe { sift_rs_scope_plan_add_col(p, u2p(n), -6 - 6) };
-        return Ok(false);
-    }
-    if t == 1 {
-        return Ok(true);
-    }
-    let kids = cat(2, n, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?[0];
-    for i in 0..list_len(kids)? {
-        if compile_walk(list_nth(kids, i)?, p)? {
+        let t = tag(n)?;
+        if t == 23 || t == 22 {
             return Ok(true);
         }
+        if t == 21 {
+            return Ok(!sift_rs_scope_plan_compile_agg(p, u2p(n)));
+        }
+        let pl = &*p;
+        if key_var(p, u2p(n))? && (pl.spec.by_key || pl.spec.key_given) {
+            sift_rs_scope_plan_add_col(p, u2p(n), -1);
+            return Ok(false);
+        }
+        if pl.spec.by_member && member_var(p, n)? {
+            sift_rs_scope_plan_add_col(p, u2p(n), -5);
+            return Ok(false);
+        }
+        if !pl.month_expr.is_null() && expr_eq(n, p2u(pl.month_expr))? {
+            sift_rs_scope_plan_add_col(p, u2p(n), -2);
+            return Ok(false);
+        }
+        for i in 0..pl.spec.ngroup_dims {
+            let de = (*pl.spec.dim_groups.add(i as usize)).expr;
+            if expr_eq(n, p2u(de))? {
+                sift_rs_scope_plan_add_col(p, u2p(n), -6 - i * 8);
+                return Ok(false);
+            }
+        }
+        for i in 0..list_len(p2u(pl.key_rel_group_exprs))? {
+            if expr_eq(n, list_nth(p2u(pl.key_rel_group_exprs), i)?)? {
+                sift_rs_scope_plan_add_col(p, u2p(n), -6 - 1 - i * 8);
+                return Ok(false);
+            }
+        }
+        let pc = period_col(p, u2p(n))?;
+        if pc != 0 {
+            sift_rs_scope_plan_add_col(p, u2p(n), pc);
+            return Ok(false);
+        }
+        let (mut slot, mut kind) = (-1i32, 3i32);
+        if pl.spec.map_each {
+            let s = sift_agg_scope_map_each_out_col(p, u2p(n));
+            if s >= 0 {
+                slot = s;
+                kind = 3;
+            }
+        }
+        if slot < 0 && pl.spec.list_cube {
+            let s = list_cube_out_col(p, u2p(n))?;
+            if s >= 0 {
+                slot = s;
+                kind = 7;
+            }
+        }
+        if slot < 0 && pl.spec.nlookup_groups > 0 {
+            let s = sift_agg_scope_lookup_out_col(p, u2p(n));
+            if s >= 0 {
+                slot = s;
+                kind = 5;
+            }
+        }
+        if slot >= 0 {
+            sift_rs_scope_plan_add_col(p, u2p(n), -6 - kind - slot * 8);
+            return Ok(false);
+        }
+        if !pl.bin_band_expr.is_null() && expr_eq(n, p2u(pl.bin_band_expr))? {
+            sift_rs_scope_plan_add_col(p, u2p(n), -6 - 6);
+            return Ok(false);
+        }
+        if t == 1 {
+            return Ok(true);
+        }
+        let kids = cat(2, n, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?[0];
+        for i in 0..list_len(kids)? {
+            if compile_walk(list_nth(kids, i)?, p)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
-    Ok(false)
 }
-
 pub fn plan_fact_rinfo_clause(p: *const CScopePlan, idx: i32) -> Result<(u64, bool), SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let br = pg(10, p2u(pl.fact), 0, 0)?[1];
     let ri = pg(7, list_nth(br, idx)?, 0, 12)?;
@@ -310,7 +274,6 @@ pub fn plan_fact_rinfo_clause(p: *const CScopePlan, idx: i32) -> Result<(u64, bo
     }
     Ok((cl, false))
 }
-
 pub fn plan_inspect_qual(
     p: *const CScopePlan,
     clause: u64,
@@ -318,8 +281,7 @@ pub fn plan_inspect_qual(
     let t = tag(clause)?;
     let is_nt = t == 6;
     let is_op = t == 3;
-    let mut is_null_op = false;
-    let mut null_col = -1i32;
+    let (mut is_null_op, mut null_col) = (false, -1i32);
     if is_nt {
         let nt = pg(7, clause, 0, 7)?;
         is_null_op = nt[1] == 0;
@@ -329,7 +291,6 @@ pub fn plan_inspect_qual(
     }
     Ok((is_nt, is_null_op, null_col, is_op))
 }
-
 pub fn plan_out_walk_and_exprs(
     p: *mut CScopePlan,
     out: *mut c_void,
@@ -340,14 +301,12 @@ pub fn plan_out_walk_and_exprs(
     let ok = !compile_walk(exprs, p)? && (hv == 0 || !compile_walk(hv, p)?);
     Ok((ok, u2p(exprs)))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn plan_agg_prep(
     p: *const CScopePlan,
     written: *mut c_void,
     star_buf: *mut u64,
 ) -> Result<(*mut c_void, u32, bool, *const c_void, *const c_void), SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pl = unsafe { &*p };
     let wr = pg(7, p2u(written), 0, 17)?;
     let restype = wr[2] as u32;
@@ -388,13 +347,6 @@ pub fn plan_agg_prep(
     }
     let _ = star_buf;
     if is_rows_counted {
-        // Synthesize star-like Aggref without mutating `written`: copy `written`, set aggstar=true via PG?
-        // Actually `scope_compile_ffi` only calls `sift_pg_plan_agg_kind(a, ...)`, `filter`, `single_arg`,
-        // `restype`, `has_distinct`! Wait: `scope_compile_ffi` passes `a` to `sift_agg_scope_map_each_agg`,
-        // `sift_agg_scope_list_cube_agg`, `sift_agg_scope_key_count`, `sift_agg_scope_distinct_count`,
-        // `sift_agg_scope_case_count`, and `sift_pg_plan_agg_kind(a, ...)`!
-        // When `is_rows_counted` is true, `star.aggstar = true, star.args = NIL, star.aggdistinct = NIL`,
-        // so `agg_kind(&star)` is `SAGG_COUNT_STAR` (0) and `single_arg` is NULL!
         return Ok((
             ptr::null_mut(),
             restype,
@@ -405,29 +357,28 @@ pub fn plan_agg_prep(
     }
     Ok((written, restype, has_distinct, u2p(wr[1]), u2p(single_arg)))
 }
-
 pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    let r6 = pg(10, p2u(pl.root), 0, 6)?;
-    let tlist = pg(8, r6[0], 0, 0)?[3];
-    let pid = pg(10, p2u(pl.pairs), 0, 0)?[0] as i32;
-    for i in 0..list_len(r6[2])? {
-        let g = cat(2, list_nth(r6[2], i)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
-        if !key_var(p, u2p(g))? && bms_is_member(pid, pg(6, p2u(pl.root), g, 5)?[0])? {
-            if pl.why.is_null() {
-                let dp = cat(2, p2u(pl.root), g, 0, &[1, 0, 0, 0, 0, 0, 0, 8])?[0];
-                let txt = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(dp)) };
-                pl.why = cstr_to_pg(&format!(
-                    "the statement reads a column of the scope relation other than its key as a group key: {txt}"
-                ))?;
+    unsafe {
+        let pl = &mut *p;
+        let r6 = pg(10, p2u(pl.root), 0, 6)?;
+        let tlist = pg(8, r6[0], 0, 0)?[3];
+        let pid = pg(10, p2u(pl.pairs), 0, 0)?[0] as i32;
+        for i in 0..list_len(r6[2])? {
+            let g = cat(2, list_nth(r6[2], i)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
+            if !key_var(p, u2p(g))? && bms_is_member(pid, pg(6, p2u(pl.root), g, 5)?[0])? {
+                if pl.why.is_null() {
+                    let dp = cat(2, p2u(pl.root), g, 0, &[1, 0, 0, 0, 0, 0, 0, 8])?[0];
+                    let txt = crate::guard::cstr_or_empty(u2p::<c_char>(dp));
+                    pl.why = cstr_to_pg(&format!(
+                        "the statement reads a column of the scope relation other than its key as a group key: {txt}"
+                    ))?;
+                }
+                return Ok(false);
             }
-            return Ok(false);
         }
+        Ok(true)
     }
-    Ok(true)
 }
-
 pub fn plan_upper_precheck(
     root: *mut HostPlannerInfo,
     in_rel: *mut c_void,
@@ -451,9 +402,7 @@ pub fn plan_upper_precheck(
         && pg(10, p2u(out_rel), 0, 5)?[0] != 0
         && pg(10, p2u(in_rel), 0, 3)?[3] != 0)
 }
-
 pub fn plan_refuse_derived(p: *const CScopePlan) -> Result<(), SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let sum = p2u(unsafe { (*p).summary });
     let oid = cat(3, sum, 12, 1, &[])?[0];
     let am = cat(3, sum, 4, 2, &[])?[0];
@@ -461,7 +410,6 @@ pub fn plan_refuse_derived(p: *const CScopePlan) -> Result<(), SiftError> {
     let _ = cat(5, oid, 5, 4, &[am, 1, name, 0])?;
     Ok(())
 }
-
 pub fn plan_route_fact_ok(
     root: *mut HostPlannerInfo,
     fact: *mut c_void,
@@ -472,7 +420,6 @@ pub fn plan_route_fact_ok(
         && (pg(10, p2u(fact), 0, 3)?[0] & 1) != 0
         && plain_table(rte_fetch(p2u(root), fid)?)?)
 }
-
 pub fn plan_int_keys_expr(keys: *const c_void) -> Result<bool, SiftError> {
     let t = expr_type_mod_coll(p2u(keys))?.0;
     let base = if pg(6, u64::from(t), 1, 21)?[0] != 0 {
@@ -482,7 +429,6 @@ pub fn plan_int_keys_expr(keys: *const c_void) -> Result<bool, SiftError> {
     };
     Ok(is_int_type(base))
 }
-
 fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
     if limit == 0 {
         return Ok(false);
@@ -490,7 +436,6 @@ fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
     let b = pg(6, limit, 0, 51)?[0];
     Ok(b != 0 && tag(b)? == 9 && pg(7, b, 0, 20)?[0] == 0)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn plan_topk_precheck(
     root: *mut HostPlannerInfo,
@@ -546,27 +491,25 @@ pub fn plan_topk_precheck(
     };
     Ok(Some((collect_rtis(brels)?, brels, target, limit, offset)))
 }
-
 pub fn plan_topk_pair_ok(
     p: *mut CScopePlan,
     brels: u64,
     target: u64,
     nr: i32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &*p };
-    Ok(!pl.fact.is_null()
-        && !pl.pairs.is_null()
-        && fact_ok(pl.root, pl.fact)?
-        && unsafe { sift_agg_scope_pairs_ok(p) }
-        && unsafe { sift_agg_scope_pairs_joined(p) }
-        && !pl.outer
-        && pg(10, p2u(pl.pairs), 0, 3)?[2] == 0
-        && (nr <= 2 || unsafe { sift_agg_scope_topk_find_dims(p, u2p(brels), u2p(target)) }))
+    unsafe {
+        let pl = &*p;
+        Ok(!pl.fact.is_null()
+            && !pl.pairs.is_null()
+            && fact_ok(pl.root, pl.fact)?
+            && sift_agg_scope_pairs_ok(p)
+            && sift_agg_scope_pairs_joined(p)
+            && !pl.outer
+            && pg(10, p2u(pl.pairs), 0, 3)?[2] == 0
+            && (nr <= 2 || { sift_agg_scope_topk_find_dims(p, u2p(brels), u2p(target)) }))
+    }
 }
-
 fn topk_order(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &mut *p };
     let tl = pg(8, pg(10, p2u(pl.root), 0, 6)?[0], 0, 0)?[3];
     let v = cat(2, sgc, tl, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
@@ -590,9 +533,7 @@ fn topk_order(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
     pl.spec.leaf_not_null = bms_is_member(pg(4, v, 0, 0)?[1] as i16 as i32, fnn)?;
     Ok(true)
 }
-
 fn topk_tie(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &mut *p };
     let tl = pg(8, pg(10, p2u(pl.root), 0, 6)?[0], 0, 0)?[3];
     let v = cat(2, sgc, tl, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
@@ -616,9 +557,7 @@ fn topk_tie(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
     pl.spec.tie_col = col;
     Ok(true)
 }
-
 fn topk_fetch_key(p: *mut CScopePlan) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &mut *p };
     let fid = pg(10, p2u(pl.fact), 0, 0)?[0] as u32;
     let relid = pg(9, rte_fetch(p2u(pl.root), fid)?, 0, 1)?[0];
@@ -667,130 +606,127 @@ fn topk_fetch_key(p: *mut CScopePlan) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn topk_output(p: *mut CScopePlan, target: u64) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &mut *p };
-    let relid = cat(3, p2u(pl.irel), 12, 1, &[])?[0];
-    let fid = pg(10, p2u(pl.fact), 0, 0)?[0] as u32;
-    let fact_oid = pg(9, rte_fetch(p2u(pl.root), fid)?, 0, 1)?[0];
-    let exprs = pg(12, target, 1, 9)?[0];
-    let nexprs = list_len(exprs)?;
-    let mut fetch = false;
-    let mut dim_needed = vec![false; pl.ndim_rels.max(0) as usize];
-    pl.scan_spec = unsafe { MaybeUninit::zeroed().assume_init() };
-    let _ = exec(2, p2u(&mut pl.scan_spec), 9, 1, &[0, relid])?;
-    pl.scan_spec.is_table = pl.index.is_null();
-    pl.scan_spec.key = pg_alloc_typed::<CSiftAggCol>(nexprs.max(1) as usize, false)?;
-    for i in 0..nexprs {
-        let e = list_nth(exprs, i)?;
-        let is_key = key_var(p, u2p(e))?;
-        let is_var = tag(e)? == 1;
-        let col = if is_key || !is_var {
-            -1
-        } else {
-            index_col(p, u2p(e))?
-        };
-        let mut what = if is_key { -1 } else { col };
-        let vty = if is_var { pg(4, e, 0, 1)?[0] as u32 } else { 0 };
-        let holds = !is_key
-            && col >= 1
-            && exec(
-                5,
-                p2u(pl.ops),
-                10,
-                1,
-                &[
-                    relid,
-                    u64::from(pl.index.is_null()),
-                    col as u64,
-                    pg(6, u64::from(vty), 0, 60)?[0],
-                ],
-            )?[0]
-                != 0;
-        if !is_key && !holds {
-            let dwhat = topk_dim_expr(p, e, &mut dim_needed)?;
-            if dwhat == -1 {
-                if !is_var {
-                    return Ok(false);
-                }
-                let v0 = pg(4, e, 0, 0)?;
-                if v0[0] as u32 != fid || v0[2] != 0 || (v0[1] as i16) <= 0 {
-                    return Ok(false);
-                }
-                what = -4;
-                fetch = true;
+    unsafe {
+        let pl = &mut *p;
+        let relid = cat(3, p2u(pl.irel), 12, 1, &[])?[0];
+        let fid = pg(10, p2u(pl.fact), 0, 0)?[0] as u32;
+        let fact_oid = pg(9, rte_fetch(p2u(pl.root), fid)?, 0, 1)?[0];
+        let exprs = pg(12, target, 1, 9)?[0];
+        let nexprs = list_len(exprs)?;
+        let mut fetch = false;
+        let mut dim_needed = vec![false; pl.ndim_rels.max(0) as usize];
+        pl.scan_spec = MaybeUninit::zeroed().assume_init();
+        let _ = exec(2, p2u(&mut pl.scan_spec), 9, 1, &[0, relid])?;
+        pl.scan_spec.is_table = pl.index.is_null();
+        pl.scan_spec.key = pg_alloc_typed::<CSiftAggCol>(nexprs.max(1) as usize, false)?;
+        for i in 0..nexprs {
+            let e = list_nth(exprs, i)?;
+            let is_key = key_var(p, u2p(e))?;
+            let is_var = tag(e)? == 1;
+            let col = if is_key || !is_var {
+                -1
             } else {
-                what = dwhat;
-            }
-        }
-        if pl.scan_spec.nkeys == SIFT_AGG_MAX_KEYS {
-            return Ok(false);
-        }
-        let ety = expr_type_mod_coll(e)?.0;
-        unsafe {
-            *(pl.scan_spec.key.cast_mut()).add(pl.scan_spec.nkeys as usize) =
-                plain_agg_col(what, ety, 0);
-        }
-        pl.scan_spec.nkeys += 1;
-        let _ = cat(5, p2u(&mut pl.fact_tlist), 2, 4, &[copy_obj(e)?])?;
-    }
-    pl.spec.ntopk_dims = pl.ndim_rels;
-    let tds = pg_alloc_typed::<CScopeTopkDim>(pl.ndim_rels.max(0) as usize, true)?;
-    pl.spec.topk_dims = tds.cast();
-    for (k, dr) in unsafe { sift_pg_base::guard::opt_slice(pl.dim_rels, pl.ndim_rels as usize) }
-        .iter()
-        .enumerate()
-    {
-        let td = unsafe { &mut *tds.add(k) };
-        td.left = dr.left;
-        td.pk_index = if dim_needed[k] { dr.pk_index } else { 0 };
-        if dim_needed[k] {
-            let ftype = cat(3, fact_oid, 2, 1, &[dr.fk_att as u64])?[0] as u32;
-            let fv = cat(1, u64::from(fid), 0, 0, &[0, 0, 0, 0, dr.fk_att as u64])?[0];
-            let fcol = index_col(p, u2p(fv))?;
-            td.fk_att = dr.fk_att;
-            td.fk_type = ftype;
-            if fcol > 0
+                index_col(p, u2p(e))?
+            };
+            let mut what = if is_key { -1 } else { col };
+            let vty = if is_var { pg(4, e, 0, 1)?[0] as u32 } else { 0 };
+            let holds = !is_key
+                && col >= 1
                 && exec(
                     5,
                     p2u(pl.ops),
                     10,
                     1,
-                    &[relid, 0, fcol as u64, pg(6, u64::from(ftype), 0, 60)?[0]],
+                    &[
+                        relid,
+                        u64::from(pl.index.is_null()),
+                        col as u64,
+                        pg(6, u64::from(vty), 0, 60)?[0],
+                    ],
                 )?[0]
-                    != 0
-            {
-                td.fk_col = fcol;
-            } else {
-                td.fk_col = 0;
-                fetch = true;
+                    != 0;
+            if !is_key && !holds {
+                let dwhat = topk_dim_expr(p, e, &mut dim_needed)?;
+                if dwhat == -1 {
+                    if !is_var {
+                        return Ok(false);
+                    }
+                    let v0 = pg(4, e, 0, 0)?;
+                    if v0[0] as u32 != fid || v0[2] != 0 || (v0[1] as i16) <= 0 {
+                        return Ok(false);
+                    }
+                    what = -4;
+                    fetch = true;
+                } else {
+                    what = dwhat;
+                }
+            }
+            if pl.scan_spec.nkeys == SIFT_AGG_MAX_KEYS {
+                return Ok(false);
+            }
+            let ety = expr_type_mod_coll(e)?.0;
+            *(pl.scan_spec.key.cast_mut()).add(pl.scan_spec.nkeys as usize) =
+                plain_agg_col(what, ety, 0);
+            pl.scan_spec.nkeys += 1;
+            let _ = cat(5, p2u(&mut pl.fact_tlist), 2, 4, &[copy_obj(e)?])?;
+        }
+        pl.spec.ntopk_dims = pl.ndim_rels;
+        let tds = pg_alloc_typed::<CScopeTopkDim>(pl.ndim_rels.max(0) as usize, true)?;
+        pl.spec.topk_dims = tds.cast();
+        for (k, dr) in (sift_pg_base::guard::opt_slice(pl.dim_rels, pl.ndim_rels as usize))
+            .iter()
+            .enumerate()
+        {
+            let td = &mut *tds.add(k);
+            td.left = dr.left;
+            td.pk_index = if dim_needed[k] { dr.pk_index } else { 0 };
+            if dim_needed[k] {
+                let ftype = cat(3, fact_oid, 2, 1, &[dr.fk_att as u64])?[0] as u32;
+                let fv = cat(1, u64::from(fid), 0, 0, &[0, 0, 0, 0, dr.fk_att as u64])?[0];
+                let fcol = index_col(p, u2p(fv))?;
+                td.fk_att = dr.fk_att;
+                td.fk_type = ftype;
+                if fcol > 0
+                    && exec(
+                        5,
+                        p2u(pl.ops),
+                        10,
+                        1,
+                        &[relid, 0, fcol as u64, pg(6, u64::from(ftype), 0, 60)?[0]],
+                    )?[0]
+                        != 0
+                {
+                    td.fk_col = fcol;
+                } else {
+                    td.fk_col = 0;
+                    fetch = true;
+                }
             }
         }
+        sift_agg_scope_topk_collect_quals(p, dim_needed.as_ptr());
+        Ok(!fetch || topk_fetch_key(p)?)
     }
-    unsafe { sift_agg_scope_topk_collect_quals(p, dim_needed.as_ptr()) };
-    Ok(!fetch || topk_fetch_key(p)?)
 }
-
 pub fn plan_topk_step(p: *mut CScopePlan, target: u64, step: u8) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid writable `CScopePlan`.
-    let pl = unsafe { &*p };
-    let sort_cl = pg(8, pg(10, p2u(pl.root), 0, 6)?[0], 0, 1)?[3];
-    Ok(match step {
-        0 => {
-            (!pl.spec.key_array
-                || tag(p2u(pl.key_expr))? != 2
-                || cat(5, p2u(pl.key_expr), 5, 3, &[])?[0] as i32 <= SCOPE_TOPK_MAX_KEYS)
-                && (pl.summary.is_null() || pl.layout.topk > 0)
-        }
-        1 => (unsafe { compile_fact_quals_rs(p) }) && pl.spec.ndim_filters == 0,
-        2 => topk_order(p, list_nth(sort_cl, 0)?)?,
-        3 => !pl.spec.ranged || pl.spec.ring_col == pl.layout.time_col,
-        4 => list_len(sort_cl)? == 1 || topk_tie(p, list_nth(sort_cl, 1)?)?,
-        _ => topk_output(p, target)?,
-    })
+    unsafe {
+        let pl = &*p;
+        let sort_cl = pg(8, pg(10, p2u(pl.root), 0, 6)?[0], 0, 1)?[3];
+        Ok(match step {
+            0 => {
+                (!pl.spec.key_array
+                    || tag(p2u(pl.key_expr))? != 2
+                    || cat(5, p2u(pl.key_expr), 5, 3, &[])?[0] as i32 <= SCOPE_TOPK_MAX_KEYS)
+                    && (pl.summary.is_null() || pl.layout.topk > 0)
+            }
+            1 => (compile_fact_quals_rs(p)) && pl.spec.ndim_filters == 0,
+            2 => topk_order(p, list_nth(sort_cl, 0)?)?,
+            3 => !pl.spec.ranged || pl.spec.ring_col == pl.layout.time_col,
+            4 => list_len(sort_cl)? == 1 || topk_tie(p, list_nth(sort_cl, 1)?)?,
+            _ => topk_output(p, target)?,
+        })
+    }
 }
-
 pub fn plan_topk_emit(
     p: *mut CScopePlan,
     root: *mut HostPlannerInfo,
@@ -805,7 +741,6 @@ pub fn plan_topk_emit(
     if join.is_null() {
         return Ok(false);
     }
-    // SAFETY: `p` is valid writable `CScopePlan`.
     let pl = unsafe { &mut *p };
     let join_p2 = pg(12, p2u(join), 0, 2)?;
     let join_rows = f64::from_bits(join_p2[2]);
@@ -879,6 +814,5 @@ pub fn plan_topk_emit(
     }
     Ok(true)
 }
-
 pub use crate::plan::scope::plan_path::emit::*;
 pub use crate::plan::scope::plan_path::path::*;

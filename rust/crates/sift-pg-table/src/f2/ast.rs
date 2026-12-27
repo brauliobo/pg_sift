@@ -32,15 +32,12 @@ pub fn drop_index(node: *mut c_void) -> Result<DropIndex, SiftError> {
             rtype == pg_layout().object_index
                 && (!conc || (behav == pg_layout().drop_restrict && len == 1)),
         );
-
         Ok(output)
     }
 }
-
 pub fn alter_commands(node: *mut c_void) -> Result<u64, SiftError> {
     unsafe { Ok(rd_at::<usize>(node, pg_layout().alter_cmds) as u64) }
 }
-
 #[derive(Debug, Default)]
 pub struct AlterCommand {
     pub definition: *mut sift_abi::PgList,
@@ -85,11 +82,9 @@ pub fn alter_command(node: *mut c_void) -> Result<AlterCommand, SiftError> {
         .iter()
         .position(|&kind| kind == st)
         .map_or(0, |i| i as u64 + 1);
-
         Ok(output)
     }
 }
-
 #[derive(Debug, Default)]
 pub struct IndexStmt {
     pub relation: *mut c_void,
@@ -117,11 +112,9 @@ pub fn index_stmt(node: *mut c_void) -> Result<IndexStmt, SiftError> {
             0
         };
         output.brin = u64::from(brin);
-
         Ok(output)
     }
 }
-
 #[derive(Debug, Default)]
 pub struct AlterStmt {
     pub lock: i64,
@@ -152,11 +145,9 @@ pub fn alter_stmt(node: *mut c_void) -> Result<AlterStmt, SiftError> {
         output.commands = cmds;
         output.lock = lock;
         output.is_table = u64::from(is_tbl);
-
         Ok(output)
     }
 }
-
 #[derive(Debug, Default)]
 pub struct SchemaStmt {
     pub relation: *mut c_void,
@@ -172,11 +163,9 @@ pub fn schema_stmt(node: *mut c_void) -> Result<SchemaStmt, SiftError> {
         output.relation = rel.cast();
         output.is_table =
             u64::from(rd_at::<c_int>(n, pg_layout().schema_type) == pg_layout().object_table);
-
         Ok(output)
     }
 }
-
 #[derive(Debug, Default)]
 pub struct ReindexStmt {
     pub params: *mut sift_abi::PgList,
@@ -190,11 +179,9 @@ pub fn reindex_stmt(node: *mut c_void) -> Result<ReindexStmt, SiftError> {
         output.other = u64::from(
             rd_at::<c_int>(n, pg_layout().reindex_kind) != pg_layout().reindex_object_index,
         );
-
         Ok(output)
     }
 }
-
 #[derive(Debug, Default)]
 pub struct DropStmt {
     pub is_index: u64,
@@ -208,15 +195,12 @@ pub fn drop_stmt(node: *mut c_void) -> Result<DropStmt, SiftError> {
         output.immediate = u64::from(!conc);
         output.is_index =
             u64::from(conc && rd_at::<c_int>(n, pg_layout().drop_type) == pg_layout().object_index);
-
         Ok(output)
     }
 }
-
 pub fn vacuum_options(node: *mut c_void) -> Result<u64, SiftError> {
     unsafe { Ok(rd_at::<usize>(node, pg_layout().vacuum_options) as u64) }
 }
-
 pub fn discard_all(node: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         Ok(u64::from(
@@ -224,7 +208,6 @@ pub fn discard_all(node: *mut c_void) -> Result<u64, SiftError> {
         ))
     }
 }
-
 pub fn create_partition(node: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let pb: *mut c_void = rd_at(node, pg_layout().create_bound);
@@ -235,15 +218,12 @@ pub fn create_partition(node: *mut c_void) -> Result<u64, SiftError> {
         })
     }
 }
-
 pub fn def_name(node: *mut c_void) -> Result<u64, SiftError> {
     unsafe { Ok(rd_at::<usize>(node, pg_layout().def_name) as u64) }
 }
-
 pub fn alter_relation(node: *mut c_void) -> Result<u64, SiftError> {
     unsafe { Ok(rd_at::<usize>(node, pg_layout().alter_relation) as u64) }
 }
-
 pub fn rename_index(node: *mut c_void) -> Result<u64, SiftError> {
     unsafe {
         let mut output: u64 = Default::default();
@@ -263,7 +243,6 @@ pub fn rename_index(node: *mut c_void) -> Result<u64, SiftError> {
         Ok(output)
     }
 }
-
 #[derive(Debug, Default)]
 pub struct IndexFlags {
     pub flags: u64,

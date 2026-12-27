@@ -1,28 +1,20 @@
-//! Format 1 connected indexes (`src/col/f1/conn/{conn,decl,fill,found,journal_ops,keys,probe}.c` cutover).
-
 pub mod decl;
 pub mod driver;
 pub mod fill_found;
 pub mod keys_probe;
 pub mod pg;
-
+use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
+pub use crate::abi::consts_shared::{SIFT_CONN_NO_JOURNAL, SIFT_CONN_OVERFLOW};
+pub use crate::consts::SIFT_CONN_OK;
+use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::{HostRel, HostSnap, SiftErrBuf};
 use sift_col_api::ConnWhy;
+use sift_host::SiftError;
 use sift_pg_base::host_result;
 use std::collections::HashMap;
-
-use sift_abi::{HostRel, HostSnap, SiftErrBuf};
-use sift_host::SiftError;
-
-use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
-use crate::table::host_helpers::{host_alloc, host_free};
-
-pub use crate::abi::consts_shared::SIFT_CONN_NO_JOURNAL;
-pub use crate::abi::consts_shared::SIFT_CONN_OVERFLOW;
-pub use crate::consts::SIFT_CONN_OK;
-
 pub const SIFT_CONN_STAMP_CLEAN: u32 = 2;
 pub use sift_pg_col::host::types::{
     SIFT_PJ_TAG_WORDS, SIFT_TOMB_TAG_MAX, SiftConnGenC, SiftConnSpecC, SiftConnSpecsC,
@@ -35,10 +27,7 @@ pub const SIFT_TOMB_KEYADD: u8 = 5;
 pub const SIFT_TOMB_KEY_WITNESS: u16 = 0x0001;
 pub const SIFT_TOMB_KEPT: u16 = 0x0002;
 pub const SIFT_TOMB_TAG_SHIFT: u32 = 2;
-
 pub use crate::col::scope::journal::SiftConnKeysC;
-
-/// Compact tomb record summary passed out of PG journal walk hook.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ConnTombRecC {
     pub succ: u64,
@@ -47,7 +36,6 @@ pub struct ConnTombRecC {
     pub kind: u8,
     pub _pad: u8,
 }
-
 const _: () = assert!(size_of::<SiftConnGenC>() == 24);
 const _: () = assert!(size_of::<SiftConnKeysC>() == 40);
 const _: () = assert!(offset_of!(SiftConnKeysC, nkept) == 32);
@@ -56,38 +44,29 @@ const _: () = assert!(offset_of!(SiftConnTagsC, page_tags) == 24);
 const _: () = assert!(offset_of!(SiftConnTagsC, map) == 56);
 const _: () = assert!(size_of::<SiftConnSpecC>() == 32);
 const _: () = assert!(size_of::<SiftConnSpecsC>() == 72);
-
-pub(crate) use crate::conn::pg::walk::sift_r3_conn_gen_of;
-pub(crate) use crate::conn::pg::walk::sift_r3_conn_journal_info;
-pub(crate) use crate::conn::pg::walk::sift_r3_conn_keymap_hashes;
-pub(crate) use crate::conn::pg::walk::sift_r3_conn_tags_fill_cb;
-pub(crate) use crate::conn::pg::walk::sift_r3_conn_walk_begin;
-pub(crate) use crate::conn::pg::walk::sift_r3_conn_walk_end;
-pub(crate) use crate::conn::pg::walk::sift_r3_conn_walk_next;
-pub(crate) use crate::conn::pg::walk::sift_r3_conn_xid_aborted;
-
+pub(crate) use crate::conn::pg::walk::{
+    sift_r3_conn_gen_of, sift_r3_conn_journal_info, sift_r3_conn_keymap_hashes,
+    sift_r3_conn_tags_fill_cb, sift_r3_conn_walk_begin, sift_r3_conn_walk_end,
+    sift_r3_conn_walk_next, sift_r3_conn_xid_aborted,
+};
 #[inline]
 fn xid_is_normal(x: u32) -> bool {
     x >= 3
 }
-
 #[inline]
 fn xid_precedes(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) < 0
 }
-
 #[inline]
 pub(crate) fn conn_key_tag(key: i64) -> u16 {
     (1 + (((key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15u64) >> 50)
         % u64::from(SIFT_TOMB_TAG_MAX))) as u16
 }
-
 #[inline]
 fn journal_tag_set(page_tags: &mut [u64; SIFT_PJ_TAG_WORDS], tag: u16) {
     let bit = (tag as usize) & (SIFT_PJ_TAG_WORDS * 64 - 1);
     page_tags[bit / 64] |= 1u64 << (bit % 64);
 }
-
 struct ConnJournalInfo {
     why: c_int,
     lineage: u64,
@@ -97,7 +76,6 @@ struct ConnJournalInfo {
     next_xid: u32,
     log: *mut c_void,
 }
-
 unsafe fn read_conn_journal_info(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -112,7 +90,6 @@ unsafe fn read_conn_journal_info(
         next_xid: 0,
         log: ptr::null_mut(),
     };
-    // SAFETY: caller guarantees valid pointers for `sift_r3_conn_journal_info`.
     unsafe {
         sift_r3_conn_journal_info(
             heap,
@@ -129,14 +106,12 @@ unsafe fn read_conn_journal_info(
     }?;
     Ok(info)
 }
-
 pub(crate) unsafe fn conn_vouch_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: &SiftConnStampC,
     snap: *mut HostSnap,
 ) -> Result<(c_int, *mut c_void, i16), SiftError> {
-    // SAFETY: `heap`, `index`, `snap` are valid.
     let ConnJournalInfo {
         why,
         lineage,
@@ -163,7 +138,6 @@ pub(crate) unsafe fn conn_vouch_impl(
     }
     Ok((SIFT_CONN_OK, log, tagatt))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn conn_changed_impl(
     heap: *mut HostRel,
@@ -176,7 +150,6 @@ pub(crate) unsafe fn conn_changed_impl(
     tags: *mut SiftConnTagsC,
     out: *mut SiftConnKeysC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = SiftConnKeysC::default();
         let (why, log, tagatt) = conn_vouch_impl(heap, index, stamp, snap)?;
@@ -191,7 +164,6 @@ pub(crate) unsafe fn conn_changed_impl(
         let mut last_xid = 0u32;
         let mut last_void = false;
         let mut overflow = false;
-
         let walk_res = (|| -> Result<(), SiftError> {
             loop {
                 let mut rec = ConnTombRecC::default();
@@ -270,7 +242,6 @@ pub(crate) unsafe fn conn_changed_impl(
                 *kpbuf.add(i) = kp;
                 *adbuf.add(i) = ad;
             }
-
             *out = SiftConnKeysC {
                 keys: kbuf,
                 kept: kpbuf,
@@ -286,10 +257,7 @@ pub(crate) unsafe fn conn_changed_impl(
         Ok(SIFT_CONN_OK)
     }
 }
-
 /* ---------- FFI entrypoints ---------- */
-
-/// Pure C-ABI export for `sift_conn_why_name`.
 pub extern "C" fn sift_conn_why_name(why: c_int) -> *const c_char {
     const CONNECTION_REASON_NAMES: [&core::ffi::CStr; 9] = [
         c"ok",
@@ -308,31 +276,17 @@ pub extern "C" fn sift_conn_why_name(why: c_int) -> *const c_char {
         .unwrap_or(c"ok")
         .as_ptr()
 }
-
-/// Pure C-ABI export for `sift_conn_has`.
-///
-/// # Safety
-/// `k` must be valid.
 pub unsafe extern "C" fn sift_conn_has(k: *const SiftConnKeysC, key: i64) -> bool {
-    // SAFETY: `k` is valid and properly aligned per caller contract.
     let kr = unsafe { &*k };
     if kr.n == 0 || kr.keys.is_null() {
         return false;
     }
-    // SAFETY: `kr.keys` is valid and readable for the slice length.
     let sl = unsafe { core::slice::from_raw_parts(kr.keys, kr.n as usize) };
     sl.binary_search(&key).is_ok()
 }
-
-/// Pure C-ABI export for `sift_conn_keys_free`.
-///
-/// # Safety
-/// `k` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_keys_free(k: *mut SiftConnKeysC) {
-    // SAFETY: `k` is valid and properly aligned per caller contract.
     let kr = unsafe { &mut *k };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
     unsafe {
         if !kr.keys.is_null() {
             host_free(kr.keys);
@@ -346,13 +300,7 @@ pub unsafe extern "C" fn sift_conn_keys_free(k: *mut SiftConnKeysC) {
     }
     *kr = SiftConnKeysC::default();
 }
-
-/// Pure C-ABI export for `sift_conn_tags_add`.
-///
-/// # Safety
-/// `t` and `keys` must be valid.
 pub unsafe extern "C" fn sift_conn_tags_add(t: *mut SiftConnTagsC, keys: *const i64, nkeys: u32) {
-    // SAFETY: `t` is valid and properly aligned per caller contract.
     let tr = unsafe { &mut *t };
     tr.all |= tr.n.saturating_add(nkeys) > CONN_TAGS_MAX_KEYS;
     tr.n = tr.n.saturating_add(nkeys);
@@ -360,38 +308,26 @@ pub unsafe extern "C" fn sift_conn_tags_add(t: *mut SiftConnTagsC, keys: *const 
         return;
     }
     for i in 0..(nkeys as usize) {
-        // SAFETY: `keys.add` is valid and within bounds per caller contract.
         let tag = conn_key_tag(unsafe { *keys.add(i) });
         tr.map[(tag / 8) as usize] |= 1u8 << (tag % 8);
         journal_tag_set(&mut tr.page_tags, tag);
     }
 }
-
-/// Pure C-ABI export for `sift_conn_tags_lazy`.
-///
-/// # Safety
-/// Must be called with valid PG CurrentMemoryContext.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_tags_lazy(
     att: i16,
     fill: Option<unsafe extern "C" fn(*mut SiftConnTagsC, *mut c_void)>,
     arg: *mut c_void,
 ) -> *mut SiftConnTagsC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cur = sift_r3_mcxt_current();
         let t: *mut SiftConnTagsC = host_alloc(cur, size_of::<SiftConnTagsC>(), 8, true).cast();
-
         (*t).att = att;
         (*t).fill = fill;
         (*t).arg = arg;
-
         t
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_tags(
     att: i16,
     keys: *const i64,
@@ -399,7 +335,6 @@ pub unsafe fn sift_rs_conn_tags(
     km: *mut c_void,
     out: *mut *mut SiftConnTagsC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nkeys > CONN_TAGS_MAX_KEYS {
             *out = ptr::null_mut();
@@ -417,9 +352,6 @@ pub unsafe fn sift_rs_conn_tags(
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_take(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -428,7 +360,6 @@ pub unsafe fn sift_rs_conn_take(
     gen_out: *mut SiftConnGenC,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ConnJournalInfo {
             why,
@@ -447,13 +378,11 @@ pub unsafe fn sift_rs_conn_take(
             *out = ConnWhy::Trimmed as c_int;
             return Ok(());
         }
-
         *stamp = SiftConnStampC {
             lineage,
             xmin: snap_xmin,
             reserved: 0,
         };
-
         if !gen_out.is_null() {
             let mut ok = false;
             sift_r3_conn_gen_of(index, gen_out, &mut ok)?;
@@ -462,20 +391,13 @@ pub unsafe fn sift_rs_conn_take(
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_gen(
     index: *mut HostRel,
     gen_out: *mut SiftConnGenC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
     unsafe { sift_r3_conn_gen_of(index, gen_out, out) }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_vouches(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -483,15 +405,10 @@ pub unsafe fn sift_rs_conn_vouches(
     snap: *mut HostSnap,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_vouch_impl`.
     let (why, _, _) = unsafe { conn_vouch_impl(heap, index, &*stamp, snap)? };
-    // SAFETY: `out` is valid and within bounds per caller contract.
     unsafe { *out = why };
     Ok(())
 }
-
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_changed(
     heap: *mut HostRel,
@@ -505,7 +422,6 @@ pub unsafe fn sift_rs_conn_changed(
     keys_out: *mut SiftConnKeysC,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let why = conn_changed_impl(heap, index, &*stamp, snap, cap, adds, mode, tags, keys_out)?;
         *out = why;

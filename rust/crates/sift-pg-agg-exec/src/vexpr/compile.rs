@@ -1,14 +1,6 @@
-//! Live C-ABI exports for `src/agg/vec.h` compilation (`sift_vexpr_compile`,
-//! `sift_vexpr_value_type`), replacing `src/agg/vexpr/compile.c` (998 LOC).
-
-use core::ffi::c_int;
-use core::ptr;
-use sift_abi::agg::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
-
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
-
 use crate::vexpr::types::{
     CSiftVecOp, CSiftVecOpImm, CSiftVexprNode, CSiftVexprProg, MAX_DEPTH, SIFT_VEXPR_MAX_MASKS,
     SIFT_VEXPR_MAX_OPS, SIFT_VEXPR_MAX_REGS, SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE,
@@ -27,7 +19,9 @@ use crate::vexpr::types::{
     VEXPR_STR_UNARY, VEXPR_SUB, arity_ok, is_bool_node, is_numeric, limit_get, op_of, set_imm,
     ti_finite, ti_of, unify,
 };
-
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::agg::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 struct Comp<'a> {
     p: &'a mut CSiftVexprProg,
     nregs: i32,
@@ -35,7 +29,6 @@ struct Comp<'a> {
     depth: i32,
     fail: bool,
 }
-
 #[inline]
 const fn reverse_cmp(op: i32) -> i32 {
     match op {
@@ -46,7 +39,6 @@ const fn reverse_cmp(op: i32) -> i32 {
         _ => op,
     }
 }
-
 #[inline]
 fn fits_imm(n: &CSiftVexprNode, tn: &Ti, target: &Ti) -> bool {
     n.kind == SVX_CONST
@@ -58,12 +50,10 @@ fn fits_imm(n: &CSiftVexprNode, tn: &Ti, target: &Ti) -> bool {
         && (target.ty != SVEC_I32
             || (n.i64_val >= i64::from(i32::MIN) && n.i64_val <= i64::from(i32::MAX)))
 }
-
 #[inline]
 const fn orders_infinity(t: &Ti, tc: &Ti) -> bool {
     !t.inf || (t.ty == tc.ty && t.scale == tc.scale)
 }
-
 impl Comp<'_> {
     fn emit(&mut self, op: CSiftVecOp) -> i32 {
         if i64::from(self.p.n_ops) >= limit_get(b"vexpr_ops\0", SIFT_VEXPR_MAX_OPS as i64) {
@@ -85,7 +75,6 @@ impl Comp<'_> {
         self.p.n_ops += 1;
         idx as i32
     }
-
     fn reg_alloc(&mut self) -> i32 {
         if i64::from(self.nregs) >= limit_get(b"vexpr_regs\0", SIFT_VEXPR_MAX_REGS as i64) {
             self.fail = true;
@@ -96,7 +85,6 @@ impl Comp<'_> {
         self.p.n_regs = self.p.n_regs.max(self.nregs as u8);
         r
     }
-
     fn mask_alloc(&mut self) -> i32 {
         if i64::from(self.nmasks) >= limit_get(b"vexpr_masks\0", SIFT_VEXPR_MAX_MASKS as i64) {
             self.fail = true;
@@ -107,17 +95,14 @@ impl Comp<'_> {
         self.p.n_masks = self.p.n_masks.max(self.nmasks as u8);
         m
     }
-
     fn patch_skip(&mut self, at: i32) {
         self.p.ops[at as usize].aux = i32::from(self.p.n_ops) - at - 1;
     }
-
     fn skip_on(&mut self, slot: i32) -> i32 {
         let mut o = op_of(VEXPR_SKIP_IF_EMPTY, SVEC_I64, 0);
         o.a = slot as u8;
         self.emit(o)
     }
-
     fn emit_act(&mut self, code: u8, ty: u32, dst: i32, a: i32, b: i32, act: i32) {
         let mut o = op_of(code, ty, act);
         o.dst = dst as u8;
@@ -125,7 +110,6 @@ impl Comp<'_> {
         o.b = b as u8;
         self.emit(o);
     }
-
     fn emit_mask_blend(&mut self, dst: i32, a: i32, mask: i32, act: i32) {
         let mut o = op_of(VEXPR_MASK_BLEND, SVEC_I64, act);
         o.dst = dst as u8;
@@ -133,7 +117,6 @@ impl Comp<'_> {
         o.c = mask as u8;
         self.emit(o);
     }
-
     fn emit_cast(&mut self, reg: i32, from: u32, to: u32, sf: i32, st: i32, act: i32) {
         let mut o = op_of(VEXPR_CAST, from, act);
         o.type_to = to as u8;
@@ -143,7 +126,6 @@ impl Comp<'_> {
         o.aux = sf;
         self.emit(o);
     }
-
     fn coerce(&mut self, reg: i32, from: &Ti, to: &Ti, act: i32) {
         let scale = if is_numeric(from.ty) { from.scale } else { 0 };
         let mut ty = from.ty;
@@ -170,14 +152,11 @@ impl Comp<'_> {
             self.emit(o);
         }
     }
-
     unsafe fn blend_branch(&mut self, arg: *const CSiftVexprNode, tc: &Ti, d: i32, mask: i32) {
-        // SAFETY: `arg` is valid.
         let ta = unsafe { ti_of(arg, 0) }.unwrap_or_else(|| {
             self.fail = true;
             Ti::default()
         });
-        // SAFETY: compiles branch expression.
         let src = unsafe { self.comp_val(arg, mask) };
         self.coerce(src, &ta, tc, mask);
         let mut o = op_of(VEXPR_BLEND, tc.ty, mask);
@@ -186,9 +165,7 @@ impl Comp<'_> {
         o.c = mask as u8;
         self.emit(o);
     }
-
     unsafe fn comp_arith(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let code = match n.kind {
                 SVX_ADD => VEXPR_ADD,
@@ -275,9 +252,7 @@ impl Comp<'_> {
             d
         }
     }
-
     unsafe fn comp_coalesce(&mut self, n: &CSiftVexprNode, act: i32, tc: &Ti) -> i32 {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let d = self.comp_val(n.args[0], act);
             let m0 = self.nmasks;
@@ -306,9 +281,7 @@ impl Comp<'_> {
             d
         }
     }
-
     unsafe fn comp_case(&mut self, n: &CSiftVexprNode, act: i32, tc: &Ti) -> i32 {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let d = self.reg_alloc();
             let m0 = self.nmasks;
@@ -343,9 +316,7 @@ impl Comp<'_> {
             d
         }
     }
-
     unsafe fn comp_val_node(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let Some(t) = ti_of(n, 0) else {
                 self.fail = true;
@@ -446,21 +417,17 @@ impl Comp<'_> {
             }
         }
     }
-
     unsafe fn comp_val(&mut self, n: *const CSiftVexprNode, act: i32) -> i32 {
         if self.fail || self.depth >= MAX_DEPTH || n.is_null() {
             self.fail = true;
             return self.reg_alloc();
         }
         self.depth += 1;
-        // SAFETY: `n` is non-null and valid.
         let d = unsafe { self.comp_val_node(&*n, act) };
         self.depth -= 1;
         d
     }
-
     unsafe fn comp_cmp(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut x = n.args[0];
             let mut y = n.args[1];
@@ -505,9 +472,7 @@ impl Comp<'_> {
             ms
         }
     }
-
     unsafe fn comp_bool_case(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let res = self.mask_alloc();
             let rem = self.mask_alloc();
@@ -538,9 +503,7 @@ impl Comp<'_> {
             res
         }
     }
-
     unsafe fn comp_bool_node(&mut self, n: &CSiftVexprNode, act: i32) -> i32 {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             if !arity_ok(n) {
                 self.fail = true;
@@ -704,30 +667,22 @@ impl Comp<'_> {
             }
         }
     }
-
     unsafe fn comp_bool(&mut self, n: *const CSiftVexprNode, act: i32) -> i32 {
         if self.fail || self.depth >= MAX_DEPTH || n.is_null() {
             self.fail = true;
             return self.mask_alloc();
         }
         self.depth += 1;
-        // SAFETY: `n` is non-null and valid.
         let ms = unsafe { self.comp_bool_node(&*n, act) };
         self.depth -= 1;
         ms
     }
 }
-
-/// Computes register type and scale of a value node (`sift_vexpr_value_type`).
-///
-/// # Safety
-/// `n`, `ty_out`, and `scale_out` must be valid pointers.
 pub unsafe fn sift_vexpr_value_type(
     n: *const CSiftVexprNode,
     ty_out: &mut u32,
     scale_out: &mut c_int,
 ) -> bool {
-    // SAFETY: `n` is a valid AST node pointer.
     let Some(t) = (unsafe { ti_of(n, 0) }) else {
         return false;
     };
@@ -738,17 +693,11 @@ pub unsafe fn sift_vexpr_value_type(
     *scale_out = t.scale;
     true
 }
-
-/// Compiles a `SiftVexprNode` tree into a `SiftVexprProg` (`sift_vexpr_compile`).
-///
-/// # Safety
-/// `root` and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_compile(
     root: *const CSiftVexprNode,
     out: *mut CSiftVexprProg,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if root.is_null() || out.is_null() {
             return false;

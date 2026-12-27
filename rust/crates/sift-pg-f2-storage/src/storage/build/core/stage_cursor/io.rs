@@ -1,9 +1,5 @@
-//! Split submodule of `stage_cursor`.
-
 use super::*;
-
 pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError> {
-    // SAFETY: `cur` is a valid opened `StageSliceCursor`.
     unsafe {
         if !cur.streaming && cur.chunk_idx >= cur.nchunks {
             cur.done = true;
@@ -45,7 +41,6 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
                 comp_src = cbuf.cast();
             }
         }
-
         let mut p: *const u8 = if hdr.alg == SIFT_CC_ALG_NONE {
             if !cur.mem_base.is_null() {
                 comp_src
@@ -73,7 +68,6 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         };
         let end = p.add(hdr.raw_len as usize);
         let nrows = hdr.nrows;
-
         let prev_demand = cur.scratch_used + cur.scratch_ovf_bytes;
         cursor_free_ovf(cur);
         let need_scratch =
@@ -99,7 +93,6 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
             cur.scratch_cap = new_cap;
         }
         cur.scratch_used = 0;
-
         cur.chunk_nrows = nrows;
         cur.row = 0;
         let mut cflags = 0u8;
@@ -119,7 +112,6 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
             cur.xmin = ptr::null();
             cur.cmin = ptr::null();
         }
-
         let spec = &*cur.spec;
         let nc = spec.ncols as usize;
         cur.cols = cursor_arena_alloc(cur, nc * core::mem::size_of::<CStageColView>())?.cast();
@@ -152,7 +144,6 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
                 decode_col_view(cur, c, nelem, &mut p, end, &mut empty_grp)?;
             }
         }
-
         let keys = cursor_arena_alloc(cur, (nrows as usize) * SIFT_BOUND_BYTES)?
             .cast::<[u8; SIFT_BOUND_BYTES]>();
         if spec.nsort == 0 {
@@ -179,7 +170,6 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
             }
         }
         cur.keys = keys;
-
         read_bytes(&mut p, end, (&raw mut cur.ndels).cast(), 4)?;
         cur.del_at = 0;
         if cur.ndels > 0 {
@@ -199,7 +189,6 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         Ok(true)
     }
 }
-
 pub(crate) unsafe fn stage_cursor_open_impl(
     merge_cx: *mut sift_abi::HostMemCtx,
     slice_ptr: *const CStageSlice,
@@ -211,7 +200,6 @@ pub(crate) unsafe fn stage_cursor_open_impl(
     owns_file: bool,
     comp_scratch: *mut CStringInfoData,
 ) -> Result<*mut CStageSliceCursor, SiftError> {
-    // SAFETY: `merge_cx`, `slice_ptr`, `spec`, `is_group_parent` are valid.
     unsafe {
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(merge_cx);
@@ -231,7 +219,6 @@ pub(crate) unsafe fn stage_cursor_open_impl(
             cur.spill_file = spill_file;
             cur.owns_file = owns_file;
             cur.comp_scratch = comp_scratch;
-
             let mut shdr = CStageSliceHdr::default();
             if !mem_base.is_null() {
                 ptr::copy_nonoverlapping(
@@ -306,11 +293,9 @@ pub(crate) unsafe fn stage_cursor_open_impl(
         res
     }
 }
-
 pub(crate) unsafe fn stage_cursor_close_impl(
     cur_ptr: *mut CStageSliceCursor,
 ) -> Result<(), SiftError> {
-    // SAFETY: `cur_ptr` was allocated by `stage_cursor_open_impl`.
     unsafe {
         let ext = &mut *cur_ptr.cast::<CStageSliceCursorExt>();
         let cur = &mut ext.pub_;
@@ -337,7 +322,6 @@ pub(crate) unsafe fn stage_cursor_close_impl(
         Ok(())
     }
 }
-
 pub(super) fn cursor_cmp_col(
     a: &CStageSliceCursor,
     ra: usize,
@@ -345,7 +329,6 @@ pub(super) fn cursor_cmp_col(
     rb: usize,
     c: usize,
 ) -> c_int {
-    // SAFETY: `ra` and `rb` are in bounds for `a.cols[c]` and `b.cols[c]`.
     unsafe {
         let ca = &*a.cols.add(c);
         let cb = &*b.cols.add(c);
@@ -393,9 +376,7 @@ pub(super) fn cursor_cmp_col(
         }
     }
 }
-
 pub(super) fn col_view_cell(cv: &CStageColView, kind: c_int, idx: usize) -> CCell {
-    // SAFETY: `idx` is in bounds for `cv`.
     unsafe {
         let mut cell = CCell {
             isnull: cv.all_null || (!cv.isnull.is_null() && *cv.isnull.add(idx)),
@@ -423,14 +404,12 @@ pub(super) fn col_view_cell(cv: &CStageColView, kind: c_int, idx: usize) -> CCel
         cell
     }
 }
-
 pub(crate) unsafe fn stage_cursor_emit_impl(
     cur_ptr: *mut CStageSliceCursor,
     dst_rb: *mut CRowBuf,
     del_out: *mut CSliceStageDel,
     has_del_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `cur_ptr` and `dst_rb` are valid.
     unsafe {
         let ext = &mut *cur_ptr.cast::<CStageSliceCursorExt>();
         let cur = &mut ext.pub_;
@@ -443,7 +422,6 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
             *cur.xmin.add(r)
         };
         let cmin = if cur.all_frozen { 0 } else { *cur.cmin.add(r) };
-
         if ext.emit_cells.is_null() {
             let nc = spec.ncols.max(1) as usize;
             let old = sift_r3_mcxt_current();

@@ -1,112 +1,94 @@
-//! Rust-owned `unnest/par_gen` (plan builder, pure thread-safe worker fill, and leader fold —
-//! zero PG calls in worker fill, zero `pg_par_*` hooks!).
-
+use crate::f2::scope::unnest::dict_map::{dict_dim_1key, dict_dim_2key, dict_drv_active};
+use crate::f2::scope::unnest::par::UnParSlotFull;
+pub use crate::f2::scope::unnest::par::gen_types::*;
+use crate::f2::scope::unnest::run::abi::*;
+use crate::host::{
+    agg_class_of_oid, sift_par_group_spec_holds, sift_par_unnest_shape, sift_rs_star_probe,
+    sift_unnest_done, sift_unnest_expand,
+};
+use crate::shared::{
+    CSiftParGroupBatch, CSiftParWordShape, CSiftStarDim, CSiftStrRef, CSiftStrView, CSiftUnnestIn,
+    CSiftVec,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-
 use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM, SIFT_STR_NULL, SIFT_VEC_WORDS,
 };
+use sift_abi::agg::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_f2_agg::two_scope::exec::fsum_of_double;
-
-use crate::f2::scope::unnest::dict_map::{dict_dim_1key, dict_dim_2key, dict_drv_active};
-use crate::f2::scope::unnest::par::UnParSlotFull;
-use crate::f2::scope::unnest::run::abi::*;
-use crate::host::agg_class_of_oid;
-use crate::host::sift_par_group_spec_holds;
-use crate::host::sift_par_unnest_shape;
-use crate::host::sift_rs_star_probe;
-use crate::host::sift_unnest_done;
-use crate::host::sift_unnest_expand;
-use crate::shared::CSiftParGroupBatch;
-use crate::shared::CSiftParWordShape;
-use crate::shared::CSiftStarDim;
-use crate::shared::CSiftStrRef;
-use crate::shared::CSiftStrView;
-use crate::shared::CSiftUnnestIn;
-use crate::shared::CSiftVec;
-use sift_abi::agg::SVEC_BOOL;
-use sift_abi::agg::SVEC_DICT32;
-use sift_abi::agg::SVEC_F64;
-use sift_abi::agg::SVEC_I32;
-use sift_abi::agg::SVEC_I64;
-use sift_abi::agg::SVEC_STRVIEW;
-use sift_pg_base::abi::consts_shared::SSC_F64;
-use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
-
-pub use crate::f2::scope::unnest::par::gen_types::*;
-
 #[inline]
 fn is_int_cls(typid: u32) -> bool {
     let c = agg_class_of_oid(typid);
     c == UN_CLS_I32 || c == UN_CLS_I64 || c == UN_CLS_BOOL
 }
-
 fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
-    let (p, x, spec) = unsafe { (&*u.pipe, &*u.x, &*u.spec) };
-    let cls = agg_class_of_oid(typid);
-    if ps < 0 {
-        return None;
-    }
-    if ps < u.ncols {
-        if unsafe { (*u.cols.add(ps as usize)).json } {
+    unsafe {
+        let (p, x, spec) = (&*u.pipe, &*u.x, &*u.spec);
+        let cls = agg_class_of_oid(typid);
+        if ps < 0 {
             return None;
         }
-        return Some(CUnParSrc {
-            kind: UPS_ATTR,
-            slot: ps,
-            pay: 0,
-            typid,
-            is_str: cls == UN_CLS_TEXT,
-        });
-    }
-    if ps < u.ncols + u.nel {
-        return Some(CUnParSrc {
-            kind: UPS_ELEM,
-            slot: ps - u.ncols,
-            pay: 0,
-            typid,
-            is_str: cls == UN_CLS_TEXT,
-        });
-    }
-    if ps < u.ncols + u.nel + spec.nderive {
-        let dk = (ps - (u.ncols + u.nel)) as usize;
-        if !dict_drv_active(u, dk) {
-            return None;
-        }
-        return Some(CUnParSrc {
-            kind: UPS_DERIVE,
-            slot: dk as i32,
-            pay: 0,
-            typid,
-            is_str: cls == UN_CLS_TEXT,
-        });
-    }
-    for d in 0..(p.ndims.max(0) as usize) {
-        if ps >= p.pay_slot[d] && ps < p.pay_slot[d] + x.dim[d].npay {
-            if cls != UN_CLS_I32
-                && cls != UN_CLS_I64
-                && cls != UN_CLS_BOOL
-                && cls != UN_CLS_F64
-                && cls != UN_CLS_TEXT
-            {
+        if ps < u.ncols {
+            if (*u.cols.add(ps as usize)).json {
                 return None;
             }
             return Some(CUnParSrc {
-                kind: UPS_DIM,
-                slot: d as i32,
-                pay: ps - p.pay_slot[d],
+                kind: UPS_ATTR,
+                slot: ps,
+                pay: 0,
                 typid,
                 is_str: cls == UN_CLS_TEXT,
             });
         }
+        if ps < u.ncols + u.nel {
+            return Some(CUnParSrc {
+                kind: UPS_ELEM,
+                slot: ps - u.ncols,
+                pay: 0,
+                typid,
+                is_str: cls == UN_CLS_TEXT,
+            });
+        }
+        if ps < u.ncols + u.nel + spec.nderive {
+            let dk = (ps - (u.ncols + u.nel)) as usize;
+            if !dict_drv_active(u, dk) {
+                return None;
+            }
+            return Some(CUnParSrc {
+                kind: UPS_DERIVE,
+                slot: dk as i32,
+                pay: 0,
+                typid,
+                is_str: cls == UN_CLS_TEXT,
+            });
+        }
+        for d in 0..(p.ndims.max(0) as usize) {
+            if ps >= p.pay_slot[d] && ps < p.pay_slot[d] + x.dim[d].npay {
+                if cls != UN_CLS_I32
+                    && cls != UN_CLS_I64
+                    && cls != UN_CLS_BOOL
+                    && cls != UN_CLS_F64
+                    && cls != UN_CLS_TEXT
+                {
+                    return None;
+                }
+                return Some(CUnParSrc {
+                    kind: UPS_DIM,
+                    slot: d as i32,
+                    pay: ps - p.pay_slot[d],
+                    typid,
+                    is_str: cls == UN_CLS_TEXT,
+                });
+            }
+        }
+        None
     }
-    None
 }
-
 pub(super) fn build_par_plan(
     u_ptr: *const CUnRun,
     sh: &mut CSiftParWordShape,
@@ -310,20 +292,19 @@ pub(super) fn build_par_plan(
     }
     Some(plan)
 }
-
-/// Pure read-only check whether `u` can run on compute threads (`sift_f2_unnest_par_ok`).
 pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const c_void) -> bool {
-    if u_ptr.is_null() {
-        return false;
+    unsafe {
+        if u_ptr.is_null() {
+            return false;
+        }
+        let u = &*u_ptr.cast::<CUnRun>();
+        let mut sh: CSiftParWordShape = core::mem::zeroed();
+        if sift_par_unnest_shape(u.spec, &raw mut sh) {
+            return true;
+        }
+        build_par_plan(u_ptr.cast(), &mut sh).is_some()
     }
-    let u = unsafe { &*u_ptr.cast::<CUnRun>() };
-    let mut sh: CSiftParWordShape = unsafe { core::mem::zeroed() };
-    if unsafe { sift_par_unnest_shape(u.spec, &raw mut sh) } {
-        return true;
-    }
-    build_par_plan(u_ptr.cast(), &mut sh).is_some()
 }
-
 #[inline]
 fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, CSiftStrRef) {
     let is_null = if dim.dense {
@@ -380,7 +361,6 @@ fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, 
         )
     }
 }
-
 fn read_src_cell(
     plan: &UnParPlan,
     sl: &UnParSlotFull,
@@ -389,7 +369,6 @@ fn read_src_cell(
     eidx: u32,
     match_arr: &[u32; SIFT_STAR_MAX_DIMS],
 ) -> (bool, i64, f64, CSiftStrRef) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let empty = CSiftStrRef {
             p: ptr::null(),
@@ -473,7 +452,6 @@ fn read_src_cell(
         }
     }
 }
-
 fn finish_probe_vec(
     w: &mut UnParWorker,
     k: usize,
@@ -502,7 +480,6 @@ fn finish_probe_vec(
     };
     true
 }
-
 fn build_probe_vec(
     plan: &UnParPlan,
     w: &mut UnParWorker,
@@ -511,72 +488,71 @@ fn build_probe_vec(
     src: &CUnParSrc,
     m: usize,
 ) -> bool {
-    w.dkey_valid[k].fill(0);
-    let mut all_valid = true;
-    if src.kind == UPS_DIM_KEXPR {
-        let ke = &sl.kexpr[src.slot as usize];
-        if !ke.active
-            || (ke.r#type != SVEC_STRVIEW
-                && ke.r#type != SVEC_I32
-                && ke.r#type != SVEC_I64
-                && ke.r#type != SVEC_BOOL)
-        {
-            return false;
-        }
-        let is_str = ke.r#type == SVEC_STRVIEW;
-        for i in 0..m {
-            let e = w.eidx[i];
-            let code = if e == SIFT_UNNEST_NONE {
-                sl.dict_n as usize
-            } else {
-                unsafe { *sl.dict_codes.add(e as usize) as usize }
-            };
-            if ((unsafe { *ke.valid.add(code >> 6) } >> (code & 63)) & 1) != 0 {
-                w.dkey_valid[k][i >> 6] |= 1u64 << (i & 63);
-                if is_str {
-                    w.dkey_s[k][i] = unsafe { *ke.data.cast::<CSiftStrView>().add(code) };
-                } else if ke.r#type == SVEC_I32 {
-                    w.dkey_i[k][i] = i64::from(unsafe { *ke.data.cast::<i32>().add(code) });
-                } else if ke.r#type == SVEC_BOOL {
-                    w.dkey_i[k][i] = i64::from(unsafe { *ke.data.cast::<u8>().add(code) });
+    unsafe {
+        w.dkey_valid[k].fill(0);
+        let mut all_valid = true;
+        if src.kind == UPS_DIM_KEXPR {
+            let ke = &sl.kexpr[src.slot as usize];
+            if !ke.active
+                || (ke.r#type != SVEC_STRVIEW
+                    && ke.r#type != SVEC_I32
+                    && ke.r#type != SVEC_I64
+                    && ke.r#type != SVEC_BOOL)
+            {
+                return false;
+            }
+            let is_str = ke.r#type == SVEC_STRVIEW;
+            for i in 0..m {
+                let e = w.eidx[i];
+                let code = if e == SIFT_UNNEST_NONE {
+                    sl.dict_n as usize
                 } else {
-                    let mut val = 0i64;
-                    let cp = ke.width.min(8);
-                    unsafe {
+                    *sl.dict_codes.add(e as usize) as usize
+                };
+                if ((*ke.valid.add(code >> 6) >> (code & 63)) & 1) != 0 {
+                    w.dkey_valid[k][i >> 6] |= 1u64 << (i & 63);
+                    if is_str {
+                        w.dkey_s[k][i] = *ke.data.cast::<CSiftStrView>().add(code);
+                    } else if ke.r#type == SVEC_I32 {
+                        w.dkey_i[k][i] = i64::from(*ke.data.cast::<i32>().add(code));
+                    } else if ke.r#type == SVEC_BOOL {
+                        w.dkey_i[k][i] = i64::from(*ke.data.cast::<u8>().add(code));
+                    } else {
+                        let mut val = 0i64;
+                        let cp = ke.width.min(8);
                         ptr::copy_nonoverlapping(
                             ke.data.cast::<u8>().add(code * ke.width),
                             (&raw mut val).cast::<u8>(),
                             cp,
                         );
+                        w.dkey_i[k][i] = val;
                     }
-                    w.dkey_i[k][i] = val;
-                }
-            } else {
-                all_valid = false;
-            }
-        }
-        return finish_probe_vec(w, k, is_str, m, all_valid);
-    }
-    if src.kind == UPS_ATTR || src.kind == UPS_ELEM || src.kind == UPS_DERIVE {
-        let dummy = [0u32; SIFT_STAR_MAX_DIMS];
-        for i in 0..m {
-            let (ok, iv, _fv, sr) = read_src_cell(plan, sl, src, w.pidx[i], w.eidx[i], &dummy);
-            if ok {
-                w.dkey_valid[k][i >> 6] |= 1u64 << (i & 63);
-                if src.is_str {
-                    w.dkey_s[k][i] = make_str_view(sr.p, sr.len);
                 } else {
-                    w.dkey_i[k][i] = iv;
+                    all_valid = false;
                 }
-            } else {
-                all_valid = false;
             }
+            return finish_probe_vec(w, k, is_str, m, all_valid);
         }
-        return finish_probe_vec(w, k, src.is_str, m, all_valid);
+        if src.kind == UPS_ATTR || src.kind == UPS_ELEM || src.kind == UPS_DERIVE {
+            let dummy = [0u32; SIFT_STAR_MAX_DIMS];
+            for i in 0..m {
+                let (ok, iv, _fv, sr) = read_src_cell(plan, sl, src, w.pidx[i], w.eidx[i], &dummy);
+                if ok {
+                    w.dkey_valid[k][i >> 6] |= 1u64 << (i & 63);
+                    if src.is_str {
+                        w.dkey_s[k][i] = make_str_view(sr.p, sr.len);
+                    } else {
+                        w.dkey_i[k][i] = iv;
+                    }
+                } else {
+                    all_valid = false;
+                }
+            }
+            return finish_probe_vec(w, k, src.is_str, m, all_valid);
+        }
+        false
     }
-    false
 }
-
 unsafe fn star_probe_check_multi(
     dim_p: *const CSiftStarDim,
     n: u16,
@@ -585,33 +561,32 @@ unsafe fn star_probe_check_multi(
     nkeys: usize,
     out_match: *mut u32,
 ) -> bool {
-    let mut pr: crate::shared::CSiftStarProbe = unsafe { core::mem::zeroed() };
-    pr.n = n;
-    pr.active = active;
-    for k in 0..nkeys {
-        pr.key[k] = keys[k];
-    }
-    unsafe { sift_rs_star_probe(dim_p, &pr, out_match) };
-    let dim = unsafe { &*dim_p };
-    if !dim.unique_keys {
-        for i in 0..(n as usize) {
-            if ((unsafe { *active.add(i >> 6) } >> (i & 63)) & 1) != 0 {
-                let m = unsafe { *out_match.add(i) };
-                if m != 0 && unsafe { *dim.next.add((m - 1) as usize) } != 0 {
-                    return true;
+    unsafe {
+        let mut pr: crate::shared::CSiftStarProbe = core::mem::zeroed();
+        pr.n = n;
+        pr.active = active;
+        for k in 0..nkeys {
+            pr.key[k] = keys[k];
+        }
+        sift_rs_star_probe(dim_p, &pr, out_match);
+        let dim = &*dim_p;
+        if !dim.unique_keys {
+            for i in 0..(n as usize) {
+                if ((*active.add(i >> 6) >> (i & 63)) & 1) != 0 {
+                    let m = *out_match.add(i);
+                    if m != 0 && *dim.next.add((m - 1) as usize) != 0 {
+                        return true;
+                    }
                 }
             }
         }
+        false
     }
-    false
 }
-
 #[inline]
 unsafe fn set_worker_err(err: *mut c_void, code: u32, msg: *const c_char) {
     unsafe { sift_err_fill(err.cast(), code, 0, 0, msg) };
 }
-
-/// Pure thread-safe worker fill (`sift_f2_unnest_par_gen_fill`), zero PG calls!
 pub(super) fn par_gen_fill(
     plan: &UnParPlan,
     left: bool,
@@ -620,14 +595,12 @@ pub(super) fn par_gen_fill(
     out_raw: *mut CSiftParGroupBatch,
     err: *mut c_void,
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if sl.serial_only {
             set_worker_err(err, SIFT_ERR_SERIAL, c"non-dict granule".as_ptr());
             return false;
         }
-        let mut pmask = sl.base.mask;
-        let mut pm_bits = plan.parent_dim_mask;
+        let (mut pmask, mut pm_bits) = (sl.base.mask, plan.parent_dim_mask);
         while pm_bits != 0 {
             let d = pm_bits.trailing_zeros() as usize;
             pm_bits &= pm_bits - 1;
@@ -709,7 +682,6 @@ pub(super) fn par_gen_fill(
                                 SIFT_ERR_SERIAL,
                                 c"multi-match dimension key".as_ptr(),
                             );
-
                             return false;
                         }
                     }
@@ -722,7 +694,6 @@ pub(super) fn par_gen_fill(
                     for (k, kptr) in kptrs.iter_mut().enumerate().take(plan.dnkeys[d]) {
                         if !build_probe_vec(plan, w, sl, k, &plan.dkey[d][k], m) {
                             set_worker_err(err, SIFT_ERR_SERIAL, c"unsupported probe key".as_ptr());
-
                             return false;
                         }
                         *kptr = ptr::addr_of!(w.dkey_v[k]);
@@ -736,7 +707,6 @@ pub(super) fn par_gen_fill(
                         w.match_buf[d].as_mut_ptr(),
                     ) {
                         set_worker_err(err, SIFT_ERR_SERIAL, c"multi-match dimension key".as_ptr());
-
                         return false;
                     }
                 }
@@ -759,7 +729,6 @@ pub(super) fn par_gen_fill(
                             SIFT_ERR_ARENA_FULL,
                             c"the pairs of the item are more than the sink holds".as_ptr(),
                         );
-
                         return false;
                     }
                     let mut pmatch = [0u32; SIFT_STAR_MAX_DIMS];
@@ -793,7 +762,6 @@ pub(super) fn par_gen_fill(
                                     SIFT_ERR_SERIAL,
                                     c"the NULL key word is the scan's".as_ptr(),
                                 );
-
                                 return false;
                             }
                             w.key[j][out_n] = kw;

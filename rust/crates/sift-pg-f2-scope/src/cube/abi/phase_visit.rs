@@ -1,11 +1,9 @@
 use super::{SiftF2aPgArgs, f2a_q};
-
 #[inline]
 pub(crate) fn sift_f2a_phase_visit(id: u32) {
     let mut a = SiftF2aPgArgs::new(&[id], &[]);
     f2a_q(0, &mut a);
 }
-
 #[inline]
 pub(crate) fn sift_f2a_bld_phase_visit(which: u32) {
     if which < 10 {

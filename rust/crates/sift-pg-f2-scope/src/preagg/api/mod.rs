@@ -1,5 +1,3 @@
-//! Direct Rust orchestration replacing `src/col/f2/preagg/*.c` non-PG modules.
-
 pub mod abi;
 pub mod am;
 pub mod build_cd;
@@ -23,14 +21,9 @@ pub mod synopsis_kll;
 pub mod test_oracle;
 #[cfg(feature = "testing")]
 pub mod test_stats;
-
-use core::ffi::{c_int, c_void};
-
-use crate::shared::CPreaggPart;
-use crate::shared::SiftPartDesc;
-
 use super::distinct::SiftDictEnc;
-
+use crate::shared::{CPreaggPart, SiftPartDesc};
+use core::ffi::{c_int, c_void};
 /// C-ABI mirror of `SiftPreaggSectionOpener` (`src/col/f2/preagg/ffi.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,7 +35,6 @@ pub struct CPreaggSectionOpener {
     pub granule_rows: u32,
     pub _pad1: u32,
 }
-
 /// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -56,11 +48,7 @@ pub struct CPreaggMergePart {
     pub remap: Option<unsafe extern "C" fn(*const c_void, u16, u32) -> u32>,
     pub remap_arg: *const c_void,
 }
-
-/// Callback type `SiftPreaggMergeRead`.
 pub type CPreaggMergeRead = unsafe extern "C" fn(*const c_void, c_int) -> CPreaggMergePart;
-
-/// C-ABI layout of `SiftPreaggPriorImageRemap` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPriorImageRemap {
@@ -70,7 +58,6 @@ pub struct CPreaggPriorImageRemap {
     pub ncols: c_int,
     pub _pad0: u32,
 }
-
 /// C-ABI mirror of `SiftPreaggDvGran` (`src/col/f2/journal.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -80,7 +67,6 @@ pub struct CPreaggDvGran {
     pub _pad0: u16,
     pub rows: *mut u16,
 }
-
 /// C-ABI mirror of `SiftPreaggDvPart` (`src/col/f2/journal.h`, 328 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -90,7 +76,6 @@ pub struct CPreaggDvPart {
     pub ngrans: c_int,
     pub grans: *mut CPreaggDvGran,
 }
-
 /// C-ABI mirror of `SiftPreaggSoaSample` (`src/col/f2/journal.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -99,7 +84,6 @@ pub struct CPreaggSoaSample {
     pub blocks: u32,
     pub lead_keys: u32,
 }
-
 /// C-ABI mirror of `SiftContribTreeOut` (`src/col/f2/journal.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -109,11 +93,6 @@ pub struct CContribTreeOut {
     pub nnodes: c_int,
     pub cap: c_int,
 }
-
-/// Reads `tag` from `part` and appends it to `secs[*nsecs]` if non-empty.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(super) unsafe fn try_append_copied_sec(
     index: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -127,7 +106,6 @@ pub(super) unsafe fn try_append_copied_sec(
         *mut u64,
     ) -> *mut c_void,
 ) {
-    // SAFETY: delegates section read and writes to `secs[*nsecs]`.
     unsafe {
         let mut len = 0u64;
         let data = read_fn(index, part, tag, &mut len);

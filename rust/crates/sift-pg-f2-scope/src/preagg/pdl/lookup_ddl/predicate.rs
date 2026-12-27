@@ -1,7 +1,4 @@
-//! Split submodule of `pdl_pg::lookup_ddl`.
-
 use crate::preagg::pdl::lookup_ddl::*;
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_simplify_notnull_coalesce(
     lookup: *mut c_void,
@@ -9,7 +6,6 @@ pub unsafe extern "C" fn sift_list_lookup_simplify_notnull_coalesce(
 ) -> *mut c_void {
     mut_simplify_notnull_coalesce(expr, lookup)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_notnull_tautology(
     lookup: *mut c_void,
@@ -32,7 +28,6 @@ pub unsafe extern "C" fn sift_list_lookup_notnull_tautology(
         && att <= rel_natts(lookup)
         && sift_pdl_not_null(lookup, (att - 1) as usize) != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_predicate(
     index: *mut sift_abi::HostRel,
@@ -47,7 +42,6 @@ pub unsafe extern "C" fn sift_list_lookup_predicate(
         Ok(ok)
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_open_index(
     oid: u32,
@@ -62,20 +56,17 @@ pub unsafe extern "C" fn sift_list_lookup_open_index(
         Ok(ok)
     })
 }
-
 pub(crate) unsafe fn sift_list_lookup_resolved_close(r: *mut CPdlListLookupResolved, lock: c_int) {
     pg_call(|| list_lookup_resolved_close_rs(unsafe { &mut *r }, lock as u64));
 }
-
 pub(crate) unsafe fn sift_list_lookup_resolve(
     source: *const CListLookupSource,
     r: *mut CPdlListLookupResolved,
     ddl: bool,
     journals: *const u32,
 ) -> c_int {
-    pg_call_val(|| list_lookup_resolve_rs(unsafe { &*source }, unsafe { &mut *r }, ddl, journals))
+    unsafe { pg_call_val(|| list_lookup_resolve_rs(&*source, &mut *r, ddl, journals)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_list_lookup_format1(index: *mut sift_abi::HostRel) {
     if !list_lookup_option_ptr(index.cast()).is_null() {

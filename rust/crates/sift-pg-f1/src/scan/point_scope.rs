@@ -1,20 +1,6 @@
-//! Live C-ABI cutover for `src/col/f1/scan/{point.c,scope.c}`.
-
-use crate::common::host_out;
-use core::ffi::{c_char, c_int};
-use core::ptr;
-use sift_abi::col::{
-    SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_DATE, SIFT_COLT_INT2,
-    SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
-    SIFT_COLT_UUID,
-};
-use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SiftColSelC, SiftColUnitC, col_nwords};
+use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{err_from_buf, invariant_err};
 use crate::core::ctest::SiftColPredC;
@@ -28,46 +14,35 @@ use crate::seg::SiftColSegmentC;
 use crate::table::col::api::SiftColDef;
 use crate::wbuf::lookup::sift_rs_cwbuf_lookup;
 use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, block_sb, def_has_kinds, key_block};
-
-// ---- point.c ----
-
-/// Direct C-ABI export of `scan_ptid_merge_runs`.
-///
-/// # Safety
-/// `a` must point to `n` valid `SiftKey` (`u64`) elements.
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use sift_abi::col::{
+    SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_DATE, SIFT_COLT_INT2,
+    SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+    SIFT_COLT_UUID,
+};
+use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
 pub unsafe extern "C" fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
     let len = n as usize;
     if len <= 1 {
         return;
     }
-    // SAFETY: `a` holds `len` `u64` elements.
     let slice = unsafe { core::slice::from_raw_parts_mut(a, len) };
-    // Rust's `sort_unstable` / TimSort (`sort`) merges natural ascending runs in O(n log r) passes.
     slice.sort();
 }
-
-/// Direct infallible C-ABI export of `sift_col_point_tids`.
-///
-/// # Safety
-/// `src` and `n` must be valid pointers.
 pub unsafe fn sift_col_point_tids(
     src: *const crate::abi::src::SiftColSourceC,
     n: *mut u32,
 ) -> *const u64 {
-    // SAFETY: `src` points to a valid `SiftColSource` and `n` is valid.
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
         *n = sp.nptid;
         sp.ptid
     }
 }
-
-/// Direct infallible C-ABI export of `sift_col_wbuf_lookup_ok`.
-///
-/// # Safety
-/// `def` and `p` must be valid pointers.
 pub unsafe fn sift_col_wbuf_lookup_ok(def: *const SiftColDef, p: *const SiftColPredC) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (d, pr) = (&*def, &*p);
         if ((pr.op as u32) != SIFT_COL_CMP_EQ && (pr.op as u32) != SIFT_COL_CMP_IN)
@@ -98,11 +73,6 @@ pub unsafe fn sift_col_wbuf_lookup_ok(def: *const SiftColDef, p: *const SiftColP
         )
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_col_wbuf_lookup`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_col_wbuf_lookup(
     src: *mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
@@ -110,11 +80,9 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
     n_out: *mut u32,
     out: *mut *mut CItemPointerData,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *n_out = 0;
         *out = ptr::null_mut();
-
         let sp = src as *mut SiftColSourceC;
         let (flags, index, heap, schema, src_mcxt, dir) = (
             (*sp).flags,
@@ -132,14 +100,12 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
             (d.nsegs as usize, d.segs_ptr())
         };
         let mut all = Vec::<CItemPointerData>::new();
-        let mut rows: u64 = 0;
+        let mut rows = 0u64;
         for seg in sift_pg_base::guard::opt_slice(segs, nsegs) {
             if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
                 continue;
             }
-            let mut m = 0u32;
-            let mut r = 0u64;
-            let mut t = ptr::null_mut();
+            let (mut m, mut r, mut t) = (0u32, 0u64, ptr::null_mut());
             sift_rs_cwbuf_lookup(index, seg, schema, p, src_mcxt, &mut m, &mut r, &mut t)?;
             rows += r;
             if m > 0 {
@@ -161,7 +127,6 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
         if !all.is_empty() {
             let dst = pg_alloc(mcxt, all.len() * size_of::<CItemPointerData>(), 8, false)?
                 as *mut CItemPointerData;
-
             sift_pg_base::guard::write_slice(dst, all.as_ref());
             *n_out = all.len() as u32;
             *out = dst;
@@ -169,13 +134,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
         Ok(())
     }
 }
-
-/// Direct infallible C-ABI export of `sift_col_point_lazy`.
-///
-/// # Safety
-/// `src` must be a valid `SiftColSource*`.
 pub unsafe fn sift_col_point_lazy(src: *const crate::abi::src::SiftColSourceC) -> bool {
-    // SAFETY: `src` points to a valid `SiftColSource`.
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
         for i in 0..(sp.nseg.max(0) as usize) {
@@ -186,18 +145,12 @@ pub unsafe fn sift_col_point_lazy(src: *const crate::abi::src::SiftColSourceC) -
         false
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_col_point_next`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub(crate) unsafe fn sift_rs_col_point_next(
     src: *mut crate::abi::src::SiftColSourceC,
     out_tids: *mut u64,
     max: u32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = src as *mut SiftColSourceC;
         let (nseg, seg_arr, mut pstream) = ((*sp).nseg, (*sp).seg, (*sp).pstream);
@@ -271,25 +224,17 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                 pstream += 1;
             }
         }
-
         (*sp).pstream = pstream;
         *n_out = n;
-
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_col_point_sel`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_col_point_sel(
     unit: *const SiftColUnitC,
     sel: *mut SiftColSelC,
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let cu = &*((*unit).priv_ptr as *const ColUnitC);
@@ -310,26 +255,18 @@ pub unsafe fn sift_rs_col_point_sel(
                     bit_set(keep, r);
                 }
             }
-
             ptr::copy_nonoverlapping(keep, sel_ref.bits, nw);
             sift_col_sel_count(sel);
             *out = cu.ppred;
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_col_point_narrow`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub(crate) unsafe fn sift_rs_col_point_narrow(
     unit: *const SiftColUnitC,
     sel: &mut SiftColSelC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cu = &*((*unit).priv_ptr as *const ColUnitC);
         if cu.prow.is_null() && cu.ptid.is_null() {
@@ -368,29 +305,19 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
                 }
             }
         }
-
         ptr::copy_nonoverlapping(keep, sel_ref.bits, nw);
         let cnt = sift_col_sel_count(sel);
         let sp = cu.src as *mut SiftColSourceC;
         (*sp).cnt.point_units += 1;
         (*sp).cnt.point_rows += u64::from(cnt);
-
         Ok(())
     }
 }
-
-// ---- scope.c ----
-
-/// Direct infallible C-ABI export of `sift_scope_pairs_distinct`.
-///
-/// # Safety
-/// `p` must point to `n` valid `SiftScopePair` entries.
 pub unsafe fn sift_scope_pairs_distinct(p: *mut CSiftScopePair, n: u64) -> u64 {
     let len = n as usize;
     if len == 0 {
         return 0;
     }
-    // SAFETY: `p` holds `len` `CSiftScopePair` entries.
     let sl = unsafe { core::slice::from_raw_parts_mut(p, len) };
     sl.sort_unstable();
     let mut k = 0usize;
@@ -402,26 +329,15 @@ pub unsafe fn sift_scope_pairs_distinct(p: *mut CSiftScopePair, n: u64) -> u64 {
     }
     k as u64
 }
-
-/// C-ABI FFI entrypoint for `sift_scope_columns`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_scope_columns(
     index: *mut HostRel,
     key_name: *const c_char,
     kept: *mut c_int,
     all: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: delegates relcache inspection via `SIFT_HOST_TRY`.
     unsafe { host_result!(scope_columns_try(index, key_name, kept, all)) }?;
     Ok(())
 }
-
-/// C-ABI FFI entrypoint for `sift_scope_groups`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_groups(
     heap: *mut HostRel,
@@ -435,18 +351,12 @@ pub unsafe fn sift_rs_scope_groups(
     out: *mut *mut i64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
         sift_pg_base::host_result!(scope_groups_try(
             heap, index, ord, km, snap, keys, nkeys, n, out
         ))
     }?;
     Ok(())
 }
-
-/// C-ABI FFI entrypoint for `sift_scope_members`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_members(
     heap: *mut HostRel,
@@ -460,18 +370,12 @@ pub unsafe fn sift_rs_scope_members(
     out: *mut *mut i64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
         sift_pg_base::host_result!(scope_members_try(
             heap, index, key_name, km, snap, keys, nkeys, n, out
         ))
     }?;
     Ok(())
 }
-
-/// C-ABI FFI entrypoint for `sift_scope_key_pairs`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_key_pairs(
     heap: *mut HostRel,
@@ -485,7 +389,6 @@ pub unsafe fn sift_rs_scope_key_pairs(
     out: *mut *mut CSiftScopePair,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
         sift_pg_base::host_result!(scope_key_pairs_try(
             heap, index, key_name, km, snap, keys, nkeys, n, out
         ))

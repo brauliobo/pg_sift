@@ -1,19 +1,14 @@
-//! PostgreSQL build, extraction and range calls.
-
+use crate::SiftSegEntry;
 use crate::index_access::guarded_call;
+pub(crate) use crate::index_access::host::ranges::*;
+pub(crate) use crate::index_access::host::scan::*;
+use crate::index_access::host::system::Bm25aCall;
+use crate::seg_abi::CSiftScoreRef;
+use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_host::SiftError;
-
-use crate::SiftSegEntry;
-use crate::index_access::host::system::Bm25aCall;
-use crate::seg_abi::CSiftScoreRef;
-use crate::{SiftAnalyzerConfig, SiftTermFreq};
-
-pub(crate) use crate::index_access::host::ranges::*;
-pub(crate) use crate::index_access::host::scan::*;
-
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aRunMeta {
     pub ndocs: u64,
@@ -30,7 +25,6 @@ pub(crate) struct Bm25aRunMeta {
     pub resident_bytes: usize,
     pub sum_fdl: [u64; SIFT_MAX_FIELDS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aSharedInfo {
@@ -45,7 +39,6 @@ pub(crate) struct Bm25aSharedInfo {
     pub indexed: f64,
     pub peak_kb: c_int,
 }
-
 #[repr(C)]
 #[derive(Debug, Default)]
 pub(crate) struct BuildStorage {
@@ -58,7 +51,6 @@ pub(crate) struct BuildStorage {
     pub npart: c_int,
     pub f21: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aRangesInfo {
@@ -75,7 +67,6 @@ pub(crate) struct Bm25aRangesInfo {
     pub is_worker: bool,
     pub worker_num: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aVarlenaInfo {
@@ -88,7 +79,6 @@ pub(crate) struct Bm25aVarlenaInfo {
     pub data_ptr: *const u8,
     pub data_len: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aCScanPlanInfo {
@@ -114,7 +104,6 @@ pub(crate) struct Bm25aCScanPlanInfo {
     pub has_param_attrs: bool,
     pub explain_only: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aColDesc {
@@ -122,7 +111,6 @@ pub(crate) struct Bm25aColDesc {
     pub attno: c_int,
     pub gidx: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aScanStats {
@@ -140,7 +128,6 @@ pub(crate) struct Bm25aScanStats {
     pub filter_exact: i64,
     pub filter_lossy: i64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct Bm25aHybridBatch {
@@ -153,7 +140,6 @@ pub(crate) struct Bm25aHybridBatch {
     pub col_s: *const *const c_char,
     pub col_slen: *const u32,
 }
-
 unsafe extern "C" {
     pub(crate) fn bm25a_leaf_build(
         op: c_int,
@@ -187,7 +173,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_ranges_exec_write_try(
     shared: *mut c_void,
@@ -208,7 +193,6 @@ pub(crate) unsafe fn bm25a_ranges_exec_write_try(
     entry_out: *mut SiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to Rust range write/stream/stitch orchestrator.
     unsafe {
         crate::index_access::ranges_exec::ranges_exec_write_rs(
             shared,
@@ -230,11 +214,8 @@ pub(crate) unsafe fn bm25a_ranges_exec_write_try(
         )
     }
 }
-
 use sift_pg_core::sys::runtime::spool::sift_spool_arena_size;
-
 /* ---- Build leaves (bm25a_leaf_build) ---- */
-
 pub(crate) unsafe fn bm25a_build_check_heap_try(heap: *mut HostRel) -> Result<(), SiftError> {
     unsafe { Bm25aCall::new((heap,)).invoke(bm25a_leaf_build, 0) }?;
     Ok(())
@@ -547,5 +528,4 @@ pub(crate) unsafe fn bm25a_build_worker_begin_try(
 pub(crate) unsafe fn bm25a_build_worker_end_try(w: *mut c_void) -> Result<(), SiftError> {
     guarded_call(|| unsafe { crate::bm25::sift_par_worker_end(w) })
 }
-
 /* ---- Extract & Ranges leaves (bm25a_leaf_extract, bm25a_leaf_ranges) ---- */

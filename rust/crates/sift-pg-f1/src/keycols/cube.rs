@@ -1,11 +1,4 @@
-//! Format 1 build-time cube, array-element, array-length, and rows-rollup defaults
-//! (`src/col/f1/keycols/cube.c` cutover).
-
 use crate::common::host_out;
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_host::SiftError;
-
 use crate::keycols::{
     SIFT_SHRED_MAX_SPEC_BYTES, append_name, auto_list_body, cstr_to_str, get_opt_string,
     key_shaped_impl, point_key_impl, set_opt, sift_r3_kc_auto_paths_jsonb,
@@ -14,7 +7,8 @@ use crate::keycols::{
 };
 use crate::pagg::opt::{sift_cpagg_cal_count, sift_cpagg_dim_ok, sift_cpagg_meas_ok};
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
-
+use core::ffi::{c_char, c_int, c_void};
+use sift_host::SiftError;
 pub(super) const CUBE_STRETCHES: usize = 8;
 pub(super) const CUBE_STRETCH_BLOCKS: u32 = 256;
 const ARR_AUTO_ROWS: f64 = 10_000.0;
@@ -30,7 +24,6 @@ use crate::consts::{SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS};
 use sift_abi::col::SIFT_COLD_DERIVED; // SIFT_COLD_FOUND (0x0020) | SIFT_COLD_SCOPE (0x0040)
 const SIFT_COL_ARRLEN_AUTO: c_int = 0;
 const SIFT_COL_ARRLEN_ON: c_int = 1;
-
 #[derive(Copy, Clone, Default, Debug)]
 pub struct ArrCandResC {
     pub idx: c_int,
@@ -44,7 +37,6 @@ pub struct ArrCandResC {
     pub distinct_arrs: u64,
     pub distinct_els: u64,
 }
-
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CubeCandC {
     pub leaf: c_int,
@@ -53,59 +45,50 @@ pub struct CubeCandC {
     pub fit: u32,
     pub groups: u64,
 }
-
 #[derive(Copy, Clone, Default, Debug)]
 pub struct RowsPairC {
     pub ok: u32,
     pub cells: u64,
 }
-
-use crate::keycols::pg::sift_r3_kc_arr_sample;
-use crate::keycols::pg::sift_r3_kc_arrlen_has_array;
-use crate::keycols::pg::sift_r3_kc_cube_sample;
-use crate::keycols::pg::sift_r3_kc_heap_nblocks;
-use crate::keycols::pg::sift_r3_kc_rows_sample;
-
+use crate::keycols::pg::{
+    sift_r3_kc_arr_sample, sift_r3_kc_arrlen_has_array, sift_r3_kc_cube_sample,
+    sift_r3_kc_heap_nblocks, sift_r3_kc_rows_sample,
+};
 unsafe fn cube_cands(
     index: *mut sift_abi::HostRel,
     schema: *const SiftColSchema,
 ) -> Option<Vec<CubeCandC>> {
-    // SAFETY: `schema` is valid and properly aligned per caller contract.
-    let sr = unsafe { &*schema };
-    if sr.kinds {
-        return None;
-    }
-    let mut out = Vec::new();
-    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(sr.cols, sr.ncols as usize) }
-        .iter()
-        .enumerate()
-    {
-        if d.parent >= 0
-            || (d.flags & SIFT_COLD_DERIVED) != 0
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cpagg_dim_ok`.
-            || !unsafe { sift_cpagg_dim_ok(schema, d) }
-        {
-            continue;
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_attno`.
-        let hatt = unsafe { sift_r3_kc_heap_attno(index, d) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-        let name = unsafe { cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) };
-        if hatt == 0 || name.is_empty() || name.contains([',', ':', ';', ')']) {
+    unsafe {
+        let sr = &*schema;
+        if sr.kinds {
             return None;
         }
-        let rank = out.len() as c_int;
-        out.push(CubeCandC {
-            leaf: c as c_int,
-            hatt,
-            rank,
-            fit: 0,
-            groups: 0,
-        });
+        let mut out = Vec::new();
+        for (c, d) in (sift_pg_base::guard::opt_slice(sr.cols, sr.ncols as usize))
+            .iter()
+            .enumerate()
+        {
+            if d.parent >= 0 || (d.flags & SIFT_COLD_DERIVED) != 0 || !sift_cpagg_dim_ok(schema, d)
+            {
+                continue;
+            }
+            let hatt = sift_r3_kc_heap_attno(index, d);
+            let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
+            if hatt == 0 || name.is_empty() || name.contains([',', ':', ';', ')']) {
+                return None;
+            }
+            let rank = out.len() as c_int;
+            out.push(CubeCandC {
+                leaf: c as c_int,
+                hatt,
+                rank,
+                fit: 0,
+                groups: 0,
+            });
+        }
+        Some(out)
     }
-    Some(out)
 }
-
 fn arr_both_pays(total: f64, c: &ArrCandResC, growth: f64) -> bool {
     let saved = total * (c.rows as f64) / (c.seen as f64) * ARR_IMAGE_ROW_INSTR;
     let base = total * ARR_ELEM_ROW_INSTR;
@@ -115,17 +98,14 @@ fn arr_both_pays(total: f64, c: &ArrCandResC, growth: f64) -> bool {
         && speedup >= 1.05
         && speedup.log2() / 1.05f64.log2() >= growth / 3.0 + growth / 5.0
 }
-
 pub(crate) unsafe fn auto_array_specs_impl(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     sample: *const c_void,
 ) -> Result<String, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut ko_auto, mut kc_auto, mut dl_auto, mut rk_on, mut arrlen, mut has_scope) =
             (false, false, false, false, 0, false);
-
         sift_r3_kc_opt_flags(
             index,
             &mut ko_auto,
@@ -135,7 +115,6 @@ pub(crate) unsafe fn auto_array_specs_impl(
             &mut arrlen,
             &mut has_scope,
         );
-
         let rows = crate::common::host_out(0.0f64, |out, eb| sift_r3_kc_heap_rows(heap, out, eb))?;
         let nblocks =
             crate::common::host_out(0u32, |out, eb| sift_r3_kc_heap_nblocks(heap, out, eb))?;
@@ -190,16 +169,11 @@ pub(crate) unsafe fn auto_array_specs_impl(
         Ok(spec)
     }
 }
-
 /* ---------- FFI entrypoints ---------- */
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_cube(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let opt = get_opt_string(crate::col::am::connection_api::sift_col_options_preagg(
             index,
@@ -230,21 +204,15 @@ pub unsafe fn sift_rs_col_auto_cube(
         set_opt(index, c"preagg", Some(&v))
     }
 }
-
 unsafe fn sample_cube_cands(
     heap: *mut sift_abi::HostRel,
     cands: &mut [CubeCandC],
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `heap` and `cands` are valid.
     host_out(0, |output, err| unsafe {
         sift_r3_kc_cube_sample(heap, cands.as_mut_ptr(), cands.len() as c_int, output, err)
     })
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_arrlen(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if super::kc_opt_flags(index).arrlen != SIFT_COL_ARRLEN_AUTO {
             return Ok(());
@@ -258,14 +226,10 @@ pub unsafe fn sift_rs_col_auto_arrlen(index: *mut sift_abi::HostRel) -> Result<(
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_rows(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let opt = get_opt_string(crate::col::am::tramps::sift_col_options_rollup_columns(
             index,
@@ -297,7 +261,6 @@ pub unsafe fn sift_rs_col_auto_rows(
             return Ok(());
         }
         let mut pr = [RowsPairC::default(); SIFT_PAGG_MAX_RDIMS * SIFT_PAGG_MAX_RDIMS];
-
         sift_pg_base::host_result!(sift_r3_kc_rows_sample(
             heap,
             top.as_ptr(),
@@ -345,8 +308,7 @@ pub unsafe fn sift_rs_col_auto_rows(
         let mut v = format!("auto: {n1}, {n2}");
         if has_scope {
             let mut meas = String::new();
-            let mut nm = 0usize;
-            let ncols = (*rel.schema).ncols as usize;
+            let (mut nm, ncols) = (0usize, (*rel.schema).ncols as usize);
             for c in 0..ncols {
                 if nm >= SIFT_PAGG_MAX_MEAS {
                     break;
@@ -386,15 +348,11 @@ pub unsafe fn sift_rs_col_auto_rows(
         set_opt(index, c"rollup_columns", Some(&v))
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_paths(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     sample: *const c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let opt = get_opt_string(crate::col::am::tramps::sift_col_options_paths_raw(index))
             .unwrap_or_default();

@@ -1,6 +1,4 @@
-//! Live C-ABI cutover for `src/core/quarantine/sql.c` collection, active-count audit,
-//! and relfile-matching helpers, delegating to `sift-quarantine::shm_ops`.
-
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::quarantine::orch::{
     shm_view_zero, sift_quar_publish, sift_quar_reap, with_shm_lock,
 };
@@ -11,23 +9,11 @@ use crate::plan::quarantine::pg_entry::{
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_quarantine::orch::should_retry_rows_after_reap;
-
-use sift_quarantine::inspection::rel_file_matches;
-use sift_quarantine::shm::audit_active_slice;
-use sift_quarantine::shm::collect_rows_slices;
-use sift_quarantine::{QUAR_ENTRIES, QUAR_LOCAL, QUAR_SPILL};
-
-use crate::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey, CQuarShmView};
-
-/// Collects local-database, foreign-database, and spill entries from `QuarShm` (under shared lock)
-/// or from backend-local `sift_quar_local` when `v` is null.
-///
-/// # Safety
-/// When `v` is non-null, caller must hold `q->lock` in shared mode. `copy` must hold up to
-/// `QUAR_ENTRIES`, `foreign` (when non-null) up to `QUAR_ENTRIES`, `spill` (when non-null)
-/// up to `QUAR_SPILL`, and `local` (when `v` is null) up to `QUAR_LOCAL`.
+use sift_quarantine::inspection::rel_file_matches;
+use sift_quarantine::orch::should_retry_rows_after_reap;
+use sift_quarantine::shm::{audit_active_slice, collect_rows_slices};
+use sift_quarantine::{QUAR_ENTRIES, QUAR_LOCAL, QUAR_SPILL};
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_quar_collect_rows(
     v: *const CQuarShmView,
@@ -39,7 +25,6 @@ pub unsafe fn sift_rs_quar_collect_rows(
     spill: *mut CQuarKey,
     nspill_out: *mut c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (copy_sl, foreign_sl, shared_entries, shared_spill_vec, local_sl) = {
             let copy_sl = opt_slice_mut(copy, QUAR_ENTRIES);
@@ -77,7 +62,6 @@ pub unsafe fn sift_rs_quar_collect_rows(
                 (copy_sl, foreign_sl, None, None, None)
             }
         };
-
         let mut spill_tmp = [sift_quarantine::QuarKey::default(); QUAR_SPILL];
         let (n, nforeign, nspill) = collect_rows_slices(
             shared_entries,
@@ -92,52 +76,42 @@ pub unsafe fn sift_rs_quar_collect_rows(
                 None
             },
         );
-
         if nspill > 0 && !spill.is_null() {
             let spill_out = opt_slice_mut(spill, nspill);
             for (dst, &src) in spill_out.iter_mut().zip(spill_tmp[..nspill].iter()) {
                 *dst = CQuarKey::from_rs(src);
             }
         }
-
         sift_pg_base::guard::write_opt(nforeign_out, nforeign as c_int);
         sift_pg_base::guard::write_opt(nspill_out, nspill as c_int);
-
         n as c_int
     }
 }
-
-/// Counts confirmed active entries in `QuarShm` under shared lock and checks parity with `active_count`.
-///
-/// # Safety
-/// When `v` is non-null, caller must hold `q->lock` in shared mode. Out pointers must be valid.
 pub unsafe fn sift_rs_quar_active_audit(
     v: *const CQuarShmView,
     my_db: u32,
     here_out: &mut c_int,
     matches_out: &mut bool,
 ) {
-    // SAFETY: `v` is null or valid under caller's shared lock.
-    let Some(view) = (unsafe { v.as_ref() }) else {
-        *here_out = 0;
-        *matches_out = true;
-        return;
-    };
-    // SAFETY: `nused`, `entry`, and `active_count` are valid under caller's shared lock.
-    let (entries, atomic_active) = unsafe {
-        let limit =
-            usize::from(*view.nused).min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
-        (
-            opt_slice(view.entry, limit),
-            (*view.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed),
-        )
-    };
-    let summary = audit_active_slice(entries, my_db, atomic_active);
-    *here_out = summary.here;
-    *matches_out = summary.matches_atomic;
+    unsafe {
+        let Some(view) = v.as_ref() else {
+            *here_out = 0;
+            *matches_out = true;
+            return;
+        };
+        let (entries, atomic_active) = {
+            let limit = usize::from(*view.nused)
+                .min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
+            (
+                opt_slice(view.entry, limit),
+                (*view.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed),
+            )
+        };
+        let summary = audit_active_slice(entries, my_db, atomic_active);
+        *here_out = summary.here;
+        *matches_out = summary.matches_atomic;
+    }
 }
-
-/// Checks whether a `pg_class` tuple's `(relfilenode, reltablespace)` matches a `QuarKey`.
 pub fn sift_rs_quar_rel_file_matches(
     tup_relfilenode: u32,
     tup_reltablespace: u32,
@@ -153,17 +127,11 @@ pub fn sift_rs_quar_rel_file_matches(
         key_spc,
     )
 }
-
-/// Collects and reaps stale quarantine rows for `sift_quarantine_rows` in `qset_host.c`.
-///
-/// # Safety
-/// `copy_out` must hold `QUAR_ENTRIES` writable slots; `live_out` must be valid.
 pub unsafe fn sift_rs_quar_collect_and_reap(
     my_db: u32,
     copy_out: *mut CQuarEntry,
     live_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_quar_publish(sift_quar_table());
         let q = sift_quar_table();
@@ -209,8 +177,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
                          spill_a: &[CQuarKey; QUAR_SPILL]|
          -> Result<(usize, bool), sift_host::SiftError> {
             let copy_sl = opt_slice_mut(copy_p, n);
-            let mut gone = Vec::new();
-            let mut live = 0usize;
+            let (mut gone, mut live) = (Vec::new(), 0usize);
             for i in 0..n {
                 let ent = copy_sl[i];
                 let cur = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -251,7 +218,6 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             }
             Ok((live, reaped))
         };
-
         let (n, nf, ns) = collect_once(copy_out, &mut foreign, &mut spill);
         let (mut live, reaped) = reap_once(copy_out, n, nf, &foreign, ns, &spill)?;
         let overflowed = if !q.is_null() {

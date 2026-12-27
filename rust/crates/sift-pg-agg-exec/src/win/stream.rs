@@ -1,19 +1,9 @@
-//! Streaming window ring, peer-group spill, and partition drain (`src/agg/window.c`).
-
-use core::ptr;
-use sift_abi::float::f8_cmp;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::abi::vec::SVEC_F64;
+use crate::abi::vec::{PG_MAX_ALLOC_SIZE, SVEC_F64};
 use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write, sift_host_check_interrupts, sift_host_free,
 };
 use crate::common::{alloc_pg_bytes, set_err};
-
 use crate::win::rolling::rolling_eval;
 use crate::win::stream_abi::{
     CSiftWinFuncSpec, CSiftWinNum, CSiftWinVal, CSiftWindowExec, CWinI128, SIFT_WIN_NO_LIMIT,
@@ -22,36 +12,30 @@ use crate::win::stream_abi::{
     sift_r3_win_frame_next, sift_win_avg_integer, sift_win_frame_draining, sift_win_frame_reset,
     win_f8_add,
 };
-
+use core::ptr;
+use sift_abi::float::f8_cmp;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 pub fn col_ptr(w: &CSiftWindowExec, c: usize) -> *mut i64 {
-    // SAFETY: `w.col` has `ncols * VEC_LEN` entries.
     unsafe { w.col.add(c * VEC_LEN) }
 }
-
 #[inline]
 pub fn colv_ptr(w: &CSiftWindowExec, c: usize) -> *mut u64 {
-    // SAFETY: `w.colv` has `ncols * VEC_WORDS` entries.
     unsafe { w.colv.add(c * VEC_WORDS) }
 }
-
 #[inline]
 pub unsafe fn bit_at(m: *const u64, i: usize) -> bool {
-    // SAFETY: caller ensures `m` covers word `i >> 6`.
     ((unsafe { *m.add(i >> 6) } >> (i & 63)) & 1) != 0
 }
-
 #[inline]
 pub fn slot_of(w: &CSiftWindowExec, idx: u64) -> *mut u8 {
     let sl = (idx & u64::from(w.cap - 1)) as usize;
-    // SAFETY: `w.ring` has `w.cap * w.row_size` bytes.
     unsafe { w.ring.add(sl * w.row_size) }
 }
-
 #[inline]
 pub unsafe fn set_res(w: &CSiftWindowExec, row: *mut u8, f: usize, v: CSiftWinVal, is_null: bool) {
     let nfuncs = w.spec.n_funcs as usize;
-    // SAFETY: `row` has `16 + nfuncs * 16 + 2 * nfuncs` bytes.
     unsafe {
         let res = row.add(16).cast::<CSiftWinVal>();
         *res.add(f) = v;
@@ -59,18 +43,15 @@ pub unsafe fn set_res(w: &CSiftWindowExec, row: *mut u8, f: usize, v: CSiftWinVa
         *flags.add(f) = is_null;
     }
 }
-
 #[inline]
 unsafe fn get_res(w: &CSiftWindowExec, row: *const u8, f: usize) -> (CSiftWinVal, bool) {
     let nfuncs = w.spec.n_funcs as usize;
-    // SAFETY: `row` has `16 + nfuncs * 16 + 2 * nfuncs` bytes.
     unsafe {
         let res = row.add(16).cast::<CSiftWinVal>();
         let flags = res.add(nfuncs).cast::<bool>();
         (*res.add(f), *flags.add(f))
     }
 }
-
 #[inline]
 pub unsafe fn default_of(w: &CSiftWindowExec, fn_spec: &CSiftWinFuncSpec, row: *mut u8, f: usize) {
     let v = if fn_spec.has_default {
@@ -78,12 +59,9 @@ pub unsafe fn default_of(w: &CSiftWindowExec, fn_spec: &CSiftWinFuncSpec, row: *
     } else {
         CSiftWinVal::default()
     };
-    // SAFETY: `row` is valid for `f`.
     unsafe { set_res(w, row, f, v, !fn_spec.has_default) };
 }
-
 unsafe fn resolve_lead(w: &CSiftWindowExec, row: *mut u8, idx: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nfuncs = w.spec.n_funcs as usize;
         for (f, fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)
@@ -103,12 +81,10 @@ unsafe fn resolve_lead(w: &CSiftWindowExec, row: *mut u8, idx: u64) {
         }
     }
 }
-
 #[inline]
 pub fn wants_row(w: &CSiftWindowExec) -> bool {
     !w.done && w.st.rows_out < w.yield_at
 }
-
 pub unsafe fn emit_row(
     w: &mut CSiftWindowExec,
     row: *const u8,
@@ -120,7 +96,6 @@ pub unsafe fn emit_row(
         return SiftStatus::Ok;
     }
     if let Some(emit_fn) = w.emit {
-        // SAFETY: trampoline wraps `emit_fn` in `SIFT_HOST_TRY`.
         crate::try_status!(unsafe { sift_r3_win_call_emit(emit_fn, w.emit_arg, row, err) });
     }
     w.st.rows_out += 1;
@@ -129,9 +104,7 @@ pub unsafe fn emit_row(
     }
     SiftStatus::Ok
 }
-
 unsafe fn spill_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let upto = w.n_recv - u64::from(w.max_lead);
         if w.spill.is_null() {
@@ -159,9 +132,7 @@ unsafe fn spill_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatu
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn grow_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncap = u64::from(w.cap) * 2;
         let nbytes = ncap * (w.row_size as u64);
@@ -182,50 +153,48 @@ pub unsafe fn grow_ring(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftSt
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn snapshot(
     w: &CSiftWindowExec,
     f: usize,
     v: &mut CSiftWinVal,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `f < w.spec.n_funcs`.
-    let (fn_spec, s) = unsafe { (&*w.spec.funcs.add(f), &*w.fs.add(f)) };
-    let flt = fn_spec.arg_type == SVEC_F64;
-    *v = CSiftWinVal::default();
-    match fn_spec.kind {
-        SWIN_COUNT_STAR | SWIN_COUNT => {
-            *v = CSiftWinVal::from_i64(s.count as i64);
-            Ok(true)
-        }
-        SWIN_SUM => {
-            if s.count == 0 {
-                return Ok(false);
+    unsafe {
+        let (fn_spec, s) = (&*w.spec.funcs.add(f), &*w.fs.add(f));
+        let flt = fn_spec.arg_type == SVEC_F64;
+        *v = CSiftWinVal::default();
+        match fn_spec.kind {
+            SWIN_COUNT_STAR | SWIN_COUNT => {
+                *v = CSiftWinVal::from_i64(s.count as i64);
+                Ok(true)
             }
-            *v = if flt {
-                CSiftWinVal::from_f64(s.sum_f)
-            } else {
-                CSiftWinVal::from_i128(s.sum_i)
-            };
-            Ok(true)
-        }
-        SWIN_AVG => {
-            if s.count == 0 {
-                return Ok(false);
+            SWIN_SUM => {
+                if s.count == 0 {
+                    return Ok(false);
+                }
+                *v = if flt {
+                    CSiftWinVal::from_f64(s.sum_f)
+                } else {
+                    CSiftWinVal::from_i128(s.sum_i)
+                };
+                Ok(true)
             }
-            // SAFETY: `err` is valid.
-            unsafe { win_avg_snapshot(flt, s.sum_f, s.sum_i, s.count, v, err) }
-        }
-        _ => {
-            if s.count == 0 {
-                return Ok(false);
+            SWIN_AVG => {
+                if s.count == 0 {
+                    return Ok(false);
+                }
+                win_avg_snapshot(flt, s.sum_f, s.sum_i, s.count, v, err)
             }
-            *v = s.mm;
-            Ok(true)
+            _ => {
+                if s.count == 0 {
+                    return Ok(false);
+                }
+                *v = s.mm;
+                Ok(true)
+            }
         }
     }
 }
-
 pub unsafe fn win_avg_snapshot(
     flt: bool,
     sum_f: f64,
@@ -243,7 +212,6 @@ pub unsafe fn win_avg_snapshot(
         lo: sum_i as u64,
         hi: (sum_i >> 64) as i64,
     };
-    // SAFETY: `num` is writable.
     if !unsafe { sift_win_avg_integer(sum128, count, &mut num) } {
         set_err(
             err,
@@ -255,7 +223,6 @@ pub unsafe fn win_avg_snapshot(
     *out = CSiftWinVal::from_num(num);
     Ok(true)
 }
-
 pub fn win_minmax_update_words(
     mm_words: &mut [u64; 2],
     count: u64,
@@ -278,7 +245,6 @@ pub fn win_minmax_update_words(
         *mm_words = arg_words;
     }
 }
-
 pub fn win_minmax_update(
     mm: &mut CSiftWinVal,
     count: u64,
@@ -288,7 +254,6 @@ pub fn win_minmax_update(
 ) {
     win_minmax_update_words(&mut mm.raw, count, arg.raw, flt, is_min);
 }
-
 pub unsafe fn accumulate(
     w: &mut CSiftWindowExec,
     f: usize,
@@ -296,39 +261,37 @@ pub unsafe fn accumulate(
     is_null: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `f < w.spec.n_funcs`.
-    let (fn_spec, s) = unsafe { (&*w.spec.funcs.add(f), &mut *w.fs.add(f)) };
-    let flt = fn_spec.arg_type == SVEC_F64;
-    if fn_spec.kind == SWIN_COUNT_STAR {
-        s.count += 1;
-        return SiftStatus::Ok;
-    }
-    if is_null {
-        return SiftStatus::Ok;
-    }
-    if fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG {
-        if flt {
-            if s.count > 0 {
-                // SAFETY: `err` is valid.
-                match unsafe { win_f8_add(fn_spec, s.sum_f, arg.as_f64(), err) } {
-                    Ok(v) => s.sum_f = v,
-                    Err(st) => return st,
+    unsafe {
+        let (fn_spec, s) = (&*w.spec.funcs.add(f), &mut *w.fs.add(f));
+        let flt = fn_spec.arg_type == SVEC_F64;
+        if fn_spec.kind == SWIN_COUNT_STAR {
+            s.count += 1;
+            return SiftStatus::Ok;
+        }
+        if is_null {
+            return SiftStatus::Ok;
+        }
+        if fn_spec.kind == SWIN_SUM || fn_spec.kind == SWIN_AVG {
+            if flt {
+                if s.count > 0 {
+                    match win_f8_add(fn_spec, s.sum_f, arg.as_f64(), err) {
+                        Ok(v) => s.sum_f = v,
+                        Err(st) => return st,
+                    }
+                } else {
+                    s.sum_f = arg.as_f64();
                 }
             } else {
-                s.sum_f = arg.as_f64();
+                s.sum_i = s.sum_i.wrapping_add(i128::from(arg.as_i64()));
             }
-        } else {
-            s.sum_i = s.sum_i.wrapping_add(i128::from(arg.as_i64()));
+        } else if fn_spec.kind == SWIN_MIN || fn_spec.kind == SWIN_MAX {
+            win_minmax_update(&mut s.mm, s.count, arg, flt, fn_spec.kind == SWIN_MIN);
         }
-    } else if fn_spec.kind == SWIN_MIN || fn_spec.kind == SWIN_MAX {
-        win_minmax_update(&mut s.mm, s.count, arg, flt, fn_spec.kind == SWIN_MIN);
+        s.count += 1;
+        SiftStatus::Ok
     }
-    s.count += 1;
-    SiftStatus::Ok
 }
-
 pub unsafe fn replay_spill(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nfuncs = w.spec.n_funcs as usize;
         while w.n_spilled > 0 && wants_row(w) {
@@ -355,9 +318,7 @@ pub unsafe fn replay_spill(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sif
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.group_first == w.n_recv {
             return SiftStatus::Ok;
@@ -374,10 +335,8 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sift
                     Err(st) => return st,
                 };
                 let is_null = !ok;
-
                 *w.range_val.add(f) = val;
                 *w.range_nulls.add(f) = is_null;
-
                 let start = w.group_first.max(w.pend_first);
                 for i in start..w.n_recv {
                     set_res(w, slot_of(w, i), f, val, is_null);
@@ -393,9 +352,7 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sift
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn drain(w: &mut CSiftWindowExec, closing: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !w.fb.is_null() {
             if !closing {
@@ -437,9 +394,7 @@ pub unsafe fn drain(w: &mut CSiftWindowExec, closing: bool, err: *mut SiftErrBuf
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn close_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !w.has_cur {
             return SiftStatus::Ok;

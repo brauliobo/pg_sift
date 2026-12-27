@@ -1,73 +1,45 @@
-//! Thin `#[cfg(feature = "host-pg")]` C-ABI adapter for `sift-plan-ir::cte_window_driver`
-//! (`src/agg/plan/cte_read_window.c`).
-
 #![cfg(feature = "host-pg")]
-
-use core::ffi::c_void;
-
-use sift_host::SiftError;
-use sift_plan_ir::cte::window_driver::CteWindowHost;
-use sift_plan_ir::cte::window_driver::WinTleInfo;
-use sift_plan_ir::cte::window_driver::run_window_subquery_props;
-use sift_plan_ir::pg_ast::{PgPtr, list_ptrs};
-
 use crate::guard::opt_slice_mut;
+use crate::plan::bridge::pg_ast::{PgCteHost, from_ptr, req_mut, to_ptr};
 use crate::plan::pb::backend::run::path_properties as pg;
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::from_ptr;
-use crate::plan::bridge::pg_ast::req_mut;
-use crate::plan::bridge::pg_ast::to_ptr;
-
+use core::ffi::c_void;
+use sift_host::SiftError;
+use sift_plan_ir::cte::window_driver::{CteWindowHost, WinTleInfo, run_window_subquery_props};
+use sift_plan_ir::pg_ast::{PgPtr, list_ptrs};
 impl CteWindowHost for PgCteHost {
     fn has_outer_ref(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         pg::outer_ref(to_ptr(n))
     }
-
     fn planner_replaces(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         pg::planner_replaces(to_ptr(n))
     }
-
     fn tle_by_resno(&self, tlist: PgPtr, resno: i16) -> WinTleInfo {
         pg::window_target(to_ptr(tlist), resno)
     }
-
     fn sgc_expr(&mut self, sgc: PgPtr, tlist: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(from_ptr(pg::sort_expression(to_ptr(sgc), to_ptr(tlist))?))
     }
-
     fn pull_vars(&mut self, n: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = from_ptr(pg::window_vars(to_ptr(n))?);
         Ok(list_ptrs(self, lp))
     }
-
     fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
         pg::safe_quals(to_ptr(quals), flags)
     }
-
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = from_ptr(pg::and_clauses(to_ptr(quals))?);
         Ok(list_ptrs(self, lp))
     }
-
     fn contain_window_func(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         pg::contains_window(to_ptr(n))
     }
-
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
         pg::inlined(to_ptr(cte))
     }
-
     fn folded_query_cached(&mut self, cache: PgPtr, q: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(from_ptr(pg::folded_query(to_ptr(cache), to_ptr(q))?))
     }
 }
-
-/// Runs `sift_cte_window_subquery_props`.
-///
-/// # Safety
-/// `rt_flags` (when non-null) must hold at least `nrtable + 1` writable bytes;
-/// `out_matched` must be valid; `post_join_filter` may be null or writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cte_window_subquery_props(
     q: *const c_void,
@@ -80,7 +52,6 @@ pub unsafe fn sift_rs_cte_window_subquery_props(
     post_join_filter: *mut bool,
     out_matched: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out_m = req_mut(out_matched, "out_matched")?;
         let nrt = if rt_flags.is_null() || nrtable < 0 {

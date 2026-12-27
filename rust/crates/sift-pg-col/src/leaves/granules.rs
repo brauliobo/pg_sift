@@ -1,5 +1,4 @@
 use super::{ErrorBuf, Handle, Status};
-
 unsafe extern "C" {
     pub fn sift_cm_alloc_aligned(bytes: u64, u1: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
     #[link_name = "sift_pg_mcxt_chunk_ctx"]
@@ -58,7 +57,6 @@ unsafe extern "C" {
         out: *mut Handle,
         eb: ErrorBuf,
     ) -> Status;
-
     pub fn sift_cm_fold_open(
         p0: Handle,
         open_fn: Handle,
@@ -154,11 +152,9 @@ unsafe extern "C" {
     pub fn sift_cm_gran_part_buf_zero(p0: Handle, len: u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_gran_part_dict_load_fn() -> Handle;
     pub fn sift_cm_gran_xid_to_fxid(b0: bool, u0: u64) -> u64;
-
     pub fn sift_cm_part_buf_append(p0: Handle, p1: Handle, len: u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_range_attribute(p0: Handle, i1: i64) -> CmRangeAttribute;
 }
-
 #[repr(C)]
 pub struct CmFoldBatch {
     pub selection: Handle,

@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/pool.c`.
-//!
-//! Hybrid inline-or-LZ4/ZSTD-compressed-BufFile byte pools (`SiftScopePool`),
-//! zero-copy borrowed section references, and bounded external merge sort
-//! (`SiftScopeSort`).
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::{
     sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_write,
     sift_host_check_interrupts,
@@ -28,30 +16,27 @@ use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{
     palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc, set_err, set_err_hint,
 };
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod sort;
-
+use sift_abi::pg::BLCKSZ;
 pub(crate) use sort::{
     sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_read,
     sift_rs_f2a_scpool_seal, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_close,
     sift_scpool_close_unwind, sift_scpool_find_source, sift_scpool_section, sift_scsort_close,
     sift_scsort_init,
 };
-
-use sift_abi::pg::BLCKSZ;
-
 #[inline]
 const fn spill_room(limit: u64) -> u64 {
     limit.saturating_sub(BLCKSZ as u64)
 }
-
-/// C-ABI export for `sift_scpool_read_slots`.
 pub fn sift_scpool_read_slots(limit: u64, blk: u32) -> u32 {
     let blks = spill_room(limit) / u64::from(blk);
     let usable = blks.saturating_sub(1);
     u64::from(SIFT_SCOPE_SPILL_SLOTS).min(usable) as u32
 }
-
 fn pool_next_cap(buf: &StringInfoDataC, len: u64) -> u64 {
     let need = (buf.len as u64) + len + 1;
     let cap = (buf.maxlen.max(1024)) as u64;
@@ -69,22 +54,18 @@ fn pool_next_cap(buf: &StringInfoDataC, len: u64) -> u64 {
     }
     cap << shift
 }
-
 fn pool_budget_live(budget: &SiftScopePoolBudgetC) -> u64 {
     let live = if !budget.live_cx.is_null() {
-        // SAFETY: queries allocated bytes of `budget.live_cx`.
         unsafe { sift_f2a_mcxt_mem_allocated(budget.live_cx, true) as u64 }
     } else {
         0
     };
     budget.used.max(live)
 }
-
 fn pool_budget_charge(p: &mut SiftScopePoolC, want_cap: u64) -> bool {
     if p.shared.is_null() || want_cap <= p.shared_held {
         return true;
     }
-    // SAFETY: `p.shared` is non-null.
     let shared = unsafe { &mut *p.shared };
     let delta = want_cap - p.shared_held;
     let cur = pool_budget_live(shared);
@@ -98,46 +79,42 @@ fn pool_budget_charge(p: &mut SiftScopePoolC, want_cap: u64) -> bool {
     }
     true
 }
-
 fn pool_budget_release(p: &mut SiftScopePoolC) {
     if !p.shared.is_null() && p.shared_held > 0 {
-        // SAFETY: `p.shared` is non-null.
         let shared = unsafe { &mut *p.shared };
         shared.used -= shared.used.min(p.shared_held);
         p.shared_held = 0;
     }
 }
-
 fn pool_fit_spill(p: &mut SiftScopePoolC) {
-    let mut room = spill_room(p.limit);
-    if p.spill.blk >= SIFT_SCOPE_SPILL_BLK && !p.shared.is_null() {
-        // SAFETY: `p.shared` is non-null.
-        let slim = unsafe { (*p.shared).limit };
-        if slim / 24 > room {
-            room = (slim / 24).min(48 * 1024);
+    unsafe {
+        let mut room = spill_room(p.limit);
+        if p.spill.blk >= SIFT_SCOPE_SPILL_BLK && !p.shared.is_null() {
+            let slim = (*p.shared).limit;
+            if slim / 24 > room {
+                room = (slim / 24).min(48 * 1024);
+            }
         }
-    }
-    if !p.shared.is_null() {
-        // SAFETY: `p.shared` is non-null.
-        let shared = unsafe { &*p.shared };
-        let live = pool_budget_live(shared);
-        if live + u64::from(p.spill.blk).min(room.max(BLCKSZ as u64)) + BLCKSZ as u64 > shared.limit
-        {
-            room = room.min(32 * 1024);
+        if !p.shared.is_null() {
+            let shared = &*p.shared;
+            let live = pool_budget_live(shared);
+            if live + u64::from(p.spill.blk).min(room.max(BLCKSZ as u64)) + BLCKSZ as u64
+                > shared.limit
+            {
+                room = room.min(32 * 1024);
+            }
         }
+        p.spill.blk = u64::from(p.spill.blk).min(room.max(BLCKSZ as u64)) as u32;
+        let rslots = sift_scpool_read_slots(p.limit, p.spill.blk);
+        p.spill.nslots = p.spill.nslots.min(rslots).max(1);
     }
-    p.spill.blk = u64::from(p.spill.blk).min(room.max(BLCKSZ as u64)) as u32;
-    let rslots = sift_scpool_read_slots(p.limit, p.spill.blk);
-    p.spill.nslots = p.spill.nslots.min(rslots).max(1);
 }
-
 unsafe fn pool_write(
     p: &mut SiftScopePoolC,
     data: *const c_char,
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pool(1);
         if p.spill.blk == 0 {
@@ -156,11 +133,6 @@ unsafe fn pool_write(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scpool_init_blk`.
-///
-/// # Safety
-/// `p` and `mcxt` must be valid.
 pub unsafe fn sift_rs_f2a_scpool_init_blk(
     p: *mut SiftScopePoolC,
     mcxt: *mut HostMemCtx,
@@ -169,7 +141,6 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
     nslots: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_f2a_mcxt_switch(mcxt);
         let pr = {
@@ -178,9 +149,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
         };
         pr.mcxt = mcxt;
         pr.limit = limit;
-
         sift_f2a_spill_init_blk(&mut pr.spill, mcxt, c"scope pool".as_ptr(), blk, nslots);
-
         let data = palloc(1024, false).cast::<c_char>();
         sift_pg_base::guard::write_opt(data, 0);
         pr.bytes = StringInfoDataC {
@@ -194,18 +163,12 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scpool_init`.
-///
-/// # Safety
-/// `p` and `mcxt` must be valid.
 pub unsafe fn sift_rs_f2a_scpool_init(
     p: *mut SiftScopePoolC,
     mcxt: *mut HostMemCtx,
     limit: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_f2a_scpool_init_blk`.
     unsafe {
         sift_rs_f2a_scpool_init_blk(
             p,
@@ -217,17 +180,11 @@ pub unsafe fn sift_rs_f2a_scpool_init(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scpool_init_entries`.
-///
-/// # Safety
-/// `p` and `parent` must be valid.
 pub unsafe fn sift_rs_f2a_scpool_init_entries(
     p: *mut SiftScopePoolC,
     parent: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_pool(0);
         let cap = (SIFT_SCOPE_POOL_BLK * 3 / 4) as i32;
@@ -235,7 +192,6 @@ pub unsafe fn sift_rs_f2a_scpool_init_entries(
         if data.is_null() {
             return set_err(err, SiftStatus::ErrOom, "out of memory");
         }
-
         ptr::write_bytes(p, 0, 1);
         let pr = &mut *p;
         pr.mcxt = parent;
@@ -248,20 +204,13 @@ pub unsafe fn sift_rs_f2a_scpool_init_entries(
             maxlen: cap,
             cursor: 0,
         };
-
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_scpool_attach_budget`.
-///
-/// # Safety
-/// `p` must be valid; `budget` may be null.
 pub(crate) unsafe fn sift_scpool_attach_budget(
     p: *mut SiftScopePoolC,
     budget: *mut SiftScopePoolBudgetC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &mut *p;
         pool_budget_release(pr);
@@ -277,18 +226,12 @@ pub(crate) unsafe fn sift_scpool_attach_budget(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scpool_append`.
-///
-/// # Safety
-/// `p` and `data` (for `len` bytes) must be valid.
 pub unsafe fn sift_rs_f2a_scpool_append(
     p: *mut SiftScopePoolC,
     data: *const c_void,
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if len == 0 {
             return SiftStatus::Ok;
@@ -303,10 +246,8 @@ pub unsafe fn sift_rs_f2a_scpool_append(
             };
             let mut over_shared = !over_own && !pool_budget_charge(pr, want_cap);
             let tfl = sift_f2a_temp_file_limit();
-
             if over_shared && tfl == 0 && !pr.shared.is_null() {
-                let shared = &*pr.shared;
-                let need = (pr.bytes.len as u64) + len + 1;
+                let (shared, need) = (&*pr.shared, (pr.bytes.len as u64) + len + 1);
                 let cur = pool_budget_live(shared);
                 let max_cap = if cur < shared.limit {
                     (PG_MAX_ALLOC_SIZE as u64).min(pr.shared_held + (shared.limit - cur))
@@ -328,7 +269,6 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                     }
                 }
             }
-
             if over_own || over_shared {
                 if tfl == 0 {
                     let (need, lim) = if over_shared {
@@ -375,7 +315,6 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                             live + u64::from(pr.spill.blk) + BLCKSZ as u64 <= shared.limit
                         })
                 };
-                // The write below may never return, and teardown must then find one owner of the buffer.
                 let inline = core::mem::take(&mut pr.bytes);
                 if keep_prefix {
                     pr.spill.prefix = inline.data;
@@ -396,7 +335,6 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                 crate::try_status!(st_w);
             }
         }
-
         if !pr.spill.file.is_null() {
             crate::try_status!(pool_write(pr, data.cast::<c_char>(), len, err));
         } else {
@@ -418,11 +356,6 @@ pub unsafe fn sift_rs_f2a_scpool_append(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scpool_copy_blocks`.
-///
-/// # Safety
-/// `p`, `src`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
     p: *mut SiftScopePoolC,
     src: *mut SiftScopeSpillC,
@@ -431,7 +364,6 @@ pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pr, sr) = {
             sift_f2a_phase_visit_pool(2);
@@ -487,23 +419,18 @@ pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
             off += take;
             len -= take;
         }
-
         pfree(buf);
         sift_f2a_mcxt_switch(old);
-
         if status.is_ok() {
             *ok_out = true;
         }
         status
     }
 }
-
 fn next_pool_ref(p: &SiftScopePoolC, off: u64) -> u32 {
-    let mut lo = 0u32;
-    let mut hi = p.nrefs;
+    let (mut lo, mut hi) = (0u32, p.nrefs);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        // SAFETY: `mid < p.nrefs`.
         let r = unsafe { &*p.refs.add(mid as usize) };
         if r.off + r.len <= off {
             lo = mid + 1;
@@ -513,14 +440,12 @@ fn next_pool_ref(p: &SiftScopePoolC, off: u64) -> u32 {
     }
     lo
 }
-
 unsafe fn append_ref(
     p: &mut SiftScopePoolC,
     source: SiftScopeSectionC,
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.nrefs > 0 {
             let prev = &mut *p.refs.add((p.nrefs - 1) as usize);
@@ -548,20 +473,17 @@ unsafe fn append_ref(
             .cast::<SiftScopePoolRefC>();
             p.cap_refs = cap;
         }
-
         *p.refs.add(p.nrefs as usize) = SiftScopePoolRefC {
             off: p.len,
             len,
             owned_off: p.owned_len,
             source,
         };
-
         p.nrefs += 1;
         p.len += len;
         SiftStatus::Ok
     }
 }
-
 #[inline]
 fn bytes_check(s: &SiftScopeSectionC, off: u64, len: u64, err: *mut SiftErrBuf) -> SiftStatus {
     if off <= s.len && len <= s.len - off {
@@ -574,11 +496,6 @@ fn bytes_check(s: &SiftScopeSectionC, off: u64, len: u64, err: *mut SiftErrBuf) 
         )
     }
 }
-
-/// FFI entrypoint for `sift_scpool_borrow`.
-///
-/// # Safety
-/// `arg`, `s`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scpool_borrow(
     arg: *mut c_void,
     s: *const SiftScopeSectionC,
@@ -587,7 +504,6 @@ pub unsafe fn sift_rs_f2a_scpool_borrow(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (p, sr) = {
             *ok_out = false;

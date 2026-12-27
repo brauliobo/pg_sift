@@ -1,10 +1,3 @@
-//! StreamReader host adapters and public entrypoints.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::crt::pg_rs_call;
 use crate::crt::reader::{
     CMultiRange, CSrRange, CStreamReader, sift_rs_r3_sr_get, sift_rs_r3_sr_init,
@@ -12,19 +5,17 @@ use crate::crt::reader::{
     sift_rs_r3_sr_read_ranges,
 };
 use crate::crt::verify::CExtent;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-
-// ---- StreamReader host adapters & direct C-ABI exports ----
-
 pub(crate) unsafe fn sift_crt_sr_page_block(
     sr: *const CStreamReader,
     lpage: u32,
     hint: *mut c_int,
 ) -> u32 {
-    // SAFETY: invoked by C ReadStream callbacks (`stream_cb`, `range_cb`, `plan_cb`).
     unsafe { sift_rs_r3_sr_page_block(sr, lpage, hint) }
 }
-
 pub(crate) unsafe fn sift_r3_host_sr_init_env(
     nextents: i32,
     out_mcxt: *mut *mut sift_abi::HostMemCtx,
@@ -32,7 +23,6 @@ pub(crate) unsafe fn sift_r3_host_sr_init_env(
     out_pagestart: *mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match super::outputs(|(result_p0, result_p1, result_p2)| {
             crate::crt::host::leaf::op_io::sr_init_env(
@@ -47,39 +37,32 @@ pub(crate) unsafe fn sift_r3_host_sr_init_env(
                 *out_mcxt = result_p0.cast();
                 *out_bas = result_p1;
                 *out_pagestart = result_p2.cast();
-
                 SiftStatus::Ok
             }
             Err(st) => st,
         }
     }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_sr_shared_blks_read() -> u64 {
     unsafe { super::pg_syms::pgBufferUsage.shared_blks_read as u64 }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_sr_io_combine_limit() -> u32 {
     unsafe { (super::pg_syms::io_combine_limit.max(1) as u64) as u32 }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_sr_eff_io_concurrency() -> i32 {
     unsafe { super::pg_syms::effective_io_concurrency }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_sr_test_ahead_cold() -> bool {
     crate::crt::host::leaf::q::sr_test_ahead_cold() != 0
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_sr_prefetch_limit() -> usize {
     crate::crt::host::leaf::q::sr_prefetch_lim() as usize
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_sr_unlock_buf(buf: i32) {
     unsafe {
@@ -89,17 +72,14 @@ pub(crate) fn sift_r3_host_sr_unlock_buf(buf: i32) {
         );
     }
 }
-
 #[inline]
 pub(crate) fn sift_r3_host_sr_release_buf(buf: i32) {
     unsafe { super::pg_syms::ReleaseBuffer((i64::from(buf)) as c_int) };
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_stream_end(sr: *mut CStreamReader) {
     unsafe { crate::crt::host::leaf::q::sr_stream_end(sr.cast()) };
 }
-
 pub(crate) unsafe fn sift_r3_host_sr_stream_begin(
     sr: *mut CStreamReader,
     first: u32,
@@ -117,7 +97,6 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_begin(
         )
     }
 }
-
 pub(crate) unsafe fn sift_r3_host_sr_stream_next(
     sr: *mut CStreamReader,
     out_buf: &mut i32,
@@ -137,7 +116,6 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_next(
         Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn sift_r3_host_sr_read_range(
     sr: *const CStreamReader,
     first: u32,
@@ -153,7 +131,6 @@ pub(crate) unsafe fn sift_r3_host_sr_read_range(
         )
     }
 }
-
 pub(crate) unsafe fn sift_r3_host_sr_copy_stream(
     sr: *mut CStreamReader,
     first: u32,
@@ -175,7 +152,6 @@ pub(crate) unsafe fn sift_r3_host_sr_copy_stream(
         )
     }
 }
-
 pub(crate) unsafe fn sift_r3_host_sr_read_buf(
     index: *mut HostRel,
     blk: u32,
@@ -186,7 +162,6 @@ pub(crate) unsafe fn sift_r3_host_sr_read_buf(
 ) -> SiftStatus {
     unsafe { super::pg::sift_crt_pg_read_buffer(index, blk, timed, out_us, out_buf, err) }
 }
-
 pub(crate) unsafe fn sift_r3_host_sr_lock_check_bytes(
     sr: *mut CStreamReader,
     in_off: usize,
@@ -206,7 +181,6 @@ pub(crate) unsafe fn sift_r3_host_sr_lock_check_bytes(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_host_sr_read_ranges(
     sr: *const CStreamReader,
     r: *const CSrRange,
@@ -226,7 +200,6 @@ pub(crate) unsafe fn sift_r3_host_sr_read_ranges(
         })
     }
 }
-
 pub(crate) unsafe fn sift_r3_host_sr_multi_wave(
     sr: *const CStreamReader,
     blks: *const u32,
@@ -242,7 +215,6 @@ pub(crate) unsafe fn sift_r3_host_sr_multi_wave(
         )
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_init(
     sr: *mut CStreamReader,
@@ -257,7 +229,6 @@ pub unsafe extern "C" fn sift_sr_init(
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_get(
     sr: *mut CStreamReader,
@@ -271,12 +242,10 @@ pub unsafe extern "C" fn sift_sr_get(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_prefetch(sr: *mut CStreamReader, off: u64, len: u64) {
     unsafe { pg_rs_call((*sr).index, |eb| sift_rs_r3_sr_prefetch(sr, off, len, eb)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_read_ranges(
     sr: *const CStreamReader,
@@ -289,7 +258,6 @@ pub unsafe extern "C" fn sift_sr_read_ranges(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_prefetch_multi(ranges: *const CMultiRange, n: c_int) -> u64 {
     unsafe {

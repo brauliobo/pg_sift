@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`'s plan side.
-
 crate::agg_exec_hooks! {
     plan_ir: PlanIrHooks;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_star_reads(x: *const crate::abi::spec::CSiftAggExt, d: core::ffi::c_int, rows: f64, width: f64, passes: *mut f64) -> f64;

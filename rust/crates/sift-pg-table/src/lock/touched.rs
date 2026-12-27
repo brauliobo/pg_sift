@@ -1,41 +1,24 @@
-//! Thin C-ABI FFI shim for `src/table/f2/lock/touched.c`.
-//!
-//! All dense chunk indexing, open-addressed linear-probing hash table logic,
-//! subtransaction doubly-linked lists, and spill triggers live in
-//! `#![forbid(unsafe_code)]` `sift_table_f2::lock::touched::TouchedCore`.
-//!
-//! This shim implements `PgTouchedStorage` so chunks and hash arrays allocate
-//! directly inside `sift_rowlock_txn_cx()` with `sift_cache_room` and
-//! `sift_mem_release_os` accounting (preserving `6a467ef3c5`).
-
+use crate::common::CSiftTouched;
+use crate::host_helpers::{host_alloc, host_free};
 use core::cell::{Cell, RefCell};
 use core::mem::{align_of, size_of};
 use core::ptr;
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::RowLockKey;
 use sift_table_f2::lock::spill::TouchedSpillRec;
 use sift_table_f2::lock::touched::{TOUCHED_CHUNK, TouchedCore, TouchedRowSlot, TouchedStorage};
-
-use crate::host_helpers::{host_alloc, host_free};
-
-use crate::common::CSiftTouched;
-
-/// Host memory/budget callbacks registered by PostgreSQL at `_PG_init`.
 #[derive(Copy, Clone, Debug)]
 pub struct CTouchedHostOps {
     pub txn_cx: unsafe extern "C" fn() -> *mut HostMemCtx,
     pub cache_room: unsafe extern "C" fn(bytes: usize) -> bool,
     pub release_os: unsafe extern "C" fn(bytes: usize),
 }
-
 enum ChunkBuf {
     Pg(*mut TouchedRowSlot),
     Rust(Box<[TouchedRowSlot]>),
 }
-
 #[derive(Default)]
 enum IxBuf {
     #[default]
@@ -46,46 +29,36 @@ enum IxBuf {
     },
     Rust(Vec<u32>),
 }
-
 #[derive(Default)]
 struct PgTouchedStorage {
     chunks: Vec<ChunkBuf>,
     ix: IxBuf,
 }
-
 impl TouchedStorage for PgTouchedStorage {
     #[inline]
     fn chunk_count(&self) -> usize {
         self.chunks.len()
     }
-
     #[inline]
     fn row_at(&self, ci: usize, off: usize) -> TouchedRowSlot {
         match &self.chunks[ci] {
-            ChunkBuf::Pg(p) => {
-                // SAFETY: `off < TOUCHED_CHUNK` inside allocated PG chunk.
-                unsafe { *p.add(off) }
-            }
+            ChunkBuf::Pg(p) => unsafe { *p.add(off) },
             ChunkBuf::Rust(b) => b[off],
         }
     }
-
     #[inline]
     fn set_row_at(&mut self, ci: usize, off: usize, slot: TouchedRowSlot) {
         match &mut self.chunks[ci] {
             ChunkBuf::Pg(p) => {
-                // SAFETY: `off < TOUCHED_CHUNK` inside allocated PG chunk.
                 unsafe { *p.add(off) = slot };
             }
             ChunkBuf::Rust(b) => b[off] = slot,
         }
     }
-
     fn push_chunk(&mut self) -> Result<(), SiftError> {
         let host = TOUCHED_HOST.with(Cell::get);
         let chunk_bytes = TOUCHED_CHUNK * size_of::<TouchedRowSlot>();
         let buf = if let Some(ops) = host {
-            // SAFETY: allocates in charged `sift_rowlock_txn_cx()`; `cache_room` ran outside borrow.
             let p = unsafe {
                 let cx = (ops.txn_cx)();
                 host_alloc(cx, chunk_bytes, align_of::<TouchedRowSlot>(), false)
@@ -104,7 +77,6 @@ impl TouchedStorage for PgTouchedStorage {
         self.chunks.push(buf);
         Ok(())
     }
-
     #[inline]
     fn ix_len(&self) -> usize {
         match &self.ix {
@@ -113,38 +85,32 @@ impl TouchedStorage for PgTouchedStorage {
             IxBuf::Rust(v) => v.len(),
         }
     }
-
     #[inline]
     fn ix_get(&self, idx: usize) -> u32 {
         match &self.ix {
             IxBuf::Empty => 0,
             IxBuf::Pg { ptr, cap } => {
                 debug_assert!(idx < *cap);
-                // SAFETY: `idx < cap` for live PG-allocated `u32` array.
                 unsafe { *ptr.add(idx) }
             }
             IxBuf::Rust(v) => v[idx],
         }
     }
-
     #[inline]
     fn ix_set(&mut self, idx: usize, val: u32) {
         match &mut self.ix {
             IxBuf::Empty => {}
             IxBuf::Pg { ptr, cap } => {
                 debug_assert!(idx < *cap);
-                // SAFETY: `idx < cap` for live PG-allocated `u32` array.
                 unsafe { *ptr.add(idx) = val };
             }
             IxBuf::Rust(v) => v[idx] = val,
         }
     }
-
     fn alloc_ix(&mut self, cap: usize) -> Result<(), SiftError> {
         let host = TOUCHED_HOST.with(Cell::get);
         let bytes = cap * size_of::<u32>();
         let new_ix = if let Some(ops) = host {
-            // SAFETY: allocates zeroed hash index in `sift_rowlock_txn_cx()`; `cache_room` ran outside borrow.
             let p = unsafe {
                 let cx = (ops.txn_cx)();
                 host_alloc(cx, bytes, align_of::<u32>(), true).cast::<u32>()
@@ -161,14 +127,11 @@ impl TouchedStorage for PgTouchedStorage {
         };
         let old_ix = core::mem::replace(&mut self.ix, new_ix);
         if let IxBuf::Pg { ptr, .. } = old_ix {
-            // SAFETY: `ptr` was allocated by `host_alloc` in `sift_rowlock_txn_cx()`.
             unsafe { host_free(ptr) };
         }
         Ok(())
     }
-
     fn trim_storage(&mut self, ntouched: usize) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let host = TOUCHED_HOST.with(Cell::get);
             let keep = ntouched.div_ceil(TOUCHED_CHUNK);
@@ -204,7 +167,6 @@ impl TouchedStorage for PgTouchedStorage {
             }
         }
     }
-
     fn reset_cx_gone(&mut self) {
         let chunks = core::mem::take(&mut self.chunks);
         for c in chunks {
@@ -218,41 +180,22 @@ impl TouchedStorage for PgTouchedStorage {
         }
     }
 }
-
 thread_local! {
     static TOUCHED_HOST: Cell<Option<CTouchedHostOps>> = const { Cell::new(None) };
     static TOUCHED: RefCell<TouchedCore<PgTouchedStorage>> = RefCell::new(TouchedCore::default());
 }
-
-/// Registers PG host allocation/budget callbacks for `lock_touched`.
-///
-/// # Safety
-/// `ops` must be null or point to a valid `CTouchedHostOps`.
 pub unsafe fn sift_rs_touched_set_host_ops(ops: *const CTouchedHostOps) {
-    // SAFETY: caller guarantees `ops` is null or readable.
     let val = unsafe { ops.as_ref() }.copied();
     TOUCHED_HOST.with(|c| c.set(val));
 }
-
-/// Invoked from the PG `sift_rowlock_txn_cx()` reset callback when PG deletes the context.
 pub fn sift_rs_touched_cx_gone() {
     TOUCHED.with(|cell| cell.borrow_mut().cx_gone());
 }
-
-/// Collects staged (`part_id == 0`) TIDs for `loc` into `dst`, returning count written.
 pub fn collect_staged_tids_for(loc: RelFileLocator, dst: &mut [u64]) -> u32 {
     TOUCHED.with(|cell| cell.borrow().collect_staged_tids(loc, dst))
 }
-
-/// Callback invoked when `sift_rs_touched_add_by` spills `TOUCHED_SPILL_AT` top-level rows.
 pub type SpillWriteCb =
     unsafe extern "C" fn(recs: *const CSiftTouched, n: u32, err: *mut SiftErrBuf) -> SiftStatus;
-
-/// Adds `(k, part_id, xid, sub)` to the backend's touched-row table, spilling top-level
-/// rows through `spill_cb` when `TOUCHED_SPILL_AT` is reached and `can_spill` is true.
-///
-/// # Safety
-/// `k` and `added_out` must be valid pointers.
 pub unsafe fn sift_rs_touched_add_by(
     k: *const RowLockKey,
     part_id: u64,
@@ -262,7 +205,6 @@ pub unsafe fn sift_rs_touched_add_by(
     spill_cb: Option<SpillWriteCb>,
     added_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let key = *k;
         let host = TOUCHED_HOST.with(Cell::get);
@@ -314,8 +256,6 @@ pub unsafe fn sift_rs_touched_add_by(
         Ok(())
     }
 }
-
-/// Removes entry `i`, moving the last entry into slot `i`; returns former index of moved entry or `-1`.
 pub fn sift_touched_remove(i: u32) -> i32 {
     TOUCHED.with(|cell| {
         let mut tbl = cell.borrow_mut();
@@ -325,18 +265,10 @@ pub fn sift_touched_remove(i: u32) -> i32 {
         tbl.remove(i as usize)
     })
 }
-
-/// Releases excess memory once the touched table drains.
 pub fn sift_touched_trim() {
     TOUCHED.with(|cell| cell.borrow_mut().trim());
 }
-
-/// Forgets a single `(k, xid)` entry if present.
-///
-/// # Safety
-/// `k` must be a valid `SiftRowLockKey` pointer.
 pub unsafe fn sift_touched_forget(k: *const RowLockKey, xid: u32) {
-    // SAFETY: caller passes a valid `SiftRowLockKey` pointer.
     let Some(key) = (unsafe { k.as_ref() }) else {
         return;
     };
@@ -347,15 +279,12 @@ pub unsafe fn sift_touched_forget(k: *const RowLockKey, xid: u32) {
         }
     });
 }
-
 pub fn sift_touched_count() -> u32 {
     TOUCHED.with(|cell| cell.borrow().ntouched as u32)
 }
-
 pub fn sift_touched_staged_count() -> u32 {
     TOUCHED.with(|cell| cell.borrow().nstaged)
 }
-
 pub fn sift_touched_at(i: u32) -> CSiftTouched {
     TOUCHED.with(|cell| {
         let tbl = cell.borrow();
@@ -366,7 +295,6 @@ pub fn sift_touched_at(i: u32) -> CSiftTouched {
         }
     })
 }
-
 pub fn sift_touched_key(i: u32) -> RowLockKey {
     TOUCHED.with(|cell| {
         let tbl = cell.borrow();
@@ -377,26 +305,18 @@ pub fn sift_touched_key(i: u32) -> RowLockKey {
         }
     })
 }
-
 pub fn sift_touched_sub_first(sub: u32) -> i32 {
     TOUCHED.with(|cell| {
         let tbl = cell.borrow();
         tbl.find_sub(sub).map(|p| tbl.subs[p].head).unwrap_or(-1)
     })
 }
-
-/// Returns a host-allocated (`palloc`) array of indices in descending order for rows of
-/// `(loc, part_id)` held by `sub`, or null when none.
-///
-/// # Safety
-/// `loc` and `n_out` must be valid pointers.
 pub unsafe fn sift_touched_sub_of(
     loc: *const RelFileLocator,
     part_id: u64,
     sub: u32,
     n_out: &mut u32,
 ) -> *mut u32 {
-    // SAFETY: caller guarantees `loc` is valid when non-null and `n_out` is writable.
     unsafe {
         *n_out = 0;
         let Some(&loc_ref) = loc.as_ref() else {
@@ -415,31 +335,19 @@ pub unsafe fn sift_touched_sub_of(
         buf
     }
 }
-
-/// Callback type matching `void (*retag)(const SiftTouched *, SubTransactionId)`.
 pub type RetagCb = unsafe extern "C" fn(t: *const CSiftTouched, parent: u32);
-
-/// Promotes all touched entries of `sub` to `parent`, invoking `retag` for each entry.
-///
-/// # Safety
-/// `retag` must not longjmp across Rust frames.
 pub unsafe fn sift_touched_promote(sub: u32, parent: u32, retag: Option<RetagCb>) {
     let entries = TOUCHED.with(|cell| cell.borrow_mut().promote_sub(sub, parent));
     if let Some(cb) = retag {
         for rec in entries {
             let crec = crate::common::CSiftTouched::from(rec);
-            // SAFETY: caller guarantees `retag` does not longjmp.
             unsafe { cb(&crec, parent) };
         }
     }
 }
-
-/// Closes an empty subtransaction list on subxact abort.
 pub fn sift_touched_sub_close(sub: u32) {
     TOUCHED.with(|cell| cell.borrow_mut().sub_close(sub));
 }
-
-/// Clears all touched-row state at transaction end.
 pub fn sift_touched_reset() {
     TOUCHED.with(|cell| cell.borrow_mut().reset());
 }

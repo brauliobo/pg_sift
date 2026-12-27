@@ -1,9 +1,5 @@
-use crate::am::relation_access::attribute_info;
-use crate::leaves::access;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
 use crate::am::index_maintenance::{cm_peek_format, sift_r3_lock_rel_name_try};
+use crate::am::relation_access::attribute_info;
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_OK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR,
     SIFT_META_QUARANTINED, cm_opt_str_raw, cm_pstrdup, cm_rel_info, sift_cpg_get_attnum,
@@ -13,144 +9,142 @@ use crate::am::relation_access::{
 };
 use crate::host::table::sift_rs_col_ops_of_major;
 use crate::host::types::{CJrnlCoversInfo, CServingCandInfo, CSiftConnSpec, CSiftConnSpecs};
-
+use crate::leaves::access;
 use crate::scope::journal::SiftConnStampC;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-
 pub unsafe fn cm_in_service_major(
     idx: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<u16, SiftStatus> {
-    let info = unsafe { cm_rel_info(idx) };
-    if !info.is_col {
-        return Ok(0);
+    unsafe {
+        let info = cm_rel_info(idx);
+        if !info.is_col || crate::host::agg::sift_index_quarantined(idx) {
+            return Ok(0);
+        }
+        let (status, major, flags) = cm_peek_format(idx, err)?;
+        Ok(
+            if status == SIFT_FMT_KNOWN as u64 && (flags & u64::from(SIFT_META_QUARANTINED)) == 0 {
+                major
+            } else {
+                0
+            },
+        )
     }
-    if unsafe { crate::host::agg::sift_index_quarantined(idx) } {
-        return Ok(0);
-    }
-    let (status, major, flags) = unsafe { cm_peek_format(idx, err) }?;
-    Ok(
-        if status == SIFT_FMT_KNOWN as u64 && (flags & u64::from(SIFT_META_QUARANTINED)) == 0 {
-            major
-        } else {
-            0
-        },
-    )
 }
-
 pub unsafe fn cm_col_ops(
     idx: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<*const c_void, SiftStatus> {
-    let info = unsafe { cm_rel_info(idx) };
-    if !info.cache.is_null() {
-        return Ok(unsafe { *(info.cache.cast::<*const c_void>()) });
+    unsafe {
+        let info = cm_rel_info(idx);
+        if !info.cache.is_null() {
+            return Ok(*(info.cache.cast::<*const c_void>()));
+        }
+        crate::common::col_ops_for_index(idx, err)
     }
-    unsafe { crate::common::col_ops_for_index(idx, err) }
 }
-
 pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     out: &mut CJrnlCoversInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { ptr::write_bytes(out, 0, 1) };
-    let info = unsafe { cm_rel_info(index) };
-    let is_col = info.is_col;
-    let ready = info.ready_and_live;
-    let valid = info.valid;
-    (*out).index_ready = ready;
-    (*out).indisvalid = valid;
-    (*out).indislive = ready;
-    (*out).is_col_index = is_col;
-    if !(ready && valid && is_col) {
-        return SiftStatus::Ok;
-    }
-    let mut pc_res: bool = false;
-    crate::try_status!(unsafe { access::sift_cm_has_predicate(index.cast(), &mut pc_res, err) });
-    (*out).is_partial = pc_res;
-    if pc_res {
-        return SiftStatus::Ok;
-    }
-    let mut jon = false;
-    let st = unsafe { sift_r3_conn_jrnl_on_try(index, &mut jon, err) };
-    sift_pg_base::try_status!(st);
-    (*out).jrnl_on = jon;
-    if !jon {
-        return SiftStatus::Ok;
-    }
-    let ops = match unsafe { cm_col_ops(index, err) } {
-        Ok(o) => o,
-        Err(st) => return st,
-    };
-
-    let format_flags = unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
-    let major = format_flags.major as u16;
-    let (rk_p, _) = unsafe { cm_opt_str_raw(index, 21) };
-    let rk = if rk_p.is_null() {
-        c"auto".as_ptr()
-    } else {
-        rk_p
-    };
-    let tctid =
-        unsafe { crate::host::agg::sift_rs_col_track_ctid(format_flags.tracks_addresses, rk) };
-    (*out).format_major = major;
-    (*out).track_ctid = tctid;
-    if major != COL_FORMAT2_MAJOR && !tctid {
-        let mut key: i16 = 0;
-        crate::try_status!({
-            let _f = || {
-                key = unsafe { crate::host::f1::row_key_attno_impl(index, heap) }?;
-                Ok(())
-            };
-            unsafe { crate::guard::run_ffi(err, _f) }
-        });
-        if key > 0 {
-            let hinfo = unsafe { cm_rel_info(heap) };
-            let aq = unsafe { attribute_info(hinfo.desc, key) };
-            if aq.not_null {
-                let mut vc_res: bool = false;
-                crate::try_status!(unsafe {
-                    access::sift_cm_not_null(
+    unsafe {
+        ptr::write_bytes(out, 0, 1);
+        let info = cm_rel_info(index);
+        let (is_col, ready, valid) = (info.is_col, info.ready_and_live, info.valid);
+        (*out).index_ready = ready;
+        (*out).indisvalid = valid;
+        (*out).indislive = ready;
+        (*out).is_col_index = is_col;
+        if !(ready && valid && is_col) {
+            return SiftStatus::Ok;
+        }
+        let mut pc_res: bool = false;
+        crate::try_status!(access::sift_cm_has_predicate(
+            index.cast(),
+            &mut pc_res,
+            err
+        ));
+        (*out).is_partial = pc_res;
+        if pc_res {
+            return SiftStatus::Ok;
+        }
+        let mut jon = false;
+        let st = sift_r3_conn_jrnl_on_try(index, &mut jon, err);
+        sift_pg_base::try_status!(st);
+        (*out).jrnl_on = jon;
+        if !jon {
+            return SiftStatus::Ok;
+        }
+        let ops = match cm_col_ops(index, err) {
+            Ok(o) => o,
+            Err(st) => return st,
+        };
+        let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
+        let major = format_flags.major as u16;
+        let (rk_p, _) = cm_opt_str_raw(index, 21);
+        let rk = if rk_p.is_null() {
+            c"auto".as_ptr()
+        } else {
+            rk_p
+        };
+        let tctid = crate::host::agg::sift_rs_col_track_ctid(format_flags.tracks_addresses, rk);
+        (*out).format_major = major;
+        (*out).track_ctid = tctid;
+        if major != COL_FORMAT2_MAJOR && !tctid {
+            let mut key = 0i16;
+            crate::try_status!({
+                let _f = || {
+                    key = crate::host::f1::row_key_attno_impl(index, heap)?;
+                    Ok(())
+                };
+                crate::guard::run_ffi(err, _f)
+            });
+            if key > 0 {
+                let hinfo = cm_rel_info(heap);
+                let aq = attribute_info(hinfo.desc, key);
+                if aq.not_null {
+                    let mut vc_res: bool = false;
+                    crate::try_status!(access::sift_cm_not_null(
                         { sift_cpg_rel_oid(heap) } as u64,
                         key as i64,
                         &mut vc_res,
                         err,
-                    )
-                });
-                (*out).key_not_null_validated = vc_res;
+                    ));
+                    (*out).key_not_null_validated = vc_res;
+                }
             }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub unsafe fn sift_r3_conn_snap_xmin(snap: *mut HostSnap) -> u32 {
     let c_snapshot = unsafe { access::sift_cm_snapshot(snap.cast()) };
     c_snapshot.xmin as u32
 }
-
 pub unsafe fn sift_r3_conn_rel_is_f1_index_try(
     rel: *mut HostRel,
     out_is_f1_index: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let is_f1 = if unsafe { sift_cpg_rel_kind(rel) } as u8 != b'i' {
-        false
-    } else {
-        let ops = match unsafe { cm_col_ops(rel, err) } {
-            Ok(o) => o,
-            Err(st) => return st,
+    unsafe {
+        let is_f1 = if sift_cpg_rel_kind(rel) as u8 != b'i' {
+            false
+        } else {
+            let ops = match cm_col_ops(rel, err) {
+                Ok(o) => o,
+                Err(st) => return st,
+            };
+            let format_flags = access::sift_cm_format_flags(ops.cast_mut());
+            format_flags.major as u16 != COL_FORMAT2_MAJOR
         };
-
-        let format_flags = unsafe { access::sift_cm_format_flags(ops.cast_mut()) };
-        format_flags.major as u16 != COL_FORMAT2_MAJOR
-    };
-    *out_is_f1_index = is_f1;
-    SiftStatus::Ok
+        *out_is_f1_index = is_f1;
+        SiftStatus::Ok
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_conn_jrnl_changed_try(
     heap: *mut HostRel,
@@ -163,7 +157,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
     out_why: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c_res: i64 = 0;
+    let mut c_res = 0i64;
     let st = unsafe {
         access::sift_cm_journal_changed(
             index.cast(),
@@ -182,7 +176,6 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
     }
     st
 }
-
 pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -191,7 +184,6 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     out_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c_b0: bool = false;
         let mut c_b1: bool = false;
@@ -217,8 +209,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
             err,
         ));
         let old = sift_cpg_mcxt_switch(cx);
-        let mut ok = false;
-        let mut why = 0;
+        let (mut ok, mut why) = (false, 0);
         let mut st = crate::guard::run_ffi(err, || {
             crate::host::table::sift_rs_jrnl_vouches(heap, index, stamp.cast(), snap, &mut why)
         });
@@ -252,18 +243,15 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
                 }
             }
         }
-
         sift_cpg_mcxt_switch(old);
         let mut deb = SiftErrBuf::default();
         let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
-
         if st == SiftStatus::Ok {
             *out_ok = ok;
         }
         st
     }
 }
-
 pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     parent: *mut c_void,
     key: i16,
@@ -271,7 +259,6 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     out_n: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (oids, n) = match crate::common::rel_index_oids(parent.cast(), err) {
             Ok(v) => v,
@@ -330,8 +317,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                 }
                 if loop_st == SiftStatus::Ok {
                     if !auto_or_off {
-                        let nkey = info.nkeys as usize;
-                        let indkeys = info.keys;
+                        let (nkey, indkeys) = (info.nkeys as usize, info.keys);
                         for k in 0..nkey {
                             let aq = attribute_info(info.desc, (k + 1) as i16);
                             if core::ffi::CStr::from_ptr(aq.name).to_bytes()
@@ -409,7 +395,6 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -419,81 +404,88 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
     err_kind: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let hoid = unsafe { sift_cpg_rel_oid(heap) };
-    let poid = match unsafe {
-        crate::common::resolve_scope_rel(
+    unsafe {
+        let hoid = sift_cpg_rel_oid(heap);
+        let poid = match crate::common::resolve_scope_rel(
             hoid,
             (*spec).parent_schema,
             (*spec).parent_table,
             ACCESS_SHARE_LOCK,
             false,
             err,
-        )
-    } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let fk = unsafe { sift_cpg_get_attnum(hoid, (*spec).fk) };
-    let mut fk_ok = false;
-    if fk != 0 {
-        let mut ic_res: i64 = fk as i64;
-        crate::try_status!(unsafe { access::sift_cm_index_column(index.cast(), &mut ic_res, err) });
-        fk_ok = ic_res != 0;
-    }
-    let fk_int = if fk_ok {
-        let hinfo = unsafe { cm_rel_info(heap) };
-        let aq = unsafe { attribute_info(hinfo.desc, fk) };
-        crate::host::f1::sift_conn_integer_type(aq.type_oid)
-    } else {
-        false
-    };
-    let mut ek =
-        crate::host::agg::sift_rs_col_conn_parent_err(fk_ok, fk_int, poid == hoid, true, true);
-    if ek == 0 {
-        let mut parent = ptr::null_mut();
-        crate::try_status!(unsafe {
-            sift_cpg_table_open(poid, ACCESS_SHARE_LOCK, &mut parent, err)
-        });
-        unsafe { *parent_out = parent.cast() };
-        let plain = unsafe { cm_rel_info(parent) }.plain_heap;
-        let mut key_ok = false;
-        if plain {
-            let k = unsafe { sift_cpg_get_attnum(poid, (*spec).parent_key) };
-            unsafe { *key_out = k };
-            key_ok = k != 0;
+        ) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let fk = sift_cpg_get_attnum(hoid, (*spec).fk);
+        let mut fk_ok = false;
+        if fk != 0 {
+            let mut ic_res: i64 = fk as i64;
+            crate::try_status!(access::sift_cm_index_column(index.cast(), &mut ic_res, err));
+            fk_ok = ic_res != 0;
         }
-        ek = crate::host::agg::sift_rs_col_conn_parent_err(true, true, false, plain, key_ok);
+        let fk_int = if fk_ok {
+            let hinfo = cm_rel_info(heap);
+            let aq = attribute_info(hinfo.desc, fk);
+            crate::host::f1::sift_conn_integer_type(aq.type_oid)
+        } else {
+            false
+        };
+        let mut ek =
+            crate::host::agg::sift_rs_col_conn_parent_err(fk_ok, fk_int, poid == hoid, true, true);
+        if ek == 0 {
+            let mut parent = ptr::null_mut();
+            crate::try_status!(sift_cpg_table_open(
+                poid,
+                ACCESS_SHARE_LOCK,
+                &mut parent,
+                err
+            ));
+            *parent_out = parent.cast();
+            let plain = cm_rel_info(parent).plain_heap;
+            let mut key_ok = false;
+            if plain {
+                let k = sift_cpg_get_attnum(poid, (*spec).parent_key);
+                *key_out = k;
+                key_ok = k != 0;
+            }
+            ek = crate::host::agg::sift_rs_col_conn_parent_err(true, true, false, plain, key_ok);
+        }
+        *err_kind = ek;
+        SiftStatus::Ok
     }
-    *err_kind = ek;
-    SiftStatus::Ok
 }
-
 pub unsafe fn sift_r3_conn_table_close_nolock_try(rel: *mut HostRel) {
     unsafe { sift_cpg_table_close(rel, NO_LOCK) };
 }
-
 pub unsafe fn sift_r3_conn_major_of_try(
     indexoid: u32,
     out_major: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut idx = ptr::null_mut();
-    crate::try_status!(unsafe { sift_cpg_index_open(indexoid, ACCESS_SHARE_LOCK, &mut idx, err) });
-    let res = unsafe { cm_peek_format(idx, err) };
-    unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
-    match res {
-        Ok((status, major, _)) => {
-            *out_major = if status == SIFT_FMT_KNOWN as u64 {
-                major
-            } else {
-                0
-            };
-            SiftStatus::Ok
+    unsafe {
+        let mut idx = ptr::null_mut();
+        crate::try_status!(sift_cpg_index_open(
+            indexoid,
+            ACCESS_SHARE_LOCK,
+            &mut idx,
+            err
+        ));
+        let res = cm_peek_format(idx, err);
+        sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
+        match res {
+            Ok((status, major, _)) => {
+                *out_major = if status == SIFT_FMT_KNOWN as u64 {
+                    major
+                } else {
+                    0
+                };
+                SiftStatus::Ok
+            }
+            Err(s) => s,
         }
-        Err(s) => s,
     }
 }
-
 pub unsafe fn sift_r3_conn_rel_name_try(
     oid: u32,
     out: &mut *mut c_char,
@@ -501,102 +493,98 @@ pub unsafe fn sift_r3_conn_rel_name_try(
 ) -> SiftStatus {
     unsafe { sift_r3_lock_rel_name_try(oid, out, err) }
 }
-
 pub unsafe fn sift_r3_conn_format_major_try(
     index: *mut HostRel,
     out_major: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ops = match unsafe { cm_col_ops(index, err) } {
-        Ok(o) => o,
-        Err(st) => return st,
-    };
-
-    let format_flags = unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
-    unsafe { *out_major = format_flags.major as u16 };
-    SiftStatus::Ok
+    unsafe {
+        let ops = match cm_col_ops(index, err) {
+            Ok(o) => o,
+            Err(st) => return st,
+        };
+        let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
+        *out_major = format_flags.major as u16;
+        SiftStatus::Ok
+    }
 }
-
 pub unsafe fn sift_r3_conn_route_format1_precheck_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     out_f1: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (rk_p, _) = unsafe { cm_opt_str_raw(index, 21) };
-    let rk = if rk_p.is_null() {
-        c"auto".as_ptr()
-    } else {
-        rk_p
-    };
-    let (cn_p, _) = unsafe { cm_opt_str_raw(index, 8) };
-    let cn = if cn_p.is_null() { c"".as_ptr() } else { cn_p };
-    let mut f1 = unsafe { crate::host::agg::sift_rs_col_is_scope_journal(rk, cn) };
-    if !f1 {
-        let mut cc_i1: i64 = 0;
-        let mut cc_p2 = ptr::null_mut();
-        let mut cc_u0: u64 = 0;
-        crate::try_status!(unsafe {
-            access::sift_cm_children(
+    unsafe {
+        let (rk_p, _) = cm_opt_str_raw(index, 21);
+        let rk = if rk_p.is_null() {
+            c"auto".as_ptr()
+        } else {
+            rk_p
+        };
+        let (cn_p, _) = cm_opt_str_raw(index, 8);
+        let cn = if cn_p.is_null() { c"".as_ptr() } else { cn_p };
+        let mut f1 = crate::host::agg::sift_rs_col_is_scope_journal(rk, cn);
+        if !f1 {
+            let (mut cc_i1, mut cc_p2, mut cc_u0) = (0i64, ptr::null_mut(), 0u64);
+            crate::try_status!(access::sift_cm_children(
                 heap.cast(),
                 index.cast(),
                 &mut cc_p2,
                 &mut cc_i1,
                 &mut cc_u0,
                 err,
-            )
-        });
-        let n = cc_i1 as usize;
-        let arr = cc_p2.cast::<u32>();
-        let origin = cc_u0 as u32;
-        for i in 0..n {
-            let child = unsafe { *arr.add(i) };
-            let mut is_col = false;
-            let oc_oc: *mut c_void;
-            let mut oc_res = ptr::null_mut();
-            let oc_child: u64 = child as u64;
-            let st = unsafe { access::sift_cm_get_relation(oc_child, &mut oc_res, err) };
-            if st != SiftStatus::Ok {
-                if !arr.is_null() {
-                    unsafe { sift_cpg_pfree(arr.cast()) };
-                }
-                return st;
-            }
-            if !oc_res.is_null() {
-                let rinfo = unsafe { cm_rel_info(oc_res.cast()) };
-                is_col = rinfo.am != rinfo.sift_am && rinfo.is_col;
-                oc_oc = oc_res;
-                let _ = unsafe { access::sift_cm_close_relation(oc_oc, err) };
-            }
-            if is_col {
-                let mut m = 0u16;
-                let st = unsafe { sift_r3_conn_major_of_try(child, &mut m, err) };
+            ));
+            let n = cc_i1 as usize;
+            let arr = cc_p2.cast::<u32>();
+            let origin = cc_u0 as u32;
+            for i in 0..n {
+                let child = *arr.add(i);
+                let mut is_col = false;
+                let oc_oc: *mut c_void;
+                let mut oc_res = ptr::null_mut();
+                let oc_child: u64 = child as u64;
+                let st = access::sift_cm_get_relation(oc_child, &mut oc_res, err);
                 if st != SiftStatus::Ok {
                     if !arr.is_null() {
-                        unsafe { sift_cpg_pfree(arr.cast()) };
+                        sift_cpg_pfree(arr.cast());
                     }
                     return st;
                 }
-                if m == SIFT_FORMAT_MAJOR as u16 {
-                    f1 = true;
-                    break;
+                if !oc_res.is_null() {
+                    let rinfo = cm_rel_info(oc_res.cast());
+                    is_col = rinfo.am != rinfo.sift_am && rinfo.is_col;
+                    oc_oc = oc_res;
+                    let _ = access::sift_cm_close_relation(oc_oc, err);
+                }
+                if is_col {
+                    let mut m = 0u16;
+                    let st = sift_r3_conn_major_of_try(child, &mut m, err);
+                    if st != SiftStatus::Ok {
+                        if !arr.is_null() {
+                            sift_cpg_pfree(arr.cast());
+                        }
+                        return st;
+                    }
+                    if m == SIFT_FORMAT_MAJOR as u16 {
+                        f1 = true;
+                        break;
+                    }
+                }
+            }
+            if !arr.is_null() {
+                sift_cpg_pfree(arr.cast());
+            }
+            if !f1 && n > 0 {
+                match crate::scope::tramps::scope_users_vec(origin, err) {
+                    Ok(u) => f1 = !u.is_empty(),
+                    Err(s) => return s,
                 }
             }
         }
-        if !arr.is_null() {
-            unsafe { sift_cpg_pfree(arr.cast()) };
-        }
-        if !f1 && n > 0 {
-            match unsafe { crate::scope::tramps::scope_users_vec(origin, err) } {
-                Ok(u) => f1 = !u.is_empty(),
-                Err(s) => return s,
-            }
-        }
+        *out_f1 = f1;
+        SiftStatus::Ok
     }
-    unsafe { *out_f1 = f1 };
-    SiftStatus::Ok
 }
-
 unsafe extern "C" {
     pub fn sift_r3_conn_jrnl_on_try(
         index: *mut HostRel,
@@ -616,7 +604,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe extern "C" {
     pub fn sift_r3_conn_jrnl_take_try(
         heap: *mut HostRel,

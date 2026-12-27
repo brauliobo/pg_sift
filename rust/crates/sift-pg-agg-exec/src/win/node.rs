@@ -1,21 +1,4 @@
-//! Window planner hooks & CustomScan executor (`sift_agg_window_upper_paths`,
-//! `sift_rs_pwt_win_*`) (replaces `src/host_pg/agg_exec_win_node.c`).
-
 use crate::abi::handles::CSiftWinCarry;
-use core::ffi::{c_int, c_void};
-use core::mem::{align_of, size_of};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::guard::run_ffi;
-use crate::host::sift_agg_input_bind;
-use crate::unnest::leaf::{CSiftAggWindowSpec, sift_agg_window_partsort};
-use crate::win::partsort::CSiftAggSource;
-use crate::win::plan_exports::{sift_agg_window_close, sift_agg_window_stats};
-use crate::win::stream_abi::{CSiftWinStats, CSiftWinVal};
-
 use crate::abi::handles::{sift_win_carry_free, sift_win_carry_open, sift_win_carry_take};
 use crate::abi::par::PWT_TAG_VAR;
 use crate::abi::pg_leaves::{
@@ -25,6 +8,8 @@ use crate::abi::pg_leaves::{
     sift_win_partsort_open, sift_work_budget, u64_p,
 };
 use crate::abi::win_topn::CSiftAggSplitQuals;
+use crate::guard::run_ffi;
+use crate::host::sift_agg_input_bind;
 use crate::host::{
     sift_agg_explain_count, sift_agg_explain_index, sift_agg_numeric_nan, sift_agg_rel_open,
     sift_agg_source_close, sift_agg_source_enter, sift_agg_source_open, sift_agg_source_over_quals,
@@ -37,18 +22,24 @@ use crate::par::win_run::{
 };
 use crate::pg::externs::MemoryContextReset;
 use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::unnest::leaf::{CSiftAggWindowSpec, sift_agg_window_partsort};
 use crate::win::datebin::CSiftWinxVal;
+use crate::win::partsort::CSiftAggSource;
+use crate::win::plan_exports::{sift_agg_window_close, sift_agg_window_stats};
+use crate::win::plan_node::*;
 use crate::win::regroup_run::sift_win_regroup_over;
+use crate::win::stream_abi::{CSiftWinStats, CSiftWinVal};
 use crate::win::winx_glue::{
     CSiftAggWinxRun, sift_agg_winx_close, sift_agg_winx_datum, sift_agg_winx_filters,
     sift_agg_winx_open, sift_agg_winx_step,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::{align_of, size_of};
+use core::ptr;
+use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-
-use crate::win::plan_node::*;
-
 /* ---- Executor (WindowState) ---- */
-
 struct WindowState {
     node: *mut c_void,
     priv_: *mut PgList,
@@ -73,14 +64,12 @@ struct WindowState {
     started: bool,
     done: bool,
 }
-
 fn window_put(
     st: &mut WindowState,
     tag: u64,
     res: &[u64],
     res_null: &[bool],
 ) -> Result<(), SiftError> {
-    // SAFETY: populates scan slot from carry/fetch + window function results.
     unsafe {
         let mut csf = [0u64; 9];
         fast(18, p_u64(st.node), p_u64(csf.as_mut_ptr()), 0);
@@ -140,7 +129,6 @@ fn window_put(
         Ok(())
     }
 }
-
 unsafe fn emit_res(
     st: &mut WindowState,
     tag: u64,
@@ -148,7 +136,6 @@ unsafe fn emit_res(
     nulls: *const bool,
     nans: *const bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: converts engine `CSiftWinVal` array to PG Datums in `st.row_cx`.
     unsafe {
         let old = mcxt_switch(st.row_cx);
         let r = (|| -> Result<(), SiftError> {
@@ -174,14 +161,12 @@ unsafe fn emit_res(
         r
     }
 }
-
 unsafe extern "C" fn window_emit_vals_cb(
     arg: *mut c_void,
     tag: u64,
     val: *const CSiftWinVal,
     nulls: *const bool,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             emit_res(
@@ -194,9 +179,7 @@ unsafe extern "C" fn window_emit_vals_cb(
         });
     }
 }
-
 unsafe extern "C" fn window_emit_cb(arg: *mut c_void, row: *const u8) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let st = &mut *arg.cast::<WindowState>();
@@ -208,9 +191,7 @@ unsafe extern "C" fn window_emit_cb(arg: *mut c_void, row: *const u8) {
         });
     }
 }
-
 unsafe extern "C" fn winx_emit_cb(arg: *mut c_void, tag: u64, vals: *const CSiftWinxVal) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let st = &mut *arg.cast::<WindowState>();
@@ -236,21 +217,17 @@ unsafe extern "C" fn winx_emit_cb(arg: *mut c_void, tag: u64, vals: *const CSift
         });
     }
 }
-
 unsafe fn release_handle<T>(
     slot: &mut *mut T,
     close: unsafe extern "C" fn(*mut T),
 ) -> Result<(), SiftError> {
     let p = core::mem::replace(slot, ptr::null_mut());
     if !p.is_null() {
-        // SAFETY: `p` is a live handle closed under `c_try`.
         unsafe { c_try(|| close(p))? };
     }
     Ok(())
 }
-
 fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
-    // SAFETY: releases active window executor handles and run memory context.
     unsafe {
         if !st.run.is_null() {
             sift_agg_window_close(core::mem::replace(&mut st.run, ptr::null_mut()).cast());
@@ -267,12 +244,10 @@ fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 unsafe fn window_start(
     st: &mut WindowState,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
-    // SAFETY: opens source, compiles spec/quals/filters, and initializes execution engine.
     unsafe {
         let mut csf = [0u64; 9];
         fast(18, p_u64(st.node), p_u64(csf.as_mut_ptr()), 0);
@@ -295,8 +270,7 @@ unsafe fn window_start(
             if !build_window_spec(st.priv_, &raw mut inp, params, st.spec)? {
                 return Ok(false);
             }
-            let rti = (*st.spec).rti;
-            let cx = st.cx;
+            let (rti, cx) = ((*st.spec).rti, st.cx);
             if !c_try(|| {
                 sift_agg_split_quals(
                     cx.cast(),
@@ -344,8 +318,7 @@ unsafe fn window_start(
         } else {
             let cx = st.cx;
             let bgt = sift_work_budget() / 4;
-            let av = st.attvar.as_ptr();
-            let na = st.attvar.len() as i32;
+            let (av, na) = (st.attvar.as_ptr(), st.attvar.len() as i32);
             c_try(|| {
                 sift_win_carry_open(cx, (&raw const inp).cast_mut().cast(), av.cast(), na, bgt)
             })?
@@ -372,15 +345,12 @@ unsafe fn window_start(
         })?
         .cast();
         if (*st.spec).regroup {
-            let src = st.src;
-            let sp = st.spec;
+            let (src, sp) = (st.src, st.spec);
             let bgt = sift_work_budget() / 2;
             st.src = c_try(|| sift_win_regroup_over(cx, src, &raw mut inp, sp, bgt))?;
         }
         if sift_agg_par_win_wanted(st.spec, &raw const inp) {
-            let src = st.src;
-            let sp = st.spec;
-            let ca = st.carry;
+            let (src, sp, ca) = (st.src, st.spec, st.carry);
             let st_ptr: *mut c_void = core::ptr::from_mut(st).cast();
             st.parallel = c_try(|| {
                 sift_agg_par_win_open(
@@ -404,16 +374,13 @@ unsafe fn window_start(
         let src = st.src;
         let st_ptr: *mut c_void = core::ptr::from_mut(st).cast();
         if !(*st.spec).winx.is_null() {
-            let wx = (*st.spec).winx;
-            let pslot = (*st.spec).part_slot;
-            let oslot = (*st.spec).ord_slot;
-            let filt = st.filters;
+            let (wx, pslot) = ((*st.spec).winx, (*st.spec).part_slot);
+            let (oslot, filt) = ((*st.spec).ord_slot, st.filters);
             st.winx = c_try(|| {
                 sift_agg_winx_open(cx, wx, pslot, oslot, src, filt, winx_emit_cb, st_ptr)
             })?;
         } else {
-            let sp = st.spec;
-            let ca = st.carry;
+            let (sp, ca) = (st.spec, st.carry);
             st.run = c_try(|| {
                 sift_agg_window_open(
                     cx.cast(),
@@ -428,7 +395,6 @@ unsafe fn window_start(
         Ok(())
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_begin(
     node: *mut c_void,
@@ -436,7 +402,6 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
     _eflags: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let mut csf = [0u64; 9];
@@ -510,14 +475,12 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_next(
     ss: *mut c_void,
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let st = &mut *u64_p::<WindowState>(fast(16, p_u64(ss), 0, 0));
@@ -551,13 +514,11 @@ pub unsafe extern "C" fn sift_rs_pwt_win_next(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_end(
     node: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let p: *mut WindowState = u64_p(fast(16, p_u64(node), 0, 0));
@@ -573,13 +534,11 @@ pub unsafe extern "C" fn sift_rs_pwt_win_end(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_rescan(
     node: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let st = &mut *u64_p::<WindowState>(fast(16, p_u64(node), 0, 0));
@@ -590,7 +549,6 @@ pub unsafe extern "C" fn sift_rs_pwt_win_rescan(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_explain(
     node: *mut c_void,
@@ -598,7 +556,6 @@ pub unsafe extern "C" fn sift_rs_pwt_win_explain(
     es: *mut sift_abi::PgExplainState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let st = &*u64_p::<WindowState>(fast(16, p_u64(node), 0, 0));

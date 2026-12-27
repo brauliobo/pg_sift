@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/emit.c`.
-//!
-//! Scope summary object writer: L0 slices, L1 nodes, TopK rings, MonthMap,
-//! L2 roots, year/dayblock/excl sections, dictionary, tail sections, and
-//! section directory + trailer.
-
-use core::ffi::{CStr, c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::{sift_host_check_interrupts, sift_host_hash_bytes_ext};
 use crate::f2::cube::abi::{
     SEC_SCOPE_ABSORBED, SEC_SCOPE_BASE_BINS, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_DICT,
@@ -52,11 +40,13 @@ use crate::f2::cube::route_parts::{
 use crate::f2::cube::topk::sift_hdr_rings;
 use crate::f2::cube::wire::{put_var, si_append, wire_zig};
 use crate::f2::cube::{align8_u64, palloc, pfree, set_err, set_err_hint};
-
+use core::ffi::{CStr, c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod object_out;
 pub(crate) mod sections;
 pub(crate) mod tail;
-
 pub(crate) use object_out::sift_rs_f2a_emit_l2_root;
 pub(crate) use sections::{
     sift_emit_end_section, sift_emit_parts, sift_emit_relocate_l1_node,
@@ -64,10 +54,8 @@ pub(crate) use sections::{
     sift_rs_f2a_emit_l1_node, sift_rs_f2a_scope_stream_range,
 };
 pub(crate) use tail::sift_rs_f2a_emit_tail_sections;
-
 const L0_EMIT_BATCH: usize = 64;
 const L0_UNTIMED_BYTES: usize = 16;
-
 #[inline]
 pub(crate) const fn scope_l0_entry_bytes(untimed: bool) -> usize {
     if untimed {
@@ -76,7 +64,6 @@ pub(crate) const fn scope_l0_entry_bytes(untimed: bool) -> usize {
         size_of::<SiftScopeL0SliceEntryC>()
     }
 }
-
 #[inline]
 pub(crate) const fn scope_l2_base(r: &SiftScopeL2RootC) -> u64 {
     if (r.flags & SIFT_L2_REL_OFF) != 0 {
@@ -85,7 +72,6 @@ pub(crate) const fn scope_l2_base(r: &SiftScopeL2RootC) -> u64 {
         r.all_cube_off as u64
     }
 }
-
 #[inline]
 pub(crate) const fn scope_monthmap_offset(m: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> u64 {
     if (m.hdr.flags & SIFT_SMETA_OFF64) != 0 {
@@ -94,18 +80,11 @@ pub(crate) const fn scope_monthmap_offset(m: &SiftScopeMetaC, r: &SiftScopeL2Roo
         r.monthmap_off as u64
     }
 }
-
 #[inline]
 pub(crate) const fn bytes_fit(s: &SiftScopeSectionC, off: u64, len: u64) -> bool {
     off <= s.len && len <= s.len - off
 }
-
-/// C-ABI export for `sift_block_end`.
-///
-/// # Safety
-/// `n` must be valid.
 pub(crate) unsafe fn sift_block_end(n: *const SiftScopeL1NodeC) -> u64 {
-    // SAFETY: `n` is valid.
     let nr = unsafe { &*n };
     if nr.excl_len > 0 {
         return u64::from(nr.excl_off) + u64::from(nr.excl_len);
@@ -120,7 +99,6 @@ pub(crate) unsafe fn sift_block_end(n: *const SiftScopeL1NodeC) -> u64 {
         u64::from(nr.all_cube_off) + u64::from(nr.all_cube_len)
     }
 }
-
 pub(crate) fn shift_u32_checked(
     off: u32,
     delta: i64,
@@ -139,11 +117,6 @@ pub(crate) fn shift_u32_checked(
     }
     Ok(v as u32)
 }
-
-/// FFI entrypoint for `sift_scope_shift_u32`.
-///
-/// # Safety
-/// `what` and `out` must be valid.
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_scope_shift_u32(
     off: u32,
@@ -155,7 +128,6 @@ pub unsafe fn sift_rs_f2a_scope_shift_u32(
     let w = if what.is_null() {
         "scope"
     } else {
-        // SAFETY: `what` is a NUL-terminated C string.
         unsafe { CStr::from_ptr(what) }.to_str().unwrap_or("scope")
     };
     match shift_u32_checked(off, delta, w, err) {
@@ -166,18 +138,12 @@ pub unsafe fn sift_rs_f2a_scope_shift_u32(
         Err(st) => st,
     }
 }
-
-/// FFI entrypoint for `sift_sdict_write`.
-///
-/// # Safety
-/// `d` and `out` must be valid.
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_sdict_write(
     dr: &SiftScopeDictC,
     out: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut off = 0u64;
         for i in 0..dr.n {
@@ -214,21 +180,14 @@ pub unsafe fn sift_rs_f2a_sdict_write(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sdict_write_stream`.
-///
-/// # Safety
-/// `out`, `d`, and `wide` must be valid.
 pub unsafe fn sift_rs_f2a_sdict_write_stream(
     out: *mut SiftScopeWriteC,
     d: *const SiftScopeDictC,
     wide: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let dr = &*d;
-        let mut total = 0u64;
+        let (dr, mut total) = (&*d, 0u64);
         for i in 0..dr.n {
             total += u64::from(*dr.len.add(i as usize));
         }
@@ -265,25 +224,20 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
         SiftStatus::Ok
     }
 }
-
 fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let csz = size_of::<SiftScopeMonthCellC>();
         for i in 0..(nmonths as usize) {
             let mut c = SiftScopeMonthCellC::default();
-
             ptr::copy_nonoverlapping(
                 cells.as_ptr().add(i * csz),
                 ptr::from_mut(&mut c).cast::<u8>(),
                 csz,
             );
-
             c.cube_off = match shift_u32_checked(c.cube_off, delta, "scope month cell", err) {
                 Ok(v) => v,
                 Err(st) => return st,
             };
-
             ptr::copy_nonoverlapping(
                 ptr::from_ref(&c).cast::<u8>(),
                 cells.as_mut_ptr().add(i * csz),
@@ -293,51 +247,35 @@ fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64, err: *mut SiftErrBuf
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_put_refs`.
-///
-/// # Safety
-/// `out` and `refs` (for `n` entries) must be valid.
 pub unsafe fn sift_rs_f2a_put_refs(
     out: *mut StringInfoDataC,
     refs: *const SiftScopeGranRefC,
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut buf = Vec::with_capacity((n as usize) * 8);
-    let mut prev = 0i64;
-    for i in 0..n {
-        // SAFETY: `i < n`.
-        let rf = unsafe { *refs.add(i as usize) };
-        let g = i64::from(rf.global_granule_idx);
-        let d = if i == 0 { g } else { g - prev };
-        put_var(&mut buf, wire_zig(d));
-        put_var(&mut buf, u64::from(rf.slice_id.wrapping_add(1)));
-        prev = g;
+    unsafe {
+        let mut buf = Vec::with_capacity((n as usize) * 8);
+        let mut prev = 0i64;
+        for i in 0..n {
+            let rf = *refs.add(i as usize);
+            let g = i64::from(rf.global_granule_idx);
+            let d = if i == 0 { g } else { g - prev };
+            put_var(&mut buf, wire_zig(d));
+            put_var(&mut buf, u64::from(rf.slice_id.wrapping_add(1)));
+            prev = g;
+        }
+        si_append(out.cast::<c_void>(), &buf, err)
     }
-    // SAFETY: appends encoded refs to `out`.
-    unsafe { si_append(out.cast::<c_void>(), &buf, err) }
 }
-
-/// C-ABI export for `sift_scope_months_cover`.
-///
-/// # Safety
-/// `months` must be valid.
 pub unsafe fn sift_scope_months_cover(months: *const SiftScopeMonthTableC, rows: u64) -> bool {
-    // SAFETY: `months` is valid.
-    let mt = unsafe { &*months };
-    let mut in_months = 0u64;
-    for i in 0..mt.n {
-        // SAFETY: `i < mt.n`.
-        in_months += unsafe { (*mt.e.add(i as usize)).cube.row_count };
+    unsafe {
+        let (mt, mut in_months) = (&*months, 0u64);
+        for i in 0..mt.n {
+            in_months += (*mt.e.add(i as usize)).cube.row_count;
+        }
+        in_months == rows
     }
-    in_months == rows
 }
-
-/// FFI entrypoint for `sift_scope_write_months_ex`.
-///
-/// # Safety
-/// `blk`, `months`, and `dir_out` must be valid; `opt` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
     blk: *mut StringInfoDataC,
@@ -349,7 +287,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
     dir_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (br, mt) = {
             sift_f2a_phase_visit_emit(0);
@@ -398,14 +335,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
         SiftStatus::Ok
     }
 }
-
 unsafe fn same_cube_inline(
     a: *const SiftScopeCubeAccC,
     b: *const SiftScopeCubeAccC,
     eq_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *eq_out = false;
         let (ar, br) = (&*a, &*b);
@@ -434,18 +369,11 @@ unsafe fn same_cube_inline(
             *eq_out = core::slice::from_raw_parts(sa.data.cast::<u8>(), sa.len as usize)
                 == core::slice::from_raw_parts(sb.data.cast::<u8>(), sb.len as usize);
         }
-
         pfree(sa.data);
         pfree(sb.data);
-
         st
     }
 }
-
-/// FFI entrypoint for `sift_l2_block_ex`.
-///
-/// # Safety
-/// `blk`, `root`, `all`, and `months` must be valid; `opt` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     blk: *mut StringInfoDataC,
@@ -456,7 +384,6 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     top2_min_rows: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (br, rr, mt) = (&mut *blk, &mut *root, &*months);
         rr.all_cube_off = br.len as u32;
@@ -516,18 +443,12 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_write_flat`.
-///
-/// # Safety
-/// `arg` and `bytes` (for `n` bytes) must be valid.
 pub unsafe fn sift_rs_f2a_scope_write_flat(
     arg: *mut c_void,
     bytes: *const c_void,
     n: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_emit(1);
         if n == 0 {

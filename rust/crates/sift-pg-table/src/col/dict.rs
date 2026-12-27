@@ -1,28 +1,19 @@
-//! C-ABI FFI exports for Format 1 string dictionaries: create, intern, find, order,
-//! match, plain parser, and view (`src/col/api/predicate.h`, `src/col/f1/portable.h`),
-//! replacing `src/col/f1/dict/{dict.c,order.c}` and plain helpers of `parse.c`.
-
+use crate::col::api::SiftColDef;
+use crate::col::dict_order::cdict_sort;
+use crate::host_helpers::{cstr_bytes, host_alloc, host_free, host_limit, host_realloc, write_err};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::hash::{SIFT_FMIX64_A, SIFT_FMIX64_B, SIFT_XXP64_2, SIFT_XXP64_3, SIFT_XXP64_5};
-use sift_pg_base::guard::opt_slice;
-
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_api::format::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_MAX_VALUE};
-
-use crate::col::api::SiftColDef;
-use crate::col::dict_order::cdict_sort;
-use crate::host_helpers::{cstr_bytes, host_alloc, host_free, host_limit, host_realloc, write_err};
 use sift_pg_base::c::sift_host_hash_bytes;
-
+use sift_pg_base::guard::opt_slice;
 pub const DICT_MINCAP: u32 = 16;
 const DICT_HASH_AFTER: u32 = 8;
 const DICT_HASH_AFTER_SHARED: u32 = 1;
 const DICT_ORDER_ROWS: u64 = 4;
-
 pub use sift_pg_col::host::types::{SiftCDictC, SiftCDictLookC, SiftColDictC, SiftColValueC};
-
 /// C-ABI mirror of `SiftCSorted` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -31,18 +22,14 @@ pub struct SiftCSortedC {
     pub str_fn: unsafe extern "C" fn(ctx: *const c_void, pos: u32, len: *mut u32) -> *const c_char,
     pub ctx: *const c_void,
 }
-
 #[inline]
 pub unsafe fn cdict_len(d: &SiftCDictC, code: u32) -> u32 {
     let idx = code as usize;
-    // SAFETY: `d.off` has `d.n + 1` entries.
     unsafe { *d.off.add(idx + 1) - *d.off.add(idx) }
 }
-
 #[inline]
 pub unsafe fn cdict_slice<'a>(d: &SiftCDictC, code: u32) -> &'a [u8] {
     let idx = code as usize;
-    // SAFETY: `d.off[idx]..d.off[idx + 1]` lies within `d.bytes[..d.nbytes]`.
     unsafe {
         let start = *d.off.add(idx) as usize;
         let end = *d.off.add(idx + 1) as usize;
@@ -53,7 +40,6 @@ pub unsafe fn cdict_slice<'a>(d: &SiftCDictC, code: u32) -> &'a [u8] {
         }
     }
 }
-
 #[inline]
 fn mix4_block(h: &mut [u64; 4], block: &[u8]) {
     for (k, hk) in h.iter_mut().enumerate() {
@@ -72,10 +58,8 @@ fn mix4_block(h: &mut [u64; 4], block: &[u8]) {
         *hk ^= *hk >> 32;
     }
 }
-
 fn cdict_hash(s: &[u8]) -> u32 {
     if s.len() < 64 {
-        // SAFETY: `s` is readable for `s.len()` bytes; host hash is infallible.
         return unsafe { sift_host_hash_bytes(s.as_ptr(), s.len()) };
     }
     let mut h = [
@@ -94,21 +78,18 @@ fn cdict_hash(s: &[u8]) -> u32 {
     x = x.wrapping_mul(SIFT_FMIX64_B);
     (x ^ (x >> 32)) as u32
 }
-
 #[inline]
 fn cdict_put(d: &mut SiftCDictC, slot: u64) {
-    let mask = d.nslots - 1;
-    let mut i = ((slot >> 32) as u32) & mask;
-    // SAFETY: `d.slots` has `d.nslots` entries and load <= 0.5.
-    while unsafe { *d.slots.add(i as usize) } != 0 {
-        i = (i + 1) & mask;
+    unsafe {
+        let mask = d.nslots - 1;
+        let mut i = ((slot >> 32) as u32) & mask;
+        while *d.slots.add(i as usize) != 0 {
+            i = (i + 1) & mask;
+        }
+        *d.slots.add(i as usize) = slot;
     }
-    // SAFETY: `i < d.nslots`.
-    unsafe { *d.slots.add(i as usize) = slot };
 }
-
 fn cdict_probe(d: &SiftCDictC, s: &[u8], hash: u32) -> *mut u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mask = d.nslots - 1;
         let mut i = hash & mask;
@@ -126,15 +107,12 @@ fn cdict_probe(d: &SiftCDictC, s: &[u8], hash: u32) -> *mut u64 {
         }
     }
 }
-
 fn cdict_ready(d: &mut SiftCDictC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !d.slots.is_null() && (d.n + 1) * 2 <= d.nslots {
             return;
         }
-        let old = d.slots;
-        let nold = d.nslots;
+        let (old, nold) = (d.slots, d.nslots);
         let need = DICT_MINCAP.max(d.n + 1) * 2;
         d.nslots = need.next_power_of_two();
         d.slots = host_alloc(d.mcxt, (d.nslots as usize) * 8, 8, true).cast::<u64>();
@@ -159,12 +137,8 @@ fn cdict_ready(d: &mut SiftCDictC) {
         }
     }
 }
-
-/// # Safety
-/// `mcxt` must be null or a valid host `MemoryContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_create(mcxt: *mut HostMemCtx) -> *mut SiftCDictC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d_ptr =
             host_alloc(mcxt, core::mem::size_of::<SiftCDictC>(), 8, true).cast::<SiftCDictC>();
@@ -180,11 +154,7 @@ pub unsafe extern "C" fn sift_cdict_create(mcxt: *mut HostMemCtx) -> *mut SiftCD
         d_ptr
     }
 }
-
-/// # Safety
-/// `d` must be a valid `SiftCDictC`.
 pub unsafe fn cdict_reset(d: *mut SiftCDictC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return;
@@ -200,20 +170,14 @@ pub unsafe fn cdict_reset(d: *mut SiftCDictC) {
         }
     }
 }
-
-/// # Safety
-/// `d` must be a valid `SiftCDictC`.
 pub unsafe fn cdict_release(d: *mut SiftCDictC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return;
         }
         let dr = &mut *d;
-
         host_free(core::mem::take(&mut dr.slots));
         host_free(core::mem::take(&mut dr.sorted));
-
         dr.nslots = 0;
         dr.finds = 0;
         dr.tests = 0;
@@ -228,15 +192,10 @@ pub unsafe fn cdict_release(d: *mut SiftCDictC) {
         dr.bytes = host_realloc(dr.bytes.cast(), dr.bytescap).cast::<u8>();
     }
 }
-
 thread_local! {
     static LEAF_LABEL_BUF: RefCell<[u8; 256]> = const { RefCell::new([0u8; 256]) };
 }
-
-/// # Safety
-/// `leaf` must be null or a valid `SiftColDef`.
 pub unsafe extern "C" fn sift_cleaf_label(leaf: *const SiftColDef) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if leaf.is_null() {
             return c"a sift_col column".as_ptr();
@@ -261,14 +220,6 @@ pub unsafe extern "C" fn sift_cleaf_label(leaf: *const SiftColDef) -> *const c_c
         })
     }
 }
-
-/// Non-longjmping Rust backing for `sift_cdict_intern` (`src/col/api/predicate.h`).
-///
-/// Returns `u32::MAX` and populates `err` (`SiftStatus::ErrLimit`) if a value or
-/// unit exceeds `string_bytes`.
-///
-/// # Safety
-/// `d` must be valid; `s` must be readable for `len` bytes; `err` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cdict_intern(
     d: *mut SiftCDictC,
@@ -276,7 +227,6 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return u32::MAX;
@@ -328,12 +278,8 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
         code
     }
 }
-
-/// # Safety
-/// `d` must be valid; `s` must be readable for `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_find(d: *mut SiftCDictC, s: *const c_char, len: u32) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return -1;
@@ -366,13 +312,7 @@ pub unsafe extern "C" fn sift_cdict_find(d: *mut SiftCDictC, s: *const c_char, l
         i64::from(slot) - 1
     }
 }
-
-/// # Safety
-/// `a` and `b` must be readable for `alen` and `blen` bytes respectively.
-/// # Safety
-/// `mcxt` must be null or valid.
 pub unsafe extern "C" fn sift_cdict_plain_begin(mcxt: *mut HostMemCtx, n: u32) -> *mut SiftCDictC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d_ptr = sift_cdict_create(mcxt);
         if d_ptr.is_null() {
@@ -386,15 +326,11 @@ pub unsafe extern "C" fn sift_cdict_plain_begin(mcxt: *mut HostMemCtx, n: u32) -
         d_ptr
     }
 }
-
-/// # Safety
-/// `d` must be created by `sift_cdict_plain_begin`; `mcxt` must be valid.
 pub unsafe extern "C" fn sift_cdict_plain_bytes(
     d: *mut SiftCDictC,
     mcxt: *mut HostMemCtx,
     room: u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() {
             return false;
@@ -411,46 +347,38 @@ pub unsafe extern "C" fn sift_cdict_plain_bytes(
         !dr.bytes.is_null()
     }
 }
-
-/// # Safety
-/// `d` must be valid with `d.off` populated for `0..=d.n`.
 pub unsafe extern "C" fn sift_cdict_plain_valid(d: *const SiftCDictC) -> bool {
-    if d.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees valid `d`.
-    let dr = unsafe { &*d };
-    // SAFETY: `d.off` holds `d.n + 1` entries.
-    let offs = unsafe { core::slice::from_raw_parts(dr.off, dr.n as usize + 1) };
-    for c in 0..(dr.n as usize) {
-        if offs[c + 1] < offs[c] || (offs[c + 1] - offs[c]) as usize > SIFT_COL_DICT_MAX_ENTRY {
+    unsafe {
+        if d.is_null() {
             return false;
         }
-    }
-    true
-}
-
-unsafe extern "C" fn cdict_order_cb(octx: *const c_void, rows: u64) -> *const u32 {
-    // SAFETY: `octx` is a valid `*mut SiftCDictC` set by `sift_cdict_view`.
-    let d = unsafe { &mut *octx.cast_mut().cast::<SiftCDictC>() };
-    if d.sorted.is_null() {
-        d.orows = d.orows.saturating_add(rows);
-        if d.orows >= DICT_ORDER_ROWS * u64::from(d.n) {
-            // SAFETY: `d` is valid.
-            unsafe { cdict_sort(d) };
+        let dr = &*d;
+        let offs = core::slice::from_raw_parts(dr.off, dr.n as usize + 1);
+        for c in 0..(dr.n as usize) {
+            if offs[c + 1] < offs[c] || (offs[c + 1] - offs[c]) as usize > SIFT_COL_DICT_MAX_ENTRY {
+                return false;
+            }
         }
+        true
     }
-    d.sorted
 }
-
-/// # Safety
-/// `d` and `view` must be valid pointers.
+unsafe extern "C" fn cdict_order_cb(octx: *const c_void, rows: u64) -> *const u32 {
+    unsafe {
+        let d = &mut *octx.cast_mut().cast::<SiftCDictC>();
+        if d.sorted.is_null() {
+            d.orows = d.orows.saturating_add(rows);
+            if d.orows >= DICT_ORDER_ROWS * u64::from(d.n) {
+                cdict_sort(d);
+            }
+        }
+        d.sorted
+    }
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdict_view(d: *const SiftCDictC, id: u64, view: *mut SiftColDictC) {
     if d.is_null() || view.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid `d` and writable `view`.
     unsafe {
         let dr = &*d;
         *view = SiftColDictC {

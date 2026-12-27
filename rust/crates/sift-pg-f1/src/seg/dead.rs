@@ -1,20 +1,15 @@
-//! Format 1 per-unit dead-row TID cache (`src/col/f1/seg/dead.c` cutover).
-
 use crate::common::host_out;
+use crate::core::SiftCUnitViewC;
 use crate::seg::core::cseg_live_impl;
+use crate::seg::{SiftColSegmentC, sift_r3_unit_dirty};
+use crate::table::host_helpers::host_alloc;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::host_result;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::core::SiftCUnitViewC;
-use crate::seg::{SiftColSegmentC, sift_r3_unit_dirty};
-use crate::table::host_helpers::host_alloc;
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 struct DeadUnitKey {
     db: u32,
@@ -22,7 +17,6 @@ struct DeadUnitKey {
     seg_gen: u64,
     unit: u32,
 }
-
 struct DeadEnt {
     stamp: u32,
     n: u32,
@@ -30,46 +24,31 @@ struct DeadEnt {
     cx: *mut HostMemCtx,
     tick: u64,
 }
-
-// SAFETY: PostgreSQL backend is single-threaded.
 unsafe impl Send for DeadEnt {}
-
 struct DeadCache {
     cxt: *mut HostMemCtx,
     map: HashMap<DeadUnitKey, DeadEnt>,
     lru: BTreeMap<(u64, DeadUnitKey), ()>,
 }
-
-// SAFETY: PostgreSQL backend is single-threaded.
 unsafe impl Send for DeadCache {}
-
 static DEAD_CACHE: Mutex<Option<DeadCache>> = Mutex::new(None);
-
-use crate::host::sift_r3_cache_delete_context;
-
-use crate::host::sift_cache_room;
-
+use crate::host::{sift_cache_room, sift_r3_cache_delete_context};
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static mut sift_col_gdead_stat: [u64; 3];
 }
-
 use crate::leaf::segment_callbacks::{
     sift_r3_cseg_unit_view, sift_r3_cunit_row_keys, sift_r3_dead_cache_init,
     sift_r3_dead_entry_alloc, sift_r3_dv_has_unit, sift_r3_live_ndead, sift_r3_rel_locator,
     sift_r3_work_mem_kb,
 };
-
 #[inline]
 fn dead_stat(_idx: usize) {
     #[cfg(feature = "testing")]
-    // SAFETY: PG testing counter in single-threaded backend.
     unsafe {
         sift_col_gdead_stat[_idx] += 1
     };
 }
-
-/// Cache eviction callback: oldest tick of cached dead-row lists.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_dead_oldest() -> u64 {
     let guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -78,8 +57,6 @@ pub extern "C" fn sift_rs_dead_oldest() -> u64 {
         .and_then(|c| c.lru.first_key_value().map(|(&(tick, _), _)| tick))
         .unwrap_or(u64::MAX)
 }
-
-/// Cache eviction callback: evict the oldest dead-row list.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_dead_evict_one() -> bool {
     let cx = {
@@ -93,15 +70,12 @@ pub extern "C" fn sift_rs_dead_evict_one() -> bool {
         cache.map.remove(&key).map(|e| e.cx)
     };
     if let Some(cx) = cx {
-        // SAFETY: `cx` is a child context created under `dead_cxt`.
         unsafe { sift_r3_cache_delete_context(cx) };
         true
     } else {
         false
     }
 }
-
-/// Cache eviction callback: evict all dead-row lists.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_dead_evict_all() {
     let cxs: Vec<*mut HostMemCtx> = {
@@ -113,13 +87,10 @@ pub extern "C" fn sift_rs_dead_evict_all() {
         cache.map.drain().map(|(_, e)| e.cx).collect()
     };
     for cx in cxs {
-        // SAFETY: `cx` is a child context created under `dead_cxt`.
         unsafe { sift_r3_cache_delete_context(cx) };
     }
 }
-
 fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (parent_cx, old_cx) = {
             let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -175,18 +146,11 @@ fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError>
         Ok(())
     }
 }
-
 pub(crate) unsafe fn cseg_dead_fits_impl(seg: *mut SiftColSegmentC) -> Result<bool, SiftError> {
-    // SAFETY: reads segment dead count.
     let ndead = unsafe { sift_r3_live_ndead(seg) }?;
     let work_mem_kb = sift_r3_work_mem_kb();
     Ok(ndead.saturating_mul(size_of::<u64>() as u64) <= work_mem_kb.saturating_mul(1024))
 }
-
-/// Appends the heap addresses of dead rows of unit `u` to `*dead` (grown in `mcxt`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn cseg_unit_dead_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -195,7 +159,6 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
     ndead: *mut u32,
     room: *mut u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dirty =
             sift_pg_base::guard::result_out(false, |output| sift_r3_unit_dirty(seg, u, output))?;
@@ -204,8 +167,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
         }
         let ndead_seg = sift_r3_live_ndead(seg)?;
         let stamp = ndead_seg as u32;
-        let mut db = 0u32;
-        let mut rel = 0u32;
+        let (mut db, mut rel) = (0u32, 0u32);
         sift_r3_rel_locator(seg, &mut db, &mut rel);
         let key = DeadUnitKey {
             db,
@@ -214,7 +176,6 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
             unit: u,
         };
         let scan_bound = sift_r3_dv_has_unit(seg, u);
-
         let hit: Option<(*const u64, u32)> = if !scan_bound {
             let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
             guard.as_mut().and_then(|c| {
@@ -230,7 +191,6 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
         } else {
             None
         };
-
         let (cached_ptr, nd, ords, v_opt) = if let Some((ptr, n)) = hit {
             (Some(ptr), n, Vec::new(), None)
         } else {
@@ -245,9 +205,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
             let nw = crate::seg::net::col_nwords(n).max(8);
             let mut live = vec![0u64; nw];
             cseg_live_impl(seg, u, live.as_mut_ptr())?;
-            let mut ords = Vec::new();
-            let full_words = (n as usize) / 64;
-            let rem = (n as usize) % 64;
+            let (mut ords, full_words, rem) = (Vec::new(), (n as usize) / 64, (n as usize) % 64);
             for (w, &lv) in live.iter().enumerate().take((n as usize).div_ceil(64)) {
                 let mask = if w == full_words {
                     if rem == 0 { 0 } else { (1u64 << rem) - 1 }
@@ -263,18 +221,15 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
             }
             (None, ords.len() as u32, ords, Some(v))
         };
-
         let (cur_ndead, cur_room) = (*ndead, *room);
         if cur_ndead + nd > cur_room {
             let new_room = cur_room.saturating_mul(2).max(cur_ndead + nd).max(1);
-
             *dead = crate::common::regrow_huge_in(
                 mcxt,
                 (*dead).cast(),
                 (new_room as usize) * size_of::<u64>(),
             )?
             .cast();
-
             *room = new_room;
         }
         if let Some(src) = cached_ptr {
@@ -311,29 +266,20 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_cseg_dead_fits`.
-///
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_dead_fits(
     seg: *mut SiftColSegmentC,
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: `seg` is valid.
-        let ok = unsafe { cseg_dead_fits_impl(seg)? };
-        *out = ok;
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let ok = cseg_dead_fits_impl(seg)?;
+            *out = ok;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// FFI entrypoint for `sift_cseg_unit_dead`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_unit_dead(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -343,9 +289,9 @@ pub unsafe fn sift_rs_cseg_unit_dead(
     room: *mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: all pointers are valid.
-    let ok = unsafe { cseg_unit_dead_impl(seg, u, mcxt, dead, ndead, room)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ok };
-    Ok(())
+    unsafe {
+        let ok = cseg_unit_dead_impl(seg, u, mcxt, dead, ndead, room)?;
+        *out = ok;
+        Ok(())
+    }
 }

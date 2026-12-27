@@ -1,16 +1,8 @@
-//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/win/carry.c` (236 LOC).
-//!
-//! Thin FFI boundary backed by `#![forbid(unsafe_code)]` `sift_agg_exec::win::carry::WinCarryTable`.
-
+use crate::consts::{DATEOID, FLOAT8OID, INT2OID, INT4OID};
+use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use core::slice;
-
 use sift_agg_exec::win::carry::{WinCarryTable, win_carry_type_ok};
-
-use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::consts::{DATEOID, FLOAT8OID, INT2OID, INT4OID};
-
 /// C-ABI mirror of `SiftWinCarrySpec` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -20,20 +12,11 @@ pub struct CSiftWinCarrySpec {
     pub typid: *mut u32,
     pub max_bytes: u64,
 }
-
 pub use crate::win::partsort::CSiftAggBatch;
-
-/// Checks whether `(typid, vec_type)` can be carried directly as a PG Datum (`sift_rs_win_carry_type_ok`).
 pub fn sift_rs_win_carry_type_ok(typid: u32, vec_type: u32) -> bool {
     win_carry_type_ok(typid, vec_type)
 }
-
-/// Creates a Rust-owned `WinCarryTable` handle (`sift_rs_win_carry_create`).
-///
-/// # Safety
-/// `spec` must be valid with `slot` and `typid` covering `spec.nvars`.
 pub unsafe fn sift_rs_win_carry_create(spec: *const CSiftWinCarrySpec) -> *mut c_void {
-    // SAFETY: `spec`, `slot[..nvars]`, and `typid[..nvars]` are valid per caller contract.
     let (col_slot, typid, max_bytes) = unsafe {
         let s = &*spec;
         let nvars = s.nvars as usize;
@@ -55,21 +38,13 @@ pub unsafe fn sift_rs_win_carry_create(spec: *const CSiftWinCarrySpec) -> *mut c
     };
     Box::into_raw(Box::new(WinCarryTable::new(col_slot, typid, max_bytes))).cast()
 }
-
-/// Drops a `WinCarryTable` handle (`sift_rs_win_carry_drop`).
-///
-/// # Safety
-/// `p` must be null or a pointer returned by `sift_rs_win_carry_create`.
 pub unsafe extern "C" fn sift_rs_win_carry_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<WinCarryTable>()) });
     }
 }
-
 #[inline]
 fn datum_at(typid: u32, v: &CSiftVec, r: usize) -> usize {
-    // SAFETY: `v.data` holds typed lanes covering row `r`.
     unsafe {
         match typid {
             INT2OID => ((*v.data.cast::<i32>().add(r)) as i16 as u16) as usize,
@@ -79,13 +54,7 @@ fn datum_at(typid: u32, v: &CSiftVec, r: usize) -> usize {
         }
     }
 }
-
-/// Inserts active rows from `b` into the carry table (`sift_win_carry_put`).
-///
-/// # Safety
-/// `p` must be a valid `WinCarryTable` handle and `b` a valid `CSiftAggBatch *`.
 pub unsafe fn sift_rs_win_carry_put(p: *mut c_void, b: *const CSiftAggBatch) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (c, n_rows, mask, tags, col_ptr) = {
             let c = &mut *p.cast::<WinCarryTable>();
@@ -113,7 +82,6 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut c_void, b: *const CSiftAggBatch) {
         } else {
             Vec::new()
         };
-
         for r in 0..n_rows {
             if let Some(m) = mask
                 && ((m[r >> 6] >> (r & 63)) & 1) == 0
@@ -142,11 +110,6 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut c_void, b: *const CSiftAggBatch) {
         }
     }
 }
-
-/// Retrieves and removes row `tag` from the carry table (`sift_win_carry_take`).
-///
-/// # Safety
-/// `p`, `values`, and `isnull` must be valid pointers covering `nvars`.
 pub unsafe fn sift_rs_win_carry_take(
     p: *mut c_void,
     tag: u64,
@@ -156,7 +119,6 @@ pub unsafe fn sift_rs_win_carry_take(
     if p.is_null() {
         return false;
     }
-    // SAFETY: `p`, `values[..nvars]`, and `isnull[..nvars]` are valid per caller contract.
     let (c, vals, nulls) = unsafe {
         let c = &mut *p.cast::<WinCarryTable>();
         let nvars = c.nvars();

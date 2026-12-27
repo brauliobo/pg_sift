@@ -1,7 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan unnest cursor).
-
 use sift_abi::ffi::CSiftArrayLayout;
-
 /// C-ABI mirror of `SiftUnnestIn` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,14 +1,3 @@
-//! Thin PG-only C-ABI shim for `src/bm25/score_fallback.c`, backed by
-//! `#![forbid(unsafe_code)]` `sift_bm25::score_fallback`.
-
-use core::ffi::{c_char, c_int};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::SIFT_MAX_TERM_BYTES;
-use sift_bm25::query::QKind;
-use sift_bm25::score_fallback::{FbClauseState, FbDocHost};
-use sift_host::SiftError;
-
 use crate::SiftQNode;
 use crate::guard::opt_slice;
 use crate::query::u32_to_qkind;
@@ -16,16 +5,18 @@ use crate::query_match::{
     RsDoc, sift_doc_field_dl, sift_doc_ntokens, sift_rs_doc_leaf_tf, sift_rs_doc_match,
     sift_rs_doc_term_tf,
 };
-
-/// Heap-owned fallback clause state behind an opaque pointer registered on `fb->cxt`.
+use core::ffi::{c_char, c_int};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::SIFT_MAX_TERM_BYTES;
+use sift_bm25::query::QKind;
+use sift_bm25::score_fallback::{FbClauseState, FbDocHost};
+use sift_host::SiftError;
 #[derive(Debug)]
 pub struct RsFbClause {
     state: FbClauseState,
     nodes: Vec<*const SiftQNode>,
 }
-
 const MAX_COLLECT_DEPTH: usize = 512;
-
 fn collect_qnode(
     cl: &mut RsFbClause,
     node_ptr: *const SiftQNode,
@@ -33,7 +24,6 @@ fn collect_qnode(
     max_term_bytes: usize,
     depth: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if node_ptr.is_null() {
             return Ok(());
@@ -83,13 +73,11 @@ fn collect_qnode(
         Ok(())
     }
 }
-
 struct DocAdapter<'a> {
     doc: *mut RsDoc,
     nodes: &'a [*const SiftQNode],
     max_term_bytes: c_int,
 }
-
 fn call_doc_out<T: Default>(
     f: impl FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus,
 ) -> Result<T, SiftError> {
@@ -101,20 +89,14 @@ fn call_doc_out<T: Default>(
     }
     Ok(out)
 }
-
 impl FbDocHost for DocAdapter<'_> {
     fn ntokens(&self) -> usize {
-        // SAFETY: `self.doc` is a valid `RsDoc` for this call.
         (unsafe { sift_doc_ntokens(self.doc.cast_const()) }).max(0) as usize
     }
-
     fn field_dl(&mut self, field: u8) -> usize {
-        // SAFETY: `self.doc` is a valid `RsDoc`.
         (unsafe { sift_doc_field_dl(self.doc, c_int::from(field)) }).max(0) as usize
     }
-
     fn term_tf(&mut self, term: &[u8]) -> i32 {
-        // SAFETY: `self.doc` is valid and `term` is a readable byte slice.
         unsafe {
             sift_rs_doc_term_tf(
                 self.doc,
@@ -124,30 +106,17 @@ impl FbDocHost for DocAdapter<'_> {
             )
         }
     }
-
     fn leaf_tf(&mut self, node_id: usize) -> Result<i32, SiftError> {
-        call_doc_out(|out, eb| {
-            // SAFETY: `self.doc` and `self.nodes[node_id]` are valid.
-            unsafe {
-                sift_rs_doc_leaf_tf(self.doc, self.nodes[node_id], self.max_term_bytes, out, eb)
-            }
+        call_doc_out(|out, eb| unsafe {
+            sift_rs_doc_leaf_tf(self.doc, self.nodes[node_id], self.max_term_bytes, out, eb)
         })
     }
-
     fn node_match(&mut self, gate_id: usize) -> Result<bool, SiftError> {
-        call_doc_out(|out, eb| {
-            // SAFETY: `self.doc` and `self.nodes[gate_id]` are valid.
-            unsafe {
-                sift_rs_doc_match(self.doc, self.nodes[gate_id], self.max_term_bytes, out, eb)
-            }
+        call_doc_out(|out, eb| unsafe {
+            sift_rs_doc_match(self.doc, self.nodes[gate_id], self.max_term_bytes, out, eb)
         })
     }
 }
-
-/// Builds an opaque `RsFbClause` by collecting scoring leaves from `root`.
-///
-/// # Safety
-/// `root` must outlive the returned `RsFbClause`.
 pub(crate) unsafe fn fb_clause_new_rs(
     root: *const SiftQNode,
     k1: f32,
@@ -163,11 +132,6 @@ pub(crate) unsafe fn fb_clause_new_rs(
     collect_qnode(&mut cl, root, utf8, lim, 0)?;
     Ok(cl)
 }
-
-/// Accumulates one document's statistics into `cl` (`count_row`).
-///
-/// # Safety
-/// `doc` must be a valid `RsDoc` pointer.
 pub(crate) unsafe fn fb_clause_count_rs(
     cl: &mut RsFbClause,
     doc: *mut RsDoc,
@@ -182,16 +146,9 @@ pub(crate) unsafe fn fb_clause_count_rs(
         max_term_bytes,
     })
 }
-
-/// Finalizes BM25 IDF weights after the counting pass (`weigh_clause`).
 pub(crate) fn fb_clause_weigh_rs(cl: &mut RsFbClause) {
     cl.state.weigh();
 }
-
-/// Scores one document against the weighed clause (`row_score`).
-///
-/// # Safety
-/// `doc` must be a valid `RsDoc` pointer.
 pub(crate) unsafe fn fb_clause_score_rs(
     cl: &RsFbClause,
     doc: *mut RsDoc,

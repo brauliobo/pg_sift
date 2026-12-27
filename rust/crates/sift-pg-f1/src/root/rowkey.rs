@@ -1,28 +1,22 @@
-//! Format 1 row-key validation, unique-key discovery, and dead-key sharing (`src/col/f1/rowkey.c`).
-
+use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;
 use crate::abi::pg_req::{
     RootCallbacks, RootCatalog, RootDescriptor, RootFormat, RootOpen, RootOptions, RootPredicate,
     RootWriteBuffer,
 };
-use core::cell::UnsafeCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::Ordering;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg_leaf;
-
-use sift_host::SiftError;
-
 use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
 use crate::root::pg_callbacks::{
     NO_LOCK, list_free, list_len, list_nth_oid, opt_str, pg_notice, rel_meta_info, xid_op,
 };
 use crate::root::tombstone_vacuum::{DeadKeysReq, rk_add_point_tid_rs, rk_check_column_rs};
 use crate::track::{INVALID_OID, sift_col_track_ctid};
-
-use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;
+use core::cell::UnsafeCell;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 const DEAD_SHARE_MAX: usize = 256 * 1024;
-
 struct DeadShareState {
     registered: bool,
     heap: u32,
@@ -33,7 +27,6 @@ struct DeadShareState {
     whole: bool,
     keys: Vec<u64>,
 }
-
 impl DeadShareState {
     const fn new() -> Self {
         Self {
@@ -47,38 +40,30 @@ impl DeadShareState {
             keys: Vec::new(),
         }
     }
-
     fn reset(&mut self) {
         self.whole = false;
         self.heap = INVALID_OID;
         self.keys.clear();
     }
 }
-
 struct SyncDeadShare(UnsafeCell<DeadShareState>);
-// SAFETY: Postgres backend is single-threaded.
 unsafe impl Sync for SyncDeadShare {}
-
 static DEAD_SHARE: SyncDeadShare = SyncDeadShare(UnsafeCell::new(DeadShareState::new()));
-
 fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
     if p.is_null() {
         return b"";
     }
-    // SAFETY: caller guarantees NUL-terminated C string.
     unsafe { CStr::from_ptr(p) }.to_bytes()
 }
-
 pub(crate) fn row_key_on_impl(index: *mut sift_abi::HostRel) -> bool {
     let b = cstr_bytes(unsafe { opt_str(index, 0) });
     !b.is_empty() && b != b"off" && b != b"auto" && b != b"ctid"
 }
-
 fn parse_u32_decimal(bytes: &[u8]) -> Option<u32> {
     if bytes.is_empty() {
         return None;
     }
-    let mut val: u64 = 0;
+    let mut val = 0u64;
     for &ch in bytes {
         if !ch.is_ascii_digit() {
             return None;
@@ -90,54 +75,49 @@ fn parse_u32_decimal(bytes: &[u8]) -> Option<u32> {
     }
     Some(val as u32)
 }
-
 pub(crate) fn unique_key_att_impl(index_oid: u32) -> Result<(i16, bool), SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
     let r = unsafe { pg_leaf!(RootCatalog; i32s_0: 0, u32s_0: index_oid, b0: true).try_run()? };
     Ok((r.i32s_2 as i16, r.b2))
 }
-
 pub(crate) unsafe fn unique_on_impl(
     heap: *mut sift_abi::HostRel,
     att: i16,
     primary_only: bool,
     pk_out: &mut i16,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
-    let r_il = unsafe { pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()? };
-    let oids = r_il.p1;
-    let n = unsafe { list_len(oids.cast()) };
-    let mut found = INVALID_OID;
-    let res = (|| -> Result<(), SiftError> {
-        for i in 0..n {
-            let ioid = unsafe { list_nth_oid(oids.cast(), i) };
-            let (key, primary) = unique_key_att_impl(ioid)?;
-            if key == 0 || (primary_only && !primary) {
-                continue;
+    unsafe {
+        let r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
+        let oids = r_il.p1;
+        let n = list_len(oids.cast());
+        let mut found = INVALID_OID;
+        let res = (|| -> Result<(), SiftError> {
+            for i in 0..n {
+                let ioid = list_nth_oid(oids.cast(), i);
+                let (key, primary) = unique_key_att_impl(ioid)?;
+                if key == 0 || (primary_only && !primary) {
+                    continue;
+                }
+                if primary {
+                    *pk_out = key;
+                }
+                if found == INVALID_OID && (att == 0 || key == att) {
+                    found = ioid;
+                }
             }
-            if primary {
-                *pk_out = key;
-            }
-            if found == INVALID_OID && (att == 0 || key == att) {
-                found = ioid;
-            }
-        }
-        Ok(())
-    })();
-    unsafe { list_free(oids.cast()) };
-    res?;
-    Ok(found)
+            Ok(())
+        })();
+        list_free(oids.cast());
+        res?;
+        Ok(found)
+    }
 }
-
 pub(crate) unsafe fn row_key_notnull_impl(
     heap: *mut sift_abi::HostRel,
     att: i16,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
     let r = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: heap).try_run()? };
     Ok(r.b0)
 }
-
 pub(crate) unsafe fn row_key_unique_impl(
     heap: *mut sift_abi::HostRel,
     att: i16,
@@ -145,107 +125,100 @@ pub(crate) unsafe fn row_key_unique_impl(
     let mut pk = 0i16;
     unsafe { unique_on_impl(heap, att, false, &mut pk) }
 }
-
 fn repack_namespace(oid: u32) -> Result<bool, SiftError> {
     let name = crate::conn::pg::io::namespace_name(oid)?;
     let repack = cstr_bytes(name.cast()) == b"repack";
     unsafe { crate::root::pg_callbacks::pfree(name) };
     Ok(repack)
 }
-
 fn repack_copy_impl(heap: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    let meta = unsafe { rel_meta_info(heap)? };
-    let name = cstr_bytes(meta.name);
-    if name.starts_with(b"table_") && repack_namespace(meta.nsp)? {
-        return Ok(true);
+    unsafe {
+        let meta = rel_meta_info(heap)?;
+        let name = cstr_bytes(meta.name);
+        if name.starts_with(b"table_") && repack_namespace(meta.nsp)? {
+            return Ok(true);
+        }
+        if let Some(rest) = name.strip_prefix(b"tmp_")
+            && let Some(oid) = parse_u32_decimal(rest)
+            && oid != meta.oid
+        {
+            let r = pg_leaf!(RootPredicate; i32s_0: 1, u32s_0: oid, u32s_1: meta.nsp).try_run()?;
+            return Ok(r.b0);
+        }
+        Ok(false)
     }
-    if let Some(rest) = name.strip_prefix(b"tmp_")
-        && let Some(oid) = parse_u32_decimal(rest)
-        && oid != meta.oid
-    {
-        // SAFETY: caller upholds PG leaf call invariants.
-        let r =
-            unsafe { pg_leaf!(RootPredicate; i32s_0: 1, u32s_0: oid, u32s_1: meta.nsp).try_run()? };
-        return Ok(r.b0);
-    }
-    Ok(false)
 }
-
 pub(crate) fn row_key_why_impl(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     pk_out: &mut i16,
 ) -> Result<*const c_char, SiftError> {
-    *pk_out = 0;
-    let _ = unsafe { unique_on_impl(heap, 0, true, pk_out)? };
-    if *pk_out == 0 {
-        return Ok(c"the table has no one-column primary key".as_ptr());
-    }
-    let imeta = unsafe { rel_meta_info(index)? };
-    let mut holds = false;
-    for i in 0..(imeta.nkeyatts.max(0) as usize) {
-        if unsafe { *imeta.indkey.add(i) } == *pk_out {
-            holds = true;
-            break;
+    unsafe {
+        *pk_out = 0;
+        let _ = unique_on_impl(heap, 0, true, pk_out)?;
+        if *pk_out == 0 {
+            return Ok(c"the table has no one-column primary key".as_ptr());
         }
-    }
-    if !holds {
-        return Ok(c"the index lacks the primary key column".as_ptr());
-    }
-    if cstr_bytes(unsafe { opt_str(index, 1) }) == b"off" {
-        return Ok(c"point_tid_columns is off".as_ptr());
-    }
-    // SAFETY: caller upholds PG leaf call invariants.
-    let r_df = unsafe { pg_leaf!(RootFormat; i32s_0: 2, p0: heap).try_run()? };
-    let why: *const c_char = r_df.p1.cast();
-    if !why.is_null() {
-        let wb = cstr_bytes(why);
-        if wb.windows(9).any(|w| w == b"extension") {
-            return Ok(c"the extension is not updated yet".as_ptr());
+        let imeta = rel_meta_info(index)?;
+        let mut holds = false;
+        for i in 0..(imeta.nkeyatts.max(0) as usize) {
+            if *imeta.indkey.add(i) == *pk_out {
+                holds = true;
+                break;
+            }
         }
-        return Ok(c"the table is a subscription target".as_ptr());
+        if !holds {
+            return Ok(c"the index lacks the primary key column".as_ptr());
+        }
+        if cstr_bytes(opt_str(index, 1)) == b"off" {
+            return Ok(c"point_tid_columns is off".as_ptr());
+        }
+        let r_df = pg_leaf!(RootFormat; i32s_0: 2, p0: heap).try_run()?;
+        let why: *const c_char = r_df.p1.cast();
+        if !why.is_null() {
+            let wb = cstr_bytes(why);
+            if wb.windows(9).any(|w| w == b"extension") {
+                return Ok(c"the extension is not updated yet".as_ptr());
+            }
+            return Ok(c"the table is a subscription target".as_ptr());
+        }
+        if sift_col_format_minor.load(Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
+            return Ok(c"sift.col_format_minor is below 15".as_ptr());
+        }
+        Ok(ptr::null())
     }
-    if sift_col_format_minor.load(Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
-        return Ok(c"sift.col_format_minor is below 15".as_ptr());
-    }
-    Ok(ptr::null())
 }
-
 pub(crate) unsafe fn index_attno_in_impl(
     index: *mut sift_abi::HostRel,
     att: c_int,
     rel: *mut sift_abi::HostRel,
 ) -> Result<i16, SiftError> {
-    let imeta = unsafe { rel_meta_info(index)? };
-    let rmeta = unsafe { rel_meta_info(rel)? };
-    let hatt = unsafe { *imeta.indkey.add((att - 1) as usize) };
-    if rmeta.oid == imeta.indrelid || hatt == 0 {
-        return Ok(hatt);
+    unsafe {
+        let imeta = rel_meta_info(index)?;
+        let rmeta = rel_meta_info(rel)?;
+        let hatt = *imeta.indkey.add((att - 1) as usize);
+        if rmeta.oid == imeta.indrelid || hatt == 0 {
+            return Ok(hatt);
+        }
+        let mut r_nm = pg_leaf!(RootFormat; i32s_0: 1, u32s_0: imeta.indrelid, i32s_2: i32::from(hatt), b0: false);
+        r_nm.try_call()?;
+        let r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: rmeta.oid, p0: r_nm.p1).try_run()?;
+        Ok(r_an.i32s_2 as i16)
     }
-    let mut r_nm =
-        pg_leaf!(RootFormat; i32s_0: 1, u32s_0: imeta.indrelid, i32s_2: i32::from(hatt), b0: false);
-    unsafe { r_nm.try_call()? };
-    // SAFETY: caller upholds PG leaf call invariants.
-    let r_an =
-        unsafe { pg_leaf!(RootFormat; i32s_0: 10, u32s_0: rmeta.oid, p0: r_nm.p1).try_run()? };
-    Ok(r_an.i32s_2 as i16)
 }
-
 pub unsafe fn row_key_attno_impl(
     index: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
 ) -> Result<i16, SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
-    let r_cr = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()? };
-    unsafe { index_attno_in_impl(index, r_cr.i32s_2, rel) }
+    unsafe {
+        let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()?;
+        index_attno_in_impl(index, r_cr.i32s_2, rel)
+    }
 }
-
 /* ---- Internal Dead-Share Helpers (zero C micro-FFIs) ---- */
-
 pub(crate) fn dead_share_reset_impl() {
     unsafe { (*DEAD_SHARE.0.get()).reset() };
 }
-
 pub(crate) fn dead_share_get_impl(
     heap_oid: u32,
     uoid: u32,
@@ -269,18 +242,17 @@ pub(crate) fn dead_share_get_impl(
     }
     false
 }
-
 pub(crate) fn dead_share_begin_impl() -> Result<(), SiftError> {
-    let ds = unsafe { &mut *DEAD_SHARE.0.get() };
-    if !ds.registered {
-        // SAFETY: caller upholds PG leaf call invariants.
-        let _r = unsafe { pg_leaf!(RootCallbacks; i32s_0: 3).try_run()? };
-        ds.registered = true;
+    unsafe {
+        let ds = &mut *DEAD_SHARE.0.get();
+        if !ds.registered {
+            let _r = pg_leaf!(RootCallbacks; i32s_0: 3).try_run()?;
+            ds.registered = true;
+        }
+        ds.reset();
+        Ok(())
     }
-    ds.reset();
-    Ok(())
 }
-
 pub(crate) fn dead_share_push_impl(key: u64) -> bool {
     let ds = unsafe { &mut *DEAD_SHARE.0.get() };
     if ds.keys.len() >= DEAD_SHARE_MAX {
@@ -289,7 +261,6 @@ pub(crate) fn dead_share_push_impl(key: u64) -> bool {
     ds.keys.push(key);
     true
 }
-
 pub(crate) fn dead_share_finish_impl(
     keep: bool,
     heap_oid: u32,
@@ -310,34 +281,20 @@ pub(crate) fn dead_share_finish_impl(
         ds.reset();
     }
 }
-
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
-
-/// Public C entrypoint `sift_col_row_key_on`.
-///
-/// # Safety
-/// `index` must be a valid open relation.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_row_key_on(index: *mut sift_abi::HostRel) -> bool {
     row_key_on_impl(index)
 }
-
-/// Public C entrypoint `sift_col_track_on`.
-///
-/// # Safety
-/// `index` must be a valid open relation.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_on(index: *mut sift_abi::HostRel) -> bool {
-    if unsafe { crate::host::sift_index_quarantined(index) } {
-        return false;
+    unsafe {
+        if crate::host::sift_index_quarantined(index) {
+            return false;
+        }
+        row_key_on_impl(index) || { sift_col_track_ctid(index) }
     }
-    row_key_on_impl(index) || unsafe { sift_col_track_ctid(index) }
 }
-
-/// Public C entrypoint `sift_col_unique_key_att`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut bool) -> i16 {
     let mut att = 0i16;
@@ -351,11 +308,6 @@ pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut b
     }
     att
 }
-
-/// Public C entrypoint `sift_col_row_key_notnull`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut sift_abi::HostRel, att: i16) -> bool {
     let mut ok = false;
@@ -367,11 +319,6 @@ pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut sift_abi::HostRel, 
     }
     ok
 }
-
-/// Public C entrypoint `sift_col_row_key_unique`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut sift_abi::HostRel, att: i16) -> u32 {
     let mut oid = INVALID_OID;
@@ -383,11 +330,6 @@ pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut sift_abi::HostRel, a
     }
     oid
 }
-
-/// Public C entrypoint `sift_col_primary_key`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_primary_key(heap: *mut sift_abi::HostRel, pk: *mut i16) -> u32 {
     let mut oid = INVALID_OID;
@@ -401,38 +343,33 @@ pub unsafe extern "C" fn sift_col_primary_key(heap: *mut sift_abi::HostRel, pk: 
     }
     oid
 }
-
 pub(crate) unsafe fn sift_rs_col_repack_origin(
     rel: *mut sift_abi::HostRel,
     out: *mut u32,
     eb: *mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    let _f = || {
-        let meta = unsafe { rel_meta_info(rel)? };
-        let prefix: &[u8] = if meta.relkind as u8 == b'i' {
-            b"index_"
-        } else {
-            b"table_"
+    unsafe {
+        let _f = || {
+            let meta = rel_meta_info(rel)?;
+            let prefix: &[u8] = if meta.relkind as u8 == b'i' {
+                b"index_"
+            } else {
+                b"table_"
+            };
+            let name = cstr_bytes(meta.name);
+            let oid = if name.starts_with(prefix) && repack_namespace(meta.nsp)? {
+                name.strip_prefix(prefix)
+                    .and_then(parse_u32_decimal)
+                    .unwrap_or(INVALID_OID)
+            } else {
+                INVALID_OID
+            };
+            *out = oid;
+            Ok(())
         };
-        let name = cstr_bytes(meta.name);
-        let oid = if name.starts_with(prefix) && repack_namespace(meta.nsp)? {
-            name.strip_prefix(prefix)
-                .and_then(parse_u32_decimal)
-                .unwrap_or(INVALID_OID)
-        } else {
-            INVALID_OID
-        };
-        // SAFETY: caller provides valid out pointer.
-        unsafe { *out = oid };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(eb, _f) }
+        crate::guard::run_ffi(eb, _f)
+    }
 }
-
-/// Public C entrypoint `sift_col_row_key_check`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -453,7 +390,6 @@ pub unsafe extern "C" fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
         });
     }
 }
-
 pub(crate) unsafe fn row_key_prepare_impl(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -465,7 +401,6 @@ pub(crate) unsafe fn row_key_prepare_impl(
         }
         let mut rk_cstr = rk_orig.clone();
         rk_cstr.push(0);
-
         if rk_orig == b"auto" {
             let mut pk = 0i16;
             if !row_key_why_impl(heap, index, &mut pk)?.is_null() {
@@ -493,7 +428,6 @@ pub(crate) unsafe fn row_key_prepare_impl(
             let mut r_set = pg_leaf!(RootFormat; i32s_0: 16, p0: index, p2: c"track_changes".as_ptr().cast_mut(), p3: c"off".as_ptr().cast_mut());
             return r_set.try_call();
         }
-
         if rk_cstr.as_slice() == b"ctid\0" {
             return Ok(());
         }
@@ -502,11 +436,6 @@ pub(crate) unsafe fn row_key_prepare_impl(
         rk_add_point_tid_rs(index, rk_cstr.as_ptr().cast())
     }
 }
-
-/// Public C entrypoint `sift_col_index_attno_in`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_index_attno_in(
     index: *mut sift_abi::HostRel,
@@ -522,11 +451,6 @@ pub unsafe extern "C" fn sift_col_index_attno_in(
     }
     out
 }
-
-/// Public C entrypoint `sift_col_row_key_attno`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_row_key_attno(
     index: *mut sift_abi::HostRel,
@@ -541,11 +465,6 @@ pub unsafe extern "C" fn sift_col_row_key_attno(
     }
     out
 }
-
-/// Public C entrypoint `sift_col_track_old_keys`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_old_keys(
     index: *mut sift_abi::HostRel,

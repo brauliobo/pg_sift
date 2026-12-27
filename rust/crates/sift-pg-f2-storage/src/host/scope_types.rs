@@ -1,5 +1,4 @@
 use super::*;
-
 /// C-ABI mirror of `SiftScopeMembers` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -8,7 +7,6 @@ pub struct CScopeMemberArrays {
     pub member: *mut usize,
     pub nkeys: *mut u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParLeader {
@@ -20,8 +18,6 @@ pub struct CParLeader {
     pub parts: *mut c_void,
     pub _tail: [u8; 16],
 }
-
-/// Exact C ABI layout of `SiftScopeSpan` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeSpan {
@@ -31,7 +27,6 @@ pub struct CSiftScopeSpan {
     pub lo: i64,
     pub hi: i64,
 }
-
 /// Exact C ABI mirror of `SiftPreaggDecl` (632 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -41,7 +36,6 @@ pub struct CPreaggDecl {
     pub bleaf: [i32; 16],
     pub bcut: [[f64; 2]; 16],
 }
-
 /// Exact C ABI full writable mirror of `SiftF2ScopeCfg` (3072 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -83,9 +77,7 @@ pub struct CScopeCfgFull {
     pub _pad3: [u8; 7],
     pub run: *const c_void,
 }
-
 pub use super::SiftScopeDimDescC as CScopeDimDesc;
-
 /// Exact C ABI mirror of `SiftScopeMapMeasures` (13320 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -96,7 +88,6 @@ pub struct CScopeMapMeasures {
     pub entry: [CSiftScopeMapMeasure; SIFT_SCOPE_MEAS_CAP],
     pub slot_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP],
 }
-
 /// C ABI mirror of `SiftScopeListMeasures`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -105,8 +96,6 @@ pub struct CSiftScopeListMeasures {
     pub pad: [u8; 6],
     pub entry: [CSiftScopeListMeasure; LIST_MAX],
 }
-
-/// Exact C ABI layout of `SiftScopeMapMeasure` (88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeMapMeasure {
@@ -118,10 +107,7 @@ pub struct CSiftScopeMapMeasure {
     pub complete: u8,
     pub bin_cut: [f64; 2],
 }
-
 pub use sift_f2_wire::meas_mask::SiftMeasMask as CSiftMeasMask;
-
-/// Exact C ABI layout of `SiftScopePlanSynopsis` (2032 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopePlanSynopsis {
@@ -129,8 +115,6 @@ pub struct CScopePlanSynopsis {
     pub top_keys:
         [sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey; SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS],
 }
-
-/// Exact C ABI layout of `SiftLineageEvent` (96 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLineageEvent {
@@ -144,8 +128,6 @@ pub struct CSiftLineageEvent {
     pub gran_map: *mut crate::f2::storage::compact::xform::draft::CSiftLineageGranMap,
     pub folded: *mut crate::f2::storage::compact::xform::draft::CSiftLineageFoldedRow,
 }
-
-/// Exact C ABI layout of `SiftLineageFoldBuf` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLineageFoldBuf {
@@ -158,8 +140,6 @@ pub struct CSiftLineageFoldBuf {
     pub overflow: bool,
     pub pad: [u8; 7],
 }
-
-/// Exact C ABI layout of `SiftLineageLog` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLineageLog {
@@ -169,8 +149,6 @@ pub struct CSiftLineageLog {
     pub events: *mut CSiftLineageEvent,
     pub raw: *mut u8,
 }
-
-/// Exact C ABI layout of `SiftScopeRoutePart` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeRoutePart {
@@ -181,7 +159,6 @@ pub struct CSiftScopeRoutePart {
     pub wanted: bool,
     pub pad: [u8; 3],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CScopeRouter {
@@ -190,8 +167,6 @@ pub struct CScopeRouter {
     pub parts_touched: u32,
     pub parts: *mut CSiftScopeRoutePart,
 }
-
-/// Exact C ABI layout of `SiftScopeStorage` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeStorage {
@@ -201,7 +176,6 @@ pub struct CSiftScopeStorage {
     pub build: *mut c_void,
     pub publication_cost: u64,
 }
-
 /// Exact C ABI mirror of `SiftF2ScopeLayout` (13216 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -233,8 +207,6 @@ pub struct CScopeLayoutFull {
     pub list_cubes: [u8; 76],
     pub _pad2: [u8; 2],
 }
-
-/// Exact C ABI layout of `SiftScopeListEnum` (68 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeListEnum {
@@ -242,8 +214,6 @@ pub struct CSiftScopeListEnum {
     pub slot: u16,
     pub val: [u8; LIST_VAL_BYTES],
 }
-
-/// Exact C ABI layout of `SiftScopeListMeasure` (848 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeListMeasure {
@@ -258,7 +228,6 @@ pub struct CSiftScopeListMeasure {
     pub bin_cut: [f64; 2],
     pub enums: [CSiftScopeListEnum; 12],
 }
-
 /// Exact C ABI mirror of `SiftScopeSpec` (96 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -270,8 +239,6 @@ pub struct CScopeKeyDecl {
     pub cols: *const c_void,
     pub _pad2: [u8; 16],
 }
-
-/// Exact C ABI layout of `SiftScopeLayoutDim` (208 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeLayoutDim {
@@ -281,7 +248,6 @@ pub struct CScopeLayoutDim {
     pub nflags: u8,
     pub flags: [[u8; 64]; 3],
 }
-
 /// C ABI mirror of `SiftF2ScopeFuse` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -308,7 +274,6 @@ pub struct CF2ScopeFuse {
     pub _pad1: u32,
     pub phase3: [u8; 32],
 }
-
 /// C ABI mirror of `FuseBuilder` (20056 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -322,7 +287,6 @@ pub struct CFuseBuilder {
     pub out: SiftScopeWriteC,
     pub ring_order: [u8; 24],
 }
-
 /// C ABI mirror of `FuseHdr` (104 bytes header before flexible `scope[]`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -339,7 +303,6 @@ pub struct CFuseHdr {
     pub merge_nparts: u32,
     pub merge_parts_dp: u64,
 }
-
 /// C ABI mirror of `SiftScopeDimPlan` (32 bytes, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,51 +1,37 @@
-//! Format 1 segment maintenance operations (`src/col/f1/seg/maint.c` part 1:
-//! decode_unit, stale_ovf, reap_overflow, bulkdelete, clear_rows, row_keys, find_live, clear_keys).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::SiftErrBuf;
-use sift_host::SiftError;
-
 use crate::abi::bm::{SIFT_SEG_VERS, VU_FROZEN, VU_VEC};
+pub(super) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::common::check_host_st;
 use crate::core::batch::{sift_cbatch_reset, sift_cbatch_set_ver};
 use crate::core::batch_unit::sift_rs_cunit_decode;
 use crate::core::unit_find::sift_rs_cunit_find_addrs;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_find_hits};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_SB_PAGES, SiftCUnitViewC, SiftColBatchC};
-use crate::seg::core::cseg_live_impl;
-use crate::seg::core::cseg_unit_fill_impl;
-use crate::seg::core::cseg_unit_impl;
-use crate::seg::core::cseg_unit_view_impl;
-use crate::seg::core::unit_dirty_impl;
-use crate::seg::dict::{cseg_dict_impl, cseg_dict_release_impl};
-use crate::seg::dict_exports::sift_rs_cseg_dict_stream;
-use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit, vers_units_impl};
-use crate::seg::{SiftColSegmentC, seg_corrupt};
-use crate::table::col::dict::SiftCDictC;
-
-pub(super) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-
-pub use crate::seg::vers_live::SiftColVerSumC;
-
 pub(super) use crate::leaf::segment_callbacks::{
     sift_r3_bulkdelete_stats_add, sift_r3_call_dead_cb, sift_r3_call_found_cb,
     sift_r3_call_freeze_cb, sift_r3_cunit_row_keys, sift_r3_mark_dirty_clear,
 };
-
+use crate::seg::core::{
+    cseg_live_impl, cseg_unit_fill_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl,
+};
+use crate::seg::dict::{cseg_dict_impl, cseg_dict_release_impl};
+use crate::seg::dict_exports::sift_rs_cseg_dict_stream;
+pub use crate::seg::vers_live::SiftColVerSumC;
+use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit, vers_units_impl};
+use crate::seg::{SiftColSegmentC, seg_corrupt};
+use crate::table::col::dict::SiftCDictC;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[inline]
 pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {
     (seg.entry.flags & crate::abi::bm::SIFT_SEG_VERS) != 0
 }
-
 #[inline]
 pub(super) unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
-    // SAFETY: `bits.add` is valid and within bounds per caller contract.
     !bits.is_null() && unsafe { (*bits.add((i / 64) as usize) >> (i % 64)) & 1 } != 0
 }
-
 #[inline]
 pub(super) unsafe fn ensure_keyed_body(
     seg: *mut SiftColSegmentC,
@@ -53,13 +39,11 @@ pub(super) unsafe fn ensure_keyed_body(
     v: &mut SiftCUnitViewC,
 ) -> Result<(), SiftError> {
     if v.keyed && v.kbody_at != 0 && !v.kbody_here {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_fill_impl`.
         unsafe { cseg_unit_fill_impl(seg, u, v.kbody_at, v.kbody_end - v.kbody_at)? };
         v.kbody_here = true;
     }
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn decode_unit_impl(
     seg: *mut SiftColSegmentC,
@@ -71,14 +55,12 @@ pub(crate) unsafe fn decode_unit_impl(
     freeze: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let (r, ncols) = (&*s.sbdir.add(u as usize), (*s.schema).ncols as usize);
         let mut v: SiftCUnitViewC = core::mem::zeroed();
         let dirty = unit_dirty_impl(seg, u)?;
         let mut eb = SiftErrBuf::zeroed();
-
         if want.is_null() {
             let mut len = 0u32;
             let rec = cseg_unit_impl(seg, u, &mut len)?;
@@ -94,7 +76,6 @@ pub(crate) unsafe fn decode_unit_impl(
                 r.id
             )));
         }
-
         let mut dicts: Vec<*mut SiftCDictC> = vec![ptr::null_mut(); ncols];
         for (c, slot) in dicts.iter_mut().enumerate() {
             if !want.is_null() {
@@ -113,11 +94,9 @@ pub(crate) unsafe fn decode_unit_impl(
                 *slot = d;
             }
         }
-
         sift_cbatch_reset(dst, r.id);
         (*dst).keyed = v.keyed;
         ensure_keyed_body(seg, u, &mut v)?;
-
         let nw = crate::seg::net::col_nwords(r.nrows).max(8);
         let mut live = vec![0u64; nw];
         if !rows.is_null() {
@@ -179,22 +158,18 @@ pub(crate) unsafe fn decode_unit_impl(
         Ok(())
     }
 }
-
 pub(super) unsafe fn vals_have_ovf(ovf: *const u64, n: u32) -> bool {
     if ovf.is_null() {
         return false;
     }
     for w in 0..(n as usize).div_ceil(64) {
-        // SAFETY: `ovf.add` is valid and within bounds per caller contract.
         if unsafe { *ovf.add(w) } != 0 {
             return true;
         }
     }
     false
 }
-
 pub(super) fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ncols = (*b.schema).ncols as usize;
         for c in 0..ncols {
@@ -218,12 +193,10 @@ pub(super) fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
         false
     }
 }
-
 pub(super) fn keys_from_block(keys: &[u64], blk: u64) -> usize {
     let target = blk << 16;
     keys.partition_point(|&k| k < target)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn unit_live_rows(
     seg: *mut SiftColSegmentC,
@@ -235,7 +208,6 @@ pub(super) unsafe fn unit_live_rows(
     live: *mut u64,
     v: *mut SiftCUnitViewC,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let r = &*s.sbdir.add(u as usize);
@@ -283,23 +255,18 @@ pub(super) unsafe fn unit_live_rows(
             if (*live.add((row / 64) as usize) >> (row % 64)) & 1 != 0 {
                 *rows.add(nl as usize) = row;
                 *at.add(nl as usize) = *at.add(i);
-
                 nl += 1;
             }
         }
         Ok(nl)
     }
 }
-
 pub use super::maint_exports::*;
-
 #[inline]
 fn xid_precedes(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) < 0
 }
-
 pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = &*s.priv_ptr;
@@ -309,9 +276,7 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
         let vu = vers_units_impl(seg)?;
         let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
-        let mut lo = 0u32;
-        let mut hi = 0u32;
-        let mut any = false;
+        let (mut lo, mut hi, mut any) = (0u32, 0u32, false);
         for u in 0..s.nsb {
             let v = &*vu.add(u as usize);
             if (v.flags & VU_VEC) == 0 {
@@ -325,10 +290,7 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
             }
             let n = (*s.sbdir.add(u as usize)).nrows;
             sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr())?;
-            let mut ulo = 0u32;
-            let mut uhi = 0u32;
-            let mut cmax = 0u32;
-            let mut flags = 0u32;
+            let (mut ulo, mut uhi, mut cmax, mut flags) = (0u32, 0u32, 0u32, 0u32);
             let mut first = true;
             for i in 0..(n as usize) {
                 if xm[i] == 0 {

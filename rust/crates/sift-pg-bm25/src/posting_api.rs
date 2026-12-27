@@ -1,23 +1,6 @@
-//! Direct C-ABI entrypoints for `SiftPostingCursor` (replaces `src/bm25/bridge/posting.c`
-//! and `src/bm25/posting/tf.h`).
-
-use crate::query_api::checked_call;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{MaybeUninit, offset_of};
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_bm25::posting::postw_logic::{CGroupScore, CTfCkpt, CWinDirEnt};
-use sift_bm25::posting::tf::CGroupBounds;
-use sift_bm25::posting::tf::CTfPos;
-
 use crate::SiftBmw128;
 use crate::bmw128::sift_post_bmw128_ub_scan;
 use crate::c::sift_host_limit_get;
-use crate::query_api::{check_r3, copy_c_field};
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use crate::host::{
     host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_check_interrupts, rs_register_drop,
     sift_codec_corrupt,
@@ -32,13 +15,22 @@ use crate::post_stream::{
 };
 use crate::posting::{SiftPostSidecar, sift_rs_post_attach_parse, sift_rs_post_fmt11_bytes};
 use crate::posting_tf_api::sift_post_rewind;
+use crate::query_api::checked_call;
+use crate::query_api::{check_r3, copy_c_field};
 use crate::seg_abi::CSiftStreamReader;
 use crate::walk_post::{
     sift_rs_post_blob_len, sift_rs_post_count_blkbound, sift_rs_post_cursor_buf_size,
     sift_rs_post_stream_preferred, sift_rs_post_validate_inline,
 };
 use crate::{SiftCur, SiftTermInfo};
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{MaybeUninit, offset_of};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_bm25::posting::postw_logic::{CGroupScore, CTfCkpt, CWinDirEnt};
+use sift_bm25::posting::tf::{CGroupBounds, CTfPos};
+use sift_pg_core::bm25::simd::SiftGrp;
 const BLOB_KEEP_MIN: i64 = 8192;
 pub(super) const BOUNDS_CACHE_MIN_NG: u32 = 64;
 use crate::consts::{
@@ -48,12 +40,9 @@ use crate::consts::{
 pub(super) use crate::consts::{SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE};
 pub(super) const SIFT_SPAN_MIN_DF: u32 = 1024;
 use crate::posting::{SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW};
-
 pub(super) const SIFT_GS_ALL_TF1: u8 = 0x01;
-
 const SIFT_SEGCACHE_BLOB: c_int = 1;
 pub(super) const SIFT_SEGCACHE_BOUNDS: c_int = 3;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftPostingCursor {
@@ -89,37 +78,26 @@ pub struct CSiftPostingCursor {
     pub nbounds: c_int,
     pub mcxt: *mut HostMemCtx,
 }
-
-pub(super) use crate::dispatch::io::cur_seek_ext_try;
-pub(super) use crate::dispatch::io::pg_post_phase;
-use crate::dispatch::io::pg_segcache_can_keep;
-pub(super) use crate::dispatch::io::pg_segcache_get_sr;
-use crate::dispatch::io::seg_sr_read;
-use crate::dispatch::io::seg_sr_unlock;
-pub(super) use crate::dispatch::io::segcache_ready;
+pub(super) use crate::dispatch::io::{
+    cur_seek_ext_try, pg_post_phase, pg_segcache_get_sr, segcache_ready,
+};
+use crate::dispatch::io::{pg_segcache_can_keep, seg_sr_read, seg_sr_unlock};
 use crate::dispatch::pg_mem_chunk_space;
 pub(super) use crate::dispatch::stats::pg_post_stat;
-
 #[inline]
 fn blob_keep_min() -> usize {
-    // SAFETY: static limit lookup.
     unsafe { sift_host_limit_get(c"blob_keep_min".as_ptr(), BLOB_KEEP_MIN) as usize }
 }
-
 pub(super) unsafe fn raise_corrupt_blob(info: *const SiftTermInfo) -> ! {
     let mut eb = SiftErrBuf::zeroed();
     eb.status = SiftStatus::ErrCorruptIndex as u32;
-    // SAFETY: `info` is valid.
     let off = unsafe { (*info).post_off };
     let msg = format!("sift: term blob at {off} does not match its dictionary entry");
     copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
     drop(msg);
-    // SAFETY: zero live `Drop` locals.
     unsafe { crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
 }
-
 unsafe fn raise_malformed_blob(info: &SiftTermInfo, detail: *const c_char) -> ! {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         eb.status = SiftStatus::ErrCorruptIndex as u32;
@@ -137,10 +115,8 @@ unsafe fn raise_malformed_blob(info: &SiftTermInfo, detail: *const c_char) -> ! 
         crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb)
     }
 }
-
 unsafe fn blob_len_checked(info: *const SiftTermInfo) -> usize {
     let mut len: u64 = 0;
-    // SAFETY: `info` is valid.
     unsafe {
         if !sift_rs_post_blob_len((*info).flags, (*info).post_len, (*info).pos_len, &mut len) {
             raise_corrupt_blob(info);
@@ -148,7 +124,6 @@ unsafe fn blob_len_checked(info: *const SiftTermInfo) -> usize {
     }
     len as usize
 }
-
 fn post_stream_preferred(info: &SiftTermInfo, len: usize) -> bool {
     sift_rs_post_stream_preferred(
         info.flags,
@@ -158,17 +133,11 @@ fn post_stream_preferred(info: &SiftTermInfo, len: usize) -> bool {
         pg_segcache_can_keep(len + SIFT_KERN_PAD),
     )
 }
-
-/// Computes `(off, len)` of a term blob if resident caching is preferred (`sift_post_blob_range`).
-///
-/// # Safety
-/// `info`, `off`, and `len` must be valid.
 pub(crate) unsafe extern "C" fn sift_post_blob_range(
     info: *const SiftTermInfo,
     off: *mut u64,
     len: *mut u64,
 ) -> bool {
-    // SAFETY: `info`, `off`, and `len` are valid.
     unsafe {
         if ((*info).flags & SIFT_TERM_INLINE) != 0 {
             return false;
@@ -179,18 +148,12 @@ pub(crate) unsafe extern "C" fn sift_post_blob_range(
         !post_stream_preferred(&*(info), blen)
     }
 }
-
-/// Returns whether a term blob is already cached in segcache (`sift_post_blob_cached`).
-///
-/// # Safety
-/// `sr` and `info` must be valid.
 pub(crate) unsafe extern "C" fn sift_post_blob_cached(
     sr: *const CSiftStreamReader,
     info: *const SiftTermInfo,
 ) -> bool {
     let mut off: u64 = 0;
     let mut len: u64 = 0;
-    // SAFETY: checks range and probes segcache.
     unsafe {
         sift_post_blob_range(info, &mut off, &mut len)
             && (len as usize) >= blob_keep_min()
@@ -202,9 +165,7 @@ pub(crate) unsafe extern "C" fn sift_post_blob_cached(
             )
     }
 }
-
 unsafe fn cursor_buf_alloc(mcxt: *mut HostMemCtx, info: &SiftTermInfo) -> *mut u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let size = sift_rs_post_cursor_buf_size(info.flags, info.df);
         pg_post_stat(0, 1);
@@ -216,7 +177,6 @@ unsafe fn cursor_buf_alloc(mcxt: *mut HostMemCtx, info: &SiftTermInfo) -> *mut u
         raw.cast::<u8>()
     }
 }
-
 unsafe fn post_read_status(
     sr: *mut CSiftStreamReader,
     off: u64,
@@ -224,7 +184,6 @@ unsafe fn post_read_status(
     out: *mut u8,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `bytes` from `sr` into `out` and unlocks `sr`.
     unsafe {
         let st = seg_sr_read(sr, off, bytes, out.cast(), eb);
         if st == SiftStatus::Ok {
@@ -233,9 +192,7 @@ unsafe fn post_read_status(
         st
     }
 }
-
 /* ---- Callbacks for `sift_bm25::posting::stream_driver` ---- */
-
 unsafe extern "C" fn ps_read_cb(
     ctx: *mut c_void,
     off: u64,
@@ -244,33 +201,25 @@ unsafe extern "C" fn ps_read_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let c = ctx.cast::<CSiftPostingCursor>();
-    // SAFETY: `c` and `(*c).sr` are valid.
     unsafe { post_read_status((*c).sr, off, len, dst, eb) }
 }
-
 unsafe extern "C" fn ps_on_phase_cb(code: c_int) {
     pg_post_phase(code);
 }
-
 unsafe extern "C" fn ps_on_meta_bytes_cb(n: usize) {
     pg_post_stat(5, n as u64);
 }
-
 unsafe extern "C" fn ps_on_meta_decoded_cb(n: u32) {
     pg_post_stat(6, u64::from(n));
 }
-
 unsafe extern "C" fn ps_on_resident_groups_cb(n: u32) {
     pg_post_stat(7, u64::from(n));
 }
-
 unsafe extern "C" fn ps_on_stream_group_cb() {
     pg_post_stat(8, 1);
 }
-
 unsafe extern "C" fn ps_on_stream_bytes_cb(ctx: *mut c_void, rs_bytes: usize) {
     let c = ctx.cast::<CSiftPostingCursor>();
-    // SAFETY: computes total cursor resident bytes for testing stat.
     unsafe {
         let bytes = pg_mem_chunk_space(c.cast())
             + pg_mem_chunk_space((*c).curbuf.cast())
@@ -279,12 +228,10 @@ unsafe extern "C" fn ps_on_stream_bytes_cb(ctx: *mut c_void, rs_bytes: usize) {
         pg_post_stat(9, bytes as u64);
     }
 }
-
 unsafe extern "C" fn ps_on_tf_decode_cb(is_block: bool, cnt: u32) {
     pg_post_stat(if is_block { 10 } else { 11 }, 1);
     pg_post_stat(12, u64::from(cnt));
 }
-
 unsafe extern "C" fn ps_tf_decode_cb(
     tf: *mut u8,
     l1: *const u8,
@@ -293,13 +240,11 @@ unsafe extern "C" fn ps_tf_decode_cb(
     pos: *mut CTfPos,
     n: u32,
 ) {
-    // SAFETY: invokes active SIMD TF decode kernel directly in Rust.
     unsafe {
         let k = &*sift_kern.load(Ordering::Relaxed);
         (k.tf_decode)(tf, l1, nib, esc, pos.cast(), n);
     }
 }
-
 unsafe extern "C" fn ps_bmw128_scan_cb(
     raw: *const u8,
     n: u32,
@@ -307,10 +252,8 @@ unsafe extern "C" fn ps_bmw128_scan_cb(
     k1_b_inv: f32,
     w_scale: f32,
 ) -> f32 {
-    // SAFETY: invokes BMW128 SIMD scanner directly in Rust.
     unsafe { sift_post_bmw128_ub_scan(raw.cast::<SiftBmw128>(), n, k1_1mb, k1_b_inv, w_scale) }
 }
-
 pub(super) static PS_OPS: SiftPostStreamOps = SiftPostStreamOps {
     read_bytes: Some(ps_read_cb),
     check_interrupts: Some(pg_check_interrupts),
@@ -324,14 +267,10 @@ pub(super) static PS_OPS: SiftPostStreamOps = SiftPostStreamOps {
     tf_decode: Some(ps_tf_decode_cb),
     bmw128_ub_scan: Some(ps_bmw128_scan_cb),
 };
-
 unsafe extern "C" fn ps_drop_void(p: *mut c_void) {
-    // SAFETY: `p` was created by `sift_rs_ps_open` or `sift_rs_ps_clone`.
     unsafe { sift_rs_ps_drop(p.cast::<RsPostStream>()) };
 }
-
 /* ---- Resident open / attach ---- */
-
 unsafe fn post_attach(
     info: *const SiftTermInfo,
     mcxt: *mut HostMemCtx,
@@ -340,9 +279,7 @@ unsafe fn post_attach(
     verify: bool,
 ) -> *mut CSiftPostingCursor {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates zeroed `CSiftPostingCursor` in `mcxt`.
     let c = unsafe { host_alloc_zero_checked::<CSiftPostingCursor>(mcxt) };
-    // SAFETY: populates `c` from `info` and `blob`.
     unsafe {
         (*c).info = *info;
         (*c).mcxt = mcxt;
@@ -422,14 +359,12 @@ unsafe fn post_attach(
     }
     c
 }
-
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum PostOpenMode {
     Cached,
     Uncached,
     Verified,
 }
-
 unsafe fn post_open_mode(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
@@ -439,7 +374,6 @@ unsafe fn post_open_mode(
     let mut blob: *mut u8 = ptr::null_mut();
     let mut handle = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads/caches term blob if not inline.
     unsafe {
         if ((*info).flags & SIFT_TERM_INLINE) == 0 {
             let len = blob_len_checked(info);
@@ -490,18 +424,12 @@ unsafe fn post_open_mode(
         c
     }
 }
-
-/// Opens a posting cursor (streaming or resident) (`sift_post_open`).
-///
-/// # Safety
-/// `sr`, `info`, and `mcxt` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_open(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
-    // SAFETY: checks stream preference and opens accordingly.
     unsafe {
         if ((*info).flags & SIFT_TERM_INLINE) == 0
             && post_stream_preferred(&*(info), blob_len_checked(info))
@@ -511,62 +439,35 @@ pub unsafe extern "C" fn sift_post_open(
         post_open_mode(sr, info, mcxt, PostOpenMode::Cached)
     }
 }
-
-/// Opens an uncached resident posting cursor (`sift_post_open_uncached`).
-///
-/// # Safety
-/// `sr`, `info`, and `mcxt` must be valid.
 pub unsafe fn sift_post_open_uncached(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
-    // SAFETY: delegates to `post_open_mode`.
     unsafe { post_open_mode(sr, info, mcxt, PostOpenMode::Uncached) }
 }
-
-/// Opens a posting cursor over an in-memory blob (`sift_post_open_blob`).
-///
-/// # Safety
-/// `info`, `blob`, and `mcxt` must be valid.
 pub unsafe fn sift_post_open_blob(
     info: *const SiftTermInfo,
     blob: *const u8,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
-    // SAFETY: delegates to `post_attach`.
     unsafe { post_attach(info, mcxt, blob, ptr::null_mut(), false) }
 }
-
-/// Opens a verified resident posting cursor (`sift_post_open_verified`).
-///
-/// # Safety
-/// `sr`, `info`, and `mcxt` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_open_verified(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
-    // SAFETY: delegates to `post_open_mode`.
     unsafe { post_open_mode(sr, info, mcxt, PostOpenMode::Verified) }
 }
-
 /* ---- Streaming window & cursor callbacks ---- */
-
 #[inline]
 pub(super) unsafe fn cursor_from_cur(cur: *mut SiftCur) -> *mut CSiftPostingCursor {
-    // SAFETY: `cur` is the `cur` field of `CSiftPostingCursor`.
     unsafe { cur.byte_sub(offset_of!(CSiftPostingCursor, cur)).cast() }
 }
-
-/// Returns bounds for streamed group `i` (`sift_post_window_bound`).
-///
-/// # Safety
-/// `c` must be valid and streaming.
 pub unsafe fn sift_post_window_bound(c: *mut CSiftPostingCursor, i: u32) -> *const CGroupBounds {
     let mut out = ptr::null();
-    // SAFETY: delegates to Rust stream driver.
     unsafe {
         crate::query_api::checked_result(|| {
             sift_rs_ps_window_bound((*c).stream, c.cast(), &PS_OPS, i, &mut out)
@@ -574,13 +475,7 @@ pub unsafe fn sift_post_window_bound(c: *mut CSiftPostingCursor, i: u32) -> *con
     };
     out
 }
-
-/// Returns streaming window count (`sift_post_window_count`).
-///
-/// # Safety
-/// `c` must be valid.
 pub(crate) unsafe fn sift_post_window_count(c: *const CSiftPostingCursor) -> u32 {
-    // SAFETY: `c` is valid.
     unsafe {
         if (*c).stream.is_null() {
             0
@@ -589,13 +484,7 @@ pub(crate) unsafe fn sift_post_window_count(c: *const CSiftPostingCursor) -> u32
         }
     }
 }
-
-/// Returns max bound of window `win`, or -1 (`sift_post_window_max_bound`).
-///
-/// # Safety
-/// `c` must be valid.
 pub(crate) unsafe fn sift_post_window_max_bound(c: *const CSiftPostingCursor, win: u32) -> c_int {
-    // SAFETY: `c` is valid.
     unsafe {
         if (*c).stream.is_null() {
             return -1;
@@ -607,14 +496,8 @@ pub(crate) unsafe fn sift_post_window_max_bound(c: *const CSiftPostingCursor, wi
         out
     }
 }
-
-/// Seeks streamed window directory for `gid` starting at `start` (`sift_post_window_seek`).
-///
-/// # Safety
-/// `c` must be valid and streaming.
 pub unsafe fn sift_post_window_seek(c: *mut CSiftPostingCursor, start: u32, gid: u32) -> u32 {
     let mut out: u32 = 0;
-    // SAFETY: delegates to Rust stream driver.
     unsafe {
         crate::query_api::checked_result(|| {
             sift_rs_ps_window_seek((*c).stream, c.cast(), &PS_OPS, start, gid, &mut out)
@@ -622,23 +505,18 @@ pub unsafe fn sift_post_window_seek(c: *mut CSiftPostingCursor, start: u32, gid:
     };
     out
 }
-
 pub(super) unsafe extern "C" fn post_locate(cur: *mut SiftCur, start: u32, gid: u32) -> u32 {
     let mut out: u32 = 0;
-    // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
     unsafe {
         crate::query_api::checked_result(|| {
             let c = cursor_from_cur(cur);
-
             sift_rs_ps_locate((*c).stream, cur, c.cast(), &PS_OPS, start, gid, &mut out)
         })
     };
     out
 }
-
 pub(super) unsafe extern "C" fn post_group_peek(cur: *const SiftCur, off: u64, out: *mut u8) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
     let st = unsafe {
         let c = cursor_from_cur(cur.cast_mut());
         post_read_status(
@@ -651,34 +529,25 @@ pub(super) unsafe extern "C" fn post_group_peek(cur: *const SiftCur, off: u64, o
     };
     check_r3(st, &eb);
 }
-
 pub(super) unsafe extern "C" fn post_group_read(
     cur: *mut SiftCur,
     off: u64,
     len: u32,
 ) -> *const u8 {
     let mut out = ptr::null();
-    // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
     unsafe {
         crate::query_api::checked_result(|| {
             let c = cursor_from_cur(cur);
-
             sift_rs_ps_group_read((*c).stream, c.cast(), &PS_OPS, off, len, &mut out)
         })
     };
     out
 }
-
-/// Opens a streaming posting cursor (`sift_post_open_stream`).
-///
-/// # Safety
-/// `sr`, `info`, and `mcxt` must be valid.
 pub unsafe fn sift_post_open_stream(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
-    // SAFETY: validates eligibility for streaming and opens `RsPostStream`.
     unsafe {
         if ((*info).flags & SIFT_TERM_INLINE) != 0 {
             return sift_post_open_uncached(sr, info, mcxt);
@@ -737,19 +606,12 @@ pub unsafe fn sift_post_open_stream(
         c
     }
 }
-
-/// Clones `src` into `mcxt` (`sift_post_clone`).
-///
-/// # Safety
-/// `src` and `mcxt` must be valid.
 pub(crate) unsafe extern "C" fn sift_post_clone(
     src: *const CSiftPostingCursor,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut raw = ptr::null_mut();
-
         checked_call(|eb| {
             pg_alloc(
                 mcxt,
@@ -761,7 +623,6 @@ pub(crate) unsafe extern "C" fn sift_post_clone(
             )
         });
         let c = raw.cast::<CSiftPostingCursor>();
-
         ptr::copy_nonoverlapping(src, c, 1);
         (*c).mcxt = mcxt;
         (*c).bounds = ptr::null_mut();
@@ -772,45 +633,20 @@ pub(crate) unsafe extern "C" fn sift_post_clone(
             rs_register_drop(mcxt, (*c).stream.cast(), ps_drop_void);
         }
         sift_post_rewind(c);
-
         c
     }
 }
-
-/// Returns embedded `sift_cur` pointer (`sift_post_cursor`).
-///
-/// # Safety
-/// `c` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_cursor(c: *mut CSiftPostingCursor) -> *mut SiftCur {
-    // SAFETY: `c` is valid.
     unsafe { &raw mut (*c).cur }
 }
-
-/// Returns whether cursor has BMW128 blocks (`sift_post_has_bmw128`).
-///
-/// # Safety
-/// `c` must be valid.
 pub(crate) unsafe fn sift_post_has_bmw128(c: *const CSiftPostingCursor) -> bool {
-    // SAFETY: `c` is valid.
     unsafe { (*c).nbmw > 0 }
 }
-
-/// Returns term's quantized max bound (`sift_post_max_bound`).
-///
-/// # Safety
-/// `c` must be valid.
 pub(crate) unsafe fn sift_post_max_bound(c: *const CSiftPostingCursor) -> u8 {
-    // SAFETY: `c` is valid.
     unsafe { (*c).info.max_bound }
 }
-
-/// Returns `(ng, nrows)` group stats (`sift_post_group_stats`).
-///
-/// # Safety
-/// `c`, `ng`, and `nrows` must be valid.
 pub unsafe fn sift_post_group_stats(c: *const CSiftPostingCursor, ng: &mut u32, nrows: &mut u32) {
-    // SAFETY: `c`, `ng`, and `nrows` are valid.
     unsafe {
         *ng = (*c).ng;
         *nrows = if !(*c).stream.is_null() {
@@ -820,13 +656,7 @@ pub unsafe fn sift_post_group_stats(c: *const CSiftPostingCursor, ng: &mut u32, 
         };
     }
 }
-
-/// Returns Format 11 sidecar byte count (`sift_post_fmt11_bytes`).
-///
-/// # Safety
-/// `c` must be valid.
 pub(crate) unsafe extern "C" fn sift_post_fmt11_bytes(c: *const CSiftPostingCursor) -> u64 {
-    // SAFETY: `c` is valid.
     unsafe {
         if !(*c).stream.is_null() {
             sift_rs_ps_fmt11_bytes((*c).stream)

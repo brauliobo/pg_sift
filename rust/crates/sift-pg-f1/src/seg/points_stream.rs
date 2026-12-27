@@ -1,14 +1,3 @@
-//! Format 1 segment point directory streaming TID merge (`src/col/f1/seg/points.c` part 2:
-//! `sift_cseg_point_stream_open`, `sift_cseg_point_stream_open_places`, `sift_cseg_point_stream_next`,
-//! `sift_cseg_dict_codes`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::{SIFT_CPOINT_TID_LIST, sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::seg::TidAccC;
 use crate::seg::core::seg_read_impl;
@@ -21,10 +10,13 @@ use crate::seg::points::{
 use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::host_helpers::{host_alloc, host_free};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const TCUR_BUF: usize = 2048;
 const TCUR_MAX: usize = 8;
-
 #[repr(C)]
 struct TidCur {
     at: u64,
@@ -40,7 +32,6 @@ struct TidCur {
     chunk: u32,
     buf: [u8; TCUR_BUF + 16],
 }
-
 #[repr(C)]
 struct SiftPointStreamC {
     mcxt: *mut HostMemCtx,
@@ -63,7 +54,6 @@ struct SiftPointStreamC {
     pbuf: u32,
     seen: *mut u64,
 }
-
 fn tcur_advance(s: &SiftPointStreamC, t: &mut TidCur) -> Result<(), SiftError> {
     if t.remaining == 0 {
         if t.bpos != t.blen || t.unread != 0 {
@@ -79,7 +69,6 @@ fn tcur_advance(s: &SiftPointStreamC, t: &mut TidCur) -> Result<(), SiftError> {
         let rem = (t.blen - t.bpos) as usize;
         let take = (t.unread as usize).min((t.chunk as usize).min(TCUR_BUF - rem));
         t.buf.copy_within((t.bpos as usize)..(t.blen as usize), 0);
-        // SAFETY: reads next chunk of varint list into `t.buf[rem..]`.
         unsafe { seg_read_impl(s.seg, t.at, take, t.buf.as_mut_ptr().add(rem))? };
         t.at += take as u64;
         t.unread -= take as u32;
@@ -87,8 +76,7 @@ fn tcur_advance(s: &SiftPointStreamC, t: &mut TidCur) -> Result<(), SiftError> {
         t.blen = (rem + take) as u32;
         t.chunk = (t.chunk * 2).min(TCUR_BUF as u32);
     }
-    let mut d = 0u64;
-    let mut shift = 0u32;
+    let (mut d, mut shift) = (0u64, 0u32);
     loop {
         if t.bpos >= t.blen || shift > 63 {
             return Err(seg_corrupt(format!(
@@ -117,9 +105,7 @@ fn tcur_advance(s: &SiftPointStreamC, t: &mut TidCur) -> Result<(), SiftError> {
     t.remaining -= 1;
     Ok(())
 }
-
 fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_r3_mcxt_switch(s.mcxt);
         let res = (|| -> Result<bool, SiftError> {
@@ -129,7 +115,6 @@ fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
                 let kk = if s.keys.is_null() {
                     let l = seg_dict_look_impl(s.seg, s.col)?;
                     let mut codes = vec![0u32; k as usize];
-
                     cseg_dict_perm_read_impl(
                         l,
                         s.pfrom + (s.kpos as u32),
@@ -142,8 +127,7 @@ fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
                 } else {
                     s.keys.add(s.kpos as usize)
                 };
-                let mut tids = ptr::null_mut();
-                let mut n = 0u32;
+                let (mut tids, mut n) = (ptr::null_mut(), 0u32);
                 let found = point_tids_impl(
                     s.seg,
                     s.col,
@@ -179,11 +163,6 @@ fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
         res
     }
 }
-
-/// FFI entrypoint for `sift_cseg_point_stream_open`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -191,7 +170,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
     nkeys: c_int,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;
         if pl_arr.is_null() {
@@ -221,7 +199,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
             sr.seen =
                 host_alloc(mcxt, (pl.nslots as usize).div_ceil(64).max(1) * 8, 8, true).cast();
             *out = s.cast();
-
             return Ok(());
         }
         let mut slots: Vec<u64> = Vec::new();
@@ -231,7 +208,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
                 break;
             }
             let key = *keys.add(k);
-
             point_probe(seg, col, pl, key, |slot, _pos| {
                 if (tid_payload(slot) & 0xFFFF) == SIFT_CPOINT_TID_LIST {
                     if nlists == TCUR_MAX {
@@ -280,7 +256,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
                 )));
             }
             let t: *mut TidCur = host_alloc(mcxt, size_of::<TidCur>(), 8, false).cast();
-
             let tr = &mut *t;
             tr.at = base + 8;
             tr.unread = hdr[1];
@@ -292,7 +267,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
             tr.bpos = 0;
             tr.blen = 0;
             tr.chunk = 256;
-
             sr.cur[sr.n] = t;
             sr.n += 1;
             rows += u64::from(hdr[0]);
@@ -319,11 +293,6 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_point_stream_open_places`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_point_stream_open_places(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -331,7 +300,6 @@ pub unsafe fn sift_rs_cseg_point_stream_open_places(
     to: u32,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;
         if pl_arr.is_null() {
@@ -350,7 +318,6 @@ pub unsafe fn sift_rs_cseg_point_stream_open_places(
         let mcxt = sift_r3_mcxt_current();
         let s: *mut SiftPointStreamC =
             host_alloc(mcxt, size_of::<SiftPointStreamC>(), 8, true).cast();
-
         let sr = &mut *s;
         sr.mcxt = mcxt;
         sr.seg = seg;
@@ -360,15 +327,9 @@ pub unsafe fn sift_rs_cseg_point_stream_open_places(
         sr.kchunk = SIFT_CPOINT_CHUNK_FIRST;
         sr.seen = host_alloc(mcxt, (pl.nslots as usize).div_ceil(64).max(1) * 8, 8, true).cast();
         *out = s.cast();
-
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_dict_codes`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_dict_codes(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -376,7 +337,6 @@ pub unsafe fn sift_rs_cseg_dict_codes(
     to: u32,
     keys: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = seg_dict_look_impl(seg, col)?;
         let k = to - from;
@@ -388,31 +348,23 @@ pub unsafe fn sift_rs_cseg_dict_codes(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_point_stream_next`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_point_stream_next(
     stream: *mut c_void,
     out_buf: *mut u64,
     max: u32,
     out_n: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *stream.cast::<SiftPointStreamC>();
         let mut n = 0u32;
         if s.nkeys > 0 {
             while n < max && (s.pbuf < s.nbuf || stream_chunk(s)?) {
                 let take = (max - n).min(s.nbuf - s.pbuf);
-
                 ptr::copy_nonoverlapping(
                     s.buf.add(s.pbuf as usize),
                     out_buf.add(n as usize),
                     take as usize,
                 );
-
                 s.pbuf += take;
                 n += take;
             }
@@ -453,9 +405,6 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
         Ok(())
     }
 }
-
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_point_check_tids(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -466,7 +415,6 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
     listed: *mut u64,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;
         let pl = &*pl_arr.add(col as usize);
@@ -478,8 +426,7 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
             }
         }
         e.sort_unstable();
-        let mut ok = true;
-        let mut i = 0usize;
+        let (mut ok, mut i) = (true, 0usize);
         while i < e.len() && ok {
             let k0 = e[i].0;
             let mut j = i;
@@ -509,7 +456,6 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
                 _pad3: 0,
                 slot_seen: ptr::null_mut(),
             };
-
             point_probe(seg, col, pl, k0, |slot, _pos| {
                 if !a.over {
                     seg_tid_slot_read_impl(&mut a, slot)?;
@@ -537,38 +483,24 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
             }
             i = j;
         }
-
         *listed += e.len() as u64;
         *out = ok;
-
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_point_count`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_cseg_point_count(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `count` from point leaf `col`.
     unsafe { super::points::point_leaf_field(seg, col, out, err, |pl| pl.count) }
 }
-
-/// FFI entrypoint for `sift_cseg_point_nkeys`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_point_nkeys(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `nkeys` from point leaf `col`.
     unsafe { super::points::point_leaf_field(seg, col, out, err, |pl| pl.nkeys) }
 }

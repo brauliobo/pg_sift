@@ -1,15 +1,5 @@
-//! Scope declaration and relation validation.
 use super::ffi;
-
 use crate::am::relation_access::attribute_info;
-use crate::leaves::access;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use std::ffi::CString;
-use std::format;
-
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree,
     sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_open, sift_r3_proj_quote_ident,
@@ -18,11 +8,15 @@ use crate::am::relation_access::{
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
 use crate::host::f1::sift_conn_integer_type;
+use crate::leaves::access;
 use crate::pg_prim::{sift_cpg_ereport_msg, sift_cpg_get_attname};
 use crate::pg_rs_call;
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use std::ffi::CString;
+use std::format;
 pub const NOTICE_ELEVEL: c_int = 18;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(super) struct PairBtreeCand {
@@ -32,12 +26,9 @@ pub(super) struct PairBtreeCand {
     pub(super) has_pred: bool,
     pub(super) is_unique: bool,
 }
-
 unsafe extern "C" {
-
     pub(super) static sift_scope_max_multiplicity: f64;
 }
-
 pub(super) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
     if p.is_null() {
         std::borrow::Cow::Borrowed("")
@@ -45,7 +36,6 @@ pub(super) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, s
         unsafe { CStr::from_ptr(p) }.to_string_lossy()
     }
 }
-
 pub(super) unsafe fn raise(
     tag: c_int,
     msg: &str,
@@ -66,7 +56,6 @@ pub(super) unsafe fn raise(
         )
     }
 }
-
 pub(super) unsafe fn notice(
     msg: &str,
     detail: Option<&str>,
@@ -86,7 +75,6 @@ pub(super) unsafe fn notice(
         )
     }
 }
-
 #[repr(C)]
 #[derive(Debug, Default)]
 pub struct SpecView {
@@ -103,7 +91,6 @@ pub struct SpecView {
     pub has_joined: bool,
     pub has_cols: bool,
 }
-
 pub(super) unsafe fn read_spec(spec: *const c_void, hop: i64) -> SpecView {
     let mut view = SpecView::default();
     unsafe { ffi::sift_sc_spec_view(spec, hop as i32, &mut view) };
@@ -117,7 +104,6 @@ pub(super) unsafe fn relation_column(
     key: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<i16, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rid = sift_cpg_rel_oid(rel);
         let att = sift_cpg_get_attnum(rid, col_name);
@@ -199,14 +185,12 @@ pub(super) unsafe fn relation_column(
         Ok(att)
     }
 }
-
 pub(super) unsafe fn open_table_and_cols(
     heap: *mut HostRel,
     spec: *const c_void,
     hop: i64,
     eb: *mut SiftErrBuf,
 ) -> Result<(*mut HostRel, i16, i16), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sv = read_spec(spec, hop);
         let hoid = sift_cpg_rel_oid(heap);
@@ -279,7 +263,6 @@ pub(super) unsafe fn open_table_and_cols(
         Ok((rel, a, b))
     }
 }
-
 pub(super) unsafe fn check_select(
     spec: *const c_void,
     rel: *mut HostRel,
@@ -329,7 +312,6 @@ pub(super) unsafe fn check_select(
         )
     }
 }
-
 pub(super) unsafe fn check_same_type(
     spec: *const c_void,
     role: &str,
@@ -381,7 +363,6 @@ pub(super) unsafe fn check_same_type(
         )
     }
 }
-
 pub unsafe fn scope_relation_rs(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -391,7 +372,6 @@ pub unsafe fn scope_relation_rs(
     key_out: *mut i16,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sv = read_spec(spec, 0);
         let hoid = sift_cpg_rel_oid(heap);
@@ -446,11 +426,9 @@ pub unsafe fn scope_relation_rs(
             Ok(v) => v,
             Err(s) => return s,
         };
-
         *rel_out = rel;
         *member_out = member;
         *key_out = scope_key;
-
         if sv.has_cols {
             let mut names = ptr::null_mut();
             let mut count = 0;
@@ -543,7 +521,6 @@ pub unsafe fn scope_relation_rs(
         SiftStatus::Ok
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_relation(
     heap: *mut HostRel,
@@ -559,7 +536,6 @@ pub unsafe extern "C" fn sift_scope_relation(
         })
     };
 }
-
 pub(super) unsafe fn col_is_text(
     index: *mut HostRel,
     spec: *const c_void,

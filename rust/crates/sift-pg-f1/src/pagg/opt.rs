@@ -1,13 +1,3 @@
-//! C-ABI FFI exports for Format 1 pre-aggregate options (`src/col/f1/portable.h`),
-//! replacing `src/col/f1/preagg/opt.c`.
-
-use core::ffi::{CStr, c_char, c_int};
-use core::{ptr, slice};
-use sift_abi::col::{
-    SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
-};
-
 use crate::core::f1_limit;
 use crate::pagg::types::{
     SIFT_PAGG_DEF_GROUPS, SIFT_PAGG_DEF_MEAS, SIFT_PAGG_DEF_PERMILLE, SIFT_PAGG_MAX_DIMS,
@@ -17,7 +7,12 @@ use crate::pagg::types::{
 use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
 use crate::table::col::runs::resolve_leaf_list_c;
 use crate::table::host_helpers::cstr_bytes;
-
+use core::ffi::{CStr, c_char, c_int};
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
+};
 pub(crate) fn depth1(s: &SiftColSchema, d: &SiftColDef) -> bool {
     if d.kind != SIFT_COLK_SCALAR {
         return false;
@@ -27,26 +22,21 @@ pub(crate) fn depth1(s: &SiftColSchema, d: &SiftColDef) -> bool {
     }
     let p = d.parent as usize;
     if p < (s.ncols.max(0) as usize) && !s.cols.is_null() {
-        // SAFETY: `p < s.ncols`.
         unsafe { (*s.cols.add(p)).parent < 0 }
     } else {
         false
     }
 }
-
 fn is_present_def(d: &SiftColDef) -> bool {
-    // SAFETY: `d.path` is NUL-terminated.
     let path = unsafe { cstr_bytes(d.path) };
     path.len() > 8 && &path[path.len() - 8..] == b"#present"
 }
-
 pub(crate) fn dim_ok_inner(s: &SiftColSchema, d: &SiftColDef) -> bool {
     depth1(s, d)
         && !def_needs_wide(d)
         && !is_present_def(d)
         && (d.store == SIFT_COLS_INT || d.store == SIFT_COLS_STR)
 }
-
 pub(crate) fn meas_in_inner(s: &SiftColSchema, m: &SiftColDef, parent: i16) -> bool {
     if m.parent != parent || !depth1(s, m) || def_needs_wide(m) {
         return false;
@@ -60,33 +50,22 @@ pub(crate) fn meas_in_inner(s: &SiftColSchema, m: &SiftColDef, parent: i16) -> b
             SIFT_COLT_INT2 | SIFT_COLT_INT4 | SIFT_COLT_INT8 | SIFT_COLT_NUMERIC
         )
 }
-
 pub(crate) fn rows_meas_ok(s: &SiftColSchema, m: &SiftColDef) -> bool {
     meas_in_inner(s, m, -1) && m.store == SIFT_COLS_INT
 }
-
-/// Checks whether `d` can be a preagg dimension (`sift_cpagg_dim_ok`).
-///
-/// # Safety
-/// `s` and `d` must be valid.
 pub unsafe fn sift_cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
-    if s.is_null() || d.is_null() {
-        return false;
+    unsafe {
+        if s.is_null() || d.is_null() {
+            return false;
+        }
+        dim_ok_inner(&*s, &*d)
     }
-    // SAFETY: caller guarantees valid `s` and `d`.
-    dim_ok_inner(unsafe { &*s }, unsafe { &*d })
 }
-
-/// Strips optional leading `"auto"` / `"auto:"` prefix (`sift_cpagg_auto_list`).
-///
-/// # Safety
-/// `opt` may be null or a valid NUL-terminated C string; `autolist` must be writable.
 pub unsafe extern "C" fn sift_cpagg_auto_list(
     opt: *const c_char,
     autolist: *mut bool,
 ) -> *const c_char {
     let mut p = if opt.is_null() { c"".as_ptr() } else { opt };
-    // SAFETY: `p` points into a NUL-terminated C string.
     unsafe {
         while *p == (b' ' as c_char) {
             p = p.add(1);
@@ -106,11 +85,6 @@ pub unsafe extern "C" fn sift_cpagg_auto_list(
     }
     p
 }
-
-/// Parses a comma-separated column list option (`sift_cpagg_leaf_list`).
-///
-/// # Safety
-/// `opt`, `s`, `names`, `leaf`, `ok`, and `bad` follow the C contract in `col/api/ident.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cpagg_leaf_list(
     opt: *const c_char,
@@ -120,7 +94,6 @@ pub unsafe extern "C" fn sift_cpagg_leaf_list(
     ok: Option<unsafe extern "C" fn(*const SiftColSchema, *const SiftColDef) -> bool>,
     bad: *const c_char,
 ) -> *const c_char {
-    // SAFETY: delegates to shared `am_table_ffi::f1_runs::resolve_leaf_list_c`.
     unsafe {
         resolve_leaf_list_c(
             opt,
@@ -135,26 +108,20 @@ pub unsafe extern "C" fn sift_cpagg_leaf_list(
         )
     }
 }
-
-/// Checks whether `m` can be a measure of dimension `dim` (`sift_cpagg_meas_ok`).
-///
-/// # Safety
-/// `s`, `m`, and `dim` must be valid.
 pub unsafe extern "C" fn sift_cpagg_meas_ok(
     s: *const SiftColSchema,
     m: *const SiftColDef,
     dim: *const SiftColDef,
 ) -> bool {
-    if s.is_null() || m.is_null() || dim.is_null() {
-        return false;
+    unsafe {
+        if s.is_null() || m.is_null() || dim.is_null() {
+            return false;
+        }
+        meas_in_inner(&*s, &*m, (*dim).parent)
     }
-    // SAFETY: caller guarantees valid `s`, `m`, `dim`.
-    meas_in_inner(unsafe { &*s }, unsafe { &*m }, unsafe { (*dim).parent })
 }
-
 fn default_meas(s: &SiftColSchema, dim: usize, meas: &mut [i16; SIFT_PAGG_MAX_MEAS]) -> u8 {
     let ncols = s.ncols.max(0) as usize;
-    // SAFETY: `s.cols` holds `ncols` entries.
     let cols = unsafe { slice::from_raw_parts(s.cols, ncols) };
     let parent = cols[dim].parent;
     let mut nm = 0usize;
@@ -174,12 +141,10 @@ fn default_meas(s: &SiftColSchema, dim: usize, meas: &mut [i16; SIFT_PAGG_MAX_ME
     }
     nm as u8
 }
-
 pub(crate) fn rollup_measures(s: &SiftColSchema, list: i16, ru: &mut SiftCPaggRollupC) {
     let max_meas = f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64)
         .clamp(0, SIFT_PAGG_MAX_MEAS as i64) as usize;
     let ncols = s.ncols.max(0) as usize;
-    // SAFETY: `s.cols` holds `ncols` entries.
     let cols = unsafe { slice::from_raw_parts(s.cols, ncols) };
     for pass in 0..2 {
         for (c, d) in cols.iter().enumerate() {
@@ -196,7 +161,6 @@ pub(crate) fn rollup_measures(s: &SiftColSchema, list: i16, ru: &mut SiftCPaggRo
         }
     }
 }
-
 pub(crate) fn add_dim(s: &SiftColSchema, spec: &mut SiftCPaggSpecC, c: usize, cal: bool) {
     let idx = spec.ndims as usize;
     spec.ndims += 1;
@@ -208,32 +172,22 @@ pub(crate) fn add_dim(s: &SiftColSchema, spec: &mut SiftCPaggSpecC, c: usize, ca
     };
     sd.nmeas = default_meas(s, c, &mut sd.meas);
 }
-
 pub(crate) fn max_dims_limit() -> usize {
     f1_limit(c"cube_dims", SIFT_PAGG_MAX_DIMS as i64).clamp(0, SIFT_PAGG_MAX_DIMS as i64) as usize
 }
-
 pub(crate) fn max_rollups_limit() -> usize {
     f1_limit(c"rollups", SIFT_PAGG_MAX_ROLLUPS as i64).clamp(0, SIFT_PAGG_MAX_ROLLUPS as i64)
         as usize
 }
-
 pub(crate) fn max_rdims_limit() -> usize {
     f1_limit(c"rollup_dims", SIFT_PAGG_MAX_RDIMS as i64).clamp(0, SIFT_PAGG_MAX_RDIMS as i64)
         as usize
 }
-
 pub(crate) fn max_meas_limit() -> usize {
     f1_limit(c"cube_measures", SIFT_PAGG_MAX_MEAS as i64).clamp(0, SIFT_PAGG_MAX_MEAS as i64)
         as usize
 }
-
-/// Initializes `spec` to the default Format 1 preagg spec (`sift_cpagg_spec_default`).
-///
-/// # Safety
-/// `s` and `spec` must be valid.
 pub unsafe fn sift_cpagg_spec_default(s: *const SiftColSchema, spec: *mut SiftCPaggSpecC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || spec.is_null() {
             return;
@@ -278,7 +232,6 @@ pub unsafe fn sift_cpagg_spec_default(s: *const SiftColSchema, spec: *mut SiftCP
         }
     }
 }
-
 pub(crate) fn make_room(s: &SiftColSchema, spec: &mut SiftCPaggSpecC, n: usize) {
     let max_dims = max_dims_limit();
     for pass in 0..2 {
@@ -298,35 +251,24 @@ pub(crate) fn make_room(s: &SiftColSchema, spec: &mut SiftCPaggSpecC, n: usize) 
         }
     }
 }
-
-/// Counts top-level calendar-eligible columns in `s` (`sift_cpagg_cal_count`).
-///
-/// # Safety
-/// `s` must be valid.
 pub unsafe extern "C" fn sift_cpagg_cal_count(s: *const SiftColSchema) -> c_int {
-    if s.is_null() {
-        return 0;
-    }
-    // SAFETY: caller guarantees valid `s`.
-    let sr = unsafe { &*s };
-    let ncols = sr.ncols.max(0) as usize;
-    // SAFETY: `sr.cols` holds `ncols` entries.
-    let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
-    let mut n = 0;
-    for (c, d) in cols.iter().enumerate() {
-        if cal_type_inner(sr, c) && depth1(sr, d) && !def_needs_wide(d) {
-            n += 1;
+    unsafe {
+        if s.is_null() {
+            return 0;
         }
+        let sr = &*s;
+        let ncols = sr.ncols.max(0) as usize;
+        let cols = slice::from_raw_parts(sr.cols, ncols);
+        let mut n = 0;
+        for (c, d) in cols.iter().enumerate() {
+            if cal_type_inner(sr, c) && depth1(sr, d) && !def_needs_wide(d) {
+                n += 1;
+            }
+        }
+        n
     }
-    n
 }
-
-/// Adds calendar dims for all eligible date/timestamp columns (`sift_cpagg_spec_calendar`).
-///
-/// # Safety
-/// `s` and `spec` must be valid.
 pub unsafe fn sift_cpagg_spec_calendar(s: *const SiftColSchema, spec: *mut SiftCPaggSpecC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || spec.is_null() {
             return;
@@ -348,18 +290,12 @@ pub unsafe fn sift_cpagg_spec_calendar(s: *const SiftColSchema, spec: *mut SiftC
         }
     }
 }
-
-/// Lists calendar-eligible leaves missing from `spec` (`sift_cpagg_cal_missing`).
-///
-/// # Safety
-/// `s` and `spec` must be valid; `out` must hold `max` writable `c_int`s when `max > 0`.
 pub unsafe fn sift_cpagg_cal_missing(
     s: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
     out: *mut c_int,
     max: c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || spec.is_null() {
             return 0;

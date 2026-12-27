@@ -1,16 +1,8 @@
-//! Direct C-ABI entrypoints for BM25 live bounds and per-field document lengths
-//! (replaces `src/bm25/bridge/livebounds_fielddl.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::posting::tf::CGroupBounds;
-
 use crate::bitmap_api::{cur_seek as sift_seek, sift_cur_peek_gid};
 use crate::bmw128::{SiftLive2BoundEntryC, sift_rs_live2_apply_bounds};
+use crate::consts::{
+    SIFT_BLKS_PER_SB, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE,
+};
 use crate::deadkeys::sift_bm25_row_max_bound;
 use crate::dict_api::CSiftDict;
 use crate::dict_read_api::sift_dict_scan;
@@ -42,12 +34,13 @@ use crate::walk_driver::{
     sift_rs_lb_len, sift_rs_lb_term,
 };
 use crate::{SiftBm25, SiftCur, SiftTermInfo};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::posting::tf::CGroupBounds;
 use sift_pg_core::bm25::simd::SiftGrp;
-
-use crate::consts::{
-    SIFT_BLKS_PER_SB, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE,
-};
-
 /// C-ABI mirror of `SiftLive2BoundsHdr` in `src/core/f1/page.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -59,25 +52,16 @@ pub struct CSiftLive2BoundsHdr {
     pub checksum: u32,
     pub pad: u32,
 }
-
-pub(super) use crate::dispatch::io::pg_budget_check_label;
-use crate::dispatch::io::pg_live2_bounds_header;
-use crate::dispatch::io::pg_live2_bounds_read;
-pub(super) use crate::dispatch::io::pg_live2_dead_fields;
 #[cfg(not(feature = "host-embed"))]
 pub(super) use crate::dispatch::io::pg_seg_index_nfields_pg;
-pub(super) use crate::dispatch::io::seg_corrupt_msg;
-use crate::dispatch::io::seg_live_copy;
-use crate::dispatch::io::seg_live2_header;
-pub(super) use crate::dispatch::io::seg_maint_budget;
-use crate::dispatch::io::seg_sr_release;
-use crate::dispatch::io::seg_sr_unlock;
-pub(super) use crate::dispatch::io::segcache_get;
-pub(super) use crate::dispatch::io::segcache_ready;
-
+pub(super) use crate::dispatch::io::{pg_budget_check_label, pg_live2_dead_fields};
+use crate::dispatch::io::{pg_live2_bounds_header, pg_live2_bounds_read};
+pub(super) use crate::dispatch::io::{
+    seg_corrupt_msg, seg_maint_budget, segcache_get, segcache_ready,
+};
+use crate::dispatch::io::{seg_live_copy, seg_live2_header, seg_sr_release, seg_sr_unlock};
 #[inline]
 pub(crate) unsafe fn seg_live_of(seg: *const CSiftSegment) -> CSiftLive {
-    // SAFETY: `seg` and `(*seg).hdr` are valid.
     unsafe {
         let h = &*(*seg).hdr;
         CSiftLive {
@@ -90,29 +74,24 @@ pub(crate) unsafe fn seg_live_of(seg: *const CSiftSegment) -> CSiftLive {
         }
     }
 }
-
 #[inline]
 const fn typealign8(v: u64) -> u64 {
     (v + 7) & !7
 }
-
 #[inline]
 fn live2_dirty_start(h: &CSiftLive2HeaderData) -> u64 {
     h.reg_off - typealign8(u64::from(h.nsb).div_ceil(8))
 }
-
 #[inline]
 fn is_field_term(first: u8, nfields: c_int) -> bool {
     nfields > 0 && first >= SIFT_FIELD_BASE && first < SIFT_FIELD_BASE + (nfields as u8)
 }
-
 #[inline]
 pub(crate) unsafe fn seg_post_open_local(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftPostingCursor {
-    // SAFETY: `seg`, `info`, and `mcxt` are valid.
     unsafe {
         if (*seg).uncached {
             sift_post_open_uncached(&raw mut (*seg).sr, info, mcxt)
@@ -121,15 +100,8 @@ pub(crate) unsafe fn seg_post_open_local(
         }
     }
 }
-
 /* ---- 1. bm25/livebounds.c ---- */
-
-/// Returns whether `seg` has persisted live bound overrides (`sift_seg_has_live_bounds`).
-///
-/// # Safety
-/// `seg` must be valid.
 pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
-    // SAFETY: `seg` is valid.
     unsafe {
         if (*seg).fmt < SIFT_SEGFMT_LIVEROWS || ((*seg).entry.flags & SIFT_SEG_DIRTY) == 0 {
             return false;
@@ -140,7 +112,7 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
         check_r3(st, &eb);
         if !(*l2).bounds_loaded {
             let l = seg_live_of(seg);
-            let mut n: u32 = 0;
+            let mut n = 0u32;
             let st2 = pg_live2_bounds_read(
                 &l,
                 &raw const (*l2).h,
@@ -156,11 +128,6 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
         (*l2).nbounds > 0
     }
 }
-
-/// Applies persisted live bound overrides (`sift_seg_apply_live_bounds`).
-///
-/// # Safety
-/// `seg`, `disk`, and `out` must be valid.
 pub(crate) unsafe fn sift_seg_apply_live_bounds(
     seg: *mut CSiftSegment,
     post_off: u64,
@@ -168,7 +135,6 @@ pub(crate) unsafe fn sift_seg_apply_live_bounds(
     disk: *const u8,
     out: *mut u8,
 ) -> bool {
-    // SAFETY: checks `sift_seg_has_live_bounds` and delegates to Rust binary-search applier.
     unsafe {
         if !sift_seg_has_live_bounds(seg) {
             return false;
@@ -187,7 +153,6 @@ pub(crate) unsafe fn sift_seg_apply_live_bounds(
         )
     }
 }
-
 struct BoundScan {
     seg: *mut CSiftSegment,
     live: CSiftLive,
@@ -209,12 +174,9 @@ struct BoundScan {
     dl: [*const u16; SIFT_BLK_PAGES],
     zero: [u16; SIFT_OFFMASK_WORDS * 64],
 }
-
 unsafe extern "C" fn lb_drop_void(p: *mut c_void) {
-    // SAFETY: `p` was allocated by `sift_rs_lb_collect`.
     unsafe { sift_rs_lb_drop(p.cast::<RsBoundSession>()) };
 }
-
 unsafe fn sb_dirty_blocks_status(
     seg: *mut CSiftSegment,
     dm: *mut CDocMap,
@@ -222,7 +184,6 @@ unsafe fn sb_dirty_blocks_status(
     out: &mut u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: loads SB `i`, compares live2 rows with docmap pagemask, counts dirty blocks.
     unsafe {
         let mut r = CSiftDocSBRef::default();
         crate::try_status!(sift_rs_r3_docref(seg, dm, i as u32, &mut r, eb));
@@ -234,8 +195,7 @@ unsafe fn sb_dirty_blocks_status(
         let pages_match = if rows.is_null() {
             false
         } else {
-            let rp = (*rows).pages;
-            let dp = (*dm).pagemask;
+            let (rp, dp) = ((*rows).pages, (*dm).pagemask);
             rp[..dp.len()] == dp[..] && rp[dp.len()..].iter().all(|&w| w == 0)
         };
         if !pages_match {
@@ -258,7 +218,6 @@ unsafe fn sb_dirty_blocks_status(
         SiftStatus::Ok
     }
 }
-
 unsafe extern "C" fn lb_docref_sb(
     c: *mut c_void,
     i: i64,
@@ -267,7 +226,6 @@ unsafe extern "C" fn lb_docref_sb(
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     let mut r = CSiftDocSBRef::default();
-    // SAFETY: reads SB id at index `i`.
     unsafe {
         let st = sift_rs_r3_docref((*b).seg, (*b).dm, i as u32, &mut r, eb);
         if st == SiftStatus::Ok {
@@ -276,7 +234,6 @@ unsafe extern "C" fn lb_docref_sb(
         st
     }
 }
-
 unsafe extern "C" fn lb_read_dirty(
     c: *mut c_void,
     base: u64,
@@ -285,7 +242,6 @@ unsafe extern "C" fn lb_read_dirty(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
-    // SAFETY: reads dirty bitmap slice from live2 run.
     unsafe {
         seg_live_copy(
             &raw const (*b).live,
@@ -296,7 +252,6 @@ unsafe extern "C" fn lb_read_dirty(
         )
     }
 }
-
 unsafe extern "C" fn lb_sb_dirty(
     c: *mut c_void,
     i: i64,
@@ -304,16 +259,12 @@ unsafe extern "C" fn lb_sb_dirty(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
-    // SAFETY: delegates to status helper.
     unsafe { sb_dirty_blocks_status((*b).seg, (*b).dm, i, &mut *(out), eb) }
 }
-
 unsafe extern "C" fn lb_release_sr(c: *mut c_void) {
     let b = c.cast::<BoundScan>();
-    // SAFETY: releases stream reader pins.
     unsafe { seg_sr_release(&raw mut (*(*b).seg).sr) };
 }
-
 unsafe extern "C" fn lb_peek_gid(
     c: *mut c_void,
     sb: u32,
@@ -321,11 +272,9 @@ unsafe extern "C" fn lb_peek_gid(
     _eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
-    // SAFETY: direct Rust call to `sift_cur_peek_gid`.
     unsafe { *out = sift_cur_peek_gid((*b).cur, sb) };
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn lb_lookup_disk(
     c: *mut c_void,
     gid: u32,
@@ -335,7 +284,6 @@ unsafe extern "C" fn lb_lookup_disk(
     _eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
-    // SAFETY: bisects resident `gb` or seeks streamed window bounds.
     unsafe {
         if !(*b).gb.is_null() {
             let mut lo: c_int = 0;
@@ -370,7 +318,6 @@ unsafe extern "C" fn lb_lookup_disk(
     }
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn lb_seek_docs(
     c: *mut c_void,
     gid: u32,
@@ -379,7 +326,6 @@ unsafe extern "C" fn lb_seek_docs(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
-    // SAFETY: seeks posting cursor and opens doc chunk for `gid`.
     unsafe {
         *g_out = sift_seek((*b).cur, gid);
         seg_sr_unlock(&raw mut (*(*b).seg).sr);
@@ -399,7 +345,6 @@ unsafe extern "C" fn lb_seek_docs(
     }
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn lb_page_mask_live(
     c: *mut c_void,
     page: c_int,
@@ -409,7 +354,6 @@ unsafe extern "C" fn lb_page_mask_live(
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
     let mut cnt: c_int = 0;
-    // SAFETY: intersects `m` with live rows.
     unsafe {
         let st = sift_rs_r3_seg_page_mask_live((*b).seg, &raw const (*b).dc, page, m, &mut cnt, eb);
         if st == SiftStatus::Ok {
@@ -418,18 +362,15 @@ unsafe extern "C" fn lb_page_mask_live(
         st
     }
 }
-
 unsafe extern "C" fn lb_all_tf1(
     c: *mut c_void,
     out: *mut bool,
     _eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
-    // SAFETY: direct Rust call.
     unsafe { *out = sift_post_group_all_tf1((*b).pc) };
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn lb_read_tf(
     c: *mut c_void,
     base: u32,
@@ -437,7 +378,6 @@ unsafe extern "C" fn lb_read_tf(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
-    // SAFETY: grows `blk_tf` if needed and decodes block TFs.
     unsafe {
         let need = cnt + (SIFT_KERN_PAD as u32);
         if need > (*b).tfcap {
@@ -460,7 +400,6 @@ unsafe extern "C" fn lb_read_tf(
     }
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn lb_load_dl(
     c: *mut c_void,
     blk: c_int,
@@ -469,7 +408,6 @@ unsafe extern "C" fn lb_load_dl(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
-    // SAFETY: loads doc lengths (or field lengths) for `blk`.
     unsafe {
         if field >= 0 {
             sift_rs_r3_seg_block_field_dl(
@@ -493,7 +431,6 @@ unsafe extern "C" fn lb_load_dl(
         }
     }
 }
-
 unsafe extern "C" fn lb_row_max_bound(
     c: *mut c_void,
     pg: c_int,
@@ -505,7 +442,6 @@ unsafe extern "C" fn lb_row_max_bound(
     rank: *mut u32,
 ) -> u8 {
     let b = c.cast::<BoundScan>();
-    // SAFETY: computes max bound for page `pg`.
     unsafe {
         let drow = if !(*b).dl[pg as usize].is_null() {
             (*b).dl[pg as usize]
@@ -525,7 +461,6 @@ unsafe extern "C" fn lb_row_max_bound(
         )
     }
 }
-
 static LB_OPS: SiftLiveBoundsOps = SiftLiveBoundsOps {
     docref_sb: Some(lb_docref_sb),
     read_dirty: Some(lb_read_dirty),
@@ -541,7 +476,6 @@ static LB_OPS: SiftLiveBoundsOps = SiftLiveBoundsOps {
     load_block_dl: Some(lb_load_dl),
     row_max_bound: Some(lb_row_max_bound),
 };
-
 unsafe extern "C" fn bound_term_cb(
     arg: *mut c_void,
     term: *const c_char,
@@ -549,7 +483,6 @@ unsafe extern "C" fn bound_term_cb(
     info: *const SiftTermInfo,
 ) -> bool {
     let bs = arg.cast::<BoundScan>();
-    // SAFETY: processes one term during live-bounds refresh.
     unsafe {
         if ((*info).flags & SIFT_TERM_INLINE) != 0 || (*info).df == 0 {
             return true;
@@ -597,13 +530,7 @@ unsafe extern "C" fn bound_term_cb(
         true
     }
 }
-
-/// Refreshes persisted live bound overrides on `seg` (`sift_seg_refresh_bounds`).
-///
-/// # Safety
-/// `seg` must be valid; `ref_p` may be null.
 pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *const CSiftScoreRef) {
-    // SAFETY: refreshes live2 bound sidecar on dirty format >= 2 segments.
     unsafe {
         if (*seg).fmt < SIFT_SEGFMT_LIVEROWS {
             return;

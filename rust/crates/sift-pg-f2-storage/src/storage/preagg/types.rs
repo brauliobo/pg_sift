@@ -1,17 +1,10 @@
-//! C-ABI mirrors of PAG2 structures (`src/col/f2/preagg/{v2.h,v2_soa.h}`) and
-//! lossless converters into `sift_f2_preagg` safe types.
-
 use core::slice;
-
-use sift_f2_preagg::soa::prune::DimBound;
-use sift_f2_preagg::soa::prune::PreaggReadSpec;
-use sift_f2_preagg::soa::prune::SoaBlockMeta;
+use sift_f2_preagg::soa::prune::{DimBound, PreaggReadSpec, SoaBlockMeta};
 use sift_f2_preagg::wire::{
     PreaggCubeDesc, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM,
     SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
     SIFT_PREAGG_MAX_MEAS,
 };
-
 /// C-ABI mirror of `SiftPreaggCubeDesc` in `src/col/f2/preagg/v2.h` (152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -33,9 +26,7 @@ pub struct SiftPreaggCubeDesc {
     pub enum_leaf: u16,
     pub bin_cut: [f64; 2],
 }
-
 const _: () = assert!(core::mem::size_of::<SiftPreaggCubeDesc>() == 152);
-
 /// C-ABI mirror of `SiftPreaggGroupHdr` in `src/col/f2/preagg/v2.h` (144 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -47,9 +38,7 @@ pub struct SiftPreaggGroupHdr {
     pub pad2: u32,
     pub keys: [i64; SIFT_PREAGG_MAX_DIMS],
 }
-
 const _: () = assert!(core::mem::size_of::<SiftPreaggGroupHdr>() == 144);
-
 /// C-ABI mirror of `SiftPreaggMeasure` in `src/col/f2/preagg/v2.h` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -59,9 +48,7 @@ pub struct SiftPreaggMeasure {
     pub scale_or_special: u32,
     pub words: [u64; 4],
 }
-
 const _: () = assert!(core::mem::size_of::<SiftPreaggMeasure>() == 48);
-
 /// C-ABI mirror of `SiftPreaggDistRef` in `src/col/f2/preagg/v2.h` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -71,9 +58,7 @@ pub struct SiftPreaggDistRef {
     pub mode: u8,
     pub count: u8,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftPreaggDistRef>() == 8);
-
 /// C-ABI mirror of `SiftPreaggDimBound` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -88,9 +73,7 @@ pub struct SiftPreaggDimBound {
     pub span_lo: *const i64,
     pub span_hi: *const i64,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftPreaggDimBound>() == 48);
-
 /// C-ABI mirror of `SiftPreaggReadSpec` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -111,9 +94,7 @@ pub struct SiftPreaggReadSpec {
     pub budget_work: *mut f64,
     pub budget_all_blocks: *mut bool,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftPreaggReadSpec>() == 840);
-
 /// C-ABI mirror of `SiftPreaggSoaBlockMeta` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -131,9 +112,7 @@ pub struct SiftPreaggSoaBlockMeta {
     pub min_key: [i64; SIFT_PREAGG_MAX_DIMS],
     pub max_key: [i64; SIFT_PREAGG_MAX_DIMS],
 }
-
 const _: () = assert!(core::mem::size_of::<SiftPreaggSoaBlockMeta>() == 296);
-
 impl SiftPreaggCubeDesc {
     #[inline]
     pub fn to_rust(&self) -> PreaggCubeDesc {
@@ -156,12 +135,10 @@ impl SiftPreaggCubeDesc {
             bin_cut: self.bin_cut,
         }
     }
-
     #[inline]
     pub const fn bins_size(&self) -> u32 {
         if self.bin_meas != 0 { 24 } else { 0 }
     }
-
     #[inline]
     pub const fn enum_size(&self) -> u32 {
         let e = if (self.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
@@ -176,7 +153,6 @@ impl SiftPreaggCubeDesc {
         };
         e + nn
     }
-
     #[inline]
     pub const fn fact_size(&self) -> u32 {
         if (self.flags & SIFT_PCUBE_PER_FACT) != 0 {
@@ -185,7 +161,6 @@ impl SiftPreaggCubeDesc {
             0
         }
     }
-
     #[inline]
     pub const fn cell_ndist(&self) -> u32 {
         (self.ndistinct as u32)
@@ -195,7 +170,6 @@ impl SiftPreaggCubeDesc {
                 1
             }
     }
-
     #[inline]
     pub const fn cell_size(&self) -> u32 {
         144 + (self.nmeasures as u32) * 48
@@ -204,13 +178,11 @@ impl SiftPreaggCubeDesc {
             + self.cell_ndist() * 8
             + (self.nsketches as u32) * 8
     }
-
     #[inline]
     pub const fn refs_offset(&self) -> usize {
         (self.cell_size() - (self.cell_ndist() + self.nsketches as u32) * 8) as usize
     }
 }
-
 impl From<SiftPreaggMeasure> for PreaggMeasure {
     #[inline]
     fn from(m: SiftPreaggMeasure) -> Self {
@@ -222,7 +194,6 @@ impl From<SiftPreaggMeasure> for PreaggMeasure {
         }
     }
 }
-
 impl From<PreaggMeasure> for SiftPreaggMeasure {
     #[inline]
     fn from(m: PreaggMeasure) -> Self {
@@ -234,7 +205,6 @@ impl From<PreaggMeasure> for SiftPreaggMeasure {
         }
     }
 }
-
 impl From<&SiftPreaggSoaBlockMeta> for SoaBlockMeta {
     #[inline]
     fn from(b: &SiftPreaggSoaBlockMeta) -> Self {
@@ -254,7 +224,6 @@ impl From<&SiftPreaggSoaBlockMeta> for SoaBlockMeta {
         }
     }
 }
-
 impl From<SoaBlockMeta> for SiftPreaggSoaBlockMeta {
     #[inline]
     fn from(b: SoaBlockMeta) -> Self {
@@ -274,12 +243,6 @@ impl From<SoaBlockMeta> for SiftPreaggSoaBlockMeta {
         }
     }
 }
-
-/// Converts a C `SiftPreaggReadSpec` into a safe `PreaggReadSpec`.
-///
-/// # Safety
-/// For each active dimension `d` in `spec.bound_mask`, if `nspans > 0` and
-/// `span_lo`/`span_hi` are non-null, they must be valid for `nspans` `i64`s.
 pub unsafe fn read_spec_to_rust(spec: &SiftPreaggReadSpec) -> PreaggReadSpec {
     let mut out = PreaggReadSpec {
         dim_mask: spec.dim_mask,
@@ -301,8 +264,6 @@ pub unsafe fn read_spec_to_rust(spec: &SiftPreaggReadSpec) -> PreaggReadSpec {
         let cb = &spec.dim_bound[d];
         let spans = if cb.nspans > 0 && !cb.span_lo.is_null() && !cb.span_hi.is_null() {
             let n = usize::from(cb.nspans);
-            // SAFETY: caller guarantees `span_lo` and `span_hi` hold `nspans` i64s.
-            // SAFETY: caller guarantees `span_hi` holds `nspans` i64s.
             let (lo, hi) = unsafe {
                 (
                     slice::from_raw_parts(cb.span_lo, n),

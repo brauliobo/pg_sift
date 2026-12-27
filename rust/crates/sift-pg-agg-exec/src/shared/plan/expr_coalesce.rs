@@ -1,7 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan expr coalesce).
-
 use sift_abi::HostMemCtx;
-
 /// C-ABI mirror of `SiftValSlot` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -13,7 +10,6 @@ pub struct CSiftValSlot {
     pub isnull: bool,
     pub val: usize,
 }
-
 /// C-ABI mirror of `SiftValCache` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

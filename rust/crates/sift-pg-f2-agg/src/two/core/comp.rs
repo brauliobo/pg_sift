@@ -1,30 +1,3 @@
-//! Two-level preagg companion filter cubes, entity/cluster lookup expansion,
-//! `TwoGranSet`, and shifted-month verification (`two_preagg_comp.c`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT,
-    SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_f2_agg::map_preagg::kmap::enum_hash_collision_free;
-use sift_f2_agg::preagg::plan_live::{find_dict_str_code, match_companion_dims};
-use sift_f2_agg::two_preagg::comp_exec::{TwoGranSet, lookup_common_distinct};
-
-use crate::common::err_failed;
-use crate::preagg::dist::{
-    sift_agg_preagg_find_dim_kind, sift_agg_preagg_zone_const_col_ok,
-    sift_agg_preagg_zone_const_part_ok,
-};
-use crate::preagg::elem::sift_agg_preagg_find_meas;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
-use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
-use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc};
-
 use super::abi::{
     CMemoryContextCallback, CSiftTwoExtPlan, CTwoPartBind, CTwoPreaggCtx, TWO_COLK_SCALAR,
     TWO_COLT_DATE, TWO_DICT_KIND_STR, TWO_KEY_ATTR, TWO_MAX_AGGS, TWO_MAX_KEYS, TWO_PDIM_DATE_DAY,
@@ -36,27 +9,38 @@ use super::pg::{
     sift_f2pg_two_list_expr_type, sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_part_dict_load,
     sift_f2pg_two_rel_id,
 };
-
+use crate::common::err_failed;
+use crate::preagg::dist::{
+    sift_agg_preagg_find_dim_kind, sift_agg_preagg_zone_const_col_ok,
+    sift_agg_preagg_zone_const_part_ok,
+};
+use crate::preagg::elem::sift_agg_preagg_find_meas;
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::format::{
+    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT,
+    SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
+};
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_f2_agg::map_preagg::kmap::enum_hash_collision_free;
+use sift_f2_agg::preagg::plan_live::{find_dict_str_code, match_companion_dims};
+use sift_f2_agg::two_preagg::comp_exec::{TwoGranSet, lookup_common_distinct};
+use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
+use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 pub(super) use sift_pg_agg_plan::plan::consts::{SSC_STR, SSP_EXACT};
-
-/// Heap-owned `TwoGranSet` anchored to a PG `MemoryContext` via reset callback.
+use sift_pg_base::guard::opt_slice;
+use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc};
 #[repr(C)]
 pub struct TwoGranSetBox {
     cb: CMemoryContextCallback,
     inner: TwoGranSet,
 }
-
 unsafe extern "C" fn gran_set_gone(arg: *mut c_void) {
     if !arg.is_null() {
-        // SAFETY: `arg` was allocated via `Box::into_raw` in `two_preagg_gran_set_new`.
         drop(unsafe { Box::from_raw(arg.cast::<TwoGranSetBox>()) });
     }
 }
-
-/// Allocates a `TwoGranSet` bound to PG memory context `cx` (`two_preagg_gran_set_new`).
-///
-/// # Safety
-/// `cx` must be a valid PostgreSQL `MemoryContext`.
 pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_void {
     let mut out = ptr::null_mut();
     sift_pg_base::ffi_catch_or!((), {
@@ -71,18 +55,15 @@ pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_
         let raw = (&mut *bx) as *mut TwoGranSetBox;
         bx.cb.arg = raw.cast::<c_void>();
         let leaked = Box::into_raw(bx);
-        // SAFETY: `cx` is a valid `MemoryContext` and `cb` lives until reset callback frees it.
         unsafe { sift_f2pg_two_mcxt_reg_cb(cx, &raw mut (*leaked).cb) };
         out = leaked.cast::<c_void>();
     });
     out
 }
-
 pub(crate) unsafe fn gran_set_contains(s: *const c_void, o: *const CSiftF2GranOffer) -> bool {
     if s.is_null() || o.is_null() {
         return false;
     }
-    // SAFETY: `s` is a live `TwoGranSetBox`, `o` and `o.desc` are valid.
     unsafe {
         let gs = &*s.cast::<TwoGranSetBox>();
         let offer = &*o;
@@ -92,12 +73,10 @@ pub(crate) unsafe fn gran_set_contains(s: *const c_void, o: *const CSiftF2GranOf
             .contains(relid, desc.part_gen, offer.gd.is_null(), offer.g)
     }
 }
-
 pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut c_void, o: *const CSiftF2GranOffer) {
     if s.is_null() || o.is_null() {
         return;
     }
-    // SAFETY: `s` is a live `TwoGranSetBox`, `o` and `o.desc` are valid.
     unsafe {
         let gs = &mut *s.cast::<TwoGranSetBox>();
         let offer = &*o;
@@ -111,22 +90,20 @@ pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut c_void, o: *const CSiftF2Gr
         gs.inner.add(relid, desc.part_gen, g);
     }
 }
-
 pub(crate) unsafe fn two_preagg_pair_gran_ok(
     ctx: &CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    let s = if ctx.ext.is_null() {
-        ptr::null()
-    } else {
-        // SAFETY: `ctx.ext` checked non-null.
-        unsafe { (*ctx.ext).pair_check_grans as *const c_void }
-    };
-    s.is_null() || unsafe { gran_set_contains(s, o) }
+    unsafe {
+        let s = if ctx.ext.is_null() {
+            ptr::null()
+        } else {
+            (*ctx.ext).pair_check_grans as *const c_void
+        };
+        s.is_null() || { gran_set_contains(s, o) }
+    }
 }
-
 pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: *const CSiftF2GranOffer) {
-    // SAFETY: `ctx.served` and optional `pair_ok_grans` are valid `TwoGranSetBox` handles.
     unsafe {
         two_preagg_gran_set_add(ctx.served, o);
         if !ctx.ext.is_null() {
@@ -134,20 +111,12 @@ pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: *const CS
         }
     }
 }
-
-/// Callback for `SiftF2PullSpec.gran_sink` that skips granules already present in `TwoGranSet`.
 pub(crate) unsafe extern "C" fn two_preagg_gran_set_skip(
     arg: *mut c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: `arg` is a live `TwoGranSetBox`.
     unsafe { gran_set_contains(arg, o) }
 }
-
-/// Compares payload columns masked by `pay_mask` between two 1-based rows of `dim` (`sift_two_payload_equal`).
-///
-/// # Safety
-/// `dim` must be a valid `SiftStarDim` and `left`, `right` must be valid 1-based row indices.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_payload_equal(
     dim: *const CSiftStarDim,
@@ -155,13 +124,11 @@ pub unsafe extern "C" fn sift_two_payload_equal(
     right: u32,
     pay_mask: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if dim.is_null() {
             return false;
         }
-        let d = &*dim;
-        let mut m = pay_mask;
+        let (d, mut m) = (&*dim, pay_mask);
         while m != 0 {
             let c = m.trailing_zeros() as usize;
             m &= m - 1;
@@ -192,9 +159,7 @@ pub unsafe extern "C" fn sift_two_payload_equal(
         true
     }
 }
-
 fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (h, nx) = (
             opt_slice(dim.head, dim.ht_cap as usize),
@@ -205,16 +170,10 @@ fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u3
         })
     }
 }
-
-/// Checks whether lookup dimensions preserve distinct-id uniqueness (`two_preagg_lookup_distinct_ok`).
-///
-/// # Safety
-/// `star` and `ext` must be valid pointers.
 pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
     star: *const c_void,
     ext: *const CSiftTwoExtPlan,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ext.is_null() {
             return false;
@@ -257,14 +216,12 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
         true
     }
 }
-
 #[inline]
 pub(crate) fn has_nn_enum(pb: &CTwoPartBind, cd: &CSiftPreaggCubeDesc) -> bool {
     pb.nn_meas >= 0
         && c_int::from(cd.bin_meas) == pb.nn_meas + 1
         && (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
 }
-
 unsafe fn bind_attr_key(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -275,7 +232,6 @@ unsafe fn bind_attr_key(
     zleaf_out: &mut c_int,
     score_io: Option<&mut c_int>,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let offer = &*o;
         let phys = offer_leaf(offer, raw_leaf);
@@ -318,7 +274,6 @@ unsafe fn bind_attr_key(
         false
     }
 }
-
 fn match_companion_cube(
     ctx: &CTwoPreaggCtx,
     o: &CSiftF2GranOffer,
@@ -328,39 +283,39 @@ fn match_companion_cube(
     filter_kind: u8,
     pb: &mut CTwoPartBind,
 ) -> bool {
-    let cn = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
-    let rn = usize::from(cand.ndims).min(SIFT_PREAGG_MAX_DIMS);
-    let Some(fdim) = match_companion_dims(
-        cd.flags,
-        &cd.dim_leaf[..cn],
-        &cd.dim_kind[..cn],
-        cand.flags,
-        &cand.dim_leaf[..rn],
-        &cand.dim_kind[..rn],
-        SIFT_PCUBE_KIND,
-        filter_phys,
-        filter_kind,
-        &mut pb.comp_dim_map[..cn],
-    ) else {
-        pb.comp_filter_dim = -1;
-        return false;
-    };
-    pb.comp_filter_dim = fdim;
-    if pb.nn_meas >= 0 {
-        // SAFETY: `ctx.ext` and `ctx.inner_spec->ext` are valid.
-        let nn_phys = unsafe {
-            let nn_ecol = (*ctx.ext).elem_notnull_cols.trailing_zeros() as usize;
-            let raw = (*(*ctx.inner_spec).ext).elem.col_leaf[nn_ecol];
-            offer_leaf(o, raw)
-        };
-        pb.comp_nn_meas = unsafe { sift_agg_preagg_find_meas(cand, nn_phys) };
-        if pb.comp_nn_meas < 0 {
+    unsafe {
+        let cn = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let rn = usize::from(cand.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let Some(fdim) = match_companion_dims(
+            cd.flags,
+            &cd.dim_leaf[..cn],
+            &cd.dim_kind[..cn],
+            cand.flags,
+            &cand.dim_leaf[..rn],
+            &cand.dim_kind[..rn],
+            SIFT_PCUBE_KIND,
+            filter_phys,
+            filter_kind,
+            &mut pb.comp_dim_map[..cn],
+        ) else {
+            pb.comp_filter_dim = -1;
             return false;
+        };
+        pb.comp_filter_dim = fdim;
+        if pb.nn_meas >= 0 {
+            let nn_phys = {
+                let nn_ecol = (*ctx.ext).elem_notnull_cols.trailing_zeros() as usize;
+                let raw = (*(*ctx.inner_spec).ext).elem.col_leaf[nn_ecol];
+                offer_leaf(o, raw)
+            };
+            pb.comp_nn_meas = sift_agg_preagg_find_meas(cand, nn_phys);
+            if pb.comp_nn_meas < 0 {
+                return false;
+            }
         }
+        true
     }
-    true
 }
-
 pub(crate) unsafe fn two_preagg_bind_ext_part(
     ctx: &CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -386,11 +341,8 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
     if ctx.ext.is_null() {
         return true;
     }
-    // SAFETY: `ctx.ext`, `o`, `cd`, `ctx.outer_spec`, `ctx.inner_spec`, `ctx.u` are valid.
     unsafe {
-        let ext = &*ctx.ext;
-        let offer = &*o;
-        let cdr = &*cd;
+        let (ext, offer, cdr) = (&*ctx.ext, &*o, &*cd);
         if ext.mapped_raw_leaf >= 0 && pb.derived.is_null() {
             let raw = ext.mapped_raw_leaf;
             let phys = offer_leaf(offer, raw);
@@ -609,5 +561,4 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         true
     }
 }
-
 pub(crate) use super::comp_exec::*;

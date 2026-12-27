@@ -1,6 +1,5 @@
 use crate::common::CSiftVacItem;
 use crate::leaf::am::*;
-
 pub unsafe fn am_rewrite_rows_try(
     o: *mut c_void,
     n: *mut c_void,
@@ -11,7 +10,6 @@ pub unsafe fn am_rewrite_rows_try(
     unsafe { *out = r.live + r.recently_dead };
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn am_copy_for_cluster_try(
     o: *mut c_void,
@@ -39,7 +37,6 @@ pub unsafe fn am_copy_for_cluster_try(
     }
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn am_index_build_try(
     tr: *mut c_void,
@@ -217,7 +214,6 @@ pub unsafe fn am_index_build_try(
     unsafe { *out = rt as f64 };
     Ok(())
 }
-
 pub unsafe fn am_index_validate_try(
     tr: *mut c_void,
     ir: *mut c_void,
@@ -371,9 +367,7 @@ pub unsafe fn am_index_validate_try(
     );
     res
 }
-
 /* ---- Vacuum runs merge & spool I/O ---- */
-
 #[repr(C)]
 #[derive(Debug)]
 struct CSiftVacKey {
@@ -383,7 +377,6 @@ struct CSiftVacKey {
     part_gen: u64,
     lo: [u8; SIFT_BOUND_BYTES],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftVacRuns {
@@ -396,14 +389,11 @@ pub struct CSiftVacRuns {
     strays: bool,
     maintenance: bool,
 }
-
 enum StrayTreeBuf {
     Mem(Vec<CStrayRange>),
     Disk(*mut c_void),
 }
-
 pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSourcePage) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (runs, page) = (&mut *runs_p, &mut *page_p);
         let slice = if page.n > 0 {
@@ -420,8 +410,7 @@ pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSou
                 .then_with(|| a.part_gen.cmp(&b.part_gen))
         });
         for d in slice.iter() {
-            let xid = d.min_xid;
-            let pgen = d.part_gen;
+            let (xid, pgen) = (d.min_xid, d.part_gen);
             let key = CSiftVacKey {
                 xid,
                 gen_id: pgen,
@@ -444,7 +433,6 @@ pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSou
             if runs.file[slot].is_null() {
                 runs.file[slot] = sift_spool_pool(runs.pool.cast());
             }
-
             sift_spool_write(
                 runs.file[slot],
                 ptr::from_ref(d).cast(),
@@ -452,16 +440,14 @@ pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSou
             );
             sift_spool_write(runs.file[slot], ptr::from_ref(&xid).cast(), 8);
             sift_spool_write(runs.file[slot], ptr::from_ref(&pgen).cast(), 8);
-
             runs.last = key;
         }
     }
 }
-
 pub unsafe fn sift_vac_runs_finish(runs_p: *mut CSiftVacRuns) -> *mut c_void {
-    let runs = unsafe { &mut *runs_p };
-    let out = unsafe {
-        sift_vac_runs_finish_rs(
+    unsafe {
+        let runs = &mut *runs_p;
+        let out = sift_vac_runs_finish_rs(
             runs.pool,
             runs.file[0],
             runs.file[1],
@@ -469,14 +455,13 @@ pub unsafe fn sift_vac_runs_finish(runs_p: *mut CSiftVacRuns) -> *mut c_void {
             runs.by_key,
             runs.hosts && runs.strays,
             size_of::<CSiftVacItem>(),
-        )
-    };
-    runs.file[0] = out;
-    runs.file[1] = ptr::null_mut();
-    runs.runs = u32::from(!out.is_null());
-    out
+        );
+        runs.file[0] = out;
+        runs.file[1] = ptr::null_mut();
+        runs.runs = u32::from(!out.is_null());
+        out
+    }
 }
-
 pub unsafe fn vac_spool_io_try(
     pool: *mut c_void,
     op: c_int,

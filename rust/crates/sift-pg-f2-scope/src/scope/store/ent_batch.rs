@@ -1,22 +1,12 @@
-//! Live Rust FFI implementation replacing `src/col/f2/scope/ent_batch.c`.
-
+use super::caches::CSiftScopeSpan;
+use super::host_palloc;
+pub(crate) use super::maps_rt::sift_f2b_hook_member_mask_run as sift_rs_f2b_member_mask;
+use super::maps_rt::{sift_f2b_hook_span_rows_decode_rest, sift_f2b_hook_span_rows_decode_time};
+use crate::scope::store::over::core::span_has;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_pg_base::host_result;
-
-use super::caches::CSiftScopeSpan;
-use super::host_palloc;
-use crate::scope::store::over::core::span_has;
-
-use super::maps_rt::{sift_f2b_hook_span_rows_decode_rest, sift_f2b_hook_span_rows_decode_time};
-
-pub(crate) use super::maps_rt::sift_f2b_hook_member_mask_run as sift_rs_f2b_member_mask;
-
-/// Replaces `sift_f2s_span_rows` (`src/col/f2/scope/ent_batch.c`).
-///
-/// # Safety
-/// All pointers must be valid (`gone` may be null when `ngone == 0`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_span_rows(
     p: *mut c_void,
@@ -27,7 +17,6 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
     ngone: u32,
     dead: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut span = CSiftScopeSpan::default();
         let mut tn = 0u32;
@@ -83,12 +72,10 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
         for (i, &row) in at.iter().enumerate() {
             *time.add(i) = *t_time.add(row as usize);
             *time_null.add(i) = *t_null.add(row as usize);
-
             if !flags.is_null() && gone_slice.binary_search(&row).is_ok() {
                 *flags.add(i) = 1;
             }
         }
-
         host_result!(sift_f2b_hook_span_rows_decode_rest(
             p,
             s,

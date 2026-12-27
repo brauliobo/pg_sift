@@ -1,17 +1,5 @@
-//! Rust orchestration for Format 1 connected indexes: declaration resolution,
-//! auto-connect, fill/stale lifecycles, journal enablement, and fill SRF
-//! (replaces non-leaf C orchestration in `src/host_pg/f1_pg_conn{,_ext}.c`).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use std::ffi::CString;
-
-use sift_abi::col::{SIFT_COLD_FOUND, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_BOOL};
-use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
 use crate::abi::bm::SiftConnStampC;
+use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::bm25::SiftSegEntry;
 use crate::conn::decl::sift_conn_specs_free;
 use crate::conn::fill_found::{
@@ -22,31 +10,31 @@ use crate::conn::{
     SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnGenC, SiftConnSpecsC, sift_rs_conn_gen,
     sift_rs_conn_take,
 };
-use crate::seg::SiftColSegmentC;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
-use crate::table::col::api::SiftColDef;
-
-use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::consts::{SIFT_CONN_MAX_CONNECTIONS, SIFT_SEG_UNIT};
+use crate::seg::SiftColSegmentC;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl};
+use crate::table::col::api::SiftColDef;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::col::{SIFT_COLD_FOUND, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_BOOL};
+use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
+use std::ffi::CString;
 const SQLSTATE_UNDEFINED_COLUMN: u32 = ((b'4' as u32 - 48) & 0x3F)
     | (((b'2' as u32 - 48) & 0x3F) << 6)
     | (((b'7' as u32 - 48) & 0x3F) << 12)
     | (((b'0' as u32 - 48) & 0x3F) << 18)
     | (((b'3' as u32 - 48) & 0x3F) << 24);
-
 use crate::conn::pg::cpg;
 use crate::conn::pg::walk::sift_r3_conn_wbuf_rows;
-
 fn cstr(p: *const c_char) -> &'static str {
     if p.is_null() {
         ""
     } else {
-        // SAFETY: caller provides a valid NUL-terminated string.
         unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("")
     }
 }
-
 fn conn_specs(index: *mut HostRel) -> Result<*mut SiftConnSpecsC, SiftError> {
     let mut c = cpg::ReadSpecs {
         arg0: index.cast(),
@@ -55,7 +43,6 @@ fn conn_specs(index: *mut HostRel) -> Result<*mut SiftConnSpecsC, SiftError> {
     unsafe { c.execute() }?;
     Ok(c.arg1.cast())
 }
-
 fn connect_each(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -86,7 +73,6 @@ fn connect_each(
             seen.push(indexes[i]);
         }
     }
-    // SAFETY: `specs` was allocated by `conn_specs`.
     unsafe { sift_conn_specs_free(specs) };
     if !start {
         let mut dr = cpg::DropParents {
@@ -103,11 +89,6 @@ fn connect_each(
     }
     Ok(())
 }
-
-/// Rust driver for `sift_conn_resolve`, `sift_conn_start`, and `sift_conn_alter`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_lifecycle(
     mode: c_int,
     heap: *mut HostRel,
@@ -154,11 +135,6 @@ pub unsafe fn sift_rs_conn_lifecycle(
     }
     step
 }
-
-/// Rust driver for `sift_conn_leaves`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_leaves(
     index: *mut HostRel,
     defs: *mut SiftColDef,
@@ -168,7 +144,6 @@ pub unsafe fn sift_rs_conn_leaves(
     nconn: *mut c_int,
     out_n: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `nconn` is writable.
     unsafe { *nconn = 0 };
     let specs = conn_specs(index)?;
     if specs.is_null() {
@@ -204,7 +179,6 @@ pub unsafe fn sift_rs_conn_leaves(
                 hint: "Name the column of the index that holds the key of the parent table.".into(),
             });
         }
-        // SAFETY: `found[ci]` and `defs[n]` are within bounds.
         unsafe {
             *found.add(ci) = n;
             *defs.add(n as usize) = SiftColDef {
@@ -232,11 +206,6 @@ pub unsafe fn sift_rs_conn_leaves(
     }
     Ok(())
 }
-
-/// Rust driver for `sift_conn_find`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_find(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -279,11 +248,6 @@ pub unsafe fn sift_rs_conn_find(
     }
     Ok(())
 }
-
-/// Rust driver for `sift_conn_auto`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_auto(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     let mut init = cpg::ParentInfo {
         arg0: heap.cast(),
@@ -350,11 +314,6 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut HostRel, index: *mut HostRel) -> Resu
     }
     Ok(())
 }
-
-/// Rust driver for `sift_conn_enable`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_enable(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -390,7 +349,6 @@ pub unsafe fn sift_rs_conn_enable(
     unsafe { *out_lineage = mk.value0 };
     Ok(())
 }
-
 fn with_conn_dir<F>(index: *mut HostRel, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(*const SiftSegEntry, usize, u32) -> Result<(), SiftError>,
@@ -413,33 +371,24 @@ where
     step?;
     fr_res
 }
-
-/// Rust driver for `sift_conn_horizon`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_horizon(index: *mut HostRel, out_hz: *mut u32) -> Result<(), SiftError> {
-    let mut hz = 0u32;
-    with_conn_dir(index, |segs, nsegs, inserted| {
-        hz = inserted;
-        for i in 0..nsegs {
-            let mut is_wb = false;
-            let mut rows = 0u64;
-            unsafe { sift_r3_conn_wbuf_rows(index, segs.add(i), &mut is_wb, &mut rows) }?;
-            if is_wb {
-                hz = hz.wrapping_add(rows as u32);
+    unsafe {
+        let mut hz = 0u32;
+        with_conn_dir(index, |segs, nsegs, inserted| {
+            hz = inserted;
+            for i in 0..nsegs {
+                let (mut is_wb, mut rows) = (false, 0u64);
+                (sift_r3_conn_wbuf_rows(index, segs.add(i), &mut is_wb, &mut rows))?;
+                if is_wb {
+                    hz = hz.wrapping_add(rows as u32);
+                }
             }
-        }
+            Ok(())
+        })?;
+        *out_hz = hz;
         Ok(())
-    })?;
-    unsafe { *out_hz = hz };
-    Ok(())
+    }
 }
-
-/// Rust driver for `f1_fill` SRF.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_conn_fill_srf(
     index: *mut HostRel,
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -495,11 +444,6 @@ pub unsafe fn sift_rs_conn_fill_srf(
     }
     Ok(())
 }
-
-/// Rust helper for one `FillConn` setup step in `sift_conn_fill_begin`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_fill_one(
     _index: *mut c_void,
@@ -546,11 +490,6 @@ pub unsafe fn sift_rs_conn_fill_one(
     *probing_out = ks.is_null();
     Ok(())
 }
-
-/// Rust helper for `sift_conn_stale` loop over all connections of a segment.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_stale_check(
     n: c_int,
@@ -565,19 +504,19 @@ pub unsafe fn sift_rs_conn_stale_check(
     seg_conn: *const SiftConnStampC,
     stale_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { *stale_out = false };
-    for i in 0..(n.max(0) as usize) {
-        if !unsafe { *vouches.add(i) } {
-            continue;
-        }
-        let st = if (i as c_int) < seg_nconn {
-            unsafe { *seg_conn.add(i) }
-        } else {
-            SiftConnStampC::default()
-        };
-        let mut one = false;
-        unsafe {
-            sift_rs_conn_stale_one(
+    unsafe {
+        *stale_out = false;
+        for i in 0..(n.max(0) as usize) {
+            if !(*vouches.add(i)) {
+                continue;
+            }
+            let st = if (i as c_int) < seg_nconn {
+                *seg_conn.add(i)
+            } else {
+                SiftConnStampC::default()
+            };
+            let mut one = false;
+            (sift_rs_conn_stale_one(
                 (*heaps.add(i)).cast(),
                 *pindexes.add(i),
                 snap,
@@ -586,28 +525,21 @@ pub unsafe fn sift_rs_conn_stale_check(
                 *rows.add(i),
                 &st,
                 &mut one,
-            )
-        }?;
-        if one {
-            unsafe { *stale_out = true };
-            return Ok(());
+            ))?;
+            if one {
+                *stale_out = true;
+                return Ok(());
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Pure helper: apply `SIFT_CONN_STAMP_CLEAN` flag when lineage != 0 and no orphans.
 pub fn sift_rs_conn_fill_stamp_finalize(mut st: SiftConnStampC, orphans: bool) -> SiftConnStampC {
     if st.lineage != 0 && !orphans {
         st.reserved |= SIFT_CONN_STAMP_CLEAN;
     }
     st
 }
-
-/// Rust driver for `sift_conn_inserted_rows`.
-///
-/// # Safety
-/// `index`, `stamp`, `out_rows` must be valid.
 pub unsafe fn sift_rs_conn_inserted_rows(
     index: *mut HostRel,
     stamp: *const SiftConnStampC,

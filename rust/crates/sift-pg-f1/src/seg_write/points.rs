@@ -1,12 +1,3 @@
-//! Point directories and global order arrays for Format 1 segment writer (`seg_write/points.c` cutover).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_BLOB_MEM, SIFT_CGORD_HDR, SIFT_CGORD_L_WHOLE, SIFT_CGORD_ROWS_FINE,
     SIFT_COL_FORMAT_PRESENCE, SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE, SIFT_CPOINT_EXACT,
@@ -41,10 +32,13 @@ use crate::table::col::gorder::{
 };
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_build, sift_cpoint_build_tids};
 use crate::table::host_helpers::host_free;
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, Ordering};
-
+use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_point_unpacked: AtomicBool = AtomicBool::new(false);
@@ -60,21 +54,17 @@ pub static sift_test_col_gorder_strings: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_dict_unpacked: AtomicBool = AtomicBool::new(false);
-
 const BLOB_COPY: usize = 65_536;
 use crate::abi::consts::SEEK_SET;
-
 #[inline]
 pub(crate) fn blob_len(b: &SiftBlobC) -> u64 {
     (b.head.len as u64) + b.flen + (b.tail.len as u64)
 }
-
 pub(crate) unsafe fn blob_init(
     b: &mut SiftBlobC,
     cxt: *mut sift_abi::HostMemCtx,
     mem: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *b = core::mem::zeroed();
         b.cxt = cxt;
@@ -84,9 +74,7 @@ pub(crate) unsafe fn blob_init(
         Ok(())
     }
 }
-
 pub(crate) fn blob_free(b: &mut SiftBlobC) {
-    // SAFETY: closes optional BufFile and frees PG-allocated StringInfo buffers.
     unsafe {
         if !b.file.is_null() {
             sift_host_buffile_close(b.file);
@@ -96,25 +84,21 @@ pub(crate) fn blob_free(b: &mut SiftBlobC) {
         *b = core::mem::zeroed();
     }
 }
-
 pub(crate) unsafe fn eset_seal(s: &mut SiftEntSetC, map: *const i64) {
-    // SAFETY: switches into `s.cxt`, seals the set, restores previous context.
     unsafe {
         let old = sift_r3_mcxt_switch(s.cxt);
         sift_rs_eset_seal(s, map);
         sift_r3_mcxt_switch(old);
     }
 }
-
 pub(crate) fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, SiftError> {
-    // SAFETY: pads and writes to `w.sw`.
-    unsafe { segw_sw_pad8(w.sw) }?;
-    // SAFETY: `w.sw` is valid.
-    let off = unsafe { sift_sw_tell(w.sw) };
-    unsafe { sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len()) }?;
-    Ok(off)
+    unsafe {
+        segw_sw_pad8(w.sw)?;
+        let off = sift_sw_tell(w.sw);
+        sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len())?;
+        Ok(off)
+    }
 }
-
 pub(crate) fn segw_rooted_ok(w: &ColSegWriter) -> bool {
     #[cfg(feature = "testing")]
     if sift_test_col_point_unrooted.load(Ordering::Relaxed) {
@@ -122,7 +106,6 @@ pub(crate) fn segw_rooted_ok(w: &ColSegWriter) -> bool {
     }
     (w.anypoints || w.wantends || w.wantord) && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
 }
-
 fn gord_dense_ok(w: &ColSegWriter) -> bool {
     #[cfg(feature = "testing")]
     if sift_test_col_gorder_unpacked.load(Ordering::Relaxed) {
@@ -132,7 +115,6 @@ fn gord_dense_ok(w: &ColSegWriter) -> bool {
         && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
         && segw_rooted_ok(w)
 }
-
 fn packed_ok() -> bool {
     #[cfg(feature = "testing")]
     {
@@ -143,9 +125,7 @@ fn packed_ok() -> bool {
         true
     }
 }
-
 fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let def = &*(*w.schema).cols.add(c);
         if !w.pagg.gorderauto
@@ -192,17 +172,14 @@ fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
         !pay.complete
     }
 }
-
 fn gord_plain_whole(ob: &OrdBlock) -> bool {
     if ob.nch == 0 {
         return false;
     }
     let mut h = SiftCGOrdHdrC::default();
-    // SAFETY: `ob.tab.head.data` is valid.
     let ok = unsafe { sift_cgord_head(ob.tab.head.data.cast(), blob_len(&ob.tab), &mut h) };
     ok && h.vtotal == 0 && h.quant == 0 && h.gcol < 0 && h.strbytes == 0
 }
-
 fn sets_from_arrays(
     w: &ColSegWriter,
     a: &PointAcc,
@@ -210,10 +187,8 @@ fn sets_from_arrays(
     vals: &mut SiftEntSetC,
     nulls: &mut SiftEntSetC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let maxrows = segw_set_rows(w);
-
         sift_eset_init(vals, w.scxt, !text, maxrows);
         sift_eset_init(nulls, w.scxt, true, maxrows);
         for i in 0..(a.n as usize) {
@@ -224,24 +199,20 @@ fn sets_from_arrays(
         }
     }
 }
-
 fn build_order(
     w: &mut ColSegWriter,
     slot: usize,
     c: usize,
     grouped: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dense = gord_dense_ok(w);
         let bmem = segw_blob_mem(w);
         let scxt = w.scxt;
         let a = &mut *w.pt.add(c);
         blob_init(&mut a.ob[slot].tab, scxt, bmem)?;
-
         if grouped {
-            let mut nv = 0u32;
-            let mut nl = 0u32;
+            let (mut nv, mut nl) = (0u32, 0u32);
             for i in 0..(a.n as usize) {
                 if *a.gok.add(i) != 0 {
                     nv += 1;
@@ -269,7 +240,6 @@ fn build_order(
                     sift_cgord_layout_pick(w.pagg.glayout[c], nv)
                 };
                 let use_plain = segw_gorder_plain(w, c) && gord_plain_whole(&a.ob[0]);
-
                 sift_cgord_build_grouped(
                     a.key,
                     a.tid,
@@ -288,7 +258,6 @@ fn build_order(
                     if use_plain { &pl } else { ptr::null() },
                     &mut a.ob[slot].tab,
                 );
-
                 let mut h = SiftCGOrdHdrC::default();
                 let is_compact = sift_cgord_head(
                     a.ob[slot].tab.head.data.cast(),
@@ -322,7 +291,6 @@ fn build_order(
                 #[cfg(not(feature = "testing"))]
                 let tperm = tperm_base;
                 a.tperm = tperm;
-
                 eset_seal(&mut *vals_ptr, rank);
                 eset_seal(&mut *nulls_ptr, ptr::null());
                 host_free(rank);
@@ -340,7 +308,6 @@ fn build_order(
                     &mut a.ob[slot].tab,
                 );
                 sift_esrc_close(&mut src);
-
                 if a.tperm && segw_dict_uncached(w, c, CDICT_CODES_PCT as i32) {
                     a.tperm = false;
                 }
@@ -359,7 +326,6 @@ fn build_order(
                     };
                     let mut codes: SiftBlobC = core::mem::zeroed();
                     blob_init(&mut codes, scxt, bmem)?;
-
                     sift_esrc_open(&mut src, vals_ptr, nulls_ptr);
                     sift_rs_cgord_build_text(
                         (&raw mut src).cast(),
@@ -374,7 +340,6 @@ fn build_order(
                         &mut codes,
                     );
                     sift_esrc_close(&mut src);
-
                     if (blob_len(&codes) + (extra as u64)) * 5 <= blob_len(&a.ob[slot].tab) * 4 {
                         blob_free(&mut a.ob[slot].tab);
                         a.ob[slot].tab = codes;
@@ -391,7 +356,6 @@ fn build_order(
                 } else {
                     sift_cgord_layout_pick(w.pagg.glayout[c], a.n)
                 };
-
                 eset_seal(&mut *vals_ptr, ptr::null());
                 eset_seal(&mut *nulls_ptr, ptr::null());
                 sift_esrc_open(&mut src, vals_ptr, nulls_ptr);
@@ -406,7 +370,6 @@ fn build_order(
                     &mut a.ob[slot].tab,
                 );
                 sift_esrc_close(&mut src);
-
                 let mut h = SiftCGOrdHdrC::default();
                 let has_hdr = sift_cgord_head(
                     a.ob[slot].tab.head.data.cast(),
@@ -420,11 +383,9 @@ fn build_order(
                     w.anycompact |= h.quant != 0;
                 }
             }
-
             sift_eset_free(vals_ptr);
             sift_eset_free(nulls_ptr);
         }
-
         let mut h = SiftCGOrdHdrC::default();
         let has_seek = sift_cgord_head(
             a.ob[slot].tab.head.data.cast(),
@@ -439,26 +400,20 @@ fn build_order(
         Ok(())
     }
 }
-
 unsafe extern "C" fn sift_esrc_read_trampoline(
     src: *mut c_void,
     out: *mut crate::table::col::gorder::SiftEntC,
     m: u32,
 ) -> u32 {
-    // SAFETY: `src` is a valid `*mut SiftEntSrcC` and both `SiftEntC` mirrors are identical `(i64, u64)`.
     unsafe { sift_esrc_read(src.cast(), out, m) }
 }
-
 pub(crate) fn segw_drop_spool(a: &mut PointAcc) {
-    // SAFETY: frees both entry sets (safe if zeroed).
     unsafe {
         sift_eset_free(&mut a.vals);
         sift_eset_free(&mut a.nulls);
     }
 }
-
 pub(crate) fn segw_free_points(w: &mut ColSegWriter) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.pt.is_null() {
             return;
@@ -466,22 +421,18 @@ pub(crate) fn segw_free_points(w: &mut ColSegWriter) {
         let ncols = (*w.schema).ncols as usize;
         for c in 0..ncols {
             let a = &mut *w.pt.add(c);
-
             segw_drop_spool(a);
             blob_free(&mut a.ob[0].tab);
             blob_free(&mut a.ob[1].tab);
         }
     }
 }
-
 pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if w.pt.is_null() {
             return Ok(());
         }
         let mut mt = super::add::init_writer_sub_tracker(w, c"col_writer_order")?;
-
         let ncols = (*w.schema).ncols as usize;
         let fine = sift_cgord_rows() == SIFT_CGORD_ROWS_FINE;
         for a in sift_pg_base::guard::opt_slice(w.pt, ncols) {
@@ -517,7 +468,6 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                 w.anydual |= (*w.pt.add(c)).ob[1].nch > 0;
                 crate::leaf::segment_callbacks::mem_assert_within(&mut mt)?;
             }
-
             let a = &mut *w.pt.add(c);
             if a.want && !a.bad && a.n > 0 {
                 sift_r3_si_init(w.pcxt, &mut a.tab)?;
@@ -536,7 +486,6 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                         &mut a.nkeys,
                         &mut a.words,
                     );
-
                     w.anytids = true;
                 } else {
                     let is_elem = segw_elem_point(w, c);
@@ -545,7 +494,6 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     } else {
                         0
                     };
-
                     sift_cpoint_build(
                         a.key,
                         a.row,
@@ -560,7 +508,6 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                         &mut a.words,
                         &mut a.n,
                     );
-
                     w.anytids |= a.nslots > 0 && is_elem;
                 }
                 w.anypoints |= a.nslots > 0;
@@ -577,7 +524,6 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
                 }
                 unsafe fn free_null<T>(p: &mut *mut T) {
                     if !p.is_null() {
-                        // SAFETY: frees non-null host allocation owned by writer.
                         unsafe { host_free(*p) };
                         *p = ptr::null_mut();
                     }
@@ -592,14 +538,12 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     if b.head.len > 0 {
         unsafe { sift_r3_sw_write(sw, b.head.data.cast(), b.head.len as usize) }?;
     }
     if !b.file.is_null() {
-        // SAFETY: rewinds spool file.
         let st = unsafe { sift_host_buffile_seek(b.file, 0, 0, SEEK_SET, &mut eb) };
         if st != sift_abi::SiftStatus::Ok {
             return Err(corrupt_err("sift: could not rewind a spool file"));
@@ -618,12 +562,10 @@ unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub(crate) fn segw_write_points(
     w: &mut ColSegWriter,
     sec: &SiftSectionRefC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !w.anypoints && !w.anyord {
             return Ok(());
@@ -741,7 +683,6 @@ pub(crate) fn segw_write_points(
                     o.tab.head.data.cast::<u8>(),
                     SIFT_CGORD_HDR as usize,
                 );
-
                 segw_mirror(w, MirrorPrio::Order, off, head_hdr);
                 blob_write(w.sw, &o.tab)?;
             }

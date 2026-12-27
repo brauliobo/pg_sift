@@ -1,34 +1,20 @@
-//! Maintenance, pacer, and worker queue SQL tests (`#[cfg(feature = "testing")]`),
-//! replacing `src/host_pg/core_test_maint_pg.c`.
-
-use crate::crt::test::TestMaintenance;
-use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::abi::consts::{
     ERRCODE_INVALID_PARAMETER_VALUE, SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_MAX_WORKERS,
     SIFT_MAINT_TIER_DEFAULT, SIFT_TIER_P0, SIFT_TIER_P1,
 };
 use crate::crt::pg_rs_call;
-use crate::crt::test::CtResult;
-use crate::crt::test::ct_err;
-use crate::crt::test::ct_err_code;
-use crate::crt::test::fc_arg;
-use crate::crt::test::fc_bool;
-use crate::crt::test::fc_i32;
-use crate::crt::test::fc_i64;
-use crate::crt::test::fc_oid;
-use crate::crt::test::fc_text;
-use crate::crt::test::res_row;
-use crate::crt::test::sift_core_test_guc_var;
-use crate::crt::test::text_datum;
+use crate::crt::test::TestMaintenance;
+use crate::crt::test::{
+    CtResult, ct_err, ct_err_code, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_text, res_row,
+    sift_core_test_guc_var, text_datum,
+};
 use crate::f1::store::host::GetCurrentTimestamp;
-
+use core::cell::RefCell;
+use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg_leaf;
 const MODE_NAMES: [&str; 4] = ["FULL", "MODERATE", "THROTTLED", "DEFERRED"];
 const ENQ_NAMES: [&CStr; 6] = [
     c"queued",
@@ -45,7 +31,6 @@ use crate::abi::consts::{
 const SIFT_MAINT_TEST_PARTS: usize = 16;
 const SIFT_TEST_PHASE_QUARANTINE_NO_SNAPSHOT: i64 = 40;
 const SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT: i64 = 41;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CSiftPacerSnapshot {
@@ -53,7 +38,6 @@ struct CSiftPacerSnapshot {
     mode: u32,
     delay_ms: i32,
 }
-
 #[repr(C, align(8))]
 #[derive(Copy, Clone)]
 struct CSiftMaintReq {
@@ -86,7 +70,6 @@ impl CSiftMaintReq {
         self.raw[40..48].copy_from_slice(&not_before.to_ne_bytes());
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftMaintTestWatch {
@@ -105,7 +88,6 @@ struct CSiftMaintTestWatch {
     idle_rounds: u64,
 }
 const _: () = assert!(core::mem::size_of::<CSiftMaintTestWatch>() == 320);
-
 impl Default for CSiftMaintTestWatch {
     fn default() -> Self {
         Self {
@@ -125,22 +107,18 @@ impl Default for CSiftMaintTestWatch {
         }
     }
 }
-
 thread_local! {
     static HELD_WORKERS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
 }
-
 fn my_db_id(err: *mut SiftErrBuf) -> CtResult<u32> {
     let mut a = pg_leaf!(TestMaintenance; n0: 6);
     crate::crt::test::checked(unsafe { a.call(err) })?;
     Ok(a.n1)
 }
-
 #[inline]
 fn maint_part_parallel(kind: i32, part_id: u64) -> bool {
     part_id != 0 && (kind == 2 || kind == 3 || kind == 4)
 }
-
 pub fn sift_maint_enq_name(res: u32) -> *const c_char {
     ENQ_NAMES
         .get(res as usize)
@@ -148,13 +126,11 @@ pub fn sift_maint_enq_name(res: u32) -> *const c_char {
         .unwrap_or(c"unavailable")
         .as_ptr()
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_test_watch_attempt(w_ptr: *mut c_void, part_id: u64) {
     let w = unsafe { &mut *(w_ptr.cast::<CSiftMaintTestWatch>()) };
     w.attempts += 1;
-    let np = w.nparts as usize;
-    let mut k = 0usize;
+    let (np, mut k) = (w.nparts as usize, 0usize);
     while k < np {
         if w.part_id[k] == part_id {
             break;
@@ -169,7 +145,6 @@ pub unsafe extern "C" fn sift_maint_test_watch_attempt(w_ptr: *mut c_void, part_
         w.part_attempts[k] += 1;
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
     let gate = unsafe { *sift_core_test_guc_var(84).cast::<i32>() };
@@ -206,12 +181,10 @@ pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
         });
     }
 }
-
 pub(crate) fn run_pg_worker_main(main_arg: u64, err: *mut SiftErrBuf) -> CtResult<()> {
     let mut a = pg_leaf!(TestMaintenance; n1: 3, n0: 9, u0: main_arg);
     crate::crt::test::checked(unsafe { a.call(err) })
 }
-
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         23 => {

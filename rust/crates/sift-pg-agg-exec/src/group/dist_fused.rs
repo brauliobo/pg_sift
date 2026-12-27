@@ -1,25 +1,16 @@
-//! Live C-ABI replacement for `src/agg/group/dist_tiered.c` — fused distinct
-//! 256-row tile batching (`group_dist_fused_*`).
-
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::abi::vec::CSiftAggSlot64;
-use crate::abi::vec::CSiftBatchSel;
-use crate::common::{vec_int_at, vec_is_valid};
-use crate::shared::exec_abi_vec::CSiftVec;
-
 use crate::abi::spec::CSiftAggCall;
+use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
+use crate::common::{vec_int_at, vec_is_valid};
 use crate::group::abi::{CAggFusedGroup, CAggSet, CSiftAggGroup};
 use crate::group::dist_tiered::{
     avail_dist_budget, ensure_fused_arrays, fused_moved, group_row_takes_c, nan_row,
     row_takes_value, sift_fused_bytes, sift_fused_set_budget, sift_r3_dt_fused_emit_mask_to_dist,
     sift_r3_fmasks_rows,
 };
-
+use crate::shared::exec_abi_vec::CSiftVec;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 const FUSED_TILE_LEN: usize = 256;
-
 struct FusedTile {
     gids: [u32; FUSED_TILE_LEN],
     vals: [u64; FUSED_TILE_LEN],
@@ -27,7 +18,6 @@ struct FusedTile {
     sidx: [u16; FUSED_TILE_LEN],
     m: usize,
 }
-
 impl FusedTile {
     fn new() -> Self {
         Self {
@@ -39,12 +29,10 @@ impl FusedTile {
         }
     }
 }
-
 #[inline]
 unsafe fn row_arm_mask(fg: &CAggFusedGroup, frows: *const u64, r: u16) -> u64 {
     let mut mask = fg.unfiltered_mask;
     if !frows.is_null() {
-        // SAFETY: `frows` covers row `r`.
         let mut fm = unsafe { *frows.add(usize::from(r)) } & fg.fclause_mask;
         while fm != 0 {
             let fc = fm.trailing_zeros() as usize;
@@ -54,7 +42,6 @@ unsafe fn row_arm_mask(fg: &CAggFusedGroup, frows: *const u64, r: u16) -> u64 {
     }
     mask
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fused_try_add_batch(
     g: *mut CSiftAggGroup,
@@ -66,7 +53,6 @@ unsafe fn fused_try_add_batch(
     n: u32,
     done_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: creates/budgets `dstate.fused[f]` and adds batch, flushing to spill/dist on full.
     unsafe {
         let ds = &mut (*set).dstate;
         let fd_slot = ds.fused.add(f as usize);
@@ -104,7 +90,6 @@ unsafe fn fused_try_add_batch(
     }
     Ok(())
 }
-
 unsafe fn fused_flush_tile(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -113,7 +98,6 @@ unsafe fn fused_flush_tile(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut done = 0u32;
-    // SAFETY: adds tile batch to fused table and emits any overflow rows to spill/dist.
     unsafe {
         crate::try_status!(crate::common::status(
             fused_try_add_batch(
@@ -145,7 +129,6 @@ unsafe fn fused_flush_tile(
     }
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fused_tile_push(
     g: *mut CSiftAggGroup,
@@ -165,18 +148,12 @@ unsafe fn fused_tile_push(
     t.sidx[idx] = k;
     t.m += 1;
     if t.m == FUSED_TILE_LEN {
-        // SAFETY: flushes full tile.
         let st = unsafe { fused_flush_tile(g, set, f, t, err) };
         t.m = 0;
         return st;
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `group_dist_fused_group_arms`.
-///
-/// # Safety
-/// `g`, `set`, `v`, `err` must be valid pointers.
 pub unsafe fn sift_rs_group_dist_fused_group_arms(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -186,7 +163,6 @@ pub unsafe fn sift_rs_group_dist_fused_group_arms(
     n: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: tiles active grouped rows into `dstate.fused[f]` or spills/emits.
     unsafe {
         crate::try_status!(ensure_fused_arrays(g, set, err));
         let fg = &*(*g).fused_plan.add(f as usize);
@@ -197,7 +173,6 @@ pub unsafe fn sift_rs_group_dist_fused_group_arms(
         };
         let vref = &*v;
         let mut t = FusedTile::new();
-
         for k in 0..(n as usize) {
             let r = (*g).sel[k];
             let mask = if frows.is_null() {
@@ -240,7 +215,6 @@ pub unsafe fn sift_rs_group_dist_fused_group_arms(
         fused_finish_tile(g, set, f, &t, err)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fused_emit_or_push(
     g: *mut CSiftAggGroup,
@@ -254,7 +228,6 @@ unsafe fn fused_emit_or_push(
     row_tag: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `g`, `set`, `slot` (when grouped), `err` are valid.
     unsafe {
         if fused_moved(set, f) {
             sift_r3_dt_fused_emit_mask_to_dist(g, set, f, slot, val, mask, err)
@@ -263,7 +236,6 @@ unsafe fn fused_emit_or_push(
         }
     }
 }
-
 unsafe fn multi_vec_row_mask_val(
     g: *mut CSiftAggGroup,
     fg: &CAggFusedGroup,
@@ -272,9 +244,7 @@ unsafe fn multi_vec_row_mask_val(
     narms: usize,
     r: u16,
 ) -> (u64, u64) {
-    let mut mask = 0u64;
-    let mut val = 0u64;
-    // SAFETY: `fg`, `aggs`, `argvec` cover `narms`.
+    let (mut mask, mut val) = (0u64, 0u64);
     unsafe {
         for a in 0..narms {
             let j = fg.aggs[a] as usize;
@@ -290,7 +260,6 @@ unsafe fn multi_vec_row_mask_val(
     }
     (mask, val)
 }
-
 unsafe fn fused_finish_tile(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -299,20 +268,17 @@ unsafe fn fused_finish_tile(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if t.m > 0 {
-        // SAFETY: flushes accumulated fused tile into `dstate`.
         unsafe { fused_flush_tile(g, set, f, t, err) }
     } else {
         SiftStatus::Ok
     }
 }
-
 unsafe fn fused_prepare_multi(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     fg: &CAggFusedGroup,
     err: *mut SiftErrBuf,
 ) -> Result<(*const CSiftAggCall, usize), SiftStatus> {
-    // SAFETY: ensures fused arrays and reads aggregate call table & arm count.
     unsafe {
         let st = ensure_fused_arrays(g, set, err);
         if !st.is_ok() {
@@ -321,11 +287,6 @@ unsafe fn fused_prepare_multi(
         Ok(((*(*g).spec).agg, fg.narms as usize))
     }
 }
-
-/// Rust entrypoint for `group_dist_fused_plain_arms`.
-///
-/// # Safety
-/// `g`, `set`, `v`, `bs`, `err` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_dist_fused_plain_arms(
     g: *mut CSiftAggGroup,
@@ -337,12 +298,10 @@ pub unsafe fn sift_rs_group_dist_fused_plain_arms(
     frows: *const u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: tiles active ungrouped rows into `dstate.fused[f]` or spills/emits.
     unsafe {
         crate::try_status!(ensure_fused_arrays(g, set, err));
         let fg = &*(*g).fused_plan.add(f as usize);
-        let vref = &*v;
-        let bs_ref = &*bs;
+        let (vref, bs_ref) = (&*v, &*bs);
         let mut t = FusedTile::new();
         crate::try_status!(crate::group::dist_ops::for_each_mask_bit(
             bs_ref.mask.as_ptr(),
@@ -367,11 +326,6 @@ pub unsafe fn sift_rs_group_dist_fused_plain_arms(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `group_dist_fused_group`.
-///
-/// # Safety
-/// `g`, `set`, `argvec`, `err` must be valid pointers.
 pub unsafe fn sift_rs_group_dist_fused_group(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -380,7 +334,6 @@ pub unsafe fn sift_rs_group_dist_fused_group(
     n: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: dispatches multi-vector or single-vector grouped fused distinct.
     unsafe {
         let fg = &*(*g).fused_plan.add(f as usize);
         if fg.multi_vec {
@@ -420,11 +373,6 @@ pub unsafe fn sift_rs_group_dist_fused_group(
         sift_rs_group_dist_fused_group_arms(g, set, f, *argvec.add(agg0), arms, n, err)
     }
 }
-
-/// Rust entrypoint for `group_dist_fused_plain`.
-///
-/// # Safety
-/// `g`, `set`, `bs`, `argvec`, `err` must be valid pointers.
 pub unsafe fn sift_rs_group_dist_fused_plain(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -433,7 +381,6 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
     argvec: *const *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: dispatches multi-vector or single-vector plain fused distinct.
     unsafe {
         let fg = &*(*g).fused_plan.add(f as usize);
         if fg.multi_vec {
@@ -471,11 +418,6 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
         sift_rs_group_dist_fused_plain_arms(g, set, f, *argvec.add(agg0), arms, bs, frows, err)
     }
 }
-
-/// Rust entrypoint for `group_dist_fused_single`.
-///
-/// # Safety
-/// `g`, `set`, `argvec`, `err` must be valid pointers.
 pub unsafe fn sift_rs_group_dist_fused_single(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -484,7 +426,6 @@ pub unsafe fn sift_rs_group_dist_fused_single(
     n: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: routes a single distinct aggregate into its fused group slot.
     unsafe {
         let slot = *(*g).dslot.add(j as usize) as usize;
         let f = *(*g).dfused.add(slot);
@@ -515,7 +456,6 @@ pub unsafe fn sift_rs_group_dist_fused_single(
         fused_finish_tile(g, set, f, &t, err)
     }
 }
-
 pub(crate) unsafe fn group_dist_fused_merge_batch(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -528,7 +468,6 @@ pub(crate) unsafe fn group_dist_fused_merge_batch(
     plens: *const u32,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: merges parallel fused distinct batch into shared fused table or spill.
     unsafe {
         crate::group::dist_tiered::try_ensure_fused_arrays(g, set)?;
         let mut done = 0u32;

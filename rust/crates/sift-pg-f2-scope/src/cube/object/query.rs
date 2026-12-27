@@ -1,9 +1,4 @@
 use super::*;
-
-/// FFI entrypoint for `sift_scope_node_cube`.
-///
-/// # Safety
-/// `m`, `n`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_node_cube(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
@@ -12,14 +7,8 @@ pub unsafe fn sift_rs_f2a_scope_node_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls fitted `sift_scope_node_cube_needs`.
     unsafe { sift_f2a_scope_node_cube_needs(m, n, month, true, true, out, ok_out, err) }
 }
-
-/// FFI entrypoint for `sift_scope_slice_cube_needs_stored`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
     m: *const SiftScopeMetaC,
     slice_id: u32,
@@ -29,7 +18,6 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         if slice_id >= mr.hdr.nl0_slices {
@@ -45,7 +33,6 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
         crate::try_status!(sift_rs_f2a_scope_l0_cube_off(
             m, slice_id, slice, &mut off, err
         ));
-
         sift_rs_f2a_scube_read_needs(
             ptr::from_ref(&mr.l0),
             off,
@@ -58,11 +45,6 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_slice_cube`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_slice_cube(
     m: *const SiftScopeMetaC,
     slice_id: u32,
@@ -70,16 +52,13 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls fitted `sift_scope_slice_cube_needs`.
     unsafe { sift_f2a_scope_slice_cube_needs(m, slice_id, true, true, out, ok_out, err) }
 }
-
 unsafe fn find_overlay_ord(
     mr: &SiftScopeMetaC,
     key_ord: u32,
     err: *mut SiftErrBuf,
 ) -> Result<Option<u32>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if mr.delta_overlay.is_null() {
             return Ok(None);
@@ -99,34 +78,27 @@ unsafe fn find_overlay_ord(
         Ok((!ov.is_null()).then_some(dord))
     }
 }
-
 unsafe fn key_is_part_local(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut part_local = false;
-    // SAFETY: checks if key is v3 part-local.
     let st = unsafe { sift_f2a_v3_key_is_part_local(m, key_ord, &mut part_local, err) };
     if st.is_ok() { Ok(part_local) } else { Err(st) }
 }
-
 unsafe fn footer_count_off(
     sec: &SiftScopeSectionC,
     rec_sz: u64,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(u32, u64)>, SiftStatus> {
-    let mut cnt = 0u32;
-    let mut pool = 0u64;
-    let mut off = 0u64;
-    // SAFETY: reads section footer.
+    let (mut cnt, mut pool, mut off) = (0u32, 0u64, 0u64);
     if unsafe { footer_read(sec, &mut cnt, &mut pool, rec_sz, &mut off, None, err)? } {
         Ok(Some((cnt, off)))
     } else {
         Ok(None)
     }
 }
-
 unsafe fn with_dayblock_view(
     sec: *const SiftScopeSectionC,
     off: u64,
@@ -134,7 +106,6 @@ unsafe fn with_dayblock_view(
     err: *mut SiftErrBuf,
     run: impl FnOnce(*const c_char, &mut bool) -> SiftStatus,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !bytes_fit(&*sec, off, u64::from(len)) {
             return Ok(false);
@@ -149,30 +120,27 @@ unsafe fn with_dayblock_view(
         Ok(ok)
     }
 }
-
 enum KeyDispatch {
     Overlay(u32),
     PartLocal,
     Stored,
 }
-
 unsafe fn classify_key_read(
     m: *const SiftScopeMetaC,
     mr: &SiftScopeMetaC,
     key_ord: u32,
     err: *mut SiftErrBuf,
 ) -> Result<KeyDispatch, SiftStatus> {
-    // SAFETY: checks delta overlay first.
-    if let Some(dord) = unsafe { find_overlay_ord(mr, key_ord, err)? } {
-        return Ok(KeyDispatch::Overlay(dord));
+    unsafe {
+        if let Some(dord) = find_overlay_ord(mr, key_ord, err)? {
+            return Ok(KeyDispatch::Overlay(dord));
+        }
+        if key_is_part_local(m, key_ord, err)? {
+            return Ok(KeyDispatch::PartLocal);
+        }
+        Ok(KeyDispatch::Stored)
     }
-    // SAFETY: checks v3 part-local flag.
-    if unsafe { key_is_part_local(m, key_ord, err)? } {
-        return Ok(KeyDispatch::PartLocal);
-    }
-    Ok(KeyDispatch::Stored)
 }
-
 unsafe fn dispatch_key_read(
     m: *const SiftScopeMetaC,
     mr: &SiftScopeMetaC,
@@ -181,7 +149,6 @@ unsafe fn dispatch_key_read(
     on_overlay: impl FnOnce(*const SiftScopeMetaC, u32) -> SiftStatus,
     on_part_local: impl FnOnce() -> SiftStatus,
 ) -> Option<SiftStatus> {
-    // SAFETY: resolves overlay/v3 dispatch.
     match unsafe { classify_key_read(m, mr, key_ord, err) } {
         Ok(KeyDispatch::Overlay(dord)) => Some(on_overlay(mr.delta_overlay, dord)),
         Ok(KeyDispatch::PartLocal) => Some(on_part_local()),
@@ -189,13 +156,11 @@ unsafe fn dispatch_key_read(
         Err(st) => Some(st),
     }
 }
-
 unsafe fn footer_nonempty_or_false<T>(
     sec: &SiftScopeSectionC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(u32, u64)>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sec.len == 0 {
             *ok_out = false;
@@ -210,11 +175,6 @@ unsafe fn footer_nonempty_or_false<T>(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_key_year_cube_mask_stored`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
     m: *const SiftScopeMetaC,
     key_ord: u32,
@@ -224,7 +184,6 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         if let Some(st) = dispatch_key_read(
@@ -267,8 +226,7 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
                 Ok(None) => return SiftStatus::Ok,
                 Err(st) => return st,
             };
-        let mut lo = 0u32;
-        let mut hi = cnt;
+        let (mut lo, mut hi) = (0u32, cnt);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let mut cell = SiftScopeYearCellC::default();
@@ -300,11 +258,6 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_key_year_cube`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_key_year_cube(
     m: *const SiftScopeMetaC,
     key_ord: u32,
@@ -314,7 +267,6 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls fitted `sift_scope_key_year_cube_mask`.
     unsafe {
         sift_f2a_scope_key_year_cube_mask(
             m,
@@ -327,11 +279,6 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_dayblocks_range_read`.
-///
-/// # Safety
-/// `sec`, `out`, `any`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
     sec: *const SiftScopeSectionC,
@@ -346,7 +293,6 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lo_mo = scope_month_of(sift_scope_day_start(lo_day));
         let hi_mo = scope_month_of(sift_scope_day_start(hi_day));
@@ -354,9 +300,7 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
         let read_entry = |idx: u32| -> Result<SiftScopeDayBlockEntryC, SiftStatus> {
             crate::f2::cube::read_pod(sec, entries_off + u64::from(idx) * esz, err)
         };
-
-        let mut lo = 0u32;
-        let mut hi = cnt;
+        let (mut lo, mut hi) = (0u32, cnt);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let e = match read_entry(mid) {
@@ -451,11 +395,6 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_key_dayrange_cube_stored`.
-///
-/// # Safety
-/// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
     m: *const SiftScopeMetaC,
     key_ord: u32,
@@ -465,7 +404,6 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         if let Some(st) = dispatch_key_read(
@@ -492,8 +430,7 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
                 Ok(None) => return SiftStatus::Ok,
                 Err(st) => return st,
             };
-        let mut any = false;
-        let mut ok = false;
+        let (mut any, mut ok) = (false, false);
         crate::try_status!(sift_rs_f2a_scope_dayblocks_range_read(
             &mr.dayblocks,
             off,
@@ -511,11 +448,6 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_key_days_cubes_stored`.
-///
-/// # Safety
-/// `m`, `day`, `has`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
     m: *const SiftScopeMetaC,
@@ -527,7 +459,6 @@ pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         match classify_key_read(m, mr, key_ord, err) {
@@ -571,7 +502,6 @@ pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
             *ok_out = true;
             return SiftStatus::Ok;
         }
-
         sift_rs_f2a_scope_dayblocks_range_read(
             &mr.dayblocks,
             off,

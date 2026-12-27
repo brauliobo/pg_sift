@@ -1,9 +1,6 @@
 use super::*;
-
 pub const INT4_LESS_OP: u32 = 97;
-
 pub const SIFT_MEM_GEN_BLOCK: usize = 65536;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggDictPred {
@@ -14,7 +11,6 @@ pub struct CSiftPreaggDictPred {
     pub collid: u32,
     pub leaf: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapResidExpr {
@@ -26,7 +22,6 @@ pub struct CMapResidExpr {
     pub pay: [c_int; 256],
     pub _pad1: [u8; 4],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapUnCol {
@@ -41,7 +36,6 @@ pub struct CMapUnCol {
     pub mask: c_int,
     pub _pad2: [u8; 28],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapUnStream {
@@ -49,7 +43,6 @@ pub struct CMapUnStream {
     pub etype: [u32; 16],
     pub _pad1: [u8; 28],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapFilterDim {
@@ -57,7 +50,6 @@ pub struct CMapFilterDim {
     pub raw_leaf: c_int,
     pub _pad1: [u8; 4],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapBindLayout {
@@ -65,7 +57,6 @@ pub struct CMapBindLayout {
     pub _pad0: [u8; 4],
     pub cube: [CSiftPreaggCubeDesc; crate::consts::SIFT_PREAGG_MAX_CUBES],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapListBindCtx {
@@ -78,7 +69,6 @@ pub struct CMapListBindCtx {
     pub validations: *mut c_void,
     pub validation_mem: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapTwoExtPlan {
@@ -106,7 +96,6 @@ pub struct CMapTwoExtPlan {
     pub jexpr_elem_slot: *mut i8,
     pub _pad6: [u8; 32],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapReqLeaf {
@@ -114,7 +103,6 @@ pub struct CMapReqLeaf {
     pub is_str: bool,
     pub month_inv: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapReqBind {
@@ -122,14 +110,12 @@ pub struct CMapReqBind {
     pub phys_leaf: c_int,
     pub is_month: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapAttrKey {
     pub req_idx: c_int,
     pub slot: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapDimBind {
@@ -137,7 +123,6 @@ pub struct CMapDimBind {
     pub req_zones: *mut *const SiftZone,
     pub req_zones_done: *mut bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPreaggVqual {
@@ -154,7 +139,6 @@ pub struct CMapPreaggVqual {
     pub lo: [i64; crate::consts::SIFT_PREAGG_VQUAL_MAX_SPANS],
     pub hi: [i64; crate::consts::SIFT_PREAGG_VQUAL_MAX_SPANS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapElemBind {
@@ -180,7 +164,6 @@ pub struct CMapElemBind {
     pub fdim_cube: [c_int; 16],
     pub _pad4b: [u8; 4],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPredBind {
@@ -195,7 +178,6 @@ pub struct CMapPredBind {
     pub nexc: c_int,
     pub _pad2: [u8; 4],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapBind {
@@ -239,7 +221,6 @@ pub struct CMapBind {
     pub cd_att_bloom: u64,
     pub cd_inputs: *const sift_abi::PgBitmapset,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapStoredPartCache {
@@ -266,7 +247,6 @@ pub struct CMapStoredPartCache {
     pub row_elems_gen: u64,
     pub row_elems: f64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapJExpr {
@@ -280,7 +260,6 @@ pub struct CMapJExpr {
     pub out_vec: CSiftVec,
     pub _pad_out: [u8; 520],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapDimCtx {
@@ -337,7 +316,6 @@ pub struct CMapDimCtx {
     pub derive_on: [bool; 64],
     pub _pad_end: [u8; 6],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapUnEmit {
@@ -360,7 +338,6 @@ pub struct CMapUnEmit {
     pub eidx: *mut u32,
     pub _pad6: [u8; 16],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapAggPipe {
@@ -387,7 +364,6 @@ pub struct CMapAggPipe {
     pub arg_slot: *const c_int,
     pub _pad3: [u8; 368],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPullSpec {
@@ -398,7 +374,6 @@ pub struct CMapPullSpec {
     pub router: *const c_void,
     pub _pad2: [u8; 32],
 }
-
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapUnRun {
@@ -441,7 +416,6 @@ pub struct CMapUnRun {
     pub scope_col: c_int,
     pub _pad7b: [u8; 132],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapPreagg {
@@ -538,7 +512,6 @@ pub struct CMapPreagg {
     pub span_hi: [i64; crate::consts::SIFT_PREAGG_VQUAL_MAX_SPANS],
     pub misses: [u8; 200],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDerivedBase {
@@ -547,7 +520,6 @@ pub struct CSiftDerivedBase {
     pub leaf: *mut i16,
     pub required: *mut c_void,
 }
-
 impl Default for CSiftDerivedBase {
     fn default() -> Self {
         Self {
@@ -558,7 +530,6 @@ impl Default for CSiftDerivedBase {
         }
     }
 }
-
 /// C-ABI mirror of `SiftPreaggStored` (`src/col/f2/journal.h`, 7776 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -598,7 +569,6 @@ pub struct CSiftPreaggStored {
     pub cd: *const c_void,
     pub cd_part_gen: u64,
 }
-
 /// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -616,7 +586,6 @@ pub struct CSiftStoreQuals {
     pub _pad2: u32,
     pub rt: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggVisibleParts {
@@ -625,7 +594,6 @@ pub struct CSiftPreaggVisibleParts {
     pub nclean: c_int,
     pub nparts: c_int,
 }
-
 /// C-ABI mirror of `SiftPreaggVqual` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -644,11 +612,7 @@ pub struct CSiftPreaggVqual {
     pub lo: [i64; crate::consts::SIFT_PREAGG_VQUAL_MAX_SPANS],
     pub hi: [i64; crate::consts::SIFT_PREAGG_VQUAL_MAX_SPANS],
 }
-
-pub use sift_pg_f2_storage::host::CSiftPartDescHead;
-
-pub use sift_pg_f2_storage::host::CSiftF2GranOffer;
-
+pub use sift_pg_f2_storage::host::{CSiftF2GranOffer, CSiftPartDescHead};
 /// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -656,7 +620,6 @@ pub struct CPreaggKeyDict {
     pub d: sift_pg_base::abi::sift_types::SiftGranuleDict,
     pub gen_id: u64,
 }
-
 impl CPreaggKeyDict {
     #[inline]
     pub const fn zeroed() -> Self {
@@ -672,7 +635,6 @@ impl CPreaggKeyDict {
         }
     }
 }
-
 /// C-ABI mirror of `SiftPreaggScopeBind` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -681,7 +643,6 @@ pub struct CSiftPreaggScopeBind {
     pub scope_dim: c_int,
     pub weights: *const c_void,
 }
-
 /// C-ABI mirror of `SiftPreaggBindLayout` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -689,7 +650,6 @@ pub struct CSiftPreaggBindLayout {
     pub ncubes: c_int,
     pub cube: [CSiftPreaggCubeDesc; crate::consts::SIFT_PREAGG_MAX_CUBES],
 }
-
 /// C-ABI mirror of `UnDictPairSlot` (`src/col/f2/agg/unnest/dict_int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -700,5 +660,4 @@ pub struct CUnDictPairSlot {
     pub multi: u8,
     pub used: u8,
 }
-
 pub use self::CPreaggKeyDict as CSiftKeyDict;

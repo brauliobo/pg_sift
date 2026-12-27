@@ -1,19 +1,14 @@
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use super::{CCdScanInfo, CF2KeyRange};
 use crate::f2::manifest::col_delta_types::CSiftColDeltaStage;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
+use crate::f2::storage::abi::{sift_f2_pg_next_full_xid, sift_f2st_phase_visit};
 use crate::f2::storage::compact::runner::pg_try::pg_try_into_err;
 use crate::f2::storage::l0::ops::CStageBy;
-
-use crate::f2::storage::abi::{sift_f2_pg_next_full_xid, sift_f2st_phase_visit};
-use crate::host::sift_cache_create_context;
-use crate::host::sift_horizon;
-
+use crate::host::{sift_cache_create_context, sift_horizon};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::abi::pg_sys::GetMemoryChunkSpace;
 unsafe extern "C" {
     pub(crate) fn sift_cd_pg_mcxt_op(
@@ -138,17 +133,13 @@ unsafe extern "C" {
     pub(crate) fn sift_cd_pg_moved_gate();
     fn sift_col_options_skip_index(rel: *mut HostRel) -> *const c_char;
     fn sift_col_options_time_slice(rel: *mut HostRel) -> *const c_char;
-
 }
 use crate::pg::externs::sift_f2_invalidator_register;
-
 #[inline]
 unsafe fn sift_col_rel_private(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx) -> *const c_void {
     (unsafe { crate::host::sift_col_rel_private(rel, cx) }).cast_const()
 }
-
 pub(crate) use crate::host::sift_col_track_on;
-
 pub(crate) unsafe fn sift_cd_pg_chunk_space(ptr: *mut c_void) -> usize {
     if ptr.is_null() {
         0
@@ -156,35 +147,31 @@ pub(crate) unsafe fn sift_cd_pg_chunk_space(ptr: *mut c_void) -> usize {
         unsafe { GetMemoryChunkSpace(ptr) }
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_misc_hook(kind: c_int, tag: c_int, msg: *const c_char) {
-    if kind == 0 {
-        if (1..=5).contains(&tag) {
-            // SAFETY: records phase visit.
-            unsafe { sift_f2st_phase_visit(90 + tag - 1) };
-        }
-    } else if kind == 1 {
-        let mut eb = SiftErrBuf::zeroed();
-        unsafe {
+    unsafe {
+        if kind == 0 {
+            if (1..=5).contains(&tag) {
+                sift_f2st_phase_visit(90 + tag - 1);
+            }
+        } else if kind == 1 {
+            let mut eb = SiftErrBuf::zeroed();
             pg_try_into_err(&mut eb, move || match tag {
                 1 => sift_cd_pg_locate_gate(),
                 2 => sift_cd_pg_moved_gate(),
                 _ => {}
-            })
-        };
-    } else if kind == 2 && !msg.is_null() {
-        let s = unsafe { CStr::from_ptr(msg) }.to_string_lossy();
-        let _ = crate::f2::storage::tier::policy::pg_ereport(
-            crate::f2::storage::tier::policy::PG_DEBUG1,
-            0,
-            &s,
-            None,
-        );
+            });
+        } else if kind == 2 && !msg.is_null() {
+            let s = CStr::from_ptr(msg).to_string_lossy();
+            let _ = crate::f2::storage::tier::policy::pg_ereport(
+                crate::f2::storage::tier::policy::PG_DEBUG1,
+                0,
+                &s,
+                None,
+            );
+        }
     }
 }
-
 use sift_pg_table::common::SyncCacheKind;
-
 static CD_REMAP_KIND: SyncCacheKind = SyncCacheKind(crate::host::CCacheKind {
     name: c"f2_col_delta_remaps".as_ptr(),
     oldest: Some(super::remap::sift_rs_cd_remap_oldest_cb),
@@ -194,13 +181,11 @@ static CD_REMAP_KIND: SyncCacheKind = SyncCacheKind(crate::host::CCacheKind {
     bytes: Some(super::remap::sift_rs_cd_remap_bytes_cb),
     ctx: ptr::null_mut(),
 });
-
 unsafe extern "C" fn cd_xact_cb_rs(event: c_int, _arg: *mut c_void) {
     if matches!(event, 0..=4) {
         super::remap::sift_rs_cd_remap_xact_end_cb(event == 0 || event == 1);
     }
 }
-
 unsafe extern "C" fn cd_subxact_cb_rs(
     event: c_int,
     _my_subid: u32,
@@ -211,7 +196,6 @@ unsafe extern "C" fn cd_subxact_cb_rs(
         super::remap::sift_rs_cd_remap_sub_abort_cb();
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_remap_init_try(
     cx_out: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
@@ -226,7 +210,6 @@ pub(crate) unsafe fn sift_cd_pg_remap_init_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
     rel: *mut HostRel,
     cx: *mut sift_abi::HostMemCtx,
@@ -247,58 +230,58 @@ pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_horizon_pinned_try(
     rel: *mut HostRel,
     pinned_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let xid = unsafe { sift_cd_pg_top_xid() };
-    let target = if xid != 0 {
-        xid
-    } else {
-        unsafe { sift_f2_pg_next_full_xid() }
-    };
     unsafe {
+        let xid = sift_cd_pg_top_xid();
+        let target = if xid != 0 {
+            xid
+        } else {
+            sift_f2_pg_next_full_xid()
+        };
         pg_try_into_err(err, move || {
             *pinned_out = sift_horizon(rel).value < target;
         })
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_serial_err_try(
     rel: *mut HostRel,
     recycled: bool,
     part_id: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rname = unsafe { CStr::from_ptr(sift_cd_pg_rel_name(rel)) }.to_string_lossy();
-    let (msg, hint) = if recycled {
-        (
-            format!(
-                "sift index \"{rname}\": a column delta page was recycled during the scan, retry"
-            ),
-            Some(
-                "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.",
-            ),
-        )
-    } else {
-        (
-            format!(
-                "sift index \"{rname}\": column delta anchor of partition {part_id} moved during read, retry"
-            ),
-            None,
-        )
-    };
-    let code = crate::f2::storage::tier::policy::pg_errcode(b"40001");
-    let m = std::ffi::CString::new(msg).unwrap_or_default();
-    let h = hint.map(|s| std::ffi::CString::new(s).unwrap_or_default());
-    let mut top = crate::f2::storage::tier::policy::CTierPgOp {
-        n0: crate::f2::storage::tier::policy::PG_ERROR,
-        n1: code,
-        s0: m.as_ptr(),
-        s1: h.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
-        ..Default::default()
-    };
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_op_try(8, &mut top, err) }
+    unsafe {
+        let rname = CStr::from_ptr(sift_cd_pg_rel_name(rel)).to_string_lossy();
+        let (msg, hint) = if recycled {
+            (
+                format!(
+                    "sift index \"{rname}\": a column delta page was recycled during the scan, retry"
+                ),
+                Some(
+                    "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.",
+                ),
+            )
+        } else {
+            (
+                format!(
+                    "sift index \"{rname}\": column delta anchor of partition {part_id} moved during read, retry"
+                ),
+                None,
+            )
+        };
+        let code = crate::f2::storage::tier::policy::pg_errcode(b"40001");
+        let m = std::ffi::CString::new(msg).unwrap_or_default();
+        let h = hint.map(|s| std::ffi::CString::new(s).unwrap_or_default());
+        let mut top = crate::f2::storage::tier::policy::CTierPgOp {
+            n0: crate::f2::storage::tier::policy::PG_ERROR,
+            n1: code,
+            s0: m.as_ptr(),
+            s1: h.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+            ..Default::default()
+        };
+        crate::f2::storage::tier::policy::sift_tier_pg_op_try(8, &mut top, err)
+    }
 }

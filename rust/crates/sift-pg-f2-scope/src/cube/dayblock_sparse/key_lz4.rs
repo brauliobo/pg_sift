@@ -1,5 +1,4 @@
 use super::*;
-
 pub(crate) unsafe fn sparse_merge_day_inner(
     c: &mut WireCurC,
     sh: &SiftScopeShapeC,
@@ -8,7 +7,6 @@ pub(crate) unsafe fn sparse_merge_day_inner(
     dst: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cube = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
         let ok = sparse_read_day_inner(c, sh, vf, day_id, true, cube.as_mut_ptr(), err)?;
@@ -31,11 +29,6 @@ pub(crate) unsafe fn sparse_merge_day_inner(
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_dayblock_pack_key`.
-///
-/// # Safety
-/// `dt`, `out_buf`, `entry`, and `ok_out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_dayblock_pack_key(
     key_ord: u32,
     dt: *const SiftScopeDayTableC,
@@ -44,7 +37,6 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
         if force_dense || dt.is_null() {
@@ -64,8 +56,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        let mut nmonths = 0u32;
-        let mut k = 0u32;
+        let (mut nmonths, mut k) = (0u32, 0u32);
         while k < dtr.n {
             let mid = scope_month_of(sift_scope_day_start((*dtr.e.add(k as usize)).day_id));
             nmonths += 1;
@@ -86,13 +77,11 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         let mut raw = Vec::new();
         sparse_write_header_vec(&mut raw, &dtr.shape, vf);
         put_var(&mut raw, u64::from(nmonths));
-        let mut prev_mid = first_mid;
-        let mut i = 0u32;
+        let (mut prev_mid, mut i) = (first_mid, 0u32);
         while i < dtr.n {
             let mid = scope_month_of(sift_scope_day_start((*dtr.e.add(i as usize)).day_id));
             let mstart = sift_scope_day_of(sift_scope_month_start(mid));
-            let mut j = i;
-            let mut mask = 0u32;
+            let (mut j, mut mask) = (i, 0u32);
             while j < dtr.n {
                 let dj = (*dtr.e.add(j as usize)).day_id;
                 if scope_month_of(sift_scope_day_start(dj)) != mid {
@@ -143,7 +132,6 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         SiftStatus::Ok
     }
 }
-
 fn sparse_read_key_month_hdr(
     c: &mut WireCurC,
     mi: u64,
@@ -165,7 +153,6 @@ fn sparse_read_key_month_hdr(
     }
     true
 }
-
 fn sparse_key_open(
     c: &mut WireCurC,
     entry: &SiftScopeDayBlockEntryC,
@@ -185,7 +172,6 @@ fn sparse_key_open(
     *cur_mid = i64::from(entry.month_id);
     true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sparse_key_walk_inner(
     bytes: *const c_char,
@@ -198,7 +184,6 @@ pub(crate) unsafe fn sparse_key_walk_inner(
     dst: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) == 0
         {
@@ -210,9 +195,7 @@ pub(crate) unsafe fn sparse_key_walk_inner(
         };
         let mut c = WireCurC::from_raw(raw_slice.as_ptr().cast::<c_char>(), raw_slice.len());
         let mut sh = SiftScopeShapeC::default();
-        let mut vf = 0u8;
-        let mut nmonths = 0u64;
-        let mut cur_mid = 0i64;
+        let (mut vf, mut nmonths, mut cur_mid) = (0u8, 0u64, 0i64);
         if sparse_key_open(&mut c, entry, &mut sh, &mut vf, &mut nmonths, &mut cur_mid) {
             for mi in 0..nmonths {
                 if c.bad {
@@ -261,11 +244,6 @@ pub(crate) unsafe fn sparse_key_walk_inner(
         Ok(!c.bad && c.p == c.end)
     }
 }
-
-/// FFI entrypoint for `sift_dayblock_sparse_key_walk`.
-///
-/// # Safety
-/// Pointers must be valid for their declared use.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
     bytes: *const c_char,
@@ -279,7 +257,6 @@ pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match sparse_key_walk_inner(bytes, &*entry, lo_day, hi_day, out, any, per_day, dst, err) {
             Ok(ok) => {
@@ -290,7 +267,6 @@ pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
         }
     }
 }
-
 pub(crate) fn lz4_wrap_write_alg_vec(raw: &[u8], alg_base: u8, out: &mut Vec<u8>) {
     let packed = if raw.len() >= 128 && scope_inner_lz4() {
         lz4_try_compress(raw)
@@ -307,7 +283,6 @@ pub(crate) fn lz4_wrap_write_alg_vec(raw: &[u8], alg_base: u8, out: &mut Vec<u8>
         out.extend_from_slice(raw);
     }
 }
-
 pub(crate) unsafe fn lz4_wrap_read_ex_inner(
     bytes: *const c_char,
     len: u32,
@@ -317,7 +292,6 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
     is_sparse: *mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *owned = false;
         sift_pg_base::guard::write_opt(is_sparse, false);
@@ -327,10 +301,8 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
         let alg = *bytes as u8;
         if alg == 0 || (!is_sparse.is_null() && alg == 2) {
             sift_pg_base::guard::write_opt(is_sparse, alg == 2);
-
             *raw_out = bytes.add(1).cast_mut();
             *raw_len = len - 1;
-
             return Ok(true);
         }
         if (alg != 1 && (is_sparse.is_null() || alg != 3)) || len < 5 {

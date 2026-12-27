@@ -1,12 +1,8 @@
-//! PostgreSQL server symbols (and two C page shims) shared by `sift-ffi` and `sift-pg-*` crates.
-
 use core::ffi::{c_char, c_int, c_void};
-
 use sift_abi::{
     HostMemCtx, HostRel, HostSlot, PgBitmapset, PgExplainState, PgExprContext, PgList, PgNode,
     PgTupleDesc,
 };
-
 unsafe extern "C" {
     pub fn AllocSetContextCreateInternal(
         parent: *mut HostMemCtx,

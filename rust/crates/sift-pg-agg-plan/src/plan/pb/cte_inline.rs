@@ -1,20 +1,12 @@
-//! Rust implementation of `cte_inline_ctes`, `mark_cte`, and `mark_scope_dimensions`
-//! (replacing `op_cte` cases 5/6/7 C loops).
-
 use super::backend;
 use super::backend::query;
-use crate::plan::pb::leaf::pb_slice_ro;
-use core::ffi::c_void;
-
-use sift_host::SiftError;
-
-use crate::plan::cte::trial::sift_rs_cte_copy_cap;
-
 use super::refuse::agg_refuse_rs;
 use super::{list_len, list_nth};
-
 use crate::plan::consts::{AGG_REFUSE_JOIN, CMD_SELECT, CTE_MAX_COPIES, CTE_MAX_NESTED_COPIES};
-
+use crate::plan::cte::trial::sift_rs_cte_copy_cap;
+use crate::plan::pb::leaf::pb_slice_ro;
+use core::ffi::c_void;
+use sift_host::SiftError;
 fn plain_agg_cte_body(body: *const c_void) -> bool {
     let qi = query::query_info(body.cast_mut());
     let ql = query::query_lists(body.cast_mut());
@@ -22,14 +14,12 @@ fn plain_agg_cte_body(body: *const c_void) -> bool {
         return false;
     }
     let mut rm = backend::cte_gsets::cte_dependencies::RowMarks::default();
-
     rm.query = body.cast_mut();
     if rm.execute().is_err() || rm.present != 0 {
         return false;
     }
     (qi.flags & 1) != 0 || !ql.groups.is_null() || !ql.grouping_sets.is_null()
 }
-
 pub fn cte_inline_ctes_impl(
     q: *mut c_void,
     w: *mut c_void,
@@ -37,13 +27,11 @@ pub fn cte_inline_ctes_impl(
     mark_dimensions: bool,
 ) -> Result<(), SiftError> {
     let mut init = backend::cte_gsets::InitWalk::default();
-
     init.query = q;
     init.walk = w;
     init.scope_only = u64::from(scope_only);
     init.execute()?;
     let with_qs = init.query;
-
     let gf = query::guc_flags();
     let scope_en = (gf.flags & (1 << 3)) != 0;
     if !scope_only && scope_en {
@@ -53,7 +41,6 @@ pub fn cte_inline_ctes_impl(
             let ctes = ql.ctes;
             for j in 0..list_len(ctes) {
                 let mut md = backend::cte_gsets::cte_dependencies::PrepareProof::default();
-
                 md.owner = wi;
                 md.cte = list_nth(ctes, j);
                 md.walk = w;
@@ -66,23 +53,19 @@ pub fn cte_inline_ctes_impl(
         }
     }
     let mut fin = backend::cte_gsets::cte_dependencies::EndProof::default();
-
     fin.owner = q;
     fin.walk = w;
     fin.flags = u64::from(scope_only);
     fin.execute()
 }
-
 pub fn mark_cte_impl(
     q: *mut c_void,
     cte: *mut c_void,
     read: *mut c_void,
     w: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut info = backend::cte_gsets::ReadCte::default();
-
         info.query = q;
         info.cte = cte;
         info.reader = read;
@@ -91,9 +74,7 @@ pub fn mark_cte_impl(
         if info.accepted == 0 {
             return Ok(());
         }
-        let body = info.reader;
-        let n_body = info.count as usize;
-        let copies = info.index as i32;
+        let (body, n_body, copies) = (info.reader, info.count as usize, info.index as i32);
         let bc = pb_slice_ro::<i32>(info.query, n_body);
         let be = pb_slice_ro::<i32>(info.cte, n_body);
         let max_copies = sift_rs_cte_copy_cap(
@@ -108,7 +89,6 @@ pub fn mark_cte_impl(
         let gf = query::guc_flags();
         let explain_ref = (gf.flags & (1 << 8)) != 0;
         let mut fin = backend::cte_gsets::InlineCte::default();
-
         fin.query = q;
         fin.cte = cte;
         fin.reader = read;

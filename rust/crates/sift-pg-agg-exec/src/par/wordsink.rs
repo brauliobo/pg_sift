@@ -1,35 +1,28 @@
-//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/wordsink.c` (226 LOC).
-
-use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
-use crate::par::winpart::SIFT_ERR_SERIAL;
-use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
-use core::ptr;
-use sift_abi::agg::SIFT_STR_NULL;
-use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
-
+use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
 use crate::c::sift_host_limit_get;
-use crate::par::group_key::{CSiftParGroupSpec, CSiftStrRef};
-use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::abi::spec::CSiftAggSpec;
 use crate::common::{agg_class_of_oid, vec_is_valid};
 use crate::consts::{
     INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR,
     SAGG_SUM,
 };
 use crate::par::group::CSiftParGroupBatch;
+use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
+use crate::par::group_key::{CSiftParGroupSpec, CSiftStrRef};
+use crate::par::winpart::SIFT_ERR_SERIAL;
+use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-
+use core::ffi::c_void;
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::agg::SIFT_STR_NULL;
+use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 const SIGN_FLIP: u64 = 1u64 << 63;
 const NULL_WORD: u64 = u64::MAX;
 const INLINE_BYTES: usize = 12;
 use crate::abi::par::SIFT_PAR_WORD_AGGS;
 pub use crate::consts::SIFT_PAR_GROUP_MAX_SUM;
-pub use sift_pg_base::abi::consts::SAGG_SRC_ATTR;
-pub use sift_pg_base::abi::consts::SIFT_ERR_ARENA_FULL;
-
+pub use sift_pg_base::abi::consts::{SAGG_SRC_ATTR, SIFT_ERR_ARENA_FULL};
 /// C-ABI mirror of `SiftParWordSlot` (`src/agg/par/ffi.h`, size 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -38,7 +31,6 @@ pub struct CSiftParWordSlot {
     pub valid: bool,
     pub _pad0: [u8; 3],
 }
-
 /// C-ABI mirror of `SiftParWordShape` (`src/agg/par/ffi.h`, size 632).
 #[repr(C)]
 #[derive(Debug)]
@@ -50,7 +42,6 @@ pub struct CSiftParWordShape {
     pub n_slot: [i8; SIFT_PAR_WORD_AGGS],
     pub v_slot: [i8; SIFT_PAR_WORD_AGGS],
 }
-
 #[inline]
 const fn plain_col(c: &CSiftAggCol, via: u32) -> bool {
     if c.src == via {
@@ -58,18 +49,12 @@ const fn plain_col(c: &CSiftAggCol, via: u32) -> bool {
     }
     c.src == SAGG_SRC_ATTR && c.derive == 0 && c.jleaf == 0 && c.scale == 0 && c.attno > 0
 }
-
-/// Checks whether `sp` matches the parallel word-sink shape (`sift_par_word_shape`).
-///
-/// # Safety
-/// `sp_raw` and `sh_raw` must be valid pointers.
 pub unsafe extern "C" fn sift_par_word_shape(
     sp_raw: *const c_void,
     via: u32,
     attr_text: bool,
     sh_raw: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sp, sh) = (
             &*sp_raw.cast::<CSiftAggSpec>(),
@@ -91,8 +76,7 @@ pub unsafe extern "C" fn sift_par_word_shape(
         if !eligible {
             return false;
         }
-        let naggs = sp.naggs;
-        let nkeys = sp.nkeys;
+        let (naggs, nkeys) = (sp.naggs, sp.nkeys);
         let max_keys =
             sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         if !(1..=(SIFT_PAR_WORD_AGGS as i32)).contains(&naggs) || nkeys > max_keys {
@@ -100,7 +84,6 @@ pub unsafe extern "C" fn sift_par_word_shape(
         }
         ptr::write_bytes(sh_raw.cast::<CSiftParWordShape>(), 0, 1);
         sh.nk = nkeys;
-
         let mut strs = 0u32;
         for (i, c) in sift_pg_base::guard::opt_slice(sp.key, nkeys as usize)
             .iter()
@@ -117,7 +100,6 @@ pub unsafe extern "C" fn sift_par_word_shape(
             }
         }
         sh.gs.strs = strs;
-
         let max_sum =
             sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         let mut nsum = 0i32;
@@ -164,8 +146,6 @@ pub unsafe extern "C" fn sift_par_word_shape(
         true
     }
 }
-
-/// Pure Rust `SiftParWords` sink state.
 #[derive(Debug)]
 pub struct RsParWords {
     nk: usize,
@@ -182,20 +162,11 @@ pub struct RsParWords {
     str_ref: [Vec<CSiftStrRef>; SIFT_PAR_GROUP_MAX_KEYS],
     inl: [Vec<u8>; SIFT_PAR_GROUP_MAX_KEYS],
 }
-
-/// Creates a `RsParWords` handle (`sift_rs_par_words_new`).
-///
-/// # Safety
-/// `sh_raw` must be a valid `SiftParWordShape *`.
 pub unsafe fn sift_rs_par_words_new(sh_raw: *const c_void, cap: u32) -> *mut c_void {
-    // SAFETY: caller guarantees `sh_raw` points to a valid `SiftParWordShape`.
     let sh = unsafe { &*sh_raw.cast::<CSiftParWordShape>() };
     let nk = sh.nk as usize;
-    let gs_nk = usize::from(sh.gs.nk);
-    let strs = sh.gs.strs;
-    let nsum = sh.nsum as usize;
+    let (gs_nk, strs, nsum) = (usize::from(sh.gs.nk), sh.gs.strs, sh.nsum as usize);
     let cap_u = cap as usize;
-
     let mut slot_agg = Vec::with_capacity(nsum);
     let mut slot_valid = Vec::with_capacity(nsum);
     for slot in &sh.slot[..nsum] {
@@ -247,41 +218,23 @@ pub unsafe fn sift_rs_par_words_new(sh_raw: *const c_void, cap: u32) -> *mut c_v
     }))
     .cast()
 }
-
-/// Drops a `RsParWords` handle (`sift_rs_par_words_drop`).
-///
-/// # Safety
-/// `p` must be null or returned by `sift_rs_par_words_new`.
 pub unsafe extern "C" fn sift_rs_par_words_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was created via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<RsParWords>()) });
     }
 }
-
-/// Resets `RsParWords` (`sift_par_words_reset`).
-///
-/// # Safety
-/// `p` must be a valid `RsParWords` handle.
 pub unsafe fn sift_rs_par_words_reset(p: *mut c_void) {
-    // SAFETY: `p` is valid.
     let w = unsafe { &mut *p.cast::<RsParWords>() };
     w.n = 0;
     w.serial = false;
     w.full = false;
 }
-
-/// Sinks a batch into `RsParWords` (`sift_par_words_sink`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_par_words_sink(
     arg: *mut c_void,
     bs: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &mut *arg.cast::<RsParWords>();
         if w.serial || w.full {
@@ -361,23 +314,11 @@ pub unsafe fn sift_rs_par_words_sink(
         }
     }
 }
-
-/// Checks if `RsParWords` halted (`sift_rs_par_words_halted`).
-///
-/// # Safety
-/// `p` must be a valid `RsParWords` handle.
 pub unsafe fn sift_rs_par_words_halted(p: *const c_void) -> bool {
-    // SAFETY: `p` is valid.
     let w = unsafe { &*p.cast::<RsParWords>() };
     w.serial || w.full
 }
-
-/// Fills `SiftErr` if `RsParWords` refused the batch (`sift_par_words_refused`).
-///
-/// # Safety
-/// `p` and `err` must be valid pointers.
 pub unsafe fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &*p.cast::<RsParWords>();
         if w.serial {
@@ -388,7 +329,6 @@ pub unsafe fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> b
                 0,
                 c"the NULL key word is the scan's".as_ptr(),
             );
-
             return true;
         }
         if w.full {
@@ -399,19 +339,12 @@ pub unsafe fn sift_rs_par_words_refused(p: *const c_void, err: *mut c_void) -> b
                 0,
                 c"the pairs of the item are more than the sink holds".as_ptr(),
             );
-
             return true;
         }
         false
     }
 }
-
-/// Exports pointers to the accumulated batch arrays (`sift_par_words_out`).
-///
-/// # Safety
-/// `p` and `out_raw` must be valid pointers.
 pub unsafe fn sift_rs_par_words_out(p: *const c_void, out_raw: *mut c_void) {
-    // SAFETY: `p` and `out_raw` point to valid structs.
     let (w, out) = unsafe {
         (
             &*p.cast::<RsParWords>(),
@@ -435,12 +368,10 @@ pub unsafe fn sift_rs_par_words_out(p: *const c_void, out_raw: *mut c_void) {
         out.arg[m] = w.sum[m].as_ptr();
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftParWordSlot>() == 8);
     assert!(offset_of!(CSiftParWordSlot, agg) == 0);
     assert!(offset_of!(CSiftParWordSlot, valid) == 4);
-
     assert!(size_of::<CSiftParWordShape>() == 632);
     assert!(offset_of!(CSiftParWordShape, gs) == 0);
     assert!(offset_of!(CSiftParWordShape, nk) == 80);
@@ -448,7 +379,6 @@ const _: () = {
     assert!(offset_of!(CSiftParWordShape, slot) == 88);
     assert!(offset_of!(CSiftParWordShape, n_slot) == 600);
     assert!(offset_of!(CSiftParWordShape, v_slot) == 616);
-
     assert!(size_of::<CSiftParGroupBatch>() == 1040);
     assert!(offset_of!(CSiftParGroupBatch, n) == 0);
     assert!(offset_of!(CSiftParGroupBatch, key) == 8);

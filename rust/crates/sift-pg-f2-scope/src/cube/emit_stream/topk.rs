@@ -1,13 +1,11 @@
 use super::init::{stream_pack_topk_block, stream_topk_append_raw, stream_topk_flush_block};
 use super::*;
-
 unsafe fn stream_topk_key(
     s: &mut SiftEmitStreamState,
     rec: &SiftKeyRecC,
     out_root: &mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_f2a_mcxt_switch(s.mcxt);
         let mut status = SiftStatus::Ok;
@@ -43,7 +41,6 @@ unsafe fn stream_topk_key(
             sift_f2a_mcxt_switch(old);
             return status;
         }
-
         if s.topk_blk_keys == SIFT_SCOPE_KEY_BLOCK {
             status = stream_topk_flush_block(s, err);
         }
@@ -59,13 +56,11 @@ unsafe fn stream_topk_key(
         status
     }
 }
-
 unsafe fn ensure_l1_hi_pool(
     s: &mut SiftEmitStreamState,
     mut zeros_before: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.has_l1_hi_pool {
             return SiftStatus::Ok;
@@ -95,16 +90,10 @@ unsafe fn ensure_l1_hi_pool(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_emit_stream_key_begin`.
-///
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn sift_rs_f2a_emit_stream_key_begin(
     st: *mut SiftEmitStreamState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `st` is valid.
     let s = unsafe { &mut *st };
     if s.in_key {
         return set_err(
@@ -118,11 +107,6 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_begin(
     s.key_l1_count = 0;
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_emit_stream_stitch_l1_desc`.
-///
-/// # Safety
-/// `st` and `d` must be valid.
 pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
     st: *mut SiftEmitStreamState,
     d: *const SiftScopeL1NodeC,
@@ -130,7 +114,6 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
     need_off64: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *st;
         crate::try_status!(sift_rs_f2a_scpool_append(
@@ -157,17 +140,11 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_emit_stream_l1_node`.
-///
-/// # Safety
-/// `st` and `nr` must be valid.
 pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
     st: *mut SiftEmitStreamState,
     nr: *const SiftKeyNodeRecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *st;
         if !s.in_key {
@@ -177,8 +154,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
                 "scope emit stream: l1_node without key_begin",
             );
         }
-        let mut d = SiftScopeL1NodeC::default();
-        let mut hi = 0u32;
+        let (mut d, mut hi) = (SiftScopeL1NodeC::default(), 0u32);
         crate::try_status!(sift_rs_f2a_emit_l1_node(
             s.out,
             s.l1_start,
@@ -200,14 +176,12 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn stream_record_root(
     s: &mut SiftEmitStreamState,
     root: &SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let key_ord = s.nkeys;
-    // SAFETY: appends root descriptor to `s.root_pool`.
     crate::try_status!(unsafe {
         sift_rs_f2a_scpool_append(
             &mut s.root_pool,
@@ -222,17 +196,11 @@ pub(super) unsafe fn stream_record_root(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_emit_stream_key_finish`.
-///
-/// # Safety
-/// `st` and `rec` must be valid.
 pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
     st: *mut SiftEmitStreamState,
     rec: *mut SiftKeyRecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, rr) = (&mut *st, &*rec);
         if !s.in_key {
@@ -242,16 +210,11 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 "scope emit stream: key_finish without key_begin",
             );
         }
-        let key_ord = s.nkeys;
-        let mut root = rr.root;
+        let (key_ord, mut root) = (s.nkeys, rr.root);
         s.in_key = false;
         root.l1_first = s.key_l1_first;
         root.l1_count = s.key_l1_count;
-
-        // 1. TOPK
         crate::try_status!(stream_topk_key(s, rr, &mut root, err));
-
-        // 2. MONTHMAP
         if (rr.root.flags & SIFT_L2_HAS_MONTHMAP) != 0 {
             let off = s.mm_wr.len;
             if !rr.from.is_null() {
@@ -281,8 +244,6 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             }
             crate::try_status!(sift_f2a_scope_write_pad(ptr::from_mut(&mut s.mm_wr), err));
         }
-
-        // 3. L2
         crate::try_status!(sift_rs_f2a_emit_l2_root(
             &mut s.l2_wr,
             0,
@@ -292,8 +253,6 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             s.opt,
             err
         ));
-
-        // 4 & 5. YEARS & DAYBLOCKS
         let append_desc = |pool: &mut SiftScopePoolC,
                            ptr_raw: *const c_void,
                            n: u32,
@@ -357,8 +316,6 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             }
             crate::try_status!(res);
         }
-
-        // 6. EXCL
         if s.has_excl {
             let (mut nk, mut ny, mut nm, mut ndb) = (0u32, 0u32, 0u32, 0u32);
             crate::try_status!(sift_rs_f2a_emit_excl_key(
@@ -424,8 +381,6 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 ),
             );
         }
-
-        // 7. Record finalized root
         crate::try_status!(stream_record_root(s, &root, err));
         if s.sharing_room {
             stream_share_room(s);
@@ -436,12 +391,10 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn finish_topk_section(
     s: &mut SiftEmitStreamState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out = s.out;
         let start = match super::finish::begin_sec(s, SEC_SCOPE_TOPK, err) {
@@ -519,10 +472,8 @@ pub(super) unsafe fn finish_topk_section(
             }
         }
         s.dir[s.nsec as usize].flags = flags as u16;
-
         sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start);
         pfree(s.topk_blk.data);
-
         s.topk_blk = StringInfoDataC::default();
         s.topk_dir.clear();
         SiftStatus::Ok

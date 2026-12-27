@@ -1,39 +1,30 @@
-//! Live C-ABI cutover for `src/core/maint/{maint.c, sched_pg.c, vacuum.c}` orchestration,
-//! backed by `sift-maint::orch` and `sift-maint::step_acct`.
-
+use crate::guard::opt_slice;
+use crate::hooks::pg_alloc_u8 as pg_alloc;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_pg_base::host_result;
-
+use sift_abi::ffi::CSiftExtent;
 use sift_host::SiftError;
 use sift_maint::orch::{
     MakeRoomAction, SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, eval_make_room_step,
     self_promote_threshold, should_self_promote,
 };
-
-use crate::guard::opt_slice;
-use crate::hooks::pg_alloc_u8 as pg_alloc;
-use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::abi::engine::CSiftSegEntry;
-
+use sift_pg_base::host_result;
 const MAX_MOPS_KINDS: usize = 4;
 use crate::abi::consts::SIFT_GOAL_ANY;
-use sift_abi::engine::GOAL_REWRITE as SIFT_GOAL_REWRITE;
 pub use sift_abi::engine::JOB_MERGE as SIFT_JOB_MERGE;
-use sift_abi::engine::JOB_REWRITE as SIFT_JOB_REWRITE;
-use sift_abi::engine::SIFT_GOAL_BACKGROUND;
+use sift_abi::engine::{
+    GOAL_REWRITE as SIFT_GOAL_REWRITE, JOB_REWRITE as SIFT_JOB_REWRITE, SIFT_GOAL_BACKGROUND,
+};
 pub use sift_pg_bm25::pg_b::maint::SIFT_JOB_PROMOTE;
-
 static MAINT_WRITTEN: AtomicU64 = AtomicU64::new(0);
-
 struct MopsRegistry {
     kinds: [*const c_void; MAX_MOPS_KINDS],
     n: usize,
 }
-
 thread_local! {
 static MOPS_REG: RefCell<MopsRegistry> = const {
     RefCell::new(MopsRegistry {
@@ -42,9 +33,6 @@ static MOPS_REG: RefCell<MopsRegistry> = const {
     })
 };
 }
-
-pub use sift_pg_base::abi::engine::CSiftMaintInputs;
-
 pub use crate::hooks::{
     host_async_request_try as sift_maint_host_async_request_try,
     host_bulk_load_pending as sift_maint_host_bulk_load_pending,
@@ -77,21 +65,13 @@ pub use crate::hooks::{
     host_vac_ops_flags as sift_maint_host_vac_ops_flags,
     host_vac_say_deferred_try as sift_maint_host_vac_say_deferred_try,
 };
-
-/// Direct C export: `maint_written_bytes`.
+pub use sift_pg_base::abi::engine::CSiftMaintInputs;
 pub extern "C" fn maint_written_bytes() -> u64 {
     MAINT_WRITTEN.load(Ordering::Relaxed)
 }
-
-/// Adds written bytes to the backend maintenance counter.
 pub fn sift_rs_maint_add_written(bytes: u64) {
     MAINT_WRITTEN.fetch_add(bytes, Ordering::Relaxed);
 }
-
-/// Direct C export: `sift_mops_register`.
-///
-/// # Safety
-/// `ops` must be a static `SiftMaintOps` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_register(ops: *const c_void) {
     MOPS_REG.with(|r| {
@@ -103,44 +83,37 @@ pub unsafe extern "C" fn sift_mops_register(ops: *const c_void) {
         }
     });
 }
-
-/// # Safety
-/// `index`, `out` must be valid.
 pub unsafe fn sift_rs_mops_of(
     index: *mut sift_abi::HostRel,
     out: *mut *const c_void,
 ) -> Result<(), SiftError> {
-    let (kinds, n) = MOPS_REG.with(|r| {
-        let reg = r.borrow();
-        (reg.kinds, reg.n)
-    });
-    let mut found: *const c_void = ptr::null();
-    for ops in kinds.iter().take(n) {
-        let hit = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: invokes `ops->is_index(index)`.
-            unsafe { sift_maint_host_mops_is_index_try(*ops, index, output, eb) }
-        })?;
-        if hit {
-            found = *ops;
-            break;
+    unsafe {
+        let (kinds, n) = MOPS_REG.with(|r| {
+            let reg = r.borrow();
+            (reg.kinds, reg.n)
+        });
+        let mut found: *const c_void = ptr::null();
+        for ops in kinds.iter().take(n) {
+            let hit = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_maint_host_mops_is_index_try(*ops, index, output, eb)
+            })?;
+            if hit {
+                found = *ops;
+                break;
+            }
         }
+        if let Some(o) = out.as_mut() {
+            *o = found;
+        }
+        Ok(())
     }
-    // SAFETY: `out` is writable.
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = found;
-    }
-    Ok(())
 }
-
-/// # Safety
-/// `index`, `segs`, `out` must be valid.
 pub unsafe fn sift_rs_maint_inputs(
     index: *mut sift_abi::HostRel,
     segs: *const CSiftSegEntry,
     n: c_int,
     out: *mut CSiftMaintInputs,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n_u = n.max(0) as usize;
         let sl = opt_slice(segs, n_u);
@@ -177,14 +150,12 @@ pub unsafe fn sift_rs_maint_inputs(
         Ok(())
     }
 }
-
 unsafe fn promote_sealed_inner(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     propagate: bool,
     limit: c_int,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n = 0;
         while n < limit {
@@ -201,8 +172,6 @@ unsafe fn promote_sealed_inner(
         Ok(n)
     }
 }
-
-/// Directory snapshot summary fetched from the host.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DirSnapInfo {
     pub nsegs: c_int,
@@ -213,15 +182,11 @@ pub struct DirSnapInfo {
     pub in_p0: bool,
     pub retry_at: i64,
 }
-
-/// Reads F1 directory snapshot summary fields under `SIFT_HOST_TRY`.
 pub unsafe fn read_dir_snap_info(index: *mut sift_abi::HostRel) -> Result<DirSnapInfo, SiftError> {
-    sift_pg_base::guard::host_out(DirSnapInfo::default(), |output, eb| {
-        // SAFETY: reads directory snapshot summary from host.
-        unsafe { sift_maint_host_dir_snap_info_try(index, output, eb) }
+    sift_pg_base::guard::host_out(DirSnapInfo::default(), |output, eb| unsafe {
+        sift_maint_host_dir_snap_info_try(index, output, eb)
     })
 }
-
 unsafe fn with_step_lock_progress<R>(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
@@ -231,7 +196,6 @@ unsafe fn with_step_lock_progress<R>(
     phase: *const c_char,
     f: impl FnOnce() -> Result<R, SiftError>,
 ) -> Result<Option<R>, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mode = sift_maint_host_step_lock_mode(ops);
         let got = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -248,20 +212,16 @@ unsafe fn with_step_lock_progress<R>(
             ))?;
             f()
         })();
-
         sift_maint_host_progress_end(began);
         sift_maint_host_errctx_pop(errctx_buf);
         sift_maint_host_page_unlock(index, mode);
-
         res.map(Some)
     }
 }
-
 unsafe fn make_room_locked_inner(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         loop {
             let snap = read_dir_snap_info(index)?;
@@ -295,9 +255,6 @@ unsafe fn make_room_locked_inner(
         }
     }
 }
-
-/// # Safety
-/// `ops`, `index`, `out` must be valid.
 pub unsafe fn sift_rs_mops_promote_locked(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
@@ -305,7 +262,6 @@ pub unsafe fn sift_rs_mops_promote_locked(
     propagate: bool,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if seal_active {
             let _ = make_room_locked_inner(ops, index)?;
@@ -320,9 +276,6 @@ pub unsafe fn sift_rs_mops_promote_locked(
         Ok(())
     }
 }
-
-/// # Safety
-/// `ops`, `index`, `errctx_buf`, `out` must be valid.
 pub unsafe fn sift_rs_mops_promote(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
@@ -331,7 +284,6 @@ pub unsafe fn sift_rs_mops_promote(
     errctx_buf: *mut c_void,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = with_step_lock_progress(
             ops,
@@ -349,16 +301,12 @@ pub unsafe fn sift_rs_mops_promote(
         Ok(())
     }
 }
-
-/// # Safety
-/// `ops`, `index`, `errctx_buf`, `out` must be valid.
 pub unsafe fn sift_rs_mops_make_room(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     errctx_buf: *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_maint_host_bulk_load_publish(index);
         let snap = read_dir_snap_info(index)?;
@@ -369,15 +317,11 @@ pub unsafe fn sift_rs_mops_make_room(
             let _got = sift_pg_base::guard::host_out(false, |output, eb| {
                 sift_maint_host_lock_try(index, true, mode, output, eb)
             })?;
-
             sift_maint_host_note_wait_done(start);
             sift_maint_host_errctx_push(errctx_buf, index);
-
             let res = make_room_locked_inner(ops, index);
-
             sift_maint_host_errctx_pop(errctx_buf);
             sift_maint_host_page_unlock(index, mode);
-
             made = res?;
             host_result!(sift_maint_host_log_stall_try(index, start))?;
         }
@@ -387,9 +331,6 @@ pub unsafe fn sift_rs_mops_make_room(
         Ok(())
     }
 }
-
-/// # Safety
-/// `ops`, `index`, `errctx_buf`, `out` must be valid.
 pub unsafe fn sift_rs_mops_merge_step(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
@@ -397,7 +338,6 @@ pub unsafe fn sift_rs_mops_merge_step(
     errctx_buf: *mut c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = with_step_lock_progress(
             ops,
@@ -429,9 +369,6 @@ pub unsafe fn sift_rs_mops_merge_step(
         Ok(())
     }
 }
-
-/// # Safety
-/// `ops`, `index`, `errctx_buf` must be valid.
 pub unsafe fn sift_rs_mops_after_seal(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
@@ -439,7 +376,6 @@ pub unsafe fn sift_rs_mops_after_seal(
     allow_self_promote: bool,
     errctx_buf: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let threshold = self_promote_threshold(allow_self_promote);
         if do_seal {
@@ -474,9 +410,6 @@ pub unsafe fn sift_rs_mops_after_seal(
         Ok(())
     }
 }
-
-/// # Safety
-/// `ops`, `index`, `errctx_buf`, `out` must be valid; `promoted_out` may be null.
 pub unsafe fn sift_rs_mops_rewrite_ex(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
@@ -484,7 +417,6 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
     promoted_out: *mut c_int,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let start = sift_maint_host_now_us();
         let mode = sift_maint_host_step_lock_mode(ops);
@@ -506,7 +438,6 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
         if due_res.is_err() || why.is_null() {
             sift_maint_host_errctx_pop(errctx_buf);
             sift_maint_host_page_unlock(index, mode);
-
             due_res?;
             if let Some(o) = out.as_mut() {
                 *o = -1;
@@ -529,7 +460,6 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
                 *po = sealed;
             }
             let mut dummy = false;
-
             host_result!(sift_maint_host_progress_begin_try(
                 index,
                 -1,
@@ -547,10 +477,8 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
                 let step_res = sift_pg_base::host_result!(sift_maint_host_merge_next_try(
                     ops, index, false, goal, true, &mut busy, &mut r
                 ));
-
                 sift_maint_host_errctx_pop(errctx_buf);
                 sift_maint_host_page_unlock(index, mode);
-
                 locked = false;
                 step_res?;
                 if r != SIFT_STEP_DONE {
@@ -569,7 +497,6 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
             }
             if n > 0 {
                 let mut dummy = false;
-
                 host_result!(sift_maint_host_progress_begin_try(
                     index,
                     -1,

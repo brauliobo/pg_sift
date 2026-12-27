@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`'s plan side.
-
 crate::agg_exec_hooks! {
     plan_expr: PlanExprHooks;
     [unsafe extern "C" ] unsafe fn sift_rs_acc_wide_overflow_err(err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;

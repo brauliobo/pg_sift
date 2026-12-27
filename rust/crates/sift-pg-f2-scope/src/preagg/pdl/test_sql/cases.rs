@@ -1,12 +1,8 @@
-//! Split submodule of `pdl_pg::test_sql`.
-
 use crate::preagg::pdl::test_sql::*;
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_sql(fcinfo: *mut sift_abi::HostCallInfo, which: i32) -> u64 {
     pg_call_val(|| dispatch_sql(fcinfo, which))
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_return_i64_row(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -18,16 +14,12 @@ pub unsafe extern "C" fn sift_test_return_i64_row(
         return_i64_row_rs(fcinfo, sl)
     })
 }
-
 pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) {
-    // SAFETY: `pa` is a valid `SiftPreaggBuild` pointer.
     unsafe { (*pa.cast::<crate::shared::CPreaggBuild>()).reverse_dims = true };
 }
-
 pub(crate) fn sift_host_derived_test_add_pages_records(pages: u64, records: u64) {
     sift_pdl_note_reads(pages as usize, records as usize);
 }
-
 pub(crate) unsafe fn sift_host_derived_test_track_retired(
     part_cx: *mut sift_abi::HostMemCtx,
     live: *mut u64,
@@ -43,7 +35,6 @@ pub(crate) unsafe fn sift_host_derived_test_track_retired(
         Ok(())
     });
 }
-
 pub(crate) unsafe fn sift_host_test_list_emit_cell(
     rsi: *mut c_void,
     p0: *const c_char,
@@ -92,7 +83,6 @@ pub(crate) unsafe fn sift_host_test_list_emit_cell(
         f2t_srf_put_rs(rsi, &v, &n)
     });
 }
-
 pub(crate) unsafe fn sift_host_test_list_emit_cube(
     rsi: *mut c_void,
     part_gen: i64,
@@ -112,18 +102,15 @@ pub(crate) unsafe fn sift_host_test_list_emit_cube(
         f2t_srf_put_rs(rsi, &v, &[false; 5])
     });
 }
-
 pub(crate) unsafe fn sift_host_rel_is_derived(rel: *mut sift_abi::HostRel) -> bool {
     unsafe { sift_am_oid_is_derived(rel_am(rel.cast())) }
 }
-
 pub(crate) fn sift_host_test_nan_add(is_f4: bool, a: f64, b: f64) -> f64 {
     pg_call_val(|| {
         let pa = sift_pdl_pg_f4_datum_wide(a.to_bits(), b.to_bits(), u64::from(is_f4))?;
         Ok(f64::from_bits(pa))
     })
 }
-
 pub(crate) fn sift_pag_date_month_rs(days: i32) -> i32 {
     sift_pdl_date_month(days as isize as usize)
 }

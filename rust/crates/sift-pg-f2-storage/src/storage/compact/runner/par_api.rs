@@ -1,20 +1,9 @@
-//! Direct C-ABI entrypoints replacing `src/col/f2/compact/par.c` (521 C LOC).
-
-pub(crate) use crate::host::{
-    sift_par_end, sift_par_enter, sift_par_launch_workers, sift_par_setup, sift_par_terminate,
-    sift_par_wait,
-};
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
-
-use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{
     CExtent, CGranuleDesc, CRelFileLocator, PG_MAX_ALLOC_SIZE, pg_alloc, pg_free,
     sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_rel_locator,
+};
+use crate::f2::storage::abi::consts::{
+    SIFT_COMPACT_PAR_DONE, SIFT_COMPACT_PAR_OFF, SIFT_COMPACT_PAR_UNSETTLED, SIFT_F2_HOST_INDEX,
 };
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc, CSiftPartSpec,
@@ -30,21 +19,23 @@ use crate::f2::storage::compact::runner::part_io::{
 use crate::f2::storage::compact::xform::{CParShareSlice, sift_rs_compact_par_share};
 use crate::guard::opt_slice;
 use crate::host::sift_worker_paced;
-use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
-
-use crate::storage::compact::runner::compact_api::sift_compact_write_slice;
-use crate::storage::compact::runner::pg_try::CSiftCompactSlice;
-use crate::storage::compact::runner::pg_try::pg_try;
-use crate::storage::compact::runner::pg_try::pg_try_void;
-use crate::storage::compact::runner::pg_try::run_pg_call_out;
-use crate::storage::compact::runner::pg_try::sift_f2c_compact_visit;
-
-use crate::f2::storage::abi::consts::{
-    SIFT_COMPACT_PAR_DONE, SIFT_COMPACT_PAR_OFF, SIFT_COMPACT_PAR_UNSETTLED, SIFT_F2_HOST_INDEX,
+pub(crate) use crate::host::{
+    sift_par_end, sift_par_enter, sift_par_launch_workers, sift_par_setup, sift_par_terminate,
+    sift_par_wait,
 };
+use crate::storage::compact::runner::compact_api::sift_compact_write_slice;
+use crate::storage::compact::runner::pg_try::{
+    CSiftCompactSlice, pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit,
+};
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
+use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction};
+use sift_host::SiftError;
+use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
 const SIFT_L2_TARGET_PARTS: c_int = 2;
 use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
-
 /// C-ABI mirror of `SiftParCommon` (`src/core/scan_types.h`, 44 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -53,10 +44,8 @@ struct CSiftParCommon {
     indexrelid: u32,
     _rest: [u8; 36],
 }
-
 /// C-ABI mirror of `SiftParLeader` (`src/core/scan_types.h`, 56 bytes).
 use crate::host::CSiftParLeader;
-
 /// C-ABI mirror of `CompactParShared` (aligned to 8; followed by `nin` `CSiftPartDesc`
 /// + `nin` `u32` + MAXALIGN + `total` `CGranuleDesc` + `total` `u16`).
 #[repr(C)]
@@ -77,7 +66,6 @@ struct CompactParShared {
     abort: AtomicU32,
     fileset: [u8; 52],
 }
-
 /// Header of each per-share output slot (`CompactSlot`).
 #[repr(C)]
 struct CompactSlotHdr {
@@ -85,68 +73,50 @@ struct CompactSlotHdr {
     nwide: u32,
     nout: u32,
 }
-
 const _: () = assert!(size_of::<CSiftParCommon>() == 44);
 const _: () = assert!(size_of::<CSiftParLeader>() == 56);
 const _: () = assert!(size_of::<CompactSlotHdr>() == 128);
 const _: () = assert!(core::mem::offset_of!(CompactParShared, fileset) == 140);
-
 #[inline]
 pub const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
-
 #[inline]
 const fn directory_offset(nin: usize) -> usize {
     maxalign(size_of::<CompactParShared>() + nin * (size_of::<CSiftPartDesc>() + size_of::<u32>()))
 }
-
 #[inline]
 const fn slot_size(cap: u32) -> usize {
     maxalign(size_of::<CompactSlotHdr>() + (cap as usize) * size_of::<CSiftPartDesc>())
 }
-
 unsafe fn inputs_of(sh: *mut CompactParShared) -> *mut CSiftPartDesc {
-    // SAFETY: `nin` `CSiftPartDesc` follow `CompactParShared`.
     unsafe { sh.add(1).cast() }
 }
-
 unsafe fn granules_of(sh: *mut CompactParShared) -> *mut u32 {
-    // SAFETY: `nin` `u32` follow `inputs_of(sh)`.
     unsafe { inputs_of(sh).add((*sh).nin as usize).cast() }
 }
-
 unsafe fn directories_of(sh: *mut CompactParShared) -> *mut CGranuleDesc {
-    // SAFETY: directories begin at `directory_offset(nin)`.
     unsafe { sh.byte_add(directory_offset((*sh).nin as usize)).cast() }
 }
-
 unsafe fn slot_at(slots: *mut c_void, cap: u32, share: u32) -> *mut CompactSlotHdr {
-    // SAFETY: `share < nshares` slot at stride `slot_size(cap)`.
     unsafe { slots.byte_add((share as usize) * slot_size(cap)).cast() }
 }
-
 unsafe fn slot_out_parts(slot: *mut CompactSlotHdr) -> *mut CSiftPartDesc {
-    // SAFETY: flexible array member follows `CompactSlotHdr`.
     unsafe { slot.add(1).cast() }
 }
-
-use crate::storage::compact::runner::rust_deps::sift_compact_join_outputs;
-use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
-use crate::storage::compact::runner::rust_deps::sift_fsm_note_orphans;
-
 use crate::f2::storage::compact::runner::adopt_api::sift_part_granule_dir;
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_err_is_space, sift_f2c_par_dsm_fail, sift_f2c_par_env, sift_f2c_par_fileset_init,
     sift_f2c_par_finish_workers, sift_f2c_par_read_wide, sift_f2c_par_wait_attach,
     sift_f2c_par_write_wide,
 };
-
+use crate::storage::compact::runner::rust_deps::{
+    sift_compact_join_outputs, sift_f2_store_open, sift_fsm_note_orphans,
+};
 unsafe fn share_directories(
     rel: *mut sift_abi::HostRel,
     sh: *mut CompactParShared,
 ) -> Result<(), SiftError> {
-    // SAFETY: opens each input, copies its granule directory & row counts into shared memory.
     unsafe {
         sift_f2c_compact_visit(40);
         let mut dst = directories_of(sh);
@@ -185,14 +155,12 @@ unsafe fn share_directories(
         Ok(())
     }
 }
-
 unsafe fn run_share(
     rel: *mut sift_abi::HostRel,
     sh: *mut CompactParShared,
     slots: *mut c_void,
     s: u32,
 ) {
-    // SAFETY: runs inside worker or leader `pg_try` with zero live Drop locals.
     unsafe {
         sift_f2c_compact_visit(42);
         let slot = slot_at(slots, (*sh).slot_cap, s);
@@ -282,18 +250,12 @@ unsafe fn run_share(
         pg_free(sub);
     }
 }
-
-/// Called from `PGDLLEXPORT sift_compact_par_worker` and the leader.
-///
-/// # Safety
-/// `rel`, `sh_raw`, and `slots` must be valid DSM pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_par_run_shares(
     rel: *mut sift_abi::HostRel,
     sh_raw: *mut c_void,
     slots: *mut c_void,
 ) {
-    // SAFETY: zero live `Drop` locals; atomically claims shares until exhausted/aborted.
     unsafe {
         let sh = &mut *sh_raw.cast::<CompactParShared>();
         while sh.stopped.load(Ordering::Acquire) == 0 && sh.abort.load(Ordering::Acquire) == 0 {
@@ -306,7 +268,6 @@ pub unsafe extern "C" fn sift_compact_par_run_shares(
         }
     }
 }
-
 unsafe fn collect_slot_outputs_try(
     slots: *mut c_void,
     cap: u32,
@@ -314,7 +275,6 @@ unsafe fn collect_slot_outputs_try(
 ) -> Result<(*mut CSiftPartDesc, c_int), SiftError> {
     let mut out = ptr::null_mut();
     let mut nout: c_int = 0;
-    // SAFETY: calls Rust `sift_rs_par_collect_slot_outputs`.
     unsafe {
         sift_rs_par_collect_slot_outputs(
             slots.cast(),
@@ -328,7 +288,6 @@ unsafe fn collect_slot_outputs_try(
     }?;
     Ok((out, nout))
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn join_share_outputs(
     rel: *mut sift_abi::HostRel,
@@ -340,7 +299,6 @@ unsafe fn join_share_outputs(
     horizon: u64,
     res: *mut CSiftCompactResult,
 ) -> Result<(), SiftError> {
-    // SAFETY: groups outputs by epoch and joins oversized buckets via `sift_compact_join_outputs`.
     unsafe {
         let sp = &(*sift_f2_store_open(rel)).spec as *const CSiftPartSpec;
         let by_ep = sift_epoch_cut_splits(cut.cast(), sp.cast());
@@ -391,9 +349,6 @@ unsafe fn join_share_outputs(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_par_write`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_par_write(
     rel: *mut sift_abi::HostRel,
@@ -410,7 +365,6 @@ pub unsafe fn sift_compact_par_write(
     out: *mut *mut CSiftPartDesc,
     nout: *mut c_int,
 ) -> c_int {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call_out(rel, SIFT_COMPACT_PAR_OFF, || {
             let nin_u = nin.max(0) as usize;
@@ -572,9 +526,6 @@ pub unsafe fn sift_compact_par_write(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_par_run`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_par_run(
     rel: *mut sift_abi::HostRel,
@@ -591,7 +542,6 @@ pub unsafe fn sift_compact_par_run(
     out: *mut *mut CSiftPartDesc,
     nout: *mut c_int,
 ) -> c_int {
-    // SAFETY: zero live `Drop` locals across calls.
     unsafe {
         let par = sift_compact_par_write(
             rel,

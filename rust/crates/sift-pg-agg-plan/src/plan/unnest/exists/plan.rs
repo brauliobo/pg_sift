@@ -1,5 +1,3 @@
-//! Submodule split from `exists.rs`.
-
 use crate::hooks::{
     sift_rs_un_exists_cost, sift_rs_un_exists_find_test_idx, sift_rs_un_exists_norm_fn,
     sift_rs_un_exists_reuse_fixed_stream, sift_rs_un_exists_test_need,
@@ -56,7 +54,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
     CSiftAggXElem, CSiftAggXTest, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
 };
-
 fn stream_of<'a>(
     p: *mut c_void,
     st: &'a mut TestStreams,
@@ -80,7 +77,6 @@ fn stream_of<'a>(
     *at = idx as c_int;
     Ok(Some(&mut st.rte[idx]))
 }
-
 fn merge_declared(
     rte: &mut CSiftAggElemRte,
     one: &CSiftAggElemRte,
@@ -103,7 +99,6 @@ fn merge_declared(
     }
     Ok(true)
 }
-
 fn reuse_fixed_stream(
     st: &TestStreams,
     one: &CSiftAggElemRte,
@@ -133,7 +128,6 @@ fn reuse_fixed_stream(
             one_types[c] = list_nth_oid(one.types.cast(), c as i32)?;
         }
     }
-    // SAFETY: arrays hold `n_own` and `n_one` entries.
     let reused = unsafe {
         sift_rs_un_exists_reuse_fixed_stream(
             st.nfixed as i32,
@@ -155,14 +149,12 @@ fn reuse_fixed_stream(
     b.test.stream = 0;
     Ok(true)
 }
-
 unsafe fn build_exists(
     p: *mut c_void,
     st: &mut TestStreams,
     b: &mut TestBuilt,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `b.cand` and `pv` are valid.
     unsafe {
         let c = &*b.cand;
         let mut one = CSiftAggElemRte::zeroed();
@@ -204,17 +196,14 @@ unsafe fn build_exists(
         Ok(fn_kind != SAGG_E_RECORDSET || merge_declared(rte, &one, b)?)
     }
 }
-
 unsafe fn build_path(
     p: *mut c_void,
     st: &mut TestStreams,
     b: &mut TestBuilt,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `b.cand` and `pv` are valid.
     unsafe {
-        let e = (*b.cand).node;
-        let is_table = *pv.is_table;
+        let (e, is_table) = ((*b.cand).node, *pv.is_table);
         let array = unnest_path_array_inner(e, is_table)?;
         if array.is_null() || !unnest_array_ok_inner(*pv.root, *pv.rel, array)? {
             return Ok(false);
@@ -249,24 +238,20 @@ unsafe fn build_path(
         Ok(true)
     }
 }
-
 unsafe fn array_elems_held(p: *mut c_void, e: *const c_void) -> Result<bool, SiftError> {
     let mut rte = CSiftAggElemRte::zeroed();
     unnest_array_rte_inner(array_test_array_inner(e)?, &mut rte)?;
     rte.r#fn = SAGG_E_UNNEST;
     let mut el = CSiftAggXElem::zeroed();
     let mut names = ptr::null_mut();
-    // SAFETY: `p` is valid.
     Ok(unsafe { unnest_elem_seed_inner(p, &rte, false, &mut el, &mut names)? } && el.image == 0)
 }
-
 unsafe fn build_tests(
     p: *mut c_void,
     cands: *const c_void,
     st: &mut TestStreams,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let mut rr = requests::RelationPaths::default();
         rr.arg0 = *pv.rel;
@@ -302,15 +287,12 @@ unsafe fn build_tests(
         Ok(true)
     }
 }
-
 unsafe fn seed_streams(p: *mut c_void, st: &TestStreams) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.xseed` is valid.
     unsafe {
         let x = &mut *(*pv.xseed);
         for s in st.nfixed.max(1)..st.n {
-            let mut names = ptr::null_mut();
-            let idx = x.nstreams as usize;
+            let (mut names, idx) = (ptr::null_mut(), x.nstreams as usize);
             if !unnest_elem_seed_inner(p, &st.rte[s], false, &mut x.streams[idx], &mut names)? {
                 return Ok(false);
             }
@@ -321,13 +303,10 @@ unsafe fn seed_streams(p: *mut c_void, st: &TestStreams) -> Result<bool, SiftErr
         Ok(true)
     }
 }
-
 unsafe fn build_exists_quals(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: saves and restores `elem_rel`, `elem_map`, `elem_stream`.
     unsafe {
-        let own = *pv.elem_rel;
-        let mut ok = true;
+        let (own, mut ok) = (*pv.elem_rel, true);
         let ntests = list_len(*pv.tests)?;
         let res = (|| -> Result<bool, SiftError> {
             for i in 0..ntests {
@@ -345,10 +324,8 @@ unsafe fn build_exists_quals(p: *mut c_void) -> Result<bool, SiftError> {
         res
     }
 }
-
 unsafe fn store_tests(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.xseed` and `pv.tests` are valid.
     unsafe {
         let x = &mut *(*pv.xseed);
         for i in 0..list_len(*pv.tests)? {
@@ -370,7 +347,6 @@ unsafe fn store_tests(p: *mut c_void) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn unnest_test_info_inner(
     p: *const c_void,
@@ -383,7 +359,6 @@ pub unsafe fn unnest_test_info_inner(
     tq: *mut *mut *mut c_void,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p.cast_mut())?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let mut dims = [0i32; SIFT_AGG_XTESTS];
         let mut ndims = [0i32; SIFT_AGG_XTESTS];
@@ -417,11 +392,6 @@ pub unsafe fn unnest_test_info_inner(
         Ok(true)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_test_info`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/exists.h`.
 pub unsafe extern "C" fn sift_agg_unnest_test_info(
     p: *const c_void,
     at: c_int,
@@ -432,12 +402,10 @@ pub unsafe extern "C" fn sift_agg_unnest_test_info(
     td: *mut *const c_void,
     tq: *mut *mut *mut c_void,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe { unnest_test_info_inner(p, at, by_dim, elem_rel, elem_map, stream, td, tq) }
+    pg_call_ret(false, || unsafe {
+        unnest_test_info_inner(p, at, by_dim, elem_rel, elem_map, stream, td, tq)
     })
 }
-
 pub unsafe fn unnest_tests_beside_inner(
     p: *mut c_void,
     own: &CSiftAggElemRte,
@@ -446,7 +414,6 @@ pub unsafe fn unnest_tests_beside_inner(
     splits: *const c_void,
 ) -> Result<(), SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let streams = pv.jb_streams();
         let wflags = pv.jb_where_flags() && !*pv.is_table;
@@ -501,11 +468,6 @@ pub unsafe fn unnest_tests_beside_inner(
         Ok(())
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_tests_beside`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/exists.h`.
 pub unsafe extern "C" fn sift_agg_unnest_tests_beside(
     p: *mut c_void,
     own: *const CSiftAggElemRte,
@@ -513,15 +475,10 @@ pub unsafe extern "C" fn sift_agg_unnest_tests_beside(
     extra: *mut c_void,
     splits: *const c_void,
 ) {
-    pg_call(|| {
-        // SAFETY: `own` is valid.
-        unsafe { unnest_tests_beside_inner(p, &*own, out, extra, splits) }
-    });
+    pg_call(|| unsafe { unnest_tests_beside_inner(p, &*own, out, extra, splits) });
 }
-
 unsafe fn test_flag(p: *const c_void, node: *const c_void) -> Result<c_int, SiftError> {
     let pv = agg_plan_view(p.cast_mut())?;
-    // SAFETY: `pv.tests` holds `*const TestBuilt`.
     unsafe {
         for i in 0..list_len(*pv.tests)? {
             let b = &*list_nth(*pv.tests, i)?.cast::<TestBuilt>();
@@ -532,18 +489,12 @@ unsafe fn test_flag(p: *const c_void, node: *const c_void) -> Result<c_int, Sift
         Ok(-1)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_test_qual`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/plan/ffi.h`.
 pub unsafe extern "C" fn sift_agg_unnest_test_qual(
     p: *const c_void,
     conjunct: *const c_void,
 ) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         let pv = agg_plan_view(p.cast_mut())?;
-        // SAFETY: `pv` is valid.
         unsafe {
             let mut negated = false;
             let node = test_node(*pv.root, conjunct, *pv.is_table, &mut negated)?;
@@ -569,15 +520,9 @@ pub unsafe extern "C" fn sift_agg_unnest_test_qual(
         }
     })
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_test_vatt`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/plan/ffi.h`.
 pub unsafe extern "C" fn sift_agg_unnest_test_vatt(p: *const c_void, e: *const c_void) -> c_int {
     pg_call_ret(0, || {
         let pv = agg_plan_view(p.cast_mut())?;
-        // SAFETY: `pv` is valid.
         unsafe {
             let mut negated = false;
             let node = test_node(*pv.root, e, *pv.is_table, &mut negated)?;
@@ -590,11 +535,6 @@ pub unsafe extern "C" fn sift_agg_unnest_test_vatt(p: *const c_void, e: *const c
         }
     })
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_split_flag`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/exists.h`.
 pub unsafe extern "C" fn sift_agg_unnest_split_flag(
     p: *const c_void,
     sp: *const c_void,
@@ -602,7 +542,6 @@ pub unsafe extern "C" fn sift_agg_unnest_split_flag(
 ) -> c_int {
     pg_call_ret(-1, || {
         let pv = agg_plan_view(p.cast_mut())?;
-        // SAFETY: `pv.tests` holds `*const TestBuilt`.
         unsafe {
             for i in 0..list_len(*pv.tests)? {
                 let b = &*list_nth(*pv.tests, i)?.cast::<TestBuilt>();
@@ -615,10 +554,8 @@ pub unsafe extern "C" fn sift_agg_unnest_split_flag(
         }
     })
 }
-
 pub unsafe fn unnest_test_ri_inner(p: *const c_void, ri: *const c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p.cast_mut())?;
-    // SAFETY: `pv` is valid.
     unsafe {
         if ri == *pv.sub_qual {
             return Ok(true);
@@ -632,22 +569,12 @@ pub unsafe fn unnest_test_ri_inner(p: *const c_void, ri: *const c_void) -> Resul
         Ok(false)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_test_ri`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/plan/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_test_ri(p: *const c_void, ri: *const c_void) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe { unnest_test_ri_inner(p, ri) }
-    })
+    pg_call_ret(false, || unsafe { unnest_test_ri_inner(p, ri) })
 }
-
 pub unsafe fn unnest_exists_cost_inner(p: *mut c_void) -> Result<f64, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` is valid.
     unsafe {
         let mut test_ops = [0.0f64; SIFT_AGG_XTESTS];
         let mut parts = [0i32; SIFT_AGG_XTESTS];
@@ -685,25 +612,15 @@ pub unsafe fn unnest_exists_cost_inner(p: *mut c_void) -> Result<f64, SiftError>
         ))
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_exists_cost`.
-///
-/// # Safety
-/// `p` must be valid.
 pub unsafe extern "C" fn sift_agg_unnest_exists_cost(p: *mut c_void) -> f64 {
-    pg_call_ret(0.0, || {
-        // SAFETY: `p` is valid.
-        unsafe { unnest_exists_cost_inner(p) }
-    })
+    pg_call_ret(0.0, || unsafe { unnest_exists_cost_inner(p) })
 }
-
 pub unsafe fn unnest_tests_seed_inner(
     p: *mut c_void,
     extra: *mut c_void,
     splits: *const c_void,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` is valid.
     unsafe {
         let mut st = TestStreams::new();
         let cands = collect_cands(
@@ -736,28 +653,20 @@ pub unsafe fn unnest_tests_seed_inner(
         store_tests(p)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_tests_seed`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/exists.h`.
 pub unsafe extern "C" fn sift_agg_unnest_tests_seed(
     p: *mut c_void,
     extra: *mut c_void,
     splits: *const c_void,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe { unnest_tests_seed_inner(p, extra, splits) }
+    pg_call_ret(false, || unsafe {
+        unnest_tests_seed_inner(p, extra, splits)
     })
 }
-
 pub unsafe fn unnest_exists_seed_inner(
     p: *mut c_void,
     extra: *mut c_void,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` is valid.
     unsafe {
         let batch_ok = *pv.batch_ok;
         let seeded = unnest_tests_seed_inner(p, extra, ptr::null())? && !(*pv.xseed).is_null();
@@ -769,46 +678,29 @@ pub unsafe fn unnest_exists_seed_inner(
         Ok(seeded)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_exists_seed`.
-///
-/// # Safety
-/// `p` must be valid.
 pub unsafe extern "C" fn sift_agg_unnest_exists_seed(p: *mut c_void, extra: *mut c_void) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe { unnest_exists_seed_inner(p, extra) }
-    })
+    pg_call_ret(false, || unsafe { unnest_exists_seed_inner(p, extra) })
 }
-
 pub unsafe fn unnest_exists_compile_inner(
     p: *mut c_void,
     extra: *mut c_void,
     group_exprs: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
     unsafe {
         Ok(unnest_compile_inner(p, extra, group_exprs)?
             && unnest_where_inner(p)?
             && unnest_matches_native_inner(p)?)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_exists_compile`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/exists.h`.
 pub unsafe extern "C" fn sift_agg_unnest_exists_compile(
     p: *mut c_void,
     extra: *mut c_void,
     group_exprs: *mut c_void,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe { unnest_exists_compile_inner(p, extra, group_exprs) }
+    pg_call_ret(false, || unsafe {
+        unnest_exists_compile_inner(p, extra, group_exprs)
     })
 }
-
 fn plain_scalar_oid(t: u32) -> bool {
     matches!(
         t,
@@ -826,7 +718,6 @@ fn plain_scalar_oid(t: u32) -> bool {
             | NUMERICOID
     )
 }
-
 fn unnest_cand_hint_walk(n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -848,11 +739,6 @@ fn unnest_cand_hint_walk(n: *const c_void) -> Result<bool, SiftError> {
         }
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_exists_paths`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/exists.h`.
 pub unsafe extern "C" fn sift_agg_unnest_exists_paths(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -897,7 +783,6 @@ pub unsafe extern "C" fn sift_agg_unnest_exists_paths(
             },
             |p, _s_i, _source| {
                 let pv = agg_plan_view(p)?;
-                // SAFETY: `p` is valid `AggPlan`.
                 unsafe {
                     *pv.check_path_avg = pv.has_float8_paths_bounded();
                     if unnest_exists_seed_inner(p, extra)?

@@ -1,12 +1,7 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_live_elem.c` (`col/f2/agg/preagg_live_int.h`):
-//! Live col-delta element-cube replay (`sift_preagg_elem_patch_matches_group`,
-//! `sift_preagg_elem_live_replay_row`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
 use crate::common::{err_failed, finish_out, host_realloc_ptr};
+use crate::consts::{
+    SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
+};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
     SIFT_PREAGG_MAX_DIMS,
@@ -14,19 +9,16 @@ use crate::preagg::elem_month::{
 use crate::preagg::live::sift_preagg_live_dim_transform;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::sink::image::CSiftStrCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_NULLFLAG,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-
-use sift_pg_table::col::api::SiftColSchema;
-
-use crate::consts::{
-    SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
-};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
-
+use sift_pg_table::col::api::SiftColSchema;
 #[inline]
 const fn preagg_trunc_stride(kind: u8) -> i64 {
     use sift_pg_f2_storage::consts::STRIDES;
@@ -36,10 +28,8 @@ const fn preagg_trunc_stride(kind: u8) -> i64 {
         0
     }
 }
-
 /// C-ABI prefix of `SiftPreaggGran` (`col/f2/preagg/v2_read.h`).
 pub use crate::preagg::elem::CSiftPreaggGranPrefix;
-
 #[derive(Default)]
 struct ElemPatchLeaf {
     cnt: u32,
@@ -51,7 +41,6 @@ struct ElemPatchLeaf {
     s: Vec<*const c_char>,
     slen: Vec<u32>,
 }
-
 struct ElemPatchRowCtx {
     schema: *const SiftColSchema,
     parent: c_int,
@@ -59,13 +48,11 @@ struct ElemPatchRowCtx {
     elem_count: u32,
     has_elem: bool,
 }
-
 struct MatchGroupCtx {
     schema: *const SiftColSchema,
     parent: c_int,
     matched: bool,
 }
-
 use crate::leaf::index_access::{
     sift_r3_pg_live_elem_enum_add, sift_r3_pg_live_elem_finish_facts,
     sift_r3_pg_live_elem_is_group_replace, sift_r3_pg_live_elem_meas_add_f8,
@@ -74,16 +61,13 @@ use crate::leaf::index_access::{
     sift_r3_pg_live_elem_point_str, sift_r3_pg_live_elem_walk_group,
     sift_r3_pg_live_elem_walk_row_patches,
 };
-
 fn elem_cube_parent(o: &CSiftF2GranOffer, cd: &CSiftPreaggCubeDesc) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.schema.is_null() {
             return -1;
         }
         let sch = &*o.schema;
-        let cols = sch.cols;
-        let mut parent = -1i32;
+        let (cols, mut parent) = (sch.cols, -1i32);
         for d in 0..usize::from(cd.ndims) {
             let leaf = i32::from(cd.dim_leaf[d]);
             if leaf >= 0 && leaf < sch.ncols {
@@ -105,7 +89,6 @@ fn elem_cube_parent(o: &CSiftF2GranOffer, cd: &CSiftPreaggCubeDesc) -> c_int {
         parent
     }
 }
-
 unsafe extern "C" fn match_group_cb(
     leaf_idx: u16,
     _kind: u32,
@@ -115,7 +98,6 @@ unsafe extern "C" fn match_group_cb(
     _cell: *const CSiftCell,
     ctx: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mc = &mut *ctx.cast::<MatchGroupCtx>();
         if !is_elem || mc.matched || mc.schema.is_null() {
@@ -130,11 +112,6 @@ unsafe extern "C" fn match_group_cb(
         }
     }
 }
-
-/// Rust worker behind `sift_preagg_elem_patch_matches_group` (`preagg_live_elem.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_patch_matches_group(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -142,7 +119,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_patch_matches_group(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = (|| -> bool {
             if o.is_null() || cd.is_null() || p.is_null() {
@@ -160,20 +136,17 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_patch_matches_group(
                 parent,
                 matched: false,
             };
-
             sift_r3_pg_live_elem_walk_group(
                 p,
                 match_group_cb,
                 ptr::addr_of_mut!(mc).cast::<c_void>(),
                 err,
             );
-
             !err_failed(err) && mc.matched
         })();
         finish_out(out, err, _res)
     }
 }
-
 unsafe extern "C" fn collect_row_cb(
     leaf_idx: u16,
     kind: u32,
@@ -183,7 +156,6 @@ unsafe extern "C" fn collect_row_cb(
     cell: *const CSiftCell,
     ctx: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pc = &mut *ctx.cast::<ElemPatchRowCtx>();
         let lidx = usize::from(leaf_idx);
@@ -257,9 +229,7 @@ unsafe extern "C" fn collect_row_cb(
         }
     }
 }
-
 unsafe fn dict_code(kd: *const CSiftKeyDict, bytes: *const c_char, len: u32) -> Option<i64> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if kd.is_null() {
             return None;
@@ -290,7 +260,6 @@ unsafe fn dict_code(kd: *const CSiftKeyDict, bytes: *const c_char, len: u32) -> 
         None
     }
 }
-
 fn find_or_add_group(
     cd: &CSiftPreaggCubeDesc,
     csize: usize,
@@ -299,7 +268,6 @@ fn find_or_add_group(
     nullmask: u16,
     key: &[i64; SIFT_PREAGG_MAX_DIMS],
 ) -> (*mut CSiftPreaggGroupHdr, u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nd = usize::from(cd.ndims);
         for c in 0..gran.ncells as usize {
@@ -332,11 +300,6 @@ fn find_or_add_group(
         (grp, idx)
     }
 }
-
-/// Rust worker behind `sift_preagg_elem_live_replay_row` (`preagg_live_elem.c`).
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
     o: *const CSiftF2GranOffer,
     v: *const c_void,
@@ -348,7 +311,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = (|| -> bool {
             let (offer, cd, gran, cap) = (&*o, &*cd_ptr, &mut *gran_ptr, &mut *cell_cap);
@@ -366,7 +328,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                 elem_count: 0,
                 has_elem: false,
             };
-
             sift_r3_pg_live_elem_walk_row_patches(
                 o,
                 cd_ptr,
@@ -375,7 +336,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                 ptr::addr_of_mut!(pctx).cast::<c_void>(),
                 err,
             );
-
             return_on_error!(err, false);
             if !pctx.has_elem {
                 return true;
@@ -394,7 +354,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                 }
                 false
             };
-
             let mut rfa: Vec<(u32, [u64; 80])> = Vec::new();
             let nelem = pctx.elem_count as usize;
             for e in 0..nelem {
@@ -404,8 +363,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                     let leaf = cd.dim_leaf[d] as usize;
                     let lf = &pctx.leaves[leaf];
                     let dk = cd.dim_kind[d];
-                    let mut isnull = false;
-                    let mut val = 0i64;
+                    let (mut isnull, mut val) = (false, 0i64);
                     if lf.present {
                         let idx = if is_elem_leaf(leaf) { e } else { 0 };
                         isnull = lf.isnull[idx];
@@ -462,7 +420,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                             &mut isnull,
                             err,
                         );
-
                         return_on_error!(err, false);
                     } else {
                         return false;
@@ -476,20 +433,17 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                         *key_d = val;
                     }
                 }
-
                 let (grp, cell_idx) = find_or_add_group(cd, csize, gran, cap, nullmask, &key);
                 if grp.is_null() {
                     return false;
                 }
                 (*grp).row_count += 1;
-
                 let mut eslot = -1i32;
                 if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
                     let leaf = cd.enum_leaf as usize;
                     let lf = &pctx.leaves[leaf];
                     let mut ep: *const c_char = ptr::null();
-                    let mut elen = 0u32;
-                    let mut have = false;
+                    let (mut elen, mut have) = (0u32, false);
                     if lf.present {
                         let idx = if is_elem_leaf(leaf) { e } else { 0 };
                         if !lf.isnull[idx] {
@@ -520,7 +474,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                         }
                     }
                 }
-
                 let fa_idx = if per_fact {
                     if let Some(pos) = rfa.iter().position(|(ci, _)| *ci == cell_idx) {
                         Some(pos)
@@ -535,7 +488,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                     Some(pos) => rfa[pos].1.as_mut_ptr().cast::<c_void>(),
                     None => ptr::null_mut(),
                 };
-
                 for m in 0..usize::from(cd.nmeasures) {
                     let leaf = cd.meas_leaf[m] as usize;
                     let lf = &pctx.leaves[leaf];
@@ -550,7 +502,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                         if lf.isnull[e] {
                             continue;
                         }
-
                         sift_r3_pg_live_elem_meas_add_f8(
                             cd_ptr,
                             grp,
@@ -576,7 +527,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                         } else {
                             0
                         };
-
                         sift_r3_pg_live_elem_meas_add_i64(
                             cd_ptr,
                             grp,
@@ -592,14 +542,12 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                     }
                 }
             }
-
             if per_fact {
                 for (cell_idx, facts) in &rfa {
                     let grp = gran
                         .cells
                         .byte_add((*cell_idx as usize) * csize)
                         .cast::<CSiftPreaggGroupHdr>();
-
                     sift_r3_pg_live_elem_finish_facts(cd_ptr, grp, facts.as_ptr().cast::<c_void>());
                 }
             }

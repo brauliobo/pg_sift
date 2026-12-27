@@ -1,13 +1,3 @@
-//! Rust-owned source streaming and manifest relist loops for `f2_tail_ffi`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftPartitionEntry;
-
 use crate::f2::manifest::batch::sift_rs_mf_batch_put;
 use crate::f2::manifest::mf::io::{CSiftSourceCursor, CSiftSourcePage};
 use crate::f2::manifest::mf::rt_owners::{
@@ -19,19 +9,22 @@ use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::guard::run_ffi;
-
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::wire::SiftPartitionEntry;
 struct SourceGuard {
     cur: CSiftSourceCursor,
     highest: u32,
 }
-
 impl SourceGuard {
     fn begin(e: *const SiftPartitionEntry) -> Self {
         let mut cur: CSiftSourceCursor = unsafe { zeroed() };
         unsafe { sift_source_begin(&mut cur, e) };
         Self { cur, highest: 0 }
     }
-
     fn next_blk(&self) -> u32 {
         if self.cur.next != INVALID_BLOCK_NUMBER {
             self.cur.next
@@ -41,7 +34,6 @@ impl SourceGuard {
             INVALID_BLOCK_NUMBER
         }
     }
-
     fn finish(mut self) -> (u32, c_int) {
         let mut hi = self.highest;
         for i in 0..(self.cur.depth as usize) {
@@ -53,20 +45,17 @@ impl SourceGuard {
         (hi, reads)
     }
 }
-
 impl Drop for SourceGuard {
     fn drop(&mut self) {
         unsafe { sift_source_close(&mut self.cur) };
     }
 }
-
 struct RelistGuard {
     rel: *mut HostRel,
     batch: *mut c_void,
     epoch: bool,
     active: bool,
 }
-
 impl Drop for RelistGuard {
     fn drop(&mut self) {
         if self.active {
@@ -78,7 +67,6 @@ impl Drop for RelistGuard {
         }
     }
 }
-
 pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -105,7 +93,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
         } else {
             ptr::null_mut()
         };
-        let mut n: usize = 0;
+        let mut n = 0usize;
         let mut guard = SourceGuard::begin(e.cast());
         let mut blk = guard.cur.next;
         let mut page: CSiftSourcePage = zeroed();
@@ -145,7 +133,6 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
         Ok(())
     }
 }
-
 pub unsafe fn sift_f2s3_tail_mf_relist_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -184,7 +171,6 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
         Ok(())
     }
 }
-
 pub unsafe fn tail_dv_copy_rs(
     rel: *mut HostRel,
     from: *const crate::f2::storage::abi::base::CExtent,
@@ -237,7 +223,6 @@ pub unsafe fn tail_dv_copy_rs(
         })
     }
 }
-
 unsafe extern "C" {
     fn sift_tail_relist_begin(
         rel: *mut sift_abi::HostRel,

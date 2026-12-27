@@ -1,5 +1,3 @@
-//! Liveness, cache, and dir host op wrappers under `pg_try`.
-
 #[cfg(feature = "host-pg")]
 use crate::bm25::{
     sift_live_clear, sift_live_copy, sift_live_dirty, sift_live_ndead, sift_live2_bounds_header,
@@ -7,22 +5,18 @@ use crate::bm25::{
     sift_live2_dead_fields, sift_live2_dirty, sift_live2_header, sift_live2_region,
     sift_live2_set_bounds, sift_live2_set_dead, sift_live2_write,
 };
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::bmw128::SiftLive2BoundEntryC;
-use crate::dispatch::host_try_out;
-use crate::dispatch::host_try_void;
+use crate::dispatch::{host_try_out, host_try_void};
 use crate::livebounds_api::CSiftLive2BoundsHdr;
 use crate::seg_abi::{
     CSiftDocSBRef, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader,
 };
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg_leaf;
 unsafe extern "C" {
     pub(crate) fn bm25_budget_check(
         bytes: usize,
@@ -32,7 +26,6 @@ unsafe extern "C" {
         hint: *const c_char,
     );
 }
-
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     fn sift_host_cache_lock();
@@ -156,9 +149,7 @@ unsafe extern "C" {
     #[link_name = "sift_analyzer_config_from_index"]
     fn embed_analyzer_config_from_index(index: *mut HostRel, cfg: *mut SiftAnalyzerConfig);
 }
-
 /* ---- Liveness (direct under pg_try) ---- */
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_live_write(
@@ -179,7 +170,6 @@ pub(crate) unsafe fn seg_live_write(
         })
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_live2_write(
@@ -203,7 +193,6 @@ pub(crate) unsafe fn seg_live2_write(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_live_dirty(
     l: *const CSiftLive,
@@ -219,7 +208,6 @@ pub(crate) unsafe fn seg_live_dirty(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_live_copy(
     l: *const CSiftLive,
@@ -237,7 +225,6 @@ pub(crate) unsafe fn seg_live_copy(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_live_ndead(
     l: *const CSiftLive,
@@ -257,7 +244,6 @@ pub(crate) unsafe fn seg_live_ndead(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_live_clear(
     l: *const CSiftLive,
@@ -275,7 +261,6 @@ pub(crate) unsafe fn seg_live_clear(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_live2_header(
     l: *const CSiftLive,
@@ -291,7 +276,6 @@ pub(crate) unsafe fn seg_live2_header(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_live2_dirty(
     l: *const CSiftLive,
@@ -308,7 +292,6 @@ pub(crate) unsafe fn seg_live2_dirty(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_live2_region(
     l: *const CSiftLive,
@@ -331,7 +314,6 @@ pub(crate) unsafe fn seg_live2_region(
         })
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_live2_clear(
@@ -352,7 +334,6 @@ pub(crate) unsafe fn seg_live2_clear(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_live2_dead(
     l: *const CSiftLive,
@@ -374,7 +355,6 @@ pub(crate) unsafe fn seg_live2_dead(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_live2_set_dead(
     l: *const CSiftLive,
@@ -393,7 +373,6 @@ pub(crate) unsafe fn seg_live2_set_dead(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_mark_dirty(
     index: *mut HostRel,
@@ -409,7 +388,6 @@ pub(crate) unsafe fn seg_mark_dirty(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_live2_bounds_read(
     l: *const CSiftLive,
@@ -432,7 +410,6 @@ pub(crate) unsafe fn pg_live2_bounds_read(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_live2_bounds_header(
     l: *const CSiftLive,
@@ -454,7 +431,6 @@ pub(crate) unsafe fn pg_live2_bounds_header(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_live2_set_bounds(
     l: *const CSiftLive,
@@ -473,7 +449,6 @@ pub(crate) unsafe fn pg_live2_set_bounds(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_live2_dead_fields(
     l: *const CSiftLive,
@@ -495,7 +470,6 @@ pub(crate) unsafe fn pg_live2_dead_fields(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_live2_dead_all(
     l: *const CSiftLive,
@@ -512,9 +486,7 @@ pub(crate) unsafe fn pg_live2_dead_all(
         })
     }
 }
-
 /* ---- Cache, docdir, segcache, dir, misc ---- */
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_docdir_get(
@@ -539,7 +511,6 @@ pub(crate) unsafe fn seg_docdir_get(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn seg_docdir_ready(handle: *mut c_void) {
     #[cfg(feature = "host-pg")]
@@ -549,7 +520,6 @@ pub(crate) unsafe fn seg_docdir_ready(handle: *mut c_void) {
         embed_docdir_ready(handle)
     };
 }
-
 #[inline]
 pub(crate) unsafe fn segcache_has(
     sr: *const CSiftStreamReader,
@@ -566,7 +536,6 @@ pub(crate) unsafe fn segcache_has(
         unsafe { embed_segcache_has(sr, kind, id, size) }
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn segcache_get(
@@ -593,7 +562,6 @@ pub(crate) unsafe fn segcache_get(
         )
     }
 }
-
 #[inline]
 pub(crate) unsafe fn segcache_ready(handle: *mut c_void) {
     #[cfg(feature = "host-pg")]
@@ -603,7 +571,6 @@ pub(crate) unsafe fn segcache_ready(handle: *mut c_void) {
         embed_segcache_ready(handle)
     };
 }
-
 #[inline]
 pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
     #[cfg(feature = "host-pg")]
@@ -615,7 +582,6 @@ pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
         unsafe { embed_segcache_can_keep(bytes) }
     }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_segcache_get_sr(
@@ -642,29 +608,24 @@ pub(crate) unsafe fn pg_segcache_get_sr(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_rel_locator(rel: *mut HostRel) -> *const CRelFileLocator {
     unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7, p0: rel).run() }
         .p1
         .cast()
 }
-
 #[inline]
 pub(crate) fn pg_cache_limit_bytes() -> usize {
     unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).run() }.u0 as usize
 }
-
 #[inline]
 pub(crate) fn pg_cache_tick() -> u64 {
     unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).run() }.u1
 }
-
 #[inline]
 pub(crate) fn pg_cache_stress() -> bool {
     unsafe { pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).run() }.b0
 }
-
 #[inline]
 pub(crate) fn pg_cache_lock() {
     #[cfg(not(feature = "host-pg"))]
@@ -672,7 +633,6 @@ pub(crate) fn pg_cache_lock() {
         sift_host_cache_lock()
     };
 }
-
 #[inline]
 pub(crate) fn pg_cache_unlock() {
     #[cfg(not(feature = "host-pg"))]
@@ -680,7 +640,6 @@ pub(crate) fn pg_cache_unlock() {
         sift_host_cache_unlock()
     };
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_cache_register(
@@ -696,7 +655,6 @@ pub(crate) unsafe fn pg_cache_register(
         .run()
     };
 }
-
 #[inline]
 pub(crate) unsafe fn pg_dir_segs(
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
@@ -706,12 +664,10 @@ pub(crate) unsafe fn pg_dir_segs(
     *nsegs_out = c.i1 as c_int;
     c.p1.cast()
 }
-
 #[inline]
 pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
     unsafe { pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).run() }.u0 as u32
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn pg_seg_index_nfields_pg(
@@ -719,23 +675,24 @@ pub(crate) unsafe fn pg_seg_index_nfields_pg(
     out: &mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    #[cfg(feature = "host-pg")]
-    {
-        let mut cfg = SiftAnalyzerConfig::zeroed();
-        let st = unsafe { pg_analyzer_cfg_from_index(index, &raw mut cfg, err) };
-        if st == SiftStatus::Ok {
-            *out = c_int::from(cfg.nfields);
+    unsafe {
+        #[cfg(feature = "host-pg")]
+        {
+            let mut cfg = SiftAnalyzerConfig::zeroed();
+            let st = pg_analyzer_cfg_from_index(index, &raw mut cfg, err);
+            if st == SiftStatus::Ok {
+                *out = c_int::from(cfg.nfields);
+            }
+            st
         }
-        st
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (index, err);
-        unsafe { *out = 0 };
-        SiftStatus::Ok
+        #[cfg(not(feature = "host-pg"))]
+        {
+            let _ = (index, err);
+            *out = 0;
+            SiftStatus::Ok
+        }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_analyzer_cfg_from_index(
     index: *mut HostRel,
@@ -751,7 +708,6 @@ pub(crate) unsafe fn pg_analyzer_cfg_from_index(
         })
     }
 }
-
 #[inline]
 pub(crate) unsafe fn pg_budget_check_label(
     bytes: usize,
@@ -766,7 +722,6 @@ pub(crate) unsafe fn pg_budget_check_label(
         })
     }
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn pg_bulkdelete_stats_add(stats: *mut c_void, kept: i64, removed: i64) {

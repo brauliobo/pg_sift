@@ -1,22 +1,14 @@
-//! Thin C-ABI wrappers for integer `column = ANY(array)` set indexing and filtering
-//! backed by `#![forbid(unsafe_code)]` `sift_agg_exec::inset`.
-
-use core::ptr;
-use core::slice;
-
+use crate::abi::vec::SVEC_I32;
+use crate::c::sift_host_alloc;
+use crate::shared::exec_abi_vec::CSiftVec;
+use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_exec::inset::{
     INSET_PLAIN_LIMIT, inset_filter_bitmap, inset_populate, inset_sort_dedup, inset_table_dims,
     inset_types_ok,
 };
-
-use crate::abi::vec::SVEC_I32;
-use crate::c::sift_host_alloc;
-use crate::shared::exec_abi_vec::CSiftVec;
-
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
-
 /// C-ABI mirror of `SiftAggInSet` in `src/agg/planning.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -32,19 +24,12 @@ pub struct CSiftAggInSet {
     pub table_mask: u32,
     pub has_empty: bool,
 }
-
 use crate::abi::handles::sift_r3_agv_work_mem_kb;
-
-/// Builds the blocked bloom filter and open-addressed hash table for `SiftAggInSet`.
-///
-/// # Safety
-/// `s` must point to a valid `CSiftAggInSet` with `vals[..n]` ascending distinct `i64`s.
 pub unsafe extern "C" fn sift_rs_agg_inset_index(
     keep: *mut HostMemCtx,
     s: *mut CSiftAggInSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let set = &mut *s;
         let vals = if set.n > 0 && !set.vals.is_null() {
@@ -65,14 +50,12 @@ pub unsafe extern "C" fn sift_rs_agg_inset_index(
         if set.n <= INSET_PLAIN_LIMIT {
             return SiftStatus::Ok;
         }
-
         let (words, cap) = inset_table_dims(set.n as u32);
         let wm_bytes = (sift_r3_agv_work_mem_kb().max(0) as usize).saturating_mul(1024);
         let table_bytes = (cap as usize).saturating_mul(core::mem::size_of::<i64>());
         if table_bytes > MAX_ALLOC_SIZE.min(wm_bytes) {
             return SiftStatus::Ok;
         }
-
         let bloom_bytes = (words as usize) * core::mem::size_of::<u64>();
         let (bloom, table) = {
             let bloom = sift_host_alloc(keep, ptr::null_mut(), bloom_bytes, 8, true, err);
@@ -89,7 +72,6 @@ pub unsafe extern "C" fn sift_rs_agg_inset_index(
         set.bloom_mask = words - 1;
         set.table = table;
         set.table_mask = cap - 1;
-
         let (bloom_s, table_s) = (
             slice::from_raw_parts_mut(bloom, words as usize),
             slice::from_raw_parts_mut(table, cap as usize),
@@ -98,11 +80,6 @@ pub unsafe extern "C" fn sift_rs_agg_inset_index(
         SiftStatus::Ok
     }
 }
-
-/// Filters `out` bitmap over `n` rows of `col` by membership in `s` (`sift_agg_inset_filter`).
-///
-/// # Safety
-/// `s`, `col`, and `out[..ceil(n/64)]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_inset_filter(
     s: *const CSiftAggInSet,
@@ -116,10 +93,8 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
     if words == 0 {
         return left;
     }
-    // SAFETY: caller guarantees valid `s`, `col`, `out[..words]`, and `vec.data[..n]`.
     let (set, vals, bloom, table, valid, d32, d64, out_s) = unsafe {
-        let set = &*s;
-        let vec = &*col;
+        let (set, vec) = (&*s, &*col);
         let vals = if set.n > 0 && !set.vals.is_null() {
             slice::from_raw_parts(set.vals, set.n as usize)
         } else {
@@ -168,21 +143,13 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
         left,
     )
 }
-
-/// Sorts and deduplicates `vals[..len]` in place, returning the distinct count.
-///
-/// # Safety
-/// `vals` must point to `len` writable `i64` elements when `len > 0`.
 pub unsafe extern "C" fn sift_rs_agg_inset_sort_dedup(vals: *mut i64, len: i32) -> i32 {
     if len <= 1 || vals.is_null() {
         return len.max(0);
     }
-    // SAFETY: caller guarantees `vals[..len]` is writable.
     let s = unsafe { slice::from_raw_parts_mut(vals, len as usize) };
     inset_sort_dedup(s) as i32
 }
-
-/// Validates whether `arr_elem` and `vartype` are compatible integer/date/timestamp types.
 pub extern "C" fn sift_rs_agg_inset_types_ok(arr_elem: u32, vartype: u32) -> bool {
     inset_types_ok(arr_elem, vartype)
 }

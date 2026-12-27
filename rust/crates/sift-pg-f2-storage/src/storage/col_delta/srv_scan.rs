@@ -1,14 +1,3 @@
-//! Server-side index column delta scan hooks & chain loading
-//! (first half of former `src/host_pg/f2_coldelta_pg_srv.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::col_delta::srv_validate::find_unique_point_row;
-use sift_host::SiftError;
-
 use crate::f2::manifest::col_delta::CSiftColDeltaChain;
 use crate::f2::manifest::col_delta::chain::sift_col_delta_chain_free;
 use crate::f2::manifest::col_delta_idx::patch::exports::{
@@ -43,13 +32,15 @@ use crate::f2::storage::col_delta::{
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete};
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::root::trampolines::sift_f2_pin_exc;
-use crate::host::sift_f2_undecided;
-use crate::host::sift_f2_zones_leaves;
-
+use crate::host::{sift_f2_undecided, sift_f2_zones_leaves};
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_EQ as ABI_COLOP_EQ, SIFT_COLS_INT};
-
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::col_delta::srv_validate::find_unique_point_row;
+use sift_host::SiftError;
 const COL_CMP_EQ_I32: c_int = ABI_COLOP_EQ as c_int;
-
 /// C-ABI mirror of `SiftCdiMapSlot` (`src/col/granule/filter.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,19 +52,15 @@ pub struct CSiftCdiMapSlot {
     pub map: *mut CSiftColDeltaPartMap,
     pub cx: *mut sift_abi::HostMemCtx,
 }
-
 #[repr(C)]
 struct SiftCdiScan {
     xc: CXidCache,
     pruned_leaf: *mut bool,
     own: CSiftCdiMapSlot,
 }
-
 unsafe extern "C" fn snapshot_sees_cb(ctx: *mut c_void, xmin: u32, cid: u32) -> bool {
-    // SAFETY: calls PG `sift_vis_inserted_cached`.
     unsafe { sift_cd_pg_vis_inserted(ctx, xmin, cid) }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn load_chain_checked(
     rel: *mut HostRel,
@@ -85,11 +72,8 @@ unsafe fn load_chain_checked(
     part_gen: u64,
     chain: &mut CSiftColDeltaChain,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut loaded = false;
-        let mut recycled = false;
-        let mut why = ptr::null();
+        let (mut loaded, mut recycled, mut why) = (false, false, ptr::null());
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_cd_pg_chain_load_try(
             rel,
@@ -121,7 +105,6 @@ unsafe fn load_chain_checked(
         Ok(true)
     }
 }
-
 pub(crate) unsafe fn remap_load_ops_impl(
     rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
@@ -129,7 +112,6 @@ pub(crate) unsafe fn remap_load_ops_impl(
     snap_manifest_ver: u64,
     ops: *const CCdOps,
 ) -> Result<*mut CSiftCdRemapMap, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut chain: CSiftColDeltaChain = zeroed();
         if !load_chain_checked(
@@ -154,7 +136,6 @@ pub(crate) unsafe fn remap_load_ops_impl(
         Ok(rm)
     }
 }
-
 pub(crate) unsafe fn cdi_remap_load_inner(
     rel: *mut HostRel,
     entry: *const CSiftPartitionEntry,
@@ -162,7 +143,6 @@ pub(crate) unsafe fn cdi_remap_load_inner(
     snap_manifest_ver: u64,
 ) -> Result<*mut CSiftCdRemapMap, SiftError> {
     let mut is_index = false;
-    // SAFETY: checks `rel->rd_rel->relkind == RELKIND_INDEX` and loads remap map.
     unsafe {
         sift_cd_pg_rel_info(
             rel,
@@ -182,9 +162,6 @@ pub(crate) unsafe fn cdi_remap_load_inner(
         remap_load_ops_impl(rel, entry, tv, snap_manifest_ver, &ops)
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_remap_load`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_remap_load(
     rel: *mut HostRel,
@@ -196,9 +173,6 @@ pub unsafe extern "C" fn sift_cdi_remap_load(
         cdi_remap_load_inner(rel, entry, tv, snap_manifest_ver)
     })
 }
-
-/// # Safety
-/// Backing entrypoint for C shim `sift_cdi_part_map`.
 pub unsafe fn sift_cdi_part_map(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -208,83 +182,76 @@ pub unsafe fn sift_cdi_part_map(
     xc: *mut c_void,
     observer: *const c_void,
 ) -> *mut CSiftColDeltaPartMap {
-    run_pg_out(rel, ptr::null_mut(), || {
-        // SAFETY: caller upholds valid `e`, `part`, `xc`, and optional `tv`/`observer`.
-        unsafe {
-            let p = &*part;
-            let part_gen = p.hdr.part_gen;
-            let prune = CCdPrune {
+    run_pg_out(rel, ptr::null_mut(), || unsafe {
+        let p = &*part;
+        let part_gen = p.hdr.part_gen;
+        let prune = CCdPrune {
+            part_gen,
+            ..Default::default()
+        };
+        let mut chain: CSiftColDeltaChain = zeroed();
+        let loaded = if !tv.is_null() {
+            load_chain_checked(
+                rel,
+                e,
+                tv,
+                &prune,
+                snap_manifest_ver,
+                false,
                 part_gen,
-                ..Default::default()
-            };
-            let mut chain: CSiftColDeltaChain = zeroed();
-            let loaded = if !tv.is_null() {
-                load_chain_checked(
-                    rel,
-                    e,
-                    tv,
-                    &prune,
-                    snap_manifest_ver,
-                    false,
-                    part_gen,
-                    &mut chain,
-                )?
-            } else if ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) == 0 {
-                false
-            } else {
-                load_chain_checked(
-                    rel,
-                    e,
-                    ptr::null(),
-                    &prune,
-                    snap_manifest_ver,
-                    true,
-                    part_gen,
-                    &mut chain,
-                )?
-            };
-            if !loaded {
-                return Ok(ptr::null_mut());
-            }
-            let mut ops: CCdOps = zeroed();
-            sift_col_delta_ops_make(&mut ops, xc, snapshot_sees_cb);
-            let mut why = ptr::null();
-            let mut map = ptr::null_mut();
-            sift_rs_col_delta_build_part_map(
                 &mut chain,
+            )?
+        } else if ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) == 0 {
+            false
+        } else {
+            load_chain_checked(
+                rel,
+                e,
+                ptr::null(),
+                &prune,
+                snap_manifest_ver,
+                true,
                 part_gen,
-                p.hdr.ngranules,
-                (&raw const ops).cast(),
-                &mut why,
-                observer,
-                &mut map,
-            )?;
-            if !why.is_null() {
-                return Err(cd_corrupt(rel, why, (*e).part_id, true));
-            }
-            Ok(map)
+                &mut chain,
+            )?
+        };
+        if !loaded {
+            return Ok(ptr::null_mut());
         }
+        let mut ops: CCdOps = zeroed();
+        sift_col_delta_ops_make(&mut ops, xc, snapshot_sees_cb);
+        let (mut why, mut map) = (ptr::null(), ptr::null_mut());
+        sift_rs_col_delta_build_part_map(
+            &mut chain,
+            part_gen,
+            p.hdr.ngranules,
+            (&raw const ops).cast(),
+            &mut why,
+            observer,
+            &mut map,
+        )?;
+        if !why.is_null() {
+            return Err(cd_corrupt(rel, why, (*e).part_id, true));
+        }
+        Ok(map)
     })
 }
-
 unsafe fn scan_state_impl(
     s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut SiftCdiScan, SiftError> {
-    // SAFETY: `CCdScanInfo` is POD.
-    let mut info: CCdScanInfo = unsafe { zeroed() };
-    unsafe { sift_cd_pg_scan_info(s, &mut info) };
-    if !info.cd.is_null() {
-        return Ok(info.cd.cast());
-    }
-    let cd = pg_alloc_in(info.cx, core::mem::size_of::<SiftCdiScan>(), true)?.cast::<SiftCdiScan>();
-    // SAFETY: `schema` is valid.
-    let nc = unsafe { (*schema).ncols }.max(0) as usize;
-    let pruned =
-        pg_alloc_in(info.cx, nc.max(1) * core::mem::size_of::<bool>(), true)?.cast::<bool>();
-    // SAFETY: initializes `SiftCdiScan` in `s->cx`.
     unsafe {
+        let mut info: CCdScanInfo = zeroed();
+        sift_cd_pg_scan_info(s, &mut info);
+        if !info.cd.is_null() {
+            return Ok(info.cd.cast());
+        }
+        let cd =
+            pg_alloc_in(info.cx, core::mem::size_of::<SiftCdiScan>(), true)?.cast::<SiftCdiScan>();
+        let nc = ((*schema).ncols).max(0) as usize;
+        let pruned =
+            pg_alloc_in(info.cx, nc.max(1) * core::mem::size_of::<bool>(), true)?.cast::<bool>();
         (*cd).pruned_leaf = pruned;
         for k in 0..info.npreds.max(0) as usize {
             let col = (*info.preds.add(k)).col as usize;
@@ -299,26 +266,24 @@ unsafe fn scan_state_impl(
         sift_cd_pg_xid_cache_init((&raw mut (*cd).xc).cast(), snap);
         (*cd).own.cx = info.cx;
         sift_cd_pg_scan_set_cd(s, cd.cast());
+        Ok(cd)
     }
-    Ok(cd)
 }
-
 unsafe fn slot_drop(slot: *mut CSiftCdiMapSlot) -> Result<(), SiftError> {
-    // SAFETY: `slot` is non-null.
-    let sl = unsafe { &mut *slot };
-    if !sl.map.is_null() {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: frees part map in Rust.
-        let st = unsafe { sift_rs_col_delta_part_map_free(sl.map, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+    unsafe {
+        let sl = &mut *slot;
+        if !sl.map.is_null() {
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_rs_col_delta_part_map_free(sl.map, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            sl.map = ptr::null_mut();
         }
-        sl.map = ptr::null_mut();
+        sl.built = false;
+        Ok(())
     }
-    sl.built = false;
-    Ok(())
 }
-
 unsafe fn point_row_impl(
     rel: *mut HostRel,
     pin: *const CSiftF2PartPin,
@@ -326,7 +291,6 @@ unsafe fn point_row_impl(
     leaf: c_int,
     value: i64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_cd_pg_misc_hook(0, 1, ptr::null());
         let n = (*(*pin).gdir.add(g as usize)).nrows as usize;
@@ -362,24 +326,18 @@ unsafe fn point_row_impl(
         Ok(find_unique_point_row(&vals, &nulls, value))
     }
 }
-
 #[inline]
 fn is_integer_leaf(d: &CColDef) -> bool {
     d.store == SIFT_COLS_INT && d.lane == 0 && d.parent < 0
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_point_pred`.
 pub(crate) unsafe fn sift_cdi_point_pred(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,
 ) -> *const CColPred {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_cd_pg_misc_hook(0, 2, ptr::null());
         let mut f_ptr = ptr::null();
         let mut schema = ptr::null();
-
         sift_cd_pg_col_info(
             rel,
             ptr::null(),
@@ -389,7 +347,6 @@ pub(crate) unsafe fn sift_cdi_point_pred(
             &mut f_ptr,
             ptr::null_mut(),
         );
-
         let (f, sch) = (&*f_ptr, &*schema);
         let leaf = if f.nkey > 0 {
             f.key_cols[0] as c_int
@@ -423,7 +380,6 @@ pub(crate) unsafe fn sift_cdi_point_pred(
         ptr::null()
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn point_map_impl(
     s: *mut sift_abi::HostF2Scan,
@@ -438,7 +394,6 @@ unsafe fn point_map_impl(
     g: u32,
     map_out: *mut *const CSiftColDeltaPartMap,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = sift_cdi_point_pred(rel, s);
         if p.is_null() {
@@ -497,14 +452,11 @@ unsafe fn point_map_impl(
         if tst != SiftStatus::Ok {
             return Err(err_from_buf(tst, &teb));
         }
-
         (*dst).map = map;
         sift_pg_base::guard::write_opt(map_out, map);
-
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_begin_part_impl(
     s: *mut sift_abi::HostF2Scan,
@@ -517,7 +469,6 @@ unsafe fn scan_begin_part_impl(
     part: *const CSiftPart,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<*const CSiftColDeltaPartMap, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let has_cd = if !tv.is_null() {
             (*tv).has_col_delta
@@ -570,9 +521,6 @@ unsafe fn scan_begin_part_impl(
         Ok(sl.map)
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_scan_begin_part`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cdi_scan_begin_part(
     s: *mut sift_abi::HostF2Scan,
@@ -585,12 +533,10 @@ pub(crate) unsafe fn sift_cdi_scan_begin_part(
     part: *const CSiftPart,
     snap: *mut sift_abi::HostSnap,
 ) -> *const CSiftColDeltaPartMap {
-    run_pg_out(rel, ptr::null(), || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { scan_begin_part_impl(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap) }
+    run_pg_out(rel, ptr::null(), || unsafe {
+        scan_begin_part_impl(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap)
     })
 }
-
 unsafe fn map_exceptions_impl(
     s: *mut sift_abi::HostF2Scan,
     map: *const CSiftColDeltaPartMap,
@@ -598,7 +544,6 @@ unsafe fn map_exceptions_impl(
     exc: *const CVariantExcSummary,
     nexc: *mut c_int,
 ) -> Result<*const CVariantExcSummary, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if map.is_null() {
             return Ok(exc);
@@ -607,7 +552,6 @@ unsafe fn map_exceptions_impl(
         sift_cd_pg_scan_info(s, &mut info);
         let _g = McxtRestoreGuard::switch_to(info.cx);
         let mut out = ptr::null();
-
         sift_rs_cdi_exceptions(
             map,
             exc.cast(),
@@ -620,9 +564,6 @@ unsafe fn map_exceptions_impl(
         Ok(out.cast())
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_map_exceptions`.
 pub(crate) unsafe fn sift_cdi_map_exceptions(
     s: *mut sift_abi::HostF2Scan,
     map: *const CSiftColDeltaPartMap,
@@ -630,14 +571,10 @@ pub(crate) unsafe fn sift_cdi_map_exceptions(
     exc: *const CVariantExcSummary,
     nexc: *mut c_int,
 ) -> *const CVariantExcSummary {
-    run_pg_out(ptr::null_mut(), exc, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { map_exceptions_impl(s, map, schema, exc, nexc) }
+    run_pg_out(ptr::null_mut(), exc, || unsafe {
+        map_exceptions_impl(s, map, schema, exc, nexc)
     })
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_pin_exceptions`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cdi_pin_exceptions(
     s: *mut sift_abi::HostF2Scan,
@@ -653,7 +590,6 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
     nexc: *mut c_int,
     map_out: *mut *const CSiftColDeltaPartMap,
 ) -> *const CVariantExcSummary {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let exc = sift_f2_pin_exc(rel, pin.cast(), nexc);
         run_pg_out(rel, exc, || {
@@ -675,47 +611,37 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_part_patches`.
 pub(crate) unsafe fn sift_cdi_part_patches(
     s: *const sift_abi::HostF2Scan,
     map: *const CSiftColDeltaPartMap,
     schema: *const CSiftColSchema,
     npatch: *mut c_int,
 ) -> *const CVariantExcSummary {
-    run_pg_out(ptr::null_mut(), ptr::null(), || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe {
-            let mut info: CCdScanInfo = zeroed();
-            sift_cd_pg_scan_info(s.cast_mut(), &mut info);
-            if info.cd.is_null() || map.is_null() {
-                *npatch = 0;
-                return Ok(ptr::null());
-            }
-            let _g = McxtRestoreGuard::switch_to(info.cx);
-            let mut res = ptr::null();
-            sift_rs_cdi_exceptions(
-                map,
-                ptr::null(),
-                0,
-                (*info.cd.cast::<SiftCdiScan>()).pruned_leaf,
-                (*schema).ncols,
-                npatch,
-                &mut res,
-            )?;
-            Ok(res.cast())
+    run_pg_out(ptr::null_mut(), ptr::null(), || unsafe {
+        let mut info: CCdScanInfo = zeroed();
+        sift_cd_pg_scan_info(s.cast_mut(), &mut info);
+        if info.cd.is_null() || map.is_null() {
+            *npatch = 0;
+            return Ok(ptr::null());
         }
+        let _g = McxtRestoreGuard::switch_to(info.cx);
+        let mut res = ptr::null();
+        sift_rs_cdi_exceptions(
+            map,
+            ptr::null(),
+            0,
+            (*info.cd.cast::<SiftCdiScan>()).pruned_leaf,
+            (*schema).ncols,
+            npatch,
+            &mut res,
+        )?;
+        Ok(res.cast())
     })
 }
-
 #[inline]
 unsafe fn gran_remaps(gm: *const CSiftColDeltaGranMap) -> bool {
     !gm.is_null() && (unsafe { (*gm).attnum_bloom } & cd_att_bit(CD_ATT_TID_REMAP)) != 0
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_map_granule`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_map_granule(
     map: *const CSiftColDeltaPartMap,
@@ -724,20 +650,12 @@ pub unsafe extern "C" fn sift_cdi_map_granule(
     if map.is_null() {
         ptr::null()
     } else {
-        // SAFETY: invokes `sift_f2_delta_ops.changes`.
         unsafe { sift_cd_pg_delta_changes(map.cast(), g) }
     }
 }
-
-/// # Safety
-/// Backing entrypoint for C shim `sift_cdi_map_remaps`.
 pub unsafe fn sift_cdi_map_remaps(map: *const CSiftColDeltaPartMap, g: u32) -> bool {
-    // SAFETY: checks TID remap bit in granule map bloom.
     unsafe { gran_remaps(sift_cdi_map_granule(map, g)) }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_map_patch`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_map_patch(
     map: *const CSiftColDeltaPartMap,
@@ -748,34 +666,28 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
     n: c_int,
     cx: *mut sift_abi::HostMemCtx,
 ) -> bool {
-    run_pg_out(ptr::null_mut(), false, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe {
-            let gm = sift_cdi_map_granule(map, g);
-            if gm.is_null() {
-                return Ok(false);
-            }
-            let mut parent = ptr::null_mut();
-            sift_rs_cdi_schema_parent(schema, cx, &mut parent)?;
-            sift_rs_cdi_patch_granule_att(
-                gm,
-                (*schema).ncols,
-                parent,
-                ptr::null(),
-                views,
-                tids,
-                n,
-                cx,
-                ptr::null(),
-                ptr::null_mut(),
-            )?;
-            Ok(gran_remaps(gm))
+    run_pg_out(ptr::null_mut(), false, || unsafe {
+        let gm = sift_cdi_map_granule(map, g);
+        if gm.is_null() {
+            return Ok(false);
         }
+        let mut parent = ptr::null_mut();
+        sift_rs_cdi_schema_parent(schema, cx, &mut parent)?;
+        sift_rs_cdi_patch_granule_att(
+            gm,
+            (*schema).ncols,
+            parent,
+            ptr::null(),
+            views,
+            tids,
+            n,
+            cx,
+            ptr::null(),
+            ptr::null_mut(),
+        )?;
+        Ok(gran_remaps(gm))
     })
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_map_remap_tids`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_map_remap_tids(
     map: *const CSiftColDeltaPartMap,
@@ -783,24 +695,18 @@ pub unsafe extern "C" fn sift_cdi_map_remap_tids(
     tids: *mut u64,
     n: c_int,
 ) {
-    run_pg(ptr::null_mut(), || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe {
-            let gm = sift_cdi_map_granule(map, g);
-            if !gm.is_null() {
-                let mut reb = SiftErrBuf::zeroed();
-                let st = crate::guard::run_ffi(&mut reb, || sift_rs_cdi_remap_tids(gm, tids, n));
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &reb));
-                }
+    run_pg(ptr::null_mut(), || unsafe {
+        let gm = sift_cdi_map_granule(map, g);
+        if !gm.is_null() {
+            let mut reb = SiftErrBuf::zeroed();
+            let st = crate::guard::run_ffi(&mut reb, || sift_rs_cdi_remap_tids(gm, tids, n));
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &reb));
             }
-            Ok(())
         }
+        Ok(())
     });
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_read_tids`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_read_tids(
     rel: *mut HostRel,
@@ -809,25 +715,22 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
     g: u32,
     gm: *const CSiftColDeltaGranMap,
 ) -> *mut u64 {
-    run_pg_out(rel, ptr::null_mut(), || {
-        // SAFETY: reads granule TIDs in Rust and remaps if needed.
-        unsafe {
-            let mut tids = ptr::null_mut();
-            let mut teb = SiftErrBuf::zeroed();
-            let st = sift_r3_part_read_tids(rel, part, dir, g, &mut tids, &mut teb);
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &teb));
-            }
-            if gran_remaps(gm) {
-                let mut reb = SiftErrBuf::zeroed();
-                let rst = crate::guard::run_ffi(&mut reb, || {
-                    sift_rs_cdi_remap_tids(gm, tids, (*dir.add(g as usize)).nrows as c_int)
-                });
-                if rst != SiftStatus::Ok {
-                    return Err(err_from_buf(rst, &reb));
-                }
-            }
-            Ok(tids)
+    run_pg_out(rel, ptr::null_mut(), || unsafe {
+        let mut tids = ptr::null_mut();
+        let mut teb = SiftErrBuf::zeroed();
+        let st = sift_r3_part_read_tids(rel, part, dir, g, &mut tids, &mut teb);
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &teb));
         }
+        if gran_remaps(gm) {
+            let mut reb = SiftErrBuf::zeroed();
+            let rst = crate::guard::run_ffi(&mut reb, || {
+                sift_rs_cdi_remap_tids(gm, tids, (*dir.add(g as usize)).nrows as c_int)
+            });
+            if rst != SiftStatus::Ok {
+                return Err(err_from_buf(rst, &reb));
+            }
+        }
+        Ok(tids)
     })
 }

@@ -1,18 +1,10 @@
-//! Thin C-ABI shim and state-machine driver for `src/agg/dim_cache_keyed.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift_agg_vexpr::dim_cache_keyed`.
-
 #[cfg(feature = "host-pg")]
 pub mod run;
-
 use core::ffi::{c_char, c_void};
-
+pub use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_agg_vexpr::dim_cache_keyed::{
     ConnStamp, KEYED_INLINE_CAP, KeyedLocalCache, RelLoc, ScopeKey, ScopeSlot,
 };
-
-pub use sift_abi::ffi::CRelFileLocator;
-pub use sift_abi::ffi::CSiftConnStamp;
-
 #[inline]
 fn rel_loc_from_c(v: CRelFileLocator) -> RelLoc {
     RelLoc {
@@ -21,7 +13,6 @@ fn rel_loc_from_c(v: CRelFileLocator) -> RelLoc {
         rel_number: v.rel_number,
     }
 }
-
 #[inline]
 fn rel_loc_to_c(v: RelLoc) -> CRelFileLocator {
     CRelFileLocator {
@@ -30,7 +21,6 @@ fn rel_loc_to_c(v: RelLoc) -> CRelFileLocator {
         rel_number: v.rel_number,
     }
 }
-
 #[inline]
 fn conn_stamp_from_c(v: CSiftConnStamp) -> ConnStamp {
     ConnStamp {
@@ -39,7 +29,6 @@ fn conn_stamp_from_c(v: CSiftConnStamp) -> ConnStamp {
         reserved: v.reserved,
     }
 }
-
 #[inline]
 fn conn_stamp_to_c(v: ConnStamp) -> CSiftConnStamp {
     CSiftConnStamp {
@@ -48,8 +37,6 @@ fn conn_stamp_to_c(v: ConnStamp) -> CSiftConnStamp {
         reserved: v.reserved,
     }
 }
-
-/// C-ABI layout matching `ShmKeyedScopeKey` in `src/agg/dim_cache_keyed.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CShmKeyedScopeKey {
@@ -60,7 +47,6 @@ pub struct CShmKeyedScopeKey {
     pub index_loc: CRelFileLocator,
     pub pad: u32,
 }
-
 impl From<CShmKeyedScopeKey> for ScopeKey {
     #[inline]
     fn from(v: CShmKeyedScopeKey) -> Self {
@@ -73,7 +59,6 @@ impl From<CShmKeyedScopeKey> for ScopeKey {
         }
     }
 }
-
 impl From<ScopeKey> for CShmKeyedScopeKey {
     #[inline]
     fn from(v: ScopeKey) -> Self {
@@ -87,8 +72,6 @@ impl From<ScopeKey> for CShmKeyedScopeKey {
         }
     }
 }
-
-/// C-ABI layout matching `ShmKeyedScope` in `src/agg/dim_cache_keyed.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CShmKeyedScope {
@@ -100,7 +83,6 @@ pub struct CShmKeyedScope {
     pub stamp: CSiftConnStamp,
     pub last_used: u64,
 }
-
 impl From<CShmKeyedScope> for ScopeSlot {
     #[inline]
     fn from(v: CShmKeyedScope) -> Self {
@@ -115,7 +97,6 @@ impl From<CShmKeyedScope> for ScopeSlot {
         }
     }
 }
-
 impl From<ScopeSlot> for CShmKeyedScope {
     #[inline]
     fn from(v: ScopeSlot) -> Self {
@@ -130,8 +111,6 @@ impl From<ScopeSlot> for CShmKeyedScope {
         }
     }
 }
-
-/// C-ABI layout matching `ShmKeyedProbeKey` in `src/agg/dim_cache_keyed.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CShmKeyedProbeKey {
@@ -141,12 +120,8 @@ pub struct CShmKeyedProbeKey {
     pub key_len: u32,
     pub pad: u32,
 }
-
-// The shm dhash compares keys as raw bytes, so every byte must belong to a field.
 const _: () =
     assert!(size_of::<CShmKeyedProbeKey>() == 3 * size_of::<u64>() + 2 * size_of::<u32>());
-
-/// C-ABI layout matching `ShmKeyedProbeVal` in `src/agg/dim_cache_keyed.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CShmKeyedProbeVal {
@@ -156,7 +131,6 @@ pub struct CShmKeyedProbeVal {
     pub pad: [u8; 3],
     pub data: [c_char; KEYED_INLINE_CAP],
 }
-
 impl Default for CShmKeyedProbeVal {
     fn default() -> Self {
         Self {
@@ -168,8 +142,6 @@ impl Default for CShmKeyedProbeVal {
         }
     }
 }
-
-/// C-ABI argument/result block exchanged between Rust and the C host switch (`SIFT_HOST_TRY`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CDkArgs {
@@ -191,7 +163,6 @@ pub struct CDkArgs {
     pub pkey: CShmKeyedProbeKey,
     pub pval: CShmKeyedProbeVal,
 }
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum DimKeyedOp {
@@ -216,14 +187,8 @@ pub enum DimKeyedOp {
     NextFinish = 19,
     FallbackOpen = 20,
 }
-
-/// Drops a [`KeyedLocalCache`] handle (registered as PG `MemoryContextCallback`).
-///
-/// # Safety
-/// `p` must be null or a live pointer created by `keyed_shm_open_run`, freed once.
 pub unsafe fn keyed_local_drop(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was allocated via `Box::into_raw`.
         drop(unsafe { Box::from_raw(p.cast::<KeyedLocalCache>()) });
     }
 }

@@ -1,10 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::{host_op, read_fields, scalar_op};
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-
+use crate::plan::host::{invoke, operations, pg};
 pub fn route(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     bind_join!(a, b, g);
@@ -43,7 +40,6 @@ pub fn route(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError>
         _ => {
             let mut ap = SiftApArgs::default();
             let args = [b, g(0), g(1), g(2), g(3), g(4), g(5), g(6), g(7)];
-            // SiftStoreOps->scope->route_key(b, in[0], in[1], in[2], in[3], in[4], in[5], in[6], in[7])
             let sc_ops = fd_get(u2p(a), FD_SIFTSTOREOPS_SCOPE);
             let _ = sc_ops;
             ap.u[0] = 6;
@@ -52,7 +48,6 @@ pub fn route(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError>
             ap.p[2] = args.as_ptr().cast_mut().cast();
             operations::scope_exec(&mut ap)?;
             if ap.u[0] != 0 {
-                // SAFETY: `in[5..=7]` are valid out pointers per caller contract.
                 unsafe {
                     if g(5) != 0 {
                         *u2p(g(5)).cast::<c_int>() = ap.u[1] as i64 as c_int;
@@ -503,7 +498,6 @@ pub fn dimension_quals(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], 
     };
     Ok(out)
 }
-
 pub fn explain_count(state: u64, label: &core::ffi::CStr, count: u64) -> Result<(), SiftError> {
     invoke::call!(
         sift_agg_explain_count,

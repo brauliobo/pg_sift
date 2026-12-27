@@ -1,10 +1,15 @@
-//! Direct Rust C-ABI exports for Block 0 metapage operations
-//! (replaces most of `src/host_pg/f2_root_pg_meta.c`).
-
+use crate::abi::SIFT_PAGE_DATA_OFFSET;
+use crate::f2::consts::SIFT_AM_COL;
+use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::abi::consts::SIFT_MAGIC;
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::root::cache::CShmIndexMeta;
+use crate::f2::storage::root::leaf;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -22,19 +27,7 @@ use sift_f2_wire::caps::{
     SIFT_ROCOMPAT_PREAGG_EXTREMA, SiftMetaCommon,
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
-
-use crate::abi::SIFT_PAGE_DATA_OFFSET;
-
-use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
-use crate::f2::storage::abi::base::CRelFileLocator;
-use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::common::pg_alloc_cur;
-use crate::f2::storage::root::cache::CShmIndexMeta;
-use crate::f2::storage::root::leaf;
 use sift_host::SiftError;
-
-use crate::f2::consts::SIFT_AM_COL;
-use crate::f2::storage::abi::consts::SIFT_MAGIC;
 const SIFT_AM_TABLE: i32 = 3;
 use crate::f2::consts::SIFT_AM_SCOPE;
 use crate::f2::storage::abi::consts::{
@@ -43,9 +36,7 @@ use crate::f2::storage::abi::consts::{
 const SIFT_META_FLAG_QUARANTINE_INFO: u32 = 1 << 6;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_TRACK_PROBED;
 const SIFT_SHM_SLOT_PRIVATE: u32 = 1 << 3;
-
 use crate::f2::storage::root::api::check_pg_st as check_pg;
-
 #[inline]
 const fn col_meta_size(m: &SiftColMetaPageData) -> usize {
     size_of::<SiftColMetaPageData>()
@@ -55,12 +46,10 @@ const fn col_meta_size(m: &SiftColMetaPageData) -> usize {
             0
         }
 }
-
 #[inline]
 const fn col_meta_base_size(m: &SiftColMetaPageData) -> usize {
     col_meta_size(m) + (m.inline_len as usize)
 }
-
 #[inline]
 unsafe fn page_meta<'a>(page: *mut u8) -> &'a mut SiftColMetaPageData {
     unsafe {
@@ -69,7 +58,6 @@ unsafe fn page_meta<'a>(page: *mut u8) -> &'a mut SiftColMetaPageData {
             .cast::<SiftColMetaPageData>()
     }
 }
-
 #[inline]
 unsafe fn inline_hdr(page: *const u8) -> *const SiftMetaInlineHeader {
     unsafe {
@@ -78,7 +66,6 @@ unsafe fn inline_hdr(page: *const u8) -> *const SiftMetaInlineHeader {
         data.add(m.inline_off as usize).cast()
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_shm(
     rel: *mut HostRel,
@@ -125,7 +112,6 @@ pub unsafe extern "C" fn sift_col_meta_shm(
         vm_total_vblocks: mr.vm_total_vblocks,
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostRel) -> u64 {
     let mut c = 0;
@@ -134,7 +120,6 @@ pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostR
     check_pg(st, &eb);
     c
 }
-
 struct HeardArg {
     heard: bool,
     probed_only: bool,
@@ -142,7 +127,6 @@ struct HeardArg {
     witness: u32,
     xid: u32,
 }
-
 unsafe extern "C" fn edit_heard_cb(
     m: *mut SiftColMetaPageData,
     arg: *const c_void,
@@ -180,7 +164,6 @@ unsafe extern "C" fn edit_heard_cb(
     }
     true
 }
-
 unsafe fn run_meta_edit(
     rel: *mut HostRel,
     cb: unsafe extern "C" fn(*mut SiftColMetaPageData, *const c_void, bool) -> bool,
@@ -192,7 +175,6 @@ unsafe fn run_meta_edit(
         crate::f2::storage::root::rel::meta_ops::meta_edit_inner(rel, cb, arg, skip_rec, try_lock)
     })
 }
-
 pub(crate) fn set_heard_inner(
     rel: *mut HostRel,
     heard: bool,
@@ -215,7 +197,6 @@ pub(crate) fn set_heard_inner(
     )
     .map(|_| ())
 }
-
 pub(crate) fn try_heard_inner(
     rel: *mut HostRel,
     witness: u32,
@@ -236,7 +217,6 @@ pub(crate) fn try_heard_inner(
         true,
     )
 }
-
 pub(crate) fn set_copy_trigger_inner(rel: *mut HostRel, trigger: u32) -> Result<(), SiftError> {
     crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
         rel,
@@ -247,7 +227,6 @@ pub(crate) fn set_copy_trigger_inner(rel: *mut HostRel, trigger: u32) -> Result<
     )
     .map(|_| ())
 }
-
 pub(crate) fn set_probed_inner(rel: *mut HostRel, witness: u32, xid: u32) -> Result<(), SiftError> {
     let a = HeardArg {
         heard: false,
@@ -265,12 +244,10 @@ pub(crate) fn set_probed_inner(rel: *mut HostRel, witness: u32, xid: u32) -> Res
     )
     .map(|_| ())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_set_probed(rel: *mut HostRel, witness: u32, xid: u32) {
     crate::f2::manifest::pg_io::pg_call_res(rel, || set_probed_inner(rel, witness, xid));
 }
-
 unsafe extern "C" fn edit_copy_trig_cb(
     m: *mut SiftColMetaPageData,
     arg: *const c_void,
@@ -281,13 +258,11 @@ unsafe extern "C" fn edit_copy_trig_cb(
     }
     true
 }
-
 struct FailNote {
     errcode: u32,
     now_ts: i64,
     msg: [u8; SIFT_COL_MAINT_ERR_LEN],
 }
-
 unsafe extern "C" fn edit_fail_cb(
     m: *mut SiftColMetaPageData,
     arg: *const c_void,
@@ -309,7 +284,6 @@ unsafe extern "C" fn edit_fail_cb(
     m.maint_errmsg = n.msg;
     true
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut HostRel, err: *const c_void) {
     let mut note = FailNote {
@@ -323,14 +297,12 @@ pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut HostRel, err: *con
     note.now_ts = c.ts;
     unsafe { run_meta_edit(rel, edit_fail_cb, (&raw const note).cast(), true, false) };
 }
-
 pub unsafe fn sift_col_meta_inline(page: *const u8) -> *const CSiftPartitionEntry {
     unsafe {
         let h = inline_hdr(page);
         h.byte_add((*h).parts_off as usize).cast()
     }
 }
-
 pub(crate) unsafe fn copy_inline_inner(
     page: *const u8,
     inline_entries: *mut *mut CSiftPartitionEntry,
@@ -353,7 +325,6 @@ pub(crate) unsafe fn copy_inline_inner(
         Ok(())
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_copy_inline(
     page: *const u8,
@@ -364,7 +335,6 @@ pub unsafe extern "C" fn sift_col_meta_copy_inline(
         copy_inline_inner(page, inline_entries, n)
     });
 }
-
 pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionEntry, n: c_int) {
     unsafe {
         let m = page_meta(p0);
@@ -446,7 +416,6 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
         }
     }
 }
-
 struct BuildPagesArg {
     am: i32,
     compat_flags: u64,
@@ -455,7 +424,6 @@ struct BuildPagesArg {
     minor: u16,
     tail_backed: bool,
 }
-
 unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: *const c_void) {
     unsafe {
         let a = &*arg.cast::<BuildPagesArg>();
@@ -527,7 +495,6 @@ unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: 
         sift_col_meta_set_inline(p0, p1_ent, 1);
     }
 }
-
 fn prepare_build_arg(
     am: i32,
     compat_flags: u64,
@@ -558,7 +525,6 @@ fn prepare_build_arg(
         tail_backed: c.modern,
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_init(
     rel: *mut HostRel,
@@ -576,7 +542,6 @@ pub unsafe extern "C" fn sift_col_meta_init(
         )
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_init_fork(
     rel: *mut HostRel,
@@ -600,7 +565,6 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     };
     check_pg(st, &eb);
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_init_smgr(
     srel: *mut c_void,

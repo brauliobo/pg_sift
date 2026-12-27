@@ -1,21 +1,6 @@
-//! Policy catalog session cache, tier refs cache, cutoff, backend/cache opening,
-//! and error raising (replaces `src/host_pg/f2_tier_pg_policy.c`).
-
 pub mod op_dispatch;
 pub mod sql;
-
-use core::cell::{Cell, RefCell};
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use std::ffi::CString;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_tier::curl_state::{PolicySignature, TierPolicySession};
-use sift_f2_tier::policy::compute_cutoff;
-use sift_host::SiftError;
-
+pub(crate) use crate::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{
     CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
@@ -35,14 +20,20 @@ use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::remote_api::sift_tier_close;
 use crate::host::sift_cache_delete_context;
 use crate::host::{sift_cache_tick, sift_cache_used_in_xact};
-
-pub(crate) use crate::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
+use core::cell::{Cell, RefCell};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_tier::curl_state::{PolicySignature, TierPolicySession};
+use sift_f2_tier::policy::compute_cutoff;
+use sift_host::SiftError;
 pub(crate) use sift_pg_agg_exec::abi::par::PG_DEBUG1;
-
+use std::ffi::CString;
 pub(crate) const fn pg_errcode(s: &[u8; 5]) -> c_int {
     crate::abi::consts::pg_sqlstate(s) as c_int
 }
-
 pub(crate) const POLICY_UNSUPPORTED: c_int =
     sift_pg_base::abi::consts::ERRCODE_FEATURE_NOT_SUPPORTED as c_int;
 pub(crate) const ERRCODE_INVALID_AUTH: c_int = pg_errcode(b"28000");
@@ -51,14 +42,12 @@ pub(crate) const ERRCODE_DATA_CORRUPTED: c_int = pg_errcode(b"XX001");
 pub use sift_pg_base::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
 pub(crate) const ERRCODE_IO_ERROR: c_int = pg_errcode(b"58030");
 pub(crate) const POLICY_INSUFFICIENT_PRIVILEGE: c_int = pg_errcode(b"42501");
-
 pub use crate::f2::consts::WRONG_OBJECT_SQLSTATE;
 pub(crate) const POLICY_DATETIME_RANGE: c_int = pg_errcode(b"22008");
 pub(crate) const ERRCODE_PREREQ_STATE: c_int = pg_errcode(b"55000");
 pub(crate) const ERRCODE_LOCK_NOT_AVAIL: c_int = pg_errcode(b"55P03");
 pub(crate) const ERRCODE_SYSTEM_ERROR: c_int = pg_errcode(b"58000");
 pub(crate) const ERRCODE_NOT_NULL: c_int = pg_errcode(b"23502");
-
 /// C-ABI mirror of `SiftTierPolicy` (`src/col/f2/tier/ffi.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -74,16 +63,12 @@ pub struct CSiftTierPolicy {
     pub db_oid: u32,
     pub _pad2: u32,
 }
-
 impl Default for CSiftTierPolicy {
     fn default() -> Self {
-        // SAFETY: POD zero init.
         unsafe { zeroed() }
     }
 }
-
 pub use sift_pg_table::types::CSiftTtlPolicy;
-
 /// C-ABI mirror of `SiftTierPolicyRow` (`src/col/f2/tier/ffi.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -93,7 +78,6 @@ pub struct CSiftTierPolicyRow {
     pub uri: *mut c_char,
     pub scope_id: u64,
 }
-
 /// C-ABI mirror of `SiftTierPgOp` in `src/host_pg/f2_tier_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -122,16 +106,12 @@ pub struct CTierPgOp {
     pub b2: bool,
     pub _pad0: u8,
 }
-
 impl Default for CTierPgOp {
     fn default() -> Self {
-        // SAFETY: POD zero init.
         unsafe { zeroed() }
     }
 }
-
 pub(crate) use crate::f2::storage::abi::sift_tier_phase_visit;
-
 unsafe extern "C" {
     pub(crate) fn sift_tier_pg_op_try(
         op: c_int,
@@ -140,21 +120,17 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(crate) fn sift_tier_pg_info(op: c_int, a: *mut CTierPgOp);
 }
-
 pub(crate) fn tier_op_c(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_tier_pg_op_try` runs inside `SIFT_HOST_TRY`.
     let st = unsafe { sift_tier_pg_op_try(op, a, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(())
 }
-
 pub(crate) fn tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
     op_dispatch::dispatch_tier_op(op, a)
 }
-
 pub(crate) fn pg_ereport(
     level: c_int,
     code: c_int,
@@ -172,7 +148,6 @@ pub(crate) fn pg_ereport(
     };
     tier_op(8, &mut op)
 }
-
 #[repr(C)]
 struct Opened {
     policy_id: u32,
@@ -182,14 +157,11 @@ struct Opened {
     cache: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
 }
-
 thread_local! {
     static POLICY_SESSION: RefCell<TierPolicySession> = RefCell::new(TierPolicySession::new());
     static POLICY_CX: Cell<usize> = const { Cell::new(0) };
 }
-
 fn sig_from_pol(p: &CSiftTierPolicy) -> PolicySignature {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let uri = if p.uri.is_null() {
             String::new()
@@ -211,9 +183,7 @@ fn sig_from_pol(p: &CSiftTierPolicy) -> PolicySignature {
         }
     }
 }
-
 fn opened_close(o: *mut Opened) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if o.is_null() {
             return;
@@ -237,9 +207,6 @@ fn opened_close(o: *mut Opened) {
         }
     }
 }
-
-/// # Safety
-/// Cachebudget callback registered in `src/host_pg/f2_tier_pg.c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_policies_oldest_cb(_ctx: *mut c_void) -> u64 {
     POLICY_SESSION.with(|s| {
@@ -248,9 +215,6 @@ pub unsafe extern "C" fn sift_rs_tier_policies_oldest_cb(_ctx: *mut c_void) -> u
             .map_or(u64::MAX, |(t, _)| t)
     })
 }
-
-/// # Safety
-/// Cachebudget callback registered in `src/host_pg/f2_tier_pg.c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_policies_evict_one_cb(_ctx: *mut c_void) -> bool {
     let victim = POLICY_SESSION.with(|s| s.borrow_mut().evict_one(|u| sift_cache_used_in_xact(u)));
@@ -263,9 +227,6 @@ pub unsafe extern "C" fn sift_rs_tier_policies_evict_one_cb(_ctx: *mut c_void) -
         false
     }
 }
-
-/// # Safety
-/// Cachebudget callback registered in `src/host_pg/f2_tier_pg.c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: *mut c_void) {
     let handles = POLICY_SESSION.with(|s| s.borrow_mut().evict_all());
@@ -278,14 +239,10 @@ pub unsafe extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: *mut c_void) {
         unsafe { pg_mcxt_reset(cx as *mut sift_abi::HostMemCtx) };
     }
 }
-
-/// # Safety
-/// Syscache invalidation callback registered in `src/host_pg/f2_tier_pg.c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_policies_inval_cb(_hashvalue: u32) {
     POLICY_SESSION.with(|s| s.borrow_mut().note_invalidation());
 }
-
 fn ensure_policy_cx() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     let cur = POLICY_CX.with(Cell::get);
     if cur != 0 {
@@ -296,7 +253,6 @@ fn ensure_policy_cx() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     POLICY_CX.with(|c| c.set(op.p0 as usize));
     Ok(op.p0.cast())
 }
-
 pub(crate) fn policy_row_by_relid(
     relid: u32,
     out: &mut CSiftTierPolicy,
@@ -310,7 +266,6 @@ pub(crate) fn policy_row_by_relid(
     tier_op(1, &mut op)?;
     Ok(op.b1)
 }
-
 fn policy_row_by_id(policy_id: u32, out: &mut CSiftTierPolicy) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
         p0: core::ptr::from_mut(out).cast(),
@@ -321,7 +276,6 @@ fn policy_row_by_id(policy_id: u32, out: &mut CSiftTierPolicy) -> Result<bool, S
     tier_op(1, &mut op)?;
     Ok(op.b1)
 }
-
 pub(crate) fn revalidate_policies() -> Result<(), SiftError> {
     let (need, seen, pairs) = POLICY_SESSION.with(|s| {
         let b = s.borrow();
@@ -357,53 +311,52 @@ pub(crate) fn revalidate_policies() -> Result<(), SiftError> {
     POLICY_SESSION.with(|s| s.borrow_mut().mark_revalidated(seen));
     Ok(())
 }
-
 fn dup_opt_cstr(
     cx: *mut sift_abi::HostMemCtx,
     src: *const c_char,
 ) -> Result<*mut c_char, SiftError> {
-    if src.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let bytes = unsafe { CStr::from_ptr(src) }.to_bytes();
-    let dst = pg_alloc_in(cx, bytes.len() + 1, true)?;
-    unsafe { sift_pg_base::guard::write_slice(dst, bytes.as_ref()) };
-    Ok(dst.cast())
-}
-
-fn opened_for(policy_id: u32) -> Result<*mut Opened, SiftError> {
-    unsafe { sift_tier_phase_visit(9) };
-    revalidate_policies()?;
-    let tick = sift_cache_tick();
-    let (found, retired) = POLICY_SESSION.with(|s| {
-        s.borrow_mut()
-            .lookup_and_gc(policy_id, tick, |u| sift_cache_used_in_xact(u))
-    });
-    for h in retired {
-        let ptr = h as *mut Opened;
-        opened_close(ptr);
-        unsafe { sift_host_free(ptr) };
-    }
-    if let Some(h) = found {
-        return Ok(h as *mut Opened);
-    }
-    let root_cx = ensure_policy_cx()?;
-    let o = pg_alloc_in(root_cx, size_of::<Opened>(), true)?.cast::<Opened>();
-    let mut cop = CTierPgOp {
-        p1: root_cx.cast(),
-        ..Default::default()
-    };
-    tier_op(6, &mut cop)?;
     unsafe {
+        if src.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let bytes = CStr::from_ptr(src).to_bytes();
+        let dst = pg_alloc_in(cx, bytes.len() + 1, true)?;
+        sift_pg_base::guard::write_slice(dst, bytes.as_ref());
+        Ok(dst.cast())
+    }
+}
+fn opened_for(policy_id: u32) -> Result<*mut Opened, SiftError> {
+    unsafe {
+        sift_tier_phase_visit(9);
+        revalidate_policies()?;
+        let tick = sift_cache_tick();
+        let (found, retired) = POLICY_SESSION.with(|s| {
+            s.borrow_mut()
+                .lookup_and_gc(policy_id, tick, |u| sift_cache_used_in_xact(u))
+        });
+        for h in retired {
+            let ptr = h as *mut Opened;
+            opened_close(ptr);
+            sift_host_free(ptr);
+        }
+        if let Some(h) = found {
+            return Ok(h as *mut Opened);
+        }
+        let root_cx = ensure_policy_cx()?;
+        let o = pg_alloc_in(root_cx, size_of::<Opened>(), true)?.cast::<Opened>();
+        let mut cop = CTierPgOp {
+            p1: root_cx.cast(),
+            ..Default::default()
+        };
+        tier_op(6, &mut cop)?;
         (*o).policy_id = policy_id;
         (*o).cx = cop.p0.cast();
+        POLICY_SESSION.with(|s| {
+            let _ = s.borrow_mut().insert(policy_id, o as usize, tick);
+        });
+        Ok(o)
     }
-    POLICY_SESSION.with(|s| {
-        let _ = s.borrow_mut().insert(policy_id, o as usize, tick);
-    });
-    Ok(o)
 }
-
 unsafe fn keep_policy(o: *mut Opened, p: &CSiftTierPolicy) -> Result<(), SiftError> {
     let or = unsafe { &mut *o };
     or.policy = CSiftTierPolicy {
@@ -421,9 +374,6 @@ unsafe fn keep_policy(o: *mut Opened, p: &CSiftTierPolicy) -> Result<(), SiftErr
     POLICY_SESSION.with(|s| s.borrow_mut().mark_loaded(o as usize, sig));
     Ok(())
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_policy_of`.
 pub(crate) unsafe fn sift_tier_policy_of(rel: *mut HostRel, out: &mut CSiftTierPolicy) -> bool {
     run_pg_out(rel, false, || {
         let mut info = CTierPgOp {
@@ -434,9 +384,6 @@ pub(crate) unsafe fn sift_tier_policy_of(rel: *mut HostRel, out: &mut CSiftTierP
         policy_row_by_relid(info.u0 as u32, &mut *out)
     })
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_ttl_policy_of`.
 pub unsafe fn sift_ttl_policy_of(rel: *mut HostRel, out: *mut CSiftTtlPolicy) -> bool {
     run_pg_out(rel, false, || {
         let mut op = CTierPgOp {
@@ -448,44 +395,39 @@ pub unsafe fn sift_ttl_policy_of(rel: *mut HostRel, out: *mut CSiftTtlPolicy) ->
         Ok(op.b1)
     })
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_refs_forget`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_refs_forget(locator: *const CRelFileLocator) {
     if let Some(loc) = unsafe { locator.as_ref() } {
         refs_cache_forget(loc.spc_oid, loc.db_oid, loc.rel_number, false);
     }
 }
-
 pub(crate) unsafe fn tier_policy_by_id_impl(
     rel: *mut HostRel,
     policy_id: u32,
     out: *mut CSiftTierPolicy,
 ) -> Result<(), SiftError> {
-    let o = opened_for(policy_id)?;
-    let or = unsafe { &mut *o };
-    if !or.loaded {
-        let found = {
-            let _mg = unsafe { McxtRestoreGuard::switch_to(or.cx) };
-            policy_row_by_id(policy_id, &mut or.policy)?
-        };
-        if !found {
-            return Err(SiftError::corrupt_data(format!(
-                "The tier directory names policy {policy_id}, which sift.tier_policies does not have."
-            )));
+    unsafe {
+        let o = opened_for(policy_id)?;
+        let or = &mut *o;
+        if !or.loaded {
+            let found = {
+                let _mg = McxtRestoreGuard::switch_to(or.cx);
+                policy_row_by_id(policy_id, &mut or.policy)?
+            };
+            if !found {
+                return Err(SiftError::corrupt_data(format!(
+                    "The tier directory names policy {policy_id}, which sift.tier_policies does not have."
+                )));
+            }
+            or.loaded = true;
+            let sig = sig_from_pol(&or.policy);
+            POLICY_SESSION.with(|s| s.borrow_mut().mark_loaded(o as usize, sig));
         }
-        or.loaded = true;
-        let sig = sig_from_pol(&or.policy);
-        POLICY_SESSION.with(|s| s.borrow_mut().mark_loaded(o as usize, sig));
+        let _ = rel;
+        *out = or.policy;
+        Ok(())
     }
-    let _ = rel;
-    unsafe { *out = or.policy };
-    Ok(())
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_policy_by_id`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_policy_by_id(
     rel: *mut HostRel,
@@ -496,32 +438,32 @@ pub unsafe extern "C" fn sift_tier_policy_by_id(
         tier_policy_by_id_impl(rel, policy_id, out)
     });
 }
-
 pub(crate) unsafe fn tier_backend_try_impl(
     p: *const CSiftTierPolicy,
     err: *mut SiftTierErrC,
 ) -> Result<*mut CTierBackend, SiftError> {
-    let pr = unsafe { &*p };
-    let o = opened_for(pr.policy_id)?;
-    let or = unsafe { &mut *o };
-    if !or.loaded {
-        unsafe { keep_policy(o, pr)? };
+    unsafe {
+        let pr = &*p;
+        let o = opened_for(pr.policy_id)?;
+        let or = &mut *o;
+        if !or.loaded {
+            keep_policy(o, pr)?;
+        }
+        if or.backend.is_null() {
+            let _mg = McxtRestoreGuard::switch_to(or.cx);
+            let open = CTierOpen {
+                uri: pr.uri,
+                endpoint: pr.endpoint,
+                curl_soname: ptr::null(),
+                getenv_fn: None,
+            };
+            let mut be = ptr::null_mut();
+            (crate::f2::storage::tier::io::sift_rs_tier_open(&open, err, &mut be))?;
+            or.backend = be;
+        }
+        Ok(or.backend)
     }
-    if or.backend.is_null() {
-        let _mg = unsafe { McxtRestoreGuard::switch_to(or.cx) };
-        let open = CTierOpen {
-            uri: pr.uri,
-            endpoint: pr.endpoint,
-            curl_soname: ptr::null(),
-            getenv_fn: None,
-        };
-        let mut be = ptr::null_mut();
-        unsafe { crate::f2::storage::tier::io::sift_rs_tier_open(&open, err, &mut be) }?;
-        or.backend = be;
-    }
-    Ok(or.backend)
 }
-
 pub(crate) fn tier_raise_err(st: c_int, err: &SiftTierErrC, what: &str) -> Result<(), SiftError> {
     let code = if st == SIFT_TIER_E_NO_CURL {
         POLICY_UNSUPPORTED
@@ -539,17 +481,15 @@ pub(crate) fn tier_raise_err(st: c_int, err: &SiftTierErrC, what: &str) -> Resul
     let emsg = unsafe { CStr::from_ptr(err.msg.as_ptr()) }.to_string_lossy();
     pg_ereport(PG_ERROR, code, &format!("sift: {what}: {emsg}"), None)
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_raise`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_raise(st: c_int, err: *const SiftTierErrC, what: *const c_char) {
-    run_pg(ptr::null_mut(), || {
-        let w = unsafe { CStr::from_ptr(what) }.to_string_lossy();
-        tier_raise_err(st, unsafe { &*err }, &w)
-    });
+    unsafe {
+        run_pg(ptr::null_mut(), || {
+            let w = CStr::from_ptr(what).to_string_lossy();
+            tier_raise_err(st, &*err, &w)
+        });
+    }
 }
-
 fn open_or_raise<T>(
     f: impl FnOnce(&mut SiftTierErrC) -> Result<*mut T, SiftError>,
     what: &str,
@@ -561,7 +501,6 @@ fn open_or_raise<T>(
     }
     Ok(ptr_out)
 }
-
 fn rel_refs_header(rel: *mut HostRel) -> Result<(u32, u32, u32, usize, u64), SiftError> {
     let mut ri = CTierPgOp {
         rel,
@@ -577,9 +516,6 @@ fn rel_refs_header(rel: *mut HostRel) -> Result<(u32, u32, u32, usize, u64), Sif
     tier_op(9, &mut mo)?;
     Ok((spc, db, rnum, mo.u0 as usize, mo.u1))
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_backend`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_backend(p: *const CSiftTierPolicy) -> *mut CTierBackend {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
@@ -589,65 +525,63 @@ pub unsafe extern "C" fn sift_tier_backend(p: *const CSiftTierPolicy) -> *mut CT
         )
     })
 }
-
 pub(crate) unsafe fn tier_cache_try_impl(
     p: *const CSiftTierPolicy,
     err: *mut SiftTierErrC,
 ) -> Result<*mut c_void, SiftError> {
-    let pr = unsafe { &*p };
-    let o = opened_for(pr.policy_id)?;
-    let or = unsafe { &mut *o };
-    if !or.loaded {
-        unsafe { keep_policy(o, pr)? };
-    }
-    if or.cache.is_null() {
-        let mut gi = CTierPgOp::default();
-        unsafe { sift_tier_pg_info(0, &mut gi) };
-        let cfg_dir = if gi.s0.is_null() {
-            ""
-        } else {
-            unsafe { CStr::from_ptr(gi.s0) }.to_str().unwrap_or("")
-        };
-        let data_dir = if gi.s1.is_null() {
-            ""
-        } else {
-            unsafe { CStr::from_ptr(gi.s1) }.to_str().unwrap_or("")
-        };
-        let db_id = gi.u0 as u32;
-        let persistent = !cfg_dir.is_empty();
-        let dir = if persistent {
-            format!("{cfg_dir}/db{db_id}-p{}", pr.policy_id)
-        } else {
-            let root = format!("{data_dir}/base/pgsql_tmp");
-            let d = format!("{root}/pgsql_tmp_sift_tier.{db_id}-{}", pr.policy_id);
-            let root_c = CString::new(root).unwrap_or_default();
-            let dir_c = CString::new(d.as_str()).unwrap_or_default();
-            let mut mop = CTierPgOp {
-                s0: root_c.as_ptr(),
+    unsafe {
+        let pr = &*p;
+        let o = opened_for(pr.policy_id)?;
+        let or = &mut *o;
+        if !or.loaded {
+            keep_policy(o, pr)?;
+        }
+        if or.cache.is_null() {
+            let mut gi = CTierPgOp::default();
+            sift_tier_pg_info(0, &mut gi);
+            let cfg_dir = if gi.s0.is_null() {
+                ""
+            } else {
+                CStr::from_ptr(gi.s0).to_str().unwrap_or("")
+            };
+            let data_dir = if gi.s1.is_null() {
+                ""
+            } else {
+                CStr::from_ptr(gi.s1).to_str().unwrap_or("")
+            };
+            let db_id = gi.u0 as u32;
+            let persistent = !cfg_dir.is_empty();
+            let dir = if persistent {
+                format!("{cfg_dir}/db{db_id}-p{}", pr.policy_id)
+            } else {
+                let root = format!("{data_dir}/base/pgsql_tmp");
+                let d = format!("{root}/pgsql_tmp_sift_tier.{db_id}-{}", pr.policy_id);
+                let root_c = CString::new(root).unwrap_or_default();
+                let dir_c = CString::new(d.as_str()).unwrap_or_default();
+                let mut mop = CTierPgOp {
+                    s0: root_c.as_ptr(),
+                    ..Default::default()
+                };
+                tier_op(7, &mut mop)?;
+                mop.s0 = dir_c.as_ptr();
+                tier_op(7, &mut mop)?;
+                d
+            };
+            let dir_c = CString::new(dir).unwrap_or_default();
+            let _mg = McxtRestoreGuard::switch_to(or.cx);
+            let mut oop = CTierPgOp {
+                s0: dir_c.as_ptr(),
+                u0: u64::from(pr.cache_mb) << 20,
+                b0: persistent,
+                p1: err.cast(),
                 ..Default::default()
             };
-            tier_op(7, &mut mop)?;
-            mop.s0 = dir_c.as_ptr();
-            tier_op(7, &mut mop)?;
-            d
-        };
-        let dir_c = CString::new(dir).unwrap_or_default();
-        let _mg = unsafe { McxtRestoreGuard::switch_to(or.cx) };
-        let mut oop = CTierPgOp {
-            s0: dir_c.as_ptr(),
-            u0: u64::from(pr.cache_mb) << 20,
-            b0: persistent,
-            p1: err.cast(),
-            ..Default::default()
-        };
-        tier_op(29, &mut oop)?;
-        or.cache = oop.p0;
+            tier_op(29, &mut oop)?;
+            or.cache = oop.p0;
+        }
+        Ok(or.cache)
     }
-    Ok(or.cache)
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_cache`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cache(p: *const CSiftTierPolicy) -> *mut c_void {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
@@ -657,38 +591,36 @@ pub unsafe extern "C" fn sift_tier_cache(p: *const CSiftTierPolicy) -> *mut c_vo
         )
     })
 }
-
 pub(crate) unsafe fn tier_refs_impl(
     rel: *mut HostRel,
     n_out: *mut c_int,
 ) -> Result<*const SiftTierPartRefC, SiftError> {
-    let (spc, db, rnum, n, ver) = rel_refs_header(rel)?;
-    unsafe { *n_out = n as c_int };
-    if n == 0 {
-        return Ok(ptr::null());
+    unsafe {
+        let (spc, db, rnum, n, ver) = rel_refs_header(rel)?;
+        *n_out = n as c_int;
+        if n == 0 {
+            return Ok(ptr::null());
+        }
+        let hit = refs_cache_get(spc, db, rnum, ver, n);
+        if !hit.is_null() {
+            return Ok(hit);
+        }
+        let mut ro = CTierPgOp {
+            rel,
+            n0: 1,
+            ..Default::default()
+        };
+        tier_op(9, &mut ro)?;
+        let got_n = ro.n1.max(0) as usize;
+        *n_out = ro.n1;
+        let slice = crate::guard::opt_slice(ro.p0.cast::<SiftTierPartRefC>(), got_n);
+        let cached = refs_cache_put(spc, db, rnum, ro.u1, slice);
+        if !ro.p0.is_null() {
+            sift_host_free(ro.p0);
+        }
+        Ok(cached)
     }
-    let hit = refs_cache_get(spc, db, rnum, ver, n);
-    if !hit.is_null() {
-        return Ok(hit);
-    }
-    let mut ro = CTierPgOp {
-        rel,
-        n0: 1,
-        ..Default::default()
-    };
-    tier_op(9, &mut ro)?;
-    let got_n = ro.n1.max(0) as usize;
-    unsafe { *n_out = ro.n1 };
-    let slice = unsafe { crate::guard::opt_slice(ro.p0.cast::<SiftTierPartRefC>(), got_n) };
-    let cached = refs_cache_put(spc, db, rnum, ro.u1, slice);
-    if !ro.p0.is_null() {
-        unsafe { sift_host_free(ro.p0) };
-    }
-    Ok(cached)
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_refs`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_refs(
     rel: *mut HostRel,
@@ -696,43 +628,40 @@ pub unsafe extern "C" fn sift_tier_refs(
 ) -> *const SiftTierPartRefC {
     run_pg_out(rel, ptr::null(), || unsafe { tier_refs_impl(rel, n) })
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_ref_find`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_ref_find(
     rel: *mut HostRel,
     part_gen: u64,
     out: *mut SiftTierPartRefC,
 ) -> bool {
-    run_pg_out(rel, false, || {
-        let (spc, db, rnum, n, ver) = rel_refs_header(rel)?;
-        if n == 0 {
-            return Ok(false);
-        }
-        let mut r_arr: [SiftTierPartRefC; 1] = [unsafe { zeroed() }];
-        let mut f_arr = [false];
-        if refs_cache_find(spc, db, rnum, ver, n, &[part_gen], &mut r_arr, &mut f_arr).is_some() {
-            if f_arr[0] {
-                unsafe { *out = r_arr[0] };
+    unsafe {
+        run_pg_out(rel, false, || {
+            let (spc, db, rnum, n, ver) = rel_refs_header(rel)?;
+            if n == 0 {
+                return Ok(false);
             }
-            return Ok(f_arr[0]);
-        }
-        let mut fo = CTierPgOp {
-            rel,
-            n0: 2,
-            i1: part_gen as i64,
-            p0: out.cast(),
-            p1: ptr::null_mut(),
-            ..Default::default()
-        };
-        tier_op(9, &mut fo)?;
-        Ok(fo.b0)
-    })
+            let mut r_arr: [SiftTierPartRefC; 1] = [zeroed()];
+            let mut f_arr = [false];
+            if refs_cache_find(spc, db, rnum, ver, n, &[part_gen], &mut r_arr, &mut f_arr).is_some()
+            {
+                if f_arr[0] {
+                    *out = r_arr[0];
+                }
+                return Ok(f_arr[0]);
+            }
+            let mut fo = CTierPgOp {
+                rel,
+                n0: 2,
+                i1: part_gen as i64,
+                p0: out.cast(),
+                p1: ptr::null_mut(),
+                ..Default::default()
+            };
+            tier_op(9, &mut fo)?;
+            Ok(fo.b0)
+        })
+    }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_ref_find_batch`.
 pub(crate) unsafe fn sift_tier_ref_find_batch(
     rel: *mut HostRel,
     part_gens: *const u64,
@@ -740,76 +669,72 @@ pub(crate) unsafe fn sift_tier_ref_find_batch(
     out: *mut SiftTierPartRefC,
     found: *mut bool,
 ) -> c_int {
-    run_pg_out(rel, 0, || {
-        if n <= 0 {
-            return Ok(0);
-        }
-        let nu = n as usize;
-        let (spc, db, rnum, cnt, ver) = rel_refs_header(rel)?;
-        if cnt == 0 {
-            unsafe { ptr::write_bytes(found, 0, nu) };
-            return Ok(0);
-        }
-        let (gens_sl, out_sl, f_sl) = unsafe {
-            (
+    unsafe {
+        run_pg_out(rel, 0, || {
+            if n <= 0 {
+                return Ok(0);
+            }
+            let nu = n as usize;
+            let (spc, db, rnum, cnt, ver) = rel_refs_header(rel)?;
+            if cnt == 0 {
+                ptr::write_bytes(found, 0, nu);
+                return Ok(0);
+            }
+            let (gens_sl, out_sl, f_sl) = (
                 crate::guard::opt_slice(part_gens, nu),
                 crate::guard::opt_slice_mut(out, nu),
                 crate::guard::opt_slice_mut(found, nu),
-            )
-        };
-        if let Some(nf) = refs_cache_find(spc, db, rnum, ver, cnt, gens_sl, out_sl, f_sl) {
-            return Ok(nf as c_int);
-        }
-        let mut fo = CTierPgOp {
-            rel,
-            n0: 3,
-            p0: part_gens.cast_mut().cast(),
-            n1: n,
-            p1: out.cast(),
-            p2: found.cast(),
-            ..Default::default()
-        };
-        tier_op(9, &mut fo)?;
-        Ok(fo.n1)
-    })
+            );
+            if let Some(nf) = refs_cache_find(spc, db, rnum, ver, cnt, gens_sl, out_sl, f_sl) {
+                return Ok(nf as c_int);
+            }
+            let mut fo = CTierPgOp {
+                rel,
+                n0: 3,
+                p0: part_gens.cast_mut().cast(),
+                n1: n,
+                p1: out.cast(),
+                p2: found.cast(),
+                ..Default::default()
+            };
+            tier_op(9, &mut fo)?;
+            Ok(fo.n1)
+        })
+    }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_time_slot`.
 pub(crate) unsafe fn sift_tier_time_slot(
     rel: *mut HostRel,
     store: *const CSiftF2Store,
     col: *const c_char,
 ) -> c_int {
-    if rel.is_null() || store.is_null() || col.is_null() {
-        return -1;
-    }
-    let st = unsafe { &*store };
-    let want = unsafe { CStr::from_ptr(col) }.to_bytes();
-    for s in 0..2usize {
-        let leaf = st.spec.time_cols[s] - 1;
-        let attno = if leaf >= 0 {
-            unsafe { *st.leaf_attno.add(leaf as usize) }
-        } else {
-            0
-        };
-        if attno > 0 {
-            let mut op = CTierPgOp {
-                rel,
-                n0: c_int::from(attno),
-                ..Default::default()
+    unsafe {
+        if rel.is_null() || store.is_null() || col.is_null() {
+            return -1;
+        }
+        let st = &*store;
+        let want = CStr::from_ptr(col).to_bytes();
+        for s in 0..2usize {
+            let leaf = st.spec.time_cols[s] - 1;
+            let attno = if leaf >= 0 {
+                *st.leaf_attno.add(leaf as usize)
+            } else {
+                0
             };
-            unsafe { sift_tier_pg_info(2, &mut op) };
-            if !op.s0.is_null() && unsafe { CStr::from_ptr(op.s0) }.to_bytes() == want {
-                return s as c_int;
+            if attno > 0 {
+                let mut op = CTierPgOp {
+                    rel,
+                    n0: c_int::from(attno),
+                    ..Default::default()
+                };
+                sift_tier_pg_info(2, &mut op);
+                if !op.s0.is_null() && CStr::from_ptr(op.s0).to_bytes() == want {
+                    return s as c_int;
+                }
             }
         }
+        -1
     }
-    -1
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_tier_cutoff`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_cutoff(
     store: *const CSiftF2Store,
@@ -820,11 +745,6 @@ pub unsafe extern "C" fn sift_tier_cutoff(
     let unit = unsafe { (*store).time_unit[slot as usize] };
     compute_cutoff(now, span_us, unit)
 }
-
-/// Unit-test hook replacing `test/unit/col/f2/tier_policy.c`'s direct call to static `revalidate()`.
-///
-/// # Safety
-/// Called only by standalone unit test `tier_policy.c`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_test_revalidate_cycle(setup: bool) -> bool {
     run_pg_out(ptr::null_mut(), false, || {

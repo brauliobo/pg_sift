@@ -1,19 +1,14 @@
-//! `sift.col_clustering` for Format 2 (replaces `src/host_pg/f2_root_pg_cluster.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::format::SIFT_ZONE_NONE;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
 use crate::guard::{opt_slice, run_ffi};
-
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::format::SIFT_ZONE_NONE;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CClusterZone {
@@ -21,25 +16,21 @@ pub(super) struct CClusterZone {
     pub(super) lo: f64,
     pub(super) hi: f64,
 }
-
 struct ClustPart {
     desc: CSiftPartDesc,
     part_id: u32,
     ngranules: u32,
 }
-
 use super::prims::{
     sift_f2s3_cluster_collect_try, sift_f2s3_cluster_emit_row_try, sift_f2s3_cluster_pin_unhold,
     sift_f2s3_cluster_pin_zones_try,
 };
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
-
 struct CollectState {
     items: Vec<ClustPart>,
     units: i64,
     err: Option<sift_host::SiftError>,
 }
-
 unsafe extern "C" fn collect_part_cb(
     rel: *mut HostRel,
     part_id: u64,
@@ -47,7 +38,6 @@ unsafe extern "C" fn collect_part_cb(
     np: c_int,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = &mut *arg.cast::<CollectState>();
         let n = usize::try_from(np).unwrap_or(0);
@@ -74,16 +64,12 @@ unsafe extern "C" fn collect_part_cb(
         true
     }
 }
-
 #[inline]
 fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
     let key = (g, col as u16);
     exc.binary_search_by_key(&key, |e| (e.granule, e.col))
         .is_ok()
 }
-
-/// Core implementation of `sift_f2_col_clustering`.
-///
 unsafe fn col_clustering_inner(
     index: *mut HostRel,
     rsi: *mut c_void,
@@ -111,9 +97,8 @@ unsafe fn col_clustering_inner(
             let mut nbad = 0i64;
             if scored {
                 for item in &state.items {
-                    let mut pin = ptr::null_mut();
-                    let mut zones_ptr = ptr::null();
-                    let mut exc_ptr = ptr::null();
+                    let (mut pin, mut zones_ptr, mut exc_ptr) =
+                        (ptr::null_mut(), ptr::null(), ptr::null());
                     let mut nexc: c_int = 0;
                     let mut gdir_ptr = ptr::null();
                     sift_f2s3_cluster_pin_zones_try(
@@ -176,11 +161,6 @@ unsafe fn col_clustering_inner(
         Ok(())
     }
 }
-
-/// Core implementation of `sift_f2_col_clustering`.
-///
-/// # Safety
-/// `fcinfo` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
     fcinfo: *mut sift_abi::HostCallInfo,

@@ -1,21 +1,8 @@
-//! `SIFT_HOST_TRY`-guarded Format 1 LATERAL unnest state, column mapping,
-//! and trampolines (`host_pg/f1_pg_parallel_build.c` op 2/3).
-
-use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
-use crate::leaf::pg;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_PROGRAM_LIMIT_EXCEEDED};
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 pub(crate) use crate::abi::ws::SIFT_AGG_MAX_COLS;
+pub(crate) use crate::abi::ws::SIFT_F1_MAX_ELEM_COLS;
 use crate::abi::ws::{SiftF1ElemBatchC, SiftF1ElemSpecC, SiftF1RangeC, SiftF1ScanC, SiftSrcUnitC};
 use crate::amscan::pg::status_from_res;
 use crate::engine::preagg_orch::AggAccC;
@@ -28,26 +15,28 @@ pub(crate) use crate::engine::{
     SVEC_STRVIEW, sift_agg_col_input_attno, sift_agg_col_is_flag,
     sift_agg_unnest_cardinality_input, sift_agg_vatt_col, sift_agg_vatt_is_json,
 };
+pub(crate) use crate::engine::{INNER_VARNO, UNNEST_EXISTS, UNNEST_GROUPS, UNNEST_JOIN};
 use crate::execution_kernels::agg_abi::{
     CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem,
 };
-use crate::execution_kernels::unnest_plan_ffi::CSiftUnEmit;
-use crate::host::sift_agg_class;
-use crate::root::pg_callbacks::{list_len, list_nth_ptr, mcxt_switch, pg_error, rel_meta_info};
-use sift_pg_agg_exec::CSiftBatchSel;
-use sift_pg_agg_exec::expr_str::CSiftAggCol;
-
-pub(crate) use crate::abi::ws::SIFT_F1_MAX_ELEM_COLS;
-pub(crate) use crate::engine::INNER_VARNO;
-pub(crate) use crate::engine::UNNEST_EXISTS;
-pub(crate) use crate::engine::UNNEST_GROUPS;
-pub(crate) use crate::engine::UNNEST_JOIN;
 pub(crate) use crate::execution_kernels::agg_abi::{
     SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
 };
+use crate::execution_kernels::unnest_plan_ffi::CSiftUnEmit;
+use crate::host::sift_agg_class;
+use crate::leaf::pg;
+use crate::root::pg_callbacks::{list_len, list_nth_ptr, mcxt_switch, pg_error, rel_meta_info};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
 pub(crate) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 pub(crate) use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, NUMERICOID};
-
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_agg_exec::CSiftBatchSel;
+use sift_pg_agg_exec::expr_str::CSiftAggCol;
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg_leaf;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct UnCol {
@@ -58,7 +47,6 @@ pub(crate) struct UnCol {
     pub month: bool,
     pub nan_refused: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct UnStream {
@@ -71,9 +59,7 @@ pub(crate) struct UnStream {
     pub arr: *mut c_void,
     pub heap_att: i16,
 }
-
 pub(crate) use crate::core::src_zone::SiftColPruneC;
-
 pub(crate) struct UnRun {
     pub spec: *const CSiftAggSpec,
     pub star: *mut c_void,
@@ -136,7 +122,6 @@ pub(crate) struct UnRun {
     pub held: [u64; SIFT_VEC_WORDS],
     pub fv: [SiftVecC; SIFT_AGG_MAX_COLS],
 }
-
 pub(crate) struct F1UnnestArmMap {
     pub col: [c_int; SIFT_AGG_MAX_COLS],
     pub child: [c_int; SIFT_F1_MAX_ELEM_COLS],
@@ -145,7 +130,6 @@ pub(crate) struct F1UnnestArmMap {
     pub eb: SiftF1ElemBatchC,
     pub eb_ptr: *const SiftF1ElemBatchC,
 }
-
 pub(crate) fn new_unrun_zeroed() -> UnRun {
     UnRun {
         spec: ptr::null(),
@@ -210,7 +194,6 @@ pub(crate) fn new_unrun_zeroed() -> UnRun {
         fv: unsafe { MaybeUninit::zeroed().assume_init() },
     }
 }
-
 #[inline]
 pub(crate) fn un_vec_type(cls: c_int) -> u32 {
     let cu = cls as u32;
@@ -222,7 +205,6 @@ pub(crate) fn un_vec_type(cls: c_int) -> u32 {
         SVEC_I64
     }
 }
-
 #[inline]
 pub(crate) fn un_col_vec_type(c: &UnCol) -> u32 {
     if c.scale == SIFT_AGG_SCALE_DATUM {
@@ -233,12 +215,10 @@ pub(crate) fn un_col_vec_type(c: &UnCol) -> u32 {
         un_vec_type(c.cls)
     }
 }
-
 #[inline]
 pub(crate) fn un_reads_batch(c: &CSiftAggCol) -> bool {
     c.src == SAGG_SRC_ATTR && c.derive == 0 && !sift_agg_col_is_flag(c)
 }
-
 pub(crate) fn un_heap_column(u: &UnRun, att: c_int) -> Result<i16, SiftError> {
     if unsafe { (*u.spec).is_table } {
         Ok(att as i16)
@@ -247,7 +227,6 @@ pub(crate) fn un_heap_column(u: &UnRun, att: c_int) -> Result<i16, SiftError> {
         Ok(unsafe { *im.indkey.add((att - 1) as usize) })
     }
 }
-
 pub(crate) fn un_scan(u: &UnRun, range: *const SiftF1RangeC) -> SiftF1ScanC {
     let mut s: SiftF1ScanC = unsafe { MaybeUninit::zeroed().assume_init() };
     s.range = range;
@@ -257,15 +236,12 @@ pub(crate) fn un_scan(u: &UnRun, range: *const SiftF1RangeC) -> SiftF1ScanC {
     }
     s
 }
-
 pub(crate) fn un_heap_att(u: &mut UnRun, att: i16) {
     if att > 0 && !u.heap_atts.contains(&att) {
         u.heap_atts.push(att);
     }
 }
-
 pub(crate) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut c_void) -> Result<*mut c_void, SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
     let res_es = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: u.estate).try_run()?
     };
@@ -274,7 +250,6 @@ pub(crate) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut c_void) -> Result<*mut 
     let st = unsafe { rpe.try_call() };
     unsafe { mcxt_switch(old) };
     st?;
-    // SAFETY: caller upholds PG leaf call invariants.
     let rpv = unsafe { pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: e).try_run()? };
     let n = unsafe { list_len(rpv.p1.cast()) };
     for i in 0..n {
@@ -284,7 +259,6 @@ pub(crate) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut c_void) -> Result<*mut 
     }
     Ok(rpe.p2)
 }
-
 pub(crate) fn un_col_index_impl(
     u: &mut UnRun,
     col: &CSiftAggCol,
@@ -349,7 +323,6 @@ pub(crate) fn un_col_index_impl(
     u.ncols += 1;
     Ok(idx as c_int)
 }
-
 pub(crate) fn un_add_col(
     u: &mut UnRun,
     col: &CSiftAggCol,
@@ -360,7 +333,6 @@ pub(crate) fn un_add_col(
     u.cols[idx].nan_refused |= !takes_nan;
     Ok(())
 }
-
 pub(crate) unsafe extern "C" fn un_col_idx_tramp(
     arg: *mut c_void,
     col: *const CSiftAggCol,
@@ -375,7 +347,6 @@ pub(crate) unsafe extern "C" fn un_col_idx_tramp(
     }
     out
 }
-
 pub(crate) unsafe extern "C" fn un_test_col_tramp(
     arg: *mut c_void,
     col: *const CSiftAggCol,
@@ -392,7 +363,6 @@ pub(crate) unsafe extern "C" fn un_test_col_tramp(
     }
     out
 }
-
 pub(crate) unsafe extern "C" fn un_bq_col_tramp(
     arg: *mut c_void,
     c_p: *const SiftAggInColC,
@@ -430,13 +400,11 @@ pub(crate) unsafe extern "C" fn un_bq_col_tramp(
     }
     out
 }
-
 pub(crate) unsafe fn sift_cpg_un_cube_has_rollup(rd: *const c_void) -> bool {
     let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
     let _ = unsafe { r.try_call() };
     r.b0
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_un_cube_emit(
     u_p: *mut c_void,
@@ -446,25 +414,25 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     acc: *const AggAccC,
     n: u32,
 ) -> Result<(), SiftError> {
-    let u = unsafe { &mut *u_p.cast::<UnRun>() };
-    unsafe { ptr::write_bytes(keep, 0, SIFT_VEC_WORDS + 1) };
-    if !u.eev.is_null() {
-        // SAFETY: caller upholds PG leaf call invariants.
-        let _re = unsafe {
+    unsafe {
+        let u = &mut *u_p.cast::<UnRun>();
+        ptr::write_bytes(keep, 0, SIFT_VEC_WORDS + 1);
+        if !u.eev.is_null() {
+            let _re =
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev, u32s_0: n, p3: keep, b1: true).try_run()?
-        };
-    } else {
-        for i in 0..n as usize {
-            unsafe { *keep.add(i >> 6) |= 1u64 << (i & 63) };
+        ;
+        } else {
+            for i in 0..n as usize {
+                *keep.add(i >> 6) |= 1u64 << (i & 63);
+            }
         }
+        for e in 0..nel as usize {
+            (*ev.add(e)).len = n as u16;
+        }
+        let mut rem = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: ptr::addr_of_mut!(u.em), p1: ev, p2: keep, p3: acc.cast_mut(), u32s_0: n);
+        rem.try_call()
     }
-    for e in 0..nel as usize {
-        unsafe { (*ev.add(e)).len = n as u16 };
-    }
-    let mut rem = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: ptr::addr_of_mut!(u.em), p1: ev, p2: keep, p3: acc.cast_mut(), u32s_0: n);
-    unsafe { rem.try_call() }
 }
-
 pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
     rd: *const c_void,
     src: *mut c_void,
@@ -482,7 +450,6 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
     }
     status_from_res(res, eb)
 }
-
 pub(crate) unsafe extern "C" fn sift_cpg_un_arm_path_eq(
     a: *const c_void,
     b: *const c_void,
@@ -490,7 +457,6 @@ pub(crate) unsafe extern "C" fn sift_cpg_un_arm_path_eq(
     let r = unsafe { pg::scan_equal(a.cast_mut(), b.cast_mut()) }.unwrap_or_default();
     r
 }
-
 pub(crate) unsafe extern "C" fn un_cube_offer_tramp(
     arg: *mut c_void,
     rd: *const c_void,
@@ -503,7 +469,6 @@ pub(crate) unsafe extern "C" fn un_cube_offer_tramp(
         })
     }
 }
-
 pub(crate) unsafe extern "C" fn un_cnt_offer_tramp(
     arg: *mut c_void,
     rd: *const c_void,

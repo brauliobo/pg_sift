@@ -1,19 +1,13 @@
-//! Direct Rust-to-Rust BM25 calls replacing the former `eval_host.c` C bounces.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::analyze_api::sift_term_encode_field;
 use crate::bitmap_api::{
     sift_cur_and, sift_cur_andnot, sift_cur_or, sift_cur_or_heap, sift_seek_eq,
 };
+use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::dict_read_api::{
     dict_iter_next_skipping_status, matcher_create_status, sift_dict_scan_matcher,
     sift_matcher_match, sift_matcher_skip,
 };
+use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{
     CEvalLeaf, CIterCurs, CSegCurs, CSiftIndexState, CSiftPlan, CSiftQNode, CSiftQuery, EN_AND,
     eval_cs_append,
@@ -34,14 +28,12 @@ use crate::posting_tf_api::sift_post_bounds;
 use crate::postw_api::{postw_add_status, sift_postw_begin, sift_postw_field};
 use crate::query_api::{sift_query_analyze, sift_query_parse, sift_query_parse_any};
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment, seg_sr_release};
-
 use crate::{SIFT_OR_HEAP_MIN, SiftCur, SiftTermInfo};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25::simd::SiftGrp;
-
-use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
-
-use crate::dispatch::pos_text_slice;
-
 #[inline]
 pub(crate) unsafe fn eval_state_query(
     st: *mut CSiftIndexState,
@@ -50,14 +42,12 @@ pub(crate) unsafe fn eval_state_query(
     out: *mut *mut CSiftQuery,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: parses and analyzes query directly in Rust.
     unsafe {
         let parsed = sift_query_parse(q, len);
         *out = sift_query_analyze(parsed, (*st).analyzer.cast()).cast();
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_state_query_any(
     st: *mut CSiftIndexState,
@@ -66,11 +56,9 @@ pub(crate) unsafe fn eval_state_query_any(
     out: *mut *mut CSiftQuery,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: extracts text slices and parses/analyzes ANY-query directly in Rust.
     unsafe {
         let cnt = n.max(0) as usize;
-        let mut s_raw = ptr::null_mut();
-        let mut l_raw = ptr::null_mut();
+        let (mut s_raw, mut l_raw) = (ptr::null_mut(), ptr::null_mut());
         crate::try_status!(pg_alloc(
             pg_mcxt_current(),
             cnt.max(1) * size_of::<*const c_char>(),
@@ -103,7 +91,6 @@ pub(crate) unsafe fn eval_state_query_any(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_term_encode_field(
     dst: *mut u8,
@@ -111,26 +98,23 @@ pub(crate) unsafe fn eval_term_encode_field(
     text: *const u8,
     len: c_int,
 ) -> c_int {
-    // SAFETY: direct Rust call.
     unsafe { sift_term_encode_field(dst.cast(), c_int::from(field), text.cast(), len) }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_matcher_create(
     node: *const CSiftQNode,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut m = ptr::null_mut();
-    // SAFETY: direct Rust call.
-    let st = unsafe { matcher_create_status(node.cast(), &mut m, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: `out` is valid.
-        unsafe { *out = m.cast() };
+    unsafe {
+        let mut m = ptr::null_mut();
+        let st = matcher_create_status(node.cast(), &mut m, err);
+        if st == SiftStatus::Ok {
+            *out = m.cast();
+        }
+        st
     }
-    st
 }
-
 #[inline]
 pub(crate) unsafe fn eval_matcher_match(
     m: *mut c_void,
@@ -139,11 +123,9 @@ pub(crate) unsafe fn eval_matcher_match(
     out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = sift_matcher_match(m.cast(), term.cast(), len) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_dict_scan_matcher(
     dict: *mut c_void,
@@ -153,7 +135,6 @@ pub(crate) unsafe fn eval_dict_scan_matcher(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut wrap = DictVisitU8Wrap { cb, arg };
-    // SAFETY: direct Rust call.
     unsafe {
         sift_dict_scan_matcher(
             dict.cast(),
@@ -164,7 +145,6 @@ pub(crate) unsafe fn eval_dict_scan_matcher(
     };
     SiftStatus::Ok
 }
-
 unsafe extern "C" fn matcher_skip_cb(
     arg: *mut c_void,
     term: *const c_char,
@@ -172,10 +152,8 @@ unsafe extern "C" fn matcher_skip_cb(
     next: *mut *const c_char,
     nextlen: *mut c_int,
 ) -> bool {
-    // SAFETY: `arg` is a valid `CSiftTermMatcher`.
     unsafe { sift_matcher_skip(arg.cast(), term, len, next, nextlen) }
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_dict_iter_next_skipping(
@@ -194,7 +172,6 @@ pub(crate) unsafe fn eval_dict_iter_next_skipping(
     } else {
         None
     };
-    // SAFETY: direct Rust call.
     unsafe {
         dict_iter_next_skipping_status(
             it.cast(),
@@ -210,7 +187,6 @@ pub(crate) unsafe fn eval_dict_iter_next_skipping(
         )
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_postw_mem_begin(
     rf: *const CSiftScoreRef,
@@ -219,7 +195,6 @@ pub(crate) unsafe fn eval_postw_mem_begin(
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe {
         let w = sift_postw_begin(ptr::null_mut(), rf, cx);
         sift_postw_field(w, field);
@@ -227,7 +202,6 @@ pub(crate) unsafe fn eval_postw_mem_begin(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_postw_mem_add(
     w: *mut c_void,
@@ -237,10 +211,8 @@ pub(crate) unsafe fn eval_postw_mem_add(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { postw_add_status(w.cast(), keys, tf, dl, n, ptr::null(), ptr::null(), err) }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_post_open_blob_or_seg(
     seg: *mut CSiftSegment,
@@ -250,7 +222,6 @@ pub(crate) unsafe fn eval_post_open_blob_or_seg(
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe {
         let pc = if !blob.is_null() {
             sift_post_open_blob(info, blob, cx)
@@ -261,7 +232,6 @@ pub(crate) unsafe fn eval_post_open_blob_or_seg(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_post_bounds_span(
     seg: *mut CSiftSegment,
@@ -273,7 +243,6 @@ pub(crate) unsafe fn eval_post_bounds_span(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut tcxt = ptr::null_mut();
-    // SAFETY: creates temporary context, opens posting cursor, reads first/last SB gid.
     unsafe {
         crate::try_status!(pg_mcxt_create(
             pg_mcxt_current(),
@@ -304,7 +273,6 @@ pub(crate) unsafe fn eval_post_bounds_span(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_post_blob_range_uncached(
     seg: *mut CSiftSegment,
@@ -312,12 +280,10 @@ pub(crate) unsafe fn eval_post_blob_range_uncached(
     off: *mut u64,
     len: *mut u64,
 ) -> bool {
-    // SAFETY: direct Rust call.
     unsafe {
         sift_post_blob_range(info, off, len) && !sift_post_blob_cached(&raw const (*seg).sr, info)
     }
 }
-
 #[inline]
 pub(crate) unsafe fn eval_seg_field_avgdl_ref(
     seg: *mut CSiftSegment,
@@ -325,11 +291,9 @@ pub(crate) unsafe fn eval_seg_field_avgdl_ref(
     out: *mut f32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = sift_seg_field_avgdl_ref(seg, field) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_leaf_ub_weight(
     p: *const CSiftPlan,
@@ -339,11 +303,9 @@ pub(crate) unsafe fn eval_leaf_ub_weight(
     out: *mut f32,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = sift_leaf_ub_weight(p, l, s, w) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_op_cursor(
     cs: *mut CSegCurs,
@@ -354,7 +316,6 @@ pub(crate) unsafe fn eval_op_cursor(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: constructs AND/OR cursor in `cx` and appends to `cs->ops`.
     unsafe {
         if k == 1 {
             *out = *kids;
@@ -389,7 +350,6 @@ pub(crate) unsafe fn eval_op_cursor(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_andnot_cursor(
     cs: *mut CSegCurs,
@@ -399,7 +359,6 @@ pub(crate) unsafe fn eval_andnot_cursor(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: constructs AND-NOT cursor in `cx` and appends to `cs->ops`.
     unsafe {
         let mut kraw = ptr::null_mut();
         crate::try_status!(pg_alloc(
@@ -426,7 +385,6 @@ pub(crate) unsafe fn eval_andnot_cursor(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_phrase_cursor(
@@ -439,22 +397,18 @@ pub(crate) unsafe fn eval_phrase_cursor(
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = phrase_cursor(p, s, ph, kid.cast(), ic, cx).cast() };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_posctx_create(
     p: *mut CSiftPlan,
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = posctx_create(p).cast() };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_posctx_bind_leaf(
     pos: *mut c_void,
@@ -463,7 +417,6 @@ pub(crate) unsafe fn eval_posctx_bind_leaf(
     gid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: validates cursor position and binds leaf group.
     unsafe {
         let c = sift_post_cursor(pc.cast::<CSiftPostingCursor>());
         if (*c).state != 1 || (*c).g.gid != gid {
@@ -474,7 +427,6 @@ pub(crate) unsafe fn eval_posctx_bind_leaf(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_phrases_hold(
     pos: *mut c_void,
@@ -484,11 +436,9 @@ pub(crate) unsafe fn eval_phrases_hold(
     out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = phrases_hold(pos.cast(), s, page, off) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_cur_seek_eq(
     c: *mut c_void,
@@ -496,11 +446,9 @@ pub(crate) unsafe fn eval_cur_seek_eq(
     out: *mut *const SiftGrp,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = sift_seek_eq(c.cast(), gid) };
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn eval_doc_pass(
     plan: *mut CSiftPlan,
@@ -508,7 +456,6 @@ pub(crate) unsafe fn eval_doc_pass(
     out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust call.
     unsafe { *out = doc_pass(plan, doc, ptr::null_mut()) };
     SiftStatus::Ok
 }

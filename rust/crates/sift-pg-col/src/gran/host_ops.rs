@@ -1,12 +1,6 @@
-use crate::leaves::granules;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 pub use crate::gran::write_stream::*;
 use crate::host::types::CZone;
-
+use crate::leaves::granules;
 use crate::pg_prim::sift_cpg_pfree;
 use crate::{
     host::f2_part::part_flags, host::f2_part::part_remote, host::types::part::SIFT_IOS_FULL_SEQ,
@@ -15,10 +9,12 @@ use crate::{host::f2_part::sift_part_slice_ranges, host::f2_part::sift_r3_part_r
 use crate::{host::types::CAuxBudget, host::types::CCcPolicy, host::types::CColPromo};
 use crate::{host::types::CBlockReq, host::types::CCopySlice};
 use crate::{host::types::CColIn, host::types::CPartBuf};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SIFT_PAGE_PAYLOAD;
-
 /* ---- granule_part_ffi::mod wrappers ---- */
 #[inline]
 pub unsafe fn sift_r3_gp_chunk_context(ptr: *const c_void) -> *mut c_void {
@@ -29,7 +25,6 @@ pub unsafe fn sift_r3_gp_chunk_context(ptr: *const c_void) -> *mut c_void {
 pub unsafe fn sift_r3_gp_phase_visit(which: c_int) {
     unsafe { granules::sift_cm_gp_phase_visit(i64::from(which != 0)) };
 }
-
 #[inline]
 pub unsafe fn sift_r3_gp_fsst_read_table(
     cx: *mut c_void,
@@ -39,29 +34,26 @@ pub unsafe fn sift_r3_gp_fsst_read_table(
     out_nsym: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut tmp = core::mem::MaybeUninit::<sift_pg_core::codec::SiftFsst>::uninit();
-    *out_fsst = ptr::null_mut();
-    if unsafe { sift_pg_core::codec::sift_fsst_read_table(tmp.as_mut_ptr(), src, len) } == 0 {
-        return SiftStatus::Ok;
-    }
-    let mut p = ptr::null_mut();
-    crate::try_status!(unsafe {
-        crate::pg_prim::sift_cpg_palloc(
+    unsafe {
+        let mut tmp = core::mem::MaybeUninit::<sift_pg_core::codec::SiftFsst>::uninit();
+        *out_fsst = ptr::null_mut();
+        if sift_pg_core::codec::sift_fsst_read_table(tmp.as_mut_ptr(), src, len) == 0 {
+            return SiftStatus::Ok;
+        }
+        let mut p = ptr::null_mut();
+        crate::try_status!(crate::pg_prim::sift_cpg_palloc(
             cx.cast(),
             core::mem::size_of::<sift_pg_core::codec::SiftFsst>(),
             false,
             &mut p,
             err,
-        )
-    });
-    unsafe {
+        ));
         ptr::copy_nonoverlapping(tmp.as_ptr(), p.cast::<sift_pg_core::codec::SiftFsst>(), 1);
         *out_fsst = p;
         *out_nsym = (*p.cast::<sift_pg_core::codec::SiftFsst>()).nsym;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 #[inline]
 pub unsafe fn sift_r3_gp_visit_tids_cb_try(
     visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
@@ -91,7 +83,6 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
     mode: c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n <= 0 {
             return SiftStatus::Ok;
@@ -105,8 +96,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
         }
         let mut sorted = core::slice::from_raw_parts(ranges, n as usize).to_vec();
         sorted.sort_unstable_by_key(|r| r.off);
-        let page_pay = SIFT_PAGE_PAYLOAD as u64;
-        let mut cap = 0u64;
+        let (page_pay, mut cap) = (SIFT_PAGE_PAYLOAD as u64, 0u64);
         for r in &sorted {
             if r.len > 0 {
                 cap = cap.saturating_add(
@@ -145,7 +135,6 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
         if nreqs <= 1 {
             return sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb);
         }
-
         granules::sift_cm_gp_visit_read_ranges(
             rel.cast(),
             part.cast_mut(),
@@ -157,9 +146,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
         )
     }
 }
-
 /* ---- granule_part_ffi::write_abi::externs wrappers ---- */
-
 #[inline]
 pub unsafe fn sift_r3_gpw_xid_to_fxid(xid: u32) -> u64 {
     let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(true, u64::from(xid)) };
@@ -173,12 +160,13 @@ pub unsafe fn sift_r3_gpw_fsst_nsym(fsst: *const c_void) -> u32 {
 pub unsafe fn sift_r3_gpw_phase_visit(which: c_int) {
     unsafe { granules::sift_cm_gpw_phase_visit(i64::from(which != 0)) };
 }
-
 #[inline]
 pub unsafe fn sift_r3_gpw_join_fill_fn() -> unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)
 {
-    let c_res = unsafe { granules::sift_cm_gpw_join_fill_fn() };
-    unsafe { *(&raw const c_res).cast() }
+    unsafe {
+        let c_res = granules::sift_cm_gpw_join_fill_fn();
+        *(&raw const c_res).cast()
+    }
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_buf_append_try(
@@ -201,7 +189,6 @@ pub unsafe fn sift_r3_gpw_buf_zero_try(
 ) -> SiftStatus {
     unsafe { granules::sift_cm_gran_part_buf_zero(b.cast(), len, err) }
 }
-
 #[inline]
 pub fn sift_r3_gpw_buf_reset(b: &mut CPartBuf) {
     b.len = 0;
@@ -214,50 +201,49 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
     pol: *const CCcPolicy,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let de = unsafe { &*d.cast::<crate::host::types::CR3DictEnc>() };
-    let n = cnt as usize;
-    let mut off = Vec::with_capacity(n + 1);
-    let mut bytes = Vec::<u8>::new();
-    off.push(0u32);
-    for i in 0..n {
-        let idx = (from as usize) + i;
-        let slen = unsafe { *de.len.add(idx) } as usize;
-        if slen > 0 {
-            let sp = unsafe { *de.p.add(idx) }.cast::<u8>();
-            bytes.extend_from_slice(unsafe { core::slice::from_raw_parts(sp, slen) });
+    unsafe {
+        let de = &*d.cast::<crate::host::types::CR3DictEnc>();
+        let n = cnt as usize;
+        let mut off = Vec::with_capacity(n + 1);
+        let mut bytes = Vec::<u8>::new();
+        off.push(0u32);
+        for i in 0..n {
+            let idx = (from as usize) + i;
+            let slen = (*de.len.add(idx)) as usize;
+            if slen > 0 {
+                let sp = (*de.p.add(idx)).cast::<u8>();
+                bytes.extend_from_slice(core::slice::from_raw_parts(sp, slen));
+            }
+            off.push(bytes.len() as u32);
         }
-        off.push(bytes.len() as u32);
-    }
-    let mut blob = match unsafe { crate::common::init_strinfo(eb) } {
-        Ok(s) => s,
-        Err(st) => return st,
-    };
-    let st = unsafe {
-        granules::sift_cm_gpw_put_str_dict_chunk(
+        let mut blob = match crate::common::init_strinfo(eb) {
+            Ok(s) => s,
+            Err(st) => return st,
+        };
+        let st = granules::sift_cm_gpw_put_str_dict_chunk(
             (&raw mut blob).cast(),
             off.as_ptr().cast_mut().cast(),
             bytes.as_ptr().cast_mut().cast(),
             u64::from(cnt),
             pol.cast_mut().cast(),
             eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        unsafe { sift_cpg_pfree(blob.data.cast()) };
-        return st;
+        );
+        if st != SiftStatus::Ok {
+            sift_cpg_pfree(blob.data.cast());
+            return st;
+        }
+        let ch = [blob.len as u32, cnt];
+        let mut st = sift_r3_gpw_buf_append_try(sec, ch.as_ptr().cast(), 8, eb);
+        if st == SiftStatus::Ok {
+            st = sift_r3_gpw_buf_append_try(sec, blob.data.cast(), blob.len as u64, eb);
+        }
+        if st == SiftStatus::Ok {
+            st = sift_r3_gpw_buf_pad8_try(sec, eb);
+        }
+        sift_cpg_pfree(blob.data.cast());
+        st
     }
-    let ch = [blob.len as u32, cnt];
-    let mut st = unsafe { sift_r3_gpw_buf_append_try(sec, ch.as_ptr().cast(), 8, eb) };
-    if st == SiftStatus::Ok {
-        st = unsafe { sift_r3_gpw_buf_append_try(sec, blob.data.cast(), blob.len as u64, eb) };
-    }
-    if st == SiftStatus::Ok {
-        st = unsafe { sift_r3_gpw_buf_pad8_try(sec, eb) };
-    }
-    unsafe { sift_cpg_pfree(blob.data.cast()) };
-    st
 }
-
 #[inline]
 pub unsafe fn sift_r3_gpw_col_stats_finish_try(
     cs: *mut c_void,
@@ -272,8 +258,7 @@ pub unsafe fn sift_r3_gpw_col_stats_finish_try(
     let c_i1: i64;
     let c_p0: *mut c_void;
     let c_p1: *mut c_void;
-    let mut c_p2 = ptr::null_mut();
-    let mut c_u0: u64 = 0;
+    let (mut c_p2, mut c_u0) = (ptr::null_mut(), 0u64);
     (c_p0, c_p1, c_i0, c_i1) = (cs, dicts.cast_mut().cast(), i64::from(nc), i64::from(ng));
     let st = unsafe {
         granules::sift_cm_gpw_col_stats_finish(c_p0, c_i0, c_p1, c_i1, &mut c_p2, &mut c_u0, err)
@@ -283,7 +268,6 @@ pub unsafe fn sift_r3_gpw_col_stats_finish_try(
     }
     st
 }
-
 unsafe extern "C" {
     pub fn sift_r3_gp_count_gdir_load();
     pub fn sift_r3_gp_cache_stats_dict(hit: bool);
@@ -330,7 +314,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 unsafe extern "C" {
     pub fn sift_r3_gpw_f2_granule_rows() -> c_int;
     pub fn sift_r3_gpw_granule_tid_end(rec: *const c_char) -> u32;

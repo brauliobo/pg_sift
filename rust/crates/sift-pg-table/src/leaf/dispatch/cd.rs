@@ -1,7 +1,5 @@
 use crate::leaf::dispatch::*;
-
 pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match op {
             1 => {
@@ -61,7 +59,6 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 };
                 pg_call(203, &mut a_io)?;
                 let mut out = 0usize;
-
                 sift_rs_f2_slot_patch_datum(
                     io.cp0.cast(),
                     a_io.p1,
@@ -268,10 +265,8 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 }
                 6 => {
                     let pg = io.p1.cast::<u8>();
-
                     *pg.add(12).cast::<u16>() = SIFT_PAGE_DATA_OFFSET as u16 + (io.b as u16);
                     sift_page_seal(pg);
-
                     Ok(())
                 }
                 7 => {
@@ -284,7 +279,6 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 }
                 9 => {
                     let mut loc = CRelFileLocator::default();
-
                     sift_f2_pg_rel_info(
                         io.p0.cast(),
                         &mut loc,
@@ -298,7 +292,6 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                         (*c1).fetch_add(1, Ordering::SeqCst);
                         (*c2).fetch_add(1, Ordering::SeqCst);
                     }
-
                     Ok(())
                 }
                 10 => {
@@ -325,11 +318,9 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 }
                 14 => {
                     let pm = io.cp0.cast::<u8>();
-
                     io.u0 = *pm.add(8).cast::<u64>();
                     io.b = *pm.add(32).cast::<u32>();
                     io.u1 = *pm.add(128).cast::<usize>() as u64;
-
                     Ok(())
                 }
                 15 => {
@@ -338,18 +329,15 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 }
                 16 => {
                     let ts = io.p1.cast::<u8>();
-
                     *ts.add(544).cast::<*mut c_void>() = io.p2;
                     if !io.b0 {
                         *ts.add(552).cast::<*mut c_void>() = io.p3;
                         *ts.add(560).cast::<*const c_void>() = io.cp0;
                     }
-
                     Ok(())
                 }
                 17 => {
                     let p = io.p1.byte_add(584).cast::<c_int>();
-
                     *p = if io.b == 1 {
                         *p + 1
                     } else if io.b == 2 {
@@ -357,7 +345,6 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     } else {
                         0
                     };
-
                     Ok(())
                 }
                 _ => pg_call(230 + op, io),

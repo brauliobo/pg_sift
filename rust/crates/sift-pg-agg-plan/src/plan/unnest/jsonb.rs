@@ -1,14 +1,3 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_jsonb.c`.
-//!
-//! Lateral `unnest` / `jsonb_to_recordset` / `jsonb_each*` / `jsonb_object_keys`
-//! RTE recognition, leaf seeding, and element column resolution.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
-use sift_host::SiftError;
-
 use crate::hooks::{sift_agg_leaf_holds, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf};
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::unnest::{
@@ -22,6 +11,7 @@ use crate::plan::consts::{
     SAGG_E_UNNEST,
 };
 use crate::plan::unnest::elements::members_rte_inner;
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     TAG_SUBSCRIPTING, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
@@ -31,13 +21,16 @@ use crate::plan::unnest::host::{
     node_inspect, pg_copy, pg_equal, pull_varnos, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, rte_fetch};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
-
 pub use crate::plan::unnest::jsonb_seed::{
     each_kind_slot_inner, each_value_inner, unnest_column_inner, unnest_doc_leaf_inner,
     unnest_elem_seed_inner, unnest_member_type_inner, unnest_seed_inner,
 };
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 pub fn unnest_rte_inner(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
@@ -51,7 +44,6 @@ pub fn unnest_rte_inner(
     }
     unnest_rte_joined_inner(root, fact, rel, out)
 }
-
 fn unwrap_unnulled_phv(mut e: *const c_void) -> Result<*const c_void, SiftError> {
     loop {
         if e.is_null() {
@@ -65,7 +57,6 @@ fn unwrap_unnulled_phv(mut e: *const c_void) -> Result<*const c_void, SiftError>
         e = ni.ptrs[0];
     }
 }
-
 fn field_key(e_in: *const c_void, doc: &mut *const c_void) -> Result<*const c_char, SiftError> {
     let e = unwrap_unnulled_phv(e_in)?;
     if e.is_null() {
@@ -96,34 +87,32 @@ fn field_key(e_in: *const c_void, doc: &mut *const c_void) -> Result<*const c_ch
     *doc = unwrap_unnulled_phv(list_nth(ni.ptrs[0], 0)?)?;
     Ok(text_datum_to_cstr(kn.u64s[0])?)
 }
-
 pub fn unnest_rte_col_inner(
     rte: &mut CSiftAggElemRte,
     name: *const c_char,
     typid: u32,
     kind: bool,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `name` is a valid NUL-terminated C string.
-    let target = unsafe { CStr::from_ptr(name).to_bytes() };
-    let n = list_len(rte.names.cast())?;
-    for at in 0..n {
-        let ns = node_inspect(list_nth(rte.names.cast(), at)?)?.cstr;
-        // SAFETY: `ns` is a PG String node value.
-        let cur = unsafe { CStr::from_ptr(ns).to_bytes() };
-        let k = !rte.kinds.is_null() && list_nth_int(rte.kinds.cast(), at)? != 0;
-        if cur == target && list_nth_oid(rte.types.cast(), at)? == typid && k == kind {
-            return Ok(at);
+    unsafe {
+        let target = CStr::from_ptr(name).to_bytes();
+        let n = list_len(rte.names.cast())?;
+        for at in 0..n {
+            let ns = node_inspect(list_nth(rte.names.cast(), at)?)?.cstr;
+            let cur = CStr::from_ptr(ns).to_bytes();
+            let k = !rte.kinds.is_null() && list_nth_int(rte.kinds.cast(), at)? != 0;
+            if cur == target && list_nth_oid(rte.types.cast(), at)? == typid && k == kind {
+                return Ok(at);
+            }
         }
+        if n as usize == SIFT_AGG_XELEM_COLS {
+            return Ok(-1);
+        }
+        rte.names = lappend(rte.names.cast(), make_string_cstr(name)?)?.cast();
+        rte.types = lappend_oid(rte.types.cast(), typid)?.cast();
+        rte.kinds = lappend_int(rte.kinds.cast(), i32::from(kind))?.cast();
+        Ok(n)
     }
-    if n as usize == SIFT_AGG_XELEM_COLS {
-        return Ok(-1);
-    }
-    rte.names = lappend(rte.names.cast(), make_string_cstr(name)?)?.cast();
-    rte.types = lappend_oid(rte.types.cast(), typid)?.cast();
-    rte.kinds = lappend_int(rte.kinds.cast(), i32::from(kind))?.cast();
-    Ok(n)
 }
-
 pub fn unnest_array_rte_inner(
     array_in: *const c_void,
     out: &mut CSiftAggElemRte,
@@ -137,22 +126,13 @@ pub fn unnest_array_rte_inner(
     out.key = field_key(array, &mut out.base)?;
     Ok(())
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_array_rte`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_array_rte(
     array: *const c_void,
     out: *mut CSiftAggElemRte,
 ) {
-    pg_call(|| {
-        // SAFETY: `out` is valid.
-        unsafe { unnest_array_rte_inner(array, &mut *out) }
-    });
+    pg_call(|| unsafe { unnest_array_rte_inner(array, &mut *out) });
 }
-
 pub fn unnest_rte_function_inner(
     rtf: *const c_void,
     v_in: *const c_void,
@@ -218,22 +198,6 @@ pub fn unnest_rte_function_inner(
     }
     Ok(true)
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_rte_function`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
-pub unsafe fn sift_agg_unnest_rte_function(
-    rtf: *const c_void,
-    v: *const c_void,
-    out: *mut CSiftAggElemRte,
-) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `out` is valid.
-        unsafe { unnest_rte_function_inner(rtf, v, &mut *out) }
-    })
-}
-
 pub fn unnest_array_ok_inner(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
@@ -248,11 +212,6 @@ pub fn unnest_array_ok_inner(
     }
     bms_equal(pull_varnos(root, e)?, bms_make_singleton(fact_id)?)
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_array_ok`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_array_ok(
     root: *mut sift_abi::HostPlannerInfo,
@@ -261,7 +220,6 @@ pub unsafe extern "C" fn sift_agg_unnest_array_ok(
 ) -> bool {
     pg_call_ret(false, || unnest_array_ok_inner(root, fact, e))
 }
-
 pub fn unnest_rte_joined_inner(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
@@ -294,60 +252,51 @@ pub fn unnest_rte_joined_inner(
     out.ord_attno = if rte.i32s[2] != 0 { rtf.i32s[0] + 1 } else { 0 };
     Ok(true)
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_rte_joined`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 pub unsafe extern "C" fn sift_agg_unnest_rte_joined(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     rel: *mut c_void,
     out: *mut CSiftAggElemRte,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `out` is valid.
-        unsafe { unnest_rte_joined_inner(root, fact, rel, &mut *out) }
+    pg_call_ret(false, || unsafe {
+        unnest_rte_joined_inner(root, fact, rel, &mut *out)
     })
 }
-
 #[repr(C)]
 struct OuterTermsCtx {
     par_param: *mut c_void,
     args: *mut c_void,
     ok: bool,
 }
-
 unsafe extern "C" fn outer_terms_cb(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut c_void, SiftError> {
-        if n.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        // SAFETY: `ctx` points to stack `OuterTermsCtx`.
-        let c = unsafe { &mut *ctx.cast::<OuterTermsCtx>() };
-        let ni = node_inspect(n)?;
-        if ni.tag == TAG_PARAM {
-            let np = list_len(c.par_param)?;
-            for k in 0..np {
-                let id = list_nth_int(c.par_param, k)?;
-                if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
-                    return pg_copy(list_nth(c.args, k)?);
-                }
+    unsafe {
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            if n.is_null() {
+                return Ok(ptr::null_mut());
             }
-            c.ok = false;
-            return Ok(n);
-        }
-        mutator_recurse(n, outer_terms_cb as *mut c_void, ctx)
-    })();
-    // SAFETY: `st` and `err` are valid C callback error slots.
-    unsafe { cb_finish(res, n, st, err) }
+            let c = &mut *ctx.cast::<OuterTermsCtx>();
+            let ni = node_inspect(n)?;
+            if ni.tag == TAG_PARAM {
+                let np = list_len(c.par_param)?;
+                for k in 0..np {
+                    let id = list_nth_int(c.par_param, k)?;
+                    if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
+                        return pg_copy(list_nth(c.args, k)?);
+                    }
+                }
+                c.ok = false;
+                return Ok(n);
+            }
+            mutator_recurse(n, outer_terms_cb as *mut c_void, ctx)
+        })();
+        cb_finish(res, n, st, err)
+    }
 }
-
 pub fn unnest_exists_rte_inner(
     rte_ptr: *const c_void,
     sp_ptr: *const c_void,
@@ -372,30 +321,22 @@ pub fn unnest_exists_rte_inner(
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
     let arg0 = list_nth(fe.ptrs[0], 0)?;
-    // SAFETY: `outer_terms_cb` uses `SIFT_HOST_TRY` leaves.
     let array = unsafe { outer_terms_cb(arg0, (&raw mut ctx).cast(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
     Ok(ctx.ok && unnest_rte_function_inner(rtf_ptr, array, out)?)
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_exists_rte`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_exists_rte(
     rte: *const c_void,
     sp: *const c_void,
     out: *mut CSiftAggElemRte,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `out` is valid.
-        unsafe { unnest_exists_rte_inner(rte, sp, &mut *out) }
+    pg_call_ret(false, || unsafe {
+        unnest_exists_rte_inner(rte, sp, &mut *out)
     })
 }
-
 pub unsafe fn seed_recordset(
     p: *mut c_void,
     e: &mut CSiftAggXElem,
@@ -405,7 +346,6 @@ pub unsafe fn seed_recordset(
     names: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.leaves` is valid.
     unsafe {
         let r = &*pv.leaves;
         if !*r.json.add(att as usize) {
@@ -449,7 +389,6 @@ pub unsafe fn seed_recordset(
         Ok(true)
     }
 }
-
 fn array_column(ix: *const c_void, array: *const c_void, exprs: bool) -> Result<c_int, SiftError> {
     let mut r = requests::PathInfo::default();
     r.arg0 = ix.cast_mut();
@@ -460,7 +399,6 @@ fn array_column(ix: *const c_void, array: *const c_void, exprs: bool) -> Result<
     let an = node_inspect(array)?;
     let mut k = 0;
     for i in 0..ncols {
-        // SAFETY: `i < ncols`.
         let ik = unsafe { *keys.add(i as usize) };
         let matched = if ik != 0 {
             an.tag == TAG_VAR && ik == an.i32s[1]
@@ -476,14 +414,12 @@ fn array_column(ix: *const c_void, array: *const c_void, exprs: bool) -> Result<
     }
     Ok(-1)
 }
-
 pub unsafe fn rte_column(
     p: *mut c_void,
     rte: &CSiftAggElemRte,
     key_out: &mut *const c_char,
 ) -> Result<c_int, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.index` is valid.
     unsafe {
         let exprs = pv.has_jsonb();
         let mut i = if !rte.key.is_null() {
@@ -499,7 +435,6 @@ pub unsafe fn rte_column(
         Ok(i)
     }
 }
-
 pub unsafe fn table_column(
     p: *mut c_void,
     rte: &CSiftAggElemRte,
@@ -508,7 +443,6 @@ pub unsafe fn table_column(
     let pv = agg_plan_view(p)?;
     let vn = node_inspect(rte.base)?;
     *key_out = rte.key;
-    // SAFETY: `pv.sch_natts` is valid.
     let natts = unsafe { *pv.sch_natts };
     if vn.tag == TAG_VAR && vn.i32s[1] > 0 && vn.i32s[1] <= natts {
         Ok(vn.i32s[1])

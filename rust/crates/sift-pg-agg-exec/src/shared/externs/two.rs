@@ -474,7 +474,6 @@ pub unsafe fn two_host(op: u32, io: *mut CTgvIo, err: *mut SiftErrBuf) -> SiftSt
         let [i0, i1, i2, i3, i4, i5, ..] = &mut (*io).i;
         let [b0, b1, b2, b3, b4, ..] = &mut (*io).b;
         let [f0, f1, ..] = &mut (*io).f;
-
         match (op, *i0) {
             (3, 4) => sift_two_pg_strip(*p0, p1, err),
             (3, 6) => sift_two_pg_var(b0, i1, i2, *p0, p1, u0),

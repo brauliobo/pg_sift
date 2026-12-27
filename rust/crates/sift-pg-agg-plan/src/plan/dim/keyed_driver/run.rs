@@ -1,23 +1,17 @@
-//! State-machine drivers (`open`, `probe`, `next`, `close`) for `dim_cache_keyed_ffi`.
-
 use super::DimKeyedOp;
+use super::{
+    CDkArgs, CShmKeyedProbeKey, CShmKeyedProbeVal, CShmKeyedScopeKey, CSiftConnStamp,
+    keyed_local_drop,
+};
+use crate::guard::opt_slice;
+use crate::plan::dim::keyed::dk_host;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
 use sift_agg_vexpr::dim_cache_keyed::{
     KEYED_INLINE_CAP, KeyedLocalCache, can_publish_shm, pack_shm_probe_val, probe_key_hash,
     unpack_shm_probe_val,
 };
 use sift_host::SiftError;
-
-use crate::guard::opt_slice;
-use crate::plan::dim::keyed::dk_host;
-
-use super::{
-    CDkArgs, CShmKeyedProbeKey, CShmKeyedProbeVal, CShmKeyedScopeKey, CSiftConnStamp,
-    keyed_local_drop,
-};
-
 fn store_hit_slot(k: *mut c_void, rbytes: &[u8]) -> Result<*mut c_void, sift_host::SiftError> {
     let mut st = CDkArgs {
         k,
@@ -28,7 +22,6 @@ fn store_hit_slot(k: *mut c_void, rbytes: &[u8]) -> Result<*mut c_void, sift_hos
     dk_host(DimKeyedOp::StoreHit as u32, &mut st)?;
     Ok(st.ptr_a)
 }
-
 fn fill_probe_key_via_host(
     k: *mut c_void,
     generation: u64,
@@ -52,8 +45,6 @@ fn fill_probe_key_via_host(
     let phash = probe_key_hash(generation, a.u64_a, a.u64_b);
     Ok((pkey, phash))
 }
-
-/// Drives `keyed_shm_open` scope lookup + race-retry install + local cache creation.
 #[allow(clippy::too_many_arguments)]
 pub fn keyed_shm_open_run(
     k: *mut c_void,
@@ -137,7 +128,6 @@ pub fn keyed_shm_open_run(
         ..CDkArgs::default()
     };
     if let Err(e) = dk_host(DimKeyedOp::SetupShmLocal as u32, &mut reg) {
-        // SAFETY: registration failed so `cache` is not owned by PG yet.
         unsafe { keyed_local_drop(cache) };
         return Err(e);
     }
@@ -146,7 +136,6 @@ pub fn keyed_shm_open_run(
     *c_out = cache;
     Ok(true)
 }
-
 fn keyed_probe_run(
     k: *mut c_void,
     outer: *mut c_void,
@@ -154,7 +143,6 @@ fn keyed_probe_run(
     shm_gen: u64,
     local_cache: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut ex = CDkArgs {
             k,
@@ -214,7 +202,6 @@ fn keyed_probe_run(
                 return Ok(lf.ptr_a);
             }
         }
-
         let mut ri = CDkArgs {
             k,
             ..CDkArgs::default()
@@ -241,8 +228,6 @@ fn keyed_probe_run(
         Ok(ri.ptr_a)
     }
 }
-
-/// Drives `keyed_shm_publish` + `sift_dimcache_keyed_close` cleanup.
 #[allow(clippy::too_many_arguments)]
 pub fn keyed_close_run(
     k: *mut c_void,
@@ -265,7 +250,6 @@ pub fn keyed_close_run(
     if local_cache.is_null() {
         return Ok(());
     }
-    // SAFETY: `local_cache` is a live `KeyedLocalCache`.
     let cache = unsafe { &*local_cache.cast::<KeyedLocalCache>() };
     let nnew = cache.new_count();
     if nnew == 0 {
@@ -330,8 +314,6 @@ pub fn keyed_close_run(
     };
     dk_host(DimKeyedOp::ShmNoteBytes as u32, &mut nb)
 }
-
-/// Drives the full `sift_dimcache_keyed_next` loop.
 pub fn keyed_next_run(
     k: *mut c_void,
     shm_active: bool,
@@ -371,8 +353,6 @@ pub fn keyed_next_run(
     dk_host(DimKeyedOp::NextFinish as u32, &mut fin)?;
     Ok(fin.ptr_a)
 }
-
-/// Drives non-SHM fallback `DimEnt` lookup/pin/invalidation/create in `keyed_open`.
 pub fn keyed_fallback_open_run(k: *mut c_void) -> Result<bool, SiftError> {
     let mut a = CDkArgs {
         k,

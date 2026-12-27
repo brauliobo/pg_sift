@@ -1,30 +1,20 @@
+use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
+use crate::scan::fill::pg_scan::CF2ScanRelMeta;
+use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
-use crate::scan::fill::pg_scan::CF2ScanRelMeta;
-use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_f2_storage::storage::leaf::A_FUNC_TZ_OP;
-use sift_pg_f2_storage::storage::leaf::A_STAT_PHASE;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::call_b;
-use sift_pg_f2_storage::storage::leaf::call_c;
-use sift_pg_f2_storage::storage::leaf::pg_list_len;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
-
-use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
+use sift_pg_f2_storage::storage::leaf::{
+    A_FUNC_TZ_OP, A_STAT_PHASE, F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth,
+    pg_mcxt_alloc, pg_mcxt_switch,
+};
 pub(crate) unsafe fn sift_pg_scan_rel_meta(
     rel: *mut HostRel,
     is_table: bool,
@@ -65,14 +55,12 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(
     };
     true
 }
-
 pub(crate) unsafe fn sift_pg_sf_quals_read(s: *const CAggScan, c: *const CAggCol) -> bool {
     let a = unsafe {
         leaf::preaggregate::AggMemberVatt::new(s.cast_mut().cast(), c.cast_mut().cast()).query()
     };
     a.flag0
 }
-
 pub(crate) unsafe fn sift_pg_sf_bind_gates(
     s: *mut CAggScan,
     any_only: bool,
@@ -118,7 +106,6 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
     }
     true
 }
-
 pub(crate) fn sift_pg_sf_stat_op(kind: c_int, id: c_int, n: u64, mask: c_int) {
     let mut a = F2AggLeafArgs::default();
     a.w[0] = match kind {
@@ -130,7 +117,6 @@ pub(crate) fn sift_pg_sf_stat_op(kind: c_int, id: c_int, n: u64, mask: c_int) {
     a.u[0] = n;
     unsafe { call_a(A_STAT_PHASE, &mut a, ptr::null_mut()) };
 }
-
 pub(crate) unsafe fn sift_pg_sf_batch_op(
     op: c_int,
     a0: *mut c_void,
@@ -145,7 +131,6 @@ pub(crate) unsafe fn sift_pg_sf_batch_op(
     let ok = unsafe { call_b(108, &mut a, err) == SiftStatus::Ok };
     ok && (op != 5 || a.b[0])
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_sf_json_op(
     op: c_int,
@@ -243,7 +228,6 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
         }
     }
 }
-
 pub(crate) unsafe fn sift_pg_mem_init_info(
     s: *const CAggScan,
     c: *const CSiftAggCol,
@@ -292,7 +276,6 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
     }
     true
 }
-
 pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     vet: *mut c_void,
     batch_cx: *mut HostMemCtx,
@@ -317,7 +300,6 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
             return ptr::null_mut();
         }
     }
-    // `SiftAggVet.slot` is at offset 24 (heap:8, snap:8, fetch:8, slot:8 — read via op 201 w=2 s=7 using slot).
     let slot = unsafe { *(vet.cast::<*mut c_void>().add(3)) };
     let mut ga = leaf::custom_scan::SlotGetattr::new(i32::from(att), slot);
     if unsafe { ga.call(err) } != SiftStatus::Ok {
@@ -336,7 +318,6 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     }
     jb.arg0
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_mem_jb_op(
     op: c_int,

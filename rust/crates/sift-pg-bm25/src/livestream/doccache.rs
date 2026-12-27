@@ -1,15 +1,4 @@
-//! Bounded SB doc-length and liveness cache (`DocCache`, `SBDocs`).
-
-use crate::status::status_ok;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::align::align8;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use sift_pg_core::bm25::simd::SiftGrp;
-
+use super::{DOCSET_MAX_RESERVE, doccache_release};
 use crate::host::pg_alloc;
 use crate::liveness::seg_live_rows_rs;
 use crate::seg_abi::{
@@ -18,18 +7,20 @@ use crate::seg_abi::{
     seg_note_stream_docs, sift_key_block,
 };
 use crate::segment::{indexed_rs, seg_corrupt, seg_docs_rs, sift_seg_release_sb};
-
-use super::{DOCSET_MAX_RESERVE, doccache_release};
-
+use crate::status::status_ok;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::align::align8;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
 fn sbdocs_start(e: &CSBDocs, page: usize) -> u32 {
     e.slots.base[page / 64] + u32::from(e.slots.start[page])
 }
-
 fn sbdocs_layout(dm: &CDocMap, bits: usize, slots: &mut CSBDocSlots) -> u32 {
     let mut start = 0u32;
     let shift = bits.trailing_zeros();
-    // SAFETY: `dm.ix` is valid.
     let ix = unsafe { &*dm.ix };
     for p in 0..SIFT_SB_PAGES {
         if p % 64 == 0 {
@@ -44,10 +35,8 @@ fn sbdocs_layout(dm: &CDocMap, bits: usize, slots: &mut CSBDocSlots) -> u32 {
     slots.start[SIFT_SB_PAGES] = 0;
     start
 }
-
 #[inline]
 fn sbdocs_slot_dl(e: &CSBDocs, slot: usize) -> u16 {
-    // SAFETY: `e.dl` holds `total * bits / 8` bytes.
     unsafe {
         match e.bits {
             4 => u16::from((*e.dl.add(slot / 2) >> ((slot % 2) * 4)) & 15),
@@ -56,10 +45,8 @@ fn sbdocs_slot_dl(e: &CSBDocs, slot: usize) -> u16 {
         }
     }
 }
-
 unsafe fn bits_or(mut dst: *mut u8, pos: u32, mut m: u64) {
     let sh = pos % 8;
-    // SAFETY: `dst` covers `[pos/8 .. (pos+64)/8]`.
     unsafe {
         dst = dst.add((pos / 8) as usize);
         *dst |= (m << sh) as u8;
@@ -72,7 +59,6 @@ unsafe fn bits_or(mut dst: *mut u8, pos: u32, mut m: u64) {
         }
     }
 }
-
 unsafe fn sbdocs_mark_dead(
     seg: &mut CSiftSegment,
     dm: &CDocMap,
@@ -80,14 +66,12 @@ unsafe fn sbdocs_mark_dead(
     e: &mut CSBDocs,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `seg`, `dm`, and `e` are valid.
     unsafe {
         let mut legacy = core::mem::zeroed::<SiftGrp>();
         let g = seg_live_rows_rs(seg, sb, &raw mut legacy, err)?;
         let mut row = if g.is_null() { ptr::null() } else { (*g).off };
         let gw = if g.is_null() { 0 } else { (*g).w as usize };
-        let ix = &*dm.ix;
-        let mut any = 0u64;
+        let (ix, mut any) = (&*dm.ix, 0u64);
         for p in 0..SIFT_SB_PAGES {
             let present = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
             let mut live = [0u64; SIFT_OFFMASK_WORDS];
@@ -109,13 +93,11 @@ unsafe fn sbdocs_mark_dead(
         Ok(any != 0)
     }
 }
-
 unsafe fn sbdocs_room(
     dc: &mut CDocCache,
     size: usize,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSBDocs, SiftStatus> {
-    // SAFETY: `dc.set` is valid.
     unsafe {
         let set = &mut *dc.set;
         if set.used.saturating_add(align8(size)) > set.budget {
@@ -136,13 +118,11 @@ unsafe fn sbdocs_room(
         Ok(e)
     }
 }
-
 unsafe fn sbdocs_build(
     dc: &mut CDocCache,
     sb: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSBDocs, SiftStatus> {
-    // SAFETY: `dc.seg` is valid.
     unsafe {
         let seg = &mut *dc.seg;
         let mut ch = core::mem::zeroed::<CSiftDocChunk>();
@@ -182,16 +162,13 @@ unsafe fn sbdocs_build(
         Ok(e_ptr)
     }
 }
-
 pub(super) unsafe fn sbdocs_get_rs(
     dc: &mut CDocCache,
     sb: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSBDocs, SiftStatus> {
-    // SAFETY: `dc.set` and `dc.seg` are valid.
     unsafe {
-        let set = &*dc.set;
-        let seg_gen = (*dc.seg).entry.seg_gen;
+        let (set, seg_gen) = (&*dc.set, (*dc.seg).entry.seg_gen);
         let bidx = ((u64::from(sb)
             .wrapping_mul(0x9e37_79b1)
             .wrapping_add(seg_gen))
@@ -218,7 +195,6 @@ pub(super) unsafe fn sbdocs_get_rs(
         Ok(built)
     }
 }
-
 pub(super) unsafe fn sbdocs_raw_rs(
     dc: &CDocCache,
     e: &CSBDocs,
@@ -235,31 +211,28 @@ pub(super) unsafe fn sbdocs_raw_rs(
         dl = sbdocs_slot_dl(e, sl as usize);
     }
     if dl == 0 {
-        // SAFETY: `dc.seg` is valid.
         return Err(unsafe { seg_corrupt(&*dc.seg, c"Posting is not a doc of the segment.", err) });
     }
     Ok(dl)
 }
-
 pub(super) unsafe fn sbdocs_dl_rs(
     dc: &CDocCache,
     e: &CSBDocs,
     key: u64,
     err: *mut SiftErrBuf,
 ) -> Result<u16, SiftStatus> {
-    let mut slot = 0u32;
-    // SAFETY: forwarded to `sbdocs_raw_rs`.
-    let dl = unsafe { sbdocs_raw_rs(dc, e, key, &mut slot, err)? };
-    if !e.dead.is_null() {
-        // SAFETY: `slot / 8` is within `e.dead`.
-        let dead = unsafe { ((*e.dead.add((slot / 8) as usize) >> (slot % 8)) & 1) != 0 };
-        if dead {
-            return Ok(0);
+    unsafe {
+        let mut slot = 0u32;
+        let dl = sbdocs_raw_rs(dc, e, key, &mut slot, err)?;
+        if !e.dead.is_null() {
+            let dead = ((*e.dead.add((slot / 8) as usize) >> (slot % 8)) & 1) != 0;
+            if dead {
+                return Ok(0);
+            }
         }
+        Ok(dl)
     }
-    Ok(dl)
 }
-
 pub(super) unsafe fn docset_init_rs(
     set: &mut CDocSet,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -274,7 +247,6 @@ pub(super) unsafe fn docset_init_rs(
     set.entries = mcxt;
     set.nbuckets = n;
     set.used = used;
-    // SAFETY: allocates in `mcxt`.
     unsafe {
         if use_share {
             let mut p = ptr::null_mut();
@@ -297,7 +269,6 @@ pub(super) unsafe fn docset_init_rs(
     }
     Ok(())
 }
-
 pub(super) unsafe fn doccache_init_rs(
     dc: &mut CDocCache,
     seg: *mut CSiftSegment,
@@ -306,7 +277,6 @@ pub(super) unsafe fn doccache_init_rs(
     shared: *mut CDocSet,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: zeroes and initializes `dc`.
     unsafe {
         ptr::write_bytes(dc, 0, 1);
         dc.seg = seg;
@@ -326,11 +296,7 @@ pub(super) unsafe fn doccache_init_rs(
     }
     Ok(())
 }
-
 /* ---- Fallible C-ABI entrypoints ---- */
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_doccache_init(
     dc: *mut CDocCache,
     seg: *mut CSiftSegment,
@@ -339,23 +305,18 @@ pub unsafe extern "C" fn sift_rs_r3_doccache_init(
     shared: *mut CDocSet,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `doccache_init_rs`.
     unsafe {
         doccache_init_rs(&mut *dc, seg, mcxt, budget, shared, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_sbdocs_get(
     dc: *mut CDocCache,
     sb: u32,
     out: *mut *mut CSBDocs,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `sbdocs_get_rs`.
     unsafe {
         match sbdocs_get_rs(&mut *dc, sb, err) {
             Ok(e) => {
@@ -366,9 +327,6 @@ pub unsafe extern "C" fn sift_rs_r3_sbdocs_get(
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_sbdocs_raw(
     dc: *mut CDocCache,
     e: *const CSBDocs,
@@ -377,7 +335,6 @@ pub unsafe extern "C" fn sift_rs_r3_sbdocs_raw(
     out_dl: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: forwarded to `sbdocs_raw_rs`.
     unsafe {
         let mut sl = 0u32;
         match sbdocs_raw_rs(&*dc, &*e, key, &mut sl, err) {

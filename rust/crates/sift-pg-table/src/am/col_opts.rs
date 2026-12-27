@@ -1,31 +1,22 @@
-//! Live C-ABI FFI replacement for `src/col/am/{key_order,options_read,sql_dispatch,key_attrs,exec_hooks}.c`.
-//!
-//! Backed by `sift-col-am::{options, dispatch}` and `sift-col-api::ident_take`.
-
+#[cfg(not(all(feature = "testing", feature = "host-pg")))]
+use crate::host_helpers::host_limit;
+use crate::host_helpers::{cstr_bytes, host_strdup_bytes};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SIFT_KEY_ORDER_MAX};
-
 use sift_col_am::dispatch::{SiftColSqlFn, SqlAcl};
 use sift_col_am::options::{SIFT_F2_KLL_MAX_COLS, SIFT_KLL_K_MAX};
 use sift_col_api::ident_take;
 use sift_host::SiftError;
-
-#[cfg(not(all(feature = "testing", feature = "host-pg")))]
-use crate::host_helpers::host_limit;
-use crate::host_helpers::{cstr_bytes, host_strdup_bytes};
 use sift_pg_base::guard::opt_slice;
-
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 unsafe extern "C" {
     fn sift_r3_f1_limit_get(name: *const c_char, def: i64) -> i64;
 }
-
 #[inline]
 pub fn opt_limit(name: &core::ffi::CStr, default_val: i64) -> i64 {
     #[cfg(all(feature = "testing", feature = "host-pg"))]
     {
-        // SAFETY: `name` is a valid static NUL-terminated C string.
         unsafe { sift_r3_f1_limit_get(name.as_ptr(), default_val) }
     }
     #[cfg(not(all(feature = "testing", feature = "host-pg")))]
@@ -33,11 +24,8 @@ pub fn opt_limit(name: &core::ffi::CStr, default_val: i64) -> i64 {
         host_limit(name, default_val)
     }
 }
-
 pub use sift_pg_col::host::types::CSiftKeyOrderItem;
-
 const KEY_ORDER_SYNTAX: &core::ffi::CStr = c"a list of column names, each with an optional ASC or DESC and NULLS FIRST or NULLS LAST ('group, key' for two)";
-
 #[inline]
 fn last_word(s: &[u8]) -> Option<(&[u8], &[u8])> {
     let mut b = s.len();
@@ -54,17 +42,13 @@ fn last_word(s: &[u8]) -> Option<(&[u8], &[u8])> {
     }
     Some((word, &s[..before]))
 }
-
 fn parse_key_order_item(raw: &[u8], table: bool) -> Result<Option<(String, u8)>, SiftError> {
     let mut end = raw.len();
     while end > 0 && raw[end - 1].is_ascii_whitespace() {
         end -= 1;
     }
     let mut cur = &raw[..end];
-    let mut desc = false;
-    let mut nulls_first = false;
-    let mut nulls_said = false;
-
+    let (mut desc, mut nulls_first, mut nulls_said) = (false, false, false);
     if let Some((w, before)) = last_word(cur)
         && (w.eq_ignore_ascii_case(b"first") || w.eq_ignore_ascii_case(b"last"))
     {
@@ -108,12 +92,6 @@ fn parse_key_order_item(raw: &[u8], table: bool) -> Result<Option<(String, u8)>,
         | (if nf { SIFT_KEY_NULLS_FIRST as u8 } else { 0 });
     Ok(Some((name, flags)))
 }
-
-/// Parses `key_order` text into `items[0..*n]`, returning `SiftStatus::ErrLimit` on max_cols
-/// overflow (exact PG error/detail/hint) or setting `*syntax_err_out` on syntax error.
-///
-/// # Safety
-/// `text`, `items`, `n_out`, and `syntax_err_out` must be valid pointers; `err` null or writable.
 pub unsafe fn sift_rs_key_order_parse(
     text: *const c_char,
     items: *mut CSiftKeyOrderItem,
@@ -121,7 +99,6 @@ pub unsafe fn sift_rs_key_order_parse(
     table: bool,
     syntax_err_out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bytes = {
             *n_out = 0;
@@ -136,12 +113,9 @@ pub unsafe fn sift_rs_key_order_parse(
             },
             SIFT_KEY_ORDER_MAX as i64,
         ) as usize;
-        let mut count = 0usize;
-        let mut pos = 0usize;
-
+        let (mut count, mut pos) = (0usize, 0usize);
         loop {
-            let start = pos;
-            let mut quoted = false;
+            let (start, mut quoted) = (pos, false);
             while pos < bytes.len() && (quoted || bytes[pos] != b',') {
                 if bytes[pos] == b'"' {
                     quoted = !quoted;
@@ -166,7 +140,6 @@ pub unsafe fn sift_rs_key_order_parse(
                 *syntax_err_out = KEY_ORDER_SYNTAX.as_ptr();
                 return Ok(());
             };
-
             let c_name = host_strdup_bytes(ptr::null_mut(), name.as_bytes());
             *items.add(count) = CSiftKeyOrderItem {
                 name: c_name,
@@ -174,7 +147,6 @@ pub unsafe fn sift_rs_key_order_parse(
             };
             count += 1;
             *n_out = count as c_int;
-
             if pos >= bytes.len() {
                 return Ok(());
             }
@@ -182,14 +154,7 @@ pub unsafe fn sift_rs_key_order_parse(
         }
     }
 }
-
-/// Validates `skip_index` syntax (`'col: bloom, col2: trigram'`).
-/// Returns NULL when valid, or a static C error string.
-///
-/// # Safety
-/// `value` must be a valid NUL-terminated C string.
 pub unsafe fn sift_skip_index_syntax(value: *const c_char) -> *const c_char {
-    // SAFETY: caller guarantees `value` is a valid C string.
     let Ok(mut rest) = core::str::from_utf8(unsafe { cstr_bytes(value) }) else {
         return c"an item is 'column: bloom' or 'column: trigram'".as_ptr();
     };
@@ -225,59 +190,38 @@ pub unsafe fn sift_skip_index_syntax(value: *const c_char) -> *const c_char {
     }
     ptr::null()
 }
-
-/// Returns true if `opt` is `"auto"` or begins with `"auto:"`.
-///
-/// # Safety
-/// `opt` must be a valid NUL-terminated C string.
 pub unsafe fn sift_col_paths_auto(opt: *const c_char) -> bool {
-    // SAFETY: caller guarantees `opt` is a valid C string.
     let bytes = unsafe { cstr_bytes(opt) };
     bytes == b"auto" || bytes.starts_with(b"auto:")
 }
-
-/// Strips optional `"auto:"` prefix (and spaces after `:`) from a `paths` option pointer.
-///
-/// # Safety
-/// `opt` must be a valid NUL-terminated C string.
 pub unsafe fn sift_rs_col_paths_strip(opt: *const c_char) -> *const c_char {
-    // SAFETY: caller guarantees `opt` is a valid C string.
-    let bytes = unsafe { cstr_bytes(opt) };
-    if bytes == b"auto" {
-        return c"".as_ptr();
-    }
-    if bytes.starts_with(b"auto:") {
-        let mut off = 5usize;
-        while off < bytes.len() && bytes[off] == b' ' {
-            off += 1;
+    unsafe {
+        let bytes = cstr_bytes(opt);
+        if bytes == b"auto" {
+            return c"".as_ptr();
         }
-        // SAFETY: `off <= bytes.len()` stays within `opt`'s NUL-terminated buffer.
-        return unsafe { opt.add(off) };
+        if bytes.starts_with(b"auto:") {
+            let mut off = 5usize;
+            while off < bytes.len() && bytes[off] == b' ' {
+                off += 1;
+            }
+            return opt.add(off);
+        }
+        opt
     }
-    opt
 }
-
-/// Strips `"auto:"` / `"auto"` / `"off"` from a `key_cut` option string pointer.
-///
-/// # Safety
-/// `v` must be a valid NUL-terminated C string.
 pub unsafe fn sift_rs_col_key_cut_strip(v: *const c_char) -> *const c_char {
-    // SAFETY: caller guarantees `v` is a valid C string.
-    let bytes = unsafe { cstr_bytes(v) };
-    if bytes.starts_with(b"auto:") {
-        // SAFETY: `5 <= bytes.len()`.
-        return unsafe { v.add(5) };
+    unsafe {
+        let bytes = cstr_bytes(v);
+        if bytes.starts_with(b"auto:") {
+            return v.add(5);
+        }
+        if bytes == b"auto" || bytes == b"off" {
+            return c"".as_ptr();
+        }
+        v
     }
-    if bytes == b"auto" || bytes == b"off" {
-        return c"".as_ptr();
-    }
-    v
 }
-
-/// Validates parsed KLL/sketch column counts and `k` accuracy limits (`sift_col_sketch_columns`).
-///
-/// # Safety
-/// `kll_flags` and `k_vals` must each have `n` readable elements; `err` null or writable.
 pub unsafe fn sift_rs_col_sketch_validate(
     n: u32,
     kll_flags: *const bool,
@@ -291,7 +235,6 @@ pub unsafe fn sift_rs_col_sketch_validate(
         ));
     }
     let k_max = opt_limit(c"kll_k_max", SIFT_KLL_K_MAX as i64) as u32;
-    // SAFETY: caller guarantees `kll_flags` and `k_vals` have `n` readable elements when non-null.
     let (flags, ks) = unsafe {
         (
             opt_slice(kll_flags, n as usize),
@@ -318,9 +261,6 @@ pub unsafe fn sift_rs_col_sketch_validate(
     }
     Ok(())
 }
-
-/// Returns true iff `sql_fn` (matching `SiftColSqlFn` enum) requires MAINTAIN privilege
-/// rather than INSPECT (`sift-col-am::dispatch::SiftColSqlFn::acl`).
 pub fn sift_rs_col_sql_requires_maintain(sql_fn: c_int) -> bool {
     let f = match sql_fn {
         0 => SiftColSqlFn::Space,

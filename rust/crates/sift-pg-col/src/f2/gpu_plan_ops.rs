@@ -1,11 +1,3 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
-use sift_host::SiftError;
-
 use crate::f2::gpu_chunk::sift_gpu_chunk_fill;
 use crate::host::types::CGranuleView;
 use crate::{
@@ -13,47 +5,40 @@ use crate::{
     f2::gpu_plan::pg_hash_combine64, f2::gpu_plan::release_pins,
     f2::gpu_plan::sift_r3_gpu_load_granule_view,
 };
-
-/// Drops the boxed `GpuPlanPriv` from PG `MemoryContextCallback` on `mcxt` reset/delete.
-///
-/// # Safety
-/// `priv_ptr` must be a raw pointer returned by `Box::into_raw` for `GpuPlanPriv`, called once.
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe extern "C" fn sift_rs_gpu_f2_drop_priv(priv_ptr: *mut c_void) {
     if priv_ptr.is_null() {
         return;
     }
-    // SAFETY: `priv_ptr` was created via `Box::into_raw` and is dropped once on `mcxt` cleanup.
     let mut pv = unsafe { Box::from_raw(priv_ptr.cast::<GpuPlanPriv>()) };
     release_pins(&mut pv);
 }
-
-/// # Safety
-/// `p` valid `SiftGpuPlan`; `out` writable `SiftVkTabKey`.
 pub unsafe extern "C" fn sift_gpu_f2_tab_key(
     p: *const CSiftGpuPlan,
     g0: u32,
     g1: u32,
     out: *mut SiftVkTabKey,
 ) {
-    // SAFETY: `p` and `p.priv_` are valid.
-    let pv = unsafe { &*(*p).priv_.cast::<GpuPlanPriv>() };
-    let key = SiftVkTabKey {
-        spc: pv.loc.spc_oid,
-        db: pv.loc.db_oid,
-        rel: u64::from(pv.loc.rel_number),
-        manifest_gen: pv.manifest,
-        col_mask: pv.col_mask,
-        granules: pg_hash_combine64(pg_hash_combine64(pv.sig, u64::from(g0)), u64::from(g1)),
-        strided: 0,
-    };
-    // SAFETY: `out` is writable.
-    unsafe { *out = key };
+    unsafe {
+        let pv = &*(*p).priv_.cast::<GpuPlanPriv>();
+        let key = SiftVkTabKey {
+            spc: pv.loc.spc_oid,
+            db: pv.loc.db_oid,
+            rel: u64::from(pv.loc.rel_number),
+            manifest_gen: pv.manifest,
+            col_mask: pv.col_mask,
+            granules: pg_hash_combine64(pg_hash_combine64(pv.sig, u64::from(g0)), u64::from(g1)),
+            strided: 0,
+        };
+        *out = key;
+    }
 }
-
-/// # Safety
-/// `p` valid; `out` holds `p.ngran * p.ncols` writable `SiftVkKey`s.
 pub unsafe extern "C" fn sift_gpu_f2_keys(p: *const CSiftGpuPlan, out: *mut SiftVkKey) {
-    // SAFETY: caller guarantees valid `p` and `out`.
     unsafe {
         let plan = &*p;
         let n = (plan.ngran as usize) * (plan.ncols as usize);
@@ -62,9 +47,6 @@ pub unsafe extern "C" fn sift_gpu_f2_keys(p: *const CSiftGpuPlan, out: *mut Sift
         }
     }
 }
-
-/// # Safety
-/// `p` valid; output pointers writable.
 pub unsafe extern "C" fn sift_gpu_f2_locate(
     p: *const CSiftGpuPlan,
     i: u32,
@@ -72,7 +54,6 @@ pub unsafe extern "C" fn sift_gpu_f2_locate(
     part_gen: *mut u64,
     granule: *mut u32,
 ) {
-    // SAFETY: `p` and `p.priv_` are valid; `i < p.ngran`.
     unsafe {
         let pv = &*(*p).priv_.cast::<GpuPlanPriv>();
         let idx = i as usize;
@@ -82,16 +63,12 @@ pub unsafe extern "C" fn sift_gpu_f2_locate(
         *granule = pv.local[idx];
     }
 }
-
-/// # Safety
-/// `p` valid; `g0`, `g1` writable.
 pub unsafe extern "C" fn sift_gpu_f2_part(
     p: *const CSiftGpuPlan,
     i: u32,
     g0: *mut u32,
     g1: *mut u32,
 ) {
-    // SAFETY: `p` and `p.priv_` are valid; `i < pv.parts.len()`.
     unsafe {
         let pv = &*(*p).priv_.cast::<GpuPlanPriv>();
         let pp = &pv.parts[i as usize];
@@ -99,49 +76,32 @@ pub unsafe extern "C" fn sift_gpu_f2_part(
         *g1 = pp.g0 + pp.nsel;
     }
 }
-
-/// # Safety
-/// `p` valid; `i < ndevice`, `slot < ncols`.
 pub unsafe extern "C" fn sift_gpu_f2_dict(
     p: *const CSiftGpuPlan,
     i: u32,
     slot: c_int,
 ) -> CSiftGpuDictView {
-    // SAFETY: `p` and `p.priv_` are valid.
     unsafe {
         let pv = &*(*p).priv_.cast::<GpuPlanPriv>();
         pv.parts[i as usize].dict[slot as usize]
     }
 }
-
-/// # Safety
-/// `p` valid.
 pub unsafe extern "C" fn sift_gpu_f2_covers(p: *const CSiftGpuPlan, part_gen: u64) -> bool {
-    // SAFETY: `p` and `p.priv_` are valid; `pv.gens` is sorted ascending.
     let pv = unsafe { &*(*p).priv_.cast::<GpuPlanPriv>() };
     pv.gens.binary_search(&part_gen).is_ok()
 }
-
 pub unsafe fn sift_r3_gpu_plan_cx_delete(cx: *mut HostMemCtx) {
-    // SAFETY: delegates to canonical `pg_mcxt_delete`.
     unsafe { crate::host::f2_store::pg_mcxt_delete(cx) };
 }
-
 pub unsafe fn sift_r3_gpu_load_cx_reset(cx: *mut HostMemCtx) {
-    // SAFETY: delegates to canonical `pg_mcxt_reset`.
     unsafe { crate::host::f2_store::pg_mcxt_reset(cx) };
 }
-
 pub unsafe fn sift_r3_gpu_switch_cx(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    // SAFETY: delegates to canonical `sift_f2d_mcxt_switch`.
     unsafe { crate::host::f2_store::sift_f2d_mcxt_switch(cx) }
 }
-
 pub unsafe fn sift_r3_gpu_stage_has_pending(rel: *mut HostRel, out: &mut bool) {
-    // SAFETY: direct Rust call to `sift_stage_has_pending`.
     unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel) };
 }
-
 pub unsafe fn sift_r3_gpu_dv_mask(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -151,7 +111,6 @@ pub unsafe fn sift_r3_gpu_dv_mask(
     has_dg_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut dg = ptr::null();
         crate::try_status!(crate::guard::run_ffi(err, || {
@@ -166,26 +125,14 @@ pub unsafe fn sift_r3_gpu_dv_mask(
         crate::host::f2_store::sift_r3_dv_mask64(dg, snap, mask_out, &mut n, err)
     }
 }
-
-/// Direct C-ABI entrypoint replacing `sift_gpu_f2_plan`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_gpu_f2_plan`.
 pub unsafe fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut CSiftGpuPlan {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rel = *q.cast::<*mut c_void>();
-
         pg_result_out(rel.cast(), ptr::null_mut(), |out| {
             crate::f2::gpu_plan::sift_rs_gpu_f2_plan(q, mcxt, out)
         })
     }
 }
-
-/// Direct C-ABI entrypoint replacing `sift_gpu_f2_load`.
-///
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_gpu_f2_load`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_gpu_f2_load(
     p: *mut CSiftGpuPlan,
@@ -196,16 +143,12 @@ pub unsafe fn sift_gpu_f2_load(
     g1: *mut u32,
     why: *mut *const c_char,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(ptr::null_mut(), false, |ok| {
             sift_rs_gpu_f2_load(p, g0, gmax, max_bytes, resident, g1, why, ok)
         })
     }
 }
-
-/// # Safety
-/// `p` valid; `resident` null or valid; `g1`, `why`, `ok_out` writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_gpu_f2_load(
     p: *mut CSiftGpuPlan,
@@ -217,16 +160,13 @@ pub unsafe fn sift_rs_gpu_f2_load(
     why: *mut *const c_char,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let plan = &mut *p;
         let pv = &mut *plan.priv_.cast::<GpuPlanPriv>();
         let ncols = plan.ncols as usize;
         let old_cx = sift_r3_gpu_switch_cx(pv.load_cx);
         pv.loaded_lo = pv.loaded_lo.min(g0);
-        let mut bytes = 0u64;
-        let mut g = g0;
-        let mut ok = true;
+        let (mut bytes, mut g, mut ok) = (0u64, g0, true);
         let res = (|| -> Result<(), SiftError> {
             while g < gmax && ok {
                 let has_dead = !(*plan.gran.add(g as usize)).dead.is_null();
@@ -259,7 +199,6 @@ pub unsafe fn sift_rs_gpu_f2_load(
                     let expected_nrows = (*plan.gran.add(g as usize)).nrows;
                     let mut view = core::mem::MaybeUninit::<CGranuleView>::zeroed();
                     let mut nrows_ok = false;
-
                     sift_r3_gpu_load_granule_view(
                         pv.rel,
                         pp.part.cast(),
@@ -311,18 +250,12 @@ pub unsafe fn sift_rs_gpu_f2_load(
         sift_r3_gpu_switch_cx(old_cx);
         res?;
         pv.loaded_hi = pv.loaded_hi.max(if ok { g } else { g + 1 });
-
         *g1 = g;
         *ok_out = ok;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// `p` valid.
 pub unsafe extern "C" fn sift_gpu_f2_unload(p: *mut CSiftGpuPlan) {
-    // SAFETY: `p` and `p.priv_` are valid.
     unsafe {
         let plan = &mut *p;
         let pv = &mut *plan.priv_.cast::<GpuPlanPriv>();
@@ -336,11 +269,7 @@ pub unsafe extern "C" fn sift_gpu_f2_unload(p: *mut CSiftGpuPlan) {
         pv.loaded_hi = 0;
     }
 }
-
-/// # Safety
-/// `p` valid.
 pub unsafe extern "C" fn sift_gpu_f2_free(p: *mut CSiftGpuPlan) {
-    // SAFETY: `p` and `p.priv_` are valid.
     unsafe {
         let plan = &mut *p;
         let pv = &mut *plan.priv_.cast::<GpuPlanPriv>();

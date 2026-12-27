@@ -1,35 +1,22 @@
-//! Thin C-ABI shim for derived string/extract expressions (`src/agg/expr/pg.h`),
-//! backed by safe `sift_agg_vexpr::{str_ops, ext_ops}`.
-
-pub use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_agg_vexpr::ext::check_affine_range;
-use sift_agg_vexpr::ext::eval_derive_extract;
-use sift_agg_vexpr::ext::fold_ascii_upper_in_place;
-use sift_agg_vexpr::ext::fold_ascii_upper_into;
-use sift_agg_vexpr::ext::prepare_strlen_valid;
-use sift_agg_vexpr::ext::set_valid_bit;
-use sift_agg_vexpr::{url_host, utf8_char_len};
-use sift_vec::{STRVIEW_INLINE_MAX, VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
 use crate::abi::vec::{
     CSiftBatchSel, CSiftStrView, CSiftStrViewTail, SVEC_I64, SVEC_STRVIEW, host_alloc_in,
 };
+use crate::consts::{
+    SIFT_AGG_ELSE_BYTES, SIFT_AGG_MAX_CASE, SVD_CASE_STR, SVD_STRLEN, SVD_URL_HOST,
+};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::consts::SIFT_AGG_ELSE_BYTES;
-use crate::consts::SIFT_AGG_MAX_CASE;
-
-use crate::consts::SVD_CASE_STR;
-use crate::consts::SVD_STRLEN;
-use crate::consts::SVD_URL_HOST;
+pub use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
-
+use sift_agg_vexpr::ext::{
+    check_affine_range, eval_derive_extract, fold_ascii_upper_in_place, fold_ascii_upper_into,
+    prepare_strlen_valid, set_valid_bit,
+};
+use sift_agg_vexpr::{url_host, utf8_char_len};
+use sift_vec::{STRVIEW_INLINE_MAX, VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 /// C-ABI mirror of `SiftAggDerive` in `src/agg/engine.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -44,7 +31,6 @@ pub struct CSiftAggDerive {
     pub else_bytes: [u8; SIFT_AGG_ELSE_BYTES],
     pub utf8: bool,
 }
-
 /// C-ABI mirror of `SiftVxOut` in `src/agg/expr/pg.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -54,68 +40,44 @@ pub struct CSiftVxOut {
     pub valid: [u64; VEC_WORDS],
     pub nan: [u64; VEC_WORDS],
 }
-
-/// No-op CPU dispatch init (Rust dispatches via `sift_simd::cpu_state()`).
 #[cfg(feature = "host-pg")]
 pub fn sift_vx_str_init() {}
-
-/// Counts UTF-8 characters (non-continuation bytes) in `p[0..len]`.
-///
-/// # Safety
-/// When `len > 0`, `p` must be valid for `len` readable bytes.
 pub unsafe extern "C" fn sift_vx_utf8_len(p: *const u8, len: u32) -> u32 {
-    // SAFETY: caller guarantees `p` covers `len` readable bytes when non-null.
     utf8_char_len(unsafe { opt_slice(p, len as usize) }) as u32
 }
-
-/// Folds ASCII `'a'..='z'` to `'A'..='Z'` from `src[0..len]` to `dst[0..len]`.
-///
-/// # Safety
-/// `src` and `dst` must be valid for `len` bytes (aliasing allowed when `src == dst`).
 pub unsafe extern "C" fn sift_vx_fold_ascii_upper(src: *const u8, dst: *mut u8, len: usize) {
-    if len == 0 || src.is_null() || dst.is_null() {
-        return;
-    }
-    if src == dst.cast_const() {
-        // SAFETY: `dst` covers `len` writable bytes.
-        fold_ascii_upper_in_place(unsafe { opt_slice_mut(dst, len) });
-    } else {
-        // SAFETY: `src` and `dst` are non-overlapping for `len` bytes.
-        let (s, d) = unsafe { (opt_slice(src, len), opt_slice_mut(dst, len)) };
-        fold_ascii_upper_into(s, d);
+    unsafe {
+        if len == 0 || src.is_null() || dst.is_null() {
+            return;
+        }
+        if src == dst.cast_const() {
+            fold_ascii_upper_in_place(opt_slice_mut(dst, len));
+        } else {
+            let (s, d) = (opt_slice(src, len), opt_slice_mut(dst, len));
+            fold_ascii_upper_into(s, d);
+        }
     }
 }
-
-/// Extracts URL host matching `regexp_replace(c, '^https?://(?:www\.)?([^/]+)/.*$', '\1')`.
-///
-/// # Safety
-/// `p` must be valid for `len` readable bytes (when `len > 0`); `host` and `hlen` must be valid
-/// writable pointers.
 pub unsafe extern "C" fn sift_vx_url_host(
     p: *const u8,
     len: u32,
     host: *mut *const u8,
     hlen: *mut u32,
 ) -> bool {
-    // SAFETY: caller guarantees `p` covers `len` readable bytes when non-null.
-    let bytes = unsafe { opt_slice(p, len as usize) };
-    let (res, matched) = url_host(bytes);
-    // SAFETY: `host` and `hlen` are null-checked before writing.
     unsafe {
-        if let Some(h) = host.as_mut() {
-            *h = if matched { res.as_ptr() } else { p };
+        let bytes = opt_slice(p, len as usize);
+        let (res, matched) = url_host(bytes);
+        {
+            if let Some(h) = host.as_mut() {
+                *h = if matched { res.as_ptr() } else { p };
+            }
+            if let Some(hl) = hlen.as_mut() {
+                *hl = res.len() as u32;
+            }
         }
-        if let Some(hl) = hlen.as_mut() {
-            *hl = res.len() as u32;
-        }
+        matched
     }
-    matched
 }
-
-/// Builds a `SiftStrView` over `p[0..len]` (inline when `len <= 12`, pointer otherwise).
-///
-/// # Safety
-/// When `len > 0`, `p` must point to at least `len` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_strview(p: *const u8, len: u32) -> CSiftStrView {
     let mut v = CSiftStrView::empty();
@@ -124,7 +86,6 @@ pub unsafe extern "C" fn sift_vx_strview(p: *const u8, len: u32) -> CSiftStrView
         return v;
     }
     let l = len as usize;
-    // SAFETY: caller guarantees `p` is valid for `l` readable bytes.
     unsafe {
         let pfx_len = l.min(4);
         ptr::copy_nonoverlapping(p, v.prefix.as_mut_ptr(), pfx_len);
@@ -142,33 +103,20 @@ pub unsafe extern "C" fn sift_vx_strview(p: *const u8, len: u32) -> CSiftStrView
     }
     v
 }
-
-/// Initializes a `SiftVxOut` buffer with elements of `elem_bytes` bytes in `cx`.
-///
-/// # Safety
-/// `o` must be a valid writable pointer; `cx` must be null or a valid host `MemoryContext`.
 pub unsafe fn sift_vx_out_init_sized(o: *mut CSiftVxOut, cx: *mut HostMemCtx, elem_bytes: usize) {
     if o.is_null() {
         return;
     }
-    // SAFETY: zero-initializes `CSiftVxOut` and allocates its data buffer in `cx`.
     unsafe {
         ptr::write_bytes(o, 0, 1);
         let total = VEC_LEN.saturating_mul(elem_bytes).saturating_add(VEC_PAD);
         (*o).data = host_alloc_in(cx, total, VEC_ALIGN, false);
     }
 }
-
-/// Initializes a `SiftVxOut` buffer with 32-byte (`SiftI256`) elements in `cx`.
-///
-/// # Safety
-/// `o` must be a valid writable pointer; `cx` must be null or a valid host `MemoryContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_out_init(o: *mut CSiftVxOut, cx: *mut HostMemCtx) {
-    // SAFETY: forwards caller preconditions with `sizeof(SiftI256) == 32`.
     unsafe { sift_vx_out_init_sized(o, cx, 32) };
 }
-
 #[inline]
 fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {
     let valid_ptr = o.valid.as_mut_ptr();
@@ -188,13 +136,6 @@ fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {
         typbyval: false,
     };
 }
-
-/// Evaluates a derived expression (`SVD_STRLEN`, `SVD_URL_HOST`, `SVD_EXTRACT`, `SVD_CASE_STR`)
-/// over active rows of `bs` into `out`.
-///
-/// # Safety
-/// `d`, `src`, `bs`, and `out` must be valid pointers; `cond` must hold `d.ncond` valid `CSiftVec`
-/// pointers when `d.kind == SVD_CASE_STR`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_derive(
     d: *const CSiftAggDerive,
@@ -203,14 +144,12 @@ pub unsafe extern "C" fn sift_vx_derive(
     bs: *const CSiftBatchSel,
     out: *mut CSiftVxOut,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(d_ref), Some(src_ref), Some(bs_ref), Some(o)) =
             (d.as_ref(), src.as_ref(), bs.as_ref(), out.as_mut())
         else {
             return;
         };
-
         let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
         let nw = n_raw.div_ceil(64);
         let all_valid = bs_ref.all_active && src_ref.all_valid;
@@ -220,7 +159,6 @@ pub unsafe extern "C" fn sift_vx_derive(
             Some(opt_slice(src_ref.valid, nw))
         };
         o.valid.fill(0);
-
         match d_ref.kind {
             SVD_STRLEN => {
                 let (sv, oi) = (
@@ -329,12 +267,6 @@ pub unsafe extern "C" fn sift_vx_derive(
         }
     }
 }
-
-/// Returns `true` if every valid active row in `key` lies in `[lo, hi]`, or `false` if any row
-/// overflows the affine collapse bounds.
-///
-/// # Safety
-/// `key` and `bs` must be valid readable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vx_affine_check_range(
     key: *const CSiftVec,
@@ -342,7 +274,6 @@ pub unsafe extern "C" fn sift_vx_affine_check_range(
     lo: i64,
     hi: i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(key_ref), Some(bs_ref)) = (key.as_ref(), bs.as_ref()) else {
             return true;

@@ -1,23 +1,16 @@
-//! Direct C-ABI entrypoints replacing `sift_compact_filter_row`, `sift_compact_rows_stat`,
-//! and `row_bytes_of` from `src/col/f2/compact/walk.c`.
-
-use crate::f2::storage::compact::exec::sift_rs_compact_filter_row_cls;
-use crate::host::sift_xid_horizon_status;
-use core::ffi::{c_int, c_void};
-
-use crate::f2::storage::abi::structs::CSiftRowBuf;
-
 use crate::abi::consts::FIRST_NORMAL_TRANSACTION_ID;
 use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 use crate::f2::storage::abi::consts::FROZEN_TRANSACTION_ID;
-
+use crate::f2::storage::abi::structs::CSiftRowBuf;
+use crate::f2::storage::compact::exec::sift_rs_compact_filter_row_cls;
+use crate::host::sift_xid_horizon_status;
+use core::ffi::{c_int, c_void};
 /// C-ABI mirror of `SiftXidHorizonCache` prefix (`src/core/runtime.h`).
 #[repr(C)]
 struct XidHorizonCachePrefix {
     next: u64,
     horizon: u64,
 }
-
 /// C-ABI mirror of `SiftCompactResult` prefix (`src/col/f2/f2.h`).
 #[repr(C)]
 struct CompactResultPrefix {
@@ -29,7 +22,6 @@ struct CompactResultPrefix {
     frozen: u64,
     stripped: u64,
 }
-
 /// C-ABI mirror of `SiftCompactRowFilter` (`src/col/f2/f2.h`).
 #[repr(C)]
 struct SiftCompactRowFilterC {
@@ -45,7 +37,6 @@ struct SiftCompactRowFilterC {
     fold_buf: *mut c_void,
     keep_dead: bool,
 }
-
 #[inline]
 unsafe fn sift_compact_drop_row_wide(
     rel: *mut sift_abi::HostRel,
@@ -57,7 +48,6 @@ unsafe fn sift_compact_drop_row_wide(
         crate::f2::storage::compact::runner::sift_compact_drop_row_wide(rel, one.cast(), r, wide);
     }
 }
-
 #[inline]
 fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     let mut epoch = next >> 32;
@@ -67,13 +57,7 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     }
     (epoch << 32) | u64::from(xid)
 }
-
-/// Filters one row during compaction (`sift_compact_filter_row`).
-///
-/// # Safety
-/// `one` and `arg` (`SiftCompactRowFilter *`) must be valid.
 pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
-    // SAFETY: zero live `Drop` locals; reads row/filter state per C contract.
     unsafe {
         let f = &mut *arg.cast::<SiftCompactRowFilterC>();
         let ru = r as usize;
@@ -132,29 +116,17 @@ pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut
         true
     }
 }
-
-/// Reports row count and memory bytes of a `SiftRowBuf` (`sift_compact_rows_stat`).
-///
-/// # Safety
-/// `rb`, `n`, and `mem_bytes` must be valid.
 pub(crate) unsafe fn sift_compact_rows_stat(
     rb: *const CSiftRowBuf,
     n: &mut c_int,
     mem_bytes: &mut usize,
 ) {
-    // SAFETY: `rb`, `n`, and `mem_bytes` are valid.
     unsafe {
         *n = (*rb).n;
         *mem_bytes = (*rb).mem_bytes as usize;
     }
 }
-
-/// Estimates average bytes per row in a `SiftRowBuf` (`sift_compact_row_bytes_of`).
-///
-/// # Safety
-/// `rb` must be valid.
 pub(crate) unsafe fn sift_compact_row_bytes_of(rb: *const CSiftRowBuf) -> usize {
-    // SAFETY: `rb` is valid.
     unsafe {
         let r = &*rb;
         let slot = r.row_slot_bytes as usize;

@@ -1,5 +1,3 @@
-//! Format 2 scope cubes, time-stride fit, list/measure helpers, and routing.
-
 pub mod core;
 pub mod fit;
 #[cfg(feature = "host-pg")]

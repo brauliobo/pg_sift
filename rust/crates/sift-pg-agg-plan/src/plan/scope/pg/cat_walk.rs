@@ -1,33 +1,23 @@
-//! `cat` backend for `agg::plan::scope::pg`, including the Rust-migrated
-//! AST walkers (`reads_rel`, `sublink_id`, `scope_var_mutator`), `sift_int_key`
-//! array loop, and `JsonPath` lax filter matcher.
-
 #![cfg(feature = "host-pg")]
-
+use super::{p2u, u2p};
+use crate::plan::host::client::{fd_batch, fd_set, list_length, list_ptr, node_tags};
+use crate::plan::host::fields::*;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::pg;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use super::{p2u, u2p};
-use crate::plan::host::client::{fd_batch, fd_set, list_length, list_ptr, node_tags};
-use crate::plan::host::fields::*;
-
 #[derive(Debug)]
 pub struct ReadsRelCtx {
     pub rel: u32,
 }
-
 pub unsafe extern "C" fn reads_rel_cb(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n.is_null() {
             return false;
@@ -49,25 +39,21 @@ pub unsafe extern "C" fn reads_rel_cb(
                 e.write_to_buf(eb);
             }
             *st = e.status();
-
             true
         })
     }
 }
-
 #[derive(Debug)]
 pub struct SublinkIdCtx {
     pub target_id: i32,
     pub found_type: i32,
 }
-
 pub unsafe extern "C" fn sublink_id_cb(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n.is_null() {
             return false;
@@ -87,13 +73,11 @@ pub unsafe extern "C" fn sublink_id_cb(
                     e.write_to_buf(eb);
                 }
                 *st = e.status();
-
                 true
             }
         }
     }
 }
-
 #[derive(Debug)]
 pub struct VarMutCtx {
     pub mode: i32,
@@ -106,14 +90,12 @@ pub struct VarMutCtx {
     pub npairs: i32,
     pub ok: bool,
 }
-
 pub unsafe extern "C" fn var_mut_cb(
     n: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = &mut *ctx.cast::<VarMutCtx>();
         if n.is_null() || !m.ok {
@@ -180,13 +162,11 @@ pub unsafe extern "C" fn var_mut_cb(
                     e.write_to_buf(eb);
                 }
                 *st = e.status();
-
                 n
             }
         }
     }
 }
-
 pub fn match_lax_jsonpath_filter(
     jp_datum: u64,
     vars_node: u64,
@@ -200,7 +180,6 @@ pub fn match_lax_jsonpath_filter(
         }
         vars = a.vars;
     }
-
     let a = pg::json_path(jp_datum)?;
     let jp = a.path;
     if (a.header & 0x8000_0000) == 0 {
@@ -213,13 +192,10 @@ pub fn match_lax_jsonpath_filter(
     let mut lhs = [0u64; 8];
     let mut rhs = [0u64; 8];
     let mut cur = [0u64; 8];
-    // jspInit(&rt, jp)
-
     let a = pg::path_init(jp, rt.as_mut_ptr().cast())?;
     if a != 1 {
         return Ok(0);
     }
-    // jspGetNext(&rt, &any)
     let step = pg::path_next(rt.as_mut_ptr().cast(), any.as_mut_ptr().cast())?;
     if step.found == 0 {
         return Ok(0);
@@ -248,12 +224,10 @@ pub fn match_lax_jsonpath_filter(
         return Ok(0);
     }
     pg::path_arg(flt.as_mut_ptr().cast(), cmp.as_mut_ptr().cast())?;
-
     let a = pg::path_compare(cmp.as_mut_ptr().cast())?;
     if a as i32 != sift_abi::agg::SCMP_EQ {
         return Ok(0);
     }
-
     let _args = pg::path_args(
         cmp.as_mut_ptr().cast(),
         lhs.as_mut_ptr().cast(),

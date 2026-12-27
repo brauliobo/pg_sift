@@ -1,16 +1,12 @@
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::two::star_read::CSiftPreaggReadSpec;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
-
 use sift_pg_base::abi::consts::SIFT_BUDGET_WORK_MEM;
-
+use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
+use sift_pg_f2_storage::storage::leaf;
 pub(crate) unsafe fn sift_pg_map_pgexpr_vars(
     expr: *const c_void,
     vars_out: &mut *mut c_void,
@@ -23,7 +19,6 @@ pub(crate) unsafe fn sift_pg_map_pgexpr_vars(
     *vars_out = a.arg1;
     a.flag0
 }
-
 pub(crate) unsafe fn sift_pg_map_month_invariant_derive(
     spec: *const CSiftAggSpec,
     k: c_int,
@@ -32,7 +27,6 @@ pub(crate) unsafe fn sift_pg_map_month_invariant_derive(
     let mut a = leaf::preaggregate::AggMonthInvariantDerive::new(k, spec.cast_mut().cast());
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_pgexpr_of<S, I, P>(
     spec: *const S,
     d: *const c_void,
@@ -51,7 +45,6 @@ pub(crate) unsafe fn sift_pg_map_pgexpr_of<S, I, P>(
     }
     a.arg0
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_month_expr_jexpr(
     spec: *const CSiftAggSpec,
@@ -74,7 +67,6 @@ pub(crate) unsafe fn sift_pg_map_month_expr_jexpr(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_month_expr_derive(
     spec: *const CSiftAggSpec,
     didx: c_int,
@@ -94,7 +86,6 @@ pub(crate) unsafe fn sift_pg_map_month_expr_derive(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_elem_cells_ok_f2(
     spec: *const CSiftAggSpec,
     eev: *const c_void,
@@ -108,7 +99,6 @@ pub(crate) unsafe fn sift_pg_map_elem_cells_ok_f2(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_elem_eval_open(
     quals: *mut c_void,
     err: *mut SiftErrBuf,
@@ -119,7 +109,6 @@ pub(crate) unsafe fn sift_pg_map_elem_eval_open(
     }
     a.arg0
 }
-
 pub(crate) unsafe fn sift_pg_map_family_meta_read<O>(
     idx: *mut HostRel,
     part: *const c_void,
@@ -130,7 +119,6 @@ pub(crate) unsafe fn sift_pg_map_family_meta_read<O>(
         leaf::preaggregate::PreaggFamilyMetaRead::new(idx.cast(), part.cast_mut(), out.cast());
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_read_projected<G>(
     rel: *mut HostRel,
@@ -151,7 +139,6 @@ pub(crate) unsafe fn sift_pg_map_read_projected<G>(
     );
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_exceeds_budget(
     rel: *mut HostRel,
     pp: *const c_void,
@@ -169,7 +156,6 @@ pub(crate) unsafe fn sift_pg_map_exceeds_budget(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_where_bin_mask<P, C>(
     eev: *const c_void,
     bcol: c_int,
@@ -187,7 +173,6 @@ pub(crate) unsafe fn sift_pg_map_where_bin_mask<P, C>(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_vqual_bind<E, S>(
     eb: *mut E,
@@ -213,7 +198,6 @@ pub(crate) unsafe fn sift_pg_map_vqual_bind<E, S>(
     };
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_cube_skipped_grans(
     rel: *mut HostRel,
     cubes: *const c_void,
@@ -226,7 +210,6 @@ pub(crate) unsafe fn sift_pg_map_cube_skipped_grans(
     }
     a.oid0
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_injective(
     spec: *const CSiftAggSpec,
@@ -249,7 +232,6 @@ pub(crate) unsafe fn sift_pg_map_injective(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_stored_open(
     st: *mut c_void,
@@ -263,7 +245,6 @@ pub(crate) unsafe fn sift_pg_map_stored_open(
     let mut a = leaf::preaggregate::PreaggStoredOpen::new(oid, gl, st, heap.cast(), base, fq);
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_derived_list_bind_part<O>(
     lb: *mut c_void,
@@ -287,7 +268,6 @@ pub(crate) unsafe fn sift_pg_map_derived_list_bind_part<O>(
     }
     a.arg0.cast()
 }
-
 pub(crate) unsafe fn sift_pg_map_record_open<S, O>(
     st: *const S,
     rel: *mut HostRel,
@@ -308,7 +288,6 @@ pub(crate) unsafe fn sift_pg_map_record_open<S, O>(
     }
     a.arg0.cast()
 }
-
 pub(crate) unsafe fn sift_pg_map_two_filter_dims_ok<S, X>(
     spec: *const S,
     ext: *mut X,
@@ -329,7 +308,6 @@ pub(crate) unsafe fn sift_pg_map_two_filter_dims_ok<S, X>(
         )
     }
 }
-
 pub(crate) unsafe fn sift_pg_map_stored_elem_record(
     st: *mut c_void,
     o: *const CSiftF2GranOffer,
@@ -341,7 +319,6 @@ pub(crate) unsafe fn sift_pg_map_stored_elem_record(
     }
     a.arg0.cast()
 }
-
 pub(crate) unsafe fn sift_pg_map_mem_init_validation(tr: *mut c_void, err: *mut SiftErrBuf) {
     let mut a = leaf::primitives::MemInit::new(
         tr,
@@ -353,7 +330,6 @@ pub(crate) unsafe fn sift_pg_map_mem_init_validation(tr: *mut c_void, err: *mut 
     );
     unsafe { a.call(err) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_cover_parts<M>(
     heap: *mut HostRel,

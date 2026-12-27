@@ -1,7 +1,6 @@
 use super::{CChunk, CColPred};
 use crate::abi::sift_types::SiftGranuleDict as CGranuleDict;
 use core::ffi::{c_char, c_int, c_void};
-
 /// C-ABI mirror of `SiftArena` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -11,7 +10,6 @@ pub struct CArena {
     pub used: usize,
     pub high_water: usize,
 }
-
 /// C-ABI mirror of `SiftErr` (120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -23,7 +21,6 @@ pub struct CArenaErr {
     pub hint: *const c_char,
     pub msg: [c_char; 96],
 }
-
 /// C-ABI mirror of `SiftScope` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -33,7 +30,6 @@ pub struct CArenaScope {
     pub prev: *mut CArenaScope,
     pub jmp: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftArrayLayout` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -44,7 +40,6 @@ pub struct CArrayLayout {
     pub lengths: *const u32,
     pub offsets: *const u32,
 }
-
 /// C-ABI mirror of `SiftCTest` (144 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -70,7 +65,6 @@ pub struct CCTest {
     pub pred: *const CColPred,
     pub strset: *const c_void,
 }
-
 /// C-ABI mirror of `SiftCfiltPred` (192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -88,7 +82,6 @@ pub struct CCfiltPred {
     pub part: *const CR3DictPredCache,
     pub fsst_part: *const CFsstPredCache,
 }
-
 /// C-ABI mirror of `SiftFsstPredCache` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -106,7 +99,6 @@ pub struct CFsstPredCache {
     pub ht_mask: u32,
     pub _pad2: u32,
 }
-
 /// C-ABI mirror of `SiftGranVecCursor` (272 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -137,7 +129,6 @@ pub struct CGranVecCursor {
     pub batch_p: *mut *const c_char,
     pub batch_len: *mut u32,
 }
-
 /// Exact C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -157,7 +148,6 @@ pub struct CR3ColDef {
     pub _pad1: [u8; 5],
     pub name: *const c_char,
 }
-
 /// Exact C-ABI mirror of `SiftDictEnc` (`src/col/granule/granule.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -170,7 +160,6 @@ pub struct CR3DictEnc {
     pub nrows: c_int,
     pub _pad1: c_int,
 }
-
 /// Exact C-ABI mirror of `SiftDictPredCache` (`src/col/granule/filter.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -188,7 +177,6 @@ pub struct CR3DictPredCache {
     pub bits: *mut u64,
     pub maybe_bits: *mut u64,
 }
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftVec {
@@ -208,9 +196,7 @@ pub struct SiftVec {
     pub typbyval: bool,
     pub _pad1: u8,
 }
-
 pub use SiftVec as CSiftVec;
-
 /// C-ABI mirror of `SiftStrMemo` (336 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -220,14 +206,12 @@ pub struct CStrMemo {
     pub _pad0: c_int,
     pub e: [CStrMemoEnt; SIFT_STR_MEMO_MAX],
 }
-
 /// C-ABI mirror of `SiftStrOwn` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStrOwn {
     pub a: [*mut c_void; 3],
 }
-
 impl Default for CStrOwn {
     fn default() -> Self {
         Self {
@@ -235,7 +219,6 @@ impl Default for CStrOwn {
         }
     }
 }
-
 /// C-ABI mirror of `SiftVariantExcStream` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -247,7 +230,6 @@ pub struct CVariantExcStream {
     pub entries: *const CVariantExcEntry,
     pub payload_buf: *const u8,
 }
-
 /// C-ABI mirror of `SiftVariantExcEntry` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -257,7 +239,6 @@ pub struct CVariantExcEntry {
     pub reserved: u8,
     pub payload_off: u32,
 }
-
 /// C-ABI mirror of `SiftFsstHashSlot` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -265,7 +246,6 @@ pub struct CFsstHashSlot {
     pub hash: u32,
     pub idx: u32,
 }
-
 /// C-ABI mirror of `SiftFsstNeedle` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -274,9 +254,7 @@ pub struct CFsstNeedle {
     pub elen: u32,
     pub raw: u32,
 }
-
 pub const SIFT_STR_MEMO_MAX: usize = 8;
-
 /// C-ABI mirror of `SiftStrMemoEnt` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,5 +1,3 @@
-//! Format 2 LSM compaction, epoch splitting, lineage, transform, hybrid, and vacuum.
-
 pub mod core;
 pub mod corr_row;
 pub mod dict;

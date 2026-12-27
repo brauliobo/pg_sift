@@ -15,16 +15,13 @@ macro_rules! invoke {
         #[inline(never)]
         pub(crate) fn $name($($arg:invoke!(@input $arg)),*)->Result<$ret,SiftError>{
             let mut value=Default::default();
-            // SAFETY: the C shim calls the callback with the specified ABI and traps PostgreSQL errors.
             unsafe { sift_pg_base::host_result!($ffi($(invoke!(@arg $arg,$ty),)* &raw mut value)) }?;
             Ok(value)
         }
     };
     (@input fn_ptr) => { Ptr };
     (@input $arg:ident) => { u64 };
-
 }
-
 invoke!(bool_ptr,sift_ap_invoke_bool_ptr,(fn_ptr:Ptr,value0:Ptr),u64);
 invoke!(bool_ptr_ptr,sift_ap_invoke_bool_ptr_ptr,(fn_ptr:Ptr,value0:Ptr,value1:Ptr),u64);
 invoke!(bool_ptr_ptr_bool,sift_ap_invoke_bool_ptr_ptr_bool,(fn_ptr:Ptr,value0:Ptr,value1:Ptr,value2:bool),u64);
@@ -387,7 +384,6 @@ invoke!(u32,sift_ap_invoke_u32,(fn_ptr:Ptr),u64);
 invoke!(int_ptr_ptr_ptr_ptr,sift_ap_invoke_int_ptr_ptr_ptr_ptr,(fn_ptr:Ptr,value0:Ptr,value1:Ptr,value2:Ptr,value3:Ptr),u64);
 invoke!(void_ptr_ptr_int_ptr_ptr,sift_ap_invoke_void_ptr_ptr_int_ptr_ptr,(fn_ptr:Ptr,value0:Ptr,value1:Ptr,value2:i32,value3:Ptr,value4:Ptr),u64);
 invoke!(bool_ptr_i16,sift_ap_invoke_bool_ptr_i16,(fn_ptr:Ptr,value0:Ptr,value1:i16),u64);
-
 macro_rules! call {
     ($target:path, $signature:ident $(,$arg:expr)* $(,)?) => {
         $crate::plan::host::invoke::$signature($target as *mut core::ffi::c_void $(,$arg)*)

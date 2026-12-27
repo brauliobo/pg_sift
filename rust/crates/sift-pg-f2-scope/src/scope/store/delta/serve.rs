@@ -1,39 +1,27 @@
-//! Live Rust FFI implementation replacing `src/col/f2/scope/delta.c` (part 1:
-//! `sift_f2_scope_mode`, `sift_f2_scope_key_cube`, `sift_f2_scope_window_cube`,
-//! `sift_f2_scope_added_rank`, and shared range helpers).
-
+use crate::scope::store::caches::CSiftScopeSpan;
+use crate::scope::store::delta::range::range_cube_impl;
+use crate::scope::store::hot_cache::CSiftScopeNeedMask;
+use crate::scope::store::over::core::{
+    CSiftMeasMask, CSiftScopeNewest, CSiftScopeShape, sift_f2b_hook_scube_free,
+};
+use crate::scope::store::over::dv::sift_f2b_hook_scube_row_count;
+use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use crate::scope::store::{host_pfree, status_to_err};
 use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-use sift_pg_base::host_result;
-
 use sift_abi::{HostScope, SiftErrBuf};
 use sift_f2_cube::shape::{
     scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first,
     scope_month_of,
 };
-
-use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::delta::range::range_cube_impl;
-use crate::scope::store::host_pfree;
-use crate::scope::store::hot_cache::CSiftScopeNeedMask;
-use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::over::core::CSiftScopeNewest;
-use crate::scope::store::over::core::CSiftScopeShape;
-use crate::scope::store::over::core::sift_f2b_hook_scube_free;
-use crate::scope::store::over::dv::sift_f2b_hook_scube_row_count;
-use crate::scope::store::status_to_err;
-use crate::scope::store::unnamed::sift_scope_xs;
-use crate::scope::store::unnamed::xs_on;
-
+use sift_pg_base::host_result;
 const SIFT_SERVE_CLEAN_CUBE: i32 = 0;
 pub(crate) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 use crate::f2::scope::common::SIFT_SERVE_DELTA_CUBE;
 const SIFT_SCOPE_REST_RATIO: i64 = 4;
 const RANGE_SAFE_MIN: i64 = -200_000_000_000_000_000;
 const RANGE_SAFE_MAX: i64 = 9_000_000_000_000_000_000;
-
-/// Exact C ABI layout of `SiftScopeQueryNeeds` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeQueryNeeds {
@@ -48,8 +36,6 @@ pub struct CSiftScopeQueryNeeds {
     pub unfiltered_excl: bool,
     pub pad2: [u8; 7],
 }
-
-/// Exact C ABI layout of `SiftScopeDeltaStats` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeDeltaStats {
@@ -62,50 +48,41 @@ pub struct CSiftScopeDeltaStats {
     pub clean: bool,
     pub pad: [u8; 6],
 }
-
-/// Opaque inline buffer holding a `SiftScopeCubeAcc` (664 bytes, 8-byte aligned).
 #[repr(C, align(8))]
 #[derive(Copy, Clone)]
 pub(crate) struct CubeBuf {
     pub bytes: [u8; 664],
 }
-
 impl CubeBuf {
     pub(crate) fn zeroed() -> Self {
         Self { bytes: [0; 664] }
     }
-
     pub(crate) fn as_ptr(&self) -> *const c_void {
         self.bytes.as_ptr() as *const c_void
     }
-
     pub(crate) fn as_mut_ptr(&mut self) -> *mut c_void {
         self.bytes.as_mut_ptr() as *mut c_void
     }
 }
-
 const _: () = assert!(size_of::<CSiftScopeQueryNeeds>() == 72);
 const _: () = assert!(size_of::<CSiftScopeDeltaStats>() == 32);
-
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_key_ctx;
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_key_cube_changed;
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_key_cube_unchanged;
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_months_live;
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_slice_cube;
-pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_delta_added_cube_span;
-use crate::scope::store::query_rt::sift_f2b_hook_delta_added_rank_info;
-use crate::scope::store::query_rt::sift_f2b_hook_delta_mode_dirty;
-use crate::scope::store::query_rt::sift_f2b_hook_delta_shape;
-pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_delta_take_out;
-pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_scube_flatten_leaves;
-pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_scube_merge;
-use crate::scope::store::query_rt::sift_f2b_hook_scube_time_info;
-
+use crate::scope::store::delta::rt::{
+    sift_f2b_hook_delta_key_ctx, sift_f2b_hook_delta_key_cube_changed,
+    sift_f2b_hook_delta_key_cube_unchanged, sift_f2b_hook_delta_months_live,
+    sift_f2b_hook_delta_slice_cube,
+};
+pub(crate) use crate::scope::store::query_rt::{
+    sift_f2b_hook_delta_added_cube_span, sift_f2b_hook_delta_take_out,
+    sift_f2b_hook_scube_flatten_leaves, sift_f2b_hook_scube_merge,
+};
+use crate::scope::store::query_rt::{
+    sift_f2b_hook_delta_added_rank_info, sift_f2b_hook_delta_mode_dirty, sift_f2b_hook_delta_shape,
+    sift_f2b_hook_scube_time_info,
+};
 #[inline]
 fn flat_need(q: &CSiftScopeQueryNeeds) -> bool {
     q.has_need && q.need.dim_mask == 0 && !q.distinct
 }
-
 #[inline]
 pub(crate) fn query_need_mask(q: &CSiftScopeQueryNeeds) -> CSiftScopeNeedMask {
     let mut n = if q.has_need {
@@ -131,36 +108,33 @@ pub(crate) fn query_need_mask(q: &CSiftScopeQueryNeeds) -> CSiftScopeNeedMask {
     }
     n
 }
-
 fn rest_subtracts(sc: *const HostScope, q: &CSiftScopeQueryNeeds) -> bool {
-    let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
-    // SAFETY: reads `p->sc->shape`.
-    unsafe { sift_f2b_hook_delta_shape(sc.cast(), shape.as_mut_ptr()) };
-    // SAFETY: initialized.
-    let shape = unsafe { shape.assume_init() };
-    let meas = if q.has_need {
-        CSiftMeasMask {
-            w: q.need.meas_mask,
-        }
-        .or(CSiftMeasMask { w: q.need.map_mask })
-    } else {
-        CSiftMeasMask::ALL
-    };
-    !q.minmax
-        && !q.distinct
-        && !CSiftMeasMask {
-            w: shape.float_meas.w,
-        }
-        .and(meas)
-        .any()
+    unsafe {
+        let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
+        sift_f2b_hook_delta_shape(sc.cast(), shape.as_mut_ptr());
+        let shape = shape.assume_init();
+        let meas = if q.has_need {
+            CSiftMeasMask {
+                w: q.need.meas_mask,
+            }
+            .or(CSiftMeasMask { w: q.need.map_mask })
+        } else {
+            CSiftMeasMask::ALL
+        };
+        !q.minmax
+            && !q.distinct
+            && !CSiftMeasMask {
+                w: shape.float_meas.w,
+            }
+            .and(meas)
+            .any()
+    }
 }
-
 pub(crate) fn fold_into(
     dst: *mut c_void,
     have: &mut bool,
     src: &mut CubeBuf,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_f2b_hook_scube_flatten_leaves(src.as_mut_ptr());
         if !*have {
@@ -175,7 +149,6 @@ pub(crate) fn fold_into(
         }
     }
 }
-
 pub(crate) fn key_cube_impl(
     sc: *mut HostScope,
     key: i64,
@@ -183,10 +156,8 @@ pub(crate) fn key_cube_impl(
     out: *mut c_void,
     exact_out: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
-
         let mut root_buf = [0u64; 16];
         let (unfiltered_excl, changed, nchanged, has_added_cb, has_root) =
             sift_pg_base::guard::host_out(
@@ -224,7 +195,6 @@ pub(crate) fn key_cube_impl(
             ))?;
             return Ok(have);
         }
-
         host_result!(sift_f2b_hook_delta_key_cube_changed(
             sc.cast(),
             root_buf.as_ptr().cast(),
@@ -240,7 +210,6 @@ pub(crate) fn key_cube_impl(
         Ok(have)
     }
 }
-
 pub(crate) fn slice_cube_impl(
     sc: *mut HostScope,
     key: i64,
@@ -249,12 +218,10 @@ pub(crate) fn slice_cube_impl(
     hi: i64,
     out: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: slices overlay cube in `[lo, hi)`.
-        unsafe { sift_f2b_hook_delta_slice_cube(sc.cast(), key, q, lo, hi, out.cast(), output, eb) }
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_f2b_hook_delta_slice_cube(sc.cast(), key, q, lo, hi, out.cast(), output, eb)
     })
 }
-
 fn month_less_rest(
     sc: *mut HostScope,
     key: i64,
@@ -264,7 +231,6 @@ fn month_less_rest(
     out: *mut c_void,
     served: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let month = scope_month_of(lo);
         let rest = [(scope_month_first(month), lo), (hi, scope_month_end(month))];
@@ -303,7 +269,6 @@ fn month_less_rest(
         Ok(has)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn range_bounds(
     sc: *mut HostScope,
@@ -316,7 +281,6 @@ pub(crate) fn range_bounds(
     hi: &mut i64,
     served: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !has_lo || hi_max {
             let mut all = CubeBuf::zeroed();
@@ -376,7 +340,6 @@ pub(crate) fn range_bounds(
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn range_cube_dims(
     sc: *mut HostScope,
@@ -389,7 +352,6 @@ pub(crate) fn range_cube_dims(
     out: *mut c_void,
     served: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (mut c_lo, mut c_hi) = (lo, hi);
         if !range_bounds(
@@ -398,7 +360,6 @@ pub(crate) fn range_cube_dims(
             return Ok(false);
         }
         let (m_lo, m_hi) = (scope_month_of(c_lo), scope_month_of(c_hi - 1));
-
         let (nchanged, mut nm, months) = sift_pg_base::guard::host_out(
             (0u32, 0u32, ptr::null_mut()),
             |(nchanged, nm, months), eb| {
@@ -471,7 +432,6 @@ pub(crate) fn range_cube_dims(
                 if let Err(e) = r_m {
                     sift_f2b_hook_scube_free(out);
                     host_pfree(months as *mut c_void);
-
                     return Err(e);
                 }
             } else {
@@ -490,7 +450,6 @@ pub(crate) fn range_cube_dims(
         Ok(false)
     }
 }
-
 fn window_cube_impl(
     sc: *mut HostScope,
     key: i64,
@@ -499,7 +458,6 @@ fn window_cube_impl(
     hi: i64,
     out: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let month = scope_month_of(lo);
         let end = scope_month_end(month);
@@ -537,24 +495,13 @@ fn window_cube_impl(
         Ok(has)
     }
 }
-
-/// Replaces `sift_f2_scope_mode` (`src/col/f2/scope/delta.c`).
-///
-/// # Safety
-/// `sc` must be a valid `SiftF2Scope` pointer.
 pub(crate) unsafe fn sift_f2_scope_mode(sc: *const HostScope) -> i32 {
-    // SAFETY: reads dirty flags (infallible).
     if unsafe { sift_f2b_hook_delta_mode_dirty(sc.cast()) } {
         SIFT_SERVE_DELTA_CUBE
     } else {
         SIFT_SERVE_CLEAN_CUBE
     }
 }
-
-/// Replaces `sift_f2_scope_key_cube` (`src/col/f2/scope/delta.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_scope_key_cube(
     sc: *mut HostScope,
     key: i64,
@@ -563,22 +510,14 @@ pub unsafe fn sift_rs_f2b_scope_key_cube(
     exact: *mut bool,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `q` is valid.
-    let qv = unsafe { &*q };
-    let mut ex = true;
-    let has = key_cube_impl(sc, key, qv, out, &mut ex)?;
-    // SAFETY: writes outputs.
     unsafe {
+        let (qv, mut ex) = (&*q, true);
+        let has = key_cube_impl(sc, key, qv, out, &mut ex)?;
         *exact = ex;
         *has_out = has;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Replaces `sift_f2_scope_window_cube` (`src/col/f2/scope/delta.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_scope_window_cube(
     sc: *mut HostScope,
     key: i64,
@@ -588,17 +527,11 @@ pub unsafe fn sift_rs_f2b_scope_window_cube(
     out: *mut c_void,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `q` is valid.
     let qv = unsafe { &*q };
     let has = window_cube_impl(sc, key, qv, lo, hi, out)?;
     *has_out = has;
     Ok(())
 }
-
-/// Replaces `sift_f2_scope_added_rank` (`src/col/f2/scope/delta.c`).
-///
-/// # Safety
-/// `sc`, `rank_out`, and `err` must be valid pointers (`last` may be null).
 pub unsafe fn sift_rs_f2b_scope_added_rank(
     sc: *const HostScope,
     key: i64,
@@ -607,7 +540,6 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
     last: *const CSiftScopeNewest,
     rank_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut has_added = false;
         sift_f2b_hook_delta_added_rank_info(sc.cast(), &mut has_added);
@@ -616,7 +548,6 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             return Ok(());
         }
         let mut cube = CubeBuf::zeroed();
-
         let all_span = CSiftScopeSpan {
             lo: 0,
             hi: 0,
@@ -639,7 +570,6 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             return Ok(());
         }
         let (mut has_time, mut time_min, mut time_max) = (false, 0i64, 0i64);
-
         sift_f2b_hook_scube_time_info(
             (cube.as_ptr()).cast(),
             &mut has_time,
@@ -647,7 +577,6 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             &mut time_max,
         );
         sift_f2b_hook_scube_free(cube.as_mut_ptr());
-
         let last_time = if last.is_null() { 0 } else { (*last).time };
         let rank =
             ring != 0 || missing > 0 || last.is_null() || (has_time && time_max >= last_time);

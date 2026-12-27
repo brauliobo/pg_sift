@@ -1,5 +1,3 @@
-//! Format 1 table DML, scan/fetch/load/vacuum/maintenance, and MVCC modules.
-
 #[cfg(feature = "host-pg")]
 pub mod am_slot;
 #[cfg(feature = "host-pg")]

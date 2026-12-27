@@ -1,36 +1,21 @@
-//! runtime, IO, writer, stream-reader, parbuild, and init orchestration in Rust.
-
+use crate::abi::consts::{SIFT_PART_APPEND_SLOTS, SIFT_PART_LOCK_STRIPES};
 use crate::crt::host::pg;
+use crate::crt::host::pg_syms::{
+    CErrorDataHead, CSiftCheck, CSiftOwnerSql, FreeErrorData, INT8ARRAYOID, MemoryContextDelete,
+    SIFT_CHECK_WHOLE, SPI_OK_SELECT, sift_catalog, sift_pg_tranche_new, sift_pg_tranche_register,
+};
+use crate::crt::host::{ERRCODE_NULL_NOT_ALLOWED, set_pg_err};
+use crate::csys::shm_dsmreg::sift_rs_dsm_try;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::crt::host::ERRCODE_NULL_NOT_ALLOWED;
-use crate::crt::host::pg_syms::CErrorDataHead;
-use crate::crt::host::pg_syms::CSiftCheck;
-use crate::crt::host::pg_syms::CSiftOwnerSql;
-use crate::crt::host::pg_syms::FreeErrorData;
-use crate::crt::host::pg_syms::INT8ARRAYOID;
-use crate::crt::host::pg_syms::MemoryContextDelete;
-use crate::crt::host::pg_syms::SIFT_CHECK_WHOLE;
-use crate::crt::host::pg_syms::SPI_OK_SELECT;
-use crate::crt::host::pg_syms::sift_catalog;
-use crate::crt::host::pg_syms::sift_pg_tranche_new;
-use crate::crt::host::pg_syms::sift_pg_tranche_register;
-use crate::crt::host::set_pg_err;
-use crate::csys::shm_dsmreg::sift_rs_dsm_try;
-
-use crate::abi::consts::{SIFT_PART_APPEND_SLOTS, SIFT_PART_LOCK_STRIPES};
-
 #[repr(C)]
 struct CSiftXlStructReuse {
     locator: crate::abi::pg_types::CRelFileLocator,
     blocks: [u32; 64],
 }
 use crate::crt::host::CastPtrExt;
-
 std::thread_local! {
     static PART_STRIPES_SHM: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static PART_APPENDS_SHM: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
@@ -53,21 +38,17 @@ unsafe extern "C" fn part_appends_init(ptr: *mut c_void, _arg: *mut c_void) {
         ptr::write_bytes(base, 0, SIFT_PART_APPEND_SLOTS * 128);
     }
 }
-
 unsafe extern "C" fn mc_same_group(
     a: *const crate::shm::combiner::CCombHdr,
     b: *const crate::shm::combiner::CCombHdr,
 ) -> bool {
-    // SAFETY: delegates relation equality check to `sift_crt_mc_same_relation`.
     unsafe { crate::crt::host::runtime::sift_crt_mc_same_relation(a, b) }
 }
-
 unsafe extern "C" fn mc_apply_batch(
     ctx: *mut c_void,
     batch: *const *mut crate::shm::combiner::CCombHdr,
     n: u32,
 ) {
-    // SAFETY: extracts deltas, invokes `publish(ctx, deltas, n)`, finishes batch.
     unsafe {
         #[repr(C)]
         struct CAdapter {
@@ -81,7 +62,6 @@ unsafe extern "C" fn mc_apply_batch(
         crate::crt::host::runtime::sift_crt_mc_finish_batch(batch, n, ver);
     }
 }
-
 pub(crate) unsafe fn fsm_reuse_log(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -111,7 +91,6 @@ pub(crate) unsafe fn fsm_reuse_log(
         pg::sift_crt_pg_record_reuse(a_p0, (&raw const rec).cast_mut().cast(), wa_u0, err)
     }
 }
-
 pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut ra_p1 = core::ptr::null_mut();
@@ -149,7 +128,6 @@ pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut c_void, err: *mut SiftErrBuf) -> 
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let fc = a_p0;
@@ -173,7 +151,6 @@ pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut c_void, err: *mut SiftErrBuf
         ));
         let pairs_oid = if ga_u1 != 0 { 0u32 } else { ga_ret as u32 };
         let mut ma_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_must_exist(
             u64::from(pairs_oid),
             &mut ma_ret,
@@ -215,7 +192,6 @@ pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut c_void, err: *mut SiftErrBuf
             out: ptr::null_mut(),
         };
         let prev = crate::crt::small::sift_rs_r3_follow_set_refreshing(true);
-
         let st = pg::sift_crt_pg_owner_sql(
             (&raw const q).cast_mut().cast(),
             u64::from(verified_oid),
@@ -225,7 +201,6 @@ pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut c_void, err: *mut SiftErrBuf
         st
     }
 }
-
 pub(crate) unsafe fn mc_submit(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -235,8 +210,6 @@ pub(crate) unsafe fn mc_submit(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        // `a.p = [arena, queue, adapter, req]`, `a_u0 = used`.
-        // Calls `sift_comb_submit` directly in Rust (`shm_host.rs`)!
         let ops = crate::shm::combiner::CCombOps {
             same_group: mc_same_group,
             apply: mc_apply_batch,
@@ -255,7 +228,6 @@ pub(crate) unsafe fn mc_submit(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn part_stripes(out: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         partition_memory(
@@ -269,7 +241,6 @@ pub(crate) unsafe fn part_stripes(out: &mut u64, err: *mut SiftErrBuf) -> SiftSt
         )
     }
 }
-
 pub(crate) unsafe fn part_appends(out: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         partition_memory(
@@ -283,7 +254,6 @@ pub(crate) unsafe fn part_appends(out: &mut u64, err: *mut SiftErrBuf) -> SiftSt
         )
     }
 }
-
 pub(crate) unsafe fn part_lock_acq(
     a_p0: *mut c_void,
     a_u0: u64,
@@ -296,13 +266,10 @@ pub(crate) unsafe fn part_lock_acq(
     unsafe {
         let kind = a_i0;
         let mode = a_i1;
-
         a_i1 = kind;
-
         pg::sift_crt_pg_lock_partition(a_p0, a_u0, a_u1, a_i1, mode, out_ret, err)
     }
 }
-
 pub(crate) unsafe fn check_put_prob(
     a_p0: *mut c_void,
     a_p1: *mut sift_abi::PgErrorData,
@@ -338,7 +305,6 @@ pub(crate) unsafe fn check_put_prob(
         st
     }
 }
-
 pub(crate) unsafe fn check_dispatch_rel(
     a_p0: *mut c_void,
     a_u0: u64,
@@ -365,7 +331,6 @@ pub(crate) unsafe fn check_dispatch_rel(
         }
     }
 }
-
 pub(crate) unsafe fn check_one_exec(
     a_p0: *mut c_void,
     a_u0: u64,
@@ -413,7 +378,6 @@ pub(crate) unsafe fn check_one_exec(
         st
     }
 }
-
 unsafe fn partition_memory(
     cache: &'static std::thread::LocalKey<Cell<*mut c_void>>,
     name: *const c_char,

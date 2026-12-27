@@ -1,14 +1,20 @@
-//! Pure-Rust preagg index spec builder replacing non-PG-AST logic previously
-//! in `src/host_pg/f2_preagg_pg_spec.c`.
-
+use super::super::range_finish_api::sift_preagg_spec_mark_inputs;
+use super::super::spec::{
+    sift_rs_preagg_build_grouping_set_cubes, sift_rs_preagg_per_fact_rollups,
+};
+use super::abi::{CColDef, CColSchema, CDerivedBase, CListLookupSource, CPreaggIndexSpec};
+use crate::f2::consts::{SIFT_PSTREAM_ADDITIVE, SIFT_PSTREAM_EXTREMA, SIFT_PSTREAM_MERGE_ONLY};
+use crate::f2::preagg::common::{
+    SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_MAX_DIMS,
+    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES, SPM_COUNT,
+    SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN,
+};
 use crate::f2::preagg::part::preagg_inputs_att_bloom as sift_preagg_inputs_att_bloom;
 use crate::f2::preagg::path::sift_preagg_dimension_kind;
+use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::externs::bms_del_member;
-
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_JSONB, SIFT_COLT_NUMERIC,
     SIFT_COLT_TEXT,
@@ -18,22 +24,8 @@ use sift_abi::format::{
     SIFT_PCUBE_PER_FACT, SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG,
 };
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
-
-use crate::shared::SiftPreaggCubeDesc;
-
-use super::super::range_finish_api::sift_preagg_spec_mark_inputs;
-use super::super::spec::{
-    sift_rs_preagg_build_grouping_set_cubes, sift_rs_preagg_per_fact_rollups,
-};
-use super::abi::{CColDef, CColSchema, CDerivedBase, CListLookupSource, CPreaggIndexSpec};
-
-use crate::f2::consts::{SIFT_PSTREAM_ADDITIVE, SIFT_PSTREAM_EXTREMA, SIFT_PSTREAM_MERGE_ONLY};
-use crate::f2::preagg::common::{
-    SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES, SPM_COUNT,
-    SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN,
-};
-
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::shared::externs::bms_del_member;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPathMeasure {
@@ -43,7 +35,6 @@ pub struct CPreaggPathMeasure {
     pub _pad: [u8; 3],
 }
 const _: () = assert!(size_of::<CPreaggPathMeasure>() == 16);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPathSpec {
@@ -63,7 +54,6 @@ pub struct CPreaggPathSpec {
 }
 const _: () = assert!(size_of::<CPreaggPathSpec>() == 88);
 const _: () = assert!(offset_of!(CPreaggPathSpec, list_lookup) == 80);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPaths {
@@ -80,18 +70,13 @@ pub struct CPreaggPaths {
 const _: () = assert!(size_of::<CPreaggPaths>() == 104);
 const _: () = assert!(offset_of!(CPreaggPaths, measure) == 72);
 const _: () = assert!(offset_of!(CPreaggPaths, bypass) == 100);
-
 use crate::f2::preagg::common::bms_add_member;
-
 #[inline]
 unsafe fn sift_f2d_col_def_is_wide(d: *const CColDef) -> bool {
-    // SAFETY: forwards to canonical `f2d_rust_hooks_c::sift_f2d_col_def_is_wide`.
     unsafe { crate::host::sift_f2d_col_def_is_wide(d.cast()) }
 }
-
 #[inline]
 fn note_dict_leaf(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) {
-    // SAFETY: PG `bms_add_member` in caller's memory context.
     unsafe {
         if kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32 {
             s.dict_leaves = bms_add_member(s.dict_leaves.cast(), leaf).cast();
@@ -101,10 +86,7 @@ fn note_dict_leaf(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) {
         }
     }
 }
-
-/// Adds a dimension to `s.plan.cube[0]` (`sift_rs_preagg_spec_add_dim`).
 pub unsafe fn sift_rs_preagg_spec_add_dim(s: *mut CPreaggIndexSpec, leaf: c_int, kind: u8) -> bool {
-    // SAFETY: `s` is valid.
     unsafe {
         let s = &mut *s;
         let c = &mut s.plan.cube[0];
@@ -124,10 +106,7 @@ pub unsafe fn sift_rs_preagg_spec_add_dim(s: *mut CPreaggIndexSpec, leaf: c_int,
         true
     }
 }
-
-/// Maps a column definition to `SiftPreaggMeasKind` (`sift_rs_preagg_spec_measure_kind`).
 pub unsafe fn sift_rs_preagg_spec_measure_kind(d: *const CColDef) -> u8 {
-    // SAFETY: `d` is valid.
     unsafe {
         let d = &*d;
         if sift_f2d_col_def_is_wide(d) || (d.flags & SIFT_COLD_LOSSY) != 0 {
@@ -147,15 +126,12 @@ pub unsafe fn sift_rs_preagg_spec_measure_kind(d: *const CColDef) -> u8 {
         }
     }
 }
-
-/// Adds a measure to `s.plan.cube[0]` (`sift_rs_preagg_spec_add_measure`).
 pub unsafe fn sift_rs_preagg_spec_add_measure(
     s: *mut CPreaggIndexSpec,
     leaf: c_int,
     kind: u8,
     extra_caps: u32,
 ) -> bool {
-    // SAFETY: `s` is valid.
     unsafe {
         let s = &mut *s;
         let c = &mut s.plan.cube[0];
@@ -184,9 +160,7 @@ pub unsafe fn sift_rs_preagg_spec_add_measure(
         true
     }
 }
-
 fn add_distinct(s: &mut CPreaggIndexSpec, schema: &CColSchema, leaf: c_int) -> bool {
-    // SAFETY: `schema.cols[leaf]` is valid.
     unsafe {
         let kind = sift_preagg_dimension_kind(schema.cols.add(leaf as usize).cast()) as u8;
         let c = &mut s.plan.cube[0];
@@ -217,9 +191,6 @@ fn add_distinct(s: &mut CPreaggIndexSpec, schema: &CColSchema, leaf: c_int) -> b
         true
     }
 }
-
-/// Adds declared measures, include columns, buckets, enum, unnest/map/list flags,
-/// lookup leaves, and per-fact rollups (`sift_rs_preagg_spec_finalize_body`).
 pub unsafe fn sift_rs_preagg_spec_finalize_body(
     s: *mut CPreaggIndexSpec,
     index: *mut sift_abi::HostRel,
@@ -233,15 +204,9 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
     elem_dims: *const c_int,
     nelem_dims: c_int,
 ) -> *const c_char {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let s = &mut *s;
-        let base = &*base;
-        let schema = &*schema;
-        let dp = &*d_paths;
-        let p = &*paths;
-
-        // 1. Declared measures
+        let (base, schema, dp, p) = (&*base, &*schema, &*d_paths, &*paths);
         for m in 0..(dp.nmeasures as usize) {
             let fn_kind = (*dp.measures.add(m)).fn_kind;
             let leaf = *p.measure.add(m);
@@ -272,8 +237,6 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 return c"Unsupported measure or too many measures.".as_ptr();
             }
         }
-
-        // 2. INCLUDE columns when `measures` option omitted
         if !has_measures_opt {
             for &leaf in sift_pg_base::guard::opt_slice(include_leaves, ninclude as usize) {
                 let kind = sift_rs_preagg_spec_measure_kind(schema.cols.add(leaf as usize));
@@ -282,8 +245,6 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 }
             }
         }
-
-        // 3. Bucketed measure
         if p.bucket >= 0 {
             let kind = sift_rs_preagg_spec_measure_kind(schema.cols.add(p.bucket as usize));
             if !sift_rs_preagg_spec_add_measure(s, p.bucket, kind, 0) {
@@ -299,15 +260,12 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             s.stream_caps.bins_flags |= SIFT_PSTREAM_ADDITIVE;
             s.stream_caps.summary_flags |= SIFT_PSTREAM_ADDITIVE;
         }
-
         s.plan.ncubes = 1;
         if p.enum_leaf >= 0 {
             s.plan.cube[0].enum_leaf = p.enum_leaf as u16;
             s.input_leaves = bms_add_member(s.input_leaves, p.enum_leaf);
             s.dict_leaves = bms_add_member(s.dict_leaves.cast(), p.enum_leaf).cast();
         }
-
-        // 4. Unnest / element / list / map flags
         s.group_leaf = p.group;
         let map_key = (*base.store).spec.map_key;
         if p.group >= 0 {
@@ -359,8 +317,6 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 }
             }
         }
-
-        // 5. List lookup leaves
         if !dp.list_lookup.is_null() {
             s.lookup = CListLookupSource {
                 index,
@@ -393,8 +349,6 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 }
             }
         }
-
-        // 6. Per-fact rollups
         let c0 = s.plan.cube[0];
         if (c0.flags & SIFT_PCUBE_PER_FACT) != 0
             && dp.per_fact
@@ -418,9 +372,6 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
         ptr::null()
     }
 }
-
-/// Completes grouping-set cube construction after PG `get_attnum` resolution
-/// (`sift_rs_preagg_spec_apply_grouping_sets`).
 pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
     s: *mut CPreaggIndexSpec,
     schema: *const CColSchema,
@@ -431,12 +382,9 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
     set_idx: *const c_int,
     nsets: c_int,
 ) -> *const c_char {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let s = &mut *s;
-        let schema = &*schema;
-        let dp = &*d_paths;
-        let p = &*paths;
+        let (schema, dp, p) = (&*schema, &*d_paths, &*paths);
         let tmpl: SiftPreaggCubeDesc = s.plan.cube[0];
         let tmpl_sketches = s.plan.sketches[0];
         let mut dist_leaves = [0u16; SIFT_PREAGG_MAX_MEAS];
@@ -488,15 +436,12 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
         ptr::null()
     }
 }
-
-/// Finishes `SiftPreaggIndexSpec` preparation (`sift_rs_preagg_spec_prepare_finish`).
 pub unsafe fn sift_rs_preagg_spec_prepare_finish(
     s: *mut CPreaggIndexSpec,
     base: *const CDerivedBase,
     granularity: c_int,
     predicate: *mut c_void,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let s = &mut *s;
         let base = &*base;

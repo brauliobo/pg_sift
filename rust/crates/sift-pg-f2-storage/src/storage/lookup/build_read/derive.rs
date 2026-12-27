@@ -1,32 +1,26 @@
-use core::ffi::{c_char, c_int};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::agg::SIFT_CELL_STR;
-use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
-use sift_f2_part::lookup::cache::GranuleRefDeduper;
-use sift_f2_part::lookup::cache::derive_granule_tags_ok;
-use sift_f2_scope_store::dims_decode::key_row_present;
-
-use crate::f2::storage::common::host_alloc_bytes;
-use crate::f2::storage::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
-use crate::guard::opt_slice;
-use crate::host::SiftColIn;
-use crate::host::SiftDictEnc;
-use crate::host::{sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_hash};
-
 use super::{
     CDerivedLookupEntry, CLookupCacheMeta, DerivedStrHdr, LookupRefs,
     MemoryContextRegisterResetCallback, PgMcxtCallback, SiftDerivedListBuild,
     refs_deduper_reset_cb, sift_derived_cache_entity, sift_derived_cache_prefetch_entities,
     sift_derived_cache_probe,
 };
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
 use crate::f2::storage::lookup::codecs::sift_lookup_elem_str;
 use crate::f2::storage::lookup::deps_writer::{
     sift_deps_writer_max_bytes, sift_deps_writer_used_bytes,
 };
 use crate::f2::storage::lookup::raw_remap::CDerivedLookupKey;
-
+use crate::guard::opt_slice;
+use crate::host::{SiftColIn, SiftDictEnc};
+use crate::host::{sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_hash};
+use core::ffi::{c_char, c_int};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::agg::SIFT_CELL_STR;
+use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
+use sift_f2_part::lookup::cache::{GranuleRefDeduper, derive_granule_tags_ok};
+use sift_f2_scope_store::dims_decode::key_row_present;
 pub(super) unsafe fn dict_intern(
     b: *mut SiftDerivedListBuild,
     i: usize,
@@ -34,7 +28,6 @@ pub(super) unsafe fn dict_intern(
     len: u32,
     code_out: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (db, sl) = (&mut *(*b).dict[i], opt_slice(p.cast::<u8>(), len as usize));
         match db.intern(sl) {
@@ -49,9 +42,7 @@ pub(super) unsafe fn dict_intern(
         }
     }
 }
-
 pub(super) unsafe fn refs_init(refs: *mut LookupRefs, cx: *mut sift_abi::HostMemCtx) {
-    // SAFETY: `refs` and `cx` are valid.
     unsafe {
         ptr::write_bytes(refs, 0, 1);
         (*refs).complete = true;
@@ -64,7 +55,6 @@ pub(super) unsafe fn refs_init(refs: *mut LookupRefs, cx: *mut sift_abi::HostMem
         MemoryContextRegisterResetCallback(cx, &raw mut (*refs).cb);
     }
 }
-
 pub(super) unsafe fn remember_ref(
     b: *mut SiftDerivedListBuild,
     g: u32,
@@ -73,7 +63,6 @@ pub(super) unsafe fn remember_ref(
     key: &CDerivedLookupKey,
     entry: *const CDerivedLookupEntry,
 ) {
-    // SAFETY: `b`, `refs`, and optional `entry` are valid.
     unsafe {
         let n_out = (*b).h.n_out;
         let o0 = if !entry.is_null() && n_out >= 1 {
@@ -151,7 +140,6 @@ pub(super) unsafe fn remember_ref(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn derive_granule(
     b: *mut SiftDerivedListBuild,
@@ -165,7 +153,6 @@ pub(super) unsafe fn derive_granule(
     dependent: &mut bool,
     refs: &mut LookupRefs,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals; runs entity prefetch and lookup probes.
     unsafe {
         let c = (*b).cache;
         let fk = cols.add(meta.fk as usize);
@@ -317,7 +304,6 @@ pub(super) unsafe fn derive_granule(
     }
     true
 }
-
 pub(super) unsafe fn derive_granule_ok(
     meta: &CLookupCacheMeta,
     cols: *const SiftColIn,
@@ -325,7 +311,6 @@ pub(super) unsafe fn derive_granule_ok(
     selected: *const bool,
 ) -> bool {
     let nr = usize::try_from(nrows).unwrap_or(0);
-    // SAFETY: `cols` holds valid entries for resolved indices; `selected` covers `nr` when non-null.
     unsafe {
         let sel = if selected.is_null() {
             None

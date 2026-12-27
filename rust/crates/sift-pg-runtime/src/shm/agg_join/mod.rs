@@ -1,23 +1,12 @@
-//! Live Rust `JoinHost` implementation and C-ABI entrypoints for `sift_col_api::agg_join`
-//! (replaces `agg_plan_join_{common,a,b,c,dim_guard,raise_order}.c`).
-
-pub use sift_pg_agg_abi::sys::shm_agg_join::PgCb;
-pub use sift_pg_agg_abi::sys::shm_agg_join::PgExtCb;
+pub use sift_pg_agg_abi::sys::shm_agg_join::{PgCb, PgExtCb};
 pub mod exports;
 pub mod ext;
 pub(crate) mod pg;
-
 use core::ffi::{c_int, c_void};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::agg_join::host::JoinHost;
 use sift_col_api::agg_join::run_entry;
 use sift_host::SiftError;
-
-/// Calls an extension callback with its slices as `(ptr, len)` pairs.
-///
-/// # Safety
-/// `cb` must be a valid `SIFT_HOST_TRY`-wrapped C callback for `ctx`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn invoke_ext(
     cb: PgExtCb,
@@ -40,15 +29,12 @@ pub unsafe fn invoke_ext(
         io_u8.as_mut_ptr(),
         out.as_mut_ptr(),
     );
-    // SAFETY: caller upholds the callback contract; every length matches its slice.
     unsafe {
         cb(
             ctx, op, a, b, c, in_u64, n_u64, in_i32, n_i32, io_u8, n_u8, out, eb,
         )
     }
 }
-
-/// Optional callback context carried across `sift_col_api::agg_join::run_entry`.
 #[derive(Copy, Clone)]
 pub(crate) enum JoinExtCtx {
     None,
@@ -64,20 +50,14 @@ pub(crate) enum JoinExtCtx {
         fn_ptr: fn(u64, u64, u64) -> Result<bool, SiftError>,
     },
 }
-
-/// Rust-native `JoinHost` backed directly by `src/host_pg/agg_plan_pg_join.c` leaves,
-/// direct `#[repr(C)]` Sift struct reads/writes, and direct Rust planner/cost calls.
 pub(crate) struct PgJoinHost {
     pub ctx: JoinExtCtx,
 }
-
 impl JoinHost for PgJoinHost {
     type Error = SiftError;
-
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
         crate::shm::agg_join::pg::handle_pg(op, a, b, c)
     }
-
     fn ext(
         &self,
         op: u32,
@@ -112,7 +92,6 @@ impl JoinHost for PgJoinHost {
         }
     }
 }
-
 pub(crate) fn run_join_ctx(
     entry: u32,
     ctx: JoinExtCtx,
@@ -122,11 +101,9 @@ pub(crate) fn run_join_ctx(
     let host = PgJoinHost { ctx };
     run_entry(&host, entry, args, out)
 }
-
 pub(crate) fn run_join(entry: u32, args: &[u64], out: &mut [u64]) -> Result<(), SiftError> {
     run_join_ctx(entry, JoinExtCtx::None, args, out)
 }
-
 pub fn call_join(entry: u32, args: &[u64]) -> Result<u64, SiftError> {
     let mut ov = [0u64; 1];
     run_join(entry, args, &mut ov)?;

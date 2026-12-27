@@ -1,23 +1,15 @@
-//! Live C-ABI cutover replacing `src/col/granule/part/write_stream.c`.
-
 pub mod finish;
 pub(crate) use self::finish::{add_nonnull_sec, part_rows_writer_finish_impl};
 pub use self::finish::{
     sift_r3_part_rows_writer_append, sift_r3_part_rows_writer_finish, sift_r3_part_rows_writer_open,
 };
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
 use crate::f2::storage::common::{
     err_from_buf, invalid_err, scope_alloc, scope_free, status_from_eb,
 };
+use crate::f2::storage::granule::part::join::inline_sec_bytes;
 use crate::f2::storage::granule::part::write::{
     granule_summarize_impl, part_add_tstride_section_impl, part_encode_schema_impl,
     rows_granule_len_impl, sift_granule_xid_bounds, sift_part_add_section,
@@ -25,13 +17,12 @@ use crate::f2::storage::granule::part::write::{
 };
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub use sift_pg_col::host::types::CPartRowsWriter;
-
-use crate::f2::storage::granule::part::join::inline_sec_bytes;
-
 fn source_granules_match(rows: &CRows, start: *const c_int, ng: c_int) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_gpw_phase_visit(1);
         if !rows.source_order {
@@ -54,52 +45,50 @@ fn source_granules_match(rows: &CRows, start: *const c_int, ng: c_int) -> bool {
         g == ng
     }
 }
-
 fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
-    if need <= w.gcap {
-        return Ok(());
-    }
-    let mut ncap = if w.gcap == 0 { 16 } else { w.gcap };
-    while ncap < need {
-        ncap *= 2;
-    }
-    let mut eb = SiftErrBuf::zeroed();
-    let reserve = |buf: &mut CPartBuf, bytes: u64, eb: &mut SiftErrBuf| -> Result<(), SiftError> {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_gpw_buf_reserve_try(buf, bytes, eb) };
-        if rc != SiftStatus::Ok {
-            Err(err_from_buf(rc, eb))
-        } else {
-            Ok(())
+    unsafe {
+        if need <= w.gcap {
+            return Ok(());
         }
-    };
-    reserve(
-        &mut w.dir_buf,
-        (ncap as u64) * core::mem::size_of::<CGranuleDesc>() as u64,
-        &mut eb,
-    )?;
-    reserve(
-        &mut w.tix_buf,
-        (ncap as u64) * core::mem::size_of::<CTidIndexEntry>() as u64,
-        &mut eb,
-    )?;
-    reserve(&mut w.tid_end_buf, (ncap as u64) * 4, &mut eb)?;
-    reserve(&mut w.tstride_off_buf, (ncap as u64 + 1) * 4, &mut eb)?;
-    if w.nc > 0 {
+        let mut ncap = if w.gcap == 0 { 16 } else { w.gcap };
+        while ncap < need {
+            ncap *= 2;
+        }
+        let mut eb = SiftErrBuf::zeroed();
+        let reserve =
+            |buf: &mut CPartBuf, bytes: u64, eb: &mut SiftErrBuf| -> Result<(), SiftError> {
+                let rc = sift_r3_gpw_buf_reserve_try(buf, bytes, eb);
+                if rc != SiftStatus::Ok {
+                    Err(err_from_buf(rc, eb))
+                } else {
+                    Ok(())
+                }
+            };
         reserve(
-            &mut w.zones_rm_buf,
-            (ncap as u64) * (w.nc as u64) * core::mem::size_of::<CZone>() as u64,
+            &mut w.dir_buf,
+            (ncap as u64) * core::mem::size_of::<CGranuleDesc>() as u64,
             &mut eb,
         )?;
-    }
-    w.dir = w.dir_buf.data.cast();
-    w.tix = w.tix_buf.data.cast();
-    w.tid_end = w.tid_end_buf.data.cast();
-    w.tstride_off = w.tstride_off_buf.data.cast();
-    w.zones_rm = w.zones_rm_buf.data.cast();
-    let add = (ncap - w.gcap) as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+        reserve(
+            &mut w.tix_buf,
+            (ncap as u64) * core::mem::size_of::<CTidIndexEntry>() as u64,
+            &mut eb,
+        )?;
+        reserve(&mut w.tid_end_buf, (ncap as u64) * 4, &mut eb)?;
+        reserve(&mut w.tstride_off_buf, (ncap as u64 + 1) * 4, &mut eb)?;
+        if w.nc > 0 {
+            reserve(
+                &mut w.zones_rm_buf,
+                (ncap as u64) * (w.nc as u64) * core::mem::size_of::<CZone>() as u64,
+                &mut eb,
+            )?;
+        }
+        w.dir = w.dir_buf.data.cast();
+        w.tix = w.tix_buf.data.cast();
+        w.tid_end = w.tid_end_buf.data.cast();
+        w.tstride_off = w.tstride_off_buf.data.cast();
+        w.zones_rm = w.zones_rm_buf.data.cast();
+        let add = (ncap - w.gcap) as usize;
         ptr::write_bytes(w.tix.add(w.gcap as usize), 0, add);
         if w.nc > 0 {
             ptr::write_bytes(
@@ -108,13 +97,11 @@ fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
                 add * (w.nc as usize),
             );
         }
+        w.gcap = ncap;
+        Ok(())
     }
-    w.gcap = ncap;
-    Ok(())
 }
-
 fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let old = sift_r3_mcxt_switch(w.cx.cast());
         let res = (|| -> Result<(), SiftError> {
@@ -137,8 +124,7 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
                 d.astext = s.astext;
             }
             w.nsort = rows.nsort;
-            let sc = rows.sort_cols;
-            let sf = rows.sort_flags;
+            let (sc, sf) = (rows.sort_cols, rows.sort_flags);
             for i in 0..w.nsort as usize {
                 w.sort_cols[i] = *sc.add(i);
                 w.sort_flags[i] = *sf.add(i);
@@ -246,7 +232,6 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
         res
     }
 }
-
 pub(crate) fn part_rows_writer_open_impl(
     rel: *mut HostRel,
     part_id: u32,
@@ -254,7 +239,6 @@ pub(crate) fn part_rows_writer_open_impl(
     level: u16,
     tier: c_int,
 ) -> Result<*mut CPartRowsWriter, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let create_ctx = |parent: *mut HostMemCtx,
@@ -292,7 +276,6 @@ pub(crate) fn part_rows_writer_open_impl(
                 return Err(e);
             }
         };
-
         (*w).rel = rel;
         (*w).part_id = part_id;
         (*w).part_gen = part_gen;
@@ -300,16 +283,13 @@ pub(crate) fn part_rows_writer_open_impl(
         (*w).tier = tier;
         (*w).cx = cx.cast();
         (*w).granule_cx = granule_cx;
-
         Ok(w)
     }
 }
-
 pub(crate) fn part_rows_writer_append_impl(
     w_ptr: *mut CPartRowsWriter,
     rows: &CRows,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let w = &mut *w_ptr;
         let n = rows.nrows;
@@ -364,7 +344,6 @@ pub(crate) fn part_rows_writer_append_impl(
                     } else {
                         from
                     };
-
                     let mut gc = sift_colin_slice(&col, slice_from);
                     col_set_promo(
                         &mut gc,
@@ -449,18 +428,15 @@ pub(crate) fn part_rows_writer_append_impl(
                     if rc != SiftStatus::Ok {
                         return Err(err_from_buf(rc, &eb));
                     }
-
                     (*w.dir.add(g as usize)).flags |=
                         SIFT_GDESC_HAS_PREAGG | if ok { 0 } else { SIFT_GDESC_PREAGG_SKIP };
                 }
-
                 crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(w.granule_cx);
                 w.granule = CPartBuf {
                     data: ptr::null_mut(),
                     len: 0,
                     cap: 0,
                 };
-
                 if !w.dl.is_null() {
                     sift_maint_stage(SIFT_PHASE_LOOKUP as u32, g as u64, w.ng as u64);
                     let rc = sift_r3_gpw_derived_add_try(

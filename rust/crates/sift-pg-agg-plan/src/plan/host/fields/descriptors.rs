@@ -1,6 +1,4 @@
-//! Extended field-descriptor IDs matching `ap_fds[]` in `host_pg/agg_plan_pg_ast.c`.
 #![allow(dead_code)]
-
 pub const FD_SORT_NULLSFIRST: u16 = 781;
 pub const FD_UNIQUE_NUMCOLS: u16 = 782;
 pub const FD_UNIQUE_UNIQCOLIDX: u16 = 783;
@@ -739,7 +737,6 @@ pub(crate) const FD_SIFTSCOPEOPS_UPPER_PATHS: u16 = 1568;
 pub(crate) const FD_SIFTSCOPEOPS_TOPK_PATHS: u16 = 1569;
 pub(crate) const FD_SIFTORDEROPS_WALK_ROWS: u16 = 1570;
 pub const FD_SETOPPATH_SUBPATH: u16 = 613;
-
 pub const SZ_AGGPLAN: u64 = 0;
 pub const SZ_SIFTREFUSALNOTE: u64 = 1;
 pub const SZ_SIFTSCOPESPECS: u64 = 2;

@@ -1,16 +1,11 @@
-//! C-ABI FFI exports for Format 1 global-order seekable/positional chunks and
-//! packed group tables (`src/col/f1/gorder/gorder.h`), replacing `src/col/f1/gorder/seek.c`.
-
 use sift_abi::varint::zigzag;
 use sift_codec::kernels::bits_of;
-
 pub const SIFT_CGORD_SEEK: u32 = 8;
 pub const SIFT_CGORD_POS: u32 = 16;
 pub use sift_pg_col::host::types::{SIFT_CGORD_SUB, SIFT_CGORD_SUBS};
 pub const SIFT_CGORD_GRP_PACKED: u32 = 1u32 << 16;
 pub const SIFT_CGORD_GRP_PACK_MIN: u32 = 1024;
 pub const SIFT_CPOINT_TID_MAXOFF: u64 = 512;
-
 /// C-ABI mirror of `SiftCGOrdDir` in `src/col/f1/gorder/gorder.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -21,7 +16,6 @@ pub struct SiftCGOrdDirC {
     pub alen: u32,
     pub pad: u32,
 }
-
 /// C-ABI mirror of `SiftCGOrdGrp` in `src/col/f1/gorder/gorder.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -32,7 +26,6 @@ pub struct SiftCGOrdGrpC {
     pub nstart: u32,
     pub ncount: u32,
 }
-
 #[inline]
 fn bits_put(buf: &mut [u8], bit: u64, v: u64, w: u32) {
     if w == 0 {
@@ -57,7 +50,6 @@ fn bits_put(buf: &mut [u8], bit: u64, v: u64, w: u32) {
     cur |= v << (bit & 7);
     buf[o..o + 8].copy_from_slice(&cur.to_le_bytes());
 }
-
 #[inline]
 fn gcd64(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
@@ -67,14 +59,11 @@ fn gcd64(mut a: u64, mut b: u64) -> u64 {
     }
     a
 }
-
 #[inline]
 fn delta_code(hi: i64, lo: i64, zz: bool, scale: u64) -> u64 {
     let d = (hi as u64).wrapping_sub(lo as u64);
     if zz { zigzag(d as i64) } else { d / scale }
 }
-
-/// Encodes the compact address codes `block << ob | offset` for a chunk.
 pub fn addr_codes_slice(av: &[i64], dv: &mut [i64]) -> u32 {
     let mut maxoff = 0u64;
     for &a in av {
@@ -87,7 +76,6 @@ pub fn addr_codes_slice(av: &[i64], dv: &mut [i64]) -> u32 {
     }
     ob
 }
-
 pub fn encode_seek_keys(out: &mut Vec<u8>, kv: &[i64]) {
     let m = kv.len();
     let nb = m.div_ceil(SIFT_CGORD_SUB);
@@ -132,7 +120,6 @@ pub fn encode_seek_keys(out: &mut Vec<u8>, kv: &[i64]) {
         }
         *kwb = (w as u8) | if zz { 0x80 } else { 0 };
     }
-
     out.push(fw as u8);
     out.push((if scale > 1 { 1 } else { 0 }) | (if fzz { 2 } else { 0 }));
     if scale > 1 {
@@ -173,7 +160,6 @@ pub fn encode_seek_keys(out: &mut Vec<u8>, kv: &[i64]) {
         out.extend_from_slice(&sbuf[..sb_bytes]);
     }
 }
-
 pub fn encode_seek_addrs(out: &mut Vec<u8>, kv: &[i64], dv: &[i64]) -> bool {
     let m = kv.len();
     let nb = m.div_ceil(SIFT_CGORD_SUB);
@@ -192,9 +178,7 @@ pub fn encode_seek_addrs(out: &mut Vec<u8>, kv: &[i64], dv: &[i64]) -> bool {
     for b in 0..nb {
         let from = b * SIFT_CGORD_SUB;
         let to = m.min(from + SIFT_CGORD_SUB);
-        let mut gw = 0u32;
-        let mut ng = 0usize;
-        let mut gaps = true;
+        let (mut gw, mut ng, mut gaps) = (0u32, 0usize, true);
         for i in (from + 1)..to {
             if kv[i] == kv[i - 1] {
                 gaps &= dv[i] > dv[i - 1];
@@ -222,8 +206,7 @@ pub fn encode_seek_addrs(out: &mut Vec<u8>, kv: &[i64], dv: &[i64]) -> bool {
     for b in 0..nb {
         let from = b * SIFT_CGORD_SUB;
         let to = m.min(from + SIFT_CGORD_SUB);
-        let gw = u32::from(meta[2 * b]);
-        let nbytes = usize::from(meta[2 * b + 1]);
+        let (gw, nbytes) = (u32::from(meta[2 * b]), usize::from(meta[2 * b + 1]));
         let mut sbuf = vec![0u8; nbytes + 8];
         let mut bit = 0u64;
         for i in from..to {
@@ -242,7 +225,6 @@ pub fn encode_seek_addrs(out: &mut Vec<u8>, kv: &[i64], dv: &[i64]) -> bool {
     }
     true
 }
-
 pub fn encode_pos_chunk_vec(out: &mut Vec<u8>, d: &mut SiftCGOrdDirC, pv: &[i64]) {
     let start = out.len();
     encode_seek_keys(out, pv);
@@ -255,7 +237,6 @@ pub fn encode_pos_chunk_vec(out: &mut Vec<u8>, d: &mut SiftCGOrdDirC, pv: &[i64]
     d.alen = 8;
     d.pad = SIFT_CGORD_POS | (1u32 << 8);
 }
-
 pub fn encode_seek_chunk_vec(
     out: &mut Vec<u8>,
     d: &mut SiftCGOrdDirC,
@@ -279,7 +260,6 @@ pub fn encode_seek_chunk_vec(
     }
     ok
 }
-
 pub fn encode_grp_pack_vec(out: &mut Vec<u8>, gs: &[SiftCGOrdGrpC], nvals: u32) -> u32 {
     let ng = gs.len() as u32;
     if ng < SIFT_CGORD_GRP_PACK_MIN {

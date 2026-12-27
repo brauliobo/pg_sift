@@ -238,7 +238,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 pg_call!(build_callback(
     in_relation: *mut sift_abi::HostRel,
     in_info: *mut c_void,

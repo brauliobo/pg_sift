@@ -1,27 +1,20 @@
-//! Atomic column-delta group folding.
-
+use crate::types::CSiftRowBuf;
 use core::ffi::c_char;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
-use std::collections::BTreeMap;
-
 use sift_abi::HostMemCtx;
-use sift_table_f2::col_delta::{ElemChildCol, ElemGroup, ElemRowWrite, LeafStorage, TypedCell};
-
-use crate::types::CSiftRowBuf;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_core::sys::root::host_alloc_in;
-
+use sift_table_f2::col_delta::{ElemChildCol, ElemGroup, ElemRowWrite, LeafStorage, TypedCell};
+use std::collections::BTreeMap;
 const C_CELL_INT: i32 = 1;
 const C_CELL_F8: i32 = 3;
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 enum CellKind {
     Int,
     F8,
     Str,
 }
-
 fn empty_leaf(kind: CellKind, len: usize) -> LeafStorage {
     match kind {
         CellKind::Int => LeafStorage::Int {
@@ -43,7 +36,6 @@ fn empty_leaf(kind: CellKind, len: usize) -> LeafStorage {
         },
     }
 }
-
 const _: () = assert!(offset_of!(CSiftRowBuf, ncols) == 0);
 const _: () = assert!(offset_of!(CSiftRowBuf, kinds) == 8);
 const _: () = assert!(offset_of!(CSiftRowBuf, n) == 16);
@@ -60,10 +52,8 @@ const _: () = assert!(offset_of!(CSiftRowBuf, estart) == 168);
 const _: () = assert!(offset_of!(CSiftRowBuf, nelem) == 176);
 const _: () = assert!(offset_of!(CSiftRowBuf, ecap) == 184);
 const _: () = assert!(offset_of!(CSiftRowBuf, cx) == 216);
-
 const _: () = assert!(size_of::<CSiftColDeltaPatch>() == 16);
 const _: () = assert!(offset_of!(CSiftColDeltaPatch, val_bits) == 8);
-
 #[inline]
 fn c_kind_to_col_kind(k: i32) -> CellKind {
     match k {
@@ -72,7 +62,6 @@ fn c_kind_to_col_kind(k: i32) -> CellKind {
         _ => CellKind::Str,
     }
 }
-
 fn decode_group_cell(buf: &[u8], pos: &mut usize, kind: CellKind) -> Option<TypedCell> {
     let cflags = *buf.get(*pos)?;
     *pos += 1;
@@ -148,17 +137,10 @@ fn decode_group_cell(buf: &[u8], pos: &mut usize, kind: CellKind) -> Option<Type
         }
     }
 }
-
 struct DecodedGroupPatch {
     non_elem: Vec<(u16, TypedCell)>,
     elem_groups: BTreeMap<usize, (u32, Vec<ElemRowWrite>)>,
 }
-
-/// Decodes a `SIFT_CDCOL_GROUP_REPLACE` payload into non-element leaf writes and
-/// per-parent-column atomic element-group writes.
-///
-/// # Safety
-/// `rb` must point to a valid `CSiftRowBuf`; `payload` is a valid byte slice.
 fn decode_group_payload(rb: &CSiftRowBuf, payload: &[u8]) -> DecodedGroupPatch {
     let mut out = DecodedGroupPatch {
         non_elem: Vec::new(),
@@ -170,7 +152,6 @@ fn decode_group_payload(rb: &CSiftRowBuf, payload: &[u8]) -> DecodedGroupPatch {
     let ncols = rb.ncols as usize;
     let nleaves = u16::from_le_bytes([payload[0], payload[1]]);
     let mut pos = 2usize;
-
     for _ in 0..nleaves {
         let Some(hdr) = payload.get(pos..pos + 8) else {
             break;
@@ -180,14 +161,12 @@ fn decode_group_payload(rb: &CSiftRowBuf, payload: &[u8]) -> DecodedGroupPatch {
         let is_elem = hdr[3] != 0;
         let count = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
         pos += 8;
-
         let leaf_valid = (leaf_idx as usize) < ncols;
         let pcol_opt = if is_elem && leaf_valid {
             elem_parent_of(rb, leaf_idx as usize)
         } else {
             None
         };
-
         if is_elem && count == 0 {
             if let Some(pcol) = pcol_opt {
                 out.elem_groups
@@ -224,73 +203,58 @@ fn decode_group_payload(rb: &CSiftRowBuf, payload: &[u8]) -> DecodedGroupPatch {
     }
     out
 }
-
-/// # Safety
-/// `rb` must be valid and `leaf_idx < rb.ncols as usize`.
 #[inline]
 fn elem_parent_of(rb: &CSiftRowBuf, leaf_idx: usize) -> Option<usize> {
-    if rb.parent.is_null() || rb.estart.is_null() {
-        return None;
-    }
-    // SAFETY: `rb.parent` has `rb.ncols` entries.
-    let pcol = unsafe { *rb.parent.add(leaf_idx) };
-    if pcol < 0 || (pcol as i32) >= rb.ncols {
-        return None;
-    }
-    let pu = pcol as usize;
-    // SAFETY: `rb.estart` has `rb.ncols` pointers.
-    if unsafe { (*rb.estart.add(pu)).is_null() } {
-        return None;
-    }
-    Some(pu)
-}
-
-/// Copies a byte slice into `cx` with a trailing NUL byte (at least 1 byte allocated).
-///
-/// # Safety
-/// `cx` must be null or a valid host `MemoryContext`.
-unsafe fn copy_bytes_in_cx(cx: *mut HostMemCtx, src: &[u8], nul_terminate: bool) -> *const c_char {
-    let alloc_len = if nul_terminate {
-        src.len() + 1
-    } else {
-        src.len().max(1)
-    };
-    // SAFETY: `host_alloc_in` wraps host allocation in `SIFT_HOST_TRY`.
-    let dst = unsafe { host_alloc_in(cx, alloc_len, 8, false) }.cast::<u8>();
-    if dst.is_null() {
-        return ptr::null();
-    }
-    unsafe { sift_pg_base::guard::write_slice(dst, src.as_ref()) };
-    if nul_terminate {
-        // SAFETY: `dst` has `src.len() + 1` bytes when `nul_terminate` is true.
-        unsafe { *dst.add(src.len()) = 0 };
-    }
-    dst.cast()
-}
-
-/// # Safety
-/// `cols` must be null or hold at least `c + 1` pointers; non-null `cols[c]` must hold `total` values.
-unsafe fn read_scalar_col<T: Copy + Default>(cols: *mut *mut T, c: usize, total: usize) -> Vec<T> {
-    if !cols.is_null() {
-        // SAFETY: caller guarantees `cols` has at least `c + 1` entries.
-        let p = unsafe { *cols.add(c) };
-        if !p.is_null() {
-            // SAFETY: non-null `p` holds `total` readable values.
-            return unsafe { slice::from_raw_parts(p, total) }.to_vec();
+    unsafe {
+        if rb.parent.is_null() || rb.estart.is_null() {
+            return None;
         }
+        let pcol = *rb.parent.add(leaf_idx);
+        if pcol < 0 || (pcol as i32) >= rb.ncols {
+            return None;
+        }
+        let pu = pcol as usize;
+        if (*rb.estart.add(pu)).is_null() {
+            return None;
+        }
+        Some(pu)
     }
-    vec![T::default(); total]
 }
-
-/// # Safety
-/// `cols` must be null or hold at least `c + 1` writable pointers; `cx` is a valid host MemoryContext.
+unsafe fn copy_bytes_in_cx(cx: *mut HostMemCtx, src: &[u8], nul_terminate: bool) -> *const c_char {
+    unsafe {
+        let alloc_len = if nul_terminate {
+            src.len() + 1
+        } else {
+            src.len().max(1)
+        };
+        let dst = host_alloc_in(cx, alloc_len, 8, false).cast::<u8>();
+        if dst.is_null() {
+            return ptr::null();
+        }
+        sift_pg_base::guard::write_slice(dst, src.as_ref());
+        if nul_terminate {
+            *dst.add(src.len()) = 0;
+        }
+        dst.cast()
+    }
+}
+unsafe fn read_scalar_col<T: Copy + Default>(cols: *mut *mut T, c: usize, total: usize) -> Vec<T> {
+    unsafe {
+        if !cols.is_null() {
+            let p = *cols.add(c);
+            if !p.is_null() {
+                return slice::from_raw_parts(p, total).to_vec();
+            }
+        }
+        vec![T::default(); total]
+    }
+}
 unsafe fn ensure_elem_buf<T>(
     cx: *mut HostMemCtx,
     slot: *mut *mut T,
     old_cap: usize,
     new_cap: usize,
 ) -> *mut T {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = *slot;
         if !old.is_null() && new_cap <= old_cap {
@@ -305,11 +269,6 @@ unsafe fn ensure_elem_buf<T>(
         dst
     }
 }
-
-/// Writes scalar slice `vals` into column `c` of `cols`, reusing the buffer when capacity suffices.
-///
-/// # Safety
-/// `cx` must be valid, `cols` null or valid for `c + 1` entries, and `new_cap >= vals.len()`.
 unsafe fn write_scalar_col<T: Copy>(
     cx: *mut HostMemCtx,
     cols: *mut *mut T,
@@ -318,7 +277,6 @@ unsafe fn write_scalar_col<T: Copy>(
     old_cap: usize,
     new_cap: usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cols.is_null() {
             return;
@@ -335,29 +293,17 @@ unsafe fn write_scalar_col<T: Copy>(
         sift_pg_base::guard::write_slice(dst, vals.as_ref());
     }
 }
-
-/// # Safety
-/// `cols` must be null or hold `leaf + 1` pointers; non-null `cols[leaf]` must hold `r + 1` elements.
 unsafe fn write_scalar_cell<T: Copy>(cols: *mut *mut T, leaf: usize, r: usize, val: T) {
-    if !cols.is_null() {
-        // SAFETY: `leaf < ncols`.
-        let p = unsafe { *cols.add(leaf) };
-        if !p.is_null() {
-            // SAFETY: `r < nrows`.
-            unsafe { *p.add(r) = val };
+    unsafe {
+        if !cols.is_null() {
+            let p = *cols.add(leaf);
+            if !p.is_null() {
+                *p.add(r) = val;
+            }
         }
     }
 }
-
-/// Safely snapshots an existing child leaf column `c` (`0..total`) from `CSiftRowBuf` into
-/// an owned, invariant-checked [`LeafStorage`]. NULL C backing arrays are safely promoted to
-/// all-NULL vectors instead of dereferenced.
-///
-/// # Safety
-/// `rb` must be valid and `c < rb.ncols as usize`; non-null per-column arrays must have at
-/// least `total` readable entries.
 fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let kind = c_kind_to_col_kind(*rb.kinds.add(c));
         if total == 0 || rb.isnull.is_null() {
@@ -368,7 +314,6 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
             return empty_leaf(kind, total);
         }
         let nulls = slice::from_raw_parts(isnull_p, total).to_vec();
-
         let tags = if !rb.tag.is_null() {
             let tp = *rb.tag.add(c);
             if !tp.is_null() {
@@ -379,7 +324,6 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
         } else {
             None
         };
-
         let xpay = if !rb.xpay.is_null() && !rb.xplen.is_null() {
             let (xp_arr, xl_arr) = (*rb.xpay.add(c), *rb.xplen.add(c));
             if !xp_arr.is_null() && !xl_arr.is_null() {
@@ -400,7 +344,6 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
         } else {
             None
         };
-
         match kind {
             CellKind::Int => {
                 let vals = read_scalar_col(rb.i, c, total);
@@ -451,13 +394,7 @@ fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStorage {
         }
     }
 }
-
-/// Ensures `rb.xpay` / `rb.xplen` top-level pointer arrays exist in `rb.cx`.
-///
-/// # Safety
-/// `rb` must be a valid writable `CSiftRowBuf`.
 fn ensure_xpay_root(rb: &mut CSiftRowBuf) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !rb.xpay.is_null() && !rb.xplen.is_null() {
             return true;
@@ -474,12 +411,6 @@ fn ensure_xpay_root(rb: &mut CSiftRowBuf) -> bool {
         true
     }
 }
-
-/// Writes an element-level byte-slice column (`rb.s`/`rb.slen` or `rb.xpay`/`rb.xplen`),
-/// reusing existing pointers for unchanged elements via `reuse_old_idx`.
-///
-/// # Safety
-/// `cx`, `ptr_col`, and `len_col` must be valid pointers for column `c`, and `old_total <= old_cap`.
 #[allow(clippy::too_many_arguments)]
 unsafe fn write_bytes_col(
     cx: *mut HostMemCtx,
@@ -492,7 +423,6 @@ unsafe fn write_bytes_col(
     vals_opt: Option<&[Option<Box<[u8]>>]>,
     reuse_old_idx: &impl Fn(usize) -> Option<usize>,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old_ptrs: Vec<*const c_char> = {
             let sp = *ptr_col;
@@ -528,11 +458,6 @@ unsafe fn write_bytes_col(
         }
     }
 }
-
-/// Materializes an updated [`LeafStorage`] back into `CSiftRowBuf` child column `c`.
-///
-/// # Safety
-/// `rb` must be a valid writable `CSiftRowBuf` and `c < rb.ncols as usize`.
 fn write_child_leaf(
     rb: &mut CSiftRowBuf,
     c: usize,
@@ -542,7 +467,6 @@ fn write_child_leaf(
     old_cnt: usize,
     new_cnt: usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let total = leaf.len();
         let old_cap = if !rb.ecap.is_null() {
@@ -555,7 +479,6 @@ fn write_child_leaf(
         } else {
             old_cap.max(8).next_power_of_two().max(total.max(1))
         };
-
         let had_isnull = !rb.isnull.is_null() && { !(*rb.isnull.add(c)).is_null() };
         if !rb.isnull.is_null() && (total > 0 || had_isnull) {
             let dst = ensure_elem_buf(rb.cx, rb.isnull.add(c), old_cap, new_cap);
@@ -574,13 +497,11 @@ fn write_child_leaf(
                 }
             }
         }
-
         let (tags_opt, xpay_opt) = match leaf {
             LeafStorage::Int { tags, xpay, .. }
             | LeafStorage::Float { tags, xpay, .. }
             | LeafStorage::Bytes { tags, xpay, .. } => (tags.as_ref(), xpay.as_ref()),
         };
-
         let had_tag = !rb.tag.is_null() && { !(*rb.tag.add(c)).is_null() };
         if !rb.tag.is_null() && (total > 0 || tags_opt.is_some() || had_tag) {
             let dst = ensure_elem_buf(rb.cx, rb.tag.add(c), old_cap, new_cap);
@@ -592,7 +513,6 @@ fn write_child_leaf(
                 }
             }
         }
-
         let reuse_old_idx = |k: usize| -> Option<usize> {
             if k < old_start {
                 Some(k)
@@ -602,7 +522,6 @@ fn write_child_leaf(
                 None
             }
         };
-
         match leaf {
             LeafStorage::Int { vals, .. } => {
                 write_scalar_col(rb.cx, rb.i, c, vals, old_cap, new_cap);
@@ -627,7 +546,6 @@ fn write_child_leaf(
                 }
             }
         }
-
         let had_xpay = !rb.xpay.is_null() && { !(*rb.xpay.add(c)).is_null() };
         if xpay_opt.is_some() || had_xpay {
             if ensure_xpay_root(rb) {
@@ -644,7 +562,6 @@ fn write_child_leaf(
                 );
             }
         }
-
         if !rb.nelem.is_null() {
             *rb.nelem.add(c) = total as u32;
         }
@@ -653,17 +570,10 @@ fn write_child_leaf(
         }
     }
 }
-
-/// Applies one non-element leaf update to row `r` of `CSiftRowBuf`.
-///
-/// # Safety
-/// `rb` must be a valid writable `CSiftRowBuf`, `leaf < rb.ncols as usize`, and `r < rb.n as usize`.
 fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell: &TypedCell) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nrows = rb.n.max(1) as usize;
         let kind = c_kind_to_col_kind(*rb.kinds.add(leaf));
-
         if !rb.tag.is_null() {
             let tp = *rb.tag.add(leaf);
             if !tp.is_null() {
@@ -698,7 +608,6 @@ fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell: &Typed
                         match cell {
                             TypedCell::Bytes { val, .. } => {
                                 let cp = copy_bytes_in_cx(rb.cx, val, true);
-
                                 *sp.add(r) = cp;
                                 *lp.add(r) = val.len() as u32;
                             }
@@ -711,7 +620,6 @@ fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell: &Typed
                 }
             }
         }
-
         if let Some(xp) = cell.xpay() {
             if ensure_xpay_root(rb) {
                 if (*rb.xpay.add(leaf)).is_null() {
@@ -727,7 +635,6 @@ fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell: &Typed
                 let (xp_col, xl_col) = (*rb.xpay.add(leaf), *rb.xplen.add(leaf));
                 if !xp_col.is_null() && !xl_col.is_null() {
                     let cp = copy_bytes_in_cx(rb.cx, xp, false);
-
                     *xp_col.add(r) = cp;
                     *xl_col.add(r) = xp.len() as u32;
                 }
@@ -741,15 +648,7 @@ fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell: &Typed
         }
     }
 }
-
-/// Applies a whole-leaf shredded group replacement column-delta patch into `rb`
-/// (`sift_col_delta_fold_apply_group`), using safe atomic `sift_table_f2::col_delta::ElemGroup`.
-///
-/// # Safety
-/// `rb` must be a valid writable `CSiftRowBuf`; `p` must be a valid readable `CSiftColDeltaPatch`
-/// whose `val_bits` points to `p.vlen` readable bytes when `p.vlen > 0`.
 pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CSiftColDeltaPatch) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if rb.is_null() || p.is_null() {
             return;
@@ -764,11 +663,8 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
         }
         let payload = slice::from_raw_parts(payload_ptr, usize::from(patch.vlen));
         let decoded = decode_group_payload(rb_ref, payload);
-        let row = usize::from(patch.row_ordinal);
-        let nrows = rb_ref.n as usize;
+        let (row, nrows) = (usize::from(patch.row_ordinal), rb_ref.n as usize);
         let ncols = rb_ref.ncols as usize;
-
-        // Apply every touched element group atomically via `sift-table-f2::col_delta::ElemGroup`.
         for (pcol, (new_cnt, writes)) in decoded.elem_groups {
             if rb_ref.estart.is_null() || rb_ref.parent.is_null() {
                 continue;
@@ -781,7 +677,6 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
             let old_total = *estart.last().unwrap_or(&0) as usize;
             let old_start = estart[row] as usize;
             let old_cnt = (estart[row + 1] - estart[row]) as usize;
-
             let mut children = Vec::new();
             for c in 0..ncols {
                 if *rb_ref.parent.add(c) == pcol as i16 {
@@ -798,10 +693,7 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
             if group.replace_row_elems(row, new_cnt, &writes).is_err() {
                 continue;
             }
-            // Materialize updated `estart`, `nelem[pcol]`, and every sibling child back into `rb`.
-
             ptr::copy_nonoverlapping(group.estart.as_ptr(), es_ptr, nrows + 1);
-
             if !rb_ref.nelem.is_null() {
                 *rb_ref.nelem.add(pcol) = group.total_elems() as u32;
             }
@@ -817,8 +709,6 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
                 );
             }
         }
-
-        // Apply any non-element leaves carried by the same group patch.
         for (leaf_idx, cell) in &decoded.non_elem {
             apply_non_elem_cell(rb_ref, usize::from(*leaf_idx), row, cell);
         }

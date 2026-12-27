@@ -1,5 +1,3 @@
-//! Format 2 root scan modules: slab_view, locate, par, and pin_win.
-
 mod loc;
 pub mod locate;
 pub mod locate_ops;

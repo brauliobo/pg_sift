@@ -1,13 +1,6 @@
-//! Remaining 46 granule/part C-caller trampolines moved out of `col_misc_gran_pg.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use crate::host::f2_part::sift_r3_cfstr_memo_strs_in;
-use crate::host::f2_part::sift_r3_dict_code;
-use crate::host::f2_part::sift_r3_part_read_tids;
-use crate::host::f2_part::sift_rs_promo_literal;
+use crate::host::f2_part::{
+    sift_r3_cfstr_memo_strs_in, sift_r3_dict_code, sift_r3_part_read_tids, sift_rs_promo_literal,
+};
 use crate::host::types::CGranuleView;
 use crate::pg_rs_call_out;
 use crate::{
@@ -53,7 +46,9 @@ use crate::{
     host::f2_part::sift_rs_granule_point_f8, host::f2_part::sift_rs_granule_point_ints,
 };
 use crate::{host::types::CGranuleDesc, host::types::CPartDesc};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_open(v: *const c_void, idx: c_int, c: *mut c_void) {
     unsafe {
@@ -62,7 +57,6 @@ pub unsafe extern "C" fn sift_chunk_open(v: *const c_void, idx: c_int, c: *mut c
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_validity_len(r: *const c_void, nr: c_int) -> u32 {
     unsafe {
@@ -71,7 +65,6 @@ pub unsafe extern "C" fn sift_chunk_validity_len(r: *const c_void, nr: c_int) ->
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_nonnull_rows(
     v: *const c_void,
@@ -85,7 +78,6 @@ pub unsafe extern "C" fn sift_granule_nonnull_rows(
         })
     }
 }
-
 pub unsafe fn sift_cc_blob_ints(
     p: *const c_char,
     av: u32,
@@ -100,7 +92,6 @@ pub unsafe fn sift_cc_blob_ints(
         })
     }
 }
-
 pub unsafe fn sift_chunk_strs_own(
     c: *const c_void,
     k0: c_int,
@@ -115,7 +106,6 @@ pub unsafe fn sift_chunk_strs_own(
         })
     }
 }
-
 pub unsafe fn sift_dict_code(d: *const c_void, s: *const c_char, l: u32) -> u32 {
     unsafe {
         gran_ret(ptr::null_mut(), 0, |go, eb| {
@@ -123,7 +113,6 @@ pub unsafe fn sift_dict_code(d: *const c_void, s: *const c_char, l: u32) -> u32 
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cfstr_memo_strs_in(
     m: *const c_void,
@@ -139,7 +128,6 @@ pub unsafe extern "C" fn sift_cfstr_memo_strs_in(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_array_layout(
     v: *const c_void,
@@ -148,7 +136,6 @@ pub unsafe extern "C" fn sift_granule_array_layout(
 ) -> bool {
     unsafe { sift_granule_array_layout_valid(v, c, o, ptr::null_mut()) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_array_layout_from_lengths(
     l: *const i64,
@@ -162,7 +149,6 @@ pub unsafe extern "C" fn sift_array_layout_from_lengths(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vec_cursor_open_key_present(
     v: *const c_void,
@@ -175,7 +161,6 @@ pub unsafe extern "C" fn sift_vec_cursor_open_key_present(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vec_cursor_key_present(
     cur: *mut c_void,
@@ -189,7 +174,6 @@ pub unsafe extern "C" fn sift_vec_cursor_key_present(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_dict_code(v: i64, d: *const c_void) -> u32 {
     unsafe {
@@ -198,7 +182,6 @@ pub unsafe extern "C" fn sift_granule_dict_code(v: i64, d: *const c_void) -> u32
         })
     }
 }
-
 pub unsafe fn sift_granule_str_codes_cap(
     v: *const crate::host::types::CGranuleView,
     c: c_int,
@@ -213,7 +196,6 @@ pub unsafe fn sift_granule_str_codes_cap(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_str_codes(
     v: *const crate::host::types::CGranuleView,
@@ -224,7 +206,6 @@ pub unsafe extern "C" fn sift_granule_str_codes(
 ) -> bool {
     unsafe { sift_granule_str_codes_cap(v, c, co, 0, nl, d) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_strs(
     v: *const crate::host::types::CGranuleView,
@@ -239,7 +220,6 @@ pub unsafe extern "C" fn sift_granule_point_strs(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_str_codes(
     v: *const crate::host::types::CGranuleView,
@@ -256,20 +236,18 @@ pub unsafe extern "C" fn sift_granule_point_str_codes(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_encode_buf(
     o: *mut c_void,
     inp: *const c_void,
 ) -> CGranuleDesc {
-    let init = unsafe { MaybeUninit::<CGranuleDesc>::zeroed().assume_init() };
     unsafe {
+        let init = MaybeUninit::<CGranuleDesc>::zeroed().assume_init();
         gran_ret(ptr::null_mut(), init, |go, eb| {
             sift_rs_granule_encode_buf(o.cast(), inp.cast(), go, eb)
         })
     }
 }
-
 pub unsafe fn sift_range_zone_build(
     o: *mut c_void,
     g: u32,
@@ -284,7 +262,6 @@ pub unsafe fn sift_range_zone_build(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_range_zone_read(
     rel: *mut sift_abi::HostRel,
@@ -297,7 +274,6 @@ pub unsafe extern "C" fn sift_range_zone_read(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_open(
     rel: *mut sift_abi::HostRel,
@@ -305,10 +281,11 @@ pub unsafe extern "C" fn sift_granule_open(
     l: u32,
     d: *const c_void,
 ) -> CGranuleView {
-    let init = unsafe { MaybeUninit::<CGranuleView>::zeroed().assume_init() };
-    unsafe { gran_result_out(rel, init, |go| sift_rs_granule_open(rec, l, d.cast(), go)) }
+    unsafe {
+        let init = MaybeUninit::<CGranuleView>::zeroed().assume_init();
+        gran_result_out(rel, init, |go| sift_rs_granule_open(rec, l, d.cast(), go))
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_open_part(
     rel: *mut sift_abi::HostRel,
@@ -317,14 +294,13 @@ pub unsafe extern "C" fn sift_granule_open_part(
     l: u32,
     d: *const c_void,
 ) -> CGranuleView {
-    let init = unsafe { MaybeUninit::<CGranuleView>::zeroed().assume_init() };
     unsafe {
+        let init = MaybeUninit::<CGranuleView>::zeroed().assume_init();
         gran_result_out(rel, init, |go| {
             sift_rs_granule_open_part(rel, p.cast(), rec, l, d.cast(), go)
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_ints(
     v: *const crate::host::types::CGranuleView,
@@ -334,7 +310,6 @@ pub unsafe extern "C" fn sift_granule_ints(
 ) {
     unsafe { gran_result(ptr::null_mut(), || sift_rs_granule_ints(v, c, o, nl)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_ints(
     v: *const crate::host::types::CGranuleView,
@@ -350,7 +325,6 @@ pub unsafe extern "C" fn sift_granule_point_ints(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_f8(
     v: *const crate::host::types::CGranuleView,
@@ -366,7 +340,6 @@ pub unsafe extern "C" fn sift_granule_point_f8(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_f8(
     v: *const crate::host::types::CGranuleView,
@@ -376,7 +349,6 @@ pub unsafe extern "C" fn sift_granule_f8(
 ) {
     unsafe { gran_result(ptr::null_mut(), || sift_rs_granule_f8(v, c, o, nl)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_strs(
     v: *const crate::host::types::CGranuleView,
@@ -389,7 +361,6 @@ pub unsafe extern "C" fn sift_granule_strs(
         })
     }
 }
-
 pub unsafe fn sift_granule_strs_range(
     v: *const c_void,
     c: c_int,
@@ -403,7 +374,6 @@ pub unsafe fn sift_granule_strs_range(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_chunk_len(
     v: *const crate::host::types::CGranuleView,
@@ -411,7 +381,6 @@ pub unsafe extern "C" fn sift_granule_chunk_len(
 ) -> c_int {
     unsafe { gran_result_out(ptr::null_mut(), 0, |go| sift_rs_granule_chunk_len(v, c, go)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_tags(
     v: *const crate::host::types::CGranuleView,
@@ -420,7 +389,6 @@ pub unsafe extern "C" fn sift_granule_tags(
 ) -> c_int {
     unsafe { gran_result_out(ptr::null_mut(), 0, |go| sift_rs_granule_tags(v, c, t, go)) }
 }
-
 pub unsafe fn sift_granule_exc_payload_in(
     v: *const crate::host::types::CGranuleView,
     c: c_int,
@@ -434,7 +402,6 @@ pub unsafe fn sift_granule_exc_payload_in(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_promo_literal(
     zf: u32,
@@ -444,7 +411,6 @@ pub unsafe extern "C" fn sift_promo_literal(
 ) -> bool {
     unsafe { sift_rs_promo_literal(zf, s, l, v) }
 }
-
 pub unsafe fn sift_part_dicts(r: *mut c_void, p: *const c_void) -> *const c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(r.cast(), ptr::null(), |o| {
@@ -452,7 +418,6 @@ pub unsafe fn sift_part_dicts(r: *mut c_void, p: *const c_void) -> *const c_void
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_dict_load(
     r: *mut c_void,
@@ -466,7 +431,6 @@ pub unsafe extern "C" fn sift_part_dict_load(
         })
     }
 }
-
 pub unsafe fn sift_part_codec_dicts(r: *mut c_void, p: *const c_void) -> *const c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(r.cast(), ptr::null(), |o| {
@@ -474,7 +438,6 @@ pub unsafe fn sift_part_codec_dicts(r: *mut c_void, p: *const c_void) -> *const 
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_granule_dir(
     r: *mut c_void,
@@ -486,7 +449,6 @@ pub unsafe extern "C" fn sift_part_granule_dir(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_granule_into(
     r: *mut c_void,
@@ -502,7 +464,6 @@ pub unsafe extern "C" fn sift_part_read_granule_into(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_granule_cols(
     r: *mut c_void,
@@ -517,7 +478,6 @@ pub unsafe extern "C" fn sift_part_read_granule_cols(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_granule(
     r: *mut c_void,
@@ -527,7 +487,6 @@ pub unsafe extern "C" fn sift_part_read_granule(
 ) -> *mut c_char {
     unsafe { sift_part_read_granule_cols(r, p, g, ptr::null(), d) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_vers(
     r: *mut c_void,
@@ -547,7 +506,6 @@ pub unsafe extern "C" fn sift_part_read_vers(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_tstride(
     r: *mut c_void,
@@ -561,7 +519,6 @@ pub unsafe extern "C" fn sift_part_read_tstride(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_tids(
     r: *mut c_void,
@@ -575,13 +532,11 @@ pub unsafe extern "C" fn sift_part_read_tids(
         })
     }
 }
-
 pub unsafe fn sift_part_dicts_verify(r: *mut c_void, p: *const crate::host::types::CSiftPart) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(r.cast(), || sift_r3_part_dicts_verify(r.cast(), p))
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_nonnull_rows(
     r: *mut c_void,
@@ -597,7 +552,6 @@ pub unsafe extern "C" fn sift_part_read_nonnull_rows(
         })
     }
 }
-
 pub unsafe fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0, |o| {
@@ -605,7 +559,6 @@ pub unsafe fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int {
         })
     }
 }
-
 pub unsafe fn sift_part_add_tstride_section(
     secs: *mut c_void,
     nsec: *mut c_int,
@@ -619,7 +572,6 @@ pub unsafe fn sift_part_add_tstride_section(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_write_rows(
     rel: *mut sift_abi::HostRel,
@@ -629,8 +581,8 @@ pub unsafe extern "C" fn sift_part_write_rows(
     tier: c_int,
     rows: *const c_void,
 ) -> CPartDesc {
-    let init = unsafe { MaybeUninit::<CPartDesc>::zeroed().assume_init() };
     unsafe {
+        let init = MaybeUninit::<CPartDesc>::zeroed().assume_init();
         sift_pg_base::pg::frame::pg_result_out(rel, init, |o| {
             sift_r3_part_write_rows(
                 rel,

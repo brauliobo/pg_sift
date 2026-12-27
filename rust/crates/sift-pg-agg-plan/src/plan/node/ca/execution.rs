@@ -1,5 +1,4 @@
 use super::*;
-
 request!(
     State {
         outside_probe: bool,

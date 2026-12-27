@@ -1,11 +1,4 @@
-//! Pure-Rust bitmask helpers for Format 1 LATERAL unnest (`f1_pg_eng_unnest_a.c`).
-
 use core::ffi::c_int;
-
-/// Pure-Rust test-need mask combinator for `store_ops_unnest_test.c`.
-///
-/// # Safety
-/// `held`, `yes`, `known`, `mask` must be valid per the C-ABI contract.
 pub(crate) unsafe fn sift_rs_eng_unnest_apply_need(
     need: c_int,
     nullable: bool,
@@ -16,7 +9,6 @@ pub(crate) unsafe fn sift_rs_eng_unnest_apply_need(
     mask: *mut u64,
 ) {
     let w = words as usize;
-    // SAFETY: all bitmap pointers have at least `w` u64 words.
     let (h, y, k, m) = unsafe {
         (
             core::slice::from_raw_parts(held, w),
@@ -40,7 +32,6 @@ pub(crate) unsafe fn sift_rs_eng_unnest_apply_need(
         m[i] &= !h[i] | pass;
     }
 }
-
 pub(crate) fn sift_rs_eng_unnest_need_met(
     need: c_int,
     nullable: bool,

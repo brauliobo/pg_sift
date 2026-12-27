@@ -1,55 +1,29 @@
-//! Rust implementation of `rewrite` (`rw_ext_cb`, `sift_agg_collapse_offset_sums`,
-//! `sift_agg_count_counts_rows`, `sift_agg_distinct_key_of_row`,
-//! `sift_agg_count_present_vars`, `sift_agg_affine_*`, `sift_agg_date_trunc_bin`,
-//! `sift_agg_derive_*`), replacing `src/host_pg/agg_plan_pl_rewrite.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::{c_int, c_void};
-
-use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
-use sift_host::SiftError;
-use sift_planner::plan_rewrites::dispatch_entry;
-
-use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_derive_rs};
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
-
 use crate::plan::abi::rewrite::{
     F_SUM_INT2, REWRITE_TAG_AGGREF as TAG_AGGREF, TAG_OPER_EXPR, zero_col,
 };
-use crate::plan::bridge::pg::bms_equal;
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::bms_is_member;
-use crate::plan::bridge::pg::bms_membership;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::lappend_int;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make1_oid;
-use crate::plan::bridge::pg::list_member_int;
-use crate::plan::bridge::pg::list_member_oid;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_nth_int;
-use crate::plan::bridge::pg::make_arg_list;
-use crate::plan::bridge::pg::make_int8_const;
-use crate::plan::bridge::pg::make_null_const;
-use crate::plan::bridge::pg::make_opclause;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::{
+    bms_equal, bms_is_empty, bms_is_member, bms_membership, copy_object, expr_kids,
+    expr_replace_kids, lappend_int, list_len, list_make1, list_make1_oid, list_member_int,
+    list_member_oid, list_nth, list_nth_int, make_arg_list, make_int8_const, make_null_const,
+    make_opclause, run_pg, tag_of,
+};
 use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::{F_COUNT_ANY, SVD_NUM_EXPR};
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::ir::extract_grain::{sift_agg_date_trunc_source, sift_agg_date_trunc_unit};
+use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_derive_rs};
 use crate::plan::s1::exports::{sift_agg_strip_zero_interval, sift_vn_derive_of};
-
+use core::ffi::{c_int, c_void};
+use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
+use sift_planner::plan_rewrites::dispatch_entry;
 fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
     let op = pg_try(
         73,
@@ -65,12 +39,10 @@ fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
     node_set(22, e, 6, pg_try(70, &[u64::from(op)])?[0], 0);
     Ok(e)
 }
-
 struct RwState {
     src_out: *mut CSiftAggCol,
     d_out: *mut CSiftAggDerive,
 }
-
 #[allow(clippy::too_many_arguments)]
 fn rw_ext_dispatch(
     rc: Option<&mut RwState>,
@@ -203,7 +175,6 @@ fn rw_ext_dispatch(
                 out = [u64::from(ok), nk, nnd, 0];
             } else {
                 let i1 = node_get(50, a, 1);
-                // SAFETY: `b < nkeycolumns`.
                 unsafe {
                     out[0] = *u2p::<c_int>(i1[0]).add(b as usize) as u32 as u64;
                     out[1] = u64::from(*u2p::<u32>(i1[1]).add(b as usize));
@@ -263,7 +234,6 @@ fn rw_ext_dispatch(
                 if let Some(rc) = rc
                     && !rc.src_out.is_null()
                 {
-                    // SAFETY: writable `src_out`.
                     unsafe { (*rc.src_out).typid = a as u32 };
                 }
             } else {
@@ -278,7 +248,6 @@ fn rw_ext_dispatch(
                         && let Some(rc) = rc
                         && !rc.src_out.is_null()
                     {
-                        // SAFETY: writable `src_out`.
                         unsafe { *rc.src_out = col };
                     }
                     out = [
@@ -322,7 +291,6 @@ fn rw_ext_dispatch(
             if let Some(rc) = rc
                 && !rc.d_out.is_null()
             {
-                // SAFETY: `d_out` is valid writable `CSiftAggDerive`.
                 unsafe { write_derive_rs(rc.d_out, in_u64, io_u8, c) };
             }
         }
@@ -331,7 +299,6 @@ fn rw_ext_dispatch(
                 && !rc.d_out.is_null()
                 && invoke::call!(sift_vn_derive_of, bool_ptr_ptr_ptr, a, b, p2u(rc.d_out))? != 0
             {
-                // SAFETY: `d_out` is valid writable.
                 unsafe { (*rc.d_out).kind = SVD_NUM_EXPR };
                 out[0] = 1;
             }
@@ -340,7 +307,6 @@ fn rw_ext_dispatch(
     }
     Ok(out)
 }
-
 fn run_rw(
     entry: u32,
     rc: Option<&mut RwState>,
@@ -356,7 +322,6 @@ fn run_rw(
     dispatch_entry(entry, &host, args, out)?;
     Ok(out.first().copied().unwrap_or(0))
 }
-
 fn has_offset_sum_cand(n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -378,7 +343,6 @@ fn has_offset_sum_cand(n: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 pub fn collapse_offset_sums_impl(expr: u64) -> Result<u64, SiftError> {
     if expr == 0 || !has_offset_sum_cand(expr)? {
         return Ok(expr);
@@ -386,22 +350,18 @@ pub fn collapse_offset_sums_impl(expr: u64) -> Result<u64, SiftError> {
     let mut out = [0u64; 1];
     run_rw(7, None, &[expr], &mut out)
 }
-
 pub fn count_counts_rows_impl(root: u64, a: u64) -> Result<bool, SiftError> {
     let mut out = [0u64; 1];
     Ok(run_rw(8, None, &[root, a], &mut out)? != 0)
 }
-
 pub fn distinct_key_of_row_impl(a: u64, rel: u64) -> Result<bool, SiftError> {
     let mut out = [0u64; 1];
     Ok(run_rw(9, None, &[a, rel], &mut out)? != 0)
 }
-
 pub fn count_present_vars_impl(root: u64, a: u64) -> Result<u64, SiftError> {
     let mut out = [0u64; 1];
     run_rw(10, None, &[root, a], &mut out)
 }
-
 pub fn affine_of_impl(e: u64) -> Result<(u64, i64, u32), SiftError> {
     let mut out = [0u64; 3];
     if run_rw(11, None, &[e], &mut out)? == 0 {
@@ -409,7 +369,6 @@ pub fn affine_of_impl(e: u64) -> Result<(u64, i64, u32), SiftError> {
     }
     Ok((out[0], out[1] as i64, out[2] as u32))
 }
-
 pub fn date_trunc_bin_impl(
     rs: u64,
     e: u64,
@@ -425,44 +384,32 @@ pub fn date_trunc_bin_impl(
     }
     Ok((true, out[1] as i64, out[2] != 0))
 }
-
-// ---- Exported C-ABI entrypoints ----
-
 pub unsafe extern "C" fn sift_agg_collapse_offset_sums(expr: *mut c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(p2u(expr), || collapse_offset_sums_impl(p2u(expr))) })
 }
-
 pub unsafe fn sift_agg_count_counts_rows(
     root: *mut sift_abi::HostPlannerInfo,
     a: *const c_void,
 ) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || count_counts_rows_impl(p2u(root), p2u(a))) }
 }
-
 pub unsafe extern "C" fn sift_agg_distinct_key_of_row(
     a: *const c_void,
     rel: *const c_void,
 ) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || distinct_key_of_row_impl(p2u(a), p2u(rel))) }
 }
-
 pub unsafe fn sift_agg_count_present_vars(
     root: *mut sift_abi::HostPlannerInfo,
     a: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || count_present_vars_impl(p2u(root), p2u(a))) })
 }
-
 pub unsafe fn sift_agg_affine_of(
     e: *const c_void,
     delta: *mut i64,
     typid: *mut u32,
 ) -> *const c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(0u64, || {
             let (v, d, t) = affine_of_impl(p2u(e))?;
@@ -474,7 +421,6 @@ pub unsafe fn sift_agg_affine_of(
         })
     })
 }
-
 pub unsafe fn sift_agg_date_trunc_bin(
     rs: *const c_void,
     e: *const c_void,
@@ -482,7 +428,6 @@ pub unsafe fn sift_agg_date_trunc_bin(
     stride_us: *mut i64,
     date_source: *mut bool,
 ) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let (ok, us, ds) = date_trunc_bin_impl(p2u(rs), p2u(e), src)?;
@@ -494,7 +439,6 @@ pub unsafe fn sift_agg_date_trunc_bin(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_derive_of(
     rs: *const c_void,
     e: *const c_void,
@@ -502,7 +446,6 @@ pub unsafe extern "C" fn sift_agg_derive_of(
     d: *mut CSiftAggDerive,
     restype: *mut u32,
 ) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             if !d.is_null() {
@@ -529,13 +472,11 @@ pub unsafe extern "C" fn sift_agg_derive_of(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derive_pack(
     ints: *mut c_void,
     s: *const CSiftAggSpec,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(p2u(ints), || {
             let encoded = derive_pack_rs(s)?;
@@ -547,14 +488,12 @@ pub unsafe extern "C" fn sift_agg_derive_pack(
         })
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derive_unpack(
     s: *mut CSiftAggSpec,
     ints: *const c_void,
     at: c_int,
 ) {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
             let n = (list_len(p2u(ints)) - at).max(0);

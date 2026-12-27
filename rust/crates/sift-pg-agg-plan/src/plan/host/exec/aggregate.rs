@@ -1,26 +1,19 @@
-//! Rust handlers for slimmed `agg_plan_pg_executor.c` op `407` (`ap_e_s1_gen`).
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{p2u, u2p};
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, struct_size,
 };
 use crate::plan::host::fields::*;
-
+use crate::plan::host::invoke;
+use crate::plan::host::{operations, pg};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 #[repr(C)]
 struct NullableDatum {
     value: u64,
     isnull: bool,
 }
-
 #[repr(C)]
 struct ApHugeBytes {
     cx: *mut c_void,
@@ -28,7 +21,6 @@ struct ApHugeBytes {
     len: usize,
     cap: usize,
 }
-
 #[repr(C)]
 struct AggGenCol {
     att: c_int,
@@ -36,20 +28,17 @@ struct AggGenCol {
     typid: u32,
     scale: c_int,
 }
-
 #[repr(C)]
 struct ApI128 {
     lo: u64,
     hi: i64,
 }
-
 #[repr(C, align(16))]
 struct ApStrView {
     len: u32,
     prefix: [u8; 4],
     u: u64,
 }
-
 #[inline]
 fn strview_bytes(sv: &ApStrView) -> *const c_void {
     if sv.len <= 12 {
@@ -58,25 +47,17 @@ fn strview_bytes(sv: &ApStrView) -> *const c_void {
         sv.u as usize as *const c_void
     }
 }
-
-use crate::hooks::sift_col_nan_numeric;
-use crate::plan::node::datum::sift_agg_dict_text;
-
-use crate::hooks::group_int_datum;
-use crate::hooks::sift_agg_scaled_numeric_export as sift_agg_scaled_numeric;
-use crate::plan::host::externs::CreateStandaloneExprContext;
-use crate::plan::host::externs::getTypeInputInfo;
-use sift_pg_agg_abi::externs::MemoryContextAllocExtended;
-use sift_pg_agg_abi::externs::cstring_to_text_with_len;
-use sift_pg_agg_abi::externs::datumEstimateSpace;
-use sift_pg_agg_abi::externs::datumRestore;
-use sift_pg_agg_abi::externs::datumSerialize;
-use sift_pg_agg_abi::externs::get_func_name;
-
+use crate::hooks::{
+    group_int_datum, sift_agg_scaled_numeric_export as sift_agg_scaled_numeric,
+    sift_col_nan_numeric,
+};
 use crate::pg::externs::GetUserId;
-use sift_pg_agg_abi::externs::aclcheck_error;
-use sift_pg_agg_abi::externs::pg_detoast_datum_packed;
-
+use crate::plan::host::externs::{CreateStandaloneExprContext, getTypeInputInfo};
+use crate::plan::node::datum::sift_agg_dict_text;
+use sift_pg_agg_abi::externs::{
+    MemoryContextAllocExtended, aclcheck_error, cstring_to_text_with_len, datumEstimateSpace,
+    datumRestore, datumSerialize, get_func_name, pg_detoast_datum_packed,
+};
 unsafe extern "C" {
     fn object_aclcheck(classid: u32, objid: u32, roleid: u32, mode: u32) -> c_int;
     fn get_aggregate_argtypes(aggref: *mut c_void, input_types: *mut u32) -> c_int;
@@ -114,7 +95,6 @@ unsafe extern "C" {
     fn DeleteExpandedObject(d: u64);
     fn repalloc_extended(p: *mut c_void, sz: usize, flags: c_int) -> *mut c_void;
 }
-
 fn hbytes_room(b: *mut ApHugeBytes, more: usize) -> Result<*mut u8, SiftError> {
     let hb = unsafe { &mut *b };
     let need = hb.len + more;
@@ -154,7 +134,6 @@ fn hbytes_room(b: *mut ApHugeBytes, more: usize) -> Result<*mut u8, SiftError> {
         unsafe { hb.buf.add(hb.len) }
     })
 }
-
 fn hbytes_put(b: *mut ApHugeBytes, src: *const u8, n: usize) -> Result<(), SiftError> {
     if n > 0 {
         let dst = hbytes_room(b, n)?;
@@ -163,7 +142,6 @@ fn hbytes_put(b: *mut ApHugeBytes, src: *const u8, n: usize) -> Result<(), SiftE
     unsafe { (*b).len += n };
     Ok(())
 }
-
 #[inline]
 fn fc_set_arg(fc: *mut c_void, idx: usize, val: u64, isnull: bool) {
     let base = fd_addr(fc, FD_FUNCTIONCALLINFOBASEDATA_ARGS).cast::<NullableDatum>();
@@ -172,7 +150,6 @@ fn fc_set_arg(fc: *mut c_void, idx: usize, val: u64, isnull: bool) {
         (*base.add(idx)).isnull = isnull;
     }
 }
-
 fn gen_init_fn(
     fnid: u64,
     expr: *mut c_void,
@@ -192,7 +169,6 @@ fn gen_init_fn(
     operations::pg_star_build(&mut ra)?;
     Ok(p2u(ra.p[0]))
 }
-
 fn gen_invoke(
     gn: *mut c_void,
     ga: *mut c_void,
@@ -210,7 +186,6 @@ fn gen_invoke(
     operations::pg_star_build(&mut ra)?;
     Ok((ra.u[0], ra.u[1] != 0))
 }
-
 #[inline]
 fn varsize_any(p: *const u8) -> usize {
     unsafe {
@@ -222,7 +197,6 @@ fn varsize_any(p: *const u8) -> usize {
         }
     }
 }
-
 pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     let (gn, ga) = (a.p[0], a.p[1]);
@@ -269,7 +243,6 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     fd_get(ref_p, FD_AGGREF_INPUTCOLLID),
                 ]
             };
-            // Fetch catalog info via tiny C sub 0
             let mut cat = SiftApArgs::default();
             cat.u[0] = 0;
             cat.u[1] = fnoid;
@@ -307,7 +280,6 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let spec_j =
                 fd_get(u2p(gspec), FD_SIFTAGGSPEC_AGG) + (j as u64) * struct_size(SZ_SIFTAGGCALL);
             let arg_arr = pg::alloc_zero((nargs.max(1) as u64) * struct_size(SZ_AGGGENARG))?;
-            // AGGKIND_NORMAL == b'n', AGGKIND_HYPOTHETICAL == b'h'
             let ordered = (akind as u8) != b'n';
             let hyp = (akind as u8) == b'h';
             let distinct = adist != 0;

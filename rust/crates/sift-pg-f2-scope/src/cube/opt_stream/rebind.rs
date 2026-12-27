@@ -1,10 +1,6 @@
 use super::frames::read_sub_lens;
 use super::*;
-
-/// # Safety
-/// `c`, `mn`, and `mx` must be valid.
 pub unsafe fn sift_opt_get_extrema(c: *mut WireCurC, mn: &mut i64, mx: &mut i64, float_bits: bool) {
-    // SAFETY: `c` is valid.
     let cr = unsafe { &mut *c };
     if float_bits {
         let mut b1 = [0u8; 8];
@@ -20,15 +16,11 @@ pub unsafe fn sift_opt_get_extrema(c: *mut WireCurC, mn: &mut i64, mx: &mut i64,
         *mx = v2;
     }
 }
-
-/// # Safety
-/// `c` and `a` must be valid.
 pub unsafe fn sift_opt_get_dim_head(
     c: *mut WireCurC,
     a: *mut SiftScopeCubeAccC,
     i: u32,
 ) -> *mut SiftScopeDimC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cr, ar) = (&mut *c, &mut *a);
         let ndims = u32::from(ar.shape.ndims);
@@ -95,9 +87,6 @@ pub unsafe fn sift_opt_get_dim_head(
         d_ptr
     }
 }
-
-/// # Safety
-/// `c`, `a`, and `d` must be valid.
 pub unsafe fn sift_opt_get_dim_meas_tail(
     c: *mut WireCurC,
     a: *mut SiftScopeCubeAccC,
@@ -107,11 +96,9 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
     float_bits: bool,
     ext_mode: u8,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cr, ar, dr) = (&mut *c, &*a, &*d);
-        let nk = u32::from(dr.nk);
-        let mi = m as usize;
+        let (nk, mi) = (u32::from(dr.nk), m as usize);
         let is_flt = mm_test(ar.shape.float_meas, m);
         for g in 0..dr.ngroups {
             if cr.bad {
@@ -175,9 +162,6 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
         }
     }
 }
-
-/// # Safety
-/// `c` and `a` must be valid.
 pub unsafe fn sift_opt_get_dim_sparse(
     c: *mut WireCurC,
     a: *mut SiftScopeCubeAccC,
@@ -186,7 +170,6 @@ pub unsafe fn sift_opt_get_dim_sparse(
     float_bits: bool,
     ext_mode: u8,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = sift_opt_get_dim_head(c, a, i);
         if d.is_null() {
@@ -231,7 +214,6 @@ pub unsafe fn sift_opt_get_dim_sparse(
         }
     }
 }
-
 pub(crate) fn put_group_frame_vec(
     out: &mut Vec<u8>,
     a: &SiftScopeCubeAccC,
@@ -246,9 +228,6 @@ pub(crate) fn put_group_frame_vec(
         put_dim_sparse_vec(sub, a, i as u32, wire_bin_meas, true, ext_mode)
     });
 }
-
-/// # Safety
-/// `p` (for `len` bytes) and `a` must be valid.
 pub unsafe fn sift_opt_get_group_frame(
     p: *const c_char,
     len: u32,
@@ -258,33 +237,32 @@ pub unsafe fn sift_opt_get_group_frame(
     want_dim_bins: bool,
     ext_mode: u8,
 ) -> bool {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
-    let n = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
-    let mut c = WireCurC::from_raw(p, len as usize);
-    let mut mb = [0u8; 2];
-    c.get_bytes(&mut mb);
-    let mask = u16::from_ne_bytes(mb);
-    let wire_bin_meas = c.get_mm(u32::from(ar.shape.nmeas));
-    if c.bad || mask != expect_mask || (n < 16 && (mask >> n) != 0) {
-        return false;
+    unsafe {
+        let ar = &mut *a;
+        let n = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
+        let mut c = WireCurC::from_raw(p, len as usize);
+        let mut mb = [0u8; 2];
+        c.get_bytes(&mut mb);
+        let mask = u16::from_ne_bytes(mb);
+        let wire_bin_meas = c.get_mm(u32::from(ar.shape.nmeas));
+        if c.bad || mask != expect_mask || (n < 16 && (mask >> n) != 0) {
+            return false;
+        }
+        if mm_any(mm_andnot(wire_bin_meas, ar.shape.bin_meas)) {
+            return false;
+        }
+        ar.shape.dim_bins = mm_any(wire_bin_meas) && want_dim_bins && mm_any(ar.shape.bin_meas);
+        let mut sub_len = [0u64; SIFT_SCOPE_DIMS_CAP + SIFT_SCOPE_ROLLUPS_CAP];
+        if !read_sub_lens(&mut c, mask, n, &mut sub_len) {
+            return false;
+        }
+        let has_wbm = mm_any(wire_bin_meas);
+        frames::for_each_masked_subframe(&mut c, mask, want_mask, n, &sub_len, |i, sub| {
+            sift_opt_get_dim_sparse(sub, a, i, has_wbm, true, ext_mode);
+            true
+        })
     }
-    if mm_any(mm_andnot(wire_bin_meas, ar.shape.bin_meas)) {
-        return false;
-    }
-    ar.shape.dim_bins = mm_any(wire_bin_meas) && want_dim_bins && mm_any(ar.shape.bin_meas);
-    let mut sub_len = [0u64; SIFT_SCOPE_DIMS_CAP + SIFT_SCOPE_ROLLUPS_CAP];
-    if !read_sub_lens(&mut c, mask, n, &mut sub_len) {
-        return false;
-    }
-    let has_wbm = mm_any(wire_bin_meas);
-    frames::for_each_masked_subframe(&mut c, mask, want_mask, n, &sub_len, |i, sub| {
-        // SAFETY: decodes sparse dim/rollup `i`.
-        unsafe { sift_opt_get_dim_sparse(sub, a, i, has_wbm, true, ext_mode) };
-        true
-    })
 }
-
 pub(crate) unsafe fn opt_rebind_cube_vec(
     out: &mut Vec<u8>,
     src: *const crate::cube::abi::SiftScopeMetaC,
@@ -294,10 +272,8 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
     dst_opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut h = SiftScopeCubeHeaderC::default();
-        let mut hlen = 0u32;
+        let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
         let hdr_ok = match scube_read_header_inner(sec, off, len, &mut h, &mut hlen, err) {
             Ok(v) => v,
             Err(st) => return st,
@@ -357,12 +333,8 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
         } else {
             let mut src_ext = false;
             if !src.is_null() {
-                let mut ds = ptr::null();
-                let mut gs = ptr::null();
-                let mut od = ptr::null();
-                let mut c0 = ptr::null_mut();
-                let mut c1 = ptr::null_mut();
-
+                let (mut ds, mut gs, mut od) = (ptr::null(), ptr::null(), ptr::null());
+                let (mut c0, mut c1) = (ptr::null_mut(), ptr::null_mut());
                 sift_f2a_meta_opt_info(src, &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
                 src_ext = (*ds).len > 0 || (*gs).len > 0;
             }
@@ -425,7 +397,6 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
         status
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn rebind_one_opt_frame(
     src: *const crate::cube::abi::SiftScopeMetaC,
@@ -437,10 +408,8 @@ unsafe fn rebind_one_opt_frame(
     missing_msg: &str,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut fbuf = ptr::null_mut();
-        let mut flen = 0u32;
+        let (mut fbuf, mut flen) = (ptr::null_mut(), 0u32);
         match opt_stream_read_frame_inner(
             src, magic, ord, is_dset, false, &mut fbuf, &mut flen, err,
         ) {
@@ -465,11 +434,6 @@ unsafe fn rebind_one_opt_frame(
         }
     }
 }
-
-/// FFI entrypoint for `sift_opt_rebind_cube`.
-///
-/// # Safety
-/// `out` and `sec` must be valid; `src` and `dst_opt` may be null.
 pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     out: *mut c_void,
     src: *const crate::cube::abi::SiftScopeMetaC,
@@ -479,17 +443,14 @@ pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     dst_opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut buf = Vec::new();
-    // SAFETY: rebinds cube bytes into `buf`.
-    crate::try_status!(unsafe { opt_rebind_cube_vec(&mut buf, src, sec, off, len, dst_opt, err) });
-    // SAFETY: appends to `StringInfo`.
-    unsafe { si_append(out, &buf, err) }
+    unsafe {
+        let mut buf = Vec::new();
+        crate::try_status!(opt_rebind_cube_vec(
+            &mut buf, src, sec, off, len, dst_opt, err
+        ));
+        si_append(out, &buf, err)
+    }
 }
-
-/// FFI entrypoint for `sift_opt_rebind_months`.
-///
-/// # Safety
-/// `sec`, `blk`, and `mdir_rel_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_opt_rebind_months(
     src: *const crate::cube::abi::SiftScopeMetaC,
@@ -506,7 +467,6 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
     mdir_rel_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cells = vec![SiftScopeMonthCellC::default(); nmonths as usize];
         if nmonths > 0 {

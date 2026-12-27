@@ -1,21 +1,11 @@
-//! Canonical direct PostgreSQL and C host leaf `extern "C"` declarations.
-//!
-//! Single source of truth for PostgreSQL server symbols and shared C host leaves
-//! imported by `host-pg` modules of the `sift-pg-*` crates.
-
-use core::ffi::{c_char, c_int, c_long, c_void};
-
-use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
-
+pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
 use crate::abi::pg_types::{
     CBufferUsageHead, CMallinfo2, CRelFileLocator, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb,
     PgSyscacheCb, PgXactCb,
 };
-
-pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
-
+use core::ffi::{c_char, c_int, c_long, c_void};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
-    // ---- Direct PG-exported functions ----
     pub fn MemoryContextReset(cx: *mut HostMemCtx);
     pub fn MemoryContextSetParent(cx: *mut HostMemCtx, new_parent: *mut HostMemCtx);
     pub fn MemoryContextRegisterResetCallback(cx: *mut HostMemCtx, cb: *mut c_void);
@@ -29,7 +19,6 @@ unsafe extern "C" {
     pub fn pfree(ptr: *mut c_void);
     pub fn FreeErrorData(edata: *mut sift_abi::PgErrorData);
     pub fn FreeExecutorState(estate: *mut sift_abi::PgExecutorState);
-
     pub fn hash_destroy(hashp: *mut c_void);
     pub fn bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool;
     pub fn bms_next_member(a: *const PgBitmapset, prevbit: c_int) -> c_int;
@@ -38,7 +27,6 @@ unsafe extern "C" {
     pub fn GetCurrentTransactionId() -> u32;
     pub fn GetTopTransactionIdIfAny() -> u32;
     pub fn heap_free_minimal_tuple(mtup: *mut c_void);
-
     pub fn ResourceOwnerRelease(
         owner: *mut c_void,
         phase: c_int,
@@ -58,7 +46,6 @@ unsafe extern "C" {
     pub fn table_close(rel: *mut HostRel, lockmode: c_int);
     pub fn index_close(rel: *mut HostRel, lockmode: c_int);
     pub fn RelationClose(rel: *mut HostRel);
-
     pub fn LWLockInitialize(lock: *mut c_void, tranche_id: c_int);
     pub fn sift_pg_tranche_new(name: *const c_char) -> c_int;
     pub fn sift_pg_tranche_register(tranche: c_int, name: *const c_char);
@@ -68,7 +55,6 @@ unsafe extern "C" {
     pub fn UnlockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int);
     pub fn ConditionalLockPage(rel: *mut HostRel, blkno: u32, lockmode: c_int) -> bool;
     pub fn UnlockRelationForExtension(rel: *mut HostRel, lockmode: c_int);
-
     pub fn BarrierInit(barrier: *mut c_void, num_workers: c_int);
     pub fn BarrierAttach(barrier: *mut c_void) -> c_int;
     pub fn BarrierDetach(barrier: *mut c_void) -> bool;
@@ -76,7 +62,6 @@ unsafe extern "C" {
     pub fn ConditionVariableBroadcast(cv: *mut c_void);
     pub fn ConditionVariablePrepareToSleep(cv: *mut c_void);
     pub fn ConditionVariableCancelSleep() -> bool;
-
     pub fn TerminateBackgroundWorker(handle: *mut c_void);
     pub fn WaitForBackgroundWorkerShutdown(handle: *mut c_void) -> c_int;
     pub fn WaitEventExtensionNew(name: *const c_char) -> u32;
@@ -97,7 +82,6 @@ unsafe extern "C" {
         size: usize,
         compar: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
     );
-
     pub fn get_opclass_family(opclass: u32) -> u32;
     pub fn get_am_name(amoid: u32) -> *mut c_char;
     pub fn get_rel_relkind(relid: u32) -> c_char;
@@ -109,7 +93,6 @@ unsafe extern "C" {
     pub fn get_element_type(typid: u32) -> u32;
     pub fn get_op_opfamily_strategy(opno: u32, opfamily: u32) -> c_int;
     pub fn IndexGetRelation(index_id: u32, missing_ok: bool) -> u32;
-
     pub fn GetUserId() -> u32;
     pub fn GetSessionUserId() -> u32;
     pub fn GetOuterUserId() -> u32;
@@ -136,7 +119,6 @@ unsafe extern "C" {
     pub fn dsa_get_total_size(area: *mut PgDsaArea) -> usize;
     pub fn initStringInfo(str: *mut c_void);
     pub fn appendBinaryStringInfo(str: *mut c_void, data: *const c_char, datalen: c_int);
-
     pub fn DefineCustomIntVariable(
         name: *const c_char,
         short_desc: *const c_char,
@@ -181,14 +163,12 @@ unsafe extern "C" {
         context: c_int,
         source: c_int,
     );
-
     pub fn RegisterXactCallback(callback: PgXactCb, arg: *mut c_void);
     pub fn RegisterSubXactCallback(callback: PgSubXactCb, arg: *mut c_void);
     pub fn on_proc_exit(function: PgExitCb, arg: usize);
     pub fn before_shmem_exit(function: PgExitCb, arg: usize);
     pub fn standard_ExecutorStart(qd: *mut c_void, eflags: c_int);
     pub fn standard_ExecutorFinish(qd: *mut c_void);
-
     pub fn XidInMVCCSnapshot(xid: u32, snapshot: *mut HostSnap) -> bool;
     pub fn TransactionIdDidCommit(xid: u32) -> bool;
     pub fn TransactionIdDidAbort(xid: u32) -> bool;
@@ -198,8 +178,6 @@ unsafe extern "C" {
     pub fn CommandCounterIncrement();
     pub fn LogAccessExclusiveLock(db_oid: u32, rel_oid: u32);
     pub fn pg_mbstrlen_with_len(mbstr: *const c_char, limit: c_int) -> c_int;
-
-    // ---- POSIX / glibc helpers ----
     pub fn getrusage(who: c_int, usage: *mut CRusage) -> c_int;
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     pub fn malloc_trim(pad: usize) -> c_int;
@@ -214,8 +192,6 @@ unsafe extern "C" {
         child: Option<unsafe extern "C" fn()>,
     ) -> c_int;
     pub fn kill(pid: c_int, sig: c_int) -> c_int;
-
-    // ---- Shared Sift PG/SHM C leaf functions ----
     pub fn sift_host_pg_mcxt_create_small(
         parent: *mut HostMemCtx,
         name: *const c_char,
@@ -224,7 +200,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-
     pub fn sift_r3_host_rel_name(rel: *mut HostRel) -> *const c_char;
     pub fn sift_r3_host_rel_oid(rel: *mut HostRel) -> u32;
     pub fn sift_r3_host_now_us() -> i64;
@@ -245,7 +220,6 @@ unsafe extern "C" {
     pub fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut HostMemCtx;
     pub fn sift_r3_host_read_next_fxid() -> u64;
     pub fn sift_r3_host_recovery_in_progress() -> bool;
-
     pub fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool);
     pub fn sift_shm_host_lwlock_rel(lock: *mut c_void);
     pub fn sift_shm_host_spin_lock(lock: *mut c_void);
@@ -259,7 +233,6 @@ unsafe extern "C" {
     pub fn sift_pg_tbl_rel_name(rel: *mut HostRel) -> *const c_char;
     pub fn sift_rs_owned_drop(slot: *mut c_void);
     pub fn sift_library_build() -> *const c_char;
-
     pub fn sift_cf2_rt_spin_init(lock: *mut c_void);
     pub fn sift_cf2_rt_spin_acquire(lock: *mut c_void);
     pub fn sift_cf2_rt_spin_release(lock: *mut c_void);
@@ -313,8 +286,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub fn sift_test_phase_wait(phase: c_int);
     pub fn sift_xid_unassignable() -> bool;
-
-    // ---- Direct PG-exported globals ----
     pub static mut work_mem: c_int;
     pub static mut maintenance_work_mem: c_int;
     pub static mut autovacuum_work_mem: c_int;
@@ -352,12 +323,10 @@ unsafe extern "C" {
     pub static mut pgWalUsage: CWalUsageHead;
     pub static mut MyBgworkerEntry: *mut c_void;
 }
-
 #[cfg(feature = "testing")]
 std::thread_local! {
     pub static SLEEP_COUNT: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
 }
-
 pub unsafe fn pg_usleep(microsec: c_long) {
     #[cfg(feature = "testing")]
     SLEEP_COUNT.set(SLEEP_COUNT.get() + 1);

@@ -1,19 +1,3 @@
-//! Direct C-ABI entrypoints for BM25 bitmap ISA dispatch and cursor APIs
-//! (replaces `src/bm25/bridge/bitmap.c`).
-
-use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use sift_pg_base::cpu::{sift_cpu, sift_cpu_register, sift_simd_level_name};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::host::{pg_raise_err, sift_codec_corrupt};
-use sift_pg_base::abi::engine::CSiftCpu;
-use sift_pg_core::bm25::simd::SiftGrp;
-use sift_pg_core::bm25::simd::SiftKernels;
-use sift_pg_core::bm25::simd::sift_kern_scalar;
-
 use super::blob::sift_rs_blob_n;
 use super::chunk::{sift_rs_chunk_grp, sift_rs_keylist_decode};
 use super::cursor_list::{
@@ -27,20 +11,22 @@ use super::cursor_ops::{
     sift_rs_cur_seek_eq, sift_rs_cur_tids,
 };
 use super::{SiftCur, sift_k};
-
+use crate::host::{pg_raise_err, sift_codec_corrupt};
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::engine::CSiftCpu;
+use sift_pg_base::cpu::{sift_cpu, sift_cpu_register, sift_simd_level_name};
+use sift_pg_core::bm25::simd::{SiftGrp, SiftKernels, sift_kern_scalar};
 const SIFT_NISA: c_int = 3;
 const SIFT_ISA_SCALAR: c_int = 0;
-
 use sift_pg_core::sys::runtime::cpu_api::SIFT_SIMD_MAX_C;
-
 static CUR_ISA: AtomicI32 = AtomicI32::new(SIFT_ISA_SCALAR);
 static REGISTERED: AtomicBool = AtomicBool::new(false);
-
-use crate::dispatch::io::cur_group_peek_try;
-use crate::dispatch::io::cur_group_read_try;
-use crate::dispatch::io::cur_locate_try;
-use crate::dispatch::io::cur_seek_ext_try;
-
+use crate::dispatch::io::{
+    cur_group_peek_try, cur_group_read_try, cur_locate_try, cur_seek_ext_try,
+};
 #[inline]
 fn kern_for_isa(isa: c_int) -> *const SiftKernels {
     #[cfg(target_arch = "aarch64")]
@@ -59,9 +45,7 @@ fn kern_for_isa(isa: c_int) -> *const SiftKernels {
         }
     }
 }
-
 unsafe extern "C" fn bitmap_rebind(cpu: *const CSiftCpu) {
-    // SAFETY: `cpu` is a valid `SiftCpu` pointer passed by `sift_cpu_register`.
     let c = unsafe { *cpu };
     let mut isa = c.active.min(c.detected);
     if !(0..SIFT_NISA).contains(&isa) {
@@ -70,8 +54,6 @@ unsafe extern "C" fn bitmap_rebind(cpu: *const CSiftCpu) {
     sift_k.store(kern_for_isa(isa).cast_mut(), Ordering::Relaxed);
     CUR_ISA.store(isa, Ordering::Relaxed);
 }
-
-/// Overrides the active BM25 bitmap SIMD dispatch level (`sift_set_isa`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_set_isa(isa: c_int) -> c_int {
     let detected = sift_cpu.detected.load(Ordering::Relaxed);
@@ -82,27 +64,21 @@ pub extern "C" fn sift_set_isa(isa: c_int) -> c_int {
     CUR_ISA.store(isa, Ordering::Relaxed);
     1
 }
-
-/// Initializes BM25 bitmap ISA dispatch and registers CPU rebind callback (`sift_init`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_init() -> c_int {
-    if !REGISTERED.swap(true, Ordering::AcqRel) {
-        // SAFETY: registers static `bitmap_rebind` callback.
-        unsafe { sift_cpu_register(bitmap_rebind) };
-    } else {
-        // SAFETY: `sift_cpu` is static and has matching `CSiftCpu` layout.
-        unsafe { bitmap_rebind((&raw const sift_cpu).cast::<CSiftCpu>()) };
+    unsafe {
+        if !REGISTERED.swap(true, Ordering::AcqRel) {
+            sift_cpu_register(bitmap_rebind);
+        } else {
+            bitmap_rebind((&raw const sift_cpu).cast::<CSiftCpu>());
+        }
+        CUR_ISA.load(Ordering::Relaxed)
     }
-    CUR_ISA.load(Ordering::Relaxed)
 }
-
-/// Returns the active BM25 bitmap ISA level (`sift_isa`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_isa() -> c_int {
     CUR_ISA.load(Ordering::Relaxed)
 }
-
-/// Returns the human-readable name of `isa` (`sift_isa_name`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_isa_name(isa: c_int) -> *const c_char {
     if (0..=SIFT_SIMD_MAX_C).contains(&isa) {
@@ -111,32 +87,27 @@ pub extern "C" fn sift_isa_name(isa: c_int) -> *const c_char {
         c"?".as_ptr()
     }
 }
-
 #[inline]
 fn cur_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
-    if st == SiftStatus::ErrCorruptData {
-        // SAFETY: `eb.msg` is NUL-terminated; zero live `Drop` locals.
-        unsafe { sift_codec_corrupt(eb.msg.as_ptr().cast::<c_char>()) };
+    unsafe {
+        if st == SiftStatus::ErrCorruptData {
+            sift_codec_corrupt(eb.msg.as_ptr().cast::<c_char>());
+        }
+        pg_raise_err(st, eb);
     }
-    // SAFETY: zero live `Drop` locals; `pg_raise_err` diverges.
-    unsafe { pg_raise_err(st, eb) };
 }
-
 #[inline]
 fn cur_check(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
         cur_raise(st, eb);
     }
 }
-
 #[inline]
 unsafe fn corrupt_if_err(err: *const c_char) {
     if !err.is_null() {
-        // SAFETY: `err` is a static NUL-terminated string; zero live `Drop` locals.
         unsafe { sift_codec_corrupt(err) };
     }
 }
-
 static CUR_HOST_OPS: SiftCurHostOps = SiftCurHostOps {
     gr_seek_fn: Some(gr_seek),
     ls_seek_fn: Some(ls_seek),
@@ -148,134 +119,87 @@ static CUR_HOST_OPS: SiftCurHostOps = SiftCurHostOps {
     group_read_try: Some(cur_group_read_try),
     group_peek_try: Some(cur_group_peek_try),
 };
-
 unsafe extern "C" fn gr_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `c` is a valid GROUPED `SiftCur`.
     let st = unsafe { sift_rs_cur_gr_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
     cur_check(st, &eb);
     g
 }
-
 unsafe extern "C" fn ls_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
-    let mut err = ptr::null();
-    // SAFETY: `c` is a valid LIST `SiftCur`.
-    let g = unsafe { sift_rs_ls_seek(c, target, &mut err) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { corrupt_if_err(err) };
-    g
+    unsafe {
+        let mut err = ptr::null();
+        let g = sift_rs_ls_seek(c, target, &mut err);
+        corrupt_if_err(err);
+        g
+    }
 }
-
 unsafe extern "C" fn and_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `c` is a valid AND `SiftCur`.
     let st = unsafe { sift_rs_cur_and_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
     cur_check(st, &eb);
     g
 }
-
 unsafe extern "C" fn or_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `c` is a valid OR `SiftCur`.
     let st = unsafe { sift_rs_cur_or_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
     cur_check(st, &eb);
     g
 }
-
 unsafe extern "C" fn andnot_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `c` is a valid ANDNOT `SiftCur`.
     let st = unsafe { sift_rs_cur_andnot_seek(&CUR_HOST_OPS, c, target, &mut g, &mut eb) };
     cur_check(st, &eb);
     g
 }
-
-/// Returns posting count of an encoded bitmap blob (`sift_blob_n`).
-///
-/// # Safety
-/// `blob` must point to a valid posting blob header.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blob_n(blob: *const u8) -> u32 {
-    let mut err = ptr::null();
-    // SAFETY: `blob` is readable per caller contract.
-    let n = unsafe { sift_rs_blob_n(blob, &mut err) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { corrupt_if_err(err) };
-    n
+    unsafe {
+        let mut err = ptr::null();
+        let n = sift_rs_blob_n(blob, &mut err);
+        corrupt_if_err(err);
+        n
+    }
 }
-
-/// Decodes a standalone chunk into `g` (`sift_chunk_grp`).
-///
-/// # Safety
-/// `chunk`, `g`, and `buf` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_grp(chunk: *const u8, gid: u32, g: *mut SiftGrp, buf: *mut u8) {
     let mut err = ptr::null();
-    // SAFETY: caller provides valid buffers.
     unsafe {
         sift_rs_chunk_grp(chunk, gid, g, buf, &mut err);
         corrupt_if_err(err);
     }
 }
-
-/// Decodes a LIST blob into `out` (`sift_keylist_decode`).
-///
-/// # Safety
-/// `blob[..len]` and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keylist_decode(blob: *const u8, len: usize, out: *mut u64) -> u32 {
-    let mut err = ptr::null();
-    // SAFETY: caller provides valid buffers.
-    let n = unsafe { sift_rs_keylist_decode(blob, len, out, &mut err) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { corrupt_if_err(err) };
-    n
+    unsafe {
+        let mut err = ptr::null();
+        let n = sift_rs_keylist_decode(blob, len, out, &mut err);
+        corrupt_if_err(err);
+        n
+    }
 }
-
-/// Collects ascending distinct gids from a LIST cursor (`sift_cur_gids`).
-///
-/// # Safety
-/// `c` and `out` must be valid.
 pub(crate) unsafe extern "C" fn sift_cur_gids(c: *mut SiftCur, out: *mut u32) -> u32 {
-    let mut err = ptr::null();
-    // SAFETY: caller provides valid pointers.
-    let ng = unsafe { sift_rs_cur_gids(c, out, &mut err) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { corrupt_if_err(err) };
-    ng
+    unsafe {
+        let mut err = ptr::null();
+        let ng = sift_rs_cur_gids(c, out, &mut err);
+        corrupt_if_err(err);
+        ng
+    }
 }
-
-/// Computes first and last gid of a cursor (`sift_cur_gid_span`).
-///
-/// # Safety
-/// `c`, `lo`, and `hi` must be valid.
 pub(crate) unsafe extern "C" fn sift_cur_gid_span(c: *const SiftCur, lo: *mut u32, hi: *mut u32) {
     let mut err = ptr::null();
-    // SAFETY: caller provides valid pointers.
     unsafe {
         sift_rs_cur_gid_span(c, lo, hi, &mut err);
         corrupt_if_err(err);
     }
 }
-
-/// Initializes a cursor over sorted raw TIDs (`sift_cur_tids`).
-///
-/// # Safety
-/// `c`, `t[..n]`, and `buf` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_tids(c: *mut SiftCur, t: *const u64, n: u32, buf: *mut u8) {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_cur_tids_init(c, t, n, buf, Some(ls_seek)) };
 }
-
-/// Initializes a windowed GROUPED cursor (`sift_cur_window`).
-///
-/// # Safety
-/// `c` and `buf` must be valid.
 pub(crate) unsafe extern "C" fn sift_cur_window(
     c: *mut SiftCur,
     ng: u32,
@@ -285,30 +209,17 @@ pub(crate) unsafe extern "C" fn sift_cur_window(
     locate: Option<unsafe extern "C" fn(*mut SiftCur, u32, u32) -> u32>,
     read: Option<unsafe extern "C" fn(*mut SiftCur, u64, u32) -> *const u8>,
 ) {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_cur_init_window(c, ng, total, plen, buf, locate, read, Some(gr_seek)) };
 }
-
-/// Initializes a cursor over an encoded blob (`sift_cur_blob`).
-///
-/// # Safety
-/// `c`, `blob[..len]`, and `buf` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_blob(c: *mut SiftCur, blob: *const u8, len: usize, buf: *mut u8) {
     let mut err = ptr::null();
-    // SAFETY: caller provides valid pointers.
     unsafe {
         sift_rs_cur_blob_init(c, blob, len, buf, Some(ls_seek), Some(gr_seek), &mut err);
         corrupt_if_err(err);
     }
 }
-
-/// Peeks the next gid >= `target` (`sift_cur_peek_gid`).
-///
-/// # Safety
-/// `c` must be valid.
 pub unsafe fn sift_cur_peek_gid(c: *mut SiftCur, target: u32) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut gid = u32::MAX;
         let mut eb = SiftErrBuf::zeroed();
@@ -319,13 +230,7 @@ pub unsafe fn sift_cur_peek_gid(c: *mut SiftCur, target: u32) -> u32 {
         gid
     }
 }
-
-/// Peeks the 256-bit page mask of the current peeked GROUPED group (`sift_cur_peek_pages`).
-///
-/// # Safety
-/// `c` and `pages_out[..4]` must be valid.
 pub(crate) unsafe fn sift_cur_peek_pages(c: *const SiftCur, pages_out: *mut u64) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ok = 0;
         let mut eb = SiftErrBuf::zeroed();
@@ -336,13 +241,7 @@ pub(crate) unsafe fn sift_cur_peek_pages(c: *const SiftCur, pages_out: *mut u64)
         ok
     }
 }
-
-/// Returns the child cursors of an OR cursor, or NULL otherwise (`sift_cur_or_kids`).
-///
-/// # Safety
-/// `c` and `k` must be valid.
 pub(crate) unsafe fn sift_cur_or_kids(c: *const SiftCur, k: *mut c_int) -> *mut *mut SiftCur {
-    // SAFETY: `c` is a valid `SiftCur`.
     unsafe {
         let is_or = (*c)
             .seek
@@ -354,11 +253,8 @@ pub(crate) unsafe fn sift_cur_or_kids(c: *const SiftCur, k: *mut c_int) -> *mut 
         (*c).u.op.kid
     }
 }
-
-/// Inline helper matching `sift_next` in `src/bm25/query/query.h`.
 #[inline]
 pub(crate) unsafe fn cur_next(c: *mut SiftCur) -> *const SiftGrp {
-    // SAFETY: `c` is valid and `c->seek` is initialized.
     unsafe {
         let target = if (*c).state != 0 {
             (*c).g.gid.wrapping_add(1)
@@ -371,11 +267,8 @@ pub(crate) unsafe fn cur_next(c: *mut SiftCur) -> *const SiftGrp {
         }
     }
 }
-
-/// Inline helper matching `sift_seek` in `src/bm25/query/query.h`.
 #[inline]
 pub(crate) unsafe fn cur_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
-    // SAFETY: `c` is valid and `c->seek` is initialized.
     unsafe {
         match (*c).seek {
             Some(f) => f(c, target),
@@ -383,25 +276,14 @@ pub(crate) unsafe fn cur_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
         }
     }
 }
-
-/// Seeks `c` to exact group `gid` or returns NULL (`sift_seek_eq`).
-///
-/// # Safety
-/// `c` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seek_eq(c: *mut SiftCur, gid: u32) -> *const SiftGrp {
     let mut g = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `c` is valid.
     let st = unsafe { sift_rs_cur_seek_eq(&CUR_HOST_OPS, c, gid, &mut g, &mut eb) };
     cur_check(st, &eb);
     g
 }
-
-/// Initializes an AND combinator cursor (`sift_cur_and`).
-///
-/// # Safety
-/// `c`, `kid[..k]`, and `buf` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_and(
     c: *mut SiftCur,
@@ -409,14 +291,8 @@ pub unsafe extern "C" fn sift_cur_and(
     k: c_int,
     buf: *mut u8,
 ) {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_cur_init_and(&CUR_HOST_OPS, c, kid, k, buf) };
 }
-
-/// Initializes an OR combinator cursor (`sift_cur_or`).
-///
-/// # Safety
-/// `c`, `kid[..k]`, and `buf` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_or(
     c: *mut SiftCur,
@@ -424,37 +300,18 @@ pub unsafe extern "C" fn sift_cur_or(
     k: c_int,
     buf: *mut u8,
 ) {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_cur_init_or(&CUR_HOST_OPS, c, kid, k, buf) };
 }
-
-/// Attaches a min-heap backing array to an OR cursor (`sift_cur_or_heap`).
-///
-/// # Safety
-/// `c` and `hp` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_or_heap(c: *mut SiftCur, hp: *mut *mut SiftCur) {
-    // SAFETY: `c` is an OR cursor.
     unsafe { (*c).u.op.hp = hp };
 }
-
-/// Initializes an ANDNOT combinator cursor (`sift_cur_andnot`).
-///
-/// # Safety
-/// `c`, `kid[..2]`, and `buf` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_andnot(c: *mut SiftCur, kid: *mut *mut SiftCur, buf: *mut u8) {
-    // SAFETY: caller provides valid pointers.
     unsafe { sift_rs_cur_init_andnot(&CUR_HOST_OPS, c, kid, buf) };
 }
-
-/// Counts total postings yielded by `c` (`sift_cur_count`).
-///
-/// # Safety
-/// `c` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_count(c: *mut SiftCur) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut total = 0u64;
         let mut eb = SiftErrBuf::zeroed();
@@ -463,14 +320,8 @@ pub unsafe extern "C" fn sift_cur_count(c: *mut SiftCur) -> u64 {
         total
     }
 }
-
-/// Materializes all TIDs from `c` into `out` (`sift_tids`).
-///
-/// # Safety
-/// `c` and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tids(c: *mut SiftCur, out: *mut u64) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n = 0usize;
         let mut eb = SiftErrBuf::zeroed();

@@ -1,22 +1,13 @@
-//! Canonical Format 1 constants shared across `f1/*`.
-//!
-//! Re-exports canonical PostgreSQL and Sift constants from `crate::abi::consts`
-//! and `sift_abi` so zero constants are redeclared inside `f1/`.
-
 #![allow(unused_imports)]
-
-use core::ffi::{c_char, c_int, c_uint};
-
 pub use crate::abi::consts::{
     MAX_BLOCK_NUMBER, SIFT_COL_MAX_COLS, SIFT_LANES, SIFT_PAGE_DATA_OFFSET, SIFT_PAGEMASK_WORDS,
     SIFT_SB_PAGES, SIFT_SEG_SCOPE,
 };
+use core::ffi::{c_char, c_int, c_uint};
 pub use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
 pub use sift_abi::pg::{BLCKSZ, BLCKSZ as SIFT_BLCKSZ};
-
 pub use sift_f1_store::wire::SIFT_MAX_EXTENTS;
 pub const SIFT_PAGE_SPECIAL_SIZE: usize = 16;
-
 pub const MAX_HEAP_TUPLES_PER_PAGE: u32 = 291;
 pub const SIFT_COL_UNIT_MAX_ROWS: u32 = (SIFT_SB_PAGES as u32) * MAX_HEAP_TUPLES_PER_PAGE;
 pub use crate::abi::consts_shared::SIFT_VEC_PAD as SIFT_COL_PAD;
@@ -26,33 +17,26 @@ pub use sift_pg_col::host::types::{
     SIFT_PAGG_MAX_ROLLUPS,
 };
 pub const SIFT_SCAN_INLINE: i32 = 0;
-
 pub const COLU_MAGIC: u32 = 0x554C_4F43;
 pub const COLK_MAGIC: u32 = 0x4B4C_4F43;
 pub const COLK_TABFIRST: u32 = 1u32 << 24;
-
 pub const SIFT_COLENC_CONST: u8 = 0;
 pub const SIFT_COLENC_FOR: u8 = 1;
 pub const SIFT_COLENC_PACK: u8 = 2;
 pub const SIFT_COLENC_CC: u8 = 4;
 pub const SIFT_COLENC_STRS: u8 = 5;
 pub const SIFT_COLENC_ISTR: u8 = 6;
-
 pub const SIFT_COLC_NULLS: u8 = 0x01;
 pub const SIFT_COLC_OVF: u8 = 0x02;
 pub const SIFT_COLC_TAGS: u8 = 0x04;
 pub const SIFT_COLC_KINDS: u8 = 0x08;
-
 pub const SIFT_COLZ_NOSUM: u32 = 0x01;
 pub const SIFT_COLZ_NAN: u32 = 0x02;
 pub const SIFT_COLZ_CONST: u32 = 0x04;
 pub const SIFT_COLZ_OVERFLOW: u32 = 0x08;
 pub const SIFT_COLZ_INLINE: u32 = 0x10;
 pub const SIFT_COLZ_JNULL: u32 = 0x20;
-/// Size in bytes of C `SiftAggVexpr` (`src/agg/vexpr.h`).
 pub const SIFT_AGG_VEXPR_BYTES: usize = 41_616;
-
-// ---- Deduplicated Format 1 constants ----
 pub const BT_EQUAL: c_int = 3;
 pub const BT_GREATER: c_int = 5;
 pub const BT_LESS: c_int = 1;
@@ -149,6 +133,5 @@ pub const XST_OPEN: u8 = 2;
 pub const LOAD_SBS: i32 = 8;
 pub const SIFT_CAL_DAY: i32 = 1;
 pub const SIFT_CAL_MONTH: i32 = 2;
-
 pub const BT_LESS_EQUAL: c_int = 2;
 pub const BT_GREATER_EQUAL: c_int = 4;

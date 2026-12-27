@@ -1,12 +1,8 @@
-//! Split implementation submodule for `star_run`.
-
 use super::*;
 use crate::plan::dim::keyed_open::keyed_next;
 use crate::plan::host::client::slot_has_row;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch;
-
 pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> {
-    // SAFETY: `r_u64` and `r.x` are valid.
     let r = unsafe { &mut *(r_u64 as usize as *mut CSiftAggStarRun) };
     let x = unsafe { &*r.x };
     let old = s1_exec_q(1, r.cx as usize as u64, 0, 0, 0, 7)?[0];
@@ -208,7 +204,6 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
         13,
         d as i64,
     )?;
-    // SAFETY: `StarRead` starts with `CSiftStarShape`.
     let rd_shape = unsafe { &*(rd_buf.as_ptr().cast::<CSiftStarShape>()) };
     let dim_cx = if keep {
         s1_exec_6(23, [r.dc[d] as usize as u64, 0, 0, 0, 0, 0], 5, 10)?[0]
@@ -225,7 +220,6 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
         && rd_shape.npay == 0;
     let mut spilled = false;
     loop {
-        // SAFETY: the query context and open dimension live throughout this scan.
         let old_cx = unsafe { sift_cpg_mcxt_switch(r.qcx.cast()) };
         let next = if !r.keyed_read.is_null() {
             unsafe { keyed_next(r.keyed_read.cast()) }.map(|slot| slot as usize as u64)
@@ -396,33 +390,46 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
     let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
     Ok(())
 }
-
 pub fn star_record_and_pair(r_u64: u64) -> Result<(), SiftError> {
-    // SAFETY: `r_u64` and `r.x` are valid.
-    let r = unsafe { &mut *(r_u64 as usize as *mut CSiftAggStarRun) };
-    let ndims = unsafe { (*r.x).ndims } as usize;
-    let (mut live, mut peak) = (0u64, 0u64);
-    for d in 0..ndims {
-        if r.have[d] {
-            live += r.dim[d].bytes;
-            peak = peak.max(
-                s1_exec_6(
-                    23,
-                    [(&raw const r.dim[d]) as usize as u64, 0, 0, 0, 0, 0],
-                    3,
-                    5,
-                )?[0],
-            );
+    unsafe {
+        let r = &mut *(r_u64 as usize as *mut CSiftAggStarRun);
+        let ndims = ((*r.x).ndims) as usize;
+        let (mut live, mut peak) = (0u64, 0u64);
+        for d in 0..ndims {
+            if r.have[d] {
+                live += r.dim[d].bytes;
+                peak = peak.max(
+                    s1_exec_6(
+                        23,
+                        [(&raw const r.dim[d]) as usize as u64, 0, 0, 0, 0, 0],
+                        3,
+                        5,
+                    )?[0],
+                );
+            }
         }
-    }
-    r.bytes = r.bytes.max(live + peak);
-    if peak > 0 {
+        r.bytes = r.bytes.max(live + peak);
+        if peak > 0 {
+            let _ = s1_exec_6(
+                23,
+                [
+                    r.exec_budget as usize as u64,
+                    (&raw mut r.tracked_dim) as usize as u64,
+                    live + peak,
+                    0,
+                    0,
+                    0,
+                ],
+                6,
+                7,
+            )?;
+        }
         let _ = s1_exec_6(
             23,
             [
                 r.exec_budget as usize as u64,
                 (&raw mut r.tracked_dim) as usize as u64,
-                live + peak,
+                live,
                 0,
                 0,
                 0,
@@ -430,164 +437,150 @@ pub fn star_record_and_pair(r_u64: u64) -> Result<(), SiftError> {
             6,
             7,
         )?;
+        let mut pushes = [false; SIFT_STAR_MAX_DIMS];
+        for (d, slot) in pushes.iter_mut().take(ndims).enumerate() {
+            *slot = star_filters_fact_impl(r_u64, d)?;
+        }
+        star_set_pair_empty(r, &pushes)
     }
-    let _ = s1_exec_6(
-        23,
-        [
-            r.exec_budget as usize as u64,
-            (&raw mut r.tracked_dim) as usize as u64,
-            live,
-            0,
-            0,
-            0,
-        ],
-        6,
-        7,
-    )?;
-    let mut pushes = [false; SIFT_STAR_MAX_DIMS];
-    for (d, slot) in pushes.iter_mut().take(ndims).enumerate() {
-        *slot = star_filters_fact_impl(r_u64, d)?;
-    }
-    star_set_pair_empty(r, &pushes)
 }
-
 pub fn star_open_impl(r_u64: u64, pass: u32, scans: u32) -> Result<u64, SiftError> {
-    // SAFETY: `r_u64` and `r.x` are valid.
-    let r = unsafe { &mut *(r_u64 as usize as *mut CSiftAggStarRun) };
-    let x = unsafe { &*r.x };
-    let ndims = x.ndims as usize;
-    if pass == 0 {
+    unsafe {
+        let r = &mut *(r_u64 as usize as *mut CSiftAggStarRun);
+        let x = &*r.x;
+        let ndims = x.ndims as usize;
+        if pass == 0 {
+            for d in 0..ndims {
+                r.pass[d] = StarPassDim {
+                    part: 0,
+                    nparts: r.pass[d].nparts,
+                    chunk: 0,
+                    chunk_more: false,
+                    keyed: false,
+                    in_keys: false,
+                    dirty: true,
+                    any_row: false,
+                };
+            }
+        } else if !star_next_pass(&mut r.pass[..ndims]) {
+            return Ok(SSO_DONE);
+        }
+        r.passes = pass + 1;
+        r.scans_left = scans;
+        let (mut pres, mut any_raises) = (false, false);
         for d in 0..ndims {
-            r.pass[d] = StarPassDim {
-                part: 0,
-                nparts: r.pass[d].nparts,
-                chunk: 0,
-                chunk_more: false,
-                keyed: false,
-                in_keys: false,
-                dirty: true,
-                any_row: false,
-            };
-        }
-    } else if !star_next_pass(&mut r.pass[..ndims]) {
-        return Ok(SSO_DONE);
-    }
-    r.passes = pass + 1;
-    r.scans_left = scans;
-    let (mut pres, mut any_raises) = (false, false);
-    for d in 0..ndims {
-        pres |= star_shape_preserves_dim(x.dim[d].mode);
-        if r.pass[d].dirty {
-            star_free_dim(r, d)?;
-        }
-        if (d as i32) != r.deferred
-            && x.dim[d].guard_dims == 0
-            && r.pass[d].dirty
-            && s1_exec_6(23, [r_u64, d as u64, 0, 0, 0, 0], 2, 3)?[0] != 0
-        {
-            any_raises = true;
-        }
-    }
-    if r.deferred >= 0 {
-        // SAFETY: zero-init deferred `CSiftStarDim`.
-        r.dim[r.deferred as usize] = unsafe { core::mem::zeroed() };
-    }
-    let (mut gd, mut dt, mut hs, mut md, mut pc) = (
-        [0u32; SIFT_STAR_MAX_DIMS],
-        [false; SIFT_STAR_MAX_DIMS],
-        [false; SIFT_STAR_MAX_DIMS],
-        [0u32; SIFT_STAR_MAX_DIMS],
-        [0.0f64; SIFT_STAR_MAX_DIMS],
-    );
-    for d in 0..ndims {
-        gd[d] = x.dim[d].guard_dims;
-        dt[d] = r.pass[d].dirty;
-        hs[d] = x.dim[d].scope_summary_oid != 0;
-        md[d] = x.dim[d].mode;
-        pc[d] = f64::from_bits(s1_exec_6(23, [r_u64, d as u64, 0, 0, 0, 0], 2, 4)?[0]);
-    }
-    let mut order: [c_int; SIFT_STAR_MAX_DIMS] = [0; SIFT_STAR_MAX_DIMS];
-    let norder = star_order_build_dims(
-        ndims,
-        r.deferred,
-        any_raises,
-        x.nmain as usize,
-        &gd[..ndims],
-        &dt[..ndims],
-        &hs[..ndims],
-        &md[..ndims],
-        &pc[..ndims],
-        &mut order[..ndims],
-    );
-    let mut emptied = false;
-    for &d_i in &order[..norder] {
-        let d = d_i as usize;
-        if emptied {
-            star_skip_dim(r_u64, d)?;
-        } else {
-            star_build_dim(r_u64, d, pass)?;
-            if !pres
-                && !any_raises
-                && x.probe_empty != SAGG_EMPTY_ALL
-                && d < (x.nmain as usize)
-                && star_shape_emptied_by_dim(x.dim[d].mode)
-                && r.found[d].is_null()
-                && r.dim[d].nrows == 0
-                && r.dim[d].nnull == 0
+            pres |= star_shape_preserves_dim(x.dim[d].mode);
+            if r.pass[d].dirty {
+                star_free_dim(r, d)?;
+            }
+            if (d as i32) != r.deferred
+                && x.dim[d].guard_dims == 0
+                && r.pass[d].dirty
+                && s1_exec_6(23, [r_u64, d as u64, 0, 0, 0, 0], 2, 3)?[0] != 0
             {
-                emptied = true;
+                any_raises = true;
             }
         }
-    }
-    for d in 0..ndims {
-        if (d as i32) != r.deferred && x.dim[d].guard_dims != 0 {
-            if emptied || !star_guards_ok_impl(r, d) {
+        if r.deferred >= 0 {
+            r.dim[r.deferred as usize] = core::mem::zeroed();
+        }
+        let (mut gd, mut dt, mut hs, mut md, mut pc) = (
+            [0u32; SIFT_STAR_MAX_DIMS],
+            [false; SIFT_STAR_MAX_DIMS],
+            [false; SIFT_STAR_MAX_DIMS],
+            [0u32; SIFT_STAR_MAX_DIMS],
+            [0.0f64; SIFT_STAR_MAX_DIMS],
+        );
+        for d in 0..ndims {
+            gd[d] = x.dim[d].guard_dims;
+            dt[d] = r.pass[d].dirty;
+            hs[d] = x.dim[d].scope_summary_oid != 0;
+            md[d] = x.dim[d].mode;
+            pc[d] = f64::from_bits(s1_exec_6(23, [r_u64, d as u64, 0, 0, 0, 0], 2, 4)?[0]);
+        }
+        let mut order: [c_int; SIFT_STAR_MAX_DIMS] = [0; SIFT_STAR_MAX_DIMS];
+        let norder = star_order_build_dims(
+            ndims,
+            r.deferred,
+            any_raises,
+            x.nmain as usize,
+            &gd[..ndims],
+            &dt[..ndims],
+            &hs[..ndims],
+            &md[..ndims],
+            &pc[..ndims],
+            &mut order[..ndims],
+        );
+        let mut emptied = false;
+        for &d_i in &order[..norder] {
+            let d = d_i as usize;
+            if emptied {
                 star_skip_dim(r_u64, d)?;
-            } else if r.pass[d].dirty {
+            } else {
                 star_build_dim(r_u64, d, pass)?;
+                if !pres
+                    && !any_raises
+                    && x.probe_empty != SAGG_EMPTY_ALL
+                    && d < (x.nmain as usize)
+                    && star_shape_emptied_by_dim(x.dim[d].mode)
+                    && r.found[d].is_null()
+                    && r.dim[d].nrows == 0
+                    && r.dim[d].nnull == 0
+                {
+                    emptied = true;
+                }
             }
         }
-    }
-    let _ = s1_exec_6(23, [(&raw mut r.mt) as usize as u64, 0, 0, 0, 0, 0], 6, 5)?;
-    let mut split = 0u32;
-    for d in 0..ndims {
-        split += u32::from(star_dim_split(r, d));
-    }
-    star_record_and_pair(r_u64)?;
-    if split > 1 && pres {
-        return Err(SiftError::Limit {
-            msg: "more than one star join dimension exceeded its work_mem budget".into(),
-            detail: String::new(),
-            hint: "Increase work_mem or run the statement with sift.enable_agg = off.".into(),
-        });
-    }
-    let ncheck = if x.elem.semi { x.nmain } else { x.td_after } as usize;
-    for d in 0..ncheck {
-        let pe = x.probe_empty == SAGG_EMPTY_ALL
-            || (x.probe_empty == SAGG_EMPTY_ANY && r.dim[d].nnull > 0);
-        if star_preserves_only_dim(x.dim[d].mode)
-            && r.found[d].is_null()
-            && r.dim[d].nrows == 0
-            && !star_streams_nulls(r, d)?
-            && !pe
-        {
-            let empty_none = x.probe_empty != SAGG_EMPTY_ALL
-                && ((x.dim_empty_none >> d) & 1) != 0
+        for d in 0..ndims {
+            if (d as i32) != r.deferred && x.dim[d].guard_dims != 0 {
+                if emptied || !star_guards_ok_impl(r, d) {
+                    star_skip_dim(r_u64, d)?;
+                } else if r.pass[d].dirty {
+                    star_build_dim(r_u64, d, pass)?;
+                }
+            }
+        }
+        let _ = s1_exec_6(23, [(&raw mut r.mt) as usize as u64, 0, 0, 0, 0, 0], 6, 5)?;
+        let mut split = 0u32;
+        for d in 0..ndims {
+            split += u32::from(star_dim_split(r, d));
+        }
+        star_record_and_pair(r_u64)?;
+        if split > 1 && pres {
+            return Err(SiftError::Limit {
+                msg: "more than one star join dimension exceeded its work_mem budget".into(),
+                detail: String::new(),
+                hint: "Increase work_mem or run the statement with sift.enable_agg = off.".into(),
+            });
+        }
+        let ncheck = if x.elem.semi { x.nmain } else { x.td_after } as usize;
+        for d in 0..ncheck {
+            let pe = x.probe_empty == SAGG_EMPTY_ALL
+                || (x.probe_empty == SAGG_EMPTY_ANY && r.dim[d].nnull > 0);
+            if star_preserves_only_dim(x.dim[d].mode)
                 && r.found[d].is_null()
                 && r.dim[d].nrows == 0
-                && r.dim[d].nnull == 0;
-            return if empty_none {
-                Ok(SSO_EMPTY)
-            } else {
-                first_row_open(r.x as usize as u64, r.first as usize as u64)
-            };
+                && !star_streams_nulls(r, d)?
+                && !pe
+            {
+                let empty_none = x.probe_empty != SAGG_EMPTY_ALL
+                    && ((x.dim_empty_none >> d) & 1) != 0
+                    && r.found[d].is_null()
+                    && r.dim[d].nrows == 0
+                    && r.dim[d].nnull == 0;
+                return if empty_none {
+                    Ok(SSO_EMPTY)
+                } else {
+                    first_row_open(r.x as usize as u64, r.first as usize as u64)
+                };
+            }
         }
+        if !pres && star_dim_none_empty_impl(r)? {
+            return Ok(SSO_EMPTY);
+        }
+        if !pres && star_joins_none_impl(r)? {
+            return first_row_open(r.x as usize as u64, r.first as usize as u64);
+        }
+        Ok(SSO_SCAN)
     }
-    if !pres && star_dim_none_empty_impl(r)? {
-        return Ok(SSO_EMPTY);
-    }
-    if !pres && star_joins_none_impl(r)? {
-        return first_row_open(r.x as usize as u64, r.first as usize as u64);
-    }
-    Ok(SSO_SCAN)
 }

@@ -1,96 +1,38 @@
-//! Live C-ABI cutover for `sched.c` claim/complete/pool helpers and `sched_purge.c` (deleted).
-
-use core::ffi::c_void;
-use core::slice;
-use core::sync::atomic::{Ordering, fence};
-
 use crate::runtime::maint::sched::{
     CMaintLive, CMaintSlot, SIFT_MAINT_REL_HOLDS, sift_maint_rel_bucket,
 };
+use crate::shm::maint::db::{
+    db_dir_find_view, sift_maint_db_clear_rescan, sift_maint_rel_hold_wakes,
+};
+use crate::shm::maint::jobs::{sift_maint_kind_backoff_us, sift_maint_score};
+use crate::shm::maint::sched::{
+    find_slot, key_hash, sift_maint_dequeue, sift_maint_requeue, sift_maint_requeue_refused,
+    sift_maint_slot_free, sift_maint_unclaim,
+};
+use crate::shm::maint::snapshot::{sift_maint_debounce, sift_maint_recent, sift_maint_tally_end};
+use crate::shm::maint::types::{
+    CMaintClaim, CMaintDeferDbs, CMaintFullView, CMaintHost, CMaintJobErr, CMaintRecent, CMaintReq,
+    PICK_BEST, PICK_FAIR, SIFT_MAINT_BUSY_US, SIFT_MAINT_DEFER_US, SIFT_MAINT_DERIVED_INCR_BYTES,
+    SIFT_MAINT_FAIR_EVERY, SIFT_MAINT_JOB_ERRS, SIFT_MAINT_REFUSED, SIFT_MK_COMPACT_PART,
+    SIFT_MK_DERIVED_REFRESH, SIFT_MK_MERGE_PART, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SCOPE_REFRESH,
+    SIFT_MK_TAIL_SHRINK, SIFT_MPOOL_FAST, SIFT_MPOOL_HEAVY, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED,
+    SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE, SIFT_PHASE_SCAN,
+    SIFT_PHASE_SCOPE_REFRESH, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP,
+    SIFT_SKIP_STANDBY_STREAM, SIFT_SLOT_CLAIMED, SIFT_SLOT_QUEUED, SIFT_TIER_P1, SIFT_TIER_P2,
+    building_flag, defer_add, defer_starved, fast_reserve, fetch_full_view, load_u32, pool_of_tier,
+    refresh_claimed, sift_maint_begin, sift_maint_end, sift_maint_has_due_p0, sift_maint_host_lock,
+    sift_maint_host_lock_shared, sift_maint_host_max_derived_workers, sift_maint_host_u64set_has,
+    sift_maint_host_unlock, sift_maint_host_watch_attempt, sift_maint_pick, skip_is_transient,
+    slot_is_building_fast,
+};
+use core::ffi::c_void;
+use core::slice;
+use core::sync::atomic::{Ordering, fence};
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS};
-
-use crate::shm::maint::db::db_dir_find_view;
-use crate::shm::maint::db::sift_maint_db_clear_rescan;
-use crate::shm::maint::db::sift_maint_rel_hold_wakes;
-use crate::shm::maint::jobs::sift_maint_kind_backoff_us;
-use crate::shm::maint::jobs::sift_maint_score;
-use crate::shm::maint::sched::find_slot;
-use crate::shm::maint::sched::key_hash;
-use crate::shm::maint::sched::sift_maint_dequeue;
-use crate::shm::maint::sched::sift_maint_requeue;
-use crate::shm::maint::sched::sift_maint_requeue_refused;
-use crate::shm::maint::sched::sift_maint_slot_free;
-use crate::shm::maint::sched::sift_maint_unclaim;
-use crate::shm::maint::snapshot::sift_maint_debounce;
-use crate::shm::maint::snapshot::sift_maint_recent;
-use crate::shm::maint::snapshot::sift_maint_tally_end;
-use crate::shm::maint::types::CMaintClaim;
-use crate::shm::maint::types::CMaintDeferDbs;
-use crate::shm::maint::types::CMaintFullView;
-use crate::shm::maint::types::CMaintHost;
-use crate::shm::maint::types::CMaintJobErr;
-use crate::shm::maint::types::CMaintRecent;
-use crate::shm::maint::types::CMaintReq;
-use crate::shm::maint::types::PICK_BEST;
-use crate::shm::maint::types::PICK_FAIR;
-use crate::shm::maint::types::SIFT_MAINT_BUSY_US;
-use crate::shm::maint::types::SIFT_MAINT_DEFER_US;
-use crate::shm::maint::types::SIFT_MAINT_DERIVED_INCR_BYTES;
-use crate::shm::maint::types::SIFT_MAINT_FAIR_EVERY;
-use crate::shm::maint::types::SIFT_MAINT_JOB_ERRS;
-use crate::shm::maint::types::SIFT_MAINT_REFUSED;
-use crate::shm::maint::types::SIFT_MK_COMPACT_PART;
-use crate::shm::maint::types::SIFT_MK_DERIVED_REFRESH;
-use crate::shm::maint::types::SIFT_MK_MERGE_PART;
-use crate::shm::maint::types::SIFT_MK_QUARANTINE_MARK;
-use crate::shm::maint::types::SIFT_MK_SCOPE_REFRESH;
-use crate::shm::maint::types::SIFT_MK_TAIL_SHRINK;
-use crate::shm::maint::types::SIFT_MPOOL_FAST;
-use crate::shm::maint::types::SIFT_MPOOL_HEAVY;
-use crate::shm::maint::types::SIFT_MSTEP_BUSY;
-use crate::shm::maint::types::SIFT_MSTEP_DEFERRED;
-use crate::shm::maint::types::SIFT_MSTEP_DONE;
-use crate::shm::maint::types::SIFT_MSTEP_FAILED;
-use crate::shm::maint::types::SIFT_MSTEP_GONE;
-use crate::shm::maint::types::SIFT_MSTEP_MORE;
-use crate::shm::maint::types::SIFT_PHASE_SCAN;
-use crate::shm::maint::types::SIFT_PHASE_SCOPE_REFRESH;
-use crate::shm::maint::types::SIFT_SKIP_LOCK_BUSY;
-use crate::shm::maint::types::SIFT_SKIP_NONE;
-use crate::shm::maint::types::SIFT_SKIP_PACER_OLTP;
-use crate::shm::maint::types::SIFT_SKIP_STANDBY_STREAM;
-use crate::shm::maint::types::SIFT_SLOT_CLAIMED;
-use crate::shm::maint::types::SIFT_SLOT_QUEUED;
-use crate::shm::maint::types::SIFT_TIER_P1;
-use crate::shm::maint::types::SIFT_TIER_P2;
-use crate::shm::maint::types::building_flag;
-use crate::shm::maint::types::defer_add;
-use crate::shm::maint::types::defer_starved;
-use crate::shm::maint::types::fast_reserve;
-use crate::shm::maint::types::fetch_full_view;
-use crate::shm::maint::types::load_u32;
-use crate::shm::maint::types::pool_of_tier;
-use crate::shm::maint::types::refresh_claimed;
-use crate::shm::maint::types::sift_maint_begin;
-use crate::shm::maint::types::sift_maint_end;
-use crate::shm::maint::types::sift_maint_has_due_p0;
-use crate::shm::maint::types::sift_maint_host_lock;
-use crate::shm::maint::types::sift_maint_host_lock_shared;
-use crate::shm::maint::types::sift_maint_host_max_derived_workers;
-use crate::shm::maint::types::sift_maint_host_u64set_has;
-use crate::shm::maint::types::sift_maint_host_unlock;
-use crate::shm::maint::types::sift_maint_host_watch_attempt;
-use crate::shm::maint::types::sift_maint_pick;
-use crate::shm::maint::types::skip_is_transient;
-use crate::shm::maint::types::slot_is_building_fast;
-
-/// # Safety
-/// `m` must point to a valid locked `SiftMaintShmem`.
 pub(crate) unsafe extern "C" fn sift_maint_worker_for(
     m: *const sift_abi::HostMaintTable,
     db: u32,
 ) -> i32 {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let v = fetch_full_view(m.cast_mut());
         let workers = slice::from_raw_parts(v.worker, MAX_WORKERS);
@@ -102,13 +44,10 @@ pub(crate) unsafe extern "C" fn sift_maint_worker_for(
         -1
     }
 }
-
 pub(crate) fn pool_counts(v: &CMaintFullView) -> (i32, i32) {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let workers = slice::from_raw_parts(v.worker, MAX_WORKERS);
-        let mut fast = 0;
-        let mut heavy = 0;
+        let (mut fast, mut heavy) = (0, 0);
         for ws in workers {
             if ws.state == 0 {
                 continue;
@@ -122,12 +61,10 @@ pub(crate) fn pool_counts(v: &CMaintFullView) -> (i32, i32) {
         (fast, heavy)
     }
 }
-
 pub(crate) fn workers_taken(v: &CMaintFullView) -> i32 {
     let (f, h) = pool_counts(v);
     f + h
 }
-
 pub(crate) fn pool_has_slot(v: &CMaintFullView, limit: i32, pool: u8) -> bool {
     if limit <= 0 {
         return false;
@@ -141,34 +78,26 @@ pub(crate) fn pool_has_slot(v: &CMaintFullView, limit: i32, pool: u8) -> bool {
     }
     heavy < limit - fast_reserve(limit)
 }
-
 pub(crate) unsafe fn can_borrow_fast(
     m: *const sift_abi::HostMaintTable,
     limit: i32,
     now: i64,
 ) -> bool {
-    // SAFETY: caller holds `m->lock`.
     limit >= 2 && fast_reserve(limit) > 0 && !unsafe { sift_maint_has_due_p0(m, 0, now) }
 }
-
 pub(crate) fn slot_is_derived_incr(v: &CMaintFullView, s: &CMaintSlot) -> bool {
-    if u32::from(s.kind) != SIFT_MK_DERIVED_REFRESH {
-        return false;
-    }
-    if s.quanta > 0 {
+    if u32::from(s.kind) != SIFT_MK_DERIVED_REFRESH || s.quanta > 0 {
         return false;
     }
     if s.state != SIFT_SLOT_CLAIMED {
         return true;
     }
-    // SAFETY: `s.active_pos % MAX_WORKERS` indexes `v.live`.
     let lv = unsafe { &*v.live.add(usize::from(s.active_pos) % MAX_WORKERS) };
     !(s.phase == SIFT_PHASE_SCOPE_REFRESH
         || s.total > 1
         || lv.total > 1
         || s.bytes_written.saturating_add(lv.bytes_written) >= SIFT_MAINT_DERIVED_INCR_BYTES)
 }
-
 pub(crate) unsafe fn kick_pool(
     m: *const sift_abi::HostMaintTable,
     v: &CMaintFullView,
@@ -178,7 +107,6 @@ pub(crate) unsafe fn kick_pool(
     now: i64,
 ) -> u8 {
     let pool = pool_of_tier(tier);
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let heavy_blocked = !pool_has_slot(v, limit, SIFT_MPOOL_HEAVY)
             || (tier > SIFT_TIER_P1 && limit >= 2 && workers_taken(v) >= limit - 1);
@@ -193,9 +121,7 @@ pub(crate) unsafe fn kick_pool(
     }
     pool
 }
-
 pub(crate) fn cold_claims(v: &CMaintFullView) -> u32 {
-    // SAFETY: caller holds `m->lock`.
     unsafe {
         let nc = *v.nclaimed as usize;
         let claimed = slice::from_raw_parts(v.claimed, MAINT_SLOTS);
@@ -206,7 +132,6 @@ pub(crate) fn cold_claims(v: &CMaintFullView) -> u32 {
             .count() as u32
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pick_paced(
     m: *mut sift_abi::HostMaintTable,
@@ -221,7 +146,6 @@ pub(crate) unsafe fn pick_paced(
     defer: *mut CMaintDeferDbs,
     claim: bool,
 ) -> i32 {
-    // SAFETY: caller holds `m->lock` (shared or exclusive); `host->defer_cold` is non-throwing.
     unsafe {
         let pick_once = |defer_p: *mut CMaintDeferDbs| -> i32 {
             let maxw = load_u32(v.max_workers) as i32;
@@ -279,11 +203,6 @@ pub(crate) unsafe fn pick_paced(
         }
     }
 }
-
-/// Internal claim helper exported for `sched_host.c`'s `sift_maint_run` loop.
-///
-/// # Safety
-/// `m`, `host`, and `out` must be valid.
 pub(crate) unsafe fn sift_rs_maint_claim_next(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -292,7 +211,6 @@ pub(crate) unsafe fn sift_rs_maint_claim_next(
     pace: bool,
     out: *mut CMaintClaim,
 ) -> bool {
-    // SAFETY: acquires lock on `m`; all host callbacks used here are non-throwing.
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
         let v = fetch_full_view(m);
@@ -387,9 +305,6 @@ pub(crate) unsafe fn sift_rs_maint_claim_next(
         true
     }
 }
-
-/// # Safety
-/// `m`, `host`, and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_claim(
     m: *mut sift_abi::HostMaintTable,
@@ -398,12 +313,8 @@ pub unsafe extern "C" fn sift_maint_claim(
     allow_cold: bool,
     out: *mut CMaintClaim,
 ) -> bool {
-    // SAFETY: forwards to `sift_rs_maint_claim_next`.
     unsafe { sift_rs_maint_claim_next(m, host, db, allow_cold, false, out) }
 }
-
-/// # Safety
-/// `m`, `host`, and `claim` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_complete(
     m: *mut sift_abi::HostMaintTable,
@@ -411,7 +322,6 @@ pub unsafe extern "C" fn sift_maint_complete(
     claim: *const CMaintClaim,
     mut result: u32,
 ) -> bool {
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
         let self_pid = (*host).self_pid.map_or(0, |f| f());
@@ -453,8 +363,7 @@ pub unsafe extern "C" fn sift_maint_complete(
         }
         s.backed_off = result == SIFT_MSTEP_BUSY || result == SIFT_MSTEP_DEFERRED;
         sift_maint_tally_end(m, c.slot, result as i32, wal_bytes);
-        let mut requeue = true;
-        let mut not_before = 0i64;
+        let (mut requeue, mut not_before) = (true, 0i64);
         match result {
             SIFT_MSTEP_DONE | SIFT_MSTEP_MORE => {
                 let kind = u32::from(s.kind);
@@ -558,18 +467,12 @@ pub unsafe extern "C" fn sift_maint_complete(
         true
     }
 }
-
-/// Helper for `sched_host.c`'s `sift_maint_run` loop.
-///
-/// # Safety
-/// `m` and `host` must be valid.
 pub(crate) unsafe fn sift_rs_maint_other_db_waits(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     db: u32,
     mode: u32,
 ) -> bool {
-    // SAFETY: acquires lock on `m`.
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
         let v = fetch_full_view(m);
@@ -582,9 +485,6 @@ pub(crate) unsafe fn sift_rs_maint_other_db_waits(
         waits
     }
 }
-
-/// # Safety
-/// `m` must be null or point to a valid `SiftMaintShmem`.
 pub unsafe fn sift_maint_note_derived_building(
     m: *mut sift_abi::HostMaintTable,
     db: u32,
@@ -601,7 +501,6 @@ pub unsafe fn sift_maint_note_derived_building(
         ..CMaintReq::default()
     };
     let flag = building_flag(is_scope);
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_begin(m);
@@ -626,11 +525,6 @@ pub unsafe fn sift_maint_note_derived_building(
         sift_maint_end(m);
     }
 }
-
-// ============================================================================
-// Purge (`src/core/maint/sched_purge.c`)
-// ============================================================================
-
 unsafe fn vacuum_covers(
     kind: u32,
     part: u64,
@@ -651,10 +545,8 @@ unsafe fn vacuum_covers(
     if kind != SIFT_MK_COMPACT_PART {
         return false;
     }
-    // SAFETY: `parts` is a valid non-null `SiftU64Set`.
     unsafe { sift_maint_host_u64set_has(parts, part) }
 }
-
 unsafe fn purge_impl(
     m: *mut sift_abi::HostMaintTable,
     db: u32,
@@ -662,7 +554,6 @@ unsafe fn purge_impl(
     settled_seq: u64,
     parts: *const c_void,
 ) {
-    // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_begin(m);
@@ -743,24 +634,13 @@ unsafe fn purge_impl(
         sift_maint_end(m);
     }
 }
-
-/// # Safety
-/// `m` must point to a valid `SiftMaintShmem`.
 pub unsafe fn sift_maint_db_purge(m: *mut sift_abi::HostMaintTable, db: u32) {
-    // SAFETY: `m` is valid.
     unsafe { purge_impl(m, db, 0, u64::MAX, core::ptr::null()) }
 }
-
-/// # Safety
-/// `m` must point to a valid `SiftMaintShmem`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_purge(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32) {
-    // SAFETY: `m` is valid.
     unsafe { purge_impl(m, db, rel, u64::MAX, core::ptr::null()) }
 }
-
-/// # Safety
-/// `m` must point to a valid `SiftMaintShmem`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_purge_vacuum(
     m: *mut sift_abi::HostMaintTable,
@@ -768,12 +648,8 @@ pub unsafe extern "C" fn sift_maint_rel_purge_vacuum(
     rel: u32,
     settled_seq: u64,
 ) {
-    // SAFETY: `m` is valid.
     unsafe { purge_impl(m, db, rel, settled_seq, core::ptr::null()) }
 }
-
-/// # Safety
-/// `m` must point to a valid `SiftMaintShmem`, and `parts` may be null or a valid `SiftU64Set`.
 pub unsafe fn sift_maint_part_purge_vacuum(
     m: *mut sift_abi::HostMaintTable,
     db: u32,
@@ -782,7 +658,6 @@ pub unsafe fn sift_maint_part_purge_vacuum(
     settled_seq: u64,
 ) {
     if settled_seq != 0 {
-        // SAFETY: `m` and `parts` are valid.
         unsafe { purge_impl(m, db, rel, settled_seq, parts) }
     }
 }

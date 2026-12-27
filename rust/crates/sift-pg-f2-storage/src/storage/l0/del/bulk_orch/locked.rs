@@ -6,7 +6,6 @@ use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn del_bulk_locked(
     rel: *mut sift_abi::HostRel,
@@ -20,15 +19,12 @@ pub(super) unsafe fn del_bulk_locked(
     mem: *mut c_void,
     flush_out: Option<&mut u32>,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut guard = UncommittedGuard::new(rel)?;
         let mut entry: CSiftPartitionEntry = zeroed();
-
         if !key_hi.is_null() {
             let mut ok = false;
-
             sift_r3_del_l0_lock_range_try(rel, part_id, key_lo, key_hi, &mut entry, &mut ok)?;
             if !ok {
                 guard.disarm();
@@ -46,7 +42,6 @@ pub(super) unsafe fn del_bulk_locked(
                 &eb,
             )?;
         }
-
         let _lock = PartLockRelease {
             rel,
             part_id,
@@ -64,7 +59,6 @@ pub(super) unsafe fn del_bulk_locked(
             nsettled_pages: 0,
             active: true,
         };
-
         let mut tv = CPartTailViewBuf([0; 264]);
         check_st(
             sift_r3_del_part_tail_read_try(
@@ -75,10 +69,8 @@ pub(super) unsafe fn del_bulk_locked(
             ),
             &eb,
         )?;
-
         if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
             let mut ready = false;
-
             sift_r3_pend_del_chain_ready_at(
                 rel,
                 (&raw const entry).cast(),
@@ -98,13 +90,8 @@ pub(super) unsafe fn del_bulk_locked(
             pend_rb.active = false;
             return Ok(0);
         }
-
-        let mut pend = ptr::null_mut();
-        let mut npend = 0;
-        let mut pend_pages = ptr::null_mut();
-        let mut npend_pages = 0;
-        let mut settled_pages = ptr::null_mut();
-        let mut nsettled_pages = 0;
+        let (mut pend, mut npend, mut pend_pages) = (ptr::null_mut(), 0, ptr::null_mut());
+        let (mut npend_pages, mut settled_pages, mut nsettled_pages) = (0, ptr::null_mut(), 0);
         let mut settled = INVALID_BLOCK_NUMBER;
         if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
             check_st(
@@ -129,7 +116,6 @@ pub(super) unsafe fn del_bulk_locked(
         pend_rb.settled = settled;
         pend_rb.settled_pages = settled_pages;
         pend_rb.nsettled_pages = nsettled_pages;
-
         let comb = combine_recs(pend, npend, recs_in, n_in)?;
         let nsettle = if fold { comb.nkeep } else { 0 };
         let check_np = if fold && nsettled_pages == 0 {
@@ -140,13 +126,10 @@ pub(super) unsafe fn del_bulk_locked(
         let (nin_recs, npin, pend_base) =
             compute_pend_settleable(rel, part_id, pend_pages, check_np, nsettle, settled)?;
         pend_rb.pend_base = pend_base;
-
         let mut done = vec![false; comb.n.max(1) as usize];
-        let mut resolved = 0;
-        let mut slab_busy = false;
+        let (mut resolved, mut slab_busy) = (0, false);
         if tv.l0_head() != INVALID_BLOCK_NUMBER {
             let mut absorbed = 0;
-
             sift_r3_del_slab_flush(
                 rel,
                 part_id,
@@ -202,7 +185,6 @@ pub(super) unsafe fn del_bulk_locked(
                 )?;
             }
         }
-
         let mut rm_ptr = ptr::null_mut();
         check_st(
             sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, 0, &mut rm_ptr, &mut eb),
@@ -210,12 +192,8 @@ pub(super) unsafe fn del_bulk_locked(
         )?;
         let rm_guard = RemapGuard(rm_ptr);
         let (parts, nparts) = mf_read_parts(rel, &entry)?;
-
         let mut updated: Vec<CPartDesc> = vec![zeroed(); nparts.max(1) as usize];
-        let mut nupdated = 0;
-        let mut rel_ext = ptr::null_mut();
-        let mut nrel = 0;
-
+        let (mut nupdated, mut rel_ext, mut nrel) = (0, ptr::null_mut(), 0);
         append_pend_release_extents(
             &mut rel_ext,
             &mut nrel,
@@ -225,13 +203,10 @@ pub(super) unsafe fn del_bulk_locked(
             settled_pages,
             nsettled_pages,
         );
-
         let remapped = build_remapped_set(rm_ptr);
         let budgeted = n_in == 0 && sift_r3_del_maint_step_active();
         let remaining = (0..comb.n.max(0) as usize).filter(|&i| !done[i]).count() as c_int;
-        let mut dv_gen_cur = 0u64;
-        let mut gen_end = 0u64;
-
+        let (mut dv_gen_cur, mut gen_end) = (0u64, 0u64);
         let mut scan = PartScanArgs {
             rel,
             part_id,
@@ -244,7 +219,6 @@ pub(super) unsafe fn del_bulk_locked(
             budgeted,
             remaining,
         };
-
         scan_parts_until_budget(
             &mut scan,
             c"sift del bulk part".as_ptr(),
@@ -288,14 +262,11 @@ pub(super) unsafe fn del_bulk_locked(
                 Ok(hit.nm)
             },
         )?;
-
         drop(rm_guard);
-
         let wait = sift_pend_del_wait_reason(rel, slab_busy);
         check_st(sift_r3_del_gate_try(0, &mut eb), &eb)?;
         let (waiting, nwaiting) =
             collect_unresolved_waiting(comb.recs, comb.n, &done, comb.running, wait, budgeted)?;
-
         build_stage_and_commit(
             rel,
             part_id,
@@ -319,7 +290,6 @@ pub(super) unsafe fn del_bulk_locked(
             &mut guard,
             &mut pend_rb,
         )?;
-
         append_pd_recs(
             rel,
             part_id,
@@ -333,7 +303,6 @@ pub(super) unsafe fn del_bulk_locked(
         }
         sift_r3_del_mem_used(mem);
         sift_pg_base::guard::free_opt(parts);
-
         Ok(resolved)
     }
 }

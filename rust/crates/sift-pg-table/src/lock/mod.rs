@@ -1,6 +1,3 @@
-//! Format 2 3-tier row-locking API, escalation, MultiXact, overflow, row, speculative,
-//! spill, tier-1 settle/xact, and touched-row FFI bindings.
-
 pub mod api;
 pub mod esc;
 pub mod esc_ops;

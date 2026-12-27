@@ -1,10 +1,3 @@
-//! Rust scope pairs-matching driver backed by `#![forbid(unsafe_code)]`
-//! `sift_scope_plan::{match_core, scope_drivers}` and `scope_match_rt`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeOpsPrefix};
 use crate::plan::scope::matching::pairs::{
     joined_by_member, match_covers, match_folded_semi_target, match_is_semi_or_written,
@@ -18,16 +11,17 @@ use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, neste
 use crate::plan::scope::pg_leaf::{bms_next, cat, expr_eq, list_len, p2u, pg, rel_at, u2p};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
 use sift_scope_plan::match_core::{
     check_union_arms_why, check_union_header_why, decide_union_arms,
 };
 use sift_scope_plan::scope_drivers::{ScopeMatchHost, drive_scope_matches};
-
 struct DirectMatchHost {
     p: *mut CScopePlan,
     legs: [CSiftScopeLeg; 2],
 }
-
 impl ScopeMatchHost for DirectMatchHost {
     fn load_legs_and_reset(&mut self, ord: i32) -> (i32, bool, bool) {
         unsafe {
@@ -51,7 +45,6 @@ impl ScopeMatchHost for DirectMatchHost {
             (nlegs, !pl.pairs_raw.is_null(), pl.written_once)
         }
     }
-
     fn try_match_raw(&mut self, nlegs: i32) {
         unsafe {
             let pl = &mut *self.p;
@@ -65,7 +58,6 @@ impl ScopeMatchHost for DirectMatchHost {
             }
         }
     }
-
     fn shape_inputs(&self) -> (bool, bool, bool, bool, i32) {
         unsafe {
             let pl = &*self.p;
@@ -86,11 +78,9 @@ impl ScopeMatchHost for DirectMatchHost {
             )
         }
     }
-
     fn set_once(&mut self, once: bool) {
         unsafe { (*self.p).once = once };
     }
-
     fn set_outer_refusal(&mut self) {
         unsafe {
             if (*self.p).why.is_null() {
@@ -98,7 +88,6 @@ impl ScopeMatchHost for DirectMatchHost {
             }
         }
     }
-
     fn refuse_form_inputs(&self) -> (bool, bool, bool) {
         let rel = self.legs[0].rel;
         let (rel_eq, only_bad) = match_refuse_flags(self.p, rel).unwrap_or((false, false));
@@ -106,7 +95,6 @@ impl ScopeMatchHost for DirectMatchHost {
         let reads = !raw.is_null() && reads_rel(raw, rel).unwrap_or(false);
         (rel_eq, only_bad, reads)
     }
-
     fn set_refuse_form(&mut self, code: u8) {
         unsafe {
             if !(*self.p).why.is_null() {
@@ -121,7 +109,6 @@ impl ScopeMatchHost for DirectMatchHost {
             }
         }
     }
-
     fn check_layout_and_key_codes(&mut self, ord: i32) -> bool {
         unsafe {
             let pl = &mut *self.p;
@@ -151,7 +138,6 @@ impl ScopeMatchHost for DirectMatchHost {
                 .is_some_and(|f| f(pl.spec.key_type, pl.spec.key_type))
         }
     }
-
     fn check_joined_and_cover(&mut self) -> bool {
         let mc = unsafe { (*self.p).layout.member_col };
         let Ok(fk) = fact_attno(self.p, mc) else {
@@ -159,7 +145,6 @@ impl ScopeMatchHost for DirectMatchHost {
         };
         joined_by_member(self.p, fk).unwrap_or(false) && attach_cover_semi(self.p).unwrap_or(false)
     }
-
     fn set_join_mismatch_why(&mut self) {
         let mc = unsafe { (*self.p).layout.member_col };
         if let Ok(fk) = fact_attno(self.p, mc) {
@@ -167,17 +152,11 @@ impl ScopeMatchHost for DirectMatchHost {
         }
     }
 }
-
-/// Runs scope pairs matching on `p` for scope ordinal `ord`.
-///
-/// # Safety
-/// `p` must be a valid writable `CScopePlan`.
 pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
     let legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
     let mut host = DirectMatchHost { p, legs };
     drive_scope_matches(&mut host, ord)
 }
-
 pub unsafe fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -186,7 +165,6 @@ pub unsafe fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, r
     })();
     ok
 }
-
 pub unsafe fn sift_agg_scope_folded_semi(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
@@ -212,7 +190,6 @@ pub unsafe fn sift_agg_scope_folded_semi(
     })();
     found
 }
-
 fn match_why_cstr(s: &'static str) -> *const c_char {
     use sift_scope_plan::match_core::*;
     match s {
@@ -228,82 +205,81 @@ fn match_why_cstr(s: &'static str) -> *const c_char {
         _ => c"the scope key is not bound by an equality or an IN list of constants or parameters".as_ptr(),
     }
 }
-
 pub unsafe fn sift_agg_scope_match_two_paths(
     q: *const c_void,
     legs: *const CSiftScopeLeg,
     once: bool,
     why: *mut *const c_char,
 ) -> *mut c_void {
-    let mut res = ptr::null_mut();
-    let _: Result<(), sift_host::SiftError> = (|| {
-        if let Some(wslot) = unsafe { why.as_mut() } {
-            *wslot = ptr::null();
-        }
-        let legs_arr = unsafe { [*legs, *legs.add(1)] };
-        if pg(8, p2u(q), 0, 1)?[0] == 0 {
-            res = u2p(match_left_paths(p2u(q), &legs_arr)?);
-            return Ok(());
-        }
-        let (ok_u, both_rt, no_ex, is_all, mut arm_ctx, pa, pb, af, bf, a2, b2) =
-            match_union_inspect(p2u(q), &legs_arr)?;
-        if let Some(w) = check_union_header_why(ok_u, both_rt, no_ex, is_all, once) {
-            if let Some(wslot) = unsafe { why.as_mut() } {
-                *wslot = match_why_cstr(w);
+    unsafe {
+        let mut res = ptr::null_mut();
+        let _: Result<(), sift_host::SiftError> = (|| {
+            if let Some(wslot) = why.as_mut() {
+                *wslot = ptr::null();
             }
-            return Ok(());
-        }
-        let dec = decide_union_arms(pa, pb, af, bf, a2, b2);
-        if !dec.ok {
-            if let Some(wslot) = unsafe { why.as_mut() } {
-                *wslot = dec.why.map_or(ptr::null(), match_why_cstr);
+            let legs_arr = [*legs, *legs.add(1)];
+            if pg(8, p2u(q), 0, 1)?[0] == 0 {
+                res = u2p(match_left_paths(p2u(q), &legs_arr)?);
+                return Ok(());
             }
-            return Ok(());
-        }
-        let (mut ra, mut rb, mut ka, mut kb, mut bq, mut w_eval) =
-            (0u8, 0u8, 0u64, 0u64, 0u64, ptr::null());
-        if !match_union_eval_arms(
-            &mut arm_ctx,
-            &legs_arr,
-            dec.swapped,
-            dec.nested,
-            &mut ra,
-            &mut rb,
-            &mut ka,
-            &mut kb,
-            &mut bq,
-            &mut w_eval,
-        )? {
-            if let Some(wslot) = unsafe { why.as_mut() } {
-                *wslot = w_eval;
-            }
-            return Ok(());
-        }
-        if dec.nested {
-            let mut kb_ptr = ptr::null_mut();
-            let mut nw = ptr::null();
-            if !nested_arm(u2p(bq), &legs_arr[1], &mut kb_ptr, &mut nw)? {
-                if let Some(wslot) = unsafe { why.as_mut() } {
-                    *wslot = sift_rs_scope_match_why(2);
+            let (ok_u, both_rt, no_ex, is_all, mut arm_ctx, pa, pb, af, bf, a2, b2) =
+                match_union_inspect(p2u(q), &legs_arr)?;
+            if let Some(w) = check_union_header_why(ok_u, both_rt, no_ex, is_all, once) {
+                if let Some(wslot) = why.as_mut() {
+                    *wslot = match_why_cstr(w);
                 }
                 return Ok(());
             }
-            kb = p2u(kb_ptr);
-            rb = 1;
-        }
-        let keq = ka != 0 && kb != 0 && expr_eq(ka, kb)?;
-        if let Some(w) = check_union_arms_why(ra, rb, ka != 0, kb != 0, keq) {
-            if let Some(wslot) = unsafe { why.as_mut() } {
-                *wslot = match_why_cstr(w);
+            let dec = decide_union_arms(pa, pb, af, bf, a2, b2);
+            if !dec.ok {
+                if let Some(wslot) = why.as_mut() {
+                    *wslot = dec.why.map_or(ptr::null(), match_why_cstr);
+                }
+                return Ok(());
             }
-            return Ok(());
-        }
-        res = u2p(match_union_build_one_path(&arm_ctx, &legs_arr)?);
-        Ok(())
-    })();
-    res
+            let (mut ra, mut rb, mut ka, mut kb, mut bq, mut w_eval) =
+                (0u8, 0u8, 0u64, 0u64, 0u64, ptr::null());
+            if !match_union_eval_arms(
+                &mut arm_ctx,
+                &legs_arr,
+                dec.swapped,
+                dec.nested,
+                &mut ra,
+                &mut rb,
+                &mut ka,
+                &mut kb,
+                &mut bq,
+                &mut w_eval,
+            )? {
+                if let Some(wslot) = why.as_mut() {
+                    *wslot = w_eval;
+                }
+                return Ok(());
+            }
+            if dec.nested {
+                let (mut kb_ptr, mut nw) = (ptr::null_mut(), ptr::null());
+                if !nested_arm(u2p(bq), &legs_arr[1], &mut kb_ptr, &mut nw)? {
+                    if let Some(wslot) = why.as_mut() {
+                        *wslot = sift_rs_scope_match_why(2);
+                    }
+                    return Ok(());
+                }
+                kb = p2u(kb_ptr);
+                rb = 1;
+            }
+            let keq = ka != 0 && kb != 0 && expr_eq(ka, kb)?;
+            if let Some(w) = check_union_arms_why(ra, rb, ka != 0, kb != 0, keq) {
+                if let Some(wslot) = why.as_mut() {
+                    *wslot = match_why_cstr(w);
+                }
+                return Ok(());
+            }
+            res = u2p(match_union_build_one_path(&arm_ctx, &legs_arr)?);
+            Ok(())
+        })();
+        res
+    }
 }
-
 pub unsafe fn sift_agg_scope_pairs_joined(p: *mut CScopePlan) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -320,7 +296,6 @@ pub unsafe fn sift_agg_scope_pairs_joined(p: *mut CScopePlan) -> bool {
     })();
     ok
 }
-
 pub unsafe fn sift_agg_scope_pairs_ok(p: *mut CScopePlan) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {

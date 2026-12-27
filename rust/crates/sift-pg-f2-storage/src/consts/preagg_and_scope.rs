@@ -1,5 +1,3 @@
-//! Canonical Format 2 domain C-ABI constants.
-
 pub const SIFT_PAG_BUDGET_SLACK: u64 = 0x10000;
 pub const SIFT_PAG_COND_MAGIC: u32 = 0x53434150;
 pub const SIFT_PAG_ENUM_SLOTS: u32 = 4;
@@ -135,7 +133,6 @@ pub const SLUG_UNSETTLED_VIS: &[u8] = b"unsettled_visibility\0";
 pub use sift_pg_agg_exec::two::abi::STWO_KEY_CONST;
 pub const DIMENSION_PAYLOAD_KEY: u8 = 2;
 pub const SPINE_KEY: u8 = 10;
-
 pub use self::{
     DIMENSION_PAYLOAD_KEY as STWO_KEY_RDIM_PAY, NO_VECTOR_TEST as SIFT_VET_NONE,
     SCAN_ARRAY_FLAG as SK_SEARCHARRAY, SPINE_KEY as STWO_KEY_SPINE,

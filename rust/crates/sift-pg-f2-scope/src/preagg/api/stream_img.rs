@@ -1,20 +1,3 @@
-//! V2 preagg builder, streaming spills, and provisional image dictionaries (`v2.c`, `image.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::format::SIFT_PCUBE_ELEMENTS;
-use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
-
-use crate::c::sift_host_free;
-use crate::host::build_cube_bytes;
-use crate::host::host_alloc_bytes;
-use crate::shared::CPreaggBudget;
-use crate::shared::CPreaggBuild;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPreaggCubeDesc;
-
 use super::super::distinct::SiftDictEnc;
 use super::super::fold::{
     sift_rs_preagg_image_codes, sift_rs_preagg_image_finish_leaf, sift_rs_preagg_image_intern,
@@ -39,24 +22,24 @@ use super::engine_v2::{
     sift_host_preagg_set_cancel_pending, sift_preagg_engine_probes, sift_test_preagg_cancel_runs,
 };
 use super::{CPreaggMergePart, CPreaggPriorImageRemap, CPreaggSectionOpener};
-use crate::host::sift_preagg_build_fits;
-
+use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_PAG_BUDGET_SLACK;
 use crate::f2::preagg::common::{SIFT_PREAGG_PART, SIFT_STAT_PREAGG_DICT_SORT_VALUES};
-
+use crate::host::sift_preagg_build_fits;
+use crate::host::{build_cube_bytes, host_alloc_bytes};
+use crate::shared::{CPreaggBudget, CPreaggBuild, SiftPartBuf, SiftPreaggCubeDesc};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_PCUBE_ELEMENTS;
+use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 /* ---- 2. V2 builder & streaming API replacing col/f2/preagg/v2.c ---- */
-
-/// Allocates and initializes a `SiftPreaggBuild` (`sift_preagg_v2_begin`).
-///
-/// # Safety
-/// `plan` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_begin(
     plan: *const SiftPreaggPlan,
     ngranules: u32,
     budget: *mut CPreaggBudget,
 ) -> *mut CPreaggBuild {
-    // SAFETY: zero live `Drop` locals across PG allocations.
     unsafe {
         let b = host_alloc_bytes(size_of::<CPreaggBuild>(), true).cast::<CPreaggBuild>();
         let cur_cx = sift_f2c_current_mem_ctx().cast::<c_void>();
@@ -82,11 +65,6 @@ pub unsafe extern "C" fn sift_preagg_v2_begin(
         b
     }
 }
-
-/// Folds one granule of one cube (`sift_preagg_v2_cube_granule`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_v2_cube_granule(
     cd: *const SiftPreaggCubeDesc,
@@ -103,9 +81,7 @@ pub unsafe fn sift_preagg_v2_cube_granule(
     ncells: *mut u32,
     cflags: *mut u8,
 ) -> bool {
-    let mut probes = 0u64;
-    let mut ok = false;
-    // SAFETY: delegates directly to `sift_rs_preagg_v2_cube_granule`.
+    let (mut probes, mut ok) = (0u64, false);
     unsafe {
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_v2_cube_granule(
@@ -134,9 +110,7 @@ pub unsafe fn sift_preagg_v2_cube_granule(
     }
     ok
 }
-
 unsafe extern "C" fn stream_free_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to `CPreaggStream`.
     unsafe {
         let s = &mut *arg.cast::<CPreaggStream>();
         if !s.rs.is_null() {
@@ -145,17 +119,11 @@ unsafe extern "C" fn stream_free_cb(arg: *mut c_void) {
         }
     }
 }
-
-/// Begins a streaming part preaggregate builder (`sift_preagg_stream_begin`).
-///
-/// # Safety
-/// `plan` and `budget` must be valid.
 pub(crate) unsafe fn sift_preagg_stream_begin(
     plan: &SiftPreaggPlan,
     budget: &mut CPreaggBudget,
     runs: *const CPreaggSectionOpener,
 ) -> *mut CPreaggStream {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let s = host_alloc_bytes(size_of::<CPreaggStream>(), true).cast::<CPreaggStream>();
         let cur_cx = sift_f2c_current_mem_ctx().cast::<c_void>();
@@ -182,7 +150,6 @@ pub(crate) unsafe fn sift_preagg_stream_begin(
         s
     }
 }
-
 fn stream_fits(s: &CPreaggStream, bytes: u64) -> bool {
     let nc = s.plan.ncubes.max(0) as u32;
     let all_mask = if nc >= 64 { u64::MAX } else { (1u64 << nc) - 1 };
@@ -192,7 +159,6 @@ fn stream_fits(s: &CPreaggStream, bytes: u64) -> bool {
             elements = true;
         }
     }
-    // SAFETY: `s.budget` is valid.
     unsafe {
         let b = &*s.budget;
         const AGG_CAP: u64 = 67_108_864;
@@ -214,14 +180,12 @@ fn stream_fits(s: &CPreaggStream, bytes: u64) -> bool {
         }
     }
 }
-
 unsafe fn stream_section(
     s: *mut CPreaggStream,
     images: *const *const SiftDictEnc,
     reset_after: bool,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let sr = &mut *s;
         let b = sift_preagg_v2_begin(&raw const sr.plan, 1, sr.budget);
@@ -264,10 +228,8 @@ unsafe fn stream_section(
         sift_preagg_v2_finish_ng(b, (*b).ng, len)
     }
 }
-
 unsafe fn stream_spill_run(s: *mut CPreaggStream) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PSTREAM_SPILL_RUN);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let sr = &mut *s;
         let old = MemoryContextSwitchTo(sr.run_cx);
@@ -297,11 +259,6 @@ unsafe fn stream_spill_run(s: *mut CPreaggStream) -> bool {
         true
     }
 }
-
-/// Folds a granule into streaming preaggregate `s` (`sift_preagg_stream_add`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
     s: *mut CPreaggStream,
     cols: *const SiftColIn,
@@ -310,13 +267,10 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
     selected: *const bool,
     bytes: u64,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let sr = &mut *s;
-        let ncols = sr.plan.ncols;
-        let cap = (*sr.budget).cap;
-        let mut ok = false;
-        let mut row = 0;
+        let (ncols, cap) = (sr.plan.ncols, (*sr.budget).cap);
+        let (mut ok, mut row) = (false, 0);
         sift_preagg_budget_add_granule(sr.budget.cast(), bytes, nrows, ncols);
         sr.dicts = dicts;
         crate::pg_result(ptr::null_mut(), || {
@@ -333,8 +287,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
         });
         while ok && row < nrows {
             let mut next_row = nrows;
-            let mut status = 0;
-            let mut probes = 0u64;
+            let (mut status, mut probes) = (0, 0u64);
             crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_stream_fold_rows(
                     sr.rs.cast(),
@@ -372,10 +325,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
         ok
     }
 }
-
 unsafe extern "C" fn stream_read_run(arg: *const c_void, at: c_int) -> CPreaggMergePart {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PSTREAM_READ_RUN);
-    // SAFETY: `arg` points to `CPreaggStream`.
     unsafe {
         let s = &*arg.cast::<CPreaggStream>();
         let mut hdr = StreamRunHdr { len: 0, rows: 0 };
@@ -397,17 +348,11 @@ unsafe extern "C" fn stream_read_run(arg: *const c_void, at: c_int) -> CPreaggMe
         }
     }
 }
-
-/// Finishes streaming preaggregate `s` (`sift_preagg_stream_finish`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_stream_finish(
     s: *mut CPreaggStream,
     images: *const *const SiftDictEnc,
     len: &mut u64,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let sr = &mut *s;
         if sr.nruns == 0 {
@@ -436,37 +381,22 @@ pub(crate) unsafe fn sift_preagg_stream_finish(
         merged
     }
 }
-
-/// Returns per-cube element counts for `s` (`sift_preagg_stream_cube_elems`).
-///
-/// # Safety
-/// `s` may be null.
 pub(crate) unsafe fn sift_preagg_stream_cube_elems(s: *const CPreaggStream) -> *const u64 {
     if s.is_null() {
         ptr::null()
     } else {
-        // SAFETY: `s` is non-null.
         unsafe { (*s).cube_elems.as_ptr() }
     }
 }
-
-/// Returns member row count for `s` (`sift_preagg_stream_member_rows`).
-///
-/// # Safety
-/// `s` may be null.
 pub(crate) unsafe fn sift_preagg_stream_member_rows(s: *const CPreaggStream) -> u64 {
     if s.is_null() {
         0
     } else {
-        // SAFETY: `s` is non-null.
         unsafe { (*s).member_rows }
     }
 }
-
 /* ---- 3. Provisional image dictionary API replacing col/f2/preagg/image.c ---- */
-
 unsafe extern "C" fn images_free_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to `CPreaggImage`.
     unsafe {
         let img = &mut *arg.cast::<CPreaggImage>();
         if !img.rs.is_null() {
@@ -475,17 +405,11 @@ unsafe extern "C" fn images_free_cb(arg: *mut c_void) {
         }
     }
 }
-
-/// Begins provisional image dictionaries (`sift_preagg_images_begin`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_images_begin(
     leaves: *const c_void,
     ncols: c_int,
     dicts: *mut *const SiftDictEnc,
 ) -> *mut CPreaggImage {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cur_cx = sift_f2c_current_mem_ctx().cast::<c_void>();
         let cx =
@@ -524,11 +448,6 @@ pub(crate) unsafe fn sift_preagg_images_begin(
         images
     }
 }
-
-/// Interns one string into `images` (`sift_preagg_image_intern`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_image_intern(
     images: *mut CPreaggImage,
     leaf: c_int,
@@ -537,7 +456,6 @@ pub(crate) unsafe fn sift_preagg_image_intern(
     code_out: &mut u32,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: delegates directly to `sift_rs_preagg_image_intern`.
     unsafe {
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_image_intern(
@@ -553,11 +471,6 @@ pub(crate) unsafe fn sift_preagg_image_intern(
     }
     ok
 }
-
-/// Adds all entries of `src` dictionary into `images` (`sift_preagg_image_add_dict`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_image_add_dict(
     images: *mut CPreaggImage,
     leaf: c_int,
@@ -567,7 +480,6 @@ pub(crate) unsafe fn sift_preagg_image_add_dict(
     if src.is_null() {
         return true;
     }
-    // SAFETY: `src` is valid.
     unsafe {
         for i in 0..(*src).n {
             let mut code = 0u32;
@@ -587,11 +499,6 @@ pub(crate) unsafe fn sift_preagg_image_add_dict(
     }
     true
 }
-
-/// Encodes column values as provisional image codes (`sift_preagg_image_codes`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_image_codes(
     images: *mut CPreaggImage,
     leaf: c_int,
@@ -601,7 +508,6 @@ pub(crate) unsafe fn sift_preagg_image_codes(
     strip_header: bool,
     dict: *const SiftDictEnc,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let old = sift_f2c_current_mem_ctx().cast::<c_void>();
         let codes =
@@ -643,17 +549,11 @@ pub(crate) unsafe fn sift_preagg_image_codes(
         ok
     }
 }
-
-/// Finalizes sorted dictionaries for `leaves` (`sift_preagg_images_finish`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_images_finish(
     images: *mut CPreaggImage,
     leaves: *const c_void,
     dicts: *mut *const SiftDictEnc,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut c = -1;
         loop {
@@ -682,17 +582,11 @@ pub(crate) unsafe fn sift_preagg_images_finish(
         true
     }
 }
-
-/// Remaps a copied cell's prior image key into `images` (`sift_preagg_remap_prior_image_key`).
-///
-/// # Safety
-/// `arg` and `key` must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_remap_prior_image_key(
     arg: *mut c_void,
     leaf: c_int,
     key: *mut i64,
 ) -> bool {
-    // SAFETY: `arg` points to `CPreaggPriorImageRemap`.
     unsafe {
         let ctx = &*arg.cast::<CPreaggPriorImageRemap>();
         if leaf < 0 || leaf >= ctx.ncols || !bms_is_member(leaf, ctx.local.cast()) {

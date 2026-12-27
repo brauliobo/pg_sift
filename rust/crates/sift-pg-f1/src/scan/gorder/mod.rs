@@ -1,18 +1,10 @@
-//! `src/col/f1/scan/gorder.c` live Rust implementation.
-
-use crate::scan::source::{src_field, src_field_mut};
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::col::SIFT_COLK_SCALAR;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::abi::ws::allocset_create;
+use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
+use crate::leaf::scan_visibility::cgord_str_order_try;
 use crate::scan::ggroups_gfree::gord_mem_load_impl;
 use crate::scan::gmem::{gord_mem_batch, gord_mem_impl, gord_mem_rows_impl};
+use crate::scan::source::{src_field, src_field_mut};
 use crate::scan::unit::{
     col_blocks_allvisible_impl, col_hf_page_clear_impl, col_nwords, segments_current_impl,
 };
@@ -37,25 +29,22 @@ use crate::scan::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::SiftSegEntryC;
-
-use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
-
-use crate::leaf::scan_visibility::cgord_str_order_try;
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::col::SIFT_COLK_SCALAR;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 #[inline]
 unsafe fn seg_entry(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftSegEntryC {
-    // SAFETY: `seg` is valid.
     unsafe { (seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC }
 }
-
 #[inline]
 unsafe fn seg_schema(
     seg: *const sift_pg_col::host::types::SiftColSegmentC,
 ) -> *const SiftColSchema {
-    // SAFETY: `seg` is valid.
     unsafe { ptr::read((seg as *const u8).add(CSEG_OFF_SCHEMA) as *const *const SiftColSchema) }
 }
-
 #[inline]
 fn gord_prefix(s: &[u8]) -> i64 {
     let mut p = 0u64;
@@ -68,9 +57,7 @@ fn gord_prefix(s: &[u8]) -> i64 {
     }
     (p ^ 0x8000_0000_0000_0000u64) as i64
 }
-
 unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `g` is valid and `b < g.nb`.
     unsafe {
         if *g.bdone.add(b as usize) {
             return Ok(());
@@ -85,8 +72,7 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: *mut SiftErrBuf) -> Result
                 *g.tid.add(i) = p.tid;
             }
         } else {
-            let ent = g.ent;
-            let collid = g.collid;
+            let (ent, collid) = (g.ent, g.collid);
             let mut failed: Option<SiftStatus> = None;
             core::slice::from_raw_parts_mut(g.raw.add(from), to - from).sort_by(|x, y| {
                 if failed.is_some() {
@@ -139,21 +125,18 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: *mut SiftErrBuf) -> Result
         Ok(())
     }
 }
-
 unsafe fn gmem_sort_range(
     g: *mut ColGOrdMemC,
     from: u32,
     to: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` is valid.
     unsafe {
         if from >= to || (*g).nb == 0 {
             return Ok(());
         }
         let bstart = core::slice::from_raw_parts((*g).bstart, (*g).nb as usize + 1);
-        let mut l = 0u32;
-        let mut h = (*g).nb;
+        let (mut l, mut h) = (0u32, (*g).nb);
         while l < h {
             let mid = l + (h - l) / 2;
             if bstart[mid as usize + 1] <= from {
@@ -170,14 +153,12 @@ unsafe fn gmem_sort_range(
         Ok(())
     }
 }
-
 unsafe fn gmem_rank(
     g: *mut ColGOrdMemC,
     key: i64,
     after: bool,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    // SAFETY: `g` is valid.
     unsafe {
         if key < (*g).kmin {
             return Ok(0);
@@ -202,7 +183,6 @@ unsafe fn gmem_rank(
         Ok(lo)
     }
 }
-
 pub(crate) unsafe fn gmem_ranges_impl(
     g: *mut ColGOrdMemC,
     mcxt: *mut HostMemCtx,
@@ -210,7 +190,6 @@ pub(crate) unsafe fn gmem_ranges_impl(
     nv: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` and `pv` are valid.
     unsafe {
         let pairs = sift_pg_base::guard::opt_slice(pv, nv as usize);
         let mut kmin = pairs.first().map_or(0, |p| p.key);
@@ -268,7 +247,6 @@ pub(crate) unsafe fn gmem_ranges_impl(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn gord_mem_text_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -277,13 +255,10 @@ pub(crate) unsafe fn gord_mem_text_impl(
     mc: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `src` and `mc` are valid.
     unsafe {
         let bytes = collate_is_c(collid);
         let n = gord_mem_rows_impl(src) as usize;
-        let mut entp = ptr::null_mut();
-        let mut pvp = ptr::null_mut();
-        let mut pnp = ptr::null_mut();
+        let (mut entp, mut pvp, mut pnp) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         check_status(alloc_in_try(
             mc,
             (n + 1) * size_of::<GOrdTextC>(),
@@ -292,11 +267,12 @@ pub(crate) unsafe fn gord_mem_text_impl(
         ))?;
         check_status(palloc_try((n + 1) * size_of::<GOrdPairC>(), &mut pvp, err))?;
         check_status(palloc_try((n + 1) * size_of::<u64>(), &mut pnp, err))?;
-        let ent = entp as *mut GOrdTextC;
-        let pv = pvp as *mut GOrdPairC;
-        let pn = pnp as *mut u64;
-        let mut nv = 0u32;
-        let mut nn = 0u32;
+        let (ent, pv, pn) = (
+            entp as *mut GOrdTextC,
+            pvp as *mut GOrdPairC,
+            pnp as *mut u64,
+        );
+        let (mut nv, mut nn) = (0u32, 0u32);
         let total = src_field::<c_int>(src, CS_OFF_NMEM) + src_field::<c_int>(src, CS_OFF_NGB);
         for i in 0..total {
             let b = &*gord_mem_batch(src, i);
@@ -396,23 +372,19 @@ pub(crate) unsafe fn gord_mem_text_impl(
         Ok(true)
     }
 }
-
 #[inline]
 unsafe fn gorder_src(src: *const crate::abi::src::SiftColSourceC, i: c_int) -> (c_int, c_int) {
-    // SAFETY: `src` is valid and `gper > 0`.
     unsafe {
         let gper: c_int = src_field(src, CS_OFF_GPER);
         (i % gper, i / gper)
     }
 }
-
 #[inline]
 unsafe fn gorder_mem(
     src: *const crate::abi::src::SiftColSourceC,
     j: c_int,
     v: c_int,
 ) -> *mut ColGOrdMemC {
-    // SAFETY: `src` is valid.
     unsafe {
         let nseg: c_int = src_field(src, CS_OFF_NSEG);
         let gfsrc: bool = src_field(src, CS_OFF_GFSRC);
@@ -424,10 +396,8 @@ unsafe fn gorder_mem(
         *arr.add(v as usize)
     }
 }
-
 #[inline]
 unsafe fn gorder_slot(src: *mut crate::abi::src::SiftColSourceC, j: c_int, col: c_int) -> c_int {
-    // SAFETY: `src` is valid.
     unsafe {
         let seg = (*src_field::<*mut ColCursorC>(src, CS_OFF_SEG).add(j as usize)).seg;
         let galeaf1: c_int = src_field(src, CS_OFF_GALEAF1);
@@ -441,14 +411,12 @@ unsafe fn gorder_slot(src: *mut crate::abi::src::SiftColSourceC, j: c_int, col: 
         }
     }
 }
-
 unsafe fn ensure_src_cx(
     src: *mut crate::abi::src::SiftColSourceC,
     off: usize,
     name: &'static core::ffi::CStr,
     err: *mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         let cx_p = src_field_mut::<*mut HostMemCtx>(src, off);
         if (*cx_p).is_null() {
@@ -462,36 +430,27 @@ unsafe fn ensure_src_cx(
         Ok(*cx_p)
     }
 }
-
 pub(crate) unsafe fn gorder_cx_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe { ensure_src_cx(src, CS_OFF_GCX, c"sift col global order", err) }
 }
-
 unsafe fn gexact_cx_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe { ensure_src_cx(src, CS_OFF_GXCX, c"sift col unit exactness", err) }
 }
-
 unsafe fn gorder_view(
     cur: *mut ColCursorC,
     col: c_int,
     want: *const SiftCGOrdWantC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `cur` is valid.
     unsafe {
         let seg = (*cur).seg;
-        let mut entries = 0u32;
-        let mut values = 0u32;
-        let mut head = 0u32;
-        let mut vtotal = 0u32;
+        let (mut entries, mut values, mut head, mut vtotal) = (0u32, 0u32, 0u32, 0u32);
         let mut gends = false;
         check_status(cseg_gorder_ends_try(
             seg,
@@ -570,7 +529,6 @@ unsafe fn gorder_view(
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn gorder_all(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -585,7 +543,6 @@ unsafe fn gorder_all(
     collid: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         *gleaf = -1;
         *nvals = 0;
@@ -601,9 +558,7 @@ unsafe fn gorder_all(
             if slot < 0 {
                 return Ok(false);
             }
-            let mut entries = 0u32;
-            let mut values = 0u32;
-            let mut has = false;
+            let (mut entries, mut values, mut has) = (0u32, 0u32, false);
             check_status(cseg_gorder_info_try(
                 seg,
                 slot,
@@ -613,8 +568,7 @@ unsafe fn gorder_all(
                 err,
             ))?;
             if !has && !grouped {
-                let mut head = 0u32;
-                let mut vtotal = 0u32;
+                let (mut head, mut vtotal) = (0u32, 0u32);
                 check_status(cseg_gorder_ends_try(
                     seg,
                     slot,
@@ -661,13 +615,11 @@ unsafe fn gorder_all(
         Ok(!grouped || (nseg > 0 && *gleaf >= 0))
     }
 }
-
 unsafe fn gorder_by_group(
     src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         let ncols = (*src_field::<*const SiftColSchema>(src, CS_OFF_SCHEMA)).ncols;
         let nseg: c_int = src_field(src, CS_OFF_NSEG);
@@ -699,9 +651,6 @@ unsafe fn gorder_by_group(
         Ok(-1)
     }
 }
-
-/// # Safety
-/// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_open(
     src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
@@ -715,7 +664,6 @@ pub unsafe extern "C" fn sift_rs_col_gorder_open(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let res = (|| -> Result<c_int, SiftStatus> {
             *src_field_mut::<c_int>(src, CS_OFF_GALEAF1) = 0;
@@ -740,8 +688,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_open(
                     (*segs.add(i)).gfree = false;
                 }
             }
-            let mut gleaf = -1;
-            let mut nv = 0;
+            let (mut gleaf, mut nv) = (-1, 0);
             let mut vals = [0i64; SIFT_GORD_PIN_MAX];
             let ok_grp = npin > 0
                 && gorder_all(
@@ -839,6 +786,5 @@ pub unsafe extern "C" fn sift_rs_col_gorder_open(
         }
     }
 }
-
 mod ops;
 pub use ops::*;

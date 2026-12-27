@@ -1,45 +1,3 @@
-//! Direct Rust orchestration replacing `relink_granules`, `rewrite_granule_run`,
-//! `fallback_corr_run`, `merge_lookup_parts`, and `sift_host_preagg_run_*_try`
-//! from `src/host_pg/f2_preagg_pg_merge.c`.
-
-use crate::f2::preagg::pdl::preagg::sift_host_with_stage_guard;
-
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
-use crate::host::sift_part_read_section;
-
-use crate::f2::preagg::api::am::sift_part_open_desc;
-use crate::f2::preagg::api::build_idx::sift_part_write;
-use crate::f2::preagg::lookup::deps::sift_lookup_spec_sig;
-use crate::f2::preagg::lookup::orch::{
-    sift_derived_list_view_cache, sift_lookup_deps_note_written,
-};
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::host::host_alloc_bytes;
-use crate::host::sift_deps_writer_begin;
-use crate::host::sift_deps_writer_close;
-use crate::host::sift_deps_writer_copy_slot;
-use crate::host::sift_deps_writer_finish;
-use crate::host::sift_deps_writer_has_rdep;
-use crate::host::sift_derived_list_assemble;
-use crate::host::sift_part_section;
-use crate::host::sift_rdep_builder_free;
-use crate::host::sift_rdep_builder_init;
-use crate::shared::CDerivedListBuildView;
-use crate::shared::CDerivedListHdr;
-use crate::shared::CPartIn;
-use crate::shared::CPreaggPart;
-use crate::shared::CSecInput;
-use crate::shared::CSiftCompactLineageGran;
-use crate::shared::CSiftCompactLineageView;
-use crate::shared::SiftPartDesc;
-
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::derived_ledger_api::{
     record_is_slice, sift_derived_append, sift_derived_granule_record,
@@ -64,42 +22,58 @@ use super::merge_runs::{
     sift_merge_lookup_check_slot, sift_merge_lookup_headers_match, sift_merge_lookup_plan_begin,
     sift_merge_lookup_plan_end,
 };
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-use crate::preagg::derived::budget::sift_derived_progress_copied;
-use crate::preagg::lookup::deps::SiftDerivedListPart;
-use crate::preagg::lookup::read_api::sift_derived_list_close;
-use crate::preagg::lookup::read_api::sift_derived_list_matches_view;
-use crate::preagg::lookup::read_api::sift_derived_list_open;
-
 use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS,
     SIFT_DERIVED_PAYLOAD_SLICE,
 };
+use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
+use crate::f2::preagg::api::build_idx::sift_part_write;
+use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
 use crate::f2::preagg::common::{
     SIFT_CLNG_GRAN_EXACT, SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD,
     SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_LOOKUP_REFS,
     SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_RETAINED, SIFT_MLU_CLEAN,
     SIFT_MLU_DIRTY, SIFT_MLU_UNUSABLE, SIFT_PREAGG_GRANULE,
 };
-
+use crate::f2::preagg::lookup::deps::sift_lookup_spec_sig;
+use crate::f2::preagg::lookup::orch::{
+    sift_derived_list_view_cache, sift_lookup_deps_note_written,
+};
+use crate::f2::preagg::pdl::preagg::sift_host_with_stage_guard;
+use crate::host::sift_part_read_section;
+use crate::host::{
+    host_alloc_bytes, sift_deps_writer_begin, sift_deps_writer_close, sift_deps_writer_copy_slot,
+    sift_deps_writer_finish, sift_deps_writer_has_rdep, sift_derived_list_assemble,
+    sift_part_section, sift_rdep_builder_free, sift_rdep_builder_init,
+};
+use crate::preagg::derived::abi::{
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
+};
+use crate::preagg::derived::budget::sift_derived_progress_copied;
+use crate::preagg::lookup::deps::SiftDerivedListPart;
+use crate::preagg::lookup::read_api::{
+    sift_derived_list_close, sift_derived_list_matches_view, sift_derived_list_open,
+};
+use crate::shared::{
+    CDerivedListBuildView, CDerivedListHdr, CPartIn, CPreaggPart, CSecInput,
+    CSiftCompactLineageGran, CSiftCompactLineageView, SiftPartDesc,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_fail_relink_rewrite: c_int;
-
 }
-use crate::pg::externs::sift_host_try_thunk;
-
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 use crate::f2::preagg::api::build_idx::sift_uncommitted_guard_track_part;
 use crate::f2::preagg::common::{
     MemoryContextReset, bms_is_member, bms_next_member, sift_f2c_phase_visit, sift_manifest_new_gen,
 };
-
+use crate::pg::externs::sift_host_try_thunk;
 /* ---- 1. Thin `SIFT_HOST_TRY` thunks for `sift_rs_preagg_build_gran_runs` ---- */
-
 struct FindRecCall {
     c: *const RunBuildCbCtx,
     src_gen: u64,
@@ -107,9 +81,7 @@ struct FindRecCall {
     out: *mut SiftDerivedRecMetaC,
     found: bool,
 }
-
 unsafe extern "C" fn find_rec_thunk(raw: *mut c_void) {
-    // SAFETY: zero live `Drop` locals; runs inside `SIFT_HOST_TRY`.
     unsafe {
         let call = &mut *raw.cast::<FindRecCall>();
         let r = sift_derived_granule_record((*call.c).previous, call.src_gen, call.sg);
@@ -132,7 +104,6 @@ unsafe extern "C" fn find_rec_thunk(raw: *mut c_void) {
         }
     }
 }
-
 pub(super) unsafe extern "C" fn run_find_rec_try(
     arg: *mut c_void,
     src_gen: u64,
@@ -141,7 +112,6 @@ pub(super) unsafe extern "C" fn run_find_rec_try(
     found: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates through `sift_host_try_thunk`.
     unsafe {
         *found = false;
         let mut call = FindRecCall {
@@ -156,15 +126,12 @@ pub(super) unsafe extern "C" fn run_find_rec_try(
         st
     }
 }
-
 struct DvAlignCall {
     c: *const RunBuildCbCtx,
     si: u32,
     ok: bool,
 }
-
 unsafe extern "C" fn dv_align_thunk(raw: *mut c_void) {
-    // SAFETY: zero live `Drop` locals; runs inside `SIFT_HOST_TRY`.
     unsafe {
         let call = &mut *raw.cast::<DvAlignCall>();
         let c = &*call.c;
@@ -175,14 +142,12 @@ unsafe extern "C" fn dv_align_thunk(raw: *mut c_void) {
         );
     }
 }
-
 pub(super) unsafe extern "C" fn run_dv_align_try(
     arg: *mut c_void,
     si: u32,
     ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates through `sift_host_try_thunk`.
     unsafe {
         *ok = false;
         let mut call = DvAlignCall {
@@ -195,22 +160,18 @@ pub(super) unsafe extern "C" fn run_dv_align_try(
         st
     }
 }
-
 struct LookupSlotCall {
     c: *const RunBuildCbCtx,
     rec: *const c_void,
     phys_off: u32,
     st_out: c_int,
 }
-
 unsafe extern "C" fn lookup_slot_thunk(raw: *mut c_void) {
-    // SAFETY: zero live `Drop` locals; runs inside `SIFT_HOST_TRY`.
     unsafe {
         let call = &mut *raw.cast::<LookupSlotCall>();
         call.st_out = sift_merge_lookup_check_slot((*call.c).lplan, call.rec.cast(), call.phys_off);
     }
 }
-
 pub(super) unsafe extern "C" fn run_lookup_slot_try(
     arg: *mut c_void,
     rec: *const c_void,
@@ -218,7 +179,6 @@ pub(super) unsafe extern "C" fn run_lookup_slot_try(
     st_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates through `sift_host_try_thunk`.
     unsafe {
         *st_out = SIFT_MLU_UNUSABLE;
         let mut call = LookupSlotCall {
@@ -232,7 +192,6 @@ pub(super) unsafe extern "C" fn run_lookup_slot_try(
         st
     }
 }
-
 struct CdFoldedCall {
     c: *const RunBuildCbCtx,
     rec: *const c_void,
@@ -243,9 +202,7 @@ struct CdFoldedCall {
     dv_aligned: bool,
     ok: bool,
 }
-
 unsafe extern "C" fn cd_folded_thunk(raw: *mut c_void) {
-    // SAFETY: zero live `Drop` locals; runs inside `SIFT_HOST_TRY`.
     unsafe {
         let call = &mut *raw.cast::<CdFoldedCall>();
         let c = &*call.c;
@@ -264,7 +221,6 @@ unsafe extern "C" fn cd_folded_thunk(raw: *mut c_void) {
         );
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe extern "C" fn run_cd_folded_try(
     arg: *mut c_void,
@@ -277,7 +233,6 @@ pub(super) unsafe extern "C" fn run_cd_folded_try(
     ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates through `sift_host_try_thunk`.
     unsafe {
         *ok = false;
         let mut call = CdFoldedCall {
@@ -295,16 +250,13 @@ pub(super) unsafe extern "C" fn run_cd_folded_try(
         st
     }
 }
-
 struct DictRemapCall {
     c: *const RunBuildCbCtx,
     si: u32,
     ok: bool,
     needs_remap: bool,
 }
-
 unsafe extern "C" fn dict_remap_thunk(raw: *mut c_void) {
-    // SAFETY: zero live `Drop` locals; runs inside `SIFT_HOST_TRY`.
     unsafe {
         let call = &mut *raw.cast::<DictRemapCall>();
         let c = &*call.c;
@@ -315,8 +267,7 @@ unsafe extern "C" fn dict_remap_thunk(raw: *mut c_void) {
             if leaf < 0 {
                 break;
             }
-            let mut unmapped = false;
-            let mut ncodes = 0u32;
+            let (mut unmapped, mut ncodes) = (false, 0u32);
             let cm = sift_compact_lineage_dict_map(
                 c.lin,
                 call.si,
@@ -334,7 +285,6 @@ unsafe extern "C" fn dict_remap_thunk(raw: *mut c_void) {
         }
     }
 }
-
 pub(super) unsafe extern "C" fn run_dict_remap_try(
     arg: *mut c_void,
     si: u32,
@@ -342,7 +292,6 @@ pub(super) unsafe extern "C" fn run_dict_remap_try(
     needs_remap: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates through `sift_host_try_thunk`.
     unsafe {
         *ok = true;
         *needs_remap = false;
@@ -358,9 +307,7 @@ pub(super) unsafe extern "C" fn run_dict_remap_try(
         st
     }
 }
-
 /* ---- 2. Lookup merge & granule relink/rewrite orchestration ---- */
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_list_merge_payload(
     index: *mut HostRel,
@@ -371,7 +318,6 @@ unsafe fn open_list_merge_payload(
     all_base_ref: &mut bool,
     any_base_ref: &mut bool,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let range = record_payload_range(&*r);
         let p = (*srcs).n as usize;
@@ -396,7 +342,6 @@ unsafe fn open_list_merge_payload(
             && (p == 0 || sift_merge_lookup_headers_match(*(*srcs).dlps, dlp))
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_list_merge_sources(
     index: *mut HostRel,
@@ -413,7 +358,6 @@ unsafe fn open_list_merge_sources(
     all_base_ref: &mut bool,
     any_base_ref: &mut bool,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let ns = (*lin).hdr.nsources as usize;
         let src_gran_base = host_alloc_bytes(ns.max(1) * size_of::<u32>(), false).cast::<u32>();
@@ -439,8 +383,7 @@ unsafe fn open_list_merge_sources(
             .cast::<CSiftCompactLineageGran>();
         for g in 0..ng {
             let gm = &*lgmap.add(g as usize);
-            let si = gm.src_idx;
-            let sg = gm.src_granule;
+            let (si, sg) = (gm.src_idx, gm.src_granule);
             let src = &*(*lin).sources.add(si as usize);
             let last = (*srcs).n - 1;
             if (gm.flags & SIFT_CLNG_GRAN_EXACT) == 0 {
@@ -501,7 +444,6 @@ unsafe fn open_list_merge_sources(
         any_clean
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn merge_lookup_parts(
     heap: *mut HostRel,
@@ -516,7 +458,6 @@ unsafe fn merge_lookup_parts(
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_f2c_phase_visit(63);
         let ng = (*src).part.ngranules;
@@ -527,9 +468,7 @@ unsafe fn merge_lookup_parts(
         let mut srcs = MaybeUninit::<CMergeLookupSources>::zeroed().assume_init();
         let gstate = host_alloc_bytes((ng as usize) * size_of::<c_int>(), false).cast::<c_int>();
         let mut lplan = MaybeUninit::<CMergeLookupPlan>::zeroed().assume_init();
-        let mut all_base_ref = true;
-        let mut any_base_ref = false;
-        let mut ok = false;
+        let (mut all_base_ref, mut any_base_ref, mut ok) = (true, false, false);
         sift_merge_lookup_plan_begin(&mut lplan, index, spec.cast(), previous, build);
         if open_list_merge_sources(
             index,
@@ -590,6 +529,5 @@ unsafe fn merge_lookup_parts(
         ok
     }
 }
-
 mod run;
 pub(super) use run::*;

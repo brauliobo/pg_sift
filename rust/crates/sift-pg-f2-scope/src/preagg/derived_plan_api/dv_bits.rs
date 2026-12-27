@@ -1,5 +1,3 @@
-//! Compact-lineage checking and preagg DV/col-delta dirty-bit diffing (`dirty_plan.c`).
-
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(
     rel: *mut sift_abi::HostRel,
@@ -22,24 +20,6 @@ unsafe fn sift_dv_read(
 ) -> *const c_void {
     unsafe { (crate::host::sift_dv_read(rel, desc.cast(), part_id, grows)).cast() }
 }
-use crate::f2::preagg::derived_run::{
-    sift_host_derived_dv_dicts_match, sift_host_derived_dv_dicts_need_dpart,
-    sift_host_derived_dv_diff_prep, sift_host_derived_dv_gran_ndead,
-    sift_host_derived_dv_open_cd_part, sift_host_derived_dv_open_packed,
-    sift_host_derived_dv_pred_end, sift_host_derived_dv_pred_excluded,
-};
-use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use crate::host::sift_dv_granule_equal;
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
-use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-
-use crate::host::host_alloc_bytes;
-use crate::shared::CSiftCompactLineageView;
-
 use super::super::api::cd_stamp::sift_preagg_cd_dirty_granules;
 use super::super::derived_ledger_api::{
     record_granule_span, record_slice_offset, sift_derived_get, sift_derived_lower,
@@ -49,19 +29,29 @@ use super::{
     MemoryContextDelete, MemoryContextSwitchTo, sift_f2c_current_mem_ctx,
     sift_host_derived_base_rel, sift_mem_allocset_create,
 };
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-use crate::preagg::lookup::route::SiftPlanBudget;
-use crate::preagg::lookup::route::sift_plan_budget_charge;
-
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD};
 use crate::f2::preagg::common::{
     SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_UNSETTLED_DV, SIFT_DREBUILD_COL_DELTA,
     SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV,
 };
-
+use crate::f2::preagg::derived_run::{
+    sift_host_derived_dv_dicts_match, sift_host_derived_dv_dicts_need_dpart,
+    sift_host_derived_dv_diff_prep, sift_host_derived_dv_gran_ndead,
+    sift_host_derived_dv_open_cd_part, sift_host_derived_dv_open_packed,
+    sift_host_derived_dv_pred_end, sift_host_derived_dv_pred_excluded,
+};
+use crate::host::host_alloc_bytes;
+use crate::host::sift_dv_granule_equal;
+use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
+use crate::preagg::lookup::route::{SiftPlanBudget, sift_plan_budget_charge};
+use crate::shared::CSiftCompactLineageView;
+use core::ffi::c_void;
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
+use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CDvCacheEntry {
@@ -73,40 +63,27 @@ struct CDvCacheEntry {
     _pad: [u8; 5],
     dv: *const c_void,
 }
-
 #[inline]
 unsafe fn sift_part_granule_dir(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
 ) -> *const CSiftGranuleDesc {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part) }.cast()
 }
-
 #[inline]
 unsafe fn mark_bit(bits: *mut u64, g: u32) {
-    // SAFETY: caller ensures `g` is within allocated `bits`.
     unsafe { *bits.add((g / 64) as usize) |= 1u64 << (g % 64) };
 }
-
 #[inline]
 unsafe fn test_bit(bits: *const u64, g: u32) -> bool {
-    // SAFETY: caller ensures `g` is within allocated `bits`.
     unsafe { (*bits.add((g / 64) as usize) & (1u64 << (g % 64))) != 0 }
 }
-
 #[inline]
 unsafe fn mark_range_bits(bits: *mut u64, start: u32, count: u32) {
     for g in start..(start + count) {
-        // SAFETY: `bits` covers `start + count` bits.
         unsafe { mark_bit(bits, g) };
     }
 }
-
-/// Checks whether a newly compacted part can reuse prior derived records via compact lineage.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(super) unsafe fn check_part_lineage(
     base: *const c_void,
     s: *const SiftDerivedSourcePart,
@@ -114,7 +91,6 @@ pub(super) unsafe fn check_part_lineage(
     by_granule: bool,
     att_bloom: u64,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG allocations / I/O.
     unsafe {
         if previous.is_null()
             || (*previous).n == 0
@@ -204,7 +180,6 @@ pub(super) unsafe fn check_part_lineage(
         has
     }
 }
-
 unsafe fn dv_cache_get(
     cache: &mut *mut CDvCacheEntry,
     len: &mut usize,
@@ -212,10 +187,8 @@ unsafe fn dv_cache_get(
     index: *mut sift_abi::HostRel,
     r: *const SiftDerivedRecord,
 ) -> *mut CDvCacheEntry {
-    // SAFETY: PG-allocated growable array in temp memory context; zero Rust `Drop`.
     unsafe {
-        let dgen = (*r).link.derived_gen;
-        let cur_len = *len;
+        let (dgen, cur_len) = ((*r).link.derived_gen, *len);
         for i in 0..cur_len {
             let e = (*cache).add(i);
             if (*e).derived_gen == dgen {
@@ -246,7 +219,6 @@ unsafe fn dv_cache_get(
         e
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn diff_dv_inner(
     heap: *mut sift_abi::HostRel,
@@ -262,17 +234,13 @@ unsafe fn diff_dv_inner(
     dirty_bits: *mut u64,
     reasons: &mut u16,
 ) {
-    // SAFETY: runs inside temp PG MemoryContext; zero live `Drop` locals.
     unsafe {
         let desc = &(*source).part;
         let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
-        let mut remap = ptr::null();
-        let mut dicts = ptr::null();
-        let mut local = ptr::null();
-        let mut has_pred = false;
-        let mut bpart_ng = 0u32;
-        let mut bpart_nrows = 0u64;
+        let (mut remap, mut dicts, mut local, mut has_pred) =
+            (ptr::null(), ptr::null(), ptr::null(), false);
+        let (mut bpart_ng, mut bpart_nrows) = (0u32, 0u64);
         sift_host_derived_dv_diff_prep(
             base.cast(),
             bpart,
@@ -299,9 +267,7 @@ unsafe fn diff_dv_inner(
         } else {
             ptr::null()
         };
-        let mut cache = ptr::null_mut();
-        let mut cache_len = 0usize;
-        let mut cache_cap = 0usize;
+        let (mut cache, mut cache_len, mut cache_cap) = (ptr::null_mut(), 0usize, 0usize);
         let mut pos = sift_derived_lower(previous, desc.part_gen);
         let mut r = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
         let mut prior_dv: *const c_void = ptr::null();
@@ -452,8 +418,7 @@ unsafe fn diff_dv_inner(
             };
             let base_gran = r.granule - record_slice_offset(&r);
             for g in start..stop {
-                let pslot = g - base_gran;
-                let mut dv_clean = true;
+                let (pslot, mut dv_clean) = (g - base_gran, true);
                 if !batch_dv
                     && !reuse_dv.is_null()
                     && sift_host_derived_dv_gran_ndead(reuse_dv, g) > 0
@@ -505,11 +470,6 @@ unsafe fn diff_dv_inner(
         }
     }
 }
-
-/// Evaluates DV and col-delta dirty bits and tallies dirty granules/rows/bytes (`dirty_plan.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn diff_preagg_dv_bits(
     heap: *mut sift_abi::HostRel,
@@ -531,7 +491,6 @@ pub(super) unsafe fn diff_preagg_dv_bits(
     cand_bytes_out: &mut u64,
     budget: *mut SiftPlanBudget,
 ) {
-    // SAFETY: runs inside caller's temporary PG memory context; zero live `Drop` locals.
     unsafe {
         let base_rel = sift_host_derived_base_rel(base.cast());
         let bpart = sift_part_open_desc(base_rel.cast(), &(*source).part, (*source).part_id);
@@ -564,9 +523,7 @@ pub(super) unsafe fn diff_preagg_dv_bits(
                 }
             }
         }
-        let mut dg = 0u32;
-        let mut cand_rows = 0u64;
-        let mut cand_bytes = 0u64;
+        let (mut dg, mut cand_rows, mut cand_bytes) = (0u32, 0u64, 0u64);
         for g in g_start..ng {
             if test_bit(dirty_bits, g) {
                 dg += 1;

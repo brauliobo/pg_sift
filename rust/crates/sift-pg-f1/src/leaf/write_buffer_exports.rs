@@ -1,12 +1,3 @@
-//! Direct Rust C-ABI entrypoints replacing `CF_CALL`/`CF_RET` wbuf trampolines
-//! from `src/host_pg/f1_pg_wbuf.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostMemCtx, HostRel};
-
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::arena::sift_rs_cwbuf_arena_gc;
@@ -17,7 +8,10 @@ use crate::wbuf::pending::{
     sift_rs_cwbuf_seal, sift_rs_cwbuf_seal_vacuum,
 };
 use crate::wbuf::{SiftCWbufHintC, SiftSegEntryC};
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::frame::pg_result_out;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_append(
     index: *mut HostRel,
@@ -33,7 +27,6 @@ pub unsafe extern "C" fn sift_cwbuf_append(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_summary(
     index: *mut HostRel,
@@ -47,17 +40,14 @@ pub unsafe extern "C" fn sift_cwbuf_summary(
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_pending(index: *mut u32) -> bool {
     unsafe { pg_result_out(ptr::null_mut(), false, |o| sift_rs_cwbuf_pending(index, o)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_flush(index: *mut HostRel) -> bool {
     unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_flush(index, o)) }
 }
-
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_pend(
@@ -75,36 +65,30 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u64 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal(index, force, o))
     }
 }
-
 pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
     unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_rotate(index, o)) }
 }
-
 pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
     unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(index, o)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_arena_gc() {
     unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_cwbuf_arena_gc()) };
 }
-
 use crate::abi::ws::{SiftParPlanC, SiftUnitZoneC};
 use crate::leaf::reader_vtables::{
     sift_b3_par_begin, sift_b3_par_end, sift_b3_par_morsel, sift_b3_par_morsel_begin,
     sift_b3_par_plan, sift_b3_par_unmatched, sift_b3_par_zones, sift_b3_zone_compile,
     sift_b3_zone_scan_arms, sift_b3_zone_scan_run, sift_b3_zone_scan_table,
 };
-use crate::store_run::zone::sift_rs_f1_dict_has_dict32;
-use crate::store_run::zone::sift_rs_f1_zone_bind_quals;
-use crate::store_run::zone::sift_rs_f1_zone_quals_keys;
-
+use crate::store_run::zone::{
+    sift_rs_f1_dict_has_dict32, sift_rs_f1_zone_bind_quals, sift_rs_f1_zone_quals_keys,
+};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftStoreParOpsC {
@@ -138,7 +122,6 @@ pub struct SiftStoreParOpsC {
     pub morsel_set_cdview: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void)>,
 }
 unsafe impl Sync for SiftStoreParOpsC {}
-
 #[unsafe(no_mangle)]
 pub static sift_f1_par_ops: SiftStoreParOpsC = SiftStoreParOpsC {
     begin: sift_b3_par_begin,
@@ -154,7 +137,6 @@ pub static sift_f1_par_ops: SiftStoreParOpsC = SiftStoreParOpsC {
     morsel_begin_stream: None,
     morsel_set_cdview: None,
 };
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftZoneOpsC {
@@ -213,7 +195,6 @@ pub struct SiftZoneOpsC {
     ),
 }
 unsafe impl Sync for SiftZoneOpsC {}
-
 #[unsafe(no_mangle)]
 pub static sift_f1_zone_ops: SiftZoneOpsC = SiftZoneOpsC {
     table_text: true,
@@ -230,14 +211,12 @@ pub static sift_f1_zone_ops: SiftZoneOpsC = SiftZoneOpsC {
     scan_run: sift_b3_zone_scan_run,
     scan_arms: sift_b3_zone_scan_arms,
 };
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftDictOpsC {
     pub has_dict32: unsafe extern "C" fn(u32, bool, c_int) -> bool,
 }
 unsafe impl Sync for SiftDictOpsC {}
-
 #[unsafe(no_mangle)]
 pub static sift_f1_dict_ops: SiftDictOpsC = SiftDictOpsC {
     has_dict32: sift_rs_f1_dict_has_dict32,

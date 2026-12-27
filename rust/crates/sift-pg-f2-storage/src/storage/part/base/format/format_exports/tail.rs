@@ -1,16 +1,10 @@
-//! Split submodule of `format_exports`.
-
 use super::*;
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_in_memory(
     rel: *mut sift_abi::HostRel,
     pin_ptr: *const CPartIn,
     d_out: *mut CPartDesc,
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin = &*pin_ptr;
         let nsec = pin.nsections as usize;
@@ -50,7 +44,6 @@ pub unsafe fn sift_r3_part_in_memory(
         if inline_bytes == 0 {
             h.inline_meta_off = 0;
         }
-
         if nsec > 0 {
             ptr::copy_nonoverlapping(
                 dir.as_ptr().cast::<u8>(),
@@ -87,15 +80,9 @@ pub unsafe fn sift_r3_part_in_memory(
             pin.part_id,
             false,
         )?;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_part_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_open(
     p_0: *mut sift_abi::HostRel,
@@ -103,14 +90,12 @@ pub unsafe extern "C" fn sift_part_open(
     p_2: u64,
     p_3: u32,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_r3_part_open(p_0, p_1, p_2, p_3, out, eb)
         })
     }
 }
-
 pub unsafe extern "C" fn sift_r3_part_open(
     rel: *mut sift_abi::HostRel,
     header_blk: u32,
@@ -119,16 +104,14 @@ pub unsafe extern "C" fn sift_r3_part_open(
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = open_at_impl(rel, header_blk, part_gen, -1)? };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            *out = open_at_impl(rel, header_blk, part_gen, -1)?;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_open_desc(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
@@ -136,14 +119,11 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let pgen = *pd_part_gen_mut(d.cast_mut());
             if (pd_ext_flags(d) & SIFT_PART_EXT_REMOTE) != 0 {
-                let mut img = ptr::null_mut();
-                let mut len = 0u32;
-                let mut remote = ptr::null_mut();
+                let (mut img, mut len, mut remote) = (ptr::null_mut(), 0u32, ptr::null_mut());
                 let mut rpid = 0u32;
                 let mut eb = SiftErrBuf::zeroed();
                 let rc = sift_r3_pf_tier_host_open_try(
@@ -159,10 +139,8 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
                     return Err(err_from_buf(rc, &eb));
                 }
                 let p = parse_part_impl(rel, img, len, INVALID_BLOCK_NUMBER, pgen, rpid, true)?;
-
                 *part_remote_mut(p) = remote;
                 *out = p;
-
                 return Ok(());
             }
             let hblk = *pd_header_blk_mut(d.cast_mut());
@@ -178,9 +156,6 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_move_tail_guarded(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -190,7 +165,6 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
     guard: *mut sift_abi::HostBuildGuard,
     out: *mut CPartMove,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = part_total_extents(part) as c_int;
         let nextlist = part_nextlist_pages(part);
@@ -206,7 +180,6 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         .cast::<CExtent>();
         let mut nfreed: c_int = 0;
         let mut next: c_int = 0;
-
         let holdoff = sift_r3_pf_holdoff_count();
         let cx = sift_r3_mcxt_current();
         let mut eb = SiftErrBuf::zeroed();
@@ -216,7 +189,6 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-
         let copy_res = (|| -> Result<(), SiftError> {
             let mut at: c_int = 0;
             let mut used = 0u32;
@@ -237,12 +209,10 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                 if end <= cut as u64 {
                     continue;
                 }
-
                 *freed.add(nfreed as usize) = CExtent {
                     start: moved_from,
                     nblocks: (end - moved_from as u64) as u32,
                 };
-
                 nfreed += 1;
                 let mut from = moved_from;
                 while (from as u64) < end {
@@ -284,25 +254,20 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                     part_part_gen(part)
                 )));
             }
-
             crate::f2::storage::part::base::format::bulk_finish_with_point(
                 bw,
                 run,
                 c"sift-part-move-buffered",
             )?;
-
             Ok(())
         })();
         if let Err(e) = copy_res {
             sift_r3_mcxt_switch(cx);
             sift_r3_pf_bulk_abort(bw, run, holdoff);
             scope_free(ext);
-
             return Err(e);
         }
         crate::c::sift_host_free(bw);
-
-        // Write moved header page.
         let mut page_img = [0u64; BLCKSZ / 8];
         let page = page_img.as_mut_ptr().cast::<c_char>();
         let rc = sift_r3_pf_blk_copy_try(rel, part_header_blk(part), page, &mut eb);
@@ -335,13 +300,11 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                 }
             }
         }
-
         ptr::copy_nonoverlapping(
             ext.cast::<u8>(),
             pdata.add(fixed as usize).cast::<u8>(),
             (ninline as usize) * core::mem::size_of::<CExtent>(),
         );
-
         let mut extlist = INVALID_BLOCK_NUMBER;
         if (ninline as c_int) < next {
             let rc = sift_r3_pf_extlist_write_try(
@@ -362,13 +325,11 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         h.ninline_extents = ninline;
         h.extlist_blk = extlist;
         h.inline_meta_off = meta;
-
         sift_r3_pf_page_set_used(
             page,
             fixed + ninline * core::mem::size_of::<CExtent>() as u32 + h.inline_meta_len,
         );
         sift_r3_pf_page_seal(page);
-
         let mut hdr_blk = INVALID_BLOCK_NUMBER;
         let rc = sift_r3_pf_fsm_alloc_meta_try(rel, guard, &mut hdr_blk, &mut eb);
         if rc != SiftStatus::Ok {
@@ -378,7 +339,6 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-
         *freed.add(nfreed as usize) = CExtent {
             start: part_header_blk(part),
             nblocks: 1,
@@ -392,7 +352,6 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             };
             nfreed += 1;
         }
-
         let mut mv = CPartMove {
             header_blk: hdr_blk,
             freed,
@@ -426,7 +385,6 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             )?
             .cast::<CExtent>();
             let mut nnew: c_int = 0;
-
             *made.add(nnew as usize) = CExtent {
                 start: hdr_blk,
                 nblocks: 1,
@@ -443,14 +401,11 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                 *made.add(nnew as usize) = *to.add(i);
                 nnew += 1;
             }
-
             mv.made = made;
             mv.nmade = nnew;
         }
-
         scope_free(ext);
         *out = mv;
-
         Ok(())
     }
 }

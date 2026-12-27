@@ -1,14 +1,4 @@
-//! Rust implementation of `tail_b` (`rows_out`, `placeholder`,
-//! `having_filter_push`) and `tail_c` (`lineage`, `union_partials`), replacing
-//! `src/host_pg/agg_plan_pl_tail_b.c` and `src/host_pg/agg_plan_pl_tail_c.c`.
-
 #![cfg(feature = "host-pg")]
-
-use core::ffi::{c_int, c_void};
-
-use sift_cost::plan_tail::run_plan_tail_entry;
-use sift_host::SiftError;
-
 use crate::plan::abi::rewrite::{
     ANYOID, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_QUERY as TAG_QUERY,
     REWRITE_TAG_RTE as TAG_RTE, REWRITE_TAG_VAR as TAG_VAR,
@@ -17,46 +7,25 @@ use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, group_exprs_ptr, is_pg_count_agg_impl, query_is_simple_arm_impl,
     tree_any, ungroup_expr_impl,
 };
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::lappend_int;
-use crate::plan::bridge::pg::lappend_oid;
-use crate::plan::bridge::pg::list_copy;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1_oid;
-use crate::plan::bridge::pg::list_member_int;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_nth_oid;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_and_qual;
-use crate::plan::bridge::pg::make_arg_list;
-use crate::plan::bridge::pg::make_string_node;
-use crate::plan::bridge::pg::make_tlist_entry;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::pstrdup_bytes;
-use crate::plan::bridge::pg::rt_fetch;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::pg::{
+    copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll, lappend, lappend_int,
+    lappend_oid, list_copy, list_len, list_make1_oid, list_member_int, list_nth, list_nth_oid,
+    list_to_vec, make_and_qual, make_arg_list, make_string_node, make_tlist_entry, make_var,
+    pg_equal, pstrdup_bytes, rt_fetch, run_pg, tag_of,
+};
+use crate::plan::bridge::pt::{PlanRestHost, PtRestHost};
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
-
-// ---- Union partials (tail_c) ----
-
+use core::ffi::{c_int, c_void};
+use sift_cost::plan_tail::run_plan_tail_entry;
+use sift_host::SiftError;
 fn has_cte_ref_walk(n: u64) -> Result<bool, SiftError> {
     tree_any(n, 0x10, &|nd, t| {
         t == TAG_RTE && (node_get(2, nd, 0)[0] & 0xFF) == 6
     })
 }
-
 fn to_arm_mut(n: u64, rti: u32, cols: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
@@ -74,7 +43,6 @@ fn to_arm_mut(n: u64, rti: u32, cols: u64) -> Result<u64, SiftError> {
     }
     expr_replace_kids(n, &nkids)
 }
-
 fn to_comb_mut(
     n: u64,
     rti: u32,
@@ -113,7 +81,6 @@ fn to_comb_mut(
     }
     expr_replace_kids(n, &nkids)
 }
-
 fn collect_plain_arms(s: u64) -> Result<(bool, u64), SiftError> {
     let mut refs = 0u64;
     if !collect_union_arms_impl(s, node_get(1, s, 1)[3], true, true, 0, 0, 0, &mut refs)? {
@@ -128,7 +95,6 @@ fn collect_plain_arms(s: u64) -> Result<(bool, u64), SiftError> {
     }
     Ok((true, refs))
 }
-
 #[allow(clippy::too_many_arguments)]
 fn up_ext_dispatch(
     op: u32,
@@ -247,7 +213,6 @@ fn up_ext_dispatch(
             out[2] = to_comb_mut(q1[2], b as u32, &keys, &aggs, &combs, &mut ok)?;
             let gep = group_exprs_ptr(a)?;
             if gep != 0 {
-                // SAFETY: `gep` points to `rte->groupexprs`.
                 let ge = unsafe { *u2p::<u64>(gep) };
                 out[3] = to_comb_mut(ge, b as u32, &keys, &aggs, &combs, &mut ok)?;
             }
@@ -384,7 +349,6 @@ fn up_ext_dispatch(
             node_set(1, a, 0, 0, 0);
             let gep = group_exprs_ptr(a)?;
             if gep != 0 {
-                // SAFETY: writable `rte->groupexprs`.
                 unsafe { *u2p::<u64>(gep) = in_u64[8] };
             }
             if c != 0 {
@@ -397,13 +361,11 @@ fn up_ext_dispatch(
     }
     Ok(out)
 }
-
 pub unsafe fn sift_agg_cte_drop_restated_at(
     sl: *mut c_void,
     ctes: *mut c_void,
     level: c_int,
 ) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
@@ -418,14 +380,10 @@ pub unsafe fn sift_agg_cte_drop_restated_at(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_cte_drop_restated(sl: *mut c_void, ctes: *mut c_void) -> bool {
-    // SAFETY: delegates to `sift_agg_cte_drop_restated_at`.
     unsafe { sift_agg_cte_drop_restated_at(sl, ctes, 2) }
 }
-
 pub unsafe extern "C" fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
@@ -435,12 +393,10 @@ pub unsafe extern "C" fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> bool {
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_union_partials(q: *mut c_void) -> bool {
     if q.is_null() || (node_get(1, p2u(q), 0)[0] & 1) == 0 {
         return false;
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             PlanRestHost::run_query_entry(1, &up_ext_dispatch, p2u(q))

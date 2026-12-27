@@ -1,21 +1,9 @@
-//! Arm collection and outer key/set/agg compilation for Sift Two-Level Aggregate,
-//! split from `two_plan_api.rs`.
-
-use crate::abi::pg_leaves::list_len;
-use crate::abi::pg_leaves::list_nth_i32;
-use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg::TwoHostOp;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::agg::{SAGG_GEN_PG, SAGG_MAX, SAGG_MIN};
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_ptr};
 use crate::abi::spec::CSiftAggCall;
 use crate::c::{sift_host_alloc, sift_host_realloc};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::pg::CTgvIo;
+use crate::shared::pg::TwoHostOp;
 use crate::two::abi::{
     CTwoArm, CTwoPlan, SIFT_AGG_MAX_KEYS, pg_bms_add_member, pg_bms_free, pg_bms_is_member,
     pg_equal, pg_expr_type_info, pg_lappend, pg_lappend_int, pg_list_member, pg_node_op,
@@ -27,23 +15,23 @@ use crate::two::plan_exports::{
     sift_rs_two_classify_agg_arg, sift_rs_two_is_numeric_gen_agg,
 };
 use crate::two::spine::two_side;
-
-use sift_pg_base::abi::consts::AGG_REFUSE_AGGREGATE;
-use sift_pg_base::abi::consts::AGG_REFUSE_KEY;
-use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SAGG_GEN_PG, SAGG_MAX, SAGG_MIN};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::consts::{AGG_REFUSE_AGGREGATE, AGG_REFUSE_KEY, SIFT_AGG_SCALE_DATUM};
 pub const AGG_REFUSE_TWO_ARMS: u32 = 13;
-
 unsafe fn pg_strdup_msg(s: &str, eb: *mut SiftErrBuf) -> Result<*mut c_char, SiftStatus> {
-    let raw =
-        unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), s.len() + 1, 0, false, eb) };
-    if raw.is_null() {
-        return Err(SiftStatus::ErrOom);
+    unsafe {
+        let raw = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), s.len() + 1, 0, false, eb);
+        if raw.is_null() {
+            return Err(SiftStatus::ErrOom);
+        }
+        sift_pg_base::guard::write_cstr(raw.cast::<u8>(), s.as_ref());
+        Ok(raw.cast::<c_char>())
     }
-    // SAFETY: copies `s` and NUL terminator into freshly allocated PG memory.
-    unsafe { sift_pg_base::guard::write_cstr(raw.cast::<u8>(), s.as_ref()) };
-    Ok(raw.cast::<c_char>())
 }
-
 pub unsafe fn refused(
     t: &mut CTwoPlan,
     code: u32,
@@ -56,7 +44,6 @@ pub unsafe fn refused(
     }
     Ok(false)
 }
-
 pub unsafe fn two_phvs(
     n: *mut c_void,
     t: &mut CTwoPlan,
@@ -69,14 +56,12 @@ pub unsafe fn two_phvs(
     let [_, _, rewritten, ..] = io.p;
     Ok(rewritten)
 }
-
 unsafe fn add_arm(
     t: &mut CTwoPlan,
     rel: *mut c_void,
     vars: *mut sift_abi::PgList,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut io = CTgvIo::default().integers(&[19]).ptrs((rel,));
         two_call(TwoHostOp::Plan as u32, &mut io, eb)?;
@@ -182,7 +167,6 @@ unsafe fn add_arm(
             }
             t.arm = raw.cast::<CTwoArm>();
         }
-
         *t.arm.add(t.narms as usize) = CTwoArm {
             rel: rel.cast(),
             sub,
@@ -190,12 +174,10 @@ unsafe fn add_arm(
             id,
             path: scan_path,
         };
-
         t.narms += 1;
         Ok(true)
     }
 }
-
 unsafe fn collect_arms(
     t: &mut CTwoPlan,
     parent_rti: u32,
@@ -203,7 +185,6 @@ unsafe fn collect_arms(
     visited: &mut *mut sift_abi::PgBitmapset,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pg_bms_is_member(parent_rti as c_int, *visited) {
             return refused(
@@ -257,7 +238,6 @@ unsafe fn collect_arms(
         Ok(found && t.narms > 0)
     }
 }
-
 pub unsafe fn arms_of(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let mut io = CTgvIo::default()
         .integers(&[24])
@@ -278,63 +258,64 @@ pub unsafe fn arms_of(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, Sif
     unsafe { pg_bms_free(visited) };
     Ok(found && t.candidate)
 }
-
 unsafe fn input_of(
     t: &mut CTwoPlan,
     e: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    let e2 = unsafe { two_phvs(e, t, eb) }?;
-    let n = list_len(t.inputs);
-    for i in 0..n {
-        let inp = list_nth_ptr(t.inputs, i);
-        if unsafe { pg_equal(inp, e2, eb) }? {
-            return Ok(i + 1);
+    unsafe {
+        let e2 = two_phvs(e, t, eb)?;
+        let n = list_len(t.inputs);
+        for i in 0..n {
+            let inp = list_nth_ptr(t.inputs, i);
+            if pg_equal(inp, e2, eb)? {
+                return Ok(i + 1);
+            }
         }
+        t.inputs = pg_lappend(t.inputs, e2, eb)?;
+        Ok(list_len(t.inputs))
     }
-    t.inputs = unsafe { pg_lappend(t.inputs, e2, eb) }?;
-    Ok(list_len(t.inputs))
 }
-
 unsafe fn cell_expr_ok(
     t: &mut CTwoPlan,
     e: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let e2 = unsafe { two_phvs(e, t, eb) }?;
-    let [valid, ..] = unsafe { pg_node_op(9, e2, eb) }?.b;
-    if !valid {
-        return Ok(false);
-    }
-    let vars = unsafe { pg_pull_vars(e2, false, eb) }?;
-    let n = list_len(vars);
-    for i in 0..n {
-        if unsafe { two_side(t, list_nth_ptr(vars, i), eb) }? < 0 {
+    unsafe {
+        let e2 = two_phvs(e, t, eb)?;
+        let [valid, ..] = pg_node_op(9, e2, eb)?.b;
+        if !valid {
             return Ok(false);
         }
+        let vars = pg_pull_vars(e2, false, eb)?;
+        let n = list_len(vars);
+        for i in 0..n {
+            if two_side(t, list_nth_ptr(vars, i), eb)? < 0 {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
-
 unsafe fn input_col(
     t: &mut CTwoPlan,
     e: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<CSiftAggCol, SiftStatus> {
-    let e2 = unsafe { two_phvs(e, t, eb) }?;
-    let (_, typid, _, collid) = unsafe { pg_expr_type_info(e2, eb) }?;
-    let native = crate::host::sift_agg_type_native(typid);
-    let attno = unsafe { input_of(t, e2, eb) }?;
-    let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
-    col.attno = attno;
-    col.typid = typid;
-    col.scale = if native { 0 } else { SIFT_AGG_SCALE_DATUM };
-    col.collid = collid;
-    Ok(col)
+    unsafe {
+        let e2 = two_phvs(e, t, eb)?;
+        let (_, typid, _, collid) = pg_expr_type_info(e2, eb)?;
+        let native = crate::host::sift_agg_type_native(typid);
+        let attno = input_of(t, e2, eb)?;
+        let mut col: CSiftAggCol = core::mem::zeroed();
+        col.attno = attno;
+        col.typid = typid;
+        col.scale = if native { 0 } else { SIFT_AGG_SCALE_DATUM };
+        col.collid = collid;
+        Ok(col)
+    }
 }
-
 pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut io = CTgvIo::default().integers(&[25]).ptrs((t.root,));
         two_call(TwoHostOp::Plan as u32, &mut io, eb)?;
@@ -391,7 +372,6 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
                 );
             }
             (*t.spec).nkeys += 1;
-
             super::ops::add_target(&mut t.scan_tlist, e)
                 .map_err(|e| crate::guard::write_error(eb, &e))?;
             if idx < npgc {
@@ -415,7 +395,6 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
         Ok(true)
     }
 }
-
 unsafe fn key_index_of(t: &CTwoPlan, sref: u32, eb: *mut SiftErrBuf) -> Result<c_int, SiftStatus> {
     let group_position = unsafe {
         super::ops::group_index(t.root.cast(), u64::from(sref))
@@ -423,9 +402,7 @@ unsafe fn key_index_of(t: &CTwoPlan, sref: u32, eb: *mut SiftErrBuf) -> Result<c
     }?;
     Ok(group_position as c_int)
 }
-
 pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut io = CTgvIo::default().integers(&[28]).ptrs((t.root,));
         two_call(TwoHostOp::Plan as u32, &mut io, eb)?;
@@ -461,7 +438,6 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
                     eb,
                 );
             }
-
             let at = (*t.spec).nsets as usize;
             *(*t.spec).set_mask.add(at) = mask;
             (*t.spec).nsets += 1;
@@ -469,7 +445,6 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
         Ok(true)
     }
 }
-
 unsafe fn compile_agg(
     t: &mut CTwoPlan,
     a: *mut c_void,
@@ -578,13 +553,11 @@ unsafe fn compile_agg(
     }
     Ok(true)
 }
-
 pub unsafe fn compile_aggs(
     t: &mut CTwoPlan,
     exprs: *mut sift_abi::PgList,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let all = pg_pull_vars(exprs.cast(), true, eb)?;
         let nall = list_len(all);
@@ -617,10 +590,8 @@ pub unsafe fn compile_aggs(
         if agg_raw.is_null() || func_raw.is_null() {
             return Err(SiftStatus::ErrOom);
         }
-
         (*t.spec).agg = agg_raw.cast::<CSiftAggCall>();
         (*t.spec).func = func_raw;
-
         for idx in 0..na {
             let n = list_nth_ptr(aggs.cast(), idx);
             let mut in_tl = false;
@@ -659,7 +630,6 @@ pub unsafe fn compile_aggs(
                     eb,
                 );
             }
-
             super::ops::add_target(&mut t.scan_tlist, n)
                 .map_err(|e| crate::guard::write_error(eb, &e))?;
         }

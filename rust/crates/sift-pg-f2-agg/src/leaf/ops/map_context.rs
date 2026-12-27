@@ -1,44 +1,33 @@
+use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
 use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
-
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::ZoneVerdict;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_b;
-use sift_pg_f2_storage::storage::leaf::pg_chunk_cx;
-use sift_pg_f2_storage::storage::leaf::pg_list_len;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
+use sift_pg_f2_storage::storage::leaf::{
+    F2AggLeafArgs, call_b, pg_chunk_cx, pg_list_len, pg_list_nth,
+};
 pub(crate) fn sift_pg_map_my_pid() -> u32 {
     let a = unsafe { leaf::primitives::Catalog230::default().query() };
     a.oid5
 }
-
 pub(crate) use crate::leaf::ops::two_level_storage::sift_f2pg_two_agg_force as sift_pg_map_force_agg;
-
 pub unsafe fn sift_pg_map_granule_rows() -> u32 {
     let a = unsafe { leaf::primitives::Catalog230::default().query() };
     a.oid3
 }
-
 pub(crate) unsafe fn sift_pg_map_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
     unsafe { pg_chunk_cx(p) }
 }
-
 pub(crate) unsafe fn sift_pg_map_list_len(l: *const PgList) -> c_int {
     unsafe { pg_list_len(l) }
 }
-
 pub(crate) unsafe fn sift_pg_map_list_nth(l: *const PgList, idx: c_int) -> *mut c_void {
     unsafe { pg_list_nth(l, idx) }
 }
-
 pub(crate) unsafe fn sift_pg_map_list_append(
     l: *mut PgList,
     item: *mut c_void,
@@ -50,40 +39,32 @@ pub(crate) unsafe fn sift_pg_map_list_append(
     }
     a.arg0.cast()
 }
-
 pub(crate) unsafe fn sift_pg_map_var_attno(v: *const c_void) -> c_int {
     let a = unsafe { node_view(v.cast_mut(), false) };
     a.attno
 }
-
 pub(crate) fn sift_pg_map_base_type(typid: u32) -> u32 {
     let a = unsafe { leaf::primitives::GetBaseType::new(typid).query() };
     a.oid0
 }
-
 pub(crate) unsafe fn sift_pg_map_index_has_pred(idx: *mut HostRel) -> bool {
     let a = unsafe { leaf::primitives::Catalog::new(idx.cast()).query() };
     a.flag0
 }
-
 pub(crate) unsafe fn sift_pg_map_sink_is_scope(sink: *const c_void) -> bool {
     let a = unsafe { leaf::preaggregate::Value::new(sink.cast_mut()).query() };
     a.flag0
 }
-
 pub(crate) unsafe fn sift_pg_map_float_overflow(err: *mut SiftErrBuf) {
     let mut a = leaf::primitives::FloatOverflowError::default();
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_span_unref(s: *mut c_void) {
     let _a = unsafe { leaf::preaggregate::PreaggSpanUnref::new(s).query() };
 }
-
 pub(crate) unsafe fn sift_pg_map_span_ref(s: *mut c_void) {
     let _a = unsafe { leaf::preaggregate::PreaggSpanRef::new(s).query() };
 }
-
 pub(crate) unsafe fn sift_pg_map_note_elem_hit(
     s: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -95,7 +76,6 @@ pub(crate) unsafe fn sift_pg_map_note_elem_hit(
             .query()
     };
 }
-
 pub(crate) unsafe fn sift_pg_map_cell_count_get<T>(
     c: *const c_void,
     k: c_int,
@@ -107,7 +87,6 @@ pub(crate) unsafe fn sift_pg_map_cell_count_get<T>(
     };
     a.flag0
 }
-
 pub(crate) unsafe fn sift_pg_map_record_covers_offer(
     st: *const c_void,
     rec: *const SiftDerivedRecord,
@@ -123,15 +102,12 @@ pub(crate) unsafe fn sift_pg_map_record_covers_offer(
     };
     a.flag0
 }
-
 pub(crate) unsafe fn sift_pg_map_part_cube_stats<O>(cubes: *const c_void, k: c_int, out: *mut O) {
     let _a = unsafe {
         leaf::preaggregate::PreaggPartCubeStats::new(k, cubes.cast_mut(), out.cast()).query()
     };
 }
-
 pub(crate) use crate::leaf::ops::two_level_storage::sift_f2pg_two_rel_has_emb_preagg as sift_pg_map_rel_has_embedded_preagg;
-
 pub(crate) unsafe fn sift_pg_map_elem_eval(
     eev: *mut c_void,
     ev: *const CSiftVec,
@@ -142,7 +118,6 @@ pub(crate) unsafe fn sift_pg_map_elem_eval(
     let mut a = leaf::preaggregate::AggElemEval::new(n, eev, ev.cast_mut().cast(), keep.cast());
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_un_emit_derive_all(
     em: *const c_void,
     n: u32,
@@ -151,7 +126,6 @@ pub(crate) unsafe fn sift_pg_map_un_emit_derive_all(
     let mut a = leaf::preaggregate::UnEmitDerivePairs::new(n, em.cast_mut());
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_un_emit_derive(
     em: *const c_void,
     k: c_int,
@@ -165,7 +139,6 @@ pub(crate) unsafe fn sift_pg_map_un_emit_derive(
         .ptrs((em.cast_mut(),));
     unsafe { call_b(104, &mut a, err) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_map_group_update_dist<B>(
     g: *mut c_void,
@@ -188,7 +161,6 @@ pub(crate) unsafe fn sift_pg_map_group_update_dist<B>(
     );
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_group_update_cells<B>(
     g: *mut c_void,
     bs: *const B,
@@ -206,7 +178,6 @@ pub(crate) unsafe fn sift_pg_map_group_update_cells<B>(
     );
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_dist_read<G, R>(
     g: *const G,
     r: *const R,
@@ -219,7 +190,6 @@ pub(crate) unsafe fn sift_pg_map_dist_read<G, R>(
     }
     a.arg0.cast()
 }
-
 pub(crate) unsafe fn sift_pg_map_dist_values<R>(
     r: *const R,
     b: *const u8,
@@ -239,7 +209,6 @@ pub(crate) unsafe fn sift_pg_map_dist_values<R>(
     }
     a.oid0
 }
-
 pub(crate) unsafe fn sift_pg_map_dist_batch_read<G, R>(
     g: *const G,
     refs: *const *const R,
@@ -255,7 +224,6 @@ pub(crate) unsafe fn sift_pg_map_dist_batch_read<G, R>(
     );
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_eval_jexpr<B, O>(
     pg: *mut c_void,
     ins: *const *const CSiftVec,
@@ -271,7 +239,6 @@ pub(crate) unsafe fn sift_pg_map_eval_jexpr<B, O>(
     );
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_gran_wire_len(
     rel: *mut HostRel,
     pp: *const c_void,
@@ -285,7 +252,6 @@ pub(crate) unsafe fn sift_pg_map_gran_wire_len(
     }
     a.value0
 }
-
 pub(crate) unsafe fn sift_pg_map_gran_live_dirty(
     st: *const c_void,
     rec: *const SiftDerivedRecord,
@@ -303,7 +269,6 @@ pub(crate) unsafe fn sift_pg_map_gran_live_dirty(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_part_open_desc(
     rel: *mut HostRel,
     desc: *const c_void,
@@ -315,7 +280,6 @@ pub(crate) unsafe fn sift_pg_map_part_open_desc(
     }
     a.arg0
 }
-
 pub(crate) unsafe fn sift_pg_map_cell_counts_read(
     idx: *mut HostRel,
     part: *const c_void,
@@ -327,7 +291,6 @@ pub(crate) unsafe fn sift_pg_map_cell_counts_read(
     }
     a.arg0
 }
-
 pub(crate) unsafe fn sift_pg_map_stored_implied_preds(
     st: *const c_void,
     rel: *mut HostRel,
@@ -348,7 +311,6 @@ pub(crate) unsafe fn sift_pg_map_stored_implied_preds(
     }
     a.arg0.cast()
 }
-
 pub(crate) unsafe fn sift_pg_map_stored_sort<Q>(
     list: *mut c_void,
     pref: u32,
@@ -366,7 +328,6 @@ pub(crate) unsafe fn sift_pg_map_stored_sort<Q>(
     );
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_pg_map_derived_list_gran_ok(
     d: *const c_void,
     pb: *const c_void,
@@ -380,7 +341,6 @@ pub(crate) unsafe fn sift_pg_map_derived_list_gran_ok(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_derived_list_granule_current(
     lb: *mut c_void,
     d: *const c_void,
@@ -396,7 +356,6 @@ pub(crate) unsafe fn sift_pg_map_derived_list_granule_current(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_rows_known(
     vet: *mut c_void,
     vis: *mut c_void,
@@ -406,7 +365,6 @@ pub(crate) unsafe fn sift_pg_map_rows_known(
     let mut a = leaf::preaggregate::AggPreaggRowsKnown::new(vet, vis, o.cast_mut().cast());
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_dead_baked(
     st: *const c_void,
     rec: *const SiftDerivedRecord,
@@ -420,7 +378,6 @@ pub(crate) unsafe fn sift_pg_map_dead_baked(
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_pg_map_vqual_absence(
     vq: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -437,7 +394,6 @@ pub(crate) unsafe fn sift_pg_map_vqual_absence(
         _ => ZoneVerdict::ZMaybe,
     }
 }
-
 pub(crate) unsafe fn sift_pg_map_gran_read_view<O>(
     rel: *mut HostRel,
     pp: *const c_void,

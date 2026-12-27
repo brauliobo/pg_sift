@@ -1,17 +1,24 @@
-//! Direct Rust cutover for `src/col/f2/agg/map_preagg_bind.c`
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::{contract_emit, fold_cover}`.
-
 pub(crate) use crate::leaf::ops::{sift_pg_map_bind_filter_clause, sift_pg_map_where_bin_mask};
 pub(crate) mod payload;
 pub(crate) mod stored;
-pub(crate) use payload::*;
-pub(crate) use stored::*;
-
+use crate::common::{err_failed, host_alloc_in};
+use crate::consts::{
+    DIST_SRC_DIM, DIST_SRC_NONE, MAP_BIN_COUNT, MAP_DIST_ONLY, MAP_ROWS_COUNT, MAP_ROWS_ONLY,
+    SIFT_PDIM_DATE_MONTH, SIFT_PDIM_MONTH,
+};
+use crate::map::abi::{CMapBind, CMapPreagg, SIFT_AGG_XELEM_COLS};
+use crate::map::contract::{map_enum_bind_dispatch_rs, sift_pg_map_dist_notnull_elem};
+use crate::map::dim::sift_agg_map_dim_bind_cube;
+use crate::preagg::dist::{sift_agg_preagg_bind_dist_attr, sift_agg_preagg_row_dim_leaf};
+use crate::preagg::elem::dicts::{
+    sift_agg_preagg_bind_nullflag_preds, sift_agg_preagg_find_dim, sift_agg_preagg_find_meas,
+    sift_agg_preagg_fn_map,
+};
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use std::sync::Mutex;
-
+pub(crate) use payload::*;
 use sift_abi::agg::{SAGG_C_TEXT, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG};
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -23,32 +30,14 @@ use sift_f2_agg::map_preagg::contract_emit::{
 };
 use sift_f2_agg::map_preagg::fold_cover::{MapSpecRingCache, MapSpecRingEntry};
 use sift_f2_preagg::{DimKind, trunc_stride};
-
-use crate::common::{err_failed, host_alloc_in};
-use crate::map::abi::{CMapBind, CMapPreagg, SIFT_AGG_XELEM_COLS};
-use crate::map::contract::{map_enum_bind_dispatch_rs, sift_pg_map_dist_notnull_elem};
-use crate::map::dim::sift_agg_map_dim_bind_cube;
-use crate::preagg::dist::{sift_agg_preagg_bind_dist_attr, sift_agg_preagg_row_dim_leaf};
-use crate::preagg::elem::dicts::{
-    sift_agg_preagg_bind_nullflag_preds, sift_agg_preagg_find_dim, sift_agg_preagg_find_meas,
-    sift_agg_preagg_fn_map,
-};
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use sift_pg_agg_exec::filter_eval::CSiftClause;
 use sift_pg_base::guard::opt_slice_mut;
-
-use crate::consts::{
-    DIST_SRC_DIM, DIST_SRC_NONE, MAP_BIN_COUNT, MAP_DIST_ONLY, MAP_ROWS_COUNT, MAP_ROWS_ONLY,
-    SIFT_PDIM_DATE_MONTH, SIFT_PDIM_MONTH,
-};
-
+use std::sync::Mutex;
+pub(crate) use stored::*;
 const BIND_LAYOUT_BYTES: usize = 7304;
 const MAP_SPEC_CACHE_SIZE: usize = 16;
-
 static SPEC_RING: Mutex<Option<MapSpecRingCache<[u8; BIND_LAYOUT_BYTES]>>> = Mutex::new(None);
-
 pub(crate) use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_elem_eval_cols;
-
 #[inline]
 unsafe fn col_dim_rs(
     m: &CMapPreagg,
@@ -57,7 +46,6 @@ unsafe fn col_dim_rs(
     pb: &CMapBind,
     c: c_int,
 ) -> c_int {
-    // SAFETY: `m`, `o`, `cd`, `pb` valid.
     unsafe {
         let leaf = crate::two::fill::derived::sift_derived_list_elem_leaf(
             m.u.cast(),
@@ -69,7 +57,6 @@ unsafe fn col_dim_rs(
         sift_agg_preagg_find_dim(cd, leaf)
     }
 }
-
 #[inline]
 unsafe fn dist_notnull_rs(
     m: &CMapPreagg,
@@ -79,7 +66,6 @@ unsafe fn dist_notnull_rs(
     dist_mode: u8,
     nn_out: &mut c_int,
 ) -> bool {
-    // SAFETY: `m`, `o`, `cd`, `nn_out` valid.
     unsafe {
         let nn_slot = sift_pg_map_dist_notnull_elem(m.spec, fclause);
         if nn_slot < 0 {
@@ -98,11 +84,6 @@ unsafe fn dist_notnull_rs(
         true
     }
 }
-
-/// Evaluates `bin_pred_mask` for a `SiftPred` (callback for `sift_agg_elem_eval_where_mask`).
-///
-/// # Safety
-/// `pred`, `ctx` (`CSiftPreaggCubeDesc`), and `mask_out` must be valid.
 pub(crate) unsafe extern "C" fn bin_pred_mask_cb(
     pred: *const u8,
     ctx: *const c_void,
@@ -111,7 +92,6 @@ pub(crate) unsafe extern "C" fn bin_pred_mask_cb(
     if pred.is_null() || ctx.is_null() || mask_out.is_null() {
         return false;
     }
-    // SAFETY: `pred` is a 128-byte `SiftPred` and `ctx` is `CSiftPreaggCubeDesc`.
     unsafe {
         let cd = &*ctx.cast::<CSiftPreaggCubeDesc>();
         let op = *pred.cast::<u32>();
@@ -127,11 +107,6 @@ pub(crate) unsafe extern "C" fn bin_pred_mask_cb(
         }
     }
 }
-
-/// Rust implementation of `bind_aggs` (`map_preagg_bind.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn bind_aggs_rs(
     m: *const CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -142,7 +117,6 @@ pub(crate) unsafe fn bind_aggs_rs(
     if m.is_null() || o.is_null() || cd.is_null() || pb.is_null() || dict.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let mr = &*m;
         let u = &*mr.u;
@@ -238,11 +212,6 @@ pub(crate) unsafe fn bind_aggs_rs(
         true
     }
 }
-
-/// Rust implementation of `bind_dims` (`map_preagg_bind.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn bind_dims_rs(
     m: *const CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -255,10 +224,8 @@ pub(crate) unsafe fn bind_dims_rs(
     if m.is_null() || o.is_null() || cd.is_null() || pb.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
-        let mr = &*m;
-        let cdr = &*cd;
+        let (mr, cdr) = (&*m, &*cd);
         let pbr = &mut *pb;
         let spec = &*mr.spec;
         let kind = if sift_agg_preagg_fn_map((*spec.ext).elem.r#fn) {
@@ -395,11 +362,6 @@ pub(crate) unsafe fn bind_dims_rs(
         pbr.pbind.nf_dim < 0 || pbr.pbind.nf_want != 2
     }
 }
-
-/// Rust implementation of `bind_bins` (`map_preagg_bind.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn bind_bins_rs(
     m: *const CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -410,10 +372,8 @@ pub(crate) unsafe fn bind_bins_rs(
     if m.is_null() || o.is_null() || cd.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
-        let mr = &*m;
-        let cdr = &*cd;
+        let (mr, cdr) = (&*m, &*cd);
         let pbr = &mut *pb;
         let spec = &*mr.spec;
         pbr.bcol = -1;
@@ -448,8 +408,7 @@ pub(crate) unsafe fn bind_bins_rs(
         if pbr.bcol < 0 {
             return true;
         }
-        let mut where_mask = 0x3Fu8;
-        let mut has_where = false;
+        let (mut where_mask, mut has_where) = (0x3Fu8, false);
         let naggs = spec.naggs.max(0) as usize;
         if !mr.eev.is_null() && ((sift_agg_elem_eval_cols(mr.eev) >> (pbr.bcol as u32)) & 1) != 0 {
             if !sift_pg_map_where_bin_mask(
@@ -488,8 +447,7 @@ pub(crate) unsafe fn bind_bins_rs(
         {
             sift_pg_map_bind_filter_clause(mr.spec.cast(), f as c_int, &mut cl, err);
             return_on_error!(err, false);
-            let mut cmask = 0x3Fu8;
-            let mut p = 0usize;
+            let (mut cmask, mut p) = (0x3Fu8, 0usize);
             let np = cl.npred.max(0) as usize;
             while p < np {
                 let grp = cl.pred[p].group;
@@ -556,12 +514,6 @@ pub(crate) unsafe fn bind_bins_rs(
             || (cdr.bin_cut[0] < mid && mid < cdr.bin_cut[1])
     }
 }
-
-/// Looks up a cached map-preagg index spec in the 16-slot ring buffer.
-/// Returns `0` on miss, `1` on hit-ok, `-1` on hit-not-ok.
-///
-/// # Safety
-/// Out pointers are writable when returning `1`.
 pub(crate) unsafe fn spec_ring_get_rs(
     oid: u32,
     base_oid: u32,
@@ -578,7 +530,6 @@ pub(crate) unsafe fn spec_ring_get_rs(
         if !e.ok {
             return -1;
         }
-        // SAFETY: caller provides valid writable out pointers.
         unsafe {
             sift_pg_base::guard::write_opt(group_leaf_out, e.group_leaf);
             *gran_out = e.gran;
@@ -590,11 +541,6 @@ pub(crate) unsafe fn spec_ring_get_rs(
     }
     0
 }
-
-/// Inserts a non-predicated map-preagg index spec into the 16-slot ring buffer.
-///
-/// # Safety
-/// `layout` must be valid for `BIND_LAYOUT_BYTES` bytes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn spec_ring_put_rs(
     oid: u32,
@@ -608,7 +554,6 @@ pub(crate) unsafe fn spec_ring_put_rs(
 ) {
     let mut buf = [0u8; BIND_LAYOUT_BYTES];
     if !layout.is_null() {
-        // SAFETY: `layout` covers `SiftPreaggBindLayout` (`7304` bytes).
         unsafe {
             ptr::copy_nonoverlapping(
                 layout,
@@ -631,5 +576,4 @@ pub(crate) unsafe fn spec_ring_put_rs(
         });
     }
 }
-
 pub(crate) use crate::leaf::ops::{sift_pg_map_list_append, sift_pg_map_stored_open};

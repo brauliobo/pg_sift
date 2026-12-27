@@ -1,12 +1,4 @@
-//! Live C-ABI cutover replacing `src/col/f2/l0/slab_flush.c`.
-
-use core::ffi::c_void;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+use crate::f2::consts::{PART_LOCK_CHANGE, PART_LOCK_FLUSH};
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::ops::hot::{hot_flush_impl, lock_range_impl};
@@ -22,34 +14,27 @@ use crate::f2::storage::l0::ops::{
     sift_r3_l0_slab_is_href_try, spec_kinds, spec_ncols, spec_nsort, spec_time_cols,
 };
 use crate::f2::storage::l0::uniq::pe_part_id;
-
-use crate::f2::consts::{PART_LOCK_CHANGE, PART_LOCK_FLUSH};
-
-// ---- Direct non-throwing C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub unsafe fn sift_l0_bounds_set_keys(
     b_ptr: *mut CL0Bounds,
     key_sig: u32,
     lo: *const u8,
     hi: *const u8,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = &mut *b_ptr;
         b.flags |= SIFT_L0B_HAS_KEYS;
         b.key_sig = key_sig;
-
         ptr::copy_nonoverlapping(lo, b.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
         ptr::copy_nonoverlapping(hi, b.key_hi.as_mut_ptr(), SIFT_BOUND_BYTES);
         sift_r3_l0_bound_set_tid(b.key_lo.as_mut_ptr(), 0);
         sift_r3_l0_bound_set_tid(b.key_hi.as_mut_ptr(), SIFT_BOUND_TID_MAX);
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_l0_bounds_empty_known(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> CL0Bounds {
@@ -59,7 +44,6 @@ pub unsafe fn sift_l0_bounds_empty_known(
     }
     if spec_nsort(spec) > 0 {
         b.flags |= SIFT_L0B_HAS_KEYS;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         b.key_sig = unsafe { sift_f2_spec_key_sig(spec) };
     }
     let tc = spec_time_cols(spec);
@@ -72,15 +56,11 @@ pub unsafe fn sift_l0_bounds_empty_known(
     }
     b
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_l0_bounds_from_cells(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     key: *const u8,
     cells: *const u8,
 ) -> CL0Bounds {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut b = CL0Bounds::default();
         if spec.is_null() || cells.is_null() {
@@ -115,20 +95,13 @@ pub unsafe fn sift_l0_bounds_from_cells(
         b
     }
 }
-
-// ---- Throwing C entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_flush_available(
     rel: *mut HostRel,
     entry: *const c_void,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut l0_head = INVALID_BLOCK_NUMBER;
-        let mut bounds = CL0Bounds::default();
+        let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
         let mut tv = [0u64; 36];
         let mut eb = SiftErrBuf::zeroed();
         let rc = sift_r3_l0_part_tail_read_try(
@@ -160,9 +133,6 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_flush_cold(
     rel: *mut HostRel,
     part_id: u64,
@@ -172,14 +142,12 @@ pub unsafe fn sift_r3_l0_slab_flush_cold(
     started: *const u64,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         host_result!(sift_r3_l0_slab_flush_cold_try(
             rel, part_id, key_lo, spec, head, started, out
         ))
     }
 }
-
 pub(super) fn read_part_tail(
     rel: *mut HostRel,
     entry: *const c_void,
@@ -187,12 +155,8 @@ pub(super) fn read_part_tail(
     bounds: &mut CL0Bounds,
     tv: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads partition tail into `head`/`bounds`/`tv` under `SIFT_HOST_TRY`.
     unsafe { host_result!(sift_r3_l0_part_tail_read_try(rel, entry, head, bounds, tv)) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_flush_at(
     rel: *mut HostRel,
     mut part_id: u64,
@@ -201,12 +165,9 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
     expect_head: u32,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
-        let mut skip = false;
-        let mut started = 0u64;
-        let mut active = false;
+        let (mut skip, mut started, mut active) = (false, 0u64, false);
         let rc = sift_r3_l0_slab_flush_at_prep_try(
             rel,
             part_id,
@@ -223,9 +184,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             return Ok(());
         }
         let admission: *const u64 = if active { &started } else { ptr::null() };
-        let start_lo = key_lo;
-        let requested = part_id;
-        let mut first_seen = expect_head;
+        let (start_lo, requested, mut first_seen) = (key_lo, part_id, expect_head);
         let mut entry = [0u64; 24];
         let head: u32;
         loop {
@@ -239,8 +198,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-            let mut l0_head = INVALID_BLOCK_NUMBER;
-            let mut bounds = CL0Bounds::default();
+            let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
             let mut tv = [0u64; 36];
             if let Err(e) = read_part_tail(
                 rel,
@@ -297,7 +255,6 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             key_lo = start_lo;
             part_id = requested;
         }
-
         let body_res = (|| -> Result<bool, SiftError> {
             let mut href = false;
             let rc = sift_r3_l0_slab_is_href_try(rel, part_id, head, &mut href, &mut eb);
@@ -332,12 +289,10 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             }
             Ok(flushed)
         })();
-
         if sift_r3_l0_part_lock_held(rel, part_id, PART_LOCK_CHANGE) {
             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
         }
         sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_FLUSH);
-
         let flushed = body_res?;
         let rc = sift_r3_l0_pace_pay_try(&mut eb);
         if rc != SiftStatus::Ok {
@@ -355,7 +310,6 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
         Ok(())
     }
 }
-
 pub(crate) fn hot_widen_bounds_impl(
     rel: *mut HostRel,
     part_id: u64,
@@ -364,15 +318,13 @@ pub(crate) fn hot_widen_bounds_impl(
     dir: u32,
     bounds: *const CL0Bounds,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if bounds.is_null() {
             return Ok(true);
         }
         let mut entry = [0u64; 24];
         let mut tv = [0u64; 36];
-        let mut l0_head = INVALID_BLOCK_NUMBER;
-        let mut cur_b = CL0Bounds::default();
+        let (mut l0_head, mut cur_b) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_r3_l0_manifest_route_check_try(
                 rel,

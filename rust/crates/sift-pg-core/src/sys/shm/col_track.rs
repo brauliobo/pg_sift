@@ -1,14 +1,7 @@
-//! Live C-ABI cutover for `src/col/am/track.c` and `src/col/am/ioss.c` (deleted).
-
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
 use std::collections::HashMap;
-
-// ============================================================================
-// 1. Trigger-served cache state (`src/col/am/track.c`)
-// ============================================================================
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CColTrackEntry {
@@ -22,7 +15,6 @@ pub struct CColTrackEntry {
     #[cfg(feature = "testing")]
     pub muted: bool,
 }
-
 impl Default for CColTrackEntry {
     fn default() -> Self {
         Self {
@@ -38,13 +30,11 @@ impl Default for CColTrackEntry {
         }
     }
 }
-
 struct TrackCache {
     generation: u64,
     messages: u64,
     entries: HashMap<u32, Box<CColTrackEntry>>,
 }
-
 impl TrackCache {
     fn new() -> Self {
         Self {
@@ -54,17 +44,14 @@ impl TrackCache {
         }
     }
 }
-
 thread_local! {
     static TRACK_CACHE: RefCell<TrackCache> = RefCell::new(TrackCache::new());
 }
-
 pub extern "C" fn sift_rs_col_track_bump_gen() {
     TRACK_CACHE.with(|cell| {
         cell.borrow_mut().generation += 1;
     });
 }
-
 pub extern "C" fn sift_rs_col_track_end_xact() {
     let entries: Vec<Box<CColTrackEntry>> = TRACK_CACHE.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -72,17 +59,10 @@ pub extern "C" fn sift_rs_col_track_end_xact() {
     });
     for e in entries {
         if let Some(rel_fn) = e.release {
-            // SAFETY: registered release callback is non-throwing.
             unsafe { rel_fn(e.state) };
         }
     }
 }
-
-/// Looks up or creates a `CColTrackEntry` for `trigger`, updating generation from `sinval_counter`.
-/// Sets `*out_needs_refresh` to `true` when `entry->generation != current_gen`.
-///
-/// # Safety
-/// `out_needs_refresh` and `out_gen` must be valid.
 pub unsafe fn sift_rs_col_track_get(
     trigger: u32,
     sinval_counter: u64,
@@ -109,16 +89,10 @@ pub unsafe fn sift_rs_col_track_get(
         ptr
     })
 }
-
-// ============================================================================
-// 2. Index-Only Scan Want registry (`src/col/am/ioss.c`)
-// ============================================================================
-
 struct IossState {
     pending: Vec<*mut c_void>,
     cur: *mut c_void,
 }
-
 thread_local! {
     static IOSS: RefCell<IossState> = const {
         RefCell::new(IossState {
@@ -127,11 +101,9 @@ thread_local! {
         })
     };
 }
-
 pub extern "C" fn sift_rs_ioss_add(w: *mut c_void) {
     IOSS.with(|cell| cell.borrow_mut().pending.push(w));
 }
-
 pub extern "C" fn sift_rs_ioss_remove(w: *mut c_void) {
     IOSS.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -140,11 +112,6 @@ pub extern "C" fn sift_rs_ioss_remove(w: *mut c_void) {
         }
     });
 }
-
-/// Finds and removes the pending `IossWant` whose `ps` matches `target_ps`.
-///
-/// # Safety
-/// `get_ps` must be non-throwing.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ioss_take_for_ps(
     target_ps: *mut c_void,
@@ -154,7 +121,6 @@ pub unsafe extern "C" fn sift_rs_ioss_take_for_ps(
         let mut st = cell.borrow_mut();
         let mut found_idx: Option<usize> = None;
         for (i, &w) in st.pending.iter().enumerate() {
-            // SAFETY: `w` is a live `IossWant` pointer; `get_ps` reads `w->ps`.
             if unsafe { get_ps(w) } == target_ps {
                 found_idx = Some(i);
             }
@@ -162,7 +128,6 @@ pub unsafe extern "C" fn sift_rs_ioss_take_for_ps(
         found_idx.map_or(ptr::null_mut(), |i| st.pending.remove(i))
     })
 }
-
 pub extern "C" fn sift_rs_ioss_swap_cur(next: *mut c_void) -> *mut c_void {
     IOSS.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -171,20 +136,16 @@ pub extern "C" fn sift_rs_ioss_swap_cur(next: *mut c_void) -> *mut c_void {
         prev
     })
 }
-
 pub extern "C" fn sift_rs_ioss_cur() -> *mut c_void {
     IOSS.with(|cell| cell.borrow().cur)
 }
-
 pub fn sift_rs_ioss_pending_len() -> i32 {
     IOSS.with(|cell| cell.borrow().pending.len() as i32)
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl16C([*const core::ffi::c_void; 6]);
 unsafe impl Sync for SiftFnTbl16C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_16_col_am_rest: SiftFnTbl16C = SiftFnTbl16C([
     sift_rs_col_track_bump_gen as *const core::ffi::c_void,

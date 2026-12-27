@@ -1,16 +1,5 @@
-//! Rust orchestration for tombstone log vacuum, journal horizon, update supersede probing,
-//! rowkey column validation, and dead-key scanning (replacing C loops in `f1_pg_hooks_{b,rk}.c`).
-
-use crate::abi::pg_req::{RootCache, RootDescriptor, RootOpen, RootOptions, RootPage};
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg_leaf;
-
-use sift_host::SiftError;
-use sift_maint::tomb::SIFT_TOMB_CAP;
-
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
-
+use crate::abi::pg_req::{RootCache, RootDescriptor, RootOpen, RootOptions, RootPage};
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::am::stmt_cid_impl;
 use crate::root::pg_callbacks::{
@@ -24,47 +13,45 @@ use crate::root::tomblog::{
     xid_precedes,
 };
 use crate::track::{INVALID_OID, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
-use sift_maint::tomb::SIFT_TOMB_DVEC;
-use sift_maint::tomb::SIFT_TOMB_DVEC_BODY;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_maint::tomb::SIFT_TOMB_CAP;
+use sift_maint::tomb::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
+use sift_pg_base::pg_leaf;
 pub(super) struct VacDropCtx {
     pub frozen: u32,
     pub aged: u32,
     pub settle: *mut c_void,
     pub changed: u64,
 }
-
 pub(super) unsafe fn drop_keep_cb_rs(rs_ctx: *mut c_void, t: *mut c_void, removed: bool) -> bool {
-    // SAFETY: `rs_ctx` is `*mut VacDropCtx`, `t` is `*mut SiftTombC`.
-    let d = unsafe { &mut *(rs_ctx.cast::<VacDropCtx>()) };
-    // SAFETY: delegates to pure Rust decision logic.
-    unsafe { drop_keep_entry_impl(t.cast(), d.frozen, d.aged, removed, &mut d.changed) }
+    unsafe {
+        let d = &mut *(rs_ctx.cast::<VacDropCtx>());
+        drop_keep_entry_impl(t.cast(), d.frozen, d.aged, removed, &mut d.changed)
+    }
 }
-
 pub(super) unsafe fn drop_dv_cb_rs(
     rs_ctx: *mut c_void,
     slots: *mut c_void,
     n: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `rs_ctx` is `*mut VacDropCtx`.
-    let d = unsafe { &mut *(rs_ctx.cast::<VacDropCtx>()) };
-    // SAFETY: caller upholds PG leaf call invariants.
-    let r = unsafe {
-        pg_leaf!(RootCache; i32s_0: 8, i32s_2: 2, p0: d.settle, p1: slots, u32s_0: n).try_run()?
-    };
-    if r.b0 {
-        d.changed += 1;
+    unsafe {
+        let d = &mut *(rs_ctx.cast::<VacDropCtx>());
+        let r = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 2, p0: d.settle, p1: slots, u32s_0: n)
+            .try_run()?;
+        if r.b0 {
+            d.changed += 1;
+        }
+        Ok(!r.b0)
     }
-    Ok(!r.b0)
 }
-
 unsafe fn journal_horizon_rs(
     index: *mut sift_abi::HostRel,
     keys_cover: bool,
     lineage: u64,
     frozen: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let next_xid = xid_op(3)?;
         let fb = next_xid.wrapping_sub(1u32 << 30);
@@ -73,8 +60,7 @@ unsafe fn journal_horizon_rs(
         }
         let meta = rel_meta_info(index)?;
         let r_uc = pg_leaf!(RootCache; i32s_0: 5, u32s_0: meta.oid).try_run()?;
-        let users = r_uc.p1;
-        let children = r_uc.p2;
+        let (users, children) = (r_uc.p1, r_uc.p2);
         if users.is_null() {
             list_free(children.cast());
             return Ok(fb);
@@ -93,8 +79,7 @@ unsafe fn journal_horizon_rs(
             list_free(users.cast());
             return Ok(fb);
         }
-        let mut min_xmin = 0u32;
-        let mut found = false;
+        let (mut min_xmin, mut found) = (0u32, false);
         let nu = list_len(users.cast());
         let mut ok_all = true;
         for i in 0..nu {
@@ -104,16 +89,14 @@ unsafe fn journal_horizon_rs(
                 list_free(users.cast());
                 return Err(e);
             }
-            let u = r_op.p0;
-            let mut ok = true;
+            let (u, mut ok) = (r_op.p0, true);
             let u_res = (|| -> Result<(), SiftError> {
                 let r_sp = pg_leaf!(RootCache; i32s_0: 6, p0: u, i32s_2: 0).try_run()?;
                 if !r_sp.b0 {
                     ok = false;
                     return Ok(());
                 }
-                let nscopes = r_sp.i32s_3;
-                let kind = r_sp.i32s_5;
+                let (nscopes, kind) = (r_sp.i32s_3, r_sp.i32s_5);
                 if kind == 0 || kind == 2 {
                     let count = if kind == 0 { 1 } else { nscopes };
                     for s in 0..count {
@@ -176,7 +159,6 @@ unsafe fn journal_horizon_rs(
         })
     }
 }
-
 pub(crate) unsafe fn tl_vacuum_exec_rs(
     index: *mut sift_abi::HostRel,
     log: *mut c_void,
@@ -184,16 +166,11 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
     cb_state: *mut c_void,
     stats: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let frozen = xid_op(4)?;
         let r_l = pg_leaf!(RootCache; i32s_0: 2, p0: log).try_run()?;
-        let keys_cover = r_l.b0;
-        let lineage = r_l.u64s_0;
-        let trim = r_l.u32s_0;
-        let dvecs = r_l.u32s_2;
+        let (keys_cover, lineage, trim, dvecs) = (r_l.b0, r_l.u64s_0, r_l.u32s_0, r_l.u32s_2);
         let aged = journal_horizon_rs(index, keys_cover, lineage, frozen)?;
-
         if keys_cover && lineage != 0 {
             let mut wbuf = [0u64; 32];
             let mut r_kb =
@@ -230,7 +207,6 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                 r_sk.try_call()?;
             }
         }
-
         let _r_df = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 0, p0: index, p1: log, p2: stats, u32s_0: frozen).try_run()?;
         let settle = if dvecs > 0 {
             let r_sb = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 1, p0: index).try_run()?;
@@ -238,14 +214,12 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         } else {
             ptr::null_mut()
         };
-
         let mut d = VacDropCtx {
             frozen,
             aged,
             settle,
             changed: 0,
         };
-
         let body_res = (|| -> Result<(), SiftError> {
             let mut ebuf = [0u64; 32];
             begin_vacuum_scan(log, &mut ebuf, 3)?;
@@ -281,7 +255,6 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             })();
             let _ = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 5, p0: ebuf.as_mut_ptr()).try_call();
             each_res?;
-
             if d.changed == 0 && dvecs > 0 {
                 let mut wbuf = [0u64; 32];
                 let mut rbuf = [SiftTombC::default(); SIFT_TOMB_CAP];
@@ -304,13 +277,11 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                 };
                 walk_res?;
             }
-
             if d.changed != 0 {
                 let _r_rw = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 9, p0: index, p1: log, p2: cb.cast_mut(), p3: cb_state, p4: (&raw mut d)).try_run()?;
             }
             Ok(())
         })();
-
         if !settle.is_null() {
             let mut r_se = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 3, p0: settle);
             {
@@ -318,7 +289,6 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             };
         }
         body_res?;
-
         let r_l2 = pg_leaf!(RootCache; i32s_0: 2, p0: log).try_run()?;
         let chan = SiftTombChanC {
             flags: r_l2.u32s_4,
@@ -331,7 +301,6 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn sup_prep_rs(
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,
@@ -340,7 +309,6 @@ pub(crate) unsafe fn sup_prep_rs(
     new_off: u16,
     speculative_stmt: bool,
 ) -> Result<SupPrepC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut out = SupPrepC::default();
         if test_flag(1) {
@@ -378,7 +346,6 @@ pub(crate) unsafe fn sup_prep_rs(
         Ok(out)
     }
 }
-
 unsafe fn find_replaced_rs(
     fetch: *mut c_void,
     blk: u32,
@@ -388,23 +355,25 @@ unsafe fn find_replaced_rs(
     new_off: u16,
     cur_xid: u32,
 ) -> Result<bool, SiftError> {
-    let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p2: slot, u32s_0: blk, u32s_1: u32::from(off), b2: true);
-    loop {
-        unsafe { r_ft.try_call()? };
-        if !r_ft.b0 {
-            return Ok(false);
-        }
-        let mut r_hd = pg_leaf!(RootPage; i32s_0: 11, p0: slot);
-        unsafe { r_hd.try_call()? };
-        if r_hd.u32s_0 == new_blk && r_hd.u32s_1 == u32::from(new_off) && r_hd.u32s_2 == cur_xid {
-            return Ok(true);
-        }
-        if !r_ft.b1 {
-            return Ok(false);
+    unsafe {
+        let mut r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p2: slot, u32s_0: blk, u32s_1: u32::from(off), b2: true);
+        loop {
+            r_ft.try_call()?;
+            if !r_ft.b0 {
+                return Ok(false);
+            }
+            let mut r_hd = pg_leaf!(RootPage; i32s_0: 11, p0: slot);
+            r_hd.try_call()?;
+            if r_hd.u32s_0 == new_blk && r_hd.u32s_1 == u32::from(new_off) && r_hd.u32s_2 == cur_xid
+            {
+                return Ok(true);
+            }
+            if !r_ft.b1 {
+                return Ok(false);
+            }
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn tomb_replaced_rs(
     index: *mut sift_abi::HostRel,
@@ -417,32 +386,30 @@ unsafe fn tomb_replaced_rs(
     eoff: u16,
     succ: u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
-    let r_ga =
-        unsafe { pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(hatt)).try_run()? };
-    if r_ga.b0 {
-        return Ok(false);
-    }
-    // SAFETY: caller upholds PG leaf call invariants.
-    let r_eq = unsafe {
+    unsafe {
+        let r_ga = pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(hatt)).try_run()?;
+        if r_ga.b0 {
+            return Ok(false);
+        }
+        let r_eq =
         pg_leaf!(RootPage; i32s_0: 1, p0: eq_finfo, u32s_0: coll, u64s_0: r_ga.u64s_0, u64s_1: key, b1: true).try_run()?
-    };
-    if !r_eq.b0 {
-        return Ok(false);
+    ;
+        if !r_eq.b0 {
+            return Ok(false);
+        }
+        let ent = SiftTombC {
+            key: tid_to_key(eblk, eoff),
+            xid: xid_op(1)?,
+            cid: stmt_cid_impl()?,
+            succ,
+            kind: SIFT_TOMB_UPDATE,
+            flags: 0,
+            seq: 0,
+        };
+        tomb_hold_impl(index, &ent)?;
+        Ok(true)
     }
-    let ent = SiftTombC {
-        key: tid_to_key(eblk, eoff),
-        xid: xid_op(1)?,
-        cid: stmt_cid_impl()?,
-        succ,
-        kind: SIFT_TOMB_UPDATE,
-        flags: 0,
-        seq: 0,
-    };
-    tomb_hold_impl(index, &ent)?;
-    Ok(true)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sup_probe_rs(
     index: *mut sift_abi::HostRel,
@@ -456,29 +423,20 @@ pub(crate) unsafe fn sup_probe_rs(
     new_off: u16,
     succ: u64,
 ) -> Result<(bool, u32, u16), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let key = (*values.add((attno - 1) as usize)) as u64;
         let r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap).try_run()?;
-        let typid = r_att.u32s_0;
-        let coll = r_att.u32s_1;
+        let (typid, coll) = (r_att.u32s_0, r_att.u32s_1);
         let r_tc = pg_leaf!(RootPage; i32s_0: 2, u32s_0: typid).try_run()?;
-        let eq_finfo = r_tc.p0;
-        let eq_fn_oid = r_tc.u32s_1;
-
-        let mut snap = ptr::null_mut();
-        let mut reg_snap = false;
+        let (eq_finfo, eq_fn_oid) = (r_tc.p0, r_tc.u32s_1);
+        let (mut snap, mut reg_snap) = (ptr::null_mut(), false);
         if !(uoid != INVALID_OID && is_heap_am) {
             let cid = stmt_cid_impl()?;
             let r_sn = pg_leaf!(RootPage; i32s_0: 3, u32s_0: cid, b0: true).try_run()?;
             snap = r_sn.p1;
             reg_snap = true;
         }
-
-        let mut found = false;
-        let mut old_blk = 0u32;
-        let mut old_off = 0u16;
-
+        let (mut found, mut old_blk, mut old_off) = (false, 0u32, 0u16);
         let res = (|| -> Result<(), SiftError> {
             if uoid != INVALID_OID {
                 let (uidx, _, coll0, eq) = super::rowkey_checks::open_unique_index(uoid)?;
@@ -592,7 +550,6 @@ pub(crate) unsafe fn sup_probe_rs(
             }
             Ok(())
         })();
-
         if reg_snap {
             let mut r_un = pg_leaf!(RootPage; i32s_0: 3, p0: snap, b1: true);
             {
@@ -603,7 +560,6 @@ pub(crate) unsafe fn sup_probe_rs(
         Ok((found, old_blk, old_off))
     }
 }
-
 pub(crate) use super::rowkey_checks::{
     DeadKeysReq, dead_keys_write_rs, rk_add_point_tid_rs, rk_check_column_rs,
 };
@@ -615,9 +571,7 @@ unsafe fn begin_vacuum_scan(
     let mut r_eb = pg_leaf!(RootCache; i32s_0: 7, i32s_2: op, p0: ebuf.as_mut_ptr(), p1: log);
     unsafe { r_eb.try_call() }
 }
-
 fn next_vacuum_batch(buf: &mut [u64; 32]) -> Result<RootCache, SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
     let batch =
         unsafe { pg_leaf!(RootCache; i32s_0: 7, i32s_2: 4, p0: buf.as_mut_ptr()).try_run()? };
     Ok(batch)

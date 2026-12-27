@@ -1,26 +1,3 @@
-//! Top-N table source, tournament winner heap-fetch batching, and row-batch heap fetching
-//! (replaces `src/host_pg/agg_exec_topn_batch.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_abi::pg::NUMERICOID;
-use sift_host::SiftError;
-
-use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
-use crate::common::agg_class_of_oid;
-use crate::consts::SAGG_C_TEXT;
-use crate::group::topk::CSiftAggTopKItem;
-
-use crate::host::sift_agg_vec_type;
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::topn::rows::{sift_agg_rows_end, sift_agg_rows_key};
-use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
-use sift_agg_exec::topn_scan::datum_order_i64;
-
 use crate::abi::entry::{sift_agg_rows_finish, sift_agg_rows_new, sift_agg_rows_next};
 use crate::abi::par::{
     PG_PARAM_EXTERN, PWT_TAG_CONST, PWT_TAG_NULLTEST, PWT_TAG_OPEXPR, PWT_TAG_PARAM,
@@ -31,28 +8,41 @@ use crate::abi::pg_leaves::{
     exprType, fast, get_commutator, getBaseType, lappend, list_len, list_nth_ptr, mcxt_cur,
     mcxt_switch, node_fields, node_tag, p_u64, palloc0, plan_op, pwt_pg_entry, table_open, u64_p,
 };
+use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{
     CSiftAggSkipStats, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftStoreOps, CSiftStoreSchema,
     CSiftTopNWinRow, CSiftTournOps,
 };
+use crate::common::agg_class_of_oid;
+use crate::consts::SAGG_C_TEXT;
+use crate::group::topk::CSiftAggTopKItem;
+use crate::host::sift_agg_vec_type;
 use crate::host::{
     sift_agg_bind_params, sift_agg_input_holds, sift_agg_pgexpr_exec, sift_agg_rel_open,
     sift_mem_allocset_create, sift_store_ops_for_oid,
 };
 use crate::pg::externs::{get_op_opfamily_strategy, pfree, table_close};
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::topn::rows::{sift_agg_rows_end, sift_agg_rows_key};
 use crate::topn::tourn::{sift_tourn_offer, sift_tourn_push};
+use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::pg::NUMERICOID;
+use sift_agg_exec::topn_scan::datum_order_i64;
+use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-
 const BT_LESS_STRAT: i32 = 1;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER as BT_EQUAL_STRAT;
 const BT_GREATER_STRAT: i32 = 5;
 const STOK_L0_SLAB: u32 = 0;
 pub use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
-
 /* ---- 1. TblTopSrc (`sift_agg_topn_table_open`) ---- */
-
 #[repr(C)]
 struct TblTopSrc {
     src: *mut CSiftAggSource,
@@ -66,7 +56,6 @@ struct TblTopSrc {
     skips: CSiftAggSkipStats,
     fetches: u64,
 }
-
 unsafe fn strip_domain_relabel(n: *mut c_void) -> Result<*mut c_void, SiftError> {
     if node_tag(n.cast()) != PWT_TAG_RELABEL {
         return Ok(n);
@@ -74,7 +63,6 @@ unsafe fn strip_domain_relabel(n: *mut c_void) -> Result<*mut c_void, SiftError>
     let rf = node_fields(22, n)?;
     let arg: *mut c_void = u64_p(rf[0]);
     if node_tag(arg.cast()) == PWT_TAG_VAR {
-        // SAFETY: `getBaseType(exprType(arg))` runs under `c_try`.
         let bt = unsafe { c_try(|| getBaseType(exprType(arg.cast())))? };
         if bt == (rf[1] as u32) {
             return Ok(arg);
@@ -82,7 +70,6 @@ unsafe fn strip_domain_relabel(n: *mut c_void) -> Result<*mut c_void, SiftError>
     }
     Ok(n)
 }
-
 unsafe fn index_operand_ok(n: *const c_void) -> Result<bool, SiftError> {
     let tag = node_tag(n.cast());
     if tag == PWT_TAG_CONST {
@@ -90,7 +77,6 @@ unsafe fn index_operand_ok(n: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(tag == PWT_TAG_PARAM && node_fields(2, n)?[0] == PG_PARAM_EXTERN)
 }
-
 unsafe fn index_var_ok(
     v: *const c_void,
     rti: u32,
@@ -104,7 +90,6 @@ unsafe fn index_var_ok(
     if vno != rti || vatt < 1 || vatt > schema.natts || schema.att_first.is_null() {
         return Ok(false);
     }
-    // SAFETY: `vatt` is in `1..=schema.natts`.
     unsafe {
         if *schema.att_first.add(vatt as usize) < 0 {
             return Ok(false);
@@ -118,14 +103,12 @@ unsafe fn index_var_ok(
             && vtype != NUMERICOID)
     }
 }
-
 unsafe fn clause_to_indexqual(
     clause: *mut c_void,
     rti: u32,
     schema: &CSiftStoreSchema,
 ) -> Result<*mut c_void, SiftError> {
     let tag = node_tag(clause.cast());
-    // SAFETY: inspects NullTest/OpExpr/ScalarArrayOpExpr and builds INDEX_VAR copy via `plan_op(9, ...)`.
     unsafe {
         if tag == PWT_TAG_NULLTEST {
             let nf = node_fields(5, clause)?;
@@ -198,18 +181,13 @@ unsafe fn clause_to_indexqual(
     }
     Ok(ptr::null_mut())
 }
-
 unsafe extern "C" fn tbl_seed_cb(_vsrc: *mut c_void, t: *mut c_void) {
-    // SAFETY: pushes single L0 slab token into tournament.
     unsafe {
         let _ = sift_tourn_push(t.cast(), STOK_L0_SLAB, 0, 0, 0, ptr::null(), ptr::null());
     }
 }
-
 unsafe extern "C" fn tbl_expand_cb(_vsrc: *mut c_void, _t: *mut c_void, _tok: *const c_void) {}
-
 unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let s = vsrc.cast::<TblTopSrc>();
@@ -248,9 +226,7 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
         });
     }
 }
-
 unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: runs zone- and bound-pruned scan through `SiftStoreOps::order::scan_rows`.
     unsafe {
         let spec = &(*s).spec;
         let scx = c_try(|| sift_mem_allocset_create((*s).cx, c"sift topn tbl scan".as_ptr()))?;
@@ -338,8 +314,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 );
                 sift_agg_rows_finish(rows);
             })?;
-            let mut source = 0u32;
-            let mut tid = 0u64;
+            let (mut source, mut tid) = (0u32, 0u64);
             while c_try(|| sift_agg_rows_next(rows, &raw mut source, &raw mut tid))? {
                 let mut row = CSiftTopNWinRow {
                     tid,
@@ -366,7 +341,6 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
         res
     }
 }
-
 unsafe extern "C" fn tbl_fetch_cb(
     vsrc: *mut c_void,
     w: *const CSiftTopNWinRow,
@@ -375,7 +349,6 @@ unsafe extern "C" fn tbl_fetch_cb(
     values: *mut u64,
     isnull: *mut bool,
 ) -> bool {
-    // SAFETY: increments fetch count and delegates to `s->src->fetch`.
     unsafe {
         let s = &mut *vsrc.cast::<TblTopSrc>();
         s.fetches += 1;
@@ -389,14 +362,10 @@ unsafe extern "C" fn tbl_fetch_cb(
         )
     }
 }
-
 unsafe extern "C" fn tbl_fetches_cb(vsrc: *mut c_void) -> u64 {
-    // SAFETY: `vsrc` is valid `TblTopSrc`.
     unsafe { (*vsrc.cast::<TblTopSrc>()).fetches }
 }
-
 unsafe extern "C" fn tbl_close_cb(vsrc: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let s = vsrc.cast::<TblTopSrc>();
@@ -413,7 +382,6 @@ unsafe extern "C" fn tbl_close_cb(vsrc: *mut c_void) {
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_topn_table_open(
     estate: *mut sift_abi::PgExecutorState,
     spec: *const CSiftAggTopNSpec,
@@ -422,7 +390,6 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
     clauses: *mut sift_abi::PgList,
     dst: *mut CSiftAggTopNSource,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let ops = sift_store_ops_for_oid((*spec).indexoid, true)
@@ -518,5 +485,4 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
         })
     }
 }
-
 pub use crate::topn::row_batch::*;

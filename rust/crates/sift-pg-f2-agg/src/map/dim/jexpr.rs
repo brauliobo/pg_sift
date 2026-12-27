@@ -1,13 +1,3 @@
-//! Attribute-slot binding and joined/derived PG expression setup (`map_preagg_dim.c`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::SAGG_C_TEXT;
-use sift_abi::pg::{DATEOID, TEXTOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
-
 use super::init::{
     sift_pg_map_base_type, sift_pg_map_cells_attr_input_ok, sift_pg_map_list_free,
     sift_pg_map_list_nth, sift_pg_map_month_invariant_derive, sift_pg_map_pgexpr_exec,
@@ -15,26 +5,29 @@ use super::init::{
 };
 use super::map_add_req_leaf_rs;
 use crate::common::{err_failed, finish_out};
+use crate::consts::{
+    MJ_SRC_ATTR, MJ_SRC_ELEM0, MJ_SRC_KDIM, MJ_SRC_LDIM, SAGG_SRC_DIM, SAGG_SRC_ELEM,
+    SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_COLS, SVD_PG_EXPR,
+};
 use crate::map::abi::{
     CMapAggExec, CMapAggPgIn, CMapAttrKey, CMapPreagg, MAP_REQ_CAP, SIFT_AGG_MAX_KEYS,
     SIFT_STAR_MAX_PAY,
 };
 use crate::map::emit::part::sift_pg_map_list_len;
 use crate::map::kmap::{CSiftAggPgItem, sift_agg_pgexpr_item};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::SAGG_C_TEXT;
+use sift_abi::pg::{DATEOID, TEXTOID};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-
-use crate::consts::{
-    MJ_SRC_ATTR, MJ_SRC_ELEM0, MJ_SRC_KDIM, MJ_SRC_LDIM, SAGG_SRC_DIM, SAGG_SRC_ELEM,
-    SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_COLS, SVD_PG_EXPR,
-};
-
 pub(super) unsafe fn add_attr_slot_ex(
     m: *mut CMapPreagg,
     slot: c_int,
     typid: u32,
     month_inv: bool,
 ) -> bool {
-    // SAFETY: `m` and `m.u` are valid.
     unsafe {
         let mr = &mut *m;
         let u = &*mr.u;
@@ -78,11 +71,6 @@ pub(super) unsafe fn add_attr_slot_ex(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dim_bind_rcol_in`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_dim_bind_rcol_in_rs(
     m: *mut CMapPreagg,
     src_kind: *mut u8,
@@ -91,7 +79,6 @@ pub(crate) unsafe fn map_dim_bind_rcol_in_rs(
     attr_slot: c_int,
     pin: &mut CMapAggPgIn,
 ) -> bool {
-    // SAFETY: pointers validated by caller.
     unsafe {
         let mr = &mut *m;
         let rcr = &*rc;
@@ -138,12 +125,6 @@ pub(crate) unsafe fn map_dim_bind_rcol_in_rs(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dim_open_rcol_expr` (also called from `f2as_qual_hooks.c`
-/// via thin `SIFT_RS_CALL` wrapper `sift_rs_map_dim_open_rcol_expr`).
-///
-/// # Safety
-/// All pointers match `sift_agg_map_dim_open_rcol_expr`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
@@ -161,63 +142,60 @@ pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut pg: *mut c_void = ptr::null_mut();
-    let _ = {
-        let _f = || {
-            // SAFETY: pointers validated by caller.
-            unsafe {
-                let u = &*(*m).u;
-                let x = &*u.x;
-                let nin = sift_pg_map_list_len(vars.cast());
-                *nin_out = nin;
-                let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
-                for c in 0..(nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
-                    let v = sift_pg_map_list_nth(vars.cast(), c as c_int);
-                    let ridx = (sift_pg_map_var_attno(v) - 1) as usize;
-                    if !map_dim_bind_rcol_in_rs(
-                        m,
-                        src_kind.add(c),
-                        pay.add(c),
-                        &x.rcol[ridx],
-                        (*u.pipe).rslot[ridx],
-                        &mut pin[c],
-                    ) {
-                        sift_pg_map_list_free(vars.cast());
-                        return Ok(());
+    unsafe {
+        let mut pg: *mut c_void = ptr::null_mut();
+        let _ = {
+            let _f = || {
+                {
+                    let u = &*(*m).u;
+                    let x = &*u.x;
+                    let nin = sift_pg_map_list_len(vars.cast());
+                    *nin_out = nin;
+                    let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
+                    for c in 0..(nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
+                        let v = sift_pg_map_list_nth(vars.cast(), c as c_int);
+                        let ridx = (sift_pg_map_var_attno(v) - 1) as usize;
+                        if !map_dim_bind_rcol_in_rs(
+                            m,
+                            src_kind.add(c),
+                            pay.add(c),
+                            &x.rcol[ridx],
+                            (*u.pipe).rslot[ridx],
+                            &mut pin[c],
+                        ) {
+                            sift_pg_map_list_free(vars.cast());
+                            return Ok(());
+                        }
+                        if !uses_elem0.is_null() && *src_kind.add(c) == MJ_SRC_ELEM0 {
+                            *uses_elem0 = true;
+                        }
                     }
-                    if !uses_elem0.is_null() && *src_kind.add(c) == MJ_SRC_ELEM0 {
-                        *uses_elem0 = true;
-                    }
+                    let _ = crate::source::qual_dim::sift_r3_rs_map_dim_open_pgexpr(
+                        (*m).spec.cast(),
+                        e,
+                        vars,
+                        nin,
+                        pin.as_ptr().cast(),
+                        cache_slot,
+                        ncache,
+                        idx,
+                        owned_out,
+                        &mut pg,
+                        err,
+                    );
+                    sift_pg_map_list_free(vars.cast());
                 }
-                let _ = crate::source::qual_dim::sift_r3_rs_map_dim_open_pgexpr(
-                    (*m).spec.cast(),
-                    e,
-                    vars,
-                    nin,
-                    pin.as_ptr().cast(),
-                    cache_slot,
-                    ncache,
-                    idx,
-                    owned_out,
-                    &mut pg,
-                    err,
-                );
-                sift_pg_map_list_free(vars.cast());
-            }
-            Ok(())
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    // SAFETY: `out` and `err` are valid.
-    unsafe { finish_out(out, err, pg) }
+        finish_out(out, err, pg)
+    }
 }
-
 pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: `m`, `m.u`, `m.spec` are valid.
     unsafe {
         let mr = &mut *m;
-        let u = &*mr.u;
-        let spec = &*mr.spec;
+        let (u, spec) = (&*mr.u, &*mr.spec);
         let x = &*u.x;
         let exec = spec.exec.cast::<CMapAggExec>();
         let ps = if !exec.is_null() {

@@ -1,18 +1,12 @@
-//! Thin C-ABI FFI shim for structured reference option rewriting, backed by `#![forbid(unsafe_code)]`
-//! `sift_col_am::col_names_orch`.
-
+use super::cstr_or_empty;
+use crate::c::sift_host_alloc;
+use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};
-
 use sift_abi::HostMemCtx;
 use sift_col_am::col_names_orch::{
     ConnItem, ListLookupItem, NameChange, ScopeItem, ScopeRelRef, rewrite_connect,
     rewrite_list_lookup, rewrite_pairs, rewrite_scope,
 };
-
-use super::cstr_or_empty;
-use crate::c::sift_host_alloc;
-use crate::guard::opt_slice;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CNameChange {
@@ -23,7 +17,6 @@ pub struct CNameChange {
     pub to_schema: *const c_char,
     pub to: *const c_char,
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CConnItem {
     pub fk: *const c_char,
@@ -31,7 +24,6 @@ pub struct CConnItem {
     pub parent_table: *const c_char,
     pub parent_key: *const c_char,
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeRel {
     pub schema: *const c_char,
@@ -40,7 +32,6 @@ pub struct CScopeRel {
     pub b: *const c_char,
     pub index_name: *const c_char,
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeItem {
     pub key_name: *const c_char,
@@ -53,7 +44,6 @@ pub struct CScopeItem {
     pub ncols: c_int,
     pub max_multiplicity: f64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CListLookupItem {
@@ -75,8 +65,6 @@ pub struct CListLookupItem {
     pub where_sql: *const c_char,
     pub bypass: *const c_char,
 }
-
-/// Host helper callbacks passed by `col_names_hooks.c` (runs inside `SIFT_PG_TRY_QUIET`).
 pub type NamesQuoteCb = unsafe extern "C" fn(*const c_char) -> *const c_char;
 pub type NamesResolveOidCb = unsafe extern "C" fn(u32, *const c_char, *const c_char) -> u32;
 pub type NamesOptCb = unsafe extern "C" fn(
@@ -87,18 +75,14 @@ pub type NamesOptCb = unsafe extern "C" fn(
 ) -> *const c_char;
 pub type NamesExprCb =
     unsafe extern "C" fn(*const c_char, *const c_char, *const c_char) -> *const c_char;
-
 unsafe fn opt_str(p: *const c_char) -> Option<String> {
     if p.is_null() {
         None
     } else {
-        // SAFETY: non-null pointer is a valid NUL-terminated C string.
         Some(unsafe { cstr_or_empty(p) }.to_owned())
     }
 }
-
 fn to_scope_rel(r: &CScopeRel) -> ScopeRelRef {
-    // SAFETY: caller provides valid C string pointers.
     unsafe {
         ScopeRelRef {
             schema: opt_str(r.schema),
@@ -109,9 +93,7 @@ fn to_scope_rel(r: &CScopeRel) -> ScopeRelRef {
         }
     }
 }
-
 fn to_pg_cstr(mcxt: *mut HostMemCtx, s: Option<String>) -> *mut c_char {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let Some(text) = s else {
             return core::ptr::null_mut();
@@ -130,24 +112,20 @@ fn to_pg_cstr(mcxt: *mut HostMemCtx, s: Option<String>) -> *mut c_char {
         if dst.is_null() {
             return core::ptr::null_mut();
         }
-
         sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
-
         dst.cast::<c_char>()
     }
 }
-
 fn make_c_quote(cb: NamesQuoteCb) -> impl FnMut(&str) -> String {
-    move |ident: &str| {
-        let mut buf = ident.as_bytes().to_vec();
-        buf.push(0);
-        // SAFETY: `buf` is NUL-terminated; `cb` returns a valid NUL-terminated C string.
-        let q = unsafe { cb(buf.as_ptr().cast::<c_char>()) };
-        // SAFETY: `q` is a valid C string.
-        unsafe { cstr_or_empty(q) }.to_owned()
+    unsafe {
+        move |ident: &str| {
+            let mut buf = ident.as_bytes().to_vec();
+            buf.push(0);
+            let q = cb(buf.as_ptr().cast::<c_char>());
+            cstr_or_empty(q).to_owned()
+        }
     }
 }
-
 fn make_c_resolve(host: u32, cb: NamesResolveOidCb) -> impl FnMut(Option<&str>, &str) -> u32 {
     move |schema: Option<&str>, name: &str| {
         let mut nb = name.as_bytes().to_vec();
@@ -160,13 +138,10 @@ fn make_c_resolve(host: u32, cb: NamesResolveOidCb) -> impl FnMut(Option<&str>, 
         let sp = sb
             .as_ref()
             .map_or(core::ptr::null(), |v| v.as_ptr().cast::<c_char>());
-        // SAFETY: pointers are null or NUL-terminated.
         unsafe { cb(host, sp, nb.as_ptr().cast::<c_char>()) }
     }
 }
-
 fn to_nc<'a>(c: &'a CNameChange) -> NameChange<'a> {
-    // SAFETY: caller provides valid C string pointers.
     unsafe {
         NameChange {
             kind: c.kind,
@@ -178,9 +153,6 @@ fn to_nc<'a>(c: &'a CNameChange) -> NameChange<'a> {
         }
     }
 }
-
-/// # Safety
-/// All pointers must be valid for their lengths and callbacks valid for this call.
 pub unsafe fn sift_rs_names_rewrite_connect(
     mcxt: *mut HostMemCtx,
     automatic: bool,
@@ -192,7 +164,6 @@ pub unsafe fn sift_rs_names_rewrite_connect(
     resolve_cb: NamesResolveOidCb,
     quote_cb: NamesQuoteCb,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sl, now, nc) = (
             opt_slice(items, n.max(0) as usize),
@@ -216,9 +187,6 @@ pub unsafe fn sift_rs_names_rewrite_connect(
         )
     }
 }
-
-/// # Safety
-/// All pointers must be valid for their lengths and callbacks valid for this call.
 pub unsafe fn sift_rs_names_rewrite_scope(
     mcxt: *mut HostMemCtx,
     items: *const CScopeItem,
@@ -229,7 +197,6 @@ pub unsafe fn sift_rs_names_rewrite_scope(
     resolve_cb: NamesResolveOidCb,
     quote_cb: NamesQuoteCb,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sl, now, nc) = (
             opt_slice(items, n.max(0) as usize),
@@ -259,9 +226,6 @@ pub unsafe fn sift_rs_names_rewrite_scope(
         )
     }
 }
-
-/// # Safety
-/// All pointers must be valid for this call.
 pub unsafe fn sift_rs_names_rewrite_pairs(
     mcxt: *mut HostMemCtx,
     rel: &CScopeRel,
@@ -274,7 +238,6 @@ pub unsafe fn sift_rs_names_rewrite_pairs(
     resolve_cb: NamesResolveOidCb,
     quote_cb: NamesQuoteCb,
 ) -> *mut c_char {
-    // SAFETY: caller provides valid pointers.
     let (mut r, mut j, mut v, now, nc) = unsafe {
         (
             to_scope_rel(&*rel),
@@ -291,9 +254,6 @@ pub unsafe fn sift_rs_names_rewrite_pairs(
         rewrite_pairs(&mut r, &mut j, &mut v, host, now, &nc, &mut res, &mut q),
     )
 }
-
-/// # Safety
-/// All pointers must be valid for this call.
 pub unsafe fn sift_rs_names_rewrite_list_lookup(
     mcxt: *mut HostMemCtx,
     item: *const CListLookupItem,
@@ -305,7 +265,6 @@ pub unsafe fn sift_rs_names_rewrite_list_lookup(
     opt_cb: NamesOptCb,
     expr_cb: NamesExprCb,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (it, now, nc) = (&*item, cstr_or_empty(now_schema), to_nc(&*c));
         let mut d = ListLookupItem {

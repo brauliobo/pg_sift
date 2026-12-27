@@ -1,7 +1,6 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
 macro_rules! pg_call {
     ($name:ident($($arg:ident: $ty:ty),*) => $ffi:ident) => {
         #[inline]
@@ -26,7 +25,6 @@ macro_rules! pg_call {
         }
     };
 }
-
 mod catalog;
 pub use catalog::*;
 mod utility;

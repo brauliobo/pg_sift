@@ -1,24 +1,3 @@
-//! Direct Rust orchestration replacing `src/col/f2/preagg/build_read.c`.
-
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::host::sift_dv_granule;
-use crate::host::sift_f2_store_attr_leaves;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::externs::bms_copy;
-
-use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
-use sift_abi::ffi::CSiftGranuleDesc;
-
-use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
-
-use crate::host::host_alloc_bytes;
-use crate::host::sift_derived_list_add;
-use crate::host::sift_derived_list_skip_granule;
-use crate::shared::CPreaggBuild;
-
 use super::super::delta::{sift_rs_preagg_dv_granule_newly_dead, sift_rs_preagg_physical_columns};
 use super::super::distinct::SiftDictEnc;
 use super::super::ops::SiftPartDictC;
@@ -28,12 +7,21 @@ use super::engine_v2::{
     CPreaggImage, CPreaggStream, sift_preagg_stream_add, sift_preagg_v2_add_selected,
     sift_preagg_v2_skip_granule,
 };
-
+use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
 use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_DICT_KIND_STR};
-
 use crate::f2::preagg::common::{
     MemoryContextReset, bms_add_member, bms_is_member, bms_next_member,
 };
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::host::{host_alloc_bytes, sift_derived_list_add, sift_derived_list_skip_granule};
+use crate::host::{sift_dv_granule, sift_f2_store_attr_leaves};
+use crate::shared::CPreaggBuild;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::shared::externs::bms_copy;
 #[inline]
 pub(crate) unsafe fn sift_part_dict_load(
     rel: *mut sift_abi::HostRel,
@@ -41,16 +29,9 @@ pub(crate) unsafe fn sift_part_dict_load(
     leaf: c_int,
     kind: c_int,
 ) -> *const SiftPartDictC {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_part_dict_load(rel.cast(), part, leaf, kind) }.cast()
 }
-
-/// Marks leaves referenced by `input->predicate` (`sift_preagg_want_predicate`).
-///
-/// # Safety
-/// `input` and `want` must be valid.
 pub(crate) unsafe fn sift_preagg_want_predicate(input: *const c_void, want: *mut bool) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let inp = &*input.cast::<super::abi::CPreaggPartInput>();
         let store = (*(*inp).base).store;
@@ -73,16 +54,10 @@ pub(crate) unsafe fn sift_preagg_want_predicate(input: *const c_void, want: *mut
         }
     }
 }
-
-/// Computes physical column mask from logical `want` (`sift_preagg_physical_columns`).
-///
-/// # Safety
-/// `input` and `want` must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_physical_columns(
     input: *const c_void,
     want: *const bool,
 ) -> *mut bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let inp = &*input.cast::<super::abi::CPreaggPartInput>();
         let store_ncols = (*(*(*inp).base).store).spec.ncols;
@@ -103,9 +78,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_physical_columns(
         phys_want
     }
 }
-
-/// Computes two-stage predicate want/phys masks when a predicate needs fewer
-/// columns than `want`.
 pub(super) unsafe fn compute_pred_masks(
     input: *const c_void,
     ncols: usize,
@@ -113,7 +85,6 @@ pub(super) unsafe fn compute_pred_masks(
     pred_want_out: &mut *mut bool,
     pred_phys_out: &mut *mut bool,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let pw = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
         sift_preagg_want_predicate(input, pw);
@@ -132,11 +103,6 @@ pub(super) unsafe fn compute_pred_masks(
         }
     }
 }
-
-/// Computes newly dead row ordinals between `prior_dv` and `cur_dv` (`sift_preagg_dv_granule_newly_dead`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_dv_granule_newly_dead(
     prior_dv: *const c_void,
     prior_slot: u32,
@@ -146,7 +112,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_granule_newly_dead(
     diff_buf: *mut u16,
     ndiff_out: *mut u16,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let get = |dv: *const c_void, slot: u32| -> (*const u16, c_int) {
             let dg = if !dv.is_null() {
@@ -180,11 +145,6 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_granule_newly_dead(
         ok
     }
 }
-
-/// Checks if every newly dead row in granule `g` fails the index predicate (`sift_preagg_dv_diff_excluded`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
     input: *const c_void,
@@ -197,7 +157,6 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
     pred_phys: *const bool,
     gran_cx: *mut sift_abi::HostMemCtx,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let inp = &*input.cast::<super::abi::CPreaggPartInput>();
         if inp.predicate.is_null() || (*inp.predicate).qual.is_null() {
@@ -246,7 +205,6 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
         read_ok && !any_pass
     }
 }
-
 unsafe extern "C" fn rem_want_cb(
     want: *const bool,
     pred_want: *const bool,
@@ -256,7 +214,6 @@ unsafe extern "C" fn rem_want_cb(
     rem_out: *mut bool,
     any_rem_out: *mut bool,
 ) {
-    // SAFETY: delegates directly to `sift_rs_preagg_compute_rem_want`.
     unsafe {
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_compute_rem_want(
@@ -271,11 +228,6 @@ unsafe extern "C" fn rem_want_cb(
         });
     }
 }
-
-/// Reads and decodes one base granule for preagg indexing (`sift_preagg_read_granule`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_read_granule(
     input: *const c_void,
@@ -292,7 +244,6 @@ pub(crate) unsafe fn sift_preagg_read_granule(
     selection: *mut *const bool,
     nrows_out: *mut c_int,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         super::exec_read::read_granule_exec(
             input.cast(),
@@ -312,17 +263,11 @@ pub(crate) unsafe fn sift_preagg_read_granule(
         )
     }
 }
-
-/// Loads a base part's dictionary for `leaf` as a `SiftDictEnc` (`sift_preagg_index_dictionary`).
-///
-/// # Safety
-/// `rel` and `part` must be valid.
 pub(crate) unsafe fn sift_preagg_index_dictionary(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     leaf: c_int,
 ) -> *mut SiftDictEnc {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let base = sift_part_dict_load(rel, part, leaf, SIFT_DICT_KIND_STR as i32);
         if base.is_null() {
@@ -345,11 +290,6 @@ pub(crate) unsafe fn sift_preagg_index_dictionary(
         d
     }
 }
-
-/// Loads base part dictionaries and returns local-dictionary bitmapset (`sift_preagg_part_dicts`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_part_dicts(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -357,7 +297,6 @@ pub(crate) unsafe fn sift_preagg_part_dicts(
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     dicts: *mut *const SiftDictEnc,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cspec = spec;
         let cremap = remap.cast::<super::abi::CColRemap>();
@@ -384,11 +323,6 @@ pub(crate) unsafe fn sift_preagg_part_dicts(
         local.cast()
     }
 }
-
-/// Reads one base granule and adds it to `pa`, `stream`, or `lookup` (`sift_preagg_add_granule`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_add_granule(
     pa: *mut CPreaggBuild,
@@ -406,7 +340,6 @@ pub(crate) unsafe fn sift_preagg_add_granule(
     dicts: *const *const SiftDictEnc,
     images: *mut CPreaggImage,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let store_ncols = (*(*(*input.cast::<super::abi::CPreaggPartInput>()).base).store)
             .spec
@@ -472,7 +405,6 @@ pub(crate) unsafe fn sift_preagg_add_granule(
         false
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_granule_pred_sel(
     gran_cx: *mut sift_abi::HostMemCtx,
@@ -484,7 +416,6 @@ pub(super) unsafe fn read_granule_pred_sel(
     pred_phys: *const bool,
     selected_out: &mut *const bool,
 ) -> bool {
-    // SAFETY: runs inside `gran_cx` with zero live `Drop` locals and restores caller context.
     unsafe {
         let outer = MemoryContextSwitchTo(gran_cx);
         let cols = host_alloc_bytes(

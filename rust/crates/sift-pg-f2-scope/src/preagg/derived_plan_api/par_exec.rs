@@ -1,28 +1,9 @@
-//! Direct Rust orchestration replacing parallel build/range/dirty-range loops
-//! from `src/host_pg/f2_derived_pg_par.c`.
-
-use crate::f2::preagg::pdl::derived_am::sift_derived_ops;
-use crate::f2::preagg::pdl::derived_par::{
-    sift_host_par_collect_links, sift_host_par_read_range_file, sift_host_par_spill_range,
-    sift_host_par_write_links,
-};
-use crate::f2::preagg::pdl::preagg::sift_host_preagg_is_parallel_worker;
-
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::lookup::rdep::sift_derived_list_view_pack;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-#[cfg(feature = "testing")]
-use crate::host::sift_f2_build_add_derived_temp;
-use crate::host::sift_maint_step_lock_waiter;
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
 use crate::f2::preagg::api::abi::{
     CDerivedBase, CPreaggIndexSpec, CPreaggRange, CPreaggRangeSink, derived_build_guard_ptr,
 };
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::api::build_idx::{sift_preagg_build_range, sift_preagg_index_part};
+use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
 use crate::f2::preagg::derived::abi::{
     SiftConnStamp, SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord,
     SiftDerivedSourcePart,
@@ -40,12 +21,24 @@ use crate::f2::preagg::derived_run::{
     sift_host_derived_preagg_verdict, sift_host_derived_progress_part_done,
     sift_host_derived_trim_part_scratch,
 };
+use crate::f2::preagg::lookup::rdep::sift_derived_list_view_pack;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::pdl::derived_am::sift_derived_ops;
+use crate::f2::preagg::pdl::derived_par::{
+    sift_host_par_collect_links, sift_host_par_read_range_file, sift_host_par_spill_range,
+    sift_host_par_write_links,
+};
+use crate::f2::preagg::pdl::preagg::sift_host_preagg_is_parallel_worker;
 use crate::f2::preagg::range_finish_api::sift_preagg_write_ranges;
 #[cfg(feature = "testing")]
 use crate::f2::preagg::sift_preagg_refresh_stats;
-
-use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
-
+#[cfg(feature = "testing")]
+use crate::host::sift_f2_build_add_derived_temp;
+use crate::host::sift_maint_step_lock_waiter;
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, offset_of, size_of};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 /// Shared DSM header + state for parallel derived builds (`DerivedParallel`).
 ///
 /// Prefix (`common`, `files`, `base`, `refresh_heap`, `lookup_view_bytes`,
@@ -85,14 +78,12 @@ pub struct DerivedParallelC {
     pub bytes_decoded: AtomicU64,
     pub test_summary_reused: AtomicU64,
 }
-
 const _: () = assert!(offset_of!(DerivedParallelC, files) == 44);
 const _: () = assert!(offset_of!(DerivedParallelC, base) == 96);
 const _: () = assert!(offset_of!(DerivedParallelC, refresh_heap) == 100);
 const _: () = assert!(offset_of!(DerivedParallelC, lookup_view_bytes) == 104);
 const _: () = assert!(offset_of!(DerivedParallelC, has_patched) == 112);
 const _: () = assert!(offset_of!(DerivedParallelC, link_mode) == 113);
-
 #[repr(C)]
 struct RangeStage {
     shared: *mut DerivedParallelC,
@@ -101,33 +92,26 @@ struct RangeStage {
     end: u32,
     at: c_int,
 }
-
 #[repr(C)]
 struct RangeRead {
     shared: *mut DerivedParallelC,
     ranges: *const CPreaggRange,
 }
-
-#[cfg(feature = "testing")]
-use crate::pg::externs::sift_test_phase_wait;
-
 use crate::f2::preagg::api::contrib_tree::sift_uncommitted_guard_track_part;
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
-
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-
+#[cfg(feature = "testing")]
+use crate::pg::externs::sift_test_phase_wait;
 #[inline]
 const fn maxalign(len: usize) -> usize {
     (len + 7) & !7
 }
-
 #[inline]
 unsafe fn share_records(
     sh: &mut DerivedParallelC,
     records: *mut SiftDerivedRecord,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: `sh` and `records` point to valid DSM memory.
     unsafe {
         let n = (*build).ledger.n as u32;
         let at = sh.nrecords.fetch_add(n, Ordering::SeqCst);
@@ -141,13 +125,11 @@ unsafe fn share_records(
         (*build).ledger.n = 0;
     }
 }
-
 #[inline]
 unsafe fn range_headers(
     sh: &DerivedParallelC,
     part: *const SiftDerivedSourcePart,
 ) -> *mut CPreaggRange {
-    // SAFETY: follows `[part; 1]` and `[SiftDerivedRecord; record_cap]` in DSM.
     unsafe {
         part.add(1)
             .cast::<SiftDerivedRecord>()
@@ -156,16 +138,12 @@ unsafe fn range_headers(
             .cast::<CPreaggRange>()
     }
 }
-
 #[inline]
 unsafe fn range_buffer(sh: &DerivedParallelC, ranges: *const CPreaggRange) -> *mut u8 {
-    // SAFETY: follows `[CPreaggRange; nranges]` in DSM.
     unsafe { ranges.add(sh.nranges as usize).cast_mut().cast::<u8>() }
 }
-
 fn reserve_range(sh: &mut DerivedParallelC, len: usize) -> u64 {
     let bytes = maxalign(len) as u64;
-    // SAFETY: `sh` points to shared DSM.
     {
         let mut off = sh.range_used.load(Ordering::SeqCst);
         loop {
@@ -184,13 +162,11 @@ fn reserve_range(sh: &mut DerivedParallelC, len: usize) -> u64 {
         }
     }
 }
-
 unsafe extern "C" fn stage_range_cb(
     arg: *mut c_void,
     data: *const c_void,
     mut range: CPreaggRange,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let stage = &*arg.cast::<RangeStage>();
         let sh = stage.shared;
@@ -203,7 +179,6 @@ unsafe extern "C" fn stage_range_cb(
             return false;
         }
         if range.len > 0 {
-            // SiftPreaggSecHdr.flags is u16 at offset 6
             range.format_flags = u32::from(data.byte_add(6).cast::<u16>().read());
             range.buffer_offset = reserve_range(&mut *(sh), range.len as usize);
             if range.buffer_offset != u64::MAX {
@@ -227,7 +202,6 @@ unsafe extern "C" fn stage_range_cb(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_range_one(
     sh: *mut DerivedParallelC,
@@ -239,7 +213,6 @@ unsafe fn build_range_one(
     spec: *const CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let ng = u64::from((*part).part.ngranules);
         let nr = (*sh).nranges as u64;
@@ -270,9 +243,7 @@ unsafe fn build_range_one(
         );
     }
 }
-
 unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> *const c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let input = &*arg.cast::<RangeRead>();
         let sh = input.shared;
@@ -285,13 +256,9 @@ unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> *const c_vo
         sift_host_par_read_range_file((*sh).files.as_mut_ptr().cast(), at, range.len as usize)
     }
 }
-
-/// Returns `sizeof(DerivedParallelC)` for C DSM allocation.
 pub fn sift_rs_derived_par_sh_size() -> usize {
     size_of::<DerivedParallelC>()
 }
-
-/// Initializes `DerivedParallelC` in DSM (`derived_par_init_shared`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_init_shared(
     sh: *mut DerivedParallelC,
@@ -310,7 +277,6 @@ pub unsafe fn sift_rs_derived_par_init_shared(
     lookup_view: *const c_void,
     view_bytes: usize,
 ) {
-    // SAFETY: `sh` points to allocated DSM memory; `common` is initialized by caller.
     unsafe {
         (*sh).base = base_oid;
         (*sh).n = n;
@@ -346,22 +312,17 @@ pub unsafe fn sift_rs_derived_par_init_shared(
         (*sh).test_summary_reused.store(0, Ordering::SeqCst);
     }
 }
-
-/// Zeroes the range headers region in DSM when `nranges > 0`.
 pub unsafe fn sift_rs_derived_par_zero_ranges(
     sh: *const DerivedParallelC,
     parts: *const SiftDerivedSourcePart,
 ) {
-    // SAFETY: `parts` is the shared DSM parts buffer.
     unsafe {
         if (*sh).nranges > 0 {
             ptr::write_bytes(range_headers(&*(sh), parts), 0, (*sh).nranges as usize);
         }
     }
 }
-
 fn par_claim_next(sh: &mut DerivedParallelC, limit: u32) -> Option<u32> {
-    // SAFETY: atomic claim on shared parallel work counter.
     {
         if sift_maint_step_lock_waiter() {
             sh.next.store(limit, Ordering::SeqCst);
@@ -371,9 +332,7 @@ fn par_claim_next(sh: &mut DerivedParallelC, limit: u32) -> Option<u32> {
         if at >= limit { None } else { Some(at) }
     }
 }
-
 unsafe fn par_init_build(sh: &mut DerivedParallelC, build: *mut SiftDerivedBuildPrefix) -> bool {
-    // SAFETY: initializes per-worker build budget and progress flags.
     unsafe {
         let is_worker = sift_host_preagg_is_parallel_worker();
         (*build).budget = sh.budget;
@@ -382,8 +341,6 @@ unsafe fn par_init_build(sh: &mut DerivedParallelC, build: *mut SiftDerivedBuild
         is_worker
     }
 }
-
-/// Parallel whole-part build loop (`build_parts`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_build_parts(
     sh: *mut DerivedParallelC,
@@ -395,7 +352,6 @@ pub unsafe fn sift_rs_derived_par_build_parts(
     build: *mut SiftDerivedBuildPrefix,
     records: *mut SiftDerivedRecord,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let ops = sift_derived_ops(index);
         let build_part = (*ops).build_part.unwrap_unchecked();
@@ -433,8 +389,6 @@ pub unsafe fn sift_rs_derived_par_build_parts(
         MemoryContextDelete(cx.cast());
     }
 }
-
-/// Parallel dirty-range build loop (`build_dirty_ranges`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
     sh: *mut DerivedParallelC,
@@ -448,14 +402,12 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
     build: *mut SiftDerivedBuildPrefix,
     records: *mut SiftDerivedRecord,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cx = sift_mem_allocset_create(
             sift_f2c_current_mem_ctx(),
             c"sift derived dirty range".as_ptr(),
         );
-        let saved_prev = (*build).previous;
-        let saved_no_yield = (*build).no_yield;
+        let (saved_prev, saved_no_yield) = ((*build).previous, (*build).no_yield);
         let by_granule =
             (*spec).granularity == SIFT_PREAGG_GRANULE as i32 || !(*spec).lookup.decl.is_null();
         let verdict = if (*sh).has_lookup_view {
@@ -519,8 +471,6 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
         MemoryContextDelete(cx.cast());
     }
 }
-
-/// Worker execution body invoked inside `PG_TRY` of `sift_derived_build_worker`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_worker_exec(
     sh: *mut DerivedParallelC,
@@ -530,7 +480,6 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
     base: &CDerivedBase,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let ops = sift_derived_ops(index);
         let prepare = (*ops).prepare.unwrap_unchecked();
@@ -617,13 +566,10 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
         }
     }
 }
-
-/// Worker epilogue: flushes atomic stats or writes `links-%d` BufFile.
 pub unsafe fn sift_rs_derived_par_worker_finish(
     sh: *mut DerivedParallelC,
     build: *const SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if (*sh).ndirty > 0 || (*sh).record_cap > 0 || (*sh).nranges > 0 {
             (*sh)
@@ -653,8 +599,6 @@ pub unsafe fn sift_rs_derived_par_worker_finish(
         }
     }
 }
-
-/// Leader range-build helper for single-part parallel range builds.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_leader_range(
     sh: *mut DerivedParallelC,
@@ -665,7 +609,6 @@ pub unsafe fn sift_rs_derived_par_leader_range(
     spec: *const CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cx = sift_mem_allocset_create(
             sift_f2c_current_mem_ctx(),
@@ -688,8 +631,6 @@ pub unsafe fn sift_rs_derived_par_leader_range(
         MemoryContextDelete(cx.cast());
     }
 }
-
-/// Collects shared DSM records (`collect_shared_records`) and optional dirty-range telemetry.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_collect_shared(
     sh: *mut DerivedParallelC,
@@ -700,7 +641,6 @@ pub unsafe fn sift_rs_derived_par_collect_shared(
     build: *mut SiftDerivedBuildPrefix,
     with_dirty_stats: bool,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let n = (*sh).nrecords.load(Ordering::SeqCst);
         let rescanned = (*sh).rows_rescanned.load(Ordering::SeqCst);
@@ -734,8 +674,6 @@ pub unsafe fn sift_rs_derived_par_collect_shared(
         }
     }
 }
-
-/// Collects parallel range results (`collect_ranges`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_par_collect_ranges(
     sh: *mut DerivedParallelC,
@@ -745,7 +683,6 @@ pub unsafe fn sift_rs_derived_par_collect_ranges(
     part_id: u32,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let records = part.add(1).cast::<SiftDerivedRecord>();
         if (*sh).record_cap > 0 {
@@ -775,8 +712,6 @@ pub unsafe fn sift_rs_derived_par_collect_ranges(
         sift_host_derived_progress_part_done(index, (*part).part.nrows);
     }
 }
-
-/// Collects whole-part parallel results (shared records or worker BufFiles).
 pub unsafe fn sift_rs_derived_par_collect_parts(
     sh: *mut DerivedParallelC,
     records: *const SiftDerivedRecord,
@@ -784,7 +719,6 @@ pub unsafe fn sift_rs_derived_par_collect_parts(
     part_id: u32,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    // SAFETY: delegates to shared collector or BufFile leaf.
     unsafe {
         if (*sh).record_cap > 0 {
             sift_rs_derived_par_collect_shared(sh, records, ptr::null(), 0, part_id, build, false);

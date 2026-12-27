@@ -1,63 +1,32 @@
-//! Full Rust implementation of `src/agg/filter/ffi.h` (`sift_agg_clause_make*`,
-//! `sift_agg_clause_bind`, `sift_agg_filter_fold`), replacing `agg_plan_filter.c` (424 LOC).
-
-use core::ffi::c_int;
-use core::mem::size_of;
-
-use sift_abi::HostMemCtx;
-use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, NUMERICOID, TEXTOID};
-use sift_host::SiftError;
-
-use crate::hooks::pg_op;
-use crate::hooks::sift_in_set_build;
+use crate::abi::consts::{
+    SIFT_CLAUSE_MAX_PREDS, SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL,
+};
+use crate::hooks::{pg_op, sift_in_set_build};
 use crate::hooks::{sift_like_needle_borrow, sift_like_parse};
-use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
-use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
-use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
-
+use crate::plan::consts::{SIFT_LIKE_OTHER, SPO_EQ};
 use crate::plan::qual::predicate_map::{filter_num_map, filter_op_of, filter_pred_kind};
 use crate::plan::s1::host::{
     S1Io, pg_list_op, pg_make_i32_const, pg_make_node, pg_make_null_const, s1_ast_6, s1_ast_q,
     s1_exec_q,
 };
-
-// `SiftPredOp` & `SiftPredKind` discriminants (`src/agg/filter/ffi.h`).
-use crate::abi::consts::SPO_IN;
-use crate::abi::consts::SPO_IS_NULL;
-use crate::abi::consts::SPO_NE;
-use crate::abi::consts::SPO_NOT_NULL;
-use crate::plan::consts::SPO_EQ;
-use sift_abi::agg::SPO_LIKE;
-use sift_abi::agg::SPO_NOT_IN;
-
-use crate::abi::consts::SPK_F64;
-use crate::abi::consts::SPK_INT;
-use crate::abi::consts::SPK_STR;
-
-use crate::abi::consts::SIFT_CLAUSE_MAX_PREDS;
-
-use crate::plan::consts::SIFT_LIKE_OTHER;
+use core::ffi::c_int;
+use core::mem::size_of;
+use sift_abi::HostMemCtx;
+use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
+use sift_abi::agg::{SPO_LIKE, SPO_NOT_IN};
+use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, NUMERICOID, TEXTOID};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
+use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
 const SIFT_LIKE_PREFIX: u32 = 2;
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
-
 const F_TEXTLIKE: u32 = 850;
-use crate::abi::consts::PARAM_EXEC;
-use crate::abi::consts::PARAM_EXTERN;
-use crate::plan::consts::BOOL_IS_TRUE_ID as BOOL_IS_TRUE;
-use crate::plan::consts::IS_NULL_TEST_ID as IS_NULL_TEST;
-use crate::plan::consts::OR_EXPR_ID as OR_EXPR;
-
-// `pg_node_tag_code` discriminants (`src/agg/inset/host.c`).
-use crate::plan::consts::TAG_BOOLEXPR;
-use crate::plan::consts::TAG_BOOLTEST;
-use crate::plan::consts::TAG_CONST;
-use crate::plan::consts::TAG_NULLTEST;
-use crate::plan::consts::TAG_OPEXPR;
-use crate::plan::consts::TAG_PARAM;
-use crate::plan::consts::TAG_SAOP;
-use crate::plan::consts::TAG_VAR;
-
+use crate::abi::consts::{PARAM_EXEC, PARAM_EXTERN};
+use crate::plan::consts::{
+    BOOL_IS_TRUE_ID as BOOL_IS_TRUE, IS_NULL_TEST_ID as IS_NULL_TEST, OR_EXPR_ID as OR_EXPR,
+    TAG_BOOLEXPR, TAG_BOOLTEST, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
+};
 struct FBuild {
     cx: u64,
     spec: u64,
@@ -72,7 +41,6 @@ struct FBuild {
     ngroups: c_int,
     canon: u64,
 }
-
 impl FBuild {
     fn cput(&self, bytes: &[u8]) -> Result<(), SiftError> {
         if self.canon != 0 && !bytes.is_empty() {
@@ -87,9 +55,7 @@ impl FBuild {
         }
         Ok(())
     }
-
     fn fcol_idx(&mut self, var: u64) -> Result<c_int, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let vp = pg_op(10, var, 0, 0)?;
             let varattno = ((vp >> 16) & 0xffff) as i16 as i32;
@@ -127,14 +93,11 @@ impl FBuild {
             if !self.add || nf >= SIFT_AGG_MAX_FCOLS {
                 return Ok(-1);
             }
-
             *self.fcol.add(nf) = col;
             *self.nfcols = (nf + 1) as c_int;
-
             Ok(nf as c_int)
         }
     }
-
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
         let out = s1_ast_q(4, datum, self.cx, 0, 0, 0)?;
         Ok(CSiftPredStr {
@@ -142,7 +105,6 @@ impl FBuild {
             len: out[1] as u32,
         })
     }
-
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {
         let list = s1_ast_q(3, u64::from(opno), 0, 0, 0, 0)?[0];
         let len = pg_op(1, list, 0, 0)? as i64;
@@ -154,7 +116,6 @@ impl FBuild {
         }
         Ok(None)
     }
-
     fn filter_op(opno: u32) -> Result<Option<u32>, SiftError> {
         if let Some(op) = Self::btree_op(opno)? {
             return Ok(Some(op));
@@ -165,12 +126,10 @@ impl FBuild {
         }
         Ok(None)
     }
-
     fn pred_kind(ct: u32, vt: u32, op: u32) -> Result<Option<u32>, SiftError> {
         let cls = pg_op(25, u64::from(ct), 0, 10)? as u32;
         Ok(filter_pred_kind(cls, ct, vt, op))
     }
-
     fn set_const(
         &self,
         p: &mut CSiftPred,
@@ -219,7 +178,6 @@ impl FBuild {
         }
         Ok(true)
     }
-
     fn param_op(&self, n: u64) -> Result<bool, SiftError> {
         if !self.params || pg_op(9, n, 0, 0)? != TAG_PARAM {
             return Ok(false);
@@ -233,15 +191,12 @@ impl FBuild {
         self.cput(&pid.to_ne_bytes())?;
         Ok(true)
     }
-
     fn set_no_row(p: &mut CSiftPred) {
         p.op = SPO_IN;
         p.set.n = 0;
         p.set.has_nan = false;
     }
-
     fn pred_in(&mut self, sa: u64, p: &mut CSiftPred) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let hdr = pg_op(27, sa, 0, 0)?;
             let opno = hdr as u32;
@@ -406,14 +361,12 @@ impl FBuild {
             Ok(true)
         }
     }
-
     fn add_pred(
         &mut self,
         q: u64,
         mut grp: c_int,
         out: &mut CSiftClause,
     ) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let tag = pg_op(9, q, 0, 0)?;
             if tag == TAG_BOOLEXPR {
@@ -472,14 +425,12 @@ impl FBuild {
                                     pred.op = SPO_LIKE;
                                     pred.kind = SPK_STR;
                                     pred.s.bytes = lit;
-
                                     sift_like_needle_borrow(
                                         &mut pred.needle,
                                         lit,
                                         pred.s.len,
                                         false,
                                     );
-
                                     pred.vec = self.fcol_idx(a0)?;
                                     ok = pred.vec >= 0;
                                 }
@@ -597,9 +548,7 @@ impl FBuild {
             Ok(true)
         }
     }
-
     fn build_clause(&mut self, quals: u64, out: &mut CSiftClause) -> Result<bool, SiftError> {
-        // SAFETY: zero-init `out`.
         *out = unsafe { core::mem::zeroed() };
         let len = pg_op(1, quals, 0, 0)? as i64;
         for i in 0..len {
@@ -611,19 +560,15 @@ impl FBuild {
         Ok(true)
     }
 }
-
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     match entry {
-        // 1: make, 2: make_params, 3: make_exec, 4: bind
         1..=4 => {
             let cx = r.a[0];
             let quals = r.a[1];
             let spec_ptr = r.a[2] as usize as *mut CSiftAggSpec;
             let out_ptr = r.a[3] as usize as *mut CSiftClause;
-            // SAFETY: caller provides valid `spec` and `out`.
             let (spec, out) = unsafe { (&mut *spec_ptr, &mut *out_ptr) };
-            let mut local_fc = spec.fcol;
-            let mut local_nf = spec.nfcols;
+            let (mut local_fc, mut local_nf) = (spec.fcol, spec.nfcols);
             let mut b = if entry == 4 {
                 FBuild {
                     cx,
@@ -658,7 +603,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             r.out[0] = u64::from(b.build_clause(quals, out)?);
             Ok(())
         }
-        // 5: sift_agg_filter_fold(Aggref *a)
         5 => {
             let a = r.a[0];
             let args = pg_op(16, a, 0, 1)?;
@@ -692,7 +636,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 [u64::from(ctype), u64::from(ccoll), cw_list, def, 0, 0],
                 -1,
             )?;
-            // `i1`: bit1=set aggfilter(0), bit5=star->COUNT_ANY+TE(ce), bit4=replace first TE expr with ce
             let flags = if is_star { 2 | 32 } else { 2 | 16 };
             let fnoid = if is_star { 2147u64 } else { 0 };
             r.out[0] = pg_make_node(8, [a, fnoid, 0, ce, 0, 0], flags)?;

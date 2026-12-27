@@ -1,10 +1,6 @@
-//! Live C-ABI cutover for `src/table/f2/col_delta/fold.c`.
-
+use crate::cd::gc_orch::{cdfo_fold_gens_collect_rs, cdfo_gc_run_rs, cdfo_min_xid_rs};
 use core::ffi::{c_int, c_void};
 use sift_pg_base::host_result;
-
-use crate::cd::gc_orch::{cdfo_fold_gens_collect_rs, cdfo_gc_run_rs, cdfo_min_xid_rs};
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFoldDensity {
@@ -13,23 +9,16 @@ pub struct CFoldDensity {
     pub patches: u64,
     pub remaps: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaGc {
     pub gone: bool,
     pub bytes_written: u64,
 }
-
-/// Sorts `CFoldDensity` entries in descending patch-density order (`denser_first`).
-///
-/// # Safety
-/// `rank` must hold `n` valid entries when `n > 0`.
 pub unsafe fn sift_rs_cdfo_sort_density(rank: *mut CFoldDensity, n: c_int) {
     if rank.is_null() || n <= 1 {
         return;
     }
-    // SAFETY: `rank` has `n` valid elements.
     let slice = unsafe { core::slice::from_raw_parts_mut(rank, n as usize) };
     slice.sort_unstable_by(|x, y| {
         let left = (x.patches as f64) * (y.bytes as f64);
@@ -47,11 +36,6 @@ pub unsafe fn sift_rs_cdfo_sort_density(rank: *mut CFoldDensity, n: c_int) {
         }
     });
 }
-
-/// Entrypoint for `sift_col_delta_gc`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_gc(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -59,29 +43,17 @@ pub unsafe fn sift_rs_col_delta_gc(
     oldest_fx: u64,
     out: *mut CSiftColDeltaGc,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: runs GC orchestration directly in Rust.
     unsafe { host_result!(cdfo_gc_run_rs(rel, part_id, key_lo, oldest_fx, out)) }?;
     Ok(())
 }
-
-/// Entrypoint for `sift_col_delta_min_xid`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_min_xid(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: reads trail min_xid directly in Rust.
     unsafe { cdfo_min_xid_rs(rel, entry, out) }?;
     Ok(())
 }
-
-/// Entrypoint for `sift_col_delta_fold_gens`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_delta_fold_gens(
     rel: *mut sift_abi::HostRel,
@@ -94,11 +66,9 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
     ngens: c_int,
     out_ngens: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rank = core::ptr::null_mut();
         let mut nrank: c_int = 0;
-
         cdfo_fold_gens_collect_rs(
             rel, entry, parts, nparts, horizon, fold_short, &mut rank, &mut nrank,
         )?;

@@ -1,15 +1,5 @@
-//! Verified PostgreSQL server `extern "C"` symbols called exclusively inside
-//! `SIFT_HOST_TRY` (`guarded_call`), eliminating ~1,500 LOC of trivial C leaf wrappers.
-
-pub(crate) use crate::bm25::sift_agg_adaptive_branch;
-pub(crate) use crate::bm25::sift_agg_semi_paths;
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_host::SiftError;
-
-pub(crate) use sift_abi::pg::BYTEAOID;
-
 pub(crate) use crate::bm25::sift_agg_refuse;
+pub(crate) use crate::bm25::{sift_agg_adaptive_branch, sift_agg_semi_paths};
 pub(crate) use crate::consts::SIFT_SEG_WBUF_SEALED;
 use crate::index_access::guarded_call;
 pub(crate) use crate::pg::externs::GetCurrentTransactionId;
@@ -37,16 +27,17 @@ pub(crate) use crate::pg::server::{
     list_member, pull_var_clause, relation_open, shm_mq_attach, shm_mq_create, shm_mq_set_receiver,
     shm_mq_set_sender, table_open, table_slot_create,
 };
+use core::ffi::{c_char, c_int, c_void};
+pub(crate) use sift_abi::pg::BYTEAOID;
+use sift_host::SiftError;
 pub(crate) use sift_pg_base::abi::consts::{
     ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_LOCK_BLKNO, TIDOID,
 };
 pub(crate) use sift_pg_core::sys::runtime::spool::sift_spool_arena_init;
-
 pub(crate) const ACL_SELECT: u64 = 1 << 1;
 pub(crate) const RELKIND_HAS_STORAGE_I: u8 = b'i';
 pub(crate) const BYTEA_LESS_OP: u32 = 1957;
 pub(crate) const TUPLESORT_RANDOMACCESS: c_int = 1;
-
 unsafe extern "C" {
     /* Lists & nodes */
     pub fn lappend_oid(list: *mut sift_abi::PgList, datum: u32) -> *mut sift_abi::PgList;
@@ -66,7 +57,6 @@ unsafe extern "C" {
         list: *mut sift_abi::PgList,
         new_size: c_int,
     ) -> *mut sift_abi::PgList;
-
     /* Bitmapsets */
     pub(crate) fn bms_overlap(
         a: *const sift_abi::PgBitmapset,
@@ -74,7 +64,6 @@ unsafe extern "C" {
     ) -> bool;
     pub(crate) fn bms_membership(a: *const sift_abi::PgBitmapset) -> c_int;
     pub(crate) fn bms_singleton_member(a: *const sift_abi::PgBitmapset) -> c_int;
-
     /* Expr / AST / Catalog / Planner */
     pub fn makeTargetEntry(
         expr: *mut sift_abi::PgNode,
@@ -188,7 +177,6 @@ unsafe extern "C" {
         nullsp: *mut *mut bool,
         nelemsp: *mut c_int,
     );
-
     /* Storage / Relations / Locks / Xact / Memory / Sort */
     pub fn BuildIndexInfo(index: *mut sift_abi::HostRel) -> *mut c_void;
     pub fn RelationGetNumberOfBlocksInFork(rel: *mut sift_abi::HostRel, fork: c_int) -> u32;
@@ -344,7 +332,6 @@ unsafe extern "C" {
         selec: *mut f64,
     );
     pub(crate) fn bm25_pg_tbm_calculate_entries(maxbytes: usize) -> u64;
-
     /* Non-Rust C helpers in sibling host_pg files (NOT exported by sift-ffi) */
     pub(crate) fn sift_attr_datum(typid: u32, d: usize) -> i64;
     pub(crate) fn bm25a_rel_must_exist(relid: u32) -> u32;
@@ -353,9 +340,7 @@ unsafe extern "C" {
     pub(crate) fn sift_maint_self_promote(index: *mut sift_abi::HostRel);
     pub(crate) fn sift_maint_make_room(index: *mut sift_abi::HostRel) -> bool;
 }
-
 /* ---- Typed thin wrappers over canonical `agg_pwt_ffi::pg_sys` / `pg::externs` ---- */
-
 #[inline]
 #[allow(non_snake_case)]
 pub(crate) unsafe fn AllocSetContextCreateInternal(
@@ -376,7 +361,6 @@ pub(crate) unsafe fn AllocSetContextCreateInternal(
         .cast()
     }
 }
-
 #[inline]
 #[allow(non_snake_case)]
 pub(crate) unsafe fn MemoryContextAllocZero(
@@ -385,12 +369,10 @@ pub(crate) unsafe fn MemoryContextAllocZero(
 ) -> *mut c_void {
     unsafe { crate::pg::server::MemoryContextAllocZero(context, size) }
 }
-
 #[inline]
 pub(crate) fn palloc(size: usize) -> *mut c_void {
     unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }
 }
-
 #[inline]
 #[allow(non_snake_case)]
 pub(crate) fn makeConst(
@@ -414,7 +396,6 @@ pub(crate) fn makeConst(
         )
     }
 }
-
 #[inline]
 #[allow(non_snake_case)]
 pub(crate) unsafe fn makeFuncExpr(
@@ -436,7 +417,6 @@ pub(crate) unsafe fn makeFuncExpr(
         )
     }
 }
-
 #[inline]
 pub(crate) unsafe fn shm_mq_send(
     mqh: *mut c_void,
@@ -447,7 +427,6 @@ pub(crate) unsafe fn shm_mq_send(
 ) -> c_int {
     unsafe { crate::pg::server::shm_mq_send(mqh, nbytes, data, nowait, force_flush) as c_int }
 }
-
 #[inline]
 pub(crate) unsafe fn shm_mq_receive(
     mqh: *mut c_void,
@@ -457,36 +436,31 @@ pub(crate) unsafe fn shm_mq_receive(
 ) -> c_int {
     unsafe { crate::pg::server::shm_mq_receive(mqh, nbytesp, datap, nowait) as c_int }
 }
-
-/// Unpacks a PostgreSQL 5-character SQLSTATE code into a `palloc`'d NUL-terminated string.
 #[inline]
 pub(crate) fn unpack_sql_state(sql_state: c_int) -> *mut c_char {
-    let mut code = sql_state as u32;
-    let buf = palloc(6).cast::<u8>();
-    for i in 0..5 {
-        unsafe { *buf.add(i) = ((code & 0x3F) as u8).wrapping_add(b'0') };
-        code >>= 6;
+    unsafe {
+        let mut code = sql_state as u32;
+        let buf = palloc(6).cast::<u8>();
+        for i in 0..5 {
+            *buf.add(i) = ((code & 0x3F) as u8).wrapping_add(b'0');
+            code >>= 6;
+        }
+        *buf.add(5) = 0;
+        buf.cast()
     }
-    unsafe { *buf.add(5) = 0 };
-    buf.cast()
 }
-
 #[inline]
 pub(crate) fn sift_rel_must_exist(relid: u32) -> u32 {
     unsafe { bm25a_rel_must_exist(relid) }
 }
-
 #[inline]
 pub(crate) fn sift_relid_is_sift_table(relid: u32) -> bool {
     unsafe { bm25a_relid_is_sift_table(relid) }
 }
-
 #[inline]
 pub(crate) fn sift_vacuum_delay_point() {
     unsafe { vacuum_delay_point(false) };
 }
-
-/// Runs a Copy-only closure inside C `SIFT_HOST_TRY` (`bm25a_call_try`).
 #[inline]
 pub(crate) fn pg_try<T>(f: impl FnMut() -> T) -> Result<T, SiftError> {
     guarded_call(f)

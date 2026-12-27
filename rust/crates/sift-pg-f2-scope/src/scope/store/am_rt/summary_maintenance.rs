@@ -1,5 +1,4 @@
 use super::*;
-
 #[inline]
 pub(super) unsafe fn note_scope_full_build(
     kind: *const c_char,
@@ -11,7 +10,6 @@ pub(super) unsafe fn note_scope_full_build(
         with_refreshes(|r| r.full += 1);
     }
 }
-
 pub(super) unsafe fn track_scope_record(
     index: *mut sift_abi::HostRel,
     build: &mut CDerivedBuild,
@@ -28,7 +26,6 @@ pub(super) unsafe fn track_scope_record(
         }
     }
 }
-
 pub(super) unsafe fn link_covered_rows(
     index: *mut sift_abi::HostRel,
     base: *mut c_void,
@@ -57,7 +54,6 @@ pub(super) unsafe fn link_covered_rows(
         sift_scope_meta_close(&mut meta);
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f2b_am_build(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -68,7 +64,6 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     info: *const c_void,
     cap: u64,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (base, build) = (&*base_ptr, &mut *build_ptr);
         let storage = CScopeStorageFull {
@@ -164,9 +159,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             !previous.is_null() && (*previous).header.derived_state == SIFT_DERIVED_BUILDING;
         let step_cap = if info.is_null() { cap } else { 0 };
         let entry_bytes = sift_pg_w6a_maint_step_bytes();
-        let mut has_staging = false;
-        let mut result = SIFT_SCOPE_REFRESH_REBUILD;
-
+        let (mut has_staging, mut result) = (false, SIFT_SCOPE_REFRESH_REBUILD);
         if !prev_staging.is_null() {
             result = sift_scope_storage_refresh(
                 &storage,
@@ -223,18 +216,14 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         }
         if result == SIFT_SCOPE_REFRESH_REBUILD {
             let saved_state = build.am_state;
-            let mut slice_cx = ptr::null_mut();
-            let mut partial_build = false;
-            let mut slice_nparts = 0u32;
-            let mut total_parts = 0u32;
-            let mut frontier = 0u64;
+            let (mut slice_cx, mut partial_build) = (ptr::null_mut(), false);
+            let (mut slice_nparts, mut total_parts, mut frontier) = (0u32, 0u32, 0u64);
             if step_cap > 0 && ((old.is_null() && run.workers <= 0) || keep_ready) {
                 let avail = if step_cap > storage.publication_cost {
                     step_cap - storage.publication_cost
                 } else {
                     1
                 };
-
                 let cur = sift_host_current_mcxt();
                 pg_rs_call(index, |eb| {
                     sift_pg_mcxt_create(
@@ -333,7 +322,6 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 result = SIFT_SCOPE_REFRESH_DEFERRED;
             }
         }
-
         sift_pg_base::pg::frame::pg_result(index, || {
             sift_pg_w5b_unregister_snapshot(snap);
             Ok(())
@@ -347,7 +335,6 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 && sift_pg_w6a_maint_step_bytes() == 0
             {
                 let budget = sift_pg_w6a_f2_step_budget();
-
                 pg_rs_call(index, |eb| {
                     sift_pg_w6a_err_budget_small(budget, storage.publication_cost, eb)
                 });
@@ -369,10 +356,8 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 sift_pg_w6a_derived_append(build_ptr, &staging, eb)
             });
             link_covered_rows(index, base.rel.cast(), &record, build);
-
             return SIFT_MSTEP_MORE;
         }
-
         track_scope_record(index, build, &mut record);
         pg_rs_call(index, |eb| {
             sift_pg_w6a_derived_append(build_ptr, &record, eb)
@@ -384,7 +369,6 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             build_ptr.cast(),
         );
         link_covered_rows(index, base.rel.cast(), &record, build);
-
         if result == SIFT_SCOPE_REFRESH_MORE || result == SIFT_SCOPE_REFRESH_FRONTIER {
             SIFT_MSTEP_MORE
         } else {
@@ -392,8 +376,6 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         }
     }
 }
-
-/// Replaces `sift_scope_am_replay_lineage` (`src/col/f2/scope/am.c`).
 pub(crate) unsafe fn sift_scope_am_replay_lineage(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -401,7 +383,6 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
     build_ptr: *mut CDerivedBuild,
     superseded: *mut SiftPartDesc,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (base, build) = (&*base_ptr, &mut *build_ptr);
         if base.rel.is_null() || build.ledger.n == 0 || build.ledger.records.is_null() {
@@ -412,16 +393,13 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             return false;
         }
         let mut root = *build.ledger.records;
-        let before = root.part;
-        let mut plan = ptr::null();
-
+        let (before, mut plan) = (root.part, ptr::null());
         pg_rs_call(base.rel, |eb| {
             sift_pg_w4_plan_cache_get(base.rel, &mut plan, eb)
         });
         pg_rs_call(base.rel, |eb| {
             sift_pg_w6a_plan_ensure_hydrated(base.rel, &mut plan, eb)
         });
-
         let mut parts: CManifestRead = core::mem::zeroed();
         parts.entries = (*plan).partitions;
         parts.n = (*plan).npartitions;
@@ -484,7 +462,6 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
                 res = SIFT_SCOPE_REFRESH_DEFERRED;
             }
         }
-
         sift_pg_base::pg::frame::pg_result(index, || {
             sift_pg_w5b_unregister_snapshot(snap);
             Ok(())
@@ -496,7 +473,6 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         if root.part.part_gen == before.part_gen {
             return false;
         }
-
         *superseded = before;
         root.link.derived_gen = root.part.part_gen;
         pg_rs_call(index, |eb| {
@@ -514,47 +490,38 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             build_ptr.cast(),
         );
         link_covered_rows(index, base.rel.cast(), &root, build);
-
         true
     }
 }
-
 unsafe fn release_old_blocks(
     index: *mut sift_abi::HostRel,
     vec: &CExtVec,
     old_cx: *mut sift_abi::HostMemCtx,
     cx: *mut sift_abi::HostMemCtx,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if vec.n > 0 {
             pg_rs_call(index, |eb| {
                 sift_pg_w6a_fsm_release(index, vec.ext.cast_const().cast(), vec.n, eb)
             });
         }
-
         let _ = sift_pg_mcxt_switch(old_cx);
         delete_mcxt(index, cx);
     }
 }
-
-/// Replaces `sift_scope_am_release_superseded` (`src/col/f2/scope/am.c`).
 pub(crate) unsafe fn sift_scope_am_release_superseded(
     index: *mut sift_abi::HostRel,
     old_root_ptr: *const SiftPartDesc,
     new_root_ptr: &SiftPartDesc,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let old_root = &*old_root_ptr;
-        let new_root = &*new_root_ptr;
+        let (old_root, new_root) = (&*old_root_ptr, &*new_root_ptr);
         let (cx, old_cx) = crate::f2::scope::store::common::mcxt_create_switch(
             index,
             c"sift scope release superseded",
             false,
         );
-        let mut old_p = ptr::null_mut();
-        let mut new_p = ptr::null_mut();
+        let (mut old_p, mut new_p) = (ptr::null_mut(), ptr::null_mut());
         let mut old_dj = CScopeDeltaJournalHdr::default();
         let mut new_dj = CScopeDeltaJournalHdr::default();
         let open_part =
@@ -570,7 +537,6 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
         if new_is_dj && !old_is_dj && new_dj.base_header_blk == old_root.header_blk {
             let _ = sift_pg_mcxt_switch(old_cx);
             delete_mcxt(index, cx.cast());
-
             return;
         }
         let mut vec = CExtVec {
@@ -578,7 +544,6 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
             n: 0,
             cap: 0,
         };
-
         pg_rs_call(index, |eb| {
             sift_pg_w6a_part_blocks_init(index.cast(), old_p, &mut vec, eb)
         });
@@ -587,7 +552,6 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                 release_old_blocks(index, &vec, old_cx, cx.cast());
                 return;
             }
-
             pg_rs_call(index, |eb| {
                 sift_pg_w6a_part_blocks_add(
                     index,
@@ -597,7 +561,6 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                     eb,
                 )
             });
-
             open_part(old_dj.base_header_blk, old_dj.base_part_gen, &mut old_p);
         }
         if new_is_dj {
@@ -670,9 +633,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                     *new_blks.add(i) = (*spans.add(i)).header_blk;
                 }
             }
-            let mut drop_refs = ptr::null_mut();
-            let mut ndrop = 0u32;
-
+            let (mut drop_refs, mut ndrop) = (ptr::null_mut(), 0u32);
             crate::pg_result(index, || {
                 sift_rs_f2b_diff_cow_superseded(
                     old_refs,

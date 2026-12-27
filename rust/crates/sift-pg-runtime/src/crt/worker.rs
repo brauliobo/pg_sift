@@ -1,5 +1,8 @@
-//! Rust cutover of `src/core/worker.c`.
-
+use super::{cstr_or_empty, sift_r3_host_now_us};
+pub use crate::abi::consts::{
+    SIFT_JOB_NONE, SIFT_JOB_ROLLUP, SIFT_MAINT_MAX_WORKERS, SIFT_NJOBS, SIFT_TIER_P0, SIFT_TIER_P1,
+    SIFT_TIER_P2, SIFT_TIER_P3,
+};
 pub(crate) use crate::crt::host::cache_prog::sift_r3_host_my_db;
 pub(crate) use crate::crt::host::worker_par::{
     sift_r3_host_worker_bgw_type, sift_r3_host_worker_lease_ms, sift_r3_host_worker_log_refused,
@@ -8,10 +11,8 @@ pub(crate) use crate::crt::host::worker_par::{
     sift_r3_host_worker_register_bgw, sift_r3_host_worker_register_held_exit,
     sift_r3_host_worker_slots,
 };
-use crate::maint::pacer::sift_pacer_note_starved;
-use crate::maint::pacer::sift_pacer_should_yield;
-use crate::maint::runtime::sift_maint_active_workers;
-use crate::maint::runtime::sift_maint_other_bgworkers;
+use crate::maint::pacer::{sift_pacer_note_starved, sift_pacer_should_yield};
+use crate::maint::runtime::{sift_maint_active_workers, sift_maint_other_bgworkers};
 use crate::maint::step_drain::sift_maint_wake_quiet;
 use crate::shm::maint::db::sift_maint_effective_max;
 use core::cell::RefCell;
@@ -19,27 +20,17 @@ use core::ffi::c_char;
 use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
-
-use super::{cstr_or_empty, sift_r3_host_now_us};
-pub use crate::abi::consts::{
-    SIFT_JOB_NONE, SIFT_JOB_ROLLUP, SIFT_MAINT_MAX_WORKERS, SIFT_NJOBS, SIFT_TIER_P0, SIFT_TIER_P1,
-    SIFT_TIER_P2, SIFT_TIER_P3,
-};
-
 pub const SIFT_WK_N: usize = 10;
 pub const SIFT_JOB_ORPHANS: i32 = 7;
-
 const SLOT_STARTED: u64 = 1;
 const SLOT_START_LEASE_US: i64 = 30 * 1_000_000;
 const REFUSED_LOG_INTERVAL: u64 = 60 * 60 * 1_000_000;
 const NOT_A_QUEUE_WORKER: i32 = -1;
-
 struct KindDesc {
     job: i32,
     tier: i32,
     stays: bool,
 }
-
 const WORKER_KINDS: [KindDesc; SIFT_WK_N] = [
     KindDesc {
         job: 2,
@@ -92,7 +83,6 @@ const WORKER_KINDS: [KindDesc; SIFT_WK_N] = [
         stays: false,
     }, // QUARANTINE
 ];
-
 const JOB_NAMES: [&[u8]; SIFT_NJOBS] = [
     b"\0",
     b"promote\0",
@@ -105,7 +95,6 @@ const JOB_NAMES: [&[u8]; SIFT_NJOBS] = [
     b"table\0",
     b"quarantine\0",
 ];
-
 const JOB_HINTS: [&[u8]; SIFT_NJOBS] = [
     b"\0",
     b"The inserting sessions promote and merge instead.\0",
@@ -118,9 +107,7 @@ const JOB_HINTS: [&[u8]; SIFT_NJOBS] = [
     b"The next write asks for it again, and VACUUM does the same work.\0",
     b"The index stays out of service in the registry of the server only (persisted = false in sift.quarantine); the next plan that leaves it out asks again, at most every 10 seconds, and a restart before the flag is written forgets it until the damage is read again.\0",
 ];
-
 pub type CWorkerMainFn = Option<unsafe extern "C" fn(usize)>;
-
 struct WorkerLocal {
     mains: [CWorkerMainFn; SIFT_WK_N],
     my_slot: i32,
@@ -134,7 +121,6 @@ struct WorkerLocal {
     #[cfg(feature = "testing")]
     held_hooked: bool,
 }
-
 impl WorkerLocal {
     const fn new() -> Self {
         Self {
@@ -152,21 +138,15 @@ impl WorkerLocal {
         }
     }
 }
-
 thread_local! {
     static WORKER: RefCell<WorkerLocal> = const { RefCell::new(WorkerLocal::new()) };
 }
-
 unsafe extern "C" {}
-
-/// Replaces `sift_worker_define` from `src/core/worker.c`.
 pub fn sift_worker_define(kind: i32, main: CWorkerMainFn) {
     if (kind as usize) < SIFT_WK_N {
         WORKER.with(|c| c.borrow_mut().mains[kind as usize] = main);
     }
 }
-
-/// Returns the registered worker main function for `kind`.
 pub(crate) extern "C" fn sift_rs_r3_worker_get_main(kind: i32) -> CWorkerMainFn {
     if (kind as usize) < SIFT_WK_N {
         WORKER.with(|c| c.borrow().mains[kind as usize])
@@ -174,8 +154,6 @@ pub(crate) extern "C" fn sift_rs_r3_worker_get_main(kind: i32) -> CWorkerMainFn 
         None
     }
 }
-
-/// Replaces `sift_job_name` from `src/core/worker.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_job_name(job: i32) -> *const c_char {
     if job > SIFT_JOB_NONE && (job as usize) < SIFT_NJOBS {
@@ -184,8 +162,6 @@ pub extern "C" fn sift_job_name(job: i32) -> *const c_char {
         core::ptr::null()
     }
 }
-
-/// Replaces `sift_worker_stays` from `src/core/worker.c`.
 pub fn sift_worker_stays(kind: i32) -> bool {
     if (kind as usize) < SIFT_WK_N {
         WORKER_KINDS[kind as usize].stays
@@ -193,7 +169,6 @@ pub fn sift_worker_stays(kind: i32) -> bool {
         false
     }
 }
-
 #[inline]
 fn start_lease_us() -> i64 {
     let ms = sift_r3_host_worker_lease_ms();
@@ -203,24 +178,20 @@ fn start_lease_us() -> i64 {
         SLOT_START_LEASE_US
     }
 }
-
 #[inline]
 fn slot_lapsed(word: u64, now: i64) -> bool {
     word != 0 && (word & SLOT_STARTED) == 0 && (now - (word >> 1) as i64) > start_lease_us()
 }
-
 fn slots_taken() -> i32 {
     let base = sift_r3_host_worker_slots();
     let mut n = 0i32;
     for i in 0..SIFT_MAINT_MAX_WORKERS {
-        // SAFETY: `i < SIFT_MAINT_MAX_WORKERS`.
         if unsafe { (*base.add(i)).load(Ordering::Relaxed) } != 0 {
             n += 1;
         }
     }
     n
 }
-
 fn workers_cap(tier: i32) -> i32 {
     let mut cap = sift_maint_effective_max(
         sift_r3_host_worker_max_guc(),
@@ -232,15 +203,11 @@ fn workers_cap(tier: i32) -> i32 {
     }
     cap
 }
-
-/// Replaces `sift_worker_legacy_active` from `src/core/worker.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_legacy_active() -> i32 {
     slots_taken()
 }
-
 fn slot_claim(tier: i32) -> Option<(i32, u64)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (base, now) = (sift_r3_host_worker_slots(), sift_r3_host_now_us());
         let cap = workers_cap(tier);
@@ -282,20 +249,16 @@ fn slot_claim(tier: i32) -> Option<(i32, u64)> {
         None
     }
 }
-
 fn slot_give_back(slot_idx: i32, claim: u64) {
     if slot_idx < 0 || (slot_idx as usize) >= SIFT_MAINT_MAX_WORKERS {
         return;
     }
-    // SAFETY: `slot_idx < SIFT_MAINT_MAX_WORKERS`.
     let slot = unsafe { &*sift_r3_host_worker_slots().add(slot_idx as usize) };
     let seen = slot.load(Ordering::Relaxed);
     if (seen >> 1) == (claim >> 1) {
         let _ = slot.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed);
     }
 }
-
-/// Called by C worker main when worker process starts.
 pub(crate) extern "C" fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: i32) {
     WORKER.with(|c| {
         let mut st = c.borrow_mut();
@@ -305,7 +268,6 @@ pub(crate) extern "C" fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: 
     });
     sift_r3_host_worker_register_held_exit();
     if slot >= 0 && (slot as usize) < SIFT_MAINT_MAX_WORKERS {
-        // SAFETY: marks `SLOT_STARTED` bit in shared slot word.
         let s = unsafe { &*sift_r3_host_worker_slots().add(slot as usize) };
         let _ = s.compare_exchange(
             claim,
@@ -315,20 +277,15 @@ pub(crate) extern "C" fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: 
         );
     }
 }
-
-/// Called by C before_shmem_exit hook for a worker.
 pub(crate) extern "C" fn sift_rs_r3_worker_release_self() {
     let (slot, claim) = WORKER.with(|c| {
         let st = c.borrow();
         (st.my_slot, st.my_claim)
     });
     slot_give_back(slot, claim);
-    // SAFETY: wakes launcher quietly.
     sift_maint_wake_quiet();
 }
-
 fn emit_refused(job: i32, subject: *const c_char) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let is_log = {
             let arr = sift_r3_host_worker_refused();
@@ -341,7 +298,6 @@ fn emit_refused(job: i32, subject: *const c_char) {
                     .is_ok()
         };
         let for_index = job != SIFT_JOB_ROLLUP && job != SIFT_JOB_ORPHANS;
-
         sift_r3_host_worker_log_refused(
             is_log,
             for_index,
@@ -354,11 +310,6 @@ fn emit_refused(job: i32, subject: *const c_char) {
         );
     }
 }
-
-/// Fallible Rust core of `sift_worker_register`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_worker_register(
     kind: i32,
     subject: *const c_char,
@@ -366,7 +317,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_worker_register(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let desc = &WORKER_KINDS[kind as usize];
         let Some((slot, claim)) = slot_claim(desc.tier) else {
@@ -375,7 +325,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_worker_register(
                 sift_r3_host_my_db(),
                 sift_r3_host_now_us(),
             );
-
             emit_refused(desc.job, subject);
             *out_ok = false;
             return SiftStatus::Ok;
@@ -403,7 +352,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_worker_register(
         SiftStatus::Ok
     }
 }
-
 #[cfg(feature = "testing")]
 pub(crate) fn release_held_slots() {
     let to_release: Vec<(i32, u64)> = WORKER.with(|c| {
@@ -419,8 +367,6 @@ pub(crate) fn release_held_slots() {
         slot_give_back(slot, claim);
     }
 }
-
-/// Replaces `sift_worker_test_hold` from `src/core/worker.c`.
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
@@ -446,38 +392,28 @@ pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
     }
     count as i32
 }
-
-/// Replaces `sift_worker_queue_enter` from `src/core/worker.c`.
 pub fn sift_worker_queue_enter() {
     WORKER.with(|c| c.borrow_mut().queue_tier = SIFT_TIER_P0);
     sift_r3_host_worker_queue_enter_io();
 }
-
-/// Replaces `sift_worker_queue_tier` from `src/core/worker.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_queue_tier(tier: i32) {
     WORKER.with(|c| c.borrow_mut().queue_tier = tier);
 }
-
-/// Replaces `sift_worker_queue_leave` from `src/core/worker.c`.
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_queue_leave() {
     WORKER.with(|c| c.borrow_mut().queue_tier = NOT_A_QUEUE_WORKER);
 }
-
-/// Replaces `sift_worker_in_queue` from `src/core/worker.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_in_queue() -> bool {
     WORKER.with(|c| c.borrow().queue_tier != NOT_A_QUEUE_WORKER)
 }
-
 fn worker_job() -> i32 {
     let ptr = sift_r3_host_worker_bgw_type();
     if ptr.is_null() {
         return SIFT_JOB_NONE;
     }
-    // SAFETY: `ptr` is NUL-terminated.
     let s = unsafe { cstr_or_empty(ptr) };
     let Some(rest) = s.strip_prefix("sift ") else {
         return SIFT_JOB_NONE;
@@ -489,14 +425,10 @@ fn worker_job() -> i32 {
     }
     SIFT_JOB_NONE
 }
-
-/// Replaces `sift_worker_paced` from `src/core/worker.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_paced() -> bool {
     sift_worker_in_queue() || worker_job() != SIFT_JOB_NONE
 }
-
-/// Replaces `sift_worker_tier` from `src/core/worker.c`.
 pub fn sift_worker_tier() -> i32 {
     WORKER.with(|c| {
         let st = c.borrow();
@@ -509,14 +441,11 @@ pub fn sift_worker_tier() -> i32 {
         }
     })
 }
-
-/// Replaces `sift_worker_should_yield` from `src/core/worker.c`.
 pub fn sift_worker_should_yield(db: u32) -> bool {
     let (qt, mk) = WORKER.with(|c| {
         let st = c.borrow();
         (st.queue_tier, st.my_kind)
     });
-    // SAFETY: reads `GetCurrentTimestamp` and pacer/maint state.
     unsafe {
         if qt != NOT_A_QUEUE_WORKER {
             return !sift_maint_async_enabled()
@@ -526,8 +455,6 @@ pub fn sift_worker_should_yield(db: u32) -> bool {
             && sift_pacer_should_yield(WORKER_KINDS[mk].tier as u32, db, sift_r3_host_now_us())
     }
 }
-
-/// Replaces `sift_worker_nap` from `src/core/worker.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_worker_nap(ms: i64) {
     sift_r3_host_worker_nap_io(ms);

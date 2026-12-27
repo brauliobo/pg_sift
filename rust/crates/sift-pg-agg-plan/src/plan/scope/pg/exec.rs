@@ -1,17 +1,10 @@
-//! `exec` backend for `agg::plan::scope::pg`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::inlines::{host_op, read_fields};
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-
-use sift_host::SiftError;
-
 use super::{p2u, u2p};
 use crate::plan::host::client::{SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
-
+use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::{operations, pg};
+use sift_host::SiftError;
 pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let mut ap = SiftApArgs::default();
@@ -112,7 +105,6 @@ pub fn exec_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 16]) -> Result<[u
                     ec = FD_PLANSTATE_PS_EXPRCONTEXT
                 );
                 let pt = fd_get(u2p(ec), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-                // Using ap_fds: let's add FD_SCANSTATE_SS_SCANTUPLESLOT in agg_plan_pg_ast.c!
                 let sl = fd_get(u2p(a), FD_SCANSTATE_SS_SCANTUPLESLOT);
                 out = [sl, cps, pi, pt];
             }

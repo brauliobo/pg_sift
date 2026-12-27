@@ -1,20 +1,4 @@
-//! Direct C-ABI entrypoints and non-throwing Rust helpers for the TransformRoot
-//! cache (`transform_root_cache.c`).
-
-pub use crate::host::sift_cache_room;
-use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-#[cfg(feature = "testing")]
-use core::sync::atomic::{AtomicU64, Ordering};
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create,
     sift_f2d_mcxt_delete, sift_f2d_mcxt_switch, sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
@@ -29,14 +13,20 @@ use crate::f2::storage::compact::xform::root_cache::{
 use crate::f2::storage::compact::xform::sift_rs_xform_parse_root;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 use crate::f2::storage::part::base::read::sift_r3_part_blocks;
+pub use crate::host::sift_cache_room;
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
-
-use crate::storage::compact::runner::pg_try::pg_try;
-use crate::storage::compact::runner::pg_try::pg_try_void;
+use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
-
-use crate::f2::consts::SEC_TRANSFORM_EVENT;
-
+use core::cell::Cell;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 #[cfg(feature = "testing")]
 static XFORM_ROOT_READS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
@@ -45,20 +35,16 @@ static XFORM_ROOT_HITS: AtomicU64 = AtomicU64::new(0);
 static XFORM_ROOT_WRITES: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
 static XFORM_FULL_SORTS: AtomicU64 = AtomicU64::new(0);
-
 thread_local! {
     static RCACHE_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
-
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_xform_pg_cache_counted, sift_xform_pg_cache_register,
 };
-
-use crate::storage::compact::runner::pg_leaves::sift_xform_pg_attach_pin;
-use crate::storage::compact::runner::pg_leaves::sift_xform_pg_meta_dir_fields;
-use crate::storage::compact::runner::pg_leaves::sift_xform_pg_take_pin_id;
+use crate::storage::compact::runner::pg_leaves::{
+    sift_xform_pg_attach_pin, sift_xform_pg_meta_dir_fields, sift_xform_pg_take_pin_id,
+};
 use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_meta_read;
-
 #[inline]
 unsafe fn sift_transform_find_lineage_ref(
     rel: *mut HostRel,
@@ -73,7 +59,6 @@ unsafe fn sift_transform_find_lineage_ref(
         )
     }
 }
-
 #[cfg(feature = "testing")]
 pub(crate) fn sift_xform_test_stats_take(
     reset: bool,
@@ -93,86 +78,69 @@ pub(crate) fn sift_xform_test_stats_take(
         XFORM_FULL_SORTS.store(0, Ordering::Relaxed);
     }
 }
-
 #[cfg(feature = "testing")]
 pub(crate) fn sift_xform_test_stats_restore(reads: u64, hits: u64) {
     XFORM_ROOT_READS.store(reads, Ordering::Relaxed);
     XFORM_ROOT_HITS.store(hits, Ordering::Relaxed);
 }
-
 #[inline]
 pub(crate) fn note_root_hit() {
     #[cfg(feature = "testing")]
     XFORM_ROOT_HITS.fetch_add(1, Ordering::Relaxed);
 }
-
 #[inline]
 pub(crate) fn note_root_read() {
     #[cfg(feature = "testing")]
     XFORM_ROOT_READS.fetch_add(1, Ordering::Relaxed);
 }
-
 #[inline]
 pub(crate) fn note_root_write() {
     #[cfg(feature = "testing")]
     XFORM_ROOT_WRITES.fetch_add(1, Ordering::Relaxed);
 }
-
 #[inline]
 pub(crate) fn note_full_sort() {
     #[cfg(feature = "testing")]
     XFORM_FULL_SORTS.fetch_add(1, Ordering::Relaxed);
 }
-
 /* ---- Shared non-throwing Rust helpers for xform_log/gc/batch ---- */
-
 pub(crate) fn open_part_try(
     rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
-    let mut part = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: opens part via Rust `sift_r3_part_open`.
+    let (mut part, mut eb) = (ptr::null_mut(), SiftErrBuf::default());
     let st = unsafe { sift_r3_part_open(rel, header_blk, part_gen, 0, &mut part, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(part)
 }
-
 pub(crate) fn part_blocks_raw_try(
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(*mut CExtent, c_int), SiftError> {
-    let mut n = 0;
-    let mut exts = ptr::null_mut();
-    // SAFETY: collects part block extents via Rust `sift_r3_part_blocks`.
+    let (mut n, mut exts) = (0, ptr::null_mut());
     unsafe { sift_r3_part_blocks(part, &mut n, &mut exts) }?;
     Ok((exts, n))
 }
-
 pub(crate) fn read_sec_raw_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
-    let mut len = 0u64;
-    let mut raw = ptr::null_mut();
+    let (mut len, mut raw) = (0u64, ptr::null_mut());
     let mut eb = SiftErrBuf::default();
-    // SAFETY: reads section under `SIFT_HOST_TRY`.
     let st = unsafe { sift_f2d_part_read_sec_try(rel, part, tag, &mut len, &mut raw, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok((raw, len))
 }
-
 pub(crate) fn read_meta_dir_try(
     rel: *mut HostRel,
     meta_buf: &mut [u8; 512],
 ) -> Result<(u64, u32, u32, u64), SiftError> {
     let mp = meta_buf.as_mut_ptr();
-    // SAFETY: reads metapage into `meta_buf` under `pg_try` and extracts dir fields.
     unsafe {
         pg_try_void(move || sift_f2v_meta_read(rel, mp))?;
         let mver = *mp.add(56).cast::<u64>();
@@ -181,12 +149,10 @@ pub(crate) fn read_meta_dir_try(
         Ok((mver, nscopes, dir_blk, dir_gen))
     }
 }
-
 pub(crate) fn find_lineage_ref_try(
     rel: *mut HostRel,
     meta_buf: *const u8,
 ) -> Result<Option<CSiftManifestScopeRef>, SiftError> {
-    // SAFETY: finds lineage scope ref under `pg_try`.
     unsafe {
         let mut sref: CSiftManifestScopeRef = zeroed();
         let sp = &raw mut sref;
@@ -194,12 +160,10 @@ pub(crate) fn find_lineage_ref_try(
         Ok(found.then_some(sref))
     }
 }
-
 pub(crate) fn with_scratch_mcxt<T, F>(name: *const c_char, f: F) -> Result<T, SiftError>
 where
     F: FnOnce(*mut HostMemCtx) -> Result<T, SiftError>,
 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let caller = sift_f2d_current_mcxt();
         let mut eb = SiftErrBuf::default();
@@ -209,21 +173,17 @@ where
         }
         sift_f2d_mcxt_switch(cx);
         let res = f(caller);
-
         sift_f2d_mcxt_switch(caller);
         sift_f2d_mcxt_delete(cx);
-
         res
     }
 }
-
 pub(crate) fn rcache_install_or_invalidate(
     rel: *mut HostRel,
     sref: &CSiftManifestScopeRef,
     raw: *mut u8,
     raw_len: u64,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !raw.is_null() {
             let _ = rcache_install_try(
@@ -240,30 +200,27 @@ pub(crate) fn rcache_install_or_invalidate(
             pg_free(raw);
         } else {
             let mut loc = CRelFileLocator::default();
-
             sift_f2d_rel_locator(rel, &mut loc);
             sift_transform_root_cache_invalidate(&loc);
         }
     }
 }
-
 fn guard_bool<F>(ok_out: *mut bool, err: *mut SiftErrBuf, f: F) -> SiftStatus
 where
     F: FnOnce() -> Result<bool, SiftError>,
 {
-    {
-        let _f = || {
-            let ok = f()?;
-            // SAFETY: `ok_out` is a valid stack output from `pg_rs_call_out`.
-            unsafe { *ok_out = ok };
-            Ok(())
-        };
-        unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        {
+            let _f = || {
+                let ok = f()?;
+                *ok_out = ok;
+                Ok(())
+            };
+            crate::guard::run_ffi(err, _f)
+        }
     }
 }
-
 unsafe extern "C" fn rcache_oldest_cb(_ctx: *mut c_void) -> u64 {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_xform_pg_visit(22);
         if !RCACHE_REGISTERED.with(Cell::get) {
@@ -272,9 +229,7 @@ unsafe extern "C" fn rcache_oldest_cb(_ctx: *mut c_void) -> u64 {
         pg_result_out(ptr::null_mut(), u64::MAX, |t| sift_rs_rcache_oldest(t))
     }
 }
-
 unsafe extern "C" fn rcache_evict_one_cb(_ctx: *mut c_void) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_xform_pg_visit(23);
         if !RCACHE_REGISTERED.with(Cell::get) {
@@ -283,9 +238,7 @@ unsafe extern "C" fn rcache_evict_one_cb(_ctx: *mut c_void) -> bool {
         pg_result_out(ptr::null_mut(), false, |e| sift_rs_rcache_evict_one(e))
     }
 }
-
 unsafe extern "C" fn rcache_bytes_cb(_ctx: *mut c_void) -> usize {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_xform_pg_visit(24);
         if !RCACHE_REGISTERED.with(Cell::get) {
@@ -294,9 +247,7 @@ unsafe extern "C" fn rcache_bytes_cb(_ctx: *mut c_void) -> usize {
         pg_result_out(ptr::null_mut(), 0usize, |b| sift_rs_rcache_bytes(b))
     }
 }
-
 fn ensure_root_cache() {
-    // SAFETY: registers static `SiftCacheKind` callbacks once per backend.
     unsafe {
         sift_xform_pg_visit(25);
         if !RCACHE_REGISTERED.with(Cell::get) {
@@ -305,7 +256,6 @@ fn ensure_root_cache() {
         }
     }
 }
-
 fn root_parse_err(rc: c_int, ver: u16) -> SiftError {
     if rc == 2 {
         corrupt_err(format!(
@@ -317,16 +267,13 @@ fn root_parse_err(rc: c_int, ver: u16) -> SiftError {
         corrupt_err("The transformation log root has invalid length.")
     }
 }
-
 fn attach_pin_hit(out: *mut CSiftTransformRootView, pin_id: u64) {
-    // SAFETY: counts hit and attaches MemoryContext reset callback pin.
     unsafe {
         sift_xform_pg_cache_counted(true);
         note_root_hit();
         sift_xform_pg_attach_pin(out, pin_id);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn rcache_lookup_ref_inner(
     loc: &CRelFileLocator,
@@ -340,7 +287,6 @@ unsafe fn rcache_lookup_ref_inner(
     next_out: *mut c_int,
 ) -> Result<bool, SiftError> {
     let (mut pin_id, mut hit, tick) = (0u64, false, sift_cache_tick());
-    // SAFETY: ref-keyed cache lookup.
     unsafe {
         sift_rs_rcache_lookup_ref(
             loc,
@@ -362,11 +308,6 @@ unsafe fn rcache_lookup_ref_inner(
     }
     Ok(hit)
 }
-
-/// Non-throwing root bytes parser for Rust `ffi_guard` callers.
-///
-/// # Safety
-/// `raw` holds `len` bytes; `out` is writable.
 pub(crate) unsafe fn parse_root_bytes_try(
     raw: *mut c_void,
     len: u64,
@@ -374,7 +315,6 @@ pub(crate) unsafe fn parse_root_bytes_try(
 ) -> Result<bool, SiftError> {
     let (mut rc, mut ver) = (0, 0u16);
     let mut eb = SiftErrBuf::default();
-    // SAFETY: parses root bytes into `out`.
     let st = unsafe {
         *out = zeroed();
         sift_rs_xform_parse_root(raw.cast(), len, out, &mut rc, &mut ver, &mut eb)
@@ -390,11 +330,6 @@ pub(crate) unsafe fn parse_root_bytes_try(
     }
     Ok(true)
 }
-
-/// Non-throwing root cache lookup for Rust `ffi_guard` callers.
-///
-/// # Safety
-/// Pointers follow `sift_transform_root_cache_lookup` invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rcache_lookup_try(
     rel: *mut HostRel,
@@ -408,24 +343,20 @@ pub(crate) unsafe fn rcache_lookup_try(
     next_out: *mut c_int,
     found_ref_out: &mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *found_ref_out = false;
         if !ext_out.is_null() {
             *ext_out = ptr::null_mut();
         }
         sift_pg_base::guard::write_opt(next_out, 0);
-
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);
         if nscopes == 0 || dir_blk == INVALID_BLOCK_NUMBER {
             sift_transform_root_cache_invalidate(&loc);
             return Ok(false);
         }
-        let mut pin_id = 0u64;
-        let mut hit = false;
+        let (mut pin_id, mut hit) = (0u64, false);
         let tick = sift_cache_tick();
-
         sift_rs_rcache_lookup_fast(
             &loc,
             dir_gen,
@@ -447,10 +378,8 @@ pub(crate) unsafe fn rcache_lookup_try(
             sift_transform_root_cache_invalidate(&loc);
             return Ok(false);
         };
-
         *found_ref_out = true;
         sift_pg_base::guard::write_opt(ref_out, sref);
-
         if rcache_lookup_ref_inner(
             &loc,
             sref.header_blk,
@@ -468,22 +397,15 @@ pub(crate) unsafe fn rcache_lookup_try(
         Ok(false)
     }
 }
-
-/// Non-throwing part-keyed root cache lookup for Rust `ffi_guard` callers.
-///
-/// # Safety
-/// `rel` and `out` must be valid.
 pub(crate) unsafe fn rcache_lookup_part_try(
     rel: *mut HostRel,
     header_blk: u32,
     meta_gen: u64,
     out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);
-
         rcache_lookup_ref_inner(
             &loc,
             header_blk,
@@ -497,11 +419,6 @@ pub(crate) unsafe fn rcache_lookup_part_try(
         )
     }
 }
-
-/// Non-throwing root cache install for Rust `ffi_guard` callers.
-///
-/// # Safety
-/// `rel`, `sref`, `raw`, and optional `root_ext`/`pin_out` match C invariants.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rcache_install_try(
     rel: *mut HostRel,
@@ -514,7 +431,6 @@ pub(crate) unsafe fn rcache_install_try(
     nroot_ext: c_int,
     pin_out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_xform_pg_visit(26);
         if raw.is_null() || (raw_len as usize) < size_of::<CSiftTransformRoot>() {
@@ -529,7 +445,6 @@ pub(crate) unsafe fn rcache_install_try(
         let limit = sift_cache_limit_bytes();
         let tick = sift_cache_tick();
         let (mut pin_id, mut rc, mut ver) = (0u64, 0, 0u16);
-
         sift_rs_rcache_install(
             &loc,
             scope_dir_gen,
@@ -559,22 +474,15 @@ pub(crate) unsafe fn rcache_install_try(
         Ok(true)
     }
 }
-
-/// Non-throwing `sift_transform_read_root` for Rust `ffi_guard` callers.
-///
-/// # Safety
-/// `rel` and `out` must be valid.
 pub(crate) unsafe fn read_root_try(
     rel: *mut HostRel,
     out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = zeroed();
         let mut meta_buf = [0u8; 512];
         let (_, nscopes, dir_blk, dir_gen) = read_meta_dir_try(rel, &mut meta_buf)?;
-        let mut sref = CSiftManifestScopeRef::default();
-        let mut found_ref = false;
+        let (mut sref, mut found_ref) = (CSiftManifestScopeRef::default(), false);
         if rcache_lookup_try(
             rel,
             meta_buf.as_ptr(),
@@ -602,11 +510,7 @@ pub(crate) unsafe fn read_root_try(
         })
     }
 }
-
-/// # Safety
-/// `cache_pin` must be null or a `TransformRootPin *` created by `sift_xform_pg_attach_pin`.
 pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
-    // SAFETY: atomically zeroes `pin_id` and releases pin in Rust `RootCache`.
     unsafe {
         let id = sift_xform_pg_take_pin_id(cache_pin);
         if id == 0 {
@@ -616,45 +520,33 @@ pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
         pg_result(ptr::null_mut(), || sift_rs_rcache_pin_release(id, tick));
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_root_cache_repoint`.
 pub unsafe fn sift_transform_root_cache_repoint(
     rel: *mut HostRel,
     old_ref: *const CSiftManifestScopeRef,
     new_ref: *const CSiftManifestScopeRef,
 ) {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call`.
     unsafe {
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);
         pg_result(rel, || sift_rs_rcache_repoint(&loc, old_ref, new_ref));
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_read_root`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_read_root(
     rel: *mut HostRel,
     out: *mut CSiftTransformRootView,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         pg_rs_call_out(rel, false, |ok, eb| {
             guard_bool(ok, eb, || read_root_try(rel, out))
         })
     }
 }
-
-/// # Safety
-/// `v` must be null or point to a valid `SiftTransformRootView`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_root_free(v: *mut CSiftTransformRootView) {
     if v.is_null() {
         return;
     }
-    // SAFETY: releases pin and frees backing buffer, then zeroes `v`.
     unsafe {
         if !(*v).cache_pin.is_null() {
             sift_transform_root_pin_release((*v).cache_pin);

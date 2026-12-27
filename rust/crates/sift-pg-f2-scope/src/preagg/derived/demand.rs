@@ -1,23 +1,15 @@
-//! C-ABI exports backing the refresh demand and base memos of
-//! `src/col/f2/derived/{am_base,bind}.c` (`sift-f2-derived::demand`).
-
-use core::ffi::c_int;
-use std::cell::RefCell;
-
-pub(crate) use sift_f2_derived::demand::SiftDerivedDemand;
-use sift_f2_derived::demand::{Demands, Ring};
-
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::preagg::derived::abi::SiftDerivedLinkHeader;
-
+use core::ffi::c_int;
+pub(crate) use sift_f2_derived::demand::SiftDerivedDemand;
+use sift_f2_derived::demand::{Demands, Ring};
+use std::cell::RefCell;
 const DEPS_MAX: usize = 16;
-
 #[derive(Copy, Clone)]
 struct Deps {
     n: usize,
     oids: [u32; DEPS_MAX],
 }
-
 #[derive(Copy, Clone, Eq, PartialEq)]
 struct PlanKey {
     index: u32,
@@ -25,14 +17,11 @@ struct PlanKey {
     inval: u64,
     cid: u32,
 }
-
 thread_local! {
     static DEMANDS: RefCell<Option<Demands>> = const { RefCell::new(None) };
     static DEPS: RefCell<Ring<(u32, u64), Deps, 16>> = const { RefCell::new(Ring::new()) };
     static PLAN_BASES: RefCell<Ring<PlanKey, u32, 64>> = const { RefCell::new(Ring::new()) };
 }
-
-/// Opens the demand of this transaction; true when it was not open yet.
 pub(crate) extern "C" fn sift_derived_demand_open() -> bool {
     DEMANDS.with_borrow_mut(|d| {
         let opened = d.is_none();
@@ -40,11 +29,9 @@ pub(crate) extern "C" fn sift_derived_demand_open() -> bool {
         opened
     })
 }
-
 pub(crate) fn sift_derived_demand_reset() {
     DEMANDS.with_borrow_mut(|d| *d = None);
 }
-
 pub(crate) extern "C" fn sift_derived_demand_note(
     base: u32,
     change: c_int,
@@ -57,7 +44,6 @@ pub(crate) extern "C" fn sift_derived_demand_note(
             .is_some_and(|d| d.note(base, change, sub, rows, journal))
     })
 }
-
 pub(crate) extern "C" fn sift_derived_demand_end_sub(abort: bool, sub: u32, parent: u32) {
     DEMANDS.with_borrow_mut(|d| match d.as_mut() {
         Some(d) if abort => d.abort_sub(sub),
@@ -65,9 +51,6 @@ pub(crate) extern "C" fn sift_derived_demand_end_sub(abort: bool, sub: u32, pare
         None => {}
     });
 }
-
-/// Stores the demand of the next base after `after`; false when none is left.
-///
 pub(crate) fn sift_derived_demand_next(after: u32, out: &mut SiftDerivedDemand) -> bool {
     let found = DEMANDS.with_borrow(|d| d.as_ref().and_then(|d| d.next_after(after)));
     if let Some(found) = found {
@@ -75,25 +58,15 @@ pub(crate) fn sift_derived_demand_next(after: u32, out: &mut SiftDerivedDemand) 
     }
     found.is_some()
 }
-
-/// Copies the remembered derived indexes of `base`; -1 when unknown.
-///
-/// # Safety
-/// `out` has room for 16 OIDs.
 pub(crate) unsafe fn sift_derived_deps_get(base: u32, generation: u64, out: *mut u32) -> c_int {
     let found = DEPS.with_borrow(|r| r.find(|k| *k == (base, generation)));
     found.map_or(-1, |deps| {
-        // SAFETY: `out` holds `DEPS_MAX` entries per the caller contract.
         let out = unsafe { opt_slice_mut(out, DEPS_MAX) };
         out[..deps.n].copy_from_slice(&deps.oids[..deps.n]);
         deps.n as c_int
     })
 }
-
-/// # Safety
-/// `oids` covers `n` entries, at most 16.
 pub(crate) unsafe fn sift_derived_deps_put(base: u32, generation: u64, oids: *const u32, n: c_int) {
-    // SAFETY: `oids` covers `n` entries per the caller contract.
     let oids = unsafe { opt_slice(oids, (n.max(0) as usize).min(DEPS_MAX)) };
     let mut deps = Deps {
         n: oids.len(),
@@ -102,7 +75,6 @@ pub(crate) unsafe fn sift_derived_deps_put(base: u32, generation: u64, oids: *co
     deps.oids[..oids.len()].copy_from_slice(oids);
     DEPS.with_borrow_mut(|r| r.put((base, generation), deps, |_| false));
 }
-
 pub(crate) fn sift_derived_plan_base_get(
     index: u32,
     heap: u32,
@@ -122,7 +94,6 @@ pub(crate) fn sift_derived_plan_base_get(
     }
     found.is_some()
 }
-
 pub(crate) fn sift_derived_plan_base_put(index: u32, heap: u32, inval: u64, cid: u32, base: u32) {
     let key = PlanKey {
         index,
@@ -134,12 +105,6 @@ pub(crate) fn sift_derived_plan_base_put(index: u32, heap: u32, inval: u64, cid:
         r.put(key, base, |k| k.index == index && k.heap == heap);
     });
 }
-
-/// Index of the first leading key the base sorts differently than the derived index.
-///
-/// # Safety
-/// `indkey` and `indoption` cover `nkey` entries, as do `sort_flags` and `key_cols`;
-/// `leaf` is indexed by attribute number.
 pub(crate) unsafe fn sift_derived_order_prefix(
     nkey: c_int,
     indkey: *const i16,
@@ -148,7 +113,6 @@ pub(crate) unsafe fn sift_derived_order_prefix(
     key_cols: *const u16,
     leaf: *const i16,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nkey.max(0) as usize;
         let (indkey, indoption, sort_flags, key_cols) = (
@@ -168,17 +132,11 @@ pub(crate) unsafe fn sift_derived_order_prefix(
         (0..n).take_while(same).count() as c_int
     }
 }
-
-/// Whether two ledger headers name the same base and specification.
-///
-/// # Safety
-/// `a` and `b` are readable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_same_base(
     a: *const SiftDerivedLinkHeader,
     b: *const SiftDerivedLinkHeader,
 ) -> bool {
-    // SAFETY: both headers are readable per the caller contract.
     let (a, b) = unsafe { (&*a, &*b) };
     a.base_relnumber == b.base_relnumber
         && a.base_spc_oid == b.base_spc_oid

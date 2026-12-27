@@ -1,5 +1,3 @@
-//! Scope storage, build, refresh, COW, overlay, and lineage FFI (`f2::scope::store`).
-
 pub mod abi;
 pub mod absorb;
 pub mod absorb_delta_rt;
@@ -100,9 +98,7 @@ pub mod twohop_rt;
 pub mod types;
 pub mod unnamed;
 pub mod v3_rt;
-
 pub use common::*;
-
 #[repr(u32)]
 enum Phase {
     SpanIndex = 0,
@@ -222,10 +218,8 @@ enum Phase {
     FinishRanges = 114,
     CollectObjects = 115,
 }
-
 impl Phase {
     fn visit(self) {
-        // SAFETY: each discriminant indexes the corresponding PostgreSQL resource counter.
         unsafe { crate::scope::store::pg::sift_f2s_phase_visit(self as u32) }
     }
 }

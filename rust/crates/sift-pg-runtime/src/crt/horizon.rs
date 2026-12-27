@@ -1,5 +1,4 @@
-//! Rust cutover of `src/core/horizon.c`.
-
+use super::{CFullTransactionId, CLockRelId, fxid_is_valid, sift_r3_host_xact_touch};
 pub(crate) use crate::crt::host::runtime::{
     sift_r3_host_current_subxid, sift_r3_host_horizon_compute, sift_r3_host_horizon_removable,
     sift_r3_host_in_parallel_mode, sift_r3_host_proc_needs_read_guard,
@@ -10,18 +9,13 @@ pub(crate) use crate::crt::host::runtime::{
 };
 use core::cell::RefCell;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use super::{CFullTransactionId, CLockRelId, fxid_is_valid, sift_r3_host_xact_touch};
-
 const MAX_VACUUM_READ_HOLDS: usize = 32;
 const MAX_VACUUM_HOLD_FRAMES: usize = 32;
-
 #[derive(Clone, Copy, Debug, Default)]
 struct VacuumHoldFrame {
     subxid: u32,
     is_pin: bool,
 }
-
 #[derive(Clone, Copy, Debug, Default)]
 struct VacuumReadHold {
     lock_rel: CLockRelId,
@@ -31,12 +25,10 @@ struct VacuumReadHold {
     nframes: usize,
     frames: [VacuumHoldFrame; MAX_VACUUM_HOLD_FRAMES],
 }
-
 struct HorizonState {
     holds: [VacuumReadHold; MAX_VACUUM_READ_HOLDS],
     callbacks_registered: bool,
 }
-
 impl HorizonState {
     const fn new() -> Self {
         Self {
@@ -57,7 +49,6 @@ impl HorizonState {
             callbacks_registered: false,
         }
     }
-
     fn find(&mut self, lr: CLockRelId, create: bool) -> Option<usize> {
         let mut free_slot = None;
         for i in 0..MAX_VACUUM_READ_HOLDS {
@@ -79,12 +70,9 @@ impl HorizonState {
         Some(idx)
     }
 }
-
 thread_local! {
     static HORIZON: RefCell<HorizonState> = const { RefCell::new(HorizonState::new()) };
 }
-
-/// Called from C xact end callback.
 pub(crate) extern "C" fn sift_rs_r3_horizon_xact_end() {
     HORIZON.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -93,8 +81,6 @@ pub(crate) extern "C" fn sift_rs_r3_horizon_xact_end() {
         }
     });
 }
-
-/// Called from C subxact callback (`is_abort == true` for ABORT_SUB, `false` for COMMIT_SUB).
 pub(crate) extern "C" fn sift_rs_r3_horizon_subxact(
     is_abort: bool,
     my_subid: u32,
@@ -141,44 +127,26 @@ pub(crate) extern "C" fn sift_rs_r3_horizon_subxact(
         }
     });
 }
-
-/// Fallible Rust core of `sift_horizon_removable`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_horizon_removable(
     index: *mut HostRel,
     xid: u64,
     out_rem: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls `GlobalVisCheckRemovableFullXid` inside `SIFT_HOST_TRY`.
     unsafe { sift_r3_host_horizon_removable(index, xid, out_rem, err) }
 }
-
-/// Fallible Rust core of `sift_horizon`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_horizon(
     index: *mut HostRel,
     out_fxid: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: computes horizon inside `SIFT_HOST_TRY`.
     unsafe { sift_r3_host_horizon_compute(index, out_fxid, err) }
 }
-
-/// Fallible Rust core of `sift_horizon_vacuum_read_begin` (`pin_existing == false`) and `sift_horizon_vacuum_read_pin` (`true`).
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_horizon_vac_acquire(
     index: *mut HostRel,
     pin_existing: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lr = sift_r3_host_rel_lock_id(index);
         if !sift_r3_host_vac_lock_held(lr) {
@@ -191,13 +159,11 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_vac_acquire(
         }
         st_try!(sift_r3_host_vac_lock_share(index, err));
         sift_r3_host_xact_touch();
-
         if HORIZON
             .with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true))
         {
             sift_r3_host_register_horizon_cbs();
         }
-
         let need_fence = HORIZON.with(|cell| {
             let mut st = cell.borrow_mut();
             let idx = st.find(lr, true)?;
@@ -209,7 +175,6 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_vac_acquire(
         let Some((idx, want_fence)) = need_fence else {
             return SiftStatus::Ok;
         };
-
         let mut fence = 0u64;
         if want_fence {
             st_try!(sift_r3_host_horizon_compute(index, &mut fence, err));
@@ -240,7 +205,6 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_vac_acquire(
         SiftStatus::Ok
     }
 }
-
 fn vacuum_read_release(lr: CLockRelId, prefer_pin: bool) {
     HORIZON.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -277,37 +241,22 @@ fn vacuum_read_release(lr: CLockRelId, prefer_pin: bool) {
         }
     });
 }
-
-/// Replaces `sift_horizon_vacuum_read_end` from `src/core/horizon.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_vacuum_read_end(index: *mut HostRel) {
-    // SAFETY: `index` is valid; `UnlockPage` does not throw on a held lock.
     let lr = unsafe { sift_r3_host_rel_lock_id(index) };
     vacuum_read_release(lr, false);
-    // SAFETY: releases the matching ShareLock.
     unsafe { sift_r3_host_vac_unlock_share(index) };
 }
-
-/// Replaces `sift_horizon_vacuum_read_end_lockrel` from `src/core/horizon.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_horizon_vacuum_read_end_lockrel(lock_rel: CLockRelId) {
     vacuum_read_release(lock_rel, true);
     sift_r3_host_vac_unlock_share_lr(lock_rel);
 }
-
-/// Fallible Rust core of `sift_horizon_read_guard`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_horizon_read_guard(
     index: *mut HostRel,
     out_guarded: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let guarded = sift_r3_host_proc_needs_read_guard();
         if guarded {
@@ -317,25 +266,13 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_read_guard(
         SiftStatus::Ok
     }
 }
-
-/// Replaces `sift_horizon_read_unguard` from `src/core/horizon.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool) {
     if guarded {
-        // SAFETY: releases the guard acquired by `sift_horizon_read_guard`.
         unsafe { sift_horizon_vacuum_read_end(index) };
     }
 }
-
-/// Replaces `sift_horizon_vacuum_reading` from `src/core/horizon.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_horizon_vacuum_reading(index: *mut sift_abi::HostRel) -> bool {
-    // SAFETY: `LockHeldByMe` and conditional lock+unlock are infallible.
     unsafe {
         let lr = sift_r3_host_rel_lock_id(index);
         if sift_r3_host_vac_lock_held(lr) {
@@ -344,16 +281,10 @@ pub unsafe fn sift_horizon_vacuum_reading(index: *mut sift_abi::HostRel) -> bool
         !sift_r3_host_vac_cond_lock_excl_and_unlock(index)
     }
 }
-
-/// Replaces `sift_horizon_vacuum_reading_other` from `src/core/horizon.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_horizon_vacuum_reading_other(
     index: *mut sift_abi::HostRel,
     self_fence: *mut CFullTransactionId,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !self_fence.is_null() {
             (*self_fence).value = 0;
@@ -389,16 +320,11 @@ pub unsafe fn sift_horizon_vacuum_reading_other(
         false
     }
 }
-
-/// Replaces `sift_standby_replay_floor` from `src/core/horizon.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_standby_replay_floor() -> u64 {
     sift_r3_host_standby_replay_floor()
 }
-
-/// Replaces `sift_standby_feedback_horizon` from `src/core/horizon.c`.
 pub fn sift_standby_feedback_horizon() -> CFullTransactionId {
-    // SAFETY: scans PG replication slots & walsenders under PG locks.
     CFullTransactionId {
         value: sift_r3_host_standby_feedback_horizon(),
     }

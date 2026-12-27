@@ -1,12 +1,3 @@
-//! Shared wire cursor (`WireCur`), varint/zigzag codec, `extrema_wire.h` helpers,
-//! and LZ4 helpers for `f2a_cube_ffi`.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::{
     sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress,
     sift_host_lz4_decompress, sift_host_stringinfo_append,
@@ -17,18 +8,18 @@ use crate::f2::cube::extrema::{
     rec_m_mut,
 };
 use crate::f2::cube::set_err;
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
 pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub const SIFT_EXT_WIRE_COUNTS: u8 = 1;
 pub const SIFT_EXT_WIRE_TOP2: u8 = 2;
 pub const SIFT_EXT_WIRE_TOP2_FULL: u8 = 4;
 pub const SIFT_EXT_TOP2_MAX_CNT: u64 = 1;
 pub use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 pub const SIFT_EXT_TOP2_DELTA_MAX: u64 = 0x00FF_FFFF;
-
 pub use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
-
 pub const SIFT_SCUBE_LZ4: u16 = 1 << 0;
 pub const SIFT_SCUBE_HAS_DSETS: u16 = 1 << 1;
 pub const SIFT_SCUBE_HAS_ROLLUP: u16 = 1 << 2;
@@ -60,8 +51,6 @@ pub const SIFT_SCUBE_KNOWN: u16 = SIFT_SCUBE_LZ4
     | SIFT_SCUBE_COMPACT
     | SIFT_SCUBE_EXTREMA_TOP2;
 pub const SIFT_SCUBE_LZ4_MIN: usize = 256;
-
-/// C-ABI layout of `WireCur`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct WireCurC {
@@ -69,7 +58,6 @@ pub struct WireCurC {
     pub end: *const c_char,
     pub bad: bool,
 }
-
 impl WireCurC {
     #[inline]
     pub fn from_raw(p: *const c_char, len: usize) -> Self {
@@ -79,35 +67,28 @@ impl WireCurC {
             bad: false,
         }
     }
-
     #[inline]
     pub fn avail(&self) -> usize {
         if self.end >= self.p {
-            // SAFETY: both pointers lie within the same allocation.
             unsafe { self.end.offset_from(self.p) as usize }
         } else {
             0
         }
     }
-
     #[inline]
     pub fn rem(&self) -> usize {
         self.avail()
     }
-
     #[inline]
     pub fn get_u8(&mut self) -> u8 {
         if self.p >= self.end {
             self.bad = true;
             return 0;
         }
-        // SAFETY: `self.p < self.end`.
         let b = unsafe { *self.p as u8 };
-        // SAFETY: advances by 1 within `[p, end]`.
         self.p = unsafe { self.p.add(1) };
         b
     }
-
     #[inline]
     fn get_var_bits(&mut self, max_bits: u32, max_shift: u32) -> u128 {
         let mut v = 0u128;
@@ -128,17 +109,14 @@ impl WireCurC {
         self.bad = true;
         0
     }
-
     #[inline]
     pub fn get_var(&mut self) -> u64 {
         self.get_var_bits(64, 70) as u64
     }
-
     #[inline]
     pub fn get_var128(&mut self) -> u128 {
         self.get_var_bits(128, 133)
     }
-
     #[inline]
     pub fn get_bytes(&mut self, dst: &mut [u8]) {
         if dst.is_empty() {
@@ -149,13 +127,11 @@ impl WireCurC {
             dst.fill(0);
             return;
         }
-        // SAFETY: `self.avail() >= dst.len()`.
         unsafe {
             dst.copy_from_slice(core::slice::from_raw_parts(self.p.cast(), dst.len()));
             self.p = self.p.add(dst.len());
         }
     }
-
     #[inline]
     pub fn get_mm(&mut self, nmeas: u32) -> SiftMeasMaskC {
         let mut m = SiftMeasMaskC::default();
@@ -166,27 +142,22 @@ impl WireCurC {
         m
     }
 }
-
 #[inline]
 pub const fn wire_zig(v: i64) -> u64 {
     ((v as u64) << 1) ^ ((v >> 63) as u64)
 }
-
 #[inline]
 pub const fn wire_unzig(v: u64) -> i64 {
     ((v >> 1) as i64) ^ -((v & 1) as i64)
 }
-
 #[inline]
 pub const fn wire_zig128(v: i128) -> u128 {
     ((v as u128) << 1) ^ ((v >> 127) as u128)
 }
-
 #[inline]
 pub const fn wire_unzig128(v: u128) -> i128 {
     ((v >> 1) as i128) ^ -((v & 1) as i128)
 }
-
 #[inline]
 pub const fn varint_len(mut v: u64) -> u32 {
     let mut n = 1u32;
@@ -196,7 +167,6 @@ pub const fn varint_len(mut v: u64) -> u32 {
     }
     n
 }
-
 #[inline]
 pub const fn wire_mm_len(m: SiftMeasMaskC, nmeas: u32) -> u32 {
     let mut len = varint_len(m.w[0]);
@@ -205,12 +175,10 @@ pub const fn wire_mm_len(m: SiftMeasMaskC, nmeas: u32) -> u32 {
     }
     len
 }
-
 #[inline]
 pub fn put_u8(out: &mut Vec<u8>, v: u8) {
     out.push(v);
 }
-
 #[inline]
 pub fn put_var(out: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
@@ -219,7 +187,6 @@ pub fn put_var(out: &mut Vec<u8>, mut v: u64) {
     }
     out.push(v as u8);
 }
-
 #[inline]
 pub fn put_var128(out: &mut Vec<u8>, mut v: u128) {
     while v >= 0x80 {
@@ -228,7 +195,6 @@ pub fn put_var128(out: &mut Vec<u8>, mut v: u128) {
     }
     out.push(v as u8);
 }
-
 #[inline]
 pub fn put_mm(out: &mut Vec<u8>, m: SiftMeasMaskC, nmeas: u32) {
     put_var(out, m.w[0]);
@@ -236,41 +202,27 @@ pub fn put_mm(out: &mut Vec<u8>, m: SiftMeasMaskC, nmeas: u32) {
         put_var(out, m.w[1]);
     }
 }
-
 #[inline]
 pub fn put_pod<T: Copy>(out: &mut Vec<u8>, val: &T) {
-    // SAFETY: `val` is a plain `Copy` value; reading its initialized bytes is valid.
     let bytes =
         unsafe { core::slice::from_raw_parts(ptr::from_ref(val).cast::<u8>(), size_of::<T>()) };
     out.extend_from_slice(bytes);
 }
-
-/// Appends `data` to a PostgreSQL `StringInfo` without risking longjmp across Rust frames.
-///
-/// # Safety
-/// `si` must be a valid `StringInfo`.
 #[inline]
 pub unsafe fn si_append(si: *mut c_void, data: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
     if data.is_empty() {
         return SiftStatus::Ok;
     }
-    // SAFETY: `sift_host_stringinfo_append` wraps PG `appendBinaryStringInfo` in `SIFT_HOST_TRY`.
     unsafe { sift_host_stringinfo_append(si, data.as_ptr(), data.len(), err) }
 }
-
-/// Returns true when inner LZ4 compression is enabled (`LZ4 && !ZSTD`, matching `sift_scope_inner_lz4()`).
 #[inline]
 pub fn scope_inner_lz4() -> bool {
-    // SAFETY: `sift_host_colz_available` is a pure capability check.
     unsafe {
         sift_host_colz_available(SIFT_CC_ALG_LZ4) && !sift_host_colz_available(SIFT_CC_ALG_ZSTD)
     }
 }
-
-/// Ensures LZ4 decompression is available, otherwise returns `ErrUnsupported`.
 #[inline]
 pub fn require_lz4(err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: pure capability check.
     if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
         SiftStatus::Ok
     } else {
@@ -281,46 +233,39 @@ pub fn require_lz4(err: *mut SiftErrBuf) -> SiftStatus {
         )
     }
 }
-
-/// Compresses `src` with LZ4; returns `Some(vec)` only if strictly smaller than `src.len()`.
 pub fn lz4_try_compress(src: &[u8]) -> Option<Vec<u8>> {
-    if src.is_empty() {
-        return None;
-    }
-    // SAFETY: pure upper-bound calculation.
-    let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_LZ4, src.len()) };
-    if cap == 0 {
-        return None;
-    }
-    let mut dst = vec![0u8; cap];
-    let mut out_len = 0usize;
-    let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: `src` and `dst` are valid buffers; `sift_host_lz4_compress` never longjmps.
-    let st = unsafe {
-        sift_host_lz4_compress(
+    unsafe {
+        if src.is_empty() {
+            return None;
+        }
+        let cap = sift_host_colz_bound(SIFT_CC_ALG_LZ4, src.len());
+        if cap == 0 {
+            return None;
+        }
+        let mut dst = vec![0u8; cap];
+        let mut out_len = 0usize;
+        let mut eb = SiftErrBuf::uninit_header();
+        let st = sift_host_lz4_compress(
             src.as_ptr(),
             src.len(),
             dst.as_mut_ptr(),
             dst.len(),
             &mut out_len,
             eb.as_mut_ptr(),
-        )
-    };
-    if st.is_ok() && out_len > 0 && out_len < src.len() {
-        dst.truncate(out_len);
-        Some(dst)
-    } else {
-        None
+        );
+        if st.is_ok() && out_len > 0 && out_len < src.len() {
+            dst.truncate(out_len);
+            Some(dst)
+        } else {
+            None
+        }
     }
 }
-
-/// Decompresses `src` into exact-sized `dst`.
 pub fn lz4_decompress_exact(src: &[u8], dst: &mut [u8]) -> bool {
     if dst.is_empty() {
         return true;
     }
     let mut eb = SiftErrBuf::uninit_header();
-    // SAFETY: `src` and `dst` are valid buffers; `sift_host_lz4_decompress` never longjmps.
     let st = unsafe {
         sift_host_lz4_decompress(
             src.as_ptr(),
@@ -332,9 +277,7 @@ pub fn lz4_decompress_exact(src: &[u8], dst: &mut [u8]) -> bool {
     };
     st.is_ok()
 }
-
 /* ---- extrema_wire.h helpers ---- */
-
 #[inline]
 pub const fn ext_top2_min_rows(ext_mode: u8) -> u32 {
     if (ext_mode & SIFT_EXT_WIRE_TOP2_FULL) != 0 {
@@ -343,7 +286,6 @@ pub const fn ext_top2_min_rows(ext_mode: u8) -> u32 {
         SIFT_EXT_TOP2_MIN_ROWS
     }
 }
-
 #[inline]
 pub const fn ext_wire_mode(flags: u16) -> u8 {
     (if (flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 {
@@ -356,17 +298,14 @@ pub const fn ext_wire_mode(flags: u16) -> u8 {
         0
     })
 }
-
 #[inline]
 const fn ext_pack_cnt(p: u32) -> u8 {
     (p >> 24) as u8
 }
-
 #[inline]
 const fn ext_pack_delta(p: u32) -> u32 {
     p & (SIFT_EXT_TOP2_DELTA_MAX as u32)
 }
-
 #[inline]
 const fn ext_pack_make(delta: u32, cnt: u8) -> u32 {
     if cnt == 0 || delta == 0 || delta > (SIFT_EXT_TOP2_DELTA_MAX as u32) {
@@ -375,14 +314,11 @@ const fn ext_pack_make(delta: u32, cnt: u8) -> u32 {
         ((cnt as u32) << 24) | delta
     }
 }
-
 #[inline]
 const fn ext_want_top2_bound(cnt: u64, cnt2: u64) -> bool {
     cnt > 0 && cnt <= SIFT_EXT_TOP2_MAX_CNT && cnt2 > 0
 }
-
 fn cube_dims_any_ext(a: &SiftScopeCubeAccC, check_top2: bool, top2_min: u32) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !a.shape.minmax {
             return false;
@@ -423,7 +359,6 @@ fn cube_dims_any_ext(a: &SiftScopeCubeAccC, check_top2: bool, top2_min: u32) -> 
         false
     }
 }
-
 pub fn cube_has_ext_top2(a: &SiftScopeCubeAccC, top2_min: u32) -> bool {
     if top2_min == 0 || a.row_count < u64::from(top2_min) {
         return false;
@@ -444,7 +379,6 @@ pub fn cube_has_ext_top2(a: &SiftScopeCubeAccC, top2_min: u32) -> bool {
     }
     cube_dims_any_ext(a, true, top2_min)
 }
-
 pub fn cube_has_exact_counts(a: &SiftScopeCubeAccC) -> bool {
     if a.row_count == 0 {
         return false;
@@ -463,7 +397,6 @@ pub fn cube_has_exact_counts(a: &SiftScopeCubeAccC) -> bool {
     }
     !cube_dims_any_ext(a, false, 0)
 }
-
 #[inline]
 fn wire_get_cnt_p2(c: &mut WireCurC) -> u64 {
     let v = c.get_var();
@@ -473,7 +406,6 @@ fn wire_get_cnt_p2(c: &mut WireCurC) -> u64 {
     }
     v + 2
 }
-
 pub fn put_time_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
     if !a.has_time {
         return;
@@ -490,7 +422,6 @@ pub fn put_time_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
         }
     }
 }
-
 pub fn get_time_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
     if !a.has_time {
         return;
@@ -516,10 +447,8 @@ pub fn get_time_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
         c.bad = true;
     }
 }
-
 pub fn put_leaf_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
-    let mut min_mask = SiftMeasMaskC::default();
-    let mut max_mask = SiftMeasMaskC::default();
+    let (mut min_mask, mut max_mask) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
     for m in 0..u32::from(a.shape.nmeas) {
         let l = leaf_at(a, m);
         if a.row_count <= l.nnull
@@ -548,9 +477,7 @@ pub fn put_leaf_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
         }
     }
 }
-
 pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nmeas = u32::from(a.shape.nmeas);
         let min_mask = c.get_mm(nmeas);
@@ -621,13 +548,11 @@ pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
         }
     }
 }
-
 #[inline]
 fn put_top2_pack(out: &mut Vec<u8>, pack: u32) {
     put_var(out, u64::from(ext_pack_delta(pack)));
     put_var(out, u64::from(ext_pack_cnt(pack) - 1));
 }
-
 #[inline]
 fn get_top2_pack(c: &mut WireCurC, max_cnt2: u64, pack: &mut u32) {
     let d = c.get_var();
@@ -643,10 +568,8 @@ fn get_top2_pack(c: &mut WireCurC, max_cnt2: u64, pack: &mut u32) {
     }
     *pack = ext_pack_make(d as u32, (v + 1) as u8);
 }
-
 pub fn put_leaf_ext_top2(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, top2_min: u32) {
-    let nmeas = u32::from(a.shape.nmeas);
-    let mut min2_mask = SiftMeasMaskC::default();
+    let (nmeas, mut min2_mask) = (u32::from(a.shape.nmeas), SiftMeasMaskC::default());
     let mut max2_mask = SiftMeasMaskC::default();
     for m in 0..nmeas {
         let l = leaf_at(a, m);
@@ -676,7 +599,6 @@ pub fn put_leaf_ext_top2(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, top2_min: u32
         }
     }
 }
-
 pub fn get_leaf_ext_top2(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
     let nmeas = u32::from(a.shape.nmeas);
     let min2_mask = c.get_mm(nmeas);
@@ -688,7 +610,6 @@ pub fn get_leaf_ext_top2(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
         if c.bad {
             break;
         }
-        // SAFETY: `m < nmeas`.
         let l = unsafe { &mut *a.leaf.add(m as usize) };
         let nn = a.row_count.saturating_sub(l.nnull);
         if mm_test(min2_mask, m) {
@@ -699,12 +620,9 @@ pub fn get_leaf_ext_top2(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
         }
     }
 }
-
 fn dim_ext_nonconst(a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32, fill_const: bool) -> u32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut nnc = 0u32;
-        let nk = u32::from(d.nk);
+        let (mut nnc, nk) = (0u32, u32::from(d.nk));
         for g in 0..d.ngroups {
             let rec = dim_rec(&a.shape, d, g);
             let (nn, ext) = (
@@ -731,9 +649,7 @@ fn dim_ext_nonconst(a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32, fill_const
         nnc
     }
 }
-
 pub fn put_dim_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nnc = dim_ext_nonconst(a, d, m, false);
         if nnc == 0 {
@@ -775,9 +691,7 @@ pub fn put_dim_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScop
         }
     }
 }
-
 pub fn get_dim_ext_counts(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nnc = dim_ext_nonconst(a, d, m, true);
         if nnc == 0 {
@@ -821,7 +735,6 @@ pub fn get_dim_ext_counts(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScope
         }
     }
 }
-
 pub fn put_dim_ext_top2(
     out: &mut Vec<u8>,
     a: &SiftScopeCubeAccC,
@@ -829,14 +742,12 @@ pub fn put_dim_ext_top2(
     m: u32,
     top2_min: u32,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if mm_test(a.shape.float_meas, m) {
             put_var(out, 0);
             return;
         }
-        let nk = u32::from(d.nk);
-        let mut n = 0u32;
+        let (nk, mut n) = (u32::from(d.nk), 0u32);
         for g in 0..d.ngroups {
             let rec = dim_rec(&a.shape, d, g);
             let nn = (*rec_m_mut(rec, nk).add(m as usize)).nn;
@@ -888,17 +799,14 @@ pub fn put_dim_ext_top2(
         }
     }
 }
-
 pub fn get_dim_ext_top2(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = c.get_var();
         if c.bad || n > u64::from(d.ngroups) {
             c.bad = true;
             return;
         }
-        let nk = u32::from(d.nk);
-        let mut g = 0u64;
+        let (nk, mut g) = (u32::from(d.nk), 0u64);
         for _ in 0..n {
             if c.bad {
                 break;

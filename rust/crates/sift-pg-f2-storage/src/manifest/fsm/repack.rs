@@ -1,9 +1,14 @@
-//! Thin C-ABI FFI shims backed by `#![forbid(unsafe_code)]` `sift_f2_fsm::repack`
-//! for `src/core/f2/fsm/{reclaim.c,merge.h,lists.c}`.
-
+use crate::c::CAbiHost;
+use crate::f2::manifest::fsm::release_guard::CFsmExtVec;
+use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc, try_realloc};
+use crate::guard::opt_slice_mut;
+use crate::manifest::fsm::rt_reclaim::{repack_commit_rs, repack_op_rs};
+use crate::manifest::fsm::rt_slab::claim_slab_inner;
+use crate::manifest::fsm::tree::{read_list_page_copy, root_snapshot_copy};
+use crate::manifest::page_ref_and_out;
+use crate::manifest::pg_io::{CFsmCtx, rel_nblocks};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-
 use sift_abi::HostRel;
 use sift_f2_fsm::quarantine::quarantine_lag;
 use sift_f2_fsm::repack::{
@@ -14,22 +19,6 @@ use sift_f2_fsm::repack::{
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{Host, SiftError};
-
-use crate::c::CAbiHost;
-use crate::f2::manifest::fsm::release_guard::CFsmExtVec;
-use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc, try_realloc};
-use crate::guard::opt_slice_mut;
-
-use crate::manifest::fsm::rt_reclaim::repack_commit_rs;
-use crate::manifest::fsm::rt_reclaim::repack_op_rs;
-use crate::manifest::fsm::rt_slab::claim_slab_inner;
-use crate::manifest::fsm::tree::read_list_page_copy;
-use crate::manifest::fsm::tree::root_snapshot_copy;
-use crate::manifest::page_ref_and_out;
-use crate::manifest::pg_io::CFsmCtx;
-use crate::manifest::pg_io::rel_nblocks;
-
-/// C-ABI environment snapshot matching `RsRepackEnv` in `src/core/f2/fsm/reclaim.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CRsRepackEnv {
@@ -47,7 +36,6 @@ pub struct CRsRepackEnv {
     pub standby_horizon: u64,
     pub standby_lag: u64,
 }
-
 impl From<CRsRepackEnv> for RepackEnv {
     fn from(e: CRsRepackEnv) -> Self {
         Self {
@@ -66,41 +54,37 @@ impl From<CRsRepackEnv> for RepackEnv {
         }
     }
 }
-
 use crate::manifest::core_f2_wrap_f2i::sift_fsm_repack_phase_visit;
-
 fn extvec_push(ev: *mut CFsmExtVec, start: u32, nblocks: u32, fence: u64) -> Result<(), SiftError> {
-    if ev.is_null() {
-        return Ok(());
-    }
-    let vec = unsafe { &mut *ev };
-    if vec.n == vec.max {
-        let new_max = if vec.max == 0 { 64 } else { vec.max * 2 };
-        let bytes = new_max * size_of::<SiftFsmExtent>();
-        vec.v = if vec.v.is_null() {
-            unsafe { try_alloc(sift_r3_current_mcxt(), bytes, false, false)? }.cast()
-        } else {
-            unsafe { try_realloc(vec.v.cast(), bytes, false)? }.cast()
-        };
-        vec.max = new_max;
-    }
     unsafe {
+        if ev.is_null() {
+            return Ok(());
+        }
+        let vec = &mut *ev;
+        if vec.n == vec.max {
+            let new_max = if vec.max == 0 { 64 } else { vec.max * 2 };
+            let bytes = new_max * size_of::<SiftFsmExtent>();
+            vec.v = if vec.v.is_null() {
+                try_alloc(sift_r3_current_mcxt(), bytes, false, false)?.cast()
+            } else {
+                try_realloc(vec.v.cast(), bytes, false)?.cast()
+            };
+            vec.max = new_max;
+        }
         *vec.v.add(vec.n) = SiftFsmExtent {
             start,
             nblocks,
             fence,
         };
+        vec.n += 1;
+        Ok(())
     }
-    vec.n += 1;
-    Ok(())
 }
-
 struct PgRepackHost {
     ctx: *mut c_void,
     rel: *mut HostRel,
     standby_lag: u64,
 }
-
 impl RepackHost for PgRepackHost {
     fn check_interrupts(&self) -> Result<(), SiftError> {
         if CAbiHost.interrupt_pending() {
@@ -108,64 +92,48 @@ impl RepackHost for PgRepackHost {
         }
         Ok(())
     }
-
     fn high_water(&self) -> Result<u32, SiftError> {
-        // SAFETY: `ctx` is a valid `FsmCtx *`.
         Ok(unsafe { repack_op_rs(self.ctx, self.rel, 0, 0, 0)? } as u32)
     }
-
     fn read_root(&self) -> Result<[u8; BLCKSZ], SiftError> {
         let mut buf = [0u8; BLCKSZ];
         root_snapshot_copy(self.rel, &mut buf)?;
         Ok(buf)
     }
-
     fn read_chain_page(&self, blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
         let mut buf = [0u8; BLCKSZ];
         CAbiHost.read_page(sift_host::RelHandle::from_raw(self.rel), blk, &mut buf)?;
         Ok(buf)
     }
-
     fn read_list_page(&self, blk: u32, cls: u16) -> Result<[u8; BLCKSZ], SiftError> {
         let mut buf = [0u8; BLCKSZ];
         read_list_page_copy(self.rel, blk, c_int::from(cls), &mut buf)?;
         Ok(buf)
     }
-
     fn quarantine_lag(&self, held: u64) -> Result<u64, SiftError> {
         let nblocks = rel_nblocks(self.rel)?;
         Ok(quarantine_lag(nblocks, held, self.standby_lag))
     }
-
     fn bridge_fenced(&self, start: u32, nblocks: u32, safexid: u64) -> Result<bool, SiftError> {
         let packed = u64::from(start) | (u64::from(nblocks) << 32);
-        // SAFETY: `rel` is valid.
         Ok(unsafe { repack_op_rs(self.ctx, self.rel, 1, packed, safexid)? } != 0)
     }
-
     fn wal_snapshot_conflict(&self, max_matured: u64) -> Result<(), SiftError> {
-        // SAFETY: `rel` is valid.
         unsafe { repack_op_rs(self.ctx, self.rel, 2, max_matured, 0)? };
         Ok(())
     }
-
     fn claim_slab(&self) -> Result<(), SiftError> {
-        // SAFETY: `ctx` is a valid `FsmCtx *`.
         claim_slab_inner(unsafe { &mut *self.ctx.cast::<CFsmCtx>() })
     }
-
     fn recycle_tail_slabs(&self) -> Result<(), SiftError> {
-        // SAFETY: `ctx` is valid.
         unsafe { repack_op_rs(self.ctx, self.rel, 3, 0, 0)? };
         Ok(())
     }
-
     fn commit_repack(&self, commit: &RepackCommit) -> Result<(), SiftError> {
         let (set_hw, cut) = match commit.new_hw {
             Some(c) => (true, c),
             None => (false, u32::MAX),
         };
-        // SAFETY: all slice pointers and lengths come from owned `Vec`s in `commit`.
         unsafe {
             repack_commit_rs(
                 self.ctx,
@@ -182,7 +150,6 @@ impl RepackHost for PgRepackHost {
             )
         }
     }
-
     fn phase_visit(&self, visit: RepackVisit) {
         let code = match visit {
             RepackVisit::RepackLists => 0,
@@ -197,12 +164,6 @@ impl RepackHost for PgRepackHost {
         sift_fsm_repack_phase_visit(code);
     }
 }
-
-/// Live `repack_lists` entrypoint backed by `#![forbid(unsafe_code)]` `sift_f2_fsm::repack`.
-///
-/// # Safety
-/// `ctx` and `rel` must be valid PG `FsmCtx *` and `Relation`; `env`, `out_freed`, and `err`
-/// must be valid pointers; `new_hw` may be null or writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_repack_lists(
     ctx: *mut c_void,
@@ -212,7 +173,6 @@ pub unsafe fn sift_rs_fsm_repack_lists(
     mode: u8,
     out_freed: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(env_ref), Some(freed_dst)) = (env.as_ref(), out_freed.as_mut()) else {
             return Err(SiftError::InvalidParam {
@@ -238,11 +198,6 @@ pub unsafe fn sift_rs_fsm_repack_lists(
         Ok(())
     }
 }
-
-/// Live `sift_fsm_walk_list` backed by `sift_f2_fsm::repack::walk_list_pages`.
-///
-/// # Safety
-/// `rel`, `out_ext`, and `out_pages` must be valid PG pointers; `out_tail` writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_walk_list(
     rel: *mut HostRel,
@@ -253,7 +208,6 @@ pub unsafe fn sift_rs_fsm_walk_list(
     out_pages: *mut c_void,
     out_tail: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes a valid writable `out_tail`.
     let Some(tail_dst) = (unsafe { out_tail.as_mut() }) else {
         return Err(SiftError::InvalidParam {
             msg: "sift_rs_fsm_walk_list: out_tail must not be null".to_owned(),
@@ -284,42 +238,25 @@ pub unsafe fn sift_rs_fsm_walk_list(
     *tail_dst = tail;
     Ok(())
 }
-
-/// Live `queue_head_with_room` page check backed by `sift_f2_fsm::repack::queue_head_has_room`.
-///
-/// # Safety
-/// `page` points to `BLCKSZ` readable bytes; `out_room` and `err` are writable.
 pub unsafe fn sift_rs_fsm_queue_head_has_room(
     page: *const u8,
     n: i32,
     out_room: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a readable BLCKSZ page and writable `out_room`.
     let (buf, dst) =
         unsafe { page_ref_and_out(page, out_room, "sift_rs_fsm_queue_head_has_room") }?;
     *dst = n >= 0 && queue_head_has_room(buf, n as usize)?;
     Ok(())
 }
-
-/// Live `sift_fsm_reclaim_maintenance` idle check backed by `root_is_maintenance_idle`.
-///
-/// # Safety
-/// `root_page` points to `BLCKSZ` readable bytes; `out_idle` and `err` are writable.
 pub unsafe fn sift_rs_fsm_root_is_maint_idle(
     root_page: *const u8,
     out_idle: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a readable BLCKSZ root page and writable `out_idle`.
     let (buf, dst) =
         unsafe { page_ref_and_out(root_page, out_idle, "sift_rs_fsm_root_is_maint_idle") }?;
     *dst = root_is_maintenance_idle(buf)?;
     Ok(())
 }
-
-/// Live `sift_fsm_coalesce_lists` small-repack decision backed by `coalesce_lists_should_repack`.
-///
-/// # Safety
-/// `root_page` points to `BLCKSZ` readable bytes; `out_small` and `err` are writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_coalesce_lists_should_repack(
     root_page: *const u8,
@@ -330,7 +267,6 @@ pub unsafe fn sift_rs_fsm_coalesce_lists_should_repack(
     vacuum_reading: bool,
     out_small: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides a readable BLCKSZ root page and writable `out_small`.
     let (buf, dst) = unsafe {
         page_ref_and_out(
             root_page,
@@ -348,12 +284,6 @@ pub unsafe fn sift_rs_fsm_coalesce_lists_should_repack(
     )?;
     Ok(())
 }
-
-/// Live `reclaim_head` eligibility evaluation backed by `eval_quarantine_head_eligible`.
-///
-/// # Safety
-/// `rel` is a valid PG `Relation`; `page` points to `BLCKSZ` readable bytes;
-/// `eligible_out` holds `eligible_cap` writable bools; `out_conflict` and `err` are writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_fsm_eval_quarantine_head(
     rel: *mut HostRel,
@@ -367,7 +297,6 @@ pub unsafe fn sift_rs_fsm_eval_quarantine_head(
     eligible_cap: usize,
     out_conflict: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (buf, conflict_dst) =
             page_ref_and_out(page, out_conflict, "sift_rs_fsm_eval_quarantine_head")?;

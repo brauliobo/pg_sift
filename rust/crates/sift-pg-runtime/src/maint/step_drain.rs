@@ -1,42 +1,3 @@
-//! Rust replacement for `maint_step_host.c`:
-//! Step lock-waiter/cap-yield checks, `sift_maint_step`, error classification/handling,
-//! vacuum rel-hold PG hooks, ProcessUtility drain hook, worker build check, startup
-//! rescan worker, and SQL `sift.promote()` / `sift.merge()`.
-
-use crate::maint::pg;
-use crate::maint::pg::Request;
-use core::cell::Cell;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use crate::crt::worker::{sift_worker_in_queue, sift_worker_tier};
-use crate::shm::maint::claim::sift_maint_complete;
-use crate::shm::maint::db::sift_maint_rel_held_locked;
-use crate::shm::maint::snapshot::sift_maint_note_job_err;
-use crate::shm::maint::snapshot::sift_maint_note_skip;
-use crate::shm::maint::types::CMaintClaim;
-use crate::shm::maint::types::CMaintHost;
-use crate::shm::maint::types::SIFT_MK_BM25_MERGE;
-use crate::shm::maint::types::SIFT_MK_DERIVED_REFRESH;
-use crate::shm::maint::types::SIFT_MK_QUARANTINE_MARK;
-use crate::shm::maint::types::SIFT_MK_TAIL_SHRINK;
-use crate::shm::maint::types::SIFT_MSTEP_BUSY;
-use crate::shm::maint::types::SIFT_MSTEP_DEFERRED;
-use crate::shm::maint::types::SIFT_MSTEP_DONE;
-use crate::shm::maint::types::SIFT_MSTEP_GONE;
-use crate::shm::maint::types::SIFT_TIER_P2;
-use sift_pg_agg_plan::plan::maint::entry::{
-    sift_index_quarantined, sift_mops_f1_step, sift_mops_of, sift_quarantine_for_crash,
-    sift_quarantine_mark,
-};
-use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
-use sift_pg_agg_plan::plan::maint::step::{
-    sift_maint_step_cap_yielded, sift_maint_step_lock_yielded, sift_rs_maint_classify_pg_error,
-    sift_rs_maint_step_cold_paced, sift_rs_maint_step_set_cap_yielded,
-    sift_rs_maint_step_set_cold_admitted, sift_rs_maint_step_set_lock_yielded,
-    sift_rs_maint_step_uses_row_excl, sift_rs_maint_step_watch_add, sift_rs_maint_step_watch_list,
-};
-
 use super::pace_crash::{
     sift_maint_crash_clear_count, sift_maint_crash_quarantine_reason,
     sift_maint_standby_blocks_tail, sift_maint_sync_standby_lag,
@@ -59,16 +20,37 @@ use super::{
     SIFT_STANDBY_DEFER_LAG, leaf_q, my_db_id, now_ts, pg_call, sift_am_oid_is_derived,
     sift_damage_caught, wal_bytes_now,
 };
-
 pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
-
+use crate::crt::worker::{sift_worker_in_queue, sift_worker_tier};
+use crate::maint::pg;
+use crate::maint::pg::Request;
+use crate::shm::maint::claim::sift_maint_complete;
+use crate::shm::maint::db::sift_maint_rel_held_locked;
+use crate::shm::maint::snapshot::{sift_maint_note_job_err, sift_maint_note_skip};
+use crate::shm::maint::types::{
+    CMaintClaim, CMaintHost, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH, SIFT_MK_QUARANTINE_MARK,
+    SIFT_MK_TAIL_SHRINK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_GONE,
+    SIFT_TIER_P2,
+};
+use core::cell::Cell;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_pg_agg_plan::plan::maint::entry::{
+    sift_index_quarantined, sift_mops_f1_step, sift_mops_of, sift_quarantine_for_crash,
+    sift_quarantine_mark,
+};
+use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
+use sift_pg_agg_plan::plan::maint::step::{
+    sift_maint_step_cap_yielded, sift_maint_step_lock_yielded, sift_rs_maint_classify_pg_error,
+    sift_rs_maint_step_cold_paced, sift_rs_maint_step_set_cap_yielded,
+    sift_rs_maint_step_set_cold_admitted, sift_rs_maint_step_set_lock_yielded,
+    sift_rs_maint_step_uses_row_excl, sift_rs_maint_step_watch_add, sift_rs_maint_step_watch_list,
+};
 thread_local! {
     pub(super) static VAC_HOOKED: Cell<bool> = const { Cell::new(false) };
     pub(super) static DRAIN_HOOKED: Cell<bool> = const { Cell::new(false) };
 }
-
 /* ---- 1. Step Execution ---- */
-
 fn cold_admit(c: &CMaintClaim) -> bool {
     if sift_pacer_defer_db(c.db, c.tier, c.rel) {
         sift_maint_skip(SIFT_SKIP_PACER_OLTP);
@@ -77,16 +59,13 @@ fn cold_admit(c: &CMaintClaim) -> bool {
     sift_rs_maint_step_set_cold_admitted(true);
     true
 }
-
 pub fn sift_maint_step_watch_rel(relid: u32) {
     if sift_maint_step_active() && relid != 0 {
         sift_rs_maint_step_watch_add(relid);
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !sift_maint_step_active() {
             return false;
@@ -137,7 +116,6 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
         false
     }
 }
-
 pub fn sift_maint_step_cap_yield() -> bool {
     if !sift_maint_step_active() {
         return false;
@@ -149,7 +127,6 @@ pub fn sift_maint_step_cap_yield() -> bool {
     if m.is_null() {
         return false;
     }
-    // SAFETY: acquires shared lock on `m`.
     let waits = unsafe {
         host_lock_shared(m);
         let w = sift_maint_step_interrupted(
@@ -181,7 +158,6 @@ pub fn sift_maint_step_cap_yield() -> bool {
     }
     false
 }
-
 pub fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int {
     if sift_rs_maint_step_uses_row_excl(kind, part_id) {
         ROW_EXCLUSIVE_LOCK as c_int
@@ -189,13 +165,11 @@ pub fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int {
         SHARE_UPDATE_EXCLUSIVE_LOCK
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_relation_step(
     rel: *mut sift_abi::HostRel,
     claim: *const CMaintClaim,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = *claim;
         if c.kind == SIFT_MK_QUARANTINE_MARK {
@@ -275,7 +249,6 @@ pub unsafe extern "C" fn sift_maint_relation_step(
         out
     }
 }
-
 fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
     let mut a = pg::IndexGetRelation {
         number1: i64::from(sift_maint_step_lock(c.kind, c.part_id)),
@@ -290,9 +263,7 @@ fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
     }
     Ok(false)
 }
-
 pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c_void) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = *claim;
         let m = sift_maint_table();
@@ -399,13 +370,11 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
         step
     }
 }
-
 pub unsafe fn sift_maint_classify_error(
     err: *const c_void,
     skip_out: *mut u32,
     step_out: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if err.is_null() {
             return false;
@@ -424,7 +393,6 @@ pub unsafe fn sift_maint_classify_error(
         transient
     }
 }
-
 pub unsafe fn sift_maint_handle_step_error(
     m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
@@ -433,7 +401,6 @@ pub unsafe fn sift_maint_handle_step_error(
     was_stepping: bool,
     err: *const c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut skip, mut step) = (0u32, 0u32);
         if was_stepping && sift_maint_classify_error(err, &mut skip, &mut step) {
@@ -453,7 +420,6 @@ pub unsafe fn sift_maint_handle_step_error(
             } else {
                 msg
             };
-
             let c = &*claim;
             sift_maint_note_skip(m, claim, pid, SIFT_SKIP_ERROR, ei[0] as u32);
             sift_maint_note_job_err(m, c.db, c.rel, c.kind, ei[0] as u32, detail);
@@ -462,12 +428,9 @@ pub unsafe fn sift_maint_handle_step_error(
         was_stepping && !sift_damage_caught(err.cast())
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: *const c_void) {
-    // SAFETY: `claim` is valid.
     let c = unsafe { *claim };
-    // SAFETY: `err` is valid.
     if c.kind == SIFT_MK_QUARANTINE_MARK
         || c.kind == SIFT_MK_BM25_MERGE
         || unsafe { sift_maint_classify_error(err, ptr::null_mut(), ptr::null_mut()) }
@@ -501,6 +464,5 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
         tx.execute()
     });
 }
-
 pub use super::step_drain_ops::*;
 pub(super) use crate::abi::consts::SIFT_STEP_DONE;

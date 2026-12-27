@@ -1,16 +1,6 @@
-//! Live C-ABI cutover replacing `src/col/f2/build/par.c`.
-
 pub(crate) use crate::host::{sift_par_end, sift_par_stop, sift_par_worker_end};
 mod worker;
 pub use self::worker::{sift_r3_f2_build_par, sift_r3_f2_build_worker, sift_r3_f2_build_workers};
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
-use sift_abi::{HostF2Build, HostRel, HostSnap, PgDsaArea, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::build::{
     CBuildGens, CBuildHand, CIndexBuildResult, SIFT_F2_PHASE_WRITE, sift_r3_bld_f2_progress_phase,
@@ -44,12 +34,15 @@ use crate::f2::storage::codec::p1::{
     sift_r3_shared_codecs_serialize,
 };
 use crate::f2::storage::common::{err_from_buf, maxalign, scope_free};
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_abi::{HostF2Build, HostRel, HostSnap, PgDsaArea, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SIFT_F2_BUILD_GENS_PER_PARTICIPANT: u64 = 4;
 const DSA_MIN_SEGMENT_SIZE: usize = 262_144;
 const DSA_DEFAULT_INIT_SEGMENT_SIZE: usize = 1_048_576;
 const DSA_MAX_SEGMENT_SIZE: usize = 1_099_511_627_776;
-
 /// C-ABI mirror of `SortCoordinateData` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -59,9 +52,7 @@ pub struct CSortCoordinateData {
     pub n_participants: c_int,
     pub sharedsort: *mut c_void,
 }
-
 pub use crate::host::CParLeader;
-
 /// C-ABI mirror of `SiftParWorker` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -77,10 +68,7 @@ pub struct CParWorker {
     pub restored: bool,
     pub _pad: [u8; 7],
 }
-
 pub use sift_pg_base::abi::engine::CParMember;
-
-/// Internal DSM layout for parallel F2 build (`SiftParCommon` at offset 0).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CF2BuildShared {
@@ -126,12 +114,10 @@ pub struct CF2BuildShared {
     pub parts_written: AtomicU32,
     pub worker_entity_batches: c_int,
 }
-
 const _: () = assert!(core::mem::size_of::<CSortCoordinateData>() == 16);
 const _: () = assert!(core::mem::size_of::<CParLeader>() == 56);
 const _: () = assert!(core::mem::size_of::<CParWorker>() == 72);
 const _: () = assert!(core::mem::size_of::<CParMember>() == 32);
-
 struct ParLayout {
     scan_end: usize,
     sort_bytes: usize,
@@ -143,31 +129,22 @@ struct ParLayout {
     parts_size: usize,
     staged: bool,
 }
-
-use crate::f2::storage::build::core::build::run_status;
-
-use crate::f2::storage::build::core::build::check_host;
-
+use crate::f2::storage::build::core::build::{check_host, run_status};
 #[inline]
 fn bufferalign(n: usize) -> usize {
     (n + 31) & !31
 }
-
 #[inline]
 unsafe fn scan_of(sh: *mut CF2BuildShared) -> *mut c_void {
-    // SAFETY: `sh` points to the shared DSM segment with space after `BUFFERALIGN(sizeof(CF2BuildShared))`.
     unsafe {
         sh.byte_add(bufferalign(core::mem::size_of::<CF2BuildShared>()))
             .cast()
     }
 }
-
 #[inline]
 unsafe fn range_out_of(sh: *mut CF2BuildShared) -> *mut CBuildRangeOut {
-    // SAFETY: `sh.range_parts_offset` is a valid aligned offset in the DSM segment.
     unsafe { sh.byte_add((*sh).range_parts_offset).cast() }
 }
-
 #[inline]
 pub unsafe fn sift_r3_par_barrier_join(member: &mut CParMember, bar: *mut u8, pcxt: *mut c_void) {
     unsafe { crate::host::sift_par_barrier_join(member, bar.cast(), pcxt) };
@@ -184,7 +161,6 @@ pub unsafe fn sift_r3_par_barrier_leave(member: *mut CParMember) {
 pub unsafe fn sift_r3_par_lwlock_init(lock: *mut u8, tranche: c_int) {
     unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock.cast(), tranche) };
 }
-
 #[inline]
 pub unsafe fn sift_r3_par_stop(ldr: *mut CParLeader) {
     unsafe { sift_par_stop(ldr.cast()) };
@@ -205,7 +181,6 @@ pub unsafe fn sift_r3_par_fuse_size(fz: *const c_void) -> usize {
 pub unsafe fn sift_r3_par_worker_end(w: *mut CParWorker) {
     unsafe { sift_par_worker_end(w.cast()) };
 }
-
 pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_par_add_worker_batches, sift_r3_par_barrier_arrive_try, sift_r3_par_barrier_await_try,
     sift_r3_par_barrier_init, sift_r3_par_barrier_lead_try, sift_r3_par_beginscan_parallel_try,
@@ -224,20 +199,16 @@ pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_par_worker_leave_globals, sift_r3_par_worker_number, sift_r3_par_worker_register_abort,
     sift_r3_par_workers_info_try,
 };
-
 #[allow(non_snake_case)]
 #[inline]
 fn ConditionVariableCancelSleep() {
     let _ = unsafe { crate::pg::externs::ConditionVariableCancelSleep() };
 }
-
 #[inline]
 unsafe fn sift_f2_scope_fuse_size(fz: *const c_void) -> usize {
     unsafe { crate::host::sift_f2_scope_fuse_size(fz.cast()) }
 }
-
 fn add_counts(sh: &mut CF2BuildShared, reltuples: f64, indexed: u64, parts_written: c_int) {
-    // SAFETY: `sh.mutex` is initialized.
     unsafe {
         sift_r3_par_spin_acquire(&mut sh.mutex);
         sh.reltuples += reltuples;
@@ -250,7 +221,6 @@ fn add_counts(sh: &mut CF2BuildShared, reltuples: f64, indexed: u64, parts_writt
         }
     }
 }
-
 unsafe fn leader_publish_codecs(
     sh: &mut CF2BuildShared,
     leader: *mut HostF2Build,
@@ -258,7 +228,6 @@ unsafe fn leader_publish_codecs(
     dsa: *mut PgDsaArea,
     pcxt: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: `sh`, `leader`, `slots`, `dsa`, `pcxt` are valid.
     unsafe {
         let npart = sift_r3_par_pcxt_nworkers(pcxt) + 1;
         let mut local_sums: Vec<*const crate::f2::storage::codec::p1::CP1WorkerSummary> =
@@ -291,8 +260,7 @@ unsafe fn leader_publish_codecs(
                 sl.p1_dp = INVALID_DSA_POINTER;
             }
         }
-        let mut sc_blob = ptr::null_mut();
-        let mut sc_len = 0usize;
+        let (mut sc_blob, mut sc_len) = (ptr::null_mut(), 0usize);
         sift_r3_shared_codecs_serialize(sc, &mut sc_blob, &mut sc_len)?;
         let mut sc_dp = INVALID_DSA_POINTER;
         let ast = sift_r3_bs_dsa_alloc_try(dsa, sc_len, &mut sc_dp, &mut eb);
@@ -307,7 +275,6 @@ unsafe fn leader_publish_codecs(
         );
         scope_free(sc_blob);
         sift_r3_f2_build_stage_set_shared_codecs(leader, sc.cast());
-
         let mut fz = ptr::null_mut();
         check_host(
             sift_r3_f2_build_fuse_decide(leader, sc.cast(), npart, &mut fz, &mut eb),
@@ -338,13 +305,11 @@ unsafe fn leader_publish_codecs(
         Ok(fz)
     }
 }
-
 unsafe fn worker_take_codecs(
     sh: &CF2BuildShared,
     bs: *mut HostF2Build,
     dsa: *mut PgDsaArea,
 ) -> Result<(), SiftError> {
-    // SAFETY: `sh`, `bs`, `dsa` are valid.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut sc = ptr::null_mut();
@@ -371,14 +336,12 @@ unsafe fn worker_take_codecs(
         Ok(())
     }
 }
-
 unsafe fn compute_layout(
     staged: bool,
     leader: *const HostF2Build,
     snapshot: *mut HostSnap,
     nworkers: c_int,
 ) -> Result<ParLayout, SiftError> {
-    // SAFETY: `leader` is a valid `SiftF2Build`.
     unsafe {
         let b = CBuildPtr(leader.cast_mut().cast());
         let nranges = if staged { *b.ranges() as usize } else { 0 };
@@ -429,7 +392,6 @@ unsafe fn compute_layout(
         })
     }
 }
-
 unsafe fn init_shared(
     ldr: &CParLeader,
     lay: &ParLayout,
@@ -440,7 +402,6 @@ unsafe fn init_shared(
     nworkers: c_int,
     sort: &mut CSortCoordinateData,
 ) -> Result<*mut CF2BuildShared, SiftError> {
-    // SAFETY: `ldr.shared` and `ldr.parts` are allocated to `lay` sizes.
     unsafe {
         let b = CBuildPtr(leader.cast());
         let sh_ptr = ldr.shared.cast::<CF2BuildShared>();
@@ -458,7 +419,6 @@ unsafe fn init_shared(
         sh.staged = lay.staged;
         sh.shared_codecs_dp = INVALID_DSA_POINTER;
         sh.fuse_dp = INVALID_DSA_POINTER;
-
         /* Copy derived.stamps (48B at derived+16) and derived.probe (ptr@64, bytes@72) */
         let drv = b.derived_ptr().cast::<u8>();
         ptr::copy_nonoverlapping(drv.add(16), sh.derived_stamps.as_mut_ptr(), 48);
@@ -472,12 +432,10 @@ unsafe fn init_shared(
                 probe_bytes,
             );
         }
-
         sift_r3_par_spin_init(&mut sh.mutex);
         sift_r3_par_barrier_init(sh.phase.as_mut_ptr());
         let seg = sift_r3_par_pcxt_seg(ldr.pcxt);
         let mut eb = SiftErrBuf::zeroed();
-
         if lay.staged {
             let worker_budget =
                 sift_r3_f2_build_budget(sh.nparticipants, if lay.sort_bytes > 0 { 2 } else { 1 })
@@ -492,7 +450,6 @@ unsafe fn init_shared(
                 sift_r3_bld_manifest_new_gen_try(index, *b.ranges(), &mut first_gen, &mut eb),
                 &eb,
             )?;
-
             sh.direct_spill = stage_direct_spill_impl(est_comp, total_pool_cap);
             sh.est_stage_bytes = est_comp as usize;
             sh.gens.first = first_gen;
@@ -547,7 +504,6 @@ unsafe fn init_shared(
             sh.gens.next.store(first_gen, Ordering::Relaxed);
             sh.gens.end = first_gen + (ngen as u64);
         }
-
         check_host(
             sift_r3_par_init_scan_try(heap, scan_of(sh_ptr), ldr.snapshot, &mut eb),
             &eb,

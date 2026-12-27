@@ -1,14 +1,5 @@
-//! Pure & in-memory C-ABI FFI exports backed by `sift-f2-fsm` for FSM root/list
-//! codecs, slab bitmaps, quarantine summaries, coalescing, release guards, and
-//! tail shrink policy.
-
+use crate::manifest::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse, page_mut, page_ref};
 use core::{ptr, slice};
-
-use crate::manifest::CSiftExtent;
-use crate::manifest::CSiftFsmSlabTableHdr;
-use crate::manifest::CSiftTailCoarse;
-use crate::manifest::page_mut;
-use crate::manifest::page_ref;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::coalesce::{coalesce_extents, cut_into_classes, release_guard_check_batch};
 use sift_f2_fsm::pages::{FsmListPage, FsmRootPage};
@@ -19,40 +10,21 @@ use sift_f2_fsm::wire::{
     SiftQueueDirectory, class_floor,
 };
 use sift_host::{BlockNo, ExtentRange, SiftError};
-
-/// Direct C-ABI export replacing `sift_fsm_class_floor` (`src/core/f2/fsm/fsm.c`).
 pub fn sift_fsm_class_floor(nblocks: u64) -> i32 {
     class_floor(nblocks.max(1)) as i32
 }
-
-/// Direct C-ABI export replacing `sift_fsm_build_root` (`src/core/f2/fsm/fsm.c`).
-///
-/// # Safety
-/// `page` must point to a writable `SIFT_RS_BLCKSZ`-byte page buffer.
 pub unsafe extern "C" fn sift_fsm_build_root(page: *mut u8, slab_start: u32) {
-    // SAFETY: caller provides a writable BLCKSZ buffer.
     if let Ok(buf) = unsafe { page_mut(page, "sift_fsm_build_root") } {
         let root = FsmRootPage::build_initial(BlockNo::new(slab_start));
         let _ = root.encode_into(buf, true);
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_list_page_ok` (`src/core/f2/fsm/lists.c`).
-///
-/// # Safety
-/// `page` must point to a readable `SIFT_RS_BLCKSZ`-byte page buffer.
 pub(crate) unsafe extern "C" fn sift_fsm_list_page_ok(page: *const u8, size_class: u16) -> bool {
-    // SAFETY: caller provides a readable BLCKSZ page buffer.
     let Ok(buf) = (unsafe { page_ref(page, "sift_fsm_list_page_ok") }) else {
         return false;
     };
     FsmListPage::decode(buf, size_class).is_ok()
 }
-
-/// Direct C-ABI export replacing `sift_fsm_slab_insert` (`src/core/f2/fsm/slab.c`).
-///
-/// # Safety
-/// `t` must have room for `t.nslabs + 1` `SiftFsmSlab` entries following the header.
 pub unsafe fn sift_fsm_slab_insert(
     t: *mut CSiftFsmSlabTableHdr,
     start: u32,
@@ -61,7 +33,6 @@ pub unsafe fn sift_fsm_slab_insert(
     if t.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: caller guarantees `t` has capacity for `nslabs + 1` slabs.
     unsafe {
         let n = (*t).nslabs as usize;
         let base = t.add(1).cast::<SiftFsmSlab>();
@@ -80,40 +51,21 @@ pub unsafe fn sift_fsm_slab_insert(
         base.add(at)
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_slab_used` (`src/core/f2/fsm/slab.c`).
-///
-/// # Safety
-/// `s` must point to a valid `SiftFsmSlab`.
 pub unsafe fn sift_fsm_slab_used(s: *const SiftFsmSlab) -> u32 {
-    // SAFETY: caller passes a valid `SiftFsmSlab` (or null).
     match unsafe { s.as_ref() } {
         Some(slab) => slab_used_count(slab),
         None => 0,
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_quarantine_note` (`src/core/f2/fsm/quarantine.c`).
-///
-/// # Safety
-/// `v2` must point to a writable `SiftFsmRootV2`.
 pub unsafe fn sift_fsm_quarantine_note(v2: *mut SiftFsmRootV2, xid: u64) {
-    // SAFETY: caller passes a valid writable `SiftFsmRootV2`.
     if let Some(root_v2) = unsafe { v2.as_mut() } {
         quarantine_note(root_v2, xid);
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_queue_summarize` (`src/core/f2/fsm/quarantine.c`).
-///
-/// # Safety
-/// `p` must point to a valid `SiftFsmPageData` with `nentries` trailing extents
-/// (and trailing `SiftQueueDirectory` if `SIFT_FSM_PAGE_DIRECTORY` is set).
 pub(crate) unsafe fn sift_fsm_queue_summarize(p: *mut u8) {
     if p.is_null() {
         return;
     }
-    // SAFETY: `p` points to a valid `SiftFsmPageData` inside an 8 KiB page payload.
     unsafe {
         let flags = ptr::read_unaligned(p.add(4).cast::<u16>());
         let nentries = ptr::read_unaligned(p.add(12).cast::<u32>()) as usize;
@@ -127,24 +79,16 @@ pub(crate) unsafe fn sift_fsm_queue_summarize(p: *mut u8) {
         }
     }
 }
-
-/// Direct C-ABI export replacing `sift_fsm_tail_enough` (`src/core/f2/fsm/shrink.c`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_fsm_tail_enough(blocks: u64, total: u32, relocated: bool) -> bool {
     tail_enough(blocks, total, relocated)
 }
-
-/// Direct C-ABI export replacing `sift_fsm_tail_coarse_eligible` (`src/core/f2/fsm/shrink.c`).
-///
-/// # Safety
-/// `coarse` must point to a valid `SiftTailCoarse`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_tail_coarse_eligible(
     coarse: *const CSiftTailCoarse,
     hw: u32,
     relocated: bool,
 ) -> bool {
-    // SAFETY: caller passes a valid `SiftTailCoarse` (or null).
     let Some(c) = (unsafe { coarse.as_ref() }) else {
         return false;
     };
@@ -158,11 +102,6 @@ pub unsafe extern "C" fn sift_fsm_tail_coarse_eligible(
     };
     tc.eligible(hw, relocated)
 }
-
-/// Live `release_guard_check_batch` backed by `sift-f2-fsm`.
-///
-/// # Safety
-/// `ext` must point to `n` readable `CSiftExtent`s when `n > 0`; `err` null or writable.
 pub unsafe fn sift_rs_fsm_release_guard_check_batch(
     ext: *const CSiftExtent,
     n: i32,
@@ -175,7 +114,6 @@ pub unsafe fn sift_rs_fsm_release_guard_check_batch(
             msg: "sift_rs_fsm_release_guard_check_batch: ext pointer must not be null".to_owned(),
         });
     }
-    // SAFETY: caller guarantees `ext` has `n` readable entries.
     let slice = unsafe { slice::from_raw_parts(ext, n as usize) };
     let mut ranges = Vec::with_capacity(slice.len());
     for e in slice {
@@ -201,13 +139,6 @@ pub unsafe fn sift_rs_fsm_release_guard_check_batch(
     }
     release_guard_check_batch(&ranges)
 }
-
-/// Coalesces `in_ext[0..n]` into sorted non-overlapping runs and cuts them into
-/// power-of-two size-class extents written into `out_ext[0..out_cap]`.
-///
-/// # Safety
-/// `in_ext` holds `n` readable `SiftFsmExtent`s; `out_ext` holds `out_cap` writable slots;
-/// `out_n` and `err` are valid output pointers.
 pub unsafe extern "C" fn sift_rs_fsm_coalesce_and_cut(
     in_ext: *const SiftFsmExtent,
     n: usize,
@@ -216,7 +147,6 @@ pub unsafe extern "C" fn sift_rs_fsm_coalesce_and_cut(
     out_n: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if out_n.is_null() {
@@ -267,7 +197,6 @@ pub unsafe extern "C" fn sift_rs_fsm_coalesce_and_cut(
                         msg: "sift_rs_fsm_coalesce_and_cut: out_ext must not be null".to_owned(),
                     });
                 }
-
                 sift_pg_base::guard::write_slice(out_ext, pieces.as_ref());
             }
             Ok(())

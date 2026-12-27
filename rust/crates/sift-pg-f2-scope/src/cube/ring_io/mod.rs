@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/ring_io.c`.
-//!
-//! Block-compressed `SEC_SCOPE_TOPK` ring section writer, block reader with
-//! 8-slot LRU cache, lazy fence loader, and block-append refresher.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_colz_available;
 use crate::f2::cube::abi::{
     SIFT_L2_HAS_TOPK, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_TOPK_CAP, SIFT_SCOPE_TOPK_LZ4_MIN_PCT,
@@ -26,16 +15,16 @@ use crate::f2::cube::wire::{
 };
 use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, set_err};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod blocks;
-
 pub use blocks::{
     sift_rs_f2a_scope_topk_append_blocks, sift_rs_f2a_scope_topk_can_append,
     sift_rs_f2a_scope_topk_open_blocks,
 };
-
 const TOPK_CACHE_SLOTS: usize = 8;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct TopKCache {
@@ -44,7 +33,6 @@ struct TopKCache {
     raw: *mut u8,
     cap: usize,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub(crate) struct TopKBlocks {
@@ -60,7 +48,6 @@ pub(crate) struct TopKBlocks {
     fences: *mut SiftScopeTopKBlock64C,
     cache: [TopKCache; TOPK_CACHE_SLOTS],
 }
-
 unsafe fn put_ring_as(
     out: &mut Vec<u8>,
     rec: &SiftKeyRecC,
@@ -68,7 +55,6 @@ unsafe fn put_ring_as(
     nrings: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let si_data = palloc(1024, false).cast::<c_char>();
         let mut si = StringInfoDataC {
@@ -139,7 +125,6 @@ unsafe fn put_ring_as(
         SiftStatus::Ok
     }
 }
-
 fn pack_block_vec(
     block: &mut Vec<u8>,
     legacy: bool,
@@ -171,7 +156,6 @@ fn pack_block_vec(
     }
     Ok(false)
 }
-
 unsafe fn write_block_vec(
     out: &mut Vec<u8>,
     raw_off: u64,
@@ -180,7 +164,6 @@ unsafe fn write_block_vec(
     wide: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for rec in recs.iter_mut() {
             if (rec.root.flags & SIFT_L2_HAS_TOPK) == 0 {
@@ -215,11 +198,6 @@ unsafe fn write_block_vec(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_topk_write`.
-///
-/// # Safety
-/// `out`, `recs`, and `flags_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_write(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     recs: *mut SiftKeyRecC,
@@ -229,7 +207,6 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
     flags_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
         let start = sift_f2a_write_len(out);
@@ -287,7 +264,6 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         SiftStatus::Ok
     }
 }
-
 unsafe fn unpack_block(
     b: &mut TopKBlocks,
     i: u32,
@@ -295,7 +271,6 @@ unsafe fn unpack_block(
     raw: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut victim = 0usize;
         for s in 0..TOPK_CACHE_SLOTS {
@@ -308,8 +283,7 @@ unsafe fn unpack_block(
                 victim = s;
             }
         }
-        let mut owned = ptr::null_mut();
-        let mut packed = ptr::null();
+        let (mut owned, mut packed) = (ptr::null_mut(), ptr::null());
         let stored_off = (*b.fences.add(i as usize)).stored_off;
         crate::check_status(sift_f2a_bytes_view(
             ptr::from_ref(&b.disk),
@@ -352,9 +326,7 @@ unsafe fn unpack_block(
         Ok(b.cache[victim].raw)
     }
 }
-
 unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = b.count;
         let entry_sz = if b.wide {
@@ -406,8 +378,7 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
             if z.raw_off < a.raw_off || z.stored_off < a.stored_off {
                 return Ok(false);
             }
-            let raw = z.raw_off - a.raw_off;
-            let stored = z.stored_off - a.stored_off;
+            let (raw, stored) = (z.raw_off - a.raw_off, z.stored_off - a.stored_off);
             if raw > u64::from(b.cap) || stored > raw || raw > stored.saturating_mul(255) {
                 return Ok(false);
             }

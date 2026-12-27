@@ -1,34 +1,22 @@
-//! Live C-ABI export for `src/agg/par/distinct_int.h` (`sift_dist_phase2`), replacing
-//! `src/agg/par/distinct_p2.c` (265 LOC).
-//!
-//! Pure worker-thread radix `COUNT(DISTINCT)` phase 2 backed by `sift_ht::hash::du64_pair_hash`
-//! and `par_keytab`.
-
+use crate::consts::SIFT_KEY_HEAD;
+use crate::consts::{SIFT_ARENA_ALIGN, SIFT_KEYTAB_NONE};
+use crate::group::cmp::CSiftArena;
 use crate::host::{
     sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash,
 };
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
-use sift_pg_core::sys::runtime::shm_par::sift_radix_scan;
-
-use sift_ht::hash::du64_pair_hash;
-
 use crate::par::distinct::{CSiftParDistinct, DistOut, DistWorker};
 use crate::par::group::CSiftRadixOut;
-
-use crate::group::cmp::CSiftArena;
 use crate::par::keytab::{
     CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_keytab_init, sift_keytab_intern_hashed,
 };
-
-use crate::consts::SIFT_KEY_HEAD;
-use crate::consts::{SIFT_ARENA_ALIGN, SIFT_KEYTAB_NONE};
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::{ptr, slice};
+use sift_ht::hash::du64_pair_hash;
+use sift_pg_core::sys::runtime::shm_par::sift_radix_scan;
 const DIST_TILE: usize = 256;
 const DIST_FIRST_CAP: u64 = 1024;
 const DIST_PART_MAX: u64 = 16_384;
-
 /// C-ABI mirror of `SiftDuPair` (`src/agg/accumulator.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -37,40 +25,29 @@ pub struct CSiftDuPair {
     pub gid1: u32,
     pub h32: u32,
 }
-
 type SiftRadixChunkFn = unsafe extern "C" fn(arg: *mut c_void, data: *const u8, len: u32) -> bool;
-
 #[inline]
 fn worker_ptr(d: &CSiftParDistinct, idx: usize) -> *mut DistWorker {
-    // SAFETY: `idx < d.nw` is within `d.w`.
     unsafe { d.w.add(idx) }
 }
-
 #[inline]
 const fn dist_pay_mm(d: &CSiftParDistinct, m: u32) -> usize {
     (1 + (d.sp.nsum as u32) + 3 * m) as usize
 }
-
 #[inline]
 const fn dist_pay_last(d: &CSiftParDistinct) -> usize {
     dist_pay_mm(d, d.sp.nmm as u32)
 }
-
 #[inline]
 fn keytab_at(t: &CSiftKeyTab, id: u32) -> *mut u64 {
-    // SAFETY: `id < t.ecap`.
     unsafe { t.ent.add((id as usize) * (t.ew as usize)) }
 }
-
 #[inline]
 unsafe fn keytab_pay(t: &CSiftKeyTab, e: *mut u64) -> *mut u64 {
-    // SAFETY: `e` is a valid entry in `t`.
     unsafe { e.add(t.payoff as usize) }
 }
-
 #[inline]
 unsafe fn keytab_intern_of(t: &mut CSiftKeyTab, e: *const u64) -> u32 {
-    // SAFETY: `t` and `e` are valid.
     unsafe {
         let k = CSiftTabKey {
             h: *e,
@@ -90,10 +67,8 @@ unsafe fn keytab_intern_of(t: &mut CSiftKeyTab, e: *const u64) -> u32 {
         }
     }
 }
-
 #[inline]
 unsafe fn dist_mm_offer_borrow(s: *mut u64, is_max: bool, p: *const u8, len: u32) {
-    // SAFETY: `s` has 3 words `[ptr, len+1, cap]`.
     unsafe {
         let cur_len1 = *s.add(1);
         let better = if cur_len1 == 0 {
@@ -120,7 +95,6 @@ unsafe fn dist_mm_offer_borrow(s: *mut u64, is_max: bool, p: *const u8, len: u32
         }
     }
 }
-
 struct P2 {
     d: *mut CSiftParDistinct,
     t: usize,
@@ -134,10 +108,8 @@ struct P2 {
     count: u64,
     zero: bool,
 }
-
 impl P2 {
     unsafe fn tab_open(&mut self, part: u32) -> bool {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let d = &*self.d;
             let mut bound = 0u64;
@@ -152,7 +124,6 @@ impl P2 {
             };
             let want = (bound.min(cap_max) * 2).max(DIST_FIRST_CAP);
             self.cap = want.next_power_of_two();
-
             if grouped {
                 self.pairs = (*self.work)
                     .alloc(
@@ -174,10 +145,8 @@ impl P2 {
             }
         }
     }
-
     unsafe fn tab_grow(&mut self) -> bool {
         let ncap = self.cap * 2;
-        // SAFETY: allocates doubled table and rehashes into it.
         unsafe {
             if (*self.d).grouped {
                 let n = (*self.work)
@@ -206,19 +175,15 @@ impl P2 {
         self.cap = ncap;
         true
     }
-
     unsafe fn tab_room(&mut self, more: u32) -> bool {
         while (self.count + u64::from(more)) * 2 > self.cap {
-            // SAFETY: doubles table capacity.
             if !unsafe { self.tab_grow() } {
                 return false;
             }
         }
         true
     }
-
     unsafe fn scan_threads(&mut self, part: u32, agg: bool, cb: SiftRadixChunkFn) -> bool {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let nw = (*self.d).nw.max(0) as usize;
             let self_ptr: *mut c_void = (self as *mut Self).cast();
@@ -239,13 +204,10 @@ impl P2 {
         }
     }
 }
-
 unsafe extern "C" fn flat_chunk(arg: *mut c_void, data: *const u8, len: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *arg.cast::<P2>();
-        let mut off = 0usize;
-        let total = len as usize;
+        let (mut off, total) = (0usize, len as usize);
         while off < total {
             let m = ((total - off) / 8).min(DIST_TILE);
             let vals = data.add(off).cast::<u64>();
@@ -263,9 +225,7 @@ unsafe extern "C" fn flat_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
         true
     }
 }
-
 unsafe extern "C" fn text_chunk(arg: *mut c_void, data: *const u8, len: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *arg.cast::<P2>();
         let src_vals = &(*p.src).vals;
@@ -279,18 +239,14 @@ unsafe extern "C" fn text_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
         true
     }
 }
-
 unsafe extern "C" fn agg_chunk(arg: *mut c_void, data: *const u8, len: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *arg.cast::<P2>();
         let (src_keys, d) = (&(*p.src).keys, &*p.d);
-        let nsum = usize::from(d.sp.nsum);
-        let nmm = u32::from(d.sp.nmm);
+        let (nsum, nmm) = (usize::from(d.sp.nsum), u32::from(d.sp.nmm));
         let mm_max = u16::from(d.sp.mm_max);
         let pay_last = dist_pay_last(d);
-        let words = 1 + pay_last;
-        let mut off = 0usize;
+        let (words, mut off) = (1 + pay_last, 0usize);
         while off < len as usize {
             let rec = data.add(off).cast::<u64>();
             let e = keytab_at(src_keys, (*rec) as u32);
@@ -298,7 +254,6 @@ unsafe extern "C" fn agg_chunk(arg: *mut c_void, data: *const u8, len: u32) -> b
             if id == SIFT_KEYTAB_NONE {
                 return false;
             }
-
             let pay = keytab_pay(&p.k2, keytab_at(&p.k2, id));
             for m in 0..=nsum {
                 *pay.add(m) = (*pay.add(m)).wrapping_add(*rec.add(1 + m));
@@ -316,20 +271,16 @@ unsafe extern "C" fn agg_chunk(arg: *mut c_void, data: *const u8, len: u32) -> b
                 }
             }
             *keytab_pay(src_keys, e).add(pay_last) = u64::from(id);
-
             off += words * 8;
         }
         true
     }
 }
-
 unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &mut *arg.cast::<P2>();
         let (d, src) = (&*p.d, &*p.src);
-        let direct = d.direct;
-        let vstr = d.sp.vstr;
+        let (direct, vstr) = (d.direct, d.sp.vstr);
         let as_written = direct && !vstr;
         let pay_last = dist_pay_last(d);
         let tab: &CSiftKeyTab = if direct {
@@ -338,12 +289,8 @@ unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
             &p.k2
         };
         let distinct = keytab_pay(tab, keytab_at(tab, 0)).add(pay_last);
-        let step = tab.ew as usize;
-        let src_keys = &src.keys;
-        let src_vals = &src.vals;
-
-        let mut off = 0usize;
-        let total = len as usize;
+        let (step, src_keys, src_vals) = (tab.ew as usize, &src.keys, &src.vals);
+        let (mut off, total) = (0usize, len as usize);
         while off < total {
             let m = ((total - off) / size_of::<CSiftDuPair>()).min(DIST_TILE);
             if !p.tab_room(m as u32) {
@@ -388,53 +335,46 @@ unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
         true
     }
 }
-
 fn keys_out(p: &P2) -> bool {
-    if p.k2.count == 0 {
-        return true;
-    }
-    let bytes = (p.k2.count as usize) * (p.k2.ew as usize) * size_of::<u64>();
-    // SAFETY: `d->ar->w[t].state` is valid.
-    let state_arena = unsafe {
-        let ar = (*p.d).ar;
-        &mut (*ar).w[p.t].state
-    };
-    let o_raw = state_arena.alloc(size_of::<DistOut>() + bytes, size_of::<u64>(), false);
-    if o_raw.is_null() {
-        return false;
-    }
-    let o = o_raw.cast::<DistOut>();
-    // SAFETY: writes `DistOut` header, copies entries, and appends to worker output list.
     unsafe {
-        (*o).next = ptr::null_mut();
-        (*o).n = p.k2.count;
-        ptr::copy_nonoverlapping(
-            p.k2.ent.cast::<u8>(),
-            o_raw.cast::<u8>().add(size_of::<DistOut>()),
-            bytes,
-        );
-        let w = &mut *worker_ptr(&*p.d, p.t);
-        if w.out.is_null() {
-            w.out = o;
-        } else {
-            (*w.out_tail).next = o;
+        if p.k2.count == 0 {
+            return true;
         }
-        w.out_tail = o;
+        let bytes = (p.k2.count as usize) * (p.k2.ew as usize) * size_of::<u64>();
+        let state_arena = {
+            let ar = (*p.d).ar;
+            &mut (*ar).w[p.t].state
+        };
+        let o_raw = state_arena.alloc(size_of::<DistOut>() + bytes, size_of::<u64>(), false);
+        if o_raw.is_null() {
+            return false;
+        }
+        let o = o_raw.cast::<DistOut>();
+        {
+            (*o).next = ptr::null_mut();
+            (*o).n = p.k2.count;
+            ptr::copy_nonoverlapping(
+                p.k2.ent.cast::<u8>(),
+                o_raw.cast::<u8>().add(size_of::<DistOut>()),
+                bytes,
+            );
+            let w = &mut *worker_ptr(&*p.d, p.t);
+            if w.out.is_null() {
+                w.out = o;
+            } else {
+                (*w.out_tail).next = o;
+            }
+            w.out_tail = o;
+        }
+        true
     }
-    true
 }
-
-/// Phase 2 of radix parallel `COUNT(DISTINCT)` for partition `part` on worker `t` (`sift_dist_phase2`).
-///
-/// # Safety
-/// `d_raw` and `work` must be valid pointers.
 pub unsafe extern "C" fn sift_dist_phase2(
     d_raw: *mut c_void,
     t: c_int,
     part: u32,
     work: *mut CSiftArena,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d_ptr = d_raw.cast::<CSiftParDistinct>();
         let d = &*d_ptr;
@@ -469,10 +409,7 @@ pub unsafe extern "C" fn sift_dist_phase2(
             count: 0,
             zero: false,
         };
-        let grouped = d.grouped;
-        let direct = d.direct;
-        let vstr = d.sp.vstr;
-        let ks = d.ks;
+        let (grouped, direct, vstr, ks) = (d.grouped, d.direct, d.sp.vstr, d.ks);
         let vs = d.vs;
         if grouped && !direct {
             if !sift_keytab_init(&mut p.k2, work, ks, true) {
@@ -509,7 +446,6 @@ pub unsafe extern "C" fn sift_dist_phase2(
         true
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftDuPair>() == 16);
     assert!(offset_of!(CSiftDuPair, gid1) == 8);

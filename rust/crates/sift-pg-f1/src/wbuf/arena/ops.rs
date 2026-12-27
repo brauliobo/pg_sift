@@ -2,7 +2,6 @@ use super::*;
 use sift_abi::align::align8;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_pg_base::host_result;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_arena_put_impl(
     index: *mut sift_abi::HostRel,
@@ -13,7 +12,6 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
     len: usize,
     limit: usize,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = arena_get()?;
         if a.is_null() || rel_uses_local_bufs(index.cast()) {
@@ -71,11 +69,6 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
         }
     }
 }
-
-/// C-ABI FFI entrypoint for `wbuf_arena_put`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_wbuf_arena_put(
     index: *mut sift_abi::HostRel,
@@ -87,24 +80,18 @@ pub unsafe fn sift_rs_wbuf_arena_put(
     limit: usize,
     out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let r = unsafe { wbuf_arena_put_impl(index, seg_gen, &*tid, xmin, vals, len, limit)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = r };
-    Ok(())
+    unsafe {
+        let r = wbuf_arena_put_impl(index, seg_gen, &*tid, xmin, vals, len, limit)?;
+        *out = r;
+        Ok(())
+    }
 }
-
-/// C-ABI FFI entrypoint for `wbuf_arena_full`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_wbuf_arena_full(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
     limit: usize,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = arena_get()?;
         if a.is_null() {
@@ -128,16 +115,10 @@ pub unsafe fn sift_rs_wbuf_arena_full(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_arena_asked_back`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_arena_asked_back(
     index: *mut sift_abi::HostRel,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = arena_get()?;
         if a.is_null() {
@@ -161,16 +142,10 @@ pub unsafe fn sift_rs_cwbuf_arena_asked_back(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_arena_drop`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_arena_drop(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = arena_get()?;
         if a.is_null() {
@@ -181,7 +156,6 @@ pub unsafe fn sift_rs_cwbuf_arena_drop(
             rel_locator(index.cast(), &mut loc);
             crate::col::pg_prim::sift_cpg_rel_oid(index)
         };
-
         arena_spin_acquire(a.cast());
         let aref = &mut *a;
         if let Some(si) = slot_find(aref, indexoid, loc, seg_gen, false) {
@@ -189,46 +163,41 @@ pub unsafe fn sift_rs_cwbuf_arena_drop(
         }
         arena_spin_release(a.cast());
         arena_trim(a);
-
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_arena_forget`.
-///
-/// # Safety
-/// `err` must be valid.
 pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let _f = || {
-        let a = arena_get()?;
-        if a.is_null() {
-            return Ok(());
-        }
-        let mydb = my_database_id();
-        // SAFETY: releases matching slots under spinlock.
-        let freed = unsafe {
-            arena_spin_acquire(a.cast());
-            let aref = &mut *a;
-            let mut any = false;
-            for i in 0..ARENA_SLOTS {
-                if aref.slot[i].used && aref.slot[i].db == mydb && aref.slot[i].indexoid == indexoid
-                {
-                    slot_release(aref, i);
-                    any = true;
-                }
+    unsafe {
+        let _f = || {
+            let a = arena_get()?;
+            if a.is_null() {
+                return Ok(());
             }
-            arena_spin_release(a.cast());
-            any
+            let mydb = my_database_id();
+            let freed = {
+                arena_spin_acquire(a.cast());
+                let aref = &mut *a;
+                let mut any = false;
+                for i in 0..ARENA_SLOTS {
+                    if aref.slot[i].used
+                        && aref.slot[i].db == mydb
+                        && aref.slot[i].indexoid == indexoid
+                    {
+                        slot_release(aref, i);
+                        any = true;
+                    }
+                }
+                arena_spin_release(a.cast());
+                any
+            };
+            if freed {
+                arena_trim(a);
+            }
+            Ok(())
         };
-        if freed {
-            // SAFETY: trims idle segments outside spinlock.
-            unsafe { arena_trim(a) };
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
 pub(crate) unsafe fn wbuf_arena_read_impl(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
@@ -236,7 +205,6 @@ pub(crate) unsafe fn wbuf_arena_read_impl(
     n: c_int,
     pay: *mut StringInfoDataC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n <= 0 {
             return Ok(());
@@ -255,8 +223,7 @@ pub(crate) unsafe fn wbuf_arena_read_impl(
         let Some(si) = slot_enter(a, indexoid, loc, seg_gen, false)? else {
             return Ok(());
         };
-        let start = (*pay).len;
-        let mut got = false;
+        let (start, mut got) = ((*pay).len, false);
         let epoch = {
             let aref = &mut *a;
             aref.tick += 1;
@@ -311,15 +278,12 @@ pub(crate) unsafe fn wbuf_arena_read_impl(
         Ok(())
     }
 }
-
-/// Exit callback clearing any arena rebuild lock held by this backend.
 #[unsafe(export_name = "sift_rs_f1_arena_rebuild_release_cb")]
 pub extern "C" fn arena_rebuild_release_cb() {
     let a = ALOCAL.with(|c| c.borrow().arena);
     if a.is_null() {
         return;
     }
-    // SAFETY: clears `rebuilder == MyProcNumber` under spinlock and broadcasts CV.
     unsafe {
         let me = my_proc_number();
         arena_spin_acquire(a.cast());
@@ -332,13 +296,11 @@ pub extern "C" fn arena_rebuild_release_cb() {
         arena_cv_broadcast(a.cast());
     }
 }
-
 pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
     slot_out: &mut c_int,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *slot_out = -1;
         let a = arena_get()?;
@@ -413,7 +375,6 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
         Ok(res)
     }
 }
-
 pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
     if slot < 0 {
         return;
@@ -422,7 +383,6 @@ pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
     if a.is_null() {
         return;
     }
-    // SAFETY: clears rebuild ownership under spinlock and broadcasts CV.
     unsafe {
         let me = my_proc_number();
         arena_spin_acquire(a.cast());
@@ -434,8 +394,6 @@ pub(crate) fn wbuf_arena_rebuild_exit_impl(slot: c_int, nrows: u64) {
         arena_cv_broadcast(a.cast());
     }
 }
-
-/// Direct infallible C-ABI export of `sift_cwbuf_arena_gc_wanted`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
     let (a, gc_stmt) = ALOCAL.with(|c| {
@@ -445,19 +403,12 @@ pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
     if a.is_null() {
         return false;
     }
-    // SAFETY: reads `a->gc_wanted` and current statement start timestamp.
     unsafe {
         (*a).gc_wanted
             && gc_stmt != crate::leaf::write_buffer_hooks::GetCurrentStatementStartTimestamp()
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_arena_gc`.
-///
-/// # Safety
-/// must be valid.
 pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = arena_get()?;
         if a.is_null() {
@@ -475,14 +426,11 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
         };
         let mut own_slot: c_int = -1;
         let mut own_tick = u64::MAX;
-        let mut own_epoch = 0u64;
-        let mut own_oid = 0u32;
+        let (mut own_epoch, mut own_oid) = (0u64, 0u32);
         let mut other_slot: c_int = -1;
         let mut other_tick = u64::MAX;
-        let mut other_epoch = 0u64;
-        let mut freed = false;
+        let (mut other_epoch, mut freed) = (0u64, false);
         let mut eb = SiftErrBuf::zeroed();
-
         for i in 0..ARENA_SLOTS {
             let c = {
                 arena_spin_acquire(a.cast());
@@ -530,7 +478,6 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
         if freed || !squeezed {
             return Ok(());
         }
-
         arena_spin_acquire(a.cast());
         let aref = &mut *a;
         if own_slot >= 0
@@ -547,20 +494,13 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
             slot_release(aref, other_slot as usize);
         }
         arena_spin_release(a.cast());
-
         if own_slot >= 0 {
             arena_gc_seal_try(own_oid)?;
         }
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_col_arena_status` stats collection.
-///
-/// # Safety
-/// `vals` must point to 9 writable `i64` slots; `err` must be valid.
 pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let a = arena_get()?;
@@ -570,11 +510,8 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf
                     "sift: the references of the write buffers are not shared: {why}"
                 )));
             }
-
             arena_spin_acquire(a.cast());
-            let aref = &*a;
-            let mut used: i64 = 0;
-            let mut bytes: u64 = 0;
+            let (aref, mut used, mut bytes) = (&*a, 0i64, 0u64);
             for s in &aref.slot {
                 if s.used {
                     used += 1;
@@ -594,19 +531,12 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf
                 - i64::from(aref.pages_free))
                 * (ARENA_PAGE as i64);
             arena_spin_release(a.cast());
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// C-ABI FFI entrypoint for `wbuf_arena_test_slots` (testing builds).
-///
-/// # Safety
-/// must be valid.
 pub unsafe fn sift_rs_wbuf_arena_test_slots(n: c_int) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = arena_get()?;
         if !a.is_null() {

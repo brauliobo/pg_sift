@@ -1,8 +1,3 @@
-//! Direct Rust orchestration replacing `src/col/f2/derived/{ledger.c, ledger_retain.c,
-//! ledger_dir_v3.c}` (non-PG parts), backed by `#![forbid(unsafe_code)]` `sift-f2-derived`.
-
-pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_too_many_parts;
-
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_fsm_release;
 pub(super) use crate::f2::preagg::derived_run::{
@@ -12,41 +7,33 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_u64set_new_retain,
 };
 pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_too_many_parts;
 pub(super) use crate::f2::preagg::trampoline::sift_derived_rec_get_try;
 pub mod chain_io;
 pub mod dir;
 pub mod epochs;
 pub mod retain;
-
-pub(crate) use retain::*;
-
+#[cfg(feature = "testing")]
+use crate::f2::preagg::sift_preagg_refresh_stats;
+use crate::host::host_alloc_bytes;
+use crate::preagg::derived::abi::{
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
+    SiftDerivedSourcePart,
+};
+use crate::preagg::derived::budget::{sift_derived_budget_hit, sift_derived_progress_carried};
+use crate::preagg::derived::io::SiftRecGetTryFn;
+use crate::preagg::derived::io_read::{
+    SiftFinishSourceOutC, sift_rs_derived_finish_source, sift_rs_derived_granule_pos_io,
+    sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-
+pub(crate) use retain::*;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_derived::ledger_ops::{compare_ledger_records, cursor_is_before, payload_slack_bytes};
 use sift_f2_derived::record::{SIFT_DERIVED_GLOBAL_GEN, is_synthetic_gen};
 use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor as WireResume;
-
-#[cfg(feature = "testing")]
-use crate::f2::preagg::sift_preagg_refresh_stats;
-use crate::host::host_alloc_bytes;
-
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedResumeCursor;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-use crate::preagg::derived::budget::sift_derived_budget_hit;
-use crate::preagg::derived::budget::sift_derived_progress_carried;
-use crate::preagg::derived::io::SiftRecGetTryFn;
-use crate::preagg::derived::io_read::SiftFinishSourceOutC;
-use crate::preagg::derived::io_read::sift_rs_derived_finish_source;
-use crate::preagg::derived::io_read::sift_rs_derived_granule_pos_io;
-use crate::preagg::derived::io_read::sift_rs_derived_ledgers_equal_io;
-use crate::preagg::derived::io_read::sift_rs_derived_lower_io;
-
 const SIFT_DERIVED_MULTI_GEN: u8 = 2;
 use crate::f2::consts::{
     SIFT_DERIVED_CONTRIB_NODE, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE,
@@ -55,7 +42,6 @@ use crate::f2::preagg::common::{SIFT_AM_PREAGG, SIFT_DERIVED_GRANULE_LINKS};
 pub(super) use crate::f2::preagg::common::{
     SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED, SIFT_FSM_QUEUE_CAP,
 };
-
 /// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/preagg/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -71,9 +57,7 @@ pub struct CDerivedOutput {
     pub has_contrib_nodes: bool,
     pub _pad1: [u8; 5],
 }
-
 const _: () = assert!(size_of::<CDerivedOutput>() == 48);
-
 /// C-ABI prefix of `SiftU64Set` (`src/core/runtime.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -83,19 +67,14 @@ pub struct CU64SetPrefix {
     pub mask: u64,
     pub n: u64,
 }
-
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_budget;
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_close;
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_read;
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_rewind;
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_seek;
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_write;
-
+pub(super) use sift_pg_core::sys::runtime::spool::{
+    sift_spool_budget, sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_seek,
+    sift_spool_write,
+};
 #[inline]
 pub(crate) fn record_is_slice(r: &SiftDerivedRecord) -> bool {
     (r.link.flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0
 }
-
 #[inline]
 pub(crate) fn record_slice_offset(r: &SiftDerivedRecord) -> u32 {
     if record_is_slice(r) {
@@ -104,7 +83,6 @@ pub(crate) fn record_slice_offset(r: &SiftDerivedRecord) -> u32 {
         0
     }
 }
-
 #[inline]
 pub(crate) fn record_granule_span(r: &SiftDerivedRecord) -> u32 {
     if (r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
@@ -115,7 +93,6 @@ pub(crate) fn record_granule_span(r: &SiftDerivedRecord) -> u32 {
         r.part.ngranules
     }
 }
-
 #[inline]
 pub fn record_range_slice(
     r: &mut SiftDerivedRecord,
@@ -153,17 +130,11 @@ pub fn record_range_slice(
     r.payload_slice = (sub_len << 16) | (new_phys & 0xFFFF);
     true
 }
-
-/// Compares two derived records under `ledger.header.link_mode` (`sift_derived_record_cmp`).
-///
-/// # Safety
-/// `ledger`, `a`, and `b` must be valid.
 pub(crate) unsafe fn sift_derived_record_cmp(
     ledger: *const SiftDerivedLedger,
     a: *const SiftDerivedRecord,
     b: &SiftDerivedRecord,
 ) -> c_int {
-    // SAFETY: caller guarantees valid pointers.
     let (lm, ra, rb) = unsafe { ((*ledger).header.link_mode, &*a, &*b) };
     compare_ledger_records(
         lm,
@@ -175,18 +146,12 @@ pub(crate) unsafe fn sift_derived_record_cmp(
         rb.granule,
     )
 }
-
-/// Fetches record `i` from `ledger` (in-memory or spool) into `r` (`sift_derived_get`).
-///
-/// # Safety
-/// `ledger` and `r` must be valid; `0 <= i < ledger.n`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_get(
     ledger: *const SiftDerivedLedger,
     i: c_int,
     r: *mut SiftDerivedRecord,
 ) -> *mut SiftDerivedRecord {
-    // SAFETY: `ledger` and `r` are valid; `i < ledger.n`.
     unsafe {
         let out_p = (*ledger).output.cast::<CDerivedOutput>();
         let sp = if !out_p.is_null() {
@@ -203,11 +168,6 @@ pub unsafe extern "C" fn sift_derived_get(
         r
     }
 }
-
-/// Finds first index `>= target_gen` in `ledger` (`sift_derived_lower`).
-///
-/// # Safety
-/// `ledger` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_lower(
     ledger: *const SiftDerivedLedger,
@@ -216,7 +176,6 @@ pub unsafe extern "C" fn sift_derived_lower(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LOWER);
     let mut pos: c_int = 0;
     let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
-    // SAFETY: zero live `Drop` locals; delegates to `sift_rs_derived_lower_io`.
     unsafe {
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_lower_io(ledger.cast_mut(), get_fn, target_gen, &mut pos)
@@ -224,11 +183,6 @@ pub unsafe extern "C" fn sift_derived_lower(
     }
     pos
 }
-
-/// Reads next record for `target_gen` at `*pos` and advances `*pos` (`sift_derived_next_record`).
-///
-/// # Safety
-/// `ledger`, `pos`, and `record` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_next_record(
     ledger: *const SiftDerivedLedger,
@@ -236,7 +190,6 @@ pub unsafe extern "C" fn sift_derived_next_record(
     pos: *mut c_int,
     record: *mut SiftDerivedRecord,
 ) -> bool {
-    // SAFETY: caller guarantees valid pointers.
     unsafe {
         let idx = *pos;
         if idx >= (*ledger).n {
@@ -250,14 +203,12 @@ pub unsafe extern "C" fn sift_derived_next_record(
         true
     }
 }
-
 unsafe fn record_at(
     ledger: *const SiftDerivedLedger,
     i: c_int,
     src_gen: u64,
 ) -> *const SiftDerivedRecord {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RECORD_AT);
-    // SAFETY: `ledger` is valid.
     unsafe {
         if i == (*ledger).n {
             return ptr::null();
@@ -276,33 +227,21 @@ unsafe fn record_at(
         copy
     }
 }
-
-/// Looks up first record for `src_gen` in `ledger` (`sift_derived_record`).
-///
-/// # Safety
-/// `ledger` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_record(
     ledger: *const SiftDerivedLedger,
     src_gen: u64,
 ) -> *const SiftDerivedRecord {
-    // SAFETY: delegates to `sift_derived_lower` + `record_at`.
     unsafe {
         let i = sift_derived_lower(ledger, src_gen);
         record_at(ledger, i, src_gen)
     }
 }
-
-/// Looks up granule record covering `(src_gen, g)` in `ledger` (`sift_derived_granule_record`).
-///
-/// # Safety
-/// `ledger` must be valid.
 pub unsafe extern "C" fn sift_derived_granule_record(
     ledger: *const SiftDerivedLedger,
     src_gen: u64,
     g: u32,
 ) -> *const SiftDerivedRecord {
-    // SAFETY: `ledger` is valid.
     unsafe {
         if (*ledger).header.link_mode != SIFT_DERIVED_GRANULE_LINKS {
             return sift_derived_record(ledger, src_gen);
@@ -315,17 +254,11 @@ pub unsafe extern "C" fn sift_derived_granule_record(
         record_at(ledger, lo, src_gen)
     }
 }
-
-/// Accounts payload bytes and slack for one unique derived part (`sift_derived_ledger_account_part`).
-///
-/// # Safety
-/// `ledger` and `r` must be valid.
 pub(crate) unsafe fn sift_derived_ledger_account_part(
     ledger: *mut SiftDerivedLedger,
     r: *const SiftDerivedRecord,
     add: bool,
 ) {
-    // SAFETY: `ledger` and `r` are valid.
     unsafe {
         let l = &mut *ledger;
         let rec = &*r;
@@ -343,16 +276,10 @@ pub(crate) unsafe fn sift_derived_ledger_account_part(
         }
     }
 }
-
-/// Tracks whether `derived_gen` is first seen in `build` (`sift_derived_track_payload_gen`).
-///
-/// # Safety
-/// `build` must be valid.
 pub(crate) unsafe fn derived_track_payload_gen(
     build: *mut SiftDerivedBuildPrefix,
     derived_gen: u64,
 ) -> bool {
-    // SAFETY: `build` is valid.
     unsafe {
         if derived_gen == 0 || (*build).ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS {
             return true;
@@ -366,13 +293,11 @@ pub(crate) unsafe fn derived_track_payload_gen(
         sift_host_derived_u64set_add_seen(&raw mut (*build).seen_payloads, cx, derived_gen)
     }
 }
-
 pub(super) unsafe fn append_record(
     build: *mut SiftDerivedBuildPrefix,
     record: *const SiftDerivedRecord,
     carried: bool,
 ) {
-    // SAFETY: zero live `Drop` locals across PG allocations / spool writes.
     unsafe {
         let l = &mut (*build).ledger;
         let rec = &*record;
@@ -431,38 +356,20 @@ pub(super) unsafe fn append_record(
         }
     }
 }
-
-/// Appends a freshly built record to `build` (`sift_derived_append`).
-///
-/// # Safety
-/// `build` and `record` must be valid.
 pub unsafe extern "C" fn sift_derived_append(build: *mut c_void, record: *const SiftDerivedRecord) {
-    // SAFETY: delegates to `append_record`.
     unsafe { append_record(build.cast(), record, false) };
 }
-
-/// Appends a carried record to `build` (`sift_derived_append_carried`).
-///
-/// # Safety
-/// `build` and `record` must be valid.
 pub unsafe extern "C" fn sift_derived_append_carried(
     build: *mut c_void,
     record: *const SiftDerivedRecord,
 ) {
-    // SAFETY: delegates to `append_record`.
     unsafe { append_record(build.cast(), record, true) };
 }
-
-/// Checks whether two ledgers have identical records (`sift_derived_same_records`).
-///
-/// # Safety
-/// `a` and `b` must be valid.
 pub(crate) unsafe fn derived_same_records(
     a: &SiftDerivedLedger,
     b: *const SiftDerivedLedger,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SAME_RECORDS);
-    // SAFETY: `a` and `b` are valid.
     unsafe {
         if (*a).n != (*b).n {
             return false;
@@ -479,23 +386,14 @@ pub(crate) unsafe fn derived_same_records(
         same
     }
 }
-
-/// Checks whether lookup certification changed between `next` and `prev`.
-///
-/// # Safety
-/// `next` and `prev` must be valid.
 pub(crate) unsafe fn derived_cert_changed(
     next: &SiftDerivedLedger,
     prev: *const SiftDerivedLedger,
 ) -> bool {
-    // SAFETY: `next` and `prev` are valid.
     let (nr, pr) = unsafe { (&*next, &*prev) };
     nr.lookup_certified != pr.lookup_certified
         || (nr.lookup_certified && nr.certified_lookup != pr.certified_lookup)
 }
-
-/// Evaluates `sift_derived_cursor_before` in safe Rust.
-///
 pub(crate) fn derived_cursor_before(c: &SiftDerivedResumeCursor, src_gen: u64) -> bool {
     cursor_is_before(
         &WireResume {
@@ -506,11 +404,6 @@ pub(crate) fn derived_cursor_before(c: &SiftDerivedResumeCursor, src_gen: u64) -
         src_gen,
     )
 }
-
-/// Copies a clean granule prefix `[0, limit)` from `previous` into `build`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn derived_copy_granule_prefix(
     index: *mut sift_abi::HostRel,
     ops: *const c_void,
@@ -521,7 +414,6 @@ pub(crate) unsafe fn derived_copy_granule_prefix(
     stale: *mut bool,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_COPY_GRAN_PREFIX);
-    // SAFETY: zero live `Drop` locals across PG/ops calls.
     unsafe {
         stale.write(false);
         let src_gen = (*s).part.part_gen;
@@ -569,11 +461,6 @@ pub(crate) unsafe fn derived_copy_granule_prefix(
         true
     }
 }
-
-/// Copies remaining granule suffix `[from, ...)` from `previous` into `build`.
-///
-/// # Safety
-/// `previous` and `build` must be valid.
 pub(crate) unsafe fn derived_copy_granule_suffix(
     previous: *const SiftDerivedLedger,
     src_gen: u64,
@@ -584,7 +471,6 @@ pub(crate) unsafe fn derived_copy_granule_suffix(
     if previous.is_null() {
         return;
     }
-    // SAFETY: `previous` and `build` are valid.
     unsafe {
         let mut pos = sift_derived_lower(previous, src_gen);
         let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed();
@@ -605,11 +491,6 @@ pub(crate) unsafe fn derived_copy_granule_suffix(
         }
     }
 }
-
-/// Carries all records for `s` from `previous` into `build` (`sift_derived_carry_records`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_derived_carry_records(
     previous: *const SiftDerivedLedger,
     s: *const SiftDerivedSourcePart,
@@ -618,7 +499,6 @@ pub unsafe extern "C" fn sift_derived_carry_records(
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_CARRY_RECORDS);
     let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
-    // SAFETY: caller guarantees valid pointers.
     unsafe {
         let pgen = (*s).part.part_gen;
         while sift_derived_next_record(previous, pgen, pos, item.as_mut_ptr()) {
@@ -629,11 +509,6 @@ pub unsafe extern "C" fn sift_derived_carry_records(
         }
     }
 }
-
-/// Finalizes accounting and resume cursor after processing one source part (`sift_derived_finish_source`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_finish_source(
     ops: *const c_void,
@@ -648,7 +523,6 @@ pub(crate) unsafe fn derived_finish_source(
     yielded: &mut bool,
     more: &mut bool,
 ) {
-    // SAFETY: zero live `Drop` locals; computes post-source accounting in Rust.
     unsafe {
         let delta_written = (*build).source_written_bytes;
         (*build).source_written_bytes = 0;

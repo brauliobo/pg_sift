@@ -1,62 +1,41 @@
-//! Top-N heap fetch and post-ring dimension enrichment (`topk_run`)
-//! split from `topk.rs` (<= 1000 LOC).
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::merge_lookup::scope_col_decode;
-use sift_f2_agg::two_scope::ScopeMonthWindowC;
-
-use crate::f2::scope::common::Datum;
-use crate::shared::CScopeSpec;
-use crate::shared::ExecCSiftAggSpec as CSiftAggSpec;
-
 use super::abi::{
     CScopeTopkDim, SCOPE_COL_HEAP, SCOPE_COL_KEY, SCOPE_TOPK_MAX, SIFT_SMETA_NULL_FILTERED,
 };
 use super::topk::{cell_datum, convert_int_fk, rel_schema_first, topn_multi};
+use crate::f2::scope::common::Datum;
 use crate::scope::exec::run::core::scope_key_datum;
-use crate::scope::exec::run::pg::btree_close;
-use crate::scope::exec::run::pg::btree_eq_col;
-use crate::scope::exec::run::pg::btree_eval;
-use crate::scope::exec::run::pg::btree_open;
-use crate::scope::exec::run::pg::btree_probe;
-use crate::scope::exec::run::pg::css_meta;
-use crate::scope::exec::run::pg::datum_copy;
-use crate::scope::exec::run::pg::eval_expr;
-use crate::scope::exec::run::pg::init_expr;
-use crate::scope::exec::run::pg::list_int_pair;
-use crate::scope::exec::run::pg::list_len;
-use crate::scope::exec::run::pg::list_nth;
-use crate::scope::exec::run::pg::pg_alloc;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::slot_col;
-use crate::scope::exec::run::pg::tlist_varattno;
-use crate::scope::exec::run::pg::type_ops;
-
+use crate::scope::exec::run::pg::{
+    btree_close, btree_eq_col, btree_eval, btree_open, btree_probe, css_meta, datum_copy,
+    eval_expr, init_expr, list_int_pair, list_len, list_nth, pg_alloc, scope_view, slot_col,
+    tlist_varattno, type_ops,
+};
+use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::merge_lookup::scope_col_decode;
+use sift_f2_agg::two_scope::ScopeMonthWindowC;
 const SCOPE_COL_TOPK_DIM: i32 = 2;
-
 struct TopkFetchDim {
     leaf_pos: usize,
     vals: Vec<Datum>,
     nulls: Vec<bool>,
 }
-
 unsafe fn copy_slot_col(
     slot: *mut sift_abi::HostSlot,
     att: i32,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool), SiftStatus> {
-    let (v, isnull, _, len, byval) = unsafe { slot_col(slot, att, err)? };
-    if isnull {
-        Ok((0, true))
-    } else {
-        Ok((unsafe { datum_copy(v, byval, len, err)?.0 }, false))
+    unsafe {
+        let (v, isnull, _, len, byval) = slot_col(slot, att, err)?;
+        if isnull {
+            Ok((0, true))
+        } else {
+            Ok((datum_copy(v, byval, len, err)?.0, false))
+        }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn topk_run(
     css: *mut sift_abi::PgCustomScanState,
@@ -77,7 +56,6 @@ pub unsafe fn topk_run(
     fallback: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sp = *sp_in;
         let sv = scope_view(sc);
@@ -89,8 +67,7 @@ pub unsafe fn topk_run(
             return Ok(false);
         }
         let cm = css_meta(css);
-        let mut limit = i64::from(sp.limit);
-        let mut offset = i64::from(sp.offset);
+        let (mut limit, mut offset) = (i64::from(sp.limit), i64::from(sp.offset));
         if !limit_expr.is_null() {
             let (d, isnull) = eval_expr(limit_expr, cm.ec, err)?;
             limit = d as i64;
@@ -109,7 +86,6 @@ pub unsafe fn topk_run(
         }
         sp.limit = (limit + offset) as i32;
         sp.offset = offset as i32;
-
         let (cols, first, indkey) = rel_schema_first(rel, sp.is_table, err)?;
         let is_patched = |lf: i32| -> bool {
             !sv.patched_leaves.is_null() && *sv.patched_leaves.add(lf as usize)
@@ -174,17 +150,14 @@ pub unsafe fn topk_run(
         else {
             return Ok(false);
         };
-        let n = row_keys.len();
-        let nleaves = leaves.len();
+        let (n, nleaves) = (row_keys.len(), leaves.len());
         let vals = pg_alloc(n.max(1) * size_of::<*mut Datum>(), false, err)?.cast::<*mut Datum>();
         let nulls = pg_alloc(n.max(1) * size_of::<*mut bool>(), false, err)?.cast::<*mut bool>();
         for k in 0..n {
             let rv = pg_alloc(nk.max(1) * size_of::<Datum>(), false, err)?.cast::<Datum>();
             let rn = pg_alloc(nk.max(1) * size_of::<bool>(), false, err)?.cast::<bool>();
-
             *vals.add(k) = rv;
             *nulls.add(k) = rn;
-
             let mut lf = 0usize;
             for (j, kc) in sift_pg_base::guard::opt_slice(scan_spec.key, nk)
                 .iter()
@@ -196,7 +169,6 @@ pub unsafe fn topk_run(
                 } else {
                     0
                 };
-
                 if kc.attno <= 0 {
                     continue;
                 }
@@ -205,7 +177,6 @@ pub unsafe fn topk_run(
                     *fallback = c"a column of a row holds a value its leaf keeps aside".as_ptr();
                     return Ok(false);
                 }
-
                 *rn.add(j) = c.isnull;
                 *rv.add(j) = if c.isnull {
                     0
@@ -213,7 +184,6 @@ pub unsafe fn topk_run(
                     let scale = (*cols.add(leaves[lf] as usize)).scale as i32;
                     cell_datum(scale, kc.typid, c, err)?
                 };
-
                 lf += 1;
             }
         }
@@ -221,7 +191,6 @@ pub unsafe fn topk_run(
         *nulls_out = nulls;
         *nrows_out = n as i32;
         *cap_out = n as i32;
-
         let out_start = (sp.offset as usize).min(n);
         if sp.fetch_index != 0 {
             let start = if inner_heap_fk { 0 } else { out_start };
@@ -352,8 +321,6 @@ pub unsafe fn topk_run(
                 }
             }
         }
-
-        // Post-ring dimension enrichment (`topk_enrich`).
         for d in 0..nd {
             let td = &*sp.topk_dims.cast::<CScopeTopkDim>().add(d);
             let r0 = if td.left { out_start } else { 0 };
@@ -498,7 +465,6 @@ pub unsafe fn topk_run(
                             }
                         }
                     };
-
                     *(*nulls.add(r)).add(j) = on;
                     *(*vals.add(r)).add(j) = copied;
                 }

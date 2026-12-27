@@ -1,22 +1,11 @@
-//! SQL test harnesses for `enc` (granule chunk encodings, sparse validity, key-present,
-//! FSST symbol table, zstd dict count, and column codec stats).
-
-use core::ffi::{c_char, c_int};
-use core::mem::zeroed;
-use core::{ptr, slice};
-
-use sift_abi::SiftErrBuf;
-use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
-    SVEC_STRVIEW, SVEC_UUID,
-};
-use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{
     CColIn, CGranuleDesc, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
     SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64, SIFT_CHINT_NUM128, SIFT_CHINT_UUID,
     SIFT_CHINT_VIEW, pg_free,
+};
+use crate::f2::storage::abi::consts::F2T_TIER_HOT_L0;
+pub(super) use crate::f2::storage::abi::consts::{
+    F2T_CC_ALG_LZ4, F2T_CC_ALG_ZSTD, F2T_TIER_WARM_L1,
 };
 use crate::f2::storage::abi::granule::{
     CChunk, CGranuleIn, CGranuleView, CStrCell, CStringInfoData, SIFT_CENC_DICT_CODE,
@@ -36,34 +25,34 @@ use crate::f2::storage::test_sql::common::{enc_label, lcg_rnd};
 use crate::f2::storage::test_sql::host::{
     F2T_FROZEN_XID, SqlRet, arg_bool, arg_i32, arg_string, check_st, err_param,
 };
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
-use crate::f2::storage::abi::consts::F2T_TIER_HOT_L0;
-pub(super) use crate::f2::storage::abi::consts::{
-    F2T_CC_ALG_LZ4, F2T_CC_ALG_ZSTD, F2T_TIER_WARM_L1,
+use core::ffi::{c_char, c_int};
+use core::mem::zeroed;
+use core::{ptr, slice};
+use sift_abi::SiftErrBuf;
+use sift_abi::agg::{
+    SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
+    SVEC_STRVIEW, SVEC_UUID,
 };
+use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_host::SiftError;
+use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 const F2T_CHINT_LIST: u8 = 7;
-
 pub(super) use crate::f2::consts::F2T_VEC_WORDS;
 pub(super) use crate::f2::storage::abi::consts::{F2T_VEC_LEN, F2T_VEC_PAD};
-
 #[repr(C)]
 pub(crate) struct CStrViewRaw {
     pub len: u32,
     pub prefix: [u8; 4],
     pub tail_or_ptr: u64,
 }
-
 const ENCODING_TEST_WORDS: [&str; 16] = [
     "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "harbor", "india", "juliet",
     "kilo", "lima", "mike", "november", "oscar", "papa",
 ];
-
 fn wide_int(rs: &mut u64) -> i64 {
     let a = (lcg_rnd(rs) as i64).wrapping_mul(4099);
     a.wrapping_sub((lcg_rnd(rs) << 20) as i64)
 }
-
 fn special_f8(r: usize, rs: &mut u64) -> f64 {
     const BITS: [u64; 8] = [
         0x8000_0000_0000_0000,
@@ -82,14 +71,12 @@ fn special_f8(r: usize, rs: &mut u64) -> f64 {
         d
     }
 }
-
 fn outlier_f8(r: usize, rs: &mut u64) -> f64 {
     let d = 1.0 + ((lcg_rnd(rs) % 1_099_511_627_776) as f64) / 1_099_511_627_776.0;
     let hi = lcg_rnd(rs) << 1;
     let bits = hi ^ lcg_rnd(rs);
     if r % 50 == 7 { f64::from_bits(bits) } else { d }
 }
-
 pub(super) fn fsst_gen(pat: &str, r: usize, rs: &mut u64) -> Result<Vec<u8>, SiftError> {
     let mut out = Vec::new();
     match pat {
@@ -137,7 +124,6 @@ pub(super) fn fsst_gen(pat: &str, r: usize, rs: &mut u64) -> Result<Vec<u8>, Sif
     }
     Ok(out)
 }
-
 fn alg_of(name: &str) -> c_int {
     match name {
         "lz4" => F2T_CC_ALG_LZ4 as i32,
@@ -146,7 +132,6 @@ fn alg_of(name: &str) -> c_int {
         _ => 0,
     }
 }
-
 fn vec_type_for(kind: &str, narrow: bool) -> c_int {
     (match kind {
         "num64" | "money" => SVEC_NUM64,
@@ -165,7 +150,6 @@ fn vec_type_for(kind: &str, narrow: bool) -> c_int {
         }
     }) as c_int
 }
-
 fn elem_size(t: c_int) -> usize {
     match t as u32 {
         SVEC_BOOL => 1,
@@ -174,7 +158,6 @@ fn elem_size(t: c_int) -> usize {
         _ => 16,
     }
 }
-
 pub(super) fn encode_and_open_one(
     col: &CColIn,
     n: usize,
@@ -184,7 +167,6 @@ pub(super) fn encode_and_open_one(
     let tid: Vec<u64> = (0..n)
         .map(|r| (((r / 100) as u64) << 16) | ((r % 100 + 1) as u64))
         .collect();
-    // SAFETY: `CGranuleIn` is POD.
     let mut gin: CGranuleIn = unsafe { zeroed() };
     gin.nrows = n as c_int;
     gin.ncols = 1;
@@ -195,7 +177,6 @@ pub(super) fn encode_and_open_one(
     gin.all_frozen = true;
     gin.min_xid = u64::from(F2T_FROZEN_XID);
     gin.max_xid = u64::from(F2T_FROZEN_XID);
-
     let mut out = CStringInfoData {
         data: ptr::null_mut(),
         len: 0,
@@ -205,12 +186,9 @@ pub(super) fn encode_and_open_one(
     };
     let mut desc = CGranuleDesc::default();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_f2d_gran_sb_init` initializes `out` with an initial PG buffer (`maxlen > 0`).
     check_st(unsafe { sift_f2d_gran_sb_init(&mut out, &mut eb) }, &eb)?;
-    // SAFETY: `sift_rs_granule_encode` returns `SiftStatus`.
     let st = unsafe { sift_rs_granule_encode(&mut out, &gin, &mut desc, &mut eb) };
     check_st(st, &eb)?;
-    // SAFETY: copy encoded granule bytes into owned Rust `Vec` and free PG buffer.
     let raw = unsafe {
         let v = slice::from_raw_parts(out.data.cast::<u8>(), out.len as usize).to_vec();
         if !out.data.is_null() {
@@ -218,10 +196,8 @@ pub(super) fn encode_and_open_one(
         }
         v
     };
-    // SAFETY: `CGranuleView` is POD.
     let mut view: CGranuleView = unsafe { zeroed() };
     let st2 = unsafe {
-        // SAFETY: `sift_rs_granule_open` returns `SiftStatus`.
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_granule_open(raw.as_ptr().cast(), desc.data_len, &desc, &mut view)
         })
@@ -229,7 +205,6 @@ pub(super) fn encode_and_open_one(
     check_st(st2, &eb)?;
     Ok((raw, desc, view))
 }
-
 pub(super) fn shuffled_rows(rows: usize, mut seed: u64) -> Vec<usize> {
     let mut o: Vec<usize> = (0..rows).collect();
     for i in (1..rows).rev() {
@@ -238,7 +213,6 @@ pub(super) fn shuffled_rows(rows: usize, mut seed: u64) -> Vec<usize> {
     }
     o
 }
-
 #[allow(clippy::too_many_arguments)]
 fn vec_row_ok(
     gi: &[i64],
@@ -249,7 +223,6 @@ fn vec_row_ok(
     r: usize,
     row: usize,
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let valid = v.all_valid || ((*v.valid.add(r >> 6) >> (r & 63)) & 1) != 0;
         if valid == isnull[row] {
@@ -290,7 +263,6 @@ fn vec_row_ok(
         }
     }
 }
-
 pub(super) fn decode_vec_slice(
     v: &CGranuleView,
     from: usize,
@@ -301,9 +273,7 @@ pub(super) fn decode_vec_slice(
     unsafe { sift_r3_granule_decode_vec(v, 0, from as u16, cnt as u16, dst, &mut exc) }?;
     Ok(!exc.is_null())
 }
-
 pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let kind = arg_string(fcinfo, 0)?;
         let pat = arg_string(fcinfo, 1)?;
@@ -326,7 +296,6 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         let mut gs: Vec<Vec<u8>> = Vec::new();
         let mut isnull = vec![false; nu];
         let mut tag = vec![0u8; nu];
-
         let is_str_kind = matches!(
             kind.as_str(),
             "str" | "view" | "uuid" | "num128" | "interval"
@@ -413,7 +382,6 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                 gf[r] = 0.0;
             }
         }
-
         let sp: Vec<*const c_char> = gs.iter().map(|b| b.as_ptr().cast()).collect();
         let slen: Vec<u32> = gs.iter().map(|b| b.len() as u32).collect();
         let mut col: CColIn = zeroed();
@@ -449,11 +417,9 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
             _ => SIFT_CHINT_AUTO,
         };
         col.scale = 2;
-
         let (_raw, _desc, v) = encode_and_open_one(&col, nu, alg, tier)?;
         let mut ck: CChunk = zeroed();
         sift_r3_chunk_open(&v, 1, &mut ck)?;
-
         let mut legacy = true;
         if col.kind == SIFT_CELL_INT as i32 {
             let mut o = vec![0i64; nu];
@@ -481,7 +447,6 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                 legacy &= eq;
             }
         }
-
         let mut out_tags = vec![0u8; nu];
         let mut ntags = 0;
         sift_rs_granule_tags(&v, 0, out_tags.as_mut_ptr(), &mut ntags)?;
@@ -489,11 +454,9 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         for r in 0..nu {
             tags_ok &= out_tags[r] == if tags { tag[r] } else { 0 };
         }
-
         let narrow = col.kind == SIFT_CELL_INT as i32
             && !matches!(kind.as_str(), "list" | "money" | "bool")
             && gi.iter().all(|&x| x == i64::from(x as i32));
-
         let mut vec_ok = true;
         if kind != "list" {
             let mut types = vec![vec_type_for(&kind, narrow)];
@@ -552,7 +515,6 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                 if !vec_ok {
                     break;
                 }
-
                 let want_len = if isnull[r] { 0 } else { gi[r] as u32 };
                 vec_ok &= *lay.offsets.add(r) == total && *lay.lengths.add(r) == want_len;
                 total += *lay.lengths.add(r);
@@ -562,7 +524,6 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                 vec_ok &= lay.n_elems == total && *lay.block_elem_off.add((nu + 63) / 64) == total;
             }
         }
-
         let cref = *ck.ref_;
         SqlRet::text(&format!(
             "enc={} bytes={} wrapped={} legacy={} vec={} tags={}",
@@ -579,5 +540,4 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
         ))
     }
 }
-
 pub use crate::storage::test_sql::enc_fsst::*;

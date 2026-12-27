@@ -1,23 +1,5 @@
-//! Live C-ABI cutover replacing `src/col/f2/l0/slab.c` backed by safe
-//! `#![forbid(unsafe_code)]` `sift_f2_l0::l0_wire`.
-
 pub mod append;
 pub use self::append::*;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-use std::collections::HashSet;
-
-use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
-use sift_f2_l0::l0_wire::{
-    SIFT_L0_SLAB_FLUSH_ROWS as WIRE_FLUSH_ROWS, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF,
-    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, inspect_href_page_tids,
-    inspect_slab_page, slab_chain_has_room, slab_page_lsn, slab_stamp_accumulate,
-    slab_watchdog_due,
-};
-use sift_host::SiftError;
-
 use crate::c::{
     sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get,
 };
@@ -58,65 +40,66 @@ use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_manifest_new_gen_try;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_admission_accept;
 use crate::guard::opt_slice_mut;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_f2_l0::l0_wire::{
+    SIFT_L0_SLAB_FLUSH_ROWS as WIRE_FLUSH_ROWS, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF,
+    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, inspect_href_page_tids,
+    inspect_slab_page, slab_chain_has_room, slab_page_lsn, slab_stamp_accumulate,
+    slab_watchdog_due,
+};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result_out;
+use std::collections::HashSet;
 const SIFT_L0_SLAB_MAX_PAGES: u32 = 512;
 use crate::f2::storage::abi::consts::{
     PART_LOCK_CHANGE, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0,
     SIFT_TIER_WARM_L1,
 };
-
 #[inline]
 fn page_is_href(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
     let flags = u16::from_le_bytes([page[28], page[29]]);
     (flags & SIFT_L0_SLAB_HEAPREF) != 0
 }
-
 pub mod hooks;
-pub use hooks::{
-    sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches, sift_r3_l0c_maint_active_workers,
-    sift_r3_l0c_maint_available, sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try,
-};
-
 pub use crate::f2::storage::l0::ops::pg::slab::{
     sift_r3_l0c_slab_append_del_try, sift_r3_l0c_slab_commit_batches_try,
     sift_r3_l0c_slab_dropped_refs_conflict_try,
 };
-
+pub use hooks::{
+    sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches, sift_r3_l0c_maint_active_workers,
+    sift_r3_l0c_maint_available, sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try,
+};
 pub(crate) struct BufGuard(pub(crate) HostBuf);
-
 impl BufGuard {
     pub(crate) fn read_share(rel: *mut HostRel, blk: u32) -> Result<Self, SiftError> {
-        let buf = sift_pg_base::guard::host_out(HostBuf::INVALID, |output, eb| {
-            // SAFETY: `sift_host_buf_read` pins and share-locks `blk` under `SIFT_HOST_TRY`.
-            unsafe { sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, output, eb) }
+        let buf = sift_pg_base::guard::host_out(HostBuf::INVALID, |output, eb| unsafe {
+            sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, output, eb)
         })?;
         Ok(Self(buf))
     }
-
     pub(crate) fn page(&self) -> &[u8; SIFT_RS_BLCKSZ] {
-        // SAFETY: `self.0.page` is a valid pinned 8 KiB PostgreSQL buffer page.
         unsafe { &*self.0.page.cast::<[u8; SIFT_RS_BLCKSZ]>() }
     }
-
     pub(crate) fn page_ptr(&self) -> *const c_char {
         self.0.page.cast::<c_char>()
     }
 }
-
 pub(crate) fn check_slab_dir_href(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
 ) -> Result<(bool, bool), SiftError> {
-    let mut is_dir = false;
-    let mut is_href = false;
-    unsafe { sift_r3_l0_slab_is_dir(rel, part_id, head, &mut is_dir) }?;
-    if !is_dir {
-        unsafe { sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href) }?;
+    unsafe {
+        let (mut is_dir, mut is_href) = (false, false);
+        (sift_r3_l0_slab_is_dir(rel, part_id, head, &mut is_dir))?;
+        if !is_dir {
+            (sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href))?;
+        }
+        Ok((is_dir, is_href))
     }
-    Ok((is_dir, is_href))
 }
-
 pub(crate) fn read_slab_rows_into(
     rel: *mut HostRel,
     part_id: u64,
@@ -125,27 +108,23 @@ pub(crate) fn read_slab_rows_into(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| {
-        // SAFETY: reads slab chain into `rb` via Rust `sift_r3_l0_slab_read_full`.
-        unsafe {
-            sift_r3_l0_slab_read_full(
-                rel,
-                part_id,
-                head,
-                rb.cast(),
-                spec,
-                snap,
-                0,
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                output,
-                eb,
-            )
-        }
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_r3_l0_slab_read_full(
+            rel,
+            part_id,
+            head,
+            rb.cast(),
+            spec,
+            snap,
+            0,
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            output,
+            eb,
+        )
     })
 }
-
 pub(crate) fn walk_slab_chain_checked(
     rel: *mut HostRel,
     part_id: u32,
@@ -170,7 +149,6 @@ pub(crate) fn walk_slab_chain_checked(
     }
     Ok(())
 }
-
 pub(crate) fn visit_page_batches(
     rel: *mut HostRel,
     blk: u32,
@@ -179,7 +157,6 @@ pub(crate) fn visit_page_batches(
     nbatches: u16,
     mut on_batch: impl FnMut(*const u8) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let pay_ptr = bg.page_ptr().add(24);
         let mut off = SIFT_L0_SLAB_HDR_SIZE as u32;
@@ -195,16 +172,13 @@ pub(crate) fn visit_page_batches(
         Ok(false)
     }
 }
-
 impl Drop for BufGuard {
     fn drop(&mut self) {
         if !self.0.page.is_null() {
-            // SAFETY: releases share-locked pinned buffer acquired by `sift_host_buf_read`.
             unsafe { sift_host_buf_release(&mut self.0) };
         }
     }
 }
-
 #[derive(Copy, Clone, Debug)]
 struct SlabChainInfo {
     tail: u32,
@@ -214,19 +188,15 @@ struct SlabChainInfo {
     reverse: bool,
     live: bool,
 }
-
 fn chain_totals_impl(
     rel: *mut HostRel,
     part_id: u32,
     head: u32,
 ) -> Result<(u32, c_int, u32, bool, bool), SiftError> {
     let mut seen = HashSet::new();
-    let mut blk = head;
-    let mut tail = INVALID_BLOCK_NUMBER;
+    let (mut blk, mut tail) = (head, INVALID_BLOCK_NUMBER);
     let mut pages: c_int = 0;
-    let mut rows = 0u32;
-    let mut rev = true;
-    let mut sealed = false;
+    let (mut rows, mut rev, mut sealed) = (0u32, true, false);
     while blk != INVALID_BLOCK_NUMBER {
         if !seen.insert(blk) {
             return Err(corrupt_err(format!(
@@ -249,7 +219,6 @@ fn chain_totals_impl(
     }
     Ok((tail, pages, rows, rev, sealed))
 }
-
 fn chain_to_append_impl(
     rel: *mut HostRel,
     part_id: u64,
@@ -286,7 +255,6 @@ fn chain_to_append_impl(
         live: false,
     })
 }
-
 fn hot_result_to_append(hot: u32) -> Option<c_int> {
     match hot {
         SIFT_L0_GC_APPLIED => Some(SIFT_L0_APPENDED),
@@ -295,13 +263,7 @@ fn hot_result_to_append(hot: u32) -> Option<c_int> {
         _ => None,
     }
 }
-
-// ---- Direct non-throwing C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_l0_slab_eff_limits(max_pages: &mut u32, flush_rows: &mut u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lim = sift_host_limit_get(
             c"l0_slab_flush_rows".as_ptr(),
@@ -329,13 +291,6 @@ pub unsafe fn sift_l0_slab_eff_limits(max_pages: &mut u32, flush_rows: &mut u32)
         }
     }
 }
-
-// ---- Throwing C entrypoints ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_page_batch_at`.
 pub unsafe fn sift_l0_page_batch_at(
     p_0: *mut HostRel,
     p_1: u32,
@@ -344,14 +299,12 @@ pub unsafe fn sift_l0_page_batch_at(
     p_4: u32,
     p_5: u32,
 ) -> *const c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null(), |out| {
             sift_r3_l0_page_batch_at(p_0.cast(), p_1, p_2, p_3, p_4, p_5, out)
         })
     }
 }
-
 pub unsafe fn sift_r3_l0_page_batch_at(
     _rel: *mut c_void,
     blk: u32,
@@ -361,46 +314,38 @@ pub unsafe fn sift_r3_l0_page_batch_at(
     off: u32,
     out: *mut *const c_void,
 ) -> Result<(), SiftError> {
-    if off.saturating_add(SIFT_L0_COMPACT_HDR as u32) > used {
-        return Err(corrupt_err(format!(
-            "Block {blk}: batch {i} of the slab is outside the page."
-        )));
+    unsafe {
+        if off.saturating_add(SIFT_L0_COMPACT_HDR as u32) > used {
+            return Err(corrupt_err(format!(
+                "Block {blk}: batch {i} of the slab is outside the page."
+            )));
+        }
+        let b = data.cast::<u8>().add(off as usize);
+        let (bytes, flags) = (*b.add(4).cast::<u32>(), *b.add(2).cast::<u16>());
+        let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
+            SIFT_L0_COMPACT_HDR as u32
+        } else {
+            96
+        };
+        if (bytes % 8) != 0 || bytes > used - off || bytes <= hdr {
+            return Err(corrupt_err(format!(
+                "Block {blk}: batch {i} of the slab is outside the page."
+            )));
+        }
+        *out = b.cast();
+        Ok(())
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let b = unsafe { data.cast::<u8>().add(off as usize) };
-    let (bytes, flags) = unsafe { (*b.add(4).cast::<u32>(), *b.add(2).cast::<u16>()) };
-    let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
-        SIFT_L0_COMPACT_HDR as u32
-    } else {
-        96
-    };
-    if (bytes % 8) != 0 || bytes > used - off || bytes <= hdr {
-        return Err(corrupt_err(format!(
-            "Block {blk}: batch {i} of the slab is outside the page."
-        )));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = b.cast() };
-    Ok(())
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_slab_rows`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, 0, |out| sift_r3_l0_slab_rows(p_0, p_1, p_2, out)) }
 }
-
 pub unsafe fn sift_r3_l0_slab_rows(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (is_dir, is_href) = check_slab_dir_href(rel, part_id, head)?;
         if is_dir {
@@ -418,7 +363,6 @@ pub unsafe fn sift_r3_l0_slab_rows(
         Ok(())
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_stamp(
     rel: *mut HostRel,
@@ -431,16 +375,12 @@ pub unsafe extern "C" fn sift_l0_slab_stamp(
         })
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_slab_stamp(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let first = BufGuard::read_share(rel, head)?;
         if sift_l0_page_is_dir(first.page_ptr()) {
@@ -467,7 +407,6 @@ pub unsafe fn sift_r3_l0_slab_stamp(
         Ok(())
     }
 }
-
 struct TidBoundsCtx {
     rel: *mut HostRel,
     spec: *const c_void,
@@ -476,9 +415,7 @@ struct TidBoundsCtx {
     tmax: u64,
     err: Option<SiftError>,
 }
-
 unsafe extern "C" fn tb_page_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
-    // SAFETY: `ctx` is `&mut TidBoundsCtx` and `pg` is a valid 8 KiB page.
     unsafe {
         let st = &mut *ctx.cast::<TidBoundsCtx>();
         let page = &*pg.cast::<[u8; SIFT_RS_BLCKSZ]>();
@@ -508,9 +445,7 @@ unsafe extern "C" fn tb_page_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) 
         );
     }
 }
-
 unsafe extern "C" fn tb_batch_cb(ctx: *mut c_void, b: *const c_void) {
-    // SAFETY: `ctx` is `&mut TidBoundsCtx` and `b` is a valid `SiftL0BatchHeader`.
     unsafe {
         let st = &mut *ctx.cast::<TidBoundsCtx>();
         if st.err.is_some() {
@@ -525,9 +460,7 @@ unsafe extern "C" fn tb_batch_cb(ctx: *mut c_void, b: *const c_void) {
         }
     }
 }
-
 unsafe extern "C" fn tb_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
-    // SAFETY: `ctx` is `&mut TidBoundsCtx` and `refs` holds `n` `CL0HeapRef` items.
     unsafe {
         let st = &mut *ctx.cast::<TidBoundsCtx>();
         let slice = crate::guard::opt_slice(refs, n as usize);
@@ -542,7 +475,6 @@ unsafe extern "C" fn tb_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u3
         }
     }
 }
-
 pub unsafe fn sift_r3_l0_slab_tid_bounds(
     rel: *mut HostRel,
     part_id: u64,
@@ -552,7 +484,6 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
     tid_min: &mut u64,
     tid_max: &mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let first = BufGuard::read_share(rel, head)?;
         let mut tb = TidBoundsCtx {
@@ -622,15 +553,12 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
                 Ok(info.hdr.link_blk)
             })?;
         }
-
         write_opt(stamp, tb.stamp);
         write_opt(tid_min, tb.tmin);
         write_opt(tid_max, tb.tmax);
-
         Ok(())
     }
 }
-
 struct DirDecodeCtx {
     rel: *mut HostRel,
     rb: *mut CRowBuf,
@@ -642,25 +570,19 @@ struct DirDecodeCtx {
     collect_pages: bool,
     err: Option<SiftError>,
 }
-
 unsafe extern "C" fn dd_page_cb(ctx: *mut c_void, blk: u32, _pg: *const c_char) {
-    // SAFETY: `ctx` is `&mut DirDecodeCtx`.
     let d = unsafe { &mut *ctx.cast::<DirDecodeCtx>() };
     if d.collect_pages {
         d.pages.push(blk);
     }
 }
-
 unsafe extern "C" fn dd_stop_cb(ctx: *mut c_void) -> bool {
-    // SAFETY: `ctx` is `&DirDecodeCtx` and `d.rb` is a valid `CRowBuf`.
     unsafe {
         let d = &*ctx.cast::<DirDecodeCtx>();
         d.err.is_some() || (d.tid != 0 && (*d.rb).n > d.start_n)
     }
 }
-
 unsafe extern "C" fn dd_batch_cb(ctx: *mut c_void, b: *const c_void) {
-    // SAFETY: `ctx` is `&mut DirDecodeCtx` and `b` is a valid `SiftL0BatchHeader`.
     unsafe {
         if dd_stop_cb(ctx) {
             return;

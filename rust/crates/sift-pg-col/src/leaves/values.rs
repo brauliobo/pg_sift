@@ -1,7 +1,5 @@
 use super::{ErrorBuf, Handle, Status};
-
 unsafe extern "C" {
-
     pub fn sift_cm_col_image_numeric(len: u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_dc_dict_set_built(p0: Handle, cb: Handle, p2: Handle);
     pub fn sift_cm_dc_pin_register(

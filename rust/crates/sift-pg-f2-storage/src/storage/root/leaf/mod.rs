@@ -7,10 +7,8 @@ use sift_abi::{
     PgExecutorState, SiftErrBuf, SiftStatus,
 };
 use sift_f2_wire::cost_est::NativeOrderCol;
-
 mod outputs;
 pub(super) use outputs::*;
-
 unsafe extern "C" {
     pub(super) fn f2r_count_hits();
     pub(super) fn f2r_count_refreshes();

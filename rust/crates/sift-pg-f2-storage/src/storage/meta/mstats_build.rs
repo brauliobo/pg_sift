@@ -1,11 +1,3 @@
-//! C-ABI FFI exports for `SEC_MERGEABLE_STATS` (`src/col/f2/portable.h`) builder
-//! and multi-part merger, part 2 of 2 (with `mstats.rs`).
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_sketches::kll::{KLL_K_DEFAULT, Kll};
-
 use crate::f2::storage::common::host_palloc;
 use crate::f2::storage::meta::mstats::{
     SIFT_MCOL_HAS_HIST, SIFT_MCOL_HAS_MCV, SIFT_MCOL_HAS_NDV, SIFT_MCOL_HIST_REST,
@@ -17,12 +9,11 @@ use crate::f2::storage::meta::mstats::{
     sift_mstats_joint_ndv, sift_mstats_merge_hists, sift_mstats_ndv_add_hash,
     sift_mstats_ndv_estimate, sift_mstats_ndv_merge, sift_mstats_open,
 };
-
+use core::ffi::c_void;
+use core::ptr;
 pub use sift_pg_col::host::types::SiftMStatsBuilder;
 use sift_pg_col::host::types::{MColAcc, MJointAcc, SS_CAP, SS_HT_LEN, SsSlot, ss_add};
-
-/// # Safety
-/// Allocates an opaque `SiftMStatsBuilder` (freed by `sift_mstats_finish` or `sift_mstats_free`).
+use sift_sketches::kll::{KLL_K_DEFAULT, Kll};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_begin(ncols: u16) -> *mut SiftMStatsBuilder {
     let mut cols = Vec::with_capacity(usize::from(ncols));
@@ -52,26 +43,18 @@ pub unsafe extern "C" fn sift_mstats_begin(ncols: u16) -> *mut SiftMStatsBuilder
         joints: [MJointAcc::default(); SIFT_MSTATS_JOINT_MAX],
     }))
 }
-
-/// # Safety
-/// `b` must be null or returned by `sift_mstats_begin` and not yet freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_free(b: *mut SiftMStatsBuilder) {
     if !b.is_null() {
-        // SAFETY: `b` was created by `Box::into_raw` in `sift_mstats_begin`.
         drop(unsafe { Box::from_raw(b) });
     }
 }
-
 fn col_acc_mut(b: &mut SiftMStatsBuilder, c: i32, repeat: u64) -> Option<&mut MColAcc> {
     if c < 0 || repeat == 0 {
         return None;
     }
     b.col.get_mut(c as usize)
 }
-
-/// # Safety
-/// `b` must be null or valid `SiftMStatsBuilder`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_add_int(
     b: *mut SiftMStatsBuilder,
@@ -79,7 +62,6 @@ pub unsafe extern "C" fn sift_mstats_add_int(
     v: i64,
     repeat: u64,
 ) {
-    // SAFETY: `b` is null or valid for the duration of this call.
     let Some(br) = (unsafe { b.as_mut() }) else {
         return;
     };
@@ -96,9 +78,6 @@ pub unsafe extern "C" fn sift_mstats_add_int(
         a.hist.add_f64(v as f64);
     }
 }
-
-/// # Safety
-/// `b` must be null or valid; `p` must be readable for `len` bytes when `len > 0`.
 pub unsafe fn sift_mstats_add_str(
     b: *mut SiftMStatsBuilder,
     c: i32,
@@ -106,23 +85,20 @@ pub unsafe fn sift_mstats_add_str(
     len: u32,
     repeat: u64,
 ) {
-    // SAFETY: `b` is null or valid for the duration of this call.
-    let Some(br) = (unsafe { b.as_mut() }) else {
-        return;
-    };
-    let Some(a) = col_acc_mut(br, c, repeat) else {
-        return;
-    };
-    a.is_str = true;
-    a.nonnull += repeat;
-    // SAFETY: `p` is readable for `len` bytes.
-    let h = unsafe { sift_mstats_hash_bytes(p, len) };
-    sift_mstats_ndv_add_hash(&mut a.ndv, h);
-    ss_add(a, h, repeat);
+    unsafe {
+        let Some(br) = b.as_mut() else {
+            return;
+        };
+        let Some(a) = col_acc_mut(br, c, repeat) else {
+            return;
+        };
+        a.is_str = true;
+        a.nonnull += repeat;
+        let h = sift_mstats_hash_bytes(p, len);
+        sift_mstats_ndv_add_hash(&mut a.ndv, h);
+        ss_add(a, h, repeat);
+    }
 }
-
-/// # Safety
-/// `b` must be null or valid `SiftMStatsBuilder`.
 pub unsafe fn sift_mstats_add_joint_hashes(
     b: *mut SiftMStatsBuilder,
     mut col_a: i32,
@@ -133,7 +109,6 @@ pub unsafe fn sift_mstats_add_joint_hashes(
     if b.is_null() || col_a < 0 || col_b < 0 || col_a == col_b {
         return;
     }
-    // SAFETY: `b` is valid.
     let br = unsafe { &mut *b };
     if col_a >= i32::from(br.ncols) || col_b >= i32::from(br.ncols) {
         return;
@@ -142,9 +117,7 @@ pub unsafe fn sift_mstats_add_joint_hashes(
         core::mem::swap(&mut col_a, &mut col_b);
         core::mem::swap(&mut ha, &mut hb);
     }
-    let ca = col_a as u16;
-    let cb = col_b as u16;
-    let mut slot = None;
+    let (ca, cb, mut slot) = (col_a as u16, col_b as u16, None);
     for j in 0..usize::from(br.njoints) {
         if br.joints[j].col_a == ca && br.joints[j].col_b == cb {
             slot = Some(j);
@@ -168,14 +141,10 @@ pub unsafe fn sift_mstats_add_joint_hashes(
     let combined = mix64(ha ^ hb.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     sift_mstats_ndv_add_hash(&mut br.joints[j].ndv, combined);
 }
-
-/// # Safety
-/// `b` must be null or valid `SiftMStatsBuilder`.
 pub unsafe extern "C" fn sift_mstats_set_ndv_exact(b: *mut SiftMStatsBuilder, c: i32, ndv: u32) {
     if b.is_null() || c < 0 {
         return;
     }
-    // SAFETY: `b` is valid.
     let br = unsafe { &mut *b };
     let idx = c as usize;
     if idx < usize::from(br.ncols) {
@@ -183,7 +152,6 @@ pub unsafe extern "C" fn sift_mstats_set_ndv_exact(b: *mut SiftMStatsBuilder, c:
         br.col[idx].exact_ndv = ndv;
     }
 }
-
 fn rest_fences(
     a: &MColAcc,
     mcvs: &[SiftMStatsMcv],
@@ -220,7 +188,6 @@ fn rest_fences(
     }
     true
 }
-
 fn sort_mcvs_desc(m: &mut [SiftMStatsMcv]) {
     m.sort_by(|a, b| {
         b.count
@@ -228,7 +195,6 @@ fn sort_mcvs_desc(m: &mut [SiftMStatsMcv]) {
             .then_with(|| a.val_or_hash.cmp(&b.val_or_hash))
     });
 }
-
 #[allow(clippy::too_many_arguments)]
 fn assemble_mstats(
     nc: u16,
@@ -256,7 +222,6 @@ fn assemble_mstats(
         flags: 0,
         total_rows,
     };
-    // SAFETY: all offsets were computed strictly within `total_bytes`.
     unsafe {
         ptr::write_unaligned(out.cast::<SiftMStatsHdr>(), hdr);
         let mut at = core::mem::size_of::<SiftMStatsHdr>();
@@ -301,9 +266,6 @@ fn assemble_mstats(
     }
     out
 }
-
-/// # Safety
-/// `b` must be valid (consumed and freed); `len` must be valid writable storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_finish(
     b: *mut SiftMStatsBuilder,
@@ -311,26 +273,22 @@ pub unsafe extern "C" fn sift_mstats_finish(
     total_rows: u64,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() {
             sift_pg_base::guard::write_opt(len, 0);
             return ptr::null_mut();
         }
         let br = Box::from_raw(b);
-        let nc = usize::from(br.ncols);
-        let nj = usize::from(br.njoints);
+        let (nc, nj) = (usize::from(br.ncols), usize::from(br.njoints));
         let mut cols = vec![SiftMStatsCol::default(); nc];
         let mut col_ndvs = Vec::with_capacity(nc);
         let mut col_mcvs = vec![Vec::new(); nc];
         let mut col_hists = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; nc];
         let mut joints = vec![SiftMStatsJoint::default(); nj];
         let mut joint_ndvs = Vec::with_capacity(nj);
-
         let mut off = core::mem::size_of::<SiftMStatsHdr>()
             + nc * core::mem::size_of::<SiftMStatsCol>()
             + nj * core::mem::size_of::<SiftMStatsJoint>();
-
         for c in 0..nc {
             let a = &br.col[c];
             let mc = &mut cols[c];
@@ -390,7 +348,6 @@ pub unsafe extern "C" fn sift_mstats_finish(
             }
             col_ndvs.push(a.ndv);
         }
-
         for (j, slot) in joints.iter_mut().enumerate().take(nj) {
             let jndv = sift_mstats_ndv_estimate(&br.joints[j].ndv);
             *slot = SiftMStatsJoint {
@@ -403,7 +360,6 @@ pub unsafe extern "C" fn sift_mstats_finish(
             off += SIFT_MSTATS_NDV_REGS;
             joint_ndvs.push(br.joints[j].ndv);
         }
-
         let out = assemble_mstats(
             br.ncols,
             ngranules,
@@ -421,9 +377,6 @@ pub unsafe extern "C" fn sift_mstats_finish(
         out.cast()
     }
 }
-
-/// # Safety
-/// `blobs` and `lens` must hold `n` valid entries; `len` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_merge(
     blobs: *const *const c_void,
@@ -431,7 +384,6 @@ pub unsafe extern "C" fn sift_mstats_merge(
     n: i32,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(raw_blobs) = crate::f2::storage::common::collect_c_blobs(
             blobs,
@@ -445,8 +397,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
         let first = ptr::read_unaligned(raw_blobs[0].as_ptr().cast::<SiftMStatsHdr>());
         let nc = usize::from(first.ncols);
         let mut ms = vec![SiftMStatsC::zeroed(); count];
-        let mut ng = 0u32;
-        let mut total_rows = 0u64;
+        let (mut ng, mut total_rows) = (0u32, 0u64);
         for (raw, slot) in raw_blobs.iter().zip(ms.iter_mut()) {
             let err = sift_mstats_open(raw.as_ptr().cast(), raw.len() as u64, first.ncols, 0, slot);
             if !err.is_null() {
@@ -455,7 +406,6 @@ pub unsafe extern "C" fn sift_mstats_merge(
             ng = ng.wrapping_add(slot.hdr.ngranules);
             total_rows += slot.hdr.total_rows;
         }
-
         let mut joints: Vec<SiftMStatsJoint> = Vec::new();
         let mut joint_ndvs: Vec<SiftMStatsNdv> = Vec::new();
         for msi in &ms {
@@ -488,7 +438,6 @@ pub unsafe extern "C" fn sift_mstats_merge(
                 sift_mstats_ndv_merge(&mut joint_ndvs[idx], &jndv);
             }
         }
-
         let mut off = core::mem::size_of::<SiftMStatsHdr>()
             + nc * core::mem::size_of::<SiftMStatsCol>()
             + joints.len() * core::mem::size_of::<SiftMStatsJoint>();
@@ -496,16 +445,12 @@ pub unsafe extern "C" fn sift_mstats_merge(
         let mut col_ndvs = vec![SiftMStatsNdv::zeroed(); nc];
         let mut col_mcvs = vec![Vec::new(); nc];
         let mut col_hists = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; nc];
-
         for c in 0..nc {
-            let mut has_ndv = false;
-            let mut is_hash = false;
-            let mut nonnull = 0u64;
+            let (mut has_ndv, mut is_hash, mut nonnull) = (false, false, 0u64);
             let mut acc_mcv: Vec<SiftMStatsMcv> = Vec::new();
             let mut hf_storage = vec![[0i64; SIFT_MSTATS_HIST_BINS + 1]; count];
             let mut pm_storage = vec![[SiftMStatsMcv::default(); SIFT_MSTATS_MCV_MAX]; count];
             let mut hist_meta: Vec<(usize, SiftMStatsCol, i32, i32)> = Vec::new();
-
             for (i, msi) in ms.iter().enumerate() {
                 let mc = sift_mstats_col_get(msi, c as i32);
                 nonnull += mc.nonnull_rows;
@@ -538,7 +483,6 @@ pub unsafe extern "C" fn sift_mstats_merge(
                     hist_meta.push((i, mc, nb, nm));
                 }
             }
-
             let hs: Vec<SiftMStatsHistSrc> = hist_meta
                 .iter()
                 .map(|&(i, mc, nb, nm)| {
@@ -552,7 +496,6 @@ pub unsafe extern "C" fn sift_mstats_merge(
                     )
                 })
                 .collect();
-
             cols[c].nonnull_rows = nonnull;
             if is_hash {
                 cols[c].flags |= SIFT_MCOL_IS_HASH;
@@ -601,14 +544,12 @@ pub unsafe extern "C" fn sift_mstats_merge(
                 off += (SIFT_MSTATS_HIST_BINS + 1) * 8;
             }
         }
-
         for j in 0..joints.len() {
             joints[j].est_ndv =
                 sift_mstats_ndv_estimate(&joint_ndvs[j]).min(u64::from(u32::MAX)) as u32;
             joints[j].ndv_off = off as u32;
             off += SIFT_MSTATS_NDV_REGS;
         }
-
         let out = assemble_mstats(
             first.ncols,
             ng,

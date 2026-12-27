@@ -1,7 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan join series).
-
 use crate::shared::exec_abi_vec::CSiftVec;
-
 /// C-ABI mirror of `SiftSeriesIn` (`src/agg/join/series.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

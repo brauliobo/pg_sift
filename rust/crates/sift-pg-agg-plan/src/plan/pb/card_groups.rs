@@ -1,20 +1,5 @@
-//! Replaces the group-count estimation section of `src/host_pg/plan_bridge_card.c`:
-//! `own_quals_sel`, `leaf_values`, `span_groups`, `calendar_groups`,
-//! `modulo_groups`, `key_groups`, `mstats_pg_fresh`, and `sift_agg_card_groups`.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
-
-use sift_cost::card_stats::{CARD_MAX_PREDS, card_ndv, card_ndv_multi};
-use sift_cost::{card_modulo_groups, card_mstats_pg_fresh};
-use sift_host::SiftError;
-
-use crate::plan::cost::model::{SiftCardStatsView, SiftColCardStats};
-
 use super::card::{CardQueryBuf, build_card_query, leaf_of, may_leak, strip_relabel};
 use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats_rs, leaf_stats};
 use super::cost_share::stat_int_span_rs;
@@ -23,15 +8,21 @@ use super::{
     bms_is_member, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend,
     pg_list_free, pg_list_make1,
 };
-use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
-
 use crate::plan::consts::{
     SCP_EQ, SCP_IN, SCP_RANGE, SIFT_CSTAT_HAS_MSTATS, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE,
 };
+use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
+use crate::plan::cost::model::{SiftCardStatsView, SiftColCardStats};
+use crate::plan::host::pg;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
+use sift_cost::card_stats::{CARD_MAX_PREDS, card_ndv, card_ndv_multi};
+use sift_cost::{card_modulo_groups, card_mstats_pg_fresh};
+use sift_host::SiftError;
 const F_INT2MOD: u64 = 155;
 const F_INT4MOD: u64 = 156;
 const F_INT8MOD: u64 = 945;
-
 fn own_quals_sel(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -58,10 +49,8 @@ fn own_quals_sel(
     let sa = res?;
     Ok(sa)
 }
-
 fn leaf_values(cq: &CardQueryBuf, cs: &SiftColCardStats, leaf: i32) -> f64 {
-    let span = (cs.max_i64 as f64) - (cs.min_i64 as f64) + 1.0;
-    let mut nd = cs.ndv_est;
+    let (span, mut nd) = ((cs.max_i64 as f64) - (cs.min_i64 as f64) + 1.0, cs.ndv_est);
     for i in 0..cq.npreds {
         let p = &cq.preds[i];
         if p.col != leaf as u16 {
@@ -85,7 +74,6 @@ fn leaf_values(cq: &CardQueryBuf, cs: &SiftColCardStats, leaf: i32) -> f64 {
     }
     nd
 }
-
 fn span_groups(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -119,7 +107,6 @@ fn span_groups(
     }
     Ok(if ndv >= 0.0 { n.min(ndv.max(1.0)) } else { n })
 }
-
 fn strip_other_vars(
     node: *mut c_void,
     relid: u32,
@@ -145,7 +132,6 @@ fn strip_other_vars(
     }
     pg_expr_mut(node, &mut |child| strip_other_vars(child, relid, ok))
 }
-
 fn calendar_groups(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -156,10 +142,8 @@ fn calendar_groups(
 ) -> Result<f64, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
-
     let ex = backend::run::expression_vars(e.cast_mut())?;
     let vars = ex;
-
     let mut v: *const c_void = ptr::null();
     let mut other_rels: Vec<i32> = Vec::new();
     let mut ok = true;
@@ -193,7 +177,6 @@ fn calendar_groups(
     if vtype != DATEOID && vtype != TIMESTAMPOID && vtype != TIMESTAMPTZOID {
         return Ok(-1.0);
     }
-
     let mut scale = 1.0f64;
     let mut cal_e = e;
     if !other_rels.is_empty() {
@@ -218,16 +201,13 @@ fn calendar_groups(
             return Ok(-1.0);
         }
     }
-
     let cs_opt = if !view.is_null() {
         let leaf = leaf_of(ix, relid, v)?;
-        // SAFETY: `view` is non-null.
         let sv = unsafe { &*view };
         leaf_stats(sv, leaf)?
     } else {
         None
     };
-
     let g = match cs_opt {
         Some(cs) if (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0 => span_groups(
             root,
@@ -262,7 +242,6 @@ fn calendar_groups(
     };
     Ok(if g > 0.0 { g * scale } else { -1.0 })
 }
-
 fn modulo_groups(
     rel: *const sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
@@ -293,7 +272,6 @@ fn modulo_groups(
     }
     let ri = query::rel_info(rel.cast_mut().cast());
     let leaf = leaf_of(ix, ri.relid as u32, list_nth(oi.args, 0))?;
-    // SAFETY: `view` is non-null from caller.
     let sv = unsafe { &*view };
     let Some(cs) = leaf_stats(sv, leaf)? else {
         return Ok(-1.0);
@@ -311,7 +289,6 @@ fn modulo_groups(
         m,
     ))
 }
-
 #[allow(clippy::too_many_arguments)]
 fn key_groups(
     root: *mut sift_abi::HostPlannerInfo,
@@ -331,7 +308,6 @@ fn key_groups(
         -1
     };
     if leaf >= 0 {
-        // SAFETY: `view` is non-null.
         let sv = unsafe { &*view };
         if let Some(cs) = leaf_stats(sv, leaf)?
             && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
@@ -356,7 +332,6 @@ fn key_groups(
         Ok(-1.0)
     }
 }
-
 fn mstats_pg_fresh(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
@@ -369,7 +344,6 @@ fn mstats_pg_fresh(
     if d.is_empty() || view.is_null() {
         return Ok(false);
     }
-    // SAFETY: `view` is non-null.
     let sv = unsafe { &*view };
     let ri = query::rel_info(rel.cast_mut().cast());
     let relid = ri.relid as u32;
@@ -397,7 +371,6 @@ fn mstats_pg_fresh(
         &pg_est,
     ))
 }
-
 pub fn card_groups_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -412,7 +385,6 @@ pub fn card_groups_rs(
     }
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
-
     let mut dim_key_rels: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for i in 0..nge {
         let ex = backend::run::expression_vars(list_nth(group_exprs.cast(), i as i32))?;
@@ -434,14 +406,12 @@ pub fn card_groups_rs(
         }
         let _ = pg_list_free(vars.cast());
     }
-
     let rli = query::rel_lists(rel.cast());
     let cq = if !view.is_null() {
         build_card_query(rli.restrictions, relid, ix)?
     } else {
         CardQueryBuf::new(1)
     };
-
     let mut d = vec![-1.0f64; nge];
     let mut known = 0usize;
     let res = (|| -> Result<(), SiftError> {
@@ -459,7 +429,6 @@ pub fn card_groups_rs(
     }
     let _ = pg_list_free(cq.rest.cast());
     res?;
-
     if nge > 0 && known == 0 {
         return Ok(-1.0);
     }

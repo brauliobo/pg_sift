@@ -1,6 +1,3 @@
-//! Complete Rust cutover for `src/col/f2/agg/preagg*.c`
-//! (`preagg.c`, `preagg_cost.c`, `preagg_plan.c`, `preagg_pred.c`, `preagg_source.c`, `preagg_stored.c`).
-
 pub mod abi;
 pub(crate) mod cost;
 pub mod cost_memo;
@@ -15,45 +12,6 @@ pub mod source_ledger;
 pub(crate) mod source_live;
 pub(crate) mod stored;
 pub(crate) mod stored_live;
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::SiftErrBuf;
-use sift_abi::agg::{
-    SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SVEC_DICT32, SVEC_I64, SVEC_NUM64,
-    SVEC_STRVIEW, SVEC_UUID,
-};
-use sift_abi::col::SIFT_COLT_NUMERIC;
-use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
-use sift_abi::pg::{BYTEAOID, DATEOID, NUMERICOID, UUIDOID};
-use sift_f2_agg::map_preagg::contract_emit::{SAGG_C_F64, SAGG_C_TEXT, agg_class_for_oid};
-use sift_f2_agg::preagg::core_bind::{
-    ASRC_DIM_DIST, ASRC_DIST, ASRC_MEAS, ColDefInfo, PreaggBindAggInput, SAGG_AVG, SAGG_BOOL_AND,
-    SAGG_BOOL_OR, SAGG_MAX, SAGG_MIN, SAGG_SUM, bind_preagg_agg_core, find_cube_dim,
-    preagg_dict_gen, preagg_finish_slug, preagg_path_count, preagg_row_dim,
-};
-
-pub use abi::{
-    CPaAggBind, CPreaggMissEntry, CSiftPreaggMisses, CSiftPreaggReads, CSiftPreaggSketchSpec,
-};
-use abi::{
-    CPartBind, CSiftAggPreagg, SIFT_PAG_DIST_BM_BITS, SIFT_VEC_ALIGN, SIFT_VEC_LEN, SIFT_VEC_PAD,
-};
-pub(crate) use granule::{
-    preagg_bind_part_inner, preagg_granule_visible_inner, preagg_matches_inner,
-};
-use host::{
-    has_err, offer_leaf_of, pg_alloc_aligned, pg_alloc_cur, pg_list_len, pg_list_nth,
-    pg_mcxt_create_exact, pg_rel_oid, run_pg_ret, sift_agg_agg_linear, sift_agg_spec_cubeable,
-    sift_agg_star_dim_try, sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_rel_op,
-    sift_stats_rollup_miss,
-};
-use pred::{compile_qual_inner, sift_agg_preagg_bind_preds};
-use stored::close_stored_inner;
-
 use crate::common::{host_free_ptr, sift_host_pg_mcxt_delete};
 use crate::preagg::dist::bind::sift_agg_preagg_find_cal_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dist;
@@ -69,6 +27,40 @@ use crate::preagg::time::CSiftPreaggQual;
 use crate::source::totals::{
     sift_agg_totals_begin, sift_agg_totals_end, sift_agg_totals_set_group,
 };
+pub use abi::{
+    CPaAggBind, CPreaggMissEntry, CSiftPreaggMisses, CSiftPreaggReads, CSiftPreaggSketchSpec,
+};
+use abi::{
+    CPartBind, CSiftAggPreagg, SIFT_PAG_DIST_BM_BITS, SIFT_VEC_ALIGN, SIFT_VEC_LEN, SIFT_VEC_PAD,
+};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::Ordering;
+pub(crate) use granule::{
+    preagg_bind_part_inner, preagg_granule_visible_inner, preagg_matches_inner,
+};
+use host::{
+    has_err, offer_leaf_of, pg_alloc_aligned, pg_alloc_cur, pg_list_len, pg_list_nth,
+    pg_mcxt_create_exact, pg_rel_oid, run_pg_ret, sift_agg_agg_linear, sift_agg_spec_cubeable,
+    sift_agg_star_dim_try, sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_rel_op,
+    sift_stats_rollup_miss,
+};
+use pred::{compile_qual_inner, sift_agg_preagg_bind_preds};
+use sift_abi::SiftErrBuf;
+use sift_abi::agg::{
+    SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SVEC_DICT32, SVEC_I64, SVEC_NUM64,
+    SVEC_STRVIEW, SVEC_UUID,
+};
+use sift_abi::col::SIFT_COLT_NUMERIC;
+use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
+use sift_abi::pg::{BYTEAOID, DATEOID, NUMERICOID, UUIDOID};
+use sift_f2_agg::map_preagg::contract_emit::{SAGG_C_F64, SAGG_C_TEXT, agg_class_for_oid};
+use sift_f2_agg::preagg::core_bind::{
+    ASRC_DIM_DIST, ASRC_DIST, ASRC_MEAS, ColDefInfo, PreaggBindAggInput, SAGG_AVG, SAGG_BOOL_AND,
+    SAGG_BOOL_OR, SAGG_MAX, SAGG_MIN, SAGG_SUM, bind_preagg_agg_core, find_cube_dim,
+    preagg_dict_gen, preagg_finish_slug, preagg_path_count, preagg_row_dim,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
@@ -78,13 +70,12 @@ use sift_pg_agg_plan::plan::group::root::{
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
-
+use stored::close_stored_inner;
 const SIFT_STAT_UNITS_NO_ROLLUP: u32 = 13;
 pub(crate) use crate::consts::{ASRC_RESIDUAL, SIFT_GVIS_HEAP, SIFT_PREAGG_DEAD_MAX};
 use crate::consts::{SAGG_SRC_DIM, SIFT_PDIM_DATE_MONTH};
 use sift_pg_base::abi::consts::{SAGG_J_RANGE_SMALL, SIFT_AGG_SCALE_DATUM};
 pub(crate) use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
-
 pub(crate) use sift_pg_f2_storage::consts::{
     SLUG_L0_PART, SLUG_NO_MATCHING_CUBE, SLUG_NO_PREAGG, SLUG_PRED_NOT_IN_CUBE,
 };
@@ -92,10 +83,8 @@ pub(crate) const SLUG_COL_DELTA_PATCH: &[u8] = b"col_delta_patch\0";
 pub(crate) use sift_pg_f2_storage::consts::SLUG_UNSETTLED_VIS;
 pub(crate) const SLUG_TOO_MANY_DEAD: &[u8] = b"too_many_dead_rows\0";
 pub(crate) const SLUG_DEAD_UNSUB: &[u8] = b"dead_rows_unsubtractable\0";
-
 #[inline]
 pub(crate) fn col_def_info(d: &SiftColDef) -> ColDefInfo {
-    // SAFETY: `d.path` is null or valid NUL-terminated string.
     let has_path = !d.path.is_null() && unsafe { *d.path != 0 };
     ColDefInfo {
         parent: d.parent,
@@ -109,12 +98,10 @@ pub(crate) fn col_def_info(d: &SiftColDef) -> ColDefInfo {
         has_path,
     }
 }
-
 #[inline]
 pub(crate) const fn preagg_dict_dim(kind: u32) -> bool {
     kind == (SIFT_PDIM_DICT32 as u32) || kind == (SIFT_PDIM_IMAGE32 as u32)
 }
-
 #[inline]
 pub(crate) const fn vec_cell_size(t: u32) -> usize {
     match t {
@@ -123,50 +110,27 @@ pub(crate) const fn vec_cell_size(t: u32) -> usize {
         _ => 8,
     }
 }
-
-/// Direct C-ABI export of `sift_agg_preagg_row_dim`.
-///
-/// # Safety
-/// `d` must be a valid `const SiftColDef *`.
 pub unsafe extern "C" fn sift_agg_preagg_row_dim(d: *const SiftColDef) -> bool {
     if d.is_null() {
         return false;
     }
-    // SAFETY: `d` checked non-null.
     preagg_row_dim(unsafe { col_def_info(&*d) })
 }
-
-/// Direct C-ABI export of `sift_agg_preagg_path_count`.
-///
-/// # Safety
-/// `arg` and `d` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_path_count(arg: &CSiftAggCol, d: *const SiftColDef) -> bool {
     if d.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let a = &*arg;
         preagg_path_count(a.typid, a.jtype, a.jsonb_cast, a.jint, col_def_info(&*d))
     }
 }
-
-/// Direct C-ABI export of `sift_agg_dict_gen`.
-///
-/// # Safety
-/// `host` is a valid PG `Relation` when `part_gen != 0`.
 pub unsafe extern "C" fn sift_agg_dict_gen(host: *const c_void, part_gen: u64) -> u64 {
     if part_gen == 0 || host.is_null() {
         return 0;
     }
-    // SAFETY: `host` checked non-null.
     preagg_dict_gen(unsafe { pg_rel_oid(host) }, part_gen)
 }
-
-/// Direct C-ABI export of `sift_preagg_note_miss`.
-///
-/// # Safety
-/// `ms` is valid mutable; `slug` is a valid NUL-terminated C string.
 pub unsafe extern "C" fn sift_preagg_note_miss(
     ms: *mut CSiftPreaggMisses,
     rel: *const c_void,
@@ -176,7 +140,6 @@ pub unsafe extern "C" fn sift_preagg_note_miss(
     if ms.is_null() || slug.is_null() {
         return;
     }
-    // SAFETY: `ms` and `slug` checked non-null.
     unsafe {
         let m = &mut *ms;
         if m.relid == 0 && !rel.is_null() {
@@ -204,16 +167,10 @@ pub unsafe extern "C" fn sift_preagg_note_miss(
         }
     }
 }
-
-/// Direct C-ABI export of `sift_preagg_report_misses`.
-///
-/// # Safety
-/// `ms` must be a valid `const SiftPreaggMisses *`.
 pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
     if ms.is_null() {
         return;
     }
-    // SAFETY: `ms` checked non-null.
     unsafe {
         let m = &*ms;
         let n = m.n.clamp(0, 8) as usize;
@@ -237,7 +194,6 @@ pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
         }
     }
 }
-
 pub(crate) unsafe fn preagg_begin_inner(
     spec: *const CSiftAggSpec,
     g: *mut c_void,
@@ -247,7 +203,6 @@ pub(crate) unsafe fn preagg_begin_inner(
     stats: *mut CSiftAggScanStats,
     err: *mut SiftErrBuf,
 ) -> *mut CSiftAggPreagg {
-    // SAFETY: `spec` is valid.
     unsafe {
         let sr = &*spec;
         let cubeable = sift_agg_spec_cubeable(spec.cast(), sr.derived_preagg != 0, true, true);
@@ -260,8 +215,7 @@ pub(crate) unsafe fn preagg_begin_inner(
             pg_list_len(sr.vqual.cast())
         };
         let mut quals: *mut CSiftPreaggQual = ptr::null_mut();
-        let mut nqual_leaves = 0;
-        let mut quals_unusable = false;
+        let (mut nqual_leaves, mut quals_unusable) = (0, false);
         if nquals > 0 {
             quals = pg_alloc_cur((nquals as usize) * size_of::<CSiftPreaggQual>(), true).cast();
             for i in 0..nquals {
@@ -380,7 +334,6 @@ pub(crate) unsafe fn preagg_begin_inner(
         pa
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_begin(
     spec: *const CSiftAggSpec,
@@ -390,31 +343,24 @@ pub unsafe extern "C" fn sift_agg_preagg_begin(
     vis: *mut c_void,
     stats: *mut CSiftAggScanStats,
 ) -> *mut CSiftAggPreagg {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |eb| {
             preagg_begin_inner(spec, g, first, vet, vis, stats, eb)
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: *mut CSiftAggPreagg, g: *mut c_void) {
-    // SAFETY: `pa` is valid.
     unsafe {
         (*pa).group = g;
         sift_agg_totals_set_group((*pa).totals.cast(), g);
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_set_star(pa: *mut CSiftAggPreagg, star: *const c_void) {
-    // SAFETY: `pa` is valid.
     unsafe { (*pa).star = star };
 }
-
 pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErrBuf) {
-    // SAFETY: `pa` is valid.
     unsafe {
         let par = &mut *pa;
         sift_preagg_report_misses(&par.misses);
@@ -423,12 +369,11 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErr
             let e = par.misses.at[i];
             if e.fixable && !e.slug.is_null() {
                 let b = CStr::from_ptr(e.slug).to_bytes();
-                // CRITICAL PRESERVATION (perf1): skip redundant sift_agg_index_advice when already recorded!
                 if (b == b"no_preagg" || b == b"no_matching_cube")
                     && sift_rs_stats_rollup_needs_advice(par.misses.relid, e.slug)
                 {
                     let mut adv: *const c_char = ptr::null();
-                    let mut tbl: u32 = 0;
+                    let mut tbl = 0u32;
                     sift_pg_pp_rel_op(
                         10,
                         par.misses.relid,
@@ -454,13 +399,10 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErr
         sift_host_pg_mcxt_delete(par.gcx, err);
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_end(pa: *mut CSiftAggPreagg) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe { run_pg_ret(ptr::null_mut(), (), |eb| preagg_end_inner(pa, eb)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_finish(
     pa: *mut CSiftAggPreagg,
@@ -469,7 +411,6 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
     elig: bool,
     scanned: u64,
 ) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             if !pa.is_null() {
@@ -502,7 +443,6 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
         });
     }
 }
-
 pub(crate) unsafe fn bind_cube(
     pa: *const CSiftAggPreagg,
     o: *const CSiftF2GranOffer,
@@ -512,19 +452,14 @@ pub(crate) unsafe fn bind_cube(
     pb: *mut CPartBind,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    // SAFETY: pointers valid.
     unsafe {
         let par = &*pa;
-        let sr = &*par.spec;
-        let or = &*o;
-        let cdr = &*cd;
+        let (sr, or, cdr) = (&*par.spec, &*o, &*cd);
         let pbr = &mut *pb;
         let ncols = (*or.schema).ncols.max(0) as usize;
         let cols = opt_slice((*or.schema).cols, ncols);
-        let ndims = usize::from(cdr.ndims);
-        let nmeas = usize::from(cdr.nmeasures);
+        let (ndims, nmeas) = (usize::from(cdr.ndims), usize::from(cdr.nmeasures));
         let nsk = usize::from(cdr.nsketches);
-
         pbr.map_dim = -1;
         pbr.eval_fclause_mask = 0;
         pbr.residual_fclause_mask = 0;
@@ -533,7 +468,6 @@ pub(crate) unsafe fn bind_cube(
             *pbr.fcol_dim.add(c) = -1;
         }
         let sleaf = if !sr.scope_weights.is_null() {
-            // SiftScopeWeights.col.attno is at offset 4 (col is SiftAggCol at offset 0, attno at offset 4)
             let satt = (*sr.scope_weights.cast::<CSiftAggCol>()).attno;
             if satt > 0 {
                 *par.first.add(satt as usize)
@@ -578,7 +512,6 @@ pub(crate) unsafe fn bind_cube(
                     err,
                 );
                 if !bin_p.is_null() {
-                    // SiftAggBin: stride_us@8(i64), origin@16(i64), date_source@24(bool), status@28(i32)
                     let b = bin_p.cast::<u8>();
                     let status = *b.add(28).cast::<c_int>();
                     if status == 0 {

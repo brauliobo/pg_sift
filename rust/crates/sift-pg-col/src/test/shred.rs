@@ -1,10 +1,3 @@
-//! Rust test harness replacing `src/col/shred/test.c`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-use std::time::Instant;
-
 use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::table::sift_cdict_str;
 use crate::host::types::{CSiftShredColDef, CSiftShredSpec};
@@ -26,12 +19,14 @@ use crate::shred::host::sift_shred_pay_jsonb;
 use crate::shred::kern::sift_shred_init;
 use crate::shred::pg::{sift_rs_shred_jsonb, sift_rs_shred_value_rc};
 use crate::shred::recheck::{sift_rs_shred_recheck_create, sift_shred_recheck_begin};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
 use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
+use sift_pg_base::host_result;
+use std::time::Instant;
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
 use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
-
 unsafe extern "C" {
     fn sift_cpg_shred_kern_run(
         which: c_int,
@@ -53,25 +48,25 @@ unsafe extern "C" {
     fn float_to_shortest_decimal_buf(f: f32, result: *mut c_char) -> c_int;
     fn double_to_shortest_decimal_buf(f: f64, result: *mut c_char) -> c_int;
 }
-
 fn fmt_f64_pg(v: f64) -> String {
-    let mut buf = [0u8; 32];
-    unsafe { double_to_shortest_decimal_buf(v, buf.as_mut_ptr().cast()) };
-    unsafe { CStr::from_ptr(buf.as_ptr().cast()) }
-        .to_string_lossy()
-        .into_owned()
+    unsafe {
+        let mut buf = [0u8; 32];
+        double_to_shortest_decimal_buf(v, buf.as_mut_ptr().cast());
+        CStr::from_ptr(buf.as_ptr().cast())
+            .to_string_lossy()
+            .into_owned()
+    }
 }
-
 fn fmt_f32_pg(v: f32) -> String {
-    let mut buf = [0u8; 32];
-    unsafe { float_to_shortest_decimal_buf(v, buf.as_mut_ptr().cast()) };
-    unsafe { CStr::from_ptr(buf.as_ptr().cast()) }
-        .to_string_lossy()
-        .into_owned()
+    unsafe {
+        let mut buf = [0u8; 32];
+        float_to_shortest_decimal_buf(v, buf.as_mut_ptr().cast());
+        CStr::from_ptr(buf.as_ptr().cast())
+            .to_string_lossy()
+            .into_owned()
+    }
 }
-
 fn render_value(sh: &CSiftShred, cd: &CSiftShredColDef, v: &CSiftShredVal) -> String {
-    // SAFETY: union field selected by `cd.col_type`.
     unsafe {
         match cd.ty {
             SIFT_SHRED_BOOL => if v.i != 0 { "true" } else { "false" }.to_owned(),
@@ -88,14 +83,11 @@ fn render_value(sh: &CSiftShred, cd: &CSiftShredColDef, v: &CSiftShredVal) -> St
         }
     }
 }
-
 fn text_datum(s: &str) -> Result<usize, SiftError> {
-    // SAFETY: creates PG `text` datum from UTF-8 bytes.
     sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
         sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, output, eb)
     })
 }
-
 fn put_shred_row(
     rsi: *mut c_void,
     kind: &str,
@@ -130,21 +122,13 @@ fn put_shred_row(
             None => 0,
         },
     ];
-    // SAFETY: puts 7-column tuple into PG tuplestore.
     unsafe { host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr())) }
 }
-
 fn parse_spec(spec_text: *const c_char) -> Result<*mut CSiftShredSpec, SiftError> {
-    // SAFETY: parses shred spec text.
     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_rs_shred_spec_parse(spec_text, false, output, eb)
     })
 }
-
-/// Rust implementation of `sift_test_shred`.
-///
-/// # Safety
-/// `fcinfo`, `jb`, `spec_text`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_test_shred(
     fcinfo: *mut HostCallInfo,
     jb: *const c_void,
@@ -153,7 +137,6 @@ pub unsafe extern "C" fn sift_rs_test_shred(
     max_bytes: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -253,11 +236,6 @@ pub unsafe extern "C" fn sift_rs_test_shred(
         }
     }
 }
-
-/// Rust implementation of `sift_test_shred_payloads`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_shred_payloads(
     fcinfo: *mut HostCallInfo,
     jb: *const c_void,
@@ -265,64 +243,61 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
     attname: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let spec = parse_spec(spec_text)?;
-            let mut sh = ptr::null_mut();
-            // SAFETY: creates shredder.
-            unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh) }?;
-            let res = (|| -> Result<(), SiftError> {
-                let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-                unsafe { (*sh).pay_fn = Some(sift_shred_pay_jsonb) };
-                unsafe { sift_rs_shred_begin(sh) }?;
-                let mut entered = false;
-                unsafe { sift_rs_shred_enter(sh, false, &mut entered) }?;
-                unsafe {
+    unsafe {
+        {
+            let _f = || {
+                let spec = parse_spec(spec_text)?;
+                let mut sh = ptr::null_mut();
+                (sift_rs_shred_create(spec, ptr::null(), false, &mut sh))?;
+                let res = (|| -> Result<(), SiftError> {
+                    let rsi = crate::pg_prim::init_srf(fcinfo)?;
+                    (*sh).pay_fn = Some(sift_shred_pay_jsonb);
+                    sift_rs_shred_begin(sh)?;
+                    let mut entered = false;
+                    (sift_rs_shred_enter(sh, false, &mut entered))?;
                     sift_shred_in_row(sh);
                     (*sh).ev = ptr::null();
-                }
-                let att_len = unsafe { CStr::from_ptr(attname) }.to_bytes().len() as c_int;
-                let mut key_res = SIFT_SHRED_SKIP;
-                unsafe { sift_rs_shred_key(sh, attname, att_len, &mut key_res) }?;
-                if key_res != SIFT_SHRED_SKIP {
-                    unsafe { sift_rs_shred_value_rc(sh, jb, ptr::null_mut()) }?;
-                }
-                unsafe { sift_shred_leave(sh) };
-                unsafe { sift_rs_shred_finish(sh) }?;
-                let sh_ref = unsafe { &*sh };
-                for pay_rec in unsafe {
-                    sift_pg_base::guard::opt_slice(sh_ref.doc.pay, sh_ref.doc.npay as usize)
-                } {
-                    let mut plen = 0u32;
-                    let mut ptag = 0u8;
-                    let pay = unsafe {
-                        sift_shred_pay(&sh_ref.doc, pay_rec.key, pay_rec.slot, &mut plen, &mut ptag)
-                    };
-                    let copy =
-                        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    let att_len = CStr::from_ptr(attname).to_bytes().len() as c_int;
+                    let mut key_res = SIFT_SHRED_SKIP;
+                    (sift_rs_shred_key(sh, attname, att_len, &mut key_res))?;
+                    if key_res != SIFT_SHRED_SKIP {
+                        sift_rs_shred_value_rc(sh, jb, ptr::null_mut())?;
+                    }
+                    sift_shred_leave(sh);
+                    sift_rs_shred_finish(sh)?;
+                    let sh_ref = &*sh;
+                    for pay_rec in
+                        sift_pg_base::guard::opt_slice(sh_ref.doc.pay, sh_ref.doc.npay as usize)
+                    {
+                        let (mut plen, mut ptag) = (0u32, 0u8);
+                        let pay = sift_shred_pay(
+                            &sh_ref.doc,
+                            pay_rec.key,
+                            pay_rec.slot,
+                            &mut plen,
+                            &mut ptag,
+                        );
+                        let copy = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                             sift_cpg_palloc(ptr::null_mut(), plen as usize, false, output, eb)
                         })?;
-                    unsafe {
-                        ptr::copy_nonoverlapping(pay.cast::<u8>(), copy.cast::<u8>(), plen as usize)
-                    };
-                    let vals = [pay_rec.key as usize, pay_rec.slot as usize, copy as usize];
-                    let nulls = [false; 3];
-                    unsafe { host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr())) }?;
-                }
-                Ok(())
-            })();
-            // SAFETY: frees shredder.
-            unsafe { sift_shred_free(sh) };
-            res
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                        ptr::copy_nonoverlapping(
+                            pay.cast::<u8>(),
+                            copy.cast::<u8>(),
+                            plen as usize,
+                        );
+                        let vals = [pay_rec.key as usize, pay_rec.slot as usize, copy as usize];
+                        let nulls = [false; 3];
+                        host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr()))?;
+                    }
+                    Ok(())
+                })();
+                sift_shred_free(sh);
+                res
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// Rust implementation of `sift_test_shred_recheck`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_shred_recheck(
     fcinfo: *mut HostCallInfo,
     jb: *const c_void,
@@ -330,7 +305,6 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
     mode: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -395,8 +369,6 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
         }
     }
 }
-
-/// Parses `spec_text`, creates a shredder, initializes the SRF, runs `f`, and frees the shredder.
 unsafe fn with_shred_srf<F>(
     fcinfo: *mut HostCallInfo,
     spec_text: *const c_char,
@@ -405,105 +377,98 @@ unsafe fn with_shred_srf<F>(
 where
     F: FnOnce(*mut CSiftShredSpec, *mut CSiftShred, *mut c_void) -> Result<(), SiftError>,
 {
-    let spec = parse_spec(spec_text)?;
-    let mut sh = ptr::null_mut();
-    unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh) }?;
-    let res = (|| -> Result<(), SiftError> {
-        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-        f(spec, sh, rsi)
-    })();
-    // SAFETY: frees shredder.
-    unsafe { sift_shred_free(sh) };
-    res
+    unsafe {
+        let spec = parse_spec(spec_text)?;
+        let mut sh = ptr::null_mut();
+        (sift_rs_shred_create(spec, ptr::null(), false, &mut sh))?;
+        let res = (|| -> Result<(), SiftError> {
+            let rsi = crate::pg_prim::init_srf(fcinfo)?;
+            f(spec, sh, rsi)
+        })();
+        sift_shred_free(sh);
+        res
+    }
 }
-
-/// Rust implementation of `sift_test_shred_summary`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_shred_summary(
     fcinfo: *mut HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || unsafe {
-            with_shred_srf(fcinfo, spec_text, |spec, sh, rsi| {
-                sift_rs_shred_jsonb(sh, jb)?;
-                let (sh_ref, sp_ref) = (&*sh, &*spec);
-                for c in 0..(sp_ref.ncols as usize) {
-                    let (cd, col, n) = {
-                        let cd = &*sp_ref.cols.add(c);
-                        let col = &*sh_ref.doc.col.add(c);
-                        let n = (*sh_ref.doc.grp.add(cd.group as usize)).n;
-                        (cd, col, n)
-                    };
-                    let mut counts = [0u32; 4];
-                    let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
-                    let mut run_k = |which: c_int| {
-                        sift_cpg_shred_kern_run(
-                            which,
-                            col.state,
-                            col.val.cast(),
-                            ptr::null(),
-                            0,
-                            n,
-                            counts.as_mut_ptr(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            &mut mn_i,
-                            &mut mx_i,
-                            &mut mn_f,
-                            &mut mx_f,
-                        )
-                    };
-                    run_k(0);
-                    let mut lo_hi: Option<(String, String)> = None;
-                    if cd.ty == SIFT_SHRED_FLOAT4 || cd.ty == SIFT_SHRED_FLOAT8 {
-                        if run_k(3) != 0 {
-                            lo_hi = Some((fmt_f64_pg(mn_f), fmt_f64_pg(mx_f)));
+    unsafe {
+        {
+            let _f = || {
+                with_shred_srf(fcinfo, spec_text, |spec, sh, rsi| {
+                    sift_rs_shred_jsonb(sh, jb)?;
+                    let (sh_ref, sp_ref) = (&*sh, &*spec);
+                    for c in 0..(sp_ref.ncols as usize) {
+                        let (cd, col, n) = {
+                            let cd = &*sp_ref.cols.add(c);
+                            let col = &*sh_ref.doc.col.add(c);
+                            let n = (*sh_ref.doc.grp.add(cd.group as usize)).n;
+                            (cd, col, n)
+                        };
+                        let mut counts = [0u32; 4];
+                        let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
+                        let mut run_k = |which: c_int| {
+                            sift_cpg_shred_kern_run(
+                                which,
+                                col.state,
+                                col.val.cast(),
+                                ptr::null(),
+                                0,
+                                n,
+                                counts.as_mut_ptr(),
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                                &mut mn_i,
+                                &mut mx_i,
+                                &mut mn_f,
+                                &mut mx_f,
+                            )
+                        };
+                        run_k(0);
+                        let mut lo_hi: Option<(String, String)> = None;
+                        if cd.ty == SIFT_SHRED_FLOAT4 || cd.ty == SIFT_SHRED_FLOAT8 {
+                            if run_k(3) != 0 {
+                                lo_hi = Some((fmt_f64_pg(mn_f), fmt_f64_pg(mx_f)));
+                            }
+                        } else if !is_textual(cd.ty) && run_k(2) != 0 {
+                            lo_hi = Some((format!("{mn_i}"), format!("{mx_i}")));
                         }
-                    } else if !is_textual(cd.ty) && run_k(2) != 0 {
-                        lo_hi = Some((format!("{mn_i}"), format!("{mx_i}")));
+                        let cname = CStr::from_ptr(cd.name).to_str().unwrap_or("");
+                        let nulls = [
+                            false,
+                            false,
+                            false,
+                            false,
+                            false,
+                            lo_hi.is_none(),
+                            lo_hi.is_none(),
+                        ];
+                        let (d5, d6) = match &lo_hi {
+                            Some((lo, hi)) => (text_datum(lo)?, text_datum(hi)?),
+                            None => (0, 0),
+                        };
+                        let vals = [
+                            text_datum(cname)?,
+                            counts[0] as usize,
+                            counts[1] as usize,
+                            counts[2] as usize,
+                            counts[3] as usize,
+                            d5,
+                            d6,
+                        ];
+                        host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr()))?;
                     }
-                    let cname = CStr::from_ptr(cd.name).to_str().unwrap_or("");
-                    let nulls = [
-                        false,
-                        false,
-                        false,
-                        false,
-                        false,
-                        lo_hi.is_none(),
-                        lo_hi.is_none(),
-                    ];
-                    let (d5, d6) = match &lo_hi {
-                        Some((lo, hi)) => (text_datum(lo)?, text_datum(hi)?),
-                        None => (0, 0),
-                    };
-                    let vals = [
-                        text_datum(cname)?,
-                        counts[0] as usize,
-                        counts[1] as usize,
-                        counts[2] as usize,
-                        counts[3] as usize,
-                        d5,
-                        d6,
-                    ];
-                    host_result!(sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr()))?;
-                }
-                Ok(())
-            })
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                    Ok(())
+                })
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// Rust implementation of `sift_test_shred_kern_rate`.
-///
-/// # Safety
-/// `name`, `rate_out`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
     name: *const c_char,
     n_in: c_int,
@@ -511,7 +476,6 @@ pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
     rate_out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -591,13 +555,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
         }
     }
 }
-
-/// Counts `SIFT_SHRED_VALUE` entries in a shredded document (`sift_test_shred_count`).
-///
-/// # Safety
-/// `sh` must be a valid `CSiftShred` after `sift_rs_shred_jsonb`.
 pub unsafe fn sift_rs_test_shred_count_vals(sh: *const CSiftShred) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sh_ref, sp_ref) = (&*sh, &*(*sh).spec);
         let mut total = 0i64;
@@ -623,20 +581,13 @@ pub unsafe fn sift_rs_test_shred_count_vals(sh: *const CSiftShred) -> i64 {
                 &mut mn_f,
                 &mut mx_f,
             );
-
             total += i64::from(counts[SIFT_SHRED_VALUE as usize]);
         }
         total
     }
 }
-
 #[allow(dead_code)]
 fn _unused_mcxt(_: *mut HostMemCtx) {}
-
-/// Rust driver for `sift_test_dyn_jsonb_roundtrip` (`col_f1_test_pg.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
     rsi: *mut c_void,
@@ -656,7 +607,6 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
     jsonb_eq_cb: unsafe extern "C" fn(orig: *const u8, got: *const u8, got_len: usize) -> bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         use crate::host::f2_store::{
             sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
@@ -667,7 +617,6 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
             sift_rs_dyn_reconstruct_jsonb, sift_rs_dyn_serialize, sift_rs_dyn_subcol_zone,
         };
         use crate::host::types::CSiftDynConfig;
-
         {
             let _f = || {
                 let cfg = CSiftDynConfig {
@@ -698,7 +647,6 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
                 sift_rs_dyn_builder_drop(b);
                 let (mut wire_p, mut wire_len, mut wire_cap) =
                     (ptr::null_mut::<u8>(), 0usize, 0usize);
-
                 sift_rs_dyn_serialize(part, false, &mut wire_p, &mut wire_len, &mut wire_cap);
                 let wire_part = sift_rs_dyn_deserialize(wire_p, wire_len as u64);
                 let st = sift_rs_dyn_part_stats(wire_part);
@@ -709,7 +657,6 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
                     }
                     let (mut found, mut gp, mut gl, mut gc) =
                         (false, ptr::null_mut::<u8>(), 0usize, 0usize);
-
                     sift_rs_dyn_reconstruct_jsonb(
                         wire_part, i as u32, &mut found, &mut gp, &mut gl, &mut gc,
                     )?;
@@ -720,8 +667,7 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
                         sift_rs_cc_buf_free(gp, gl, gc);
                     }
                 }
-                let mut zone_pruned: i32 = 0;
-                let mut skip_pruned: i32 = 0;
+                let (mut zone_pruned, mut skip_pruned) = (0i32, 0i32);
                 let subcol = sift_rs_dyn_find_subcol(wire_part, probe_key, probe_key_len);
                 if subcol >= 0 {
                     for g in 0..st.ngranules {
@@ -737,13 +683,11 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
                         }
                     }
                 }
-
                 sift_rs_dyn_part_drop(wire_part);
                 sift_rs_dyn_part_drop(part);
                 if !wire_p.is_null() {
                     sift_rs_cc_buf_free(wire_p, wire_len, wire_cap);
                 }
-
                 let vals = [
                     st.n_distinct_keys as usize,
                     st.n_subcols as usize,

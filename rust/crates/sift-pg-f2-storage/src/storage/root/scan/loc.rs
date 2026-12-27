@@ -1,24 +1,12 @@
-//! Rust-owned slab-range check and point-locate retry/range loop
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-#[cfg(feature = "testing")]
-use sift_pg_base::host_result;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::manifest::mf::io::CSiftStructRead;
 use crate::f2::manifest::mf::rt_read::{
     find_key_ver_inner, mf_read_meta_inner, struct_read_end_inner, struct_read_push_inner,
 };
+use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
-
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 use crate::f2::storage::root::scan::locate::{CSiftF2Loc, acquire_tid_index};
 use crate::f2::storage::root::scan::locate_ops::sift_f2s3_loc_indexed_probe_rs;
 use crate::f2::storage::root::scan::prims::{
@@ -26,7 +14,13 @@ use crate::f2::storage::root::scan::prims::{
     sift_f2s3_loc_visit_gran_try,
 };
 use crate::guard::run_ffi;
-
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+#[cfg(feature = "testing")]
+use sift_pg_base::host_result;
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn loc_slab_check_rs(
     rel: *mut HostRel,
@@ -57,7 +51,6 @@ pub(super) unsafe fn loc_slab_check_rs(
                     f2e_loc_appends(rel, e.part_id as u32, &mut recovery_out, output, eb)
                 })?;
                 let in_rec = recovery_out;
-
                 if !*l0_known_inout || in_rec || *appends_inout != ap {
                     let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(true);
                     crate::f2::manifest::mf::rt_tail::part_tail_read_captured_inner(
@@ -96,7 +89,6 @@ pub(super) unsafe fn loc_slab_check_rs(
                 sift_pg_base::guard::host_out(false, |output, eb| {
                     f2e_slab_info(store.cast_mut(), &mut spec, &mut snapshot_out, output, eb)
                 })?;
-
                 let (mut tmin, mut tmax) = (0u64, 0u64);
                 crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_tid_bounds(
                     rel,
@@ -119,7 +111,6 @@ pub(super) unsafe fn loc_slab_check_rs(
         })
     }
 }
-
 struct LocStructGuard(CSiftStructRead, bool);
 impl Drop for LocStructGuard {
     fn drop(&mut self) {
@@ -128,7 +119,6 @@ impl Drop for LocStructGuard {
         }
     }
 }
-
 struct LocPinGuard(*mut CSiftF2PartPin);
 impl Drop for LocPinGuard {
     fn drop(&mut self) {
@@ -137,7 +127,6 @@ impl Drop for LocPinGuard {
         }
     }
 }
-
 struct LocOuterGuard {
     rel: *mut HostRel,
     pins: *mut c_void,
@@ -145,7 +134,6 @@ struct LocOuterGuard {
     guarded: bool,
     done: bool,
 }
-
 impl Drop for LocOuterGuard {
     fn drop(&mut self) {
         unsafe {
@@ -156,12 +144,10 @@ impl Drop for LocOuterGuard {
                 ptr::write_bytes(self.loc, 0, 1);
             }
             pg_mcxt_reset(self.pins.cast());
-
             f2e_unguard(self.rel, self.guarded);
         }
     }
 }
-
 pub(super) struct LocCbArg {
     #[cfg(feature = "testing")]
     pub parts: core::cell::Cell<u64>,
@@ -175,7 +161,6 @@ pub(super) struct LocCbArg {
     pub accept: *const c_void,
     pub arg: *mut c_void,
 }
-
 #[derive(Clone, Copy)]
 pub(super) enum GranuleVisitor<'a> {
     Point(&'a LocCbArg),
@@ -184,7 +169,6 @@ pub(super) enum GranuleVisitor<'a> {
         arg: *mut c_void,
     },
 }
-
 pub(super) unsafe fn loc_cb_inner(
     gb: *mut c_void,
     pin_p: *mut c_void,
@@ -254,7 +238,6 @@ pub(super) unsafe fn loc_cb_inner(
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn loc_point_rs(
     pins: *mut c_void,
@@ -282,7 +265,6 @@ pub(super) unsafe fn loc_point_rs(
             let is_index = sift_pg_base::guard::host_out(false, |output, eb| {
                 f2e_loc_begin(rel, &mut guarded, output, eb)
             })?;
-
             let is_index = is_index;
             let gcache_get_fn = crate::host::sift_f2_gcache_get as *const c_void;
             #[cfg(feature = "testing")]
@@ -314,18 +296,15 @@ pub(super) unsafe fn loc_point_rs(
                 guarded,
                 done: false,
             };
-
             let mut rd: CSiftStructRead = zeroed();
             struct_read_push_inner(rel, &mut rd, false)?;
             let sr = LocStructGuard(rd, true);
-
             let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 f2e_loc_plan(rel, pins, false, output, eb)
             })?;
             let mut v: *const CSiftPlanSnapshot = plan_out.cast();
             let mut cv = (*v).manifest_version;
             let mut found = false;
-
             let (index, _owned) = if range.is_null() || !packed.is_null() {
                 acquire_tid_index(rel, &*v, pins.cast())?
             } else {
@@ -355,7 +334,6 @@ pub(super) unsafe fn loc_point_rs(
                 f2e_loc_found(packed, &mut found_out);
                 found = taken && found_out;
             }
-
             if !found {
                 for att in 0..2u32 {
                     found = false;
@@ -483,7 +461,6 @@ pub(super) unsafe fn loc_point_rs(
                             &mut found,
                         )?;
                     }
-
                     let result_out = sift_pg_base::guard::host_out(false, |output, eb| {
                         f2e_loc_finish(
                             rel,
@@ -562,7 +539,6 @@ pub(super) unsafe fn loc_point_rs(
         })
     }
 }
-
 #[cfg(feature = "testing")]
 #[derive(Default)]
 #[repr(C)]
@@ -576,7 +552,6 @@ struct LocateUsage {
     temp_written: i64,
     wal: u64,
 }
-
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     fn f2e_loc_usage(
@@ -648,6 +623,5 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 use crate::f2::storage::root::maint::sql_ffi::f2e_unguard;
 use crate::storage::root::scan::slab::f2e_slab_info;

@@ -1,7 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan node misc).
-
 use core::ffi::c_void;
-
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct CSiftAggExec {

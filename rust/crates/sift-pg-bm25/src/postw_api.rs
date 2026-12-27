@@ -1,39 +1,29 @@
-//! Direct C-ABI entrypoints for `SiftPostingWriter` (replaces `src/bm25/bridge/postw.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::dispatch::io::pg_blob_max;
-use crate::dispatch::io::seg_spool_pool;
-use crate::dispatch::io::seg_sw_tell;
-use crate::dispatch::io::seg_sw_write;
-use crate::dispatch::io::seg_sw_write_spool;
-use crate::host::{
-    host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_mcxt_switch,
-    pg_pfree, pg_raise_err, pg_spool_budget, pg_spool_close, pg_spool_write, rs_register_drop,
-};
-
-use crate::pos_api::{
-    CSiftKeyRead, CSiftKeySpool, keyspool_add_status, keyspool_encode_list_status,
-    keyspool_group_status, keyspool_read_status,
-};
-use crate::posblk_api::posblk_stream_status;
-use crate::seg_abi::CSiftSpoolPool;
-
 use super::SiftTermInfo;
 use super::postw_driver::{
     RsPostw, SiftPostwHostOps, sift_rs_pw_add, sift_rs_pw_add_source, sift_rs_pw_drop,
     sift_rs_pw_end_term, sift_rs_pw_end_term_mem, sift_rs_pw_new, sift_rs_pw_set_field,
     sift_rs_pw_set_opt,
 };
-
+use crate::dispatch::io::{
+    pg_blob_max, seg_spool_pool, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
+};
+use crate::host::{
+    host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_mcxt_switch,
+    pg_pfree, pg_raise_err, pg_spool_budget, pg_spool_close, pg_spool_write, rs_register_drop,
+};
+use crate::pos_api::{
+    CSiftKeyRead, CSiftKeySpool, keyspool_add_status, keyspool_encode_list_status,
+    keyspool_group_status, keyspool_read_status,
+};
+use crate::posblk_api::posblk_stream_status;
 /// C-ABI mirror of `SiftScoreRef` in `src/bm25/posting/posting.h`.
 pub use crate::seg_abi::CSiftScoreRef;
-
+use crate::seg_abi::CSiftSpoolPool;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg_leaf;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPostingWriter {
@@ -47,13 +37,10 @@ pub struct CSiftPostingWriter {
     pub pos_cb: Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> usize>,
     pub pos_arg: *mut sift_pg_base::abi::engine::CStreamWriter,
 }
-
 unsafe extern "C" {
     static sift_grouped_min_df: c_int;
 }
-
 const POSTW_NSLOTS: usize = 15;
-
 #[repr(C)]
 struct TermSpoolHost {
     pool: CSiftSpoolPool,
@@ -61,22 +48,18 @@ struct TermSpoolHost {
     kread: CSiftKeyRead,
     slot: [*mut c_void; POSTW_NSLOTS],
 }
-
 unsafe extern "C" fn pw_blob_max(fmt64: bool) -> u64 {
     pg_blob_max(fmt64)
 }
-
 unsafe extern "C" fn pw_sw_tell(c: *mut c_void) -> u64 {
     unsafe { seg_sw_tell((*c.cast::<CSiftPostingWriter>()).sw) }
 }
-
 unsafe extern "C" fn pw_ks_spilled(c: *mut c_void) -> bool {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
         sift_pg_core::sys::runtime::spool::sift_spool_spilled((*sp).keys.sp)
     }
 }
-
 unsafe extern "C" fn pw_sw_write(
     c: *mut c_void,
     d: *const u8,
@@ -85,7 +68,6 @@ unsafe extern "C" fn pw_sw_write(
 ) -> SiftStatus {
     unsafe { seg_sw_write((*c.cast::<CSiftPostingWriter>()).sw, d.cast(), n, e) }
 }
-
 unsafe extern "C" fn pw_sw_write_spool(
     c: *mut c_void,
     slot: c_int,
@@ -109,7 +91,6 @@ unsafe extern "C" fn pw_sw_write_spool(
         st
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn pw_spool_init(
     c: *mut c_void,
@@ -167,14 +148,12 @@ unsafe extern "C" fn pw_spool_init(
         st
     }
 }
-
 unsafe extern "C" fn pw_spool_open(c: *mut c_void, slot: c_int, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
         seg_spool_pool(&raw mut (*sp).pool, &raw mut (*sp).slot[slot as usize], e)
     }
 }
-
 unsafe extern "C" fn pw_spool_write(
     c: *mut c_void,
     slot: c_int,
@@ -187,7 +166,6 @@ unsafe extern "C" fn pw_spool_write(
         pg_spool_write((*sp).slot[slot as usize], d.cast(), n, e)
     }
 }
-
 unsafe extern "C" fn pw_spool_close(c: *mut c_void, slot: c_int) {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
@@ -197,7 +175,6 @@ unsafe extern "C" fn pw_spool_close(c: *mut c_void, slot: c_int) {
         }
     }
 }
-
 unsafe extern "C" fn pw_spool_cleanup(c: *mut c_void) {
     unsafe {
         let w = c.cast::<CSiftPostingWriter>();
@@ -207,7 +184,6 @@ unsafe extern "C" fn pw_spool_cleanup(c: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn pw_ks_add(
     c: *mut c_void,
     k: *const u64,
@@ -219,18 +195,15 @@ unsafe extern "C" fn pw_ks_add(
         keyspool_add_status(&raw mut (*sp).keys, k, n, e)
     }
 }
-
 unsafe extern "C" fn pw_ks_gate(_c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_leaf!(crate::dispatch::Bm25Spool; i0: 1).call(e) }
 }
-
 unsafe extern "C" fn pw_ks_read_begin(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
         keyspool_read_status(&raw mut (*sp).keys, &raw mut (*sp).kread, e)
     }
 }
-
 unsafe extern "C" fn pw_ks_read_group(
     c: *mut c_void,
     out: *mut u64,
@@ -242,7 +215,6 @@ unsafe extern "C" fn pw_ks_read_group(
         keyspool_group_status(&raw mut (*sp).kread, out, k, e)
     }
 }
-
 unsafe extern "C" fn pw_ks_encode_list(
     c: *mut c_void,
     write_sw: bool,
@@ -268,7 +240,6 @@ unsafe extern "C" fn pw_ks_encode_list(
         keyspool_encode_list_status(&raw mut (*sp).keys, sw, tf, out_sp, len, e)
     }
 }
-
 unsafe extern "C" fn pw_ks_close(c: *mut c_void) {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
@@ -278,7 +249,6 @@ unsafe extern "C" fn pw_ks_close(c: *mut c_void) {
         }
     }
 }
-
 unsafe fn pw_raw_io(
     w: &mut CSiftPostingWriter,
     sub: i64,
@@ -292,7 +262,6 @@ unsafe fn pw_raw_io(
             .0
     }
 }
-
 unsafe extern "C" fn pw_raw_reset_write(
     c: *mut c_void,
     d: *const u8,
@@ -310,7 +279,6 @@ unsafe extern "C" fn pw_raw_reset_write(
         pw_raw_io(&mut *(w), 3, d, n, e)
     }
 }
-
 unsafe extern "C" fn pw_raw_write(
     c: *mut c_void,
     d: *const u8,
@@ -319,7 +287,6 @@ unsafe extern "C" fn pw_raw_write(
 ) -> SiftStatus {
     unsafe { pw_raw_io(&mut *(c.cast::<CSiftPostingWriter>()), 4, d, n, e) }
 }
-
 unsafe extern "C" fn pw_raw_stream_pos(
     c: *mut c_void,
     rlen: usize,
@@ -333,7 +300,6 @@ unsafe extern "C" fn pw_raw_stream_pos(
         posblk_stream_status((*w).rawfile, (*sp).slot[4], rlen, n, out, e)
     }
 }
-
 unsafe extern "C" fn pw_raw_close(c: *mut c_void) {
     unsafe {
         let w = c.cast::<CSiftPostingWriter>();
@@ -343,7 +309,6 @@ unsafe extern "C" fn pw_raw_close(c: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn pw_on_header(
     c: *mut c_void,
     info: *mut SiftTermInfo,
@@ -362,7 +327,6 @@ unsafe extern "C" fn pw_on_header(
         .0
     }
 }
-
 unsafe extern "C" fn pw_read_pos_src(
     c: *mut c_void,
     dst: *mut u8,
@@ -384,7 +348,6 @@ unsafe extern "C" fn pw_read_pos_src(
         st
     }
 }
-
 static POSTW_HOST_OPS: SiftPostwHostOps = SiftPostwHostOps {
     blob_max: Some(pw_blob_max),
     check_interrupts: Some(pg_check_interrupts),
@@ -410,11 +373,8 @@ static POSTW_HOST_OPS: SiftPostwHostOps = SiftPostwHostOps {
     on_header: Some(pw_on_header),
     read_pos_source: Some(pw_read_pos_src),
 };
-
 use crate::consts::{SIFT_KERN_PAD, SIFT_SIMD_ALIGN};
-
 unsafe extern "C" fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut raw = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
@@ -432,7 +392,6 @@ unsafe extern "C" fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8
         blob
     }
 }
-
 pub(crate) unsafe fn postw_add_status(
     w: *mut CSiftPostingWriter,
     keys: *const u64,
@@ -443,7 +402,6 @@ pub(crate) unsafe fn postw_add_status(
     poslen: *const u32,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to Rust posting writer.
     unsafe {
         crate::guard::run_ffi(eb, || {
             sift_rs_pw_add(
@@ -460,7 +418,6 @@ pub(crate) unsafe fn postw_add_status(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn postw_add_source_status(
     w: *mut CSiftPostingWriter,
@@ -473,7 +430,6 @@ pub(crate) unsafe fn postw_add_source_status(
     arg: *mut sift_pg_base::abi::engine::CStreamWriter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to Rust posting writer.
     unsafe {
         (*w).pos_cb = read;
         (*w).pos_arg = arg;
@@ -494,13 +450,11 @@ pub(crate) unsafe fn postw_add_source_status(
         st
     }
 }
-
 pub(crate) unsafe fn postw_end_term_status(
     w: *mut CSiftPostingWriter,
     info: *mut SiftTermInfo,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to Rust posting writer.
     unsafe {
         (*w).hdr_cb = None;
         (*w).hdr_arg = ptr::null_mut();
@@ -513,7 +467,6 @@ pub(crate) unsafe fn postw_end_term_status(
         )
     }
 }
-
 pub(crate) unsafe fn postw_emit_term_status(
     w: *mut CSiftPostingWriter,
     header: Option<unsafe extern "C" fn(*mut c_void, *mut SiftTermInfo)>,
@@ -535,7 +488,6 @@ pub(crate) unsafe fn postw_emit_term_status(
         max_bound: 0,
         slot: 0,
     };
-    // SAFETY: delegates to Rust posting writer.
     unsafe {
         (*w).hdr_cb = header;
         (*w).hdr_arg = arg;
@@ -551,7 +503,6 @@ pub(crate) unsafe fn postw_emit_term_status(
         st
     }
 }
-
 pub(crate) unsafe fn postw_end_term_mem_status(
     w: *mut CSiftPostingWriter,
     info: *mut SiftTermInfo,
@@ -559,7 +510,6 @@ pub(crate) unsafe fn postw_end_term_mem_status(
     out_blob: *mut *const u8,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to Rust posting writer.
     unsafe {
         crate::guard::run_ffi(eb, || {
             sift_rs_pw_end_term_mem(
@@ -574,118 +524,62 @@ pub(crate) unsafe fn postw_end_term_mem_status(
         })
     }
 }
-
 unsafe extern "C" fn pw_drop_void(p: *mut c_void) {
-    // SAFETY: `p` was created by `sift_rs_pw_new` and registered on `mcxt`.
     unsafe { sift_rs_pw_drop(p.cast::<RsPostw>()) };
 }
-
 #[inline]
 fn pw_check(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
-        // SAFETY: no Rust `Drop` values are live on this stack frame; `pg_raise_err` diverges.
         unsafe { pg_raise_err(st, eb) };
     }
 }
-
-/// Begins a new `SiftPostingWriter` in `mcxt` (`sift_postw_begin`).
-///
-/// # Safety
-/// `ref_p` and `mcxt` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_postw_begin(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     ref_p: *const CSiftScoreRef,
     mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingWriter {
-    // SAFETY: allocates zeroed `CSiftPostingWriter` in `mcxt`.
-    let w = unsafe { host_alloc_zero_checked::<CSiftPostingWriter>(mcxt) };
-    // SAFETY: `w` is freshly allocated and `ref_p` is valid per caller contract.
     unsafe {
-        (*w).sw = sw;
-        (*w).mcxt = mcxt;
-        let r = &*ref_p;
-        let rs = sift_rs_pw_new(
-            !sw.is_null(),
-            r.k1,
-            r.b,
-            r.avgdl,
-            r.avgdl_ref.as_ptr(),
-            sift_grouped_min_df as u32,
-        );
-        (*w).rs = rs;
-        rs_register_drop(mcxt, rs.cast::<c_void>(), pw_drop_void);
+        let w = host_alloc_zero_checked::<CSiftPostingWriter>(mcxt);
+        {
+            (*w).sw = sw;
+            (*w).mcxt = mcxt;
+            let r = &*ref_p;
+            let rs = sift_rs_pw_new(
+                !sw.is_null(),
+                r.k1,
+                r.b,
+                r.avgdl,
+                r.avgdl_ref.as_ptr(),
+                sift_grouped_min_df as u32,
+            );
+            (*w).rs = rs;
+            rs_register_drop(mcxt, rs.cast::<c_void>(), pw_drop_void);
+        }
+        w
     }
-    w
 }
-
-/// Sets the active field index on `w` (`sift_postw_field`).
-///
-/// # Safety
-/// `w` must be valid.
 pub(crate) unsafe extern "C" fn sift_postw_field(w: *mut CSiftPostingWriter, field: c_int) {
-    // SAFETY: `w` and `(*w).rs` are valid.
     unsafe { sift_rs_pw_set_field((*w).rs, field) };
 }
-
-/// Enables Format 4 bit-packed position blocks (`sift_postw_posblk`).
-///
-/// # Safety
-/// `w` must be valid.
 pub(crate) unsafe fn sift_postw_posblk(w: *mut CSiftPostingWriter) {
-    // SAFETY: `w` and `(*w).rs` are valid.
     unsafe { sift_rs_pw_set_opt((*w).rs, 0, 1) };
 }
-
-/// Enables Format 2.1 64-bit offsets (`sift_postw_f21`).
-///
-/// # Safety
-/// `w` must be valid.
 pub(crate) unsafe fn sift_postw_f21(w: *mut CSiftPostingWriter) {
-    // SAFETY: `w` and `(*w).rs` are valid.
     unsafe { sift_rs_pw_set_opt((*w).rs, 1, 1) };
 }
-
-/// Enables Format 11 sidecar checkpoints (`sift_postw_fmt11`).
-///
-/// # Safety
-/// `w` must be valid.
 pub(crate) unsafe fn sift_postw_fmt11(w: *mut CSiftPostingWriter) {
-    // SAFETY: `w` and `(*w).rs` are valid.
     unsafe { sift_rs_pw_set_opt((*w).rs, 2, 1) };
 }
-
-/// Enables packed container selection (`sift_postw_pack`).
-///
-/// # Safety
-/// `w` must be valid.
 pub(crate) unsafe fn sift_postw_pack(w: *mut CSiftPostingWriter) {
-    // SAFETY: `w` and `(*w).rs` are valid.
     unsafe { sift_rs_pw_set_opt((*w).rs, 3, 1) };
 }
-
-/// Hints expected document frequency for the next term (`sift_postw_expect`).
-///
-/// # Safety
-/// `w` must be valid.
 pub(crate) unsafe fn sift_postw_expect(w: *mut CSiftPostingWriter, df: u64) {
-    // SAFETY: `w` and `(*w).rs` are valid.
     unsafe { sift_rs_pw_set_opt((*w).rs, 4, df) };
 }
-
-/// Configures term spool budget (`sift_postw_spool`).
-///
-/// # Safety
-/// `w` must be valid.
 pub(crate) unsafe fn sift_postw_spool(w: *mut CSiftPostingWriter, term_bytes: usize) {
-    // SAFETY: `w` and `(*w).rs` are valid.
     unsafe { sift_rs_pw_set_opt((*w).rs, 5, term_bytes as u64) };
 }
-
-/// Appends a batch of postings (`sift_postw_add`).
-///
-/// # Safety
-/// `w` and all input arrays must be valid for `n` items.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_postw_add(
     w: *mut CSiftPostingWriter,
@@ -697,15 +591,9 @@ pub unsafe extern "C" fn sift_postw_add(
     poslen: *const u32,
 ) {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
     let st = unsafe { postw_add_status(w, keys, tf, dl, n, pos, poslen, &mut eb) };
     pw_check(st, &eb);
 }
-
-/// Finalizes the current term into a memory buffer allocated in `mcxt` (`sift_postw_end_term_mem`).
-///
-/// # Safety
-/// `w`, `info`, and `mcxt` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_postw_end_term_mem(
     w: *mut CSiftPostingWriter,
@@ -714,7 +602,6 @@ pub unsafe extern "C" fn sift_postw_end_term_mem(
 ) -> *const u8 {
     let mut blob = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
     let st = unsafe { postw_end_term_mem_status(w, info, mcxt, &mut blob, &mut eb) };
     pw_check(st, &eb);
     blob

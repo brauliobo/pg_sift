@@ -1,18 +1,4 @@
-//! Rust dimension-join folding, EXPLAIN aggregation, cohort partitioning, and
-//! pair-rollup validation for Sift Two-Level Aggregate
-//! (replaces `src/host_pg/agg_exec_two_join.c`, 781 LOC).
-
-use crate::abi::pg_leaves::list_len;
-use crate::abi::pg_leaves::list_nth_ptr;
-use crate::shared::pg::TwoHostOp;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call;
-
-use sift_abi::{
-    PgBitmapset, PgCustomScanState, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus,
-};
-
+use crate::abi::pg_leaves::{list_len, list_nth_ptr};
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggSpec};
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_spill_parts,
@@ -20,6 +6,7 @@ use crate::group::summary::{
 };
 use crate::host::{explain_group, explain_int, explain_text};
 use crate::shared::pg::CTgvIo;
+use crate::shared::pg::TwoHostOp;
 use crate::two::abi::{
     CTwoStateTail, SIFT_AGG_XELEM_COLS, TWO_DIM_ANTI, TWO_DIM_INNER, TWO_DIM_LEFT, TWO_DIM_SEMI,
     TWO_DIM_SPINE_LEFT, pg_bms_is_member, pg_exec_proc_node, pg_hash_next, pg_hash_probe_each,
@@ -41,7 +28,12 @@ use crate::two::plan_exports::{
     sift_rs_two_arms_scan_meta_compat, sift_rs_two_pair_rollup_agg_ok,
     sift_rs_two_pair_rollup_meta_ok,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{
+    PgBitmapset, PgCustomScanState, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus,
+};
+use sift_pg_base::pg::frame::pg_rs_call;
 pub unsafe fn two_fold_pair(
     st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
@@ -62,25 +54,23 @@ pub unsafe fn two_fold_pair(
     }
     unsafe { super::abi::check(super::fold::sift_rs_two_fold_cell(fold, cell, sp, eb)) }
 }
-
 struct TwoSpillEmit {
     st: *mut PgCustomScanState,
     fold: *mut TwoFold,
     err_st: SiftStatus,
     eb: *mut SiftErrBuf,
 }
-
 unsafe extern "C" fn fold_spilled_pair(arg: *mut c_void, cell: *mut c_void, sp: *mut c_void) {
-    // SAFETY: `arg` points to stack-live `TwoSpillEmit`.
-    let se = unsafe { &mut *arg.cast::<TwoSpillEmit>() };
-    if se.err_st != SiftStatus::Ok {
-        return;
-    }
-    if let Err(st) = unsafe { two_fold_pair(se.st, se.fold, cell, sp, se.eb) } {
-        se.err_st = st;
+    unsafe {
+        let se = &mut *arg.cast::<TwoSpillEmit>();
+        if se.err_st != SiftStatus::Ok {
+            return;
+        }
+        if let Err(st) = two_fold_pair(se.st, se.fold, cell, sp, se.eb) {
+            se.err_st = st;
+        }
     }
 }
-
 pub unsafe fn two_fold_unmatched(
     st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
@@ -110,7 +100,6 @@ pub unsafe fn two_fold_unmatched(
     };
     res
 }
-
 pub unsafe fn two_fold_hashed(
     st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
@@ -167,7 +156,6 @@ pub unsafe fn two_fold_hashed(
     }
     Ok(())
 }
-
 unsafe fn store_dim(
     st: &CTwoStateTail,
     d: c_int,
@@ -184,7 +172,6 @@ unsafe fn store_dim(
         .map_err(|e| crate::guard::write_error(eb, &e))
     }
 }
-
 unsafe fn probe_dims(
     st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
@@ -237,13 +224,11 @@ unsafe fn probe_dims(
     }
     Ok(())
 }
-
 pub unsafe fn two_fold_arms(
     st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let narms = list_len(st.arms);
@@ -308,7 +293,6 @@ pub unsafe fn two_fold_arms(
                 } else {
                     fold
                 };
-
                 super::ops::clear_slot(st.dim_slot.cast())
                     .map_err(|e| crate::guard::write_error(eb, &e))?;
                 loop {
@@ -340,7 +324,6 @@ pub unsafe fn two_fold_arms(
                 two_call(TwoHostOp::Exec as u32, &mut nio, eb)?;
                 let [_, null_slot, ..] = nio.p;
                 none = null_slot;
-
                 super::ops::clear_slot(st.dim_slot.cast())
                     .map_err(|e| crate::guard::write_error(eb, &e))?;
                 loop {
@@ -366,14 +349,11 @@ pub unsafe fn two_fold_arms(
         res
     }
 }
-
 unsafe fn two_add_group_stats(g: *const c_void, ex: &mut CSiftAggExplainStats, sum_peak: bool) {
     if g.is_null() {
         return;
     }
-    let mut puts = 0u64;
-    let mut bytes = 0u64;
-    // SAFETY: reads group spill stats, parts, bytes, and budget directly in Rust.
+    let (mut puts, mut bytes) = (0u64, 0u64);
     unsafe {
         sift_agg_group_spill_stats(g, &mut puts, &mut bytes);
         let parts = sift_agg_group_spill_parts(g);
@@ -382,7 +362,6 @@ unsafe fn two_add_group_stats(g: *const c_void, ex: &mut CSiftAggExplainStats, s
         sift_rs_two_add_group_stats(ex, puts, bytes, parts, peak, budget, sum_peak);
     }
 }
-
 pub unsafe fn two_explain_routes(
     st_ptr: *mut PgCustomScanState,
     es: *mut PgExplainState,
@@ -463,7 +442,6 @@ pub unsafe fn two_explain_routes(
     }
     Ok(())
 }
-
 pub unsafe fn two_explain_arms(
     st_ptr: *mut PgCustomScanState,
     es: *mut PgExplainState,
@@ -471,7 +449,6 @@ pub unsafe fn two_explain_arms(
     verbose: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let mut ex: CSiftAggExplainStats = core::mem::zeroed();
@@ -488,7 +465,6 @@ pub unsafe fn two_explain_arms(
         let narms = list_len(st.arms);
         for i in 0..narms {
             let arm = list_nth_ptr(st.arms, i);
-
             if let Some(state) =
                 super::explain::arm_state(arm).map_err(|e| crate::guard::write_error(eb, &e))?
             {
@@ -512,7 +488,6 @@ pub unsafe fn two_explain_arms(
             }
             if ex.spill_count > 0 || verbose {
                 let mut buf = [0; 160];
-
                 sift_rs_two_fmt_io_mem(
                     ex.peak_mem_bytes,
                     ex.budget_mem_bytes,
@@ -522,7 +497,6 @@ pub unsafe fn two_explain_arms(
                     buf.as_mut_ptr(),
                     buf.len(),
                 );
-
                 let s = explain_text(es, c"I/O and Memory".as_ptr(), buf.as_ptr(), eb);
                 if s != SiftStatus::Ok {
                     return Err(s);
@@ -537,7 +511,6 @@ pub unsafe fn two_explain_arms(
         Ok(())
     }
 }
-
 struct DimCompatCtx {
     x: *const crate::abi::spec::CSiftAggExt,
     y: *const crate::abi::spec::CSiftAggExt,
@@ -546,11 +519,8 @@ struct DimCompatCtx {
     estate: *mut PgExecutorState,
     eb: *mut SiftErrBuf,
 }
-
 unsafe extern "C" fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
-    // SAFETY: `arg` points to stack-live `DimCompatCtx`.
     let c = unsafe { &*arg.cast::<DimCompatCtx>() };
-    // SAFETY: `x.dim[d]` and `y.dim[j]` are valid within `ndims`.
     let xdim = unsafe { &(*c.x).dim[d as usize] };
     let ydim = unsafe { &(*c.y).dim[j as usize] };
     if !unsafe { sift_two_xdim_keys_match(xdim, ydim, true) } {
@@ -563,7 +533,6 @@ unsafe extern "C" fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool
     let [compatible, ..] = io.b;
     ok && compatible
 }
-
 unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void, eb: *mut SiftErrBuf) -> bool {
     let mut io = CTgvIo::default()
         .integers(&[2])
@@ -648,19 +617,16 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void, eb: *mut Sift
     }
     same_quals
 }
-
 struct ArmsCompatCtx {
     ists: *const *mut c_void,
     eb: *mut SiftErrBuf,
 }
-
 unsafe extern "C" fn arms_compat_cb(arg: *mut c_void, rep: c_int, arm: c_int) -> bool {
-    // SAFETY: `arg` points to stack-live `ArmsCompatCtx`.
-    let c = unsafe { &*arg.cast::<ArmsCompatCtx>() };
-    // SAFETY: `rep` and `arm` index `c.ists`.
-    unsafe { arms_scan_compatible(*c.ists.add(rep as usize), *c.ists.add(arm as usize), c.eb) }
+    unsafe {
+        let c = &*arg.cast::<ArmsCompatCtx>();
+        arms_scan_compatible(*c.ists.add(rep as usize), *c.ists.add(arm as usize), c.eb)
+    }
 }
-
 pub unsafe fn two_partition_cohorts_inner(
     order: *const c_int,
     nord: c_int,
@@ -675,7 +641,6 @@ pub unsafe fn two_partition_cohorts_inner(
     cohort_sz: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut elig = vec![false; narms.max(1) as usize];
         for &a in sift_pg_base::guard::opt_slice(order, nord.max(0) as usize) {
@@ -710,11 +675,6 @@ pub unsafe fn two_partition_cohorts_inner(
         ))
     }
 }
-
-/// Direct C-ABI export of `sift_two_partition_cohorts` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// All pointers satisfy C-ABI contracts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_two_partition_cohorts(
     order: *const c_int,
@@ -730,7 +690,6 @@ pub unsafe fn sift_two_partition_cohorts(
     cohort_sz: *mut c_int,
 ) -> c_int {
     let mut out = 0;
-    // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             match two_partition_cohorts_inner(
@@ -747,7 +706,6 @@ pub unsafe fn sift_two_partition_cohorts(
     }
     out
 }
-
 pub unsafe fn two_pair_rollup_ok(
     outer_spec: *const CSiftAggSpec,
     ist0: *const c_void,
@@ -757,7 +715,6 @@ pub unsafe fn two_pair_rollup_ok(
     sub_ecol: c_int,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sub_ecol < 0 || !arms_scan_compatible(ist0, ist1, eb) {
             return Ok(false);

@@ -1,11 +1,7 @@
-//! Builds and registers the `AggPlanHost` table of `sift-pg-agg-plan`.
-
 use sift_pg_agg_plan::hooks::{AggPlanHost, register};
-
 mod f1;
 mod f2;
 pub(crate) mod sys;
-
 static HOST: AggPlanHost = AggPlanHost {
     f1: crate::agg::rt::f1::PLAN_F1,
     f2: crate::agg::rt::f2::PLAN_F2,
@@ -18,7 +14,6 @@ static HOST: AggPlanHost = AggPlanHost {
     sys_shm_agg: crate::agg::rt::sys::shm_agg::SYS_SHM_AGG,
     sys_shm_agg_exports: crate::agg::rt::sys::shm_agg_exports::SYS_SHM_AGG_EXPORTS,
 };
-
 pub(crate) fn install() {
     register(&HOST);
 }

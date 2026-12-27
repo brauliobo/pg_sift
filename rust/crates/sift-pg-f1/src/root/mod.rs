@@ -1,5 +1,3 @@
-//! Format 1 root modules (`src/col/f1/{acct,cluster,rel_ops,supersede,rowkey,am,rel_cache,tomblog,verify}.c` cutover).
-
 pub mod acct;
 pub mod am;
 pub mod c_logic_exports;
@@ -27,10 +25,8 @@ pub mod tomblog;
 pub mod tombstone_vacuum;
 pub mod verify;
 pub mod verify_orch;
-
 use core::ffi::c_char;
 use core::mem::size_of;
-
 /// C-ABI mirror of `SiftClusterZone` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -39,7 +35,6 @@ pub struct SiftClusterZoneC {
     pub lo: f64,
     pub hi: f64,
 }
-
 /// C-ABI mirror of `SiftLeafClust` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -56,7 +51,6 @@ pub struct SiftLeafClustC {
     pub _pad: [u8; 6],
     pub verdict: *const c_char,
 }
-
 impl Default for SiftLeafClustC {
     fn default() -> Self {
         Self {
@@ -74,6 +68,5 @@ impl Default for SiftLeafClustC {
         }
     }
 }
-
 const _: () = assert!(size_of::<SiftClusterZoneC>() == 24);
 const _: () = assert!(size_of::<SiftLeafClustC>() == 72);

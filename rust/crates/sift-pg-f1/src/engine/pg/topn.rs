@@ -1,55 +1,35 @@
-//! Public Format 1 gorder/Top-N entrypoints and `f1_order_ops` vtable callbacks.
-
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootMemory, RootPage};
-use crate::leaf::pg;
-use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::amscan::key_to_tid_d;
-
 use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::gorder::GWalkWinnersOut;
 use crate::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
-use crate::engine::pg::gorder::BT_EQUAL;
-use crate::engine::pg::gorder::GORD_SCAN_MIN;
-use crate::engine::pg::gorder::GORD_SCAN_MULT;
-use crate::engine::pg::gorder::SIFT_CORDER_MAX_ROWS;
-use crate::engine::pg::gorder::SIFT_TOURN_MAX_KEYS;
-use crate::engine::pg::gorder::SiftF1GOrdKeepC;
-use crate::engine::pg::gorder::SiftF1GWalkShapeC;
-use crate::engine::pg::gorder::SiftF1GWinnersC;
-use crate::engine::pg::gorder::SiftRowsKeepC;
-use crate::engine::pg::gorder::TAG_CONST;
-use crate::engine::pg::gorder::TAG_OPER_EXPR;
-use crate::engine::pg::gorder::TAG_PARAM;
-use crate::engine::pg::gorder::TAG_VAR;
-use crate::engine::pg::gorder::TEXTOID;
-use crate::engine::pg::gorder::btree_strategy;
-use crate::engine::pg::gorder::gord_answered;
-use crate::engine::pg::gorder::int_key_type;
-use crate::engine::pg::gorder::key_datum;
-use crate::engine::pg::gorder::walk_shape_init;
+use crate::engine::pg::gorder::{
+    BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, SIFT_CORDER_MAX_ROWS, SIFT_TOURN_MAX_KEYS,
+    SiftF1GOrdKeepC, SiftF1GWalkShapeC, SiftF1GWinnersC, SiftRowsKeepC, TAG_CONST, TAG_OPER_EXPR,
+    TAG_PARAM, TAG_VAR, TEXTOID, btree_strategy, gord_answered, int_key_type, key_datum,
+    walk_shape_init,
+};
 use crate::engine::pg::gorder_op::rows_shape;
 use crate::engine::sift_rs_eng_walk_rows_est;
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
+use crate::leaf::pg;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, index_close, index_open, list_len, list_nth_ptr, mcxt_delete,
     rel_meta_info, table_close, table_open,
 };
 use crate::store_run::sift_f1_att_leaf;
+use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_wt::{
     CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinRow, CSiftTournOps,
 };
-
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
-
 unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_int, SiftError> {
     let qi = unsafe { pg::inspect_node(q) }.unwrap_or_default();
     if qi.0 != TAG_OPER_EXPR || unsafe { list_len(qi.3.cast()) } != 2 {
@@ -69,45 +49,44 @@ unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_in
         unsafe { lp.offset_from((*lay).leaf) as c_int }
     })
 }
-
 unsafe fn gwalk_rows_impl(
     sh: &SiftF1GWalkShapeC,
     index: *mut HostRel,
     indexqual: *mut c_void,
     sel: f64,
 ) -> Result<f64, SiftError> {
-    let Some((lay, leaf, _, _)) = (unsafe { walk_shape_init(sh, index)? }) else {
-        return Ok(-1.0);
-    };
-    let mut st: SiftSrcStatsC = unsafe { MaybeUninit::zeroed().assume_init() };
-    // SAFETY: caller upholds PG leaf call invariants.
-    let _rs = unsafe {
+    unsafe {
+        let Some((lay, leaf, _, _)) = walk_shape_init(sh, index)? else {
+            return Ok(-1.0);
+        };
+        let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+        let _rs =
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: index, p3: ptr::from_mut(&mut st), b0: false).try_run()?
-    };
-    let group = st.gord_group[leaf as usize];
-    let mut pinned = false;
-    let nq = unsafe { list_len(indexqual.cast()) };
-    for i in 0..nq {
-        let q = unsafe { list_nth_ptr(indexqual.cast(), i) };
-        if group >= 0 && unsafe { pinned_leaf(lay, q)? } == group {
-            pinned = true;
+    ;
+        let group = st.gord_group[leaf as usize];
+        let mut pinned = false;
+        let nq = list_len(indexqual.cast());
+        for i in 0..nq {
+            let q = list_nth_ptr(indexqual.cast(), i);
+            if group >= 0 && pinned_leaf(lay, q)? == group {
+                pinned = true;
+            }
         }
+        let nd = if group >= 0 {
+            st.ndistinct[group as usize]
+        } else {
+            0.0
+        };
+        Ok(sift_rs_eng_walk_rows_est(
+            pinned,
+            st.gord_cover[leaf as usize],
+            nd,
+            sel,
+            sh.rows,
+            GORD_SCAN_MIN.max(GORD_SCAN_MULT * sh.rows),
+        ))
     }
-    let nd = if group >= 0 {
-        st.ndistinct[group as usize]
-    } else {
-        0.0
-    };
-    Ok(sift_rs_eng_walk_rows_est(
-        pinned,
-        st.gord_cover[leaf as usize],
-        nd,
-        sel,
-        sh.rows,
-        GORD_SCAN_MIN.max(GORD_SCAN_MULT * sh.rows),
-    ))
 }
-
 pub unsafe extern "C" fn sift_rs_f1_ord_sorted_by(
     _relid: u32,
     _is_t: bool,
@@ -116,7 +95,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_sorted_by(
 ) -> bool {
     false
 }
-
 pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_int {
     if is_t {
         return 0;
@@ -139,7 +117,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
     }
     att
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
     spec: *const c_void,
@@ -167,7 +144,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -182,7 +158,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_rows_end(keep: *mut SiftRowsKeepC) {
         });
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, sel: f64) -> f64 {
     let spec = unsafe { &*spec_p };
     if spec.is_table
@@ -208,9 +183,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
     }
     walked
 }
-
 /* ---- Top-N source (`order_topn_open`) ---- */
-
 struct TopNSrc {
     cx: *mut HostMemCtx,
     heap: *mut HostRel,
@@ -223,7 +196,6 @@ struct TopNSrc {
     fetch: *mut c_void,
     slot: *mut c_void,
 }
-
 unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -232,7 +204,6 @@ unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
         });
     }
 }
-
 unsafe extern "C" fn topn_unused_tramp(_src: *mut c_void, _t: *mut c_void, _tok: *const c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -242,11 +213,9 @@ unsafe extern "C" fn topn_unused_tramp(_src: *mut c_void, _t: *mut c_void, _tok:
         });
     }
 }
-
 unsafe extern "C" fn topn_fetches_tramp(src: *mut c_void) -> u64 {
     unsafe { (*src.cast::<TopNSrc>()).fetched }
 }
-
 unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *const c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -270,7 +239,6 @@ unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *co
         });
     }
 }
-
 unsafe extern "C" fn topn_fetch_tramp(
     src: *mut c_void,
     w: *const CSiftTopNWinRow,
@@ -284,8 +252,7 @@ unsafe extern "C" fn topn_fetch_tramp(
         pg_result(ptr::null_mut(), || {
             let s = &mut *src.cast::<TopNSrc>();
             let w = &*w;
-            let n = n as usize;
-            let mut keyed = 0usize;
+            let (n, mut keyed) = (n as usize, 0usize);
             while keyed < n {
                 let a = *attnos.add(keyed);
                 let found_j = (0..s.nkeys).find(|&j| s.att[j] == a && s.typid[j] != TEXTOID);
@@ -324,7 +291,6 @@ unsafe extern "C" fn topn_fetch_tramp(
     }
     out
 }
-
 unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
@@ -339,7 +305,6 @@ unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
         });
     }
 }
-
 pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
     estate: *mut sift_abi::PgExecutorState,
     spec_p: *const CSiftAggTopNSpec,
@@ -365,10 +330,6 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
                 clauses,
                 relid: spec.rti,
             };
-            // Read `estate->es_query_cxt` & `estate->es_snapshot` via `f1_pg_root_hooks.c`?
-            // Wait: in PG `EState`, `es_snapshot` is at offset 16 and `es_query_cxt` at offset 40,
-            // OR we use `sift_cpg_active_snap` / `cur_mcxt`? Wait: better to read exact `estate->es_query_cxt`
-            // and `estate->es_snapshot` via a 2-line op in `f1_pg_parallel_build.c` (we have 45 lines free in `f1_pg_parallel_build.c`!).
             let res_es =
                 pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: estate).try_run()?;
             let qcx: *mut HostMemCtx = res_es.p1.cast();
@@ -378,8 +339,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let index = index_open(spec.indexoid, ACCESS_SHARE_LOCK)?;
             let im = rel_meta_info(index)?;
             let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
-            let mut w_out = GWalkWinnersOut::default();
-            let mut answered = false;
+            let (mut w_out, mut answered) = (GWalkWinnersOut::default(), false);
             let mut eb2 = SiftErrBuf::zeroed();
             let st = crate::guard::run_ffi(&mut eb2, || {
                 sift_rs_f1_gwalk_exec(

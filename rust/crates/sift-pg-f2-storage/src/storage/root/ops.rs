@@ -1,16 +1,10 @@
-//! Direct C-ABI export of `sift_col_v2_ops` (replaces `src/col/f2/ops.c`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
+use crate::abi::consts::SIFT_FORMAT2_MAJOR;
+use crate::f2::consts::SIFT_F2_PHASE_SAMPLE;
 use crate::f2::manifest::core_walk_meta::sift_f2_ambuildphasename;
 use crate::f2::storage::l0::ops::stage::api::sift_stage_flush_all;
-
-use crate::abi::consts::SIFT_FORMAT2_MAJOR;
-
-use crate::f2::consts::SIFT_F2_PHASE_SAMPLE;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 const SIFT_SQL_CHOICES: c_int = 16;
-
 /// C-ABI mirror of `SiftColFormatOps` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -54,10 +48,7 @@ pub struct CSiftColFormatOps {
     pub journal: *const c_void,
     pub check: *const c_void,
 }
-
-// SAFETY: `sift_col_v2_ops` is an immutable static dispatch table of C function and data pointers.
 unsafe impl Sync for CSiftColFormatOps {}
-
 use crate::f2::storage::root::dml::track::{
     sift_f2_deletes_heard, sift_f2_track_reconcile, sift_f2_track_trigger,
 };
@@ -71,7 +62,6 @@ use crate::f2::storage::root::rel::ops::{
     sift_f2_alter_check, sift_f2_init_rel, sift_f2_max_leaves, sift_f2_rekey_layout,
     sift_f2_stored_layout, sift_f2_take_leaves,
 };
-
 unsafe extern "C" fn sift_f2_ambuild(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -81,32 +71,25 @@ unsafe extern "C" fn sift_f2_ambuild(
         crate::f2::storage::build::core::build::exports::sift_f2_ambuild(heap, index, info).cast()
     }
 }
-
 unsafe extern "C" fn sift_f2_ambuildempty(index: *mut sift_abi::HostRel) {
     unsafe { crate::f2::storage::build::core::build::exports::sift_f2_ambuildempty(index) };
 }
-
 use crate::host::sift_f2_amcanreturn;
 use crate::host::{
     sift_f2_ambeginscan, sift_f2_amendscan, sift_f2_amgetbitmap, sift_f2_amrescan,
     sift_f2_ord_gettuple, sift_f2_ord_markpos, sift_f2_ord_restrpos,
 };
-
 unsafe extern "C" {
     fn sift_f2_index_choices(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
     static sift_f2_journal_ops: c_void;
 }
-
 unsafe extern "C" fn f2_flush_held() {
-    // SAFETY: invokes C flush hooks with zero live `Drop` locals.
     unsafe {
         sift_stage_flush_all();
         sift_f2_journal_flush();
     }
 }
-
 unsafe extern "C" fn f2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    // SAFETY: dispatches SQL handler with zero live `Drop` locals.
     unsafe {
         if fn_id == SIFT_SQL_CHOICES {
             sift_f2_index_choices(fcinfo)
@@ -115,8 +98,6 @@ unsafe extern "C" fn f2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -
         }
     }
 }
-
-/// Exported Format 2 column AM ops table (`sift_col_v2_ops`).
 #[unsafe(no_mangle)]
 pub static sift_col_v2_ops: CSiftColFormatOps = CSiftColFormatOps {
     major: SIFT_FORMAT2_MAJOR,

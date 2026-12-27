@@ -1,8 +1,3 @@
-//! Vulkan hash/top-K/top-N finish passes and `sift_vk_run` entrypoint (`agg/vk/run.c`).
-
-use core::cmp::Ordering;
-use core::ptr;
-
 #[allow(unused_imports)]
 use crate::gpu::vk::abi::*;
 use crate::gpu::vk::cache::{job_release, job_resident, reap_tabs, revive};
@@ -14,26 +9,24 @@ use crate::gpu::vk::run::{
     CS, FINISH_COMPACT, RunCtx, SRW, TR, barrier, copy_buffer, dispatch, ensure_buffers,
     publish_tab, read_result, run_scan, settle_all, submit, trim_job_buffers, wait_slot,
 };
-
+use core::cmp::Ordering;
+use core::ptr;
 const J_TK_NCOMP: usize = 90;
 const J_TK_COMP: usize = 91;
 const J_TK_K: usize = 93;
 const J_TK_COVER: usize = 94;
 const TK_STATE_WORD: u64 = 8;
 const TK_BINS: u64 = 256;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct GpuCandidate {
     key: i64,
     tag: u64,
 }
-
 #[inline]
 const fn cand_null(c: &GpuCandidate) -> bool {
     ((c.tag >> 62) & 1) != 0
 }
-
 fn cand_cmp(a: &GpuCandidate, b: &GpuCandidate, desc: bool, nulls_first: bool) -> Ordering {
     let (an, bn) = (cand_null(a), cand_null(b));
     if an != bn {
@@ -52,7 +45,6 @@ fn cand_cmp(a: &GpuCandidate, b: &GpuCandidate, desc: bool, nulls_first: bool) -
     }
     a.tag.cmp(&b.tag)
 }
-
 fn run_slot_pass(
     rc: &mut RunCtx<'_>,
     record: impl FnOnce(&SiftVk, VkHandle, VkHandle, &SiftVkJob, &Plan),
@@ -77,7 +69,6 @@ fn run_slot_pass(
     if rc.vk.fns.cmd_fill_buf.is_none() || rc.vk.fns.cmd_bind_ds.is_none() {
         return false;
     }
-    // SAFETY: valid device and command buffer handles.
     unsafe {
         let r = reset_cb(ccb, 0);
         if r != VK_SUCCESS {
@@ -97,14 +88,12 @@ fn run_slot_pass(
     }
     submit(rc.vk, sidx, false) && wait_slot(rc.vk, sidx, rc.cancelled)
 }
-
 fn topk_pass(rc: &mut RunCtx<'_>) -> bool {
     run_slot_pass(rc, |vk, ccb, ds, job, plan| {
         let groups = ((plan.ht_mask + 256) / 256).min(1024);
         let (Some(fill_cb), Some(bind_ds)) = (vk.fns.cmd_fill_buf, vk.fns.cmd_bind_ds) else {
             return;
         };
-        // SAFETY: valid device and command buffer handles.
         unsafe {
             fill_cb(ccb, vk.res.b, (SIFT_VK_RES_NCAND as u64) * 8, 8, 0);
             fill_cb(ccb, vk.res.b, TK_STATE_WORD * 8, 10 * 8, 0);
@@ -134,9 +123,7 @@ fn topk_pass(rc: &mut RunCtx<'_>) -> bool {
         }
     })
 }
-
 fn finish_topk(rc: &mut RunCtx<'_>) -> u32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (ovf, htused) = {
             let h = rc.vk.rhost.map.cast::<i64>();
@@ -180,7 +167,6 @@ fn finish_topk(rc: &mut RunCtx<'_>) -> u32 {
         SIFT_VK_OK
     }
 }
-
 fn compact_result(rc: &mut RunCtx<'_>) -> bool {
     let mut full = Plan {
         out_bytes: u64::from(rc.plan.ht_maxload) * u64::from(rc.plan.stride - 1) * 8,
@@ -197,7 +183,6 @@ fn compact_result(rc: &mut RunCtx<'_>) -> bool {
         let (Some(fill_cb), Some(bind_ds)) = (vk.fns.cmd_fill_buf, vk.fns.cmd_bind_ds) else {
             return;
         };
-        // SAFETY: valid device and command buffer handles.
         unsafe {
             fill_cb(cb, vk.res.b, (SIFT_VK_RES_NCOMP as u64) * 8, 8, 0);
             barrier(vk, cb, CS | TR, SRW | VK_ACCESS_TRANSFER_WRITE_BIT, CS, SRW);
@@ -221,9 +206,7 @@ fn compact_result(rc: &mut RunCtx<'_>) -> bool {
         }
     })
 }
-
 fn hash_groups(rc: &mut RunCtx<'_>, overflow: bool) -> u32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if overflow && rc.plan.retry_words == 0 {
             return SIFT_VK_OVERFLOW;
@@ -250,8 +233,7 @@ fn hash_groups(rc: &mut RunCtx<'_>, overflow: bool) -> u32 {
                 dst_offset: off,
                 size: u64::from(rc.plan.retry_words) * 8,
             };
-            let res_b = rc.vk.res;
-            let rhost_b = rc.vk.rhost;
+            let (res_b, rhost_b) = (rc.vk.res, rc.vk.rhost);
             if !copy_buffer(rc.vk, &res_b, &rhost_b, &[cp], rc.cancelled) {
                 return SIFT_VK_FAIL;
             }
@@ -267,9 +249,7 @@ fn hash_groups(rc: &mut RunCtx<'_>, overflow: bool) -> u32 {
         SIFT_VK_OK
     }
 }
-
 fn finish_result(rc: &mut RunCtx<'_>) -> u32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h = rc.vk.rhost.map.cast::<i64>();
         let (err_word, ovf, htused, ncand, ncomp) = (
@@ -341,7 +321,6 @@ fn finish_result(rc: &mut RunCtx<'_>) -> u32 {
         SIFT_VK_OK
     }
 }
-
 fn keep_best(c: &mut [GpuCandidate], k: usize, desc: bool, nulls_first: bool) -> usize {
     if c.len() <= k {
         return c.len();
@@ -351,7 +330,6 @@ fn keep_best(c: &mut [GpuCandidate], k: usize, desc: bool, nulls_first: bool) ->
     }
     k
 }
-
 fn stash_cands(vk: &mut SiftVk, job: &SiftVkJob, keep: usize, src: &[GpuCandidate]) -> bool {
     let cap = keep + src.len();
     let need = (cap * 16) as u64;
@@ -367,24 +345,18 @@ fn stash_cands(vk: &mut SiftVk, job: &SiftVkJob, keep: usize, src: &[GpuCandidat
         vk.topn_buf.resize(cap * 2, 0);
         account_job_host(vk, (need as i64) - (prev as i64));
     }
-    // SAFETY: `topn_buf` has `cap * 2` u64s = `cap` `GpuCandidate`s.
     let dst = unsafe {
         core::slice::from_raw_parts_mut(vk.topn_buf.as_mut_ptr().cast::<GpuCandidate>(), cap)
     };
     dst[keep..keep + src.len()].copy_from_slice(src);
     true
 }
-
 fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let desc = rc.job.topn_desc;
-        let nulls_first = rc.job.topn_nulls;
+        let (desc, nulls_first) = (rc.job.topn_desc, rc.job.topn_nulls);
         let k = rc.job.topn_k as usize;
         let sample = rc.job.ngran.min(8);
-        let mut kept = 0usize;
-        let mut from = 0u32;
-
+        let (mut kept, mut from) = (0usize, 0u32);
         if sample < rc.job.ngran {
             from = sample;
             let mut st = run_scan(rc, 0, sample);
@@ -442,11 +414,8 @@ fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
         SIFT_VK_OK
     }
 }
-
 fn run_status(rc: &mut RunCtx<'_>, mut st: u32) -> u32 {
-    // SAFETY: `rc.job` and `rc.res` are valid.
     if (st == SIFT_VK_OK || st == SIFT_VK_PARTIAL)
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         && !unsafe { sift_vk_sums_finite(rc.job, rc.res) }
     {
         write_cstr(&mut rc.vk.err, "a sum of floats is not finite");
@@ -482,11 +451,6 @@ fn run_status(rc: &mut RunCtx<'_>, mut st: u32) -> u32 {
     }
     st
 }
-
-/// Executes a Vulkan compute job (`sift_vk_run`).
-///
-/// # Safety
-/// `vk`, `job`, and `res` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_run(
     vk: *mut SiftVk,
@@ -494,7 +458,6 @@ pub unsafe extern "C" fn sift_vk_run(
     cancelled: CancelFn,
     res: *mut SiftVkResult,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let t0 = now_ms();
         ptr::write_bytes(res, 0, 1);
@@ -521,12 +484,9 @@ pub unsafe extern "C" fn sift_vk_run(
             return SIFT_VK_FAIL;
         }
         reap_tabs(v);
-
         let (orig_job, res_ref) = (&*job, &mut *res);
-
         let mut sample_vec: Vec<SiftVkGranule> = Vec::new();
-        let mut sample_bytes = 0u64;
-        let mut ordered_job = *orig_job;
+        let (mut sample_bytes, mut ordered_job) = (0u64, *orig_job);
         if orig_job.mode == SIFT_VK_TOPN && orig_job.ngran > 8 {
             let n = orig_job.ngran as usize;
             let need = (n * core::mem::size_of::<SiftVkGranule>()) as u64;
@@ -539,8 +499,7 @@ pub unsafe extern "C" fn sift_vk_run(
             }
             let src = core::slice::from_raw_parts(orig_job.gran, n);
             sample_vec = vec![src[0]; n];
-            let sample = 8usize;
-            let mut next = 0usize;
+            let (sample, mut next) = (8usize, 0usize);
             let mut other = sample;
             for (g, &gr) in src.iter().enumerate() {
                 if next < sample && g == next * n / sample {
@@ -561,7 +520,6 @@ pub unsafe extern "C" fn sift_vk_run(
         } else {
             orig_job
         };
-
         let mut plan = Plan::default();
         if !plan_job(v, active_job, &mut plan) {
             plan_free(v, &mut plan);
@@ -577,7 +535,6 @@ pub unsafe extern "C" fn sift_vk_run(
             }
             return SIFT_VK_NEED_BYTES;
         }
-
         let mut rc = RunCtx {
             vk: v,
             job: active_job,

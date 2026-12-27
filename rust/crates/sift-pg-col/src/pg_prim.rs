@@ -1,11 +1,6 @@
-//! Shared thin PostgreSQL C-API leaf primitives (`host_pg/col_pg_prim.c` + `primitives.c`).
-
 use core::ffi::{c_char, c_int, c_void};
-pub use sift_pg_core::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
-
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
-/// Allocates `n` elements of `T` in `CurrentMemoryContext` via `sift_cpg_palloc`.
+pub use sift_pg_core::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 #[inline]
 pub unsafe fn palloc_cur<T>(
     n: usize,
@@ -28,43 +23,25 @@ pub unsafe fn palloc_cur<T>(
         Ok(ptr.cast())
     }
 }
-
-/// Opens a relation via `sift_cpg_table_open`, returning `Result<*mut c_void, SiftStatus>`.
-#[inline]
-pub unsafe fn table_open_st(
-    oid: u32,
-    mode: c_int,
-    err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
-    let mut rel = core::ptr::null_mut();
-    let st = unsafe { sift_cpg_table_open(oid, mode, &mut rel, err) };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(rel.cast())
-    }
-}
-
-/// Converts a NUL-terminated C string into a PostgreSQL `text` Datum via `sift_cpg_cstr_to_text`.
 #[inline]
 pub unsafe fn cstr_to_text_z(
     s: *const c_char,
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let len = if s.is_null() {
-        0
-    } else {
-        unsafe { core::ffi::CStr::from_ptr(s) }.to_bytes().len() as c_int
-    };
-    unsafe { sift_cpg_cstr_to_text(if s.is_null() { c"".as_ptr() } else { s }, len, out, err) }
+    unsafe {
+        let len = if s.is_null() {
+            0
+        } else {
+            core::ffi::CStr::from_ptr(s).to_bytes().len() as c_int
+        };
+        sift_cpg_cstr_to_text(if s.is_null() { c"".as_ptr() } else { s }, len, out, err)
+    }
 }
-
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     pub fn sift_col_test_inval(idx: *mut HostRel);
 }
-
 #[allow(dead_code)]
 unsafe extern "C" {
     pub fn sift_cpg_mcxt_create(
@@ -128,7 +105,6 @@ unsafe extern "C" {
         needed: c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-
     pub fn sift_cpg_buffile_create(
         interxact: bool,
         out: *mut *mut c_void,
@@ -166,7 +142,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_mcxt_disarm_drop(slot: *mut c_void);
-
     pub fn sift_cpg_rel_oid(rel: *mut HostRel) -> u32;
     pub fn sift_cpg_rel_name(rel: *mut HostRel) -> *const c_char;
     pub fn sift_cpg_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
@@ -178,7 +153,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
     #[link_name = "UnlockPage"]
     pub fn sift_cpg_unlock_page(rel: *mut HostRel, blk: u32, mode: c_int);
-
     pub fn sift_cpg_srf_init(
         fcinfo: *mut HostCallInfo,
         out: *mut *mut c_void,
@@ -203,7 +177,6 @@ unsafe extern "C" {
         out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-
     pub fn sift_cpg_tid_datum(
         blk: u32,
         off: u16,
@@ -382,18 +355,11 @@ unsafe extern "C" {
 pub use crate::pg::externs::sift_host_pg_buffile_read;
 #[allow(unused_imports)]
 pub use crate::pg::externs::sift_host_pg_buffile_write;
-
-/// Registers a Rust `Box::into_raw` pointer for cleanup when `cx` resets/deletes.
-///
-/// # Safety
-/// `cx` must be a valid PG `MemoryContext` (or null for `CurrentMemoryContext`),
-/// `raw` must come from `Box::into_raw`, and `drop_fn` must free it via `Box::from_raw`.
 pub unsafe fn register_box_drop<T>(
     cx: *mut HostMemCtx,
     raw: *mut T,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut slot = core::ptr::null_mut();
         let res = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(
@@ -408,7 +374,6 @@ pub unsafe fn register_box_drop<T>(
         res.map(|()| slot)
     }
 }
-
 pub(crate) unsafe fn init_srf(
     fcinfo: *mut HostCallInfo,
 ) -> Result<*mut c_void, sift_host::SiftError> {

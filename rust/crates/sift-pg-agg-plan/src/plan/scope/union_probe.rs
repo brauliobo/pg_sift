@@ -1,15 +1,3 @@
-//! Union semi-probe caches and C-ABI executor probe entrypoints
-//! (`sift_agg_scope_union_probe_{open,close,has_via_key,has_member}`),
-//! backed by `sift_scope_plan::union_probe_core` and `scope_union_rt`.
-
-use core::cell::RefCell;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_scope_plan::union_probe::ScopeIndexOidCache;
-use sift_scope_plan::union_probe::UnionProbeMemoCache;
-use sift_scope_plan::union_probe::UnionProbeMemoEntry;
-
 use crate::plan::abi::scope::CSiftScopeUnionProbe;
 use crate::plan::common::write_opt;
 use crate::plan::scope::pg_leaf::{
@@ -20,17 +8,17 @@ use crate::plan::scope::union::{
     union_collect_scope_ix, union_find_rev_idx, union_init_qual, union_match_precheck,
     union_open_scope_ix, union_probe_pair, union_probe_twohop, union_try_match_ix,
 };
-
+use core::cell::RefCell;
+use core::ffi::c_void;
+use core::ptr;
+use sift_scope_plan::union_probe::{ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry};
 thread_local! {
     static SCOPE_IX_CACHE_TLS: RefCell<ScopeIndexOidCache> = RefCell::new(ScopeIndexOidCache::new());
     static UNION_MEMO_TLS: RefCell<UnionProbeMemoCache> = RefCell::new(UnionProbeMemoCache::new());
 }
-
-/// Invalidates the per-backend cached `sift_scope` index OID list.
 pub fn union_ix_cache_inval() {
     SCOPE_IX_CACHE_TLS.with(|c| c.borrow_mut().invalidate());
 }
-
 unsafe fn write_union_match_outs(
     e: &UnionProbeMemoEntry,
     scope_ix_out: *mut u32,
@@ -39,7 +27,6 @@ unsafe fn write_union_match_outs(
     key_type_out: *mut u32,
     via_rel_out: *mut u32,
 ) {
-    // SAFETY: caller guarantees output pointers are null or valid writable.
     unsafe {
         write_opt(scope_ix_out, e.scope_ix);
         write_opt(scope_ord_out, e.scope_ord);
@@ -48,11 +35,6 @@ unsafe fn write_union_match_outs(
         write_opt(via_rel_out, e.via_rel);
     }
 }
-
-/// Rust-internal helper `sift_agg_scope_match_union_probe`.
-///
-/// # Safety
-/// All non-null pointers must be valid PG planner/output pointers.
 pub unsafe fn sift_agg_scope_match_union_probe(
     subq: *const c_void,
     scope_ix_out: *mut u32,
@@ -61,7 +43,6 @@ pub unsafe fn sift_agg_scope_match_union_probe(
     key_type_out: *mut u32,
     via_rel_out: *mut u32,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
             let Some((scope_am, has_memo, plan, inval, cid)) = union_match_precheck(subq)? else {
@@ -134,7 +115,6 @@ pub unsafe fn sift_agg_scope_match_union_probe(
         })
     }
 }
-
 fn close_probe_handles(p: &mut CSiftScopeUnionProbe) -> Result<(), sift_host::SiftError> {
     for idx in [p.via_idx, p.leg1_idx, p.leg0_idx] {
         index_close(idx, PG_LOCK_ACCESS_SHARE)?;
@@ -152,13 +132,7 @@ fn close_probe_handles(p: &mut CSiftScopeUnionProbe) -> Result<(), sift_host::Si
     p.leg1_ok = false;
     Ok(())
 }
-
-/// Direct C-ABI export of `sift_agg_scope_union_probe_close` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// `pr` must be a valid writable `SiftScopeUnionProbe`.
 pub unsafe fn sift_agg_scope_union_probe_close(pr: *mut CSiftScopeUnionProbe) {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call((), || {
             let Some(p) = pr.as_mut() else {
@@ -168,18 +142,12 @@ pub unsafe fn sift_agg_scope_union_probe_close(pr: *mut CSiftScopeUnionProbe) {
         });
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_union_probe_open` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// `pr` must be a valid writable `SiftScopeUnionProbe`.
 pub unsafe fn sift_agg_scope_union_probe_open(
     pr: *mut CSiftScopeUnionProbe,
     scope_ix: u32,
     scope_ord: i32,
     target_key: i64,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
             if pr.is_null() {
@@ -238,17 +206,11 @@ pub unsafe fn sift_agg_scope_union_probe_open(
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_union_probe_has_via_key` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// `pr` and `snap` must be valid pointers.
 pub unsafe fn sift_agg_scope_union_probe_has_via_key(
     pr: *const CSiftScopeUnionProbe,
     via_key: i64,
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
             let Some(p) = pr.as_ref() else {
@@ -271,18 +233,12 @@ pub unsafe fn sift_agg_scope_union_probe_has_via_key(
         })
     }
 }
-
-/// Direct C-ABI export of `sift_agg_scope_union_probe_has_member` (`src/agg/star/ffi.h`).
-///
-/// # Safety
-/// `pr`, `econtext`, and `snap` must be valid pointers.
 pub unsafe fn sift_agg_scope_union_probe_has_member(
     pr: *const CSiftScopeUnionProbe,
     member: i64,
     econtext: *mut sift_abi::PgExprContext,
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
-    // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call(false, || {
             let Some(p) = pr.as_ref() else {

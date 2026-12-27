@@ -1,7 +1,6 @@
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use std::sync::OnceLock;
-
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct ApImmutableTags {
     pub(crate) distinct_expr: u64,
@@ -12,7 +11,6 @@ pub(crate) struct ApImmutableTags {
     pub(crate) index_only: u64,
     pub(crate) pg_version: u64,
 }
-
 #[inline]
 pub(crate) fn immutable_tags() -> &'static ApImmutableTags {
     static TAGS: OnceLock<ApImmutableTags> = OnceLock::new();
@@ -30,7 +28,6 @@ pub(crate) fn immutable_tags() -> &'static ApImmutableTags {
         }
     })
 }
-
 #[repr(C)]
 #[derive(Debug, Default)]
 pub(crate) struct ApPlannerSettings {
@@ -59,7 +56,6 @@ unsafe extern "C" {
 #[inline]
 pub(crate) fn planner_settings() -> ApPlannerSettings {
     let mut out = MaybeUninit::<ApPlannerSettings>::uninit();
-    // SAFETY: the C host fills every field of the matching planner snapshot.
     unsafe {
         sift_ap_planner_settings(out.as_mut_ptr());
         out.assume_init()
@@ -82,7 +78,6 @@ unsafe extern "C" {
 }
 pub(crate) fn expression_limits() -> ApExpressionLimits {
     let mut out = ApExpressionLimits::default();
-    // SAFETY: the C host fills a matching planner snapshot.
     unsafe { sift_ap_expression_limits(&raw mut out) };
     out
 }
@@ -103,7 +98,6 @@ unsafe extern "C" {
 }
 pub(crate) fn plan_limits() -> ApPlanLimits {
     let mut out = ApPlanLimits::default();
-    // SAFETY: the C host fills a matching planner snapshot.
     unsafe { sift_ap_plan_limits(&raw mut out) };
     out
 }
@@ -123,7 +117,6 @@ unsafe extern "C" {
 }
 pub(crate) fn planner_constants() -> ApPlannerConstants {
     let mut out = ApPlannerConstants::default();
-    // SAFETY: the C host fills a matching planner snapshot.
     unsafe { sift_ap_planner_constants(&raw mut out) };
     out
 }
@@ -140,7 +133,6 @@ unsafe extern "C" {
 }
 pub(crate) fn plan_methods() -> ApPlanMethods {
     let mut out = ApPlanMethods::default();
-    // SAFETY: the C host fills a matching planner snapshot.
     unsafe { sift_ap_plan_methods(&raw mut out) };
     out
 }
@@ -163,7 +155,6 @@ unsafe extern "C" {
 }
 pub(crate) fn path_settings() -> ApPathSettings {
     let mut out = ApPathSettings::default();
-    // SAFETY: the C host fills a matching planner snapshot.
     unsafe { sift_ap_path_settings(&raw mut out) };
     out
 }
@@ -184,7 +175,6 @@ unsafe extern "C" {
 }
 pub(crate) fn store_settings() -> ApStoreSettings {
     let mut out = ApStoreSettings::default();
-    // SAFETY: the C host fills a matching planner snapshot.
     unsafe { sift_ap_store_settings(&raw mut out) };
     out
 }
@@ -207,7 +197,6 @@ unsafe extern "C" {
 }
 pub(crate) fn scan_settings() -> ApScanSettings {
     let mut out = ApScanSettings::default();
-    // SAFETY: the C host fills a matching planner snapshot.
     unsafe { sift_ap_scan_settings(&raw mut out) };
     out
 }

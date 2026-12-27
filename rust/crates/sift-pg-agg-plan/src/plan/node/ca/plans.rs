@@ -1,5 +1,4 @@
 use super::*;
-
 request!(
     Planstate {
         cache_enabled: bool,

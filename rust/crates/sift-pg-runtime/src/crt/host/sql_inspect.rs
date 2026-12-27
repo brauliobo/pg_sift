@@ -1,32 +1,21 @@
-//! Rust orchestration and unified leaf adapters replacing `src/host_pg/core_sql_misc.c`
-//! (`inspect`, `jsonbuild`, `argext`, `tokenize`, `facet_recheck`, `fsm_struct_reuse`, `page_io`, `filter_build`).
-
 use super::leaf::actions;
 use super::return_value;
 use crate::crt::host::pg;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
-use crate::crt::host::ERRCODE_INSUFFICIENT_PRIVILEGE;
-use crate::crt::host::ERRCODE_OBJECT_NOT_IN_PREREQ;
-use crate::crt::host::ERRCODE_UNDEFINED_TABLE;
-use crate::crt::host::ERRCODE_WRONG_OBJECT_TYPE;
-use crate::crt::host::set_pg_err;
-use crate::crt::host::sift_par_host_pfree;
-use crate::crt::host::sift_r3_host_rel_name;
+use crate::crt::host::{
+    ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_UNDEFINED_TABLE,
+    ERRCODE_WRONG_OBJECT_TYPE, set_pg_err, sift_par_host_pfree, sift_r3_host_rel_name,
+};
 use crate::crt::ops_inspect::sift_rs_r3_inspect_expect_check;
 use crate::crt::{cstr_or_empty, pg_rs_call};
 use crate::root::filter::sift_filter_create;
 use crate::root::span::sift_rs_span_fail_msg;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::argext_ffi::{
     sift_rs_argext_aggref_dir, sift_rs_argext_is_better,
 };
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-
-// ---- Inspect / ACL helpers ----
-
 pub(crate) unsafe fn may_inspect_as_inner(
     user: u32,
     heap: u32,
@@ -44,7 +33,6 @@ pub(crate) unsafe fn may_inspect_as_inner(
         Err(st)
     }
 }
-
 pub(crate) unsafe fn may_inspect_inner(
     heap: u32,
     err: *mut SiftErrBuf,
@@ -52,7 +40,6 @@ pub(crate) unsafe fn may_inspect_inner(
     let uid = unsafe { crate::crt::host::pg_syms::GetUserId() };
     unsafe { may_inspect_as_inner(uid, heap, err) }
 }
-
 pub(crate) unsafe fn may_inspect_rel_inner(
     rel: u32,
     err: *mut SiftErrBuf,
@@ -60,7 +47,6 @@ pub(crate) unsafe fn may_inspect_rel_inner(
     let heap = crate::crt::host::leaf::q_rt::heap_of_rel(rel);
     unsafe { may_inspect_inner(heap, err) }
 }
-
 pub(crate) unsafe fn inspect_require_ready_inner(
     index: *mut HostRel,
     eb: *mut SiftErrBuf,
@@ -82,12 +68,10 @@ pub(crate) unsafe fn inspect_require_ready_inner(
         SiftStatus::Ok
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inspect_require_ready(index: *mut HostRel) {
     unsafe { pg_rs_call(index, |eb| inspect_require_ready_inner(index, eb)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
     unsafe {
@@ -104,18 +88,16 @@ pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
         )
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_may_read_stats() -> bool {
     crate::crt::host::leaf::q::may_read_stats() != 0
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_require_stats_reader(fn_name: *const c_char) {
-    if !unsafe { sift_may_read_stats() } {
-        let name = unsafe { cstr_or_empty(fn_name) };
-        let msg = format!("permission denied for function {name}");
-        unsafe {
+    unsafe {
+        if !sift_may_read_stats() {
+            let name = cstr_or_empty(fn_name);
+            let msg = format!("permission denied for function {name}");
             pg_rs_call(ptr::null_mut(), |eb| {
                 set_pg_err(
                     eb,
@@ -128,7 +110,6 @@ pub unsafe extern "C" fn sift_require_stats_reader(fn_name: *const c_char) {
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
     unsafe {
@@ -137,7 +118,6 @@ pub unsafe extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut c_void {
     unsafe {
@@ -154,7 +134,6 @@ pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) 
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_try_open_listed(
     relid: u32,
@@ -176,7 +155,6 @@ pub unsafe extern "C" fn sift_try_open_listed(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_try_index_open_nowait(
     relid: u32,
@@ -198,7 +176,6 @@ pub unsafe extern "C" fn sift_try_index_open_nowait(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
     unsafe {
@@ -207,7 +184,6 @@ pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
     unsafe {
@@ -224,7 +200,6 @@ pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
         )
     }
 }
-
 pub(crate) unsafe fn set_rel_priv_denied(
     relid: u32,
     heap: u32,
@@ -254,7 +229,6 @@ pub(crate) unsafe fn set_rel_priv_denied(
         set_pg_err(eb, ERRCODE_INSUFFICIENT_PRIVILEGE, &msg, Some(&det), None)
     }
 }
-
 pub unsafe extern "C" fn require_inspect_access(relid: u32) {
     unsafe {
         if !sift_may_inspect_rel(relid) {
@@ -262,7 +236,6 @@ pub unsafe extern "C" fn require_inspect_access(relid: u32) {
         }
     }
 }
-
 pub(crate) unsafe fn check_inspect_inner(relid: u32, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let heap = crate::crt::host::leaf::q_rt::heap_of_rel(relid);
@@ -273,18 +246,16 @@ pub(crate) unsafe fn check_inspect_inner(relid: u32, eb: *mut SiftErrBuf) -> Sif
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_inspect(relid: u32) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| check_inspect_inner(relid, eb)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: *const c_char) {
-    if partitioned {
-        let n = unsafe { cstr_or_empty(name) };
-        let msg = format!("\"{n}\" is a partitioned index, which holds no data");
-        unsafe {
+    unsafe {
+        if partitioned {
+            let n = cstr_or_empty(name);
+            let msg = format!("\"{n}\" is a partitioned index, which holds no data");
             pg_rs_call(ptr::null_mut(), |eb| {
                 set_pg_err(
                     eb,
@@ -297,7 +268,6 @@ pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: 
         }
     }
 }
-
 pub(crate) unsafe fn inspect_expect_inner(
     relid: u32,
     want: *const c_char,
@@ -340,7 +310,6 @@ pub(crate) unsafe fn inspect_expect_inner(
         st
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inspect_expect(
     relid: u32,
@@ -353,7 +322,6 @@ pub unsafe extern "C" fn sift_inspect_expect(
         });
     }
 }
-
 pub(crate) unsafe fn sift_crt_may_inspect_sql(
     isnull: bool,
     relid: u32,
@@ -377,13 +345,11 @@ pub(crate) unsafe fn sift_crt_may_inspect_sql(
         Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn sift_crt_require_owner(
     isnull: bool,
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oid = if isnull { 0 } else { relid };
         let user = crate::crt::host::pg_syms::GetOuterUserId();
@@ -403,7 +369,6 @@ pub(crate) unsafe fn sift_crt_require_owner(
             }
             return SiftStatus::Ok;
         }
-
         require_rel_acl(
             oid,
             |rel, ok| pg::sift_crt_pg_is_owner(u64::from(user), rel, ok, err),
@@ -412,29 +377,32 @@ pub(crate) unsafe fn sift_crt_require_owner(
         )
     }
 }
-
 unsafe fn require_rel_acl(
     oid: u32,
     check: impl FnOnce(u64, &mut u64) -> SiftStatus,
     denied: unsafe extern "C" fn(u64, *mut SiftErrBuf) -> SiftStatus,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut verified = 0;
-    st_try!(unsafe { pg::sift_crt_pg_must_exist(u64::from(oid), &mut verified, err) });
-    let mut ok = 0;
-    st_try!(check(verified, &mut ok));
-    if ok == 0 {
-        return unsafe { denied(u64::from(oid), err) };
+    unsafe {
+        let mut verified = 0;
+        st_try!(pg::sift_crt_pg_must_exist(
+            u64::from(oid),
+            &mut verified,
+            err
+        ));
+        let mut ok = 0;
+        st_try!(check(verified, &mut ok));
+        if ok == 0 {
+            return denied(u64::from(oid), err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_crt_require_select(
     isnull: bool,
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oid = if isnull { 0 } else { relid };
         if oid == 0 {
@@ -447,7 +415,6 @@ pub(crate) unsafe fn sift_crt_require_select(
             );
         }
         let user = crate::crt::host::pg_syms::GetOuterUserId();
-
         require_rel_acl(
             oid,
             |rel, ok| pg::sift_crt_pg_acl_check(u64::from(user), rel, 1 << 1, ok, err),
@@ -456,7 +423,6 @@ pub(crate) unsafe fn sift_crt_require_select(
         )
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_catalog_trigger(
     fcinfo: *mut HostCallInfo,
@@ -465,16 +431,12 @@ pub unsafe extern "C" fn sift_check_catalog_trigger(
 ) {
     unsafe { crate::crt::host::crt_pg_void3_inspect_cat_trig_chk(fcinfo.cast(), fn_name, catalog) };
 }
-
-// ---- json_build_object ----
-
 pub(crate) unsafe fn sift_crt_json_build_object(
     fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match crate::crt::host::outputs(|(result_ret, result_u0)| {
             actions::jsonb_build_obj(fcinfo.cast(), result_ret, result_u0, err)
@@ -482,14 +444,12 @@ pub(crate) unsafe fn sift_crt_json_build_object(
             Ok((result_ret, result_u0)) => {
                 *out_datum = result_ret as usize;
                 *out_isnull = result_u0 != 0;
-
                 SiftStatus::Ok
             }
             Err(st) => st,
         }
     }
 }
-
 pub unsafe fn sift_json_build_object_calls(q: *mut c_void) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
@@ -497,14 +457,10 @@ pub unsafe fn sift_json_build_object_calls(q: *mut c_void) -> bool {
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_json_build_object_swap(q: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_json_swap(q, eb)) };
 }
-
-// ---- argext SQL aggregate orchestration (moved from `core_sql_misc.c`) ----
-
 #[repr(C)]
 struct CSiftArgState {
     m: *mut c_void,
@@ -513,7 +469,6 @@ struct CSiftArgState {
     cmp: usize,
     val: usize,
 }
-
 pub(crate) unsafe fn sift_crt_argext_trans(
     fcinfo: *mut HostCallInfo,
     dir: c_int,
@@ -521,7 +476,6 @@ pub(crate) unsafe fn sift_crt_argext_trans(
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cx = ptr::null_mut();
         st_try!(return_value(&mut cx, |result| {
@@ -536,7 +490,6 @@ pub(crate) unsafe fn sift_crt_argext_trans(
         if pg::sift_crt_pg_arg_null(fcinfo.cast(), 2) != 0 {
             *out_isnull = s.is_null();
             *out_datum = s as usize;
-
             return SiftStatus::Ok;
         }
         let cmp_arg = pg::sift_crt_pg_arg(fcinfo.cast(), 2);
@@ -565,7 +518,6 @@ pub(crate) unsafe fn sift_crt_argext_trans(
                 Ok(false) => {
                     *out_isnull = false;
                     *out_datum = s as usize;
-
                     return SiftStatus::Ok;
                 }
                 Err(st) => return st,
@@ -585,14 +537,11 @@ pub(crate) unsafe fn sift_crt_argext_trans(
             u64::from(val_null),
             err,
         ));
-
         *out_isnull = false;
         *out_datum = s as usize;
-
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_crt_argext_combine(
     fcinfo: *mut HostCallInfo,
     dir: c_int,
@@ -600,7 +549,6 @@ pub(crate) unsafe fn sift_crt_argext_combine(
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cx = ptr::null_mut();
         st_try!(return_value(&mut cx, |result| {
@@ -619,7 +567,6 @@ pub(crate) unsafe fn sift_crt_argext_combine(
         if b.is_null() || !(*b).has {
             *out_isnull = a.is_null();
             *out_datum = a as usize;
-
             return SiftStatus::Ok;
         }
         if a.is_null() {
@@ -646,14 +593,11 @@ pub(crate) unsafe fn sift_crt_argext_combine(
                 err,
             ));
         }
-
         *out_isnull = false;
         *out_datum = a as usize;
-
         SiftStatus::Ok
     }
 }
-
 unsafe fn argext_alloc_state(
     cx: *mut HostMemCtx,
     meta: *mut c_void,
@@ -677,7 +621,6 @@ unsafe fn argext_alloc_state(
     unsafe { (*s).m = meta };
     Ok(s)
 }
-
 unsafe fn argext_is_better(
     s: *mut CSiftArgState,
     cmp_arg: u64,
@@ -695,7 +638,6 @@ unsafe fn argext_is_better(
     }
     Ok(sift_rs_argext_is_better(dir, cmp_res))
 }
-
 pub(crate) unsafe fn sift_crt_argext_serial(
     fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
@@ -710,7 +652,6 @@ pub(crate) unsafe fn sift_crt_argext_serial(
     unsafe { *out_datum = d as usize };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_crt_argext_deserial(
     fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
@@ -725,7 +666,6 @@ pub(crate) unsafe fn sift_crt_argext_deserial(
     unsafe { *out_datum = d as usize };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_crt_argext_final(
     fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
@@ -753,15 +693,11 @@ pub(crate) unsafe fn sift_crt_argext_final(
     }
     SiftStatus::Ok
 }
-
 pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const c_void) -> c_int {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
             let mut name = 0;
-            let st = crate::crt::host::pg::sift_crt_pg_agg_name(a, &mut name, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(crate::crt::host::pg::sift_crt_pg_agg_name(a, &mut name, eb));
             let name = name as usize as *mut c_char;
             *out = sift_rs_argext_aggref_dir(name, false, false, false, false, false);
             if !name.is_null() {
@@ -771,9 +707,6 @@ pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const c_void) -> c_int {
         })
     }
 }
-
-// ---- Tokenize / Facet recheck / FSM struct reuse / Page / Span / Filter ----
-
 pub unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -781,14 +714,12 @@ pub unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void)
         });
     }
 }
-
 pub(crate) unsafe fn sift_crt_tokenize(
     fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { actions::tokenize_exec(fcinfo.cast(), err) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_facet_recheck_begin(
     r: *mut c_void,
@@ -810,7 +741,6 @@ pub unsafe extern "C" fn sift_facet_recheck_begin(
         });
     }
 }
-
 pub unsafe fn sift_facet_recheck_verify(
     arg: *mut c_void,
     tid: *mut c_void,
@@ -825,12 +755,10 @@ pub unsafe fn sift_facet_recheck_verify(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_facet_recheck_end(r: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_facet_end(r, eb)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *const c_void, n: u32) {
     unsafe {
@@ -844,7 +772,6 @@ pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *cons
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_struct_reuse_redo(r: *mut c_void) {
     unsafe {
@@ -853,7 +780,6 @@ pub unsafe extern "C" fn sift_fsm_struct_reuse_redo(r: *mut c_void) {
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_init(page: *mut c_char, ptype: c_int, gen_id: u64) {
     unsafe {
@@ -864,7 +790,6 @@ pub unsafe extern "C" fn sift_page_init(page: *mut c_char, ptype: c_int, gen_id:
         );
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_span_fail(what: *const c_char, need: usize, have: usize) {
     let mut msg: [c_char; 256] = [0; 256];
@@ -875,7 +800,6 @@ pub unsafe extern "C" fn sift_span_fail(what: *const c_char, need: usize, have: 
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_filter_build(
     tbm: *mut c_void,

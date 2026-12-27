@@ -1,5 +1,4 @@
 use sift_pg_table::host::CompactHost;
-
 pub(super) static TABLE: CompactHost = CompactHost {
     #[cfg(feature = "host-pg")]
     sift_col_meta_note_ok:
@@ -48,7 +47,6 @@ pub(super) static TABLE: CompactHost = CompactHost {
                                        seal_hc,
                                        prechecked,
                                        nprechecked| {
-        // SAFETY: the caller upholds the contract of the target.
         unsafe {
             crate::f2::storage::compact::vac_req_seal::sift_f2_vac_settle_or_seal_parts(
                 rel,

@@ -1,5 +1,9 @@
-//! Direct C-ABI granule collector replacing `src/col/f2/granules.c`.
-
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::abi::consts::{
+    SEC_GRANULE_TSTRIDE, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_PREAGG,
+};
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartitionEntry};
+use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::l0::delvec::api::sift_dv_read;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::f2::storage::part::base::read::sift_part_section;
@@ -7,15 +11,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
-use crate::f2::storage::abi::SiftPartDesc;
-use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartitionEntry};
-use crate::f2::storage::common::host_alloc_bytes;
-
-use crate::f2::storage::abi::consts::{
-    SEC_GRANULE_TSTRIDE, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_PREAGG,
-};
-
 unsafe fn sift_part_open_desc(
     rel: *mut sift_abi::HostRel,
     d: *const SiftPartDesc,
@@ -23,7 +18,6 @@ unsafe fn sift_part_open_desc(
 ) -> *mut CSiftPart {
     unsafe { crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id) }
 }
-
 #[inline]
 unsafe fn sift_manifest_read_range(
     rel: *mut sift_abi::HostRel,
@@ -38,7 +32,6 @@ unsafe fn sift_manifest_read_range(
         )
     }
 }
-
 #[inline]
 unsafe fn sift_manifest_read_parts(
     rel: *mut sift_abi::HostRel,
@@ -50,20 +43,13 @@ unsafe fn sift_manifest_read_parts(
     })
     .cast()
 }
-
 use crate::f2::storage::compact::runner::adopt_api::sift_part_granule_dir;
-
-/// Emits granule rows for one Format 2 part into `rsi` (`sift_f2_granules_emit_part`).
-///
-/// # Safety
-/// `rel`, `d`, and `arg` (`ReturnSetInfo *`) must be valid.
 pub(crate) unsafe fn sift_f2_granules_emit_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     d: *const SiftPartDesc,
     arg: *mut c_void,
 ) {
-    // SAFETY: zero live `Drop` locals; reads part metadata and emits each granule row.
     unsafe {
         let desc = &*d;
         let part = sift_part_open_desc(rel, d, part_id as u32);
@@ -105,13 +91,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
         }
     }
 }
-
-/// Walks all manifest parts of a Format 2 relation and emits their granules (`sift_f2_granules_walk_manifest`).
-///
-/// # Safety
-/// `rel` and `rsi` must be valid.
 pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: *mut sift_abi::HostRel, rsi: *mut c_void) {
-    // SAFETY: zero live `Drop` locals; reads manifest partitions and parts.
     unsafe {
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
         for i in 0..mr.n.max(0) as usize {

@@ -1,31 +1,18 @@
-//! C-ABI FFI exports for Format 1 free-list profile & space-mode state
-//! (`src/core/f1/page.h`), replacing the pure logic of `src/core/f1/freelist/freelist.c`.
-
+use crate::dml::store_ks::CSiftFreeExtent;
+use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use core::{ptr, slice};
-
-use crate::dml::store_ks::CSiftFreeExtent;
-use crate::table::host_helpers::{host_alloc, host_free};
-
-/// Global space-mode state shared with `core/f1/freelist/alloc.c` and `core/f1/space/space.c`.
 #[unsafe(no_mangle)]
 pub static space_written: AtomicU64 = AtomicU64::new(0);
-
-/// Global exclusive space-mode flag shared with `core/f1/freelist/int.h`.
 #[unsafe(no_mangle)]
 pub static space_exclusive: AtomicBool = AtomicBool::new(false);
-
-/// Global space-mode block limit shared with `core/f1/freelist/int.h`.
 #[unsafe(no_mangle)]
 pub static space_limit: AtomicU32 = AtomicU32::new(u32::MAX);
-
-/// Returns total blocks written during space compaction (`sift_store_space_written`).
 pub fn sift_store_space_written() -> u64 {
     space_written.load(Ordering::Relaxed)
 }
-
 /// C-ABI mirror of `SiftFreeProfile` in `src/core/f1/freelist/freelist.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -36,17 +23,11 @@ pub struct SiftFreeProfileC {
     pub before: *mut i64,
     pub min_run: u32,
 }
-
-/// Builds a sorted `SiftFreeProfile` from collected reusable extents (`sift_rs_free_profile_build`).
-///
-/// # Safety
-/// `ext` must hold `n` readable entries when `n > 0`.
 pub unsafe extern "C" fn sift_rs_free_profile_build(
     ext: *const CSiftFreeExtent,
     n: c_int,
     min_run: u32,
 ) -> *mut SiftFreeProfileC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n.max(0) as usize;
         let mut items = if nu == 0 || ext.is_null() {
@@ -55,7 +36,6 @@ pub unsafe extern "C" fn sift_rs_free_profile_build(
             slice::from_raw_parts(ext, nu).to_vec()
         };
         items.sort_unstable_by_key(|e| e.start);
-
         let p = host_alloc(ptr::null_mut(), size_of::<SiftFreeProfileC>(), 8, true)
             .cast::<SiftFreeProfileC>();
         if p.is_null() {
@@ -75,12 +55,10 @@ pub unsafe extern "C" fn sift_rs_free_profile_build(
         let mut acc = 0i64;
         for (i, item) in items.iter().enumerate() {
             acc += i64::from(item.nblocks);
-
             *start.add(i) = item.start;
             *end.add(i) = item.start + item.nblocks;
             *before.add(i + 1) = acc;
         }
-
         *p = SiftFreeProfileC {
             n: cnt as c_int,
             start,
@@ -88,17 +66,10 @@ pub unsafe extern "C" fn sift_rs_free_profile_build(
             before,
             min_run,
         };
-
         p
     }
 }
-
-/// Counts reusable free blocks before `limit` in `p` (`sift_free_profile_below`).
-///
-/// # Safety
-/// `p` must be a valid `SiftFreeProfileC`.
 pub unsafe fn sift_free_profile_below(p: *const SiftFreeProfileC, limit: u32) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() {
             return 0;
@@ -120,16 +91,10 @@ pub unsafe fn sift_free_profile_below(p: *const SiftFreeProfileC, limit: u32) ->
         blocks
     }
 }
-
-/// Frees a `SiftFreeProfile` (`sift_free_profile_free`).
-///
-/// # Safety
-/// `p` must be a valid `SiftFreeProfileC` allocated by `sift_store_free_profile`.
 pub unsafe fn sift_free_profile_free(p: *mut SiftFreeProfileC) {
     if p.is_null() {
         return;
     }
-    // SAFETY: frees fields and struct allocated by host allocator.
     unsafe {
         host_free((*p).start);
         host_free((*p).end);

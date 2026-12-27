@@ -1,20 +1,4 @@
-//! Format 1 store segment test harness (`sift_test_seg_*`, `sift_test_journal_work`,
-//! `sift_test_pjdir_*`, `sift_maint_relocate_test`, `sift_test_open_*`), replacing
-//! `src/host_pg/core_test_f1_store_pg.c` and F1 test hooks.
-
 pub(super) mod prelude {
-    pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
-    pub(crate) use core::mem::size_of;
-    pub(crate) use core::ptr;
-    pub(crate) use core::sync::atomic::Ordering;
-    pub(crate) use std::ffi::CString;
-
-    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
-    pub(crate) use sift_f1_store::dir_substrate::wire::{
-        SIFT_FORMAT_MAJOR, SIFT_MAGIC, SiftSegKind,
-    };
-
     pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::crt::pg_rs_call;
     pub(crate) use crate::crt::test::CtResult;
@@ -53,25 +37,31 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::f1::tomb::ops::{J_PAGES_READ, J_PAGES_SKIPPED, J_RECORDS_READ};
     pub(crate) use crate::f1::tomb::runtime::sift_tomb_find_seg;
+    pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
+    pub(crate) use core::mem::size_of;
+    pub(crate) use core::ptr;
+    pub(crate) use core::sync::atomic::Ordering;
+    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
+    pub(crate) use sift_f1_store::dir_substrate::wire::{
+        SIFT_FORMAT_MAJOR, SIFT_MAGIC, SiftSegKind,
+    };
+    pub(crate) use std::ffi::CString;
 }
 pub(super) use crate::abi::consts::{
     ERRCODE_WRONG_OBJECT_TYPE, RELKIND_INDEX, RELKIND_RELATION, SIFT_MAINT_LOCK_BLKNO,
 };
 use crate::crt::test::TestRelation;
 use crate::crt::test::f1_store::prelude::*;
-pub(crate) use crate::crt::test::f1_store_ops::alloc_many_rs;
-pub(crate) use crate::crt::test::f1_store_ops::dispatch;
-pub(crate) use crate::crt::test::f1_store_ops::seg_drop_rs;
-pub(crate) use crate::crt::test::f1_store_ops::seg_write_rs;
-pub(crate) use crate::crt::test::f1_store_ops::sweep_rs;
+pub(crate) use crate::crt::test::f1_store_ops::{
+    alloc_many_rs, dispatch, seg_drop_rs, seg_write_rs, sweep_rs,
+};
 use sift_pg_base::pg_leaf;
-
 pub(super) const MAX_RANDOM_PIECE: usize = 3 * SIFT_PAGE_PAYLOAD;
 pub(super) use crate::abi::consts::SIFT_WRITE_SHARED;
 pub(super) use sift_abi::format::MAX_LOCKED_PAGES as SIFT_ALLOC_MAX_LOCKED;
 pub(super) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
 pub(super) const AHEAD_PIECES: usize = 40;
-
 #[derive(Clone, Default)]
 pub(crate) struct TestSegRs {
     pub generation: u64,
@@ -83,13 +73,11 @@ pub(crate) struct TestSegRs {
     pub align: u32,
     pub extents: Vec<CSiftExtent>,
 }
-
 pub(super) struct AheadPieces {
     pub(super) next: usize,
     pub(super) off: [u64; AHEAD_PIECES],
     pub(super) len: [u32; AHEAD_PIECES],
 }
-
 pub(crate) fn maint_lock(
     idx: *mut sift_abi::HostRel,
     excl: bool,
@@ -98,11 +86,9 @@ pub(crate) fn maint_lock(
     let st = lock_page(idx, SIFT_MAINT_LOCK_BLKNO, excl, err);
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
-
 pub(crate) fn maint_unlock(idx: *mut sift_abi::HostRel, excl: bool) {
     unlock_page(idx, SIFT_MAINT_LOCK_BLKNO, excl);
 }
-
 fn open_checked(
     relid: u32,
     mode: i64,
@@ -129,7 +115,6 @@ fn open_checked(
     }
     Ok(a.p0)
 }
-
 pub(crate) fn open_index(
     relid: u32,
     mode: i64,
@@ -138,11 +123,9 @@ pub(crate) fn open_index(
 ) -> CtResult<*mut c_void> {
     open_checked(relid, mode, want, false, err)
 }
-
 pub(crate) fn open_store(relid: u32, mode: i64, err: *mut SiftErrBuf) -> CtResult<*mut c_void> {
     open_checked(relid, mode, None, true, err)
 }
-
 pub(crate) fn close_rel(
     rel: *mut sift_abi::HostRel,
     mode: i64,
@@ -151,14 +134,12 @@ pub(crate) fn close_rel(
     let mut a = pg_leaf!(TestRelation; n0: 1, p0: rel, i0: mode);
     crate::crt::test::checked(unsafe { a.call(err) })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_open_index_am(
     relid: u32,
     mode: c_int,
     want: *const c_char,
 ) -> *mut sift_abi::HostRel {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut out = ptr::null_mut();
         let w = if want.is_null() {
@@ -166,7 +147,6 @@ pub unsafe extern "C" fn sift_test_open_index_am(
         } else {
             Some(CStr::from_ptr(want).to_string_lossy().into_owned())
         };
-
         pg_rs_call(ptr::null_mut(), |eb| {
             match open_index(relid, i64::from(mode), w.as_deref(), eb) {
                 Ok(r) => {
@@ -176,11 +156,9 @@ pub unsafe extern "C" fn sift_test_open_index_am(
                 Err(st) => st,
             }
         });
-
         out.cast()
     }
 }
-
 pub(crate) fn sleep_ms_rs(mut ms: i32, err: *mut SiftErrBuf) -> CtResult<()> {
     while ms > 0 {
         pg_f1_check_int(err)?;
@@ -190,7 +168,6 @@ pub(crate) fn sleep_ms_rs(mut ms: i32, err: *mut SiftErrBuf) -> CtResult<()> {
     }
     Ok(())
 }
-
 pub(super) fn fill_pattern(seed: u64, mut k: u64, dst: &mut [u8]) {
     let mut pos = 0usize;
     while pos < dst.len() {
@@ -203,7 +180,6 @@ pub(super) fn fill_pattern(seed: u64, mut k: u64, dst: &mut [u8]) {
         k += n as u64;
     }
 }
-
 #[inline]
 pub(super) fn next_piece(rng: &mut u64, piece: u32, left: u64) -> u32 {
     let r = sift_mix64(*rng);
@@ -220,7 +196,6 @@ pub(super) fn next_piece(rng: &mut u64, piece: u32, left: u64) -> u32 {
     };
     len.min(left) as u32
 }
-
 pub(super) fn aligned_pos(mut pos: u64, align: u32) -> u64 {
     loop {
         let inp = (pos % SIFT_PAGE_PAYLOAD as u64) as usize;
@@ -232,7 +207,6 @@ pub(super) fn aligned_pos(mut pos: u64, align: u32) -> u64 {
         pos += room as u64;
     }
 }
-
 pub(crate) fn write_test_segment_rs(
     wt: *mut c_void,
     generation: u64,
@@ -290,7 +264,6 @@ pub(crate) fn write_test_segment_rs(
         ptr::write_unaligned(h.cast::<u64>(), generation);
         ptr::write_unaligned(h.add(8).cast::<u64>(), payload);
         ptr::write_unaligned(h.add(24).cast::<u64>(), seed);
-        // sections[0].len at 64+8=72, sections[1].len at 80+8=88, sections[2].len at 96+8=104
         ptr::write_unaligned(h.add(72).cast::<u64>(), total_bytes);
         ptr::write_unaligned(h.add(88).cast::<u64>(), u64::from(piece));
         ptr::write_unaligned(h.add(104).cast::<u64>(), u64::from(align));
@@ -315,52 +288,53 @@ pub(crate) fn write_test_segment_rs(
     };
     Ok(())
 }
-
 pub(crate) fn find_segment_rs(
     index: *mut sift_abi::HostRel,
     generation: u64,
     err: *mut SiftErrBuf,
 ) -> CtResult<Option<TestSegRs>> {
-    let mut snap = ptr::null_mut();
-    let st = dir_read_rs(index, true, ptr::null(), &mut snap, err);
-    if !st.is_ok() {
-        return Err(st);
-    }
-    let hit = unsafe { (*snap).segs_slice() }
-        .iter()
-        .copied()
-        .find(|s| s.generation == generation);
-    unsafe { sift_dir_free(snap) };
-    let Some(s) = hit else {
-        return Ok(None);
-    };
-    let (buf, p) =
-        crate::f1::store::host::read_buf_mode(index, s.header_blk, 0, PG_BUF_SHARE, err)?;
-    let st = check_page_rs(index, buf, SIFT_PT_SEGHEADER, generation, err);
-    if !st.is_ok() {
-        unsafe { UnlockReleaseBuffer(buf) };
-        return Err(st);
-    }
-    let seg = unsafe {
-        let h = p.add(SIFT_PAGE_DATA_OFFSET);
-        let nextents =
-            (ptr::read_unaligned(h.add(128).cast::<u32>()) as usize).min(SIFT_MAX_EXTENTS);
-        let exts = core::slice::from_raw_parts(h.add(132).cast::<CSiftExtent>(), nextents).to_vec();
-        TestSegRs {
-            generation,
-            header: s.header_blk,
-            size: ptr::read_unaligned(h.add(72).cast::<u64>()),
-            payload: ptr::read_unaligned(h.add(8).cast::<u64>()),
-            seed: ptr::read_unaligned(h.add(24).cast::<u64>()),
-            piece: ptr::read_unaligned(h.add(88).cast::<u64>()) as u32,
-            align: ptr::read_unaligned(h.add(104).cast::<u64>()) as u32,
-            extents: exts,
+    unsafe {
+        let mut snap = ptr::null_mut();
+        let st = dir_read_rs(index, true, ptr::null(), &mut snap, err);
+        if !st.is_ok() {
+            return Err(st);
         }
-    };
-    unsafe { UnlockReleaseBuffer(buf) };
-    Ok(Some(seg))
+        let hit = ((*snap).segs_slice())
+            .iter()
+            .copied()
+            .find(|s| s.generation == generation);
+        sift_dir_free(snap);
+        let Some(s) = hit else {
+            return Ok(None);
+        };
+        let (buf, p) =
+            crate::f1::store::host::read_buf_mode(index, s.header_blk, 0, PG_BUF_SHARE, err)?;
+        let st = check_page_rs(index, buf, SIFT_PT_SEGHEADER, generation, err);
+        if !st.is_ok() {
+            UnlockReleaseBuffer(buf);
+            return Err(st);
+        }
+        let seg = {
+            let h = p.add(SIFT_PAGE_DATA_OFFSET);
+            let nextents =
+                (ptr::read_unaligned(h.add(128).cast::<u32>()) as usize).min(SIFT_MAX_EXTENTS);
+            let exts =
+                core::slice::from_raw_parts(h.add(132).cast::<CSiftExtent>(), nextents).to_vec();
+            TestSegRs {
+                generation,
+                header: s.header_blk,
+                size: ptr::read_unaligned(h.add(72).cast::<u64>()),
+                payload: ptr::read_unaligned(h.add(8).cast::<u64>()),
+                seed: ptr::read_unaligned(h.add(24).cast::<u64>()),
+                piece: ptr::read_unaligned(h.add(88).cast::<u64>()) as u32,
+                align: ptr::read_unaligned(h.add(104).cast::<u64>()) as u32,
+                extents: exts,
+            }
+        };
+        UnlockReleaseBuffer(buf);
+        Ok(Some(seg))
+    }
 }
-
 pub(super) fn mismatch_err(
     index: *mut sift_abi::HostRel,
     seg: &TestSegRs,
@@ -374,20 +348,18 @@ pub(super) fn mismatch_err(
     );
     raise_damage_index(index, &msg, None, None, err)
 }
-
 pub(crate) fn ahead_next_cb(arg: *mut c_void, off: *mut u64, len: *mut u64) -> bool {
-    let p = unsafe { &mut *(arg.cast::<AheadPieces>()) };
-    if p.next == AHEAD_PIECES {
-        return false;
-    }
     unsafe {
+        let p = &mut *(arg.cast::<AheadPieces>());
+        if p.next == AHEAD_PIECES {
+            return false;
+        }
         *off = p.off[p.next];
         *len = u64::from(p.len[p.next]);
+        p.next += 1;
+        true
     }
-    p.next += 1;
-    true
 }
-
 pub(crate) fn read_segment_rs(
     index: *mut sift_abi::HostRel,
     seg: &TestSegRs,
@@ -398,7 +370,6 @@ pub(crate) fn read_segment_rs(
     let sr = sr_buf.as_mut_ptr().cast::<c_void>();
     let mut ia = pg_leaf!(TestRelation; n0: 12, p2: seg.extents.as_ptr().cast_mut(), p1: index, p0: sr, i0: seg.extents.len() as i64, u0: seg.generation);
     crate::crt::test::checked(unsafe { ia.call(err) })?;
-
     let sr_get =
         |off: u64, len: usize, scratch: *mut u8, eb: *mut SiftErrBuf| -> CtResult<*const u8> {
             let mut ga =
@@ -410,7 +381,6 @@ pub(crate) fn read_segment_rs(
         let mut pa = pg_leaf!(TestRelation; n0: 13, p0: sr, u1: seg.size, u0: 0);
         crate::crt::test::checked(unsafe { pa.call(eb) })
     };
-
     let res: CtResult<u64> = (|| match mode {
         5 => {
             if seg.size < 32 {

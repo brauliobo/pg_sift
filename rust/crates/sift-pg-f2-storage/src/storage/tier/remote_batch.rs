@@ -1,18 +1,10 @@
-//! Batched range reader (`sift_tier_remote_read_ranges`) split from `tier_remote.rs`.
-
+use crate::f2::storage::abi::SIFT_TIER_FETCH_BATCH;
+use crate::f2::storage::preagg::v2_wire::range_within;
 use crate::f2::storage::tier::cache_api::sift_tier_cache_forget;
-use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
-
-use sift_f2_tier::crypto::crc32c_extend;
-use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
-use sift_host::SiftError;
-
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
-
-use crate::f2::storage::preagg::v2_wire::range_within;
+use crate::f2::storage::tier::policy::op_dispatch::sift_r3_cache_read_batch_staged_try;
 use crate::f2::storage::tier::prefetch::CTierVia;
 use crate::f2::storage::tier::remote::{
     range_verified_resident, remote_read_impl, sift_r3_pf_read_try, sift_tier_cache_slot_gen,
@@ -21,11 +13,11 @@ use crate::f2::storage::tier::remote::{
 use crate::f2::storage::tier::upload::{
     CByteRange, CTierReadReq, CTierReadStage, CTierRemote, cstr_str, stream_base,
 };
-
-use crate::f2::storage::abi::SIFT_TIER_FETCH_BATCH;
-
-use crate::f2::storage::tier::policy::op_dispatch::sift_r3_cache_read_batch_staged_try;
-
+use core::ffi::{c_char, c_int};
+use core::{ptr, slice};
+use sift_f2_tier::crypto::crc32c_extend;
+use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
+use sift_host::SiftError;
 fn verify_batch(
     via: &CTierVia,
     r: &mut CTierRemote,
@@ -34,7 +26,6 @@ fn verify_batch(
     spans: &[(u32, u32)],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let base = stream_base(r);
         let mut bufs: Vec<Vec<u8>> = Vec::with_capacity(spans.len());
@@ -133,9 +124,6 @@ fn verify_batch(
         Ok(rc)
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_tier_remote_read_ranges`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
     via: *const CTierVia,
@@ -146,7 +134,6 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         rc_out.write(SIFT_TIER_OK);
         if nreqs <= 0 {
@@ -167,20 +154,17 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
             rc_out.write(rc);
             return Ok(());
         }
-        let stream_len = rem.hdr.stream_len;
-        let rem_key = rem.key;
+        let (stream_len, rem_key) = (rem.hdr.stream_len, rem.key);
         let check_q_range = |off: u64, len: u32| -> bool {
             if range_within(off, u64::from(len), stream_len) {
                 return true;
             }
             let ks = cstr_str(rem_key.as_ptr());
-
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_ARG,
                 &format!("a read is outside the stream of object {ks}"),
             ));
-
             false
         };
         if !rem.pf.is_null() {
@@ -235,7 +219,6 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
             }
             return Ok(());
         }
-
         let mut pos = 0usize;
         while pos < all_reqs.len() {
             let chunk = &all_reqs[pos..(pos + 64).min(all_reqs.len())];
@@ -265,21 +248,18 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                 }
                 if end < q.off + u64::from(q.len) {
                     let ks = cstr_str(rem.key.as_ptr());
-
                     rc_out.write(write_tier_err(
                         tier_err,
                         SIFT_TIER_E_CORRUPT,
                         &format!("a read of object {ks} has bytes without a checksum"),
                     ));
-
                     return Ok(());
                 }
                 covers.push((first, first + nr - 1));
             }
             covers.sort_unstable_by_key(|&(f, _)| f);
             let mut spans: Vec<(u32, u32)> = Vec::with_capacity(SIFT_TIER_FETCH_BATCH);
-            let mut next = 0u32;
-            let mut bytes = 0u64;
+            let (mut next, mut bytes) = (0u32, 0u64);
             for &(cf, cl) in &covers {
                 for j in next.max(cf)..=cl {
                     let g = *rem.ranges.add(j as usize);

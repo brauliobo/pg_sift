@@ -1,34 +1,24 @@
-//! WHERE granule bound extractors and Param binding (`src/agg/vexpr.h`).
-
-use crate::plan::node::ca::{self, Request};
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_agg_vexpr::agg_root::{
-    BoundSlot, agg_bound_merge, agg_range_is_empty, coalesce_fallback_rejects,
-};
-use sift_agg_vexpr::datum::bound_interval_for_cmp;
-use sift_agg_vexpr::datum::bound_types_compatible;
-use sift_agg_vexpr::datum::is_bound_type;
-use sift_host::SiftError;
-
 use crate::hooks::pg_op;
-use crate::plan::expr::lower::sift_agg_cmp_op_of;
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::core_periodic::{CSiftAggBound, CSiftAggRange, CSiftAggRangeSet};
-
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
+use crate::plan::expr::lower::sift_agg_cmp_op_of;
+use crate::plan::node::ca::{self, Request};
 use crate::plan::node::explain::cstr_owned;
 use crate::plan::node::{
     SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, cstring_lossy, pg_alloc_cx, pg_lappend, pg_list_len,
     pg_list_make2, pg_list_nth, rs_out, rs_void,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_agg_vexpr::agg_root::{
+    BoundSlot, agg_bound_merge, agg_range_is_empty, coalesce_fallback_rejects,
+};
+use sift_agg_vexpr::datum::{bound_interval_for_cmp, bound_types_compatible, is_bound_type};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::core_periodic::{CSiftAggBound, CSiftAggRange, CSiftAggRangeSet};
 const SIFT_AGG_MAX_BOUNDS: usize = 8;
 const SIFT_AGG_MAX_RANGES: usize = 64;
-
 /* ---- 2. WHERE granule bound extractors & Param binding ---- */
-
 fn param_value_res(
     params: *mut c_void,
     p: *const c_void,
@@ -44,11 +34,6 @@ fn param_value_res(
     .run()?;
     Ok(a.flag0.then_some((a.value0 as usize, a.flag1)))
 }
-
-/// Fetches an external parameter value (`sift_agg_param_value`).
-///
-/// # Safety
-/// `p`, `value`, and `isnull` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_param_value(
     params: *mut c_void,
@@ -60,7 +45,6 @@ pub unsafe extern "C" fn sift_agg_param_value(
         let Some((val, null)) = param_value_res(params, p)? else {
             return Ok(false);
         };
-        // SAFETY: caller guarantees writable output pointers.
         unsafe {
             *value = val;
             *isnull = null;
@@ -68,7 +52,6 @@ pub unsafe extern "C" fn sift_agg_param_value(
         Ok(true)
     })
 }
-
 fn bind_param_node_res(n: *mut c_void, params: *mut c_void) -> Result<*mut c_void, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
@@ -82,11 +65,6 @@ fn bind_param_node_res(n: *mut c_void, params: *mut c_void) -> Result<*mut c_voi
     a.execute()?;
     Ok(a.arg3)
 }
-
-/// Substitutes external `Param` nodes in `n` with `Const`s (`sift_agg_bind_param_node`).
-///
-/// # Safety
-/// `n` and `params` must be valid PG pointers (or null).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bind_param_node(
     n: *mut c_void,
@@ -94,61 +72,52 @@ pub unsafe extern "C" fn sift_agg_bind_param_node(
 ) -> *mut c_void {
     rs_out(|| bind_param_node_res(n, params))
 }
-
-/// Substitutes external `Param` nodes across `SiftAggSpec` (`sift_agg_bind_params`).
-///
-/// # Safety
-/// `spec` must be valid; `params` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, params: *mut c_void) {
-    rs_void(|| {
-        if params.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `spec_ptr` is valid.
-        let spec = unsafe { &mut *spec_ptr };
-        spec.vqual = bind_param_node_res(spec.vqual, params)?;
-        spec.filter = bind_param_node_res(spec.filter, params)?;
-        spec.text_queries = bind_param_node_res(spec.text_queries, params)?;
-        spec.topk_count = bind_param_node_res(spec.topk_count, params)?;
-        spec.skip = bind_param_node_res(spec.skip, params)?;
-        let npg = pg_list_len(spec.pgexpr.cast())?;
-        let mut pgexpr = ptr::null_mut();
-        for i in 0..npg {
-            let item = pg_list_nth(spec.pgexpr.cast(), i)?;
-            let e0 = bind_param_node_res(pg_list_nth(item.cast(), 0)?, params)?;
-            let e1 = pg_list_nth(item.cast(), 1)?;
-            let pair = pg_list_make2(e0, e1)?;
-            pgexpr = pg_lappend(pgexpr, pair.cast())?.cast();
-        }
-        spec.pgexpr = pgexpr.cast();
-        if !spec.ext.is_null() {
-            // SAFETY: `spec.ext` is valid when non-null.
-            let ext = unsafe { &mut *spec.ext };
-            ext.r#where = bind_param_node_res(ext.r#where, params)?;
-            ext.heap_where = bind_param_node_res(ext.heap_where, params)?;
-            ext.test_quals = bind_param_node_res(ext.test_quals, params)?;
-            ext.elem_where = bind_param_node_res(ext.elem_where, params)?;
-        }
-        Ok(())
-    });
+    unsafe {
+        rs_void(|| {
+            if params.is_null() {
+                return Ok(());
+            }
+            let spec = &mut *spec_ptr;
+            spec.vqual = bind_param_node_res(spec.vqual, params)?;
+            spec.filter = bind_param_node_res(spec.filter, params)?;
+            spec.text_queries = bind_param_node_res(spec.text_queries, params)?;
+            spec.topk_count = bind_param_node_res(spec.topk_count, params)?;
+            spec.skip = bind_param_node_res(spec.skip, params)?;
+            let npg = pg_list_len(spec.pgexpr.cast())?;
+            let mut pgexpr = ptr::null_mut();
+            for i in 0..npg {
+                let item = pg_list_nth(spec.pgexpr.cast(), i)?;
+                let e0 = bind_param_node_res(pg_list_nth(item.cast(), 0)?, params)?;
+                let e1 = pg_list_nth(item.cast(), 1)?;
+                let pair = pg_list_make2(e0, e1)?;
+                pgexpr = pg_lappend(pgexpr, pair.cast())?.cast();
+            }
+            spec.pgexpr = pgexpr.cast();
+            if !spec.ext.is_null() {
+                let ext = &mut *spec.ext;
+                ext.r#where = bind_param_node_res(ext.r#where, params)?;
+                ext.heap_where = bind_param_node_res(ext.heap_where, params)?;
+                ext.test_quals = bind_param_node_res(ext.test_quals, params)?;
+                ext.elem_where = bind_param_node_res(ext.elem_where, params)?;
+            }
+            Ok(())
+        });
+    }
 }
-
 struct BoundCtx {
     relid: u32,
     params: *mut c_void,
     input: *mut c_void,
 }
-
 fn unwrap_rinfo(n: *const c_void) -> Result<*const c_void, SiftError> {
     let a = crate::plan::node::snapshot::expression(n.cast_mut())?;
     Ok(a.clause)
 }
-
 fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<i64>, SiftError> {
     let tag = pg_op(9, e as usize as u64, 0, 0)?;
     let (d, isnull, t) = if tag == 2 {
-        // Const
         let pk = pg_op(11, e as usize as u64, 0, 0)?;
         let ca = crate::plan::node::snapshot::expression(e.cast_mut())?;
         (
@@ -157,7 +126,6 @@ fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<
             (pk & 0xffff_ffff) as u32,
         )
     } else if tag == 3 {
-        // Param
         let Some((val, null)) = param_value_res(c.params, e)? else {
             return Ok(None);
         };
@@ -175,7 +143,6 @@ fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<
     a.execute()?;
     Ok(Some(a.number0))
 }
-
 fn bound_add(
     c: &BoundCtx,
     var: *const c_void,
@@ -231,7 +198,6 @@ fn bound_add(
     *n = new_n as i32;
     Ok(())
 }
-
 fn op_name_and_ns(opno: u32) -> Result<(Option<String>, u32), SiftError> {
     let mut a = ca::Column::default();
     a.oid0 = 1;
@@ -249,7 +215,6 @@ fn op_name_and_ns(opno: u32) -> Result<(Option<String>, u32), SiftError> {
     b.execute()?;
     Ok((name, b.oid2))
 }
-
 fn bound_of_op(
     c: &BoundCtx,
     op: *const c_void,
@@ -269,7 +234,6 @@ fn bound_of_op(
     }
     let cname = cstring_lossy(&name);
     let mut cmp = 0i32;
-    // SAFETY: `cname` is NUL-terminated.
     if !unsafe { sift_agg_cmp_op_of(cname.as_ptr(), &mut cmp) } {
         return Ok(());
     }
@@ -324,7 +288,6 @@ fn bound_of_op(
     }
     Ok(())
 }
-
 fn scalar_array_ints(
     c: &BoundCtx,
     sa: *const c_void,
@@ -361,7 +324,6 @@ fn scalar_array_ints(
     }
     Ok(Some((var, a.arg3.cast::<i64>(), a.index0.max(0) as usize)))
 }
-
 fn bounds_of_res(
     c: &BoundCtx,
     raw_clause: *const c_void,
@@ -375,13 +337,11 @@ fn bounds_of_res(
     } else if tag == 9 {
         if let Some((var, vals, cnt)) = scalar_array_ints(c, clause)? {
             if cnt > 0 {
-                // SAFETY: `vals` covers `cnt` sorted `i64` values.
                 let (lo, hi) = unsafe { (*vals, *vals.add(cnt - 1)) };
                 bound_add(c, var, bounds, n, true, lo, true, hi)?;
             }
         }
     } else if tag == 6 {
-        // BoolExpr: NOT_EXPR (2) of DistinctExpr (tag 28)
         let bop = pg_op(14, clause as usize as u64, 0, 0)?;
         let args = pg_op(14, clause as usize as u64, 0, 1)? as usize as *const c_void;
         if bop == 2 && pg_list_len(args.cast())? == 1 {
@@ -410,11 +370,6 @@ fn bounds_of_res(
     }
     Ok(())
 }
-
-/// Extracts closed integer/date/timestamp bounds from `clause` (`sift_agg_bounds_of`).
-///
-/// # Safety
-/// `n` and `bound` must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_bounds_of(
     clause: *const c_void,
@@ -424,19 +379,19 @@ pub unsafe extern "C" fn sift_agg_bounds_of(
     n: *mut c_int,
     bound: *mut CSiftAggBound,
 ) {
-    rs_void(|| {
-        let c = BoundCtx {
-            relid,
-            params,
-            input,
-        };
-        // SAFETY: `bound` has room for `SIFT_AGG_MAX_BOUNDS`, `n` is valid.
-        let bslice = unsafe { core::slice::from_raw_parts_mut(bound, SIFT_AGG_MAX_BOUNDS) };
-        let nref = unsafe { &mut *n };
-        bounds_of_res(&c, clause, bslice, nref)
-    });
+    unsafe {
+        rs_void(|| {
+            let c = BoundCtx {
+                relid,
+                params,
+                input,
+            };
+            let bslice = core::slice::from_raw_parts_mut(bound, SIFT_AGG_MAX_BOUNDS);
+            let nref = &mut *n;
+            bounds_of_res(&c, clause, bslice, nref)
+        });
+    }
 }
-
 fn range_add(out: &mut CSiftAggRangeSet, r: &CSiftAggRange) -> bool {
     if r.nbounds == 0 || out.nranges >= SIFT_AGG_MAX_RANGES as i32 {
         return false;
@@ -454,13 +409,11 @@ fn range_add(out: &mut CSiftAggRangeSet, r: &CSiftAggRange) -> bool {
         };
     }
     if !agg_range_is_empty(&tmp[..nb]) {
-        // SAFETY: `out.range` has capacity `SIFT_AGG_MAX_RANGES`.
         unsafe { *out.range.add(out.nranges as usize) = *r };
         out.nranges += 1;
     }
     true
 }
-
 fn zero_range() -> CSiftAggRange {
     CSiftAggRange {
         nbounds: 0,
@@ -474,75 +427,72 @@ fn zero_range() -> CSiftAggRange {
         }; SIFT_AGG_MAX_BOUNDS],
     }
 }
-
 fn ranges_of(
     c: &BoundCtx,
     raw_d: *const c_void,
     out: &mut CSiftAggRangeSet,
 ) -> Result<bool, SiftError> {
-    let d = unwrap_rinfo(raw_d)?;
-    let tag = pg_op(9, d as usize as u64, 0, 0)?;
-    if tag == 6 && pg_op(14, d as usize as u64, 0, 0)? == 1 {
-        // OR_EXPR
-        let args = pg_op(14, d as usize as u64, 0, 1)? as usize as *const c_void;
-        for i in 0..pg_list_len(args.cast())? {
-            if !ranges_of(c, pg_list_nth(args.cast(), i)?, out)? {
+    unsafe {
+        let d = unwrap_rinfo(raw_d)?;
+        let tag = pg_op(9, d as usize as u64, 0, 0)?;
+        if tag == 6 && pg_op(14, d as usize as u64, 0, 0)? == 1 {
+            let args = pg_op(14, d as usize as u64, 0, 1)? as usize as *const c_void;
+            for i in 0..pg_list_len(args.cast())? {
+                if !ranges_of(c, pg_list_nth(args.cast(), i)?, out)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
+        if tag == 9 {
+            let Some((var, vals, cnt)) = scalar_array_ints(c, d)? else {
                 return Ok(false);
+            };
+            if (out.nranges as usize) + cnt > SIFT_AGG_MAX_RANGES {
+                let mut r = zero_range();
+                if cnt > 0 {
+                    let (lo, hi) = (*vals, *vals.add(cnt - 1));
+                    bound_add(c, var, &mut r.bound, &mut r.nbounds, true, lo, true, hi)?;
+                }
+                return Ok(range_add(out, &r));
             }
-        }
-        return Ok(true);
-    }
-    if tag == 9 {
-        let Some((var, vals, cnt)) = scalar_array_ints(c, d)? else {
-            return Ok(false);
-        };
-        if (out.nranges as usize) + cnt > SIFT_AGG_MAX_RANGES {
-            let mut r = zero_range();
-            if cnt > 0 {
-                // SAFETY: `vals` covers `cnt` elements.
-                let (lo, hi) = unsafe { (*vals, *vals.add(cnt - 1)) };
-                bound_add(c, var, &mut r.bound, &mut r.nbounds, true, lo, true, hi)?;
+            for i in 0..cnt {
+                let mut r = zero_range();
+                let v = *vals.add(i);
+                bound_add(c, var, &mut r.bound, &mut r.nbounds, true, v, true, v)?;
+                if !range_add(out, &r) {
+                    return Ok(false);
+                }
             }
-            return Ok(range_add(out, &r));
+            return Ok(true);
         }
-        for i in 0..cnt {
-            let mut r = zero_range();
-            // SAFETY: `vals` covers `cnt` elements.
-            let v = unsafe { *vals.add(i) };
-            bound_add(c, var, &mut r.bound, &mut r.nbounds, true, v, true, v)?;
-            if !range_add(out, &r) {
-                return Ok(false);
+        let mut r = zero_range();
+        let is_and = tag == 6 && pg_op(14, d as usize as u64, 0, 0)? == 0;
+        let mut items = Vec::new();
+        if is_and {
+            let args = pg_op(14, d as usize as u64, 0, 1)? as usize as *const c_void;
+            for i in 0..pg_list_len(args.cast())? {
+                items.push(pg_list_nth(args.cast(), i)? as *const c_void);
             }
+        } else {
+            items.push(d);
         }
-        return Ok(true);
-    }
-    let mut r = zero_range();
-    let is_and = tag == 6 && pg_op(14, d as usize as u64, 0, 0)? == 0;
-    let mut items = Vec::new();
-    if is_and {
-        let args = pg_op(14, d as usize as u64, 0, 1)? as usize as *const c_void;
-        for i in 0..pg_list_len(args.cast())? {
-            items.push(pg_list_nth(args.cast(), i)? as *const c_void);
-        }
-    } else {
-        items.push(d);
-    }
-    for arg in items {
-        if pg_op(9, arg as usize as u64, 0, 0)? == 7 {
-            let nt = pg_op(15, arg as usize as u64, 0, 0)?;
-            let nt_type = nt & 0xff;
-            let argisrow = (nt >> 8) != 0;
-            let inner = pg_op(15, arg as usize as u64, 0, 1)? as usize as *const c_void;
-            if nt_type == 0 && !argisrow && pg_op(9, inner as usize as u64, 0, 0)? == 1 {
-                bound_add(c, inner, &mut r.bound, &mut r.nbounds, false, 0, false, 0)?;
-                continue;
+        for arg in items {
+            if pg_op(9, arg as usize as u64, 0, 0)? == 7 {
+                let nt = pg_op(15, arg as usize as u64, 0, 0)?;
+                let nt_type = nt & 0xff;
+                let argisrow = (nt >> 8) != 0;
+                let inner = pg_op(15, arg as usize as u64, 0, 1)? as usize as *const c_void;
+                if nt_type == 0 && !argisrow && pg_op(9, inner as usize as u64, 0, 0)? == 1 {
+                    bound_add(c, inner, &mut r.bound, &mut r.nbounds, false, 0, false, 0)?;
+                    continue;
+                }
             }
+            bounds_of_res(c, arg, &mut r.bound, &mut r.nbounds)?;
         }
-        bounds_of_res(c, arg, &mut r.bound, &mut r.nbounds)?;
+        Ok(range_add(out, &r))
     }
-    Ok(range_add(out, &r))
 }
-
 fn range_set_of(
     keep: *mut c_void,
     raw_clause: *const c_void,
@@ -581,11 +531,6 @@ fn range_set_of(
     };
     ranges_of(&c, clause, out)
 }
-
-/// Extracts OR-disjunction granule ranges (`sift_agg_or_ranges_of`).
-///
-/// # Safety
-/// `out` must be a valid writable pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_or_ranges_of(
     keep: *mut c_void,
@@ -595,18 +540,12 @@ pub unsafe extern "C" fn sift_agg_or_ranges_of(
     input: *mut c_void,
     out: *mut CSiftAggRangeSet,
 ) -> bool {
-    // SAFETY: caller guarantees `out` is valid.
     rs_out(|| {
         range_set_of(keep, clause, false, relid, params, input, unsafe {
             &mut *out
         })
     })
 }
-
-/// Extracts IS NULL granule range (`sift_agg_null_range_of`).
-///
-/// # Safety
-/// `out` must be a valid writable pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_null_range_of(
     keep: *mut c_void,
@@ -616,18 +555,12 @@ pub unsafe extern "C" fn sift_agg_null_range_of(
     input: *mut c_void,
     out: *mut CSiftAggRangeSet,
 ) -> bool {
-    // SAFETY: caller guarantees `out` is valid.
     rs_out(|| {
         range_set_of(keep, clause, true, relid, params, input, unsafe {
             &mut *out
         })
     })
 }
-
-/// Extracts OR or periodic calendar granule ranges (`sift_agg_ranges_of`).
-///
-/// # Safety
-/// `out` must be a valid writable pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_ranges_of(
     keep: *mut c_void,
@@ -639,7 +572,6 @@ pub unsafe extern "C" fn sift_agg_ranges_of(
 ) -> bool {
     rs_out(|| {
         let cl = unwrap_rinfo(clause)?;
-        // SAFETY: caller guarantees `out` is valid.
         if range_set_of(keep, cl, false, relid, params, input, unsafe { &mut *out })? {
             return Ok(true);
         }

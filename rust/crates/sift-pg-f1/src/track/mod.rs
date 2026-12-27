@@ -1,5 +1,3 @@
-//! Format 1 change tracking (`src/col/f1/track/{dv,rows,track,drop}.c` cutover).
-
 pub mod orphan_queue;
 pub mod orphan_worker;
 pub use orphan_worker as b2_drop_worker;
@@ -10,22 +8,18 @@ pub mod rows;
 #[allow(clippy::module_inception)]
 pub mod track;
 pub mod transaction_hooks;
-
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-
 pub use crate::abi::consts::SIFT_TOMB_UPDATE;
 pub use crate::consts::SIFT_TOMB_LOCK;
 pub(crate) use crate::dml::core_orch::SIFT_TOMB_DELETE;
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
 pub const SIFT_TOMB_COMPLETE: u32 = 0x0001;
 pub const SIFT_TOMB_FIXED: u32 = 0x0002;
 pub const SIFT_TOMB_CURRENT: u32 = SIFT_TOMB_COMPLETE | SIFT_TOMB_FIXED;
 pub const SIFT_COL_FORMAT_TOMBDV: u8 = 52;
 pub(crate) use crate::store::eng::{SIFT_XID_ABORTED, SIFT_XID_COMMITTED};
 pub use sift_abi::pg::{FIRST_NORMAL_XID, INVALID_OID, INVALID_XID};
-
 pub use sift_pg_col::host::types::SiftTombC;
-
 /// C-ABI mirror of `SiftTombChan` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -34,7 +28,6 @@ pub struct SiftTombChanC {
     pub base_xid: u32,
     pub witness: [u32; 2],
 }
-
 /// C-ABI mirror of `Hear` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -48,7 +41,6 @@ pub struct HearC {
     pub frozen: bool,
     pub _pad1: [u8; 3],
 }
-
 /// C-ABI mirror of `TrackTrigger` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -56,8 +48,6 @@ pub struct TrackTriggerC {
     pub oid: u32,
     pub relid: u32,
 }
-
-/// C-ABI summary of `TriggerData` for `sift_col_f1_track_old_rows`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TrackTriggerEventC {
@@ -79,8 +69,6 @@ pub struct TrackTriggerEventC {
     pub tg_oldtable: *mut c_void,
     pub tg_updatedcols: *mut c_void,
 }
-
-/// Summary of `SiftDirSnapshot` immutable segments for `dv.rs` and `track.rs`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct TrackSegInfoC {
@@ -95,7 +83,6 @@ pub struct TrackSegInfoC {
     pub _pad1: u32,
     pub entry_ptr: *const c_void,
 }
-
 const _: () = assert!(size_of::<SiftTombC>() == 32);
 const _: () = assert!(offset_of!(SiftTombC, key) == 0);
 const _: () = assert!(offset_of!(SiftTombC, xid) == 8);
@@ -104,30 +91,27 @@ const _: () = assert!(offset_of!(SiftTombC, kind) == 24);
 const _: () = assert!(size_of::<SiftTombChanC>() == 16);
 const _: () = assert!(size_of::<HearC>() == 16);
 const _: () = assert!(offset_of!(HearC, witness) == 8);
-
 #[inline]
 pub const fn xid_is_normal(xid: u32) -> bool {
     xid >= FIRST_NORMAL_XID
 }
-
 #[inline]
 pub const fn xid_is_valid(xid: u32) -> bool {
     xid != INVALID_XID
 }
-
 #[inline]
 pub const fn oid_is_valid(oid: u32) -> bool {
     oid != INVALID_OID
 }
-
 #[inline]
 pub const fn tid_to_key(blk: u32, off: u16) -> u64 {
     ((blk as u64) << 16) | (off as u64)
 }
-
 pub use crate::col::am::tramps_c::sift_col_track_ctid;
+pub use crate::col::pg_prim::{
+    sift_cpg_rel_indrelid as sift_r3_trk_index_heapoid, sift_cpg_rel_oid as sift_r3_trk_relid,
+};
 pub use crate::root::rowkey::sift_col_track_on;
-
 pub(crate) use transaction_hooks::{
     sift_r3_trk_async_maint_ok, sift_r3_trk_baseline, sift_r3_trk_can_reuse_origin,
     sift_r3_trk_catmemo_begin, sift_r3_trk_catmemo_slot, sift_r3_trk_catmemo_valid,
@@ -143,8 +127,4 @@ pub(crate) use transaction_hooks::{
     sift_r3_trk_rel_nblocks, sift_r3_trk_repack_witness, sift_r3_trk_request_rearm,
     sift_r3_trk_snap_check, sift_r3_trk_table_close, sift_r3_trk_test_hold_gate,
     sift_r3_trk_track_deaf, sift_r3_trk_xid_is_current, sift_r3_trk_xid_state,
-};
-
-pub use crate::col::pg_prim::{
-    sift_cpg_rel_indrelid as sift_r3_trk_index_heapoid, sift_cpg_rel_oid as sift_r3_trk_relid,
 };

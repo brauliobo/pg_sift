@@ -1,21 +1,4 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_test.c`.
-//!
-//! Element filter evaluation (`SiftAggElemEval`), row-level EXISTS/jsonpath
-//! tests (`SiftAggRowTests`), and required-element leaf predicate helpers.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::agg::SIFT_VEC_WORDS;
-use sift_abi::pg::FIRST_NORMAL_OID;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_pg_base::host_result;
-use sift_vec::VEC_LEN;
-
-use crate::hooks::sift_clause_eval;
-use crate::hooks::sift_gather_width;
+use crate::hooks::{sift_clause_eval, sift_gather_width};
 use crate::hooks::{
     sift_rs_un_elem_eval_chunks, sift_rs_un_row_test_one, sift_rs_un_row_tests_buf_drop,
     sift_rs_un_row_tests_buf_new, sift_rs_un_row_tests_eval_mask,
@@ -26,9 +9,9 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SPO_EQ;
-use crate::plan::unnest::cursor::CSiftUnnestIn;
-use crate::plan::unnest::cursor::sift_unnest_elem_mask;
+use crate::plan::unnest::cursor::{CSiftUnnestIn, sift_unnest_elem_mask};
 use crate::plan::unnest::elements_quals::unnest_elem_clause_exec_inner;
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_VAR as TAG_VAR, lappend, list_len, list_make1, list_nth, list_nth_int,
@@ -38,6 +21,13 @@ use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, thro
 use crate::plan::unnest::test_dim_exec::{
     DimTestRes, dim_test_bind_inner, dim_test_eval_inner, dim_test_open_inner,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::pg::FIRST_NORMAL_OID;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
     CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_MAX_FCOLS, SIFT_AGG_RESID_COLS,
     SIFT_AGG_XELEM_COLS, SIFT_AGG_XTESTS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
@@ -46,7 +36,8 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred};
 use sift_pg_agg_abi::exec_unnest_test::CSiftAggStreamIn;
 use sift_pg_agg_abi::vector::CSiftVec;
-
+use sift_pg_base::host_result;
+use sift_vec::VEC_LEN;
 #[repr(C)]
 struct ElemStep {
     clause: CSiftClause,
@@ -55,7 +46,6 @@ struct ElemStep {
     pg: *mut c_void,
     pcol: [c_int; SIFT_AGG_MAX_COLS],
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggElemEval {
@@ -68,7 +58,6 @@ pub struct SiftAggElemEval {
     active: *mut u64,
     cap: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggRowTests {
@@ -85,7 +74,6 @@ pub struct SiftAggRowTests {
     row_idx: [u32; VEC_LEN],
     rs_buf: *mut c_void,
 }
-
 pub fn unnest_or_arms_inner(arms: *mut c_void) -> Result<*mut c_void, SiftError> {
     if list_len(arms)? == 1 {
         list_nth(arms, 0)
@@ -93,14 +81,12 @@ pub fn unnest_or_arms_inner(arms: *mut c_void) -> Result<*mut c_void, SiftError>
         make_bool_expr(OR_EXPR, arms, -1)
     }
 }
-
 unsafe fn elem_eval_open_exec(
     cx: *mut sift_abi::HostMemCtx,
     quals: *const c_void,
     params: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<*mut SiftAggElemEval, SiftError> {
-    // SAFETY: allocates `SiftAggElemEval` and `ElemStep` array in `cx`.
     unsafe {
         let ee = mcxt_alloc(cx, size_of::<SiftAggElemEval>(), true)?.cast::<SiftAggElemEval>();
         let nsteps = list_len(quals)?;
@@ -150,36 +136,22 @@ unsafe fn elem_eval_open_exec(
         Ok(ee)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_eval_open`.
-///
-/// # Safety
-/// `cx` and `quals` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval_open(
     cx: *mut sift_abi::HostMemCtx,
     quals: *const c_void,
 ) -> *mut c_void {
-    pg_call_ret(ptr::null_mut(), || {
-        // SAFETY: allocates in `cx`.
-        unsafe { Ok(elem_eval_open_exec(cx, quals, ptr::null_mut(), ptr::null_mut())?.cast()) }
+    pg_call_ret(ptr::null_mut(), || unsafe {
+        Ok(elem_eval_open_exec(cx, quals, ptr::null_mut(), ptr::null_mut())?.cast())
     })
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_eval_pg`.
-///
-/// # Safety
-/// `ee` must be valid.
 pub unsafe fn sift_agg_elem_eval_pg(ee: *const c_void) -> bool {
-    // SAFETY: `ee` points to `SiftAggElemEval`.
     unsafe { !ee.is_null() && (*ee.cast::<SiftAggElemEval>()).has_pg }
 }
-
 pub unsafe fn elem_eval_cols_inner(ee_ptr: *const c_void) -> Result<u64, SiftError> {
     if ee_ptr.is_null() {
         return Ok(0);
     }
-    // SAFETY: `ee_ptr` points to `SiftAggElemEval`.
     unsafe {
         let ee = &*ee_ptr.cast::<SiftAggElemEval>();
         let mut cols = 0u64;
@@ -198,22 +170,9 @@ pub unsafe fn elem_eval_cols_inner(ee_ptr: *const c_void) -> Result<u64, SiftErr
         Ok(cols)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_eval_cols`.
-///
-/// # Safety
-/// `ee` must be valid or null.
 pub unsafe fn sift_agg_elem_eval_cols(ee: *const c_void) -> u64 {
-    pg_call_ret(0, || {
-        // SAFETY: `ee` is valid or null.
-        unsafe { elem_eval_cols_inner(ee) }
-    })
+    pg_call_ret(0, || unsafe { elem_eval_cols_inner(ee) })
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_eval_where_mask`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
     ee_ptr: *const c_void,
@@ -229,7 +188,6 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
         if ee_ptr.is_null() {
             return Ok(false);
         }
-        // SAFETY: `ee_ptr` points to `SiftAggElemEval`.
         unsafe {
             let ee = &*ee_ptr.cast::<SiftAggElemEval>();
             if ee.nsteps == 0 {
@@ -243,10 +201,10 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
                 let mut p = 0usize;
                 while p < st.clause.npred as usize {
                     let group = st.clause.pred[p].group;
-                    let mut gmask: u8 = 0;
+                    let mut gmask = 0u8;
                     loop {
                         let pr = &st.clause.pred[p];
-                        let mut pmask: u8 = 0;
+                        let mut pmask = 0u8;
                         if st.ecol[pr.vec as usize] != col || !pm_fn(pr, ctx, &mut pmask) {
                             return Ok(false);
                         }
@@ -267,11 +225,6 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
         }
     })
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_eval_where_eq_str`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval_where_eq_str(
     ee_ptr: *const c_void,
@@ -282,7 +235,6 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_eq_str(
     if ee_ptr.is_null() {
         return false;
     }
-    // SAFETY: `ee_ptr` points to `SiftAggElemEval`.
     unsafe {
         let ee = &*ee_ptr.cast::<SiftAggElemEval>();
         if ee.nsteps != 1 {
@@ -301,7 +253,6 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_eq_str(
         true
     }
 }
-
 unsafe extern "C" fn eval_step_cb(
     arg: *mut c_void,
     k: c_int,
@@ -311,7 +262,6 @@ unsafe extern "C" fn eval_step_cb(
     chunk: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let ee = &mut *arg.cast::<SiftAggElemEval>();
@@ -388,7 +338,6 @@ unsafe extern "C" fn eval_step_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 pub unsafe fn elem_eval_inner(
     ee_ptr: *mut SiftAggElemEval,
     ev: *const CSiftVec,
@@ -397,7 +346,6 @@ pub unsafe fn elem_eval_inner(
     rows: *const CSiftUnnestIn,
     keep: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let ee = &mut *ee_ptr;
         let mut active: *const u64 = ptr::null();
@@ -424,8 +372,7 @@ pub unsafe fn elem_eval_inner(
             }
             let mut input = *rows;
             input.elem_mask = ptr::null();
-            let mut first = 0u32;
-            let mut last = 0u32;
+            let (mut first, mut last) = (0u32, 0u32);
             let _ = sift_unnest_elem_mask(&input, ee.active, &mut first, &mut last);
             active = ee.active;
         }
@@ -441,11 +388,6 @@ pub unsafe fn elem_eval_inner(
         ))
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_eval`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval(
     ee: *mut c_void,
@@ -455,97 +397,79 @@ pub unsafe extern "C" fn sift_agg_elem_eval(
     rows: *const CSiftUnnestIn,
     keep: *mut u64,
 ) {
-    pg_call(|| {
-        // SAFETY: valid pointers.
-        unsafe { elem_eval_inner(ee.cast(), ev, lo, hi, rows, keep) }
-    });
+    pg_call(|| unsafe { elem_eval_inner(ee.cast(), ev, lo, hi, rows, keep) });
 }
-
-/// Exported C-ABI replacement for `sift_agg_row_tests_open_exec`.
-///
-/// # Safety
-/// `cx` and `spec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
     cx: *mut sift_abi::HostMemCtx,
     spec: *const CSiftAggSpec,
 ) -> *mut c_void {
-    pg_call_ret(ptr::null_mut(), || {
-        // SAFETY: allocates `SiftAggRowTests` in `cx`.
-        unsafe {
-            let mut er = requests::TupleExec::default();
-            er.i32s[0] = 4;
-            er.arg0 = spec.cast_mut().cast();
-            let er_out = er.execute()?;
-            let estate = er_out.arg0;
-            let params = er_out.arg1;
-            let x = (*spec).ext;
-            let t = mcxt_alloc(cx, size_of::<SiftAggRowTests>(), true)?.cast::<SiftAggRowTests>();
-            (*t).cx = cx;
-            (*t).x = x;
-            (*t).rs_buf = sift_rs_un_row_tests_buf_new();
-            let _ = rs_own(cx, (*t).rs_buf, sift_rs_un_row_tests_buf_drop)?;
-            let n_tq = list_len((*x).test_quals)?;
-            for k in 0..n_tq as usize {
-                let tq = list_nth((*x).test_quals, k as i32)?;
-                let parts = list_nth(tq, 0)?;
-                for pi in 0..list_len(parts)? {
-                    let quals = list_nth(parts, pi)?;
-                    let idx = (*t).nparts[k] as usize;
-                    (*t).nparts[k] += 1;
-                    (*t).ee[k][idx] = if !quals.is_null() {
-                        elem_eval_open_exec(cx, quals, params, estate.cast())?
+    pg_call_ret(ptr::null_mut(), || unsafe {
+        let mut er = requests::TupleExec::default();
+        er.i32s[0] = 4;
+        er.arg0 = spec.cast_mut().cast();
+        let er_out = er.execute()?;
+        let (estate, params, x) = (er_out.arg0, er_out.arg1, (*spec).ext);
+        let t = mcxt_alloc(cx, size_of::<SiftAggRowTests>(), true)?.cast::<SiftAggRowTests>();
+        (*t).cx = cx;
+        (*t).x = x;
+        (*t).rs_buf = sift_rs_un_row_tests_buf_new();
+        let _ = rs_own(cx, (*t).rs_buf, sift_rs_un_row_tests_buf_drop)?;
+        let n_tq = list_len((*x).test_quals)?;
+        for k in 0..n_tq as usize {
+            let tq = list_nth((*x).test_quals, k as i32)?;
+            let parts = list_nth(tq, 0)?;
+            for pi in 0..list_len(parts)? {
+                let quals = list_nth(parts, pi)?;
+                let idx = (*t).nparts[k] as usize;
+                (*t).nparts[k] += 1;
+                (*t).ee[k][idx] = if !quals.is_null() {
+                    elem_eval_open_exec(cx, quals, params, estate.cast())?
+                } else {
+                    ptr::null_mut()
+                };
+            }
+            let or_list = list_nth(tq, 2)?;
+            for oi in 0..list_len(or_list)? {
+                let arms = list_nth(or_list, oi)?;
+                let eval_ptr = if !arms.is_null() {
+                    elem_eval_open_exec(
+                        cx,
+                        list_make1(unnest_or_arms_inner(arms)?)?,
+                        params,
+                        estate.cast(),
+                    )?
+                    .cast::<c_void>()
+                } else {
+                    ptr::null_mut()
+                };
+                (*t).ors[k] = lappend((*t).ors[k], eval_ptr)?;
+            }
+            (*t).n_ors[k] = list_len((*t).ors[k])?;
+            let tq_len = list_len(tq)?;
+            if tq_len > 3 {
+                let fourth = list_nth(tq, 3)?;
+                if !fourth.is_null() {
+                    let fifth = if tq_len > 4 {
+                        list_nth(tq, 4)?
                     } else {
                         ptr::null_mut()
                     };
-                }
-                let or_list = list_nth(tq, 2)?;
-                for oi in 0..list_len(or_list)? {
-                    let arms = list_nth(or_list, oi)?;
-                    let eval_ptr = if !arms.is_null() {
-                        elem_eval_open_exec(
-                            cx,
-                            list_make1(unnest_or_arms_inner(arms)?)?,
-                            params,
-                            estate.cast(),
-                        )?
-                        .cast::<c_void>()
-                    } else {
-                        ptr::null_mut()
-                    };
-                    (*t).ors[k] = lappend((*t).ors[k], eval_ptr)?;
-                }
-                (*t).n_ors[k] = list_len((*t).ors[k])?;
-                let tq_len = list_len(tq)?;
-                if tq_len > 3 {
-                    let fourth = list_nth(tq, 3)?;
-                    if !fourth.is_null() {
-                        let fifth = if tq_len > 4 {
-                            list_nth(tq, 4)?
-                        } else {
-                            ptr::null_mut()
-                        };
-                        (*t).dim_res[k] = dim_test_open_inner(
-                            cx,
-                            x,
-                            (*x).test[k].dim,
-                            (*x).test[k].ndims,
-                            fourth,
-                            fifth,
-                            params,
-                        )?;
-                    }
+                    (*t).dim_res[k] = dim_test_open_inner(
+                        cx,
+                        x,
+                        (*x).test[k].dim,
+                        (*x).test[k].ndims,
+                        fourth,
+                        fifth,
+                        params,
+                    )?;
                 }
             }
-            Ok(t.cast())
         }
+        Ok(t.cast())
     })
 }
-
-/// Exported C-ABI replacement for `sift_agg_row_tests_bind_dims`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
     t_ptr: *mut c_void,
@@ -553,31 +477,27 @@ pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
     slot: Option<unsafe extern "C" fn(*mut c_void, *const CSiftAggCol) -> c_int>,
     arg: *mut c_void,
 ) {
-    pg_call(|| {
-        // SAFETY: `t_ptr` points to `SiftAggRowTests`.
-        unsafe {
-            let t = &mut *t_ptr.cast::<SiftAggRowTests>();
-            t.star = star;
-            let x = &*t.x;
-            for k in 0..x.ntests as usize {
-                if !t.dim_res[k].is_null() && x.test[k].dim >= 0 {
-                    dim_test_bind_inner(
-                        t.cx,
-                        t.x,
-                        t.dim_res[k],
-                        x.test[k].dim,
-                        slot,
-                        arg,
-                        t.rcol_slot.as_mut_ptr(),
-                        &mut t.main_key_slot,
-                    )?;
-                }
+    pg_call(|| unsafe {
+        let t = &mut *t_ptr.cast::<SiftAggRowTests>();
+        t.star = star;
+        let x = &*t.x;
+        for k in 0..x.ntests as usize {
+            if !t.dim_res[k].is_null() && x.test[k].dim >= 0 {
+                dim_test_bind_inner(
+                    t.cx,
+                    t.x,
+                    t.dim_res[k],
+                    x.test[k].dim,
+                    slot,
+                    arg,
+                    t.rcol_slot.as_mut_ptr(),
+                    &mut t.main_key_slot,
+                )?;
             }
-            Ok(())
         }
+        Ok(())
     });
 }
-
 unsafe extern "C" fn eval_part_cb(
     arg: *mut c_void,
     k: c_int,
@@ -588,7 +508,6 @@ unsafe extern "C" fn eval_part_cb(
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let t = &*arg.cast::<SiftAggRowTests>();
@@ -605,7 +524,6 @@ unsafe extern "C" fn eval_part_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 unsafe extern "C" fn eval_or_arm_cb(
     arg: *mut c_void,
     k: c_int,
@@ -616,7 +534,6 @@ unsafe extern "C" fn eval_or_arm_cb(
     any: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let t = &*arg.cast::<SiftAggRowTests>();
@@ -629,7 +546,6 @@ unsafe extern "C" fn eval_or_arm_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 unsafe extern "C" fn eval_dim_cb(
     arg: *mut c_void,
     k: c_int,
@@ -642,7 +558,6 @@ unsafe extern "C" fn eval_dim_cb(
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let t = &mut *arg.cast::<SiftAggRowTests>();
@@ -669,11 +584,6 @@ unsafe extern "C" fn eval_dim_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_row_tests_eval_mask`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
     t_ptr: *mut c_void,
@@ -685,35 +595,27 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
     yes: *mut [u64; SIFT_VEC_WORDS],
     known: *mut [u64; SIFT_VEC_WORDS],
 ) {
-    pg_call(|| {
-        // SAFETY: `t_ptr` points to `SiftAggRowTests`.
-        unsafe {
-            let t = &mut *t_ptr.cast::<SiftAggRowTests>();
-            host_result!(sift_rs_un_row_tests_eval_mask(
-                t.rs_buf,
-                t.x,
-                t.nparts.as_ptr(),
-                t.n_ors.as_ptr(),
-                input,
-                col,
-                outer,
-                rows,
-                test_mask,
-                yes,
-                known,
-                t_ptr,
-                eval_part_cb,
-                eval_or_arm_cb,
-                eval_dim_cb
-            ))
-        }
+    pg_call(|| unsafe {
+        let t = &mut *t_ptr.cast::<SiftAggRowTests>();
+        host_result!(sift_rs_un_row_tests_eval_mask(
+            t.rs_buf,
+            t.x,
+            t.nparts.as_ptr(),
+            t.n_ors.as_ptr(),
+            input,
+            col,
+            outer,
+            rows,
+            test_mask,
+            yes,
+            known,
+            t_ptr,
+            eval_part_cb,
+            eval_or_arm_cb,
+            eval_dim_cb
+        ))
     });
 }
-
-/// Exported C-ABI replacement for `sift_agg_row_tests_eval`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_eval(
     t: *mut c_void,
@@ -724,14 +626,8 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval(
     yes: *mut [u64; SIFT_VEC_WORDS],
     known: *mut [u64; SIFT_VEC_WORDS],
 ) {
-    // SAFETY: forwards to `sift_agg_row_tests_eval_mask`.
     unsafe { sift_agg_row_tests_eval_mask(t, input, col, outer, rows, !0u32, yes, known) };
 }
-
-/// Exported C-ABI replacement for `sift_agg_row_test_one`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_test_one(
     t_ptr: *mut c_void,
@@ -744,46 +640,42 @@ pub unsafe extern "C" fn sift_agg_row_test_one(
     late: *const *mut c_void,
     err_out: *mut *mut c_void,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `t_ptr` points to `SiftAggRowTests`.
-        unsafe {
-            let t = &mut *t_ptr.cast::<SiftAggRowTests>();
-            let mut passed = false;
-            let late_idx: c_int = sift_pg_base::guard::host_out(-1, |output, eb| {
-                sift_rs_un_row_test_one(
-                    t.rs_buf,
-                    t.x,
-                    k,
-                    t.nparts[k as usize],
-                    t.n_ors[k as usize],
-                    ev,
-                    nel,
-                    outer,
-                    col,
-                    row,
-                    late.cast(),
-                    t_ptr,
-                    eval_part_cb,
-                    eval_or_arm_cb,
-                    eval_dim_cb,
-                    &mut passed,
-                    output,
-                    eb,
-                )
-            })?;
-            if late_idx >= 0 {
-                let ed = *late.add(late_idx as usize);
-                if !err_out.is_null() {
-                    *err_out = ed;
-                    return Ok(false);
-                }
-                throw_errdata(ed)?;
+    pg_call_ret(false, || unsafe {
+        let t = &mut *t_ptr.cast::<SiftAggRowTests>();
+        let mut passed = false;
+        let late_idx: c_int = sift_pg_base::guard::host_out(-1, |output, eb| {
+            sift_rs_un_row_test_one(
+                t.rs_buf,
+                t.x,
+                k,
+                t.nparts[k as usize],
+                t.n_ors[k as usize],
+                ev,
+                nel,
+                outer,
+                col,
+                row,
+                late.cast(),
+                t_ptr,
+                eval_part_cb,
+                eval_or_arm_cb,
+                eval_dim_cb,
+                &mut passed,
+                output,
+                eb,
+            )
+        })?;
+        if late_idx >= 0 {
+            let ed = *late.add(late_idx as usize);
+            if !err_out.is_null() {
+                *err_out = ed;
+                return Ok(false);
             }
-            Ok(passed)
+            throw_errdata(ed)?;
         }
+        Ok(passed)
     })
 }
-
 fn test_required(x: &CSiftAggExt, k: c_int) -> Result<bool, SiftError> {
     if x.test[k as usize].need == 1 {
         return Ok(true);
@@ -806,7 +698,6 @@ fn test_required(x: &CSiftAggExt, k: c_int) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn part_equalities(quals: *const c_void, mut eqs: *mut c_void) -> Result<*mut c_void, SiftError> {
     for i in 0..list_len(quals)? {
         let q = list_nth(quals, i)?;
@@ -835,47 +726,33 @@ fn part_equalities(quals: *const c_void, mut eqs: *mut c_void) -> Result<*mut c_
     }
     Ok(eqs)
 }
-
-/// Exported C-ABI replacement for `sift_agg_ext_required_elems`.
-///
-/// # Safety
-/// `x` and `calls` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_ext_required_elems(
     x_ptr: *const CSiftAggExt,
     s: c_int,
     calls: *mut bool,
 ) -> *mut c_void {
-    pg_call_ret(ptr::null_mut(), || {
-        // SAFETY: `x_ptr` and `calls` are valid.
-        unsafe {
-            let x = &*x_ptr;
-            let mut eqs = ptr::null_mut();
-            *calls = false;
-            if s == 0 && !x.elem.left && !x.elem_where.is_null() {
-                eqs = part_equalities(x.elem_where, eqs)?;
-                *calls = !eqs.is_null();
-            }
-            for k in 0..list_len(x.test_quals)? {
-                let tq = list_nth(x.test_quals, k)?;
-                let n = list_len(eqs)?;
-                if x.test[k as usize].stream == s && test_required(x, k)? {
-                    let parts = list_nth(tq, 0)?;
-                    for pi in 0..list_len(parts)? {
-                        eqs = part_equalities(list_nth(parts, pi)?, eqs)?;
-                    }
-                }
-                *calls |= list_len(eqs)? > n && list_nth(tq, 1)?.is_null();
-            }
-            Ok(eqs)
+    pg_call_ret(ptr::null_mut(), || unsafe {
+        let (x, mut eqs) = (&*x_ptr, ptr::null_mut());
+        *calls = false;
+        if s == 0 && !x.elem.left && !x.elem_where.is_null() {
+            eqs = part_equalities(x.elem_where, eqs)?;
+            *calls = !eqs.is_null();
         }
+        for k in 0..list_len(x.test_quals)? {
+            let tq = list_nth(x.test_quals, k)?;
+            let n = list_len(eqs)?;
+            if x.test[k as usize].stream == s && test_required(x, k)? {
+                let parts = list_nth(tq, 0)?;
+                for pi in 0..list_len(parts)? {
+                    eqs = part_equalities(list_nth(parts, pi)?, eqs)?;
+                }
+            }
+            *calls |= list_len(eqs)? > n && list_nth(tq, 1)?.is_null();
+        }
+        Ok(eqs)
     })
 }
-
-/// Exported C-ABI replacement for `sift_agg_elem_leaf_pred`.
-///
-/// # Safety
-/// Pointers must be valid per `agg/unnest/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
     el_ptr: *const CSiftAggXElem,
@@ -883,23 +760,20 @@ pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
     p: *mut c_void,
     v: *mut c_void,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `el_ptr` is valid.
-        unsafe {
-            let el = &*el_ptr;
-            let eqn = node_inspect(eq)?;
-            let vn = node_inspect(list_nth(eqn.ptrs[0], 0)?)?;
-            let c = (vn.i32s[1] - SIFT_AGG_ELEM_VATT) as usize;
-            if el.image != 0 || el.col_kind[c] || el.col_leaf[c] < 0 {
-                return Ok(false);
-            }
-            let mut r = requests::PlanOutput::default();
-            r.i32s[0] = 5;
-            r.i32s[1] = el.col_leaf[c];
-            r.arg0 = eq.cast_mut();
-            r.arg1 = p;
-            r.arg2 = v;
-            Ok(r.execute()?.u64s[0] != 0)
+    pg_call_ret(false, || unsafe {
+        let el = &*el_ptr;
+        let eqn = node_inspect(eq)?;
+        let vn = node_inspect(list_nth(eqn.ptrs[0], 0)?)?;
+        let c = (vn.i32s[1] - SIFT_AGG_ELEM_VATT) as usize;
+        if el.image != 0 || el.col_kind[c] || el.col_leaf[c] < 0 {
+            return Ok(false);
         }
+        let mut r = requests::PlanOutput::default();
+        r.i32s[0] = 5;
+        r.i32s[1] = el.col_leaf[c];
+        r.arg0 = eq.cast_mut();
+        r.arg1 = p;
+        r.arg2 = v;
+        Ok(r.execute()?.u64s[0] != 0)
     })
 }

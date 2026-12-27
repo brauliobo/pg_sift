@@ -1,12 +1,3 @@
-//! Write-buffer binding and `SharedBind` import for query plans.
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CPhraseCheck, CSharedBind, CSharedHit, CSiftPlan, CSiftWbufDoc, CWbufHit,
     CWbufTermEnt, CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR, SIFT_TIDPROBE_NO, eval_dir_seg,
@@ -16,9 +7,12 @@ use crate::eval_abi::{
 };
 use crate::host::{check_interrupts, pg_alloc, pg_pfree, set_err};
 use crate::seg_abi::SIFT_MAX_TERM_BYTES;
-
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_MAX_TF: u32 = 255;
-
 #[inline]
 fn bind_stats(p: &mut CSiftPlan, wbuf_ndocs: u64, wbuf_sum_dl: u64) {
     let sum = (p.seg_sum_dl + wbuf_sum_dl) as f64;
@@ -29,14 +23,12 @@ fn bind_stats(p: &mut CSiftPlan, wbuf_ndocs: u64, wbuf_sum_dl: u64) {
         0.0
     };
 }
-
 unsafe fn node_may_match(
     p: &CSiftPlan,
     n: *const CEvalNode,
     bloom: *const u64,
     nwords: c_int,
 ) -> bool {
-    // SAFETY: `n` and `p.leaves` are valid.
     unsafe {
         let node = &*n;
         match node.kind {
@@ -53,13 +45,11 @@ unsafe fn node_may_match(
         }
     }
 }
-
 unsafe fn eval_bool_children(
     node: &CEvalNode,
     is_and: bool,
     mut pred: impl FnMut(*const CEvalNode) -> bool,
 ) -> bool {
-    // SAFETY: `node.child` covers `node.nchild` pointers.
     unsafe {
         for &ch in sift_pg_base::guard::opt_slice(node.child, node.nchild as usize) {
             if is_and {
@@ -73,7 +63,6 @@ unsafe fn eval_bool_children(
     }
     is_and
 }
-
 unsafe fn ensure_mtab_ent(
     lf: &mut CEvalLeaf,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -81,29 +70,31 @@ unsafe fn ensure_mtab_ent(
     slot: &mut *mut CWbufTermEnt,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    if slot.is_null() {
-        let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
-        kbuf[..key.len()].copy_from_slice(key);
-        // SAFETY: updates `lf.mtab` in `mcxt`.
-        status_ok(unsafe {
-            eval_mtab_inc(&raw mut lf.mtab, mcxt, kbuf.as_ptr(), 0, false, slot, err)
-        })?;
+    unsafe {
+        if slot.is_null() {
+            let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
+            kbuf[..key.len()].copy_from_slice(key);
+            status_ok(eval_mtab_inc(
+                &raw mut lf.mtab,
+                mcxt,
+                kbuf.as_ptr(),
+                0,
+                false,
+                slot,
+                err,
+            ))?;
+        }
+        (**slot).df += 1;
+        Ok(())
     }
-    // SAFETY: `*slot` was initialized or already non-null.
-    unsafe { (**slot).df += 1 };
-    Ok(())
 }
-
 unsafe extern "C" fn wbuf_page_ok_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
-    // SAFETY: `arg` points to `CSiftPlan`.
     unsafe {
         let p = &*arg.cast::<CSiftPlan>();
         node_may_match(p, p.root, bloom, nwords)
     }
 }
-
 unsafe extern "C" fn wbuf_scored_ok_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
-    // SAFETY: `arg` points to `CSiftPlan`.
     unsafe {
         let p = &*arg.cast::<CSiftPlan>();
         for l in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize) {
@@ -115,7 +106,6 @@ unsafe extern "C" fn wbuf_scored_ok_cb(arg: *mut c_void, bloom: *const u64, nwor
         p.complement && node_may_match(p, p.root, bloom, nwords)
     }
 }
-
 struct WbufTab {
     head: Vec<i32>,
     next: Vec<i32>,
@@ -124,25 +114,19 @@ struct WbufTab {
     gram: Vec<usize>,
     nexact: usize,
 }
-
 fn leaf_has_term(l: &CEvalLeaf, hash: u32, t: &[u8]) -> bool {
     if l.hash != hash {
         return false;
     }
-    // SAFETY: `l.node` is valid.
     unsafe {
         let n = &*l.node;
         n.textlen as usize == t.len()
             && slice::from_raw_parts(n.text.cast::<u8>(), n.textlen as usize) == t
     }
 }
-
 fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
     let nl = p.nleaves.max(0) as usize;
-    let mut nexact = 0usize;
-    let mut wild = Vec::new();
-    let mut gram = Vec::new();
-    // SAFETY: `p.leaves[0..nl]` is valid.
+    let (mut nexact, mut wild, mut gram) = (0usize, Vec::new(), Vec::new());
     unsafe {
         for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, nl)
             .iter()
@@ -195,12 +179,10 @@ fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
         }
     }
 }
-
 fn wbuf_tab_find(p: &CSiftPlan, tab: &WbufTab, hash: u32, t: &[u8]) -> i32 {
     let mut s = hash & tab.mask;
     while tab.head[s as usize] != 0 {
         let li = tab.head[s as usize] - 1;
-        // SAFETY: `li` is a valid leaf index.
         if unsafe { leaf_has_term(&*p.leaves.add(li as usize), hash, t) } {
             return li;
         }
@@ -208,14 +190,12 @@ fn wbuf_tab_find(p: &CSiftPlan, tab: &WbufTab, hash: u32, t: &[u8]) -> i32 {
     }
     -1
 }
-
 unsafe fn doc_matches(
     p: &CSiftPlan,
     n: *const CEvalNode,
     hit: &[bool],
     ph_ok: Option<&[bool]>,
 ) -> bool {
-    // SAFETY: `n` and `p.phr` are valid.
     unsafe {
         let node = &*n;
         if node.phrase >= 0 {
@@ -236,7 +216,6 @@ unsafe fn doc_matches(
         }
     }
 }
-
 fn get_varint64(bytes: &[u8], pos: &mut usize) -> Option<u64> {
     let mut acc = 0u64;
     for (idx, &b) in bytes.get(*pos..)?.iter().enumerate() {
@@ -252,7 +231,6 @@ fn get_varint64(bytes: &[u8], pos: &mut usize) -> Option<u64> {
     }
     None
 }
-
 fn decode_wbuf_pos(rec: &[u8], out: &mut Vec<u32>) -> bool {
     out.clear();
     if rec.is_empty() {
@@ -282,7 +260,6 @@ fn decode_wbuf_pos(rec: &[u8], out: &mut Vec<u32>) -> bool {
     }
     true
 }
-
 unsafe fn wbuf_phrase_holds(
     ph: &CPhraseCheck,
     hit: &[bool],
@@ -291,7 +268,6 @@ unsafe fn wbuf_phrase_holds(
     pbs: &mut [Vec<u32>],
 ) -> bool {
     let nt = ph.nterms as usize;
-    // SAFETY: `ph.leaf` and optional `ph.offs` hold `nt` elements.
     unsafe {
         let o0 = if !ph.offs.is_null() {
             *ph.offs as u32
@@ -312,8 +288,7 @@ unsafe fn wbuf_phrase_holds(
             if p0 < o0 {
                 continue;
             }
-            let base = p0 - o0;
-            let mut all = true;
+            let (base, mut all) = (p0 - o0, true);
             for (j, pb) in pbs.iter().enumerate().take(nt).skip(1) {
                 let oj = if !ph.offs.is_null() {
                     *ph.offs.add(j) as u32
@@ -332,12 +307,10 @@ unsafe fn wbuf_phrase_holds(
         false
     }
 }
-
 pub(crate) unsafe fn bind_wbuf_rs(
     p: &mut CSiftPlan,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p` and its state/leaves/phrases are valid.
     unsafe {
         let nl = p.nleaves.max(0) as usize;
         let tab = wbuf_tab_build(p);
@@ -354,20 +327,14 @@ pub(crate) unsafe fn bind_wbuf_rs(
         }
         let mut pbs: Vec<Vec<u32>> = (0..max_pterms).map(|_| Vec::new()).collect();
         let mut hits: Vec<CWbufHit> = Vec::new();
-        let mut ndocs = 0u64;
-        let mut sum_dl = 0u64;
-        let mut dead_docs = 0u64;
-        let mut dead_dl = 0u64;
-
-        let dir = (*p.st).dir;
-        let index = (*p.st).index;
+        let (mut ndocs, mut sum_dl, mut dead_docs, mut dead_dl) = (0u64, 0u64, 0u64, 0u64);
+        let (dir, index) = ((*p.st).dir, (*p.st).index);
         let fields = p.scoring && p.fmask != 0;
         let filter_cb: unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool = if p.scoring {
             wbuf_scored_ok_cb
         } else {
             wbuf_page_ok_cb
         };
-
         for wi in 0..(p.nwbuf as usize) {
             if p.capped {
                 break;
@@ -420,8 +387,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                             best[ti as usize] = 0;
                         }
                         touched.clear();
-                        let mut tptr = doc.terms;
-                        let mut pptr = doc.pos;
+                        let (mut tptr, mut pptr) = (doc.terms, doc.pos);
                         for j in 0..(doc.nterms as usize) {
                             check_interrupts(err)?;
                             let tlen = usize::from(*doc.len.add(j));
@@ -594,8 +560,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                 }
                 Ok(())
             })();
-            let mut rn = 0u64;
-            let mut rsum = 0u64;
+            let (mut rn, mut rsum) = (0u64, 0u64);
             let st_fin = eval_wbuf_finish(
                 reader,
                 !p.no_reads,
@@ -613,7 +578,6 @@ pub(crate) unsafe fn bind_wbuf_rs(
             ndocs += rn;
             sum_dl += rsum;
         }
-
         if hits.len() > 1 {
             hits.sort_by_key(|h| h.key);
             let mut k = 1usize;
@@ -650,7 +614,6 @@ pub(crate) unsafe fn bind_wbuf_rs(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn import_wbuf_rs(
     p: &mut CSiftPlan,
     h: &CSharedBind,
@@ -663,7 +626,6 @@ pub(crate) unsafe fn import_wbuf_rs(
             "sift: parallel participants bound different queries",
         ));
     }
-    // SAFETY: `h` is followed by `dir_len` bytes, `nmhit` SharedHits, and leaf term counts.
     unsafe {
         let mut at = (h as *const CSharedBind).add(1).cast::<u8>().add(h.dir_len);
         p.wbuf_ndocs = h.wbuf_ndocs;

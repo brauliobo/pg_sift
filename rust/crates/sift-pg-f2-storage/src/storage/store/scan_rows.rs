@@ -1,28 +1,8 @@
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use std::time::Instant;
-
-use sift_f2_part::store::rows::PendingDeletes;
-use sift_f2_part::store::rows::PointRows;
-use sift_f2_part::store::rows::RowAnswer;
-use sift_f2_part::store::rows::RowEval;
-use sift_f2_part::store::rows::RowPred;
-use sift_f2_part::store::rows::RowShape;
-use sift_f2_part::store::rows::all_rows;
-use sift_f2_part::store::rows::drop_pending_deletes;
-use sift_f2_part::store::rows::eval_undecided;
-use sift_f2_part::store::rows::point_candidates;
-use sift_f2_part::store::scan::order_granules_by_bound;
-use sift_f2_part::store::scan::pred_ops_likely_selective;
-use sift_host::SiftError;
-
-use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
+use super::op_dispatch::pdel_may_hit as sift_pdel_idx_may_hit_granule;
+use super::op_dispatch::{
+    pdel_has as sift_pdel_idx_has, pred_nleaves as sift_f2_pred_nleaves,
+    zone_ordered_range as sift_f2_zone_ordered_range,
 };
-use crate::f2::storage::build::scan::types::CScanBatchView;
-use crate::f2::storage::meta::lazy::sift_lf_count;
-
 use super::scan_filter::{
     StoreGranFilter, dyn_prune_granule_impl, store_granule_prune_impl, store_partition_dirty_impl,
     store_partition_in_window_impl,
@@ -38,19 +18,24 @@ use super::types::{
     SIFT_TID_INDEX_ENTRY_BYTES, SIFT_TIDPROBE_NO, pg_alloc, pg_alloc0, run_store, scan_mask_empty,
     scan_mask_intersect,
 };
-use crate::storage::store::pg::pg_gbuf_ensure_chunks;
-use crate::storage::store::pg::pg_gbuf_tids;
-use crate::storage::store::pg::pg_pin_tidx;
-use crate::storage::store::pg::pg_pin_zones_for_phys;
-use crate::storage::store::pg::pg_snap_is_mvcc;
-
-use super::op_dispatch::{
-    pdel_has as sift_pdel_idx_has, pred_nleaves as sift_f2_pred_nleaves,
-    zone_ordered_range as sift_f2_zone_ordered_range,
+use crate::f2::storage::abi::structs::{
+    CSiftColSchema, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
 };
-
-use super::op_dispatch::pdel_may_hit as sift_pdel_idx_may_hit_granule;
-
+use crate::f2::storage::build::scan::types::CScanBatchView;
+use crate::f2::storage::meta::lazy::sift_lf_count;
+use crate::storage::store::pg::{
+    pg_gbuf_ensure_chunks, pg_gbuf_tids, pg_pin_tidx, pg_pin_zones_for_phys, pg_snap_is_mvcc,
+};
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_f2_part::store::rows::{
+    PendingDeletes, PointRows, RowAnswer, RowEval, RowPred, RowShape, all_rows,
+    drop_pending_deletes, eval_undecided, point_candidates,
+};
+use sift_f2_part::store::scan::{order_granules_by_bound, pred_ops_likely_selective};
+use sift_host::SiftError;
+use std::time::Instant;
 pub(crate) fn store_filter_chunks(
     p: *mut CSiftStorePart,
     g: u32,
@@ -70,9 +55,6 @@ pub(crate) fn store_filter_chunks(
     )?;
     Ok(op_count as u32)
 }
-
-// ---- `PointRows`, `RowEval`, `PendingDeletes` direct Rust implementations ----
-
 struct StoreRowHost {
     p: *mut CSiftStorePart,
     n: c_int,
@@ -81,7 +63,6 @@ struct StoreRowHost {
     point: [u16; SIFT_POINT_ROWS_MAX],
     cand: [u64; SIFT_DV_MASK_WORDS],
 }
-
 impl PointRows for StoreRowHost {
     fn point_rows(&mut self) -> Result<Option<usize>, SiftError> {
         let op_count = crate::storage::store::filter::candidate_rows(
@@ -96,7 +77,6 @@ impl PointRows for StoreRowHost {
         self.npoint = op_count as usize;
         Ok(Some(self.npoint))
     }
-
     fn verify(&mut self) -> Result<usize, SiftError> {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &mut *(*self.p).r) };
         let chunk = unsafe { (*r.cands.pred).col + 1 };
@@ -114,17 +94,14 @@ impl PointRows for StoreRowHost {
         }
         Ok(self.npoint)
     }
-
     fn row(&mut self, i: usize) -> Result<u16, SiftError> {
         Ok(self.point[i])
     }
 }
-
 impl RowEval for StoreRowHost {
     fn candidates(&mut self, word: usize) -> Result<u64, SiftError> {
         Ok(self.cand[word])
     }
-
     fn load_undecided(&mut self) -> Result<(), SiftError> {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &*(*self.p).r) };
         let ncols = unsafe { (*s.store).ncols.max(0) as usize };
@@ -145,7 +122,6 @@ impl RowEval for StoreRowHost {
         store_ensure_want_chunks(self.p, want.as_ptr(), false)?;
         store_scan_load_views(self.p, &want[..ncols], &self.cand, live)
     }
-
     fn refine(&mut self, pred: usize) -> Result<bool, SiftError> {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &*(*self.p).r) };
         let pr = unsafe { o.preds.add(pred) };
@@ -159,7 +135,6 @@ impl RowEval for StoreRowHost {
         )?;
         Ok(op_refused)
     }
-
     fn eval(&mut self, pred: usize, word: usize, rows: u64) -> Result<RowAnswer, SiftError> {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &*(*self.p).r) };
         let pr = unsafe { o.preds.add(pred) };
@@ -184,7 +159,6 @@ impl RowEval for StoreRowHost {
                 view,
                 (word * 64 + bit as usize) as c_int,
             )?;
-            // `Verdict`: V_NO = 0, V_YES = 1, V_MAYBE = 2
             if op_verdict == 0 {
                 no |= 1u64 << bit;
             } else if op_verdict == 2 {
@@ -194,10 +168,8 @@ impl RowEval for StoreRowHost {
         Ok(RowAnswer { no, maybe })
     }
 }
-
 impl PendingDeletes for StoreRowHost {
     fn may_hit(&mut self) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let (s, o, r, px, pin) = (
                 &*(*self.p).s,
@@ -219,14 +191,12 @@ impl PendingDeletes for StoreRowHost {
                 || (!s.staged_px.is_null() && sift_pdel_idx_may_hit_granule(s.staged_px, te)))
         }
     }
-
     fn load_tids(&mut self) -> Result<(), SiftError> {
         store_ensure_want_chunks(self.p, ptr::null(), true)?;
         let tids_p = pg_gbuf_tids(unsafe { (*(*self.p).r).gb })?;
         unsafe { (*(*self.p).r).tids = tids_p };
         Ok(())
     }
-
     fn deleted(&mut self, word: usize, rows: u64) -> Result<u64, SiftError> {
         let (s, r, px) = unsafe { (&*(*self.p).s, &*(*self.p).r, (*self.p).px) };
         let mut gone = 0u64;
@@ -244,7 +214,6 @@ impl PendingDeletes for StoreRowHost {
         Ok(gone)
     }
 }
-
 pub(crate) fn store_init_point_cands(
     p: *mut CSiftStorePart,
     n: c_int,
@@ -265,7 +234,6 @@ pub(crate) fn store_init_point_cands(
     };
     point_candidates(&mut host, n.max(0) as usize, candidates)
 }
-
 pub(crate) fn store_filter_deferred_pdel(
     p: *mut CSiftStorePart,
     n: c_int,
@@ -279,14 +247,12 @@ pub(crate) fn store_filter_deferred_pdel(
         point: [0; SIFT_POINT_ROWS_MAX],
         cand: [0; SIFT_DV_MASK_WORDS],
     };
-    // SAFETY: `p.r` live/maybe are separate arrays not touched by `host` callbacks.
     let (live, maybe) = unsafe {
         let r = &mut *(*p).r;
         (&mut r.live[..], &mut r.maybe[..])
     };
     drop_pending_deletes(&mut host, n.max(0) as usize, live, maybe)
 }
-
 pub(crate) fn store_eval_undecided(
     p: *mut CSiftStorePart,
     n: c_int,
@@ -325,36 +291,25 @@ pub(crate) fn store_eval_undecided(
     }
     Ok(())
 }
-
-// ---- Public C-ABI exports ----
-
-/// # Safety
-/// `tv` and `dirty[0..2]` must be valid.
 pub unsafe fn sift_store_partition_dirty(tv: *const CSiftPartTailView, dirty: *mut bool) {
-    let mut d = [false; 2];
-    // SAFETY: `tv` and `dirty[0..2]` are valid.
-    store_partition_dirty_impl(unsafe { &*tv }, &mut d);
     unsafe {
+        let mut d = [false; 2];
+        store_partition_dirty_impl(&*tv, &mut d);
         dirty.write(d[0]);
         dirty.add(1).write(d[1]);
     }
 }
-
-/// # Safety
-/// `s`, `tv`, `e`, `dirty[0..2]` must be valid.
 pub unsafe fn sift_store_partition_in_window(
     s: *const CSiftStoreScan,
     tv: *const CSiftPartTailView,
     e: *const CSiftPartitionEntry,
     dirty: *const bool,
 ) -> bool {
-    // SAFETY: pointers are valid per caller contract.
-    let d = unsafe { [*dirty, *dirty.add(1)] };
-    store_partition_in_window_impl(unsafe { &*s }, unsafe { &*tv }, unsafe { &*e }, &d)
+    unsafe {
+        let d = [*dirty, *dirty.add(1)];
+        store_partition_in_window_impl(&*s, &*tv, &*e, &d)
+    }
 }
-
-/// # Safety
-/// `rel`, `schema`, `pin`, `dyn_preds` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2_dyn_prune_granule(
     rel: *mut sift_abi::HostRel,
@@ -379,9 +334,6 @@ pub(crate) unsafe fn sift_f2_dyn_prune_granule(
         )? as c_int)
     })
 }
-
-/// # Safety
-/// `p` must be a valid `SiftStorePart`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_granule_prune(
     p: *mut CSiftStorePart,
@@ -394,11 +346,7 @@ pub unsafe extern "C" fn sift_store_granule_prune(
         store_granule_prune_impl(p, g, count_stats, out_decided, out_exceptions)
     })
 }
-
-/// # Safety
-/// `p` must be a valid `SiftStorePart`.
 pub unsafe fn sift_store_pred_likely_selective(p: *const CSiftStorePart) -> bool {
-    // SAFETY: `p`, `p.s`, `p.s.o`, `p.r` are valid.
     unsafe {
         let o = &*(*(*p).s).o;
         let has_out_only = (*(*p).r).has_out_only;
@@ -407,7 +355,6 @@ pub unsafe fn sift_store_pred_likely_selective(p: *const CSiftStorePart) -> bool
         pred_ops_likely_selective(has_out_only, &ops)
     }
 }
-
 fn write_batch(
     b: *mut CScanBatchView,
     p: *mut CSiftStorePart,
@@ -426,7 +373,6 @@ fn write_batch(
     } else {
         [0; 4]
     };
-    // SAFETY: `b` is writable.
     unsafe {
         b.write(CScanBatchView {
             views: r.views,
@@ -441,12 +387,10 @@ fn write_batch(
         });
     }
 }
-
 pub(crate) fn granule_batch(
     p: *mut CSiftStorePart,
     b: *mut CScanBatchView,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (s, o, r) = (&*(*p).s, &*(*(*p).s).o, &mut *(*p).r);
         let n = (*r.gb).nrows as usize;
@@ -583,9 +527,7 @@ pub(crate) fn granule_batch(
         Ok(true)
     }
 }
-
 pub(crate) fn part_order_granules(p: *mut CSiftStorePart) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (rel, pin, bleaf, phys, ng, bound, pcx, spans_ptr, nspans) = {
             let pr = &*(*p).r;
@@ -611,8 +553,7 @@ pub(crate) fn part_order_granules(p: *mut CSiftStorePart) -> Result<(), SiftErro
             } else {
                 zones.add(g as usize)
             };
-            let mut lo = 0i64;
-            let mut hi = 0i64;
+            let (mut lo, mut hi) = (0i64, 0i64);
             let ordered = sift_f2_zone_ordered_range(z, &mut lo, &mut hi);
             let null_first = !z.is_null() && bound.nulls_first && (*z).nnull > 0;
             ranks[g as usize] = if !ordered || null_first {
@@ -630,11 +571,9 @@ pub(crate) fn part_order_granules(p: *mut CSiftStorePart) -> Result<(), SiftErro
         });
         let raw = pg_alloc(pcx, size_of::<u32>() * order.len().max(1))?.cast::<u32>();
         sift_pg_base::guard::write_slice(raw, order.as_ref());
-
         (*(*p).r).order = raw;
         (*(*p).r).norder = order.len() as u32;
         (*p).rank = best;
-
         Ok(())
     }
 }

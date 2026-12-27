@@ -1,28 +1,14 @@
-//! Direct C-ABI entrypoints for BM25 sorted runs I/O, readers, batches, and merges
-//! (replaces `src/bm25/bridge/runs_host_ext.c`).
-
-use core::ffi::c_void;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::host::pg_raise_err;
-
 use super::{CRunReader, sift_rs_r3_runs_post_read};
-
+use crate::host::pg_raise_err;
+use core::ffi::c_void;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 fn raise_if_err(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
-        // SAFETY: no Rust `Drop` values are live on this stack frame; `pg_raise_err` diverges.
         unsafe { pg_raise_err(st, eb) };
     }
 }
-
-/// Streams position bytes from `RunReader` (`runs_post_read`).
-///
-/// # Safety
-/// `arg` must be a valid `CRunReader`; `dst` must hold `cap` writable bytes.
 pub unsafe extern "C" fn runs_post_read(arg: *mut c_void, dst: *mut u8, cap: usize) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut n = 0usize;
         let mut eb = SiftErrBuf::zeroed();

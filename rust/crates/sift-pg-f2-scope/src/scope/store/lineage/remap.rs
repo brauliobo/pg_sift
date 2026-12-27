@@ -1,27 +1,15 @@
-//! Live Rust FFI implementation replacing `src/col/f2/scope/lineage_remap.c`.
-//!
-//! Pure Rust interval splitting, binary search, dedup, covered-span gap
-//! partitioning, and gen-swap computation.
-
+use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
+use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
+use crate::scope::store::host_palloc;
+use crate::scope::store::refresh::budget::{CSiftF2PartDiff, CSiftScopeNewPart};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-use std::collections::HashSet;
-
-use crate::scope::store::host_palloc;
-use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::refresh::budget::CSiftScopeNewPart;
-
-use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
-use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
 use sift_abi::pg::BLCKSZ;
+use std::collections::HashSet;
 const SIFT_LINEAGE_F_PARTIAL_MAP: u32 = 32;
 use crate::f2::consts::SIFT_LINEAGE_GMAP_EXCISED;
-
-/// Exact C ABI layout of `SiftLineageGranMap` (32 bytes).
 pub use crate::shared::CSiftLineageGranMap;
-
-/// Exact C ABI layout of `ScopeGenerationRunV3` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeGenerationRunV3 {
@@ -30,16 +18,12 @@ pub struct CScopeGenerationRunV3 {
     pub physical_first: u32,
     pub granule_count: u32,
 }
-
-/// Exact C ABI layout of `SiftScopeGenSwap` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct CSiftScopeGenSwap {
     pub old_gen: u64,
     pub new_gen: u64,
 }
-
-/// Exact C ABI layout of `SiftHandoffExtra` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHandoffExtra {
@@ -50,8 +34,6 @@ pub struct CSiftHandoffExtra {
     pub nprod: u32,
     pub pad: u32,
 }
-
-/// Exact C ABI layout of `SiftHandoffRemap` (88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHandoffRemap {
@@ -66,7 +48,6 @@ pub struct CSiftHandoffRemap {
     pub emit_runs: *mut CScopeGenerationRunV3,
     pub emit_cnts: *mut u32,
 }
-
 #[derive(Copy, Clone)]
 struct TrackRun {
     local_base: u64,
@@ -76,13 +57,11 @@ struct TrackRun {
     orig_gen: u64,
     orig_phys: u32,
 }
-
 #[derive(Copy, Clone)]
 struct EvGm {
     ev_idx: u32,
     gm: CSiftLineageGranMap,
 }
-
 fn push_gap_part(
     np: CSiftScopeNewPart,
     nb: u64,
@@ -108,39 +87,30 @@ fn push_gap_part(
         mand_bytes.push(gb);
     }
 }
-
 fn concat_host_vecs<T: Copy>(a: &[T], b: &[T]) -> Result<*mut T, sift_host::SiftError> {
-    let ntot = a.len() + b.len();
-    if ntot == 0 {
-        return Ok(ptr::null_mut());
+    unsafe {
+        let ntot = a.len() + b.len();
+        if ntot == 0 {
+            return Ok(ptr::null_mut());
+        }
+        let p = host_palloc(ntot * size_of::<T>(), false)? as *mut T;
+        sift_pg_base::guard::write_slice(p, a.as_ref());
+        if !b.is_empty() {
+            sift_pg_base::guard::write_slice(p.add(a.len()), b.as_ref());
+        }
+        Ok(p)
     }
-    let p = host_palloc(ntot * size_of::<T>(), false)? as *mut T;
-    unsafe { sift_pg_base::guard::write_slice(p, a.as_ref()) };
-    if !b.is_empty() {
-        // SAFETY: `p.add(a.len())` has capacity `b.len()`.
-        unsafe { sift_pg_base::guard::write_slice(p.add(a.len()), b.as_ref()) };
-    }
-    Ok(p)
 }
-
 const _: () = assert!(size_of::<CSiftLineageGranMap>() == 32);
 const _: () = assert!(size_of::<CScopeGenerationRunV3>() == 24);
 const _: () = assert!(size_of::<CSiftScopeGenSwap>() == 16);
 const _: () = assert!(size_of::<CSiftHandoffExtra>() == 32);
 const _: () = assert!(size_of::<CSiftHandoffRemap>() == 88);
-
-use crate::scope::store::dims::lin_rt::sift_f2b_hook_gen_map_find;
-use crate::scope::store::dims::lin_rt::sift_f2b_hook_lineage_aff_read_runs;
-use crate::scope::store::dims::lin_rt::sift_f2b_hook_lineage_aff_set_off;
-use crate::scope::store::dims::lin_rt::sift_f2b_hook_lineage_ev_info;
-use crate::scope::store::dims::lin_rt::sift_f2b_hook_lineage_map_holds;
-use crate::scope::store::dims::lin_rt::sift_f2b_hook_lineage_plan_init;
-use crate::scope::store::dims::lin_rt::sift_f2b_hook_u64set_has;
-
-/// Replaces `sift_f2s_lineage_map_holds` (`src/col/f2/scope/lineage_remap.c`).
-///
-/// # Safety
-/// All pointers must be valid.
+use crate::scope::store::dims::lin_rt::{
+    sift_f2b_hook_gen_map_find, sift_f2b_hook_lineage_aff_read_runs,
+    sift_f2b_hook_lineage_aff_set_off, sift_f2b_hook_lineage_ev_info,
+    sift_f2b_hook_lineage_map_holds, sift_f2b_hook_lineage_plan_init, sift_f2b_hook_u64set_has,
+};
 pub(crate) unsafe fn sift_f2s_lineage_map_holds(
     ev: *const c_void,
     gm: *const CSiftLineageGranMap,
@@ -148,21 +118,14 @@ pub(crate) unsafe fn sift_f2s_lineage_map_holds(
     read_bloom: u64,
 ) -> bool {
     let _ = (SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_GMAP_EXCISED);
-    // SAFETY: checks lineage event fold digest and absorbed span counts (infallible).
     unsafe { sift_f2b_hook_lineage_map_holds(ev.cast(), gm, absorbed.cast(), read_bloom) }
 }
-
 fn find_first_gm(gms: &[EvGm], old_gen: u64, cur: u32) -> usize {
     gms.partition_point(|x| {
         x.gm.old_gen < old_gen
             || (x.gm.old_gen == old_gen && x.gm.old_granule + x.gm.ngranules <= cur)
     })
 }
-
-/// Replaces `sift_f2s_lineage_plan_remap` (`src/col/f2/scope/lineage_remap.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     old: *const c_void,
@@ -179,7 +142,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     out: *mut CSiftHandoffRemap,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut absorbed_buf = [0u64; 16]; // SiftScopeAbsorbed <= 128 bytes
         let mut max_gen = 0u64;
@@ -193,9 +155,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 eb,
             )
         })?;
-        let absorbed_ptr = absorbed_buf.as_ptr() as *const c_void;
-
-        let naff_u = naff as usize;
+        let (absorbed_ptr, naff_u) = (absorbed_buf.as_ptr() as *const c_void, naff as usize);
         let mut ptruns: Vec<Vec<TrackRun>> = Vec::with_capacity(naff_u);
         let mut aff_orig_gens: HashSet<u64> = HashSet::new();
         for a in 0..naff {
@@ -228,7 +188,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             }
             ptruns.push(v);
         }
-
         let ne = nevents as usize;
         let mut ev_aidx = vec![naff; ne];
         let mut ev_off = vec![0usize; ne];
@@ -237,9 +196,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         for e in 0..nevents {
             let mut ev_ptr = ptr::null();
             let (mut flags, mut nmap) = (0u32, 0u32);
-            let mut part_id = 0u64;
-            let mut gmap = ptr::null();
-
+            let (mut part_id, mut gmap) = (0u64, ptr::null());
             sift_f2b_hook_lineage_ev_info(
                 log.cast(),
                 e,
@@ -249,7 +206,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 &mut nmap,
                 &mut gmap,
             );
-
             let is_full_pure = (flags & (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP))
                 == (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP);
             let is_partial_pure = (flags & SIFT_LINEAGE_F_PARTIAL_MAP) != 0;
@@ -287,7 +243,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 ev_cnt[e as usize] = cnt;
             }
         }
-
         if by_old.len() > 1 {
             let mut by_new = by_old.clone();
             by_old.sort_unstable_by_key(|x| (x.ev_idx, x.gm.old_gen, x.gm.old_granule));
@@ -309,7 +264,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 }
             }
         }
-
         for e in 0..ne {
             let aidx = ev_aidx[e] as usize;
             if aidx >= naff_u {
@@ -332,8 +286,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                     next_tr.push(tr);
                     continue;
                 }
-                let mut cur = tr.physical_first;
-                let end = tr.physical_first + tr.granule_count;
+                let (mut cur, end) = (tr.physical_first, tr.physical_first + tr.granule_count);
                 let mut m = find_first_gm(gms, tr.part_gen, cur);
                 while m < gms.len() && cur < end {
                     let gm = gms[m].gm;
@@ -376,7 +329,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             }
             ptruns[aidx] = next_tr;
         }
-
         let mut still_retired: HashSet<u64> = HashSet::new();
         let mut nremapped_g = 0u64;
         let mut gen_swaps: Vec<CSiftScopeGenSwap> = Vec::new();
@@ -410,7 +362,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             *ok_out = false;
             return Ok(());
         }
-
         let d = &*diff;
         let want_bytes = !d.added_bytes.is_null();
         cov.sort_unstable_by_key(|&(pg, pf, _)| (pg, pf));
@@ -474,7 +425,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 }
             }
         }
-
         let nmand = mand_parts.len();
         let ntot = nmand + opt_parts.len();
         let ex_parts = concat_host_vecs(&mand_parts, &opt_parts)?;
@@ -516,7 +466,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         for (a, runs_a) in ptruns.iter().enumerate() {
             sift_f2b_hook_lineage_aff_set_off(aff.cast(), a as u32, off as u32);
             *emit_cnts.add(a) = runs_a.len() as u32;
-
             for tr in runs_a {
                 *emit_runs.add(off) = CScopeGenerationRunV3 {
                     local_base: tr.local_base,
@@ -524,11 +473,9 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                     physical_first: tr.physical_first,
                     granule_count: tr.granule_count,
                 };
-
                 off += 1;
             }
         }
-
         *out = CSiftHandoffRemap {
             extra: CSiftHandoffExtra {
                 parts: ex_parts,
@@ -549,7 +496,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             emit_cnts,
         };
         *ok_out = true;
-
         Ok(())
     }
 }

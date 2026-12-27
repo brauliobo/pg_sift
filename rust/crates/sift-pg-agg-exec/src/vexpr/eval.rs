@@ -1,21 +1,12 @@
-//! Live C-ABI exports for `src/agg/vec.h` VM execution, replacing `src/agg/vexpr/vexpr.c` (995 LOC).
-
-use core::ffi::c_void;
-use core::ptr;
-use core::slice;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
+use crate::abi::vec::allocate;
 use crate::abi::vec::{
     SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
 use crate::c::sift_host_free;
+use crate::consts::VEC_PAD;
+use crate::filter::eval::{CSiftInSet, sift_in_set_has_row};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::kern::CVexprFail;
-
-use crate::abi::vec::allocate;
-use crate::filter::eval::{CSiftInSet, sift_in_set_has_row};
 use crate::vexpr::ops::{
     SCMP_NE, esize, exec_arith_f64, exec_arith_i32, exec_arith_i64, exec_arith_i128,
     exec_cast_values, exec_cmp_vec, fail_live, nan_cmp, nword, ones, pow10_i128, source_of, vword,
@@ -32,13 +23,14 @@ use crate::vexpr::types::{
     VEXPR_SKIP_IF_EMPTY, VEXPR_STR_CONCAT, VEXPR_STR_MATCH, VEXPR_STR_SUBSTR, VEXPR_STR_UNARY,
     VEXPR_SUB,
 };
+use core::ffi::c_void;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::consts::VEC_PAD;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const REG_BYTES_NARROW: usize = VEC_LEN * 8 + VEC_PAD;
 const REG_BYTES_WIDE: usize = VEC_LEN * 16 + VEC_PAD;
 const VCAL_SCRATCH_INTS: usize = 5 * VEC_LEN;
-
 pub const VX_ACT_DONE: u32 = 0;
 pub const VX_ACT_RAISE_FAIL: u32 = 1;
 pub const VX_ACT_REFUSE_NAN: u32 = 2;
@@ -52,7 +44,6 @@ pub const VX_ACT_EXT_LOAD_STR_COL: u32 = 9;
 pub const VX_ACT_EXT_LOAD_STR_CONST: u32 = 10;
 pub const VX_ACT_EXT_OP: u32 = 11;
 pub const VX_ACT_CALENDAR: u32 = 12;
-
 /// C-ABI mirror of `VMask`.
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
@@ -60,7 +51,6 @@ pub struct CVMask {
     pub v: [u64; VEC_WORDS],
     pub k: [u64; VEC_WORDS],
 }
-
 /// C-ABI mirror of `SiftVexprMaskIn`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -68,7 +58,6 @@ pub struct CSiftVexprMaskIn {
     pub bits: *const u64,
     pub valid: *const u64,
 }
-
 /// C-ABI mirror of `SiftVexprIn`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -76,7 +65,6 @@ pub struct CSiftVexprIn {
     pub cols: *const CSiftVec,
     pub masks: *const CSiftVexprMaskIn,
 }
-
 /// C-ABI mirror of `SiftVexprOut`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -86,8 +74,6 @@ pub struct CSiftVexprOut {
     pub true_bits: *const u64,
     pub known_bits: *const u64,
 }
-
-/// Backing struct for opaque `SiftVexprCtx`.
 #[repr(C, align(64))]
 #[derive(Debug)]
 pub struct CSiftVexprCtx {
@@ -103,8 +89,6 @@ pub struct CSiftVexprCtx {
     pub cxt: *mut HostMemCtx,
     pub batch_cxt: *mut HostMemCtx,
 }
-
-/// Persistent step state for one `sift_vexpr_eval` invocation.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftVexprRun {
@@ -118,9 +102,7 @@ pub struct CSiftVexprRun {
     pub src_b: CSiftVec,
     pub cal_src: *const c_void,
 }
-
 fn own_reg(c: &mut CSiftVexprCtx, reg: usize, ty: u32, scale: i16, n: u16) -> *mut CSiftVec {
-    // SAFETY: `c.bufs` has `SIFT_VEXPR_MAX_REGS * c.reg_bytes` bytes.
     let data = unsafe { c.bufs.add(reg * c.reg_bytes) }.cast::<c_void>();
     let valid_p = c.valid[reg].as_mut_ptr();
     c.regs[reg] = CSiftVec {
@@ -141,7 +123,6 @@ fn own_reg(c: &mut CSiftVexprCtx, reg: usize, ty: u32, scale: i16, n: u16) -> *m
     c.own[reg] = true;
     &mut c.regs[reg]
 }
-
 unsafe fn put_nan(
     c: &mut CSiftVexprCtx,
     nw: usize,
@@ -150,7 +131,6 @@ unsafe fn put_nan(
     a: &CSiftVec,
     m: *const u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if a.nan.is_null() && (m.is_null() || c.regs[dst].nan.is_null()) {
             if m.is_null() {
@@ -172,9 +152,7 @@ unsafe fn put_nan(
         c.regs[dst].nan = c.nan[dst].as_ptr();
     }
 }
-
 fn alloc_bufs(c: &mut CSiftVexprCtx, reg_bytes: usize) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bufs = allocate(c.cxt, reg_bytes * SIFT_VEXPR_MAX_REGS, 64, true)?.cast::<u8>();
         let scratch = match allocate(c.cxt, reg_bytes, 64, true) {
@@ -194,11 +172,6 @@ fn alloc_bufs(c: &mut CSiftVexprCtx, reg_bytes: usize) -> Result<(), SiftError> 
         Ok(())
     }
 }
-
-/// Allocates a new `SiftVexprCtx` in `cxt`.
-///
-/// # Safety
-/// `cxt`, `out`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_vexpr_ctx_new(
     cxt: *mut HostMemCtx,
     out: *mut *mut CSiftVexprCtx,
@@ -212,9 +185,7 @@ pub unsafe extern "C" fn sift_rs_vexpr_ctx_new(
         Err(e) => unsafe { crate::guard::write_error(err, &e) },
     }
 }
-
 pub(crate) unsafe fn new_context(cxt: *mut HostMemCtx) -> Result<*mut CSiftVexprCtx, SiftError> {
-    // SAFETY: the context owns the aligned, zero-initialized register file.
     unsafe {
         let ctx = allocate(cxt, size_of::<CSiftVexprCtx>(), 64, true)?.cast::<CSiftVexprCtx>();
         (*ctx).cxt = cxt;
@@ -222,16 +193,10 @@ pub(crate) unsafe fn new_context(cxt: *mut HostMemCtx) -> Result<*mut CSiftVexpr
         Ok(ctx)
     }
 }
-
-/// Frees buffers and struct of `SiftVexprCtx` (after C deletes `batch_cxt`).
-///
-/// # Safety
-/// `c` must be a valid `CSiftVexprCtx` pointer.
 pub unsafe extern "C" fn sift_rs_vexpr_ctx_free_mem(c: *mut CSiftVexprCtx) {
     if c.is_null() {
         return;
     }
-    // SAFETY: `c` is valid; frees owned buffers and struct.
     unsafe {
         if !(*c).bufs.is_null() {
             sift_host_free((*c).bufs);
@@ -242,7 +207,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_ctx_free_mem(c: *mut CSiftVexprCtx) {
         sift_host_free(c);
     }
 }
-
 pub(super) unsafe fn begin(
     ctx: &mut CSiftVexprCtx,
     prog: &CSiftVexprProg,
@@ -262,12 +226,10 @@ pub(super) unsafe fn begin(
     };
     for w in 0..nw {
         let mask_w = ones(nw, tail, w);
-        // SAFETY: `active` covers `nw` words.
         let act_w = unsafe { *active.add(w) };
         ctx.m[0].v[w] = act_w & mask_w;
         ctx.m[0].k[w] = mask_w;
     }
-    // SAFETY: the scratch vectors and mask words start empty.
     let mut run: CSiftVexprRun = unsafe { core::mem::zeroed() };
     run.n = n;
     run.nw = nw;
@@ -275,17 +237,11 @@ pub(super) unsafe fn begin(
     run.fail.row = i32::MAX;
     Ok(run)
 }
-
-/// Finalizes compare mask slot after an external comparison (`VX_ACT_EXT_CMP_NUM`/`STR`).
-///
-/// # Safety
-/// `c`, `op`, and `run` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_vexpr_cmp_finish(
     c: *mut CSiftVexprCtx,
     op: *const CSiftVecOp,
     run: *const CSiftVexprRun,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ctx, o, r) = (&mut *c, &*op, &*run);
         let a = ctx.regs[o.a as usize];
@@ -315,23 +271,15 @@ pub unsafe extern "C" fn sift_rs_vexpr_cmp_finish(
         }
     }
 }
-
-/// Advances the vectorized expression VM until completion or until a PG ext/calendar/error action
-/// must run in C (`src/host_pg/agg_exec_shells.c`).
-///
-/// # Safety
-/// `c`, `prog`, `input`, and `run` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_vexpr_step(
     c: *mut CSiftVexprCtx,
     prog: *const CSiftVexprProg,
     input: *const CSiftVexprIn,
     run: *mut CSiftVexprRun,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ctx, p, inp, r) = (&mut *c, &*prog, &*input, &mut *run);
         let (n, n_usize, nw, tail) = (r.n, usize::from(r.n), r.nw, r.tail);
-
         while r.pc < p.n_ops {
             let op = &p.ops[r.pc as usize];
             r.pc += 1;
@@ -343,7 +291,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                 op.act as usize,
             );
             let (ty, ty_to) = (u32::from(op.r#type), u32::from(op.type_to));
-
             match op.op {
                 VEXPR_LOAD_COL => {
                     let src = *inp.cols.add(op.aux as usize);
@@ -360,7 +307,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                     if ty == SVEC_STRVIEW {
                         return VX_ACT_EXT_LOAD_STR_CONST;
                     }
-
                     (*d_ptr).all_valid = true;
                     (*d_ptr).valid = ptr::null_mut();
                     match ty {
@@ -392,7 +338,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                     }
                     let a = ctx.regs[oa];
                     let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
-
                     ptr::copy_nonoverlapping(
                         a.data.cast::<u8>(),
                         (*d_ptr).data.cast::<u8>(),
@@ -432,7 +377,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                             if idx >= n_usize {
                                 break;
                             }
-
                             if ty == SVEC_I32 {
                                 *d_data.cast::<i32>().add(idx) = *s_data.cast::<i32>().add(idx);
                             } else if ty == SVEC_NUM128 || ty == SVEC_STRVIEW {
@@ -482,7 +426,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                         r.src_a.data = src.cast_mut();
                         return VX_ACT_EXT_CAST_DATUM;
                     }
-
                     exec_cast_values(ty, ty_to, src, (*d_ptr).data, &a, op.aux, n_usize, nw, tail);
                 }
                 VEXPR_RESCALE => {
@@ -491,7 +434,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                     for w in 0..nw {
                         ctx.valid[dst][w] = vword(nw, tail, &a, w);
                     }
-
                     (*d_ptr).all_valid = a.all_valid;
                     if a.all_valid {
                         (*d_ptr).valid = ptr::null_mut();
@@ -550,12 +492,10 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                         }
                         r.chk[w] = aw & res;
                     }
-
                     (*d_ptr).all_valid = all_v;
                     if all_v {
                         (*d_ptr).valid = ptr::null_mut();
                     }
-
                     match ty {
                         SVEC_I32 => {
                             if (op.flags & VEXPR_FLAG_INT2) != 0 {
@@ -563,7 +503,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                                 r.src_b = b;
                                 return VX_ACT_EXT_ARITH_I16;
                             }
-
                             exec_arith_i32(
                                 op.op,
                                 (*d_ptr).data,
@@ -611,7 +550,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                                 r.src_b = b;
                                 return VX_ACT_EXT_ARITH_F32;
                             }
-
                             exec_arith_f64(
                                 op.op,
                                 (*d_ptr).data,
@@ -807,7 +745,6 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
                 }
             }
         }
-
         if r.fail.row != i32::MAX {
             return VX_ACT_RAISE_FAIL;
         }
@@ -822,21 +759,14 @@ pub unsafe extern "C" fn sift_rs_vexpr_step(
         VX_ACT_DONE
     }
 }
-
-/// Populates `SiftVexprOut` after `VX_ACT_DONE`.
-///
-/// # Safety
-/// `c`, `prog`, and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_vexpr_finish_out(
     c: *const CSiftVexprCtx,
     prog: *const CSiftVexprProg,
     out: *mut CSiftVexprOut,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ctx, p) = (&*c, &*prog);
         let idx = p.out as usize;
-
         (*out).is_bool = p.out_is_bool;
         (*out).vec = if p.out_is_bool {
             ptr::null()

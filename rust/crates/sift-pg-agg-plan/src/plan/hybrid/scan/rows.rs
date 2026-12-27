@@ -1,9 +1,5 @@
-//! Split implementation submodule for `hybrid_exec_rt`.
-
 use super::*;
-
 pub fn start_scan(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cxt = (*ptr).cxt;
         let old = s1_exec_q(1, cxt, 0, 0, 0, 7)?[0];
@@ -26,14 +22,12 @@ pub fn start_scan(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
             let dv = s1_exec_6(50, [sh, 13, plan, 0, 0, 0], 29, 0)?[0];
             let _ = s1_exec_6(50, [sh, 10, heap, text_index, dv, 0], 28, 0)?;
             let ts = s1_exec_6(50, [sh, 5, 0, 0, 0, 0], 28, 0)?;
-
             (*ptr).vis_open = true;
             (*ptr).or_rows = ts[0];
             (*ptr).or_slot = ts[1];
             (*ptr).or_taken_max = hyb_or_taken_max(wm_kb);
             (*ptr).or_taken.clear();
             (*ptr).scan_columns = covered;
-
             hyb_start_or_tail(sh, ptr, or_col_empty, false)?;
         } else if has_par_scan {
             let (exact_quals, host, is_table) = {
@@ -54,7 +48,6 @@ pub fn start_scan(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
             (*ptr).run = run;
             hybrid_open_visibility(sh)?;
             let it = s1_exec_6(50, [sh, plan, 1, 0, 0, 0], 12, 0)?[0];
-
             let mk = &mut *hyb_matches_ptr(ptr);
             mk.it = it as usize as *mut c_void;
             mk.word = SIFT_OFFMASK_WORDS as c_int;
@@ -73,10 +66,8 @@ pub fn start_scan(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
             let a = dir2 == SIFT_HYB_COL_TO_BM25;
             let plan_docs = crate::plan::hybrid::state::hyb_plan_docs(sh, plan2)?;
             let point = !a && plan_docs <= SIFT_TIDB_POINT_MAX;
-
             (*ptr).point = point;
             (*ptr).fetch_heap = !(*ptr).covered || !exact_quals;
-
             crate::plan::hybrid::state::hyb_set_host_quals(sh, host, is_table, exact_quals)?;
             if !a && !point && !ranked && !scored {
                 hybrid_unscored_plan(sh)?;
@@ -118,7 +109,6 @@ pub fn start_scan(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
         Ok(())
     }
 }
-
 pub fn store_row(
     sh: u64,
     ptr: *mut RustHybState,
@@ -127,7 +117,6 @@ pub fn store_row(
     key: u64,
     score: f32,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let _ = s1_exec_6(50, [sh, 17, key, 0, 0, 0], 28, 0)?;
         let (ncols, out_tid_ptr, heapslot) =
@@ -168,7 +157,6 @@ pub fn store_row(
         Ok(())
     }
 }
-
 pub fn next_a(
     sh: u64,
     ptr: *mut RustHybState,
@@ -178,8 +166,7 @@ pub fn next_a(
     if !has_rank {
         return Ok(0);
     }
-    let mut key = 0u64;
-    let mut sc = 0.0f32;
+    let (mut key, mut sc) = (0u64, 0.0f32);
     if !hybrid_next_hit(sh, &mut key, &mut sc)? {
         return Ok(0);
     }
@@ -192,9 +179,7 @@ pub fn next_a(
     store_row(sh, ptr, slot, None, got[1], sc)?;
     Ok(slot)
 }
-
 pub fn hybrid_next(sh: u64, slot: u64) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
         if !(*ptr).started {
@@ -228,8 +213,7 @@ pub fn hybrid_next(sh: u64, slot: u64) -> Result<u64, SiftError> {
             }
             let mk_ptr = (*ptr).matches_ptr as usize as *mut CSiftMatchKeys;
             loop {
-                let mut key = 0u64;
-                let mut sc = 0.0f32;
+                let (mut key, mut sc) = (0u64, 0.0f32);
                 if !match_keys_next_impl(mk_ptr, &mut key, &mut sc)? {
                     return Ok(0);
                 }
@@ -246,8 +230,7 @@ pub fn hybrid_next(sh: u64, slot: u64) -> Result<u64, SiftError> {
         }
         if dir == SIFT_HYB_COL_TO_BM25 && has_it {
             loop {
-                let mut key = 0u64;
-                let mut sc = 0.0f32;
+                let (mut key, mut sc) = (0u64, 0.0f32);
                 if !hybrid_next_candidate(sh, &mut key, &mut sc)? {
                     return Ok(0);
                 }
@@ -307,9 +290,7 @@ pub fn hybrid_next(sh: u64, slot: u64) -> Result<u64, SiftError> {
         }
     }
 }
-
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match entry {
             250 => {

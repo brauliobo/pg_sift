@@ -1,17 +1,6 @@
-//! Pure-Rust incremental scope refresh orchestration
-//! (replaces 100% of `src/col/f2/scope/refresh.c`).
-
 #![allow(private_interfaces)]
-
 mod incremental_refresh;
 pub use self::incremental_refresh::*;
-
-pub(crate) use core::ffi::{CStr, c_char, c_void};
-pub(crate) use core::mem::size_of;
-pub(crate) use core::ptr;
-
-pub(crate) use sift_abi::SiftErrBuf;
-
 pub(crate) use crate::c::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
 pub(crate) use crate::f2::cube::abi::{
     SiftScopeMetaC, SiftScopePairMapC, SiftScopePartSwapC, SiftScopeRowHitsC, SiftScopeSecEntryC,
@@ -25,10 +14,6 @@ pub(crate) use crate::f2::cube::route_api::{
     sift_scope_member_keys_exact, sift_scope_member_pairmap,
 };
 pub(crate) use crate::host::sift_conn_keys_free;
-pub(crate) use crate::shared::SiftConnKeysC;
-pub(crate) use crate::shared::SiftPartDesc;
-pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
-
 pub(crate) use crate::scope::store::abi::*;
 pub(crate) use crate::scope::store::absorb::sift_f2s_absorbs;
 pub(crate) use crate::scope::store::absorb_rt::{
@@ -97,13 +82,17 @@ pub(crate) use crate::scope::store::twohop_rt::{CConnKeysFull, sift_f2s_merge_pa
 pub(crate) use crate::scope::store::types::CManifestRead;
 pub(crate) use crate::scope::store::unnamed::{sift_f2s_par_bg_workers, sift_f2s_par_defer_ok};
 pub(crate) use crate::scope::store::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SECTIONS_CAP};
-
+pub(crate) use crate::shared::{SiftConnKeysC, SiftPartDesc};
+pub(crate) use core::ffi::{CStr, c_char, c_void};
+pub(crate) use core::mem::size_of;
+pub(crate) use core::ptr;
+pub(crate) use sift_abi::SiftErrBuf;
+pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) const SIFT_F2S_VIEW_OLD: i32 = 1;
 pub(crate) use crate::f2::scope::common::{SIFT_CONN_OK, SIFT_F2S_VIEW_TAKEN};
 pub(crate) const SCOPE_REFRESH_DUE: i32 = 0;
 pub(crate) const SCOPE_REFRESH_FORCED: i32 = 1;
 pub(crate) const SCOPE_REFRESH_MERGED: i32 = 2;
-
 unsafe extern "C" fn rebuild_smaller(
     arg: *mut c_void,
     keys: *const i64,
@@ -127,7 +116,6 @@ unsafe extern "C" fn rebuild_smaller(
     };
     scope_rebuild_cost(reread, live, dc, u32::from(r.nkey_chunks))
 }
-
 pub(crate) unsafe fn refresh_object(
     old: &SiftScopeMetaC,
     spec: &mut CScopeBuildSpec,
@@ -136,7 +124,6 @@ pub(crate) unsafe fn refresh_object(
     changed: &CConnKeysFull,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
 ) -> *mut bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (_cx, caller) = crate::f2::scope::store::common::mcxt_create_switch(
             ptr::null_mut(),
@@ -242,7 +229,6 @@ pub(crate) unsafe fn refresh_object(
                 crate::scope::store::stats_test::sift_f2_scope_decoded_partition_count(),
             );
         }
-
         sift_pg_w6b_note_dirty(
             if parts && !part_keys.is_null() {
                 npart_keys
@@ -273,14 +259,11 @@ pub(crate) unsafe fn refresh_object(
                 ptr::null_mut(),
             );
         }
-
         let prev = sift_pg_mcxt_switch(caller);
         sift_pg_w6b_mem_delete_release(prev);
-
         chunk_dirty
     }
 }
-
 pub(crate) unsafe fn note_fallback_reason(out: *mut *const c_char, reason: *const c_char) {
     if reason.is_null() {
         return;
@@ -294,7 +277,6 @@ pub(crate) unsafe fn note_fallback_reason(out: *mut *const c_char, reason: *cons
         }
     }
 }
-
 pub(crate) fn note_scope_build_ledger(
     storage: &CScopeStorageFull,
     spec: &CScopeBuildSpec,
@@ -310,7 +292,6 @@ pub(crate) fn note_scope_build_ledger(
     build.ledger.scope_absorbed = !spec.absorbed.is_null()
         && unsafe { (*spec.absorbed).nentries > 0 || (*spec.absorbed).seen != 0 };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn refresh_write_budgeted(
     storage: &CScopeStorageFull,
@@ -330,7 +311,6 @@ pub(crate) unsafe fn refresh_write_budgeted(
     ranged: bool,
     fallback_reason_out: *mut *const c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rel = storage.base;
         let owner = sift_scope_am_owner(storage);
@@ -345,11 +325,9 @@ pub(crate) unsafe fn refresh_write_budgeted(
             *out_ref = core::mem::zeroed();
             return true;
         }
-
         sift_f2s_cfg_rings_of(&mut cfg, store, old);
         sift_f2s_dims_of(&mut cfg, store, old);
         sift_f2s_spec_init(owner.cast(), store, &cfg, snap.cast(), 0, &mut spec);
-
         if ranged {
             let xmin = *(snap.byte_add(4).cast::<u32>());
             let mut unvouched = [0u8; 16];
@@ -399,7 +377,6 @@ pub(crate) unsafe fn refresh_write_budgeted(
             pm = sift_f2s_build_pairs(heap, owner.cast(), (&raw const cfg).cast(), snap.cast(), km)
                 .cast();
         }
-
         (*pm).from_btree &= summary.is_null();
         cfg.mem = sift_f2s_mem_open(
             heap,
@@ -409,7 +386,6 @@ pub(crate) unsafe fn refresh_write_budgeted(
             false,
         )
         .cast();
-
         if pairs.is_null() && !cfg.mem.is_null() && changed.n > 0 {
             changed.n = sift_f2s_sorted_members(changed.keys, changed.n);
             if !sift_f2s_mem_translate(
@@ -420,7 +396,6 @@ pub(crate) unsafe fn refresh_write_budgeted(
             ) {
                 note_fallback_reason(fallback_reason_out, c"member_translate".as_ptr());
                 spm_free(pm);
-
                 return false;
             }
         }
@@ -436,14 +411,12 @@ pub(crate) unsafe fn refresh_write_budgeted(
             core::ptr::from_ref(diff).cast(),
         );
         let p = &mut *p_raw;
-
         ptr::copy_nonoverlapping(
             mr.cast::<u8>(),
             (&raw mut p.mr_entries).cast::<u8>(),
             size_of::<CManifestRead>(),
         );
         sift_f2s_parts_meta(p_raw, core::ptr::from_ref(old).cast());
-
         spec.nrows = sift_f2s_parts_rows(p);
         if diff.nadded > 0 {
             let mm_ptr = (&raw mut old.map_meas)
@@ -453,7 +426,6 @@ pub(crate) unsafe fn refresh_write_budgeted(
                 note_fallback_reason(fallback_reason_out, c"maps_append".as_ptr());
                 spm_free(pm);
                 sift_f2s_refresh_parts_free(p_raw);
-
                 return false;
             }
             if i32::from((*mm_ptr).n) > had_maps {
@@ -464,7 +436,6 @@ pub(crate) unsafe fn refresh_write_budgeted(
                 note_fallback_reason(fallback_reason_out, c"dims_append".as_ptr());
                 spm_free(pm);
                 sift_f2s_refresh_parts_free(p_raw);
-
                 return false;
             }
         }
@@ -497,7 +468,6 @@ pub(crate) unsafe fn refresh_write_budgeted(
         };
         spec.moves = !p.moved.is_null();
         let src = sift_f2s_source(p);
-
         let mut local_rb: CScopeRefreshBudget = core::mem::zeroed();
         let rbudget = if !rb_in.is_null() {
             rb_in
@@ -526,7 +496,6 @@ pub(crate) unsafe fn refresh_write_budgeted(
         } else {
             ptr::null_mut()
         };
-
         if !rb_in.is_null() {
             sift_f2s_refresh_budget_bind(rbudget.cast(), (&raw mut spec).cast());
         } else {
@@ -539,13 +508,11 @@ pub(crate) unsafe fn refresh_write_budgeted(
             );
         }
         sift_f2s_refresh_budget_attach(rbudget.cast(), out.as_mut_ptr().cast());
-        // out.pool.borrow_source offset inside SiftScopePoolC
         *(out
             .as_mut_ptr()
             .byte_add(offset_of_borrow_source())
             .cast::<*mut c_void>()) = old.chunk_reader;
         sift_f2s_refresh_budget_attach(rbudget.cast(), rebuilt.as_mut_ptr().cast());
-
         let mut output: SiftScopeWriteC = core::mem::zeroed();
         output.append = sift_scpool_write_cb as *const c_void;
         output.arg = out.as_mut_ptr().cast();
@@ -586,19 +553,16 @@ pub(crate) unsafe fn refresh_write_budgeted(
         let chunk_dirty =
             refresh_object(old, &mut spec, pm, diff, changed, (&raw const src).cast());
         p.sibling_preagg = ptr::null_mut();
-
         sift_f2s_sibling_preagg_close(sp);
         sift_f2s_obj_close(rebuilt.as_mut_ptr().cast());
         spm_free(pm);
         sift_f2s_refresh_parts_free(p_raw);
-
         if defer_rebuild {
             let dreason = if !defer_reason.is_null() {
                 defer_reason
             } else {
                 c"defer_rebuild".as_ptr()
             };
-
             sift_pg_w6b_clear_internal_rebuild_reason();
             note_fallback_reason(fallback_reason_out, dreason);
             if !delta_buf.data.is_null() {
@@ -606,7 +570,6 @@ pub(crate) unsafe fn refresh_write_budgeted(
             }
             sift_f2s_obj_close(out.as_mut_ptr().cast());
             sift_pg_base::guard::free_opt(chunk_dirty);
-
             return false;
         }
         if sift_pg_w6a_maint_step_lock_waiter() {
@@ -640,18 +603,14 @@ pub(crate) unsafe fn refresh_write_budgeted(
             }
         } else {
             let dj_fallback = delta_buf.len > 0;
-
             if !delta_buf.data.is_null() {
                 sift_host_free(delta_buf.data);
             }
-
             if dj_fallback {
                 sift_f2s_obj_close(out.as_mut_ptr().cast());
                 sift_pg_base::guard::free_opt(chunk_dirty);
-
                 return false;
             }
-
             *out_ref = sift_f2s_write_object(
                 core::ptr::from_ref(storage).cast(),
                 cfg.ord,
@@ -689,13 +648,10 @@ pub(crate) unsafe fn refresh_write_budgeted(
         true
     }
 }
-
 #[inline]
 pub(crate) const fn offset_of_borrow_source() -> usize {
     core::mem::offset_of!(crate::f2::cube::abi::SiftScopePoolC, borrow_source)
 }
-
-/// Replaces `sift_f2s_refresh_write` (`src/col/f2/scope/refresh.c`).
 pub(crate) unsafe fn sift_f2s_refresh_write(
     storage: &CScopeStorageFull,
     heap: *mut sift_abi::HostRel,
@@ -731,15 +687,12 @@ pub(crate) unsafe fn sift_f2s_refresh_write(
         )
     }
 }
-
-/// Replaces `sift_f2s_par_maint_ok` (`src/col/f2/scope/refresh.c`).
 pub(crate) unsafe fn sift_f2s_par_maint_ok(
     storage: *const CScopeStorageFull,
     heap: *mut sift_abi::HostRel,
 ) -> bool {
     unsafe { sift_f2s_par_bg_workers(storage.cast(), heap) > 0 }
 }
-
 pub(crate) unsafe fn rebuild_full(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
@@ -783,7 +736,6 @@ pub(crate) unsafe fn rebuild_full(
     }
     built_ref
 }
-
 pub(crate) unsafe fn free_pair_maps(pairs: *mut SiftScopePairMapC, edits: *mut SiftScopePairMapC) {
     unsafe {
         spm_free(pairs);
@@ -803,7 +755,6 @@ pub(crate) fn handoff_cleanup(
     }
     unsafe { sift_f2s_lineage_plan_free(hplan as *mut CScopeHandoffPlan) };
 }
-
 pub(crate) unsafe fn refresh_restamp_only(
     storage: &CScopeStorageFull,
     owner: *mut c_void,
@@ -814,7 +765,6 @@ pub(crate) unsafe fn refresh_restamp_only(
     out_ref: *mut CSiftManifestScopeRef,
     summary: *mut SiftPartDesc,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut whole = old.l0;
         let mut tr_raw = [0u8; size_of::<SiftScopeTrailerC>()];
@@ -835,7 +785,6 @@ pub(crate) unsafe fn refresh_restamp_only(
         whole.off = 0;
         whole.len = old.len;
         let (mut nsec, mut dir_off, mut hdr_off) = (0u32, 0u64, 0u64);
-
         scope_bytes_read(
             &whole,
             whole.len - tr_raw.len() as u64,
@@ -845,7 +794,6 @@ pub(crate) unsafe fn refresh_restamp_only(
         if !sift_rs_f2b_restamp_parse_trailer(tr_raw.as_ptr(), &mut nsec, &mut dir_off) {
             return false;
         }
-
         scope_bytes_read(
             &whole,
             dir_off,
@@ -880,7 +828,6 @@ pub(crate) unsafe fn refresh_restamp_only(
         sw.arg = out.as_mut_ptr().cast();
         sw.borrow = sift_scpool_borrow as *const c_void;
         sw.borrow_source = old.chunk_reader;
-
         sift_f2s_refresh_budget_attach(rbudget.cast(), out.as_mut_ptr().cast());
         *(out
             .as_mut_ptr()
@@ -910,7 +857,6 @@ pub(crate) unsafe fn refresh_restamp_only(
             }
             sift_pg_w6b_scope_note(c"restamp".as_ptr(), false);
         }
-
         true
     }
 }

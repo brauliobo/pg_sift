@@ -1,33 +1,4 @@
-//! Pure-Rust scope open & named_parts host callbacks
-//! (replaces 100% of `src/col/f2/scope/open.c`).
-
 #![allow(private_interfaces)]
-
-use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
-use crate::scope::store::pg::sift_pg_w4_table_open_fact;
-use crate::scope::store::pg::sift_pg_w4_xs_fallback;
-use crate::scope::store::pg::sift_pg_w5b_bridge_deletes;
-use crate::scope::store::pg::sift_pg_w5b_bridge_lookup;
-use crate::scope::store::pg::sift_pg_w5b_open_stale_err;
-use crate::scope::store::pg::sift_pg_w5b_xs_add_added;
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::c::sift_host_free;
-use crate::f2::cube::abi::{
-    SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePartMapEntryC,
-};
-use crate::f2::cube::mask::sift_rmask_want_span;
-use crate::f2::cube::object::sift_scope_null_filter_leaf;
-use crate::f2::cube::overlay::sift_scope_edit_free;
-use crate::f2::cube::route_api::object::sift_scope_l2_find;
-use crate::f2::cube::route_api::sift_scope_overlay_classify;
-use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
@@ -46,14 +17,31 @@ use super::super::slot_meta_rt::sift_f2s_stored_visibility;
 use super::super::storage_api::{sift_f2s_object_pairs, sift_scope_storage_ref};
 use super::super::structs::{CScopeHandle, CScopeParts};
 use super::super::twohop_rt::{sift_f2s_load_pairs, sift_f2s_probe_pairs};
-use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::cfg::structs::sift_pg_store_is_table;
+use super::*;
+use crate::c::sift_host_free;
+use crate::f2::cube::abi::{
+    SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePartMapEntryC,
+};
+use crate::f2::cube::mask::sift_rmask_want_span;
+use crate::f2::cube::object::sift_scope_null_filter_leaf;
+use crate::f2::cube::overlay::sift_scope_edit_free;
+use crate::f2::cube::route_api::object::sift_scope_l2_find;
+use crate::f2::cube::route_api::sift_scope_overlay_classify;
+use crate::scope::store::cfg::structs::{CScopeCfgFull, sift_pg_store_is_table};
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::over::rt::sift_f2s_overlay_open;
+use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
+use crate::scope::store::pg::{
+    sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback, sift_pg_w5b_bridge_deletes,
+    sift_pg_w5b_bridge_lookup, sift_pg_w5b_open_stale_err, sift_pg_w5b_xs_add_added,
+};
 use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
-
-use super::*;
-
+use crate::shared::SiftPartDesc;
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn sift_f2b_open_object_pairs(
     o_ptr: *mut F2bScopeOpen,
     _e: *mut SiftErrBuf,
@@ -62,7 +50,6 @@ pub(crate) unsafe fn sift_f2b_open_object_pairs(
     unsafe { (*o.p).pm = sift_f2s_object_pairs(o.p) };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_open_probe_pairs(
     o_ptr: *mut F2bScopeOpen,
     _e: *mut SiftErrBuf,
@@ -77,7 +64,6 @@ pub(crate) unsafe fn sift_f2b_open_probe_pairs(
     unsafe { (*o.p).pm = pm.cast() };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_open_key_unmoved(
     o_ptr: *mut F2bScopeOpen,
     key: u32,
@@ -106,7 +92,6 @@ pub(crate) unsafe fn sift_f2b_open_key_unmoved(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_open_drop_edits(o_ptr: *mut F2bScopeOpen) {
     let o = unsafe { &mut *o_ptr };
     unsafe {
@@ -114,7 +99,6 @@ pub(crate) unsafe fn sift_f2b_open_drop_edits(o_ptr: *mut F2bScopeOpen) {
         (*o.p).nchanged = 0;
     }
 }
-
 pub(crate) unsafe fn sift_f2b_open_dirty_keys(
     o_ptr: *mut F2bScopeOpen,
     _e: *mut SiftErrBuf,
@@ -131,7 +115,6 @@ pub(crate) unsafe fn sift_f2b_open_dirty_keys(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_open_overlay(
     o_ptr: *mut F2bScopeOpen,
     decodes: *mut bool,
@@ -141,7 +124,6 @@ pub(crate) unsafe fn sift_f2b_open_overlay(
     unsafe { *decodes = sift_f2s_overlay_open(o.p, o.plan, &(*o.sc).meta) };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_open_finish(
     o_ptr: *mut F2bScopeOpen,
     _e: *mut SiftErrBuf,
@@ -202,7 +184,6 @@ pub(crate) unsafe fn sift_f2b_open_finish(
     }
     SiftStatus::Ok
 }
-
 pub(super) unsafe fn scope_abandon(
     o: &mut F2bScopeOpen,
     reason: *const c_char,
@@ -219,8 +200,6 @@ pub(super) unsafe fn scope_abandon(
     }
     ptr::null_mut()
 }
-
-/// Replaces `sift_f2s_scope_open` (`src/col/f2/scope/open.c`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_scope_open(
     storage_ptr: *const CSiftScopeStorage,
@@ -239,11 +218,9 @@ pub(crate) unsafe fn sift_f2s_scope_open(
     complete_maps: bool,
     dim_bins: bool,
 ) -> *mut CScopeHandle {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let storage = &*storage_ptr;
         let mut store_raw = ptr::null_mut();
-
         pg_rs_call(storage.base.cast(), |eb| {
             sift_pg_f2_store_open(storage.base.cast(), &mut store_raw, eb)
         });
@@ -284,7 +261,6 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                 words: ptr::null(),
                 nwords: 0,
             };
-
             let parent = sift_host_current_mcxt();
             pg_rs_call(o.rel, |eb| {
                 crate::try_status!(sift_pg_mcxt_create(
@@ -321,7 +297,6 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                     sift_pg_w4_table_open_fact(o.rel, &mut o.heap, eb)
                 }
             });
-
             let mut res = COpenResult {
                 why: ptr::null(),
                 missing: 0,
@@ -345,9 +320,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
         }
     }
 }
-
 /* ---- 2. Direct Rust callbacks for named_parts_ffi.rs ---- */
-
 pub(crate) unsafe fn sift_f2b_np_plan_counts(
     plan_ptr: *const CPlanSnapshot,
     m_ptr: *const SiftScopeMetaC,
@@ -365,7 +338,6 @@ pub(crate) unsafe fn sift_f2b_np_plan_counts(
         *nnamed = (*m_ptr).hdr.nparts;
     }
 }
-
 pub(crate) unsafe fn sift_f2b_np_fill_inputs(
     p_ptr: *const CScopeParts,
     plan_ptr: *const CPlanSnapshot,
@@ -423,11 +395,9 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
     *time_dirty = dirty;
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_np_pin(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_pg_w5b_bridge_pin(p.cast(), err) }
 }
-
 pub(crate) unsafe fn sift_f2b_np_lookup(
     p: *mut c_void,
     part_gen: u64,
@@ -452,7 +422,6 @@ pub(crate) unsafe fn sift_f2b_np_lookup(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_np_deletes(
     p: *mut c_void,
@@ -478,7 +447,6 @@ pub(crate) unsafe fn sift_f2b_np_deletes(
     };
     unsafe { sift_pg_w5b_bridge_deletes(p.cast(), d, part_id, sig, dead, ok, err) }
 }
-
 pub(crate) unsafe fn sift_f2b_np_mark_replacements(
     p: *mut c_void,
     gens: *const u64,
@@ -487,7 +455,6 @@ pub(crate) unsafe fn sift_f2b_np_mark_replacements(
 ) -> SiftStatus {
     unsafe { sift_pg_w5b_bridge_mark_repl(p.cast(), gens, n, err) }
 }
-
 pub(crate) unsafe fn sift_f2b_np_mark_unnamed(
     p: *mut c_void,
     old_desc: *const SiftPartDesc,
@@ -497,9 +464,7 @@ pub(crate) unsafe fn sift_f2b_np_mark_unnamed(
 ) -> SiftStatus {
     unsafe { sift_pg_w5b_bridge_mark_unnamed(p.cast(), old_desc, part_id, dead_idx, err) }
 }
-
 pub(crate) use crate::scope::store::pg::sift_pg_w5b_pdel_idx_build as sift_f2b_np_index_dead;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_np_skippable(
     p_ptr: *const CScopeParts,
@@ -512,7 +477,6 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
     ok: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = &*p_ptr;
         let meta = meta_ptr;
@@ -534,13 +498,11 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
                 );
             }
         }
-
         *ok =
             *can_prune && !sift_rmask_want_span(mask.cast(), (*e).base_granule_idx, (*e).ngranules);
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_np_add(
     p_ptr: *mut c_void,
@@ -579,7 +541,6 @@ pub(crate) unsafe fn sift_f2b_np_add(
     }
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_np_finish(
     p_ptr: *mut CScopeParts,

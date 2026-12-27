@@ -1,15 +1,3 @@
-//! Thin FFI shim for `src/col/f2/cube/pairmap.c` delegating CSR construction,
-//! binary searches, clustering heuristics, and two-way diffing to
-//! `#![forbid(unsafe_code)]` `sift_f2_cube::pairmap`.
-
-use core::cmp::Ordering;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_cube::pairmap::{CsrPairMapView, PairLike, build_csr, sort_dedup_keys};
-
 use crate::f2::cube::abi::{
     SIFT_SCOPE_UNASSIGNED_KEY, SiftScopeDirtyC, SiftScopeMemberKeyC, SiftScopeMemberSpanC,
     SiftScopeOwnersC, SiftScopePairMapC, sift_f2a_probe_bump_lookups, sift_f2a_probe_close,
@@ -18,34 +6,29 @@ use crate::f2::cube::abi::{
     sift_f2a_probe_range_hits,
 };
 use crate::f2::cube::{palloc, palloc_huge, pfree};
-
+use core::cmp::Ordering;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_cube::pairmap::{CsrPairMapView, PairLike, build_csr, sort_dedup_keys};
 pub(crate) mod diff;
-
 pub(crate) use diff::{
     sift_rs_f2a_spm_diff, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners, sift_rs_f2a_spm_owns_key,
     sift_rs_f2a_spm_primary_key, sift_rs_f2a_spm_range_hits, sift_spm_cluster_auto,
     sift_spm_first_multi, sift_spm_has_repeat, spm_next_res,
 };
-
 impl PairLike for SiftScopeMemberKeyC {
     #[inline]
     fn member(&self) -> i64 {
         self.member
     }
-
     #[inline]
     fn key(&self) -> i64 {
         self.key
     }
 }
-
-/// Borrows an in-memory CSR `SiftScopePairMapC` (when `probe.is_null()` and `base.is_null()`)
-/// as a safe `CsrPairMapView`.
-///
-/// # Safety
-/// `pm` must be a valid non-probe, non-patched CSR pair map.
 pub(super) fn csr_view<'a>(pm: &'a SiftScopePairMapC) -> CsrPairMapView<'a> {
-    // SAFETY: CSR arrays have lengths `nkeys`, `nmembers`, `nmembers + 1`, `npairs`.
     unsafe {
         let scope_keys = if pm.nkeys == 0 || pm.scope_keys.is_null() {
             &[][..]
@@ -75,19 +58,12 @@ pub(super) fn csr_view<'a>(pm: &'a SiftScopePairMapC) -> CsrPairMapView<'a> {
         }
     }
 }
-
-/// Advances `it` and returns the next owner key, or `Ok(None)` at end.
-///
-/// # Safety
-/// `pmr`, `it`, and `err` must be valid.
 pub(super) unsafe fn spm_iter_next_key(
     pmr: &SiftScopePairMapC,
     it: &mut SiftScopeOwnersC,
     err: *mut SiftErrBuf,
 ) -> Result<Option<i64>, SiftStatus> {
-    let mut ord = 0u32;
-    let mut more = false;
-    // SAFETY: advances iterator and resolves key.
+    let (mut ord, mut more) = (0u32, false);
     unsafe {
         crate::check_status(diff::spm_next_res(it, &mut ord, &mut more, err))?;
         if !more {
@@ -98,18 +74,12 @@ pub(super) unsafe fn spm_iter_next_key(
         Ok(Some(kv))
     }
 }
-
-/// Iterates every scope key owned by `member` in `pm`, invoking `on_key` for each.
-///
-/// # Safety
-/// `pm` and `err` must be valid.
 pub(crate) unsafe fn for_each_owner_key(
     pm: *const SiftScopePairMapC,
     member: i64,
     err: *mut SiftErrBuf,
     mut on_key: impl FnMut(i64) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut it = crate::f2::cube::empty_owners();
         crate::try_status!(spm_owners_res(pm, member, &mut it, err));
@@ -124,7 +94,6 @@ pub(crate) unsafe fn for_each_owner_key(
         }
     }
 }
-
 pub(super) struct ProbeMeta {
     pub nsingle: u32,
     pub repeat: bool,
@@ -135,7 +104,6 @@ pub(super) struct ProbeMeta {
     pub has_lookup_member: bool,
     pub has_range_hits: bool,
 }
-
 pub(super) unsafe fn probe_meta(probe: *const c_void) -> ProbeMeta {
     let mut m = ProbeMeta {
         nsingle: 0,
@@ -147,7 +115,6 @@ pub(super) unsafe fn probe_meta(probe: *const c_void) -> ProbeMeta {
         has_lookup_member: false,
         has_range_hits: false,
     };
-    // SAFETY: `probe` is non-null and valid.
     unsafe {
         sift_f2a_probe_meta(
             probe,
@@ -163,25 +130,19 @@ pub(super) unsafe fn probe_meta(probe: *const c_void) -> ProbeMeta {
     }
     m
 }
-
 fn alloc_huge_copy<T: Copy>(src: &[T]) -> *mut T {
     let count = src.len().max(1);
-    // SAFETY: allocates huge PG buffer and copies `src` into it.
     unsafe {
         let p = palloc_huge(count * size_of::<T>(), false).cast::<T>();
         sift_pg_base::guard::write_slice(p, src.as_ref());
         p
     }
 }
-
-/// # Safety
-/// `pairs` must be valid for `n` elements when `n > 0`.
 pub(crate) unsafe fn sift_spm_build(
     pairs: *mut SiftScopeMemberKeyC,
     n: u64,
     multiset: bool,
 ) -> *mut SiftScopePairMapC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let built = if n > 0 && !pairs.is_null() {
             let ps = slice::from_raw_parts_mut(pairs, n as usize);
@@ -189,7 +150,6 @@ pub(crate) unsafe fn sift_spm_build(
         } else {
             build_csr::<SiftScopeMemberKeyC>(&mut [], multiset)
         };
-
         let pm_ptr = palloc(size_of::<SiftScopePairMapC>(), true).cast::<SiftScopePairMapC>();
         let pm = &mut *pm_ptr;
         pm.nkeys = built.scope_keys.len() as u32;
@@ -202,11 +162,6 @@ pub(crate) unsafe fn sift_spm_build(
         pm_ptr
     }
 }
-
-/// FFI entrypoint for `sift_spm_probed_subset`.
-///
-/// # Safety
-/// `pm`, `keys` (when `nkeys > 0`), and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_probed_subset(
     pm: *const SiftScopePairMapC,
     keys: *const i64,
@@ -214,7 +169,6 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pmr, key_slice, meta) = {
             let pmr = &*pm;
@@ -237,7 +191,6 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
                 }
             }
         }
-
         let sub_ptr = palloc(size_of::<SiftScopePairMapC>(), true).cast::<SiftScopePairMapC>();
         let sub = &mut *sub_ptr;
         sub.probe = pmr.probe;
@@ -249,11 +202,9 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
         sift_pg_base::guard::write_slice(sub.scope_keys, kept.as_ref());
         sub.nkeys = kept.len() as u32;
         *out = sub_ptr;
-
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn spm_member_at_res(
     pm: &SiftScopePairMapC,
     pos: u32,
@@ -261,7 +212,6 @@ pub(crate) unsafe fn spm_member_at_res(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !pm.probe.is_null() {
-        // SAFETY: invokes probe callback via `SIFT_HOST_TRY`.
         return unsafe { sift_f2a_probe_member_at(pm.probe, pos, out, err) };
     }
     let sp = csr_view(pm).member_at(pos);
@@ -272,57 +222,42 @@ pub(crate) unsafe fn spm_member_at_res(
     };
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_spm_member_at`.
-///
-/// # Safety
-/// `pm` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_member_at(
     pm: *const SiftScopePairMapC,
     pos: u32,
     out: *mut SiftScopeMemberSpanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `pm` and `out` are valid.
     unsafe { spm_member_at_res(&*pm, pos, &mut *out, err) }
 }
-
 pub(crate) unsafe fn spm_ordinal_at_res(
     pm: &SiftScopePairMapC,
     pos: u64,
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !pm.probe.is_null() {
-        // SAFETY: invokes probe callback via `SIFT_HOST_TRY`.
-        return unsafe { sift_f2a_probe_ordinal_at(pm.probe, pos, out, err) };
+    unsafe {
+        if !pm.probe.is_null() {
+            return sift_f2a_probe_ordinal_at(pm.probe, pos, out, err);
+        }
+        *out = *pm.key_ordinals.add(pos as usize);
+        SiftStatus::Ok
     }
-    // SAFETY: `pos < pm.npairs`.
-    *out = unsafe { *pm.key_ordinals.add(pos as usize) };
-    SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_spm_ordinal_at`.
-///
-/// # Safety
-/// `pm` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_ordinal_at(
     pm: *const SiftScopePairMapC,
     pos: u64,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `pm` and `out` are valid.
     unsafe { spm_ordinal_at_res(&*pm, pos, &mut *out, err) }
 }
-
 pub(crate) unsafe fn spm_member_lower_bound_res(
     pm: &SiftScopePairMapC,
     member: i64,
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pm.probe.is_null() {
             *out = csr_view(pm).member_lower_bound(member);
@@ -331,8 +266,7 @@ pub(crate) unsafe fn spm_member_lower_bound_res(
         if probe_meta(pm.probe).has_lower_bound {
             return sift_f2a_probe_lower_bound(pm.probe, member, out, err);
         }
-        let mut lo = 0u32;
-        let mut hi = pm.nmembers;
+        let (mut lo, mut hi) = (0u32, pm.nmembers);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let mut sp = SiftScopeMemberSpanC::default();
@@ -347,28 +281,20 @@ pub(crate) unsafe fn spm_member_lower_bound_res(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_spm_member_lower_bound`.
-///
-/// # Safety
-/// `pm` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_member_lower_bound(
     pm: *const SiftScopePairMapC,
     member: i64,
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `pm` and `out` are valid.
     unsafe { spm_member_lower_bound_res(&*pm, member, &mut *out, err) }
 }
-
 pub(crate) unsafe fn spm_key_of_res(
     pm: &SiftScopePairMapC,
     ord: u32,
     out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !pm.base.is_null() {
             if ord < pm.base_nkeys {
@@ -384,36 +310,27 @@ pub(crate) unsafe fn spm_key_of_res(
         sift_f2a_probe_key_at(pm.probe, ord, out, err)
     }
 }
-
-/// FFI entrypoint for `sift_spm_key_of`.
-///
-/// # Safety
-/// `pm` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_key_of(
     pm: *const SiftScopePairMapC,
     ord: u32,
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `pm` and `out` are valid.
     unsafe { spm_key_of_res(&*pm, ord, &mut *out, err) }
 }
-
 pub(crate) unsafe fn spm_key_ordinal_res(
     pm: &SiftScopePairMapC,
     key: i64,
     out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pm.base.is_null() && !pm.scope_keys.is_null() {
             let ks = slice::from_raw_parts(pm.scope_keys, pm.nkeys as usize);
             *out = ks.binary_search(&key).map_or(-1, |i| i as i32);
             return SiftStatus::Ok;
         }
-        let mut lo = 0u32;
-        let mut hi = pm.nkeys;
+        let (mut lo, mut hi) = (0u32, pm.nkeys);
         if !pm.base.is_null() {
             let mut ord = -1i32;
             crate::try_status!(spm_key_ordinal_res(&*pm.base, key, &mut ord, err));
@@ -440,25 +357,14 @@ pub(crate) unsafe fn spm_key_ordinal_res(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_spm_key_ordinal`.
-///
-/// # Safety
-/// `pm` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_key_ordinal(
     pm: *const SiftScopePairMapC,
     key: i64,
     out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `pm` and `out` are valid.
     unsafe { spm_key_ordinal_res(&*pm, key, &mut *out, err) }
 }
-
-/// FFI entrypoint for `sift_spm_patched`.
-///
-/// # Safety
-/// `pm`, `members`, `now`, and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_spm_patched(
     pm: *const SiftScopePairMapC,
     members: *const i64,
@@ -468,7 +374,6 @@ pub unsafe fn sift_rs_f2a_spm_patched(
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pmr, now_slice) = {
             let pmr = &*pm;
@@ -488,9 +393,7 @@ pub unsafe fn sift_rs_f2a_spm_patched(
             }
         }
         sort_dedup_keys(&mut extra_vec);
-
-        let mut member_ids = Vec::new();
-        let mut offsets = Vec::new();
+        let (mut member_ids, mut offsets) = (Vec::new(), Vec::new());
         let mut key_ordinals = Vec::with_capacity(now_slice.len());
         for (k, cur) in now_slice.iter().enumerate() {
             if k == 0 || now_slice[k - 1].member != cur.member {
@@ -507,7 +410,6 @@ pub unsafe fn sift_rs_f2a_spm_patched(
             key_ordinals.push(final_ord);
         }
         offsets.push(now_slice.len() as u64);
-
         let out_ptr = palloc(size_of::<SiftScopePairMapC>(), true).cast::<SiftScopePairMapC>();
         let om = &mut *out_ptr;
         om.base = pm;
@@ -530,20 +432,13 @@ pub unsafe fn sift_rs_f2a_spm_patched(
         om.key_ordinals = palloc(key_ordinals.len().max(1) * size_of::<u32>(), false).cast::<u32>();
         sift_pg_base::guard::write_slice(om.key_ordinals, key_ordinals.as_ref());
         *out = out_ptr;
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_spm_free`.
-///
-/// # Safety
-/// `pm` must be valid.
 pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC, err: *mut SiftErrBuf) -> SiftStatus {
     if pm.is_null() {
         return SiftStatus::Ok;
     }
-    // SAFETY: `pm` is valid; frees probe or CSR arrays in PG `MemoryContext`.
     unsafe {
         let pmr = &mut *pm;
         if !pmr.probe.is_null() {
@@ -569,14 +464,12 @@ pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC, err: *mut SiftErr
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn spm_owners_res(
     pm: *const SiftScopePairMapC,
     member: i64,
     out: &mut SiftScopeOwnersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pmr = &*pm;
         if !pmr.base.is_null() {
@@ -595,9 +488,7 @@ pub(crate) unsafe fn spm_owners_res(
                 probe_meta(pmr.probe).has_lookup_member
             };
             if has_lookup {
-                let mut first = 0u64;
-                let mut end = 0u64;
-                let mut found = false;
+                let (mut first, mut end, mut found) = (0u64, 0u64, false);
                 crate::try_status!(sift_f2a_probe_lookup_member(
                     pmr.probe, member, &mut first, &mut end, &mut found, err,
                 ));

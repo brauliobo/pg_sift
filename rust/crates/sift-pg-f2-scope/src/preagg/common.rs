@@ -1,5 +1,3 @@
-//! Shared helpers, stats, and phase-visit constants for `f2::preagg`.
-
 pub(crate) use crate::f2::consts::{
     F2C_PV_ELIDE, F2C_PV_ELIDE_CHILDREN, F2C_PV_ELIDE_GRANULE, F2C_PV_ELIDE_GROUP_END,
     F2C_PV_ELIDE_SAME_REFS, F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT,
@@ -15,8 +13,6 @@ pub(crate) use crate::f2::consts::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-
-/// Converts a failed host callback `(SiftStatus, SiftErrBuf)` into a typed `SiftError`.
 pub(crate) fn host_err_from_buf(
     st: sift_abi::SiftStatus,
     eb: &sift_abi::SiftErrBuf,
@@ -34,39 +30,23 @@ pub(crate) fn host_err_from_buf(
         sift_host::SiftError::InvalidParam { msg }
     }
 }
-
-/// Copies an unaligned POD value `T` from raw bytes.
-///
-/// # Safety
-/// `src` must be valid for `size_of::<T>()` readable bytes.
 #[inline]
 pub(crate) unsafe fn read_pod<T: Default>(src: *const u8) -> T {
     let mut out = T::default();
-    // SAFETY: caller guarantees `src` covers `size_of::<T>()` readable bytes.
     unsafe { ptr::copy_nonoverlapping(src, (&raw mut out).cast::<u8>(), size_of::<T>()) };
     out
 }
-
-/// Copies `hdr` to the start of `buf` and returns a mutable slice of `count` trailing `T` elements.
-///
-/// # Safety
-/// `buf` must hold `size_of::<H>() + count * size_of::<T>()` writable bytes, and `buf + size_of::<H>()`
-/// must be properly aligned for `T`.
 #[inline]
 pub(crate) unsafe fn write_pod_and_tail<'a, H, T>(
     buf: *mut u8,
     hdr: &H,
     count: usize,
 ) -> &'a mut [T] {
-    // SAFETY: caller guarantees `buf` holds the header and `count` aligned `T` elements.
     unsafe {
         ptr::copy_nonoverlapping(core::ptr::from_ref(hdr).cast::<u8>(), buf, size_of::<H>());
         slice::from_raw_parts_mut(buf.add(size_of::<H>()).cast::<T>(), count)
     }
 }
-
-/// Inserts non-zero hash `h | 1` into open-addressed power-of-two table `seen`.
-/// Returns `true` if the hash was newly inserted.
 #[inline]
 pub(crate) fn hash_insert_unique(seen: &mut [u64], mut h: u64) -> bool {
     h |= 1;
@@ -82,93 +62,54 @@ pub(crate) fn hash_insert_unique(seen: &mut [u64], mut h: u64) -> bool {
         false
     }
 }
-
-/// Returns a slice from a raw pointer when `len > 0` and non-null, otherwise an empty slice.
-///
-/// # Safety
-/// When `len > 0` and `ptr` is non-null, `ptr` must cover `len` valid elements.
 #[inline]
 pub(crate) unsafe fn raw_slice_or_empty<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
-    {
-        // SAFETY: caller guarantees `ptr` covers `len` readable elements.
-        unsafe { crate::guard::opt_slice(ptr, len) }
-    }
+    unsafe { crate::guard::opt_slice(ptr, len) }
 }
-
-/// Returns a mutable slice from a raw pointer when `len > 0` and non-null, otherwise empty.
-///
-/// # Safety
-/// When `len > 0` and `ptr` is non-null, `ptr` must cover `len` uniquely owned writable elements.
 #[inline]
 pub(crate) unsafe fn raw_slice_mut_or_empty<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
-    {
-        // SAFETY: caller guarantees `ptr` covers `len` writable elements.
-        unsafe { crate::guard::opt_slice_mut(ptr, len) }
-    }
+    unsafe { crate::guard::opt_slice_mut(ptr, len) }
 }
-
-/// Reads an unaligned POD value `T` from a `*const c_void` section buffer when `len >= size_of::<T>()`.
-///
-/// # Safety
-/// When `sec` is non-null, it must cover `len` readable bytes.
 #[inline]
 pub(crate) unsafe fn read_sec_pod<T: Default>(sec: *const c_void, len: u64) -> Option<T> {
     if sec.is_null() || (len as usize) < size_of::<T>() {
         return None;
     }
-    // SAFETY: `sec` is non-null and holds at least `size_of::<T>()` readable bytes.
     Some(unsafe { read_pod(sec.cast::<u8>()) })
 }
-
-#[cfg(feature = "testing")]
-pub use sift_pg_f2_storage::host::SiftPreaggRefreshStats;
-
 #[cfg(feature = "testing")]
 pub use sift_pg_f2_storage::host::SiftPreaggReadStats;
-
+#[cfg(feature = "testing")]
+pub use sift_pg_f2_storage::host::SiftPreaggRefreshStats;
 #[cfg(feature = "testing")]
 const _: () = assert!(core::mem::size_of::<SiftPreaggRefreshStats>() == 24 * 8);
 #[cfg(feature = "testing")]
 const _: () = assert!(core::mem::size_of::<SiftPreaggReadStats>() == 24 * 8);
-
 unsafe extern "C" {
     pub(crate) static sift_format_24_compat: c_int;
-
     pub fn sift_f2c_phase_visit(which: c_int);
 }
-
 #[cfg(feature = "testing")]
 #[inline]
 pub fn f2c_phase_visit(which: c_int) {
-    // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
     unsafe { sift_f2c_phase_visit(which) };
 }
-
 #[cfg(not(feature = "testing"))]
 #[inline]
 pub fn f2c_phase_visit(_which: c_int) {}
-
-/// Returns true iff Format 2.4+ extended writes (such as PAG2 v9 seek blocks) are enabled.
 #[inline]
 pub fn format_24_ext_write_allowed() -> bool {
-    // SAFETY: PostgreSQL GUC ints initialized at extension load and read-only during queries.
     unsafe {
         sift_format_version >= 4 && sift_format_write_ceiling >= 4 && sift_format_24_compat >= 1
     }
 }
-
 /// Converts between two identical-size `#[repr(C)]` mirrors of the same C struct without `transmute`.
-///
-/// # Safety
-/// `A` and `B` must have identical ABI layout.
 #[inline]
 pub(crate) fn pod_cast<A, B>(v: A) -> B {
     const { assert!(size_of::<A>() == size_of::<B>()) };
     let md = core::mem::ManuallyDrop::new(v);
-    // SAFETY: caller guarantees `A` and `B` share identical `#[repr(C)]` layout.
     unsafe { ptr::read(ptr::from_ref(&*md).cast::<B>()) }
 }
-
 pub use crate::pg::server::{MemoryContextAlloc, MemoryContextAllocZero, bms_add_member};
 unsafe extern "C" {
     pub fn MemoryContextAllocHuge(
@@ -187,20 +128,17 @@ unsafe extern "C" {
     );
 }
 pub use crate::abi::externs::MemoryContextDelete;
+#[cfg(feature = "testing")]
+pub use crate::host::sift_part_read_granule;
+pub use crate::host::{
+    sift_granule_chunk_len, sift_granule_f8, sift_granule_ints, sift_granule_strs,
+    sift_part_dict_load,
+};
 pub use crate::pg::externs::{
     MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset,
     UnlockRelationOid, UnregisterSnapshot, bms_is_member, bms_next_member, index_close,
     sift_col_delta_part_map_free, sift_crc32c, sift_manifest_new_gen,
 };
-
-pub use crate::host::sift_granule_chunk_len;
-pub use crate::host::sift_granule_f8;
-pub use crate::host::sift_granule_ints;
-pub use crate::host::sift_granule_strs;
-pub use crate::host::sift_part_dict_load;
-#[cfg(feature = "testing")]
-pub use crate::host::sift_part_read_granule;
-
 #[inline]
 pub unsafe fn sift_part_granule_dir(
     a0: *mut core::ffi::c_void,
@@ -208,7 +146,6 @@ pub unsafe fn sift_part_granule_dir(
 ) -> *const core::ffi::c_void {
     unsafe { crate::host::sift_part_granule_dir(a0, a1.cast_const()).cast_const() }
 }
-
 #[inline]
 pub unsafe fn sift_part_read_granule_into(
     a0: *mut core::ffi::c_void,
@@ -220,10 +157,7 @@ pub unsafe fn sift_part_read_granule_into(
 ) {
     unsafe { crate::host::sift_part_read_granule_into(a0, a1, a2, a3, a4, a5.cast()) };
 }
-
-// Deduplicated domain constants.
 pub use crate::abi::consts::ACCESS_SHARE_LOCK;
-
 pub use crate::f2::consts::DERIVED_DICT_BYTES;
 pub const DERIVED_LOOKUP_HEAP_PAGES: u32 = 1024;
 pub use crate::f2::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
@@ -231,9 +165,7 @@ pub const GUARD_ARMED_OFF: usize = 1392;
 pub use crate::abi::consts::NO_LOCK;
 pub use crate::f2::consts::SIFT_AM_PREAGG;
 pub const SIFT_AM_PROJ: core::ffi::c_int = 5;
-pub use crate::f2::consts::SIFT_AM_SCOPE;
-
-pub use crate::f2::consts::SIFT_CLNG_GRANULE_CONCAT;
+pub use crate::f2::consts::{SIFT_AM_SCOPE, SIFT_CLNG_GRANULE_CONCAT};
 pub const SIFT_CLNG_GRANULE_MAP: u32 = 1u32 << 1;
 pub use crate::f2::consts::SIFT_CLNG_GRAN_EXACT;
 pub const SIFT_DDEFER_BUDGET: u16 = 1u16 << 0;
@@ -251,12 +183,11 @@ pub use crate::f2::consts::{
 pub const SIFT_DERIVED_LIST_REFS: u16 = 2;
 pub const SIFT_DERIVED_LOOKUP_REFS: u32 = 128;
 pub const SIFT_DERIVED_PART_ID: u32 = 1;
+pub use crate::f2::consts::SIFT_DICT_KIND_STR;
 pub use crate::f2::consts::{
     SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED,
     SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
 };
-
-pub use crate::f2::consts::SIFT_DICT_KIND_STR;
 pub const SIFT_DPART_LINEAGE: core::ffi::c_int = 4;
 pub const SIFT_DPART_REBUILD: core::ffi::c_int = 5;
 pub const SIFT_DREBUILD_COL_DELTA: u16 = 8;
@@ -276,18 +207,12 @@ pub const SIFT_LDEP_HDR_HAS_RDEP: u16 = 1u16 << 2;
 pub const SIFT_LOOKUP_BUSY: core::ffi::c_int = 1;
 pub const SIFT_LOOKUP_OK: core::ffi::c_int = 0;
 pub const SIFT_LOOKUP_SNAPSHOT: core::ffi::c_int = 5;
-
 pub use crate::f2::consts::SIFT_MEM_MAX_BLOCK;
 pub const SIFT_MLU_CLEAN: core::ffi::c_int = 0;
 pub const SIFT_MLU_DIRTY: core::ffi::c_int = 2;
 pub const SIFT_MLU_ROUTE_ONLY: core::ffi::c_int = 1;
 pub const SIFT_MLU_UNUSABLE: core::ffi::c_int = 3;
-
-pub use crate::f2::consts::SIFT_MSTEP_DEFERRED;
-
-pub use crate::f2::consts::SIFT_MSTEP_DONE;
-
-pub use crate::f2::consts::SIFT_MSTEP_MORE;
+pub use crate::f2::consts::{SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 pub const SIFT_PAG_COND_VERSION: u16 = 1;
 pub const SIFT_PAG_HAS_PACKED_DIST: u32 = 1u32 << 3;
 #[cfg(feature = "testing")]
@@ -299,19 +224,14 @@ pub const SIFT_PCOND_VAL_I64: u8 = 1;
 pub use crate::f2::consts::{
     SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
 };
-
 pub use crate::f2::consts::{
     SIFT_PREAGG_GRANULE, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
 };
+pub use crate::f2::consts::{
+    SIFT_PREAGG_PART, SIFT_ROCOMPAT_SCOPE_BASE_ROWS, SIFT_SEC_FLAG_BLOCKED,
+    SIFT_SEC_FLAG_COMPRESSED,
+};
 pub use sift_pg_f2_storage::host::SIFT_PREAGG_MAX_SKETCHES;
-
-pub use crate::f2::consts::SIFT_PREAGG_PART;
-
-pub use crate::f2::consts::SIFT_ROCOMPAT_SCOPE_BASE_ROWS;
-
-pub use crate::f2::consts::SIFT_SEC_FLAG_BLOCKED;
-
-pub use crate::f2::consts::SIFT_SEC_FLAG_COMPRESSED;
 pub const SIFT_STAT_PREAGG_DICT_SORT_VALUES: core::ffi::c_int = 34;
 pub const SPM_COUNT: core::ffi::c_int = 1;
 pub const SPM_COUNT_DISTINCT: core::ffi::c_int = 6;
@@ -320,19 +240,14 @@ pub const SPM_MAX: core::ffi::c_int = 5;
 pub const SPM_MIN: core::ffi::c_int = 4;
 pub const STR_POOL_BYTES: usize = 16 << 20;
 pub const UNCOMMITTED_GUARD_BYTES: usize = 1400;
-
-// Deduplicated domain structs.
 pub use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDerivedPgIoCtxC {
     pub index: *mut sift_abi::HostRel,
     pub guard: *mut core::ffi::c_void,
 }
-
 pub use sift_pg_f2_storage::host::SiftPreaggSketchSpec;
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDerivedLeafInput {
     pub pruned: bool,
@@ -347,7 +262,6 @@ pub struct CSiftDerivedLeafInput {
     pub has_rel_edit: bool,
     pub delta_bounded: bool,
 }
-
 #[inline]
 pub const fn sift_derived_classify_leaf(inp: &CSiftDerivedLeafInput) -> u32 {
     if inp.pruned {
@@ -371,7 +285,6 @@ pub const fn sift_derived_classify_leaf(inp: &CSiftDerivedLeafInput) -> u32 {
     }
     crate::f2::consts::SIFT_COV_CORRECT
 }
-
 pub(crate) use sift_pg_f2_storage::host::{sift_format_version, sift_format_write_ceiling};
 #[cfg(feature = "testing")]
 pub(crate) use sift_pg_f2_storage::host::{sift_preagg_read_stats, sift_preagg_refresh_stats};

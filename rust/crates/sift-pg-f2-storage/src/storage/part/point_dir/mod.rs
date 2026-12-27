@@ -1,23 +1,3 @@
-//! Live C-ABI cutover for `src/col/f2/point_dir.c` (`SEC_POINT`, `PNTD` v2),
-//! delegating core hashing and bucketing math to `sift_f2_part::point_dir`.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COLD_ASTEXT, SIFT_COLS_INT, SIFT_COLS_STR,
-    SIFT_COLT_TEXT, SIFT_COLT_UUID,
-};
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_part::point_dir::{
-    SIFT_PCOL_UNIQUE, SIFT_POINT_LOAD, SIFT_POINT_MAGIC, SIFT_POINT_MAX_COLS, SIFT_POINT_MAX_COMP,
-    SIFT_POINT_MAX_PCT, SIFT_POINT_MAX_VALUES, SIFT_POINT_MIN_ROWS, SIFT_POINT_NO_LEAF,
-    SIFT_POINT_ROW_BITS, SIFT_POINT_VERSION, point_bucket, point_column_buckets, point_hash_bytes,
-    point_hash_combine, point_hash_i64,
-};
-
 use crate::f2::storage::abi::base::{
     CColPred, CColValue, CSecDirEntry, PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_CHINT_AUTO, SIFT_CHINT_UUID, pg_alloc, pg_free, sift_f2d_part_read_sec_bytes_try,
@@ -25,19 +5,28 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftColIn, CSiftColSchema, CSiftRows};
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COLD_ASTEXT, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLT_TEXT, SIFT_COLT_UUID,
+};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f2_part::point_dir::{
+    SIFT_PCOL_UNIQUE, SIFT_POINT_LOAD, SIFT_POINT_MAGIC, SIFT_POINT_MAX_COLS, SIFT_POINT_MAX_COMP,
+    SIFT_POINT_MAX_PCT, SIFT_POINT_MAX_VALUES, SIFT_POINT_MIN_ROWS, SIFT_POINT_NO_LEAF,
+    SIFT_POINT_ROW_BITS, SIFT_POINT_VERSION, point_bucket, point_column_buckets, point_hash_bytes,
+    point_hash_combine, point_hash_i64,
+};
+use sift_pg_base::pg::frame::pg_result;
 const POINT_POOL: usize = 6;
-
 use crate::f2::consts::{SEC_POINT, SIFT_POINT_SAMPLE};
 use crate::f2::storage::abi::consts::{
     SIFT_PK_INT64, SIFT_PK_TEXT, SIFT_PK_UUID16, SIFT_POINT_ROWS_MAX,
 };
 const SIFT_PK_COMPOSITE: u8 = 4;
-
-pub use crate::f2::storage::build::stream::CPointHdr;
-
-pub use crate::f2::storage::build::stream::CPointCol;
-
+pub use crate::f2::storage::build::stream::{CPointCol, CPointHdr};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPointDir {
@@ -45,7 +34,6 @@ pub struct CPointDir {
     pub hdr: CPointHdr,
     pub cols: [CPointCol; SIFT_POINT_MAX_COLS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPointCands {
@@ -59,22 +47,18 @@ pub struct CPointCands {
     pub is_str: bool,
     pub _pad1: [u8; 7],
 }
-
 use crate::f2::storage::abi::granule::CStrCell;
-
 const _: () = assert!(core::mem::size_of::<CPointHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CPointCol>() == 32);
 const _: () = assert!(core::mem::size_of::<CPointDir>() == 288);
 const _: () = assert!(core::mem::size_of::<CPointCands>() == 48);
 const _: () = assert!(core::mem::size_of::<CStrCell>() == 16);
-
 #[derive(Copy, Clone, Default)]
 struct PointKey {
     nleaves: usize,
     leaf: [usize; SIFT_POINT_MAX_COMP],
     distinct: usize,
 }
-
 use crate::f2::storage::build::hooks::{
     sift_f2d_str_cmp, sift_f2d_strinfo_append_try, sift_f2d_strinfo_data, sift_f2d_strinfo_len,
 };
@@ -83,18 +67,13 @@ use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_granule_point_strs_try, sift_f2d_limit_point_cols, sift_f2d_limit_point_comp,
     sift_f2d_strinfo_append_zeros_try,
 };
-
 #[inline]
 fn col_in_at(rows: &CSiftRows, col: usize) -> &CSiftColIn {
-    // SAFETY: caller ensures `col < rows.ncols`.
     unsafe { &*rows.cols.add(col) }
 }
-
 fn point_eligible(rows: &CSiftRows, col: usize) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let nrows = rows.nrows as usize;
-        let col1 = (col as c_int) + 1;
+        let (nrows, col1) = (rows.nrows as usize, (col as c_int) + 1);
         if col1 == rows.time_col
             || col1 == rows.time_cols[0]
             || col1 == rows.time_cols[1]
@@ -127,9 +106,7 @@ fn point_eligible(rows: &CSiftRows, col: usize) -> bool {
         true
     }
 }
-
 unsafe fn row_hash(rows: &CSiftRows, k: &PointKey, row: usize) -> Option<u64> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut h = 0u64;
         for i in 0..k.nleaves {
@@ -154,13 +131,11 @@ unsafe fn row_hash(rows: &CSiftRows, k: &PointKey, row: usize) -> Option<u64> {
         Some(h)
     }
 }
-
 fn sample_distinct(rows: &CSiftRows, k: &PointKey) -> (usize, usize) {
     let nrows = rows.nrows as usize;
     let mut hashes = Vec::with_capacity(SIFT_POINT_SAMPLE);
     for i in 0..SIFT_POINT_SAMPLE {
         let r = ((i as u64) * (nrows as u64) / (SIFT_POINT_SAMPLE as u64)) as usize;
-        // SAFETY: `r < nrows`.
         if let Some(h) = unsafe { row_hash(rows, k, r) } {
             hashes.push(h);
         }
@@ -170,7 +145,6 @@ fn sample_distinct(rows: &CSiftRows, k: &PointKey) -> (usize, usize) {
     hashes.dedup();
     (hashes.len(), seen)
 }
-
 fn key_nnz(rows: &CSiftRows, k: &PointKey) -> usize {
     let nrows = rows.nrows as usize;
     let mut null_ptrs = [ptr::null::<bool>(); SIFT_POINT_MAX_COMP];
@@ -181,7 +155,6 @@ fn key_nnz(rows: &CSiftRows, k: &PointKey) -> usize {
     for r in 0..nrows {
         let mut ok = true;
         for &np in &null_ptrs[..k.nleaves] {
-            // SAFETY: C-ABI pointers and verified offsets.
             if !np.is_null() && unsafe { *np.add(r) } {
                 ok = false;
                 break;
@@ -191,34 +164,30 @@ fn key_nnz(rows: &CSiftRows, k: &PointKey) -> usize {
     }
     nnz
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_point_col_bytes(nnz: u32) -> u64 {
     let nb = 1u64 << point_column_buckets(nnz);
     (core::mem::size_of::<CPointCol>() as u64) + (nb + 1) * 4 + u64::from(nnz) * 4 + 16
 }
-
 fn pad8_strinfo(out: *mut c_void) -> Result<(), sift_host::SiftError> {
-    // SAFETY: reads `out->len`.
-    let len = unsafe { sift_f2d_strinfo_len(out) };
-    let rem = (8 - (len & 7)) & 7;
-    if rem > 0 {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: appends `rem` zero bytes under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_strinfo_append_zeros_try(out, rem, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+    unsafe {
+        let len = sift_f2d_strinfo_len(out);
+        let rem = (8 - (len & 7)) & 7;
+        if rem > 0 {
+            let mut eb = SiftErrBuf::zeroed();
+            let st = sift_f2d_strinfo_append_zeros_try(out, rem, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
 fn append_bytes_strinfo(out: *mut c_void, data: &[u8]) -> Result<(), sift_host::SiftError> {
     if data.is_empty() {
         return Ok(());
     }
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: appends bytes under SIFT_HOST_TRY.
     let st =
         unsafe { sift_f2d_strinfo_append_try(out, data.as_ptr(), data.len() as c_int, &mut eb) };
     if st != SiftStatus::Ok {
@@ -226,11 +195,6 @@ fn append_bytes_strinfo(out: *mut c_void, data: &[u8]) -> Result<(), sift_host::
     }
     Ok(())
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_point_col_put`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_point_col_put`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_point_col_put(
     p_0: *const u64,
@@ -239,14 +203,12 @@ pub unsafe extern "C" fn sift_point_col_put(
     p_3: *mut c_void,
     p_4: *mut CPointCol,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(core::ptr::null_mut(), || {
             sift_rs_point_col_put(p_0, p_1, p_2, p_3, p_4)
         })
     };
 }
-
 pub unsafe fn sift_rs_point_col_put(
     hashes: *const u64,
     refs: *const u32,
@@ -254,7 +216,6 @@ pub unsafe fn sift_rs_point_col_put(
     out: *mut c_void,
     col: *mut CPointCol,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n_us = n as usize;
         let log2_buckets = point_column_buckets(n);
@@ -288,7 +249,6 @@ pub unsafe fn sift_rs_point_col_put(
         Ok(())
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_point_dir_fits(
     spent: u64,
@@ -308,7 +268,6 @@ pub extern "C" fn sift_point_dir_fits(
         && spent.saturating_add(cost) <= budget
         && (out_len as u64).saturating_add(spent).saturating_add(cost) <= max_sec
 }
-
 pub unsafe fn sift_rs_point_dir_build(
     rows: *const c_void,
     gstart: *const c_int,
@@ -317,12 +276,10 @@ pub unsafe fn sift_rs_point_dir_build(
     out: *mut c_void,
     built_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *built_out = false;
         let rr = &*rows.cast::<CSiftRows>();
-        let nrows = rr.nrows;
-        let ncols = rr.ncols as usize;
+        let (nrows, ncols) = (rr.nrows, rr.ncols as usize);
         if nrows < (SIFT_POINT_MIN_ROWS as c_int)
             || ng <= 0
             || (ng as u64) > (1u64 << (32 - SIFT_POINT_ROW_BITS))
@@ -390,7 +347,6 @@ pub unsafe fn sift_rs_point_dir_build(
                 .cmp(&a.distinct)
                 .then_with(|| a.nleaves.cmp(&b.nleaves))
         });
-
         let max_cols = sift_f2d_limit_point_cols().max(0) as usize;
         let mut kept = Vec::with_capacity(SIFT_POINT_MAX_COLS);
         let mut nnz = Vec::with_capacity(SIFT_POINT_MAX_COLS);
@@ -458,7 +414,6 @@ pub unsafe fn sift_rs_point_dir_build(
                     }
                 }
             }
-
             sift_rs_point_col_put(
                 raw_h.as_ptr(),
                 raw_r.as_ptr(),
@@ -473,6 +428,5 @@ pub unsafe fn sift_rs_point_dir_build(
         Ok(())
     }
 }
-
 pub mod candidates;
 pub use candidates::*;

@@ -1,7 +1,4 @@
-//! Planner node fields used during aggregate planning and execution.
-
 use core::ffi::c_void;
-
 macro_rules! fields {
     ($read:ident, $name:ident, $count:literal) => {
         #[inline]
@@ -10,13 +7,11 @@ macro_rules! fields {
                 fn $name(node: *const c_void, out: *mut u64);
             }
             let mut fields = [0; $count];
-            // SAFETY: the planner supplies the corresponding PG node and the output has its exact field count.
             unsafe { $name(node as *const c_void, fields.as_mut_ptr()) };
             fields
         }
     };
 }
-
 fields!(from_expr, sift_fields_from_expr, 2);
 fields!(join_expr, sift_fields_join_expr, 4);
 fields!(array_expr, sift_fields_array_expr, 1);

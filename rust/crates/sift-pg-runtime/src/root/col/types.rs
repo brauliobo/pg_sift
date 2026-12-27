@@ -1,34 +1,4 @@
-//! PostgreSQL type <-> column leaf type mapping and on-disk numeric decoder replacing `src/col/types.c`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{align_of, size_of};
-use core::ptr;
-use sift_abi::pg::BOOLOID;
-use sift_abi::pg::BPCHAROID;
-use sift_abi::pg::BYTEAOID;
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::FLOAT4OID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::INTERVALOID;
-use sift_abi::pg::JSONBOID;
-use sift_abi::pg::NAMEOID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TEXTOID;
-use sift_abi::pg::TIMEOID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
-use sift_abi::pg::TIMETZOID;
-use sift_abi::pg::UUIDOID;
-use sift_abi::pg::VARCHAROID;
-use sift_abi::pg::VARHDRSZ;
-
-use sift_abi::HostMemCtx;
-
 use crate::c::sift_host_limit_get;
-
 use crate::root::col::abi::{
     PgInterval, SIFT_COL_ARR_NOIMAGE, SIFT_COL_ARRLEN_LANES, SIFT_COL_MAX_LANES,
     SIFT_COL_SHAPE_INET, SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_NOIMAGE,
@@ -42,18 +12,24 @@ use crate::root::col::abi::{
 };
 use crate::root::col::shape::{sift_col_shape_of, sift_col_shape_values};
 use crate::root::host_alloc_in;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{align_of, size_of};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::pg::{
+    BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
+    INTERVALOID, JSONBOID, NAMEOID, NUMERICOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID,
+    TIMETZOID, UUIDOID, VARCHAROID, VARHDRSZ,
+};
 use sift_pg_table::host_helpers::host_strdup_bytes;
-
 const CIDROID: u32 = 650;
 const MACADDR8OID: u32 = 774;
 use crate::f1::consts::CASHOID;
 const MACADDROID: u32 = 829;
 const INETOID: u32 = 869;
-use sift_abi::pg::BITOID;
-use sift_abi::pg::VARBITOID;
+use sift_abi::pg::{BITOID, VARBITOID};
 const SIFT_COL_MAX_SCALE: i64 = 18;
 const SIFT_COL_MAX_WIDE_SCALE_LONG: i64 = sift_abi::col::SIFT_COL_MAX_WIDE_SCALE as i64;
-
 const TAG_TYPES: &[(u32, u8)] = &[
     (BOOLOID, SIFT_COLT_BOOL),
     (INT2OID, SIFT_COLT_INT2),
@@ -76,7 +52,6 @@ const TAG_TYPES: &[(u32, u8)] = &[
     (MACADDROID, SIFT_COLT_MACADDR),
     (MACADDR8OID, SIFT_COLT_MACADDR8),
 ];
-
 const TAG_ALIASES: &[(u32, u8)] = &[
     (VARCHAROID, SIFT_COLT_TEXT),
     (BPCHAROID, SIFT_COLT_TEXT),
@@ -86,14 +61,12 @@ const TAG_ALIASES: &[(u32, u8)] = &[
     (BITOID, SIFT_COLT_VARLENA),
     (VARBITOID, SIFT_COLT_VARLENA),
 ];
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NumericForm {
     Narrow,
     Wide,
     Image,
 }
-
 use crate::col::types::{
     sift_flip7_types_att_info, sift_flip7_types_classify_extra, sift_flip7_types_datum_to_values,
     sift_flip7_types_desc_att_base_oid, sift_flip7_types_desc_att_name,
@@ -106,7 +79,6 @@ use crate::col::types::{
     sift_flip7_types_values_to_datum, sift_flip7_types_varlena_payload,
     sift_flip7_types_w128_numeric,
 };
-
 fn type_of_tag(tag: u8) -> u32 {
     for &(oid, t) in TAG_TYPES {
         if t == tag {
@@ -115,9 +87,7 @@ fn type_of_tag(tag: u8) -> u32 {
     }
     0
 }
-
 fn numeric_form(typmod: i32) -> (NumericForm, u8) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let tm = typmod.wrapping_sub(VARHDRSZ);
         let prec = (tm >> 16) & 0xFFFF;
@@ -136,11 +106,6 @@ fn numeric_form(typmod: i32) -> (NumericForm, u8) {
         (form, s as u8)
     }
 }
-
-/// Maps a PostgreSQL type OID to its single-lane `SiftColStore` (`src/col/types.c`).
-///
-/// # Safety
-/// `store` must be a valid writable `*mut c_int`.
 pub unsafe fn sift_col_leaf_store(typid: u32, store: *mut c_int) -> bool {
     let s = match typid {
         INT2OID | INT4OID | INT8OID | BOOLOID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
@@ -150,17 +115,11 @@ pub unsafe fn sift_col_leaf_store(typid: u32, store: *mut c_int) -> bool {
         TEXTOID | VARCHAROID => SIFT_COLS_STR as c_int,
         _ => return false,
     };
-    // SAFETY: caller guarantees `store` is valid.
     if let Some(sp) = unsafe { store.as_mut() } {
         *sp = s;
     }
     true
 }
-
-/// Extracts an `int64` from an `int2`, `int4`, or `int8` PostgreSQL `Datum`.
-///
-/// # Safety
-/// `out` must be a valid writable `*mut i64`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_int_datum(typid: u32, d: usize, out: *mut i64) -> bool {
     let val = match typid {
@@ -169,14 +128,11 @@ pub unsafe extern "C" fn sift_col_int_datum(typid: u32, d: usize, out: *mut i64)
         INT8OID => d as i64,
         _ => return false,
     };
-    // SAFETY: caller guarantees `out` is valid.
     if let Some(op) = unsafe { out.as_mut() } {
         *op = val;
     }
     true
 }
-
-/// Maps PostgreSQL type OID to logical `SiftColType` tag.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_type_of_oid(typid: u32) -> u8 {
     for &(oid, tag) in TAG_TYPES {
@@ -189,17 +145,10 @@ pub extern "C" fn sift_col_type_of_oid(typid: u32) -> u8 {
             return tag;
         }
     }
-    // SAFETY: checks enum/array/range/multirange via PG catalog inside `PG_TRY`.
     unsafe { sift_flip7_types_classify_extra(typid) }
 }
-
-/// Resolves the PostgreSQL type OID yielded by leaf `def` on `desc`.
-///
-/// # Safety
-/// `desc` and `def` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_def_typid(desc: *const c_void, def: *const SiftColDef) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(d) = def.as_ref() else {
             return 0;
@@ -217,17 +166,11 @@ pub unsafe extern "C" fn sift_col_def_typid(desc: *const c_void, def: *const Sif
         type_of_tag(d.col_type)
     }
 }
-
-/// Returns a `CurrentMemoryContext`-allocated display path for leaf `def`.
-///
-/// # Safety
-/// `desc` and `def` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_leaf_path(
     desc: *const c_void,
     def: *const SiftColDef,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(d) = def.as_ref() else {
             return ptr::null_mut();
@@ -244,17 +187,11 @@ pub unsafe extern "C" fn sift_col_leaf_path(
         host_strdup_bytes(ptr::null_mut(), bytes)
     }
 }
-
-/// Returns a `CurrentMemoryContext`-allocated display type string for leaf `def`.
-///
-/// # Safety
-/// `desc` and `def` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_leaf_type(
     desc: *const c_void,
     def: *const SiftColDef,
 ) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let typid = sift_col_def_typid(desc, def);
         let base = sift_flip7_types_format_type(typid);
@@ -267,95 +204,71 @@ pub unsafe extern "C" fn sift_col_leaf_type(
         host_strdup_bytes(ptr::null_mut(), formatted.as_bytes())
     }
 }
-
-/// Returns the base type's typmod for attribute `att`.
-///
-/// # Safety
-/// `att` must be a valid `Form_pg_attribute`.
 pub(crate) unsafe fn sift_col_att_typmod(att: *const c_void) -> i32 {
-    let mut base_oid = 0u32;
-    let mut typmod = -1i32;
-    // SAFETY: queries `getBaseTypeAndTypmod` via C helper.
+    let (mut base_oid, mut typmod) = (0u32, -1i32);
     unsafe { sift_flip7_types_att_info(att, &mut base_oid, &mut typmod) };
     typmod
 }
-
-/// Returns true and writes `*scale` when `att` is a narrow `numeric(p<=18, s<=18)`.
-///
-/// # Safety
-/// `att` and `scale` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_scale(att: *const c_void, scale: *mut u8) -> bool {
-    // SAFETY: reads attribute typmod.
-    let tm = unsafe { sift_col_att_typmod(att) };
-    let (form, s) = numeric_form(tm);
-    if form != NumericForm::Narrow {
-        return false;
+    unsafe {
+        let tm = sift_col_att_typmod(att);
+        let (form, s) = numeric_form(tm);
+        if form != NumericForm::Narrow {
+            return false;
+        }
+        if let Some(sp) = scale.as_mut() {
+            *sp = s;
+        }
+        true
     }
-    // SAFETY: caller guarantees `scale` is writable.
-    if let Some(sp) = unsafe { scale.as_mut() } {
-        *sp = s;
-    }
-    true
 }
-
-/// Returns true iff `typid` is a proper PostgreSQL array type.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_is_array_type(typid: u32) -> bool {
-    // SAFETY: queries `get_element_type` / `get_array_type` via C helper.
     unsafe { sift_flip7_types_is_array(typid) }
 }
-
 unsafe fn make_lanes(attname: *const c_char, defs: &mut [SiftColDef], lanes: usize) -> c_int {
-    let name_str = if attname.is_null() {
-        ""
-    } else {
-        // SAFETY: `attname` is a valid NUL-terminated C string.
-        unsafe { CStr::from_ptr(attname) }.to_str().unwrap_or("")
-    };
-    let head_type = defs[0].col_type;
-    let head_scale = defs[0].scale;
-    let head_flags = defs[0].flags;
-    for (k, d) in defs.iter_mut().take(lanes).enumerate() {
-        d.parent = -1;
-        d.kind = SIFT_COLK_SCALAR;
-        d.col_type = head_type;
-        d.scale = head_scale;
-        if k > 0 {
-            d.flags = head_flags & SIFT_COLD_SHAPE;
-            d.store = SIFT_COLS_INT;
-        }
-        d.lanes = if k == 0 && lanes > 1 { lanes as u8 } else { 0 };
-        d.lane = k as u8;
-        if k == 0 {
-            d.path = c"".as_ptr();
+    unsafe {
+        let name_str = if attname.is_null() {
+            ""
         } else {
-            let p = format!("{name_str}#{k}");
-            // SAFETY: allocates path string in `CurrentMemoryContext`.
-            d.path = unsafe { host_strdup_bytes(ptr::null_mut(), p.as_bytes()) };
+            CStr::from_ptr(attname).to_str().unwrap_or("")
+        };
+        let head_type = defs[0].col_type;
+        let head_scale = defs[0].scale;
+        let head_flags = defs[0].flags;
+        for (k, d) in defs.iter_mut().take(lanes).enumerate() {
+            d.parent = -1;
+            d.kind = SIFT_COLK_SCALAR;
+            d.col_type = head_type;
+            d.scale = head_scale;
+            if k > 0 {
+                d.flags = head_flags & SIFT_COLD_SHAPE;
+                d.store = SIFT_COLS_INT;
+            }
+            d.lanes = if k == 0 && lanes > 1 { lanes as u8 } else { 0 };
+            d.lane = k as u8;
+            if k == 0 {
+                d.path = c"".as_ptr();
+            } else {
+                let p = format!("{name_str}#{k}");
+                d.path = host_strdup_bytes(ptr::null_mut(), p.as_bytes());
+            }
         }
+        lanes as c_int
     }
-    lanes as c_int
 }
-
-/// Builds the 1..3 `SiftColDef` leaves for one index attribute `att`.
-///
-/// # Safety
-/// `att` must be a valid `Form_pg_attribute` and `defs` must have room for `SIFT_COL_MAX_LANES`.
 pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr: c_int) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if att.is_null() || defs.is_null() {
             return 0;
         }
-        let mut typid = 0u32;
-        let mut typmod = -1i32;
+        let (mut typid, mut typmod) = (0u32, -1i32);
         let attname = sift_flip7_types_att_info(att, &mut typid, &mut typmod);
         ptr::write_bytes(defs, 0, SIFT_COL_MAX_LANES);
         let slice = core::slice::from_raw_parts_mut(defs, SIFT_COL_MAX_LANES);
         slice[0].col_type = sift_col_type_of_oid(typid);
         slice[0].store = SIFT_COLS_INT;
-
         match typid {
             CASHOID | TIMEOID => {
                 return make_lanes(attname, slice, 1);
@@ -377,7 +290,6 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
             }
             _ => {}
         }
-
         let mut store: c_int = SIFT_COLS_INT as c_int;
         let has_store = if typid == BPCHAROID || typid == NAMEOID {
             store = SIFT_COLS_STR as c_int;
@@ -427,13 +339,7 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
         make_lanes(attname, slice, 1)
     }
 }
-
-/// Fast-path decoder for uncompressed on-disk PostgreSQL `numeric` values with <= 5 base-10000 digits.
-///
-/// # Safety
-/// `value` must be a valid `Numeric` datum and `key` must be writable.
 pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if key.is_null() {
             return false;
@@ -490,25 +396,16 @@ pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i
         true
     }
 }
-
-/// Checks whether a finite numeric scaled by `10^scale` fits strictly within `(-10^18, 10^18)`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_numeric_key_fits(scale: c_int, value: usize) -> bool {
-    // SAFETY: calls PG numeric arithmetic inside `PG_TRY`.
     unsafe { sift_flip7_types_numeric_fits(scale, value) }
 }
-
-/// Extracts the exact narrow leaf key for `numeric(p<=18, scale)`.
-///
-/// # Safety
-/// `key` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_leaf_key(
     scale: c_int,
     value: usize,
     key: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         const LIM: i64 = 1_000_000_000_000_000_000;
         if sift_flip7_types_numeric_is_special_or_scale(value, scale) {
@@ -525,18 +422,10 @@ pub unsafe extern "C" fn sift_col_numeric_leaf_key(
         true
     }
 }
-
-/// Converts a scaled integer key back to a PostgreSQL `Numeric` datum.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_key_numeric(scale: c_int, key: i64) -> usize {
-    // SAFETY: calls PG `int64_div_fast_to_numeric` inside `PG_TRY`.
     unsafe { sift_flip7_types_key_numeric(scale, key) }
 }
-
-/// Scales a numeric into a 2-lane 128-bit integer key `(hi, lo)`.
-///
-/// # Safety
-/// `hi` and `lo` must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_wide_key(
     scale: c_int,
@@ -545,63 +434,40 @@ pub unsafe extern "C" fn sift_col_numeric_wide_key(
     hi: *mut i64,
     lo: *mut i64,
 ) -> c_int {
-    // SAFETY: calls PG numeric + `sift_col_decimal_to_w128` inside `PG_TRY`.
     unsafe { sift_flip7_types_numeric_wide_key(scale, value, round, hi, lo) }
 }
-
-/// Converts a 128-bit scaled integer `(lo_bits, hi_bits)` back to PostgreSQL `Numeric`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_w128_numeric(v: i128, scale: c_int) -> usize {
     let hi = (v >> 64) as i64;
     let lo = (v as u64) as i64;
-    // SAFETY: calls PG `int64_div_fast_to_numeric` / `numeric_in` inside `PG_TRY`.
     unsafe { sift_flip7_types_w128_numeric(hi, lo, scale) }
 }
-
-/// Encodes a PostgreSQL `Numeric` datum to its canonical sortable image and display scale.
-///
-/// # Safety
-/// `len` and `dscale` must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_image(
     value: usize,
     len: *mut u32,
     dscale: *mut i32,
 ) -> *mut u8 {
-    // SAFETY: calls PG `numeric_out` + `sift_col_numimg_from_text` inside `PG_TRY`.
     unsafe { sift_flip7_types_numeric_image(value, len, dscale) }
 }
-
-/// Returns PostgreSQL's `NaN` numeric datum.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_nan_numeric() -> usize {
-    // SAFETY: calls PG `numeric_in("NaN")` inside `PG_TRY`.
     unsafe { sift_flip7_types_nan_numeric() }
 }
-
-/// Restores a numeric exception datum from stored payload bytes (or `NaN` when `xplen == 0`).
-///
-/// # Safety
-/// When `xplen > 0`, `xp` must hold `xplen` readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_numeric_exception(xp: *const c_char, xplen: u32) -> usize {
-    if xplen == 0 {
-        return sift_col_nan_numeric();
+    unsafe {
+        if xplen == 0 {
+            return sift_col_nan_numeric();
+        }
+        let dst = (host_alloc_in(ptr::null_mut(), xplen as usize, 8, false)).cast::<u8>();
+        if dst.is_null() {
+            return 0;
+        }
+        ptr::copy_nonoverlapping(xp.cast::<u8>(), dst, xplen as usize);
+        dst as usize
     }
-    // SAFETY: allocates `xplen` bytes in `CurrentMemoryContext`.
-    let dst = unsafe { host_alloc_in(ptr::null_mut(), xplen as usize, 8, false) }.cast::<u8>();
-    if dst.is_null() {
-        return 0;
-    }
-    // SAFETY: `xp` holds `xplen` bytes and `dst` is freshly allocated.
-    unsafe { ptr::copy_nonoverlapping(xp.cast::<u8>(), dst, xplen as usize) };
-    dst as usize
 }
-
-/// Converts a PostgreSQL `Interval` into its 3 canonical integer lanes `(hi, lo, md)`.
-///
-/// # Safety
-/// `iv`, `hi`, `lo`, and `md` must be valid non-null pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_interval_lanes(
     iv: *const PgInterval,
@@ -609,19 +475,16 @@ pub unsafe extern "C" fn sift_col_interval_lanes(
     lo: *mut i64,
     md: *mut i64,
 ) {
-    if iv.is_null() || hi.is_null() || lo.is_null() || md.is_null() {
-        return;
+    unsafe {
+        if iv.is_null() || hi.is_null() || lo.is_null() || md.is_null() {
+            return;
+        }
+        let iv = &*iv;
+        sift_flip7_types_interval_to_lanes(iv.time, iv.day, iv.month, hi, lo, md);
     }
-    // SAFETY: `iv` is readable and delegates to `sift_col_interval_total/md`.
-    let iv = unsafe { &*iv };
-    // SAFETY: writes outputs.
-    unsafe { sift_flip7_types_interval_to_lanes(iv.time, iv.day, iv.month, hi, lo, md) };
 }
-
-/// Reconstructs a `CurrentMemoryContext`-allocated `Interval` from its 3 lanes `(hi, lo, md)`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgInterval {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let iv = host_alloc_in(
             ptr::null_mut(),
@@ -633,7 +496,6 @@ pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgI
         if iv.is_null() {
             return ptr::null_mut();
         }
-
         sift_flip7_types_lanes_to_interval(
             hi,
             lo,
@@ -642,16 +504,12 @@ pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgI
             ptr::addr_of_mut!((*iv).day),
             ptr::addr_of_mut!((*iv).month),
         );
-
         iv
     }
 }
-
 unsafe fn set_numeric_exception(d: usize, v: *mut SiftColValue, lanes: usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut ptr_out = ptr::null();
-        let mut len_out = 0u32;
+        let (mut ptr_out, mut len_out) = (ptr::null(), 0u32);
         let detoasted = sift_flip7_types_numeric_datum_detoast(d, &mut ptr_out, &mut len_out);
         for k in 0..lanes {
             (*v.add(k)).isnull = true;
@@ -660,17 +518,11 @@ unsafe fn set_numeric_exception(d: usize, v: *mut SiftColValue, lanes: usize) {
         if sift_flip7_types_numeric_is_nan(detoasted) {
             return;
         }
-
         (*v).tag = SIFT_COLTAG_NUMBER;
         (*v).xp = ptr_out;
         (*v).xplen = len_out;
     }
 }
-
-/// Extracts all leaf lane values `v[0..max(def.lanes, 1)]` from PostgreSQL datum `d`.
-///
-/// # Safety
-/// `def` must be readable and `v` must have room for `max(def.lanes, 1)` `SiftColValue`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_datum_values_att(
     def: *const SiftColDef,
@@ -680,7 +532,6 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
     name: bool,
     v: *mut SiftColValue,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if def.is_null() || v.is_null() {
             return;
@@ -716,14 +567,11 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                 (*v).v.f = f64::from_bits(d as u64);
             }
             SIFT_COLT_NUMERIC => {
-                let mut ptr_out = ptr::null();
-                let mut len_out = 0u32;
+                let (mut ptr_out, mut len_out) = (ptr::null(), 0u32);
                 let nd = sift_flip7_types_numeric_datum_detoast(d, &mut ptr_out, &mut len_out);
                 if dref.store == SIFT_COLS_STR {
-                    let mut dscale = 0i32;
-                    let mut len = 0u32;
+                    let (mut dscale, mut len) = (0i32, 0u32);
                     let img = sift_col_numeric_image(nd, &mut len, &mut dscale);
-
                     (*v).v.s = img.cast::<c_char>();
                     (*v).len = len;
                     (*v.add(1)).v.i = dscale as i64;
@@ -735,8 +583,7 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                         set_numeric_exception(nd, v, lanes);
                     }
                 } else {
-                    let mut hi = 0i64;
-                    let mut lo = 0i64;
+                    let (mut hi, mut lo) = (0i64, 0i64);
                     if sift_flip7_types_numeric_wide_datum(
                         nd,
                         dref.scale as c_int,
@@ -763,11 +610,6 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
         }
     }
 }
-
-/// Extracts leaf lane values for a non-opaque leaf `def`.
-///
-/// # Safety
-/// `def` and `v` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_datum_values(
     def: *const SiftColDef,
@@ -775,14 +617,8 @@ pub unsafe extern "C" fn sift_col_datum_values(
     name: bool,
     v: *mut SiftColValue,
 ) {
-    // SAFETY: delegates to `sift_col_datum_values_att`.
     unsafe { sift_col_datum_values_att(def, 0, false, d, name, v) };
 }
-
-/// Reconstructs a PostgreSQL `Datum` from leaf lane values `v` in memory context `cx`.
-///
-/// # Safety
-/// `def`, `v`, and `cx` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_values_datum(
     def: *const SiftColDef,
@@ -792,6 +628,5 @@ pub unsafe extern "C" fn sift_col_values_datum(
     v: *const SiftColValue,
     cx: *mut HostMemCtx,
 ) -> usize {
-    // SAFETY: delegates PG context-switched datum construction to `PG_TRY`-guarded C helper.
     unsafe { sift_flip7_types_values_to_datum(def, typid, typlen, typbyval, v, cx) }
 }

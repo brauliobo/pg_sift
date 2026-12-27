@@ -1,12 +1,3 @@
-//! Rust orchestration for `col_delta` mapcache slot building (`mc_build_slot`),
-//! replacing the 140-line C loop from `src/table/f2/col_delta/maint_pg_ext.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::cd::bridge::{
     sift_rs_mc_gens_find, sift_rs_mc_gens_free, sift_rs_mc_gens_insert, sift_rs_mc_gens_len,
     sift_rs_mc_gens_new, sift_rs_mc_gens_snapshot,
@@ -21,14 +12,15 @@ use crate::cd::watch::{
     CSiftColDeltaWatchRead, sift_col_delta_watch_cover, sift_col_delta_watch_release,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
+use crate::common::SIFT_CD_ATT_TID_REMAP;
 use crate::host::{sift_col_delta_collected, sift_col_delta_collector_free};
 use crate::types::CSiftColDeltaCollector;
-use sift_pg_base::c::sift_host_alloc;
-use sift_pg_base::c::sift_host_free;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::call_host;
-
-use crate::common::SIFT_CD_ATT_TID_REMAP;
-
 #[repr(C)]
 struct McNews {
     vis: *mut c_void,
@@ -50,19 +42,11 @@ struct McNews {
     cut_blk: u32,
     cut_used: u32,
 }
-
-use crate::leaf::cd_maint::cd_collector_new;
-use crate::leaf::cd_maint::cd_mc_map_with_try;
-use crate::leaf::cd_maint::cd_mc_vis_init;
-use crate::leaf::cd_maint::cd_mc_watch_read_try;
-use crate::leaf::cd_maint::cd_mem_release_os;
-use crate::leaf::cd_maint::cd_mem_trim;
-use crate::leaf::cd_maint::cd_page_chain_pages;
-use crate::leaf::cd_maint::cd_pm_info;
-use crate::leaf::cd_maint::cd_vt_entries;
-
+use crate::leaf::cd_maint::{
+    cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try, cd_mem_release_os,
+    cd_mem_trim, cd_page_chain_pages, cd_pm_info, cd_vt_entries,
+};
 unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
-    // SAFETY: `ctx` points to active stack `McNews`.
     unsafe {
         let n = &mut *ctx.cast::<McNews>();
         let mut col = sift_rs_mc_gens_find(n.gens, pg, gid);
@@ -73,14 +57,12 @@ unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut 
         col
     }
 }
-
 unsafe extern "C" fn mc_collect_cb(
     arg: *mut c_void,
     blk: u32,
     pg: *const c_char,
     from: u32,
 ) -> bool {
-    // SAFETY: `arg` points to active stack `McNews`.
     unsafe {
         let n = &mut *arg.cast::<McNews>();
         let mut ok = false;
@@ -112,12 +94,10 @@ unsafe extern "C" fn mc_collect_cb(
         ok
     }
 }
-
 unsafe fn collector_free_release(c: *mut c_void) {
     if c.is_null() {
         return;
     }
-    // SAFETY: queries collected count and frees collector.
     unsafe {
         let n = sift_col_delta_collected(c.cast::<CSiftColDeltaCollector>());
         sift_col_delta_collector_free(c.cast::<CSiftColDeltaCollector>());
@@ -127,11 +107,6 @@ unsafe fn collector_free_release(c: *mut c_void) {
         }
     }
 }
-
-/// Rust implementation of `sift_r3_mc_build_slot_try`.
-///
-/// # Safety
-/// All pointers must match `cd_mapcache_ops.rs` contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn mc_build_slot_rs(
     rel: *mut HostRel,
@@ -163,7 +138,6 @@ pub unsafe fn mc_build_slot_rs(
     oadv: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _ = (sift_col_delta_watch_read, cd_vt_entries);
         {
@@ -178,13 +152,11 @@ pub unsafe fn mc_build_slot_rs(
                 impl Drop for GensGuard {
                     fn drop(&mut self) {
                         if !self.0.is_null() {
-                            // SAFETY: frees boxed `McGens` map on exit or error.
                             unsafe { sift_rs_mc_gens_free(self.0) };
                         }
                     }
                 }
                 let _gg = GensGuard(mc_gens);
-
                 let (c_col, tail_col) = (
                     if spg != 0 {
                         cd_collector_new()
@@ -213,14 +185,12 @@ pub unsafe fn mc_build_slot_rs(
                     cut_blk: 0,
                     cut_used: 0,
                 };
-
                 cd_mc_vis_init(
                     n.ops.as_mut_ptr().cast(),
                     n.tail_ops.as_mut_ptr().cast(),
                     (&raw mut n).cast(),
                     vis,
                 );
-
                 let tid_bit = 1u64 << ((SIFT_CD_ATT_TID_REMAP as i32) & 63);
                 let pr = CSiftColDeltaPrune {
                     part_gen: spg,
@@ -236,7 +206,6 @@ pub unsafe fn mc_build_slot_rs(
                 let mut r =
                     core::mem::MaybeUninit::<CSiftColDeltaWatchRead>::zeroed().assume_init();
                 let mut adv = false;
-
                 cd_mc_watch_read_try(
                     rel,
                     e,
@@ -276,7 +245,6 @@ pub unsafe fn mc_build_slot_rs(
                 if adv {
                     let mut req_base = bmap;
                     let has_cut = !n.cut_pg.is_null();
-
                     if has_cut {
                         let cp = cd_page_chain_pages(n.cut_pg);
                         sift_col_delta_watch_cover(w, &r, cp, n.cut_blk, n.cut_pg, n.cut_used);
@@ -289,7 +257,6 @@ pub unsafe fn mc_build_slot_rs(
                     *ocut = has_cut;
                     *ost = n.settled_through;
                     sift_col_delta_watch_release(&mut r);
-
                     if spg != 0 {
                         let mut m = ptr::null_mut();
                         let st = cd_mc_map_with_try(bmap, !bmap.is_null(), n.c, spg, ng, &mut m);
@@ -387,7 +354,6 @@ pub unsafe fn mc_build_slot_rs(
                         }
                         if !req_base.is_null() && rb_ng > ng {
                             adv = false;
-
                             if !(*og).is_null() {
                                 let cnt = (*ong).max(0) as usize;
                                 for i in 0..cnt {
@@ -420,7 +386,6 @@ pub unsafe fn mc_build_slot_rs(
                         }
                     }
                 }
-
                 for col in g_cols {
                     collector_free_release(col);
                 }
@@ -430,7 +395,6 @@ pub unsafe fn mc_build_slot_rs(
                 collector_free_release(n.c);
                 collector_free_release(n.tail);
                 *oadv = adv;
-
                 res
             };
             crate::guard::run_ffi(err, _f)

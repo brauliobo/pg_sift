@@ -1,20 +1,5 @@
-//! Safe Rust adapter for `sift-plan-ir::cte_join_order_driver`, backed by
-//! `pl_cte_leaf` + `JoinOriginsRs` (zero C join-order dispatcher).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::pg;
-use std::collections::BTreeSet;
-
-use sift_host::SiftError;
-use sift_plan_ir::cte::join_order_driver::CteJoinOrderHost;
-use sift_plan_ir::cte::join_order_driver::JoOriginInfo;
-use sift_plan_ir::cte::join_order_driver::JoPlanInfo;
-use sift_plan_ir::cte::join_order_driver::JoStmtInfo;
-use sift_plan_ir::pg_ast::PgPtr;
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::pg_contain_volatile;
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::join_pin::scan_origin_id_rs;
 use crate::plan::cte::leaf::{
     FD_ALTSP_PLANS, FD_APP_PLANS, FD_BAND_PLANS, FD_BOR_PLANS, FD_COALESCE_ARGS, FD_CSCAN_EXPRS,
@@ -33,7 +18,13 @@ use crate::plan::cte::leaf::{
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
 use crate::plan::host::client::read;
-
+use crate::plan::host::pg;
+use sift_host::SiftError;
+use sift_plan_ir::cte::join_order_driver::{
+    CteJoinOrderHost, JoOriginInfo, JoPlanInfo, JoStmtInfo,
+};
+use sift_plan_ir::pg_ast::PgPtr;
+use std::collections::BTreeSet;
 fn jo_jtype(jt: u64) -> u8 {
     match jt {
         PG_JOIN_INNER => 0,
@@ -45,12 +36,10 @@ fn jo_jtype(jt: u64) -> u8 {
         _ => 6,
     }
 }
-
 fn quiet_plan_rs(p: u64) -> Result<bool, SiftError> {
     Ok(pred(22, fd_get(p, FD_PLAN_QUAL), 0, 0)? != 0
         && pred(22, fd_get(p, FD_PLAN_TLIST), 0, 0)? != 0)
 }
-
 fn quiet_sort_rs(plan: u64) -> Result<bool, SiftError> {
     let (_, _, pk) = node_tags(plan);
     let sort = if pk == 6 {
@@ -76,7 +65,6 @@ fn quiet_sort_rs(plan: u64) -> Result<bool, SiftError> {
     }
     quiet_plan_rs(sort)
 }
-
 fn expr_nonnull_rs(n: u64, input: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -118,7 +106,6 @@ fn expr_nonnull_rs(n: u64, input: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn collect_subplans_rs(expr: u64, ids: &mut BTreeSet<i32>) -> Result<(), SiftError> {
     walk_expr(expr, true, &mut |n| {
         let (_, k, _) = node_tags(n);
@@ -136,7 +123,6 @@ fn collect_subplans_rs(expr: u64, ids: &mut BTreeSet<i32>) -> Result<(), SiftErr
     })?;
     Ok(())
 }
-
 impl CteJoinOrderHost for PgCteHost {
     fn stmt_info(&self, stmt: PgPtr) -> JoStmtInfo {
         if stmt.is_null() {
@@ -148,7 +134,6 @@ impl CteJoinOrderHost for PgCteHost {
             subplans: PgPtr(fd_get(stmt.0, FD_PSTMT_SUBPLANS)),
         }
     }
-
     fn plan_info(&self, plan: PgPtr) -> JoPlanInfo {
         let mut out = JoPlanInfo::default();
         if plan.is_null() {
@@ -250,15 +235,12 @@ impl CteJoinOrderHost for PgCteHost {
         out.flags = fl;
         out
     }
-
     fn quiet_plan(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
         quiet_plan_rs(plan.0)
     }
-
     fn quiet_sort(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
         quiet_sort_rs(plan.0)
     }
-
     fn agg_sorted_drains_ok(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
         let p = plan.0;
         let tlist = fd_get(p, FD_PLAN_TLIST);
@@ -278,7 +260,6 @@ impl CteJoinOrderHost for PgCteHost {
         }
         Ok(true)
     }
-
     fn join_extra_quiet(&mut self, join: PgPtr, hash_inner: PgPtr) -> Result<bool, SiftError> {
         if !hash_inner.is_null() {
             Ok(pred(22, fd_get(hash_inner.0, FD_HASH_KEYS), 0, 0)? != 0
@@ -290,7 +271,6 @@ impl CteJoinOrderHost for PgCteHost {
                 && (pk != 2 || pred(22, fd_get(join.0, FD_MJ_CLAUSES), 0, 0)? != 0))
         }
     }
-
     fn merge_outer_keys_nonnull(&mut self, merge: PgPtr, outer: PgPtr) -> Result<bool, SiftError> {
         for cl in p_list_vec(fd_get(merge.0, FD_MJ_CLAUSES)) {
             let lhs = p_list_nth(read::op_args(cl), 0);
@@ -300,7 +280,6 @@ impl CteJoinOrderHost for PgCteHost {
         }
         Ok(true)
     }
-
     fn root_outer_exprs_ok(
         &mut self,
         plan: PgPtr,
@@ -319,7 +298,6 @@ impl CteJoinOrderHost for PgCteHost {
         }
         Ok(ok)
     }
-
     fn plan_subplan_ids(
         &mut self,
         plan: PgPtr,
@@ -342,14 +320,12 @@ impl CteJoinOrderHost for PgCteHost {
         }
         Ok(ids.into_iter().collect())
     }
-
     fn initplan_ids(&self, init_plan: PgPtr) -> Vec<i32> {
         p_list_vec(init_plan.0)
             .into_iter()
             .map(|sp| fd_get(sp, FD_SP_PLAN_ID) as i32)
             .collect()
     }
-
     fn lookup_rel_ok(
         &mut self,
         rtable: PgPtr,
@@ -370,20 +346,16 @@ impl CteJoinOrderHost for PgCteHost {
         }
         Ok(true)
     }
-
     fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
         Ok(pred(21, rte.0, 0, 0)? != 0)
     }
-
     fn subplan_is_quiet(&mut self, stmt: PgPtr, subplan: PgPtr) -> Result<bool, SiftError> {
         Ok(pred(36, stmt.0, subplan.0, 0)? != 0)
     }
-
     fn scan_origin_id(&self, rtable: PgPtr, rti: u32) -> i32 {
         let rte = p_list_nth(rtable.0, (rti as usize).saturating_sub(1));
         scan_origin_id_rs(rte)
     }
-
     fn origin_info(&self, origins: PgPtr, scan_id: i32) -> JoOriginInfo {
         if scan_id < 0 {
             return JoOriginInfo::default();

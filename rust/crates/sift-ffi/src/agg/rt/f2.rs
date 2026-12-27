@@ -1,7 +1,4 @@
-//! `sift-ffi` targets of the aggregate planner's host table: f2.
-
 use sift_pg_agg_plan::hooks::F2Hooks;
-
 pub const PLAN_F2: F2Hooks = F2Hooks {
     sift_agg_price_preagg: crate::f2::agg::leaf::trampolines::sift_agg_price_preagg,
     sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
@@ -13,7 +10,6 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
             a3: i64,
             a4: *mut usize,
         ) -> bool {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::f2::agg::source::pred_ext::sift_arr_query_add(a0.cast(), a1, a2, a3, a4)
             }
@@ -34,7 +30,6 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
             a1: *mut i32,
             a2: core::ffi::c_int,
         ) -> core::ffi::c_int {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_pack_extra(a0.cast(), a1, a2)
             }
@@ -47,7 +42,6 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
             a1: *mut i32,
             a2: core::ffi::c_int,
         ) -> core::ffi::c_int {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_pack_prim(a0.cast(), a1, a2)
             }
@@ -66,7 +60,6 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
             a7: *mut core::ffi::c_void,
             a8: *mut core::ffi::c_void,
         ) {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_extra_body(
                     a0,
@@ -94,7 +87,6 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
             a2: *mut core::ffi::c_void,
             a3: *mut core::ffi::c_int,
         ) -> *const core::ffi::c_char {
-            // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe {
                 crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_prim_hdr(
                     a0,

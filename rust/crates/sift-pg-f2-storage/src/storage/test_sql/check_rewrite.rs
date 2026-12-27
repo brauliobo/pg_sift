@@ -1,16 +1,8 @@
-//! SQL test harnesses for `check` (`sift_test_check_flip`, `sift_test_check_legacy_delvec`,
-//! `sift_test_check_rewrite`).
-
-use core::ffi::c_int;
-use core::mem::{offset_of, size_of, zeroed};
-use core::{ptr, slice};
-
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_wire::page::crc32c;
-use sift_host::SiftError;
-
+use crate::abi::consts::SEC_GRANULES;
 use crate::codec_policy::SiftCcPolicy;
+use crate::f2::consts::{SEC_DICTS, SEC_GRANULE_DIR, SEC_KEY_MARKS, SEC_TID_OFFSETS};
 use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG, SEC_ZONES, pg_free};
+use crate::f2::storage::abi::consts::F2T_AM_PREAGG;
 use crate::f2::storage::abi::granule::{
     CChunkRef, CGranuleHeader, CZone, SIFT_CENC_STR_BLOCK, SIFT_DICT_KIND_STR, SIFT_ENC_MASK,
 };
@@ -26,11 +18,12 @@ use crate::f2::storage::test_sql::host::{
     F2tCall, LOCK_NO, LOCK_ROW_EXCL, RELKIND_INDEX_BYTE, RelGuard, SqlRet, arg_i32, check_st,
     err_msg, host_call, rel_info,
 };
-
-use crate::abi::consts::SEC_GRANULES;
-use crate::f2::consts::{SEC_DICTS, SEC_GRANULE_DIR, SEC_KEY_MARKS, SEC_TID_OFFSETS};
-
-use crate::f2::storage::abi::consts::F2T_AM_PREAGG;
+use core::ffi::c_int;
+use core::mem::{offset_of, size_of, zeroed};
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_wire::page::crc32c;
+use sift_host::SiftError;
 const F2T_PDIM_DICT32: u8 = 2;
 const F2T_PDIST_DICT_BM: u8 = 1;
 use crate::f2::storage::abi::consts::{
@@ -39,9 +32,7 @@ use crate::f2::storage::abi::consts::{
 };
 const F2T_DICT_KIND_SHIFT: u16 = 12;
 const F2T_DICT_NCHUNKS_MASK: u16 = (1 << 12) - 1;
-
 use crate::f2::storage::codec::p1::CDictsEntry;
-
 #[repr(C)]
 struct CKeyMarksHdr {
     _magic: u32,
@@ -49,10 +40,8 @@ struct CKeyMarksHdr {
     _nkey_cols: u8,
     key_bytes: u8,
 }
-
 use super::check::*;
 use super::check_preagg::*;
-
 fn rewrite_dicts_unsorted(
     rel: *mut HostRel,
     part: *const CSiftPart,
@@ -63,7 +52,6 @@ fn rewrite_dicts_unsorted(
     let mut target_col = None;
     for i in 0..nents {
         let off = 8 + i * size_of::<CDictsEntry>();
-        // SAFETY: `CDictsEntry` is POD.
         let e = unsafe { ptr::read_unaligned(sec.as_ptr().add(off).cast::<CDictsEntry>()) };
         if target_col.is_none()
             && c_int::from(e.nchunks >> F2T_DICT_KIND_SHIFT) == SIFT_DICT_KIND_STR as i32
@@ -74,7 +62,6 @@ fn rewrite_dicts_unsorted(
     }
     let col = target_col.ok_or_else(|| err_msg("the part has no dictionary of strings"))?;
     let d = part_dict_load_rs(rel, part, i32::from(col), SIFT_DICT_KIND_STR)?;
-    // SAFETY: `d` is valid when non-null.
     let (dn, doff, dbytes) = if d.is_null() {
         return Err(err_msg(format!(
             "column {col} has no dictionary of two strings"
@@ -91,7 +78,6 @@ fn rewrite_dicts_unsorted(
     let mut off = vec![0u32; dn + 1];
     for i in 0..dn {
         let k = if i < 2 { 1 - i } else { i };
-        // SAFETY: `doff` has `dn + 1` entries into `dbytes`.
         unsafe {
             let o0 = *doff.add(k) as usize;
             let o1 = *doff.add(k + 1) as usize;
@@ -99,14 +85,12 @@ fn rewrite_dicts_unsorted(
         }
         off[i + 1] = bytes.len() as u32;
     }
-    // SAFETY: `SiftCcPolicy` is POD.
     let pol: SiftCcPolicy = unsafe { zeroed() };
     let mut blob_ptr = ptr::null_mut();
     let mut blob_len = 0usize;
     let mut blob_cap = 0usize;
     let mut used_dict = false;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_cc_encode_strs` returns `SiftStatus`.
     check_st(
         unsafe {
             crate::guard::run_ffi(&mut eb, || {
@@ -126,7 +110,6 @@ fn rewrite_dicts_unsorted(
         },
         &eb,
     )?;
-    // SAFETY: copy encoded blob and free it via `sift_rs_cc_buf_free`.
     let blob = unsafe {
         let v = slice::from_raw_parts(blob_ptr, blob_len).to_vec();
         if !blob_ptr.is_null() {
@@ -153,7 +136,6 @@ fn rewrite_dicts_unsorted(
         e.off = at;
         e.len = out.len() as u64 - at;
     }
-    // SAFETY: `CDictsEntry` is POD; write updated directory back at offset 8.
     let ent_bytes = unsafe {
         slice::from_raw_parts(ents.as_ptr().cast::<u8>(), nents * size_of::<CDictsEntry>())
     };
@@ -161,9 +143,7 @@ fn rewrite_dicts_unsorted(
     *sec = out;
     Ok("two strings swapped".to_owned())
 }
-
 fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (entry, fdesc, part) = first_part(rel)?;
         let (hdr, is_packed, secdir) = (
@@ -185,7 +165,6 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         };
         let mut sec_bufs: Vec<Vec<u8>> = Vec::with_capacity(secdir.len());
         let mut what: Option<String> = None;
-
         for sd in &secdir {
             let mut data = match part_read_sec_rs(rel, part, sd.tag)? {
                 Some((ptr, len)) => {
@@ -212,7 +191,6 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                                 && (gh.dim_null_mask & (1 << d)) == 0
                             {
                                 gh.keys[d] = 1_000_000;
-
                                 ptr::write_unaligned(
                                     cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>(),
                                     gh,
@@ -287,7 +265,6 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                                 && s[h.dist_off as usize + r.off as usize + r.len as usize - 1] == 0
                             {
                                 r.len -= 1;
-
                                 ptr::write_unaligned(
                                     cell.as_mut_ptr().add(doff).cast::<SiftPreaggDistRef>(),
                                     r,
@@ -310,7 +287,6 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                             cref.enc & SIFT_ENC_MASK
                         );
                         cref.enc = (cref.enc & !SIFT_ENC_MASK) | SIFT_CENC_STR_BLOCK;
-
                         ptr::write_unaligned(data.as_mut_ptr().add(coff).cast::<CChunkRef>(), cref);
                         msg
                     }
@@ -340,7 +316,6 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
             }
             sec_bufs.push(data);
         }
-
         let what = what.ok_or_else(|| err_msg(format!("the part has no section 0x{tag1:04x}")))?;
         let old_ext = part_blocks_rs(part)?;
         let nd = write_rewritten_part(
@@ -353,14 +328,12 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
             &secdir,
             &sec_bufs,
         )?;
-
         let mut d = fdesc;
         d.part_gen = nd.part_gen;
         d.header_blk = nd.header_blk;
         d.nbytes = nd.nbytes;
         d.flags = nd.flags;
         d.ext_flags = nd.ext_flags;
-
         let info = rel_info(rel, false)?;
         let key_sig = if info.relkind == RELKIND_INDEX_BYTE {
             0
@@ -387,7 +360,6 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         Ok(what)
     }
 }
-
 pub fn sql_check_rewrite(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mode = arg_i32(fcinfo, 1)?;

@@ -1,39 +1,4 @@
-//! Pinned-window thread-pool drivers (`SiftParStar`, `SiftParUnnest`, `SiftAggPinRun`,
-//! time-series & star pin runs) and thread-side qual compiler/evaluator
-//! (replaces Part 2 of `src/host_pg/agg_exec_par_pin.c`).
-
-use core::ffi::{CStr, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::abi::agg::{CSiftParArenas, SIFT_PAR_MAX_THREADS};
-use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-use crate::consts::{DATEOID, INT2OID, INT4OID};
-use crate::group::abi::CSiftAggGroup;
-use crate::group::cmp::CSiftArena;
-use crate::group::rec::{
-    CSiftAggAccIn, CSiftAggStrIn, sift_agg_group_bulk_begin, sift_agg_group_bulk_end,
-};
-use crate::host::sift_agg_cmp_op_of;
-use crate::host::sift_par_pool_threads;
-use crate::host::{
-    par_arena_full, par_serial, sift_rs_par_cmp_commute, sift_rs_pin_arenas_fit,
-    sift_rs_pin_fit_threads,
-};
-use crate::par::derive::{CColView, CParLoad, CSiftStrRef};
-use crate::par::exec_bridges::{sift_rs_par_apply_int_qual, sift_rs_par_qual_int_types_ok};
-use crate::par::group::CSiftParGroupBatch as CParGroupBatch;
-use crate::par::group_key::CSiftParGroupRow;
-use crate::par::group_p2::{sift_par_group_create, sift_par_group_ops};
-use crate::par::gsink::sift_agg_gsink_record_bytes;
-use crate::par::rows::CSiftParOps;
-use crate::par::run::CParShape;
-use crate::par::threads::{sift_rs_par_pin_fold_accs, sift_rs_par_pin_fold_word_keys};
-use crate::par::tseries::CSiftErr;
-use crate::par::wordsink::{CSiftParWordShape, SIFT_PAR_GROUP_MAX_SUM};
-
 use crate::abi::entry::sift_agg_group_fold_rec;
 use crate::abi::handles::{
     sift_agg_gsink_drain, sift_agg_gsink_emit, sift_agg_gsink_full, sift_agg_gsink_new,
@@ -47,28 +12,51 @@ use crate::abi::pg_leaves::{
     c_try, elog_str, get_func_namespace, get_opcode, get_opname, list_len, list_nth_ptr, mcxt_cur,
     mcxt_switch, node_fields, node_tag, palloc, palloc0, pwt_pg_entry, u64_p,
 };
+use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::{CParQual, CSiftAggPinCol, CSiftAggPinDesc, CSiftParCfg};
+use crate::consts::{DATEOID, INT2OID, INT4OID};
+use crate::group::abi::CSiftAggGroup;
+use crate::group::cmp::CSiftArena;
+use crate::group::rec::{
+    CSiftAggAccIn, CSiftAggStrIn, sift_agg_group_bulk_begin, sift_agg_group_bulk_end,
+};
+use crate::host::{
+    par_arena_full, par_serial, sift_rs_par_cmp_commute, sift_rs_pin_arenas_fit,
+    sift_rs_pin_fit_threads,
+};
+use crate::host::{sift_agg_cmp_op_of, sift_par_pool_threads};
 use crate::host::{
     sift_mem_allocset_create, sift_par_arenas_create, sift_par_run, sift_pin_win_end,
     sift_pin_win_feed, sift_pin_win_items, sift_pin_win_new, sift_pin_win_refused,
     sift_pin_win_release, sift_pin_win_replay, sift_pin_win_rows, sift_pin_win_slot,
     sift_text_qual_holds, sift_text_qual_of,
 };
-use crate::par::threads_run::par_add_leaf;
-use crate::pg::externs::pfree;
-use sift_pg_base::abi::externs::MemoryContextDelete;
-
+use crate::par::derive::{CColView, CParLoad, CSiftStrRef};
+use crate::par::exec_bridges::{sift_rs_par_apply_int_qual, sift_rs_par_qual_int_types_ok};
+use crate::par::group::CSiftParGroupBatch as CParGroupBatch;
+use crate::par::group_key::CSiftParGroupRow;
+use crate::par::group_p2::{sift_par_group_create, sift_par_group_ops};
+use crate::par::gsink::sift_agg_gsink_record_bytes;
 use crate::par::pin::*;
-
+use crate::par::rows::CSiftParOps;
+use crate::par::run::CParShape;
+use crate::par::threads::{sift_rs_par_pin_fold_accs, sift_rs_par_pin_fold_word_keys};
+use crate::par::threads_run::par_add_leaf;
+use crate::par::tseries::CSiftErr;
+use crate::par::wordsink::{CSiftParWordShape, SIFT_PAR_GROUP_MAX_SUM};
+use crate::pg::externs::pfree;
+use core::ffi::{CStr, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_base::abi::externs::MemoryContextDelete;
 /* ---- 4. SiftAggPinRun ---- */
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct PinWorkerRows {
     rows: u64,
     pad: [u8; 56],
 }
-
 #[repr(C)]
 pub struct CSiftAggPinRun {
     d: CSiftAggPinDesc,
@@ -83,12 +71,9 @@ pub struct CSiftAggPinRun {
     pending: *mut u32,
     w: [PinWorkerRows; SIFT_PAR_MAX_THREADS],
 }
-
 unsafe extern "C" fn pin_emit_cb(a: *mut c_void, w: c_int, r: *const CSiftParGroupRow) {
-    // SAFETY: worker-thread emit into `SiftAggGSink`.
     unsafe { sift_agg_gsink_emit(((*a.cast::<CSiftAggPinRun>()).sink).cast(), w, r.cast()) };
 }
-
 unsafe extern "C" fn pin_fill_cb(
     a: *mut c_void,
     w: c_int,
@@ -98,7 +83,6 @@ unsafe extern "C" fn pin_fill_cb(
     o: *mut CParGroupBatch,
     e: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: worker-thread fill via `r->d.fill`.
     unsafe {
         let r = &mut *a.cast::<CSiftAggPinRun>();
         let fill_fn = r.d.fill.unwrap_or_else(|| unreachable!());
@@ -109,9 +93,7 @@ unsafe extern "C" fn pin_fill_cb(
         true
     }
 }
-
 unsafe extern "C" fn pop_feed(v: *mut c_void, it: u32) -> bool {
-    // SAFETY: leader-thread ring feed.
     unsafe {
         let r = &mut *v.cast::<CSiftAggPinRun>();
         let f = sift_pin_win_feed(r.win, it, it);
@@ -119,21 +101,16 @@ unsafe extern "C" fn pop_feed(v: *mut c_void, it: u32) -> bool {
         f
     }
 }
-
 unsafe extern "C" fn pop_rel(v: *mut c_void, it: u32) {
-    // SAFETY: leader-thread ring release.
     unsafe { sift_pin_win_release((*v.cast::<CSiftAggPinRun>()).win, it) };
 }
-
 unsafe extern "C" fn pop_fb(v: *mut c_void, it: u32) {
-    // SAFETY: leader-thread fallback record.
     unsafe {
         let r = &mut *v.cast::<CSiftAggPinRun>();
         *r.pending.add(r.npending as usize) = it;
         r.npending += 1;
     }
 }
-
 unsafe extern "C" fn pop_p1(
     v: *mut c_void,
     t: c_int,
@@ -143,7 +120,6 @@ unsafe extern "C" fn pop_p1(
     d: *mut u32,
     e: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: worker-thread phase 1.
     unsafe {
         (sift_par_group_ops.phase1.unwrap_or_else(|| unreachable!()))(
             (*v.cast::<CSiftAggPinRun>()).grp,
@@ -156,9 +132,7 @@ unsafe extern "C" fn pop_p1(
         )
     }
 }
-
 unsafe extern "C" fn pop_prep(v: *mut c_void, t: c_int, e: *mut CSiftErr) -> bool {
-    // SAFETY: worker-thread prepare.
     unsafe {
         (sift_par_group_ops.prepare.unwrap_or_else(|| unreachable!()))(
             (*v.cast::<CSiftAggPinRun>()).grp,
@@ -167,9 +141,7 @@ unsafe extern "C" fn pop_prep(v: *mut c_void, t: c_int, e: *mut CSiftErr) -> boo
         )
     }
 }
-
 unsafe extern "C" fn pop_seal(v: *mut c_void, np: *mut u32, e: *mut CSiftErr) -> bool {
-    // SAFETY: leader-thread seal.
     unsafe {
         (sift_par_group_ops.seal.unwrap_or_else(|| unreachable!()))(
             (*v.cast::<CSiftAggPinRun>()).grp,
@@ -178,7 +150,6 @@ unsafe extern "C" fn pop_seal(v: *mut c_void, np: *mut u32, e: *mut CSiftErr) ->
         )
     }
 }
-
 unsafe extern "C" fn pop_p2(
     v: *mut c_void,
     t: c_int,
@@ -186,7 +157,6 @@ unsafe extern "C" fn pop_p2(
     w: *mut CSiftArena,
     e: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: worker-thread phase 2.
     unsafe {
         (sift_par_group_ops.phase2.unwrap_or_else(|| unreachable!()))(
             (*v.cast::<CSiftAggPinRun>()).grp,
@@ -197,25 +167,20 @@ unsafe extern "C" fn pop_p2(
         )
     }
 }
-
 unsafe extern "C" fn pop_fin(v: *mut c_void) {
-    // SAFETY: leader-thread finish.
     unsafe {
         (sift_par_group_ops.finish.unwrap_or_else(|| unreachable!()))(
             (*v.cast::<CSiftAggPinRun>()).grp,
         );
     }
 }
-
 unsafe extern "C" fn pop_ovf(v: *mut c_void, l: *const c_void, n: u32) {
-    // SAFETY: leader-thread overflow drain.
     unsafe {
         (sift_par_group_ops
             .overflow_drain
             .unwrap_or_else(|| unreachable!()))((*v.cast::<CSiftAggPinRun>()).grp, l, n);
     }
 }
-
 static PIN_OPS: CSiftParOps = CSiftParOps {
     feed_slot: pop_feed as *const c_void,
     release_slot: pop_rel as *const c_void,
@@ -230,7 +195,6 @@ static PIN_OPS: CSiftParOps = CSiftParOps {
     finish: Some(pop_fin),
     overflow_drain: Some(pop_ovf),
 };
-
 pub unsafe fn pinrun_new_inner(
     d: *const CSiftAggPinDesc,
     spec: *const CSiftAggSpec,
@@ -240,7 +204,6 @@ pub unsafe fn pinrun_new_inner(
     ok: *const c_void,
     parg: *mut c_void,
 ) -> Result<*mut CSiftAggPinRun, SiftError> {
-    // SAFETY: checks thread budget and allocates `CSiftAggPinRun` + `SiftPinWin`.
     unsafe {
         let pool = sift_par_pool_threads();
         if sift_rs_pin_fit_threads((*d).scratch_bytes, pool) < 2 {
@@ -265,15 +228,11 @@ pub unsafe fn pinrun_new_inner(
         Ok(r)
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pinrun_window(r: *mut CSiftAggPinRun) -> *mut c_void {
-    // SAFETY: `r` is valid.
     unsafe { (*r).win }
 }
-
 fn pin_replay_from(r: &mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> {
-    // SAFETY: replays handed-over granules from `first..items` on leader.
     unsafe {
         let items = sift_pin_win_items(r.win);
         for i in first..items {
@@ -283,17 +242,14 @@ fn pin_replay_from(r: &mut CSiftAggPinRun, first: u32) -> Result<(), SiftError> 
     }
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let items = sift_pin_win_items((*r).win);
             let mt = sift_par_pool_threads().min((items.max(1)) as i32);
             let nt = sift_rs_pin_fit_threads((*r).d.scratch_bytes, mt);
-            let mut state = 0usize;
-            let mut sink = 0usize;
+            let (mut state, mut sink) = (0usize, 0usize);
             let body_res = (|| -> Result<(), SiftError> {
                 let name = CStr::from_ptr((*r).d.name).to_str().unwrap_or("pin");
                 if items == 0 {
@@ -409,9 +365,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                         (*r).d.bulk.cast(),
                                         sift_agg_gsink_records(((*r).sink).cast()),
                                     );
-                                let sk = (*r).sink;
-                                let fld = (*r).d.fold;
-                                let arg = (*r).d.arg;
+                                let (sk, fld, arg) = ((*r).sink, (*r).d.fold, (*r).d.arg);
                                 c_try(|| sift_agg_gsink_drain(sk.cast(), fld, arg))?;
                                 if bulk {
                                     sift_agg_group_bulk_end((*r).d.bulk.cast());
@@ -460,7 +414,6 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
         });
     }
 }
-
 pub unsafe fn sift_agg_pin_fold_row(
     g: *mut CSiftAggGroup,
     spec: *const CSiftAggSpec,
@@ -470,7 +423,6 @@ pub unsafe fn sift_agg_pin_fold_row(
     kn: u64,
     sh: *const CSiftParWordShape,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let naggs = (*spec).naggs as usize;
@@ -498,14 +450,12 @@ pub unsafe fn sift_agg_pin_fold_row(
         });
     }
 }
-
 pub unsafe fn sift_agg_pin_fold_words(
     g: *mut CSiftAggGroup,
     spec: *const CSiftAggSpec,
     sh: *const CSiftParWordShape,
     row: *const CSiftParGroupRow,
 ) {
-    // SAFETY: unpacks keys & strings then calls `sift_agg_pin_fold_row`.
     unsafe {
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
         let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = core::mem::zeroed();
@@ -520,7 +470,6 @@ pub unsafe fn sift_agg_pin_fold_words(
         sift_agg_pin_fold_row(g, spec, row, key.as_ptr(), str_in.as_ptr(), nl, sh);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pin_begin(
@@ -536,7 +485,6 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
     cols: *const CSiftAggPinCol,
     nc: c_int,
 ) -> *mut CSiftAggPinRun {
-    // SAFETY: dispatches to star or tseries pin driver.
     unsafe {
         if sift_par_pool_threads() < 2 || !(*sp).jmembers.is_null() || !(*sp).vqual.is_null() {
             return ptr::null_mut();
@@ -548,16 +496,13 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
         }
     }
 }
-
 /* ---- 5. par_quals_of & par_quals_apply ---- */
-
 pub unsafe fn par_quals_of(
     sp: *const CSiftAggSpec,
     first: *const c_int,
     sh: *mut CParShape,
     quals: *mut CParQual,
 ) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let nq = list_len((*sp).vqual.cast());
@@ -688,10 +633,8 @@ pub unsafe fn par_quals_of(
         })
     }
 }
-
 #[inline]
 fn par_str_at(cv: &CColView, r: usize) -> CSiftStrRef {
-    // SAFETY: reads dictionary or flat string slice for row `r`.
     unsafe {
         if !cv.dcode.is_null() {
             let code = *cv.dcode.add(r) as usize;
@@ -710,15 +653,12 @@ fn par_str_at(cv: &CColView, r: usize) -> CSiftStrRef {
         }
     }
 }
-
-/// Pure worker-thread safe qual evaluator (NO PG calls).
 pub unsafe fn par_quals_apply(
     sh: *const CParShape,
     ld: *mut CParLoad,
     sc: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: pure arena + slice operations on compute worker thread.
     unsafe {
         let mark = (*sc).used;
         let quals = (*sh).q.cast::<CParQual>();

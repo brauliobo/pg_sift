@@ -1,23 +1,16 @@
-//! Live Rust C-ABI cutover for `src/agg/group/rows.c` (diversion, staging, freeze).
-
-use crate::group::abi::{CAggSet, CSiftAggGroup};
-use core::ffi::c_void;
-use core::ptr;
-use sift_abi::hash::SIFT_FIB64;
-use sift_abi::hash::fmix64;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::abi::vec::{sift_host_alloc_huge, write_err_buf};
 use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
+use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::spill::group_ops::{group_states_spill, sift_rs_group_spill_all};
 use crate::spill::rows_abi::*;
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::hash::{SIFT_FIB64, fmix64};
+use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn rows_of(
     g: *mut CSiftAggGroup,
     out_rs: &mut *mut AggRows,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let existing: *mut AggRows = (*g).rows.cast();
         if !existing.is_null() {
@@ -33,12 +26,9 @@ unsafe fn rows_of(
         let nkeys = (*spec).nkeys;
         let nvec = sift_r3_rw_spec_nvec(spec.cast());
         let nslots = nkeys + nvec;
-        let mut rs_void = ptr::null_mut();
-        let mut cx = ptr::null_mut();
-        let mut slot_p = ptr::null_mut();
-        let mut input_p = ptr::null_mut();
-        let mut keyvec_p = ptr::null_mut();
-        let mut argvec_p = ptr::null_mut();
+        let (mut rs_void, mut cx, mut slot_p) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        let (mut input_p, mut keyvec_p, mut argvec_p) =
+            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         crate::leaf::spill_stream::sift_r3_rw_alloc_rows(
             g.cast(),
             core::mem::size_of::<AggRows>(),
@@ -93,18 +83,15 @@ unsafe fn rows_of(
         Ok(())
     }
 }
-
 unsafe fn put_bytes(b: *mut SiftHugeBytes, bytes: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_r3_sp_hbytes_put(b.cast(), bytes.as_ptr().cast(), bytes.len(), err) }
 }
-
 unsafe fn put_slot(
     b: *mut SiftHugeBytes,
     v: *const SiftVec,
     r: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: b and v are valid pointers.
     unsafe {
         let vv = &*v;
         let valid = vec_is_valid(v, r);
@@ -144,15 +131,12 @@ unsafe fn put_slot(
         sift_r3_sp_hbytes_put(b.cast(), vv.data.byte_add(r as usize * csz), csz, err)
     }
 }
-
 #[inline]
 fn part_of(hash: u64, level: u32, nparts: u32) -> usize {
     ((fmix64(hash.wrapping_add((level as u64).wrapping_mul(SIFT_FIB64))) >> 32) as u32
         & (nparts - 1)) as usize
 }
-
 pub unsafe fn stage_flush(rs: *mut AggRows, part: usize, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: rs is valid and part < ROW_PARTS.
     unsafe {
         let used = (*rs).used[part];
         if used == 0 {
@@ -168,7 +152,6 @@ pub unsafe fn stage_flush(rs: *mut AggRows, part: usize, err: *mut SiftErrBuf) -
         SiftStatus::Ok
     }
 }
-
 unsafe fn row_write(
     rs: *mut AggRows,
     part: usize,
@@ -176,7 +159,6 @@ unsafe fn row_write(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: rs is valid and part < ROW_PARTS.
     unsafe {
         if (*rs).out[part].file.is_null() {
             let old = crate::shared::externs::sift_cpg_mcxt_switch((*rs).cx.cast());
@@ -219,7 +201,6 @@ unsafe fn row_write(
         SiftStatus::Ok
     }
 }
-
 unsafe fn put_row(
     g: &mut CSiftAggGroup,
     rs: *mut AggRows,
@@ -230,7 +211,6 @@ unsafe fn put_row(
     r: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let set_base = g.set;
         let s = set.offset_from(set_base) as u16;
@@ -273,12 +253,8 @@ unsafe fn put_row(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `g`, `puts`, `bytes` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_rows_stats(g: *const c_void, puts: *mut u64, bytes: *mut u64) {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
         let rs: *const AggRows = (*g).rows.cast();
         if !rs.is_null() {
@@ -287,19 +263,14 @@ pub unsafe fn sift_rs_group_rows_stats(g: *const c_void, puts: *mut u64, bytes: 
         }
     }
 }
-
 unsafe fn rows_key_hash(
     g: &mut CSiftAggGroup,
     set: &CAggSet,
     keyvec: *const *const c_void,
     r: u16,
 ) -> u64 {
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let mut nulls: u64 = 0;
-        let nk = set.nk;
-        let kidx = set.kidx.as_ptr();
-        let gkeys = g.gkeys;
+        let (mut nulls, nk, kidx, gkeys) = (0u64, set.nk, set.kidx.as_ptr(), g.gkeys);
         for i in 0..nk {
             let k = *kidx.add(i as usize);
             let v = (*keyvec.add(k as usize)).cast::<SiftVec>();
@@ -328,9 +299,6 @@ unsafe fn rows_key_hash(
         hash
     }
 }
-
-/// # Safety
-/// All pointer arguments must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_group_rows_split(
     g: *mut c_void,
     set: *mut c_void,
@@ -342,11 +310,8 @@ pub unsafe extern "C" fn sift_rs_group_rows_split(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: Caller supplies valid pointers.
     unsafe {
-        let mut kept: u16 = 0;
-        let slots = (*g).slots.as_mut_ptr();
-        let sel = (*g).sel.as_mut_ptr();
+        let (mut kept, slots, sel) = (0u16, (*g).slots.as_mut_ptr(), (*g).sel.as_mut_ptr());
         let gkeys = (*g).gkeys;
         let rs: *mut AggRows = (*g).rows.cast();
         for k in 0..n as usize {
@@ -383,12 +348,8 @@ pub unsafe extern "C" fn sift_rs_group_rows_split(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
 pub unsafe fn group_can_freeze(g: *const c_void) -> bool {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let nsets = (*g).nsets;
         for s in 0..nsets {
@@ -399,12 +360,8 @@ pub unsafe fn group_can_freeze(g: *const c_void) -> bool {
         false
     }
 }
-
-/// # Safety
-/// `g` must be valid per the C-ABI contract.
 pub unsafe fn group_rows_cheaper(g: *const c_void) -> bool {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let set0 = set_at(g, 0);
         let mut slots = (*g).r#gen.is_null()
@@ -414,10 +371,8 @@ pub unsafe fn group_rows_cheaper(g: *const c_void) -> bool {
             && !(*g).spilled
             && (*g).fold < 0
             && (*set0).tlht.is_null();
-        let mut row_order = false;
-        let spec = (*g).spec;
-        let naggs = (*spec).naggs;
-        let aggs = (*spec).agg;
+        let (mut row_order, spec) = (false, (*g).spec);
+        let (naggs, aggs) = ((*spec).naggs, (*spec).agg);
         for j in 0..naggs {
             if !slots {
                 break;
@@ -435,11 +390,9 @@ pub unsafe fn group_rows_cheaper(g: *const c_void) -> bool {
         slots && !(*g).merge_cells && rows_only && group_can_freeze(g.cast())
     }
 }
-
 pub(crate) unsafe fn native_group_freeze(
     g: *mut CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         crate::leaf::grp_compact::group_sets_unfold_rs(g)?;
         let mut rs = ptr::null_mut();
@@ -460,9 +413,7 @@ pub(crate) unsafe fn native_group_freeze(
         Ok(())
     }
 }
-
 pub unsafe fn rows_unlock(g: *mut CSiftAggGroup) {
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let nsets = (*g).nsets;
         for s in 0..nsets {
@@ -474,15 +425,11 @@ pub unsafe fn rows_unlock(g: *mut CSiftAggGroup) {
         (*g).frozen = false;
     }
 }
-
-/// # Safety
-/// `g`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_group_rows_spill_if_grown(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
-    // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
         let rs: *const AggRows = (*g).rows.cast();
         let tx_cap = (*g).tx.cap;

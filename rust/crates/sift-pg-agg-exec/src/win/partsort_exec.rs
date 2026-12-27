@@ -1,18 +1,4 @@
-//! Live C-ABI replacement for `src/agg/win/partsort.c` — partition buffering,
-//! sorting, compaction, spill handoff, batch emission, open, and close.
-
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
-use crate::spill::rows_abi::SIFT_VEC_ALIGN;
-use crate::spill::rows_abi::SIFT_VEC_PAD;
-use core::cell::Cell;
-use core::cmp::Ordering;
-use core::mem::size_of;
-use core::{ptr, slice};
-use sift_abi::float::f8_cmp;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM128, SVEC_STRVIEW,
@@ -21,8 +7,7 @@ use crate::c::{sift_host_check_interrupts, sift_host_free};
 use crate::common::alloc_pg_bytes;
 use crate::leaf::{create_allocset, datum_column};
 use crate::shared::exec_abi_vec::CSiftVec;
-use sift_host::SiftError;
-
+use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::win::partsort::{
     CPartSort, CSiftAggBatch, CSiftAggSource, CSiftWinPsSpec, CSiftWinSpillOut, PS_MIN_CAP, PsCol,
     SIFT_CELL_STATE_NAN, SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE, arena_copy, cell_cmp,
@@ -32,10 +17,16 @@ use crate::win::partsort::{
     sift_r3_ps_src_close, sift_r3_ps_src_next, sift_r3_ps_vtable, sift_win_ps_elem_size,
     sift_win_ps_type_ok, sv_cmp,
 };
-
+use core::cell::Cell;
+use core::cmp::Ordering;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::float::f8_cmp;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 unsafe fn vec_state_at(v: &CSiftVec, r: usize) -> u8 {
-    // SAFETY: checks `v.nan` and `v.valid` bitmaps at `r`.
     unsafe {
         if !v.nan.is_null() && ((*v.nan.add(r >> 6) >> (r & 63)) & 1) != 0 {
             SIFT_CELL_STATE_NAN
@@ -46,17 +37,14 @@ unsafe fn vec_state_at(v: &CSiftVec, r: usize) -> u8 {
         }
     }
 }
-
 #[inline]
 fn batch_active(b: &CSiftAggBatch, r: usize) -> bool {
     if b.mask.is_null() {
         true
     } else {
-        // SAFETY: `b.mask` covers `r >> 6`.
         ((unsafe { *b.mask.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
 }
-
 #[inline]
 fn arrays_full(ps: &CPartSort) -> bool {
     if ps.n < ps.cap {
@@ -68,19 +56,16 @@ fn arrays_full(ps: &CPartSort) -> bool {
     }
     u64::from(ps.cap) * 2 * esz > PG_MAX_ALLOC_SIZE as u64
 }
-
 #[inline]
 fn over_budget(ps: &CPartSort) -> bool {
     ps.bytes > ps.spec.max_bytes || arrays_full(ps)
 }
-
 unsafe fn same_partition(
     ps: &CPartSort,
     r: usize,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let np = ps.spec.n_part as usize;
-    // SAFETY: compares partition columns of input row `r` with held row 0.
     unsafe {
         for k in 0..np {
             let slot = *ps.spec.part_slot.add(k) as usize;
@@ -143,12 +128,10 @@ unsafe fn same_partition(
     }
     Ok(true)
 }
-
 unsafe fn put_batch_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftStatus {
     let mut state = [0u8; SIFT_AGG_MAX_COLS];
     let mut cell = [ptr::null::<u8>(); SIFT_AGG_MAX_COLS];
     let nc = ps.spec.ncols as usize;
-    // SAFETY: extracts cell pointers and sends to `sift_win_spill_put`.
     unsafe {
         for (c, v) in sift_pg_base::guard::opt_slice(ps.ib.col, nc)
             .iter()
@@ -165,12 +148,10 @@ unsafe fn put_batch_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> S
         sift_r3_ps_spill_put(ps.sp, tag, state.as_ptr(), cell.as_ptr(), err)
     }
 }
-
 unsafe fn put_held_row(ps: &mut CPartSort, i: usize, err: *mut SiftErrBuf) -> SiftStatus {
     let mut state = [0u8; SIFT_AGG_MAX_COLS];
     let mut cell = [ptr::null::<u8>(); SIFT_AGG_MAX_COLS];
     let nc = ps.spec.ncols as usize;
-    // SAFETY: extracts held row `i` cells and sends to `sift_win_spill_put`.
     unsafe {
         for c in 0..nc {
             state[c] = *ps.col[c].valid.add(i);
@@ -179,14 +160,10 @@ unsafe fn put_held_row(ps: &mut CPartSort, i: usize, err: *mut SiftErrBuf) -> Si
         sift_r3_ps_spill_put(ps.sp, *ps.tag.add(i), state.as_ptr(), cell.as_ptr(), err)
     }
 }
-
 unsafe fn retain(ps: &mut CPartSort, take: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
-    let old = ps.chunks;
-    let nc = ps.spec.ncols as usize;
-    let mut o = 0usize;
-    let mut strings = 0u64;
+    let (old, nc) = (ps.chunks, ps.spec.ncols as usize);
+    let (mut o, mut strings) = (0usize, 0u64);
     ps.chunks = ptr::null_mut();
-    // SAFETY: compacts retained rows in-place and re-copies long strings into fresh chunks.
     unsafe {
         for (i, &keep) in take.iter().enumerate() {
             if keep == 0 {
@@ -232,9 +209,7 @@ unsafe fn retain(ps: &mut CPartSort, take: &[u8], err: *mut SiftErrBuf) -> SiftS
     }
     SiftStatus::Ok
 }
-
 unsafe fn start_spill(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: transitions partition from memory into `SiftWinSpill`.
     unsafe {
         let take = alloc_pg_bytes(ps.cx, ps.n as usize, 1, true, err).cast::<u8>();
         if take.is_null() {
@@ -268,9 +243,7 @@ unsafe fn start_spill(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
     }
     SiftStatus::Ok
 }
-
 unsafe fn add_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !ps.sp.is_null() {
             return put_batch_row(ps, r, err);
@@ -283,9 +256,7 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftSta
             }
             crate::try_status!(resize(ps, cap, err));
         }
-        let idx = i as usize;
-        let nc = ps.spec.ncols as usize;
-
+        let (idx, nc) = (i as usize, ps.spec.ncols as usize);
         for (c, v) in sift_pg_base::guard::opt_slice(ps.ib.col, nc)
             .iter()
             .enumerate()
@@ -335,14 +306,11 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftSta
         };
         ps.bytes += ps.row_bytes;
         ps.n += 1;
-
         SiftStatus::Ok
     }
 }
-
 unsafe fn sort_rows(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
     let n = ps.n as usize;
-    // SAFETY: fills `perm[0..n]` and sorts indices by order keys (tie-broken by index).
     unsafe {
         let perm = core::slice::from_raw_parts_mut(ps.perm, n);
         for (i, slot) in perm.iter_mut().enumerate() {
@@ -379,9 +347,7 @@ unsafe fn sort_rows(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
     }
     SiftStatus::Ok
 }
-
 unsafe fn compact(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: retains top `spec.keep` rows in input order.
     unsafe {
         let take = alloc_pg_bytes(ps.cx, ps.n as usize, 1, true, err).cast::<u8>();
         if take.is_null() {
@@ -401,38 +367,35 @@ unsafe fn compact(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
         st
     }
 }
-
 unsafe fn limit_partition(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
-    if !ps.sp.is_null() {
-        return SiftStatus::Ok;
-    }
-    let keep = ps.spec.keep;
-    let pressure = over_budget(ps);
-    if keep > 0
-        && u64::from(ps.n) > keep
-        && ((ps.n >= 4096 && u64::from(ps.n / 2) >= keep) || pressure)
-    {
-        // SAFETY: compacts held rows to `keep`.
-        crate::try_status!(unsafe { compact(ps, err) });
-        if !pressure
-            || (ps.bytes <= ps.spec.max_bytes / 2 && !arrays_full(ps) && ps.n <= ps.cap / 2)
-        {
+    unsafe {
+        if !ps.sp.is_null() {
             return SiftStatus::Ok;
         }
+        let keep = ps.spec.keep;
+        let pressure = over_budget(ps);
+        if keep > 0
+            && u64::from(ps.n) > keep
+            && ((ps.n >= 4096 && u64::from(ps.n / 2) >= keep) || pressure)
+        {
+            crate::try_status!(compact(ps, err));
+            if !pressure
+                || (ps.bytes <= ps.spec.max_bytes / 2 && !arrays_full(ps) && ps.n <= ps.cap / 2)
+            {
+                return SiftStatus::Ok;
+            }
+        }
+        if pressure {
+            return start_spill(ps, err);
+        }
+        SiftStatus::Ok
     }
-    if pressure {
-        // SAFETY: spills partition.
-        return unsafe { start_spill(ps, err) };
-    }
-    SiftStatus::Ok
 }
-
 unsafe fn fill_partition(
     ps: &mut CPartSort,
     got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ps.n = 0;
         ps.bytes = 0;
@@ -476,11 +439,8 @@ unsafe fn fill_partition(
         SiftStatus::Ok
     }
 }
-
 unsafe fn peers_of(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
-    let n_ord = ps.spec.n_ord as usize;
-    let n = ps.n as usize;
-    // SAFETY: assigns peer group numbers for each order column.
+    let (n_ord, n) = (ps.spec.n_ord as usize, ps.n as usize);
     unsafe {
         for k in 0..n_ord {
             let mut no = 0i64;
@@ -516,9 +476,7 @@ unsafe fn peers_of(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
     }
     SiftStatus::Ok
 }
-
 fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
-    // SAFETY: builds `ovalid`/`onan` bitmaps and `ovec[c]` for `m` rows.
     unsafe {
         let valid = (&mut *ps
             .ovalid
@@ -556,9 +514,7 @@ fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
         *ps.ovec.add(c) = v;
     }
 }
-
 unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *const i64) {
-    // SAFETY: fills synthetic partition/peer-number `SVEC_I64` column.
     unsafe {
         let out = (*ps.obuf.add(slot)).cast::<i64>();
         for i in 0..(m as usize) {
@@ -578,13 +534,13 @@ unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *cons
         *ps.ovec.add(slot) = v;
     }
 }
-
 fn memory_batch(ps: &mut CPartSort) -> u16 {
     let m = (ps.n - ps.opos).min(VEC_LEN as u32) as u16;
-    let nc = ps.spec.ncols as usize;
-    let no = ps.spec.n_ord as usize;
-    let opos = ps.opos as usize;
-    // SAFETY: gathers `m` sorted rows from memory into output vectors.
+    let (nc, no, opos) = (
+        ps.spec.ncols as usize,
+        ps.spec.n_ord as usize,
+        ps.opos as usize,
+    );
     unsafe {
         for c in 0..nc {
             let esz = ps.col[c].esz;
@@ -610,11 +566,8 @@ fn memory_batch(ps: &mut CPartSort) -> u16 {
     }
     m
 }
-
 unsafe fn spill_batch(ps: &mut CPartSort, m_out: &mut u16, err: *mut SiftErrBuf) -> SiftStatus {
-    let nc = ps.spec.ncols as usize;
-    let no = ps.spec.n_ord as usize;
-    // SAFETY: reads up to `VEC_LEN` sorted rows from `SiftWinSpill`.
+    let (nc, no) = (ps.spec.ncols as usize, ps.spec.n_ord as usize);
     unsafe {
         sift_r3_mcxt_reset(ps.bcx);
         let mut o = CSiftWinSpillOut {
@@ -649,11 +602,6 @@ unsafe fn spill_batch(ps: &mut CPartSort, m_out: &mut u16, err: *mut SiftErrBuf)
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `PartSort.src.next`.
-///
-/// # Safety
-/// `ps_ptr`, `out`, `got_out`, `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ps_next(
     ps_ptr: *mut CPartSort,
@@ -661,7 +609,6 @@ pub unsafe extern "C" fn sift_rs_ps_next(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ps = &mut *ps_ptr;
         let m = loop {
@@ -699,7 +646,6 @@ pub unsafe extern "C" fn sift_rs_ps_next(
             ps.opos = 0;
         };
         let part_slot = ps.spec.ncols as usize;
-
         synthetic_column(ps, part_slot, m, ptr::null());
         *out = CSiftAggBatch {
             n: m,
@@ -710,18 +656,11 @@ pub unsafe extern "C" fn sift_rs_ps_next(
             raises: ptr::null(),
         };
         *got_out = true;
-
         SiftStatus::Ok
     }
 }
-
-/// Closes `PartSort` and frees all owned resources.
-///
-/// # Safety
-/// `ps_ptr` must be a live `CPartSort`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
-    // SAFETY: releases upstream source, spill, contexts, and allocations.
     unsafe {
         let ps = &mut *ps_ptr;
         sift_r3_ps_src_close(ps.in_src);
@@ -731,8 +670,7 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
         release_chunks(ps);
         sift_r3_mcxt_delete(ps.bcx);
         sift_r3_mcxt_delete(ps.part_mem);
-        let nc = ps.spec.ncols as usize;
-        let no = ps.spec.n_ord as usize;
+        let (nc, no) = (ps.spec.ncols as usize, ps.spec.n_ord as usize);
         if ps.cap > 0 {
             for c in 0..nc {
                 sift_host_free(ps.col[c].data);
@@ -760,17 +698,11 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
         sift_host_free(ps_ptr);
     }
 }
-
-/// Rust entrypoint for `sift_win_partsort_open`.
-///
-/// # Safety
-/// `in_src` and `spec` must be valid for the sort lifetime.
 pub(crate) unsafe fn sift_win_partsort_open(
     cx: *mut HostMemCtx,
     in_src: *mut CSiftAggSource,
     spec: *const CSiftWinPsSpec,
 ) -> Result<*mut CSiftAggSource, SiftError> {
-    // SAFETY: allocates and initializes `CPartSort` in `cx`.
     unsafe {
         let sp = &*spec;
         if sp.ncols as usize > SIFT_AGG_MAX_COLS {
@@ -782,10 +714,8 @@ pub(crate) unsafe fn sift_win_partsort_open(
         ps.in_src = in_src;
         ps.cx = cx;
         ps.spec = *sp;
-        let nc = sp.ncols as usize;
-        let no = sp.n_ord as usize;
+        let (nc, no) = (sp.ncols as usize, sp.n_ord as usize);
         let nout = nc + 1 + no;
-
         ps.spill_peer = alloc(no * size_of::<*mut i64>(), 8, false)?.cast();
         ps.speer = alloc(no * size_of::<[i64; VEC_LEN]>(), 8, false)?.cast();
         ps.peer = alloc(no * size_of::<*mut i64>(), 8, true)?.cast();
@@ -794,10 +724,8 @@ pub(crate) unsafe fn sift_win_partsort_open(
         ps.ovalid = alloc(nout * size_of::<[u64; VEC_WORDS]>(), 8, false)?.cast();
         ps.onan = alloc(nout * size_of::<[u64; VEC_WORDS]>(), 8, false)?.cast();
         ps.row_bytes = 8 + 4 + 8 * (no as u64);
-
         ps.bcx = create_allocset(cx, 2)?;
         ps.part_mem = create_allocset(cx, 3)?;
-
         for c in 0..nc {
             let ct = sp.r#type[c];
             if !sift_win_ps_type_ok(ct) {

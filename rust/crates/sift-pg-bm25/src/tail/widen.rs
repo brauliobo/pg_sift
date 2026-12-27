@@ -1,11 +1,3 @@
-//! Wide-leaf naming/cache keys, conjunctive SB span narrowing, and adaptive widening.
-
-use crate::status::status_ok;
-use core::ffi::c_int;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::eval::expand_bounded_rs;
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSiftPlan, CSiftQNode, EN_AND, EN_LEAF, SIFT_PREFIX_KEY_MAX,
@@ -17,11 +9,13 @@ use crate::seg_abi::{
     CSiftScoreRef, SIFT_FIELD_BASE, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_sr_release,
 };
 use crate::segment::sift_rs_r3_seg_nfields;
-
+use crate::status::status_ok;
+use core::ffi::c_int;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 const TAIL_STAT_DIRECT: c_int = 0;
 const TAIL_STAT_UNIONED: c_int = 1;
 const TAIL_STAT_TRIMMED: c_int = 2;
-
 fn wide_key_prefix(n: &CSiftQNode, key: &mut [u8]) -> usize {
     let mut len = 0usize;
     if n.kind == SQ_PREFIX as i32 {
@@ -40,24 +34,20 @@ fn wide_key_prefix(n: &CSiftQNode, key: &mut [u8]) -> usize {
     }
     len
 }
-
 pub(crate) fn tail_wide_key_rs(n: &CSiftQNode, key: &mut [u8; SIFT_PREFIX_KEY_MAX]) -> c_int {
     let len = wide_key_prefix(n, key);
     let tlen = n.textlen.max(0) as usize;
     if len + tlen > SIFT_PREFIX_KEY_MAX {
         return 0;
     }
-    // SAFETY: `n.text` holds `tlen` readable bytes.
     unsafe { ptr::copy_nonoverlapping(n.text.cast::<u8>(), key.as_mut_ptr().add(len), tlen) };
     (len + tlen) as c_int
 }
-
 pub(super) unsafe fn tail_wide_names_rs(
     p: &CSiftPlan,
     l: &mut CEvalLeaf,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `l.node` is valid; allocates in `p.mcxt`.
     unsafe {
         let n = &*l.node;
         let tlen = n.textlen.max(0) as usize;
@@ -93,18 +83,15 @@ pub(super) unsafe fn tail_wide_names_rs(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn tail_conj_sb_span_rs(
     p: &CSiftPlan,
     l: &CEvalLeaf,
     s: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(u32, u32), SiftStatus> {
-    // SAFETY: `p.seg[s]` and `p.root` are valid.
     unsafe {
         let h = &*(*(*p.seg.add(s))).hdr;
-        let mut lo = h.sb_lo;
-        let mut hi = h.sb_hi;
+        let (mut lo, mut hi) = (h.sb_lo, h.sb_hi);
         if !p.filter.is_null() {
             let f = &*p.filter;
             if f.nsb <= 0 {
@@ -160,9 +147,7 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
                     lo = lo.max(slo);
                     hi = hi.min(shi);
                 } else if t.info.df <= 4096 {
-                    let mut has = false;
-                    let mut blo = 0u32;
-                    let mut bhi = 0u32;
+                    let (mut has, mut blo, mut bhi) = (false, 0u32, 0u32);
                     status_ok(eval_post_bounds_span(
                         *p.seg.add(s),
                         &raw const t.info,
@@ -187,9 +172,7 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
         Ok((lo, hi))
     }
 }
-
 fn leaf_release(l: &mut CEvalLeaf, s: usize) {
-    // SAFETY: `l.nterms[s]` and `l.terms[s]` are valid host allocations.
     unsafe {
         let nt = *l.nterms.add(s) as usize;
         let ts = *l.terms.add(s);
@@ -211,7 +194,6 @@ fn leaf_release(l: &mut CEvalLeaf, s: usize) {
         *l.terms.add(s) = ptr::null_mut();
     }
 }
-
 unsafe fn union_seg(
     p: &CSiftPlan,
     l: &mut CEvalLeaf,
@@ -220,7 +202,6 @@ unsafe fn union_seg(
     left_out: *mut u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p.seg[s]` and `p.st` are valid.
     unsafe {
         let (sb_lo, sb_hi) = tail_conj_sb_span_rs(p, l, s, err)?;
         if sb_lo > sb_hi {
@@ -273,13 +254,11 @@ unsafe fn union_seg(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn tail_widen_leaf_rs(
     p: &CSiftPlan,
     l: &mut CEvalLeaf,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p` and `l` are valid.
     unsafe {
         tail_wide_names_rs(p, l, err)?;
         for s in 0..(p.nsegs as usize) {
@@ -290,13 +269,11 @@ pub(crate) unsafe fn tail_widen_leaf_rs(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn tail_defer_leaf_rs(
     p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p` and `l` are valid.
     unsafe {
         tail_wide_names_rs(p, l, err)?;
         for s in 0..(p.nsegs as usize) {
@@ -307,14 +284,12 @@ pub(crate) unsafe fn tail_defer_leaf_rs(
     }
     Ok(())
 }
-
 unsafe fn leaf_ub_max(
     p: &CSiftPlan,
     l: &CEvalLeaf,
     s: usize,
     err: *mut SiftErrBuf,
 ) -> Result<f32, SiftStatus> {
-    // SAFETY: `l` arrays are valid for `p.nsegs`.
     unsafe {
         let mb = if l.deferred {
             *l.all_mb.add(s)
@@ -340,14 +315,12 @@ unsafe fn leaf_ub_max(
         Ok(ubw * f32::from(mb))
     }
 }
-
 pub(super) unsafe fn seg_ub_sums(
     p: &CSiftPlan,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<f64>, SiftStatus> {
     let ns = p.nsegs.max(0) as usize;
     let mut sum = vec![0.0f64; ns];
-    // SAFETY: `p.leaves[0..p.nleaves]` is valid.
     unsafe {
         for (s, slot) in sum.iter_mut().enumerate() {
             check_interrupts(err)?;
@@ -360,7 +333,6 @@ pub(super) unsafe fn seg_ub_sums(
     }
     Ok(sum)
 }
-
 pub(super) unsafe fn seg_settled(
     p: &CSiftPlan,
     i: usize,
@@ -369,7 +341,6 @@ pub(super) unsafe fn seg_settled(
     sum: &[f64],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `p.leaves[i]` is valid.
     unsafe {
         let lf = &*p.leaves.add(i);
         let mb = *lf.tail_mb.add(s);
@@ -395,7 +366,6 @@ pub(super) unsafe fn seg_settled(
         Ok(bound * sum_ub_slack(p.nleaves) <= f64::from(theta))
     }
 }
-
 pub(super) unsafe fn widen_seg(
     p: &mut CSiftPlan,
     i: usize,
@@ -405,7 +375,6 @@ pub(super) unsafe fn widen_seg(
     sum: &[f64],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p.leaves[i]` is valid.
     unsafe {
         let lf = &mut *p.leaves.add(i);
         let own = if lf.scoring {

@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/part_contrib_codec.c`.
-//!
-//! Per-(key, partition) contribution blob encoding, folding, directory lookup,
-//! and cold-partition loading.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_L2_PART_LOCAL, SIFT_PART_CONTRIB_MAGIC, SIFT_PCONTRIB_FLAG_BOUNDS, SIFT_SCOPE_NO_MONTH,
     SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeL1NodeC, SiftScopeL2RootC,
@@ -30,15 +19,16 @@ use crate::f2::cube::dayblock::{
 use crate::f2::cube::native_v3_read::{v3_contrib_entry_at_inner, v3_contrib_span_inner};
 use crate::f2::cube::wire::{put_pod, si_append};
 use crate::f2::cube::{palloc, pfree};
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod decode;
-
 pub(crate) use decode::*;
 pub use decode::{
     sift_rs_f2a_pcontrib_fold_blob, sift_rs_f2a_pcontrib_key_range, sift_rs_f2a_pcontrib_load_cold,
     sift_rs_f2a_pcontrib_read_hdr,
 };
-
 #[inline]
 pub(crate) fn pcontrib_hdr_size(bh: &SiftScopePartContribBlobHdrC) -> u32 {
     size_of::<SiftScopePartContribBlobHdrC>() as u32
@@ -48,21 +38,17 @@ pub(crate) fn pcontrib_hdr_size(bh: &SiftScopePartContribBlobHdrC) -> u32 {
             0
         }
 }
-
 #[inline]
 fn shape_needs_pcontrib(shape: &SiftScopeShapeC) -> bool {
     shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0
 }
-
 fn u64_in_sorted(v: *const u64, n: u32, x: u64) -> bool {
     if n == 0 || v.is_null() {
         return false;
     }
-    // SAFETY: `v` has `n` sorted u64 elements.
     let sl = unsafe { slice::from_raw_parts(v, n as usize) };
     sl.binary_search(&x).is_ok()
 }
-
 fn fill_bounds(
     months: *const SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
@@ -89,7 +75,6 @@ fn fill_bounds(
         b.sub_blocks += 1;
     };
     if !months.is_null() {
-        // SAFETY: `months` is non-null.
         let mr = unsafe { &*months };
         for me in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) } {
             if me.cube.row_count > 0 {
@@ -98,7 +83,6 @@ fn fill_bounds(
         }
     }
     if !days.is_null() {
-        // SAFETY: `days` is non-null.
         let dr = unsafe { &*days };
         for de in unsafe { sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize) } {
             if de.row_count > 0 {
@@ -108,35 +92,27 @@ fn fill_bounds(
     }
     have_m || have_d
 }
-
 unsafe fn pcontrib_ensure_excl(
     ex: *mut *mut SiftKeyExclC,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !(*ex).is_null() {
             return SiftStatus::Ok;
         }
         let ptr_ex = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
-
         *ex = ptr_ex;
         crate::try_status!(scube_init_inner(&mut (*ptr_ex).all, shape, err));
         sift_smonth_init(&mut (*ptr_ex).months);
         sift_sday_init(&mut (*ptr_ex).days);
-
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `ex` must be valid.
 pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
     if ex.is_null() {
         return;
     }
-    // SAFETY: `ex` is non-null; frees `SiftKeyExclC` tables (without `years`) and clears `*ex`.
     unsafe {
         let p = *ex;
         if !p.is_null() {
@@ -151,18 +127,12 @@ pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
         }
     }
 }
-
-/// FFI entrypoint for `sift_pcontrib_single_part_id`.
-///
-/// # Safety
-/// `m` and `out` must be valid; `r` may be null.
 pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if r.is_null() {
             *out = 0;
@@ -178,7 +148,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
         sift_f2a_scope_node_part_id(m, &nd, out, err)
     }
 }
-
 unsafe fn pcontrib_init_kept(
     shape: SiftScopeShapeC,
     has_time: bool,
@@ -187,23 +156,17 @@ unsafe fn pcontrib_init_kept(
     days: *mut *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `all` is valid.
     if !unsafe { (*all).is_null() } {
         return SiftStatus::Ok;
     }
-    // SAFETY: allocates `SiftScopeCubeAccC`.
     let ap = unsafe { palloc(size_of::<SiftScopeCubeAccC>(), false) }.cast::<SiftScopeCubeAccC>();
-    // SAFETY: initializes `*ap`.
     let st = unsafe { scube_init_inner(ap, shape, err) };
     if !st.is_ok() {
-        // SAFETY: frees `ap` on error.
         unsafe { pfree(ap) };
         return st;
     }
-    // SAFETY: `all` is valid.
     unsafe { *all = ap };
     if has_time {
-        // SAFETY: allocates and initializes month and day tables.
         unsafe {
             let mp =
                 palloc(size_of::<SiftScopeMonthTableC>(), false).cast::<SiftScopeMonthTableC>();
@@ -216,11 +179,6 @@ unsafe fn pcontrib_init_kept(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_pcontrib_encode`.
-///
-/// # Safety
-/// `out` must be a valid `StringInfo`; cube/table pointers may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_pcontrib_encode(
     all: *const SiftScopeCubeAccC,
@@ -232,7 +190,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut hdr = SiftScopePartContribBlobHdrC::default();
         let mut bounds = SiftScopePartContribBoundsC::default();
@@ -297,7 +254,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
         } else {
             (*excl_all).row_count > 0
         };
-        // Append prefix first, then delegate days/excl directly to `out`, or capture lengths via `StringInfo`!
         let hdr_pos = crate::c::sift_host_stringinfo_len(out) as usize;
         crate::try_status!(si_append(out, &buf, err));
         if has_days {
@@ -325,8 +281,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
             let end = crate::c::sift_host_stringinfo_len(out);
             hdr.excl_len = (end - mark) as u32;
         }
-        // Patch `hdr` and `bounds` in place in `StringInfoData.data + hdr_pos`.
-
         let si = &*(out.cast::<crate::f2::cube::abi::StringInfoDataC>());
         let base = si.data.cast::<u8>().add(hdr_pos);
         ptr::copy_nonoverlapping(
@@ -342,15 +296,9 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
                 size_of::<SiftScopePartContribBoundsC>(),
             );
         }
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_pcontrib_encode_state`.
-///
-/// # Safety
-/// `all`, `months`, `excl`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
@@ -358,7 +306,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_smonth_sort(months);
         let ex = *excl;
@@ -369,19 +316,12 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
         };
         let st =
             sift_rs_f2a_pcontrib_encode(all, months, ptr::null(), ea, em, ptr::null(), out, err);
-
         sift_scube_free(all);
         sift_smonth_free(months);
         sift_pcontrib_free_excl(excl);
-
         st
     }
 }
-
-/// FFI entrypoint for `sift_pcontrib_encode_l2`.
-///
-/// # Safety
-/// `m`, `r`, `out`, and `ok_out` must be valid.
 pub(super) struct MetaPcontribInfo {
     pub(super) is_part_aligned: bool,
     pub(super) has_time: bool,
@@ -389,11 +329,9 @@ pub(super) struct MetaPcontribInfo {
     pub(super) l2_sec: *const crate::cube::abi::SiftScopeSectionC,
     pub(super) excl_len: u64,
 }
-
 pub(super) unsafe fn meta_pcontrib_info(
     m: *const crate::cube::abi::SiftScopeMetaC,
 ) -> MetaPcontribInfo {
-    // SAFETY: POD/pointer fields initialized by `sift_f2a_meta_pcontrib_info`.
     let mut info: MetaPcontribInfo = unsafe { core::mem::zeroed() };
     let MetaPcontribInfo {
         is_part_aligned,
@@ -402,15 +340,9 @@ pub(super) unsafe fn meta_pcontrib_info(
         l2_sec,
         excl_len,
     } = &mut info;
-    // SAFETY: queries metadata flags and sections.
     unsafe { sift_f2a_meta_pcontrib_info(m, is_part_aligned, has_time, dual, l2_sec, excl_len) };
     info
 }
-
-/// FFI entrypoint for `sift_pcontrib_encode_l2`.
-///
-/// # Safety
-/// `m`, `r`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -419,7 +351,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let MetaPcontribInfo {
             has_time,
@@ -462,7 +393,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
                 if !st.is_ok() {
                     sift_scube_free(&mut all);
                     sift_smonth_free(&mut months);
-
                     return st;
                 }
                 let mut mc = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
@@ -473,7 +403,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
                     sift_scube_free(&mut all);
                     sift_smonth_free(&mut months);
                     *ok_out = false;
-
                     return st;
                 }
                 let mut mc = mc.assume_init();
@@ -489,7 +418,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
                 if !st.is_ok() {
                     sift_scube_free(&mut all);
                     sift_smonth_free(&mut months);
-
                     return st;
                 }
             }
@@ -501,7 +429,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
                 sift_scube_free(&mut all);
                 sift_smonth_free(&mut months);
                 sift_pcontrib_free_excl(&mut excl);
-
                 return st;
             }
         }
@@ -512,7 +439,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
         st
     }
 }
-
 unsafe fn fold_months_blob(
     p: &[u8],
     nmonths: u32,
@@ -521,7 +447,6 @@ unsafe fn fold_months_blob(
     all_out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::f2::cube::native_v3_read::for_each_month_blob_entry(p, nmonths, |mid, slice| {
             let mut mc = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();

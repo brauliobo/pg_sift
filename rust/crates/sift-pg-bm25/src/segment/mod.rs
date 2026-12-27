@@ -1,19 +1,3 @@
-//! Portable Rust replacement for `src/bm25/segment/segment.c` (deleted).
-//!
-//! Handles immutable segment opening, DOCMAP loading/indexing/SB search,
-//! narrow DL row expansion, field DL rows, and INCLUDE attribute blocks/zones
-//! across PostgreSQL, SQLite, and MariaDB.
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::SiftSegEntry;
-
 use super::host::{pg_alloc_aligned, pg_mcxt_switch, pg_pfree};
 use super::seg_abi::{
     CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_BM25_SEGFMT_MAX, SIFT_MAX_FIELDS, SIFT_SEC_DICT,
@@ -22,12 +6,17 @@ use super::seg_abi::{
     seg_corrupt_hdr, seg_corrupt_msg, seg_dict_open, seg_read_header, seg_sr_init, seg_sr_read,
     seg_sr_release,
 };
-
+use crate::SiftSegEntry;
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 mod api;
 mod attrs;
 mod docmap;
 mod rows;
-
 pub use api::{
     sift_rs_r3_docmap, sift_rs_r3_docref, sift_rs_r3_expand_row, sift_rs_r3_index_sb,
     sift_rs_r3_indexed, sift_rs_r3_load_sb, sift_rs_r3_loaded, sift_rs_r3_seg_block_dl,
@@ -46,20 +35,16 @@ pub(crate) use rows::{
     indexed_rs, loaded_rs, seg_block_field_dl_rs, seg_docs_next_rs, seg_docs_rs, seg_page_rs,
     seg_sb_dirty_rs,
 };
-
 pub(super) const ATTR_POINT_READS: c_int = 16;
 pub(super) const ATTR_POINT_MIN: usize = 8192;
-
 #[inline]
 pub(crate) unsafe fn seg_corrupt(
     seg: &CSiftSegment,
     msg: &core::ffi::CStr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `seg_corrupt_msg` records `SIFT_SEG_CORRUPT` inside `PG_TRY`.
     unsafe { seg_corrupt_msg(seg.index, seg.entry.seg_gen, msg.as_ptr(), err) }
 }
-
 pub(super) unsafe fn seg_read_rs(
     seg: &mut CSiftSegment,
     off: u64,
@@ -67,10 +52,8 @@ pub(super) unsafe fn seg_read_rs(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `seg.sr` is initialized; `dst` has at least `len` writable bytes.
     status_ok(unsafe { seg_sr_read(&raw mut seg.sr, off, len, dst, err) })
 }
-
 pub(super) unsafe fn window_grow(
     mcxt: *mut sift_abi::HostMemCtx,
     buf: &mut *mut u8,
@@ -82,7 +65,6 @@ pub(super) unsafe fn window_grow(
 ) -> Result<(), SiftStatus> {
     let bytes = need.saturating_mul(elem_size).saturating_add(pad);
     let mut nb = ptr::null_mut();
-    // SAFETY: allocates aligned buffer in `mcxt` and frees old one.
     unsafe {
         status_ok(pg_alloc_aligned(
             mcxt,
@@ -100,24 +82,14 @@ pub(super) unsafe fn window_grow(
     }
     Ok(())
 }
-
 unsafe fn drop_ptr<T>(p: &mut *mut T) {
     if !(*p).is_null() {
-        // SAFETY: `*p` is a valid host allocation.
         unsafe { pg_pfree(*p) };
         *p = ptr::null_mut();
     }
 }
-
-/// Exported directly as `sift_seg_init` (no-op: scalar/Rust DL expand needs no CPU rebind).
 pub fn sift_seg_init() {}
-
-/// Exported directly as `sift_seg_release_sb`.
-///
-/// # Safety
-/// `seg` must be valid.
 pub unsafe fn sift_seg_release_sb(seg: *mut CSiftSegment) {
-    // SAFETY: caller provides valid `seg`.
     unsafe {
         let seg = &mut *seg;
         if !seg.docmap.is_null() {
@@ -156,14 +128,8 @@ pub unsafe fn sift_seg_release_sb(seg: *mut CSiftSegment) {
         }
     }
 }
-
-/// Exported directly as `sift_seg_close`.
-///
-/// # Safety
-/// `seg` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_close(seg: *mut CSiftSegment) {
-    // SAFETY: caller provides valid `seg`.
     unsafe {
         seg_sr_release(&raw mut (*seg).sr);
         if (*seg).uncached {
@@ -171,9 +137,6 @@ pub unsafe extern "C" fn sift_seg_close(seg: *mut CSiftSegment) {
         }
     }
 }
-
-/// # Safety
-/// Caller provides valid `index`, `entry`, `mcxt`, and `out`.
 pub unsafe extern "C" fn sift_rs_r3_seg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
@@ -182,7 +145,6 @@ pub unsafe extern "C" fn sift_rs_r3_seg_open(
     out: *mut *mut CSiftSegment,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: host callbacks wrap fallible PG/SQLite calls in `PG_TRY`.
     unsafe {
         let old = pg_mcxt_switch(mcxt);
         let res = (|| -> Result<*mut CSiftSegment, SiftStatus> {
@@ -238,8 +200,10 @@ pub unsafe extern "C" fn sift_rs_r3_seg_open(
                 ent.seg_gen,
                 err,
             ))?;
-            let size = u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64);
-            let s = &h.sections;
+            let (size, s) = (
+                u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64),
+                &h.sections,
+            );
             if s[SIFT_SEC_DOCMAP].off != 0
                 || s[SIFT_SEC_DOCMAP].len < size_of::<u32>() as u64
                 || s[SIFT_SEC_POSTINGS].off != s[SIFT_SEC_DOCMAP].len

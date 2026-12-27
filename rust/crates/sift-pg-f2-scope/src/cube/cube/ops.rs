@@ -1,8 +1,6 @@
 use super::*;
-
 #[inline]
 unsafe fn dset_fold(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC, d: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ds = (*src).dset[d as usize];
         if ds.is_null() {
@@ -17,11 +15,7 @@ unsafe fn dset_fold(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC, 
         }
     }
 }
-
-/// # Safety
-/// `dst` and `src` must be valid pointers.
 pub(crate) unsafe fn sift_scube_copy(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_scube_sort(src);
         *dst = *src;
@@ -45,7 +39,6 @@ pub(crate) unsafe fn sift_scube_copy(dst: *mut SiftScopeCubeAccC, src: *const Si
             if bytes > 0 {
                 dd.groups = palloc(bytes, false).cast::<c_char>();
                 dd.cap = sd.ngroups;
-
                 ptr::copy_nonoverlapping(sd.groups.cast::<u8>(), dd.groups.cast::<u8>(), bytes);
             }
         }
@@ -55,11 +48,7 @@ pub(crate) unsafe fn sift_scube_copy(dst: *mut SiftScopeCubeAccC, src: *const Si
         }
     }
 }
-
-/// # Safety
-/// `a` must be valid.
 pub(crate) unsafe fn sift_scube_bytes(a: *const SiftScopeCubeAccC) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &*a;
         let live_leaves = (u32::from(ar.shape.nmeas) - mm_popcount(ar.null_leaves)) as usize;
@@ -78,16 +67,12 @@ pub(crate) unsafe fn sift_scube_bytes(a: *const SiftScopeCubeAccC) -> usize {
         n
     }
 }
-
-/// # Safety
-/// `a` must be valid; `ids` may be null (marks overflow) or valid for `n` elements.
 pub unsafe extern "C" fn sift_scube_dset_append(
     a: *mut SiftScopeCubeAccC,
     d: u32,
     mut ids: *const i64,
     mut n: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 {
             return;
@@ -125,10 +110,8 @@ pub unsafe extern "C" fn sift_scube_dset_append(
                 let bytes = (s.cap as usize) * size_of::<i64>();
                 s.ids = repalloc_or_alloc(s.ids.cast::<c_void>(), bytes).cast::<i64>();
             }
-
             ptr::copy_nonoverlapping(ids, s.ids.add(s.n as usize), take as usize);
             ids = ids.add(take as usize);
-
             s.n += take;
             n -= take;
             if s.n - s.sorted > s.sorted.max(64) || s.n >= SIFT_SCOPE_DSET_CAP {
@@ -137,44 +120,30 @@ pub unsafe extern "C" fn sift_scube_dset_append(
         }
     }
 }
-
-/// # Safety
-/// `a` and `n_out` must be valid.
 pub(crate) unsafe fn sift_scube_dset_ids(
     a: *const SiftScopeCubeAccC,
     d: u32,
     n_out: *mut u32,
 ) -> *const i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = (*a).dset[d as usize];
         if sp.is_null() {
             *n_out = 0;
             return ptr::null();
         }
-
         let s = &mut *sp;
         dset_norm(s);
         *n_out = s.n;
         s.ids
     }
 }
-
-/// # Safety
-/// `a` must be valid.
 pub(crate) unsafe fn sift_scube_distinct(a: *const SiftScopeCubeAccC, d: u32) -> u32 {
     let mut n = 0u32;
-    // SAFETY: delegates to `sift_scube_dset_ids`.
     unsafe {
         let _ = sift_scube_dset_ids(a, d, &mut n);
     }
     n
 }
-
-/// Notes one row into dimension/rollup `dim_idx` of a cube using `s` and `d_ptr`.
-///
-/// # Safety
-/// All pointers must be valid for `row < (*r).n`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn dim_note_row_checked(
     s: *const SiftScopeShapeC,
@@ -187,7 +156,6 @@ pub(crate) unsafe fn dim_note_row_checked(
     bin_cut: *const [f64; 2],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sr, rr, nk) = (&*s, &*r, u32::from((*d_ptr).nk));
         let ndims = u32::from(sr.ndims);
@@ -219,9 +187,6 @@ pub(crate) unsafe fn dim_note_row_checked(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `a` and `r` must be valid; `map` and `bin_cut` may be null.
 pub unsafe fn sift_rs_f2a_scube_add_row(
     a: *mut SiftScopeCubeAccC,
     r: *const SiftScopeRowsC,
@@ -230,7 +195,6 @@ pub unsafe fn sift_rs_f2a_scube_add_row(
     bin_cut: *const [f64; 2],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ar, rr) = (&mut *a, &*r);
         let s = ar.shape;
@@ -297,13 +261,7 @@ pub unsafe fn sift_rs_f2a_scube_add_row(
         SiftStatus::Ok
     }
 }
-
 pub(crate) use self::sift_rs_f2a_scube_add_row as scube_add_row_inner;
-
-/// FFI entrypoint for `sift_scube_add_rows`.
-///
-/// # Safety
-/// `a` and `r` must be valid; `sel`, `map`, and `bin_cut` may be null.
 pub unsafe fn sift_rs_f2a_scube_add_rows(
     a: *mut SiftScopeCubeAccC,
     r: *const SiftScopeRowsC,
@@ -317,22 +275,17 @@ pub unsafe fn sift_rs_f2a_scube_add_rows(
         let row = if sel.is_null() {
             i
         } else {
-            // SAFETY: `i < nsel`.
             unsafe { *sel.add(i as usize) }
         };
-        // SAFETY: delegates to `scube_add_row_inner`.
         crate::try_status!(unsafe { scube_add_row_inner(a, r, row, map, bin_cut, err) });
     }
     SiftStatus::Ok
 }
-
 fn dim_remapped(a: &SiftScopeCubeAccC, i: u32, map: *const SiftScopeDictMapC) -> bool {
     if map.is_null() {
         return false;
     }
-    // SAFETY: `map` is valid.
     let mref = unsafe { &*map };
-    // SAFETY: `i < ndim_all`.
     let nk = unsafe { u32::from((*dim_at_ptr(ptr::from_ref(a).cast_mut(), i)).nk) };
     for j in 0..nk {
         if !mref.map[comp_dim(a, i, j) as usize].is_null() {
@@ -341,20 +294,17 @@ fn dim_remapped(a: &SiftScopeCubeAccC, i: u32, map: *const SiftScopeDictMapC) ->
     }
     false
 }
-
 unsafe fn scube_own_copy(
     src: *const SiftScopeCubeAccC,
     tmp: *mut SiftScopeCubeAccC,
     copied: &mut bool,
 ) -> *const SiftScopeCubeAccC {
     if !*copied {
-        // SAFETY: deep-copies `src` into `tmp`.
         unsafe { sift_scube_copy(tmp, src) };
         *copied = true;
     }
     tmp
 }
-
 pub(super) unsafe fn scube_align(
     dst: *mut SiftScopeCubeAccC,
     mut src: *const SiftScopeCubeAccC,
@@ -362,7 +312,6 @@ pub(super) unsafe fn scube_align(
     copied: &mut bool,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopeCubeAccC, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *copied = false;
         let (d_sh, s_sh) = ((*dst).shape, (*src).shape);
@@ -388,7 +337,6 @@ pub(super) unsafe fn scube_align(
         Ok(src)
     }
 }
-
 pub(crate) unsafe fn rec_agg_ptrs(
     shape: &SiftScopeShapeC,
     rec: *mut c_char,
@@ -398,7 +346,6 @@ pub(crate) unsafe fn rec_agg_ptrs(
     *mut crate::f2::cube::abi::SiftScopeGroupExtC,
     *mut crate::f2::cube::abi::SiftScopeGroupBinsC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = rec_m_mut(rec, nk);
         let e = if shape.minmax {
@@ -414,22 +361,18 @@ pub(crate) unsafe fn rec_agg_ptrs(
         (m, e, b)
     }
 }
-
 pub(crate) unsafe fn scube_group_merge_inner(
     a: &SiftScopeCubeAccC,
     drec: *mut c_char,
     srec: *const c_char,
     nk: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ((dm, de, db), (sm, se, sb)) = (
             rec_agg_ptrs(&a.shape, drec, nk),
             rec_agg_ptrs(&a.shape, srec.cast_mut(), nk),
         );
-
         *rec_cnt_mut(drec, nk) += *rec_cnt_mut(srec.cast_mut(), nk);
-
         for m in 0..u32::from(a.shape.nmeas) {
             let mi = m as usize;
             let (dg, sg) = (&mut *dm.add(mi), &*sm.add(mi));
@@ -454,24 +397,14 @@ pub(crate) unsafe fn scube_group_merge_inner(
         }
     }
 }
-
-/// # Safety
-/// `a`, `drec`, and `srec` must be valid.
 pub unsafe extern "C" fn sift_scube_group_merge(
     a: *const SiftScopeCubeAccC,
     drec: *mut c_char,
     srec: *const c_char,
     nk: u32,
 ) {
-    // SAFETY: `a` is valid.
     unsafe { scube_group_merge_inner(&*a, drec, srec, nk) };
 }
-
-/// Reads a serialized cube from `sec[off..off+len]` into an accumulator, returning `Ok(None)`
-/// if `sift_rs_f2a_scube_read_ext` reports `!ok`.
-///
-/// # Safety
-/// `m`, `sec`, and `err` must be valid.
 pub(crate) unsafe fn read_cube_opt(
     m: *const crate::cube::abi::SiftScopeMetaC,
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -480,21 +413,14 @@ pub(crate) unsafe fn read_cube_opt(
     need: SiftScopeNeedMaskC,
     err: *mut SiftErrBuf,
 ) -> Result<Option<SiftScopeCubeAccC>, SiftStatus> {
-    // SAFETY: `sift_rs_f2a_scube_read_ext` initializes `out` when `*ok` is true.
     unsafe {
         crate::f2::cube::read_init_opt(|out, ok| {
-            // SAFETY: reads cube from section into `out`.
             crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
                 m, sec, off, len, need, out, ok, err,
             )
         })
     }
 }
-
-/// Reads a serialized cube from `sec[off..off+len]`, failing with `ErrInvariant(msg)` if `!ok`.
-///
-/// # Safety
-/// `m`, `sec`, and `err` must be valid.
 pub(crate) unsafe fn read_cube_checked(
     m: *const crate::cube::abi::SiftScopeMetaC,
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -504,14 +430,11 @@ pub(crate) unsafe fn read_cube_checked(
     msg: &str,
     err: *mut SiftErrBuf,
 ) -> Result<SiftScopeCubeAccC, SiftStatus> {
-    // SAFETY: delegates to `read_cube_opt`.
     match unsafe { read_cube_opt(m, sec, off, len, need, err) }? {
         Some(c) => Ok(c),
         None => Err(set_err(err, SiftStatus::ErrInvariant, msg)),
     }
 }
-
-/// Merges time bounds from `src` into `dst` when `src.has_time` is set.
 #[inline]
 pub(crate) fn scube_merge_time(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) {
     if src.has_time {
@@ -531,50 +454,35 @@ pub(crate) fn scube_merge_time(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeA
         );
     }
 }
-
-/// Folds leaf aggregates, time extrema, and `row_count` from `src` into `dst`.
-///
-/// # Safety
-/// `dst` and `src` must point to valid `SiftScopeCubeAccC` with compatible leaf shapes.
 pub(crate) unsafe fn scube_fold_leaves_and_time(
     dst: *mut SiftScopeCubeAccC,
     src: *const SiftScopeCubeAccC,
 ) {
-    // SAFETY: `dst` and `src` are valid.
     let (dr, sr) = unsafe { (&mut *dst, &*src) };
-    // SAFETY: folds leaf aggregates.
     unsafe { sift_scube_fold_leaves(dst, src) };
     scube_merge_time(dr, sr);
     dr.row_count += sr.row_count;
 }
-
-/// # Safety
-/// `dst` and `src` must be valid; `map` may be null.
 pub unsafe fn sift_rs_f2a_scube_merge(
     dst: *mut SiftScopeCubeAccC,
     src_in: *const SiftScopeCubeAccC,
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut tmp = NONE_CUBE.0;
-    let mut copied = false;
-    // SAFETY: aligns shapes of `dst` and `src_in`.
+    let (mut tmp, mut copied) = (NONE_CUBE.0, false);
     let src = match unsafe { scube_align(dst, src_in, &mut tmp, &mut copied, err) } {
         Ok(p) => p,
         Err(st) => {
             if copied {
-                // SAFETY: frees temporary copy.
                 unsafe { sift_scube_free(&mut tmp) };
             }
             return st;
         }
     };
-    // SAFETY: `dst` and `src` are valid.
     let (dr, sr) = unsafe { (&mut *dst, &*src) };
     let s = dr.shape;
     if !shape_equal_ref(&s, &sr.shape) {
         if copied {
-            // SAFETY: frees temporary copy.
             unsafe { sift_scube_free(&mut tmp) };
         }
         return set_err(
@@ -583,13 +491,11 @@ pub unsafe fn sift_rs_f2a_scube_merge(
             "scope cube merge: shapes differ",
         );
     }
-    // SAFETY: folds leaf aggregates, time bounds, and row count.
     unsafe { scube_fold_leaves_and_time(dst, src) };
     let ndall = ndim_all(dr);
     for i in 0..ndall {
         let dd = dim_at_ptr(dst, i);
         let sd = dim_at_ptr(src.cast_mut(), i);
-        // SAFETY: `dd` and `sd` are valid.
         let (dd_ovf, sd_ovf, sd_ng, sd_nk) = unsafe {
             (
                 (*dd).overflow,
@@ -599,54 +505,44 @@ pub unsafe fn sift_rs_f2a_scube_merge(
             )
         };
         if sd_ovf {
-            // SAFETY: marks `dd` overflow.
             unsafe { sift_sdim_overflow(dd) };
             continue;
         }
         if !dim_remapped(dr, i, map) {
             if !dd_ovf {
-                // SAFETY: merges dims linearly.
                 unsafe { sift_sdim_merge(dst, dd, sd, sift_scube_group_merge) };
             }
             continue;
         }
         for g in 0..sd_ng {
-            // SAFETY: `g < sd_ng`.
             let srec = unsafe { dim_rec(&sr.shape, &*sd, g) };
             let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
             for j in 0..sd_nk {
-                // SAFETY: `j < sd_nk`.
                 let raw = unsafe { *rec_key(srec).add(j as usize) };
                 match dim_key_checked(map, comp_dim(dr, i, j), raw, err) {
                     Ok(v) => key[j as usize] = v,
                     Err(st) => {
                         if copied {
-                            // SAFETY: frees temporary copy.
                             unsafe { sift_scube_free(&mut tmp) };
                         }
                         return st;
                     }
                 }
             }
-            // SAFETY: looks up or inserts group in `dd`.
             let drec = unsafe { sift_sdim_group_for(&dr.shape, dd, key.as_ptr()) };
             if drec.is_null() {
                 break;
             }
-            // SAFETY: merges group record.
             unsafe { scube_group_merge_inner(dr, drec, srec, sd_nk) };
         }
     }
     for d in 0..u32::from(s.ndsets) {
-        // SAFETY: folds distinct set `d`.
         unsafe { dset_fold(dst, src, d) };
     }
     dr.partial |= sr.partial;
     if copied {
-        // SAFETY: frees temporary copy.
         unsafe { sift_scube_free(&mut tmp) };
     }
     SiftStatus::Ok
 }
-
 pub(crate) use self::sift_rs_f2a_scube_merge as scube_merge_inner;

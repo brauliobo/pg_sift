@@ -1,32 +1,23 @@
-//! Variable, sort-clause and pathkey tests of the window planner.
-
-use crate::win::plan::WinPlan;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
-use crate::consts::{INT4OID, INT8OID};
-use crate::host::sift_agg_vec_type;
-
 use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_PARAM, PWT_TAG_VAR};
 use crate::abi::pg_leaves::{
     c_try, get_equality_op_for_ordering_op, get_sortgroupclause_expr, lappend, list_concat_copy,
     list_len, list_nth_ptr, make_pathkeys_for_sortclauses, node_fields, node_tag, u64_p,
 };
+use crate::consts::{INT4OID, INT8OID};
+use crate::host::sift_agg_vec_type;
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::vexpr::host::sift_agg_col_order_ok;
-
+use crate::win::plan::WinPlan;
 use crate::win::plan_node::*;
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
 /* ---- Planner ---- */
-
 pub unsafe fn clause_var(
     root: *mut sift_abi::HostPlannerInfo,
     sgc: *mut c_void,
     relid: u32,
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: reads `root->parse->targetList` and fetches SortGroupClause expr.
     unsafe {
         let rtf = node_fields(19, root.cast())?;
         let qf = node_fields(20, u64_p(rtf[0]))?;
@@ -42,17 +33,14 @@ pub unsafe fn clause_var(
         })
     }
 }
-
 pub unsafe fn sort_is(sgc: *const c_void, reverse: bool) -> Result<bool, SiftError> {
     let sf = node_fields(12, sgc)?;
     let sortop = sf[0] as u32;
     let nf = sf[1] != 0;
     let mut desc = false;
-    // SAFETY: `get_equality_op_for_ordering_op` runs under `c_try`.
     let eq = unsafe { c_try(|| get_equality_op_for_ordering_op(sortop, &raw mut desc)) }?;
     Ok(eq != 0 && desc == reverse && nf == reverse)
 }
-
 pub unsafe fn vars_of(
     p: &WinPlan,
     clauses: *const sift_abi::PgList,
@@ -62,7 +50,6 @@ pub unsafe fn vars_of(
     let rf = node_fields(17, p.rel)?;
     let relid = rf[0] as u32;
     let n = list_len(clauses);
-    // SAFETY: validates each clause is a plain Var in expected sort order.
     unsafe {
         for i in 0..n {
             let sgc = list_nth_ptr(clauses, i);
@@ -79,7 +66,6 @@ pub unsafe fn vars_of(
     }
     Ok(true)
 }
-
 pub unsafe fn streamed_pathkeys(
     root: *mut sift_abi::HostPlannerInfo,
     wc: *const c_void,
@@ -92,7 +78,6 @@ pub unsafe fn streamed_pathkeys(
     let pclause: *mut c_void = u64_p(wcf[1]);
     let oclause: *mut c_void = u64_p(wcf[2]);
     let np = list_len(pclause.cast());
-    // SAFETY: verifies ascending partition clauses and builds pathkeys.
     unsafe {
         for i in 0..np {
             if !sort_is(list_nth_ptr(pclause.cast(), i), false)? {
@@ -108,23 +93,22 @@ pub unsafe fn streamed_pathkeys(
         Ok(u64_p(rtf[6]))
     }
 }
-
 pub unsafe fn int_vars(vars: *const sift_abi::PgList) -> Result<bool, SiftError> {
-    let n = list_len(vars);
-    for i in 0..n {
-        let v = list_nth_ptr(vars, i);
-        let vf = node_fields(0, v)?;
-        let mut c: CSiftAggInCol = unsafe { core::mem::zeroed() };
-        // SAFETY: `sift_agg_vec_type` is pure Rust.
-        if !unsafe { sift_agg_vec_type(vf[3] as u32, vf[4] as i64 as i32, &raw mut c) }
-            || !is_key_type(&c)
-        {
-            return Ok(false);
+    unsafe {
+        let n = list_len(vars);
+        for i in 0..n {
+            let v = list_nth_ptr(vars, i);
+            let vf = node_fields(0, v)?;
+            let mut c: CSiftAggInCol = core::mem::zeroed();
+            if !(sift_agg_vec_type(vf[3] as u32, vf[4] as i64 as i32, &raw mut c))
+                || !is_key_type(&c)
+            {
+                return Ok(false);
+            }
         }
+        Ok(true)
     }
-    Ok(true)
 }
-
 pub unsafe fn count_node(n: *const c_void, plan_val: &mut i64) -> Result<bool, SiftError> {
     *plan_val = 1;
     let tag = node_tag(n.cast());

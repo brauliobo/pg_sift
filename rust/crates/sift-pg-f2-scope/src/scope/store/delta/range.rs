@@ -1,47 +1,29 @@
-//! Live Rust FFI implementation replacing `src/col/f2/scope/delta.c` (part 2:
-//! `sift_f2_scope_range_cube` and `range_fill_dsets`).
-
+use crate::scope::store::caches::CSiftScopeSpan;
+use crate::scope::store::delta::rt::{
+    sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence,
+    sift_f2b_hook_delta_find_root_ord, sift_f2b_hook_delta_range_meta_info,
+    sift_f2b_hook_delta_read_period_cube,
+};
+use crate::scope::store::delta::serve::{
+    CSiftScopeQueryNeeds, CubeBuf, fold_into, key_cube_impl, query_need_mask, range_bounds,
+    range_cube_dims, sift_f2b_hook_delta_added_cube_span, sift_f2b_hook_delta_take_out,
+    sift_f2b_hook_scube_flatten_leaves, sift_f2b_hook_scube_merge, slice_cube_impl,
+};
+use crate::scope::store::hot_cache::CSiftScopeNeedMask;
+use crate::scope::store::over::core::{CSiftMeasMask, sift_f2b_hook_scube_free};
+use crate::scope::store::over::dv::{
+    SIFT_GONE_ABORT, SIFT_GONE_MANY, SIFT_GONE_ROWS, sift_f2b_hook_sc_parts,
+    sift_f2b_hook_scube_row_count, sift_rs_f2b_gone_span_cube,
+};
+use crate::scope::store::query_rt::sift_f2b_hook_scube_dset_append;
+use crate::scope::store::status_to_err;
+use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::c_void;
 use core::ptr;
-
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_months,
 };
-
-use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::scope::store::delta::serve::CubeBuf;
-use crate::scope::store::delta::serve::fold_into;
-use crate::scope::store::delta::serve::key_cube_impl;
-use crate::scope::store::delta::serve::query_need_mask;
-use crate::scope::store::delta::serve::range_bounds;
-use crate::scope::store::delta::serve::range_cube_dims;
-use crate::scope::store::delta::serve::sift_f2b_hook_delta_added_cube_span;
-use crate::scope::store::delta::serve::sift_f2b_hook_delta_take_out;
-use crate::scope::store::delta::serve::sift_f2b_hook_scube_flatten_leaves;
-use crate::scope::store::delta::serve::sift_f2b_hook_scube_merge;
-use crate::scope::store::delta::serve::slice_cube_impl;
-use crate::scope::store::hot_cache::CSiftScopeNeedMask;
-use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::over::core::sift_f2b_hook_scube_free;
-use crate::scope::store::over::dv::SIFT_GONE_ABORT;
-use crate::scope::store::over::dv::SIFT_GONE_MANY;
-use crate::scope::store::over::dv::SIFT_GONE_ROWS;
-use crate::scope::store::over::dv::sift_f2b_hook_sc_parts;
-use crate::scope::store::over::dv::sift_f2b_hook_scube_row_count;
-use crate::scope::store::over::dv::sift_rs_f2b_gone_span_cube;
-use crate::scope::store::status_to_err;
-use crate::scope::store::unnamed::sift_scope_xs;
-use crate::scope::store::unnamed::xs_on;
-
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_dset_cand_ids;
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_em_day_presence;
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_find_root_ord;
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_range_meta_info;
-use crate::scope::store::delta::rt::sift_f2b_hook_delta_read_period_cube;
-use crate::scope::store::query_rt::sift_f2b_hook_scube_dset_append;
-
 fn range_fill_dsets(
     sc: *mut HostScope,
     root_buf: *const c_void,
@@ -53,7 +35,6 @@ fn range_fill_dsets(
     w_dhi: i32,
     out: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !found_root {
             return Ok(false);
@@ -112,7 +93,6 @@ fn range_fill_dsets(
         let mut nent = 0u32;
         let mut d1m = -1i32;
         let mut cand_ok = false;
-
         sift_f2b_hook_delta_dset_cand_ids(
             sc.cast(),
             (cand.as_ptr()).cast(),
@@ -122,7 +102,6 @@ fn range_fill_dsets(
             &mut d1m,
             &mut cand_ok,
         );
-
         if !cand_ok {
             sift_f2b_hook_scube_free(cand.as_mut_ptr());
             return Ok(false);
@@ -181,7 +160,6 @@ fn range_fill_dsets(
         Ok(true)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fold_checked(
     out: *mut c_void,
@@ -192,7 +170,6 @@ pub(crate) fn fold_checked(
 ) -> Result<(), sift_host::SiftError> {
     if let Err(e) = res {
         if *have {
-            // SAFETY: frees partial cube on error.
             unsafe { sift_f2b_hook_scube_free(out) };
         }
         return Err(e);
@@ -202,7 +179,6 @@ pub(crate) fn fold_checked(
     }
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn range_cube_impl(
     sc: *mut HostScope,
@@ -216,7 +192,6 @@ pub(crate) fn range_cube_impl(
     out: *mut c_void,
     served: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut unfiltered_excl = false;
         let mut time_leaf = -1i32;
@@ -228,7 +203,6 @@ pub(crate) fn range_cube_impl(
         let mut has_l2_year = false;
         let mut has_excl = false;
         let mut has_added_cb = false;
-
         sift_f2b_hook_delta_range_meta_info(
             sc.cast(),
             &mut unfiltered_excl,
@@ -242,7 +216,6 @@ pub(crate) fn range_cube_impl(
             &mut has_excl,
             &mut has_added_cb,
         );
-
         let mut qq = *q;
         qq.unfiltered_excl = unfiltered_excl;
         if !ranged {
@@ -284,7 +257,6 @@ pub(crate) fn range_cube_impl(
             *served = false;
             return Ok(false);
         }
-
         let mut root_buf = [0u64; 16];
         let (found_root, key_ord) =
             sift_pg_base::guard::host_out((false, 0u32), |(found_root, key_ord), eb| {
@@ -477,11 +449,6 @@ pub(crate) fn range_cube_impl(
         Ok(false)
     }
 }
-
-/// Replaces `sift_f2_scope_range_cube` (`src/col/f2/scope/delta.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_scope_range_cube(
     sc: *mut HostScope,

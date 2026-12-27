@@ -1,7 +1,4 @@
-//! Split submodule of `pdl_pg::derived_bind`.
-
 use crate::preagg::pdl::derived_bind::*;
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_base_close(
     base: *mut CDerivedBase,
@@ -9,37 +6,37 @@ pub unsafe extern "C" fn sift_derived_base_close(
 ) {
     pg_call(|| derived_base_close_rs(unsafe { &mut *base }, heap));
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_identity(
     base: *const CDerivedBase,
     index: *mut sift_abi::HostRel,
 ) -> SiftDerivedLinkHeader {
-    pg_call_val(|| {
-        let ops = derived_ops_rs(index.cast())?;
-        let sh = sift_pdl_pg_describe_columns(index.cast(), ops.cast_mut().cast())?;
-        let mut h = SiftDerivedLinkHeader {
-            spec_hash: sh as u32,
-            link_mode: PDL_DERIVED_PART_1TO1,
-            ..SiftDerivedLinkHeader::default()
-        };
-        if derived_kind_rs(rel_am(index.cast())) == PDL_AM_PREAGG
-            && (preagg_index_granularity_rs(index.cast()) == PDL_PREAGG_GRANULE
-                || !list_lookup_option_ptr(index.cast()).is_null()
-                || preagg_index_uses_part_partials_rs(base, index)?)
-        {
-            h.link_mode = PDL_DERIVED_GRANULE_LINKS;
-        }
-        let brel = unsafe { (*base).rel };
-        if !brel.is_null() {
-            h.base_relnumber = sift_pdl_rel_number(brel.cast());
-            h.base_spc_oid = sift_pdl_tablespace(brel.cast());
-            h.base_schema_hash = sift_pdl_schema_hash(unsafe { (*base).store.cast() });
-        }
-        Ok(h)
-    })
+    unsafe {
+        pg_call_val(|| {
+            let ops = derived_ops_rs(index.cast())?;
+            let sh = sift_pdl_pg_describe_columns(index.cast(), ops.cast_mut().cast())?;
+            let mut h = SiftDerivedLinkHeader {
+                spec_hash: sh as u32,
+                link_mode: PDL_DERIVED_PART_1TO1,
+                ..SiftDerivedLinkHeader::default()
+            };
+            if derived_kind_rs(rel_am(index.cast())) == PDL_AM_PREAGG
+                && (preagg_index_granularity_rs(index.cast()) == PDL_PREAGG_GRANULE
+                    || !list_lookup_option_ptr(index.cast()).is_null()
+                    || preagg_index_uses_part_partials_rs(base, index)?)
+            {
+                h.link_mode = PDL_DERIVED_GRANULE_LINKS;
+            }
+            let brel = (*base).rel;
+            if !brel.is_null() {
+                h.base_relnumber = sift_pdl_rel_number(brel.cast());
+                h.base_spc_oid = sift_pdl_tablespace(brel.cast());
+                h.base_schema_hash = sift_pdl_schema_hash((*base).store.cast());
+            }
+            Ok(h)
+        })
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_set_options(
     index: *mut sift_abi::HostRel,
@@ -47,12 +44,10 @@ pub unsafe extern "C" fn sift_derived_set_options(
 ) {
     pg_call(|| derived_set_options_rs(index, cmds));
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_localize_base(index: *mut sift_abi::HostRel) {
     pg_call(|| derived_localize_base_rs(index));
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut sift_abi::HostRel) {
     pg_call(|| {
@@ -75,7 +70,6 @@ pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut sift_abi::H
         sift_pdl_pg_table_close(heap, PDL_NO_LOCK)
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
     pg_call(|| {
@@ -90,7 +84,6 @@ pub unsafe extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
         sift_pdl_pg_index_close(parent, PDL_NO_LOCK)
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut c_void) {
     pg_call(|| {

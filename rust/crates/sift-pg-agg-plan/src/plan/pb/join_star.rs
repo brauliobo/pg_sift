@@ -1,66 +1,47 @@
-//! Replaces `src/host_pg/plan_bridge_join_star.c`:
-//! star-join fact scan keys, lateral `generate_series` planning, semi-join
-//! distinct right-side paths, dimension raise-order proofs, unnest containment
-//! flag rewriting, and lazy star-dimension index matching.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-
-use sift_host::SiftError;
-use sift_planner::{
-    semi_rel_too_small, series_cost_exact as series_cost, star_fit_int_keys, star_fit_int_ranges,
-    truth_apply_op, truth_passes_mask,
-};
-
-use crate::hooks::{sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at};
-use crate::plan::abi::star::{
-    CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST,
-};
-use crate::plan::consts::SSC_INT;
-use crate::plan::star::push::sift_star_push;
-use sift_pg_agg_abi::agg::CSiftAggXDim;
-use sift_pg_agg_abi::plan_star::CSiftStarDim;
-
 use super::{
     bms_membership, bms_next_member, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
     pg_expr_mut,
 };
-use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
-use crate::plan::pb::core::plan_fact_ok_rs;
-
+use crate::hooks::{sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at};
+use crate::plan::abi::star::{
+    CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST,
+};
 use crate::plan::consts::BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT;
+use crate::plan::consts::SSC_INT;
 use crate::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
+use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
+use crate::plan::host::pg;
+use crate::plan::pb::core::plan_fact_ok_rs;
+use crate::plan::star::push::sift_star_push;
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggXDim;
+use sift_pg_agg_abi::plan_star::CSiftStarDim;
+use sift_planner::{
+    semi_rel_too_small, series_cost_exact as series_cost, star_fit_int_keys, star_fit_int_ranges,
+    truth_apply_op, truth_passes_mask,
+};
 const F_GEN_SERIES_I4_2: u64 = 1067;
 const F_GEN_SERIES_I4_3: u64 = 1066;
 const F_GEN_SERIES_I8_2: u64 = 1069;
 const F_GEN_SERIES_I8_3: u64 = 1068;
-
-/// Direct C-ABI replacement for `sift_agg_series_cost` (non-throwing).
 pub extern "C" fn sift_agg_series_cost(pairs: f64) -> f64 {
     let gc = query::guc_costs();
     series_cost(pairs, gc.operator_cost)
 }
-
-// ============================================================================
-// 1. Star-Join Fact Scan Keys
-// ============================================================================
-
 fn int_key_type(t: u32) -> bool {
     matches!(
         t,
         INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
     )
 }
-
 fn plain_int_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID)
 }
-
 pub(super) fn star_fit_push_rs(
     xd_p: *const c_void,
     d_p: *const c_void,
@@ -68,7 +49,6 @@ pub(super) fn star_fit_push_rs(
     raw_push: *const c_void,
     out_p: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (xd, d) = (&*xd_p.cast::<CSiftAggXDim>(), &*d_p.cast::<CSiftStarDim>());
         let ku = k as usize;
@@ -84,7 +64,6 @@ pub(super) fn star_fit_push_rs(
             int_key_type(typid)
         } else if d.shape.kcls[ku] == SSC_STR {
             let mut na = backend::jstar_fuse::NativeType::default();
-
             na.type_id = typid as u64;
             na.execute()?;
             na.supported != 0
@@ -178,11 +157,6 @@ pub(super) fn star_fit_push_rs(
         Ok(out.kind != SSP_NONE)
     }
 }
-
-// ============================================================================
-// 2. Lateral generate_series & Semi-Join Paths
-// ============================================================================
-
 fn series_bound_ok(
     root: *mut sift_abi::HostPlannerInfo,
     fact_relids: *const sift_abi::PgBitmapset,
@@ -198,7 +172,6 @@ fn series_bound_ok(
         && !(pg::ast_subplans(e.cast_mut())? != 0),
     ) // !contain_subplans
 }
-
 fn series_step_of(fn_expr: *const c_void) -> Option<i64> {
     let fi = query::tail::op_func_info(fn_expr.cast_mut());
     if list_len(fi.args) != 3 {
@@ -215,7 +188,6 @@ fn series_step_of(fn_expr: *const c_void) -> Option<i64> {
         Some(ci.integer)
     }
 }
-
 pub(super) fn series_rte_rs(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const sift_abi::HostRelOptInfo,
@@ -258,11 +230,9 @@ pub(super) fn series_rte_rs(
     {
         return Ok(false);
     }
-    // SAFETY: caller provides writable `fn_out`.
     unsafe { *fn_out = f };
     Ok(true)
 }
-
 pub(super) fn semi_paths_rs(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut sift_abi::HostRelOptInfo,
@@ -317,11 +287,6 @@ pub(super) fn semi_paths_rs(
     };
     em.execute()
 }
-
-// ============================================================================
-// 4. Dimension Raise-Order Proofs
-// ============================================================================
-
 pub(super) fn join_rel_raises_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
@@ -329,7 +294,6 @@ pub(super) fn join_rel_raises_rs(
 ) -> Result<bool, SiftError> {
     super::join_safety::join_rel_raises_impl(root, rel, rels)
 }
-
 pub fn join_eclasses_raise_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut sift_abi::PgBitmapset,
@@ -342,7 +306,6 @@ pub fn join_eclasses_raise_rs(
     a.execute()?;
     Ok(a.found != 0)
 }
-
 pub(super) fn join_dim_quals_raise_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut sift_abi::PgBitmapset,
@@ -363,7 +326,6 @@ pub(super) fn join_dim_quals_raise_rs(
     }
     Ok(false)
 }
-
 pub(super) fn join_path_always_read_first_rs(
     root: *mut sift_abi::HostPlannerInfo,
     p: *mut c_void,
@@ -378,7 +340,6 @@ pub(super) fn join_path_always_read_first_rs(
         return Ok(false);
     }
     let mut ca = backend::jstar_fuse::join_inputs::BlockingPath::default();
-
     ca.root = root.cast();
     ca.path = p;
     ca.dimensions = dim_rels;
@@ -391,7 +352,6 @@ pub(super) fn join_path_always_read_first_rs(
         _ => Ok(false),
     }
 }
-
 pub(super) fn join_dim_always_read_rs(
     root: *mut sift_abi::HostPlannerInfo,
     out_rel: *mut c_void,
@@ -418,11 +378,6 @@ pub(super) fn join_dim_always_read_rs(
     }
     Ok(true)
 }
-
-// ============================================================================
-// 5. Unnest Containment Flag Rewriting & Lazy Star Index Matching
-// ============================================================================
-
 fn truth_under(n: *const c_void, v: &mut [u8; 3]) -> Result<*const c_void, SiftError> {
     let mut ta = backend::jstar_fuse::join_inputs::Coercion {
         node: n.cast_mut(),
@@ -437,7 +392,6 @@ fn truth_under(n: *const c_void, v: &mut [u8; 3]) -> Result<*const c_void, SiftE
     truth_apply_op(ta.present == 0, ta.type_id as u8, v);
     Ok(c)
 }
-
 pub(super) fn tests_contains_quals_rs(
     p: *mut c_void,
     clause: *const c_void,
@@ -447,7 +401,6 @@ pub(super) fn tests_contains_quals_rs(
     let c = truth_under(clause, &mut tv)?;
     let passes = truth_passes_mask(tv);
     let mut qa = backend::jstar_fuse::join_inputs::JoinPasses::default();
-
     qa.plan = p;
     qa.clause = c.cast_mut();
     qa.rest = rest_out.cast();
@@ -455,7 +408,6 @@ pub(super) fn tests_contains_quals_rs(
     qa.execute()?;
     Ok(qa.plan)
 }
-
 pub(super) fn star_lazy_rewrite_ios_mut(
     node: *mut c_void,
     ctx: *mut c_void,
@@ -466,7 +418,6 @@ pub(super) fn star_lazy_rewrite_ios_mut(
     if node_tag(node) == TAG_VAR {
         let vi = query::var_info(node);
         if vi.varno == u64::from((-3i32) as u32) {
-            // INDEX_VAR
             let ex = pg::ast_tle_by_resno(ctx, vi.attno);
             if !ex.is_null() {
                 let ti = query::tail::tle_info(ex);
@@ -477,7 +428,6 @@ pub(super) fn star_lazy_rewrite_ios_mut(
     }
     pg_expr_mut(node, &mut |child| star_lazy_rewrite_ios_mut(child, ctx))
 }
-
 pub(super) fn star_lazy_match_const_col_rs(
     ix: *mut c_void,
     col: i32,
@@ -487,14 +437,12 @@ pub(super) fn star_lazy_match_const_col_rs(
     skey_out: *mut c_void,
 ) -> Result<bool, SiftError> {
     let mut ii = backend::jstar_fuse::join_inputs::IndexColumn::default();
-
     ii.index = ix;
     ii.column = col as i64;
     ii.execute()?;
     let attno = ii.column as i16;
     let opfamily = ii.family as u32;
     let indcoll = ii.collation as u32;
-
     for i in 0..list_len(static_quals) {
         let q = list_nth(static_quals, i);
         if node_tag(q) != TAG_OPEXPR {
@@ -563,7 +511,6 @@ pub(super) fn star_lazy_match_const_col_rs(
             }
             if !skey_out.is_null() {
                 let mut sk = backend::jstar_fuse::join_inputs::ScanKey::default();
-
                 sk.key = skey_out;
                 sk.constant = rhs;
                 sk.column = (col + 1) as i64;
@@ -576,7 +523,6 @@ pub(super) fn star_lazy_match_const_col_rs(
     }
     Ok(false)
 }
-
 unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32 {
     use crate::plan::host::client::{arr_rw, fd_get};
     use crate::plan::host::fields::descriptors::{
@@ -611,7 +557,6 @@ unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typi
     }
     pg::operator_info(eq).map_or(0, |operator| operator.function as u32)
 }
-
 pub(super) fn export_star_scan_keys(
     r: *mut c_void,
     ix: *mut c_void,
@@ -631,7 +576,6 @@ pub(super) fn export_star_scan_keys(
     sk.execute()?;
     Ok(sk.root)
 }
-
 pub(super) fn export_series_seed(
     p: *mut c_void,
     l: *mut c_void,
@@ -648,7 +592,6 @@ pub(super) fn export_series_seed(
     ss.execute()?;
     Ok(ss.accepted)
 }
-
 pub(super) fn export_star_lazy_resolve_ios(
     ps: *mut c_void,
     v: *mut c_void,
@@ -660,7 +603,6 @@ pub(super) fn export_star_lazy_resolve_ios(
     ra.execute()?;
     Ok(ra.state)
 }
-
 pub(super) fn export_star_lazy_match_keys(
     ix: *mut c_void,
     ka: *mut c_void,
@@ -676,7 +618,6 @@ pub(super) fn export_star_lazy_match_keys(
         ..Default::default()
     };
     ma.execute()?;
-    // SAFETY: caller pointers are valid for `nkeys` elements.
     let ok = unsafe {
         sift_rs_star_lazy_match_index_keys_at(
             ma.count as c_int,
@@ -695,7 +636,6 @@ pub(super) fn export_star_lazy_match_keys(
     };
     Ok(u64::from(ok))
 }
-
 pub(super) fn export_star_lazy_set_index(
     lz: *mut c_void,
     ix: *mut c_void,
@@ -706,7 +646,6 @@ pub(super) fn export_star_lazy_set_index(
     dr: c_int,
 ) -> Result<(), SiftError> {
     let mut sa = backend::jstar_fuse::join_inputs::LazyIndex::default();
-
     sa.lazy = lz;
     sa.index = ix;
     sa.clause = ic;

@@ -1,22 +1,3 @@
-//! Parallel scope-member worker & coordinator runner (`sift_agg_scope_member_key`,
-//! `sift_agg_par_shareable`, `sift_rs_pwt_scope_worker`, `sift_agg_par_run`)
-//! (replaces Part 2 of `src/host_pg/agg_exec_par_node.c`).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
-use crate::group::abi::CSiftAggGroup;
-use crate::guard::run_ffi;
-use crate::host::sift_rs_par_scope_mergeable;
-use crate::par::dsm::sift_agg_par_dsm_block;
-use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::unnest::tail::sift_rs_par_accum_worker_to_scan_stats;
-
 use crate::abi::par::{
     CSiftAggParDsmHdr, CSiftAggParEngine, CSiftAggParRun, PG_TC_CMP_PROC_FINFO,
     PG_TC_HASH_PROC_FINFO, SAGG_P_TWO_STAGE, SAGG_S_DONE, SIFT_PAR_ITEMS_MIN,
@@ -32,12 +13,17 @@ use crate::abi::pg_leaves::{
     par_worker_num, pg_op, pwt_pg_entry, shm_toc_allocate, shm_toc_insert, shm_toc_lookup,
     sift_parallel_scan, stringToNode, table_open, u64_p,
 };
+use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftScopeMemberWeight, CSiftScopeWeights};
+use crate::group::abi::CSiftAggGroup;
+use crate::guard::run_ffi;
+use crate::host::sift_rs_par_scope_mergeable;
 use crate::host::{
     sift_agg_key_generic, sift_agg_pgexpr_exec, sift_agg_qual_scankeys, sift_agg_spec_pack,
     sift_agg_spec_unpack, sift_mem_allocset_create, sift_parallel_check_build,
     sift_store_ops_require,
 };
+use crate::par::dsm::sift_agg_par_dsm_block;
 use crate::par::exec::{
     sift_agg_par_export, sift_agg_par_finish_stages, sift_agg_par_run_end, sift_agg_par_run_new,
     sift_agg_par_scan,
@@ -55,19 +41,23 @@ use crate::pg::externs::{
     UnregisterSnapshot, index_close, max_parallel_workers, max_parallel_workers_per_gather,
     parallel_leader_participation, table_close,
 };
+use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
+use crate::unnest::tail::sift_rs_par_accum_worker_to_scan_stats;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-
 #[inline]
 const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
-
 #[repr(C)]
 struct ScopeInHdr {
     member_col: i16,
     spec: [c_char; 0],
 }
-
 #[repr(C)]
 struct ScopeWtsHdr {
     col: CSiftAggCol,
@@ -77,9 +67,7 @@ struct ScopeWtsHdr {
     _pad: u8,
     entries: [CSiftScopeMemberWeight; 0],
 }
-
 pub unsafe fn sift_agg_scope_member_key(k: *mut c_void, col: i16, m: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let _ = pg_op(9, &[p_u64(k), col as i64 as u64, p_u64(m)])?;
@@ -87,9 +75,7 @@ pub unsafe fn sift_agg_scope_member_key(k: *mut c_void, col: i16, m: *mut c_void
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let s = &*sp;
@@ -128,9 +114,7 @@ pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool
         })
     }
 }
-
 fn wts_size(w: &CSiftScopeWeights) -> Result<usize, SiftError> {
-    // SAFETY: computes DSM space required for `ScopeWtsHdr` + variable-length entries.
     unsafe {
         let n = (w.mask as usize) + 1;
         let mut b = offset_of!(ScopeWtsHdr, entries) + n * size_of::<CSiftScopeMemberWeight>();
@@ -147,9 +131,7 @@ fn wts_size(w: &CSiftScopeWeights) -> Result<usize, SiftError> {
         Ok(b)
     }
 }
-
 unsafe fn rtk_size(rt: *mut c_void, nrt: i32) -> Result<usize, SiftError> {
-    // SAFETY: computes DSM space required for serialized runtime scan keys.
     unsafe {
         let mut b = size_of::<i32>();
         for i in 0..nrt {
@@ -163,9 +145,7 @@ unsafe fn rtk_size(rt: *mut c_void, nrt: i32) -> Result<usize, SiftError> {
         Ok(b)
     }
 }
-
 unsafe extern "C" fn scope_relief_cb(a: *mut c_void) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let r = a.cast::<CSiftAggParRun>();
@@ -178,9 +158,7 @@ unsafe extern "C" fn scope_relief_cb(a: *mut c_void) {
         });
     }
 }
-
 unsafe fn scope_fold(r: *mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> {
-    // SAFETY: runs participant scan + export + finish stages for scope worker/leader.
     unsafe {
         (*r).pid = pid;
         let scan_new = (*(*r).eng).scan_new.unwrap_or_else(|| unreachable!());
@@ -197,18 +175,12 @@ unsafe fn scope_fold(r: *mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> 
     }
     Ok(())
 }
-
-/// Rust entrypoint for `PGDLLEXPORT void sift_agg_scope_worker(dsm_segment *, shm_toc *)`.
-///
-/// # Safety
-/// `seg`, `toc`, and `err` must be valid PG parallel worker arguments.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
     seg: *mut c_void,
     toc: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi` with all PG calls under `c_try`/`pg_op`.
     unsafe {
         run_ffi(err, || {
             c_try(|| sift_parallel_check_build())?;
@@ -358,7 +330,6 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
         })
     }
 }
-
 pub unsafe fn sift_agg_par_run(
     src: *const CSiftAggScanSrc,
     group: *mut CSiftAggGroup,
@@ -368,7 +339,6 @@ pub unsafe fn sift_agg_par_run(
     stats: *mut CSiftAggScanStats,
     why: *mut *const c_char,
 ) -> c_int {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let mw = max_parallel_workers_per_gather.min(max_parallel_workers);

@@ -1,15 +1,10 @@
-//! Submodule `fsst` of `granule_filter_ffi`.
-
 pub mod eval;
 pub use self::eval::{
     sift_granule_filter_compressed_live_a, sift_r3_cfilt_compile, sift_r3_dict_pred_prepare,
     sift_r3_granule_filter_compressed_live,
 };
-
 use super::*;
-
 fn fsst_needle_make(t: *const c_void, p: &CColPred, j: usize) -> Result<CFsstNeedle, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let v = &*p.vals.add(j);
         let needle = v.v_bits as usize as *const c_char;
@@ -24,7 +19,6 @@ fn fsst_needle_make(t: *const c_void, p: &CColPred, j: usize) -> Result<CFsstNee
         Ok(CFsstNeedle { enc, elen, raw })
     }
 }
-
 #[inline]
 fn fsst_hash(s: &[u8]) -> u32 {
     let mut h: u32 = 2_166_136_261;
@@ -33,12 +27,10 @@ fn fsst_hash(s: &[u8]) -> u32 {
     }
     h
 }
-
 pub(crate) fn fsst_pred_prepare_impl(
     fsst: *const c_void,
     p: &CColPred,
 ) -> Result<*mut CFsstPredCache, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let set = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
         let n = if set { p.nvals } else { 1 };
@@ -56,10 +48,8 @@ pub(crate) fn fsst_pred_prepare_impl(
                     for prev in 0..j {
                         scope_free((*needles.add(prev)).enc);
                     }
-
                     scope_free(needles);
                     scope_free(fc_ptr);
-
                     return Err(e);
                 }
             };
@@ -101,7 +91,6 @@ pub(crate) fn fsst_pred_prepare_impl(
                 while (*ht.add(at as usize)).idx != 0 {
                     at = (at + 1) & fc.ht_mask;
                 }
-
                 *ht.add(at as usize) = CFsstHashSlot {
                     hash: h,
                     idx: (j as u32) + 1,
@@ -111,12 +100,10 @@ pub(crate) fn fsst_pred_prepare_impl(
         Ok(fc_ptr)
     }
 }
-
 unsafe fn fsst_pred_free(fc: *mut CFsstPredCache) {
     if fc.is_null() {
         return;
     }
-    // SAFETY: `fc` was allocated by `fsst_pred_prepare_impl`.
     unsafe {
         for j in 0..(*fc).n as usize {
             scope_free((*(*fc).needles.add(j)).enc);
@@ -128,9 +115,7 @@ unsafe fn fsst_pred_free(fc: *mut CFsstPredCache) {
         scope_free(fc);
     }
 }
-
 fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h = fsst_hash(s);
         let mut at = h & fc.ht_mask;
@@ -156,18 +141,15 @@ fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
         }
     }
 }
-
 #[inline]
 fn dense_and(probe: *mut u64, live: *const u64, nn: u32) {
     if !live.is_null() {
         let nw = (nn as usize).div_ceil(64);
         for w in 0..nw {
-            // SAFETY: `probe` and `live` have `nw` words.
             unsafe { *probe.add(w) &= *live.add(w) };
         }
     }
 }
-
 fn fsst_rows(
     f: &CFsstChunk,
     enc: *const u8,
@@ -179,7 +161,6 @@ fn fsst_rows(
     tail: *const u8,
     tail_len: u32,
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut any = false;
         let enc_s = if elen == 0 {
@@ -227,7 +208,6 @@ fn fsst_rows(
         any
     }
 }
-
 fn fsst_each_dense(
     cp: &CCfiltPred,
     f: &mut CFsstChunk,
@@ -235,11 +215,8 @@ fn fsst_each_dense(
     dense_live: *const u64,
     dense: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `cp.pred` is valid.
     let p = unsafe { &*cp.pred };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let fc = if !cp.fsst_part.is_null() && unsafe { (*cp.fsst_part).fsst } == f.t {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         Some(unsafe { &*cp.fsst_part })
     } else {
         None
@@ -252,10 +229,8 @@ fn fsst_each_dense(
     let mut any = false;
     let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let lens_rs = unsafe { sift_cc_rs_handle(f.lens) };
     for j in 0..nvals as usize {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
             let (nd, owned) = if let Some(cache) = fc {
                 (*cache.needles.add(j), false)
@@ -309,7 +284,6 @@ fn fsst_each_dense(
     }
     Ok(any)
 }
-
 fn fsst_set_dense(
     cp: &CCfiltPred,
     f: &mut CFsstChunk,
@@ -317,7 +291,6 @@ fn fsst_set_dense(
     dense_live: *const u64,
     dense: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut own: *mut CFsstPredCache = ptr::null_mut();
         let fc: &CFsstPredCache = if !cp.fsst_part.is_null() && (*cp.fsst_part).fsst == f.t {
@@ -380,14 +353,12 @@ fn fsst_set_dense(
         res
     }
 }
-
 fn fsst_dense(
     cp: &CCfiltPred,
     c: &CChunk,
     dense_live: *const u64,
     dense: *mut u64,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let p = &*cp.pred;
         if !matches!(
@@ -434,11 +405,9 @@ fn fsst_dense(
         Ok(dense_result_live(dense, ptr::null(), nn, nn))
     }
 }
-
 fn validity_words(c: &CChunk, valid: *mut u64) {
     let nrows = c.nrows as u32;
     let nw = (nrows as usize).div_ceil(64);
-    // SAFETY: `valid` has `nw` words and `c.validity` has `ceil(nrows / 8)` bytes.
     unsafe {
         ptr::write_bytes(valid, 0, nw);
         ptr::copy_nonoverlapping(c.validity, valid.cast::<u8>(), (nrows as usize).div_ceil(8));
@@ -447,9 +416,7 @@ fn validity_words(c: &CChunk, valid: *mut u64) {
         }
     }
 }
-
 fn dense_live_make(c: &CChunk, live: *const u64, dense_live: *mut u64) -> u32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nrows = c.nrows as u32;
         let nw = (nrows as usize).div_ceil(64);
@@ -465,8 +432,7 @@ fn dense_live_make(c: &CChunk, live: *const u64, dense_live: *mut u64) -> u32 {
         }
         let mut valid = [0u64; SIFT_CFILT_WORDS];
         validity_words(c, valid.as_mut_ptr());
-        let mut n = 0u32;
-        let mut rank = 0u32;
+        let (mut n, mut rank) = (0u32, 0u32);
         for (w, &vw) in valid.iter().enumerate().take(nw) {
             let mut bits = (*live.add(w)) & vw;
             while bits != 0 {

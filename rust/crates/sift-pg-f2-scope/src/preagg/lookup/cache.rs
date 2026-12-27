@@ -1,14 +1,9 @@
-//! Pure-Rust lookup cache, string pool, entity cache, and LRU entry management,
-//! replacing non-PG orchestration and `SIFT_RS_CALL` ping-pong previously in
-//! `src/host_pg/f2_lookup_pg_cache.c` and `src/host_pg/f2_lookup_pg_probe.c`.
-
 use crate::f2::preagg::pdl::lookup::{
     sift_derived_str_hash, sift_host_lookup_entity_full_find, sift_host_lookup_free_estate,
 };
 use crate::f2::preagg::pdl::preagg::sift_r3_chunk_ctx;
 pub use sift_pg_agg_abi::externs::index_endscan;
 use sift_pg_base::pg::frame::pg_result;
-
 #[inline]
 unsafe fn sift_host_lookup_entity_probe_one(
     c: *mut sift_abi::HostLookupCache,
@@ -38,37 +33,25 @@ unsafe fn sift_list_lookup_resolved_close(r: *mut sift_abi::HostLookupCache, loc
         crate::f2::preagg::pdl::lookup_ddl::sift_list_lookup_resolved_close(r.cast(), lockmode)
     }
 }
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::host::sift_mem_would_exceed;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
 use crate::c::sift_host_free;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_rs_entity_cache_erase;
-use crate::host::sift_rs_entity_cache_find;
-use crate::host::sift_rs_entity_cache_put;
-use crate::host::sift_rs_lookup_cache_free;
-use crate::host::sift_rs_lookup_collect_prefetch_fks;
-use crate::host::sift_rs_lookup_lru_evict;
-use crate::host::sift_rs_lookup_lru_find;
-use crate::host::sift_rs_lookup_lru_insert;
-use crate::host::sift_rs_lookup_lru_stats;
-use crate::host::sift_rs_str_pool_find;
-use crate::host::sift_rs_str_pool_insert;
-
-use crate::preagg::lookup::read_api::CDerivedLookupEntry;
-use crate::preagg::lookup::read_api::CDerivedLookupKey;
-
 use crate::f2::consts::SIFT_MEM_INIT_BLOCK;
 use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::host::sift_mem_would_exceed;
+use crate::host::{
+    host_alloc_bytes, sift_rs_entity_cache_erase, sift_rs_entity_cache_find,
+    sift_rs_entity_cache_put, sift_rs_lookup_cache_free, sift_rs_lookup_collect_prefetch_fks,
+    sift_rs_lookup_lru_evict, sift_rs_lookup_lru_find, sift_rs_lookup_lru_insert,
+    sift_rs_lookup_lru_stats, sift_rs_str_pool_find, sift_rs_str_pool_insert,
+};
+use crate::preagg::lookup::read_api::{CDerivedLookupEntry, CDerivedLookupKey};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 const CACHE_ALIGNMENT: usize = sift_pg_base::abi::consts_shared::MAXIMUM_ALIGNOF as usize;
 use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};
 const LOOKUP_CACHE_MAX_ENTRIES: usize = 262_144;
 const LOOKUP_CACHE_BYTES: usize = DERIVED_DICT_BYTES + (2 << 20);
 const LOOKUP_HEAP_CACHE_BYTES: usize = DERIVED_DICT_BYTES + (4 << 20);
-
-// Verified offsets in `SiftDerivedListCache` (size 1184).
 const OFF_VALIDATION: usize = 0;
 const OFF_ENTRY_CX: usize = 8;
 const OFF_RS_CACHE: usize = 40;
@@ -90,22 +73,17 @@ const OFF_LAST_FK_VALID: usize = 536;
 const OFF_BTREE: usize = 544;
 const OFF_LOOKUP_SCAN: usize = 1144;
 const OFF_ESTATE: usize = 1152;
-
-// Verified offsets in `SiftColIn` (size 120).
 const COLIN_OFF_I: usize = 8;
 const COLIN_OFF_ISNULL: usize = 40;
 const COLIN_OFF_TAG: usize = 48;
-
 #[inline]
 const fn maxalign(n: usize) -> usize {
     (n + (CACHE_ALIGNMENT - 1)) & !(CACHE_ALIGNMENT - 1)
 }
-
 #[inline]
 const fn str_size(len: u32) -> usize {
     8 + (len as usize) + 1
 }
-
 #[inline]
 const fn cache_charge(need: usize) -> usize {
     let a = maxalign(need) + SIFT_MEM_INIT_BLOCK;
@@ -115,48 +93,35 @@ const fn cache_charge(need: usize) -> usize {
         SIFT_MEM_MAX_BLOCK as usize
     }
 }
-
 #[inline]
 fn entity_attr_null() -> *const c_void {
     core::ptr::without_provenance::<c_void>(1)
 }
-
 #[inline]
 unsafe fn read_ptr(base: *const sift_abi::HostLookupCache, off: usize) -> *mut c_void {
-    // SAFETY: caller guarantees valid `SiftDerivedListCache`.
     unsafe { *base.byte_add(off).cast::<*mut c_void>() }
 }
-
 #[inline]
 unsafe fn write_ptr(base: *mut sift_abi::HostLookupCache, off: usize, val: *mut c_void) {
-    // SAFETY: caller guarantees valid `SiftDerivedListCache`.
     unsafe { *base.byte_add(off).cast::<*mut c_void>() = val };
 }
-
-use crate::host::sift_ixscan_end;
-
 use crate::f2::preagg::common::{
     MemoryContextAlloc, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset,
     UnregisterSnapshot, index_close,
 };
-
+use crate::host::sift_ixscan_end;
 #[inline]
 unsafe fn validation_room(c: *const sift_abi::HostLookupCache, reserve: usize) -> bool {
-    // SAFETY: `c` is a valid `SiftDerivedListCache`.
     unsafe {
         let v = read_ptr(c, OFF_VALIDATION);
         v.is_null() || !sift_mem_would_exceed(v.cast(), reserve)
     }
 }
-
 #[inline]
 unsafe fn cache_room(cx: *mut c_void, need: usize, budget: usize) -> bool {
-    // SAFETY: `cx` is a valid `MemoryContext`.
     unsafe { MemoryContextMemAllocated(cx.cast(), true) + cache_charge(need) <= budget }
 }
-
 unsafe fn str_make(cx: *mut c_void, p: *const c_char, len: u32, hash: u32) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let s = MemoryContextAlloc(cx.cast(), str_size(len)).cast::<u8>();
         *s.cast::<u32>() = len;
@@ -168,8 +133,6 @@ unsafe fn str_make(cx: *mut c_void, p: *const c_char, len: u32, hash: u32) -> *m
         s.cast()
     }
 }
-
-/// Interns a string into the bounded pool or `fallback_cx` (`sift_rs_lookup_str_intern`).
 pub unsafe fn sift_rs_lookup_str_intern(
     c: *mut sift_abi::HostLookupCache,
     p: *const c_char,
@@ -177,7 +140,6 @@ pub unsafe fn sift_rs_lookup_str_intern(
     fallback_cx: *mut sift_abi::HostMemCtx,
     budget: usize,
 ) -> *const c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
         let mut existing = ptr::null();
@@ -210,14 +172,11 @@ pub unsafe fn sift_rs_lookup_str_intern(
         str_make(fallback_cx.cast(), p, len, h)
     }
 }
-
-/// Inserts an entity attribute into the Rust entity cache (`sift_rs_lookup_entity_cache_put`).
 pub unsafe fn sift_rs_lookup_entity_cache_put(
     c: *mut sift_abi::HostLookupCache,
     key: i64,
     attr: *const c_void,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let allow_grow = validation_room(c, cache_charge(4096));
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
@@ -226,10 +185,7 @@ pub unsafe fn sift_rs_lookup_entity_cache_put(
         });
     }
 }
-
-/// Erases a key from the Rust entity cache (`sift_rs_lookup_entity_cache_erase`).
 pub unsafe fn sift_rs_lookup_entity_cache_erase(c: *mut sift_abi::HostLookupCache, key: i64) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
         pg_result(ptr::null_mut(), || {
@@ -237,8 +193,6 @@ pub unsafe fn sift_rs_lookup_entity_cache_erase(c: *mut sift_abi::HostLookupCach
         });
     }
 }
-
-/// Prefetches entity rows for a granule's FK column (`sift_derived_cache_prefetch_entities`).
 pub unsafe fn sift_derived_cache_prefetch_entities(
     c: *mut sift_abi::HostLookupCache,
     fk: *const c_void,
@@ -247,7 +201,6 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
     selected: *const bool,
     granule_cx: *mut sift_abi::HostMemCtx,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if read_ptr(c, OFF_ENTITY_IDX).is_null() || nrows <= 0 {
             return;
@@ -285,14 +238,11 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
         let _ = MemoryContextSwitchTo(old);
     }
 }
-
-/// Resolves an entity attribute by FK (`sift_derived_cache_entity`).
 pub unsafe extern "C" fn sift_derived_cache_entity(
     c: *mut sift_abi::HostLookupCache,
     fk: i64,
     out: *mut *const c_void,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let base = c.cast::<u8>();
         let last_fk_valid = *base.add(OFF_LAST_FK_VALID).cast::<bool>();
@@ -330,10 +280,7 @@ pub unsafe extern "C" fn sift_derived_cache_entity(
         !attr.is_null()
     }
 }
-
-/// Ends active entity and lookup index scans (`sift_derived_cache_end_scans`).
 pub(crate) unsafe fn sift_derived_cache_end_scans(c: *mut sift_abi::HostLookupCache) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if c.is_null() {
             return;
@@ -354,11 +301,8 @@ pub(crate) unsafe fn sift_derived_cache_end_scans(c: *mut sift_abi::HostLookupCa
         }
     }
 }
-
-/// Closes a `SiftDerivedListCache` and all PG resources (`sift_derived_cache_close`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_cache_close(c: *mut sift_abi::HostLookupCache, lock: c_int) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if c.is_null() {
             return;
@@ -384,10 +328,7 @@ pub unsafe extern "C" fn sift_derived_cache_close(c: *mut sift_abi::HostLookupCa
         MemoryContextDelete(read_ptr(c, OFF_ENTRY_CX).cast());
     }
 }
-
-/// MemoryContext reset callback freeing the Rust lookup cache (`sift_rs_lookup_cache_reset_cb`).
 pub unsafe extern "C" fn sift_rs_lookup_cache_reset_cb(arg: *mut sift_abi::HostLookupCache) {
-    // SAFETY: `arg` is a `SiftDerivedListCache`.
     unsafe {
         let rs_cache = read_ptr(arg, OFF_RS_CACHE);
         if !rs_cache.is_null() {
@@ -396,16 +337,11 @@ pub unsafe extern "C" fn sift_rs_lookup_cache_reset_cb(arg: *mut sift_abi::HostL
         }
     }
 }
-
-/// No-op legacy init symbol (`sift_derived_lookup_cache_init`).
 pub(crate) unsafe fn sift_derived_lookup_cache_init(_c: *mut c_void) {}
-
-/// Looks up a key in the Rust lookup LRU (`sift_rs_lookup_find_entry`).
 pub unsafe fn sift_rs_lookup_find_entry(
     c: *mut sift_abi::HostLookupCache,
     key: *const CDerivedLookupKey,
 ) -> *mut CDerivedLookupEntry {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let k = &*key;
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
@@ -420,17 +356,13 @@ pub unsafe fn sift_rs_lookup_find_entry(
         entry.cast()
     }
 }
-
-/// Allocates, copies, and inserts an entry into the lookup LRU (`sift_rs_lookup_cache_key_insert`).
 pub unsafe fn sift_rs_lookup_cache_key_insert(
     c: *mut sift_abi::HostLookupCache,
     key: *const CDerivedLookupKey,
     value: *const CDerivedLookupEntry,
 ) -> *mut CDerivedLookupEntry {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let k = &*key;
-        let val = &*value;
+        let (k, val) = (&*key, &*value);
         let has_btree = !read_ptr(c, OFF_BTREE).is_null();
         let budget = if has_btree {
             LOOKUP_CACHE_BYTES
@@ -441,7 +373,6 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         let scratch_cx = read_ptr(c, OFF_SCRATCH_CX);
         let lookup_cx = read_ptr(c, OFF_LOOKUP_CX);
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
-
         let mut need = maxalign(core::mem::size_of::<CDerivedLookupEntry>());
         for i in 0..3 {
             if k.p[i].is_null() {
@@ -461,10 +392,8 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         if need > budget || !validation_room(c, cache_charge(need)) {
             return ptr::null_mut();
         }
-
         let charge = maxalign(need) + CACHE_ALIGNMENT;
-        let mut members = 0usize;
-        let mut lbytes = 0usize;
+        let (mut members, mut lbytes) = (0usize, 0usize);
         pg_result(ptr::null_mut(), || {
             sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes)
         });
@@ -491,7 +420,6 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         } else if members >= LOOKUP_CACHE_MAX_ENTRIES || !cache_room(lookup_cx, need, budget) {
             return ptr::null_mut();
         }
-
         let e = MemoryContextAlloc(lookup_cx.cast(), need).cast::<CDerivedLookupEntry>();
         *e = *val;
         (*e).charge = charge;

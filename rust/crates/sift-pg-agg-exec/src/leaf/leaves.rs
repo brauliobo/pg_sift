@@ -447,7 +447,6 @@ pub(super) unsafe fn run(op: u32, a: &mut SiftAggLeafArgs, err: *mut SiftErrBuf)
         let [p0, p1, p2, p3, p4, p5, p6, p7, ..] = &mut a.p;
         let [u0, u1, u2, u3, u4, u5, ..] = &mut a.u;
         let [i0, i1, ..] = &mut a.i;
-
         match (LeafOp::from_raw(op), *u0) {
             (Some(LeafOp::FirstInit), _) => sift_pg_first_init(*p0, *p1, *p2, p3, err),
             (Some(LeafOp::FirstPassNew), _) => {

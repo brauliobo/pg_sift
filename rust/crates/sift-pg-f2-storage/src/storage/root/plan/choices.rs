@@ -1,14 +1,3 @@
-//! `sift.index_choices(index)` for Format 2 (replaces `src/host_pg/f2_root_pg_choices.c`).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_wire::tags::SiftSectionTag;
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
@@ -24,18 +13,22 @@ use crate::f2::storage::source_root::{
     sift_f2rs_encoding_label, sift_f2rs_tier_of_level, sift_f2rs_top_k_encodings,
 };
 use crate::guard::{opt_slice, run_ffi};
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_wire::tags::SiftSectionTag;
+use sift_host::SiftError;
 const ENC_SLOTS: usize = 27;
 const TIER_SLOTS: usize = 3;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
 const SIFT_TIER_REMOTE_ONLY: u8 = 1 << 0;
-
 struct SecRow {
     choice: &'static str,
     why: &'static str,
     tags: &'static [u16],
 }
-
 const SECTIONS: &[SecRow] = &[
     SecRow {
         choice: "zone_maps",
@@ -117,14 +110,12 @@ const SECTIONS: &[SecRow] = &[
         tags: &[SiftSectionTag::SecDicts as u16],
     },
 ];
-
 #[derive(Clone)]
 struct ColTally {
     chunks: u64,
     bytes: u64,
     enc: [u64; ENC_SLOTS],
 }
-
 impl Default for ColTally {
     fn default() -> Self {
         Self {
@@ -134,7 +125,6 @@ impl Default for ColTally {
         }
     }
 }
-
 #[derive(Default)]
 struct Tally {
     parts: i32,
@@ -151,20 +141,17 @@ struct Tally {
     sec_bytes: [u64; 13],
     cols: Vec<ColTally>,
 }
-
 use super::prims::{
     sift_f2s3_choices_col_label_try, sift_f2s3_choices_l0_has_try, sift_f2s3_choices_put_row_try,
     sift_f2s3_choices_read_gran_try, sift_f2s3_choices_rel_info_try,
 };
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
-
 fn cstr_bytes(s: &str) -> Vec<u8> {
     let mut v = Vec::with_capacity(s.len() + 1);
     v.extend_from_slice(s.as_bytes());
     v.push(0);
     v
 }
-
 unsafe fn emit_choice(
     rsi: *mut c_void,
     qname: *const c_char,
@@ -197,11 +184,6 @@ unsafe fn emit_choice(
     }
     Ok(())
 }
-
-/// Core implementation of `sift_f2_index_choices` invoked from thin PG SRF entrypoint.
-///
-/// # Safety
-/// `rel`, `rsi`, and `qname` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     rel: *mut sift_abi::HostRel,
@@ -209,14 +191,12 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     qname: *const c_char,
     is_index: bool,
 ) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::zeroed();
                 let mut ncols: c_int = 0;
-                let mut nblocks = 0u32;
-                let mut state_flags = 0u32;
+                let (mut nblocks, mut state_flags) = (0u32, 0u32);
                 let mut ntier: c_int = 0;
                 let mut remote_only: c_int = 0;
                 sift_f2s3_choices_rel_info_try(
@@ -343,7 +323,6 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                 })();
                 pg_mcxt_delete(gcx);
                 tally_res?;
-
                 let layout_val = format!(
                     "{} parts, {} rows ({} dead), {} granules",
                     t.parts, t.rows, t.dead, t.granules

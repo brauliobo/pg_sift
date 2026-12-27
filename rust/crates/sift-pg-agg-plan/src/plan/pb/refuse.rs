@@ -1,30 +1,16 @@
-//! Replaces `src/host_pg/plan_bridge_refuse.c` and the refusal emitter section
-//! of `src/host_pg/plan_bridge.c`.
-//!
-//! All arm pricing, trial save/restore, refusal reporting, EXPLAIN (SIFT) note
-//! reconciliation, and `sift.explain_why` / `sift.refusal_slugs` orchestration
-//! live in Rust; PG catalog, tuplestore, planner, and GUC calls go through
-//! `SIFT_HOST_TRY` leaf ops.
-
 use super::backend;
 use super::backend::query;
-
+use super::cstr_opt;
+use crate::plan::consts::{AGG_REFUSE_COST, AGG_REFUSE_NONE};
+use crate::plan::cost::scope::sift_rs_refusal_arm_why;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::AGG_REFUSE_GROUP_MEMORY;
 use sift_plan_ir::{
     arm_cost_within_fuzz, arm_restore_classify, arm_restore_should_replace, refusal_cat_name,
 };
-
-use crate::plan::cost::scope::sift_rs_refusal_arm_why;
-
-use super::cstr_opt;
-
-use crate::plan::consts::{AGG_REFUSE_COST, AGG_REFUSE_NONE};
-use sift_pg_base::abi::consts::AGG_REFUSE_GROUP_MEMORY;
-
 #[derive(Clone, Debug)]
 pub struct ArmPrice {
     pub name: String,
@@ -47,7 +33,6 @@ pub struct ArmPrice {
     pub coverage: f64,
     pub linked_ratio: f64,
 }
-
 #[derive(Clone, Debug)]
 struct TrialRefusal {
     arm: String,
@@ -56,13 +41,11 @@ struct TrialRefusal {
     scan: f64,
     normal: f64,
 }
-
 #[derive(Clone, Debug)]
 struct SavedArms {
     pub arms: Vec<ArmPrice>,
     deferred: Vec<TrialRefusal>,
 }
-
 #[derive(Debug)]
 pub struct RefuseState {
     pub notice: bool,
@@ -83,7 +66,6 @@ pub struct RefuseState {
     pub executed_preagg_oids: Vec<u32>,
     pub executed_preagg_cx: *mut sift_abi::HostMemCtx,
 }
-
 impl Default for RefuseState {
     fn default() -> Self {
         Self {
@@ -107,19 +89,15 @@ impl Default for RefuseState {
         }
     }
 }
-
 thread_local! {
     pub static REFUSE: RefCell<RefuseState> = RefCell::new(RefuseState::default());
 }
-
 pub fn sync_explain_flag(val: bool) {
     query::explain_refusals(val);
 }
-
 pub fn set_explain_from_state(st: &RefuseState) {
     sync_explain_flag(st.notice || st.count || st.explaining);
 }
-
 pub fn reset_arms_state(st: &mut RefuseState) {
     st.arms.clear();
     st.trial_refusals.clear();
@@ -127,16 +105,13 @@ pub fn reset_arms_state(st: &mut RefuseState) {
     st.cur_query_level = 1;
     st.saved_stack.clear();
 }
-
 #[inline]
 fn is_noting_arms(st: &RefuseState) -> bool {
     !st.why_store.is_null() || st.explaining || st.noticing
 }
-
 pub fn arms_noted() -> bool {
     REFUSE.with(|r| is_noting_arms(&r.borrow()))
 }
-
 pub fn on_assign_notice(newval: bool) {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -144,7 +119,6 @@ pub fn on_assign_notice(newval: bool) {
         set_explain_from_state(&st);
     });
 }
-
 pub fn on_assign_count(newval: bool) {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -152,7 +126,6 @@ pub fn on_assign_count(newval: bool) {
         set_explain_from_state(&st);
     });
 }
-
 pub fn on_forget_cx(arg: *mut c_void) {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -174,7 +147,6 @@ pub fn on_forget_cx(arg: *mut c_void) {
         set_explain_from_state(&st);
     });
 }
-
 pub fn forget_arms() {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -189,16 +161,10 @@ pub fn forget_arms() {
         set_explain_from_state(&st);
     });
 }
-
-// ---- Non-throwing direct C-ABI exports ----
-
-/// Direct C-ABI replacement for `sift_agg_arms_noted`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_arms_noted() -> bool {
     arms_noted()
 }
-
-/// Direct C-ABI replacement for `sift_agg_refuse_enter_level`.
 pub extern "C" fn sift_agg_refuse_enter_level(level: c_int) -> c_int {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -207,24 +173,17 @@ pub extern "C" fn sift_agg_refuse_enter_level(level: c_int) -> c_int {
         prev
     })
 }
-
-/// Direct C-ABI replacement for `sift_agg_refuse_leave_level`.
 pub extern "C" fn sift_agg_refuse_leave_level(prev: c_int) {
     REFUSE.with(|r| {
         r.borrow_mut().cur_query_level = if prev > 0 { prev } else { 1 };
     });
 }
-
-// ---- Watched MemoryContext registration ----
-
 fn watched_cx() -> Result<*mut c_void, SiftError> {
     let cur = REFUSE.with(|r| r.borrow().watched_cx);
     let cx = backend::run::path_properties::scope_context(cur.cast())?;
-
     REFUSE.with(|r| r.borrow_mut().watched_cx = cx.cast());
     Ok(cx)
 }
-
 pub fn arm_why(a: &ArmPrice) -> u32 {
     sift_rs_refusal_arm_why(
         a.used,
@@ -237,7 +196,6 @@ pub fn arm_why(a: &ArmPrice) -> u32 {
         a.why,
     )
 }
-
 pub fn find_or_add_arm(st: &mut RefuseState, name: &str, candidate_oid: u32) -> usize {
     if let Some(idx) = st.arms.iter().position(|x| {
         x.level == st.cur_query_level && x.candidate_oid == candidate_oid && x.name == name
@@ -267,7 +225,6 @@ pub fn find_or_add_arm(st: &mut RefuseState, name: &str, candidate_oid: u32) -> 
     });
     st.arms.len() - 1
 }
-
 pub fn flush_trial_refusals() -> Result<(), SiftError> {
     let pending = REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -288,7 +245,6 @@ pub fn flush_trial_refusals() -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub fn arm_cost_note_rs(arm: &str, scan: f64, note: &str) -> Result<(), SiftError> {
     if !arms_noted() {
         return Ok(());
@@ -303,7 +259,6 @@ pub fn arm_cost_note_rs(arm: &str, scan: f64, note: &str) -> Result<(), SiftErro
     });
     Ok(())
 }
-
 pub fn arm_detail(a: &ArmPrice, explaining: bool) -> Option<String> {
     let why = arm_why(a);
     if why == AGG_REFUSE_COST && why != a.why && explaining && a.normal >= 0.0 {
@@ -327,9 +282,7 @@ pub fn arm_detail(a: &ArmPrice, explaining: bool) -> Option<String> {
         None
     }
 }
-
 use super::refuse_why::{explain_planned_rs, explain_take_rs, report_arm};
-
 fn read_cand(cand_ptr: *const c_void) -> (u32, u32, i32, f64, f64) {
     if cand_ptr.is_null() {
         return (0, 0, -1, -1.0, -1.0);
@@ -343,7 +296,6 @@ fn read_cand(cand_ptr: *const c_void) -> (u32, u32, i32, f64, f64) {
         a.linked_ratio,
     )
 }
-
 fn apply_cand(a: &mut ArmPrice, amoid: u32, cube_ordinal: i32, coverage: f64, linked_ratio: f64) {
     if amoid != 0 {
         a.candidate_am = amoid;
@@ -358,13 +310,10 @@ fn apply_cand(a: &mut ArmPrice, amoid: u32, cube_ordinal: i32, coverage: f64, li
         a.linked_ratio = linked_ratio;
     }
 }
-
 pub fn arm_refused_cstr_rs(arm: &str, why: u32, detail: *const c_char, of_shape: bool) {
-    // SAFETY: caller provides null or valid NUL-terminated C string.
     let det = unsafe { cstr_opt(detail) };
     let _ = arm_refused_rs(arm, why, det, of_shape, 0.0);
 }
-
 pub fn arm_refused_rs(
     arm: &str,
     why: u32,
@@ -390,7 +339,6 @@ pub fn arm_refused_rs(
     });
     Ok(())
 }
-
 fn touch_arms() -> Result<bool, SiftError> {
     if !arms_noted() {
         return Ok(false);
@@ -398,7 +346,6 @@ fn touch_arms() -> Result<bool, SiftError> {
     backend::run::path_properties::touch_transaction()?;
     Ok(true)
 }
-
 pub fn arm_candidate_refused_rs(
     arm: &str,
     cand_oid: u32,
@@ -427,7 +374,6 @@ pub fn arm_candidate_refused_rs(
     });
     Ok(())
 }
-
 pub fn arms_save_rs() -> *mut c_void {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -442,11 +388,9 @@ pub fn arms_save_rs() -> *mut c_void {
         st.trial_refusals.clear();
         st.trial_depth += 1;
         st.saved_stack.push(Some(saved));
-        // 1-based non-null opaque token
         st.saved_stack.len() as *mut c_void
     })
 }
-
 pub fn arms_restore_rs(
     saved: *mut c_void,
     cost_arm: Option<&str>,
@@ -546,7 +490,6 @@ pub fn arms_restore_rs(
     });
     Ok(())
 }
-
 pub fn agg_refuse_rs(
     arm: &str,
     why: u32,
@@ -574,7 +517,6 @@ pub fn agg_refuse_rs(
     }
     report_arm(arm, why, detail, false, scan, normal, None, None)
 }
-
 pub(super) fn arm_priced_spill(
     name: *mut c_void,
     rows: f64,
@@ -587,7 +529,6 @@ pub(super) fn arm_priced_spill(
         return Ok(());
     }
     backend::run::path_properties::touch_transaction()?;
-    // SAFETY: C caller passes valid arm string.
     let arm = unsafe { cstr_opt(name.cast()) }.unwrap_or("");
     let detail = unsafe { cstr_opt(detail.cast()) };
     REFUSE.with(|r| {
@@ -610,7 +551,6 @@ pub(super) fn arm_priced_spill(
     });
     Ok(())
 }
-
 pub(super) fn export_explain_begin() -> Result<(), SiftError> {
     let cx = watched_cx()?;
     REFUSE.with(|r| {
@@ -626,7 +566,6 @@ pub(super) fn export_explain_begin() -> Result<(), SiftError> {
     });
     Ok(())
 }
-
 pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
     let skip = REFUSE.with(|r| {
         let st = r.borrow();
@@ -643,15 +582,12 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub(super) fn export_explain_planned(ps: *mut c_void) -> Result<(), SiftError> {
     explain_planned_rs(ps)
 }
-
 pub(super) fn export_explain_take() -> Result<*mut c_void, SiftError> {
     Ok(explain_take_rs()?)
 }
-
 pub(super) fn export_agg_refuse(
     ar: *mut c_void,
     dt: *mut c_void,
@@ -659,13 +595,12 @@ pub(super) fn export_agg_refuse(
     sc: f64,
     nm: f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: C caller passes valid C strings.
-    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
-    // SAFETY: C caller passes null or valid C string.
-    let detail = unsafe { cstr_opt(dt.cast()) };
-    agg_refuse_rs(arm, w, detail, sc, nm)
+    unsafe {
+        let arm = cstr_opt(ar.cast()).unwrap_or("");
+        let detail = cstr_opt(dt.cast());
+        agg_refuse_rs(arm, w, detail, sc, nm)
+    }
 }
-
 pub(super) fn export_arm_cand_priced(
     ar: *mut c_void,
     c: *mut c_void,
@@ -675,7 +610,6 @@ pub(super) fn export_arm_cand_priced(
     if !touch_arms()? {
         return Ok(());
     }
-    // SAFETY: C caller passes valid arm string.
     let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
     let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
     REFUSE.with(|r| {
@@ -696,7 +630,6 @@ pub(super) fn export_arm_cand_priced(
     });
     Ok(())
 }
-
 pub(super) fn export_arm_cand_refused(
     ar: *mut c_void,
     c: *mut c_void,
@@ -704,19 +637,17 @@ pub(super) fn export_arm_cand_refused(
     w: u32,
     os: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: C caller passes valid arm string.
-    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
-    let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
-    // SAFETY: C caller passes null or valid detail string.
-    let detail = unsafe { cstr_opt(dt.cast()) };
-    arm_candidate_refused_rs(arm, oid, amoid, cube_ord, cov, lr, w, detail, os)
+    unsafe {
+        let arm = cstr_opt(ar.cast()).unwrap_or("");
+        let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
+        let detail = cstr_opt(dt.cast());
+        arm_candidate_refused_rs(arm, oid, amoid, cube_ord, cov, lr, w, detail, os)
+    }
 }
-
 pub(super) fn export_arm_used(ar: *mut c_void, lv: c_int) -> Result<(), SiftError> {
     if !touch_arms()? {
         return Ok(());
     }
-    // SAFETY: C caller passes valid arm string.
     let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
     let prev = sift_agg_refuse_enter_level(lv);
     REFUSE.with(|r| {
@@ -727,62 +658,61 @@ pub(super) fn export_arm_used(ar: *mut c_void, lv: c_int) -> Result<(), SiftErro
     sift_agg_refuse_leave_level(prev);
     Ok(())
 }
-
 pub(super) fn export_arm_refused_by(
     ar: *mut c_void,
     dt: *mut c_void,
     w: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: C caller passes valid strings.
-    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
-    let detail = unsafe { cstr_opt(dt.cast()) };
-    arm_refused_rs(arm, w, detail, false, 0.0)
+    unsafe {
+        let arm = cstr_opt(ar.cast()).unwrap_or("");
+        let detail = cstr_opt(dt.cast());
+        arm_refused_rs(arm, w, detail, false, 0.0)
+    }
 }
-
 pub(super) fn export_arm_refused_rows(
     ar: *mut c_void,
     dt: *mut c_void,
     w: u32,
     rw: f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: C caller passes valid strings.
-    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
-    let detail = unsafe { cstr_opt(dt.cast()) };
-    arm_refused_rs(arm, w, detail, false, rw)
+    unsafe {
+        let arm = cstr_opt(ar.cast()).unwrap_or("");
+        let detail = cstr_opt(dt.cast());
+        arm_refused_rs(arm, w, detail, false, rw)
+    }
 }
-
 pub(super) fn export_arm_refused_cat(
     ar: *mut c_void,
     dt: *mut c_void,
     w: u32,
     ct: u32,
 ) -> Result<(), SiftError> {
-    if !touch_arms()? {
-        return Ok(());
-    }
-    // SAFETY: C caller passes valid strings.
-    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
-    let detail = unsafe { cstr_opt(dt.cast()) };
-    let cat_name = refusal_cat_name(ct);
-    let combined = match detail {
-        Some(d) => format!("{cat_name}: {d}"),
-        None => cat_name.to_string(),
-    };
-    REFUSE.with(|r| {
-        let mut st = r.borrow_mut();
-        let idx = find_or_add_arm(&mut st, arm, 0);
-        let ap = &mut st.arms[idx];
-        if ap.why != AGG_REFUSE_NONE && ap.detail.is_some() {
-            return;
+    unsafe {
+        if !touch_arms()? {
+            return Ok(());
         }
-        ap.why = w;
-        ap.detail = Some(combined);
-        ap.of_shape = false;
-        ap.why_rows = f64::INFINITY;
-    });
-    Ok(())
+        let arm = cstr_opt(ar.cast()).unwrap_or("");
+        let detail = cstr_opt(dt.cast());
+        let cat_name = refusal_cat_name(ct);
+        let combined = match detail {
+            Some(d) => format!("{cat_name}: {d}"),
+            None => cat_name.to_string(),
+        };
+        REFUSE.with(|r| {
+            let mut st = r.borrow_mut();
+            let idx = find_or_add_arm(&mut st, arm, 0);
+            let ap = &mut st.arms[idx];
+            if ap.why != AGG_REFUSE_NONE && ap.detail.is_some() {
+                return;
+            }
+            ap.why = w;
+            ap.detail = Some(combined);
+            ap.of_shape = false;
+            ap.why_rows = f64::INFINITY;
+        });
+        Ok(())
+    }
 }
-
 pub(super) fn export_arms_restore(
     sv: *mut c_void,
     ca: *mut c_void,
@@ -790,15 +720,12 @@ pub(super) fn export_arms_restore(
     sc: f64,
     nm: f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: C caller passes null or valid cost_arm string.
     let cost_arm = unsafe { cstr_opt(ca.cast()) };
     arms_restore_rs(sv, cost_arm, pm, sc, nm)
 }
-
 pub(super) fn export_refuse_init() -> Result<(), SiftError> {
     backend::run::path_properties::refuse_init_pg()
 }
-
 pub(super) fn export_note_preagg_used(oid: u32) -> Result<(), SiftError> {
     let oid = oid;
     if oid != 0 {

@@ -1,17 +1,5 @@
-//! Shared part/payload/sel/comp/dim/dist caches and solo-arm helpers (`two_preagg_shared.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_f2_agg::two_preagg::cohort::{WholeGenSet, dist_ref_capacity};
-use sift_f2_agg::two_preagg::comp_exec::{two_dist_span_ok, two_init_dist_slots};
-use sift_f2_agg::two_preagg::shared_coord::{
-    SharedGranKey, SharedPartKey, SharedPartVal, TwoSharedCacheState,
-};
-
 use crate::common::{err_failed, sift_host_pg_mcxt_reset};
+use crate::consts::SIFT_PART_READ_PAGE_SZ;
 use crate::preagg::cells::CSiftPreaggDistRef;
 use crate::preagg::elem::sift_agg_preagg_cell_range_matches;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
@@ -32,52 +20,51 @@ use crate::two::core::pg::{
 };
 use crate::two::fold::par::{TwoDistInput, TwoDistSet, TwoFoldGran, two_preagg_batch_flush_rs};
 use crate::two::star_read::CSiftPreaggReadSpec;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_f2_agg::two_preagg::cohort::{WholeGenSet, dist_ref_capacity};
+use sift_f2_agg::two_preagg::comp_exec::{two_dist_span_ok, two_init_dist_slots};
+use sift_f2_agg::two_preagg::shared_coord::{
+    SharedGranKey, SharedPartKey, SharedPartVal, TwoSharedCacheState,
+};
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart, CPreaggSpan};
-
-use crate::consts::SIFT_PART_READ_PAGE_SZ;
-
 pub(crate) struct TwoSharedSel {
     pub refs: u32,
     pub nsel: u32,
     pub pass: Vec<bool>,
     pub sel: Vec<u32>,
 }
-
 pub(crate) struct TwoSharedComp {
     pub refs: u32,
     pub gran: CPreaggGran,
     pub ix: CTwoCompIndex,
 }
-
 pub(crate) struct TwoSharedDim {
     pub refs: u32,
     pub ok: bool,
     pub vals: Vec<CTwoKeyValue>,
     pub valid: Vec<u8>,
 }
-
 pub(crate) struct TwoSharedDist {
     pub refs: u32,
     pub sets: Vec<TwoDistSet>,
     pub values: Vec<i64>,
 }
-
 #[inline]
 pub(crate) unsafe fn two_shared_sel_ref(s: *mut TwoSharedSel) {
     if !s.is_null() {
-        // SAFETY: `s` is a valid heap-boxed `TwoSharedSel` on the main thread.
         unsafe { (*s).refs += 1 };
     }
 }
-
 #[inline]
 pub(crate) unsafe fn two_shared_sel_unref(s: *mut TwoSharedSel) {
     if !s.is_null() {
-        // SAFETY: `s` was created with `Box::into_raw`.
         unsafe {
             (*s).refs -= 1;
             if (*s).refs == 0 {
@@ -86,19 +73,15 @@ pub(crate) unsafe fn two_shared_sel_unref(s: *mut TwoSharedSel) {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn two_shared_comp_ref(c: *mut TwoSharedComp) {
     if !c.is_null() {
-        // SAFETY: `c` is a valid heap-boxed `TwoSharedComp`.
         unsafe { (*c).refs += 1 };
     }
 }
-
 #[inline]
 pub(crate) unsafe fn two_shared_comp_unref(c: *mut TwoSharedComp) {
     if !c.is_null() {
-        // SAFETY: `c` was created with `Box::into_raw`.
         unsafe {
             (*c).refs -= 1;
             if (*c).refs == 0 {
@@ -111,19 +94,15 @@ pub(crate) unsafe fn two_shared_comp_unref(c: *mut TwoSharedComp) {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn two_shared_dim_ref(d: *mut TwoSharedDim) {
     if !d.is_null() {
-        // SAFETY: `d` is a valid heap-boxed `TwoSharedDim`.
         unsafe { (*d).refs += 1 };
     }
 }
-
 #[inline]
 pub(crate) unsafe fn two_shared_dim_unref(d: *mut TwoSharedDim) {
     if !d.is_null() {
-        // SAFETY: `d` was created with `Box::into_raw`.
         unsafe {
             (*d).refs -= 1;
             if (*d).refs == 0 {
@@ -132,19 +111,15 @@ pub(crate) unsafe fn two_shared_dim_unref(d: *mut TwoSharedDim) {
         }
     }
 }
-
 #[inline]
 pub(crate) unsafe fn two_shared_dist_ref(d: *mut TwoSharedDist) {
     if !d.is_null() {
-        // SAFETY: `d` is a valid heap-boxed `TwoSharedDist`.
         unsafe { (*d).refs += 1 };
     }
 }
-
 #[inline]
 pub(crate) unsafe fn two_shared_dist_unref(d: *mut TwoSharedDist) {
     if !d.is_null() {
-        // SAFETY: `d` was created with `Box::into_raw`.
         unsafe {
             (*d).refs -= 1;
             if (*d).refs == 0 {
@@ -153,8 +128,6 @@ pub(crate) unsafe fn two_shared_dist_unref(d: *mut TwoSharedDist) {
         }
     }
 }
-
-/// Pure Rust shared-scan coordinator replacing C `struct TwoSharedScan`.
 pub(crate) struct TwoSharedScanState {
     pub ctxs: *mut CTwoPreaggCtx,
     pub narms: usize,
@@ -176,7 +149,6 @@ pub(crate) struct TwoSharedScanState {
     pub part_mem: CSiftMemTracker,
     pub part_cx: *mut HostMemCtx,
 }
-
 #[inline]
 pub(crate) fn two_preagg_dist_cap(pb: &CTwoPartBind, j: usize) -> u32 {
     if pb.dist_str[j] {
@@ -185,17 +157,10 @@ pub(crate) fn two_preagg_dist_cap(pb: &CTwoPartBind, j: usize) -> u32 {
         TWO_PAG_DIST_PACKED_MAX
     }
 }
-
 #[inline]
 pub(crate) fn two_preagg_dist_capacity(dref: &CSiftPreaggDistRef) -> u32 {
     dist_ref_capacity(dref.mode, dref.len, dref.count)
 }
-
-/// Decodes one distinct reference `dref` from a prefetched byte span into `values_out` at `*off`.
-///
-/// # Safety
-/// `base_bytes` must cover `[dref.off - base_off, +dref.len)` when `dref.len != 0`, and
-/// `values_out` must cover `*off + cap` entries.
 pub(crate) unsafe fn decode_dist_ref_set(
     dref: &CSiftPreaggDistRef,
     base_bytes: *const u8,
@@ -209,7 +174,6 @@ pub(crate) unsafe fn decode_dist_ref_set(
         return;
     }
     let cap = cap_limit.min(two_preagg_dist_capacity(dref));
-    // SAFETY: caller guarantees `base_bytes` and `values_out` cover the requested slices.
     unsafe {
         let bytes: *const u8 = if dref.len != 0 {
             base_bytes.add((u64::from(dref.off) - base_off) as usize)
@@ -226,7 +190,6 @@ pub(crate) unsafe fn decode_dist_ref_set(
     }
     *off += cap;
 }
-
 pub(crate) unsafe fn two_preagg_month_matches(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
@@ -235,7 +198,6 @@ pub(crate) unsafe fn two_preagg_month_matches(
     nmatch: *mut u32,
 ) -> bool {
     let d = pb.eb.range_month_dim;
-    // SAFETY: `grp`, `pb.pp`, `ctx.u->pipe` are valid.
     unsafe {
         if (((*grp).dim_null_mask >> (d as u32)) & 1) != 0 {
             return false;
@@ -254,12 +216,10 @@ pub(crate) unsafe fn two_preagg_month_matches(
         ) && *nmatch > 0
     }
 }
-
 pub(crate) fn two_preagg_has_viable_stored(ctx: &CTwoPreaggCtx) -> bool {
     if ctx.stored.is_null() {
         return false;
     }
-    // SAFETY: `ctx.stored` is a PG `List *` of `CSiftPreaggStored *`.
     unsafe {
         let list = pg_list_ptrs(ctx.stored);
         for (idx, &sp) in list.iter().enumerate() {
@@ -271,13 +231,11 @@ pub(crate) fn two_preagg_has_viable_stored(ctx: &CTwoPreaggCtx) -> bool {
         false
     }
 }
-
 pub(crate) fn two_preagg_init_dist(
     f: &mut TwoFoldGran,
     cd: &CSiftPreaggCubeDesc,
     ctx: &CTwoPreaggCtx,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nb = if cd.bin_meas != 0 { TWO_DIST_BINS } else { 1 };
         let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
@@ -317,7 +275,6 @@ pub(crate) fn two_preagg_init_dist(
         }
     }
 }
-
 pub(crate) unsafe fn two_preagg_read_dist(
     f: &mut TwoFoldGran,
     cd: &CSiftPreaggCubeDesc,
@@ -326,9 +283,7 @@ pub(crate) unsafe fn two_preagg_read_dist(
     err: *mut SiftErrBuf,
 ) -> u64 {
     let mut lo = u64::MAX;
-    let mut hi = 0u64;
-    let mut used = 0u64;
-    // SAFETY: `f.sel` covers `f.nsel` valid cell indices.
+    let (mut hi, mut used) = (0u64, 0u64);
     unsafe {
         if f.nsets != 0 {
             for si in 0..(f.nsel as usize) {
@@ -363,13 +318,11 @@ pub(crate) unsafe fn two_preagg_read_dist(
         span
     }
 }
-
 pub(crate) unsafe fn two_preagg_bind_part(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `ctx`, `o` are valid.
     unsafe {
         if !ctx.shared.is_null() {
             two_preagg_shared_flush_all(ctx.shared, err);
@@ -379,8 +332,7 @@ pub(crate) unsafe fn two_preagg_bind_part(
         return_on_error!(err);
         let _ = sift_host_pg_mcxt_reset(ctx.part_cx, err);
         return_on_error!(err);
-        let offer = &*o;
-        let mut len = 0u64;
+        let (offer, mut len) = (&*o, 0u64);
         ctx.exceptions = sift_f2e_pg_read_sec_in_cx(
             offer.rel,
             offer.part.cast(),
@@ -390,7 +342,6 @@ pub(crate) unsafe fn two_preagg_bind_part(
             err,
         );
         return_on_error!(err);
-        // `sizeof(SiftVariantExcSummary) == 12` (verified in f2d_storage_ffi).
         ctx.nexceptions = if ctx.exceptions.is_null() {
             0
         } else {
@@ -400,7 +351,6 @@ pub(crate) unsafe fn two_preagg_bind_part(
         ctx.bound = false;
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_open_part(
     shared_p: *mut c_void,
@@ -416,7 +366,6 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
     if shared_p.is_null() || record.is_null() {
         return false;
     }
-    // SAFETY: `shared_p`, `rel`, `o`, `record` are valid.
     unsafe {
         let sh = &mut *shared_p.cast::<TwoSharedScanState>();
         let relid = sift_f2pg_two_rel_id(rel);
@@ -497,7 +446,6 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_read_gran(
     shared_p: *mut c_void,
@@ -511,7 +459,6 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
     out: &mut CPreaggGran,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `shared_p`, `rel`, `pp` are valid.
     unsafe {
         let sh = &mut *shared_p.cast::<TwoSharedScanState>();
         let key = SharedGranKey {
@@ -578,12 +525,10 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
         }
     }
 }
-
 pub(crate) unsafe fn two_preagg_shared_reset_cache(
     sh: &mut TwoSharedScanState,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: cached pointers were inserted with refcount >= 1 by the helpers below.
     unsafe {
         sh.caches.reset_granule_caches(
             |p| preagg_span_unref((*(p as *mut CPreaggGran)).span),
@@ -595,12 +540,10 @@ pub(crate) unsafe fn two_preagg_shared_reset_cache(
         let _ = sift_host_pg_mcxt_reset(sh.cache_cx, err);
     }
 }
-
 pub(crate) unsafe fn two_preagg_shared_flush_all(shared_p: *mut c_void, err: *mut SiftErrBuf) {
     if shared_p.is_null() {
         return;
     }
-    // SAFETY: `shared_p` is a live `TwoSharedScanState`.
     unsafe {
         let sh = &*shared_p.cast::<TwoSharedScanState>();
         for i in 0..sh.narms {
@@ -611,5 +554,4 @@ pub(crate) unsafe fn two_preagg_shared_flush_all(shared_p: *mut c_void, err: *mu
         }
     }
 }
-
 pub(crate) use super::cache_gran::*;

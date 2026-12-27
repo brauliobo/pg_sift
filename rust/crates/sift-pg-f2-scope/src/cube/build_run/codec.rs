@@ -1,15 +1,12 @@
 use super::*;
-
 unsafe fn len_open(out: *mut StringInfoDataC, at_out: &mut u32) {
-    // SAFETY: appends 4-byte length placeholder.
-    let at = unsafe { (*out).len } as u32;
-    *at_out = at;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { strinfo_append(out, ptr::from_ref(&at).cast::<c_void>(), 4) };
+    unsafe {
+        let at = ((*out).len) as u32;
+        *at_out = at;
+        strinfo_append(out, ptr::from_ref(&at).cast::<c_void>(), 4);
+    }
 }
-
 fn len_close(out: &mut StringInfoDataC, at: u32) {
-    // SAFETY: patches 4-byte length at `at`.
     unsafe {
         let len = (out.len as u32) - at - 4;
         ptr::copy_nonoverlapping(
@@ -19,18 +16,14 @@ fn len_close(out: &mut StringInfoDataC, at: u32) {
         );
     }
 }
-
 unsafe fn put_u32(out: *mut StringInfoDataC, v: u32) {
-    // SAFETY: appends `u32`.
     unsafe { strinfo_append(out, ptr::from_ref(&v).cast::<c_void>(), 4) };
 }
-
 unsafe fn put_cube(
     out: *mut StringInfoDataC,
     c: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut at = 0u32;
         len_open(out, &mut at);
@@ -41,11 +34,6 @@ unsafe fn put_cube(
         st
     }
 }
-
-/// FFI entrypoint for `sift_key_tables_put`.
-///
-/// # Safety
-/// `out`, `all`, `months`, and `days` must be valid.
 pub unsafe fn sift_rs_f2a_key_tables_put(
     out: *mut StringInfoDataC,
     all: *const SiftScopeCubeAccC,
@@ -53,7 +41,6 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
     days: *const SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::try_status!(put_cube(out, all, err));
         let mr = &*months;
@@ -71,12 +58,10 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
         st
     }
 }
-
 unsafe fn put_rings(out: *mut StringInfoDataC, ring: *const SiftTopKHeapC, nrings: u32) {
-    for rq in unsafe { sift_pg_base::guard::opt_slice(ring, nrings as usize) } {
-        let dropped = u8::from(rq.dropped);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
+    unsafe {
+        for rq in sift_pg_base::guard::opt_slice(ring, nrings as usize) {
+            let dropped = u8::from(rq.dropped);
             put_u32(out, rq.n);
             strinfo_append(out, ptr::from_ref(&dropped).cast::<c_void>(), 1);
             strinfo_append(out, ptr::from_ref(&rq.excl_bits).cast::<c_void>(), 8);
@@ -90,9 +75,7 @@ unsafe fn put_rings(out: *mut StringInfoDataC, ring: *const SiftTopKHeapC, nring
         }
     }
 }
-
 unsafe fn put_mmap(out: *mut StringInfoDataC, mr: &SiftMonthMapAccC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         put_u32(out, mr.n);
         for entry in sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) {
@@ -104,7 +87,6 @@ unsafe fn put_mmap(out: *mut StringInfoDataC, mr: &SiftMonthMapAccC) {
         }
     }
 }
-
 pub(super) unsafe fn put_key(
     v: &SiftBuildViewC,
     k: *const KeyAccC,
@@ -114,24 +96,22 @@ pub(super) unsafe fn put_key(
     out: &mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `k` and `v.nrings` are valid.
-    let kr = unsafe { &*k };
-    let total_nodes = nnodes + u32::from(!extra.is_null());
-    let rk = RawKey {
-        member_total: kr.member_total,
-        spill_file: kr.spill_file,
-        spill_pad: 0,
-        spill_off: kr.spill_off,
-        narrivals: kr.narrivals,
-        spill_arrival: kr.spill_arrival,
-        nnodes: total_nodes,
-        has_null_time: kr.has_null_time,
-        l2_from_l1: kr.l2_from_l1,
-        has_excl: !kr.excl.is_null(),
-        pad0: 0,
-    };
-    // SAFETY: appends `RawKey`, nodes, tables, rings, and monthmap.
     unsafe {
+        let kr = &*k;
+        let total_nodes = nnodes + u32::from(!extra.is_null());
+        let rk = RawKey {
+            member_total: kr.member_total,
+            spill_file: kr.spill_file,
+            spill_pad: 0,
+            spill_off: kr.spill_off,
+            narrivals: kr.narrivals,
+            spill_arrival: kr.spill_arrival,
+            nnodes: total_nodes,
+            has_null_time: kr.has_null_time,
+            l2_from_l1: kr.l2_from_l1,
+            has_excl: !kr.excl.is_null(),
+            pad0: 0,
+        };
         strinfo_append(
             out,
             ptr::from_ref(&rk).cast::<c_void>(),
@@ -147,34 +127,30 @@ pub(super) unsafe fn put_key(
         if !extra.is_null() {
             strinfo_append(out, extra.cast::<c_void>(), size_of::<NodeRecC>());
         }
-    }
-    crate::try_status!(
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_f2a_key_tables_put(out, &kr.l2_all, &kr.l2_months, &kr.l2_days, err) }
-    );
-    if !kr.excl.is_null() {
-        // SAFETY: `kr.excl` is non-null.
-        let er = unsafe { &*kr.excl };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_key_tables_put(out, &er.all, &er.months, &er.days, err)
-        });
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe {
+        crate::try_status!(sift_rs_f2a_key_tables_put(
+            out,
+            &kr.l2_all,
+            &kr.l2_months,
+            &kr.l2_days,
+            err
+        ));
+        if !kr.excl.is_null() {
+            let er = &*kr.excl;
+            crate::try_status!(sift_rs_f2a_key_tables_put(
+                out, &er.all, &er.months, &er.days, err
+            ));
+        }
         put_rings(out, kr.ring, *v.nrings);
         put_mmap(out, &kr.mmap);
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(super) unsafe fn rd_bytes(
     r: &mut RawRd,
     dst: *mut u8,
     n: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rem = r.end.offset_from(r.p) as usize;
         if rem < n {
@@ -191,24 +167,20 @@ pub(super) unsafe fn rd_bytes(
         SiftStatus::Ok
     }
 }
-
 unsafe fn rd_u32(r: &mut RawRd, out: &mut u32, err: *mut SiftErrBuf) -> SiftStatus {
     let mut b = [0u8; 4];
-    // SAFETY: reads 4 bytes.
     let st = unsafe { rd_bytes(r, b.as_mut_ptr(), 4, err) };
     if st.is_ok() {
         *out = u32::from_ne_bytes(b);
     }
     st
 }
-
 unsafe fn rd_blob(
     r: &mut RawRd,
     ptr_out: &mut *const c_char,
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut len = 0u32;
         crate::try_status!(rd_u32(r, &mut len, err));
@@ -226,44 +198,43 @@ unsafe fn rd_blob(
         SiftStatus::Ok
     }
 }
-
 unsafe fn rd_and_merge_cube(
     r: &mut RawRd,
     err_msg: &str,
     err: *mut SiftErrBuf,
     merge_fn: impl FnOnce(*const SiftScopeCubeAccC) -> SiftStatus,
 ) -> SiftStatus {
-    let mut p = ptr::null();
-    let mut len = 0u32;
-    // SAFETY: reads cube blob and undumps it.
-    crate::try_status!(unsafe { rd_blob(r, &mut p, &mut len, err) });
-    let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    let mut ok = false;
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    crate::try_status!(unsafe { sift_rs_f2a_scube_undump(p, len, c.as_mut_ptr(), &mut ok, err) });
-    if !ok {
-        return set_err(err, SiftStatus::ErrInvariant, err_msg);
+    unsafe {
+        let (mut p, mut len) = (ptr::null(), 0u32);
+        crate::try_status!(rd_blob(r, &mut p, &mut len, err));
+        let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let mut ok = false;
+        crate::try_status!(sift_rs_f2a_scube_undump(
+            p,
+            len,
+            c.as_mut_ptr(),
+            &mut ok,
+            err
+        ));
+        if !ok {
+            return set_err(err, SiftStatus::ErrInvariant, err_msg);
+        }
+        let st = merge_fn(c.as_ptr());
+        sift_scube_free(c.as_mut_ptr());
+        st
     }
-    let st = merge_fn(c.as_ptr());
-    // SAFETY: frees temporary cube.
-    unsafe { sift_scube_free(c.as_mut_ptr()) };
-    st
 }
-
 unsafe fn fold_cube(
     r: &mut RawRd,
     dst: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads, undumps, and merges cube into `dst`.
     unsafe {
         rd_and_merge_cube(r, "scope build: a damaged cube in a run record", err, |c| {
-            // SAFETY: merges temporary cube into `dst`.
             sift_rs_f2a_scube_merge(dst, c, ptr::null(), err)
         })
     }
 }
-
 unsafe fn fold_tables(
     shape: SiftScopeShapeC,
     r: &mut RawRd,
@@ -272,7 +243,6 @@ unsafe fn fold_tables(
     days: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::try_status!(fold_cube(r, all, err));
         let mut nmonths = 0u32;
@@ -289,8 +259,7 @@ unsafe fn fold_tables(
                 },
             ));
         }
-        let mut p = ptr::null();
-        let mut len = 0u32;
+        let (mut p, mut len) = (ptr::null(), 0u32);
         crate::try_status!(rd_blob(r, &mut p, &mut len, err));
         let mut ok = false;
         crate::try_status!(sift_rs_f2a_l1_days_read(p, len, days, &mut ok, err));
@@ -304,11 +273,6 @@ unsafe fn fold_tables(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_key_tables_fold`.
-///
-/// # Safety
-/// `p`, `end`, `all`, `months`, `days`, and `next_out` must be valid.
 pub unsafe fn sift_rs_f2a_key_tables_fold(
     p: *const c_char,
     end: *const c_char,
@@ -319,32 +283,28 @@ pub unsafe fn sift_rs_f2a_key_tables_fold(
     next_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = RawRd {
-        p: p.cast::<u8>(),
-        end: end.cast::<u8>(),
-    };
-    // SAFETY: folds key tables and returns updated pointer.
-    let st = unsafe { fold_tables(shape, &mut r, all, months, days, err) };
-    if st.is_ok() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *next_out = r.p.cast::<c_char>() };
+    unsafe {
+        let mut r = RawRd {
+            p: p.cast::<u8>(),
+            end: end.cast::<u8>(),
+        };
+        let st = fold_tables(shape, &mut r, all, months, days, err);
+        if st.is_ok() {
+            *next_out = r.p.cast::<c_char>();
+        }
+        st
     }
-    st
 }
-
 unsafe fn fold_rings(
     v: &SiftBuildViewC,
     r: &mut RawRd,
     k: &mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nrings = (*v.nrings) as usize;
         for q in 0..nrings {
-            let mut n = 0u32;
-            let mut dropped = 0u8;
-            let mut excl_bits = 0u64;
+            let (mut n, mut dropped, mut excl_bits) = (0u32, 0u8, 0u64);
             crate::try_status!(rd_u32(r, &mut n, err));
             crate::try_status!(rd_bytes(r, &mut dropped, 1, err));
             crate::try_status!(rd_bytes(
@@ -371,42 +331,38 @@ unsafe fn fold_rings(
         SiftStatus::Ok
     }
 }
-
 unsafe fn rd_u32_val(r: &mut RawRd, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
     let mut v = 0u32;
-    // SAFETY: reads u32 from `r`.
     let st = unsafe { rd_u32(r, &mut v, err) };
     if st.is_ok() { Ok(v) } else { Err(st) }
 }
-
 unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: reads month map entry count.
-    let n = match unsafe { rd_u32_val(r, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    for _ in 0..n {
-        // SAFETY: reads month id and ordinal count.
-        let (mo_u, nord) =
-            match unsafe { rd_u32_val(r, err).and_then(|m| Ok((m, rd_u32_val(r, err)?))) } {
+    unsafe {
+        let n = match rd_u32_val(r, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        for _ in 0..n {
+            let (mo_u, nord) = match rd_u32_val(r, err).and_then(|m| Ok((m, rd_u32_val(r, err)?))) {
                 Ok(v) => v,
                 Err(st) => return st,
             };
-        for _ in 0..nord {
-            // SAFETY: reads ordinal offset.
-            let o = match unsafe { rd_u32_val(r, err) } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            crate::try_status!(unsafe {
-                sift_rs_f2a_mmap_add(&mut (*k).mmap, mo_u as i32, base + o, err)
-            });
+            for _ in 0..nord {
+                let o = match rd_u32_val(r, err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+                crate::try_status!(sift_rs_f2a_mmap_add(
+                    &mut (*k).mmap,
+                    mo_u as i32,
+                    base + o,
+                    err
+                ));
+            }
         }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub(super) unsafe fn fold_key_body(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -417,7 +373,6 @@ pub(super) unsafe fn fold_key_body(
     run_nodes_out: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rn_len = u64::from(rk.nnodes) * (size_of::<NodeRecC>() as u64);
         let rem = r.end.offset_from(r.p) as u64;
@@ -462,14 +417,11 @@ pub(super) unsafe fn fold_key_body(
                 "scope build: a run record longer than its key",
             );
         }
-
         (*k).member_total += rk.member_total;
         (*k).has_null_time |= rk.has_null_time;
-
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn fold_key(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -480,7 +432,6 @@ pub(super) unsafe fn fold_key(
     nodes: *mut SiftScopePoolC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_bld_phase_visit(1);
         let mut rk = MaybeUninit::<RawKey>::zeroed();
@@ -497,7 +448,6 @@ pub(super) unsafe fn fold_key(
             (*k).spill_file = rk.spill_file;
             (*k).spill_off = rk.spill_off;
             (*k).spill_arrival = rk.spill_arrival;
-
             crate::try_status!(sift_rs_f2a_sbld_unspill(
                 b, k, l1_sec, &run_nodes, rk.nnodes, err
             ));
@@ -524,5 +474,4 @@ pub(super) unsafe fn fold_key(
         SiftStatus::Ok
     }
 }
-
 /* ---- Runs: write, cut, merge, raw iterator ---- */

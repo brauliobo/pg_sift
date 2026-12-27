@@ -1,19 +1,4 @@
-//! Direct Rust `PgAstHost` engine for `sift_vec::cte_plan_ops::lateral_engine`,
-//! replacing `src/host_pg/agg_plan_pl_lateral_inline.c` (all mutators and walkers in Rust).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::pg;
-use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
-use sift_host::SiftError;
-use sift_plan_ir::pg_ast::PgPtr;
-use sift_vec::cte_plan::lateral_engine::run_drop_level;
-use sift_vec::cte_plan::lateral_engine::run_inline_laterals;
-use sift_vec::cte_plan::lateral_engine::run_inline_mappings;
-use sift_vec::cte_plan::lateral_engine::run_lateral_raising_ok;
-use sift_vec::cte_plan::lateral_engine::run_place_dimension_unnests;
-use sift_vec::cte_plan::pg::PgAstHost;
-
 use crate::plan::bridge::pg_ast::pg_equal;
 use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
 use crate::plan::cte::engines::pg_cb_rs;
@@ -35,7 +20,15 @@ use crate::plan::cte::tree::{
     walk_children, walk_expr, walk_query,
 };
 use crate::plan::host::client::read;
-
+use crate::plan::host::pg;
+use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
+use sift_host::SiftError;
+use sift_plan_ir::pg_ast::PgPtr;
+use sift_vec::cte_plan::lateral_engine::{
+    run_drop_level, run_inline_laterals, run_inline_mappings, run_lateral_raising_ok,
+    run_place_dimension_unnests,
+};
+use sift_vec::cte_plan::pg::PgAstHost;
 struct InlineSpec {
     rti: u32,
     outer_oj: u32,
@@ -43,7 +36,6 @@ struct InlineSpec {
     dim_rti: u32,
     cols: Vec<u64>,
 }
-
 fn split_null_mut_rec(
     node: u64,
     elem_rti: u32,
@@ -91,7 +83,6 @@ fn split_null_mut_rec(
         Ok(None)
     })
 }
-
 fn inline_mut_rec(
     node: u64,
     spec: &InlineSpec,
@@ -143,7 +134,6 @@ fn inline_mut_rec(
         Ok(None)
     })
 }
-
 fn cols_walk_rec(
     node: u64,
     rti: u32,
@@ -187,7 +177,6 @@ fn cols_walk_rec(
     }
     Ok(())
 }
-
 fn always_read_rec(n: u64, rti: u32, always: &mut u64) -> Result<(), SiftError> {
     if n == 0 {
         return Ok(());
@@ -219,7 +208,6 @@ fn always_read_rec(n: u64, rti: u32, always: &mut u64) -> Result<(), SiftError> 
     }
     Ok(())
 }
-
 fn agg_args_walk(node: u64, rti: u32, always: &mut u64) -> Result<(), SiftError> {
     walk_expr(node, true, &mut |n| {
         let (_, k, _) = node_tags(n);
@@ -238,13 +226,11 @@ fn agg_args_walk(node: u64, rti: u32, always: &mut u64) -> Result<(), SiftError>
     })?;
     Ok(())
 }
-
 fn lifted_expr(e: u64) -> Result<u64, SiftError> {
     let cp = pred(63, e, 0, 0)?;
     pg::ast_increment_levels(cp as *mut _, -1, 1)?;
     Ok(cp)
 }
-
 fn output_of(s: u64, rte: u64, e: u64, name: &str) -> Result<i16, SiftError> {
     let mut at = 0usize;
     let tlist = read::query_target_list(s);
@@ -272,7 +258,6 @@ fn output_of(s: u64, rte: u64, e: u64, name: &str) -> Result<i16, SiftError> {
     }
     Ok(read::tle_resno(te) as i16)
 }
-
 fn hoist_mut(node: u64, rti: u32, s: u64, rte: u64) -> Result<u64, SiftError> {
     mutate_expr(node, &mut |n| {
         if node_tags(n).1 == NK_VAR {
@@ -296,7 +281,6 @@ fn hoist_mut(node: u64, rti: u32, s: u64, rte: u64) -> Result<u64, SiftError> {
         Ok(None)
     })
 }
-
 fn gate_each_expr(elem_rti: u32, dim_rti: u32, e: u64) -> Result<u64, SiftError> {
     let null_without = if node_tags(e).1 == NK_VAR {
         let vno = read::var_no(e) as u32;
@@ -320,7 +304,6 @@ fn gate_each_expr(elem_rti: u32, dim_rti: u32, e: u64) -> Result<u64, SiftError>
     fd_set(nt, FD_NTEST_LOC, (-1i32) as i64 as u64)?;
     pred(139, nt, e, 0)
 }
-
 fn reads_walk_rec(
     node: u64,
     rti: u32,
@@ -338,16 +321,12 @@ fn reads_walk_rec(
         Ok(WalkCtrl::Recurse)
     })
 }
-
 struct LatHost;
-
 impl PgAstHost for LatHost {
     type Error = SiftError;
-
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
         pg_cb_rs(op, a, b, c)
     }
-
     fn ext(
         &self,
         op: u32,
@@ -659,7 +638,6 @@ impl PgAstHost for LatHost {
         Ok(out)
     }
 }
-
 pub fn lateral_inline_laterals_rs(q: u64) -> Result<bool, SiftError> {
     if q == 0 {
         return Ok(false);
@@ -667,7 +645,6 @@ pub fn lateral_inline_laterals_rs(q: u64) -> Result<bool, SiftError> {
     let mut h = LatHost;
     run_inline_laterals(&mut h, q)
 }
-
 pub fn lateral_raising_ok_rs(q: u64, rti: u32, raising_bms: u64) -> Result<bool, SiftError> {
     if q == 0 {
         return Ok(false);
@@ -679,7 +656,6 @@ pub fn lateral_raising_ok_rs(q: u64, rti: u32, raising_bms: u64) -> Result<bool,
     let mut h = LatHost;
     run_lateral_raising_ok(&mut h, q, rti as i32, &rs)
 }
-
 pub fn lateral_inline_mappings_rs(q: u64) -> Result<bool, SiftError> {
     if q == 0 {
         return Ok(false);
@@ -687,7 +663,6 @@ pub fn lateral_inline_mappings_rs(q: u64) -> Result<bool, SiftError> {
     let mut h = LatHost;
     run_inline_mappings(&mut h, q)
 }
-
 pub fn lateral_place_dimension_unnests_rs(q: u64) -> Result<bool, SiftError> {
     if q == 0 {
         return Ok(false);
@@ -695,7 +670,6 @@ pub fn lateral_place_dimension_unnests_rs(q: u64) -> Result<bool, SiftError> {
     let mut h = LatHost;
     run_place_dimension_unnests(&mut h, q)
 }
-
 pub fn lateral_drop_unused_rs(q: u64) -> Result<(), SiftError> {
     if q != 0 {
         let mut h = LatHost;

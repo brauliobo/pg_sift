@@ -1,46 +1,23 @@
-//! Live Rust planner & CustomScan executor for ASOF Join (`agg_plan_join_asof_run.c`),
-//! backed directly by `#![forbid(unsafe_code)]` `sift_planner::{join_asof_exec, join_exec}`.
-
 #[cfg(feature = "host-pg")]
 pub mod exec;
-
-use crate::plan::host::join as join_host;
-use core::ffi::{c_int, c_void};
-
-use sift_host::SiftError;
-use sift_planner::join::asof_exec::asof_classify_strategies;
-use sift_planner::join::asof_exec::asof_plan_costs;
-use sift_planner::join::asof_exec::asof_plan_gate_ok;
-use sift_planner::join::asof_exec::asof_type_ok;
-
 use crate::hooks::{child_resno, target_has};
 use crate::plan::consts::OID_INT8;
+use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::{SiftAsofShape, SiftAsofSpec, sift_shape_asof};
-use crate::plan::join::pg::bms_is_member;
-use crate::plan::join::pg::bms_overlap;
-use crate::plan::join::pg::list_append;
-use crate::plan::join::pg::list_append_int;
-use crate::plan::join::pg::list_append_unique_ptr;
-use crate::plan::join::pg::list_concat;
-use crate::plan::join::pg::list_copy;
-use crate::plan::join::pg::list_len;
-use crate::plan::join::pg::list_make_ints;
-use crate::plan::join::pg::list_make_ptrs;
-use crate::plan::join::pg::list_nth;
-use crate::plan::join::pg::list_nth_int;
-use crate::plan::join::pg::pg_call;
-use crate::plan::join::pg::pg_cost_gucs;
-use crate::plan::join::pg::pg_expr_type;
-use crate::plan::join::pg::pg_node_tag;
-use crate::plan::join::pg::pg_var_info;
-use crate::plan::join::pg::u64_p;
-use crate::plan::join::pg::u64_pm;
+use crate::plan::join::pg::{
+    bms_is_member, bms_overlap, list_append, list_append_int, list_append_unique_ptr, list_concat,
+    list_copy, list_len, list_make_ints, list_make_ptrs, list_nth, list_nth_int, pg_call,
+    pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info, u64_p, u64_pm,
+};
+use core::ffi::{c_int, c_void};
+use sift_host::SiftError;
 use sift_pg_agg_abi::input::CSiftAggInput;
-
+use sift_planner::join::asof_exec::{
+    asof_classify_strategies, asof_plan_costs, asof_plan_gate_ok, asof_type_ok,
+};
 const SSJ_INNER: c_int = 0;
 const SSJ_LEFT: c_int = 1;
 const SSJ_FULL: c_int = 3;
-
 struct Idiom {
     shape: SiftAsofShape,
     dim_k: u64,
@@ -51,7 +28,6 @@ struct Idiom {
     projected: u64,
     sub_attno: u64,
 }
-
 fn is_dim_var(n: u64) -> Result<bool, SiftError> {
     if n == 0 || pg_node_tag(n)? != 1 {
         return Ok(false);
@@ -59,7 +35,6 @@ fn is_dim_var(n: u64) -> Result<bool, SiftError> {
     let (vno, _, _, lvl, _, _, _) = pg_var_info(n)?;
     Ok(vno == 1 && lvl == 0)
 }
-
 fn describe(outerrel: u64, sub: u64, id: &mut Idiom) -> Result<bool, SiftError> {
     let q0 = join_host::structs::query_flags(sub)?;
     let q1 = join_host::structs::query_clauses(sub)?;
@@ -102,8 +77,7 @@ fn describe(outerrel: u64, sub: u64, id: &mut Idiom) -> Result<bool, SiftError> 
     for i in 0..nands {
         let q = list_nth(ands, i)?;
         let (mut l, mut r) = (0u64, 0u64);
-        let mut kind = 0u8;
-        let mut ts_cmp = 0u32;
+        let (mut kind, mut ts_cmp) = (0u8, 0u32);
         if pg_node_tag(q)? == 4 {
             let oe = join_host::structs::operator(q)?;
             if (oe[1] & 0xffff_ffff) == 2 {
@@ -184,7 +158,6 @@ fn describe(outerrel: u64, sub: u64, id: &mut Idiom) -> Result<bool, SiftError> 
     }
     Ok(true)
 }
-
 fn sorted_input(
     inp: &mut CSiftAggInput,
     id: &Idiom,
@@ -219,8 +192,6 @@ fn sorted_input(
     }
     Ok(true)
 }
-
-/// Planner entrypoint for ASOF Join (`sift_agg_asof_paths`, called by `bm25/planner/planner.c`).
 pub extern "C" fn sift_agg_asof_paths(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut sift_abi::HostRelOptInfo,
@@ -229,7 +200,6 @@ pub extern "C" fn sift_agg_asof_paths(
     jointype: c_int,
     extra: *mut c_void,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         pg_call(|| {
             let (r, jr, or, ir, ex) = (
@@ -320,9 +290,7 @@ pub extern "C" fn sift_agg_asof_paths(
                     return Ok(());
                 }
             }
-            let mut host_oid = 0u32;
-            let mut host_is_table = false;
-            let mut found_host = false;
+            let (mut host_oid, mut host_is_table, mut found_host) = (0u32, false, false);
             let mut inp: CSiftAggInput = core::mem::zeroed();
             if join_host::ext::relation_checks(drte0[1], 1, 4, &[])?[0] != 0 {
                 let tbl = join_host::open_relation(drte0[1], 0, 0)?[0];
@@ -402,7 +370,6 @@ pub extern "C" fn sift_agg_asof_paths(
         });
     }
 }
-
 pub fn asof_plan_path(
     root: u64,
     _rel: u64,

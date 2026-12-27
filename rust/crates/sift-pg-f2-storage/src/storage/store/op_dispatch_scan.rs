@@ -1,18 +1,3 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::col::{
-    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
-    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
-    SIFT_COL_CMP_SUFFIX,
-};
-use sift_host::SiftError;
-
-use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
-
 use super::op_dispatch::{
     CSiftF2PinSlot, CSiftPendDelIndex, pin_slot_attach, pin_slot_detach, sift_f2st_phase_visit,
 };
@@ -20,9 +5,19 @@ use super::types::{
     PG_INVALID_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED, pg_alloc0,
 };
 use super::types_scan::{CSiftStoreScan, CSiftStoreScanOpts};
-
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::col::{
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
+    SIFT_COL_CMP_SUFFIX,
+};
+use sift_host::SiftError;
 use sift_pg_agg_exec::gpu::scan_api::CSiftScanRowMask;
-
 /// Full mirror of `SiftParPartRef` (`src/core/f2/ffi.h`, 456 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -44,18 +39,15 @@ struct CParPartRefFull {
     cd_view_off: u32,
 }
 const _: () = assert!(size_of::<CParPartRefFull>() == 456);
-
 use crate::f2::storage::root::stor::gbuf::sift_f2_gbuf_open_sliced;
 use crate::host::{
     sift_f2_scan_sink, sift_f2_scan_sink_maybe, sift_store_prefetch_advance,
     sift_store_prefetch_close, sift_store_prefetch_morsel, sift_store_prefetch_window,
 };
-
 #[inline]
 unsafe fn sift_col_delta_view_tail(view: *const c_void, entry: *const c_void) -> *const c_void {
     unsafe { crate::host::sift_col_delta_view_tail(view.cast(), entry.cast()).cast() }
 }
-
 #[inline]
 unsafe fn sift_col_delta_patch_widened(
     gb: *const c_void,
@@ -69,12 +61,10 @@ unsafe fn sift_col_delta_patch_widened(
         crate::host::sift_col_delta_patch_widened(gb.cast(), attnum, scale, isnull, s, slen);
     }
 }
-
 #[inline]
 pub unsafe fn list_free(list: *mut sift_abi::PgList) {
     unsafe { crate::f2::storage::compact::runner::f2cv_vac_op::list_free(list) };
 }
-
 #[inline]
 pub(crate) fn colop_prior(op: c_int, unit: f64, null_pass: f64) -> (f64, f64) {
     let op_u = op as u32;
@@ -105,12 +95,10 @@ pub(crate) fn colop_prior(op: c_int, unit: f64, null_pass: f64) -> (f64, f64) {
     };
     (pass, unit)
 }
-
 #[inline]
 pub(crate) fn skip_kind_is_bloom(sk: c_int) -> bool {
     sk == 4 || sk == 5
 }
-
 /// Mirror of `SiftPartReadPage` (`src/col/f2/meta.h`, 8208 bytes).
 #[repr(C)]
 struct CSiftPartReadPage {
@@ -119,7 +107,6 @@ struct CSiftPartReadPage {
     data: [u8; 8192],
 }
 const _: () = assert!(size_of::<CSiftPartReadPage>() == 8208);
-
 pub(super) fn visible_row(
     vis: *mut c_void,
     buffer: *mut c_void,
@@ -130,7 +117,6 @@ pub(super) fn visible_row(
         pg_try(move || crate::host::sift_tbl_f2_vis_row(vis, buffer, row as u16, pending.cast()))
     }
 }
-
 pub(super) fn visible_granule(
     vis: *mut c_void,
     buffer: *mut c_void,
@@ -142,7 +128,6 @@ pub(super) fn visible_granule(
         })
     }
 }
-
 pub(super) fn pending_index(
     rel: *mut sift_abi::HostRel,
     snapshot: *mut sift_abi::HostSnap,
@@ -169,7 +154,6 @@ pub(super) fn pending_index(
         })
     }
 }
-
 pub(super) fn release_pending(
     index: *mut sift_abi::HostPendingIndex,
     parent: *mut sift_abi::HostPendingIndex,
@@ -183,7 +167,6 @@ pub(super) fn release_pending(
         })
     }
 }
-
 pub(super) fn staged_index(
     tids: *mut c_void,
     count: c_int,
@@ -192,7 +175,6 @@ pub(super) fn staged_index(
         pg_try(move || crate::f2::storage::root::entry::sift_f2_staged_index(tids.cast(), count))
     }
 }
-
 pub(super) fn begin_visibility(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -205,7 +187,6 @@ pub(super) fn begin_visibility(
         })
     }
 }
-
 pub(super) fn probe_tid(bridge: *mut c_void, tid: u64) -> Result<(c_int, f64), SiftError> {
     unsafe {
         pg_try(move || {
@@ -220,7 +201,6 @@ pub(super) fn probe_tid(bridge: *mut c_void, tid: u64) -> Result<(c_int, f64), S
         })
     }
 }
-
 pub(super) fn bridge_matches(
     bridge: *mut c_void,
     lo: u64,
@@ -238,7 +218,6 @@ pub(super) fn bridge_matches(
         })
     }
 }
-
 pub(super) fn router_wants(
     router: *mut c_void,
     generation: u64,
@@ -254,7 +233,6 @@ pub(super) fn router_wants(
         })
     }
 }
-
 pub(super) fn take_pin(
     window: *mut c_void,
     rel: *mut sift_abi::HostRel,
@@ -282,7 +260,6 @@ pub(super) fn take_pin(
         })
     }
 }
-
 pub(super) fn pin_predicates(
     window: *mut c_void,
     schema: *mut c_void,
@@ -300,7 +277,6 @@ pub(super) fn pin_predicates(
         })
     }
 }
-
 pub(super) fn open_buffer(
     rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -310,7 +286,6 @@ pub(super) fn open_buffer(
 ) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || sift_f2_gbuf_open_sliced(rel, store, pin, granule as u32, cx)) }
 }
-
 pub(super) fn unref_buffer(buffer: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
@@ -318,7 +293,6 @@ pub(super) fn unref_buffer(buffer: *mut c_void) -> Result<(), SiftError> {
         })
     }
 }
-
 pub(super) fn decode_buffer(
     buffer: *mut c_void,
     phys: c_int,
@@ -330,7 +304,6 @@ pub(super) fn decode_buffer(
         })
     }
 }
-
 pub(super) fn begin_delta(
     rel: *mut sift_abi::HostRel,
     vis: *mut c_void,
@@ -340,7 +313,6 @@ pub(super) fn begin_delta(
         pg_try(move || crate::host::sift_col_delta_scan_begin(rel.cast(), vis, cx, false).cast())
     }
 }
-
 pub(super) fn delta_granule(
     delta: *mut c_void,
     entry: *mut c_void,
@@ -354,7 +326,6 @@ pub(super) fn delta_granule(
         })
     }
 }
-
 pub(super) fn attach_delta(
     delta: *mut c_void,
     entry: *mut c_void,
@@ -362,11 +333,9 @@ pub(super) fn attach_delta(
 ) -> Result<(), SiftError> {
     unsafe { pg_try(move || crate::host::sift_col_delta_scan_attach(delta.cast(), entry, buffer)) }
 }
-
 pub(super) fn delta_tail(view: *mut c_void, entry: *mut c_void) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || sift_col_delta_view_tail(view, entry).cast_mut()) }
 }
-
 pub(super) fn patch_widened(
     buffer: *mut c_void,
     nulls: *mut c_void,
@@ -388,7 +357,6 @@ pub(super) fn patch_widened(
         })
     }
 }
-
 pub(super) fn patch_granule(
     patch: *mut c_void,
     parents: *mut c_void,
@@ -417,14 +385,12 @@ pub(super) fn patch_granule(
         })
     }
 }
-
 pub(super) fn has_delta(
     rel: *mut sift_abi::HostRel,
     entry: *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe { pg_try(move || part_has_col_delta(rel, entry.cast())) }
 }
-
 pub(super) fn matching_view(
     rel: *mut sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -442,7 +408,6 @@ pub(super) fn matching_view(
         })
     }
 }
-
 pub(super) fn init_scan(scan: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
@@ -477,7 +442,6 @@ pub(super) fn init_scan(scan: *mut c_void) -> Result<bool, SiftError> {
         })
     }
 }
-
 pub(super) fn run_scan(
     options: *mut c_void,
     sink: *mut c_void,
@@ -505,7 +469,6 @@ pub(super) fn run_scan(
         })
     }
 }
-
 pub(super) fn parallel_entry(
     reference: *mut c_void,
     tail: *mut c_void,
@@ -544,7 +507,6 @@ pub(super) fn parallel_entry(
         })
     }
 }
-
 pub(super) fn invoke_sink(
     sink: *mut c_void,
     arg: *mut c_void,
@@ -557,7 +519,6 @@ pub(super) fn invoke_sink(
         })
     }
 }
-
 pub(super) fn offer_granule(
     sink: *mut c_void,
     arg: *mut c_void,
@@ -572,7 +533,6 @@ pub(super) fn offer_granule(
         })
     }
 }
-
 pub(super) fn finish_sink(sink: *mut c_void, arg: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
@@ -581,7 +541,6 @@ pub(super) fn finish_sink(sink: *mut c_void, arg: *mut c_void) -> Result<(), Sif
         })
     }
 }
-
 pub(super) fn row_mask(
     mask: *mut c_void,
     generation: u64,
@@ -597,7 +556,6 @@ pub(super) fn row_mask(
         })
     }
 }
-
 pub(super) fn offer_dicts(
     sink: *mut c_void,
     arg: *mut c_void,
@@ -613,7 +571,6 @@ pub(super) fn offer_dicts(
         })
     }
 }
-
 pub(super) fn read_delta(
     read: *mut c_void,
     arg: *mut c_void,
@@ -629,30 +586,29 @@ pub(super) fn read_delta(
         })
     }
 }
-
 pub(super) fn lookup_index(
     lookup: *mut c_void,
     arg: *mut c_void,
 ) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
-    // SAFETY: records phase visit.
-    unsafe { sift_f2st_phase_visit(1) };
-    if lookup.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let px =
-        pg_alloc0(ptr::null_mut(), size_of::<CSiftPendDelIndex>())?.cast::<CSiftPendDelIndex>();
-    // SAFETY: `px` is freshly zero-allocated.
     unsafe {
-        let fn_ptr: unsafe extern "C" fn(*mut c_void, u64) -> bool = *(&raw const lookup).cast();
-        (*px).lookup = Some(fn_ptr);
-        (*px).arg = arg;
-        (*px).tid_max = u64::MAX;
-        (*px).blk_bloom = u64::MAX;
+        sift_f2st_phase_visit(1);
+        if lookup.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let px =
+            pg_alloc0(ptr::null_mut(), size_of::<CSiftPendDelIndex>())?.cast::<CSiftPendDelIndex>();
+        {
+            let fn_ptr: unsafe extern "C" fn(*mut c_void, u64) -> bool =
+                *(&raw const lookup).cast();
+            (*px).lookup = Some(fn_ptr);
+            (*px).arg = arg;
+            (*px).tid_max = u64::MAX;
+            (*px).blk_bloom = u64::MAX;
+        }
+        let index: *mut sift_abi::HostRel = px.cast();
+        Ok(index.cast())
     }
-    let index: *mut sift_abi::HostRel = px.cast();
-    Ok(index.cast())
 }
-
 pub(super) fn stage_dead(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -668,21 +624,17 @@ pub(super) fn stage_dead(
         })
     }
 }
-
 pub(super) fn attach_slot(pin: *mut c_void, slot: *mut CSiftF2PinSlot, dst: *mut c_void) {
     unsafe { pin_slot_attach(pin.cast(), slot, dst.cast()) };
 }
-
 pub(super) fn detach_slot(slot: *mut CSiftF2PinSlot) {
     unsafe { pin_slot_detach(slot) };
 }
-
 pub(super) fn init_read_page(
     part_ptr: *mut sift_pg_col::host::types::CSiftPart,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     let rp = pg_alloc0(cx, size_of::<CSiftPartReadPage>())?;
-    // SAFETY: `part_ptr` is a valid `CSiftPart`.
     unsafe {
         let part = &mut *part_ptr;
         part.read_page = rp;
@@ -690,7 +642,6 @@ pub(super) fn init_read_page(
     }
     Ok(())
 }
-
 pub(super) fn release_indexes(
     list: *mut sift_abi::PgList,
     staged: *mut sift_abi::HostPendingIndex,
@@ -713,14 +664,12 @@ pub(super) fn release_indexes(
         })
     }
 }
-
 pub(super) fn prefetch_window(
     part: *mut sift_pg_col::host::types::CSiftPart,
     start: u32,
 ) -> Result<(), SiftError> {
     unsafe { pg_try(move || sift_store_prefetch_window(part.cast(), start)) }
 }
-
 pub(super) fn prefetch_morsel(
     part: *mut sift_pg_col::host::types::CSiftPart,
     start: u32,
@@ -728,20 +677,17 @@ pub(super) fn prefetch_morsel(
 ) -> Result<(), SiftError> {
     unsafe { pg_try(move || sift_store_prefetch_morsel(part.cast(), start, end)) }
 }
-
 pub(super) fn prefetch_advance(
     part: *mut sift_pg_col::host::types::CSiftPart,
     start: u32,
 ) -> Result<(), SiftError> {
     unsafe { pg_try(move || sift_store_prefetch_advance(part.cast(), start)) }
 }
-
 pub(super) fn prefetch_close(
     part: *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), SiftError> {
     unsafe { pg_try(move || sift_store_prefetch_close(part.cast())) }
 }
-
 pub(super) fn prefetch_offered(
     part: *mut sift_pg_col::host::types::CSiftPart,
     granule: u32,
@@ -755,7 +701,6 @@ pub(super) fn prefetch_offered(
         })
     }
 }
-
 pub(super) fn granule_spans(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -779,14 +724,12 @@ pub(super) fn granule_spans(
         })
     }
 }
-
 pub(super) fn append(
     list: *mut sift_abi::PgList,
     item: *mut sift_abi::HostPendingIndex,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
     unsafe { pg_try(move || super::types::sift_store_append(list, item)) }
 }
-
 pub(super) fn sort(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
     unsafe { pg_try(move || super::types::sift_store_sort(list)) }
 }

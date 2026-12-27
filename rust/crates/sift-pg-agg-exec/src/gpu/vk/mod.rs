@@ -1,5 +1,3 @@
-//! Vulkan compute backend replacing `src/agg/vk/{cache,dev,fast,fin,job,mem,pipe,run,seat,tab,test}.c`.
-
 pub mod abi;
 pub mod cache;
 pub mod dev;

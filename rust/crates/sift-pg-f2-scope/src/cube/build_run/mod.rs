@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/build_run.c`.
-//!
-//! Run lifecycle, key directory management, key-table serialization/folding,
-//! run cutting, multi-way run merging, and raw run iteration.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     KeyAccC, NodeRecC, SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_POOL_INLINE, SIFT_SCOPE_SPILL_BLK,
@@ -58,21 +47,22 @@ use crate::f2::cube::pool::{
 use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc, set_err};
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 const KEYS_INIT: u32 = 64;
 const RUN_POOL_BLK: u32 = 32 * 1024;
 const RING_ADAPT_KEYS: u32 = 16;
 const RING_BIG_KEY_ROWS: u64 = 2000;
 const RING_DEPTH_EXTRA: u32 = 12;
 const SIFT_SCOPE_POOL_INLINE_MAX: u64 = 32 << 20;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct RawHead {
     ord: u32,
     len: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct RawKey {
@@ -88,7 +78,6 @@ struct RawKey {
     has_excl: bool,
     pad0: u8,
 }
-
 #[derive(Debug)]
 pub struct RawCursors {
     sec: SiftScopeSectionC,
@@ -96,21 +85,16 @@ pub struct RawCursors {
     end: Vec<u64>,
     head: Vec<RawHead>,
 }
-
-/// Opaque iterator for `sift_sbld_raw_open` / `next` / `close`.
 #[derive(Debug)]
 pub struct SiftSbldRawIterState {
     c: RawCursors,
 }
-
 struct RawRd {
     p: *const u8,
     end: *const u8,
 }
-
 #[inline]
 fn sbld_pool_limit(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tfl = sift_f2a_temp_file_limit();
         let def = if tfl == 0 {
@@ -126,26 +110,21 @@ fn sbld_pool_limit(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u64 {
         }
     }
 }
-
 #[inline]
 fn sbld_merge_pool_limit(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u64 {
-    // SAFETY: reads `budget`.
     unsafe { sbld_pool_limit(v, sp).max(*v.budget as u64) }
 }
-
 #[inline]
 fn merge_fan_in(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> u32 {
     let lim = sbld_merge_pool_limit(v, sp);
     sift_scpool_read_slots(lim, RUN_POOL_BLK).max(2)
 }
-
 unsafe fn raw_pool_init(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     p: *mut SiftScopePoolC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pool_limit = sbld_pool_limit(v, sp);
         let fan = merge_fan_in(v, sp);
@@ -156,21 +135,14 @@ unsafe fn raw_pool_init(
         st
     }
 }
-
 #[inline]
 fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
     if idx == 0 { v.raw0 } else { v.raw1 }
 }
-
-/// FFI entrypoint for `sift_sbld_state_begin`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_state_begin(
     b: *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b);
@@ -258,7 +230,6 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
                 &mut em,
                 err,
             ));
-
             *v.em_ptr = em;
             if !sp.em_dropped.is_null() {
                 sift_em_share(em, sp.em_dropped, sp.em_hll);
@@ -272,31 +243,19 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
         sift_rs_f2a_sbld_run_begin(b, err)
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_em_live`.
-///
-/// # Safety
-/// `b` may be null or a valid `SiftScopeBuild`.
 pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const crate::cube::abi::RustScopeBuild) -> bool {
     if b.is_null() {
         return false;
     }
-    // SAFETY: checks `em` liveness.
     unsafe {
         let v = bld_view(b.cast_mut());
         sift_em_live(*v.em_ptr)
     }
 }
-
-/// FFI entrypoint for `sift_sbld_run_begin`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_run_begin(
     b: *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = bld_view(b);
         let old = sift_f2a_mcxt_switch(v.acc_cx);
@@ -323,9 +282,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_begin(
         st
     }
 }
-
 fn keys_grow(v: &SiftBuildViewC) {
-    // SAFETY: doubles key arrays and grows heaps.
     unsafe {
         let old_cap = *v.capkeys as usize;
         let cap = old_cap * 2;
@@ -352,18 +309,12 @@ fn keys_grow(v: &SiftBuildViewC) {
         *v.capkeys = cap as u32;
     }
 }
-
-/// FFI entrypoint for `sift_sbld_key_new`.
-///
-/// # Safety
-/// `b` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_key_new(
     b: *const crate::cube::abi::RustScopeBuild,
     ord: u32,
     out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b.cast_mut());
@@ -371,8 +322,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
             (v, sp)
         };
         let nrings = (*v.nrings) as usize;
-        let ring_order = *v.ring_order_ptr;
-        let mut sk = 0i64;
+        let (ring_order, mut sk) = (*v.ring_order_ptr, 0i64);
         crate::try_status!(spm_key_of_res(&*v.pm, ord, &mut sk, err));
         let k = palloc(size_of::<KeyAccC>(), true).cast::<KeyAccC>();
         let ring = palloc(size_of::<SiftTopKHeapC>() * nrings, true).cast::<SiftTopKHeapC>();
@@ -388,48 +338,37 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
                 order: ring_order.cast::<SiftTopKOrderC>(),
             };
         }
-
         (*k).ring = ring;
         (*k).ord = ord;
         (*k).scope_key = sk;
         (*k).spill_file = -1;
-
         crate::try_status!(scube_init_group_inner(
             &mut (*k).l1_all,
             sbld_l1_shape(&sp),
             err
         ));
         crate::try_status!(scube_init_group_inner(&mut (*k).l2_all, sp.shape, err));
-
         sift_smonth_init(&mut (*k).l1_months);
         sift_smonth_init(&mut (*k).l2_months);
         sift_sday_init(&mut (*k).l1_days);
         sift_sday_init(&mut (*k).l2_days);
         *out = k;
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_key_acc`.
-///
-/// # Safety
-/// `b` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_key_acc(
     b: *mut crate::cube::abi::RustScopeBuild,
     ord: u32,
     out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b);
             let sp = bld_spec(&v);
             (v, sp)
         };
-        let mut idx = *v.nactive;
-        let mut found = false;
+        let (mut idx, mut found) = (*v.nactive, false);
         crate::try_status!(sift_f2a_bld_key_index_insert(
             b, ord, &mut idx, &mut found, err
         ));
@@ -442,7 +381,6 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
         }
         let mut k = ptr::null_mut();
         crate::try_status!(sift_rs_f2a_sbld_key_new(b, ord, &mut k, err));
-
         *v.nactive = idx + 1;
         *(*v.keys_ptr).add(idx as usize) = k;
         (*k).idx = idx;
@@ -450,22 +388,15 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
             (*k).l2_from_l1 = true;
         }
         *out = k;
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_ring_depth`.
-///
-/// # Safety
-/// `spec` must be valid.
 pub unsafe fn sift_rs_f2a_scope_ring_depth(
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     nkeys: u32,
     ring: u32,
 ) -> u32 {
     let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
-    // SAFETY: snapshots `spec`.
     let sp = unsafe {
         sift_f2a_bld_spec_snap(spec, sp.as_mut_ptr());
         sp.assume_init()
@@ -485,10 +416,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_depth(
         16
     }
 }
-
-/// FFI entrypoint for `sift_scope_inline_pool_cap`.
 pub fn sift_rs_f2a_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
-    // SAFETY: reads `scope_pool_inline` limit and `temp_file_limit`.
     let (lim, tfl) = unsafe {
         (
             sift_f2a_bld_scope_pool_inline_limit(),
@@ -508,8 +436,6 @@ pub fn sift_rs_f2a_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
     };
     raw.min(SIFT_MEM_POOL_MAX_INLINE)
 }
-
-/// FFI entrypoint for `sift_scope_build_key_bytes`.
 pub fn sift_rs_f2a_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) -> usize {
     let leaves = size_of::<SiftScopeLeafAggC>() * usize::from(shape.nmeas);
     size_of::<KeyAccC>()
@@ -520,32 +446,20 @@ pub fn sift_rs_f2a_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) ->
             0
         }
 }
-
-/// FFI entrypoint for `sift_scope_build_reports_granule`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_reports_granule(
     b: *const crate::cube::abi::RustScopeBuild,
     gidx: u32,
 ) -> bool {
-    // SAFETY: reads spec snapshot.
     let sp = unsafe {
         let v = bld_view(b.cast_mut());
         bld_spec(&v)
     };
     sp.key_shard_n <= 1 || (gidx % sp.key_shard_n) == sp.key_shard_id
 }
-
-/// FFI entrypoint for `sift_sbld_cut_if_full`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
     b: *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b);
@@ -575,21 +489,11 @@ pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_runs_allowed`.
-///
-/// # Safety
-/// `b` may be ignored.
 pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: *const crate::cube::abi::RustScopeBuild) -> bool {
-    // SAFETY: checks `temp_file_limit`.
     unsafe { sift_f2a_temp_file_limit() != 0 }
 }
-
 /* ---- Key record serialization & folding ---- */
-
 pub(crate) mod codec;
 pub(crate) mod merge;
-
-pub use merge::*;
-
 use codec::{fold_key, fold_key_body, put_key, rd_bytes};
+pub use merge::*;

@@ -1,48 +1,34 @@
-//! FFI bridge for `sift-f2-compact::xform_ops` backing
-//! `src/col/f2/compact/{transform_resolve,transform_log_gc}.c`.
-
 use crate::f2::storage::common::compact_visit;
 use core::ffi::c_void;
 use core::ptr;
-use sift_f2_compact::visit::CompactVisit;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::{CompactLineageHdr, CompactLineageSrc};
+use sift_f2_compact::visit::CompactVisit;
 const CLNG_HDR_BYTES: usize = 56;
 const CLNG_SRC_BYTES: usize = 40;
 const CLNG_GRAN_BYTES: usize = 16;
 const CLNG_DICT_BYTES: usize = 16;
-use sift_f2_compact::xform::ResolveHost;
-use sift_f2_compact::xform::RootDirData;
-use sift_f2_compact::xform::SIFT_LINEAGE_MAGIC;
-use sift_f2_compact::xform::SIFT_LINEAGE_VERSION;
-use sift_f2_compact::xform::XformEventData;
-use sift_f2_compact::xform::build_scope_log_wire;
-use sift_f2_compact::xform::check_has_folded_events;
-use sift_f2_compact::xform::collect_preagg_corrs_bfs;
-use sift_f2_compact::xform::collect_source_gens_bfs;
-use sift_f2_compact::xform::max_seq_at_manifest_version;
-use sift_f2_compact::xform::resolve_preagg_chain;
+use crate::f2::storage::abi::base::pg_alloc;
+use crate::f2::storage::abi::structs::{CSiftCompactLineageSrc, CSiftTransformEventView};
+use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
+/// C-ABI mirror of `SiftCompactLineageView` (120 bytes).
+pub use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
+use crate::f2::storage::compact::xform::root_cache::{
+    CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
+};
+use crate::guard::opt_slice;
+pub use sift_abi::ffi::CSiftCompactLineageHdr;
+use sift_f2_compact::xform::{
+    ResolveHost, RootDirData, SIFT_LINEAGE_MAGIC, SIFT_LINEAGE_VERSION, XformEventData,
+    build_scope_log_wire, check_has_folded_events, collect_preagg_corrs_bfs,
+    collect_source_gens_bfs, max_seq_at_manifest_version, resolve_preagg_chain,
+};
 use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_wire::transform_log::{
     SiftTransformColDigest, SiftTransformCorrection, SiftTransformDict, SiftTransformDirEntry,
     SiftTransformPart, SiftTransformRun, SiftTransformState,
 };
 use sift_host::SiftError;
-
-use crate::f2::storage::abi::base::pg_alloc;
-use crate::f2::storage::abi::structs::{CSiftCompactLineageSrc, CSiftTransformEventView};
-use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
-use crate::f2::storage::compact::xform::root_cache::{
-    CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
-};
-use crate::guard::opt_slice;
-
-pub use sift_abi::ffi::CSiftCompactLineageHdr;
-
-/// C-ABI mirror of `SiftCompactLineageView` (120 bytes).
-pub use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
-
 /// C-ABI mirror of `SiftLineageLogHdr` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -52,7 +38,6 @@ pub struct CSiftLineageLogHdr {
     pub nevents: u16,
     pub next_seq: u64,
 }
-
 /// C-ABI mirror of `SiftLineageEventHdr` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -68,12 +53,9 @@ pub struct CSiftLineageEventHdr {
     pub nfolded_upd: u16,
     pub pad: u16,
 }
-
 pub use crate::host::CSiftLineageEvent;
-
 /// C-ABI mirror of `SiftLineageLog` (40 bytes).
 pub use crate::host::CSiftLineageLog;
-
 /// C-ABI mirror of `SiftTransformPreaggCorrs` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -88,7 +70,6 @@ pub struct CSiftTransformPreaggCorrs {
     pub payload_bytes: u32,
     pub _pad2: u32,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageHdr>() == 56);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageView>() == 120);
 const _: () = assert!(core::mem::size_of::<CSiftLineageLogHdr>() == 16);
@@ -96,7 +77,6 @@ const _: () = assert!(core::mem::size_of::<CSiftLineageEventHdr>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftLineageEvent>() == 96);
 const _: () = assert!(core::mem::size_of::<CSiftLineageLog>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftTransformPreaggCorrs>() == 48);
-
 unsafe extern "C" {
     pub(crate) fn sift_f2_pg_xform_read_root_try(
         rel: *mut HostRel,
@@ -111,10 +91,8 @@ unsafe extern "C" {
         has_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-
     pub(crate) fn sift_f2_pg_xform_visit(tag: core::ffi::c_int);
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_u64set_add_try(
     set: *mut c_void,
@@ -127,45 +105,30 @@ pub(crate) unsafe fn sift_f2_pg_u64set_add_try(
         )
     }) as SiftStatus
 }
-
-/// Copies a slice into freshly `pg_alloc`'d memory (returns null for empty slice).
-///
-/// # Safety
-/// Must be called on a PG backend thread with an active memory context.
 pub(crate) fn pg_dup_slice<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
     if src.is_empty() {
         return Ok(ptr::null_mut());
     }
     pg_dup_array(src)
 }
-
-/// [`pg_dup_slice`] for an array whose C owner frees it unconditionally: allocated even when empty.
-///
-/// # Safety
-/// Must be called on a PG backend thread with an active memory context.
 pub(crate) fn pg_dup_array<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
-    // SAFETY: allocates in caller's PG MemoryContext.
-    let dst = unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of_val(src), false) }.cast::<T>();
-    if dst.is_null() {
-        return Err(oom_err());
+    unsafe {
+        let dst = pg_alloc(ptr::null_mut(), core::mem::size_of_val(src), false).cast::<T>();
+        if dst.is_null() {
+            return Err(oom_err());
+        }
+        sift_pg_base::guard::write_slice(dst, src.as_ref());
+        Ok(dst)
     }
-    // SAFETY: `dst` has space for `src.len()` elements of `T`.
-    unsafe { sift_pg_base::guard::write_slice(dst, src.as_ref()) };
-    Ok(dst)
 }
-
-/// Helper: returns `base.add(off)` when `cnt > 0`, else null.
 #[inline]
 pub(crate) unsafe fn opt_off_ptr<T>(base: *const u8, off: usize, cnt: u32) -> *const T {
     if cnt > 0 {
-        // SAFETY: caller validated `off` lies within backing buffer.
         unsafe { base.add(off).cast() }
     } else {
         ptr::null()
     }
 }
-
-/// Shared C<->Rust converters for `TransformDirEntry`, `OutIdxEntry`, and `CompactLineageSrc`.
 #[inline]
 pub(crate) fn c_dir_to_rust(e: &CSiftTransformDirEntry) -> SiftTransformDirEntry {
     SiftTransformDirEntry {
@@ -176,7 +139,6 @@ pub(crate) fn c_dir_to_rust(e: &CSiftTransformDirEntry) -> SiftTransformDirEntry
         manifest_after: e.manifest_after,
     }
 }
-
 #[inline]
 pub(crate) fn rust_dir_to_c(e: &SiftTransformDirEntry) -> CSiftTransformDirEntry {
     CSiftTransformDirEntry {
@@ -187,7 +149,6 @@ pub(crate) fn rust_dir_to_c(e: &SiftTransformDirEntry) -> CSiftTransformDirEntry
         manifest_after: e.manifest_after,
     }
 }
-
 #[inline]
 pub(crate) fn c_out_to_rust(o: &CSiftTransformOutEntry) -> OutIdxEntry {
     OutIdxEntry {
@@ -196,7 +157,6 @@ pub(crate) fn c_out_to_rust(o: &CSiftTransformOutEntry) -> OutIdxEntry {
         dst_idx: o.dst_idx,
     }
 }
-
 #[inline]
 pub(crate) fn rust_out_to_c(o: &OutIdxEntry) -> CSiftTransformOutEntry {
     CSiftTransformOutEntry {
@@ -205,7 +165,6 @@ pub(crate) fn rust_out_to_c(o: &OutIdxEntry) -> CSiftTransformOutEntry {
         dst_idx: o.dst_idx,
     }
 }
-
 #[inline]
 pub(crate) fn rust_src_to_c(s: &CompactLineageSrc) -> CSiftCompactLineageSrc {
     CSiftCompactLineageSrc {
@@ -218,16 +177,12 @@ pub(crate) fn rust_src_to_c(s: &CompactLineageSrc) -> CSiftCompactLineageSrc {
         reserved: s.reserved,
     }
 }
-
 pub(crate) use crate::f2::storage::compact::lineage::to_src_rs as c_src_to_rust;
-
-/// Shared `sift_w14_xform_read_event_try` wrapper used by both `xform_ops_ffi` and `xform_gc_ffi`.
 pub(crate) fn read_xform_event_via_c(
     rel: *mut HostRel,
     entry: &SiftTransformDirEntry,
     load_corrs: bool,
 ) -> Result<Option<XformEventData>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ce = rust_dir_to_c(entry);
         let mut ev: CSiftTransformEventView = core::mem::zeroed();
@@ -239,7 +194,6 @@ pub(crate) fn read_xform_event_via_c(
         PgResolveHost::take_event(st, ok, &eb, &mut ev)
     }
 }
-
 #[inline]
 pub(crate) fn to_c_clng_hdr(h: CompactLineageHdr) -> CSiftCompactLineageHdr {
     CSiftCompactLineageHdr {
@@ -257,10 +211,7 @@ pub(crate) fn to_c_clng_hdr(h: CompactLineageHdr) -> CSiftCompactLineageHdr {
         out_nrows: h.out_nrows,
     }
 }
-
 fn root_view_to_owned(rv: &CSiftTransformRootView) -> Result<RootDirData, SiftError> {
-    // SAFETY: `rv.dir` holds `rv.dir_hdr.ndir` entries.
-    // SAFETY: `rv.out_idx` holds `rv.dir_hdr.nout_idx` entries.
     let (cdir, cout) = unsafe {
         (
             opt_slice(rv.dir, rv.dir_hdr.ndir as usize),
@@ -290,9 +241,7 @@ fn root_view_to_owned(rv: &CSiftTransformRootView) -> Result<RootDirData, SiftEr
             .collect(),
     })
 }
-
 fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEventData, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (srcs, outs) = (
             opt_slice(ev.srcs.cast::<SiftTransformPart>(), ev.hdr.nsrc as usize),
@@ -341,13 +290,11 @@ fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEventData, S
         })
     }
 }
-
 struct PgResolveHost {
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     prev: *const c_void,
 }
-
 impl PgResolveHost {
     fn take_event(
         st: SiftStatus,
@@ -362,23 +309,19 @@ impl PgResolveHost {
             return Ok(None);
         }
         let res = event_view_to_owned(ev);
-        // SAFETY: frees `ev`'s C allocations via direct Rust call.
         unsafe { crate::f2::storage::compact::xform::batch::sift_transform_event_free(ev) };
         res.map(Some)
     }
 }
-
 impl ResolveHost for PgResolveHost {
     fn visit(&mut self, visit: CompactVisit) {
         compact_visit(visit);
     }
-
     fn read_cached_part_event(
         &mut self,
         part_gen: u64,
         header_blk: u32,
     ) -> Result<Option<XformEventData>, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut ev: CSiftTransformEventView = core::mem::zeroed();
             let mut ok = false;
@@ -389,9 +332,7 @@ impl ResolveHost for PgResolveHost {
             Self::take_event(st, ok, &eb, &mut ev)
         }
     }
-
     fn read_root(&mut self) -> Result<Option<RootDirData>, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut rv: CSiftTransformRootView = core::mem::zeroed();
             let mut ok = false;
@@ -408,7 +349,6 @@ impl ResolveHost for PgResolveHost {
             res.map(Some)
         }
     }
-
     fn read_event(
         &mut self,
         entry: &SiftTransformDirEntry,
@@ -416,9 +356,7 @@ impl ResolveHost for PgResolveHost {
     ) -> Result<Option<XformEventData>, SiftError> {
         read_xform_event_via_c(self.rel, entry, load_corrs)
     }
-
     fn read_part_event(&mut self) -> Result<Option<XformEventData>, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if self.part.is_null() {
                 return Ok(None);
@@ -432,14 +370,12 @@ impl ResolveHost for PgResolveHost {
             Self::take_event(st, ok, &eb, &mut ev)
         }
     }
-
     fn ledger_has_src(&mut self, src_gen: u64) -> Result<bool, SiftError> {
         if self.prev.is_null() {
             return Ok(true);
         }
         let mut has = false;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: calls `SIFT_HOST_TRY`-wrapped C leaf primitive.
         let st = unsafe { sift_f2_pg_ledger_has_src_try(self.prev, src_gen, &mut has, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
@@ -447,11 +383,6 @@ impl ResolveHost for PgResolveHost {
         Ok(has)
     }
 }
-
-/// Full multi-hop preagg lineage resolution (`resolve_preagg_core`).
-///
-/// # Safety
-/// `out_view` and `ok_out` must be writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_xform_resolve_preagg(
     base_rel: *mut c_void,
@@ -464,7 +395,6 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
     out_view: *mut CSiftCompactLineageView,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_view.is_null() || ok_out.is_null() {
             return Err(invalid_err("null resolve_preagg arg"));
@@ -487,7 +417,6 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
         else {
             return Ok(());
         };
-
         let mut folded_gs = ptr::null_mut();
         if !res.initial_event.states.is_empty() && !res.initial_event.col_digests.is_empty() {
             let mut ev_c: CSiftTransformEventView = core::mem::zeroed();
@@ -501,7 +430,6 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             ev_c.ncol_digests = res.initial_event.col_digests.len() as u32;
             let c_srcs: Vec<CSiftCompactLineageSrc> =
                 res.initial_srcs.iter().map(rust_src_to_c).collect();
-
             crate::f2::storage::compact::digest::sift_rs_xform_build_folded_gs(
                 (&raw const ev_c).cast(),
                 c_srcs.len() as u32,
@@ -509,14 +437,11 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
                 &mut folded_gs,
             )?;
         }
-
         let raw = pg_dup_slice(&res.backing)?;
-        let h = res.hdr;
-        let srcs_off = CLNG_HDR_BYTES;
+        let (h, srcs_off) = (res.hdr, CLNG_HDR_BYTES);
         let grans_off = srcs_off + (h.nsources as usize) * CLNG_SRC_BYTES;
         let dicts_off = grans_off + (h.ngranules as usize) * CLNG_GRAN_BYTES;
         let codes_off = dicts_off + (h.ndicts as usize) * CLNG_DICT_BYTES;
-
         *out_view = CSiftCompactLineageView {
             hdr: to_c_clng_hdr(h),
             sources: opt_off_ptr(raw, srcs_off, h.nsources),
@@ -530,15 +455,9 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             _pad: [0; 7],
         };
         *ok_out = true;
-
         Ok(())
     }
 }
-
-/// Collects ancestor source generations via BFS (`sift_transform_source_gens`).
-///
-/// # Safety
-/// `ok_out` must be writable.
 pub unsafe fn sift_rs_xform_source_gens(
     base_rel: *mut c_void,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -546,7 +465,6 @@ pub unsafe fn sift_rs_xform_source_gens(
     gens_set: *mut c_void,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ok_out.is_null() {
             return Err(invalid_err("null source_gens ok_out"));
@@ -571,17 +489,11 @@ pub unsafe fn sift_rs_xform_source_gens(
         Ok(())
     }
 }
-
-/// Converts the transform log into a `SiftLineageLog` (`sift_transform_to_scope_log`).
-///
-/// # Safety
-/// `log_out` and `ok_out` must be writable.
 pub unsafe fn sift_rs_xform_to_scope_log(
     rel: *mut HostRel,
     log_out: *mut CSiftLineageLog,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(lo), Some(ok)) = (log_out.as_mut(), ok_out.as_mut()) else {
             return Err(invalid_err("null to_scope_log arg"));
@@ -642,7 +554,6 @@ pub unsafe fn sift_rs_xform_to_scope_log(
         } else {
             ptr::null_mut()
         };
-
         *log_out = CSiftLineageLog {
             hdr: CSiftLineageLogHdr {
                 magic: SIFT_LINEAGE_MAGIC,
@@ -656,16 +567,9 @@ pub unsafe fn sift_rs_xform_to_scope_log(
             raw: raw_ptr,
         };
         *ok_out = true;
-
         Ok(())
     }
 }
-
-/// Checks if any retired generation has folded deletes/deltas (`sift_transform_has_folded`).
-/// Checks whether any event folded rows/deltas for `retired`.
-///
-/// # Safety
-/// `retired` holds `nretired` entries; `folded_out` is writable.
 pub unsafe fn sift_rs_xform_has_folded(
     rel: *mut HostRel,
     retired: *const u64,
@@ -677,7 +581,6 @@ pub unsafe fn sift_rs_xform_has_folded(
     if folded_out.is_null() {
         return Err(invalid_err("null folded_out"));
     }
-    // SAFETY: `retired` holds `nretired` entries.
     let ret_slice = unsafe { opt_slice(retired, nretired as usize) };
     let mut host = PgResolveHost {
         rel,
@@ -686,7 +589,6 @@ pub unsafe fn sift_rs_xform_has_folded(
     };
     let (folded, add_rows) =
         check_has_folded_events(&mut host, ret_slice, deltas_only, !rows_inout.is_null())?;
-    // SAFETY: `folded_out` is non-null; `rows_inout` checked non-null.
     unsafe {
         *folded_out = folded;
         if !rows_inout.is_null() {
@@ -695,11 +597,6 @@ pub unsafe fn sift_rs_xform_has_folded(
     }
     Ok(())
 }
-
-/// Collects preagg corrections via BFS (`sift_transform_read_preagg_corrs`).
-///
-/// # Safety
-/// `out` and `ok_out` must be writable.
 pub unsafe fn sift_rs_xform_read_preagg_corrs(
     base_rel: *mut c_void,
     part_gen: u64,
@@ -707,15 +604,12 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
     out: *mut CSiftTransformPreaggCorrs,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() || ok_out.is_null() {
             return Err(invalid_err("null read_preagg_corrs arg"));
         }
-
         *out = core::mem::zeroed();
         *ok_out = false;
-
         let mut host = PgResolveHost {
             rel: base_rel.cast(),
             part: ptr::null(),
@@ -726,7 +620,6 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
         };
         let corrs_ptr = pg_dup_slice(&res.corrs)?;
         let pay_ptr = pg_dup_slice(&res.payload)?;
-
         *out = CSiftTransformPreaggCorrs {
             complete: res.complete,
             _pad0: [0; 7],
@@ -739,30 +632,24 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
             _pad2: 0,
         };
         *ok_out = true;
-
         Ok(())
     }
 }
-
-/// Computes `sift_transform_max_seq_at_version`.
-///
-/// # Safety
-/// `dir` holds `ndir` entries; `seq_out` is writable.
 pub(crate) unsafe fn sift_rs_xform_max_seq_at_ver(
     dir: *const CSiftTransformDirEntry,
     ndir: u32,
     max_manifest_version: u64,
     seq_out: *mut u64,
 ) -> Result<(), SiftError> {
-    if seq_out.is_null() {
-        return Err(invalid_err("null seq_out"));
+    unsafe {
+        if seq_out.is_null() {
+            return Err(invalid_err("null seq_out"));
+        }
+        let entries: Vec<SiftTransformDirEntry> = (opt_slice(dir, ndir as usize))
+            .iter()
+            .map(c_dir_to_rust)
+            .collect();
+        *seq_out = max_seq_at_manifest_version(&entries, max_manifest_version);
+        Ok(())
     }
-    // SAFETY: `dir` holds `ndir` entries.
-    let entries: Vec<SiftTransformDirEntry> = unsafe { opt_slice(dir, ndir as usize) }
-        .iter()
-        .map(c_dir_to_rust)
-        .collect();
-    // SAFETY: `seq_out` is non-null.
-    unsafe { *seq_out = max_seq_at_manifest_version(&entries, max_manifest_version) };
-    Ok(())
 }

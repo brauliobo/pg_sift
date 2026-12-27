@@ -1,21 +1,4 @@
-//! Safe Rust adapter for `sift-plan-ir::cte_scan_driver`, backed by
-//! `pl_cte_leaf`, `pl_cte_tree`, and direct Rust calls (zero C scan dispatcher).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::cte;
-use crate::plan::host::pg;
-use sift_host::SiftError;
-use sift_plan_ir::cte::hoist_driver::run_sublink_hoistable;
-use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
-use sift_plan_ir::cte::scan_driver::CteScanHost;
-use sift_plan_ir::cte::scan_driver::LateralWorkEvent;
-use sift_plan_ir::cte::scan_driver::ScanCteReadSnap;
-use sift_plan_ir::cte::scan_driver::TuplestoreSubplanCostInput;
-use sift_plan_ir::cte::scan_driver::compute_tuplestore_cost;
-use sift_plan_ir::cte::scan_driver::eval_repeated_lateral_work;
-use sift_plan_ir::pg_ast::PgPtr;
-
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
@@ -32,7 +15,16 @@ use crate::plan::cte::leaf::{
 };
 use crate::plan::cte::tree::{PlanWalkAct, body_may_raise, stmt_walk};
 use crate::plan::host::client::read;
-
+use crate::plan::host::cte;
+use crate::plan::host::pg;
+use sift_host::SiftError;
+use sift_plan_ir::cte::hoist_driver::run_sublink_hoistable;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
+use sift_plan_ir::cte::scan_driver::{
+    CteScanHost, LateralWorkEvent, ScanCteReadSnap, TuplestoreSubplanCostInput,
+    compute_tuplestore_cost, eval_repeated_lateral_work,
+};
+use sift_plan_ir::pg_ast::PgPtr;
 pub fn enter_proof_cx_rs(w: u64) -> Result<u64, SiftError> {
     let old_cx = pred(66, 0, 0, 0)?;
     let pcx = fd_get(w, FD_CW_PROOF_CX);
@@ -47,7 +39,6 @@ pub fn enter_proof_cx_rs(w: u64) -> Result<u64, SiftError> {
     }
     Ok(old_cx)
 }
-
 pub fn plan_has_repeated_lateral_work_rs(stmt: u64, memo: u64) -> Result<bool, SiftError> {
     if stmt == 0 {
         return Ok(false);
@@ -80,7 +71,6 @@ pub fn plan_has_repeated_lateral_work_rs(stmt: u64, memo: u64) -> Result<bool, S
     })?;
     Ok(eval_repeated_lateral_work(&events))
 }
-
 pub fn tuplestore_cost_rs(stmt: u64, shared_names: u64) -> Result<f64, SiftError> {
     let subplans = fd_get(stmt, FD_PSTMT_SUBPLANS);
     let nsub = p_list_len(subplans);
@@ -129,12 +119,10 @@ pub fn tuplestore_cost_rs(stmt: u64, shared_names: u64) -> Result<f64, SiftError
         (cp.block_size & 0xffff_ffff) as f64,
     ))
 }
-
 impl CteScanHost for PgCteHost {
     fn rel_scannable_memo(&mut self, memo: PgPtr, relid: u32) -> Result<bool, SiftError> {
         Ok(cte::plan(&[5, memo.0, u64::from(relid), 0, 0, 0, 0, 0])?[0] != 0)
     }
-
     fn register_ctes(&mut self, memo: PgPtr, q: PgPtr) -> Result<(), SiftError> {
         cte::plan(&[6, memo.0, 0, 0, 0, 0, 0, 0])?;
         let wq = p_lappend(fd_get(memo.0, FD_MEMO_WITHQ), q.0)?;
@@ -145,7 +133,6 @@ impl CteScanHost for PgCteHost {
         }
         Ok(())
     }
-
     fn cte_memo_enter(
         &mut self,
         memo: PgPtr,
@@ -155,7 +142,6 @@ impl CteScanHost for PgCteHost {
         let o = cte::plan(&[6, memo.0, 2, owner.0, cte.0, 0, 0, 0])?;
         Ok((PgPtr(o[1]), o[0] != 0))
     }
-
     fn cte_memo_read_snap(&self, read: PgPtr) -> ScanCteReadSnap {
         let p = read.0;
         if p == 0 {
@@ -173,7 +159,6 @@ impl CteScanHost for PgCteHost {
             deps: PgPtr(fd_get(p, FD_CR_DEPS)),
         }
     }
-
     fn cte_memo_lookup(
         &self,
         memo: PgPtr,
@@ -183,7 +168,6 @@ impl CteScanHost for PgCteHost {
         let o = with_cstr(name, |s| cte::plan(&[6, memo.0, 3, owner.0, s, 0, 0, 0])).ok()?;
         (o[0] != 0).then_some((PgPtr(o[0]), o[1] != 0, PgPtr(o[2])))
     }
-
     fn add_cte_copies(
         &mut self,
         body_read: PgPtr,
@@ -202,7 +186,6 @@ impl CteScanHost for PgCteHost {
         ])?;
         Ok(())
     }
-
     fn add_body_copies(&mut self, body_read: PgPtr, src_read: PgPtr) -> Result<(), SiftError> {
         for entry in p_list_vec(fd_get(src_read.0, FD_CR_BODY_COPIES)) {
             let tg = fd_get(entry, FD_CC_READ);
@@ -211,7 +194,6 @@ impl CteScanHost for PgCteHost {
         }
         Ok(())
     }
-
     fn cte_hoist_quals(&mut self, owner: PgPtr, cte: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let body = fd_get(cte.0, FD_CTE_QUERY);
         let quals = fd_get(fd_get(body, FD_Q_JOINTREE), FD_FROM_QUALS);
@@ -226,7 +208,6 @@ impl CteScanHost for PgCteHost {
         }
         Ok(out)
     }
-
     fn cte_finish_and_mark(
         &mut self,
         walk: PgPtr,
@@ -275,7 +256,6 @@ impl CteScanHost for PgCteHost {
         }
         Ok(())
     }
-
     fn collect_sublinks(
         &mut self,
         node: PgPtr,
@@ -292,7 +272,6 @@ impl CteScanHost for PgCteHost {
         let lp = pred(39, node.0, mode, 0)?;
         Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
     }
-
     fn sublink_parts(&self, sl: PgPtr) -> (PgPtr, PgPtr) {
         if sl.is_null() {
             return (PgPtr::default(), PgPtr::default());
@@ -302,15 +281,12 @@ impl CteScanHost for PgCteHost {
             PgPtr(fd_get(sl.0, FD_SL_TESTEXPR)),
         )
     }
-
     fn query_has_recursive(&self, q: PgPtr) -> bool {
         fd_get(q.0, FD_Q_HAS_REC) != 0
     }
-
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
         run_cte_inlined(self, cte)
     }
-
     fn move_reader_inline_cte(&mut self, rte: PgPtr, cte: PgPtr) -> Result<(), SiftError> {
         let lvl = fd_get(rte.0, FD_RTE_CTE_LVL);
         let cq = fd_get(cte.0, FD_CTE_QUERY);
@@ -328,18 +304,15 @@ impl CteScanHost for PgCteHost {
         fd_set(rte.0, FD_RTE_COLCOLLS, 0)?;
         Ok(())
     }
-
     fn set_query_ctes(&mut self, q: PgPtr, kept: &[PgPtr]) -> Result<(), SiftError> {
         let raw: Vec<u64> = kept.iter().map(|p| p.0).collect();
         let nl = p_ptrs_to_list(&raw)?;
         p_list_free(fd_get(q.0, FD_Q_CTES));
         fd_set(q.0, FD_Q_CTES, nl)
     }
-
     fn rte_is_tablefunc(&self, rte: PgPtr) -> bool {
         read::rte_kind(rte.0) == PG_RTE_TABLEFUNC
     }
-
     fn cte_targetlist_may_raise(&mut self, body: PgPtr) -> Result<bool, SiftError> {
         let q_sz = (pred(151, 0, 0, 0)? >> 32) & 0xffff;
         let nq = pred(64, q_sz, 0, 0)?;
@@ -349,7 +322,6 @@ impl CteScanHost for PgCteHost {
         pg::free(nq as *mut _)?;
         Ok(r)
     }
-
     fn cte_read_max_steps(&self) -> u64 {
         pred(70, 0, 0, 0).unwrap_or(4096)
     }

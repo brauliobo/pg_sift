@@ -1,104 +1,47 @@
-//! Rust handlers for slimmed `agg_plan_pg_executor.c` op `408 sub 4` (`ApHybShell` exec leaves).
-
 pub use crate::hooks::key_value;
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
+use crate::plan::host::{inspect, invoke, pg};
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use crate::plan::host::inlines::read_fields;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_col_am::preds::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
-use sift_host::SiftError;
-use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
-
 use super::{p2u, u2p};
+use crate::hooks::{
+    group_int_datum, runtime_ext_sift_mem_allocset_create as sift_mem_allocset_create,
+    sift_agg_par_admit, sift_agg_par_dsm_block, sift_agg_par_dsm_size, sift_agg_par_engine_end,
+    sift_agg_par_engine_make, sift_agg_par_launched, sift_agg_par_radix_parts,
+    sift_agg_par_run_end, sift_agg_par_run_new, sift_agg_par_shape_fill,
+    sift_agg_scaled_numeric_export as sift_agg_scaled_numeric, sift_arr_query_add,
+    sift_col_numeric_key_fits, sift_col_rel, sift_dir_export, sift_hybrid_b_chunk,
+    sift_hybrid_b_chunk_pages, sift_hybrid_b_emit, sift_hybrid_begin, sift_hybrid_set_batch_check,
+    sift_hybrid_set_limit, sift_index_dir_export, sift_iter_begin, sift_iter_ranges,
+    sift_mem_commit, sift_mem_raw_bytes, sift_par_get_bind, sift_par_init, sift_par_reinit,
+    sift_par_set_bind, sift_par_worker_attach_custom, sift_plan_recheck, sift_rank_begin,
+    sift_rank_feedback, sift_rank_next, sift_rank_ties, sift_shared_dir, sift_state_close,
+    sift_state_open, sift_state_open_dir, sift_state_open_shared, sift_store_ops_require,
+    sift_vis_fetch,
+};
+use crate::pg::externs::ReleaseBuffer;
+use crate::plan::bridge::shells::{sift_hybrid_agg_b, sift_hybrid_agg_b_pages};
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, struct_size,
 };
+use crate::plan::host::externs::{
+    ExecIndexBuildScanKeys, IndexGetRelation, deparse_expression, sift_ap_s1_cb,
+};
 use crate::plan::host::fields::*;
-
-use crate::hooks::runtime_ext_sift_mem_allocset_create as sift_mem_allocset_create;
-use crate::hooks::sift_agg_par_dsm_block;
-use crate::hooks::sift_agg_par_dsm_size;
-use crate::hooks::sift_agg_par_engine_end;
-use crate::hooks::sift_agg_par_engine_make;
-use crate::hooks::sift_agg_par_launched;
-use crate::hooks::sift_agg_par_radix_parts;
-use crate::hooks::sift_agg_par_run_end;
-use crate::hooks::sift_agg_par_run_new;
-use crate::hooks::sift_agg_par_shape_fill;
-use crate::hooks::sift_arr_query_add;
-use crate::hooks::sift_col_numeric_key_fits;
-use crate::hooks::sift_dir_export;
-use crate::hooks::sift_hybrid_b_chunk;
-use crate::hooks::sift_hybrid_b_chunk_pages;
-use crate::hooks::sift_hybrid_b_emit;
-use crate::hooks::sift_hybrid_begin;
-use crate::hooks::sift_hybrid_set_batch_check;
-use crate::hooks::sift_hybrid_set_limit;
-use crate::hooks::sift_index_dir_export;
-use crate::hooks::sift_iter_begin;
-use crate::hooks::sift_iter_ranges;
-use crate::hooks::sift_mem_commit;
-use crate::hooks::sift_mem_raw_bytes;
-use crate::hooks::sift_par_get_bind;
-use crate::hooks::sift_par_init;
-use crate::hooks::sift_par_reinit;
-use crate::hooks::sift_par_set_bind;
-use crate::hooks::sift_par_worker_attach_custom;
-use crate::hooks::sift_plan_recheck;
-use crate::hooks::sift_rank_begin;
-use crate::hooks::sift_rank_feedback;
-use crate::hooks::sift_rank_next;
-use crate::hooks::sift_rank_ties;
-use crate::hooks::sift_shared_dir;
-use crate::hooks::sift_state_close;
-use crate::hooks::sift_state_open;
-use crate::hooks::sift_state_open_dir;
-use crate::hooks::sift_state_open_shared;
-use crate::hooks::sift_store_ops_require;
-use crate::hooks::sift_vis_fetch;
-use crate::plan::bridge::shells::sift_hybrid_agg_b;
-use crate::plan::bridge::shells::sift_hybrid_agg_b_pages;
-
-use crate::hooks::group_int_datum;
-use crate::hooks::sift_agg_par_admit;
-use crate::hooks::sift_agg_scaled_numeric_export as sift_agg_scaled_numeric;
-use crate::hooks::sift_col_rel;
-use crate::pg::externs::ReleaseBuffer;
-use crate::plan::host::externs::ExecIndexBuildScanKeys;
-use crate::plan::host::externs::IndexGetRelation;
-use crate::plan::host::externs::deparse_expression;
-use crate::plan::host::externs::sift_ap_s1_cb;
+use crate::plan::host::inlines::read_fields;
 use crate::plan::node::direct::tuplestore_gettupleslot;
-use sift_pg_agg_abi::externs::CreateExprContext;
-use sift_pg_agg_abi::externs::GetMemoryChunkSpace;
-use sift_pg_agg_abi::externs::MemoryContextDelete;
-use sift_pg_agg_abi::externs::MemoryContextReset;
-use sift_pg_agg_abi::externs::cstring_to_text_with_len;
-use sift_pg_agg_abi::externs::dsa_free;
-use sift_pg_agg_abi::externs::dsa_get_address;
-use sift_pg_agg_abi::externs::dsm_find_mapping;
-use sift_pg_agg_abi::externs::get_hash_memory_limit;
-use sift_pg_agg_abi::externs::sift_agg_par_dsm_init;
-use sift_pg_agg_abi::externs::sift_agg_par_dsm_reinit;
-use sift_pg_agg_abi::externs::sift_rs_own;
-use sift_pg_agg_abi::externs::sift_rs_owned_drop;
-use sift_pg_agg_abi::externs::sift_vis_nblocks;
-use sift_pg_agg_abi::externs::table_slot_create;
-use sift_pg_agg_abi::externs::tuplestore_end;
-
-use sift_pg_agg_abi::externs::BuildIndexInfo;
-use sift_pg_agg_abi::externs::PredicateLockRelation;
-use sift_pg_agg_abi::externs::TupleDescCopyEntry;
-use sift_pg_agg_abi::externs::clauselist_selectivity;
-use sift_pg_agg_abi::externs::tuplestore_begin_heap;
-use sift_pg_agg_abi::externs::tuplestore_puttupleslot;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_col_am::preds::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
+use sift_host::SiftError;
+use sift_pg_agg_abi::externs::{
+    BuildIndexInfo, CreateExprContext, GetMemoryChunkSpace, MemoryContextDelete,
+    MemoryContextReset, PredicateLockRelation, TupleDescCopyEntry, clauselist_selectivity,
+    cstring_to_text_with_len, dsa_free, dsa_get_address, dsm_find_mapping, get_hash_memory_limit,
+    sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_rs_own, sift_rs_owned_drop,
+    sift_vis_nblocks, table_slot_create, tuplestore_begin_heap, tuplestore_end,
+    tuplestore_puttupleslot,
+};
+use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
 unsafe extern "C" {
     pub fn dsa_allocate_extended(area: *mut sift_abi::PgDsaArea, sz: usize, fl: c_int) -> u64;
     pub fn make_ands_explicit(l: *mut c_void) -> *mut c_void;
@@ -114,7 +57,6 @@ unsafe extern "C" {
     pub fn build_simple_rel(r: *mut c_void, relid: c_int, parent: *mut c_void) -> *mut c_void;
     pub fn estimate_expression_value(r: *mut c_void, node: *mut c_void) -> *mut c_void;
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct ColView {
@@ -126,32 +68,27 @@ pub struct ColView {
     isnull: *const bool,
     tag: *const u8,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct ApColValue {
     v: u64,
     len: u32,
 }
-
 #[inline]
 pub fn tid_of_key(k: u64) -> [u16; 3] {
     let blk = (k >> 16) as u32;
     let off = (k & 0xFFFF) as u16;
     [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off]
 }
-
 #[inline]
 pub fn key_of_tid(t: [u16; 3]) -> u64 {
     let blk = ((u32::from(t[0])) << 16) | u32::from(t[1]);
     ((u64::from(blk)) << 16) | u64::from(t[2])
 }
-
 #[inline]
 pub fn s1_cb(idx: u32) -> u64 {
     p2u(unsafe { sift_ap_s1_cb(idx) })
 }
-
 #[repr(C)]
 pub(crate) struct HybridFields {
     rs: *mut c_void,
@@ -171,20 +108,16 @@ pub(crate) struct HybridFields {
     out_tid: *mut c_void,
     sb_pages: u64,
 }
-
 unsafe extern "C" {
     fn sift_ap_hybrid_fields(shell: *mut c_void) -> HybridFields;
 }
-
 pub(crate) fn hybrid_fields(shell: *mut c_void) -> HybridFields {
     unsafe { sift_ap_hybrid_fields(shell) }
 }
-
 #[inline]
 pub fn typealign(al: usize, len: usize) -> usize {
     (len + al - 1) & !(al - 1)
 }
-
 pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if a.u[0] != 4 {
         return Ok(false);
@@ -617,13 +550,11 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             let _ = pg::switch(old);
             a.p[3] = run;
-            // Delegate only the PG_TRY-guarded `sift_agg_par_next` with `ap_cur_par_shell` to C
             Ok(false)
         }
         _ => return tail::handle_part(a),
     }
 }
-
 pub(crate) fn build_scan_keys(
     p0: u64,
     p1: u64,
@@ -652,7 +583,6 @@ pub(crate) fn build_scan_keys(
     )?;
     Ok((sk, rt, nk, nrt))
 }
-
 fn hybrid_context(name: &core::ffi::CStr) -> Result<*mut c_void, SiftError> {
     let context = crate::plan::host::snapshot::planner_settings().current_context;
     Ok(u2p(invoke::call!(

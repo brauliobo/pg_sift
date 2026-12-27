@@ -1,7 +1,3 @@
-//! Live C-ABI cutover for `src/col/f2/build/*`.
-//!
-//! Replaces `commit.c`, `stream_write.c`, and `stream_finish.c`.
-
 pub use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD};
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub mod externs;
@@ -50,7 +46,6 @@ pub(crate) use self::externs::{
     sift_r3_bs_uniq_filter_add_try, sift_r3_bs_uniq_filter_begin_try,
     sift_r3_bs_uniq_filter_finish_try, sift_r3_bs_vers_maybe_compact_try,
 };
-
 pub mod build;
 pub mod commit;
 pub mod par;
@@ -62,14 +57,12 @@ pub mod stream_api;
 pub mod stream_finish;
 pub mod stream_write;
 pub mod validate;
-
-use core::ffi::{c_int, c_void};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
+pub use crate::abi::consts::INVALID_DSA_POINTER;
+pub use crate::f2::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::base::{
     CColIn, CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec,
 };
+pub use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, CStringInfoData};
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
 use crate::f2::storage::granule::part::write_abi::{
@@ -77,42 +70,29 @@ use crate::f2::storage::granule::part::write_abi::{
 };
 use crate::f2::storage::l0::rowbuf::{CClusterGate, CPartSpec, CRowBuf, SIFT_BOUND_BYTES};
 use crate::f2::storage::part::base::CSecDirEntry;
-
-pub use crate::abi::consts::INVALID_DSA_POINTER;
-pub use crate::f2::consts::SIFT_MAX_PART_LEVEL;
-pub use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
+use core::ffi::{c_int, c_void};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub const SIFT_STREAM_EXTENT_BLKS: u32 = 1024;
 pub const SIFT_STREAM_STAGE_BYTES: usize = 512 * 1024;
 pub const STREAM_KEEP_BUF_BYTES: u64 = 8 << 20;
-pub use crate::f2::storage::abi::consts::{GRANULE_FRAME_ROWS, SIFT_PARTHDR_VERSION_2_3};
-
-pub use crate::f2::consts::SIFT_AUX_SKIP_MIN_ROWS;
+pub use crate::f2::consts::{
+    SIFT_AUX_KLL_FULL_ROWS, SIFT_AUX_KLL_MIN_ROWS, SIFT_AUX_KLL_SMALL_K, SIFT_AUX_SKIP_MIN_ROWS,
+};
+pub use crate::f2::consts::{
+    SIFT_INLINE_EXTENT_RESERVE, SIFT_PART_HDR_SIZE, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT,
+};
 pub use crate::f2::storage::abi::consts::SIFT_POINT_MIN_ROWS;
-
-pub use crate::f2::consts::SIFT_AUX_KLL_MIN_ROWS;
-
-pub use crate::f2::consts::SIFT_AUX_KLL_FULL_ROWS;
-
-pub use crate::f2::consts::SIFT_AUX_KLL_SMALL_K;
+pub use crate::f2::storage::abi::consts::SIFT_PT_DATA;
+pub use crate::f2::storage::abi::consts::{GRANULE_FRAME_ROWS, SIFT_PARTHDR_VERSION_2_3};
 pub use crate::f2::storage::abi::consts::{
     SIFT_PACKED_SLOT_MAX_BYTES, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS, SIFT_TRIGRAM_SATURATE,
     SKIP_TAB_N,
 };
-
-pub use crate::f2::consts::SIFT_INLINE_EXTENT_RESERVE;
-
-pub use crate::f2::consts::SIFT_PART_HDR_SIZE;
-
-pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
-
-pub use crate::f2::consts::SIFT_SCOPEREF_PREBUILT;
-pub use crate::f2::storage::abi::consts::SIFT_PT_DATA;
 pub const SIFT_AUX_BUDGET_SIZE: usize = 48;
 pub use crate::f2::storage::abi::consts::SIFT_PREAGG_PLAN_SIZE;
 pub const SIFT_KLL_COLS_SIZE: usize = 2052;
 pub use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
 pub const SIFT_GRANULE_BYTES_MAX_DEF: u64 = 128 << 20;
-
 /// C-ABI mirror of `SiftF2BuildRange` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -120,7 +100,6 @@ pub struct CBuildRange {
     pub lo: [u8; SIFT_BOUND_BYTES],
     pub id: u64,
 }
-
 /// C-ABI mirror of `SiftF2BuildRangeOut` (360 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -136,7 +115,6 @@ pub struct CBuildRangeOut {
     pub ndels: c_int,
     pub _pad1: u32,
 }
-
 /// C-ABI mirror of `SiftManifestEdit` (384 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -148,161 +126,99 @@ pub struct CManifestEdit {
     pub nadd: c_int,
     pub _rest: [u8; 340],
 }
-
 /// C-ABI mirror of `StageColView` (80 bytes).
 pub use crate::f2::storage::abi::structs::CStageColView;
-
 pub use crate::f2::storage::abi::structs::CStageSliceCursor;
-
 const _: () = assert!(core::mem::size_of::<CBuildRange>() == 48);
 const _: () = assert!(core::mem::size_of::<CBuildRangeOut>() == 360);
 const _: () = assert!(core::mem::size_of::<CManifestEdit>() == 384);
 const _: () = assert!(core::mem::size_of::<CStageColView>() == 80);
 const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
-
-/// Byte-offset wrapper over `SiftF2Build` (8432 bytes).
 #[repr(transparent)]
 #[derive(Copy, Clone, Debug)]
 pub struct CBuildPtr(pub *mut u8);
-
 impl CBuildPtr {
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn field<T>(self, off: usize) -> *mut T {
-        // SAFETY: caller ensures `self.0` points to a valid `SiftF2Build` and `off` is valid.
         unsafe { self.0.add(off).cast::<T>() }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn heap(self) -> *mut c_void {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(0) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn index(self) -> *mut c_void {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(8) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn f(self) -> *const CF2Rel {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(16) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn derived_ptr(self) -> *const c_void {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field::<c_void>(24) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn cx(self) -> *mut sift_abi::HostMemCtx {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(328) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn budget(self) -> *mut u64 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8176) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn nparticipants(self) -> *mut c_int {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8196) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn ranges(self) -> *mut c_int {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8240) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn splits(self) -> *mut *const CBuildRange {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8248) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn range_out(self) -> *mut *mut CBuildRangeOut {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8264) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn ranged_committed(self) -> *mut bool {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8272) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn stage(self) -> *mut *mut c_void {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8280) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn fuse(self) -> *mut *mut c_void {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8296) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn scopes_fused(self) -> *mut u32 {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8304) }
     }
-    /// # Safety
-    /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
     pub unsafe fn parts_written(self) -> *mut c_int {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { self.field(8308) }
     }
 }
-
-/// Byte-offset wrapper over `SiftPartStreamWriter` (3712 bytes).
 #[repr(transparent)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStreamPtr(pub *mut u8);
-
 macro_rules! cstream_fields {
     ($( $name:ident : $ty:ty => $off:expr ),* $(,)?) => {
         $(
             #[inline]
             pub(crate) unsafe fn $name(self) -> $ty {
-                // SAFETY: caller ensures `self.0` points to a valid `SiftPartStreamWriter` at `$off`.
                 unsafe { self.f($off) }
             }
         )*
     };
 }
-
 impl CStreamPtr {
-    /// # Safety
-    /// Caller ensures `self.0` points to a valid `SiftPartStreamWriter` and `off` is in-bounds.
     #[inline]
     pub unsafe fn f<T>(self, off: usize) -> *mut T {
-        // SAFETY: caller ensures `self.0` points to a valid `SiftPartStreamWriter` and `off` is valid.
         unsafe { self.0.add(off).cast::<T>() }
     }
     cstream_fields!(
@@ -401,118 +317,66 @@ impl CStreamPtr {
         ended_cap: *mut c_int => 3708,
     );
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn f2rel_spec(f: *const CF2Rel) -> *const CPartSpec {
-    // SAFETY: `spec` is at offset 136 in `SiftF2Rel`.
     unsafe { f.byte_add(136).cast::<CPartSpec>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn f2rel_time_unit0(f: *const CF2Rel) -> i32 {
-    // SAFETY: `time_unit` is an `int[4]` at offset 104 in `SiftF2Rel`.
     unsafe { *f.byte_add(104).cast::<i32>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn col_in_set_promo(col: *mut CColIn, promo: *const CColPromo) {
-    // SAFETY: `promo` is a pointer at offset 112 in `SiftColIn`.
     unsafe { *col.byte_add(112).cast::<*const CColPromo>() = promo };
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_dict_count(shared: *const CBuildSharedCodecs, c: usize) -> u32 {
-    // SAFETY: `dicts` is at offset 16 in `SiftBuildSharedCodecs`; `SiftDictEnc.n` is at offset 0.
     unsafe {
         let dicts = *shared.byte_add(16).cast::<*const *const c_void>();
         let d = *dicts.add(c);
         *d.cast::<u32>()
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_dicts(shared: *const CBuildSharedCodecs) -> *const *const c_void {
-    // SAFETY: `dicts` is at offset 16 in `SiftBuildSharedCodecs`.
     unsafe { *shared.byte_add(16).cast::<*const *const c_void>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_promos(shared: *const CBuildSharedCodecs) -> *const CColPromo {
-    // SAFETY: `promos` is at offset 32 in `SiftBuildSharedCodecs`.
     unsafe { *shared.byte_add(32).cast::<*const CColPromo>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_npromo(shared: *const CBuildSharedCodecs) -> c_int {
-    // SAFETY: `npromo` is at offset 40 in `SiftBuildSharedCodecs`.
     unsafe { *shared.byte_add(40).cast::<c_int>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_codecs_fsst(shared: *const CBuildSharedCodecs) -> *const *const c_void {
-    // SAFETY: `codecs` is at offset 48, `SiftPartCodecs.fsst` is at offset 16.
     unsafe {
         let codecs = *shared.byte_add(48).cast::<*const u8>();
         *codecs.add(16).cast::<*const *const c_void>()
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_codecs_cdict(shared: *const CBuildSharedCodecs) -> *const *const c_void {
-    // SAFETY: `codecs` is at offset 48, `SiftPartCodecs.cdict` is at offset 24.
     unsafe {
         let codecs = *shared.byte_add(48).cast::<*const u8>();
         *codecs.add(24).cast::<*const *const c_void>()
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_int_card(shared: *const CBuildSharedCodecs) -> *const c_void {
-    // SAFETY: `int_card` is at offset 56 in `SiftBuildSharedCodecs`.
     unsafe { *shared.byte_add(56).cast::<*const c_void>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_has_preagg_plan(shared: *const CBuildSharedCodecs) -> bool {
-    // SAFETY: `has_preagg_plan` is at offset 64 in `SiftBuildSharedCodecs`.
     unsafe { *shared.byte_add(64).cast::<bool>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_preagg_plan(shared: *const CBuildSharedCodecs) -> *const c_void {
-    // SAFETY: `preagg_plan` is at offset 72 in `SiftBuildSharedCodecs`.
     unsafe { shared.byte_add(72).cast::<c_void>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
 pub unsafe fn shared_dictsec(shared: *const CBuildSharedCodecs) -> (bool, CPartBuf) {
-    // SAFETY: `dictsec` is at offset 13560, `has_dictsec` at 13584.
     unsafe {
         let has = *shared.byte_add(13584).cast::<bool>();
         let buf = *shared.byte_add(13560).cast::<CPartBuf>();

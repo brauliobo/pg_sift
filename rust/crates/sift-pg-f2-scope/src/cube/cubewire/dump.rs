@@ -1,5 +1,4 @@
 use super::*;
-
 #[inline]
 fn need_with_flags(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     let mut need = crate::f2::cube::delta::need_all_mask();
@@ -8,7 +7,6 @@ fn need_with_flags(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     need.dim_bins = dim_bins;
     need
 }
-
 pub(crate) unsafe fn scube_read_slice(
     bytes: &[u8],
     distinct: bool,
@@ -24,7 +22,6 @@ pub(crate) unsafe fn scube_read_slice(
         arg: ptr::null_mut(),
     };
     let need = need_with_flags(distinct, dim_bins);
-    // SAFETY: reads from in-memory `SiftScopeSectionC`.
     unsafe {
         scube_read_ext_inner(
             ptr::null(),
@@ -37,11 +34,6 @@ pub(crate) unsafe fn scube_read_slice(
         )
     }
 }
-
-/// FFI entrypoint for `sift_scube_read_needs`.
-///
-/// # Safety
-/// `s`, `a`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_read_needs(
     s: *const crate::cube::abi::SiftScopeSectionC,
@@ -54,14 +46,8 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let need = need_with_flags(distinct, dim_bins);
-    // SAFETY: delegates to `sift_rs_f2a_scube_read_ext`.
     unsafe { sift_rs_f2a_scube_read_ext(ptr::null(), s, off, len, need, a, ok_out, err) }
 }
-
-/// Direct C-ABI export of `sift_scube_read` (`src/col/f2/del/pend.h`).
-///
-/// # Safety
-/// `p` (for `len` bytes) and `a` must be valid.
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scube_read(
@@ -69,18 +55,12 @@ pub unsafe extern "C" fn sift_scube_read(
     len: u32,
     a: *mut SiftScopeCubeAccC,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before raising any PG error.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out, eb)
         })
     }
 }
-
-/// FFI entrypoint for `sift_scube_read_bytes`.
-///
-/// # Safety
-/// `p` (for `len` bytes), `a`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scube_read_bytes(
     p: *const c_char,
     len: u32,
@@ -90,7 +70,6 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sl = if len == 0 {
             &[][..]
@@ -106,7 +85,6 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
         }
     }
 }
-
 fn get_leaf_nn(
     p: *const c_char,
     len: u32,
@@ -115,69 +93,61 @@ fn get_leaf_nn(
     nnull_out: *mut u64,
     zflags_out: *mut u16,
 ) -> bool {
-    let mut c = WireCurC::from_raw(p, len as usize);
-    let mut shape = SiftScopeShapeC::default();
-    let mut rem = meas_mask;
-    let mut tmp = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-    // SAFETY: zero-initializes `tmp` and sets `row_count`.
-    let tmp = unsafe {
-        (*tmp.as_mut_ptr()).row_count = h.row_count;
-        tmp.assume_init_mut()
-    };
-    if (h.flags & SIFT_SCUBE_COMPACT) != 0 {
-        get_time_compact(
-            &mut c,
-            &mut tmp.has_time,
-            &mut tmp.time_min,
-            &mut tmp.time_max,
-        );
-    } else {
-        tmp.has_time = c.get_u8() != 0;
-        let mut b = [0u8; 16];
-        c.get_bytes(&mut b);
-        tmp.time_min = i64::from_ne_bytes(b[0..8].try_into().unwrap_or([0; 8]));
-        tmp.time_max = i64::from_ne_bytes(b[8..16].try_into().unwrap_or([0; 8]));
-    }
-    if (h.flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 {
-        get_time_counts(&mut c, tmp);
-    }
-    let nulls = get_null_leaves(&mut c, h, &mut shape);
-    let float_bits = (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0;
-    for m in 0..u32::from(h.nleaf_aggs) {
-        if c.bad {
-            break;
+    unsafe {
+        let mut c = WireCurC::from_raw(p, len as usize);
+        let (mut shape, mut rem) = (SiftScopeShapeC::default(), meas_mask);
+        let mut tmp = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
+        let tmp = {
+            (*tmp.as_mut_ptr()).row_count = h.row_count;
+            tmp.assume_init_mut()
+        };
+        if (h.flags & SIFT_SCUBE_COMPACT) != 0 {
+            get_time_compact(
+                &mut c,
+                &mut tmp.has_time,
+                &mut tmp.time_min,
+                &mut tmp.time_max,
+            );
+        } else {
+            tmp.has_time = c.get_u8() != 0;
+            let mut b = [0u8; 16];
+            c.get_bytes(&mut b);
+            tmp.time_min = i64::from_ne_bytes(b[0..8].try_into().unwrap_or([0; 8]));
+            tmp.time_max = i64::from_ne_bytes(b[8..16].try_into().unwrap_or([0; 8]));
         }
-        let mut l = SiftScopeLeafAggC::default();
-        get_leaf(
-            &mut c,
-            &mut l,
-            &mut shape,
-            m,
-            nulls,
-            h.row_count,
-            float_bits,
-        );
-        // SAFETY: `zflags_out` and `nnull_out` have space for `h.nleaf_aggs` entries.
-        unsafe {
-            *zflags_out.add(m as usize) = l.zflags;
-            *nnull_out.add(m as usize) = l.nnull;
+        if (h.flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 {
+            get_time_counts(&mut c, tmp);
         }
-        if mm_any(meas_mask) {
-            let mut rw = rem.to_wire();
-            rw.clear(m);
-            rem = SiftMeasMaskC::from_wire(rw);
-            if !mm_any(rem) {
+        let nulls = get_null_leaves(&mut c, h, &mut shape);
+        let float_bits = (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0;
+        for m in 0..u32::from(h.nleaf_aggs) {
+            if c.bad {
                 break;
             }
+            let mut l = SiftScopeLeafAggC::default();
+            get_leaf(
+                &mut c,
+                &mut l,
+                &mut shape,
+                m,
+                nulls,
+                h.row_count,
+                float_bits,
+            );
+            *zflags_out.add(m as usize) = l.zflags;
+            *nnull_out.add(m as usize) = l.nnull;
+            if mm_any(meas_mask) {
+                let mut rw = rem.to_wire();
+                rw.clear(m);
+                rem = SiftMeasMaskC::from_wire(rw);
+                if !mm_any(rem) {
+                    break;
+                }
+            }
         }
+        !c.bad
     }
-    !c.bad
 }
-
-/// FFI entrypoint for `sift_scube_read_leaf_nn`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     p: *const c_char,
@@ -190,7 +160,6 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sec = SiftScopeSectionC {
             p,
@@ -199,8 +168,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
             read: ptr::null(),
             arg: ptr::null_mut(),
         };
-        let mut h = SiftScopeCubeHeaderC::default();
-        let mut hlen = 0u32;
+        let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
         let hdr_ok =
             match scube_read_header_inner(ptr::from_ref(&sec), 0, len, &mut h, &mut hlen, err) {
                 Ok(v) => v,
@@ -245,17 +213,11 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scube_dump`.
-///
-/// # Safety
-/// `out` and `a` must be valid.
 pub unsafe fn sift_rs_f2a_scube_dump(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &*a;
         if ar.partial {
@@ -327,31 +289,23 @@ pub unsafe fn sift_rs_f2a_scube_dump(
         si_append(out, &buf, err)
     }
 }
-
 fn raw_take<'a>(c: &mut WireCurC, n: usize) -> Option<&'a [u8]> {
-    if c.avail() < n {
-        return None;
+    unsafe {
+        if c.avail() < n {
+            return None;
+        }
+        let sl = slice::from_raw_parts(c.p.cast::<u8>(), n);
+        c.p = c.p.add(n);
+        Some(sl)
     }
-    // SAFETY: `c.avail() >= n`.
-    let sl = unsafe { slice::from_raw_parts(c.p.cast::<u8>(), n) };
-    // SAFETY: advances by `n`.
-    c.p = unsafe { c.p.add(n) };
-    Some(sl)
 }
-
 fn raw_take_pod<T: Copy>(c: &mut WireCurC, dst: &mut T) -> bool {
     let Some(sl) = raw_take(c, size_of::<T>()) else {
         return false;
     };
-    // SAFETY: `sl.len() == size_of::<T>()`.
     unsafe { sift_pg_base::guard::write_slice(ptr::from_mut(dst).cast::<u8>(), sl.as_ref()) };
     true
 }
-
-/// FFI entrypoint for `sift_scube_undump`.
-///
-/// # Safety
-/// `p` (for `len` bytes), `a`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scube_undump(
     p: *const c_char,
     len: u32,
@@ -359,7 +313,6 @@ pub unsafe fn sift_rs_f2a_scube_undump(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = WireCurC::from_raw(p, len as usize);
         let mut shape = SiftScopeShapeC::default();
@@ -404,8 +357,7 @@ pub unsafe fn sift_rs_f2a_scube_undump(
             } else {
                 &mut ar.rollup[i - ndims]
             };
-            let mut ng = 0u32;
-            let mut ovf = false;
+            let (mut ng, mut ovf) = (0u32, false);
             if !raw_take_pod(&mut c, &mut ng) || !raw_take_pod(&mut c, &mut ovf) {
                 ok = false;
                 break;

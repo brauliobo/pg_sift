@@ -1,12 +1,8 @@
-use core::ffi::{CStr, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+pub(crate) use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::storage::abi::base::{CColPred, CVariantExcSummary};
+pub use crate::f2::storage::abi::consts::{SIFT_CFILT_WORDS, SIFT_COL_TID_IDX};
+pub use crate::f2::storage::abi::consts::{SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK};
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView,
     CSiftPartitionEntry,
@@ -15,39 +11,31 @@ use crate::f2::storage::build::proj_scan::CF2Bound;
 use crate::f2::storage::col_delta::CPlanSnapshotPrefix;
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
-
-pub use crate::f2::storage::abi::consts::{SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK};
+use core::ffi::{CStr, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
 pub use sift_abi::col::{
     SIFT_COL_CMP_KEY_EXISTS as ABI_COLOP_KEY_EXISTS, SIFT_COL_CMP_NOTNULL as ABI_COLOP_NOTNULL,
     SIFT_COL_CMP_PREFIX as ABI_COLOP_PREFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
-
-pub(crate) use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
-pub use crate::f2::storage::abi::consts::{SIFT_CFILT_WORDS, SIFT_COL_TID_IDX};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) const SIFT_PF_FIRST_GRANULES: u32 = 4;
 pub(crate) use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
 pub use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
 pub(crate) const MIN_PREFETCH_PAGES: usize =
     sift_pg_base::abi::consts_shared::SIFT_PF_MIN_PAGES as usize;
-
 pub(crate) use crate::f2::consts::COL_CMP_EQ;
-
 pub use crate::f2::consts::COL_CMP_IN;
 pub(crate) const COL_CMP_NOTNULL: c_int = ABI_COLOP_NOTNULL as c_int;
 pub(crate) const COL_CMP_PREFIX: c_int = ABI_COLOP_PREFIX as c_int;
 pub(crate) const COL_CMP_KEY_EXISTS: c_int = ABI_COLOP_KEY_EXISTS as c_int;
 pub(crate) const SIFT_COL_CMP_EXT_BASE: c_int = 19;
-
-pub use crate::f2::consts::V_NO;
-
-pub use crate::f2::consts::V_YES;
-
-pub use crate::f2::consts::V_MAYBE;
+pub use crate::f2::consts::{V_MAYBE, V_NO, V_YES};
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE};
 pub(crate) const SIFT_STORE_PRUNE_ZONE: c_int = 2;
 pub(crate) const SIFT_STORE_PRUNE_SKIP: c_int = 3;
-
 pub(crate) const STAT_EXACT: c_int = 0;
 pub(crate) const STAT_RECHECK: c_int = 1;
 pub(crate) const STAT_ZONE_SKIPPED: c_int = 2;
@@ -62,7 +50,6 @@ pub(crate) const STAT_PART_PRUNED: c_int = 10;
 pub(crate) const STAT_LATE_SKIPPED: c_int = 11;
 pub(crate) const STAT_PREFETCHED: c_int = 12;
 pub(crate) const STAT_STRIDES_PRUNED: c_int = 13;
-
 pub(crate) const GSTAT_SCANNED: c_int = 0;
 pub(crate) const GSTAT_PRUNED_ZONE: c_int = 1;
 pub(crate) const GSTAT_PRUNED_BLOOM: c_int = 2;
@@ -79,7 +66,6 @@ pub(crate) const GSTAT_SURVEY: c_int = 12;
 pub(crate) const GSTAT_POINT_ROWS: c_int = 13;
 pub(crate) const GSTAT_AIO_BATCHES: c_int = 14;
 pub(crate) const GSTAT_AIO_BLOCKS: c_int = 15;
-
 pub(crate) const FLG_HAS_SINK: u32 = 1 << 0;
 pub(crate) const FLG_HAS_PART_SINK: u32 = 1 << 1;
 pub(crate) const FLG_HAS_PART_DICT_SINK: u32 = 1 << 2;
@@ -102,7 +88,6 @@ pub(crate) const FLG_KEYS_IN_OR_MULTI: u32 = 1 << 21;
 pub(crate) const FLG_BOUND_ACTIVE: u32 = 1 << 22;
 pub(crate) const FLG_AF_SEEN_ANY: u32 = 1 << 23;
 pub(crate) const FLG_FRONTIER_READY: u32 = 1 << 24;
-
 /// C-ABI mirror of `SiftScanPgInfo` in `src/host_pg/f2_scan_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -153,23 +138,18 @@ pub struct CScanPgInfo {
     pub _pad0: u8,
     pub flags: u32,
 }
-
 impl CScanPgInfo {
     #[inline]
     pub(crate) unsafe fn load(s: *const sift_abi::HostF2Scan) -> Self {
-        // SAFETY: `CScanPgInfo` is POD.
         let mut out: Self = unsafe { zeroed() };
-        // SAFETY: fills `out` from `F2Scan`.
         unsafe { sift_scan_pg_info(s.cast_mut(), &mut out) };
         out
     }
-
     #[inline]
     pub(crate) const fn flag(&self, bit: u32) -> bool {
         (self.flags & bit) != 0
     }
 }
-
 /// C-ABI mirror of `SiftScanOp` in `src/host_pg/f2_scan_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -208,14 +188,11 @@ pub struct CScanOp {
     pub b2: bool,
     pub _pad0: u8,
 }
-
 impl Default for CScanOp {
     fn default() -> Self {
-        // SAFETY: all-zero `CScanOp` is valid POD.
         unsafe { zeroed() }
     }
 }
-
 /// C-ABI mirror of `PartPreds` (`src/col/f2/scan/int.h`, 160 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -240,7 +217,6 @@ pub struct CPartPreds {
     pub dm_hi: i64,
     pub _tail: [u8; 40],
 }
-
 /// C-ABI mirror of `SiftPointCands` (`src/col/f2/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -251,7 +227,6 @@ pub struct CSiftPointCands {
     pub pred_idx: c_int,
     pub _tail: [u8; 8],
 }
-
 /// C-ABI mirror of `PartCx` (`src/col/f2/scan/int.h`, 216 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -260,15 +235,11 @@ pub struct CPartCx {
     pub pp: CPartPreds,
     pub pc: CSiftPointCands,
 }
-
-pub use crate::f2::storage::part::pull_prune::abi::CSiftCfiltPred;
-
-/// C-ABI mirror of `SiftLazyGranule` (`src/col/f2/portable.h`, 104 bytes).
-pub use crate::f2::storage::part::pull_prune::abi::CSiftLazyGranule;
-
 /// C-ABI mirror of `SiftGranuleView` (64 bytes opaque).
 pub use crate::f2::storage::abi::granule::CGranuleView;
-
+pub use crate::f2::storage::part::pull_prune::abi::CSiftCfiltPred;
+/// C-ABI mirror of `SiftLazyGranule` (`src/col/f2/portable.h`, 104 bytes).
+pub use crate::f2::storage::part::pull_prune::abi::CSiftLazyGranule;
 /// C-ABI mirror of `SiftPinReplayGranule` (`src/col/f2/scan/int.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -276,7 +247,6 @@ pub struct CPinReplayGranule {
     pub granule: *const CSiftLazyGranule,
     pub decided: *const bool,
 }
-
 /// C-ABI mirror of `GranuleWindow` (`src/col/f2/scan/int.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -287,10 +257,8 @@ pub struct CGranuleWindow {
     pub base: u32,
     pub end: u32,
 }
-
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/f2.h`, 136 bytes).
 pub use crate::abi::sift_types::CSiftF2Spans;
-
 /// C-ABI mirror of `SiftF2Batch` (`src/col/f2/part/ffi.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -305,9 +273,7 @@ pub struct CScanBatchView {
     pub _pad0: u32,
     pub _tail: [u64; 4],
 }
-
 pub use crate::host::CSiftF2GranOffer;
-
 /// C-ABI mirror of `SiftConjunctInit` (`src/agg/vec.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -319,7 +285,6 @@ pub struct CConjunctInit {
     pub cpu_ns_row: f64,
     pub io_bytes_row: f64,
 }
-
 /// C-ABI mirror of `F2Unit` (`src/col/f2/scan/int.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -330,7 +295,6 @@ pub struct CF2Unit {
     pub tv: *const CSiftPartTailView,
     pub manifest_ver: u64,
 }
-
 /// C-ABI mirror of `SiftUniqHit` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -339,7 +303,6 @@ pub struct CSiftUniqHit {
     pub tid: [u8; 6],
     pub _pad: [u8; 2],
 }
-
 /// C-ABI mirror of `SiftUniqHits` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -348,7 +311,6 @@ pub struct CSiftUniqHits {
     pub _pad: u32,
     pub hit: *const CSiftUniqHit,
 }
-
 /// C-ABI mirror of `SiftUniqLookup` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -356,7 +318,6 @@ pub struct CSiftUniqLookup {
     pub plan: *const CPlanSnapshotPrefix,
     pub hits: CSiftUniqHits,
 }
-
 const _: () = assert!(size_of::<CPartPreds>() == 160);
 const _: () = assert!(size_of::<CPartCx>() == 216);
 const _: () = assert!(size_of::<CSiftLazyGranule>() == 104);
@@ -370,7 +331,6 @@ const _: () = assert!(size_of::<CGranuleWindow>() == 32);
 const _: () = assert!(size_of::<CConjunctInit>() == 32);
 const _: () = assert!(size_of::<CSiftUniqLookup>() == 24);
 const _: () = assert!(size_of::<CSiftUniqHit>() == 12);
-
 unsafe extern "C" {
     pub(crate) fn sift_scan_pg_info(s: *mut sift_abi::HostF2Scan, out: *mut CScanPgInfo);
     pub(crate) fn sift_scan_pg_set(s: *mut sift_abi::HostF2Scan, field: c_int, val: usize);
@@ -382,33 +342,26 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 #[inline]
 pub(crate) unsafe fn sift_scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_int, add: u64) {
     unsafe { super::op_dispatch::scan_pg_gran_stat(s, field, add) };
 }
-
 #[inline]
 pub(crate) fn sift_scan_pg_stat(field: c_int, add: u64) {
     super::op_dispatch::scan_pg_stat(field, add);
 }
-
-pub(crate) use super::op_dispatch::scan_pdel_has as sift_scan_pg_pdel_has;
-
-pub(crate) use super::op_dispatch::dispatch_scan_misc as sift_scan_pg_misc_cb;
-
+pub(crate) use super::op_dispatch::{
+    dispatch_scan_misc as sift_scan_pg_misc_cb, scan_pdel_has as sift_scan_pg_pdel_has,
+};
 pub(crate) fn pg_op_c(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_scan_pg_op_try` runs inside `SIFT_HOST_TRY`.
     let st = unsafe { sift_scan_pg_op_try(op, a, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(())
 }
-
 pub(crate) use super::op_dispatch::dispatch_scan_pg_op as pg_op;
-
 pub(crate) struct ExactCxGuard(pub(crate) *mut c_void);
 impl ExactCxGuard {
     pub(crate) fn new(
@@ -438,7 +391,6 @@ impl Drop for ExactCxGuard {
         }
     }
 }
-
 pub(crate) struct PartCxResetGuard(pub(crate) *mut c_void);
 impl Drop for PartCxResetGuard {
     fn drop(&mut self) {
@@ -447,7 +399,6 @@ impl Drop for PartCxResetGuard {
         }
     }
 }
-
 pub(crate) unsafe fn ensure_part_cx_guard(
     s: *mut sift_abi::HostF2Scan,
     info: &CScanPgInfo,
@@ -469,7 +420,6 @@ pub(crate) unsafe fn ensure_part_cx_guard(
         part_cx.cast(),
     ))
 }
-
 pub(crate) unsafe fn rel_key_sig(rel: *mut HostRel) -> u32 {
     let mut f_ptr = ptr::null();
     unsafe {
@@ -487,7 +437,6 @@ pub(crate) unsafe fn rel_key_sig(rel: *mut HostRel) -> u32 {
         )
     }
 }
-
 pub(crate) unsafe fn load_chunks_and_stat(
     rel: *mut HostRel,
     s: *const sift_abi::HostF2Scan,
@@ -508,7 +457,6 @@ pub(crate) unsafe fn load_chunks_and_stat(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn skip_probe_one(
     rel: *mut HostRel,
     s: *mut sift_abi::HostF2Scan,
@@ -549,7 +497,6 @@ pub(crate) unsafe fn skip_probe_one(
     }
     Ok(op.n)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn exc_blocks_pred_op(
     rel: *mut HostRel,
@@ -577,7 +524,6 @@ pub(crate) unsafe fn exc_blocks_pred_op(
     pg_op(5, &mut eop)?;
     Ok(eop.b0)
 }
-
 pub(crate) unsafe fn row_mask_for_granule(
     info: &CScanPgInfo,
     s: *mut sift_abi::HostF2Scan,
@@ -594,7 +540,6 @@ pub(crate) unsafe fn row_mask_for_granule(
     unsafe { sift_scan_pg_misc_cb(10, &mut mop) };
     mop.p0.cast::<u64>()
 }
-
 pub(crate) unsafe fn load_dead_mask(
     dg: *const c_void,
     snap: *mut sift_abi::HostSnap,

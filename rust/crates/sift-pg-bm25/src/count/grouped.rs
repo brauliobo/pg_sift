@@ -1,16 +1,4 @@
-//! Grouped INCLUDE-column count evaluation (`sift_eval_count_grouped`).
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::hash::fmix64;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use sift_pg_core::bm25::simd::SiftGrp;
-
+use super::pages::{CountCtx, GroupVerifyFn, visible_offsets};
 use crate::eval_abi::{
     CSiftFilterSB, CSiftGroupCounts, CSiftPageMatch, CSiftPlan, eval_call_group_verify,
     eval_doc_pass, sift_key_to_tid,
@@ -32,11 +20,15 @@ use crate::segment::{
     seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols,
     sift_rs_r3_seg_block_attr, sift_seg_attr_page_mask,
 };
-
-use super::pages::{CountCtx, GroupVerifyFn, visible_offsets};
-
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::hash::fmix64;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- Grouped count over INCLUDE columns ---- */
-
 fn group_hash(keys: &[i64], nullmask: u8) -> u64 {
     let mut h = fmix64(u64::from(nullmask) ^ 0x9e37_79b9_7f4a_7c15);
     for &k in keys {
@@ -44,7 +36,6 @@ fn group_hash(keys: &[i64], nullmask: u8) -> u64 {
     }
     h
 }
-
 unsafe fn group_counts_add(
     gc: &mut CSiftGroupCounts,
     keys: &[i64],
@@ -52,14 +43,12 @@ unsafe fn group_counts_add(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let nk = gc.nkeys as usize;
-    // SAFETY: `gc` arrays live in CurrentMemoryContext.
     unsafe {
         if gc.ngroups == gc.cap {
             let new_cap = if gc.cap == 0 { 64 } else { gc.cap * 2 };
             let new_htcap = if gc.htcap == 0 { 128 } else { gc.htcap * 2 };
-            let mut nkeys_p = ptr::null_mut();
-            let mut nnull_p = ptr::null_mut();
-            let mut ncnt_p = ptr::null_mut();
+            let (mut nkeys_p, mut nnull_p, mut ncnt_p) =
+                (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             if gc.cap == 0 {
                 for (dst, sz) in [
                     (&raw mut nkeys_p, (new_cap as usize) * nk * size_of::<i64>()),
@@ -137,12 +126,10 @@ unsafe fn group_counts_add(
     }
     Ok(())
 }
-
 fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
     if ab.norows || ab.row[pg].is_null() || slot >= ab.nslots[pg] {
         return (SIFT_AV_UNKNOWN, 0);
     }
-    // SAFETY: `ab.row[pg]` is valid for `ab.nslots[pg]` slots.
     unsafe {
         let row = ab.row[pg];
         if ab.width == c_int::from(SIFT_ATTR_RAW) {
@@ -165,7 +152,6 @@ fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn attr_group_count_bits(
     attr_blk: &[CSiftAttrBlock; SIFT_ATTR_MAXCOLS],
@@ -180,7 +166,6 @@ unsafe fn attr_group_count_bits(
 ) -> Result<i64, SiftStatus> {
     let mut added = 0i64;
     let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
-    // SAFETY: `attr_blk` entries referenced by `gcols` are valid.
     unsafe {
         for k in 0..SIFT_OFFMASK_WORDS {
             let mut bits = match src2 {
@@ -190,8 +175,7 @@ unsafe fn attr_group_count_bits(
             while bits != 0 {
                 let bit = bits.trailing_zeros() as usize;
                 let slot = (k * 64 + bit) as c_int;
-                let mut nm = 0u8;
-                let mut known = true;
+                let (mut nm, mut known) = (0u8, true);
                 for (i, &col) in gcols.iter().enumerate() {
                     let (st, v) = attr_get_val(&attr_blk[col as usize], pg, slot);
                     if st == SIFT_AV_UNKNOWN {
@@ -220,7 +204,6 @@ unsafe fn attr_group_count_bits(
     }
     Ok(added)
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn count_group_grouped(
     cc: &mut CountCtx,
@@ -233,7 +216,6 @@ unsafe fn count_group_grouped(
     gc: &mut CSiftGroupCounts,
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
-    // SAFETY: `cc.plan`, `seg`, `g` are valid.
     unsafe {
         let plan = &*cc.plan;
         let dirty =
@@ -255,8 +237,7 @@ unsafe fn count_group_grouped(
                 return Ok(0);
             }
         }
-        let mut all_gcols = true;
-        let mut need_cols = 0u8;
+        let (mut all_gcols, mut need_cols) = (true, 0u8);
         for &col in gcols {
             if col < seg_ncols {
                 need_cols |= 1u8 << col;
@@ -277,8 +258,7 @@ unsafe fn count_group_grouped(
             false
         };
         let mut attr_blk = [core::mem::zeroed::<CSiftAttrBlock>(); SIFT_ATTR_MAXCOLS];
-        let mut cur_block = -1i32;
-        let mut total = 0i64;
+        let (mut cur_block, mut total) = (-1i32, 0i64);
         let mut off = g.off;
         for wd in 0..SIFT_PAGEMASK_WORDS {
             let mut m = g.pages[wd];
@@ -388,7 +368,6 @@ unsafe fn count_group_grouped(
         Ok(total)
     }
 }
-
 pub(crate) unsafe fn load_seg_attr_col(
     seg: *mut CSiftSegment,
     dc: &CSiftDocChunk,
@@ -397,7 +376,6 @@ pub(crate) unsafe fn load_seg_attr_col(
     out: &mut CSiftAttrBlock,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `seg`, `dc`, `out`, `err` are valid.
     let st = unsafe { sift_rs_r3_seg_block_attr(seg, dc, b, u32::MAX, col, out, err) };
     if st != SiftStatus::Ok {
         Err(st)
@@ -405,7 +383,6 @@ pub(crate) unsafe fn load_seg_attr_col(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn verify_and_count_group_tid(
     plan: &mut CSiftPlan,
@@ -418,9 +395,7 @@ unsafe fn verify_and_count_group_tid(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
-    let mut nm = 0u8;
-    let mut ok = false;
-    // SAFETY: `plan`, `tid`, `gc`, `err` are valid.
+    let (mut nm, mut ok) = (0u8, false);
     unsafe {
         plan.stats.candidates += 1;
         status_ok(eval_call_group_verify(
@@ -441,9 +416,6 @@ unsafe fn verify_and_count_group_tid(
     }
     Ok(())
 }
-
-/// # Safety
-/// Caller provides valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
     plan: *mut CSiftPlan,
@@ -456,7 +428,6 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
     out_n: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         ptr::write_bytes(gc, 0, 1);
         let gc_ref = &mut *gc;
@@ -477,8 +448,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
                 Ok(it) => it,
                 Err(st) => return st,
             };
-            let mut sb = 0u32;
-            let mut total = 0i64;
+            let (mut sb, mut total) = (0u32, 0i64);
             let res = (|| -> Result<(), SiftStatus> {
                 while iter_find_sb_rs(&mut *it, &mut sb, err)? {
                     for s in 0..((*plan).nsegs as usize) {
@@ -528,7 +498,6 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
             *out_n = total;
             return SiftStatus::Ok;
         }
-        // Fallback path with phrase rechecks or tidbridge
         let mut tmpcx = ptr::null_mut();
         let st = pg_mcxt_create(
             pg_mcxt_current(),
@@ -581,8 +550,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
                         );
                         let mut doc = ptr::null_mut();
                         let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
-                        let mut nm = 0u8;
-                        let mut ok = false;
+                        let (mut nm, mut ok) = (0u8, false);
                         (*plan).stats.candidates += 1;
                         let old = pg_mcxt_switch(cc.tmpcx);
                         let st = eval_call_group_verify(

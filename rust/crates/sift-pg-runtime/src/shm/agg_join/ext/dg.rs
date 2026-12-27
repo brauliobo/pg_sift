@@ -1,8 +1,5 @@
-//! Extension callbacks for `agg_plan_join_dim_guard.c` (280..288) and
-//! `agg_plan_join_raise_order.c` (240..255).
-
+use crate::shm::agg_join::call_join;
 use core::ffi::c_void;
-
 use sift_cost::dim_guard::{
     GuardPathNode, classify_bound_strat, const_range_non_empty, dim_expr_func_non_null_kind,
     eq_builtin_oids_ok, eval_dim_guards, guard_effective_fraction, guard_keep_sorted,
@@ -10,36 +7,13 @@ use sift_cost::dim_guard::{
     values_query_header_ok,
 };
 use sift_host::SiftError;
-
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinDim;
-use sift_pg_agg_plan::plan::join::pg::CSiftAggGuardDim;
-use sift_pg_agg_plan::plan::join::pg::ExprCbHeader;
-use sift_pg_agg_plan::plan::join::pg::OID_BOOL;
-use sift_pg_agg_plan::plan::join::pg::OID_DATERANGE;
-use sift_pg_agg_plan::plan::join::pg::OID_INT4;
-use sift_pg_agg_plan::plan::join::pg::OID_INT4RANGE;
-use sift_pg_agg_plan::plan::join::pg::OID_INT8RANGE;
-use sift_pg_agg_plan::plan::join::pg::OID_TSRANGE;
-use sift_pg_agg_plan::plan::join::pg::OID_TSTZRANGE;
-use sift_pg_agg_plan::plan::join::pg::jpg;
-use sift_pg_agg_plan::plan::join::pg::jpg_in;
-use sift_pg_agg_plan::plan::join::pg::jpg4;
-use sift_pg_agg_plan::plan::join::pg::list_append;
-use sift_pg_agg_plan::plan::join::pg::list_len;
-use sift_pg_agg_plan::plan::join::pg::list_make_ptrs;
-use sift_pg_agg_plan::plan::join::pg::list_nth;
-use sift_pg_agg_plan::plan::join::pg::pc_u64;
-use sift_pg_agg_plan::plan::join::pg::pg_copy_object;
-use sift_pg_agg_plan::plan::join::pg::pg_cost_gucs;
-use sift_pg_agg_plan::plan::join::pg::pg_expr_type;
-use sift_pg_agg_plan::plan::join::pg::pg_node_tag;
-use sift_pg_agg_plan::plan::join::pg::pg_strip_relabel;
-use sift_pg_agg_plan::plan::join::pg::pg_var_info;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::u64_pm;
-
-use crate::shm::agg_join::call_join;
-
+use sift_pg_agg_plan::plan::join::pg::{
+    CSiftAggGuardDim, ExprCbHeader, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE,
+    OID_INT8RANGE, OID_TSRANGE, OID_TSTZRANGE, jpg, jpg_in, jpg4, list_append, list_len,
+    list_make_ptrs, list_nth, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag,
+    pg_strip_relabel, pg_var_info, u64_p, u64_pm,
+};
 #[repr(C)]
 struct SubstCx {
     hdr: ExprCbHeader,
@@ -49,53 +23,52 @@ struct SubstCx {
     row: u64,
     ok: bool,
 }
-
 pub fn cb_mutate_subst_vars(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> {
-    // SAFETY: `ctx` is a valid `*mut SubstCx`.
-    let cx = unsafe { &mut *ctx.cast::<SubstCx>() };
-    if n == 0 || !cx.ok {
-        return Ok(0);
-    }
-    let tag = pg_node_tag(n)?;
-    if matches!(tag, 33 | 11 | 8 | 3) {
-        cx.ok = false;
-        return Ok(0);
-    }
-    if tag == 1 {
-        let (varno, mut attno, _, varlevelsup, _, _, _) = pg_var_info(n)?;
-        let mut val = 0u64;
-        if varno == cx.rti && varlevelsup == 0 {
-            for &q in unsafe { sift_pg_base::guard::opt_slice(cx.queries, cx.nqueries) } {
-                let tlist = jpg4(42, q, 0, 0, &[])?[2];
-                let te = jpg(19, tlist, attno as u64, 0)?;
-                if te == 0 {
-                    attno = 0;
-                    break;
-                }
-                let ti = jpg4(40, te, 0, 0, &[])?;
-                if ti[2] != 0 {
-                    attno = 0;
-                    break;
-                }
-                if pg_node_tag(ti[0])? != 1 {
-                    val = ti[0];
-                    break;
-                }
-                attno = pg_var_info(ti[0])?.1;
-            }
-            if val == 0 && attno >= 1 && (attno as usize) <= list_len(cx.row)? {
-                val = list_nth(cx.row, (attno - 1) as usize)?;
-            }
+    unsafe {
+        let cx = &mut *ctx.cast::<SubstCx>();
+        if n == 0 || !cx.ok {
+            return Ok(0);
         }
-        if val == 0 {
+        let tag = pg_node_tag(n)?;
+        if matches!(tag, 33 | 11 | 8 | 3) {
             cx.ok = false;
             return Ok(0);
         }
-        return pg_copy_object(val);
+        if tag == 1 {
+            let (varno, mut attno, _, varlevelsup, _, _, _) = pg_var_info(n)?;
+            let mut val = 0u64;
+            if varno == cx.rti && varlevelsup == 0 {
+                for &q in sift_pg_base::guard::opt_slice(cx.queries, cx.nqueries) {
+                    let tlist = jpg4(42, q, 0, 0, &[])?[2];
+                    let te = jpg(19, tlist, attno as u64, 0)?;
+                    if te == 0 {
+                        attno = 0;
+                        break;
+                    }
+                    let ti = jpg4(40, te, 0, 0, &[])?;
+                    if ti[2] != 0 {
+                        attno = 0;
+                        break;
+                    }
+                    if pg_node_tag(ti[0])? != 1 {
+                        val = ti[0];
+                        break;
+                    }
+                    attno = pg_var_info(ti[0])?.1;
+                }
+                if val == 0 && attno >= 1 && (attno as usize) <= list_len(cx.row)? {
+                    val = list_nth(cx.row, (attno - 1) as usize)?;
+                }
+            }
+            if val == 0 {
+                cx.ok = false;
+                return Ok(0);
+            }
+            return pg_copy_object(val);
+        }
+        jpg(17, n, u64_pm(cx), 0)
     }
-    jpg(17, n, u64_pm(cx), 0)
 }
-
 fn fold_row(tmpl: &SubstCx, expr: u64) -> Result<u64, SiftError> {
     let mut cx = SubstCx {
         hdr: ExprCbHeader { kind: 3 },
@@ -119,7 +92,6 @@ fn fold_row(tmpl: &SubstCx, expr: u64) -> Result<u64, SiftError> {
     }
     Ok(f[1])
 }
-
 fn const_range_ok(cv: u64) -> Result<bool, SiftError> {
     if cv == 0 {
         return Ok(false);
@@ -148,7 +120,6 @@ fn const_range_ok(cv: u64) -> Result<bool, SiftError> {
         d[2] as i64,
     ))
 }
-
 pub(crate) fn handle_dg_ext(
     op: u32,
     a: u64,
@@ -158,7 +129,6 @@ pub(crate) fn handle_dg_ext(
     in_i32: &[i32],
     io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {

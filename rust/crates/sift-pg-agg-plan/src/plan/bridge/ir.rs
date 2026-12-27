@@ -1,9 +1,20 @@
-//! `PgAstRead` implementation for `PlIrHost` backed by `sift_pl_*` primitives.
-
 #![cfg(feature = "host-pg")]
-
+use crate::plan::abi::rewrite::{
+    REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_COALESCE as TAG_COALESCE,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_FROM_EXPR as TAG_FROM_EXPR,
+    REWRITE_TAG_JOIN_EXPR as TAG_JOIN_EXPR, REWRITE_TAG_LIST as TAG_LIST,
+    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RELABEL as TAG_RELABEL, REWRITE_TAG_RTR as TAG_RTR,
+    REWRITE_TAG_SAOP as TAG_SAOP, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR,
+    TAG_FUNC_EXPR, TAG_NULL_TEST, TAG_OPER_EXPR, TAG_SETOP, TAG_TARGET_ENTRY,
+};
+use crate::plan::bridge::pg::{
+    bms_add_member, bms_is_empty, bms_is_member, bms_next_member, lappend, list_len, list_nth,
+    list_nth_int, list_nth_oid, list_to_vec, pg_equal, tag_of,
+};
+use crate::plan::bridge::rewrite::u2p;
+use crate::plan::host::rewrite::node_get;
+use crate::plan::host::rewrite::throwing::pg_try;
 use core::ffi::{CStr, c_char};
-
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::{
     PG_NODE_AGGREF, PG_NODE_COALESCE, PG_NODE_CONST, PG_NODE_FROM_EXPR, PG_NODE_FUNC_EXPR,
@@ -18,56 +29,24 @@ use sift_plan_ir::pg_ast::{
     PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PG_RTE_VALUES, PgAstRead, PgCteInfo, PgJoinInfo, PgPtr,
     PgQueryInfo, PgRteInfo, PgVarInfo,
 };
-
-use crate::plan::abi::rewrite::{
-    REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_COALESCE as TAG_COALESCE,
-    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_FROM_EXPR as TAG_FROM_EXPR,
-    REWRITE_TAG_JOIN_EXPR as TAG_JOIN_EXPR, REWRITE_TAG_LIST as TAG_LIST,
-    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RELABEL as TAG_RELABEL, REWRITE_TAG_RTR as TAG_RTR,
-    REWRITE_TAG_SAOP as TAG_SAOP, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR,
-    TAG_FUNC_EXPR, TAG_NULL_TEST, TAG_OPER_EXPR, TAG_SETOP, TAG_TARGET_ENTRY,
-};
-use crate::plan::bridge::pg::bms_add_member;
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::bms_is_member;
-use crate::plan::bridge::pg::bms_next_member;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_nth_int;
-use crate::plan::bridge::pg::list_nth_oid;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::rewrite::u2p;
-use crate::plan::host::rewrite::node_get;
-use crate::plan::host::rewrite::throwing::pg_try;
-
 #[inline]
 pub fn pg_ptr(u: u64) -> PgPtr {
     PgPtr(u)
 }
-
 #[inline]
 pub fn ptr_u(p: PgPtr) -> u64 {
     p.0
 }
-
 pub fn cstr_str(p: u64) -> String {
     if p == 0 {
         return String::new();
     }
-    // SAFETY: valid C string pointer from PG AST.
     unsafe { CStr::from_ptr(u2p::<c_char>(p)) }
         .to_string_lossy()
         .into_owned()
 }
-
-/// Rust-native `PgAstRead` + `FlatRewriteHost` + `UnionCollapseHost` backed by
-/// `sift_pl_*` flat C leaf primitives.
 #[derive(Debug)]
 pub struct PlIrHost;
-
 impl PlIrHost {
     pub fn list_from_ptrs(&mut self, ptrs: &[PgPtr]) -> Result<PgPtr, SiftError> {
         let mut l = 0u64;
@@ -77,15 +56,12 @@ impl PlIrHost {
         Ok(pg_ptr(l))
     }
 }
-
 impl PgAstRead for PlIrHost {
     type Error = SiftError;
-
     fn check_stack_and_int(&mut self) -> Result<(), SiftError> {
         let _ = pg_try(96, &[])?;
         Ok(())
     }
-
     fn node_kind(&self, n: PgPtr) -> u8 {
         match tag_of(ptr_u(n)) {
             TAG_QUERY => PG_NODE_QUERY,
@@ -108,31 +84,24 @@ impl PgAstRead for PlIrHost {
             _ => 0,
         }
     }
-
     fn list_len(&self, list: PgPtr) -> usize {
         list_len(ptr_u(list)).max(0) as usize
     }
-
     fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr {
         pg_ptr(list_nth(ptr_u(list), idx as i32).unwrap_or(0))
     }
-
     fn list_nth_int(&self, list: PgPtr, idx: usize) -> i32 {
         list_nth_int(ptr_u(list), idx as i32).unwrap_or(0)
     }
-
     fn list_nth_oid(&self, list: PgPtr, idx: usize) -> u32 {
         list_nth_oid(ptr_u(list), idx as i32).unwrap_or(0)
     }
-
     fn bms_member(&self, bms: PgPtr, x: i32) -> bool {
         bms_is_member(x, ptr_u(bms)).unwrap_or(false)
     }
-
     fn bms_empty(&self, bms: PgPtr) -> bool {
         bms_is_empty(ptr_u(bms))
     }
-
     fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
         let u = ptr_u(bms);
         let mut out = Vec::new();
@@ -146,7 +115,6 @@ impl PgAstRead for PlIrHost {
         }
         out
     }
-
     fn query_info(&self, q: PgPtr) -> PgQueryInfo {
         let u = ptr_u(q);
         if u == 0 {
@@ -227,7 +195,6 @@ impl PgAstRead for PlIrHost {
             having: pg_ptr(q1[2]),
         }
     }
-
     fn rte_info(&self, r: PgPtr) -> PgRteInfo {
         let u = ptr_u(r);
         if u == 0 {
@@ -285,7 +252,6 @@ impl PgAstRead for PlIrHost {
             ctename: cstr_str(r1[1]),
         }
     }
-
     fn join_info(&self, n: PgPtr) -> PgJoinInfo {
         let u = ptr_u(n);
         let t = tag_of(u);
@@ -332,7 +298,6 @@ impl PgAstRead for PlIrHost {
             PgJoinInfo::default()
         }
     }
-
     fn cte_info(&self, c: PgPtr) -> PgCteInfo {
         let u = ptr_u(c);
         if u == 0 {
@@ -347,7 +312,6 @@ impl PgAstRead for PlIrHost {
             name: cstr_str(ct[0]),
         }
     }
-
     fn var_info(&self, v: PgPtr) -> PgVarInfo {
         let u = ptr_u(v);
         if u == 0 {
@@ -362,7 +326,6 @@ impl PgAstRead for PlIrHost {
             varcollid: v0[3] as u32,
         }
     }
-
     fn sgc_ref(&self, sgc: PgPtr) -> u32 {
         let u = ptr_u(sgc);
         if u == 0 {
@@ -371,24 +334,19 @@ impl PgAstRead for PlIrHost {
             node_get(29, u, 0)[0] as u32
         }
     }
-
     fn wc_partition(&self, wc: PgPtr) -> PgPtr {
         let u = ptr_u(wc);
         pg_ptr(if u == 0 { 0 } else { node_get(40, u, 0)[1] })
     }
-
     fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
         pg_equal(ptr_u(a), ptr_u(b))
     }
-
     fn contain_volatile(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         Ok(pg_try(55, &[ptr_u(n), 0, 0])?[0] != 0)
     }
-
     fn list_append(&mut self, list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(pg_ptr(lappend(ptr_u(list), ptr_u(elem))?))
     }
-
     fn list_append_unique_ptr(&mut self, list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
         let lu = ptr_u(list);
         let eu = ptr_u(elem);
@@ -397,11 +355,9 @@ impl PgAstRead for PlIrHost {
         }
         Ok(pg_ptr(lappend(lu, eu)?))
     }
-
     fn bms_add(&mut self, bms: PgPtr, x: i32) -> Result<PgPtr, SiftError> {
         Ok(pg_ptr(bms_add_member(ptr_u(bms), x)?))
     }
-
     fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let l = crate::plan::bridge::ast_helpers::collect_sublinks_impl(ptr_u(q), 0)?;
         let mut out = Vec::new();

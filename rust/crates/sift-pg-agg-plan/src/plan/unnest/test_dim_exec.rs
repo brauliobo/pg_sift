@@ -1,18 +1,4 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_test_dim_exec.c`.
-//!
-//! Runtime execution of `test_dim` lookup probes, ON predicates, and residual
-//! predicates for EXISTS with lookup dimensions beside an outer unnest.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::agg::{SIFT_VEC_WORDS, SVEC_DATUM, SVEC_STRVIEW};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_pg_base::host_result;
-use sift_vec::VEC_LEN;
-
+use crate::abi::consts::SSC_STR;
 use crate::hooks::agg_class_of_oid;
 use crate::hooks::{sift_gather_width, sift_vec_gather};
 use crate::hooks::{
@@ -26,6 +12,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::star::probe::{
     sift_star_apply, sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str,
 };
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     agg_type_native, expr_type, get_base_type, get_typlenbyvalalign, list_len, list_nth,
     mcxt_alloc, mcxt_alloc_aligned, node_inspect,
@@ -34,13 +21,18 @@ use crate::plan::unnest::host_plan::{
     pgexpr_derive, pgexpr_eval, pgexpr_info, pgexpr_open, pgexpr_renumber, pgexpr_vars, star_dim,
     star_probe, xdim_key_col,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SIFT_VEC_WORDS, SVEC_DATUM, SVEC_STRVIEW};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftVxOut};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
-
-use crate::abi::consts::SSC_STR;
-
+use sift_pg_base::host_result;
+use sift_vec::VEC_LEN;
 #[repr(C)]
 struct DimTestPred {
     pg: *mut c_void,
@@ -54,7 +46,6 @@ struct DimTestPred {
     typbyval: [bool; SIFT_AGG_MAX_COLS],
     ptype: [u32; SIFT_AGG_MAX_COLS],
 }
-
 #[repr(C)]
 struct DimTestLookup {
     key_attr_slot: [c_int; SIFT_STAR_MAX_KEYS],
@@ -78,7 +69,6 @@ struct DimTestLookup {
     key_typbyval: [bool; SIFT_STAR_MAX_KEYS],
     on_pred: *mut DimTestPred,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct DimTestRes {
@@ -92,14 +82,12 @@ pub struct DimTestRes {
     m_gdata: [[*mut c_void; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
     m_gvalid: [[*mut u64; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
 }
-
 fn dim_pay_vec_type(typid: u32) -> Result<u32, SiftError> {
     Ok(sift_rs_un_dim_pay_vec_type(
         agg_type_native(typid)?,
         agg_class_of_oid(typid),
     ))
 }
-
 unsafe fn alloc_dim_pay(
     cx: *mut sift_abi::HostMemCtx,
     typid: u32,
@@ -122,7 +110,6 @@ unsafe fn alloc_dim_pay(
     }
     Ok(())
 }
-
 unsafe fn open_pred(
     cx: *mut sift_abi::HostMemCtx,
     x: &CSiftAggExt,
@@ -130,7 +117,6 @@ unsafe fn open_pred(
     params: *mut c_void,
     need_main_dim: &mut u32,
 ) -> Result<*mut DimTestPred, SiftError> {
-    // SAFETY: allocates `DimTestPred` in `cx` and unpacks bytea `SiftAggCol` array.
     unsafe {
         let pr = mcxt_alloc(cx, size_of::<DimTestPred>(), true)?.cast::<DimTestPred>();
         let ccols = node_inspect(list_nth(spec, 1)?)?;
@@ -182,7 +168,6 @@ unsafe fn open_pred(
         Ok(pr)
     }
 }
-
 pub unsafe fn dim_test_open_inner(
     cx: *mut sift_abi::HostMemCtx,
     x_ptr: *const CSiftAggExt,
@@ -192,7 +177,6 @@ pub unsafe fn dim_test_open_inner(
     on_list: *const c_void,
     params: *mut c_void,
 ) -> Result<*mut DimTestRes, SiftError> {
-    // SAFETY: allocates `DimTestRes` and children in `cx`.
     unsafe {
         let x = &*x_ptr;
         let dr = mcxt_alloc(cx, size_of::<DimTestRes>(), true)?.cast::<DimTestRes>();
@@ -298,7 +282,6 @@ pub unsafe fn dim_test_open_inner(
         Ok(dr)
     }
 }
-
 unsafe fn dim_key_slot(
     dim: &CSiftAggXDim,
     key: usize,
@@ -308,13 +291,11 @@ unsafe fn dim_key_slot(
     if xdim_key_is_col(dim, key) && dim.fsrc[key] == SAGG_SRC_ATTR {
         let col = xdim_key_col(dim, key as i32)?;
         if let Some(f) = slot {
-            // SAFETY: caller callback maps `SiftAggCol` to slot index.
             return Ok(unsafe { f(arg, &col) });
         }
     }
     Ok(-1)
 }
-
 unsafe fn bind_pred(
     pr: &mut DimTestPred,
     slot: Option<unsafe extern "C" fn(*mut c_void, *const CSiftAggCol) -> c_int>,
@@ -325,13 +306,11 @@ unsafe fn bind_pred(
         if pr.col[i].src == SAGG_SRC_ATTR
             && let Some(f) = slot
         {
-            // SAFETY: caller callback.
             pr.attr_slot[i] = unsafe { f(arg, &pr.col[i]) };
         }
     }
     Ok(())
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dim_test_bind_inner(
     cx: *mut sift_abi::HostMemCtx,
@@ -343,7 +322,6 @@ pub unsafe fn dim_test_bind_inner(
     rcol_slot: *mut c_int,
     main_key_slot: &mut [[c_int; SIFT_STAR_MAX_KEYS]; SIFT_STAR_MAX_DIMS],
 ) -> Result<(), SiftError> {
-    // SAFETY: valid `x_ptr`, `dr_ptr`.
     unsafe {
         let x = &*x_ptr;
         let dr = &mut *dr_ptr;
@@ -387,10 +365,8 @@ pub unsafe fn dim_test_bind_inner(
         Ok(())
     }
 }
-
 #[inline]
 fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *dst = *src;
         if !dst.data.is_null() {
@@ -405,7 +381,6 @@ fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) {
         dst.len = cnt as u16;
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn gather_star_col(
     dim: *const CSiftStarDim,
@@ -424,7 +399,6 @@ unsafe fn gather_star_col(
     out.typid = typid;
     out.typlen = typlen;
     out.typbyval = typbyval;
-    // SAFETY: valid `dim`, `matches`, `pdata`, `pvalid`.
     unsafe {
         if dim.is_null() || ((*dim).nrows == 0 && (*dim).lazy.is_null()) || matches.is_null() {
             ptr::write_bytes(pvalid, 0, SIFT_VEC_WORDS);
@@ -439,7 +413,6 @@ unsafe fn gather_star_col(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn gather_bound_fact_col(
     slot: c_int,
@@ -456,11 +429,9 @@ unsafe fn gather_bound_fact_col(
             msg: msg.to_owned(),
         });
     }
-    // SAFETY: caller ensures `slot` and `col`/`gvalid`/`gdata` are valid.
     unsafe { sift_vec_gather(out, gvalid, gdata, col.add(slot as usize), idx, cnt) };
     Ok(())
 }
-
 unsafe fn dim_and_match(
     x: &CSiftAggExt,
     dr: &DimTestRes,
@@ -471,12 +442,10 @@ unsafe fn dim_and_match(
     if dim < x.nmain {
         Ok((mdims[dim as usize], dr.m_match[dim as usize]))
     } else {
-        // SAFETY: `dim >= dr.xt_dim` indexes into `dr.lookups`.
         let sm = unsafe { (*dr.lookups.add((dim - dr.xt_dim) as usize)).r#match };
         Ok((star_dim(star, dim)?, sm))
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn probe_main_dims(
     x: &CSiftAggExt,
@@ -489,7 +458,6 @@ unsafe fn probe_main_dims(
     mask: *const u64,
     mdims: &mut [*const CSiftStarDim; SIFT_STAR_MAX_DIMS],
 ) -> Result<(), SiftError> {
-    // SAFETY: valid `dr`, `col`, `idx`, `mask`.
     unsafe {
         for md in 0..x.nmain as usize {
             mdims[md] = ptr::null();
@@ -525,7 +493,6 @@ unsafe fn probe_main_dims(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_pred(
     x: &CSiftAggExt,
@@ -540,7 +507,6 @@ unsafe fn eval_pred(
     mdims: &[*const CSiftStarDim; SIFT_STAR_MAX_DIMS],
     bs: &CSiftBatchSel,
 ) -> Result<(), SiftError> {
-    // SAFETY: valid `pr`, `ev`, `col`, `idx`.
     unsafe {
         let (nin, _, _) = pgexpr_info(pr.pg, ptr::null_mut(), 0)?;
         let mut iv = [sift_vec_zero(); SIFT_AGG_MAX_COLS];
@@ -579,7 +545,6 @@ unsafe fn eval_pred(
         pgexpr_eval(pr.pg, inp.as_ptr(), bs)
     }
 }
-
 #[repr(C)]
 struct DimOnCtx {
     x: *const CSiftAggExt,
@@ -593,7 +558,6 @@ struct DimOnCtx {
     cnt: u32,
     mdims: *const [*const CSiftStarDim; SIFT_STAR_MAX_DIMS],
 }
-
 unsafe extern "C" fn dim_on_pred_cb(
     arg: *mut c_void,
     mask: *const u64,
@@ -601,7 +565,6 @@ unsafe extern "C" fn dim_on_pred_cb(
     vals_out: *mut *const usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let c = &*arg.cast::<DimOnCtx>();
@@ -619,7 +582,6 @@ unsafe extern "C" fn dim_on_pred_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dim_test_eval_inner(
     x_ptr: *const CSiftAggExt,
@@ -636,7 +598,6 @@ pub unsafe fn dim_test_eval_inner(
     lo: u32,
     hi: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: valid pointers per `agg/unnest/test_dim_exec.h`.
     unsafe {
         let x = &*x_ptr;
         let dr = &mut *dr_ptr;

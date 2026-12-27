@@ -1,7 +1,6 @@
-//! Thin C-ABI shim for time-series `date_bin` kernels (`src/agg/tseries_fast.h`)
-//! and window variance/stddev states (`src/agg/engine.h`), backed by safe
-//! `sift_agg_vexpr::datebin` and `sift_vec::winvar`.
-
+use crate::abi::vec::CSiftBatchSel;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::shared::exec_abi_vec::CSiftVec;
 use sift_agg_exec::{DateBinStatus, datebin_row};
 use sift_agg_vexpr::datebin::{
     DATEBIN_MONTH, DATEBIN_QUARTER, DATEBIN_WEEK, DATEBIN_YEAR, datebin_batch_calendar,
@@ -9,12 +8,6 @@ use sift_agg_vexpr::datebin::{
 };
 use sift_vec::VEC_LEN;
 use sift_vec::winvar::{winvar_f64_add, winvar_f64_final, winvar_int_add, winvar_int_final};
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-use crate::abi::vec::CSiftBatchSel;
-use crate::shared::exec_abi_vec::CSiftVec;
-
 /// C-ABI mirror of `SiftDateBin` in `src/agg/engine.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -25,18 +18,11 @@ pub struct CSiftDateBin {
     pub out_date: bool,
     pub stride_status: u32,
 }
-
 #[inline]
 fn calendar_trunc(ts: i64, stride: i64) -> Option<i64> {
     sift_f2_preagg::spec::calendar_trunc(ts, stride)
 }
-
-/// Bins a single timestamp (`sift_datebin_row` in `src/agg/tseries_fast.h`).
-///
-/// # Safety
-/// `out` must be a valid writable pointer.
 pub unsafe extern "C" fn sift_datebin_row(ts: i64, origin: i64, stride: i64, out: *mut i64) -> u32 {
-    // SAFETY: `out` is null-checked before writing.
     let Some(dst) = (unsafe { out.as_mut() }) else {
         return DateBinStatus::TsRange as u32;
     };
@@ -57,12 +43,6 @@ pub unsafe extern "C" fn sift_datebin_row(ts: i64, origin: i64, stride: i64, out
         Err(st) => st as u32,
     }
 }
-
-/// Runs `date_bin` / `date_trunc` across all active non-null rows of `bs` (`sift_datebin_batch_run`).
-///
-/// # Safety
-/// `b`, `bs`, `in_vec`, `out`, and `err_row` must be valid pointers; `in_vec.data` and `out`
-/// must cover `bs.n_raw` `i64` elements.
 pub unsafe extern "C" fn sift_datebin_batch_run(
     b: *const CSiftDateBin,
     bs: *const CSiftBatchSel,
@@ -70,7 +50,6 @@ pub unsafe extern "C" fn sift_datebin_batch_run(
     out: *mut i64,
     err_row: *mut u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(b_ref), Some(bs_ref), Some(iv)) = (b.as_ref(), bs.as_ref(), in_vec.as_ref())
         else {
@@ -87,7 +66,6 @@ pub unsafe extern "C" fn sift_datebin_batch_run(
             let dst = opt_slice_mut(out, n_raw);
             (xs, valid, dst)
         };
-
         let stride = b_ref.stride_us;
         let res = if matches!(
             stride,
@@ -121,7 +99,6 @@ pub unsafe extern "C" fn sift_datebin_batch_run(
                 dst,
             )
         };
-
         match res {
             Ok(()) => DateBinStatus::Ok as u32,
             Err((st, row)) => {
@@ -133,18 +110,12 @@ pub unsafe extern "C" fn sift_datebin_batch_run(
         }
     }
 }
-
-// ============================================================================
-// Window Variance / Stddev (`src/agg/engine.h`)
-// ============================================================================
-
 /// C-ABI mirror of `SiftU256` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftU256 {
     pub w: [u64; 4],
 }
-
 /// 8-byte aligned 128-bit integer (`SiftWinI128` / `SiftWinU128` in `x_var.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -152,13 +123,11 @@ pub struct CAlign8U128 {
     pub lo: u64,
     pub hi: u64,
 }
-
 impl CAlign8U128 {
     #[inline]
     const fn to_i128(self) -> i128 {
         ((self.lo as u128) | ((self.hi as u128) << 64)) as i128
     }
-
     #[inline]
     const fn from_u128(v: u128) -> Self {
         Self {
@@ -166,13 +135,11 @@ impl CAlign8U128 {
             hi: (v >> 64) as u64,
         }
     }
-
     #[inline]
     const fn from_i128(v: i128) -> Self {
         Self::from_u128(v as u128)
     }
 }
-
 /// C-ABI mirror of `SiftWinVarF64` (`src/agg/engine.h`, size 24, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -181,7 +148,6 @@ pub struct CSiftWinVarF64 {
     pub sx: f64,
     pub sxx: f64,
 }
-
 /// C-ABI mirror of `SiftWinVarInt` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -190,7 +156,6 @@ pub struct CSiftWinVarInt {
     pub sx: CAlign8U128,
     pub sxx: CSiftU256,
 }
-
 /// C-ABI mirror of `SiftWinVarExact` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -199,45 +164,29 @@ pub struct CSiftWinVarExact {
     pub num: CSiftU256,
     pub den: CAlign8U128,
 }
-
-/// Adds one `f64` value to `SiftWinVarF64` (`sift_winvar_f64_add`).
-///
-/// # Safety
-/// `s` must be a valid writable pointer.
 pub unsafe extern "C" fn sift_winvar_f64_add(s: *mut CSiftWinVarF64, x: f64) -> bool {
-    // SAFETY: `s` is null-checked before dereferencing.
     let Some(st) = (unsafe { s.as_mut() }) else {
         return false;
     };
     winvar_f64_add(&mut st.n, &mut st.sx, &mut st.sxx, x)
 }
-
-/// Finalizes `SiftWinVarF64` (`sift_winvar_f64_final`).
-///
-/// # Safety
-/// `s` and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_winvar_f64_final(
     s: *const CSiftWinVarF64,
     kind: u32,
     out: *mut f64,
 ) -> bool {
-    // SAFETY: `s` and `out` are null-checked before dereferencing.
-    let (Some(st), Some(dst)) = (unsafe { s.as_ref() }, unsafe { out.as_mut() }) else {
-        return false;
-    };
-    let Some(val) = winvar_f64_final(st.n, st.sxx, kind) else {
-        return false;
-    };
-    *dst = val;
-    true
+    unsafe {
+        let (Some(st), Some(dst)) = (s.as_ref(), out.as_mut()) else {
+            return false;
+        };
+        let Some(val) = winvar_f64_final(st.n, st.sxx, kind) else {
+            return false;
+        };
+        *dst = val;
+        true
+    }
 }
-
-/// Adds one `i64` value to `SiftWinVarInt` (`sift_winvar_int_add`).
-///
-/// # Safety
-/// `s` must be a valid writable pointer.
 pub unsafe extern "C" fn sift_winvar_int_add(s: *mut CSiftWinVarInt, x: i64) -> bool {
-    // SAFETY: `s` is null-checked before dereferencing.
     let Some(st) = (unsafe { s.as_mut() }) else {
         return false;
     };
@@ -246,27 +195,24 @@ pub unsafe extern "C" fn sift_winvar_int_add(s: *mut CSiftWinVarInt, x: i64) -> 
     st.sx = CAlign8U128::from_i128(sx);
     ok
 }
-
-/// Finalizes exact 256-bit numerator / 128-bit denominator of `SiftWinVarInt` (`sift_winvar_int_final`).
-///
-/// # Safety
-/// `s` and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_winvar_int_final(
     s: *const CSiftWinVarInt,
     kind: u32,
     out: *mut CSiftWinVarExact,
 ) -> bool {
-    // SAFETY: `s` and `out` are null-checked before dereferencing.
-    let (Some(st), Some(dst)) = (unsafe { s.as_ref() }, unsafe { out.as_mut() }) else {
-        return false;
-    };
-    let Some((is_null, num, den)) = winvar_int_final(st.n, st.sx.to_i128(), &st.sxx.w, kind) else {
-        return false;
-    };
-    *dst = CSiftWinVarExact {
-        null: is_null,
-        num: CSiftU256 { w: num },
-        den: CAlign8U128::from_u128(den),
-    };
-    true
+    unsafe {
+        let (Some(st), Some(dst)) = (s.as_ref(), out.as_mut()) else {
+            return false;
+        };
+        let Some((is_null, num, den)) = winvar_int_final(st.n, st.sx.to_i128(), &st.sxx.w, kind)
+        else {
+            return false;
+        };
+        *dst = CSiftWinVarExact {
+            null: is_null,
+            num: CSiftU256 { w: num },
+            den: CAlign8U128::from_u128(den),
+        };
+        true
+    }
 }

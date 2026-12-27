@@ -1,5 +1,4 @@
 use sift_pg_table::host::L0Host;
-
 pub(super) static TABLE: L0Host = L0Host {
     #[cfg(feature = "host-pg")]
     sift_cache_adopt_in_raw: crate::f2::storage::l0::gbuf::sift_cache_adopt_in_raw,
@@ -44,44 +43,37 @@ pub(super) static TABLE: L0Host = L0Host {
     #[cfg(feature = "host-pg")]
     sift_part_spec_stamp: crate::f2::storage::l0::ops::stage::stage_exports::sift_part_spec_stamp,
     #[cfg(feature = "host-pg")]
-    sift_pdel_idx_free: |px| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free(px.cast()) }
+    sift_pdel_idx_free: |px| unsafe {
+        crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free(px.cast())
     },
     #[cfg(feature = "host-pg")]
     sift_pend_del_stamp: crate::f2::storage::l0::del::sift_pend_del_stamp,
     #[cfg(feature = "host-pg")]
-    sift_r3_del_manifest_find_entry_try: |rel, part_id, key_lo, out, found_out, err| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::l0::del::pg_hooks::sift_r3_del_manifest_find_entry_try(
-                rel,
-                part_id,
-                key_lo,
-                out.cast(),
-                found_out,
-                err,
-            )
-        }
+    sift_r3_del_manifest_find_entry_try: |rel, part_id, key_lo, out, found_out, err| unsafe {
+        crate::f2::storage::l0::del::pg_hooks::sift_r3_del_manifest_find_entry_try(
+            rel,
+            part_id,
+            key_lo,
+            out.cast(),
+            found_out,
+            err,
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_r3_dv_refresh_desc:
         crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc,
     #[cfg(feature = "host-pg")]
-    sift_r3_gbuf_cell: |rel, gb_p, phys, kind, row, cell, out_decoded, err| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_cell(
-                rel,
-                gb_p,
-                phys,
-                kind,
-                row,
-                cell.cast(),
-                out_decoded,
-                err,
-            )
-        }
+    sift_r3_gbuf_cell: |rel, gb_p, phys, kind, row, cell, out_decoded, err| unsafe {
+        crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_cell(
+            rel,
+            gb_p,
+            phys,
+            kind,
+            row,
+            cell.cast(),
+            out_decoded,
+            err,
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_r3_gbuf_decode: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_decode,
@@ -92,11 +84,8 @@ pub(super) static TABLE: L0Host = L0Host {
     #[cfg(feature = "host-pg")]
     sift_r3_l0_slab_read_full: crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full,
     #[cfg(feature = "host-pg")]
-    sift_r3_pdel_idx_build: |tids, n, out| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::l0::del::pend::stamp::sift_r3_pdel_idx_build(tids, n, out.cast())
-        }
+    sift_r3_pdel_idx_build: |tids, n, out| unsafe {
+        crate::f2::storage::l0::del::pend::stamp::sift_r3_pdel_idx_build(tids, n, out.cast())
     },
     #[cfg(feature = "host-pg")]
     sift_r3_pend_del_read_chain: |rel,
@@ -112,7 +101,6 @@ pub(super) static TABLE: L0Host = L0Host {
                                   nreleased,
                                   out,
                                   err| {
-        // SAFETY: the caller upholds the contract of the target.
         unsafe {
             crate::f2::storage::l0::del::pend::stamp::sift_r3_pend_del_read_chain(
                 rel,
@@ -144,30 +132,24 @@ pub(super) static TABLE: L0Host = L0Host {
     #[cfg(feature = "host-pg")]
     sift_r3_rb_ctx_reset: crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset,
     #[cfg(feature = "host-pg")]
-    sift_r3_row_key: |spec, cells, tid, has_tid, key, err| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_row_key(
-                spec.cast(),
-                cells.cast(),
-                tid,
-                has_tid,
-                key,
-                err,
-            )
-        }
+    sift_r3_row_key: |spec, cells, tid, has_tid, key, err| unsafe {
+        crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_row_key(
+            spec.cast(),
+            cells.cast(),
+            tid,
+            has_tid,
+            key,
+            err,
+        )
     },
     #[cfg(feature = "host-pg")]
-    sift_r3_rowbuf_new_named: |spec, name, out, err| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named(
-                spec.cast(),
-                name,
-                out,
-                err,
-            )
-        }
+    sift_r3_rowbuf_new_named: |spec, name, out, err| unsafe {
+        crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named(
+            spec.cast(),
+            name,
+            out,
+            err,
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_r3_stage_add: crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add,

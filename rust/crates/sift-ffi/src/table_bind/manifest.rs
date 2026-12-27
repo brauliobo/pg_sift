@@ -1,5 +1,4 @@
 use sift_pg_table::host::ManifestHost;
-
 pub(super) static TABLE: ManifestHost = ManifestHost {
     #[cfg(feature = "host-pg")]
     blk_new_inner: crate::f2::manifest::rt::io_meta::blk_new_inner,
@@ -30,69 +29,52 @@ pub(super) static TABLE: ManifestHost = ManifestHost {
     #[cfg(feature = "host-pg")]
     read_parts_vec: crate::f2::manifest::mf::rt_parts::read_parts_vec,
     #[cfg(feature = "host-pg")]
-    sift_bulk_abort: |w, holdoff| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt::bulk::sift_bulk_abort(w.cast(), holdoff) }
+    sift_bulk_abort: |w, holdoff| unsafe {
+        crate::f2::manifest::rt::bulk::sift_bulk_abort(w.cast(), holdoff)
     },
     #[cfg(feature = "host-pg")]
-    sift_bulk_begin: |w, rel| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt::bulk::sift_bulk_begin(w.cast(), rel) }
+    sift_bulk_begin: |w, rel| unsafe {
+        crate::f2::manifest::rt::bulk::sift_bulk_begin(w.cast(), rel)
     },
     #[cfg(feature = "host-pg")]
-    sift_bulk_end: |w| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt::bulk::bulk_end_inner(&mut *w.cast()) }
-    },
+    sift_bulk_end: |w| unsafe { crate::f2::manifest::rt::bulk::bulk_end_inner(&mut *w.cast()) },
     #[cfg(feature = "host-pg")]
     sift_bulk_extend: crate::f2::manifest::rt::bulk::bulk_extend_inner,
     #[cfg(feature = "host-pg")]
-    sift_bulk_page: |w, blk| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt::bulk::bulk_page_inner(&mut *w.cast(), blk) }
+    sift_bulk_page: |w, blk| unsafe {
+        crate::f2::manifest::rt::bulk::bulk_page_inner(&mut *w.cast(), blk)
     },
     #[cfg(feature = "host-pg")]
-    sift_bulk_run_abort: |run| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt::bulk::sift_bulk_run_abort(run.cast()) }
+    sift_bulk_run_abort: |run| unsafe {
+        crate::f2::manifest::rt::bulk::sift_bulk_run_abort(run.cast())
     },
     #[cfg(feature = "host-pg")]
-    sift_bulk_run_begin: |rel, ext, next| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::manifest::rt::bulk::bulk_run_begin_inner(rel, ext, next).map(|p| p.cast())
-        }
+    sift_bulk_run_begin: |rel, ext, next| unsafe {
+        crate::f2::manifest::rt::bulk::bulk_run_begin_inner(rel, ext, next).map(|p| p.cast())
     },
     #[cfg(feature = "host-pg")]
-    sift_bulk_run_end: |run| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt::bulk::bulk_run_end_inner(run.cast()) }
+    sift_bulk_run_end: |run| unsafe {
+        crate::f2::manifest::rt::bulk::bulk_run_end_inner(run.cast())
     },
     #[cfg(feature = "host-pg")]
-    sift_bulk_run_fresh: |run, blk| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt::bulk::sift_bulk_run_fresh(run.cast(), blk) }
+    sift_bulk_run_fresh: |run, blk| unsafe {
+        crate::f2::manifest::rt::bulk::sift_bulk_run_fresh(run.cast(), blk)
     },
     #[cfg(feature = "host-pg")]
-    sift_bulk_run_page: |run| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt::bulk::bulk_run_page_inner(run.cast()) }
+    sift_bulk_run_page: |run| unsafe {
+        crate::f2::manifest::rt::bulk::bulk_run_page_inner(run.cast())
     },
     #[cfg(feature = "host-pg")]
-    sift_bulk_run_write: |run, blk, page| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::manifest::rt::bulk::bulk_run_write_inner(run.cast(), blk, page) }
+    sift_bulk_run_write: |run, blk, page| unsafe {
+        crate::f2::manifest::rt::bulk::bulk_run_write_inner(run.cast(), blk, page)
     },
     #[cfg(feature = "host-pg")]
     sift_cdi_walk_group: crate::f2::manifest::fm_entry::sift_cdi_walk_group,
     #[cfg(feature = "host-pg")]
     sift_col_delta_admit: crate::f2::manifest::col_delta::sift_col_delta_admit,
     #[cfg(feature = "host-pg")]
-    sift_col_delta_apply_cells: |cells, gm, attnum| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::manifest::fm_entry::sift_col_delta_apply_cells(cells.cast(), gm, attnum)
-        }
+    sift_col_delta_apply_cells: |cells, gm, attnum| unsafe {
+        crate::f2::manifest::fm_entry::sift_col_delta_apply_cells(cells.cast(), gm, attnum)
     },
     #[cfg(feature = "host-pg")]
     sift_col_delta_batch_add: crate::f2::manifest::fm_entry::sift_col_delta_batch_add,

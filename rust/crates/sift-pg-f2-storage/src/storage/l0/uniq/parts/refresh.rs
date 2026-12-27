@@ -1,7 +1,4 @@
-//! Split submodule of `parts`.
-
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn refresh(
     f: &mut PartsFilter,
@@ -14,7 +11,6 @@ pub(super) fn refresh(
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         f.torn = true;
         let np = plan_npartitions(plan) as usize;
@@ -45,7 +41,6 @@ pub(super) fn refresh(
         }
         let keep_n = union_fit(f, rows, &now)?;
         now.truncate(keep_n);
-
         if allow_cover && !f.full {
             for i in probe.first..(probe.first + probe.count) {
                 if f.full || now.len() >= COVERED_MAX {
@@ -75,7 +70,6 @@ pub(super) fn refresh(
             }
         }
         now.sort_by_key(|c| c.id.part_gen);
-        // Free old blooms/tags not retained in now
         if !f.covered.is_null() {
             let old = core::slice::from_raw_parts(f.covered, f.ncovered as usize);
             let mut j = 0usize;
@@ -116,20 +110,17 @@ pub(super) fn refresh(
         Ok(())
     }
 }
-
 pub(super) fn shallow_snapshot(
     plan: *const c_void,
     partlists: *mut CPlanPartList,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let out = unsafe { sift_r3_rb_alloc(cx, SIZEOF_PLAN_SNAPSHOT, false, false, &mut eb) };
-    if out.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let out = sift_r3_rb_alloc(cx, SIZEOF_PLAN_SNAPSHOT, false, false, &mut eb);
+        if out.is_null() {
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+        }
         ptr::copy_nonoverlapping(plan.cast::<u8>(), out.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
         *plan_partlists_mut(out) = partlists;
         *out.cast::<u8>().add(584) = 0; // fingerprinted = false
@@ -138,17 +129,15 @@ pub(super) fn shallow_snapshot(
         *out.byte_add(124).cast::<c_int>() = 0; // nscopes
         *out.byte_add(128).cast::<*mut c_void>() = ptr::null_mut(); // scopes
         *out.byte_add(160).cast::<*mut c_void>() = ptr::null_mut(); // card_view
+        Ok(out)
     }
-    Ok(out)
 }
-
 pub(super) fn narrowed(
     f: &PartsFilter,
     plan: *const c_void,
     tag: u32,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut CPlanPartList, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cov = core::slice::from_raw_parts(f.covered, f.ncovered as usize);
         let mut pick: Vec<usize> = Vec::new();
@@ -197,33 +186,28 @@ pub(super) fn narrowed(
         Ok(partlists)
     }
 }
-
 pub(crate) fn uniq_cache_alloc_ctx<T>(
     name: &core::ffi::CStr,
 ) -> Result<(*mut c_void, *mut T), SiftError> {
-    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-        // SAFETY: creates unique cache context under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_uniq_cache_create_cx_try(name.as_ptr(), ptr::null_mut(), output, eb) }
-    })?;
-    // SAFETY: allocates zeroed `T` inside `cx`.
-    let val: *mut T = unsafe { crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, 1, true)? };
-    Ok((cx.cast(), val))
+    unsafe {
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_uniq_cache_create_cx_try(name.as_ptr(), ptr::null_mut(), output, eb)
+        })?;
+        let val: *mut T = crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, 1, true)?;
+        Ok((cx.cast(), val))
+    }
 }
-
 pub(super) fn filter_make() -> Result<*mut PartsFilter, SiftError> {
     let (cx, f) = uniq_cache_alloc_ctx::<PartsFilter>(c"sift cache unique part keys")?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { (*f).cx = cx.cast() };
     Ok(f)
 }
-
 pub(super) fn candidate_parts(
     plan: *const c_void,
     parts: *mut CPlanPartList,
     probe: &ProbeRange,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*const c_void, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_r3_uniq_phase_visit(1);
         let range = &probe.keys.range[0];
@@ -238,13 +222,11 @@ pub(super) fn candidate_parts(
         let lists: *mut CPlanPartList =
             crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, count.max(1), false)?;
         let slice = shallow_snapshot(plan, lists, cx)?;
-
         *plan_npartitions_mut(slice) = probe.count;
         *plan_partitions_mut(slice) =
             (*plan_partitions_mut(slice)).add((probe.first as usize) * SIZEOF_PARTITION_ENTRY);
         *plan_tails_mut(slice) =
             (*plan_tails_mut(slice)).add((probe.first as usize) * SIZEOF_PART_TAIL_VIEW);
-
         for i in 0..count {
             let (src, dst) = (&*parts.add((probe.first as usize) + i), &mut *lists.add(i));
             *dst = *src;
@@ -268,18 +250,9 @@ pub(super) fn candidate_parts(
         Ok(slice.cast_const())
     }
 }
-
-// ---- Exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_uniq_parts_forget(locator: *const CRelFileLocator) {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_uniq_parts_lru_forget(locator) };
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_parts_prune(
     index: *mut sift_abi::HostRel,
@@ -293,7 +266,6 @@ pub unsafe fn sift_r3_uniq_parts_prune(
     cx: *mut sift_abi::HostMemCtx,
     out: &mut *const c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let first =
             sift_r3_uniq_first_reaching(plan, if r.has_lo { r.lo.as_ptr() } else { ptr::null() });
@@ -310,7 +282,6 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             count: last - first + 1,
             keys,
         };
-
         let loc = sift_r3_uniq_rel_locator(index);
         let part_key = if probe.count == 1 {
             pe_part_id(plan_partitions(plan).add((probe.first as usize) * SIZEOF_PARTITION_ENTRY))
@@ -343,10 +314,8 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             if (*f_ptr).torn {
                 let old_cx = (*f_ptr).cx;
                 let fresh = filter_make()?;
-
                 sift_r3_uniq_parts_lru_set_filter(entry, fresh.cast());
                 sift_r3_uniq_cache_delete_cx(old_cx);
-
                 f_ptr = fresh;
             }
             let f = &mut *f_ptr;
@@ -372,7 +341,6 @@ pub unsafe fn sift_r3_uniq_parts_prune(
                     if allow_cover && !sift_r3_uniq_cache_commit() {
                         let old_cx = f.cx;
                         let tomb = filter_make()?;
-
                         (*tomb).full = true;
                         (*tomb).tombstone = true;
                         (*tomb).parts_fp_valid = true;
@@ -382,7 +350,6 @@ pub unsafe fn sift_r3_uniq_parts_prune(
                         sift_r3_uniq_parts_lru_set_filter(entry, tomb.cast());
                         sift_r3_uniq_cache_delete_cx(old_cx);
                         sift_r3_uniq_cache_commit();
-
                         committed = false;
                     }
                 } else if !f.all_covered && plan_vis_fp(plan) != f.visibility_fp {

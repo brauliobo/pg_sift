@@ -1,5 +1,8 @@
-//! Rust cutover of `src/core/reader.c` (stream reader, extent lookup, MRU pin ring, sequential/cold read-ahead, multi-wave prefetch).
-
+use super::progress_ops::sift_progress_requests;
+use super::verify::CExtent;
+use super::{INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, set_err, sift_r3_host_check_interrupts};
+use crate::abi::consts::FIRST_DATA_BLKNO;
+pub use crate::abi::consts::SIFT_SR_PINS;
 pub(crate) use crate::crt::host::io_stream::{
     sift_r3_host_sr_copy_stream, sift_r3_host_sr_eff_io_concurrency, sift_r3_host_sr_init_env,
     sift_r3_host_sr_io_combine_limit, sift_r3_host_sr_lock_check_bytes, sift_r3_host_sr_multi_wave,
@@ -8,33 +11,17 @@ pub(crate) use crate::crt::host::io_stream::{
     sift_r3_host_sr_stream_begin, sift_r3_host_sr_stream_end, sift_r3_host_sr_stream_next,
     sift_r3_host_sr_test_ahead_cold, sift_r3_host_sr_unlock_buf,
 };
+use crate::f1::scan::check_status;
 use core::ffi::c_void;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use super::progress_ops::sift_progress_requests;
-use super::verify::CExtent;
-use super::{INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, set_err, sift_r3_host_check_interrupts};
-use crate::abi::consts::FIRST_DATA_BLKNO;
-use crate::f1::scan::check_status;
-
-pub use crate::abi::consts::SIFT_SR_PINS;
 pub const SIFT_PREFETCH_MAX_BLKS: usize = 512;
 const SR_SLOW_US: u64 = 25;
 const SR_SLOW_READS: i32 = 2;
-
-pub use sift_pg_base::abi::engine::CSrAheadFn;
-
-pub use sift_pg_base::abi::engine::CStreamReader;
-
-pub use sift_pg_base::abi::engine::CSrRange;
-
-pub use sift_pg_base::abi::engine::CMultiRange;
-
+pub use sift_pg_base::abi::engine::{CMultiRange, CSrAheadFn, CSrRange, CStreamReader};
 #[inline]
 pub fn page_block(sr: &CStreamReader, lpage: u32, hint: &mut i32) -> u32 {
     let mut lo = *hint;
-    // SAFETY: `pagestart` has `nextents + 1` elements and `extents` has `nextents` elements.
     unsafe {
         if lpage < *sr.pagestart.add(lo as usize) || lpage >= *sr.pagestart.add((lo + 1) as usize) {
             let mut hi = sr.nextents - 1;
@@ -53,24 +40,13 @@ pub fn page_block(sr: &CStreamReader, lpage: u32, hint: &mut i32) -> u32 {
         ext.start + (lpage - *sr.pagestart.add(lo as usize))
     }
 }
-
-/// Replaces `sift_extents_block` lookup inside C read-stream callbacks.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_sr_page_block(
     sr: *const CStreamReader,
     lpage: u32,
     hint: *mut i32,
 ) -> u32 {
-    // SAFETY: `sr` and `hint` are valid.
     unsafe { page_block(&*sr, lpage, &mut *hint) }
 }
-
-/// Fallible Rust core of `sift_sr_init`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_sr_init(
     sr_ptr: *mut CStreamReader,
     index: *mut HostRel,
@@ -79,11 +55,12 @@ pub unsafe extern "C" fn sift_rs_r3_sr_init(
     gen_id: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut mcxt = core::ptr::null_mut();
-        let mut bas = core::ptr::null_mut();
-        let mut pagestart = core::ptr::null_mut();
+        let (mut mcxt, mut bas, mut pagestart) = (
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+        );
         st_try!(sift_r3_host_sr_init_env(
             nextents,
             &mut mcxt,
@@ -91,7 +68,6 @@ pub unsafe extern "C" fn sift_rs_r3_sr_init(
             &mut pagestart,
             err
         ));
-
         core::ptr::write_bytes(sr_ptr, 0, 1);
         let sr = &mut *sr_ptr;
         sr.index = index;
@@ -104,7 +80,6 @@ pub unsafe extern "C" fn sift_rs_r3_sr_init(
         sr.blkno = INVALID_BLOCK_NUMBER;
         sr.miss_page = -9;
         sr.pagestart = pagestart;
-
         let mut total = 0u64;
         for (i, &e) in sift_pg_base::guard::opt_slice(extents, nextents.max(0) as usize)
             .iter()
@@ -132,14 +107,12 @@ pub unsafe extern "C" fn sift_rs_r3_sr_init(
         SiftStatus::Ok
     }
 }
-
 fn sr_unlock(sr: &mut CStreamReader) {
     if sr.locked {
         sift_r3_host_sr_unlock_buf(sr.buf);
     }
     sr.locked = false;
 }
-
 fn sr_unpin(sr: &mut CStreamReader) {
     sr_unlock(sr);
     sr.buf = 0;
@@ -153,22 +126,19 @@ fn sr_unpin(sr: &mut CStreamReader) {
     }
     sr.pin = [0; SIFT_SR_PINS];
 }
-
 fn sr_fetch(
     sr: &mut CStreamReader,
     lpage: u32,
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if sr.stream.is_null() && sr.cold && sr.ahead.is_some() {
             check_status(sift_r3_host_sr_stream_begin(sr, 0, 0, false, err))?;
         }
         while !sr.stream.is_null() && lpage < sr.pf_limit {
             if sr.pf_buf == 0 {
-                let mut next_buf = 0i32;
-                let mut next_page = 0u32;
+                let (mut next_buf, mut next_page) = (0i32, 0u32);
                 check_status(sift_r3_host_sr_stream_next(
                     sr,
                     &mut next_buf,
@@ -192,7 +162,6 @@ fn sr_fetch(
                 break;
             }
         }
-
         let timed = sr.ahead.is_some() && !sr.cold;
         let (reads, combine_lim) = (
             sift_r3_host_sr_shared_blks_read(),
@@ -210,8 +179,7 @@ fn sr_fetch(
         if seq {
             check_status(sift_r3_host_sr_read_range(sr, lpage, end, err))?;
         }
-        let mut buf = 0i32;
-        let mut us = 0u64;
+        let (mut buf, mut us) = (0i32, 0u64);
         check_status(sift_r3_host_sr_read_buf(
             sr.index, blk, timed, &mut buf, &mut us, err,
         ))?;
@@ -236,7 +204,6 @@ fn sr_fetch(
         Ok(buf)
     }
 }
-
 fn sr_pinned(
     sr: &mut CStreamReader,
     lpage: u32,
@@ -265,7 +232,6 @@ fn sr_pinned(
     sr.pin_blk[0] = blk;
     Ok(buf)
 }
-
 fn sr_bytes(
     sr: &mut CStreamReader,
     lpage: u32,
@@ -282,25 +248,13 @@ fn sr_bytes(
         sr.blkno = blk;
     }
     let mut ptr = core::ptr::null();
-    // SAFETY: share-locks buffer (if needed), validates page header/bounds, returns data ptr.
     check_status(unsafe { sift_r3_host_sr_lock_check_bytes(sr, in_off, len, &mut ptr, err) })?;
     Ok(ptr)
 }
-
-/// Replaces `sift_sr_point` from `src/core/reader.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_point(sr: *mut CStreamReader) {
-    // SAFETY: `sr` is valid.
     unsafe { (*sr).miss_page = -9 };
 }
-
-/// Fallible Rust core of `sift_sr_get`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_sr_get(
     sr_ptr: *mut CStreamReader,
     off: u64,
@@ -309,7 +263,6 @@ pub unsafe extern "C" fn sift_rs_r3_sr_get(
     out_ptr: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if len == 0 {
             *out_ptr = scratch;
@@ -337,7 +290,6 @@ pub unsafe extern "C" fn sift_rs_r3_sr_get(
                 Err(st) => return st,
             }
         }
-
         let reads = sift_r3_host_sr_shared_blks_read();
         let first_n = SIFT_PAGE_PAYLOAD - in_off;
         let p0 = match sr_bytes(sr, lpage, in_off, first_n, err) {
@@ -346,13 +298,10 @@ pub unsafe extern "C" fn sift_rs_r3_sr_get(
         };
         lpage += 1;
         let mut dst = scratch.cast::<u8>();
-
         core::ptr::copy_nonoverlapping(p0, dst, first_n);
         dst = dst.add(first_n);
-
         sr_unlock(sr);
         len -= first_n;
-
         let reads_after = sift_r3_host_sr_shared_blks_read();
         if sr.stream.is_null() && (reads != reads_after || last - lpage >= 3) {
             st_try!(sift_r3_host_sr_copy_stream(
@@ -363,7 +312,6 @@ pub unsafe extern "C" fn sift_rs_r3_sr_get(
             *out_ptr = scratch;
             return SiftStatus::Ok;
         }
-
         while len > 0 {
             let n = len.min(SIFT_PAGE_PAYLOAD);
             let p = match sr_bytes(sr, lpage, 0, n, err) {
@@ -371,10 +319,8 @@ pub unsafe extern "C" fn sift_rs_r3_sr_get(
                 Err(st) => return st,
             };
             lpage += 1;
-
             core::ptr::copy_nonoverlapping(p, dst, n);
             dst = dst.add(n);
-
             sr_unlock(sr);
             st_try!(sift_r3_host_check_interrupts(err));
             len -= n;
@@ -383,15 +329,9 @@ pub unsafe extern "C" fn sift_rs_r3_sr_get(
         SiftStatus::Ok
     }
 }
-
 unsafe extern "C" fn sr_no_more(_arg: *mut c_void, _off: *mut u64, _len: *mut u64) -> bool {
     false
 }
-
-/// Replaces `sift_sr_ahead` from `src/core/reader.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_ahead(
     sr_ptr: *mut CStreamReader,
@@ -399,7 +339,6 @@ pub unsafe extern "C" fn sift_sr_ahead(
     arg: *mut c_void,
     upto: u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &mut *sr_ptr;
         if sift_r3_host_sr_test_ahead_cold() {
@@ -422,18 +361,12 @@ pub unsafe extern "C" fn sift_sr_ahead(
         sr.pf_limit = (((upto / (SIFT_PAGE_PAYLOAD as u64)) as u32) + 1).min(sr.npages);
     }
 }
-
-/// Fallible Rust core of `sift_sr_prefetch`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch(
     sr_ptr: *mut CStreamReader,
     off: u64,
     mut len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_sr_ahead(sr_ptr, None, core::ptr::null_mut(), 0);
         let sr = &mut *sr_ptr;
@@ -452,46 +385,24 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch(
         sift_r3_host_sr_stream_begin(sr, p_first, p_last + 1, true, err)
     }
 }
-
-/// Replaces `sift_sr_unlock` from `src/core/reader.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_unlock(sr: *mut CStreamReader) {
-    // SAFETY: `sr` is valid.
     sr_unlock(unsafe { &mut *sr });
 }
-
-/// Replaces `sift_sr_release` from `src/core/reader.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_release(sr_ptr: *mut CStreamReader) {
-    // SAFETY: `sr_ptr` is valid.
-    let sr = unsafe { &mut *sr_ptr };
-    sr_unpin(sr);
-    // SAFETY: stops read-ahead stream.
-    unsafe { sift_sr_ahead(sr_ptr, None, core::ptr::null_mut(), 0) };
-    sr.cold = false;
-    sr.slow = 0;
+    unsafe {
+        let sr = &mut *sr_ptr;
+        sr_unpin(sr);
+        sift_sr_ahead(sr_ptr, None, core::ptr::null_mut(), 0);
+        sr.cold = false;
+        sr.slow = 0;
+    }
 }
-
-/// Replaces `sift_sr_set_strategy` from `src/core/reader.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_set_strategy(sr: *mut CStreamReader, bas: *mut c_void) {
-    // SAFETY: `sr` is valid.
     unsafe { (*sr).bas = bas };
 }
-
-/// Fallible Rust core of `sift_sr_read_ranges`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_sr_read_ranges(
     sr: *const CStreamReader,
     r: *const CSrRange,
@@ -499,26 +410,20 @@ pub unsafe extern "C" fn sift_rs_r3_sr_read_ranges(
     out_reads: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if n <= 0 {
-        // SAFETY: `out_reads` is writable.
-        unsafe { *out_reads = 0 };
-        return SiftStatus::Ok;
+    unsafe {
+        if n <= 0 {
+            *out_reads = 0;
+            return SiftStatus::Ok;
+        }
+        sift_r3_host_sr_read_ranges(sr, r, n, out_reads, err)
     }
-    // SAFETY: streams ranges inside `SIFT_HOST_TRY`.
-    unsafe { sift_r3_host_sr_read_ranges(sr, r, n, out_reads, err) }
 }
-
-/// Fallible Rust core of `sift_sr_prefetch_multi`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch_multi(
     ranges: *const CMultiRange,
     n: i32,
     out_reads: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `shared_blks_read` and `sift_limit(prefetch_blocks, 512)`.
     let (reads0, max_blks) = unsafe {
         let cap = crate::c::sift_host_limit_get(
             c"prefetch_blocks".as_ptr(),
@@ -533,7 +438,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch_multi(
     let mut blks: Vec<u32> = Vec::with_capacity(max_blks);
     let count = n.max(0) as usize;
     for &mr in unsafe { sift_pg_base::guard::opt_slice(ranges, count) } {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let sr = unsafe { &*mr.sr };
         let size = u64::from(sr.npages) * (SIFT_PAGE_PAYLOAD as u64);
         if mr.len == 0 || mr.off >= size {
@@ -548,7 +452,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch_multi(
             if blks.len() >= max_blks {
                 blks.sort_unstable();
                 blks.dedup();
-                // SAFETY: issues wave prefetch inside `SIFT_HOST_TRY`.
                 st_try!(unsafe {
                     sift_r3_host_sr_multi_wave(mr.sr, blks.as_ptr(), blks.len() as i32, err)
                 });
@@ -559,13 +462,10 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch_multi(
     if !blks.is_empty() && count > 0 {
         blks.sort_unstable();
         blks.dedup();
-        // SAFETY: `ranges[0].sr` is valid.
         let sr0 = unsafe { (*ranges).sr };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         st_try!(unsafe { sift_r3_host_sr_multi_wave(sr0, blks.as_ptr(), blks.len() as i32, err) });
     }
     let reads1 = sift_r3_host_sr_shared_blks_read();
-    // SAFETY: `out_reads` is writable.
     unsafe { *out_reads = reads1.wrapping_sub(reads0) };
     SiftStatus::Ok
 }

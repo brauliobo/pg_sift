@@ -1,14 +1,3 @@
-//! C-ABI FFI exports for Format 1 unit record parsing & row directory access
-//! (`src/col/f1/portable.h`), replacing `src/col/f1/unit.c`.
-
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::{ptr, slice};
-use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLS_VAR};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_BLOCK_NUMBER, MAX_HEAP_TUPLES_PER_PAGE,
     SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
@@ -16,10 +5,14 @@ use crate::core::{
 };
 use crate::table::col::api::SiftColDef;
 use crate::table::host_helpers::host_alloc;
-
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLS_VAR};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) const UNIT_HEAD: usize = 16 + SIFT_PAGEMASK_WORDS * 8;
 pub(crate) const SIFT_CKEYED_BATCH: u32 = 64;
-
 #[inline]
 pub(crate) fn keyed_corrupt_err() -> SiftError {
     SiftError::CorruptData {
@@ -27,14 +20,11 @@ pub(crate) fn keyed_corrupt_err() -> SiftError {
         detail: String::new(),
     }
 }
-
 #[inline]
 pub(crate) fn page_sparse_len_inner(v: &SiftCUnitViewC, p: u32) -> u32 {
     if v.keyed {
         return 0;
     }
-    // SAFETY: `v.maxoff` has `v.npages` entries; `v.rowstart` has `v.npages + 1`.
-    // SAFETY: `v.rowstart` has `v.npages + 1` entries.
     let (mo, r0, r1) = unsafe {
         (
             *v.maxoff.add(p as usize),
@@ -48,7 +38,6 @@ pub(crate) fn page_sparse_len_inner(v: &SiftCUnitViewC, p: u32) -> u32 {
         u32::from(mo).div_ceil(8)
     }
 }
-
 pub(crate) fn page_sparse_off(v: &SiftCUnitViewC, p: u32) -> u32 {
     let mut off = 0u32;
     for q in 0..p {
@@ -56,14 +45,12 @@ pub(crate) fn page_sparse_off(v: &SiftCUnitViewC, p: u32) -> u32 {
     }
     off
 }
-
 pub(crate) fn page_offsets_plain(
     v: &SiftCUnitViewC,
     p: u32,
     bitmap: Option<&[u8]>,
     offs: &mut [u16],
 ) {
-    // SAFETY: `v.maxoff` has `v.npages` entries.
     let mo = unsafe { *v.maxoff.add(p as usize) };
     let mut n = 0usize;
     for o in 1..=u32::from(mo) {
@@ -77,10 +64,8 @@ pub(crate) fn page_offsets_plain(
         }
     }
 }
-
 #[inline]
 fn alloc_typed<T>(n: usize, zero: bool) -> *mut T {
-    // SAFETY: allocates `n` elements of `T` in `CurrentMemoryContext`.
     unsafe {
         host_alloc(
             ptr::null_mut(),
@@ -91,7 +76,6 @@ fn alloc_typed<T>(n: usize, zero: bool) -> *mut T {
     }
     .cast::<T>()
 }
-
 pub(crate) fn sparse_valid(bm: &[u8], mo: u32, cnt: u32) -> bool {
     let nb = mo.div_ceil(8) as usize;
     if bm.len() < nb {
@@ -103,14 +87,12 @@ pub(crate) fn sparse_valid(bm: &[u8], mo: u32, cnt: u32) -> bool {
     let tail_zero = mo.is_multiple_of(8) || (last_byte >> (mo % 8)) == 0;
     pop == cnt && last_bit != 0 && tail_zero
 }
-
 #[inline]
 pub(crate) fn chunk_fits_leaf(def: &SiftColDef, c: &SiftCChunkC) -> bool {
     let is_str = def.store == SIFT_COLS_STR && def.kind == SIFT_COLK_SCALAR;
     (c.enc == SIFT_COLENC_STRS) == (def.store == SIFT_COLS_VAR)
         && (c.enc != SIFT_COLENC_ISTR || is_str)
 }
-
 pub(crate) fn get_packed(p: &[u8], n: u32, bits: u32, out: &mut [u32]) -> bool {
     let need = ((u64::from(n) * u64::from(bits)).div_ceil(8)) as usize;
     if need > p.len() || out.len() < (n as usize) {
@@ -144,14 +126,12 @@ pub(crate) fn get_packed(p: &[u8], n: u32, bits: u32, out: &mut [u32]) -> bool {
     }
     true
 }
-
 #[inline]
 pub(crate) fn keyed_dir_bytes(nrows: u32, np: u32, bw: [u32; 3]) -> u64 {
     24 + (u64::from(np.saturating_sub(1)) * u64::from(bw[0])).div_ceil(8)
         + (u64::from(np) * u64::from(bw[1])).div_ceil(8)
         + (u64::from(nrows) * u64::from(bw[2])).div_ceil(8)
 }
-
 fn plain_dir_end(rec: &[u8], np: u32, ncols: i32) -> u64 {
     let mut pos = (UNIT_HEAD as u64) + u64::from(np + 1) * 4 + u64::from(np) * 2;
     if pos > (rec.len() as u64) {
@@ -184,11 +164,6 @@ fn plain_dir_end(rec: &[u8], np: u32, ncols: i32) -> u64 {
     }
     ((pos + 3) & !3u64) + 8 * (ncols.max(0) as u64)
 }
-
-/// Computes how many leading bytes are needed to parse a unit's header + chunk table.
-///
-/// # Safety
-/// `rec` must be readable for `avail` bytes when `avail > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cunit_head_need(
     rec: *const u8,
@@ -199,7 +174,6 @@ pub unsafe extern "C" fn sift_cunit_head_need(
     if rec.is_null() || avail < 24 || ((rec as usize) & 7) != 0 {
         return 0;
     }
-    // SAFETY: caller guarantees `rec` holds `avail` readable bytes.
     let raw = unsafe { slice::from_raw_parts(rec, avail as usize) };
     let mut head = [0u32; 6];
     for (i, h) in head.iter_mut().enumerate() {
@@ -243,12 +217,9 @@ pub unsafe extern "C" fn sift_cunit_head_need(
         0
     }
 }
-
 pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let nrows = v.nrows;
-        let np = v.npages;
+        let (nrows, np) = (v.nrows, v.npages);
         let bw = [
             v.kwidths & 0xFF,
             (v.kwidths >> 8) & 0xFF,
@@ -265,7 +236,6 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
         let mut p = slice::from_raw_parts(v.rec.add(at0), (avail as usize) - at0);
         let mut delta = vec![0u32; (np as usize).max(1)];
         let mut cnt = vec![0u32; (np as usize).max(1)];
-
         let ndelta = np.saturating_sub(1);
         if !get_packed(p, ndelta, bw[0], &mut delta) {
             return false;
@@ -286,7 +256,6 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
         p = &p[cbytes..];
         v.koff_bits = p.as_ptr();
         v.koff_left = p.len() as u64;
-
         let blocks_ptr = alloc_typed::<u32>((np as usize).max(1), false);
         let rowstart_ptr = alloc_typed::<u32>((np as usize) + 1, false);
         if blocks_ptr.is_null() || rowstart_ptr.is_null() {
@@ -296,9 +265,7 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
             slice::from_raw_parts_mut(blocks_ptr, (np as usize).max(1)),
             slice::from_raw_parts_mut(rowstart_ptr, (np as usize) + 1),
         );
-
-        let mut blk = u64::from(v.kblk0);
-        let mut rows = 0u64;
+        let (mut blk, mut rows) = (u64::from(v.kblk0), 0u64);
         rowstart[0] = 0;
         for q in 0..(np as usize) {
             blocks[q] = blk as u32;
@@ -324,9 +291,7 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
         true
     }
 }
-
 pub(crate) unsafe fn keyed_load_inner(v: *mut SiftCUnitViewC) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid `v`.
     let vr = unsafe { &mut *v };
     if !vr.keyed || !vr.blocks.is_null() {
         return Ok(());
@@ -336,12 +301,10 @@ pub(crate) unsafe fn keyed_load_inner(v: *mut SiftCUnitViewC) -> Result<(), Sift
     }
     Ok(())
 }
-
 pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
     v: *mut SiftCUnitViewC,
     p: u32,
 ) -> Result<&'a [u16], SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         keyed_load_inner(v)?;
         let vr = &mut *v;
@@ -378,17 +341,14 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
         Ok(slice::from_raw_parts(vr.koff.add(r0 as usize), cnt))
     }
 }
-
 pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vr = &mut *v;
         if !vr.keyed {
             return Ok(());
         }
         keyed_load_inner(v)?;
-        let nrows = vr.nrows as usize;
-        let npages = vr.npages as usize;
+        let (nrows, npages) = (vr.nrows as usize, vr.npages as usize);
         let bits = (vr.kwidths >> 16) & 0xFF;
         let mut off = vec![0u32; nrows.max(1)];
         let kbits = slice::from_raw_parts(vr.koff_bits, vr.koff_left as usize);
@@ -412,48 +372,32 @@ pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<()
         Ok(())
     }
 }
-
-/// Rust backend for `sift_cunit_keyed_load` (caller loads `kbody` before calling).
-///
-/// # Safety
-/// `v` must be valid with `kbody` present; `err` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keyed_load(
     v: *const SiftCUnitViewC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if v.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `v`.
-        unsafe { keyed_load_inner(v.cast_mut()) }
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            if v.is_null() {
+                return Ok(());
+            }
+            keyed_load_inner(v.cast_mut())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Rust backend for `sift_cunit_page_offsets_all`.
-///
-/// # Safety
-/// `v` must be valid with `kbody` present.
 pub unsafe fn sift_rs_cunit_page_offsets_all(v: *const SiftCUnitViewC) -> Result<(), SiftError> {
     if v.is_null() {
         return Ok(());
     }
-    // SAFETY: caller guarantees valid `v`.
     unsafe { page_offsets_all_inner(v.cast_mut()) }
 }
-
-/// Rust backend for `sift_cunit_page_offsets`.
-///
-/// # Safety
-/// `v` must be valid with `kbody` present; `offs` must hold `MaxHeapTuplesPerPage` `u16`s.
 pub unsafe fn sift_rs_cunit_page_offsets(
     v: *const SiftCUnitViewC,
     p: u32,
     offs: *mut u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if v.is_null() || offs.is_null() {
             return Ok(());
@@ -476,18 +420,12 @@ pub unsafe fn sift_rs_cunit_page_offsets(
         Ok(())
     }
 }
-
-/// Rust backend for `sift_cunit_keyed_walk_begin` (caller loads `kbody` before calling).
-///
-/// # Safety
-/// `v` and `w` must be valid; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
     v: *const SiftCUnitViewC,
     w: *mut SiftCKeyedWalkC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if v.is_null() || w.is_null() {
@@ -517,7 +455,6 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
             let dleft = u64::from(vr.len) - at;
             let cleft = dleft - dbytes;
             let oleft = cleft - cbytes;
-
             *w = SiftCKeyedWalkC {
                 dp,
                 cp,
@@ -537,43 +474,36 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
                 blk: vr.kblk0,
                 last: vr.kblk1,
             };
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
 #[inline]
 pub(crate) unsafe fn keyed_get(p: *const u8, avail: u64, bitpos: u64, bits: u32) -> u32 {
-    if bits == 0 {
-        return 0;
-    }
-    let at = bitpos >> 3;
-    let w = if at + 8 <= avail {
-        // SAFETY: `at + 8 <= avail` within caller's buffer.
-        let b = unsafe { slice::from_raw_parts(p.add(at as usize), 8) };
-        u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
-    } else {
-        let mut acc = 0u64;
-        for k in 0..(avail - at) {
-            // SAFETY: `at + k < avail`.
-            acc |= u64::from(unsafe { *p.add((at + k) as usize) }) << (8 * k);
+    unsafe {
+        if bits == 0 {
+            return 0;
         }
-        acc
-    };
-    let mask = if bits == 32 {
-        u64::from(u32::MAX)
-    } else {
-        (1u64 << bits) - 1
-    };
-    ((w >> (bitpos & 7)) & mask) as u32
+        let at = bitpos >> 3;
+        let w = if at + 8 <= avail {
+            let b = slice::from_raw_parts(p.add(at as usize), 8);
+            u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
+        } else {
+            let mut acc = 0u64;
+            for k in 0..(avail - at) {
+                acc |= u64::from(*p.add((at + k) as usize)) << (8 * k);
+            }
+            acc
+        };
+        let mask = if bits == 32 {
+            u64::from(u32::MAX)
+        } else {
+            (1u64 << bits) - 1
+        };
+        ((w >> (bitpos & 7)) & mask) as u32
+    }
 }
-
-/// Rust backend for `sift_cunit_keyed_walk_batch`.
-///
-/// # Safety
-/// `w` must be valid; `blk`, `row`, `cnt` must hold `SIFT_CKEYED_BATCH` writable `u32`s; `n_out` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
     w: *mut SiftCKeyedWalkC,
@@ -583,7 +513,6 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if w.is_null()
@@ -596,9 +525,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
             }
             let wr = &mut *w;
             let n = SIFT_CKEYED_BATCH.min(wr.np - wr.q);
-            let mut dbit = wr.dbit;
-            let mut cbit = wr.cbit;
-            let mut b = u64::from(wr.blk);
+            let (mut dbit, mut cbit, mut b) = (wr.dbit, wr.cbit, u64::from(wr.blk));
             let mut r = u64::from(wr.row);
             for i in 0..n {
                 if wr.q + i > 0 {
@@ -611,11 +538,9 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
                 if c > u64::from(MAX_HEAP_TUPLES_PER_PAGE) {
                     return Err(keyed_corrupt_err());
                 }
-
                 *blk_out.add(i as usize) = b as u32;
                 *row_out.add(i as usize) = r as u32;
                 *cnt_out.add(i as usize) = c as u32;
-
                 r += c;
             }
             if b >= u64::from(MAX_BLOCK_NUMBER) || r > u64::from(wr.nrows) {
@@ -632,26 +557,22 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Rust backend for `sift_cunit_keyed_walk_end`.
-///
-/// # Safety
-/// `w` must be valid; `err` null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_end(
     w: *const SiftCKeyedWalkC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if w.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `w`.
-        let wr = unsafe { &*w };
-        if wr.q != wr.np || wr.row != wr.nrows || (wr.np > 0 && wr.blk != wr.last) {
-            return Err(keyed_corrupt_err());
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            if w.is_null() {
+                return Ok(());
+            }
+            let wr = &*w;
+            if wr.q != wr.np || wr.row != wr.nrows || (wr.np > 0 && wr.blk != wr.last) {
+                return Err(keyed_corrupt_err());
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

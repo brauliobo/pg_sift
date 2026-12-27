@@ -1,37 +1,27 @@
-//! Worker-thread batch fill runners (`grp_fill`, `dist_fill`, `rows_fill`) for
-//! `src/agg/par/{threads_pg,threads_pg_ext}.c`, backed by `#![forbid(unsafe_code)]`
-//! `sift_agg_exec::par::threads_pack`.
-
-use crate::host::{par_rows_array, par_serial, sift_rs_par_affine_holds};
-use crate::par::rows::SIFT_PAR_ROWS_MAX_KEYS;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::agg::SIFT_STR_NULL;
-
-use sift_agg_exec::par::threads_pack::{
-    pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids,
-    pack_wide_sum_hi,
-};
-
 use crate::abi::spec::CSiftAggSpec;
 use crate::common::opt_slice;
 use crate::consts::{FLOAT8OID, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM};
 use crate::group::cmp::CSiftArena;
+use crate::host::{par_rows_array, par_serial, sift_rs_par_affine_holds};
 use crate::par::derive::{
     CColView, CParLoad, CSiftStrRef, par_fill_int_src, par_fill_str_src, par_str_at,
 };
 use crate::par::distinct::CSiftParDistinctBatch;
 use crate::par::group_dict::{DICT_FAST_MAX_N, DictBatchHint, set_dict_batch_hint};
 use crate::par::rows::CSiftParRowsBatch;
+use crate::par::rows::SIFT_PAR_ROWS_MAX_KEYS;
 use crate::par::run::{CParShape, par_fill_count_arg, par_fill_sum_pair, par_load};
 use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::agg::SIFT_STR_NULL;
+use sift_agg_exec::par::threads_pack::{
+    pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids,
+    pack_wide_sum_hi,
+};
 const PAR_SIGN_FLIP: u64 = 1u64 << 63;
-
 use crate::host::{sift_pin_slot_job, sift_pin_win_slot};
-
 #[inline]
 unsafe fn load_granule_knulls(
     sh: *const CParShape,
@@ -43,7 +33,6 @@ unsafe fn load_granule_knulls(
     ld: &mut CParLoad,
     kn_out: &mut *mut u64,
 ) -> Option<u32> {
-    // SAFETY: runs purely on bump arena `sc`; zero PG calls.
     unsafe {
         if !par_load(sh, sift_pin_win_slot(win, lo), sc, err, ld) {
             return None;
@@ -63,10 +52,8 @@ unsafe fn load_granule_knulls(
         Some(ld.nact)
     }
 }
-
 #[inline]
 unsafe fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: *mut CSiftStrRef) {
-    // SAFETY: `ld.active`, `cv.isnull`, and `dst[..ld.nact]` are valid.
     unsafe {
         let nw = (ld.n as usize).div_ceil(64);
         let mut idx = 0usize;
@@ -88,7 +75,6 @@ unsafe fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: *mut CSiftStrRe
         }
     }
 }
-
 #[inline]
 unsafe fn fill_sum_pair_checked(
     shape: &CParShape,
@@ -98,17 +84,10 @@ unsafe fn fill_sum_pair_checked(
     why: *const c_char,
     err: *mut CSiftErr,
 ) -> Option<(*mut u64, *mut u64)> {
-    let mut sm = ptr::null_mut();
-    let mut ct = ptr::null_mut();
-    // SAFETY: delegates to `par_fill_sum_pair` with valid arena and error pointers.
+    let (mut sm, mut ct) = (ptr::null_mut(), ptr::null_mut());
     let ok = unsafe { par_fill_sum_pair(&shape.sum_src[m], ld, sc, &mut sm, &mut ct, why, err) };
     ok.then_some((sm, ct))
 }
-
-/// Worker-thread `grp_fill` implementation (`src/agg/par/threads_pg.c`).
-///
-/// # Safety
-/// All pointers must be valid for the active worker granule.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_grp_fill(
     sp: *const CSiftAggSpec,
@@ -120,10 +99,8 @@ pub unsafe fn sift_rs_par_grp_fill(
     rows_out: *mut u64,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: runs purely on bump arena `sc`; zero PG calls.
     unsafe {
-        let spec = &*sp;
-        let shape = &*sh;
+        let (spec, shape) = (&*sp, &*sh);
         let o = &mut *out;
         let mut ld = core::mem::MaybeUninit::<CParLoad>::zeroed().assume_init();
         let mut kn = ptr::null_mut();
@@ -135,9 +112,6 @@ pub unsafe fn sift_rs_par_grp_fill(
         if nact == 0 {
             return true;
         }
-        // Fast path for single-text-key GROUP BY over a partition dictionary:
-        // pass the raw `dcode` and `f64` arrays directly to `group_phase1` without
-        // materializing per-row string refs or 4-word `FSum` structs.
         if shape.nk == 1
             && shape.gs.strs == 1
             && !shape.gs.has_knulls
@@ -314,11 +288,6 @@ pub unsafe fn sift_rs_par_grp_fill(
         true
     }
 }
-
-/// Worker-thread `dist_fill` implementation (`src/agg/par/threads_pg_ext.c`).
-///
-/// # Safety
-/// All pointers must be valid for the active worker granule.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_par_dist_fill(
     sp: *const CSiftAggSpec,
@@ -330,10 +299,8 @@ pub unsafe extern "C" fn sift_rs_par_dist_fill(
     rows_out: *mut u64,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: runs purely on bump arena `sc`; zero PG calls.
     unsafe {
-        let spec = &*sp;
-        let shape = &*sh;
+        let (spec, shape) = (&*sp, &*sh);
         let out = &mut *b;
         let mut ld = core::mem::MaybeUninit::<CParLoad>::zeroed().assume_init();
         let mut kn = ptr::null_mut();
@@ -451,11 +418,6 @@ pub unsafe extern "C" fn sift_rs_par_dist_fill(
         true
     }
 }
-
-/// Worker-thread `rows_fill` implementation (`src/agg/par/threads_pg_ext.c`).
-///
-/// # Safety
-/// All pointers must be valid for the active worker granule.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_par_rows_fill(
     sh: *const CParShape,
@@ -466,7 +428,6 @@ pub unsafe extern "C" fn sift_rs_par_rows_fill(
     rows_out: *mut u64,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: runs purely on bump arena `sc`; zero PG calls.
     unsafe {
         let shape = &*sh;
         let sl = sift_pin_win_slot(win, lo);

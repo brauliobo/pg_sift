@@ -1,44 +1,36 @@
-//! Rust test harnesses replacing `src/col/f1/test/{unit_damage,cube_damage}.c`.
-
-use crate::leaf::helpers::create_context;
-use crate::pg::mcxt::host_mcxt_delete;
-use crate::seg::core::cseg_unit_impl;
-use crate::seg::pagg::cseg_cube_impl;
-use core::ffi::{CStr, c_int};
-use core::mem::MaybeUninit;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::col::SIFT_COLTAG_JNULL;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::col::pg_prim::{
     sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_strinfo_init,
     sift_host_pg_mcxt_reset,
 };
+use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
 use crate::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
+use crate::leaf::helpers::create_context;
 use crate::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
 use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
 use crate::pagg::types::{
     SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRollupC, sift_cpagg_cal_key_ok,
 };
+use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::SiftColSegmentC;
+use crate::seg::core::cseg_unit_impl;
+use crate::seg::pagg::cseg_cube_impl;
 use crate::seg::pagg::{sift_rs_cseg_ecube, sift_rs_cseg_rollup};
 use crate::table::col::api::{SiftColSchema, sift_cschema_parse, sift_cschema_serialize};
 use crate::table::col::gorder::StringInfoDataC;
-
-use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
+use core::ffi::{CStr, c_int};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::col::SIFT_COLTAG_JNULL;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const DAMAGE_POSITIONS: u32 = 600;
 use crate::seg::test_set_damage::TEST_VALS;
-
 pub use sift_pg_col::host::types::SiftTestDamageC;
-
 fn cube_sound(sc: &SiftColSchema, h: &SiftCHistC) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         for d in 0..(h.ndims as usize) {
             let hd = &h.dim[d];
@@ -70,7 +62,6 @@ fn cube_sound(sc: &SiftColSchema, h: &SiftCHistC) -> bool {
         true
     }
 }
-
 fn census_odd_units(
     sc: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
@@ -80,7 +71,6 @@ fn census_odd_units(
     elen: u32,
 ) -> i64 {
     let mut c = MaybeUninit::<SiftCPaggCensusC>::zeroed();
-    // SAFETY: `spec`, `sc`, `blob[..len]`, `eblob[..elen]` are valid per caller.
     unsafe {
         sift_cpagg_census(
             sc,
@@ -95,11 +85,6 @@ fn census_odd_units(
         i64::from(c.assume_init().odd)
     }
 }
-
-/// Direct C-ABI implementation of `sift_test_cube_damage` (`src/col/f1/portable.h`).
-///
-/// # Safety
-/// `sc`, `blob[..len]`, `cx`, and `r` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_cube_damage(
     sc: *const SiftColSchema,
@@ -111,7 +96,6 @@ pub unsafe extern "C" fn sift_test_cube_damage(
     cx: *mut HostMemCtx,
     r: *mut SiftTestDamageC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let len_u = len as usize;
         let (orig, r) = (core::slice::from_raw_parts(blob, len_u), &mut *r);
@@ -166,11 +150,6 @@ pub unsafe extern "C" fn sift_test_cube_damage(
         }
     }
 }
-
-/// Runs cube or row-rollup damage tests on one stored unit (`seg`, `u`).
-///
-/// # Safety
-/// `seg`, `spec`, `cx`, `r` must be valid pointers.
 pub unsafe fn sift_rs_test_unit_cube_damage(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -179,10 +158,8 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
     cx: *mut HostMemCtx,
     r: *mut SiftTestDamageC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut len = 0u32;
-        let mut blob = ptr::null();
+        let (mut len, mut blob) = (0u32, ptr::null());
         if rows {
             sift_rs_cseg_rollup(seg, u, -1, &mut len, &mut blob)?;
         } else {
@@ -227,17 +204,14 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                 }
             }
         } else {
-            let mut elen = 0u32;
-            let mut ecube = ptr::null();
+            let (mut elen, mut ecube) = (0u32, ptr::null());
             sift_rs_cseg_ecube(seg, u, &mut elen, &mut ecube)?;
             sift_test_cube_damage(sc, spec, blob, len, ecube, elen, cx, r);
         }
         Ok(())
     }
 }
-
 fn chunk_sound(c: &SiftCChunkC) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let words = ((c.n as usize) + 63) / 64;
         let rem = (c.n as usize) % 64;
@@ -273,7 +247,6 @@ fn chunk_sound(c: &SiftCChunkC) -> bool {
         true
     }
 }
-
 struct UnitDmgState {
     section: c_int,
     sc: *const SiftColSchema,
@@ -282,42 +255,37 @@ struct UnitDmgState {
     flags: u32,
     sound: bool,
 }
-
 fn status_is_expected_refusal(st: SiftStatus) -> bool {
     matches!(
         st,
         SiftStatus::ErrCorruptData | SiftStatus::ErrCorruptIndex | SiftStatus::ErrUnsupported
     )
 }
-
 fn chunk_read(d: &mut UnitDmgState, c: &SiftCChunkC) -> Result<(), SiftStatus> {
-    d.flags |= u32::from(c.flags) | (1u32 << (8 + u32::from(c.enc)));
-    d.sound &= chunk_sound(c);
-    if c.n > (1u32 << 20) {
-        return Ok(());
-    }
-    let mut eb = SiftErrBuf::uninit_header();
-    if c.enc == SIFT_COLENC_STRS {
-        let mut off = ptr::null_mut();
-        let mut bytes = ptr::null_mut();
-        // SAFETY: decodes string chunk into `d.cx`.
-        let st = unsafe { sift_rs_cchunk_strs(c, d.cx, &mut off, &mut bytes, eb.as_mut_ptr()) };
-        if st != SiftStatus::Ok {
-            return Err(st);
+    unsafe {
+        d.flags |= u32::from(c.flags) | (1u32 << (8 + u32::from(c.enc)));
+        d.sound &= chunk_sound(c);
+        if c.n > (1u32 << 20) {
+            return Ok(());
         }
-    } else {
-        let mut out = vec![0i64; c.n as usize + SIFT_COL_PAD / 8];
-        // SAFETY: decodes numeric chunk.
-        let st = unsafe { sift_rs_cchunk_decode(c, out.as_mut_ptr(), eb.as_mut_ptr()) };
-        if st != SiftStatus::Ok {
-            return Err(st);
+        let mut eb = SiftErrBuf::uninit_header();
+        if c.enc == SIFT_COLENC_STRS {
+            let (mut off, mut bytes) = (ptr::null_mut(), ptr::null_mut());
+            let st = sift_rs_cchunk_strs(c, d.cx, &mut off, &mut bytes, eb.as_mut_ptr());
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
+        } else {
+            let mut out = vec![0i64; c.n as usize + SIFT_COL_PAD / 8];
+            let st = sift_rs_cchunk_decode(c, out.as_mut_ptr(), eb.as_mut_ptr());
+            if st != SiftStatus::Ok {
+                return Err(st);
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
 fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::uninit_header();
         let _ = sift_host_pg_mcxt_reset(d.cx, eb.as_mut_ptr());
@@ -378,9 +346,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                         return Ok(false);
                     }
                     d.needed = p.len() as u32;
-
-                    let on = orig.ncols;
-                    let sn = (*s).ncols;
+                    let (on, sn) = (orig.ncols, (*s).ncols);
                     for i in 0..(sn as usize) {
                         if (i as c_int) >= on {
                             d.sound = false;
@@ -400,7 +366,6 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                             && CStr::from_ptr(a.path) == CStr::from_ptr(b.path);
                     }
                     d.sound &= sn == on;
-
                     Ok(true)
                 }
             }
@@ -415,66 +380,61 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
         }
     }
 }
-
 fn damage_object(d: &mut UnitDmgState, blob: &[u8], orig: *const SiftColSchema, t: &mut [i64; 7]) {
-    let len = blob.len() as u32;
-    let stride = 1 + len / DAMAGE_POSITIONS;
-    let mut copy = vec![0u8; blob.len() + SIFT_COL_PAD];
-    t[0] += 1;
-    copy[..blob.len()].copy_from_slice(blob);
-    if damage_read(d, &copy[..blob.len()], unsafe { &*(orig) }) && d.sound {
-        t[1] += 1;
-    } else {
-        t[6] += 1;
-    }
-    let needed = d.needed;
-    let mut l = 0u32;
-    while l < len {
-        copy.fill(0);
-        copy[..l as usize].copy_from_slice(&blob[..l as usize]);
-        t[2] += 1;
-        if damage_read(d, &copy[..l as usize], unsafe { &*(orig) }) {
-            t[3] += 1;
-            if l < needed || !d.sound {
-                t[6] += 1;
-            }
-        } else if !d.sound {
+    unsafe {
+        let len = blob.len() as u32;
+        let stride = 1 + len / DAMAGE_POSITIONS;
+        let mut copy = vec![0u8; blob.len() + SIFT_COL_PAD];
+        t[0] += 1;
+        copy[..blob.len()].copy_from_slice(blob);
+        if damage_read(d, &copy[..blob.len()], &*(orig)) && d.sound {
+            t[1] += 1;
+        } else {
             t[6] += 1;
         }
-        l += if l < 64 || l + 64 >= len { 1 } else { stride };
-    }
-    let mut i = 0u32;
-    while i < len {
-        let iu = i as usize;
-        for k in 0..(TEST_VALS.len() + 2) {
-            let v = if k < TEST_VALS.len() {
-                TEST_VALS[k]
-            } else {
-                blob[iu] ^ if k == TEST_VALS.len() { 0x01 } else { 0x80 }
-            };
-            if v == blob[iu] {
-                continue;
-            }
-            copy[..blob.len()].copy_from_slice(blob);
-            copy[iu] = v;
-            t[4] += 1;
-            if damage_read(d, &copy[..blob.len()], unsafe { &*(orig) }) {
-                t[5] += 1;
-                if !d.sound {
+        let (needed, mut l) = (d.needed, 0u32);
+        while l < len {
+            copy.fill(0);
+            copy[..l as usize].copy_from_slice(&blob[..l as usize]);
+            t[2] += 1;
+            if damage_read(d, &copy[..l as usize], &*(orig)) {
+                t[3] += 1;
+                if l < needed || !d.sound {
                     t[6] += 1;
                 }
             } else if !d.sound {
                 t[6] += 1;
             }
+            l += if l < 64 || l + 64 >= len { 1 } else { stride };
         }
-        i += if i < 64 || i + 64 >= len { 1 } else { stride };
+        let mut i = 0u32;
+        while i < len {
+            let iu = i as usize;
+            for k in 0..(TEST_VALS.len() + 2) {
+                let v = if k < TEST_VALS.len() {
+                    TEST_VALS[k]
+                } else {
+                    blob[iu] ^ if k == TEST_VALS.len() { 0x01 } else { 0x80 }
+                };
+                if v == blob[iu] {
+                    continue;
+                }
+                copy[..blob.len()].copy_from_slice(blob);
+                copy[iu] = v;
+                t[4] += 1;
+                if damage_read(d, &copy[..blob.len()], &*(orig)) {
+                    t[5] += 1;
+                    if !d.sound {
+                        t[6] += 1;
+                    }
+                } else if !d.sound {
+                    t[6] += 1;
+                }
+            }
+            i += if i < 64 || i + 64 >= len { 1 } else { stride };
+        }
     }
 }
-
-/// Runs `sift._test_col_damage` for schema (section=2) or one stored unit (section=0 unit, 1 chunk).
-///
-/// # Safety
-/// `sc`, `seg` (when section!=2), `tally_io` (7 i64s), `flags_io` must be valid.
 pub unsafe fn sift_rs_test_col_damage_step(
     section: c_int,
     sc: *const SiftColSchema,
@@ -483,7 +443,6 @@ pub unsafe fn sift_rs_test_col_damage_step(
     tally_io: *mut i64,
     flags_io: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cx = create_context(cur, c"damage", false)?;
@@ -544,10 +503,8 @@ pub unsafe fn sift_rs_test_col_damage_step(
         let del_res = host_mcxt_delete(cx);
         res?;
         del_res?;
-
         ptr::copy_nonoverlapping(t.as_ptr(), tally_io, 7);
         *flags_io = d.flags;
-
         Ok(())
     }
 }

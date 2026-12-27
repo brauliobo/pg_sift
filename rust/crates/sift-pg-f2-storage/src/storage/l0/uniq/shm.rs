@@ -1,13 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/uniq/shm.c`.
-
-use core::cell::RefCell;
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicPtr, Ordering};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::l0::uniq::{
     CItemPointerData, CRelFileLocator, CShmUniqEntry, CUniqHit, CUniqHits, CUniqKey, SIFT_FIB64,
@@ -19,14 +9,18 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg,
     sift_r3_uniq_varlena_inline, sift_r3_uniq_xid_runs,
 };
-
+use core::cell::RefCell;
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicPtr, Ordering};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SLOTS_PER_STRIPE: usize = SIFT_UNIQ_SHM_SLOTS / SIFT_UNIQ_SHM_STRIPES;
 const BUCKETS_PER_STRIPE: usize = SIFT_UNIQ_SHM_BUCKETS / SIFT_UNIQ_SHM_STRIPES;
 const STRIPE_BITS: u32 = 8;
 const SWEEP_EVERY: u64 = SLOTS_PER_STRIPE as u64;
 const SIFT_UNIQ_FREE: u16 = 0;
 const SIFT_UNIQ_ACTIVE: u16 = 1;
-
 #[repr(C, align(64))]
 struct Stripe {
     lock: [u8; 16], // LWLock
@@ -35,7 +29,6 @@ struct Stripe {
     swept_at: u64,
     _pad: [u8; 32],
 }
-
 #[repr(C, align(64))]
 struct UniqShm {
     tranche: c_int,
@@ -45,7 +38,6 @@ struct UniqShm {
     bucket: [u32; SIFT_UNIQ_SHM_BUCKETS],
     slot: [CShmUniqEntry; SIFT_UNIQ_SHM_SLOTS + SIFT_UNIQ_SHM_SPARE],
 }
-
 #[derive(Copy, Clone)]
 struct Owned {
     slot: u32,
@@ -54,30 +46,24 @@ struct Owned {
     subid: u32,
     locator: CRelFileLocator,
 }
-
 static SHM_PTR: AtomicPtr<UniqShm> = AtomicPtr::new(ptr::null_mut());
-
 thread_local! {
     static OWNED: RefCell<Vec<Owned>> = const { RefCell::new(Vec::new()) };
 }
-
 #[inline]
 fn base_of(raw: *mut c_void) -> *mut UniqShm {
     let addr = raw as usize;
     ((addr + 63) & !63) as *mut UniqShm
 }
-
 #[inline]
 fn bucket_of(hash: u32) -> usize {
     let stripe = (hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
     let sub = ((hash >> STRIPE_BITS) as usize) & (BUCKETS_PER_STRIPE - 1);
     (stripe * BUCKETS_PER_STRIPE) | sub
 }
-
 unsafe extern "C" fn uniq_init(raw: *mut c_void) {
     let u = base_of(raw);
     let zero_len = core::mem::offset_of!(UniqShm, slot);
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         ptr::write_bytes(u.cast::<u8>(), 0, zero_len);
         let tr = sift_r3_uniq_tranche_new(c"SiftUniqReg".as_ptr());
@@ -88,9 +74,7 @@ unsafe extern "C" fn uniq_init(raw: *mut c_void) {
         sift_r3_uniq_lwlock_init((*u).spare.lock.as_mut_ptr().cast(), tr);
     }
 }
-
 fn registry() -> Result<*mut UniqShm, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut p = SHM_PTR.load(Ordering::Relaxed);
         if p.is_null() {
@@ -120,7 +104,6 @@ fn registry() -> Result<*mut UniqShm, SiftError> {
         Ok(p)
     }
 }
-
 #[inline]
 fn entry_is(e: &CShmUniqEntry, k: &CUniqKey) -> bool {
     if e.key_hash != k.hash
@@ -132,9 +115,7 @@ fn entry_is(e: &CShmUniqEntry, k: &CUniqKey) -> bool {
     }
     k.len == SIFT_UNIQ_LEN_EXTERNAL || e.inline_key[..k.len as usize] == k.bytes[..k.len as usize]
 }
-
 fn entry_free(u: &mut UniqShm, i: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_uniq_step_unlink();
         let e_hash = u.slot[i as usize].key_hash;
@@ -161,9 +142,7 @@ fn entry_free(u: &mut UniqShm, i: u32) {
         }
     }
 }
-
 fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let shm_ptr = SHM_PTR.load(Ordering::Relaxed);
         OWNED.with(|cell| {
@@ -205,7 +184,6 @@ fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
         });
     }
 }
-
 fn take_free(u: &mut UniqShm, st_idx: usize) -> u32 {
     let s = &mut u.stripe[st_idx];
     if s.free_head != 0 {
@@ -221,29 +199,26 @@ fn take_free(u: &mut UniqShm, st_idx: usize) -> u32 {
         0
     }
 }
-
 fn take_spare(u: &mut UniqShm) -> u32 {
-    let lock_ptr = u.spare.lock.as_mut_ptr().cast();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_acq(lock_ptr, true) };
-    let i = if u.spare.free_head != 0 {
-        let v = u.spare.free_head;
-        u.spare.free_head = u.slot[v as usize - 1].next_slot;
-        v
-    } else if (u.spare.used as usize) < SIFT_UNIQ_SHM_SPARE {
-        let v = (SIFT_UNIQ_SHM_SLOTS as u32) + u.spare.used + 1;
-        u.spare.used += 1;
-        v
-    } else {
-        0
-    };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_uniq_lwlock_rel(lock_ptr) };
-    i
+    unsafe {
+        let lock_ptr = u.spare.lock.as_mut_ptr().cast();
+        sift_r3_uniq_lwlock_acq(lock_ptr, true);
+        let i = if u.spare.free_head != 0 {
+            let v = u.spare.free_head;
+            u.spare.free_head = u.slot[v as usize - 1].next_slot;
+            v
+        } else if (u.spare.used as usize) < SIFT_UNIQ_SHM_SPARE {
+            let v = (SIFT_UNIQ_SHM_SLOTS as u32) + u.spare.used + 1;
+            u.spare.used += 1;
+            v
+        } else {
+            0
+        };
+        sift_r3_uniq_lwlock_rel(lock_ptr);
+        i
+    }
 }
-
 fn sweep_ended(u: &mut UniqShm, st_idx: usize) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let at = sift_r3_uniq_completions();
         let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
@@ -264,7 +239,6 @@ fn sweep_ended(u: &mut UniqShm, st_idx: usize) {
         xids.sort_unstable();
         xids.dedup();
         xids.retain(|&x| !sift_r3_uniq_xid_runs(x));
-
         sift_r3_uniq_lwlock_acq(lock_ptr, true);
         u.stripe[st_idx].swept_at = at;
         if !xids.is_empty() {
@@ -284,9 +258,7 @@ fn sweep_ended(u: &mut UniqShm, st_idx: usize) {
         sift_r3_uniq_lwlock_rel(lock_ptr);
     }
 }
-
 fn reserve_slot(u: &mut UniqShm, st_idx: usize) -> u32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
         sift_r3_uniq_lwlock_acq(lock_ptr, true);
@@ -312,18 +284,12 @@ fn reserve_slot(u: &mut UniqShm, st_idx: usize) -> u32 {
         if i != 0 { i } else { take_spare(u) }
     }
 }
-
-// ---- Direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_uniq_key_begin(
     k: *mut CUniqKey,
     locator: &CRelFileLocator,
     hash: u32,
     ncols: c_int,
 ) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *k = CUniqKey {
             locator: *locator,
@@ -338,9 +304,6 @@ pub unsafe fn sift_uniq_key_begin(
         };
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_uniq_key_add(
     k_ptr: *mut CUniqKey,
     value: usize,
@@ -349,7 +312,6 @@ pub unsafe fn sift_uniq_key_add(
     typbyval: bool,
     hash64: u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let k = &mut *k_ptr;
         k.fp64 = sift_fmix64(
@@ -389,32 +351,19 @@ pub unsafe fn sift_uniq_key_add(
         k.len += len as u16;
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_uniq_shm_release(locator: *const CRelFileLocator) {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let loc = unsafe { *locator };
     owned_release_where(0, |o| o.locator == loc);
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_on_exit() {
     owned_release_where(0, |_| true);
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_on_xact_end() {
     owned_release_where(0, |_| true);
     OWNED.with(|c| c.borrow_mut().clear());
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_on_subxact(
     is_abort: bool,
@@ -422,7 +371,6 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_on_subxact(
     parent_subid: u32,
 ) {
     if is_abort {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_uniq_gate_abort() };
         let first = OWNED.with(|c| {
             let o = c.borrow();
@@ -446,9 +394,7 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_on_subxact(
         });
     }
 }
-
 pub(crate) fn uniq_shm_probe_impl(k: &CUniqKey, hits_out: &mut CUniqHits) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let u = &mut *registry()?;
         let st_idx = (k.hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
@@ -456,7 +402,6 @@ pub(crate) fn uniq_shm_probe_impl(k: &CUniqKey, hits_out: &mut CUniqHits) -> Res
         let bidx = bucket_of(k.hash);
         let mut cand: Vec<(u32, u32)> = Vec::with_capacity((2 * SIFT_UNIQ_HITS) as usize);
         let mut seen: Vec<CUniqHit> = Vec::with_capacity((2 * SIFT_UNIQ_HITS) as usize);
-
         sift_r3_uniq_lwlock_acq(lock_ptr, false);
         let mut link = u.bucket[bidx];
         while link != 0 {
@@ -473,13 +418,11 @@ pub(crate) fn uniq_shm_probe_impl(k: &CUniqKey, hits_out: &mut CUniqHits) -> Res
             link = e.next_slot;
         }
         sift_r3_uniq_lwlock_rel(lock_ptr);
-
         let n = cand.len();
         let hit_buf =
             scope_alloc(n.max(1) * core::mem::size_of::<CUniqHit>(), false)?.cast::<CUniqHit>();
         let mut ended = vec![false; n];
-        let mut any_ended = false;
-        let mut nhits = 0usize;
+        let (mut any_ended, mut nhits) = (false, 0usize);
         for c in 0..n {
             if !sift_r3_uniq_xid_runs(cand[c].1) {
                 ended[c] = true;
@@ -507,13 +450,11 @@ pub(crate) fn uniq_shm_probe_impl(k: &CUniqKey, hits_out: &mut CUniqHits) -> Res
         Ok(())
     }
 }
-
 pub(crate) fn uniq_shm_reserve_impl(
     k: &CUniqKey,
     xid: u32,
     tid: CItemPointerData,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let u = &mut *registry()?;
         sift_r3_uniq_register_shm_cbs_try()?;
@@ -524,7 +465,6 @@ pub(crate) fn uniq_shm_reserve_impl(
             });
         }
         OWNED.with(|c| c.borrow_mut().reserve(1));
-
         let st_idx = (k.hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
         let bidx = bucket_of(k.hash);
         let i1 = reserve_slot(u, st_idx);
@@ -565,67 +505,55 @@ pub(crate) fn uniq_shm_reserve_impl(
         Ok(true)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_uniq_shm_probe(
     k: *const CUniqKey,
     hits: *mut CUniqHits,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe { uniq_shm_probe_impl(&*k, &mut *hits) }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_uniq_shm_reserve(
     k: *const CUniqKey,
     xid: u32,
     tid: *const CItemPointerData,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let ok = uniq_shm_reserve_impl(unsafe { &*k }, xid, unsafe { *tid })?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *out = ok };
-    Ok(())
+    unsafe {
+        let ok = uniq_shm_reserve_impl(&*k, xid, *tid)?;
+        *out = ok;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let u = unsafe { &*registry()? };
-        let mut n = 0i64;
-        for e in &u.slot {
-            if e.state == SIFT_UNIQ_ACTIVE {
-                n += 1;
+    unsafe {
+        let _f = || {
+            let u = &*registry()?;
+            let mut n = 0i64;
+            for e in &u.slot {
+                if e.state == SIFT_UNIQ_ACTIVE {
+                    n += 1;
+                }
             }
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = n };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            *out = n;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_uniq_shm_test_sweep(
     stripe: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let u = unsafe { &mut *registry()? };
-        sweep_ended(u, stripe as usize);
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let u = &mut *registry()?;
+            sweep_ended(u, stripe as usize);
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }

@@ -1,25 +1,8 @@
-//! Rust migration of the execution half of `src/col/f2/agg/scan.c`:
-//! `derive_columns`, `bin_keys`, `vet_slice`, `batch_visible`, `part_offer`, `zone_offer`,
-//! `fold_slice`, `part_dict_offer`, `rows_bound_leaf`, `configure_scan`, `scan_pass`,
-//! `scan_run`, `sift_rs_agg_scan_{run_ext,begin,morsel,end}`, and `sift_agg_scan_rows`.
-
 pub(crate) mod filter;
 pub mod morsel;
 pub(crate) mod pipe_setup;
 pub(crate) mod run;
 pub(crate) mod setup;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64, SVEC_I64};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scan::plan::AGG_DCAP_DIST;
-use sift_f2_agg::scan::plan::SC_DICT;
-use sift_f2_agg::scan::plan::copy_vet_slice_mask;
-
 use super::prepare::{fold_prepare_impl, refuse_nans_impl};
 use super::{
     CAggScan, CAggSliceFill, F2ScanBatch, col_dict_ok, ensure_col_buf, fill_scan_tidvec,
@@ -32,19 +15,24 @@ use crate::scan::fetch_part::{
     sift_f2_scan_set_gran_sink, sift_f2_scan_set_part_dict_sink, sift_f2_scan_set_part_sink,
     sift_f2_scan_set_scope_router, sift_f2_scan_set_zone_sink,
 };
-use crate::scan::fill::pg_scan::CF2ScanRelMeta;
-use crate::scan::fill::pg_scan::mcxt_cur;
-use crate::scan::fill::pg_scan::pg_exec_simple;
-use crate::scan::fill::pg_scan::sift_pg_scan_exec_op;
-use crate::scan::fill::pg_scan::sift_pg_scan_preagg_par_open;
-use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
-use crate::scan::fill::pg_scan::sift_pg_scan_setup_op;
+use crate::scan::fill::pg_scan::{
+    CF2ScanRelMeta, mcxt_cur, pg_exec_simple, sift_pg_scan_exec_op, sift_pg_scan_preagg_par_open,
+    sift_pg_scan_rel_meta, sift_pg_scan_setup_op,
+};
 use crate::scan::fill::scan::filter::fill_elided_slice_cb;
 use crate::scan::zones::ext_preds::scan_set_ext_impl;
 use crate::scan::zones::{CSiftColPrune, scan_set_zones_impl};
 use crate::source::pred::CColView;
 use crate::source::qual_dim::sift_r3_rs_agg_scan_set_dyn;
 use crate::stats::colstat::{colstat_offer_impl, sift_agg_vis_part, sift_agg_vis_part_visible};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64, SVEC_I64};
+use sift_abi::col::SIFT_COLS_INT;
+use sift_abi::pg::NUMERICOID;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scan::plan::{AGG_DCAP_DIST, SC_DICT, copy_vet_slice_mask};
 use sift_pg_agg_exec::compat::agg1_exec_ffi::group_filter_derive::sift_agg_group_set_row_prepare;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::win_datebin::sift_datebin_batch;
 use sift_pg_agg_exec::compat::execution_kernels::group_dist::{
@@ -59,19 +47,13 @@ use sift_pg_agg_exec::{CSiftBatchSel, CSiftGranuleDict};
 use sift_pg_agg_plan::plan::group::driver::sift_agg_group_add_rows;
 use sift_pg_agg_plan::plan::scope::scan_weights::{sift_agg_scope_emit, sift_agg_scope_fold};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
-
 pub(crate) use sift_pg_f2_storage::consts::SIFT_PAR_PART_L0_SLAB;
+use sift_pg_f2_storage::storage::common::pg_rs_call;
 pub(crate) const SIFT_PAR_PART_ALL_VISIBLE: u16 = 1 << 2;
-
-use sift_pg_f2_storage::consts::SC_DICT_COLS;
-
 use crate::scan::fetch_part::CSiftF2PartZone;
-
 use sift_pg_agg_exec::abi::win_topn::CSiftAggPinCol;
-
+use sift_pg_f2_storage::consts::SC_DICT_COLS;
 pub use sift_pg_f2_storage::storage::root::scan::par_host::CSiftParPartRef;
-
 const _: () = {
     assert!(size_of::<CSiftParPartRef>() == 456);
     assert!(core::mem::offset_of!(CSiftParPartRef, desc) == 16);
@@ -81,16 +63,12 @@ const _: () = {
     assert!(core::mem::offset_of!(CSiftParPartRef, g_base) == 392);
     assert!(core::mem::offset_of!(CSiftParPartRef, key_lo) == 412);
 };
-
 #[inline]
 pub(crate) const fn part_whole(s: &CAggScan) -> bool {
-    // SAFETY: `s.spec` is valid.
     let spec = unsafe { &*s.spec };
     s.scope_member.is_null() && s.router.is_null() && spec.cpu_rows.is_null() && !spec.tid_range
 }
-
 pub(crate) unsafe fn derive_columns_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
-    // SAFETY: `s` and `s.spec` are valid.
     unsafe {
         let g = if !(*s).pipe.is_null() {
             ptr::null_mut()
@@ -123,13 +101,7 @@ pub(crate) unsafe fn derive_columns_impl(s: *mut CAggScan, err: *mut SiftErrBuf)
         }
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_derive_columns` (called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// `s` must be a valid `AggScan`.
 pub unsafe extern "C" fn sift_f2_agg_derive_columns(s: *mut CAggScan) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             derive_columns_impl(s, eb);
@@ -137,13 +109,11 @@ pub unsafe extern "C" fn sift_f2_agg_derive_columns(s: *mut CAggScan) {
         });
     }
 }
-
 pub(crate) unsafe fn bin_keys_impl(
     s: *mut CAggScan,
     bs: *const CSiftBatchSel,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s.bins` covers `s.nbins`.
     unsafe {
         for i in 0..((*s).nbins.max(0) as usize) {
             let b = &mut *(*s).bins.add(i);
@@ -173,13 +143,7 @@ pub(crate) unsafe fn bin_keys_impl(
         }
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_bin_keys` (called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// `s` and `bs` must be valid.
 pub unsafe extern "C" fn sift_f2_agg_bin_keys(s: *mut CAggScan, bs: *const CSiftBatchSel) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             bin_keys_impl(s, bs, eb);
@@ -187,11 +151,6 @@ pub unsafe extern "C" fn sift_f2_agg_bin_keys(s: *mut CAggScan, bs: *const CSift
         });
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_vet_slice` (called by `f2as_arms_hooks.c`, `f2as_datum_hooks.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_vet_slice` in `col/f2/agg/scan_int.h`.
 pub unsafe extern "C" fn sift_f2_agg_vet_slice(
     s: *mut CAggScan,
     part: *const c_void,
@@ -202,7 +161,6 @@ pub unsafe extern "C" fn sift_f2_agg_vet_slice(
     n: c_int,
 ) -> u16 {
     let mut kept = 0u16;
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let bs = ptr::addr_of_mut!((*s).bs);
@@ -245,25 +203,17 @@ pub unsafe extern "C" fn sift_f2_agg_vet_slice(
     }
     kept
 }
-
-/// Direct C-ABI export of `sift_f2_agg_batch_visible` (called by `f2as_arms_hooks.c`, `f2as_datum_hooks.c`).
-///
-/// # Safety
-/// `s` and `b` must be valid pointers.
 pub unsafe extern "C" fn sift_f2_agg_batch_visible(
     s: *const CAggScan,
     b: *const F2ScanBatch,
 ) -> bool {
-    // SAFETY: `s` and `b` are valid.
     unsafe {
         (*s).vet.heap.is_null()
             || (*s).all_visible
             || (!(*b).part.is_null() && (*b).part == (*s).visible_part)
     }
 }
-
 pub(crate) unsafe fn part_visible(s: *mut CAggScan, d: *const c_void) -> bool {
-    // SAFETY: calls our Rust `sift_agg_vis_part_visible` directly.
     unsafe {
         sift_agg_vis_part_visible(
             ptr::addr_of_mut!((*s).vis).cast(),
@@ -272,7 +222,6 @@ pub(crate) unsafe fn part_visible(s: *mut CAggScan, d: *const c_void) -> bool {
         )
     }
 }
-
 unsafe extern "C" fn part_offer_cb(
     arg: *mut c_void,
     d: *const CSiftPartDesc,
@@ -280,7 +229,6 @@ unsafe extern "C" fn part_offer_cb(
     tids_unneeded: *mut bool,
 ) -> bool {
     let mut handled = false;
-    // SAFETY: called from C index scan; `pg_rs_call` catches PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = arg.cast::<CAggScan>();
@@ -338,14 +286,12 @@ unsafe extern "C" fn part_offer_cb(
     }
     handled
 }
-
 unsafe extern "C" fn zone_offer_cb(
     arg: *mut c_void,
     d: *const CSiftPartDesc,
     zone: *const CSiftF2PartZone,
 ) -> bool {
     let mut handled = false;
-    // SAFETY: called from C index scan; `pg_rs_call` catches PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = arg.cast::<CAggScan>();
@@ -393,11 +339,6 @@ unsafe extern "C" fn zone_offer_cb(
     }
     handled
 }
-
-/// Direct C-ABI export of `sift_f2_agg_fold_slice` (called by `f2as_arms_hooks.c`, `f2as_datum_hooks.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_fold_slice` in `col/f2/agg/scan_int.h`.
 pub unsafe extern "C" fn sift_f2_agg_fold_slice(
     s: *mut CAggScan,
     views: *const CColView,
@@ -407,7 +348,6 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
     off: c_int,
     n: c_int,
 ) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             if !fold_prepare_impl(s, views, score, tid, part_gen, off, n, eb) || err_failed(eb) {
@@ -519,11 +459,6 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
         });
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_part_dict_offer` (also called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// `arg`, `d`, and `dicts` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
     arg: *mut c_void,
@@ -531,7 +466,6 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
     dicts: *const CSiftGranuleDict,
 ) -> bool {
     let mut handled = false;
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = arg.cast::<CAggScan>();
@@ -585,16 +519,10 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
     }
     handled
 }
-
-/// Direct C-ABI export of `sift_f2_agg_rows_bound_leaf` (called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// `s` must be a valid `AggScan`.
 pub unsafe extern "C" fn sift_f2_agg_rows_bound_leaf(s: *const CAggScan) -> c_int {
     if s.is_null() {
         return -1;
     }
-    // SAFETY: `s` and `s.spec` are valid.
     unsafe {
         if (*s).rows.is_null()
             || !(*s).group.is_null()
@@ -616,16 +544,13 @@ pub unsafe extern "C" fn sift_f2_agg_rows_bound_leaf(s: *const CAggScan) -> c_in
         -1
     }
 }
-
 pub(crate) unsafe extern "C" fn par_part_ok_cb(arg: *mut c_void, d: *const CSiftPartDesc) -> bool {
-    // SAFETY: `arg` is `CAggScan*`, `d` is `CSiftPartDesc*`.
     unsafe {
         let s = arg.cast::<CAggScan>();
         !(*s).visible_part.is_null()
             && (*(*s).visible_part.cast::<CSiftPartDesc>()).part_gen == (*d).part_gen
     }
 }
-
 pub(crate) unsafe fn pin_begin_impl(
     s: *mut CAggScan,
     index: *mut HostRel,
@@ -633,7 +558,6 @@ pub(crate) unsafe fn pin_begin_impl(
     snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: `s.cols` covers `s.ncols`.
     unsafe {
         let nc = (*s).ncols.max(0) as usize;
         let cols = host_alloc_in(
@@ -674,14 +598,12 @@ pub(crate) unsafe fn pin_begin_impl(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn attach_preagg_gran_sink(
     s: *mut CAggScan,
     scan: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s` and `scan` are valid.
     unsafe {
         if !(*s).preagg.is_null() {
             let gran_fn = sift_pg_scan_setup_op(
@@ -698,7 +620,6 @@ pub(crate) unsafe fn attach_preagg_gran_sink(
         }
     }
 }
-
 pub(crate) unsafe fn configure_scan_impl(
     s: *mut CAggScan,
     scan: *mut c_void,
@@ -709,7 +630,6 @@ pub(crate) unsafe fn configure_scan_impl(
     part_sink: *const c_void,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s`, `scan`, `index` are valid.
     unsafe {
         sift_f2_scan_set_scope_router(scan, (*s).router);
         if !part_sink.is_null() {
@@ -736,11 +656,6 @@ pub(crate) unsafe fn configure_scan_impl(
         }
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_configure_scan` (called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_configure_scan` in `col/f2/agg/scan_int.h`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_configure_scan(
@@ -752,7 +667,6 @@ pub unsafe extern "C" fn sift_f2_agg_configure_scan(
     dict_leaves: *mut bool,
     part_sink: *const c_void,
 ) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             configure_scan_impl(s, scan, index, zones, nzones, dict_leaves, part_sink, eb);
@@ -760,12 +674,10 @@ pub unsafe extern "C" fn sift_f2_agg_configure_scan(
         });
     }
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftFnTbl23C([*const core::ffi::c_void; 5]);
 unsafe impl Sync for SiftFnTbl23C {}
-
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_23_scan: SiftFnTbl23C = SiftFnTbl23C([
     sift_f2_agg_derive_columns as *const core::ffi::c_void,

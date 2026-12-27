@@ -1,13 +1,3 @@
-//! C-ABI FFI entrypoints for `SiftRsTournament` (`src/agg/two/ffi.h`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::topn::tourn::{TOURN_MAX_K, TOURN_MAX_KEYS, TOURN_NO_TIE};
-use sift_host::{SiftError, check_interrupts};
-
 use crate::c::{CAbiHost, sift_host_buffile_read_exact, sift_host_buffile_seek};
 use crate::plan::order::tournament::{
     MAX_ALLOC_SIZE, SEEK_SET, STOK_GRANULE, STOK_KEY_FRONTIER, STOK_PART, STOK_PARTITION,
@@ -15,16 +5,15 @@ use crate::plan::order::tournament::{
     SiftTournStats, TOURN_STEP_EXPAND, TOURN_STEP_FRONTIER_SCAN, TOURN_STEP_SCAN, TOURN_STEP_SKIP,
     TOURN_STEP_STOP, Verdict, best_of, row_cmp, tournament_bytes,
 };
-
-/// Checks if a tournament for `rows` fits `budget` (`sift_tourn_fits`).
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_agg_exec::topn::tourn::{TOURN_MAX_K, TOURN_MAX_KEYS, TOURN_NO_TIE};
+use sift_host::{SiftError, check_interrupts};
 pub extern "C" fn sift_tourn_fits(rows: u64, budget: u64) -> bool {
     tournament_bytes(rows) <= budget
 }
-
-/// Creates a `SiftRsTournament`, validating `nkeys` and `offset + limit`.
-///
-/// # Safety
-/// `spec`, `out` valid; `err` null or writable `SiftErrBuf`.
 pub unsafe extern "C" fn sift_rs_tourn_create(
     spec: *const SiftTournSpec,
     max_bytes: u64,
@@ -32,11 +21,9 @@ pub unsafe extern "C" fn sift_rs_tourn_create(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        // SAFETY: caller passes valid `spec` and `out`.
         let sp = unsafe { spec.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_tourn_create: null spec".to_owned(),
         })?;
-        // SAFETY: caller passes valid writable `out`.
         let out_slot = unsafe { out.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_tourn_create: null out".to_owned(),
         })?;
@@ -69,36 +56,18 @@ pub unsafe extern "C" fn sift_rs_tourn_create(
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-
-/// Drops a `SiftRsTournament`.
-///
-/// # Safety
-/// `t` must be null or returned by `sift_rs_tourn_create` and not yet dropped.
 pub unsafe extern "C" fn sift_rs_tourn_drop(t: *mut c_void) {
     if !t.is_null() {
-        // SAFETY: `t` was allocated via `Box::into_raw`.
         unsafe { drop(Box::from_raw(t.cast::<SiftRsTournament>())) };
     }
 }
-
-/// Returns mutable pointer to embedded `SiftTournStats` (`sift_tourn_stats`).
-///
-/// # Safety
-/// `t` must be a valid mutable `SiftRsTournament`.
 pub unsafe extern "C" fn sift_rs_tourn_stats(t: *mut SiftRsTournament) -> *mut SiftTournStats {
-    // SAFETY: caller passes valid handle.
     unsafe { t.as_mut() }.map_or(ptr::null_mut(), |tr| &raw mut tr.st)
 }
-
-/// Enables fixed-capacity paged frontier mode (`sift_tourn_page_frontier`).
-///
-/// # Safety
-/// `t` valid; `err` null or writable `SiftErrBuf`.
 pub unsafe fn sift_rs_tourn_page_frontier(
     t: *mut SiftRsTournament,
     capacity: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid handle.
     let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_rs_tourn_page_frontier: null handle".to_owned(),
     })?;
@@ -115,11 +84,6 @@ pub unsafe fn sift_rs_tourn_page_frontier(
         (capacity as usize) * size_of::<SiftTopNSchedTok>() + size_of::<SiftRsTournament>();
     Ok(())
 }
-
-/// Pushes a unit token onto the frontier if it can beat `theta`.
-///
-/// # Safety
-/// `t`, `accepted_out`, `tokens_out` valid; `k0`, `k1`, `err` may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tourn_push(
     t: *mut SiftRsTournament,
@@ -133,7 +97,6 @@ pub unsafe fn sift_rs_tourn_push(
     accepted_out: *mut bool,
     tokens_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tr = t.as_mut().ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_tourn_push: null handle".to_owned(),
@@ -182,11 +145,6 @@ pub unsafe fn sift_rs_tourn_push(
         Ok(())
     }
 }
-
-/// Offers a candidate row to the winner heap; writes `theta_out` (> 0) when shared theta updates.
-///
-/// # Safety
-/// `t`, `row` valid; `accepted_out`, `theta_out`, `win_added_out`, `err` null or valid writable.
 pub unsafe fn sift_rs_tourn_offer(
     t: *mut SiftRsTournament,
     row: *const SiftTopNWinRow,
@@ -194,7 +152,6 @@ pub unsafe fn sift_rs_tourn_offer(
     theta_out: *mut u64,
     win_added_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tr = t.as_mut().ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_tourn_offer: null handle".to_owned(),
@@ -216,17 +173,11 @@ pub unsafe fn sift_rs_tourn_offer(
         Ok(())
     }
 }
-
-/// Returns current local theta if `k` rows are held (`sift_tourn_theta`).
-///
-/// # Safety
-/// `t`, `key0`, `null0` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_tourn_theta(
     t: *const SiftRsTournament,
     key0: *mut i64,
     null0: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(tr), Some(k0), Some(n0)) = (t.as_ref(), key0.as_mut(), null0.as_mut()) else {
             return false;
@@ -239,18 +190,12 @@ pub unsafe extern "C" fn sift_rs_tourn_theta(
         true
     }
 }
-
-/// Merges winners, ties, and spilled ties from `src` into `dst`.
-///
-/// # Safety
-/// `dst`, `src` valid; `theta_out`, `err` null or valid writable.
 pub unsafe extern "C" fn sift_rs_tourn_merge(
     dst: *mut SiftRsTournament,
     src: *const SiftRsTournament,
     theta_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let d = dst.as_mut().ok_or_else(|| SiftError::InvalidParam {
@@ -299,7 +244,6 @@ pub unsafe extern "C" fn sift_rs_tourn_merge(
         crate::guard::run_ffi(err, _f)
     }
 }
-
 fn host_call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let st = f(&mut eb);
@@ -309,39 +253,23 @@ fn host_call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftEr
         Err(SiftError::from_err_buf(st, &eb))
     }
 }
-
 fn seek_ties_start(tr: &SiftRsTournament) -> Result<(), SiftError> {
     if !tr.tie_spill.is_null() {
-        host_call(|eb| {
-            // SAFETY: `tr.tie_spill` is valid; callback uses `SIFT_HOST_TRY`.
-            unsafe { sift_host_buffile_seek(tr.tie_spill, 0, 0, SEEK_SET, eb) }
-        })?;
+        host_call(|eb| unsafe { sift_host_buffile_seek(tr.tie_spill, 0, 0, SEEK_SET, eb) })?;
     }
     Ok(())
 }
-
-/// Rewinds the finalized cursor past `offset + skip` (`sift_tourn_rewind`).
-///
-/// # Safety
-/// `t` valid; `err` null or writable `SiftErrBuf`.
 pub unsafe fn sift_rs_tourn_rewind(
     t: *mut SiftRsTournament,
     skip: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid handle.
     let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_rs_tourn_rewind: null handle".to_owned(),
     })?;
     tr.result_at = (tr.win.len() as u64).min(tr.spec.offset.saturating_add(skip));
     seek_ties_start(tr)
 }
-
-/// Sorts retained winners and rewinds cursor (`sift_tourn_finish`).
-///
-/// # Safety
-/// `t` valid; `err` null or writable `SiftErrBuf`.
 pub unsafe fn sift_rs_tourn_finish(t: *mut SiftRsTournament) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid handle.
     let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_rs_tourn_finish: null handle".to_owned(),
     })?;
@@ -352,25 +280,17 @@ pub unsafe fn sift_rs_tourn_finish(t: *mut SiftRsTournament) -> Result<(), sift_
     tr.result_at = (tr.win.len() as u64).min(tr.spec.offset);
     seek_ties_start(tr)
 }
-
-/// Emits the next finalized winner or tie row (`sift_tourn_next`).
-///
-/// # Safety
-/// `t`, `row`, `has_row_out` valid; `err` null or writable `SiftErrBuf`.
 pub unsafe fn sift_rs_tourn_next(
     t: *mut SiftRsTournament,
     row: *mut SiftTopNWinRow,
     has_row_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid pointers.
     let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_rs_tourn_next: null handle".to_owned(),
     })?;
-    // SAFETY: caller passes valid writable `row`.
     let out_row = unsafe { row.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_rs_tourn_next: null row".to_owned(),
     })?;
-    // SAFETY: caller passes valid writable `has_row_out`.
     let has_slot = unsafe { has_row_out.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_rs_tourn_next: null has_row_out".to_owned(),
     })?;
@@ -382,16 +302,13 @@ pub unsafe fn sift_rs_tourn_next(
     } else if at - win_len < tie_len {
         *out_row = tr.tie[(at - win_len) as usize];
     } else if at - win_len - tie_len < tr.tie_spilled {
-        host_call(|eb| {
-            // SAFETY: `out_row` is valid for `size_of::<SiftTopNWinRow>()` writable bytes.
-            unsafe {
-                sift_host_buffile_read_exact(
-                    tr.tie_spill,
-                    (out_row as *mut SiftTopNWinRow).cast::<u8>(),
-                    size_of::<SiftTopNWinRow>(),
-                    eb,
-                )
-            }
+        host_call(|eb| unsafe {
+            sift_host_buffile_read_exact(
+                tr.tie_spill,
+                (out_row as *mut SiftTopNWinRow).cast::<u8>(),
+                size_of::<SiftTopNWinRow>(),
+                eb,
+            )
         })?;
     } else {
         *has_slot = false;
@@ -401,20 +318,12 @@ pub unsafe fn sift_rs_tourn_next(
     *has_slot = true;
     Ok(())
 }
-
-/// Pops one frontier token and returns the dispatch action (`TOURN_STEP_*`)
-/// so the C trampoline invokes `ops->expand` / `ops->frontier_next` / `ops->scan`
-/// with zero Rust frames on the stack.
-///
-/// # Safety
-/// `t`, `tok_out`, `saved_base_out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_tourn_pop_step(
     t: *mut SiftRsTournament,
     shared_theta: u64,
     tok_out: *mut SiftTopNSchedTok,
     saved_base_out: *mut u32,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(tr), Some(tok_slot), Some(base_slot)) =
             (t.as_mut(), tok_out.as_mut(), saved_base_out.as_mut())
@@ -464,13 +373,7 @@ pub unsafe extern "C" fn sift_rs_tourn_pop_step(
         }
     }
 }
-
-/// Restores paged frontier depth after `ops->expand` completes.
-///
-/// # Safety
-/// `t` must be a valid mutable `SiftRsTournament`.
 pub unsafe extern "C" fn sift_rs_tourn_expand_end(t: *mut SiftRsTournament, saved_base: u32) {
-    // SAFETY: caller passes valid handle.
     if let Some(tr) = unsafe { t.as_mut() }
         && tr.depth != 0
     {
@@ -478,17 +381,11 @@ pub unsafe extern "C" fn sift_rs_tourn_expand_end(t: *mut SiftRsTournament, save
         tr.depth -= 1;
     }
 }
-
-/// Returns current `(frontier_tokens, winners_len)` for progress reporting.
-///
-/// # Safety
-/// `t`, `tokens_out`, `winners_out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_tourn_progress(
     t: *const SiftRsTournament,
     tokens_out: *mut u32,
     winners_out: *mut u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(tr) = t.as_ref() else {
             return;

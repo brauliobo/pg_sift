@@ -1,9 +1,3 @@
-//! Live C-ABI cutover replacing `src/core/f2/fsm/quarantine.c`.
-//!
-//! Skew-binary quarantine directory forest (`sift_fsm_queue_push`,
-//! `sift_fsm_queue_load`, `sift_fsm_queue_select`), quarantine summary refresh,
-//! lag pressure, O(1) quarantine peek, and structured reclaim/tail blockers.
-
 mod ops;
 pub(crate) use self::ops::quarantine_peek_inner;
 pub use self::ops::{
@@ -11,20 +5,7 @@ pub use self::ops::{
     sift_rs_fsm_queue_select, sift_rs_fsm_reclaim_blocker, sift_rs_fsm_shrink_block,
     sift_rs_fsm_tail_blocker,
 };
-
-use core::ffi::{c_char, c_int};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_fsm::quarantine::tail_enough;
-use sift_f2_fsm::wire::{
-    INVALID_FULL_XID, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_ROOT_V2_OFF, SiftFsmExtent, SiftFsmRootV2,
-    SiftQueueDirectory,
-};
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
-use sift_host::SiftError;
-
+use super::{INVALID_BLOCK_NUMBER, corrupt_err, err_from_buf, internal_err};
 use crate::f2::manifest::CSiftFsmStats;
 use crate::f2::manifest::fsm::check::{
     sift_rs_fsm_effective_high_water, sift_rs_fsm_stats_fast, sift_rs_fsm_tail_blocks_and_slab,
@@ -37,25 +18,24 @@ use crate::f2::manifest::pg_io::{
     rel_nblocks, sift_f2_pg_horizon_try, sift_f2_pg_phase_visit, sift_f2_pg_standby_blocks_tail,
     sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
 };
-
-use super::{INVALID_BLOCK_NUMBER, corrupt_err, err_from_buf, internal_err};
-
+use core::ffi::{c_char, c_int};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_fsm::quarantine::tail_enough;
+use sift_f2_fsm::wire::{
+    INVALID_FULL_XID, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_ROOT_V2_OFF, SiftFsmExtent, SiftFsmRootV2,
+    SiftQueueDirectory,
+};
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+use sift_host::SiftError;
 const SIFT_FSM_CLASS_QUEUE: c_int = sift_f2_fsm::wire::SIFT_FSM_CLASS_QUEUE as c_int;
-
 use crate::f2::manifest::common::SIFT_FSM_PAGE_HDR_SIZE;
-
-// SiftShrinkBlock enum values
 pub(crate) const SHRINK_STILL_OPEN: c_int =
     sift_pg_base::abi::consts_shared::SIFT_SHRINK_OPEN as c_int;
-
-pub(crate) use crate::f2::consts::SHRINK_ON_STANDBY;
-
-pub(crate) use crate::f2::consts::SHRINK_LOCK_BUSY;
-
+pub(crate) use crate::f2::consts::{SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY};
 pub use crate::f2::manifest::common::CSiftFsmPageHdr;
-
 const _: () = assert!(size_of::<CSiftFsmPageHdr>() == SIFT_FSM_PAGE_HDR_SIZE);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFsmQueueTree {
@@ -65,7 +45,6 @@ pub struct CFsmQueueTree {
     pub next: u32,
     pub local_count: u32,
 }
-
 impl Default for CFsmQueueTree {
     fn default() -> Self {
         Self {
@@ -90,14 +69,12 @@ impl Default for CFsmQueueTree {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFsmQueueForest {
     pub trees: [CFsmQueueTree; 32],
     pub n: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftFsmQuarantinePeek {
@@ -111,9 +88,7 @@ pub struct CSiftFsmQuarantinePeek {
     pub struct_reader_blocked: bool,
     pub struct_replay_blocked: bool,
 }
-
 use crate::f2::manifest::core_f2_wrap::sift_f2_pg_feedback_horizon;
-
 const PV_NOTE_PAGE: c_int = 12;
 const PV_READ_TREE: c_int = 13;
 const PV_QUEUE_LOAD: c_int = 14;
@@ -121,7 +96,6 @@ const PV_QUEUE_SELECT: c_int = 15;
 const PV_QUEUE_SUMMARY: c_int = 16;
 const PV_QUARANTINE_REFRESH: c_int = 17;
 const PV_REPAIR_PATH: c_int = 18;
-
 #[inline]
 fn note_min(v2: &mut SiftFsmRootV2, xid: u64, count: u32) {
     if count == 0 {
@@ -134,25 +108,20 @@ fn note_min(v2: &mut SiftFsmRootV2, xid: u64, count: u32) {
         v2.quarantine_min_count = v2.quarantine_min_count.wrapping_add(count);
     }
 }
-
 #[inline]
 unsafe fn fsmq_ptr(p: *const u8, nentries: u32) -> *const SiftQueueDirectory {
-    // SAFETY: directory trailer sits immediately after `ext[nentries]` inside the page payload.
     unsafe {
         p.add(SIFT_FSM_PAGE_HDR_SIZE + (nentries as usize) * size_of::<SiftFsmExtent>())
             .cast()
     }
 }
-
 #[inline]
 unsafe fn fsmq_mut_ptr(p: *mut u8, nentries: u32) -> *mut SiftQueueDirectory {
-    // SAFETY: directory trailer sits immediately after `ext[nentries]` inside the page payload.
     unsafe {
         p.add(SIFT_FSM_PAGE_HDR_SIZE + (nentries as usize) * size_of::<SiftFsmExtent>())
             .cast()
     }
 }
-
 #[inline]
 unsafe fn read_hdr(p: *const u8) -> CSiftFsmPageHdr {
     let mut h = CSiftFsmPageHdr {
@@ -164,11 +133,9 @@ unsafe fn read_hdr(p: *const u8) -> CSiftFsmPageHdr {
         next_blk: 0,
         pad: 0,
     };
-    // SAFETY: `p` points to `SiftFsmPageData` (24-byte header).
     unsafe { ptr::copy_nonoverlapping(p, (&raw mut h).cast::<u8>(), SIFT_FSM_PAGE_HDR_SIZE) };
     h
 }
-
 #[inline]
 unsafe fn read_ext(p: *const u8, i: u32) -> SiftFsmExtent {
     let mut e = SiftFsmExtent {
@@ -176,7 +143,6 @@ unsafe fn read_ext(p: *const u8, i: u32) -> SiftFsmExtent {
         nblocks: 0,
         fence: 0,
     };
-    // SAFETY: `i < nentries <= SIFT_FSM_PAGE_CAP`.
     unsafe {
         ptr::copy_nonoverlapping(
             p.add(SIFT_FSM_PAGE_HDR_SIZE + (i as usize) * size_of::<SiftFsmExtent>()),
@@ -186,9 +152,7 @@ unsafe fn read_ext(p: *const u8, i: u32) -> SiftFsmExtent {
     }
     e
 }
-
 unsafe fn note_page(summary: &mut SiftFsmRootV2, p: *const u8, valid_only: bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2_pg_phase_visit(PV_NOTE_PAGE);
         let h = read_hdr(p);
@@ -209,7 +173,6 @@ unsafe fn note_page(summary: &mut SiftFsmRootV2, p: *const u8, valid_only: bool)
         }
     }
 }
-
 #[inline]
 fn merge_min(summary: &mut SiftFsmRootV2, tree: &CFsmQueueTree) {
     note_min(
@@ -218,45 +181,39 @@ fn merge_min(summary: &mut SiftFsmRootV2, tree: &CFsmQueueTree) {
         tree.summary.quarantine_min_count,
     );
 }
-
 unsafe fn queue_tree(blk: u32, p: *const u8) -> CFsmQueueTree {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let h = unsafe { read_hdr(p) };
-    let mut tree = CFsmQueueTree {
-        blk,
-        next: h.next_blk,
-        ..CFsmQueueTree::default()
-    };
-    if (h.flags & SIFT_FSM_PAGE_DIRECTORY) == 0 {
-        tree.dir.rank = u32::MAX;
-        return tree;
-    }
-    // SAFETY: directory flag guarantees `SiftQueueDirectory` trailer is present.
     unsafe {
+        let h = read_hdr(p);
+        let mut tree = CFsmQueueTree {
+            blk,
+            next: h.next_blk,
+            ..CFsmQueueTree::default()
+        };
+        if (h.flags & SIFT_FSM_PAGE_DIRECTORY) == 0 {
+            tree.dir.rank = u32::MAX;
+            return tree;
+        }
         ptr::copy_nonoverlapping(
             fsmq_ptr(p, h.nentries).cast::<u8>(),
             (&raw mut tree.dir).cast::<u8>(),
             size_of::<SiftQueueDirectory>(),
         );
+        tree.local_count = h.pad >> 16;
+        note_min(&mut tree.summary, tree.dir.min_safexid, tree.local_count);
+        note_min(
+            &mut tree.summary,
+            tree.dir.children_min,
+            tree.dir.children_count,
+        );
+        tree
     }
-    tree.local_count = h.pad >> 16;
-    note_min(&mut tree.summary, tree.dir.min_safexid, tree.local_count);
-    note_min(
-        &mut tree.summary,
-        tree.dir.children_min,
-        tree.dir.children_count,
-    );
-    tree
 }
-
 unsafe fn read_tree(rel: *mut HostRel, blk: u32) -> Result<CFsmQueueTree, SiftError> {
     sift_f2_pg_phase_visit(PV_READ_TREE);
     let mut img = [0u8; BLCKSZ];
     read_list_page_copy(rel, blk, SIFT_FSM_CLASS_QUEUE, &mut img)?;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     Ok(unsafe { queue_tree(blk, img.as_ptr().add(SIFT_PAGE_DATA_OFFSET)) })
 }
-
 fn join_children(dir: &mut SiftQueueDirectory, left: &CFsmQueueTree, right: &CFsmQueueTree) {
     let mut summary = SiftFsmRootV2 {
         quarantine_min_safexid: 0,
@@ -271,43 +228,36 @@ fn join_children(dir: &mut SiftQueueDirectory, left: &CFsmQueueTree, right: &CFs
     dir.right = right.blk;
     dir.after = right.dir.after;
 }
-
-/// FFI entrypoint for `sift_fsm_queue_push`.
-///
-/// # Safety
-/// `forest` and `p` must be valid writable pointers; `err` valid or null.
 pub unsafe fn sift_rs_fsm_queue_push(
     f: &mut CFsmQueueForest,
     blk: u32,
     p: *mut u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let mut h = unsafe { read_hdr(p) };
-    let mut dir = SiftQueueDirectory {
-        min_safexid: 0,
-        children_min: 0,
-        children_count: 0,
-        rank: 0,
-        right: INVALID_BLOCK_NUMBER,
-        after: h.next_blk,
-        repair_tree: 0,
-        repair_path: 0,
-    };
-    let mut n = f.n as usize;
-    if n >= 2 && f.trees[n - 1].dir.rank == f.trees[n - 2].dir.rank {
-        let left = f.trees[n - 1];
-        let right = f.trees[n - 2];
-        join_children(&mut dir, &left, &right);
-        n -= 2;
-    }
-    if n >= f.trees.len() {
-        return Err(internal_err(
-            "skew binary queue fits the block address space",
-        ));
-    }
-    h.flags |= SIFT_FSM_PAGE_DIRECTORY;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
+        let mut h = read_hdr(p);
+        let mut dir = SiftQueueDirectory {
+            min_safexid: 0,
+            children_min: 0,
+            children_count: 0,
+            rank: 0,
+            right: INVALID_BLOCK_NUMBER,
+            after: h.next_blk,
+            repair_tree: 0,
+            repair_path: 0,
+        };
+        let mut n = f.n as usize;
+        if n >= 2 && f.trees[n - 1].dir.rank == f.trees[n - 2].dir.rank {
+            let left = f.trees[n - 1];
+            let right = f.trees[n - 2];
+            join_children(&mut dir, &left, &right);
+            n -= 2;
+        }
+        if n >= f.trees.len() {
+            return Err(internal_err(
+                "skew binary queue fits the block address space",
+            ));
+        }
+        h.flags |= SIFT_FSM_PAGE_DIRECTORY;
         ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), p, SIFT_FSM_PAGE_HDR_SIZE);
         ptr::copy_nonoverlapping(
             (&raw const dir).cast::<u8>(),
@@ -316,17 +266,14 @@ pub unsafe fn sift_rs_fsm_queue_push(
         );
         sift_fsm_queue_summarize(p);
         f.trees[n] = queue_tree(blk, p);
+        f.n = (n + 1) as c_int;
+        Ok(())
     }
-    f.n = (n + 1) as c_int;
-    Ok(())
 }
-
 unsafe fn repair_path(rel: *mut HostRel, mut head: CFsmQueueTree) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2_pg_phase_visit(PV_REPAIR_PATH);
-        let mut path = head.dir.repair_path;
-        let mut blk = head.dir.repair_tree;
+        let (mut path, mut blk) = (head.dir.repair_path, head.dir.repair_tree);
         let mut parents = [CFsmQueueTree::default(); 32];
         let mut n = 0usize;
         while path > 1 {
@@ -363,13 +310,11 @@ unsafe fn repair_path(rel: *mut HostRel, mut head: CFsmQueueTree) -> Result<(), 
         Ok(())
     }
 }
-
 unsafe fn queue_load_inner(
     rel: *mut HostRel,
     head: u32,
     forest: &mut CFsmQueueForest,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2_pg_phase_visit(PV_QUEUE_LOAD);
         forest.n = 0;
@@ -397,16 +342,10 @@ unsafe fn queue_load_inner(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_fsm_queue_load`.
-///
-/// # Safety
-/// `rel` and `forest` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_fsm_queue_load(
     rel: *mut HostRel,
     head: u32,
     forest: &mut CFsmQueueForest,
 ) -> Result<(), SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { queue_load_inner(rel, head, &mut *forest) }
 }

@@ -1,33 +1,23 @@
-//! Direct `#[unsafe(no_mangle)] extern "C"` exports for `star_run`
-//! (`src/agg/star/ffi.h`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_planner::star_run_plan::{StarPassDim, star_next_dim_pass, star_scan_end_masks};
-
 use crate::plan::abi::star::SAGG_J_LEFT_EQUI;
+use crate::plan::join::pg::{CSiftAggFoundFact, CSiftAggFoundStats};
 use crate::plan::s1::host::{S1Io, s1_exec, s1_exec_6, s1_exec_q, s1_pg_call};
 use crate::plan::star::leaves::{dim_leaves_close, dim_leaves_open};
-use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
-use sift_pg_agg_abi::plan_star::CSiftStarDim;
-
-use crate::plan::join::pg::CSiftAggFoundFact;
-use crate::plan::join::pg::CSiftAggFoundStats;
 use crate::plan::star::run::exec::{star_build_dim, star_open_impl, star_record_and_pair};
 use crate::plan::star::run::{
     CSiftAggStarRun, CSiftStarIntersectIn, star_budget_for, star_dim_budget_impl, star_dim_lim,
     star_dim_split, star_filters_fact_impl, star_free_dim, star_guards_ok_impl,
     star_joins_none_impl, star_shape_preserves_dim, star_skip_dim, star_streams_nulls,
 };
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
+use sift_pg_agg_abi::plan_star::CSiftStarDim;
+use sift_planner::star_run_plan::{StarPassDim, star_next_dim_pass, star_scan_end_masks};
 pub unsafe extern "C" fn sift_agg_star_budget(ndims: c_int) -> u64 {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe { s1_pg_call(0u64, || star_budget_for(ndims)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_begin(
     x: *const CSiftAggExt,
@@ -36,7 +26,6 @@ pub unsafe extern "C" fn sift_agg_star_begin(
     first: *mut c_void,
     cx: *mut c_void,
 ) -> *mut CSiftAggStarRun {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(ptr::null_mut(), || {
             let r_u64 = s1_exec_q(
@@ -99,7 +88,6 @@ pub unsafe extern "C" fn sift_agg_star_begin(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_fact(
     r: *mut CSiftAggStarRun,
@@ -107,7 +95,6 @@ pub unsafe extern "C" fn sift_agg_star_fact(
     fact: *const CSiftAggFoundFact,
     src: *const c_void,
 ) {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call((), || {
             let r = &mut *r;
@@ -142,15 +129,11 @@ pub unsafe extern "C" fn sift_agg_star_fact(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_star_immutable(r: *const CSiftAggStarRun) -> bool {
-    // SAFETY: valid `r` and `r.x`.
     let x = unsafe { &*(*r).x };
     (0..(x.ndims as usize)).all(|d| !star_shape_preserves_dim(x.dim[d].mode))
 }
-
 pub unsafe extern "C" fn sift_agg_star_reusable(r: *const CSiftAggStarRun) -> bool {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(false, || {
             let x = &*(*r).x;
@@ -165,14 +148,12 @@ pub unsafe extern "C" fn sift_agg_star_reusable(r: *const CSiftAggStarRun) -> bo
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_found_col(
     r: *const CSiftAggStarRun,
     d: c_int,
     col: *mut c_void,
 ) -> bool {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(false, || {
             let f = (*r).found[d as usize];
@@ -189,23 +170,17 @@ pub unsafe extern "C" fn sift_agg_star_found_col(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_star_found_stats(
     r: *const CSiftAggStarRun,
 ) -> *const CSiftAggFoundStats {
-    // SAFETY: valid `r`.
     unsafe { &raw const (*r).fstats }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_joins_none(r: *const CSiftAggStarRun) -> bool {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe { s1_pg_call(false, || star_joins_none_impl(&*r)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_open(r: *mut CSiftAggStarRun, pass: u32, scans: u32) -> u32 {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(0u32, || {
             (*r).deferred = -1;
@@ -213,13 +188,11 @@ pub unsafe extern "C" fn sift_agg_star_open(r: *mut CSiftAggStarRun, pass: u32, 
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_star_open_deferred(
     r: *mut CSiftAggStarRun,
     scans: u32,
     d: c_int,
 ) -> u32 {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(0u32, || {
             (*r).deferred = d;
@@ -230,10 +203,8 @@ pub unsafe extern "C" fn sift_agg_star_open_deferred(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_open_raw(r: *mut CSiftAggStarRun) {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call((), || {
             let ru = r as usize as u64;
@@ -255,10 +226,8 @@ pub unsafe extern "C" fn sift_agg_star_open_raw(r: *mut CSiftAggStarRun) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_next_raw(r: *mut CSiftAggStarRun) -> bool {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(false, || {
             let ru = r as usize as u64;
@@ -283,13 +252,11 @@ pub unsafe extern "C" fn sift_agg_star_next_raw(r: *mut CSiftAggStarRun) -> bool
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_dim_ps(r: *const CSiftAggStarRun, d: c_int) -> *mut c_void {
     if r.is_null() || d < 0 {
         return ptr::null_mut();
     }
-    // SAFETY: valid `r` and `r.x`.
     unsafe {
         if d < (*(*r).x).ndims {
             (*r).ps[d as usize]
@@ -298,13 +265,11 @@ pub unsafe extern "C" fn sift_agg_star_dim_ps(r: *const CSiftAggStarRun, d: c_in
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> *const c_void {
     if r.is_null() {
         return ptr::null();
     }
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(ptr::null(), || {
             Ok(
@@ -314,10 +279,8 @@ pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> 
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut c_void) {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call((), || {
             let ru = r as usize as u64;
@@ -357,10 +320,8 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_attach(r: *const CSiftAggStarRun, p: *mut c_void) {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call((), || {
             let r = &*r;
@@ -384,7 +345,6 @@ pub unsafe extern "C" fn sift_agg_star_attach(r: *const CSiftAggStarRun, p: *mut
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_dim_try(
     r: *const CSiftAggStarRun,
@@ -393,7 +353,6 @@ pub unsafe extern "C" fn sift_agg_star_dim_try(
     if r.is_null() {
         return ptr::null();
     }
-    // SAFETY: valid `r`.
     let r = unsafe { &*r };
     let du = d as usize;
     if r.have[du] && r.found[du].is_null() && !star_dim_lim(r, du) {
@@ -402,19 +361,16 @@ pub unsafe extern "C" fn sift_agg_star_dim_try(
         ptr::null()
     }
 }
-
 pub unsafe extern "C" fn sift_agg_star_dim(
     r: *const CSiftAggStarRun,
     d: c_int,
 ) -> *const CSiftStarDim {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(ptr::null(), || {
             if r.is_null() {
                 return Ok(ptr::null());
             }
-            let rr = &*r;
-            let du = d as usize;
+            let (rr, du) = (&*r, d as usize);
             if star_dim_lim(rr, du) {
                 return Err(SiftError::Limit {
                     msg: "a lookup dimension of an EXISTS exceeded work_mem".into(),
@@ -431,10 +387,8 @@ pub unsafe extern "C" fn sift_agg_star_dim(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_one_pass(r: *const CSiftAggStarRun) -> bool {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(false, || {
             let r = &*r;
@@ -452,26 +406,26 @@ pub unsafe extern "C" fn sift_agg_star_one_pass(r: *const CSiftAggStarRun) -> bo
         })
     }
 }
-
 unsafe fn build_intersect_in(
     r: *const CSiftAggStarRun,
     pushes: &mut [bool; SIFT_STAR_MAX_DIMS],
 ) -> Result<CSiftStarIntersectIn, SiftError> {
-    let rr = unsafe { &*r };
-    let ndims = unsafe { (*rr.x).ndims } as usize;
-    for (d, slot) in pushes.iter_mut().take(ndims).enumerate() {
-        *slot = star_filters_fact_impl(r as usize as u64, d)?;
+    unsafe {
+        let rr = &*r;
+        let ndims = ((*rr.x).ndims) as usize;
+        for (d, slot) in pushes.iter_mut().take(ndims).enumerate() {
+            *slot = star_filters_fact_impl(r as usize as u64, d)?;
+        }
+        Ok(CSiftStarIntersectIn {
+            x: rr.x,
+            dim: rr.dim.as_ptr(),
+            have: rr.have.as_ptr(),
+            pushes: pushes.as_ptr(),
+            found: rr.found.as_ptr() as *const *const c_void,
+            budget: rr.budget,
+        })
     }
-    Ok(CSiftStarIntersectIn {
-        x: rr.x,
-        dim: rr.dim.as_ptr(),
-        have: rr.have.as_ptr(),
-        pushes: pushes.as_ptr(),
-        found: rr.found.as_ptr() as *const *const c_void,
-        budget: rr.budget,
-    })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_attr_pushes(
     r: *const CSiftAggStarRun,
@@ -481,7 +435,6 @@ pub unsafe extern "C" fn sift_agg_star_attr_pushes(
     key: *mut c_int,
     push: *mut c_void,
 ) -> c_int {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(0, || {
             let mut pushes = [false; SIFT_STAR_MAX_DIMS];
@@ -503,7 +456,6 @@ pub unsafe extern "C" fn sift_agg_star_attr_pushes(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_elem_pushes(
     r: *const CSiftAggStarRun,
@@ -512,7 +464,6 @@ pub unsafe extern "C" fn sift_agg_star_elem_pushes(
     key: *mut c_int,
     push: *mut c_void,
 ) -> c_int {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(0, || {
             let mut pushes = [false; SIFT_STAR_MAX_DIMS];
@@ -533,9 +484,7 @@ pub unsafe extern "C" fn sift_agg_star_elem_pushes(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_star_close(r: *mut CSiftAggStarRun) {
-    // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call((), || {
             let r = &mut *r;

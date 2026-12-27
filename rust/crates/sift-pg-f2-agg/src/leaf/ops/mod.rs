@@ -1,5 +1,3 @@
-//! Unified Rust leaf wrappers & migrated orchestration for Format 2 aggregate execution (non-F2AS).
-
 pub(crate) mod cells_map;
 pub(crate) mod cost_unit;
 pub(crate) mod elem_soa;
@@ -22,7 +20,6 @@ pub(crate) mod map_expressions;
 pub(crate) mod scan_granules;
 pub(crate) mod stats_syn;
 pub(crate) mod stats_vis;
-
 pub(crate) use cells_map::*;
 pub(crate) use cost_unit::*;
 pub(crate) use elem_soa::*;
@@ -42,7 +39,6 @@ pub(crate) use two_level_expressions::*;
 pub(crate) use two_level_plan_state::*;
 pub(crate) use two_level_storage::*;
 pub(crate) use zone_and_topn::*;
-
 unsafe fn store_expression_result(
     status: sift_abi::SiftStatus,
     output: *mut core::ffi::c_void,

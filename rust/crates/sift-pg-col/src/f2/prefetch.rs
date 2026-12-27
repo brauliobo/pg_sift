@@ -1,20 +1,9 @@
-//! Live C-ABI cutover for `src/col/f2/prefetch/pg.c`
-//! (`sift_f2_prefetch_spans`, `sift_f2_prefetch_cols`).
-//!
-//! All granule selection, header range planning, page-span merging, gap
-//! coalescing, and threshold gating live in Rust; PG `PrefetchBuffer`,
-//! `sift_wide_prefetch_pages`, and `sift_part_read_ranges` go through tiny
-//! `SIFT_HOST_TRY`-guarded hooks.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::ffi::CByteRange;
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_pg_base::host_result;
-
-use sift_abi::HostRel;
-use sift_host::SiftError;
-
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PF_MIN_PAGES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PF_SINGLE_MIN_PAGES;
 use crate::host::f2_part::sift_r3_wide_prefetch_pages;
 use crate::host::types::CSiftPart;
 use crate::{abi::consts::SEC_GRANULES, host::types::SIFT_IOS_SELECTIVE};
@@ -23,26 +12,23 @@ use crate::{
     host::f2_part::sift_part_page_block, host::f2_part::sift_part_section,
     host::f2_part::sift_r3_part_read_ranges,
 };
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::HostRel;
+use sift_abi::ffi::CByteRange;
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
-
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_PF_MIN_PAGES;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_PF_SINGLE_MIN_PAGES;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const SIFT_PF_BATCH_PAGES: usize = 256;
 const SIFT_PF_COLS_MAX_GRANULES: usize = 32;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_GRANULE_MAGIC;
 const SIFT_GRANULE_HDR_FIXED: usize = 16;
 const SIFT_CHUNK_REF_SIZE: usize = 16;
-
 /// C-ABI mirror of `SiftGranuleDesc` in `src/col/granule/granule.h`.
 #[allow(unused_imports)]
 pub use crate::host::types::CGranuleDesc;
-
-/// Extracted metadata of `SiftPart` needed by prefetch planning.
 #[derive(Copy, Clone, Debug)]
 pub struct PrefetchPartInfo {
     pub is_wide: bool,
@@ -54,50 +40,43 @@ pub struct PrefetchPartInfo {
     pub ngranules: u32,
     pub ncols: u16,
 }
-
 const _: () = assert!(core::mem::size_of::<CGranuleDesc>() == 64);
 const _: () = assert!(core::mem::size_of::<CByteRange>() == 16);
-
 #[repr(C)]
 struct DirRange {
     dir: *const CGranuleDesc,
     ng: u32,
 }
-
 unsafe extern "C" fn dir_range_cb(ctx: *mut c_void, g: u32, off: *mut u64, len: *mut u32) -> bool {
-    // SAFETY: `ctx` points to stack-live `DirRange` for the duration of `sift_pf_plan`.
-    let d = unsafe { &*ctx.cast::<DirRange>() };
-    if g >= d.ng {
-        return false;
-    }
-    // SAFETY: `g < d.ng` and `d.dir` holds `d.ng` valid `CGranuleDesc` entries.
     unsafe {
-        let gd = &*d.dir.add(g as usize);
-        *off = gd.data_off;
-        *len = gd.data_len;
+        let d = &*ctx.cast::<DirRange>();
+        if g >= d.ng {
+            return false;
+        }
+        {
+            let gd = &*d.dir.add(g as usize);
+            *off = gd.data_off;
+            *len = gd.data_len;
+        }
+        true
     }
-    true
 }
-
 use crate::host::f2_store::sift_f2d_prefetch_blocks_try;
-
 fn issue_pages(rel: *mut HostRel, part: *const c_void, pages: &[u64]) -> Result<u64, SiftError> {
-    if pages.is_empty() {
-        return Ok(0);
+    unsafe {
+        if pages.is_empty() {
+            return Ok(0);
+        }
+        let mut blks = [0u32; SIFT_PF_BATCH_PAGES];
+        let n = pages.len().min(SIFT_PF_BATCH_PAGES);
+        for (i, &pg) in pages[..n].iter().enumerate() {
+            blks[i] = sift_part_page_block(part.cast(), pg);
+        }
+        (sift_f2d_prefetch_blocks_try(rel, blks.as_ptr(), n as u32))?;
+        Ok(n as u64)
     }
-    let mut blks = [0u32; SIFT_PF_BATCH_PAGES];
-    let n = pages.len().min(SIFT_PF_BATCH_PAGES);
-    for (i, &pg) in pages[..n].iter().enumerate() {
-        // SAFETY: `part` is a valid `SiftPart`.
-        blks[i] = unsafe { sift_part_page_block(part.cast(), pg) };
-    }
-    // SAFETY: `blks[..n]` is readable; `sift_f2d_prefetch_blocks_try` runs under `SIFT_HOST_TRY`.
-    unsafe { sift_f2d_prefetch_blocks_try(rel, blks.as_ptr(), n as u32) }?;
-    Ok(n as u64)
 }
-
 fn load_pf_part_info(part: *const c_void) -> PrefetchPartInfo {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let p = &*part.cast::<CSiftPart>();
         let gs = sift_part_section(part.cast(), SEC_GRANULES);
@@ -119,7 +98,6 @@ fn load_pf_part_info(part: *const c_void) -> PrefetchPartInfo {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn prefetch_wide_if_applicable(
     rel: *mut HostRel,
@@ -134,22 +112,19 @@ fn prefetch_wide_if_applicable(
     if !(info.is_wide && !info.is_remote && nspans > 0) {
         return Ok(None);
     }
-    let n = sift_pg_base::guard::host_out(0u32, |output, eb| {
-        // SAFETY: direct Rust call to `sift_r3_wide_prefetch_pages`.
-        unsafe {
-            sift_r3_wide_prefetch_pages(
-                rel,
-                part.cast(),
-                spans,
-                nspans,
-                want,
-                want_tids,
-                pages.as_mut_ptr(),
-                SIFT_PF_BATCH_PAGES as u32,
-                output,
-                eb,
-            )
-        }
+    let n = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+        sift_r3_wide_prefetch_pages(
+            rel,
+            part.cast(),
+            spans,
+            nspans,
+            want,
+            want_tids,
+            pages.as_mut_ptr(),
+            SIFT_PF_BATCH_PAGES as u32,
+            output,
+            eb,
+        )
     })?;
     Ok(Some(issue_pages(
         rel,
@@ -157,7 +132,6 @@ fn prefetch_wide_if_applicable(
         &pages[..(n as usize).min(SIFT_PF_BATCH_PAGES)],
     )?))
 }
-
 unsafe fn prefetch_spans_impl(
     rel: *mut HostRel,
     part: *const c_void,
@@ -165,7 +139,6 @@ unsafe fn prefetch_spans_impl(
     spans: *const [u32; 2],
     nspans: c_int,
 ) -> Result<u64, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let info = load_pf_part_info(part);
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
@@ -204,7 +177,6 @@ unsafe fn prefetch_spans_impl(
         issue_pages(rel, part, &pages[..n.min(SIFT_PF_BATCH_PAGES)])
     }
 }
-
 unsafe fn prefetch_cols_impl(
     rel: *mut HostRel,
     part: *const c_void,
@@ -214,7 +186,6 @@ unsafe fn prefetch_cols_impl(
     want: *const bool,
     want_tids: bool,
 ) -> Result<u64, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let info = load_pf_part_info(part);
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
@@ -294,7 +265,6 @@ unsafe fn prefetch_cols_impl(
         let mut pcopy = *part.cast::<CSiftPart>();
         pcopy.read_page = ptr::null_mut();
         pcopy.read_page_mask = 0;
-
         host_result!(sift_r3_part_read_ranges(
             rel,
             (&raw const pcopy),
@@ -345,8 +315,7 @@ unsafe fn prefetch_cols_impl(
         pspans.sort_unstable();
         let mut run_first = pspans[0].0;
         let mut run_last = pspans[0].1;
-        let mut npages = 0usize;
-        let mut total_pages = 0u64;
+        let (mut npages, mut total_pages) = (0usize, 0u64);
         for &(f, l) in pspans.iter().skip(1) {
             if f <= run_last + 1 + SIFT_PF_MAX_GAP_PAGES {
                 if l > run_last {
@@ -377,9 +346,6 @@ unsafe fn prefetch_cols_impl(
         issue_pages(rel, part, &pages[..npages])
     }
 }
-
-/// # Safety
-/// `rel`, `part`, `dir`, `spans`, `out`, `err` valid per `sift_f2_prefetch_spans`.
 pub unsafe fn sift_rs_f2_prefetch_spans(
     rel: *mut HostRel,
     part: *const c_void,
@@ -388,15 +354,12 @@ pub unsafe fn sift_rs_f2_prefetch_spans(
     nspans: c_int,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid pointers.
-    let n = unsafe { prefetch_spans_impl(rel, part, dir, spans, nspans)? };
-    // SAFETY: `out` is writable.
-    unsafe { *out = n };
-    Ok(())
+    unsafe {
+        let n = prefetch_spans_impl(rel, part, dir, spans, nspans)?;
+        *out = n;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `rel`, `part`, `dir`, `spans`, `want`, `out`, `err` valid per `sift_f2_prefetch_cols`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_prefetch_cols(
     rel: *mut HostRel,
@@ -408,17 +371,12 @@ pub unsafe fn sift_rs_f2_prefetch_cols(
     want_tids: bool,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid pointers.
-    let n = unsafe { prefetch_cols_impl(rel, part, dir, spans, nspans, want, want_tids)? };
-    // SAFETY: `out` is writable.
-    unsafe { *out = n };
-    Ok(())
+    unsafe {
+        let n = prefetch_cols_impl(rel, part, dir, spans, nspans, want, want_tids)?;
+        *out = n;
+        Ok(())
+    }
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_prefetch_spans`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_prefetch_spans`.
 pub unsafe extern "C" fn sift_f2_prefetch_spans(
     rel: *mut HostRel,
     part: *const c_void,
@@ -426,18 +384,12 @@ pub unsafe extern "C" fn sift_f2_prefetch_spans(
     spans: *const [u32; 2],
     nspans: c_int,
 ) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |out| {
             sift_rs_f2_prefetch_spans(rel, part, dir, spans, nspans, out)
         })
     }
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_prefetch_cols`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_prefetch_cols`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_prefetch_cols(
     rel: *mut HostRel,
@@ -448,7 +400,6 @@ pub unsafe extern "C" fn sift_f2_prefetch_cols(
     want: *const bool,
     want_tids: bool,
 ) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |out| {
             sift_rs_f2_prefetch_cols(rel, part, dir, spans, nspans, want, want_tids, out)

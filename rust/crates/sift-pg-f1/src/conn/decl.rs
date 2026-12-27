@@ -1,15 +1,10 @@
-//! Format 1 connection option parser (`src/col/f1/conn/decl.c` parsing & formatting cutover).
-
-use core::ffi::{CStr, c_char};
-use core::mem::size_of;
-use core::ptr;
-
 use crate::abi::bm::{SIFT_CONN_MAX_CONNECTIONS, sift_r3_mcxt_current};
 use crate::conn::{SiftConnSpecC, SiftConnSpecsC};
 use crate::table::host_helpers::{host_alloc, host_free};
-
+use core::ffi::{CStr, c_char};
+use core::mem::size_of;
+use core::ptr;
 fn pstrdup_bytes(bytes: &[u8]) -> *mut c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = sift_r3_mcxt_current();
         let p: *mut u8 = host_alloc(cx, bytes.len() + 1, 1, false).cast();
@@ -18,34 +13,23 @@ fn pstrdup_bytes(bytes: &[u8]) -> *mut c_char {
         p.cast()
     }
 }
-
-/// Pure C-ABI export for `sift_conn_skip_ws`.
-///
-/// # Safety
-/// `p` must be a valid NUL-terminated C string.
 pub unsafe fn sift_conn_skip_ws(mut p: *const c_char) -> *const c_char {
-    loop {
-        // SAFETY: `p` is valid and within bounds per caller contract.
-        let b = unsafe { *p } as u8;
-        if b == b' ' || b == b'\t' || b == b'\n' {
-            // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
-            p = unsafe { p.add(1) };
-        } else {
-            return p;
+    unsafe {
+        loop {
+            let b = (*p) as u8;
+            if b == b' ' || b == b'\t' || b == b'\n' {
+                p = p.add(1);
+            } else {
+                return p;
+            }
         }
     }
 }
-
-/// Pure C-ABI export for `sift_conn_read_name`.
-///
-/// # Safety
-/// `p`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_conn_read_name(
     mut p: *const c_char,
     out: *mut *mut c_char,
     err: *mut *const c_char,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut buf: Vec<u8> = Vec::new();
         if ((*p) as u8) == b'"' {
@@ -93,18 +77,12 @@ pub unsafe fn sift_conn_read_name(
         p
     }
 }
-
-/// Pure C-ABI export for `sift_conn_read_qualified`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_conn_read_qualified(
     p: *const c_char,
     schema: &mut *mut c_char,
     name: &mut *mut c_char,
     err: *mut *const c_char,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut first = ptr::null_mut();
         let next = sift_conn_read_name(p, &mut first, err);
@@ -115,14 +93,11 @@ pub unsafe fn sift_conn_read_qualified(
             *name = first;
             return next;
         }
-
         *schema = first;
         sift_conn_read_name(next.add(1), name, err)
     }
 }
-
 unsafe fn parse_one(pp: &mut *const c_char, err: *mut *const c_char) -> *mut SiftConnSpecC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = sift_r3_mcxt_current();
         let s: *mut SiftConnSpecC = host_alloc(cx, size_of::<SiftConnSpecC>(), 8, true).cast();
@@ -161,16 +136,10 @@ unsafe fn parse_one(pp: &mut *const c_char, err: *mut *const c_char) -> *mut Sif
         s
     }
 }
-
-/// Pure C-ABI export for `sift_conn_parse`.
-///
-/// # Safety
-/// `text` and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_conn_parse(
     text: *const c_char,
     err: *mut *const c_char,
 ) -> *mut SiftConnSpecsC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = sift_r3_mcxt_current();
         let all: *mut SiftConnSpecsC = host_alloc(cx, size_of::<SiftConnSpecsC>(), 8, true).cast();
@@ -222,19 +191,12 @@ pub unsafe extern "C" fn sift_conn_parse(
         all
     }
 }
-
-/// Pure C-ABI export for `sift_conn_specs_free`.
-///
-/// # Safety
-/// `all` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_specs_free(all: *mut SiftConnSpecsC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = &*all;
         for i in 0..(ar.n as usize) {
             let s = &*ar.c[i];
-
             host_free(s.fk);
             if !s.parent_schema.is_null() {
                 host_free(s.parent_schema);
@@ -246,8 +208,6 @@ pub unsafe extern "C" fn sift_conn_specs_free(all: *mut SiftConnSpecsC) {
         host_free(all);
     }
 }
-
-/// Pure C-ABI export for `sift_conn_integer_type`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_conn_integer_type(typid: u32) -> bool {
     matches!(typid, 21 | 23 | 20) // INT2OID, INT4OID, INT8OID

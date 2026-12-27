@@ -1,16 +1,3 @@
-//! SQL test harnesses for `alloc` (FSM allocator, reclaim, sweep, tail shrink/relocate,
-//! dump, encodings, leaf zones, L0 stage/slab, deletes, deletion vectors, visibility,
-//! packing, pin scale/codec, and lease eviction).
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::{ptr, slice};
-
-use sift_abi::SiftErrBuf;
-use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_INLINE_STREAM};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{
     CColPred, CColValue, CPartDesc, CPendDelRec, CVisStats, pg_free,
 };
@@ -45,18 +32,20 @@ use crate::host::sift_lease_test_evict;
 use crate::host::{
     SiftCardEst, SiftCardPred, SiftCardQuery, SiftCardStatsView, sift_rs_card_estimate,
 };
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::{ptr, slice};
+use sift_abi::SiftErrBuf;
+use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_INLINE_STREAM};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_cost::card_stats::{CSTAT_HAS_HIST, CSTAT_HAS_RANGE, CardPredKind};
-
+use sift_host::SiftError;
 const F2T_DV_ARRAY_MAX: u16 = 512;
 const F2T_COL_CMP_GE: i32 = 6;
 const F2T_PIN_ACTIVE_WORDS: usize = 128;
-
-use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
-
 use super::alloc::*;
-
+use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let spec = make_test_spec(false);
@@ -107,21 +96,16 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         Ok(SqlRet::Void)
     }
 }
-
 pub fn sql_f2_stage_flush(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     unsafe { sift_r3_stage_flush(rel.raw()) }?;
     Ok(SqlRet::Void)
 }
-
 pub fn sql_f2_stage_rows(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    // SAFETY: `sift_stage_rows` is non-throwing Rust.
     Ok(SqlRet::i64(unsafe { sift_stage_rows(rel.raw()) as i64 }))
 }
-
 pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = open_idx_share_nolock(fcinfo)?;
         let part_id = arg_i64(fcinfo, 1)? as u64;
@@ -166,7 +150,6 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         SqlRet::text(&format!("pages={np} rows={nrows}"))
     }
 }
-
 pub fn sql_f2_slab_flush(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
@@ -179,7 +162,6 @@ pub fn sql_f2_slab_flush(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     host_call(96, &mut c)?;
     Ok(SqlRet::bool(c.b[0]))
 }
-
 pub fn sql_f2_delete(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
@@ -212,33 +194,30 @@ pub fn sql_f2_delete(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     }?;
     Ok(SqlRet::Void)
 }
-
 pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = open_idx_share_nolock(fcinfo)?;
-    let part_id = arg_i64(fcinfo, 1)? as u64;
-    let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-    // SAFETY: `rel` is open.
-    let mr = unsafe { mf_read_range(rel.raw(), lo.as_ptr(), ptr::null()) }?;
-    let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| unsafe { *mr.entries });
-    if !mr.entries.is_null() {
-        // SAFETY: free manifest buffer.
-        unsafe { pg_free(mr.entries) };
-    }
-    let mut nrecs: c_int = 0;
-    let mut npages: c_int = 0;
-    if let Some(e) = entry.filter(|e| e.part_id == part_id) {
-        let pd_head = part_pd_head_rs(rel.raw(), &e)?;
-        if pd_head != INVALID_BLOCK_NUMBER {
-            let (_, nr, np) = pend_del_read_chain_rs(rel.raw(), e.part_id, pd_head)?;
-            nrecs = nr;
-            npages = np;
+    unsafe {
+        let rel = open_idx_share_nolock(fcinfo)?;
+        let part_id = arg_i64(fcinfo, 1)? as u64;
+        let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
+        let mr = mf_read_range(rel.raw(), lo.as_ptr(), ptr::null())?;
+        let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
+        if !mr.entries.is_null() {
+            pg_free(mr.entries);
         }
+        let mut nrecs: c_int = 0;
+        let mut npages: c_int = 0;
+        if let Some(e) = entry.filter(|e| e.part_id == part_id) {
+            let pd_head = part_pd_head_rs(rel.raw(), &e)?;
+            if pd_head != INVALID_BLOCK_NUMBER {
+                let (_, nr, np) = pend_del_read_chain_rs(rel.raw(), e.part_id, pd_head)?;
+                nrecs = nr;
+                npages = np;
+            }
+        }
+        SqlRet::text(&format!("recs={nrecs} pages={npages}"))
     }
-    SqlRet::text(&format!("recs={nrecs} pages={npages}"))
 }
-
 pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = RelGuard::open_index(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
         let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
@@ -256,10 +235,8 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 "a deletion vector and valid row ordinal are required",
             ));
         }
-        let mut unaborted = false;
-        let mut image = ptr::null_mut();
+        let (mut unaborted, mut image) = (false, ptr::null_mut());
         let mut eb = SiftErrBuf::zeroed();
-
         sift_r3_dv_image_read(
             rel.raw(),
             (&raw const d).cast::<CPartDesc>(),
@@ -277,7 +254,6 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 cmax: 0,
             };
             let cx = pg_xact_ctx(0)?.cur_cx;
-
             sift_r3_dv_prepare_delta(
                 (&raw const d).cast::<CPartDesc>(),
                 image.cast(),
@@ -301,45 +277,43 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         Ok(SqlRet::bool(!append.is_null()))
     }
 }
-
 pub fn sql_f2_dv(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = open_idx_share_nolock(fcinfo)?;
-    let rsi = srf_begin(fcinfo)?;
-    let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
-    let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
-    if d.dv_blk != INVALID_BLOCK_NUMBER {
-        let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
-        let rows = dir_rows_vec(rel.raw(), p)?;
-        let dv = dv_read_stream_rs(rel.raw(), &d, &rows)?;
-        // SAFETY: `dv` has `ndirty` valid `CDvGran` entries.
-        let grans = unsafe { slice::from_raw_parts((*dv).gran, (*dv).ndirty as usize) };
-        for g in grans {
-            // SAFETY: `g.xmax` has `g.ndead` entries when non-null.
-            let unsettled = if !g.xmax.is_null() && g.ndead > 0 {
-                let xs = unsafe { slice::from_raw_parts(g.xmax, g.ndead as usize) };
-                xs.iter().any(|x| x.xmax != 0)
-            } else {
-                false
-            };
-            let kind = if g.ndead == i32::from(g.granule_rows) {
-                "all_dead"
-            } else if g.ndead > i32::from(F2T_DV_ARRAY_MAX) {
-                "bitmap"
-            } else {
-                "array16"
-            };
-            let v = [
-                d_i32(g.granule_id as i32),
-                datum_text(kind)?,
-                d_i32(g.ndead),
-                d_bool(unsettled),
-            ];
-            srf_put(rsi, &v, &[false; 4])?;
+    unsafe {
+        let rel = open_idx_share_nolock(fcinfo)?;
+        let rsi = srf_begin(fcinfo)?;
+        let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
+        let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
+        if d.dv_blk != INVALID_BLOCK_NUMBER {
+            let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
+            let rows = dir_rows_vec(rel.raw(), p)?;
+            let dv = dv_read_stream_rs(rel.raw(), &d, &rows)?;
+            let grans = slice::from_raw_parts((*dv).gran, (*dv).ndirty as usize);
+            for g in grans {
+                let unsettled = if !g.xmax.is_null() && g.ndead > 0 {
+                    let xs = slice::from_raw_parts(g.xmax, g.ndead as usize);
+                    xs.iter().any(|x| x.xmax != 0)
+                } else {
+                    false
+                };
+                let kind = if g.ndead == i32::from(g.granule_rows) {
+                    "all_dead"
+                } else if g.ndead > i32::from(F2T_DV_ARRAY_MAX) {
+                    "bitmap"
+                } else {
+                    "array16"
+                };
+                let v = [
+                    d_i32(g.granule_id as i32),
+                    datum_text(kind)?,
+                    d_i32(g.ndead),
+                    d_bool(unsettled),
+                ];
+                srf_put(rsi, &v, &[false; 4])?;
+            }
         }
+        Ok(SqlRet::Void)
     }
-    Ok(SqlRet::Void)
 }
-
 pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
@@ -352,9 +326,7 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         (ptr::null_mut(), 0)
     };
     let snap = pg_xact_ctx(8)?.snap;
-    let mut st_vis = CVisStats::default();
-    let mut count = 0u64;
-    // SAFETY: `sift_rs_part_count_visible` returns `SiftStatus`.
+    let (mut st_vis, mut count) = (CVisStats::default(), 0u64);
     unsafe {
         sift_rs_part_count_visible(
             rel.raw(),
@@ -378,21 +350,18 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let v = [d_i64(count as i64), datum_text(&summary)?];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 2])?))
 }
-
 pub fn sql_f2_pack_tails(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let mut c = F2tCall::default().p(0, rel.raw());
     host_call(118, &mut c)?;
     Ok(SqlRet::i32(c.i[0] as i32))
 }
-
 pub fn sql_f2_pack_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     for pd in &parts {
         let p = part_open_desc_rs(rel.raw(), pd, entry.part_id as u32)?;
-        // SAFETY: `p` is a valid opened `CSiftPart`.
         let (is_packed, pack_slot, flags) =
             unsafe { ((*p).is_packed, (*p).pack_slot, (*p).hdr.flags) };
         let v = [
@@ -406,13 +375,11 @@ pub fn sql_f2_pack_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     }
     Ok(SqlRet::Void)
 }
-
 pub fn sql_f2_state_flags(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let m = col_meta_read(rel.raw())?;
     Ok(SqlRet::i32(m.state_flags as i32))
 }
-
 fn pin_part(
     rel: &RelGuard,
     store: *mut CSiftF2Store,
@@ -425,21 +392,16 @@ fn pin_part(
     host_call(132, &mut call)?;
     Ok(call.p[3].cast())
 }
-
 pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
         let last_val = arg_i64(fcinfo, 1)?;
         let info = rel_info(rel.raw(), false)?;
         let xctx = pg_xact_ctx(8)?;
-
         let mut sc = F2tCall::default().p(0, rel.raw()).with_i([2]);
         host_call(110, &mut sc)?;
         let store = sc.p[1].cast::<CSiftF2Store>();
-
         let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
-
         let mut cc = F2tCall::default()
             .with_u([u64::from(info.relid)])
             .with_b([false]);
@@ -482,7 +444,6 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 est.selectivity
             )));
         }
-
         let mut low: CColValue = zeroed();
         low.v_bits = i64::MIN as u64;
         let mut last: CColValue = zeroed();
@@ -500,11 +461,9 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         wc.i[0] = preds.len() as i64;
         host_call(124, &mut wc)?;
         let win = wc.p[2];
-
         let mut ac = F2tCall::default().p(0, xctx.cur_cx).with_u([64 * 1024]);
         host_call(130, &mut ac)?;
         let arena = ac.p[1];
-
         let res = (|| -> Result<u32, SiftError> {
             let mut nparts = 0u32;
             let mut lazy = true;
@@ -552,25 +511,19 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             }
             Ok(matches)
         })();
-
         let mut ec = F2tCall::default().p(0, win);
         let _ = host_call(129, &mut ec);
         Ok(SqlRet::i32(res? as i32))
     }
 }
-
 pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
         let kind = arg_i32(fcinfo, 1)?;
-
         let mut sc = F2tCall::default().p(0, rel.raw()).with_i([2]);
         host_call(110, &mut sc)?;
         let store = sc.p[1].cast::<CSiftF2Store>();
-
         let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
-
         let mut tested = false;
         for i in 0..plan.npartitions as usize {
             if tested {
@@ -583,18 +536,15 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 }
                 let pd = plist.parts.add(j);
                 let pin = pin_part(&rel, store, pd, pid)?;
-
                 let inner = (|| -> Result<bool, SiftError> {
                     let mut gc = F2tCall::default().ptrs((rel.raw(), store, pin)).with_u([0]);
                     host_call(135, &mut gc)?;
                     let gb = gc.p[3];
-
                     let gb_res = (|| -> Result<bool, SiftError> {
                         let gptr = CGbufPtr(gb.cast::<u8>());
                         let (view, gdesc) = (gptr.view(), *gptr.gdesc());
                         let mut vals = vec![0i64; SIFT_GRANULE_ROWS];
                         let mut nulls = vec![false; SIFT_GRANULE_ROWS];
-
                         sift_rs_granule_ints(view, 0, vals.as_mut_ptr(), nulls.as_mut_ptr())?;
                         let (part_ptr, has_loaded) = {
                             let pp = (*pin).part;
@@ -629,12 +579,10 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         }
                         Ok(false)
                     })();
-
                     let mut ugc = F2tCall::default().p(0, gb).with_b([true]);
                     let _ = host_call(134, &mut ugc);
                     gb_res
                 })();
-
                 let mut upc = F2tCall::default().p(0, pin);
                 let _ = host_call(134, &mut upc);
                 tested = inner?;
@@ -643,11 +591,9 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         Ok(SqlRet::bool(tested))
     }
 }
-
 pub fn sql_f2_lease_evict(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let info = rel_info(rel.raw(), false)?;
-    // SAFETY: `info.locator_ptr` points to `rel->rd_locator`; `sift_lease_test_evict` is pure Rust.
     let evicted = unsafe { sift_lease_test_evict(info.locator_ptr.cast()) };
     Ok(SqlRet::i32(evicted))
 }

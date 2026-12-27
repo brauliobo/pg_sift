@@ -1,18 +1,3 @@
-//! Output segment writer and TID-merge input helpers for `maint/merge_exec.rs`.
-
-use crate::pg::mcxt::host_mcxt_delete;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-#[cfg(feature = "testing")]
-use core::sync::atomic::Ordering;
-use sift_pg_base::host_result;
-
-use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostMemCtx, HostRel};
-use sift_f1_col::merge_plan::TidInputs;
-use sift_host::SiftError;
-
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
@@ -25,23 +10,17 @@ use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::core::batch_unit::sift_cbatch_reserve;
 use crate::core::order_bound::{OrderCtxC, SiftBoundC, sift_colk_batch_bound, sift_colk_cut_near};
 use crate::core::xstamp::SiftXStampC;
-use crate::maint::merge::exec::DIR_ENTRY_LIMIT;
-use crate::maint::merge::exec::PG_ERROR;
-use crate::maint::merge::exec::SIFT_COL_CUT_MAX;
-use crate::maint::merge::exec::SIFT_SB_PAGES;
-use crate::maint::merge::exec::SIFT_SCOPE_MAX;
-use crate::maint::merge::exec::SIFT_SEG_ROOTS;
-use crate::maint::merge::exec::SIFT_SEG_SCOPE;
-use crate::maint::merge::exec::SIFT_SLICE_SLACK_PCT;
-use crate::maint::merge::exec::SIFT_WRITE_SHARED;
-use crate::maint::merge::exec::seg_set_xstamp;
-use crate::maint::merge::orch::begin_colw_with_fill;
-use crate::maint::merge::orch::sift_rs_maint_out_full;
+use crate::maint::merge::exec::{
+    DIR_ENTRY_LIMIT, PG_ERROR, SIFT_COL_CUT_MAX, SIFT_SB_PAGES, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS,
+    SIFT_SEG_SCOPE, SIFT_SLICE_SLACK_PCT, SIFT_WRITE_SHARED, seg_set_xstamp,
+};
+use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_out_full};
 use crate::maint::orch::{
     sift_rs_mw_add, sift_rs_mw_discard, sift_rs_mw_peak, sift_rs_mw_rows, sift_rs_mw_take,
     sift_rs_mw_written,
 };
 use crate::pagg::types::SiftCPaggSpecC;
+use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::SiftColSegmentC;
 use crate::seg::dict_exports::sift_rs_cseg_dict_release;
 use crate::seg::maint_exports::sift_rs_cseg_decode_unit;
@@ -54,8 +33,17 @@ use crate::seg_write::{
     sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg,
 };
 use crate::table::col::api::SiftColSchema;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+#[cfg(feature = "testing")]
+use core::sync::atomic::Ordering;
+use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_f1_col::merge_plan::TidInputs;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_pack};
-
 pub(crate) struct TidInRs {
     pub(crate) seg: *mut SiftColSegmentC,
     pub(crate) win: *mut c_void,
@@ -64,7 +52,6 @@ pub(crate) struct TidInRs {
     pub(crate) pos: u32,
     pub(crate) last: u32,
 }
-
 pub(crate) struct MergeOutRs {
     pub(crate) index: *mut HostRel,
     pub(crate) schema: *const SiftColSchema,
@@ -101,17 +88,17 @@ pub(crate) struct MergeOutRs {
     pub(crate) cut: [c_int; SIFT_COL_CUT_MAX],
     pub(crate) carry: [[SiftConnStampC; SIFT_SCOPE_JOURNALS]; SIFT_SCOPE_MAX],
 }
-
 unsafe extern "C" fn out_first_cb(arg: *mut c_void, b: *const SiftColBatchC) {
-    let o = unsafe { &mut *arg.cast::<MergeOutRs>() };
-    let ctx = OrderCtxC {
-        schema: o.schema,
-        leaf: o.cut.as_ptr(),
-        nleaf: o.ncut,
-    };
-    o.first_ok = unsafe { sift_colk_batch_bound(&ctx, b, false, &mut o.first_lo) };
+    unsafe {
+        let o = &mut *arg.cast::<MergeOutRs>();
+        let ctx = OrderCtxC {
+            schema: o.schema,
+            leaf: o.cut.as_ptr(),
+            nleaf: o.ncut,
+        };
+        o.first_ok = sift_colk_batch_bound(&ctx, b, false, &mut o.first_lo);
+    }
 }
-
 pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
     unsafe {
         host_result!(sift_cpg_mcxt_create(
@@ -171,7 +158,6 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
     o.w = w;
     Ok(())
 }
-
 pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     if o.neu.len() >= DIR_ENTRY_LIMIT {
         return unsafe {
@@ -211,7 +197,6 @@ pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     o.w = ptr::null_mut();
     unsafe { host_mcxt_delete(o.pcx) }
 }
-
 fn out_next(
     o: &mut MergeOutRs,
     w: *mut ColSegWriter,
@@ -255,7 +240,6 @@ fn out_next(
     }
     Ok(o.w)
 }
-
 pub(crate) fn out_next_rs(
     arg: *mut c_void,
     w: *mut ColSegWriter,
@@ -264,7 +248,6 @@ pub(crate) fn out_next_rs(
     let o = unsafe { &mut *arg.cast::<MergeOutRs>() };
     out_next(o, w, open)
 }
-
 pub(crate) struct TidMergeRs<'a> {
     pub(crate) win: *mut c_void,
     pub(crate) tin: Vec<TidInRs>,
@@ -276,7 +259,6 @@ pub(crate) struct TidMergeRs<'a> {
     pub(crate) inputs_mt: *mut c_void,
     pub(crate) window_mt: *mut c_void,
 }
-
 impl<'a> TidMergeRs<'a> {
     fn tid_peek(&mut self, i: usize) -> Result<u32, SiftError> {
         let t = &mut self.tin[i];
@@ -309,7 +291,6 @@ impl<'a> TidMergeRs<'a> {
         }
     }
 }
-
 impl<'a> TidInputs for TidMergeRs<'a> {
     fn head(&mut self, i: usize) -> Result<u32, SiftError> {
         if !self.tin[i].seg.is_null() {
@@ -320,9 +301,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
             Ok(u32::MAX)
         }
     }
-
     fn take(&mut self, i: usize, sb: u32) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let mut b = ptr::null_mut();
             sift_rs_mw_take(self.win, &mut b)?;
@@ -342,7 +321,6 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                         b: self.tin[i].buf,
                         row,
                     };
-
                     host_result!(sift_rs_cbatch_add_scoped_rows(
                         b,
                         &rref,
@@ -357,10 +335,8 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                 let seg = self.seg[i];
                 let u = self.cur[i];
                 self.cur[i] += 1;
-
                 let nr = (*(*seg).sbdir.add(u as usize)).nrows;
                 sift_cbatch_reserve(b, nr);
-
                 sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), self.freeze, self.freeze_arg)?;
                 if self.cur[i] >= (*seg).nsb {
                     sift_rs_cseg_dict_release(seg)?;
@@ -374,7 +350,6 @@ impl<'a> TidInputs for TidMergeRs<'a> {
             }
         }
     }
-
     fn emit(&mut self, sb: u32) -> Result<(), SiftError> {
         let mut ac = crate::maint::merge::hooks::CheckMemory {
             arg0: (self.inputs_mt),

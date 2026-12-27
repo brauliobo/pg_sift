@@ -1,18 +1,7 @@
-//! Format 1 byte accounting (`src/col/f1/acct.c` cutover).
-
-use crate::abi::pg_req::{RootArgument, RootFormat, RootOpen, RootPredicate, RootStats};
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg_leaf;
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_IMMUTABLE,
 };
-
+use crate::abi::pg_req::{RootArgument, RootFormat, RootOpen, RootPredicate, RootStats};
 use crate::bm25::SiftSegEntry;
 use crate::common::corrupt_err;
 use crate::core::SiftCUnitViewC;
@@ -21,18 +10,20 @@ use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_WRONG_OBJECT_TYPE, cur_mcxt, dir_read_snap, pg_error, rel_meta_info,
 };
 use crate::seg::SiftColSegmentC;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_open_impl;
-use crate::seg::core::cseg_unit_impl;
+use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
 use crate::seg::dict_exports::sift_rs_cseg_dict_stored;
 use crate::seg::net_exports::sift_rs_cseg_net_pages;
 use crate::seg::pagg::{
     sift_rs_cseg_hll_bytes, sift_rs_cseg_preagg_bytes, sift_rs_cseg_run_bytes,
     sift_rs_cseg_set_bytes,
 };
-use crate::seg::points_read::sift_rs_cseg_gorder_bytes;
-use crate::seg::points_read::sift_rs_cseg_point_bytes;
-
+use crate::seg::points_read::{sift_rs_cseg_gorder_bytes, sift_rs_cseg_point_bytes};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg_leaf;
 #[derive(Default)]
 struct SegSums {
     unit_dir: i64,
@@ -49,7 +40,6 @@ struct SegSums {
     page_overhead: i64,
     headers: i64,
 }
-
 fn emit_row(
     rsi: *mut c_void,
     total: &mut i64,
@@ -57,31 +47,24 @@ fn emit_row(
     leaf: *const c_char,
     bytes: i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
     let _r = unsafe {
         pg_leaf!(RootArgument; i32s_0: 1, p0: rsi, p1: section.as_ptr().cast_mut(), p2: leaf.cast_mut(), i64s_0: bytes).try_run()?
     };
     *total += bytes;
     Ok(())
 }
-
 fn add_segment(
     seg: *mut SiftColSegmentC,
     chunks: &mut [i64],
     dicts: &mut [i64],
     s: &mut SegSums,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let sr = &*seg;
         let (sc, h) = (&*sr.schema, &*(sr.hdr));
-        let ncols = sc.ncols as usize;
-
-        let mut chunk_total: i64 = 0;
-        let mut dict_total: i64 = 0;
-
+        let (ncols, mut chunk_total, mut dict_total) = (sc.ncols as usize, 0i64, 0i64);
         for u in 0..sr.nsb {
-            let mut len: u32 = 0;
+            let mut len = 0u32;
             let rec = cseg_unit_impl(seg, u, &mut len)?;
             let mut v: SiftCUnitViewC = core::mem::zeroed();
             if !sift_cunit_parse(rec, len, sr.schema, &mut v) {
@@ -98,22 +81,15 @@ fn add_segment(
                 }
             }
         }
-
         for (c, dict_c) in dicts.iter_mut().enumerate().take(ncols) {
-            let mut stored: u64 = 0;
+            let mut stored = 0u64;
             sift_rs_cseg_dict_stored(seg, c as c_int, &mut stored)?;
             *dict_c += stored as i64;
             dict_total += stored as i64;
         }
-
         let r_sp = pg_leaf!(RootStats; i32s_0: 6, p0: sr.hdr).try_run()?;
-        let stream_pages = r_sp.u64s_0;
-        let mut preagg_u: u64 = 0;
-        let mut point_u: u64 = 0;
-        let mut gorder_u: u64 = 0;
-        let mut sets_u: u64 = 0;
-        let mut runs_u: u64 = 0;
-        let mut hlls_u: u64 = 0;
+        let (stream_pages, mut preagg_u, mut point_u) = (r_sp.u64s_0, 0u64, 0u64);
+        let (mut gorder_u, mut sets_u, mut runs_u, mut hlls_u) = (0u64, 0u64, 0u64, 0u64);
         sift_rs_cseg_preagg_bytes(seg, &mut preagg_u)?;
         sift_rs_cseg_point_bytes(seg, &mut point_u)?;
         sift_rs_cseg_gorder_bytes(seg, &mut gorder_u)?;
@@ -128,11 +104,10 @@ fn add_segment(
             runs_u as i64,
             hlls_u as i64,
         );
-        let mut net_at: u64 = 0;
+        let mut net_at = 0u64;
         let net_pages: u32 = sift_pg_base::guard::result_out(0, |output| {
             sift_rs_cseg_net_pages(seg, &mut net_at, output)
         })?;
-
         s.preagg += preagg_b;
         s.unit_dir += (h.sections[SIFT_SEC_POSTINGS].len as i64) - chunk_total;
         s.point_dir += point_b;
@@ -151,24 +126,20 @@ fn add_segment(
         Ok(())
     }
 }
-
 unsafe fn col_f1_sections_impl(
     rel: *mut HostRel,
     rsi: *mut c_void,
     cur_mcxt: *mut HostMemCtx,
     only_gen: i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(rel, 0, false, false)?;
-
         let res: Result<(), SiftError> = (|| {
             let entries = crate::guard::opt_slice(segs, nsegs as usize);
             let mut schema_ptr: *const crate::table::col::api::SiftColSchema = ptr::null();
             let mut chunks: Vec<i64> = Vec::new();
             let mut dicts: Vec<i64> = Vec::new();
             let mut sums = SegSums::default();
-
             for e in entries {
                 if e.kind != SIFT_SEG_IMMUTABLE || (only_gen != 0 && (e.seg_gen as i64) != only_gen)
                 {
@@ -186,8 +157,7 @@ unsafe fn col_f1_sections_impl(
                 add_r?;
                 close_r?;
             }
-
-            let mut total: i64 = 0;
+            let mut total = 0i64;
             if !schema_ptr.is_null() {
                 let sc = &*schema_ptr;
                 let ncols = sc.ncols as usize;
@@ -201,7 +171,6 @@ unsafe fn col_f1_sections_impl(
                     }
                 }
             }
-
             let entries: [(&[u8], i64, bool); 11] = [
                 (b"unit_dir\0", sums.unit_dir, true),
                 (b"point_dir\0", sums.point_dir, false),
@@ -228,7 +197,6 @@ unsafe fn col_f1_sections_impl(
                 sums.page_overhead,
             )?;
             emit_row(rsi, &mut total, b"headers\0", ptr::null(), sums.headers)?;
-
             if only_gen != 0 {
                 return Ok(());
             }
@@ -248,88 +216,69 @@ unsafe fn col_f1_sections_impl(
             emit_row(rsi, &mut total, b"other\0", ptr::null(), rem)?;
             Ok(())
         })();
-
         if !snap.is_null() {
             crate::execution_kernels::sift_dir_free(snap);
         }
         res
     }
 }
-
 unsafe fn run_sections_sql(
     fcinfo: *mut sift_abi::HostCallInfo,
     has_gen_arg: bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds PG leaf call invariants.
-    let r_arg = unsafe {
-        pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b1: has_gen_arg).try_run()?
-    };
-    let relid = r_arg.u32s_0;
-    let only_gen = if has_gen_arg { r_arg.i64s_0 } else { 0 };
-    let mut r_op =
-        pg_leaf!(RootOpen; i32s_0: 1, u32s_0: relid, i32s_2: ACCESS_SHARE_LOCK, b0: true);
-    unsafe { r_op.try_call()? };
-    let rel = r_op.p0;
-    let res = (|| -> Result<(), SiftError> {
-        let meta = unsafe { rel_meta_info(rel.cast())? };
-        let ok = if meta.relkind == b'i' as c_char {
-            meta.is_col_index
-        } else if meta.relkind == b'r' as c_char {
-            // SAFETY: caller upholds PG leaf call invariants.
-            let r_tb = unsafe { pg_leaf!(RootPredicate; i32s_0: 11, p0: rel).try_run()? };
-            r_tb.b0
-        } else {
-            false
-        };
-        if !ok {
-            let nm = unsafe { CStr::from_ptr(meta.name) }.to_str().unwrap_or("");
-            return unsafe {
-                pg_error(
+    unsafe {
+        let r_arg =
+            pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b1: has_gen_arg).try_run()?;
+        let relid = r_arg.u32s_0;
+        let only_gen = if has_gen_arg { r_arg.i64s_0 } else { 0 };
+        let mut r_op =
+            pg_leaf!(RootOpen; i32s_0: 1, u32s_0: relid, i32s_2: ACCESS_SHARE_LOCK, b0: true);
+        r_op.try_call()?;
+        let rel = r_op.p0;
+        let res = (|| -> Result<(), SiftError> {
+            let meta = rel_meta_info(rel.cast())?;
+            let ok = if meta.relkind == b'i' as c_char {
+                meta.is_col_index
+            } else if meta.relkind == b'r' as c_char {
+                let r_tb = pg_leaf!(RootPredicate; i32s_0: 11, p0: rel).try_run()?;
+                r_tb.b0
+            } else {
+                false
+            };
+            if !ok {
+                let nm = CStr::from_ptr(meta.name).to_str().unwrap_or("");
+                return pg_error(
                     ERRCODE_WRONG_OBJECT_TYPE,
                     &format!("\"{nm}\" is not a sift_col index or a sift_table"),
                     None,
                     None,
-                )
-            };
-        }
-        if meta.relkind == b'i' as c_char {
-            // SAFETY: caller upholds PG leaf call invariants.
-            let _r_rq = unsafe { pg_leaf!(RootOpen; i32s_0: 8, p0: rel, b0: true).try_run()? };
-        }
-        // SAFETY: caller upholds PG leaf call invariants.
-        let _r_ci = unsafe { pg_leaf!(RootOpen; i32s_0: 8, u32s_0: meta.oid, b1: true).try_run()? };
-        // SAFETY: caller upholds PG leaf call invariants.
-        let r_srf = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()? };
-        let rsi = r_srf.p1;
-        // SAFETY: caller upholds PG leaf call invariants.
-        let r_nb = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()? };
-        if r_nb.u32s_1 != 0 {
-            let cx = unsafe { cur_mcxt() };
-            unsafe { col_f1_sections_impl(rel.cast(), rsi, cx, only_gen)? };
-        }
-        Ok(())
-    })();
-    let mut r_cl = pg_leaf!(RootOpen; i32s_0: 5, p0: rel, i32s_2: ACCESS_SHARE_LOCK);
-    unsafe {
-        let _ = r_cl.try_call();
-    };
-    res
+                );
+            }
+            if meta.relkind == b'i' as c_char {
+                let _r_rq = pg_leaf!(RootOpen; i32s_0: 8, p0: rel, b0: true).try_run()?;
+            }
+            let _r_ci = pg_leaf!(RootOpen; i32s_0: 8, u32s_0: meta.oid, b1: true).try_run()?;
+            let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
+            let rsi = r_srf.p1;
+            let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()?;
+            if r_nb.u32s_1 != 0 {
+                let cx = cur_mcxt();
+                col_f1_sections_impl(rel.cast(), rsi, cx, only_gen)?;
+            }
+            Ok(())
+        })();
+        let mut r_cl = pg_leaf!(RootOpen; i32s_0: 5, p0: rel, i32s_2: ACCESS_SHARE_LOCK);
+        {
+            let _ = r_cl.try_call();
+        };
+        res
+    }
 }
-
-/// Public C entrypoint `sift_col_f1_sections(PG_FUNCTION_ARGS)`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` values on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
     unsafe { pg_result(ptr::null_mut(), || run_sections_sql(fcinfo, false)) };
     0
 }
-
-/// Public C entrypoint `sift_test_col_sections(PG_FUNCTION_ARGS)`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` values on the stack.
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_col_sections(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {

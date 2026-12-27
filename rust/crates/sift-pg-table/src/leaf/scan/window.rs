@@ -1,18 +1,18 @@
 use crate::leaf::scan::*;
 use sift_pg_base::host_result;
-
 fn sc_drop_pin(s: &mut ScanStateRs) {
-    if !s.remote_pf.is_null() {
-        unsafe { sift_tier_pf_close(s.remote_pf) };
-        s.remote_pf = ptr::null_mut();
-    }
-    s.pf_next_g = 0;
-    if !s.pin.is_null() {
-        unsafe { sift_f2_pin_unhold(s.pin.cast()) };
-        s.pin = ptr::null_mut();
+    unsafe {
+        if !s.remote_pf.is_null() {
+            sift_tier_pf_close(s.remote_pf);
+            s.remote_pf = ptr::null_mut();
+        }
+        s.pf_next_g = 0;
+        if !s.pin.is_null() {
+            sift_f2_pin_unhold(s.pin.cast());
+            s.pin = ptr::null_mut();
+        }
     }
 }
-
 pub(super) fn sc_drop_gb(s: &mut ScanStateRs) {
     if !s.gb.is_null() {
         unsafe { sift_f2_gbuf_unhold(s.gb.cast()) };
@@ -20,7 +20,6 @@ pub(super) fn sc_drop_gb(s: &mut ScanStateRs) {
     }
     s.loaded = false;
 }
-
 pub(super) fn sc_release(s: &mut ScanStateRs) {
     sc_drop_gb(s);
     sc_drop_pin(s);
@@ -29,7 +28,6 @@ pub(super) fn sc_release(s: &mut ScanStateRs) {
         s.page = ptr::null_mut();
     }
 }
-
 pub(super) fn sc_restart(s: &mut ScanStateRs) {
     if let Some(c) = s.cursor.as_mut() {
         unsafe {
@@ -43,7 +41,6 @@ pub(super) fn sc_restart(s: &mut ScanStateRs) {
         vp.next = vp.begin;
     }
 }
-
 pub(super) fn sc_cap_root(s: &mut ScanStateRs) -> Result<(), SiftError> {
     let mut eio = CSiftF2PgIo {
         p0: s.rel.cast(),
@@ -64,13 +61,12 @@ pub(super) fn sc_cap_root(s: &mut ScanStateRs) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 unsafe extern "C" fn sc_pf_want_cb(a: *mut c_void, g: u32) -> bool {
-    let s = unsafe { &*a.cast::<ScanStateRs>() };
-    let mut ex = false;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    unsafe {
+        let s = &*a.cast::<ScanStateRs>();
+        let mut ex = false;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_tbl_f2_prune_granule(
                 s.prune,
                 s.rel,
@@ -80,22 +76,19 @@ unsafe extern "C" fn sc_pf_want_cb(a: *mut c_void, g: u32) -> bool {
                 ptr::null(),
                 &mut ex,
             )
-        })
-    };
-    st == SiftStatus::Ok && !ex
+        });
+        st == SiftStatus::Ok && !ex
+    }
 }
-
 fn sc_next_src(
     s: &mut ScanStateRs,
     c: &mut CUnitCursor,
     work: &mut CSiftScanWork,
 ) -> Result<Option<CScanPartRef>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         loop {
             if !c.open {
                 let mut got = false;
-
                 crate::leaf::scan_prune::sp_next_partition_try(
                     s.rel,
                     s.root,
@@ -164,7 +157,6 @@ fn sc_next_src(
         }
     }
 }
-
 fn sc_cur_take(
     s: &mut ScanStateRs,
     c: &mut CUnitCursor,
@@ -217,7 +209,6 @@ fn sc_cur_take(
         cd_off: 0,
     }))
 }
-
 fn sc_list_units(
     s: &mut ScanStateRs,
     c: &mut CUnitCursor,
@@ -225,7 +216,6 @@ fn sc_list_units(
     work: &mut CSiftScanWork,
     base: i64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let old = sift_r3_mcxt_switch(s.cx);
         let res = (|| -> Result<bool, SiftError> {
@@ -263,7 +253,6 @@ fn sc_list_units(
                 }
                 let mut sp: CSiftF2Spans = zeroed();
                 let mut n = 0;
-
                 crate::leaf::scan_prune::pr_spans_try(
                     s.prune,
                     s.rel,
@@ -316,7 +305,6 @@ fn sc_list_units(
         Ok(ok)
     }
 }
-
 pub(super) fn sc_seek(s: &mut ScanStateRs, g: i64) -> Result<bool, SiftError> {
     if g < s.span_lo {
         s.work.rewinds += 1;
@@ -340,7 +328,6 @@ pub(super) fn sc_seek(s: &mut ScanStateRs, g: i64) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 pub(super) fn sc_complete(s: &mut ScanStateRs) -> Result<(), SiftError> {
     if !s.counted {
         let _ = sc_seek(s, i64::MAX)?;
@@ -350,9 +337,7 @@ pub(super) fn sc_complete(s: &mut ScanStateRs) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let w = s.window.as_ref().unwrap();
         let (mut lo, mut hi) = (0usize, (w.n as usize).saturating_sub(1));
@@ -381,16 +366,13 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             if p.cd_off != 0 {
                 tv.cd_entries = (s.par.cast::<u8>().add(p.cd_off)).cast();
             }
-
             sift_col_delta_scan_set_tail(
                 s.delta.cast(),
                 ptr::from_ref(&p.entry).cast(),
                 ptr::from_ref(&tv).cast(),
                 p.manifest_ver,
             );
-
             let mut pin_raw = ptr::null_mut();
-
             sift_r3_pin_open(
                 s.rel,
                 s.store,
@@ -407,7 +389,6 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         }
         if !s.prune.is_null() {
             let mut gm = ptr::null();
-
             sift_rs_col_delta_scan_granule(
                 s.delta.cast(),
                 ptr::from_ref(&p.entry).cast(),
@@ -416,7 +397,6 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 &mut gm,
             )?;
             let mut ex = false;
-
             sift_rs_tbl_f2_prune_granule(
                 s.prune,
                 s.rel,
@@ -470,7 +450,6 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         } else {
             held.cast()
         };
-
         sift_rs_col_delta_scan_attach(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.gb.cast())?;
         if !s.pdel_valid || s.pdel_part != p.entry.part_id {
             let refresh = |index: &mut *mut c_void, snap| -> Result<(), SiftError> {
@@ -491,7 +470,6 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             s.pdel_valid = true;
         }
         let mut ins = 0u16;
-
         crate::leaf::mvcc::vis_inserts_try(
             ptr::from_mut(&mut s.vis).cast(),
             s.gb.cast(),
@@ -507,7 +485,6 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         let mut n = 0u16;
         if ins > 0 {
             let vis_p = ptr::from_mut(&mut s.vis).cast();
-
             crate::leaf::mvcc::vis_deletes_try(
                 vis_p,
                 s.gb.cast(),
@@ -520,7 +497,6 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         if !s.alive_snap.is_null() {
             let mut _an = 0u16;
             let av_p = ptr::from_mut(&mut s.alive_vis).cast();
-
             sift_rs_tbl_f2_vis_granule(
                 av_p,
                 s.gb.cast(),
@@ -552,9 +528,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         Ok(true)
     }
 }
-
 pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let par = &mut *s.par.cast::<crate::leaf::scan_prune::CSiftTblF2Parallel>();
         d_op(
@@ -590,7 +564,6 @@ pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
                         BLCKSZ,
                     );
                     sift_host_free(par.cursor.source.image);
-
                     par.cursor.source.image = ptr::null_mut();
                 }
                 par.next = 0;

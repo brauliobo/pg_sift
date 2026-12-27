@@ -1,14 +1,3 @@
-//! Rust-backed SQL test harnesses for `sift._test_radix_par`, `sift._test_store_*`,
-//! and `sift._test_agg_{guards,query_rls,filter,check,card}` (`#[cfg(feature = "testing")]`),
-//! replacing `agg_exec_tests_c.c` and `agg_exec_tests_bridge.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_ht::{hash_bytes, hash1};
-
 use crate::abi::vec::{CSiftAggSlot64, CSiftRadixShape, CSiftSaltedHT};
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::hash::dist::sift_dist_count;
@@ -17,21 +6,18 @@ use crate::par::exec_bridges::{
     CRadixOutRec, CSiftI128Radix, CSiftStateSum128, sift_rs_radix_test_gen_row,
     sift_rs_radix_test_verify, sift_rs_radix_test_wide_key,
 };
+use crate::test::pg::{SiftTestPgArgs, TestResult, fc_i32, fc_i64, form_tuple, pg_op};
 use crate::vexpr::host::sift_ht_init_ex;
-
-use crate::test::pg::SiftTestPgArgs;
-use crate::test::pg::TestResult;
-use crate::test::pg::fc_i32;
-use crate::test::pg::fc_i64;
-use crate::test::pg::form_tuple;
-use crate::test::pg::pg_op;
-
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, offset_of, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_ht::{hash_bytes, hash1};
 const MODE_WIDE: u32 = 1;
 const MODE_DISTINCT: u32 = 2;
 const MODE_UNGROUPED: u32 = 3;
 use crate::abi::vec::{SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT};
 use sift_abi::format::SIFT_GRANULE_ROWS;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct RadixParams {
@@ -40,7 +26,6 @@ struct RadixParams {
     mode: u32,
     granules: u32,
 }
-
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Default)]
 struct RadixExt {
@@ -48,7 +33,6 @@ struct RadixExt {
     dist: *mut c_void,
     pad: i64,
 }
-
 #[repr(C)]
 struct CRecMerge {
     shape: *const CSiftRadixShape,
@@ -56,9 +40,7 @@ struct CRecMerge {
     dist_bytes: u64,
     ext_copy: u64,
 }
-
 use crate::par::radix::{sift_par_budget_chunks, sift_par_coord_size};
-
 #[inline]
 unsafe fn sift_par_next_morsel(c: *mut c_void, first: *mut u32, n: *mut u32) -> bool {
     unsafe { crate::par::radix::sift_par_next_morsel(c.cast(), first, n) }
@@ -125,7 +107,6 @@ unsafe fn sift_radix_local_finish(l: *mut c_void) {
     unsafe { crate::par::radix_io::sift_radix_local_finish(l.cast()) }
 }
 unsafe extern "C" fn noop_radix_consume(_: *mut c_void, _: *const c_void, _: u32) {}
-
 #[inline]
 unsafe fn sift_radix_sink_new(
     mqh: *mut c_void,
@@ -159,15 +140,12 @@ unsafe fn sift_radix_scan_part(
 unsafe fn sift_rec_merge(m: *mut CRecMerge, rec: *const u8) {
     unsafe { crate::vexpr::host::sift_rec_merge(m.cast(), rec) }
 }
-
 #[inline]
 fn wide_hash(buf: &[u8; 24], nulls: u64) -> u64 {
     hash_bytes(buf) ^ nulls.wrapping_mul(0xBF58_476D_1CE4_E5B9)
 }
-
 #[inline]
 fn slot_cmsm_init(s: &mut CSiftAggSlot64) {
-    // SAFETY: `s.agg_raw` is 32 bytes aligned to 8.
     unsafe {
         let p = s.agg_raw.as_mut_ptr().cast::<i64>();
         *p.add(0) = 0;
@@ -176,10 +154,8 @@ fn slot_cmsm_init(s: &mut CSiftAggSlot64) {
         *p.add(3) = i64::MIN;
     }
 }
-
 #[inline]
 fn slot_cmsm_add(s: &mut CSiftAggSlot64, v: i64) {
-    // SAFETY: `s.agg_raw` holds `[count, sum, min, max]`.
     unsafe {
         let p = s.agg_raw.as_mut_ptr().cast::<i64>();
         *p.add(0) = (*p.add(0)).wrapping_add(1);
@@ -192,16 +168,13 @@ fn slot_cmsm_add(s: &mut CSiftAggSlot64, v: i64) {
         }
     }
 }
-
 unsafe extern "C" fn radix_shape_init(
     _sh: *const CSiftRadixShape,
     s: *mut CSiftAggSlot64,
     _ext: *mut u8,
 ) {
-    // SAFETY: `s` is a valid slot pointer.
     unsafe { slot_cmsm_init(&mut *(s)) };
 }
-
 unsafe extern "C" fn radix_shape_merge(
     _sh: *const CSiftRadixShape,
     dst: *mut CSiftAggSlot64,
@@ -209,7 +182,6 @@ unsafe extern "C" fn radix_shape_merge(
     src: *const CSiftAggSlot64,
     src_ext: *const u8,
 ) {
-    // SAFETY: `dst`, `src`, `dst_ext`, `src_ext` are valid pointers.
     unsafe {
         let dp = (*dst).agg_raw.as_mut_ptr().cast::<i64>();
         let sp = (*src).agg_raw.as_ptr().cast::<i64>();
@@ -231,9 +203,7 @@ unsafe extern "C" fn radix_shape_merge(
         de.sum.n = de.sum.n.wrapping_add(se.sum.n);
     }
 }
-
 fn make_radix_shape(mode: u32) -> CSiftRadixShape {
-    // SAFETY: zero-initialized `CSiftRadixShape` is valid.
     let mut sh: CSiftRadixShape = unsafe { MaybeUninit::zeroed().assume_init() };
     sh.wide_key = mode == MODE_WIDE;
     sh.ext_dist_off = SIFT_HT_NO_EXT;
@@ -247,9 +217,7 @@ fn make_radix_shape(mode: u32) -> CSiftRadixShape {
     }
     sh
 }
-
 unsafe fn radix_scan_morsels(c: *mut c_void, sh: &CSiftRadixShape, p: &RadixParams) {
-    // SAFETY: `c` and `sh` are valid; runs inside PG backend/worker.
     unsafe {
         let l = sift_radix_local_new(c, sh);
         let mut first = 0u32;
@@ -312,26 +280,21 @@ unsafe fn radix_scan_morsels(c: *mut c_void, sh: &CSiftRadixShape, p: &RadixPara
         sift_radix_local_finish(l);
     }
 }
-
 unsafe extern "C" fn radix_merge_block_cb(arg: *mut c_void, block: *const u8, len: u32) {
     let mut off = 0u32;
     while off < len {
-        // SAFETY: record starts with `u32` total length at offset 0.
         let rec = unsafe { block.add(off as usize) };
         let rlen = unsafe { ptr::read_unaligned(rec.cast::<u32>()) };
-        // SAFETY: `arg` is `*mut CRecMerge`.
         unsafe { sift_rec_merge(arg.cast(), rec) };
         off = off.wrapping_add(rlen.max(4));
     }
 }
-
 unsafe fn radix_merge_parts(
     c: *mut c_void,
     sh: &CSiftRadixShape,
     p: &RadixParams,
     sink: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut part = 0u32;
         while sift_par_next_part(c, &mut part) {
@@ -342,7 +305,6 @@ unsafe fn radix_merge_parts(
                 dist_bytes: 0,
                 ext_copy: 0,
             };
-
             sift_ht_init_ex(
                 &mut ht,
                 SIFT_HT_MIN_SLOTS,
@@ -352,7 +314,6 @@ unsafe fn radix_merge_parts(
             );
             ht.inline_ext = sh.inline_ext;
             sift_radix_scan_part(c, part, false, radix_merge_block_cb, (&raw mut m).cast());
-
             if p.mode == MODE_UNGROUPED {
                 let o = CRadixOutRec {
                     id: 0,
@@ -364,7 +325,6 @@ unsafe fn radix_merge_parts(
                     dist: 0,
                     key_ok: false,
                 };
-
                 sift_radix_sink_put(
                     sink,
                     (&raw const o).cast(),
@@ -425,7 +385,6 @@ unsafe fn radix_merge_parts(
                         dist,
                         key_ok,
                     };
-
                     sift_radix_sink_put(
                         sink,
                         (&raw const o).cast(),
@@ -447,11 +406,6 @@ unsafe fn radix_merge_parts(
         }
     }
 }
-
-/// Parallel worker entrypoint called from `sift_radix_test_worker`.
-///
-/// # Safety
-/// `seg`, `toc`, and `err` must be valid PG parallel worker pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_radix_test_worker(
     seg: *mut c_void,
@@ -468,11 +422,9 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
         return st;
     }
     let c = a.p2;
-    // SAFETY: `a.p3` points to `RadixParams` in DSM.
     let p = unsafe { *a.p3.cast::<RadixParams>() };
     let mqh = a.u0 as usize as *mut c_void;
     let sh = make_radix_shape(p.mode);
-    // SAFETY: `c`, `sh`, `mqh` are valid in this parallel worker.
     unsafe {
         if sift_radix_join(c) == 0 {
             radix_scan_morsels(c, &sh, &p);
@@ -493,21 +445,17 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
         Err(st) => st,
     }
 }
-
 unsafe extern "C" fn collect_out_rec_cb(arg: *mut c_void, rec: *const c_void, len: u32) {
     if (len as usize) != size_of::<CRadixOutRec>() {
         return;
     }
-    // SAFETY: `arg` points to `Vec<CRadixOutRec>` and `rec` holds one `CRadixOutRec`.
     let out = unsafe { &mut *arg.cast::<Vec<CRadixOutRec>>() };
     out.push(unsafe { ptr::read_unaligned(rec.cast::<CRadixOutRec>()) });
 }
-
 pub fn run_radix_par(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let seed = fc_i64(fcinfo, 0, err)? as u64;
         let workers = fc_i32(fcinfo, 1, err)?;
@@ -529,7 +477,6 @@ pub fn run_radix_par(
         };
         let sh = make_radix_shape(mode);
         let coord_sz = sift_par_coord_size(max_chunks, workers);
-
         let mut la = SiftTestPgArgs {
             p0: (&raw mut p).cast(),
             u0: coord_sz as u64,
@@ -546,7 +493,6 @@ pub fn run_radix_par(
         let c = la.p2;
         let queues = la.p3;
         let launched = la.n1;
-
         let t0 = std::time::Instant::now();
         let mut got: Vec<CRadixOutRec> = Vec::new();
         {
@@ -586,7 +532,6 @@ pub fn run_radix_par(
         let chunks_used = fin.u2 as i32;
         let n_parts = fin.i0 as u32;
         let spilled = fin.i1 as i32;
-
         let nrows = granules.wrapping_mul(SIFT_GRANULE_ROWS as u32);
         let bad = sift_rs_radix_test_verify(
             p.seed,

@@ -1,5 +1,3 @@
-//! Shared-memory and host leaf modules with no domain dependency.
-
 #[cfg(feature = "host-pg")]
 pub mod bm25_cache;
 pub mod bm25_eval_par;

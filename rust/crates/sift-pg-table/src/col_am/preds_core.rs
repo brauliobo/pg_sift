@@ -1,4 +1,6 @@
+use crate::common::{SK_SEARCHARRAY, pg_alloc_in};
 pub use crate::host::sift_col_wbuf_lookup_ok;
+use crate::types::SiftColPred;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -14,34 +16,25 @@ pub use sift_abi::pg::{
     BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID,
     NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
-pub use sift_pg_core::shred::sift_like_parse;
-
 use sift_col_am::preds::{
     BT_EQ_STRATEGY, BT_GE_STRATEGY, BT_GT_STRATEGY, BT_LE_STRATEGY, BT_LT_STRATEGY, COL_STRAT_NE,
     DATEVAL_NOBEGIN, DATEVAL_NOEND, SIFT_LIKE_INFIX_MIN, USECS_PER_DAY, is_xtime_pair,
 };
-
 use sift_col_api::ColType;
-
-use crate::common::{SK_SEARCHARRAY, pg_alloc_in};
-use crate::types::SiftColPred;
 use sift_pg_base::abi::sift_types::SiftColDef;
+pub use sift_pg_core::shred::sift_like_parse;
 use sift_pg_core::sys::root::col::abi::{SiftColValUnion, SiftColValue};
-
 pub const SIFT_LIKE_CONTAINS: u32 = 1;
 pub const SIFT_LIKE_EQUAL: u32 = 4;
 pub const SIFT_COL_ROUND_DOWN: c_int = 1;
 pub const SIFT_COL_ROUND_UP: c_int = 2;
-
-pub use sift_pg_col::host::types::{CColKeys, CScanKeyView};
-
 pub use sift_pg_col::am::predicate_values::{
     sift_r3_pred_coll_deterministic_try, sift_r3_pred_date_midnight_try,
     sift_r3_pred_db_encoding_allows_like, sift_r3_pred_deconstruct_array_try,
     sift_r3_pred_hash_bytes, sift_r3_pred_numeric_fits_try, sift_r3_pred_numeric_key_try,
     sift_r3_pred_ts_to_tz_try, sift_r3_pred_tz_to_date_try,
 };
-
+pub use sift_pg_col::host::types::{CColKeys, CScanKeyView};
 #[inline]
 pub const fn oid_to_col_type(oid: u32) -> ColType {
     match oid {
@@ -54,7 +47,6 @@ pub const fn oid_to_col_type(oid: u32) -> ColType {
         _ => ColType::Other,
     }
 }
-
 #[inline]
 pub const fn empty_col_value() -> SiftColValue {
     SiftColValue {
@@ -68,7 +60,6 @@ pub const fn empty_col_value() -> SiftColValue {
         tag: 0,
     }
 }
-
 #[inline]
 pub const fn def_shape(def: &SiftColDef) -> c_int {
     if def.lane != 0 || def.col_type != 19 || (def.flags & SIFT_COLD_SHAPE) == 0 {
@@ -82,7 +73,6 @@ pub const fn def_shape(def: &SiftColDef) -> c_int {
         0
     }
 }
-
 #[inline]
 pub const fn strategy_op(s: u16) -> u32 {
     match s {
@@ -95,7 +85,6 @@ pub const fn strategy_op(s: u16) -> u32 {
         _ => 0,
     }
 }
-
 #[inline]
 pub fn key_any(p: &mut SiftColPred, k: &mut CColKeys) {
     p.op = SIFT_COL_CMP_NOTNULL;
@@ -103,12 +92,10 @@ pub fn key_any(p: &mut SiftColPred, k: &mut CColKeys) {
     p.vals = ptr::null();
     k.recheck = true;
 }
-
 #[inline]
 pub const fn key_is_float(t: u32) -> bool {
     t == FLOAT4OID || t == FLOAT8OID
 }
-
 #[inline]
 fn int_bound(floor: i64, exact: bool, strat: &mut c_int, v: &mut i64) -> c_int {
     if !exact && *strat == c_int::from(BT_EQ_STRATEGY) {
@@ -119,7 +106,6 @@ fn int_bound(floor: i64, exact: bool, strat: &mut c_int, v: &mut i64) -> c_int {
     *v = floor.wrapping_add(i64::from(bump));
     1
 }
-
 pub fn xtime_bound_impl(
     coltype: u32,
     argtype: u32,
@@ -127,7 +113,6 @@ pub fn xtime_bound_impl(
     strat: &mut c_int,
     v: &mut i64,
 ) -> Result<c_int, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !is_xtime_pair(oid_to_col_type(coltype), oid_to_col_type(argtype)) {
             return Ok(0);
@@ -188,14 +173,11 @@ pub fn xtime_bound_impl(
         Ok(int_bound(floor, false, strat, v))
     }
 }
-
 pub fn like_prefix_bytes(pat: &[u8], buf: &mut [u8], rest: &mut usize) -> isize {
-    // SAFETY: reads PG database encoding (non-throwing).
     if !unsafe { sift_r3_pred_db_encoding_allows_like() } {
         return -1;
     }
-    let mut n = 0usize;
-    let mut i = 0usize;
+    let (mut n, mut i) = (0usize, 0usize);
     while i < pat.len() && pat[i] != b'%' && pat[i] != b'_' {
         if pat[i] == b'\\' {
             if i + 1 >= pat.len() {
@@ -210,12 +192,10 @@ pub fn like_prefix_bytes(pat: &[u8], buf: &mut [u8], rest: &mut usize) -> isize 
     *rest = i;
     n as isize
 }
-
 #[inline]
 pub const fn like_prefix_exact(pat: &[u8], rest: usize) -> bool {
     rest == pat.len() || (rest + 1 == pat.len() && pat[rest] == b'%')
 }
-
 pub fn like_pred_impl(
     k: &mut CColKeys,
     p: &mut SiftColPred,
@@ -223,7 +203,6 @@ pub fn like_pred_impl(
     starts_with: bool,
     infix: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (pat_ptr, len) = ((*v).v.s, (*v).len as usize);
         let pat = if pat_ptr.is_null() || len == 0 {
@@ -252,7 +231,6 @@ pub fn like_pred_impl(
             if (run as usize) >= SIFT_LIKE_INFIX_MIN {
                 (*v).v.s = buf.cast::<c_char>();
                 (*v).len = run;
-
                 p.op = SIFT_COL_CMP_CONTAINS;
                 p.nvals = 1;
                 p.vals = v.cast_const();
@@ -264,10 +242,8 @@ pub fn like_pred_impl(
             key_any(p, k);
             return Ok(());
         }
-
         (*v).v.s = buf.cast::<c_char>();
         (*v).len = n as u32;
-
         p.op = if !starts_with && rest == len {
             SIFT_COL_CMP_EQ
         } else {
@@ -281,22 +257,18 @@ pub fn like_pred_impl(
         Ok(())
     }
 }
-
 pub fn not_like_pred_impl(
     p: &mut SiftColPred,
     v: *mut SiftColValue,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (pat_ptr, len) = ((*v).v.s, (*v).len as usize);
         let lit = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
         let mut litlen = 0u32;
         let shape = sift_like_parse(pat_ptr.cast::<u8>(), len as u32, lit, &mut litlen);
         debug_assert!((shape as u32) == SIFT_LIKE_CONTAINS || (shape as u32) == SIFT_LIKE_EQUAL);
-
         (*v).v.s = lit.cast::<c_char>();
         (*v).len = litlen;
-
         p.op = if (shape as u32) == SIFT_LIKE_CONTAINS {
             SIFT_COL_CMP_NOTCONTAINS
         } else {
@@ -307,7 +279,6 @@ pub fn not_like_pred_impl(
         Ok(())
     }
 }
-
 pub fn numeric_preds_impl(
     def: &SiftColDef,
     key: &CScanKeyView,
@@ -316,9 +287,7 @@ pub fn numeric_preds_impl(
 ) -> Result<bool, sift_host::SiftError> {
     let st_num = key.sk_strategy;
     let typmod_held = key.att_typmod >= 0;
-
     if (key.sk_flags as u32 & SK_SEARCHARRAY) != 0 {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
             if st_num != BT_EQ_STRATEGY {
                 key_any(p, k);
@@ -362,7 +331,6 @@ pub fn numeric_preds_impl(
             return Ok(true);
         }
     }
-
     let Some((down, up)) = numeric_round_bounds(c_int::from(def.scale), key.sk_argument)? else {
         key_any(p, k);
         return Ok(true);
@@ -381,14 +349,12 @@ pub fn numeric_preds_impl(
     } else {
         up
     };
-    // SAFETY: `v` is freshly allocated.
     unsafe { *v = cv };
     p.op = strategy_op(st_num);
     p.nvals = 1;
     p.vals = v.cast_const();
     Ok(true)
 }
-
 pub fn leaf_decides(
     def: &SiftColDef,
     base: u32,
@@ -404,25 +370,21 @@ pub fn leaf_decides(
         if collid == 0 {
             return Ok(true);
         }
-        let det = sift_pg_base::guard::host_out(false, |output, eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_coll_deterministic_try(collid, output, eb) }
+        let det = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_pred_coll_deterministic_try(collid, output, eb)
         })?;
         return Ok(det);
     }
     Ok(true)
 }
-
 #[inline]
 const fn is_bytes_type(def: &SiftColDef) -> bool {
     def.col_type == SIFT_COLT_TEXT
         || def.col_type == SIFT_COLT_UUID
         || def.col_type == SIFT_COLT_BYTEA
 }
-
 #[inline]
 fn same_constant(def: &SiftColDef, a: &SiftColValue, b: &SiftColValue) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if is_bytes_type(def) {
             if a.len != b.len {
@@ -440,24 +402,21 @@ fn same_constant(def: &SiftColDef, a: &SiftColValue, b: &SiftColValue) -> bool {
         a.v.i == b.v.i
     }
 }
-
 #[inline]
 fn constant_hash(def: &SiftColDef, v: &SiftColValue) -> u32 {
-    if is_bytes_type(def) {
-        // SAFETY: string constant has `v.len` bytes; `hash_bytes` does not throw.
-        return unsafe { sift_r3_pred_hash_bytes(v.v.s.cast::<u8>(), v.len as c_int) };
+    unsafe {
+        if is_bytes_type(def) {
+            return sift_r3_pred_hash_bytes(v.v.s.cast::<u8>(), v.len as c_int);
+        }
+        let x = v.v.i as u64;
+        ((x.wrapping_mul(11_400_714_819_323_198_485u64)) >> 32) as u32
     }
-    // SAFETY: non-bytes constant stores integer payload in `v.i`.
-    let x = unsafe { v.v.i as u64 };
-    ((x.wrapping_mul(11_400_714_819_323_198_485u64)) >> 32) as u32
 }
-
 fn common_constants(
     def: &SiftColDef,
     cut: &mut SiftColPred,
     by: &SiftColPred,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ncut = cut.nvals.max(0) as usize;
         let nby = by.nvals.max(0) as usize;
@@ -471,7 +430,6 @@ fn common_constants(
         let kept = pg_alloc_in(ptr::null_mut(), ncut * size_of::<SiftColValue>(), false)?
             .cast::<SiftColValue>();
         let mut m = 0usize;
-
         if (ncut as i64) * (nby as i64) <= 256 {
             for cv in cslice {
                 if bslice.iter().any(|bv| same_constant(def, cv, bv)) {
@@ -508,29 +466,24 @@ fn common_constants(
                 }
             }
         }
-
         Ok(commit_narrowed_vals(cut, kept, m, ncut))
     }
 }
-
 pub(super) fn deconstruct_array_arg(
     arg: usize,
 ) -> Result<(u32, *mut usize, *mut bool, usize), sift_host::SiftError> {
     let (elemtype, elems, nulls, n) = sift_pg_base::guard::host_out(
         (0u32, ptr::null_mut(), ptr::null_mut(), 0),
-        |(elemtype, elems, nulls, n), eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_deconstruct_array_try(arg, elemtype, elems, nulls, n, eb) }
+        |(elemtype, elems, nulls, n), eb| unsafe {
+            sift_r3_pred_deconstruct_array_try(arg, elemtype, elems, nulls, n, eb)
         },
     )?;
     Ok((elemtype, elems, nulls, n.max(0) as usize))
 }
-
 fn numeric_round_bounds(
     scale: c_int,
     datum: usize,
 ) -> Result<Option<(i64, i64)>, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let fits = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_r3_pred_numeric_fits_try(scale, datum, output, eb)
@@ -538,12 +491,10 @@ fn numeric_round_bounds(
         if !fits {
             return Ok(None);
         }
-
         let mut up = 0i64;
         let down = sift_pg_base::guard::host_out(0i64, |down, eb| {
             sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN, down, eb)
         })?;
-
         sift_pg_base::host_result!(sift_r3_pred_numeric_key_try(
             scale,
             datum,
@@ -553,7 +504,6 @@ fn numeric_round_bounds(
         Ok(Some((down, up)))
     }
 }
-
 fn commit_narrowed_vals(
     pred: &mut SiftColPred,
     kept: *mut SiftColValue,
@@ -561,7 +511,6 @@ fn commit_narrowed_vals(
     orig_n: usize,
 ) -> bool {
     if m == 0 || m == orig_n {
-        // SAFETY: frees temporary PG allocation.
         unsafe { sift_r3_pred_pfree(kept.cast()) };
         return m > 0;
     }
@@ -569,10 +518,8 @@ fn commit_narrowed_vals(
     pred.vals = kept.cast_const();
     true
 }
-
 #[inline]
 fn within_bound(bound: &SiftColPred, v: i64) -> bool {
-    // SAFETY: `bound.vals` has at least 1 integer entry.
     let c = unsafe { (*bound.vals).v.i };
     match bound.op {
         SIFT_COL_CMP_LT => v < c,
@@ -581,12 +528,10 @@ fn within_bound(bound: &SiftColPred, v: i64) -> bool {
         _ => v >= c,
     }
 }
-
 fn bounded_constants(
     list: &mut SiftColPred,
     bound: &SiftColPred,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = list.nvals.max(0) as usize;
         if n == 0 {
@@ -605,9 +550,7 @@ fn bounded_constants(
         Ok(commit_narrowed_vals(list, kept, m, n))
     }
 }
-
 pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = preds.len();
         for i in 0..n {
@@ -646,14 +589,11 @@ pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sif
         Ok(true)
     }
 }
-
 pub fn def_is_present(def: &SiftColDef) -> bool {
     if def.path.is_null() {
         return false;
     }
-    // SAFETY: `def.path` is a valid C string.
     let bytes = unsafe { core::ffi::CStr::from_ptr(def.path) }.to_bytes();
     bytes.len() > 8 && bytes.ends_with(b"#present")
 }
-
 pub use crate::types::sift_cpg_pfree as sift_r3_pred_pfree;

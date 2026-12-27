@@ -1,17 +1,12 @@
-//! C-ABI layout mirrors for Format 2 cardinality statistics (`card.rs`).
-
-use core::ffi::c_int;
-use core::mem::{offset_of, size_of};
-use sift_abi::HostMemCtx;
-
-use sift_abi::ffi::CSiftCardZone;
-
 use super::{CSiftCardJoint, SIFT_CARD_JOINT_MAX};
 use crate::consts::SIFT_AGG_CARD_PARTS;
 use crate::stats::card_shm::CCardShmKey;
+use core::ffi::c_int;
+use core::mem::{offset_of, size_of};
+use sift_abi::HostMemCtx;
+use sift_abi::ffi::CSiftCardZone;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
-
 /// C-ABI mirror of `CardRel` (`src/col/f2/agg/card_int.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -21,7 +16,6 @@ pub(super) struct CCardRel {
     pub schema_hash: u32,
     pub store: *const sift_pg_table::types::CSiftF2Store,
 }
-
 /// C-ABI mirror of `F2CardPart` (`src/col/f2/agg/card_int.h`, 352 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -33,7 +27,6 @@ pub(super) struct CF2CardPart {
     pub gnrows: *mut u32,
     pub phys: *mut i16,
 }
-
 /// C-ABI mirror of `F2CardView` (`src/col/f2/agg/card_int.h`, 6040 bytes).
 #[repr(C)]
 #[allow(missing_debug_implementations)]
@@ -57,15 +50,11 @@ pub struct CF2CardView {
     pub joints: [CSiftCardJoint; SIFT_CARD_JOINT_MAX],
     pub(super) chosen: [CF2CardPart; SIFT_AGG_CARD_PARTS],
 }
-
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 pub use sift_pg_base::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;
-
-pub use sift_pg_f2_storage::storage::root::cache::CSiftPlanSnapshot;
-
 /// C-ABI mirror of `SiftVariantExcSummary` (`src/col/f2/meta.h`, 16 bytes).
 pub(super) use sift_pg_f2_storage::manifest::col_delta_idx::CSiftVariantExcSummary;
-
+pub use sift_pg_f2_storage::storage::root::cache::CSiftPlanSnapshot;
 const _: () = {
     assert!(size_of::<CCardRel>() == 24);
     assert!(size_of::<CF2CardPart>() == 352);

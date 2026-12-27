@@ -1,5 +1,4 @@
 //! C-ABI data shared by aggregate execution and `sift-ffi` (externs).
-
 #[cfg(feature = "host-pg")]
 use core::ffi::c_int;
 #[cfg(feature = "host-pg")]
@@ -11,7 +10,6 @@ use sift_abi::SiftStatus;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
 use sift_pg_core::sys::simd::col_kern::SiftColKernels;
-
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_f2e_pg_collate_is_c(collid: u32) -> bool;
@@ -217,17 +215,13 @@ unsafe extern "C" {
     pub fn sift_gpu_pg_family(rel: *mut c_void, index: i64, family: *mut u64) -> SiftStatus;
     pub fn sift_gpu_pg_tag(node: *mut c_void, tag: *mut i64) -> SiftStatus;
     pub fn sift_gpu_pg_cursor(es: *const c_void, eflags: c_int) -> u32;
-
     pub fn sift_tgv_two_state_tail(st: *mut sift_abi::PgCustomScanState) -> *mut c_void;
 }
-
 unsafe extern "C" {
     pub static sift_colk: *const SiftColKernels;
 }
-
 #[cfg(feature = "host-pg")]
 pub use sift_pg_bm25::pg_a::host::ranges::BufFileCreateTemp;
-
 #[cfg(feature = "host-pg")]
 pub use sift_pg_bm25::pg_b::pg_syms::{
     ExecEndNode, InitMaterializedSRF, add_column_to_pathtarget, create_empty_pathtarget,
@@ -236,12 +230,10 @@ pub use sift_pg_bm25::pg_b::pg_syms::{
     tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap, tuplestore_end,
     tuplestore_puttupleslot,
 };
-
 #[cfg(feature = "host-pg")]
 mod vector;
 #[cfg(feature = "host-pg")]
 pub use vector::vector_leaf;
-
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub(crate) fn sift_ile_coercion(node: *mut c_void, out: *mut u64) -> SiftStatus;
@@ -256,7 +248,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(crate) fn sift_ile_cost_params(out: *mut u64) -> SiftStatus;
 }
-
 #[cfg(feature = "host-pg")]
 mod two;
 #[cfg(feature = "host-pg")]

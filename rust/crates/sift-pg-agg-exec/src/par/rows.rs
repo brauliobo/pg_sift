@@ -1,34 +1,21 @@
-//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/rows.c` (314 LOC).
-//!
-//! 100% pure Rust parallel Top-N of rows on compute threads: zero PG allocations,
-//! zero `ereport`, zero C shell needed.
-
+use crate::abi::agg::CSiftParArenas;
+use crate::c::sift_host_limit_get;
+use crate::group::cmp::CSiftArena;
+use crate::par::derive::CSiftStrRef;
 use crate::par::distinct::SIFT_ERR_WORK_MEM;
-use crate::par::group::SIFT_ARENA_ALIGN;
-use crate::par::group::SIFT_ERR_INVALID_PARAM;
+use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_ERR_INVALID_PARAM};
+use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_pg_core::sys::runtime::shm_par::{
     sift_bound_init, sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill,
     sift_par_topk_init, sift_par_topk_offer,
 };
-
-use crate::c::sift_host_limit_get;
-use crate::group::cmp::CSiftArena;
-use crate::par::tseries::CSiftErr;
-
-use crate::abi::agg::CSiftParArenas;
-use crate::par::derive::CSiftStrRef;
-
 pub const SIFT_PAR_ROWS_MAX_KEYS: usize = 12;
 use crate::consts::SIFT_PAR_ROWS_K_MAX;
 const STR_BYTES_MAX: usize = 64 << 10;
-
-// Offsets used by helper pointer arithmetic in `par_rows.rs`.
-
 type FillFn = unsafe extern "C" fn(
     arg: *mut c_void,
     t: c_int,
@@ -38,12 +25,9 @@ type FillFn = unsafe extern "C" fn(
     batch: *mut CSiftParRowsBatch,
     err: *mut CSiftErr,
 ) -> bool;
-
 type EmitFn = unsafe extern "C" fn(arg: *mut c_void, row: *const CSiftParRowsRow);
-
 type TopKBetterFn = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void) -> bool;
 type TopKStoreFn = unsafe extern "C" fn(*mut c_void, *const c_void, *mut CSiftParTopK) -> bool;
-
 /// C-ABI mirror of `SiftParTopK` (`src/core/sift.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -57,7 +41,6 @@ pub struct CSiftParTopK {
     pub store: Option<TopKStoreFn>,
     pub ctx: *const c_void,
 }
-
 /// C-ABI mirror of `SiftParRowsSpec` (`src/agg/par/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -69,7 +52,6 @@ pub struct CSiftParRowsSpec {
     pub _pad: u8,
     pub k: u16,
 }
-
 /// C-ABI mirror of `SiftParRowsHooks` (`src/agg/par/ffi.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -78,7 +60,6 @@ pub struct CSiftParRowsHooks {
     pub emit: Option<EmitFn>,
     pub arg: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftParRowsBatch` (`src/agg/par/ffi.h`, size 304).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -90,7 +71,6 @@ pub struct CSiftParRowsBatch {
     pub isnull: [*const u8; SIFT_PAR_ROWS_MAX_KEYS],
     pub str_vals: [*const CSiftStrRef; SIFT_PAR_ROWS_MAX_KEYS],
 }
-
 /// C-ABI mirror of `SiftParRowsRow` (`src/agg/par/ffi.h`, size 312).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -100,7 +80,6 @@ pub struct CSiftParRowsRow {
     pub str_vals: [CSiftStrRef; SIFT_PAR_ROWS_MAX_KEYS],
     pub isnull: [bool; SIFT_PAR_ROWS_MAX_KEYS],
 }
-
 /// C-ABI mirror of `SiftParOps` (`src/core/scan_types.h`, size 88).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -130,24 +109,19 @@ pub struct CSiftParOps {
     pub finish: Option<unsafe extern "C" fn(*mut c_void)>,
     pub overflow_drain: Option<unsafe extern "C" fn(*mut c_void, *const c_void, u32)>,
 }
-
-// SAFETY: `CSiftParOps` holds only static function pointers and null pointers.
 unsafe impl Sync for CSiftParOps {}
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 union RowKeyVal {
     word: i64,
     str_ref: CSiftStrRef,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct RowKey {
     v: RowKeyVal,
     isnull: bool,
 }
-
 #[repr(C)]
 struct RowEnt {
     tid: u64,
@@ -157,7 +131,6 @@ struct RowEnt {
     len: usize,
     keys: [RowKey; 0],
 }
-
 #[repr(C)]
 struct CSiftParRows {
     sp: CSiftParRowsSpec,
@@ -168,13 +141,10 @@ struct CSiftParRows {
     merge: CSiftArena,
     tk: *mut CSiftParTopK,
 }
-
 #[inline]
 fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
     let n = a.len.min(b.len) as usize;
     if n > 0 {
-        // SAFETY: `a.p` and `b.p` cover `n` readable bytes.
-        // SAFETY: `b.p` covers `n` readable bytes.
         let (sa, sb) = unsafe { (slice::from_raw_parts(a.p, n), slice::from_raw_parts(b.p, n)) };
         match sa.cmp(sb) {
             core::cmp::Ordering::Less => return -1,
@@ -188,9 +158,7 @@ fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
         core::cmp::Ordering::Equal => 0,
     }
 }
-
 unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *const c_void) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sp, a, b) = (
             &*ctx.cast::<CSiftParRowsSpec>(),
@@ -218,8 +186,7 @@ unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *cons
             let c = if sp.is_str[j] {
                 cmp_str_ref(&x.v.str_ref, &y.v.str_ref)
             } else {
-                let xv = x.v.word;
-                let yv = y.v.word;
+                let (xv, yv) = (x.v.word, y.v.word);
                 if xv < yv { -1 } else { i32::from(xv > yv) }
             };
             if c != 0 {
@@ -229,9 +196,7 @@ unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *cons
         a.tid < b.tid
     }
 }
-
 unsafe fn rebase_text(sp: &CSiftParRowsSpec, e: &mut RowEnt, mut buf: *mut u8) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         e.buf = buf;
         let keys = e.keys.as_mut_ptr();
@@ -251,14 +216,11 @@ unsafe fn rebase_text(sp: &CSiftParRowsSpec, e: &mut RowEnt, mut buf: *mut u8) {
         }
     }
 }
-
 unsafe fn compact_text(tk: &mut CSiftParTopK, dst: *const RowEnt, need: usize) -> *mut u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = &*tk.ctx.cast::<CSiftParRowsSpec>();
         let mut live = [ptr::null_mut::<RowEnt>(); SIFT_PAR_ROWS_K_MAX];
-        let mut n = 0usize;
-        let mut bytes = need;
+        let (mut n, mut bytes) = (0usize, need);
         for i in 0..(tk.n as usize) {
             let e = tk.slot.add(i * tk.elem_size).cast::<RowEnt>();
             let elen = (*e).len;
@@ -271,7 +233,6 @@ unsafe fn compact_text(tk: &mut CSiftParTopK, dst: *const RowEnt, need: usize) -
         if bytes > tk.str_arena.cap {
             return ptr::null_mut();
         }
-        // Sort by ascending buffer address so `ptr::copy` shifts monotonically downward.
         live[..n].sort_by_key(|&e| (*e).buf as usize);
         tk.str_arena.used = 0;
         for &e_ptr in &live[..n] {
@@ -283,7 +244,6 @@ unsafe fn compact_text(tk: &mut CSiftParTopK, dst: *const RowEnt, need: usize) -
         }
         for i in 0..(tk.n as usize) {
             let e = tk.slot.add(i * tk.elem_size).cast::<RowEnt>();
-
             if e.cast_const() != dst && (*e).len == 0 {
                 (*e).buf = ptr::null_mut();
                 (*e).cap = 0;
@@ -292,13 +252,11 @@ unsafe fn compact_text(tk: &mut CSiftParTopK, dst: *const RowEnt, need: usize) -
         tk.str_arena.alloc(need, 1, false).cast::<u8>()
     }
 }
-
 unsafe extern "C" fn row_store(
     dst: *mut c_void,
     cand: *const c_void,
     tk_ptr: *mut sift_pg_core::sys::runtime::shm_par::CParTopK,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
         let tk = &mut *tk_ptr;
@@ -307,8 +265,7 @@ unsafe extern "C" fn row_store(
             &*cand.cast::<RowEnt>(),
             &mut *dst.cast::<RowEnt>(),
         );
-        let nkeys = usize::from(sp.nkeys);
-        let mut len = 0usize;
+        let (nkeys, mut len) = (usize::from(sp.nkeys), 0usize);
         for (j, rk) in sift_pg_base::guard::opt_slice(r.candidate, nkeys)
             .iter()
             .enumerate()
@@ -349,10 +306,8 @@ unsafe extern "C" fn row_store(
         true
     }
 }
-
 #[inline]
 fn beaten(sp: &CSiftParRowsSpec, bound: u64, b: &CSiftParRowsBatch, i: usize) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sp.is_str[0] || bound == 0 {
             return false;
@@ -364,7 +319,6 @@ fn beaten(sp: &CSiftParRowsSpec, bound: u64, b: &CSiftParRowsBatch, i: usize) ->
         sift_bound_key_i64(k0, sp.desc[0]) < bound
     }
 }
-
 unsafe extern "C" fn rows_phase1(
     vr: *mut c_void,
     t: c_int,
@@ -374,7 +328,6 @@ unsafe extern "C" fn rows_phase1(
     done: *mut u32,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *vr.cast::<CSiftParRows>();
         *done = 0;
@@ -437,7 +390,6 @@ unsafe extern "C" fn rows_phase1(
                     c"parallel Top-N: the arena of the K best has no room for the text keys"
                         .as_ptr(),
                 );
-
                 return false;
             }
         }
@@ -454,9 +406,7 @@ unsafe extern "C" fn rows_phase1(
         true
     }
 }
-
 unsafe extern "C" fn rows_finish(vr: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *vr.cast::<CSiftParRows>();
         let Some((sorted, n)) =
@@ -492,8 +442,6 @@ unsafe extern "C" fn rows_finish(vr: *mut c_void) {
         }
     }
 }
-
-/// Exported `SiftParOps` table for parallel Top-N rows (`sift_par_rows_ops`).
 #[unsafe(no_mangle)]
 pub static sift_par_rows_ops: CSiftParOps = CSiftParOps {
     feed_slot: ptr::null(),
@@ -509,32 +457,22 @@ pub static sift_par_rows_ops: CSiftParOps = CSiftParOps {
     finish: Some(rows_finish),
     overflow_drain: None,
 };
-
-/// Checks if a granule zone is excluded by the current Top-N bound (`sift_par_rows_excludes`).
-///
-/// # Safety
-/// `r_raw` must be a valid `SiftParRows *`.
 pub unsafe extern "C" fn sift_par_rows_excludes(
     r_raw: *const c_void,
     min: i64,
     max: i64,
     has_null: bool,
 ) -> bool {
-    // SAFETY: `r_raw` is valid.
-    let r = unsafe { &*r_raw.cast::<CSiftParRows>() };
-    // SAFETY: reads atomic bound.
-    let bound = unsafe { sift_bound_load((&raw const r.bound).cast()) };
-    if r.sp.is_str[0] || bound == 0 || (has_null && r.sp.nulls_first[0]) {
-        return false;
+    unsafe {
+        let r = &*r_raw.cast::<CSiftParRows>();
+        let bound = sift_bound_load((&raw const r.bound).cast());
+        if r.sp.is_str[0] || bound == 0 || (has_null && r.sp.nulls_first[0]) {
+            return false;
+        }
+        let best = if r.sp.desc[0] { max } else { min };
+        sift_bound_key_i64(best, r.sp.desc[0]) < bound
     }
-    let best = if r.sp.desc[0] { max } else { min };
-    sift_bound_key_i64(best, r.sp.desc[0]) < bound
 }
-
-/// Creates a `SiftParRows` state in worker 0's boot arena (`sift_par_rows_create`).
-///
-/// # Safety
-/// `ar_raw`, `spec`, `hooks`, and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_rows_create(
     ar_raw: *mut c_void,
@@ -542,7 +480,6 @@ pub unsafe extern "C" fn sift_par_rows_create(
     hooks: *const CSiftParRowsHooks,
     err: *mut CSiftErr,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ar = ar_raw.cast::<CSiftParArenas>();
         let (sp, arenas) = (&*spec, &mut *ar);
@@ -559,10 +496,8 @@ pub unsafe extern "C" fn sift_par_rows_create(
                 0,
                 c"parallel Top-N: the sort columns or K".as_ptr(),
             );
-
             return ptr::null_mut();
         }
-
         let ent_bytes = offset_of!(RowEnt, keys) + usize::from(sp.nkeys) * size_of::<RowKey>();
         let merge_bytes = 2 * nw * usize::from(sp.k) * size_of::<*const c_void>();
         let r_ptr = boot
@@ -588,10 +523,8 @@ pub unsafe extern "C" fn sift_par_rows_create(
                 0,
                 c"parallel Top-N: no room for the state".as_ptr(),
             );
-
             return ptr::null_mut();
         }
-
         let r = &mut *r_ptr;
         r.sp = *sp;
         r.hooks = *hooks;
@@ -605,7 +538,6 @@ pub unsafe extern "C" fn sift_par_rows_create(
             high_water: 0,
         };
         sift_bound_init((&raw mut r.bound).cast(), 0);
-
         let has_text = sp.is_str[..usize::from(sp.nkeys)].iter().any(|&b| b);
         for t in 0..nw {
             let work = &mut (*ar).w[t].work;
@@ -632,7 +564,6 @@ pub unsafe extern "C" fn sift_par_rows_create(
                     0,
                     c"parallel Top-N: an arena is too small for its K best".as_ptr(),
                 );
-
                 return ptr::null_mut();
             }
         }

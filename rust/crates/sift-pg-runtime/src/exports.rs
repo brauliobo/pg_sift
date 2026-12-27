@@ -1,5 +1,3 @@
-//! Public module paths exported by the static library.
-
 pub mod core_runtime {
     pub use crate::runtime::arena as arena_ffi;
     pub use crate::runtime::codec as codec_bridge_ffi;
@@ -17,12 +15,10 @@ pub mod core_runtime {
     pub use crate::runtime::shm_par;
     pub use crate::runtime::spool as spool_ffi;
 }
-
 #[cfg(feature = "host-pg")]
 pub mod maint_pg_ffi {
     pub use crate::maint::*;
 }
-
 pub mod tbc_rest_ffi {
     #[cfg(feature = "host-pg")]
     pub use crate::shm::{agg_join as agg_join_ffi, *};

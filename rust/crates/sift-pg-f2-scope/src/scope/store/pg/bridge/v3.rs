@@ -1,17 +1,9 @@
-//! `SIFT_HOST_TRY`-guarded Rust-to-Rust bridges replacing the old temporary C
-//! trampolines (`sift_pg_over_*`, `sift_pg_scan_*`, `sift_pg_v3_*`,
-//! `sift_pg_w4_*`, `sift_pg_dims_*`, `sift_pg_slot_*`, `sift_pg_decode_*`).
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::SiftScopePairMapC;
-
 use crate::scope::store::abi::CFuseScope;
 use crate::scope::store::pg::host_try_copy;
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sift_pg_v3_probe_pairs(
     heap: *mut HostRel,
     rel: *mut HostRel,
@@ -38,7 +30,6 @@ pub(crate) unsafe fn sift_pg_v3_probe_pairs(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_v3_probe_edited(
     p: *mut crate::scope::store::structs::CScopeParts,
     out: *mut *mut SiftScopePairMapC,
@@ -51,7 +42,6 @@ pub(crate) unsafe fn sift_pg_v3_probe_edited(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
     p: *mut crate::scope::store::structs::CScopeParts,
     ch_out: *mut *mut i64,
@@ -66,7 +56,6 @@ pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_v3_range_resume_start(
     ow: *mut c_void,
     ord: i32,
@@ -89,7 +78,6 @@ pub(crate) unsafe fn sift_pg_v3_range_resume_start(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
     ow: *mut c_void,
     h: *mut c_void,
@@ -114,7 +102,6 @@ pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_fuse_pm_view(
     h: *mut c_void,
     fs: *const CFuseScope,
@@ -132,7 +119,6 @@ pub(crate) unsafe fn sift_pg_fuse_pm_view(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_pck2_overlay_pm(
     sec: *const c_void,
     nkeys: u32,

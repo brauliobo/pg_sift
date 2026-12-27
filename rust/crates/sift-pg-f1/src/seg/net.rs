@@ -1,17 +1,4 @@
-//! Format 1 net pre-aggregates sidecar for dirty units (`seg/net.c` cutover).
-
-use crate::common::host_out;
-use crate::seg::core::cseg_live_impl;
-use crate::seg::core::seg_read_impl;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::SiftErrBuf;
-use sift_host::SiftError;
-
-use crate::common::check_host_st;
+use crate::common::{check_host_st, host_out};
 use crate::core::enc::sift_cchunk_zone_keys;
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::wide::SiftW128C;
@@ -19,6 +6,7 @@ use crate::core::{SIFT_COLENC_ISTR, SIFT_COLZ_JNULL, SiftCChunkC, SiftCUnitViewC
 use crate::pagg::build::sift_cpagg_leaf_in;
 use crate::pagg::rollup_read::sift_cpagg_cube_like;
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
+use crate::seg::core::{cseg_live_impl, seg_read_impl};
 use crate::seg::{
     SEGMENT_PAGE_PAYLOAD_BYTES, SIFT_COL_PAD, SIFT_SEG_NET, SiftColSegmentC, payload_bytes,
     seg_corrupt, sift_r3_cchunk_decode, sift_r3_cseg_agg, sift_r3_cseg_cube, sift_r3_cseg_ecube,
@@ -29,11 +17,15 @@ use crate::table::col::api::SIFT_COLS_VAR;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, host_realloc};
-
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(crate) const NET_MAGIC: u32 = 0x5445_474E;
 pub(crate) const NET_TRAILER: u64 = 16;
 pub(crate) const NET_NONE: u32 = u32::MAX;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct NetHeaderC {
@@ -46,7 +38,6 @@ pub(crate) struct NetHeaderC {
     pub blob_off: u64,
     pub len: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct NetUnitC {
@@ -55,7 +46,6 @@ pub(crate) struct NetUnitC {
     pub pad: u32,
     pub off: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, PartialEq)]
 pub(crate) struct NetAggC {
@@ -71,7 +61,6 @@ pub(crate) struct NetAggC {
     has_sums: u32,
     pub pad: u32,
 }
-
 #[repr(C)]
 pub(crate) struct SegNetC {
     h: NetHeaderC,
@@ -81,12 +70,10 @@ pub(crate) struct SegNetC {
     cap: [usize; 2],
     pub at: u64,
 }
-
 #[inline]
 pub(crate) fn col_nwords(n: u32) -> usize {
     (n as usize).div_ceil(64).div_ceil(8) * 8
 }
-
 #[inline]
 pub(crate) fn put_agg(a: &SiftCAggC) -> NetAggC {
     NetAggC {
@@ -103,9 +90,7 @@ pub(crate) fn put_agg(a: &SiftCAggC) -> NetAggC {
         pad: 0,
     }
 }
-
 pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
@@ -119,7 +104,6 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                     )));
                 }
                 let mut trailer = [0u64; 2];
-
                 seg_read_impl(
                     seg,
                     size - NET_TRAILER,
@@ -160,7 +144,6 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                     )));
                 }
                 let units_bytes = (s.nsb as usize) * size_of::<NetUnitC>();
-
                 nr.unit = host_alloc(s.mcxt, units_bytes.max(1), 8, false).cast();
                 nr.agg = host_alloc(
                     s.mcxt,
@@ -169,7 +152,6 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                     true,
                 )
                 .cast();
-
                 seg_read_impl(seg, nr.at + nr.h.units_off, units_bytes, nr.unit.cast())?;
                 for u in 0..s.nsb {
                     let nu = &*nr.unit.add(u as usize);
@@ -187,13 +169,11 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
         Ok(pv.net.cast())
     }
 }
-
 pub(crate) unsafe fn live_dead_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     live: *mut u64,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dirty =
             sift_pg_base::guard::result_out(false, |output| sift_r3_unit_dirty(seg, u, output))?;
@@ -210,29 +190,26 @@ pub(crate) unsafe fn live_dead_impl(
         Ok(n - alive)
     }
 }
-
 pub(crate) unsafe fn net_has_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     ndead: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: loads net header if present.
-    let n = unsafe { seg_net(seg) }?;
-    if n.is_null() {
-        return Ok(false);
+    unsafe {
+        let n = seg_net(seg)?;
+        if n.is_null() {
+            return Ok(false);
+        }
+        let nu = &*(*n).unit.add(u as usize);
+        Ok(nu.ndead == ndead && (nu.len[0] + nu.len[1]) > 0)
     }
-    // SAFETY: `u < nsb`.
-    let nu = unsafe { &*(*n).unit.add(u as usize) };
-    Ok(nu.ndead == ndead && (nu.len[0] + nu.len[1]) > 0)
 }
-
 pub(crate) unsafe fn net_blob_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     kind: c_int,
     len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = seg_net(seg)?;
         let k = kind as usize;
@@ -241,7 +218,6 @@ pub(crate) unsafe fn net_blob_impl(
         if *len_out == 0 {
             return Ok(ptr::null());
         }
-
         let wr = &mut *w;
         if (*len_out as usize) > wr.cap[k] {
             wr.cap[k] = (*len_out as usize).max(2 * wr.cap[k]);
@@ -260,14 +236,12 @@ pub(crate) unsafe fn net_blob_impl(
         Ok(wr.buf[k])
     }
 }
-
 pub(crate) unsafe fn net_agg_impl(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     a: *mut SiftCAggC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = seg_net(seg)?;
         let c = col as usize;
@@ -283,7 +257,6 @@ pub(crate) unsafe fn net_agg_impl(
         if x.nvals == u32::MAX {
             return Ok(false);
         }
-
         *a = SiftCAggC {
             nvals: x.nvals,
             nnull: x.nnull,
@@ -302,23 +275,20 @@ pub(crate) unsafe fn net_agg_impl(
             flags: x.flags,
             has_sums: x.has_sums != 0,
         };
-
         Ok(true)
     }
 }
-
 pub(crate) fn net_schema_ok(seg: &SiftColSegmentC) -> bool {
-    // SAFETY: `seg.schema` is valid.
-    let sc = unsafe { &*seg.schema };
-    for c in 0..(sc.ncols as usize) {
-        // SAFETY: `c < ncols`.
-        if unsafe { (*sc.cols.add(c)).parent } >= 0 {
-            return false;
+    unsafe {
+        let sc = &*seg.schema;
+        for c in 0..(sc.ncols as usize) {
+            if (*sc.cols.add(c)).parent >= 0 {
+                return false;
+            }
         }
+        true
     }
-    true
 }
-
 pub(crate) unsafe fn net_unit(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -328,16 +298,13 @@ pub(crate) unsafe fn net_unit(
     ecube: *mut StringInfoDataC,
     agg: &mut [SiftCAggC],
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let (r, sc) = (*s.sbdir.add(u as usize), &*s.schema);
-        let ncols = sc.ncols as usize;
-        let nl = r.nrows - ndead;
+        let (ncols, nl) = (sc.ncols as usize, r.nrows - ndead);
         let (mut len, mut clen, mut elen, mut xlen) = (0u32, 0u32, 0u32, 0u32);
         let (mut rec, mut cb, mut eb_ptr, mut xb) =
             (ptr::null(), ptr::null(), ptr::null(), ptr::null());
-
         for (f, lp, pp) in [
             (
                 sift_r3_cseg_unit
@@ -357,7 +324,6 @@ pub(crate) unsafe fn net_unit(
         }
         sift_r3_cseg_ecube(seg, u, &mut elen, &mut eb_ptr)?;
         sift_r3_cseg_xcube(seg, u, &mut xlen, &mut xb)?;
-
         if (clen + elen) == 0 || !xb.is_null() {
             return Ok(false);
         }
@@ -387,7 +353,6 @@ pub(crate) unsafe fn net_unit(
             }
         }
         dead.push(r.nrows);
-
         let mut pcol = vec![
             SiftCPaggColC {
                 key: ptr::null(),
@@ -404,7 +369,6 @@ pub(crate) unsafe fn net_unit(
         let mut val_vecs: Vec<Vec<i64>> = Vec::with_capacity(ncols);
         let mut null_vecs: Vec<Vec<u64>> = Vec::with_capacity(ncols);
         let allnull = vec![u64::MAX; col_nwords(r.nrows) + 1];
-
         for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols)
             .iter()
             .enumerate()
@@ -425,8 +389,7 @@ pub(crate) unsafe fn net_unit(
             if !absent {
                 host_result!(sift_r3_cchunk_decode(&ch, vals.as_mut_ptr()))?;
             }
-            let mut k = 0usize;
-            let mut prev = 0usize;
+            let (mut k, mut prev) = (0usize, 0usize);
             for &d in &dead {
                 let du = d as usize;
                 let span = du - prev;
@@ -478,7 +441,6 @@ pub(crate) unsafe fn net_unit(
                 };
             } else {
                 let mut z = SiftCZoneC::default();
-
                 sift_cchunk_zone_keys(
                     vals.as_ptr(),
                     nulls_ptr,
@@ -487,7 +449,6 @@ pub(crate) unsafe fn net_unit(
                     u32::from(def.store),
                     &mut z,
                 );
-
                 pc.ranged = z.nvals > z.nnull;
                 pc.lo = z.min;
                 pc.hi = z.max;

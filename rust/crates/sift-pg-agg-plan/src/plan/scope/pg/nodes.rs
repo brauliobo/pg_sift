@@ -3,9 +3,7 @@
 use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::plan::host::inlines::{host_op, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, pg};
 pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, SiftError> {
     let mut ap = SiftApArgs::default();
     let pa = u2p(a);
@@ -178,7 +176,6 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
         }
     }
 }
-
 pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
     let n = u2p(a) as *const c_void;
     match c {
@@ -423,7 +420,6 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
         _ => out[0] = fd_get(n, FD_ARRAYEXPR_ELEMENTS),
     }
 }
-
 pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), SiftError> {
     let n = u2p(a) as *const c_void;
     match c {
@@ -639,7 +635,6 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
     }
     Ok(())
 }
-
 const OPER_EXPR_FIELDS: [u16; 5] = [
     FD_OPEXPR_ARGS,
     FD_OPEXPR_OPNO,

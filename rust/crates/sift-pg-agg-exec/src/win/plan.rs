@@ -1,27 +1,4 @@
-//! Window planner hooks & CustomScan executor (`sift_agg_window_upper_paths`,
-//! `sift_rs_pwt_win_*`) (replaces `src/host_pg/agg_exec_win_node.c`).
-
-use crate::win::plan_vars::{clause_var, count_node, int_vars, streamed_pathkeys, vars_of};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::misc::sift_agg_forced;
-use crate::consts::INT8OID;
-use crate::guard::run_ffi;
-use crate::unnest::leaf::{
-    CSiftAggWindowSpec, sift_rs_win_encode_frame_bits, sift_rs_win_finish_total_cost,
-};
-use crate::win::partsort::sift_win_ps_type_ok;
-use crate::win::plan_exports::sift_agg_winx_order_free;
-use crate::win::stream_abi::{
-    CSiftWinFrame, SWIN_MODE_DISTINCT_FIRST, SWIN_MODE_DISTINCT_LAST, SWIN_MODE_WINDOW,
-};
-use crate::win::whole::{sift_agg_window_whole_cost, sift_agg_window_whole_fits};
-
 use crate::abi::par::{
     AGG_REFUSE_WINDOW_FIRST, PG_CMD_SELECT, PG_TC_CMP_PROC, PG_TC_EQ_OPR, PG_TC_GT_OPR,
     PG_TC_LT_OPR, PG_UPPERREL_DISTINCT, PG_UPPERREL_WINDOW, PWT_TAG_CONST, PWT_TAG_VAR,
@@ -35,6 +12,8 @@ use crate::abi::pg_leaves::{
     pwt_pg_entry, sift_agg_arm_refused_by, sift_collation_deterministic, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggSplitQuals, CSiftWinFrameSpec};
+use crate::consts::INT8OID;
+use crate::guard::run_ffi;
 use crate::host::{
     sift_agg_add_path, sift_agg_base_rel_ok, sift_agg_plan_scan, sift_agg_rel_sorted_by,
     sift_agg_rel_sources_alloc, sift_agg_scan_tlist, sift_agg_source_scan_price,
@@ -43,15 +22,27 @@ use crate::host::{
 };
 use crate::pg::externs::work_mem;
 use crate::shared::ile_keys_src::CSiftAggRelSource;
+use crate::unnest::leaf::{
+    CSiftAggWindowSpec, sift_rs_win_encode_frame_bits, sift_rs_win_finish_total_cost,
+};
 use crate::vexpr::host::sift_agg_col_order_ok;
 use crate::win::func::sift_agg_win_order_free;
-use crate::win::regroup_run::sift_win_regroup_fits;
-use crate::win::winx_glue::sift_agg_winx_filters;
-
+use crate::win::partsort::sift_win_ps_type_ok;
+use crate::win::plan_exports::sift_agg_winx_order_free;
 use crate::win::plan_node::*;
-
+use crate::win::plan_vars::{clause_var, count_node, int_vars, streamed_pathkeys, vars_of};
+use crate::win::regroup_run::sift_win_regroup_fits;
+use crate::win::stream_abi::{
+    CSiftWinFrame, SWIN_MODE_DISTINCT_FIRST, SWIN_MODE_DISTINCT_LAST, SWIN_MODE_WINDOW,
+};
+use crate::win::whole::{sift_agg_window_whole_cost, sift_agg_window_whole_fits};
+use crate::win::winx_glue::sift_agg_winx_filters;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 /* ---- Planner ---- */
-
 pub struct WinPlan {
     pub root: *mut HostPlannerInfo,
     pub rel: *mut c_void,
@@ -72,7 +63,6 @@ pub struct WinPlan {
     pub part_mode: i32,
     pub ord_flags: *mut c_void,
 }
-
 impl WinPlan {
     fn new(
         root: *mut HostPlannerInfo,
@@ -111,12 +101,10 @@ impl WinPlan {
         }
     }
 }
-
 fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
     p.topk_func = -1;
     p.bound = ptr::null_mut();
     let nf = list_len(p.funcs);
-    // SAFETY: inspects `wf->runCondition` across window functions.
     unsafe {
         for i in 0..nf {
             let wf = list_nth_ptr(p.funcs, i);
@@ -160,9 +148,7 @@ fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 fn private_of(p: &WinPlan) -> Result<*mut c_void, SiftError> {
-    // SAFETY: packs `WinPlan` fields into PG `List` matching `PRIV_*` layout.
     unsafe {
         let rf = node_fields(17, p.rel)?;
         let fbits = sift_rs_win_encode_frame_bits(
@@ -231,11 +217,9 @@ fn private_of(p: &WinPlan) -> Result<*mut c_void, SiftError> {
         Ok(priv_.cast())
     }
 }
-
 unsafe fn vars_of_tlist(tlist: *const PgList) -> Result<*mut c_void, SiftError> {
     let mut vars: *mut PgList = ptr::null_mut();
     let n = list_len(tlist);
-    // SAFETY: extracts `Var` TargetEntry expressions.
     unsafe {
         for i in 0..n {
             let te = list_nth_ptr(tlist, i);
@@ -247,7 +231,6 @@ unsafe fn vars_of_tlist(tlist: *const PgList) -> Result<*mut c_void, SiftError> 
     }
     Ok(vars.cast())
 }
-
 fn planned_keep(p: &WinPlan, spec: &CSiftAggWindowSpec) -> u64 {
     let len = list_len(p.bound);
     let mut i = 0;
@@ -257,16 +240,13 @@ fn planned_keep(p: &WinPlan, spec: &CSiftAggWindowSpec) -> u64 {
         }
         i += 2;
     }
-    // SAFETY: `spec` is valid.
     unsafe { window_keep(spec) }
 }
-
 unsafe fn window_finish(
     p: &mut WinPlan,
     pathkeys: *mut c_void,
     rows: f64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: validates compiled spec, quals, sort order/regroup fit, prices, and adds path.
     unsafe {
         let rf = node_fields(17, p.rel)?;
         let relid = rf[0] as u32;
@@ -390,8 +370,7 @@ unsafe fn window_finish(
         {
             return Ok(false);
         }
-        let mut open = 0.0f64;
-        let mut total = 0.0f64;
+        let (mut open, mut total) = (0.0f64, 0.0f64);
         c_try(|| {
             sift_agg_source_scan_price(p.root, p.rel, p.src, 0, &raw mut open, &raw mut total)
         })?;
@@ -430,7 +409,6 @@ unsafe fn window_finish(
         Ok(true)
     }
 }
-
 unsafe fn common_shape(root: *mut HostPlannerInfo) -> Result<bool, SiftError> {
     let rtf = node_fields(19, root.cast())?;
     let qf = node_fields(20, u64_p(rtf[0]))?;
@@ -438,7 +416,6 @@ unsafe fn common_shape(root: *mut HostPlannerInfo) -> Result<bool, SiftError> {
     let en = agg_enabled();
     Ok(en && qf[0] == PG_CMD_SELECT && (fl & (1 | 16 | 32 | 4 | 128 | 256)) == 0)
 }
-
 unsafe fn find_wc(wcs: *const PgList, winref: u32) -> Result<*mut c_void, SiftError> {
     let n = list_len(wcs);
     for i in 0..n {
@@ -449,12 +426,10 @@ unsafe fn find_wc(wcs: *const PgList, winref: u32) -> Result<*mut c_void, SiftEr
     }
     Ok(ptr::null_mut())
 }
-
 unsafe fn collect_funcs(p: &mut WinPlan, wcs: *const PgList) -> Result<bool, SiftError> {
     let of = node_fields(18, p.out)?;
     let rf = node_fields(17, p.rel)?;
     let wf_tag = fast(10, 1, 1, 0) as i32;
-    // SAFETY: collects WindowFuncs and rolling frame specs from scan target list.
     unsafe {
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, wf_tag))?.cast();
         let n = list_len(p.scan_tlist);
@@ -495,7 +470,6 @@ unsafe fn collect_funcs(p: &mut WinPlan, wcs: *const PgList) -> Result<bool, Sif
     }
     Ok(!p.funcs.is_null())
 }
-
 unsafe fn vars_any(
     p: &WinPlan,
     clauses: *const PgList,
@@ -506,7 +480,6 @@ unsafe fn vars_any(
     let rf = node_fields(17, p.rel)?;
     let relid = rf[0] as u32;
     let n = list_len(clauses);
-    // SAFETY: validates partition/order SortGroupClauses of any direction.
     unsafe {
         for i in 0..n {
             let sgc = list_nth_ptr(clauses, i);
@@ -563,7 +536,6 @@ unsafe fn vars_any(
     }
     Ok(true)
 }
-
 unsafe fn window_try(
     root: *mut HostPlannerInfo,
     input_rel: *mut HostRelOptInfo,
@@ -584,7 +556,6 @@ unsafe fn window_try(
     let wcf = node_fields(11, wc)?;
     let pclause: *const c_void = u64_p(wcf[1]);
     let oclause: *const c_void = u64_p(wcf[2]);
-    // SAFETY: validates frame, clauses, functions, run conditions, and finishes path.
     unsafe {
         if list_len(wcs) == 1
             && !c_try(|| {
@@ -599,8 +570,7 @@ unsafe fn window_try(
             return Ok(false);
         }
         if mode == WIN_EXACT {
-            let mut pv = ptr::null_mut();
-            let mut ov = ptr::null_mut();
+            let (mut pv, mut ov) = (ptr::null_mut(), ptr::null_mut());
             if !vars_of(&p, pclause.cast(), false, &mut pv)?
                 || !vars_of(&p, oclause.cast(), false, &mut ov)?
                 || !int_vars(pv.cast())?
@@ -614,9 +584,7 @@ unsafe fn window_try(
             if pclause.is_null() && mode == WIN_REGROUP {
                 return Ok(false);
             }
-            let mut pv = ptr::null_mut();
-            let mut ov = ptr::null_mut();
-            let mut of = ptr::null_mut();
+            let (mut pv, mut ov, mut of) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             if !vars_any(&p, pclause.cast(), &mut pv, None, mode == WIN_PARTSORT)?
                 || !vars_any(&p, oclause.cast(), &mut ov, Some(&mut of), false)?
             {
@@ -634,7 +602,6 @@ unsafe fn window_try(
         window_finish(&mut p, pk, rows)
     }
 }
-
 unsafe fn cut_asked(output_rel: *const HostRelOptInfo) -> Result<bool, SiftError> {
     let exprs: *const PgList = u64_p(node_fields(18, output_rel.cast())?[1]);
     let n = list_len(exprs);
@@ -646,7 +613,6 @@ unsafe fn cut_asked(output_rel: *const HostRelOptInfo) -> Result<bool, SiftError
     }
     Ok(false)
 }
-
 unsafe fn try_rel_sources<F>(
     root: *mut HostPlannerInfo,
     input_rel: *mut HostRelOptInfo,
@@ -655,7 +621,6 @@ unsafe fn try_rel_sources<F>(
 where
     F: FnMut(*const CSiftAggRelSource, i32) -> Result<bool, SiftError>,
 {
-    // SAFETY: iterates usable relation sources and tries exact -> regroup modes.
     unsafe {
         let mut nsrc = 0i32;
         let srcs = c_try(|| sift_agg_rel_sources_alloc(root, input_rel, &raw mut nsrc))?;
@@ -673,7 +638,6 @@ where
     }
     Ok(())
 }
-
 unsafe fn window_path(
     root: *mut HostPlannerInfo,
     input_rel: *mut HostRelOptInfo,
@@ -687,7 +651,6 @@ unsafe fn window_path(
     }
     let out_exprs: *const c_void = u64_p(node_fields(18, output_rel.cast())?[1]);
     let mut best_wc: *const c_void = ptr::null();
-    // SAFETY: checks window order compatibility and tries modes per source.
     unsafe {
         if !c_try(|| {
             sift_agg_win_compatible_order(
@@ -713,7 +676,6 @@ unsafe fn window_path(
     }
     Ok(())
 }
-
 unsafe fn distinct_try(
     root: *mut HostPlannerInfo,
     input_rel: *mut HostRelOptInfo,
@@ -732,11 +694,9 @@ unsafe fn distinct_try(
         SWIN_MODE_DISTINCT_FIRST as i32,
         mode,
     );
-    // SAFETY: builds DISTINCT ON window plan and finishes path.
     unsafe {
         if mode == WIN_EXACT {
-            let mut pv = ptr::null_mut();
-            let mut ov = ptr::null_mut();
+            let (mut pv, mut ov) = (ptr::null_mut(), ptr::null_mut());
             if !vars_of(&p, keys, false, &mut pv)? {
                 return Ok(false);
             }
@@ -750,9 +710,7 @@ unsafe fn distinct_try(
             p.part = pv;
             p.ord = ov;
         } else {
-            let mut pv = ptr::null_mut();
-            let mut ov = ptr::null_mut();
-            let mut of = ptr::null_mut();
+            let (mut pv, mut ov, mut of) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             let pok = if sorted {
                 vars_of(&p, keys, false, &mut pv)?
             } else {
@@ -799,7 +757,6 @@ unsafe fn distinct_try(
         window_finish(&mut p, pk, rows)
     }
 }
-
 unsafe fn distinct_path(
     root: *mut HostPlannerInfo,
     input_rel: *mut HostRelOptInfo,
@@ -813,7 +770,6 @@ unsafe fn distinct_path(
     if (qf[1] & 8) == 0 || (qf[1] & 2) != 0 || (!sc.is_null() && list_len(sc.cast()) < nd) {
         return Ok(());
     }
-    // SAFETY: splits sortClause into distinct keys + trailing order keys and tries modes.
     unsafe {
         let keys = if sc.is_null() {
             dc
@@ -835,7 +791,6 @@ unsafe fn distinct_path(
     }
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_window_upper_paths(
     root: *mut HostPlannerInfo,
@@ -844,7 +799,6 @@ pub unsafe extern "C" fn sift_agg_window_upper_paths(
     output_rel: *mut HostRelOptInfo,
     _extra: *mut c_void,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if (stage != PG_UPPERREL_WINDOW && stage != PG_UPPERREL_DISTINCT)
@@ -862,7 +816,6 @@ pub unsafe extern "C" fn sift_agg_window_upper_paths(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
     root: *mut HostPlannerInfo,
@@ -874,7 +827,6 @@ pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let priv_: *const PgList = u64_p(node_fields(16, best)?[5]);

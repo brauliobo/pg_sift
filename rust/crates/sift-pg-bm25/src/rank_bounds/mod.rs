@@ -1,12 +1,5 @@
-//! Portable Rust replacement for `src/bm25/bounds.c` (deleted).
-//!
-//! Opens a `Ranker`, builds per-segment cursors and bound tables, selects the
-//! walk mode (`BATCH_BMW`, `MAXSCORE_SB`, `CONJUNCTIVE`), materializes/sorts
-//! `Unit`s when needed, and attaches parallel search state.
-
 mod open;
 pub(crate) mod units;
-
 pub(crate) use open::rank_widen_rs;
 pub use open::{sift_rs_r3_rank_begin, sift_rs_r3_rank_parallel};
 pub(crate) use units::{

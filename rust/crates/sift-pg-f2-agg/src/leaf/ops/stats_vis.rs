@@ -1,33 +1,22 @@
-//! Rust leaf wrappers & migrated orchestration for `colstat`, `synopsis`, `card_shm`, `preagg_patch`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::common::sift_host_pg_mcxt_delete;
+use crate::consts::{HEAP_TABLE_AM_OID, SIFT_COL_SYNOPSIS_MAX_COLS, SIFT_CSYN_ALL_PARTS};
 use crate::preagg::core::abi::CSiftPlanPartList;
 use crate::source::totals::CAggAcc;
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 use crate::stats::synopsis::{
     CSiftCardPartition, CSiftColPlanSynopsis, CSynBuiltView, CSynMetaInfo, CSynPlanInfo,
 };
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_b;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
-
-use crate::consts::{HEAP_TABLE_AM_OID, SIFT_COL_SYNOPSIS_MAX_COLS, SIFT_CSYN_ALL_PARTS};
-
-// ---- colstat / visibility map ----
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{
+    F2AggLeafArgs, call_b, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
+};
 pub(crate) unsafe fn sift_f2e_pg_vis_init(m: *mut c_void, cx: *mut sift_abi::HostMemCtx) {
     let _a = unsafe { leaf::preaggregate::AggVisMap::new(m, cx.cast()).query() };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_fence(
     m: *mut c_void,
     index: *mut HostRel,
@@ -38,7 +27,6 @@ pub(crate) unsafe fn sift_f2e_pg_vis_fence(
     let mut a = leaf::preaggregate::VisF2Begin::new(m, index.cast(), snap.cast(), manifest_ver);
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_open_fields(
     v: *mut c_void,
     heap_out: &mut *mut HostRel,
@@ -50,33 +38,27 @@ pub(crate) unsafe fn sift_f2e_pg_vis_open_fields(
     *snap_out = a.arg1.cast();
     *cur_cx_out = a.arg2.cast();
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_set_sparse(m: *mut c_void, sparse: bool) {
     let _a = unsafe { leaf::preaggregate::Sparse::new(sparse, m).query() };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_part_settled(v: *const c_void, d: *const c_void) -> bool {
     let a = unsafe {
         leaf::preaggregate::VisPartInsertsSettled::new(v.cast_mut(), d.cast_mut()).query()
     };
     a.flag0
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_vet_heap(v: *const c_void) -> *mut c_void {
     let a = unsafe { leaf::preaggregate::Heap::new(v.cast_mut()).query() };
     a.arg0
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_part(m: *mut c_void, d: *const c_void, err: *mut SiftErrBuf) {
     let mut a = leaf::preaggregate::VisF2Desc::new(m, d.cast_mut());
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_trusted(m: *mut c_void, err: *mut SiftErrBuf) -> bool {
     let mut a = leaf::preaggregate::VisF2Current::new(m);
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_ask_index(
     v: *mut c_void,
     index: *mut HostRel,
@@ -85,7 +67,6 @@ pub(crate) unsafe fn sift_f2e_pg_vis_ask_index(
     let mut a = leaf::preaggregate::ColOps::new(v, index.cast());
     unsafe { a.call(err) };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_ask_index_ver(
     v: *mut c_void,
     index: *mut HostRel,
@@ -97,7 +78,6 @@ pub(crate) unsafe fn sift_f2e_pg_vis_ask_index_ver(
     }
     a.value0
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vet_f2_row(
     v: *mut c_void,
     guard: *mut c_void,
@@ -121,7 +101,6 @@ pub(crate) unsafe fn sift_f2e_pg_vet_f2_row(
     let mut f = leaf::preaggregate::AggVetFetch::new(addr, v);
     unsafe { f.call(err) == SiftStatus::Ok && f.flag0 }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
     m: *mut c_void,
     heap: *mut HostRel,
@@ -176,11 +155,9 @@ pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
     };
     ok && !remapped && unsafe { sift_f2e_pg_vis_trusted(m, err) }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_vis_free(m: *mut c_void) {
     let _a = unsafe { leaf::preaggregate::VmDirtyFree::new(m).query() };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_colstat_rel_locator(
     index: *mut HostRel,
     out: &mut CRelFileLocator,
@@ -192,7 +169,6 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_rel_locator(
         rel_number: a.oid5,
     };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_colstat_alloc_slots(
     bytes: usize,
     cx_out: &mut *mut sift_abi::HostMemCtx,
@@ -218,7 +194,6 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_alloc_slots(
     *cx_out = cx;
     p
 }
-
 pub(crate) unsafe fn sift_f2e_pg_colstat_register_cache(
     oldest: unsafe extern "C" fn(*mut c_void) -> u64,
     evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
@@ -231,12 +206,10 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_register_cache(
         .query()
     };
 }
-
 pub(crate) fn sift_f2e_pg_colstat_cache_commit() -> bool {
     let a = unsafe { leaf::preaggregate::CacheCommit::default().query() };
     a.flag0
 }
-
 pub(crate) unsafe fn sift_f2e_pg_colstat_combine_acc(
     spec: *const c_void,
     group: *mut c_void,
@@ -248,7 +221,6 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_combine_acc(
             .query()
     };
 }
-
 pub(crate) unsafe fn sift_f2e_pg_colstat_batch_info(
     b: *const c_void,
     part_gen_out: &mut u64,
@@ -262,7 +234,6 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_batch_info(
     *n_out = a.index0;
     *live_out = a.arg0.cast();
 }
-
 pub(crate) unsafe fn sift_f2e_pg_colstat_batch_leaf_view(
     b: *const c_void,
     leaf: c_int,
@@ -273,9 +244,6 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_batch_leaf_view(
     *ints_out = a.arg1.cast();
     *isnull_out = a.arg2.cast();
 }
-
-// ---- synopsis ----
-
 fn fill_syn_meta(a: &F2AggLeafArgs, mo: &mut CSynMetaInfo) {
     {
         *mo = CSynMetaInfo {
@@ -289,7 +257,6 @@ fn fill_syn_meta(a: &F2AggLeafArgs, mo: &mut CSynMetaInfo) {
         };
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
     rel: *mut HostRel,
@@ -318,7 +285,6 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail_inline(
         *tlen = a.u[1] as usize;
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_syn_read_tail(
     rel: *mut HostRel,
     raw: *mut u8,
@@ -339,7 +305,6 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_tail(
         *tlen = a.u[1] as usize;
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
     rel: *mut HostRel,
     ents_out: &mut *mut c_void,
@@ -357,7 +322,6 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
         *nents_out = a.s[1];
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const c_void, out: &mut CSynPlanInfo) {
     let a = unsafe { leaf::preaggregate::Partitions::new(plan.cast_mut()).query() };
     let nparts = a.index0;
@@ -376,7 +340,6 @@ pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const c_void, out: &mut CS
         partitions: a.arg0,
     };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
     rel: *mut HostRel,
@@ -435,12 +398,10 @@ pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
     *joints_dst_out = rd.arg4.cast();
     rd.arg0
 }
-
 pub(crate) unsafe fn sift_f2e_pg_syn_can_refresh(rel: *mut HostRel, err: *mut SiftErrBuf) -> bool {
     let mut a = leaf::preaggregate::F24ExtWriteAllowed::new(rel.cast());
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_syn_finish_build(
     scratch: *mut c_void,
     old_cx: *mut sift_abi::HostMemCtx,
@@ -450,7 +411,6 @@ pub(crate) unsafe fn sift_f2e_pg_syn_finish_build(
         sift_host_pg_mcxt_delete(scratch.cast(), ptr::null_mut());
     }
 }
-
 pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
     rel: *mut HostRel,
     is_table: bool,
@@ -525,7 +485,6 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
     (*out).scratch = scratch;
     (*out).old_cx = old;
 }
-
 pub(crate) unsafe fn sift_f2e_pg_syn_publish_wire(
     rel: *mut HostRel,
     target_ver: u64,

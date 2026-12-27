@@ -1,7 +1,4 @@
-//! Shared C-ABI constants for `agg_core::exec`.
-
 #![cfg_attr(not(feature = "host-pg"), allow(dead_code))]
-
 pub use crate::shared::exec_consts::SIFT_AMEM_COUNT;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::AGGGEN_INIT;
@@ -51,9 +48,7 @@ pub const SVX_NULL: u32 = 2;
 pub const SVX_OR: u32 = 14;
 pub const SVX_SUB: u32 = 5;
 pub const SWIN_ROW_NUMBER: u32 = 0;
-
 use core::ffi::c_int;
-
 pub use sift_abi::agg::MAX_GROUP_KEYS as SIFT_AGG_MAX_KEYS;
 pub use sift_abi::agg::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_C_F64,
@@ -67,29 +62,16 @@ pub use sift_abi::pg::{
 pub use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 pub const SIFT_AGG_MAX_DERIVE: usize = 64;
 pub const SIFT_AGG_CALL_SIZE: usize = 424;
-
-// Measured byte offsets for `SiftAggCol` (size 44).
 pub const COL_OFF_TYPID: usize = 4;
 pub const COL_OFF_SCALE: usize = 8;
-
-// Measured byte offsets for `SiftAggCall` (size 424).
 pub const CALL_OFF_KIND: usize = 0;
 pub const CALL_OFF_ARG: usize = 4;
 pub const CALL_OFF_NXCOLS: usize = 92;
-
-// Measured byte offsets for `SiftAggSpec` (size 26552).
 pub const SPEC_OFF_NAGGS: usize = 120;
 pub const SPEC_OFF_AGG: usize = 128;
 pub const SPEC_OFF_NSETS: usize = 136;
-
-// Measured byte offsets for `AggSet` (size 2616).
-
-// Measured byte offsets for `SiftAggGroup` (size 71224).
-
-// `SiftAggMemComp` discriminants (`src/agg/ffi.h`).
 pub const SIFT_AMEM_GROUP: usize = 0;
 pub const SIFT_AMEM_DIST: usize = 1;
-
 pub const DIST_PHASE_FAST: u32 = 0;
 pub const DIST_TIER_MOVED: u32 = 2;
 pub const FMGR_INFO_SIZE: usize = 48;

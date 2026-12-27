@@ -1,46 +1,23 @@
-//! Verified C-ABI mirrors and leaf PG FFI imports for `unnest/*` (`UnRun`, `UnCol`, `UnStream`, etc.).
-
+pub use crate::f2::scope::unnest::run::host::*;
+pub(crate) use crate::shared::CSiftAggPgItem;
+use crate::shared::{
+    CPreaggKeyDict, CSiftAggExt, CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem,
+    CSiftBatchSel, CSiftClause, CSiftColSchema, CSiftF2PullSpec, CSiftStrView, CSiftTwoGranCov,
+    CSiftUnEmit, CSiftVec,
+};
+pub use crate::shared::{CSiftAggCol, CSiftAggDerive, CSiftColPrune};
 use core::ffi::{c_char, c_int, c_void};
 use core::fmt;
 use core::mem::{offset_of, size_of};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::VEC_WORDS;
-
-use crate::shared::CPreaggKeyDict;
-use crate::shared::CSiftAggExt;
-use crate::shared::CSiftAggPipe;
-use crate::shared::CSiftAggScanStats;
-use crate::shared::CSiftAggSpec;
-use crate::shared::CSiftAggXElem;
-use crate::shared::CSiftBatchSel;
-use crate::shared::CSiftClause;
-use crate::shared::CSiftColSchema;
-use crate::shared::CSiftF2PullSpec;
-use crate::shared::CSiftStrView;
-use crate::shared::CSiftTwoGranCov;
-use crate::shared::CSiftUnEmit;
-use crate::shared::CSiftVec;
-use sift_abi::agg::SVEC_BOOL;
-use sift_abi::agg::SVEC_F64;
-use sift_abi::agg::SVEC_I32;
-use sift_abi::agg::SVEC_I64;
-use sift_abi::agg::SVEC_STRVIEW;
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
-pub use crate::f2::scope::unnest::run::host::*;
-pub use crate::shared::CSiftAggCol;
-pub use crate::shared::CSiftAggDerive;
-pub(crate) use crate::shared::CSiftAggPgItem;
-pub use crate::shared::CSiftColPrune;
 pub use sift_abi::agg::SVEC_DATUM;
-
+use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_vec::VEC_WORDS;
 pub const UN_XELEM_COLS: usize = 16;
-
 #[inline]
 pub fn status_from_err(err: *const SiftErrBuf) -> SiftStatus {
     if !err.is_null() {
-        // SAFETY: caller passes a valid `SiftErrBuf`.
         let st = unsafe { (*err).status };
         if st != 0 {
             return SiftStatus::from_u32(st);
@@ -48,7 +25,6 @@ pub fn status_from_err(err: *const SiftErrBuf) -> SiftStatus {
     }
     SiftStatus::ErrOom
 }
-
 /// C-ABI mirror of `SiftF2PullStats` (`src/col/f2/pull.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -87,7 +63,6 @@ pub const UN_BATCH_LIMIT: u32 = 1024;
 pub const UN_ORD_LEAF: c_int = -2;
 pub const UN_VEC_ALIGN: usize = 64;
 pub const UN_VEC_PAD: usize = 64;
-
 pub const UN_OID_BOOL: u32 = 16;
 pub const UN_OID_INT8: u32 = 20;
 pub const UN_OID_INT2: u32 = 21;
@@ -102,18 +77,15 @@ pub const UN_OID_TIMESTAMPTZ: u32 = 1184;
 pub const UN_OID_INTERVAL: u32 = 1186;
 pub const UN_OID_NUMERIC: u32 = 1700;
 pub const UN_OID_JSONB: u32 = 3802;
-
 pub const UN_CLS_I32: u32 = 1;
 pub const UN_CLS_I64: u32 = 2;
 pub const UN_CLS_F64: u32 = 3;
 pub const UN_CLS_BOOL: u32 = 4;
 pub const UN_CLS_TEXT: u32 = 5;
-
 pub const UN_SRC_ATTR: u32 = 0;
 pub const UN_SRC_DIM: u32 = 1;
 pub const UN_SRC_ELEM: u32 = 2;
 pub const UN_JOINED_DIM: c_int = 16;
-
 pub const UN_E_UNNEST: u32 = 0;
 pub const UN_E_RECORDSET: u32 = 1;
 pub const UN_E_PATH: u32 = 2;
@@ -121,13 +93,11 @@ pub const UN_E_OBJECT_KEYS: u32 = 4;
 pub const UN_E_MEMBERS: u32 = 6;
 pub const UN_E_EACH: u32 = 7;
 pub const UN_E_EACH_TEXT: u32 = 8;
-
 pub const UN_SVD_PG_EXPR: u32 = 7;
 pub const UN_J_INNER_EQUI: u32 = 1;
 pub const UN_J_LEFT_EQUI: u32 = 2;
 pub const UN_J_SEMI_EQUI: u32 = 3;
 pub const UN_J_RANGE_SMALL: u32 = 5;
-
 pub const UN_COLK_SCALAR: u8 = 1;
 pub const UN_COLK_GROUP: u8 = 2;
 pub const UN_COLS_INT: u8 = 1;
@@ -143,33 +113,26 @@ pub const UN_COLT_FLOAT8: u8 = 6;
 pub const UN_COLT_NUMERIC: u8 = 7;
 pub const UN_COLT_TEXT: u8 = 8;
 pub const UN_COLT_BYTEA: u8 = 9;
-
 pub const UN_COLTAG_STRING: u8 = 1;
 pub const UN_COLTAG_NUMBER: u8 = 2;
 pub const UN_COLTAG_BOOLEAN: u8 = 3;
-
 pub const UN_AMEM_DECODE: c_int = 3;
 pub const UN_AMEM_EXPR: c_int = 4;
-
 pub const UN_JX_NULL: c_int = 0;
 pub const UN_JX_VALUE: c_int = 1;
 pub const UN_JX_RAISES: c_int = 2;
 pub const UN_JX_INEXACT: c_int = 3;
-
 pub const UN_QUALS_PARTIAL: u32 = 0;
 pub const UN_QUALS_EXACT: u32 = 1;
 pub const UN_QUALS_EMPTY: u32 = 2;
-
 pub const UN_FN_JOIN: c_int = 0;
 pub const UN_FN_EXISTS: c_int = 1;
 pub const UN_FN_GROUPS: c_int = 2;
-
 pub const UN_SK_ISNULL: c_int = 0x0001;
 pub const UN_SK_SEARCHARRAY: c_int = 0x0020;
 pub const UN_SK_SEARCHNULL: c_int = 0x0040;
 pub const UN_SK_SEARCHNOTNULL: c_int = 0x0080;
 pub const UN_BT_EQUAL_STRAT: i16 = 3;
-
 pub const UN_VATT_ELEM: c_int = 8192;
 pub const UN_VATT_XFLAG: c_int = 12288;
 pub const UN_VATT_JVIRT: c_int = 24576;
@@ -182,7 +145,6 @@ pub const UN_VATT_JINT: c_int = 30720;
 pub const UN_VATT_JMEMB: c_int = 31744;
 pub const UN_INDEX_VAR: c_int = -3;
 pub const UN_BQ_RELID: c_int = 1;
-
 pub const UN_NODE_VAR: c_int = 1;
 pub const UN_NODE_CONST: c_int = 2;
 pub const UN_NODE_OPEXPR: c_int = 3;
@@ -191,12 +153,10 @@ pub const UN_NODE_NULLTEST: c_int = 5;
 pub const UN_NODE_BOOLEXPR: c_int = 6;
 pub const UN_NODE_SAOP: c_int = 7;
 pub const UN_NODE_PARAM: c_int = 9;
-
 pub const UN_BOOL_AND: c_int = 0;
 pub const UN_BOOL_OR: c_int = 1;
 pub const UN_NT_IS_NULL: c_int = 0;
 pub const UN_NT_IS_NOT_NULL: c_int = 1;
-
 /// C-ABI mirror of `UnCol` (`src/col/f2/agg/unnest/int.h`, 104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -233,7 +193,6 @@ pub struct CUnCol {
     pub key_code: u32,
     pub _pad6: [u8; 4],
 }
-
 /// C-ABI mirror of `UnMap` (`src/col/f2/agg/unnest/int.h`, 12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -242,7 +201,6 @@ pub struct CUnMap {
     pub key: c_int,
     pub value: c_int,
 }
-
 /// C-ABI mirror of `UnStream` (`src/col/f2/agg/unnest/int.h`, 232 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -261,7 +219,6 @@ pub struct CUnStream {
     pub _pad1: [u8; 4],
     pub rec: *mut c_void,
 }
-
 /// C-ABI mirror of `UnLeaves` (`src/col/f2/agg/unnest/int.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -270,7 +227,6 @@ pub struct CUnLeaves {
     pub first: *const c_int,
     pub key_leaf: *const bool,
 }
-
 /// C-ABI mirror of `UnElemMat` (`src/col/f2/agg/unnest/int.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -282,7 +238,6 @@ pub struct CUnElemMat {
     pub has_range: bool,
     pub _pad: [u8; 7],
 }
-
 /// Exact verified C-ABI mirror of `UnRun` (`src/col/f2/agg/unnest/int.h`, 49280 bytes, align 64).
 #[repr(C, align(64))]
 pub struct CUnRun {
@@ -408,7 +363,6 @@ pub struct CUnRun {
     pub cov_cache_entry: *const CSiftTwoGranCov,
     pub _pad_tail: [u8; 48],
 }
-
 const _: () = {
     assert!(size_of::<CUnCol>() == 104);
     assert!(size_of::<CUnMap>() == 12);
@@ -434,7 +388,6 @@ const _: () = {
     assert!(offset_of!(CUnRun, two_cov) == 49192);
     assert!(offset_of!(CUnRun, cov_cache_entry) == 49224);
 };
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CUNodeInfo {
@@ -448,7 +401,6 @@ pub struct CUNodeInfo {
     pub p1: *const c_void,
     pub p2: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanKeyData {
@@ -464,40 +416,29 @@ const _: () = {
     assert!(size_of::<CScanKeyData>() == 72);
     assert!(offset_of!(CScanKeyData, sk_argument) == 64);
 };
-
 pub use sift_pg_agg_abi::CSiftAggScanArm;
 const _: () = {
     assert!(size_of::<CSiftAggScanArm>() == 40);
     assert!(offset_of!(CSiftAggScanArm, star) == 32);
 };
-
 pub use crate::shared::CSiftAggFuseCohort;
 const _: () = {
     assert!(size_of::<CSiftAggFuseCohort>() == 720);
 };
-
 pub use crate::shared::CUnnestCoverage;
 const _: () = {
     assert!(size_of::<CUnnestCoverage>() == 56);
     assert!(offset_of!(CUnnestCoverage, entries) == 24);
 };
-
-pub use sift_pg_agg_plan::plan::abi::unnest::CSiftAggPathBound;
-
-pub use sift_pg_agg_plan::plan::abi::unnest::CSiftUnColumn;
-
-pub use sift_pg_agg_plan::plan::abi::unnest::CSiftUnLayout;
-
 pub use sift_pg_agg_exec::shared::plan::abi_unnest::CSiftAggInCol;
+pub use sift_pg_agg_plan::plan::abi::unnest::{CSiftAggPathBound, CSiftUnColumn, CSiftUnLayout};
 const _: () = {
     assert!(size_of::<CSiftAggInCol>() == 40);
 };
-
 pub use sift_pg_agg_plan::plan::abi::unnest::CSiftUnArith;
 const _: () = {
     assert!(size_of::<CSiftUnArith>() == 32);
 };
-
 #[derive(Copy, Clone, Debug)]
 pub struct CUHeapIter {
     pub st: *const CUnStream,
@@ -505,19 +446,16 @@ pub struct CUHeapIter {
     pub done: bool,
     pub _pad: [u8; 7],
 }
-
 pub use crate::shared::CSiftStarPush;
 const _: () = {
     assert!(size_of::<CSiftStarPush>() == 72);
     assert!(offset_of!(CSiftStarPush, empty) == 64);
 };
-
 pub use sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc;
 const _: () = {
     assert!(size_of::<CSiftAggScanSrc>() == 112);
     assert!(offset_of!(CSiftAggScanSrc, ops) == 64);
 };
-
 #[repr(C)]
 pub struct CSiftAggState {
     pub _pad0: [u8; 264],
@@ -544,12 +482,10 @@ const _: () = {
     assert!(offset_of!(CSiftAggState, star) == 1160);
     assert!(offset_of!(CSiftAggState, ran) == 1240);
 };
-
 pub use crate::shared::CSiftParPlan;
 const _: () = {
     assert!(size_of::<CSiftParPlan>() == 56);
 };
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPgExprHdr {
@@ -559,7 +495,6 @@ pub struct CSiftAggPgExprHdr {
     pub econtext: *mut sift_abi::PgExprContext,
     pub slot: *mut sift_abi::HostSlot,
 }
-
 #[inline]
 pub const fn vec_type_of_cls(cls: u32) -> u32 {
     if cls == UN_CLS_F64 {
@@ -570,7 +505,6 @@ pub const fn vec_type_of_cls(cls: u32) -> u32 {
         SVEC_I64
     }
 }
-
 #[inline]
 pub fn unnest_class_of_oid(typid: u32) -> u32 {
     match typid {
@@ -581,7 +515,6 @@ pub fn unnest_class_of_oid(typid: u32) -> u32 {
         _ => crate::host::agg_class_of_oid(typid),
     }
 }
-
 #[inline]
 pub const fn vec_type_of_oid(typid: u32) -> u32 {
     match typid {
@@ -593,12 +526,10 @@ pub const fn vec_type_of_oid(typid: u32) -> u32 {
         _ => SVEC_DATUM,
     }
 }
-
 #[inline]
 pub fn ext_stream(x: &CSiftAggExt, s: usize) -> &CSiftAggXElem {
     if s == 0 { &x.elem } else { &x.streams[s - 1] }
 }
-
 #[inline]
 pub fn elem_ord_slot(e: &CSiftAggXElem) -> c_int {
     for c in 0..(e.ncols.max(0) as usize) {
@@ -608,14 +539,11 @@ pub fn elem_ord_slot(e: &CSiftAggXElem) -> c_int {
     }
     -1
 }
-
 #[inline]
 pub fn flag_slot(u: &CUnRun, k: usize) -> usize {
-    // SAFETY: `u.spec` is valid.
     let nd = unsafe { (*u.spec).nderive.max(0) as usize };
     u.ncols as usize + u.nel as usize + nd + k
 }
-
 #[inline]
 pub const fn vatt_is_json(att: c_int) -> bool {
     att >= UN_VATT_JVIRT
@@ -665,7 +593,6 @@ pub fn xdim_key_col(xd: &crate::shared::CSiftAggXDim, k: usize) -> CSiftAggCol {
 pub fn spec_nvec(s: &CSiftAggSpec) -> usize {
     let mut at = 2 * s.naggs;
     for i in 0..(s.naggs.max(0) as usize) {
-        // SAFETY: `i < s.naggs`.
         at += unsafe { (*s.agg.add(i)).nxcols };
     }
     let f = if s.nfcols > 0 { s.nfcols } else { 0 };
@@ -705,7 +632,6 @@ pub fn f8_exact_int(f: f64) -> bool {
     f.is_finite() && f.abs() < 9_007_199_254_740_992.0 && f.trunc() == f
 }
 pub use crate::shared::make_str_view;
-
 impl fmt::Debug for CUnRun {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CUnRun")
@@ -714,7 +640,6 @@ impl fmt::Debug for CUnRun {
             .finish()
     }
 }
-
 impl fmt::Debug for CSiftAggState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CSiftAggState")
@@ -722,8 +647,6 @@ impl fmt::Debug for CSiftAggState {
             .finish()
     }
 }
-
-/// Shared `CColKeys` builder (`col/am/ffi.h`) used by both `unnest_run/rows` and `unnest_where`.
 #[inline]
 pub fn make_col_keys(
     sch: &CSiftColSchema,
@@ -745,11 +668,6 @@ pub fn make_col_keys(
         recheck: false,
     }
 }
-
-/// Allocates `count` items of `T` in PG `cx` (or `CurrentMemoryContext` when null).
-///
-/// # Safety
-/// `cx` (if non-null) and `err` must be valid.
 #[inline]
 pub unsafe fn pg_alloc_slice<T>(
     cx: *mut sift_abi::HostMemCtx,
@@ -773,11 +691,6 @@ pub unsafe fn pg_alloc_slice<T>(
     }
     Ok(p.cast())
 }
-
-/// Fetches relation metadata (`TupleDesc`, `headerless`, `natts`) under `SIFT_HOST_TRY`.
-///
-/// # Safety
-/// `host` and `err` must be valid.
 #[inline]
 pub unsafe fn pg_rel_meta_query(
     host: *mut c_void,
@@ -793,9 +706,7 @@ pub unsafe fn pg_rel_meta_query(
     ),
     SiftStatus,
 > {
-    let mut td = core::ptr::null_mut();
-    let mut hdrless = false;
-    let mut natts = 0i32;
+    let (mut td, mut hdrless, mut natts) = (core::ptr::null_mut(), false, 0i32);
     crate::check_status(unsafe {
         u_pg_rel_meta(
             host,
@@ -809,7 +720,6 @@ pub unsafe fn pg_rel_meta_query(
     })?;
     Ok((store, td, hdrless, natts))
 }
-
 #[inline]
 pub fn opt_ptr<T>(s: &[T]) -> *const T {
     if s.is_empty() {
@@ -818,7 +728,6 @@ pub fn opt_ptr<T>(s: &[T]) -> *const T {
         s.as_ptr()
     }
 }
-
 #[inline]
 pub fn opt_mut_ptr<T>(s: &mut [T]) -> *mut T {
     if s.is_empty() {
@@ -827,11 +736,6 @@ pub fn opt_mut_ptr<T>(s: &mut [T]) -> *mut T {
         s.as_mut_ptr()
     }
 }
-
-/// Reads `SiftMemTracker.root_cx` (offset 8, right after `const char *name`).
-///
-/// # Safety
-/// `u.rmt` must have been initialized by `sift_rs_r3_mem_init`.
 #[inline]
 pub unsafe fn un_rmt_root_cx(u: &CUnRun) -> *mut sift_abi::HostMemCtx {
     unsafe { (*u.rmt.as_ptr().cast::<*mut c_void>().add(1)).cast() }

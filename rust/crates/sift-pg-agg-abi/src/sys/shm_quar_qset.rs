@@ -1,10 +1,6 @@
-//! C-ABI data shared by the aggregate planner and `sift-ffi` (sys shm quar qset).
-
 use core::ffi::c_void;
-use core::sync::atomic::AtomicU32;
-use core::sync::atomic::AtomicU64;
+use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_shm::RelFileLocator;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CQSetView {

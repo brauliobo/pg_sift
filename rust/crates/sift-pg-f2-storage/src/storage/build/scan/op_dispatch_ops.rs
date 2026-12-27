@@ -1,16 +1,9 @@
-//! Rust-side `CScanOp` op match body (ops 2..59), split out of
-//! `scan_ffi/op_dispatch.rs` to stay under the 1,000-line ceiling.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
-use crate::f2::storage::compact::runner::pg_try::pg_try;
-
 use super::op_dispatch::*;
 use super::types::{CScanOp, CScanPgInfo};
-
+use crate::f2::storage::compact::runner::pg_try::pg_try;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
 pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
     let ap: *mut CScanOp = a;
     unsafe {
@@ -677,7 +670,6 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
         })
     }
 }
-
 fn walk_frontier(a: &CScanOp) {
     unsafe {
         sift_f2_walk_units_frontier(

@@ -1,16 +1,3 @@
-//! Server-side index column delta per-transaction stage cache, published remap
-//! locate, and UPDATE staging (second half of former `src/host_pg/f2_coldelta_pg_srv.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-use core::sync::atomic::{AtomicI64, Ordering};
-
-use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
-use sift_f2_agg::col_delta::srv_validate::CdTxnStageCache;
-use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-use sift_host::SiftError;
-
 use crate::f2::manifest::col_delta::sift_col_delta_encode;
 use crate::f2::manifest::col_delta::stage::sift_col_delta_stage_part_bytes;
 use crate::f2::manifest::col_delta_batch::sift_col_delta_decode_move;
@@ -20,6 +7,7 @@ use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaTarget, SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR,
     SIFT_COL_DELTA_MAX_REC_BYTES,
 };
+use crate::f2::storage::abi::consts::SIFT_PRED_BOTH;
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::remap::{remap_lookup_impl, remap_own_end};
 use crate::f2::storage::col_delta::{
@@ -34,47 +22,42 @@ use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
 use crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref;
 use crate::f2::storage::l0::ops::sift_r3_stage_cancel_tid;
 use crate::f2::storage::part::prune::sift_f2_key_partitions;
-
-use crate::f2::storage::abi::consts::SIFT_PRED_BOTH;
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use core::sync::atomic::{AtomicI64, Ordering};
+use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
+use sift_f2_agg::col_delta::srv_validate::CdTxnStageCache;
+use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+use sift_host::SiftError;
 const SIFT_STAGE_PRESSURE: u64 = 0;
-
 use crate::f2::consts::SIFT_STAGE_FLUSH;
 use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER as INVALID_BLK, SIFT_PARTENTRY_TAIL_BACKED};
-
 static REMAP_MISSES: AtomicI64 = AtomicI64::new(0);
 static REMAP_BUILDS: AtomicI64 = AtomicI64::new(0);
-
-/// # Safety
-/// `misses_out` and `builds_out` must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cd_remap_builds_take(misses_out: *mut i64, builds_out: *mut i64) {
-    // SAFETY: out pointers are non-null from `f2_coldelta_pg.c`.
     unsafe {
         *misses_out = REMAP_MISSES.swap(0, Ordering::Relaxed);
         *builds_out = REMAP_BUILDS.swap(0, Ordering::Relaxed);
     }
 }
-
 #[repr(C)]
 struct StageCacheBox {
     inner: *mut CdTxnStageCache,
 }
-
 unsafe extern "C" fn stage_cache_release_cb(arg: *mut c_void) {
-    // SAFETY: `arg` points to `StageCacheBox` allocated in `TopTransactionContext`.
-    let b = unsafe { &mut *arg.cast::<StageCacheBox>() };
-    if !b.inner.is_null() {
-        // SAFETY: drops Rust `CdTxnStageCache`.
-        unsafe { drop(Box::from_raw(b.inner)) };
-        b.inner = ptr::null_mut();
+    unsafe {
+        let b = &mut *arg.cast::<StageCacheBox>();
+        if !b.inner.is_null() {
+            drop(Box::from_raw(b.inner));
+            b.inner = ptr::null_mut();
+        }
     }
 }
-
 unsafe fn stage_cache_of(st: *mut HostTransactionStage) -> Result<*mut CdTxnStageCache, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut existing = ptr::null_mut();
-
         sift_cd_pg_stage_fields(
             st,
             false,
@@ -96,10 +79,8 @@ unsafe fn stage_cache_of(st: *mut HostTransactionStage) -> Result<*mut CdTxnStag
         if cst != SiftStatus::Ok {
             (*b).inner = ptr::null_mut();
             drop(Box::from_raw(inner));
-
             return Err(err_from_buf(cst, &eb));
         }
-
         sift_cd_pg_stage_fields(
             st,
             true,
@@ -111,14 +92,9 @@ unsafe fn stage_cache_of(st: *mut HostTransactionStage) -> Result<*mut CdTxnStag
         Ok(inner)
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_cache_staged_changed`.
 pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut HostTransactionStage) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut existing = ptr::null_mut();
-
         sift_cd_pg_stage_fields(
             st,
             false,
@@ -135,20 +111,12 @@ pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut HostTransactionStage
         }
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_cache_sub_aborted`.
 pub(crate) unsafe fn sift_cdi_cache_sub_aborted(_st: *mut c_void) {
     remap_own_end(false);
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_cache_free`.
 pub(crate) unsafe fn sift_cdi_cache_free(st: *mut HostTransactionStage) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut existing = ptr::null_mut();
-
         sift_cd_pg_stage_fields(
             st,
             false,
@@ -170,16 +138,13 @@ pub(crate) unsafe fn sift_cdi_cache_free(st: *mut HostTransactionStage) {
         }
     }
 }
-
 unsafe fn staged_move_find(
     st: *mut HostTransactionStage,
     tid: u64,
     anchor_out: &mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut cd = ptr::null();
-
         sift_cd_pg_stage_fields(
             st,
             false,
@@ -217,7 +182,6 @@ unsafe fn staged_move_find(
         Ok(false)
     }
 }
-
 #[repr(C)]
 struct LocateCurrent {
     index: *mut HostRel,
@@ -225,14 +189,12 @@ struct LocateCurrent {
     tail: *mut CSiftPartTailView,
     range: *const CF2KeyRange,
 }
-
 unsafe extern "C" fn not_moved_on_cb(
     gb_raw: *const c_void,
     entry: *const CSiftPartitionEntry,
     row: c_int,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cur = &*arg.cast::<LocateCurrent>();
         let gb = &*gb_raw.cast::<CSiftF2GranuleBufPrefix>();
@@ -258,7 +220,6 @@ unsafe extern "C" fn not_moved_on_cb(
         ok
     }
 }
-
 unsafe extern "C" fn locate_remapped_cb(
     view_raw: *const c_void,
     _read: *const c_void,
@@ -266,7 +227,6 @@ unsafe extern "C" fn locate_remapped_cb(
     loc: *mut CSiftF2Loc,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         REMAP_MISSES.fetch_add(1, Ordering::Relaxed);
         let cur = &*arg.cast::<LocateCurrent>();
@@ -342,7 +302,6 @@ unsafe extern "C" fn locate_remapped_cb(
         })
     }
 }
-
 pub(crate) unsafe fn locate_published_impl(
     index: *mut HostRel,
     store: *mut CSiftF2Store,
@@ -351,10 +310,8 @@ pub(crate) unsafe fn locate_published_impl(
     tail: *mut CSiftPartTailView,
     range: *const CF2KeyRange,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut in_recovery = false;
-
         sift_cd_pg_rel_info(
             index,
             ptr::null_mut(),
@@ -365,7 +322,6 @@ pub(crate) unsafe fn locate_published_impl(
             ptr::null_mut(),
             &mut in_recovery,
         );
-
         if in_recovery {
             return Err(SiftError::invariant(
                 "sift: only a writer locates a published row by its column delta remaps",
@@ -397,9 +353,6 @@ pub(crate) unsafe fn locate_published_impl(
         Ok(ok)
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_locate_published`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cdi_locate_published(
     index: *mut HostRel,
@@ -410,50 +363,41 @@ pub unsafe fn sift_cdi_locate_published(
     tail: *mut CSiftPartTailView,
     range: *const CF2KeyRange,
 ) -> bool {
-    run_pg_out(index, false, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { locate_published_impl(index, store, tid, loc, tail, range) }
+    run_pg_out(index, false, || unsafe {
+        locate_published_impl(index, store, tid, loc, tail, range)
     })
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_flush_remapped_delete`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(
     index: *mut HostRel,
     st: *mut HostTransactionStage,
     tid: u64,
 ) {
-    run_pg(index, || {
-        // SAFETY: flushes staged delta records if `tid` has a staged move.
-        unsafe {
-            let mut anchor = 0u64;
-            if !staged_move_find(st, tid, &mut anchor)? {
-                return Ok(());
-            }
-            let mut eeb = SiftErrBuf::zeroed();
-            let est = sift_cd_pg_stage_action_try(
-                index,
-                st,
-                1,
-                ptr::null(),
-                SIFT_STAGE_FLUSH,
-                0,
-                ptr::null(),
-                0,
-                &mut eeb,
-            );
-            if est != SiftStatus::Ok {
-                return Err(err_from_buf(est, &eeb));
-            }
-            sift_cdi_cache_staged_changed(st);
-            Ok(())
+    run_pg(index, || unsafe {
+        let mut anchor = 0u64;
+        if !staged_move_find(st, tid, &mut anchor)? {
+            return Ok(());
         }
+        let mut eeb = SiftErrBuf::zeroed();
+        let est = sift_cd_pg_stage_action_try(
+            index,
+            st,
+            1,
+            ptr::null(),
+            SIFT_STAGE_FLUSH,
+            0,
+            ptr::null(),
+            0,
+            &mut eeb,
+        );
+        if est != SiftStatus::Ok {
+            return Err(err_from_buf(est, &eeb));
+        }
+        sift_cdi_cache_staged_changed(st);
+        Ok(())
     });
 }
-
 use sift_table_f2::col_delta::chain::index_max_pages;
-
 unsafe fn stage_update_impl(
     queued: bool,
     env: *const c_void,
@@ -463,10 +407,8 @@ unsafe fn stage_update_impl(
     old_tid: u64,
     index_unchanged: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut index = ptr::null_mut();
-        let mut range = ptr::null();
+        let (mut index, mut range) = (ptr::null_mut(), ptr::null());
         let f_ptr = sift_cd_pg_diff_env_info(env, &mut index, &mut range);
         let (mut new_tid, mut xid, mut cmax, mut is_sub, mut skip) =
             (0u64, 0u32, 0u32, false, false);
@@ -496,10 +438,7 @@ unsafe fn stage_update_impl(
         if skip || res.pred != SIFT_PRED_BOTH || res.key_changed || res.leaves.rejected {
             return Ok(false);
         }
-        let mut is_unique = false;
-        let mut nkey_atts = 0i32;
-        let mut schema = ptr::null();
-
+        let (mut is_unique, mut nkey_atts, mut schema) = (false, 0i32, ptr::null());
         sift_cd_pg_rel_info(
             index.cast(),
             ptr::null_mut(),
@@ -519,7 +458,6 @@ unsafe fn stage_update_impl(
             ptr::null_mut(),
             ptr::null_mut(),
         );
-
         let nchanged = res.leaves.nchanged.max(0) as usize;
         if is_unique {
             for i in 0..nchanged {
@@ -582,7 +520,6 @@ unsafe fn stage_update_impl(
         let mut tv: CSiftPartTailView = zeroed();
         if !locate_published_impl(index.cast(), store, anchor_tid, &mut loc, &mut tv, range)? {
             let mut rpid = 0u64;
-
             sift_cd_pg_stage_fields(
                 st,
                 false,
@@ -641,7 +578,6 @@ unsafe fn stage_update_impl(
             0
         };
         let mut host_stage = ptr::null();
-
         sift_cd_pg_stage_fields(
             st,
             false,
@@ -723,7 +659,6 @@ unsafe fn stage_update_impl(
         if ent.staged_valid {
             ent.staged_bytes = ent.staged_bytes.wrapping_add(len as u64);
         }
-
         sift_cd_pg_stage_fields(
             st,
             false,
@@ -753,9 +688,6 @@ unsafe fn stage_update_impl(
         Ok(true)
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_stage_update`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_stage_update(
     queued: bool,
@@ -766,12 +698,11 @@ pub unsafe extern "C" fn sift_cdi_stage_update(
     old_tid: u64,
     index_unchanged: bool,
 ) -> bool {
-    let mut index = ptr::null_mut();
-    let mut range = ptr::null();
-    // SAFETY: reads `env->index`.
-    unsafe { sift_cd_pg_diff_env_info(env, &mut index, &mut range) };
-    run_pg_out(index.cast(), false, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { stage_update_impl(queued, env, st, oldt, newt, old_tid, index_unchanged) }
-    })
+    unsafe {
+        let (mut index, mut range) = (ptr::null_mut(), ptr::null());
+        sift_cd_pg_diff_env_info(env, &mut index, &mut range);
+        run_pg_out(index.cast(), false, || {
+            stage_update_impl(queued, env, st, oldt, newt, old_tid, index_unchanged)
+        })
+    }
 }

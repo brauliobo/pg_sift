@@ -1,6 +1,3 @@
-//! Format 2 root DML, tracking, validation heap probe, and bulk delete/vacuum
-//! (replaces `src/host_pg/f2_root_pg_{heap_probe,track,write}.c`).
-
 mod bulkdel;
 pub mod heap_probe;
 mod prims;

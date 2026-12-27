@@ -1,40 +1,28 @@
-//! Thin FFI shim for `src/col/f2/cube/sdict.c` delegating hash-table probing,
-//! rehashing, and dictionary offset validation to `#![forbid(unsafe_code)]`
-//! `sift_f2_cube::read_mask`.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_cube::read_mask::{
-    DictProbeResult, sdict_find_empty_slot, sdict_probe_slots, sdict_rehash_into,
-    sdict_validate_entry,
-};
-
 use crate::c::sift_host_hash_bytes;
 use crate::f2::cube::abi::{
     SiftScopeDictC, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_meta_dict_info,
     sift_f2a_section_len,
 };
 use crate::f2::cube::{palloc_in, pfree, regrow_in, set_err};
-
-/// # Safety
-/// `d` must be valid; `mcxt` must be a valid host `MemoryContext`.
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f2_cube::read_mask::{
+    DictProbeResult, sdict_find_empty_slot, sdict_probe_slots, sdict_rehash_into,
+    sdict_validate_entry,
+};
 pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: *mut HostMemCtx) {
     if d.is_null() {
         return;
     }
-    // SAFETY: `d` is valid and writable.
     unsafe {
         ptr::write_bytes(d, 0, 1);
         (*d).mcxt = mcxt;
     }
 }
-
 fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
     let bytes = (nslot as usize) * size_of::<u32>();
-    // SAFETY: allocates zeroed slot array in `d.mcxt`, rehashes existing entries, frees old table.
     unsafe {
         let slot = palloc_in(d.mcxt, bytes, true).cast::<u32>();
         let new_slots = slice::from_raw_parts_mut(slot, nslot as usize);
@@ -58,11 +46,7 @@ fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
         d.nslot = nslot;
     }
 }
-
-/// # Safety
-/// `d` must be initialized; `s` must be readable for `len` bytes when `len > 0`.
 pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u32) -> u32 {
-    // SAFETY: `d` is valid and `s` is readable for `len` bytes.
     unsafe {
         let dr = &mut *d;
         if dr.nslot == 0 {
@@ -131,11 +115,6 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
         dr.n - 1
     }
 }
-
-/// FFI entrypoint for `sift_scope_dict_get`.
-///
-/// # Safety
-/// `m`, `len_out`, `owned`, and `out_ptr` must be valid pointers.
 pub unsafe fn sift_rs_f2a_scope_dict_get(
     m: *const c_void,
     code: u32,
@@ -144,7 +123,6 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
     out_ptr: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sec = ptr::null();
         let mut wide = false;
@@ -192,16 +170,10 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
             Ok(v) => v,
             Err(msg) => return set_err(err, SiftStatus::ErrInvariant, msg),
         };
-
         *len_out = sl;
         sift_f2a_bytes_view(sec, byte_off, u64::from(sl), owned, out_ptr, err)
     }
 }
-
-/// FFI entrypoint for `sift_scope_dict_count`.
-///
-/// # Safety
-/// `m` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_scope_dict_count(
     m: *const c_void,
     out: &mut u32,
@@ -209,7 +181,6 @@ pub unsafe fn sift_rs_f2a_scope_dict_count(
 ) -> SiftStatus {
     let mut sec = ptr::null();
     let mut wide = false;
-    // SAFETY: queries dict section and reads count via `SIFT_HOST_TRY`.
     unsafe {
         sift_f2a_meta_dict_info(m.cast(), &mut sec, &mut wide);
         let slen = sift_f2a_section_len(sec);
@@ -225,11 +196,6 @@ pub unsafe fn sift_rs_f2a_scope_dict_count(
         st
     }
 }
-
-/// FFI entrypoint for `sift_scope_dict_find`.
-///
-/// # Safety
-/// `m`, `s` (for `len` bytes when `len > 0`), and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_scope_dict_find(
     m: *const c_void,
     s: *const c_char,
@@ -238,7 +204,6 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n = 0u32;
-    // SAFETY: gets dictionary entry count and borrows target slice.
     let target = unsafe {
         crate::try_status!(sift_rs_f2a_scope_dict_count(m, &mut n, err));
         if len == 0 {
@@ -251,7 +216,6 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
         let mut owned = ptr::null_mut();
         let mut clen = 0u32;
         let mut p = ptr::null();
-        // SAFETY: looks up entry `code` and compares bytes.
         let matched = unsafe {
             let st2 = sift_rs_f2a_scope_dict_get(m, code, &mut clen, &mut owned, &mut p, err);
             if !st2.is_ok() {

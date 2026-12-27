@@ -1,5 +1,4 @@
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fold_cold_l1_days(
     old: *const crate::cube::abi::SiftScopeMetaC,
@@ -15,7 +14,6 @@ unsafe fn fold_cold_l1_days(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut fok = false;
-    // SAFETY: folds cold L1 days.
     let st = unsafe {
         sift_f2a_pcontrib_fold_cold_l1(
             old,
@@ -36,7 +34,6 @@ unsafe fn fold_cold_l1_days(
     };
     if st.is_ok() { Ok(fok) } else { Err(st) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pcontrib_fold_blob_inner(
     bytes: *const c_char,
@@ -50,7 +47,6 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
     excl: *mut *mut SiftKeyExclC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hsz_min = size_of::<SiftScopePartContribBlobHdrC>();
         if (len as usize) < hsz_min {
@@ -58,9 +54,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         }
         let sl = slice::from_raw_parts(bytes.cast::<u8>(), len as usize);
         let mut hdr = SiftScopePartContribBlobHdrC::default();
-
         ptr::copy_nonoverlapping(sl.as_ptr(), ptr::from_mut(&mut hdr).cast::<u8>(), hsz_min);
-
         let mut pos = pcontrib_hdr_size(&hdr) as usize;
         if (len as usize) < pos
             || (pos as u64)
@@ -154,11 +148,6 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_pcontrib_fold_blob`.
-///
-/// # Safety
-/// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     bytes: *const c_char,
@@ -173,7 +162,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `pcontrib_fold_blob_inner`.
     match unsafe {
         pcontrib_fold_blob_inner(
             bytes, len, shape, has_time, dual_excl, all, months, days, excl, err,
@@ -186,14 +174,12 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
         Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pcontrib_read_hdr_inner(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: &mut SiftScopePartContribHdrC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let hsz = size_of::<SiftScopePartContribHdrC>() as u64;
-    // SAFETY: reads trailing header from `sec`.
     let Some((slen, tail)) =
         (unsafe { crate::f2::cube::read_sec_tail_pod::<SiftScopePartContribHdrC>(sec, err)? })
     else {
@@ -206,28 +192,22 @@ pub(crate) unsafe fn pcontrib_read_hdr_inner(
             + hsz
             == slen)
 }
-
-/// FFI entrypoint for `sift_pcontrib_read_hdr`.
-///
-/// # Safety
-/// `hdr` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_pcontrib_read_hdr(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: *mut SiftScopePartContribHdrC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `hdr` is valid.
-    match unsafe { pcontrib_read_hdr_inner(sec, &mut *hdr, err) } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+    unsafe {
+        match pcontrib_read_hdr_inner(sec, &mut *hdr, err) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn pcontrib_key_range_inner(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: &SiftScopePartContribHdrC,
@@ -236,7 +216,6 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
     hi_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let e_sz = size_of::<SiftScopePartContribEntryC>() as u64;
         let mut lo = match crate::f2::cube::lower_bound_u32(hdr.nentries, |mid| {
@@ -263,11 +242,6 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_pcontrib_key_range`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2a_pcontrib_key_range(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: *const SiftScopePartContribHdrC,
@@ -276,10 +250,8 @@ pub unsafe fn sift_rs_f2a_pcontrib_key_range(
     hi_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointers are valid.
     unsafe { pcontrib_key_range_inner(sec, &*hdr, key_ord, &mut *lo_out, &mut *hi_out, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pcontrib_load_cold_inner(
     old: *const crate::cube::abi::SiftScopeMetaC,
@@ -294,13 +266,11 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
     kept_excl: *mut *mut SiftKeyExclC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *kept_all = ptr::null_mut();
         *kept_months = ptr::null_mut();
         *kept_days = ptr::null_mut();
         *kept_excl = ptr::null_mut();
-
         let MetaPcontribInfo {
             is_part_aligned,
             has_time,
@@ -311,10 +281,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
             return Ok(false);
         }
         crate::f2::cube::abi::sift_f2a_phase_visit_pcontrib(14);
-        let mut blob_sec = ptr::null();
-        let mut dir_off = 0u64;
-        let mut is_v3 = false;
-        let mut lo = 0u32;
+        let (mut blob_sec, mut dir_off, mut is_v3, mut lo) = (ptr::null(), 0u64, false, 0u32);
         let mut hi = 0u32;
         crate::check_status(v3_contrib_span_inner(
             old,
@@ -358,8 +325,6 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                 if pid == 0 || u64_in_sorted(dirty_parts, ndirty_parts, pid) {
                     return Ok(true);
                 }
-                // Encode L2 using a temporary PG StringInfo via our own `sift_rs_f2a_pcontrib_encode_l2`
-                // Wait: simpler! Call `sift_f2a_pcontrib_encode_l2_buf` or use `palloc`-backed `StringInfoData`!
                 let mut buf_data = palloc(1024, false).cast::<c_char>();
                 let mut si = crate::f2::cube::abi::StringInfoDataC {
                     data: buf_data,
@@ -430,9 +395,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
             let bsec_len = sift_f2a_section_len(blob_sec);
             let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
             for i in lo..hi {
-                let mut part_id = 0u64;
-                let mut cube_off = 0u64;
-                let mut cube_len = 0u32;
+                let (mut part_id, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
                 crate::check_status(v3_contrib_entry_at_inner(
                     old,
                     is_v3,
@@ -461,13 +424,11 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                     crate::f2::cube::bytes_view(blob_sec, cube_off, u64::from(cube_len), err)?;
                 if (cube_len as usize) >= bh_sz {
                     let mut bhdr = SiftScopePartContribBlobHdrC::default();
-
                     ptr::copy_nonoverlapping(
                         bytes.cast::<u8>(),
                         ptr::from_mut(&mut bhdr).cast::<u8>(),
                         bh_sz,
                     );
-
                     if bhdr.days_len > 0 {
                         any_blob_days = true;
                     }
@@ -509,7 +470,6 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
                 }
             }
         }
-
         if !(*kept_months).is_null() {
             sift_smonth_sort(*kept_months);
         }
@@ -520,15 +480,9 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
             sift_smonth_sort(&(**kept_excl).months);
             sift_sday_sort(&(**kept_excl).days);
         }
-
         Ok(true)
     }
 }
-
-/// FFI entrypoint for `sift_pcontrib_load_cold`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_pcontrib_load_cold(
     old: *const crate::cube::abi::SiftScopeMetaC,
@@ -544,7 +498,6 @@ pub unsafe fn sift_rs_f2a_pcontrib_load_cold(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `pcontrib_load_cold_inner` and stores result flag.
     unsafe {
         crate::f2::cube::write_ok_status(
             pcontrib_load_cold_inner(

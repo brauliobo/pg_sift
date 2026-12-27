@@ -1,7 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (ile keys src).
-
 use crate::shared::f1_abi_src::SiftAggInputC;
-
 /// C-ABI mirror of `SiftAggRelSource` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

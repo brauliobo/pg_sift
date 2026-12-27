@@ -1,9 +1,8 @@
-//! Thin FFI shims bridging `src/col/f2/scope/over.c` and `over_delta.c`
-//! stateful algorithms to `#![forbid(unsafe_code)]` `sift_f2_scope_store::over_exec`.
-
+use crate::f2::scope::store::over::core::to_span_bounds as to_span;
+use crate::scope::store::caches::CSiftScopeSpan;
+use crate::scope::store::state::{alloc_copy_min1, opt_slice};
 use core::ffi::c_void;
 use core::slice;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::over_exec::{
     collect_added_months, compute_live_dv_sig, count_cached_slab_matches,
@@ -11,17 +10,6 @@ use sift_f2_scope_store::over_exec::{
     select_key_runs, slab_bounds_meets_span, slab_meas_null_code, slab_path_tags_exact,
     slab_row_in_span, span_meets_scaled,
 };
-
-use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::state::alloc_copy_min1;
-use crate::scope::store::state::opt_slice;
-
-use crate::f2::scope::store::over::core::to_span_bounds as to_span;
-
-/// Binary-searches member runs for `member`, returning `u32::MAX` when absent.
-///
-/// # Safety
-/// `members` and `run_first` (for `nruns + 1`) must be valid.
 pub(crate) unsafe fn sift_rs_f2b_rowset_run_of(
     members: *const i64,
     nrows: u32,
@@ -32,7 +20,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_run_of(
     if nruns == 0 || members.is_null() || run_first.is_null() {
         return u32::MAX;
     }
-    // SAFETY: borrows sorted member and run_first arrays.
     let (ms, rf) = unsafe {
         (
             opt_slice(members, nrows as usize),
@@ -41,12 +28,6 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_run_of(
     };
     find_member_run(ms, rf, member).unwrap_or(u32::MAX)
 }
-
-/// Selects runs belonging to `key` in safe Rust (`sift_f2s_key_runs`), returning
-/// a PG-allocated `uint32 *` array.
-///
-/// # Safety
-/// All non-null slices must be valid for their counts; `owns_cb` must use `SIFT_HOST_TRY`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_key_runs(
     key_val: *const i64,
@@ -66,7 +47,6 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
     runs_out: &mut *mut u32,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: borrows all CSR and rowset slices.
     let runs = unsafe {
         let kv = opt_slice(key_val, nkeys as usize);
         let ko = if key_off.is_null() || nkeys == 0 {
@@ -91,18 +71,12 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
         })?
     };
     let buf = alloc_copy_min1(&runs)?;
-    // SAFETY: writes outputs.
     unsafe {
         *runs_out = buf;
         *n_out = runs.len() as u32;
     }
     Ok(())
 }
-
-/// Extracts and sorts non-null month IDs across `runs` (`sift_f2s_added_months`).
-///
-/// # Safety
-/// All non-null slices must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_added_months(
     runs: *const u32,
@@ -118,7 +92,6 @@ pub(crate) unsafe fn sift_rs_f2b_added_months(
     let months = if time.is_null() || time_null.is_null() || nruns_sel == 0 {
         Vec::new()
     } else {
-        // SAFETY: borrows run and time arrays.
         unsafe {
             let rs = opt_slice(runs, nruns_sel as usize);
             let rf = slice::from_raw_parts(run_first, (nruns_total as usize) + 1);
@@ -132,23 +105,15 @@ pub(crate) unsafe fn sift_rs_f2b_added_months(
     *n_out = months.len() as u32;
     Ok(())
 }
-
-/// Clamped overlay row budget for `object_rows` (`sift_f2s_overlay_rows`).
 pub(crate) extern "C" fn sift_rs_f2b_overlay_rows(object_rows: u64) -> u64 {
     overlay_row_cap(object_rows)
 }
-
-/// Writes live row ordinals `0..nrows \ gone` into `live_out`, returning live count.
-///
-/// # Safety
-/// `gone` spans `ngone` sorted u16s; `live_out` has space for `nrows` u16s.
 pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(
     nrows: u32,
     gone: *const u16,
     ngone: u32,
     live_out: *mut u16,
 ) -> u32 {
-    // SAFETY: borrows `gone` and writes complement into `live_out`.
     unsafe {
         let g = opt_slice(gone, ngone as usize);
         let live = live_granule_rows(nrows, g);
@@ -156,8 +121,6 @@ pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(
         live.len() as u32
     }
 }
-
-/// Checks whether `span` meets scaled `[time_min, time_max]`.
 pub(crate) fn sift_rs_f2b_span_meets_scaled(
     span: CSiftScopeSpan,
     time_min: i64,
@@ -166,16 +129,9 @@ pub(crate) fn sift_rs_f2b_span_meets_scaled(
 ) -> bool {
     span_meets_scaled(to_span(span), time_min, time_max, unit)
 }
-
-/// Returns slab measure null/aside byte (`sift_f2s_slab_meas_null`).
 pub(crate) extern "C" fn sift_rs_f2b_slab_meas_null(is_null: bool, has_tag: bool, tag: u8) -> u8 {
     slab_meas_null_code(is_null, has_tag.then_some(tag))
 }
-
-/// Checks slab path tag exactness across span-matching rows (`slab_path_exact`).
-///
-/// # Safety
-/// Non-null slices must span `nrows` elements.
 pub(crate) unsafe fn sift_rs_f2b_slab_path_exact(
     tags: *const u8,
     nrows: u32,
@@ -187,7 +143,6 @@ pub(crate) unsafe fn sift_rs_f2b_slab_path_exact(
     if tags.is_null() || nrows == 0 {
         return true;
     }
-    // SAFETY: borrows tag and optional time arrays.
     unsafe {
         let n = nrows as usize;
         let ts = slice::from_raw_parts(tags, n);
@@ -204,11 +159,6 @@ pub(crate) unsafe fn sift_rs_f2b_slab_path_exact(
         slab_path_tags_exact(ts, to_span(span), time_unit, tv, tn)
     }
 }
-
-/// Counts rows in a cached slab that match `span`.
-///
-/// # Safety
-/// When `has_time && nrows > 0`, `time` and `time_null` must span `nrows` elements.
 pub(crate) unsafe fn sift_rs_f2b_cached_slab_count(
     nrows: u32,
     span: CSiftScopeSpan,
@@ -218,7 +168,6 @@ pub(crate) unsafe fn sift_rs_f2b_cached_slab_count(
     time: *const i64,
     time_null: *const u8,
 ) -> u64 {
-    // SAFETY: borrows optional time slices.
     let (ts, tn) = unsafe {
         if has_time && nrows > 0 && !time.is_null() && !time_null.is_null() {
             (
@@ -231,8 +180,6 @@ pub(crate) unsafe fn sift_rs_f2b_cached_slab_count(
     };
     count_cached_slab_matches(nrows, to_span(span), has_time, time_min, time_max, ts, tn)
 }
-
-/// Flat dirty-part DV stamp tuple for live-cube signature hashing.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DvSigStampFfi {
     pub part_gen: u64,
@@ -242,21 +189,13 @@ pub struct DvSigStampFfi {
     pub pages: u32,
     pub pad: u32,
 }
-
-/// Computes deterministic DV signature over `stamps[0..n]`.
-///
-/// # Safety
-/// `stamps` must span `n` elements when `n > 0`.
 pub(crate) unsafe fn sift_rs_f2b_live_dv_sig(stamps: *const DvSigStampFfi, n: u32) -> u64 {
-    // SAFETY: borrows `stamps`.
     let tuples: Vec<(u64, u64, u64, u64, u32)> = unsafe { opt_slice(stamps, n as usize) }
         .iter()
         .map(|s| (s.part_gen, s.dv_gen, s.lsn, s.count, s.pages))
         .collect();
     compute_live_dv_sig(&tuples)
 }
-
-/// Checks whether L0 slab bounds meet `span` (`slab_meets_span` in `over.c`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) extern "C" fn sift_rs_f2b_slab_bounds_meets_span(
     span: CSiftScopeSpan,
@@ -283,8 +222,6 @@ pub(crate) extern "C" fn sift_rs_f2b_slab_bounds_meets_span(
         [time_max0, time_max1],
     )
 }
-
-/// Checks whether one slab row falls within `span` (`slab_row_in_span` in `over.c`).
 pub(crate) fn sift_rs_f2b_slab_row_in_span(
     span: CSiftScopeSpan,
     has_time_leaf: bool,
@@ -300,11 +237,6 @@ pub(crate) fn sift_rs_f2b_slab_row_in_span(
         time_unit,
     )
 }
-
-/// Filters decoded granule member rows (`added_part_granule` in `over.c`).
-///
-/// # Safety
-/// Input slices cover `nrows`; `members_out` and `rows_out` cover `nrows`; callback uses `SIFT_HOST_TRY`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     members: *const i64,
@@ -321,7 +253,6 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     rows_out: *mut u16,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nr = nrows as usize;
         let (ms, mn, ex, lv) = (
@@ -349,13 +280,11 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
                 Ok(true)
             }
         })?;
-
         if !out_m.is_empty() {
             sift_pg_base::guard::write_slice(members_out, out_m.as_ref());
             sift_pg_base::guard::write_slice(rows_out, out_r.as_ref());
         }
         *n_out = out_m.len() as u32;
-
         Ok(())
     }
 }

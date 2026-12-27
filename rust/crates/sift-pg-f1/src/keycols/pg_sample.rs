@@ -1,17 +1,12 @@
-use crate::keycols::pg::*;
-use crate::leaf::pg;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_rs_call_out;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::keycols::cube::{
     ArrCandResC, CUBE_STRETCH_BLOCKS, CUBE_STRETCHES, CubeCandC, RowsPairC,
 };
-
+use crate::keycols::pg::*;
+use crate::leaf::pg;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
 const CUBE_SET_SLOTS: usize = 1024;
 const ROWS_CAP: usize = 1 << 16;
 const ROWS_CELLS_LIM: u32 = 4096;
@@ -20,30 +15,28 @@ const ARR_SET_BITS: u32 = 19;
 const ARR_SAMPLE_ROWS: usize = 4096;
 const ARR_SAMPLE_ELEMS: u64 = 200_000;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-
 unsafe fn sample_row_mcxt(
     name: &'static core::ffi::CStr,
     small: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
-    let cur = unsafe { crate::abi::bm::sift_r3_mcxt_current() };
-    let mut row_cx = ptr::null_mut();
-    let st = unsafe {
-        crate::leaf::segment_callbacks::sift_r3_mcxt_create(
+    unsafe {
+        let cur = crate::abi::bm::sift_r3_mcxt_current();
+        let mut row_cx = ptr::null_mut();
+        let st = crate::leaf::segment_callbacks::sift_r3_mcxt_create(
             cur,
             name.as_ptr(),
             small,
             &mut row_cx,
             err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        Ok(row_cx)
-    } else {
-        Err(st)
+        );
+        if st == SiftStatus::Ok {
+            Ok(row_cx)
+        } else {
+            Err(st)
+        }
     }
 }
-
 unsafe fn open_heap_stretch(
     heap: *mut HostRel,
     s: usize,
@@ -69,7 +62,6 @@ unsafe fn open_heap_stretch(
         Err(st)
     }
 }
-
 unsafe fn sample_hash_hatt(
     heap: *mut HostRel,
     slot: *mut c_void,
@@ -79,12 +71,10 @@ unsafe fn sample_hash_hatt(
     let c = pg::checked(unsafe { pg::raw::slot_value(slot, i64::from(hatt), heap, err) })?;
     Ok(c)
 }
-
 unsafe fn close_heap_stretch(scan: *mut c_void, slot: *mut sift_abi::HostSlot) {
     let mut eb2 = SiftErrBuf::zeroed();
     unsafe { pg::raw::heap_scan_end(slot.cast(), scan, &mut eb2) };
 }
-
 pub(crate) unsafe fn sift_r3_kc_cube_sample(
     heap: *mut HostRel,
     cands: *mut CubeCandC,
@@ -92,7 +82,6 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
     nst_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nblocks = 0u32;
         let st = sift_r3_kc_heap_nblocks(heap, &mut nblocks, err);
@@ -103,8 +92,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
             return SiftStatus::Ok;
         }
         let lc = pg::cube_group_limit();
-        let lim = lc as u32;
-        let nu = n as usize;
+        let (lim, nu) = (lc as u32, n as usize);
         let mut sets = vec![0u64; nu * CUBE_SET_SLOTS];
         let mut seen = vec![0u32; nu];
         let row_cx = match sample_row_mcxt(c"sift cube ranking row", true, err) {
@@ -140,7 +128,6 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                             break;
                         }
                     };
-
                     crate::root::scan_sample_exports::sift_rs_kc_cube_set_insert(
                         sets.as_mut_ptr().add(i * CUBE_SET_SLOTS),
                         CUBE_SET_SLOTS as u32,
@@ -172,7 +159,6 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
         out_st
     }
 }
-
 pub(crate) unsafe fn sift_r3_kc_rows_sample(
     heap: *mut HostRel,
     cands: *const CubeCandC,
@@ -181,7 +167,6 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
     pr_out: *mut RowsPairC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nblocks = 0u32;
         let st = sift_r3_kc_heap_nblocks(heap, &mut nblocks, err);
@@ -233,7 +218,6 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                 }
                 rows += 1;
             }
-
             let mut eb2 = SiftErrBuf::zeroed();
             let _ = pg::raw::heap_scan_end(slot, scan, &mut eb2).0;
             if out_st != SiftStatus::Ok {
@@ -263,14 +247,11 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
         out_st
     }
 }
-
 struct ArrSetCtx {
     slot: *mut u64,
     n: *mut u64,
 }
-
 unsafe extern "C" fn arr_el_add_cb(arg: *mut c_void, h: u64) {
-    // SAFETY: `arg` points to stack `ArrSetCtx` in `sample_arr_row`.
     unsafe {
         let ctx = &*arg.cast::<ArrSetCtx>();
         let _ = crate::root::scan_sample_exports::sift_rs_kc_arr_set_add(
@@ -281,7 +262,6 @@ unsafe extern "C" fn arr_el_add_cb(arg: *mut c_void, h: u64) {
         );
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn sample_arr_row(
     slot: *mut sift_abi::HostSlot,
@@ -292,7 +272,6 @@ unsafe fn sample_arr_row(
     row_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = crate::abi::bm::sift_r3_mcxt_switch(row_cx);
         let mut out_st = SiftStatus::Ok;
@@ -321,7 +300,6 @@ unsafe fn sample_arr_row(
                 cr.rows += 1;
                 cr.bytes += c.0;
                 cr.elems += c.3;
-
                 let _ = crate::root::scan_sample_exports::sift_rs_kc_arr_set_add(
                     arrs[k].as_mut_ptr(),
                     1u64 << ARR_SET_BITS,
@@ -339,7 +317,6 @@ unsafe fn sample_arr_row(
         }
     }
 }
-
 pub(crate) unsafe fn sift_r3_kc_arr_sample(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -348,7 +325,6 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
     n_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (_, q0) = crate::leaf::helpers::index_attribute(index, 0);
         let indnkeyatts = q0.7 as c_int;
@@ -374,7 +350,6 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                 continue;
             }
             let k = arrs.len();
-
             *cands_out.add(k) = ArrCandResC {
                 idx: i,
                 hatt,
@@ -392,7 +367,6 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                 distinct_arrs: 0,
                 distinct_els: 0,
             };
-
             byvals.push(ac.3);
             arrs.push(vec![0u64; 1usize << ARR_SET_BITS]);
             els.push(vec![0u64; 1usize << ARR_SET_BITS]);
@@ -483,11 +457,6 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
         out_st
     }
 }
-
-// =========================================================================
-// Direct C-ABI exports (replacing C trampolines in `f1_pg_keycols.c`)
-// =========================================================================
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn keycols_col_stats(
     heap: *mut HostRel,
@@ -496,21 +465,18 @@ pub unsafe extern "C" fn keycols_col_stats(
     corr: *mut f64,
     width: *mut i32,
 ) -> bool {
-    // SAFETY: zero live Rust `Drop` values on stack across `pg_rs_call`.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
             sift_r3_kc_col_stats(heap, hatt, ndistinct, corr, width, ok, eb)
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_auto_paths(
     heap: *mut HostRel,
     index: *mut HostRel,
     sample: *const c_void,
 ) {
-    // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_result(index, || {
             crate::keycols::cube::sift_rs_col_auto_paths(heap, index, sample)

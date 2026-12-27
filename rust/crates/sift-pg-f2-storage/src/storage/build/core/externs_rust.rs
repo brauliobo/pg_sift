@@ -1,11 +1,3 @@
-//! Direct Rust replacements for ping-pong and duplicate C hooks formerly in
-//! `f2_build_pg_stream.c`, `f2_build_pg_stream_ext.c`, and `f2_build_pg_ext.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel, PgDsaArea, SiftErrBuf, SiftStatus};
-
 use super::*;
 use crate::f2::storage::abi::base::{CColIn, CExtent, CPartDesc};
 use crate::f2::storage::build::core::build::exports::{
@@ -23,7 +15,9 @@ use crate::f2::storage::part::base::CSecDirEntry;
 use crate::f2::storage::part::base::format_exports::{
     sift_part_build_desc, sift_part_inline_sections, sift_part_secdir_init,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, PgDsaArea, SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) fn sift_r3_bs_build_budget(nparticipants: c_int, noperators: c_int) -> u64 {
     sift_r3_f2_build_budget(nparticipants, noperators)
@@ -102,12 +96,14 @@ pub(crate) unsafe fn sift_r3_bs_allocset_create_try(
     out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cx = unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err) };
-    if cx.is_null() {
-        return crate::f2::storage::common::status_from_eb(unsafe { &*err }, SiftStatus::ErrOom);
+    unsafe {
+        let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err);
+        if cx.is_null() {
+            return crate::f2::storage::common::status_from_eb(&*err, SiftStatus::ErrOom);
+        }
+        *out = cx;
+        SiftStatus::Ok
     }
-    *out = cx;
-    SiftStatus::Ok
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_str_arena_free(arena: *mut c_void) {
@@ -465,7 +461,6 @@ pub(crate) unsafe fn sift_r3_bs_extlist_write_try(
         )
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_vers_maybe_compact_try(
     allow: bool,

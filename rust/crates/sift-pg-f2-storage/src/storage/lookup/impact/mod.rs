@@ -1,10 +1,4 @@
-//! Direct Rust orchestration replacing `src/col/f2/lookup/impact.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift-f2-part::lookup_cache::PlanPayloadCache`.
-//!
-//! Eliminates all 7 `sift_rs_plan_payload_*` micro-FFI exports.
-
 use crate::host::sift_host_derived_corrupt as sift_host_lookup_corrupt;
-
 #[inline]
 pub unsafe fn sift_derived_list_stamps_current(
     verdict: *mut c_void,
@@ -13,32 +7,9 @@ pub unsafe fn sift_derived_list_stamps_current(
 ) -> bool {
     unsafe { crate::host::sift_derived_list_stamps_current(verdict.cast(), lookup, snap) }
 }
-use crate::host::pg_memctx_switch as MemoryContextSwitchTo;
-pub(super) use crate::host::{sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch};
-use crate::host::{
-    sift_host_lookup_base_part_pruned, sift_host_lookup_spec_cache,
-    sift_host_lookup_spec_dirty_view,
-};
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::pg::BLCKSZ;
-use sift_f2_derived::lookup::{SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_UNUSED};
-use sift_f2_derived::record::{SIFT_DERIVED_PART_ID, apply_conn_stamp_cert, is_synthetic_gen};
-use sift_f2_part::lookup::cache::PlanPayloadCache;
-use sift_f2_part::lookup::decl::lookup_impact_label;
-
 use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::abi::consts::SIFT_DERIVED_PAYLOAD_SLICE;
 use crate::f2::storage::abi::structs::CSiftPart;
-#[cfg(feature = "testing")]
-use crate::host::sift_preagg_refresh_stats;
-use crate::host::{SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
-use crate::host::{SiftDerivedListPart, SiftLookupDirtyView};
-use crate::host::{SiftPlanBudget, sift_plan_budget_charge};
-use crate::host::{sift_derived_get, sift_derived_lower, sift_derived_next_record};
-use crate::host::{sift_derived_list_matches_view, sift_derived_list_open_plan};
-
 use crate::f2::storage::abi::{
     CDerivedPayloadRange, PgMcxtCallback, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS,
     mcxt_delete_raw as MemoryContextDelete, mcxt_register_cb as MemoryContextRegisterResetCallback,
@@ -50,10 +21,28 @@ use crate::f2::storage::lookup::route::{
     CDerivedListBuildView, SiftLookupRouteView, lookup_route_affected, lookup_route_close,
     lookup_route_open, lookup_route_payload_clean,
 };
+use crate::host::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_mem_allocset_create;
-
-use crate::f2::storage::abi::consts::SIFT_DERIVED_PAYLOAD_SLICE;
-
+#[cfg(feature = "testing")]
+use crate::host::sift_preagg_refresh_stats;
+use crate::host::{SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
+use crate::host::{SiftDerivedListPart, SiftLookupDirtyView};
+use crate::host::{SiftPlanBudget, sift_plan_budget_charge};
+use crate::host::{sift_derived_get, sift_derived_lower, sift_derived_next_record};
+pub(super) use crate::host::{sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch};
+use crate::host::{sift_derived_list_matches_view, sift_derived_list_open_plan};
+use crate::host::{
+    sift_host_lookup_base_part_pruned, sift_host_lookup_spec_cache,
+    sift_host_lookup_spec_dirty_view,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::pg::BLCKSZ;
+use sift_f2_derived::lookup::{SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_UNUSED};
+use sift_f2_derived::record::{SIFT_DERIVED_PART_ID, apply_conn_stamp_cert, is_synthetic_gen};
+use sift_f2_part::lookup::cache::PlanPayloadCache;
+use sift_f2_part::lookup::decl::lookup_impact_label;
 #[inline]
 fn record_payload_range(rec: &SiftDerivedRecord) -> CDerivedPayloadRange {
     let is_slice = (rec.link.flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0;
@@ -78,7 +67,6 @@ fn record_payload_range(rec: &SiftDerivedRecord) -> CDerivedPayloadRange {
         _pad: 0,
     }
 }
-
 /// C-ABI mirror of `SiftLookupPartImpact` (`src/col/f2/journal.h`, 20 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -92,9 +80,7 @@ pub struct CLookupPartImpact {
     pub reusable: bool,
     pub _pad: u8,
 }
-
 const _: () = assert!(size_of::<CLookupPartImpact>() == 20);
-
 /// C-ABI mirror of `SiftLookupPlanCtx` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -111,38 +97,30 @@ pub struct CLookupPlanCtx {
     pub cert_any_moved: bool,
     pub _pad1: [u8; 7],
 }
-
 const _: () = assert!(size_of::<CLookupPlanCtx>() == 48);
-
 #[inline]
 pub unsafe fn sift_part_open_desc(
     rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
 ) -> *mut CSiftPart {
-    // SAFETY: delegates to shared `part_open_desc`.
     unsafe { part_open_desc(rel, desc, part_id) }
 }
-
 #[inline]
 pub(super) unsafe fn mark_bit(bits: *mut u64, g: u32) {
     if !bits.is_null() {
-        // SAFETY: `bits` covers `g / 64`.
         unsafe { *bits.add((g / 64) as usize) |= 1u64 << (g % 64) };
     }
 }
-
 #[inline]
 pub(super) unsafe fn mark_range(bits: *mut u64, start: u32, count: u32) {
     if bits.is_null() || count == 0 {
         return;
     }
     for i in 0..count {
-        // SAFETY: `bits` covers `start + count` bits.
         unsafe { mark_bit(bits, start + i) };
     }
 }
-
 #[inline]
 fn stamp_to_bytes(s: &SiftConnStamp) -> [u8; 16] {
     let mut b = [0u8; 16];
@@ -151,7 +129,6 @@ fn stamp_to_bytes(s: &SiftConnStamp) -> [u8; 16] {
     b[12..16].copy_from_slice(&s.reserved.to_ne_bytes());
     b
 }
-
 #[inline]
 pub(super) fn hdr_stamp_bytes(dh: &CDerivedListHdr) -> ([u8; 16], [u8; 16]) {
     let es = stamp_to_bytes(&SiftConnStamp {
@@ -166,7 +143,6 @@ pub(super) fn hdr_stamp_bytes(dh: &CDerivedListHdr) -> ([u8; 16], [u8; 16]) {
     });
     (es, ls)
 }
-
 fn bytes_to_stamp(b: &[u8; 16]) -> SiftConnStamp {
     let lineage = u64::from_ne_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
     let xmin = u32::from_ne_bytes([b[8], b[9], b[10], b[11]]);
@@ -177,7 +153,6 @@ fn bytes_to_stamp(b: &[u8; 16]) -> SiftConnStamp {
         reserved,
     }
 }
-
 #[inline]
 fn apply_one_cert(cert: &SiftConnStamp, dst: &mut SiftConnStamp, full: bool) {
     let wc = sift_f2_wire::epoch_wire::SiftConnStamp {
@@ -195,36 +170,34 @@ fn apply_one_cert(cert: &SiftConnStamp, dst: &mut SiftConnStamp, full: bool) {
     dst.xmin = wd.xmin;
     dst.reserved = wd.reserved;
 }
-
 unsafe fn apply_lookup_cert(
     ledger: *const SiftDerivedLedger,
     record: *const SiftDerivedRecord,
     es: &mut SiftConnStamp,
     ls: &mut SiftConnStamp,
 ) {
-    let mut apply_pair = |stamps: &[SiftConnStamp; 2], full: bool| {
-        apply_one_cert(&stamps[0], es, full);
-        apply_one_cert(&stamps[1], ls, full);
-    };
-    let mut certified = false;
-    // SAFETY: `ledger` is null or points to a valid `SiftDerivedLedger`.
-    if let Some(lr) = unsafe { ledger.as_ref() }
-        && lr.lookup_certified
-    {
-        certified = true;
-        apply_pair(
-            &lr.certified_lookup,
-            lr.header.synced_base_manifest_version != 0,
-        );
-    }
-    // SAFETY: `record` is null or points to a valid `SiftDerivedRecord`.
-    if let Some(rr) = unsafe { record.as_ref() }
-        && (rr.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0
-    {
-        apply_pair(&rr.lookup_stamp, !certified);
+    unsafe {
+        let mut apply_pair = |stamps: &[SiftConnStamp; 2], full: bool| {
+            apply_one_cert(&stamps[0], es, full);
+            apply_one_cert(&stamps[1], ls, full);
+        };
+        let mut certified = false;
+        if let Some(lr) = ledger.as_ref()
+            && lr.lookup_certified
+        {
+            certified = true;
+            apply_pair(
+                &lr.certified_lookup,
+                lr.header.synced_base_manifest_version != 0,
+            );
+        }
+        if let Some(rr) = record.as_ref()
+            && (rr.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0
+        {
+            apply_pair(&rr.lookup_stamp, !certified);
+        }
     }
 }
-
 unsafe fn make_stamp_part(
     hdr: &CDerivedListHdr,
     source: *mut c_void,
@@ -232,7 +205,6 @@ unsafe fn make_stamp_part(
     es: &SiftConnStamp,
     ls: &SiftConnStamp,
 ) -> SiftDerivedListPart {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut dlp: SiftDerivedListPart = MaybeUninit::zeroed().assume_init();
         dlp.source = source;
@@ -246,30 +218,23 @@ unsafe fn make_stamp_part(
         h.lookup_stamp_lineage = ls.lineage;
         h.lookup_stamp_xmin = ls.xmin;
         h.lookup_stamp_reserved = ls.reserved;
-
         ptr::copy_nonoverlapping(
             (&raw const h).cast::<u8>(),
             (&raw mut dlp.hdr).cast::<u8>(),
             size_of::<CDerivedListHdr>(),
         );
-
         dlp.where_str = where_str;
         dlp
     }
 }
-
 #[inline]
 pub(super) unsafe fn hdr_of_part(dlp: *const SiftDerivedListPart) -> *const CDerivedListHdr {
-    // SAFETY: `dlp.hdr` has identical 168-byte layout to `CDerivedListHdr`.
     unsafe { (&raw const (*dlp).hdr).cast::<CDerivedListHdr>() }
 }
-
 #[inline]
 unsafe fn hdr_of_part_mut(dlp: *mut SiftDerivedListPart) -> *mut CDerivedListHdr {
-    // SAFETY: `dlp.hdr` has identical 168-byte layout to `CDerivedListHdr`.
     unsafe { (&raw mut (*dlp).hdr).cast::<CDerivedListHdr>() }
 }
-
 unsafe fn verify_first_payload_identity(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
@@ -277,7 +242,6 @@ unsafe fn verify_first_payload_identity(
     budget: *mut SiftPlanBudget,
 ) -> bool {
     let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
-    // SAFETY: zero live `Drop` locals; reads ledger records and opens first non-synthetic payload.
     unsafe {
         let total = (*ledger).n;
         for i in 0..total {
@@ -311,11 +275,6 @@ unsafe fn verify_first_payload_identity(
     }
     false
 }
-
-/// Initializes refresh-wide lookup plan context (`sift_lookup_plan_ctx_init`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_lookup_plan_ctx_init(
     lctx: &mut CLookupPlanCtx,
@@ -327,7 +286,6 @@ pub unsafe fn sift_lookup_plan_ctx_init(
     cx: *mut sift_abi::HostMemCtx,
     budget: &mut SiftPlanBudget,
 ) {
-    // SAFETY: zero live `Drop` locals; initializes `lctx`.
     unsafe {
         ptr::write_bytes(lctx, 0, 1);
         (*lctx).budget = budget;
@@ -373,22 +331,15 @@ pub unsafe fn sift_lookup_plan_ctx_init(
         }
     }
 }
-
-/// Releases refresh-wide lookup plan context (`sift_lookup_plan_ctx_end`).
-///
-/// # Safety
-/// `lctx` must be null or valid.
 pub unsafe fn sift_lookup_plan_ctx_end(lctx: *mut CLookupPlanCtx) {
     if lctx.is_null() {
         return;
     }
-    // SAFETY: `lctx` is valid.
     unsafe {
         lookup_route_close((*lctx).route);
         ptr::write_bytes(lctx, 0, 1);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn base_part_pruned(
     base: *const c_void,
@@ -401,7 +352,6 @@ unsafe fn base_part_pruned(
     any_journal_moved: &mut bool,
 ) -> bool {
     *any_journal_moved = false;
-    // SAFETY: checks preconditions with zero live `Drop` locals.
     unsafe {
         if base.is_null()
             || !ledger.lookup_certified
@@ -453,10 +403,8 @@ unsafe fn base_part_pruned(
         pruned
     }
 }
-
 mod range;
 use range::plan_payload_range;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn route_range_pruned(
     index: *mut sift_abi::HostRel,
@@ -470,7 +418,6 @@ unsafe fn route_range_pruned(
     stamps_matched: &mut bool,
 ) -> bool {
     *stamps_matched = false;
-    // SAFETY: checks route pruning with zero live `Drop` locals.
     unsafe {
         if lctx.is_null() || (*lctx).route.is_null() {
             return false;
@@ -516,24 +463,18 @@ unsafe fn route_range_pruned(
     }
     false
 }
-
 unsafe extern "C" fn pcache_reset_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    // SAFETY: `arg` points to a PG-allocated slot holding `*mut PlanPayloadCache`.
-    let slot = unsafe { &mut *arg.cast::<*mut PlanPayloadCache>() };
-    if !(*slot).is_null() {
-        // SAFETY: `*slot` was created via `Box::into_raw`.
-        unsafe { drop(Box::from_raw(*slot)) };
-        *slot = ptr::null_mut();
+    unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let slot = &mut *arg.cast::<*mut PlanPayloadCache>();
+        if !(*slot).is_null() {
+            drop(Box::from_raw(*slot));
+            *slot = ptr::null_mut();
+        }
     }
 }
-
-/// Evaluates snapshot-bound lookup dirty impact for one source part (`sift_lookup_plan_part`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_lookup_plan_part(
     index: *mut sift_abi::HostRel,
@@ -550,7 +491,6 @@ pub unsafe fn sift_lookup_plan_part(
     impact: *mut CLookupPartImpact,
 ) -> bool {
     crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_LOOKUP_PLAN_PART);
-    // SAFETY: zero live `Drop` locals; `pcache` is owned by `plan_cx` reset callback.
     unsafe {
         let pgen = (*source).part.part_gen;
         let ng_total = (*source).part.ngranules.max(1);
@@ -561,7 +501,6 @@ pub unsafe fn sift_lookup_plan_part(
             ptr::null_mut()
         };
         let route_only = impact.is_null();
-
         if !route_only {
             impact.write(CLookupPartImpact {
                 ngranules: ng_total,
@@ -586,8 +525,7 @@ pub unsafe fn sift_lookup_plan_part(
         {
             return false;
         }
-        let mut any_moved = false;
-        let mut pruned = false;
+        let (mut any_moved, mut pruned) = (false, false);
         if !cert_clean && !route_only {
             if !lctx.is_null() && (*lctx).cert_dirty_ready {
                 any_moved = (*lctx).cert_any_moved;
@@ -605,14 +543,11 @@ pub unsafe fn sift_lookup_plan_part(
                 );
             }
         }
-
-        let mut covered: u32 = 0;
+        let mut covered = 0u32;
         let mut plan_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut payload_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut pcache_slot: *mut *mut PlanPayloadCache = ptr::null_mut();
-        let mut all_stamps_current = true;
-        let mut bail = false;
-
+        let (mut all_stamps_current, mut bail) = (true, false);
         let mut pos = sift_derived_lower(ledger, pgen);
         let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed();
         while sift_derived_next_record(ledger, pgen, &mut pos, rec.as_mut_ptr()) {
@@ -804,7 +739,6 @@ pub unsafe fn sift_lookup_plan_part(
             } else if !verdict.is_null()
                 && sift_derived_list_stamps_current(verdict, dlp, (*view).snapshot)
             {
-                // Stamps match: all granules in this record are clean.
             } else {
                 let cache = sift_host_lookup_spec_cache(spec, view);
                 all_stamps_current = false;
@@ -866,8 +800,6 @@ pub unsafe fn sift_lookup_plan_part(
         false
     }
 }
-
-/// Returns human-readable label for a `SiftLookupImpactKind` bitmask (`sift_lookup_impact_label`).
 pub fn sift_lookup_impact_label(kinds: u32) -> *const c_char {
     match lookup_impact_label(kinds) {
         "entity+mapping" => c"entity+mapping".as_ptr(),

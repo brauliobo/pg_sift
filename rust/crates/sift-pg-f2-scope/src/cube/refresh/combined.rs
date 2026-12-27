@@ -1,6 +1,5 @@
 use super::dirty::{keys_touched, pass_list, prepare_part_swap};
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_combined_key(
     old: *const SiftScopeMetaC,
@@ -22,7 +21,6 @@ unsafe fn plan_combined_key(
     planned_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *planned_out = false;
         let (oldr, pr) = (&*old, &mut *p);
@@ -56,12 +54,10 @@ unsafe fn plan_combined_key(
         } else {
             0
         };
-
         pr.dirty_node = palloc((l1c as usize).max(1), true).cast::<bool>();
         if meas_only && !r.is_null() {
             pr.dirty_refs = palloc((l1c as usize).max(1) * 8, true).cast::<u64>();
         }
-
         if meas_only && !r.is_null() && !d.is_null() && retired.is_empty() && nheld > 0 {
             let mut took = false;
             let (hg, hn) = match h {
@@ -76,7 +72,6 @@ unsafe fn plan_combined_key(
                 return SiftStatus::Ok;
             }
         }
-
         let mut any = false;
         if !r.is_null() && (!retired.is_empty() || !d.is_null()) {
             for i in 0..l1c {
@@ -117,15 +112,12 @@ unsafe fn plan_combined_key(
                 }
             }
         }
-
         if !any && !takes_new && d.is_null() {
             pfree(pr.dirty_refs);
             pfree(pr.dirty_node);
             ptr::write_bytes(p, 0, 1);
-
             return SiftStatus::Ok;
         }
-
         crate::try_status!(sift_rs_f2a_plan_drops_ex(
             key_old,
             spec,
@@ -156,7 +148,6 @@ unsafe fn plan_combined_key(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn finish_part_swap_job(
     job: *mut crate::cube::abi::RustRefreshJob,
@@ -171,7 +162,6 @@ unsafe fn finish_part_swap_job(
     stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
         let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
@@ -181,9 +171,7 @@ unsafe fn finish_part_swap_job(
             (snap.assume_init(), sinfo.assume_init())
         };
         let nkeys = keys.len() as u32;
-        let mut sub = ptr::null_mut();
-        let mut pass = ptr::null_mut();
-        let mut npass = 0u32;
+        let (mut sub, mut pass, mut npass) = (ptr::null_mut(), ptr::null_mut(), 0u32);
         let mut status = key_pairs(
             pm,
             keys,
@@ -228,7 +216,6 @@ unsafe fn finish_part_swap_job(
                 swap.old_gens,
                 swap.nold,
             );
-
             let mut live = 0u64;
             for pe in sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize) {
                 if pe.part_gen != 0 {
@@ -300,10 +287,7 @@ unsafe fn finish_part_swap_job(
                 }
             }
         }
-
-        // Cleanup & optional `dirty_keys_out`
         let mut eb_c = SiftErrBuf::zeroed();
-
         if !sub.is_null() {
             let _ = sift_rs_f2a_spm_free(sub, &mut eb_c);
         }
@@ -320,11 +304,9 @@ unsafe fn finish_part_swap_job(
             sift_pg_base::guard::write_slice(pg_keys, keys.as_ref());
             sift_f2a_refresh_set_dirty_out(spec, pg_keys, nkeys);
         }
-
         status
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn alloc_and_prepare_swap(
     old: *const SiftScopeMetaC,
@@ -337,7 +319,6 @@ unsafe fn alloc_and_prepare_swap(
     retired: &mut Vec<SiftScopeGranRangeC>,
     err: *mut SiftErrBuf,
 ) -> Result<Option<*mut crate::cube::abi::RustRefreshJob>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut job = ptr::null_mut();
         crate::check_status(sift_f2a_rjob_alloc(&mut job, err))?;
@@ -366,11 +347,6 @@ unsafe fn alloc_and_prepare_swap(
         Ok(Some(job))
     }
 }
-
-/// FFI entrypoint for `sift_scope_refresh_parts`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
     old: *const SiftScopeMetaC,
@@ -382,7 +358,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
     stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut retired = Vec::new();
         let job =
@@ -391,7 +366,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
                 Ok(None) => return SiftStatus::Ok,
                 Err(st) => return st,
             };
-
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
         let (snap, oldr, sub_g_ptr) = {
             sift_f2a_rjob_get(job, snap.as_mut_ptr());
@@ -410,7 +384,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
         };
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
         let mut keys = Vec::with_capacity(cap);
-
         if status.is_ok() {
             let mut plan_one = |old_root: *const SiftScopeL2RootC,
                                 r_ord: u32,
@@ -470,8 +443,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
                     }
                 }
             } else {
-                let mut ik = 0u32;
-                let mut it = 0usize;
+                let (mut ik, mut it) = (0u32, 0usize);
                 while ik < oldr.hdr.nkeys || it < touched.len() {
                     let mut peek = SiftScopeL2RootC::default();
                     let has_old = ik < oldr.hdr.nkeys;
@@ -508,17 +480,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
                 }
             }
         }
-
         complete_swap(
             status, job, old, spec, pm, swap, plans, &keys, src, out, stats, err,
         )
     }
 }
-
-/// FFI entrypoint for `sift_scope_refresh_combined`.
-///
-/// # Safety
-/// All required pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
     old: *const SiftScopeMetaC,
@@ -532,7 +498,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
     stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut retired = Vec::new();
         let job =
@@ -541,7 +506,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
                 Ok(None) => return SiftStatus::Ok,
                 Err(st) => return st,
             };
-
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
         let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
         let (snap, sinfo, oldr, sub_g_ptr) = {
@@ -567,8 +531,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
             &mut hits,
             err,
         );
-        let mut held = ptr::null_mut();
-        let mut held_off = ptr::null_mut();
+        let (mut held, mut held_off) = (ptr::null_mut(), ptr::null_mut());
         if status.is_ok() {
             status = held_granules_hit(
                 sinfo.held,
@@ -585,15 +548,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         if status.is_ok() {
             status = keys_touched(pm, src, snap.all_lo, snap.all_hi, &mut touched, err);
         }
-
         let cap = ((oldr.hdr.nkeys as usize) + touched.len() + (ndirty as usize)).max(1);
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
         let mut keys = Vec::with_capacity(cap);
-
         if status.is_ok() {
-            let mut ik = 0u32;
-            let mut it = 0usize;
-            let mut id = 0u32;
+            let (mut ik, mut it, mut id) = (0u32, 0usize, 0u32);
             while ik < oldr.hdr.nkeys || it < touched.len() || id < ndirty {
                 let has_old = ik < oldr.hdr.nkeys;
                 let has_new = it < touched.len();
@@ -682,20 +641,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
                 }
             }
         }
-
         pfree(held);
         pfree(held_off);
-
         if status.is_ok() {
             status = sift_rs_f2a_refresh_job_changed(job, dirty, ndirty, err);
         }
-
         complete_swap(
             status, job, old, spec, pm, swap, plans, &keys, src, out, stats, err,
         )
     }
 }
-
 unsafe fn complete_swap(
     mut status: SiftStatus,
     job: *mut crate::cube::abi::RustRefreshJob,
@@ -710,7 +665,6 @@ unsafe fn complete_swap(
     stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if status.is_ok() {
             status = finish_part_swap_job(

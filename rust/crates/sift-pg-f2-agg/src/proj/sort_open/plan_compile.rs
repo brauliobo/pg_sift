@@ -1,17 +1,10 @@
-//! SortSpec packing/unpacking, qual compilation, and index-only scan compilation
-//! for `proj/sort_plan.c` Rust cutover.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::pg::BOOLOID;
-use sift_abi::{HostRel, SiftErrBuf};
-
 use super::plan::{
     CSortSpec, SAGG_P_MAX, SCAN_KEY_SIZE, SIFT_PROJ_NAME_LEN, SORT_RESIDUAL_MAX_ROWS,
     SORT_RESIDUAL_SEL_MIN, SortPlanCtx, build_sort_query, sift_pg_ps_key_init,
     sift_pg_ps_pack_ints, sift_pg_ps_plan_op, store_fields,
+};
+use crate::consts::{
+    BT_EQUAL_STRATEGY, SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL,
 };
 use crate::preagg::core::abi::CPgNodeView;
 use crate::preagg::core::host::{
@@ -21,20 +14,18 @@ use crate::preagg::core::host::{
 };
 use crate::proj::ctx_key::sift_r3_rs_proj_pred_of_key;
 use crate::proj::sort_ios::{SORT_IOS_MAX, sift_agg_sort_ios_type};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::BOOLOID;
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::scan::plan::sort_plan_residual_read_rows;
 use sift_pg_agg_exec::f2_proj::{CSiftProjPred, CSiftProjSpec, sift_agg_proj_pick_sort};
-
-use crate::consts::{
-    BT_EQUAL_STRATEGY, SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL,
-};
-use sift_pg_agg_plan::plan::abi::unnest::BOOLEAN_EQUAL_OPERATOR;
-use sift_pg_agg_plan::plan::abi::unnest::PARAM_EXTERN;
+use sift_pg_agg_plan::plan::abi::unnest::{BOOLEAN_EQUAL_OPERATOR, PARAM_EXTERN};
 use sift_pg_agg_plan::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
-
 #[inline]
 pub(super) unsafe fn rel_descr(rel: *mut HostRel, err: *mut SiftErrBuf) -> *const c_void {
     let mut td: *const c_void = ptr::null();
-    // SAFETY: guarded `RelationGetDescr`.
     unsafe {
         sift_pg_pp_call_c(
             55,
@@ -49,7 +40,6 @@ pub(super) unsafe fn rel_descr(rel: *mut HostRel, err: *mut SiftErrBuf) -> *cons
     }
     td
 }
-
 pub(super) unsafe fn pack_sort_spec(
     s: &CSortSpec,
     keys: *mut c_void,
@@ -77,7 +67,6 @@ pub(super) unsafe fn pack_sort_spec(
         ints.push(c_int::from(s.iosc.leaf[i]));
     }
     ints.push(s.derivedoid as c_int);
-    // SAFETY: guarded PG List construction.
     unsafe {
         sift_pg_ps_pack_ints(
             ints.as_ptr(),
@@ -90,9 +79,7 @@ pub(super) unsafe fn pack_sort_spec(
         )
     }
 }
-
 pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: *mut SiftErrBuf) -> *mut CSortSpec {
-    // SAFETY: reads `custom_private` 5-element PG List via `sift_pt_list_dispatch` + `strVal`.
     unsafe {
         let ints = pg_list_nth(l.cast(), 0);
         let s = pg_alloc_cur(size_of::<CSortSpec>(), true).cast::<CSortSpec>();
@@ -138,23 +125,20 @@ pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: *mut SiftErrBuf) -
         s
     }
 }
-
 #[inline]
 unsafe fn ps_node(n: *const c_void, strip: bool) -> CPgNodeView {
-    let mut v: CPgNodeView = unsafe { core::mem::zeroed() };
-    // SAFETY: non-throwing node view.
-    unsafe { sift_pg_pp_node_view(n, strip, &mut v) };
-    v
+    unsafe {
+        let mut v: CPgNodeView = core::mem::zeroed();
+        sift_pg_pp_node_view(n, strip, &mut v);
+        v
+    }
 }
-
 #[inline]
 unsafe fn ps_rel_var(relid: c_int, n: *const c_void) -> Option<(i16, u32)> {
-    // SAFETY: non-throwing node view.
     let v = unsafe { ps_node(n, true) };
     (v.kind == 5 && v.varno == relid && v.varlevelsup == 0 && v.subkind > 0)
         .then_some((v.subkind as i16, v.typid))
 }
-
 unsafe fn qual_key_of(
     ctx: &SortPlanCtx,
     ri: *mut c_void,
@@ -165,7 +149,6 @@ unsafe fn qual_key_of(
 ) -> c_int {
     *key_out = ptr::null_mut();
     *att_out = 0;
-    // SAFETY: guarded PG RestrictInfo and operator inspection.
     unsafe {
         let mut clause: *mut c_void = ptr::null_mut();
         let clean = sift_pg_ps_plan_op(
@@ -348,10 +331,8 @@ unsafe fn qual_key_of(
         1
     }
 }
-
 impl SortPlanCtx {
     pub(super) unsafe fn compile_quals(&mut self, err: *mut SiftErrBuf) -> bool {
-        // SAFETY: guarded PG qual extraction.
         unsafe {
             let (_, att_first, _, _) = store_fields(self.store);
             let owner_td = rel_descr(self.owner.cast(), err);
@@ -449,12 +430,10 @@ impl SortPlanCtx {
             true
         }
     }
-
     pub(super) unsafe fn compile_ios(&mut self, err: *mut SiftErrBuf) -> bool {
         if self.spec.residual {
             return false;
         }
-        // SAFETY: guarded PG varattno extraction.
         unsafe {
             let mut need: *mut sift_abi::PgBitmapset = ptr::null_mut();
             let mut rid: u32 = 0;
@@ -533,9 +512,7 @@ impl SortPlanCtx {
                 <= (self.sh.proj_max_cols as c_int) * 2
         }
     }
-
     pub(super) unsafe fn pick_projection(&self, preds: *const CSiftProjPred) -> bool {
-        // SAFETY: calls Rust `sift_agg_proj_pick_sort`.
         unsafe {
             let q = build_sort_query(&self.spec, self.store, preds);
             if self.spec.ios {

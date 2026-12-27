@@ -1,7 +1,3 @@
-//! Format 2 index column delta orchestration (`col_delta/fallback`, `host`,
-//! `remap_cache`, `srv`, `validate`), backed by `sift-f2-agg::col_delta` and
-//! thin PostgreSQL leaf primitives in `src/host_pg/f2_coldelta_pg.c`.
-
 pub(crate) use crate::host::sift_part_cd_appends;
 pub mod delta_reader;
 pub mod host_fb;
@@ -11,7 +7,6 @@ pub mod remap;
 pub mod srv_scan;
 pub mod srv_stage;
 pub mod validate;
-
 pub use self::pg_leaves::sift_cd_pg_delta_changes;
 pub(crate) use self::pg_leaves::{
     sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_locate_ord_try,
@@ -32,21 +27,17 @@ pub(crate) use self::pg_op::{
     sift_cd_pg_stage_fields, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read,
     sift_cd_pg_tmp_write, sift_cd_pg_validate_consts, sift_cd_pg_xid_status,
 };
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_host::SiftError;
 pub(crate) const CD_ATT_TID_REMAP: i16 = 0;
 pub(crate) const CD_LA_INDEXED_DIR: u16 = 1 << 4;
 pub(crate) const CD_PARTENTRY_HAS_COL_DELTA: u32 = 1 << 5;
@@ -54,7 +45,6 @@ pub(crate) const CD_MAX_PAGES: u32 = 60_000;
 pub(crate) const CD_PAGE_ROOM: u64 = (SIFT_PAGE_PAYLOAD as u64) - 64;
 pub(crate) const CD_STAGE_BYTES: u64 = 128 * 1024;
 pub(crate) const CD_COMPAT_NATIVE_MVCC: u64 = 1 << 1;
-
 /// C-ABI mirror of `SiftColDeltaAnchor` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -68,7 +58,6 @@ pub struct CCdAnchor {
     pub min_xid: u64,
     pub max_xid: u64,
 }
-
 /// C-ABI mirror of `SiftColDeltaPrune` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -81,7 +70,6 @@ pub struct CCdPrune {
     pub _pad1: u32,
     pub attnum_bloom: u64,
 }
-
 /// C-ABI mirror of `SiftColDeltaOps` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,7 +80,6 @@ pub struct CCdOps {
     pub in_progress: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
     pub is_aborted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
 }
-
 /// C-ABI mirror of `SiftCdScanInfo` from `src/host_pg/f2_coldelta_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -107,10 +94,8 @@ pub struct CCdScanInfo {
     pub has_union_keys: bool,
     pub _pad1: [u8; 3],
 }
-
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
-
 /// C-ABI prefix mirror of `SiftPlanSnapshot` (`src/col/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -132,9 +117,7 @@ pub struct CPlanSnapshotPrefix {
     pub partitions: *mut CSiftPartitionEntry,
     pub partlists: *mut CPlanPartList,
 }
-
 pub use sift_pg_table::types::CSiftF2Loc;
-
 /// C-ABI prefix mirror of `SiftF2GranuleBuf` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -158,7 +141,6 @@ pub struct CSiftF2GranuleBufPrefix {
     pub gdesc: [u8; 64],
     pub tids: *mut u64,
 }
-
 /// C-ABI prefix mirror of `SiftColMetaPageData` (`SiftMetaCommon`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -172,17 +154,13 @@ pub struct CMetaCommon {
     pub compat_flags: u64,
     pub ro_compat_flags: u64,
 }
-
-pub use sift_pg_table::types::CF2KeyRange;
-
 /// C-ABI mirror of `SiftXidCache` (opaque 536-byte buffer in `core/xid_cache.h`).
 pub use crate::host::CXidCache;
-
+pub use sift_pg_table::types::CF2KeyRange;
 pub(crate) type RowAcceptFn =
     unsafe extern "C" fn(*const c_void, *const CSiftPartitionEntry, c_int, *mut c_void) -> bool;
 pub(crate) type LocateRemapFn =
     unsafe extern "C" fn(*const c_void, *const c_void, u64, *mut CSiftF2Loc, *mut c_void) -> bool;
-
 pub(crate) unsafe fn sift_col_delta_ops_make(
     ops: *mut CCdOps,
     ctx: *mut c_void,
@@ -190,32 +168,20 @@ pub(crate) unsafe fn sift_col_delta_ops_make(
 ) {
     unsafe { crate::host::sift_col_delta_ops_make(ops.cast(), ctx, visible) };
 }
-
 pub use crate::f2::storage::common::check_interrupts;
-
+pub(crate) use crate::pg::externs::{sift_f2_inval_hits, sift_r3_host_alloc_exact_cx};
 pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small;
-
-pub(crate) use crate::pg::externs::sift_f2_inval_hits;
 pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
-
-pub(crate) use crate::pg::externs::sift_r3_host_alloc_exact_cx;
-
-/// Runs a fallible closure under `pg_rs_call` + `guard::run_ffi`, dropping all Rust locals
-/// before any PostgreSQL error raise.
 #[inline]
 pub(crate) fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before calling `sift_pg_raise_status`.
     unsafe { pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f)) };
 }
-
-/// Runs a fallible closure returning `T` under `pg_rs_call_out` + `guard::run_ffi`.
 #[inline]
 pub(crate) fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(
     rel: *mut HostRel,
     init: T,
     f: F,
 ) -> T {
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before calling `sift_pg_raise_status`.
     unsafe {
         pg_rs_call_out(rel, init, |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -225,31 +191,23 @@ pub(crate) fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(
         })
     }
 }
-
-/// RAII guard that switches PG `CurrentMemoryContext` and restores it on `Drop`.
 pub(crate) struct McxtRestoreGuard {
     old: *mut HostMemCtx,
 }
-
 impl McxtRestoreGuard {
     pub(crate) unsafe fn switch_to(cx: *mut HostMemCtx) -> Self {
-        // SAFETY: `sift_cd_pg_mcxt_op(2, cx)` calls `MemoryContextSwitchTo(cx)`.
         let old = unsafe { sift_cd_pg_mcxt_op(2, cx) };
         Self { old }
     }
 }
-
 impl Drop for McxtRestoreGuard {
     fn drop(&mut self) {
-        // SAFETY: restores the prior `CurrentMemoryContext`.
         unsafe { sift_cd_pg_mcxt_op(2, self.old) };
     }
 }
-
 #[inline]
 pub(crate) fn cd_anchor_of(tv: &CSiftPartTailView) -> CCdAnchor {
     let mut a = CCdAnchor::default();
-    // SAFETY: `tv.col_delta` is 32 bytes storing `SiftColDeltaAnchor`.
     unsafe {
         ptr::copy_nonoverlapping(
             (&raw const tv.col_delta).cast::<u8>(),
@@ -259,14 +217,12 @@ pub(crate) fn cd_anchor_of(tv: &CSiftPartTailView) -> CCdAnchor {
     }
     a
 }
-
 #[inline]
 pub fn cd_att_bit(attnum: i16) -> u64 {
     let mut h = (attnum as u16) as u64;
     h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15u64);
     1u64 << ((h >> 58) as u32)
 }
-
 pub(crate) fn cd_corrupt(
     rel: *mut HostRel,
     msg: *const c_char,
@@ -274,14 +230,11 @@ pub(crate) fn cd_corrupt(
     has_part: bool,
 ) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_cd_pg_corrupt_try` captures PG `SIFT_CORRUPT` under `SIFT_HOST_TRY`.
     let st = unsafe { sift_cd_pg_corrupt_try(rel, msg, part_id, has_part, &mut eb) };
     err_from_buf(st, &eb)
 }
-
 pub(crate) fn cd_serial_err(rel: *mut HostRel, recycled: bool, part_id: u64) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_cd_pg_serial_err_try` captures PG serialization error under `SIFT_HOST_TRY`.
     let st = unsafe { sift_cd_pg_serial_err_try(rel, recycled, part_id, &mut eb) };
     err_from_buf(st, &eb)
 }

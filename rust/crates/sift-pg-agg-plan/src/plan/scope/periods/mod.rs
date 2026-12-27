@@ -1,53 +1,10 @@
-//! Rust host implementations replacing `src/host_pg/agg_plan_scope_a.c`
-//! (periods & key_rels), `agg_plan_scope_cover.c`, and `agg_plan_scope_window.c`.
-//!
-//! All pure planning logic runs in `#![forbid(unsafe_code)]` crates
-//! (`sift_vec::scope_plan_ops` and `sift_scope_plan::window_core`), using
-//! `scope_pg_leaf` (`SIFT_HOST_TRY`) for irreducible PostgreSQL AST/catalog ops.
 #![allow(dead_code)]
-
 #[cfg(feature = "host-pg")]
 pub mod cover;
 #[cfg(feature = "host-pg")]
 pub mod window;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_host::SiftError;
-use sift_scope_plan::window::classify_month_group;
-use sift_scope_plan::window::classify_period_interval_op;
-use sift_scope_plan::window::eval_range_bounds;
-use sift_scope_plan::window::normalize_interval;
-use sift_scope_plan::window::parse_time_grain;
-use sift_scope_plan::window::shift_ts_safe;
-use sift_scope_plan::window::time_type_ok;
-use sift_scope_plan::window::unwrap_date_cast_bound;
-use sift_scope_plan::window::unwrap_date_trunc_bound;
-use sift_vec::scope_plan::cover_engine::run_compile_member_cover;
-use sift_vec::scope_plan::cover_engine::run_cover_semi;
-use sift_vec::scope_plan::cover_engine::run_match_mat_cte;
-use sift_vec::scope_plan::cover_engine::run_nested_arm;
-use sift_vec::scope_plan::cover_engine::run_outer_join;
-use sift_vec::scope_plan::cover_engine::run_topk_in_reach;
-use sift_vec::scope_plan::cover_engine::semi_ok_check;
-use sift_vec::scope_plan::periods_engine::is_period_values_label;
-use sift_vec::scope_plan::periods_engine::run_compile_periods;
-use sift_vec::scope_plan::periods_engine::run_period_case_label;
-use sift_vec::scope_plan::periods_engine::run_period_col;
-use sift_vec::scope_plan::periods_engine::run_period_rel_rows;
-use sift_vec::scope_plan::periods_engine::run_period_same_labels;
-use sift_vec::scope_plan::periods_engine::run_periods_begin;
-use sift_vec::scope_plan::periods_engine::run_try_periods;
-use sift_vec::scope_plan::periods_math::SpanNorm;
-use sift_vec::scope_plan::periods_math::TimeBound;
-use sift_vec::scope_plan::periods_math::TimeSpan;
-use sift_vec::scope_plan::periods_math::norm_span;
-use sift_vec::scope_plan::periods_math::period_label_type_ok;
-use sift_vec::scope_plan::rewrite_keyrels::run_try_key_rels;
-
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeSemi};
+use crate::plan::consts::{OID_DATE, OID_TIMESTAMP};
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
 use crate::plan::scope::keys_cube::keys::{
     any_sublink_lhs, key_bound, key_count_ok, key_var, pairs_attno, runtime_stable_expr,
@@ -73,35 +30,44 @@ use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::{fact_ok, index_col, opfamily};
 use crate::plan::scope::route_plan::route_keys_eval;
 use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
-
-use crate::plan::consts::OID_DATE;
-use crate::plan::consts::OID_TIMESTAMP;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_host::SiftError;
+use sift_scope_plan::window::{
+    classify_month_group, classify_period_interval_op, eval_range_bounds, normalize_interval,
+    parse_time_grain, shift_ts_safe, time_type_ok, unwrap_date_cast_bound, unwrap_date_trunc_bound,
+};
+use sift_vec::scope_plan::cover_engine::{
+    run_compile_member_cover, run_cover_semi, run_match_mat_cte, run_nested_arm, run_outer_join,
+    run_topk_in_reach, semi_ok_check,
+};
+use sift_vec::scope_plan::periods_engine::{
+    is_period_values_label, run_compile_periods, run_period_case_label, run_period_col,
+    run_period_rel_rows, run_period_same_labels, run_periods_begin, run_try_periods,
+};
+use sift_vec::scope_plan::periods_math::{
+    SpanNorm, TimeBound, TimeSpan, norm_span, period_label_type_ok,
+};
+use sift_vec::scope_plan::rewrite_keyrels::run_try_key_rels;
 const OID_INTERVAL: u32 = 1186;
-use crate::plan::consts::OID_DATERANGE;
-use crate::plan::consts::OID_JSONB;
-use crate::plan::consts::OID_TSRANGE;
-use crate::plan::consts::OID_TSTZRANGE;
+use crate::plan::consts::{OID_DATERANGE, OID_JSONB, OID_TSRANGE, OID_TSTZRANGE};
 const PG_CATALOG_NS: u32 = 11;
-use crate::abi::consts::F_DATE_TIMESTAMP;
-use crate::abi::consts::F_DATE_TIMESTAMPTZ;
-use crate::abi::consts::F_TIMESTAMP_DATE;
-use crate::abi::consts::F_TIMESTAMPTZ_DATE;
-use crate::plan::consts::F_ELEM_CONTAINED_BY_RANGE;
-use crate::plan::consts::F_RANGE_CONTAINS_ELEM;
+use crate::abi::consts::{
+    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
+};
+use crate::plan::consts::{F_ELEM_CONTAINED_BY_RANGE, F_RANGE_CONTAINS_ELEM};
 const SCOPE_BOUND_UTC_ONLY: i32 = 0x100;
-
 pub use sift_pg_core::sys::root::col::abi::PgInterval;
 const ZERO_INTERVAL: PgInterval = PgInterval {
     time: 0,
     day: 0,
     month: 0,
 };
-
 #[inline]
 pub fn is_int_type(t: u32) -> bool {
     t == 20 || t == 21 || t == 23
 }
-
 #[inline]
 pub fn is_var_att(n: u64, varno: i32, attno: i16) -> Result<bool, SiftError> {
     let (t, bare) = strip_relabel(n)?;
@@ -111,7 +77,6 @@ pub fn is_var_att(n: u64, varno: i32, attno: i16) -> Result<bool, SiftError> {
     let v = pg(4, bare, 0, 0)?;
     Ok(v[0] as i32 == varno && v[1] as i16 == attno && v[2] == 0)
 }
-
 #[inline]
 pub fn is_not_null(n: u64, varno: i32, attno: i16) -> Result<bool, SiftError> {
     if tag(n)? != 6 {
@@ -120,7 +85,6 @@ pub fn is_not_null(n: u64, varno: i32, attno: i16) -> Result<bool, SiftError> {
     let nt = pg(7, n, 0, 7)?;
     Ok(nt[1] == 1 && nt[2] == 0 && is_var_att(nt[0], varno, attno)?)
 }
-
 #[inline]
 pub fn is_int_eq_op(op: u64) -> Result<bool, SiftError> {
     let o = pg(7, op, 0, 1)?;
@@ -133,13 +97,10 @@ pub fn is_int_eq_op(op: u64) -> Result<bool, SiftError> {
     let rt = expr_type_mod_coll(r)?.0;
     Ok(is_int_type(lt) && is_int_type(rt) && pg(6, o[1], 1976, 23)?[0] == 3)
 }
-
 pub fn eval_const_node(expr: u64, like: u64) -> Result<u64, SiftError> {
     Ok(cat(2, expr, like, 0, &[0, 0, 0, 0, 0, 0, 0, 10])?[0])
 }
-
 /* ---- Periods engine (`agg_plan_scope_a.c`) ---- */
-
 fn periods_ext(
     tc: Option<&TryAuxCtx>,
     op: u32,
@@ -150,7 +111,6 @@ fn periods_ext(
     in_i32: &[i32],
     io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -253,8 +213,7 @@ fn periods_ext(
                 let pr_id = pg(10, p2u(p.period_rel), 0, 0)?[0];
                 let f_ji = pg(10, p2u(p.fact), 0, 3)?[2];
                 let nji = list_len(f_ji)?;
-                let mut quals = 0u64;
-                let mut ok = true;
+                let (mut quals, mut ok) = (0u64, true);
                 for i in 0..nji {
                     let ri = list_nth(f_ji, i)?;
                     let rinfo = pg(7, ri, 0, 12)?;
@@ -448,9 +407,7 @@ fn periods_ext(
         Ok(out)
     }
 }
-
 pub fn period_values_label(p: *const CScopePlan, n: *const c_void) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid readable `CScopePlan`.
     let pr_id = unsafe {
         if (*p).period_rel.is_null() {
             0u32
@@ -461,17 +418,14 @@ pub fn period_values_label(p: *const CScopePlan, n: *const c_void) -> Result<boo
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     is_period_values_label(&h, p2u(p), pr_id, p2u(n))
 }
-
 pub fn period_col(p: *mut CScopePlan, n: *const c_void) -> Result<i32, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_period_col(&h, p2u(p), p2u(n))
 }
-
 pub fn periods_begin(p: *mut CScopePlan) -> Result<(), SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_periods_begin(&h, p2u(p))
 }
-
 pub fn period_rel_rows(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
@@ -479,41 +433,29 @@ pub fn period_rel_rows(
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_period_rel_rows(&h, p2u(root), p2u(rel))
 }
-
 pub fn compile_periods(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_compile_periods(&h, p2u(p))
 }
-
 pub fn try_periods(tc: &TryAuxCtx) -> Result<bool, SiftError> {
-    // SAFETY: `tc.semi` is valid readable `CSiftScopeSemi`.
     let (rels, folded) = unsafe { (p2u((*tc.semi).rels), (*tc.semi).folded) };
     let _ext =
         PgScopeHost::bind(|op, a, b, c, iu, ii, ib| periods_ext(Some(tc), op, a, b, c, iu, ii, ib));
     let h = PgScopeHost::new(&_ext);
     run_try_periods(&h, p2u(tc.root), rels, folded)
 }
-
 pub fn period_case_label(p: *const CScopePlan, n: *const c_void) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| periods_ext(None, op, a, b, c, iu, ii, ib));
     run_period_case_label(&h, p2u(p), p2u(n))
 }
-
 pub fn period_same_labels(a: u64, b: u64) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&|op, x, y, c, iu, ii, ib| periods_ext(None, op, x, y, c, iu, ii, ib));
     run_period_same_labels(&h, a, b)
 }
-
-/// Direct C-ABI export of `sift_agg_scope_period_col` (called from `plan_bridge_scope.c`).
-///
-/// # Safety
-/// `p` and `n` must be valid PG planner pointers.
 pub unsafe extern "C" fn sift_agg_scope_period_col(p: *mut CScopePlan, n: *const c_void) -> c_int {
     unsafe { scope_pg_call(0, || period_col(p, n)) }
 }
-
 /* ---- Key-rels engine (`agg_plan_scope_a.c`) ---- */
-
 fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -527,7 +469,6 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
         if bad {
             return Ok(true);
         }
-        // Check aggorder/aggdistinct if present
         if (ar[3] & 3) != 0 {
             let kids = cat(2, n, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?[0];
             for i in 0..list_len(kids)? {
@@ -558,7 +499,6 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
     }
     Ok(false)
 }
-
 pub fn try_key_rels(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
@@ -709,6 +649,5 @@ pub fn try_key_rels(
     let h = PgScopeHost::new(&_ext);
     run_try_key_rels(&h, p2u(root), rels, p2u(out_rel), having)
 }
-
 pub use crate::plan::scope::periods::cover::*;
 pub use crate::plan::scope::periods::window::*;

@@ -1,31 +1,24 @@
-//! Live C-ABI cutover for `src/col/am/rel.c`, backed by `sift-col-am::rel`.
-
+use crate::col::api::SiftColSchema;
+use crate::common::{SIFT_META_QUARANTINED, cstr_bytes};
+use crate::host::{quar_host_view as sift_quar_host_view, sift_quar_table};
+use crate::types::sift_quar_local;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_pg_base::host_result;
-use std::collections::HashMap;
-
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
-use crate::col::api::SiftColSchema;
-use crate::common::{SIFT_META_QUARANTINED, cstr_bytes};
-use crate::host::{quar_host_view as sift_quar_host_view, sift_quar_table};
-use crate::types::sift_quar_local;
 use sift_pg_base::abi::sift_types::SiftColDef;
+use sift_pg_base::host_result;
 use sift_pg_core::sys::runtime::quarantine::CQuarShmView;
-
+use std::collections::HashMap;
 #[derive(Copy, Clone, Debug)]
 struct PlanRelEntry {
     inval: u64,
     cid: u32,
     rel: *const c_void,
 }
-
 const REL_CACHE_MAX: usize = 64;
-
 #[derive(Debug, Default)]
 struct PlanCacheState {
     leaf_plan_seq: u64,
@@ -47,10 +40,7 @@ struct PlanCacheState {
     last_xmax: u32,
     last_xcnt: u32,
 }
-
-/// Returns `(any_active, shm_generation)` for quarantine state in O(1) without locks.
 fn quarantine_state() -> (bool, u64) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let local_any = {
             let local = ptr::addr_of!(sift_quar_local);
@@ -78,11 +68,9 @@ fn quarantine_state() -> (bool, u64) {
         (local_any || act != 0 || nsp != 0, gen_num)
     }
 }
-
 thread_local! {
     static PLAN_STATE: RefCell<PlanCacheState> = RefCell::new(PlanCacheState::default());
 }
-
 use sift_pg_col::am::predicate_values::{
     sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
 };
@@ -91,22 +79,15 @@ use sift_pg_col::am::relation_schema::{
     sift_r3_rel_create_plan_memo_try, sift_r3_rel_oid_format_try, sift_r3_rel_private_try,
     sift_r3_rel_rekey_run_try, sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,
 };
-
 unsafe extern "C" {
     static mut am_leaf_plan: u64;
 }
-
-/// Pure-Rust implementation of `sift_cschema_same_leaves`.
-///
-/// # Safety
-/// `old`, `cur`, and `desc` must be valid PG/Sift pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cschema_same_leaves(
     old: *const SiftColSchema,
     cur: *const SiftColSchema,
     desc: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if old.is_null() || cur.is_null() {
             return false;
@@ -158,67 +139,61 @@ pub unsafe extern "C" fn sift_cschema_same_leaves(
         true
     }
 }
-
-/// Builds a `SiftColRel` selecting the presence layout matching the stored metapage hash.
-///
-/// # Safety
-/// `index`, `mcxt`, `out_rel`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_col_build_rel(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     out_rel: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let mut layouts = [0u32; 3];
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_rel_present_layouts_try(index, layouts.as_mut_ptr()) };
-            let mut r = ptr::null_mut();
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            let mut r_hash = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-                sift_r3_rel_build_with_try(index, mcxt, layouts[0], &mut r, output, eb)
-            })?;
-            let mut stored = false;
-            let mut hash = 0u32;
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            let flags = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-                sift_r3_rel_stored_layout_try(index, r.cast(), &mut stored, &mut hash, output, eb)
-            })?;
-            if stored && r_hash != hash && (layouts[0] != layouts[1] || layouts[0] != layouts[2]) {
-                for i in 1..3 {
-                    if layouts[i] == layouts[0] || (i == 2 && layouts[2] == layouts[1]) {
-                        continue;
-                    }
-                    let mut o = ptr::null_mut();
-                    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                    let o_hash = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-                        sift_r3_rel_build_with_try(index, mcxt, layouts[i], &mut o, output, eb)
-                    })?;
-                    if o_hash == hash {
-                        r = o;
-                        r_hash = o_hash;
-                        break;
+    unsafe {
+        {
+            let _f = || {
+                let mut layouts = [0u32; 3];
+                sift_r3_rel_present_layouts_try(index, layouts.as_mut_ptr());
+                let mut r = ptr::null_mut();
+                let mut r_hash = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                    sift_r3_rel_build_with_try(index, mcxt, layouts[0], &mut r, output, eb)
+                })?;
+                let (mut stored, mut hash) = (false, 0u32);
+                let flags = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                    sift_r3_rel_stored_layout_try(
+                        index,
+                        r.cast(),
+                        &mut stored,
+                        &mut hash,
+                        output,
+                        eb,
+                    )
+                })?;
+                if stored
+                    && r_hash != hash
+                    && (layouts[0] != layouts[1] || layouts[0] != layouts[2])
+                {
+                    for i in 1..3 {
+                        if layouts[i] == layouts[0] || (i == 2 && layouts[2] == layouts[1]) {
+                            continue;
+                        }
+                        let mut o = ptr::null_mut();
+                        let o_hash = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                            sift_r3_rel_build_with_try(index, mcxt, layouts[i], &mut o, output, eb)
+                        })?;
+                        if o_hash == hash {
+                            r = o;
+                            r_hash = o_hash;
+                            break;
+                        }
                     }
                 }
-            }
-            let stale = stored && r_hash != hash;
-            let out_flag = stored && (flags & SIFT_META_QUARANTINED) != 0;
-            // SAFETY: sets boolean fields on freshly built `SiftColRel`.
-            unsafe {
+                let stale = stored && r_hash != hash;
+                let out_flag = stored && (flags & SIFT_META_QUARANTINED) != 0;
                 sift_r3_rel_set_status_flags(r.cast(), stale, out_flag);
                 *out_rel = r;
-            }
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// Entrypoint for `sift_col_rekey`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_rekey(
     index: *mut HostRel,
     attno: c_int,
@@ -226,34 +201,27 @@ pub unsafe fn sift_rs_col_rekey(
     to: *const c_char,
     out_rekeyed: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    let rekeyed = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_rel_rekey_run_try(index, attno, from, to, output, eb)
-    })?;
-    // SAFETY: caller provides writable `out_rekeyed`.
-    unsafe { *out_rekeyed = rekeyed };
-    Ok(())
+    unsafe {
+        let rekeyed = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_r3_rel_rekey_run_try(index, attno, from, to, output, eb)
+        })?;
+        *out_rekeyed = rekeyed;
+        Ok(())
+    }
 }
-
-/// Entrypoint for `sift_col_index_oid_format` and `sift_col_index_oid_engine`.
-///
-/// # Safety
-/// `out_major` must be valid writable pointers.
 pub unsafe fn sift_rs_col_oid_format(
     indexoid: u32,
     serving: bool,
     out_major: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    let major = sift_pg_base::guard::host_out(0u16, |output, eb| unsafe {
-        sift_r3_rel_oid_format_try(indexoid, serving, output, eb)
-    })?;
-    // SAFETY: caller provides writable `out_major`.
-    unsafe { *out_major = major };
-    Ok(())
+    unsafe {
+        let major = sift_pg_base::guard::host_out(0u16, |output, eb| {
+            sift_r3_rel_oid_format_try(indexoid, serving, output, eb)
+        })?;
+        *out_major = major;
+        Ok(())
+    }
 }
-
-/// Reset callback invoked when PG deletes/resets the planning memo context.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_plan_memo_reset(_arg: *mut c_void) {
     PLAN_STATE.with(|cell| {
@@ -263,32 +231,23 @@ pub extern "C" fn sift_rs_col_plan_memo_reset(_arg: *mut c_void) {
         st.plan_rels_epoch = 0;
         st.rel_cache_in_plan_used = false;
     });
-    // SAFETY: backend is single-threaded; matches `src/col/am/rel.c`.
     unsafe { am_leaf_plan = 0 };
 }
-
-/// Pure-Rust `sift_col_plan_begin`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_plan_begin() -> bool {
-    // SAFETY: backend is single-threaded.
-    if unsafe { am_leaf_plan } != 0 {
-        return false;
+    unsafe {
+        if am_leaf_plan != 0 {
+            return false;
+        }
+        PLAN_STATE.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.leaf_plan_seq = st.leaf_plan_seq.wrapping_add(1);
+            am_leaf_plan = st.leaf_plan_seq;
+        });
+        true
     }
-    PLAN_STATE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        st.leaf_plan_seq = st.leaf_plan_seq.wrapping_add(1);
-        // SAFETY: backend is single-threaded.
-        unsafe { am_leaf_plan = st.leaf_plan_seq };
-    });
-    true
 }
-
-/// Entrypoint for `sift_col_plan_end`.
-///
-/// # Safety
-/// `err` must be writable.
 pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !started {
             return Ok(());
@@ -318,72 +277,55 @@ pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftE
         Ok(())
     }
 }
-
 fn plan_memo_impl() -> Result<(*mut HostMemCtx, u64), sift_host::SiftError> {
-    // SAFETY: backend is single-threaded.
-    let plan = unsafe { am_leaf_plan };
-    if plan == 0 {
-        return Ok((ptr::null_mut(), 0));
+    unsafe {
+        let plan = am_leaf_plan;
+        if plan == 0 {
+            return Ok((ptr::null_mut(), 0));
+        }
+        let existing = PLAN_STATE.with(|cell| cell.borrow().plan_memo);
+        if !existing.is_null() {
+            return Ok((existing, plan));
+        }
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_rel_create_plan_memo_try(output, eb)
+        })?;
+        PLAN_STATE.with(|cell| {
+            cell.borrow_mut().plan_memo = cx;
+        });
+        Ok((cx, plan))
     }
-    let existing = PLAN_STATE.with(|cell| cell.borrow().plan_memo);
-    if !existing.is_null() {
-        return Ok((existing, plan));
-    }
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_rel_create_plan_memo_try(output, eb)
-    })?;
-    PLAN_STATE.with(|cell| {
-        cell.borrow_mut().plan_memo = cx;
-    });
-    Ok((cx, plan))
 }
-
-/// Entrypoint for `sift_col_plan_memo`.
-///
-/// # Safety
-/// `plan_out`, `cx_out`, and `err` must be valid writable pointers.
 pub unsafe fn sift_rs_col_plan_memo(
     plan_out: *mut u64,
     cx_out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let (cx, plan) = plan_memo_impl()?;
-            if !cx.is_null() && !plan_out.is_null() {
-                // SAFETY: caller provides writable `plan_out`.
-                unsafe { *plan_out = plan };
-            }
-            // SAFETY: caller provides writable `cx_out`.
-            unsafe { *cx_out = cx };
-            Ok(())
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    unsafe {
+        {
+            let _f = || {
+                let (cx, plan) = plan_memo_impl()?;
+                if !cx.is_null() && !plan_out.is_null() {
+                    *plan_out = plan;
+                }
+                *cx_out = cx;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// Entrypoint for `sift_col_plan_cache_memo`.
-///
-/// # Safety
-/// `epoch_out`, `cx_out`, and `err` must be valid writable pointers.
 pub unsafe fn sift_rs_col_plan_cache_memo(
     epoch_out: *mut u64,
     cx_out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
-                let mut inval = 0u64;
-                let mut cid = 0u32;
-                let mut xmin = 0u32;
-                let mut xmax = 0u32;
+                let (mut inval, mut cid, mut xmin, mut xmax) = (0u64, 0u32, 0u32, 0u32);
                 let mut xcnt = 0u32;
-
                 sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut xmin, &mut xmax, &mut xcnt);
-
                 let (mut cx, need_reset) = PLAN_STATE.with(|cell| {
                     let st = cell.borrow();
                     let changed = !st.cache_cx.is_null()
@@ -418,39 +360,25 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
                     st.last_xcnt = xcnt;
                     st.cache_seq
                 });
-
                 *epoch_out = epoch;
                 *cx_out = cx;
-
                 Ok(())
             };
             sift_pg_base::guard::run_ffi(err, _f)
         }
     }
 }
-
-/// Entrypoint for `sift_col_plan_rel` backed by Rust `HashMap`.
-///
-/// # Safety
-/// `index`, `out_rel` must be valid pointers.
 pub unsafe fn sift_rs_col_plan_rel(
     index: *mut HostRel,
     out_rel: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (oid, inval, cid) = {
             let oid = sift_cpg_rel_oid(index);
-            let mut inval = 0u64;
-            let mut cid = 0u32;
-            let mut dummy = 0u32;
+            let (mut inval, mut cid, mut dummy) = (0u64, 0u32, 0u32);
             sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut dummy, &mut dummy, &mut dummy);
             (oid, inval, cid)
         };
-        // Fast path: persistent cross-query cache keyed by `(oid, inval, cid, quar_gen)`.
-        // Bypassed whenever any index is quarantined so out-of-service transitions are never
-        // masked by a cached `SiftColRel`. Resetting only occurs when no pointer from
-        // `rel_cache_cx` has been handed out in the current plan.
         let (quar_active, quar_gen) = quarantine_state();
         let in_plan = am_leaf_plan != 0;
         let (hit, need_init, need_reset, can_store) = PLAN_STATE.with(|cell| {
@@ -551,7 +479,6 @@ pub unsafe fn sift_rs_col_plan_rel(
             *out_rel = rel.cast_const();
             return Ok(());
         }
-
         let (cx, plan) = plan_memo_impl()?;
         if cx.is_null() {
             let cur = sift_r3_rel_current_mcxt();
@@ -596,7 +523,6 @@ pub unsafe fn sift_rs_col_plan_rel(
         Ok(())
     }
 }
-
 use crate::types::{sift_cpg_mcxt_current as sift_r3_rel_current_mcxt, sift_cpg_rel_oid};
 use sift_pg_base::pg::externs::{
     sift_host_pg_mcxt_delete as sift_r3_rel_delete_mcxt_try,

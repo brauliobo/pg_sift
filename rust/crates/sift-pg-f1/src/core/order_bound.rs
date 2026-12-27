@@ -1,18 +1,11 @@
-//! C-ABI FFI exports for Format 1 key-cut merge bounds and unit sizing
-//! (`src/col/f1/order/bound.h`, `src/col/f1/ffi.h`), replacing the pure logic of
-//! `src/col/f1/order/{bound.c,units.c}`.
-
+use crate::core::{SiftColBatchC, bit_test};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::format::SIFT_BOUND_COMPS;
-
 use sift_f1_store::dir_substrate::wire::SiftBound;
-
-use crate::core::{SiftColBatchC, bit_test};
-use crate::table::col::api::{SiftColDef, SiftColSchema};
-
 #[inline]
 fn crun_key(def: &SiftColDef, key: i64) -> i64 {
     if (def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8) && key == -1 {
@@ -21,12 +14,9 @@ fn crun_key(def: &SiftColDef, key: i64) -> i64 {
         key
     }
 }
-
 const ORDER_DEFAULT_ROWS: u32 = 1024;
 const ORDER_MAX_ROWS: u32 = 32_768;
-
 pub use sift_pg_col::host::types::OrderCtxC;
-
 /// C-ABI mirror of `BoundKey` in `src/col/f1/order/bound.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -37,9 +27,7 @@ pub struct BoundKeyC {
     pub tid: u64,
     pub rows: u32,
 }
-
 pub use sift_pg_col::host::types::SiftBoundC;
-
 #[inline]
 fn lowest_bound() -> BoundKeyC {
     BoundKeyC {
@@ -50,7 +38,6 @@ fn lowest_bound() -> BoundKeyC {
         rows: 0,
     }
 }
-
 #[inline]
 fn bound_to_c(b: SiftBound) -> SiftBoundC {
     SiftBoundC {
@@ -59,7 +46,6 @@ fn bound_to_c(b: SiftBound) -> SiftBoundC {
         bytes: b.bytes,
     }
 }
-
 #[inline]
 fn bound_from_c(b: &SiftBoundC) -> SiftBound {
     SiftBound {
@@ -68,11 +54,6 @@ fn bound_from_c(b: &SiftBoundC) -> SiftBound {
         bytes: b.bytes,
     }
 }
-
-/// Packs `bk` into a `SiftBound` (`sift_colk_bound_pack`).
-///
-/// # Safety
-/// `ctx`, `bk`, and `out` must be valid.
 pub unsafe fn sift_colk_bound_pack(ctx: &OrderCtxC, bk: &BoundKeyC, out: *mut SiftBoundC) {
     if out.is_null() {
         return;
@@ -90,52 +71,44 @@ pub unsafe fn sift_colk_bound_pack(ctx: &OrderCtxC, bk: &BoundKeyC, out: *mut Si
     if br.has_tid {
         let _ = b.push_tid(br.tid);
     }
-    // SAFETY: `out` is writable.
     unsafe { *out = bound_to_c(b) };
 }
-
-/// Unpacks a `SiftBound` into `BoundKey` (`sift_colk_bound_unpack`).
-///
-/// # Safety
-/// `ctx`, `b`, and `bk` must be valid.
 pub unsafe fn sift_colk_bound_unpack(
     ctx: *const OrderCtxC,
     b: *const SiftBoundC,
     bk: *mut BoundKeyC,
 ) {
-    if ctx.is_null() || b.is_null() || bk.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees valid `ctx` and `b`.
-    let (cr, br) = unsafe { (&*ctx, &*b) };
-    let sb = bound_from_c(br);
-    let mut out = lowest_bound();
-    let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
-    for t in 0..nb {
-        match sb.comp(t as u32) {
-            sift_f1_store::dir_substrate::wire::SiftComp::Value(v) => {
-                out.k[t] = v;
-                out.nul[t] = false;
-            }
-            sift_f1_store::dir_substrate::wire::SiftComp::Null => {
-                out.k[t] = 0;
-                out.nul[t] = true;
-            }
-            sift_f1_store::dir_substrate::wire::SiftComp::None => {
-                out.nul[t] = false;
+    unsafe {
+        if ctx.is_null() || b.is_null() || bk.is_null() {
+            return;
+        }
+        let (cr, br) = (&*ctx, &*b);
+        let sb = bound_from_c(br);
+        let mut out = lowest_bound();
+        let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
+        for t in 0..nb {
+            match sb.comp(t as u32) {
+                sift_f1_store::dir_substrate::wire::SiftComp::Value(v) => {
+                    out.k[t] = v;
+                    out.nul[t] = false;
+                }
+                sift_f1_store::dir_substrate::wire::SiftComp::Null => {
+                    out.k[t] = 0;
+                    out.nul[t] = true;
+                }
+                sift_f1_store::dir_substrate::wire::SiftComp::None => {
+                    out.nul[t] = false;
+                }
             }
         }
+        if let Some(tid) = sb.tid() {
+            out.has_tid = true;
+            out.tid = tid;
+        }
+        *bk = out;
     }
-    if let Some(tid) = sb.tid() {
-        out.has_tid = true;
-        out.tid = tid;
-    }
-    // SAFETY: `bk` is writable.
-    unsafe { *bk = out };
 }
-
 fn row_order(ctx: &OrderCtxC, b: &SiftColBatchC, x: u32, y: u32) -> Ordering {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nb = (ctx.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
         let cols = (*ctx.schema).cols;
@@ -169,18 +142,12 @@ fn row_order(ctx: &OrderCtxC, b: &SiftColBatchC, x: u32, y: u32) -> Ordering {
         }
     }
 }
-
-/// Extracts the minimum or maximum row bound of batch `b` (`sift_colk_batch_bound`).
-///
-/// # Safety
-/// `ctx`, `b`, and `out` must be valid.
 pub unsafe fn sift_colk_batch_bound(
     ctx: &OrderCtxC,
     b: *const SiftColBatchC,
     last: bool,
     out: *mut SiftBoundC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if b.is_null() || out.is_null() {
             return false;
@@ -220,18 +187,12 @@ pub unsafe fn sift_colk_batch_bound(
         true
     }
 }
-
-/// Compares row `r` of batch `b` against `bk` (`sift_colk_bound_cmp`).
-///
-/// # Safety
-/// `ctx`, `b`, and `bk` must be valid.
 pub unsafe fn sift_colk_bound_cmp(
     ctx: *const OrderCtxC,
     b: *const SiftColBatchC,
     r: u32,
     bk: *const BoundKeyC,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ctx.is_null() || b.is_null() || bk.is_null() {
             return 0;
@@ -265,16 +226,10 @@ pub unsafe fn sift_colk_bound_cmp(
         }
     }
 }
-
-/// `qsort` comparator for `BoundKey` (`sift_colk_bound_order`).
-///
-/// # Safety
-/// `a` and `b` must point to valid `BoundKeyC` values.
 pub unsafe fn sift_colk_bound_order(a: *const c_void, b: *const c_void) -> c_int {
     if a.is_null() || b.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees valid `BoundKeyC` pointers.
     let (x, y) = unsafe { (&*a.cast::<BoundKeyC>(), &*b.cast::<BoundKeyC>()) };
     for t in 0..SIFT_BOUND_COMPS {
         if x.nul[t] != y.nul[t] {
@@ -296,11 +251,6 @@ pub unsafe fn sift_colk_bound_order(a: *const c_void, b: *const c_void) -> c_int
         Ordering::Greater => 1,
     }
 }
-
-/// Picks the slice boundary point aligned within `slack_pct` (`sift_colk_slice_bound`).
-///
-/// # Safety
-/// `bk` must hold `n >= 1` sorted `BoundKeyC` entries; `depth` may be null or writable.
 pub unsafe extern "C" fn sift_colk_slice_bound(
     bk: *const BoundKeyC,
     n: u64,
@@ -309,7 +259,6 @@ pub unsafe extern "C" fn sift_colk_slice_bound(
     slack_pct: u32,
     depth: *mut u32,
 ) -> *const BoundKeyC {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if bk.is_null() || n == 0 || nslices <= 0 {
             return ptr::null();
@@ -319,8 +268,7 @@ pub unsafe extern "C" fn sift_colk_slice_bound(
         let total: u64 = slice.iter().map(|e| u64::from(e.rows)).sum();
         let want = (total * (j.max(0) as u64)) / (nslices as u64);
         let slack = (total / (nslices as u64)) * u64::from(slack_pct) / 100;
-        let mut exact = nu - 1;
-        let mut before = 0u64;
+        let (mut exact, mut before) = (nu - 1, 0u64);
         for (i, e) in slice.iter().enumerate() {
             if before >= want {
                 exact = i;
@@ -355,26 +303,16 @@ pub unsafe extern "C" fn sift_colk_slice_bound(
         bk.add(pick)
     }
 }
-
-/// Checks whether a key-cut segment should cut after a unit (`sift_colk_cut_near`).
 pub extern "C" fn sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, open: bool) -> bool {
     held >= due_at && (!open || held - due_at >= (due_at / 100) * u64::from(slack_pct))
 }
-
-/// Estimated per-row memory bytes in a key-cut sort window (`sift_colk_row_bytes`).
-///
-/// # Safety
-/// `schema` must be valid.
 pub unsafe fn sift_colk_row_bytes(schema: *const SiftColSchema) -> u64 {
     if schema.is_null() {
         return 32;
     }
-    // SAFETY: caller guarantees valid `schema`.
     let ncols = unsafe { (*schema).ncols }.max(0) as u64;
     32 + ncols * 16
 }
-
-/// Clamps key-cut unit row aim into `[64, ORDER_MAX_ROWS]` (`sift_colk_unit_rows`).
 pub fn sift_colk_unit_rows(aim: u32) -> u32 {
     if aim == 0 {
         ORDER_DEFAULT_ROWS

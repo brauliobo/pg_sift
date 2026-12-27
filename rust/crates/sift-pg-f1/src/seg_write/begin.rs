@@ -1,19 +1,9 @@
-//! Segment writer initialization (`sift_colw_begin`).
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, sift_r3_mcxt_create,
     sift_r3_mcxt_switch, sift_r3_mem_init_sub, sift_r3_mem_rebase, sift_r3_own, sift_r3_sw_begin,
 };
 use crate::c::sift_host_pin_heap;
+use crate::common::host_out;
 use crate::common::{err_from_buf, invalid_err, zero_si};
 use crate::core::batch_dead::sift_cfound_create;
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC};
@@ -23,16 +13,17 @@ use crate::table::col::api::{SIFT_COLS_STR, SiftColSchema};
 use crate::table::col::dict::{SiftCDictC, sift_cdict_create};
 use crate::table::col::dict_ser::SiftCcPolicyC;
 use crate::table::host_helpers::host_alloc;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 unsafe extern "C" fn colw_drop_cb(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: `ptr` was created via `Box::into_raw` and registered with `sift_r3_own`.
         drop(unsafe { Box::from_raw(ptr.cast::<ColSegWriter>()) });
     }
 }
-
-/// # Safety
-/// `wt`, `schema`, `pol` (if non-null), `parent`, `out` must be valid C-ABI pointers.
 pub unsafe fn sift_rs_colw_begin(
     wt: *mut c_void,
     seg_gen: u64,
@@ -43,7 +34,6 @@ pub unsafe fn sift_rs_colw_begin(
     budget: usize,
     out: *mut *mut ColSegWriter,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if schema.is_null() || out.is_null() {
             return Err(invalid_err("sift_colw_begin: null argument"));
@@ -58,17 +48,14 @@ pub unsafe fn sift_rs_colw_begin(
                 err,
             )
         })?;
-
         let old = sift_r3_mcxt_switch(mcxt);
         let res = (|| -> Result<*mut ColSegWriter, SiftError> {
             sift_host_pin_heap();
             let s = &*schema;
             let ncols = s.ncols as usize;
-
             let mut tracker = host_out(SiftMemTrackerC::default(), |tracker, eb| {
                 sift_r3_mem_init_sub(tracker, c"col_writer".as_ptr(), mcxt, budget, eb)
             })?;
-
             let mut scxt = ptr::null_mut();
             let mut dcxt = ptr::null_mut();
             let mut pcxt = ptr::null_mut();
@@ -79,11 +66,9 @@ pub unsafe fn sift_rs_colw_begin(
             ] {
                 host_result!(sift_r3_mcxt_create(mcxt, name.as_ptr(), true, dst))?;
             }
-
             let sw = host_out(ptr::null_mut(), |output, err| {
                 sift_r3_sw_begin(wt, seg_gen, output, err)
             })?;
-
             let (
                 found,
                 dict,
@@ -142,13 +127,10 @@ pub unsafe fn sift_rs_colw_begin(
                     xcubeoff, xecubeoff, pmask, sbdir,
                 )
             };
-
             let mut sis = [zero_si(); 6];
             super::init_si_array(mcxt, &mut sis)?;
             let [vblob, cube, ecube, xcube, xecube, buf] = sis;
-
             sift_r3_mem_rebase(&mut tracker)?;
-
             let pagg: SiftCPaggSpecC = core::mem::zeroed();
             let writer = Box::new(ColSegWriter {
                 tracker,

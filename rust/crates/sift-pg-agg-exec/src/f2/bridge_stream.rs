@@ -1,32 +1,18 @@
-//! Live C-ABI exports for:
-//! - `src/col/f2/scan/bridge_core.h`, replacing `src/col/f2/scan/bridge_core.c` (60 LOC)
-//! - `src/col/f2/scan/int.h`, replacing `src/col/f2/scan/stream.c` (98 LOC)
-//! - `src/col/f2/ffi.h` NaN helpers, replacing `src/col/f2/sink/ext_nan.c` (31 LOC)
-
+use crate::abi::vec::{PG_MAX_ALLOC_SIZE, host_alloc_huge, host_realloc_huge};
+use crate::c::sift_host_free;
 use crate::pg::externs::work_mem;
+use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_pg_core::sys::root::tidbridge_probe::{
     sift_tidbridge_granule_may_match, sift_tidbridge_probe_vec,
 };
-
-use sift_abi::HostMemCtx;
 use sift_vec::VEC_WORDS;
-
-use crate::c::sift_host_free;
-use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::abi::vec::{PG_MAX_ALLOC_SIZE, host_alloc_huge, host_realloc_huge};
-
-/// Callback type for `SiftBridgeDeadFn`.
 pub type SiftBridgeDeadFn = unsafe extern "C" fn(arg: *mut c_void, tid: u64) -> bool;
-
-/// Callback type for `sift_f2_stream_drain`.
 pub type SiftStreamPutFn = unsafe extern "C" fn(s: *mut c_void, key: u64);
-
 #[repr(C)]
 struct CSiftF2Stream {
     key: *mut u64,
@@ -35,11 +21,9 @@ struct CSiftF2Stream {
     pos: i64,
     started: bool,
 }
-
 /// C-ABI mirror of `SiftTidBridge` (`src/core/span.h`, size 240).
 #[allow(unused_imports)]
 use sift_pg_bm25::eval_abi::CSiftTidBridge;
-
 /// C-ABI mirror of `F2Scan` (`src/col/f2/scan/int.h`, size 5544).
 #[repr(C)]
 struct CF2Scan {
@@ -49,7 +33,6 @@ struct CF2Scan {
     stream: *mut CSiftF2Stream,
     _pad2: [u8; 3192],
 }
-
 /// C-ABI mirror of `struct SiftF2Pull` (`src/col/f2/ffi.h`, size 6048).
 #[repr(C)]
 struct CSiftF2Pull {
@@ -59,29 +42,20 @@ struct CSiftF2Pull {
     nan: *mut *mut u64,
     _pad1: [u8; 144],
 }
-
 /* -------------------------------------------------------------------------
  * 1. col/f2/scan/bridge_core.h
  * ------------------------------------------------------------------------- */
-
-/// Checks if a part is excluded by TID bridge bounds (`sift_f2_bridge_part_excluded`).
-///
-/// # Safety
-/// `br` must be a valid `SiftTidBridge *`.
 pub unsafe extern "C" fn sift_f2_bridge_part_excluded(
     br: *const c_void,
     part_tid_min: u64,
     part_tid_max: u64,
     remapped: bool,
 ) -> bool {
-    // SAFETY: caller guarantees `br` points to a valid `SiftTidBridge`.
     let bridge = unsafe { &*br.cast::<CSiftTidBridge>() };
     !remapped
         && part_tid_max != 0
         && (part_tid_max < bridge.min_tid || part_tid_min > bridge.max_tid)
 }
-
-/// Checks if a TID block range `[lo, hi)` excludes `[tid_min, tid_max]` (`sift_f2_tid_range_excludes`).
 pub extern "C" fn sift_f2_tid_range_excludes(
     lo: u64,
     hi: u64,
@@ -94,11 +68,6 @@ pub extern "C" fn sift_f2_tid_range_excludes(
     }
     lo >= hi || (tid_max >> 16) < (lo >> 16) || (tid_min >> 16) > ((hi - 1) >> 16)
 }
-
-/// Checks if a granule is excluded by TID bridge bounds/bloom (`sift_f2_bridge_granule_excluded`).
-///
-/// # Safety
-/// `br` must be null or a valid `SiftTidBridge *`.
 pub unsafe extern "C" fn sift_f2_bridge_granule_excluded(
     br: *const c_void,
     remapped: bool,
@@ -106,16 +75,10 @@ pub unsafe extern "C" fn sift_f2_bridge_granule_excluded(
     tid_max: u64,
     blk_bloom: u64,
 ) -> bool {
-    // SAFETY: `sift_tidbridge_granule_may_match` is a pure read-only check.
     !br.is_null()
         && !remapped
         && !unsafe { sift_tidbridge_granule_may_match(br.cast(), tid_min, tid_max, blk_bloom) }
 }
-
-/// Probes TID bridge over active non-dead rows of a granule (`sift_f2_bridge_probe_rows`).
-///
-/// # Safety
-/// All non-null pointers must be valid for `n` rows / `ceil(n/64)` words.
 pub unsafe extern "C" fn sift_f2_bridge_probe_rows(
     br: *const c_void,
     tids: *const u64,
@@ -126,7 +89,6 @@ pub unsafe extern "C" fn sift_f2_bridge_probe_rows(
     active: *mut u64,
     scores: *mut f32,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nw = (n.max(0) as usize).div_ceil(64);
         let mut out = vec![0u64; nw.max(1)];
@@ -153,11 +115,6 @@ pub unsafe extern "C" fn sift_f2_bridge_probe_rows(
         kept
     }
 }
-
-/// Probes TID bridge over all rows of a slab (`sift_f2_bridge_slab_rows`).
-///
-/// # Safety
-/// `br`, `tids`, `mask`, and optional `scores` must be valid pointers.
 pub unsafe extern "C" fn sift_f2_bridge_slab_rows(
     br: *const c_void,
     tids: *const u64,
@@ -165,20 +122,12 @@ pub unsafe extern "C" fn sift_f2_bridge_slab_rows(
     mask: *mut u64,
     scores: *mut f32,
 ) -> c_int {
-    // SAFETY: delegates directly to `sift_tidbridge_probe_vec`.
     unsafe { sift_tidbridge_probe_vec(br.cast(), tids, ptr::null(), n, mask, scores) }
 }
-
 /* -------------------------------------------------------------------------
  * 2. col/f2/scan/stream.h
  * ------------------------------------------------------------------------- */
-
-/// Appends `key` to `F2Scan->stream` if within `min(work_mem/4, MaxAllocSize)` (`sift_f2_stream_put`).
-///
-/// # Safety
-/// `s_raw` must be a valid `F2Scan *`.
 pub unsafe fn sift_f2_stream_put(s_raw: *mut c_void, key: u64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let scan = &mut *s_raw.cast::<CF2Scan>();
         let cx = scan.cx;
@@ -214,14 +163,8 @@ pub unsafe fn sift_f2_stream_put(s_raw: *mut c_void, key: u64) -> bool {
         true
     }
 }
-
-/// Drains buffered keys to `put` and frees `s->stream` (`sift_f2_stream_drain`).
-///
-/// # Safety
-/// `s_raw` and `put` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut c_void, put: SiftStreamPutFn) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st_p = {
             let scan = &mut *s_raw.cast::<CF2Scan>();
@@ -250,58 +193,42 @@ pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut c_void, put: SiftStrea
         }
     }
 }
-
-/// Sorts buffered stream keys ascending (`sift_f2_stream_finish`).
-///
-/// # Safety
-/// `s_raw` must be a valid `F2Scan *` with non-null `stream`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_finish(s_raw: *mut c_void) {
-    // SAFETY: caller guarantees `s_raw` points to a valid `F2Scan`.
-    let st_p = unsafe { (*s_raw.cast::<CF2Scan>()).stream };
-    if st_p.is_null() {
-        return;
-    }
-    // SAFETY: sorts `st.key[..st.n]`.
     unsafe {
-        let st = &mut *st_p;
-        if st.n > 1 && !st.key.is_null() {
-            slice::from_raw_parts_mut(st.key, st.n as usize).sort_unstable();
+        let st_p = (*s_raw.cast::<CF2Scan>()).stream;
+        if st_p.is_null() {
+            return;
+        }
+        {
+            let st = &mut *st_p;
+            if st.n > 1 && !st.key.is_null() {
+                slice::from_raw_parts_mut(st.key, st.n as usize).sort_unstable();
+            }
         }
     }
 }
-
-/// Reads next key from `s->stream` in `dir` (`1` = forward, `-1` = backward, `0` = no movement) (`sift_f2_stream_next`).
-///
-/// # Safety
-/// `s_raw` and `key_out` must be valid pointers.
 pub unsafe fn sift_f2_stream_next(s_raw: *mut c_void, dir: c_int, key_out: &mut u64) -> bool {
-    if dir == 0 {
-        return false;
+    unsafe {
+        if dir == 0 {
+            return false;
+        }
+        let st = &mut *(*s_raw.cast::<CF2Scan>()).stream;
+        let fwd = dir > 0;
+        if !st.started {
+            st.pos = if fwd { 0 } else { (st.n as i64) - 1 };
+            st.started = true;
+        }
+        if st.pos < 0 || (st.pos as u64) >= st.n {
+            return false;
+        }
+        let idx = st.pos as usize;
+        st.pos += if fwd { 1 } else { -1 };
+        *key_out = *st.key.add(idx);
+        true
     }
-    // SAFETY: caller guarantees `s_raw` and `s->stream` are valid.
-    let st = unsafe { &mut *(*s_raw.cast::<CF2Scan>()).stream };
-    let fwd = dir > 0;
-    if !st.started {
-        st.pos = if fwd { 0 } else { (st.n as i64) - 1 };
-        st.started = true;
-    }
-    if st.pos < 0 || (st.pos as u64) >= st.n {
-        return false;
-    }
-    let idx = st.pos as usize;
-    st.pos += if fwd { 1 } else { -1 };
-    // SAFETY: `idx < st.n` and `key_out` is writable.
-    unsafe { *key_out = *st.key.add(idx) };
-    true
 }
-
-/// Rewinds `s->stream` to the beginning (`sift_f2_stream_rewind`).
-///
-/// # Safety
-/// `s_raw` must be a valid `F2Scan *`.
 pub unsafe fn sift_f2_stream_rewind(s_raw: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st_p = (*s_raw.cast::<CF2Scan>()).stream;
         if !st_p.is_null() {
@@ -310,18 +237,11 @@ pub unsafe fn sift_f2_stream_rewind(s_raw: *mut c_void) {
         }
     }
 }
-
 /* -------------------------------------------------------------------------
  * 3. col/f2/sink/ext_int.h NaN bitmap helpers (`ext_nan.c`)
  * ------------------------------------------------------------------------- */
-
-/// Resets NaN bitmap for column `i` of `SiftF2Pull` (`sift_f2_pull_nan_reset`).
-///
-/// # Safety
-/// `p_raw` must be a valid `SiftF2Pull *`.
 pub unsafe extern "C" fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
     let idx = i as usize;
-    // SAFETY: clears `p->vec[i].nan` and zeroes `p->nan[i]` when non-null.
     unsafe {
         let p = &*p_raw.cast::<CSiftF2Pull>();
         (*p.vec.add(idx)).nan = ptr::null();
@@ -331,16 +251,10 @@ pub unsafe extern "C" fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
         }
     }
 }
-
-/// Marks or clears row `j` in column `i`'s NaN bitmap (`sift_f2_pull_put_nan`).
-///
-/// # Safety
-/// `p_raw` must be a valid `SiftF2Pull *`.
 pub unsafe fn sift_f2_pull_put_nan(p_raw: *mut c_void, i: c_int, j: u32, isnull: bool, tag: u8) {
     let idx = i as usize;
     let word = (j >> 6) as usize;
     let bit = 1u64 << (j & 63);
-    // SAFETY: reads `p->nan[i]` and updates bit `j` + `p->vec[i].nan`.
     unsafe {
         let p = &*p_raw.cast::<CSiftF2Pull>();
         let nan_p = *p.nan.add(idx);
@@ -355,16 +269,13 @@ pub unsafe fn sift_f2_pull_put_nan(p_raw: *mut c_void, i: c_int, j: u32, isnull:
         }
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftTidBridge>() == 240);
     assert!(offset_of!(CSiftTidBridge, min_tid) == 120);
     assert!(offset_of!(CSiftTidBridge, max_tid) == 128);
-
     assert!(size_of::<CF2Scan>() == 5544);
     assert!(offset_of!(CF2Scan, cx) == 128);
     assert!(offset_of!(CF2Scan, stream) == 2344);
-
     assert!(size_of::<CSiftF2Pull>() == 6048);
     assert!(offset_of!(CSiftF2Pull, vec) == 5880);
     assert!(offset_of!(CSiftF2Pull, nan) == 5896);

@@ -1,5 +1,4 @@
 use super::*;
-
 pub unsafe fn sift_rs_f2_pull_prune_open(
     pr: *mut c_void,
     index: *mut sift_abi::HostRel,
@@ -7,7 +6,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
     cd: *const c_void,
     st_ptr: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pinr, prr, stats) = (
             &*pin.cast::<CSiftF2PartPin>(),
@@ -17,18 +15,10 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let part = pinr.part.cast_const();
         let gdir = pinr.gdir.cast_const();
         let phdr = &(*part).hdr;
-        let part_ncols = u32::from(phdr.ncols);
-        let ng = phdr.ngranules;
-        let pgen = phdr.part_gen;
-
-        let npred = prr.npred;
-        let pred = prr.pred;
-        let nelem = prr.nelem;
-        let elem = prr.elem;
-        let nzt = prr.nzone_tests;
-        let zt = prr.zone_tests;
+        let (part_ncols, ng, pgen) = (u32::from(phdr.ncols), phdr.ngranules, phdr.part_gen);
+        let (npred, pred, nelem, elem) = (prr.npred, prr.pred, prr.nelem, prr.elem);
+        let (nzt, zt) = (prr.nzone_tests, prr.zone_tests);
         let nleaf = npred + nelem;
-
         prr.part = part;
         prr.zs = if nzt > 0 {
             sift_f2d_part_section(part, SEC_ZONES)
@@ -44,7 +34,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         prr.sq = ptr::null_mut();
         prr.daymask = ptr::null();
         prr.dm_use = false;
-
         if npred > 0 {
             let mut dm = ptr::null();
             sift_f2d_pin_daymask_try(index, pin, &mut dm)?;
@@ -52,9 +41,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             prr.daymask = dm_p;
             if !dm_p.is_null() {
                 let dm_col = c_int::from((*dm_p).col);
-                let mut dm_use = false;
-                let mut dm_lo = 0i64;
-                let mut dm_hi = 0i64;
+                let (mut dm_use, mut dm_lo, mut dm_hi) = (false, 0i64, 0i64);
                 if !sift_f2_time_window_leaf(
                     dm_col,
                     pred,
@@ -70,7 +57,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 prr.dm_hi = dm_hi;
             }
         }
-
         let zones = pg_alloc(
             ptr::null_mut(),
             (nleaf.max(1) as usize) * core::mem::size_of::<*mut CZone>(),
@@ -89,7 +75,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         };
         prr.zones = zones;
         prr.zone_by_leaf = zbl;
-
         let mut nexc: c_int = 0;
         let mut exc = ptr::null();
         if nleaf + nzt > 0 {
@@ -114,7 +99,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         let mut npatch: c_int = 0;
         let mut patch = ptr::null();
-
         sift_f2d_cdi_exceptions_try(
             cd,
             ptr::null(),
@@ -124,7 +108,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             &mut npatch,
             &mut patch,
         )?;
-
         sift_f2d_cdi_exceptions_try(
             cd,
             exc,
@@ -138,7 +121,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         prr.nexc = nexc;
         prr.patch = patch;
         prr.npatch = npatch;
-
         for k in 0..nleaf {
             let leaf = if k < npred {
                 (*pred.add(k as usize)).col
@@ -175,7 +157,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 }
             }
         }
-
         let edn = pg_alloc(ptr::null_mut(), nelem.max(1) as usize, true).cast::<bool>();
         prr.elem_dict_none = edn;
         for k in 0..(nelem as usize) {
@@ -187,7 +168,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             }
             *edn.add(k) = none;
         }
-
         let mut nspans: c_int = 0;
         if npred == 0 {
             nspans = c_int::from(ng > 0);
@@ -215,13 +195,11 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             }
         }
         prr.nspans = nspans;
-        let items = prr.spans.items;
-        let mut kept = 0u32;
+        let (items, mut kept) = (prr.spans.items, 0u32);
         for &sp in sift_pg_base::guard::opt_slice(items, nspans.max(0) as usize) {
             kept += sp[1] - sp[0];
         }
         stats.granules_key_skipped += i64::from(ng - kept);
-
         let router = prr.router;
         if !router.is_null() {
             nspans = sift_f2d_router_filter_spans(router, pgen, items, nspans);
@@ -233,7 +211,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             stats.granules_router_skipped += i64::from(kept - after);
             kept = after;
         }
-
         if npred > 0 && kept > 0 {
             let cf = prr.cf.cast_const();
             let cf_ok = prr.cf_ok.cast_const();
@@ -307,25 +284,21 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         Ok(())
     }
 }
-
-/// # Safety
-/// `pr` is writable.
 pub unsafe fn sift_f2_pull_prune_range(pr: *mut c_void, lo: u32, hi: u32) {
-    // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
-    let prr = unsafe { &mut *pr.cast::<CSiftF2PullPrune>() };
-    let nspans = prr.nspans.max(0) as usize;
-    let items = prr.spans.items;
-    let sp = if nspans == 0 || items.is_null() {
-        &[]
-    } else {
-        // SAFETY: `items` holds `nspans` pairs.
-        unsafe { slice::from_raw_parts(items, nspans) }
-    };
-    prr.span = sp.partition_point(|s| s[1] <= lo) as c_int;
-    prr.next = lo;
-    prr.end = hi;
+    unsafe {
+        let prr = &mut *pr.cast::<CSiftF2PullPrune>();
+        let nspans = prr.nspans.max(0) as usize;
+        let items = prr.spans.items;
+        let sp = if nspans == 0 || items.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(items, nspans)
+        };
+        prr.span = sp.partition_point(|s| s[1] <= lo) as c_int;
+        prr.next = lo;
+        prr.end = hi;
+    }
 }
-
 pub(super) fn zones_rule_out(
     pr: &CSiftF2PullPrune,
     from: c_int,
@@ -333,7 +306,6 @@ pub(super) fn zones_rule_out(
     g: u32,
     nrows: u32,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cols = (*sift_f2d_col_rel_schema(pr.index)).cols;
         let npred = pr.npred;
@@ -363,7 +335,6 @@ pub(super) fn zones_rule_out(
                 .add((k as usize) * SIFT_PRED_SET_SIZE)
                 .cast::<c_void>();
             let mut verdict: c_int = 0;
-
             sift_f2d_zone_verdict_try(cdef, p, zk.add(g as usize), nrows, exc, pset, &mut verdict)?;
             if verdict == Z_NONE {
                 return Ok(true);
@@ -372,14 +343,12 @@ pub(super) fn zones_rule_out(
         Ok(false)
     }
 }
-
 pub unsafe fn sift_rs_f2_pull_prune_next(
     pr: *mut c_void,
     g_out: &mut u32,
     st_ptr: *mut c_void,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (prr, stats) = {
             *has_out = false;
@@ -411,7 +380,6 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
         let zbl = prr.zone_by_leaf.cast::<*const CZone>();
         let exc = prr.exc;
         let nexc = prr.nexc;
-
         loop {
             let span = prr.span;
             if span >= nspans {

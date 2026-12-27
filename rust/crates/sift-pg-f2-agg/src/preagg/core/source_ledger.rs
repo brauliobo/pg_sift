@@ -1,16 +1,3 @@
-//! Ledger, baseline DV, and record access for `preagg_source.c` Rust cutover.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_f2_agg::preagg::source_rank::{
-    StoredRankKey, cube_has_cal_leaf, cube_has_req_leaf, cube_time_grain, rank_stored_preaggs,
-    whole_part_record_ok,
-};
-
 use super::abi::{
     ACCESS_SHARE_LOCK, CSiftDerivedBase, CSiftPreaggCovReq, CSiftPreaggStored, SEC_DELVEC,
     SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_BATCH_DV,
@@ -32,25 +19,30 @@ use crate::common::{host_free_ptr, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_r
 use crate::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::preagg::source_rank::{
+    StoredRankKey, cube_has_cal_leaf, cube_has_req_leaf, cube_time_grain, rank_stored_preaggs,
+    whole_part_record_ok,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLinkHeader;
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
+use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLinkHeader, SiftDerivedRecord};
 use sift_pg_f2_scope::preagg::derived::demand::sift_derived_same_base;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use sift_pg_f2_storage::storage::l0::delvec::dv_delta_exports::sift_r3_dvd_deserialize;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
-
 use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_desc;
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
 use sift_pg_table::col::api::SiftColSchema;
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_note_open(stored: *mut CSiftPreaggStored) {
     if stored.is_null() {
         return;
     }
-    // SAFETY: `stored` checked non-null.
     unsafe {
         let sr = &mut *stored;
         if sr.open_noted {
@@ -60,9 +52,7 @@ pub unsafe extern "C" fn sift_preagg_stored_note_open(stored: *mut CSiftPreaggSt
         sift_pg_pp_note_stat(6);
     }
 }
-
 unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
-    // SAFETY: runs inside `sift_derived_quarantine_guard`; `arg` is valid `CSiftPreaggStored`.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let sr = &mut *arg.cast::<CSiftPreaggStored>();
@@ -168,7 +158,6 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
         });
     }
 }
-
 pub(crate) unsafe fn stored_ensure_ledger_inner(
     stored: *mut CSiftPreaggStored,
     err: *mut SiftErrBuf,
@@ -176,7 +165,6 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
     if stored.is_null() {
         return false;
     }
-    // SAFETY: `stored` is valid.
     unsafe {
         let sr = &mut *stored;
         if sr.index.is_null() || sr.rejected {
@@ -248,16 +236,13 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
         sr.ledger_ready
     }
 }
-
 pub unsafe extern "C" fn sift_preagg_stored_ensure_ledger(stored: *mut CSiftPreaggStored) -> bool {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |eb| {
             stored_ensure_ledger_inner(stored, eb)
         })
     }
 }
-
 unsafe fn stored_cov_misses(
     s: *const CSiftPreaggStored,
     base: *mut c_void,
@@ -271,17 +256,14 @@ unsafe fn stored_cov_misses(
     if req.is_null() || schema.is_null() {
         return 0;
     }
-    // SAFETY: `s`, `req`, `schema` are valid.
     unsafe {
-        let sr = &*s;
-        let rr = &*req;
+        let (sr, rr) = (&*s, &*req);
         if sr.plan_layout.ncubes <= 0 {
             return 0;
         }
         let mut best =
             rr.npred + rr.nreq + c_int::from(rr.range_leaf >= 0) + c_int::from(rr.month_leaf >= 0);
-        let mut best_grain = 255u8;
-        let mut implied = ptr::null_mut();
+        let (mut best_grain, mut implied) = (255u8, ptr::null_mut());
         if rr.npred > 0 {
             sift_r3_rs_preagg_stored_implied_preds(
                 s.cast(),
@@ -377,7 +359,6 @@ unsafe fn stored_cov_misses(
         best
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_sort(
     stored: *mut c_void,
@@ -386,7 +367,6 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
     base: *mut c_void,
     req: *const CSiftPreaggCovReq,
 ) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let n = pg_list_len(stored.cast());
@@ -409,8 +389,7 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
             }
             let mut col_types = Vec::new();
             if !schema.is_null() && (*schema).ncols > 0 {
-                let ncols = (*schema).ncols as usize;
-                let cols = (*schema).cols;
+                let (ncols, cols) = ((*schema).ncols as usize, (*schema).cols);
                 col_types.reserve(ncols);
                 for i in 0..ncols {
                     col_types.push((*cols.add(i)).col_type);
@@ -444,13 +423,11 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
         });
     }
 }
-
 pub(crate) unsafe fn stored_residual_inner(
     stored: *const CSiftPreaggStored,
     spec: *const CSiftAggSpec,
     err: *mut SiftErrBuf,
 ) -> *const CSiftAggSpec {
-    // SAFETY: `stored` and `spec` are valid.
     unsafe {
         let ri = pg_rel_info((*stored).index, false, err);
         if has_err(err) || ri.indpred.is_null() || (*spec).vqual.is_null() {
@@ -477,24 +454,20 @@ pub(crate) unsafe fn stored_residual_inner(
         residual
     }
 }
-
 pub unsafe fn sift_preagg_stored_residual(
     stored: *const CSiftPreaggStored,
     spec: *const CSiftAggSpec,
 ) -> *const CSiftAggSpec {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), spec, |eb| {
             stored_residual_inner(stored, spec, eb)
         })
     }
 }
-
 pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: *mut SiftErrBuf) {
     if stored.is_null() {
         return;
     }
-    // SAFETY: `stored` is valid.
     unsafe {
         let sr = &mut *stored;
         if !sr.index.is_null() {
@@ -520,15 +493,11 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: *mu
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_close(stored: *mut CSiftPreaggStored) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe { run_pg_ret(ptr::null_mut(), (), |eb| stored_close_inner(stored, eb)) }
 }
-
 pub(crate) unsafe fn stored_close_list_inner(stored: *mut c_void, err: *mut SiftErrBuf) {
-    // SAFETY: iterates PG List of `CSiftPreaggStored`.
     unsafe {
         let n = pg_list_len(stored.cast());
         for i in 0..n {
@@ -536,17 +505,14 @@ pub(crate) unsafe fn stored_close_list_inner(stored: *mut c_void, err: *mut Sift
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_close_list(stored: *mut c_void) {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |eb| {
             stored_close_list_inner(stored, eb)
         })
     }
 }
-
 pub(crate) unsafe fn stored_record(
     stored: *mut CSiftPreaggStored,
     r#gen: u64,
@@ -554,7 +520,6 @@ pub(crate) unsafe fn stored_record(
     baseline: bool,
     err: *mut SiftErrBuf,
 ) -> *const SiftDerivedRecord {
-    // SAFETY: `stored` is valid.
     unsafe {
         if !stored_ensure_ledger_inner(stored, err) || has_err(err) {
             return ptr::null();
@@ -572,7 +537,6 @@ pub(crate) unsafe fn stored_record(
         }
     }
 }
-
 #[inline]
 pub(crate) fn whole_part_ok(
     stored: &CSiftPreaggStored,
@@ -589,13 +553,11 @@ pub(crate) fn whole_part_ok(
         record.link.flags,
     )
 }
-
 pub(crate) unsafe fn stored_part_inner(
     stored: *mut CSiftPreaggStored,
     desc: *const SiftPartDesc,
     err: *mut SiftErrBuf,
 ) -> *const SiftDerivedRecord {
-    // SAFETY: `stored` and `desc` are valid.
     unsafe {
         let dr = &*desc;
         let rec = stored_record(stored, dr.part_gen, 0, false, err);
@@ -613,26 +575,22 @@ pub(crate) unsafe fn stored_part_inner(
         rec
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_part(
     stored: *mut CSiftPreaggStored,
     desc: *const SiftPartDesc,
 ) -> *const SiftDerivedRecord {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null(), |eb| {
             stored_part_inner(stored, desc, eb)
         })
     }
 }
-
 pub(crate) unsafe fn open_derived_part(
     index: *mut HostRel,
     desc: *const SiftPartDesc,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
-    // SAFETY: opens derived part via `sift_r3_part_open_desc`.
     unsafe {
         let pid = sift_derived_part_id(index);
         let mut part = ptr::null_mut();
@@ -644,7 +602,6 @@ pub(crate) unsafe fn open_derived_part(
         }
     }
 }
-
 pub(crate) unsafe fn stored_cd_inner(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
@@ -653,7 +610,6 @@ pub(crate) unsafe fn stored_cd_inner(
     if record.is_null() {
         return ptr::null();
     }
-    // SAFETY: `stored` and `record` are valid.
     unsafe {
         let sr = &mut *stored;
         let rr = &*record;
@@ -687,7 +643,6 @@ pub(crate) unsafe fn stored_cd_inner(
         sr.cd
     }
 }
-
 unsafe fn stored_dv(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
@@ -697,7 +652,6 @@ unsafe fn stored_dv(
     if record.is_null() {
         return ptr::null();
     }
-    // SAFETY: `stored`, `record`, `o` are valid.
     unsafe {
         let sr = &mut *stored;
         let rr = &*record;
@@ -758,7 +712,6 @@ unsafe fn stored_dv(
         sr.dv
     }
 }
-
 pub(crate) unsafe fn part_baseline_inner(
     stored: &CSiftPreaggStored,
     record: *const SiftDerivedRecord,
@@ -766,11 +719,9 @@ pub(crate) unsafe fn part_baseline_inner(
     ng: u32,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
-    // SAFETY: `stored`, `record`, `dir` are valid.
     unsafe {
         sift_pg_pp_note_stat(106);
-        let sr = &*stored;
-        let rr = &*record;
+        let (sr, rr) = (&*stored, &*record);
         let part = open_derived_part(sr.index, &rr.part, err);
         if has_err(err) || part.is_null() {
             return ptr::null();
@@ -793,8 +744,7 @@ pub(crate) unsafe fn part_baseline_inner(
             );
             return if has_err(err) { ptr::null() } else { dv_io };
         }
-        let mut len = 0u64;
-        let mut hdr_p = ptr::null_mut();
+        let (mut len, mut hdr_p) = (0u64, ptr::null_mut());
         sift_r3_part_read_section(sr.index, part.cast(), SEC_DELVEC, &mut len, &mut hdr_p, err);
         use sift_pg_f2_storage::storage::l0::delvec::CDvHeaderData;
         if has_err(err)
@@ -846,17 +796,14 @@ pub(crate) unsafe fn part_baseline_inner(
         if has_err(err) { ptr::null() } else { dv_out }
     }
 }
-
 pub(crate) unsafe fn gran_baseline_inner(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> Option<*const c_void> {
-    // SAFETY: pointers valid.
     unsafe {
-        let rr = &*record;
-        let or = &*o;
+        let (rr, or) = (&*record, &*o);
         let (dv_rec, g) = if (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 {
             (record, derived_payload_slot(rr, or.g))
         } else {

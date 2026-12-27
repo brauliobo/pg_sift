@@ -1,14 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/mpost_read.c`.
-//!
-//! Validation, lookup (direct + RDEP-accelerated), merge, and refresh-merge for
-//! partition-local physical member postings (`SEC_SCOPE_MEMBER_POSTINGS`, 0x0420).
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP,
     SIFT_MPOST_PART_COARSE, SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER,
@@ -29,23 +18,22 @@ use crate::f2::cube::mpost::{
 use crate::f2::cube::pfree;
 use crate::f2::cube::wire::WireCurC;
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod lookup;
 pub(crate) mod merge;
-
+use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
 pub(crate) use lookup::sift_rs_f2a_mpost_lookup_parts;
 pub use merge::{sift_rs_f2a_mpost_merge_sources, sift_rs_f2a_mpost_refresh_merge};
-
-use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
 const SIFT_RDEP_DIR_HDR_SIZE: u64 = 32;
-
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum LookupStatus {
     Absent,
     Found,
     Corrupt,
 }
-
 unsafe fn mpost_read_hdr(
     s: &SiftScopeSectionC,
     h: &mut SiftMemberPostHdrC,
@@ -56,7 +44,6 @@ unsafe fn mpost_read_hdr(
     if s.len < hsz {
         return Ok(false);
     }
-    // SAFETY: reads header bytes.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
             ptr::from_ref(s),
@@ -101,7 +88,6 @@ unsafe fn mpost_read_hdr(
     }
     Ok(true)
 }
-
 fn decode_member_grans(
     cur: &mut WireCurC,
     is_v2: bool,
@@ -151,7 +137,6 @@ fn decode_member_grans(
             cur.bad = true;
             return false;
         }
-        // SAFETY: `cur.p` has at least `nbytes` bytes remaining.
         let bm = unsafe { core::slice::from_raw_parts(cur.p.cast::<u8>(), nbytes as usize) };
         if (nbits & 7) != 0 && (bm[bm.len() - 1] & !((1u8 << (nbits & 7)) - 1)) != 0 {
             cur.bad = true;
@@ -212,7 +197,6 @@ fn decode_member_grans(
     }
     !cur.bad
 }
-
 fn mpost_step_member(cur: &mut WireCurC, cur_mem: &mut i64, member_hi: i64) -> bool {
     let delta = cur.get_var();
     if cur.bad || delta == 0 || delta > (i64::MAX as u64).wrapping_sub(*cur_mem as u64) {
@@ -226,7 +210,6 @@ fn mpost_step_member(cur: &mut WireCurC, cur_mem: &mut i64, member_hi: i64) -> b
     }
     true
 }
-
 pub(super) unsafe fn mpost_read_block_desc(
     s: &SiftScopeSectionC,
     h: &SiftMemberPostHdrC,
@@ -234,10 +217,8 @@ pub(super) unsafe fn mpost_read_block_desc(
     err: *mut SiftErrBuf,
 ) -> Result<SiftMemberPostBlockC, SiftStatus> {
     let bsz = size_of::<SiftMemberPostBlockC>() as u64;
-    // SAFETY: reads block descriptor `idx`.
     unsafe { crate::f2::cube::read_pod(ptr::from_ref(s), h.blocks_off + idx * bsz, err) }
 }
-
 pub(super) unsafe fn mpost_with_block_view<R>(
     s: &SiftScopeSectionC,
     h: &SiftMemberPostHdrC,
@@ -245,7 +226,6 @@ pub(super) unsafe fn mpost_with_block_view<R>(
     err: *mut SiftErrBuf,
     run: impl FnOnce(*const c_char) -> Result<R, SiftStatus>,
 ) -> Result<R, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (owned, raw) = crate::f2::cube::bytes_view(
             ptr::from_ref(s),
@@ -258,7 +238,6 @@ pub(super) unsafe fn mpost_with_block_view<R>(
         res
     }
 }
-
 unsafe fn mpost_validate_block(
     s: &SiftScopeSectionC,
     h: &SiftMemberPostHdrC,
@@ -278,7 +257,6 @@ unsafe fn mpost_validate_block(
     {
         return Ok(false);
     }
-    // SAFETY: views and validates block payload.
     unsafe {
         mpost_with_block_view(s, h, blk, err, |raw| {
             let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
@@ -305,7 +283,6 @@ unsafe fn mpost_validate_block(
         })
     }
 }
-
 unsafe fn mpost_validate_part(
     s: &SiftScopeSectionC,
     h: &SiftMemberPostHdrC,
@@ -335,7 +312,6 @@ unsafe fn mpost_validate_part(
     let mut sum_members = 0u64;
     let mut prev_member = 0i64;
     for bi in 0..p.block_count {
-        // SAFETY: reads block descriptor.
         let blk = unsafe { mpost_read_block_desc(s, h, u64::from(p.block_first + bi), err)? };
         if if bi == 0 {
             blk.first_member != p.member_lo
@@ -345,7 +321,6 @@ unsafe fn mpost_validate_part(
             return Ok(false);
         }
         let mut last_member = 0i64;
-        // SAFETY: validates block payload.
         if !unsafe { mpost_validate_block(s, h, data_cap, p, &blk, Some(&mut last_member), err)? } {
             return Ok(false);
         }
@@ -354,17 +329,11 @@ unsafe fn mpost_validate_part(
     }
     Ok(sum_members == u64::from(p.nmembers) && prev_member == p.member_hi)
 }
-
-/// FFI entrypoint for `sift_mpost_check`.
-///
-/// # Safety
-/// `s` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_mpost_check(
     s: *const SiftScopeSectionC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = {
             sift_f2a_phase_visit_mpost_read(1);
@@ -435,7 +404,6 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn mpost_lookup_in_part(
     s: &SiftScopeSectionC,
@@ -446,7 +414,6 @@ unsafe fn mpost_lookup_in_part(
     grans: &mut Vec<u32>,
     err: *mut SiftErrBuf,
 ) -> Result<LookupStatus, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_mpost_read(2);
         grans.clear();
@@ -476,7 +443,6 @@ unsafe fn mpost_lookup_in_part(
         {
             return Ok(LookupStatus::Corrupt);
         }
-
         mpost_with_block_view(s, h, &blk, err, |raw| {
             let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
             let mut cur_mem = blk.first_member;

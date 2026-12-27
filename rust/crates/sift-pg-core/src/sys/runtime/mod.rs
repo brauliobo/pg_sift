@@ -1,6 +1,3 @@
-//! Portable core runtime C-ABI modules: parallel primitives, quarantine registry, maintenance pacing,
-//! scheduling and picking, spool, arena and CPU API.
-
 pub mod arena;
 pub mod cpu_api;
 pub mod maint;

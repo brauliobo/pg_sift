@@ -1,5 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/granule/part/write.c`.
-
 pub mod schema;
 pub(crate) use self::schema::{
     part_add_tstride_section_impl, part_encode_schema_impl, sift_r3_granule_summarize,
@@ -10,14 +8,6 @@ pub use self::schema::{
     sift_part_compressible_bytes, sift_r3_part_add_tstride_section, sift_r3_part_write_rows,
     sift_r3_rows_granule_len,
 };
-use sift_pg_base::host_result;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
@@ -29,7 +19,11 @@ use crate::f2::storage::granule::part::write_stream::{
 use crate::f2::storage::granule::part::{
     CDictsEntry, CPartDicts, CRowVer, CTStrideHeader, CTimeStride,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 fn zone_add_float(z: &mut CZone, v: f64) {
     if (z.flags & SIFT_ZONE_FLOAT) == 0 {
         z.flags |= SIFT_ZONE_FLOAT | SIFT_ZONE_ALL_INT_EXACT;
@@ -50,9 +44,7 @@ fn zone_add_float(z: &mut CZone, v: f64) {
         z.set_f64(lo, hi);
     }
 }
-
 fn zone_of_values(z: &mut CZone, col: &CColIn, nv: c_int) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let is_float = col.kind == (SIFT_CELL_F8 as i32);
         z.flags = SIFT_ZONE_NONE;
@@ -75,9 +67,7 @@ fn zone_of_values(z: &mut CZone, col: &CColIn, nv: c_int) {
         }
     }
 }
-
 fn part_put_strides(out: *mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut from = 0;
         while from < cnt {
@@ -108,54 +98,48 @@ fn part_put_strides(out: *mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(),
         Ok(())
     }
 }
-
 #[inline]
 fn value_string_bytes(col: &CColIn, v: u32) -> u64 {
-    let sl = if !col.slen.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *col.slen.add(v as usize) as u64 }
-    } else {
-        0
-    };
-    let xplen = col_xplen(col);
-    let xl = if !xplen.is_null() {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *xplen.add(v as usize) as u64 }
-    } else {
-        0
-    };
-    sl + xl
+    unsafe {
+        let sl = if !col.slen.is_null() {
+            *col.slen.add(v as usize) as u64
+        } else {
+            0
+        };
+        let xplen = col_xplen(col);
+        let xl = if !xplen.is_null() {
+            *xplen.add(v as usize) as u64
+        } else {
+            0
+        };
+        sl + xl
+    }
 }
-
 fn row_string_bytes(rows: &CRows, r: c_int) -> u64 {
-    let nc = rows.ncols as usize;
-    let cols = rows.cols;
-    let mut bytes = 0u64;
-    for c in 0..nc {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let col = unsafe { &*cols.add(c) };
-        if !col.eoff.is_null() {
-            continue;
-        }
-        if col.group1 > 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let eoff = unsafe { (*cols.add(col.group1 as usize - 1)).eoff };
-            if !eoff.is_null() {
-                let (e0, e1) = unsafe { (*eoff.add(r as usize), *eoff.add(r as usize + 1)) };
-                for e in e0..e1 {
-                    bytes += value_string_bytes(col, e);
-                }
+    unsafe {
+        let (nc, cols, mut bytes) = (rows.ncols as usize, rows.cols, 0u64);
+        for c in 0..nc {
+            let col = &*cols.add(c);
+            if !col.eoff.is_null() {
                 continue;
             }
+            if col.group1 > 0 {
+                let eoff = (*cols.add(col.group1 as usize - 1)).eoff;
+                if !eoff.is_null() {
+                    let (e0, e1) = (*eoff.add(r as usize), *eoff.add(r as usize + 1));
+                    for e in e0..e1 {
+                        bytes += value_string_bytes(col, e);
+                    }
+                    continue;
+                }
+            }
+            bytes += value_string_bytes(col, r as u32);
         }
-        bytes += value_string_bytes(col, r as u32);
+        bytes
     }
-    bytes
 }
-
 #[inline]
 fn slice_len(gcols: *const CColIn, c: usize, cnt: c_int) -> c_int {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let col = &*gcols.add(c);
         if col.group1 > 0 {
@@ -166,10 +150,8 @@ fn slice_len(gcols: *const CColIn, c: usize, cnt: c_int) -> c_int {
         }
     }
 }
-
 #[inline]
 fn column_values(rows: &CRows, c: usize) -> c_int {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let cols = rows.cols;
         let col = &*cols.add(c);
@@ -181,7 +163,6 @@ fn column_values(rows: &CRows, c: usize) -> c_int {
         }
     }
 }
-
 pub(crate) fn row_elems_fit_impl(n: u64) -> Result<(), SiftError> {
     if n > (SIFT_GRANULE_ROWS as u64) {
         return Err(limit_err(
@@ -193,9 +174,7 @@ pub(crate) fn row_elems_fit_impl(n: u64) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut to = from;
         let mut cap = rows.nrows;
@@ -241,25 +220,22 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
         Ok(to - from)
     }
 }
-
 fn adopted_str_dict(adopt: *const CPartDicts, col: c_int) -> *const c_void {
-    if adopt.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let n = unsafe { (*adopt).n } as usize;
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let d = unsafe { (*adopt).d };
-    for pd in unsafe { sift_pg_base::guard::opt_slice(d, n) } {
-        if pd.col as c_int == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0 {
-            return core::ptr::from_ref(pd).cast();
+    unsafe {
+        if adopt.is_null() {
+            return ptr::null();
         }
+        let n = ((*adopt).n) as usize;
+        let d = (*adopt).d;
+        for pd in sift_pg_base::guard::opt_slice(d, n) {
+            if pd.col as c_int == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0 {
+                return core::ptr::from_ref(pd).cast();
+            }
+        }
+        ptr::null()
     }
-    ptr::null()
 }
-
 fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let nc = rows.ncols;
         let dicts = scope_alloc(
@@ -267,9 +243,7 @@ fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
             true,
         )?
         .cast::<*mut c_void>();
-        let mut nd = 0usize;
-        let cols = rows.cols;
-        let adopt_flag = rows.adopt_str_dicts;
+        let (mut nd, cols, adopt_flag) = (0usize, rows.cols, rows.adopt_str_dicts);
         let adopt = rows.adopt_dicts.cast::<CPartDicts>();
         for c in 0..nc as usize {
             let mut d: *mut c_void = (*cols.add(c)).pdict.cast_mut().cast();
@@ -296,14 +270,12 @@ fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
         Ok(dicts)
     }
 }
-
 pub(crate) fn part_put_str_dict_impl(
     sec: *mut CPartBuf,
     c: c_int,
     d: *const c_void,
     pol: *const CCcPolicy,
 ) -> Result<CDictsEntry, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let dn = dict_enc_n(d);
         let nchunks = dn.div_ceil(SIFT_DICTS_CHUNK);
@@ -325,7 +297,6 @@ pub(crate) fn part_put_str_dict_impl(
         Ok(ent)
     }
 }
-
 fn put_dicts(
     rows: &CRows,
     tier: c_int,
@@ -333,10 +304,8 @@ fn put_dicts(
     pc: *const CPartCodecs,
     sec: *mut CPartBuf,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let nc = rows.ncols as usize;
-        let mut nd = (*pc).nentries as usize;
+        let (nc, mut nd) = (rows.ncols as usize, (*pc).nentries as usize);
         for c in 0..nc {
             if !dicts.is_null() && !(*dicts.add(c)).is_null() {
                 nd += 1;
@@ -381,7 +350,6 @@ fn put_dicts(
                 } else {
                     sift_r3_gpw_fsst_nsym(*(*pc).fsst.add(c))
                 };
-
                 *ent.add(k) = CDictsEntry {
                     col: c as u16,
                     nchunks: dict_pack_nc(kind, 0),
@@ -389,7 +357,6 @@ fn put_dicts(
                     off: (*sec).len,
                     len: rawlen as u64,
                 };
-
                 k += 1;
                 let st = sift_r3_gpw_buf_append_try(
                     sec,
@@ -408,32 +375,29 @@ fn put_dicts(
                 }
             }
         }
-
         ptr::copy_nonoverlapping(
             ent.cast::<u8>(),
             (*sec).data.add(8),
             nd * core::mem::size_of::<CDictsEntry>(),
         );
         scope_free(ent);
-
         Ok(())
     }
 }
-
 fn single_xact(xmin: *const u32, cmin: *const u32, cnt: c_int) -> bool {
-    let (x0, c0) = unsafe { (*xmin, *cmin) };
-    for (r, &xr) in unsafe { sift_pg_base::guard::opt_slice(xmin, cnt as usize) }
-        .iter()
-        .enumerate()
-    {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if !xid_is_normal(xr) || xr != x0 || unsafe { *cmin.add(r) } != c0 {
-            return false;
+    unsafe {
+        let (x0, c0) = (*xmin, *cmin);
+        for (r, &xr) in (sift_pg_base::guard::opt_slice(xmin, cnt as usize))
+            .iter()
+            .enumerate()
+        {
+            if !xid_is_normal(xr) || xr != x0 || { *cmin.add(r) } != c0 {
+                return false;
+            }
         }
+        true
     }
-    true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn granule_summarize_impl(
     g: u32,
@@ -455,7 +419,6 @@ pub(crate) fn granule_summarize_impl(
     dicts: *const *const c_void,
     st: *mut CGranuleSummaryState,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (gi_ref, st_ref) = (&*gi, &mut *st);
         if st_ref.pmin == 0 || gi_ref.min_xid < st_ref.pmin {
@@ -464,7 +427,6 @@ pub(crate) fn granule_summarize_impl(
         if st_ref.pmax == 0 || gi_ref.max_xid > st_ref.pmax {
             st_ref.pmax = gi_ref.max_xid;
         }
-
         (*tix).tid_min = (*gd).tid_min;
         (*tix).tid_max = (*gd).tid_max;
         (*tix).blk_bloom = 0;
@@ -472,7 +434,6 @@ pub(crate) fn granule_summarize_impl(
         for r in 0..cnt as usize {
             (*tix).blk_bloom |= tid_block_bit(*gi_ref.tid.add(r));
         }
-
         let mut eb = SiftErrBuf::zeroed();
         for c in 0..nc as usize {
             let (z, col) = (&mut *zones_out.add(c * zone_stride), &*gcols.add(c));
@@ -482,7 +443,6 @@ pub(crate) fn granule_summarize_impl(
                 *cref_ptr.add(8).cast::<u16>(),
                 *cref_ptr.add(4).cast::<u32>(),
             );
-
             zone_of_values(z, col, nv);
             let promo = col_promo(col);
             if !promo.is_null() {
@@ -570,9 +530,7 @@ pub(crate) fn granule_summarize_impl(
                 return Err(err_from_buf(rc, &eb));
             }
         }
-
         *tstride_off = ((*st_ref.tstride).len / core::mem::size_of::<CTimeStride>() as u64) as u32;
-
         if time_col > 0 {
             part_put_strides(st_ref.tstride, &*gcols.add(time_col as usize - 1), cnt)?;
         }
@@ -612,9 +570,7 @@ pub(crate) fn granule_summarize_impl(
         Ok(())
     }
 }
-
 fn append_pod_buf<T>(buf: *mut CPartBuf, val: &T) -> Result<(), SiftError> {
-    // SAFETY: appends `size_of::<T>()` bytes from `val` into `buf`.
     unsafe {
         host_result!(sift_r3_gpw_buf_append_try(
             buf,

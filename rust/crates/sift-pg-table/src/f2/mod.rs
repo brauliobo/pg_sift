@@ -1,6 +1,3 @@
-//! Format 2 table storage, blob, caching, DDL, DML, engines, MVCC, sampling,
-//! scanning, slot fetch, vacuum, and visibility-map FFI bindings.
-
 pub mod api_cache;
 pub mod api_ddl;
 pub mod api_dml_scan;

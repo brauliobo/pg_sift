@@ -1,16 +1,3 @@
-//! Live preagg predicate evaluation and `agg_preagg_live_inner` / `live_eval_elem_pred`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_f2_agg::preagg::live_engine::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_PCUBE_ELEMENTS, check_live_cube_supported,
-    collect_live_delta_with_prior, compute_live_overlay_reserve, filter_non_dead_rows,
-};
-use sift_f2_agg::preagg::plan_live::collect_live_delta_masks;
-
 use super::elem::append_live_row;
 use super::{
     ASRC_HLL, CLiveDeltaStats, CLiveGran, CLiveGranMap, CLivePartBuf, CLivePatch, CLivePreagg,
@@ -31,21 +18,26 @@ use crate::preagg::core::host::{
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live_elem::sift_r3_rs_preagg_elem_live_replay_row;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_f2_agg::preagg::live_engine::{
+    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_PCUBE_ELEMENTS, check_live_cube_supported,
+    collect_live_delta_with_prior, compute_live_overlay_reserve, filter_non_dead_rows,
+};
+use sift_f2_agg::preagg::plan_live::collect_live_delta_masks;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_f2_scope::preagg::derived::v4_api::sift_derived_predicate_end;
 use sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append;
-
 unsafe fn collect_pred_attrs(
     attrs: *const sift_abi::PgBitmapset,
     base: &crate::preagg::core::abi::CSiftDerivedBase,
     int_only_ncols: Option<(u32, *mut bool)>,
 ) -> Option<(Vec<c_int>, Vec<c_int>, Vec<u32>)> {
-    // SAFETY: walks PG Bitmapset `attrs` and validates store leaves.
     unsafe {
         let store = base.store.cast::<CSiftF2StoreView>();
-        let mut atts = Vec::new();
-        let mut leaves = Vec::new();
-        let mut kinds = Vec::new();
+        let (mut atts, mut leaves, mut kinds) = (Vec::new(), Vec::new(), Vec::new());
         let mut bit = -1;
         loop {
             bit = pg_bms_next(attrs, bit);
@@ -78,7 +70,6 @@ unsafe fn collect_pred_attrs(
         Some((atts, leaves, kinds))
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_pred_row_once(
     pred: &mut CSiftDerivedPredicate,
@@ -92,7 +83,6 @@ unsafe fn eval_pred_row_once(
     cells: &mut [CSiftCell],
     err: *mut SiftErrBuf,
 ) -> Option<bool> {
-    // SAFETY: reads each attribute cell and evaluates PG predicate expression.
     unsafe {
         for k in 0..atts.len() {
             let kind = if kinds.is_empty() {
@@ -120,7 +110,6 @@ unsafe fn eval_pred_row_once(
         if has_err(err) { None } else { Some(pass) }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_predicate_rows(
     pa: *const CSiftAggPreagg,
@@ -135,7 +124,6 @@ unsafe fn eval_predicate_rows(
     ni: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: guarded PG predicate evaluation.
     unsafe {
         sift_pg_pp_note_stat(108);
         let par = &*pa;
@@ -196,11 +184,6 @@ unsafe fn eval_predicate_rows(
         ok && !has_err(err)
     }
 }
-
-/// Rust implementation of `sift_agg_preagg_live` (called directly from `stored.rs`).
-///
-/// # Safety
-/// All pointers match `sift_agg_preagg_live`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn agg_preagg_live_inner(
     pa: *mut CLivePreagg,
@@ -216,11 +199,9 @@ pub(crate) unsafe fn agg_preagg_live_inner(
     if pa.is_null() || o.is_null() || gran.is_null() || cost.is_null() {
         return ptr::null();
     }
-    // SAFETY: pointers valid per contract.
     unsafe {
         sift_pg_pp_note_stat(107);
-        let par = &*pa;
-        let or = &*o;
+        let (par, or) = (&*pa, &*o);
         let gr = &mut *gran;
         let cr = &mut *cost;
         let cd = &*par
@@ -397,7 +378,6 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let mut peak = 0usize;
         reads.prior_patch = prior_patch;
         reads.peak_bytes = &mut peak;
-
         let mut apply_step =
             |target: &mut CLiveGran, cap_io: &mut u32, errp: *mut SiftErrBuf| -> *const c_char {
                 sift_pg_pp_note_stat(110);
@@ -481,7 +461,6 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 }
                 ptr::null()
             };
-
         let reason: *const c_char;
         if !work_cap.is_null() {
             let need = gr.ncells + (ni as u32);
@@ -566,7 +545,6 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         ptr::null()
     }
 }
-
 pub(super) unsafe fn live_filter_pred_dead(
     stored: *const CSiftPreaggStored,
     o: *const CSiftF2GranOffer,
@@ -575,7 +553,6 @@ pub(super) unsafe fn live_filter_pred_dead(
     pred_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: guarded PG predicate check for elem dead rows.
     unsafe {
         if stored.is_null() {
             *pred_ok = true;
@@ -620,7 +597,7 @@ pub(super) unsafe fn live_filter_pred_dead(
             Some((a, l, _)) => (a, l, true),
             None => (Vec::new(), Vec::new(), false),
         };
-        let mut kept: u16 = 0;
+        let mut kept = 0u16;
         if ok {
             let mut view = [0u64; 32];
             sift_pg_pp_call_c(

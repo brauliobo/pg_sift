@@ -1,25 +1,20 @@
-//! Live C-ABI cutover for `src/col/am/lock.c`, backed by `sift-col-am::rel`.
+use crate::common::{
+    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str,
+    err_from_buf, raise_pg_err,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_base::host_result;
-use std::ffi::CString;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::dispatch::FormatMajor;
 use sift_col_am::options::SiftColOptions;
 use sift_col_am::rel::{BuildHeapLock, plan_build_heap_lock};
 use sift_col_am::route::parse_repack_index_oid;
-
-use crate::common::{
-    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str,
-    err_from_buf, raise_pg_err,
-};
+use sift_pg_base::host_result;
 pub use sift_pg_col::host::types::{CParentKey, CVxidConflict};
-
+use std::ffi::CString;
 const LOCKMODE_SHARE: c_int = 5;
 const LOCKMODE_SHARE_ROW_EXCLUSIVE: c_int = 6;
 const LOCKMODE_ROW_EXCLUSIVE: c_int = 3;
-
 use sift_pg_col::am::index_maintenance::{
     sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try,
     sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try,
@@ -30,21 +25,18 @@ use sift_pg_col::am::index_maintenance::{
     sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
     sift_r3_lock_wait_for_lockers_try,
 };
-
 fn build_option<'a>(
     stmt: *const c_void,
     name: &core::ffi::CStr,
 ) -> Result<&'a str, sift_host::SiftError> {
-    let ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_lock_build_option_try(stmt, name.as_ptr(), output, eb) }
-    })?;
-    // SAFETY: `ptr` is valid for the duration of the PG memory context.
-    Ok(unsafe { cstr_str(ptr) })
+    unsafe {
+        let ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            sift_r3_lock_build_option_try(stmt, name.as_ptr(), output, eb)
+        })?;
+        Ok(cstr_str(ptr))
+    }
 }
-
 fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let has_ext = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -79,7 +71,6 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             sift_r3_lock_collect_auto_parents_try(child, stmt, &mut raw_keys, &mut nkeys, &mut eb)
         } else {
             let c_text = CString::new(text).unwrap_or_default();
-
             sift_r3_lock_collect_named_parents_try(
                 child,
                 c_text.as_ptr(),
@@ -107,26 +98,14 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-
 fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::SiftError> {
-    let mut has_journal_ready = false;
-    let mut tracks_addresses = false;
-    let ops = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_lock_build_ops_info_try(
-                &mut has_journal_ready,
-                &mut tracks_addresses,
-                output,
-                eb,
-            )
-        }
+    let (mut has_journal_ready, mut tracks_addresses) = (false, false);
+    let ops = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+        sift_r3_lock_build_ops_info_try(&mut has_journal_ready, &mut tracks_addresses, output, eb)
     })?;
     Ok((has_journal_ready, tracks_addresses, ops))
 }
-
 fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if child == INVALID_OID || !sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
             let oid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
@@ -154,9 +133,7 @@ fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_ho
         Ok(child)
     }
 }
-
 fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut child = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
             sift_r3_lock_child_relid_try(stmt, 0, output, eb)
@@ -167,14 +144,11 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         let list_lookup = build_option(stmt, c"list_lookup")?;
         let idxname = cstr_str(sift_r3_lock_stmt_idxname(stmt));
         let is_repack = parse_repack_index_oid(idxname).is_some();
-
         let (_has_journal_ready, tracks_addresses, _ops) = query_build_ops_info()?;
-
         let mut is_plain = false;
         if child != INVALID_OID {
             host_result!(sift_r3_lock_is_plain_heap_try(child, &mut is_plain))?;
         }
-
         let opts = SiftColOptions {
             track_changes: track.to_owned(),
             connect: connect.to_owned(),
@@ -188,7 +162,6 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             FormatMajor::F1
         };
         let want = plan_build_heap_lock(build_major, &opts, is_repack, is_plain);
-
         if want == BuildHeapLock::ShareLock {
             if sift_r3_lock_held_by_me(child, LOCKMODE_SHARE) {
                 return Ok(());
@@ -209,30 +182,18 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_col_prepare_connect`.
-///
-/// # Safety
-/// `parse` must be a valid PG `Node *`.
 pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift_host::SiftError> {
-    // SAFETY: inspects PG `NodeTag` and `IndexStmt` fields.
     let stmt = unsafe { sift_r3_lock_ordinary_col_index(parse) };
     if !stmt.is_null() {
         prepare_connect_impl(stmt)?;
     }
     Ok(())
 }
-
-/// Entrypoint for `sift_col_drain_writers`.
-///
-/// # Safety
-/// `err` must be writable.
 pub unsafe fn sift_rs_col_drain_writers(
     relid: u32,
     mode: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut items = ptr::null_mut();
@@ -257,7 +218,6 @@ pub unsafe fn sift_rs_col_drain_writers(
                 }
                 sift_cpg_pfree(items.cast());
                 let c_detail = CString::new(detail).unwrap_or_default();
-
                 sift_pg_base::host_result!(sift_r3_lock_log_waiting_try(
                     relid,
                     count,
@@ -272,36 +232,30 @@ pub unsafe fn sift_rs_col_drain_writers(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Entrypoint for `sift_col_build_lock`.
-///
-/// # Safety
-/// `fcinfo` must be a valid PG `FunctionCallInfo`; `err` must be writable.
 pub unsafe fn sift_rs_col_build_lock(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut is_evtrig = false;
-        // SAFETY: checks `CALLED_AS_EVENT_TRIGGER(fcinfo)` and extracts parsetree.
-        let parse = unsafe { sift_r3_lock_evtrig_parsetree(fcinfo, &mut is_evtrig) };
-        if !is_evtrig {
-            return Err(raise_pg_err(
-                TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
-                "not fired by the event trigger manager",
-                None,
-                None,
-            ));
-        }
-        // SAFETY: inspects PG `NodeTag` and `IndexStmt` fields.
-        let stmt = unsafe { sift_r3_lock_ordinary_col_index(parse) };
-        if !stmt.is_null() {
-            prepare_connect_impl(stmt)?;
-            lock_build_heap_impl(stmt)?;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    unsafe {
+        let _f = || {
+            let mut is_evtrig = false;
+            let parse = sift_r3_lock_evtrig_parsetree(fcinfo, &mut is_evtrig);
+            if !is_evtrig {
+                return Err(raise_pg_err(
+                    TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
+                    "not fired by the event trigger manager",
+                    None,
+                    None,
+                ));
+            }
+            let stmt = sift_r3_lock_ordinary_col_index(parse);
+            if !stmt.is_null() {
+                prepare_connect_impl(stmt)?;
+                lock_build_heap_impl(stmt)?;
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
 use crate::types::sift_cpg_pfree;

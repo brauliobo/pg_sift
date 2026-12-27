@@ -1,15 +1,10 @@
-//! Direct Rust orchestration replacing claim scheduling, dispatch, and
-//! partition-visit loops from `src/host_pg/f2_derived_pg_sched.c`.
-
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::pdl::derived_par::{
     sift_bsort_begin_raw_ord, sift_host_sched_barrier_finish, sift_host_sched_barrier_lead,
     sift_host_sched_build_gate, sift_host_sched_claim_spool_create, sift_host_sched_phase_visit,
 };
-
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[cfg(feature = "testing")]
 use crate::host::sift_f2_build_add_derived_temp;
-
 #[inline]
 unsafe fn sift_bsort_begin_raw(
     cx: *mut c_void,
@@ -72,20 +67,6 @@ unsafe fn sift_manifest_walk_partitions(
         crate::host::sift_manifest_walk_partitions(walk.cast(), cb as *const c_void, arg.cast())
     }
 }
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::host::sift_bsort_end;
-#[cfg(feature = "testing")]
-use crate::host::sift_bsort_spilled;
-#[cfg(feature = "testing")]
-use crate::host::sift_bsort_spilled_bytes;
-use crate::host::sift_mem_used;
-use crate::host::sift_progress_build_count;
-use crate::host::sift_progress_build_phase;
-use crate::host::sift_progress_build_rows;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
-use core::ptr;
-
 use crate::c::sift_host_free;
 use crate::f2::preagg::api::abi::{CDerivedBase, CPart, CPreaggIndexSpec};
 use crate::f2::preagg::api::build_idx::{sift_preagg_build_range, sift_preagg_index_part};
@@ -106,13 +87,23 @@ use crate::f2::preagg::derived_ledger_api::{
     CDerivedOutput, record_granule_span, sift_derived_append,
 };
 use crate::f2::preagg::derived_run::sift_host_derived_progress_part_done;
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::host_alloc_bytes;
+use crate::host::sift_bsort_end;
+#[cfg(feature = "testing")]
+use crate::host::sift_bsort_spilled;
+#[cfg(feature = "testing")]
+use crate::host::sift_bsort_spilled_bytes;
+use crate::host::{
+    sift_mem_used, sift_progress_build_count, sift_progress_build_phase, sift_progress_build_rows,
+};
 use crate::shared::SiftPartDesc;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, offset_of, size_of};
+use core::ptr;
 const CLAIM_CAP: usize = 16;
 const LEDGER_BYTES: usize = 104 * 1024;
 const SIFT_MEM_MIN_SORT_BYTES: usize = 64 * 1024;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CSpoolRef {
@@ -120,9 +111,7 @@ pub struct CSpoolRef {
     pub mem: u64,
     pub _rest: u64,
 }
-
 const _: () = assert!(size_of::<CSpoolRef>() == 24);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CClaim {
@@ -135,7 +124,6 @@ pub struct CClaim {
     pub _pad0: u32,
     pub records: CSpoolRef,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CClaimWindow {
@@ -150,7 +138,6 @@ pub struct CClaimWindow {
     pub n: c_int,
     pub claims: [CClaim; CLAIM_CAP],
 }
-
 const _: () = assert!(offset_of!(CClaimWindow, base) == 44);
 const _: () = assert!(offset_of!(CClaimWindow, refresh_heap) == 48);
 const _: () = assert!(offset_of!(CClaimWindow, barrier) == 52);
@@ -159,7 +146,6 @@ const _: () = assert!(offset_of!(CClaimWindow, budget) == 160);
 const _: () = assert!(offset_of!(CClaimWindow, link_mode) == 168);
 const _: () = assert!(offset_of!(CClaimWindow, n) == 172);
 const _: () = assert!(offset_of!(CClaimWindow, claims) == 176);
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParticipant {
@@ -176,7 +162,6 @@ pub struct CParticipant {
     pub who: c_int,
     pub _pad: u32,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSchedule {
@@ -199,7 +184,6 @@ pub struct CSchedule {
     pub progress: bool,
     pub _pad1: [u8; 3],
 }
-
 #[repr(C)]
 pub(crate) struct CManifestWalk {
     rel: *mut sift_abi::HostRel,
@@ -207,9 +191,7 @@ pub(crate) struct CManifestWalk {
     version: u64,
     _tail: [u8; 8],
 }
-
 const _: () = assert!(size_of::<CManifestWalk>() == 48);
-
 #[repr(C)]
 struct CSourceCursor {
     _head: [u8; 56],
@@ -217,45 +199,31 @@ struct CSourceCursor {
     peak: u64,
     _tail: [u8; 2752],
 }
-
 const _: () = assert!(size_of::<CSourceCursor>() == 2824);
-
 use crate::f2::scope::store::types::CSourcePage;
-
 const _: () = assert!(size_of::<CSourcePage>() == 5000);
-
-use crate::pg::externs::qsort;
-
 use crate::f2::preagg::common::{
     MemoryContextAlloc, MemoryContextAllocZero, MemoryContextDelete, MemoryContextReset,
 };
-
+use crate::pg::externs::qsort;
 #[inline]
 unsafe fn sift_mem_allocset_exact_create(
     parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
 ) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_mem_allocset_exact_create(parent, name).cast() }
 }
-
-use sift_pg_core::sys::runtime::spool::sift_spool_arena_init;
-use sift_pg_core::sys::runtime::spool::sift_spool_arena_size;
-use sift_pg_core::sys::runtime::spool::sift_spool_budget;
-use sift_pg_core::sys::runtime::spool::sift_spool_close;
-use sift_pg_core::sys::runtime::spool::sift_spool_read;
-use sift_pg_core::sys::runtime::spool::sift_spool_rewind;
-use sift_pg_core::sys::runtime::spool::sift_spool_shared;
-
+use sift_pg_core::sys::runtime::spool::{
+    sift_spool_arena_init, sift_spool_arena_size, sift_spool_budget, sift_spool_close,
+    sift_spool_read, sift_spool_rewind, sift_spool_shared,
+};
 #[inline]
 unsafe fn sift_spool_export(sp: *mut c_void) -> CSpoolRef {
-    // SAFETY: `CSiftSpoolRef` and `CSpoolRef` share identical 24-byte `SiftSpoolRef` C layout.
     unsafe {
         let rf = sift_pg_core::sys::runtime::spool::sift_spool_export(sp);
         crate::f2::preagg::common::pod_cast(rf)
     }
 }
-
 #[inline]
 unsafe fn sift_host_sched_claim_spool_open(
     arena: *mut c_void,
@@ -288,21 +256,14 @@ unsafe fn sift_host_sched_claim_spool_delete(
         )
     }
 }
-
 #[inline]
 unsafe fn window_head(w: *mut CClaimWindow) -> *mut c_int {
-    // SAFETY: `head[]` is the flexible array member immediately following `CClaimWindow`.
     unsafe { w.add(1).cast::<c_int>() }
 }
-
-/// Returns `offsetof(ClaimWindow, head) + (workers + 1) * sizeof(int)`.
 pub fn sift_rs_derived_sched_window_bytes(workers: c_int) -> usize {
     size_of::<CClaimWindow>() + ((workers + 1) as usize) * size_of::<c_int>()
 }
-
-/// Executes all claims assigned to participant `p` (`execute_claims`).
 pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_host_sched_phase_visit(0);
         let w = (*p).window;
@@ -317,7 +278,6 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
             let b = b_storage.as_mut_ptr().cast::<SiftDerivedBuildPrefix>();
             (*b).budget = (*w).budget as u64;
             (*b).mem = (*p).mem.as_mut_ptr().cast();
-            // SiftDerivedBuild.guard.cx is at offset 520 + 8
             *b.byte_add(528).cast::<*mut c_void>() = (*p).cx.cast();
             (*b).no_yield = true;
             (*b).ledger.header.link_mode = (*w).link_mode;
@@ -357,9 +317,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
         }
     }
 }
-
 fn part_done(s: &mut CSchedule, rows: u64) {
-    // SAFETY: `s` is valid.
     unsafe {
         s.completed += 1;
         if s.progress {
@@ -369,9 +327,7 @@ fn part_done(s: &mut CSchedule, rows: u64) {
         }
     }
 }
-
 unsafe fn flush_claims(s: *mut CSchedule) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_host_sched_phase_visit(1);
         let p = &raw mut (*s).leader;
@@ -430,7 +386,6 @@ unsafe fn flush_claims(s: *mut CSchedule) {
         }
     }
 }
-
 unsafe fn assign_claim(
     s: *mut CSchedule,
     src: *const SiftDerivedSourcePart,
@@ -438,7 +393,6 @@ unsafe fn assign_claim(
     first: u32,
     end: u32,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let w = (*s).leader.window;
         if (*s).participants == 1 {
@@ -488,7 +442,6 @@ unsafe fn assign_claim(
         }
     }
 }
-
 unsafe extern "C" fn record_order_cb(
     a: *const u8,
     _alen: u32,
@@ -498,19 +451,15 @@ unsafe extern "C" fn record_order_cb(
     bk: u64,
     _arg: *mut c_void,
 ) -> c_int {
-    // SAFETY: `granule` is u32 at offset 344 of `SiftDerivedRecord`.
     unsafe {
-        let mut x = 0u32;
-        let mut y = 0u32;
+        let (mut x, mut y) = (0u32, 0u32);
         ptr::copy_nonoverlapping(a.add(344), (&raw mut x).cast::<u8>(), 4);
         ptr::copy_nonoverlapping(b.add(344), (&raw mut y).cast::<u8>(), 4);
         sift_derived_record_order_cmp(ak, x, bk, y)
     }
 }
-
 fn least_loaded(s: &CSchedule) -> c_int {
     let mut at: c_int = 0;
-    // SAFETY: calls Rust scheduler helper.
     unsafe {
         sift_host_sched_phase_visit(2);
         crate::pg_result(ptr::null_mut(), || {
@@ -519,9 +468,7 @@ fn least_loaded(s: &CSchedule) -> c_int {
     }
     at
 }
-
 unsafe fn assign_split(s: *mut CSchedule, src: &SiftDerivedSourcePart) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_host_sched_phase_visit(3);
         let ng = (*src).part.ngranules;
@@ -547,8 +494,6 @@ unsafe fn assign_split(s: *mut CSchedule, src: &SiftDerivedSourcePart) {
         (*s).vst.split -= u64::from(ng);
     }
 }
-
-/// Partition-visit callback for `sift_manifest_walk_partitions` (`visit_parts`).
 pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
@@ -556,13 +501,11 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
     _version: u64,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_host_sched_phase_visit(4);
         let s = arg.cast::<CSchedule>();
         let mut cursor = MaybeUninit::<CSourceCursor>::zeroed().assume_init();
         let mut page = MaybeUninit::<CSourcePage>::zeroed().assume_init();
-        // SiftPartitionEntry.part_id is u64 at offset 0
         let part_id = entry.cast::<u64>().read() as u32;
         sift_source_begin(&mut cursor, entry);
         while sift_source_next(rel, entry, &mut cursor, &mut page) {
@@ -645,19 +588,15 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
         false
     }
 }
-
-/// Dispatches whole + split parts across participants (`dispatch`).
 pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
     s: *mut CSchedule,
     walk: *const CManifestWalk,
     use_sort: bool,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sift_host_sched_phase_visit(5);
         let p = &raw mut (*s).leader;
-        let w = (*p).window;
-        let n = (*s).participants as usize;
+        let (w, n) = ((*p).window, (*s).participants as usize);
         let out = host_alloc_bytes(size_of::<CDerivedOutput>(), true).cast::<CDerivedOutput>();
         let ledger = &raw mut (*(*s).build).ledger;
         let mw = walk;
@@ -694,8 +633,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
             (*out).records = sift_spool_shared(arena, ptr::null_mut(), ptr::null());
         }
         if !(*s).whole.is_null() {
-            let mut data = ptr::null();
-            let mut len = 0u32;
+            let (mut data, mut len) = (ptr::null(), 0u32);
             sift_bsort_finish((*s).whole);
             while sift_bsort_next_raw((*s).whole, &mut data, &mut len) {
                 let mut src = MaybeUninit::<SiftDerivedSourcePart>::zeroed().assume_init();

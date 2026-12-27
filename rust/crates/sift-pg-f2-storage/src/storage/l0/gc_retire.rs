@@ -1,21 +1,13 @@
-//! Live C-ABI cutover for `src/col/f2/l0/{group_commit,shard_retire}.c`
-//! and `src/col/f2/uniq/bloom.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::{CRelFileLocator, INVALID_BLOCK_NUMBER};
 use crate::f2::storage::abi::structs::CSiftL0Flush;
 use crate::f2::storage::common::{corrupt_err, err_from_buf};
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const SIFT_L0_GC_MAX_SHARDS: usize = 8;
 use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
 const SIFT_PEND_DEL_PAGES_MAX: u32 = 255;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CL0Totals {
@@ -23,54 +15,37 @@ pub struct CL0Totals {
     pub pages: u32,
     pub pd_pages: u32,
 }
-
 pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
-
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
 const _: () = assert!(core::mem::size_of::<CL0ShardDirData>() == 152);
-
-use crate::f2::storage::build::hooks::{
-    sift_f2d_l0_dir_read_try, sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe,
-};
-
 use crate::f2::storage::build::granule_hooks::{
     sift_f2d_l0_dir_release_try, sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try,
     sift_f2d_uniq_filter_finish,
 };
-
+use crate::f2::storage::build::hooks::{
+    sift_f2d_l0_dir_read_try, sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe,
+};
 use crate::f2::storage::root::stor::{
     sift_f2d_l0_gc_submit_try, sift_f2d_l0_io_release_one_try, sift_f2d_l0_pd_prev_try,
     sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
 };
-
 /* ---- 1. l0/group_commit.c ---- */
-
-/// # Safety
-/// `gc` points to cache-line-aligned `SiftL0GroupCommit`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut c_void) {
-    // SAFETY: initializes group commit pool in shared memory.
     unsafe { sift_f2d_l0_gc_init(gc) };
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_l0_gc_submit`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_gc_submit`.
 pub unsafe fn sift_l0_gc_submit(
     p_0: *mut c_void,
     p_1: *const c_void,
     p_2: *const c_void,
     p_3: *mut c_void,
 ) -> u32 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(core::ptr::null_mut(), 0, |out| {
             sift_rs_l0_gc_submit(p_0, p_1, p_2, p_3, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_l0_gc_submit(
     gc: *mut c_void,
     req: *const c_void,
@@ -78,13 +53,9 @@ pub unsafe fn sift_rs_l0_gc_submit(
     ctx: *mut c_void,
     res_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: submits batch via combiner under SIFT_HOST_TRY.
     unsafe { sift_f2d_l0_gc_submit_try(gc, req, apply, ctx, res_out) }?;
     Ok(())
 }
-
-/// # Safety
-/// `loc` and `held` are valid pointers (`held` holds at least `nshards` u32s).
 pub unsafe extern "C" fn sift_l0_gc_lock_shards(
     _gc: *mut c_void,
     loc: *const CRelFileLocator,
@@ -92,7 +63,6 @@ pub unsafe extern "C" fn sift_l0_gc_lock_shards(
     nshards: u32,
     held: *mut u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut stripes = [0u32; SIFT_L0_GC_MAX_SHARDS];
         let ns = (nshards as usize).min(SIFT_L0_GC_MAX_SHARDS);
@@ -113,56 +83,35 @@ pub unsafe extern "C" fn sift_l0_gc_lock_shards(
         n as u32
     }
 }
-
-/// # Safety
-/// `held` holds `nheld` stripe ids locked by `sift_l0_gc_lock_shards`.
 pub unsafe fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const u32, nheld: u32) {
     for i in (0..(nheld as usize)).rev() {
-        // SAFETY: releases stripes in reverse order.
         unsafe { sift_f2d_part_stripe_unlock(*held.add(i)) };
     }
 }
-
 /* ---- 2. l0/shard_retire.c ---- */
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_l0_dir_release`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_dir_release`.
 pub unsafe fn sift_l0_dir_release(p_0: *const c_void, p_1: u32, p_2: bool) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(core::ptr::null_mut(), || {
             sift_rs_l0_dir_release(p_0, p_1, p_2)
         })
     };
 }
-
 pub unsafe fn sift_rs_l0_dir_release(
     io: *const c_void,
     anchor: u32,
     follow_draining: bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: scans and releases pages in batches under SIFT_HOST_TRY.
     let st = unsafe { sift_f2d_l0_dir_release_try(io, anchor, follow_draining, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(())
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_l0_flush_retire`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_flush_retire`.
 pub unsafe fn sift_l0_flush_retire(p_0: *mut c_void) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(core::ptr::null_mut(), || sift_rs_l0_flush_retire(p_0)) };
 }
-
 pub unsafe fn sift_rs_l0_flush_retire(f: *mut c_void) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let fl = &*f.cast::<CSiftL0Flush>();
         let io = fl.io;
@@ -186,9 +135,6 @@ pub unsafe fn sift_rs_l0_flush_retire(f: *mut c_void) -> Result<(), sift_host::S
         Ok(())
     }
 }
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_l0_dir_totals`.
 pub unsafe extern "C" fn sift_l0_dir_totals(
     io: *const c_void,
     anchor: u32,
@@ -201,7 +147,6 @@ pub unsafe extern "C" fn sift_l0_dir_totals(
         })
     }
 }
-
 pub unsafe fn sift_rs_l0_dir_totals(
     io: *const c_void,
     anchor: u32,
@@ -209,7 +154,6 @@ pub unsafe fn sift_rs_l0_dir_totals(
     follow_draining: bool,
     out: *mut CL0Totals,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut dir = *dir_in;
         let mut totals = CL0Totals::default();
@@ -265,27 +209,19 @@ pub unsafe fn sift_rs_l0_dir_totals(
         Ok(())
     }
 }
-
 /* ---- 3. uniq/bloom.c ---- */
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_uniq_filter_begin`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_uniq_filter_begin`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uniq_filter_begin(
     p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: *mut HostMemCtx,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_uniq_filter_begin(p_0, p_1, p_2, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_uniq_filter_begin(
     rel: *mut HostRel,
     est_rows: u64,
@@ -293,14 +229,12 @@ pub unsafe fn sift_rs_uniq_filter_begin(
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: initializes unique bloom builder under SIFT_HOST_TRY.
     let st = unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(())
 }
-
 pub unsafe fn sift_rs_uniq_filter_add_cols(
     b: *mut c_void,
     cols: *const c_void,
@@ -311,18 +245,13 @@ pub unsafe fn sift_rs_uniq_filter_add_cols(
         return Ok(());
     }
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: hashes rows into unique bloom filter under SIFT_HOST_TRY.
     let st = unsafe { sift_f2d_uniq_filter_add_cols_try(b, cols, ncols, nrows, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(())
 }
-
-/// # Safety
-/// `b` is null or created by `sift_uniq_filter_begin`; `len_out` is nullable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void {
-    // SAFETY: finalizes header and returns buffer.
     unsafe { sift_f2d_uniq_filter_finish(b, len_out) }
 }

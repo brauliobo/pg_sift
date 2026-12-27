@@ -1,21 +1,4 @@
-//! Pure-Rust slot lookup, gen-map, header-batch projection, and granule view
-//! runtime (replaces part 1 of `src/col/f2/scope/slot.c`).
-
 #![allow(private_interfaces)]
-
-use crate::scope::store::Phase;
-use crate::scope::store::pg::sift_pg_w4_granule_open_part;
-use core::ffi::{c_char, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_abi::SiftStatus;
-use sift_abi::ffi::{CByteRange, CRelFileLocator, CSiftGranuleDesc};
-
-use crate::f2::cube::abi::SiftScopeOwnersC;
-use crate::f2::cube::pairmap::{sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::hot_cache_mvcc::{sift_scope_exact_cache_get, sift_scope_exact_cache_put};
 use super::pair_pages_rt::CPairProbe;
 use super::pg_leaf::sift_pg_mcxt_switch;
@@ -35,42 +18,42 @@ use super::state::{
     sift_rs_f2b_gen_map_put,
 };
 use super::structs::{CScopeParts, CScopeSlot};
+use crate::f2::consts::{SIFT_PART_DESC_KNOWN_SECTIONS, SIFT_PART_DESC_VARIANT_EXC};
+use crate::f2::cube::abi::SiftScopeOwnersC;
+use crate::f2::cube::pairmap::{sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
+use crate::scope::store::Phase;
 use crate::scope::store::cfg::api::sift_f2s_predicate_want;
-use crate::scope::store::cfg::structs::CChunkRef;
-use crate::scope::store::cfg::structs::CGranuleView;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::scope::store::cfg::structs::{CChunkRef, CGranuleView, CScopeCfgFull};
 use crate::scope::store::delta::api::sift_f2s_slot_dirty;
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
-use crate::scope::store::delta::rt::sift_pg_mcxt_of;
+use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_mcxt_of};
 use crate::scope::store::dims::ent_slot::sift_rs_f2b_slot_bisect;
 use crate::scope::store::lineage::api::sift_f2s_lazy_slot_load;
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
-use crate::scope::store::types::CGenMap;
-use crate::scope::store::types::sift_pg_rel_locator_copy;
+use crate::scope::store::pg::sift_pg_w4_granule_open_part;
+use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};
+use core::ffi::{c_char, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_abi::SiftStatus;
+use sift_abi::ffi::{CByteRange, CRelFileLocator, CSiftGranuleDesc};
 use sift_f2_scope_store::dims_slot_ent_exec::plan_header_batch;
 use sift_f2_scope_store::ent_slot_alg::plan_chunk_project;
-
-use crate::f2::consts::{SIFT_PART_DESC_KNOWN_SECTIONS, SIFT_PART_DESC_VARIANT_EXC};
+use sift_pg_base::pg::frame::pg_rs_call;
 const SIFT_PART_DESC_EXACT_MASK: u32 = 4;
-
 use crate::f2::consts::SLOT_BATCH_MAX_GRANS;
 const SLOT_BATCH_MAX_BYTES: usize = 131_072;
 use crate::abi::consts::SEC_GRANULES;
 use crate::f2::consts::SEC_VARIANT_EXC;
-
 #[cfg(feature = "testing")]
 pub(crate) static SIFT_F2S_META_PROBE_STEPS: super::CStaticCell<i64> = super::CStaticCell::new(0);
-
-/// Replaces `sift_f2s_slot_of` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_slot_of(
     p_ptr: *mut CScopeParts,
     gidx: u32,
     g: *mut u32,
 ) -> *mut CScopeSlot {
-    let p = unsafe { &*p_ptr };
-    let mut idx = 0u32;
-    let found = unsafe {
-        sift_rs_f2b_slot_bisect(
+    unsafe {
+        let (p, mut idx) = (&*p_ptr, 0u32);
+        let found = sift_rs_f2b_slot_bisect(
             p.s.cast(),
             size_of::<CScopeSlot>(),
             offset_of!(CScopeSlot, base),
@@ -81,20 +64,18 @@ pub(crate) unsafe fn sift_f2s_slot_of(
             gidx,
             &mut idx,
             g,
-        )
-    };
-    if found {
-        unsafe { p.s.add(idx as usize) }
-    } else {
-        unsafe { sift_f2s_lazy_slot_load(p_ptr, gidx, g).cast() }
+        );
+        if found {
+            p.s.add(idx as usize)
+        } else {
+            sift_f2s_lazy_slot_load(p_ptr, gidx, g).cast()
+        }
     }
 }
-
-/// Replaces `sift_f2s_gen_map_init` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_gen_map_init(gm_ptr: *mut CGenMap, expected: u32) {
-    let cap = sift_rs_f2b_gen_map_cap(expected);
-    let gm = unsafe { &mut *gm_ptr };
     unsafe {
+        let cap = sift_rs_f2b_gen_map_cap(expected);
+        let gm = &mut *gm_ptr;
         pg_rs_call(ptr::null_mut(), |eb| {
             let ga = crate::f2::scope::store::common::host_alloc_cur((cap as usize) * 8, true, eb)
                 .cast::<u64>();
@@ -110,87 +91,82 @@ pub(crate) unsafe fn sift_f2s_gen_map_init(gm_ptr: *mut CGenMap, expected: u32) 
         });
     }
 }
-
-/// Replaces `sift_f2s_gen_map_put` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_gen_map_put(gm_ptr: *mut CGenMap, part_gen: u64, val: u32) {
-    let gm = unsafe { &*gm_ptr };
-    let steps = unsafe { sift_rs_f2b_gen_map_put(gm.gen_arr, gm.val_arr, gm.mask, part_gen, val) };
-    #[cfg(feature = "testing")]
     unsafe {
-        *SIFT_F2S_META_PROBE_STEPS.as_ptr() += i64::from(steps)
-    };
-    let _ = steps;
+        let gm = &*gm_ptr;
+        let steps = sift_rs_f2b_gen_map_put(gm.gen_arr, gm.val_arr, gm.mask, part_gen, val);
+        #[cfg(feature = "testing")]
+        {
+            *SIFT_F2S_META_PROBE_STEPS.as_ptr() += i64::from(steps);
+        }
+        let _ = steps;
+    }
 }
-
-/// Replaces `sift_f2s_gen_map_find` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_gen_map_find(
     gm_ptr: *const CGenMap,
     part_gen: u64,
     val: *mut u32,
 ) -> bool {
-    let gm = unsafe { &*gm_ptr };
-    unsafe { sift_rs_f2b_gen_map_find(gm.gen_arr, gm.val_arr, gm.mask, part_gen, val) }
+    unsafe {
+        let gm = &*gm_ptr;
+        sift_rs_f2b_gen_map_find(gm.gen_arr, gm.val_arr, gm.mask, part_gen, val)
+    }
 }
-
-/// Replaces `sift_f2s_slot_of_gen` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_slot_of_gen(
     p_ptr: *mut CScopeParts,
     part_gen: u64,
 ) -> *mut CScopeSlot {
-    let (p, gm, gm_n) = unsafe {
-        (
+    unsafe {
+        let (p, gm, gm_n) = (
             &*p_ptr,
             &mut *parts_field::<CGenMap>(p_ptr, OFF_PARTS_GEN_MAP),
             &mut *parts_field::<i32>(p_ptr, OFF_PARTS_GEN_MAP_N),
-        )
-    };
-    if *gm_n != p.n {
-        let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr)) };
-        if gm.gen_arr.is_null() || ((p.n as u32) * 2) > gm.mask + 1 {
-            unsafe { sift_f2s_gen_map_init(gm, (p.n.max(1) as u32) * 2) };
-            *gm_n = 0;
-        }
-        for i in (*gm_n)..p.n {
-            let si = unsafe { p.s.add(i as usize) };
-            let sg = unsafe { (*si).part_gen };
-            let mut have = 0u32;
-            if sg != 0
-                && (!unsafe { sift_f2s_gen_map_find(gm, sg, &mut have) }
-                    || (!unsafe { sift_f2s_slot_dirty(p_ptr, p.s.add(have as usize).cast()) }
-                        && unsafe { sift_f2s_slot_dirty(p_ptr, si.cast()) }))
-            {
-                unsafe { sift_f2s_gen_map_put(gm, sg, i as u32) };
+        );
+        if *gm_n != p.n {
+            let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
+            if gm.gen_arr.is_null() || ((p.n as u32) * 2) > gm.mask + 1 {
+                sift_f2s_gen_map_init(gm, (p.n.max(1) as u32) * 2);
+                *gm_n = 0;
             }
+            for i in (*gm_n)..p.n {
+                let si = p.s.add(i as usize);
+                let (sg, mut have) = ((*si).part_gen, 0u32);
+                if sg != 0
+                    && (!(sift_f2s_gen_map_find(gm, sg, &mut have))
+                        || (!(sift_f2s_slot_dirty(p_ptr, p.s.add(have as usize).cast()))
+                            && sift_f2s_slot_dirty(p_ptr, si.cast())))
+                {
+                    sift_f2s_gen_map_put(gm, sg, i as u32);
+                }
+            }
+            *gm_n = p.n;
+            let _ = sift_pg_mcxt_switch(old);
         }
-        *gm_n = p.n;
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
-    }
-    let mut at = 0u32;
-    if part_gen != 0 && unsafe { sift_f2s_gen_map_find(gm, part_gen, &mut at) } {
-        unsafe { p.s.add(at as usize) }
-    } else {
-        ptr::null_mut()
+        let mut at = 0u32;
+        if part_gen != 0 && sift_f2s_gen_map_find(gm, part_gen, &mut at) {
+            p.s.add(at as usize)
+        } else {
+            ptr::null_mut()
+        }
     }
 }
-
-/// Replaces `sift_f2s_slot_exc` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_slot_exc(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     n_out: *mut u32,
 ) -> *const CVariantExcSummary {
-    let s = unsafe { &mut *s_ptr.cast::<CScopeSlotFull>() };
-    if (s.d.section_flags & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC))
-        == SIFT_PART_DESC_KNOWN_SECTIONS
-    {
-        unsafe { *n_out = 0 };
-        return ptr::null();
-    }
-    if !s.exc_read {
-        let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr)) };
-        let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-        let (mut raw, mut len) = (ptr::null_mut::<c_void>(), 0u64);
-        unsafe {
+    unsafe {
+        let s = &mut *s_ptr.cast::<CScopeSlotFull>();
+        if (s.d.section_flags & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC))
+            == SIFT_PART_DESC_KNOWN_SECTIONS
+        {
+            *n_out = 0;
+            return ptr::null();
+        }
+        if !s.exc_read {
+            let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
+            let part = slot_part_open(p_ptr, s_ptr);
+            let (mut raw, mut len) = (ptr::null_mut::<c_void>(), 0u64);
             pg_rs_call((*p_ptr).rel, |eb| {
                 sift_pg_w5a_part_read_section(
                     (*p_ptr).rel,
@@ -201,56 +177,52 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
                     eb,
                 )
             });
+            s.exc = raw.cast();
+            s.nexc = if raw.is_null() {
+                0
+            } else {
+                (len / (size_of::<CVariantExcSummary>() as u64)) as u32
+            };
+            s.exc_read = true;
+            let _ = sift_pg_mcxt_switch(old);
         }
-        s.exc = raw.cast();
-        s.nexc = if raw.is_null() {
-            0
-        } else {
-            (len / (size_of::<CVariantExcSummary>() as u64)) as u32
-        };
-        s.exc_read = true;
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
+        *n_out = s.nexc;
+        s.exc
     }
-    unsafe { *n_out = s.nexc };
-    s.exc
 }
-
-/// Replaces `sift_f2s_slot_leaf_exact` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_slot_leaf_exact(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     phys: i32,
 ) -> bool {
-    if phys < 0 {
-        return false;
+    unsafe {
+        if phys < 0 {
+            return false;
+        }
+        let s = &*s_ptr.cast::<CScopeSlotFull>();
+        if (s.d.section_flags & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC))
+            == SIFT_PART_DESC_KNOWN_SECTIONS
+        {
+            return true;
+        }
+        if (s.d.section_flags & SIFT_PART_DESC_EXACT_MASK) != 0 && phys < 64 {
+            return ((s.d.variant_exact_mask >> phys) & 1) != 0;
+        }
+        let mut loc = CRelFileLocator::default();
+        sift_pg_rel_locator_copy((*p_ptr).rel, &mut loc);
+        let mut mask = 0u64;
+        if phys < 64 && sift_scope_exact_cache_get(&loc, s.part_gen, &mut mask) {
+            return ((mask >> phys) & 1) != 0;
+        }
+        let mut n = 0u32;
+        let ex = sift_f2s_slot_exc(p_ptr, s_ptr, &mut n);
+        let cols: Vec<u32> = (0..n as usize).map(|i| (*ex.add(i)).col as u32).collect();
+        let exact = sift_rs_f2b_exact_mask(cols.as_ptr(), n, phys as u32, &mut mask);
+        sift_scope_exact_cache_put(&loc, s.part_gen, mask);
+        exact
     }
-    let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
-    if (s.d.section_flags & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC))
-        == SIFT_PART_DESC_KNOWN_SECTIONS
-    {
-        return true;
-    }
-    if (s.d.section_flags & SIFT_PART_DESC_EXACT_MASK) != 0 && phys < 64 {
-        return ((s.d.variant_exact_mask >> phys) & 1) != 0;
-    }
-    let mut loc = CRelFileLocator::default();
-    unsafe { sift_pg_rel_locator_copy((*p_ptr).rel, &mut loc) };
-    let mut mask = 0u64;
-    if phys < 64 && sift_scope_exact_cache_get(&loc, s.part_gen, &mut mask) {
-        return ((mask >> phys) & 1) != 0;
-    }
-    let mut n = 0u32;
-    let ex = unsafe { sift_f2s_slot_exc(p_ptr, s_ptr, &mut n) };
-    let cols: Vec<u32> = (0..n as usize)
-        .map(|i| unsafe { (*ex.add(i)).col as u32 })
-        .collect();
-    let exact = unsafe { sift_rs_f2b_exact_mask(cols.as_ptr(), n, phys as u32, &mut mask) };
-    sift_scope_exact_cache_put(&loc, s.part_gen, mask);
-    exact
 }
-
 unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, hdrlen: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>());
         let dir = sift_f2s_slot_gdesc(p_ptr, s_ptr, g);
@@ -280,7 +252,6 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
             }
             batch.len() as u32
         });
-
         pg_rs_call(p.rel, |eb| {
             let Ok(cx) =
                 ensure_parts_cx(p_ptr, OFF_PARTS_BATCH_CX, c"sift scope batch headers", eb)
@@ -333,35 +304,31 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
         });
     }
 }
-
-/// Replaces `sift_f2s_build_view` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_build_view(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,
     gd_out: &mut CSiftGranuleDesc,
 ) -> CGranuleView {
-    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
-    let hdrlen = unsafe { sift_pg_w5a_part_granule_hdrlen(s.part) };
-    Phase::BuildView.visit();
-    let slot_idx = unsafe { s_ptr.offset_from(p.s) as i32 };
-    let (bslot, bg0, bg1) = unsafe {
-        (
+    unsafe {
+        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>());
+        let hdrlen = sift_pg_w5a_part_granule_hdrlen(s.part);
+        Phase::BuildView.visit();
+        let slot_idx = s_ptr.offset_from(p.s) as i32;
+        let (bslot, bg0, bg1) = (
             *parts_field::<i32>(p_ptr, OFF_PARTS_BATCH_SLOT),
             *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G0),
             *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G1),
-        )
-    };
-    if bslot != slot_idx || g < bg0 || g >= bg1 {
-        unsafe { read_headers(p_ptr, s_ptr, g, hdrlen) };
-    }
-    let gd = unsafe { *sift_f2s_slot_gdesc(p_ptr, s_ptr, g) };
-    *gd_out = gd;
-    let bg0_now = unsafe { *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G0) };
-    let hdrs = unsafe { *parts_field::<*mut c_char>(p_ptr, OFF_PARTS_BATCH_HEADERS) };
-    let rec = unsafe { hdrs.add(((g - bg0_now) as usize) * (hdrlen as usize)) };
-    let mut gv: CGranuleView = unsafe { core::mem::zeroed() };
-    unsafe {
+        );
+        if bslot != slot_idx || g < bg0 || g >= bg1 {
+            read_headers(p_ptr, s_ptr, g, hdrlen);
+        }
+        let gd = *sift_f2s_slot_gdesc(p_ptr, s_ptr, g);
+        *gd_out = gd;
+        let bg0_now = *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G0);
+        let hdrs = *parts_field::<*mut c_char>(p_ptr, OFF_PARTS_BATCH_HEADERS);
+        let rec = hdrs.add(((g - bg0_now) as usize) * (hdrlen as usize));
+        let mut gv: CGranuleView = core::mem::zeroed();
         pg_rs_call(p.rel, |eb| {
             if !sift_pg_w5a_part_granule_head_ok(s.part, rec, &gd) {
                 return sift_pg_w5a_corrupt(
@@ -372,30 +339,28 @@ pub(crate) unsafe fn sift_f2s_build_view(
             }
             sift_pg_w4_granule_open_part(p.rel, s.part, rec, gd.data_len, &gd, &mut gv, eb)
         });
-    }
-    #[cfg(feature = "testing")]
-    unsafe {
-        let pid = sift_pg_base::pg::externs::MyProcPid;
-        let generation = s.part_gen;
-        let base = (*sift_pg_w5a_part_section(s.part, SEC_GRANULES)).off + gd.data_off;
-        let count = usize::from(*gv.hdr.byte_add(6).cast::<u16>());
-        let chunks = sift_pg_base::guard::opt_slice(gv.hdr.add(1).cast::<CChunkRef>(), count);
-        super::pg_leaf::span(&format!(
-            "record {pid} {generation} {g} {base} {} {count}",
-            gd.data_len
-        ));
-        for (i, c) in chunks.iter().enumerate().skip(1) {
+        #[cfg(feature = "testing")]
+        {
+            let pid = sift_pg_base::pg::externs::MyProcPid;
+            let generation = s.part_gen;
+            let base = (*sift_pg_w5a_part_section(s.part, SEC_GRANULES)).off + gd.data_off;
+            let count = usize::from(*gv.hdr.byte_add(6).cast::<u16>());
+            let chunks = sift_pg_base::guard::opt_slice(gv.hdr.add(1).cast::<CChunkRef>(), count);
             super::pg_leaf::span(&format!(
-                "chunk {pid} {generation} {g} {i} {} {}",
-                base + u64::from(c.off),
-                c.len
+                "record {pid} {generation} {g} {base} {} {count}",
+                gd.data_len
             ));
+            for (i, c) in chunks.iter().enumerate().skip(1) {
+                super::pg_leaf::span(&format!(
+                    "chunk {pid} {generation} {g} {i} {} {}",
+                    base + u64::from(c.off),
+                    c.len
+                ));
+            }
         }
+        gv
     }
-    gv
 }
-
-/// Replaces `sift_f2s_project` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_project(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
@@ -403,7 +368,6 @@ pub(crate) unsafe fn sift_f2s_project(
     view: &mut CGranuleView,
     want: *mut bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (p, s, refs, want) = {
             let n = usize::from((*view.hdr).nchunks);
@@ -419,7 +383,6 @@ pub(crate) unsafe fn sift_f2s_project(
             + (*sift_f2s_slot_gdesc(p_ptr, s_ptr, g)).data_off;
         let old = crate::guard::opt_slice(view.chunks, nchunks);
         Phase::Project.visit();
-
         pg_rs_call(p.rel, |eb| {
             let chunks = crate::f2::scope::store::common::host_alloc_cur(
                 nchunks.max(1) * size_of::<*const c_char>(),
@@ -478,37 +441,33 @@ pub(crate) unsafe fn sift_f2s_project(
         });
     }
 }
-
-/// Replaces `sift_f2s_em_needed` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_em_needed(p_ptr: *const CScopeParts) -> bool {
-    let p = unsafe { &*p_ptr };
-    if !p.build.is_null() {
-        unsafe { sift_pg_w5a_scope_build_em_live(p.build) }
-    } else {
-        unsafe { (*p.sc.cast::<CScopeCfgFull>()).time_leaf >= 0 }
+    unsafe {
+        let p = &*p_ptr;
+        if !p.build.is_null() {
+            sift_pg_w5a_scope_build_em_live(p.build)
+        } else {
+            (*p.sc.cast::<CScopeCfgFull>()).time_leaf >= 0
+        }
     }
 }
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-/// Replaces `sift_f2s_member_owned` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_member_owned(p_ptr: *const CScopeParts, member: i64) -> bool {
-    let p = unsafe { &*p_ptr };
-    if p.pm.is_null() {
-        return true;
-    }
-    let mut has = false;
     unsafe {
+        let p = &*p_ptr;
+        if p.pm.is_null() {
+            return true;
+        }
+        let mut has = false;
         pg_rs_call(p.rel, |eb| {
             let mut it: SiftScopeOwnersC = core::mem::zeroed();
             crate::try_status!(sift_rs_f2a_spm_owners(p.pm.cast(), member, &mut it, eb));
             let mut ord = 0u32;
             sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has, eb)
         });
+        has
     }
-    has
 }
-
-/// Replaces `sift_f2s_members_any_owned` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_members_any_owned(
     p_ptr: *const CScopeParts,
     member: *const i64,
@@ -516,13 +475,13 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
     n: u32,
     r_ptr: *mut CScopeRowsFull,
 ) -> bool {
-    let p = unsafe { &*p_ptr };
-    if p.pm.is_null() {
-        return true;
-    }
-    let pm = unsafe { &*p.pm.cast::<crate::f2::cube::abi::SiftScopePairMapC>() };
-    let mut found = false;
     unsafe {
+        let p = &*p_ptr;
+        if p.pm.is_null() {
+            return true;
+        }
+        let pm = &*p.pm.cast::<crate::f2::cube::abi::SiftScopePairMapC>();
+        let mut found = false;
         pg_rs_call(p.rel, |eb| {
             let (mut have, mut prev) = (false, 0i64);
             for i in 0..n as usize {
@@ -566,11 +525,9 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
             }
             SiftStatus::Ok
         });
+        found
     }
-    found
 }
-
-/// Replaces `sift_f2s_view_open` (`src/col/f2/scope/slot.c`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_view_open(
     gv_ptr: *mut CGranViewWrap,
@@ -583,45 +540,45 @@ pub(crate) unsafe fn sift_f2s_view_open(
     member_phys: i32,
     excl_phys: i32,
 ) {
-    let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-    let ncols = unsafe { (*part).hdr.ncols } as usize;
-    unsafe { ptr::write_bytes(gv_ptr, 0, 1) };
-    let gv = unsafe { &mut *gv_ptr };
-    gv.p = p_ptr;
-    gv.s = s_ptr;
-    gv.g = g;
-    gv.want = want;
-    gv.batch = batch;
-    if batch {
-        gv.v = unsafe { sift_f2s_build_view(p_ptr, s_ptr, g, &mut gv.gd) };
-        let mut first_buf = Vec::new();
-        let first_ptr = if !unsafe { (*p_ptr).predicate }.is_null() {
-            first_buf.resize(ncols.max(1), false);
-            unsafe { sift_f2s_predicate_want(p_ptr, s_ptr.cast(), first_buf.as_mut_ptr()) };
-            if excl_phys >= 0 {
-                first_buf[excl_phys as usize] = true;
-            }
-            first_buf.as_mut_ptr()
-        } else if member_first {
-            first_buf.resize(ncols.max(1), false);
-            if member_phys >= 0 {
-                first_buf[member_phys as usize] = true;
-            }
-            if excl_phys >= 0 {
-                first_buf[excl_phys as usize] = true;
-            }
-            first_buf.as_mut_ptr()
+    unsafe {
+        let part = slot_part_open(p_ptr, s_ptr);
+        let ncols = ((*part).hdr.ncols) as usize;
+        ptr::write_bytes(gv_ptr, 0, 1);
+        let gv = &mut *gv_ptr;
+        gv.p = p_ptr;
+        gv.s = s_ptr;
+        gv.g = g;
+        gv.want = want;
+        gv.batch = batch;
+        if batch {
+            gv.v = sift_f2s_build_view(p_ptr, s_ptr, g, &mut gv.gd);
+            let mut first_buf = Vec::new();
+            let first_ptr = if !((*p_ptr).predicate).is_null() {
+                first_buf.resize(ncols.max(1), false);
+                sift_f2s_predicate_want(p_ptr, s_ptr.cast(), first_buf.as_mut_ptr());
+                if excl_phys >= 0 {
+                    first_buf[excl_phys as usize] = true;
+                }
+                first_buf.as_mut_ptr()
+            } else if member_first {
+                first_buf.resize(ncols.max(1), false);
+                if member_phys >= 0 {
+                    first_buf[member_phys as usize] = true;
+                }
+                if excl_phys >= 0 {
+                    first_buf[excl_phys as usize] = true;
+                }
+                first_buf.as_mut_ptr()
+            } else {
+                gv.projected_all = true;
+                want
+            };
+            sift_f2s_project(p_ptr, s_ptr, g, &mut gv.v, first_ptr);
         } else {
-            gv.projected_all = true;
-            want
-        };
-        unsafe { sift_f2s_project(p_ptr, s_ptr, g, &mut gv.v, first_ptr) };
-    } else {
-        if !unsafe { (*p_ptr).predicate }.is_null() {
-            unsafe { sift_f2s_predicate_want(p_ptr, s_ptr.cast(), want) };
-        }
-        let rec = unsafe { sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gv.gd) };
-        unsafe {
+            if !((*p_ptr).predicate).is_null() {
+                sift_f2s_predicate_want(p_ptr, s_ptr.cast(), want);
+            }
+            let rec = sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gv.gd);
             pg_rs_call((*p_ptr).rel, |eb| {
                 sift_pg_w4_granule_open_part(
                     (*p_ptr).rel,
@@ -633,42 +590,40 @@ pub(crate) unsafe fn sift_f2s_view_open(
                     eb,
                 )
             });
+            gv.projected_all = true;
         }
+    }
+}
+pub(crate) fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: i32) {
+    unsafe {
+        if gv.projected_all || !gv.batch || member_phys < 0 {
+            return;
+        }
+        let chunks = {
+            *(&raw const gv.v)
+                .byte_add(24)
+                .cast::<*const *const c_char>()
+        };
+        if !chunks.is_null() && !(*chunks.add((member_phys + 1) as usize)).is_null() {
+            return;
+        }
+        let part = slot_part_open(gv.p, gv.s);
+        let ncols = ((*part).hdr.ncols) as usize;
+        let mut mw = vec![false; ncols.max(1)];
+        mw[member_phys as usize] = true;
+        sift_f2s_project(gv.p, gv.s, gv.g, &mut gv.v, mw.as_mut_ptr());
+    }
+}
+pub(crate) unsafe fn sift_f2s_view_project_all(gv_ptr: *mut CGranViewWrap) {
+    unsafe {
+        let gv = &mut *gv_ptr;
+        if gv.projected_all || !gv.batch {
+            return;
+        }
+        sift_f2s_project(gv.p, gv.s, gv.g, &mut gv.v, gv.want);
         gv.projected_all = true;
     }
 }
-
-/// Replaces `sift_f2s_view_project_member` (`src/col/f2/scope/slot.c`).
-pub(crate) fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: i32) {
-    if gv.projected_all || !gv.batch || member_phys < 0 {
-        return;
-    }
-    let chunks = unsafe {
-        *(&raw const gv.v)
-            .byte_add(24)
-            .cast::<*const *const c_char>()
-    };
-    if !chunks.is_null() && !unsafe { *chunks.add((member_phys + 1) as usize) }.is_null() {
-        return;
-    }
-    let part = unsafe { slot_part_open(gv.p, gv.s) };
-    let ncols = unsafe { (*part).hdr.ncols } as usize;
-    let mut mw = vec![false; ncols.max(1)];
-    mw[member_phys as usize] = true;
-    unsafe { sift_f2s_project(gv.p, gv.s, gv.g, &mut gv.v, mw.as_mut_ptr()) };
-}
-
-/// Replaces `sift_f2s_view_project_all` (`src/col/f2/scope/slot.c`).
-pub(crate) unsafe fn sift_f2s_view_project_all(gv_ptr: *mut CGranViewWrap) {
-    let gv = unsafe { &mut *gv_ptr };
-    if gv.projected_all || !gv.batch {
-        return;
-    }
-    unsafe { sift_f2s_project(gv.p, gv.s, gv.g, &mut gv.v, gv.want) };
-    gv.projected_all = true;
-}
-
-/// Replaces `sift_f2s_slot_granule_cols` (`src/col/f2/scope/slot.c`).
 pub(crate) unsafe fn sift_f2s_slot_granule_cols(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
@@ -676,12 +631,12 @@ pub(crate) unsafe fn sift_f2s_slot_granule_cols(
     want: *const bool,
     gd_out: *mut CSiftGranuleDesc,
 ) -> *mut c_char {
-    let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-    Phase::SlotGranuleCols.visit();
-    let gd = unsafe { *sift_f2s_slot_gdesc(p_ptr, s_ptr, g) };
-    unsafe { *gd_out = gd };
-    let mut rec = ptr::null_mut();
     unsafe {
+        let part = slot_part_open(p_ptr, s_ptr);
+        Phase::SlotGranuleCols.visit();
+        let gd = *sift_f2s_slot_gdesc(p_ptr, s_ptr, g);
+        *gd_out = gd;
+        let mut rec = ptr::null_mut();
         pg_rs_call((*p_ptr).rel, |eb| {
             crate::try_status!(sift_pg_w5a_mcxt_alloc_huge(
                 gd.data_len as usize,
@@ -690,6 +645,6 @@ pub(crate) unsafe fn sift_f2s_slot_granule_cols(
             ));
             sift_pg_w5a_part_read_granule_into((*p_ptr).rel, part, g, want, &gd, rec.cast(), eb)
         });
+        rec.cast()
     }
-    rec.cast()
 }

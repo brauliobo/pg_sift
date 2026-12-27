@@ -1,31 +1,18 @@
-//! Live C-ABI FFI shims for Format 1 DML `tomb_claim`/`chain_end`, group-scan
-//! windowing & `src_map`, reader multi-part merge, freeze XID memo, and bulk-load
-//! registry, backed by `#![forbid(unsafe_code)]` `sift-table-f1::core_gscan_engine`.
-
+use crate::dml::leaf::{
+    t1_xid_did_commit as sift_t1_xid_did_commit, t1_xid_precedes as sift_t1_xid_precedes,
+};
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
 use sift_table_f1::core_gscan_engine::{
     ChainEndAction, F1LoadRegistry, F1XidFinalMemo, TombClaimAction, apply_freeze_groups,
     build_gscan_src_map, eval_chain_end_step, eval_tomb_claim, gscan_win_bounds, load_row_tid,
     reader_pick_min_sb_part,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
-use crate::dml::leaf::{
-    t1_xid_did_commit as sift_t1_xid_did_commit, t1_xid_precedes as sift_t1_xid_precedes,
-};
-
 thread_local! {
     static F1_LOADS: RefCell<F1LoadRegistry> = RefCell::new(F1LoadRegistry::default());
 }
-
-/// Evaluates `tomb_claim` state machine (`tbl_core_pg_ext.c`).
-/// Returns: `0`=Acquired, `1`=ReturnTm(`tm_out`), `2`=Updated(`succ_out`),
-/// `3`=LockNotAvailable, `4`=WaitXid(`wx_out`), `5`=InvariantSelfDeleted.
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f1_tomb_claim_eval(
     del_state: c_int,
@@ -69,11 +56,6 @@ pub(crate) fn sift_rs_f1_tomb_claim_eval(
         TombClaimAction::InvariantSelfDeleted => 5,
     }
 }
-
-/// Evaluates one step of `sift_tbl_f1_chain_end`, returning `true` to follow `next_key_out`.
-///
-/// # Safety
-/// Output pointers must be writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_chain_end_step(
     del_state: c_int,
@@ -85,7 +67,6 @@ pub(crate) unsafe fn sift_rs_f1_chain_end_step(
     xmax_out: *mut u32,
     cmax_out: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         match eval_chain_end_step(del_state, del_hot, del_xid, del_cid, del_succ) {
             ChainEndAction::Follow {
@@ -96,21 +77,16 @@ pub(crate) unsafe fn sift_rs_f1_chain_end_step(
                 *next_key_out = next_key;
                 *xmax_out = xmax;
                 *cmax_out = cmax;
-
                 true
             }
             ChainEndAction::Done { xmax, cmax } => {
                 *xmax_out = xmax;
                 *cmax_out = cmax;
-
                 false
             }
         }
     }
 }
-
-/// Computes `win_move` `(win_lo, win_n)` (`gscan_reader_pg.c`).
-///
 pub(crate) fn sift_rs_f1_gscan_win_bounds(
     pos: u32,
     win_rows: u32,
@@ -122,11 +98,6 @@ pub(crate) fn sift_rs_f1_gscan_win_bounds(
     *lo_out = lo;
     *n_out = n;
 }
-
-/// Builds `GroupSrc.leaf[0..=natts]` and returns `exc` (`src_map` in `gscan_reader_pg.c`).
-///
-/// # Safety
-/// Slices must cover their declared lengths.
 pub(crate) unsafe fn sift_rs_f1_gscan_src_map(
     natts: c_int,
     attnos: *const c_int,
@@ -136,7 +107,6 @@ pub(crate) unsafe fn sift_rs_f1_gscan_src_map(
 ) -> c_int {
     let na = natts.max(0) as usize;
     let nc = ncols.max(0) as usize;
-    // SAFETY: caller guarantees valid slices.
     let (atts, hp, out) = unsafe {
         (
             opt_slice(attnos, nc),
@@ -148,23 +118,15 @@ pub(crate) unsafe fn sift_rs_f1_gscan_src_map(
     out.copy_from_slice(&leaf);
     exc
 }
-
-/// Picks minimum superblock part index (`tbl_next` in `gscan_reader_pg.c`), or `-1`.
-///
-/// # Safety
-/// `have` and `sbs` must cover `nparts` entries.
 pub(crate) unsafe fn sift_rs_f1_reader_pick_part(
     have: *const bool,
     sbs: *const u32,
     nparts: c_int,
 ) -> c_int {
     let n = nparts.max(0) as usize;
-    // SAFETY: caller guarantees valid slices.
     let (hs, ss) = unsafe { (opt_slice(have, n), opt_slice(sbs, n)) };
     reader_pick_min_sb_part(hs, ss).map_or(-1, |k| k as c_int)
 }
-
-/// C-ABI `XidFinal` memo matching `seg_load_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CF1XidFinal {
@@ -173,11 +135,6 @@ pub struct CF1XidFinal {
     pub is_final: bool,
     pub _pad: [u8; 3],
 }
-
-/// Evaluates `xid_final` and doubles as `sift_col_merge_segments`'s `merge_freeze` callback.
-///
-/// # Safety
-/// `arg` must point to a valid writable `CF1XidFinal`.
 pub(crate) unsafe extern "C" fn sift_rs_f1_xid_final(
     arg: *mut c_void,
     xmin: u32,
@@ -186,7 +143,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_xid_final(
     if arg.is_null() {
         return false;
     }
-    // SAFETY: caller provides valid `CF1XidFinal`.
     let raw = unsafe { &mut *arg.cast::<CF1XidFinal>() };
     let mut memo = F1XidFinalMemo {
         oldest: raw.oldest,
@@ -202,11 +158,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_xid_final(
     raw.is_final = memo.is_final;
     res
 }
-
-/// Applies `freeze_groups_swap` updates to parallel segment arrays.
-///
-/// # Safety
-/// All arrays must cover their declared lengths.
 pub(crate) unsafe fn sift_rs_f1_freeze_apply(
     frozen_gens: *const u64,
     nfrozen: c_int,
@@ -218,7 +169,6 @@ pub(crate) unsafe fn sift_rs_f1_freeze_apply(
 ) {
     let nf = nfrozen.max(0) as usize;
     let ns = nsegs.max(0) as usize;
-    // SAFETY: caller guarantees valid arrays.
     unsafe {
         apply_freeze_groups(
             opt_slice(frozen_gens, nf),
@@ -229,8 +179,6 @@ pub(crate) unsafe fn sift_rs_f1_freeze_apply(
         );
     }
 }
-
-/// Bulk-load registry operations replacing `static List *loads` in `seg_load_pg.c`.
 pub(crate) fn sift_rs_f1_load_reg_find(relid: u32) -> *mut c_void {
     F1_LOADS.with(|r| {
         r.borrow()
@@ -238,19 +186,12 @@ pub(crate) fn sift_rs_f1_load_reg_find(relid: u32) -> *mut c_void {
             .map_or(ptr::null_mut(), |p| p as *mut c_void)
     })
 }
-
 pub(crate) fn sift_rs_f1_load_reg_put(relid: u32, load_ptr: *mut c_void, subid: u32) {
     F1_LOADS.with(|r| r.borrow_mut().insert(relid, load_ptr as usize, subid));
 }
-
 pub(crate) fn sift_rs_f1_load_reg_del(relid: u32) {
     F1_LOADS.with(|r| r.borrow_mut().remove(relid));
 }
-
-/// Snapshots all (when `by_sub == false`) or matching-subxact `Load *` pointers into `dst[0..cap]`.
-///
-/// # Safety
-/// `dst` must hold at least `cap` writable pointers.
 pub(crate) unsafe fn sift_rs_f1_load_reg_snap(
     by_sub: bool,
     subid: u32,
@@ -266,16 +207,12 @@ pub(crate) unsafe fn sift_rs_f1_load_reg_snap(
         }
     });
     let n = list.len().min(cap.max(0) as usize);
-    // SAFETY: caller guarantees `dst` holds `cap` pointers.
     let out = unsafe { opt_slice_mut(dst, n) };
     for (d, p) in out.iter_mut().zip(&list[..n]) {
         *d = *p as *mut c_void;
     }
     n as c_int
 }
-
-/// Computes bulk load row `(vblock, off)` (`seg_load_pg.c`).
-///
 pub(crate) fn sift_rs_f1_load_row_tid(
     first_vb: u64,
     unit_idx: u32,

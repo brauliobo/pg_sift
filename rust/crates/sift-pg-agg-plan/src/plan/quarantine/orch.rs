@@ -1,11 +1,3 @@
-//! Live C-ABI cutover for `src/core/quarantine/quarantine.c` orchestration
-//! and `qset_host.c` reaping, backed by `sift-quarantine::{orch, shm_ops, fsm}`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_pg_base::host_result;
-
 use crate::hooks::{
     sift_rs_quar_ask_due, sift_rs_quar_cache_gen, sift_rs_quar_cache_has,
     sift_rs_quar_cache_refresh, sift_rs_quar_cost_estimate, sift_rs_quar_enqueue_ask,
@@ -16,23 +8,14 @@ use crate::hooks::{
     sift_rs_quar_record_local, sift_rs_quar_skip_local, sift_rs_quar_spill_has,
     sift_rs_quar_unpublished_get, sift_rs_quar_unpublished_set, sift_rs_quar_warn_due,
 };
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_core::sys::runtime::quarantine::{
-    C_QUAR_REASON_LEN, CQuarEntry, CQuarKey, CQuarShmView,
+pub use crate::plan::quarantine::pg::{
+    quar_host_flag_index_try as sift_quar_host_flag_index_try,
+    quar_host_hook_xact as sift_quar_host_hook_xact,
+    quar_host_meta_flagged_try as sift_quar_host_meta_flagged_try,
+    quar_host_meta_info_try as sift_quar_host_meta_info_try,
+    quar_host_pstrdup_try as sift_quar_host_pstrdup_try,
+    quar_host_warn_skip_try as sift_quar_host_warn_skip_try,
 };
-use sift_quarantine::QuarSkip;
-use sift_quarantine::orch::{
-    PersistWriteStep, SIFT_META_QUARANTINED, can_ask_persist, can_check_needs_mark,
-    can_persist_before_write, plan_persist_before_write, skip_refuses_unique_write,
-    skip_wants_sync_persist,
-};
-
-pub use crate::plan::quarantine::pg::quar_host_flag_index_try as sift_quar_host_flag_index_try;
-pub use crate::plan::quarantine::pg::quar_host_hook_xact as sift_quar_host_hook_xact;
-pub use crate::plan::quarantine::pg::quar_host_meta_flagged_try as sift_quar_host_meta_flagged_try;
-pub use crate::plan::quarantine::pg::quar_host_meta_info_try as sift_quar_host_meta_info_try;
-pub use crate::plan::quarantine::pg::quar_host_pstrdup_try as sift_quar_host_pstrdup_try;
-pub use crate::plan::quarantine::pg::quar_host_warn_skip_try as sift_quar_host_warn_skip_try;
 pub use crate::plan::quarantine::pg_entry::{
     quar_host_db_exists_try as sift_quar_host_db_exists_try, quar_host_env as sift_quar_host_env,
     quar_host_file_current_try as sift_quar_host_file_current_try,
@@ -44,11 +27,23 @@ pub use crate::plan::quarantine::pg_entry::{
     quar_host_worker_subject as sift_quar_host_worker_subject, sift_quar_is_sift_index,
     sift_quar_local, sift_quar_table,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
+use sift_pg_core::sys::runtime::quarantine::{
+    C_QUAR_REASON_LEN, CQuarEntry, CQuarKey, CQuarShmView,
+};
+use sift_quarantine::QuarSkip;
+use sift_quarantine::orch::{
+    PersistWriteStep, SIFT_META_QUARANTINED, can_ask_persist, can_check_needs_mark,
+    can_persist_before_write, plan_persist_before_write, skip_refuses_unique_write,
+    skip_wants_sync_persist,
+};
 unsafe fn rel_info(index: *mut HostRel) -> (CQuarKey, u32, bool, bool, bool) {
     let mut key = CQuarKey::default();
     let (mut oid, mut is_temp, mut is_ready, mut is_unique) = (0u32, false, false, false);
-    // SAFETY: reads relation descriptor fields.
     unsafe {
         sift_quar_host_rel_info(
             index,
@@ -61,14 +56,11 @@ unsafe fn rel_info(index: *mut HostRel) -> (CQuarKey, u32, bool, bool, bool) {
     }
     (key, oid, is_temp, is_ready, is_unique)
 }
-
 fn env_info() -> (bool, bool, bool, i64) {
     let (mut rec, mut pm, mut par, mut now) = (false, false, false, 0i64);
-    // SAFETY: reads backend globals and timestamp.
     unsafe { sift_quar_host_env(&mut rec, &mut pm, &mut par, &mut now) };
     (rec, pm, par, now)
 }
-
 pub unsafe fn shm_view_zero() -> CQuarShmView {
     CQuarShmView {
         index: ptr::null_mut(),
@@ -82,13 +74,11 @@ pub unsafe fn shm_view_zero() -> CQuarShmView {
         max_entries: 0,
     }
 }
-
 pub unsafe fn with_shm_lock<R>(
     q: *mut c_void,
     exclusive: bool,
     f: impl FnOnce(&CQuarShmView) -> R,
 ) -> R {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut v = shm_view_zero();
         sift_quar_host_lock(q, exclusive, &mut v);
@@ -97,15 +87,12 @@ pub unsafe fn with_shm_lock<R>(
         res
     }
 }
-
 fn shared_flag(key: &CQuarKey, unflaggable: bool) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let q = sift_quar_table();
         if q.is_null() {
             return false;
         }
-
         with_shm_lock(q, false, |v| {
             let idx = sift_rs_quar_find(v, key);
             if idx >= 0 {
@@ -121,9 +108,7 @@ fn shared_flag(key: &CQuarKey, unflaggable: bool) -> bool {
         })
     }
 }
-
 unsafe fn overlay_has_inner(index: *mut HostRel) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (key, _, _, _, _) = rel_info(index);
         if sift_rs_quar_local_confirmed(ptr::addr_of!(sift_quar_local).cast(), &key) {
@@ -149,9 +134,7 @@ unsafe fn overlay_has_inner(index: *mut HostRel) -> bool {
         sift_rs_quar_cache_has(&key)
     }
 }
-
 unsafe fn ask_persist_inner(index: *mut HostRel) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (in_rec, under_pm, is_par, _) = env_info();
         let (key, oid, is_temp, _, _) = rel_info(index);
@@ -164,13 +147,7 @@ unsafe fn ask_persist_inner(index: *mut HostRel) {
         }
     }
 }
-
-/// Direct C export: `sift_quar_is_spilled`.
-///
-/// # Safety
-/// `index` must be a valid `Relation`.
 pub unsafe fn sift_quar_is_spilled(index: *mut HostRel) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let q = sift_quar_table();
         if q.is_null() {
@@ -180,63 +157,37 @@ pub unsafe fn sift_quar_is_spilled(index: *mut HostRel) -> bool {
         with_shm_lock(q, false, |v| sift_rs_quar_spill_has(v, &key))
     }
 }
-
-/// Direct C export: `sift_quar_reap`.
-///
-/// # Safety
-/// `gone` holds `n` entries; `q` may be null.
 pub unsafe extern "C" fn sift_quar_reap(q: *mut c_void, gone: *const CQuarEntry, n: c_int) {
-    let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
-    if q.is_null() {
-        // SAFETY: reaps backend-local entries only.
-        unsafe { sift_rs_quar_reap(ptr::null(), local, gone, n) };
-        return;
+    unsafe {
+        let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
+        if q.is_null() {
+            sift_rs_quar_reap(ptr::null(), local, gone, n);
+            return;
+        }
+        with_shm_lock(q, true, |v| sift_rs_quar_reap(v, local, gone, n));
     }
-    // SAFETY: reaps under exclusive LWLock.
-    unsafe { with_shm_lock(q, true, |v| sift_rs_quar_reap(v, local, gone, n)) };
 }
-
-/// Direct C export: `sift_quar_publish`.
-///
-/// # Safety
-/// `q` may be null or a valid `QuarShm`.
 pub unsafe fn sift_quar_publish(q: *mut c_void) {
     if q.is_null() || !sift_rs_quar_unpublished_get() {
         return;
     }
     let (in_rec, _, _, _) = env_info();
     let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
-    // SAFETY: publishes under exclusive LWLock.
     let still = unsafe { with_shm_lock(q, true, |v| sift_rs_quar_publish(v, local, in_rec)) };
     sift_rs_quar_unpublished_set(still);
 }
-
-/// Direct C export: `sift_damage_prepare`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_damage_prepare() {
     if sift_quar_host_on_corruption() == 1 {
-        // SAFETY: publishes to shared quarantine table.
         unsafe { sift_quar_publish(sift_quar_table()) };
     }
 }
-
-/// Direct C export: `sift_index_known_out`.
-///
-/// # Safety
-/// `index` must be a valid `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_known_out(index: *mut HostRel) -> bool {
-    // SAFETY: checks overlay.
     unsafe { overlay_has_inner(index) }
 }
-
-/// Direct C export: `sift_index_out`.
-///
-/// # Safety
-/// `index` must be a valid `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_out(index: *mut HostRel, meta_flags: u32) -> bool {
-    // SAFETY: checks overlay and guard decision.
     let known = unsafe { overlay_has_inner(index) };
     sift_rs_quar_guard_decision(
         known,
@@ -244,14 +195,8 @@ pub unsafe extern "C" fn sift_index_out(index: *mut HostRel, meta_flags: u32) ->
         QuarSkip::Scan as u32,
     ) != 0
 }
-
-/// Direct C export: `sift_quarantine_planned`.
-///
-/// # Safety
-/// `index` must be a valid `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quarantine_planned(index: *mut HostRel) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let q = sift_quar_table();
         if q.is_null() {
@@ -273,13 +218,7 @@ pub unsafe extern "C" fn sift_quarantine_planned(index: *mut HostRel) {
         }
     }
 }
-
-/// Helper called from C `quarantine_xact` / `dispatch_ask`.
-///
-/// # Safety
-/// `key` must be valid.
 pub unsafe fn sift_rs_quar_ask_due_locked(key: *const CQuarKey) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let q = sift_quar_table();
         if q.is_null() {
@@ -289,28 +228,19 @@ pub unsafe fn sift_rs_quar_ask_due_locked(key: *const CQuarKey) -> bool {
         with_shm_lock(q, true, |v| sift_rs_quar_ask_due(v, key, now_us))
     }
 }
-
-/// Helper called from C `quarantine.c` to mark unflaggable under exclusive lock.
-///
-/// # Safety
-/// `key` must be valid.
 pub unsafe fn sift_rs_quar_mark_unflaggable_locked(key: *const CQuarKey) {
-    // SAFETY: fetches shared table.
-    let q = unsafe { sift_quar_table() };
-    if q.is_null() {
-        return;
+    unsafe {
+        let q = sift_quar_table();
+        if q.is_null() {
+            return;
+        }
+        with_shm_lock(q, true, |v| sift_rs_quar_mark_unflaggable(v, key));
     }
-    // SAFETY: marks entry unflaggable under exclusive LWLock.
-    unsafe { with_shm_lock(q, true, |v| sift_rs_quar_mark_unflaggable(v, key)) };
 }
-
-/// # Safety
-/// `index`, `out` must be valid.
 pub unsafe fn sift_rs_quar_orch_needs_mark(
     index: *mut HostRel,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let is_sift = sift_quar_is_sift_index(index.cast());
         let (in_rec, _, _, _) = env_info();
@@ -337,14 +267,10 @@ pub unsafe fn sift_rs_quar_orch_needs_mark(
         Ok(())
     }
 }
-
-/// # Safety
-/// `index`, `out` must be valid.
 pub unsafe fn sift_rs_quar_orch_is_quarantined(
     index: *mut HostRel,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let is_sift = sift_quar_is_sift_index(index.cast());
         let (_, _, _, is_ready, _) = rel_info(index);
@@ -362,11 +288,6 @@ pub unsafe fn sift_rs_quar_orch_is_quarantined(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_quarantine_cost`.
-///
-/// # Safety
-/// Output pointers and `index` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_quar_orch_cost(
     index: *mut HostRel,
@@ -379,7 +300,6 @@ pub unsafe extern "C" fn sift_rs_quar_orch_cost(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut is_q = false;
         crate::try_status!(crate::guard::run_ffi(err, || {
@@ -402,14 +322,10 @@ pub unsafe extern "C" fn sift_rs_quar_orch_cost(
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `index`, `out` must be valid.
 pub unsafe fn sift_rs_quar_orch_reason(
     index: *mut HostRel,
     out: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (key, _, _, _, _) = rel_info(index);
         let mut buf = [0u8; C_QUAR_REASON_LEN];
@@ -459,9 +375,7 @@ pub unsafe fn sift_rs_quar_orch_reason(
         Ok(())
     }
 }
-
 unsafe fn mark_persisted_inner(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let q = sift_quar_table();
         if q.is_null() {
@@ -481,31 +395,21 @@ unsafe fn mark_persisted_inner(index: *mut HostRel) -> Result<(), sift_host::Sif
         })?;
         let (key, oid, _, _, _) = rel_info(index);
         let (_, _, _, now_us) = env_info();
-
         with_shm_lock(q, true, |v| {
             sift_rs_quar_mark_persisted(v, &key, oid, now_us, has_info, code, reason.as_ptr());
         });
-
         Ok(())
     }
 }
-
-/// FFI helper for `mark_persisted` called from `flag_index`.
-///
-/// # Safety
-/// `index` and `err` must be valid.
 pub unsafe fn sift_rs_quar_orch_mark_persisted(
     index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: marks index persisted in QuarShm.
     unsafe { mark_persisted_inner(index) }
 }
-
 unsafe fn persist_before_write_inner(
     index: *mut HostRel,
     key: &CQuarKey,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if shared_flag(key, false) {
             return Ok(true);
@@ -523,7 +427,6 @@ unsafe fn persist_before_write_inner(
         ) {
             return Ok(false);
         }
-
         let (status, flags, on_write) =
             sift_pg_base::guard::host_out((0u32, 0u32, false), |(status, flags, on_write), eb| {
                 sift_quar_host_peek_try(index, status, flags, on_write, eb)
@@ -544,15 +447,11 @@ unsafe fn persist_before_write_inner(
         }
     }
 }
-
-/// # Safety
-/// `index` must be valid.
 pub unsafe fn sift_rs_quar_orch_skip(
     index: *mut HostRel,
     kind: u32,
     do_warn: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let qkind = match kind {
             0 => QuarSkip::Write,
@@ -572,7 +471,7 @@ pub unsafe fn sift_rs_quar_orch_skip(
         } else {
             false
         };
-        let mut slot_idx: i32 = -1;
+        let mut slot_idx = -1i32;
         let newly_created =
             sift_rs_quar_skip_local(local, &key, oid, now_us, kind, persisted, &mut slot_idx);
         if newly_created && slot_idx >= 0 {
@@ -603,11 +502,7 @@ pub unsafe fn sift_rs_quar_orch_skip(
         Ok(())
     }
 }
-
-/// # Safety
-/// `index` must be valid.
 pub unsafe fn sift_rs_quar_orch_mark(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let is_sift = sift_quar_is_sift_index(index.cast());
         let known = overlay_has_inner(index);
@@ -622,14 +517,10 @@ pub unsafe fn sift_rs_quar_orch_mark(index: *mut HostRel) -> Result<(), sift_hos
         host_result!(sift_quar_host_flag_index_try(index, 2, &key))
     }
 }
-
-/// # Safety
-/// `index`, `reason` must be valid.
 pub unsafe fn sift_rs_quar_orch_for_crash(
     index: *mut HostRel,
     reason: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sift_quar_is_sift_index(index.cast()) {
             return Ok(());
@@ -652,23 +543,17 @@ pub unsafe fn sift_rs_quar_orch_for_crash(
             rec.reason[n] = 0;
         }
         let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
-
         sift_rs_quar_record_local(local, &mut rec, false);
         sift_rs_quar_unpublished_set(true);
         sift_quar_publish(sift_quar_table());
-
         sift_rs_quar_orch_mark(index)
     }
 }
-
-/// # Safety
-/// `index`, `should_skip_out` must be valid.
 pub unsafe fn sift_rs_quar_orch_should_skip_run(
     index: *mut HostRel,
     kind: u32,
     should_skip_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let is_sift = sift_quar_is_sift_index(index.cast());
         let (_, _, _, is_ready, _) = rel_info(index);

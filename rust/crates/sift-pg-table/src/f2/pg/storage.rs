@@ -301,7 +301,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 pg_call!(dir_copy(siftdirsnapshot: *mut c_void) -> *mut c_void => sift_table_pg_dir_copy);
 pg_call!(dir_update(in_relation: *mut sift_abi::HostRel, siftdirchange: *mut c_void) => sift_table_pg_dir_update);
 pg_call!(lane_grow(
@@ -357,7 +356,6 @@ pg_call!(tomb_prepare(
 ) => sift_table_pg_tomb_prepare);
 pg_call!(tomb_release(in_relation: *mut sift_abi::HostRel, sifttombappend: *mut c_void) => sift_table_pg_tomb_release);
 pg_call!(maint_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool) -> bool => sift_table_pg_maint_lock);
-
 pg_call!(maint_replace(
     in_relation: *mut sift_abi::HostRel,
     writetarget: *mut c_void,

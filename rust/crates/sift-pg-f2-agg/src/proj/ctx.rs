@@ -1,11 +1,4 @@
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
-use sift_abi::pg::{BLCKSZ, BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, INVALID_BLOCK_NUMBER};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
+use crate::common::RecoveryInProgress;
 use crate::consts::{
     SIFT_GVIS_SETTLED, SIFT_PART_ID_ANY, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL, SPO_IN,
 };
@@ -18,70 +11,69 @@ use crate::leaf::pg_req::{
 };
 use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::proj::ctx_key::CKeyScanMeta;
+use crate::proj::host::sift_r3_pg_host_base_build;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
+use sift_abi::pg::{BLCKSZ, BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, INVALID_BLOCK_NUMBER};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::{CSiftProjConst, CSiftProjPred};
+use sift_pg_agg_plan::plan::scope::scan_shell::UUID_LEN;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-
-use sift_pg_agg_plan::plan::scope::scan_shell::UUID_LEN;
-
-use crate::common::RecoveryInProgress;
-
-use crate::proj::host::sift_r3_pg_host_base_build;
 /* ---- proj/ctx.c + proj/key.c ---- */
-
 pub unsafe fn sift_r3_pg_proj_ctx_open_parts(
     c: *mut crate::proj::ctx_key::CSiftAggProjCtx,
     h_p: *const c_void,
     flush: bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let h = unsafe { &*h_p.cast::<CSiftAggProjHost>() };
     unsafe {
+        let h = &*h_p.cast::<CSiftAggProjHost>();
         ptr::write_bytes(c.cast::<u8>(), 0, 152);
         wr_off(c, 0, h_p);
-    }
-    if h.derived.is_null() {
-        return false;
-    }
-    if flush && !unsafe { RecoveryInProgress() } {
-        let mut pr = SiftF2AsPgReq::sub(2).p(0, h.rel);
-        if unsafe { f2_op_err(4, &mut pr, err) } != SiftStatus::Ok {
+        if h.derived.is_null() {
             return false;
         }
-        if pr.b[0] {
-            let mut fl = SiftF2AsPgReq::sub(0).p(0, h.rel);
-            if unsafe { f2_op_err(4, &mut fl, err) } != SiftStatus::Ok {
+        if flush && !RecoveryInProgress() {
+            let mut pr = SiftF2AsPgReq::sub(2).p(0, h.rel);
+            if f2_op_err(4, &mut pr, err) != SiftStatus::Ok {
                 return false;
             }
+            if pr.b[0] {
+                let mut fl = SiftF2AsPgReq::sub(0).p(0, h.rel);
+                if f2_op_err(4, &mut fl, err) != SiftStatus::Ok {
+                    return false;
+                }
+            }
         }
-    }
-    let cur_cx = f2_cur_mcxt();
-    let mut pgr = SiftF2AsPgReq::sub(5).i(1, 0).p(0, h.rel).p(2, cur_cx);
-    if unsafe { f2_op_err(4, &mut pgr, err) } != SiftStatus::Ok {
-        return false;
-    }
-    let mut plan = pgr.p[3];
-    if flush && h.heap.is_null() {
-        let mut svr = SiftF2AsPgReq::sub(10)
-            .b(0, true)
-            .ptrs((h.rel, h.store, cur_cx))
-            .p(4, plan);
-        if unsafe { f2_op_err(4, &mut svr, err) } != SiftStatus::Ok {
+        let cur_cx = f2_cur_mcxt();
+        let mut pgr = SiftF2AsPgReq::sub(5).i(1, 0).p(0, h.rel).p(2, cur_cx);
+        if f2_op_err(4, &mut pgr, err) != SiftStatus::Ok {
             return false;
         }
-        plan = svr.p[3];
-    }
-    unsafe { wr_off(c, 24, plan) };
-    let mut cr = SiftF2AsPgReq::default()
-        .p(0, h.rel)
-        .p(1, h.store)
-        .p(2, unsafe { ptr_off_mut(c.cast(), 8) });
-    if unsafe { sift_f2as_proj_columns(&mut cr, err) } != SiftStatus::Ok {
-        return false;
-    }
-    unsafe {
+        let mut plan = pgr.p[3];
+        if flush && h.heap.is_null() {
+            let mut svr = SiftF2AsPgReq::sub(10)
+                .b(0, true)
+                .ptrs((h.rel, h.store, cur_cx))
+                .p(4, plan);
+            if f2_op_err(4, &mut svr, err) != SiftStatus::Ok {
+                return false;
+            }
+            plan = svr.p[3];
+        }
+        wr_off(c, 24, plan);
+        let mut cr = SiftF2AsPgReq::default()
+            .p(0, h.rel)
+            .p(1, h.store)
+            .p(2, ptr_off_mut(c.cast(), 8));
+        if sift_f2as_proj_columns(&mut cr, err) != SiftStatus::Ok {
+            return false;
+        }
         sift_r3_pg_host_base_build(
             h_p,
             ptr_off_mut(c.cast(), 24).cast(),
@@ -89,108 +81,105 @@ pub unsafe fn sift_r3_pg_proj_ctx_open_parts(
             ptr_off_mut(c.cast(), 32),
             err,
         );
-    }
-    if crate::common::err_failed(err) {
-        return false;
-    }
-    let base_n: c_int = unsafe { rd_off(c, 32 + 40) };
-    if base_n <= 0 {
-        return false;
-    }
-    let src = unsafe { f2_palloc_in(ptr::null_mut(), 408, true, err) };
-    if crate::common::err_failed(err) {
-        return false;
-    }
-    unsafe {
+        if crate::common::err_failed(err) {
+            return false;
+        }
+        let base_n: c_int = rd_off(c, 32 + 40);
+        if base_n <= 0 {
+            return false;
+        }
+        let src = f2_palloc_in(ptr::null_mut(), 408, true, err);
+        if crate::common::err_failed(err) {
+            return false;
+        }
         wr_off(c, 136, src);
         crate::proj::qual_store::f2_proj_am_source_err(c.cast(), src, err)
     }
 }
-
 pub unsafe fn sift_r3_pg_proj_ctx_choose_env(
     c: *const crate::proj::ctx_key::CSiftAggProjCtx,
     cost_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjCost,
     base_order_out: *mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,
     ncols_out: &mut c_int,
 ) {
-    let h: *const CSiftAggProjHost = unsafe { rd_off(c, 0) };
-    let store = unsafe { (*h).store };
-    let ce = cbs_ext();
-    let mut icr = SiftF2AsPgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
-
-    let _ = unsafe { sift_f2as_index_cost(&mut icr, &mut eb) };
     unsafe {
-        wr_off(cost_out, 0, ce.f64s[0]);
-        wr_off(cost_out, 8, ce.f64s[1]);
-        wr_off(cost_out, 16, ce.f64s[2]);
-        wr_off(cost_out, 24, ce.f64s[3]);
-        wr_off(cost_out, 32, icr.f64s[0]);
-        ptr::write_bytes(base_order_out.cast::<u8>(), 0, 268);
-        let nkey: c_int = rd_off(store, 292);
-        let kcols: *const c_int = crate::leaf::pg_req::ptr_off(store, 276).cast();
-        wr_off(base_order_out, 0, nkey);
-        for k in 0..nkey.max(0) as usize {
-            let sf: u8 = rd_off(store, 440 + k);
-            let kp = ptr_off_mut(base_order_out.cast(), 4 + k * 6);
-            wr_off(kp, 0, *kcols.add(k) as i16);
-            wr_off(kp, 2, (u32::from(sf) & SIFT_KEY_DESC) != 0);
-            wr_off(kp, 3, (u32::from(sf) & SIFT_KEY_NULLS_FIRST) != 0);
+        let h: *const CSiftAggProjHost = rd_off(c, 0);
+        let store = (*h).store;
+        let ce = cbs_ext();
+        let mut icr = SiftF2AsPgReq::default();
+        let mut eb = SiftErrBuf::zeroed();
+        let _ = sift_f2as_index_cost(&mut icr, &mut eb);
+        {
+            wr_off(cost_out, 0, ce.f64s[0]);
+            wr_off(cost_out, 8, ce.f64s[1]);
+            wr_off(cost_out, 16, ce.f64s[2]);
+            wr_off(cost_out, 24, ce.f64s[3]);
+            wr_off(cost_out, 32, icr.f64s[0]);
+            ptr::write_bytes(base_order_out.cast::<u8>(), 0, 268);
+            let nkey: c_int = rd_off(store, 292);
+            let kcols: *const c_int = crate::leaf::pg_req::ptr_off(store, 276).cast();
+            wr_off(base_order_out, 0, nkey);
+            for k in 0..nkey.max(0) as usize {
+                let sf: u8 = rd_off(store, 440 + k);
+                let kp = ptr_off_mut(base_order_out.cast(), 4 + k * 6);
+                wr_off(kp, 0, *kcols.add(k) as i16);
+                wr_off(kp, 2, (u32::from(sf) & SIFT_KEY_DESC) != 0);
+                wr_off(kp, 3, (u32::from(sf) & SIFT_KEY_NULLS_FIRST) != 0);
+            }
+            *ncols_out = rd_off(store, 180);
         }
-        *ncols_out = rd_off(store, 180);
     }
 }
-
 pub unsafe fn sift_r3_pg_proj_rest_stage_and_slabs(
     c: *const crate::proj::ctx_key::CSiftAggProjCtx,
     rows_io: &mut f64,
     bytes_io: &mut f64,
     err: *mut SiftErrBuf,
 ) {
-    let h: *const CSiftAggProjHost = unsafe { rd_off(c, 0) };
-    let rel = unsafe { (*h).rel };
-    let mut sr = SiftF2AsPgReq::sub(3).p(0, rel);
-    if unsafe { f2_op_err(4, &mut sr, err) } != SiftStatus::Ok {
-        return;
-    }
-    (*rows_io += sr.u64s[0] as f64);
-    let plan: *const c_void = unsafe { rd_off(c, 24) };
-    let npart: c_int = unsafe { rd_off(plan, 84) };
-    let parts_arr: *const CSiftPartitionEntry = unsafe { rd_off(plan, 88) };
-    let tails: *const CSiftPartTailView = unsafe { rd_off(plan, 104) };
-    let slabs_in_mem: bool = unsafe { rd_off(plan, 512) };
-    for i in 0..npart.max(0) as usize {
-        let e = unsafe { parts_arr.add(i) };
-        let l0_head = if !tails.is_null() {
-            unsafe { (*tails.add(i)).l0_head }
-        } else {
-            let mut lr = SiftF2AsPgReq::sub(14).ptrs((rel, e.cast_mut()));
-            if unsafe { f2_op_err(5, &mut lr, err) } != SiftStatus::Ok {
-                return;
+    unsafe {
+        let h: *const CSiftAggProjHost = rd_off(c, 0);
+        let rel = (*h).rel;
+        let mut sr = SiftF2AsPgReq::sub(3).p(0, rel);
+        if f2_op_err(4, &mut sr, err) != SiftStatus::Ok {
+            return;
+        }
+        (*rows_io += sr.u64s[0] as f64);
+        let plan: *const c_void = rd_off(c, 24);
+        let npart: c_int = rd_off(plan, 84);
+        let parts_arr: *const CSiftPartitionEntry = rd_off(plan, 88);
+        let tails: *const CSiftPartTailView = rd_off(plan, 104);
+        let slabs_in_mem: bool = rd_off(plan, 512);
+        for i in 0..npart.max(0) as usize {
+            let e = parts_arr.add(i);
+            let l0_head = if !tails.is_null() {
+                (*tails.add(i)).l0_head
+            } else {
+                let mut lr = SiftF2AsPgReq::sub(14).ptrs((rel, e.cast_mut()));
+                if f2_op_err(5, &mut lr, err) != SiftStatus::Ok {
+                    return;
+                }
+                lr.u32s[0]
+            };
+            if !slabs_in_mem && l0_head != INVALID_BLOCK_NUMBER {
+                let mut str_r = SiftF2AsPgReq::sub(17)
+                    .p(0, rel)
+                    .u64v(0, (*e).part_id)
+                    .u(0, l0_head);
+                if f2_op_err(5, &mut str_r, err) != SiftStatus::Ok {
+                    return;
+                }
+                *rows_io += str_r.u64s[1] as f64;
+                *bytes_io += (str_r.u64s[2] as f64) * BLCKSZ as f64;
             }
-            lr.u32s[0]
-        };
-        if !slabs_in_mem && l0_head != INVALID_BLOCK_NUMBER {
-            let mut str_r = SiftF2AsPgReq::sub(17)
-                .p(0, rel)
-                .u64v(0, unsafe { (*e).part_id })
-                .u(0, l0_head);
-            if unsafe { f2_op_err(5, &mut str_r, err) } != SiftStatus::Ok {
-                return;
-            }
-            *rows_io += str_r.u64s[1] as f64;
-            *bytes_io += (str_r.u64s[2] as f64) * BLCKSZ as f64;
         }
     }
 }
-
 pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
     h_in: *const c_void,
     name: *const c_char,
     all: f64,
     err: *mut SiftErrBuf,
 ) -> f64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut h = *h_in.cast::<CSiftAggProjHost>();
         let mut snr = SiftF2AsPgReq::default();
@@ -206,8 +195,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
         let old = f2_mcxt_switch(cx);
         let mut c_buf = [0u8; 152];
         let mut r = all;
-        let mut bytes = 0.0f64;
-        let mut opened = false;
+        let (mut bytes, mut opened) = (0.0f64, false);
         let st = crate::proj::ctx_key::sift_r3_rs_proj_ctx_open(
             c_buf.as_mut_ptr().cast(),
             (&raw const h).cast(),
@@ -244,21 +232,21 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
         }
     }
 }
-
 pub unsafe fn sift_r3_pg_proj_part_missing_err(
     name: *const c_char,
     gen_val: u64,
     err: *mut SiftErrBuf,
 ) {
-    let n = unsafe { CStr::from_ptr(name) }.to_string_lossy();
-    let msg = std::ffi::CString::new(format!(
-        "projection \"{n}\" has no part {gen_val} its link names"
-    ))
-    .unwrap_or_default();
-    let mut er = SiftF2AsPgReq::default().p(0, msg.as_ptr().cast_mut());
-    let _ = unsafe { sift_f2as_invariant(&mut er, err) };
+    unsafe {
+        let n = CStr::from_ptr(name).to_string_lossy();
+        let msg = std::ffi::CString::new(format!(
+            "projection \"{n}\" has no part {gen_val} its link names"
+        ))
+        .unwrap_or_default();
+        let mut er = SiftF2AsPgReq::default().p(0, msg.as_ptr().cast_mut());
+        let _ = sift_f2as_invariant(&mut er, err);
+    }
 }
-
 pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
     store: *const sift_pg_table::types::CSiftF2Store,
     td: *mut c_void,
@@ -266,7 +254,6 @@ pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
     out: &mut CKeyScanMeta,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let flags: c_int = rd_off(sk, 0);
         let attno: i16 = rd_off(sk, 4);
@@ -294,7 +281,6 @@ pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
         let headerless: bool = rd_off(store, 275);
         let kinds: *const u32 = rd_off(store, 208);
         let scales: *const u8 = rd_off(store, 224);
-
         *out = CKeyScanMeta {
             att,
             arg,
@@ -317,7 +303,6 @@ pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
         };
     }
 }
-
 #[inline]
 fn f2as_excl_int_val(t: u32, d: u64) -> i64 {
     match t {
@@ -327,22 +312,22 @@ fn f2as_excl_int_val(t: u32, d: u64) -> i64 {
         _ => d as i64,
     }
 }
-
 unsafe fn f2as_excl_bytes_val(kc: u32, d: u64, err: *mut SiftErrBuf) -> CSiftProjConst {
-    let mut out = unsafe { core::mem::zeroed::<CSiftProjConst>() };
-    if kc == 6 {
-        out.s = d as usize as *const c_char;
-        out.len = UUID_LEN;
-        return out;
+    unsafe {
+        let mut out = core::mem::zeroed::<CSiftProjConst>();
+        if kc == 6 {
+            out.s = d as usize as *const c_char;
+            out.len = UUID_LEN;
+            return out;
+        }
+        let mut dr = SiftF2AsPgReq::default().u64v(0, d);
+        if sift_f2as_detoast(&mut dr, err) == SiftStatus::Ok {
+            out.s = dr.p[0].cast();
+            out.len = dr.u32s[0];
+        }
+        out
     }
-    let mut dr = SiftF2AsPgReq::default().u64v(0, d);
-    if unsafe { sift_f2as_detoast(&mut dr, err) } == SiftStatus::Ok {
-        out.s = dr.p[0].cast();
-        out.len = dr.u32s[0];
-    }
-    out
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pg_proj_key_fill_vals(
     sk: *const c_void,
@@ -356,7 +341,6 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = f2_mcxt_switch(cx);
         let sk_arg: u64 = rd_off(sk, 64);
@@ -372,8 +356,7 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
                 .p(1, (&raw mut nl));
             if sift_f2as_array_info(&mut ar, err) == SiftStatus::Ok {
                 let cnt = ar.i32s[2].max(0) as usize;
-                let mut n = 0usize;
-                let mut good = true;
+                let (mut n, mut good) = (0usize, true);
                 for j in 0..cnt {
                     if !good {
                         break;
@@ -463,7 +446,6 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
         ok
     }
 }
-
 pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
     heap: *mut HostRel,
     base: *mut c_void,
@@ -472,32 +454,32 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    let cur_cx = f2_cur_mcxt();
-    let scratch = unsafe { f2_mcxt_create(0, cur_cx, c"sift preagg probe", err) };
-    if crate::common::err_failed(err) {
-        return;
-    }
-    let old = unsafe { f2_mcxt_switch(scratch) };
-    let mut pgr = SiftF2AsPgReq::sub(5).i(1, 0).p(0, base).p(2, scratch);
-    let _ = unsafe { f2_op_err(4, &mut pgr, err) };
-    let mut plan: *const c_void = pgr.p[3];
-    let mut store: *mut c_void = ptr::null_mut();
-    if heap == base.cast() && !plan.is_null() && !crate::common::err_failed(err) {
-        let mut sr = SiftF2AsPgReq::sub(2).p(0, base);
-        let _ = unsafe { f2_op_err(3, &mut sr, err) };
-        store = sr.p[1];
-        let mut svr = SiftF2AsPgReq::sub(10)
-            .b(0, true)
-            .ptrs((base, store, scratch))
-            .p(4, plan.cast_mut());
-        let _ = unsafe { f2_op_err(4, &mut svr, err) };
-        plan = svr.p[3];
-    }
-    let mut desc: *const CSiftPartDesc = ptr::null();
-    let mut part_id = SIFT_PART_ID_ANY;
-    if !plan.is_null() && !crate::common::err_failed(err) {
-        let mut host = MaybeUninit::<CSiftAggProjHost>::zeroed();
-        unsafe {
+    unsafe {
+        let cur_cx = f2_cur_mcxt();
+        let scratch = f2_mcxt_create(0, cur_cx, c"sift preagg probe", err);
+        if crate::common::err_failed(err) {
+            return;
+        }
+        let old = f2_mcxt_switch(scratch);
+        let mut pgr = SiftF2AsPgReq::sub(5).i(1, 0).p(0, base).p(2, scratch);
+        let _ = f2_op_err(4, &mut pgr, err);
+        let mut plan: *const c_void = pgr.p[3];
+        let mut store: *mut c_void = ptr::null_mut();
+        if heap == base.cast() && !plan.is_null() && !crate::common::err_failed(err) {
+            let mut sr = SiftF2AsPgReq::sub(2).p(0, base);
+            let _ = f2_op_err(3, &mut sr, err);
+            store = sr.p[1];
+            let mut svr = SiftF2AsPgReq::sub(10)
+                .b(0, true)
+                .ptrs((base, store, scratch))
+                .p(4, plan.cast_mut());
+            let _ = f2_op_err(4, &mut svr, err);
+            plan = svr.p[3];
+        }
+        let mut desc: *const CSiftPartDesc = ptr::null();
+        let mut part_id = SIFT_PART_ID_ANY;
+        if !plan.is_null() && !crate::common::err_failed(err) {
+            let mut host = MaybeUninit::<CSiftAggProjHost>::zeroed();
             (*host.as_mut_ptr()).heap = if heap != base.cast() {
                 heap
             } else {
@@ -505,9 +487,7 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
             };
             (*host.as_mut_ptr()).rel = base.cast();
             (*host.as_mut_ptr()).snap = snap;
-        }
-        let mut parts = MaybeUninit::<crate::proj::ctx_key::CSiftAggBaseParts>::zeroed();
-        unsafe {
+            let mut parts = MaybeUninit::<crate::proj::ctx_key::CSiftAggBaseParts>::zeroed();
             crate::proj::host::sift_r3_pg_host_base_build(
                 host.as_ptr().cast(),
                 &mut plan,
@@ -515,70 +495,68 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
                 parts.as_mut_ptr().cast(),
                 err,
             );
-        }
-        if !crate::common::err_failed(err) {
-            let pr = unsafe { parts.assume_init() };
-            for p in 0..pr.n.max(0) as usize {
-                let d = unsafe { pr.part.add(p) };
-                if unsafe { (*d).ngranules } > 0 {
-                    if desc.is_null()
-                        || (unsafe { (*desc).level } == 0 && unsafe { (*d).level } > 0)
-                    {
-                        desc = d;
-                        part_id = unsafe { *pr.part_id.add(p) };
-                    }
-                    if unsafe { (*desc).level } > 0 {
-                        break;
+            if !crate::common::err_failed(err) {
+                let pr = parts.assume_init();
+                for p in 0..pr.n.max(0) as usize {
+                    let d = pr.part.add(p);
+                    if (*d).ngranules > 0 {
+                        if desc.is_null() || ((*desc).level == 0 && (*d).level > 0) {
+                            desc = d;
+                            part_id = *pr.part_id.add(p);
+                        }
+                        if (*desc).level > 0 {
+                            break;
+                        }
                     }
                 }
             }
         }
-    }
-    if !desc.is_null() && !crate::common::err_failed(err) {
-        if heap == base.cast() && store.is_null() {
-            let mut sr = SiftF2AsPgReq::sub(2).p(0, base);
-            let _ = unsafe { f2_op_err(3, &mut sr, err) };
-            store = sr.p[1];
-        }
-        let schema: *const c_void = if !store.is_null() {
-            unsafe { rd_off(store, 136) }
+        if !desc.is_null() && !crate::common::err_failed(err) {
+            if heap == base.cast() && store.is_null() {
+                let mut sr = SiftF2AsPgReq::sub(2).p(0, base);
+                let _ = f2_op_err(3, &mut sr, err);
+                store = sr.p[1];
+            }
+            let schema: *const c_void = if !store.is_null() {
+                rd_off(store, 136)
+            } else {
+                let mut cr = SiftF2AsPgReq::sub(1).p(0, base);
+                let _ = f2_op_err(3, &mut cr, err);
+                rd_off(cr.p[1], 8)
+            };
+            let mut por =
+                SiftF2AsPgReq::sub(8)
+                    .b(0, true)
+                    .u(0, part_id)
+                    .ptrs((base, desc.cast_mut(), store));
+            let _ = f2_op_err(5, &mut por, err);
+            let part = por.p[3];
+            let mut gdr = SiftF2AsPgReq::sub(9).ptrs((base, part));
+            let _ = f2_op_err(5, &mut gdr, err);
+            let dir = gdr.p[2].cast::<CGranuleDesc>();
+            let mut offer = [0u8; 168];
+            let op = offer.as_mut_ptr().cast::<c_void>();
+            {
+                wr_off(op, 0, base);
+                wr_off(op, 8, part);
+                wr_off(op, 16, desc);
+                wr_off(op, 24, schema);
+                wr_off(op, 32, 0u32);
+                wr_off(op, 40, dir);
+                wr_off(op, 56, snap);
+                wr_off(op, 144, SIFT_GVIS_SETTLED);
+                let _ = f2_mcxt_switch(old);
+            }
+            if !crate::common::err_failed(err) {
+                let mut fr = SiftF2AsPgReq::default()
+                    .p(0, probe_fn.cast_mut())
+                    .p(1, arg)
+                    .p(2, op);
+                let _ = sift_f2as_consume(&mut fr, err);
+            }
         } else {
-            let mut cr = SiftF2AsPgReq::sub(1).p(0, base);
-            let _ = unsafe { f2_op_err(3, &mut cr, err) };
-            unsafe { rd_off(cr.p[1], 8) }
-        };
-        let mut por =
-            SiftF2AsPgReq::sub(8)
-                .b(0, true)
-                .u(0, part_id)
-                .ptrs((base, desc.cast_mut(), store));
-        let _ = unsafe { f2_op_err(5, &mut por, err) };
-        let part = por.p[3];
-        let mut gdr = SiftF2AsPgReq::sub(9).ptrs((base, part));
-        let _ = unsafe { f2_op_err(5, &mut gdr, err) };
-        let dir = gdr.p[2].cast::<CGranuleDesc>();
-        let mut offer = [0u8; 168];
-        let op = offer.as_mut_ptr().cast::<c_void>();
-        unsafe {
-            wr_off(op, 0, base);
-            wr_off(op, 8, part);
-            wr_off(op, 16, desc);
-            wr_off(op, 24, schema);
-            wr_off(op, 32, 0u32);
-            wr_off(op, 40, dir);
-            wr_off(op, 56, snap);
-            wr_off(op, 144, SIFT_GVIS_SETTLED);
             let _ = f2_mcxt_switch(old);
         }
-        if !crate::common::err_failed(err) {
-            let mut fr = SiftF2AsPgReq::default()
-                .p(0, probe_fn.cast_mut())
-                .p(1, arg)
-                .p(2, op);
-            let _ = unsafe { sift_f2as_consume(&mut fr, err) };
-        }
-    } else {
-        let _ = unsafe { f2_mcxt_switch(old) };
+        sift_f2as_pg_mcxt_delete(scratch, err);
     }
-    unsafe { sift_f2as_pg_mcxt_delete(scratch, err) };
 }

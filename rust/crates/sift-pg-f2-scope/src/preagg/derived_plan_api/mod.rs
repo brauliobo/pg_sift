@@ -1,15 +1,10 @@
-//! Direct Rust orchestration replacing `src/col/f2/derived/dirty_plan.c`,
-//! `pg_split_bridge.c`, `par.c` (`sift_derived_parallel_refresh`), and
-//! `schedule.c` (`plan_from_sorted`, `report_telemetry`, `dirty_plan_free`).
-
-pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
-pub(crate) use crate::f2::preagg::pdl::derived_run::{
-    sift_derived_guard_in_parallel, sift_host_derived_index_has_lookup,
-};
-
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::derived_maint_api::refresh::{
     sift_derived_ops, sift_derived_parallel_build,
+};
+pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
+pub(crate) use crate::f2::preagg::pdl::derived_run::{
+    sift_derived_guard_in_parallel, sift_host_derived_index_has_lookup,
 };
 #[inline]
 pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
@@ -41,10 +36,8 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
         )
     }
 }
-pub(crate) use crate::host::sift_maint_step_active;
-pub(crate) use crate::host::sift_maint_step_lock_waiter;
-
 pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_bsort_next_raw;
+pub(crate) use crate::host::{sift_maint_step_active, sift_maint_step_lock_waiter};
 #[inline]
 pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
     crate::host::sift_maint_stage(phase as _, done, total)
@@ -66,44 +59,13 @@ pub mod dv_diff;
 pub mod par_exec;
 pub mod par_refresh;
 pub mod sched_exec;
-
-pub(crate) use par_refresh::*;
-
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f2_derived::ledger_ops::cmp_epoch;
-
-use crate::c::sift_host_free;
-use crate::guard::opt_slice;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_lookup_plan_ctx_end;
-use crate::host::sift_lookup_plan_ctx_init;
-use crate::shared::CDerivedListBuildView;
-use crate::shared::CLookupPlanCtx;
-
 use super::api::cd_stamp::sift_preagg_cd_source_current;
 use super::derived_ledger_api::{
     derived_cursor_before, record_granule_span, sift_derived_get, sift_derived_lower,
     sift_derived_next_record,
 };
 use super::derived_maint_api::inspect::derived_ledger_gens;
-use crate::preagg::api::am::sift_preagg_certified_lookup_current;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedPartPlan;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedResumeCursor;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-use crate::preagg::derived::epochs::SiftDerivedEpoch;
-use crate::preagg::derived::io::SiftRecGetTryFn;
-use crate::preagg::derived::io_read::sift_rs_derived_unsettled_carry_ok;
-use crate::preagg::derived::ledger::to_wire_epoch;
-use crate::preagg::lookup::route::SiftPlanBudget;
-use crate::shared::CPreaggSplitOut as SiftPreaggSplitOut;
-
+use crate::c::sift_host_free;
 pub(super) use crate::f2::consts::{SIFT_DPART_DEFERRED_PENDING, SIFT_DPART_UNSETTLED_CARRY};
 pub(super) use crate::f2::preagg::common::{
     SIFT_AM_PREAGG, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS,
@@ -112,14 +74,33 @@ pub(super) use crate::f2::preagg::common::{
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_READY, SIFT_DERIVED_SRC_PATCHED,
 };
+use crate::guard::opt_slice;
+use crate::host::{host_alloc_bytes, sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init};
+use crate::preagg::api::am::sift_preagg_certified_lookup_current;
+use crate::preagg::derived::abi::{
+    SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
+    SiftDerivedSourcePart,
+};
+use crate::preagg::derived::epochs::SiftDerivedEpoch;
+use crate::preagg::derived::io::SiftRecGetTryFn;
+use crate::preagg::derived::io_read::sift_rs_derived_unsettled_carry_ok;
+use crate::preagg::derived::ledger::to_wire_epoch;
+use crate::preagg::lookup::route::SiftPlanBudget;
+use crate::shared::CPreaggSplitOut as SiftPreaggSplitOut;
+use crate::shared::{CDerivedListBuildView, CLookupPlanCtx};
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+pub(crate) use par_refresh::*;
+use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_derived::ledger_ops::cmp_epoch;
 pub(super) const SIFT_DSCAN_KEEP: c_int = 0;
 pub(super) const SIFT_DSCAN_SPLIT_DIRTY: c_int = 1;
 pub(super) const SIFT_DSCAN_SPLIT_ADD: c_int = 2;
 pub(super) const SIFT_DSCAN_WHOLE: c_int = 3;
 pub(super) const SIFT_DSCAN_ABORT: c_int = 4;
 use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
-
-/// C-ABI layout of `SiftDerivedDirtyPlan` (152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedDirtyPlan {
@@ -147,10 +128,7 @@ pub struct CDerivedDirtyPlan {
     pub cursor: SiftDerivedResumeCursor,
     pub target_gen: u64,
 }
-
 const _: () = assert!(size_of::<CDerivedDirtyPlan>() == 152);
-
-/// Compact metadata extracted from `SiftPreaggIndexSpec` for dirty planning.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPlanSpecMeta {
     pub granularity: c_int,
@@ -162,7 +140,6 @@ pub struct CPlanSpecMeta {
     pub _pad1: u32,
     pub att_bloom: u64,
 }
-
 /// C-ABI mirror of `SiftRefreshTelemetry` (`src/core/f2/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -177,25 +154,15 @@ pub struct CRefreshTelemetry {
     pub defer_reasons: u16,
     pub _pad0: u32,
 }
-
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(super) static mut sift_test_dirty_plan_builds: u64;
     #[cfg(feature = "testing")]
     pub(super) static sift_test_derived_change_audit: bool;
-
 }
-
-pub(super) use crate::f2::preagg::common::MemoryContextDelete;
-
 pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
-
+pub(super) use crate::f2::preagg::common::MemoryContextDelete;
 pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_close;
-
-/// Checks whether `previous` records for `src_gen` support unsettled DV carry (`sift_derived_records_unsettled_carry_ok`).
-///
-/// # Safety
-/// `previous` must be null or valid.
 pub(crate) unsafe fn derived_records_unsettled_carry_ok(
     previous: *const SiftDerivedLedger,
     src_gen: u64,
@@ -205,7 +172,6 @@ pub(crate) unsafe fn derived_records_unsettled_carry_ok(
         return false;
     }
     let mut ok = false;
-    // SAFETY: zero live `Drop` locals; delegates to `sift_rs_derived_unsettled_carry_ok`.
     unsafe {
         let pos = sift_derived_lower(previous, src_gen);
         let get_fn: SiftRecGetTryFn = sift_derived_rec_get_try;
@@ -215,18 +181,12 @@ pub(crate) unsafe fn derived_records_unsettled_carry_ok(
     }
     ok
 }
-
-/// Checks whether epoch validation suffices for `ledger` (`sift_derived_epochs_sufficient`).
-///
-/// # Safety
-/// `index`, `ops`, and `ledger` must be valid.
 pub(crate) unsafe fn derived_epochs_sufficient(
     index: *mut sift_abi::HostRel,
     ops: *const c_void,
     meta: *const c_void,
     ledger: *const SiftDerivedLedger,
 ) -> bool {
-    // SAFETY: `index`, `ops`, and `ledger` are valid.
     unsafe {
         if (*ledger).header.derived_state != SIFT_DERIVED_READY {
             return false;
@@ -240,11 +200,6 @@ pub(crate) unsafe fn derived_epochs_sufficient(
         true
     }
 }
-
-/// Checks whether source part `source` is still current in `ledger` (`sift_derived_source_current`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_source_current(
     index: *mut sift_abi::HostRel,
@@ -258,12 +213,9 @@ pub(crate) unsafe fn sift_derived_source_current(
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SOURCE_CURRENT);
-    // SAFETY: zero live `Drop` locals across PG/ops calls.
     unsafe {
-        let lr = &*ledger;
-        let sr = &*source;
-        let mut validated = false;
-        let mut has_cd = sr.patched;
+        let (lr, sr) = (&*ledger, &*source);
+        let (mut validated, mut has_cd) = (false, sr.patched);
         if !old.is_null()
             && lr.validated.count != 0
             && lr.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
@@ -338,11 +290,6 @@ pub(crate) unsafe fn sift_derived_source_current(
             || sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source)
     }
 }
-
-/// Fast-path `unchanged` check with optional testing audit (`sift_derived_source_checked`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_source_checked(
     index: *mut sift_abi::HostRel,
@@ -355,7 +302,6 @@ pub(crate) unsafe fn derived_source_checked(
     plan: *const c_void,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
 ) -> bool {
-    // SAFETY: `source` is valid.
     unsafe {
         if !(*source).unchanged {
             return sift_derived_source_current(
@@ -371,11 +317,6 @@ pub(crate) unsafe fn derived_source_checked(
         true
     }
 }
-
-/// Checks whether a source part's payloads have reached repack threshold (`sift_derived_part_needs_repack`).
-///
-/// # Safety
-/// `previous` must be null or valid.
 pub(crate) unsafe fn derived_part_needs_repack(
     previous: *const SiftDerivedLedger,
     part_gen: u64,
@@ -383,17 +324,14 @@ pub(crate) unsafe fn derived_part_needs_repack(
     if previous.is_null() {
         return false;
     }
-    // SAFETY: `previous` is valid.
     unsafe {
         let mut seen = [(0u64, 0u64, 0u64); 64];
-        let mut nseen = 0usize;
-        let mut nrecs = 0usize;
+        let (mut nseen, mut nrecs) = (0usize, 0usize);
         let mut pos = sift_derived_lower(previous, part_gen);
         let mut rec = MaybeUninit::<SiftDerivedRecord>::zeroed();
         while sift_derived_next_record(previous, part_gen, &mut pos, rec.as_mut_ptr()) {
             let r = rec.assume_init_ref();
-            let pid = r.link.derived_gen;
-            let rec_total = u64::from(r.part.ngranules);
+            let (pid, rec_total) = (r.link.derived_gen, u64::from(r.part.ngranules));
             let rec_live = u64::from(record_granule_span(r));
             if pid == 0 || rec_total == 0 {
                 continue;
@@ -427,11 +365,6 @@ pub(crate) unsafe fn derived_part_needs_repack(
         false
     }
 }
-
-/// Builds a snapshot-bound dirty-range plan (`sift_derived_dirty_plan_build`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_dirty_plan_build(
     heap: *mut sift_abi::HostRel,
@@ -452,7 +385,6 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
     scan_cap: u64,
     out: *mut CDerivedDirtyPlan,
 ) {
-    // SAFETY: zero live `Drop` locals across PG allocations / ops calls.
     unsafe {
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
         let cx = sift_mem_allocset_create(outer.cast(), c"sift derived dirty plan".as_ptr());

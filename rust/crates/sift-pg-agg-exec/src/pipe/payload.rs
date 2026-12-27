@@ -1,34 +1,25 @@
-//! Live C-ABI replacement for `src/agg/pipe_payload.c` (110 LOC).
-//!
-//! Thread-safe payload gather and pair-batch materialization for `SiftAggPipe`.
-use crate::host::{sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
-use crate::scan::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
-use crate::spill::rows_abi::SIFT_VEC_ALIGN;
-use crate::spill::rows_abi::SIFT_VEC_PAD;
-use core::mem::{align_of, size_of};
-use core::ptr;
-use sift_pg_base::abi::consts::SSC_STR;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
+use crate::abi::handles::sift_agg_pipe_level_of;
+use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeBatch};
 use crate::abi::vec::allocate;
 use crate::abi::vec::{SVEC_DATUM, SVEC_STRVIEW};
+use crate::host::{sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
+use crate::scan::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::abi_star::CSiftStarDim;
+use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use core::mem::{align_of, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeBatch};
-
-use crate::abi::handles::sift_agg_pipe_level_of;
+use sift_pg_base::abi::consts::SSC_STR;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn batch_new(
     p: *mut CSiftAggPipe,
     own_from: i32,
 ) -> Result<*mut CSiftAggPipeBatch, SiftError> {
     unsafe {
         let p = &*p;
-        let cx = p.cx;
-        let n = p.nslots as usize;
+        let (cx, n) = (p.cx, p.nslots as usize);
         let zero = |bytes: usize| allocate(cx, bytes.max(1), 8, true);
         let b = allocate(
             cx,
@@ -63,11 +54,6 @@ pub(crate) unsafe fn level_of(
         Ok((*p).lvl[idx])
     }
 }
-
-/// Rust entrypoint for `sift_agg_pipe_level_of`.
-///
-/// # Safety
-/// `p` and `out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_agg_pipe_level_of(
     p: *mut CSiftAggPipe,
     l: i32,
@@ -76,11 +62,6 @@ pub unsafe fn sift_rs_agg_pipe_level_of(
 ) -> SiftStatus {
     unsafe { crate::common::status(level_of(p, l).map(|batch| *out = batch), err) }
 }
-
-/// Gathers payload columns of dimension `d` into batch `b` (thread-safe).
-///
-/// # Safety
-/// `p`, `dim`, `b`, `dim_row` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_pipe_gather_payload(
     p: *mut CSiftAggPipe,
     d: i32,
@@ -89,15 +70,12 @@ pub unsafe extern "C" fn sift_agg_pipe_gather_payload(
     dim_row: *const u32,
     n: u32,
 ) {
-    // SAFETY: `p`, `dim`, `b`, and `dim_row` are valid pointers.
     unsafe {
-        let p = &*p;
-        let dim_ref = &*dim;
+        let (p, dim_ref) = (&*p, &*dim);
         let b = &mut *b;
         let xdim = &(*(*p.spec).ext).dim[d as usize];
         let npay = xdim.npay;
         let pay_base = p.pay_slot[d as usize];
-
         for c in 0..npay {
             let s = (pay_base + c) as usize;
             let valid = b.valid.add(s * VEC_WORDS);
@@ -110,7 +88,6 @@ pub unsafe extern "C" fn sift_agg_pipe_gather_payload(
             vec.all_valid = false;
             vec.dense = true;
             vec.r#type = slot_type;
-
             if slot_type == SVEC_STRVIEW {
                 sift_star_gather_str(dim, c, dim_row, n as u16, slot_data.cast(), valid);
             } else if slot_type == SVEC_DATUM && dim_ref.shape.pcls[c as usize] == SSC_STR {
@@ -127,11 +104,6 @@ pub unsafe extern "C" fn sift_agg_pipe_gather_payload(
         }
     }
 }
-
-/// Null-fills payload columns of dimension `d` (thread-safe).
-///
-/// # Safety
-/// `p`, `dim`, `b` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_pipe_null_payload(
     p: *mut CSiftAggPipe,
     d: i32,
@@ -139,7 +111,6 @@ pub unsafe extern "C" fn sift_agg_pipe_null_payload(
     b: *mut CSiftAggPipeBatch,
     n: u32,
 ) {
-    // SAFETY: reads `npay` and zeroes `p->dim_row[0..n]` before gathering.
     unsafe {
         let xdim = &(*(*(*p).spec).ext).dim[d as usize];
         if xdim.npay == 0 {
@@ -150,11 +121,6 @@ pub unsafe extern "C" fn sift_agg_pipe_null_payload(
         sift_agg_pipe_gather_payload(p, d, dim, b, dim_row, n);
     }
 }
-
-/// Gathers `m` pairs `idx[0..m]` from `b` into `nb` for slots `0..own` (thread-safe).
-///
-/// # Safety
-/// `p`, `nb`, `b`, `idx` must be valid pointers.
 pub unsafe fn sift_agg_pipe_pairs_of(
     p: *const CSiftAggPipe,
     nb: *mut CSiftAggPipeBatch,
@@ -163,12 +129,9 @@ pub unsafe fn sift_agg_pipe_pairs_of(
     idx: *const u32,
     m: u32,
 ) {
-    // SAFETY: `p`, `nb`, `b`, and `idx` are valid pointers.
     unsafe {
-        let p = &*p;
-        let b_ref = &*b;
+        let (p, b_ref) = (&*p, &*b);
         let nb_ref = &mut *nb;
-
         for s in 0..(own.max(0) as usize) {
             let src = b_ref.vec.add(s);
             if !(*src).data.is_null() {
@@ -210,11 +173,6 @@ pub unsafe fn sift_agg_pipe_pairs_of(
         own_sel.has_sel = false;
     }
 }
-
-/// Builds the pair batch for dimension `d` (thread-safe when level `d + 1` is pre-allocated).
-///
-/// # Safety
-/// `p`, `b`, `idx`, `dim_row` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_pipe_pairs_batch(
     p: *mut CSiftAggPipe,
     d: i32,
@@ -223,7 +181,6 @@ pub unsafe extern "C" fn sift_agg_pipe_pairs_batch(
     dim_row: *const u32,
     m: u32,
 ) -> *mut CSiftAggPipeBatch {
-    // SAFETY: level `d + 1` is fetched or allocated; pay_slot and dim are valid for `d`.
     unsafe {
         let mut nb = (*p).lvl[(d + 1) as usize];
         if nb.is_null() {

@@ -8,10 +8,6 @@ use core::slice;
 use sift_abi::pg::FLOAT8OID;
 use sift_agg_exec::topn_scan::{TopnColData, TopnColView, VEC_I32, scan_table_batch};
 use sift_host::SiftError;
-/// Scans one Top-N table batch with leading-key theta pruning (`tbl_scan` inner loop).
-///
-/// # Safety
-/// All pointers must cover their declared lengths (`n`, `nkeys`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn scan_batch(
     n: u32,
@@ -25,7 +21,6 @@ pub unsafe fn scan_batch(
     allow_tie: bool,
     tournament: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nu = n as usize;
         let nku = nkeys.max(0) as usize;
@@ -40,7 +35,6 @@ pub unsafe fn scan_batch(
             opt_slice(key_typids, nku),
         );
         let mut cols: Vec<TopnColView<'_>> = Vec::with_capacity(nku);
-
         for k in 0..nku {
             let v = &*kv_ptrs[k];
             let valid = (!v.valid.is_null()).then(|| slice::from_raw_parts(v.valid, nwords));
@@ -57,7 +51,6 @@ pub unsafe fn scan_batch(
                 data,
             });
         }
-
         let theta = || {
             let (mut value, mut null) = (0, false);
             let available = sift_tourn_theta(tournament.cast(), &mut value, &mut null);

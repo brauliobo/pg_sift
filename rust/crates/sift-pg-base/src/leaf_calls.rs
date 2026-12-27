@@ -13,12 +13,10 @@ macro_rules! pg_leaf_calls {
         unsafe extern "C" {
             $(fn $leaf($($slot: $crate::pg_leaf_calls!(@type slot_type!($slot) $(, $out)?),)* err: *mut SiftErrBuf) -> SiftStatus;)*
         }
-
         #[inline]
         pub(crate) unsafe fn $name($op: u32, $state: &mut $ty, $err: *mut SiftErrBuf) -> SiftStatus {
             let key = $key;
             $(let [$($binding),+] = &mut $state.$field;)+
-            // SAFETY: the caller supplies live PostgreSQL handles. Outputs borrow disjoint fields for one call.
             unsafe {
                 match key {
                     $($case => $leaf($($crate::pg_leaf_calls!(@arg $slot $($out)?),)* $err),)*

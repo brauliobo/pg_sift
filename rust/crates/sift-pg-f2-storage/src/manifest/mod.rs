@@ -1,5 +1,3 @@
-//! Live C-ABI FFI for Format 2 FSM, Manifest, ColDelta, and KeyJournal (`f2::manifest`).
-
 pub mod aux;
 pub mod batch;
 pub mod col_delta;
@@ -37,9 +35,7 @@ pub mod tail_xlog;
 pub mod tierdir;
 pub mod vm_xlog_rt;
 pub mod wide_cache_rt;
-
 pub use common::*;
-
 pub mod legacy_fsm {
     pub use super::common::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse};
     pub use super::{
@@ -48,7 +44,6 @@ pub mod legacy_fsm {
         mf::rt_read as mf_rt_read,
     };
 }
-
 pub mod legacy_r3 {
     pub use super::fm;
 }

@@ -1,65 +1,41 @@
-//! Rust implementation of Sift Join Filter (SIP) planner path generation
-//! migrated from `src/host_pg/agg_exec_inset_sip.c`.
-
 use super::native;
-use crate::abi::consts::NO_LOCK;
-use crate::ile::leaf;
-use crate::plan::host::client::bitmap;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::Ordering;
-use sift_cost::model::SIFT_TABLE_VET_OPS;
-
-use sift_abi::agg::{SVEC_DATUM, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
-use sift_abi::pg::{FIRST_NORMAL_OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID};
-use sift_host::SiftError;
-
-use crate::hooks::pg_op;
-use crate::hooks::{sift_rs_sip_kept_share, sift_rs_sip_par_div, sift_rs_sip_same_domain};
-use crate::ile_pg_entry;
-use sift_pg_agg_abi::core_misc::sift_enable_agg;
-use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-
-use crate::ile::pg::MutAction;
-use crate::ile::pg::TAG_OPEXPR;
-use crate::ile::pg::TAG_PLACEHOLDER_VAR;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::get_base_type;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_append_int;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::list_nth_oid;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::nodes_equal;
-use crate::ile::pg::pg_alloc_in;
-use crate::ile::pg::pg_globals;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::tree_mutate;
-use crate::ile::pg::u64_ptr;
-
 use super::util::rel_par_ok_impl;
+use crate::abi::consts::NO_LOCK;
 use crate::abi::consts::{
     BMS_SINGLETON, JOIN_LEFT, JOIN_SEMI, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION,
     SIFT_SIP_PRIV_DIM_QUALS, SIFT_SIP_PRIV_FACT_QUALS,
 };
-
+use crate::hooks::pg_op;
+use crate::hooks::{sift_rs_sip_kept_share, sift_rs_sip_par_div, sift_rs_sip_same_domain};
+use crate::ile::leaf;
+use crate::ile::pg::{
+    MutAction, TAG_OPEXPR, TAG_PLACEHOLDER_VAR, copy_object, get_base_type, list_append,
+    list_append_int, list_len, list_nth, list_nth_oid, node_tag, nodes_equal, pg_alloc_in,
+    pg_globals, ptr_u64, tree_mutate, u64_ptr,
+};
+use crate::ile_pg_entry;
+use crate::plan::host::client::bitmap;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::agg::{SVEC_DATUM, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
+use sift_abi::pg::{FIRST_NORMAL_OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID};
+use sift_cost::model::SIFT_TABLE_VET_OPS;
+use sift_host::SiftError;
+use sift_pg_agg_abi::core_misc::sift_enable_agg;
+use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 const SIFT_AGG_SIP_DIM_ROWS: f64 = (1u32 << 20) as f64;
 const SIFT_AGG_SIP_DIM_KEEP: f64 = 0.5;
 const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
 const SIFT_INDEX_DESCENT_OPS: f64 = 27.0;
-use crate::abi::consts::BMS_MULTIPLE;
-use crate::abi::consts::JOIN_FULL;
-
+use crate::abi::consts::{BMS_MULTIPLE, JOIN_FULL};
 /* ---- SIP planner path generation ---- */
-
 struct SipJoin {
     fact_key: *mut c_void,
     dim_key: *mut c_void,
     dim: *mut c_void,
     kept: f64,
 }
-
 fn sip_scan_expr(n: *mut c_void) -> Result<*mut c_void, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
@@ -72,7 +48,6 @@ fn sip_scan_expr(n: *mut c_void) -> Result<*mut c_void, SiftError> {
         Ok(MutAction::Recurse)
     })
 }
-
 fn sip_to_fact(n: *mut c_void, j: &SipJoin) -> Result<*mut c_void, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
@@ -84,7 +59,6 @@ fn sip_to_fact(n: *mut c_void, j: &SipJoin) -> Result<*mut c_void, SiftError> {
         Ok(MutAction::Recurse)
     })
 }
-
 fn sip_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -99,7 +73,6 @@ fn sip_path(
     let ix = u64_ptr::<c_void>(sw[3]);
     let src_in_ptr = u64_ptr::<SiftAggInputC>(sw[4]);
     let lead_att = sw[5] as i64 as i16;
-    // SAFETY: `src_in_ptr` points to valid `SiftAggRelSource.input`.
     let mut inp = unsafe { *src_in_ptr };
     let slot = sip_add_key_col_impl(&mut inp, j.fact_key)?;
     if slot < 0 {
@@ -129,7 +102,6 @@ fn sip_path(
         core::ptr::null_mut(),
         core::ptr::null_mut(),
     )?;
-
     let mut sys: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for i in 0..list_len(br)? {
         let cl = native::restriction_raw((ptr_u64(list_nth(br, i)?)) as *mut _)?[0];
@@ -144,7 +116,6 @@ fn sip_path(
     if first >= 0 && first < -fl_low {
         return Ok(false);
     }
-
     let heap = native::close_ptr(0, u64::from(heapoid), NO_LOCK as u64)?;
     let hnatts = (native::close_raw(4, ptr_u64(heap), 0)?[1] as i32).max(1) as usize;
     let mut atts = vec![0i16; hnatts];
@@ -163,7 +134,6 @@ fn sip_path(
         nc,
         cslots.as_mut_ptr(),
     )?;
-
     let fk_att = ((pg_op(10, ptr_u64(j.fact_key), 0, 0)? >> 16) & 0xffff) as i16;
     let src_elem_ptr = native::source_at_ptr(srcs as *mut _, src_idx as u64)?;
     let price = |mode: u64| -> Result<(f64, f64), SiftError> {
@@ -276,7 +246,6 @@ fn sip_path(
     } else {
         cover = false;
     }
-
     let dw = native::rel_info_raw(j.dim as *mut _)?;
     let dim_rti = dw[0] as u32;
     let dim_par = (dw[3] & 2) != 0;
@@ -299,7 +268,6 @@ fn sip_path(
     ] {
         ints = list_append_int(ints.cast(), v)?.cast();
     }
-
     let mut pushed: *mut sift_abi::PgList = ptr::null_mut();
     let mut pr_buf = [0u64; 5202];
     for i in 0..list_len(br)? {
@@ -373,7 +341,6 @@ fn sip_path(
     }
     Ok(true)
 }
-
 fn sip_try_join(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
@@ -382,7 +349,6 @@ fn sip_try_join(
     collid: u32,
     pushed: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let lv = native::plain_var_ptr(l as *mut _)?;
         let rv = native::plain_var_ptr(r as *mut _)?;
@@ -428,7 +394,6 @@ fn sip_try_join(
         let dim_tuples = f64::from_bits(dw[4]);
         let dim_rows = f64::from_bits(dw[5]);
         let dim_br = u64_ptr::<c_void>(dw[6]);
-
         let mut semi = false;
         let jil = u64_ptr::<c_void>(rootw[1]);
         for i in 0..list_len(jil)? {
@@ -533,7 +498,6 @@ fn sip_try_join(
         Ok(false)
     }
 }
-
 fn sip_std_merge(ri: *const c_void) -> Result<bool, SiftError> {
     let riw = native::restriction_raw(ri as *mut _)?;
     let cl = u64_ptr::<c_void>(riw[0]);
@@ -553,7 +517,6 @@ fn sip_std_merge(ri: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_rel_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -675,7 +638,6 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
         Ok(())
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_plan_init(
     rel: *mut c_void,
@@ -698,7 +660,6 @@ pub unsafe extern "C" fn sift_agg_sip_plan_init(
         )
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_plan_path(
     root: *mut sift_abi::HostPlannerInfo,
@@ -721,7 +682,6 @@ pub unsafe extern "C" fn sift_agg_sip_plan_path(
         )
     })
 }
-
 pub fn sip_read_attrs_impl(
     heap: *mut sift_abi::HostRel,
     exprs: *const sift_abi::PgList,
@@ -740,14 +700,12 @@ pub fn sip_read_attrs_impl(
         if aw[1] == 0
             && (whole_row || native::bitmap_bool(ptr_u64(attrs), 1, (a - fl_low) as i64 as u64)?)
         {
-            // SAFETY: `atts` has room for `natts` entries.
             unsafe { *atts.add(n as usize) = a as i16 };
             n += 1;
         }
     }
     Ok(n)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_read_attrs(
     heap: *mut sift_abi::HostRel,
@@ -757,7 +715,6 @@ pub unsafe extern "C" fn sift_agg_sip_read_attrs(
 ) -> c_int {
     ile_pg_entry!(0, { sip_read_attrs_impl(heap, exprs, relid, atts) })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
     rel: *mut c_void,
@@ -788,7 +745,6 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
             false,
         )?
         .cast::<bool>();
-        // SAFETY: caller provides writable output pointers.
         unsafe {
             *attnos = a_ptr;
             *nattrs = na;
@@ -798,7 +754,6 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
         Ok(())
     })
 }
-
 pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const c_void) -> Result<c_int, SiftError> {
     let vt = pg_op(10, ptr_u64(v), 0, 1)? as u32;
     let t = get_base_type(vt)?;
@@ -819,11 +774,6 @@ pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const c_void) -> Result
         core::ptr::null_mut(),
     )? as i64 as c_int)
 }
-
-pub unsafe fn sift_agg_sip_add_key_col(inp: *mut SiftAggInputC, v: *const c_void) -> c_int {
-    ile_pg_entry!(-1, { sip_add_key_col_impl(inp, v) })
-}
-
 pub fn sip_covered_impl(
     inp: *mut SiftAggInputC,
     relid: u32,
@@ -832,7 +782,6 @@ pub fn sip_covered_impl(
     n: c_int,
     slots: *mut c_int,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut with = *inp;
         let na = n.max(0) as usize;
@@ -855,17 +804,4 @@ pub fn sip_covered_impl(
         *inp = with;
         Ok(true)
     }
-}
-
-pub unsafe fn sift_agg_sip_covered(
-    inp: *mut SiftAggInputC,
-    relid: u32,
-    heapoid: u32,
-    atts: *const i16,
-    n: c_int,
-    slots: *mut c_int,
-) -> bool {
-    ile_pg_entry!(false, {
-        sip_covered_impl(inp, relid, heapoid, atts, n, slots)
-    })
 }

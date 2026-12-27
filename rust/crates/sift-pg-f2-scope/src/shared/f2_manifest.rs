@@ -1,10 +1,8 @@
 pub use sift_pg_f2_storage::manifest::common::CSiftTailCoarse;
-pub use sift_pg_f2_storage::manifest::fsm::release_guard::CSiftUncommittedGuard;
-pub use sift_pg_f2_storage::manifest::fsm::release_guard::CSiftUncommittedPart;
-pub use sift_pg_f2_storage::manifest::rt::bulk::CSiftChainReadSpec;
-pub use sift_pg_f2_storage::manifest::rt::bulk::CSiftChainSpec;
-pub use sift_pg_f2_storage::manifest::rt::bulk::SiftBlkAllocFn;
-pub use sift_pg_f2_storage::manifest::rt::bulk::SiftChainFillFn;
-pub use sift_pg_f2_storage::manifest::rt::bulk::SiftChainPageFn;
-pub use sift_pg_f2_storage::manifest::rt::inspect::CManifestMaintainResult;
-pub use sift_pg_f2_storage::manifest::rt::inspect::CSiftF2Free;
+pub use sift_pg_f2_storage::manifest::fsm::release_guard::{
+    CSiftUncommittedGuard, CSiftUncommittedPart,
+};
+pub use sift_pg_f2_storage::manifest::rt::bulk::{
+    CSiftChainReadSpec, CSiftChainSpec, SiftBlkAllocFn, SiftChainFillFn, SiftChainPageFn,
+};
+pub use sift_pg_f2_storage::manifest::rt::inspect::{CManifestMaintainResult, CSiftF2Free};

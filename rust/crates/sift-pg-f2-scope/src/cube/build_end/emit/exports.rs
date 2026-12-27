@@ -1,24 +1,15 @@
-//! Split submodule of `emit`.
-
 use super::*;
-
-/// FFI entrypoint for `sift_sbld_emit`.
-///
-/// # Safety
-/// `b` must be valid; `out` and `output` may be null.
 pub unsafe fn sift_rs_f2a_sbld_emit(
     b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
     output: *mut SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = bld_view(b);
         let em_pool = crate::f2::cube::palloc_in(v.run_cx, size_of::<SiftScopePoolC>(), true)
             .cast::<SiftScopePoolC>();
-        let mut st = ptr::null_mut();
-        let mut em_pool_inited = false;
+        let (mut st, mut em_pool_inited) = (ptr::null_mut(), false);
         let status = build_end_emit(b, out, output, &mut st, em_pool, &mut em_pool_inited, err);
         if status.is_ok() {
             if em_pool_inited {
@@ -34,18 +25,12 @@ pub unsafe fn sift_rs_f2a_sbld_emit(
         status
     }
 }
-
-/// FFI entrypoint for `sift_scope_build_end`.
-///
-/// # Safety
-/// `b` must be valid; `out` and `stats` may be null.
 pub unsafe fn sift_rs_f2a_scope_build_end(
     b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b);
@@ -57,7 +42,6 @@ pub unsafe fn sift_rs_f2a_scope_build_end(
         } else {
             sift_rs_f2a_sbld_runs_end(b, out, err)
         });
-
         let pb = *v.pool_budget_ptr;
         if !pb.is_null() && (*pb).live_cx == v.mcxt {
             (*pb).live_cx = ptr::null_mut();
@@ -66,7 +50,6 @@ pub unsafe fn sift_rs_f2a_scope_build_end(
         sift_f2a_bld_stats_copy(b, stats);
         *v.closed = true;
         sift_f2a_mcxt_delete(v.mcxt);
-
         SiftStatus::Ok
     }
 }

@@ -1,8 +1,4 @@
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-
-use sift_abi::HostMemCtx;
-
+use super::*;
 use crate::common::{host_alloc_in, host_free_ptr};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX,
@@ -13,13 +9,13 @@ use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::pred::{
     CSiftPredSet, pred_in_i64_inner, sift_f2_collation_undecided, str_pred_in_inner,
 };
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
+use sift_abi::SiftErrBuf;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
 };
-
-use super::*;
-use sift_abi::SiftErrBuf;
-
 #[inline]
 pub(super) const fn trunc_boundary_aligned(kind: u8, op: u32, mut b: i64) -> bool {
     let is_date = kind == SIFT_PDIM_MONTH || trunc_is_date(kind);
@@ -49,7 +45,6 @@ pub(super) const fn trunc_boundary_aligned(kind: u8, op: u32, mut b: i64) -> boo
     }
     preagg_trunc_aligned(tk, b)
 }
-
 #[inline]
 unsafe fn valid_row_dim_pred<'a>(
     d: *const SiftColDef,
@@ -58,7 +53,6 @@ unsafe fn valid_row_dim_pred<'a>(
     if d.is_null() || p.is_null() {
         return None;
     }
-    // SAFETY: `d` and `p` are non-null and valid per caller contract.
     unsafe {
         if !sift_agg_preagg_row_dim(d) {
             return None;
@@ -70,18 +64,11 @@ unsafe fn valid_row_dim_pred<'a>(
         Some((dr, &*p))
     }
 }
-
-/// Returns whether predicate `p` on leaf `d` can be evaluated on a cube dimension of `kind`
-/// (`sift_agg_preagg_pred_on_dim`).
-///
-/// # Safety
-/// `d` and `p` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(
     d: *const SiftColDef,
     p: *const SiftColPred,
     kind: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let kind = kind as u8;
         let Some((dr, pr)) = valid_row_dim_pred(d, p) else {
@@ -133,7 +120,6 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(
             let v0 = &*pr.vals;
             return !v0.isnull && !v0.overflow && trunc_boundary_aligned(kind, pr.op, v0.v.i);
         }
-
         if pr.nvals > 0 && !pr.vals.is_null() {
             let vals = slice::from_raw_parts(pr.vals, pr.nvals as usize);
             if vals.iter().any(|v| v.isnull || v.overflow) {
@@ -160,10 +146,8 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(
         }
     }
 }
-
 #[inline(always)]
 unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: *const SiftColPred, x: i64) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &*p;
         match pr.op {
@@ -180,11 +164,6 @@ unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: *const SiftColPred, x: i64) -> 
         }
     }
 }
-
-/// Fast inline helper for `sift_agg_preagg_dim_passes` so internal callers inline cleanly.
-///
-/// # Safety
-/// `cd`, `grp`, and `p` must be valid; `dicts` and `ps` must be valid when required.
 #[inline(always)]
 pub(crate) unsafe fn dim_passes_inner(
     cd: *const CSiftPreaggCubeDesc,
@@ -194,7 +173,6 @@ pub(crate) unsafe fn dim_passes_inner(
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cd.is_null() || grp.is_null() || p.is_null() || d < 0 {
             return false;
@@ -246,11 +224,6 @@ pub(crate) unsafe fn dim_passes_inner(
         false
     }
 }
-
-/// Evaluates predicate `p` on cube dimension `d` of cell `grp` (`sift_agg_preagg_dim_passes`).
-///
-/// # Safety
-/// `cd`, `grp`, and `p` must be valid; `dicts` and `ps` must be valid when required.
 pub(crate) unsafe fn sift_agg_preagg_dim_passes(
     cd: *const CSiftPreaggCubeDesc,
     dicts: *const CSiftKeyDict,
@@ -259,10 +232,8 @@ pub(crate) unsafe fn sift_agg_preagg_dim_passes(
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
 ) -> bool {
-    // SAFETY: forwards to `dim_passes_inner`.
     unsafe { dim_passes_inner(cd, dicts, grp, d, p, ps) }
 }
-
 unsafe fn pred_dim_exc_ok(
     o: *const CSiftF2GranOffer,
     d: &SiftColDef,
@@ -271,7 +242,6 @@ unsafe fn pred_dim_exc_ok(
     hdr: &mut *const c_void,
     rec: &mut *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let or = &*o;
         if or.gd.is_null() || (d.flags & SIFT_COLD_ASTEXT) == 0 || kind != SIFT_PDIM_DICT32 {
@@ -280,7 +250,6 @@ unsafe fn pred_dim_exc_ok(
         if !def_has_kinds(d) {
             return false;
         }
-
         sift_f2e_pg_gran_hdr_chunk_no_overflow(
             o,
             phys,
@@ -290,7 +259,6 @@ unsafe fn pred_dim_exc_ok(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn classify_pred(
     o: *const CSiftF2GranOffer,
@@ -304,15 +272,12 @@ unsafe fn classify_pred(
     hdr: &mut *const c_void,
     rec: &mut *mut c_void,
 ) -> u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (or, pr) = (&*o, &*p);
         let phys = or.offer_leaf(pr.col);
-
         if sift_f2e_pg_bms_is_member(k as c_int, pb.implied) {
             return SIFT_PPRED_IMPLIED;
         }
-
         let mut exc = false;
         if phys >= 0 {
             if !or.gd.is_null() {
@@ -327,7 +292,6 @@ unsafe fn classify_pred(
                 }
             }
         }
-
         if *pb.pred_nf_dim.add(k) >= 0 && !exc {
             return SIFT_PPRED_CELL;
         }
@@ -379,7 +343,6 @@ unsafe fn classify_pred(
         }
         if !*pb.pred_zones_done.add(k) {
             let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys);
-
             *pb.pred_zones.add(k) = zs;
             *pb.pred_zones_done.add(k) = true;
         }
@@ -397,18 +360,11 @@ unsafe fn classify_pred(
         SIFT_PPRED_UNRESOLVED
     }
 }
-
-/// Checks whether `p` is a date bound eligible for partial-month splitting on a month dimension
-/// (`sift_agg_preagg_pred_partial_month_dim`).
-///
-/// # Safety
-/// `d` and `p` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_preagg_pred_partial_month_dim(
     d: *const SiftColDef,
     p: *const SiftColPred,
     kind: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let kind = kind as u8;
         let Some((dr, pr)) = valid_row_dim_pred(d, p) else {
@@ -436,14 +392,12 @@ pub unsafe extern "C" fn sift_agg_preagg_pred_partial_month_dim(
         (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&vi)
     }
 }
-
 unsafe fn find_partial_month_dim(
     o: &CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     p: *const SiftColPred,
     pb: &CSiftPreaggPredBind,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cd.is_null() || p.is_null() {
             return -1;
@@ -476,11 +430,6 @@ unsafe fn find_partial_month_dim(
         -1
     }
 }
-
-/// Classifies all predicates of an offered granule or whole part (`sift_agg_preagg_preds_pass_or_partial`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_preds_pass_or_partial`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
     o: *const CSiftF2GranOffer,
@@ -495,7 +444,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
     month_dim_out: *mut c_int,
     date_leaf_out: *mut c_int,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(month_dim_out, -1);
         sift_pg_base::guard::write_opt(date_leaf_out, -1);
@@ -513,13 +461,9 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
                 return SIFT_PPASS_NONE;
             }
         }
-
-        let mut hdr = ptr::null();
-        let mut rec = ptr::null_mut();
+        let (mut hdr, mut rec) = (ptr::null(), ptr::null_mut());
         let mut res = SIFT_PPASS_FULL;
-        let mut mdim = -1i32;
-        let mut dleaf = -1i32;
-
+        let (mut mdim, mut dleaf) = (-1i32, -1i32);
         for k in 0..npred.max(0) as usize {
             let pk = preds.add(k);
             let psk = if psets.is_null() {
@@ -560,11 +504,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
         res
     }
 }
-
-/// Checks whether every predicate passes directly (`sift_agg_preagg_preds_pass_dims`).
-///
-/// # Safety
-/// Delegates to `sift_agg_preagg_preds_pass_or_partial`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_preds_pass_dims(
     o: *const CSiftF2GranOffer,
@@ -576,7 +515,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_dims(
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CSiftPreaggPredBind,
 ) -> bool {
-    // SAFETY: delegates to `sift_agg_preagg_preds_pass_or_partial`.
     unsafe {
         sift_agg_preagg_preds_pass_or_partial(
             o,
@@ -593,12 +531,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_dims(
         ) == SIFT_PPASS_FULL
     }
 }
-
-/// Checks whether any unresolved predicate can never be zone-proven `Z_ALL` in any granule of the part
-/// (`sift_agg_preagg_preds_unusable_in_part_ex`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_preds_unusable_in_part_ex`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
     o: *const CSiftF2GranOffer,
@@ -611,7 +543,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
     pb: *mut CSiftPreaggPredBind,
     allow_partial: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if o.is_null() || pb.is_null() || npred == 0 {
             return false;
@@ -620,13 +551,10 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
         if or.gd.is_null() || !or.phys.is_null() || or.rows_pass || pbr.pred_class.is_null() {
             return false;
         }
-
         let mut dir: *const c_void = ptr::null();
         let mut hdr: *const c_void = ptr::null();
-        let mut rec = ptr::null_mut();
-        let mut unusable = false;
+        let (mut rec, mut unusable) = (ptr::null_mut(), false);
         let ng = crate::abi_readers::desc_ngranules(or.desc.cast());
-
         for k in 0..npred.max(0) as usize {
             let p = preds.add(k);
             let pcol = (*p).col;
@@ -663,7 +591,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
                 let (cur_z, cur_done) = (*pbr.pred_zones.add(k), *pbr.pred_zones_done.add(k));
                 if cur_z.is_null() && !cur_done {
                     let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys);
-
                     *pbr.pred_zones.add(k) = zs;
                     *pbr.pred_zones_done.add(k) = true;
                 }
@@ -677,8 +604,7 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
                 unusable = true;
                 break;
             }
-            let mut any_all = false;
-            let mut any_maybe = false;
+            let (mut any_all, mut any_maybe) = (false, false);
             let def = (*or.schema).cols.add(pcol as usize);
             for g in 0..ng {
                 let nrows = sift_f2e_pg_part_gran_nrows(
@@ -714,12 +640,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
         unusable
     }
 }
-
-/// Wrapper for `sift_agg_preagg_preds_unusable_in_part_ex(..., allow_partial = false)`
-/// (`sift_agg_preagg_preds_unusable_in_part`).
-///
-/// # Safety
-/// Delegates to `sift_agg_preagg_preds_unusable_in_part_ex`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part(
     o: *const CSiftF2GranOffer,
@@ -731,21 +651,18 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part(
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CSiftPreaggPredBind,
 ) -> bool {
-    // SAFETY: delegates to `sift_agg_preagg_preds_unusable_in_part_ex`.
     unsafe {
         sift_agg_preagg_preds_unusable_in_part_ex(
             o, pcx, preds, npred, psets, pred_dim, cd, pb, false,
         )
     }
 }
-
 pub(crate) struct CellRanges {
     bounds: [(usize, i64, u64); SIFT_PREAGG_MAX_DIMS],
     count: usize,
     mask: u16,
     pub(crate) remaining: c_int,
 }
-
 impl CellRanges {
     pub(crate) unsafe fn bind(
         cd: &CSiftPreaggCubeDesc,
@@ -764,7 +681,6 @@ impl CellRanges {
                 continue;
             }
             let dim = d as usize;
-            // SAFETY: each bound dimension corresponds to a validated predicate.
             let pred = unsafe { &*preds.add(k) };
             let kind = cd.dim_kind[dim];
             if !(kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)))
@@ -780,7 +696,6 @@ impl CellRanges {
                 ranges.remaining = (k + 1) as c_int;
                 break;
             }
-            // SAFETY: scalar comparisons have one non-null integer constant.
             let v = unsafe { (*pred.vals).v.i };
             let (lo, hi) = &mut bounds[dim];
             match pred.op {
@@ -809,7 +724,6 @@ impl CellRanges {
         }
         Some(ranges)
     }
-
     #[inline]
     pub(crate) fn passes(&self, group: &CSiftPreaggGroupHdr) -> bool {
         self.mask & group.dim_null_mask == 0
@@ -818,11 +732,6 @@ impl CellRanges {
                 .all(|&(d, lo, width)| group.keys[d].wrapping_sub(lo) as u64 <= width)
     }
 }
-
-/// Fast inline helper for `sift_agg_preagg_cell_preds_pass`.
-///
-/// # Safety
-/// `o`, `preds`, `cd`, `dicts`, `grp`, `pred_dim` must be valid; `psets` may be null.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cell_preds_pass_inner(
@@ -835,7 +744,6 @@ pub(crate) unsafe fn cell_preds_pass_inner(
     pred_dim: *const c_int,
     psets: *mut CSiftPredSet,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !o.is_null() {
             if (*o).rows_pass {

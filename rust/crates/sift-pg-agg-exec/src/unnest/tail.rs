@@ -1,45 +1,30 @@
-//! Direct C-ABI exports and thin bridges for `src/agg/unnest/{month_shift,cells,recordset,
-//! exists_lookup,array_test,test_dim,pairs_host}.c`, `src/agg/topn/{node,tbl_src}.c`,
-//! and `src/agg/par/{node_pg,exec_pg_ext}.c`, backed by `#![forbid(unsafe_code)]`
-//! `sift_agg_exec::agg_tail`.
-
+use crate::abi::spec::{
+    CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, SIFT_STAR_MAX_DIMS,
+};
+use crate::common::{agg_class_of_oid, opt_slice};
 use crate::consts::SIFT_AGG_MAX_DERIVE;
+use crate::consts::{SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS, SIFT_TOURN_MAX_K};
 use crate::host::{sift_rs_un_bs_set_all, sift_rs_un_gather_dict_strview};
 use crate::par::wordsink::SAGG_SRC_ATTR;
+use crate::scan::gather::sift_vec_gather;
+use crate::scan::stats::CSiftAggParWorkerStats;
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
+use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::shared::plan::consts::SSC_INT;
+use crate::unnest::leaf::CPgInterval;
+use crate::unnest::plan::{CSiftUnDeriveIns, CSiftUnEmit, sift_agg_elem_late};
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::agg::SVEC_DICT32;
-use sift_abi::agg::SVEC_STRVIEW;
-use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
-use sift_pg_base::abi::consts::SIFT_STAR_MAX_PAY;
-
+use core::{ptr, slice};
+use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_agg_exec::agg_tail::{
     array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull,
     is_plain_date_col, par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type,
     recfn_value_cast_fn, test_dim_rcol_attr_ok, topn_partition_payload, topn_tournament_rows,
     two_key_input_dim_ok,
 };
-
-use crate::abi::spec::{
-    CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, SIFT_STAR_MAX_DIMS,
-};
-use crate::common::agg_class_of_oid;
-use crate::common::opt_slice;
-use crate::scan::gather::sift_vec_gather;
-use crate::scan::stats::CSiftAggParWorkerStats;
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use crate::shared::plan::abi_star::CSiftStarDim;
-use crate::unnest::leaf::CPgInterval;
-use crate::unnest::plan::{CSiftUnDeriveIns, CSiftUnEmit, sift_agg_elem_late};
-
-use crate::consts::SIFT_AGG_XFLAG_VATT;
-use crate::consts::SIFT_AGG_XTESTS;
-use crate::consts::SIFT_TOURN_MAX_K;
 pub use sift_pg_base::abi::consts::SVD_PG_EXPR;
-
+use sift_pg_base::abi::consts::{SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY};
 /// Prefix of `SiftAggPgExpr` (`src/agg/expr/pg.h`) through `nin` (offset 64).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -58,7 +43,6 @@ struct CSiftAggPgExprHead {
     pub slot: *mut c_void,
     pub nin: c_int,
 }
-
 /// Mirror of `SiftUnArith` (`src/agg/two/ffi.h`, `SIFT_AGG_MAX_CASE + 1 == 5`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -67,10 +51,8 @@ struct CSiftUnArithHdr {
     pub r#in: [c_int; 5],
     pub f64_flags: [bool; 5],
 }
-
 #[inline]
 fn star_pay_null(d: &CSiftStarDim, pay: usize, row: usize) -> bool {
-    // SAFETY: caller ensures `pay` and `row` are in bounds for `d`.
     unsafe {
         if d.dense {
             ((*d.dnull[pay].add(row >> 6) >> (row & 63)) & 1) != 0
@@ -79,10 +61,8 @@ fn star_pay_null(d: &CSiftStarDim, pay: usize, row: usize) -> bool {
         }
     }
 }
-
 #[inline]
 fn star_pay_bits(d: &CSiftStarDim, pay: usize, row: usize) -> u64 {
-    // SAFETY: caller ensures `pay` and `row` are in bounds for `d`.
     unsafe {
         if !d.dense {
             return *d.col[d.shape.nkeys as usize + pay].add(row);
@@ -101,18 +81,11 @@ fn star_pay_bits(d: &CSiftStarDim, pay: usize, row: usize) -> u64 {
         }
     }
 }
-
 /* ---- 1. Direct C-ABI exports for month_shift.c & pairs_host.c (0 C lines!) ---- */
-
-/// Direct C-ABI export of `sift_agg_ldim_keys_unique` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `dim` must point to a valid `SiftStarDim`.
 pub unsafe fn sift_agg_ldim_keys_unique(dim: *const CSiftStarDim) -> bool {
     if dim.is_null() {
         return true;
     }
-    // SAFETY: `dim` is a valid `SiftStarDim` with initialized hash arrays when `!dense`.
     unsafe {
         let d = &*dim;
         if d.shape.nkeys == 0 {
@@ -148,11 +121,6 @@ pub unsafe fn sift_agg_ldim_keys_unique(dim: *const CSiftStarDim) -> bool {
         true
     }
 }
-
-/// Direct C-ABI export of `sift_agg_rdim_shift_interval` (`src/agg/expr/pg.h`).
-///
-/// # Safety
-/// `dim` and `out` must be valid pointers with `pay`/`row` in bounds.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
     dim: *const CSiftStarDim,
@@ -163,11 +131,9 @@ pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
     if dim.is_null() || out.is_null() || pay < 0 || (pay as usize) >= SIFT_STAR_MAX_PAY {
         return false;
     }
-    // SAFETY: `dim` and `out` are valid; `pay` and `row` are in bounds.
     unsafe {
         let d = &*dim;
-        let p = pay as usize;
-        let r = row as usize;
+        let (p, r) = (pay as usize, row as usize);
         if star_pay_null(d, p, r) {
             return false;
         }
@@ -188,11 +154,6 @@ pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
         true
     }
 }
-
-/// Direct C-ABI export of `sift_un_emit_derive_ins` (`src/agg/two/ffi.h`).
-///
-/// # Safety
-/// `em` must point to a valid `SiftUnEmit`.
 pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIns {
     let mut di = CSiftUnDeriveIns {
         ncols: 0,
@@ -205,7 +166,6 @@ pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIn
     if em.is_null() {
         return di;
     }
-    // SAFETY: `em` and its `spec`/`pg`/`pgslot`/`arith` pointers are valid.
     unsafe {
         let e = &*em;
         let sp = &*e.spec;
@@ -228,9 +188,7 @@ pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIn
     }
     di
 }
-
 /* ---- 2. Bridges for month_shift.c, cells.c, recordset.c, exists_lookup.c, array_test.c, test_dim.c ---- */
-
 #[inline]
 fn col_is_plain_date(c: &CSiftAggCol) -> bool {
     is_plain_date_col(
@@ -246,22 +204,10 @@ fn col_is_plain_date(c: &CSiftAggCol) -> bool {
         c.typid,
     )
 }
-
-/// Checks `is_plain_date_col` on a `SiftAggCol` (`month_shift.c`).
-///
-/// # Safety
-/// `dc` must point to a valid `SiftAggCol`.
 pub unsafe fn sift_rs_un_is_plain_date_col(dc: *const CSiftAggCol) -> bool {
-    // SAFETY: `dc` is null or valid.
     unsafe { dc.as_ref().is_some_and(col_is_plain_date) }
 }
-
-/// Finds the unique plain DATE column (1-based index) among `cols[..nin]`, or `0` if none/multiple.
-///
-/// # Safety
-/// `cols` must cover `nin` valid `SiftAggCol` entries.
 pub unsafe fn sift_rs_un_single_date_col(cols: *const CSiftAggCol, nin: c_int) -> c_int {
-    // SAFETY: caller provides `nin` valid `SiftAggCol`s.
     let sl = unsafe { opt_slice(cols, nin.max(0) as usize) };
     let mut found: c_int = 0;
     for (i, c) in sl.iter().enumerate() {
@@ -274,17 +220,10 @@ pub unsafe fn sift_rs_un_single_date_col(cols: *const CSiftAggCol, nin: c_int) -
     }
     found
 }
-
-/// Validates `rdim` interval payload var in `sift_agg_month_expr_jexpr` (`month_shift.c`).
-/// Returns `iv_pay` slot `>= 0` or `-1` on mismatch.
-///
-/// # Safety
-/// `x` must point to a valid `SiftAggExt`.
 pub unsafe fn sift_rs_un_rdim_iv_pay(x: *const CSiftAggExt, rdim: c_int, attno: c_int) -> c_int {
     if x.is_null() {
         return -1;
     }
-    // SAFETY: `x` and `x.rcol[..x.nrcol]` are valid.
     unsafe {
         let xe = &*x;
         if rdim < 0
@@ -311,11 +250,6 @@ pub unsafe fn sift_rs_un_rdim_iv_pay(x: *const CSiftAggExt, rdim: c_int, attno: 
         }
     }
 }
-
-/// Checks `two_key_input` dim branch and updates `*key_lookup_dims` (`src/agg/unnest/cells.c`).
-///
-/// # Safety
-/// `col` and `key_lookup_dims` must be valid pointers.
 pub unsafe fn sift_rs_un_two_key_dim_input(
     col: *const CSiftAggCol,
     lookup_dims: u32,
@@ -324,7 +258,6 @@ pub unsafe fn sift_rs_un_two_key_dim_input(
     if col.is_null() || key_lookup_dims.is_null() {
         return false;
     }
-    // SAFETY: `col` and `key_lookup_dims` are valid.
     unsafe {
         let c = &*col;
         if two_key_input_dim_ok(
@@ -341,11 +274,6 @@ pub unsafe fn sift_rs_un_two_key_dim_input(
         false
     }
 }
-
-/// Checks `filter_dist_only_notnull` over `spec->agg[..spec->naggs]` (`src/agg/unnest/cells.c`).
-///
-/// # Safety
-/// `spec` must point to a valid `SiftAggSpec`.
 pub unsafe fn sift_rs_un_filter_dist_only_notnull(
     spec: *const CSiftAggSpec,
     fclause_1based: c_int,
@@ -353,7 +281,6 @@ pub unsafe fn sift_rs_un_filter_dist_only_notnull(
     if spec.is_null() {
         return false;
     }
-    // SAFETY: `spec` and `spec.agg[..spec.naggs]` are valid.
     let aggs = unsafe {
         let sp = &*spec;
         opt_slice(sp.agg, sp.naggs.max(0) as usize)
@@ -362,17 +289,10 @@ pub unsafe fn sift_rs_un_filter_dist_only_notnull(
     let ks: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
     filter_dist_only_notnull(fclause_1based, &fcs, &ks)
 }
-
-/// Accumulates element slots read by `spec->ext` (`rcol` and `dim[].fsrc/fslot`) for
-/// `sift_agg_elem_filter_only` (`src/agg/unnest/cells.c`).
-///
-/// # Safety
-/// `x` may be null or valid `SiftAggExt`.
 pub unsafe fn sift_rs_un_ext_elem_slots(x: *const CSiftAggExt) -> u64 {
     if x.is_null() {
         return 0;
     }
-    // SAFETY: `x` is valid.
     let xe = unsafe { &*x };
     let mut mask = 0u64;
     let nr = xe.nrcol.clamp(0, xe.rcol.len() as c_int) as usize;
@@ -393,11 +313,6 @@ pub unsafe fn sift_rs_un_ext_elem_slots(x: *const CSiftAggExt) -> u64 {
     }
     mask
 }
-
-/// Classifies one key in `sift_agg_elem_cells_ok_f2` (`src/agg/unnest/cells.c`).
-///
-/// # Safety
-/// `k` must point to a valid `SiftAggCol`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_cells_classify_key(
     k: *const CSiftAggCol,
@@ -413,7 +328,6 @@ pub unsafe fn sift_rs_un_cells_classify_key(
     if k.is_null() {
         return 3;
     }
-    // SAFETY: `k` is valid.
     let col = unsafe { &*k };
     cells_f2_classify_key(
         allow_month,
@@ -430,15 +344,12 @@ pub unsafe fn sift_rs_un_cells_classify_key(
         attr_key_ok,
     ) as u32
 }
-
 pub fn sift_rs_un_recfn_cast_fn(vread: u32, typid: u32) -> u32 {
     recfn_value_cast_fn(vread, typid)
 }
-
 pub fn sift_rs_un_recfn_col_type(typid: u32) -> u32 {
     recfn_col_vec_type(typid, agg_class_of_oid(typid))
 }
-
 pub fn sift_rs_un_exists_types_compat(
     fn_type: u32,
     fn_base: u32,
@@ -447,20 +358,13 @@ pub fn sift_rs_un_exists_types_compat(
 ) -> bool {
     exists_types_compatible(fn_type, fn_base, lk_type, lk_base)
 }
-
 pub fn sift_rs_un_array_elem_type_ok(typid: u32) -> bool {
     array_elem_type_ok(typid)
 }
-
-/// Checks `test_dim_keys_ok` rcol attribute eligibility (`src/agg/unnest/test_dim.c`).
-///
-/// # Safety
-/// `rc` must point to a valid `SiftAggCol`.
 pub unsafe fn sift_rs_un_test_dim_rcol_attr_ok(rc: *const CSiftAggCol, is_json_vatt: bool) -> bool {
     if rc.is_null() {
         return false;
     }
-    // SAFETY: `rc` is valid.
     let c = unsafe { &*rc };
     test_dim_rcol_attr_ok(
         c.src,
@@ -472,34 +376,23 @@ pub unsafe fn sift_rs_un_test_dim_rcol_attr_ok(rc: *const CSiftAggCol, is_json_v
         c.typid,
     )
 }
-
 /* ---- 3. Pairs gather / late mask helpers (`pairs_host.c`) ---- */
-
-/// Computes `late_elem_mask_of` (`src/agg/unnest/pairs_host.c`).
-///
-/// # Safety
-/// `e` may be null or valid `SiftAggXElem`.
 pub unsafe fn sift_rs_un_late_elem_mask(e: *const CSiftAggXElem) -> u64 {
-    if e.is_null() {
-        return 0;
-    }
-    // SAFETY: `e` is valid.
-    let el = unsafe { &*e };
-    let nc = el.ncols.clamp(0, 64);
-    let mut mask = 0u64;
-    for i in 0..nc {
-        // SAFETY: `e` is valid.
-        if unsafe { sift_agg_elem_late(e, i) } {
-            mask |= 1u64 << (i as u32);
+    unsafe {
+        if e.is_null() {
+            return 0;
         }
+        let el = &*e;
+        let nc = el.ncols.clamp(0, 64);
+        let mut mask = 0u64;
+        for i in 0..nc {
+            if sift_agg_elem_late(e, i) {
+                mask |= 1u64 << (i as u32);
+            }
+        }
+        mask
     }
-    mask
 }
-
-/// Gathers fact + element vectors for `sift_un_pairs_emit` and sets `bs` (`pairs_host.c`).
-///
-/// # Safety
-/// All arrays must be valid for `ncols`, `nel`, and `m`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_pairs_gather(
     ncols: c_int,
@@ -516,7 +409,6 @@ pub unsafe fn sift_rs_un_pairs_gather(
     bs: *mut crate::abi::vec::CSiftBatchSel,
     m: u32,
 ) {
-    // SAFETY: caller provides valid arrays covering `ncols + nel` slots and `m` indices.
     unsafe {
         let nc = ncols.max(0) as usize;
         let ne = nel.max(0) as usize;
@@ -560,11 +452,6 @@ pub unsafe fn sift_rs_un_pairs_gather(
         sift_rs_un_bs_set_all(bs, m);
     }
 }
-
-/// Resolves non-attr/non-dim slot index for `sift_un_slot_of` (`pairs_host.c`); returns `-1` for attr/dim.
-///
-/// # Safety
-/// `c`, `flag_used`, `eused` must be valid pointers.
 pub unsafe fn sift_rs_un_non_attr_slot(
     c: *const CSiftAggCol,
     ncols: c_int,
@@ -576,7 +463,6 @@ pub unsafe fn sift_rs_un_non_attr_slot(
     if c.is_null() {
         return -1;
     }
-    // SAFETY: caller provides valid pointers.
     unsafe {
         let col = &*c;
         if col.src == SAGG_SRC_ATTR
@@ -603,26 +489,14 @@ pub unsafe fn sift_rs_un_non_attr_slot(
         -1
     }
 }
-
 /* ---- 4. Top-N helpers (`topn/node.c`, `topn/tbl_src.c`) ---- */
-
-/// Validates `(limit, offset)` for tournament sizing (`tournament_rows` in `topn/node.c`).
-///
-/// # Safety
-/// `rows_out` must be writable.
 pub unsafe fn sift_rs_topn_tournament_rows(limit: i64, offset: i64, rows_out: *mut u64) -> bool {
     let Some(r) = topn_tournament_rows(limit, offset, SIFT_TOURN_MAX_K as i64) else {
         return false;
     };
-    // SAFETY: caller guarantees `rows_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(rows_out, r) };
     true
 }
-
-/// Partitions `attnos[..nattrs]` into key columns vs payload columns (`topn_sort_rows`).
-///
-/// # Safety
-/// All array pointers must cover their respective lengths.
 pub unsafe fn sift_rs_topn_partition_payload(
     attnos: *const i16,
     nattrs: c_int,
@@ -637,7 +511,6 @@ pub unsafe fn sift_rs_topn_partition_payload(
     if na == 0 {
         return 0;
     }
-    // SAFETY: caller provides valid buffers for `na` and `nk`.
     unsafe {
         let at = slice::from_raw_parts(attnos, na);
         let ka = opt_slice(key_att, nk);
@@ -647,13 +520,7 @@ pub unsafe fn sift_rs_topn_partition_payload(
         topn_partition_payload(at, ka, kc, po, pp) as c_int
     }
 }
-
 /* ---- 5. Parallel scan stats & engine init (`par/node_pg.c`, `par/exec_pg_ext.c`) ---- */
-
-/// Accumulates one `SiftAggParWorkerStats` into `SiftAggScanStats` (`sift_agg_par_run`).
-///
-/// # Safety
-/// `stats` and `ws` must be valid pointers.
 pub unsafe fn sift_rs_par_accum_worker_to_scan_stats(
     stats: *mut CSiftAggScanStats,
     ws: *const CSiftAggParWorkerStats,
@@ -661,7 +528,6 @@ pub unsafe fn sift_rs_par_accum_worker_to_scan_stats(
     if stats.is_null() || ws.is_null() {
         return;
     }
-    // SAFETY: `stats` and `ws` are valid pointers.
     unsafe {
         let st = &mut *stats;
         let s = &*ws;
@@ -679,11 +545,6 @@ pub unsafe fn sift_rs_par_accum_worker_to_scan_stats(
         }
     }
 }
-
-/// Computes `part_spec.groups_est` and `scan_spec.groups_est` (`sift_agg_par_engine_make`).
-///
-/// # Safety
-/// `part_out` and `scan_out` must be writable when non-null.
 pub unsafe fn sift_rs_par_groups_est_split(
     groups_est: u64,
     radix_nparts: u32,
@@ -693,7 +554,6 @@ pub unsafe fn sift_rs_par_groups_est_split(
     scan_out: *mut u32,
 ) {
     let (p, s) = par_groups_est_split(groups_est, radix_nparts, share, scan_group_bytes);
-    // SAFETY: caller guarantees `part_out` is writable when non-null.
     unsafe {
         sift_pg_base::guard::write_opt(part_out, p as u32);
         sift_pg_base::guard::write_opt(scan_out, s as u32);

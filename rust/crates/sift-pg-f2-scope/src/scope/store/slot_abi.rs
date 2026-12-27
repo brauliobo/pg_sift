@@ -1,77 +1,40 @@
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_batch_alloc;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_batch_room;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_build_col_map;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_cdi_changes;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_cdi_gran_remaps;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_cdi_read_tids;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_cdi_snapshot_map;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_col_map_info;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_dv_read_stream;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_dv_stamp;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_dv_visible_rows;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_granule_point_f8;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_granule_point_ints;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_href_rows;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_in_xact_xid;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_l0_bounds_wanted;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_l0_slab_read;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_l0_slab_stamp;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_latest_snap;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_mcxt_alloc_huge;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_note_decoded;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_note_window;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_pag_single_day_check;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_granule_dir;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_granule_hdrlen;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_granule_into;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_nonnull_rows;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_ranges;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_tstride;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_read_vers;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_part_set_read_page;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_pdel_idx_chain;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_pdel_idx_has;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_pdel_may_hit_part;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_pend_del_stamp;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_pending_dead_head;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_proj_em_inc;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_read_mask;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_rowbuf_copy_cells;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_rowbuf_new;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_rowbuf_reparent;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_snap_is_mvcc;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_store_f2_rel;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_store_time_cols;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_tier_host_prime;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_tstride_build;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_xs_add;
-pub(crate) use crate::scope::store::pg::sift_pg_w5a_xs_bypass;
-use core::ffi::{c_char, c_void};
-use core::mem::{offset_of, size_of};
-
-use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::f2::cube::abi::{
-    SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopePairMapC, SiftScopeShapeC,
-};
-use crate::shared::CSiftPartitionEntry;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
 use super::caches::CSiftScopeSpan;
 use super::sibling_preagg_rt::CPreaggPart;
 use super::structs::{CScopeDv, CScopeParts, CScopeSlot};
-use crate::scope::store::cfg::structs::CGranuleView;
-use crate::scope::store::cfg::structs::CRowBuf;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
+use crate::f2::cube::abi::{
+    SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopePairMapC, SiftScopeShapeC,
+};
+use crate::scope::store::cfg::structs::{CGranuleView, CRowBuf, CScopeCfgFull};
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::over::core::CSiftMeasMask;
-
-pub(crate) use crate::shared::CSiftZone;
-
+pub(crate) use crate::scope::store::pg::{
+    sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_build_col_map,
+    sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps, sift_pg_w5a_cdi_read_tids,
+    sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info, sift_pg_w5a_dv_read_stream,
+    sift_pg_w5a_dv_stamp, sift_pg_w5a_dv_visible_rows, sift_pg_w5a_granule_point_f8,
+    sift_pg_w5a_granule_point_ints, sift_pg_w5a_href_rows, sift_pg_w5a_in_xact_xid,
+    sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_l0_slab_read, sift_pg_w5a_l0_slab_stamp,
+    sift_pg_w5a_latest_snap, sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_note_decoded,
+    sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir,
+    sift_pg_w5a_part_granule_hdrlen, sift_pg_w5a_part_read_granule_into,
+    sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_read_ranges,
+    sift_pg_w5a_part_read_tstride, sift_pg_w5a_part_read_vers, sift_pg_w5a_part_set_read_page,
+    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pdel_may_hit_part,
+    sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head, sift_pg_w5a_proj_em_inc,
+    sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_new,
+    sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_store_f2_rel,
+    sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build,
+    sift_pg_w5a_xs_add, sift_pg_w5a_xs_bypass,
+};
 /// Exact C ABI mirror of `SiftChainStamp` (32 bytes).
 pub(crate) use crate::shared::CChainStamp;
-
+use crate::shared::CSiftPartitionEntry;
+pub(crate) use crate::shared::CSiftZone;
+use core::ffi::{c_char, c_void};
+use core::mem::{offset_of, size_of};
+use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 /// Exact C ABI mirror of `SiftF2ScopeExcl` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -85,13 +48,10 @@ pub(crate) struct CScopeExcl {
     pub _pad1: u32,
     pub rows: *mut u16,
 }
-
 /// Exact C ABI mirror of `SiftPlanPartList` (32 bytes).
 pub(crate) use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
-
 /// Exact C ABI mirror of `SiftPlanSnapshot` (608 bytes).
 pub(crate) use crate::shared::CPlanSnapshot;
-
 /// Exact C ABI mirror of `SiftF2ScopeSlot` (full 1112 bytes with all Wave 5A fields).
 #[repr(C)]
 pub(crate) struct CScopeSlotFull {
@@ -150,7 +110,6 @@ pub(crate) struct CScopeSlotFull {
     pub end: u32,
     pub _pad8: u32,
 }
-
 /// Exact C ABI mirror of `SiftScopeRows` (full 2392 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -185,7 +144,6 @@ pub(crate) struct CScopeRowsFull {
     pub first_owners_pos: u64,
     pub first_owners_end: u64,
 }
-
 /// Exact C ABI mirror of `SiftF2sGranView` (168 bytes).
 #[repr(C)]
 pub(crate) struct CGranViewWrap {
@@ -200,7 +158,6 @@ pub(crate) struct CGranViewWrap {
     pub projected_all: bool,
     pub _pad1: [u8; 6],
 }
-
 /// Exact C ABI mirror of `SiftScopeZone` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -211,7 +168,6 @@ pub(crate) struct CScopeZone {
     pub has_min_max: bool,
     pub _pad: [u8; 3],
 }
-
 /// Exact C ABI mirror of `SiftScopeGranHead` (208 bytes).
 #[repr(C)]
 pub(crate) struct CScopeGranHead {
@@ -228,7 +184,6 @@ pub(crate) struct CScopeGranHead {
     pub nabsorbed: u32,
     pub _pad4: u32,
 }
-
 /// Exact C ABI mirror of `SiftScopeGranCube` (32 bytes).
 #[repr(C)]
 pub(crate) struct CScopeGranCube {
@@ -237,10 +192,8 @@ pub(crate) struct CScopeGranCube {
     pub days: *mut c_void,
     pub _pad: u64,
 }
-
 /// Exact C ABI mirror of `SiftTimeStride` (16 bytes).
 pub(crate) use crate::abi::sift_types::CTimeStride;
-
 /// Exact C ABI mirror of `SiftF2CachedSlabRef` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -250,7 +203,6 @@ pub(crate) struct CCachedSlabRef {
     pub is_href: bool,
     pub _pad: [u8; 3],
 }
-
 /// Exact C ABI mirror of `SiftBridgeUnnamed` (328 bytes).
 #[repr(C)]
 pub(crate) struct CBridgeUnnamed {
@@ -258,7 +210,6 @@ pub(crate) struct CBridgeUnnamed {
     pub part_id: u64,
     pub dead: *const c_void,
 }
-
 /// Exact C ABI mirror of `SiftF2ScopeRowSet` (4848 bytes) with full fields.
 #[repr(C)]
 pub(crate) struct CScopeRowSetFull {
@@ -300,7 +251,6 @@ pub(crate) struct CScopeRowSetFull {
     pub _pad6: u32,
     pub only_keys: *mut CScopeParts,
 }
-
 /// Exact C ABI mirror of `SiftF2ScopeAdded` (24 bytes, align 8).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -309,7 +259,6 @@ pub(crate) struct CScopeAdded {
     pub row: u32,
     pub _pad1: u32,
 }
-
 /// Exact C ABI mirror of `SiftScopeEntity` (168 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -337,7 +286,6 @@ pub(crate) struct CScopeEntityFull {
     pub meta_excl_covered: bool,
     pub _pad: [u8; 7],
 }
-
 /// Exact C ABI mirror of `SiftScopeGranSource` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -351,7 +299,6 @@ pub(crate) struct CScopeGranSourceFull {
     pub member_mask: *const c_void,
     pub part_preagg: *const c_void,
 }
-
 const _: () = {
     assert!(size_of::<CSiftZone>() == 24);
     assert!(size_of::<CChainStamp>() == 32);
@@ -392,13 +339,10 @@ const _: () = {
     assert!(offset_of!(CScopeGranHead, nabsorbed) == 200);
     assert!(size_of::<CBridgeUnnamed>() == 328);
 };
-
-/// Byte-offset accessors into `CScopeParts` for Wave 5A fields (verified against gcc probe).
 #[inline]
 pub(crate) unsafe fn parts_field<T>(p: *mut CScopeParts, off: usize) -> *mut T {
     unsafe { p.byte_add(off).cast::<T>() }
 }
-
 pub(crate) const OFF_PARTS_XCX: usize = 72;
 pub(crate) const OFF_PARTS_SCX: usize = 80;
 pub(crate) const OFF_PARTS_DCX: usize = 88;
@@ -444,12 +388,10 @@ pub(crate) const OFF_PARTS_LIVE_SIG_READY: usize = 7657;
 pub(crate) const OFF_PARTS_LIVE_DV_SIG: usize = 7664;
 pub(crate) const OFF_PARTS_LIVE_ALL_SETTLED: usize = 7672;
 pub(crate) const OFF_PARTS_LIVE_SETTLED_AFTER: usize = 7680;
-
 pub(crate) use super::pg_leaf::{
     sift_pg_corrupt as sift_pg_w5a_corrupt, sift_pg_seg_corrupt as sift_pg_w5a_seg_corrupt,
 };
 use super::pg_leaf::{sift_pg_part_open_desc, sift_pg_part_read_sec};
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
     rel: *mut HostRel,
@@ -460,7 +402,6 @@ pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
 ) -> SiftStatus {
     unsafe { sift_pg_part_open_desc(rel, d.cast(), part_id, out, err) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_read_section(
     rel: *mut HostRel,
@@ -472,9 +413,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_section(
 ) -> SiftStatus {
     unsafe { sift_pg_part_read_sec(rel, part, tag, len_out, out.cast(), err) }
 }
-
 pub(crate) use crate::f2::scope::store::pg_leaf::sift_pg_part_section as sift_pg_w5a_part_section;
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_granule_fits(
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -483,7 +422,6 @@ pub(crate) unsafe fn sift_pg_w5a_part_granule_fits(
 ) -> bool {
     unsafe { crate::host::sift_part_granule_fits(part, gs.cast(), gd.cast()) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_granule_head_ok(
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -492,14 +430,11 @@ pub(crate) unsafe fn sift_pg_w5a_part_granule_head_ok(
 ) -> bool {
     unsafe { crate::host::sift_part_granule_head_ok(part, rec, gd.cast()) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_xid_cache_init(xc: *mut c_void, snap: *mut sift_abi::HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
 }
-
 pub(crate) use crate::host::sift_vis_inserted_cached as sift_pg_w5a_vis_inserted_cached;
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_vis_granule_inserts_settled(
     d: *const CSiftPartDesc,
@@ -508,14 +443,11 @@ pub(crate) unsafe fn sift_pg_w5a_vis_granule_inserts_settled(
 ) -> bool {
     unsafe { crate::host::sift_vis_granule_inserts_settled(d.cast(), gd.cast(), xmin) }
 }
-
 pub(crate) use crate::f2::scope::store::absorb_rt::sift_pg_dv_granule as sift_pg_w5a_dv_granule;
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_rowbuf_free(rb: *mut CRowBuf) {
     unsafe { crate::host::sift_rowbuf_free(rb) };
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_entry_overlaps(
     e: *const CSiftPartitionEntry,
@@ -523,12 +455,10 @@ pub(crate) unsafe fn sift_pg_w5a_entry_overlaps(
 ) -> bool {
     unsafe { crate::host::sift_f2_entry_overlaps(e.cast(), ks.cast()) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_overlaps(d: *const CSiftPartDesc, ks: *const c_void) -> bool {
     unsafe { crate::host::sift_f2_part_overlaps(d.cast(), ks.cast()) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_bridge_is_replacement(
     p: *const CScopeParts,
@@ -536,7 +466,6 @@ pub(crate) unsafe fn sift_pg_w5a_bridge_is_replacement(
 ) -> bool {
     unsafe { super::bridge_skip::sift_f2s_bridge_is_replacement(p.cast(), part_gen) }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_bridge_unnamed(
     p: *const CScopeParts,
@@ -544,17 +473,11 @@ pub(crate) unsafe fn sift_pg_w5a_bridge_unnamed(
 ) -> *const CBridgeUnnamed {
     unsafe { super::bridge_skip::sift_f2s_bridge_unnamed(p.cast(), n_out).cast() }
 }
-
-pub(crate) use crate::f2::scope::common::sift_f2_rel_hash;
-
 pub(crate) use crate::f2::cube::api::sift_scope_build_em_live;
-
+pub(crate) use crate::f2::scope::common::sift_f2_rel_hash;
+pub(crate) use crate::f2::scope::store::list::decode_rt::scale_time as scale_time_i64;
 pub(crate) use sift_f2_rel_hash as sift_pg_w5a_f2_rel_hash;
 pub(crate) use sift_scope_build_em_live as sift_pg_w5a_scope_build_em_live;
-
-pub(crate) use crate::f2::scope::store::list::decode_rt::scale_time as scale_time_i64;
-
-/// Ensures an owned child MemoryContext exists in `*slot` under `p`'s chunk context.
 pub(crate) unsafe fn ensure_parts_cx(
     p: *mut CScopeParts,
     slot_off: usize,
@@ -573,7 +496,6 @@ pub(crate) unsafe fn ensure_parts_cx(
     }
     Ok(unsafe { (*slot).cast() })
 }
-
 pub(crate) unsafe fn reset_parts_gcx(
     p: *mut CScopeParts,
     err: *mut SiftErrBuf,
@@ -597,7 +519,6 @@ pub(crate) unsafe fn reset_parts_gcx(
     }
     Ok(*gcx_slot)
 }
-
 pub(crate) unsafe fn slot_part_open(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,

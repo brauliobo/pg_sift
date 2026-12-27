@@ -1,25 +1,5 @@
-//! Rust implementation of `qual` (`ql_ext_cb`, `fast_plain_btree_quals`,
-//! `sift_agg_doc_present_var`, `sift_agg_index_complete`, `sift_agg_index_qual`,
-//! `sift_agg_conjuncts`, `sift_agg_guarded_qual`, `sift_agg_compile_quals`),
-//! replacing `src/host_pg/agg_plan_pl_qual.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::agg::SAGG_C_TEXT;
-use sift_abi::pg::{
-    BOOLOID, BTLESS_STRATEGY_NUMBER, DATEOID, INT8OID, JSONBOID, NUMERICOID, TIMESTAMPOID, VARHDRSZ,
-};
-use sift_host::SiftError;
-
-use crate::hooks::sift_col_numeric_key_fits;
-use crate::hooks::xtime_pair;
-use crate::plan::qual::predicate_map::sift_agg_numeric_typmod_scale;
-use sift_pg_base::abi::sift_types::SiftColDef;
-
+use crate::hooks::{sift_col_numeric_key_fits, xtime_pair};
 use crate::hooks::{sift_store_table_operand_exact, xtime_bound};
 use crate::ile::periodic_text::{sift_agg_text_clause, sift_agg_text_match};
 use crate::ile::safety_pred::initplan_ok;
@@ -32,50 +12,43 @@ use crate::plan::abi::rewrite::{
     agg_class, agg_vatt_is_json, col_def_is_present, zero_col,
 };
 use crate::plan::bridge::ast_helpers::base_type_oid;
-use crate::plan::bridge::pg::bms_equal;
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_concat;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make2;
-use crate::plan::bridge::pg::list_member_int;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_bool_const;
-use crate::plan::bridge::pg::make_const;
-use crate::plan::bridge::pg::make_opclause;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::pg::{
+    bms_equal, bms_is_empty, copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll,
+    lappend, list_concat, list_len, list_make1, list_make2, list_member_int, list_nth, list_to_vec,
+    make_bool_const, make_const, make_opclause, make_var, tag_of,
+};
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::bridge::shells_spill::sift_agg_unnest_length_vars;
 use crate::plan::consts::{AGG_REFUSE_WHERE, INDEX_VAR};
 use crate::plan::fuse::show::sift_agg_json_length_qual;
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
-use crate::plan::pb::exports::card::sift_agg_compile_text;
-use crate::plan::pb::exports::card::sift_agg_text_qual;
-use crate::plan::pb::exports::join::sift_agg_marker_joins;
-use crate::plan::pb::exports::join::sift_agg_marker_take;
-use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
+use crate::plan::pb::exports::card::{sift_agg_compile_text, sift_agg_text_qual};
+use crate::plan::pb::exports::join::{
+    sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals,
+};
 use crate::plan::pb::exports::sift_agg_tid_qual;
 use crate::plan::qual::exports::{
     sift_agg_contains_quals, sift_agg_json_doc_att, sift_agg_json_qual, sift_agg_json_text_qual,
     sift_agg_qual_like_exact, sift_agg_qual_private_strategy, sift_agg_rel_leaves,
 };
 use crate::plan::qual::filter::index_qual_impl;
+use crate::plan::qual::predicate_map::sift_agg_numeric_typmod_scale;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use crate::plan::s1::exports::sift_agg_pgexpr_vars;
 use crate::plan::tail::key_push::{implied_qual_impl, tests_bool_qual_impl};
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_ri;
 use crate::plan::unnest::plan::sift_agg_quals_in_order;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::SAGG_C_TEXT;
+use sift_abi::pg::{
+    BOOLOID, BTLESS_STRATEGY_NUMBER, DATEOID, INT8OID, JSONBOID, NUMERICOID, TIMESTAMPOID, VARHDRSZ,
+};
+use sift_host::SiftError;
+use sift_pg_base::abi::sift_types::SiftColDef;
 fn stable_op_rs(n: u64) -> Result<bool, SiftError> {
     let t = tag_of(n);
     if t == TAG_CONST || t == TAG_PARAM {
@@ -87,7 +60,6 @@ fn stable_op_rs(n: u64) -> Result<bool, SiftError> {
         && pg_try(55, &[n, 6, 0])?[0] == 0
         && !crate::ile::safety_pred::node_has_extern_param_impl(n as *mut _)?)
 }
-
 pub fn idx_var_rs(e: u64, col: i32) -> Result<u64, SiftError> {
     let att = if tag_of(e) == TAG_VAR {
         let va = node_get(11, e, 0)[1] as i64 as i32;
@@ -98,9 +70,7 @@ pub fn idx_var_rs(e: u64, col: i32) -> Result<u64, SiftError> {
     let (et, tm, cl) = expr_type_mod_coll(e)?;
     make_var(INDEX_VAR, att as i16, base_type_oid(et)?, tm, cl, 0)
 }
-
 pub fn present_leaf_rs(p: *const CAggPlan, att: i32) -> Result<i32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ap = &*p;
         let sch = if !ap.colrel.is_null() {
@@ -126,9 +96,7 @@ pub fn present_leaf_rs(p: *const CAggPlan, att: i32) -> Result<i32, SiftError> {
         Ok(-1)
     }
 }
-
 fn doc_pres_of(p: *const CAggPlan, nt: u64) -> Result<Option<(i32, i32)>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let ap = &*p;
         if ap.is_table || ap.colrel.is_null() || ap.ops.is_null() {
@@ -180,7 +148,6 @@ fn doc_pres_of(p: *const CAggPlan, nt: u64) -> Result<Option<(i32, i32)>, SiftEr
         Ok(Some((i32::from(d.attno), leaf)))
     }
 }
-
 fn chosen_alts_mut(n: u64, rows: f64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
@@ -206,7 +173,6 @@ fn chosen_alts_mut(n: u64, rows: f64) -> Result<u64, SiftError> {
     }
     copy_object(best)
 }
-
 fn unsafe_initplan_walk(n: u64, root: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -247,7 +213,6 @@ fn unsafe_initplan_walk(n: u64, root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn ql_ext_dispatch(
     op: u32,
@@ -265,7 +230,6 @@ pub fn ql_ext_dispatch(
             if c == 1 {
                 out[0] = u64::from(crate::plan::cte::cols_api::plan_opfamily_rs(a, b as i32));
             } else {
-                // SAFETY: `p_ptr` is a valid `CAggPlan`.
                 let ap = unsafe { &*p_ptr };
                 let amsearch =
                     ap.index.is_null() || ((node_get(50, p2u(ap.index), 0)[1] >> 36) & 1) != 0;
@@ -288,7 +252,6 @@ pub fn ql_ext_dispatch(
             2 => out[0] = u64::from(tag_of(b) == TAG_PARAM && node_get(31, b, 0)[0] == 0),
             3 => out[0] = u64::from(tag_of(b) == TAG_PARAM),
             _ => {
-                // SAFETY: `p_ptr` is valid.
                 let inf = unsafe { (*p_ptr).in_filter };
                 let sb = stable_op_rs(b)?;
                 let t = tag_of(b);
@@ -306,7 +269,6 @@ pub fn ql_ext_dispatch(
         },
         902 => {
             let mut col = zero_col();
-            // SAFETY: `p_ptr` is valid.
             let inf = unsafe { (*p_ptr).in_filter };
             let ok = (crate::plan::cte::cols_api::plan_column_rs(a, b, c != 0, p2u(&raw mut col))?
                 && (col.jmember == 0 || inf))
@@ -461,7 +423,6 @@ pub fn ql_ext_dispatch(
             if c == -1 {
                 if let Some((att, leaf)) = doc_pres_of(p_ptr, b)? {
                     let q = copy_object(b)?;
-                    // SAFETY: `p_ptr` is valid.
                     let ap = unsafe { &*p_ptr };
                     let relid = (node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF) as u32;
                     let pr = make_var(
@@ -497,7 +458,6 @@ pub fn ql_ext_dispatch(
             }
         }
         908 => {
-            // SAFETY: `p_ptr` is valid.
             let ap = unsafe { &*p_ptr };
             let is_u = !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest };
             if is_u && !ap.is_table {
@@ -530,12 +490,10 @@ pub fn ql_ext_dispatch(
             }
         }
         912 => {
-            // SAFETY: `p_ptr` is valid.
             let root = unsafe { p2u((*p_ptr).root) };
             out[0] = u64::from(unsafe_initplan_walk(node_get(44, b, 0)[0], root)?);
         }
         913 => {
-            // SAFETY: `p_ptr` is valid.
             let ap = unsafe { &mut *p_ptr };
             let root = p2u(ap.root);
             let rel = p2u(ap.rel);
@@ -597,7 +555,6 @@ pub fn ql_ext_dispatch(
             }
         }
         914 => {
-            // SAFETY: `p_ptr` is valid.
             let ap = unsafe { &*p_ptr };
             if c == 0 {
                 let iq_len = list_len(p2u(ap.spec.indexqual)) + list_len(p2u(ap.spec.jsonqual));
@@ -687,7 +644,6 @@ pub fn ql_ext_dispatch(
             }
         }
         915 => {
-            // SAFETY: `p_ptr` is valid.
             let ap = unsafe { &mut *p_ptr };
             if c < 0 {
                 ap.why = AGG_REFUSE_WHERE;
@@ -746,7 +702,6 @@ pub fn ql_ext_dispatch(
             }
         }
         916 => {
-            // SAFETY: `p_ptr` is valid.
             let ap = unsafe { &mut *p_ptr };
             match c {
                 0 => {
@@ -835,7 +790,6 @@ pub fn ql_ext_dispatch(
             }
         }
         917 => {
-            // SAFETY: `p_ptr` is valid.
             let ap = unsafe { &mut *p_ptr };
             if ap.batch_ok {
                 let rows = f64::from_bits(node_get(48, p2u(ap.rel), 3)[1]).max(1.0);

@@ -1,23 +1,17 @@
-//! Rust-owned track trigger orchestration (`op 103`), `TrackCtx`/`TrackTarget` lifecycle,
-//! and test SQL helpers for `f2_root_pg.c`.
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_pg_base::host_result;
-
 #[cfg(feature = "testing")]
 static WRITE_DETOASTS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
 static WRITE_LEAVES: AtomicU64 = AtomicU64::new(0);
-
 #[cfg(feature = "testing")]
 pub(crate) fn add_write_cells(detoasts: u64, leaves: u64) {
     WRITE_DETOASTS.fetch_add(detoasts, Ordering::Relaxed);
     WRITE_LEAVES.fetch_add(leaves, Ordering::Relaxed);
 }
-
 #[cfg(feature = "testing")]
 pub(crate) fn sift_f2s3_write_cells_take_rs(reset: bool, det_out: &mut u64, lvs_out: &mut u64) {
     let d = if reset {
@@ -33,10 +27,8 @@ pub(crate) fn sift_f2s3_write_cells_take_rs(reset: bool, det_out: &mut u64, lvs_
     *det_out = d;
     *lvs_out = l;
 }
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::consts::SIFT_META_FLAG_DELETES_HEARD;
 use crate::f2::storage::l0::ops::CL0Bounds;
 use crate::f2::storage::root::dml::track::sift_f2s3_trk_unchanged_take_rs;
 use crate::f2::storage::root::journal::lookup::journal_ended_inner;
@@ -44,11 +36,8 @@ use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_api::set_heard_inner;
 use crate::f2::storage::root::rel::meta_ops::{meta_copies_trigger_inner, read_meta_inner};
 use crate::guard::run_ffi;
-
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
-
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_DELETES_HEARD;
-
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 struct TrackTargetRs {
     index: u32,
     stage: *mut sift_abi::HostTransactionStage,
@@ -63,7 +52,6 @@ struct TrackTargetRs {
     pred: *mut c_void,
     journal_att: i16,
 }
-
 impl Default for TrackTargetRs {
     fn default() -> Self {
         Self {
@@ -82,7 +70,6 @@ impl Default for TrackTargetRs {
         }
     }
 }
-
 impl TrackTargetRs {
     unsafe fn release_pg(&mut self) {
         if !self.slot.is_null() || !self.estate.is_null() {
@@ -94,7 +81,6 @@ impl TrackTargetRs {
         }
     }
 }
-
 struct TrackCtxRs {
     cid: u32,
     generation: u64,
@@ -108,7 +94,6 @@ struct TrackCtxRs {
     hot: *mut c_void,
     recursive: bool,
 }
-
 impl Drop for TrackCtxRs {
     fn drop(&mut self) {
         unsafe {
@@ -119,51 +104,50 @@ impl Drop for TrackCtxRs {
         }
     }
 }
-
 unsafe extern "C" fn trk_ctx_release_cb(state: *mut c_void) {
     if !state.is_null() {
         unsafe { drop(Box::from_raw(state.cast::<TrackCtxRs>())) };
     }
 }
-
 unsafe fn setup_target(
     cx: *mut c_void,
     idx: *mut HostRel,
     heap: *mut HostRel,
     t: &mut TrackTargetRs,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = leaf::RootTrackTarget::default();
     unsafe {
-        host_result!(leaf::f2r_track_target(
+        let mut c = leaf::RootTrackTarget::default();
+        (host_result!(leaf::f2r_track_target(
             cx,
             idx.cast(),
             heap,
             t.index_att.as_mut_ptr(),
             t.heap_att.as_mut_ptr(),
             &mut c
-        ))
-    }?;
-    t.index = c.index_oid;
-    let spec = c.spec;
-    let st = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx, spec, output, eb)
-    })?;
-    t.stage = st;
-    t.cells = c.cells;
-    t.direct = c.direct;
-    t.plain = c.plain;
-    t.journal_att = c.journal_att;
-    if !t.plain {
-        let mut e = leaf::RootPrepareTrack::default();
-        unsafe { host_result!(leaf::f2r_prepare_track(cx, idx.cast(), heap, &mut e)) }?;
-        t.info = e.info;
-        t.estate = e.estate;
-        t.slot = e.slot;
-        t.pred = e.pred;
+        )))?;
+        t.index = c.index_oid;
+        let spec = c.spec;
+        let st = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(
+                idx, spec, output, eb,
+            )
+        })?;
+        t.stage = st;
+        t.cells = c.cells;
+        t.direct = c.direct;
+        t.plain = c.plain;
+        t.journal_att = c.journal_att;
+        if !t.plain {
+            let mut e = leaf::RootPrepareTrack::default();
+            (host_result!(leaf::f2r_prepare_track(cx, idx.cast(), heap, &mut e)))?;
+            t.info = e.info;
+            t.estate = e.estate;
+            t.slot = e.slot;
+            t.pred = e.pred;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 unsafe fn extract_leaf_call(
     t: &TrackTargetRs,
     td: *mut c_void,
@@ -195,7 +179,6 @@ unsafe fn extract_leaf_call(
     }?;
     Ok((c.held, c.has_bounds))
 }
-
 unsafe fn stage_for_target(
     t: &TrackTargetRs,
     diff_cx: *mut sift_abi::HostMemCtx,
@@ -319,7 +302,6 @@ unsafe fn stage_for_target(
                 ))
             }?;
         }
-
         unsafe { leaf::f2r_reset_diff(t.slot, diff_cx.cast()) };
     }
     if !staged && held {
@@ -344,13 +326,11 @@ unsafe fn stage_for_target(
     }
     Ok(())
 }
-
 struct BusyGuard {
     ctx: *mut TrackCtxRs,
     entry: *mut c_void,
     old_cx: *mut sift_abi::HostMemCtx,
 }
-
 impl Drop for BusyGuard {
     fn drop(&mut self) {
         unsafe {
@@ -359,14 +339,12 @@ impl Drop for BusyGuard {
             if ctx.recursive {
                 let rcx = ctx.cx;
                 drop(Box::from_raw(self.ctx));
-
                 leaf::f2r_delete_recursive(self.old_cx.cast(), rcx);
             }
             let _ = self.entry;
         }
     }
 }
-
 pub(super) unsafe fn trk_trigger_rust(
     fcinfo: *mut sift_abi::HostCallInfo,
     datum_out: *mut usize,
@@ -399,7 +377,6 @@ pub(super) unsafe fn trk_trigger_rust(
             let cur_cid = h.cid;
             let stage_ep = h.epoch;
             let tgoid = h.tgoid;
-
             if test_no_track {
                 if !muted && entry_index != 0 {
                     let oc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
@@ -410,12 +387,10 @@ pub(super) unsafe fn trk_trigger_rust(
                     if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 {
                         set_heard_inner(idx.cast(), false, 0, 0)?;
                     }
-
                     leaf::f2r_mute_track(idx.cast(), entry);
                 }
                 return Ok(());
             }
-
             let mut cur_cx = ptr::null_mut();
             let mut ctx_ptr: *mut TrackCtxRs = old_state.cast();
             if !ctx_ptr.is_null() && (*ctx_ptr).busy {
@@ -463,10 +438,8 @@ pub(super) unsafe fn trk_trigger_rust(
                     recursive: false,
                 });
                 ctx_ptr = Box::into_raw(boxed);
-
                 leaf::f2r_publish_track(entry, ctx_ptr.cast(), trk_ctx_release_cb);
             }
-
             (*ctx_ptr).busy = true;
             let _guard = BusyGuard {
                 ctx: ctx_ptr,
@@ -474,7 +447,6 @@ pub(super) unsafe fn trk_trigger_rust(
                 old_cx: cur_cx.cast(),
             };
             let ctx = &mut *ctx_ptr;
-
             if ctx.generation == 0 {
                 let lc = sift_pg_base::guard::host_out(
                     leaf::RootLiveTarget::default(),
@@ -509,7 +481,6 @@ pub(super) unsafe fn trk_trigger_rust(
                             setup_target(ctx.cx, cr.cast(), tg_rel.cast(), &mut ct)?;
                             ctx.copies.push(ct);
                         }
-
                         leaf::f2r_close_copy(cr.cast(), copy);
                     }
                     if !oids.is_null() {
@@ -525,7 +496,6 @@ pub(super) unsafe fn trk_trigger_rust(
                 ctx.epoch = stage_ep;
                 ctx.generation = entry_gen;
             }
-
             if ctx.live {
                 if ctx.own.index != 0 && ctx.own.journal_att != 0 {
                     journal_ended_inner(
@@ -571,7 +541,6 @@ pub(super) unsafe fn trk_trigger_rust(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2r_sql_rs(
     id: c_int,
@@ -588,7 +557,6 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
             match id {
                 #[cfg(feature = "testing")]
                 2 => {
-                    // sift_test_f2_init_fork_hash_agrees
                     let c = sift_pg_base::guard::host_out(
                         leaf::RootTestInitHash::default(),
                         |output, eb| leaf::f2r_test_init_hash(fcinfo, output, eb),
@@ -596,13 +564,11 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     let idx = c.idx;
                     let init_hash = c.hash;
                     let m = read_meta_inner(idx.cast())?;
-
                     leaf::f2r_index_close(idx.cast(), true);
                     *out = usize::from(init_hash == m.schema_hash);
                 }
                 #[cfg(feature = "testing")]
                 3 => {
-                    // sift_test_f2_write_cells
                     let c = leaf::f2r_test_reset(fcinfo);
                     let mut d = 0u64;
                     let mut l = 0u64;
@@ -613,7 +579,6 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 }
                 #[cfg(feature = "testing")]
                 4 | 5 => {
-                    // sift_test_f2_track_seal_step / sift_test_f2_track_seal_step_at
                     let c = sift_pg_base::guard::host_out(
                         leaf::RootTestSeal::default(),
                         |output, eb| leaf::f2r_test_seal(fcinfo, id == 5, output, eb),
@@ -634,7 +599,6 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                         ts,
                         &mut step
                     ));
-
                     leaf::f2r_index_close(idx.cast(), true);
                     if !heap.is_null() {
                         leaf::f2r_close_heap(heap);
@@ -654,7 +618,6 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 }
                 #[cfg(feature = "testing")]
                 6 => {
-                    // sift_test_f2_track_xid
                     let c = sift_pg_base::guard::host_out(
                         leaf::RootTestTrackXid::default(),
                         |output, eb| leaf::f2r_test_track_xid(fcinfo, output, eb),
@@ -673,9 +636,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                         )
                         .ok()
                     });
-
                     leaf::f2r_index_close(idx.cast(), true);
-
                     leaf::f2r_close_heap(heap);
                     let m = m?;
                     let h = heard == Some(0);

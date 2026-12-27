@@ -1,7 +1,4 @@
-//! PostgreSQL aggregate state, tuple and spill accessors.
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-
 unsafe extern "C" {
     pub(super) fn sift_leaf_spill_limit() -> u64;
     pub(super) fn sift_leaf_mvcc(snap: *mut sift_abi::HostSnap) -> bool;
@@ -44,24 +41,19 @@ unsafe extern "C" {
     ) -> bool;
     pub(super) fn sift_leaf_bytes(set: *const c_void) -> u64;
 }
-
-use crate::abi::pg_sys::proc_exit_inprogress;
-use crate::abi::pg_sys::sift_gpu_mode;
-use crate::pg::externs::MyProcNumber;
-use core::ffi::{c_int, c_void};
-
 use crate::abi::pg_sys::ExecDropSingleTupleTableSlot;
+use crate::abi::pg_sys::{proc_exit_inprogress, sift_gpu_mode};
+use crate::pg::externs::MyProcNumber;
 use crate::pg::externs::sift_rs_owned_drop;
 use crate::pg::externs::{GetCurrentTimestamp, IsTransactionState, get_hash_memory_limit, kill};
 use crate::pg::externs::{MemoryContextMemAllocated, MemoryContextReset, MyProcPid};
 use crate::shared::externs::{tuplesort_end, tuplestore_end};
 use crate::shared::f2::storage::ESRCH;
+use core::ffi::{c_int, c_void};
 use sift_pg_base::abi::externs::MemoryContextDelete;
-
 fn last_errno() -> c_int {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
-
 #[inline]
 pub(super) unsafe fn query(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {

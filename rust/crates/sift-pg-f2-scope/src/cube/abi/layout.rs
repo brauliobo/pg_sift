@@ -1,8 +1,5 @@
-use core::mem::{offset_of, size_of};
-
 use super::*;
-
-/// Compile-time ABI layout checks verified against GCC on this target.
+use core::mem::{offset_of, size_of};
 const _: () = {
     assert!(size_of::<SiftMeasMaskC>() == 16);
     assert!(size_of::<SiftScopeRollupDefC>() == 7);

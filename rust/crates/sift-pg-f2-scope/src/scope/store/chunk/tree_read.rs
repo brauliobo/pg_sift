@@ -1,10 +1,22 @@
-//! Sub-chunk, hot-header, compact-blob, and EM-range readers (`src/col/f2/scope/chunk_tree.c`).
-
+use crate::c::{sift_host_alloc, sift_host_lz4_decompress, sift_host_zstd_decompress};
+use crate::scope::store::chunk::cow::CScopeHotSubKey;
+use crate::scope::store::chunk::em::sift_scope_em_decode;
+use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
+use crate::scope::store::chunk::part_pack::sift_scope_l1_exact_delta;
+use crate::scope::store::chunk::tree_types::{
+    CScopeChunkReader, CScopeSubChunk, SIFT_SCOPE_IDX_WIN_LEN, SIFT_SCOPE_IDX_WIN_SLOTS,
+    SIFT_SCOPE_STREAM_COMPACT, SIFT_SCOPE_STREAM_EM_RANGE, SIFT_SCOPE_STREAM_HOT_HDR,
+    compute_sub_key, range_within,
+};
+pub(crate) use crate::scope::store::pg_leaf::sift_pg_colz_require as sift_f2b_hook_colz_require;
+use crate::scope::store::pg_leaf::{
+    sift_f2b_hook_part_gen, sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt,
+};
+use crate::scope::store::{CSiftScopeEntityMonthEntry, host_pfree};
 use core::ffi::CStr;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_pg_base::host_result;
-
+pub(crate) use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES, SIFT_SCOPE_SUB_FLAGS,
@@ -12,39 +24,13 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-
-use crate::c::{sift_host_alloc, sift_host_lz4_decompress, sift_host_zstd_decompress};
-use crate::scope::store::CSiftScopeEntityMonthEntry;
-use crate::scope::store::chunk::cow::CScopeHotSubKey;
-use crate::scope::store::chunk::em::sift_scope_em_decode;
-use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
-use crate::scope::store::chunk::part_pack::sift_scope_l1_exact_delta;
-use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::chunk::tree_types::CScopeSubChunk;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_IDX_WIN_LEN;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_IDX_WIN_SLOTS;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_COMPACT;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_EM_RANGE;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_HOT_HDR;
-use crate::scope::store::chunk::tree_types::compute_sub_key;
-use crate::scope::store::chunk::tree_types::range_within;
-use crate::scope::store::host_pfree;
-
-pub(crate) use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-
-use crate::scope::store::pg_leaf::sift_f2b_hook_part_gen;
-pub(crate) use crate::scope::store::pg_leaf::sift_pg_colz_require as sift_f2b_hook_colz_require;
-use crate::scope::store::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
-
+use sift_pg_base::host_result;
 #[inline]
 pub(crate) fn part_gen_of(r: &CScopeChunkReader) -> u64 {
-    // SAFETY: reads `r->part->hdr.part_gen`.
     unsafe { sift_f2b_hook_part_gen(r.part.cast()) }
 }
-
 pub(crate) fn seg_corrupt(r: &CScopeChunkReader, msg: &CStr) -> Result<(), SiftError> {
     unsafe {
-        // SAFETY: raises `SIFT_SEG_CORRUPT` inside `SIFT_HOST_TRY`.
         sift_pg_base::host_result!(sift_f2b_hook_cow_seg_corrupt(
             r.rel,
             part_gen_of(r),
@@ -52,7 +38,6 @@ pub(crate) fn seg_corrupt(r: &CScopeChunkReader, msg: &CStr) -> Result<(), SiftE
         ))
     }
 }
-
 pub(crate) fn packed_read(
     r: &mut CScopeChunkReader,
     off: u64,
@@ -70,17 +55,14 @@ pub(crate) fn packed_read(
         )
     }
 }
-
 pub(crate) fn cx_alloc(cx: *mut HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: guarded PG allocation in `cx`.
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, false, &mut eb) };
     if p.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
     }
     Ok(p.cast::<u8>())
 }
-
 fn hot_copy(
     key: &CScopeHotSubKey,
     off: u32,
@@ -88,28 +70,16 @@ fn hot_copy(
     expect_total: u32,
     dst: *mut u8,
 ) -> Result<bool, SiftError> {
-    // SAFETY: direct Rust call to `sift_scope_hot_sub_copy`.
     Ok(unsafe {
         crate::scope::store::hot_cache::sift_scope_hot_sub_copy(key, off, len, expect_total, dst)
     })
 }
-
 pub(crate) fn hot_put(key: &CScopeHotSubKey, relhash: u32, raw: &[u8]) -> Result<bool, SiftError> {
     let len = raw.len() as u32;
-    sift_pg_base::guard::result_out(false, |ok| {
-        // SAFETY: direct Rust call to `sift_rs_f2b_hot_sub_put`.
-        unsafe {
-            crate::scope::store::hot_cache::sift_rs_f2b_hot_sub_put(
-                key,
-                relhash,
-                raw.as_ptr(),
-                len,
-                ok,
-            )
-        }
+    sift_pg_base::guard::result_out(false, |ok| unsafe {
+        crate::scope::store::hot_cache::sift_rs_f2b_hot_sub_put(key, relhash, raw.as_ptr(), len, ok)
     })
 }
-
 #[inline]
 pub(crate) fn scope_sub_is_reused(r: &CScopeChunkReader, key: &CScopeHotSubKey) -> bool {
     let pgen = part_gen_of(r);
@@ -119,7 +89,6 @@ pub(crate) fn scope_sub_is_reused(r: &CScopeChunkReader, key: &CScopeHotSubKey) 
         key.chunk_gen < pgen
     }
 }
-
 pub(crate) fn reader_cached(
     r: &CScopeChunkReader,
     key: &CScopeHotSubKey,
@@ -136,7 +105,6 @@ pub(crate) fn reader_cached(
     };
     #[cfg(feature = "testing")]
     if !r.verify && reused {
-        // SAFETY: single-threaded PG backend testing stat counters.
         unsafe {
             let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
             if hit {
@@ -149,14 +117,12 @@ pub(crate) fn reader_cached(
     let _ = reused;
     Ok(hit)
 }
-
 pub(crate) fn reader_hot_hdr_read(
     r: &mut CScopeChunkReader,
     local: u64,
     len: u64,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let raw_len = r.hdr.hot_hdr_raw_len;
         if !range_within(local, len, u64::from(raw_len)) {
@@ -197,7 +163,6 @@ pub(crate) fn reader_hot_hdr_read(
             let mut packed = vec![0u8; r.hdr.hot_hdr_len as usize];
             packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut packed)?;
             let mut eb = SiftErrBuf::zeroed();
-
             host_result!(sift_f2b_hook_colz_require(
                 i32::from(SIFT_CC_ALG_LZ4),
                 c"scope hot header".as_ptr()
@@ -232,7 +197,6 @@ pub(crate) fn reader_hot_hdr_read(
         Ok(())
     }
 }
-
 fn reader_sub_entry(
     r: &mut CScopeChunkReader,
     stream_id: u32,
@@ -241,7 +205,6 @@ fn reader_sub_entry(
     stream_raw_len: u64,
     sub_idx: u32,
 ) -> Result<CScopeSubChunk, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let want_nsub = stream_raw_len.div_ceil(SIFT_SCOPE_CHUNK_BYTES as u64);
         if u64::from(sub_idx) >= want_nsub {
@@ -276,7 +239,6 @@ fn reader_sub_entry(
             if u64::from(nsub) != want_nsub {
                 seg_corrupt(r, c"Invalid scope sub-chunk count.")?;
             }
-
             ptr::copy_nonoverlapping(
                 buf.as_ptr().add(4),
                 entries.as_mut_ptr().cast::<u8>(),
@@ -304,7 +266,6 @@ fn reader_sub_entry(
         Ok(v.entries[(sub_idx - win_first) as usize])
     }
 }
-
 fn lru_keep(
     r: &mut CScopeChunkReader,
     victim_idx: usize,
@@ -312,29 +273,29 @@ fn lru_keep(
     sub_idx: u32,
     raw: &[u8],
 ) -> Result<(), SiftError> {
-    let len = raw.len() as u32;
-    let slot_bytes = r.lru[victim_idx].bytes;
-    let slot_len = r.lru[victim_idx].len;
-    let mut dst_ptr = slot_bytes;
-    if !dst_ptr.is_null() && slot_len != len {
-        // SAFETY: previously allocated in `r.cx`.
-        unsafe { host_pfree(dst_ptr) };
-        dst_ptr = ptr::null_mut();
+    unsafe {
+        let len = raw.len() as u32;
+        let slot_bytes = r.lru[victim_idx].bytes;
+        let slot_len = r.lru[victim_idx].len;
+        let mut dst_ptr = slot_bytes;
+        if !dst_ptr.is_null() && slot_len != len {
+            host_pfree(dst_ptr);
+            dst_ptr = ptr::null_mut();
+        }
+        if dst_ptr.is_null() {
+            dst_ptr = cx_alloc(r.cx, raw.len().max(1))?;
+        }
+        sift_pg_base::guard::write_slice(dst_ptr, raw.as_ref());
+        r.lru_clock += 1;
+        let slot = &mut r.lru[victim_idx];
+        slot.bytes = dst_ptr;
+        slot.stream_id = stream_id;
+        slot.sub_idx = sub_idx;
+        slot.len = len;
+        slot.used = r.lru_clock;
+        Ok(())
     }
-    if dst_ptr.is_null() {
-        dst_ptr = cx_alloc(r.cx, raw.len().max(1))?;
-    }
-    unsafe { sift_pg_base::guard::write_slice(dst_ptr, raw.as_ref()) };
-    r.lru_clock += 1;
-    let slot = &mut r.lru[victim_idx];
-    slot.bytes = dst_ptr;
-    slot.stream_id = stream_id;
-    slot.sub_idx = sub_idx;
-    slot.len = len;
-    slot.used = r.lru_clock;
-    Ok(())
 }
-
 fn lru_try_read(
     r: &mut CScopeChunkReader,
     stream_id: u32,
@@ -355,7 +316,6 @@ fn lru_try_read(
         {
             r.lru_clock += 1;
             r.lru[s].used = r.lru_clock;
-            // SAFETY: `r.lru[s].bytes` has `sub_raw_len` readable bytes.
             unsafe {
                 ptr::copy_nonoverlapping(r.lru[s].bytes.add(in_sub as usize), dst, take as usize)
             };
@@ -367,7 +327,6 @@ fn lru_try_read(
     }
     (false, victim)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn decode_sub_raw(
     r: &mut CScopeChunkReader,
@@ -382,7 +341,6 @@ fn decode_sub_raw(
     corrupt_l1: &core::ffi::CStr,
     corrupt_crc: &core::ffi::CStr,
 ) -> Result<Vec<u8>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
         let transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
@@ -458,7 +416,6 @@ fn decode_sub_raw(
         Ok(raw)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn reader_sub_read(
     r: &mut CScopeChunkReader,
@@ -472,200 +429,201 @@ pub(crate) fn reader_sub_read(
     mut len: u64,
     mut dst: *mut u8,
 ) -> Result<(), SiftError> {
-    if len == 0 || stream_raw_len == 0 {
-        return Ok(());
-    }
-    let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
-    while len > 0 {
-        let sub_idx = (local / chunk_b) as u32;
-        let in_sub = (local % chunk_b) as u32;
-        let take = len.min(chunk_b - u64::from(in_sub));
-        let sub_raw_len = chunk_b.min(stream_raw_len - u64::from(sub_idx) * chunk_b) as u32;
-        let key = compute_sub_key(r, part_gen_of(r), blob_off, blob_len, stream_id, sub_idx);
-        let reused = scope_sub_is_reused(r, &key);
-        if !reader_cached(r, &key, in_sub, take as u32, sub_raw_len, dst, reused)? {
-            let (hit, victim_idx) =
-                lru_try_read(r, stream_id, sub_idx, in_sub, take, sub_raw_len, dst);
-            if !hit {
-                let sub =
-                    reader_sub_entry(r, stream_id, blob_off, blob_len, stream_raw_len, sub_idx)?;
-                let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
-                let transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
-                let l1_delta = (sub.len & SIFT_SCOPE_SUB_L1_DELTA) != 0;
-                if sub.off > blob_len
-                    || packed_len == 0
-                    || packed_len > sub_raw_len
-                    || u64::from(packed_len) > blob_len - sub.off
-                    || ((transposed || l1_delta) && (packed_len == sub_raw_len || !use_planes))
-                {
-                    return seg_corrupt(r, c"Invalid scope sub-chunk entry.");
-                }
-                let raw = decode_sub_raw(
-                    r,
-                    blob_off,
-                    sub,
-                    sub_raw_len,
-                    plane_base_off + u64::from(sub_idx) * chunk_b,
-                    reused,
-                    c"scope sub-chunk",
-                    c"Invalid compressed scope sub-chunk.",
-                    c"Invalid scope sub-chunk plane layout.",
-                    c"Invalid scope sub-chunk L1 delta layout.",
-                    c"Scope sub-chunk checksum mismatch.",
-                )?;
-                // SAFETY: `dst` has `take` writable bytes.
-                unsafe {
-                    ptr::copy_nonoverlapping(raw.as_ptr().add(in_sub as usize), dst, take as usize)
-                };
-                let stored = !r.verify && !r.no_put && hot_put(&key, r.relhash, &raw)?;
-                if !stored {
-                    lru_keep(r, victim_idx, stream_id, sub_idx, &raw)?;
+    unsafe {
+        if len == 0 || stream_raw_len == 0 {
+            return Ok(());
+        }
+        let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
+        while len > 0 {
+            let sub_idx = (local / chunk_b) as u32;
+            let in_sub = (local % chunk_b) as u32;
+            let take = len.min(chunk_b - u64::from(in_sub));
+            let sub_raw_len = chunk_b.min(stream_raw_len - u64::from(sub_idx) * chunk_b) as u32;
+            let key = compute_sub_key(r, part_gen_of(r), blob_off, blob_len, stream_id, sub_idx);
+            let reused = scope_sub_is_reused(r, &key);
+            if !reader_cached(r, &key, in_sub, take as u32, sub_raw_len, dst, reused)? {
+                let (hit, victim_idx) =
+                    lru_try_read(r, stream_id, sub_idx, in_sub, take, sub_raw_len, dst);
+                if !hit {
+                    let sub = reader_sub_entry(
+                        r,
+                        stream_id,
+                        blob_off,
+                        blob_len,
+                        stream_raw_len,
+                        sub_idx,
+                    )?;
+                    let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
+                    let transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
+                    let l1_delta = (sub.len & SIFT_SCOPE_SUB_L1_DELTA) != 0;
+                    if sub.off > blob_len
+                        || packed_len == 0
+                        || packed_len > sub_raw_len
+                        || u64::from(packed_len) > blob_len - sub.off
+                        || ((transposed || l1_delta) && (packed_len == sub_raw_len || !use_planes))
+                    {
+                        return seg_corrupt(r, c"Invalid scope sub-chunk entry.");
+                    }
+                    let raw = decode_sub_raw(
+                        r,
+                        blob_off,
+                        sub,
+                        sub_raw_len,
+                        plane_base_off + u64::from(sub_idx) * chunk_b,
+                        reused,
+                        c"scope sub-chunk",
+                        c"Invalid compressed scope sub-chunk.",
+                        c"Invalid scope sub-chunk plane layout.",
+                        c"Invalid scope sub-chunk L1 delta layout.",
+                        c"Scope sub-chunk checksum mismatch.",
+                    )?;
+                    ptr::copy_nonoverlapping(raw.as_ptr().add(in_sub as usize), dst, take as usize);
+                    let stored = !r.verify && !r.no_put && hot_put(&key, r.relhash, &raw)?;
+                    if !stored {
+                        lru_keep(r, victim_idx, stream_id, sub_idx, &raw)?;
+                    }
                 }
             }
+            local += take;
+            dst = dst.add(take as usize);
+            len -= take;
         }
-        local += take;
-        // SAFETY: advancing within caller output buffer.
-        dst = unsafe { dst.add(take as usize) };
-        len -= take;
+        Ok(())
     }
-    Ok(())
 }
-
 pub(crate) fn reader_compact_read(
     r: &mut CScopeChunkReader,
     mut local: u64,
     mut len: u64,
     mut dst: *mut u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: `r.chunks` has at least 1 entry.
-    let ch = unsafe { *r.chunks };
-    let total_raw = r.hot_hdr_start;
-    if len == 0 || total_raw == 0 {
-        return Ok(());
-    }
-    if total_raw > SIFT_SCOPE_COMPACT_BYTES as u64
-        || u64::from(ch.cold_raw_len) + u64::from(ch.hot_raw_len) != total_raw
-    {
-        return seg_corrupt(r, c"Invalid compact scope body size.");
-    }
-    let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
-    while len > 0 {
-        let sub_idx = (local / chunk_b) as u32;
-        let in_sub = (local % chunk_b) as u32;
-        let take = len.min(chunk_b - u64::from(in_sub));
-        let sub_raw_len = chunk_b.min(total_raw - u64::from(sub_idx) * chunk_b) as u32;
-        let key = compute_sub_key(
-            r,
-            part_gen_of(r),
-            ch.hot_off,
-            u64::from(ch.hot_len),
-            SIFT_SCOPE_STREAM_COMPACT,
-            sub_idx,
-        );
-        let reused = scope_sub_is_reused(r, &key);
-        if !reader_cached(r, &key, in_sub, take as u32, sub_raw_len, dst, reused)? {
-            let (hit, _) = lru_try_read(
+    unsafe {
+        let (ch, total_raw) = (*r.chunks, r.hot_hdr_start);
+        if len == 0 || total_raw == 0 {
+            return Ok(());
+        }
+        if total_raw > SIFT_SCOPE_COMPACT_BYTES as u64
+            || u64::from(ch.cold_raw_len) + u64::from(ch.hot_raw_len) != total_raw
+        {
+            return seg_corrupt(r, c"Invalid compact scope body size.");
+        }
+        let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
+        while len > 0 {
+            let sub_idx = (local / chunk_b) as u32;
+            let in_sub = (local % chunk_b) as u32;
+            let take = len.min(chunk_b - u64::from(in_sub));
+            let sub_raw_len = chunk_b.min(total_raw - u64::from(sub_idx) * chunk_b) as u32;
+            let key = compute_sub_key(
                 r,
+                part_gen_of(r),
+                ch.hot_off,
+                u64::from(ch.hot_len),
                 SIFT_SCOPE_STREAM_COMPACT,
                 sub_idx,
-                in_sub,
-                take,
-                sub_raw_len,
-                dst,
             );
-            if !hit {
-                let hdr_sz = 4 + size_of::<CScopeSubChunk>();
-                if (ch.hot_len as usize) < hdr_sz {
-                    return seg_corrupt(r, c"Truncated compact scope blob.");
-                }
-                let mut hbuf = [0u8; 20];
-                packed_read(r, ch.hot_off, &mut hbuf)?;
-                let nsub = u32::from_le_bytes([hbuf[0], hbuf[1], hbuf[2], hbuf[3]]);
-                let sub = CScopeSubChunk {
-                    off: u64::from_le_bytes(hbuf[4..12].try_into().unwrap_or([0; 8])),
-                    len: u32::from_le_bytes([hbuf[12], hbuf[13], hbuf[14], hbuf[15]]),
-                    crc: u32::from_le_bytes([hbuf[16], hbuf[17], hbuf[18], hbuf[19]]),
-                };
-                let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
-                let transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
-                let l1_delta = (sub.len & SIFT_SCOPE_SUB_L1_DELTA) != 0;
-                if nsub != 1
-                    || sub.off > u64::from(ch.hot_len)
-                    || packed_len == 0
-                    || u64::from(packed_len) > total_raw
-                    || u64::from(packed_len) > u64::from(ch.hot_len) - sub.off
-                    || ((transposed || l1_delta) && u64::from(packed_len) == total_raw)
-                {
-                    return seg_corrupt(r, c"Invalid compact scope sub-chunk.");
-                }
-                let raw = decode_sub_raw(
+            let reused = scope_sub_is_reused(r, &key);
+            if !reader_cached(r, &key, in_sub, take as u32, sub_raw_len, dst, reused)? {
+                let (hit, _) = lru_try_read(
                     r,
-                    ch.hot_off,
-                    sub,
-                    total_raw as u32,
-                    0,
-                    false,
-                    c"compact scope blob",
-                    c"Invalid compressed compact scope blob.",
-                    c"Invalid compact scope plane layout.",
-                    c"Invalid compact scope L1 delta layout.",
-                    c"Compact scope checksum mismatch.",
-                )?;
-                // SAFETY: `dst` covers `len` writable bytes.
-                unsafe {
-                    ptr::copy_nonoverlapping(raw.as_ptr().add(local as usize), dst, len as usize)
-                };
-                let mut si = 0u32;
-                while u64::from(si) * chunk_b < total_raw {
-                    let soff = u64::from(si) * chunk_b;
-                    let slen = chunk_b.min(total_raw - soff) as usize;
-                    let skey = compute_sub_key(
+                    SIFT_SCOPE_STREAM_COMPACT,
+                    sub_idx,
+                    in_sub,
+                    take,
+                    sub_raw_len,
+                    dst,
+                );
+                if !hit {
+                    let hdr_sz = 4 + size_of::<CScopeSubChunk>();
+                    if (ch.hot_len as usize) < hdr_sz {
+                        return seg_corrupt(r, c"Truncated compact scope blob.");
+                    }
+                    let mut hbuf = [0u8; 20];
+                    packed_read(r, ch.hot_off, &mut hbuf)?;
+                    let nsub = u32::from_le_bytes([hbuf[0], hbuf[1], hbuf[2], hbuf[3]]);
+                    let sub = CScopeSubChunk {
+                        off: u64::from_le_bytes(hbuf[4..12].try_into().unwrap_or([0; 8])),
+                        len: u32::from_le_bytes([hbuf[12], hbuf[13], hbuf[14], hbuf[15]]),
+                        crc: u32::from_le_bytes([hbuf[16], hbuf[17], hbuf[18], hbuf[19]]),
+                    };
+                    let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
+                    let transposed = (sub.len & SIFT_SCOPE_SUB_PLANES) != 0;
+                    let l1_delta = (sub.len & SIFT_SCOPE_SUB_L1_DELTA) != 0;
+                    if nsub != 1
+                        || sub.off > u64::from(ch.hot_len)
+                        || packed_len == 0
+                        || u64::from(packed_len) > total_raw
+                        || u64::from(packed_len) > u64::from(ch.hot_len) - sub.off
+                        || ((transposed || l1_delta) && u64::from(packed_len) == total_raw)
+                    {
+                        return seg_corrupt(r, c"Invalid compact scope sub-chunk.");
+                    }
+                    let raw = decode_sub_raw(
                         r,
-                        part_gen_of(r),
                         ch.hot_off,
-                        u64::from(ch.hot_len),
-                        SIFT_SCOPE_STREAM_COMPACT,
-                        si,
-                    );
-                    let stored = !r.verify
-                        && !r.no_put
-                        && hot_put(&skey, r.relhash, &raw[soff as usize..soff as usize + slen])?;
-                    if !stored {
-                        let nlru = (r.nlru as usize).min(r.lru.len());
-                        let mut vidx = 0usize;
-                        for s in 0..nlru {
-                            if r.lru[s].used < r.lru[vidx].used {
-                                vidx = s;
-                            }
-                        }
-                        lru_keep(
+                        sub,
+                        total_raw as u32,
+                        0,
+                        false,
+                        c"compact scope blob",
+                        c"Invalid compressed compact scope blob.",
+                        c"Invalid compact scope plane layout.",
+                        c"Invalid compact scope L1 delta layout.",
+                        c"Compact scope checksum mismatch.",
+                    )?;
+                    ptr::copy_nonoverlapping(raw.as_ptr().add(local as usize), dst, len as usize);
+                    let mut si = 0u32;
+                    while u64::from(si) * chunk_b < total_raw {
+                        let soff = u64::from(si) * chunk_b;
+                        let slen = chunk_b.min(total_raw - soff) as usize;
+                        let skey = compute_sub_key(
                             r,
-                            vidx,
+                            part_gen_of(r),
+                            ch.hot_off,
+                            u64::from(ch.hot_len),
                             SIFT_SCOPE_STREAM_COMPACT,
                             si,
-                            &raw[soff as usize..soff as usize + slen],
-                        )?;
+                        );
+                        let stored = !r.verify
+                            && !r.no_put
+                            && hot_put(
+                                &skey,
+                                r.relhash,
+                                &raw[soff as usize..soff as usize + slen],
+                            )?;
+                        if !stored {
+                            let nlru = (r.nlru as usize).min(r.lru.len());
+                            let mut vidx = 0usize;
+                            for s in 0..nlru {
+                                if r.lru[s].used < r.lru[vidx].used {
+                                    vidx = s;
+                                }
+                            }
+                            lru_keep(
+                                r,
+                                vidx,
+                                SIFT_SCOPE_STREAM_COMPACT,
+                                si,
+                                &raw[soff as usize..soff as usize + slen],
+                            )?;
+                        }
+                        si += 1;
                     }
-                    si += 1;
+                    return Ok(());
                 }
-                return Ok(());
             }
+            local += take;
+            dst = dst.add(take as usize);
+            len -= take;
         }
-        local += take;
-        // SAFETY: advancing within caller output buffer.
-        dst = unsafe { dst.add(take as usize) };
-        len -= take;
+        Ok(())
     }
-    Ok(())
 }
-
 pub(crate) fn read_em_ranges(
     r: &mut CScopeChunkReader,
     mut off: u64,
     mut len: u64,
     mut dst: *mut u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = r.nem_spans as usize;
         let em_spans = slice::from_raw_parts(r.em_spans, n);
@@ -703,7 +661,6 @@ pub(crate) fn read_em_ranges(
                     }
                     r.em_cached = i as u32;
                 }
-
                 ptr::copy_nonoverlapping(r.em_entries.add(local as usize), dst, take as usize);
             } else {
                 reader_sub_read(

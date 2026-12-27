@@ -1,18 +1,3 @@
-//! Rust orchestration for scope change-journals, memo caches, refresh pricing, and
-//! staleness checks (`col_scope_journal.c`).
-
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::pg_prim::sift_cpg_rel_oid;
-use crate::{
-    host::f2::sift_rs_f2b_journal_merge_two_path, host::f2::sift_rs_f2b_journal_order_start,
-};
-
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_CONN_NO_JOURNAL;
 pub(super) use crate::abi::consts::SIFT_CONN_OK;
@@ -21,12 +6,20 @@ use crate::abi::consts::SIFT_CONN_OVERFLOW;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_SCOPE_MAX;
 pub(super) use crate::common::SIFT_SCOPE_JOURNALS;
+use crate::pg_prim::sift_cpg_rel_oid;
+use crate::{
+    host::f2::sift_rs_f2b_journal_merge_two_path, host::f2::sift_rs_f2b_journal_order_start,
+};
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const JOURNAL_MEMO_N: usize = 4;
 const GROUPS_MEMO_N: usize = 4;
 const GROUPS_MEMO_KEYS: usize = 64;
 const GROUPS_MEMO_GROUPS: usize = 4096;
 pub(super) use crate::abi::consts::ACCESS_SHARE_LOCK;
-
 /// C-ABI mirror of `SiftConnStamp` (`src/col/api/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -35,7 +28,6 @@ pub struct SiftConnStampC {
     pub xmin: u32,
     pub reserved: u32,
 }
-
 /// C-ABI mirror of `SiftConnKeys` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -47,7 +39,6 @@ pub struct SiftConnKeysC {
     pub cap: u32,
     pub nkept: u64,
 }
-
 impl Default for SiftConnKeysC {
     fn default() -> Self {
         Self {
@@ -60,7 +51,6 @@ impl Default for SiftConnKeysC {
         }
     }
 }
-
 #[derive(Copy, Clone, Default)]
 struct JournalMemoEntry {
     index: u32,
@@ -74,7 +64,6 @@ struct JournalMemoEntry {
     member: i16,
     skey: [i16; SIFT_SCOPE_JOURNALS],
 }
-
 #[derive(Clone, Default)]
 struct GroupsMemoEntry {
     used: u64,
@@ -86,7 +75,6 @@ struct GroupsMemoEntry {
     keys: Vec<i64>,
     groups: Vec<i64>,
 }
-
 struct ScopeJournalGlobals {
     j_memo: [JournalMemoEntry; JOURNAL_MEMO_N],
     j_slot: u32,
@@ -96,7 +84,6 @@ struct ScopeJournalGlobals {
     fail_at: c_int,
     steps: c_int,
 }
-
 impl ScopeJournalGlobals {
     fn new() -> Self {
         Self {
@@ -110,11 +97,9 @@ impl ScopeJournalGlobals {
         }
     }
 }
-
 thread_local! {
 static SJ: RefCell<ScopeJournalGlobals> = RefCell::new(ScopeJournalGlobals::new());
 }
-
 pub(super) struct ScopeJournals {
     index: *mut HostRel,
     scope: c_int,
@@ -126,7 +111,6 @@ pub(super) struct ScopeJournals {
     member: i16,
     skey: [i16; SIFT_SCOPE_JOURNALS],
 }
-
 impl ScopeJournals {
     pub(super) fn empty(index: *mut HostRel, scope: c_int) -> Self {
         Self {
@@ -141,7 +125,6 @@ impl ScopeJournals {
             skey: [0; SIFT_SCOPE_JOURNALS],
         }
     }
-
     pub(super) fn close(&mut self) -> Result<(), SiftError> {
         while self.n > 0 {
             self.n -= 1;
@@ -164,7 +147,6 @@ impl ScopeJournals {
         Ok(())
     }
 }
-
 fn journal_step() -> Result<(), SiftError> {
     let hit = SJ.with(|s| {
         let mut g = s.borrow_mut();
@@ -181,13 +163,11 @@ fn journal_step() -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub(super) fn catmemo_begin(which: i32) -> Result<u64, SiftError> {
     sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::ffi::sift_sc_memo_begin(which, output, eb)
     })
 }
-
 pub(super) fn journals_open(
     index: *mut HostRel,
     scope: c_int,
@@ -290,7 +270,6 @@ pub(super) fn journals_open(
     })();
     unsafe { crate::pg_prim::sift_cpg_table_close(heap, 0) };
     let opened = loop_res?;
-
     if !opened {
         return Ok(false);
     }
@@ -320,10 +299,7 @@ pub(super) fn journals_open(
     }
     Ok(true)
 }
-
 /* ---- Groups memo cache callbacks ---- */
-
-/// Returns the oldest tick in `groups_memo`, or 0 when empty.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_sj_groups_oldest() -> u64 {
     SJ.with(|s| {
@@ -336,8 +312,6 @@ pub extern "C" fn sift_rs_sj_groups_oldest() -> u64 {
             .unwrap_or(0)
     })
 }
-
-/// Evicts the least-recently-used `groups_memo` entry, returning true if one was freed.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_sj_groups_evict_one() -> bool {
     SJ.with(|s| {
@@ -357,8 +331,6 @@ pub extern "C" fn sift_rs_sj_groups_evict_one() -> bool {
         }
     })
 }
-
-/// Evicts all `groups_memo` entries.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_sj_groups_evict_all() {
     SJ.with(|s| {
@@ -367,7 +339,6 @@ pub extern "C" fn sift_rs_sj_groups_evict_all() {
         }
     });
 }
-
 struct GroupTagsCtx<'a> {
     j: &'a ScopeJournals,
     snap: *mut HostSnap,
@@ -377,7 +348,6 @@ struct GroupTagsCtx<'a> {
     stamp: *const SiftConnStampC,
     changed: *const SiftConnKeysC,
 }
-
 fn groups_memo_usable(g: &GroupTagsCtx<'_>) -> Result<bool, SiftError> {
     let c_valid = unsafe { crate::ks::sift_ks_top_xid_valid() };
     if c_valid || (g.nkeys as usize) > GROUPS_MEMO_KEYS {
@@ -392,18 +362,12 @@ fn groups_memo_usable(g: &GroupTagsCtx<'_>) -> Result<bool, SiftError> {
     }
     Ok(true)
 }
-
-/// Callback invoked from C `groups_fill_cb` when lazy via-relation tags are needed.
-///
-/// # Safety
-/// `tags` and `arg` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sj_groups_fill(
     tags: *mut c_void,
     arg: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let g = &*arg.cast::<GroupTagsCtx<'_>>();
@@ -440,7 +404,6 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             };
             if let Some(groups) = cached {
                 super::host_b2::memo_hit();
-
                 super::host_b2::tags_add(
                     tags,
                     groups.as_ptr().cast_mut().cast(),
@@ -521,7 +484,6 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
         crate::guard::run_ffi(eb, _f)
     }
 }
-
 pub(super) fn journals_changed(
     j: &ScopeJournals,
     stamp: *const SiftConnStampC,
@@ -532,7 +494,6 @@ pub(super) fn journals_changed(
     km: *mut c_void,
     out: &mut SiftConnKeysC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut k = [SiftConnKeysC::default(); SIFT_SCOPE_JOURNALS];
         let mut why = SIFT_CONN_OK;
@@ -662,13 +623,7 @@ pub(super) fn journals_changed(
         Ok(why)
     }
 }
-
 /* ---- Exported FFI entrypoints ---- */
-
-/// `sift_scope_has_journal` in Rust.
-///
-/// # Safety
-/// `index`, `out` must be valid.
 pub unsafe fn sift_rs_scope_has_journal(
     index: *mut HostRel,
     scope: c_int,
@@ -680,11 +635,6 @@ pub unsafe fn sift_rs_scope_has_journal(
     unsafe { *out = ok };
     Ok(())
 }
-
-/// `sift_scope_two_paths` in Rust.
-///
-/// # Safety
-/// `index` must be valid.
 pub unsafe fn sift_rs_scope_two_paths(
     index: *mut HostRel,
     out: &mut bool,
@@ -703,11 +653,6 @@ pub unsafe fn sift_rs_scope_two_paths(
     *out = c_joined;
     Ok(())
 }
-
-/// Sets or resets `SIFT_TESTING` journal open failure injection and runs `journals_open`.
-///
-/// # Safety
-/// `index` and `eb` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_probe_arm(fail_at: c_int) {
     SJ.with(|s| {
@@ -716,11 +661,6 @@ pub unsafe extern "C" fn sift_rs_scope_probe_arm(fail_at: c_int) {
         g.steps = 0;
     });
 }
-
-/// Runs `journals_open` + `journals_close` for `sift_scope_journals_probe`.
-///
-/// # Safety
-/// `index`, `counted_out`, and `eb` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
     index: *mut HostRel,
@@ -728,21 +668,18 @@ pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
     counted_out: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        let mut j = ScopeJournals::empty(index, scope);
-        let res = journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j);
-        SJ.with(|s| s.borrow_mut().fail_at = 0);
-        unsafe { *counted_out = j.n as c_int };
-        let close_res = j.close();
-        res.map(|_| ()).and(close_res)
-    };
-    unsafe { crate::guard::run_ffi(eb, _f) }
+    unsafe {
+        let _f = || {
+            let mut j = ScopeJournals::empty(index, scope);
+            let res = journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j);
+            SJ.with(|s| s.borrow_mut().fail_at = 0);
+            *counted_out = j.n as c_int;
+            let close_res = j.close();
+            res.map(|_| ()).and(close_res)
+        };
+        crate::guard::run_ffi(eb, _f)
+    }
 }
-
-/// `sift_scope_take` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_take(
     index: *mut HostRel,
     scope: c_int,
@@ -750,27 +687,24 @@ pub unsafe fn sift_rs_scope_take(
     stamp: *mut SiftConnStampC,
     why_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    for i in 0..SIFT_SCOPE_JOURNALS {
-        unsafe { *stamp.add(i) = SiftConnStampC::default() };
-    }
-    let mut j = ScopeJournals::empty(index, scope);
-    let mut why = SIFT_CONN_NO_JOURNAL;
-    let res = (|| -> Result<(), SiftError> {
-        if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
-            why = take_journals_loop(&j, snap, stamp)?;
+    unsafe {
+        for i in 0..SIFT_SCOPE_JOURNALS {
+            *stamp.add(i) = SiftConnStampC::default();
         }
+        let mut j = ScopeJournals::empty(index, scope);
+        let mut why = SIFT_CONN_NO_JOURNAL;
+        let res = (|| -> Result<(), SiftError> {
+            if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
+                why = take_journals_loop(&j, snap, stamp)?;
+            }
+            Ok(())
+        })();
+        let cr = j.close();
+        res.and(cr)?;
+        *why_out = why;
         Ok(())
-    })();
-    let cr = j.close();
-    res.and(cr)?;
-    unsafe { *why_out = why };
-    Ok(())
+    }
 }
-
-/// `sift_scope_vouch` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_scope_vouch(
     index: *mut HostRel,
     scope: c_int,
@@ -778,42 +712,39 @@ pub unsafe fn sift_rs_scope_vouch(
     snap: *mut HostSnap,
     why_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let mut j = ScopeJournals::empty(index, scope);
-    let mut why = SIFT_CONN_NO_JOURNAL;
-    let res = (|| -> Result<(), SiftError> {
-        if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
-            why = SIFT_CONN_OK;
-            for i in 0..j.n {
-                if why != SIFT_CONN_OK {
-                    break;
+    unsafe {
+        let mut j = ScopeJournals::empty(index, scope);
+        let mut why = SIFT_CONN_NO_JOURNAL;
+        let res = (|| -> Result<(), SiftError> {
+            if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
+                why = SIFT_CONN_OK;
+                for i in 0..j.n {
+                    if why != SIFT_CONN_OK {
+                        break;
+                    }
+                    let c_why: i32 =
+                        sift_pg_base::guard::host_out(Default::default(), |output, eb| {
+                            super::ffi::sift_sc_vouches(
+                                j.index,
+                                j.rel[i].cast(),
+                                j.jidx[i].cast(),
+                                stamp.add(i),
+                                snap,
+                                output,
+                                eb,
+                            )
+                        })?;
+                    why = c_why;
                 }
-                let c_why: i32 =
-                    sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                        super::ffi::sift_sc_vouches(
-                            j.index,
-                            j.rel[i].cast(),
-                            j.jidx[i].cast(),
-                            stamp.add(i),
-                            snap,
-                            output,
-                            eb,
-                        )
-                    })?;
-                why = c_why;
             }
-        }
+            Ok(())
+        })();
+        let cr = j.close();
+        res.and(cr)?;
+        *why_out = why;
         Ok(())
-    })();
-    let cr = j.close();
-    res.and(cr)?;
-    unsafe { *why_out = why };
-    Ok(())
+    }
 }
-
-/// `sift_scope_changed` in Rust.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_changed(
     index: *mut HostRel,
@@ -827,25 +758,22 @@ pub unsafe fn sift_rs_scope_changed(
     out: *mut SiftConnKeysC,
     why_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    unsafe { *out = SiftConnKeysC::default() };
-    let mut j = ScopeJournals::empty(index, scope);
-    let mut why = SIFT_CONN_NO_JOURNAL;
-    let res = (|| -> Result<(), SiftError> {
-        if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
-            why = journals_changed(&j, stamp, snap, cap, keys, nkeys, km, unsafe { &mut *out })?;
-        }
+    unsafe {
+        *out = SiftConnKeysC::default();
+        let mut j = ScopeJournals::empty(index, scope);
+        let mut why = SIFT_CONN_NO_JOURNAL;
+        let res = (|| -> Result<(), SiftError> {
+            if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
+                why = journals_changed(&j, stamp, snap, cap, keys, nkeys, km, &mut *out)?;
+            }
+            Ok(())
+        })();
+        let cr = j.close();
+        res.and(cr)?;
+        *why_out = why;
         Ok(())
-    })();
-    let cr = j.close();
-    res.and(cr)?;
-    unsafe { *why_out = why };
-    Ok(())
+    }
 }
-
-/// `sift_scope_journal_tagatt` in Rust.
-///
-/// # Safety
-/// `heap`, `index`, `out_att` must be valid.
 pub unsafe fn sift_rs_scope_journal_tagatt(
     owner: u32,
     heap: *mut HostRel,
@@ -858,11 +786,6 @@ pub unsafe fn sift_rs_scope_journal_tagatt(
     *out_att = c_att as i16;
     Ok(())
 }
-
-/// `sift_scope_start` in Rust.
-///
-/// # Safety
-/// `index` must be valid.
 pub unsafe fn sift_rs_scope_start(index: *mut HostRel, read_after: bool) -> Result<(), SiftError> {
     let bc_upgrade = unsafe { crate::ks::sift_ks_binary_upgrade() };
     if bc_upgrade {
@@ -923,7 +846,6 @@ pub unsafe fn sift_rs_scope_start(index: *mut HostRel, read_after: bool) -> Resu
     }
     Ok(())
 }
-
 pub(super) fn take_journals_loop(
     j: &ScopeJournals,
     snap: *mut HostSnap,

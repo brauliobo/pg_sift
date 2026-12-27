@@ -1,24 +1,15 @@
-//! Live Rust FFI implementations replacing:
-//! - `src/col/f2/scope/absorb.c`
-//! - `src/col/f2/scope/absorb_delta.c`
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-
 use super::host_palloc;
-use crate::scope::store::over::core::CSiftMeasMask;
-
 use crate::abi::consts::SIFT_CDCOL_IS_NULL;
 use crate::f2::consts::{SIFT_SMETA_CODED_MEM, SIFT_SMETA_DUAL_EXCL};
 use crate::f2::scope::common::{SIFT_F2S_VIEW_NEW, SIFT_F2S_VIEW_TAKEN};
-
+use crate::scope::store::over::core::CSiftMeasMask;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_absorb_live_row: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
-
-/// Exact C ABI layout of `SiftScopeAbsorbedCell` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeAbsorbedCell {
@@ -29,8 +20,6 @@ pub struct CSiftScopeAbsorbedCell {
     pub pad: [u8; 7],
     pub val: u64,
 }
-
-/// Exact C ABI layout of `SiftScopeRowHit` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeRowHit {
@@ -38,8 +27,6 @@ pub struct CSiftScopeRowHit {
     pub granule: u32,
     pub pad: u32,
 }
-
-/// Exact C ABI layout of `SiftScopeRowHits` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeRowHits {
@@ -47,11 +34,9 @@ pub struct CSiftScopeRowHits {
     pub n: u32,
     pub cap: u32,
 }
-
 const _: () = assert!(size_of::<CSiftScopeAbsorbedCell>() == 24);
 const _: () = assert!(size_of::<CSiftScopeRowHit>() == 16);
 const _: () = assert!(size_of::<CSiftScopeRowHits>() == 16);
-
 use super::absorb_delta_rt::{
     sift_f2b_hook_patch_counted_info, sift_f2b_hook_patch_counted_meas_ptrs,
 };
@@ -60,33 +45,17 @@ use super::absorb_rt::{
     sift_f2b_hook_rows_set_excluded, sift_f2b_hook_view_counts_cells,
     sift_f2b_hook_view_source_init,
 };
-
 /* ---- 1. absorb.c ---- */
-
-/// Replaces `sift_f2s_absorbs` (`src/col/f2/scope/absorb.c`).
 pub(crate) fn sift_f2s_absorbs(smeta_flags: u32) -> bool {
     (smeta_flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_CODED_MEM)) == 0
 }
-
-pub(crate) use super::absorb_rt::sift_f2b_hook_absorb_run as sift_rs_f2b_absorb;
-
-pub(crate) use super::absorb_rt::sift_f2b_hook_moved_run as sift_rs_f2b_moved;
-
-pub(crate) use super::absorb_rt::sift_f2b_hook_parts_meta_run as sift_rs_f2b_parts_meta;
-
-/// Replaces `sift_f2s_view_counts_cells` (`src/col/f2/scope/absorb.c`).
-///
-/// # Safety
-/// `p` and `s` must be valid pointers.
+pub(crate) use super::absorb_rt::{
+    sift_f2b_hook_absorb_run as sift_rs_f2b_absorb, sift_f2b_hook_moved_run as sift_rs_f2b_moved,
+    sift_f2b_hook_parts_meta_run as sift_rs_f2b_parts_meta,
+};
 pub(crate) unsafe fn sift_f2s_view_counts_cells(p: *const c_void, s: *const c_void) -> bool {
-    // SAFETY: checks absorbed delta presence (infallible).
     unsafe { sift_f2b_hook_view_counts_cells(p, s.cast()) }
 }
-
-/// Replaces `sift_f2s_without_absorbed` (`src/col/f2/scope/absorb.c`).
-///
-/// # Safety
-/// `p`, `s`, and `rows` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
     p: *const crate::scope::store::structs::CScopeParts,
     s: *const c_void,
@@ -94,12 +63,10 @@ pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
     rows: *mut u16,
     n: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut na = 0u32;
         let a = sift_f2b_hook_absorbed_rows_get(p, s.cast(), g, &mut na);
-        let mut w = 0usize;
-        let mut j = 0usize;
+        let (mut w, mut j) = (0usize, 0usize);
         let na_usize = na as usize;
         for i in 0..(n as usize) {
             let r = *rows.add(i);
@@ -119,21 +86,14 @@ pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
         w as u32
     }
 }
-
 #[inline]
 fn has_u16(arr: *const u16, len: u32, target: u32) -> bool {
     if arr.is_null() || len == 0 || target > u32::from(u16::MAX) {
         return false;
     }
-    // SAFETY: `arr` is sorted ascending with `len` elements.
     let sl = unsafe { slice::from_raw_parts(arr, len as usize) };
     sl.binary_search(&(target as u16)).is_ok()
 }
-
-/// Replaces `sift_f2s_exclude_absorbed` (`src/col/f2/scope/absorb.c`).
-///
-/// # Safety
-/// All pointers must be valid (`at` may be null).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
     p: *const crate::scope::store::structs::CScopeParts,
@@ -143,13 +103,11 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
     n: u32,
     r: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut view = SIFT_F2S_VIEW_NEW;
         let (mut a, mut t, mut m) = (ptr::null(), ptr::null(), ptr::null());
         let (mut na, mut nt, mut nm) = (0u32, 0u32, 0u32);
         let mut ex = ptr::null_mut();
-
         sift_f2b_hook_exclude_absorbed_info(
             p,
             s,
@@ -164,7 +122,6 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
             &mut nm,
             &mut ex,
         );
-
         if na == 0 && view != SIFT_F2S_VIEW_TAKEN {
             return Ok(());
         }
@@ -187,45 +144,26 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
         Ok(())
     }
 }
-
-/// Replaces `sift_f2s_view_source` (`src/col/f2/scope/absorb.c`).
-///
-/// # Safety
-/// `p` and `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_view_source(
     p: *mut crate::scope::store::structs::CScopeParts,
     view: i32,
     out: *mut c_void,
 ) {
-    // SAFETY: initializes `SiftScopeGranSource` view wrapper.
     unsafe { sift_f2b_hook_view_source_init(p, view, out.cast()) };
 }
-
-/// Replaces `sift_f2s_absorbed_count` (`src/col/f2/scope/absorb.c`).
-///
-/// # Safety
-/// `p` and `s` must be valid pointers.
 pub(crate) unsafe fn sift_f2s_absorbed_count(
     p: *const crate::scope::store::structs::CScopeParts,
     s: *const c_void,
     g: u32,
 ) -> u32 {
     let mut n = 0u32;
-    // SAFETY: queries absorbed row count (infallible).
     unsafe {
         let _ = sift_f2b_hook_absorbed_rows_get(p, s.cast(), g, &mut n);
     }
     n
 }
-
 pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorbed_verify_run as sift_rs_f2b_absorbed_verify;
-
 /* ---- 2. absorb_delta.c ---- */
-
-/// Replaces `sift_f2s_patch_counted` (`src/col/f2/scope/absorb_delta.c`).
-///
-/// # Safety
-/// All pointers must be valid (`at` may be null).
 pub(crate) unsafe fn sift_rs_f2b_patch_counted(
     p: *mut c_void,
     s: *mut c_void,
@@ -235,12 +173,8 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
     meas_mask: CSiftMeasMask,
     r: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut base_meas = 0i32;
-        let mut nc = 0u32;
-        let mut cells_ptr = ptr::null();
-
+        let (mut base_meas, mut nc, mut cells_ptr) = (0i32, 0u32, ptr::null());
         sift_f2b_hook_patch_counted_info(p, s.cast(), g, &mut base_meas, &mut nc, &mut cells_ptr);
         if nc == 0 {
             return;
@@ -250,10 +184,7 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
             if !meas_mask.test(m as u32) {
                 continue;
             }
-            let mut att = 0i16;
-            let mut meas_ptr = ptr::null_mut();
-            let mut null_ptr = ptr::null_mut();
-
+            let (mut att, mut meas_ptr, mut null_ptr) = (0i16, ptr::null_mut(), ptr::null_mut());
             sift_f2b_hook_patch_counted_meas_ptrs(
                 p.cast(),
                 r.cast(),
@@ -262,7 +193,6 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
                 &mut meas_ptr,
                 &mut null_ptr,
             );
-
             if meas_ptr.is_null() {
                 continue;
             }
@@ -290,18 +220,15 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
                         continue;
                     }
                 }
-
                 *null_ptr.add(i as usize) = u8::from((c.flags & SIFT_CDCOL_IS_NULL) != 0);
                 *meas_ptr.add(i as usize) = c.val;
             }
         }
     }
 }
-
-pub(crate) use super::absorb_delta_rt::sift_f2b_hook_gran_counted_run as sift_rs_f2b_gran_counted;
-
-pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorb_deltas_run as sift_rs_f2b_absorb_deltas;
-
-pub(crate) use super::absorb_delta_rt::sift_f2b_hook_diff_deltas_run as sift_rs_f2b_diff_deltas;
-
-pub(crate) use super::absorb_delta_rt::sift_f2b_hook_plan_deltas_unread_run as sift_rs_f2b_plan_deltas_unread;
+pub(crate) use super::absorb_delta_rt::{
+    sift_f2b_hook_absorb_deltas_run as sift_rs_f2b_absorb_deltas,
+    sift_f2b_hook_diff_deltas_run as sift_rs_f2b_diff_deltas,
+    sift_f2b_hook_gran_counted_run as sift_rs_f2b_gran_counted,
+    sift_f2b_hook_plan_deltas_unread_run as sift_rs_f2b_plan_deltas_unread,
+};

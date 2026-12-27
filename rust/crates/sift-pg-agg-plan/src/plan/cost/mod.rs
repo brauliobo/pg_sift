@@ -1,5 +1,3 @@
-//! `agg/plan/cost` modules.
-
 #[cfg(feature = "testing")]
 pub mod card_test;
 pub mod model;

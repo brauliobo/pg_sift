@@ -1,17 +1,8 @@
-//! FFI entrypoints for Format 1 net pre-aggregates sidecar (`seg/net.c`).
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
     sift_r3_mcxt_switch, sift_r3_si_init,
 };
+use crate::common::host_out;
 use crate::common::{check_host_st, zero_si};
 use crate::core::SIFT_COL_UNIT_MAX_ROWS;
 use crate::pagg::read::sift_cpagg_elem_cube;
@@ -26,41 +17,36 @@ use crate::seg::{
 };
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::{host_free, si_append, si_reset};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 /* ---------- FFI entrypoints for seg/net.c ---------- */
-
-/// # Safety
-/// `seg`, `live`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_live_dead(
     seg: *mut SiftColSegmentC,
     u: u32,
     live: *mut u64,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` and `live` are valid.
-    let n = unsafe { live_dead_impl(seg, u, live)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = n };
-    Ok(())
+    unsafe {
+        let n = live_dead_impl(seg, u, live)?;
+        *out = n;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `seg`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_net_has(
     seg: *mut SiftColSegmentC,
     u: u32,
     ndead: u32,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `seg` is valid.
-    let ok = unsafe { net_has_impl(seg, u, ndead)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ok };
-    Ok(())
+    unsafe {
+        let ok = net_has_impl(seg, u, ndead)?;
+        *out = ok;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `seg`, `len`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_net_blob(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -68,17 +54,12 @@ pub(crate) unsafe fn sift_rs_cseg_net_blob(
     len: *mut u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `seg` and `len` are valid.
-    let p = unsafe { net_blob_impl(seg, u, kind, &mut *len)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = p };
-    Ok(())
+    unsafe {
+        let p = net_blob_impl(seg, u, kind, &mut *len)?;
+        *out = p;
+        Ok(())
+    }
 }
-
-/// FFI entrypoint for `sift_cseg_net_rollup`.
-///
-/// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe extern "C" fn sift_rs_cseg_net_rollup(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -87,7 +68,6 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_net_rollup(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut elen = 0u32;
@@ -95,7 +75,6 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_net_rollup(
             if e.is_null() {
                 *len = 0;
                 *out = ptr::null();
-
                 return Ok(());
             }
             let r = sift_cpagg_elem_cube((*seg).schema, e, elen, list, len);
@@ -110,9 +89,6 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_net_rollup(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// `seg`, `a`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_net_agg(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -120,20 +96,16 @@ pub(crate) unsafe fn sift_rs_cseg_net_agg(
     a: *mut SiftCAggC,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `seg` and `a` are valid.
-    let ok = unsafe { net_agg_impl(seg, col, u, a)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ok };
-    Ok(())
+    unsafe {
+        let ok = net_agg_impl(seg, col, u, a)?;
+        *out = ok;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_net_uncovered(
     seg: *mut SiftColSegmentC,
     out: &mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nsb = (*seg).nsb;
         let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
@@ -148,14 +120,10 @@ pub(crate) unsafe fn sift_rs_cseg_net_uncovered(
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_net_due(
     seg: *mut SiftColSegmentC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !net_schema_ok(&*seg) {
             *out = false;
@@ -178,18 +146,13 @@ pub unsafe fn sift_rs_cseg_net_due(
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_net_build(
     seg: *mut SiftColSegmentC,
     out: *mut *mut StringInfoDataC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
-        let ncols = (*s.schema).ncols as usize;
-        let nsb = s.nsb as usize;
+        let (ncols, nsb) = ((*s.schema).ncols as usize, s.nsb as usize);
         let mut units = vec![NetUnitC::default(); nsb];
         let mut aggs = vec![NetAggC::default(); ncols * nsb];
         let mut ua = vec![SiftCAggC::default(); ncols];
@@ -216,7 +179,6 @@ pub unsafe fn sift_rs_cseg_net_build(
             }
             return Err(e);
         }
-
         let loop_res = (|| -> Result<(), SiftError> {
             for u in 0..nsb {
                 let ndead = live_dead_impl(seg, u as u32, live.as_mut_ptr())?;
@@ -270,7 +232,6 @@ pub unsafe fn sift_rs_cseg_net_build(
             }
             Ok(())
         })();
-
         let mut eb2 = SiftErrBuf::zeroed();
         {
             let _ = sift_r3_mcxt_delete(cx, &mut eb2);
@@ -278,7 +239,6 @@ pub unsafe fn sift_rs_cseg_net_build(
             host_free(ecube.data);
         }
         loop_res?;
-
         if blobs.is_empty() {
             *out = ptr::null_mut();
             return Ok(());
@@ -323,17 +283,11 @@ pub unsafe fn sift_rs_cseg_net_build(
         Ok(())
     }
 }
-
-/// FFI entrypoint for `sift_cseg_net_finish`.
-///
-/// # Safety
-/// `net` and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_net_finish(
     net: *mut StringInfoDataC,
     at: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let cur_len = (*net).len as u64;
@@ -356,37 +310,26 @@ pub unsafe fn sift_rs_cseg_net_finish(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// `seg`, `at`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_net_pages(
     seg: *mut SiftColSegmentC,
     at: &mut u64,
     out: *mut u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = seg_net(seg)?;
         let npages = (*seg).sr.npages;
         if n.is_null() {
             *at = payload_bytes(npages);
             *out = 0;
-
             return Ok(());
         }
-
         let nat = (*n).at;
         *at = nat;
         *out = npages - ((nat / SEGMENT_PAGE_PAYLOAD_BYTES) as u32);
-
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg` and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = seg_net(seg)?;
         if n.is_null() {
@@ -410,10 +353,8 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
                 if !net_has_impl(seg, u, ndead)? {
                     continue;
                 }
-
                 si_reset((&raw mut cube).cast());
                 si_reset((&raw mut ecube).cast());
-
                 if !net_unit(seg, u, live.as_ptr(), ndead, &mut cube, &mut ecube, &mut ua)? {
                     return Err(seg_corrupt(format!(
                         "The net pre-aggregates of unit {u} are for a unit that has none."
@@ -460,10 +401,8 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
             }
             Ok(())
         })();
-
         host_free(cube.data);
         host_free(ecube.data);
-
         res
     }
 }

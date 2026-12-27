@@ -1,18 +1,13 @@
-//! C-ABI FFI exports for granule `_tid` block encoding & decoding
-//! (`src/col/granule/tid.c`), backed by `sift_granule::tid::{encode_tids, decode_tids_head}`.
-
-use core::ffi::c_int;
-use core::slice;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_codec::CcAlg;
-use sift_granule::tid::{decode_tids_head, encode_tids};
-use sift_granule::{ChunkOpts, ChunkRef, CompressTier};
-
 use crate::c::CAbiHost;
 pub use crate::f2::storage::abi::CSiftChunkRef;
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
+use core::ffi::c_int;
+use core::slice;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_codec::CcAlg;
+use sift_granule::tid::{decode_tids_head, encode_tids};
+use sift_granule::{ChunkOpts, ChunkRef, CompressTier};
 #[inline]
 fn tier_from_c(t: c_int) -> CompressTier {
     match t {
@@ -22,11 +17,6 @@ fn tier_from_c(t: c_int) -> CompressTier {
         _ => CompressTier::ColdL2,
     }
 }
-
-/// Encodes `tid[0..n)` into a `SIFT_CENC_TID_BLOCK` chunk body (`sift_chunk_put_tids`).
-///
-/// # Safety
-/// `tid` holds `n` readable u64s; `cref` and `out_*` are writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_chunk_put_tids(
     tid: *const u64,
@@ -40,7 +30,6 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
     out_len: &mut usize,
     out_cap: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tids = if n <= 0 || tid.is_null() {
             &[]
@@ -84,11 +73,6 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
         Ok(())
     }
 }
-
-/// Decodes the first `w` TIDs of a `SIFT_CENC_TID_BLOCK` chunk body (`sift_chunk_tids_head`).
-///
-/// # Safety
-/// `body` holds `body_len` readable bytes; `out` holds `w` writable u64s.
 pub(crate) unsafe fn sift_rs_chunk_tids_head(
     enc: u16,
     body: *const u8,
@@ -98,7 +82,6 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
     out: *mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             if w <= 0 {

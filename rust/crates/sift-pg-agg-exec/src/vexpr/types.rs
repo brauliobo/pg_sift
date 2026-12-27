@@ -1,26 +1,20 @@
-//! C-ABI types, opcodes, and type-inference (`ti_of`) for `src/agg/vec.h`.
-
-use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
 use crate::c::sift_host_limit_get;
 use crate::host::vcal_extract_scale;
-
+use core::ffi::c_void;
+use core::mem::{offset_of, size_of};
+use core::ptr;
 pub const SIFT_VEXPR_MAX_REGS: usize = 16;
 pub const SIFT_VEXPR_MAX_MASKS: usize = 16;
 pub const SIFT_VEXPR_MAX_OPS: usize = 1024;
 pub const SIFT_VEXPR_MAX_ARGS: usize = 255;
-
 pub const MAX_DEPTH: i32 = 64;
 pub const LIM_NUM64: f64 = 9.2e18;
 pub const LIM_NUM128: f64 = 1.6e38;
 pub const LIM_TO_F64: f64 = 1e15;
 pub const MAX_F64_SCALE: i32 = 22;
-
 use crate::consts::SVF_EPOCH;
 pub use crate::consts::{
     SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL,
@@ -33,7 +27,6 @@ pub const SVX_STR_SUBSTR: u32 = 25;
 pub const SVX_STR_CONCAT: u32 = 26;
 pub const SVX_JSONB_TEXT: u32 = 27;
 pub const SVX_STR_MATCH: u32 = 28;
-
 pub const VEXPR_LOAD_COL: u8 = 0;
 pub const VEXPR_LOAD_CONST: u8 = 1;
 pub const VEXPR_LOAD_NULL: u8 = 2;
@@ -75,7 +68,6 @@ pub const VEXPR_STR_SUBSTR: u8 = 37;
 pub const VEXPR_STR_CONCAT: u8 = 38;
 pub const VEXPR_JSONB_TEXT: u8 = 39;
 pub const VEXPR_STR_MATCH: u8 = 40;
-
 pub const VEXPR_FLAG_CONST_B: u16 = 1;
 pub const VEXPR_FLAG_DISTINCT: u16 = 2;
 pub const VEXPR_FLAG_NOT_IN: u16 = 4;
@@ -83,13 +75,11 @@ pub const VEXPR_FLAG_INT2: u16 = 8;
 pub const VEXPR_FLAG_FLOAT4: u16 = 16;
 pub const VEXPR_FLAG_STRICT: u16 = 32;
 pub const VEXPR_FLAG_EXPLICIT_TZ: u16 = 512;
-
 const SVU_SECOND: i32 = 0;
 use crate::consts::SVU_YEAR;
 const SVF_YEAR: i32 = 0;
 const SVF_HOUR: i32 = 7;
 const SVF_MINUTE: i32 = 8;
-
 /// C-ABI mirror of `SiftVexprNode` (`src/agg/vec.h`, size 2120, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -111,7 +101,6 @@ pub struct CSiftVexprNode {
     pub nargs: u16,
     pub args: [*const CSiftVexprNode; SIFT_VEXPR_MAX_ARGS],
 }
-
 /// Immediate union of `SiftVecOp` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -122,15 +111,12 @@ pub union CSiftVecOpImm {
     pub ext: *const c_void,
     pub value: usize,
 }
-
 impl core::fmt::Debug for CSiftVecOpImm {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        // SAFETY: debug formatting reads raw 64-bit representation.
         let v = unsafe { self.imm_i64 };
         write!(f, "CSiftVecOpImm({v})")
     }
 }
-
 /// C-ABI mirror of `SiftVecOp` (`src/agg/vec.h`, size 40, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -150,7 +136,6 @@ pub struct CSiftVecOp {
     pub zone: *mut c_void,
     pub imm: CSiftVecOpImm,
 }
-
 /// C-ABI mirror of `SiftVexprProg` (`src/agg/vec.h`, size 40976).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -165,7 +150,6 @@ pub struct CSiftVexprProg {
     pub out_type: u32,
     pub out_scale: i16,
 }
-
 #[derive(Debug, Copy, Clone, Default)]
 pub struct Ti {
     pub ty: u32,
@@ -173,17 +157,14 @@ pub struct Ti {
     pub bound: f64,
     pub inf: bool,
 }
-
 #[inline]
 pub const fn is_int(t: u32) -> bool {
     t == SVEC_I32 || t == SVEC_I64
 }
-
 #[inline]
 pub const fn is_numeric(t: u32) -> bool {
     t == SVEC_NUM64 || t == SVEC_NUM128
 }
-
 #[inline]
 pub const fn is_bool_node(n: &CSiftVexprNode) -> bool {
     match n.kind {
@@ -193,13 +174,10 @@ pub const fn is_bool_node(n: &CSiftVexprNode) -> bool {
         _ => false,
     }
 }
-
 #[inline]
 pub fn limit_get(name: &'static [u8], def: i64) -> i64 {
-    // SAFETY: `name` is a NUL-terminated static byte slice.
     unsafe { sift_host_limit_get(name.as_ptr().cast(), def) }
 }
-
 pub fn arity_ok(n: &CSiftVexprNode) -> bool {
     let (min, max) = match n.kind {
         SVX_CAST | SVX_NEG | SVX_ABS | SVX_NOT | SVX_IS_NULL | SVX_IS_NOT_NULL | SVX_DATE_TRUNC
@@ -224,7 +202,6 @@ pub fn arity_ok(n: &CSiftVexprNode) -> bool {
     }
     n.args[..n.nargs as usize].iter().all(|p| !p.is_null())
 }
-
 #[inline]
 fn pow10_d(e: i32) -> f64 {
     let mut p = 1.0f64;
@@ -233,12 +210,10 @@ fn pow10_d(e: i32) -> f64 {
     }
     p
 }
-
 #[inline]
 fn bound_at(t: &Ti, scale: i32) -> f64 {
     t.bound * pow10_d(scale - t.scale)
 }
-
 #[inline]
 fn numeric_type(bound: f64) -> u32 {
     if bound <= LIM_NUM64 {
@@ -247,7 +222,6 @@ fn numeric_type(bound: f64) -> u32 {
         SVEC_NUM128
     }
 }
-
 pub fn unify(a: &Ti, b: &Ti, rescale: bool) -> Option<Ti> {
     let mut out = Ti::default();
     if a.ty == SVEC_STRVIEW || b.ty == SVEC_STRVIEW {
@@ -299,241 +273,226 @@ pub fn unify(a: &Ti, b: &Ti, rescale: bool) -> Option<Ti> {
     out.bound = a.bound.max(b.bound);
     Some(out)
 }
-
 pub unsafe fn ti_finite(n: *const CSiftVexprNode, depth: i32) -> Option<Ti> {
-    // SAFETY: `n` is a valid AST node pointer.
     let t = unsafe { ti_of(n, depth) }?;
     if t.inf { None } else { Some(t) }
 }
-
 pub unsafe fn ti_of(n_ptr: *const CSiftVexprNode, depth: i32) -> Option<Ti> {
-    if n_ptr.is_null() || depth > MAX_DEPTH {
-        return None;
-    }
-    // SAFETY: `n_ptr` is non-null and valid.
-    let n = unsafe { &*n_ptr };
-    if !arity_ok(n) {
-        return None;
-    }
-    let mut t = Ti::default();
-    match n.kind {
-        SVX_COL | SVX_CONST | SVX_NULL => {
-            t.ty = n.r#type;
-            if n.r#type == SVEC_I32 {
-                t.bound = 2_147_483_648.0;
-            } else if n.r#type == SVEC_I64 {
-                t.bound = 9.3e18;
-            } else if is_numeric(n.r#type) {
-                t.scale = i32::from(n.scale);
-                t.bound = if n.kind == SVX_COL {
-                    let d = if n.prec != 0 {
-                        i32::from(n.prec)
-                    } else if n.r#type == SVEC_NUM64 {
-                        18
+    unsafe {
+        if n_ptr.is_null() || depth > MAX_DEPTH {
+            return None;
+        }
+        let n = &*n_ptr;
+        if !arity_ok(n) {
+            return None;
+        }
+        let mut t = Ti::default();
+        match n.kind {
+            SVX_COL | SVX_CONST | SVX_NULL => {
+                t.ty = n.r#type;
+                if n.r#type == SVEC_I32 {
+                    t.bound = 2_147_483_648.0;
+                } else if n.r#type == SVEC_I64 {
+                    t.bound = 9.3e18;
+                } else if is_numeric(n.r#type) {
+                    t.scale = i32::from(n.scale);
+                    t.bound = if n.kind == SVX_COL {
+                        let d = if n.prec != 0 {
+                            i32::from(n.prec)
+                        } else if n.r#type == SVEC_NUM64 {
+                            18
+                        } else {
+                            38
+                        };
+                        pow10_d(d)
                     } else {
-                        38
+                        (n.i64_val as f64).abs() + 1.0
                     };
-                    pow10_d(d)
-                } else {
-                    (n.i64_val as f64).abs() + 1.0
-                };
-                if (n.kind == SVX_COL && n.r#type == SVEC_NUM64 && n.prec > 18)
-                    || n.scale < 0
-                    || n.scale > 38
-                    || t.bound > LIM_NUM128
+                    if (n.kind == SVX_COL && n.r#type == SVEC_NUM64 && n.prec > 18)
+                        || n.scale < 0
+                        || n.scale > 38
+                        || t.bound > LIM_NUM128
+                    {
+                        return None;
+                    }
+                } else if n.r#type != SVEC_F64 && n.r#type != SVEC_DATUM && n.r#type != SVEC_STRVIEW
                 {
                     return None;
                 }
-            } else if n.r#type != SVEC_F64 && n.r#type != SVEC_DATUM && n.r#type != SVEC_STRVIEW {
-                return None;
-            }
-            if n.kind == SVX_CONST
-                && n.r#type == SVEC_I32
-                && (n.i64_val < i64::from(i32::MIN) || n.i64_val > i64::from(i32::MAX))
-            {
-                return None;
-            }
-            Some(t)
-        }
-        SVX_CAST => {
-            // SAFETY: `arity_ok` verified `args[0]` is non-null.
-            let x = unsafe { ti_finite(n.args[0], depth + 1) }?;
-            t.ty = n.r#type;
-            if n.r#type == SVEC_I64 {
-                return (x.ty == SVEC_I32).then_some(Ti {
-                    bound: x.bound,
-                    ..t
-                });
-            }
-            if n.r#type == SVEC_F64 {
-                let ok = x.ty != SVEC_F64
-                    && (is_int(x.ty)
-                        || (is_numeric(x.ty) && x.bound <= LIM_TO_F64 && x.scale <= MAX_F64_SCALE));
-                return ok.then_some(t);
-            }
-            if n.r#type == SVEC_DATUM {
-                return (is_int(x.ty) || is_numeric(x.ty)).then_some(t);
-            }
-            if is_numeric(n.r#type) && (is_int(x.ty) || is_numeric(x.ty)) {
-                let from = if is_numeric(x.ty) { x.scale } else { 0 };
-                t.scale = i32::from(n.scale);
-                t.bound = x.bound * pow10_d(t.scale - from);
-                let ok = t.scale >= from
-                    && t.scale <= 38
-                    && t.bound <= LIM_NUM128
-                    && !(n.r#type == SVEC_NUM64 && t.bound > LIM_NUM64);
-                return ok.then_some(t);
-            }
-            None
-        }
-        SVX_ADD | SVX_SUB | SVX_MUL | SVX_DIV | SVX_MOD => {
-            // SAFETY: `args[0]` is valid.
-            let x = unsafe { ti_finite(n.args[0], depth + 1) }?;
-            // SAFETY: `args[1]` is valid.
-            let y = unsafe { ti_finite(n.args[1], depth + 1) }?;
-            t = unify(&x, &y, n.kind != SVX_MUL)?;
-            if t.ty == SVEC_STRVIEW {
-                return None;
-            }
-            if t.ty == SVEC_DATUM {
-                return matches!(n.kind, SVX_ADD | SVX_SUB | SVX_MUL).then_some(t);
-            }
-            if is_numeric(t.ty) {
-                if matches!(n.kind, SVX_DIV | SVX_MOD) {
+                if n.kind == SVX_CONST
+                    && n.r#type == SVEC_I32
+                    && (n.i64_val < i64::from(i32::MIN) || n.i64_val > i64::from(i32::MAX))
+                {
                     return None;
                 }
-                let sx = if is_numeric(x.ty) { x.scale } else { 0 };
-                let sy = if is_numeric(y.ty) { y.scale } else { 0 };
-                if n.kind == SVX_MUL {
-                    t.scale = sx + sy;
-                    t.bound = x.bound * y.bound;
-                } else {
-                    t.bound = bound_at(&x, t.scale) + bound_at(&y, t.scale);
+                Some(t)
+            }
+            SVX_CAST => {
+                let x = (ti_finite(n.args[0], depth + 1))?;
+                t.ty = n.r#type;
+                if n.r#type == SVEC_I64 {
+                    return (x.ty == SVEC_I32).then_some(Ti {
+                        bound: x.bound,
+                        ..t
+                    });
                 }
-                if t.scale > 38 || t.bound > LIM_NUM128 {
+                if n.r#type == SVEC_F64 {
+                    let ok = x.ty != SVEC_F64
+                        && (is_int(x.ty)
+                            || (is_numeric(x.ty)
+                                && x.bound <= LIM_TO_F64
+                                && x.scale <= MAX_F64_SCALE));
+                    return ok.then_some(t);
+                }
+                if n.r#type == SVEC_DATUM {
+                    return (is_int(x.ty) || is_numeric(x.ty)).then_some(t);
+                }
+                if is_numeric(n.r#type) && (is_int(x.ty) || is_numeric(x.ty)) {
+                    let from = if is_numeric(x.ty) { x.scale } else { 0 };
+                    t.scale = i32::from(n.scale);
+                    t.bound = x.bound * pow10_d(t.scale - from);
+                    let ok = t.scale >= from
+                        && t.scale <= 38
+                        && t.bound <= LIM_NUM128
+                        && !(n.r#type == SVEC_NUM64 && t.bound > LIM_NUM64);
+                    return ok.then_some(t);
+                }
+                None
+            }
+            SVX_ADD | SVX_SUB | SVX_MUL | SVX_DIV | SVX_MOD => {
+                let x = (ti_finite(n.args[0], depth + 1))?;
+                let y = (ti_finite(n.args[1], depth + 1))?;
+                t = unify(&x, &y, n.kind != SVX_MUL)?;
+                if t.ty == SVEC_STRVIEW {
                     return None;
                 }
-                t.ty = numeric_type(t.bound);
+                if t.ty == SVEC_DATUM {
+                    return matches!(n.kind, SVX_ADD | SVX_SUB | SVX_MUL).then_some(t);
+                }
+                if is_numeric(t.ty) {
+                    if matches!(n.kind, SVX_DIV | SVX_MOD) {
+                        return None;
+                    }
+                    let sx = if is_numeric(x.ty) { x.scale } else { 0 };
+                    let sy = if is_numeric(y.ty) { y.scale } else { 0 };
+                    if n.kind == SVX_MUL {
+                        t.scale = sx + sy;
+                        t.bound = x.bound * y.bound;
+                    } else {
+                        t.bound = bound_at(&x, t.scale) + bound_at(&y, t.scale);
+                    }
+                    if t.scale > 38 || t.bound > LIM_NUM128 {
+                        return None;
+                    }
+                    t.ty = numeric_type(t.bound);
+                }
+                Some(t)
             }
-            Some(t)
-        }
-        SVX_NEG | SVX_ABS => {
-            // SAFETY: `args[0]` is valid.
-            t = unsafe { ti_finite(n.args[0], depth + 1) }?;
-            if is_numeric(t.ty) {
-                t.ty = numeric_type(t.bound);
+            SVX_NEG | SVX_ABS => {
+                t = (ti_finite(n.args[0], depth + 1))?;
+                if is_numeric(t.ty) {
+                    t.ty = numeric_type(t.bound);
+                }
+                (t.ty != SVEC_BOOL && t.ty != SVEC_STRVIEW).then_some(t)
             }
-            (t.ty != SVEC_BOOL && t.ty != SVEC_STRVIEW).then_some(t)
-        }
-        SVX_COALESCE | SVX_CASE => {
-            let nval = if n.kind == SVX_COALESCE {
-                i32::from(n.nargs)
-            } else {
-                n.aux + i32::from(n.flag)
-            };
-            let mut scale_seen = -1i32;
-            let mut same_scale = true;
-            for i in 0..nval {
-                let idx = if n.kind == SVX_COALESCE {
-                    i as usize
-                } else if i < n.aux {
-                    (2 * i + 1) as usize
+            SVX_COALESCE | SVX_CASE => {
+                let nval = if n.kind == SVX_COALESCE {
+                    i32::from(n.nargs)
                 } else {
-                    (2 * n.aux) as usize
+                    n.aux + i32::from(n.flag)
                 };
-                // SAFETY: `args[idx]` is valid.
-                let x = unsafe { ti_finite(n.args[idx], depth + 1) }?;
-                t = if i == 0 { x } else { unify(&t, &x, true)? };
-                let xs = if is_numeric(x.ty) { x.scale } else { 0 };
-                if scale_seen < 0 {
-                    scale_seen = xs;
+                let (mut scale_seen, mut same_scale) = (-1i32, true);
+                for i in 0..nval {
+                    let idx = if n.kind == SVX_COALESCE {
+                        i as usize
+                    } else if i < n.aux {
+                        (2 * i + 1) as usize
+                    } else {
+                        (2 * n.aux) as usize
+                    };
+                    let x = (ti_finite(n.args[idx], depth + 1))?;
+                    t = if i == 0 { x } else { unify(&t, &x, true)? };
+                    let xs = if is_numeric(x.ty) { x.scale } else { 0 };
+                    if scale_seen < 0 {
+                        scale_seen = xs;
+                    }
+                    same_scale &= xs == scale_seen;
                 }
-                same_scale &= xs == scale_seen;
+                (t.ty != SVEC_BOOL && (!is_numeric(t.ty) || same_scale)).then_some(t)
             }
-            (t.ty != SVEC_BOOL && (!is_numeric(t.ty) || same_scale)).then_some(t)
-        }
-        SVX_DATE_TRUNC => {
-            // SAFETY: `args[0]` is valid.
-            let x = unsafe { ti_of(n.args[0], depth + 1) }?;
-            if (x.ty != SVEC_I64 && x.ty != SVEC_I32) || n.aux < SVU_SECOND || n.aux > SVU_YEAR {
-                return None;
-            }
-            Some(Ti {
-                ty: SVEC_I64,
-                bound: 9.3e18,
-                ..t
-            })
-        }
-        SVX_EXTRACT => {
-            // SAFETY: `args[0]` is valid.
-            let x = unsafe { ti_of(n.args[0], depth + 1) }?;
-            if (x.ty != SVEC_I64 && x.ty != SVEC_I32)
-                || n.aux < SVF_YEAR
-                || n.aux > SVF_EPOCH
-                || (x.ty == SVEC_I32 && (n.aux == SVF_HOUR || n.aux == SVF_MINUTE))
-            {
-                return None;
-            }
-            let is_date = x.ty == SVEC_I32;
-            let wide = n.aux == SVF_EPOCH && !is_date;
-            t.ty = if wide { SVEC_NUM128 } else { SVEC_NUM64 };
-            t.scale = vcal_extract_scale(n.aux, is_date);
-            t.bound = if wide { 1e19 } else { 1e18 };
-            t.inf = n.aux == SVF_YEAR || n.aux == SVF_EPOCH;
-            Some(t)
-        }
-        SVX_STR_UNARY => {
-            // SAFETY: `args[0]` is valid.
-            let x = unsafe { ti_finite(n.args[0], depth + 1) }?;
-            (x.ty == SVEC_STRVIEW).then_some(Ti {
-                ty: SVEC_STRVIEW,
-                ..t
-            })
-        }
-        SVX_STR_SUBSTR => {
-            // SAFETY: `args[0]` is valid.
-            let x = unsafe { ti_finite(n.args[0], depth + 1) }?;
-            // SAFETY: `args[1]` is valid.
-            let y = unsafe { ti_finite(n.args[1], depth + 1) }?;
-            if x.ty != SVEC_STRVIEW || y.ty != SVEC_I32 {
-                return None;
-            }
-            if n.nargs == 3 {
-                // SAFETY: `args[2]` is valid.
-                let z = unsafe { ti_finite(n.args[2], depth + 1) }?;
-                if z.ty != SVEC_I32 {
+            SVX_DATE_TRUNC => {
+                let x = (ti_of(n.args[0], depth + 1))?;
+                if (x.ty != SVEC_I64 && x.ty != SVEC_I32) || n.aux < SVU_SECOND || n.aux > SVU_YEAR
+                {
                     return None;
                 }
+                Some(Ti {
+                    ty: SVEC_I64,
+                    bound: 9.3e18,
+                    ..t
+                })
             }
-            Some(Ti {
-                ty: SVEC_STRVIEW,
-                ..t
-            })
+            SVX_EXTRACT => {
+                let x = (ti_of(n.args[0], depth + 1))?;
+                if (x.ty != SVEC_I64 && x.ty != SVEC_I32)
+                    || n.aux < SVF_YEAR
+                    || n.aux > SVF_EPOCH
+                    || (x.ty == SVEC_I32 && (n.aux == SVF_HOUR || n.aux == SVF_MINUTE))
+                {
+                    return None;
+                }
+                let is_date = x.ty == SVEC_I32;
+                let wide = n.aux == SVF_EPOCH && !is_date;
+                t.ty = if wide { SVEC_NUM128 } else { SVEC_NUM64 };
+                t.scale = vcal_extract_scale(n.aux, is_date);
+                t.bound = if wide { 1e19 } else { 1e18 };
+                t.inf = n.aux == SVF_YEAR || n.aux == SVF_EPOCH;
+                Some(t)
+            }
+            SVX_STR_UNARY => {
+                let x = (ti_finite(n.args[0], depth + 1))?;
+                (x.ty == SVEC_STRVIEW).then_some(Ti {
+                    ty: SVEC_STRVIEW,
+                    ..t
+                })
+            }
+            SVX_STR_SUBSTR => {
+                let x = (ti_finite(n.args[0], depth + 1))?;
+                let y = (ti_finite(n.args[1], depth + 1))?;
+                if x.ty != SVEC_STRVIEW || y.ty != SVEC_I32 {
+                    return None;
+                }
+                if n.nargs == 3 {
+                    let z = (ti_finite(n.args[2], depth + 1))?;
+                    if z.ty != SVEC_I32 {
+                        return None;
+                    }
+                }
+                Some(Ti {
+                    ty: SVEC_STRVIEW,
+                    ..t
+                })
+            }
+            SVX_STR_CONCAT => {
+                let x = (ti_finite(n.args[0], depth + 1))?;
+                let y = (ti_finite(n.args[1], depth + 1))?;
+                (x.ty == SVEC_STRVIEW && y.ty == SVEC_STRVIEW).then_some(Ti {
+                    ty: SVEC_STRVIEW,
+                    ..t
+                })
+            }
+            SVX_JSONB_TEXT => {
+                let x = (ti_finite(n.args[0], depth + 1))?;
+                let y = (ti_finite(n.args[1], depth + 1))?;
+                (x.ty == SVEC_DATUM && y.ty == SVEC_STRVIEW).then_some(Ti {
+                    ty: SVEC_STRVIEW,
+                    ..t
+                })
+            }
+            _ => None,
         }
-        SVX_STR_CONCAT => {
-            // SAFETY: `args[0]` is valid.
-            let x = unsafe { ti_finite(n.args[0], depth + 1) }?;
-            // SAFETY: `args[1]` is valid.
-            let y = unsafe { ti_finite(n.args[1], depth + 1) }?;
-            (x.ty == SVEC_STRVIEW && y.ty == SVEC_STRVIEW).then_some(Ti {
-                ty: SVEC_STRVIEW,
-                ..t
-            })
-        }
-        SVX_JSONB_TEXT => {
-            // SAFETY: `args[0]` is valid.
-            let x = unsafe { ti_finite(n.args[0], depth + 1) }?;
-            // SAFETY: `args[1]` is valid.
-            let y = unsafe { ti_finite(n.args[1], depth + 1) }?;
-            (x.ty == SVEC_DATUM && y.ty == SVEC_STRVIEW).then_some(Ti {
-                ty: SVEC_STRVIEW,
-                ..t
-            })
-        }
-        _ => None,
     }
 }
-
 #[inline]
 pub const fn op_of(code: u8, ty: u32, act: i32) -> CSiftVecOp {
     CSiftVecOp {
@@ -553,7 +512,6 @@ pub const fn op_of(code: u8, ty: u32, act: i32) -> CSiftVecOp {
         imm: CSiftVecOpImm { imm_i64: 0 },
     }
 }
-
 #[inline]
 pub fn set_imm(o: &mut CSiftVecOp, n: &CSiftVexprNode, ty: u32) {
     o.imm = if ty == SVEC_F64 {
@@ -566,7 +524,6 @@ pub fn set_imm(o: &mut CSiftVecOp, n: &CSiftVexprNode, ty: u32) {
         CSiftVecOpImm { imm_i64: n.i64_val }
     };
 }
-
 const _: () = {
     assert!(size_of::<CSiftVexprNode>() == 2120);
     assert!(offset_of!(CSiftVexprNode, nargs) == 72);

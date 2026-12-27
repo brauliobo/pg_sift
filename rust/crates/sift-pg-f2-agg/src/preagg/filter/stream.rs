@@ -1,19 +1,15 @@
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
+use super::*;
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DICT32, SIFT_TS_END_VALID,
     SIFT_TS_MIN_VALID, pag_floor_div,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::totals::CAggAcc;
-use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
-
-use super::*;
+use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::{HostPreaggBlock, SiftErrBuf};
-
+use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
+use sift_vec::{VEC_LEN, VEC_WORDS};
 struct PbFcolsInfo {
     cd: *const CSiftPreaggCubeDesc,
     fcol_dim: *const c_int,
@@ -22,7 +18,6 @@ struct PbFcolsInfo {
     _res_mask: u64,
     agg_mode: *const u8,
 }
-
 unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
     let mut info = PbFcolsInfo {
         cd: ptr::null(),
@@ -32,7 +27,6 @@ unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
         _res_mask: 0,
         agg_mode: ptr::null(),
     };
-    // SAFETY: extracts `pb` fields.
     unsafe {
         sift_f2e_pg_pb_fcols_info(
             pb,
@@ -46,22 +40,15 @@ unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
     }
     info
 }
-
-/// Reset FILTER column vectors for a new batch of cells.
-///
-/// # Safety
-/// `f` and `pb` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(
     f: *mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let fr = &mut *f;
         let info = read_pb_fcols_info(pb);
         ptr::write_bytes(fr.valid, 0, (fr.nfcols as usize) * VEC_WORDS);
-        let cd = &*info.cd;
-        let fcol_dim = info.fcol_dim;
+        let (cd, fcol_dim) = (&*info.cd, info.fcol_dim);
         for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize)
             .iter()
             .enumerate()
@@ -88,7 +75,6 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(
             } else {
                 SVEC_I64
             };
-
             let vp = fr.vec.add(c);
             *vp = crate::common::make_sift_vec(
                 (*vp).data,
@@ -102,26 +88,17 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(
         }
     }
 }
-
-/// Populate row `r` of FILTER column vectors from cell group header `grp`.
-///
-/// # Safety
-/// `f`, `pb`, and `grp` must be valid pointers; `r < VEC_LEN`.
 pub unsafe extern "C" fn sift_agg_preagg_fcols_put(
     f: *mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,
     grp: *const CSiftPreaggGroupHdr,
     r: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (fr, gr) = (&mut *f, &*grp);
         let info = read_pb_fcols_info(pb);
         let cd = &*info.cd;
-        let fcol_dim = info.fcol_dim;
-        let dict = info.dict;
-        let ru = r as usize;
-
+        let (fcol_dim, dict, ru) = (info.fcol_dim, info.dict, r as usize);
         for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize)
             .iter()
             .enumerate()
@@ -167,11 +144,6 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_put(
         }
     }
 }
-
-/// Gather star-dimension FILTER columns for `n` expanded cell rows.
-///
-/// # Safety
-/// `f` (may be null), `pb`, `dims`, and `dim_rows` must be valid pointers.
 pub unsafe fn sift_agg_preagg_fcols_gather_star(
     f: *mut SiftPreaggFcols,
     pb: *const HostPreaggBlock,
@@ -179,7 +151,6 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
     dim_rows: *const [u32; VEC_LEN],
     n: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if f.is_null() {
             return;
@@ -191,7 +162,6 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
                 continue;
             }
             let mut fc = CFcolInfo::default();
-
             crate::abi_readers::fcol_at(fr.spec, c as c_int, &mut fc);
             let vp = fr.vec.add(c);
             ptr::write_bytes((*vp).valid, 0, VEC_WORDS);
@@ -207,11 +177,6 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
         }
     }
 }
-
-/// Deliver `n` cells into `g` with per-measure FILTER provenance from `pb`.
-///
-/// # Safety
-/// `g`, `keys`, and `acc` must be valid; `f` and `pb` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_cells_to(
     g: *mut c_void,
@@ -221,7 +186,6 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
     acc: *const CAggAcc,
     n: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut eval_mask, agg_mode) = if !pb.is_null() {
             let info = read_pb_fcols_info(pb);
@@ -241,7 +205,6 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
         } else {
             ptr::null()
         };
-
         sift_f2e_pg_group_update_cells_prov(
             g,
             n,
@@ -254,11 +217,6 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
         );
     }
 }
-
-/// Deliver `n` distinct values of aggregate `agg` into `g`.
-///
-/// # Safety
-/// `g`, `keys`, and `v` must be valid; `f` and `pb` may be null.
 pub unsafe extern "C" fn sift_agg_preagg_dist_to(
     g: *mut c_void,
     f: *mut SiftPreaggFcols,
@@ -268,16 +226,12 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_to(
     v: *mut CSiftVec,
     n: u16,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eval_mask = 0u64;
         if !f.is_null() && !pb.is_null() {
-            let mut cd = ptr::null();
-            let mut fcol_dim = ptr::null();
-            let mut dict = ptr::null();
-            let mut res_mask = 0u64;
+            let (mut cd, mut fcol_dim, mut dict, mut res_mask) =
+                (ptr::null(), ptr::null(), ptr::null(), 0u64);
             let mut agg_mode = ptr::null();
-
             sift_f2e_pg_pb_fcols_info(
                 pb,
                 &mut cd,
@@ -297,7 +251,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_to(
         } else {
             ptr::null_mut()
         };
-
         sift_f2e_pg_group_dist_cells_prov(
             g,
             agg,

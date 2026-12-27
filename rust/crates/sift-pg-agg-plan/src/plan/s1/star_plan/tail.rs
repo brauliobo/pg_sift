@@ -2,10 +2,7 @@
 use super::*;
 use crate::plan::host::client::list_ptr;
 use crate::plan::host::inlines::{copy_string, pack, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-
+use crate::plan::host::{inspect, invoke, pg};
 fn refuse_single(message: &str) -> Result<(), SiftError> {
     let reason = crate::plan::pb::pg_pstrdup(message)?;
     invoke::call!(
@@ -17,7 +14,6 @@ fn refuse_single(message: &str) -> Result<(), SiftError> {
     )?;
     Ok(())
 }
-
 pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     let sub = io.i[0];
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -35,7 +31,6 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             } else if i1 == 1 {
                 let dm = u2p(p2u(fd_addr(u2p(a0), FD_SIFTAGGJOINSHAPE_DIM))
                     + a1 * struct_size(SZ_SIFTAGGJOINDIM));
-                // SAFETY: `dm` points to a writable `SiftAggJoinDim` entry.
                 unsafe {
                     ptr::write_bytes(dm.cast::<u8>(), 0, struct_size(SZ_SIFTAGGJOINDIM) as usize)
                 };
@@ -79,7 +74,6 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(p2u(gd))
             } else if i1 == 1 {
                 let dm = u2p(a0 + a1 * struct_size(SZ_SIFTAGGGUARDDIM));
-                // SAFETY: `dm` points to a writable `SiftAggGuardDim` entry.
                 unsafe {
                     ptr::write_bytes(dm.cast::<u8>(), 0, struct_size(SZ_SIFTAGGGUARDDIM) as usize)
                 };
@@ -392,7 +386,6 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         _ => Ok(inspect::simple_rel(u2p(a0), a1 as i64)),
     }
 }
-
 const PLANNER_JOINS_FIELDS: [u16; 4] = [
     FD_PLANNERINFO_PLACEHOLDER_LIST,
     FD_PLANNERINFO_JOIN_INFO_LIST,

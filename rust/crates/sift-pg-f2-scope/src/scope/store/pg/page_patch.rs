@@ -1,39 +1,29 @@
 use super::storage;
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::ffi::CSiftSecDirEntry;
-use sift_abi::hash::crc32c_update;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
-use crate::scope::store::abi::CF2ScopeFuse;
-use crate::scope::store::abi::CFuseScope;
+use crate::scope::store::abi::{CF2ScopeFuse, CFuseScope};
 use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::chunk::tree_types::CScopeChunkTreeHdr;
+use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
 use crate::scope::store::pairs_probe::CSiftScopePartMapEntry;
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_part_open_desc;
-use crate::scope::store::pg::phase_stats::sift_pg_dsa_get_addr;
-use crate::scope::store::pg::phase_stats::sift_pg_mcxt_switch;
-use crate::scope::store::pg::phase_stats::sift_pg_seg_corrupt;
+use crate::scope::store::pg::phase_stats::{
+    sift_pg_dsa_get_addr, sift_pg_mcxt_switch, sift_pg_seg_corrupt,
+};
 use crate::scope::store::prebuilt_lineage::sift_rs_f2b_crc32c_shift_zeros;
 use crate::scope::store::structs::CScopeSlot;
 use crate::scope::store::types::CSiftPart;
-
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CSiftSecDirEntry;
+use sift_abi::hash::crc32c_update;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 const PAGE_PAYLOAD_U64: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
-
 use crate::f2::consts::SIFT_PT_PARTHDR;
 const DATA_PAGE_TYPE: u64 = sift_pg_base::abi::consts_shared::SIFT_PT_DATA as u64;
-use crate::f2::consts::SEC_SCOPE_HDR;
-
-use crate::f2::consts::SIFT_SEC_FLAG_NO_CRC;
-
+use crate::f2::consts::{SEC_SCOPE_HDR, SIFT_SEC_FLAG_NO_CRC};
 #[repr(C)]
 struct PartHeaderData {
     magic: u32,
@@ -61,14 +51,12 @@ struct PartHeaderData {
     fmt21_flags: u32,
 }
 const _: () = assert!(size_of::<PartHeaderData>() == 104);
-
 #[repr(C)]
 pub(crate) struct BuildRange {
     lo: [u8; 40],
     id: u64,
 }
 const _: () = assert!(size_of::<BuildRange>() == 48);
-
 #[repr(C)]
 pub(crate) struct BuildRangeOut {
     has_part: bool,
@@ -82,9 +70,7 @@ pub(crate) struct BuildRangeOut {
     ndels: i32,
     _pad1: u32,
 }
-
 /* ---- Fast-Flip XLog Page Patching ---- */
-
 unsafe fn open_patch_page(
     x: *mut c_void,
     x_n: &mut i32,
@@ -94,7 +80,6 @@ unsafe fn open_patch_page(
     wk_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for i in 0..*x_n {
             let mut qa_p1 = core::ptr::null_mut();
@@ -127,7 +112,6 @@ unsafe fn open_patch_page(
         *x_n += 1;
         *wk_out = ra_p2;
         *orig_out = ra_p3;
-
         if crate::scope::store::pg::reads::sift_f2s_pg_test_dsm_fail(
             c"scope_flip".as_ptr().cast_mut().cast(),
         ) != 0
@@ -137,7 +121,6 @@ unsafe fn open_patch_page(
         SiftStatus::Ok
     }
 }
-
 unsafe fn checked_patch_page(
     x: *mut c_void,
     x_n: &mut i32,
@@ -165,7 +148,6 @@ unsafe fn checked_patch_page(
     }?;
     Ok((orig, wk))
 }
-
 unsafe fn patch_range(
     x: *mut c_void,
     x_n: &mut i32,
@@ -255,7 +237,6 @@ unsafe fn patch_range(
     *delta_out = (oc ^ !0u32) ^ (nc ^ !0u32);
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
     rel: *mut HostRel,
     r_raw: *const CScopeChunkReader,
@@ -379,9 +360,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
         } else if (s_ent.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
             s_ent.crc32c ^= cd;
         }
-
         crate::try_status!(unsafe { storage::sift_f2s_pg_page_seal(hp, err) });
-
         unsafe { storage::sift_f2s_pg_xlog_done(x, err) }
     })();
     if st != SiftStatus::Ok {
@@ -391,7 +370,6 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
     unsafe { sift_host_free(x) };
     st
 }
-
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_pg_fast_flip_verify_crc(
     rel: *mut HostRel,
@@ -410,9 +388,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_verify_crc(
         )
     }
 }
-
 /* ---- Fused Scope Check / Pck2 Diff / Pair-Pages FileSet ---- */
-
 pub(crate) unsafe fn sift_pg_fuse_scope_check(
     fz_raw: *mut CF2ScopeFuse,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -426,7 +402,6 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     npl_io: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *held_out = false;
         let fz = &*fz_raw;
@@ -446,7 +421,6 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         let st2 = crate::scope::store::pg::bridge::sift_pg_fuse_pm_view(h.cast(), fs, &mut pm, err);
         if st2 != SiftStatus::Ok {
             let _ = sift_pg_mcxt_switch(prev);
-
             let _ = crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scx, err);
             return st2;
         }
@@ -461,7 +435,6 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         });
         if st3 != SiftStatus::Ok {
             let _ = sift_pg_mcxt_switch(prev);
-
             let _ = crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scx, err);
             return st3;
         }
@@ -488,7 +461,6 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         );
         if st4 != SiftStatus::Ok {
             let _ = sift_pg_mcxt_switch(prev);
-
             let _ = crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scx, err);
             return st4;
         }
@@ -592,12 +564,10 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             }
         }
         let _ = sift_pg_mcxt_switch(prev);
-
         let _ = crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scx, err);
         st_loop
     }
 }
-
 pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
     old: *const SiftScopeMetaC,
     live: *const SiftScopePairMapC,
@@ -610,7 +580,6 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
     has_iter_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *has_iter_out = false;
         let mut oi: *mut c_void = ptr::null_mut();
@@ -653,7 +622,6 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
         st2
     }
 }
-
 pub(crate) unsafe fn sift_pg_fileset_init_files(
     cx: *mut sift_abi::HostMemCtx,
     fs: *mut sift_abi::PgSharedFileSet,
@@ -669,7 +637,6 @@ pub(crate) unsafe fn sift_pg_fileset_init_files(
     let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
     let outs = [mem_out, keys_out, ords_out];
     for (nm, out) in names.into_iter().zip(outs) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
             let mut fa_i0: i64 = 0;
             crate::try_status!(
@@ -685,7 +652,6 @@ pub(crate) unsafe fn sift_pg_fileset_init_files(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_fileset_open_files(
     fs: *mut c_void,
     mem_out: *mut i32,
@@ -693,7 +659,6 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
     ords_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
         let outs = [mem_out, keys_out, ords_out];
@@ -722,7 +687,6 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_pg_file_rw(
     f: i32,
     buf: *mut c_void,

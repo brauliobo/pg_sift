@@ -1,20 +1,12 @@
-//! INCLUDE attribute filtering, dirty-block tightening, block scoring, and ranker lifecycle exports.
-
-use crate::status::status_ok;
-use core::ffi::c_int;
-use core::ptr;
-use core::sync::atomic::Ordering as AtomOrd;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::bm25_kern::SiftAttrCodes;
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use crate::eval_abi::{CSiftFilterSB, CSiftPlan, CSiftTidBridgeSB};
 use crate::host::{check_interrupts, pg_mcxt_delete};
 use crate::kernels::sift_kern;
 use crate::liveness::seg_page_mask_live_rs;
+use crate::rank::terms::{
+    STAT_BMW_KID_SKIPS, STAT_BRIDGE_DOCMAP_SKIPS, kids_mask, kids_skip, leaf_accum, term_block_tf,
+    term_has, term_locate_bound, term_mask, zero_rows,
+};
 use crate::rank_abi::{
     BlockMask, RankSeg, RankWork, Ranker, SIFT_ATTR_TABLE, rank_bridge_block_mask,
     rank_bridge_intersect_pages, rank_deadkeys_clear, rank_deadkeys_tighten, rank_hitspill_end,
@@ -29,18 +21,13 @@ use crate::segment::{
     seg_block_field_dl_rs, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr,
     sift_rs_r3_seg_block_dl, sift_rs_r3_seg_nfields, sift_seg_attr_page_mask,
 };
-
-use crate::rank::terms::STAT_BMW_KID_SKIPS;
-use crate::rank::terms::STAT_BRIDGE_DOCMAP_SKIPS;
-use crate::rank::terms::kids_mask;
-use crate::rank::terms::kids_skip;
-use crate::rank::terms::leaf_accum;
-use crate::rank::terms::term_block_tf;
-use crate::rank::terms::term_has;
-use crate::rank::terms::term_locate_bound;
-use crate::rank::terms::term_mask;
-use crate::rank::terms::zero_rows;
-
+use crate::status::status_ok;
+use core::ffi::c_int;
+use core::ptr;
+use core::sync::atomic::Ordering as AtomOrd;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
 fn attr_code(ab: &CSiftAttrBlock, v: i64) -> u64 {
     if v < ab.base {
         return 0;
@@ -48,7 +35,6 @@ fn attr_code(ab: &CSiftAttrBlock, v: i64) -> u64 {
     let d = (v as u64).wrapping_sub(ab.base as u64);
     if d >= (1u64 << 62) { 1u64 << 62 } else { d + 1 }
 }
-
 fn attr_codes(at: &CSiftAttrTest, ab: &CSiftAttrBlock, wk: &mut RankWork) -> Option<SiftAttrCodes> {
     let top = ab.unk - 1;
     let v = attr_code(ab, at.v);
@@ -94,7 +80,6 @@ fn attr_codes(at: &CSiftAttrTest, ab: &CSiftAttrBlock, wk: &mut RankWork) -> Opt
                     wk.attab[..fill_len].fill(u8::from(!is_in));
                     wk.attab[0] = 0;
                     wk.attab[ab.unk as usize] = 1;
-                    // SAFETY: `at.set` holds `at.nset` i64s.
                     unsafe {
                         for &sv in sift_pg_base::guard::opt_slice(at.set, at.nset as usize) {
                             if sv >= ab.base {
@@ -127,7 +112,6 @@ fn attr_codes(at: &CSiftAttrTest, ab: &CSiftAttrBlock, wk: &mut RankWork) -> Opt
     }
     Some(c)
 }
-
 fn res_pages(res: &BlockMask) -> u32 {
     let mut want = 0u32;
     for (pg, row) in res.iter().enumerate() {
@@ -137,7 +121,6 @@ fn res_pages(res: &BlockMask) -> u32 {
     }
     want
 }
-
 unsafe fn tighten_dirty_block(
     p: &CSiftPlan,
     rs: &mut RankSeg,
@@ -146,7 +129,6 @@ unsafe fn tighten_dirty_block(
     wk: &mut RankWork,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `p.leaves`, `p.seg`, `rs.term`, and `wk` are valid.
     unsafe {
         let seg = *p.seg.add(rs.s);
         let leaves = sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize);
@@ -213,7 +195,6 @@ unsafe fn tighten_dirty_block(
     }
     Ok(())
 }
-
 fn build_leaf_order_rest(r: &mut Ranker, nl: usize) -> usize {
     let mut n = 0usize;
     for i in 0..nl {
@@ -243,7 +224,6 @@ fn build_leaf_order_rest(r: &mut Ranker, nl: usize) -> usize {
     }
     n
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn score_mask_and_select(
     p: &CSiftPlan,
@@ -255,7 +235,6 @@ unsafe fn score_mask_and_select(
     wk: &mut RankWork,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    // SAFETY: `p`, `rs`, `wk`, `sift_kern` are valid.
     unsafe {
         let kern = &*sift_kern.load(AtomOrd::Acquire);
         let mask_ptr: *const [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES] = if use_cand {
@@ -283,7 +262,6 @@ unsafe fn score_mask_and_select(
         ))
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn score_block_rs(
     r: &mut Ranker,
@@ -297,15 +275,12 @@ pub(crate) unsafe fn score_block_rs(
     live: u32,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
-    // SAFETY: `r.plan`, `r.seg[s]`, `r.wk` are valid.
     unsafe {
         check_interrupts(err)?;
         let p = &*r.plan;
         let seg = *p.seg.add(s);
         let nl = p.nleaves as usize;
-        // Leaf order by descending ub
         let n = build_leaf_order_rest(r, nl);
-
         let rs = &mut r.seg[s];
         let wk = &mut *r.wk;
         if g.is_null() {
@@ -460,7 +435,6 @@ pub(crate) unsafe fn score_block_rs(
             SIFT_BLK_PAGES as c_int,
             &raw const p.bm,
         );
-        // Field knorm (replaces rank_field_knorm)
         if p.fmask != 0 {
             let mut seg_nf = 0;
             status_ok(sift_rs_r3_seg_nfields(seg, &raw mut seg_nf, err))?;
@@ -563,7 +537,6 @@ pub(crate) unsafe fn score_block_rs(
         Ok(nsel)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rank_seek_unit_pages_rs(
     r: &mut Ranker,
@@ -577,7 +550,6 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
     pages: &mut [u64; 4],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `r.plan`, `r.seg[s]` are valid.
     unsafe {
         let p = &*r.plan;
         let seg = *p.seg.add(s);
@@ -596,7 +568,6 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
         } else {
             ptr::null()
         };
-
         let rs = &mut r.seg[s];
         let mut have;
         if !rs.ug.is_empty() {
@@ -605,8 +576,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
             let mut nk = 0;
             let kid_ptr = crate::bitmap_api::sift_cur_or_kids(rs.root.cast(), &raw mut nk)
                 .cast::<*mut core::ffi::c_void>();
-            let nl = p.nleaves as usize;
-            let mut all_kid = true;
+            let (nl, mut all_kid) = (p.nleaves as usize, true);
             let mut leaf_has = vec![false; nl];
             for (i, has) in leaf_has.iter_mut().enumerate() {
                 r.leafub[i] = 0.0;
@@ -701,32 +671,22 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
         Ok(have)
     }
 }
-
 /* ---- Direct C-ABI lifecycle/setter exports ---- */
-
-/// Drops a `Box<Ranker>` created by `sift_rs_r3_rank_begin`.
-///
-/// # Safety
-/// `r` must be a valid pointer returned by `sift_rs_r3_rank_begin` (called once).
 pub unsafe extern "C" fn sift_rs_r3_rank_drop(r: *mut Ranker) {
-    if !r.is_null() {
-        // SAFETY: transfers ownership back to `Box` and frees Rust allocations.
-        let mut boxed = unsafe { Box::from_raw(r) };
-        if !boxed.spill.is_null() {
-            // SAFETY: valid `SiftHitSpill`.
-            unsafe { rank_hitspill_end(boxed.spill) };
-            boxed.spill = ptr::null_mut();
+    unsafe {
+        if !r.is_null() {
+            let mut boxed = Box::from_raw(r);
+            if !boxed.spill.is_null() {
+                rank_hitspill_end(boxed.spill);
+                boxed.spill = ptr::null_mut();
+            }
         }
     }
 }
-
-/// # Safety
-/// `r` must be a valid live `Ranker`.
 pub unsafe extern "C" fn sift_rs_r3_rank_end(r: *mut Ranker) {
     if r.is_null() {
         return;
     }
-    // SAFETY: `r`, `r.plan`, and `r.tmpcx` are valid.
     unsafe {
         let rk = &mut *r;
         rk.hot.clear();
@@ -746,24 +706,12 @@ pub unsafe extern "C" fn sift_rs_r3_rank_end(r: *mut Ranker) {
         sift_rs_r3_rank_drop(r);
     }
 }
-
-/// # Safety
-/// `r` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_rank_ties(r: *mut Ranker) {
-    // SAFETY: caller provides valid `r`.
     unsafe { (*r).ties = true };
 }
-
-/// # Safety
-/// `r` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_rank_tied(r: *const Ranker) -> bool {
-    // SAFETY: caller provides valid `r`.
     unsafe { (*r).ties }
 }
-
-/// # Safety
-/// `r` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_rank_group_floor(r: *mut Ranker, cell: *mut f32) {
-    // SAFETY: caller provides valid `r`.
     unsafe { (*r).group_floor = cell };
 }

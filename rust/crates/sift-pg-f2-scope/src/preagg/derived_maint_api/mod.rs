@@ -1,6 +1,3 @@
-//! Direct Rust orchestration replacing `src/col/f2/derived/{idle_tail.c, check.c,
-//! inspect.c, refresh.c}` and demand/request handling from `am_base.c`.
-
 pub mod check;
 pub mod inspect;
 pub mod maint_step;

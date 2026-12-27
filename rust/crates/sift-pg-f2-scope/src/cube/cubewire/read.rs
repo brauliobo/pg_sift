@@ -1,7 +1,3 @@
-/// Decodes external dset/group masks and ordinals from a cube tail.
-///
-/// # Safety
-/// `tail` must be valid for `tail_len` bytes when `tail_len > 0`.
 pub(crate) unsafe fn decode_ext_tail(
     tail: *const c_char,
     tail_len: u32,
@@ -28,9 +24,7 @@ pub(crate) unsafe fn decode_ext_tail(
         Some((dmask, gmask, dord, gord))
     }
 }
-
 use super::*;
-
 unsafe fn get_columns(
     c: &mut WireCurC,
     a: *mut SiftScopeCubeAccC,
@@ -38,7 +32,6 @@ unsafe fn get_columns(
     wire_dim_bins: bool,
     ext_mode: u8,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ar, dr) = (&*a, &*d);
         let nk = u32::from(dr.nk);
@@ -59,7 +52,6 @@ unsafe fn get_columns(
         }
     }
 }
-
 unsafe fn get_dim(
     c: &mut WireCurC,
     a: *mut SiftScopeCubeAccC,
@@ -67,7 +59,6 @@ unsafe fn get_dim(
     flags: u16,
     wire_dim_bins: bool,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let d = sift_opt_get_dim_head(c, a, i);
         if d.is_null() {
@@ -78,9 +69,7 @@ unsafe fn get_dim(
             return;
         }
         let (ar, dr) = (&*a, &*d);
-        let nk = u32::from(dr.nk);
-        let ng = dr.ngroups;
-        let nmeas = u32::from(ar.shape.nmeas);
+        let (nk, ng, nmeas) = (u32::from(dr.nk), dr.ngroups, u32::from(ar.shape.nmeas));
         for g in 0..ng {
             let rec = dim_rec(&ar.shape, dr, g);
             let gm = rec_m_mut(rec, nk);
@@ -169,19 +158,17 @@ unsafe fn get_dim(
         }
     }
 }
-
 unsafe fn get_dsets(c: &mut WireCurC, a: *mut SiftScopeCubeAccC, signed64: bool) {
-    // SAFETY: `a` is valid.
-    let ndsets = unsafe { u32::from((*a).shape.ndsets) };
-    for d in 0..ndsets {
-        // SAFETY: reads distinct set `d`.
-        if !unsafe { sift_opt_get_one_dset(c, a, d, signed64) } {
-            c.bad = true;
-            return;
+    unsafe {
+        let ndsets = u32::from((*a).shape.ndsets);
+        for d in 0..ndsets {
+            if !sift_opt_get_one_dset(c, a, d, signed64) {
+                c.bad = true;
+                return;
+            }
         }
     }
 }
-
 unsafe fn get_payload(
     p: *const c_char,
     len: u32,
@@ -191,7 +178,6 @@ unsafe fn get_payload(
     want_dsets: u8,
     want_dim_bins: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut c = WireCurC::from_raw(p, len as usize);
         let wire_dim_bins = (h.flags & SIFT_SCUBE_DIM_BINS) != 0;
@@ -201,7 +187,6 @@ unsafe fn get_payload(
         let inline_dsets = (h.flags & SIFT_SCUBE_HAS_DSETS) != 0
             && !ext_dsets
             && (h.flags & SIFT_SCUBE_DSET_FRAME) == 0;
-
         let s = SiftScopeShapeC {
             nmeas: h.nleaf_aggs,
             ndims: h.ndims,
@@ -209,13 +194,11 @@ unsafe fn get_payload(
             minmax: (h.flags & SIFT_SCUBE_MINMAX) != 0,
             ..SiftScopeShapeC::default()
         };
-
         ptr::write_bytes(a, 0, 1);
         (*a).shape = s;
         (*a).leaf = palloc(usize::from(s.nmeas) * size_of::<SiftScopeLeafAggC>(), true)
             .cast::<SiftScopeLeafAggC>();
         (*a).row_count = h.row_count;
-
         let ar = &mut *a;
         if (h.flags & SIFT_SCUBE_COMPACT) != 0 {
             get_time_compact(&mut c, &mut ar.has_time, &mut ar.time_min, &mut ar.time_max);
@@ -300,7 +283,6 @@ unsafe fn get_payload(
         true
     }
 }
-
 pub(crate) unsafe fn scube_read_header_inner(
     s: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
@@ -309,7 +291,6 @@ pub(crate) unsafe fn scube_read_header_inner(
     hdr_len: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let slen = sift_f2a_section_len(s);
         if (len as usize) < size_of::<u16>() || off > slen || u64::from(len) > slen - off {
@@ -414,7 +395,6 @@ pub(crate) unsafe fn scube_read_header_inner(
         Ok(h.comp_len == len - *hdr_len)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn read_ext_kind(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -428,7 +408,6 @@ unsafe fn read_ext_kind(
     ext_mode: u8,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (pmask & wmask) == 0 {
             (*a).partial = true;
@@ -437,8 +416,7 @@ unsafe fn read_ext_kind(
         if m.is_null() {
             return Ok(false);
         }
-        let mut fbuf = ptr::null_mut();
-        let mut flen = 0u32;
+        let (mut fbuf, mut flen) = (ptr::null_mut(), 0u32);
         let got =
             opt_stream_read_frame_inner(m, magic, ord, is_dset, true, &mut fbuf, &mut flen, err)?;
         if !got {
@@ -459,7 +437,6 @@ unsafe fn read_ext_kind(
         Ok(true)
     }
 }
-
 unsafe fn load_ext_streams(
     m: *const crate::cube::abi::SiftScopeMetaC,
     h: &SiftScopeCubeHeaderC,
@@ -469,7 +446,6 @@ unsafe fn load_ext_streams(
     a: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((dmask, gmask, dord, gord)) = decode_ext_tail(tail, tail_len, h.flags) else {
             return Ok(false);
@@ -512,7 +488,6 @@ unsafe fn load_ext_streams(
         Ok(true)
     }
 }
-
 pub(crate) unsafe fn scube_read_ext_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     s: *const crate::cube::abi::SiftScopeSectionC,
@@ -522,10 +497,8 @@ pub(crate) unsafe fn scube_read_ext_inner(
     a: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut h = SiftScopeCubeHeaderC::default();
-        let mut hlen = 0u32;
+        let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
         if !scube_read_header_inner(s, off, len, &mut h, &mut hlen, err)? {
             return Ok(false);
         }
@@ -604,11 +577,6 @@ pub(crate) unsafe fn scube_read_ext_inner(
         res
     }
 }
-
-/// FFI entrypoint for `sift_scube_read_ext`.
-///
-/// # Safety
-/// `s`, `a`, and `ok_out` must be valid; `m` may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_read_ext(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -620,13 +588,13 @@ pub unsafe fn sift_rs_f2a_scube_read_ext(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `scube_read_ext_inner`.
-    match unsafe { scube_read_ext_inner(m, s, off, len, need, a, err) } {
-        Ok(ok) => {
-            // SAFETY: `ok_out` is valid.
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
+    unsafe {
+        match scube_read_ext_inner(m, s, off, len, need, a, err) {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }

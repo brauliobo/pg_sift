@@ -1,13 +1,8 @@
-//! Live C-ABI replacement for `src/agg/explain_stats.c` (51 LOC) and parallel stats
-//! folding/summary helpers from `src/agg/par/node_pg.c`.
-
-use core::ffi::c_char;
-
 use crate::abi::spec::{
     CSiftAggExplainStats, CSiftAggScanStats, CSiftScanCacheStats, SIFT_CACHE_CLS_COUNT,
     SIFT_VET_NWHY,
 };
-
+use core::ffi::c_char;
 /// C-ABI mirror of `SiftAggParWorkerStats` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -73,7 +68,6 @@ pub struct CSiftAggParWorkerStats {
     #[cfg(not(feature = "testing"))]
     pub pad: [u64; 9],
 }
-
 /// C-ABI mirror of `SiftAggParSummary` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -120,11 +114,6 @@ pub struct CSiftAggParSummary {
     pub workers: u64,
     pub dirty_rows: u64,
 }
-
-/// Copies scan counters from `SiftAggScanStats` into `SiftAggExplainStats`.
-///
-/// # Safety
-/// `s` must point to a valid `SiftAggScanStats` and `ex` to a writable `SiftAggExplainStats`.
 pub unsafe fn sift_agg_explain_scan_stats(
     s: *const CSiftAggScanStats,
     ex: *mut CSiftAggExplainStats,
@@ -132,7 +121,6 @@ pub unsafe fn sift_agg_explain_scan_stats(
     if s.is_null() || ex.is_null() {
         return;
     }
-    // SAFETY: `s` and `ex` are valid pointers to `SiftAggScanStats` and `SiftAggExplainStats`.
     let (s, ex) = unsafe { (&*s, &mut *ex) };
     ex.heap_vet_rows = s.heap_vet_rows;
     ex.heap_vet_blocks = s.heap_vet_blocks;
@@ -178,11 +166,6 @@ pub unsafe fn sift_agg_explain_scan_stats(
     ex.actual_preagg_cube = s.derived_preagg_cube;
     ex.actual_preagg_cube_set = s.derived_preagg_cube_set;
 }
-
-/// Direct C-ABI implementation of `sift_agg_par_fold_stats` (`src/agg/par/node_pg.c`).
-///
-/// # Safety
-/// `st`, `c`, and `s` must be valid pointers.
 pub unsafe fn sift_agg_par_fold_stats(
     st: *mut CSiftAggParWorkerStats,
     c: *const CSiftAggScanStats,
@@ -191,7 +174,6 @@ pub unsafe fn sift_agg_par_fold_stats(
     if st.is_null() || c.is_null() || s.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid struct pointers.
     let (st, c, s) = unsafe { (&mut *st, &*c, &*s) };
     st.rows_scanned = st.rows_scanned.wrapping_add(c.rows.wrapping_sub(s.rows));
     st.grans_scanned = st.grans_scanned.wrapping_add(c.grans.wrapping_sub(s.grans));
@@ -290,11 +272,6 @@ pub unsafe fn sift_agg_par_fold_stats(
         .dirty_rows
         .wrapping_add(c.dirty_rows.wrapping_sub(s.dirty_rows));
 }
-
-/// Fills `SiftAggParSummary` from `SiftAggParWorkerStats` + node metadata (`sift_agg_par_node_summary`).
-///
-/// # Safety
-/// `t` and `o` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_worker_to_summary(
     strategy: *const c_char,
@@ -309,7 +286,6 @@ pub unsafe fn sift_rs_par_worker_to_summary(
     if t.is_null() || o.is_null() {
         return;
     }
-    // SAFETY: `t` and `o` are valid.
     let (t, o) = unsafe { (&*t, &mut *o) };
     *o = CSiftAggParSummary {
         strategy,
@@ -358,11 +334,6 @@ pub unsafe fn sift_rs_par_worker_to_summary(
         dirty_rows: t.dirty_rows,
     };
 }
-
-/// Folds `SiftAggParSummary` into `SiftAggExplainStats` (`sift_agg_par_node_explain`).
-///
-/// # Safety
-/// `ps` and `ex` must be valid pointers.
 pub unsafe fn sift_rs_par_summary_to_explain(
     ps: *const CSiftAggParSummary,
     ex: *mut CSiftAggExplainStats,
@@ -370,7 +341,6 @@ pub unsafe fn sift_rs_par_summary_to_explain(
     if ps.is_null() || ex.is_null() {
         return;
     }
-    // SAFETY: `ps` and `ex` are valid.
     let (ps, ex) = unsafe { (&*ps, &mut *ex) };
     ex.par_strategy = ps.strategy;
     ex.par_ran = ps.ran;
@@ -414,12 +384,6 @@ pub unsafe fn sift_rs_par_summary_to_explain(
     ex.par_partial_recs = ps.partial_recs;
     ex.par_partial_bytes = ps.partial_bytes;
 }
-
-/// Finalizes execution budget peaks, planned preagg OID, and shared dictionary
-/// counters on `SiftAggExplainStats` for `exec_agg_explain`.
-///
-/// # Safety
-/// `ex` must be valid; `comp_peak` must cover `SIFT_AMEM_COUNT` elements when `budget_peak > 0`.
 pub unsafe extern "C" fn sift_rs_explain_merge_budget(
     ex: *mut CSiftAggExplainStats,
     budget_total: u64,
@@ -427,25 +391,25 @@ pub unsafe extern "C" fn sift_rs_explain_merge_budget(
     comp_peak: *const u64,
     planned_preagg_oid: u32,
 ) {
-    if ex.is_null() {
-        return;
+    unsafe {
+        if ex.is_null() {
+            return;
+        }
+        let ex = &mut *ex;
+        if budget_peak > 0 {
+            if budget_peak > ex.peak_mem_bytes {
+                ex.peak_mem_bytes = budget_peak;
+            }
+            if budget_total > 0 && budget_total != u64::MAX {
+                ex.budget_mem_bytes = budget_total;
+            }
+            if !comp_peak.is_null() {
+                let src = core::slice::from_raw_parts(comp_peak, ex.mem_comp_peak.len());
+                ex.mem_comp_peak.copy_from_slice(src);
+            }
+        }
+        ex.planned_preagg_oid = planned_preagg_oid;
+        ex.dict_shared_hits = ex.cache.hits[3] as i64;
+        ex.dict_shared_misses = ex.cache.misses[3] as i64;
     }
-    // SAFETY: `ex` is valid.
-    let ex = unsafe { &mut *ex };
-    if budget_peak > 0 {
-        if budget_peak > ex.peak_mem_bytes {
-            ex.peak_mem_bytes = budget_peak;
-        }
-        if budget_total > 0 && budget_total != u64::MAX {
-            ex.budget_mem_bytes = budget_total;
-        }
-        if !comp_peak.is_null() {
-            // SAFETY: caller provides `SIFT_AMEM_COUNT` readable `u64` elements.
-            let src = unsafe { core::slice::from_raw_parts(comp_peak, ex.mem_comp_peak.len()) };
-            ex.mem_comp_peak.copy_from_slice(src);
-        }
-    }
-    ex.planned_preagg_oid = planned_preagg_oid;
-    ex.dict_shared_hits = ex.cache.hits[3] as i64;
-    ex.dict_shared_misses = ex.cache.misses[3] as i64;
 }

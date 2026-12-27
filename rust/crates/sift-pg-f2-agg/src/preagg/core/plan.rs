@@ -1,13 +1,3 @@
-//! Candidate selection and `sift_agg_preagg_choose` (`preagg_plan.c` Rust cutover).
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_abi::SiftErrBuf;
-use sift_f2_agg::preagg::source_rank::{
-    preagg_base_scan_rows, preagg_cand_beats_best, preagg_cand_matches_query,
-};
-
 use super::abi::{
     ACCESS_SHARE_LOCK, AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_DETACHED, AGG_REFUSE_PREDICATE,
     CSiftDerivedPreaggCost, CSiftRefusalCandidate, NO_LOCK,
@@ -28,8 +18,13 @@ use super::plan_lookup::{
     plan_cand_get, save_cand, spec_uses_no_lookup_elem_keys,
 };
 use crate::common::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_f2_agg::preagg::source_rank::{
+    preagg_base_scan_rows, preagg_cand_beats_best, preagg_cand_matches_query,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
     root: *mut c_void,
@@ -38,11 +33,9 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
     spec: *const CSiftAggSpec,
     scan: *const CSiftAggAggPrice,
 ) -> f64 {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), 0.0, |err| {
-            let sr = &*spec;
-            let mut prune = 1.0f64;
+            let (sr, mut prune) = (&*spec, 1.0f64);
             if sr.is_table {
                 let mut br = baserel;
                 sift_pg_pp_plan_op(
@@ -77,7 +70,6 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
         })
     }
 }
-
 unsafe fn refuse_plan_cand(
     cand: &CSiftRefusalCandidate,
     why: u32,
@@ -85,10 +77,8 @@ unsafe fn refuse_plan_cand(
     of_shape: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: delegates to shared `refuse_preagg_cand`.
     unsafe { refuse_preagg_cand(cand, why, name, of_shape, err) };
 }
-
 unsafe fn refuse_oid_by_name(
     cand: &CSiftRefusalCandidate,
     oid: u32,
@@ -96,7 +86,6 @@ unsafe fn refuse_oid_by_name(
     of_shape: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: looks up relation name and records refusal.
     unsafe {
         let nm = sift_pg_pp_rel_op(6, oid, ptr::null_mut(), 0, ptr::null(), ptr::null(), err)
             .cast::<c_char>();
@@ -105,14 +94,12 @@ unsafe fn refuse_oid_by_name(
         }
     }
 }
-
 unsafe fn price_plan_cand(
     cand: &CSiftRefusalCandidate,
     cand_cost: f64,
     normal: f64,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: guarded price note.
     unsafe {
         sift_pg_pp_plan_op(
             3,
@@ -127,7 +114,6 @@ unsafe fn price_plan_cand(
         );
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_choose(
     root: *mut c_void,
@@ -139,7 +125,6 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
     normal: f64,
     emit: f64,
 ) -> f64 {
-    // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), rows, |err| {
             let env = pg_env();

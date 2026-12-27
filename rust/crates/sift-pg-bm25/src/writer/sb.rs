@@ -1,13 +1,8 @@
-//! Superblock flushing, DOCMAP trailer emission, and term-phase startup.
-
-use crate::status::status_ok;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::attrs::{
+    dl_code, dl_row_bytes_pack, flush_attr, flush_fields, report_write, slot_bytes, sw_pad4,
+    write_region,
+};
+use super::{CSiftSegmentWriter, OFFMASK_BYTES};
 use crate::host::{
     pg_alloc, pg_mcxt_switch, pg_pfree, pg_repalloc, pg_spool_close, pg_spool_read,
     pg_spool_rewind, pg_spool_write, set_err,
@@ -20,13 +15,12 @@ use crate::seg_abi::{
     seg_chunk_encode, seg_dictw_begin, seg_postw_open, seg_sw_tell, seg_sw_write,
     seg_sw_write_spool,
 };
-
-use super::attrs::{
-    dl_code, dl_row_bytes_pack, flush_attr, flush_fields, report_write, slot_bytes, sw_pad4,
-    write_region,
-};
-use super::{CSiftSegmentWriter, OFFMASK_BYTES};
-
+use crate::status::status_ok;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) unsafe fn flush_sb(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
@@ -35,7 +29,6 @@ pub(super) unsafe fn flush_sb(
         return Ok(());
     }
     let code = dl_code(w, w.sb_maxdl);
-    // SAFETY: `w.offmask`, `w.dl`, `w.fdl`, `w.sw`, and spools are valid.
     unsafe {
         let mut om_vec = vec![0u64; SIFT_SB_PAGES * SIFT_OFFMASK_WORDS];
         let mut np = 0usize;
@@ -131,7 +124,6 @@ pub(super) unsafe fn flush_sb(
     }
     Ok(())
 }
-
 pub(super) unsafe fn reserve_slots(
     w: &mut CSiftSegmentWriter,
     need: u32,
@@ -141,7 +133,6 @@ pub(super) unsafe fn reserve_slots(
         return Ok(());
     }
     let cap = need.max(w.slotcap.saturating_mul(2));
-    // SAFETY: `w.dl` and optional `w.fdl` are valid host allocations in `w.mcxt`.
     unsafe {
         w.pool.used += slot_bytes(w, cap) - slot_bytes(w, w.slotcap);
         let mut ndl = ptr::null_mut();
@@ -179,13 +170,11 @@ pub(super) unsafe fn reserve_slots(
     }
     Ok(())
 }
-
 pub(super) unsafe fn postw_open(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut pw = ptr::null_mut();
-    // SAFETY: `w.sw`, `w.rf`, and `w.mcxt` are valid.
     status_ok(unsafe {
         seg_postw_open(
             w.sw,
@@ -200,12 +189,10 @@ pub(super) unsafe fn postw_open(
     w.pw = pw;
     Ok(())
 }
-
 unsafe fn write_trailer(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `w.sw` and spools are valid.
     unsafe {
         let recs_end = seg_sw_tell(w.sw);
         let mut astart = [0u64; SIFT_ATTR_MAXCOLS];
@@ -288,7 +275,6 @@ unsafe fn write_trailer(
     }
     Ok(())
 }
-
 pub(super) fn score_ref_of(w: &CSiftSegmentWriter) -> CSiftScoreRef {
     let mut rf = w.rf;
     rf.avgdl = (w.sum_dl as f64 / w.ndocs as f64) as f32;
@@ -299,12 +285,10 @@ pub(super) fn score_ref_of(w: &CSiftSegmentWriter) -> CSiftScoreRef {
     }
     rf
 }
-
 pub(super) unsafe fn finish_docs_rs(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `w.mcxt` and buffers are valid.
     unsafe {
         let old = pg_mcxt_switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {
@@ -352,12 +336,10 @@ pub(super) unsafe fn finish_docs_rs(
         res
     }
 }
-
 pub(super) unsafe fn start_terms(
     w: &mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `w.mcxt` is valid.
     unsafe {
         let old = pg_mcxt_switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {

@@ -1,15 +1,3 @@
-//! C-ABI types, hashing/layout helpers, and flat serialization (`src/agg/star/flat.c`, 107 LOC)
-//! for the star-join dimension engine (`src/agg/engine.h`, `dense.h`, `int.h`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::pg::USECS_PER_DAY;
-pub use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape, SIFT_STAR_COLS};
-
-use sift_pg_agg_abi::vector::CSiftVec;
-
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_STAR_MAX_PAY;
 use crate::plan::consts::END_TIMESTAMP;
@@ -20,30 +8,28 @@ pub use crate::plan::consts::{
 pub use crate::plan::consts::{
     SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SSC_INT, SSC_STR, SSP_EXACT,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::pg::USECS_PER_DAY;
+pub use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape, SIFT_STAR_COLS};
+use sift_pg_agg_abi::vector::CSiftVec;
 pub const SIFT_STAR_EXACT_MAX: u32 = 1024;
 pub const SIFT_STAR_EXACT_KEY_BYTES: u64 = 16;
 pub const SIFT_STAR_RANGE_LIST_MAX: i32 = 16;
 pub const SIFT_STAR_NULL_KEY_HASH: u64 = 0x517c_c1b7_2722_0a95;
-
 #[allow(unused_imports)]
 pub use crate::abi::consts::MAXIMUM_ALIGNOF;
-
 pub const SAGG_J_ANTI_EQUI: u32 = 4;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SAGG_J_RANGE_SMALL;
 pub const SAGG_J_RANGE_SEMI: u32 = 8;
 pub const SAGG_J_RANGE_ANTI: u32 = 9;
 pub const SAGG_J_RANGE_LEFT: u32 = 12;
-
 #[allow(unused_imports)]
 pub use crate::abi::consts::SSC_F64;
-
 pub const SSP_NONE: u32 = 0;
 pub const SSP_RANGE: u32 = 2;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SSP_RANGE_LIST;
-
 #[allow(unused_imports)]
 use crate::abi::consts::DATEVAL_NOBEGIN;
 #[allow(unused_imports)]
@@ -52,10 +38,11 @@ use crate::abi::consts::DATEVAL_NOEND;
 use crate::abi::consts::DT_NOBEGIN;
 #[allow(unused_imports)]
 use crate::abi::consts::DT_NOEND;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SSP_RANGE_LIST;
 const DATETIME_MIN_JULIAN: i32 = 0;
 const POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
 const TIMESTAMP_END_JULIAN: i32 = 109_203_528;
-
 /// C-ABI mirror of `SiftStarRow` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -73,7 +60,6 @@ pub struct CSiftStarRow {
     pub lo_null: bool,
     pub hi_null: bool,
 }
-
 /// C-ABI mirror of `SiftStarProbe` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -82,7 +68,6 @@ pub struct CSiftStarProbe {
     pub n: u16,
     pub active: *const u64,
 }
-
 /// C-ABI mirror of `SiftStarCursor` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -96,7 +81,6 @@ pub struct CSiftStarCursor {
     pub hit_cap: u32,
     pub hit: *mut u32,
 }
-
 /// C-ABI mirror of `SiftStarRange` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -104,7 +88,6 @@ pub struct CSiftStarRange {
     pub lo: i64,
     pub hi: i64,
 }
-
 /// C-ABI mirror of `SiftStarPush` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -119,7 +102,6 @@ pub struct CSiftStarPush {
     pub ranges: *mut CSiftStarRange,
     pub empty: bool,
 }
-
 impl Default for CSiftStarPush {
     fn default() -> Self {
         Self {
@@ -135,15 +117,11 @@ impl Default for CSiftStarPush {
         }
     }
 }
-
-/// Slot predicate callback for `sift_star_push_hash_col`.
 pub type SiftStarSlotPred = Option<unsafe extern "C" fn(u32, u32, *mut c_void) -> bool>;
-
 #[inline]
 pub const fn maxalign(len: u64) -> u64 {
     (len + (MAXIMUM_ALIGNOF - 1)) & !(MAXIMUM_ALIGNOF - 1)
 }
-
 #[inline]
 pub const fn star_period(mode: u32) -> bool {
     matches!(
@@ -155,12 +133,10 @@ pub const fn star_period(mode: u32) -> bool {
             | SAGG_J_RANGE_LEFT
     )
 }
-
 #[inline]
 pub const fn star_anti(mode: u32) -> bool {
     mode == SAGG_J_ANTI_EQUI || mode == SAGG_J_RANGE_ANTI
 }
-
 #[inline]
 pub const fn star_preserves_dim(mode: u32) -> bool {
     matches!(
@@ -168,7 +144,6 @@ pub const fn star_preserves_dim(mode: u32) -> bool {
         SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
     )
 }
-
 #[inline]
 pub const fn star_filters(m: u32) -> bool {
     matches!(
@@ -176,7 +151,6 @@ pub const fn star_filters(m: u32) -> bool {
         SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI
     )
 }
-
 #[inline]
 pub const fn star_keeps_fact(mode: u32) -> bool {
     matches!(
@@ -184,12 +158,10 @@ pub const fn star_keeps_fact(mode: u32) -> bool {
         SAGG_J_LEFT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_LEFT
     )
 }
-
 #[inline]
 pub const fn star_is_left(sh: &CSiftStarShape) -> bool {
     !sh.on && star_keeps_fact(sh.mode)
 }
-
 #[inline]
 pub const fn star_dense_shape(sh: &CSiftStarShape) -> bool {
     !sh.sparse
@@ -201,7 +173,6 @@ pub const fn star_dense_shape(sh: &CSiftStarShape) -> bool {
         && sh.date_to_ts_mask == 0
         && sh.dim_date_to_ts_mask == 0
 }
-
 #[inline]
 pub const fn star_pay_width(sh: &CSiftStarShape, pay: usize) -> u32 {
     if sh.pcls[pay] == SSC_INT && sh.pwidth[pay] != 0 {
@@ -210,12 +181,10 @@ pub const fn star_pay_width(sh: &CSiftStarShape, pay: usize) -> u32 {
         8
     }
 }
-
 #[inline]
 pub const fn star_bitmap_bytes(bits: u64) -> u64 {
     bits.div_ceil(64) * 8
 }
-
 #[inline]
 pub const fn star_exact_max(budget: u64) -> u32 {
     if budget == 0 {
@@ -232,7 +201,6 @@ pub const fn star_exact_max(budget: u64) -> u32 {
         clamped as u32
     }
 }
-
 #[inline]
 pub const fn star_range_list_max(budget: u64) -> i32 {
     if budget == 0 {
@@ -249,7 +217,6 @@ pub const fn star_range_list_max(budget: u64) -> i32 {
         clamped as i32
     }
 }
-
 #[inline]
 pub const fn star_date_to_ts_key(d: i32) -> i64 {
     if d == DATEVAL_NOBEGIN {
@@ -265,7 +232,6 @@ pub const fn star_date_to_ts_key(d: i32) -> i64 {
     }
     (d as i64) * USECS_PER_DAY
 }
-
 #[inline]
 pub const fn star_mix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -273,7 +239,6 @@ pub const fn star_mix64(mut x: u64) -> u64 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
 }
-
 #[inline]
 pub fn star_hash_bytes64(bytes: &[u8]) -> u64 {
     let mut h = 1_469_598_103_934_665_603u64;
@@ -282,40 +247,22 @@ pub fn star_hash_bytes64(bytes: &[u8]) -> u64 {
     }
     star_mix64(h)
 }
-
-/// Checks if dense slot `s` is occupied (`sift_star_dense_has`).
-///
-/// # Safety
-/// `d.dhas` must be valid for slot `s < d.dcap`.
 #[inline]
 pub unsafe fn star_dense_has(d: &CSiftStarDim, s: u64) -> bool {
-    // SAFETY: caller guarantees `s < d.dcap`.
     let w = unsafe { *d.dhas.add((s >> 6) as usize) };
     ((w >> (s & 63)) & 1) != 0
 }
-
-/// Returns 1-based dense row for integer key `k`, or 0 if absent (`sift_star_dense_row`).
-///
-/// # Safety
-/// `d.dhas` must be valid when `d.dcap > 0`.
 #[inline]
 pub unsafe fn star_dense_row(d: &CSiftStarDim, k: i64) -> u32 {
     let s = (k as u64).wrapping_sub(d.dbase as u64);
-    // SAFETY: `s < d.dcap` checked before indexing `dhas`.
     if s < u64::from(d.dcap) && unsafe { star_dense_has(d, s) } {
         (s as u32) + 1
     } else {
         0
     }
 }
-
-/// Reads payload column `pay` at 0-based slot `i` from a dense table (`sift_star_dense_bits`).
-///
-/// # Safety
-/// `d.dpay[pay]` must be valid for slot `i < d.dcap`.
 #[inline]
 pub unsafe fn star_dense_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = i as usize;
         match star_pay_width(&d.shape, pay) {
@@ -326,86 +273,52 @@ pub unsafe fn star_dense_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
         }
     }
 }
-
-/// Checks if payload column `pay` of 0-based row `i` is NULL (`sift_star_pay_null`).
-///
-/// # Safety
-/// `d` payload arrays must be valid for row `i`.
 #[inline]
 pub unsafe fn star_pay_null(d: &CSiftStarDim, pay: usize, i: u32) -> bool {
     if d.dense {
-        // SAFETY: `dnull[pay]` covers `i < dcap`.
         let w = unsafe { *d.dnull[pay].add((i >> 6) as usize) };
         ((w >> (i & 63)) & 1) != 0
     } else {
         let col = d.shape.nkeys as usize + pay;
-        // SAFETY: `null[col]` covers `i < nrows`.
         unsafe { *d.null[col].add(i as usize) != 0 }
     }
 }
-
-/// Reads payload bits of column `pay` at 0-based row `i` (`sift_star_pay_bits`).
-///
-/// # Safety
-/// `d` payload arrays must be valid for row `i`.
 #[inline]
 pub unsafe fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
     if d.dense {
-        // SAFETY: caller guarantees `i < d.dcap`.
         unsafe { star_dense_bits(d, pay, i) }
     } else {
         let col = d.shape.nkeys as usize + pay;
-        // SAFETY: `col[col]` covers `i < nrows`.
         unsafe { *d.col[col].add(i as usize) }
     }
 }
-
-/// Reads payload string length of column `pay` at 0-based row `i` (`sift_star_pay_len`).
-///
-/// # Safety
-/// `d` payload length arrays must be valid for row `i`.
 #[inline]
 pub unsafe fn star_pay_len(d: &CSiftStarDim, pay: usize, i: u32) -> u32 {
     if d.dense {
-        // SAFETY: `dlen[pay]` covers `i < dcap`.
         unsafe { *d.dlen[pay].add(i as usize) }
     } else {
         let col = d.shape.nkeys as usize + pay;
-        // SAFETY: `len[col]` covers `i < nrows`.
         unsafe { *d.len[col].add(i as usize) }
     }
 }
-
-/// Checks if 0-based row `i` has any non-null-safe NULL key (`sift_star_row_null_key`).
-///
-/// # Safety
-/// `d.null[k]` must be valid for `i < d.nrows` when `!d.dense`.
 #[inline]
 pub unsafe fn star_row_null_key(d: &CSiftStarDim, i: u32) -> bool {
     if d.dense {
         return false;
     }
     for k in 0..(d.shape.nkeys as usize) {
-        // SAFETY: `null[k]` covers `i < nrows`.
         if ((d.shape.null_safe >> k) & 1) == 0 && unsafe { *d.null[k].add(i as usize) != 0 } {
             return true;
         }
     }
     false
 }
-
-/// Checks whether rows `a` and `b` have equal keys (`sift_star_rows_equal`).
-///
-/// # Safety
-/// `d` key arrays and `arena` must be valid for rows `a` and `b`.
 #[inline]
 pub unsafe fn star_rows_equal(d: &CSiftStarDim, a: u32, b: u32) -> bool {
     let ai = a as usize;
     let bi = b as usize;
     for k in 0..(d.shape.nkeys as usize) {
-        // SAFETY: `null[k]` covers `a` and `b`.
         let na = unsafe { *d.null[k].add(ai) != 0 };
-        // SAFETY: `null[k]` covers `a` and `b`.
         let nb = unsafe { *d.null[k].add(bi) != 0 };
         if na || nb {
             if na != nb {
@@ -414,19 +327,15 @@ pub unsafe fn star_rows_equal(d: &CSiftStarDim, a: u32, b: u32) -> bool {
             continue;
         }
         if d.shape.kcls[k] == SSC_STR {
-            // SAFETY: `len[k]` and `col[k]` cover `a` and `b`.
             let la = unsafe { *d.len[k].add(ai) } as usize;
-            // SAFETY: `len[k]` covers `b`.
             let lb = unsafe { *d.len[k].add(bi) } as usize;
             if la != lb {
                 return false;
             }
             if la > 0 {
-                // SAFETY: `arena + col[k][ai]` and `arena + col[k][bi]` hold `la` readable bytes.
                 let sa = unsafe {
                     slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(ai) as usize), la)
                 };
-                // SAFETY: `arena + col[k][bi]` holds `la` readable bytes.
                 let sb = unsafe {
                     slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(bi) as usize), la)
                 };
@@ -435,7 +344,6 @@ pub unsafe fn star_rows_equal(d: &CSiftStarDim, a: u32, b: u32) -> bool {
                 }
             }
         } else {
-            // SAFETY: `col[k]` covers `a` and `b`.
             if unsafe { *d.col[k].add(ai) != *d.col[k].add(bi) } {
                 return false;
             }
@@ -443,9 +351,7 @@ pub unsafe fn star_rows_equal(d: &CSiftStarDim, a: u32, b: u32) -> bool {
     }
     true
 }
-
 /* ---- Flat serialization (replaces src/agg/star/flat.c, 107 LOC) ---- */
-
 fn each_array<F>(d: &mut CSiftStarDim, mut f: F)
 where
     F: FnMut(&mut *mut c_void, u64),
@@ -454,7 +360,6 @@ where
     let ncols = (sh.nkeys + sh.npay) as usize;
     let nrows = u64::from(d.nrows);
     let dcap = u64::from(d.dcap);
-
     macro_rules! visit_ptr {
         ($field:expr, $len:expr) => {{
             let mut p = $field.cast::<c_void>();
@@ -462,7 +367,6 @@ where
             $field = p.cast();
         }};
     }
-
     for c in 0..ncols {
         visit_ptr!(d.col[c], nrows * 8);
         visit_ptr!(d.len[c], nrows * 4);
@@ -487,13 +391,7 @@ where
         visit_ptr!(d.dlen[c], dcap * 4);
     }
 }
-
-/// Computes serialized flat byte size for `d` (`sift_star_dim_flat_bytes`).
-///
-/// # Safety
-/// `d` must be a valid `CSiftStarDim` pointer.
 pub unsafe extern "C" fn sift_star_dim_flat_bytes(d: *const CSiftStarDim) -> u64 {
-    // SAFETY: `d` is valid.
     let mut copy = unsafe { *d };
     let mut at = maxalign(size_of::<CSiftStarDim>() as u64);
     each_array(&mut copy, |field, len| {
@@ -503,14 +401,7 @@ pub unsafe extern "C" fn sift_star_dim_flat_bytes(d: *const CSiftStarDim) -> u64
     });
     at
 }
-
-/// Serializes `d` into `dst` with pointer fields converted to offsets (`sift_star_dim_flat_write`).
-///
-/// # Safety
-/// `d` must be valid (`d.lazy` must be null) and `dst` must have at least `sift_star_dim_flat_bytes(d)`
-/// writable MAXALIGN-aligned bytes.
 pub unsafe extern "C" fn sift_star_dim_flat_write(d: *const CSiftStarDim, dst: *mut c_char) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let head = &mut *dst.cast::<CSiftStarDim>();
         *head = *d;
@@ -533,13 +424,7 @@ pub unsafe extern "C" fn sift_star_dim_flat_write(d: *const CSiftStarDim, dst: *
         });
     }
 }
-
-/// Maps a serialized flat block `src` in place into `d` (`sift_star_dim_flat_map`).
-///
-/// # Safety
-/// `d` must be writable and `src` must point to a valid block produced by `sift_star_dim_flat_write`.
 pub unsafe extern "C" fn sift_star_dim_flat_map(d: *mut CSiftStarDim, src: *const c_char) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let out = &mut *d;
         *out = *src.cast::<CSiftStarDim>();

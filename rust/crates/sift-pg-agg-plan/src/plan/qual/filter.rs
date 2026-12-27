@@ -1,60 +1,38 @@
-//! Rust implementation of `qual` (`ql_ext_cb`, `fast_plain_btree_quals`,
-//! `sift_agg_doc_present_var`, `sift_agg_index_complete`, `sift_agg_index_qual`,
-//! `sift_agg_conjuncts`, `sift_agg_guarded_qual`, `sift_agg_compile_quals`),
-//! replacing `src/host_pg/agg_plan_pl_qual.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::pg::{
-    BOOLOID, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, INT2OID, INT4OID, INT8OID,
-    TIMESTAMPOID, TIMESTAMPTZOID,
-};
-use sift_host::SiftError;
-use sift_planner::plan_rewrites::dispatch_entry;
-
 use crate::hooks::sift_store_table_operand_exact;
 use crate::plan::abi::rewrite::{
     CAggPlan, MAX_TUPLE_ATTR_NUMBER, RELOPT_BASEREL, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR,
     TAG_OPER_EXPR, zero_col,
 };
-use crate::plan::bridge::pg::bms_equal;
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_concat;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make2;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::{
+    bms_equal, bms_is_empty, copy_object, lappend, list_concat, list_len, list_make1, list_make2,
+    list_nth, list_to_vec, make_var, run_pg, tag_of,
+};
 use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::rewrite::{p2u, u2p};
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::qual::exports::sift_agg_json_doc_att;
-use crate::plan::rewrites::plan_compile::plan_rel_impl;
-
 use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
-
+use crate::plan::rewrites::plan_compile::plan_rel_impl;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{
+    BOOLOID, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, INT2OID, INT4OID, INT8OID,
+    TIMESTAMPOID, TIMESTAMPTZOID,
+};
+use sift_host::SiftError;
+use sift_planner::plan_rewrites::dispatch_entry;
 fn run_ql(entry: u32, args: &[u64]) -> Result<u64, SiftError> {
     let host = PlanRestHost::new(&ql_ext_dispatch);
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, args, &mut out)?;
     Ok(out[0])
 }
-
 pub fn index_complete_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
     let ap = unsafe { &*p };
     if ap.index.is_null() {
         return Ok(true);
@@ -69,11 +47,9 @@ pub fn index_complete_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
     }
     Ok(pg_try(116, &[indpred, cl, 0, 0, 6])?[0] != 0)
 }
-
 pub fn index_qual_impl(p: *mut CAggPlan, clause: u64) -> Result<u64, SiftError> {
     run_ql(38, &[p2u(p), clause])
 }
-
 pub fn conjuncts_impl(clause: u64) -> Result<u64, SiftError> {
     if clause == 0 {
         return Ok(0);
@@ -83,9 +59,7 @@ pub fn conjuncts_impl(clause: u64) -> Result<u64, SiftError> {
     }
     run_ql(39, &[clause])
 }
-
 fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
     let ap = unsafe { &mut *p };
     let r0 = node_get(48, p2u(ap.rel), 0);
     let relid = (r0[0] & 0xFFFF) as u32;
@@ -215,22 +189,17 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
     ap.key_quals = u2p(list_concat(p2u(ap.key_quals), kqs)?);
     Ok(true)
 }
-
 pub fn compile_quals_impl(p: *mut CAggPlan) -> Result<bool, SiftError> {
     if fast_plain_btree_quals(p)? {
         return Ok(true);
     }
     Ok(run_ql(41, &[p2u(p)])? != 0)
 }
-
-// ---- Exported C-ABI entrypoints ----
-
 pub unsafe extern "C" fn sift_agg_doc_present_var(
     p: *const CAggPlan,
     doc: *const c_void,
     att: *mut c_int,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(0u64, || {
             let ap = &*p;
@@ -274,22 +243,15 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
         })
     })
 }
-
 pub unsafe fn sift_agg_index_complete(p: *const CAggPlan) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || index_complete_impl(p)) }
 }
-
 pub unsafe extern "C" fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || index_qual_impl(p, p2u(clause))) })
 }
-
 pub unsafe fn sift_agg_conjuncts(clause: *mut c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || conjuncts_impl(p2u(clause))) })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_guarded_qual(
     root: *mut sift_abi::HostPlannerInfo,
@@ -303,11 +265,8 @@ pub unsafe extern "C" fn sift_agg_guarded_qual(
     if tag_of(cl) != TAG_CASE_EXPR {
         return u2p(cl);
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || run_ql(40, &[p2u(root), p2u(rel), p2u(ri)])) })
 }
-
 pub unsafe fn sift_agg_compile_quals(p: *mut CAggPlan) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || compile_quals_impl(p)) }
 }

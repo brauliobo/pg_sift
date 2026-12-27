@@ -1,14 +1,4 @@
-//! DOCMAP loading, superblock indexing, and dirty-bit inspection.
-
-use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_bm25::varint::align4;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use super::{seg_corrupt, seg_read_rs, window_grow};
 use crate::host::{check_interrupts, pg_alloc};
 use crate::liveness::live2_rs;
 use crate::seg_abi::{
@@ -21,9 +11,13 @@ use crate::seg_abi::{
     seg_chunk_inspect, seg_corrupt_msg, seg_docdir_get, seg_docdir_ready, seg_live_copy,
     seg_live_dirty, seg_live_of, seg_live2_dirty, seg_note_docdir_read, seg_sr_release,
 };
-
-use super::{seg_corrupt, seg_read_rs, window_grow};
-
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::varint::align4;
 unsafe fn read_docrefs(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
@@ -32,7 +26,6 @@ unsafe fn read_docrefs(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let bytes = (n as usize) * size_of::<CSiftDocSBRef>();
-    // SAFETY: `dm.dir` holds at least `n` entries.
     unsafe {
         seg_read_rs(
             seg,
@@ -45,14 +38,12 @@ unsafe fn read_docrefs(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn docref_rs(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
     i: u32,
     err: *mut SiftErrBuf,
 ) -> Result<CSiftDocSBRef, SiftStatus> {
-    // SAFETY: `dm.dir` is allocated for `nsb` (cached) or `SIFT_DOCDIR_WINDOW` (uncached).
     unsafe {
         if !seg.uncached {
             return Ok(*dm.dir.add(i as usize));
@@ -65,16 +56,13 @@ pub(crate) unsafe fn docref_rs(
         Ok(*dm.dir.add((i - dm.dir_first) as usize))
     }
 }
-
 unsafe fn docmap_read(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
     handle: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let mut prev = CSiftDocSBRef::default();
-    let mut rank = 0u64;
-    // SAFETY: `seg.hdr` and `dm` arrays are valid.
+    let (mut prev, mut rank) = (CSiftDocSBRef::default(), 0u64);
     unsafe {
         let h = &*seg.hdr;
         if !seg.uncached {
@@ -118,34 +106,32 @@ unsafe fn docmap_read(
     }
     Ok(())
 }
-
 pub(super) unsafe fn docdir_rank(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
     i: u32,
     err: *mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
-    let base = i / dm.rank_step;
-    let mut at = base * dm.rank_step;
-    // SAFETY: `dm.rank_base` has `nsb.div_ceil(rank_step)` entries.
-    let mut rank = unsafe { *dm.rank_base.add(base as usize) };
-    if dm.rank_step == 1 {
-        return Ok(rank);
+    unsafe {
+        let base = i / dm.rank_step;
+        let mut at = base * dm.rank_step;
+        let mut rank = *dm.rank_base.add(base as usize);
+        if dm.rank_step == 1 {
+            return Ok(rank);
+        }
+        if at < dm.rank_at && dm.rank_at <= i {
+            at = dm.rank_at;
+            rank = dm.rank;
+        }
+        while at < i {
+            rank += u64::from(docref_rs(seg, dm, at, err)?.ndocs);
+            at += 1;
+        }
+        dm.rank_at = i;
+        dm.rank = rank;
+        Ok(rank)
     }
-    if at < dm.rank_at && dm.rank_at <= i {
-        at = dm.rank_at;
-        rank = dm.rank;
-    }
-    while at < i {
-        // SAFETY: forwarded from caller.
-        rank += u64::from(unsafe { docref_rs(seg, dm, at, err)? }.ndocs);
-        at += 1;
-    }
-    dm.rank_at = i;
-    dm.rank = rank;
-    Ok(rank)
 }
-
 pub(crate) unsafe fn docmap_rs(
     seg: &mut CSiftSegment,
     err: *mut SiftErrBuf,
@@ -153,11 +139,9 @@ pub(crate) unsafe fn docmap_rs(
     if !seg.docmap.is_null() {
         return Ok(seg.docmap);
     }
-    // SAFETY: `seg` and `seg.hdr` are valid.
     unsafe {
         let s = (*seg.hdr).sections[SIFT_SEC_DOCMAP];
-        let h_sb_lo = (*seg.hdr).sb_lo;
-        let h_sb_hi = (*seg.hdr).sb_hi;
+        let (h_sb_lo, h_sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
         let raw_dm = crate::host::host_alloc_typed::<CDocMap>(seg.mcxt, 1, true, false, err)?;
         let dm = &mut *raw_dm;
         dm.mcxt = seg.mcxt;
@@ -294,8 +278,7 @@ pub(crate) unsafe fn docmap_rs(
             dm.rank_step = nsb.div_ceil(SIFT_DOCDIR_RANKS);
             docmap_read(seg, dm, ptr::null_mut(), err)?;
         } else {
-            let mut handle = ptr::null_mut();
-            let mut hit = false;
+            let (mut handle, mut hit) = (ptr::null_mut(), false);
             status_ok(seg_docdir_get(
                 seg,
                 nsb,
@@ -315,7 +298,6 @@ pub(crate) unsafe fn docmap_rs(
         Ok(seg.docmap)
     }
 }
-
 pub(crate) unsafe fn index_sb_rs(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
@@ -324,16 +306,13 @@ pub(crate) unsafe fn index_sb_rs(
     if dm.indexed {
         return Ok(());
     }
-    // SAFETY: `dm.om` and `dm.row0` are valid from `load_sb_rs`.
     unsafe {
         if dm.ix.is_null() {
             dm.ix = crate::host::host_alloc_typed::<CDocIndex>(dm.mcxt, 1, false, false, err)?;
         }
         let ix = &mut *dm.ix;
         let mut row = dm.row0;
-        let mut k = 0usize;
-        let mut ndocs = 0u32;
-        let mut nslots = 0u32;
+        let (mut k, mut ndocs, mut nslots) = (0usize, 0u32, 0u32);
         for p in 0..SIFT_SB_PAGES {
             ix.rows[p] = ptr::null();
             if ((dm.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
@@ -389,7 +368,6 @@ pub(crate) unsafe fn index_sb_rs(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn load_sb_rs(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
@@ -399,7 +377,6 @@ pub(crate) unsafe fn load_sb_rs(
     if dm.cur == i {
         return Ok(());
     }
-    // SAFETY: `seg` and `dm` are valid.
     unsafe {
         let r = docref_rs(seg, dm, i as u32, err)?;
         let end_off = if (i + 1) < i64::from(dm.nsb) {
@@ -451,11 +428,9 @@ pub(crate) unsafe fn load_sb_rs(
                 err,
             ));
         }
-        let mut count = 0u32;
-        let mut bad = ptr::null();
+        let (mut count, mut bad) = (0u32, ptr::null());
         let mut pm = [0u64; 4];
-        let mut got_np = 0;
-        let mut width = 0;
+        let (mut got_np, mut width) = (0, 0);
         status_ok(seg_chunk_inspect(
             dm.rec.add(8),
             h1,
@@ -498,10 +473,7 @@ pub(crate) unsafe fn load_sb_rs(
     }
     Ok(())
 }
-
-/// Records a delete this handle made in `sb` in the dirty-SB bits it has already read.
 pub(crate) fn note_sb_dirty(seg: &mut CSiftSegment, sb: u32) {
-    // SAFETY: `seg.hdr` is valid, `sb` is one of its SBs and `live`, when read, holds a bit per SB.
     unsafe {
         let idx = sb - (*seg.hdr).sb_lo;
         if let Some(dm) = seg.docmap.as_mut() {
@@ -512,7 +484,6 @@ pub(crate) fn note_sb_dirty(seg: &mut CSiftSegment, sb: u32) {
         }
     }
 }
-
 pub(super) unsafe fn sb_bit_dirty(
     seg: &mut CSiftSegment,
     sb: u32,
@@ -521,7 +492,6 @@ pub(super) unsafe fn sb_bit_dirty(
     if (seg.entry.flags & SIFT_SEG_DIRTY) == 0 {
         return Ok(false);
     }
-    // SAFETY: `seg` and `seg.hdr` are valid.
     unsafe {
         let l = seg_live_of(seg);
         let idx = sb - (*seg.hdr).sb_lo;

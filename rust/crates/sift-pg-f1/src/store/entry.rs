@@ -1,17 +1,3 @@
-//! Direct C-ABI entrypoints for F1 store, freelist, dirchain, live repair, relocate,
-//! space, and verify via `pg_rs_call`, eliminating 39 `SIFT_RS_CALL` trampolines from
-//! `core_f1_store_ext_pg.c` and `core_f1_space_pg.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::pg::frame::pg_rs_call_out;
-
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-
-use sift_abi::{HostMemCtx, HostRel};
-
 use crate::dml::store_ks::sift_rs_f1_dirchain_parts;
 use crate::store::dirchain::sift_rs_f1_dirchain_read;
 use crate::store::freelist_ops::{
@@ -31,10 +17,13 @@ use crate::store::store::{
     sift_rs_f1_store_rekey_layout,
 };
 use crate::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_rs_call;
-
+use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 /* ---- F1 Store & Freelist entrypoints ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn alloc_blocks(
     index: *mut HostRel,
@@ -49,7 +38,6 @@ pub unsafe extern "C" fn alloc_blocks(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn alloc_blocks_below(
     index: *mut HostRel,
@@ -65,7 +53,6 @@ pub unsafe extern "C" fn alloc_blocks_below(
         })
     }
 }
-
 pub unsafe fn sift_alloc_page(index: *mut HostRel, ptype: u32, generation: u64) -> i32 {
     unsafe {
         pg_rs_call_out(index, INVALID_BUFFER, |b, eb| {
@@ -73,12 +60,10 @@ pub unsafe fn sift_alloc_page(index: *mut HostRel, ptype: u32, generation: u64) 
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_recycle(index: *mut HostRel) -> c_int {
     unsafe { sift_pg_base::pg::frame::pg_result_out(index, 0, |r| sift_rs_f1_recycle(index, r)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dirchain_read(
     index: *mut HostRel,
@@ -94,16 +79,16 @@ pub unsafe extern "C" fn sift_dirchain_read(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dirchain_parts(
     chain: *const CSiftDirChain,
     parts: *mut *mut CSiftDirPart,
 ) -> c_int {
-    let c = unsafe { &*chain };
-    unsafe { sift_rs_f1_dirchain_parts(c.leaf, c.nleaves, parts) }
+    unsafe {
+        let c = &*chain;
+        sift_rs_f1_dirchain_parts(c.leaf, c.nleaves, parts)
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_read_memo(index: *mut HostRel) -> *mut c_void {
     unsafe {
@@ -112,7 +97,6 @@ pub unsafe extern "C" fn sift_dir_read_memo(index: *mut HostRel) -> *mut c_void 
         })
     }
 }
-
 pub unsafe extern "C" fn sift_dir_corpus_stats(
     index: *mut HostRel,
     ndocs: *mut u64,
@@ -125,7 +109,6 @@ pub unsafe extern "C" fn sift_dir_corpus_stats(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_check_page(
     index: *mut HostRel,
@@ -139,13 +122,11 @@ pub unsafe extern "C" fn sift_store_check_page(
         })
     };
 }
-
 pub unsafe fn sift_dir_reload(index: *mut HostRel, slot: *mut *mut c_void, cxt: *mut HostMemCtx) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_dir_reload(index, slot, cxt))
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_meta_peek(
     index: *mut HostRel,
@@ -158,7 +139,6 @@ pub unsafe extern "C" fn sift_store_meta_peek(
         })
     }
 }
-
 pub unsafe extern "C" fn sift_store_meta_upgrade_bm25_f21(index: *mut HostRel) -> bool {
     unsafe {
         pg_result_out(index, false, |c| {
@@ -166,24 +146,19 @@ pub unsafe extern "C" fn sift_store_meta_upgrade_bm25_f21(index: *mut HostRel) -
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_rekey_layout(index: *mut HostRel, hash: u32) {
     unsafe { pg_result(index, || sift_rs_f1_store_rekey_layout(index, hash)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_new_gen(index: *mut HostRel) -> u64 {
     unsafe { pg_rs_call_out(index, 0, |g, eb| sift_rs_f1_store_new_gen(index, g, eb)) }
 }
-
 /* ---- F1 Space, Relocate, and Verify entrypoints ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_orphan_sweep(index: *mut HostRel) -> i64 {
     unsafe { pg_rs_call_out(index, 0, |f, eb| sift_rs_f1_orphan_sweep(index, f, eb)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_report_fallback(
     index: *mut HostRel,
@@ -197,22 +172,18 @@ pub unsafe extern "C" fn sift_maint_report_fallback(
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_shrink_target(rel: *mut HostRel, movable: *mut i64) -> u32 {
     unsafe { pg_result_out(rel, 0, |k| sift_rs_f1_shrink_target(rel, movable, k)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_buffer_above_shrink(rel: *mut HostRel) -> bool {
     unsafe { pg_result_out(rel, false, |a| sift_rs_f1_buffer_above_shrink(rel, a)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_shrink(rel: *mut HostRel, elevel: c_int) -> u64 {
     unsafe { pg_result_out(rel, 0, |t| sift_rs_f1_maint_shrink(rel, elevel, t)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_space_budget(
     rel: *mut HostRel,
@@ -226,12 +197,10 @@ pub unsafe extern "C" fn sift_maint_space_budget(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_cut_released(rel: *mut HostRel, elevel: c_int) -> u32 {
     unsafe { pg_result_out(rel, 0, |f| sift_rs_f1_cut_released(rel, elevel, f)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_space_rounds(
     rel: *mut HostRel,
@@ -245,7 +214,6 @@ pub unsafe extern "C" fn sift_maint_space_rounds(
         })
     };
 }
-
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_verify_run(

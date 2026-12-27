@@ -1,26 +1,14 @@
-//! Format 1 segment verification of point directories, global orders, header mirror,
-//! and superunits (`seg/verify.c` + `seg/verify_super.c` cutover).
-
-use crate::seg::core::seg_read_impl;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::abi::bm::{
     MirrorHeaderC, MirrorRangeC, SEG_HDR_EXTENTS_OFF, SIFT_CGORD_HDR, SIFT_COL_FORMAT_EXACTSLOT,
     SIFT_CPOINT_TID_MAXOFF, SIFT_PAGE_PAYLOAD,
 };
 use crate::common::align8_u64;
 use crate::core::mirror::{seg_mirror_sum, sift_rs_mirror_find, sift_rs_mirror_validate};
-use crate::seg::gorder::sub::cseg_gorder_str_impl;
-use crate::seg::gorder::sub::seg_gord_dir_read_impl;
-use crate::seg::gorder::sub::seg_gord_dirent_impl;
-use crate::seg::gorder::sub::seg_gord_gat_impl;
-use crate::seg::gorder::sub::seg_gord_leaf_impl;
-use crate::seg::gorder::sub::seg_gord_perm_impl;
-use crate::seg::gorder::sub::seg_gord_strs_impl;
+use crate::seg::core::seg_read_impl;
+use crate::seg::gorder::sub::{
+    cseg_gorder_str_impl, seg_gord_dir_read_impl, seg_gord_dirent_impl, seg_gord_gat_impl,
+    seg_gord_leaf_impl, seg_gord_perm_impl, seg_gord_strs_impl,
+};
 use crate::seg::{
     PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, SegPrivC, SiftColSegmentC,
     TidAccC, cgord_anchor_bytes, cgord_anchors, payload_bytes, seg_corrupt, seg_hdrlen,
@@ -34,10 +22,12 @@ use crate::table::col::gorder::read::{
 use crate::table::col::gorder::seek::SiftCGOrdGrpC;
 use crate::table::col::point::SiftCPackParC;
 use crate::table::host_helpers::host_free;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
 const VERIFY_GROUPS: u32 = 1024;
 use crate::consts::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST};
-
 #[inline]
 fn cpoint_pk_get(buf: &[u8], bit: u64, nbits: u8) -> u64 {
     if nbits == 0 {
@@ -61,21 +51,17 @@ fn cpoint_pk_get(buf: &[u8], bit: u64, nbits: u8) -> u64 {
         v & ((1u64 << nbits) - 1)
     }
 }
-
 #[inline]
 fn cpoint_pk_tid(par: &SiftCPackParC, code: u64) -> u64 {
     let pmul = u64::from(par.pmul);
     ((par.pbase + code / pmul) << 16) | (code % pmul)
 }
-
 /* ---------- verify.c ---------- */
-
 unsafe fn verify_gorder(
     seg: *mut SiftColSegmentC,
     col: c_int,
     total: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(g) = seg_gord_leaf_impl(seg, col)? else {
             return Ok(());
@@ -112,7 +98,6 @@ unsafe fn verify_gorder(
                 gr.hdr.entries
             )));
         }
-
         let mut next = SIFT_CGORD_HDR + u64::from(gr.hdr.chunks) * SIFT_CGORD_DIRENT;
         let vchunks = gr.hdr.values.div_ceil(gr.hdr.crows);
         let mut pf = 0i64;
@@ -130,16 +115,11 @@ unsafe fn verify_gorder(
                 + align8_u64(u64::from(d.alen))
                 + cgord_anchor_bytes(cgord_anchors(d.pad));
         }
-
         let mut key = vec![0i64; SIFT_CGORD_CAP];
         let mut addr = vec![0u64; SIFT_CGORD_CAP];
         let mut have = u32::MAX;
-        let mut pk = 0i64;
-        let mut pa = 0u64;
-        let mut wat = 0u32;
-        let mut wn = 0u32;
+        let (mut pk, mut pa, mut wat, mut wn) = (0i64, 0u64, 0u32, 0u32);
         let mut win: Vec<SiftCGOrdGrpC> = vec![core::mem::zeroed(); VERIFY_GROUPS as usize];
-
         let nranges = if gr.hdr.gcol < 0 {
             2
         } else {
@@ -176,7 +156,6 @@ unsafe fn verify_gorder(
                 if chunk != have {
                     have = chunk;
                     let mut got = 0u32;
-
                     sift_r3_cseg_gorder_chunk(
                         seg,
                         col,
@@ -249,23 +228,19 @@ unsafe fn verify_gorder(
         Ok(())
     }
 }
-
 unsafe fn verify_packed(
     seg: *mut SiftColSegmentC,
     c: c_int,
     pl: &PointLeafC,
     total: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let par = &pl.pk;
-        let width = u32::from(par.rbits) + u32::from(par.pbits);
-        let chunk = 4096u32;
+        let (width, chunk) = (u32::from(par.rbits) + u32::from(par.pbits), 4096u32);
         let dir = (u64::from(par.nbuckets + 1) * 4 + 7) & !7u64;
         let mut starts = vec![0u32; (par.nbuckets as usize) + 1];
         let mut buf =
             vec![0u8; (usize::try_from(chunk).unwrap_or(4096) * (width as usize)) / 8 + 24];
-
         seg_read_impl(seg, pl.at, starts.len() * 4, starts.as_mut_ptr().cast())?;
         if starts[0] != 0 || starts[par.nbuckets as usize] != pl.nslots {
             return Err(seg_corrupt(format!(
@@ -282,13 +257,8 @@ unsafe fn verify_packed(
                 )));
             }
         }
-
-        let mut keys = 0u32;
-        let mut prem = 0u64;
-        let mut pcode = 0u64;
-        let mut b = 0usize;
-        let mut e = 0u32;
-        let nsb = (*seg).nsb;
+        let (mut keys, mut prem, mut pcode, mut b) = (0u32, 0u64, 0u64, 0usize);
+        let (mut e, nsb) = (0u32, (*seg).nsb);
         while e < pl.nslots {
             let m = chunk.min(pl.nslots - e);
             let first = u64::from(e) * u64::from(width) / 8;
@@ -340,11 +310,7 @@ unsafe fn verify_packed(
         Ok(keys)
     }
 }
-
-/// # Safety
-/// `seg` and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pl = ptr::null();
         sift_r3_seg_points_read(seg, &mut pl)?;
@@ -381,13 +347,9 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                 }
                 (*pl.cast_mut().add(c)).ndense = 0;
                 let lists = p.at + u64::from(p.nslots) * 8;
-                let mut listed = 0u64;
-                let mut words = 0u64;
-                let mut keys = 0u32;
-                let mut pos = 0u32;
+                let (mut listed, mut words, mut keys, mut pos) = (0u64, 0u64, 0u32, 0u32);
                 while pos < p.nslots {
                     let m = (win.len() as u32).min(p.nslots - pos);
-
                     seg_read_impl(
                         seg,
                         p.at + u64::from(pos) * 8,
@@ -399,8 +361,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                             continue;
                         }
                         keys += 1;
-                        let payload = slot as u32;
-                        let mut cnt = 1u32;
+                        let (payload, mut cnt) = (slot as u32, 1u32);
                         if p.tids {
                             let mut a: TidAccC = core::mem::zeroed();
                             a.seg = seg;
@@ -419,9 +380,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                             words += u64::from(a.words);
                             host_free(a.t);
                         } else if (payload & SIFT_CPOINT_LIST as u32) != 0 && p.zrows {
-                            let mut nw = 0u32;
-                            let mut list_ptr = ptr::null_mut();
-
+                            let (mut nw, mut list_ptr) = (0u32, ptr::null_mut());
                             sift_r3_seg_point_list_read(
                                 seg,
                                 c as c_int,
@@ -439,11 +398,9 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                             let off = payload & !SIFT_CPOINT_LIST as u32;
                             sift_r3_seg_point_list_count(seg, c as c_int, p, off, &mut cnt)?;
                             words += 1 + u64::from(cnt);
-                            let mut prev = 0u32;
-                            let mut i = 0u32;
+                            let (mut prev, mut i) = (0u32, 0u32);
                             while i < cnt {
                                 let got = (rows.len() as u32).min(cnt - i);
-
                                 seg_read_impl(
                                     seg,
                                     lists + u64::from(off + 1 + i) * 4,
@@ -487,13 +444,10 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
         Ok(())
     }
 }
-
 /* ---------- mirror helpers in verify.c ---------- */
-
 #[inline]
 fn mirror_hdr(pv: &SegPrivC) -> MirrorHeaderC {
     let mut h = MirrorHeaderC::default();
-    // SAFETY: `pv.mirror` is non-null and starts with `MirrorHeaderC`.
     unsafe {
         ptr::copy_nonoverlapping(
             pv.mirror,
@@ -503,11 +457,9 @@ fn mirror_hdr(pv: &SegPrivC) -> MirrorHeaderC {
     }
     h
 }
-
 #[inline]
 fn mirror_rng(pv: &SegPrivC, i: u32) -> MirrorRangeC {
     let mut r = MirrorRangeC::default();
-    // SAFETY: `i < nranges`.
     unsafe {
         ptr::copy_nonoverlapping(
             pv.mirror
@@ -518,9 +470,7 @@ fn mirror_rng(pv: &SegPrivC, i: u32) -> MirrorRangeC {
     }
     r
 }
-
 fn mirror_check_sum(seg: &SiftColSegmentC, pv: &SegPrivC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = mirror_hdr(pv);
         let got = seg_mirror_sum(
@@ -539,22 +489,17 @@ fn mirror_check_sum(seg: &SiftColSegmentC, pv: &SegPrivC) -> Result<(), SiftErro
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg` and `err` must be valid pointers.
 pub unsafe fn sift_rs_seg_mirror_attach(
     seg: *mut SiftColSegmentC,
     used: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
         let hlen = seg_hdrlen(&*s.hdr);
         let blk = s.hdr.cast::<u8>().add(hlen);
         let room = used.saturating_sub(hlen);
-        let mut h = MirrorHeaderC::default();
-        let mut bad_idx = 0u32;
+        let (mut h, mut bad_idx) = (MirrorHeaderC::default(), 0u32);
         let rc = sift_rs_mirror_validate(
             blk,
             room,
@@ -586,9 +531,6 @@ pub unsafe fn sift_rs_seg_mirror_attach(
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg`, `dst`, `out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_seg_mirror_copy(
     seg: *const SiftColSegmentC,
     off: u64,
@@ -596,7 +538,6 @@ pub unsafe fn sift_rs_seg_mirror_copy(
     dst: *mut c_void,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pv = &mut *(*seg).priv_ptr;
         let mut at = 0usize;
@@ -611,18 +552,12 @@ pub unsafe fn sift_rs_seg_mirror_copy(
                 (*pv.head).mirror_sound = true;
             }
         }
-
         ptr::copy_nonoverlapping(pv.mirror.add(at), dst.cast::<u8>(), len);
         *out = true;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// `seg` and `err` must be valid pointers.
 pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pv = &*(*seg).priv_ptr;
         if pv.mirror.is_null() {
@@ -652,18 +587,13 @@ pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<()
         Ok(())
     }
 }
-
 /// Direct pure C-ABI export for `sift_cseg_mirror_for`.
-///
-/// # Safety
-/// `seg` and `len` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_mirror_for(
     seg: *const SiftColSegmentC,
     nextents: u32,
     len: *mut u32,
 ) -> *const c_void {
-    // SAFETY: `seg`, `seg.priv_ptr`, and `len` are valid.
     unsafe {
         *len = 0;
         let pv = &*(*seg).priv_ptr;
@@ -678,12 +608,8 @@ pub unsafe extern "C" fn sift_cseg_mirror_for(
         pv.mirror.cast()
     }
 }
-
 #[cfg(feature = "testing")]
 /// Direct pure C-ABI export for `sift_cseg_mirror_range`.
-///
-/// # Safety
-/// `seg`, `off`, `len`, and `block` must be valid pointers.
 pub unsafe fn sift_cseg_mirror_range(
     seg: *const SiftColSegmentC,
     i: u32,
@@ -691,7 +617,6 @@ pub unsafe fn sift_cseg_mirror_range(
     len: *mut u32,
     block: *mut u32,
 ) -> bool {
-    // SAFETY: `seg`, `seg.priv_ptr`, `off`, `len`, `block` are valid.
     unsafe {
         let pv = &*(*seg).priv_ptr;
         if pv.mirror.is_null() {

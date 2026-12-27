@@ -1,15 +1,21 @@
-//! Live C-ABI FFI exports backed by `sift-f2-preagg`, replacing:
-//! - `src/col/f2/preagg/v2_soa_pack.c`
-//! - `src/col/f2/preagg/v2_soa_fact.c` (pack path)
-
+use super::soa_read::host_alloc_copy;
+use super::{
+    F2C_PV_ELIDE, F2C_PV_ELIDE_CHILDREN, F2C_PV_ELIDE_GRANULE, F2C_PV_ELIDE_GROUP_END,
+    F2C_PV_ELIDE_SAME_REFS, F2C_PV_SOA_BINS_PICK, F2C_PV_SOA_BINS_TRACK, F2C_PV_SOA_PACK_BINS,
+    F2C_PV_SOA_PACK_FACT, F2C_PV_SOA_PUT_MEAS_HEAD, f2c_phase_visit, format_24_ext_write_allowed,
+};
+use crate::host::{
+    host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free, read_u64_le,
+    sift_preagg_rollup_elidable, sift_preagg_rollup_elide,
+};
+use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_f2_preagg::compact::pack_granule;
-use sift_f2_preagg::soa::pack::SIFT_PAG_SOA_MIN_CELLS;
-use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_SEEK_BLOCKS;
-use sift_f2_preagg::soa::pack::soa_gran_pack;
+use sift_f2_preagg::soa::pack::{
+    SIFT_PAG_SOA_MIN_CELLS, SIFT_SOA_SLICE_SEEK_BLOCKS, soa_gran_pack,
+};
 use sift_f2_preagg::wire::{
     PreaggCell, PreaggCubeDesc, SIFT_PAG_HAS_DIM_NULLS, SIFT_PAG_HAS_DIM_NULLS_ANY,
     SIFT_PAG_HAS_DIM_NULLS_ZERO, SIFT_PAG_HAS_PACKED_DIST, SIFT_PAG_NULLS_HAS_ZERO,
@@ -18,40 +24,15 @@ use sift_f2_preagg::wire::{
     SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION, SIFT_PREAGG_SKETCH_VERSION,
     SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, WireLayout,
 };
-
-use crate::host::host_alloc_bytes;
-use crate::host::host_free_ptr;
-use crate::host::part_buf_append;
-use crate::host::part_buf_free;
-use crate::host::read_u64_le;
-use crate::host::sift_preagg_rollup_elidable;
-use crate::host::sift_preagg_rollup_elide;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPreaggCubeDesc;
-
-use super::soa_read::host_alloc_copy;
-use super::{
-    F2C_PV_ELIDE, F2C_PV_ELIDE_CHILDREN, F2C_PV_ELIDE_GRANULE, F2C_PV_ELIDE_GROUP_END,
-    F2C_PV_ELIDE_SAME_REFS, F2C_PV_SOA_BINS_PICK, F2C_PV_SOA_BINS_TRACK, F2C_PV_SOA_PACK_BINS,
-    F2C_PV_SOA_PACK_FACT, F2C_PV_SOA_PUT_MEAS_HEAD, f2c_phase_visit, format_24_ext_write_allowed,
-};
-
 const F2C_PV_NULLS_ASSEMBLE: c_int = 50;
 const F2C_PV_NULLS_CUBE: c_int = 51;
 const F2C_PV_NULLS_ADD: c_int = 52;
-
 pub use sift_pg_f2_storage::host::SiftPreaggGranNulls;
-
 const _: () = assert!(size_of::<SiftPreaggGranNulls>() == 8);
-
 pub use crate::f2::preagg::common::SiftPreaggSketchSpec;
-
 const _: () = assert!(size_of::<SiftPreaggSketchSpec>() == 8);
-
 pub use sift_pg_f2_storage::host::SiftPreaggSecHdr;
-
 const _: () = assert!(size_of::<SiftPreaggSecHdr>() == 32);
-
 #[inline]
 const fn zero_cube_desc() -> SiftPreaggCubeDesc {
     SiftPreaggCubeDesc {
@@ -73,15 +54,7 @@ const fn zero_cube_desc() -> SiftPreaggCubeDesc {
         bin_cut: [0.0; 2],
     }
 }
-
-use crate::host::maxalign as align8;
-
-use crate::host::pad8 as pad8_vec;
-
-/// Decodes `ncells` C AoS cells into safe Rust `PreaggCell`s.
-///
-/// # Safety
-/// `cells` must point to `ncells * c_cd.cell_size()` readable bytes when `ncells > 0`.
+use crate::host::{maxalign as align8, pad8 as pad8_vec};
 unsafe fn decode_c_aos_cells(
     c_cd: &SiftPreaggCubeDesc,
     r_cd: &PreaggCubeDesc,
@@ -96,7 +69,6 @@ unsafe fn decode_c_aos_cells(
     }
     let csize = c_cd.cell_size() as usize;
     let total = ncells.checked_mul(csize)?;
-    // SAFETY: caller guarantees `cells` holds `total` readable bytes.
     let bytes = unsafe { slice::from_raw_parts(cells, total) };
     let mut out = Vec::with_capacity(ncells);
     for i in 0..ncells {
@@ -110,11 +82,6 @@ unsafe fn decode_c_aos_cells(
     }
     Some(out)
 }
-
-/// Returns true iff any granule in any cube meets the SoA cell-count threshold.
-///
-/// # Safety
-/// `first` must hold `ncubes` pointers, each null or pointing to `ng + 1` `u32`s.
 pub unsafe extern "C" fn sift_preagg_soa_should_use(
     ncubes: c_int,
     ng: u32,
@@ -125,13 +92,11 @@ pub unsafe extern "C" fn sift_preagg_soa_should_use(
     }
     let nc = ncubes as usize;
     let ng_u = ng as usize;
-    // SAFETY: caller guarantees `first` has `nc` pointers.
     let ptrs = unsafe { slice::from_raw_parts(first, nc) };
     for &fp in ptrs {
         if fp.is_null() {
             continue;
         }
-        // SAFETY: caller guarantees each non-null `first[k]` holds `ng + 1` u32s.
         let offs = unsafe { slice::from_raw_parts(fp, ng_u + 1) };
         for g in 0..ng_u {
             if offs[g + 1].saturating_sub(offs[g]) as usize >= SIFT_PAG_SOA_MIN_CELLS {
@@ -141,11 +106,6 @@ pub unsafe extern "C" fn sift_preagg_soa_should_use(
     }
     false
 }
-
-/// Packs one granule of AoS cells into PAG2 v8/v9 SoA slice framing.
-///
-/// # Safety
-/// `cd` and `out` must be valid pointers; `cells` must hold `ncells * cd.cell_size()` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
     cd: *const SiftPreaggCubeDesc,
@@ -156,10 +116,8 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
     if cd.is_null() || out.is_null() || ncells == 0 {
         return;
     }
-    // SAFETY: `cd` is non-null and valid per caller contract.
     let c_cd = unsafe { &*cd };
     let r_cd = c_cd.to_rust();
-    // SAFETY: caller guarantees `cells` holds `ncells` AoS cells.
     let Some(rust_cells) =
         (unsafe { decode_c_aos_cells(c_cd, &r_cd, cells.cast::<u8>(), ncells as usize) })
     else {
@@ -181,17 +139,11 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
                 f2c_phase_visit(F2C_PV_SOA_PACK_FACT);
             }
         }
-        // SAFETY: `out` is a valid `SiftPartBuf`.
         unsafe {
             let _ = part_buf_append(&mut *out, &buf);
         }
     }
 }
-
-/// Packs all granules of a cube using PAG2 v8/v9 SoA framing.
-///
-/// # Safety
-/// `cd`, `first` (`ng + 1` u32s), `cells`, `wdir` (`ng + 1` u32s), and `packed` must be valid.
 pub(crate) unsafe fn sift_preagg_soa_cube_pack(
     cd: *const SiftPreaggCubeDesc,
     ng: u32,
@@ -203,14 +155,9 @@ pub(crate) unsafe fn sift_preagg_soa_cube_pack(
     if cd.is_null() || first.is_null() || cells.is_null() || wdir.is_null() || packed.is_null() {
         return;
     }
-    // SAFETY: `cd` is valid per caller contract.
     let c_cd = unsafe { &*cd };
     let csize = c_cd.cell_size() as usize;
     let ng_u = ng as usize;
-    // SAFETY: `first` has `ng + 1` entries.
-    // SAFETY: `wdir` has `ng + 1` writable u32s.
-    // SAFETY: `cells` is a valid `SiftPartBuf`.
-    // SAFETY: `packed` is a valid mutable `SiftPartBuf`.
     let (first_s, wdir_s, cells_ref, packed_ref) = unsafe {
         (
             slice::from_raw_parts(first, ng_u + 1),
@@ -224,17 +171,12 @@ pub(crate) unsafe fn sift_preagg_soa_cube_pack(
         let start = first_s[g] as usize;
         let n = first_s[g + 1].saturating_sub(first_s[g]);
         if n > 0 && !cells_ref.data.is_null() {
-            // SAFETY: `start * csize` lies within `cells_ref.data`.
             let ptr = unsafe { cells_ref.data.add(start * csize) };
-            // SAFETY: delegates to `sift_preagg_soa_gran_pack` with valid slice.
             unsafe { sift_preagg_soa_gran_pack(cd, ptr.cast::<c_void>(), n, packed) };
         }
     }
     wdir_s[ng_u] = packed_ref.len as u32;
 }
-
-/// Folds a single cell's `dim_null_mask` into a granule's `SiftPreaggGranNulls`.
-///
 pub(crate) fn sift_preagg_gran_nulls_add(g: &mut SiftPreaggGranNulls, mask: u16) {
     f2c_phase_visit(F2C_PV_NULLS_ADD);
     g.pat[1] |= mask;
@@ -253,11 +195,6 @@ pub(crate) fn sift_preagg_gran_nulls_add(g: &mut SiftPreaggGranNulls, mask: u16)
         g.pat[0] &= mask;
     }
 }
-
-/// Computes per-granule `SiftPreaggGranNulls` across `ng` granules of AoS cells.
-///
-/// # Safety
-/// `first` must have `ng + 1` entries, `out` must have `ng` entries, and `cells_ptr` must cover `first[ng]` cells.
 unsafe fn cube_nulls_into(
     cd: &SiftPreaggCubeDesc,
     ng: usize,
@@ -274,7 +211,6 @@ unsafe fn cube_nulls_into(
         let lo = first[g] as usize;
         let hi = first[g + 1] as usize;
         for c in lo..hi {
-            // SAFETY: caller guarantees `cells_ptr` covers cell `c`.
             let cell = unsafe { slice::from_raw_parts(cells_ptr.add(c * csize), 16) };
             let row_count = read_u64_le(cell, 0);
             if row_count != 0 {
@@ -284,18 +220,12 @@ unsafe fn cube_nulls_into(
         }
     }
 }
-
-/// Computes `SiftPreaggGranNulls` for `n` AoS cells of a single granule.
-///
-/// # Safety
-/// `cd` and `out` must be valid; `cells` must hold `n * cd.cell_size()` bytes when `n > 0`.
 pub unsafe extern "C" fn sift_preagg_cube_nulls(
     cd: *const SiftPreaggCubeDesc,
     cells: *const c_char,
     n: u32,
     out: *mut SiftPreaggGranNulls,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cd.is_null() || out.is_null() || n == 0 {
             return;
@@ -305,8 +235,6 @@ pub unsafe extern "C" fn sift_preagg_cube_nulls(
         cube_nulls_into(c_cd, 1, &first, cells.cast::<u8>(), out_s);
     }
 }
-
-/// Packs all granules of a cube using compact (v5..v7) row encoding.
 fn compact_cube_pack(
     c_cd: &SiftPreaggCubeDesc,
     ng: usize,
@@ -315,7 +243,6 @@ fn compact_cube_pack(
     wdir: &mut [u32],
     packed: &mut SiftPartBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r_cd = c_cd.to_rust();
         let csize = c_cd.cell_size() as usize;
@@ -338,12 +265,6 @@ fn compact_cube_pack(
         wdir[ng] = packed.len as u32;
     }
 }
-
-/// Assembles a complete PAG2 section from already-packed per-cube buffers, freeing `packed`, `wdir`, and `nulls`.
-///
-/// # Safety
-/// All array pointers must hold `ncubes` valid entries matching `ng`; `packed`, `wdir`, and `nulls`
-/// are host-allocated and consumed (freed) by this call.
 pub unsafe fn sift_preagg_v2_assemble_packed(
     ncubes: c_int,
     cube: *const SiftPreaggCubeDesc,
@@ -360,14 +281,12 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
     let nc = ncubes.max(0) as usize;
     let ng_u = ng as usize;
     if nc > SIFT_PREAGG_MAX_CUBES {
-        // SAFETY: `len` is null or writable.
         if let Some(l) = unsafe { len.as_mut() } {
             *l = 0;
         }
         return ptr::null_mut();
     }
     f2c_phase_visit(F2C_PV_NULLS_ASSEMBLE);
-
     let mut hdr = SiftPreaggSecHdr {
         magic: SIFT_PREAGG_MAGIC,
         version: SIFT_PREAGG_VERSION,
@@ -380,22 +299,15 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         cubes_off: size_of::<SiftPreaggSecHdr>() as u64,
         dist_off: 0,
     };
-
     let mut cd = [zero_cube_desc(); SIFT_PREAGG_MAX_CUBES];
-    // SAFETY: `cube`, `packed`, and `wdir` hold `nc` elements when `nc > 0`.
     let cube_s = unsafe { super::raw_slice_or_empty(cube, nc) };
-    // SAFETY: `packed` holds `nc` mutable entries when `nc > 0`.
     let packed_s = unsafe { super::raw_slice_mut_or_empty(packed, nc) };
-    // SAFETY: `wdir` holds `nc` pointers when `nc > 0`.
     let wdir_s = unsafe { super::raw_slice_or_empty(wdir, nc) };
-    // SAFETY: `dist` is valid per caller contract.
     let dist_ref = unsafe { &*dist };
-
     let nulls_count = nc.saturating_mul(ng_u);
     let mut at = size_of::<SiftPreaggSecHdr>()
         + nc * size_of::<SiftPreaggCubeDesc>()
         + nulls_count * size_of::<SiftPreaggGranNulls>();
-
     for k in 0..nc {
         cd[k] = cube_s[k];
         cd[k].gran_dir_off = at as u32;
@@ -407,7 +319,6 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         cd[k].cells_off = at as u64;
         at += align8(packed_s[k].len as usize);
     }
-
     if (flags & SIFT_PAG_HAS_PACKED_DIST) != 0 {
         hdr.version = SIFT_PREAGG_PACKED_VERSION;
     }
@@ -417,9 +328,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
             if wdir_s[k].is_null() || packed_s[k].data.is_null() {
                 continue;
             }
-            // SAFETY: `wdir_s[k]` holds `ng + 1` u32 offsets into `packed_s[k]`.
             let wd = unsafe { slice::from_raw_parts(wdir_s[k], ng_u + 1) };
-            // SAFETY: `packed_s[k].data` holds `packed_s[k].len` readable bytes.
             let pdata =
                 unsafe { slice::from_raw_parts(packed_s[k].data, packed_s[k].len as usize) };
             for g in 0..ng_u {
@@ -437,18 +346,14 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
             SIFT_PREAGG_SOA_VERSION
         };
     }
-
     hdr.dist_off = if dist_ref.len > 0 { at as u64 } else { 0 };
     let total_cap = at + (dist_ref.len as usize);
     let mut out = Vec::with_capacity(total_cap);
-
-    // SAFETY: `hdr` is a `#[repr(C)]` POD struct with no uninitialized padding.
     let hdr_bytes = unsafe {
         slice::from_raw_parts((&raw const hdr).cast::<u8>(), size_of::<SiftPreaggSecHdr>())
     };
     out.extend_from_slice(hdr_bytes);
     if nc > 0 {
-        // SAFETY: `cd[..nc]` are initialized `#[repr(C)]` structs.
         let cd_bytes = unsafe {
             slice::from_raw_parts(
                 cd.as_ptr().cast::<u8>(),
@@ -458,7 +363,6 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         out.extend_from_slice(cd_bytes);
     }
     if nulls_count > 0 && !nulls.is_null() {
-        // SAFETY: `nulls` holds `nulls_count` `SiftPreaggGranNulls` entries.
         let nbytes = unsafe {
             slice::from_raw_parts(
                 nulls.cast::<u8>(),
@@ -467,12 +371,9 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         };
         out.extend_from_slice(nbytes);
     }
-    // SAFETY: `nulls` is host-allocated and consumed by this function.
     unsafe { host_free_ptr(nulls) };
-
     for k in 0..nc {
         if !wdir_s[k].is_null() {
-            // SAFETY: `wdir_s[k]` holds `ng + 1` u32s.
             let wbytes = unsafe {
                 slice::from_raw_parts(wdir_s[k].cast::<u8>(), (ng_u + 1) * size_of::<u32>())
             };
@@ -481,47 +382,34 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         pad8_vec(&mut out);
         if cd[k].nsketches != 0 && !sketches.is_null() {
             let ns = usize::from(cd[k].nsketches);
-            // SAFETY: `sketches` holds `nc` rows of `SIFT_PREAGG_MAX_SKETCHES` entries.
             let sk_ptr = unsafe { (*sketches.add(k)).as_ptr() };
-            // SAFETY: `ns <= SIFT_PREAGG_MAX_SKETCHES`.
             let sk_bytes = unsafe {
                 slice::from_raw_parts(sk_ptr.cast::<u8>(), ns * size_of::<SiftPreaggSketchSpec>())
             };
             out.extend_from_slice(sk_bytes);
         }
         if packed_s[k].len > 0 && !packed_s[k].data.is_null() {
-            // SAFETY: `packed_s[k].data` holds `packed_s[k].len` readable bytes.
             let pbytes =
                 unsafe { slice::from_raw_parts(packed_s[k].data, packed_s[k].len as usize) };
             out.extend_from_slice(pbytes);
         }
         pad8_vec(&mut out);
-        // SAFETY: `packed_s[k]` and `wdir_s[k]` are host-allocated and consumed here.
         unsafe {
             part_buf_free(&mut packed_s[k]);
             host_free_ptr(wdir_s[k].cast::<c_void>());
         }
     }
-
     debug_assert_eq!(out.len(), at);
     if dist_ref.len > 0 && !dist_ref.data.is_null() {
-        // SAFETY: `dist_ref.data` holds `dist_ref.len` readable bytes.
         let dbytes = unsafe { slice::from_raw_parts(dist_ref.data, dist_ref.len as usize) };
         out.extend_from_slice(dbytes);
     }
-
     let dst = host_alloc_copy(&out);
     if !len.is_null() {
-        // SAFETY: caller guarantees `len` is writable.
         unsafe { *len = out.len() as u64 };
     }
     dst.cast::<c_void>()
 }
-
-/// Packs all cubes (with rollup elision + SoA/compact selection) and assembles a PAG2 section.
-///
-/// # Safety
-/// All array pointers must hold `ncubes` valid entries matching `ng`; `dist` and `len` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_assemble(
     ncubes: c_int,
@@ -537,20 +425,16 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
     let nc = ncubes.max(0) as usize;
     let ng_u = ng as usize;
     if nc > SIFT_PREAGG_MAX_CUBES {
-        // SAFETY: `len` is null or writable.
         if let Some(l) = unsafe { len.as_mut() } {
             *l = 0;
         }
         return ptr::null_mut();
     }
     f2c_phase_visit(F2C_PV_NULLS_ASSEMBLE);
-
-    // SAFETY: `sift_preagg_soa_should_use` validates pointers.
     let use_soa = unsafe { sift_preagg_soa_should_use(ncubes, ng, first) };
     let nulls_bytes = nc
         .saturating_mul(ng_u)
         .saturating_mul(size_of::<SiftPreaggGranNulls>());
-    // SAFETY: `host_alloc_bytes` allocates zeroed memory in the host memory context.
     let nulls = unsafe { host_alloc_bytes(nulls_bytes, true) }.cast::<SiftPreaggGranNulls>();
     let mut packed = [SiftPartBuf {
         data: ptr::null_mut(),
@@ -559,27 +443,22 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
     }; SIFT_PREAGG_MAX_CUBES];
     let mut wdir: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
     let mut cd = [zero_cube_desc(); SIFT_PREAGG_MAX_CUBES];
-
     let cube_s = if nc == 0 {
         &[]
     } else {
-        // SAFETY: `cube` holds `nc` entries when `nc > 0`.
         unsafe { slice::from_raw_parts(cube, nc) }
     };
     let first_s = if nc == 0 {
         &[]
     } else {
-        // SAFETY: `first` holds `nc` pointers when `nc > 0`.
         unsafe { slice::from_raw_parts(first, nc) }
     };
     let cells_s = if nc == 0 {
         &[]
     } else {
-        // SAFETY: `cells` holds `nc` `SiftPartBuf`s when `nc > 0`.
         unsafe { slice::from_raw_parts(cells, nc) }
     };
     let mut elided_first = vec![0u32; ng_u + 1];
-
     for k in 0..nc {
         let mut elided_cells = SiftPartBuf {
             data: ptr::null_mut(),
@@ -590,17 +469,14 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
             let sketches_ok = cube_s[k].nsketches == 0
                 || (!sketches.is_null() && {
                     let ns = usize::from(cube_s[k].nsketches);
-                    // SAFETY: `sketches` holds `nc` rows of `SIFT_PREAGG_MAX_SKETCHES`.
                     let s0 = unsafe {
                         slice::from_raw_parts(sketches.cast::<SiftPreaggSketchSpec>(), ns)
                     };
-                    // SAFETY: `k < nc` and each row has `SIFT_PREAGG_MAX_SKETCHES` entries.
                     let sk = unsafe {
                         slice::from_raw_parts(sketches.add(k).cast::<SiftPreaggSketchSpec>(), ns)
                     };
                     s0 == sk
                 });
-            // SAFETY: `cube_s[0]` and `cube_s[k]` are valid descriptors.
             let can_elide =
                 sketches_ok && unsafe { sift_preagg_rollup_elidable(&cube_s[0], &cube_s[k]) };
             if can_elide {
@@ -613,7 +489,6 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
                 }
             }
             if can_elide {
-                // SAFETY: descriptors, first arrays, cell arrays, and output buffers are valid for `ng`.
                 unsafe {
                     sift_preagg_rollup_elide(
                         &cube_s[0],
@@ -634,24 +509,18 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
         } else {
             false
         };
-
         cd[k] = cube_s[k];
         if ng_u > 0 && !nulls.is_null() && !first_s[k].is_null() {
-            // SAFETY: `first_s[k]` holds `ng + 1` u32s.
-            // SAFETY: `nulls` holds `nc * ng` entries.
             let (fk, nk) = unsafe {
                 (
                     slice::from_raw_parts(first_s[k], ng_u + 1),
                     slice::from_raw_parts_mut(nulls.add(k * ng_u), ng_u),
                 )
             };
-            // SAFETY: `cells_s[k].data` covers `fk[ng]` cells.
             unsafe { cube_nulls_into(&cube_s[k], ng_u, fk, cells_s[k].data, nk) };
         }
         cd[k].flags = (cd[k].flags & !SIFT_PCUBE_ROLLUP_ELIDED)
             | if elided { SIFT_PCUBE_ROLLUP_ELIDED } else { 0 };
-
-        // SAFETY: allocates `(ng + 1)` u32s in the host memory context.
         wdir[k] = unsafe { host_alloc_bytes((ng_u + 1) * size_of::<u32>(), false) }.cast::<u32>();
         let kcells_ptr = if elided { &elided_cells } else { &cells_s[k] };
         let kfirst_ptr = if elided {
@@ -660,7 +529,6 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
             first_s[k].cast_const()
         };
         if use_soa {
-            // SAFETY: valid descriptors and buffers.
             unsafe {
                 sift_preagg_soa_cube_pack(
                     &cd[k],
@@ -672,8 +540,6 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
                 );
             }
         } else if !wdir[k].is_null() && !kfirst_ptr.is_null() {
-            // SAFETY: `kfirst_ptr` holds `ng + 1` u32s.
-            // SAFETY: `wdir[k]` holds `ng + 1` writable u32s.
             let (kf, wd) = unsafe {
                 (
                     slice::from_raw_parts(kfirst_ptr, ng_u + 1),
@@ -683,12 +549,9 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
             compact_cube_pack(&cd[k], ng_u, kf, kcells_ptr, wd, &mut packed[k]);
         }
         if elided {
-            // SAFETY: `elided_cells` was allocated by `sift_preagg_rollup_elide`.
             unsafe { part_buf_free(&mut elided_cells) };
         }
     }
-
-    // SAFETY: transfers ownership of `wdir`, `packed`, and `nulls` to `sift_preagg_v2_assemble_packed`.
     unsafe {
         sift_preagg_v2_assemble_packed(
             ncubes,

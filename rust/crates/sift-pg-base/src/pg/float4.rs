@@ -1,5 +1,4 @@
 const SIFT_F4_PAYLOAD_SHIFT: u32 = 29;
-
 #[inline]
 pub fn wide(f: f32) -> f64 {
     if !f.is_nan() {
@@ -11,7 +10,6 @@ pub fn wide(f: f32) -> f64 {
         | (u64::from(b & 0x7F_FFFF) << SIFT_F4_PAYLOAD_SHIFT);
     f64::from_bits(w)
 }
-
 #[inline]
 pub fn narrow(d: f64) -> f32 {
     if !d.is_nan() {

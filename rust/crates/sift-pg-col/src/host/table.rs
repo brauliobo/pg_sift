@@ -4,7 +4,6 @@ use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
 use sift_abi::SiftStatus;
 use sift_abi::{HostMemCtx, SiftErrBuf};
-
 host_group! { table: TableHost {
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_key_cut_strip(v: *const c_char) -> *const c_char;

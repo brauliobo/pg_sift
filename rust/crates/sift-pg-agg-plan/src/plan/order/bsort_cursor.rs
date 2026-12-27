@@ -1,14 +1,3 @@
-//! Cursor, skip, rescan, and mark/restore operations for `SiftBlockSort`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
-use sift_planner::sort_layout::BSORT_LEN_MASK;
-
-use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_check_interrupts};
-
 use super::bsort::{
     BSORT_PHASE_READ_RANDOM_ROW, BsRandHdr, BsRandPos, CSiftBlockSort, sift_apc_bsort_buffile_tell,
     sift_apc_bsort_clear_slot, sift_apc_bsort_phase_visit, sift_apc_bsort_store_slot,
@@ -16,55 +5,59 @@ use super::bsort::{
 use super::bsort_merge::{
     bsort_heap_free_runs, heap_init_runs, heap_next_row, read_pod, row_buffer, tape_rewind,
 };
+use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_check_interrupts};
 use crate::hooks::check_status;
-use sift_pg_core::st_try;
-
 use crate::plan::consts::SEEK_SET;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
+use sift_pg_core::st_try;
+use sift_planner::sort_layout::BSORT_LEN_MASK;
 unsafe fn read_random_row(
     s: &mut CSiftBlockSort,
     err: *mut SiftErrBuf,
 ) -> Result<(*const u8, u32), SiftStatus> {
-    // SAFETY: records phase visit.
-    unsafe { sift_apc_bsort_phase_visit(BSORT_PHASE_READ_RANDOM_ROW) };
-    let (lfn, loff) = (s.rpos.last_fileno, s.rpos.last_offset);
-    // SAFETY: seeks random-access file to record start.
-    check_status(unsafe { sift_host_buffile_seek(s.rand_file, lfn, loff, SEEK_SET, err) })?;
-    let mut hdr = BsRandHdr::default();
-    // SAFETY: reads `BsRandHdr` from random-access file.
-    unsafe { read_pod(s.rand_file, &mut hdr, err) }?;
-    s.rpos.prev_fileno = hdr.prev_fileno;
-    s.rpos.prev_offset = hdr.prev_offset;
-    let mut out_cap = s.out_cap;
-    let old_buf = s.out_buf;
-    // SAFETY: ensures aligned output copy buffer.
-    let out_buf = unsafe { row_buffer(s, old_buf, &mut out_cap, hdr.len, err) }?;
-    s.out_buf = out_buf;
-    s.out_cap = out_cap;
-    if hdr.len > 0 {
-        // SAFETY: reads payload bytes into `out_buf`.
-        check_status(unsafe {
-            sift_host_buffile_read_exact(s.rand_file, out_buf, hdr.len as usize, err)
-        })?;
-    }
-    s.stats.read += (size_of::<BsRandHdr>() as u64) + u64::from(hdr.len);
-    // SAFETY: records next record offset.
     unsafe {
+        sift_apc_bsort_phase_visit(BSORT_PHASE_READ_RANDOM_ROW);
+        let (lfn, loff) = (s.rpos.last_fileno, s.rpos.last_offset);
+        check_status(sift_host_buffile_seek(
+            s.rand_file,
+            lfn,
+            loff,
+            SEEK_SET,
+            err,
+        ))?;
+        let mut hdr = BsRandHdr::default();
+        (read_pod(s.rand_file, &mut hdr, err))?;
+        s.rpos.prev_fileno = hdr.prev_fileno;
+        s.rpos.prev_offset = hdr.prev_offset;
+        let (mut out_cap, old_buf) = (s.out_cap, s.out_buf);
+        let out_buf = (row_buffer(s, old_buf, &mut out_cap, hdr.len, err))?;
+        s.out_buf = out_buf;
+        s.out_cap = out_cap;
+        if hdr.len > 0 {
+            check_status(sift_host_buffile_read_exact(
+                s.rand_file,
+                out_buf,
+                hdr.len as usize,
+                err,
+            ))?;
+        }
+        s.stats.read += (size_of::<BsRandHdr>() as u64) + u64::from(hdr.len);
         sift_apc_bsort_buffile_tell(
             s.rand_file,
             &mut s.rpos.next_fileno,
             &mut s.rpos.next_offset,
         );
+        Ok((out_buf as *const u8, hdr.len))
     }
-    Ok((out_buf as *const u8, hdr.len))
 }
-
 unsafe fn next_row_dir(
     s: &mut CSiftBlockSort,
     forward: bool,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(*const u8, u32)>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.bound == 0 || s.total_rows == 0 {
             return Ok(None);
@@ -135,11 +128,6 @@ unsafe fn next_row_dir(
         Ok(Some((row, lf & BSORT_LEN_MASK)))
     }
 }
-
-/// Reads the next raw record from a finished `SiftBlockSort`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_bsort_next_raw(
     s: *mut CSiftBlockSort,
     out: *mut *const u8,
@@ -147,7 +135,6 @@ pub unsafe fn sift_rs_bsort_next_raw(
     has_row_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &mut *s;
         match next_row_dir(sr, true, err) {
@@ -155,7 +142,6 @@ pub unsafe fn sift_rs_bsort_next_raw(
                 *out = ptr;
                 *out_len = len;
                 *has_row_out = true;
-
                 SiftStatus::Ok
             }
             Ok(None) => {
@@ -166,11 +152,6 @@ pub unsafe fn sift_rs_bsort_next_raw(
         }
     }
 }
-
-/// Reads the next tuple in `forward` or backward direction into `slot`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_bsort_get_slot(
     s: *mut CSiftBlockSort,
     forward: bool,
@@ -178,7 +159,6 @@ pub unsafe fn sift_rs_bsort_get_slot(
     has_row_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_apc_bsort_clear_slot(slot);
         let sr = &mut *s;
@@ -191,8 +171,7 @@ pub unsafe fn sift_rs_bsort_get_slot(
             Err(st) => return st,
         };
         if !ptr::eq(row, sr.out_buf) {
-            let mut cap = sr.out_cap;
-            let old = sr.out_buf;
+            let (mut cap, old) = (sr.out_cap, sr.out_buf);
             let buf = match row_buffer(sr, old, &mut cap, len, err) {
                 Ok(b) => b,
                 Err(st) => return st,
@@ -209,18 +188,12 @@ pub unsafe fn sift_rs_bsort_get_slot(
         SiftStatus::Ok
     }
 }
-
-/// Skips `n` sorted rows.
-///
-/// # Safety
-/// `s`, `ok_out`, and `err` must be valid.
 pub unsafe fn sift_rs_bsort_skip(
     s: *mut CSiftBlockSort,
     n: i64,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n <= 0 {
             *ok_out = true;
@@ -253,13 +226,7 @@ pub unsafe fn sift_rs_bsort_skip(
         SiftStatus::Ok
     }
 }
-
-/// Rescans a finished `SiftBlockSort` from the beginning.
-///
-/// # Safety
-/// `s` and `err` must be valid.
 pub unsafe fn sift_rs_bsort_rescan(s: *mut CSiftBlockSort, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &mut *s;
         sr.emitted = 0;
@@ -277,35 +244,16 @@ pub unsafe fn sift_rs_bsort_rescan(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
         }
     }
 }
-
-/// Marks current cursor position.
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_mark(s: *mut CSiftBlockSort) {
-    // SAFETY: `s` is valid.
     let sr = unsafe { &mut *s };
     sr.rmark = sr.rpos;
 }
-
-/// Restores previously marked cursor position.
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_restore(s: *mut CSiftBlockSort) {
-    // SAFETY: `s` is valid.
     let sr = unsafe { &mut *s };
     sr.rpos = sr.rmark;
 }
-
-// ---- Direct C-ABI Public Entrypoints (`agg/order/ffi.h`) ----
-
-/// Begins a raw-byte `SiftBlockSort` (direct C-ABI export).
-///
-/// # Safety
-/// `parent` must be a valid PG `MemoryContext`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_begin_raw(
     parent: *mut c_void,
@@ -317,7 +265,6 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
     cmp_arg: *mut c_void,
 ) -> *mut CSiftBlockSort {
     let mut out = ptr::null_mut();
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             super::bsort::sift_rs_bsort_begin_raw(
@@ -335,11 +282,6 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
     }
     out
 }
-
-/// Begins a tuple-mode `SiftBlockSort` (direct C-ABI export).
-///
-/// # Safety
-/// All pointers must be valid for `nkeys` sort keys.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_bsort_begin_tuple(
@@ -355,7 +297,6 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
     random_access: bool,
 ) -> *mut CSiftBlockSort {
     let mut out = ptr::null_mut();
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             super::bsort::sift_rs_bsort_begin_tuple(
@@ -376,11 +317,6 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
     }
     out
 }
-
-/// Appends a raw record to `SiftBlockSort` (direct C-ABI export).
-///
-/// # Safety
-/// `s` and `data` (if `len > 0`) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_put_raw(
     s: *mut CSiftBlockSort,
@@ -388,46 +324,28 @@ pub unsafe extern "C" fn sift_bsort_put_raw(
     data: *const c_void,
     len: u32,
 ) {
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             super::bsort::sift_rs_bsort_put_raw(s, k0, data.cast::<u8>(), len, eb)
         });
     }
 }
-
-/// Appends a `TupleTableSlot` to `SiftBlockSort` (direct C-ABI export).
-///
-/// # Safety
-/// `s` and `slot` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_put_slot(s: *mut CSiftBlockSort, slot: *mut HostSlot) {
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             super::bsort::sift_rs_bsort_put_slot(s, slot, eb)
         });
     }
 }
-
-/// Finishes input and sorts/merges `SiftBlockSort` (direct C-ABI export).
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_finish(s: *mut CSiftBlockSort) {
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             super::bsort::sift_rs_bsort_finish(s, eb)
         });
     }
 }
-
-/// Reads the next raw record from `SiftBlockSort` (direct C-ABI export).
-///
-/// # Safety
-/// `s`, `out`, and `out_len` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_next_raw(
     s: *mut CSiftBlockSort,
@@ -435,7 +353,6 @@ pub unsafe extern "C" fn sift_bsort_next_raw(
     out_len: *mut u32,
 ) -> bool {
     let mut has = false;
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_bsort_next_raw(s, out, out_len, &mut has, eb)
@@ -443,11 +360,6 @@ pub unsafe extern "C" fn sift_bsort_next_raw(
     }
     has
 }
-
-/// Reads the next tuple into `slot` from `SiftBlockSort` (direct C-ABI export).
-///
-/// # Safety
-/// `s` and `slot` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_get_slot(
     s: *mut CSiftBlockSort,
@@ -455,7 +367,6 @@ pub unsafe extern "C" fn sift_bsort_get_slot(
     slot: *mut HostSlot,
 ) -> bool {
     let mut has = false;
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_bsort_get_slot(s, forward, slot, &mut has, eb)
@@ -463,15 +374,9 @@ pub unsafe extern "C" fn sift_bsort_get_slot(
     }
     has
 }
-
-/// Skips `n` rows in `SiftBlockSort` (direct C-ABI export).
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_skip(s: *mut CSiftBlockSort, n: i64) -> bool {
     let mut ok = false;
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_bsort_skip(s, n, &mut ok, eb)
@@ -479,14 +384,8 @@ pub unsafe extern "C" fn sift_bsort_skip(s: *mut CSiftBlockSort, n: i64) -> bool
     }
     ok
 }
-
-/// Rescans a finished `SiftBlockSort` (direct C-ABI export).
-///
-/// # Safety
-/// `s` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bsort_rescan(s: *mut CSiftBlockSort) {
-    // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| sift_rs_bsort_rescan(s, eb));
     }

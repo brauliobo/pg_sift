@@ -1,36 +1,26 @@
-//! Live C-ABI cutover for `src/col/f2/part/agg_totals.c`, backed by
-//! `sift_f2_part::agg_totals`.
-
+use crate::f2::storage::abi::base::{
+    CColIn, SEC_AGG_TOTALS, SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_CHINT_NUM64, pg_alloc,
+    sift_f2d_alloc_huge, sift_f2d_part_read_sec_try, sift_f2d_repalloc_huge,
+};
+use crate::f2::storage::common::err_from_buf;
+#[cfg(feature = "testing")]
+use crate::f2::storage::root::stor::sift_f2d_phase_visit;
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::agg_totals::{
     AggTotalsCol, AggTotalsHdr, GranSum, SIFT_AGG_TOTALS_MAGIC, SIFT_AGG_TOTALS_VERSION,
     SIFT_AGGTOT_F_HAS_EXC, SIFT_AGGTOT_F_HAS_MINMAX, SIFT_AGGTOT_F_OVERFLOW, i128_add_checked,
 };
 use sift_f2_wire::page::crc32c;
-
-use crate::f2::storage::abi::base::{
-    CColIn, SEC_AGG_TOTALS, SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_CHINT_NUM64, pg_alloc,
-    sift_f2d_alloc_huge, sift_f2d_part_read_sec_try, sift_f2d_repalloc_huge,
-};
-use crate::f2::storage::common::err_from_buf;
-
-#[cfg(feature = "testing")]
-use crate::f2::storage::root::stor::sift_f2d_phase_visit;
-
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) fn f2d_phase_visit(which: c_int) {
-    // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
     unsafe { sift_f2d_phase_visit(which) };
 }
-
 #[cfg(not(feature = "testing"))]
 #[inline]
 fn f2d_phase_visit(_which: c_int) {}
-
 #[repr(C)]
 struct TotalsBuildCol {
     leaf: u16,
@@ -44,7 +34,6 @@ struct TotalsBuildCol {
     max: i64,
     sums: *mut GranSum,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CAggTotalsBuilder {
@@ -52,12 +41,10 @@ pub struct CAggTotalsBuilder {
     gcap: u32,
     cols: *mut TotalsBuildCol,
 }
-
 const ERR_TOTALS_HEADER: &[u8] = b"SEC_AGG_TOTALS header or column directory is invalid\0";
 const ERR_LEAF: &[u8] = b"SEC_AGG_TOTALS column leaf out of range\0";
 const ERR_CRC: &[u8] = b"SEC_AGG_TOTALS column sums CRC mismatch\0";
 const ERR_SUM: &[u8] = b"SEC_AGG_TOTALS part sum does not match granule sums\0";
-
 #[inline]
 fn col_eligible(c: &CColIn) -> bool {
     c.kind == (SIFT_CELL_INT as i32)
@@ -65,9 +52,7 @@ fn col_eligible(c: &CColIn) -> bool {
         && !c.astext
         && (c.hint == SIFT_CHINT_AUTO || c.hint == SIFT_CHINT_NUM64)
 }
-
 unsafe fn builder_grow(b: *mut CAggTotalsBuilder, need: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2d_phase_visit(1);
         let br = &mut *b;
@@ -98,16 +83,12 @@ unsafe fn builder_grow(b: *mut CAggTotalsBuilder, need: u32) {
         br.gcap = new_cap;
     }
 }
-
-/// # Safety
-/// `cols` holds `nc` readable `CColIn` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_agg_totals_begin(
     nc: c_int,
     cols: *const CColIn,
     ng_hint: u32,
 ) -> *mut CAggTotalsBuilder {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2d_phase_visit(2);
         if nc <= 0 || cols.is_null() {
@@ -139,7 +120,6 @@ pub unsafe extern "C" fn sift_part_agg_totals_begin(
                 continue;
             }
             let is_num64 = col.hint == SIFT_CHINT_NUM64;
-
             *arr.add(idx) = TotalsBuildCol {
                 leaf: c as u16,
                 kind: if is_num64 { 2 } else { 1 },
@@ -152,23 +132,17 @@ pub unsafe extern "C" fn sift_part_agg_totals_begin(
                 max: i64::MIN,
                 sums: ptr::null_mut(),
             };
-
             idx += 1;
         }
-
         (*b).ncols = n as c_int;
         (*b).gcap = 0;
         (*b).cols = arr;
-
         if ng_hint > 0 {
             builder_grow(b, ng_hint);
         }
         b
     }
 }
-
-/// # Safety
-/// `b` is null or a valid builder; `gcols` holds `nc` readable `CColIn` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
     b: *mut CAggTotalsBuilder,
@@ -177,7 +151,6 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
     nc: c_int,
     gcols: *const CColIn,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2d_phase_visit(5);
         if b.is_null() || gcols.is_null() || nc <= 0 || cnt < 0 {
@@ -216,8 +189,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
             } else {
                 Some(slice::from_raw_parts(col.isnull, nrows))
             };
-            let mut total: i128 = 0;
-            let mut gnn: u64 = 0;
+            let (mut total, mut gnn) = (0i128, 0u64);
             let mut gmin = i64::MAX;
             let mut gmax = i64::MIN;
             for (r, &v) in vals.iter().enumerate() {
@@ -259,16 +231,12 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
         }
     }
 }
-
-/// # Safety
-/// `b` is null or a valid builder; `len_out` is writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_agg_totals_finish(
     b: *mut CAggTotalsBuilder,
     ngranules: u32,
     len_out: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2d_phase_visit(6);
         sift_pg_base::guard::write_opt(len_out, 0);
@@ -306,13 +274,11 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
             .enumerate()
         {
             let off = hdr_bytes + (k as u64) * col_bytes;
-
             ptr::copy_nonoverlapping(
                 tc.sums.cast::<u8>(),
                 buf.add(off as usize),
                 col_bytes as usize,
             );
-
             let crc = crc32c(slice::from_raw_parts(
                 buf.add(off as usize),
                 col_bytes as usize,
@@ -338,9 +304,6 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         buf.cast::<c_void>()
     }
 }
-
-/// # Safety
-/// `sec` holds `len` readable bytes when non-null; `hdr_out` and `cols_out` are nullable.
 pub unsafe fn sift_agg_totals_validate(
     sec: *const c_void,
     len: u64,
@@ -348,7 +311,6 @@ pub unsafe fn sift_agg_totals_validate(
     hdr_out: *mut *const AggTotalsHdr,
     cols_out: *mut *const AggTotalsCol,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2d_phase_visit(7);
         let hdr_sz = core::mem::size_of::<AggTotalsHdr>() as u64;
@@ -372,10 +334,7 @@ pub unsafe fn sift_agg_totals_validate(
         let cols_ptr = sec.byte_add(hdr_sz as usize).cast::<AggTotalsCol>();
         let cols = slice::from_raw_parts(cols_ptr, usize::from(hdr.ncols));
         for (k, c) in cols.iter().enumerate() {
-            if k > 0 && c.leaf <= cols[k - 1].leaf {
-                return false;
-            }
-            if c.kind != 1 && c.kind != 2 {
+            if (k > 0 && c.leaf <= cols[k - 1].leaf) || (c.kind != 1 && c.kind != 2) {
                 return false;
             }
             if c.sums_off < hdr_bytes
@@ -391,16 +350,12 @@ pub unsafe fn sift_agg_totals_validate(
         true
     }
 }
-
-/// # Safety
-/// `sec`, `hdr`, and `col` are valid pointers into a validated `SEC_AGG_TOTALS` section.
 pub unsafe fn sift_agg_totals_col_sums(
     sec: *const c_void,
     len: u64,
     hdr: *const AggTotalsHdr,
     col: *const AggTotalsCol,
 ) -> *const GranSum {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sec.is_null() || hdr.is_null() || col.is_null() {
             return ptr::null();
@@ -418,9 +373,6 @@ pub unsafe fn sift_agg_totals_col_sums(
         p.cast::<GranSum>()
     }
 }
-
-/// # Safety
-/// `sec` holds `len` readable bytes when non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_totals_check(
     sec: *const c_void,
@@ -428,11 +380,9 @@ pub unsafe extern "C" fn sift_agg_totals_check(
     ngranules: u32,
     part_ncols: u16,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2d_phase_visit(8);
-        let mut hdr = ptr::null();
-        let mut cols = ptr::null();
+        let (mut hdr, mut cols) = (ptr::null(), ptr::null());
         if !sift_agg_totals_validate(sec, len, ngranules, &mut hdr, &mut cols) {
             return ERR_TOTALS_HEADER.as_ptr().cast::<c_char>();
         }
@@ -450,9 +400,7 @@ pub unsafe extern "C" fn sift_agg_totals_check(
                 continue;
             }
             let sums = slice::from_raw_parts(sums_ptr, ngranules as usize);
-            let mut lo = 0u64;
-            let mut hi = 0i64;
-            let mut over = false;
+            let (mut lo, mut hi, mut over) = (0u64, 0i64, false);
             for s in sums {
                 if !i128_add_checked(&mut lo, &mut hi, s.lo, s.hi) {
                     over = true;
@@ -465,15 +413,11 @@ pub unsafe extern "C" fn sift_agg_totals_check(
         ptr::null()
     }
 }
-
-/// # Safety
-/// `hdr` is valid and `cols` holds `hdr.ncols` entries sorted by `leaf`.
 pub unsafe fn sift_agg_totals_find(
     hdr: *const AggTotalsHdr,
     cols: *const AggTotalsCol,
     leaf: u16,
 ) -> *const AggTotalsCol {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2d_phase_visit(9);
         if hdr.is_null() || cols.is_null() {
@@ -487,11 +431,6 @@ pub unsafe fn sift_agg_totals_find(
         }
     }
 }
-
-/// Joins `SEC_AGG_TOTALS` across `n` parts (called via `SIFT_RS_CALL` trampoline).
-///
-/// # Safety
-/// `src` holds `n` valid `SiftPart*` pointers; `len_out`, `out_ptr` are writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_agg_totals_join(
     rel: *mut HostRel,
@@ -501,13 +440,10 @@ pub unsafe fn sift_rs_part_agg_totals_join(
     len_out: *mut u64,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         f2d_phase_visit(10);
-
         *len_out = 0;
         *out_ptr = ptr::null_mut();
-
         if n <= 0 || total_ng == 0 || src.is_null() {
             return Ok(());
         }
@@ -517,15 +453,13 @@ pub unsafe fn sift_rs_part_agg_totals_join(
         let mut lens: Vec<u64> = Vec::with_capacity(np);
         let mut hdrs: Vec<*const AggTotalsHdr> = Vec::with_capacity(np);
         let mut cols_arr: Vec<*const AggTotalsCol> = Vec::with_capacity(np);
-
         for (i, &p) in parts.iter().enumerate() {
             let mut sec_ptr = ptr::null_mut();
             let sec_len = sift_pg_base::guard::host_out(0u64, |output, eb| {
                 sift_f2d_part_read_sec_try(rel, p, SEC_AGG_TOTALS, output, &mut sec_ptr, eb)
             })?;
             let ng = (*p).hdr.ngranules;
-            let mut h = ptr::null();
-            let mut c = ptr::null();
+            let (mut h, mut c) = (ptr::null(), ptr::null());
             if sec_ptr.is_null() || !sift_agg_totals_validate(sec_ptr, sec_len, ng, &mut h, &mut c)
             {
                 return Ok(());
@@ -554,7 +488,6 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             hdrs.push(h);
             cols_arr.push(c);
         }
-
         let ncols = (*hdrs[0]).ncols;
         if ncols == 0 {
             return Ok(());
@@ -635,10 +568,8 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             acc.sums_crc = crc32c(slice::from_raw_parts(dst.cast::<u8>(), col_bytes as usize));
             ptr::write(ocols.add(k), acc);
         }
-
         *len_out = total_bytes;
         *out_ptr = out.cast::<c_void>();
-
         Ok(())
     }
 }

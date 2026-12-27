@@ -1,23 +1,15 @@
-//! Exact C-ABI struct mirrors for parallel, window, and Top-N execution (`agg_pwt_ffi`).
-//!
-//! Layouts are verified automatically against C headers by `scripts/check/rust-abi.py`.
-
+use crate::abi::agg::CSiftHugeBytes;
+use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
+use crate::abi::win_topn::CSiftAggScanSrc;
+use crate::group::abi::{CSiftAggGroup, CSiftMemTracker};
+use crate::group::fast::CSiftInlineKey16;
+use crate::scan::stats::CSiftAggParWorkerStats;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicU32, AtomicU64};
-
 use sift_abi::HostMemCtx;
 pub use sift_abi::agg::SCMP_EQ;
 pub use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 pub use sift_abi::format::SIFT_GRANULE_ROWS;
-
-use crate::abi::agg::CSiftHugeBytes;
-use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
-use crate::group::abi::{CSiftAggGroup, CSiftMemTracker};
-use crate::group::fast::CSiftInlineKey16;
-use crate::scan::stats::CSiftAggParWorkerStats;
-
-use crate::abi::win_topn::CSiftAggScanSrc;
-
 pub const SIFT_AGG_PAR_DSM_MAGIC: u32 = 0x5336_5041;
 pub const SIFT_PAR_TWO_STAGE_MAX_GROUPS: u32 = 65_536;
 pub const SIFT_PAR_MIN_GRANULES_PER_W: u64 = 2;
@@ -26,8 +18,7 @@ pub const SIFT_PAR_LOCAL_DIST_MAX: u32 = 65_536;
 pub const SIFT_RADIX_CHUNK_SIZE: usize = 65_536;
 pub const SIFT_RADIX_NO_CHUNK: u32 = u32::MAX;
 pub const SIFT_MIN_RADIX_PARTS: u32 = 4;
-pub use crate::consts::SIFT_MAX_RADIX_PARTS;
-pub use crate::consts::SIFT_RADIX_MAX_WORKERS;
+pub use crate::consts::{SIFT_MAX_RADIX_PARTS, SIFT_RADIX_MAX_WORKERS};
 pub const SIFT_RADIX_PAYLOAD: u32 = (SIFT_RADIX_CHUNK_SIZE - 128) as u32;
 pub const SIFT_PAR_SHM_ALIGN: usize = 256;
 pub const SIFT_DIST_CACHE_SLOTS: usize = 256;
@@ -40,57 +31,42 @@ pub use sift_pg_base::abi::consts::SIFT_AGG_BQ_RELID;
 pub const SIFT_AGG_IXPR_VATT: i16 = 1 << 13;
 pub const SIFT_AGG_ROWS_ALL: u32 = u32::MAX;
 pub const SIFT_ROWS_MORSELS: u8 = 0x10;
-pub use crate::consts::AGGGEN_NULL;
-pub use crate::consts::SIFT_TSLOT_INLINE;
+pub use crate::consts::{AGGGEN_NULL, SIFT_TSLOT_INLINE};
 pub use sift_pg_base::abi::consts::AGGGEN_INIT;
-
 pub const AGGREC_WIDE: u16 = 0x0001;
 pub const AGGREC_PLAIN: u16 = 0x0002;
 pub const AGGREC_DIST: u16 = 0x0004;
 pub const AGGREC_DIST_INT: u16 = 0x0008;
 pub const AGGREC_DATUM_KEYS: u16 = 0x0010;
 pub const AGGREC_DIST_FUSED: u16 = 0x0020;
-
 pub const SAGG_P_SERIAL: u32 = 0;
 pub const SAGG_P_TWO_STAGE: u32 = 1;
 pub const SAGG_P_RADIX_GROUPED: u32 = 2;
 pub const SAGG_P_RADIX_UNGROUPED_DIST: u32 = 3;
 pub const SAGG_P_ROWS: u32 = 4;
-
 pub const SAGG_S_NEW: u32 = 0;
 pub const SAGG_S_LOCAL: u32 = 1;
 pub const SAGG_S_PARTS: u32 = 2;
 pub const SAGG_S_DONE: u32 = 3;
-
-pub use crate::consts::AGG_RESET_EXPORT;
-pub use crate::consts::AGG_RESET_RECYCLE;
+pub use crate::consts::{AGG_RESET_EXPORT, AGG_RESET_RECYCLE, SSO_SCAN};
 pub use sift_pg_base::abi::consts::SIFT_BUDGET_WORK_MEM;
 pub use sift_pg_base::abi::consts_shared::SIFT_BUDGET_HASH_MEM;
-
-pub use crate::consts::SSO_SCAN;
 pub const SIFT_PAR_RING: u32 = 1;
-pub use crate::consts::SIFT_PAR_GROUP_LOW;
-pub use crate::consts::SIFT_PAR_GROUP_TOPK_MAX;
+pub use crate::consts::{SIFT_PAR_GROUP_LOW, SIFT_PAR_GROUP_TOPK_MAX};
 pub const SIFT_PAR_GROUP_BY_KEY: u8 = 255;
-pub use crate::consts::SIFT_PAR_WORD_AGGS;
-pub use crate::consts::SIFT_TS_LEAVES_MAX;
+pub use crate::consts::{SIFT_PAR_WORD_AGGS, SIFT_TS_LEAVES_MAX};
 pub const SIFT_UN_PAIRS_MAX: u32 = 10_240;
-
 pub const SAGG_OUT_HEAP: u32 = 0;
 pub const SAGG_OUT_KEY: u32 = 1;
 pub const SAGG_OUT_TOTAL: u32 = 2;
 pub const SAGG_OUT_DIM_HEAP: u32 = 3;
-
 pub use sift_pg_base::abi::consts_shared::AGG_REFUSE_COST;
 pub use sift_pg_base::abi::engine::plan::AGG_REFUSE_NO_SOURCE;
 pub const AGG_REFUSE_WINDOW_FIRST: i32 = 14;
 pub const TWO_ARM_STORED: u32 = 2;
 pub use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
-
 pub const SIFT_CMP_LT: i32 = 1;
 pub const SIFT_CMP_GT: i32 = 5;
-
-/// Portable node tag codes returned by `sift_fast_tag`.
 pub const PWT_TAG_VAR: u64 = 1;
 pub const PWT_TAG_CONST: u64 = 2;
 pub const PWT_TAG_PARAM: u64 = 3;
@@ -115,7 +91,6 @@ pub const PWT_TAG_GATHERPATH: u64 = 22;
 pub const PWT_TAG_GATHERMERGEPATH: u64 = 23;
 pub const PWT_TAG_NESTPATH: u64 = 24;
 pub const PWT_TAG_INDEXPATH: u64 = 25;
-
 pub const PG_CMD_SELECT: u64 = 1;
 pub const PG_LIMIT_COUNT: u32 = 0;
 pub const PG_LIMIT_WITH_TIES: u32 = 1;
@@ -154,12 +129,10 @@ pub const PG_TC_CMP_PROC: i32 = 8;
 pub const PG_TC_EQ_OPR_FINFO: i32 = 32;
 pub const PG_TC_CMP_PROC_FINFO: i32 = 64;
 pub const PG_TC_HASH_PROC_FINFO: i32 = 128;
-
 pub type SiftAggRecPutFn = unsafe extern "C" fn(*mut c_void, *const u8, u32);
 pub type SiftAggRecRoomFn = unsafe extern "C" fn(*mut c_void, u64, u32) -> *mut u8;
 pub type SiftRadixBlockFn = unsafe extern "C" fn(*mut c_void, *const u8, u32);
 pub type SiftRadixConsumeFn = unsafe extern "C" fn(*mut c_void, *const c_void, u32);
-
 /// C-ABI mirror of `SiftAggRecHdr` (`src/agg/gen/gen.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -170,7 +143,6 @@ pub struct CSiftAggRecHdr {
     pub hash64: u64,
     pub key: CSiftInlineKey16,
 }
-
 /// C-ABI mirror of `SiftAggDistRec` (`src/agg/gen/gen.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -184,7 +156,6 @@ pub struct CSiftAggDistRec {
     pub pad: u16,
     pub _tail: u32,
 }
-
 /// C-ABI mirror of `SiftAggRecSink` (`src/agg/gen/gen.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -193,7 +164,6 @@ pub struct CSiftAggRecSink {
     pub room: Option<SiftAggRecRoomFn>,
     pub arg: *mut c_void,
 }
-
 /// C-ABI mirror of `SiftParPartialRing` (`src/agg/gen/gen.h`, size 128, align 128).
 #[repr(C, align(128))]
 pub struct CSiftParPartialRing {
@@ -203,7 +173,6 @@ pub struct CSiftParPartialRing {
     pub pad: u32,
     _tail: [u8; 104],
 }
-
 /// C-ABI mirror of `SiftParMemBudget` (`src/core/scan_types.h`, size 128, align 128).
 #[repr(C, align(128))]
 pub struct CSiftParMemBudget {
@@ -217,7 +186,6 @@ pub struct CSiftParMemBudget {
     pub generation: u32,
     _tail: [u8; 76],
 }
-
 /// C-ABI mirror of `SiftAggParDsmHdr` (`src/agg/gen/gen.h`, size 1536, align 128).
 #[repr(C, align(128))]
 pub struct CSiftAggParDsmHdr {
@@ -267,21 +235,17 @@ pub struct CSiftAggParDsmHdr {
     pub ring: CSiftParPartialRing,
     pub mem_budget: CSiftParMemBudget,
 }
-
 impl CSiftAggParDsmHdr {
     #[inline]
     pub unsafe fn coord(&mut self) -> *mut CSiftParCoord {
-        // SAFETY: `coord_off` points to `SiftParCoord` inside the DSM block.
         unsafe { (self as *mut Self).byte_add(self.coord_off).cast() }
     }
     #[inline]
     pub unsafe fn morsels(&mut self) -> *mut CSiftMorselQueue {
-        // SAFETY: `morsel_off` points to `SiftMorselQueue` inside the DSM block.
         unsafe { (self as *mut Self).byte_add(self.morsel_off).cast() }
     }
     #[inline]
     pub unsafe fn stats(&mut self, pid: i32) -> *mut CSiftAggParWorkerStats {
-        // SAFETY: `stats_off` holds an array indexed by `pid`.
         unsafe {
             (self as *mut Self)
                 .byte_add(self.stats_off)
@@ -291,7 +255,6 @@ impl CSiftAggParDsmHdr {
     }
     #[inline]
     pub unsafe fn dist_total(&mut self, s: u32) -> *const AtomicU64 {
-        // SAFETY: `dist_off` holds 128-byte-aligned `AtomicU64` entries.
         unsafe {
             (self as *mut Self)
                 .byte_add(self.dist_off + (s as usize) * 128)
@@ -300,7 +263,6 @@ impl CSiftAggParDsmHdr {
     }
     #[inline]
     pub unsafe fn staged_starts(&self) -> *mut u64 {
-        // SAFETY: `staged_dead_off` points to `uint64` array.
         unsafe {
             (self as *const Self as *mut Self)
                 .byte_add(self.staged_dead_off)
@@ -308,7 +270,6 @@ impl CSiftAggParDsmHdr {
         }
     }
 }
-
 /// C-ABI mirror of `SiftAggParShape` (`src/agg/gen/gen.h`, size 104).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -334,7 +295,6 @@ pub struct CSiftAggParShape {
     pub consumers: u32,
     pub _pad1: u32,
 }
-
 /// C-ABI mirror of `SiftRadixPart` (`src/agg/gen/gen.h`, size 128, align 128).
 #[repr(C, align(128))]
 pub struct CSiftRadixPart {
@@ -345,7 +305,6 @@ pub struct CSiftRadixPart {
     pub spilled: AtomicU32,
     _pad1: [u8; 100],
 }
-
 /// C-ABI mirror of `SiftRadixChunk` (`src/agg/gen/gen.h`, size 128, align 128).
 #[repr(C, align(128))]
 pub struct CSiftRadixChunk {
@@ -353,7 +312,6 @@ pub struct CSiftRadixChunk {
     pub committed: AtomicU32,
     _pad: [u8; 120],
 }
-
 /// C-ABI mirror of `SiftRadixSpillDir` (`src/agg/gen/gen.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -362,7 +320,6 @@ pub struct CSiftRadixSpillDir {
     pub pad: u32,
     pub off: i64,
 }
-
 /// C-ABI mirror of `SiftParCoord` (`src/agg/gen/gen.h`, size 37760, align 128).
 #[repr(C, align(128))]
 pub struct CSiftParCoord {
@@ -393,7 +350,6 @@ pub struct CSiftParCoord {
     pub parts: [CSiftRadixPart; SIFT_MAX_RADIX_PARTS],
     pub spill_dir: [CSiftRadixSpillDir; SIFT_RADIX_MAX_WORKERS],
 }
-
 /// C-ABI mirror of `SiftMorsel` (`src/core/scan_types.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -404,7 +360,6 @@ pub struct CSiftMorsel {
     pub stolen: bool,
     _pad: [u8; 3],
 }
-
 /// C-ABI mirror of `SiftMorselQueue` prefix (`src/core/scan_types.h`, align 256).
 #[repr(C, align(256))]
 pub struct CSiftMorselQueue {
@@ -420,7 +375,6 @@ pub struct CSiftMorselQueue {
     pub topn_theta: AtomicU64,
     pub part_start: [u32; 0],
 }
-
 /// C-ABI mirror of `SiftMorselLanePlan` (`src/core/scan_types.h`, size 168).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -435,7 +389,6 @@ pub struct CSiftMorselLanePlan {
     pub ends: [u32; 32],
     pub _pad2: u32,
 }
-
 /// C-ABI mirror of `SiftParPartHdr` (`src/core/scan_types.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -445,7 +398,6 @@ pub struct CSiftParPartHdr {
     pub child_idx: u16,
     pub est_work: u64,
 }
-
 /// C-ABI mirror of `SiftParPlan` (`src/core/scan_types.h`, size 56).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -460,7 +412,6 @@ pub struct CSiftParPlan {
     pub cdview: *mut c_void,
     pub cdview_bytes: u32,
 }
-
 /// C-ABI mirror of `SiftAggParEngine` (`src/agg/gen/gen.h`, size 168).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -495,7 +446,6 @@ pub struct CSiftAggParEngine {
     pub local_take_sums: Option<unsafe extern "C" fn(*mut c_void, *const c_void)>,
     pub local_reset: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
 }
-
 /// C-ABI mirror of `SiftExecDictStats` (`src/col/dict_stats.h`, size 48).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -507,7 +457,6 @@ pub struct CSiftExecDictStats {
     pub dist_batches: u64,
     pub shared_batches: u64,
 }
-
 /// C-ABI mirror of `SiftAggParRun` (`src/agg/gen/gen.h`).
 #[repr(C)]
 pub struct CSiftAggParRun {
@@ -538,14 +487,12 @@ pub struct CSiftAggParRun {
     #[cfg(feature = "testing")]
     pub dict_stats0: CSiftExecDictStats,
 }
-
 /// C-ABI mirror of `SiftAggParOwner` (`src/agg/par/ffi.h`, size 40).
 #[repr(C)]
 pub struct CSiftAggParOwner {
     pub grant: [u8; 32],
     pub launch: *mut c_void,
 }
-
 /// C-ABI mirror of `MemoryContextCallback` (size 24).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -554,7 +501,6 @@ pub struct CMemoryContextCallback {
     pub arg: *mut c_void,
     pub next: *mut CMemoryContextCallback,
 }
-
 /// C-ABI mirror of `SiftAggParNode` (`src/agg/par/ffi.h`, size 1064).
 #[repr(C)]
 pub struct CSiftAggParNode {
@@ -592,7 +538,6 @@ pub struct CSiftAggParNode {
     pub have_total: bool,
     _pad2: [u8; 2],
 }
-
 /// C-ABI mirror of `ParEnv` (`src/agg/par/ffi.h`, size 54752).
 #[repr(C)]
 pub struct CParEnv {
@@ -626,7 +571,6 @@ pub struct CParEnv {
     pub has_tail: bool,
     _pad1: [u8; 6],
 }
-
 /// C-ABI mirror of `ParLocal` (`src/agg/par/ffi.h`, size 144).
 #[repr(C)]
 pub struct CParLocal {

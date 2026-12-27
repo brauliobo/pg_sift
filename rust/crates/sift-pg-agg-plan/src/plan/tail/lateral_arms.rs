@@ -1,16 +1,4 @@
-//! Rust implementation of `tail_e` (`lateral_union`, `is_lateral_arm_case`,
-//! `short_mutator`, `left_join_partials`), replacing
-//! `src/host_pg/agg_plan_pl_tail_e.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::{c_int, c_void};
-
-use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
-use sift_host::SiftError;
-use sift_planner::plan_rewrites::dispatch_entry;
-
 use crate::ile::safety_pred::agg_op_strategy;
 use crate::plan::abi::rewrite::{
     AGG_CMP_NE, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_ARRAY_EXPR as TAG_ARRAY_EXPR,
@@ -26,45 +14,25 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, query_is_simple_arm_impl, single_rel_query_impl,
 };
-use crate::plan::bridge::pg::bms_add_member;
-use crate::plan::bridge::pg::bms_free;
-use crate::plan::bridge::pg::bms_is_member;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::cstr_eq;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_free;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make1_int;
-use crate::plan::bridge::pg::list_make1_oid;
-use crate::plan::bridge::pg::list_member;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_nth_int;
-use crate::plan::bridge::pg::list_nth_oid;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_alias;
-use crate::plan::bridge::pg::make_andclause;
-use crate::plan::bridge::pg::make_int4_const;
-use crate::plan::bridge::pg::make_orclause;
-use crate::plan::bridge::pg::make_string_node;
-use crate::plan::bridge::pg::make_tlist_entry;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::rt_fetch;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::pg::vec_to_list;
+use crate::plan::bridge::pg::{
+    bms_add_member, bms_free, bms_is_member, copy_object, cstr_eq, expr_kids, expr_replace_kids,
+    expr_type_mod_coll, lappend, list_free, list_len, list_make1, list_make1_int, list_make1_oid,
+    list_member, list_nth, list_nth_int, list_nth_oid, list_to_vec, make_alias, make_andclause,
+    make_int4_const, make_orclause, make_string_node, make_tlist_entry, make_var, rt_fetch, run_pg,
+    tag_of, vec_to_list,
+};
 use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::F_UNNEST_ANYARRAY;
 use crate::plan::cte::exports::sift_agg_lateral_raising_ok;
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
-
+use core::ffi::{c_int, c_void};
+use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
+use sift_host::SiftError;
+use sift_planner::plan_rewrites::dispatch_entry;
 fn mask_uncond_mut(n: u64, uncond: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
@@ -79,7 +47,6 @@ fn mask_uncond_mut(n: u64, uncond: u64) -> Result<u64, SiftError> {
     }
     expr_replace_kids(n, &nkids)
 }
-
 #[allow(clippy::too_many_arguments)]
 fn lu_tag_info(a: u64) -> Result<[u64; 4], SiftError> {
     if a == 0 {
@@ -113,7 +80,6 @@ fn lu_tag_info(a: u64) -> Result<[u64; 4], SiftError> {
         _ => [0; 4],
     })
 }
-
 fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftError> {
     let copy_set = |kind: u64, sub: u64, v1: u64, v2: u64| -> Result<u64, SiftError> {
         let nd = crate::plan::host::pg::make_or_copy(kind, a as *mut _)? as u64;
@@ -156,7 +122,6 @@ fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftEr
         _ => Ok(0),
     }
 }
-
 fn lu_ext_dispatch(
     short_fn: u64,
     short_ctx: u64,
@@ -452,7 +417,6 @@ fn lu_ext_dispatch(
         }
         218 => {
             if c != 0 && !in_short.is_null() {
-                // SAFETY: caller provides writable `in_short`.
                 unsafe { *in_short += 1 };
             }
             let r = if b != 0 {
@@ -461,7 +425,6 @@ fn lu_ext_dispatch(
                 invoke::ptr_ptr_ptr(u2p(short_fn), a, short_ctx)
             };
             if c != 0 && !in_short.is_null() {
-                // SAFETY: restore `in_short` even on error.
                 unsafe { *in_short -= 1 };
             }
             out[0] = r?;
@@ -471,14 +434,10 @@ fn lu_ext_dispatch(
     }
     Ok(out)
 }
-
-// ---- Exported C-ABI entrypoints ----
-
 pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
     if q.is_null() || (node_get(1, p2u(q), 0)[0] & 1) == 0 {
         return false;
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
@@ -490,7 +449,6 @@ pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
     root: *const sift_abi::HostPlannerInfo,
     cx: *const c_void,
@@ -498,7 +456,6 @@ pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
     if root.is_null() || cx.is_null() {
         return false;
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
@@ -510,7 +467,6 @@ pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_short_mutator(
     n: *mut c_void,
@@ -519,7 +475,6 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
     root: *const sift_abi::HostPlannerInfo,
     in_short: *mut c_int,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(0u64, || {
             let init_s = if in_short.is_null() {

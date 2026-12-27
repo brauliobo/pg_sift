@@ -1,10 +1,3 @@
-//! C-ABI FFI exports for horizontal compressed filter kernels (`src/col/f2/portable.h`),
-//! replacing `src/col/granule/cfilt/kern.c` together with `cfilt_types.rs` and `cfilt_vert.rs`.
-
-use core::slice;
-
-use sift_granule::cfilt::{CfTest, cf_bool};
-
 use crate::f2::storage::codec::cfilt::types::{
     BLOCK, DictPreflight, active_cf_simd, bitmap_has, bounds_verdict, collect_set_offsets,
     dict_preflight, finish_live, invert_bits, is_range, offset_window, preflight_bits_n,
@@ -14,7 +7,8 @@ pub use crate::f2::storage::codec::cfilt::types::{
     SiftCfBounds, SiftCfDict, SiftCfFor, SiftCfKind, SiftCfResult, SiftCfRle, SiftCfSimdOps,
     SiftCfTest,
 };
-
+use core::slice;
+use sift_granule::cfilt::{CfTest, cf_bool};
 #[inline]
 fn range_width_scan(n: u32, out: &mut [u64], mut in_range: impl FnMut(usize) -> bool) {
     for (w, slot) in out.iter_mut().take(words_of(n)).enumerate() {
@@ -27,7 +21,6 @@ fn range_width_scan(n: u32, out: &mut [u64], mut in_range: impl FnMut(usize) -> 
         *slot = m;
     }
 }
-
 #[inline]
 pub(crate) fn range_width_u16(packed: &[u8], n: u32, a: u16, span: u16, out: &mut [u64]) {
     range_width_scan(n, out, |idx| {
@@ -35,7 +28,6 @@ pub(crate) fn range_width_u16(packed: &[u8], n: u32, a: u16, span: u16, out: &mu
         u16::from_le_bytes([packed[o], packed[o + 1]]).wrapping_sub(a) <= span
     });
 }
-
 #[inline]
 pub(crate) fn range_width_u32(packed: &[u8], n: u32, a: u32, span: u32, out: &mut [u64]) {
     range_width_scan(n, out, |idx| {
@@ -44,7 +36,6 @@ pub(crate) fn range_width_u32(packed: &[u8], n: u32, a: u32, span: u32, out: &mu
             <= span
     });
 }
-
 #[inline]
 pub(crate) fn range_width_u64(packed: &[u8], n: u32, a: u64, span: u64, out: &mut [u64]) {
     range_width_scan(n, out, |idx| {
@@ -63,7 +54,6 @@ pub(crate) fn range_width_u64(packed: &[u8], n: u32, a: u64, span: u64, out: &mu
             <= span
     });
 }
-
 fn unpack_block(src: &[u8], bits: u32, cnt: u32, out: &mut [u64; BLOCK as usize]) {
     let need = ((cnt as usize) * (bits as usize)).div_ceil(8);
     let mask = width_mask(bits);
@@ -101,7 +91,6 @@ fn unpack_block(src: &[u8], bits: u32, cnt: u32, out: &mut [u64; BLOCK as usize]
         }
     }
 }
-
 unsafe fn offsets_in_range(
     packed: *const u8,
     bits: u32,
@@ -110,7 +99,6 @@ unsafe fn offsets_in_range(
     span: u64,
     out: &mut [u64],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let total = ((n as usize) * (bits as usize)).div_ceil(8);
         let bytes = if total == 0 {
@@ -160,7 +148,6 @@ unsafe fn offsets_in_range(
         }
     }
 }
-
 fn hpack_tail_test(
     bytes: &[u8],
     bits: u32,
@@ -196,9 +183,6 @@ fn hpack_tail_test(
         out[w] = m;
     }
 }
-
-/// # Safety
-/// `c`, `t`, and `out` (with `ceil(c.n / 64)` writable `u64`s) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_for(
     c: *const SiftCfFor,
@@ -208,7 +192,6 @@ pub unsafe extern "C" fn sift_cf_for(
     if c.is_null() || t.is_null() {
         return SiftCfResult::Unsupported;
     }
-    // SAFETY: caller guarantees valid `c` and `t`.
     let (cf, test) = unsafe { (&*c, &*t) };
     let bits = u32::from(cf.bits);
     if let Some(early) = preflight_bits_n(bits, 64, cf.n) {
@@ -229,33 +212,27 @@ pub unsafe extern "C" fn sift_cf_for(
         return SiftCfResult::Unsupported;
     }
     let nw = words_of(cf.n);
-    // SAFETY: caller guarantees `out` and optional `cf.live` hold `nw` words.
     let (out_slice, live) = unsafe { prepare_out_and_live(out, cf.live, cf.n) };
-
     if is_range(test) {
         let (a, span) = match offset_window(test, cf.base, width_mask(bits)) {
             Ok(w) => w,
             Err(res) => return res,
         };
-        // SAFETY: `cf.packed` holds `ceil(n * bits / 8)` readable bytes.
         unsafe { offsets_in_range(cf.packed, bits, cf.n, a, span, out_slice) };
         if test.kind == SiftCfKind::NRange {
             invert_bits(out_slice, cf.n);
         }
         return finish_live(out_slice, live, cf.n);
     }
-
     let total = ((cf.n as usize) * (bits as usize)).div_ceil(8);
     let bytes = if total == 0 {
         &[][..]
     } else {
-        // SAFETY: caller guarantees `cf.packed` holds `total` readable bytes.
         unsafe { slice::from_raw_parts(cf.packed, total) }
     };
     let bm = set_bitmap(test, cf.base, width_mask(bits), &cf.range);
     let done = if let Some((ref b, lim)) = bm {
         if (1..=32).contains(&bits) {
-            // SAFETY: delegates to `sift_cf_simd->bitmap_hpack` with valid slices.
             unsafe {
                 (active_cf_simd().bitmap_hpack)(
                     cf.packed,
@@ -282,7 +259,6 @@ pub unsafe extern "C" fn sift_cf_for(
                 SiftCfResult::True
             };
         }
-        // SAFETY: delegates to `sift_cf_simd->set_hpack` with valid slices.
         let done = unsafe {
             (active_cf_simd().set_hpack)(
                 cf.packed,
@@ -318,7 +294,6 @@ pub unsafe extern "C" fn sift_cf_for(
     } else {
         0
     };
-
     let rt = test_to_rust(test);
     let bm_ref = bm.as_ref().map(|(b, lim)| (b.as_slice(), *lim));
     hpack_tail_test(
@@ -337,12 +312,8 @@ pub unsafe extern "C" fn sift_cf_for(
     }
     finish_live(out_slice, live, cf.n)
 }
-
-/// # Safety
-/// `c` and `out` (with `ceil(c.n / 64)` writable `u64`s) must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> SiftCfResult {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() {
             return SiftCfResult::Unsupported;
@@ -414,9 +385,6 @@ pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> Si
         finish_live(out_slice, live, d.n)
     }
 }
-
-/// # Safety
-/// `bits` holds `ceil(n / 8)` readable bytes; `out` holds `ceil(n / 64)` writable `u64`s.
 pub unsafe fn sift_cf_bool(
     bits: *const u8,
     n: u32,
@@ -435,7 +403,6 @@ pub unsafe fn sift_cf_bool(
     }
     let nbytes = (n as usize).div_ceil(8);
     let nw = words_of(n);
-    // SAFETY: caller guarantees `bits` has `nbytes` bytes and `out` has `nw` u64s.
     let (b, o) = unsafe {
         (
             slice::from_raw_parts(bits, nbytes),

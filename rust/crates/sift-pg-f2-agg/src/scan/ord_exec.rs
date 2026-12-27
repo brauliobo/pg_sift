@@ -1,49 +1,23 @@
-//! Rust-migrated ordered-scan execution (`ord_sink`, `ord_cur_load`, `ord_slab_seek`,
-//! `ord_part_cursors`, `ord_begin_init`, `ord_emit_row`, `scan_prepare`, `scan_sort`),
-//! eliminating `f2as_hooks_ext.c`, `f2as_cursor_hooks.c`, and `f2as_stream_hooks.c`.
-
+use crate::common::{err_failed, host_alloc_in, host_realloc_ptr, sift_host_pg_mcxt_reset};
+use crate::leaf::pg::{
+    CF2Batch, CSiftPlanPartList, OFF_PLAN_MVER, OFF_PLAN_PARTITIONS, OFF_PLAN_PARTLISTS,
+    OFF_PLAN_TAILS, rd_off, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel,
+    sift_f2as_pg_frontier_scan_span, sift_f2as_pg_ord_part_open, sift_f2as_pg_ord_qsort_rows,
+    sift_f2as_pg_ord_scan_slab, sift_f2as_pg_ord_sink_fn, sift_f2as_pg_ord_slab_seek,
+    sift_f2as_pg_ord_sort_slot_put, sift_f2as_pg_pending_head, sift_f2as_pg_phase,
+    sift_f2as_pg_pin_open, sift_f2as_pg_pin_slot_detach, sift_f2as_pg_scan_count,
+    sift_f2as_pg_scan_plan_get, sift_f2as_pg_scan_prepare_run, sift_f2as_pg_scan_sort_end_pg,
+    sift_f2as_pg_slab_wanted, sift_f2as_pg_stage_plan_init, sift_f2as_pg_tuplesort_op,
+    sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch, wr_off,
+};
+use crate::scan::ord_cursor::{COrdRow, ord_cur_granule, ord_cur_init};
+use crate::scan::rescan::{rescan_begin_impl, rescan_granule_impl, rescan_part_ok_impl};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::{OrdWin, push_unique_leaf};
-
-use crate::common::{err_failed, host_alloc_in, host_realloc_ptr, sift_host_pg_mcxt_reset};
-use crate::leaf::pg::CF2Batch;
-use crate::leaf::pg::CSiftPlanPartList;
-use crate::leaf::pg::OFF_PLAN_MVER;
-use crate::leaf::pg::OFF_PLAN_PARTITIONS;
-use crate::leaf::pg::OFF_PLAN_PARTLISTS;
-use crate::leaf::pg::OFF_PLAN_TAILS;
-use crate::leaf::pg::rd_off;
-use crate::leaf::pg::sift_f2agg_mcxt_create;
-use crate::leaf::pg::sift_f2as_pg_col_rel;
-use crate::leaf::pg::sift_f2as_pg_f2_rel;
-use crate::leaf::pg::sift_f2as_pg_frontier_scan_span;
-use crate::leaf::pg::sift_f2as_pg_ord_part_open;
-use crate::leaf::pg::sift_f2as_pg_ord_qsort_rows;
-use crate::leaf::pg::sift_f2as_pg_ord_scan_slab;
-use crate::leaf::pg::sift_f2as_pg_ord_sink_fn;
-use crate::leaf::pg::sift_f2as_pg_ord_slab_seek;
-use crate::leaf::pg::sift_f2as_pg_ord_sort_slot_put;
-use crate::leaf::pg::sift_f2as_pg_pending_head;
-use crate::leaf::pg::sift_f2as_pg_phase;
-use crate::leaf::pg::sift_f2as_pg_pin_open;
-use crate::leaf::pg::sift_f2as_pg_pin_slot_detach;
-use crate::leaf::pg::sift_f2as_pg_scan_count;
-use crate::leaf::pg::sift_f2as_pg_scan_plan_get;
-use crate::leaf::pg::sift_f2as_pg_scan_prepare_run;
-use crate::leaf::pg::sift_f2as_pg_scan_sort_end_pg;
-use crate::leaf::pg::sift_f2as_pg_slab_wanted;
-use crate::leaf::pg::sift_f2as_pg_stage_plan_init;
-use crate::leaf::pg::sift_f2as_pg_tuplesort_op;
-use crate::leaf::pg::sift_f2as_pg_view_datum_idx;
-use crate::leaf::pg::sift_r3_pg_mcxt_switch;
-use crate::leaf::pg::wr_off;
-use crate::scan::ord_cursor::{COrdRow, ord_cur_granule, ord_cur_init};
-use crate::scan::rescan::{rescan_begin_impl, rescan_granule_impl, rescan_part_ok_impl};
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -51,7 +25,6 @@ use sift_pg_f2_storage::storage::part::prune::{
     CF2TimeWin, sift_f2_entry_overlaps, sift_f2_part_meets_time, sift_f2_part_overlaps,
 };
 use sift_pg_f2_storage::storage::part::pull_prune::sift_f2_time_window_clean_flags;
-
 const OFF_SCAN_INDEX_REL: usize = 8;
 use crate::consts::{
     OFF_C_CACHED, OFF_C_D, OFF_C_E, OFF_C_LOADED, OFF_C_NGRAN, OFF_C_NROWS, OFF_C_OS, OFF_C_PCX_PP,
@@ -68,7 +41,6 @@ use crate::consts::{
     OFF_S_SINK_MAYBE, OFF_S_SORT, OFF_S_SURVEY, OFF_SCAN_OPAQUE, OFF_SCAN_SNAP, ORD_CURSOR_SIZE,
     ROW_BOUND_SIZE,
 };
-
 const OFF_S_KEYS: usize = 176;
 const OFF_S_TIME: usize = 2000;
 const OFF_S_POSSIBLE: usize = 2040;
@@ -78,7 +50,6 @@ const OFF_S_ROWWIN_HI: usize = 5414;
 const OFF_S_ROWWIN_KEEP: usize = 5416;
 const OFF_S_ROWWIN_FWD: usize = 5418;
 const OFF_S_ROWWIN_END: usize = 5420;
-
 const OFF_OS_SNAP: usize = 16;
 const OFF_OS_F: usize = 32;
 const OFF_OS_STAGED_PX: usize = 48;
@@ -88,7 +59,6 @@ const OFF_OS_LEAVES: usize = 88;
 const OFF_OS_NLEAVES: usize = 228;
 const OFF_OS_NRET_BYVAL: usize = 636;
 const ORD_STREAM_SIZE: usize = 952;
-
 const OFF_C_PIN_SLOT: usize = 16;
 const OFF_C_CANDS: usize = 264;
 const OFF_C_TV: usize = 296;
@@ -98,15 +68,9 @@ const OFF_C_CAP: usize = 500;
 const OFF_C_SLAB_PUT: usize = 520;
 const OFF_C_SLAB_GET: usize = 528;
 const OFF_C_SLAB_SORTING: usize = 561;
-
-use sift_pg_f2_storage::consts::SIFT_KEY_PRED_LT;
-
-use sift_pg_f2_storage::consts::SIFT_KEY_PRED_GT;
-
-use sift_pg_f2_storage::consts::SIFT_KEY_PRED_GE;
-
-use sift_pg_f2_storage::consts::SIFT_F2_MAX_RANGES;
-
+use sift_pg_f2_storage::consts::{
+    SIFT_F2_MAX_RANGES, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LT,
+};
 #[inline]
 fn batch_rows(b: &CF2Batch) -> c_int {
     let words = (b.n.max(0) as usize).div_ceil(64);
@@ -117,7 +81,6 @@ fn batch_rows(b: &CF2Batch) -> c_int {
     }
     tot as c_int
 }
-
 #[inline]
 unsafe fn leaf_add_arr(leaves: *mut c_int, nleaves: &mut c_int, leaf: c_int) {
     let mut n = *nleaves as usize;
@@ -125,10 +88,7 @@ unsafe fn leaf_add_arr(leaves: *mut c_int, nleaves: &mut c_int, leaf: c_int) {
     push_unique_leaf(buf, &mut n, leaf);
     *nleaves = n as c_int;
 }
-
-/// Rust-migrated `ord_sink` (replaces `f2as_hooks_ext.c`).
 pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err: *mut SiftErrBuf) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = arg;
         let os = rd_off::<*mut c_void>(c, OFF_C_OS);
@@ -155,7 +115,6 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
             } else {
                 host_realloc_ptr(old_rows, bytes)
             };
-
             wr_off(c, OFF_C_ROWS, new_rows);
             wr_off(c, OFF_C_CAP, nlive);
         }
@@ -250,7 +209,6 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         err,
                     );
                     wr_off(c, OFF_C_NROWS, 0i32);
-
                     return_on_error!(err);
                     continue;
                 }
@@ -267,7 +225,6 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                     let sn = rd_off::<i64>(c, OFF_C_SLAB_NROWS);
                     wr_off(c, OFF_C_SLAB_NROWS, sn + 1);
                     wr_off(c, OFF_C_NROWS, 0i32);
-
                     return_on_error!(err);
                     continue;
                 }
@@ -298,8 +255,6 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
         }
     }
 }
-
-/// Rust-migrated `ord_cur_load`.
 pub(crate) unsafe fn ord_cur_load_impl(
     os: *mut c_void,
     c: *mut c_void,
@@ -310,18 +265,15 @@ pub(crate) unsafe fn ord_cur_load_impl(
     fwd: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = rd_off::<*mut sift_abi::HostF2Scan>(os, OFF_OS_S);
         let scx = rd_off::<*mut HostMemCtx>(s, OFF_S_CX);
         let old = sift_r3_pg_mcxt_switch(scx);
-
         wr_off(c, OFF_C_NROWS, 0i32);
         wr_off(c, OFF_C_WIN, OrdWin { gi, lo, hi });
         wr_off(c, OFF_C_LOADED, true);
         wr_off(s, OFF_S_SINK_ARG, c);
         wr_off(s, OFF_S_PART, rd_off::<*const c_void>(c, OFF_C_D));
-
         let (pin, rel, f, schema) = (
             rd_off::<*mut c_void>(c, OFF_C_PIN),
             rd_off::<*mut c_void>(os, OFF_OS_REL),
@@ -370,7 +322,6 @@ pub(crate) unsafe fn ord_cur_load_impl(
                 );
                 wr_off(s, OFF_S_NSINK_LEAVES, rd_off::<c_int>(os, OFF_OS_NLEAVES));
                 wr_off(c, OFF_C_SLAB_SORTING, false);
-
                 if !err_failed(err) {
                     let ssort = rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT);
                     if !ssort.is_null() {
@@ -395,7 +346,6 @@ pub(crate) unsafe fn ord_cur_load_impl(
                 rd_off::<u64>(c, OFF_C_MANIFEST_VER),
             );
             let g = ord_cur_granule(c, gi);
-
             rescan_granule_impl(
                 rel.cast(),
                 s,
@@ -412,7 +362,6 @@ pub(crate) unsafe fn ord_cur_load_impl(
         } else {
             let g = ord_cur_granule(c, gi);
             let pp = c.byte_add(OFF_C_PCX_PP);
-
             wr_off(s, OFF_S_CANDS, rd_off::<*const c_void>(c, OFF_C_CANDS));
             wr_off(s, OFF_S_ROWWIN_LO, lo);
             wr_off(s, OFF_S_ROWWIN_HI, hi);
@@ -431,7 +380,6 @@ pub(crate) unsafe fn ord_cur_load_impl(
                 snap,
                 err,
             );
-
             if !err_failed(err) {
                 let end = rd_off::<u16>(s, OFF_S_ROWWIN_END);
                 let mut win = rd_off::<OrdWin>(c, OFF_C_WIN);
@@ -440,7 +388,6 @@ pub(crate) unsafe fn ord_cur_load_impl(
                 } else {
                     win.lo = end;
                 }
-
                 wr_off(c, OFF_C_WIN, win);
                 wr_off(s, OFF_S_ROWWIN_LO, 0u16);
                 wr_off(s, OFF_S_ROWWIN_HI, 0u16);
@@ -453,57 +400,53 @@ pub(crate) unsafe fn ord_cur_load_impl(
         sift_r3_pg_mcxt_switch(old);
     }
 }
-
-/// Rust-migrated `ord_slab_restore`.
 pub(crate) unsafe fn ord_slab_restore_impl(c: *mut c_void, slab_cursor: i64, err: *mut SiftErrBuf) {
-    let ssort = unsafe { rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT) };
-    if slab_cursor >= 0 {
-        unsafe { sift_f2as_pg_tuplesort_op(ssort, 3, err) };
-        if !err_failed(err) {
-            unsafe { wr_off(c, OFF_C_SLAB_CURSOR, slab_cursor) };
-        }
-    } else {
-        unsafe { sift_f2as_pg_tuplesort_op(ssort, 1, err) };
-        if !err_failed(err) {
-            unsafe { wr_off(c, OFF_C_SLAB_CURSOR, -1i64) };
+    unsafe {
+        let ssort = rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT);
+        if slab_cursor >= 0 {
+            sift_f2as_pg_tuplesort_op(ssort, 3, err);
+            if !err_failed(err) {
+                wr_off(c, OFF_C_SLAB_CURSOR, slab_cursor);
+            }
+        } else {
+            sift_f2as_pg_tuplesort_op(ssort, 1, err);
+            if !err_failed(err) {
+                wr_off(c, OFF_C_SLAB_CURSOR, -1i64);
+            }
         }
     }
 }
-
-/// Rust-migrated `ord_slab_seek`.
 pub(crate) unsafe fn ord_slab_seek_impl(
     os: *mut c_void,
     c: *mut c_void,
     want: i64,
     err: *mut SiftErrBuf,
 ) {
-    let cur = unsafe { rd_off::<i64>(c, OFF_C_SLAB_CURSOR) };
-    let valid = unsafe { rd_off::<bool>(c, OFF_C_SLAB_SLOT_VALID) };
-    if cur != want || !valid {
-        unsafe { sift_f2as_pg_ord_slab_seek(os, c, want, err) };
-    }
-}
-
-/// Rust-migrated `ord_end_slabs`.
-pub(crate) unsafe fn ord_end_slabs_impl(os: *mut c_void, err: *mut SiftErrBuf) {
-    let ncur = unsafe { rd_off::<c_int>(os, OFF_OS_NCUR) }.max(0) as usize;
-    let base = unsafe { rd_off::<*mut u8>(os, OFF_OS_CUR) };
-    for i in 0..ncur {
-        let c = unsafe { base.add(i * ORD_CURSOR_SIZE).cast::<c_void>() };
-        let ssort = unsafe { rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT) };
-        if !ssort.is_null() {
-            let sput = unsafe { rd_off::<*mut c_void>(c, OFF_C_SLAB_PUT) };
-            let sget = unsafe { rd_off::<*mut c_void>(c, OFF_C_SLAB_GET) };
-            unsafe {
-                sift_f2as_pg_scan_sort_end_pg(ssort, sput, sget, err);
-                wr_off(c, OFF_C_SLAB_SORT, ptr::null_mut::<c_void>());
-            }
-            return_on_error!(err);
+    unsafe {
+        let cur = rd_off::<i64>(c, OFF_C_SLAB_CURSOR);
+        let valid = rd_off::<bool>(c, OFF_C_SLAB_SLOT_VALID);
+        if cur != want || !valid {
+            sift_f2as_pg_ord_slab_seek(os, c, want, err);
         }
     }
 }
-
-/// Rust-migrated `ord_part_cursors`.
+pub(crate) unsafe fn ord_end_slabs_impl(os: *mut c_void, err: *mut SiftErrBuf) {
+    unsafe {
+        let ncur = (rd_off::<c_int>(os, OFF_OS_NCUR)).max(0) as usize;
+        let base = rd_off::<*mut u8>(os, OFF_OS_CUR);
+        for i in 0..ncur {
+            let c = base.add(i * ORD_CURSOR_SIZE).cast::<c_void>();
+            let ssort = rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT);
+            if !ssort.is_null() {
+                let sput = rd_off::<*mut c_void>(c, OFF_C_SLAB_PUT);
+                let sget = rd_off::<*mut c_void>(c, OFF_C_SLAB_GET);
+                sift_f2as_pg_scan_sort_end_pg(ssort, sput, sget, err);
+                wr_off(c, OFF_C_SLAB_SORT, ptr::null_mut::<c_void>());
+                return_on_error!(err);
+            }
+        }
+    }
+}
 pub(crate) unsafe fn ord_part_cursors_impl(
     os: *mut c_void,
     idx: c_int,
@@ -511,7 +454,6 @@ pub(crate) unsafe fn ord_part_cursors_impl(
     end: c_int,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ord_end_slabs_impl(os, err);
         return_on_error!(err);
@@ -524,11 +466,9 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         let pcx = rd_off::<*mut HostMemCtx>(os, OFF_OS_PCX);
         sift_host_pg_mcxt_reset(pcx, err);
         return_on_error!(err);
-
         wr_off(os, OFF_OS_NCUR, 0i32);
         wr_off(os, OFF_OS_NHEAP, 0i32);
         wr_off(os, OFF_OS_LAST, -1i32);
-
         let s = rd_off::<*mut c_void>(os, OFF_OS_S);
         let plan = { rd_off::<*const c_void>(os, OFF_OS_PLAN) };
         let iu = idx as usize;
@@ -562,13 +502,11 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         );
         let win_rows = (rd_off::<c_int>(os, OFF_OS_WINDOW_ROWS)) as u64;
         let cap = ((end - first + 1).max(1)) as usize;
-
         let cur = host_alloc_in(pcx, cap * ORD_CURSOR_SIZE, 8, true);
         let heap = host_alloc_in(pcx, cap * size_of::<c_int>(), 4, false);
         wr_off(os, OFF_OS_CUR, cur);
         wr_off(os, OFF_OS_HEAP, heap);
         crate::leaf::pg::sift_f2as_pg_ord_reg_release(pcx, os, err);
-
         if err_failed(err) {
             sift_r3_pg_mcxt_switch(old);
             return;
@@ -599,7 +537,6 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 let c = cur_base
                     .add((ncur as usize) * ORD_CURSOR_SIZE)
                     .cast::<c_void>();
-
                 ord_cur_init(os, c, e.cast(), ptr::null(), px);
                 wr_off(c, OFF_C_TV, tv);
                 wr_off(c, OFF_C_MANIFEST_VER, mver);
@@ -618,12 +555,10 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 let c = cur_base
                     .add((ncur as usize) * ORD_CURSOR_SIZE)
                     .cast::<c_void>();
-
                 ord_cur_init(os, c, e.cast(), d.cast(), px);
                 wr_off(c, OFF_C_TV, tv);
                 wr_off(c, OFF_C_MANIFEST_VER, mver);
                 wr_off(os, OFF_OS_NCUR, ncur + 1);
-
                 let pin =
                     sift_f2as_pg_pin_open(rel.cast(), d, (*e).part_id as u32, true, false, err);
                 if err_failed(err) || pin.is_null() {
@@ -669,7 +604,6 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                             *span_ends.add(i) = ngran;
                         }
                     }
-
                     wr_off(c, OFF_C_CANDS, rd_off::<*const c_void>(s, OFF_S_CANDS));
                     wr_off(s, OFF_S_CANDS, ptr::null::<c_void>());
                 }
@@ -686,14 +620,11 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         sift_r3_pg_mcxt_switch(old);
     }
 }
-
-/// Rust-migrated `ord_begin_init`.
 pub(crate) unsafe fn ord_begin_init_impl(
     scan: *mut sift_abi::HostF2Scan,
     fwd: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE);
         let rel = rd_off::<*mut c_void>(scan, OFF_SCAN_INDEX_REL);
@@ -742,7 +673,6 @@ pub(crate) unsafe fn ord_begin_init_impl(
             return ptr::null_mut();
         }
         let nkey = (*f).nkey;
-
         wr_off(os, OFF_OS_S, s);
         wr_off(os, OFF_OS_REL, rel);
         wr_off(os, OFF_OS_SNAP, snap);
@@ -753,7 +683,6 @@ pub(crate) unsafe fn ord_begin_init_impl(
         wr_off(os, OFF_OS_NKEY, nkey);
         wr_off(os, OFF_OS_PCX, pcx);
         wr_off(os, OFF_OS_ROWCX, rowcx);
-
         let (leaves, nleaves, all_leaves, nall_leaves) = (
             os.byte_add(OFF_OS_LEAVES).cast::<c_int>(),
             os.byte_add(OFF_OS_NLEAVES).cast::<c_int>(),
@@ -770,7 +699,6 @@ pub(crate) unsafe fn ord_begin_init_impl(
         for k in 0..nkey.max(0) as usize {
             let kl = c_int::from((*f).key_cols[k]);
             let sf = u32::from((*f).spec.sort_flags[k]);
-
             *kl_arr.add(k) = kl;
             *desc_arr.add(k) = (sf & SIFT_KEY_DESC) != 0;
             *nf_arr.add(k) = (sf & SIFT_KEY_NULLS_FIRST) != 0;
@@ -796,19 +724,15 @@ pub(crate) unsafe fn ord_begin_init_impl(
             if byval {
                 *ret_slot.add(j) = nret_byval;
                 leaf_add_arr(leaves, &mut *(nleaves), lf);
-
                 nret_byval += 1;
             } else {
                 *ret_slot.add(j) = -1;
                 leaf_add_arr(byref_leaves, &mut *(nbyref_leaves), lf);
-
                 itup_ok = false;
             }
         }
-
         wr_off(os, OFF_OS_ITUP_OK, itup_ok);
         wr_off(os, OFF_OS_NRET_BYVAL, nret_byval);
-
         if !itup_ok {
             let mcx = sift_f2agg_mcxt_create(scx, c"sift f2 ordered mat".as_ptr(), err);
             if err_failed(err) {
@@ -818,7 +742,6 @@ pub(crate) unsafe fn ord_begin_init_impl(
             wr_off(os, OFF_OS_MAT_CX, mcx);
         }
         let stride = OFF_ORDROW_RET + (nret_byval as usize) * size_of::<u64>();
-
         wr_off(
             scan,
             sift_pg_table::leaf::dispatch::pg_off::get(
@@ -831,12 +754,10 @@ pub(crate) unsafe fn ord_begin_init_impl(
         wr_off(s, OFF_S_SINK_LEAVES, leaves);
         wr_off(s, OFF_S_NSINK_LEAVES, *nleaves);
         wr_off(s, OFF_S_SINK_MAYBE, true);
-
         if !(rd_off::<bool>(s, OFF_S_POSSIBLE)) {
             wr_off(os, OFF_OS_ENDED, true);
         } else {
             let mut staged_px = ptr::null();
-
             sift_f2as_pg_stage_plan_init(
                 rel.cast(),
                 snap.cast(),
@@ -845,7 +766,6 @@ pub(crate) unsafe fn ord_begin_init_impl(
                 ptr::null_mut(),
                 err,
             );
-
             if err_failed(err) {
                 sift_r3_pg_mcxt_switch(old);
                 return ptr::null_mut();
@@ -870,7 +790,6 @@ pub(crate) unsafe fn ord_begin_init_impl(
                 sift_r3_pg_mcxt_switch(old);
                 return ptr::null_mut();
             }
-
             wr_off(os, OFF_OS_RC, rc);
             wr_off(os, OFF_OS_PLAN, plan);
             wr_off(os, OFF_OS_PLO, plo);
@@ -881,7 +800,6 @@ pub(crate) unsafe fn ord_begin_init_impl(
         os
     }
 }
-
 pub(crate) use crate::scan::ord_emit::{
     ord_emit_row_impl, ord_sorted_gettuple_impl, scan_sort_end_impl, scan_sort_put_impl,
 };

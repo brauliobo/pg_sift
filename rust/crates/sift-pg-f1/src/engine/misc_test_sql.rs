@@ -1,27 +1,21 @@
-//! Rust SQL test harnesses for Format 1 engine ().
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-#[cfg(feature = "testing")]
-use core::ptr;
-
-#[cfg(feature = "testing")]
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-#[cfg(feature = "testing")]
-use sift_host::SiftError;
-
 #[cfg(feature = "testing")]
 use crate::col::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
     sift_cpg_srf_init, sift_cpg_tuple_form_datum,
 };
+use crate::common::host_out;
 #[cfg(feature = "testing")]
 use crate::engine::misc_orch::sift_rs_eng_group_tids_by_block;
+use core::ffi::{c_int, c_void};
+#[cfg(feature = "testing")]
+use core::ptr;
+#[cfg(feature = "testing")]
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+#[cfg(feature = "testing")]
+use sift_host::SiftError;
 #[cfg(feature = "testing")]
 #[cfg(feature = "testing")]
 use sift_pg_base::host_result;
-
-/// Flat info for `sift_test_f1_ops` returned by PG store ops inspection.
 #[derive(Debug, Default)]
 pub struct TestF1OpsInfoC {
     pub has_ops: bool,
@@ -33,44 +27,35 @@ pub struct TestF1OpsInfoC {
     pub cube_dim: c_int,
     pub cube_meas: c_int,
 }
-
 #[cfg(feature = "testing")]
 use crate::engine::pg::test_sql::sift_cpg_test_f1_filter_add_page;
-use crate::engine::pg::test_sql::sift_cpg_test_f1_match_extract_tids;
-use crate::engine::pg::test_sql::sift_cpg_test_f1_match_scan;
-use crate::engine::pg::test_sql::sift_cpg_test_f1_ops_info;
-use crate::engine::pg::test_sql::sift_cpg_test_f1_topn_exec;
-use crate::engine::pg::test_sql::sift_cpg_test_f1_unnest_exec;
-
+use crate::engine::pg::test_sql::{
+    sift_cpg_test_f1_match_extract_tids, sift_cpg_test_f1_match_scan, sift_cpg_test_f1_ops_info,
+    sift_cpg_test_f1_topn_exec, sift_cpg_test_f1_unnest_exec,
+};
 /* ---- SIFT_TESTING SQL harnesses (sift_test_f1_{ops,topn,unnest,match}) ---- */
-
 #[cfg(feature = "testing")]
 struct AddPageCtx {
     f: *mut c_void,
     err: Option<SiftError>,
 }
-
 #[cfg(feature = "testing")]
 unsafe extern "C" fn add_page_cb(cp: *mut c_void, blk: u32, offmask: *const u64) {
-    let ctx = unsafe { &mut *cp.cast::<AddPageCtx>() };
-    if ctx.err.is_some() {
-        return;
-    }
-    if let Err(e) = unsafe { host_result!(sift_cpg_test_f1_filter_add_page(ctx.f, blk, offmask)) } {
-        ctx.err = Some(e);
+    unsafe {
+        let ctx = &mut *cp.cast::<AddPageCtx>();
+        if ctx.err.is_some() {
+            return;
+        }
+        if let Err(e) = host_result!(sift_cpg_test_f1_filter_add_page(ctx.f, blk, offmask)) {
+            ctx.err = Some(e);
+        }
     }
 }
-
-/// Rust dispatcher for `sift_test_f1_{ops,topn,unnest,match}`.
-///
-/// # Safety
-/// `fcinfo`, `out_d` must be valid.
 pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
     which: c_int,
     fcinfo: *mut sift_abi::HostCallInfo,
     out_d: *mut usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_d = 0;
         #[cfg(feature = "testing")]
@@ -102,7 +87,6 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                         },
                     ];
                     let nulls = [false; 7];
-
                     sift_pg_base::host_result!(sift_cpg_tuple_form_datum(
                         fcinfo,
                         vals.as_ptr(),
@@ -122,7 +106,6 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                     } else {
                         0
                     };
-
                     sift_cpg_test_f1_topn_exec(
                         fcinfo, relid, is_table, att, desc, nf, k, has_gt, gt,
                     )?;
@@ -133,7 +116,6 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                         sift_cpg_arg_bool(fcinfo, 4),
                         sift_cpg_arg_bool(fcinfo, 5),
                     );
-
                     sift_cpg_test_f1_unnest_exec(
                         fcinfo, relid, is_table, att, group_att, left, recordset,
                     )?;
@@ -142,11 +124,8 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                     let rsi: *mut c_void = host_out(ptr::null_mut(), |output, err| {
                         sift_cpg_srf_init(fcinfo, output, err)
                     })?;
-                    let mut blks = ptr::null_mut();
-                    let mut offs = ptr::null_mut();
-                    let mut nt = 0i32;
+                    let (mut blks, mut offs, mut nt) = (ptr::null_mut(), ptr::null_mut(), 0i32);
                     let mut filter = ptr::null_mut();
-
                     sift_cpg_test_f1_match_extract_tids(
                         fcinfo,
                         relid,
@@ -166,7 +145,6 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                         f: filter,
                         err: None,
                     };
-
                     sift_rs_eng_group_tids_by_block(
                         s_blks.as_ptr(),
                         s_offs.as_ptr(),
@@ -175,7 +153,6 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                         add_page_cb,
                         (&raw mut actx).cast(),
                     );
-
                     if let Some(e) = actx.err {
                         return Err(e);
                     }

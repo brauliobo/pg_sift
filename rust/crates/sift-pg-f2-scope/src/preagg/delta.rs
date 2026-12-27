@@ -1,10 +1,11 @@
-//! Operations for:
-//! - `src/col/f2/preagg/delta.c` (`sift_preagg_v2_subtract_cols`, `sift_preagg_v2_subtract`, `sift_preagg_v2_repatch`)
-//! - `src/col/f2/preagg/build_read.c` (`sift_preagg_dv_granule_newly_dead`, `sift_preagg_physical_columns`)
-
+use super::ops::SiftPartDictC;
+/// C-ABI mirror of `SiftStrCell` in `src/col/granule/granule.h` (16 bytes).
+pub use crate::abi::sift_types::CSiftStrCell as SiftStrCellC;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::host::part_buf_append;
+use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc, SiftPreaggDistRef};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::delta_exec::{
     DeltaRowVals, SubtractReads, dv_granule_newly_dead, map_physical_columns, mark_subtract_cols,
@@ -14,20 +15,7 @@ use sift_f2_preagg::wire::{
     PreaggCell, PreaggDistRef, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
     WireLayout,
 };
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::part_buf_append;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPreaggCubeDesc;
-use crate::shared::SiftPreaggDistRef;
-
-use super::ops::SiftPartDictC;
-
-/// C-ABI mirror of `SiftStrCell` in `src/col/granule/granule.h` (16 bytes).
-pub use crate::abi::sift_types::CSiftStrCell as SiftStrCellC;
-
 const _: () = assert!(size_of::<SiftStrCellC>() == 16);
-
 /// C-ABI mirror of `SiftPreaggReads` in `src/col/f2/preagg/ffi.h` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -43,9 +31,7 @@ pub struct SiftPreaggReadsC {
     pub prior_patch: *const c_void,
     pub peak_bytes: *mut usize,
 }
-
 const _: () = assert!(size_of::<SiftPreaggReadsC>() == 48);
-
 /// C-ABI mirror of `RowVals` passed from `src/col/f2/preagg/delta.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,8 +47,6 @@ pub struct SiftDeltaRowValsC {
     pub distnull: [*const bool; SIFT_PREAGG_MAX_DIST],
     pub enum_str: *const SiftStrCellC,
 }
-
-/// Host callback type for reading unpatched distinct bytes via `SIFT_HOST_TRY`.
 pub type DistReadTryFn = unsafe extern "C" fn(
     ctx: *mut c_void,
     dref: *const SiftPreaggDistRef,
@@ -70,53 +54,47 @@ pub type DistReadTryFn = unsafe extern "C" fn(
     out_need_free: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 pub type DistFreeFn = unsafe extern "C" fn(ptr: *mut c_void);
-
 unsafe fn str_cells_to_vec<'a>(
     ptr: *const SiftStrCellC,
     n: usize,
 ) -> Option<Vec<Option<&'a [u8]>>> {
-    if ptr.is_null() {
-        return None;
-    }
-    // SAFETY: `ptr` holds `n` valid `SiftStrCellC` entries.
-    let sl = unsafe { opt_slice(ptr, n) };
-    let mut out = Vec::with_capacity(n);
-    for sc in sl {
-        if sc.isnull {
-            out.push(None);
-        } else {
-            // SAFETY: `sc.p` holds `sc.len` readable bytes when non-null.
-            out.push(Some(unsafe {
-                opt_slice(sc.p.cast::<u8>(), sc.len as usize)
-            }));
-        }
-    }
-    Some(out)
-}
-
-unsafe fn part_dict_to_vec<'a>(ptr: *const SiftPartDictC) -> Option<Vec<&'a [u8]>> {
-    // SAFETY: `ptr` is null or valid `SiftPartDictC`.
-    let d = unsafe { ptr.as_ref() }?;
-    let n = d.n as usize;
-    if n == 0 || d.off.is_null() {
-        return Some(Vec::new());
-    }
-    // SAFETY: `d.off` holds `n + 1` offsets and `d.bytes` covers `offs[n]` bytes.
     unsafe {
-        let offs = opt_slice(d.off.cast_const(), n + 1);
-        let bytes = opt_slice(d.bytes.cast::<u8>().cast_const(), offs[n] as usize);
+        if ptr.is_null() {
+            return None;
+        }
+        let sl = opt_slice(ptr, n);
         let mut out = Vec::with_capacity(n);
-        for i in 0..n {
-            let s = (offs[i] as usize).min(bytes.len());
-            let e = (offs[i + 1] as usize).min(bytes.len());
-            out.push(&bytes[s..e]);
+        for sc in sl {
+            if sc.isnull {
+                out.push(None);
+            } else {
+                out.push(Some(opt_slice(sc.p.cast::<u8>(), sc.len as usize)));
+            }
         }
         Some(out)
     }
 }
-
+unsafe fn part_dict_to_vec<'a>(ptr: *const SiftPartDictC) -> Option<Vec<&'a [u8]>> {
+    unsafe {
+        let d = ptr.as_ref()?;
+        let n = d.n as usize;
+        if n == 0 || d.off.is_null() {
+            return Some(Vec::new());
+        }
+        {
+            let offs = opt_slice(d.off.cast_const(), n + 1);
+            let bytes = opt_slice(d.bytes.cast::<u8>().cast_const(), offs[n] as usize);
+            let mut out = Vec::with_capacity(n);
+            for i in 0..n {
+                let s = (offs[i] as usize).min(bytes.len());
+                let e = (offs[i + 1] as usize).min(bytes.len());
+                out.push(&bytes[s..e]);
+            }
+            Some(out)
+        }
+    }
+}
 #[allow(clippy::too_many_arguments)]
 fn build_row_vals<'a>(
     rv: &SiftDeltaRowValsC,
@@ -127,7 +105,6 @@ fn build_row_vals<'a>(
     edist: [bool; SIFT_PREAGG_MAX_DIST],
     eenum: bool,
 ) -> DeltaRowVals<'a> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut dim_i64 = [None; SIFT_PREAGG_MAX_DIMS];
         let mut dim_null = [None; SIFT_PREAGG_MAX_DIMS];
@@ -137,7 +114,6 @@ fn build_row_vals<'a>(
             core::array::from_fn(|_| None);
         for d in 0..SIFT_PREAGG_MAX_DIMS {
             let n = if edim[d] { nerows } else { nrows };
-
             dim_i64[d] = (!rv.dim[d].is_null()).then(|| opt_slice(rv.dim[d], n));
             dim_null[d] = (!rv.dnull[d].is_null()).then(|| opt_slice(rv.dnull[d], n));
             dim_str[d] = str_cells_to_vec(rv.dstr[d], n);
@@ -148,7 +124,6 @@ fn build_row_vals<'a>(
         let mut meas_null = [None; SIFT_PREAGG_MAX_MEAS];
         for m in 0..SIFT_PREAGG_MAX_MEAS {
             let n = if emeas[m] { nerows } else { nrows };
-
             meas_i64[m] = (!rv.ival[m].is_null()).then(|| opt_slice(rv.ival[m], n));
             meas_f64[m] = (!rv.fval[m].is_null()).then(|| opt_slice(rv.fval[m], n));
             meas_null[m] = (!rv.mnull[m].is_null()).then(|| opt_slice(rv.mnull[m], n));
@@ -157,7 +132,6 @@ fn build_row_vals<'a>(
         let mut dist_null = [None; SIFT_PREAGG_MAX_DIST];
         for d in 0..SIFT_PREAGG_MAX_DIST {
             let n = if edist[d] { nerows } else { nrows };
-
             dist_i64[d] = (!rv.dist[d].is_null()).then(|| opt_slice(rv.dist[d], n));
             dist_null[d] = (!rv.distnull[d].is_null()).then(|| opt_slice(rv.distnull[d], n));
         }
@@ -177,7 +151,6 @@ fn build_row_vals<'a>(
         }
     }
 }
-
 fn decode_aos_cells(
     r_cd: &sift_f2_preagg::wire::PreaggCubeDesc,
     cells_sl: &[u8],
@@ -194,7 +167,6 @@ fn decode_aos_cells(
     }
     Ok(cells)
 }
-
 fn encode_aos_cells(
     r_cd: &sift_f2_preagg::wire::PreaggCubeDesc,
     cells: &[PreaggCell],
@@ -210,18 +182,12 @@ fn encode_aos_cells(
     cells_sl.copy_from_slice(&enc);
     true
 }
-
-/// Marks `want[..ncols]` for columns read by `sift_preagg_v2_subtract`.
-///
-/// # Safety
-/// `cd`, `reads`, `want[..ncols]`, and `err` must be valid.
 pub unsafe fn sift_rs_preagg_v2_subtract_cols(
     cd: *const SiftPreaggCubeDesc,
     reads: *const SiftPreaggReadsC,
     want: *mut bool,
     ncols: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointers and slice are valid per caller contract.
     let (c_cd, rd, w_sl) = unsafe { (&*cd, &*reads, opt_slice_mut(want, ncols.max(0) as usize)) };
     let r_cd = c_cd.to_rust();
     let sr = SubtractReads {
@@ -235,11 +201,6 @@ pub unsafe fn sift_rs_preagg_v2_subtract_cols(
     mark_subtract_cols(&r_cd, &sr, w_sl);
     Ok(())
 }
-
-/// Executes full in-memory row subtraction on `cells[..ncells]` (`sift_preagg_v2_subtract`).
-///
-/// # Safety
-/// All pointers/slices must be valid per caller contract; `dist_read` wraps PG I/O in `SIFT_HOST_TRY`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_subtract_exec(
     cd: *const SiftPreaggCubeDesc,
@@ -263,7 +224,6 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
     dist_ctx: *mut c_void,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (c_cd, rv_ref, rd_ref, ok_p) = (&*cd, &*rv_c, &*reads, &mut *out_ok);
         *ok_p = false;
@@ -327,8 +287,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
                     mode: dref.mode,
                     count: dref.count,
                 };
-                let mut ptr = core::ptr::null();
-                let mut need_free = false;
+                let (mut ptr, mut need_free) = (core::ptr::null(), false);
                 let mut eb = SiftErrBuf::zeroed();
                 let st = read_fn(dist_ctx, &cref, &mut ptr, &mut need_free, &mut eb);
                 if st != SiftStatus::Ok {
@@ -362,11 +321,6 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
         Ok(())
     }
 }
-
-/// Applies integer measure repatching on `cells[..ncells]` (`sift_preagg_v2_repatch`).
-///
-/// # Safety
-/// All pointers and slices must be valid per caller contract.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_repatch_exec(
     cd: *const SiftPreaggCubeDesc,
@@ -379,14 +333,12 @@ pub unsafe fn sift_rs_preagg_v2_repatch_exec(
     nrows: u16,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (c_cd, rv_ref, ok_p) = (&*cd, &*rv_c, &mut *out_ok);
         *ok_p = false;
         let r_cd = c_cd.to_rust();
         let csize = r_cd.cell_size();
-        let nc = ncells as usize;
-        let nr = usize::from(nrows);
+        let (nc, nr) = (ncells as usize, usize::from(nrows));
         let (cells_sl, val_sl, null_sl) = (
             opt_slice_mut(cells_raw, nc * csize),
             opt_slice(values, nr),
@@ -406,11 +358,6 @@ pub unsafe fn sift_rs_preagg_v2_repatch_exec(
         Ok(())
     }
 }
-
-/// Computes newly-dead row ordinals (`cur \ prior`) for one granule (`build_read.c`).
-///
-/// # Safety
-/// Slices match caller counts; `diff_buf` covers `dead_max` entries; outputs writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_dv_granule_newly_dead(
     prior_rows: *const u16,
@@ -425,7 +372,6 @@ pub unsafe fn sift_rs_preagg_dv_granule_newly_dead(
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let dmax = dead_max.max(0) as usize;
-    // SAFETY: slices cover caller counts; outputs writable.
     let (pr, cr, dst, nd, ok_p) = unsafe {
         (
             opt_slice(prior_rows, nprior.max(0) as usize),
@@ -445,11 +391,6 @@ pub unsafe fn sift_rs_preagg_dv_granule_newly_dead(
     }
     Ok(())
 }
-
-/// Maps logical `want[..ncols]` to physical `phys_want[..part_ncols]` (`build_read.c`).
-///
-/// # Safety
-/// Slices match caller counts; `remap` is null or covers `ncols` entries.
 pub unsafe fn sift_rs_preagg_physical_columns(
     want: *const bool,
     ncols: c_int,
@@ -459,7 +400,6 @@ pub unsafe fn sift_rs_preagg_physical_columns(
 ) -> Result<(), sift_host::SiftError> {
     let nc = ncols.max(0) as usize;
     let pnc = part_ncols.max(0) as usize;
-    // SAFETY: slices cover caller counts.
     let (w_sl, rm_opt, pw_sl) = unsafe {
         (
             opt_slice(want, nc),

@@ -1,16 +1,3 @@
-//! Rust migration of `src/col/f2/agg/card.c` (part 2):
-//! unheld exception sampling, lazy per-column zone folding, histogram synthesis,
-//! `hydrate_chosen`, and `sift_f2_card_ensure_col`.
-
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::ffi::CSiftCardZone;
-use sift_abi::format::{SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_f2_agg::card_fold::scale_card_leaf_counts;
-
 use super::F2ColCardStats;
 use super::card::{
     CF2CardPart, CF2CardView, CSiftPlanSnapshot, CardPart, CardSample, SIFT_AGG_CARD_PARTS,
@@ -18,24 +5,26 @@ use super::card::{
 };
 use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::fill::pg_scan::CF2ScanRelMeta;
-use crate::scan::fill::pg_scan::ScanRelation;
-use crate::scan::fill::pg_scan::mcxt_cur;
-use crate::scan::fill::pg_scan::mcxt_switch;
-use crate::scan::fill::pg_scan::sift_f2e_pg_part_read_sec;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_create_small;
-use crate::scan::fill::pg_scan::sift_host_pg_mcxt_delete;
-use crate::scan::fill::pg_scan::sift_pg_card_op;
-use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
+use crate::consts::CARD_HIST_BUCKETS;
+use crate::scan::fill::pg_scan::{
+    CF2ScanRelMeta, ScanRelation, mcxt_cur, mcxt_switch, sift_f2e_pg_part_read_sec,
+    sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_card_op,
+    sift_pg_scan_rel_meta,
+};
 use crate::stats::card_shm::card_shm_update_col_impl;
 use crate::stats::colstat::CRelFileLocator;
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CSiftCardZone;
+use sift_abi::format::{SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_f2_agg::card_fold::scale_card_leaf_counts;
 use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
+use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_RANGE;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
-
-use crate::consts::CARD_HIST_BUCKETS;
-use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_RANGE;
 const SIFT_CSTAT_HAS_KEY_PRESENT: u16 = 1 << 2;
 use crate::consts::SIFT_CSTAT_HAS_HIST;
 const SIFT_CSTAT_SAMPLED: u16 = 1 << 6;
@@ -43,11 +32,9 @@ const SIFT_CSTAT_KEY_LEAF: u16 = 1 << 8;
 const SIFT_CZONE_KEY_NONE: u8 = 1;
 const SIFT_CZONE_KEY_ALL: u8 = 2;
 use sift_pg_f2_storage::consts::SEC_ZONES;
-
 #[inline]
 fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {
     for leaf in 0..ncols {
-        // SAFETY: `p.phys` covers `ncols` when non-null.
         let pc = if p.phys.is_null() {
             leaf as c_int
         } else {
@@ -59,7 +46,6 @@ fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {
     }
     -1
 }
-
 pub(super) unsafe fn sample_unheld(
     index: *mut HostRel,
     parts: &[CardPart],
@@ -68,12 +54,10 @@ pub(super) unsafe fn sample_unheld(
     unheld: &mut [f64],
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `parts` and `at` satisfy sample invariants.
     unsafe {
         for s in at {
             let p = &parts[s.part];
-            let mut matched_cols = Vec::new();
-            let mut matched_leaves = Vec::new();
+            let (mut matched_cols, mut matched_leaves) = (Vec::new(), Vec::new());
             let mut matched_entries = Vec::new();
             for e in sift_pg_base::guard::opt_slice(p.exc, p.nexc as usize) {
                 if e.granule != s.g {
@@ -115,9 +99,7 @@ pub(super) unsafe fn sample_unheld(
         }
     }
 }
-
 use crate::preagg::dist::zone_has_int_range;
-
 #[inline]
 const fn card_zone_of(z: &SiftZone) -> CSiftCardZone {
     let ints = zone_has_int_range(z);
@@ -135,7 +117,6 @@ const fn card_zone_of(z: &SiftZone) -> CSiftCardZone {
         flags,
     }
 }
-
 #[derive(Default)]
 struct ZoneFold {
     min: i64,
@@ -144,7 +125,6 @@ struct ZoneFold {
     rows: u64,
     null_rows: u64,
 }
-
 impl ZoneFold {
     fn add(&mut self, z: &CSiftCardZone, nrows: u32) {
         self.rows += u64::from(nrows);
@@ -157,12 +137,9 @@ impl ZoneFold {
         self.any = true;
     }
 }
-
 fn zone_shape(z: &[CSiftCardZone], nrows: &[u32], gmin: i64, gmax: i64) -> (f64, f64) {
     let range = (gmax as f64) - (gmin as f64);
-    let mut span = 0.0f64;
-    let mut pairs = 0i64;
-    let mut net = 0i64;
+    let (mut span, mut pairs, mut net) = (0.0f64, 0i64, 0i64);
     let mut prev: Option<i64> = None;
     let mut used = 0u32;
     for (zi, &nr) in z.iter().zip(nrows.iter()) {
@@ -197,7 +174,6 @@ fn zone_shape(z: &[CSiftCardZone], nrows: &[u32], gmin: i64, gmax: i64) -> (f64,
     };
     (overlap, mono)
 }
-
 fn zone_hist(
     z: &[CSiftCardZone],
     nrows: &[u32],
@@ -207,8 +183,7 @@ fn zone_hist(
     bounds: &mut [i64; CARD_HIST_BUCKETS + 1],
 ) -> usize {
     let mut steps: Vec<(i64, f64)> = Vec::with_capacity(z.len() * 2);
-    let mut total = 0.0f64;
-    let mut zones = 0u32;
+    let (mut total, mut zones) = (0.0f64, 0u32);
     for ((zi, &nr), &wt) in z.iter().zip(nrows.iter()).zip(weights.iter()) {
         if zi.nnull < nr {
             let w = f64::from(nr - zi.nnull) * wt;
@@ -224,9 +199,7 @@ fn zone_hist(
     }
     steps.sort_by_key(|&(at, _)| at);
     bounds[0] = gmin;
-    let mut acc = 0.0f64;
-    let mut dens = 0.0f64;
-    let mut j = 1usize;
+    let (mut acc, mut dens, mut j) = (0.0f64, 0.0f64, 1usize);
     for e in 0..steps.len().saturating_sub(1) {
         if j >= CARD_HIST_BUCKETS {
             break;
@@ -251,7 +224,6 @@ fn zone_hist(
     bounds[CARD_HIST_BUCKETS] = gmax;
     CARD_HIST_BUCKETS
 }
-
 struct LeafFold {
     z: Vec<CSiftCardZone>,
     nrows: Vec<u32>,
@@ -263,7 +235,6 @@ struct LeafFold {
     key_rows: f64,
     key_known: bool,
 }
-
 impl LeafFold {
     fn empty() -> Self {
         Self {
@@ -279,7 +250,6 @@ impl LeafFold {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fold_leaf(
     index: *mut HostRel,
@@ -291,7 +261,6 @@ unsafe fn fold_leaf(
     zf: &mut ZoneFold,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `index` and `parts` are valid.
     unsafe {
         let zsz = size_of::<SiftZone>() as u64;
         for pk in parts {
@@ -358,7 +327,6 @@ unsafe fn fold_leaf(
         }
     }
 }
-
 fn fill_leaf(
     cs: &mut F2ColCardStats,
     lf: &LeafFold,
@@ -403,16 +371,13 @@ fn fill_leaf(
     }
     cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
 }
-
 pub(super) unsafe fn copy_chosen_parts(
     fv: *mut CF2CardView,
     chosen: &[CardPart],
     ncols: usize,
 ) -> u64 {
-    // SAFETY: `fv.chosen` holds `SIFT_AGG_CARD_PARTS` entries; allocates in `fv.cx`.
     unsafe {
-        let cx = (*fv).cx;
-        let mut granules = 0u64;
+        let (cx, mut granules) = ((*fv).cx, 0u64);
         for (k, ch) in chosen.iter().enumerate() {
             let fp = &mut (*fv).chosen[k];
             fp.d = *ch.d;
@@ -434,7 +399,6 @@ pub(super) unsafe fn copy_chosen_parts(
         granules
     }
 }
-
 pub(super) unsafe fn count_and_choose_parts(
     rel: *mut HostRel,
     locator: CRelFileLocator,
@@ -444,7 +408,6 @@ pub(super) unsafe fn count_and_choose_parts(
     need_stats: bool,
     err: *mut SiftErrBuf,
 ) -> (u32, usize, u64) {
-    // SAFETY: `plan` covers `npartitions`.
     unsafe {
         let mut total_parts = 0u32;
         for i in 0..(plan.npartitions.max(0) as usize) {
@@ -465,14 +428,12 @@ pub(super) unsafe fn count_and_choose_parts(
         (total_parts, nchosen, read_rows)
     }
 }
-
 unsafe fn hydrate_chosen(
     rel: *mut HostRel,
     fv: *mut CF2CardView,
     work: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `rel`, `fv`, `work` are valid.
     unsafe {
         let plan_p = sift_pg_card_op(
             2,
@@ -524,17 +485,11 @@ unsafe fn hydrate_chosen(
         (*fv).needs_chosen = false;
     }
 }
-
-/// Direct C-ABI export of `sift_f2_card_ensure_col` (stored in `SiftCardStatsView.ensure_col`).
-///
-/// # Safety
-/// `s` must be a valid `F2CardView` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, col: u32) {
     if s.is_null() {
         return;
     }
-    // SAFETY: `F2CardView` has `SiftCardStatsView` at offset 0.
     unsafe {
         let fv = s.cast_mut().cast::<CF2CardView>();
         if col >= (*fv).view.ncols || *(*fv).col_loaded.add(col as usize) != 0 {
@@ -591,8 +546,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                     }
                     if !err_failed(eb) {
                         fill_leaf(cs, &lf, &zf, (*fv).all_parts, (*fv).live);
-                        let n_samp = (*fv).view.n_sample;
-                        let stride = (*fv).stride;
+                        let (n_samp, stride) = ((*fv).view.n_sample, (*fv).stride);
                         if !(*fv).sample_stale
                             && lf.zones
                             && lf.z.len() == (*fv).granules as usize

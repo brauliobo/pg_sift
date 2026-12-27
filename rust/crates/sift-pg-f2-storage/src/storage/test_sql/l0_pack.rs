@@ -1,14 +1,3 @@
-//! SQL test harnesses for `l0_stage` and `pack`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::{ptr, slice};
-use std::sync::Mutex;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::f2::manifest::fsm::repack::sift_rs_fsm_walk_list;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{
@@ -34,13 +23,18 @@ use crate::f2::storage::test_sql::host::{
     host_call, pg_usage,
 };
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
-
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::{ptr, slice};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_host::SiftError;
+use std::sync::Mutex;
 const F2T_FIRST_SLAB_BLKNO: u32 = 2;
 const F2T_OWNER_HEIGHT: i32 = 4;
 const F2T_PART_FLAG_PACKED_SLOT: u16 = 1 << 11;
 use crate::f2::storage::abi::consts::F2T_SOURCE_PAGE_PARTS;
 const F2T_FSM_CLASS_QUEUE: c_int = 11;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CRouteStats {
@@ -53,15 +47,12 @@ struct CRouteStats {
     stages: u64,
     deletes: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct COwnerStats {
     vals: [u64; 19],
 }
-
 use crate::f2::storage::test_sql::format_vis_zone::CF2tSourcePage;
-
 #[repr(C)]
 struct CTxnStagePrefix {
     cx: *mut c_void,
@@ -69,20 +60,17 @@ struct CTxnStagePrefix {
     _locator: [u32; 3],
     spec: CSiftPartSpec,
 }
-
 #[repr(C)]
 struct CPackExtVec {
     v: *mut sift_f2_fsm::wire::SiftFsmExtent,
     n: usize,
     cap: usize,
 }
-
 unsafe extern "C" {
     static mut sift_route_stats: CRouteStats;
     static sift_stage_sub_scans: u64;
     static sift_owner_stats: COwnerStats;
 }
-
 static PREV_ROUTE_USAGE: Mutex<PgUsage> = Mutex::new(PgUsage {
     shared_blks_hit: 0,
     shared_blks_read: 0,
@@ -92,16 +80,13 @@ static PREV_ROUTE_USAGE: Mutex<PgUsage> = Mutex::new(PgUsage {
     temp_blks_written: 0,
     wal_bytes: 0,
 });
-
 /* ---- l0_stage ---- */
-
 pub fn sql_stage_routes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let cur = pg_usage()?;
     let mut prev = match PREV_ROUTE_USAGE.lock() {
         Ok(g) => g,
         Err(p) => p.into_inner(),
     };
-    // SAFETY: single-threaded PG backend reads and zeroes test-only `sift_route_stats`.
     let s = unsafe {
         let copy = sift_route_stats;
         sift_route_stats = zeroed();
@@ -128,7 +113,6 @@ pub fn sql_stage_routes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     drop(prev);
     Ok(SqlRet::Datum(datum_record_i64s(fcinfo, &vals)?))
 }
-
 fn owns_declarations(spec: &CSiftPartSpec, cx: *mut c_void) -> Result<bool, SiftError> {
     let decls = [
         spec.preagg_decl,
@@ -148,21 +132,17 @@ fn owns_declarations(spec: &CSiftPartSpec, cx: *mut c_void) -> Result<bool, Sift
     }
     Ok(true)
 }
-
 pub fn sql_spec_owns_declarations(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
         let mut sc = F2tCall::default().p(0, rel.raw()).with_i([2]);
         host_call(110, &mut sc)?;
         let store = sc.p[1].cast::<CSiftF2Store>();
-
         sc.i[0] = 1;
         host_call(110, &mut sc)?;
         let f2rel = sc.p[1].cast::<CSiftF2Rel>();
-
         let mut stage_ptr = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st = sift_r3_stage_get(
@@ -181,9 +161,7 @@ pub fn sql_spec_owns_declarations(
         Ok(SqlRet::bool(ok))
     }
 }
-
 pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let spec = make_test_spec(false);
@@ -194,7 +172,6 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         let n = arg_i32(fcinfo, 1)?;
         let tid_base = arg_i64(fcinfo, 2)?;
         let mut changed = 0i32;
-
         for i in 0..n {
             let (array, before) = {
                 let arr = st_dels(stage_ptr);
@@ -218,7 +195,6 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         Ok(SqlRet::i32(changed))
     }
 }
-
 pub fn sql_l0_hot_dirs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let (_, entries) = read_all_partitions(rel.raw())?;
@@ -239,7 +215,6 @@ pub fn sql_l0_hot_dirs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
     }
     Ok(SqlRet::i32(n))
 }
-
 fn first_part_id(rel: *mut HostRel) -> Result<u64, SiftError> {
     let (_, entries) = read_all_partitions(rel)?;
     entries
@@ -247,25 +222,19 @@ fn first_part_id(rel: *mut HostRel) -> Result<u64, SiftError> {
         .map(|e| e.part_id)
         .ok_or_else(|| err_msg("no partition"))
 }
-
 pub fn sql_l0_hot_hold_fatal(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let pid = first_part_id(rel.raw())?;
-    // SAFETY: `sift_r3_l0_hot_test_hold_fatal` returns `SiftStatus`.
     unsafe { sift_r3_l0_hot_test_hold_fatal(rel.raw(), pid) }?;
     Ok(SqlRet::Void)
 }
-
 pub fn sql_l0_hot_holders(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let pid = first_part_id(rel.raw())?;
-    // SAFETY: `sift_l0_hot_test_holders` is non-throwing Rust.
     let n = unsafe { sift_l0_hot_test_holders(rel.raw(), pid) };
     Ok(SqlRet::i32(n as i32))
 }
-
 pub fn sql_l0_hot_promote(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_ROW_EXCL)?;
         let mut first: CSiftPartitionEntry = zeroed();
@@ -273,7 +242,6 @@ pub fn sql_l0_hot_promote(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
         fc.p[2] = (&raw mut first).cast();
         host_call(50, &mut fc)?;
         let mut hot = false;
-
         sift_r3_l0_hot_test_promote(
             rel.raw(),
             (&raw const first).cast(),
@@ -283,70 +251,59 @@ pub fn sql_l0_hot_promote(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
         Ok(SqlRet::bool(hot))
     }
 }
-
 pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
-    let (_, entries) = read_all_partitions(rel.raw())?;
-    let Some(e) = entries.first().copied() else {
-        return Ok(SqlRet::Null);
-    };
-    if !partentry_is_tail_backed(&e) {
-        return Ok(SqlRet::Null);
-    }
-    let tv = part_tail_read_rs(rel.raw(), &e, None)?;
-    if tv.l0_head == INVALID_BLOCK_NUMBER {
-        return Ok(SqlRet::Null);
-    }
-    let mut walked = CChainStamp::default();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    unsafe {
+        let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
+        let (_, entries) = read_all_partitions(rel.raw())?;
+        let Some(e) = entries.first().copied() else {
+            return Ok(SqlRet::Null);
+        };
+        if !partentry_is_tail_backed(&e) {
+            return Ok(SqlRet::Null);
+        }
+        let tv = part_tail_read_rs(rel.raw(), &e, None)?;
+        if tv.l0_head == INVALID_BLOCK_NUMBER {
+            return Ok(SqlRet::Null);
+        }
+        let mut walked = CChainStamp::default();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_r3_l0_slab_stamp(rel.raw(), e.part_id, tv.l0_head, &mut walked)
-        })
-    };
-    check_st(st, &eb)?;
-
-    let mut is_dir = false;
-    let st2 = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+        });
+        check_st(st, &eb)?;
+        let mut is_dir = false;
+        let st2 = crate::guard::run_ffi(&mut eb, || {
             sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, tv.l0_head, &mut is_dir)
-        })
-    };
-    check_st(st2, &eb)?;
-    let mut draining = INVALID_BLOCK_NUMBER;
-    if is_dir {
-        // SAFETY: `sift_r3_l0_hot_test_draining` returns `SiftStatus`.
-        unsafe { sift_r3_l0_hot_test_draining(rel.raw(), e.part_id, tv.l0_head, &mut draining) }?;
+        });
+        check_st(st2, &eb)?;
+        let mut draining = INVALID_BLOCK_NUMBER;
+        if is_dir {
+            (sift_r3_l0_hot_test_draining(rel.raw(), e.part_id, tv.l0_head, &mut draining))?;
+        }
+        let mut sealed = CChainStamp::default();
+        if draining != INVALID_BLOCK_NUMBER {
+            (sift_r3_l0_dir_stamp(rel.raw(), e.part_id, draining, (&raw mut sealed)))?;
+        }
+        drop(rel);
+        let vals = [
+            i64::from(tv.l0_head),
+            i64::from(tv.l0_pages),
+            tv.l0_rows as i64,
+            i64::from(walked.pages),
+            walked.count as i64,
+            i64::from(sealed.pages),
+            sealed.count as i64,
+        ];
+        Ok(SqlRet::Datum(datum_record_i64s(fcinfo, &vals)?))
     }
-    let mut sealed = CChainStamp::default();
-    if draining != INVALID_BLOCK_NUMBER {
-        // SAFETY: `sift_r3_l0_dir_stamp` returns `SiftStatus`.
-        unsafe { sift_r3_l0_dir_stamp(rel.raw(), e.part_id, draining, (&raw mut sealed)) }?;
-    }
-    drop(rel);
-    let vals = [
-        i64::from(tv.l0_head),
-        i64::from(tv.l0_pages),
-        tv.l0_rows as i64,
-        i64::from(walked.pages),
-        walked.count as i64,
-        i64::from(sealed.pages),
-        sealed.count as i64,
-    ];
-    Ok(SqlRet::Datum(datum_record_i64s(fcinfo, &vals)?))
 }
-
 pub fn sql_stage_sub_scans(_fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    // SAFETY: backend-local counter read.
     Ok(SqlRet::i64(unsafe { sift_stage_sub_scans as i64 }))
 }
-
 /* ---- pack ---- */
-
 pub fn sql_pack_rehome(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
-    let mut cursor = 0u64;
-    let mut total = 0i64;
+    let (mut cursor, mut total) = (0u64, 0i64);
     loop {
         let mut c = F2tCall::default()
             .p(0, rel.raw())
@@ -364,19 +321,16 @@ pub fn sql_pack_rehome(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
     }
     Ok(SqlRet::i64(total))
 }
-
 fn drain_parts(
     rel: *mut HostRel,
     batch: *mut c_void,
     e: &CSiftPartitionEntry,
     version: u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut sr = F2tCall::default().p(0, rel).with_b([true]);
         host_call(61, &mut sr)?;
         let sr_ptr = sr.p[1];
-
         let mut keep: CSiftPartDesc = zeroed();
         let res = (|| -> Result<(), SiftError> {
             let mut rc = F2tCall::default().p(0, sr_ptr);
@@ -416,7 +370,6 @@ fn drain_parts(
                 }
                 let mut ext = ptr::null_mut();
                 let mut next: c_int = 0;
-
                 sift_rs_tier_release_extents(
                     rel,
                     1,
@@ -439,7 +392,6 @@ fn drain_parts(
             let mut cc = F2tCall::default().p(0, cur);
             host_call(66, &mut cc)
         })();
-
         let mut end_c = F2tCall::default().p(0, sr_ptr);
         let _ = host_call(62, &mut end_c);
         res?;
@@ -450,10 +402,8 @@ fn drain_parts(
         host_call(58, &mut pc)
     }
 }
-
 pub fn sql_pack_drain(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    // SAFETY: `CSiftPartitionEntry` is POD.
     let mut e: CSiftPartitionEntry = unsafe { zeroed() };
     let mut fc = F2tCall::default().p(0, rel.raw()).with_u([1]);
     fc.p[2] = (&raw mut e).cast();
@@ -464,13 +414,11 @@ pub fn sql_pack_drain(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let version = fc.u[1];
     let mut rc = F2tCall::default().p(0, rel.raw());
     host_call(53, &mut rc)?;
-
     let mut bc = F2tCall::default()
         .ptrs((rel.raw(), (&raw const e).cast_mut()))
         .with_u([version]);
     host_call(55, &mut bc)?;
     let batch = bc.p[2];
-
     let res = (|| -> Result<bool, SiftError> {
         drain_parts(rel.raw(), batch, &e, version)?;
         let mut pc = F2tCall::default().p(0, batch);
@@ -481,32 +429,29 @@ pub fn sql_pack_drain(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let _ = host_call(60, &mut ec);
     Ok(SqlRet::bool(res?))
 }
-
 pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
-    let rel = open_idx_share_nolock(fcinfo)?;
-    let blk = arg_i64(fcinfo, 1)? as u32;
-    let mut sc = F2tCall::default().p(0, rel.raw());
-    host_call(82, &mut sc)?;
-    let root = sc.i[0];
-    let holdoff = sc.u[0];
-    let qhead = sc.u[1] as u32;
-
-    let mut queue = CPackExtVec {
-        v: ptr::null_mut(),
-        n: 0,
-        cap: 0,
-    };
-    let mut pages = CPackExtVec {
-        v: ptr::null_mut(),
-        n: 0,
-        cap: 0,
-    };
-    let nblocks = crate::f2::storage::test_sql::host::rel_info(rel.raw(), false)?.nblocks;
-    let mut tail_blk = INVALID_BLOCK_NUMBER;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_fsm_walk_list` returns `SiftStatus`.
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    unsafe {
+        let rel = open_idx_share_nolock(fcinfo)?;
+        let blk = arg_i64(fcinfo, 1)? as u32;
+        let mut sc = F2tCall::default().p(0, rel.raw());
+        host_call(82, &mut sc)?;
+        let root = sc.i[0];
+        let holdoff = sc.u[0];
+        let qhead = sc.u[1] as u32;
+        let mut queue = CPackExtVec {
+            v: ptr::null_mut(),
+            n: 0,
+            cap: 0,
+        };
+        let mut pages = CPackExtVec {
+            v: ptr::null_mut(),
+            n: 0,
+            cap: 0,
+        };
+        let nblocks = crate::f2::storage::test_sql::host::rel_info(rel.raw(), false)?.nblocks;
+        let mut tail_blk = INVALID_BLOCK_NUMBER;
+        let mut eb = SiftErrBuf::zeroed();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_fsm_walk_list(
                 rel.raw(),
                 qhead,
@@ -516,28 +461,24 @@ pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 (&raw mut pages).cast(),
                 &mut tail_blk,
             )
-        })
-    };
-    let mut rel_c = F2tCall::default().with_i([root]).with_u([holdoff]);
-    let _ = host_call(87, &mut rel_c);
-    check_st(st, &eb)?;
-
-    let mut count = 0i32;
-    if queue.n > 0 && !queue.v.is_null() {
-        // SAFETY: `queue.v` has `queue.n` valid `CExtent` entries.
-        let qs = unsafe { slice::from_raw_parts(queue.v, queue.n) };
-        for ex in qs {
-            if blk >= ex.start && blk - ex.start < ex.nblocks {
-                count += 1;
+        });
+        let mut rel_c = F2tCall::default().with_i([root]).with_u([holdoff]);
+        let _ = host_call(87, &mut rel_c);
+        check_st(st, &eb)?;
+        let mut count = 0i32;
+        if queue.n > 0 && !queue.v.is_null() {
+            let qs = slice::from_raw_parts(queue.v, queue.n);
+            for ex in qs {
+                if blk >= ex.start && blk - ex.start < ex.nblocks {
+                    count += 1;
+                }
             }
         }
+        Ok(SqlRet::i32(count))
     }
-    Ok(SqlRet::i32(count))
 }
-
 pub fn sql_pack_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let u = pg_usage()?;
-    // SAFETY: backend-local `sift_owner_stats`.
     let ow = unsafe { sift_owner_stats.vals };
     let mut vals = [0i64; 26];
     for i in 0..19 {

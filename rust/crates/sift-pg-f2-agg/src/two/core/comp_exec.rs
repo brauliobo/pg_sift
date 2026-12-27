@@ -1,17 +1,11 @@
-//! Two-level preagg companion/lookup/zone granule verification and cursor execution.
-
-use super::comp::*;
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_f2_agg::two_preagg::comp_exec::{
-    comp_index_build, comp_index_probe, comp_index_table_size, enum_hash_slot_count,
-    lookup_advance_cartesian, lookup_row_mult, two_need_nn_elems,
+use super::abi::{
+    CInterval, CSiftTwoBinPred, CTwoCompIndex, CTwoLookupKey, CTwoPartBind, CTwoPreaggCtx,
+    TWO_MAX_AGGS, TWO_MUNIT_DAY, TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID,
+    TWO_STAR_MAX_DIMS, TWO_ZONE_KEY_ALL_PRESENT, TWO_ZONE_KEY_EXACT, cell_day, pag_cell_size,
+    pag_group, pag_measure, stored_slot, zone_has_int_range,
 };
-
+use super::comp::*;
+use super::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_set_covers_i64};
 use crate::common::err_failed;
 use crate::map::cohort_kmap::two_preagg_pair_verify_null_sub;
 use crate::preagg::cells::CSiftPreaggMeasure;
@@ -23,6 +17,14 @@ use crate::preagg::elem_month::{
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::shared::cache::two_preagg_shared_comp_get;
 use crate::two::star_read::CSiftPreaggReadSpec;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_f2_agg::two_preagg::comp_exec::{
+    comp_index_build, comp_index_probe, comp_index_table_size, enum_hash_slot_count,
+    lookup_advance_cartesian, lookup_row_mult, two_need_nn_elems,
+};
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_month_unit_stride, sift_agg_shift_date,
@@ -36,15 +38,6 @@ use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-
-use super::abi::{
-    CInterval, CSiftTwoBinPred, CTwoCompIndex, CTwoLookupKey, CTwoPartBind, CTwoPreaggCtx,
-    TWO_MAX_AGGS, TWO_MUNIT_DAY, TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID,
-    TWO_STAR_MAX_DIMS, TWO_ZONE_KEY_ALL_PRESENT, TWO_ZONE_KEY_EXACT, cell_day, pag_cell_size,
-    pag_group, pag_measure, stored_slot, zone_has_int_range,
-};
-use super::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_set_covers_i64};
-
 pub(crate) unsafe fn zone_key_ok(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
@@ -53,7 +46,6 @@ pub(crate) unsafe fn zone_key_ok(
     done: &mut bool,
     membership: *const CSiftStarDim,
 ) -> bool {
-    // SAFETY: `o` is valid.
     unsafe {
         let offer = &*o;
         if offer.gd.is_null() {
@@ -74,8 +66,7 @@ pub(crate) unsafe fn zone_key_ok(
         if z.nnull != 0 || !zone_has_int_range(z) {
             return false;
         }
-        let zmin = z.lo_bits as i64;
-        let zmax = z.hi_bits as i64;
+        let (zmin, zmax) = (z.lo_bits as i64, z.hi_bits as i64);
         if zmin == zmax {
             return true;
         }
@@ -87,14 +78,12 @@ pub(crate) unsafe fn zone_key_ok(
         false
     }
 }
-
 unsafe fn lookup_key_gran_ok(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     key: *mut CTwoLookupKey,
     membership: *const CSiftStarDim,
 ) -> bool {
-    // SAFETY: `key` and `o` are valid.
     unsafe {
         let k = &mut *key;
         if k.zleaf < 0 {
@@ -112,7 +101,6 @@ unsafe fn lookup_key_gran_ok(
             )
     }
 }
-
 pub(crate) unsafe fn two_preagg_build_comp_index(
     pb: &CTwoPartBind,
     cd: &CSiftPreaggCubeDesc,
@@ -120,12 +108,10 @@ pub(crate) unsafe fn two_preagg_build_comp_index(
     out: &mut CTwoCompIndex,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `pb.pp` and `comp_gran` are valid.
     unsafe {
         let ccd_ptr =
             &(*pb.pp).cube[pb.comp_cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-        let ccd = &*ccd_ptr;
-        let cg = &*comp_gran;
+        let (ccd, cg) = (&*ccd_ptr, &*comp_gran);
         let size = comp_index_table_size(cg.ncells);
         let slots = sift_f2pg_two_mcxt_alloc(
             ptr::null_mut(),
@@ -164,7 +150,6 @@ pub(crate) unsafe fn two_preagg_build_comp_index(
         };
     }
 }
-
 unsafe fn cell_shift_safe(
     ctx: &mut CTwoPreaggCtx,
     cd: *const CSiftPreaggCubeDesc,
@@ -172,7 +157,6 @@ unsafe fn cell_shift_safe(
     nmatch: u32,
     d0: i32,
 ) -> bool {
-    // SAFETY: `ctx.ext`, `ctx.u`, `cd`, `grp` are valid.
     unsafe {
         let ext = &*ctx.ext;
         if ext.month_iv_pay < 0 {
@@ -222,7 +206,6 @@ unsafe fn cell_shift_safe(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_verify_ext_gran(
     ctx: &mut CTwoPreaggCtx,
@@ -241,11 +224,8 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
     if ctx.ext.is_null() {
         return true;
     }
-    // SAFETY: `ctx`, `o`, `cd`, `gran`, `sel` are valid.
     unsafe {
-        let ext = &*ctx.ext;
-        let offer = &*o;
-        let cdr = &*cd;
+        let (ext, offer, cdr) = (&*ctx.ext, &*o, &*cd);
         let check_shift = ext.has_month && ext.month_shifted;
         let check_zleaf =
             |ctx: &mut CTwoPreaggCtx, zl: c_int, z: &mut *const CSiftZone, zd: &mut bool| -> bool {
@@ -447,7 +427,6 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
         true
     }
 }
-
 unsafe fn lookup_head(
     dim: *const CSiftStarDim,
     bind: &CTwoLookupKey,
@@ -456,7 +435,6 @@ unsafe fn lookup_head(
     grp: &CSiftPreaggGroupHdr,
 ) -> u32 {
     let k = bind.dim;
-    // SAFETY: `bind.zones`, `o.gd`, `cd` are valid when referenced.
     unsafe {
         let (valid, key) = if k >= 0 {
             let ku = k as usize;
@@ -481,7 +459,6 @@ unsafe fn lookup_head(
         sift_star_probe_i64(dim, key, valid)
     }
 }
-
 pub(crate) unsafe fn two_preagg_entity_gran_ok(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -491,10 +468,8 @@ pub(crate) unsafe fn two_preagg_entity_gran_ok(
     }
     let ekp = &raw mut ctx.pb.entity_key;
     let estar = ctx.sp.entity_star;
-    // SAFETY: `ctx` and `o` are valid.
     unsafe { lookup_key_gran_ok(ctx, o, ekp, estar) }
 }
-
 pub(crate) fn two_preagg_entity_present(
     ctx: &CTwoPreaggCtx,
     o: &CSiftF2GranOffer,
@@ -503,7 +478,6 @@ pub(crate) fn two_preagg_entity_present(
     if ctx.sp.entity_star.is_null() || ctx.sp.entity_raw_leaf < 0 {
         return true;
     }
-    // SAFETY: `ctx.pb.pp` valid when `entity_key.dim >= 0`.
     unsafe {
         let cd = if ctx.pb.entity_key.dim >= 0 {
             &(*ctx.pb.pp).cube[ctx.pb.cube as usize] as *const _ as *const CSiftPreaggCubeDesc
@@ -513,7 +487,6 @@ pub(crate) fn two_preagg_entity_present(
         lookup_head(ctx.sp.entity_star, &ctx.pb.entity_key, o, cd, grp) != 0
     }
 }
-
 pub(crate) fn two_preagg_lookup_rows(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
@@ -521,7 +494,6 @@ pub(crate) fn two_preagg_lookup_rows(
     grp: &CSiftPreaggGroupHdr,
     first: &mut [u32; TWO_STAR_MAX_DIMS],
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ldims = if ctx.ext.is_null() {
             0
@@ -531,7 +503,6 @@ pub(crate) fn two_preagg_lookup_rows(
         if ldims == 0 {
             return true;
         }
-
         let cd = if !pb.pp.is_null() && pb.cube >= 0 {
             &(*pb.pp).cube[pb.cube as usize] as *const _ as *const CSiftPreaggCubeDesc
         } else {
@@ -553,46 +524,43 @@ pub(crate) fn two_preagg_lookup_rows(
         true
     }
 }
-
 fn lookup_row_mult_dim(dim: &CSiftStarDim, r: u32, pay_mask: u32) -> u32 {
-    // SAFETY: `dim.next` covers `dim.nrows`.
-    let nx = unsafe { opt_slice(dim.next, dim.nrows as usize) };
-    lookup_row_mult(dim.unique_keys, nx, r, pay_mask, |a, b, pm| {
-        // SAFETY: `dim` is valid.
-        unsafe { sift_two_payload_equal(dim, a, b, pm) }
-    })
+    unsafe {
+        let nx = opt_slice(dim.next, dim.nrows as usize);
+        lookup_row_mult(dim.unique_keys, nx, r, pay_mask, |a, b, pm| {
+            sift_two_payload_equal(dim, a, b, pm)
+        })
+    }
 }
-
 pub(crate) fn two_preagg_lookup_init_mult(
     ctx: &mut CTwoPreaggCtx,
     first: &[u32; TWO_STAR_MAX_DIMS],
 ) {
-    let ldims = if ctx.ext.is_null() {
-        0
-    } else {
-        // SAFETY: `ctx.ext` checked non-null.
-        unsafe { (*ctx.ext).lookup_dims }
-    };
-    ctx.lookup_mult = 1;
-    let mut m = ldims;
-    while m != 0 {
-        let d = m.trailing_zeros() as usize;
-        m &= m - 1;
-        ctx.lookup_row[d] = first[d];
-        if ((ctx.sp.lookup_expand >> (d as u32)) & 1) != 0 {
-            // SAFETY: `ctx.u->pipe->dim[d]` and `ctx.ext` are valid.
-            let mult = unsafe {
-                let dim = &*(*(*ctx.u).pipe).dim[d];
-                lookup_row_mult_dim(dim, first[d], (*ctx.ext).lookup_group_pay[d])
-            };
-            ctx.lookup_dim_mult[d] = mult;
-            ctx.lookup_mult *= u64::from(mult);
+    unsafe {
+        let ldims = if ctx.ext.is_null() {
+            0
         } else {
-            ctx.lookup_dim_mult[d] = 1;
+            (*ctx.ext).lookup_dims
+        };
+        ctx.lookup_mult = 1;
+        let mut m = ldims;
+        while m != 0 {
+            let d = m.trailing_zeros() as usize;
+            m &= m - 1;
+            ctx.lookup_row[d] = first[d];
+            if ((ctx.sp.lookup_expand >> (d as u32)) & 1) != 0 {
+                let mult = {
+                    let dim = &*(*(*ctx.u).pipe).dim[d];
+                    lookup_row_mult_dim(dim, first[d], (*ctx.ext).lookup_group_pay[d])
+                };
+                ctx.lookup_dim_mult[d] = mult;
+                ctx.lookup_mult *= u64::from(mult);
+            } else {
+                ctx.lookup_dim_mult[d] = 1;
+            }
         }
     }
 }
-
 pub(crate) fn two_preagg_lookup_next(
     ctx: &mut CTwoPreaggCtx,
     first: &[u32; TWO_STAR_MAX_DIMS],
@@ -600,7 +568,6 @@ pub(crate) fn two_preagg_lookup_next(
     if ctx.sp.lookup_expand == 0 {
         return false;
     }
-    // SAFETY: `ctx.u->pipe` and `ctx.ext` are valid.
     unsafe {
         let pipe = &*(*ctx.u).pipe;
         let ext = &*ctx.ext;
@@ -630,14 +597,12 @@ pub(crate) fn two_preagg_lookup_next(
         }
     }
 }
-
 pub(crate) unsafe fn two_preagg_comp_count(
     pb: &CTwoPartBind,
     ix: &CTwoCompIndex,
     grp: *const CSiftPreaggGroupHdr,
     agg: usize,
 ) -> u64 {
-    // SAFETY: `pb.pp` and `grp` are valid.
     unsafe {
         let cd = &*(&(*pb.pp).cube[pb.cube as usize] as *const _ as *const CSiftPreaggCubeDesc);
         let fval = pb.filter_code[agg];
@@ -683,14 +648,12 @@ pub(crate) unsafe fn two_preagg_comp_count(
         )
     }
 }
-
 pub(crate) fn two_preagg_compile_bin_mask(
     cd: &CSiftPreaggCubeDesc,
     bp: &CSiftTwoBinPred,
     mask_out: &mut u8,
 ) -> bool {
     let want = if bp.want_nonnull { 31 } else { 63 };
-    // SAFETY: direct Rust call into `f2f_scope_unnest_ffi`.
     unsafe {
         sift_f2_unnest_bin_mask(
             cd.bin_cut.as_ptr(),
@@ -700,7 +663,6 @@ pub(crate) fn two_preagg_compile_bin_mask(
         )
     }
 }
-
 pub(crate) unsafe fn two_preagg_verify_month_unit(
     ctx: &mut CTwoPreaggCtx,
     cd: *const CSiftPreaggCubeDesc,
@@ -712,7 +674,6 @@ pub(crate) unsafe fn two_preagg_verify_month_unit(
     if ctx.ext.is_null() {
         return true;
     }
-    // SAFETY: `ctx.ext`, `cd`, `gran`, `sel` are valid.
     unsafe {
         let ext = &*ctx.ext;
         if !ext.has_month || ext.month_unit == TWO_MUNIT_MONTH || ext.month_unit == TWO_MUNIT_DAY {

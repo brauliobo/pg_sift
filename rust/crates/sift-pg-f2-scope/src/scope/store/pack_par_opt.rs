@@ -1,17 +1,3 @@
-//! Reusable sub-chunk & optional-stream packers replacing the second half of
-//! `src/col/f2/scope/pack_par.c`.
-
-use core::mem::size_of;
-use core::sync::atomic::{AtomicBool, AtomicU32};
-use core::{ptr, slice};
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_scope_store::chunk_wire::{
-    SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_RAW_BIT, SIFT_SCOPE_OPT_VAR_BIT, SIFT_SCOPE_SUB_PLANES,
-};
-use sift_f2_wire::page::crc32c;
-use sift_host::SiftError;
-
 use super::pack_par::{
     PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, emit_sub, pack_slots, par_raw_read, run_pack_window,
     sift_f2b_hook_pack_threads,
@@ -21,25 +7,29 @@ use super::{
     host_palloc, host_pfree, status_to_err,
 };
 use crate::c::{sift_host_alloc, sift_host_colz_bound, sift_host_realloc};
-use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
-use crate::scope::store::chunk::part_pack::sift_rs_f2b_opt_compress_sub;
-use crate::scope::store::chunk::part_pack::sift_rs_f2b_opt_prepare_sub;
-use crate::scope::store::chunk::part_pack::sift_rs_f2b_opt_read_old_ents;
-use crate::scope::store::chunk::planes_io::le_u16;
-use crate::scope::store::chunk::planes_io::le_u32;
-use crate::scope::store::chunk::planes_io::le_u64;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_add_len;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_mark_reused;
-use crate::scope::store::chunk::planes_io::sift_f2b_hook_write_meta;
-use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::chunk::tree_types::CScopePackedRange;
-use crate::scope::store::chunk::tree_types::CScopeSubChunk;
-use crate::scope::store::chunk::tree_types::CScopeSubIndexPatch;
-
 use crate::f2::consts::{
     SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_VER, SIFT_OPT_STREAM_VER_V2,
 };
-
+use crate::scope::store::chunk::part_pack::{
+    CScopeOptSubEntry, sift_rs_f2b_opt_compress_sub, sift_rs_f2b_opt_prepare_sub,
+    sift_rs_f2b_opt_read_old_ents,
+};
+use crate::scope::store::chunk::planes_io::{
+    le_u16, le_u32, le_u64, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
+    sift_f2b_hook_write_meta,
+};
+use crate::scope::store::chunk::tree_types::{
+    CScopeChunkReader, CScopePackedRange, CScopeSubChunk, CScopeSubIndexPatch,
+};
+use core::mem::size_of;
+use core::sync::atomic::{AtomicBool, AtomicU32};
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f2_scope_store::chunk_wire::{
+    SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_RAW_BIT, SIFT_SCOPE_OPT_VAR_BIT, SIFT_SCOPE_SUB_PLANES,
+};
+use sift_f2_wire::page::crc32c;
+use sift_host::SiftError;
 fn spans_match_range(
     a: &[CScopePlaneSpan],
     a_base: u64,
@@ -48,10 +38,8 @@ fn spans_match_range(
     b_base: u64,
     b_len: u64,
 ) -> bool {
-    let mut ia = 0usize;
-    let mut ib = 0usize;
-    let a_end = a_base + a_len;
-    let b_end = b_base + b_len;
+    let (mut ia, mut ib) = (0usize, 0usize);
+    let (a_end, b_end) = (a_base + a_len, b_base + b_len);
     while ia < a.len() || ib < b.len() {
         while ia < a.len()
             && (u64::from(a[ia].off) + u64::from(a[ia].nrec) * u64::from(a[ia].width) <= a_base
@@ -80,11 +68,6 @@ fn spans_match_range(
     }
     true
 }
-
-/// Replaces `sift_scope_pack_or_reuse_subs` (`src/col/f2/scope/pack_par.c`).
-///
-/// # Safety
-/// All non-optional pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
     raw_obj: *const CSiftScopeSection,
     start: u64,
@@ -102,14 +85,11 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
     patch: *mut CScopeSubIndexPatch,
     bytes_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (base_off, _, _, ref_reused) = super::scope_write_meta(out);
-
         *patch = CScopeSubIndexPatch::default();
         *new_blob_off = base_off;
         *bytes_out = 0;
-
         if raw_len == 0 {
             return Ok(());
         }
@@ -140,12 +120,10 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
                     if same {
                         *new_blob_off = old_blob_off;
                         *bytes_out = old_blob_len;
-
                         return Ok(());
                     }
                 }
                 let mut nb = [0u8; 4];
-
                 crate::scope::store::pg_leaf::ctree_packed_read(
                     old_ctree.cast(),
                     old_blob_off,
@@ -160,7 +138,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
                 }
             }
         }
-
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
         let nsub64 = raw_len.div_ceil(chunk_b);
         if nsub64 > (MAX_ALLOC_SIZE / size_of::<CScopeSubChunk>()) as u64 {
@@ -175,7 +152,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
         if old_nsub > 0 {
             old_idx.resize(old_nsub as usize, CScopeSubChunk::default());
             let ob = (old_nsub as usize) * size_of::<CScopeSubChunk>();
-
             crate::scope::store::pg_leaf::ctree_packed_read(
                 old_ctree.cast(),
                 old_blob_off + 4,
@@ -204,11 +180,9 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
             if same {
                 *new_blob_off = old_blob_off;
                 *bytes_out = old_blob_len;
-
                 return Ok(());
             }
         }
-
         let idx_bytes = (nsub as usize) * size_of::<CScopeSubChunk>();
         let new_idx_ptr = host_palloc(idx_bytes, true)?.cast::<CScopeSubChunk>();
         let new_idx = slice::from_raw_parts_mut(new_idx_ptr, nsub as usize);
@@ -216,7 +190,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
         super::write_scope_data(out.cast(), (&raw const nsub).cast(), 4)?;
         let idx_off = base_off + 4;
         super::write_scope_data(out.cast(), new_idx_ptr.cast(), idx_bytes as u64)?;
-
         let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES)
             .max(SIFT_SCOPE_CHUNK_BYTES);
         let wsubs = pack_slots(nsub, cap, false);
@@ -229,7 +202,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
             Vec::new()
         };
         let mut subs = vec![PackedSub::default(); wsubs as usize];
-
         let mut first = 0u32;
         while first < nsub {
             crate::pg::check_interrupts()?;
@@ -301,7 +273,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
             first += wsubs;
         }
         let end_len = super::scope_write_meta(out).0;
-
         *patch = CScopeSubIndexPatch {
             idx_off,
             nsub,
@@ -309,15 +280,9 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
             index: new_idx_ptr,
         };
         *bytes_out = end_len - base_off;
-
         Ok(())
     }
 }
-
-/// Replaces `sift_scope_opt_copy_old_sub` (`src/col/f2/scope/pack_par.c`).
-///
-/// # Safety
-/// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
     old_ctree: *mut CScopeChunkReader,
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -329,7 +294,6 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
     comp_cap: &mut usize,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oe = *old_ent;
         let clen = oe.comp_len & !SIFT_SCOPE_OPT_RAW_BIT;
@@ -358,7 +322,6 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
             *buf_ref = new_p.cast::<u8>();
             *cap_ref = clen as usize;
         }
-
         crate::scope::store::pg_leaf::ctree_packed_read(
             old_ctree.cast(),
             old_blob_off + oe.blob_off,
@@ -366,14 +329,11 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
             (*buf_ref).cast(),
         )?;
         super::write_scope_data(out, (*buf_ref).cast(), u64::from(clen))?;
-
         (*ent).comp_len = oe.comp_len;
         *ok_out = true;
-
         Ok(())
     }
 }
-
 fn opt_try_cow_reuse(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     base_off: u64,
@@ -382,7 +342,6 @@ fn opt_try_cow_reuse(
     old_blob_off: u64,
     old_blob_len: u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let clen = old_ent.comp_len & !SIFT_SCOPE_OPT_RAW_BIT;
         let (cur_len, _, has_mark_reused, _) = super::scope_write_meta(out);
@@ -409,11 +368,6 @@ fn opt_try_cow_reuse(
         Ok(true)
     }
 }
-
-/// Replaces `sift_scope_pack_opt_subs` (`src/col/f2/scope/pack_par.c`).
-///
-/// # Safety
-/// All non-optional pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     raw_obj: *const CSiftScopeSection,
     start: u64,
@@ -431,11 +385,9 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     patch: *mut CScopeSubIndexPatch,
     bytes_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut base_off, mut has_mark, mut has_mark_reused, mut _rr) =
             (0u64, false, false, false);
-
         sift_f2b_hook_write_meta(
             out,
             &mut base_off,
@@ -446,7 +398,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         *patch = CScopeSubIndexPatch::default();
         *new_blob_off = base_off;
         *bytes_out = 0;
-
         if raw_len == 0 {
             return Ok(());
         }
@@ -527,7 +478,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
             }
             (nr, ro, ro, start + ro)
         };
-
         let mut rbytes = vec![0u8; (ft_nrestarts as usize) * 8];
         par_raw_read(raw_obj, restarts_abs, &mut rbytes)?;
         let mut restarts = Vec::with_capacity(ft_nrestarts as usize);
@@ -555,10 +505,8 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                 max_sub,
             );
         }
-
         let mut old_cnt = 0u32;
         let mut old_ptr = ptr::null_mut();
-
         sift_rs_f2b_opt_read_old_ents(
             old_ctree.cast(),
             old_blob_off,
@@ -571,7 +519,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
             old_ents.extend_from_slice(slice::from_raw_parts(old_ptr, old_cnt as usize));
             host_pfree(old_ptr);
         }
-
         sift_f2b_hook_write_meta(
             out,
             &mut base_off,
@@ -581,12 +528,10 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         );
         let marker = SIFT_SCOPE_OPT_VAR_BIT;
         super::write_scope_data(out, (&raw const marker).cast(), 4)?;
-
         let mut raw_buf = ptr::null_mut();
         let mut raw_cap = 0usize;
         let mut comp_buf: *mut u8 = ptr::null_mut();
         let mut comp_cap = 0usize;
-
         for (i, ent) in ents.iter_mut().enumerate() {
             crate::pg::check_interrupts()?;
             let rlen = ent.raw_len;
@@ -605,7 +550,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                 }
             }
             let mut crc = 0u32;
-
             sift_rs_f2b_opt_prepare_sub(
                 out,
                 base_off,
@@ -624,7 +568,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                 if opt_try_cow_reuse(out, base_off, ent, oe, old_blob_off, old_blob_len)? {
                     continue;
                 }
-
                 sift_rs_f2b_opt_copy_old_sub(
                     old_ctree,
                     out,
@@ -649,7 +592,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                 )?;
             }
             let mut cur_len = 0u64;
-
             sift_f2b_hook_write_meta(
                 out,
                 &mut cur_len,
@@ -661,12 +603,9 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         }
         let cnt = ents.len() as u32;
         crate::scope::store::chunk::opt_pack::finish_opt_entries(out, &ents, cnt)?;
-
         host_pfree(raw_buf);
         host_pfree(comp_buf);
-
         let mut final_len = 0u64;
-
         sift_f2b_hook_write_meta(
             out,
             &mut final_len,
@@ -675,7 +614,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
             &mut _rr,
         );
         *bytes_out = final_len - base_off;
-
         Ok(())
     }
 }

@@ -1,31 +1,21 @@
-//! Replaces `src/host_pg/plan_bridge_qual_fuse.c`:
-//! fuse lead-key extraction/union & qual sets, calendar step & run grouping,
-//! timezone resolution, and JSONB exception reading / float-to-int casts.
-
 use super::backend;
 use super::backend::query;
+use super::{
+    PB_TAG_RELABEL as TAG_RELABEL, list_len, list_nth, node_tag, pg_expr_walk, pg_pstrdup,
+};
+use crate::abi::consts::USECS_PER_MINUTE;
+use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 use crate::plan::host::pg;
-
 use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::pg::{
     INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC,
 };
-
+use sift_agg_vexpr::cal::USECS_PER_HOUR;
 use sift_host::SiftError;
 use sift_plan_ir::{
     bin_step_gcd, calendar_values_count, json_float_to_int, step_runs_group, step_unit_lookup,
 };
-
-use super::{
-    PB_TAG_RELABEL as TAG_RELABEL, list_len, list_nth, node_tag, pg_expr_walk, pg_pstrdup,
-};
-use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
-
-use crate::abi::consts::USECS_PER_MINUTE;
-use sift_agg_vexpr::cal::USECS_PER_HOUR;
-
 const F_DATE_TRUNC_TS: u64 = 2020;
 const F_DATE_TRUNC_TSTZ: u64 = 1217;
 const F_DATE_TRUNC_TSTZ_TZ: u64 = 1284;
@@ -40,25 +30,18 @@ const F_DATE_TSTZ: u64 = 1178;
 const F_DATE_BIN_TS: u64 = 6177;
 const F_DATE_BIN_TSTZ: u64 = 6178;
 const F_TIMEZONE_TEXT_TSTZ: u64 = 1159;
-
-// ============================================================================
-// 2. Calendar Step & Run Grouping
-// ============================================================================
-
 #[derive(Copy, Clone, Default)]
 struct StepUnit {
     us: i64,
     len: f64,
     cycle: i32,
 }
-
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum StepClock {
     Any,
     Session,
     Instant,
 }
-
 struct StepCtx {
     relid: u32,
     col: *const c_void,
@@ -68,7 +51,6 @@ struct StepCtx {
     step: i64,
     ok: bool,
 }
-
 fn unit_of(f: *const c_void, is_field: bool) -> Result<Option<StepUnit>, SiftError> {
     let fi = query::tail::op_func_info(f.cast_mut());
     if fi.args.is_null() {
@@ -83,7 +65,6 @@ fn unit_of(f: *const c_void, is_field: bool) -> Result<Option<StepUnit>, SiftErr
         return Ok(None);
     }
     let text = backend::run::tail::constant_text(k)?;
-    // SAFETY: `TextDatumGetCString` returns NUL-terminated string.
     let s = unsafe { CStr::from_ptr(text.cast::<c_char>()) }
         .to_str()
         .unwrap_or("");
@@ -93,7 +74,6 @@ fn unit_of(f: *const c_void, is_field: bool) -> Result<Option<StepUnit>, SiftErr
         cycle: u.cycle,
     }))
 }
-
 fn bin_step(f: *const c_void) -> Result<i64, SiftError> {
     let fi = query::tail::op_func_info(f.cast_mut());
     let s = list_nth(fi.args, 0);
@@ -107,7 +87,6 @@ fn bin_step(f: *const c_void) -> Result<i64, SiftError> {
     };
     Ok(bin_step_gcd(months, days, time, origin))
 }
-
 pub fn utc_zone_rs(e: *const c_void) -> Result<bool, SiftError> {
     if e.is_null() || node_tag(e) != TAG_CONST {
         return Ok(false);
@@ -123,7 +102,6 @@ pub fn utc_zone_rs(e: *const c_void) -> Result<bool, SiftError> {
     qa.execute()?;
     Ok(qa.valid != 0)
 }
-
 fn call_step(n: *const c_void) -> Result<(i64, *const c_void, bool, bool), SiftError> {
     if n.is_null() || node_tag(n) != TAG_FUNCEXPR {
         return Ok((0, ptr::null(), false, false));
@@ -160,7 +138,6 @@ fn call_step(n: *const c_void) -> Result<(i64, *const c_void, bool, bool), SiftE
         _ => Ok((0, last, false, false)),
     }
 }
-
 fn column_of(
     mut n: *const c_void,
     relid: u32,
@@ -192,7 +169,6 @@ fn column_of(
     }
     Ok((None, instant))
 }
-
 fn chain_step(c: &mut StepCtx, n: *const c_void) -> Result<i64, SiftError> {
     let (own, arg, bin, instant) = call_step(n)?;
     if own == 0 {
@@ -238,7 +214,6 @@ fn chain_step(c: &mut StepCtx, n: *const c_void) -> Result<i64, SiftError> {
         inner.max(own)
     })
 }
-
 fn step_walk(n: *mut c_void, c: &mut StepCtx) -> Result<bool, SiftError> {
     if n.is_null() || !c.ok {
         return Ok(false);
@@ -254,7 +229,6 @@ fn step_walk(n: *mut c_void, c: &mut StepCtx) -> Result<bool, SiftError> {
     }
     pg_expr_walk(n, &mut |child| step_walk(child, c))
 }
-
 pub fn calendar_step_rs(
     e: *const c_void,
     relid: u32,
@@ -274,14 +248,12 @@ pub fn calendar_step_rs(
     }
     Ok((c.step, c.col, c.clock == StepClock::Session))
 }
-
 #[derive(Default)]
 struct CalUnits {
     finest: Option<StepUnit>,
     calls: i32,
     bare: bool,
 }
-
 fn call_unit(n: *const c_void) -> Result<Option<StepUnit>, SiftError> {
     if n.is_null() || node_tag(n) != TAG_FUNCEXPR {
         return Ok(None);
@@ -306,7 +278,6 @@ fn call_unit(n: *const c_void) -> Result<Option<StepUnit>, SiftError> {
         _ => Ok(None),
     }
 }
-
 fn units_walk(n: *mut c_void, cu: &mut CalUnits) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -331,7 +302,6 @@ fn units_walk(n: *mut c_void, cu: &mut CalUnits) -> Result<bool, SiftError> {
     }
     pg_expr_walk(n, &mut |child| units_walk(child, cu))
 }
-
 pub fn calendar_values_rs(e: *const c_void, span_us: f64) -> Result<f64, SiftError> {
     let mut cu = CalUnits::default();
     let _ = units_walk(e.cast_mut(), &mut cu)?;
@@ -343,7 +313,6 @@ pub fn calendar_values_rs(e: *const c_void, span_us: f64) -> Result<f64, SiftErr
     }
     Ok(calendar_values_count(span_us, f.len, f.cycle, cu.calls))
 }
-
 pub(super) fn step_runs_rs(
     st: *const c_void,
     v: *const c_void,
@@ -351,45 +320,42 @@ pub(super) fn step_runs_rs(
     heads: *mut c_void,
     head_of: *mut u16,
 ) -> Result<(), SiftError> {
-    let mut qa = backend::jstar_fuse::fuse::PrepareBatch::default();
-
-    qa.state = st.cast_mut();
-    qa.batch = v.cast_mut();
-    qa.slot = bs.cast_mut();
-    qa.values = heads;
-    qa.execute()?;
-    let n_raw = qa.ready as u16;
-    let us = qa.count;
-    let data = qa.state.cast::<i64>();
-    let valid = qa.batch.cast::<u64>();
-    let in_mask = qa.slot.cast::<u64>();
-    let offsets = qa.values.cast::<i64>();
-    let heads_mask = qa.context.cast::<u64>();
-    let nwords = ((n_raw as usize) + 63) / 64;
-    // SAFETY: `backend::jstar_fuse::fuse::op_qual_fuse` op 6 guarantees all pointers match `n_raw` / `nwords`.
-    let data_s = unsafe { slice::from_raw_parts(data, n_raw as usize) };
-    let valid_opt = if valid.is_null() {
-        None
-    } else {
-        Some(unsafe { slice::from_raw_parts(valid, nwords) })
-    };
-    let in_m = unsafe { slice::from_raw_parts(in_mask, nwords) };
-    let off_opt = if offsets.is_null() {
-        None
-    } else {
-        Some(unsafe { slice::from_raw_parts(offsets, n_raw as usize) })
-    };
-    let hm = unsafe { slice::from_raw_parts_mut(heads_mask, nwords) };
-    let ho = unsafe { slice::from_raw_parts_mut(head_of, n_raw as usize) };
-    let n_active = step_runs_group(n_raw, us, data_s, valid_opt, in_m, off_opt, hm, ho);
-    let mut fin = backend::jstar_fuse::fuse::FinishBatch::default();
-
-    fin.state = heads;
-    fin.rows = n_active as u64;
-    fin.flags = n_raw as u64;
-    fin.execute()
+    unsafe {
+        let mut qa = backend::jstar_fuse::fuse::PrepareBatch::default();
+        qa.state = st.cast_mut();
+        qa.batch = v.cast_mut();
+        qa.slot = bs.cast_mut();
+        qa.values = heads;
+        qa.execute()?;
+        let (n_raw, us) = (qa.ready as u16, qa.count);
+        let data = qa.state.cast::<i64>();
+        let valid = qa.batch.cast::<u64>();
+        let in_mask = qa.slot.cast::<u64>();
+        let offsets = qa.values.cast::<i64>();
+        let heads_mask = qa.context.cast::<u64>();
+        let nwords = ((n_raw as usize) + 63) / 64;
+        let data_s = slice::from_raw_parts(data, n_raw as usize);
+        let valid_opt = if valid.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(valid, nwords))
+        };
+        let in_m = slice::from_raw_parts(in_mask, nwords);
+        let off_opt = if offsets.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(offsets, n_raw as usize))
+        };
+        let hm = slice::from_raw_parts_mut(heads_mask, nwords);
+        let ho = slice::from_raw_parts_mut(head_of, n_raw as usize);
+        let n_active = step_runs_group(n_raw, us, data_s, valid_opt, in_m, off_opt, hm, ho);
+        let mut fin = backend::jstar_fuse::fuse::FinishBatch::default();
+        fin.state = heads;
+        fin.rows = n_active as u64;
+        fin.flags = n_raw as u64;
+        fin.execute()
+    }
 }
-
 pub(super) fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
     match us {
         USECS_PER_SEC => Ok(c" (per second)".as_ptr()),
@@ -402,11 +368,6 @@ pub(super) fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
         ))?),
     }
 }
-
-// ============================================================================
-// 3. JSONB Float->Int Casts & Exception Reading
-// ============================================================================
-
 pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32, SiftError> {
     if typid != INT2OID && typid != INT4OID && typid != INT8OID {
         return Err(SiftError::InvalidParam {
@@ -427,7 +388,6 @@ pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32
     if st == 1 {
         return Ok(2); // SAGG_JX_RAISES
     }
-    // SAFETY: caller provides writable `Datum *out`.
     unsafe {
         *out = match typid {
             INT8OID => v as u64,
@@ -437,13 +397,11 @@ pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32
     }
     Ok(crate::plan::consts::SAGG_JX_VALUE_ID)
 }
-
 pub(super) fn export_resolve_tz(nm: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut qa = backend::jstar_fuse::fuse::TimeZone { name: nm };
     qa.execute()?;
     Ok(qa.name)
 }
-
 pub(super) fn export_step_open(
     cx: *mut c_void,
     e: *mut c_void,
@@ -453,11 +411,9 @@ pub(super) fn export_step_open(
 ) -> Result<u64, SiftError> {
     let (us, col, local) = calendar_step_rs(e, ri)?;
     if us > 0 {
-        // SAFETY: caller provides valid `col` pointer.
         unsafe { *c.cast::<*const c_void>() = col };
     }
     let mut qa = backend::jstar_fuse::fuse::CalendarStep::default();
-
     qa.zone = cx; // cx
     qa.step = o; // out
     qa.micros = us;
@@ -465,7 +421,6 @@ pub(super) fn export_step_open(
     qa.execute()?;
     Ok(u64::from(us > 0))
 }
-
 pub(super) fn export_json_exc_raise(
     pl: *mut c_void,
     cx: *mut c_void,
@@ -483,7 +438,6 @@ pub(super) fn export_json_exc_raise(
     .execute()
     .map(|_| ())
 }
-
 pub(super) fn export_json_float_int_raise(ty: u32, f: f64) -> Result<(), SiftError> {
     backend::jstar_fuse::fuse::NumericCast {
         type_id: u64::from(ty),

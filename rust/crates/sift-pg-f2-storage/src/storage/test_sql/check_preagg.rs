@@ -1,29 +1,23 @@
-//! SQL test harnesses for `check` (`sift_test_check_flip`, `sift_test_check_legacy_delvec`,
-//! `sift_test_check_rewrite`).
-
-use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
-use core::{ptr, slice};
-
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostRel, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::f2::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_part,
 };
 use crate::f2::storage::abi::base::{CPartBuf, SEC_PREAGG, pg_free};
+use crate::f2::storage::abi::consts::{F2T_AM_PREAGG, F2T_PREAGG_MAGIC};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPreaggSecHdr};
 use crate::f2::storage::compact::hybrid::splice::{CSiftPreaggCubeDesc, CSiftPreaggSketchSpec};
 use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::test_sql::common::{col_meta_read, part_open_desc_rs, part_read_sec_rs};
 use crate::f2::storage::test_sql::host::{F2tCall, check_st, err_msg, host_call};
-use crate::host::SiftDerivedRecord;
-use crate::host::sift_preagg_copy_sketches;
-use crate::host::sift_preagg_distinct_unpack;
-use crate::host::sift_preagg_v2_assemble;
-
-use crate::f2::storage::abi::consts::{F2T_AM_PREAGG, F2T_PREAGG_MAGIC};
+use crate::host::{
+    SiftDerivedRecord, sift_preagg_copy_sketches, sift_preagg_distinct_unpack,
+    sift_preagg_v2_assemble,
+};
+use core::ffi::c_int;
+use core::mem::{size_of, zeroed};
+use core::{ptr, slice};
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_host::SiftError;
 const F2T_PREAGG_MAX_CUBES: usize = 16;
 const F2T_PREAGG_MAX_SKETCHES: usize = 16;
 const F2T_PREAGG_V2_MAX_DIMS: usize = 4;
@@ -44,7 +38,6 @@ const F2T_PAG_NBINS: usize = 3;
 const F2T_PCUBE_PER_FACT: u8 = 1 << 2;
 const F2T_PCUBE_ELEM_ENUM: u8 = 1 << 4;
 const F2T_BLCKSZ: u64 = 8192;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPreaggCubeDescV2 {
@@ -66,7 +59,6 @@ struct CPreaggCubeDescV2 {
     pad: [u8; 4],
     bin_cut: [f64; 2],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPreaggGroupHdrV2 {
@@ -77,11 +69,8 @@ struct CPreaggGroupHdrV2 {
     pad2: u32,
     keys: [i64; F2T_PREAGG_V2_MAX_DIMS],
 }
-
 use super::check::*;
-
 /* ---- check_rewrite ---- */
-
 pub(super) fn pag_cell_ndist(c: &CSiftPreaggCubeDesc) -> usize {
     (c.ndistinct as usize)
         * if c.bin_meas != 0 {
@@ -90,7 +79,6 @@ pub(super) fn pag_cell_ndist(c: &CSiftPreaggCubeDesc) -> usize {
             1
         }
 }
-
 pub(super) fn pag_cell_size(c: &CSiftPreaggCubeDesc) -> usize {
     let bins = if c.bin_meas != 0 { 48 } else { 0 };
     let fact = if (c.flags & F2T_PCUBE_PER_FACT) != 0 {
@@ -109,40 +97,32 @@ pub(super) fn pag_cell_size(c: &CSiftPreaggCubeDesc) -> usize {
         + pag_cell_ndist(c) * size_of::<SiftPreaggDistRef>()
         + (c.nsketches as usize) * 8
 }
-
 pub(super) fn pag_dist_off(c: &CSiftPreaggCubeDesc, d: usize) -> usize {
     pag_cell_size(c) - (pag_cell_ndist(c) - d) * size_of::<SiftPreaggDistRef>()
 }
-
 use crate::f2::storage::l0::batch_codec::put_varint;
-
 pub(super) fn pad8(buf: &mut Vec<u8>) {
     while buf.len() % 8 != 0 {
         buf.push(0);
     }
 }
-
 fn read_cube_descs(sec: &[u8], cubes_off: u64, ncubes: usize) -> Vec<CSiftPreaggCubeDesc> {
     let mut cds = Vec::with_capacity(ncubes);
     for k in 0..ncubes {
         let off = cubes_off as usize + k * size_of::<CSiftPreaggCubeDesc>();
-        // SAFETY: `CSiftPreaggCubeDesc` is POD.
         cds.push(unsafe {
             ptr::read_unaligned(sec.as_ptr().add(off).cast::<CSiftPreaggCubeDesc>())
         });
     }
     cds
 }
-
 pub(super) fn preagg_cells_rewrite<F>(sec: &mut Vec<u8>, mut f: F) -> Result<String, SiftError>
 where
     F: FnMut(&CSiftPreaggSecHdr, &CSiftPreaggCubeDesc, &mut [u8], &mut [u8]) -> Option<String>,
 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h = ptr::read_unaligned(sec.as_ptr().cast::<CSiftPreaggSecHdr>());
-        let ncubes = h.ncubes as usize;
-        let ngran = h.ngranules as usize;
+        let (ncubes, ngran) = (h.ncubes as usize, h.ngranules as usize);
         let cds = read_cube_descs(sec, h.cubes_off, ncubes);
         let mut sketches =
             [[CSiftPreaggSketchSpec::default(); F2T_PREAGG_MAX_SKETCHES]; F2T_PREAGG_MAX_CUBES];
@@ -155,7 +135,6 @@ where
             F2T_PREAGG_MAX_CUBES
         ];
         let mut first_vecs: Vec<Vec<u32>> = vec![Vec::new(); F2T_PREAGG_MAX_CUBES];
-
         for k in 0..ncubes {
             let csize = pag_cell_size(&cds[k]);
             let ns = cds[k].nsketches as usize;
@@ -200,7 +179,6 @@ where
             }
             first_vecs[k][ngran] = (cells[k].len as usize / csize) as u32;
         }
-
         let mut what = None;
         'outer: for k in 0..ncubes {
             let csize = pag_cell_size(&cds[k]);
@@ -216,7 +194,6 @@ where
         let what = what.ok_or_else(|| {
             err_msg("no cell of the pre-aggregates is of the kind the test needs")
         })?;
-
         let mut dist_bytes = if h.dist_off != 0 && (sec.len() as u64) > h.dist_off {
             sec[h.dist_off as usize..].to_vec()
         } else {
@@ -248,7 +225,6 @@ where
             (&raw const dist_buf).cast(),
             &mut nlen,
         );
-
         *sec = slice::from_raw_parts(repacked.cast::<u8>(), nlen as usize).to_vec();
         if !repacked.is_null() {
             pg_free(repacked);
@@ -258,11 +234,9 @@ where
                 pg_free(cb.data);
             }
         }
-
         Ok(what)
     }
 }
-
 fn repack_legacy_dist_ref(
     ref_: &mut SiftPreaggDistRef,
     sec: &[u8],
@@ -274,8 +248,7 @@ fn repack_legacy_dist_ref(
         return Ok(());
     }
     if mode == F2T_PDIST_INLINE_I64 {
-        let v = i64::from(ref_.off as i32);
-        let m = ref_.count;
+        let (v, m) = (i64::from(ref_.off as i32), ref_.count);
         ref_.off = ldist.len() as u32;
         ldist.extend_from_slice(&v.to_ne_bytes());
         ldist.push(m);
@@ -297,7 +270,6 @@ fn repack_legacy_dist_ref(
         let mut vals = vec![0i64; F2T_PAG_DIST_PACKED_MAX];
         let mut mult = vec![0u32; F2T_PAG_DIST_PACKED_MAX];
         let src = &sec[dist_off as usize + ref_.off as usize..];
-        // SAFETY: `sift_preagg_distinct_unpack` is pure Rust.
         let n = unsafe {
             sift_preagg_distinct_unpack(
                 ref_,
@@ -338,8 +310,7 @@ fn repack_legacy_dist_ref(
         return Ok(());
     }
     if ref_.len > 0 {
-        let old_off = ref_.off as usize;
-        let len = ref_.len as usize;
+        let (old_off, len) = (ref_.off as usize, ref_.len as usize);
         ref_.off = ldist.len() as u32;
         ldist.extend_from_slice(
             &sec[dist_off as usize + old_off..dist_off as usize + old_off + len],
@@ -347,9 +318,7 @@ fn repack_legacy_dist_ref(
     }
     Ok(())
 }
-
 pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if sec.len() < size_of::<CSiftPreaggSecHdr>() {
             return Err(err_msg("preagg section shorter than header"));
@@ -361,10 +330,8 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
                 hdr.version
             )));
         }
-        let old_ver = hdr.version;
-        let new_ver = hdr.version - 3;
-        let ncubes = hdr.ncubes as usize;
-        let ngran = hdr.ngranules as usize;
+        let (old_ver, new_ver) = (hdr.version, hdr.version - 3);
+        let (ncubes, ngran) = (hdr.ncubes as usize, hdr.ngranules as usize);
         let cds = read_cube_descs(sec, hdr.cubes_off, ncubes);
         let mut v2cd: Vec<CPreaggCubeDescV2> = vec![zeroed(); ncubes];
         let mut cells: Vec<CPartBuf> = vec![
@@ -383,7 +350,6 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
         };
         let mut ldist_vec = Vec::new();
         let mut at = size_of::<CSiftPreaggSecHdr>() + ncubes * size_of::<CPreaggCubeDescV2>();
-
         for k in 0..ncubes {
             let cd = &cds[k];
             if cd.ndims as usize > F2T_PREAGG_V2_MAX_DIMS
@@ -454,7 +420,6 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
                     let mut dr =
                         ptr::read_unaligned(cells[k].data.add(doff).cast::<SiftPreaggDistRef>());
                     repack_legacy_dist_ref(&mut dr, sec, hdr.dist_off, &mut ldist_vec)?;
-
                     ptr::write_unaligned(cells[k].data.add(doff).cast::<SiftPreaggDistRef>(), dr);
                 }
             }
@@ -488,13 +453,11 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
             v2cd[k].enum_leaf = cd.enum_leaf;
             v2cd[k].bin_cut = cd.bin_cut;
         }
-
         hdr.version = new_ver;
         hdr.flags &= !F2T_PAG_HAS_DIM_NULLS;
         hdr.cubes_off = size_of::<CSiftPreaggSecHdr>() as u64;
         hdr.dist_off = if ldist_vec.is_empty() { 0 } else { at as u64 };
         let mut out = Vec::with_capacity(at + ldist_vec.len());
-
         out.extend_from_slice(slice::from_raw_parts(
             (&raw const hdr).cast::<u8>(),
             size_of::<CSiftPreaggSecHdr>(),
@@ -503,7 +466,6 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
             v2cd.as_ptr().cast::<u8>(),
             ncubes * size_of::<CPreaggCubeDescV2>(),
         ));
-
         for k in 0..ncubes {
             let cd = &cds[k];
             let ncells = cdir[k][ngran] as usize;
@@ -530,7 +492,6 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
                     keys: [0; F2T_PREAGG_V2_MAX_DIMS],
                 };
                 gh2.keys.copy_from_slice(&gh.keys[..F2T_PREAGG_V2_MAX_DIMS]);
-
                 out.extend_from_slice(slice::from_raw_parts(
                     (&raw const gh2).cast::<u8>(),
                     size_of::<CPreaggGroupHdrV2>(),
@@ -553,12 +514,10 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
         Ok((out, old_ver, new_ver))
     }
 }
-
 pub(super) fn preagg_wire_op(
     rel: *mut HostRel,
     inspect_only: bool,
 ) -> Result<Option<String>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let meta = col_meta_read(rel)?;
         if meta.common.am_kind == F2T_AM_PREAGG {
@@ -593,11 +552,8 @@ pub(super) fn preagg_wire_op(
             next.header.total_derived_bytes = 0;
             next.total_slack_bytes = 0;
             let mut guard: CSiftUncommittedGuard = zeroed();
-            let mut old_ver = 0u16;
-            let mut new_ver = 0u16;
-            let mut rewritten = 0i32;
+            let (mut old_ver, mut new_ver, mut rewritten) = (0u16, 0u16, 0i32);
             let mut eb = SiftErrBuf::zeroed();
-
             for i in 0..ledger.n {
                 let mut rec: SiftDerivedRecord = zeroed();
                 let mut gc = F2tCall::default().p(0, (&raw const ledger).cast_mut());
@@ -639,13 +595,11 @@ pub(super) fn preagg_wire_op(
                     let npd = write_rewritten_part(
                         rel, pid, pd.level, &hdr, pd.min_xid, pd.max_xid, secdir, &sec_bufs,
                     )?;
-
                     ptr::copy_nonoverlapping(
                         (&raw const npd).cast::<u8>(),
                         (&raw mut rec.part).cast::<u8>(),
                         size_of::<CSiftPartDesc>(),
                     );
-
                     rec.link.derived_gen = npd.part_gen;
                     check_st(
                         sift_rs_uncommitted_guard_track_part(

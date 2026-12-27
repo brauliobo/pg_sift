@@ -1,20 +1,8 @@
-//! Live C-ABI cutover for `src/col/keystore/run.c` intern/write/merge paths,
-//! backed by `sift-keystore`.
-
 use crate::common::host_out;
-use crate::guard::opt_slice;
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_keystore::{
-    SIFT_KEYSTORE_FORMAT_MINOR, SIFT_KEYSTORE_MAX_CODES, SIFT_KEYSTORE_META_FLAG, VRUN_MAX_BYTES,
-    VRUN_MERGE_ABOVE, VRUN_MERGE_WIDTH, VRunHead,
-};
-
 use crate::common::{invariant_err, limit_err};
+use crate::consts::SIFT_COL_DICT_MAX_ENTRY;
 use crate::consts::SIFT_MAX_EXTENTS;
+use crate::guard::opt_slice;
 use crate::ks::run::{
     CDictInfo, CDirSnapView, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run,
     refresh_view, rel_name, sift_cdict_find_ordered, sift_cdict_str, sift_ks_cdict_info,
@@ -22,9 +10,14 @@ use crate::ks::run::{
 };
 use crate::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
-
-use crate::consts::SIFT_COL_DICT_MAX_ENTRY;
-
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_keystore::{
+    SIFT_KEYSTORE_FORMAT_MINOR, SIFT_KEYSTORE_MAX_CODES, SIFT_KEYSTORE_META_FLAG, VRUN_MAX_BYTES,
+    VRUN_MERGE_ABOVE, VRUN_MERGE_WIDTH, VRunHead,
+};
+use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CDirEditArg {
@@ -32,21 +25,17 @@ struct CDirEditArg {
     old: [u64; VRUN_MERGE_WIDTH],
     nold: i32,
 }
-
-use crate::host::sift_extension_unlock;
-
 use crate::col::ks::{
     sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_finish_layout_try,
     sift_ks_limit_codes, sift_ks_limit_dict_entry, sift_ks_lock_extend_try,
     sift_ks_seg_extents_try, sift_ks_test_intern_gate_try, sift_ks_try_merge_lock_try,
     sift_ks_unlock_merge_lock, sift_ks_write_run_try,
 };
-
+use crate::host::sift_extension_unlock;
 #[inline]
 const fn vrun_est_bytes(n: u64, str_bytes: u64) -> u64 {
     (VRUN_HEAD_SIZE as u64) + 32 + str_bytes + n * 8
 }
-
 fn write_one_run(
     ks: &mut RsKeyStore,
     src: *const c_void,
@@ -56,7 +45,6 @@ fn write_one_run(
     pol: *const c_void,
     old: &[CSiftSegEntry],
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if n == 0 {
             return Err(invariant_err(format!(
@@ -83,7 +71,6 @@ fn write_one_run(
             let head = VRunHead::new(0, u64::from(lo), n);
             let mut head_bytes = Vec::with_capacity(VRUN_HEAD_SIZE);
             head.encode(&mut head_bytes);
-
             host_result!(sift_ks_write_run_try(
                 ks.rel,
                 t,
@@ -106,7 +93,6 @@ fn write_one_run(
         res
     }
 }
-
 fn write_run(
     ks: &mut RsKeyStore,
     src: *const c_void,
@@ -121,12 +107,10 @@ fn write_run(
     }
     let mut pos = 0u32;
     while pos < n {
-        let mut cnt = 0u32;
-        let mut str_bytes = 0u64;
+        let (mut cnt, mut str_bytes) = (0u32, 0u64);
         while pos + cnt < n {
             let mut len = 0u32;
             if !src.is_null() {
-                // SAFETY: `src` is a valid `SiftCDict`.
                 let _ = unsafe { sift_cdict_str(src, from + pos + cnt, &mut len) };
             } else {
                 let _ = get_string(ks, from + pos + cnt, &mut len)?;
@@ -144,13 +128,11 @@ fn write_run(
     }
     Ok(())
 }
-
 fn merge_runs(
     ks: &mut RsKeyStore,
     pol: *const c_void,
     snap: &CDirSnapView,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
         let runs = dir_runs(ks.rel, segs, ks.epoch)?;
@@ -205,9 +187,7 @@ fn merge_runs(
         Ok(false)
     }
 }
-
 fn merge_when_idle(ks: &mut RsKeyStore, pol: *const c_void) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let got = host_out(false, |output, err| {
             sift_ks_try_merge_lock_try(ks.rel, output, err)
@@ -232,39 +212,37 @@ fn merge_when_idle(ks: &mut RsKeyStore, pol: *const c_void) -> Result<(), sift_h
         res
     }
 }
-
 fn map_codes(
     ks: &mut RsKeyStore,
     batch: *const c_void,
     batch_n: u32,
     map: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
-    let mut missing = map.iter().filter(|&&c| c == u32::MAX).count() as u32;
-    let nruns = ks.runs.len();
-    for r in (0..nruns).rev() {
-        if missing == 0 {
-            break;
-        }
-        let e = ks.runs[r];
-        let d = load_run(ks, &e)?;
-        for (i, slot) in map.iter_mut().enumerate().take(batch_n as usize) {
-            if *slot != u32::MAX {
-                continue;
+    unsafe {
+        let mut missing = map.iter().filter(|&&c| c == u32::MAX).count() as u32;
+        let nruns = ks.runs.len();
+        for r in (0..nruns).rev() {
+            if missing == 0 {
+                break;
             }
-            let mut len = 0u32;
-            // SAFETY: `batch` is a valid `SiftCDict` with `batch_n` entries.
-            let s = unsafe { sift_cdict_str(batch, i as u32, &mut len) };
-            // SAFETY: `d` is a valid loaded `SiftCDict`.
-            let code = unsafe { sift_cdict_find_ordered(d, s, len) };
-            if code >= 0 {
-                *slot = (e.sum_dl + code as u64) as u32;
-                missing -= 1;
+            let e = ks.runs[r];
+            let d = load_run(ks, &e)?;
+            for (i, slot) in map.iter_mut().enumerate().take(batch_n as usize) {
+                if *slot != u32::MAX {
+                    continue;
+                }
+                let mut len = 0u32;
+                let s = sift_cdict_str(batch, i as u32, &mut len);
+                let code = sift_cdict_find_ordered(d, s, len);
+                if code >= 0 {
+                    *slot = (e.sum_dl + code as u64) as u32;
+                    missing -= 1;
+                }
             }
         }
+        Ok(missing)
     }
-    Ok(missing)
 }
-
 fn append_missing(
     ks: &mut RsKeyStore,
     batch: *const c_void,
@@ -272,7 +250,6 @@ fn append_missing(
     pol: *const c_void,
     map: &mut [u32],
 ) -> Result<u32, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut batch_cx = ptr::null_mut();
         let fresh: *mut c_void = host_out(ptr::null_mut(), |output, err| {
@@ -333,11 +310,6 @@ fn append_missing(
         res
     }
 }
-
-/// Directory edit callback for `sift_ks_write_run_try`: removes `ed.old` and appends `ed.neu`.
-///
-/// # Safety
-/// `segs`, `nsegs_io`, `next_gen_io`, and `ed_ptr` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
     segs: *mut CSiftSegEntry,
@@ -345,11 +317,9 @@ pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
     next_gen_io: *mut u64,
     ed_ptr: *const c_void,
 ) {
-    // SAFETY: caller passes valid directory buffer and `CDirEditArg`.
     unsafe {
         let ed = &*ed_ptr.cast::<CDirEditArg>();
-        let nsegs = *nsegs_io as usize;
-        let mut k = 0usize;
+        let (nsegs, mut k) = (*nsegs_io as usize, 0usize);
         for i in 0..nsegs {
             let entry = *segs.add(i);
             let mut gone = false;
@@ -370,18 +340,12 @@ pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
         }
     }
 }
-
-/// Checks whether all `old` generations are still present in `segs[0..nsegs]` (`merge_current`).
-///
-/// # Safety
-/// `segs` is readable for `nsegs`, `old` is readable for `nold`.
 pub unsafe extern "C" fn sift_rs_ks_merge_current_check(
     segs: *const CSiftSegEntry,
     nsegs: i32,
     old: *const u64,
     nold: i32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_ks_visit(KS_VISIT_MERGE_CURRENT);
         if nold <= 0 {
@@ -405,9 +369,6 @@ pub unsafe extern "C" fn sift_rs_ks_merge_current_check(
         found == old_slice.len()
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_intern`.
 pub unsafe fn sift_rs_ks_intern(
     ks_ptr: *mut c_void,
     batch: *const c_void,
@@ -415,7 +376,6 @@ pub unsafe fn sift_rs_ks_intern(
     map_ptr: *mut u32,
     appended_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ks = &mut *ks_ptr.cast::<RsKeyStore>();
         let mut binfo = CDictInfo {
@@ -464,11 +424,6 @@ pub unsafe fn sift_rs_ks_intern(
         Ok(())
     }
 }
-
-/// Helper to collect extents of `old[0..nold]` for `sift_ks_write_run_try`.
-///
-/// # Safety
-/// `old` is readable for `nold`; `ext_out` has room for `nold * (SIFT_MAX_EXTENTS + 1)`.
 pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
     rel: *mut HostRel,
     old: *const CSiftSegEntry,
@@ -477,7 +432,6 @@ pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
     nrel_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut nrel = 0i32;
@@ -500,12 +454,10 @@ pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
                             continue;
                         }
                     }
-
                     *ext_out.add(nrel as usize) = CSiftExtent {
                         start: hdr,
                         nblocks: 1,
                     };
-
                     nrel += 1;
                 }
             }

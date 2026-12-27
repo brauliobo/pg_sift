@@ -1,25 +1,10 @@
-//! Rust orchestration replacing the multi-line C loops from
-//! `agg_exec_host_grp1.c`, `agg_exec_host_grp2.c`, and `agg_exec_host_grp3.c`:
-//! `group_dist_dict_rows`, `group_sets_{settle,unfold}`, `group_compact_*`,
-//! `group_gid_fold_slice`, `group_bulk_*`, `sift_agg_group_fold_rec`,
-//! `sift_agg_group_absorb`, `group_key_datums`, `group_agg_datum`,
-//! `group_raise_overflow`, `group_ht_any`, `group_tlht_next`, and `group_ext_datum`.
-
-use crate::common::ht_next_occupied;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::pg::INT8OID;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_vec::VEC_LEN;
-
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::abi::vec::{CSiftBatchSel, SVEC_F64};
+use crate::common::ht_next_occupied;
 use crate::common::{alloc_pg_bytes, ht_bytes, vec_int_at, vec_is_valid};
+use crate::consts::AGG_KEYS_ALL;
 use crate::consts::{SAGG_AVG, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cmp::CSiftCompact;
@@ -40,19 +25,20 @@ use crate::group::sets::{
 };
 use crate::group::summary::sift_agg_group_bytes;
 use crate::host::{sift_rs_group_fold_row, sift_rs_group_merge_acc};
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
-use crate::spill::group::{group_slot_keys, group_slot_of};
-
 use crate::leaf::dist_rows::sift_r3_dist_row_to_dist_pg;
 use crate::leaf::first_cells::{group_row_takes_c, sift_r3_agg_set_ext};
 use crate::leaf::grp_rec_out::{int_datum, text_datum};
 use crate::leaf::spill_stream::sift_r3_sp_arena_limit;
-
-use crate::consts::AGG_KEYS_ALL;
-
-// ---- 1. `group_dist_dict_rows` ----
-
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
+use crate::spill::group::{group_slot_keys, group_slot_of};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::pg::INT8OID;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
+use sift_vec::VEC_LEN;
 pub unsafe fn group_dist_dict_rows_rs(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -61,11 +47,11 @@ pub unsafe fn group_dist_dict_rows_rs(
     n: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut miss_rows = [0u16; VEC_LEN];
-    let mut miss_slots = [ptr::null_mut::<CSiftAggSlot64>(); VEC_LEN];
-    let mut n_miss = 0u16;
-    crate::try_status!(unsafe {
-        sift_rs_group_dist_dict_filter(
+    unsafe {
+        let mut miss_rows = [0u16; VEC_LEN];
+        let mut miss_slots = [ptr::null_mut::<CSiftAggSlot64>(); VEC_LEN];
+        let mut n_miss = 0u16;
+        crate::try_status!(sift_rs_group_dist_dict_filter(
             g.cast(),
             set.cast(),
             j,
@@ -75,18 +61,21 @@ pub unsafe fn group_dist_dict_rows_rs(
             miss_slots.as_mut_ptr(),
             &mut n_miss,
             err,
-        )
-    });
-    for i in 0..n_miss as usize {
-        crate::try_status!(unsafe {
-            sift_r3_dist_row_to_dist_pg(g, set, j, argvec, miss_rows[i], miss_slots[i], err)
-        });
+        ));
+        for i in 0..n_miss as usize {
+            crate::try_status!(sift_r3_dist_row_to_dist_pg(
+                g,
+                set,
+                j,
+                argvec,
+                miss_rows[i],
+                miss_slots[i],
+                err
+            ));
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
-// ---- 2. `group_sets_settle` & `group_sets_unfold` ----
-
 pub(crate) unsafe fn sets_fold_spill_rs(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -104,7 +93,6 @@ pub(crate) unsafe fn sets_fold_spill_rs(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn sets_fold_into_rs(
     g: *mut CSiftAggGroup,
     from: *const CAggSet,
@@ -188,7 +176,6 @@ pub(crate) unsafe fn sets_fold_into_rs(
         Ok(())
     }
 }
-
 fn in_group_context(
     g: &mut CSiftAggGroup,
     run: impl FnOnce() -> Result<(), sift_host::SiftError>,
@@ -200,7 +187,6 @@ fn in_group_context(
         result
     }
 }
-
 pub(crate) unsafe fn group_sets_settle_rs(
     g: *mut CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
@@ -262,7 +248,6 @@ pub(crate) unsafe fn group_sets_settle_rs(
         })
     }
 }
-
 pub(crate) unsafe fn group_sets_unfold_rs(
     g: *mut CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
@@ -272,7 +257,6 @@ pub(crate) unsafe fn group_sets_unfold_rs(
     }
     Ok(())
 }
-
 pub unsafe fn group_compact_flush_rs(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -281,7 +265,6 @@ pub unsafe fn group_compact_flush_rs(
 ) -> SiftStatus {
     unsafe { crate::common::status(native_group_compact_flush(g, set, spill), err) }
 }
-
 pub(crate) unsafe fn native_group_compact_flush(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -325,7 +308,6 @@ pub(crate) unsafe fn native_group_compact_flush(
         })
     }
 }
-
 unsafe fn compact_state_fold_rs(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -358,7 +340,6 @@ unsafe fn compact_state_fold_rs(
         SiftStatus::Ok
     }
 }
-
 unsafe fn fold_two_word_acc(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -382,7 +363,6 @@ unsafe fn fold_two_word_acc(
         st
     }
 }
-
 unsafe fn compact_gid_fold_rs(
     c: *mut CSiftCompact,
     g: *mut CSiftAggGroup,
@@ -443,7 +423,6 @@ unsafe fn compact_gid_fold_rs(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn group_compact_key_datums_rs(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
@@ -465,8 +444,7 @@ pub unsafe fn group_compact_key_datums_rs(
             if !valid {
                 *values.add(k) = 0;
             } else if i as i32 == (*c).strk {
-                let mut p = ptr::null();
-                let mut len = 0u32;
+                let (mut p, mut len) = (ptr::null(), 0u32);
                 sift_rs_compact_slot_text(c, slot, x, &mut p, &mut len);
                 *values.add(k) = text_datum(p.cast(), len)?;
             } else {
@@ -477,16 +455,12 @@ pub unsafe fn group_compact_key_datums_rs(
         crate::leaf::resolve_genkeys_if_any((*g).gkeys, values, isnull, want)
     }
 }
-
-// ---- Exported C-API entrypoints for `agg_exec_leaf_api.c` ----
-
 pub(crate) unsafe fn sift_rs_group_compact_flush(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { native_group_compact_flush(g, set, false) }
 }
-
 pub unsafe fn sift_rs_group_compact_batch_run(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -498,8 +472,7 @@ pub unsafe fn sift_rs_group_compact_batch_run(
 ) -> SiftStatus {
     unsafe {
         let mut cslots = [ptr::null_mut::<u64>(); VEC_LEN];
-        let mut n = 0u16;
-        let mut action = 0u8;
+        let (mut n, mut action) = (0u16, 0u8);
         crate::try_status!(sift_rs_group_compact_batch(
             g.cast(),
             set.cast(),
@@ -556,7 +529,6 @@ pub unsafe fn sift_rs_group_compact_batch_run(
         }
     }
 }
-
 pub unsafe fn sift_rs_group_gid_fold_slice_run(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -587,7 +559,6 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                     let r = (*g).sel[k];
                     if group_row_takes_c(g, a, r) {
                         let acc = sift_r3_agg_set_ext(set, (*g).slots[k]).add(off);
-
                         crate::try_status!(super::direct::try_pg_err(err, || {
                             crate::generic::exports::agg_gen_fold(
                                 (*g).r#gen,
@@ -613,7 +584,6 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_rs_group_compact_any(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
@@ -632,16 +602,14 @@ pub unsafe fn sift_rs_group_compact_any(
             };
             naggs
         ];
-        let mut at = 0u64;
-        let mut found = false;
+        let (mut at, mut found) = (0u64, false);
         while !found {
             let slot = sift_rs_compact_next_slot((*set).cmp, &mut at);
             if slot.is_null() {
                 break;
             }
             group_compact_acc(g.cast(), set.cast(), slot, acc.as_mut_ptr());
-            let mut result_u2: u64 = 0;
-
+            let mut result_u2 = 0u64;
             crate::try_status!(super::direct::try_pg_err(err, || {
                 let f: unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> bool =
                     crate::abi::pg_leaves::fn_ptr(fn_cb);
@@ -657,7 +625,6 @@ pub unsafe fn sift_rs_group_compact_any(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_rs_group_compact_next(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,

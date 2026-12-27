@@ -1,7 +1,3 @@
-//! Agg-Exec inline/lateral/exists (`inset`, `sip`, `lat`, `exists_plan`, `call_raises`,
-//! `safety`, `jsonb`) Rust orchestration backed by thin `SIFT_HOST_TRY`-guarded
-//! PostgreSQL leaf primitives in `host_pg/agg_exec_pg_host.c`.
-
 pub mod bounds;
 pub mod bounds_exists;
 pub mod call_raises;
@@ -33,20 +29,21 @@ pub mod sip_plan;
 pub mod unique_key;
 pub mod util;
 
-/// Standard C-ABI entrypoint wrapper for `ile` symbols called directly from C.
-///
-/// Guarantees zero `Drop` locals live across `sift_pg_raise_status` and zero Rust
-/// panics unwind across `extern "C"`.
+pub(crate) fn pg_entry<T: Copy>(
+    default: T,
+    call: impl FnOnce() -> Result<T, sift_host::SiftError>,
+) -> T {
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(core::ptr::null_mut(), default, |out| {
+            *out = call()?;
+            Ok(())
+        })
+    }
+}
+
 #[macro_export]
 macro_rules! ile_pg_entry {
-    ($default:expr, $body:block) => {{
-        let call = || -> ::core::result::Result<_, ::sift_host::SiftError> { $body };
-        // SAFETY: the result is Copy and the frame catches panics before raising.
-        unsafe {
-            sift_pg_base::pg::frame::pg_result_out(::core::ptr::null_mut(), $default, |out| {
-                *out = call()?;
-                Ok(())
-            })
-        }
-    }};
+    ($default:expr, $body:block) => {
+        $crate::ile::pg_entry($default, || $body)
+    };
 }

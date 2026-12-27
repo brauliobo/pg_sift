@@ -1,20 +1,3 @@
-//! Safe-backed 4-bucket LRU part-pin cache (`sift_f2_l0::gbuf_algo::PinCacheTable`)
-//! and single-row granule record builder replacing lines 200-730 of `src/col/f2/gbuf/pg.c`.
-
-pub(crate) use crate::host::sift_cache_retire_context;
-use crate::host::sift_mem_release_os;
-use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes, sift_cache_tick};
-use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::format::SIFT_PART_EXT_SLAB;
-use sift_abi::pg::FROZEN_XID;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::gbuf_algo::{PinCacheKey, PinCacheTable, encode_single_row_granule_rec};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule::CStrCell;
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, sift_r3_mcxt_switch};
@@ -28,22 +11,29 @@ use crate::f2::storage::l0::gbuf::{
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::uniq::sift_r3_uniq_top_xact_cx;
 use crate::guard::{opt_slice, opt_slice_mut};
-
+pub(crate) use crate::host::sift_cache_retire_context;
+use crate::host::sift_mem_release_os;
+use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes, sift_cache_tick};
+use core::cell::RefCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::format::SIFT_PART_EXT_SLAB;
+use sift_abi::pg::FROZEN_XID;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::gbuf_algo::{PinCacheKey, PinCacheTable, encode_single_row_granule_rec};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[inline]
 fn desc_is_slab(d: &CPartDesc) -> bool {
-    // SAFETY: `ext_flags` is at byte offset 9 of `SiftPartDesc` (high byte of `CPartDesc::level`).
     let ext_flags = (d.level >> 8) as u8;
     (ext_flags & SIFT_PART_EXT_SLAB) != 0
 }
-
 thread_local! {
     static PIN_CACHE: RefCell<PinCacheTable<usize>> = RefCell::new(PinCacheTable::new());
 }
-
 use crate::f2::storage::root::scan::locate::{
     f2_locate_forget, f2_locate_invalidate, f2_locate_invalidate_hits,
 };
-
 use crate::f2::storage::root::stor::{
     sift_f2_gbuf_track_xact, sift_f2_pin_track_xact, sift_f2_pin_untrack_xact,
     sift_r3_gb_pin_build_try, sift_r3_gb_pin_cache_cx_try, sift_r3_gb_rel_key_info,
@@ -53,18 +43,15 @@ use crate::f2::storage::root::stor::{
 fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool {
     unsafe { crate::f2::storage::col_delta::sift_f2_inval_hits(relhash, hashvalue) }
 }
-
 #[inline]
 fn slot_from_entry(entry: *mut c_void) -> Option<usize> {
     let raw = entry as usize;
     raw.checked_sub(1)
 }
-
 #[inline]
 fn entry_from_slot(slot: usize) -> *mut c_void {
     (slot + 1) as *mut c_void
 }
-
 #[inline]
 unsafe fn pin_key_of(
     rel: *mut HostRel,
@@ -72,7 +59,6 @@ unsafe fn pin_key_of(
     d: *const CPartDesc,
 ) -> PinCacheKey {
     let (mut spc, mut db, mut rnum, mut _rid, mut shash) = (0u32, 0u32, 0u32, 0u32, 0u32);
-    // SAFETY: `rel` and `store` are valid non-null PG pointers.
     unsafe {
         sift_r3_gb_rel_key_info(
             rel, store, &mut spc, &mut db, &mut rnum, &mut _rid, &mut shash,
@@ -88,10 +74,8 @@ unsafe fn pin_key_of(
         }
     }
 }
-
 unsafe fn make_pin_uncached(pin_p: *mut c_void) -> *mut c_void {
     let pin = CPinPtr(pin_p.cast());
-    // SAFETY: adopts pin context into `TopTransactionContext` and tracks xact cleanup.
     unsafe {
         sift_cache_adopt_in_raw(pin.cx().cast(), sift_r3_uniq_top_xact_cx());
         *pin.uncached_mut() = true;
@@ -101,23 +85,15 @@ unsafe fn make_pin_uncached(pin_p: *mut c_void) -> *mut c_void {
     }
     pin_p
 }
-
 #[inline]
 fn delete_pin_cx(pin_addr: usize) {
     let pin = CPinPtr(pin_addr as *mut u8);
-    // SAFETY: `pin` is idle and removed from `PIN_CACHE`; deleting its context frees it.
     unsafe { sift_cache_delete_cx_raw(pin.cx().cast()) };
 }
-
-/// # Safety
-/// Called by `sift_cache_register` (`pin_kind.oldest`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_oldest(_ctx: *mut c_void) -> u64 {
     PIN_CACHE.with(|c| c.borrow_mut().oldest_tick())
 }
-
-/// # Safety
-/// Called by `sift_cache_register` (`pin_kind.evict_one`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_evict_one(_ctx: *mut c_void) -> bool {
     let victim = PIN_CACHE.with(|c| c.borrow_mut().evict_one());
@@ -128,9 +104,7 @@ pub unsafe extern "C" fn sift_r3_pin_cache_evict_one(_ctx: *mut c_void) -> bool 
         false
     }
 }
-
 fn invalidate_rel_impl(relid: u32) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (to_free, to_stale) = PIN_CACHE.with(|c| {
             c.borrow_mut()
@@ -144,19 +118,12 @@ fn invalidate_rel_impl(relid: u32) {
         }
     }
 }
-
-/// # Safety
-/// Called by `sift_cache_register` (`pin_kind.evict_all`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_evict_all(_ctx: *mut c_void) {
     invalidate_rel_impl(0);
 }
-
-/// # Safety
-/// Relcache invalidation callback (`gbuf_invalidate`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if hashvalue == 0 {
             invalidate_rel_impl(0);
@@ -173,21 +140,14 @@ pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
         f2_locate_invalidate_hits(hashvalue);
     }
 }
-
-/// # Safety
-/// Replaces `sift_f2_pin_cache_off`.
 pub unsafe extern "C" fn sift_f2_pin_cache_off(off: bool) {
     PIN_CACHE.with(|c| c.borrow_mut().cache_off = off);
 }
-
-/// # Safety
-/// Replaces `sift_f2_pin_mark_scan`.
 pub unsafe fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
     if pin_p.is_null() {
         return;
     }
     let pin = CPinPtr(pin_p.cast());
-    // SAFETY: `pin_p` is non-null; reads `uncached` and `entry`.
     let (uncached, entry) = unsafe { (pin.uncached(), pin.entry()) };
     if uncached {
         return;
@@ -196,32 +156,25 @@ pub unsafe fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
         PIN_CACHE.with(|c| c.borrow_mut().mark_scan(id));
     }
 }
-
-/// # Safety
-/// Replaces `sift_f2_pin_is_cached`.
 pub unsafe fn sift_f2_pin_is_cached(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     d: *const CPartDesc,
 ) -> bool {
-    // SAFETY: `d` is valid; checks slab flag.
-    if unsafe { desc_is_slab(&*(d)) } {
-        return false;
+    unsafe {
+        if desc_is_slab(&*(d)) {
+            return false;
+        }
+        let empty = PIN_CACHE.with(|c| c.borrow().is_empty());
+        if empty {
+            return false;
+        }
+        let key = pin_key_of(rel, store, d);
+        PIN_CACHE.with(|c| c.borrow().contains_key(&key))
     }
-    let empty = PIN_CACHE.with(|c| c.borrow().is_empty());
-    if empty {
-        return false;
-    }
-    // SAFETY: extracts `PinCacheKey` from valid `rel`, `store`, `d`.
-    let key = unsafe { pin_key_of(rel, store, d) };
-    PIN_CACHE.with(|c| c.borrow().contains_key(&key))
 }
-
-/// # Safety
-/// Replaces `sift_f2_pin_uncache`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pin_p.is_null() {
             return;
@@ -248,14 +201,9 @@ pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut c_void) {
         }
     }
 }
-
-/// # Safety
-/// Replaces `sift_f2_gbuf_forget`.
 pub unsafe fn sift_f2_gbuf_forget(rel: *mut HostRel) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut spc, mut db, mut rnum, mut relid, mut shash) = (0u32, 0u32, 0u32, 0u32, 0u32);
-
         sift_r3_gb_rel_key_info(
             rel,
             ptr::null(),
@@ -265,14 +213,12 @@ pub unsafe fn sift_f2_gbuf_forget(rel: *mut HostRel) {
             &mut relid,
             &mut shash,
         );
-
         let (to_free, to_detach) = PIN_CACHE.with(|c| {
             c.borrow_mut()
                 .forget_rel(relid, |pin_addr| CPinPtr(pin_addr as *mut u8).refcnt() == 0)
         });
         for pin_addr in to_detach {
             let pin = CPinPtr(pin_addr as *mut u8);
-
             *pin.entry_mut() = ptr::null_mut();
             *pin.uncached_mut() = true;
         }
@@ -285,15 +231,10 @@ pub unsafe fn sift_f2_gbuf_forget(rel: *mut HostRel) {
         f2_locate_forget((&raw const loc).cast());
     }
 }
-
-/// # Safety
-/// Replaces `sift_f2_pin_release`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin = CPinPtr(pin_p.cast());
-
         let rc = pin.refcnt().saturating_sub(1);
         *pin.refcnt_mut() = rc;
         if rc > 0 {
@@ -306,7 +247,6 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
             sift_cache_delete_cx_raw(pin.cx().cast());
             return;
         }
-
         let (stale, entry, cx, heavy) = (
             pin.stale(),
             pin.entry(),
@@ -337,7 +277,6 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
         for p in evicted {
             delete_pin_cx(p);
         }
-
         sift_mem_release_os(freed);
         if !sift_cache_commit() {
             let removed = PIN_CACHE.with(|c| {
@@ -356,12 +295,6 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
         }
     }
 }
-
-/// # Safety
-/// Direct C-ABI entrypoint replacing `sift_f2_pin_open`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_open(
     rel: *mut HostRel,
@@ -369,15 +302,12 @@ pub unsafe extern "C" fn sift_f2_pin_open(
     d: *const CPartDesc,
     part_id: u32,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(rel, ptr::null_mut(), |pin, eb| {
             sift_r3_pin_open(rel, store, d, part_id, false, pin, eb)
         })
     }
 }
-
-/// Replaces `sift_f2_pin_open` and `sift_f2_pin_open_uncached`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_pin_open(
     rel: *mut HostRel,
@@ -388,7 +318,6 @@ pub unsafe extern "C" fn sift_r3_pin_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let is_slab = desc_is_slab(&*(d));
@@ -396,7 +325,6 @@ pub unsafe extern "C" fn sift_r3_pin_open(
             let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
                 let mut pin_p = ptr::null_mut();
                 let (mut rid, mut rhash) = (0u32, 0u32);
-
                 host_result!(sift_r3_gb_pin_build_try(
                     rel, store, d, part_id, &mut pin_p, &mut rid, &mut rhash
                 ))?;
@@ -408,13 +336,11 @@ pub unsafe extern "C" fn sift_r3_pin_open(
                 write_opt(out, res);
                 return Ok(());
             }
-
             let mut pins_cx = ptr::null_mut();
             crate::guard::host_try_uninit(|eb| sift_r3_gb_pin_cache_cx_try(&mut pins_cx, eb))?;
             let key = pin_key_of(rel, store, d);
             let hit = PIN_CACHE.with(|c| c.borrow().lookup(&key));
             sift_r3_gb_stats_pin(hit.is_some());
-
             let (slot_id, pin_p, built) = if let Some((id, addr)) = hit {
                 PIN_CACHE.with(|c| c.borrow_mut().leave_idle(id));
                 (id, addr as *mut c_void, false)
@@ -429,14 +355,11 @@ pub unsafe extern "C" fn sift_r3_pin_open(
                 }
                 (id, pin_p, true)
             };
-
             let pin = CPinPtr(pin_p.cast());
-
             *pin.stale_mut() = false;
             *pin.refcnt_mut() = pin.refcnt() + 1;
             *pin.lru_tick_mut() = sift_cache_tick();
             sift_f2_pin_take_desc(pin_p, d);
-
             if built && !sift_cache_commit() {
                 let _ = PIN_CACHE.with(|c| c.borrow_mut().remove_slot(slot_id));
                 let res = {
@@ -452,8 +375,6 @@ pub unsafe extern "C" fn sift_r3_pin_open(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Replaces `sift_f2_gbuf_single_row` (`src/col/f2/gbuf/pg.c`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gbuf_single_row(
     rel: *mut HostRel,
@@ -463,14 +384,12 @@ pub unsafe fn sift_r3_gbuf_single_row(
     r: c_int,
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rb = &*rb_ptr;
         let row = r.max(0) as usize;
         let ncols = rb.ncols.max(0) as usize;
         let (tid, xmin, cmin) = (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row));
-        let mut gb_p = ptr::null_mut();
-        let mut old_cx = ptr::null_mut();
+        let (mut gb_p, mut old_cx) = (ptr::null_mut(), ptr::null_mut());
         crate::guard::host_try_uninit(|eb| {
             sift_r3_gb_single_row_init_try(
                 rel,
@@ -483,7 +402,6 @@ pub unsafe fn sift_r3_gbuf_single_row(
                 eb,
             )
         })?;
-
         let res: Result<(), SiftError> = (|| {
             let gb = CGbufPtr(gb_p.cast());
             let tids_p = scope_alloc(8, false)?.cast::<u64>();
@@ -493,7 +411,6 @@ pub unsafe fn sift_r3_gbuf_single_row(
             let col_s = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut CStrCell>();
             let col_tag = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut u8>();
             let col_isnull = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut bool>();
-
             *tids_p = tid;
             *gb.tids() = tids_p;
             *gb.tids_sorted() = true;
@@ -510,20 +427,17 @@ pub unsafe fn sift_r3_gbuf_single_row(
             *gb.col_s_mut() = col_s;
             *gb.col_tag_mut() = col_tag;
             *gb.col_isnull_mut() = col_isnull;
-
             let mut exc_payloads: Vec<Option<&[u8]>> = vec![None; ncols];
             for (c, slot) in exc_payloads.iter_mut().enumerate() {
                 let is_child = !rb.parent.is_null() && *rb.parent.add(c) >= 0;
                 if is_child {
                     continue;
                 }
-
                 let isnull_v = *(*rb.isnull.add(c)).add(row);
                 *col_dec.add(c) = true;
                 let np = scope_alloc(1, false)?.cast::<bool>();
                 *np = isnull_v;
                 *col_isnull.add(c) = np;
-
                 if !rb.tag.is_null() && !(*rb.tag.add(c)).is_null() {
                     let tv = *(*rb.tag.add(c)).add(row);
                     if tv != 0 {
@@ -532,7 +446,6 @@ pub unsafe fn sift_r3_gbuf_single_row(
                         *col_tag.add(c) = tp;
                     }
                 }
-
                 let kind = *rb.kinds.add(c);
                 if kind == SIFT_CELL_INT as c_int {
                     let ip = scope_alloc(8, false)?.cast::<i64>();
@@ -564,7 +477,6 @@ pub unsafe fn sift_r3_gbuf_single_row(
                     }
                     *col_s.add(c) = sp;
                 }
-
                 if !rb.xpay.is_null() && !(*rb.xpay.add(c)).is_null() {
                     let xp = *(*rb.xpay.add(c)).add(row);
                     if !xp.is_null() {
@@ -573,10 +485,8 @@ pub unsafe fn sift_r3_gbuf_single_row(
                     }
                 }
             }
-
             let rec_bytes = encode_single_row_granule_rec(ncols, &exc_payloads);
             let rec_ptr = scope_alloc(rec_bytes.len(), false)?.cast::<c_char>();
-
             opt_slice_mut(rec_ptr.cast::<u8>(), rec_bytes.len()).copy_from_slice(&rec_bytes);
             *gb.rec() = rec_ptr;
             ptr::write_bytes(gb.view(), 0, 1);
@@ -585,12 +495,9 @@ pub unsafe fn sift_r3_gbuf_single_row(
             v.len = rec_bytes.len() as u32;
             v.hdr = rec_ptr.cast();
             sift_f2_gbuf_track_xact(gb_p);
-
             Ok(())
         })();
-
         let _ = sift_r3_mcxt_switch(old_cx);
-
         res?;
         write_opt(out, gb_p);
         Ok(())

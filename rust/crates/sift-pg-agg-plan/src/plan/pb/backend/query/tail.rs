@@ -1,7 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::inlines::read_fields;
-
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OpFuncInfo {
     pub args: *mut c_void,
@@ -180,7 +179,6 @@ pub fn path_info(p0: *mut c_void) -> PathInfo {
         sc = FD_PATH_STARTUP_COST,
         tc = FD_PATH_TOTAL_COST
     );
-    // Note: `pt` is a NodeTag enum value; decode via node_tags on a dummy Node { type: pt }? No — map_pb_tag on stack NodeTag!
     let fake_tag: u32 = pt as u32;
     let mapped = map_pb_tag((&raw const fake_tag).cast());
     PathInfo {
@@ -370,7 +368,6 @@ pub fn pstmt_info(p0: *mut c_void) -> PstmtInfo {
         command: ct,
     }
 }
-
 const AGG_INPUTS_FIELDS: [u16; 8] = [
     FD_AGGREF_ARGS,
     FD_AGGREF_AGGORDER,

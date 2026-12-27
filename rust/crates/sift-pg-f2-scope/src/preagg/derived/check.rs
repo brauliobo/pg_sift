@@ -1,29 +1,16 @@
-//! C-ABI exports backing `src/col/f2/derived/{check,eval,ddl}.c` and
-//! `src/col/f2/drop/parts.c` (`sift-f2-derived::{check, retention}`).
-
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::preagg::derived::ops::decode_c_record;
+use crate::shared::{SiftDropResult, SiftPartDesc};
 use core::ffi::{c_char, c_int};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-
 use sift_f2_derived::check::{
     Linked, Recorded, collect_packed_dv_src_gens, dv_base_identity_matches, granules_agree,
     is_packed_dv_root, ledger_totals, missing_base_part_is_corrupt, plan_dv_check_extent,
     totals_agree,
 };
 use sift_f2_derived::retention::{PartAge, newest_xid, positions, vblock_span};
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::ops::decode_c_record;
-use crate::shared::SiftDropResult;
-use crate::shared::SiftPartDesc;
-use sift_pg_core::sys::root::col::abi::SiftColValUnion;
-use sift_pg_core::sys::root::col::abi::SiftColValue;
-
-/// Sums the granules and rows of the records of `src_gen` starting at `from`.
-///
-/// # Safety
-/// `records` covers `n` entries; `granules` and `rows` are writable.
+use sift_pg_core::sys::root::col::abi::{SiftColValUnion, SiftColValue};
 pub(crate) unsafe fn sift_derived_source_extent(
     records: *const SiftDerivedRecord,
     n: c_int,
@@ -32,7 +19,6 @@ pub(crate) unsafe fn sift_derived_source_extent(
     granules: &mut u32,
     rows: &mut u64,
 ) {
-    // SAFETY: `records` covers `n` entries per the caller contract.
     let records = unsafe { opt_slice(records, n.max(0) as usize) };
     let rest = records.get(from.max(0) as usize..).unwrap_or_default();
     let (mut spans, mut held) = (0u32, 0u64);
@@ -43,7 +29,6 @@ pub(crate) unsafe fn sift_derived_source_extent(
     *granules = spans;
     *rows = held;
 }
-
 pub(crate) fn sift_derived_granules_agree(
     base: u32,
     packed: u32,
@@ -53,18 +38,12 @@ pub(crate) fn sift_derived_granules_agree(
     let resumed = (l.resume.src_gen == gen_).then_some(l.resume.granule);
     granules_agree(base, packed, l.header.synced_base_manifest_version, resumed)
 }
-
-/// Whether the ledger, its header and the meta page agree on rows, bytes and slack.
-///
-/// # Safety
-/// `ledger` is readable and its `records` cover `n` entries.
 pub(crate) fn sift_derived_totals_agree(
     ledger: &SiftDerivedLedger,
     meta_rows: u64,
     meta_bytes: u64,
     scope_base_rows: bool,
 ) -> bool {
-    // SAFETY: `ledger` and its records are readable per the caller contract.
     let (l, records) = unsafe {
         let l = &*ledger;
         (l, opt_slice(l.records, l.n.max(0) as usize))
@@ -90,13 +69,7 @@ pub(crate) fn sift_derived_totals_agree(
     };
     totals_agree(found, recorded)
 }
-
-/// Sorts granule numbers and drops the repeats, returning how many are left.
-///
-/// # Safety
-/// `granules` covers `n` entries.
 pub unsafe fn sift_drop_unique_granules(granules: *mut u32, n: c_int) -> c_int {
-    // SAFETY: `granules` covers `n` entries per the caller contract.
     let g = unsafe { opt_slice_mut(granules, n.max(0) as usize) };
     g.sort_unstable();
     let mut kept = 0;
@@ -108,7 +81,6 @@ pub unsafe fn sift_drop_unique_granules(granules: *mut u32, n: c_int) -> c_int {
     }
     kept as c_int
 }
-
 const fn age(p: &SiftPartDesc) -> PartAge {
     PartAge {
         part_gen: p.part_gen,
@@ -119,16 +91,12 @@ const fn age(p: &SiftPartDesc) -> PartAge {
         max_xid: p.max_xid,
     }
 }
-
-/// # Safety
-/// `parts` covers `np` descriptors and `gens` covers `ngens` generations among them.
 unsafe fn listed<'a>(
     parts: *const SiftPartDesc,
     np: c_int,
     gens: *const u64,
     ngens: c_int,
 ) -> (&'a [SiftPartDesc], Vec<usize>) {
-    // SAFETY: both arrays cover the stated lengths per the caller contract.
     let (parts, gens) = unsafe {
         (
             opt_slice(parts, np.max(0) as usize),
@@ -137,11 +105,6 @@ unsafe fn listed<'a>(
     };
     (parts, positions(parts.iter().map(|p| p.part_gen), gens))
 }
-
-/// Copies the listed descriptors into `out` with their expiry mark set or cleared.
-///
-/// # Safety
-/// As `listed`; `out` has room for `ngens` descriptors.
 pub unsafe extern "C" fn sift_drop_flag_parts(
     parts: *const SiftPartDesc,
     np: c_int,
@@ -150,40 +113,30 @@ pub unsafe extern "C" fn sift_drop_flag_parts(
     expired: bool,
     out: *mut SiftPartDesc,
 ) {
-    // SAFETY: the arrays cover the stated lengths per the caller contract.
-    let (parts, at) = unsafe { listed(parts, np, gens, ngens) };
-    // SAFETY: `out` has room for `ngens` descriptors.
-    let out = unsafe { opt_slice_mut(out, ngens.max(0) as usize) };
-    let mark = sift_abi::format::SIFT_PART_EXT_EXPIRED;
-    for (dst, i) in out.iter_mut().zip(at) {
-        *dst = parts[i];
-        dst.ext_flags = if expired {
-            dst.ext_flags | mark
-        } else {
-            dst.ext_flags & !mark
-        };
+    unsafe {
+        let (parts, at) = listed(parts, np, gens, ngens);
+        let out = opt_slice_mut(out, ngens.max(0) as usize);
+        let mark = sift_abi::format::SIFT_PART_EXT_EXPIRED;
+        for (dst, i) in out.iter_mut().zip(at) {
+            *dst = parts[i];
+            dst.ext_flags = if expired {
+                dst.ext_flags | mark
+            } else {
+                dst.ext_flags & !mark
+            };
+        }
     }
 }
-
-/// # Safety
-/// As `listed`.
 pub unsafe extern "C" fn sift_drop_newest_xid(
     parts: *const SiftPartDesc,
     np: c_int,
     gens: *const u64,
     ngens: c_int,
 ) -> u64 {
-    // SAFETY: the arrays cover the stated lengths per the caller contract.
     let (parts, at) = unsafe { listed(parts, np, gens, ngens) };
     newest_xid(at.into_iter().map(|i| age(&parts[i])))
 }
-
 pub use sift_pg_f2_storage::host::SiftVmClearRange;
-
-/// Stores the vblock ranges the listed parts had rows in.
-///
-/// # Safety
-/// As `listed`; `out` has room for `ngens` ranges.
 pub unsafe fn sift_drop_vm_ranges(
     parts: *const SiftPartDesc,
     np: c_int,
@@ -191,28 +144,22 @@ pub unsafe fn sift_drop_vm_ranges(
     ngens: c_int,
     out: *mut SiftVmClearRange,
 ) -> c_int {
-    // SAFETY: the arrays cover the stated lengths per the caller contract.
-    let (parts, at) = unsafe { listed(parts, np, gens, ngens) };
-    // SAFETY: `out` has room for `ngens` ranges.
-    let out = unsafe { opt_slice_mut(out, ngens.max(0) as usize) };
-    let spans = at.into_iter().filter_map(|i| vblock_span(age(&parts[i])));
-    let mut n = 0;
-    for (dst, (lo, hi)) in out.iter_mut().zip(spans) {
-        *dst = SiftVmClearRange { lo, hi };
-        n += 1;
+    unsafe {
+        let (parts, at) = listed(parts, np, gens, ngens);
+        let out = opt_slice_mut(out, ngens.max(0) as usize);
+        let spans = at.into_iter().filter_map(|i| vblock_span(age(&parts[i])));
+        let mut n = 0;
+        for (dst, (lo, hi)) in out.iter_mut().zip(spans) {
+            *dst = SiftVmClearRange { lo, hi };
+            n += 1;
+        }
+        n
     }
-    n
 }
-
-/// Adds the counts of one partition to the result of the call.
-///
-/// # Safety
-/// `total` is writable and `part` readable.
 pub unsafe extern "C" fn sift_drop_add_tally(
     total: *mut SiftDropResult,
     part: *const SiftDropResult,
 ) {
-    // SAFETY: both pointers are valid per the caller contract.
     let (t, p) = unsafe { (&mut *total, &*part) };
     t.parts_dropped += p.parts_dropped;
     t.rows_dropped += p.rows_dropped;
@@ -220,8 +167,6 @@ pub unsafe extern "C" fn sift_drop_add_tally(
     t.parts_partial += p.parts_partial;
     t.parts_unsettled += p.parts_unsettled;
 }
-
-/// The `refresh` reloption value of a policy.
 pub(crate) fn sift_derived_refresh_label(refresh: c_int) -> *const c_char {
     match refresh {
         2 => c"vacuum".as_ptr(),
@@ -229,7 +174,6 @@ pub(crate) fn sift_derived_refresh_label(refresh: c_int) -> *const c_char {
         _ => c"async".as_ptr(),
     }
 }
-
 /// C-ABI mirror of `SiftCell` in `src/col/f2/preagg/v2.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -243,17 +187,11 @@ pub struct SiftCell {
     pub xp: *const c_char,
     pub xplen: u32,
 }
-
-/// The column value a predicate reads out of a cell of `kind`.
-///
-/// # Safety
-/// `cell` is readable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_cell_value(
     cell: *const SiftCell,
     kind: c_int,
 ) -> SiftColValue {
-    // SAFETY: `cell` is readable per the caller contract.
     let cell = unsafe { &*cell };
     let mut value = SiftColValue::zeroed();
     value.isnull = cell.isnull;
@@ -266,35 +204,28 @@ pub unsafe extern "C" fn sift_derived_cell_value(
     };
     value
 }
-
 pub(crate) fn sift_derived_is_packed_dv_root(derived_gen: u64, granule: u32, flags: u32) -> bool {
     is_packed_dv_root(derived_gen, granule, flags)
 }
-
-/// Collects sorted unique base `src_gen`s of packed DV roots (`read_base_parts` in `check.c`).
-///
-/// # Safety
-/// `records` covers `n`; `out_gens` covers `n`.
 pub(crate) unsafe fn sift_derived_packed_dv_src_gens(
     records: *const SiftDerivedRecord,
     n: c_int,
     out_gens: *mut u64,
 ) -> c_int {
-    let nu = n.max(0) as usize;
-    // SAFETY: `records` covers `nu`.
-    let recs = unsafe { opt_slice(records, nu) };
-    let tuples: Vec<(u64, u64, u32, u32)> = recs
-        .iter()
-        .map(|r| (r.link.src_gen, r.link.derived_gen, r.granule, r.link.flags))
-        .collect();
-    let gens = collect_packed_dv_src_gens(&tuples);
-    if !gens.is_empty() {
-        // SAFETY: `out_gens` covers `nu >= gens.len()`.
-        unsafe { opt_slice_mut(out_gens, gens.len()).copy_from_slice(&gens) };
+    unsafe {
+        let nu = n.max(0) as usize;
+        let recs = opt_slice(records, nu);
+        let tuples: Vec<(u64, u64, u32, u32)> = recs
+            .iter()
+            .map(|r| (r.link.src_gen, r.link.derived_gen, r.granule, r.link.flags))
+            .collect();
+        let gens = collect_packed_dv_src_gens(&tuples);
+        if !gens.is_empty() {
+            opt_slice_mut(out_gens, gens.len()).copy_from_slice(&gens);
+        }
+        gens.len() as c_int
     }
-    gens.len() as c_int
 }
-
 pub(crate) extern "C" fn sift_derived_dv_base_matches(
     has_rel: bool,
     rel_number: u32,
@@ -304,16 +235,12 @@ pub(crate) extern "C" fn sift_derived_dv_base_matches(
 ) -> bool {
     dv_base_identity_matches(has_rel, rel_number, spc_oid, hdr_rel_number, hdr_spc_oid)
 }
-
 pub(crate) extern "C" fn sift_derived_missing_base_corrupt(
     base_manifest_version: u64,
     synced_version: u64,
 ) -> bool {
     missing_base_part_is_corrupt(base_manifest_version, synced_version)
 }
-
-/// Computes `(ngranules, nrows, base_ng)` for packed/batch-DV verification (`check.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_derived_plan_dv_check_extent(
     batch_dv: bool,

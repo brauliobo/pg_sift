@@ -1,22 +1,11 @@
-//! Live C-ABI cutover for `src/col/f1/scan/prune_point.c`.
-
-use crate::common::host_out;
-use crate::wbuf::core_wbuf::corrupt_index;
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-use sift_abi::col::SIFT_COLS_STR;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{
     SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, col_nwords, ctest_make_try,
     sift_r3_mcxt_switch,
 };
-use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::pg_free;
+use crate::common::host_out;
 use crate::common::{err_from_buf, invariant_err};
+use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::scan::source::seg_test_impl;
 use crate::scan::{
@@ -31,107 +20,100 @@ use crate::scan::{
     cseg_point_stream_open_try, cseg_point_tids_try, cseg_unit_of_block, cseg_unit_sb,
 };
 use crate::seg::SiftColSegmentC;
+use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::{SiftSegEntryC, block_sb, key_block};
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
+use sift_abi::col::SIFT_COLS_STR;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_exec::sift_host_realloc_huge;
-
 const SIFT_CTID_FILTER: u32 = 64;
-
-/// Direct infallible C-ABI export of `scan_window_empty`.
-///
-/// # Safety
-/// `keep` and `pr` must be valid pointers.
 pub unsafe extern "C" fn scan_window_empty(keep: *const u64, pr: *const PruneRangeC) -> bool {
-    // SAFETY: `pr` is valid.
-    let p = unsafe { &*pr };
-    let a = p.ulo / 64;
-    let b = p.uhi.div_ceil(64);
-    for w in a..b {
-        let mut m = u64::MAX;
-        if w == a {
-            m &= u64::MAX << (p.ulo % 64);
+    unsafe {
+        let p = &*pr;
+        let a = p.ulo / 64;
+        let b = p.uhi.div_ceil(64);
+        for w in a..b {
+            let mut m = u64::MAX;
+            if w == a {
+                m &= u64::MAX << (p.ulo % 64);
+            }
+            if w == b - 1 && (p.uhi % 64) != 0 {
+                m &= (1u64 << (p.uhi % 64)) - 1;
+            }
+            if (*keep.add(w as usize) & m) != 0 {
+                return false;
+            }
         }
-        if w == b - 1 && (p.uhi % 64) != 0 {
-            m &= (1u64 << (p.uhi % 64)) - 1;
-        }
-        // SAFETY: `keep` covers `[a, b)`.
-        if (unsafe { *keep.add(w as usize) } & m) != 0 {
-            return false;
-        }
+        true
     }
-    true
 }
-
 fn scan_point_keys(t: &SiftCTestC) -> Option<Vec<i64>> {
-    match t.kind {
-        COL_TEST_SET => {
-            if t.nset == 0 || (t.nset as c_int) > SIFT_CPOINT_MAX_KEYS {
-                return None;
-            }
-            // SAFETY: `t.set` holds `t.nset` `i64` keys.
-            let sl = unsafe { core::slice::from_raw_parts(t.set, t.nset as usize) };
-            Some(sl.to_vec())
-        }
-        COL_TEST_RANGE => {
-            if t.lo > t.hi || (t.hi as u64).wrapping_sub(t.lo as u64) >= SIFT_CPOINT_MAX_RANGE {
-                return None;
-            }
-            let n = ((t.hi as u64).wrapping_sub(t.lo as u64) + 1) as usize;
-            let mut keys = Vec::with_capacity(n);
-            for i in 0..n {
-                keys.push((t.lo as u64).wrapping_add(i as u64) as i64);
-            }
-            Some(keys)
-        }
-        COL_TEST_LUT => {
-            if t.hi < 0 || t.lo >= i64::from(t.lutbits) {
-                return None;
-            }
-            let lo_clamped = t.lo.max(0);
-            let hi_clamped = t.hi.min(i64::from(t.lutbits - 1));
-            let w0 = (lo_clamped as u32) / 64;
-            let w1 = (hi_clamped as u32) / 64 + 1;
-            let mut n = 0u32;
-            for w in w0..w1 {
-                // SAFETY: `t.lut` covers `t.lutbits` bits.
-                n += unsafe { *t.lut.add(w as usize) }.count_ones();
-            }
-            if n == 0 || (n as c_int) > SIFT_CPOINT_MAX_KEYS {
-                return None;
-            }
-            let mut keys = Vec::with_capacity(n as usize);
-            for w in w0..w1 {
-                // SAFETY: `t.lut[w]` is valid.
-                let mut bits = unsafe { *t.lut.add(w as usize) };
-                while bits != 0 {
-                    let k = i64::from(w) * 64 + i64::from(bits.trailing_zeros());
-                    if k >= lo_clamped && k <= t.hi {
-                        keys.push(k);
-                    }
-                    bits &= bits - 1;
+    unsafe {
+        match t.kind {
+            COL_TEST_SET => {
+                if t.nset == 0 || (t.nset as c_int) > SIFT_CPOINT_MAX_KEYS {
+                    return None;
                 }
+                let sl = core::slice::from_raw_parts(t.set, t.nset as usize);
+                Some(sl.to_vec())
             }
-            if keys.is_empty() { None } else { Some(keys) }
+            COL_TEST_RANGE => {
+                if t.lo > t.hi || (t.hi as u64).wrapping_sub(t.lo as u64) >= SIFT_CPOINT_MAX_RANGE {
+                    return None;
+                }
+                let n = ((t.hi as u64).wrapping_sub(t.lo as u64) + 1) as usize;
+                let mut keys = Vec::with_capacity(n);
+                for i in 0..n {
+                    keys.push((t.lo as u64).wrapping_add(i as u64) as i64);
+                }
+                Some(keys)
+            }
+            COL_TEST_LUT => {
+                if t.hi < 0 || t.lo >= i64::from(t.lutbits) {
+                    return None;
+                }
+                let lo_clamped = t.lo.max(0);
+                let hi_clamped = t.hi.min(i64::from(t.lutbits - 1));
+                let (w0, w1) = ((lo_clamped as u32) / 64, (hi_clamped as u32) / 64 + 1);
+                let mut n = 0u32;
+                for w in w0..w1 {
+                    n += (*t.lut.add(w as usize)).count_ones();
+                }
+                if n == 0 || (n as c_int) > SIFT_CPOINT_MAX_KEYS {
+                    return None;
+                }
+                let mut keys = Vec::with_capacity(n as usize);
+                for w in w0..w1 {
+                    let mut bits = *t.lut.add(w as usize);
+                    while bits != 0 {
+                        let k = i64::from(w) * 64 + i64::from(bits.trailing_zeros());
+                        if k >= lo_clamped && k <= t.hi {
+                            keys.push(k);
+                        }
+                        bits &= bits - 1;
+                    }
+                }
+                if keys.is_empty() { None } else { Some(keys) }
+            }
+            _ => None,
         }
-        _ => None,
     }
 }
-
 unsafe fn units_within(keep: *const u64, held: *const u64, nw: usize) -> bool {
     for w in 0..nw {
-        // SAFETY: `keep` and `held` hold `nw` words.
         if unsafe { *keep.add(w) & !*held.add(w) } != 0 {
             return false;
         }
     }
     true
 }
-
 unsafe fn keep_some(nsb: u32, keep: *const u64) -> bool {
     let nw = col_nwords(nsb as usize);
     let last_w = (nsb / 64) as usize;
     let last_mask = (1u64 << (nsb % 64)) - 1;
     for w in 0..nw {
-        // SAFETY: `keep` holds `nw` words.
         let mut v = unsafe { *keep.add(w) };
         if w == last_w {
             v &= last_mask;
@@ -142,29 +124,23 @@ unsafe fn keep_some(nsb: u32, keep: *const u64) -> bool {
     }
     false
 }
-
 unsafe fn point_lazy_adopt(c: &mut ColCursorC, i: c_int, keep: *mut u64) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nsb = (*(c.seg as *const SiftColSegmentC)).nsb;
         let nw = col_nwords(nsb as usize);
         c.pkept = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, false)?.cast();
-
         ptr::copy_nonoverlapping(keep, c.pkept, nw);
         c.ppend = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, true)?.cast();
         ptr::write_bytes(keep, 0, nw);
-
         c.ptids = true;
         c.ppred = i;
         Ok(())
     }
 }
-
 unsafe fn listed_unit(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     key: u64,
 ) -> Result<u32, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let u = cseg_unit_of_block(seg, key_block(key));
         if u == SIFT_CUNIT_UNKNOWN {
@@ -183,7 +159,6 @@ unsafe fn listed_unit(
         Ok(u)
     }
 }
-
 unsafe fn emit_tids(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -192,7 +167,6 @@ unsafe fn emit_tids(
     tids: *const u64,
     n: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let seg = c.seg;
         let sp = src as *mut SiftColSourceC;
@@ -246,7 +220,6 @@ unsafe fn emit_tids(
                         ptid = out_p.cast();
                     }
                 }
-
                 ptr::copy_nonoverlapping(
                     tids.add(k as usize),
                     ptid.add(nptid as usize),
@@ -257,14 +230,12 @@ unsafe fn emit_tids(
             }
             k = e;
         }
-
         (*sp).ptid = ptid;
         (*sp).nptid = nptid;
         (*sp).capptid = capptid;
         for w in 0..nw {
             *keep.add(w) &= has[w] & !done[w];
         }
-
         if (flags & SIFT_COLO_POINT_ROWS) != 0 {
             c.ptidv = tids as *mut u64;
             c.nptidv = n;
@@ -274,7 +245,6 @@ unsafe fn emit_tids(
         Ok(true)
     }
 }
-
 unsafe fn prune_point_tids(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -283,7 +253,6 @@ unsafe fn prune_point_tids(
     keys: &[i64],
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let seg = c.seg;
         let (nsb, seg_gen, flags, mcxt) = {
@@ -324,8 +293,7 @@ unsafe fn prune_point_tids(
         } else {
             let old = sift_r3_mcxt_switch(mcxt);
             let res = (|| -> Result<Option<(*mut u64, u32)>, SiftError> {
-                let mut tids_out = ptr::null_mut();
-                let mut n_out: u32 = 0;
+                let (mut tids_out, mut n_out) = (ptr::null_mut(), 0u32);
                 let found = host_out(false, |output, err| {
                     cseg_point_tids_try(
                         seg,
@@ -342,7 +310,6 @@ unsafe fn prune_point_tids(
                 if !found {
                     return Ok(None);
                 }
-
                 pg_free(c.pc_tids);
                 pg_free(c.pc_keys);
                 pg_free(c.pc_keep);
@@ -365,7 +332,6 @@ unsafe fn prune_point_tids(
                     pg_alloc(ptr::null_mut(), size_of::<u64>(), 8, false)?.cast()
                 };
                 c.pc_n = n_out;
-
                 Ok(Some((c.pc_tids, n_out)))
             })();
             sift_r3_mcxt_switch(old);
@@ -377,7 +343,6 @@ unsafe fn prune_point_tids(
         emit_tids(src, c, i, keep, tids, n)
     }
 }
-
 unsafe fn intersect_tids(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -385,10 +350,8 @@ unsafe fn intersect_tids(
     tids: *const u64,
     n: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let seg = c.seg;
-        let sp = src as *mut SiftColSourceC;
+        let (seg, sp) = (c.seg, src as *mut SiftColSourceC);
         let (nsb, nptid, ptid) = (
             (*(seg as *const SiftColSegmentC)).nsb,
             (*sp).nptid,
@@ -404,8 +367,7 @@ unsafe fn intersect_tids(
         }
         let nrun = nptid - c.prun;
         let run = ptid.add(c.prun as usize);
-        let mut m = 0u32;
-        let mut j = 0u32;
+        let (mut m, mut j) = (0u32, 0u32);
         for i in 0..nrun {
             let ri = *run.add(i as usize);
             while j < n && *tids.add(j as usize) < ri {
@@ -416,16 +378,13 @@ unsafe fn intersect_tids(
                 m += 1;
             }
         }
-
         (*sp).nptid = c.prun + m;
         for (w, &mask) in has.iter().enumerate().take(nw) {
             *keep.add(w) &= mask;
         }
-
         Ok(true)
     }
 }
-
 unsafe fn next_tid_unit_run(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     tids: *const u64,
@@ -434,7 +393,6 @@ unsafe fn next_tid_unit_run(
     last: &mut u32,
     has: &mut [u64],
 ) -> Result<(u32, u32), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tk = *tids.add(k as usize);
         let sb = block_sb(key_block(tk));
@@ -452,13 +410,11 @@ unsafe fn next_tid_unit_run(
         Ok((u, e))
     }
 }
-
 unsafe fn gorder_tids_ok(
     src: *const crate::abi::src::SiftColSourceC,
     c: &ColCursorC,
     group: bool,
 ) -> Option<u32> {
-    // SAFETY: `c.seg` and `src` point to valid `SiftColSegment` / `SiftColSource`.
     let (keyed, flags, nptid) = unsafe {
         let sg = c.seg as *const SiftColSegmentC;
         let sp = &*(src as *const SiftColSourceC);
@@ -482,7 +438,6 @@ unsafe fn gorder_tids_ok(
     }
     Some(limit)
 }
-
 unsafe fn gorder_tids_adopt(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -491,15 +446,14 @@ unsafe fn gorder_tids_adopt(
     tids: *const u64,
     n: u32,
 ) -> Result<bool, SiftError> {
-    if c.ptids {
-        // SAFETY: intersects with existing segment run.
-        unsafe { intersect_tids(src, c, keep, tids, n) }
-    } else {
-        // SAFETY: emits new segment run.
-        unsafe { emit_tids(src, c, i, keep, tids, n) }
+    unsafe {
+        if c.ptids {
+            intersect_tids(src, c, keep, tids, n)
+        } else {
+            emit_tids(src, c, i, keep, tids, n)
+        }
     }
 }
-
 pub(super) unsafe fn prune_gorder_tids_with(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -508,25 +462,23 @@ pub(super) unsafe fn prune_gorder_tids_with(
     primary: impl FnOnce(u32, &mut *mut u64, &mut u32, &mut bool, *mut SiftErrBuf) -> SiftStatus,
     fallback: impl FnOnce(u32, &mut *mut u64, &mut u32, &mut bool, *mut SiftErrBuf) -> SiftStatus,
 ) -> Result<bool, SiftError> {
-    // SAFETY: checks gorder eligibility.
-    let Some(limit) = (unsafe { gorder_tids_ok(src, c, false) }) else {
-        return Ok(false);
-    };
-    let mut tids = ptr::null_mut();
-    let mut n: u32 = 0;
-    let mut ok = host_out(false, |output, err| {
-        primary(limit, &mut tids, &mut n, output, err)
-    })?;
-    if !ok {
-        sift_pg_base::host_result!(fallback(limit, &mut tids, &mut n, &mut ok))?;
+    unsafe {
+        let Some(limit) = gorder_tids_ok(src, c, false) else {
+            return Ok(false);
+        };
+        let (mut tids, mut n) = (ptr::null_mut(), 0u32);
+        let mut ok = host_out(false, |output, err| {
+            primary(limit, &mut tids, &mut n, output, err)
+        })?;
+        if !ok {
+            sift_pg_base::host_result!(fallback(limit, &mut tids, &mut n, &mut ok))?;
+        }
+        if !ok {
+            return Ok(false);
+        }
+        gorder_tids_adopt(src, c, i, keep, tids, n)
     }
-    if !ok {
-        return Ok(false);
-    }
-    // SAFETY: adopts returned TIDs.
-    unsafe { gorder_tids_adopt(src, c, i, keep, tids, n) }
 }
-
 pub(crate) unsafe fn scan_prune_range_tids_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
@@ -537,7 +489,6 @@ pub(crate) unsafe fn scan_prune_range_tids_impl(
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
     let seg = c.seg;
-    // SAFETY: queries gorder range TIDs and adopts them.
     unsafe {
         prune_gorder_tids_with(
             src,
@@ -551,6 +502,5 @@ pub(crate) unsafe fn scan_prune_range_tids_impl(
         )
     }
 }
-
 mod entry;
 pub(crate) use entry::*;

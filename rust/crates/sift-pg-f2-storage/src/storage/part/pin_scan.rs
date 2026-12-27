@@ -1,18 +1,3 @@
-//! Live C-ABI cutover for `src/col/f2/part/pin_scan.c`.
-
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::col::{
-    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
-    SIFT_COL_CMP_LT, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
-    SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNKNOWN,
-};
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_wire::tags::SIFT_PARTHDR_VERSION_2_1;
-
 use crate::f2::storage::abi::base::{
     CColDef, CColPred, CGranuleDesc, CPartDesc, CRangeZone, CVariantExcSummary, SEC_DYN_JSONB,
     SEC_TIME_DAYMASK, SEC_VARIANT_EXC, SEC_ZONES, pg_alloc, pg_free, sift_f2d_cache_stats_zone,
@@ -24,18 +9,25 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
 use crate::f2::storage::common::err_from_buf;
-
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
+    SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNKNOWN,
+};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_wire::tags::SIFT_PARTHDR_VERSION_2_1;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::pg_result_out;
 const EXC_CLS_LOADED: u8 = 1 << 0;
 const EXC_CLS_WIDE_BLOB: u8 = 1 << 1;
 const EXC_CLS_SHORT_STR: u8 = 1 << 2;
-
 use crate::f2::storage::abi::consts::SIFT_EXC_CLS_VALID;
 const SIFT_EXC_CLS_TAG_MASK: u16 = 1023;
-use crate::f2::storage::abi::consts::{SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_WIDE_BLOB};
-
 use crate::f2::storage::abi::consts::SIFT_SHRED_DEFAULT_TEXT;
+use crate::f2::storage::abi::consts::{SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_WIDE_BLOB};
 const ZONE_SIZE: u64 = 24;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct ExcClassEntry {
@@ -43,13 +35,11 @@ struct ExcClassEntry {
     flags: u8,
     pad: u8,
 }
-
 #[inline]
 fn exc_find_idx(ex: &[CVariantExcSummary], g: u32, col: i32) -> Option<usize> {
     ex.binary_search_by(|e| e.granule.cmp(&g).then_with(|| i32::from(e.col).cmp(&col)))
         .ok()
 }
-
 #[inline]
 fn exc_class_from_flags(cf: u16) -> ExcClassEntry {
     ExcClassEntry {
@@ -68,7 +58,6 @@ fn exc_class_from_flags(cf: u16) -> ExcClassEntry {
         pad: 0,
     }
 }
-
 fn pred_short_noncontainer_str(pred: &CColPred) -> bool {
     if pred.op != (SIFT_COL_CMP_EQ as i32) && pred.op != (SIFT_COL_CMP_IN as i32) {
         return false;
@@ -76,7 +65,6 @@ fn pred_short_noncontainer_str(pred: &CColPred) -> bool {
     if pred.nvals <= 0 || pred.vals.is_null() {
         return false;
     }
-    // SAFETY: `pred.vals` holds `pred.nvals` entries.
     let vals = unsafe { slice::from_raw_parts(pred.vals, pred.nvals as usize) };
     for v in vals {
         if v.len >= SIFT_SHRED_DEFAULT_TEXT {
@@ -84,7 +72,6 @@ fn pred_short_noncontainer_str(pred: &CColPred) -> bool {
         }
         let sp = v.v_bits as usize as *const u8;
         if v.len > 0 && !sp.is_null() {
-            // SAFETY: `sp` points to `v.len` readable bytes.
             let b0 = unsafe { *sp };
             if b0 == b'{' || b0 == b'[' {
                 return false;
@@ -93,13 +80,11 @@ fn pred_short_noncontainer_str(pred: &CColPred) -> bool {
     }
     true
 }
-
 unsafe fn class_blocks_pred(
     cls: &ExcClassEntry,
     def: *const CColDef,
     pred: *const CColPred,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if def.is_null() || pred.is_null() {
             return true;
@@ -143,9 +128,7 @@ unsafe fn class_blocks_pred(
         true
     }
 }
-
 unsafe fn pin_keep(pin: &mut CSiftF2PartPin, read_ptr: *mut c_void, len: u64) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if read_ptr.is_null() {
             return ptr::null_mut();
@@ -159,9 +142,6 @@ unsafe fn pin_keep(pin: &mut CSiftF2PartPin, read_ptr: *mut c_void, len: u64) ->
         kept.cast::<c_void>()
     }
 }
-
-/// # Safety
-/// `ex` holds `nex` sorted `SiftVariantExcSummary` entries when `nex > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_exc_has(
     ex: *const CVariantExcSummary,
@@ -172,13 +152,9 @@ pub unsafe extern "C" fn sift_f2_exc_has(
     if ex.is_null() || nex <= 0 {
         return false;
     }
-    // SAFETY: caller guarantees `ex` holds `nex` entries.
     let slice = unsafe { slice::from_raw_parts(ex, nex as usize) };
     exc_find_idx(slice, g, col).is_some()
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_scan_pin`.
 pub unsafe fn sift_rs_f2_scan_pin(
     rel: *mut HostRel,
     d: *const CPartDesc,
@@ -186,16 +162,12 @@ pub unsafe fn sift_rs_f2_scan_pin(
     out_pin: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: SIFT_HOST_TRY-guarded `sift_f2_pin_open` + `sift_f2_pin_mark_scan`.
     unsafe {
         crate::guard::run_host_try(err, |eb| {
             sift_f2d_pin_open_scan_try(rel, d, part_id, out_pin, eb)
         })
     }
 }
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_exc_blocks_pred`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
     rel: *mut HostRel,
@@ -214,7 +186,6 @@ pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_exc_blocks_pred(
     rel: *mut HostRel,
@@ -228,7 +199,6 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
     col: c_int,
     out_blocks: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ex.is_null() || nex <= 0 {
             *out_blocks = false;
@@ -309,9 +279,6 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_f2_exc_blocks_part_pred`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
     rel: *mut HostRel,
@@ -323,7 +290,6 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
     col: c_int,
     out_blocks: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_blocks = false;
         if ex.is_null() || nex <= 0 {
@@ -333,7 +299,6 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
         let mut gdir = ptr::null_mut();
         let mut blocked = false;
         let mut res_err: Option<sift_host::SiftError> = None;
-
         for e in eslice {
             if c_int::from(e.col) != col {
                 continue;
@@ -372,7 +337,6 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
         Ok(())
     }
 }
-
 unsafe fn classify_exc_lazy(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -381,13 +345,10 @@ unsafe fn classify_exc_lazy(
     col: c_int,
 ) -> Result<ExcClassEntry, sift_host::SiftError> {
     if gdir.is_null() {
-        // SAFETY: loads granule directory under `SIFT_HOST_TRY`.
         unsafe { host_result!(sift_f2d_part_granule_dir_try(rel, part, gdir)) }?;
     }
-
-    let (tm, fl) = sift_pg_base::guard::host_out((0u16, 0u8), |(tm, fl), eb| {
-        // SAFETY: classifies exception entry under `SIFT_HOST_TRY`.
-        unsafe { sift_f2d_part_classify_exc_try(rel, part, *gdir, granule, col, tm, fl, eb) }
+    let (tm, fl) = sift_pg_base::guard::host_out((0u16, 0u8), |(tm, fl), eb| unsafe {
+        sift_f2d_part_classify_exc_try(rel, part, *gdir, granule, col, tm, fl, eb)
     })?;
     Ok(ExcClassEntry {
         tag_mask: tm,
@@ -395,37 +356,29 @@ unsafe fn classify_exc_lazy(
         pad: 0,
     })
 }
-
 unsafe fn pin_read_optional_sec(
     rel: *mut HostRel,
     pin: &mut CSiftF2PartPin,
     tag: u16,
 ) -> Result<Option<(*const CSiftPart, *mut c_void, u64)>, sift_host::SiftError> {
-    // SAFETY: `pin` points to a valid `SiftF2PartPin`.
     let part = pin.part.cast_const();
-    // SAFETY: checks whether section `tag` is present in `part`.
     if unsafe { sift_f2d_part_section(part, tag) }.is_null() {
         return Ok(None);
     }
-
-    let (buf, len) = sift_pg_base::guard::host_out((ptr::null_mut(), 0u64), |(buf, len), eb| {
-        // SAFETY: reads section `tag` under `SIFT_HOST_TRY`.
-        unsafe { sift_f2d_part_read_sec_try(rel, part, tag, len, buf, eb) }
-    })?;
+    let (buf, len) =
+        sift_pg_base::guard::host_out((ptr::null_mut(), 0u64), |(buf, len), eb| unsafe {
+            sift_f2d_part_read_sec_try(rel, part, tag, len, buf, eb)
+        })?;
     if buf.is_null() || len == 0 {
         return Ok(None);
     }
     Ok(Some((part, buf, len)))
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_f2_exc_has_wide_blob`.
 pub unsafe fn sift_rs_f2_exc_has_wide_blob(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out_has: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_has = false;
         let mut raw = ptr::null_mut();
@@ -444,7 +397,6 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
         let mut gdir = ptr::null_mut();
         let mut found = false;
         let mut res_err: Option<sift_host::SiftError> = None;
-
         for e in eslice {
             if (e.class_flags & SIFT_EXC_CLS_VALID) != 0 {
                 if (e.class_flags & SIFT_EXC_CLS_WIDE_BLOB) != 0 {
@@ -465,10 +417,8 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
                 break;
             }
         }
-
         pg_free(gdir.cast::<c_void>());
         pg_free(raw);
-
         if let Some(e) = res_err {
             return Err(e);
         }
@@ -476,16 +426,12 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_f2_pin_exc`.
 pub unsafe fn sift_rs_f2_pin_exc(
     rel: *mut HostRel,
     pin: *mut c_void,
     nexc_out: *mut c_int,
     out_ptr: *mut *const CVariantExcSummary,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin_p = pin.cast::<CSiftF2PartPin>();
         if !(*pin_p).exc_read {
@@ -502,20 +448,16 @@ pub unsafe fn sift_rs_f2_pin_exc(
             } else {
                 (ptr::null_mut(), 0)
             };
-
             (*pin_p).exc = kept;
             (*pin_p).nexc = nexc;
             (*pin_p).exc_read = true;
             sift_f2d_pin_sync_growth(pin);
         }
-
         *nexc_out = (*pin_p).nexc;
         *out_ptr = (*pin_p).exc.cast_const();
-
         Ok(())
     }
 }
-
 pub(crate) unsafe fn pin_zones(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -525,16 +467,12 @@ pub(crate) unsafe fn pin_zones(
     unsafe { sift_rs_f2_pin_zones(rel, pin, col, &mut zones) }?;
     Ok(zones)
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pin_zones`.
 pub unsafe fn sift_rs_f2_pin_zones(
     rel: *mut HostRel,
     pin: *mut c_void,
     leaf: c_int,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_ptr = ptr::null();
         let pin_p = pin.cast::<CSiftF2PartPin>();
@@ -556,14 +494,12 @@ pub unsafe fn sift_rs_f2_pin_zones(
             if !z.is_null() {
                 sift_f2d_cache_stats_zone(true);
                 *out_ptr = z;
-
                 return Ok(());
             }
         }
         sift_f2d_cache_stats_zone(false);
         let cx = (*pin_p).cx;
         let mut z = ptr::null_mut();
-
         sift_f2d_part_read_sec_kept_try(
             rel,
             part,
@@ -582,23 +518,17 @@ pub unsafe fn sift_rs_f2_pin_zones(
             .cast::<*mut c_void>();
             (*pin_p).zones = zones;
         }
-
         *zones.add(leaf as usize) = z;
         sift_f2d_pin_sync_growth(pin);
         *out_ptr = z;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_f2_pin_point`.
 pub unsafe fn sift_rs_f2_pin_point(
     rel: *mut HostRel,
     pin: *mut c_void,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin_p = pin.cast::<CSiftF2PartPin>();
         if !(*pin_p).point_read {
@@ -606,7 +536,6 @@ pub unsafe fn sift_rs_f2_pin_point(
             let p = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_f2d_point_dir_open_try(rel, part.cast(), cx, output, eb)
             })?;
-
             (*pin_p).point = p;
             (*pin_p).point_read = true;
             sift_f2d_pin_sync_growth(pin);
@@ -615,9 +544,6 @@ pub unsafe fn sift_rs_f2_pin_point(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_f2_pin_range_zone`.
 pub unsafe fn sift_rs_f2_pin_range_zone(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -626,7 +552,6 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
     type_oid: u32,
     out_ptr: *mut *const CRangeZone,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin_p = pin.cast::<CSiftF2PartPin>();
         if !(*pin_p).range_zones_read {
@@ -640,7 +565,6 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
                 (n as u64) * (core::mem::size_of::<CRangeZone>() as u64),
             )
             .cast::<CRangeZone>();
-
             (*pin_p).range_zones = kept.cast_const();
             (*pin_p).nrange_zones = n;
             (*pin_p).range_zones_read = true;
@@ -661,15 +585,11 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_f2_pin_dyn`.
 pub unsafe fn sift_rs_f2_pin_dyn(
     rel: *mut HostRel,
     pin: *mut c_void,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin_p = pin.cast::<CSiftF2PartPin>();
         if !(*pin_p).dyn_read {
@@ -680,7 +600,6 @@ pub unsafe fn sift_rs_f2_pin_dyn(
                 let res = sift_f2d_dyn_deserialize_in_try(cx, buf, len, &mut dp);
                 pg_free(buf);
                 res?;
-
                 (*pin_p).r#dyn = dp;
                 sift_f2d_pin_sync_growth(pin);
             }
@@ -690,15 +609,11 @@ pub unsafe fn sift_rs_f2_pin_dyn(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_f2_pin_daymask`.
 pub unsafe fn sift_rs_f2_pin_daymask(
     rel: *mut HostRel,
     pin: *mut c_void,
     out_ptr: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pin_p = pin.cast::<CSiftF2PartPin>();
         if !(*pin_p).daymask_read {

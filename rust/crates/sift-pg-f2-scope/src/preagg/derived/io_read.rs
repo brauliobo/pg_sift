@@ -1,10 +1,18 @@
-//! Operations for `sift_derived_dir_read`
-//! in `src/col/f2/derived/ledger_dir.c`.
-
+use crate::c::CAbiHost;
+use crate::guard::opt_slice_mut;
+use crate::host::host_alloc_bytes;
+use crate::preagg::derived::abi::{
+    DerivedBranchEntry, DirShape, SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord,
+    SiftDerivedResumeCursor,
+};
+use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
+use crate::preagg::derived::io::{
+    CPageHost, CRecReader, SiftDerivedIoHostC, SiftRecGetTryFn, err_from_buf,
+};
+use crate::preagg::derived::ledger::from_wire_epoch;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_derived::host_io::dir_read::{
     DecodedDirRoot, DerivedRecSink, read_cursor_node_io, read_dir_io,
@@ -15,39 +23,16 @@ use sift_f2_derived::host_io::ledger_queries::{
     ledgers_same_records_io, lower_bound_io, records_unsettled_carry_ok, retirement_diff_io,
 };
 use sift_host::SiftError;
-
-use crate::c::CAbiHost;
-use crate::guard::opt_slice_mut;
-use crate::host::host_alloc_bytes;
-
-use crate::preagg::derived::abi::DerivedBranchEntry;
-use crate::preagg::derived::abi::DirShape;
-use crate::preagg::derived::abi::SiftConnStamp;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedResumeCursor;
-use crate::preagg::derived::epochs::SiftDerivedEpoch;
-use crate::preagg::derived::epochs::SiftDerivedWatermark;
-use crate::preagg::derived::io::CPageHost;
-use crate::preagg::derived::io::CRecReader;
-use crate::preagg::derived::io::SiftDerivedIoHostC;
-use crate::preagg::derived::io::SiftRecGetTryFn;
-use crate::preagg::derived::io::err_from_buf;
-use crate::preagg::derived::ledger::from_wire_epoch;
-
 pub type SiftRecPutTryFn =
     unsafe extern "C" fn(*mut c_void, *const u8, *mut SiftErrBuf) -> SiftStatus;
-
 struct CRecSink {
     ctx: *mut c_void,
     put_fn: Option<SiftRecPutTryFn>,
     records_ptr: *mut SiftDerivedRecord,
     pos: usize,
 }
-
 impl DerivedRecSink for CRecSink {
     fn put_raw(&mut self, raw: &[u8; 384]) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if let Some(f) = self.put_fn {
                 let mut eb = SiftErrBuf::zeroed();
@@ -61,16 +46,13 @@ impl DerivedRecSink for CRecSink {
                     self.records_ptr.add(self.pos).cast::<u8>(),
                     384,
                 );
-
                 self.pos += 1;
             }
             Ok(())
         }
     }
 }
-
 fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
-    // SAFETY: `SiftDerivedLinkHeader` is 48-byte POD.
     unsafe {
         ptr::copy_nonoverlapping(
             root.link_header_bytes.as_ptr(),
@@ -112,10 +94,8 @@ fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
         };
     }
 }
-
 fn alloc_copy_slice<T: Copy>(src: &[T], min_one: bool) -> *mut T {
     let cap = if min_one { src.len().max(1) } else { src.len() };
-    // SAFETY: active PG MemoryContext.
     unsafe {
         let p = host_alloc_bytes(cap * size_of::<T>(), false).cast::<T>();
         if !src.is_empty() {
@@ -124,11 +104,6 @@ fn alloc_copy_slice<T: Copy>(src: &[T], min_one: bool) -> *mut T {
         p
     }
 }
-
-/// Reads a Format 2.1–2.5 derived directory (`sift_derived_dir_read` in `ledger_dir.c`).
-///
-/// # Safety
-/// All non-null pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_dir_read_io(
     host: &SiftDerivedIoHostC,
@@ -147,68 +122,67 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
     pages_read_out: &mut u64,
     epoch_pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `host` and `ledger` are valid.
-    let (mut h, rec_ptr) = unsafe { (CPageHost(*host), (*ledger).records) };
-    let mut sink = CRecSink {
-        ctx: sink_ctx,
-        put_fn: sink_put,
-        records_ptr: rec_ptr,
-        pos: 0,
-    };
-    let res = read_dir_io(
-        &mut h,
-        &CAbiHost,
-        &mut sink,
-        root_blk,
-        root_gen,
-        nrecords as usize,
-        packed,
-        slices,
-        expect_v3,
-        expect_v4,
-        header_only,
-        !first_out.is_null(),
-    )?;
-    // SAFETY: active PG MemoryContext; `ledger`, `first_out`, and counter pointers are writable.
     unsafe {
-        let led = &mut *ledger;
-        apply_decoded_root(led, &res.root);
-        if !res.epochs.is_empty() {
-            let ep_ptr = host_alloc_bytes(res.epochs.len() * size_of::<SiftDerivedEpoch>(), false)
-                .cast::<SiftDerivedEpoch>();
-            let dst = opt_slice_mut(ep_ptr, res.epochs.len());
-            for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
-                *d = from_wire_epoch(*e);
-            }
-            led.epochs = ep_ptr;
-        }
-        if let Some(ref raw0) = res.first_record
-            && !first_out.is_null()
+        let (mut h, rec_ptr) = (CPageHost(*host), (*ledger).records);
+        let mut sink = CRecSink {
+            ctx: sink_ctx,
+            put_fn: sink_put,
+            records_ptr: rec_ptr,
+            pos: 0,
+        };
+        let res = read_dir_io(
+            &mut h,
+            &CAbiHost,
+            &mut sink,
+            root_blk,
+            root_gen,
+            nrecords as usize,
+            packed,
+            slices,
+            expect_v3,
+            expect_v4,
+            header_only,
+            !first_out.is_null(),
+        )?;
         {
-            ptr::copy_nonoverlapping(raw0.as_ptr(), first_out.cast::<u8>(), 384);
-        }
-        if !header_only {
-            led.blocks = alloc_copy_slice(&res.blocks, true);
-            led.nblocks = res.blocks.len() as c_int;
-            led.leaf_end = alloc_copy_slice(&res.leaf_ends, true);
-            led.nleaves = res.leaf_ends.len() as c_int;
-            if !res.epoch_leaf_ends.is_empty() {
-                led.epoch_leaf_end = alloc_copy_slice(&res.epoch_leaf_ends, false);
-                led.epoch_nleaves = res.epoch_leaf_ends.len() as c_int;
+            let led = &mut *ledger;
+            apply_decoded_root(led, &res.root);
+            if !res.epochs.is_empty() {
+                let ep_ptr =
+                    host_alloc_bytes(res.epochs.len() * size_of::<SiftDerivedEpoch>(), false)
+                        .cast::<SiftDerivedEpoch>();
+                let dst = opt_slice_mut(ep_ptr, res.epochs.len());
+                for (d, e) in dst.iter_mut().zip(res.epochs.iter()) {
+                    *d = from_wire_epoch(*e);
+                }
+                led.epochs = ep_ptr;
             }
-            led.epochs_rev = res.epochs_rev;
-            led.n = res.nrecords as c_int;
-            led.gens = res.gens;
-            led.has_batch_cd = res.has_batch_cd;
-            led.gens_valid = true;
+            if let Some(ref raw0) = res.first_record
+                && !first_out.is_null()
+            {
+                ptr::copy_nonoverlapping(raw0.as_ptr(), first_out.cast::<u8>(), 384);
+            }
+            if !header_only {
+                led.blocks = alloc_copy_slice(&res.blocks, true);
+                led.nblocks = res.blocks.len() as c_int;
+                led.leaf_end = alloc_copy_slice(&res.leaf_ends, true);
+                led.nleaves = res.leaf_ends.len() as c_int;
+                if !res.epoch_leaf_ends.is_empty() {
+                    led.epoch_leaf_end = alloc_copy_slice(&res.epoch_leaf_ends, false);
+                    led.epoch_nleaves = res.epoch_leaf_ends.len() as c_int;
+                }
+                led.epochs_rev = res.epochs_rev;
+                led.n = res.nrecords as c_int;
+                led.gens = res.gens;
+                led.has_batch_cd = res.has_batch_cd;
+                led.gens_valid = true;
+            }
+            *pages_read_out = res.pages_read;
+            *epoch_pages_read_out = res.epoch_pages_read;
         }
-        *pages_read_out = res.pages_read;
-        *epoch_pages_read_out = res.epoch_pages_read;
+        Ok(())
     }
-    Ok(())
 }
-
-/// C-ABI fence output from `sift_rs_derived_cursor_read_node_io`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCursorNodeOutC {
@@ -223,11 +197,6 @@ pub struct SiftCursorNodeOutC {
     pub _pad1: [u8; 7],
     pub epoch_pages_read: u64,
 }
-
-/// Reads and validates one cursor directory node (`read_cursor_node` + `probe_leaf` in `ledger_dir.c`).
-///
-/// # Safety
-/// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
     host: &SiftDerivedIoHostC,
@@ -246,131 +215,121 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
     leaf_out: *mut SiftDerivedRecord,
     node_out: &mut SiftCursorNodeOutC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `host`, `shape`, `ledger` are readable.
-    let (mut h, sh, lm) = unsafe { (CPageHost(*host), *shape, (*ledger).header.link_mode) };
-    let res = read_cursor_node_io(
-        &mut h,
-        &CAbiHost,
-        blk,
-        root_gen,
-        sh.nrecords.max(0) as usize,
-        sh.levels.max(0) as usize,
-        sh.fan.max(0) as usize,
-        &sh.count,
-        sh.keyed,
-        sh.v3,
-        sh.v4,
-        lm,
-        packed,
-        slices,
-        if level < 0 {
-            None
-        } else {
-            Some(level as usize)
-        },
-        at.max(0) as usize,
-        wanted_gen,
-        wanted_granule,
-    )?;
-    // SAFETY: output pointers and `shape`/`ledger` are writable.
     unsafe {
-        if let Some(ref dr) = res.root {
-            apply_decoded_root(&mut *ledger, dr);
-            let s = &mut *shape;
-            s.keyed = dr.keyed;
-            s.v3 = dr.v3;
-            s.v4 = dr.v4;
-            s.fan = dr.fan as c_int;
-            s.levels = dr.levels as c_int;
-            s.npages = dr.npages as c_int;
-            s.count = dr.count;
-            s.offset = dr.offset;
-        }
-        let cnt = if res.level > 0 {
-            if !res.v3_branches.is_empty() && !v3_branch_out.is_null() {
-                let dst = opt_slice_mut(v3_branch_out, res.v3_branches.len());
-                for (d, b) in dst.iter_mut().zip(res.v3_branches.iter()) {
-                    *d = DerivedBranchEntry {
-                        max_src_gen: b.max_src_gen,
-                        max_subkey: b.max_subkey,
-                        child_blk: b.child_blk,
-                        subtree_records: b.subtree_records,
-                    };
-                }
-                res.v3_branches.len() as c_int
-            } else if !res.v2_branches.is_empty() && !v2_branch_out.is_null() {
-                opt_slice_mut(v2_branch_out, res.v2_branches.len())
-                    .copy_from_slice(&res.v2_branches);
-                res.v2_branches.len() as c_int
+        let (mut h, sh, lm) = (CPageHost(*host), *shape, (*ledger).header.link_mode);
+        let res = read_cursor_node_io(
+            &mut h,
+            &CAbiHost,
+            blk,
+            root_gen,
+            sh.nrecords.max(0) as usize,
+            sh.levels.max(0) as usize,
+            sh.fan.max(0) as usize,
+            &sh.count,
+            sh.keyed,
+            sh.v3,
+            sh.v4,
+            lm,
+            packed,
+            slices,
+            if level < 0 {
+                None
             } else {
-                0
+                Some(level as usize)
+            },
+            at.max(0) as usize,
+            wanted_gen,
+            wanted_granule,
+        )?;
+        {
+            if let Some(ref dr) = res.root {
+                apply_decoded_root(&mut *ledger, dr);
+                let s = &mut *shape;
+                s.keyed = dr.keyed;
+                s.v3 = dr.v3;
+                s.v4 = dr.v4;
+                s.fan = dr.fan as c_int;
+                s.levels = dr.levels as c_int;
+                s.npages = dr.npages as c_int;
+                s.count = dr.count;
+                s.offset = dr.offset;
             }
-        } else {
-            if res.store_leaf && !res.leaf_records.is_empty() && !leaf_out.is_null() {
-                for (i, r) in res.leaf_records.iter().enumerate() {
-                    ptr::copy_nonoverlapping(r.as_ptr(), leaf_out.add(i).cast::<u8>(), 384);
+            let cnt = if res.level > 0 {
+                if !res.v3_branches.is_empty() && !v3_branch_out.is_null() {
+                    let dst = opt_slice_mut(v3_branch_out, res.v3_branches.len());
+                    for (d, b) in dst.iter_mut().zip(res.v3_branches.iter()) {
+                        *d = DerivedBranchEntry {
+                            max_src_gen: b.max_src_gen,
+                            max_subkey: b.max_subkey,
+                            child_blk: b.child_blk,
+                            subtree_records: b.subtree_records,
+                        };
+                    }
+                    res.v3_branches.len() as c_int
+                } else if !res.v2_branches.is_empty() && !v2_branch_out.is_null() {
+                    opt_slice_mut(v2_branch_out, res.v2_branches.len())
+                        .copy_from_slice(&res.v2_branches);
+                    res.v2_branches.len() as c_int
+                } else {
+                    0
                 }
-            }
-            res.leaf_records.len() as c_int
-        };
-        *node_out = SiftCursorNodeOutC {
-            level: res.level as c_int,
-            count: cnt,
-            fence_first_gen: res.fence_first_gen,
-            fence_first_gran: res.fence_first_gran,
-            _pad0: 0,
-            fence_last_gen: res.fence_last_gen,
-            fence_last_end: res.fence_last_end,
-            store_leaf: res.store_leaf,
-            _pad1: [0; 7],
-            epoch_pages_read: res.epoch_pages_read,
-        };
+            } else {
+                if res.store_leaf && !res.leaf_records.is_empty() && !leaf_out.is_null() {
+                    for (i, r) in res.leaf_records.iter().enumerate() {
+                        ptr::copy_nonoverlapping(r.as_ptr(), leaf_out.add(i).cast::<u8>(), 384);
+                    }
+                }
+                res.leaf_records.len() as c_int
+            };
+            *node_out = SiftCursorNodeOutC {
+                level: res.level as c_int,
+                count: cnt,
+                fence_first_gen: res.fence_first_gen,
+                fence_first_gran: res.fence_first_gran,
+                _pad0: 0,
+                fence_last_gen: res.fence_last_gen,
+                fence_last_end: res.fence_last_end,
+                store_leaf: res.store_leaf,
+                _pad1: [0; 7],
+                epoch_pages_read: res.epoch_pages_read,
+            };
+        }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Lower-bound search on a derived ledger (`sift_derived_lower` in `ledger.c`).
-///
-/// # Safety
-/// `ledger`, `get_fn`, `pos_out` must be valid.
 pub(crate) unsafe fn sift_rs_derived_lower_io(
     ledger: *mut SiftDerivedLedger,
     get_fn: SiftRecGetTryFn,
     target_gen: u64,
     pos_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ledger` is valid.
-    let (n, hv, hp, hg) = unsafe {
-        let l = &*ledger;
-        (
-            l.n.max(0) as usize,
-            l.hint_valid,
-            l.hint_pos.max(0) as usize,
-            l.hint_gen,
-        )
-    };
-    let mut r = CRecReader {
-        ctx: ledger.cast::<c_void>(),
-        get_fn,
-    };
-    let pos = lower_bound_io(&mut r, n, hv, hp, hg, target_gen)?;
-    // SAFETY: `ledger` and `pos_out` are writable.
     unsafe {
-        let l = &mut *ledger;
-        if n > 0 {
-            l.hint_pos = pos as c_int;
-            l.hint_gen = target_gen;
-            l.hint_valid = true;
+        let (n, hv, hp, hg) = {
+            let l = &*ledger;
+            (
+                l.n.max(0) as usize,
+                l.hint_valid,
+                l.hint_pos.max(0) as usize,
+                l.hint_gen,
+            )
+        };
+        let mut r = CRecReader {
+            ctx: ledger.cast::<c_void>(),
+            get_fn,
+        };
+        let pos = lower_bound_io(&mut r, n, hv, hp, hg, target_gen)?;
+        {
+            let l = &mut *ledger;
+            if n > 0 {
+                l.hint_pos = pos as c_int;
+                l.hint_gen = target_gen;
+                l.hint_valid = true;
+            }
+            *pos_out = pos as c_int;
         }
-        *pos_out = pos as c_int;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Granule-record binary search on a derived ledger (`sift_derived_granule_record` in `ledger.c`).
-///
-/// # Safety
-/// `ledger`, `get_fn`, `pos_out` must be valid.
 pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
     ledger: *const SiftDerivedLedger,
     get_fn: SiftRecGetTryFn,
@@ -378,7 +337,6 @@ pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
     granule: u32,
     pos_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ledger` is readable.
     let n = unsafe { (*ledger).n.max(0) as usize };
     let mut r = CRecReader {
         ctx: ledger.cast_mut().cast::<c_void>(),
@@ -388,11 +346,6 @@ pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
     *pos_out = pos as c_int;
     Ok(())
 }
-
-/// Checks whether two ledgers have identical payloads or byte-identical records (`ledger.c`).
-///
-/// # Safety
-/// `a`, `b`, `get_fn`, `same_out` must be valid.
 pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
     a: *const SiftDerivedLedger,
     b: *const SiftDerivedLedger,
@@ -400,7 +353,6 @@ pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
     payloads_only: bool,
     same_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `a` and `b` are readable.
     let n = unsafe { (*a).n.max(0) as usize };
     let mut ra = CRecReader {
         ctx: a.cast_mut().cast::<c_void>(),
@@ -418,19 +370,15 @@ pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
     *same_out = same;
     Ok(())
 }
-
 pub type SiftRetirePutFn =
     unsafe extern "C" fn(*mut c_void, u64, *const u8, u32, *mut SiftErrBuf) -> SiftStatus;
-
 struct CRetireSink {
     ctx: *mut c_void,
     put: SiftRetirePutFn,
 }
-
 impl RetireDiffSink for CRetireSink {
     fn put_live_gen(&mut self, derived_gen: u64) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `put` wraps `sift_bsort_put_raw` in `SIFT_HOST_TRY`.
         let rc = unsafe {
             (self.put)(
                 self.ctx,
@@ -445,14 +393,12 @@ impl RetireDiffSink for CRetireSink {
         }
         Ok(())
     }
-
     fn put_retired_part(
         &mut self,
         derived_gen: u64,
         part_raw: &[u8; 312],
     ) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: `put` wraps `sift_bsort_put_raw` in `SIFT_HOST_TRY`.
         let rc = unsafe { (self.put)(self.ctx, derived_gen, part_raw.as_ptr(), 312, &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
@@ -460,11 +406,6 @@ impl RetireDiffSink for CRetireSink {
         Ok(())
     }
 }
-
-/// Runs the sorted retirement diff walk (`retirement_diff` in `ledger.c`).
-///
-/// # Safety
-/// All pointers and callbacks must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
     ledger: *const SiftDerivedLedger,
@@ -473,7 +414,6 @@ pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
     sink_ctx: *mut c_void,
     sink_put: SiftRetirePutFn,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `ledger` and `previous` are readable.
     let (cur_n, prev_n, lm) = unsafe {
         (
             (*ledger).n.max(0) as usize,
@@ -495,8 +435,6 @@ pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
     };
     retirement_diff_io(&mut cur_r, cur_n, &mut prev_r, prev_n, lm, &mut sink)
 }
-
-/// C-ABI outcome for `sift_rs_derived_finish_source`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftFinishSourceOutC {
@@ -511,7 +449,6 @@ pub struct SiftFinishSourceOutC {
     pub set_more: bool,
     pub copy_suffix: bool,
 }
-
 impl From<sift_f2_derived::host_io::ledger_queries::FinishSourceOutcome> for SiftFinishSourceOutC {
     fn from(r: sift_f2_derived::host_io::ledger_queries::FinishSourceOutcome) -> Self {
         Self {
@@ -528,9 +465,6 @@ impl From<sift_f2_derived::host_io::ledger_queries::FinishSourceOutcome> for Sif
         }
     }
 }
-
-/// Computes accounting updates for `sift_derived_finish_source` (`ledger.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_derived_finish_source(
     is_preagg: bool,
@@ -568,11 +502,6 @@ pub(crate) fn sift_rs_derived_finish_source(
     *out = SiftFinishSourceOutC::from(r);
     Ok(())
 }
-
-/// Checks unsettled-DV carry eligibility across records for `src_gen` (`dirty_plan.c`).
-///
-/// # Safety
-/// `previous`, `get_fn`, `out_ok` must be valid.
 pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
     previous: *const SiftDerivedLedger,
     get_fn: SiftRecGetTryFn,
@@ -581,7 +510,6 @@ pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
     by_granule: bool,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `previous` is readable.
     let n = unsafe { (*previous).n.max(0) as usize };
     let mut r = CRecReader {
         ctx: previous.cast_mut().cast::<c_void>(),
@@ -591,9 +519,6 @@ pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
     *out_ok = ok;
     Ok(())
 }
-
-/// Evaluates `sift_derived_reclaim_pre` coarse checks (`idle_tail.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_derived_reclaim_pre_coarse(
     blocks: u32,
@@ -625,9 +550,6 @@ pub(crate) fn sift_rs_derived_reclaim_pre_coarse(
     *q_bloat_out = qb;
     Ok(())
 }
-
-/// Evaluates `sift_derived_fresh_tail` (`idle_tail.c`).
-///
 pub(crate) fn sift_rs_derived_is_fresh_tail(
     nblocks: u32,
     blocks_before: u32,
@@ -639,11 +561,6 @@ pub(crate) fn sift_rs_derived_is_fresh_tail(
     *out_fresh = is_fresh_tail(nblocks, blocks_before, high_water, post_free, min_blocks);
     Ok(())
 }
-
-/// Evaluates final tail cut (`sift_derived_tail_cut` in `idle_tail.c`).
-///
-/// # Safety
-/// `cut_out`, `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
     eff_hw: u32,
@@ -669,7 +586,6 @@ pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
         free_pct,
         move_blocks,
     );
-    // SAFETY: `cut_out` and `ok_out` are writable.
     unsafe {
         if let Some(c) = res {
             *cut_out = c;
@@ -680,9 +596,6 @@ pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
     }
     Ok(())
 }
-
-/// Computes `plan_set_full_part` dirty rows & reasons (`dirty_plan.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_derived_full_part_dirty_rows(
     has_old: bool,

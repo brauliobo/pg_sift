@@ -1,13 +1,3 @@
-//! Direct Rust C-ABI entrypoints replacing `CF_CALL`/`CF_RET` trampolines in `f1_pg_reader.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::pg::frame::pg_rs_call_out;
-
-use sift_abi::{HostMemCtx, HostRel};
-
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftF1RangeC, SiftParPlanC};
 use crate::core::ctest::SiftColPredC;
 use crate::core::src_zone::SiftColPruneC;
@@ -25,10 +15,12 @@ use crate::store_run::batch::sift_rs_f1_src_fetch;
 use crate::store_run::open::sift_rs_f1_open_reader;
 use crate::store_run::par::sift_rs_f1_par_plan;
 use crate::store_run::prune::sift_rs_f1_source_range;
-use crate::store_run::widescan::sift_rs_colw_ovf_rows;
-use crate::store_run::widescan::sift_rs_colw_sel_copy;
+use crate::store_run::widescan::{sift_rs_colw_ovf_rows, sift_rs_colw_sel_copy};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_rs_call;
-
+use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 pub unsafe fn sift_colw_sel_copy(
     unit: *const SiftColUnitC,
     base: *const SiftColSelC,
@@ -39,7 +31,6 @@ pub unsafe fn sift_colw_sel_copy(
         })
     }
 }
-
 pub unsafe fn sift_colw_ovf_rows(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -52,7 +43,6 @@ pub unsafe fn sift_colw_ovf_rows(
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_scope_stats(
     index: *mut HostRel,
@@ -60,7 +50,6 @@ pub unsafe extern "C" fn sift_f1_idx_scope_stats(
 ) -> bool {
     unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(index, st, o)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_columns(
     i: *mut c_void,
@@ -110,7 +99,6 @@ pub unsafe extern "C" fn sift_scope_members(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn unit_pages_allvisible(cu: *mut ColUnitC) -> bool {
     unsafe {
@@ -119,7 +107,6 @@ pub unsafe extern "C" fn unit_pages_allvisible(cu: *mut ColUnitC) -> bool {
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_read(
     u: *const SiftColUnitC,
@@ -129,7 +116,6 @@ pub unsafe extern "C" fn sift_col_read(
 ) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_read(u, c, s, v, eb)) };
 }
-
 pub unsafe fn sift_col_filter(
     u: *const SiftColUnitC,
     p: *const SiftColPredC,
@@ -142,12 +128,10 @@ pub unsafe fn sift_col_filter(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC) -> bool {
     unsafe { pg_rs_call_out(ptr::null_mut(), false, |o, eb| sift_rs_col_rescan(s, o, eb)) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_begin_zones(
     s: *mut crate::abi::src::SiftColSourceC,
@@ -174,7 +158,6 @@ pub unsafe extern "C" fn sift_col_begin(
 ) {
     unsafe { sift_col_begin_zones(s, p, np, ptr::null(), 0, lo, hi) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_source_range(
     base: *mut c_void,
@@ -187,7 +170,6 @@ pub unsafe extern "C" fn sift_f1_source_range(
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_par_plan(
     heap: *mut HostRel,
@@ -198,7 +180,6 @@ pub unsafe extern "C" fn sift_f1_par_plan(
 ) {
     unsafe { pg_result(index, || sift_rs_f1_par_plan(heap, index, snap, cx, out)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_fetch(
     base: *mut c_void,

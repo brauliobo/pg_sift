@@ -1,5 +1,3 @@
-//! `agg/plan/expr` modules.
-
 pub mod acc_wide;
 pub mod calendar;
 #[cfg(feature = "host-pg")]

@@ -1,8 +1,4 @@
-//! The engine services `sift-pg-bm25` calls, bound to their implementations in this crate.
-
-use sift_pg_bm25::bm25::Bm25Host;
-use sift_pg_bm25::bm25::register_host;
-
+use sift_pg_bm25::bm25::{Bm25Host, register_host};
 static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_agg_asof_paths: sift_pg_agg_plan::plan::join::asof_exec::sift_agg_asof_paths,
@@ -338,8 +334,6 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_agg_unnest_apply_rel: sift_pg_agg_plan::plan::unnest::plan_cost::sift_agg_unnest_apply_rel,
 };
-
-/// The host's half of the contract: binds the table before any BM25 entry point runs.
 pub(super) fn register() {
     register_host(&TABLE);
 }

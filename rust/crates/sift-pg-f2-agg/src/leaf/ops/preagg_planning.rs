@@ -1,16 +1,9 @@
+use crate::preagg::core::abi::{CPgPlanRelInfo, CSiftDerivedBase, CSiftDerivedPredicate};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::preagg::core::abi::{CPgPlanRelInfo, CSiftDerivedBase, CSiftDerivedPredicate};
-use sift_pg_f2_storage::storage::leaf::A_REL_META;
-use sift_pg_f2_storage::storage::leaf::A_STORE_META;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::call_b;
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{A_REL_META, A_STORE_META, F2AggLeafArgs, call_a, call_b};
 pub(crate) unsafe fn sift_pg_pp_pred_ctx_op(
     op: c_int,
     heap: *mut HostRel,
@@ -23,22 +16,23 @@ pub(crate) unsafe fn sift_pg_pp_pred_ctx_op(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::ws(2, op);
-    if op == 0 {
-        a.p[0] = heap.cast();
-        a.p[1] = indpred;
-        a.p[2] = pred.cast();
-        return unsafe { call_b(107, &mut a, err) == SiftStatus::Ok };
+    unsafe {
+        let mut a = F2AggLeafArgs::ws(2, op);
+        if op == 0 {
+            a.p[0] = heap.cast();
+            a.p[1] = indpred;
+            a.p[2] = pred.cast();
+            return call_b(107, &mut a, err) == SiftStatus::Ok;
+        }
+        a.s[1] = n;
+        a.p[0] = pred.cast();
+        a.p[1] = base.cast_mut().cast();
+        a.p[2] = cells.cast_mut();
+        a.p[3] = atts.cast_mut().cast();
+        a.p[4] = leaves.cast_mut().cast();
+        call_b(107, &mut a, err) == SiftStatus::Ok && a.b[0]
     }
-    a.s[1] = n;
-    a.p[0] = pred.cast();
-    a.p[1] = base.cast_mut().cast();
-    a.p[2] = cells.cast_mut();
-    a.p[3] = atts.cast_mut().cast();
-    a.p[4] = leaves.cast_mut().cast();
-    unsafe { call_b(107, &mut a, err) == SiftStatus::Ok && a.b[0] }
 }
-
 pub(crate) unsafe fn sift_pg_pp_collect_query_rels(
     q: *const c_void,
     state: *mut c_void,
@@ -58,7 +52,6 @@ pub(crate) unsafe fn sift_pg_pp_collect_query_rels(
     );
     unsafe { a.call(err) };
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_call_c(
     op: c_int,
@@ -251,7 +244,6 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_plan_op(
     op: c_int,
@@ -264,7 +256,6 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
     d1: f64,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a = F2AggLeafArgs::default();
         match op {
@@ -273,7 +264,6 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
                 if a.call(err) != SiftStatus::Ok {
                     return;
                 }
-
                 *a0.cast::<CPgPlanRelInfo>() = CPgPlanRelInfo {
                     glob: a.arg0,
                     glob_cx: a.arg1.cast(),
@@ -298,7 +288,6 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
                 if call_b(107, &mut a, err) != SiftStatus::Ok {
                     return;
                 }
-
                 let u = b0.cast::<u32>();
                 *u = a.w[0];
                 *u.add(1) = a.w[1];
@@ -332,11 +321,9 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
                 a.s[0] = 8;
                 a.p[0] = root.cast();
                 a.p[1] = rel;
-
                 a.p[2] = *ptrs;
                 a.p[3] = *ptrs.add(1);
                 a.p[4] = *ptrs.add(2);
-
                 if call_b(103, &mut a, err) == SiftStatus::Ok {
                     *b0.cast::<bool>() = a.b[0];
                     let out = c0.cast::<f64>();

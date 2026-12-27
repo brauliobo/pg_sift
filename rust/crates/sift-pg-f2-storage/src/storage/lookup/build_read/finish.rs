@@ -1,19 +1,3 @@
-use core::ffi::{CStr, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_f2_part::lookup::cache::assemble_derived_list_section;
-use sift_f2_part::lookup::dict::raw_cube_within_limit;
-
-use crate::c::sift_host_free;
-use crate::f2::storage::common::host_alloc_bytes;
-use crate::f2::storage::granule::part::write_abi::CSecInput;
-use crate::guard::opt_slice;
-use crate::host::SiftDictEnc;
-use crate::host::sift_pag_plan_derived;
-use crate::host::{SiftColIn, SiftPreaggPlan, SiftRows};
-
 use super::derive::{derive_granule, derive_granule_ok, refs_init};
 use super::{
     ACCESS_SHARE_LOCK, CLookupCacheMeta, DERIVED_ELEMENT_BYTES, DERIVED_ROW_SLACK, LookupRefs,
@@ -24,6 +8,9 @@ use super::{
 };
 #[cfg(feature = "testing")]
 use super::{sift_test_lookup_reverse_cubes, sift_test_lookup_reverse_dims};
+use crate::c::sift_host_free;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::lookup::codecs::{
     finish_lookup_dicts, sift_lookup_raw_abort, sift_lookup_raw_add, sift_lookup_raw_finish,
     sift_lookup_raw_used,
@@ -37,11 +24,15 @@ use crate::f2::storage::preagg::v2_add::{
 use crate::f2::storage::preagg::v2_stage::{
     sift_preagg_v2_rank_leaves, sift_rs_preagg_v2_finish_ng,
 };
-
-/// Derives lookup outputs and folds one granule into `b` (`sift_derived_list_add`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
+use crate::guard::opt_slice;
+use crate::host::{SiftColIn, SiftPreaggPlan, SiftRows};
+use crate::host::{SiftDictEnc, sift_pag_plan_derived};
+use core::ffi::{CStr, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_f2_part::lookup::cache::assemble_derived_list_section;
+use sift_f2_part::lookup::dict::raw_cube_within_limit;
+use sift_pg_base::pg::frame::pg_result;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_add(
     b: *mut SiftDerivedListBuild,
@@ -55,7 +46,6 @@ pub unsafe extern "C" fn sift_derived_list_add(
     if b.is_null() {
         return false;
     }
-    // SAFETY: zero live `Drop` locals across PG/FFI calls.
     unsafe {
         if (*b).skip {
             return false;
@@ -118,8 +108,6 @@ pub unsafe extern "C" fn sift_derived_list_add(
             rows.ncols = n as c_int;
             rows.nrows = nrows;
             rows.cols = all;
-            // `preagg_decl` sits at offset 288 in `SiftRows`? Set via helper check:
-            // Wait: `SiftRows.preagg_decl` is checked in `sift_pag_plan_derived`; let's set it via `sift_host_lookup_rows_set_decl` or offset!
             let month = sift_host_lookup_schema_date_col((*b).schema, (*b).ncols, cols);
             set_rows_preagg_decl(&mut rows, (*b).decl);
             if sift_pag_plan_derived(
@@ -177,19 +165,14 @@ pub unsafe extern "C" fn sift_derived_list_add(
         complete
     }
 }
-
 #[inline]
 unsafe fn set_rows_preagg_decl(rows: &mut SiftRows, decl: *const c_void) {
-    // SAFETY: `preagg_decl` field in `SiftRows` (`src/col/f2/part/rows.h`).
-    // Verified via `SiftRows` mirror in `preagg_plan.rs`.
     rows.preagg_decl = decl.cast();
 }
-
 unsafe fn close_build(b: *mut SiftDerivedListBuild, lock: c_int) {
     if b.is_null() {
         return;
     }
-    // SAFETY: `b` is valid.
     unsafe {
         if !(*b).deps_writer.is_null() {
             sift_deps_writer_close((*b).deps_writer);
@@ -200,21 +183,10 @@ unsafe fn close_build(b: *mut SiftDerivedListBuild, lock: c_int) {
         MemoryContextDelete((*b).cx);
     }
 }
-
-/// Aborts and frees a `SiftDerivedListBuild` (`sift_derived_list_abort`).
-///
-/// # Safety
-/// `b` must be null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_abort(b: *mut SiftDerivedListBuild) {
-    // SAFETY: delegates to `close_build`.
     unsafe { close_build(b, ACCESS_SHARE_LOCK) };
 }
-
-/// Attaches output slots for `SEC_LOOKUP_DEPS` and `SEC_LOOKUP_RAW_CUBE` (`sift_derived_list_set_deps_out`).
-///
-/// # Safety
-/// `b` must be null or valid.
 pub unsafe fn sift_derived_list_set_deps_out(
     b: *mut SiftDerivedListBuild,
     deps_sec: &mut CSecInput,
@@ -222,7 +194,6 @@ pub unsafe fn sift_derived_list_set_deps_out(
     deps_has_refs: &mut bool,
 ) {
     if !b.is_null() {
-        // SAFETY: `b` is valid.
         unsafe {
             (*b).deps_sec_out = deps_sec;
             (*b).raw_sec_out = raw_sec;
@@ -230,11 +201,6 @@ pub unsafe fn sift_derived_list_set_deps_out(
         }
     }
 }
-
-/// Finalizes and serializes `SEC_DERIVED_LIST` (`sift_derived_list_finish`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_finish(
     b: *mut SiftDerivedListBuild,
@@ -242,7 +208,6 @@ pub unsafe extern "C" fn sift_derived_list_finish(
     images: *const *const SiftDictEnc,
     len: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG/FFI calls.
     unsafe {
         let (deps_sec, raw_sec, deps_has_refs) = if b.is_null() {
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())

@@ -1,29 +1,18 @@
-//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/group/dist_dict.c` (112 LOC).
-//!
-//! Manages the per-(set, slot) epoch-tagged `(group_ext_idx, dict_code)` dedup cache
-//! in Rust and returns only the unseen `(row, slot)` misses to the thin C shell so
-//! `group_dist_row_to_dist` never runs across a Rust frame.
-
+use crate::abi::agg::CSiftKeyDict;
+use crate::abi::agg::{CAggSet, CSiftAggGroup};
+use crate::abi::vec::CSiftAggSlot64;
+use crate::c::sift_host_free;
+use crate::common::{alloc_pg_bytes, vec_is_valid};
 use crate::filter::pivot::sift_fmasks_bits;
+use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_ht::hash::hash1;
 use sift_vec::VEC_LEN;
-
-use crate::abi::vec::CSiftAggSlot64;
-use crate::c::sift_host_free;
-use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::abi::agg::CSiftKeyDict;
-use crate::abi::agg::{CAggSet, CSiftAggGroup};
-use crate::common::{alloc_pg_bytes, vec_is_valid};
-
 const DICT_PAIRS_CAP: usize = 4 * VEC_LEN;
 const DICT_PAIRS_PROBE: usize = 8;
-
 #[repr(C)]
 struct AggDictPairs {
     pair: [u64; DICT_PAIRS_CAP],
@@ -34,7 +23,6 @@ struct AggDictPairs {
     bytes: u32,
     ht_gen: u32,
 }
-
 impl AggDictPairs {
     #[inline]
     fn next_epoch(&mut self) {
@@ -44,7 +32,6 @@ impl AggDictPairs {
             self.cur = 1;
         }
     }
-
     #[inline]
     fn seen(&mut self, pair: u64) -> bool {
         let mask = DICT_PAIRS_CAP - 1;
@@ -64,12 +51,6 @@ impl AggDictPairs {
         false
     }
 }
-
-/// Filters a batch of `(group, dict_code)` pairs through the epoch cache and writes
-/// unseen `(row, slot)` misses to `miss_rows` / `miss_slots` (`sift_rs_group_dist_dict_filter`).
-///
-/// # Safety
-/// All pointers must be valid for their respective counts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
     g_raw: *mut c_void,
@@ -82,7 +63,6 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
     n_miss_out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (g, set, spec) = {
             let g = &*g_raw.cast::<CSiftAggGroup>();
@@ -94,17 +74,12 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
         } else {
             ptr::null()
         };
-
         let v = &*(*argvec.add(j as usize));
         let codes = v.data.cast::<u32>();
         let kd = &*v.dict.cast::<CSiftKeyDict>();
         let src_bytes = *kd.d.off.add(kd.d.n as usize);
-
         let slot_idx = (*g.dslot.add(j as usize)) as usize;
-        let ndist = g.ndist as usize;
-        let cx = g.cx;
-        let ht_gen = set.ht.gen_id;
-
+        let (ndist, cx, ht_gen) = (g.ndist as usize, g.cx, set.ht.gen_id);
         let mut dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
         if dpairs.is_null() {
             let p = alloc_pg_bytes(cx, ndist * size_of::<*mut AggDictPairs>(), 8, true, err);
@@ -137,10 +112,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
             pairs.bytes = src_bytes;
             pairs.ht_gen = ht_gen;
         }
-
-        let sel = g.sel.as_ptr();
-        let gslots = g.slots.as_ptr();
-        let mut nm = 0usize;
+        let (sel, gslots, mut nm) = (g.sel.as_ptr(), g.slots.as_ptr(), 0usize);
         for (k, &r) in sift_pg_base::guard::opt_slice(sel, usize::from(n))
             .iter()
             .enumerate()
@@ -157,23 +129,15 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
             if pairs.seen(pair) {
                 continue;
             }
-
             *miss_rows.add(nm) = r;
             *miss_slots.add(nm) = slot;
-
             nm += 1;
         }
         *n_miss_out = nm as u16;
         SiftStatus::Ok
     }
 }
-
-/// Frees the per-slot dictionary pair caches (`group_dist_dict_pairs_free`).
-///
-/// # Safety
-/// `g_raw` and `set_raw` must be valid pointers.
 pub unsafe extern "C" fn group_dist_dict_pairs_free(g_raw: *mut c_void, set_raw: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (g, set) = (
             &*g_raw.cast::<CSiftAggGroup>(),

@@ -1,16 +1,13 @@
-//! Rust implementations of `sift_cd_pg_*` leaves replacing ~650 LOC of
-//! `src/host_pg/f2_coldelta_pg.c` using `pg_try_into_err` and direct crate calls.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::{HostRel, HostSnap, HostTransactionStage, SiftErrBuf, SiftStatus};
-
+use super::{
+    CCdAnchor, CCdOps, CCdPrune, CD_PARTENTRY_HAS_COL_DELTA, CF2KeyRange, CSiftF2Loc, CXidCache,
+    LocateRemapFn, RowAcceptFn,
+};
+use crate::f2::consts::SIFT_L0_MICRO_MIN;
 use crate::f2::manifest::col_delta::CSiftColDeltaChain;
 use crate::f2::manifest::col_delta_diff::CSiftF2DiffResult;
 use crate::f2::manifest::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaGranMap};
 use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
+use crate::f2::storage::abi::consts::{SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC};
 use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartTailView,
     CSiftPartitionEntry,
@@ -19,34 +16,24 @@ use crate::f2::storage::build::scan::types::CSiftLazyGranule;
 use crate::f2::storage::compact::runner::pg_try::pg_try_into_err;
 use crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB;
 use crate::f2::storage::store::types::CSiftGranuleView;
-use crate::host::CSiftColDeltaDiskReader;
-use crate::host::CSiftColDeltaPageReader;
-
-use super::{
-    CCdAnchor, CCdOps, CCdPrune, CD_PARTENTRY_HAS_COL_DELTA, CF2KeyRange, CSiftF2Loc, CXidCache,
-    LocateRemapFn, RowAcceptFn,
-};
-
-use crate::f2::storage::abi::consts::{SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC};
-
-use crate::f2::consts::SIFT_L0_MICRO_MIN;
-
+use crate::host::{CSiftColDeltaDiskReader, CSiftColDeltaPageReader};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::{HostRel, HostSnap, HostTransactionStage, SiftErrBuf, SiftStatus};
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CColHostVis {
     vis: *mut c_void,
     guard: *mut c_void,
 }
-
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CDeltaWriterOps {
     stage: unsafe extern "C" fn(*mut HostTransactionStage, u64, *const u8, u64, *const u8, u64),
     _rest: [*const c_void; 3],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CDeltaReader {
@@ -55,7 +42,6 @@ struct CDeltaReader {
     position: u32,
     _pad: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CDeltaPart {
@@ -67,7 +53,6 @@ struct CDeltaPart {
     xc: *mut c_void,
     observer: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CDeltaOps {
@@ -77,7 +62,6 @@ struct CDeltaOps {
     _close: *const c_void,
     writer: *const CDeltaWriterOps,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CL0SlabPageData {
@@ -93,10 +77,8 @@ struct CL0SlabPageData {
     max_xid: u64,
 }
 const _: () = assert!(size_of::<CL0SlabPageData>() == 40);
-
 use crate::storage::l0::uniq::CL0HeapRef;
 const _: () = assert!(size_of::<CL0HeapRef>() == 12);
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CL0BatchHeaderPrefix {
@@ -106,17 +88,15 @@ struct CL0BatchHeaderPrefix {
     xmin: u32,
     cmin: u32,
 }
-
 use crate::f2::storage::abi::sift_granule_open_part as abi_granule_open_part;
 use crate::f2::storage::root::stor::gbuf::{sift_f2_pin_hold, sift_f2_pin_unhold};
-
 #[inline]
 unsafe fn sift_col_delta_disk_reader(d: *mut CSiftColDeltaDiskReader) -> CSiftColDeltaPageReader {
-    let r = unsafe { crate::host::sift_col_delta_disk_reader(d) };
-    // SAFETY: layout-identical `#[repr(C)]` mirrors of `SiftColDeltaPageReader`.
-    unsafe { ptr::read((&raw const r)) }
+    unsafe {
+        let r = crate::host::sift_col_delta_disk_reader(d);
+        ptr::read((&raw const r))
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 #[inline]
 unsafe fn sift_col_delta_load_chain_view(
@@ -144,7 +124,6 @@ unsafe fn sift_col_delta_load_chain_view(
         )
     }
 }
-
 #[inline]
 unsafe fn sift_granule_open_part(
     rel: *mut HostRel,
@@ -155,12 +134,9 @@ unsafe fn sift_granule_open_part(
 ) -> CSiftGranuleView {
     unsafe { abi_granule_open_part(rel, part, rec, len, desc.cast()) }
 }
-
 unsafe extern "C" {
     static sift_f2_delta_ops: CDeltaOps;
-
 }
-
 #[inline]
 unsafe fn sift_lazy_granule_open_desc(
     rel: *mut HostRel,
@@ -171,7 +147,6 @@ unsafe fn sift_lazy_granule_open_desc(
 ) {
     unsafe { crate::host::sift_lazy_granule_open_desc(rel.cast(), part.cast(), g, gd.cast(), lg) };
 }
-
 #[inline]
 unsafe fn sift_lazy_granule_load(
     rel: *mut HostRel,
@@ -181,7 +156,6 @@ unsafe fn sift_lazy_granule_load(
 ) -> u64 {
     unsafe { crate::host::sift_lazy_granule_load(rel.cast(), lg, chunks, n) }
 }
-
 #[inline]
 unsafe fn sift_granule_ints(
     v: *const CSiftGranuleView,
@@ -191,9 +165,7 @@ unsafe fn sift_granule_ints(
 ) {
     unsafe { crate::host::sift_granule_ints(v, col, vals, nulls) };
 }
-
 use super::pg_op::{sift_cd_pg_stage_peek_route, sift_cd_pg_upd_tuple_info};
-
 pub(crate) unsafe fn sift_cd_pg_part_spec_clone_try(
     src: *const CSiftPartSpec,
     cx: *mut sift_abi::HostMemCtx,
@@ -206,7 +178,6 @@ pub(crate) unsafe fn sift_cd_pg_part_spec_clone_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_vis_filter(
     c: *const c_void,
     tidx: *const c_void,
@@ -214,7 +185,6 @@ pub(crate) unsafe fn sift_cd_pg_vis_filter(
     nrows: u16,
     sel_mask: *mut u64,
 ) -> u16 {
-    // SAFETY: caller ensures `c` and `tidx` are valid.
     unsafe {
         let hv = &*c.cast::<CColHostVis>();
         let t = &*tidx.cast::<CTidIndexEntry>();
@@ -229,7 +199,6 @@ pub(crate) unsafe fn sift_cd_pg_vis_filter(
         )
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_part_tail_read_captured_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -243,7 +212,6 @@ pub(crate) unsafe fn sift_cd_pg_part_tail_read_captured_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_col_delta_point_try(
     rel: *mut HostRel,
@@ -269,7 +237,6 @@ pub(crate) unsafe fn sift_cd_pg_col_delta_point_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_chain_load_try(
     rel: *mut HostRel,
@@ -285,13 +252,11 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *loaded = false;
         *recycled = false;
         *why_out = ptr::null();
         ptr::write_bytes(chain, 0, 1);
-
         if with_struct_read {
             let mut read: crate::f2::manifest::mf::io::CSiftStructRead = zeroed();
             let rp = &raw mut read;
@@ -324,16 +289,13 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                     rel, e, &local_tv, &reader, prune, ver, chain, why_out, recycled,
                 );
             });
-
             crate::f2::manifest::mf::rt_read::sift_struct_read_end(&mut read);
-
             sift_pg_base::try_status!(st);
             if moved {
                 return super::sift_cd_pg_serial_err_try(rel, false, (*e).part_id, err);
             }
             return SiftStatus::Ok;
         }
-
         pg_try_into_err(err, move || {
             if tv.is_null() {
                 *loaded = ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) != 0
@@ -353,7 +315,6 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
     rel: *mut HostRel,
     pin: *const CSiftF2PartPin,
@@ -381,15 +342,12 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_xid_cache_init(xc: *mut c_void, snap: *mut HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
 }
-
 pub(crate) unsafe fn sift_cd_pg_vis_inserted(xc: *mut c_void, xmin: u32, cid: u32) -> bool {
     unsafe { crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, xmin, cid) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_snapshot_map_try(
     rel: *mut HostRel,
@@ -423,11 +381,9 @@ pub(crate) unsafe fn sift_cd_pg_snapshot_map_try(
         })
     }
 }
-
 pub unsafe fn sift_cd_pg_delta_changes(map: *const c_void, g: u32) -> *const CSiftColDeltaGranMap {
     unsafe { (sift_f2_delta_ops.changes)(map, g) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_stage_action_try(
     rel: *mut HostRel,
@@ -440,10 +396,10 @@ pub(crate) unsafe fn sift_cd_pg_stage_action_try(
     anchor_tid: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    if action == 0 {
-        return unsafe { sift_cd_pg_stage_peek_route(rel, st_arg, key_lo, err) };
-    }
     unsafe {
+        if action == 0 {
+            return sift_cd_pg_stage_peek_route(rel, st_arg, key_lo, err);
+        }
         pg_try_into_err(err, move || {
             if action == 1 {
                 crate::host::sift_col_delta_stage_event(rel.cast(), st_arg, part_id as c_int, 0, 0);
@@ -460,7 +416,6 @@ pub(crate) unsafe fn sift_cd_pg_stage_action_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_locate_pub_if_try(
     index: *mut HostRel,
@@ -490,7 +445,6 @@ pub(crate) unsafe fn sift_cd_pg_locate_pub_if_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_locate_ord_try(
     index: *mut HostRel,
@@ -511,7 +465,6 @@ pub(crate) unsafe fn sift_cd_pg_locate_ord_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
     env: *const c_void,
@@ -528,7 +481,6 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
     store_out: *mut *mut CSiftF2Store,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *skip_out = false;
         let mut index = ptr::null_mut();
@@ -547,7 +499,6 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
         );
         sift_pg_base::try_status!(st);
         let ntid = *new_tid_out;
-
         pg_try_into_err(err, move || {
             *store_out = crate::f2::storage::store::sift_f2_store_open(index.cast());
             if !queued {
@@ -583,7 +534,6 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
     rel: *mut HostRel,
@@ -613,7 +563,6 @@ pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
     index: *mut HostRel,
@@ -641,7 +590,6 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_slab_page_check(pg: *const c_char, is_data: &mut bool) -> bool {
     unsafe {
         let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg)
@@ -657,7 +605,6 @@ pub(crate) unsafe fn sift_cd_pg_slab_page_check(pg: *const c_char, is_data: &mut
             && crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok(pg.cast(), false)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
     index: *mut HostRel,
@@ -669,10 +616,10 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
     arg: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut bad_batch = false;
-    let bad_p = &raw mut bad_batch;
-    let st = unsafe {
-        pg_try_into_err(err, move || {
+    unsafe {
+        let mut bad_batch = false;
+        let bad_p = &raw mut bad_batch;
+        let st = pg_try_into_err(err, move || {
             let data =
                 crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(pg.cast_mut());
             let sl = &*data.cast::<CL0SlabPageData>();
@@ -712,19 +659,18 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
                     }
                 }
             }
-        })
-    };
-    sift_pg_base::try_status!(st);
-    if bad_batch {
-        let msg = std::ffi::CString::new(format!(
-            "Block {blk}: slab batch exceeds the micro-batch size."
-        ))
-        .unwrap_or_default();
-        return unsafe { super::sift_cd_pg_corrupt_try(index, msg.as_ptr(), 0, false, err) };
+        });
+        sift_pg_base::try_status!(st);
+        if bad_batch {
+            let msg = std::ffi::CString::new(format!(
+                "Block {blk}: slab batch exceeds the micro-batch size."
+            ))
+            .unwrap_or_default();
+            return super::sift_cd_pg_corrupt_try(index, msg.as_ptr(), 0, false, err);
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cd_pg_validate_locate_try(
     visit: *mut c_void,
@@ -757,7 +703,6 @@ pub(crate) unsafe fn sift_cd_pg_validate_locate_try(
         })
     }
 }
-
 pub(crate) unsafe fn sift_cd_pg_store_spec_try(
     rel: *mut HostRel,
     spec_out: *mut *const CSiftPartSpec,

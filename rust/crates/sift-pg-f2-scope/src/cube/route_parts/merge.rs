@@ -1,5 +1,4 @@
 use super::*;
-
 unsafe fn route_merge_parts(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     secs: *const SiftScopeSectionC,
@@ -10,7 +9,6 @@ unsafe fn route_merge_parts(
     max_part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nsecs == 0 {
             return write_empty_route_parts(out, max_part_gen, err);
@@ -41,16 +39,10 @@ unsafe fn route_merge_parts(
             }
         }
         ret_sorted.clear();
-
         let mut key_set = U64Set::new();
         let mut pgen_set = U64Set::new();
-        let mut nent = 0u64;
-        let mut words = 0u64;
-        let mut nentries = 0u64;
-        let mut have_ent = false;
-        let mut cur_ent = 0i64;
-        let mut last_home = 0i64;
-        let mut cur_dhomes = 0u64;
+        let (mut nent, mut words, mut nentries, mut have_ent) = (0u64, 0u64, 0u64, false);
+        let (mut cur_ent, mut last_home, mut cur_dhomes) = (0i64, 0i64, 0u64);
         let mut rec = SiftEntRoutePartRecC::default();
         loop {
             let more = match kway_next(&mut curs, &mut heap, &mut rec, err) {
@@ -109,12 +101,10 @@ unsafe fn route_merge_parts(
                 "Use fewer entities or keys, or disable primary-key clustering.",
             );
         }
-
         let mut keys: Vec<i64> = key_set.vals.into_iter().map(|v| v as i64).collect();
         keys.sort_unstable();
         let mut pgens = pgen_set.vals;
         pgens.sort_unstable();
-
         let hd = SiftEntRouteHeaderC {
             magic: SIFT_ENT_ROUTE_MAGIC,
             version: SIFT_ENT_ROUTE_VER,
@@ -138,7 +128,6 @@ unsafe fn route_merge_parts(
             (keys.len() * 8) as u64,
             err,
         ));
-
         let tfl = sift_f2a_temp_file_limit();
         let plim = if tfl == 0 {
             ((PG_MAX_ALLOC_SIZE / 2) - 1) as u64
@@ -146,13 +135,11 @@ unsafe fn route_merge_parts(
             u64::from(SIFT_SCOPE_SPILL_BLK)
         };
         let mcxt = sift_host_current_mcxt();
-
         let mut ids_p = [0u64; 184];
         let mut refs_p = [0u64; 184];
         let mut over_p = [0u64; 184];
         let mut tr_p = [0u64; 184];
         let mut pools_inited = 0u8;
-
         let close_pools = |inited: u8,
                            ids_p: &mut [u64; 184],
                            refs_p: &mut [u64; 184],
@@ -166,7 +153,6 @@ unsafe fn route_merge_parts(
                 let _ = sift_f2a_scpool_close(p.as_mut_ptr().cast(), true, &mut eb);
             }
         };
-
         for idx in 0..4u8 {
             let p_ptr = match idx {
                 0 => ids_p.as_mut_ptr().cast::<c_void>(),
@@ -187,7 +173,6 @@ unsafe fn route_merge_parts(
             }
             pools_inited = idx + 1;
         }
-
         heap.clear();
         for i in 0..curs.len() {
             let st = curs[i].rewind(err);
@@ -207,11 +192,8 @@ unsafe fn route_merge_parts(
                 rheap_sift_up(&mut heap, hi, &curs);
             }
         }
-
         let mut ehomes = vec![0u32; keys.len().max(1)];
-        let mut en = 0u32;
-        let mut overflow = 0u32;
-        let mut e_idx = 0u32;
+        let (mut en, mut overflow, mut e_idx) = (0u32, 0u32, 0u32);
         have_ent = false;
         let mut status = SiftStatus::Ok;
         loop {
@@ -246,8 +228,7 @@ unsafe fn route_merge_parts(
                 );
                 break;
             };
-            let hidx = hidx as u32;
-            let pidx = pidx as u32;
+            let (hidx, pidx) = (hidx as u32, pidx as u32);
             if !have_ent || rec.entity_id != cur_ent {
                 if have_ent {
                     let st = flush_entity_homes(
@@ -331,7 +312,6 @@ unsafe fn route_merge_parts(
             );
             return status;
         }
-
         status = stream_and_close_one_pool(out, ids_p.as_mut_ptr().cast(), false, err);
         if !status.is_ok() {
             let mut eb = SiftErrBuf::zeroed();
@@ -366,11 +346,9 @@ unsafe fn route_merge_parts(
             return status;
         }
         status = stream_and_close_one_pool(out, tr_p.as_mut_ptr().cast(), true, err);
-
         status
     }
 }
-
 unsafe fn flush_entity_homes(
     refs_p: *mut crate::cube::abi::SiftScopePoolC,
     over_p: *mut crate::cube::abi::SiftScopePoolC,
@@ -378,35 +356,37 @@ unsafe fn flush_entity_homes(
     overflow: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let en = ehomes.len() as u32;
-    let r = if en == 1 {
-        ehomes[0]
-    } else {
-        *overflow | SIFT_ENT_ROUTE_MULTI
-    };
-    // SAFETY: appends ref word to `refs_p`.
-    crate::try_status!(unsafe {
-        sift_f2a_scpool_append(refs_p, ptr::from_ref(&r).cast::<c_void>(), 4, err)
-    });
-    if en > 1 {
-        // SAFETY: appends overflow count and home ordinals.
-        crate::try_status!(unsafe {
-            sift_f2a_scpool_append(over_p, ptr::from_ref(&en).cast::<c_void>(), 4, err)
-        });
-        // SAFETY: appends `en` u32 ordinals.
-        crate::try_status!(unsafe {
-            sift_f2a_scpool_append(
+    unsafe {
+        let en = ehomes.len() as u32;
+        let r = if en == 1 {
+            ehomes[0]
+        } else {
+            *overflow | SIFT_ENT_ROUTE_MULTI
+        };
+        crate::try_status!(sift_f2a_scpool_append(
+            refs_p,
+            ptr::from_ref(&r).cast::<c_void>(),
+            4,
+            err
+        ));
+        if en > 1 {
+            crate::try_status!(sift_f2a_scpool_append(
+                over_p,
+                ptr::from_ref(&en).cast::<c_void>(),
+                4,
+                err
+            ));
+            crate::try_status!(sift_f2a_scpool_append(
                 over_p,
                 ehomes.as_ptr().cast::<c_void>(),
                 u64::from(en) * 4,
                 err,
-            )
-        });
-        *overflow += 1 + en;
+            ));
+            *overflow += 1 + en;
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 unsafe fn stream_and_close_one_pool(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     pool: *mut crate::cube::abi::SiftScopePoolC,
@@ -414,7 +394,6 @@ unsafe fn stream_and_close_one_pool(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sec = crate::f2::cube::empty_section();
-    // SAFETY: captures pool section, streams it to `out`, and closes it.
     unsafe {
         sift_f2a_scpool_section(pool, &mut sec);
         let mut st = sift_f2a_scope_stream_range(out, ptr::from_ref(&sec), 0, sec.len, err);
@@ -425,11 +404,6 @@ unsafe fn stream_and_close_one_pool(
         st
     }
 }
-
-/// FFI entrypoint for `sift_ent_route_delta_merge`.
-///
-/// # Safety
-/// `out` must be valid; `old_sec`, `new_sec`, and `retired_gens` may be null.
 pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_sec: *const SiftScopeSectionC,
@@ -439,13 +413,11 @@ pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
     max_part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let empty = crate::f2::cube::empty_section();
         let s0 = if old_sec.is_null() { empty } else { *old_sec };
         let s1 = if new_sec.is_null() { empty } else { *new_sec };
         let secs = [s0, s1];
-
         route_merge_parts(
             out,
             secs.as_ptr(),
@@ -458,11 +430,6 @@ pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
         )
     }
 }
-
-/// FFI entrypoint for `sift_ent_route_union`.
-///
-/// # Safety
-/// `out` and `secs` (for `nsecs` entries) must be valid.
 pub unsafe fn sift_rs_f2a_ent_route_union(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     secs: *const SiftScopeSectionC,
@@ -470,30 +437,24 @@ pub unsafe fn sift_rs_f2a_ent_route_union(
     max_part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: merges `nsecs` sections.
     unsafe { route_merge_parts(out, secs, nsecs, false, ptr::null(), 0, max_part_gen, err) }
 }
-
-/// FFI entrypoint for `sift_ent_route_write_parts`.
-///
-/// # Safety
-/// `out` and `parts` must be valid.
 pub unsafe fn sift_rs_f2a_ent_route_write_parts(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     parts: *const SiftScopeSectionC,
     max_part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `parts` is valid.
-    let plen = unsafe { (*parts).len };
-    if plen / (size_of::<SiftEntRoutePartRecC>() as u64) > u64::from(u32::MAX) {
-        return set_err_hint(
-            err,
-            SiftStatus::ErrLimit,
-            "scope entity route entry count exceeds limit",
-            "Split the scope or reduce the number of parts per summary.",
-        );
+    unsafe {
+        let plen = (*parts).len;
+        if plen / (size_of::<SiftEntRoutePartRecC>() as u64) > u64::from(u32::MAX) {
+            return set_err_hint(
+                err,
+                SiftStatus::ErrLimit,
+                "scope entity route entry count exceeds limit",
+                "Split the scope or reduce the number of parts per summary.",
+            );
+        }
+        route_merge_parts(out, parts, 1, true, ptr::null(), 0, max_part_gen, err)
     }
-    // SAFETY: writes raw sorted parts section.
-    unsafe { route_merge_parts(out, parts, 1, true, ptr::null(), 0, max_part_gen, err) }
 }

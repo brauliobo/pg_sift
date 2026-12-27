@@ -1,11 +1,3 @@
-//! Direct C-ABI entrypoints for `col_delta` EPQ, watch, walk_reverse, fold_idx, and foreign writers.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_shm::RelFileLocator;
-
 use crate::cd::api_io::CSiftColDeltaDiskReader;
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune};
 use crate::cd::epq::{CSiftColDeltaLast, sift_epq_ack_drop_unscoped, sift_rs_epq_ack_record};
@@ -28,58 +20,41 @@ use crate::cd::watch::{
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::rs_out;
 use crate::host::sift_col_delta_gran_map;
-
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
-use crate::leaf::cd_fold::cd_corrupt_chain;
-use crate::leaf::cd_fold::cd_entry_watch_fields;
-use crate::leaf::cd_fold::cd_epq_arm_xact;
-use crate::leaf::cd_fold::cd_fold_collect_rec_try;
-use crate::leaf::cd_fold::cd_fold_idx_alloc_cx;
-use crate::leaf::cd_fold::cd_fold_page_read_try;
-use crate::leaf::cd_fold::cd_foreign_emit_one;
-use crate::leaf::cd_fold::cd_foreign_env;
-use crate::leaf::cd_fold::cd_foreign_finish_commit;
-use crate::leaf::cd_fold::cd_foreign_visit_hooks;
-use crate::leaf::cd_fold::cd_mcxt_reset;
-use crate::leaf::cd_fold::cd_mcxt_switch;
-use crate::leaf::cd_fold::cd_own as sift_pg_cd_own;
-use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
-use crate::leaf::cd_fold::cd_rel_loc;
-use crate::leaf::cd_fold::cd_snap_mvcc_cid;
-use crate::leaf::cd_fold::cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try;
-use crate::leaf::cd_fold::cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try;
-use crate::leaf::cd_fold::cd_watch_read_page_try as sift_pg_cd_watch_read_page_try;
-use crate::leaf::cd_fold::cd_watch_visit_try as sift_pg_cd_watch_visit_try;
-use crate::leaf::cd_fold::cd_xid_precedes;
-
+use crate::leaf::cd_fold::{
+    cd_corrupt_chain, cd_entry_watch_fields, cd_epq_arm_xact, cd_fold_collect_rec_try,
+    cd_fold_idx_alloc_cx, cd_fold_page_read_try, cd_foreign_emit_one, cd_foreign_env,
+    cd_foreign_finish_commit, cd_foreign_visit_hooks, cd_mcxt_reset, cd_mcxt_switch,
+    cd_own as sift_pg_cd_own, cd_phase_visit as sift_pg_cd_phase_visit, cd_rel_loc,
+    cd_snap_mvcc_cid, cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try,
+    cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try,
+    cd_watch_read_page_try as sift_pg_cd_watch_read_page_try,
+    cd_watch_visit_try as sift_pg_cd_watch_visit_try, cd_xid_precedes,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
+use sift_shm::RelFileLocator;
 /* =========================================================================
  * 3. EPQ, Watch, Walk-Reverse, FoldIdx, Foreign direct C-ABI exports
  * ========================================================================= */
-
-/// # Safety
-/// `loc` and `seen` must be valid.
 pub unsafe fn sift_epq_ack_record(
     loc: *const RelFileLocator,
     tid: u64,
     cid: u32,
     seen: &CSiftColDeltaLast,
 ) {
-    // SAFETY: ensures TopTransactionContext reset callback is armed and records ACK.
     unsafe {
         cd_epq_arm_xact();
         let _ = sift_rs_epq_ack_record(loc, tid, cid, seen);
     }
 }
-
-/// # Safety
-/// `rel` must be valid; `snap` may be null.
 pub unsafe fn sift_epq_ack_on_mvcc_fetch(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
     tid: u64,
 ) {
     let mut cid = 0u32;
-    // SAFETY: checks MVCC snapshot and drops unscoped ACK.
     unsafe {
         if !snap.is_null() && cd_snap_mvcc_cid(snap, &mut cid) {
             let loc = cd_rel_loc(rel);
@@ -87,19 +62,12 @@ pub unsafe fn sift_epq_ack_on_mvcc_fetch(
         }
     }
 }
-
-/// # Safety
-/// `w`, `entry`, and `a` must be valid.
 pub unsafe fn sift_col_delta_watch_matches(
     w: *const CSiftColDeltaWatch,
     entry: *const c_void,
     a: *const CSiftColDeltaAnchor,
 ) -> bool {
-    let mut pid = 0u64;
-    let mut mblk = 0u32;
-    let mut mgen = 0u64;
-    let mut tblk = 0u32;
-    // SAFETY: reads entry fields and anchor npages.
+    let (mut pid, mut mblk, mut mgen, mut tblk) = (0u64, 0u32, 0u64, 0u32);
     unsafe {
         cd_entry_watch_fields(entry, &mut pid, &mut mblk, &mut mgen, &mut tblk);
         sift_rs_col_delta_watch_matches_fields(
@@ -112,9 +80,6 @@ pub unsafe fn sift_col_delta_watch_matches(
         )
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_watch_read` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_watch_read(
     rel: *mut sift_abi::HostRel,
@@ -128,11 +93,7 @@ pub unsafe fn sift_col_delta_watch_read(
     arg: *mut c_void,
     r: *mut CSiftColDeltaWatchRead,
 ) -> bool {
-    let mut pid = 0u64;
-    let mut mblk = 0u32;
-    let mut mgen = 0u64;
-    let mut tblk = 0u32;
-    // SAFETY: builds disk reader and runs watch_read via `rs_out`.
+    let (mut pid, mut mblk, mut mgen, mut tblk) = (0u64, 0u32, 0u64, 0u32);
     unsafe {
         cd_entry_watch_fields(entry, &mut pid, &mut mblk, &mut mgen, &mut tblk);
         let mut d = CSiftColDeltaDiskReader {
@@ -162,27 +123,19 @@ pub unsafe fn sift_col_delta_watch_read(
         })
     }
 }
-
-/// # Safety
-/// `w`, `a`, and `r` must be valid.
 pub unsafe fn sift_col_delta_watch_set(
     w: *mut CSiftColDeltaWatch,
     a: *const CSiftColDeltaAnchor,
     r: &CSiftColDeltaWatchRead,
 ) {
-    // SAFETY: updates watch from anchor npages and watch read result.
     unsafe { sift_rs_col_delta_watch_set(w, c_int::from((*a).npages), r) };
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_walk_reverse` C signature.
 pub unsafe fn sift_col_delta_walk_reverse(
     anchor: *const CSiftColDeltaAnchor,
     reader: *const CSiftColDeltaPageReader,
     visit: *mut c_void,
     arg: *mut c_void,
 ) -> *const c_char {
-    // SAFETY: delegates via `rs_out`.
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null(), |why| {
             sift_rs_walk_reverse_run(
@@ -197,15 +150,11 @@ pub unsafe fn sift_col_delta_walk_reverse(
         })
     }
 }
-
-/// # Safety
-/// `gens` must be valid for `ngens` entries.
 pub unsafe fn sift_col_delta_fold_idx_new(
     gens: *const u64,
     ngens: c_int,
     npages: c_int,
 ) -> *mut SiftRsFoldIdx {
-    // SAFETY: allocates window memory context and registers Rust handle ownership.
     unsafe {
         let wcx = cd_fold_idx_alloc_cx();
         let x = sift_rs_fold_idx_new(gens, ngens, npages, wcx.cast());
@@ -213,15 +162,11 @@ pub unsafe fn sift_col_delta_fold_idx_new(
         x
     }
 }
-
-/// # Safety
-/// `x` may be null or a valid `CSiftColDeltaFoldIdx *`.
 pub unsafe fn sift_col_delta_fold_idx_reset(x: *mut SiftRsFoldIdx) {
     if x.is_null() {
         return;
     }
     let mut wcx = ptr::null_mut();
-    // SAFETY: resets window context and clears active window.
     unsafe {
         sift_rs_fold_idx_info(
             x,
@@ -237,9 +182,6 @@ pub unsafe fn sift_col_delta_fold_idx_reset(x: *mut SiftRsFoldIdx) {
         sift_rs_fold_idx_win_set(x, false, 0, 0, 0, false, ptr::null_mut());
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_fold_idx_gran` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_fold_idx_gran(
     x: *mut SiftRsFoldIdx,
@@ -251,9 +193,7 @@ pub unsafe fn sift_col_delta_fold_idx_gran(
     nrecords: u32,
     tid_remap_only: bool,
 ) -> *const c_void {
-    let mut win_hi = 0u32;
-    let mut win_map = ptr::null_mut();
-    // SAFETY: probes cached fold window or builds new window inside `wcx`.
+    let (mut win_hi, mut win_map) = (0u32, ptr::null_mut());
     unsafe {
         let probe = sift_rs_fold_idx_win_probe(
             x,
@@ -301,9 +241,6 @@ pub unsafe fn sift_col_delta_fold_idx_gran(
         gm.cast()
     }
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_fold_idx_part_digest` C signature.
 pub unsafe fn sift_col_delta_fold_idx_part_digest(
     x: *mut SiftRsFoldIdx,
     gen_id: c_int,
@@ -312,9 +249,7 @@ pub unsafe fn sift_col_delta_fold_idx_part_digest(
     npages: c_int,
     nrecords: u32,
 ) -> u64 {
-    let mut digest = 0u64;
-    let mut ngranules = 0u32;
-    // SAFETY: sums granule digests across `0..ngranules`.
+    let (mut digest, mut ngranules) = (0u64, 0u32);
     unsafe {
         sift_pg_cd_phase_visit(3);
         sift_rs_fold_idx_info(
@@ -334,9 +269,6 @@ pub unsafe fn sift_col_delta_fold_idx_part_digest(
     }
     digest
 }
-
-/// # Safety
-/// Pointers must match `sift_col_delta_fold_idx_gran_state` C signature.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_delta_fold_idx_gran_state(
     x: *mut SiftRsFoldIdx,
@@ -352,7 +284,6 @@ pub unsafe fn sift_col_delta_fold_idx_gran_state(
     cols_out: *mut *mut c_void,
     ncols_out: *mut u32,
 ) -> bool {
-    // SAFETY: computes granule state from fold index granule map.
     unsafe {
         let gm = sift_col_delta_fold_idx_gran(
             x, gen_id, granule_id, page_fn, page_ctx, npages, nrecords, false,
@@ -368,25 +299,20 @@ pub unsafe fn sift_col_delta_fold_idx_gran_state(
         )
     }
 }
-
 struct ForeignVisitCtx {
     part_gen: u64,
     granule: u32,
 }
-
 unsafe extern "C" fn foreign_visit_page_cb(
     arg: *mut c_void,
     _blk: u32,
     page: *const c_char,
     from_used: u32,
 ) -> bool {
-    // SAFETY: `arg` points to stack `ForeignVisitCtx`.
     unsafe {
         let vc = &*arg.cast::<ForeignVisitCtx>();
         let mut loc = RelFileLocator::default();
-        let mut primary = false;
-        let mut tx_xmin = 0u32;
-        let mut tick = 0u64;
+        let (mut primary, mut tx_xmin, mut tick) = (false, 0u32, 0u64);
         cd_foreign_env(
             ptr::null_mut(),
             &mut loc,
@@ -406,25 +332,17 @@ unsafe extern "C" fn foreign_visit_page_cb(
     }
     true
 }
-
 struct ForeignWriterEmit {
     t: *const CSiftColDeltaTarget,
     ops: *const c_void,
     w: *mut c_void,
 }
-
 unsafe extern "C" fn foreign_emit_writer_cb(ctx: *mut c_void, h: *const ForeignEntryHdr) -> bool {
-    // SAFETY: `ctx` points to stack `ForeignWriterEmit`.
     unsafe {
         let e = &*ctx.cast::<ForeignWriterEmit>();
         cd_foreign_emit_one(e.t, e.ops, e.w, h)
     }
 }
-
-/// Rust implementation of `sift_col_delta_foreign_writers` writing into caller's `w_out`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_tbl_cd_foreign_writers_into(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
@@ -435,17 +353,10 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
     w_out: *mut c_void,
 ) {
     let mut loc = RelFileLocator::default();
-    let mut primary = false;
-    let mut tx_xmin = 0u32;
-    let mut tick = 0u64;
-    let mut part_id = 0u64;
-    let mut mblk = 0u32;
-    let mut mgen = 0u64;
-    let mut tblk = 0u32;
+    let (mut primary, mut tx_xmin, mut tick, mut part_id) = (false, 0u32, 0u64, 0u64);
+    let (mut mblk, mut mgen, mut tblk) = (0u32, 0u64, 0u32);
     let mut watch = crate::cd::mapcache::CSiftColDeltaWatch::default();
-    let mut need_meta = false;
-    let mut sorted = 0;
-    // SAFETY: drives foreign column-delta watch/follow/scan directly in Rust.
+    let (mut need_meta, mut sorted) = (false, 0);
     unsafe {
         cd_foreign_env(rel, &mut loc, &mut primary, &mut tx_xmin, &mut tick);
         cd_entry_watch_fields(entry, &mut part_id, &mut mblk, &mut mgen, &mut tblk);

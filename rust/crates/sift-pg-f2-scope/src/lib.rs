@@ -17,19 +17,15 @@ mod f2 {
 use sift_pg_base::{abi, c, ffi_catch_or, guard, pg, try_status};
 #[cfg(feature = "host-pg")]
 use sift_pg_core::{kll, kll_wire};
-
 #[cfg(feature = "host-pg")]
 mod pg_args;
-
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::frame::pg_result;
-
 #[cfg(feature = "host-pg")]
 unsafe fn pg_status(
     rel: *mut sift_abi::HostRel,
     f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) {
-    // SAFETY: the callback writes directly to the frame's error buffer. Only a panic needs translation.
     unsafe {
         pg::frame::pg_rs_call(rel, |err| {
             let mut status = sift_abi::SiftStatus::Ok;
@@ -41,7 +37,6 @@ unsafe fn pg_status(
         })
     }
 }
-
 #[cfg(feature = "host-pg")]
 fn nullable_mut<T>(values: &mut [T]) -> *mut T {
     if values.is_empty() {
@@ -50,7 +45,6 @@ fn nullable_mut<T>(values: &mut [T]) -> *mut T {
         values.as_mut_ptr()
     }
 }
-
 #[cfg(feature = "host-pg")]
 #[inline]
 fn check_status(status: sift_abi::SiftStatus) -> Result<(), sift_abi::SiftStatus> {

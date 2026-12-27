@@ -1,13 +1,3 @@
-//! Live C-ABI cutover for `src/col/granule/promo.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::col::{
-    SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
-};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::{
     CColIn, CDictEnc, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL,
     SIFT_CHINT_NUM64,
@@ -24,7 +14,12 @@ use crate::f2::storage::abi::granule::{
     sift_prefix_derive, sift_prefix_format, sift_prefix_typed, sift_promo_prefix_infer,
 };
 use crate::f2::storage::common::{corrupt_data, err_from_buf, oom_err};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
+};
+use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_PROMO_SAMPLE: usize = 4096;
 const SIFT_PROMO_MIN_ROWS: usize = 64;
 const SIFT_PROMO_DIGITS: usize = 18;
@@ -34,7 +29,6 @@ const SIFT_PROMO_PART_PERMILLE: i64 = 975;
 const SIFT_PROMO_GRANULE_PERCENT: i64 = 90;
 const SIFT_PROMO_NSLOTS: usize = 25;
 const SIFT_PROMO_SLOT_FLOAT64: usize = 24;
-
 const P10: [i64; 10] = [
     1,
     10,
@@ -47,7 +41,6 @@ const P10: [i64; 10] = [
     100_000_000,
     1_000_000_000,
 ];
-
 #[inline]
 const fn days_from_civil(y: i64, m: i32, d: i32) -> i64 {
     let y = y - if m <= 2 { 1 } else { 0 };
@@ -58,7 +51,6 @@ const fn days_from_civil(y: i64, m: i32, d: i32) -> i64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + (doe as i64) - 719_468
 }
-
 #[inline]
 const fn civil_from_days(z: i64) -> (i64, i32, i32) {
     let z = z + 719_468;
@@ -76,21 +68,17 @@ const fn civil_from_days(z: i64) -> (i64, i32, i32) {
     };
     (y + if m <= 2 { 1 } else { 0 }, m, d)
 }
-
 #[inline]
 const fn floor_div(a: i64, b: i64) -> i64 {
-    let q = a / b;
-    let r = a % b;
+    let (q, r) = (a / b, a % b);
     if r != 0 && (r < 0) != (b < 0) {
         q - 1
     } else {
         q
     }
 }
-
 const MIN_PROMO_DAYS: i64 = days_from_civil(1, 1, 1);
 const MAX_PROMO_DAYS: i64 = days_from_civil(9999, 12, 31);
-
 fn promo_days(days: i64) -> Result<i64, sift_host::SiftError> {
     if !(MIN_PROMO_DAYS..=MAX_PROMO_DAYS).contains(&days) {
         return Err(corrupt_data(format!(
@@ -99,7 +87,6 @@ fn promo_days(days: i64) -> Result<i64, sift_host::SiftError> {
     }
     Ok(days)
 }
-
 fn parse_digits(s: &[u8]) -> Option<i64> {
     let mut x = 0i64;
     for &b in s {
@@ -110,7 +97,6 @@ fn parse_digits(s: &[u8]) -> Option<i64> {
     }
     Some(x)
 }
-
 fn promo_int(s: &[u8]) -> Option<i64> {
     let neg = !s.is_empty() && s[0] == b'-';
     let from = usize::from(neg);
@@ -126,7 +112,6 @@ fn promo_int(s: &[u8]) -> Option<i64> {
     }
     Some(if neg { -v } else { v })
 }
-
 fn promo_num64(s: &[u8], scale: usize) -> Option<i64> {
     let neg = !s.is_empty() && s[0] == b'-';
     let from = usize::from(neg);
@@ -150,7 +135,6 @@ fn promo_num64(s: &[u8], scale: usize) -> Option<i64> {
     }
     Some(if neg { -v } else { v })
 }
-
 fn promo_date(s: &[u8]) -> Option<i64> {
     if s.len() < 10 || s[4] != b'-' || s[7] != b'-' {
         return None;
@@ -163,7 +147,6 @@ fn promo_date(s: &[u8]) -> Option<i64> {
     }
     Some(days_from_civil(y, m as i32, d as i32))
 }
-
 fn promo_ts(s: &[u8], pm: CPromoSpec) -> Option<i64> {
     let suffix = if (pm.flags & SIFT_PROMO_FLAG_TS_Z_SUFFIX) != 0 {
         1
@@ -207,19 +190,16 @@ fn promo_ts(s: &[u8], pm: CPromoSpec) -> Option<i64> {
     let mult = if pm.param == 3 { 1000 } else { 1 };
     Some((((days * 24 + h) * 60 + mi) * 60 + sec) * 1_000_000 + f * mult)
 }
-
 #[inline]
 fn f64_key(d: f64) -> i64 {
     let b = d.to_bits() as i64;
     if b < 0 { b ^ i64::MAX } else { b }
 }
-
 #[inline]
 fn key_f64(v: i64) -> f64 {
     let b = if v < 0 { v ^ i64::MAX } else { v };
     f64::from_bits(b as u64)
 }
-
 fn promo_f64(s: &[u8]) -> Option<i64> {
     if s.is_empty() || s.len() >= SIFT_PROMO_FMT_MAX {
         return None;
@@ -231,7 +211,6 @@ fn promo_f64(s: &[u8]) -> Option<i64> {
     }
     Some(f64_key(d))
 }
-
 fn promo_value(pm: CPromoSpec, s: &[u8]) -> Option<i64> {
     match pm.kind {
         SIFT_PROMO_BOOL => {
@@ -251,7 +230,6 @@ fn promo_value(pm: CPromoSpec, s: &[u8]) -> Option<i64> {
         _ => None,
     }
 }
-
 fn put_digits(out: &mut [u8], mut v: i64, width: usize) -> usize {
     for i in (0..width).rev() {
         out[i] = b'0' + ((v % 10) as u8);
@@ -259,7 +237,6 @@ fn put_digits(out: &mut [u8], mut v: i64, width: usize) -> usize {
     }
     width
 }
-
 fn format_ts(pm: CPromoSpec, v: i64, out: &mut [u8]) -> Result<usize, sift_host::SiftError> {
     let days = promo_days(floor_div(v, 86_400_000_000))?;
     let rem = v - days * 86_400_000_000;
@@ -304,7 +281,6 @@ fn format_ts(pm: CPromoSpec, v: i64, out: &mut [u8]) -> Result<usize, sift_host:
     }
     Ok(n)
 }
-
 fn format_value(pm: CPromoSpec, v: i64, out: &mut [u8]) -> Result<usize, sift_host::SiftError> {
     match pm.kind {
         SIFT_PROMO_BOOL => {
@@ -329,7 +305,6 @@ fn format_value(pm: CPromoSpec, v: i64, out: &mut [u8]) -> Result<usize, sift_ho
         }
         SIFT_PROMO_TIMESTAMPTZ => return format_ts(pm, v, out),
         SIFT_PROMO_FLOAT64 => {
-            // SAFETY: `out` has at least `SIFT_PROMO_FMT_MAX` writable bytes for PG's shortest decimal formatter.
             let n = unsafe {
                 sift_f2d_gran_double_shortest(key_f64(v), out.as_mut_ptr().cast::<c_char>())
             };
@@ -365,12 +340,10 @@ fn format_value(pm: CPromoSpec, v: i64, out: &mut [u8]) -> Result<usize, sift_ho
     }
     Ok(n)
 }
-
 #[inline]
 const fn tag_is_text(tag: u8) -> bool {
     tag == SIFT_COLTAG_UNKNOWN || tag == SIFT_COLTAG_STRING
 }
-
 fn row_is_typed(pm: CPromoSpec, s: &[u8], tag: u8) -> Option<i64> {
     if pm.orig_tag == SIFT_COLTAG_UNKNOWN {
         if !tag_is_text(tag) {
@@ -387,7 +360,6 @@ fn row_is_typed(pm: CPromoSpec, s: &[u8], tag: u8) -> Option<i64> {
     let blen = format_value(pm, v, &mut back).ok()?;
     (blen == s.len() && &back[..blen] == s).then_some(v)
 }
-
 const fn slot_promo(slot: usize) -> CPromoSpec {
     if slot == 0 {
         CPromoSpec {
@@ -454,7 +426,6 @@ const fn slot_promo(slot: usize) -> CPromoSpec {
         }
     }
 }
-
 fn pick_slot(count: &[usize; SIFT_PROMO_NSLOTS], sampled: usize) -> Option<usize> {
     let thresh = sampled * 98;
     for (slot, &c) in count.iter().enumerate().take(2) {
@@ -489,7 +460,6 @@ fn pick_slot(count: &[usize; SIFT_PROMO_NSLOTS], sampled: usize) -> Option<usize
         None
     }
 }
-
 #[inline]
 const fn promo_valid(pm: CPromoSpec) -> bool {
     match pm.kind {
@@ -503,10 +473,8 @@ const fn promo_valid(pm: CPromoSpec) -> bool {
         _ => false,
     }
 }
-
 #[inline]
 fn col_str_bytes(col: &CColIn, i: usize) -> &[u8] {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let p = *col.s.add(i);
         let len = (*col.slen.add(i)) as usize;
@@ -517,9 +485,6 @@ fn col_str_bytes(col: &CColIn, i: usize) -> &[u8] {
         }
     }
 }
-
-/// # Safety
-/// `col` and `out` are valid pointers; `dict` is nullable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_promo_infer(
     col: *const CColIn,
@@ -527,7 +492,6 @@ pub unsafe extern "C" fn sift_promo_infer(
     dict: *const CDictEnc,
     out: *mut CPromoSpec,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !dict.is_null() {
             return sift_promo_prefix_infer(col, n, dict, out);
@@ -553,8 +517,7 @@ pub unsafe extern "C" fn sift_promo_infer(
             return false;
         }
         let step = (nn / SIFT_PROMO_SAMPLE).max(1);
-        let mut sampled = 0usize;
-        let mut k = 0usize;
+        let (mut sampled, mut k) = (0usize, 0usize);
         let mut count = [0usize; SIFT_PROMO_NSLOTS];
         for i in 0..nr {
             if !cr.isnull.is_null() && *cr.isnull.add(i) {
@@ -595,9 +558,6 @@ pub unsafe extern "C" fn sift_promo_infer(
             || sift_promo_prefix_infer(col, n, ptr::null(), out)
     }
 }
-
-/// # Safety
-/// `pm`, `col`, and `z` are valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_promo_zone(
     pm: *const CPromoSpec,
@@ -605,7 +565,6 @@ pub unsafe extern "C" fn sift_promo_zone(
     n: c_int,
     z: *mut CZone,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pmr, cr, zr) = (&*pm, &*col, &mut *z);
         let mut any = false;
@@ -641,49 +600,44 @@ pub unsafe extern "C" fn sift_promo_zone(
             | (u32::from(pmr.flags) << 16);
     }
 }
-
-/// # Safety
-/// `s` holds `len` readable bytes; `v` is writable.
 pub unsafe extern "C" fn sift_rs_promo_literal(
     zone_flags: u32,
     s: *const c_char,
     len: u32,
     v: *mut i64,
 ) -> bool {
-    let l = len as usize;
-    if l == 0 || l >= SIFT_PROMO_FMT_MAX || s.is_null() || v.is_null() {
-        return false;
-    }
-    let pm = CPromoSpec {
-        col: 0,
-        kind: ((zone_flags >> 8) & 0xF) as u8,
-        flags: ((zone_flags >> 16) & 0xFF) as u8,
-        param: ((zone_flags >> 12) & 0xF) as u8,
-        orig_tag: 0,
-        _pad: 0,
-    };
-    if !promo_valid(pm) {
-        return false;
-    }
-    // SAFETY: `s` holds `l` readable bytes.
-    let bytes = unsafe { slice::from_raw_parts(s.cast::<u8>(), l) };
-    let Some(val) = promo_value(pm, bytes) else {
-        return false;
-    };
-    let mut back = [0u8; SIFT_PROMO_FMT_MAX];
-    let Ok(blen) = format_value(pm, val, &mut back) else {
-        return false;
-    };
-    if blen == l && &back[..blen] == bytes {
-        // SAFETY: `v` is writable.
-        unsafe { *v = val };
-        true
-    } else {
-        false
+    unsafe {
+        let l = len as usize;
+        if l == 0 || l >= SIFT_PROMO_FMT_MAX || s.is_null() || v.is_null() {
+            return false;
+        }
+        let pm = CPromoSpec {
+            col: 0,
+            kind: ((zone_flags >> 8) & 0xF) as u8,
+            flags: ((zone_flags >> 16) & 0xFF) as u8,
+            param: ((zone_flags >> 12) & 0xF) as u8,
+            orig_tag: 0,
+            _pad: 0,
+        };
+        if !promo_valid(pm) {
+            return false;
+        }
+        let bytes = slice::from_raw_parts(s.cast::<u8>(), l);
+        let Some(val) = promo_value(pm, bytes) else {
+            return false;
+        };
+        let mut back = [0u8; SIFT_PROMO_FMT_MAX];
+        let Ok(blen) = format_value(pm, val, &mut back) else {
+            return false;
+        };
+        if blen == l && &back[..blen] == bytes {
+            *v = val;
+            true
+        } else {
+            false
+        }
     }
 }
-
 pub mod strings;
-pub use strings::*;
-
 pub use strings as ext;
+pub use strings::*;

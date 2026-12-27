@@ -1,26 +1,17 @@
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_vec::VEC_WORDS;
-
+use super::preds::trunc_boundary_aligned;
+use super::*;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX,
     SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_INT64, pag_date_month, pag_floor_div,
     pag_month_first_day,
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-
-use super::preds::trunc_boundary_aligned;
-use super::*;
-
-/// Checks that all `rows[0..nmatch]` produce pairwise distinct payload tuples on `rpay[0..nkeys]`
-/// (`sift_agg_preagg_range_rows_distinct_ok`).
-///
-/// # Safety
-/// `dim`, `rpay` (`nkeys`), and `rows` (`nmatch`) must be valid pointers.
+use sift_vec::VEC_WORDS;
 pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     rpay: *const c_int,
@@ -28,7 +19,6 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
     rows: *const u32,
     nmatch: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nm = nmatch as usize;
         let nk = nkeys.max(0) as usize;
@@ -51,10 +41,8 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
                     if pcls == SSC_STR {
                         let mut sa = CSiftStrView::empty();
                         let mut sb = CSiftStrView::empty();
-
                         sift_star_gather_str(dim, pay, &ra, 1, &mut sa, nna.as_mut_ptr());
                         sift_star_gather_str(dim, pay, &rb, 1, &mut sb, nnb.as_mut_ptr());
-
                         let va_ok = (nna[0] & 1) != 0;
                         let vb_ok = (nnb[0] & 1) != 0;
                         same = if va_ok != vb_ok {
@@ -65,12 +53,9 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
                             sa.as_bytes() == sb.as_bytes()
                         };
                     } else {
-                        let mut va = 0u64;
-                        let mut vb = 0u64;
-
+                        let (mut va, mut vb) = (0u64, 0u64);
                         sift_star_gather_bits(dim, pay, &ra, 1, &mut va, nna.as_mut_ptr());
                         sift_star_gather_bits(dim, pay, &rb, 1, &mut vb, nnb.as_mut_ptr());
-
                         let va_ok = (nna[0] & 1) != 0;
                         let vb_ok = (nnb[0] & 1) != 0;
                         if va_ok != vb_ok {
@@ -91,7 +76,6 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
         true
     }
 }
-
 unsafe fn match_range_span(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     span_lo: i64,
@@ -100,14 +84,12 @@ unsafe fn match_range_span(
     match_rows: *mut u32,
     nmatch: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut straddle = false;
         *nmatch = 0;
         let nrng = crate::abi_readers::rdim_nrng(dim);
         for r in 0..nrng {
-            let mut lo = 0i64;
-            let mut hi = 0i64;
+            let (mut lo, mut hi) = (0i64, 0i64);
             if !sift_star_dim_range(dim, r, &mut lo, &mut hi) || span_hi < lo || span_lo > hi {
                 continue;
             }
@@ -123,7 +105,6 @@ unsafe fn match_range_span(
         straddle
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn span_cell_matches(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
@@ -135,7 +116,6 @@ unsafe fn span_cell_matches(
     match_rows: *mut u32,
     nmatch: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut nm = 0u32;
         let straddle = match_range_span(dim, m_lo, m_hi, true, match_rows, &mut nm);
@@ -151,12 +131,6 @@ unsafe fn span_cell_matches(
         true
     }
 }
-
-/// Checks whether a whole calendar month `month_id` matches period rows cleanly
-/// (`sift_agg_preagg_month_cell_matches`).
-///
-/// # Safety
-/// `dim`, `rpay`, `match_rows`, and `nmatch` must be valid.
 pub unsafe fn sift_agg_preagg_month_cell_matches(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     month_id: i32,
@@ -168,7 +142,6 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
 ) -> bool {
     let m_lo = i64::from(pag_month_first_day(month_id));
     let m_hi = i64::from(pag_month_first_day(month_id + 1)) - 1;
-    // SAFETY: delegates to `span_cell_matches`.
     unsafe {
         span_cell_matches(
             dim,
@@ -182,11 +155,6 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
         )
     }
 }
-
-/// Matches a cell's day or month range dimension key against `dim` (`sift_agg_preagg_cell_range_matches`).
-///
-/// # Safety
-/// `dim`, `cd`, `grp`, `rpay`, `match_rows`, and `nmatch` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_cell_range_matches(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
@@ -199,7 +167,6 @@ pub unsafe extern "C" fn sift_agg_preagg_cell_range_matches(
     match_rows: *mut u32,
     nmatch: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cd.is_null() || grp.is_null() || range_dim < 0 {
             return false;
@@ -231,16 +198,9 @@ pub unsafe extern "C" fn sift_agg_preagg_cell_range_matches(
             );
         }
         let mid = sift_agg_preagg_cell_month(cd, grp, range_dim);
-
         sift_agg_preagg_month_cell_matches(dim, mid, distinct_pay, rpay, nkeys, match_rows, nmatch)
     }
 }
-
-/// Checks whether every period of `dim` aligns to full calendar month boundaries
-/// (`sift_agg_preagg_range_month_aligned`).
-///
-/// # Safety
-/// `dim` may be null or a valid `SiftStarDim`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
@@ -248,12 +208,10 @@ pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(
     if dim.is_null() {
         return true;
     }
-    // SAFETY: non-throwing C accessor.
     let nrng = unsafe { crate::abi_readers::rdim_nrng(dim) };
     for r in 0..nrng {
         let mut lo = 0i64;
         let mut hi = 0i64;
-        // SAFETY: `r < nrng`.
         if !unsafe { sift_star_dim_range(dim, r, &mut lo, &mut hi) } {
             return false;
         }
@@ -265,12 +223,6 @@ pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(
     }
     true
 }
-
-/// Loads the range zone for an offered granule (or aggregated across a whole part)
-/// (`sift_agg_preagg_load_range_zone`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
@@ -280,7 +232,6 @@ pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
     z_out: *mut *const SiftZone,
     empty_out: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *empty_out = false;
         if o.is_null() || pb.is_null() || part_z.is_null() || z_out.is_null() {
@@ -296,8 +247,7 @@ pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
         }
         if or.gd.is_null() {
             let ng = crate::abi_readers::desc_ngranules(or.desc.cast());
-            let mut any = false;
-            let mut acc = SiftZone::default();
+            let (mut any, mut acc) = (false, SiftZone::default());
             for g in 0..ng {
                 if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, g, phys) {
                     return false;
@@ -326,10 +276,8 @@ pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
                 *empty_out = true;
                 return true;
             }
-
             *part_z = acc;
             *z_out = part_z;
-
             return true;
         }
         if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, phys) {
@@ -343,7 +291,6 @@ pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
         true
     }
 }
-
 unsafe fn range_day_pairs_distinct_ok(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     zmin: i64,
@@ -351,18 +298,15 @@ unsafe fn range_day_pairs_distinct_ok(
     rpay: *const c_int,
     nkeys: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nrng = crate::abi_readers::rdim_nrng(dim);
         for a in 0..nrng {
-            let mut lo_a = 0i64;
-            let mut hi_a = 0i64;
+            let (mut lo_a, mut hi_a) = (0i64, 0i64);
             if !sift_star_dim_range(dim, a, &mut lo_a, &mut hi_a) || zmax < lo_a || zmin > hi_a {
                 continue;
             }
             for b in (a + 1)..nrng {
-                let mut lo_b = 0i64;
-                let mut hi_b = 0i64;
+                let (mut lo_b, mut hi_b) = (0i64, 0i64);
                 if !sift_star_dim_range(dim, b, &mut lo_b, &mut hi_b) || zmax < lo_b || zmin > hi_b
                 {
                     continue;
@@ -382,12 +326,6 @@ unsafe fn range_day_pairs_distinct_ok(
         true
     }
 }
-
-/// Matches a granule/part date zone against `dim` periods, enabling per-cell month/day matching
-/// when periods straddle the granule (`sift_agg_preagg_range_match_month`).
-///
-/// # Safety
-/// All pointers must match `sift_agg_preagg_range_match_month`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
     o: *const CSiftF2GranOffer,
@@ -405,7 +343,6 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
     match_cap: *mut u32,
     nmatch: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *nmatch = 0;
         sift_pg_base::guard::write_opt(use_month_cells, false);
@@ -430,7 +367,6 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
         if nrng == 0 {
             return true;
         }
-
         let mut part_z = SiftZone::default();
         let mut z = ptr::null();
         let mut empty = false;
@@ -461,7 +397,6 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
             }
             return true;
         }
-
         if cd.is_null() || month_dim < 0 {
             return false;
         }
@@ -521,25 +456,17 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
         true
     }
 }
-
-/// Checks mapped NOT NULL / IS NULL element masks against `grp->dim_null_mask`
-/// (`sift_agg_preagg_mapped_masks_pass`).
-///
-/// # Safety
-/// `cdim` and `grp` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_preagg_mapped_masks_pass(
     cdim: *const c_int,
     notnull_mask: u64,
     null_mask: u64,
     grp: *const CSiftPreaggGroupHdr,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if cdim.is_null() || grp.is_null() {
             return false;
         }
-        let dmask = (*grp).dim_null_mask;
-        let mut m = notnull_mask;
+        let (dmask, mut m) = ((*grp).dim_null_mask, notnull_mask);
         while m != 0 {
             let c = m.trailing_zeros() as usize;
             m &= m - 1;

@@ -1,12 +1,9 @@
-//! C-ABI exports for `dv_core`.
-
 pub mod tail;
 pub use self::tail::{
     sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits, sift_r3_dv_image_merge,
     sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream, sift_r3_dv_release,
     sift_r3_dv_settle_part, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
 };
-
 use super::*;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
@@ -23,13 +20,7 @@ use core::{ptr, slice};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
-
-// ---- Non-throwing direct C exports ----
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dv = &*dv;
         let mut lo: c_int = 0;
@@ -50,11 +41,7 @@ pub unsafe fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
         ptr::null()
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_granule_equal(left: *const CDv, lg: u32, right: *const CDv, rg: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let a = if !left.is_null() {
             sift_dv_granule(left, lg)
@@ -80,28 +67,20 @@ pub unsafe fn sift_dv_granule_equal(left: *const CDv, lg: u32, right: *const CDv
         slice::from_raw_parts(ar.rows, n) == slice::from_raw_parts(br.rows, n)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_ndead(dv: *const CDv) -> u64 {
-    // SAFETY: `dv` points to a valid `SiftDv`.
-    let dv = unsafe { &*dv };
-    let mut n = 0u64;
-    for i in 0..dv.ndirty as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        n += unsafe { (*dv.gran.add(i)).ndead as u64 };
+    unsafe {
+        let (dv, mut n) = (&*dv, 0u64);
+        for i in 0..dv.ndirty as usize {
+            n += (*dv.gran.add(i)).ndead as u64;
+        }
+        n
     }
-    n
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_dv_find(
     g: *const CDvGran,
     row: u16,
     dead: *mut bool,
 ) -> *const CDvXmaxEntry {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &*g;
         let mut lo: c_int = 0;
@@ -127,11 +106,7 @@ pub unsafe extern "C" fn sift_dv_find(
         ptr::null()
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
-    // SAFETY: `d` points to a valid `SiftPartDesc`.
     let (dv_blk, flags, dv_max_xid) = unsafe {
         (
             *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
@@ -143,18 +118,10 @@ pub unsafe extern "C" fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -
         && (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0
         && (!fxid_is_valid(dv_max_xid) || fxid_precedes(dv_max_xid, horizon))
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_image_header(image: *const CDvImage) -> *const CDvHeaderData {
-    // SAFETY: `image` points to a valid `CDvImage`.
     unsafe { (*image).bytes.cast::<CDvHeaderData>() }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let img = &*img;
         let mut lo: c_int = 0;
@@ -179,22 +146,14 @@ pub unsafe fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -
         false
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_gran_free(g: *mut CDvGran) {
-    // SAFETY: `g` points to a `CDvGran` whose arrays were palloc'd.
-    let g = unsafe { &*g };
     unsafe {
+        let g = &*g;
         scope_free(g.rows);
         scope_free(g.xmax);
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_dv_walk_end(w: *mut CDvWalk) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = &*w;
         let tail = &*w.tail;
@@ -208,16 +167,12 @@ pub unsafe fn sift_dv_walk_end(w: *mut CDvWalk) {
         }
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_row_deleted(
     g: *const CDvGran,
     row: u16,
     xc: *mut CXidCacheBuf,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut dead = false;
         let x = sift_dv_find(g, row, &mut dead);
@@ -239,9 +194,6 @@ pub unsafe fn sift_r3_dv_row_deleted(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_dv_mask64(
     g: *const CDvGran,
     snap: *mut HostSnap,
@@ -249,7 +201,6 @@ pub unsafe extern "C" fn sift_r3_dv_mask64(
     out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             ptr::write_bytes(words128, 0, SIFT_DV_MASK_WORDS);
@@ -276,9 +227,6 @@ pub unsafe extern "C" fn sift_r3_dv_mask64(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_visible_rows(
     g: *const CDvGran,
     snap: *mut HostSnap,
@@ -286,7 +234,6 @@ pub unsafe fn sift_r3_dv_visible_rows(
     max: u16,
     out: *mut u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &*g;
         let mut xc = CXidCacheBuf([0; 536]);
@@ -306,27 +253,19 @@ pub unsafe fn sift_r3_dv_visible_rows(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dv_conflict_out`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_conflict_out(
     p_0: *const CDvGran,
     p_1: *mut c_void,
     p_2: *mut HostSnap,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_1.cast(), || sift_r3_dv_conflict_out(p_0, p_1.cast(), p_2)) };
 }
-
 pub unsafe fn sift_r3_dv_conflict_out(
     g: *const CDvGran,
     rel: *mut HostRel,
     snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let g = &*g;
         if g.xmax.is_null() {
@@ -350,23 +289,18 @@ pub unsafe fn sift_r3_dv_conflict_out(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_settle(
     dv: *const CDv,
     horizon: u64,
     stripped: &mut u64,
     out_dv: *mut *mut CDv,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dv = &*dv;
         let out = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, horizon)?;
         let mut strip = 0u64;
-
         *out = *dv;
         (*out).ndirty = 0;
         (*out).gran = scope_alloc(
@@ -374,7 +308,6 @@ pub unsafe fn sift_r3_dv_settle(
             true,
         )?
         .cast();
-
         for g in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty as usize) {
             let o = &mut *(*out).gran.add((*out).ndirty as usize);
             *o = *g;
@@ -404,10 +337,8 @@ pub unsafe fn sift_r3_dv_settle(
                         continue;
                     }
                 }
-
                 *o.rows.add(o.ndead as usize) = *g.rows.add(r);
                 *o.xmax.add(o.ndead as usize) = x;
-
                 o.ndead += 1;
             }
             if o.ndead > 0 {
@@ -416,16 +347,11 @@ pub unsafe fn sift_r3_dv_settle(
                 (*out).ndirty += 1;
             }
         }
-
         *stripped = strip;
         *out_dv = out;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_write(
     rel: *mut HostRel,
     dv: *const CDv,
@@ -433,35 +359,28 @@ pub unsafe fn sift_r3_dv_write(
     desc: *mut CPartDesc,
     out_ext: &mut CExtent,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let st = unsafe { sift_r3_dv_horizon_open_try(&mut hz, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let (bytes, len32) = serialize_dv(unsafe { &*dv }, ptr::null(), &hz.ops)?;
     let stream = CDvStream {
         bytes,
         len: len32,
         _pad: 0,
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         dv_gen: unsafe { (*dv).dv_gen },
     };
     let mut dp = desc;
     let mut eb2 = SiftErrBuf::zeroed();
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let st2 = unsafe {
         sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut(), &mut eb2)
     };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { scope_free(bytes) };
     if st2 != SiftStatus::Ok {
         return Err(err_from_buf(st2, &eb2));
     }
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *out_ext = CExtent {
             start: *desc_u32_mut(desc, DESC_DV_BLK_OFF),

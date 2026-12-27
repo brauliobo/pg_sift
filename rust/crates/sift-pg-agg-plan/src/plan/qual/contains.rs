@@ -1,21 +1,6 @@
-//! JSONB containment, path-exists, and null-test folding for `s1_qual_jsonb`.
-
-use core::ffi::c_int;
-
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::pg::{BOOLOID, INT8OID, JSONBOID, TEXTOID};
-use sift_host::SiftError;
-
+use super::jsonb::{C_COLLATION_OID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JTEXT_VATT};
 use crate::guard::opt_slice;
 use crate::hooks::{pg_bool, pg_node_list, pg_op};
-use crate::plan::s1::host::{
-    pg_list_op, pg_make_const, pg_make_node, pg_make_op, s1_ast_6, s1_ast_q,
-};
-use sift_col_am::qual_contains::{
-    classify_null_test_fold, classify_scalar_lower, format_leaf_path, plan_path_exists_arms,
-};
-
-use super::jsonb::{C_COLLATION_OID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JTEXT_VATT};
 use crate::plan::consts::{
     BOOL_IS_TRUE, F_JSONB_OBJECT_FIELD, IS_NULL_TEST, TAG_BOOLTEST, TAG_CONST, TAG_FUNCEXPR,
     TAG_NULLTEST, TAG_OPEXPR, TAG_VAR,
@@ -30,7 +15,16 @@ use crate::plan::qual::jsonb::{
     SIFT_AGG_JTYPE_VATT, VarsState, col_def_has_kinds, col_def_is_present, cstr_from_u64,
     cstring_text_datum, doc_of, jq_run, rel_leaves_schema,
 };
-
+use crate::plan::s1::host::{
+    pg_list_op, pg_make_const, pg_make_node, pg_make_op, s1_ast_6, s1_ast_q,
+};
+use core::ffi::c_int;
+use sift_abi::col::SIFT_COLK_SCALAR;
+use sift_abi::pg::{BOOLOID, INT8OID, JSONBOID, TEXTOID};
+use sift_col_am::qual_contains::{
+    classify_null_test_fold, classify_scalar_lower, format_leaf_path, plan_path_exists_arms,
+};
+use sift_host::SiftError;
 fn jsonb_const_node(e: u64) -> Result<u64, SiftError> {
     let p = pg_op(5, e, 0, 0)?;
     if p == 0 || pg_op(9, p, 0, 0)? != TAG_CONST {
@@ -43,13 +37,11 @@ fn jsonb_const_node(e: u64) -> Result<u64, SiftError> {
         0
     })
 }
-
 #[allow(unused_imports)]
 use crate::abi::consts::BT_EQUAL_STRATEGY;
 #[allow(unused_imports)]
 use crate::abi::consts::TEXT_EQUAL_OPERATOR;
 use crate::plan::consts::INTEGER_BTREE_FAM_OID;
-
 fn op_or_func_info(e: u64) -> Result<Option<(u32, u64)>, SiftError> {
     let tag = pg_op(9, e, 0, 0)?;
     if tag == TAG_OPEXPR {
@@ -60,7 +52,6 @@ fn op_or_func_info(e: u64) -> Result<Option<(u32, u64)>, SiftError> {
         Ok(None)
     }
 }
-
 fn op2_info(clause: u64) -> Result<Option<(u32, u64, u64)>, SiftError> {
     let op = pg_op(5, clause, 0, 0)?;
     if op == 0 || pg_op(9, op, 0, 0)? != TAG_OPEXPR {
@@ -76,7 +67,6 @@ fn op2_info(clause: u64) -> Result<Option<(u32, u64, u64)>, SiftError> {
         pg_op(2, args, 0, 1)?,
     )))
 }
-
 struct Lower {
     rel: u64,
     relid: u64,
@@ -84,7 +74,6 @@ struct Lower {
     att: c_int,
     tests: Vec<u64>,
 }
-
 impl Lower {
     fn vatt(&self, base: i32, leaf: i32, typid: u32) -> Result<u64, SiftError> {
         let coll = if typid == TEXTOID { C_COLLATION_OID } else { 0 };
@@ -95,7 +84,6 @@ impl Lower {
             -1,
         )?[0])
     }
-
     fn equals_expr(&self, var: u64, typid: u32, value: u64) -> Result<u64, SiftError> {
         let coll = if typid == TEXTOID { C_COLLATION_OID } else { 0 };
         let opno = if typid == TEXTOID {
@@ -127,7 +115,6 @@ impl Lower {
         )?;
         pg_make_op(opno, BOOLOID, var, c, coll, None, 0, 0)
     }
-
     fn compare_expr(&self, var: u64, typid: u32, ne: bool, value: u64) -> Result<u64, SiftError> {
         let e = self.equals_expr(var, typid, value)?;
         if ne {
@@ -137,27 +124,23 @@ impl Lower {
         }
         Ok(e)
     }
-
     fn type_test(&mut self, leaf: i32, ty: &str) -> Result<(), SiftError> {
         let v = self.vatt(SIFT_AGG_JTYPE_VATT, leaf, TEXTOID)?;
         let d = cstring_text_datum(ty.as_bytes())?;
         self.tests.push(self.equals_expr(v, TEXTOID, d)?);
         Ok(())
     }
-
     fn path_leaf(&self, path: &[Vec<u8>]) -> Result<i32, SiftError> {
         let sch = rel_leaves_schema(self.rel)?;
         if sch.is_null() {
             return Ok(-1);
         }
-        // SAFETY: `sch` is a valid `CSiftColSchema`.
         let (ncols, cols) = unsafe { ((*sch).ncols, (*sch).cols) };
         let kstrs: Vec<&str> = path
             .iter()
             .map(|b| core::str::from_utf8(b).unwrap_or(""))
             .collect();
         for c in 0..ncols {
-            // SAFETY: `c < ncols`.
             let d = unsafe { &*cols.add(c as usize) };
             if i32::from(d.attno) == self.att
                 && !d.name.is_null()
@@ -172,7 +155,6 @@ impl Lower {
         }
         Ok(-1)
     }
-
     fn numeric_member_test(&self, path: &[Vec<u8>], jbv_ptr: u64) -> Result<u64, SiftError> {
         let mut member = pg_op(4, self.doc, 0, 0)?;
         for k in path {
@@ -209,7 +191,6 @@ impl Lower {
             COERCE_EXPLICIT_CALL,
         )
     }
-
     fn lower_scalar(
         &mut self,
         path: &[Vec<u8>],
@@ -257,7 +238,6 @@ impl Lower {
             return Ok(true);
         }
         let sch = rel_leaves_schema(self.rel)?;
-        // SAFETY: `sch` valid and `leaf < (*sch).ncols`.
         let (store, ctype) = unsafe {
             let d = &*(*sch).cols.add(leaf as usize);
             (i32::from(d.store), i32::from(d.col_type))
@@ -281,7 +261,6 @@ impl Lower {
             2 => {
                 self.type_test(leaf, "string")?;
                 let v = self.vatt(SIFT_AGG_JTEXT_VATT, leaf, TEXTOID)?;
-                // SAFETY: `vi[2]`/`vi[3]` are `jbvString` bytes/len.
                 let s = unsafe { opt_slice(vi[2] as usize as *const u8, vi[3] as usize) };
                 self.tests
                     .push(self.equals_expr(v, TEXTOID, cstring_text_datum(s)?)?);
@@ -308,7 +287,6 @@ impl Lower {
             _ => Ok(false),
         }
     }
-
     fn lower_object(&mut self, path: &[Vec<u8>], obj_ptr: u64) -> Result<bool, SiftError> {
         let mut it_state = [0u64; 4];
         if s1_ast_q(31, obj_ptr, it_state.as_mut_ptr() as usize as u64, 0, 0, 19)?[0] == 0 {
@@ -327,7 +305,6 @@ impl Lower {
             if step[0] == 0 {
                 return Ok(true);
             }
-            // SAFETY: key bytes pointer & length.
             let kbytes =
                 unsafe { opt_slice(step[1] as usize as *const u8, step[2] as usize) }.to_vec();
             let mut at = path.to_vec();
@@ -341,7 +318,6 @@ impl Lower {
             }
         }
     }
-
     fn doc_path(&mut self, e: u64) -> Result<Option<Vec<Vec<u8>>>, SiftError> {
         let Some((p, _)) = jq_run(2, 0, 0, e)? else {
             return Ok(None);
@@ -353,7 +329,6 @@ impl Lower {
         self.att = att;
         Ok(Some(p.keys))
     }
-
     fn lower_contains(&mut self, lhs: u64, rhs: u64) -> Result<bool, SiftError> {
         let rc = jsonb_const_node(rhs)?;
         if rc == 0 {
@@ -368,7 +343,6 @@ impl Lower {
         };
         self.lower_object(&path, jb[0])
     }
-
     fn lower_positive(&mut self, clause: u64) -> Result<bool, SiftError> {
         let Some((fid, a0, a1)) = op2_info(clause)? else {
             return Ok(false);
@@ -402,7 +376,6 @@ impl Lower {
             Ok(false)
         }
     }
-
     fn lower_none(&mut self, clause: u64) -> Result<bool, SiftError> {
         if !self.lower_positive(clause)? {
             return Ok(false);
@@ -412,7 +385,6 @@ impl Lower {
         self.tests = vec![bt];
         Ok(true)
     }
-
     fn lower_negated(&mut self, clause: u64) -> Result<bool, SiftError> {
         let Some((fid, a0, a1)) = op2_info(clause)? else {
             return Ok(false);
@@ -434,10 +406,8 @@ impl Lower {
         let sch = rel_leaves_schema(self.rel)?;
         let mut pres = 0u64;
         if !sch.is_null() {
-            // SAFETY: `sch` is valid.
             let (ncols, cols) = unsafe { ((*sch).ncols, (*sch).cols) };
             for c in 0..ncols {
-                // SAFETY: `c < ncols`.
                 let d = unsafe { &*cols.add(c as usize) };
                 if i32::from(d.attno) == self.att && col_def_is_present(d) {
                     pres = self.vatt(SIFT_AGG_JHELD_VATT, c, INT8OID)?;
@@ -454,9 +424,7 @@ impl Lower {
             .push(pg_make_node(5, [arg, IS_NOT_NULL_TEST, 0, 0, 0, 0], 0)?);
         Ok(true)
     }
-
     fn lower_path_exists(&mut self, e: u64) -> Result<bool, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let Some((fid, args)) = op_or_func_info(e)? else {
                 return Ok(false);
@@ -616,7 +584,6 @@ impl Lower {
         }
     }
 }
-
 pub fn contains_quals(rel: u64, clause: u64) -> Result<u64, SiftError> {
     let ri = s1_ast_q(31, rel, 0, 0, 0, 1)?;
     if ri[3] == 0 || ri[1] == 0 {
@@ -653,13 +620,11 @@ pub fn contains_quals(rel: u64, clause: u64) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-
 pub fn null_test_folded(rel: u64, n: u64) -> Result<u64, SiftError> {
     let tag = pg_op(9, n, 0, 0)?;
     let is_nt = tag == TAG_NULLTEST;
     let is_bt = tag == TAG_BOOLTEST;
-    let mut direct_nn = false;
-    let mut direct_is_not_null = false;
+    let (mut direct_nn, mut direct_is_not_null) = (false, false);
     if is_nt {
         let nf = pg_op(15, n, 0, 0)?;
         direct_is_not_null = (nf & 0xff) == IS_NOT_NULL_TEST;
@@ -708,7 +673,6 @@ pub fn null_test_folded(rel: u64, n: u64) -> Result<u64, SiftError> {
         _ => Ok(0),
     }
 }
-
 pub fn map_contains(vs: &VarsState, e: u64) -> Result<u64, SiftError> {
     if vs.member_fn == 0 || e == 0 {
         return Ok(0);
@@ -754,7 +718,6 @@ pub fn map_contains(vs: &VarsState, e: u64) -> Result<u64, SiftError> {
         if step[3] != 0 {
             return Ok(0);
         }
-        // SAFETY: key bytes pointer & length.
         let kbytes = unsafe { opt_slice(step[1] as usize as *const u8, step[2] as usize) };
         let kconst = pg_make_const(
             TEXTOID,

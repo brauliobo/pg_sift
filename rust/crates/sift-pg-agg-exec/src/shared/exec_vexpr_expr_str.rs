@@ -1,7 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (exec vexpr expr str).
-
 use core::ffi::c_int;
-
 /// C-ABI mirror of `SiftAggCol` in `src/agg/engine.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -20,7 +17,6 @@ pub struct CSiftAggCol {
     pub derive: c_int,
     pub collid: u32,
 }
-
 #[cfg(feature = "host-pg")]
 impl CSiftAggCol {
     #[inline]

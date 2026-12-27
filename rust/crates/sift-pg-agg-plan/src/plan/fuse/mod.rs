@@ -1,5 +1,3 @@
-//! `agg/plan/fuse` modules.
-
 #[cfg(feature = "host-pg")]
 pub mod api;
 #[cfg(feature = "host-pg")]

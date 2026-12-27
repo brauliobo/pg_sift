@@ -1,18 +1,12 @@
 use crate::crt::host::pg;
+use crate::crt::host::pg_syms::{
+    ACCESS_SHARE_LOCK, RELATION_RELATION_ID, index_close, sift_catalog, table_close,
+};
+use crate::crt::host::set_pg_err;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::crt::host::pg_syms::ACCESS_SHARE_LOCK;
-use crate::crt::host::pg_syms::RELATION_RELATION_ID;
-use crate::crt::host::pg_syms::index_close;
-use crate::crt::host::pg_syms::sift_catalog;
-use crate::crt::host::pg_syms::table_close;
-use crate::crt::host::set_pg_err;
-
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn rescan_one_body(
     relid: u32,
     is_derived: *mut bool,
@@ -21,7 +15,6 @@ pub(crate) unsafe fn rescan_one_body(
     let mut oa_ret: u64 = 0;
     let oa_u0: u64 = u64::from(relid);
     let oa_i1: i64 = i64::from(ACCESS_SHARE_LOCK);
-    // SAFETY: opens relation, peeks format (skipping empty/F1 tables), invokes rescan, closes.
     unsafe {
         st_try!(pg::sift_crt_pg_try_relation(oa_u0, oa_i1, &mut oa_ret, err));
         let rel = oa_ret as usize as *mut c_void;
@@ -57,13 +50,10 @@ pub(crate) unsafe fn rescan_one_body(
             return st;
         }
         let mut peek = crate::crt::meta_peek::CMetaPeek::default();
-
         let st = match crate::crt::host::leaf::op::meta_peek_blk0(rel, (&raw mut peek).cast(), err)
         {
             SiftStatus::Ok => {
                 if peek.major == crate::crt::meta_peek::SIFT_FORMAT2_MAJOR {
-                    // sift_f2_rescan_rel
-
                     pg::sift_crt_pg_rescan(rel, err)
                 } else {
                     SiftStatus::Ok
@@ -75,7 +65,6 @@ pub(crate) unsafe fn rescan_one_body(
         st
     }
 }
-
 unsafe fn verify_read_checked_page(
     rel: *mut sift_abi::HostRel,
     seg: &crate::crt::verify::CSegEntry,
@@ -96,12 +85,10 @@ unsafe fn verify_read_checked_page(
     })?;
     Ok(used as usize)
 }
-
 pub(crate) unsafe fn scan_pg_class(
     err: *mut SiftErrBuf,
     mut on_row: impl FnMut(&[u8; 144]) -> Result<(), SiftStatus>,
 ) -> SiftStatus {
-    // SAFETY: scans `pg_class` via `table_open`/`table_beginscan_catalog`/`heap_getnext`/`table_endscan`.
     unsafe {
         let pg_class =
             match crate::crt::host::open_table(RELATION_RELATION_ID, ACCESS_SHARE_LOCK, err) {
@@ -129,13 +116,11 @@ pub(crate) unsafe fn scan_pg_class(
                 return st2;
             }
         }
-
         st_try!(pg::sift_crt_pg_scan_end(scan, err));
         table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn open_index_lock(
     indexoid: u32,
     lock: c_int,
@@ -144,7 +129,6 @@ pub(crate) unsafe fn open_index_lock(
     let mut oa_ret: u64 = 0;
     let oa_u0: u64 = u64::from(indexoid);
     let oa_i1: i64 = i64::from(lock);
-
     let st = unsafe { pg::sift_crt_pg_open_index(oa_u0, oa_i1, &mut oa_ret, err) };
     if st == SiftStatus::Ok {
         Ok(oa_ret as usize as *mut c_void)
@@ -152,19 +136,12 @@ pub(crate) unsafe fn open_index_lock(
         Err(st)
     }
 }
-
-///
-/// # Safety
-/// Caller must populate `a` according to `op`'s contract and provide valid `err`.
-
 pub(crate) unsafe fn palloc(a_u0: u64, out_ret: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::sift_crt_pg_alloc(ptr::null_mut(), a_u0, out_ret, err) }
 }
-
 pub(crate) unsafe fn palloc0(a_u0: u64, out_ret: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::sift_crt_pg_alloc_zero(ptr::null_mut(), a_u0, out_ret, err) }
 }
-
 pub(crate) unsafe fn mcxt_create_slab(
     a_u0: u64,
     out_ret: &mut u64,
@@ -173,7 +150,6 @@ pub(crate) unsafe fn mcxt_create_slab(
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_create_slab(a_u0, out_u1, out_ret, err) }
 }
-
 pub(crate) unsafe fn prog_phase_inputs(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -187,7 +163,6 @@ pub(crate) unsafe fn prog_phase_inputs(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn prog_res_bound(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -196,11 +171,9 @@ pub(crate) unsafe fn prog_res_bound(
 ) -> SiftStatus {
     unsafe {
         let res_id = a_i0;
-
         pg::sift_crt_pg_resource_bound(a_p0, a_p1, res_id, err)
     }
 }
-
 pub(crate) unsafe fn explain_index_stats(
     a_p0: *mut c_void,
     a_u0: u64,
@@ -215,7 +188,6 @@ pub(crate) unsafe fn explain_index_stats(
         };
         let am = crate::crt::host::leaf::q_sql::sql_rel_am(idx) as u32;
         let cat = &*sift_catalog();
-
         let sa_p0: *mut c_void = idx;
         let sa_p1: *mut c_void = st_ptr;
         let st = if am == cat.am {
@@ -238,7 +210,6 @@ pub(crate) unsafe fn explain_index_stats(
         st
     }
 }
-
 pub(crate) unsafe fn verify_hwm(
     a_p0: *mut c_void,
     out_ret: &mut u64,
@@ -248,7 +219,6 @@ pub(crate) unsafe fn verify_hwm(
         pg::sift_crt_pg_walk_freelist(a_p0, ptr::null_mut(), core::ptr::null_mut(), out_ret, err)
     }
 }
-
 pub(crate) unsafe fn verify_seg_ext(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -265,7 +235,6 @@ pub(crate) unsafe fn verify_seg_ext(
             Ok(u) => u,
             Err(st) => return st,
         };
-
         let n = page_buf.as_ptr().add(128).cast::<u32>().read_unaligned();
         let lf = page_buf.as_ptr().add(44).cast::<u32>().read_unaligned();
         let ln = page_buf.as_ptr().add(48).cast::<u32>().read_unaligned();
@@ -299,7 +268,6 @@ pub(crate) unsafe fn verify_seg_ext(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn verify_wbuf_lanes(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -333,7 +301,6 @@ pub(crate) unsafe fn verify_wbuf_lanes(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn verify_wbuf_next(
     a_p0: *mut c_void,
     a_u0: u64,
@@ -356,7 +323,6 @@ pub(crate) unsafe fn verify_wbuf_next(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn meta_peek_blk0(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -414,7 +380,6 @@ pub(crate) unsafe fn meta_peek_blk0(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn rescan_begin_scan(
     out_p0: &mut *mut c_void,
     out_u0: &mut u64,

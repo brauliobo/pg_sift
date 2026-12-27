@@ -1,12 +1,12 @@
-//! Operations for:
-//! - `src/col/f2/preagg/spec.c` (`grouping_sets` parser, per-fact rollups, cube builder)
-//! - `src/col/f2/preagg/cost_synopsis.c` (`synopsis_may_carry_forward`)
-//! - `src/col/f2/preagg/merge_lookup.c` (`build_concat_lineage_gmap`)
-//! - `src/col/f2/preagg/build_read.c` (`compute_rem_want`)
-
+use super::corr::SiftTransformCorrectionC;
+use super::distinct::SiftDictEnc;
+use super::fold::c_cube_to_rust;
+use super::ops::SiftCompactLineageGranC;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::host::host_alloc_bytes;
+use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::spec_parse::{
     build_concat_lineage_gmap, build_dict_remap, build_grouping_set_cubes, build_per_fact_rollups,
@@ -14,16 +14,6 @@ use sift_f2_preagg::spec_parse::{
     synopsis_may_carry_forward,
 };
 use sift_f2_preagg::wire::{PreaggCubeDesc, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::host_alloc_bytes;
-use crate::shared::SiftPreaggCubeDesc;
-
-use super::corr::SiftTransformCorrectionC;
-use super::distinct::SiftDictEnc;
-use super::fold::c_cube_to_rust;
-use super::ops::SiftCompactLineageGranC;
-
 fn rust_cube_to_c(r: &PreaggCubeDesc) -> SiftPreaggCubeDesc {
     SiftPreaggCubeDesc {
         ndims: r.ndims,
@@ -44,22 +34,13 @@ fn rust_cube_to_c(r: &PreaggCubeDesc) -> SiftPreaggCubeDesc {
         cells_off: r.cells_off,
     }
 }
-
 fn alloc_c_str(s: &str) -> *const c_char {
-    // SAFETY: active PG MemoryContext.
     unsafe {
         let p = host_alloc_bytes(s.len() + 1, false);
         sift_pg_base::guard::write_cstr(p, s.as_ref());
         p.cast::<c_char>()
     }
 }
-
-/// Parses `grouping_sets` option string into flat C arrays allocated in host MemoryContext.
-/// Sets `*why_out = NULL` on success or host-allocated error detail string on failure.
-///
-/// # Safety
-/// `value` must be a valid NUL-terminated C string; output arrays cover `SIFT_PREAGG_MAX_CUBES`
-/// and `SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_parse_grouping_sets(
     value: *const c_char,
@@ -68,7 +49,6 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
     out_nsets: *mut c_int,
     why_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = CStr::from_ptr(value).to_str().unwrap_or("");
         match parse_grouping_sets(s) {
@@ -97,18 +77,12 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
         Ok(())
     }
 }
-
-/// Generates per-fact rollup cubes (`per_fact_rollups` in `spec.c`).
-///
-/// # Safety
-/// `cubes` covers `SIFT_PREAGG_MAX_CUBES`; `elem_dims` covers `nelem` ints.
 pub unsafe fn sift_rs_preagg_per_fact_rollups(
     cubes: *mut SiftPreaggCubeDesc,
     ncubes: &mut c_int,
     elem_dims: *const c_int,
     nelem: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `cubes` covers MAX_CUBES; `elem_dims` covers `nelem`.
     unsafe {
         let cur_n = (*ncubes).max(1) as usize;
         let full = c_cube_to_rust(&*cubes);
@@ -125,11 +99,6 @@ pub unsafe fn sift_rs_preagg_per_fact_rollups(
     }
     Ok(())
 }
-
-/// Builds grouping-set cubes from resolved base-dim indices (`apply_grouping_sets` in `spec.c`).
-///
-/// # Safety
-/// Input arrays cover `nsets`, `nsets * SIFT_PREAGG_MAX_DIMS`, `ndist`; `out_cubes` covers `nsets`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
     tmpl: &SiftPreaggCubeDesc,
@@ -143,7 +112,6 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
     out_cubes: *mut SiftPreaggCubeDesc,
     why_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (tmpl_r, sets_v, dist_v) = {
             let ns = nsets.max(0) as usize;
@@ -185,9 +153,6 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
         Ok(())
     }
 }
-
-/// Evaluates `synopsis_may_carry_forward` (`cost_synopsis.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_preagg_synopsis_may_carry(
     ledger_n: c_int,
@@ -212,11 +177,6 @@ pub fn sift_rs_preagg_synopsis_may_carry(
     );
     Ok(())
 }
-
-/// Builds a `SIFT_CLNG_GRANULE_CONCAT` granule map (`sift_merge_lineage_gmap`).
-///
-/// # Safety
-/// `src_ngranules[..ns]` and `out_gmap[..ng]` must be valid.
 pub unsafe fn sift_rs_preagg_build_concat_gmap(
     src_ngranules: *const u32,
     ns: u32,
@@ -224,33 +184,28 @@ pub unsafe fn sift_rs_preagg_build_concat_gmap(
     out_gmap: *mut SiftCompactLineageGranC,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `src_ngranules` covers `ns` elements.
-    let sng = unsafe { opt_slice(src_ngranules, ns as usize) };
-    let res = build_concat_lineage_gmap(sng, ng);
-    // SAFETY: `out_gmap` covers `ng` elements; `out_ok` is writable.
     unsafe {
-        if let Some(entries) = res {
-            let dst = opt_slice_mut(out_gmap, entries.len());
-            for (d, &(si, sg, fl)) in dst.iter_mut().zip(entries.iter()) {
-                *d = SiftCompactLineageGranC {
-                    src_idx: si,
-                    src_granule: sg,
-                    flags: fl,
-                    reserved: 0,
-                };
+        let sng = opt_slice(src_ngranules, ns as usize);
+        let res = build_concat_lineage_gmap(sng, ng);
+        {
+            if let Some(entries) = res {
+                let dst = opt_slice_mut(out_gmap, entries.len());
+                for (d, &(si, sg, fl)) in dst.iter_mut().zip(entries.iter()) {
+                    *d = SiftCompactLineageGranC {
+                        src_idx: si,
+                        src_granule: sg,
+                        flags: fl,
+                        reserved: 0,
+                    };
+                }
+                *out_ok = true;
+            } else {
+                *out_ok = false;
             }
-            *out_ok = true;
-        } else {
-            *out_ok = false;
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Computes remaining non-predicate wanted columns (`build_read.c`).
-///
-/// # Safety
-/// All non-null arrays cover `ncols` items.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_compute_rem_want(
     want: *const bool,
@@ -262,7 +217,6 @@ pub unsafe fn sift_rs_preagg_compute_rem_want(
     any_rem_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nc = ncols.max(0) as usize;
-    // SAFETY: input/output arrays cover `nc` items.
     unsafe {
         let w = opt_slice(want, nc);
         let pw = opt_slice(pred_want, nc);
@@ -274,7 +228,6 @@ pub unsafe fn sift_rs_preagg_compute_rem_want(
     }
     Ok(())
 }
-
 pub type SiftCorrInternFn = unsafe extern "C" fn(
     *mut core::ffi::c_void,
     c_int,
@@ -283,9 +236,7 @@ pub type SiftCorrInternFn = unsafe extern "C" fn(
     *mut bool,
     *mut SiftErrBuf,
 ) -> SiftStatus;
-
 fn borrow_one_dict<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = d.n as usize;
         if n == 0 || d.p.is_null() || d.len.is_null() {
@@ -308,12 +259,6 @@ fn borrow_one_dict<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
         out
     }
 }
-
-/// Scans `corrs` for strings missing from `dicts[leaf]` (when `is_dict_leaf[leaf]`) and calls
-/// `intern_cb` for each missing string (`extend_dicts_with_corrs` in `merge_index.c`).
-///
-/// # Safety
-/// All non-null pointers and callback must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
     corrs: *const SiftTransformCorrectionC,
@@ -327,7 +272,6 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
     cb_ctx: *mut core::ffi::c_void,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nc = ncols.max(0) as usize;
         let (corr_spans, pay_sl, dict_vecs) = {
@@ -375,30 +319,25 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
         Ok(())
     }
 }
-
-/// Builds `old_d -> new_d` dictionary code remap (`extend_dicts_with_corrs` tail in `merge_index.c`).
-///
-/// # Safety
-/// `old_d`, `new_d`, `remap_out[..old_d.n]`, `out_ok` must be valid.
 pub(crate) unsafe fn sift_rs_preagg_build_dict_remap(
     old_d: *const SiftDictEnc,
     new_d: *const SiftDictEnc,
     remap_out: *mut u32,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `old_d` and `new_d` are valid.
-    let (ov, nv) = unsafe { (borrow_one_dict(&*old_d), borrow_one_dict(&*new_d)) };
-    let res = build_dict_remap(&ov, &nv);
-    // SAFETY: `remap_out` covers `ov.len()` u32s; `out_ok` is writable.
     unsafe {
-        if let Some(rm) = res {
-            if !rm.is_empty() {
-                opt_slice_mut(remap_out, rm.len()).copy_from_slice(&rm);
+        let (ov, nv) = (borrow_one_dict(&*old_d), borrow_one_dict(&*new_d));
+        let res = build_dict_remap(&ov, &nv);
+        {
+            if let Some(rm) = res {
+                if !rm.is_empty() {
+                    opt_slice_mut(remap_out, rm.len()).copy_from_slice(&rm);
+                }
+                *out_ok = true;
+            } else {
+                *out_ok = false;
             }
-            *out_ok = true;
-        } else {
-            *out_ok = false;
         }
+        Ok(())
     }
-    Ok(())
 }

@@ -1,28 +1,19 @@
-//! Format 1 build path chooser, disk cost probing, and btree LRU cache simulator
-//! (`src/col/f1/build/{choose,btree_probe,btree_pick,btree,btree_par,from_index}.c` cutover).
-
-use core::ffi::{c_char, c_int, c_void};
-use std::collections::HashMap;
-
 use crate::build::{
     BtCostsC, COLB_BTREE, COLB_BTREE_ROW_US, COLB_HEAP, COLB_HEAP_ROW_US, COLB_OLD, COLB_OLD_ROW_US,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use std::collections::HashMap;
 const SIM_MAX_BLOCKS: u32 = 65536;
 const SEQ_GAP: u32 = 16;
 const TEMP_MB_US: f64 = 1000.0;
 const COST_MIN_US: f64 = 0.5;
 const COST_MAX_US: f64 = 20000.0;
-
 const MUTANT_DEARER: c_int = 1;
 const MUTANT_ROOM_IGNORED: c_int = 2;
-
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
     TIMESTAMPTZOID,
 };
-
-/// Pure-Rust intrusive-free LRU simulator for `btree_pick.c`.
 #[derive(Debug)]
 pub struct PickSimRs {
     cap: u32,
@@ -33,31 +24,26 @@ pub struct PickSimRs {
     rand_miss: u64,
     prev: u32,
     have_prev: bool,
-    // Hash-indexed doubly-linked list in a Vec arena for O(1) touch + eviction.
     map: HashMap<u32, usize>,
     nodes: Vec<LruNode>,
     free: Vec<usize>,
     head: Option<usize>,
     tail: Option<usize>,
 }
-
 #[derive(Debug)]
 struct LruNode {
     blk: u32,
     prev: Option<usize>,
     next: Option<usize>,
 }
-
 #[inline]
 fn hash_u32_simple(mut x: u32) -> u32 {
-    // Matches PG hash_bytes_uint32 distribution for power-of-2 bitmask sampling.
     x = x.wrapping_mul(0x9e37_79b9);
     x ^= x >> 16;
     x = x.wrapping_mul(0x85eb_ca6b);
     x ^= x >> 13;
     x
 }
-
 impl PickSimRs {
     fn new(cache_blocks: u32) -> Self {
         let mut mask = 0u32;
@@ -81,7 +67,6 @@ impl PickSimRs {
             tail: None,
         }
     }
-
     fn unlink(&mut self, idx: usize) {
         let prev = self.nodes[idx].prev;
         let next = self.nodes[idx].next;
@@ -96,7 +81,6 @@ impl PickSimRs {
         self.nodes[idx].prev = None;
         self.nodes[idx].next = None;
     }
-
     fn push_front(&mut self, idx: usize) {
         self.nodes[idx].prev = None;
         self.nodes[idx].next = self.head;
@@ -108,7 +92,6 @@ impl PickSimRs {
             self.tail = Some(idx);
         }
     }
-
     fn lru_touch(&mut self, blk: u32) -> bool {
         if self.cap == 0 {
             return true;
@@ -146,7 +129,6 @@ impl PickSimRs {
         }
         true
     }
-
     fn entry(&mut self, blk: u32) {
         self.entries += 1;
         if self.have_prev && blk == self.prev {
@@ -165,7 +147,6 @@ impl PickSimRs {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PickSimResultC {
@@ -176,38 +157,22 @@ pub struct PickSimResultC {
     pub seq_blocks: f64,
     pub btree_us: f64,
 }
-
 pub fn sift_rs_pick_sim_new(cache_blocks: u32) -> *mut PickSimRs {
     Box::into_raw(Box::new(PickSimRs::new(cache_blocks)))
 }
-
-/// # Safety
-/// `sim` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_pick_sim_entry(sim: *mut PickSimRs, blk: u32) {
-    // SAFETY: `sim` was created by `sift_rs_pick_sim_new`.
     unsafe { (*sim).entry(blk) };
 }
-
-/// # Safety
-/// `sim` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_pick_sim_entries(sim: *const PickSimRs) -> u64 {
-    // SAFETY: `sim` is valid.
     unsafe { (*sim).entries }
 }
-
-/// # Safety
-/// `sim` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_pick_sim_bytes(sim: *const PickSimRs) -> usize {
-    // SAFETY: `sim` is valid.
     let s = unsafe { &*sim };
     core::mem::size_of::<PickSimRs>()
         + s.nodes.capacity() * core::mem::size_of::<LruNode>()
         + s.map.capacity() * (core::mem::size_of::<u32>() + core::mem::size_of::<usize>() + 1)
         + s.free.capacity() * core::mem::size_of::<usize>()
 }
-
-/// # Safety
-/// `sim`, `cost`, `out` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_rs_pick_sim_finish(
     sim: *mut PickSimRs,
     bt_blocks: u32,
@@ -215,11 +180,9 @@ pub unsafe extern "C" fn sift_rs_pick_sim_finish(
     cost: *const BtCostsC,
     out: *mut PickSimResultC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = Box::from_raw(sim);
-        let c = &*cost;
-        let scale = f64::from(s.mask) + 1.0;
+        let (c, scale) = (&*cost, f64::from(s.mask) + 1.0);
         let random_reads = (s.rand_miss as f64) * scale;
         let reads = random_reads + (s.seq_miss as f64) * scale;
         let seq_blocks = reads - random_reads + f64::from(bt_blocks);
@@ -227,7 +190,6 @@ pub unsafe extern "C" fn sift_rs_pick_sim_finish(
             + seq_blocks * c.seq_us
             + (s.entries as f64) * COLB_BTREE_ROW_US)
             / degree;
-
         *out = PickSimResultC {
             entries: s.entries,
             blocks: s.blocks,
@@ -238,7 +200,6 @@ pub unsafe extern "C" fn sift_rs_pick_sim_finish(
         };
     }
 }
-
 pub fn sift_rs_bld_price_files(
     entries: u64,
     row_bytes: f64,
@@ -265,11 +226,9 @@ pub fn sift_rs_bld_price_files(
     *out_spool_us = spool_us;
     *out_break_even_us = break_even;
 }
-
 pub fn sift_rs_bld_clamp_us(us: f64) -> f64 {
     us.clamp(COST_MIN_US, COST_MAX_US)
 }
-
 pub fn sift_rs_bld_key_type_ordered(typid: u32) -> bool {
     matches!(
         typid,
@@ -284,7 +243,6 @@ pub fn sift_rs_bld_key_type_ordered(typid: u32) -> bool {
             | FLOAT8OID
     )
 }
-
 pub fn sift_rs_bld_choose_source(
     old_serves: bool,
     old_us_in: f64,
@@ -304,7 +262,6 @@ pub fn sift_rs_bld_choose_source(
     };
     #[cfg(not(feature = "testing"))]
     let (old_f, bt_f, mut_id) = (false, false, 0);
-
     if old_serves && old_f {
         return COLB_OLD;
     }
@@ -318,7 +275,6 @@ pub fn sift_rs_bld_choose_source(
     };
     let mut btree_us = if has_btree { btree_us_in } else { f64::MAX };
     let mut old_us = if old_serves { old_us_in } else { f64::MAX };
-
     if mut_id == MUTANT_DEARER {
         if heap_us != f64::MAX {
             heap_us = -heap_us;
@@ -338,15 +294,12 @@ pub fn sift_rs_bld_choose_source(
         COLB_HEAP
     }
 }
-
 pub fn sift_rs_bld_old_us(blocks: u32, seq_us: f64, rows: u64) -> f64 {
     f64::from(blocks) * seq_us + (rows as f64) * COLB_OLD_ROW_US
 }
-
 pub fn sift_rs_bld_heap_floor_us(blocks: u32, seq_us: f64, rows: u64) -> f64 {
     f64::from(blocks) * seq_us + (rows as f64) * COLB_HEAP_ROW_US
 }
-
 pub fn sift_rs_bld_new_layout_refusal(
     format_minor: c_int,
     nscope: c_int,
@@ -363,15 +316,10 @@ pub fn sift_rs_bld_new_layout_refusal(
     }
     core::ptr::null()
 }
-
 use crate::build::pg::par_build::sift_r3_bld_btree_worker_exec;
-
-/// # Safety
-/// `seg`, `toc` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_btree_worker(
     seg: *mut c_void,
     toc: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: runs parallel btree worker participant loop.
     unsafe { sift_r3_bld_btree_worker_exec(seg, toc) }
 }

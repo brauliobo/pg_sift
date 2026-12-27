@@ -1,21 +1,5 @@
-//! Safe Rust adapter for `sift-plan-ir::cte_barrier_driver`, backed by
-//! `pl_cte_leaf`, `pl_cte_tree`, and direct Rust calls (zero C barrier dispatcher).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::cte;
-use crate::plan::host::pg;
-use std::collections::BTreeSet;
-
-use sift_host::SiftError;
-use sift_plan_ir::cte::barrier_driver::BarrierOpInfo;
-use sift_plan_ir::cte::barrier_driver::CteBarrierHost;
-use sift_plan_ir::cte::fold_driver::run_fold_consts;
-use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
-use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
-
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::pg_contain_volatile;
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
     FD_NTEST_ARG, FD_NTEST_ISROW, FD_OPER_ARGS, FD_OPER_NO, FD_SCALAR_ARR_ARGS, FD_SCALAR_ARR_OPNO,
     FD_SCALAR_ARR_USEOR, NK_CONST, NK_RELABEL, NK_SAOP, fd_get, node_tags, p_list_free, p_list_len,
@@ -26,14 +10,20 @@ use crate::plan::cte::tree::{
     WalkCtrl, collect_and_clauses, planner_replaces, remap_reader_expr, unwrap_relabel, walk_expr,
 };
 use crate::plan::host::client::read;
-
+use crate::plan::host::cte;
+use crate::plan::host::pg;
+use sift_host::SiftError;
+use sift_plan_ir::cte::barrier_driver::{BarrierOpInfo, CteBarrierHost};
+use sift_plan_ir::cte::fold_driver::run_fold_consts;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
+use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
+use std::collections::BTreeSet;
 impl CteBarrierHost for PgCteHost {
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let mut out = Vec::new();
         collect_and_clauses(quals.0, &mut out)?;
         Ok(out.into_iter().map(PgPtr).collect())
     }
-
     fn op_info(&mut self, expr: PgPtr) -> Result<BarrierOpInfo, SiftError> {
         let p = expr.0;
         let is_sa = node_tags(p).1 == NK_SAOP;
@@ -100,7 +90,6 @@ impl CteBarrierHost for PgCteHost {
             raw1: PgPtr(a1),
         })
     }
-
     fn expr_flags(&mut self, expr: PgPtr) -> Result<u32, SiftError> {
         let p = expr.0;
         let has_const = walk_expr(p, false, &mut |n| {
@@ -137,12 +126,10 @@ impl CteBarrierHost for PgCteHost {
         }
         Ok(f)
     }
-
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = pred(103, expr.0, 0, 0)?;
         Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
     }
-
     fn quals_ec_safe_seen(
         &mut self,
         clause: PgPtr,
@@ -156,33 +143,27 @@ impl CteBarrierHost for PgCteHost {
         p_list_free(new_l);
         Ok(ok)
     }
-
     fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
         let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.0, flags, 0)?;
         p_list_free(new_l);
         Ok(ok)
     }
-
     fn nulltest_info(&self, nt: PgPtr) -> (bool, PgPtr) {
         (
             fd_get(nt.0, FD_NTEST_ISROW) != 0,
             PgPtr(fd_get(nt.0, FD_NTEST_ARG)),
         )
     }
-
     fn unwrap_relabel(&self, n: PgPtr) -> PgPtr {
         PgPtr(unwrap_relabel(n.0))
     }
-
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
         run_cte_inlined(self, cte)
     }
-
     fn fold_consts(&mut self, n: PgPtr) -> Result<Option<PgPtr>, SiftError> {
         let (ok, res) = run_fold_consts(self, n, 0, 0)?;
         Ok(ok.then_some(res))
     }
-
     fn relids_in_jointree(
         &mut self,
         n: PgPtr,
@@ -191,7 +172,6 @@ impl CteBarrierHost for PgCteHost {
         let bms = pred(46, n.0, u64::from(include_joins), 0)?;
         Ok(self.bms_members(PgPtr(bms)).into_iter().collect())
     }
-
     fn remap_reader_expr(
         &mut self,
         clause: PgPtr,
@@ -200,7 +180,6 @@ impl CteBarrierHost for PgCteHost {
     ) -> Result<Option<PgPtr>, SiftError> {
         Ok(remap_reader_expr(clause.0, q.0, rti, 0, false)?.map(PgPtr))
     }
-
     fn predicate_refuted(&mut self, mapped: PgPtr, filters: &[PgPtr]) -> Result<bool, SiftError> {
         let raw: Vec<u64> = filters.iter().map(|p| p.0).collect();
         let fl = p_ptrs_to_list(&raw)?;
@@ -208,7 +187,6 @@ impl CteBarrierHost for PgCteHost {
         p_list_free(fl);
         Ok(res)
     }
-
     fn pull_varnos(&mut self, quals: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
         let bms = pred(104, quals.0, 0, 0)?;
         Ok(self.bms_members(PgPtr(bms)).into_iter().collect())

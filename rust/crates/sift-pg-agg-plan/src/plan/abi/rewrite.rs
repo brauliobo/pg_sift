@@ -1,12 +1,9 @@
-//! C-ABI struct mirrors and pure planner predicates
-//! (`src/agg/plan/{int,join,rewrite}.h`, `src/agg/{engine,ext,unique_key}.h`,
-//! `src/agg/expr/pg.h`, `src/agg/ext.h`, `src/core/store/ops.h`).
-
 #![cfg(feature = "host-pg")]
-
+pub use crate::abi::consts::TIDOID;
+use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
+pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
-
 use sift_abi::agg::{
     SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE,
     SAGG_C_TEXT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING,
@@ -16,18 +13,12 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
-
-use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 use sift_pg_agg_abi::agg::{
     CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_RESID_COLS, SIFT_AGG_XSTREAMS,
     SIFT_STAR_MAX_DIMS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::abi::sift_types::SiftColDef;
-
-// Constants from PG & sift headers (none declared in sift-abi)
-pub use crate::abi::consts::TIDOID;
-pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
 pub const ANYOID: u32 = 2276;
 pub const BOOLEAN_EQUAL_OP: u32 = 91;
 pub const INT4_EQUAL_OP: u32 = 96;
@@ -36,41 +27,37 @@ pub use crate::plan::consts::F_COUNT_ANY;
 pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 pub const F_SUM_INT2: u32 = 2109;
 pub use crate::abi::consts::F_DATE_TIMESTAMP;
-pub use crate::plan::consts::F_DATE_PL_INTERVAL;
-pub use crate::plan::consts::F_ELEM_CONTAINED_BY_RANGE;
-pub use crate::plan::consts::F_EQSEL_OID as F_EQSEL;
-pub use crate::plan::consts::F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4;
+pub use crate::plan::consts::{
+    F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE, F_EQSEL_OID as F_EQSEL,
+    F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4,
+};
 pub const F_FLOAT8_NUMERIC: u32 = 1746;
-pub use crate::plan::consts::F_INT8_NUMERIC;
-pub use crate::plan::consts::F_NUMERIC_INT4_OID as F_NUMERIC_INT4;
-pub use crate::plan::consts::F_UNNEST_ANYARRAY;
-
 pub use crate::abi::consts::DT_NOBEGIN;
-pub use crate::plan::consts::DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN;
-pub use crate::plan::consts::INDEX_VAR;
-pub use crate::plan::consts::SELF_ITEM_PTR_ATTNO;
+pub use crate::plan::consts::{
+    DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN, F_INT8_NUMERIC, F_NUMERIC_INT4_OID as F_NUMERIC_INT4,
+    F_UNNEST_ANYARRAY, INDEX_VAR, SELF_ITEM_PTR_ATTNO,
+};
 pub const FIRST_LOW_INVALID_HEAP_ATTNO: i32 = -7;
 pub const MAX_TUPLE_ATTR_NUMBER: i32 = 1664;
-
-pub use crate::plan::consts::RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE;
-pub use crate::plan::consts::RELKIND_RELATION_BYTE as RELKIND_RELATION;
-pub use crate::plan::consts::RELOPT_BASEREL_ID as RELOPT_BASEREL;
-pub use crate::plan::consts::RELOPT_JOINREL_ID as RELOPT_JOINREL;
-pub use crate::plan::consts::RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL;
+pub use crate::plan::consts::{
+    RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE,
+    RELKIND_RELATION_BYTE as RELKIND_RELATION, RELOPT_BASEREL_ID as RELOPT_BASEREL,
+    RELOPT_JOINREL_ID as RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL,
+};
 pub const RELOPT_UPPER_REL: u32 = 4;
 pub const AGG_PLAIN: u32 = 0;
 pub const AGG_SORTED: u32 = 1;
 pub const AGG_HASHED: u32 = 2;
-
 pub use crate::abi::consts::{
     PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS,
 };
 pub const PVC_INCLUDE_PLACEHOLDERS: i32 = 0x0010;
-pub use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
-pub use crate::plan::consts::QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES;
-pub use crate::plan::consts::QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES;
-pub use crate::plan::consts::QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE;
-pub use crate::plan::consts::QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES;
+pub use crate::plan::consts::{
+    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES,
+    QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES,
+    QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE,
+    QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES,
+};
 pub const QTW_DONT_COPY_QUERY: i32 = 0x40;
 pub const TYPECACHE_EQ_OPR: i32 = 0x0001;
 pub const TYPECACHE_LT_OPR: i32 = 0x0002;
@@ -78,19 +65,15 @@ pub const TYPECACHE_GT_OPR: i32 = 0x0004;
 pub const TYPECACHE_HASH_PROC: i32 = 0x0010;
 pub const TYPECACHE_BTREE_OPFAMILY: i32 = 0x0200;
 pub const TYPECACHE_RANGE_INFO: i32 = 0x0800;
-
-pub use crate::abi::consts::SIFT_AGG_BQ_RELID;
-pub use crate::abi::consts::SIFT_AGG_JHELD_VATT;
-pub use crate::abi::consts::SIFT_AGG_JINT_VATT;
-pub use crate::abi::consts::SIFT_AGG_JPRES_VATT;
-pub use crate::abi::consts::SIFT_AGG_JVIRT_SPAN;
-pub use crate::abi::consts::SIFT_AGG_JVIRT_VATT;
-pub use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
-pub use crate::abi::consts::SIFT_AGG_SCORE_ATTNO;
-pub use crate::plan::consts::SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT;
-pub use crate::plan::consts::SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS;
-pub use sift_pg_agg_exec::abi::par::SIFT_AGG_ROWS_ALL;
-pub use sift_pg_agg_exec::abi::par::SIFT_ROWS_MORSELS;
+pub use crate::abi::consts::{
+    SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT,
+    SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
+};
+pub use crate::plan::consts::{
+    SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT,
+    SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS,
+};
+pub use sift_pg_agg_exec::abi::par::{SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS};
 pub const SIFT_FUSE_PATHS_DONE: u8 = 0x01;
 pub use crate::plan::consts::SIFT_OPEN_OPS;
 pub const SIFT_OPEN_PART_OPS: f64 = 7000.0;
@@ -99,40 +82,24 @@ pub const SIFT_BQ_HEAP: i32 = 6;
 pub const SIFT_LIKE_INFIX_MIN: i32 = 3;
 pub const COL_STRAT_LIKE: i32 = 7;
 pub const COL_STRAT_NOT_LIKE: i32 = 9;
-pub use crate::abi::consts::SAGG_J_INNER_EQUI;
-pub use crate::abi::consts::SAGG_J_LEFT_EQUI;
-pub use crate::abi::consts::SAGG_SRC_ATTR;
-pub use crate::abi::consts::SAGG_SRC_DIM;
-pub use crate::abi::consts::SAGG_SRC_ELEM;
-pub use crate::abi::consts::SVD_PG_EXPR;
-pub use crate::plan::consts::AGG_CMP_NE;
-pub use crate::plan::consts::SAGG_E_EACH;
-pub use crate::plan::consts::SAGG_E_EACH_TEXT;
-pub use crate::plan::consts::SAGG_J_FULL_EQUI;
-pub use crate::plan::consts::SAGG_J_RIGHT_EQUI;
-pub use crate::plan::consts::SAGG_OUT_KEY;
-pub use crate::plan::consts::SVD_NUM_EXPR;
-pub use sift_pg_agg_exec::abi::par::SAGG_OUT_DIM_HEAP;
-pub use sift_pg_agg_exec::abi::par::SAGG_OUT_HEAP;
-pub use sift_pg_agg_exec::abi::par::SAGG_OUT_TOTAL;
-
-pub use crate::abi::consts::AGG_REFUSE_NONE;
-pub use crate::plan::consts::AGG_REFUSE_KEY;
-pub use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
-pub use crate::plan::consts::AGG_REFUSE_OTHER;
-pub use crate::plan::consts::AGG_REFUSE_WHERE;
+pub use crate::abi::consts::{
+    AGG_REFUSE_NONE, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM,
+    SAGG_SRC_ELEM, SVD_PG_EXPR,
+};
+pub use crate::plan::consts::{
+    AGG_CMP_NE, AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE,
+    SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_J_FULL_EQUI, SAGG_J_RIGHT_EQUI, SAGG_OUT_KEY, SVD_NUM_EXPR,
+};
+pub use sift_pg_agg_exec::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL};
 pub use sift_pg_base::abi::consts::AGG_REFUSE_AGGREGATE;
 pub const AGG_REFUSE_JSONB: u32 = 6;
 pub const AGG_REFUSE_JSON_ORDER: u32 = 7;
 pub const AGG_REFUSE_FORMAT: u32 = 8;
 pub const AGG_REFUSE_TOPN_SHAPE: u32 = 10;
 pub use crate::abi::consts::AGG_REFUSE_COST;
-
 pub use crate::plan::consts::SIFT_AGG_ARM_SINGLE;
 pub const SIFT_AGG_ARM_TOPN: &[u8] = b"topn\0";
 pub const SIFT_AGG_ARM_SEARCH: &[u8] = b"search\0";
-
-// Node tag codes returned by `sift_pl_node_get(0, ...)`
 pub const REWRITE_TAG_QUERY: u64 = 1;
 pub const REWRITE_TAG_RTE: u64 = 2;
 pub const REWRITE_TAG_RTR: u64 = 3;
@@ -187,11 +154,8 @@ pub const REWRITE_TAG_ROW_EXPR: u64 = 72;
 pub const TAG_MINMAX_EXPR: u64 = 73;
 pub const TAG_COERCE_IO: u64 = 74;
 pub const REWRITE_TAG_ALT_SUBPLAN: u64 = 75;
-
-pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
-
 pub use sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema;
-
+pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 /// C-ABI mirror of `AggPlan` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -268,15 +232,11 @@ pub struct CAggPlan {
     pub dead_dim_total: f64,
     pub scan: *const c_void,
 }
-
 impl CAggPlan {
-    /// Returns a zero-initialized `AggPlan`.
     pub fn zeroed() -> Self {
-        // SAFETY: `CAggPlan` is an all-zero-valid C POD struct.
         unsafe { MaybeUninit::zeroed().assume_init() }
     }
 }
-
 /// C-ABI mirror of `SiftAggRel` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -291,11 +251,8 @@ pub struct CSiftAggRel {
     pub numeric_paths: bool,
     pub int_casts: bool,
 }
-
-pub use sift_pg_agg_exec::abi::agg::CSiftAggFunc;
-
 pub use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
-
+pub use sift_pg_agg_exec::abi::agg::CSiftAggFunc;
 /// C-ABI mirror of `SiftAggCostIn` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -312,7 +269,6 @@ pub struct CSiftAggCostIn {
     pub ncols_read: c_int,
     pub natts: c_int,
 }
-
 /// C-ABI mirror of `SiftAggCompileSnap` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -337,7 +293,6 @@ pub struct CSiftAggCompileSnap {
     pub jexpr_unordered: bool,
     pub heap_rows: bool,
 }
-
 /// C-ABI mirror of `SiftAggResolver` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -347,19 +302,10 @@ pub struct CSiftAggResolver {
     pub arith_ok: bool,
     pub elem_relid: u32,
 }
-
 pub use crate::abi::sift_types::CSiftAggKey;
-
-pub use crate::plan::abi::scope::CSiftScopeLayoutDim;
-
-pub use crate::plan::abi::scope::CSiftScopeLayoutRollup;
-
-pub use crate::plan::abi::scope::CSiftScopeLayoutListCube;
-
-pub use crate::plan::abi::scope::CSiftScopeLayout;
-
-// Pure inline helpers mirroring `src/agg/*.h`
-
+pub use crate::plan::abi::scope::{
+    CSiftScopeLayout, CSiftScopeLayoutDim, CSiftScopeLayoutListCube, CSiftScopeLayoutRollup,
+};
 #[inline]
 pub fn agg_class(typid: u32) -> u32 {
     match typid {
@@ -371,7 +317,6 @@ pub fn agg_class(typid: u32) -> u32 {
         _ => SAGG_C_NONE,
     }
 }
-
 #[inline]
 pub fn agg_col_class(c: &CSiftAggCol) -> u32 {
     if c.scale == SIFT_AGG_SCALE_DATUM || c.typid == JSONBOID {
@@ -380,7 +325,6 @@ pub fn agg_col_class(c: &CSiftAggCol) -> u32 {
         agg_class(c.typid)
     }
 }
-
 #[inline]
 pub fn agg_kind_distinct(k: u32) -> bool {
     matches!(
@@ -388,80 +332,65 @@ pub fn agg_kind_distinct(k: u32) -> bool {
         SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
     )
 }
-
 #[inline]
 pub fn agg_kind_reads_column(k: u32) -> bool {
     !matches!(k, SAGG_COUNT_STAR | SAGG_GROUPING | SAGG_COUNT_ROWS)
 }
-
 #[inline]
 pub fn agg_kind_valued(k: u32) -> bool {
     matches!(k, SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT)
 }
-
 #[inline]
 pub fn agg_arg_cmp_type(typid: u32) -> bool {
     matches!(agg_class(typid), SAGG_C_I32 | SAGG_C_I64 | SAGG_C_F64) && typid != NUMERICOID
 }
-
 #[inline]
 pub fn agg_star_preserves_dim(mode: u32) -> bool {
     matches!(mode, SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | 10 | 11)
 }
-
 #[inline]
 pub fn agg_vatt_is_json(att: i32) -> bool {
     att >= SIFT_AGG_JVIRT_VATT
 }
-
 #[inline]
 pub fn agg_vatt_is_presence(att: i32) -> bool {
     (SIFT_AGG_JPRES_VATT..SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN).contains(&att)
 }
-
 #[inline]
 pub fn agg_vatt_raises(att: i32) -> bool {
     const JF8: i32 = SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN;
     (JF8..SIFT_AGG_JPRES_VATT).contains(&att) || att >= SIFT_AGG_JINT_VATT
 }
-
 #[inline]
 pub unsafe fn col_def_is_present(d: &SiftColDef) -> bool {
     if d.path.is_null() {
         return false;
     }
-    // SAFETY: `d.path` is a valid C string.
     let bytes = unsafe { CStr::from_ptr(d.path) }.to_bytes();
     bytes.len() > 8 && bytes.ends_with(b"#present")
 }
-
 #[inline]
 pub fn agg_spec_rows_fetch(spec: &CSiftAggSpec) -> bool {
     if spec.out.is_null() || spec.nout <= 0 {
         return false;
     }
     for i in 0..spec.nout as usize {
-        // SAFETY: `spec.out` has `spec.nout` entries.
         if unsafe { (*spec.out.add(i)).from } == SAGG_OUT_HEAP {
             return true;
         }
     }
     false
 }
-
 #[inline]
 pub fn agg_ext_piped(ext: *const CSiftAggExt) -> bool {
     if ext.is_null() {
         return false;
     }
-    // SAFETY: `ext` is non-null.
     let x = unsafe { &*ext };
     x.ndims > 0 || x.series.lo > 0
 }
-
 #[inline]
 pub fn agg_ext_stream(ext: *const CSiftAggExt, stream: i32) -> *const CSiftAggXElem {
-    // SAFETY: caller passes valid `ext` and `stream`.
     unsafe {
         if stream <= 0 {
             &raw const (*ext).elem
@@ -470,7 +399,6 @@ pub fn agg_ext_stream(ext: *const CSiftAggExt, stream: i32) -> *const CSiftAggXE
         }
     }
 }
-
 #[inline]
 pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: *mut c_void) -> bool {
     if p.why == AGG_REFUSE_NONE {
@@ -479,15 +407,11 @@ pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: *mut c_void) -> bool {
     }
     false
 }
-
 #[inline]
 pub fn zero_col() -> CSiftAggCol {
-    // SAFETY: `CSiftAggCol` is POD.
     unsafe { MaybeUninit::zeroed().assume_init() }
 }
-
 #[inline]
 pub fn zero_spec() -> CSiftAggSpec {
-    // SAFETY: `CSiftAggSpec` is POD.
     unsafe { MaybeUninit::zeroed().assume_init() }
 }

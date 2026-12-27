@@ -1,10 +1,6 @@
-//! PostgreSQL calls that must restore the current memory context.
-
+use crate::pg::externs::CurrentMemoryContext;
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::pg::externs::CurrentMemoryContext;
-
 unsafe extern "C" {
     pub(super) fn BufFileReadMaybeEOF(
         file: *mut c_void,
@@ -21,7 +17,6 @@ unsafe extern "C" {
         len: u32,
     );
 }
-
 pub(crate) fn try_pg<T>(call: impl FnOnce() -> T) -> Result<T, sift_host::SiftError> {
     unsafe {
         let saved = CurrentMemoryContext;
@@ -40,7 +35,6 @@ pub(crate) fn try_out<T>(
 pub(super) unsafe fn try_pg_err<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
     unsafe { crate::common::status(try_pg(f), err) }
 }
-
 #[inline]
 pub(super) unsafe fn pg_out<T: Copy>(
     err: *mut SiftErrBuf,

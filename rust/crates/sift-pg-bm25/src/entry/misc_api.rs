@@ -1,38 +1,27 @@
-//! Direct PostgreSQL-only C-ABI entrypoints for BM25 estimate cache, analyzer index config,
-//! and amscan query scoping (replaces `src/bm25/estimate.c`, `src/bm25/analyze/index.c`,
-//! and query scoping from `src/bm25/amscan.c`).
-
-use crate::query_api::checked_call;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_bm25::analyze::SIFT_FIELDS_BYTES;
-
 use crate::analyze_api::{
     sift_analyze_validate_fields, sift_analyzer_config_set_synthetic,
     sift_analyzer_config_with_fields, sift_analyzer_create,
 };
-use crate::entry::build_plan::sift_rs_bm25_count_fields;
-use crate::entry::build_plan::sift_rs_bm25_derive_key_fields;
-use crate::entry::helpers::sift_rs_est_cache_bytes;
-use crate::entry::helpers::sift_rs_est_cache_drop_prefix;
-use crate::entry::helpers::sift_rs_est_cache_evict_all;
-use crate::entry::helpers::sift_rs_est_cache_evict_one;
-use crate::entry::helpers::sift_rs_est_cache_find;
-use crate::entry::helpers::sift_rs_est_cache_oldest;
-use crate::entry::helpers::sift_rs_est_cache_store;
+use crate::entry::build_plan::{sift_rs_bm25_count_fields, sift_rs_bm25_derive_key_fields};
+use crate::entry::helpers::{
+    sift_rs_est_cache_bytes, sift_rs_est_cache_drop_prefix, sift_rs_est_cache_evict_all,
+    sift_rs_est_cache_evict_one, sift_rs_est_cache_find, sift_rs_est_cache_oldest,
+    sift_rs_est_cache_store,
+};
 use crate::eval_abi::{CSiftIndexState, eval_max_expansions};
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
 use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree};
+use crate::query_api::checked_call;
 use crate::query_api::{check_r3, copy_c_field, sift_query_analyze, sift_query_parse};
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
-
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_AND;
 #[allow(unused_imports)]
@@ -51,7 +40,6 @@ use sift_pg_base::abi::consts::SQ_REGEX;
 use sift_pg_base::abi::consts::SQ_TERM;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SQ_WILDCARD;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct EstimateKeyHead {
@@ -59,15 +47,9 @@ struct EstimateKeyHead {
     dirver: u32,
     max_expansions: c_int,
 }
-
-use crate::dispatch::io::pg_cache_limit_bytes;
-use crate::dispatch::io::pg_cache_stress;
-use crate::dispatch::io::pg_cache_tick;
-use crate::dispatch::io::pg_rel_locator;
+use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_stress, pg_cache_tick, pg_rel_locator};
 use crate::dispatch::pos_text_slice;
-
 use crate::entry::cache_api::pg_cache_register_extra;
-
 #[inline]
 unsafe fn pg_eval_estimate_with_errctx(
     index: *mut HostRel,
@@ -106,19 +88,15 @@ unsafe fn pg_index_key_info(
     *relname_out = a.p[4].cast();
     a.i[2] as c_int
 }
-
 /* =========================================================================
  * 1. Estimate LRU Cache (`bm25/estimate.c`)
  * ========================================================================= */
-
 static EST_REG: AtomicBool = AtomicBool::new(false);
-
 fn build_estimate_key(
     index: *mut HostRel,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
 ) -> Option<Vec<u8>> {
-    // SAFETY: reads index locator, dir version, and text slices from `srcs`.
     unsafe {
         let head = EstimateKeyHead {
             locator: *pg_rel_locator(index),
@@ -169,18 +147,12 @@ fn build_estimate_key(
         Some(buf)
     }
 }
-
-/// Evaluates or fetches cached planner estimate for plain text queries (`sift_estimate_cached`).
-///
-/// # Safety
-/// `index`, `queries`, and `est` must be valid.
 pub unsafe fn sift_estimate_cached(
     index: *mut HostRel,
     queries: *mut *mut c_void,
     nqueries: c_int,
     est: &mut CSiftEstimate,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut srcs = [CSiftQuerySrc {
             texts: ptr::null_mut(),
@@ -196,7 +168,6 @@ pub unsafe fn sift_estimate_cached(
             return;
         }
         let mut raw = ptr::null_mut();
-
         checked_call(|eb| {
             pg_alloc(
                 pg_mcxt_current(),
@@ -208,7 +179,6 @@ pub unsafe fn sift_estimate_cached(
             )
         });
         let ptr_s = raw.cast::<CSiftQuerySrc>();
-
         for i in 0..n {
             *ptr_s.add(i) = CSiftQuerySrc {
                 texts: queries.add(i),
@@ -220,18 +190,12 @@ pub unsafe fn sift_estimate_cached(
         pg_pfree(raw);
     }
 }
-
-/// Evaluates or fetches cached planner estimate for `SiftQuerySrc[]` (`sift_estimate_cached_src`).
-///
-/// # Safety
-/// `index`, `srcs`, and `est` must be valid.
 pub unsafe fn sift_estimate_cached_src(
     index: *mut HostRel,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
     est: *mut CSiftEstimate,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let key_opt = build_estimate_key(index, srcs, nqueries);
         let hit = if let Some(ref k) = key_opt {
@@ -242,7 +206,6 @@ pub unsafe fn sift_estimate_cached_src(
         if hit {
             return;
         }
-        // Copy key into host memory or drop `Vec` BEFORE calling PG errctx/estimate (which may longjmp!).
         let key_len = key_opt.as_ref().map_or(0, Vec::len);
         let mut key_copy: *mut u8 = ptr::null_mut();
         if let Some(k) = key_opt {
@@ -262,7 +225,6 @@ pub unsafe fn sift_estimate_cached_src(
             }
             drop(k);
         }
-
         pg_eval_estimate_with_errctx(index, srcs, nqueries, est);
         if !key_copy.is_null() {
             let limit = pg_cache_limit_bytes();
@@ -291,34 +253,19 @@ pub unsafe fn sift_estimate_cached_src(
         }
     }
 }
-
-/// Drops cached estimates for `loc` (`sift_estimate_drop_file`).
-///
-/// # Safety
-/// `loc` must be valid.
 pub unsafe fn sift_estimate_drop_file(loc: *const CRelFileLocator) {
-    // SAFETY: drops prefix matching `loc`.
     unsafe { sift_rs_est_cache_drop_prefix(loc.cast::<u8>(), size_of::<CRelFileLocator>()) };
 }
-
 /* =========================================================================
  * 2. Analyzer Config from PG Index (`bm25/analyze/index.c`)
  * ========================================================================= */
-
-/// Builds `SiftAnalyzerConfig` for PG `Relation index` (`sift_analyzer_config_from_index`).
-///
-/// # Safety
-/// `index` and `cfg` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_config_from_index(
     index: *mut HostRel,
     cfg: *mut SiftAnalyzerConfig,
 ) {
-    let mut opts = ptr::null();
-    let mut explicit_fields = ptr::null();
-    let mut relname = ptr::null();
+    let (mut opts, mut explicit_fields, mut relname) = (ptr::null(), ptr::null(), ptr::null());
     let mut attnames = [ptr::null::<c_char>(); 32];
-    // SAFETY: reads PG index options, explicit fields, and key column names.
     unsafe {
         let nkey = pg_index_key_info(
             index,
@@ -362,13 +309,10 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
         sift_analyzer_config_with_fields(opts, names.as_ptr(), cfg);
     }
 }
-
 /* =========================================================================
  * 6. AmScan query field scoping (`bm25/amscan.c`)
  * ========================================================================= */
-
 unsafe fn scope_to_field(n: *mut SiftQNode, field: u8) -> bool {
-    // SAFETY: recursively scopes query AST leaves to `field`.
     unsafe {
         match (*n).kind {
             SQ_TERM | SQ_PREFIX | SQ_WILDCARD | SQ_FUZZY | SQ_PHRASE => {
@@ -388,18 +332,12 @@ unsafe fn scope_to_field(n: *mut SiftQNode, field: u8) -> bool {
         }
     }
 }
-
-/// Parses and analyzes a single-column query scoped to `attno` (`sift_am_column_query`).
-///
-/// # Safety
-/// `st` and `q[..len]` must be valid.
 pub(crate) unsafe fn sift_am_column_query(
     st: *mut CSiftIndexState,
     attno: c_int,
     q: *const c_char,
     len: c_int,
 ) -> *mut SiftQuery {
-    // SAFETY: derives single-section analyzer config, parses/analyzes query, scopes AST to `attno`.
     unsafe {
         let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init();
         sift_analyzer_config_from_index((*st).index, &mut cfg);

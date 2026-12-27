@@ -1,15 +1,6 @@
-//! Direct C-ABI entrypoints for `core/shm/dsmreg.h` via `pg_rs_call`,
-//! eliminating `SIFT_RS_CALL` trampolines from `src/host_pg/shm_dsmreg_pg.c`.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_agg_abi::sys::crt_entry::EntryNamedSegment;
-use std::ffi::CString;
-
-use crate::crt::entry::ERRCODE_CONFIG_LIMIT_EXCEEDED;
-use crate::crt::entry::ERRCODE_OBJECT_NOT_IN_PREREQ;
-use crate::crt::entry::PG_ERROR;
-use crate::crt::entry::core_ereport;
+use crate::crt::entry::{
+    ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_OBJECT_NOT_IN_PREREQ, PG_ERROR, core_ereport,
+};
 use crate::crt::pg_rs_call;
 use crate::crt::vis_dsm::dsm_host_code_id;
 use crate::csys::shm_dsmreg::{
@@ -18,7 +9,10 @@ use crate::csys::shm_dsmreg::{
 };
 #[cfg(feature = "testing")]
 use crate::csys::shm_dsmreg::{sift_rs_dsm_test_leak_user, sift_rs_dsm_test_magic};
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_pg_agg_abi::sys::crt_entry::EntryNamedSegment;
+use std::ffi::CString;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_try(
     name: *const c_char,
@@ -33,28 +27,28 @@ pub unsafe extern "C" fn sift_dsm_try(
     }
     p
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_join(
     name: *const c_char,
     size: usize,
     init: SiftDsmInitFn,
 ) -> *mut c_void {
-    let p = unsafe { sift_dsm_try(name, size, init) };
-    if p.is_null() {
-        let why = unsafe { CStr::from_ptr(sift_dsm_why()) }.to_string_lossy();
-        let hp = sift_rs_dsm_why_hint();
-        let msg = CString::new(format!("sift: {why}")).unwrap_or_default();
-        let hint = if !hp.is_null() {
-            Some(unsafe { CStr::from_ptr(hp) })
-        } else {
-            None
-        };
-        unsafe { core_ereport(PG_ERROR, ERRCODE_CONFIG_LIMIT_EXCEEDED, &msg, hint, None) };
+    unsafe {
+        let p = sift_dsm_try(name, size, init);
+        if p.is_null() {
+            let why = CStr::from_ptr(sift_dsm_why()).to_string_lossy();
+            let hp = sift_rs_dsm_why_hint();
+            let msg = CString::new(format!("sift: {why}")).unwrap_or_default();
+            let hint = if !hp.is_null() {
+                Some(CStr::from_ptr(hp))
+            } else {
+                None
+            };
+            core_ereport(PG_ERROR, ERRCODE_CONFIG_LIMIT_EXCEEDED, &msg, hint, None);
+        }
+        p
     }
-    p
 }
-
 pub unsafe fn sift_dsm_list(i: c_int, name: *mut c_char, size: *mut u64) -> bool {
     let mut has_more = false;
     unsafe {
@@ -64,7 +58,6 @@ pub unsafe fn sift_dsm_list(i: c_int, name: *mut c_char, size: *mut u64) -> bool
     }
     has_more
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_test_leak_user() {
@@ -80,28 +73,25 @@ pub unsafe extern "C" fn sift_dsm_test_leak_user() {
         }
     }
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_test_magic(magic: u32) -> u32 {
-    let mut was = 0u32;
-    let mut ok = false;
     unsafe {
+        let (mut was, mut ok) = (0u32, false);
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_dsm_test_magic(magic, &mut was, &mut ok, eb)
         });
+        if !ok {
+            let why = CStr::from_ptr(sift_dsm_why()).to_string_lossy();
+            let msg = CString::new(format!(
+                "sift: the directory of the shared tables cannot be made: {why}"
+            ))
+            .unwrap_or_default();
+            core_ereport(PG_ERROR, 0, &msg, None, None);
+        }
+        was
     }
-    if !ok {
-        let why = unsafe { CStr::from_ptr(sift_dsm_why()) }.to_string_lossy();
-        let msg = CString::new(format!(
-            "sift: the directory of the shared tables cannot be made: {why}"
-        ))
-        .unwrap_or_default();
-        unsafe { core_ereport(PG_ERROR, 0, &msg, None, None) };
-    }
-    was
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_test_register(
@@ -115,11 +105,6 @@ pub unsafe extern "C" fn sift_dsm_test_register(
     r.p1 = (init as *const ()).cast_mut().cast();
     unsafe { sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |err| r.call(err)) };
 }
-
-/// Direct C-ABI export replacing `sift_dsm_try_warm` (`core/shm/dsmreg.h`).
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_try_warm(
     name: *const c_char,
@@ -129,7 +114,6 @@ pub unsafe extern "C" fn sift_dsm_try_warm(
 ) -> *mut c_void {
     let mut p = ptr::null_mut();
     let mode = if area { 2 } else { 1 };
-    // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_try`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_dsm_try(name, size, init, false, mode, &mut p, eb)
@@ -137,27 +121,15 @@ pub unsafe extern "C" fn sift_dsm_try_warm(
     }
     p
 }
-
-/// Direct C-ABI export replacing `sift_dsm_unmap` (`core/shm/dsmreg.h`).
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated string.
 pub unsafe fn sift_dsm_unmap(name: *const c_char, size: usize) {
-    // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_unmap`.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dsm_unmap(name, size, eb)) };
 }
-
-/// Direct C-ABI export replacing `sift_dsm_find_build` (`core/shm/dsmreg.h`).
-///
-/// # Safety
-/// `name` and `build` must be valid NUL-terminated strings; `size` optional.
 pub unsafe fn sift_dsm_find_build(
     name: *const c_char,
     build: *const c_char,
     size: *mut usize,
 ) -> *mut c_void {
     let mut p = ptr::null_mut();
-    // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_find_build`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_dsm_find_build(name, build, size, &mut p, eb)
@@ -165,23 +137,13 @@ pub unsafe fn sift_dsm_find_build(
     }
     p
 }
-
-/// Direct C-ABI export replacing `sift_dsm_find` (`core/shm/dsmreg.h`).
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated string; `size` optional.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_find(name: *const c_char, size: *mut usize) -> *mut c_void {
-    // SAFETY: `sift_dsm_host_code_id` returns a valid static/test build ID string.
-    let build = unsafe { dsm_host_code_id() };
-    // SAFETY: forwards validated pointers to `sift_dsm_find_build`.
-    unsafe { sift_dsm_find_build(name, build, size) }
+    unsafe {
+        let build = dsm_host_code_id();
+        sift_dsm_find_build(name, build, size)
+    }
 }
-
-/// Direct C-ABI export replacing `sift_dsm_attach` (`core/shm/dsmreg.h`).
-///
-/// # Safety
-/// All string pointers and `failed` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_attach(
     name: *const c_char,
@@ -193,7 +155,6 @@ pub unsafe extern "C" fn sift_dsm_attach(
     test_fail: bool,
 ) -> *mut c_void {
     let mut p = ptr::null_mut();
-    // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_attach`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_dsm_attach(name, size, init, failed, what, guc, test_fail, &mut p, eb)
@@ -201,11 +162,6 @@ pub unsafe extern "C" fn sift_dsm_attach(
     }
     p
 }
-
-/// Direct C-ABI export replacing `sift_dsm_entry` (`core/shm/dsmreg.h`).
-///
-/// # Safety
-/// All output pointers must be valid or null per caller contract.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_dsm_entry(
@@ -218,7 +174,6 @@ pub unsafe extern "C" fn sift_dsm_entry(
     users: *mut u32,
 ) -> bool {
     let mut ok = false;
-    // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_entry`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_dsm_entry(

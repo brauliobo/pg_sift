@@ -1,16 +1,4 @@
-//! Rust implementation of `sift._test_scope_summary(scenario, seed)` under
-//! `#[cfg(feature = "testing")]`, replacing the 16 legacy C files under
-//! `src/col/f2/cube/test/*.c`.
-
 mod world;
-
-use core::ffi::{CStr, c_char, c_void};
-use core::fmt::Write as _;
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use super::abi::{
     SIFT_MMAP_LIST16, SIFT_SMETA_OFF64, SIFT_SUB_DSETS, SiftEmitC, SiftKeyRecC, SiftMeasMaskC,
     SiftScopeCubeAccC, SiftScopeDictC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeMonthBucketC,
@@ -18,7 +6,11 @@ use super::abi::{
     SiftScopeShapeC, SiftScopeWriteC,
 };
 use super::{empty_section, empty_write, palloc, pfree, set_err, stringinfo_new};
-
+use core::ffi::{CStr, c_char, c_void};
+use core::fmt::Write as _;
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn sift_f2a_test_probed_pairmap(
     pairs: *const SiftScopeMemberKeyC,
     n: u32,
@@ -56,12 +48,9 @@ unsafe fn sift_f2a_test_probed_pairmap(
         pm.cast()
     }
 }
-
-/// Deterministic splitmix64 PRNG for synthetic scope summary scenarios.
 pub(super) struct Rng {
     state: u64,
 }
-
 impl Rng {
     pub(super) fn new(seed: i64) -> Self {
         let s = (seed as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -69,7 +58,6 @@ impl Rng {
             state: if s == 0 { 1 } else { s },
         }
     }
-
     pub(super) fn next_u64(&mut self) -> u64 {
         self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.state;
@@ -77,7 +65,6 @@ impl Rng {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     }
-
     pub(super) fn range(&mut self, n: u32) -> u32 {
         if n <= 1 {
             return 0;
@@ -85,15 +72,12 @@ impl Rng {
         (self.next_u64() % u64::from(n)) as u32
     }
 }
-
-/// Scenario output and failure counter.
 pub(super) struct TCheck {
     pub rng: Rng,
     pub checks: i64,
     pub failures: i64,
     pub out: String,
 }
-
 impl TCheck {
     fn new(seed: i64) -> Self {
         Self {
@@ -103,7 +87,6 @@ impl TCheck {
             out: String::new(),
         }
     }
-
     pub(super) fn chk(&mut self, cond: bool, msg: &str) {
         self.checks += 1;
         if !cond {
@@ -113,27 +96,23 @@ impl TCheck {
             }
         }
     }
-
     pub(super) fn outl(&mut self, line: &str) {
         self.out.push_str(line);
         self.out.push('\n');
     }
 }
-
 #[repr(C)]
 struct SparseSec {
     tail_off: u64,
     tail: *const u8,
     tail_len: u64,
 }
-
 unsafe extern "C" fn sparse_read(
     arg: *mut c_void,
     mut off: u64,
     mut len: u64,
     mut dst: *mut c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*arg.cast::<SparseSec>();
         if off < s.tail_off {
@@ -163,26 +142,22 @@ unsafe extern "C" fn sparse_read(
         }
     }
 }
-
 unsafe extern "C" fn vec_write(arg: *mut c_void, bytes: *const c_void, n: u64) {
-    // SAFETY: `arg` points to a valid `Vec<u8>`.
-    let buf = unsafe { &mut *arg.cast::<Vec<u8>>() };
-    if n > 0 {
-        // SAFETY: `bytes` spans `n` readable bytes.
-        let sl = unsafe { core::slice::from_raw_parts(bytes.cast::<u8>(), n as usize) };
-        buf.extend_from_slice(sl);
+    unsafe {
+        let buf = &mut *arg.cast::<Vec<u8>>();
+        if n > 0 {
+            let sl = core::slice::from_raw_parts(bytes.cast::<u8>(), n as usize);
+            buf.extend_from_slice(sl);
+        }
     }
 }
-
 #[repr(C)]
 struct JumpSink {
     out: *mut SiftScopeWriteC,
     jumped: bool,
     trigger: [u8; 8],
 }
-
 unsafe extern "C" fn jump_write(arg: *mut c_void, bytes: *const c_void, n: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let j = &mut *arg.cast::<JumpSink>();
         if !j.jumped && n == 8 {
@@ -194,13 +169,9 @@ unsafe extern "C" fn jump_write(arg: *mut c_void, bytes: *const c_void, n: u64) 
         }
     }
 }
-
-/// Scenario `ceilings`: overflow guards, 64-bit offsets, dict stream, u64 pairmap.
 fn scenario_ceilings(t: &mut TCheck) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
-        // 1. Overflow guards return ErrLimit.
         let mut lens = [u32::MAX, 8u32];
         let mut strs = [c"a".as_ptr().cast_mut(), c"b".as_ptr().cast_mut()];
         let mut d: SiftScopeDictC = MaybeUninit::zeroed().assume_init();
@@ -212,7 +183,6 @@ fn scenario_ceilings(t: &mut TCheck) {
         let st_dict = super::emit::sift_rs_f2a_sdict_write(&d, &mut tmp_si, &mut eb);
         pfree(tmp_si.data);
         t.chk(st_dict == SiftStatus::ErrLimit, "sdict overflow guard");
-
         let mut shift_out = 0u32;
         let st_shift = super::emit::sift_rs_f2a_scope_shift_u32(
             u32::MAX - 4,
@@ -222,14 +192,10 @@ fn scenario_ceilings(t: &mut TCheck) {
             &mut eb,
         );
         t.chk(st_shift == SiftStatus::ErrLimit, "shift_u32 overflow guard");
-
-        // 2. 32-bit dict stream roundtrip.
         let mut sd: SiftScopeDictC = MaybeUninit::zeroed().assume_init();
         super::sdict::sift_sdict_init(&mut sd, ptr::null_mut());
-
         super::sdict::sift_sdict_intern(&mut sd, c"alpha".as_ptr(), 5);
         super::sdict::sift_sdict_intern(&mut sd, c"beta".as_ptr(), 4);
-
         let mut sec_bytes: Vec<u8> = Vec::new();
         let mut w = empty_write();
         w.append = vec_write as *const c_void;
@@ -244,9 +210,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         m64.dict = empty_section();
         m64.dict.p = sec_bytes.as_ptr().cast();
         m64.dict.len = sec_bytes.len() as u64;
-        let mut got_len = 0u32;
-        let mut owned = ptr::null_mut();
-        let mut got_ptr = ptr::null();
+        let (mut got_len, mut owned, mut got_ptr) = (0u32, ptr::null_mut(), ptr::null());
         let st_dg = super::sdict::sift_rs_f2a_scope_dict_get(
             (&raw const m64).cast(),
             1,
@@ -261,8 +225,6 @@ fn scenario_ceilings(t: &mut TCheck) {
             && core::slice::from_raw_parts(got_ptr.cast::<u8>(), 4) == b"beta";
         t.chk(beta_ok, "32-bit dict backward compat");
         pfree(owned);
-
-        // 3. SIFT_SMETA_OFF64 monthmap past 4 GiB + emit + reader roundtrip.
         let mh = SiftScopeMonthMapHeaderC {
             ngranules: 4,
             nmonths: 1,
@@ -277,7 +239,6 @@ fn scenario_ceilings(t: &mut TCheck) {
         };
         let ords: [u16; 2] = [1, 3];
         let mut mm: Vec<u8> = Vec::new();
-
         mm.extend_from_slice(core::slice::from_raw_parts(
             (&raw const mh).cast::<u8>(),
             core::mem::size_of_val(&mh),
@@ -290,7 +251,6 @@ fn scenario_ceilings(t: &mut TCheck) {
             ords.as_ptr().cast::<u8>(),
             core::mem::size_of_val(&ords),
         ));
-
         while mm.len() % 8 != 0 {
             mm.push(0);
         }
@@ -304,7 +264,6 @@ fn scenario_ceilings(t: &mut TCheck) {
         recs[1].root.flags = super::abi::SIFT_L2_HAS_MONTHMAP;
         recs[1].monthmap = mm.as_mut_ptr().cast();
         recs[1].root.monthmap_len = mm.len() as u32;
-
         let mut em: SiftEmitC = MaybeUninit::zeroed().assume_init();
         em.hdr.nkeys = 2;
         em.hdr.total_granules = 4;
@@ -331,7 +290,6 @@ fn scenario_ceilings(t: &mut TCheck) {
                 && (recs[1].root.reserved1[1] as u32) == 1,
             "monthmap_off past 4 GiB splits into reserved1[1]",
         );
-
         let sp = SparseSec {
             tail_off: 0x1_0000_0008u64,
             tail: mm.as_ptr(),
@@ -343,7 +301,6 @@ fn scenario_ceilings(t: &mut TCheck) {
         m.monthmap.len = sp.tail_off + mm.len() as u64;
         m.monthmap.read = sparse_read as *const c_void;
         m.monthmap.arg = (&raw const sp).cast_mut().cast();
-
         let mut nm = 0u32;
         let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths(
             (&raw const m),
@@ -381,8 +338,6 @@ fn scenario_ceilings(t: &mut TCheck) {
             ng == 2 && got_ords[0] == 1 && got_ords[1] == 3,
             "64-bit monthmap granules",
         );
-
-        // 4. Huge PairMap u64 offsets past u32::MAX.
         let mut pm: SiftScopePairMapC = MaybeUninit::zeroed().assume_init();
         let mut members = [10i64, 20i64];
         let mut offs = [
@@ -411,10 +366,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         t.outl("ceilings overflow_guards=1 off64=1 dict_stream=1 pairmap_u64=1");
     }
 }
-
-/// Scenario `probed`: verifies probed PairMap matches held PairMap identically.
 fn scenario_probed(t: &mut TCheck) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         const N: usize = 3000;
         let mut eb = SiftErrBuf::zeroed();
@@ -430,7 +382,6 @@ fn scenario_probed(t: &mut TCheck) {
         ptr::copy_nonoverlapping(pairs.as_ptr(), pg_pairs, N);
         let held = super::pairmap::sift_spm_build(pg_pairs, N as u64, false);
         let probed = sift_f2a_test_probed_pairmap(pairs.as_ptr(), N as u32);
-
         for member in -5i64..2200 {
             let (mut lo, mut hi, mut has) = (0u64, 0u64, false);
             let (mut plo, mut phi, mut phas) = (0u64, 0u64, false);
@@ -518,8 +469,6 @@ fn scenario_probed(t: &mut TCheck) {
             && super::pairmap::diff::sift_spm_first_multi(held, &mut first)
                 == super::pairmap::diff::sift_spm_first_multi(probed, &mut first);
         t.chk(same_meta, "probed cluster/first_multi mismatch");
-
-        // Subset parity
         let want = [
             *(*held).scope_keys,
             *(*held).scope_keys.add((*held).nkeys as usize / 2),
@@ -589,10 +538,7 @@ fn scenario_probed(t: &mut TCheck) {
         t.outl(&line);
     }
 }
-
-/// Scenario `cube` & `cubewire`: cube algebra, subtraction, wire roundtrip, and rich shapes.
 fn scenario_cube(t: &mut TCheck, rich: bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut shape: SiftScopeShapeC = MaybeUninit::zeroed().assume_init();
@@ -704,8 +650,6 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
             let same_l0 =
                 (*a.leaf).nnull == (*ab.leaf).nnull && (*a.leaf).sum.lo == (*ab.leaf).sum.lo;
             t.chk(same_l0, "cube merge leaf0 count");
-
-            // Wire roundtrip
             let mut si = stringinfo_new(256);
             let (st_w, st_r, ok_r) = {
                 let sw =
@@ -730,8 +674,6 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                     && back.row_count == ab.row_count,
                 "cube wire roundtrip",
             );
-
-            // Subtraction
             let mut sub_mask = 0u32;
             let mut loss: super::abi::SiftScopeSubLossC = MaybeUninit::zeroed().assume_init();
             let mut need: super::abi::SiftScopeNeedMaskC = MaybeUninit::zeroed().assume_init();
@@ -766,11 +708,6 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
         }
     }
 }
-
-/// Entrypoint invoked by `PG_FUNCTION_INFO_V1(sift_test_scope_summary)`.
-///
-/// # Safety
-/// `name`, `out_ptr`, `out_len`, and `err` must be valid pointers in PG context.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
     name: *const c_char,
@@ -779,7 +716,6 @@ pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
     out_len: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let scenario = match CStr::from_ptr(name).to_str() {
             Ok(s) => s,
@@ -823,11 +759,9 @@ pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
         if dst.is_null() {
             return set_err(err, SiftStatus::ErrOom, "palloc failed");
         }
-
         sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
         *out_ptr = dst.cast();
         *out_len = bytes.len() as u32;
-
         SiftStatus::Ok
     }
 }

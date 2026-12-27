@@ -1,13 +1,4 @@
-//! Live Rust replacement for `src/col/f2/cube/delta.c` (plus `inspect.c` helpers).
-//!
-//! Live summary cube reads under deletion vectors, surgical granule replacement,
-//! L1 node fallback, live months merge, pair-edit patching, and member dedupe.
-
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
-
+use crate::f2::consts::{SIFT_COV_REFOLD, SIFT_GONE_ABORT, SIFT_GONE_NONE, SIFT_GONE_ROWS};
 use crate::f2::cube::abi::{
     SIFT_L1_REL_OFF, SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_SCOPE_DELTA_GRAN_MAX,
     SIFT_SCOPE_DELTA_GRAN_PCT, SIFT_SCOPE_DELTA_NODE_MAX, SIFT_SCOPE_DELTA_ROOT_MAX,
@@ -24,6 +15,7 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_excl_cube_mask, sift_f2a_scope_key_cube_mask, sift_f2a_scope_node_cube_needs,
     sift_f2a_scope_slice_cube_needs,
 };
+use crate::f2::cube::common::{SIFT_COV_DIRECT, SIFT_PATCH_OK};
 use crate::f2::cube::cube::{
     scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner,
     sift_rs_f2a_scube_sub_tracked, sift_scube_copy, sift_scube_free, sift_smonth_find,
@@ -43,26 +35,16 @@ use crate::f2::cube::topk::{
     sift_rs_f2a_scope_monthmap_nmonths,
 };
 use crate::f2::cube::{palloc, pfree, set_err};
-
-use crate::f2::consts::SIFT_COV_REFOLD;
-use crate::f2::cube::common::SIFT_COV_DIRECT;
-
-use crate::f2::consts::SIFT_GONE_NONE;
-
-use crate::f2::consts::SIFT_GONE_ROWS;
-
-use crate::f2::consts::SIFT_GONE_ABORT;
-
-use crate::f2::cube::common::SIFT_PATCH_OK;
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
 const SIFT_PATCH_RESCAN: u32 = 1;
-
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum RowMode {
     Dead,
     Live,
     All,
 }
-
 #[inline]
 pub(crate) const fn need_all_mask() -> SiftScopeNeedMaskC {
     SiftScopeNeedMaskC {
@@ -79,7 +61,6 @@ pub(crate) const fn need_all_mask() -> SiftScopeNeedMaskC {
         dim_bins: true,
     }
 }
-
 #[inline]
 pub(crate) fn query_need_mask(q: &SiftScopeQueryNeedsC) -> SiftScopeNeedMaskC {
     let mut n = if q.has_need { q.need } else { need_all_mask() };
@@ -94,22 +75,18 @@ pub(crate) fn query_need_mask(q: &SiftScopeQueryNeedsC) -> SiftScopeNeedMaskC {
     }
     n
 }
-
 unsafe fn read_slice_cube_opt(
     m: *const SiftScopeMetaC,
     slice_id: u32,
     q: &SiftScopeQueryNeedsC,
     err: *mut SiftErrBuf,
 ) -> Result<Option<SiftScopeCubeAccC>, SiftStatus> {
-    // SAFETY: `sift_f2a_scope_slice_cube_needs` initializes `out` when `*ok` is true.
     unsafe {
         crate::f2::cube::read_init_opt(|out, ok| {
-            // SAFETY: reads L0 slice cube.
             sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, ok, err)
         })
     }
 }
-
 #[inline]
 fn l1_can_serve(m: &SiftScopeMetaC, q: *const SiftScopeQueryNeedsC) -> bool {
     if (m.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) == 0 {
@@ -118,11 +95,9 @@ fn l1_can_serve(m: &SiftScopeMetaC, q: *const SiftScopeQueryNeedsC) -> bool {
     if q.is_null() {
         return false;
     }
-    // SAFETY: `q` is non-null.
     let qr = unsafe { &*q };
     !qr.distinct && qr.has_need && qr.need.dim_mask == 0
 }
-
 #[inline]
 pub(crate) fn span_month(month: i32) -> SiftScopeSpanC {
     if month == SIFT_SCOPE_NO_MONTH {
@@ -142,46 +117,36 @@ pub(crate) fn span_month(month: i32) -> SiftScopeSpanC {
         }
     }
 }
-
 #[inline]
 fn sub_ok(mask: u32, q: &SiftScopeQueryNeedsC) -> bool {
     !((q.minmax && (mask & SIFT_SUB_BOUNDS) != 0)
         || (q.distinct && (mask & SIFT_SUB_DSETS) != 0)
         || (mask & SIFT_SUB_FLOAT) != 0)
 }
-
 #[inline]
 fn heavy_granule(ndead: u32, nrows: u32) -> bool {
     ndead > SIFT_SCOPE_DELTA_GRAN_MAX
         || u64::from(ndead) * 100 > u64::from(nrows) * SIFT_SCOPE_DELTA_GRAN_PCT
 }
-
 #[inline]
 fn ref_sliced(id: u32) -> bool {
     id < SIFT_SCOPE_INLINE_SCAN
 }
-
 #[inline]
 fn meta_slot_cut(m: &SiftScopeMetaC) -> *const [f64; 2] {
-    // `SiftScopeMapMeasures.slot_cut` is at the end of `map_meas` (offset 13320 - 128*16 = 11272 bytes).
-    // Wait: compute via byte offset of `slot_cut` inside `map_meas` using pointer arithmetic from `m`.
-    // Better: use `sift_f2a_meta_overlay_info` which already returns `m->map_meas.slot_cut` safely!
     let mut flags = 0u32;
     let mut sc: *const [f64; 2] = ptr::null();
-    // SAFETY: reads `m->map_meas.slot_cut`.
     unsafe {
         crate::f2::cube::abi::sift_f2a_meta_overlay_info(ptr::from_ref(m), &mut flags, &mut sc);
     }
     sc
 }
-
 unsafe fn fold_gran_cube(
     dst: *mut SiftScopeCubeAccC,
     src: *const SiftScopeCubeAccC,
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dsh = (*dst).shape;
         if dsh.ndims == 0 && dsh.nrollups == 0 && dsh.ndsets == 0 {
@@ -191,7 +156,6 @@ unsafe fn fold_gran_cube(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn rows_cube(
     m: *const SiftScopeMetaC,
@@ -204,12 +168,9 @@ unsafe fn rows_cube(
     out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mr = &*m;
-        let month = q.month;
+        let (mr, month) = (&*m, q.month);
         let impure = gref.slice_id != SIFT_SCOPE_PURE_GRANULE;
-
         let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
         let rows = {
             let p = rows.as_mut_ptr();
@@ -220,8 +181,7 @@ unsafe fn rows_cube(
             (*p).need = q.need;
             rows.assume_init_mut()
         };
-        let mut dead = ptr::null();
-        let mut map = ptr::null();
+        let (mut dead, mut map) = (ptr::null(), ptr::null());
         crate::try_status!(if mode == RowMode::Dead {
             sift_f2a_ent_dead_rows(e, gref.global_granule_idx, rows, &mut map, err)
         } else {
@@ -281,11 +241,6 @@ unsafe fn rows_cube(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_cube_take_out`.
-///
-/// # Safety
-/// `acc`, `sub`, `q`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_cube_take_out(
     acc: *mut SiftScopeCubeAccC,
     sub: *const SiftScopeCubeAccC,
@@ -293,7 +248,6 @@ pub unsafe fn sift_rs_f2a_scope_cube_take_out(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let qr = &*q;
         let need = query_need_mask(qr);
@@ -306,7 +260,6 @@ pub unsafe fn sift_rs_f2a_scope_cube_take_out(
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn granule_gross(
     m: *const SiftScopeMetaC,
@@ -318,14 +271,12 @@ unsafe fn granule_gross(
     out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let month = q.month;
         if gref.slice_id == SIFT_SCOPE_PURE_GRANULE {
             crate::try_status!(scube_init_inner(out, shape, err));
             let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            let mut map = ptr::null();
-            let mut ok = false;
+            let (mut map, mut ok) = (ptr::null(), false);
             let st = sift_f2a_ent_granule_cube(
                 e,
                 gref.global_granule_idx,
@@ -377,7 +328,6 @@ unsafe fn granule_gross(
         rows_cube(m, r, gref, q, e, RowMode::All, shape, out, err)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn replace_granule(
     acc: *mut SiftScopeCubeAccC,
@@ -389,7 +339,6 @@ unsafe fn replace_granule(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let shape = (*acc).shape;
         let mut gross = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
@@ -421,8 +370,6 @@ unsafe fn replace_granule(
         }
         let mut work = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
         sift_scube_copy(work.as_mut_ptr(), acc);
-
-        // Apply negative (gross), then positive (live) onto `work`, matching `sift_delta_fold`.
         let mut ok = false;
         let st =
             sift_rs_f2a_scope_cube_take_out(work.as_mut_ptr(), gross.as_ptr(), q, &mut ok, err);
@@ -430,7 +377,6 @@ unsafe fn replace_granule(
             sift_scube_free(work.as_mut_ptr());
             sift_scube_free(gross.as_mut_ptr());
             sift_scube_free(live.as_mut_ptr());
-
             return Err(st);
         }
         if ok {
@@ -439,24 +385,19 @@ unsafe fn replace_granule(
                 sift_scube_free(work.as_mut_ptr());
                 sift_scube_free(gross.as_mut_ptr());
                 sift_scube_free(live.as_mut_ptr());
-
                 return Err(st);
             }
-
             sift_scube_free(acc);
             *acc = work.assume_init();
         } else {
             sift_scube_free(work.as_mut_ptr());
         }
-
         sift_scube_free(gross.as_mut_ptr());
         sift_scube_free(live.as_mut_ptr());
-
         st_out.surgical += 1;
         Ok(ok)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn apply_dead(
     acc: *mut SiftScopeCubeAccC,
@@ -470,7 +411,6 @@ unsafe fn apply_dead(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cov = sift_f2a_derived_classify_leaf_full(
             true,
@@ -512,7 +452,6 @@ unsafe fn apply_dead(
         Ok(ok)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn granule_contribution(
     m: *const SiftScopeMetaC,
@@ -526,15 +465,12 @@ unsafe fn granule_contribution(
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let month = q.month;
         let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
         if ndead == 0 && pure {
             let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-            let mut map = ptr::null();
-            let mut ok = false;
-            let mut has_cb = false;
+            let (mut map, mut ok, mut has_cb) = (ptr::null(), false, false);
             crate::try_status!(crate::f2::cube::abi::sift_f2a_ent_granule_cube_opt(
                 e,
                 gref.global_granule_idx,
@@ -605,9 +541,7 @@ unsafe fn granule_contribution(
         st
     }
 }
-
 pub(crate) mod live;
 pub(crate) mod patch;
-
 pub use live::*;
 pub use patch::*;

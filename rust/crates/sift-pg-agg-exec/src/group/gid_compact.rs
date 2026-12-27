@@ -1,34 +1,20 @@
-//! Vectorized per-group fold over `SiftCompact` (`sift_rs_group_compact_gid_fold`).
-
-use core::ffi::c_void;
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_agg_vexpr::group::Acc;
-use sift_agg_vexpr::group::agg_nan_op_index;
-use sift_agg_vexpr::group::fsum_add;
-use sift_vec::{SEL_SLACK, VEC_LEN};
-
-use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_I64};
-use crate::group::cmp::CSiftCompact;
-use crate::host::nan_mask;
-use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::abi::agg::CAggAcc;
-use crate::abi::agg::CSiftAggGroup;
+use crate::abi::agg::{CAggAcc, CSiftAggGroup};
 use crate::abi::misc::sift_agg_exact_float;
+use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_I64};
 use crate::common::f8_takes;
 use crate::consts::{INT8OID, SAGG_AVG, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
+use crate::group::cmp::CSiftCompact;
 use crate::group::gid_fold::{
     CCompactFoldFallback, gid_compact_sel, gid_compute_minmax, gid_map_ptrs_raw, gid_sum_i128,
     gid_try_fast_f64_sum, i128_add,
 };
-
-/// Vectorized per-group fold for `SiftCompact` (`sift_rs_group_compact_gid_fold`).
-/// Returns the number of fallback aggregates written to `fb_out` (up to `fb_cap`).
-///
-/// # Safety
-/// All pointers must be valid for their respective counts.
+use crate::host::nan_mask;
+use crate::shared::exec_abi_vec::CSiftVec;
+use core::ffi::c_void;
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_agg_vexpr::group::{Acc, agg_nan_op_index, fsum_add};
+use sift_vec::{SEL_SLACK, VEC_LEN};
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_group_compact_gid_fold(
     c_raw: *mut CSiftCompact,
@@ -41,31 +27,26 @@ pub unsafe extern "C" fn sift_rs_group_compact_gid_fold(
     fb_out: *mut CCompactFoldFallback,
     fb_cap: usize,
 ) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (c, g, spec) = {
             let g = &*g_raw.cast::<CSiftAggGroup>();
             (&*c_raw, g, &*g.spec)
         };
-        let naggs = spec.naggs as usize;
-        let aggs = spec.agg;
+        let (naggs, aggs) = (spec.naggs as usize, spec.agg);
         let gsel = g.sel.as_ptr();
-
         let mut gid_buf = [MaybeUninit::<u32>::uninit(); VEC_LEN];
         let mut uniq_buf = [MaybeUninit::<*mut c_void>::uninit(); VEC_LEN];
         let mut all_cnt_buf = [MaybeUninit::<i64>::uninit(); VEC_LEN];
         let mut cnt_buf = [MaybeUninit::<i64>::uninit(); VEC_LEN];
         let mut sel_v_buf = [MaybeUninit::<u16>::uninit(); VEC_LEN + SEL_SLACK];
         let mut cached_valid: *const u64 = ptr::null();
-        let mut cached_nv: u16 = 0;
+        let mut cached_nv = 0u16;
         let mut mm_vec: *const CSiftVec = ptr::null();
         let mut fmn_buf = [MaybeUninit::<f64>::uninit(); VEC_LEN];
         let mut fmx_buf = [MaybeUninit::<f64>::uninit(); VEC_LEN];
         let mut imn_buf = [MaybeUninit::<i64>::uninit(); VEC_LEN];
         let mut imx_buf = [MaybeUninit::<i64>::uninit(); VEC_LEN];
         let mut n_fb = 0usize;
-
-        // `all_cnt[..ng]`, and `gid_by_row[r]` for every active row `r` in `gsel[..n]`.
         let ng = gid_map_ptrs_raw(
             cslots.cast(),
             gsel,
@@ -81,9 +62,7 @@ pub unsafe extern "C" fn sift_rs_group_compact_gid_fold(
         );
         let cnt_ptr = cnt_buf.as_mut_ptr().cast::<i64>();
         let sel_v_ptr = sel_v_buf.as_mut_ptr().cast::<[u16; VEC_LEN + SEL_SLACK]>();
-
         let exact_float = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
-
         for j in 0..naggs {
             let wo = (*c.word.add(j)) as i32;
             if wo < 0 {
@@ -91,11 +70,9 @@ pub unsafe extern "C" fn sift_rs_group_compact_gid_fold(
             }
             let wo_u = wo as usize;
             let a = &*aggs.add(j);
-            let kind = a.kind;
-            let typid = a.arg.typid;
+            let (kind, typid) = (a.kind, a.arg.typid);
             let v_ptr = (*argvec.add(j)).cast_const();
             let v = &*v_ptr;
-
             let (sel_use, cnt_use, nv): (*const u16, &[i64], u16) = if v.all_valid {
                 (gsel, all_cnt, n)
             } else {
@@ -121,7 +98,6 @@ pub unsafe extern "C" fn sift_rs_group_compact_gid_fold(
             if nv == 0 {
                 continue;
             }
-
             if v.r#type == SVEC_F64 && (kind == SAGG_SUM || kind == SAGG_AVG) {
                 let try_ok = gid_try_fast_f64_sum(
                     exact_float,
@@ -164,13 +140,11 @@ pub unsafe extern "C" fn sift_rs_group_compact_gid_fold(
                             is_f64_sum: true,
                             all_valid: v.all_valid,
                         };
-
                         n_fb += 1;
                     }
                 }
                 continue;
             }
-
             if kind == SAGG_COUNT {
                 for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                     {
@@ -244,7 +218,6 @@ pub unsafe extern "C" fn sift_rs_group_compact_gid_fold(
                         sel_use,
                         nv,
                     );
-
                     mm_vec = v_ptr;
                 }
                 for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
@@ -283,11 +256,9 @@ pub unsafe extern "C" fn sift_rs_group_compact_gid_fold(
                     is_f64_sum: false,
                     all_valid: v.all_valid,
                 };
-
                 n_fb += 1;
             }
         }
-
         if n_fb > 0 {
             for k in 0..usize::from(n) {
                 let r = usize::from(*gsel.add(k));

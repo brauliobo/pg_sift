@@ -1,20 +1,12 @@
-//! Rust orchestration for Format 1 global-order walk wrapper, `order_scan_rows`,
-//! `order_topn_open` / `topn_*`, `head_sink`, and `order_walk_rows` (demolished from
-//! `src/host_pg/f1_pg_eng_gorder.c`).
-
+use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
+use crate::engine::gorder::{GWalkHostCbs, GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run};
+use crate::engine::pg::gorder_op;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
-
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
-
-use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
-use crate::engine::gorder::{GWalkHostCbs, GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run};
-
-use crate::engine::pg::gorder_op;
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_gwalk_exec(
     cx: *mut HostMemCtx,
@@ -61,8 +53,6 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
     unsafe { *out_ok = ok };
     Ok(())
 }
-
-/// Rust orchestration for `order_scan_rows` (`f1_order_ops.scan_rows`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_order_scan_rows(
     spec: *const c_void,

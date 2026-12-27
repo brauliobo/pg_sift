@@ -1,22 +1,14 @@
-//! Split from `pb/join_star.rs`: Rust orchestration for `sift_agg_join_rel_raises`,
-//! `sift_agg_join_eclasses_raise`, `sift_agg_join_memoize_params_may_raise`,
-//! `sift_agg_tests_split`, and `sift_agg_star_scan_keys` loops.
-
 use super::backend;
 use super::backend::query;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{
     PB_TAG_SUBPLAN as TAG_SUBPLAN, list_len, list_nth, node_tag, pg_expr_mut, pg_lappend,
     pg_list_make2,
 };
 use crate::plan::consts::TAG_FUNCEXPR;
-
 use crate::plan::consts::{RTE_CTE, RTE_FUNCTION, RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES};
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_host::SiftError;
 fn dim_clauses(
     rinfos: *const sift_abi::PgList,
     rels: *mut sift_abi::PgBitmapset,
@@ -44,7 +36,6 @@ fn dim_clauses(
     }
     Ok(clauses.cast())
 }
-
 pub fn join_rel_raises_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
@@ -55,7 +46,6 @@ pub fn join_rel_raises_impl(
     let rta = query::planner_rt(root, ri.relid);
     let rte = rta;
     let rti = query::rte_info(rte);
-
     let scanned: *mut c_void = match rti.kind {
         RTE_VALUES => rti.values.cast(),
         RTE_FUNCTION => rti.functions,
@@ -77,7 +67,6 @@ pub fn join_rel_raises_impl(
     a.execute()?;
     Ok(a.raises != 0)
 }
-
 fn rinfos_memoize_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     rinfos: *const sift_abi::PgList,
@@ -97,7 +86,6 @@ fn rinfos_memoize_may_raise(
     }
     Ok(raises)
 }
-
 pub fn join_memoize_params_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *const c_void,
@@ -109,7 +97,6 @@ pub fn join_memoize_params_may_raise_impl(
     si.execute()?;
     let (resid, fact_ji, series_args, elem) = (si.shape, si.tests, si.residuals, si.clauses);
     let nd = si.count as i32;
-
     let pi = query::planner_info(root);
     if rinfos_memoize_may_raise(root, resid.cast())?
         || rinfos_memoize_may_raise(root, fact_ji.cast())?
@@ -165,7 +152,6 @@ pub fn join_memoize_params_may_raise_impl(
     let pquals = pq_a.root;
     for d in 0..nd {
         let mut di = backend::jstar_fuse::join_inputs::Dimension::default();
-
         di.shape = sh.cast_mut();
         di.count = d as i64;
         di.execute()?;
@@ -176,7 +162,6 @@ pub fn join_memoize_params_may_raise_impl(
         }
         for k in 0..(di.count as i32) {
             let mut pr = backend::jstar_fuse::join_inputs::ProbeSafety::default();
-
             pr.root = root.cast();
             pr.shape = sh.cast_mut();
             pr.quals = pquals;
@@ -190,7 +175,6 @@ pub fn join_memoize_params_may_raise_impl(
     }
     Ok(false)
 }
-
 fn split_mut(n: *mut c_void, p: *const c_void) -> Result<*mut c_void, SiftError> {
     if !n.is_null() {
         let mut sp = backend::jstar_fuse::join_inputs::Residuals {
@@ -205,7 +189,6 @@ fn split_mut(n: *mut c_void, p: *const c_void) -> Result<*mut c_void, SiftError>
     }
     pg_expr_mut(n, &mut |child| split_mut(child, p))
 }
-
 pub fn tests_split_impl(p: *const c_void, e: *const c_void) -> Result<*mut c_void, SiftError> {
     let mut ht = backend::jstar_fuse::join_inputs::HasTests {
         plan: p.cast_mut(),

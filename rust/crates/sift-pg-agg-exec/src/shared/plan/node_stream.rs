@@ -1,11 +1,5 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan node stream).
-
-use core::ffi::c_int;
-use core::ffi::c_void;
-
-use sift_agg_vexpr::stream::StreamAggSpec;
-use sift_agg_vexpr::stream::StreamValSpec;
-
+use core::ffi::{c_int, c_void};
+use sift_agg_vexpr::stream::{StreamAggSpec, StreamValSpec};
 /// C-ABI transfer struct for `SiftAggStreamVal` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -16,7 +10,6 @@ pub struct CStreamValSpec {
     pub scale: c_int,
     pub is_f64: bool,
 }
-
 impl From<&StreamValSpec> for CStreamValSpec {
     fn from(v: &StreamValSpec) -> Self {
         Self {
@@ -28,7 +21,6 @@ impl From<&StreamValSpec> for CStreamValSpec {
         }
     }
 }
-
 impl From<&CStreamValSpec> for StreamValSpec {
     fn from(v: &CStreamValSpec) -> Self {
         Self {
@@ -40,7 +32,6 @@ impl From<&CStreamValSpec> for StreamValSpec {
         }
     }
 }
-
 /// C-ABI transfer struct for `SiftAggStreamAgg` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -49,7 +40,6 @@ pub struct CStreamAggSpec {
     pub restype: u32,
     pub val: c_int,
 }
-
 impl From<&StreamAggSpec> for CStreamAggSpec {
     fn from(g: &StreamAggSpec) -> Self {
         Self {
@@ -59,7 +49,6 @@ impl From<&StreamAggSpec> for CStreamAggSpec {
         }
     }
 }
-
 impl From<&CStreamAggSpec> for StreamAggSpec {
     fn from(a: &CStreamAggSpec) -> Self {
         Self {
@@ -69,7 +58,6 @@ impl From<&CStreamAggSpec> for StreamAggSpec {
         }
     }
 }
-
 /// C-ABI transfer struct for `SiftAggStreamBin` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -78,7 +66,6 @@ pub struct CStreamBinSpec {
     pub stride_us: i64,
     pub origin: i64,
 }
-
 impl From<&sift_agg_vexpr::stream::StreamBinSpec> for CStreamBinSpec {
     fn from(b: &sift_agg_vexpr::stream::StreamBinSpec) -> Self {
         Self {
@@ -88,8 +75,6 @@ impl From<&sift_agg_vexpr::stream::StreamBinSpec> for CStreamBinSpec {
         }
     }
 }
-
-/// C-ABI argument/result block exchanged with `sift_agg_stream_host` (`SIFT_HOST_TRY`).
 #[repr(C)]
 #[derive(Default, Copy, Clone, Debug)]
 pub struct CStreamArgs {

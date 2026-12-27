@@ -1,9 +1,4 @@
 use super::*;
-
-/// FFI entrypoint for `sift_refresh_run`.
-///
-/// # Safety
-/// `job` and `src` must be valid; `out` and `stats` may be null.
 pub unsafe fn sift_rs_f2a_refresh_run(
     job: *mut crate::cube::abi::RustRefreshJob,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -11,7 +6,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
     stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
         let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
@@ -40,18 +34,15 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 "scope refresh: the null filter of the spec is not the object's",
             );
         }
-
         let base_order = sift_scope_parts_base_order(snap.parts, snap.nparts);
         sift_f2a_rjob_set_base_order(job, base_order);
         snap.base_order = base_order;
-
         let mut live_granules = 0u64;
         for pe in sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize) {
             if pe.part_gen != 0 {
                 live_granules += u64::from(pe.ngranules);
             }
         }
-
         let nl0 = oldr.hdr.nl0_slices;
         let mut dead = vec![false; (nl0 as usize).max(1)];
         for i in 0..nl0 {
@@ -66,7 +57,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             }
         }
         let swap = sift_scope_slice_swaps(snap.plans, snap.nplans, nl0);
-
         let mut base = nl0;
         if snap.new_l0_slices == 0 {
             while base > 0 && dead[(base - 1) as usize] {
@@ -74,8 +64,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             }
         }
         let mut rank_vec = vec![0u32; (nl0 as usize).max(1)];
-        let mut tomb = 0u32;
-        let mut live = 0u32;
+        let (mut tomb, mut live) = (0u32, 0u32);
         for i in 0..(base as usize) {
             if dead[i] {
                 tomb += 1;
@@ -88,8 +77,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let live_old = base - tomb;
         let renumber = snap.new_l0_slices == 0 && tomb > live_old;
         let wide = snap.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
-
-        // Build per-key granule mask for subbuild
         let sub_nkeys = (*snap.sub).nkeys;
         let mut by_ord: Vec<*const SiftCubeKeyPlanC> =
             vec![ptr::null(); (sub_nkeys as usize).max(1)];
@@ -145,7 +132,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             all_lo: snap.all_lo,
             all_hi: snap.all_hi,
         };
-
         let pool_inline = sift_refresh_pool_inline(snap.spec_ptr);
         let own_scratch = sinfo.scratch.is_null();
         let mut scratch_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
@@ -169,10 +155,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             }
             sift_f2a_rjob_set_base_order(job, ptr::null_mut());
             pfree(base_order);
-
             return st;
         }
-
         let mut fresh = MaybeUninit::<SiftScopeMetaC>::zeroed();
         let mut open_ok = false;
         let st =
@@ -184,7 +168,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             }
             sift_f2a_rjob_set_base_order(job, ptr::null_mut());
             pfree(base_order);
-
             return if !st.is_ok() {
                 st
             } else {
@@ -196,8 +179,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             };
         }
         let fresh = fresh.assume_init_mut();
-
-        // Assemble merged L0 slices into `pool` & `entries_pool`
         let cur_cx = sift_host_current_mcxt();
         let mut pool = MaybeUninit::<SiftScopePoolC>::zeroed();
         let mut entries_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
@@ -220,7 +201,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         };
         let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
         let mut nentries = 0u32;
-
         for i in 0..base {
             let mut e = SiftScopeL0SliceEntryC::default();
             crate::try_status!(scope_slice_at(old, i, &mut e, err));
@@ -273,7 +253,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             nentries += 1;
         }
         pfree(swap);
-
         if snap.new_l0_slices > 0 {
             let mut added: Vec<*const SiftSliceSwapC> =
                 vec![ptr::null(); snap.new_l0_slices as usize];
@@ -326,8 +305,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             ));
             nentries += 1;
         }
-
-        // Build SiftEmit descriptor
         let mut em = MaybeUninit::<SiftEmitC>::zeroed();
         let em = {
             let p = em.assume_init_mut();
@@ -384,7 +361,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             p.opt_stream_v2 = sinfo.opt_stream_v2;
             p
         };
-
         let track_pcontrib = !snap.part_ids.is_null()
             && (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0
             && shape_needs_pcontrib(&sinfo.shape)
@@ -392,7 +368,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 snap.part_ids,
                 snap.nparts as usize,
             ));
-
         if oldr.topk_packed {
             let mut tok = false;
             crate::try_status!(sift_rs_f2a_scope_meta_ensure_topk(
@@ -408,8 +383,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 );
             }
         }
-
-        // Try fast in-place patch or O(delta) delta journal
         let mut fast_done = false;
         crate::try_status!(sift_rs_f2a_refresh_try_patch(
             job,
@@ -449,10 +422,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             }
             sift_f2a_rjob_set_base_order(job, ptr::null_mut());
             pfree(base_order);
-
             return SiftStatus::Ok;
         }
-
         super::stream::refresh_run_stream_assembly(super::stream::RefreshStreamArgs {
             job,
             src,

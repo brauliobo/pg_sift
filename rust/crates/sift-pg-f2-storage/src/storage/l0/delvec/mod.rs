@@ -1,5 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/f2/del/{delvec,delvec_delta,delvec_write,delvec_v2,delvec_append}.c`.
-
 pub use sift_abi::format::{
     SIFT_DV_MASK_WORDS, SIFT_F2_FMT_2_3, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD,
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_HAS_TIME0,
@@ -14,41 +12,24 @@ pub mod dv_exports;
 pub mod pg;
 pub mod v2_append;
 pub mod write;
-
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_conflict_out_try;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_consolidate_try;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_count_image_walk;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_fsm_alloc;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_fsm_alloc_meta;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_fsm_alloc_stream;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_guard_track_blocks;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_guard_track_extents;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_horizon_open_try;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_meta_upgrade_v2;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_ops_committed;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_ops_fxid;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_phase_visit;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_settle_aux_try;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_test_fail_replace;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_write_delta_try;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_write_fn_try;
-pub use crate::storage::l0::delvec::pg::sift_r3_dv_write_streams_try;
-
 pub(crate) use self::consolidate::sift_r3_dv_set_meta_try;
-
+pub use crate::abi::consts::SIFT_DV_MAGIC;
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::storage::l0::delvec::dv::*;
+pub use crate::storage::l0::delvec::pg::{
+    sift_r3_dv_conflict_out_try, sift_r3_dv_consolidate_try, sift_r3_dv_count_image_walk,
+    sift_r3_dv_fsm_alloc, sift_r3_dv_fsm_alloc_meta, sift_r3_dv_fsm_alloc_stream,
+    sift_r3_dv_guard_track_blocks, sift_r3_dv_guard_track_extents, sift_r3_dv_horizon_open_try,
+    sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid,
+    sift_r3_dv_phase_visit, sift_r3_dv_settle_aux_try, sift_r3_dv_test_fail_replace,
+    sift_r3_dv_write_delta_try, sift_r3_dv_write_fn_try, sift_r3_dv_write_streams_try,
+};
+use core::ffi::{c_char, c_int, c_void};
 pub use dv_delta_exports::*;
 pub use dv_exports::*;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub use v2_append::*;
 pub use write::*;
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::f2::storage::abi::base::{CExtent, CPartDesc};
-
-pub use crate::abi::consts::SIFT_DV_MAGIC;
 pub const SIFT_DV_VERSION: u16 = 1;
 pub const SIFT_DV_VERSION_V2: u16 = 2;
 pub const SIFT_DV_ARRAY_MAX: u32 = 512;
@@ -72,20 +53,15 @@ pub const SIFT_DV_DELTA_MAX_MARKS: usize = 2048;
 pub const SIFT_DV_DELTA_SETTLED: u16 = 1;
 pub use crate::f2::storage::abi::consts::SIFT_FSM_MAX_EXTENT;
 pub const SIFT_DV_MAX_EXTENTS: usize = 1010;
+pub use crate::f2::consts::{
+    SIFT_PART_DESC_DV_META, SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
+};
 pub use crate::f2::storage::abi::consts::MAX_GENERIC_XLOG_PAGES;
-
-pub use crate::f2::consts::SIFT_PART_DESC_HAS_DELTA_TAIL;
-
-pub use crate::f2::consts::SIFT_PART_DESC_DV_TAIL_KNOWN;
-
-pub use crate::f2::consts::SIFT_PART_DESC_DV_META;
 pub const SIFT_F23_DV_V2: u64 = 134_217_728;
-
 #[inline]
 pub(crate) fn payload_page(off: u64) -> u64 {
     off / (SIFT_PAGE_PAYLOAD as u64)
 }
-
 #[inline]
 pub(crate) fn payload_pages(len: u64) -> u32 {
     if len == 0 {
@@ -94,25 +70,20 @@ pub(crate) fn payload_pages(len: u64) -> u32 {
         len.div_ceil(SIFT_PAGE_PAYLOAD as u64) as u32
     }
 }
-
 #[inline]
 pub(crate) fn payload_bytes(pages: u64) -> u64 {
     pages * (SIFT_PAGE_PAYLOAD as u64)
 }
-
 #[inline]
 pub(crate) fn dv_hdr_is_v2(h: &CDvHeaderData) -> bool {
     h.version == SIFT_DV_VERSION_V2 && (h.flags & SIFT_DV_FLAG_HAS_COV) != 0
 }
-
 #[inline]
 pub(crate) fn dv_hdr_ver_ok(h: &CDvHeaderData) -> bool {
     h.version == SIFT_DV_VERSION || dv_hdr_is_v2(h)
 }
-
 #[inline]
 pub(crate) fn dv_entries_off(bytes: *const u8) -> u32 {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let h = &*bytes.cast::<CDvHeaderData>();
         if dv_hdr_is_v2(h) {
@@ -125,7 +96,6 @@ pub(crate) fn dv_entries_off(bytes: *const u8) -> u32 {
         }
     }
 }
-
 /// C-ABI mirror of `SiftDvHeaderData` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -145,7 +115,6 @@ pub struct CDvHeaderData {
     pub nextents: u32,
     pub pad: u32,
 }
-
 /// C-ABI mirror of `SiftDvCoverage` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -155,7 +124,6 @@ pub struct CDvCoverage {
     pub entries_off: u32,
     pub coverage_flags: u32,
 }
-
 /// C-ABI mirror of `SiftDvGranuleEntry` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -167,9 +135,7 @@ pub struct CDvGranuleEntry {
     pub xmax_off: u32,
     pub xid_max: u64,
 }
-
 pub use crate::f2::storage::abi::base::CDvXmaxEntry;
-
 /// C-ABI mirror of `SiftDvMark` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -180,9 +146,7 @@ pub struct CDvMark {
     pub xmax: u32,
     pub cmax: u32,
 }
-
 pub use sift_pg_col::host::types::{CDv, CDvGran};
-
 /// C-ABI mirror of `SiftDvOps` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -191,7 +155,6 @@ pub struct CDvOps {
     pub committed: Option<unsafe extern "C" fn(ctx: *mut c_void, xmax: u32) -> bool>,
     pub fxid: Option<unsafe extern "C" fn(ctx: *mut c_void, xmax: u32) -> u64>,
 }
-
 /// C-ABI mirror of `SiftDvStream` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -201,7 +164,6 @@ pub struct CDvStream {
     pub _pad: u32,
     pub dv_gen: u64,
 }
-
 /// C-ABI mirror of `SiftDvQPage` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -215,7 +177,6 @@ pub struct CDvQPage {
     pub part_id: u32,
     pub _pad2: u32,
 }
-
 /// C-ABI mirror of `SiftDvDeltaChunkHdr` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -227,7 +188,6 @@ pub struct CDvDeltaChunkHdr {
     pub xmax: u32,
     pub cmax: u32,
 }
-
 /// C-ABI mirror of `SiftDvDeltaChunkHdr32` (20 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -240,8 +200,6 @@ pub struct CDvDeltaChunkHdr32 {
     pub xmax: u32,
     pub cmax: u32,
 }
-
-/// Opaque-to-C `SiftDvAppend` header (100 bytes before `data[]`, padded to 104 by Rust align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CDvAppend {
@@ -252,38 +210,29 @@ pub struct CDvAppend {
     pub _pad: [u8; 3],
     pub cov_bytes: u32,
 }
-
 pub type CDvWriteFn = unsafe extern "C" fn(rel: *mut HostRel, q: *const CDvQPage, nq: c_int);
-
 const _: () = assert!(core::mem::size_of::<CDvHeaderData>() == 72);
 const _: () = assert!(core::mem::size_of::<CDvCoverage>() == 16);
 const _: () = assert!(core::mem::size_of::<CDvGranuleEntry>() == 24);
 const _: () = assert!(core::mem::size_of::<CDvXmaxEntry>() == 8);
 const _: () = assert!(core::mem::size_of::<CDvMark>() == 16);
-
 const _: () = assert!(core::mem::size_of::<CDvOps>() == 24);
 const _: () = assert!(core::mem::size_of::<CDvStream>() == 24);
 const _: () = assert!(core::mem::size_of::<CDvQPage>() == 40);
 const _: () = assert!(core::mem::size_of::<CDvDeltaChunkHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CDvDeltaChunkHdr32>() == 20);
-
-/// Accessor helpers on `CPartDesc` (312 bytes) using verified gcc offsets.
 #[inline]
 pub(crate) unsafe fn desc_u16_mut(d: *mut CPartDesc, off: usize) -> *mut u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { d.byte_add(off).cast::<u16>() }
 }
 #[inline]
 pub(crate) unsafe fn desc_u32_mut(d: *mut CPartDesc, off: usize) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { d.byte_add(off).cast::<u32>() }
 }
 #[inline]
 pub(crate) unsafe fn desc_u64_mut(d: *mut CPartDesc, off: usize) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { d.byte_add(off).cast::<u64>() }
 }
-
 pub const DESC_PART_GEN_OFF: usize = 0;
 pub const DESC_EXT_FLAGS_OFF: usize = 9;
 pub const DESC_FLAGS_OFF: usize = 10;
@@ -300,12 +249,10 @@ pub const DESC_SEC_FLAGS_OFF: usize = 228;
 pub const DESC_DV_NROWS_OFF: usize = 232;
 pub const DESC_DV_TMIN_OFF: usize = 240;
 pub const DESC_DV_TMAX_OFF: usize = 248;
-
 pub use crate::abi::consts::SIFT_H_RUNNING;
 pub use crate::f2::storage::abi::consts::{
     SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SNAPSHOT_ANY,
 };
-
 /// C-ABI mirror of `SiftDvWalk` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -323,7 +270,6 @@ pub struct CDvWalk {
     pub patched: bool,
     pub _pad: [u8; 7],
 }
-
 /// C-ABI mirror of `SiftDvMask` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -332,27 +278,19 @@ pub struct CDvMask {
     pub ndead: c_int,
     pub _pad: c_int,
 }
-
 pub use sift_pg_table::types::CChainStamp;
-
-/// Opaque C-ABI buffer for `SiftXidCache` (536 bytes, align 8).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CXidCacheBuf(pub [u8; 536]);
-
-/// Opaque C-ABI buffer for `SiftXidHorizonCache` (528 bytes, align 8).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CXidHorizonCacheBuf(pub [u8; 528]);
-
 impl CXidHorizonCacheBuf {
     #[inline]
     pub fn next_fxid(&self) -> u64 {
-        // `next` is at offset 0 of `SiftXidHorizonCache`.
         u64::from_ne_bytes(self.0[0..8].try_into().unwrap_or([0; 8]))
     }
 }
-
 /// C-ABI mirror of `SiftDvHorizon` (552 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -360,12 +298,9 @@ pub struct CDvHorizon {
     pub hc: CXidHorizonCacheBuf,
     pub ops: CDvOps,
 }
-
 const _: () = assert!(core::mem::size_of::<CDvWalk>() == 72);
 const _: () = assert!(core::mem::size_of::<CDvMask>() == 16);
-
 const _: () = assert!(core::mem::size_of::<CDvHorizon>() == 552);
-
 #[inline]
 pub(crate) fn xid_is_valid(x: u32) -> bool {
     x != 0
@@ -386,31 +321,14 @@ pub fn fxid_precedes(a: u64, b: u64) -> bool {
 pub(crate) fn fxid_follows(a: u64, b: u64) -> bool {
     a > b
 }
-
-// Host leaf functions live in `pg_leaf.rs` backed by `host_pg/f2_del_uniq_pg.c`.
-
-/// Direct Rust call to `sift_dv_image_header`.
-///
-/// # Safety
-/// `img` must be a valid `CDvImage`.
 #[inline]
 pub unsafe fn sift_r3_dv_image_header(img: *const c_void) -> *const CDvHeaderData {
     unsafe { dv_exports::sift_dv_image_header(img.cast()) }
 }
-
-/// Direct Rust call to `sift_xid_cache_init`.
-///
-/// # Safety
-/// `xc` and `snap` must be valid.
 #[inline]
 pub unsafe fn sift_r3_dv_xid_cache_init(xc: *mut CXidCacheBuf, snap: *mut sift_abi::HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
 }
-
-/// Direct Rust call to `sift_vis_deleted_cached`.
-///
-/// # Safety
-/// `xc` and `out` must be valid.
 #[inline]
 pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
     xc: *mut CXidCacheBuf,
@@ -424,13 +342,7 @@ pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
     }
     SiftStatus::Ok
 }
-
 pub use crate::f2::storage::l0::uniq::sift_r3_uniq_xid_is_current as sift_r3_dv_xid_is_current;
-
-/// Direct Rust call to `sift_xid_horizon_init`.
-///
-/// # Safety
-/// `hc` must be valid.
 #[inline]
 pub unsafe fn sift_r3_dv_horizon_init_try(
     hc: *mut CXidHorizonCacheBuf,
@@ -444,11 +356,6 @@ pub unsafe fn sift_r3_dv_horizon_init_try(
     }
     Ok(())
 }
-
-/// Pure Rust implementation of `sift_xid_horizon_older`.
-///
-/// # Safety
-/// `hc` must be a valid `CXidHorizonCache`.
 #[inline]
 pub unsafe fn sift_r3_dv_horizon_older(hc: *const CXidHorizonCacheBuf, xid: u32) -> bool {
     unsafe {
@@ -456,11 +363,6 @@ pub unsafe fn sift_r3_dv_horizon_older(hc: *const CXidHorizonCacheBuf, xid: u32)
         sift_r3_dv_xid_fxid_at(c.next.value, xid) < c.horizon.value
     }
 }
-
-/// Direct Rust call to `sift_xid_horizon_status`.
-///
-/// # Safety
-/// `hc` and `out` must be valid.
 #[inline]
 pub unsafe fn sift_r3_dv_horizon_status_try(
     hc: *mut CXidHorizonCacheBuf,
@@ -471,13 +373,7 @@ pub unsafe fn sift_r3_dv_horizon_status_try(
     unsafe { *out = crate::host::sift_xid_horizon_status(hc.cast(), xid) };
     SiftStatus::Ok
 }
-
 pub use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_dv_fsm_release_try;
-
-/// Direct Rust call to `sift_ext_append`.
-///
-/// # Safety
-/// `v`, `n`, and `exts` must be valid.
 #[inline]
 pub unsafe fn sift_r3_dv_ext_append_try(
     v: *mut *mut CExtent,
@@ -489,11 +385,6 @@ pub unsafe fn sift_r3_dv_ext_append_try(
     unsafe { sift_pg_core::sys::root::extent::sift_ext_append(v.cast(), n, exts.cast(), ne) };
     SiftStatus::Ok
 }
-
-/// Delegates to canonical `sift_f2d_mcxt_create`.
-///
-/// # Safety
-/// `parent`, `name`, and `err` must be valid.
 #[inline]
 pub unsafe fn sift_r3_dv_alloc_scratch_cx(
     parent: *mut sift_abi::HostMemCtx,
@@ -502,24 +393,14 @@ pub unsafe fn sift_r3_dv_alloc_scratch_cx(
 ) -> *mut c_void {
     unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err).cast() }
 }
-
-/// Direct Rust call to `sift_mem_delete_release`.
-///
-/// # Safety
-/// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[inline]
 pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::host::sift_mem_delete_release(cx) };
 }
-
-// Remaining host leaf wrappers live in `pg_leaf.rs`.
-
 pub use crate::f2::storage::l0::ops::href::{
     sift_r3_l0h_next_fxid as sift_r3_dv_next_fxid,
     sift_r3_l0h_xid_fxid_at as sift_r3_dv_xid_fxid_at,
 };
-
-/// Pure-Rust replacement for `sift_r3_dv_read_page_lsn_try`.
 pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     rel: *mut HostRel,
     blk: u32,
@@ -528,7 +409,6 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     out_used: *mut u32,
     out_lsn: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut buf = sift_abi::HostBuf::INVALID;
         let mut eb = SiftErrBuf::zeroed();
@@ -552,19 +432,15 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
             )?;
             let lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
             let used = pr.payload().len() as u32;
-
             core::ptr::copy_nonoverlapping(page.as_ptr().add(24), out_data, 8152);
             *out_used = used;
             *out_lsn = lsn;
-
             Ok(())
         })();
         crate::c::sift_host_buf_release(&mut buf);
         res
     }
 }
-
-/// Pure-Rust replacement for `sift_r3_dv_read_page_try`.
 pub(crate) unsafe fn sift_r3_dv_read_page_try(
     rel: *mut HostRel,
     blk: u32,
@@ -574,15 +450,12 @@ pub(crate) unsafe fn sift_r3_dv_read_page_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut lsn = 0u64;
-    // SAFETY: delegates to `sift_r3_dv_read_page_lsn_try`.
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_r3_dv_read_page_lsn_try(rel, blk, dv_gen, out_data, out_used, &mut lsn)
         })
     }
 }
-
-/// Pure-Rust replacement for `sift_r3_dv_stream_untailed_try`.
 pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
     rel: *mut HostRel,
     dv_blk: u32,
@@ -590,7 +463,6 @@ pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
     untailed_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let bg = crate::f2::storage::l0::ops::slab::BufGuard::read_share(rel, dv_blk)?;
-    // SAFETY: `SiftDvHeaderData` sits at byte 24 of `bg.page()`.
     unsafe {
         let h = &*bg.page_ptr().add(24).cast::<CDvHeaderData>();
         *untailed_out = (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;

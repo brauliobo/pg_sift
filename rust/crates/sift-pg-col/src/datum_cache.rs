@@ -1,24 +1,15 @@
 use crate::am::relation_access::attribute_info;
-use crate::leaves::access;
-use crate::leaves::values;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-
 use crate::am::relation_access::{
     cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
     sift_cpg_palloc, sift_cpg_srf_put,
 };
 use crate::host::types::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC, SiftLeafClust};
+use crate::leaves::{access, values};
 use crate::pg_prim::{sift_cpg_f8_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc_rec};
-use sift_col_am::dictcache::DictKey;
-use sift_pg_core::abi::SiftColDef;
-use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
-
-use crate::types::RETIRE_RING_CUR;
-use crate::types::SiftCLensC;
+use crate::types::{RETIRE_RING_CUR, SiftCLensC};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::Ordering;
 use sift_abi::col::{
     SIFT_COLT_BOOL, SIFT_COLT_BYTEA, SIFT_COLT_DATE, SIFT_COLT_ENUM, SIFT_COLT_FLOAT4,
     SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_INTERVAL,
@@ -27,7 +18,10 @@ use sift_abi::col::{
     SIFT_COLT_VARLENA,
 };
 use sift_abi::pg::{NAMEDATALEN, NAMEOID};
-
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_col_am::dictcache::DictKey;
+use sift_pg_core::abi::SiftColDef;
+use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
 pub unsafe fn sift_flip7_types_values_to_datum(
     def: *const SiftColDef,
     typid: u32,
@@ -133,9 +127,6 @@ pub unsafe fn sift_flip7_types_values_to_datum(
         0
     }
 }
-
-// ---- col_dictcache.rs + col_dictcache_api.rs host wrappers ----
-
 pub unsafe fn sift_flip7_dc_register(
     oldest: unsafe extern "C" fn(*mut c_void) -> u64,
     evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
@@ -160,11 +151,9 @@ pub unsafe fn sift_flip7_dc_register(
         ptr::null_mut()
     }
 }
-
 pub unsafe fn sift_flip7_dc_mem_allocated(cx: *mut HostMemCtx) -> usize {
     unsafe { sift_cpg_mcxt_mem_alloc_rec(cx, true) }
 }
-
 pub unsafe fn sift_flip7_dc_pin_register(
     mcxt: *mut HostMemCtx,
     ent_id: u64,
@@ -179,7 +168,6 @@ pub unsafe fn sift_flip7_dc_pin_register(
         ) == SiftStatus::Ok
     };
 }
-
 pub unsafe fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
     let mut c_res: bool = false;
     if unsafe {
@@ -195,14 +183,12 @@ pub unsafe fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
         true
     }
 }
-
 pub fn sift_flip7_dc_retire_ring_slot() -> u32 {
     ring_index(
         RETIRE_RING_CUR.fetch_add(1, Ordering::Relaxed),
         c"retire_ring",
     ) & 31
 }
-
 #[inline]
 pub fn ring_index(at: u32, _site: &'static core::ffi::CStr) -> u32 {
     #[cfg(feature = "testing")]
@@ -218,13 +204,11 @@ pub fn ring_index(at: u32, _site: &'static core::ffi::CStr) -> u32 {
     #[cfg(not(feature = "testing"))]
     at
 }
-
 pub fn memo_slot(next: &mut u32, size: usize, site: &'static core::ffi::CStr) -> usize {
     let at = *next;
     *next = at.wrapping_add(1);
     ring_index(at, site) as usize % size
 }
-
 pub unsafe fn sift_flip7_dc_dict_set_built(
     d: *mut c_void,
     cb: unsafe extern "C" fn(*mut c_void, *mut c_void),
@@ -232,7 +216,6 @@ pub unsafe fn sift_flip7_dc_dict_set_built(
 ) {
     unsafe { values::sift_cm_dc_dict_set_built(d, cb as *mut c_void, arg) };
 }
-
 unsafe fn dc_alloc_subcx(
     parent: *mut HostMemCtx,
     name: &core::ffi::CStr,
@@ -254,7 +237,6 @@ unsafe fn dc_alloc_subcx(
     }
     (cx, p)
 }
-
 pub unsafe fn sift_flip7_dc_alloc_bisect(
     seg_mcxt: *mut HostMemCtx,
     cx_out: &mut *mut HostMemCtx,
@@ -273,13 +255,11 @@ pub unsafe fn sift_flip7_dc_alloc_bisect(
     }
     p
 }
-
 pub unsafe fn sift_flip7_dc_alloc_bisect_slots(
     seg_mcxt: *mut HostMemCtx,
     slots: u32,
     cx_out: &mut *mut HostMemCtx,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sz = core::mem::size_of::<SiftCBisectSlotsC>()
             + (slots as usize) * core::mem::size_of::<BisectSlotC>();
@@ -297,7 +277,6 @@ pub unsafe fn sift_flip7_dc_alloc_bisect_slots(
         p
     }
 }
-
 pub unsafe fn sift_flip7_dc_alloc_lens(
     n: u32,
     counts: *const u32,
@@ -332,9 +311,6 @@ pub unsafe fn sift_flip7_dc_alloc_lens(
     }
     p
 }
-
-// ---- col_cluster.rs & col_shape.rs host wrappers ----
-
 pub unsafe fn sift_flip7_col_emit_cluster_row(
     rsi: *mut c_void,
     index: *mut HostRel,
@@ -393,7 +369,6 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
     }
     let _ = unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr(), &mut eb) };
 }
-
 pub unsafe fn sift_flip7_shape_range_elem_oid(typid: u32) -> u32 {
     let mut c_res: u64 = 0;
     if unsafe {
@@ -405,7 +380,6 @@ pub unsafe fn sift_flip7_shape_range_elem_oid(typid: u32) -> u32 {
         0
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_flip7_shape_range_deser(
     d: usize,
@@ -449,7 +423,6 @@ pub unsafe fn sift_flip7_shape_range_deser(
         false
     }
 }
-
 pub unsafe fn sift_flip7_shape_inet_info(
     d: usize,
     is_v4: &mut bool,
@@ -482,7 +455,6 @@ pub unsafe fn sift_flip7_shape_inet_info(
         *prefix = pref;
     }
 }
-
 pub unsafe fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> i64 {
     let mut c_res: i64 = 0;
     if unsafe {
@@ -498,7 +470,6 @@ pub unsafe fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> i64 {
         0
     }
 }
-
 pub unsafe fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: *mut HostMemCtx) -> *mut c_void {
     let mut c_res = ptr::null_mut();
     if unsafe {
@@ -514,7 +485,6 @@ pub unsafe fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: *mut HostMemCtx) -> *m
         ptr::null_mut()
     }
 }
-
 pub unsafe fn sift_flip7_shape_decide(
     unit: *const c_void,
     col: c_int,
@@ -540,7 +510,6 @@ pub unsafe fn sift_flip7_shape_decide(
         ) == SiftStatus::Ok
     };
 }
-
 unsafe extern "C" {
     pub fn sift_flip7_dc_note_hit(hit: bool);
     pub fn sift_flip7_dc_entry_key(
@@ -558,7 +527,6 @@ unsafe extern "C" {
         seg_mcxt_out: *mut *mut HostMemCtx,
     );
 }
-
 unsafe extern "C" {
     pub fn sift_flip7_dc_backend_cache_kb() -> c_int;
     pub fn sift_flip7_dc_index_loc(

@@ -1,16 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/build_end.c`.
-//!
-//! Finalizes L1 nodes (including coalescing), L2 cubes, yearly rollups,
-//! entity-month summaries, part contributions, and member postings, then
-//! streams out the finished scope summary object.
-
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     KeyAccC, KeyExclAccC, NodeRecC, PG_MAX_ALLOC_SIZE, SIFT_EMIT_STREAM_NPOOLS,
@@ -42,6 +29,7 @@ use crate::f2::cube::build_run::{
 use crate::f2::cube::build_time::{
     sift_rs_f2a_sbld_time_cut, sift_rs_f2a_sbld_time_emit, sift_scope_build_abort,
 };
+use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 use crate::f2::cube::cube::{
     scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge_cube, sift_scube_free,
     sift_scube_sort, sift_smonth_free, sift_smonth_init, sift_smonth_sort,
@@ -85,16 +73,16 @@ use crate::f2::cube::topk::{
 };
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
-
-use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
-
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
     if row_count >= 4096 { 128 } else { 0 }
 }
-
 use crate::f2::cube::build::scope_independent_slices;
-
 #[inline]
 const fn mmap_stored(
     a: &crate::f2::cube::abi::SiftMonthMapAccC,
@@ -103,7 +91,6 @@ const fn mmap_stored(
 ) -> bool {
     a.n > 0 && (ngranules > 1 || a.n > nl2_months)
 }
-
 #[inline]
 fn node_ord(x: &NodeRecC, y: &NodeRecC) -> Ordering {
     x.pm_ord
@@ -111,7 +98,6 @@ fn node_ord(x: &NodeRecC, y: &NodeRecC) -> Ordering {
         .then_with(|| x.d.member_lo.cmp(&y.d.member_lo))
         .then_with(|| x.first_arrival.cmp(&y.first_arrival))
 }
-
 #[derive(Copy, Clone)]
 struct EndNode {
     block: SiftScopeSectionC,
@@ -119,7 +105,6 @@ struct EndNode {
     nrefs: u32,
     valid: bool,
 }
-
 impl EndNode {
     fn empty() -> Self {
         Self {
@@ -130,7 +115,6 @@ impl EndNode {
         }
     }
 }
-
 #[repr(u32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
 enum CoalSrcKind {
@@ -138,7 +122,6 @@ enum CoalSrcKind {
     Final = 1,
     Pool = 2,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CoalescedRec {
@@ -149,13 +132,7 @@ struct CoalescedRec {
     src: CoalSrcKind,
     pad0: u32,
 }
-
-/// Comparator for `CoalescedRec` passed to `SiftScopeSort`.
-///
-/// # Safety
-/// `a` and `b` must point to valid `CoalescedRec`.
 pub unsafe extern "C" fn sift_rs_f2a_sbld_coalesced_cmp(a: *const c_void, b: *const c_void) -> i32 {
-    // SAFETY: `a` and `b` point to `CoalescedRec`.
     let (x, y) = unsafe { (&*a.cast::<CoalescedRec>(), &*b.cast::<CoalescedRec>()) };
     match x
         .node
@@ -168,7 +145,6 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_coalesced_cmp(a: *const c_void, b: *co
         Ordering::Equal => 0,
     }
 }
-
 fn decode_l1_refs(
     blk: *const c_char,
     ref_len: u32,
@@ -176,8 +152,6 @@ fn decode_l1_refs(
     out: &mut [SiftScopeGranRefC; SIFT_SCOPE_L1_CAP],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `blk` spans `ref_len` bytes.
-    // SAFETY: decodes `nrefs` granule references from `blk[..ref_len]`.
     unsafe {
         crate::f2::cube::decode_gran_refs(
             blk,
@@ -189,7 +163,6 @@ fn decode_l1_refs(
         )
     }
 }
-
 fn end_node_section(
     l1_sec: &SiftScopeSectionC,
     nd: &NodeRecC,
@@ -205,7 +178,6 @@ fn end_node_section(
     }
     let mut block = *l1_sec;
     if !block.p.is_null() {
-        // SAFETY: `nd.block_off <= l1_sec.len`.
         block.p = unsafe { block.p.add(nd.block_off as usize) };
     }
     block.len = u64::from(nd.block_len);
@@ -213,7 +185,6 @@ fn end_node_section(
     *out = block;
     SiftStatus::Ok
 }
-
 unsafe fn raw_node_at(
     ev_nodes: *const SiftScopeSectionC,
     ev_n: u32,
@@ -222,15 +193,14 @@ unsafe fn raw_node_at(
     out: &mut NodeRecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if idx == ev_n {
-        // SAFETY: `final_node` is non-null when `idx == ev_n`.
-        *out = unsafe { *final_node };
-        return SiftStatus::Ok;
+    unsafe {
+        if idx == ev_n {
+            *out = *final_node;
+            return SiftStatus::Ok;
+        }
+        sbld_node_at(ev_nodes, idx, out, err)
     }
-    // SAFETY: reads `idx < ev_n` from `ev_nodes`.
-    unsafe { sbld_node_at(ev_nodes, idx, out, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn load_end_node_at(
     end: &mut EndNode,
@@ -242,54 +212,54 @@ unsafe fn load_end_node_at(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut node = MaybeUninit::<NodeRecC>::zeroed();
-    // SAFETY: fetches node `idx`.
-    crate::try_status!(unsafe {
-        raw_node_at(ev_nodes, ev_n, final_node, idx, node.assume_init_mut(), err)
-    });
-    // SAFETY: initialized above.
-    let node = unsafe { node.assume_init() };
-    if idx == ev_n {
-        // SAFETY: `final_blk` is non-null when `idx == ev_n`.
-        let fb = unsafe { &*final_blk };
-        end.block = SiftScopeSectionC {
-            p: fb.data.cast_const(),
-            len: fb.len as u64,
-            off: 0,
-            read: ptr::null(),
-            arg: ptr::null_mut(),
-        };
-    } else {
-        crate::try_status!(end_node_section(l1_sec, &node, &mut end.block, err));
-    }
-    // SAFETY: views section bytes.
-    let (owned, bytes) = match unsafe {
-        crate::f2::cube::bytes_view(
+    unsafe {
+        let mut node = MaybeUninit::<NodeRecC>::zeroed();
+        crate::try_status!(raw_node_at(
+            ev_nodes,
+            ev_n,
+            final_node,
+            idx,
+            node.assume_init_mut(),
+            err
+        ));
+        let node = node.assume_init();
+        if idx == ev_n {
+            let fb = &*final_blk;
+            end.block = SiftScopeSectionC {
+                p: fb.data.cast_const(),
+                len: fb.len as u64,
+                off: 0,
+                read: ptr::null(),
+                arg: ptr::null_mut(),
+            };
+        } else {
+            crate::try_status!(end_node_section(l1_sec, &node, &mut end.block, err));
+        }
+        let (owned, bytes) = match crate::f2::cube::bytes_view(
             ptr::from_ref(&end.block),
             u64::from(node.d.ref_off),
             u64::from(node.d.ref_len),
             err,
-        )
-    } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let st = decode_l1_refs(
-        bytes,
-        node.d.ref_len,
-        u32::from(node.d.nrefs),
-        &mut end.refs,
-        err,
-    );
-    if !owned.is_null() {
-        unsafe { pfree(owned) };
+        ) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let st = decode_l1_refs(
+            bytes,
+            node.d.ref_len,
+            u32::from(node.d.nrefs),
+            &mut end.refs,
+            err,
+        );
+        if !owned.is_null() {
+            pfree(owned);
+        }
+        crate::try_status!(st);
+        end.nrefs = u32::from(node.d.nrefs);
+        end.valid = true;
+        SiftStatus::Ok
     }
-    crate::try_status!(st);
-    end.nrefs = u32::from(node.d.nrefs);
-    end.valid = true;
-    SiftStatus::Ok
 }
-
 unsafe fn view_read_cube_from_block(
     block: &SiftScopeSectionC,
     off: u32,
@@ -297,7 +267,6 @@ unsafe fn view_read_cube_from_block(
     err_msg: &str,
     err: *mut SiftErrBuf,
 ) -> Result<SiftScopeCubeAccC, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (owned, bytes) =
             crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len), err)?;
@@ -314,19 +283,16 @@ unsafe fn view_read_cube_from_block(
         Ok(c.assume_init())
     }
 }
-
 unsafe fn view_block(
     block: &SiftScopeSectionC,
     off: u32,
     len: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_char, *const c_char), SiftStatus> {
-    // SAFETY: views bytes from `block`.
     unsafe {
         crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len), err)
     }
 }
-
 unsafe fn decode_merge_block_cube(
     block: &SiftScopeSectionC,
     off: u32,
@@ -335,17 +301,16 @@ unsafe fn decode_merge_block_cube(
     err: *mut SiftErrBuf,
     merge_fn: impl FnOnce(&SiftScopeCubeAccC) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: views and decodes cube from `block`.
-    let mut c = match unsafe { view_read_cube_from_block(block, off, len, msg, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    let st = merge_fn(&c);
-    // SAFETY: frees decoded cube.
-    unsafe { sift_scube_free(&mut c) };
-    st
+    unsafe {
+        let mut c = match view_read_cube_from_block(block, off, len, msg, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        let st = merge_fn(&c);
+        sift_scube_free(&mut c);
+        st
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn decode_end_block(
     sp: &SiftBuildSpecSnapC,
@@ -357,7 +322,6 @@ unsafe fn decode_end_block(
     c_excl: *mut *mut KeyExclAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l1_sh = sbld_l1_shape(sp);
         if !c_all.is_null() {
@@ -454,8 +418,7 @@ unsafe fn decode_end_block(
                 Ok(v) => v,
                 Err(st) => return st,
             };
-            let mut ok = false;
-            let ce = *c_excl;
+            let (mut ok, ce) = (false, *c_excl);
             let st = sift_rs_f2a_l1_excl_fold(
                 bytes,
                 nd.excl_len,
@@ -490,11 +453,6 @@ unsafe fn decode_end_block(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_l2_from_nodes`.
-///
-/// # Safety
-/// `b`, `k`, `l1_sec`, and `nodes` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -503,7 +461,6 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sp, l1r) = {
             let v = bld_view(b);
@@ -532,14 +489,11 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
         SiftStatus::Ok
     }
 }
-
 pub(crate) mod coalesce;
 pub(crate) mod emit;
-
 pub use coalesce::*;
-pub use emit::*;
-
 use coalesce::{
     emit_key_nodes_coalesced_stream, emit_node_direct, end_next_key, release_key_acc, settle_key,
     update_stream_room,
 };
+pub use emit::*;

@@ -1,9 +1,9 @@
-//! Thin C-ABI FFI adapter for `hooks_exec2.rs` (`f2b_pg_hooks7_ext.c`,
-//! `f2b_pg_hooks8b.c`, `f2b_pg_hooks9.c`, `f2b_pg_hooks11.c`, `f2b_pg_hooks12.c`,
-//! and `f2b_pg_hooks14.c`).
-
+use super::state::alloc_copy_host;
+pub use crate::f2::scope::store::absorb::CSiftScopeAbsorbedCell;
+pub use crate::f2::scope::store::common::CScopePartitionV3;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::store::chunk::tree_types::CScopeChunkExtent;
 use core::ptr;
-
 use sift_f2_scope_store::hooks_exec2::{
     AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows,
     build_obj_from_meta_flat, classify_readiness_retired, cow_select_unretained_extents,
@@ -11,15 +11,6 @@ use sift_f2_scope_store::hooks_exec2::{
     pair_pages_index_layout, pair_share_scan_stats, plan_v3_partition_scan, sort_dedup_member_keys,
     verify_absorbed_subset,
 };
-
-use super::state::alloc_copy_host;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::scope::store::chunk::tree_types::CScopeChunkExtent;
-
-pub use crate::f2::scope::store::absorb::CSiftScopeAbsorbedCell;
-
-pub use crate::f2::scope::store::common::CScopePartitionV3;
-
 impl From<&CScopePartitionV3> for V3PartDirItem {
     fn from(c: &CScopePartitionV3) -> Self {
         Self {
@@ -29,10 +20,7 @@ impl From<&CScopePartitionV3> for V3PartDirItem {
         }
     }
 }
-
 pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
-
-/// Compact manifest summary passed into `sift_rs_f2b_v3_scan_plan`.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct V3ManifestItemC {
     pub part_id: u64,
@@ -42,7 +30,6 @@ pub struct V3ManifestItemC {
     pub at_watermark: bool,
     pub pad: [u8; 3],
 }
-
 impl From<&V3ManifestItemC> for V3ManifestItem {
     fn from(c: &V3ManifestItemC) -> Self {
         Self {
@@ -54,8 +41,6 @@ impl From<&V3ManifestItemC> for V3ManifestItem {
         }
     }
 }
-
-/// Read batch emitted by `sift_rs_f2b_v3_scan_plan`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct V3ReadBatchC {
@@ -63,15 +48,10 @@ pub struct V3ReadBatchC {
     pub runs_cnt: u32,
     pub pad: u32,
 }
-
-/// # Safety
-/// `items` covers `n` entries.
 unsafe fn converted<C, T: for<'a> From<&'a C>>(items: *const C, n: u32) -> Vec<T> {
-    // SAFETY: length is the caller's contract.
     let items = unsafe { opt_slice(items, n as usize) };
     items.iter().map(T::from).collect()
 }
-
 fn c_to_abs_cell(c: CSiftScopeAbsorbedCell) -> AbsorbedCellRec {
     AbsorbedCellRec {
         granule: c.granule,
@@ -81,15 +61,6 @@ fn c_to_abs_cell(c: CSiftScopeAbsorbedCell) -> AbsorbedCellRec {
         val: c.val as i64,
     }
 }
-
-// ---------------------------------------------------------------------------
-// 1. Absorb & Delta-Cell Diffing (`f2b_pg_hooks7_ext.c`)
-// ---------------------------------------------------------------------------
-
-/// Computes fresh settled dead rows not yet absorbed (`sift_f2b_hook_absorb_run`).
-///
-/// # Safety
-/// Input slices cover declared counts; `out_rows` has capacity `ndg + 1`.
 pub(crate) unsafe fn sift_rs_f2b_absorb_fresh_rows(
     dg_rows: *const u16,
     dg_settled: *const bool,
@@ -99,7 +70,6 @@ pub(crate) unsafe fn sift_rs_f2b_absorb_fresh_rows(
     inject_live: bool,
     out_rows: *mut u16,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dr, ds, ao) = (
             opt_slice(dg_rows, ndg as usize),
@@ -113,11 +83,6 @@ pub(crate) unsafe fn sift_rs_f2b_absorb_fresh_rows(
         fresh.len() as u32
     }
 }
-
-/// Verifies sorted `absorbed` rows are a subset of sorted `dg_rows` (`sift_f2b_hook_absorbed_verify_run`).
-///
-/// # Safety
-/// Slices cover declared counts; `bad_row_out` writable.
 pub(crate) unsafe fn sift_rs_f2b_verify_absorbed_subset(
     absorbed: *const u16,
     na: u32,
@@ -125,7 +90,6 @@ pub(crate) unsafe fn sift_rs_f2b_verify_absorbed_subset(
     ndg: u32,
     bad_row_out: &mut u16,
 ) -> bool {
-    // SAFETY: slices bounded by caller counts.
     let (ab, dg) = unsafe {
         (
             opt_slice(absorbed, na as usize),
@@ -140,11 +104,6 @@ pub(crate) unsafe fn sift_rs_f2b_verify_absorbed_subset(
         }
     }
 }
-
-/// Diffs old vs new sorted absorbed cell lists (`sift_f2b_hook_absorb_deltas_run`).
-///
-/// # Safety
-/// Slices cover declared counts; output pointers writable.
 pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
     old_cells: *const CSiftScopeAbsorbedCell,
     nold: u32,
@@ -153,7 +112,6 @@ pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
     moved_out: &mut *mut u64,
     nmoved_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: slices bounded by caller counts.
     let (oc, nc) = unsafe {
         (
             opt_slice(old_cells, nold as usize),
@@ -172,11 +130,6 @@ pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
     *nmoved_out = mv.len() as u32;
     Ok(())
 }
-
-/// Checks `f2b_plain_meas` in safe Rust.
-///
-/// # Safety
-/// `ring_leaves` covers `nrings`; `dim_leaves` covers `ndims`.
 pub(crate) unsafe fn sift_rs_f2b_plain_meas_leaf(
     leaf: i32,
     member_leaf: i32,
@@ -187,7 +140,6 @@ pub(crate) unsafe fn sift_rs_f2b_plain_meas_leaf(
     dim_leaves: *const i32,
     ndims: u32,
 ) -> bool {
-    // SAFETY: slices bounded by caller counts.
     let (rl, dl) = unsafe {
         (
             opt_slice(ring_leaves, nrings as usize),
@@ -196,11 +148,6 @@ pub(crate) unsafe fn sift_rs_f2b_plain_meas_leaf(
     };
     is_plain_measure_leaf(leaf, member_leaf, time_leaf, excl_leaf, rl, dl)
 }
-
-// ---------------------------------------------------------------------------
-// 2. COW Unretained Extents & Root Validation (`f2b_pg_hooks14.c`)
-// ---------------------------------------------------------------------------
-
 fn ext_slice_to_refs(sl: &[CScopeChunkExtent]) -> Vec<CowExtentRef> {
     sl.iter()
         .map(|e| CowExtentRef {
@@ -210,11 +157,6 @@ fn ext_slice_to_refs(sl: &[CScopeChunkExtent]) -> Vec<CowExtentRef> {
         })
         .collect()
 }
-
-/// Returns indices of unretained extents to release (`sift_f2b_hook_cow_part_blocks_run`).
-///
-/// # Safety
-/// Slices cover declared counts; outputs writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_cow_unretained_extents(
     extents: *const CScopeChunkExtent,
@@ -228,7 +170,6 @@ pub(crate) unsafe fn sift_rs_f2b_cow_unretained_extents(
     idx_out: &mut *mut u32,
     nidx_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: slices bounded by caller counts.
     let (ex, kp) = unsafe {
         (
             opt_slice(extents, nextents as usize),
@@ -247,8 +188,6 @@ pub(crate) unsafe fn sift_rs_f2b_cow_unretained_extents(
     *nidx_out = drop.len() as u32;
     Ok(())
 }
-
-/// Validates COW root header fields (`f2b_read_root`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_cow_validate_root_hdr(
     magic: u32,
@@ -275,15 +214,6 @@ pub(crate) fn sift_rs_f2b_cow_validate_root_hdr(
         sec_len,
     )
 }
-
-// ---------------------------------------------------------------------------
-// 3. V3 Partition Scan Planning (`f2b_pg_hooks12.c`)
-// ---------------------------------------------------------------------------
-
-/// Plans dirty/skipped partitions and run-read batches (`f2b_v3_scan`).
-///
-/// # Safety
-/// All slices cover declared counts; output pointers writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
     pdirs: *const CScopePartitionV3,
@@ -304,7 +234,6 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
     skipped_rows_out: &mut u64,
     skipped_nparts_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (pds, mrs, fp_sl) = (
             converted::<_, V3PartDirItem>(pdirs, npd),
@@ -326,7 +255,6 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
         } else {
             alloc_copy_host(&batches)?
         };
-
         if nmr > 0 {
             opt_slice_mut(mr_dirty_out, nmr as usize).copy_from_slice(&plan.mr_dirty);
         }
@@ -338,24 +266,13 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
         *dirty_nman_out = plan.dirty_nman;
         *skipped_rows_out = plan.skipped_rows;
         *skipped_nparts_out = plan.skipped_nparts;
-
         Ok(())
     }
 }
-
-// ---------------------------------------------------------------------------
-// 4. Pair-Map Dedup, Flat Object Rebuild & Pair-Pages Layout (`f2b_pg_hooks11.c`)
-// ---------------------------------------------------------------------------
-
-/// Sorts and deduplicates `SiftScopeMemberKey` in place (`f2b_patch_with`).
-///
-/// # Safety
-/// `pairs` covers `n` elements.
 pub(crate) unsafe fn sift_rs_f2b_sort_dedup_mkeys(pairs: *mut CSiftScopeMemberKey, n: u32) -> u32 {
     if n == 0 || pairs.is_null() {
         return 0;
     }
-    // SAFETY: `pairs` covers `n` elements.
     let sl = unsafe { opt_slice_mut(pairs, n as usize) };
     let mut vec: Vec<(i64, i64)> = sl.iter().map(|p| (p.member, p.key)).collect();
     let u = sort_dedup_member_keys(&mut vec);
@@ -364,11 +281,6 @@ pub(crate) unsafe fn sift_rs_f2b_sort_dedup_mkeys(pairs: *mut CSiftScopeMemberKe
     }
     u as u32
 }
-
-/// Builds flat `(member, key)` buffer for `f2b_obj_from_meta`.
-///
-/// # Safety
-/// Input slices cover declared counts; `flat_out` holds `live_npairs + nold_pairs`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_obj_from_meta_flat(
     live_members: *const i64,
@@ -384,7 +296,6 @@ pub(crate) unsafe fn sift_rs_f2b_obj_from_meta_flat(
     nold_pairs: u32,
     flat_out: *mut CSiftScopeMemberKey,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (lm, lo, lord, lk, ch, op) = (
             opt_slice(live_members, nmembers as usize),
@@ -405,11 +316,6 @@ pub(crate) unsafe fn sift_rs_f2b_obj_from_meta_flat(
         flat.len() as u64
     }
 }
-
-/// Computes B-tree fence levels for `F2bPPages` (`f2b_pil`).
-///
-/// # Safety
-/// `cnt_out` and `base_out` cover 5 elements; `top_out` writable.
 pub(crate) unsafe fn sift_rs_f2b_pair_pages_layout(
     nmembers: u32,
     fan: u32,
@@ -418,18 +324,12 @@ pub(crate) unsafe fn sift_rs_f2b_pair_pages_layout(
     base_out: *mut u64,
 ) {
     let (top, cnt, base) = pair_pages_index_layout(nmembers, fan);
-    // SAFETY: output buffers sized to 5.
     unsafe {
         *top_out = top;
         opt_slice_mut(cnt_out, 5).copy_from_slice(&cnt);
         opt_slice_mut(base_out, 5).copy_from_slice(&base);
     }
 }
-
-/// Scans `offsets`/`ords` for `nsingle` and `repeat` (`sift_f2b_hook_pair_share_run`).
-///
-/// # Safety
-/// `offsets` covers `nmembers + 1`; `ords` covers `npairs`; outputs writable.
 pub(crate) unsafe fn sift_rs_f2b_pair_share_stats(
     offsets: *const u64,
     nmembers: u32,
@@ -438,7 +338,6 @@ pub(crate) unsafe fn sift_rs_f2b_pair_share_stats(
     nsingle_out: &mut u32,
     repeat_out: &mut bool,
 ) {
-    // SAFETY: slices bounded by caller counts.
     let (off, ord) = unsafe {
         (
             opt_slice(offsets, nmembers as usize + 1),
@@ -449,15 +348,6 @@ pub(crate) unsafe fn sift_rs_f2b_pair_share_stats(
     *nsingle_out = ns;
     *repeat_out = rep;
 }
-
-// ---------------------------------------------------------------------------
-// 5. Entity-Batch Member Matching (`f2b_pg_hooks8b.c`)
-// ---------------------------------------------------------------------------
-
-/// Filters granule rows matching a batch of member IDs (`sift_f2b_hook_members_cubes_batch_run`).
-///
-/// # Safety
-/// Input slices cover declared counts; outputs hold `nrows`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
     members_query: *const i64,
@@ -472,7 +362,6 @@ pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
     rw_out: *mut u16,
     ow_out: *mut u16,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nr = nrows as usize;
         let (mq, rm, rmn, rex, gn) = (
@@ -495,16 +384,6 @@ pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
         sm.len() as u32
     }
 }
-
-// ---------------------------------------------------------------------------
-// 6. Readiness Retired Classification & Tail COW-Dir Patch (`f2b_pg_hooks9.c`)
-// ---------------------------------------------------------------------------
-
-/// Extracts retired generations and checks if bridge coverage is needed
-/// (`sift_f2b_hook_readiness_eval_uncached`).
-///
-/// # Safety
-/// Slices cover declared counts; `ret_out` holds `nmeta`.
 pub(crate) unsafe fn sift_rs_f2b_readiness_retired(
     live_gens: *const u64,
     nlive: u32,
@@ -514,19 +393,16 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_retired(
     ret_out: *mut u64,
     nret_out: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (lg, mg) = (
             opt_slice(live_gens, nlive as usize),
             opt_slice(meta_gens, nmeta as usize),
         );
         let (ret, need) = classify_readiness_retired(lg, mg, npartitions);
-
         if !ret.is_empty() {
             opt_slice_mut(ret_out, ret.len()).copy_from_slice(&ret);
         }
         *nret_out = ret.len() as u32;
-
         need
     }
 }

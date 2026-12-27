@@ -1,45 +1,31 @@
-//! Rust implementation of partitioned aggregate planning (`part`), replacing
-//! `src/host_pg/agg_plan_pl_part.c`.
-
 #![cfg(feature = "host-pg")]
-
+use crate::hooks::cschema_serialize_vec;
+use crate::plan::abi::rewrite::{CAggPlan, CSiftScopeLayout, CSiftScopeLayoutDim};
+use crate::plan::abi::scope::CSiftScopeLayoutRollup;
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
 use crate::plan::host::invoke;
+use crate::plan::host::rewrite::node_get;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
-
 use sift_host::SiftError;
-
-use crate::hooks::cschema_serialize_vec;
-
-use crate::plan::abi::rewrite::{CAggPlan, CSiftScopeLayout, CSiftScopeLayoutDim};
-use crate::plan::abi::scope::CSiftScopeLayoutRollup;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
-use crate::plan::host::rewrite::node_get;
-
 fn push_bytes(s: &mut Vec<u8>, ptr: *const u8, len: usize) {
     if len == 0 || ptr.is_null() {
         return;
     }
-    // SAFETY: caller ensures `ptr` points to `len` readable bytes.
     s.extend_from_slice(unsafe { core::slice::from_raw_parts(ptr, len) });
 }
-
 fn push_cstr(s: &mut Vec<u8>, p: *const c_char) {
     if p.is_null() {
         s.extend_from_slice(&(-1i32).to_le_bytes());
         return;
     }
-    // SAFETY: valid C string.
     let bytes = unsafe { CStr::from_ptr(p) }.to_bytes();
     s.extend_from_slice(&(bytes.len() as i32).to_le_bytes());
     s.extend_from_slice(bytes);
 }
-
 pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if p.sch.leaves.is_null() {
             return Ok(Vec::new());

@@ -1,5 +1,3 @@
-//! C-ABI SIMD kernel tables backed by `sift-simd`.
-
 pub mod agg_kern;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod agg_kern_avx2;

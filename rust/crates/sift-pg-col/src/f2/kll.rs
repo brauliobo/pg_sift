@@ -1,25 +1,15 @@
-//! Live C-ABI cutover for `src/col/f2/kll/kll.c` (`sift_f2_kll_*`).
-//!
-//! All sketch type validation, column sorting, seeded sketch lifecycle,
-//! column/granule value feeding, section assembly, section verification, and
-//! part-level sketch merging live in Rust, backed by `sift_ffi::{kll,kll_wire}`
-//! and `sift-sketches`.
-
+use crate::f2::gpu_chunk::SIFT_CELL_F8;
+use crate::host::types::{CGranuleView, CPartDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
     TIMESTAMPTZOID,
 };
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result;
-
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::f2::gpu_chunk::SIFT_CELL_F8;
-use crate::host::types::CGranuleView;
-use crate::host::types::CPartDesc;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_core::{c::sift_host_alloc, c::sift_host_free};
 use sift_pg_core::{
     kll::SiftKll, kll::SiftKllSecIn, kll::SiftKllSpecCol, kll::sift_kll_add, kll::sift_kll_free,
@@ -28,7 +18,6 @@ use sift_pg_core::{
 use sift_pg_core::{
     kll_wire::sift_kll_sec_build, kll_wire::sift_kll_sec_check, kll_wire::sift_kll_sec_find,
 };
-
 pub const SIFT_F2_KLL_MAX_COLS: usize = 256;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_F2_KLL_DIRTY_PPM;
@@ -36,7 +25,6 @@ pub use crate::abi::consts::SIFT_F2_KLL_DIRTY_PPM;
 pub use crate::abi::consts::SIFT_KLL_K_DEFAULT;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_KLL_WHOLE_PART;
-
 /// C-ABI mirror of `SiftF2KllCols` in `src/col/f2/kll/kll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -46,7 +34,6 @@ pub struct CSiftF2KllCols {
     pub k: [u16; SIFT_F2_KLL_MAX_COLS],
     pub typid: [u32; SIFT_F2_KLL_MAX_COLS],
 }
-
 /// C-ABI mirror of `SiftF2KllBuild` in `src/col/f2/kll/kll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -57,7 +44,6 @@ pub struct CSiftF2KllBuild {
     pub typid: *const u32,
     pub sk: *mut SiftKll,
 }
-
 /// C-ABI mirror of `SiftF2KllSec` in `src/col/f2/kll/kll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -65,7 +51,6 @@ pub struct CSiftF2KllSec {
     pub data: *mut u8,
     pub len: u32,
 }
-
 /// Prefix of `SiftColIn` (fields used by `sift_f2_kll_add_col`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -81,11 +66,9 @@ pub struct CSiftColInPrefix {
     pub key_leaf: bool,
     pub scale: u8,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftF2KllCols>() == 2052);
 const _: () = assert!(core::mem::size_of::<CSiftF2KllBuild>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftF2KllSec>() == 16);
-
 unsafe fn sift_r3_kll_granule_read_col(
     v: *const CGranuleView,
     col: c_int,
@@ -94,7 +77,6 @@ unsafe fn sift_r3_kll_granule_read_col(
     isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: direct Rust calls to `sift_rs_granule_f8` / `sift_rs_granule_ints`.
     unsafe {
         if is_f8 {
             crate::guard::run_ffi(err, || {
@@ -107,15 +89,12 @@ unsafe fn sift_r3_kll_granule_read_col(
         }
     }
 }
-
 unsafe fn sift_r3_kll_part_add_section(
     secs: *mut c_void,
     nsec: *mut c_int,
     sec: *mut u8,
     len: u32,
 ) {
-    // `SEC_KLL = 0x020C`.
-    // SAFETY: direct Rust call to `sift_part_add_section`.
     unsafe {
         crate::host::f2_part::sift_part_add_section(
             secs.cast(),
@@ -128,13 +107,9 @@ unsafe fn sift_r3_kll_part_add_section(
         );
     }
 }
-
 unsafe fn sift_r3_kll_part_has_section(part: *const c_void) -> bool {
-    // `SEC_KLL = 0x020C`.
-    // SAFETY: direct Rust call to `sift_part_section`.
     unsafe { !crate::host::f2_part::sift_part_section(part.cast(), 0x020C).is_null() }
 }
-
 unsafe fn sift_r3_kll_part_read_section(
     rel: *mut HostRel,
     part: *const c_void,
@@ -143,7 +118,6 @@ unsafe fn sift_r3_kll_part_read_section(
     part_gen_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `part` is a valid `CSiftPart`; `SEC_KLL = 0x020C`.
     unsafe {
         *data_out = ptr::null_mut();
         *len_out = 0;
@@ -161,12 +135,10 @@ unsafe fn sift_r3_kll_part_read_section(
         st
     }
 }
-
 use crate::{
     host::f2_store::sift_r3_kll_damage_data, host::f2_store::sift_r3_kll_parse_sketch_cols,
     host::f2_store::sift_r3_kll_resolve_index_col,
 };
-
 pub extern "C" fn sift_f2_kll_type_ok(typid: u32) -> bool {
     matches!(
         typid,
@@ -181,8 +153,6 @@ pub extern "C" fn sift_f2_kll_type_ok(typid: u32) -> bool {
             | TIMESTAMPTZOID
     )
 }
-
-/// # Safety
 fn parse_kll_spec_cols(
     spec: *const c_char,
 ) -> Result<([SiftKllSpecCol; 2 * SIFT_F2_KLL_MAX_COLS], u32), SiftError> {
@@ -197,32 +167,18 @@ fn parse_kll_spec_cols(
     unsafe { sift_r3_kll_parse_sketch_cols(spec, cols.as_mut_ptr(), &mut n) }?;
     Ok((cols, n))
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_kll_validate`.
-///
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_kll_validate`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_validate(value: *const c_char) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_f2_kll_validate(value))
     };
 }
-
-/// # Safety
-/// `value` is null or a valid NUL-terminated C string; `err` writable.
 pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char) -> Result<(), SiftError> {
     if !value.is_null() {
         let _ = parse_kll_spec_cols(value)?;
     }
     Ok(())
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_kll_columns`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_kll_columns`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_columns(
     index: *mut HostRel,
@@ -230,23 +186,18 @@ pub unsafe extern "C" fn sift_f2_kll_columns(
     sketches: *const c_char,
     out: *mut CSiftF2KllCols,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
             sift_rs_f2_kll_columns(index, r, sketches, out)
         });
     }
 }
-
-/// # Safety
-/// `index` valid; `r` null or valid; `sketches` valid C string; `out` null or writable; `err` writable.
 pub unsafe fn sift_rs_f2_kll_columns(
     index: *mut HostRel,
     r: *const c_void,
     sketches: *const c_char,
     out: *mut CSiftF2KllCols,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cols, n) = parse_kll_spec_cols(sketches)?;
         if !out.is_null() {
@@ -256,13 +207,11 @@ pub unsafe fn sift_rs_f2_kll_columns(
             if !c.kll {
                 continue;
             }
-            let mut typid = 0u32;
-            let mut leaf = 0;
+            let (mut typid, mut leaf) = (0u32, 0);
             sift_r3_kll_resolve_index_col(index, r, c, &mut typid, &mut leaf)?;
             if r.is_null() || out.is_null() {
                 continue;
             }
-
             let o = &mut *out;
             let mut at = o.n as usize;
             o.n += 1;
@@ -279,34 +228,24 @@ pub unsafe fn sift_rs_f2_kll_columns(
         Ok(())
     }
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_kll_begin`.
-///
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_kll_begin`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_begin(
     cxt: *mut HostMemCtx,
     cols: *const CSiftF2KllCols,
     part_gen: u64,
 ) -> *mut CSiftF2KllBuild {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
             sift_rs_f2_kll_begin(cxt, cols, part_gen, out)
         })
     }
 }
-
-/// # Safety
-/// `cxt` valid `MemoryContext`; `cols` valid; `out` and `err` writable.
 pub unsafe fn sift_rs_f2_kll_begin(
     cxt: *mut HostMemCtx,
     cols: *const CSiftF2KllCols,
     part_gen: u64,
     out: *mut *mut CSiftF2KllBuild,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let b_ptr = sift_host_alloc(
@@ -341,7 +280,6 @@ pub unsafe fn sift_rs_f2_kll_begin(
                 &eb,
             ));
         }
-
         *b_ptr = CSiftF2KllBuild {
             cxt,
             n: c.n,
@@ -360,18 +298,13 @@ pub unsafe fn sift_rs_f2_kll_begin(
             }
         }
         *out = b_ptr;
-
         Ok(())
     }
 }
-
-/// # Safety
-/// `b` must be a valid `SiftF2KllBuild` created by `sift_f2_kll_begin`.
 pub unsafe extern "C" fn sift_f2_kll_free(b: *mut CSiftF2KllBuild) {
     if b.is_null() {
         return;
     }
-    // SAFETY: frees each sketch and the build allocations.
     unsafe {
         let br = &*b;
         for i in 0..br.n.max(0) as usize {
@@ -381,9 +314,6 @@ pub unsafe extern "C" fn sift_f2_kll_free(b: *mut CSiftF2KllBuild) {
         sift_host_free(b);
     }
 }
-
-/// # Safety
-/// `b` and `c` must be valid pointers for `nrows` elements.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_add_col(
     b: *mut CSiftF2KllBuild,
@@ -391,10 +321,8 @@ pub unsafe extern "C" fn sift_f2_kll_add_col(
     c: *const CSiftColInPrefix,
     nrows: u32,
 ) {
-    // SAFETY: caller guarantees valid `b`, `slot < b.n`, and `c` arrays of `nrows`.
     unsafe {
-        let br = &*b;
-        let col = &*c;
+        let (br, col) = (&*b, &*c);
         let typid = *br.typid.add(slot as usize);
         let sk = br.sk.add(slot as usize);
         let mut div = 1.0f64;
@@ -427,34 +355,24 @@ pub unsafe extern "C" fn sift_f2_kll_add_col(
         }
     }
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_kll_add_granule`.
-///
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_kll_add_granule`.
 pub unsafe extern "C" fn sift_f2_kll_add_granule(
     b: *mut CSiftF2KllBuild,
     v: *const CGranuleView,
     kinds: *const c_int,
     scales: *const u8,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(ptr::null_mut(), || {
             sift_rs_f2_kll_add_granule(b, v, kinds, scales)
         });
     }
 }
-
-/// # Safety
-/// `b`, `v`, `kinds`, `scales` (null or valid) valid.
 pub unsafe fn sift_rs_f2_kll_add_granule(
     b: *mut CSiftF2KllBuild,
     v: *const CGranuleView,
     kinds: *const c_int,
     scales: *const u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nrows = usize::from((*(*v).hdr).nrows);
         let mut isnull = vec![false; nrows.max(1)];
@@ -468,7 +386,6 @@ pub unsafe fn sift_rs_f2_kll_add_granule(
             } else {
                 *scales.add(col)
             };
-
             host_result!(sift_r3_kll_granule_read_col(
                 v,
                 col as c_int,
@@ -493,33 +410,23 @@ pub unsafe fn sift_rs_f2_kll_add_granule(
         Ok(())
     }
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_kll_add_section`.
-///
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_kll_add_section`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_kll_add_section(
     b: *mut CSiftF2KllBuild,
     secs: *mut c_void,
     nsec: *mut c_int,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_f2_kll_add_section(b, secs, nsec)
         });
     }
 }
-
-/// # Safety
-/// `b`, `secs`, `nsec` valid.
 pub unsafe fn sift_rs_f2_kll_add_section(
     b: *mut CSiftF2KllBuild,
     secs: *mut c_void,
     nsec: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let br = &*b;
         let n = br.n.max(0) as usize;
@@ -539,18 +446,15 @@ pub unsafe fn sift_rs_f2_kll_add_section(
         Ok(())
     }
 }
-
 pub unsafe fn kll_load_impl(
     rel: *mut HostRel,
     part: *const c_void,
     out: *mut CSiftF2KllSec,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sift_r3_kll_part_has_section(part) {
             return Ok(false);
         }
-
         let mut eb = SiftErrBuf::zeroed();
         let (data, len, part_gen) = sift_pg_base::guard::host_out(
             (ptr::null_mut(), 0u64, 0u64),
@@ -558,61 +462,44 @@ pub unsafe fn kll_load_impl(
                 sift_r3_kll_part_read_section(rel, part, data, len, part_gen, eb)
             },
         )?;
-
         (*out).data = data;
         (*out).len = len as u32;
         if len > u64::from(u32::MAX) || !sift_kll_sec_check(data, len as u32) {
             let st = sift_r3_kll_damage_data(rel, part_gen, &mut eb);
             return Err(SiftError::from_err_buf(st, &eb));
         }
-
         Ok(true)
     }
 }
-
-/// Direct C-ABI entrypoint replacing `sift_f2_kll_load`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_kll_load`.
 pub unsafe extern "C" fn sift_f2_kll_load(
     rel: *mut HostRel,
     part: *const c_void,
     out: *mut CSiftF2KllSec,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, false, |found| {
             sift_rs_f2_kll_load(rel, part, out, found)
         })
     }
 }
-
-/// # Safety
-/// `rel`, `part`, `out`, `found_out` valid.
 pub unsafe fn sift_rs_f2_kll_load(
     rel: *mut HostRel,
     part: *const c_void,
     out: *mut CSiftF2KllSec,
     found_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees valid pointers.
-    let found = unsafe { kll_load_impl(rel, part, out)? };
-    // SAFETY: `found_out` is writable.
-    unsafe { *found_out = found };
-    Ok(())
+    unsafe {
+        let found = kll_load_impl(rel, part, out)?;
+        *found_out = found;
+        Ok(())
+    }
 }
-
-/// # Safety
-/// `sec` and `dst` must be valid pointers.
 pub unsafe extern "C" fn sift_f2_kll_merge_col(
     sec: *const CSiftF2KllSec,
     col: u16,
     dst: *mut SiftKll,
 ) -> bool {
-    let mut blob = ptr::null();
-    let mut len = 0u32;
-    let mut n = 0u64;
-    // SAFETY: caller guarantees valid `sec` and `dst`.
+    let (mut blob, mut len, mut n) = (ptr::null(), 0u32, 0u64);
     unsafe {
         sift_kll_sec_find(
             (*sec).data,
@@ -625,9 +512,6 @@ pub unsafe extern "C" fn sift_f2_kll_merge_col(
         ) && sift_kll_merge_wire(dst, blob, len)
     }
 }
-
-/// # Safety
-/// `b`, `rel`, `part`, `desc`, `ok_out`, `err` valid.
 pub unsafe fn sift_rs_f2_kll_merge_part(
     b: *mut CSiftF2KllBuild,
     rel: *mut HostRel,
@@ -635,7 +519,6 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
     desc: *const CPartDesc,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut sec = CSiftF2KllSec {
             data: ptr::null_mut(),
@@ -650,15 +533,12 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
         } else {
             false
         };
-        let mut ok = loaded;
-        let br = &*b;
+        let (mut ok, br) = (loaded, &*b);
         let n = br.n.max(0) as usize;
         if ok {
             let cols = slice::from_raw_parts(br.col, n);
             for &col in cols {
-                let mut blob = ptr::null();
-                let mut len = 0u32;
-                let mut cnt = 0u64;
+                let (mut blob, mut len, mut cnt) = (ptr::null(), 0u32, 0u64);
                 if !sift_kll_sec_find(
                     sec.data,
                     sec.len,

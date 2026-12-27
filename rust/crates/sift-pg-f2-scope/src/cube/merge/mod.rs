@@ -1,15 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/merge.c`.
-//!
-//! Disjoint-granule scope summary merger (`sift_scope_merge`,
-//! `sift_scope_merge_with`, `sift_scope_merge_key_range`) with sequential read
-//! windows for stream-backed metadata sections.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_EM_DAY_MASKS,
@@ -45,13 +33,14 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::{palloc, pfree, set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod serial;
-
 pub(crate) use serial::{
     sift_rs_f2a_merge_keys_serial, sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with,
 };
-
 const LAYOUT_FLAGS: u32 = SIFT_SMETA_TOPK_WIDE
     | SIFT_SMETA_OFF64
     | SIFT_SMETA_L0_OFF64
@@ -62,11 +51,9 @@ const LAYOUT_FLAGS: u32 = SIFT_SMETA_TOPK_WIDE
     | SIFT_SMETA_PART_ALIGNED
     | SIFT_SMETA_NATIVE_V3
     | SIFT_SMETA_LIST_CUBE;
-
 const MERGE_SEC_WIN_BYTES: u64 = 16 * 1024;
 const MERGE_SEC_WIN_SLACK: u64 = 2 * 1024;
 use crate::f2::cube::common::SIFT_ENT_MONTH_MIN_ROWS;
-
 #[inline]
 pub(crate) unsafe fn scope_root_at(
     m: *const SiftScopeMetaC,
@@ -74,7 +61,6 @@ pub(crate) unsafe fn scope_root_at(
     out: &mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mr = &*m;
         let rsz = size_of::<SiftScopeL2RootC>() as u64;
@@ -82,7 +68,6 @@ pub(crate) unsafe fn scope_root_at(
             *out = *mr.roots.add(idx as usize);
             return SiftStatus::Ok;
         }
-
         sift_f2a_bytes_read(
             ptr::from_ref(&mr.l2),
             mr.roots_off + u64::from(idx) * rsz,
@@ -92,21 +77,17 @@ pub(crate) unsafe fn scope_root_at(
         )
     }
 }
-
 #[inline]
 unsafe fn merge_sample_peak(job: &SiftScopeMergeJobC, root_cx: *mut HostMemCtx) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !job.peak_bytes.is_null() {
             let cur = sift_f2a_mcxt_mem_allocated(root_cx, true) as u64;
-
             if cur > *job.peak_bytes {
                 *job.peak_bytes = cur;
             }
         }
     }
 }
-
 pub(crate) struct MergeL0 {
     job: *const SiftScopeMergeJobC,
     n: u32,
@@ -114,11 +95,6 @@ pub(crate) struct MergeL0 {
     first: u32,
     cur_off: u64,
 }
-
-/// Callback invoked by `SiftScopeSection.read` for merged L0 slice entries.
-///
-/// # Safety
-/// `arg` and `dst` (for `len` bytes) must be valid.
 pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
     arg: *mut MergeL0,
     off: u64,
@@ -126,7 +102,6 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
     dst: *mut SiftScopeL0SliceEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l0 = {
             sift_f2a_phase_visit_merge(0);
@@ -143,8 +118,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
         let job = &*l0.job;
         while len > 0 {
             let src = &*job.src.add(l0.source as usize);
-            let m = &*src.meta;
-            let i = pos - l0.first;
+            let (m, i) = (&*src.meta, pos - l0.first);
             let take = ((len / esz) as u32).min(m.hdr.nl0_slices - i);
             if take == 0 {
                 l0.first = pos;
@@ -184,7 +158,6 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
         SiftStatus::Ok
     }
 }
-
 unsafe fn merge_slices(
     job: &SiftScopeMergeJobC,
     out: *mut SiftScopeWriteC,
@@ -192,7 +165,6 @@ unsafe fn merge_slices(
     l0: &mut MergeL0,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2a_phase_visit_merge(1);
         l0.job = job;
@@ -211,9 +183,7 @@ unsafe fn merge_slices(
             }
             *base_s = l0.n;
             l0.n = total as u32;
-            let mut start = 0u64;
-            let mut bytes = 0u64;
-            let mut pos = 0u32;
+            let (mut start, mut bytes, mut pos) = (0u64, 0u64, 0u32);
             while pos < m.hdr.nl0_slices {
                 let mut batch = [SiftScopeL0SliceEntryC::default(); 64];
                 let mut hi = [0u32; 64];
@@ -259,7 +229,6 @@ unsafe fn merge_slices(
         SiftStatus::Ok
     }
 }
-
 fn stream_l0_run(
     out: *mut SiftScopeWriteC,
     m: &SiftScopeMetaC,
@@ -277,35 +246,25 @@ fn stream_l0_run(
             "scope merge: level-0 pool extends into its directory",
         );
     }
-    // SAFETY: streams contiguous L0 slice range.
     unsafe { sift_rs_f2a_scope_stream_range(out, &m.l0, start, bytes, err) }
 }
-
-/// Callback invoked by `sift_join_rec_copy_stream` to rebase impure slice IDs.
-///
-/// # Safety
-/// `arg` must point to a `u32` slice base.
 pub unsafe fn sift_rs_f2a_merge_sliced_ref(
     arg: *mut c_void,
     mut rf: SiftScopeGranRefC,
 ) -> SiftScopeGranRefC {
     if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
-        // SAFETY: `arg` points to `u32` slice base.
         rf.slice_id += unsafe { *arg.cast::<u32>() };
     }
     rf
 }
-
 unsafe fn find_first_root_ge(
     m: &SiftScopeMetaC,
     target: i64,
     pos_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let nkeys = (*m).hdr.nkeys;
-    let mut rbuf = SiftScopeL2RootC::default();
+    let (nkeys, mut rbuf) = ((*m).hdr.nkeys, SiftScopeL2RootC::default());
     let lo = match crate::f2::cube::lower_bound_u32(nkeys, |mid| {
-        // SAFETY: reads root `mid`.
         let st = unsafe { scope_root_at(m, mid, &mut rbuf, err) };
         if st.is_ok() {
             Ok(rbuf.scope_key < target)
@@ -319,9 +278,7 @@ unsafe fn find_first_root_ge(
     *pos_out = lo;
     SiftStatus::Ok
 }
-
 /* ---- Sequential read windows for stream-backed sections ---- */
-
 pub(crate) struct MergeSecWin {
     orig: SiftScopeSectionC,
     min_off: u64,
@@ -330,7 +287,6 @@ pub(crate) struct MergeSecWin {
     win_len: u32,
     buf: Vec<u8>,
 }
-
 impl MergeSecWin {
     fn empty() -> Self {
         Self {
@@ -342,7 +298,6 @@ impl MergeSecWin {
             buf: Vec::new(),
         }
     }
-
     fn init(&mut self, s: &SiftScopeSectionC, rel_min: u64, rel_end: u64) {
         self.orig = *s;
         self.min_off = s.off + rel_min;
@@ -352,7 +307,6 @@ impl MergeSecWin {
         self.buf.clear();
     }
 }
-
 pub(crate) struct MergeSrcWin {
     l2: MergeSecWin,
     l1_nodes: MergeSecWin,
@@ -367,7 +321,6 @@ pub(crate) struct MergeSrcWin {
     hi_abs: u64,
     has_l1_hi: bool,
 }
-
 impl MergeSrcWin {
     fn new() -> Self {
         Self {
@@ -386,11 +339,6 @@ impl MergeSrcWin {
         }
     }
 }
-
-/// Callback invoked by `SiftScopeSection.read` for `MergeSecWin`.
-///
-/// # Safety
-/// `arg` and `dst` (for `len` bytes) must be valid.
 pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
     arg: *mut MergeSecWin,
     abs_off: u64,
@@ -398,7 +346,6 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = {
             sift_f2a_phase_visit_merge(2);
@@ -420,9 +367,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
             && len <= u64::from(w.win_len) - (abs_off - w.win_off)
         {
             let start = (abs_off - w.win_off) as usize;
-
             ptr::copy_nonoverlapping(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
-
             return SiftStatus::Ok;
         }
         if w.buf.is_empty() {
@@ -448,17 +393,10 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
             return st;
         }
         let start = (abs_off - w.win_off) as usize;
-
         ptr::copy_nonoverlapping(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
-
         SiftStatus::Ok
     }
 }
-
-/// Callback invoked by `SiftScopeSection.read` for windowed L1 section.
-///
-/// # Safety
-/// `arg` and `dst` (for `len` bytes) must be valid.
 pub(crate) unsafe fn sift_rs_f2a_merge_win_l1_read(
     arg: *mut MergeSrcWin,
     off: u64,
@@ -466,7 +404,6 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_l1_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sw = {
             sift_f2a_phase_visit_merge(3);
@@ -481,11 +418,6 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_l1_read(
         }
     }
 }
-
-/// Callback invoked by `SiftScopeSection.read` for windowed EXCL section.
-///
-/// # Safety
-/// `arg` and `dst` (for `len` bytes) must be valid.
 pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
     arg: *mut MergeSrcWin,
     off: u64,
@@ -493,7 +425,6 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sw = {
             sift_f2a_phase_visit_merge(4);
@@ -516,13 +447,11 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
                 sw.excl_keys.max_end = sw.excl_keys.min_off + kbytes;
             }
             sw.has_excl_ft = true;
-
             ptr::copy_nonoverlapping(
                 ptr::from_ref(&sw.excl_ft).cast::<u8>(),
                 dst.cast::<u8>(),
                 fsz as usize,
             );
-
             return SiftStatus::Ok;
         }
         if sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
@@ -531,15 +460,12 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
                 dst.cast::<u8>(),
                 fsz as usize,
             );
-
             return SiftStatus::Ok;
         }
         sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.excl_keys), off, len, dst, err)
     }
 }
-
 unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {
-    // SAFETY: `sw` is valid and pinned in `Vec`.
     let swr = unsafe { &mut *sw };
     let (sec_cb, l1_cb, excl_cb, topk_blk_fn) = (
         sift_f2a_merge_sec_win_cb(),

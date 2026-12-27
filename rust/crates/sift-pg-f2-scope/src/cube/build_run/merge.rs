@@ -1,12 +1,10 @@
 use super::*;
-
 unsafe fn append_raw_rec(
     pool: *mut SiftScopePoolC,
     ord: u32,
     rec: &StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let h = RawHead {
             ord,
@@ -21,24 +19,20 @@ unsafe fn append_raw_rec(
         sift_rs_f2a_scpool_append(pool, rec.data.cast::<c_void>(), rec.len as u64, err)
     }
 }
-
 #[inline]
 fn run_start(v: &SiftBuildViewC, i: u32) -> u64 {
     if i == 0 {
         0
     } else {
-        // SAFETY: `i - 1 < nruns`.
         unsafe { *(*v.run_end_ptr).add((i - 1) as usize) }
     }
 }
-
 unsafe fn run_write(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_f2a_mcxt_switch(v.acc_cx);
         let mut flush_cx = ptr::null_mut();
@@ -53,8 +47,7 @@ unsafe fn run_write(
             return st;
         }
         let pool = raw_pool_at(v, *v.raw_at);
-        let nactive = (*v.nactive) as usize;
-        let nnodes = (*v.nnodes) as usize;
+        let (nactive, nnodes) = ((*v.nactive) as usize, (*v.nnodes) as usize);
         if nactive > 1 {
             let ks = core::slice::from_raw_parts_mut(*v.keys_ptr, nactive);
             ks.sort_unstable_by_key(|kp| (**kp).ord);
@@ -67,14 +60,12 @@ unsafe fn run_write(
                     .then_with(|| x.first_arrival.cmp(&y.first_arrival))
             });
         }
-
         let mut n = 0usize;
         let mut status = SiftStatus::Ok;
         let track_pc = sbld_track_pcontrib(v, sp);
         for i in 0..nactive {
             let k = *(*v.keys_ptr).add(i);
-            let k_ord = (*k).ord;
-            let first = n;
+            let (k_ord, first) = ((*k).ord, n);
             while n < nnodes && (*(*v.nodes_ptr).add(n)).pm_ord == k_ord {
                 n += 1;
             }
@@ -101,7 +92,6 @@ unsafe fn run_write(
                 if status.is_ok() {
                     sift_sbld_release_open_l1(k);
                     (*k).first_arrival = (*k).narrivals;
-
                     has_extra = true;
                 }
             }
@@ -147,10 +137,8 @@ unsafe fn run_write(
                 break;
             }
         }
-
         sift_f2a_mcxt_switch(v.acc_cx);
         sift_f2a_mcxt_delete(flush_cx);
-
         if status.is_ok() && n != nnodes {
             status = set_err(
                 err,
@@ -177,16 +165,10 @@ unsafe fn run_write(
         status
     }
 }
-
-/// FFI entrypoint for `sift_sbld_run_cut`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_run_cut(
     b: *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b);
@@ -206,10 +188,8 @@ pub unsafe fn sift_rs_f2a_sbld_run_cut(
         st
     }
 }
-
 unsafe fn cursor_head(c: &mut RawCursors, i: usize, err: *mut SiftErrBuf) -> SiftStatus {
     if c.off[i] < c.end[i] {
-        // SAFETY: reads `RawHead` at `c.off[i]`.
         unsafe {
             crate::f2::cube::read_pod_into(ptr::from_ref(&c.sec), c.off[i], &mut c.head[i], err)
         }
@@ -218,7 +198,6 @@ unsafe fn cursor_head(c: &mut RawCursors, i: usize, err: *mut SiftErrBuf) -> Sif
         SiftStatus::Ok
     }
 }
-
 unsafe fn cursors_open(
     v: &SiftBuildViewC,
     first: u32,
@@ -226,7 +205,6 @@ unsafe fn cursors_open(
     out: &mut RawCursors,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pool = raw_pool_at(v, *v.raw_at);
         let sec = sift_scpool_section(pool);
@@ -246,7 +224,6 @@ unsafe fn cursors_open(
         SiftStatus::Ok
     }
 }
-
 fn cursors_min(c: &RawCursors) -> Option<usize> {
     let mut at = None;
     let mut ord = u32::MAX;
@@ -258,7 +235,6 @@ fn cursors_min(c: &RawCursors) -> Option<usize> {
     }
     at
 }
-
 unsafe fn cursor_take(
     c: &mut RawCursors,
     i: usize,
@@ -268,7 +244,6 @@ unsafe fn cursor_take(
 ) -> SiftStatus {
     let hsz = size_of::<RawHead>() as u64;
     let len = u64::from(c.head[i].len);
-    // SAFETY: views record body bytes.
     let st = unsafe {
         sift_f2a_bytes_view(
             ptr::from_ref(&c.sec),
@@ -284,7 +259,6 @@ unsafe fn cursor_take(
     }
     st
 }
-
 unsafe fn fold_raw_for_merge(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -295,7 +269,6 @@ unsafe fn fold_raw_for_merge(
     folded_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rk = MaybeUninit::<RawKey>::zeroed();
         crate::try_status!(rd_bytes(
@@ -325,7 +298,6 @@ unsafe fn fold_raw_for_merge(
         SiftStatus::Ok
     }
 }
-
 unsafe fn emit_merged_key(
     v: &SiftBuildViewC,
     next: *mut SiftScopePoolC,
@@ -333,7 +305,6 @@ unsafe fn emit_merged_key(
     nodes: &[NodeRecC],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut rec = StringInfoDataC::default();
         strinfo_init(&mut rec);
@@ -358,7 +329,6 @@ unsafe fn emit_merged_key(
         status
     }
 }
-
 unsafe fn runs_merge_level(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
@@ -366,7 +336,6 @@ unsafe fn runs_merge_level(
     fan: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cur_at = *v.raw_at;
         let next = raw_pool_at(v, 1 - cur_at);
@@ -382,9 +351,7 @@ unsafe fn runs_merge_level(
             sift_f2a_mcxt_delete(merge_cx);
             return st;
         }
-
-        let total_runs = *v.nruns;
-        let mut nruns = 0u32;
+        let (total_runs, mut nruns) = (*v.nruns, 0u32);
         let mut c = RawCursors {
             sec: crate::f2::cube::empty_section(),
             off: Vec::new(),
@@ -420,8 +387,7 @@ unsafe fn runs_merge_level(
                         while status.is_ok() && c.head[j].ord == ord {
                             let h = c.head[j];
                             let off = c.off[j];
-                            let mut owned = ptr::null_mut();
-                            let mut p = ptr::null();
+                            let (mut owned, mut p) = (ptr::null_mut(), ptr::null());
                             status = cursor_take(&mut c, j, &mut owned, &mut p, err);
                             if status.is_ok() {
                                 status = sift_host_check_interrupts(err);
@@ -471,7 +437,6 @@ unsafe fn runs_merge_level(
                     if status.is_ok() && !k.is_null() && ((*k).narrivals > 0 || !nodes.is_empty()) {
                         status = emit_merged_key(v, next, k, &nodes, err);
                     }
-
                     sift_f2a_mcxt_switch(old_cx);
                     sift_f2a_mcxt_reset(merge_cx);
                 }
@@ -480,36 +445,26 @@ unsafe fn runs_merge_level(
                 if !sp.partial {
                     sift_f2a_progress_build_count((first + fan).min(total_runs), total_runs);
                 }
-
                 *(*v.run_end_ptr).add(nruns as usize) = (*next).len;
-
                 nruns += 1;
             }
             first += fan;
         }
-
         sift_f2a_mcxt_delete(merge_cx);
         if status.is_ok() {
             sift_scpool_close(raw_pool_at(v, cur_at));
             *v.raw_at = 1 - cur_at;
             *v.nruns = nruns;
-
             status = sift_rs_f2a_scpool_seal(next, err);
         }
         status
     }
 }
-
-/// FFI entrypoint for `sift_sbld_runs_end`.
-///
-/// # Safety
-/// `b` must be valid; `out` may be null.
 pub unsafe fn sift_rs_f2a_sbld_runs_end(
     b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp) = {
             let v = bld_view(b);
@@ -536,25 +491,17 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
                 crate::try_status!(runs_merge_level(b, &v, &sp, fan, err));
             }
         }
-
         let p = raw_pool_at(&v, *v.raw_at);
         let cap_slots = sift_scpool_read_slots((*v.env_cap / 4) as u64, (*p).spill.blk).max(2);
         (*p).spill.nslots = cap_slots.min((*v.nruns).min(fan).max(1));
-
         sift_rs_f2a_sbld_emit(b, out, sp.output, err)
     }
 }
-
-/// FFI entrypoint for `sift_sbld_raw_open`.
-///
-/// # Safety
-/// `b` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_raw_open(
     b: *const crate::cube::abi::RustScopeBuild,
     out: &mut *mut SiftSbldRawIterState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = bld_view(b.cast_mut());
         let nruns = *v.nruns;
@@ -571,11 +518,6 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_raw_next`.
-///
-/// # Safety
-/// `b`, `it`, `l1_sec`, `nodes`, `nnodes`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_raw_next(
     b: *mut crate::cube::abi::RustScopeBuild,
     it: *mut SiftSbldRawIterState,
@@ -585,7 +527,6 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
     out: *mut *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp, itr) = {
             let v = bld_view(b);
@@ -604,15 +545,13 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
             (*pool).limit = *v.budget as u64;
         }
         sift_scpool_attach_budget(pool, *v.pool_budget_ptr);
-
         let ord = itr.c.head[first_i].ord;
         let mut k = ptr::null_mut();
         crate::try_status!(sift_rs_f2a_sbld_key_new(b, ord, &mut k, err));
         for i in first_i..itr.c.head.len() {
             while itr.c.head[i].ord == ord {
                 let len = itr.c.head[i].len;
-                let mut owned = ptr::null_mut();
-                let mut p = ptr::null();
+                let (mut owned, mut p) = (ptr::null_mut(), ptr::null());
                 crate::try_status!(cursor_take(&mut itr.c, i, &mut owned, &mut p, err));
                 let mut r = RawRd {
                     p: p.cast::<u8>(),
@@ -631,22 +570,14 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
                 crate::try_status!(cursor_head(&mut itr.c, i, err));
             }
         }
-
         *nodes = sift_scpool_section(pool);
         *nnodes = ((*pool).len / (size_of::<NodeRecC>() as u64)) as u32;
         *out = k;
-
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_raw_close`.
-///
-/// # Safety
-/// `it` must be null or returned by `sift_rs_f2a_sbld_raw_open`.
 pub unsafe fn sift_rs_f2a_sbld_raw_close(it: *mut SiftSbldRawIterState) {
     if !it.is_null() {
-        // SAFETY: drops boxed iterator state.
         unsafe { drop(Box::from_raw(it)) };
     }
 }

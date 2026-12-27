@@ -1,27 +1,4 @@
-//! Pure-Rust scope public entrypoint & layout discovery runtime
-//! (replaces 100% of `src/col/f2/scope/scope.c`).
-
 #![allow(private_interfaces)]
-
-use crate::scope::store::pg::sift_pg_w4_close_reader;
-use crate::scope::store::pg::sift_pg_w4_index_close_nolock;
-use crate::scope::store::pg::sift_pg_w4_plan_map_put;
-use crate::scope::store::pg::sift_pg_w4_rel_close_nolock;
-use crate::scope::store::pg::sift_pg_w4_table_close_nolock;
-use crate::scope::store::pg::sift_pg_w4_try_index_open;
-use crate::scope::store::pg::sift_pg_w4_xs_fallback;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::INVALID_OID;
-use sift_abi::{HostRel, SiftStatus};
-
-use crate::f2::cube::abi::{SiftScopeBaseBinsC, SiftScopeMetaC, SiftScopeNeedMaskC};
-use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_ensure_topk};
-use sift_pg_base::pg::frame::pg_rs_call;
-
 use super::super::caches::CSiftScopeSpan;
 use super::super::cur_twohop::sift_rs_f2b_layout_apply_base_bins;
 use super::super::io_api::sift_scope_plan_synopsis_fill_layout;
@@ -30,57 +7,60 @@ use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::scan_storage::CSiftScopeStorage;
 use super::super::storage_api::sift_scope_storage_ref;
 use super::super::structs::CScopeHandle;
-use crate::scope::store::cfg::maps::sift_f2s_bind_maps;
-use crate::scope::store::cfg::maps::sift_f2s_kept;
-use crate::scope::store::cfg::maps::sift_f2s_maps_possible;
-use crate::scope::store::cfg::maps::sift_f2s_plain_leaf;
-use crate::scope::store::cfg::maps::sift_f2s_ring_kind;
-use crate::scope::store::cfg::maps::sift_f2s_supported;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::cfg::structs::CScopeMapMeasures;
-use crate::scope::store::cfg::structs::sift_pg_scope_spec_at;
-use crate::scope::store::cfg::structs::sift_pg_store_is_table;
+use super::*;
+use crate::f2::cube::abi::{SiftScopeBaseBinsC, SiftScopeMetaC, SiftScopeNeedMaskC};
+use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_ensure_topk};
+use crate::scope::store::cfg::maps::{
+    sift_f2s_bind_maps, sift_f2s_kept, sift_f2s_maps_possible, sift_f2s_plain_leaf,
+    sift_f2s_ring_kind, sift_f2s_supported,
+};
+use crate::scope::store::cfg::structs::{
+    CScopeCfgFull, CScopeMapMeasures, sift_pg_scope_spec_at, sift_pg_store_is_table,
+};
 use crate::scope::store::cow::api::sift_f2_scope_open_ref;
 use crate::scope::store::lineage::api::sift_f2s_dims_layout;
-use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
-
-use super::*;
-
-/// Replaces `sift_f2_scope_need` (`src/col/f2/scope/scope.c`).
+use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
+use crate::scope::store::pg::sift_pg_w4_close_reader;
+use crate::scope::store::pg::{
+    sift_pg_w4_index_close_nolock, sift_pg_w4_plan_map_put, sift_pg_w4_rel_close_nolock,
+    sift_pg_w4_table_close_nolock, sift_pg_w4_try_index_open, sift_pg_w4_xs_fallback,
+};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::col::SIFT_COLS_INT;
+use sift_abi::pg::INVALID_OID;
+use sift_abi::{HostRel, SiftStatus};
+use sift_pg_base::pg::frame::pg_rs_call;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_need(sc: *const CScopeHandle) -> SiftScopeNeedMaskC {
     unsafe { (*(*sc).entity.arg).need }
 }
-
-/// Replaces `sift_f2_scope_close` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_close(sc: *mut CScopeHandle) {
-    let (heap, rel) = unsafe { ((*sc).heap, (*sc).rel) };
-    let own_heap = heap != rel;
     unsafe {
-        pg_rs_call(rel, |eb| sift_pg_w4_close_reader(sc, eb));
-        let summary = (*sc).summary;
-        if !summary.is_null() {
-            sift_pg_w4_horizon_end(summary.cast());
-            sift_pg_w4_horizon_end(rel);
-            sift_pg_w4_rel_close_nolock(summary.cast());
-        }
-        let cx = (*sc).cx;
-        pg_rs_call(ptr::null_mut(), |eb| sift_host_pg_mcxt_delete(cx, eb));
-        if own_heap {
-            sift_pg_w4_table_close_nolock(heap);
+        let (heap, rel) = ((*sc).heap, (*sc).rel);
+        let own_heap = heap != rel;
+        {
+            pg_rs_call(rel, |eb| sift_pg_w4_close_reader(sc, eb));
+            let summary = (*sc).summary;
+            if !summary.is_null() {
+                sift_pg_w4_horizon_end(summary.cast());
+                sift_pg_w4_horizon_end(rel);
+                sift_pg_w4_rel_close_nolock(summary.cast());
+            }
+            let cx = (*sc).cx;
+            pg_rs_call(ptr::null_mut(), |eb| sift_host_pg_mcxt_delete(cx, eb));
+            if own_heap {
+                sift_pg_w4_table_close_nolock(heap);
+            }
         }
     }
 }
-
-/// Replaces `sift_f2_scope_rings` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_rings(sc: *mut CScopeHandle) -> bool {
     unsafe { sift_scope_meta_ensure_topk(&raw mut (*sc).meta) }
 }
-
-/// Replaces `sift_f2_scope_ring_of` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_ring_of(sc: *const CScopeHandle, col: i32) -> i32 {
     let s = unsafe { &*sc };
@@ -91,40 +71,35 @@ pub unsafe extern "C" fn sift_f2_scope_ring_of(sc: *const CScopeHandle, col: i32
     }
     -1
 }
-
-/// Replaces `sift_f2_scope_ring_eligible` (`src/col/f2/scope/scope.c`).
 pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut HostRel, col: i32) -> bool {
-    let store = unsafe { &*open_store(rel) };
-    let leaf = unsafe { *store.att_first.add(col as usize) };
-    leaf >= 0
-        && unsafe { sift_pg_w4_store_attr_leaves(store, col) } == 1
-        && unsafe { sift_f2s_ring_kind((*store.schema).cols.add(leaf as usize).cast()) } != 0
+    unsafe {
+        let store = &*open_store(rel);
+        let leaf = *store.att_first.add(col as usize);
+        leaf >= 0
+            && sift_pg_w4_store_attr_leaves(store, col) == 1
+            && sift_f2s_ring_kind((*store.schema).cols.add(leaf as usize).cast()) != 0
+    }
 }
-
-/// Replaces `sift_f2_scope_excl_ok` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_excl_ok(rel: *mut HostRel, ord: i32, col: i32) -> bool {
-    let store = unsafe { &*open_store(rel) };
-    let leaf = unsafe { *store.att_first.add(col as usize) };
-    if leaf < 0 || unsafe { sift_pg_w4_store_attr_leaves(store, col) } != 1 {
-        return false;
-    }
-    let col_def = unsafe { (*store.schema).cols.add(leaf as usize) };
-    let spec = unsafe { sift_pg_scope_spec_at(rel, ord) };
     unsafe {
+        let store = &*open_store(rel);
+        let leaf = *store.att_first.add(col as usize);
+        if leaf < 0 || { sift_pg_w4_store_attr_leaves(store, col) } != 1 {
+            return false;
+        }
+        let col_def = (*store.schema).cols.add(leaf as usize);
+        let spec = sift_pg_scope_spec_at(rel, ord);
         sift_f2s_plain_leaf(col_def.cast())
             && (*col_def).store == SIFT_COLS_INT
             && sift_f2s_kept(core::ptr::from_ref(store).cast(), spec.cast(), leaf)
     }
 }
-
-/// Replaces `sift_f2_scope_layout_storage` (`src/col/f2/scope/scope.c`).
 pub unsafe fn sift_f2_scope_layout_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
     out_ptr: *mut CScopeLayoutFull,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let storage = &*storage_ptr;
         let (rel, owner) = (storage.base, storage.summaries);
@@ -159,7 +134,6 @@ pub unsafe fn sift_f2_scope_layout_storage(
         };
         if !have_meta {
             let (mut plan, mut owner_plan) = (ptr::null::<c_void>(), ptr::null::<c_void>());
-
             pg_rs_call(rel.cast(), |eb| {
                 sift_pg_w4_plan_cache_get(rel.cast(), &mut plan, eb)
             });
@@ -170,11 +144,9 @@ pub unsafe fn sift_f2_scope_layout_storage(
                     sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan, eb)
                 });
             }
-
             let sref = sift_scope_storage_ref(storage_ptr, plan, ord);
             if !sref.is_null() {
-                let mut schema_hash = 0u32;
-                let meta_gen = (*sref).meta_gen;
+                let (mut schema_hash, meta_gen) = (0u32, (*sref).meta_gen);
                 if sift_plan_scope_map_get(
                     owner_plan,
                     ord,
@@ -404,8 +376,6 @@ pub unsafe fn sift_f2_scope_layout_storage(
         true
     }
 }
-
-/// Replaces `sift_f2_scope_layout` (`src/col/f2/scope/scope.c`).
 pub(crate) unsafe extern "C" fn sift_f2_scope_layout(
     rel: *mut HostRel,
     ord: i32,
@@ -420,33 +390,29 @@ pub(crate) unsafe extern "C" fn sift_f2_scope_layout(
     };
     unsafe { sift_f2_scope_layout_storage(&st, ord, out) }
 }
-
-/// Replaces `sift_f2_scope_plan_keymap` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_plan_keymap(
     rel: *mut HostRel,
     summary_oid: u32,
     ord: i32,
 ) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
-    let mut summary = rel;
-    if summary_oid != INVALID_OID {
-        unsafe {
+    unsafe {
+        let mut summary = rel;
+        if summary_oid != INVALID_OID {
             pg_rs_call(rel, |eb| {
                 sift_pg_w4_try_index_open(summary_oid, &mut summary, eb)
-            })
-        };
+            });
+        }
+        if summary.is_null() {
+            return ptr::null_mut();
+        }
+        let km = sift_f2_scope_keymap(summary, ord);
+        if summary != rel {
+            sift_pg_w4_index_close_nolock(summary);
+        }
+        km
     }
-    if summary.is_null() {
-        return ptr::null_mut();
-    }
-    let km = unsafe { sift_f2_scope_keymap(summary, ord) };
-    if summary != rel {
-        unsafe { sift_pg_w4_index_close_nolock(summary) };
-    }
-    km
 }
-
-/// Replaces `sift_f2_scope_open_plan` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scope_open_plan(
@@ -467,7 +433,6 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
     complete_maps: bool,
     dim_bins: bool,
 ) -> *mut CScopeHandle {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut summary = rel;
         if summary_oid != INVALID_OID {

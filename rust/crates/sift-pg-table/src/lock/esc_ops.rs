@@ -1,10 +1,3 @@
-//! Escalation lock promotion, intention acquisition, 2PC pre-prepare, and xact-end
-//! for `src/table/f2/lock/esc.c`.
-
-use core::ffi::{c_int, c_void};
-
-use sift_shm::RelFileLocator;
-
 use crate::common::{
     LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, TM_BEING_MODIFIED, TM_OK, XACT_EVENT_PREPARE, tbl_pg_void,
 };
@@ -23,8 +16,9 @@ use crate::lock::esc::{
     sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_tmfd_set_xmax,
     sift_r3_esc_xact_wait_try, sift_xact_touch,
 };
+use core::ffi::{c_int, c_void};
 use sift_pg_base::c::sift_host_limit_get;
-
+use sift_shm::RelFileLocator;
 fn take_page(
     dbid: u32,
     relid: u32,
@@ -33,21 +27,20 @@ fn take_page(
     wait_policy: c_int,
     waited: &mut bool,
 ) -> Result<c_int, sift_host::SiftError> {
-    let mut acq = false;
-    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    unsafe { sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, true, &mut acq) }?;
-    if acq {
-        return Ok(TM_OK);
+    unsafe {
+        let mut acq = false;
+        (sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, true, &mut acq))?;
+        if acq {
+            return Ok(TM_OK);
+        }
+        if wait_policy != LOCK_WAIT_BLOCK {
+            return Ok(TM_BEING_MODIFIED);
+        }
+        (sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, false, &mut acq))?;
+        *waited = true;
+        Ok(TM_OK)
     }
-    if wait_policy != LOCK_WAIT_BLOCK {
-        return Ok(TM_BEING_MODIFIED);
-    }
-    // SAFETY: blocking `LockAcquire` inside `SIFT_HOST_TRY`.
-    unsafe { sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, false, &mut acq) }?;
-    *waited = true;
-    Ok(TM_OK)
 }
-
 fn take_modes(
     l: &LocalLock,
     modes: CSiftEscModes,
@@ -56,8 +49,7 @@ fn take_modes(
 ) -> Result<c_int, sift_host::SiftError> {
     let kblk = key_block_of(l.part_id);
     let rblk = block_of(l.part_id);
-    let mut r = TM_OK;
-    let mut key_taken = false;
+    let (mut r, mut key_taken) = (TM_OK, false);
     if modes.key != NO_LOCK {
         r = take_page(l.dbid, l.relid, kblk, modes.key, wait_policy, waited)?;
         key_taken = r == TM_OK;
@@ -70,14 +62,12 @@ fn take_modes(
     }
     Ok(r)
 }
-
 fn take_coarse(
     idx: usize,
     mode: c_int,
     wait_policy: c_int,
     waited: &mut bool,
 ) -> Result<c_int, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let want = coarse_modes(mode);
         let (l_snap, shm, counted) = ESC.with(|cell| {
@@ -109,7 +99,6 @@ fn take_coarse(
                         }
                     });
                     if !self.shm.is_null() {
-                        // SAFETY: decrements `coarse_active` on failure/unwind.
                         unsafe { sift_esc_coarse_leave(self.shm, &self.loc, self.part_id) };
                     }
                 }
@@ -122,7 +111,6 @@ fn take_coarse(
             loc: l_snap.loc,
             part_id: l_snap.part_id,
         };
-
         let mut r = TM_OK;
         while !shm.is_null() && r == TM_OK {
             let holder = sift_fast_intent_conflict(shm, &l_snap.loc, l_snap.part_id, want);
@@ -146,7 +134,6 @@ fn take_coarse(
         Ok(r)
     }
 }
-
 fn take_intent(
     idx: usize,
     mode: c_int,
@@ -154,7 +141,6 @@ fn take_intent(
     reread: &mut bool,
     tmfd: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let want = intent_modes(mode);
         let (already, l_snap, shm, fast_ok, epoch) = ESC.with(|cell| {
@@ -209,7 +195,6 @@ fn take_intent(
         Ok(TM_OK)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn esc_before_row_lock_impl(
     rel: *mut sift_abi::HostRel,
@@ -220,46 +205,41 @@ pub unsafe fn esc_before_row_lock_impl(
     reread_out: *mut bool,
     tmfd: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {
-    {
-        sift_xact_touch();
-        let mut loc = RelFileLocator::default();
-        let mut dbid = 0u32;
-        let mut relid = 0u32;
-        // SAFETY: reads `Relation` locator and lockRelId.
-        unsafe { sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid) };
-        let (ri, pi, covered, any_esc) = ESC.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
-            let pi = ensure_lock(&mut st, loc, dbid, relid, part_id);
-            let cov = c_int::from(st.locks[ri].esc_mode) >= mode
-                || c_int::from(st.locks[pi].esc_mode) >= mode;
-            let any = st.locks[ri].esc_mode >= 0 || st.locks[pi].esc_mode >= 0;
-            (ri, pi, cov, any)
-        });
-        let mut reread = false;
-        let res = if covered || attach_shm_impl(true).is_null() || any_esc {
-            TM_OK
-        } else {
-            let r = take_intent(ri, mode, wait_policy, &mut reread, tmfd)?;
-            if r == TM_OK {
-                take_intent(pi, mode, wait_policy, &mut reread, tmfd)?
+    unsafe {
+        {
+            sift_xact_touch();
+            let mut loc = RelFileLocator::default();
+            let (mut dbid, mut relid) = (0u32, 0u32);
+            sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
+            let (ri, pi, covered, any_esc) = ESC.with(|cell| {
+                let mut st = cell.borrow_mut();
+                let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
+                let pi = ensure_lock(&mut st, loc, dbid, relid, part_id);
+                let cov = c_int::from(st.locks[ri].esc_mode) >= mode
+                    || c_int::from(st.locks[pi].esc_mode) >= mode;
+                let any = st.locks[ri].esc_mode >= 0 || st.locks[pi].esc_mode >= 0;
+                (ri, pi, cov, any)
+            });
+            let mut reread = false;
+            let res = if covered || attach_shm_impl(true).is_null() || any_esc {
+                TM_OK
             } else {
-                r
-            }
-        };
-        // SAFETY: caller provides writable output pointers.
-        unsafe {
+                let r = take_intent(ri, mode, wait_policy, &mut reread, tmfd)?;
+                if r == TM_OK {
+                    take_intent(pi, mode, wait_policy, &mut reread, tmfd)?
+                } else {
+                    r
+                }
+            };
             *covered_out = covered;
             *reread_out = reread;
+            Ok(res)
         }
-        Ok(res)
     }
 }
-
 fn rel_row_cap() -> u32 {
     let bytes = sift_cache_limit_bytes() as u64;
     let rows = bytes / 24 / (SIFT_TOUCHED_ROW_BYTES + 16);
-    // SAFETY: reads `sift_limit(rowlock_rel_rows, ...)`.
     let lim = unsafe {
         sift_host_limit_get(
             c"rowlock_rel_rows".as_ptr(),
@@ -268,20 +248,16 @@ fn rel_row_cap() -> u32 {
     } as u64;
     lim.min((rows / SIFT_TOUCHED_CHUNK_ROWS).max(1) * SIFT_TOUCHED_CHUNK_ROWS) as u32
 }
-
 const SIFT_ROWLOCK_ESCALATE_AT: u32 = 32768;
 const SIFT_ROWLOCK_SPILL_CAP: u32 = 524_288;
 use crate::common::LOCK_TUPLE_EXCLUSIVE;
-
 fn esc_eff_caps_local(base_rel_cap: u32, mode: c_int) -> (u32, u32) {
-    // SAFETY: reads `sift_limit(rowlock_escalate_at, ...)` via host_pg.
     let lim = unsafe {
         sift_host_limit_get(
             c"rowlock_escalate_at".as_ptr(),
             i64::from(SIFT_ROWLOCK_ESCALATE_AT),
         )
     } as u32;
-    // SAFETY: reads `sift_backend_cache_kb` and `temp_file_limit`.
     let (cache_kb, temp_lim) = (
         sift_r3_esc_backend_cache_kb(),
         sift_r3_esc_temp_file_limit(),
@@ -297,12 +273,10 @@ fn esc_eff_caps_local(base_rel_cap: u32, mode: c_int) -> (u32, u32) {
         (SIFT_ROWLOCK_SPILL_CAP, SIFT_ROWLOCK_SPILL_CAP)
     }
 }
-
 fn esc_allow_rel_whole_local(nparts: u32, stripe_full: bool, pglm: bool) -> bool {
     if stripe_full || pglm {
         return true;
     }
-    // SAFETY: reads `sift_limit(rowlock_escalate_at, ...)` via host_pg.
     let lim = unsafe {
         sift_host_limit_get(
             c"rowlock_escalate_at".as_ptr(),
@@ -311,18 +285,12 @@ fn esc_allow_rel_whole_local(nparts: u32, stripe_full: bool, pglm: bool) -> bool
     } as u32;
     lim < SIFT_ROWLOCK_ESCALATE_AT && nparts <= 1
 }
-
-/// Checks whether a row lock request should escalate to tier 2/3.
-///
-/// # Safety
-/// `loc` must be a valid `RelFileLocator *`.
 pub unsafe fn sift_esc_should_escalate(
     loc: *const RelFileLocator,
     part_id: u64,
     mode: c_int,
     stripe_full: bool,
 ) -> bool {
-    // SAFETY: `loc` is valid.
     let locator = unsafe { *loc };
     let (pglm, rl, pl) = ESC.with(|cell| {
         let st = cell.borrow();
@@ -345,7 +313,6 @@ pub unsafe fn sift_esc_should_escalate(
     (pl.tier1_rows >= part_cap && pl.tier1_rows >= pl.retry_at)
         || (rl.tier1_rows >= rel_cap && rl.tier1_rows >= rl.retry_at)
 }
-
 fn pin_splits(
     ri: usize,
     wait_policy: c_int,
@@ -368,7 +335,6 @@ fn pin_splits(
         waited,
     )?;
     if r == TM_OK {
-        // SAFETY: reads current subxid.
         let sub = unsafe { GetCurrentSubTransactionId() };
         ESC.with(|c| {
             let mut st = c.borrow_mut();
@@ -388,9 +354,7 @@ fn pin_splits(
     }
     Ok(r)
 }
-
 fn publish_lock(idx: usize) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (shm, l) = ESC.with(|c| {
             let st = c.borrow();
@@ -411,7 +375,6 @@ fn publish_lock(idx: usize) {
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn esc_promote_impl(
     rel: *mut sift_abi::HostRel,
@@ -425,12 +388,10 @@ pub unsafe fn esc_promote_impl(
     reread_out: *mut bool,
     tmfd: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let mut loc = RelFileLocator::default();
-            let mut dbid = 0u32;
-            let mut relid = 0u32;
+            let (mut dbid, mut relid) = (0u32, 0u32);
             sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
             let part_rel_lim = sift_host_limit_get(
                 c"rowlock_part_rel".as_ptr(),
@@ -452,15 +413,13 @@ pub unsafe fn esc_promote_impl(
                     stripe_full || st.pglm || (t.esc_mode >= 0 && mode > c_int::from(t.esc_mode));
                 (ri, pi, whole, t_idx, em, must, st.locks[ri].split_pinned)
             });
-            let mut reread = false;
-            let mut r = TM_OK;
+            let (mut reread, mut r) = (false, TM_OK);
             if !whole && !split_pinned {
                 r = pin_splits(ri, wait_policy, &mut reread)?;
                 reread = r == TM_OK;
                 if r == TM_OK {
                     *escalated_out = false;
                     *reread_out = true;
-
                     return Ok(TM_OK);
                 }
             }
@@ -473,20 +432,16 @@ pub unsafe fn esc_promote_impl(
                     st.locks[pi].retry_at = st.locks[pi].tier1_rows + SIFT_ROWLOCK_RETRY_ROWS;
                     st.locks[ri].retry_at = st.locks[ri].tier1_rows + SIFT_ROWLOCK_RETRY_ROWS;
                 });
-
                 *escalated_out = false;
                 *reread_out = reread;
-
                 return Ok(TM_OK);
             }
             if r != TM_OK {
                 let t_snap = ESC.with(|c| c.borrow().locks[t_idx]);
                 let xmax = conflicting_xid(&t_snap.loc, t_snap.part_id, coarse_modes(esc_mode));
                 sift_r3_esc_tmfd_set_xmax(tmfd, xmax);
-
                 *escalated_out = false;
                 *reread_out = reread;
-
                 return Ok(r);
             }
             let sub = GetCurrentSubTransactionId();
@@ -518,36 +473,25 @@ pub unsafe fn esc_promote_impl(
                 let _ = dir_apply(crate::lock::esc::DirOp::Remove, &a);
             }
             sift_r3_esc_release_cb_try(release_cb, &t_loc, t_pid, sub)?;
-
             *escalated_out = true;
             *reread_out = true;
-
             Ok(TM_OK)
         }
     }
 }
-
-/// Direct C-ABI entrypoint `sift_esc_pre_prepare`.
-///
-/// # Safety
-/// `release_cb` must be valid.
 pub unsafe fn sift_esc_pre_prepare(
     release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
 ) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_void(core::ptr::null_mut(), || esc_pre_prepare_impl(release_cb)) };
 }
-
 fn esc_pre_prepare_impl(
     release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         {
             let mut budget = sift_r3_esc_max_locks_per_xact().max(0) as u32;
             let nlocks = ESC.with(|c| c.borrow().locks.len());
             let shm = ESC.with(|c| c.borrow().shm);
-
             for i in 0..nlocks {
                 let info = ESC.with(|c| {
                     let st = c.borrow();
@@ -586,7 +530,6 @@ fn esc_pre_prepare_impl(
                     }
                 }
             }
-
             for i in 0..nlocks {
                 let l = ESC.with(|c| c.borrow().locks[i]);
                 if l.published {
@@ -612,7 +555,6 @@ fn esc_pre_prepare_impl(
                     l.part_id == SIFT_ESC_PART_ALL && (l.esc_mode >= 0 || l.n_esc_parts > 0);
                 if is_rel_esc && !l.prepared_marked {
                     let mut acq = false;
-
                     sift_r3_esc_page_lock_try(
                         l.dbid,
                         l.relid,
@@ -628,21 +570,15 @@ fn esc_pre_prepare_impl(
         }
     }
 }
-
-/// Bumps `prepared_epoch` after PREPARE markers are installed.
 pub fn sift_esc_prepared() {
     ESC.with(|c| {
         let st = c.borrow();
         if !st.shm.is_null() && !st.locks.is_empty() {
-            // SAFETY: atomic fetch_add on `prepared_epoch`.
             unsafe { sift_r3_esc_prepared_epoch_inc(st.shm) };
         }
     });
 }
-
-/// Cleans up escalation locks and per-transaction state at transaction end.
 pub fn sift_esc_xact_end(event: c_int) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (shm, locks) = ESC.with(|c| {
             let mut st = c.borrow_mut();

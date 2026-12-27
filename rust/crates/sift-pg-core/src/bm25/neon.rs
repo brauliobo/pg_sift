@@ -1,68 +1,44 @@
-//! AArch64 NEON BM25 bitmap kernels backing `sift_kern_neon`,
-//! replacing `src/bm25/bitmap/neon.c`.
-
 #![cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
-
+use crate::bm25::simd::{
+    EfPackArgs, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftGrp, SiftKernels,
+    and_wide_gen, andnot_wide_gen, ef_rank_inline, finish_postw_stats, grp_and_count_inline,
+    grp_and2_inline, grp_andnot_inline, grp_count_mask_inline, grp_or2_inline, grp_ranks_inline,
+    grp_scan_tail, grp_tids_inline, max_off_tail, om_scan_tail, or_wide_gen, popcount_words_inline,
+};
 use core::arch::aarch64::*;
 use core::ffi::c_int;
-
-use crate::bm25::simd::EfPackArgs;
-use crate::bm25::simd::GrpScanOut;
-use crate::bm25::simd::PostwOut;
-use crate::bm25::simd::SIFT_GROUP_PAGES;
-use crate::bm25::simd::SIFT_GROUP_SHIFT;
-use crate::bm25::simd::SiftGrp;
-use crate::bm25::simd::SiftKernels;
-use crate::bm25::simd::and_wide_gen;
-use crate::bm25::simd::andnot_wide_gen;
-use crate::bm25::simd::ef_rank_inline;
-use crate::bm25::simd::finish_postw_stats;
-use crate::bm25::simd::grp_and_count_inline;
-use crate::bm25::simd::grp_and2_inline;
-use crate::bm25::simd::grp_andnot_inline;
-use crate::bm25::simd::grp_count_mask_inline;
-use crate::bm25::simd::grp_or2_inline;
-use crate::bm25::simd::grp_ranks_inline;
-use crate::bm25::simd::grp_scan_tail;
-use crate::bm25::simd::grp_tids_inline;
-use crate::bm25::simd::max_off_tail;
-use crate::bm25::simd::om_scan_tail;
-use crate::bm25::simd::or_wide_gen;
-use crate::bm25::simd::popcount_words_inline;
-
 #[inline(never)]
 unsafe extern "C" fn bm25_popcount_neon(p: *const u8, n: usize) -> u64 {
-    if n < 64 {
-        // SAFETY: caller guarantees `p[..n]`.
-        return unsafe { popcount_words_inline(p, n) };
-    }
-    // SAFETY: AArch64 NEON baseline; `i + 64 <= n`.
     unsafe {
-        let mut acc = vdupq_n_u64(0);
-        let mut i = 0usize;
-        while i + 64 <= n {
-            let mut a16 = vdupq_n_u16(0);
-            let lim = (i + 64 * 1000).min(n);
-            while i + 64 <= lim {
-                let c = vaddq_u8(
-                    vaddq_u8(
-                        vcntq_u8(vld1q_u8(p.add(i))),
-                        vcntq_u8(vld1q_u8(p.add(i + 16))),
-                    ),
-                    vaddq_u8(
-                        vcntq_u8(vld1q_u8(p.add(i + 32))),
-                        vcntq_u8(vld1q_u8(p.add(i + 48))),
-                    ),
-                );
-                a16 = vpadalq_u8(a16, c);
-                i += 64;
-            }
-            acc = vpadalq_u32(acc, vpaddlq_u16(a16));
+        if n < 64 {
+            return popcount_words_inline(p, n);
         }
-        vaddvq_u64(acc) + popcount_words_inline(p.add(i), n - i)
+        {
+            let mut acc = vdupq_n_u64(0);
+            let mut i = 0usize;
+            while i + 64 <= n {
+                let mut a16 = vdupq_n_u16(0);
+                let lim = (i + 64 * 1000).min(n);
+                while i + 64 <= lim {
+                    let c = vaddq_u8(
+                        vaddq_u8(
+                            vcntq_u8(vld1q_u8(p.add(i))),
+                            vcntq_u8(vld1q_u8(p.add(i + 16))),
+                        ),
+                        vaddq_u8(
+                            vcntq_u8(vld1q_u8(p.add(i + 32))),
+                            vcntq_u8(vld1q_u8(p.add(i + 48))),
+                        ),
+                    );
+                    a16 = vpadalq_u8(a16, c);
+                    i += 64;
+                }
+                acc = vpadalq_u32(acc, vpaddlq_u16(a16));
+            }
+            vaddvq_u64(acc) + popcount_words_inline(p.add(i), n - i)
+        }
     }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_and2_neon(
     a: *const SiftGrp,
@@ -71,10 +47,8 @@ unsafe extern "C" fn bm25_and2_neon(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    // SAFETY: caller guarantees valid groups and output buffer.
     unsafe { grp_and2_inline(a, b, m, o, buf, |d, x, y, w| and_wide_gen(d, x, y, w)) };
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_or2_neon(
     a: *const SiftGrp,
@@ -82,14 +56,12 @@ unsafe extern "C" fn bm25_or2_neon(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    // SAFETY: caller guarantees valid groups and output buffer.
     unsafe {
         grp_or2_inline(a, b, o, buf, |d, x, wx, y, wy, w| {
             or_wide_gen(d, x, wx, y, wy, w);
         });
     }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_andnot_neon(
     a: *const SiftGrp,
@@ -97,45 +69,34 @@ unsafe extern "C" fn bm25_andnot_neon(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    // SAFETY: caller guarantees valid groups and output buffer.
     unsafe {
         grp_andnot_inline(a, b, o, buf, |d, x, y, wy, w| {
             andnot_wide_gen(d, x, y, wy, w)
         });
     }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_and_count_neon(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
-    // SAFETY: caller guarantees valid groups.
     unsafe { grp_and_count_inline(a, b) }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_count_mask_neon(g: *const SiftGrp, m: *const u64) -> u64 {
-    // SAFETY: caller guarantees valid group and optional mask.
     unsafe { grp_count_mask_inline(g, m, |p, n| bm25_popcount_neon(p, n)) }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_tids_neon(g: *const SiftGrp, m: *const u64, out: *mut u64) -> u32 {
-    // SAFETY: caller guarantees valid group and output buffer.
     unsafe { grp_tids_inline(g, m, out) }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_ranks_neon(
     src: *const SiftGrp,
     sub: *const SiftGrp,
     rank: *mut u32,
 ) -> u32 {
-    // SAFETY: caller guarantees valid groups and rank buffer.
     unsafe { grp_ranks_inline(src, sub, rank) }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_vop_neon(o: *mut u64, a: *const u64, b: *const u64, n: usize, op: c_int) {
-    // SAFETY: AArch64 NEON baseline; raw pointers allow aliasing.
     unsafe {
         crate::bm25_vop_vec_body!(
             o,
@@ -152,7 +113,6 @@ unsafe extern "C" fn bm25_vop_neon(o: *mut u64, a: *const u64, b: *const u64, n:
         );
     }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_ef_rank_neon(
     highs: *const u8,
@@ -160,13 +120,10 @@ unsafe extern "C" fn bm25_ef_rank_neon(
     h: u64,
     pos: *mut u64,
 ) -> u64 {
-    // SAFETY: caller guarantees `highs..end` and writable `pos`.
     unsafe { ef_rank_inline(highs, end, h, pos) }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_tids_below_neon(t: *const u64, n: u32, lim: u64) -> u32 {
-    // SAFETY: AArch64 NEON baseline; caller guarantees `t[..n]`.
     unsafe {
         let vlim = vdupq_n_u64(lim);
         let mut acc = vdupq_n_u64(0);
@@ -183,10 +140,8 @@ unsafe extern "C" fn bm25_tids_below_neon(t: *const u64, n: u32, lim: u64) -> u3
         c
     }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_max_off_neon(t: *const u64, n: u32) -> u32 {
-    // SAFETY: AArch64 NEON baseline; caller guarantees `t[..n]`.
     unsafe {
         let mask = vdupq_n_u64(0xFFFF);
         let mut vmax = vdupq_n_u32(1);
@@ -201,7 +156,6 @@ unsafe extern "C" fn bm25_max_off_neon(t: *const u64, n: u32) -> u32 {
         max_off_tail(t, i, n, vmaxvq_u32(vmax))
     }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_grp_scan_neon(
     t: *const u64,
@@ -211,7 +165,6 @@ unsafe extern "C" fn bm25_grp_scan_neon(
     npages: *mut u32,
     maxoff: *mut u32,
 ) {
-    // SAFETY: AArch64 NEON baseline; caller guarantees `t[..n]` and writable outputs.
     unsafe {
         let vgid = vdupq_n_u64(u64::from(gid));
         let m_off = vdupq_n_u64(0xFFFF);
@@ -249,7 +202,6 @@ unsafe extern "C" fn bm25_grp_scan_neon(
         );
     }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_ef_pack_neon(
     t: *const u64,
@@ -261,7 +213,6 @@ unsafe extern "C" fn bm25_ef_pack_neon(
     highs: *mut u8,
 ) {
     let args = EfPackArgs::new(t, cnt, ob, x0, l, lows, highs);
-    // SAFETY: AArch64 NEON baseline; caller guarantees `t[..cnt]`, `lows`, and `highs`.
     unsafe {
         let shifts = (vdupq_n_s64(i64::from(ob)), vdupq_n_s64(-i64::from(l)));
         let k01: [u64; 2] = [0, 1];
@@ -282,7 +233,6 @@ unsafe extern "C" fn bm25_ef_pack_neon(
         );
     }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_om_scan_neon(
     om: *const u64,
@@ -290,10 +240,8 @@ unsafe extern "C" fn bm25_om_scan_neon(
     count: *mut u32,
     maxbit: *mut u32,
 ) {
-    // SAFETY: caller guarantees `om[..nwords]` and writable outputs.
     unsafe { om_scan_tail(om, 0, nwords, (0, 1), count, maxbit) };
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_postw_stats_neon(
     bound: *const u8,
@@ -303,7 +251,6 @@ unsafe extern "C" fn bm25_postw_stats_neon(
     nnib: *mut u32,
     nesc: *mut u32,
 ) {
-    // SAFETY: AArch64 NEON baseline; caller guarantees `bound[..n]`, `tf[..n]`, and writable outputs.
     unsafe {
         let v1 = vdupq_n_u8(1);
         let v17 = vdupq_n_u8(17);
@@ -330,7 +277,6 @@ unsafe extern "C" fn bm25_postw_stats_neon(
         );
     }
 }
-
 #[inline(never)]
 unsafe extern "C" fn bm25_bmw_minmax_neon(
     tf: *const u8,
@@ -340,7 +286,6 @@ unsafe extern "C" fn bm25_bmw_minmax_neon(
     max_tf: *mut u8,
     min_dl: *mut u16,
 ) {
-    // SAFETY: AArch64 NEON baseline; caller guarantees `tf[..n]`, optional `dl[..n]`, and writable outputs.
     unsafe {
         crate::bm25_bmw_minmax_vec_body!(
             tf,
@@ -362,7 +307,6 @@ unsafe extern "C" fn bm25_bmw_minmax_neon(
         );
     }
 }
-
 pub const NEON_TABLE: SiftKernels = SiftKernels {
     popcount: bm25_popcount_neon,
     and2: bm25_and2_neon,

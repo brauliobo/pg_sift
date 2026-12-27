@@ -1,11 +1,3 @@
-//! Direct C-ABI entrypoints for `core/maint/maint.h` and `core/quarantine/ffi.h`
-//! via `pg_rs_call`, eliminating 23 `SIFT_RS_CALL` trampolines from `maint_core_pg.c`
-//! and `core_quarantine_pg.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
 use crate::plan::maint::orch::{
     CSiftMaintInputs, sift_rs_maint_inputs, sift_rs_mops_after_seal, sift_rs_mops_make_room,
     sift_rs_mops_merge_step, sift_rs_mops_of, sift_rs_mops_promote, sift_rs_mops_promote_locked,
@@ -17,31 +9,31 @@ use crate::plan::quarantine::orch::{
     sift_rs_quar_orch_mark, sift_rs_quar_orch_needs_mark, sift_rs_quar_orch_reason,
     sift_rs_quar_orch_should_skip_run, sift_rs_quar_orch_skip,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use sift_pg_base::abi::engine::CSiftSegEntry;
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call;
-
 #[repr(C, align(8))]
 struct MaintenanceErrorContext([u8; 256]);
-
 /* ---- Maintenance orchestration entrypoints ---- */
-
 pub unsafe extern "C" fn sift_mops_of(index: *mut sift_abi::HostRel) -> *const c_void {
     let mut ops = ptr::null();
     unsafe { pg_result(index, || sift_rs_mops_of(index, &mut ops)) };
     ops
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_inputs(
     index: *mut sift_abi::HostRel,
     segs: *const CSiftSegEntry,
     n: c_int,
 ) -> CSiftMaintInputs {
-    let mut mi = unsafe { core::mem::zeroed::<CSiftMaintInputs>() };
-    unsafe { pg_result(index, || sift_rs_maint_inputs(index, segs, n, &mut mi)) };
-    mi
+    unsafe {
+        let mut mi = core::mem::zeroed::<CSiftMaintInputs>();
+        pg_result(index, || sift_rs_maint_inputs(index, segs, n, &mut mi));
+        mi
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn promote_locked(
     ops: *const sift_abi::HostMaintOps,
@@ -57,7 +49,6 @@ pub unsafe extern "C" fn promote_locked(
     };
     n
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_promote(
     ops: *const sift_abi::HostMaintOps,
@@ -74,7 +65,6 @@ pub unsafe extern "C" fn sift_mops_promote(
     };
     n
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_make_room(
     ops: *const sift_abi::HostMaintOps,
@@ -89,7 +79,6 @@ pub unsafe extern "C" fn sift_mops_make_room(
     };
     room
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_merge_step(
     ops: *const sift_abi::HostMaintOps,
@@ -105,7 +94,6 @@ pub unsafe extern "C" fn sift_mops_merge_step(
     };
     merged
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_after_seal(
     ops: *const sift_abi::HostMaintOps,
@@ -119,7 +107,6 @@ pub unsafe extern "C" fn sift_mops_after_seal(
         })
     };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_self_promote(
     ops: *const sift_abi::HostMaintOps,
@@ -132,7 +119,6 @@ pub unsafe extern "C" fn sift_mops_self_promote(
         })
     };
 }
-
 pub unsafe extern "C" fn sift_mops_rewrite_ex(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
@@ -147,7 +133,6 @@ pub unsafe extern "C" fn sift_mops_rewrite_ex(
     };
     n
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_rewrite(
     ops: *const sift_abi::HostMaintOps,
@@ -155,7 +140,6 @@ pub unsafe extern "C" fn sift_mops_rewrite(
 ) -> c_int {
     unsafe { sift_mops_rewrite_ex(ops, index, ptr::null_mut()) }
 }
-
 pub unsafe fn sift_mops_f1_step(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
@@ -169,15 +153,12 @@ pub unsafe fn sift_mops_f1_step(
     };
     res as u32
 }
-
 /* ---- Quarantine orchestration entrypoints ---- */
-
 pub unsafe fn sift_quarantine_needs_mark(index: *mut sift_abi::HostRel) -> bool {
     let mut out = false;
     unsafe { pg_result(index, || sift_rs_quar_orch_needs_mark(index, &mut out)) };
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_quarantined(index: *mut sift_abi::HostRel) -> bool {
     let mut out = false;
@@ -188,7 +169,6 @@ pub unsafe extern "C" fn sift_index_quarantined(index: *mut sift_abi::HostRel) -
     };
     out
 }
-
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_quarantine_cost(
@@ -218,36 +198,32 @@ pub unsafe extern "C" fn sift_quarantine_cost(
     };
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quarantine_reason(index: *mut sift_abi::HostRel) -> *mut c_char {
     let mut out = ptr::null_mut();
     unsafe { pg_result(index, || sift_rs_quar_orch_reason(index, &mut out)) };
     out
 }
-
 pub unsafe fn sift_quarantine_mark(index: *mut sift_abi::HostRel) {
     unsafe { pg_result(index, || sift_rs_quar_orch_mark(index)) };
 }
-
 pub unsafe fn sift_quarantine_for_crash(index: *mut sift_abi::HostRel, reason: *const c_char) {
     unsafe { pg_result(index, || sift_rs_quar_orch_for_crash(index, reason)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quarantine_stopped(index: *mut sift_abi::HostRel, kind: u32) {
     unsafe { pg_result(index, || sift_rs_quar_orch_skip(index, kind, true)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quarantine_skips(index: *mut sift_abi::HostRel, kind: u32) -> bool {
-    if !unsafe { sift_index_quarantined(index) } {
-        return false;
+    unsafe {
+        if !sift_index_quarantined(index) {
+            return false;
+        }
+        sift_quarantine_stopped(index, kind);
+        true
     }
-    unsafe { sift_quarantine_stopped(index, kind) };
-    true
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quarantine_run(
     index: *mut sift_abi::HostRel,
@@ -255,16 +231,16 @@ pub unsafe extern "C" fn sift_quarantine_run(
     fn_cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
 ) -> bool {
-    let mut skip = false;
     unsafe {
+        let mut skip = false;
         pg_result(index, || {
             sift_rs_quar_orch_should_skip_run(index, kind, &mut skip)
-        })
-    };
-    if skip {
-        unsafe { sift_quarantine_stopped(index, kind) };
-        return false;
+        });
+        if skip {
+            sift_quarantine_stopped(index, kind);
+            return false;
+        }
+        fn_cb(arg);
+        true
     }
-    unsafe { fn_cb(arg) };
-    true
 }

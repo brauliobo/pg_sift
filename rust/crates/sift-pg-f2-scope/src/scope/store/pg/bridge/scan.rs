@@ -1,34 +1,21 @@
-//! `SIFT_HOST_TRY`-guarded Rust-to-Rust bridges replacing the old temporary C
-//! trampolines (`sift_pg_over_*`, `sift_pg_scan_*`, `sift_pg_v3_*`,
-//! `sift_pg_w4_*`, `sift_pg_dims_*`, `sift_pg_slot_*`, `sift_pg_decode_*`).
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_abi::ffi::{CSiftGranuleDesc, CSiftManifestScopeRef};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{SiftScopeDirtyC, SiftScopePairMapC};
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
 use crate::scope::store::abi::CScopeStorageFull;
 use crate::scope::store::added_rows::CSiftF2ScopeAdded;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::map_cells::CSiftStrCell;
-use crate::scope::store::over::core::CSiftF2ScopeCell;
-use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftMeasMask};
 use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::phase_stats::sift_pg_mcxt_create;
-use crate::scope::store::pg::phase_stats::sift_pg_mcxt_of;
+use crate::scope::store::pg::phase_stats::{sift_pg_mcxt_create, sift_pg_mcxt_of};
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::scan_storage::CSiftScopeStorage;
-use crate::scope::store::structs::CScopeHandle;
-use crate::scope::store::structs::CScopeParts;
-use crate::scope::store::structs::CScopeSlot;
-use crate::scope::store::types::CGenMap;
-use crate::scope::store::types::CScopeGranSource;
-
+use crate::scope::store::structs::{CScopeHandle, CScopeParts, CScopeSlot};
+use crate::scope::store::types::{CGenMap, CScopeGranSource};
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::ffi::{CSiftGranuleDesc, CSiftManifestScopeRef};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
     p: *mut CScopeParts,
     cslab_idx: u32,
@@ -61,7 +48,6 @@ pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_over_cx_ensure(
     p: *mut crate::scope::store::structs::CScopeParts,
     slot: *mut *mut sift_abi::HostMemCtx,
@@ -85,7 +71,6 @@ pub(crate) unsafe fn sift_pg_over_cx_ensure(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_pg_over_gcx_reset(
     p: *mut crate::scope::store::structs::CScopeParts,
     out: *mut *mut sift_abi::HostMemCtx,
@@ -101,14 +86,11 @@ pub(crate) unsafe fn sift_pg_over_gcx_reset(
             err,
         )
     });
-
     let st2 = unsafe { crate::scope::store::pg::access::sift_f2s_pg_memory_context_reset(cx, err) };
     unsafe { *out = cx };
     st2
 }
-
 /* ---- Scan / Build / Bridge / W4 / V3 / Pck2 Bridges ---- */
-
 pub(crate) unsafe fn sift_pg_scan_parts_new(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -136,7 +118,6 @@ pub(crate) unsafe fn sift_pg_scan_parts_new(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_scan_parts_add(
     p: *mut crate::scope::store::structs::CScopeParts,
     d: *const CSiftPartDesc,
@@ -153,7 +134,6 @@ pub(crate) unsafe fn sift_pg_scan_parts_add(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_scan_source(
     p: *mut crate::scope::store::structs::CScopeParts,
     out: *mut CScopeGranSource,
@@ -170,7 +150,6 @@ pub(crate) unsafe fn sift_pg_scan_source(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_scan_granule_done(
     p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
@@ -183,7 +162,6 @@ pub(crate) unsafe fn sift_pg_scan_granule_done(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_scan_sibling_preagg_open(
     heap: *mut HostRel,
     rel: *mut HostRel,
@@ -207,7 +185,6 @@ pub(crate) unsafe fn sift_pg_scan_sibling_preagg_open(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_scan_build_try_preagg(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const CScopeGranSource,
@@ -224,7 +201,6 @@ pub(crate) unsafe fn sift_pg_scan_build_try_preagg(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_scan_build_on_granule(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const CScopeGranSource,
@@ -237,7 +213,6 @@ pub(crate) unsafe fn sift_pg_scan_build_on_granule(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_build_set_list_cube(
     b: *mut crate::cube::abi::RustScopeBuild,
     data: *const c_char,
@@ -250,7 +225,6 @@ pub(crate) unsafe fn sift_pg_build_set_list_cube(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_build_seed_strs(
     b: *mut crate::cube::abi::RustScopeBuild,
     strs: *const *const c_char,
@@ -264,7 +238,6 @@ pub(crate) unsafe fn sift_pg_w4_build_seed_strs(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_bridge_coverage(
     base: *mut c_void,
     ret: *const u64,
@@ -291,7 +264,6 @@ pub(crate) unsafe fn sift_pg_bridge_coverage(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_meta_map(
     m: *const crate::cube::abi::SiftScopeMetaC,
     out: *mut CGenMap,
@@ -303,7 +275,6 @@ pub(crate) unsafe fn sift_pg_meta_map(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_gen_map_init(
     gm: *mut CGenMap,
     cap: u32,
@@ -315,7 +286,6 @@ pub(crate) unsafe fn sift_pg_gen_map_init(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_scope_dirty_fast(
     meta: *const c_void,
     edits: *mut SiftScopePairMapC,
@@ -339,7 +309,6 @@ pub(crate) unsafe fn sift_pg_scope_dirty_fast(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_scope_open_raw(
     storage: *const CSiftScopeStorage,
     ord: i32,
@@ -381,7 +350,6 @@ pub(crate) unsafe fn sift_pg_w4_scope_open_raw(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_close_reader(
     sc: *mut CScopeHandle,
     err: *mut SiftErrBuf,
@@ -392,7 +360,6 @@ pub(crate) unsafe fn sift_pg_w4_close_reader(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_readiness(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -405,7 +372,6 @@ pub(crate) unsafe fn sift_pg_w4_readiness(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_cursor_part(
     scan: *mut crate::scope::store::list::meas_rt::CScopeCursor,
     i: u32,
@@ -418,7 +384,6 @@ pub(crate) unsafe fn sift_pg_w4_cursor_part(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_granule_elems(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -438,7 +403,6 @@ pub(crate) unsafe fn sift_pg_w4_granule_elems(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_slot_exc(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
@@ -452,7 +416,6 @@ pub(crate) unsafe fn sift_pg_w4_slot_exc(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_slot_zone_flags(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
@@ -467,7 +430,6 @@ pub(crate) unsafe fn sift_pg_w4_slot_zone_flags(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_slot_granule_cols(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
@@ -484,7 +446,6 @@ pub(crate) unsafe fn sift_pg_w4_slot_granule_cols(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w5b_bridge_lookup<D>(
     p: *mut CScopeParts,
     part_gen: u64,
@@ -514,7 +475,6 @@ pub(crate) unsafe fn sift_pg_w5b_bridge_lookup<D>(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_w5b_bridge_deletes<D, B>(
     p: *mut CScopeParts,
     d: *const D,
@@ -537,7 +497,6 @@ pub(crate) unsafe fn sift_pg_w5b_bridge_deletes<D, B>(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_v3_build_one(
     heap: *mut HostRel,
     rel: *mut HostRel,
@@ -561,7 +520,6 @@ pub(crate) unsafe fn sift_pg_v3_build_one(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_v3_prebuilt_open(
     rel: *mut HostRel,
     ord: i32,
@@ -576,7 +534,6 @@ pub(crate) unsafe fn sift_pg_v3_prebuilt_open(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_v3_spec_for_flip(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -606,7 +563,6 @@ pub(crate) unsafe fn sift_pg_v3_spec_for_flip(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_v3_refresh_write(
     rel: *mut HostRel,
     heap: *mut HostRel,
@@ -649,7 +605,6 @@ pub(crate) unsafe fn sift_pg_v3_refresh_write(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_v3_load_pairs(
     heap: *mut HostRel,
     rel: *mut HostRel,

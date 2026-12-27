@@ -1,11 +1,3 @@
-//! Rust orchestration for `col_delta` GC (`gc_op`), `min_xid`, `fold_gens_collect`,
-//! and `sift_test_delta_maintenance`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::cd::api::{
     sift_col_delta_compact_carry, sift_col_delta_compact_stream, sift_col_delta_freeze_plan,
     sift_col_delta_sorted_gens,
@@ -40,11 +32,12 @@ use crate::cd::trail::{
     sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_set_from,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::c::sift_host_free;
 use sift_pg_core::sys::common::CFullTransactionId;
-
 /* ---- GC, min_xid, fold_gens_collect, test_delta_maintenance ---- */
-
 struct GcHostCtx {
     rel: *mut HostRel,
     pid: u64,
@@ -61,22 +54,18 @@ struct GcHostCtx {
     hz: CSiftColDeltaHorizon,
     shrink_prefix: CSiftColDeltaAnchor,
 }
-
 unsafe extern "C" fn count_page_cb(ctx: *mut c_void, page: *mut CSiftColDeltaBatch) {
-    // SAFETY: increments caller's page count and frees batch.
     unsafe {
         *ctx.cast::<c_int>() += 1;
         crate::host::sift_col_delta_batch_free(page);
     }
 }
-
 unsafe extern "C" fn gc_op_cb(
     ctx: *mut c_void,
     op: c_int,
     a: *mut CGcOpArg,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if op == 12 {
             (*a).u64_a = sift_pg_cd_xlog_pages_written();
@@ -141,8 +130,7 @@ unsafe extern "C" fn gc_op_cb(
                 } else if op == 7 {
                     sift_col_delta_compact_plan_free(&mut g.plan);
                 } else if op == 8 {
-                    let mut nr = 0;
-                    let mut ndir = 0;
+                    let (mut nr, mut ndir) = (0, 0);
                     let rl = sift_rs_trail_extents(g.t.rs, 0, 0, &mut nr);
                     let db = sift_rs_trail_copy_dir_blks(g.t.rs, &mut ndir);
                     sift_pg_cd_gc_commit_empty(g.rel, g.pid, g.e.as_ptr().cast(), rl, nr, db, ndir);
@@ -162,8 +150,7 @@ unsafe extern "C" fn gc_op_cb(
                         &none,
                     );
                 } else if op == 10 {
-                    let mut ndir = 0;
-                    let mut pages = 0;
+                    let (mut ndir, mut pages) = (0, 0);
                     g.shrink_prefix = CSiftColDeltaAnchor {
                         delta_head_blkno: u32::MAX,
                         ..Default::default()
@@ -179,8 +166,7 @@ unsafe extern "C" fn gc_op_cb(
                         ptr::null_mut(),
                     );
                     if ndir > 1 {
-                        let mut lo = 0;
-                        let mut hi = 0;
+                        let (mut lo, mut hi) = (0, 0);
                         let mut dir_pg: [c_char; 8192] = [0; 8192];
                         let blk0 = sift_rs_trail_dir_blk_at(g.t.rs, 0);
                         let mut why =
@@ -243,14 +229,12 @@ unsafe extern "C" fn gc_op_cb(
                         &g.shrink_prefix,
                     );
                 }
-
                 Ok(())
             };
             crate::guard::run_ffi(err, _f)
         }
     }
 }
-
 pub unsafe fn cdfo_gc_run_rs(
     rel: *mut HostRel,
     pid: u64,
@@ -259,7 +243,6 @@ pub unsafe fn cdfo_gc_run_rs(
     out: *mut CSiftColDeltaGc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs GC engine with stack `GcHostCtx`.
     unsafe {
         let mut g = GcHostCtx {
             rel,
@@ -295,13 +278,11 @@ pub unsafe fn cdfo_gc_run_rs(
         })
     }
 }
-
 pub unsafe fn cdfo_min_xid_rs(
     rel: *mut HostRel,
     entry: *const c_void,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: opens trail and reads min_xid.
     unsafe {
         let mut t = crate::cd::fold_orch::Trail::default();
         if !trail_open(&mut t, rel, entry, None) {
@@ -322,7 +303,6 @@ pub unsafe fn cdfo_min_xid_rs(
     }
     Ok(())
 }
-
 pub unsafe fn cdfo_fold_gens_collect_rs(
     rel: *mut HostRel,
     entry: *const c_void,
@@ -333,7 +313,6 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
     orank: &mut *mut CFoldDensity,
     onr: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: reads anchor, checks fold due, opens trail, and collects densities.
     unsafe {
         let mut a = crate::cd::xlog::CSiftColDeltaAnchor::default();
         sift_pg_cd_manifest_read_cd(rel, entry, &mut a);
@@ -359,8 +338,7 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
                 status: dummy_hz,
             };
             sift_pg_cd_hc_new_on_stack(hz_u64, &mut hc, &mut hz);
-            let mut why = ptr::null();
-            let mut rank_eng = ptr::null_mut();
+            let (mut why, mut rank_eng) = (ptr::null(), ptr::null_mut());
             sift_rs_cdfo_fold_gens_collect(
                 t.rs,
                 pin.as_ptr(),
@@ -381,18 +359,12 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
     }
     Ok(())
 }
-
-/// Test helper for `sift_test_delta_maintenance` classification mode (replaces `fold_test.h`).
-///
-/// # Safety
-/// `rel` and `e` must be valid.
 #[cfg(feature = "testing")]
 pub unsafe fn sift_tbl_cd_test_classify_entry(
     rel: *mut HostRel,
     e: *const c_void,
     hz: CFullTransactionId,
 ) -> i64 {
-    // SAFETY: opens trail and runs classification memory measurement.
     unsafe {
         let mut t = crate::cd::fold_orch::Trail::default();
         if !trail_open(&mut t, rel, e, None) {
@@ -411,7 +383,6 @@ pub unsafe fn sift_tbl_cd_test_classify_entry(
         bytes
     }
 }
-
 pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
     fold: *mut c_void,
     pid: u64,
@@ -419,7 +390,6 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
     out: *const c_void,
     nout: c_int,
 ) {
-    // SAFETY: pre-builds carried chain before acquiring partition lock.
     unsafe {
         let f = &mut *fold.cast::<FoldState>();
         sift_col_delta_fold_idx_reset(f.idx);
@@ -463,7 +433,6 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
         sift_pg_cd_fo_prepare_check(!f.out.is_null(), f.new_anchor.npages);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
     fold: *mut c_void,
@@ -477,7 +446,6 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
     nrel: *mut c_int,
     stripped: *mut CFullTransactionId,
 ) -> bool {
-    // SAFETY: commits prepared or fresh carried chain under partition lock.
     unsafe {
         let f = &mut *fold.cast::<FoldState>();
         let next = sift_pg_cd_read_next_fxid();
@@ -515,8 +483,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         };
         let mut fl = f.nrecords;
         if !f.out.is_null() {
-            let t_from = f.pre.npages - 1;
-            let mut skip_n = 0u32;
+            let (t_from, mut skip_n) = (f.pre.npages - 1, 0u32);
             let _ = sift_rs_trail_page_meta(f.pre.rs, t_from, &mut skip_n);
             sift_rs_trail_set_from(t.rs, t_from);
             src = CSiftColDeltaPageSource {
@@ -538,8 +505,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             fl,
             &mut plan,
         );
-        let mut rw = true;
-        let mut pl = true;
+        let (mut rw, mut pl) = (true, true);
         if f.out.is_null() && plan.nfolded == 0 && plan.ndropped == 0 && plan.nwant == 0 {
             sift_col_delta_compact_plan_free(&mut plan);
             rw = false;

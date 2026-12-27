@@ -1,26 +1,16 @@
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
-
+use super::*;
 use crate::common::pg_f8_cmp;
+use crate::map::month_day::pred_is_bound as col_pred_is_bound;
 use crate::source::predicate_sets::{
     CSiftArrQuery, SIFT_LIKE_NO, SIFT_LIKE_YES, iin_set_new_in, sift_f2_arr_match,
     sift_f2_iin_set_free, sift_f2_iin_set_new, sift_f2_iin_test, sift_f2_iprefix_test,
 };
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
-
-use super::*;
+use core::cmp::Ordering;
+use core::ffi::{c_char, c_int};
+use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
-
-use crate::map::month_day::pred_is_bound as col_pred_is_bound;
-
-/// Returns whether a string predicate's collation prevents bytewise evaluation
-/// (`sift_f2_collation_undecided`).
-///
-/// # Safety
-/// `p` must be a valid `SiftColPred` pointer.
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 pub unsafe extern "C" fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() {
             return false;
@@ -29,21 +19,14 @@ pub unsafe extern "C" fn sift_f2_collation_undecided(p: *const SiftColPred) -> b
         if pr.collid == 0 {
             return false;
         }
-
         !sift_f2e_pg_collation_deterministic(pr.collid, SiftErrBuf::uninit_header().as_mut_ptr())
             || (col_pred_is_bound(pr.op) && !sift_f2e_pg_collate_is_c(pr.collid))
     }
 }
-
-/// Returns the JSON tag (`SIFT_COLTAG_*`) of values stored directly in leaf `d` (`sift_f2_leaf_type`).
-///
-/// # Safety
-/// `d` must be a valid `SiftColDef` pointer.
 pub unsafe fn sift_f2_leaf_type(d: *const SiftColDef) -> u8 {
     if d.is_null() {
         return SIFT_COLTAG_NUMBER;
     }
-    // SAFETY: `d` is non-null.
     let dr = unsafe { &*d };
     if dr.store == SIFT_COLS_STR {
         SIFT_COLTAG_STRING
@@ -53,14 +36,12 @@ pub unsafe fn sift_f2_leaf_type(d: *const SiftColDef) -> u8 {
         SIFT_COLTAG_NUMBER
     }
 }
-
 #[inline]
 fn json_type(d: &SiftColDef, isnull: bool, tag: u8) -> u8 {
     if !isnull {
         if tag != 0 {
             tag
         } else {
-            // SAFETY: `d` is a valid reference.
             unsafe { sift_f2_leaf_type(d) }
         }
     } else if (SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&tag)
@@ -72,20 +53,17 @@ fn json_type(d: &SiftColDef, isnull: bool, tag: u8) -> u8 {
         0
     }
 }
-
 unsafe fn str_verdict_in(
     ps: *mut CSiftPredSet,
     p: *const SiftColPred,
     s: *const c_char,
     len: u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &*p;
         match pr.op {
             SIFT_COL_CMP_IPREFIX | SIFT_COL_CMP_IEQ => {
                 let (v0, v1) = (&*pr.vals, &*pr.vals.add(1));
-
                 sift_f2_iprefix_test(
                     s,
                     len,
@@ -123,11 +101,6 @@ unsafe fn str_verdict_in(
         }
     }
 }
-
-/// Evaluates any string/ext predicate on `(s, len)` without a cached `SiftPredSet` (`sift_f2_str_verdict`).
-///
-/// # Safety
-/// `p` must be valid; `s` must be readable for `len` bytes.
 pub unsafe extern "C" fn sift_f2_str_verdict(
     p: *const SiftColPred,
     s: *const c_char,
@@ -136,43 +109,36 @@ pub unsafe extern "C" fn sift_f2_str_verdict(
     if p.is_null() {
         return SIFT_LIKE_NO;
     }
-    // SAFETY: `p` and `s` are valid.
     unsafe { str_verdict_in(ptr::null_mut(), p, s, len) }
 }
-
 #[inline]
 fn col_def_shape(d: &SiftColDef) -> i32 {
     i32::from(sift_pg_table::col::api::col_shape_of(
         d.lane, d.col_type, d.flags, d.lanes,
     ))
 }
-
 #[inline]
 unsafe fn col_def_net_lane(d: *const SiftColDef) -> bool {
-    // SAFETY: `d` is valid; when `lane > 0`, `d - lane` is the head `SiftColDef` in the schema array.
-    let dr = unsafe { &*d };
-    if dr.lane == 0 || (dr.flags & SIFT_COLD_SHAPE) == 0 {
-        return false;
+    unsafe {
+        let dr = &*d;
+        if dr.lane == 0 || (dr.flags & SIFT_COLD_SHAPE) == 0 {
+            return false;
+        }
+        let head = &*d.sub(usize::from(dr.lane));
+        col_def_shape(head) == SIFT_COL_SHAPE_INET
     }
-    // SAFETY: head leaf sits `dr.lane` entries before `d`.
-    let head = unsafe { &*d.sub(usize::from(dr.lane)) };
-    col_def_shape(head) == SIFT_COL_SHAPE_INET
 }
-
 #[inline]
 const fn col_def_array_image(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA
         && d.lane == 0
         && (d.flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY)) == 0
 }
-
 #[inline]
 const fn f2_card_lane(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA && d.lane == 1 && (d.flags & SIFT_COLD_SHAPE) == 0
 }
-
 fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.op == SIFT_COL_CMP_ARR_OVERLAP || p.op == SIFT_COL_CMP_ARR_CONTAINS {
             if !col_def_array_image(d) {
@@ -215,15 +181,12 @@ fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> bool {
         if d.store != SIFT_COLS_STR || d.lanes > 1 || d.lane != 0 || p.collid == 0 {
             return false;
         }
-
         sift_f2e_pg_collation_deterministic(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())
             && sift_f2e_pg_collation_ascii_lower(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())
             && !sift_like_has_high((*p.vals).v.s.cast::<u8>(), (*p.vals).len as usize)
     }
 }
-
 fn icontains_undecided(p: &SiftColPred) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.collid == 0
             || !sift_f2e_pg_collation_deterministic(
@@ -236,18 +199,11 @@ fn icontains_undecided(p: &SiftColPred) -> bool {
         if sift_f2e_pg_ctype_is_c(p.collid, SiftErrBuf::uninit_header().as_mut_ptr()) {
             return false;
         }
-
         !sift_f2e_pg_collation_ascii_lower(p.collid, SiftErrBuf::uninit_header().as_mut_ptr())
             || sift_like_has_high((*p.vals).v.s.cast::<u8>(), (*p.vals).len as usize)
     }
 }
-
-/// Returns whether stored leaf `d` cannot decide predicate `p` directly (`sift_f2_undecided`).
-///
-/// # Safety
-/// `d` and `p` must be valid pointers (and if `d.lane > 0`, `d` must belong to a schema array).
 pub unsafe extern "C" fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || p.is_null() {
             return true;
@@ -284,7 +240,6 @@ pub unsafe extern "C" fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftC
         false
     }
 }
-
 #[inline]
 const fn numeric_nan_verdict(op: u32) -> u32 {
     match op {
@@ -294,9 +249,7 @@ const fn numeric_nan_verdict(op: u32) -> u32 {
         _ => V_MAYBE,
     }
 }
-
 unsafe fn lane_row(p: *const SiftColPred, cv: &CColView, r: usize) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if *cv.isnull.add(r) {
             if !cv.tag.is_null() {
@@ -327,9 +280,7 @@ unsafe fn lane_row(p: *const SiftColPred, cv: &CColView, r: usize) -> u32 {
         if cmp_op(pr.op, ord) { V_YES } else { V_NO }
     }
 }
-
 unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let t = (*p.vals).v.s.cast::<CSiftColWTest>();
         let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];
@@ -358,9 +309,7 @@ unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
         }
     }
 }
-
 unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r: usize) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let wide = !cv.tag.is_null() && *cv.tag.add(r) == SIFT_COLTAG_WIDE_BLOB;
         let (s, len) = if !cv.dcode.is_null() {
@@ -387,11 +336,6 @@ unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r
         str_verdict_in(ps, p, s, len)
     }
 }
-
-/// Evaluates predicate `p` on row `r` of `cv` (`sift_f2_pred_row`).
-///
-/// # Safety
-/// `d`, `p`, and `cv` must be valid pointers with row `r` in bounds; `ps` may be null or valid.
 pub unsafe extern "C" fn sift_f2_pred_row(
     d: *const SiftColDef,
     p: *const SiftColPred,
@@ -399,14 +343,12 @@ pub unsafe extern "C" fn sift_f2_pred_row(
     cv: *const CColView,
     r: c_int,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || p.is_null() || cv.is_null() || r < 0 {
             return V_MAYBE;
         }
         let idx = r as usize;
         let (dr, pr, cvr) = (&*d, &*p, &*cv);
-
         if pr.op == SIFT_COL_CMP_KEY_EXISTS {
             return if *cvr.keyp.add(idx) { V_YES } else { V_NO };
         }
@@ -477,11 +419,6 @@ pub unsafe extern "C" fn sift_f2_pred_row(
         if cmp_op(pr.op, ord) { V_YES } else { V_NO }
     }
 }
-
-/// Fast-path integer comparison filter clearing rejected bits in `sel` (`sift_f2_pred_int_refuse`).
-///
-/// # Safety
-/// `d`, `p`, `cv`, and `sel` (covering `n` bits) must be valid pointers.
 pub unsafe extern "C" fn sift_f2_pred_int_refuse(
     d: *const SiftColDef,
     p: *const SiftColPred,
@@ -489,7 +426,6 @@ pub unsafe extern "C" fn sift_f2_pred_int_refuse(
     n: c_int,
     sel: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.is_null() || p.is_null() || cv.is_null() || sel.is_null() {
             return false;
@@ -532,11 +468,6 @@ pub unsafe extern "C" fn sift_f2_pred_int_refuse(
         true
     }
 }
-
-/// Clears bits in `sel` for rows where `sift_f2_pred_row` returns `V_NO` (`sift_f2_pred_refuse`).
-///
-/// # Safety
-/// `d`, `p`, `cv`, and `sel` (covering `n` bits) must be valid pointers; `ps` may be null or valid.
 pub unsafe extern "C" fn sift_f2_pred_refuse(
     d: *const SiftColDef,
     p: *const SiftColPred,
@@ -545,7 +476,6 @@ pub unsafe extern "C" fn sift_f2_pred_refuse(
     n: c_int,
     sel: *mut u64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sift_f2_pred_int_refuse(d, p, cv, n, sel) {
             return;
@@ -567,18 +497,12 @@ pub unsafe extern "C" fn sift_f2_pred_refuse(
         }
     }
 }
-
-/// Appends derived network lane predicates after `preds[0..n]` (`sift_f2_net_lane_preds`).
-///
-/// # Safety
-/// `defs` must cover every `preds[i].col`; `preds` must have capacity for appended lane preds.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_net_lane_preds(
     defs: *const SiftColDef,
     preds: *mut SiftColPred,
     n: c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if defs.is_null() || preds.is_null() || n <= 0 {
             return n;
@@ -607,7 +531,6 @@ pub unsafe extern "C" fn sift_f2_net_lane_preds(
             let add = npred[0].max(0) as usize;
             if add > 0 && !alt[0].is_null() {
                 ptr::copy_nonoverlapping(alt[0], preds.add(out as usize), add);
-
                 out += add as c_int;
             }
         }

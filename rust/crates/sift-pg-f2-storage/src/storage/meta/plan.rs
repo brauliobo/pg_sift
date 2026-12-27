@@ -1,34 +1,24 @@
-//! Live C-ABI cutover for `src/col/f2/meta_plan.c`.
-
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::format::SIFT_F2_FMT_2_4;
-
-use sift_abi::HostRel;
-use sift_f2_manifest::wire::{SiftColMetaPageData, SiftMetaInlineHeader};
-use sift_f2_wire::page::crc32c;
-
 use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
 use crate::f2::storage::abi::base::{
     CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc, sift_f2d_rel_locator,
 };
-
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::HostRel;
+use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_f2_manifest::wire::{SiftColMetaPageData, SiftMetaInlineHeader};
+use sift_f2_wire::page::crc32c;
 const META_PLAN_CACHE_SLOTS: usize = 16;
 const META_SIZE: usize = 432;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
 const INLINE_MAX_PARTS: usize = 16;
-use crate::f2::storage::abi::consts::PAGE_DATA_OFF;
-
 use crate::abi::SIFT_META_QUARANTINED;
-use crate::abi::consts::SIFT_F2_META_PREFIX_QUARANTINED;
-use crate::abi::consts::SIFT_FMT_KNOWN;
+use crate::abi::consts::{SIFT_F2_META_PREFIX_QUARANTINED, SIFT_FMT_KNOWN};
 use crate::f2::consts::SIFT_F24_PLANNER_COST_SYNOPSIS;
-
+use crate::f2::storage::abi::consts::PAGE_DATA_OFF;
 pub use sift_pg_base::abi::engine::CMetaPeek;
-
 const _: () = assert!(core::mem::size_of::<CMetaPeek>() == 20);
-
 struct MetaPlanSlot {
     epoch: u64,
     locator: CRelFileLocator,
@@ -43,7 +33,6 @@ struct MetaPlanSlot {
     n_inline: usize,
     inline_ents: Vec<u8>,
 }
-
 impl MetaPlanSlot {
     fn empty() -> Self {
         Self {
@@ -62,7 +51,6 @@ impl MetaPlanSlot {
         }
     }
 }
-
 struct MetaPlanCache {
     slots: Vec<MetaPlanSlot>,
     depth: c_int,
@@ -71,7 +59,6 @@ struct MetaPlanCache {
     inval: u64,
     cid: u32,
 }
-
 impl MetaPlanCache {
     fn new() -> Self {
         let mut slots = Vec::with_capacity(META_PLAN_CACHE_SLOTS);
@@ -87,18 +74,15 @@ impl MetaPlanCache {
             cid: 0,
         }
     }
-
     #[inline]
     fn bucket_idx(loc: CRelFileLocator) -> usize {
         let h = loc.rel_number ^ loc.db_oid.wrapping_mul(2_654_435_761);
         (h as usize) & (META_PLAN_CACHE_SLOTS - 1)
     }
-
     fn find(&self, loc: CRelFileLocator) -> Option<&MetaPlanSlot> {
         let s = &self.slots[Self::bucket_idx(loc)];
         (s.epoch == self.epoch && s.locator == loc).then_some(s)
     }
-
     fn slot_mut(&mut self, loc: CRelFileLocator) -> &mut MetaPlanSlot {
         let idx = Self::bucket_idx(loc);
         let epoch = self.epoch;
@@ -111,17 +95,13 @@ impl MetaPlanCache {
         s
     }
 }
-
 thread_local! {
     static META_PLAN: RefCell<MetaPlanCache> = RefCell::new(MetaPlanCache::new());
 }
-
 use crate::f2::manifest::mf::rt_read::sift_struct_read_active;
-
 use crate::f2::storage::root::stor::{
     sift_f2d_inval_and_cid, sift_f2d_meta_read_tail_inline_uncached_try,
 };
-
 #[inline]
 unsafe fn sift_f2d_meta_base_size(m: *const u8) -> usize {
     unsafe { (*m.cast::<SiftColMetaPageData>()).base_size() }
@@ -150,14 +130,12 @@ unsafe fn sift_f2d_meta_set_common(m: *mut u8, minor: u16, compat: u64) {
 }
 #[inline]
 unsafe fn sift_f2d_meta_inline_ptr(page: *const u8, n_out: &mut c_int) -> *const u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = &*page.add(PAGE_DATA_OFF).cast::<SiftColMetaPageData>();
         let ih = &*page
             .add(PAGE_DATA_OFF + usize::from(m.inline_off))
             .cast::<SiftMetaInlineHeader>();
         *n_out = c_int::from(ih.n_inline_parts);
-
         (ih as *const SiftMetaInlineHeader)
             .cast::<u8>()
             .add(ih.parts_off as usize)
@@ -171,11 +149,7 @@ unsafe fn sift_f2d_meta_seal(page: *mut u8, size: usize) {
 fn sift_f2d_struct_read_active() -> bool {
     sift_struct_read_active()
 }
-
-/// # Safety
-/// `locator` and `page` are valid pointers.
 pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page: *const u8) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if locator.is_null() || page.is_null() {
             return;
@@ -189,13 +163,10 @@ pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page:
             let m = page.add(PAGE_DATA_OFF);
             let base_end = sift_f2d_meta_base_size(m);
             let struct_size = usize::from(sift_f2d_meta_struct_size(m));
-            let mut major = 0u16;
-            let mut minor = 0u16;
-            let mut compat = 0u64;
+            let (mut major, mut minor, mut compat) = (0u16, 0u16, 0u64);
             sift_f2d_meta_common_fields(m, &mut major, &mut minor, &mut compat);
             let state_flags = ptr::read_unaligned(m.add(36).cast::<u32>());
             let inline_len = usize::from(ptr::read_unaligned(m.add(238).cast::<u16>()));
-
             let slot = cache.slot_mut(loc);
             slot.has_meta = true;
             ptr::copy_nonoverlapping(m, slot.meta.as_mut_ptr(), META_SIZE);
@@ -236,7 +207,6 @@ pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page:
                     if ni > 0 && !ents_ptr.is_null() {
                         let bytes = ni * PART_ENTRY_SIZE;
                         slot.inline_ents.resize(bytes, 0);
-
                         ptr::copy_nonoverlapping(ents_ptr, slot.inline_ents.as_mut_ptr(), bytes);
                     }
                     slot.n_inline = ni;
@@ -249,7 +219,6 @@ pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page:
         });
     }
 }
-
 unsafe fn with_meta_plan_slot(
     locator: *const CRelFileLocator,
     skip_struct_read: bool,
@@ -258,7 +227,6 @@ unsafe fn with_meta_plan_slot(
     if locator.is_null() || (skip_struct_read && sift_f2d_struct_read_active()) {
         return false;
     }
-    // SAFETY: `locator` is readable.
     let loc = unsafe { *locator };
     META_PLAN.with(|cell| {
         let cache = cell.borrow();
@@ -271,28 +239,20 @@ unsafe fn with_meta_plan_slot(
         f(slot)
     })
 }
-
-/// # Safety
-/// `locator` and `out` are valid pointers.
 pub unsafe fn sift_col_meta_plan_get_meta(locator: *const CRelFileLocator, out: *mut u8) -> bool {
     if out.is_null() {
         return false;
     }
-    // SAFETY: reads cached slot for `locator` when active.
     unsafe {
         with_meta_plan_slot(locator, true, |slot| {
             if !slot.has_meta {
                 return false;
             }
-            // SAFETY: copies cached 432-byte `SiftColMetaPageData`.
             ptr::copy_nonoverlapping(slot.meta.as_ptr(), out, META_SIZE);
             true
         })
     }
 }
-
-/// # Safety
-/// `locator` and `meta_out` are valid pointers; `inline_entries` and `n` are nullable.
 pub unsafe fn sift_col_meta_plan_get_inline(
     locator: *const CRelFileLocator,
     meta_out: *mut u8,
@@ -302,7 +262,6 @@ pub unsafe fn sift_col_meta_plan_get_inline(
     if meta_out.is_null() {
         return false;
     }
-    // SAFETY: reads cached slot for `locator` when active.
     unsafe {
         with_meta_plan_slot(locator, true, |slot| {
             if !slot.has_meta || !slot.has_inline {
@@ -324,15 +283,12 @@ pub unsafe fn sift_col_meta_plan_get_inline(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_plan_cache_begin_glob(glob: *const c_void) {
     META_PLAN.with(|cell| {
         let mut cache = cell.borrow_mut();
         if cache.depth == 0 {
-            let mut inval = 0u64;
-            let mut cid = 0u32;
-            // SAFETY: reads `SharedInvalidMessageCounter` and `GetCurrentCommandId(false)`.
+            let (mut inval, mut cid) = (0u64, 0u32);
             unsafe { sift_f2d_inval_and_cid(&mut inval, &mut cid) };
             let gaddr = glob as usize;
             if gaddr == 0 || gaddr != cache.glob || inval != cache.inval || cid != cache.cid {
@@ -345,7 +301,6 @@ pub extern "C" fn sift_meta_plan_cache_begin_glob(glob: *const c_void) {
         cache.depth += 1;
     });
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_plan_cache_end_glob(keep_for_glob: bool) {
     META_PLAN.with(|cell| {
@@ -360,19 +315,14 @@ pub extern "C" fn sift_meta_plan_cache_end_glob(keep_for_glob: bool) {
         }
     });
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_plan_cache_begin() {
     sift_meta_plan_cache_begin_glob(ptr::null());
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_meta_plan_cache_end() {
     sift_meta_plan_cache_end_glob(false);
 }
-
-/// # Safety
-/// `locator` is null or points to a readable `RelFileLocator`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRelFileLocator) {
     META_PLAN.with(|cell| {
@@ -385,7 +335,6 @@ pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRe
             cache.glob = 0;
             return;
         }
-        // SAFETY: `locator` is readable.
         let loc = unsafe { *locator };
         let idx = MetaPlanCache::bucket_idx(loc);
         if cache.slots[idx].epoch == cache.epoch && cache.slots[idx].locator == loc {
@@ -393,9 +342,6 @@ pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRe
         }
     });
 }
-
-/// # Safety
-/// `locator` and `out` are valid pointers.
 pub unsafe fn sift_col_meta_plan_cache_peek(
     locator: *const CRelFileLocator,
     out: *mut CMetaPeek,
@@ -403,7 +349,6 @@ pub unsafe fn sift_col_meta_plan_cache_peek(
     if out.is_null() {
         return false;
     }
-    // SAFETY: reads cached slot for `locator` when active.
     unsafe {
         with_meta_plan_slot(locator, false, |slot| {
             if !slot.has_peek {
@@ -414,14 +359,10 @@ pub unsafe fn sift_col_meta_plan_cache_peek(
         })
     }
 }
-
-/// # Safety
-/// `locator` points to a readable `RelFileLocator`.
 pub unsafe fn sift_col_meta_plan_cache_put_peek(locator: *const CRelFileLocator, peek: CMetaPeek) {
     if locator.is_null() {
         return;
     }
-    // SAFETY: `locator` is readable.
     let loc = unsafe { *locator };
     META_PLAN.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -433,9 +374,6 @@ pub unsafe fn sift_col_meta_plan_cache_put_peek(locator: *const CRelFileLocator,
         slot.peek = peek;
     });
 }
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_col_meta_read_tail_inline`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
     rel: *mut HostRel,
@@ -445,7 +383,6 @@ pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
     tail_cap: usize,
     tail_len_out: *mut usize,
 ) -> SiftColMetaPageData {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, SiftColMetaPageData::default(), |out| {
             sift_rs_col_meta_read_tail_inline(
@@ -460,9 +397,6 @@ pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
         })
     }
 }
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_col_meta_read_tail`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_read_tail(
     rel: *mut HostRel,
@@ -470,7 +404,6 @@ pub unsafe extern "C" fn sift_col_meta_read_tail(
     tail_cap: usize,
     tail_len_out: *mut usize,
 ) -> SiftColMetaPageData {
-    // SAFETY: delegates to `sift_col_meta_read_tail_inline` with null inline outputs.
     unsafe {
         sift_col_meta_read_tail_inline(
             rel,
@@ -482,9 +415,6 @@ pub unsafe extern "C" fn sift_col_meta_read_tail(
         )
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_col_meta_read_tail_inline`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_meta_read_tail_inline(
     rel: *mut HostRel,
@@ -495,7 +425,6 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
     tail_len_out: *mut usize,
     meta_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !inline_entries.is_null() {
             *inline_entries = ptr::null_mut();
@@ -528,7 +457,6 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
                 if !inline_entries.is_null() && slot.n_inline > 0 {
                     let bytes = slot.n_inline * PART_ENTRY_SIZE;
                     let buf = pg_alloc(ptr::null_mut(), bytes, false);
-
                     ptr::copy_nonoverlapping(slot.inline_ents.as_ptr(), buf, bytes);
                     *inline_entries = buf.cast::<c_void>();
                 }
@@ -539,7 +467,6 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
                 return Ok(());
             }
         }
-
         sift_f2d_meta_read_tail_inline_uncached_try(
             rel,
             inline_entries,
@@ -552,9 +479,6 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
         Ok(())
     }
 }
-
-/// # Safety
-/// `page` points to an 8192-byte PG page; `wire` holds `syn_bytes` bytes when non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_tail_apply(
     page: *mut u8,
@@ -565,16 +489,12 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
     crc_off: usize,
     crc_from: usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = page.add(PAGE_DATA_OFF);
         let base_end = sift_f2d_meta_base_size(m);
         let prev_size = usize::from(sift_f2d_meta_struct_size(m));
-        let mut major = 0u16;
-        let mut minor = 0u16;
-        let mut compat = 0u64;
+        let (mut major, mut minor, mut compat) = (0u16, 0u16, 0u64);
         sift_f2d_meta_common_fields(m, &mut major, &mut minor, &mut compat);
-
         if !wire.is_null() && syn_bytes > 0 && base_end + syn_bytes <= SIFT_PAGE_PAYLOAD {
             if crc_from > 0 && syn_bytes >= crc_from {
                 let crc = crc32c(slice::from_raw_parts(
@@ -595,24 +515,18 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
             if set_flag == SIFT_F24_PLANNER_COST_SYNOPSIS && minor < SIFT_F2_FMT_2_4 {
                 minor = SIFT_F2_FMT_2_4;
             }
-
             sift_f2d_meta_set_common(m, minor, compat);
             sift_f2d_meta_seal(page, base_end + syn_bytes);
-
             return;
         }
         compat &= !set_flag;
         if prev_size > base_end {
             ptr::write_bytes(m.add(base_end), 0, prev_size - base_end);
         }
-
         sift_f2d_meta_set_common(m, minor, compat);
         sift_f2d_meta_seal(page, base_end);
     }
 }
-
-/// # Safety
-/// `meta`, `tail`, and `hdr_out` are valid when non-null.
 pub unsafe fn sift_col_meta_tail_check_hdr(
     meta: *const u8,
     flag: u64,
@@ -621,18 +535,16 @@ pub unsafe fn sift_col_meta_tail_check_hdr(
     hdr_len: usize,
     hdr_out: *mut u8,
 ) -> bool {
-    if meta.is_null() || tail.is_null() || tail_len < hdr_len {
-        return false;
+    unsafe {
+        if meta.is_null() || tail.is_null() || tail_len < hdr_len {
+            return false;
+        }
+        let (mut major, mut minor, mut compat) = (0u16, 0u16, 0u64);
+        sift_f2d_meta_common_fields(meta, &mut major, &mut minor, &mut compat);
+        if (compat & flag) == 0 {
+            return false;
+        }
+        ptr::copy_nonoverlapping(tail, hdr_out, hdr_len);
+        true
     }
-    let mut major = 0u16;
-    let mut minor = 0u16;
-    let mut compat = 0u64;
-    // SAFETY: reads `meta->common.compat_flags`.
-    unsafe { sift_f2d_meta_common_fields(meta, &mut major, &mut minor, &mut compat) };
-    if (compat & flag) == 0 {
-        return false;
-    }
-    // SAFETY: `tail_len >= hdr_len` and `hdr_out` is writable.
-    unsafe { ptr::copy_nonoverlapping(tail, hdr_out, hdr_len) };
-    true
 }

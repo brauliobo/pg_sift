@@ -1,9 +1,4 @@
 use super::*;
-
-/// FFI entrypoint for `sift_scope_merge_key_range`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     job: *const SiftScopeMergeJobC,
@@ -17,7 +12,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     root_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let jr = {
             sift_f2a_phase_visit_merge(5);
@@ -35,7 +29,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
         let mut js: Vec<SiftJoinSrcC> = vec![MaybeUninit::zeroed().assume_init(); nsrc.max(1)];
         let mut rbuf = vec![SiftScopeL2RootC::default(); nsrc.max(1)];
         let mut cursor = vec![0u32; nsrc.max(1)];
-
         let cur_cx = sift_host_current_mcxt();
         let mut key_cx = ptr::null_mut();
         crate::try_status!(sift_f2a_allocset_exact_create(
@@ -44,7 +37,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
             &mut key_cx,
             err
         ));
-
         let pmr = &*jr.pm;
         let mut status = SiftStatus::Ok;
         if key_lo < key_hi && key_lo > 0 {
@@ -59,9 +51,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 }
             }
         }
-
         let sliced_cb = sift_f2a_merge_sliced_ref_cb();
-
         for o in key_lo..key_hi {
             if !status.is_ok() {
                 break;
@@ -171,10 +161,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 if status.is_ok() && ((o & 63) == 0 || o + 1 == key_hi) {
                     merge_sample_peak(jr, root_cx);
                 }
-
                 sift_f2a_mcxt_switch(old);
                 sift_f2a_mcxt_reset(key_cx);
-
                 if !status.is_ok() {
                     break;
                 }
@@ -188,7 +176,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 sift_f2a_progress_build_count(o + 1, key_hi);
             }
         }
-
         if status.is_ok() {
             if key_lo == 0 && key_hi == pmr.nkeys {
                 for s in 0..nsrc {
@@ -233,12 +220,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 }
             }
         }
-
         sift_f2a_mcxt_delete_release(key_cx);
         status
     }
 }
-
 unsafe fn merge_entity_months(
     job: &SiftScopeMergeJobC,
     pool: *mut SiftScopePoolC,
@@ -246,7 +231,6 @@ unsafe fn merge_entity_months(
     res_out: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut secs = Vec::with_capacity(job.nsrc as usize);
         for s in 0..(job.nsrc as usize) {
@@ -274,11 +258,6 @@ unsafe fn merge_entity_months(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_merge_with`.
-///
-/// # Safety
-/// `job` and `keys_fn` must be valid; `out`, `months_fn`, and `arg` may be null.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     job: *const SiftScopeMergeJobC,
@@ -288,16 +267,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: records phase visit and borrows `job`.
     let jr = unsafe {
         sift_f2a_phase_visit_merge(6);
         &*job
     };
     let nsrc = jr.nsrc as usize;
-    // SAFETY: `jr.src[0].meta` is valid.
     let m0 = unsafe { &*(*jr.src).meta };
     let root_cx = sift_host_current_mcxt();
-
     let mut total = 0u32;
     let mut part_budget = 0usize;
     let mut pool_limit = 0u64;
@@ -311,7 +287,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let mut spec_nrows = 0u64;
     let mut spec_legacy_f2 = false;
     let mut spec_opt_v2 = false;
-    // SAFETY: reads merge spec parameters via C helper.
     unsafe {
         sift_f2a_merge_spec_info(
             job,
@@ -330,7 +305,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             &mut spec_opt_v2,
         );
     }
-
     let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, root_cx);
     let pb = if !spec_pb.is_null() {
         spec_pb
@@ -338,15 +312,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         &mut local_budget
     };
     if !jr.peak_bytes.is_null() {
-        // SAFETY: initializes peak tracker.
         unsafe { *jr.peak_bytes = 0 };
     }
-
     let mut routes: Vec<SiftScopeSectionC> = Vec::with_capacity(nsrc);
     let mut all_em = true;
     let mut em_day_masks = true;
     for s in 0..nsrc {
-        // SAFETY: `s < nsrc`.
         let ms = unsafe { &*(*jr.src.add(s)).meta };
         if ms.ntopk_rings != m0.ntopk_rings || ((ms.hdr.flags ^ m0.hdr.flags) & !LAYOUT_FLAGS) != 0
         {
@@ -357,7 +328,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             return set_err(err, SiftStatus::ErrInvariant, &msg);
         }
         let mut eq = false;
-        // SAFETY: checks dictionary equality.
         crate::try_status!(unsafe {
             sift_rs_f2a_scope_sections_equal(&ms.dict, &m0.dict, &mut eq, err)
         });
@@ -375,12 +345,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             routes.push(ms.ent_route);
         }
     }
-
     let mut flat = crate::f2::cube::writer_with_append(
         sift_f2a_scope_write_flat_fn(),
         out.cast::<c_void>(),
         if !out.is_null() {
-            // SAFETY: `out` is non-null.
             unsafe { (*out).len as u64 }
         } else {
             0
@@ -391,7 +359,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     } else {
         &mut flat
     };
-    // SAFETY: checks `dest->len == 0`.
     if unsafe { (*dest).len } != 0 {
         return set_err(
             err,
@@ -399,7 +366,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             "scope merge: the output is not empty",
         );
     }
-
     let mut slice_base = vec![0u32; nsrc.max(1)];
     let mut l0 = MergeL0 {
         job,
@@ -408,11 +374,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         first: 0,
         cur_off: 0,
     };
-    // SAFETY: merges L0 slice payloads into `dest`.
     crate::try_status!(unsafe { merge_slices(jr, dest, &mut slice_base, &mut l0, err) });
-
     let mut em = MaybeUninit::<SiftEmitC>::zeroed();
-    // SAFETY: populates `em` metadata for streaming emit.
     let em = unsafe {
         let p = em.assume_init_mut();
         p.hdr = m0.hdr;
@@ -468,20 +431,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         p.opt_stream_v2 = spec_opt_v2;
         p
     };
-
     let mut em_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
-    // SAFETY: zero-initialized POD.
     let em_pool = unsafe { em_pool.assume_init_mut() };
     let mut mp_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
-    // SAFETY: zero-initialized POD.
     let mp_pool = unsafe { mp_pool.assume_init_mut() };
     let mut pcw = MaybeUninit::<SiftPartContribWriterC>::zeroed();
-    // SAFETY: zero-initialized POD.
     let pcw = unsafe { pcw.assume_init_mut() };
     let mut mp_inited = false;
     let mut st_ptr = ptr::null_mut();
-
-    // SAFETY: begins streaming emit.
     let mut status = unsafe {
         sift_rs_f2a_emit_stream_begin(
             ptr::null_mut(),
@@ -494,7 +451,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         )
     };
     if status.is_ok() {
-        // SAFETY: configures stream budgets & peak tracking.
         unsafe {
             sift_emit_stream_set_budget(st_ptr, pb);
             sift_emit_stream_share_room(st_ptr, part_budget as u64);
@@ -504,8 +460,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         em.l0 = crate::f2::cube::empty_section();
         em.l0_entries = ptr::null();
         em.l0_entries_sec = em.l0;
-
-        // SAFETY: invokes `keys_fn` inside `SIFT_HOST_TRY`.
         status = unsafe {
             sift_f2a_merge_call_keys_fn(
                 keys_fn,
@@ -519,34 +473,26 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             )
         };
     }
-
     if status.is_ok() {
         if all_em && !months_fn.is_null() {
-            // SAFETY: initializes `em_pool` and invokes `months_fn`.
             status = unsafe { sift_rs_f2a_scpool_init(em_pool, root_cx, pool_limit, err) };
             if status.is_ok() {
-                // SAFETY: attaches budget.
                 unsafe { sift_scpool_attach_budget(em_pool, pb) };
                 let mut wr = crate::f2::cube::pool_append_writer(em_pool);
-                // SAFETY: invokes `months_fn` inside `SIFT_HOST_TRY`.
                 status = unsafe { sift_f2a_merge_call_months_fn(months_fn, &mut wr, arg, err) };
                 if status.is_ok() {
-                    // SAFETY: captures merged entity_month section.
                     em.entity_month = unsafe { sift_scpool_section(em_pool) };
                 }
             }
         } else if all_em {
-            // SAFETY: k-way merges entity-month sections.
             status =
                 unsafe { merge_entity_months(jr, em_pool, pool_limit, &mut em.entity_month, err) };
         }
     }
-
     if status.is_ok() {
         let mut kept = all_em;
         if kept && spec_nrows > 0 && em.entity_month.len > 0 {
             let mut nent = 0u32;
-            // SAFETY: checks merged entity_month entry count against density floor.
             status = unsafe { sift_rs_f2a_em_nentries(&em.entity_month, &mut nent, err) };
             if status.is_ok() {
                 kept = u64::from(nent) <= spec_nrows / SIFT_ENT_MONTH_MIN_ROWS;
@@ -563,13 +509,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             }
         }
     }
-
     if status.is_ok() {
         let mut src_has_owners = false;
         if !spec_source.is_null() {
             let mut _np = 0u32;
             let mut _mg = 0u64;
-            // SAFETY: queries part source ownership.
             unsafe {
                 sift_f2a_part_source_info(
                     spec_source.cast(),
@@ -580,7 +524,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             };
         }
         if !em.part_owners.is_null() || src_has_owners {
-            // SAFETY: merges part contributions across sources.
             status = unsafe {
                 sift_rs_f2a_pcontrib_merge_sources(
                     job.cast::<c_void>(),
@@ -592,16 +535,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             };
         }
     }
-
     if status.is_ok() {
-        // SAFETY: initializes member postings pool.
         status = unsafe { sift_rs_f2a_scpool_init(mp_pool, root_cx, pool_limit, err) };
         if status.is_ok() {
             mp_inited = true;
-            // SAFETY: attaches budget.
             unsafe { sift_scpool_attach_budget(mp_pool, pb) };
             let mut mpok = false;
-            // SAFETY: merges member postings across sources.
             status = unsafe {
                 sift_rs_f2a_mpost_merge_sources(
                     job.cast::<c_void>(),
@@ -620,13 +559,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             }
         }
     }
-
     if status.is_ok() {
         let lc_src: Vec<*const SiftScopeMetaC> = (0..nsrc)
-            // SAFETY: `i < nsrc`.
             .map(|i| unsafe { (*jr.src.add(i)).meta })
             .collect();
-        // SAFETY: allocates StringInfo buffer for list_cube merge.
         let lc_d = unsafe { palloc(256, false) }.cast::<c_char>();
         let mut lc_buf = StringInfoDataC {
             data: lc_d,
@@ -636,7 +572,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         };
         let mut has_lc = false;
         if !lc_src.is_empty() {
-            // SAFETY: merges list cubes via C helper.
             status = unsafe {
                 sift_f2a_slc_merge(lc_src.as_ptr(), jr.nsrc, &mut lc_buf, &mut has_lc, err)
             };
@@ -654,20 +589,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             } else {
                 em.hdr.flags &= !SIFT_SMETA_LIST_CUBE;
             }
-            // SAFETY: samples peak memory and finishes stream emit.
             unsafe { merge_sample_peak(jr, root_cx) };
-            // SAFETY: finishes stream and closes `st_ptr`.
             status = unsafe { sift_rs_f2a_emit_stream_finish(st_ptr, em, err) };
             if status.is_ok() {
                 st_ptr = ptr::null_mut();
             }
         }
-        // SAFETY: frees `lc_buf.data`.
         unsafe { pfree(lc_buf.data) };
     }
-
     if status.is_ok() {
-        // SAFETY: closes pools cleanly.
         unsafe {
             if mp_inited {
                 sift_scpool_close(mp_pool);
@@ -676,9 +606,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             sift_scpool_close(em_pool);
         }
     } else {
-        // SAFETY: unwind-closes open pools and aborts stream on error.
         let mut eb_c = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_emit_stream_abort(st_ptr);
             if mp_inited {
@@ -690,11 +618,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     }
     status
 }
-
-/// Serial `keys_fn` callback used by `sift_scope_merge`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2a_merge_keys_serial(
     job: *const SiftScopeMergeJobC,
     slice_base: *const u32,
@@ -703,14 +626,12 @@ pub unsafe fn sift_rs_f2a_merge_keys_serial(
     root_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (jr, m0, nkeys) = (&*job, &*(*(*job).src).meta, (*(*job).pm).nkeys);
         let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         for r in 0..m0.ntopk_rings {
             depth[r as usize] = sift_f2a_scope_ring_depth(jr.spec, nkeys, r);
         }
-
         sift_rs_f2a_scope_merge_key_range(
             job,
             slice_base,

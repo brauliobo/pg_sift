@@ -1,10 +1,3 @@
-//! Live C-ABI cutover for `src/col/f2/cube/` backed by `sift-f2-cube` and
-//! `sift-ffi::f2::cube`.
-//!
-//! All host allocations, BufFile I/O, and PG callbacks go through `SIFT_HOST_TRY`
-//! shims (`sift_host_*` and `sift_f2a_*` in `src/col/f2/cube/f2a_cube_pg.c`) so
-//! zero `siglongjmp` unwinds ever cross a Rust stack frame.
-
 pub mod abi;
 pub mod absorbed;
 pub mod api;
@@ -19,6 +12,7 @@ pub mod build_member;
 pub mod build_preagg;
 pub mod build_run;
 pub mod build_time;
+pub mod common;
 pub mod cube;
 pub mod cubewire;
 pub mod dayblock;
@@ -71,6 +65,4 @@ pub mod sdict;
 pub mod test_harness;
 pub mod topk;
 pub mod wire;
-
-pub mod common;
 pub(crate) use common::*;

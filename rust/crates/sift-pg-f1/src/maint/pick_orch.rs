@@ -1,19 +1,7 @@
-//! Rust maintenance selection, rolling partition picker, overlay evaluation,
-//! and mostly-dead decision orchestration (`maint/{overlay,roll,merge_pick,view}.c`).
-
-use crate::common::host_out;
-use crate::seg::core::cseg_close_impl;
-use crate::seg::core::cseg_live_impl;
-use crate::seg::core::cseg_open_impl;
-use crate::seg::core_exports::cseg_live_rows;
-use core::ffi::c_int;
-use core::mem::MaybeUninit;
-use core::sync::atomic::{AtomicBool, Ordering};
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
 use crate::bm25::SiftSegEntry;
+use crate::bm25::consts::SIFT_SEG_DIRTY;
+use crate::common::host_out;
+use crate::consts::SIFT_SEG_UNIT;
 use crate::core::SiftCZoneC;
 use crate::maint::pick::{
     KeySpanC, SbSpansC, sift_rs_maint_merge_settled, sift_rs_maint_share_superblock,
@@ -25,14 +13,18 @@ use crate::maint::{
 };
 use crate::root::verify_orch::SiftDirPartC;
 use crate::seg::SiftColSegmentC;
+use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
+use crate::seg::core_exports::cseg_live_rows;
 use crate::seg::core_exports::sift_rs_cseg_dirty_any;
 use crate::seg::maint_exports::sift_rs_cseg_stale_ovf;
 use crate::seg::net_exports::{sift_rs_cseg_net_has, sift_rs_cseg_net_uncovered};
 use crate::seg::zone_prune::sift_rs_cseg_zone;
+use core::ffi::c_int;
+use core::mem::MaybeUninit;
+use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp};
-
-use crate::bm25::consts::SIFT_SEG_DIRTY;
-use crate::consts::SIFT_SEG_UNIT;
 const SIFT_COL_DEAD_ROW: u64 = 700;
 const SIFT_COL_DEAD_SCAN_ROW: u64 = 58;
 const SIFT_COL_DEAD_SCANS: u64 = 100;
@@ -40,9 +32,7 @@ const SIFT_COL_REWRITE_ROW: u64 = 800;
 const SIFT_COL_REWRITE_BYTE: u64 = 230;
 use crate::consts::ROLL_PIECES;
 use crate::dml::scan::reader::SIFT_COL_UNIT_MAX_ROWS;
-
 static PASS_ALL: AtomicBool = AtomicBool::new(false);
-
 /// C-ABI mirror of `OverlayEv` (`src/col/f1/maint/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -55,7 +45,6 @@ pub struct OverlayEvC {
     pub sum: f64,
     pub cover: f64,
 }
-
 /// C-ABI mirror of `RewriteView` (`src/col/f1/maint/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -79,7 +68,6 @@ pub struct RewriteViewC {
     pub _pad3: u32,
     pub lo: *mut SiftBound,
 }
-
 /// C-ABI mirror of `SiftColWindow` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,7 +80,6 @@ pub struct SiftColWindowFullC {
     pub unit_base: u32,
     pub _pad: u32,
 }
-
 /// C-ABI mirror of `RollStep` (`src/col/f1/maint/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -106,68 +93,54 @@ pub struct RollStepC {
     pub parts: c_int,
     pub bounded: *mut bool,
 }
-
 fn edge_leaf(b: &SiftBound) -> i64 {
     let mut v = i64::MAX;
     let _ = unsafe { sift_bound_comp(b, 0, &mut v) };
     v
 }
-
-/// Rust implementation of `maint_seg_key_range`.
-///
-/// # Safety
-/// `seg`, `lo`, `hi`, `err` must be valid.
 pub(crate) unsafe fn sift_rs_maint_seg_key_range(
     seg: *mut SiftColSegmentC,
     leaf: c_int,
     lo_out: *mut i64,
     hi_out: *mut i64,
 ) -> Result<(), SiftError> {
-    let nsb = unsafe { (*seg).nsb };
-    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
-    for u in 0..nsb {
-        let mut z: SiftCZoneC = unsafe { MaybeUninit::zeroed().assume_init() };
-        unsafe { sift_rs_cseg_zone(seg, leaf, u, &mut z) }?;
-        if z.nvals != 0 {
-            lo = lo.min(z.min);
-            hi = hi.max(z.max);
-        }
-    }
     unsafe {
+        let nsb = (*seg).nsb;
+        let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+        for u in 0..nsb {
+            let mut z: SiftCZoneC = MaybeUninit::zeroed().assume_init();
+            (sift_rs_cseg_zone(seg, leaf, u, &mut z))?;
+            if z.nvals != 0 {
+                lo = lo.min(z.min);
+                hi = hi.max(z.max);
+            }
+        }
         *lo_out = lo;
         *hi_out = hi;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Rust implementation of `maint_key_meets`.
-///
-/// # Safety
-/// `v` must be valid.
 pub(crate) unsafe fn sift_rs_maint_key_meets(v: *const RewriteViewC, i: c_int) -> bool {
-    let vr = unsafe { &*v };
-    let n = vr.n.max(0) as usize;
-    let ii = i as usize;
-    if ii >= n {
-        return false;
-    }
-    let (klo_i, khi_i) = unsafe { (*vr.klo.add(ii), *vr.khi.add(ii)) };
-    for j in 0..n {
-        if j == ii {
-            continue;
+    unsafe {
+        let vr = &*v;
+        let n = vr.n.max(0) as usize;
+        let ii = i as usize;
+        if ii >= n {
+            return false;
         }
-        let (klo_j, khi_j) = unsafe { (*vr.klo.add(j), *vr.khi.add(j)) };
-        if klo_i < khi_j && klo_j < khi_i {
-            return true;
+        let (klo_i, khi_i) = (*vr.klo.add(ii), *vr.khi.add(ii));
+        for j in 0..n {
+            if j == ii {
+                continue;
+            }
+            let (klo_j, khi_j) = (*vr.klo.add(j), *vr.khi.add(j));
+            if klo_i < khi_j && klo_j < khi_i {
+                return true;
+            }
         }
+        false
     }
-    false
 }
-
-/// Rust implementation of `maint_overlay_set`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_overlay_set(
     key_cut_index: bool,
@@ -178,7 +151,6 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
     ev: &mut OverlayEvC,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ev = OverlayEvC::default();
         *out_ok = false;
@@ -188,12 +160,12 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         }
         let n = vr.n.max(0) as usize;
         let part_kb = maint_part_kb.load(Ordering::Relaxed);
-        let mut large: u64 = 0;
+        let mut large = 0u64;
         for i in 0..n {
             large = large.max((*vr.imm.add(i)).bytes);
         }
         let mut idx: Vec<usize> = Vec::with_capacity(n);
-        let mut total_u: usize = 0;
+        let mut total_u = 0usize;
         for (i, imm) in sift_pg_base::guard::opt_slice(vr.imm, n).iter().enumerate() {
             let seg = *vr.seg.add(i);
             total_u += (*seg).nsb as usize;
@@ -222,8 +194,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             limit = limit.min(((wal_bytes as f64) * wal_pct / 100.0) as u64);
         }
         idx.sort_by_key(|&i| (*vr.imm.add(i)).bytes);
-        let mut bytes: u64 = 0;
-        let mut ntake = 0usize;
+        let (mut bytes, mut ntake) = (0u64, 0usize);
         for &i in &idx {
             let b = (*vr.imm.add(i)).bytes;
             if bytes + b >= limit {
@@ -277,78 +248,69 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         Ok(())
     }
 }
-
-/// Rust implementation of `maint_pick_big_overlays` core selection over `RewriteView`.
-///
-/// # Safety
-/// `v` and `sel` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_maint_pick_big_overlays_view(
     v: *const RewriteViewC,
     sel: *mut SiftSegEntry,
 ) -> c_int {
-    let vr = unsafe { &*v };
-    let n = vr.n.max(0) as usize;
-    let mut big = vec![false; n];
-    for i in 0..n {
-        if !unsafe { *vr.kover.add(i) } {
-            continue;
-        }
-        let (gi, loi, hii) = unsafe { ((*vr.imm.add(i)).seg_gen, *vr.klo.add(i), *vr.khi.add(i)) };
-        for j in 0..n {
-            if unsafe { *vr.kover.add(j) }
-                && unsafe { (*vr.imm.add(j)).seg_gen } < gi
-                && loi < unsafe { *vr.khi.add(j) }
-                && unsafe { *vr.klo.add(j) } < hii
-            {
-                big[i] = true;
-                break;
+    unsafe {
+        let vr = &*v;
+        let n = vr.n.max(0) as usize;
+        let mut big = vec![false; n];
+        for i in 0..n {
+            if !(*vr.kover.add(i)) {
+                continue;
+            }
+            let (gi, loi, hii) = ((*vr.imm.add(i)).seg_gen, *vr.klo.add(i), *vr.khi.add(i));
+            for j in 0..n {
+                if *vr.kover.add(j)
+                    && (*vr.imm.add(j)).seg_gen < gi
+                    && loi < *vr.khi.add(j)
+                    && *vr.klo.add(j) < hii
+                {
+                    big[i] = true;
+                    break;
+                }
             }
         }
-    }
-    let mut deepest: Option<usize> = None;
-    let mut depth = 0usize;
-    for i in 0..n {
-        if !big[i] {
-            continue;
-        }
-        let loi = unsafe { *vr.klo.add(i) };
-        let mut d = 0usize;
-        for j in 0..n {
-            if big[j] && unsafe { *vr.klo.add(j) } <= loi && loi < unsafe { *vr.khi.add(j) } {
-                d += 1;
+        let mut deepest: Option<usize> = None;
+        let mut depth = 0usize;
+        for i in 0..n {
+            if !big[i] {
+                continue;
+            }
+            let loi = *vr.klo.add(i);
+            let mut d = 0usize;
+            for j in 0..n {
+                if big[j] && *vr.klo.add(j) <= loi && loi < *vr.khi.add(j) {
+                    d += 1;
+                }
+            }
+            if d > depth {
+                depth = d;
+                deepest = Some(i);
             }
         }
-        if d > depth {
-            depth = d;
-            deepest = Some(i);
-        }
-    }
-    let mut out_n: c_int = 0;
-    if let Some(dp) = deepest
-        && depth >= 3
-    {
-        let lod = unsafe { *vr.klo.add(dp) };
-        for j in 0..n {
-            if big[j] && unsafe { *vr.klo.add(j) } <= lod && lod < unsafe { *vr.khi.add(j) } {
-                unsafe { *sel.add(out_n as usize) = *vr.imm.add(j) };
-                out_n += 1;
+        let mut out_n: c_int = 0;
+        if let Some(dp) = deepest
+            && depth >= 3
+        {
+            let lod = *vr.klo.add(dp);
+            for j in 0..n {
+                if big[j] && *vr.klo.add(j) <= lod && lod < *vr.khi.add(j) {
+                    *sel.add(out_n as usize) = *vr.imm.add(j);
+                    out_n += 1;
+                }
             }
         }
+        out_n
     }
-    out_n
 }
-
-/// Rust implementation of `maint_roll_pick`.
-///
-/// # Safety
-/// `v`, `take`, `rs`, `out_ok`, `err` must be valid.
 pub(crate) unsafe fn sift_rs_maint_roll_pick(
     v: *const RewriteViewC,
     take: *mut bool,
     rs: *mut RollStepC,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vr = &*v;
         let n = vr.n.max(0) as usize;
@@ -428,8 +390,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
                 } else {
                     0.0
                 };
-                let lo_f = klo as f64;
-                let hi_f = (khi as f64) + 1.0;
+                let (lo_f, hi_f) = (klo as f64, (khi as f64) + 1.0);
                 if !ov || lo_f >= hi_f {
                     rsr.bytes += live as u64;
                 } else {
@@ -462,11 +423,6 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
         Ok(())
     }
 }
-
-/// Rust implementation of `sift_col_mostly_dead`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_maint_mostly_dead(
     index: *mut HostRel,
     e: *const SiftSegEntry,
@@ -474,62 +430,59 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
     dead_rewrite_pct: c_int,
     out_dead: *mut bool,
 ) -> Result<(), SiftError> {
-    let ent = unsafe { &*e };
-    if (ent.flags & SIFT_SEG_DIRTY) == 0 {
-        unsafe { *out_dead = false };
-        return Ok(());
-    }
-    let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
-    let step = (|| -> Result<bool, SiftError> {
-        let live = unsafe { cseg_live_rows(seg) }?;
-        let mut dead = if dead_rewrite_pct != 0 {
-            live.saturating_mul(100) < ent.ndocs.saturating_mul((100 - dead_rewrite_pct) as u64)
-        } else {
-            let rcost = SIFT_COL_REWRITE_ROW + SIFT_COL_REWRITE_BYTE * ent.bytes / ent.ndocs.max(1);
-            if live.saturating_mul(2) <= ent.ndocs {
-                true
-            } else {
-                let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-                let mut scan = 0u64;
-                let nsb = unsafe { (*seg).nsb };
-                for u in 0..nsb {
-                    let dirty = host_out(false, |output, err| unsafe {
-                        sift_rs_cseg_dirty_any(seg, u, 1, output, err)
-                    })?;
-                    if !dirty {
-                        continue;
-                    }
-                    let nrows = unsafe { (*(*seg).sbdir.add(u as usize)).nrows };
-                    unsafe { cseg_live_impl(seg, u, bits.as_mut_ptr()) }?;
-                    let nw = ((nrows as usize) + 63) / 64;
-                    let live_u: u32 = bits.iter().take(nw).map(|w| w.count_ones()).sum();
-                    let d = nrows.saturating_sub(live_u);
-                    let mut has_net = false;
-                    unsafe { sift_rs_cseg_net_has(seg, u, d, &mut has_net) }?;
-                    if !has_net {
-                        scan += (u64::from(d) * SIFT_COL_DEAD_ROW)
-                            .min(u64::from(nrows) * SIFT_COL_DEAD_SCAN_ROW);
-                    }
-                }
-                scan.saturating_mul(SIFT_COL_DEAD_SCANS) >= live.saturating_mul(rcost)
-            }
-        };
-        if !dead {
-            unsafe { sift_rs_cseg_stale_ovf(seg, &mut dead) }?;
+    unsafe {
+        let ent = &*e;
+        if (ent.flags & SIFT_SEG_DIRTY) == 0 {
+            *out_dead = false;
+            return Ok(());
         }
-        Ok(dead)
-    })();
-    let cl = unsafe { cseg_close_impl(seg) };
-    let d = step?;
-    cl?;
-    unsafe { *out_dead = d };
-    Ok(())
+        let seg = cseg_open_impl(index, e, mcxt)?;
+        let step = (|| -> Result<bool, SiftError> {
+            let live = cseg_live_rows(seg)?;
+            let mut dead = if dead_rewrite_pct != 0 {
+                live.saturating_mul(100) < ent.ndocs.saturating_mul((100 - dead_rewrite_pct) as u64)
+            } else {
+                let rcost =
+                    SIFT_COL_REWRITE_ROW + SIFT_COL_REWRITE_BYTE * ent.bytes / ent.ndocs.max(1);
+                if live.saturating_mul(2) <= ent.ndocs {
+                    true
+                } else {
+                    let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+                    let (mut scan, nsb) = (0u64, (*seg).nsb);
+                    for u in 0..nsb {
+                        let dirty = host_out(false, |output, err| {
+                            sift_rs_cseg_dirty_any(seg, u, 1, output, err)
+                        })?;
+                        if !dirty {
+                            continue;
+                        }
+                        let nrows = (*(*seg).sbdir.add(u as usize)).nrows;
+                        cseg_live_impl(seg, u, bits.as_mut_ptr())?;
+                        let nw = ((nrows as usize) + 63) / 64;
+                        let live_u: u32 = bits.iter().take(nw).map(|w| w.count_ones()).sum();
+                        let d = nrows.saturating_sub(live_u);
+                        let mut has_net = false;
+                        (sift_rs_cseg_net_has(seg, u, d, &mut has_net))?;
+                        if !has_net {
+                            scan += (u64::from(d) * SIFT_COL_DEAD_ROW)
+                                .min(u64::from(nrows) * SIFT_COL_DEAD_SCAN_ROW);
+                        }
+                    }
+                    scan.saturating_mul(SIFT_COL_DEAD_SCANS) >= live.saturating_mul(rcost)
+                }
+            };
+            if !dead {
+                (sift_rs_cseg_stale_ovf(seg, &mut dead))?;
+            }
+            Ok(dead)
+        })();
+        let cl = cseg_close_impl(seg);
+        let d = step?;
+        cl?;
+        *out_dead = d;
+        Ok(())
+    }
 }
-
-/// Rust implementation of `all_part` (checks if all `sel[0..n)` are recorded in partitions).
-///
-/// # Safety
-/// `sel[0..n]`, `ents`, `parts[0..np]` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_maint_all_part(
     sel: *const SiftSegEntry,
     n: c_int,
@@ -537,25 +490,22 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_all_part(
     parts: *const SiftDirPartC,
     np: c_int,
 ) -> bool {
-    let nu = n.max(0) as usize;
-    let mut sg: Vec<u64> = (0..nu).map(|i| unsafe { (*sel.add(i)).seg_gen }).collect();
-    sg.sort_unstable();
-    let mut found = 0usize;
-    for pk in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) } {
-        for e in pk.first..(pk.first + pk.n) {
-            let g = unsafe { (*ents.add(e as usize)).seg_gen };
-            if sg.binary_search(&g).is_ok() {
-                found += 1;
+    unsafe {
+        let nu = n.max(0) as usize;
+        let mut sg: Vec<u64> = (0..nu).map(|i| (*sel.add(i)).seg_gen).collect();
+        sg.sort_unstable();
+        let mut found = 0usize;
+        for pk in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
+            for e in pk.first..(pk.first + pk.n) {
+                let g = (*ents.add(e as usize)).seg_gen;
+                if sg.binary_search(&g).is_ok() {
+                    found += 1;
+                }
             }
         }
+        found == nu
     }
-    found == nu
 }
-
-/// Rust implementation of `maint_pick_rewrite` core decision over an open `RewriteView`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
     index_oid: u32,
@@ -573,7 +523,6 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
     rs: *mut RollStepC,
     nsel_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vr = &*v;
         let n = vr.n.max(0) as usize;
@@ -582,16 +531,11 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
         let overlay_asked = maint_overlay_asked.load(Ordering::Relaxed);
         let mut take = vec![false; n];
         let mut dp = vec![false; n];
-        let mut nover = 0usize;
-        let mut over_idx = 0usize;
+        let (mut nover, mut over_idx) = (0usize, 0usize);
         let mut worst: Option<usize> = None;
-        let mut wsh = 0u64;
-        let mut listed = 0u64;
-        let mut dirty_over = false;
-        let mut work = false;
+        let (mut wsh, mut listed, mut dirty_over, mut work) = (0u64, 0u64, false, false);
         let mut cut = keyed && part_kb > 0;
         let mut paced = false;
-
         for (i, imm) in sift_pg_base::guard::opt_slice(vr.imm, n).iter().enumerate() {
             let seg = *vr.seg.add(i);
             let (nsb, stale_i) = ((*seg).nsb, *vr.stale.add(i));
@@ -625,7 +569,6 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 }
             }
         }
-
         let rsr = &mut *rs;
         if keyed {
             if !overlay_asked
@@ -639,9 +582,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 rsr.on = ok;
             } else if overlay_asked {
                 take.fill(false);
-                let mut ev = OverlayEvC::default();
-                let mut ok = false;
-
+                let (mut ev, mut ok) = (OverlayEvC::default(), false);
                 sift_rs_maint_overlay_set(
                     true,
                     cut_leaf,
@@ -664,8 +605,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                     let (ka, kb) = (*vr.klo.add(a), *vr.klo.add(b));
                     ka.cmp(&kb).then_with(|| a.cmp(&b))
                 });
-                let mut bytes = 0u64;
-                let mut taken = 0usize;
+                let (mut bytes, mut taken) = (0u64, 0usize);
                 let mut hi = i64::MIN;
                 for i in ord {
                     let klo = *vr.klo.add(i);
@@ -700,14 +640,11 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             take[w] = true;
             cut = true;
         }
-
-        let mut nsel = 0usize;
-        let mut refresh = false;
+        let (mut nsel, mut refresh) = (0usize, false);
         for (i, &tk) in take.iter().enumerate() {
             if tk {
                 *rsr.bounded.add(nsel) = *vr.part.add(i) < 0 && rsr.on;
                 *sel.add(nsel) = *vr.imm.add(i);
-
                 nsel += 1;
                 refresh |= *vr.stale.add(i);
             }
@@ -745,11 +682,9 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
         } else {
             0
         };
-
         *cut_out = cut;
         *paced_out = paced;
         *nsel_out = final_n as c_int;
-
         Ok(())
     }
 }

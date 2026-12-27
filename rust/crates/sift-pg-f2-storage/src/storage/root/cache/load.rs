@@ -1,12 +1,4 @@
-//! Snapshot loading, partlist reuse, and cache admission for `f2_cache_ffi`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+use super::*;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete};
@@ -16,9 +8,11 @@ use crate::f2::storage::root::tail::prims::{
 };
 use crate::guard::opt_slice;
 use crate::host::sift_cache_limit_bytes;
-
-use super::*;
-
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 unsafe fn load_snap(
     s: *mut CSiftPlanSnapshot,
     prev: *const CSiftPlanSnapshot,
@@ -26,7 +20,6 @@ unsafe fn load_snap(
     registry: &CShmIndexMeta,
     is_unique: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let src = if !prev.is_null() {
             prev
@@ -50,10 +43,8 @@ unsafe fn load_snap(
         let caller = sift_f2s3_chk_mcxt_switch(scratch);
         let mut sread = [0u8; 256];
         let mut struct_active = false;
-
         let res = (|| -> Result<bool, SiftError> {
             let mut mr: CSiftManifestRead = zeroed();
-
             sift_f2s3_cache_read_dir_try(
                 rel,
                 &mut at,
@@ -64,13 +55,10 @@ unsafe fn load_snap(
                 sread.as_mut_ptr().cast(),
             )?;
             struct_active = true;
-
             let sn = usize::try_from((*src).npartitions).unwrap_or(0);
             let nn = usize::try_from(mr.n).unwrap_or(0);
             let ns = usize::try_from(nscopes).unwrap_or(0);
             let mr_ents = opt_slice(mr.entries, nn);
-
-            // admit_directory
             leaf::f2r_visit_admit_directory();
             let nper: Vec<u32> = mr_ents.iter().map(|e| e.nparts).collect();
             let dir_bytes = sift_f2rs_admit_directory_bytes(
@@ -85,14 +73,11 @@ unsafe fn load_snap(
             );
             let room_ok = leaf::f2r_cache_room(dir_bytes as usize);
             let admitted = (dir_bytes as usize) <= sift_cache_limit_bytes() && room_ok;
-
             let scx = (*s).cx;
             sift_f2s3_chk_mcxt_switch(scx.cast());
             let lists = alloc_in(scx.cast(), nn.max(1) * size_of::<CPlanPartList>(), true)?
                 .cast::<CPlanPartList>();
             let mut reused = vec![false; sn.max(1)];
-
-            // reuse_lists
             if sn > 0 {
                 let src_ref = &*src;
                 let mut old_pids = Vec::with_capacity(sn);
@@ -114,7 +99,6 @@ unsafe fn load_snap(
                 } else {
                     src_ref.part_id_mask + 1
                 };
-
                 sift_f2rs_match_reused_partlists(
                     &old_pids,
                     &old_gens,
@@ -129,7 +113,6 @@ unsafe fn load_snap(
                     &mut matches[..nn],
                     &mut reused[..sn],
                 );
-
                 let do_copy = !prev.is_null();
                 for (i, &m) in matches.iter().enumerate().take(nn) {
                     if m >= 0 {
@@ -147,7 +130,6 @@ unsafe fn load_snap(
                     }
                 }
             }
-
             for (i, ent) in mr_ents.iter().enumerate() {
                 let pl = &mut *lists.add(i);
                 if !pl.parts.is_null() {
@@ -163,11 +145,8 @@ unsafe fn load_snap(
                 pl.nparts = np;
                 leaf::f2r_count_partlists_read();
             }
-
             sift_f2s3_cache_struct_end(sread.as_mut_ptr().cast());
             struct_active = false;
-
-            // next_scope_maps
             let sr = &mut *s;
             let scope_maps = if sr.scope_maps.is_null() || ns == 0 {
                 ptr::null_mut()
@@ -181,7 +160,6 @@ unsafe fn load_snap(
                     let mut old_gens = vec![0u64; nsm];
                     for k in 0..nsm {
                         let m = sr.scope_maps.byte_add(k * elem_sz);
-
                         sift_f2s3_cache_scope_map_key(
                             m,
                             &mut old_loaded[k],
@@ -213,7 +191,6 @@ unsafe fn load_snap(
                 }
                 next
             };
-
             let entries = alloc_in(
                 scx.cast(),
                 nn.max(1) * size_of::<CSiftPartitionEntry>(),
@@ -239,14 +216,11 @@ unsafe fn load_snap(
                 part_id_ht = alloc_in(scx.cast(), (sz as usize) * size_of::<u32>(), true)?.cast();
                 part_id_mask = sz - 1;
                 let pids: Vec<u64> = mr_ents.iter().map(|e| e.part_id).collect();
-
                 sift_f2rs_build_part_id_table(
                     &pids,
                     crate::guard::opt_slice_mut(part_id_ht, sz as usize),
                 );
             }
-
-            // keep_card_view
             let src_ref = &*src;
             let mut new_nparts = 0u32;
             for i in 0..nn {
@@ -299,8 +273,6 @@ unsafe fn load_snap(
                 &live,
                 &mut new_card_version,
             );
-
-            // fingerprint
             let mut parts_fp = 0u64;
             let mut vis_fp = 0u64;
             if is_unique {
@@ -324,7 +296,6 @@ unsafe fn load_snap(
                     }
                 }
                 let mut visited = 0u64;
-
                 sift_f2rs_fingerprint_plan_parts(
                     &pids,
                     &nper_fp,
@@ -335,7 +306,6 @@ unsafe fn load_snap(
                 );
                 leaf::f2r_count_unique_warm_fp_part(visited);
             }
-
             if prev.is_null() {
                 for k in 0..usize::try_from(sr.npartitions).unwrap_or(0) {
                     if !reused[k] {
@@ -363,10 +333,8 @@ unsafe fn load_snap(
                     SIFT_PLAN_ACT_BATCH,
                     &mut more,
                 );
-
                 sync_lifecycle(s, &lst);
                 apply_plan_actions(&acts[..nact], more);
-
                 sr.card_view = src_ref.card_view;
                 sr.card_built = src_ref.card_built;
                 sr.card_schema_hash = src_ref.card_schema_hash;
@@ -422,21 +390,17 @@ unsafe fn load_snap(
             sr.total_bytes = at.total_bytes;
             Ok(admitted)
         })();
-
         if struct_active {
             sift_f2s3_cache_struct_end(sread.as_mut_ptr().cast());
         }
-
         sift_f2s3_chk_mcxt_switch(caller);
         pg_mcxt_delete(scratch);
-
         let admitted = res?;
         let sz = sift_f2s3_tail_mcxt_bytes((*s).cx.cast(), true);
         (*s).size = sz;
         Ok(admitted && sz <= sift_cache_limit_bytes())
     }
 }
-
 pub(super) unsafe fn build_snap(
     mut s: *mut CSiftPlanSnapshot,
     prev: *const CSiftPlanSnapshot,
@@ -507,7 +471,6 @@ pub(super) unsafe fn build_snap(
     if unsafe { sift_rs_plan_cache_pin(ensure_lifecycle(s), &mut st) } {
         unsafe { sync_lifecycle(s, &st) };
     }
-
     let committed = unsafe { leaf::f2r_cache_commit() };
     if !committed {
         CACHE.with(|c| c.borrow_mut().unlink(s));
@@ -520,5 +483,4 @@ pub(super) unsafe fn build_snap(
     let _ = unsafe { unpin_step(s) };
     unsafe { pin_snap(s, mcxt) }
 }
-
 /* ---- Direct C-ABI entrypoints ---- */

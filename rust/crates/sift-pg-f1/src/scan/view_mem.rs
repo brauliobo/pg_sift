@@ -1,23 +1,10 @@
-//! Live C-ABI cutover for `src/col/f1/scan/{view.c,memload.c,hfblocks.c,dvec.c}`.
-
-use crate::common::host_out;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicI64, Ordering};
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::pg::INVALID_XID;
-use sift_pg_base::host_result;
-
-use sift_abi::HostRel;
-use sift_host::SiftError;
-
 use crate::abi::src::{SiftColSourceC, SiftDirSnapshotC};
 use crate::abi::ws::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
     SIFT_COL_CMP_LT,
 };
-use crate::common::pg_alloc_aligned as pg_alloc;
-use crate::common::pg_free;
+use crate::common::host_out;
+use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
 use crate::core::SiftColBatchC;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
@@ -33,9 +20,15 @@ use crate::wbuf::pending::cwbuf_flush_impl;
 use crate::wbuf::{
     SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SiftCWbufKeysC, SiftCWbufTokenC, block_sb,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicI64, Ordering};
+use sift_abi::HostRel;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::pg::INVALID_XID;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const COLVIEW_DIR_OFF: usize = size_of::<ColViewHdrC>();
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct ColViewHdrC {
@@ -47,11 +40,8 @@ const HF_BLOCKS_MAX: u32 = 1 << 17;
 const HF_SEEN_MAX: u32 = 1 << 24;
 const HF_GONE: u8 = 1;
 const HF_ANY: u8 = 2;
-
-/// Global hit counter matching `int64 sift_col_hf_block_hits` in `hfblocks.c`.
 #[unsafe(no_mangle)]
 pub static sift_col_hf_block_hits: AtomicI64 = AtomicI64::new(0);
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct ColHfBlockC {
@@ -62,7 +52,6 @@ struct ColHfBlockC {
     any: bool,
     gone: [u64; SIFT_OFFMASK_WORDS],
 }
-
 #[repr(C)]
 struct ColHfBlocksC {
     hf_gen: u64,
@@ -72,26 +61,20 @@ struct ColHfBlocksC {
     e: *mut ColHfBlockC,
     seen: *mut u64,
 }
-
 #[inline]
 const fn hash_u32(mut x: u32) -> u32 {
-    // PostgreSQL `hash_uint32` / simple avalanche for open addressing (internal table only).
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb_352d);
     x ^= x >> 15;
     x = x.wrapping_mul(0x846c_a68b);
     x ^ (x >> 16)
 }
-
-// ---- view.c ----
-
 pub(crate) unsafe fn scan_view_load_impl(
     src: *mut c_void,
     heap: *mut HostRel,
     view: *const c_void,
     keys: *const SiftKeyRangeC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = src as *mut SiftColSourceC;
         if !view.is_null() {
@@ -100,10 +83,8 @@ pub(crate) unsafe fn scan_view_load_impl(
                 (*vh, vh.add(1).cast::<c_void>())
             };
             let dir_copy = dir_copy_try(dir_src)?;
-
             (*sp).dir = dir_copy.cast::<SiftDirSnapshotC>();
             (*sp).heap_sbs = hdr.heap_sbs;
-
             return Ok(hdr.ends);
         }
         let (index, flags) = ((*sp).index, (*sp).flags);
@@ -118,21 +99,14 @@ pub(crate) unsafe fn scan_view_load_impl(
         } else {
             block_sb(nblocks - 1) + 1
         };
-
         (*sp).dir = dir.cast::<SiftDirSnapshotC>();
         (*sp).heap_sbs = heap_sbs;
         if !keys.is_null() {
             (*sp).keys = *keys;
         }
-
         Ok(false)
     }
 }
-
-/// C-ABI FFI entrypoint for `scan_view_load`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_scan_view_load(
     src: *mut c_void,
     heap: *mut HostRel,
@@ -140,31 +114,19 @@ pub unsafe fn sift_rs_scan_view_load(
     keys: *const SiftKeyRangeC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides valid pointers.
-    let ends = unsafe { scan_view_load_impl(src, heap, view, keys)? };
-    // SAFETY: `out` is valid.
-    unsafe { *out = ends };
-    Ok(())
+    unsafe {
+        let ends = scan_view_load_impl(src, heap, view, keys)?;
+        *out = ends;
+        Ok(())
+    }
 }
-
-/// Direct infallible C-ABI export of `sift_col_view_size`.
-///
-/// # Safety
-/// `src` must be a valid `SiftColSource*`.
 pub unsafe extern "C" fn sift_col_view_size(src: *const crate::abi::src::SiftColSourceC) -> usize {
-    // SAFETY: `src` points to a valid `SiftColSource`.
     unsafe {
         let dir = (*(src as *const SiftColSourceC)).dir.cast::<c_void>();
         COLVIEW_DIR_OFF + dir_bytes(dir)
     }
 }
-
-/// Direct infallible C-ABI export of `sift_col_view_export`.
-///
-/// # Safety
-/// `src` and `buf` must be valid pointers.
 pub unsafe fn sift_col_view_export(src: *const crate::abi::src::SiftColSourceC, buf: *mut c_void) {
-    // SAFETY: `src` points to a valid `SiftColSource`; `buf` has space for header + dir.
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
         let dir = sp.dir.cast::<c_void>();
@@ -177,14 +139,10 @@ pub unsafe fn sift_col_view_export(src: *const crate::abi::src::SiftColSourceC, 
         ptr::copy_nonoverlapping(dir.cast::<u8>(), hdr.add(1).cast::<u8>(), bytes);
     }
 }
-
-// ---- memload.c ----
-
 pub(crate) unsafe fn scan_load_wbuf_keys_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     keys: *const SiftCWbufKeysC,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = src as *mut SiftColSourceC;
         let (index, mcxt, schema, dir, nwtok_cur) = (
@@ -204,7 +162,6 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
         if own {
             wtok = pg_alloc(mcxt, nsegs.max(1) * size_of::<SiftCWbufTokenC>(), 8, true)?
                 as *mut SiftCWbufTokenC;
-
             (*sp).wtok = wtok;
             (*sp).nwtok = 0;
         }
@@ -225,7 +182,6 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             } else {
                 ptr::null_mut()
             };
-
             sift_rs_cwbuf_batches_keys(
                 index,
                 seg,
@@ -249,31 +205,21 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             (*sp).wtok = ptr::null_mut();
             (*sp).mem_keys = *keys;
         }
-
         (*sp).mem_partial = partial;
         (*sp).mem_loaded = true;
-
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `scan_load_wbuf`.
-///
-/// # Safety
-/// `src` and `err` must be valid pointers.
 pub unsafe fn sift_rs_scan_load_wbuf(
     src: *mut crate::abi::src::SiftColSourceC,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `src` is valid.
     unsafe { scan_load_wbuf_keys_impl(src, ptr::null()) }
 }
-
 pub(crate) unsafe fn scan_load_mem_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
     npreds: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = src as *mut SiftColSourceC;
         let (flags, index, mem_partial, mem_loaded, mem_keys) = (
@@ -357,7 +303,6 @@ pub(crate) unsafe fn scan_load_mem_impl(
             (*sp).nwtok = 0;
             (*sp).mem_loaded = false;
             (*sp).mem_partial = false;
-
             loaded = false;
             keys_ptr = ptr::null();
         }
@@ -367,30 +312,19 @@ pub(crate) unsafe fn scan_load_mem_impl(
         Ok(())
     }
 }
-
-/// C-ABI FFI entrypoint for `scan_load_mem`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_scan_load_mem(
     src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
     npreds: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller provides valid pointers.
     unsafe { scan_load_mem_impl(src, preds, npreds) }
 }
-
-// ---- hfblocks.c ----
-
 fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mcxt, hfgen, old) = (sp.mcxt, sp.hfgen, sp.hfblocks as *mut ColHfBlocksC);
         let c = pg_alloc(mcxt, size_of::<ColHfBlocksC>(), 8, true)? as *mut ColHfBlocksC;
         let e =
             pg_alloc(mcxt, (cap as usize) * size_of::<ColHfBlockC>(), 8, true)? as *mut ColHfBlockC;
-
         (*c).hf_gen = hfgen;
         (*c).cap = cap;
         (*c).e = e;
@@ -417,13 +351,10 @@ fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
             pg_free(old);
         }
         sp.hfblocks = c.cast();
-
         Ok(())
     }
 }
-
 unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBlockC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut c, hfgen, mcxt) = ((*sp).hfblocks as *mut ColHfBlocksC, (*sp).hfgen, (*sp).mcxt);
         if c.is_null() || (*c).hf_gen != hfgen {
@@ -447,12 +378,10 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
             cr.nseen = n;
         }
         let bit = 1u64 << (blk % 64);
-
         if (*cr.seen.add(word as usize) & bit) == 0 {
             *cr.seen.add(word as usize) |= bit;
             return Ok(ptr::null_mut());
         }
-
         let mut mask = cr.cap - 1;
         let mut i = hash_u32(blk) & mask;
         loop {
@@ -470,10 +399,8 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
                 return Ok(ptr::null_mut());
             }
             let next_cap = cr.cap * 2;
-
             hf_blocks_make(&mut *(sp), next_cap)?;
             c = (*sp).hfblocks as *mut ColHfBlocksC;
-
             let cr2 = &mut *c;
             mask = cr2.cap - 1;
             i = hash_u32(blk) & mask;
@@ -497,12 +424,10 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
         }
     }
 }
-
 pub(crate) unsafe fn col_hf_block_any_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     blk: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = col_hf_block(src as *mut SiftColSourceC, blk)?;
         if b.is_null() {
@@ -518,13 +443,11 @@ pub(crate) unsafe fn col_hf_block_any_impl(
         Ok(br.any)
     }
 }
-
 pub(crate) unsafe fn col_hf_block_gone_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     blk: u32,
     gone: *mut u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sp = src as *mut SiftColSourceC;
         let b = col_hf_block(sp, blk)?;
@@ -556,14 +479,6 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
         Ok(ok)
     }
 }
-
-// ---- dvec.c ----
-
-/// C-ABI FFI entrypoint for `col_dv_open`.
-///
-/// # Safety
-/// `src` must be valid pointers.
 pub unsafe fn sift_rs_col_dv_open(src: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: opens deletion record overlay via `SIFT_HOST_TRY`.
     unsafe { host_result!(dvec_open_try(src)) }
 }

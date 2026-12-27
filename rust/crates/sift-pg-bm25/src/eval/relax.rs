@@ -1,14 +1,4 @@
-//! SiftQL tree relaxation into `EvalNode` trees and bounded dictionary term expansion.
-
-use crate::status::status_ok;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::SiftTermInfo;
-
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftIndexState, CSiftPlan, CSiftQNode, EN_ALL,
     EN_AND, EN_LEAF, EN_NOT, EN_NOTHING, EN_OR, SIFT_PREFIX_SEP, SQ_ALL, SQ_AND, SQ_NOT,
@@ -21,13 +11,14 @@ use crate::seg_abi::{
     CSiftSegment, SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES, SIFT_TERM_INLINE, seg_sr_release,
 };
 use crate::segment::sift_rs_r3_seg_open;
-
+use crate::status::status_ok;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(transparent)]
 struct SyncEvalNode(CEvalNode);
-
-// SAFETY: immutable static sentinel nodes with null `child` pointer.
 unsafe impl Sync for SyncEvalNode {}
-
 static NOTHING_NODE: SyncEvalNode = SyncEvalNode(CEvalNode {
     kind: EN_NOTHING,
     leaf: 0,
@@ -35,7 +26,6 @@ static NOTHING_NODE: SyncEvalNode = SyncEvalNode(CEvalNode {
     child: ptr::null_mut(),
     phrase: -1,
 });
-
 static ALL_NODE: SyncEvalNode = SyncEvalNode(CEvalNode {
     kind: EN_ALL,
     leaf: 0,
@@ -43,19 +33,16 @@ static ALL_NODE: SyncEvalNode = SyncEvalNode(CEvalNode {
     child: ptr::null_mut(),
     phrase: -1,
 });
-
 #[derive(Copy, Clone)]
 pub(super) struct Place {
     pub(super) positive: bool,
     pub(super) required: bool,
 }
-
 pub(super) unsafe fn state_segment(
     st: &mut CSiftIndexState,
     i: usize,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSiftSegment, SiftStatus> {
-    // SAFETY: `st.priv_segs` holds `dir->nsegs` pointers.
     unsafe {
         let slot = st.priv_segs.add(i);
         if (*slot).is_null() {
@@ -75,7 +62,6 @@ pub(super) unsafe fn state_segment(
         Ok(*slot)
     }
 }
-
 pub(super) unsafe fn en_make(
     p: &mut CSiftPlan,
     kind: c_int,
@@ -83,13 +69,11 @@ pub(super) unsafe fn en_make(
     child: *mut *mut CEvalNode,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
-    if nchild == 1 && kind != EN_NOT {
-        // SAFETY: `child` holds at least 1 pointer.
-        return Ok(unsafe { *child });
-    }
-    let mut raw = ptr::null_mut();
-    // SAFETY: allocates in `p.mcxt`.
     unsafe {
+        if nchild == 1 && kind != EN_NOT {
+            return Ok(*child);
+        }
+        let mut raw = ptr::null_mut();
         status_ok(pg_alloc(
             p.mcxt,
             size_of::<CEvalNode>(),
@@ -105,10 +89,9 @@ pub(super) unsafe fn en_make(
             child,
             phrase: -1,
         };
+        Ok(raw.cast())
     }
-    Ok(raw.cast())
 }
-
 unsafe fn en_leaf(
     p: &mut CSiftPlan,
     node: *const CSiftQNode,
@@ -117,7 +100,6 @@ unsafe fn en_leaf(
     field: u8,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
-    // SAFETY: allocates in `p.mcxt` and grows `p.leaves`.
     unsafe {
         let n = en_make(p, EN_LEAF, 0, ptr::null_mut(), err)?;
         if p.nleaves == p.maxleaves {
@@ -139,7 +121,6 @@ unsafe fn en_leaf(
         Ok(n)
     }
 }
-
 unsafe fn term_leaf(
     p: &mut CSiftPlan,
     n: &CSiftQNode,
@@ -149,7 +130,6 @@ unsafe fn term_leaf(
     phrase: *const CSiftQNode,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
-    // SAFETY: allocates `CSiftQNode` in `p.mcxt`.
     unsafe {
         let t = &mut *crate::host::host_alloc_typed::<CSiftQNode>(p.mcxt, 1, true, false, err)?;
         t.kind = SQ_TERM as i32;
@@ -159,7 +139,6 @@ unsafe fn term_leaf(
         en_leaf(p, t, at, phrase, n.field, err)
     }
 }
-
 unsafe fn indexed_leaf(
     p: &mut CSiftPlan,
     n: &CSiftQNode,
@@ -168,7 +147,6 @@ unsafe fn indexed_leaf(
 ) -> Result<*mut CEvalNode, SiftStatus> {
     let cap = ((n.textlen as usize) + 2).max(SIFT_MAX_TERM_BYTES + 1);
     let mut raw = ptr::null_mut();
-    // SAFETY: allocates in `p.mcxt`.
     unsafe {
         status_ok(pg_alloc(p.mcxt, cap, false, false, &raw mut raw, err))?;
         let term = raw.cast::<u8>();
@@ -197,7 +175,6 @@ unsafe fn indexed_leaf(
         Ok(e)
     }
 }
-
 unsafe fn relax_phrase(
     p: &mut CSiftPlan,
     n: &CSiftQNode,
@@ -207,7 +184,6 @@ unsafe fn relax_phrase(
     err: *mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
     let nt = n.nterms.max(0) as usize;
-    // SAFETY: allocates in `p.mcxt` and reads `n.terms[0..nt]`.
     unsafe {
         let kids =
             crate::host::host_alloc_typed::<*mut CEvalNode>(p.mcxt, nt.max(1), false, false, err)?;
@@ -274,7 +250,6 @@ unsafe fn relax_phrase(
         Ok(and)
     }
 }
-
 pub(crate) unsafe fn eval_matcher_check(
     matcher: *mut c_void,
     term: *const u8,
@@ -282,7 +257,6 @@ pub(crate) unsafe fn eval_matcher_check(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut matched = false;
-    // SAFETY: delegates to `eval_matcher_match`.
     let st = unsafe { eval_matcher_match(matcher, term, len, &raw mut matched, err) };
     if st != SiftStatus::Ok {
         Err(st)
@@ -290,7 +264,6 @@ pub(crate) unsafe fn eval_matcher_check(
         Ok(matched)
     }
 }
-
 pub(super) unsafe fn relax(
     p: &mut CSiftPlan,
     n_ptr: *const CSiftQNode,
@@ -299,7 +272,6 @@ pub(super) unsafe fn relax(
     sure: bool,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
-    // SAFETY: `n_ptr` is valid.
     unsafe {
         status_ok(pg_check_stack(err))?;
         let n = &*n_ptr;
@@ -352,8 +324,7 @@ pub(super) unsafe fn relax(
                     false,
                     err,
                 )?;
-                let mut nk = 0usize;
-                let mut any_all = false;
+                let (mut nk, mut any_all) = (0usize, false);
                 for i in 0..nch {
                     let e = relax(
                         p,
@@ -406,12 +377,10 @@ pub(super) unsafe fn relax(
         }
     }
 }
-
 pub(super) unsafe fn complement_branch(
     n: *const CEvalNode,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `n` is valid.
     unsafe {
         status_ok(pg_check_stack(err))?;
         let node = &*n;
@@ -431,7 +400,6 @@ pub(super) unsafe fn complement_branch(
         }
     }
 }
-
 struct ExpandCtx {
     plan: *mut CSiftPlan,
     matcher: *mut c_void,
@@ -451,14 +419,12 @@ struct ExpandCtx {
     err: *mut SiftErrBuf,
     status: SiftStatus,
 }
-
 unsafe fn expand_add(
     e: &mut ExpandCtx,
     term: *const u8,
     len: c_int,
     info: &SiftTermInfo,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: allocates in `(*e.plan).mcxt`.
     unsafe {
         let mcxt = (*e.plan).mcxt;
         if e.n == e.cap {
@@ -507,14 +473,12 @@ unsafe fn expand_add(
     }
     Ok(())
 }
-
 unsafe extern "C" fn expand_visit_cb(
     arg: *mut c_void,
     term: *const u8,
     len: c_int,
     info: *const SiftTermInfo,
 ) -> bool {
-    // SAFETY: `arg` points to `ExpandCtx`.
     unsafe {
         let e = &mut *arg.cast::<ExpandCtx>();
         if e.status != SiftStatus::Ok {
@@ -575,7 +539,6 @@ unsafe extern "C" fn expand_visit_cb(
         true
     }
 }
-
 pub(crate) unsafe fn expand_bounded_rs(
     p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
@@ -586,7 +549,6 @@ pub(crate) unsafe fn expand_bounded_rs(
     left_out: Option<&mut u8>,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `p.seg[s]` and `l.node` are valid.
     unsafe {
         let seg = *p.seg.add(s);
         let mut e = ExpandCtx {

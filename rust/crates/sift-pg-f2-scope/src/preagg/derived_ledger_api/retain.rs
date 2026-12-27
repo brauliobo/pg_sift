@@ -1,17 +1,3 @@
-//! Epoch tracking, retirement queue, and superseded-lineage retention (`ledger.c`, `ledger_retain.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use crate::guard::opt_slice;
-use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs};
-use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
-
-use crate::c::sift_host_free;
-use crate::host::host_alloc_bytes;
-use crate::shared::SiftPartDesc;
-
 use super::{
     CDerivedOutput, CU64SetPrefix, SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY,
     SIFT_DERIVED_RETAINED, SIFT_FSM_QUEUE_CAP, append_record, derived_track_payload_gen,
@@ -20,25 +6,23 @@ use super::{
     sift_host_derived_u64set_new_retain, sift_spool_budget, sift_spool_close, sift_spool_read,
     sift_spool_rewind, sift_spool_write,
 };
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::epochs::SiftDerivedEpoch;
-use crate::preagg::derived::epochs::SiftDerivedWatermark;
-use crate::preagg::derived::ledger::from_wire_epoch;
-use crate::preagg::derived::ledger::to_wire_epoch;
-use crate::preagg::derived::ops::SiftExtentC;
-use crate::preagg::derived::ops::sift_rs_derived_filter_retained;
-
-/// Canonical `qsort` comparator for `SiftDerivedEpoch` (`sift_derived_epoch_cmp`).
-///
-/// # Safety
-/// `a` and `b` must point to valid `SiftDerivedEpoch`s.
+use crate::c::sift_host_free;
+use crate::guard::opt_slice;
+use crate::host::host_alloc_bytes;
+use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
+use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
+use crate::preagg::derived::ledger::{from_wire_epoch, to_wire_epoch};
+use crate::preagg::derived::ops::{SiftExtentC, sift_rs_derived_filter_retained};
+use crate::shared::SiftPartDesc;
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs};
+use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
 pub(crate) unsafe extern "C" fn derived_epoch_cmp_qsort(
     a: *const c_void,
     b: *const c_void,
 ) -> c_int {
-    // SAFETY: `a` and `b` point to `SiftDerivedEpoch`.
     let (ea, eb) = unsafe {
         (
             &*a.cast::<SiftDerivedEpoch>(),
@@ -47,29 +31,17 @@ pub(crate) unsafe extern "C" fn derived_epoch_cmp_qsort(
     };
     cmp_epoch(&to_wire_epoch(ea), &to_wire_epoch(eb)) as c_int
 }
-
-/// Constructs a `SiftDerivedEpoch` from `(part_id, part)` (`sift_derived_epoch_of`).
-///
-/// # Safety
-/// `part` must be valid.
 pub(crate) unsafe fn derived_epoch_of(part_id: u32, part: *const SiftPartDesc) -> SiftDerivedEpoch {
-    // SAFETY: `part` is valid.
     let p = unsafe { &*part };
     from_wire_epoch(epoch_of_part(
         part_id, p.part_gen, p.dv_blk, p.dv_gen, p.ndead, p.flags,
     ))
 }
-
-/// Appends one epoch to `ledger.epochs` (`sift_derived_epoch_add`).
-///
-/// # Safety
-/// `ledger` and `part` must be valid.
 pub(crate) unsafe fn derived_epoch_add(
     ledger: *mut SiftDerivedLedger,
     part_id: u32,
     part: *const SiftPartDesc,
 ) {
-    // SAFETY: `ledger` and `part` are valid.
     unsafe {
         let l = &mut *ledger;
         l.has_dv |= (*part).dv_blk != sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -78,11 +50,6 @@ pub(crate) unsafe fn derived_epoch_add(
         l.epochs.add(idx).write(derived_epoch_of(part_id, part));
     }
 }
-
-/// Preserves validated epochs across partial resume steps (`sift_derived_preserve_validated`).
-///
-/// # Safety
-/// `next` and `previous` must be valid.
 pub(crate) unsafe fn derived_preserve_validated(
     next: &mut SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
@@ -90,7 +57,6 @@ pub(crate) unsafe fn derived_preserve_validated(
     settled: *mut SiftDerivedEpoch,
     nsettled: u32,
 ) {
-    // SAFETY: zero live `Drop` locals across PG allocations.
     unsafe {
         let nr = &mut *next;
         let pr = &*previous;
@@ -109,8 +75,7 @@ pub(crate) unsafe fn derived_preserve_validated(
             nr.has_dv = pr.has_dv;
             nr.epochs = pr.epochs;
             if nsettled > 0 {
-                let nprev = pr.validated.count as usize;
-                let nset = nsettled as usize;
+                let (nprev, nset) = (pr.validated.count as usize, nsettled as usize);
                 let (out_ptr, merged_n, has_dv) = {
                     let prev_sl = opt_slice(pr.epochs, nprev);
                     let set_sl = opt_slice(settled, nset);
@@ -141,11 +106,6 @@ pub(crate) unsafe fn derived_preserve_validated(
         }
     }
 }
-
-/// Batches extent releases without coalescing (`sift_derived_retire_push`).
-///
-/// # Safety
-/// `batch` holds `SIFT_FSM_QUEUE_CAP` entries; `ext` holds `n` entries.
 pub(crate) unsafe fn derived_retire_push(
     index: *mut sift_abi::HostRel,
     batch: *mut SiftExtentC,
@@ -154,7 +114,6 @@ pub(crate) unsafe fn derived_retire_push(
     n: c_int,
     horizon: u64,
 ) {
-    // SAFETY: `batch`, `nbatch`, and `ext` are valid.
     unsafe {
         for i in 0..n {
             if (*nbatch as usize) == SIFT_FSM_QUEUE_CAP {
@@ -167,11 +126,6 @@ pub(crate) unsafe fn derived_retire_push(
         }
     }
 }
-
-/// Retains superseded source generation links referenced by pending compaction lineage (`sift_derived_retain_superseded`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn derived_retain_superseded(
     base_rel: *mut c_void,
     previous: *const SiftDerivedLedger,
@@ -179,7 +133,6 @@ pub(crate) unsafe fn derived_retain_superseded(
     pending: *mut c_void,
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETAIN_SUPERSEDED);
-    // SAFETY: zero live `Drop` locals across PG spool / lineage calls.
     unsafe {
         if (*build).checked_missing_prev && !(*build).has_missing_prev {
             return;
@@ -261,9 +214,7 @@ pub(crate) unsafe fn derived_retain_superseded(
         let mut out_n: c_int = 0;
         let mut a = MaybeUninit::<SiftDerivedRecord>::zeroed();
         let mut b = MaybeUninit::<SiftDerivedRecord>::zeroed();
-        let mut have_a = false;
-        let mut have_b = false;
-        let mut skip_gen = 0u64;
+        let (mut have_a, mut have_b, mut skip_gen) = (false, false, 0u64);
         while i < (*cur).n || have_b || j < (*previous).n {
             if !have_a && i < (*cur).n {
                 sift_spool_read(
@@ -313,11 +264,6 @@ pub(crate) unsafe fn derived_retain_superseded(
         sift_host_derived_u64set_free(retain);
     }
 }
-
-/// Checks if any non-synthetic previous records remain past `pos` (`sift_derived_note_prev_tail`).
-///
-/// # Safety
-/// `previous` (when non-null) and `build` must be valid.
 pub(crate) unsafe fn derived_note_prev_tail(
     previous: *const SiftDerivedLedger,
     mut pos: c_int,
@@ -328,7 +274,6 @@ pub(crate) unsafe fn derived_note_prev_tail(
     if previous.is_null() {
         return;
     }
-    // SAFETY: `previous` and `build` are valid.
     unsafe {
         if (*build).has_missing_prev {
             return;

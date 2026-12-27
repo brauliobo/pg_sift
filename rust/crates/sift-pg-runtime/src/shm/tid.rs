@@ -1,41 +1,31 @@
-//! Live C-ABI cutover for TID vblock leases (`src/core/shm/lease.c` + `src/core/shm/tid_dyn.c`, deleted).
-
-pub(crate) use crate::crt::host::shm::sift_shm_host_interrupts_pending;
-pub(crate) use crate::crt::host::shm::sift_shm_host_loc_hash;
-pub(crate) use crate::crt::host::shm::sift_shm_host_my_procno;
-pub(crate) use crate::crt::host::shm::sift_shm_host_tid_dyn_area;
-pub(crate) use crate::crt::host::shm::sift_shm_host_tid_dyn_note_bytes;
-pub(crate) use crate::crt::host::shm::sift_shm_host_tid_dyn_ready;
-pub(crate) use crate::crt::host::shm::sift_shm_host_tid_dyn_shard_view;
-pub(crate) use crate::crt::host::shm::sift_shm_host_tid_idx_view;
-pub(crate) use crate::crt::host::shm::sift_shm_host_tid_table_view;
-pub(crate) use crate::crt::host::shm::sift_shm_host_usleep_10;
-use crate::shm::quar_qset::INVALID_DSA_POINTER;
-use core::cell::Cell;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
-
-use sift_shm::RelFileLocator;
-
 pub(crate) use crate::abi::consts::SIFT_SHM_TID_LEASES;
 use crate::abi::consts::{
     SIFT_SHM_MANIFEST_SLOTS, SIFT_SHM_TID_UNLEASED, SIFT_TID_DYN_MAX_CHUNKS, SIFT_TID_DYN_SHARDS,
     SIFT_TID_LEASE_CLAIMING,
+};
+pub(crate) use crate::crt::host::shm::{
+    sift_shm_host_interrupts_pending, sift_shm_host_loc_hash, sift_shm_host_my_procno,
+    sift_shm_host_tid_dyn_area, sift_shm_host_tid_dyn_note_bytes, sift_shm_host_tid_dyn_ready,
+    sift_shm_host_tid_dyn_shard_view, sift_shm_host_tid_idx_view, sift_shm_host_tid_table_view,
+    sift_shm_host_usleep_10,
 };
 use crate::pg::externs::{
     sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom,
     sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
 use crate::shm::lease::sift_lease_vblock_cursor;
-
+use crate::shm::quar_qset::INVALID_DSA_POINTER;
+use core::cell::Cell;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use sift_shm::RelFileLocator;
 const SIFT_TID_LEASE_IDLE: u32 = 1u32 << 30;
 const SIFT_TID_SHARDS: usize = 128;
 const SIFT_TID_PER_SHARD: usize = SIFT_SHM_TID_LEASES / SIFT_TID_SHARDS;
 const SIFT_UNLEASED_CAP: usize = 1024;
 const SIFT_TID_DYN_CHUNK_SLOTS: usize = 64;
-
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CShmTidLease {
@@ -44,18 +34,14 @@ pub struct CShmTidLease {
     pub lo: AtomicU64,
     pub seq: AtomicU64,
 }
-
 const _: () = assert!(size_of::<CShmTidLease>() == 128);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CUnleasedEntry {
     pub locator: RelFileLocator,
     pub count: u32,
 }
-
 const _: () = assert!(size_of::<CUnleasedEntry>() == 16);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTidTableView {
@@ -64,7 +50,6 @@ pub struct CTidTableView {
     pub unleased: *mut AtomicU32,
     pub lease: *mut CShmTidLease,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTidIdxView {
@@ -76,7 +61,6 @@ pub struct CTidIdxView {
     pub unleased_used: *mut u32,
     pub unleased: *mut CUnleasedEntry,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTidDynShardView {
@@ -84,29 +68,23 @@ pub struct CTidDynShardView {
     pub nchunks: *mut AtomicU32,
     pub chunk_dp: *mut AtomicU64,
 }
-
 thread_local! {
     static DYN_TEST_DISABLED: Cell<bool> = const { Cell::new(false) };
 }
-
 #[cfg(feature = "testing")]
 pub fn sift_tid_dyn_test_disable(disable: bool) {
     DYN_TEST_DISABLED.with(|c| c.set(disable));
 }
-
 #[inline]
 fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-
 #[inline]
 const fn slot_is_idle(owner: u32) -> bool {
     owner != SIFT_TID_LEASE_CLAIMING && (owner & SIFT_TID_LEASE_IDLE) != 0
 }
-
 #[inline]
 unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {
-    // SAFETY: `RelFileLocator` is 3 aligned `u32`s.
     unsafe {
         let a = p.cast::<AtomicU32>();
         RelFileLocator {
@@ -116,10 +94,8 @@ unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {
         }
     }
 }
-
 #[inline]
 unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
-    // SAFETY: `RelFileLocator` is 3 aligned `u32`s.
     unsafe {
         let a = p.cast::<AtomicU32>();
         (*a).store(loc.spc_oid, Ordering::Relaxed);
@@ -127,10 +103,8 @@ unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
         (*a.add(2)).store(loc.rel_number, Ordering::Relaxed);
     }
 }
-
 #[inline]
 unsafe fn slot_reserve(l: *mut CShmTidLease, expected: u32) -> bool {
-    // SAFETY: CAS claims `l->owner` from `expected` to `CLAIMING`.
     unsafe {
         (*l).owner.load(Ordering::Relaxed) == expected
             && (*l)
@@ -144,10 +118,8 @@ unsafe fn slot_reserve(l: *mut CShmTidLease, expected: u32) -> bool {
                 .is_ok()
     }
 }
-
 #[inline]
 unsafe fn slot_publish(l: *mut CShmTidLease, loc: &RelFileLocator, seq: &mut u64) {
-    // SAFETY: caller exclusively owns `l` (`owner == CLAIMING`).
     unsafe {
         let next_seq = (*l).seq.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         *seq = next_seq;
@@ -160,25 +132,20 @@ unsafe fn slot_publish(l: *mut CShmTidLease, loc: &RelFileLocator, seq: &mut u64
         );
     }
 }
-
 #[inline]
 fn slot_retire(l: &mut CShmTidLease) {
-    // SAFETY: caller exclusively owns `l` (`owner == CLAIMING`).
     {
         fence(Ordering::Release);
         l.owner.store(0, Ordering::Relaxed);
     }
 }
-
 #[derive(Eq, PartialEq)]
 enum SlotObs {
     Done,
     Retry,
     IdleClaimed,
 }
-
 unsafe fn slot_observe(l: *mut CShmTidLease, loc: RelFileLocator, floor: &mut u64) -> SlotObs {
-    // SAFETY: lock-free seqlock observation of a `SiftShmTidLease` slot.
     unsafe {
         let seq = (*l).seq.load(Ordering::Relaxed);
         fence(Ordering::Acquire);
@@ -214,21 +181,17 @@ unsafe fn slot_observe(l: *mut CShmTidLease, loc: RelFileLocator, floor: &mut u6
         SlotObs::Done
     }
 }
-
 #[inline]
 fn dyn_slot_handle(sh: u32, chunk: u32, idx: u32) -> i32 {
     (SIFT_SHM_TID_LEASES as u32
         + (sh * (SIFT_TID_DYN_MAX_CHUNKS as u32) + chunk) * (SIFT_TID_DYN_CHUNK_SLOTS as u32)
         + idx) as i32
 }
-
 #[inline]
 unsafe fn dyn_chunk_ptr(a: *mut c_void, dp: u64) -> *mut CShmTidLease {
-    // SAFETY: DSA chunk allocation is sized with `+ 128` bytes for 128-byte alignment.
     let addr = unsafe { sift_shm_host_dsa_addr(a.cast(), dp) } as usize;
     ((addr + 127) & !127) as *mut CShmTidLease
 }
-
 unsafe fn dyn_probe_chunk(
     chunk: *mut CShmTidLease,
     sh: u32,
@@ -237,7 +200,6 @@ unsafe fn dyn_probe_chunk(
     loc: *const RelFileLocator,
     seq: *mut u64,
 ) -> i32 {
-    // SAFETY: `chunk` holds `SIFT_TID_DYN_CHUNK_SLOTS` initialized leases.
     unsafe {
         for i in 0..(SIFT_TID_DYN_CHUNK_SLOTS as u32) {
             let idx = (off + i) & ((SIFT_TID_DYN_CHUNK_SLOTS as u32) - 1);
@@ -251,18 +213,13 @@ unsafe fn dyn_probe_chunk(
         -1
     }
 }
-
 fn dyn_shard_view(sh: u32) -> CTidDynShardView {
     let mut sv = core::mem::MaybeUninit::<CTidDynShardView>::zeroed();
-    // SAFETY: `sh < SIFT_TID_DYN_SHARDS`.
     unsafe {
         sift_shm_host_tid_dyn_shard_view(sh, sv.as_mut_ptr());
         sv.assume_init()
     }
 }
-
-/// # Safety
-/// `loc` and `seq` must be valid.
 pub(crate) unsafe fn sift_tid_dyn_acquire(
     sh: u32,
     loc: *const RelFileLocator,
@@ -271,7 +228,6 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
     if DYN_TEST_DISABLED.with(Cell::get) || (sh as usize) >= SIFT_TID_DYN_SHARDS {
         return -1;
     }
-    // SAFETY: attaches dynamic TID DSA area and probes/grows shard `sh`.
     unsafe {
         let a = sift_shm_host_tid_dyn_area(true);
         if a.is_null() {
@@ -280,7 +236,6 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
         let sv = dyn_shard_view(sh);
         let off = ((sift_shm_host_my_procno() as u32).wrapping_mul(7))
             & ((SIFT_TID_DYN_CHUNK_SLOTS as u32) - 1);
-
         let nc = (*sv.nchunks).load(Ordering::Relaxed);
         fence(Ordering::Acquire);
         for k in 0..nc {
@@ -293,7 +248,6 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
                 return slot;
             }
         }
-
         sift_shm_host_lwlock_acq(sv.grow_lock, true);
         let nc2 = (*sv.nchunks).load(Ordering::Relaxed);
         if nc2 > 0 {
@@ -336,12 +290,10 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
         -1
     }
 }
-
 pub(crate) fn sift_tid_dyn_slot(slot: i32) -> *mut CShmTidLease {
     if (slot as usize) < SIFT_SHM_TID_LEASES {
         return ptr::null_mut();
     }
-    // SAFETY: decodes dynamic slot index and resolves DSA address.
     unsafe {
         let a = sift_shm_host_tid_dyn_area(false);
         if a.is_null() {
@@ -350,8 +302,7 @@ pub(crate) fn sift_tid_dyn_slot(slot: i32) -> *mut CShmTidLease {
         let mut rel = (slot as usize) - SIFT_SHM_TID_LEASES;
         let idx = rel % SIFT_TID_DYN_CHUNK_SLOTS;
         rel /= SIFT_TID_DYN_CHUNK_SLOTS;
-        let chunk = rel % SIFT_TID_DYN_MAX_CHUNKS;
-        let sh = rel / SIFT_TID_DYN_MAX_CHUNKS;
+        let (chunk, sh) = (rel % SIFT_TID_DYN_MAX_CHUNKS, rel / SIFT_TID_DYN_MAX_CHUNKS);
         if sh >= SIFT_TID_DYN_SHARDS {
             return ptr::null_mut();
         }
@@ -363,11 +314,7 @@ pub(crate) fn sift_tid_dyn_slot(slot: i32) -> *mut CShmTidLease {
         dyn_chunk_ptr(a, dp).add(idx)
     }
 }
-
-/// # Safety
-/// `loc` and `floor` must be valid.
 pub unsafe fn sift_tid_dyn_scan_floor(sh: u32, loc: *const RelFileLocator, floor: &mut u64) {
-    // SAFETY: scans dynamic chunks of shard `sh`, failing closed (`*floor = 0`) if unavailable.
     unsafe {
         if !sift_shm_host_tid_dyn_ready() || (sh as usize) >= SIFT_TID_DYN_SHARDS {
             *floor = 0;
@@ -415,14 +362,8 @@ pub unsafe fn sift_tid_dyn_scan_floor(sh: u32, loc: *const RelFileLocator, floor
         }
     }
 }
-
-// ============================================================================
-// Inline TID vblock leases + Unleased table + VM change counters
-// ============================================================================
-
 fn tid_table_view() -> Option<CTidTableView> {
     let mut tv = core::mem::MaybeUninit::<CTidTableView>::zeroed();
-    // SAFETY: returns false if `sift_shm_registry()` is NULL.
     unsafe {
         if sift_shm_host_tid_table_view(tv.as_mut_ptr()) {
             Some(tv.assume_init())
@@ -431,10 +372,8 @@ fn tid_table_view() -> Option<CTidTableView> {
         }
     }
 }
-
 fn tid_idx_view() -> Option<CTidIdxView> {
     let mut iv = core::mem::MaybeUninit::<CTidIdxView>::zeroed();
-    // SAFETY: returns false if `lease_registry()` is NULL.
     unsafe {
         if sift_shm_host_tid_idx_view(iv.as_mut_ptr()) {
             Some(iv.assume_init())
@@ -443,10 +382,8 @@ fn tid_idx_view() -> Option<CTidIdxView> {
         }
     }
 }
-
 fn tid_clear_overflow_locked(iv: Option<&CTidIdxView>, slot: usize) {
     if let Some(idx) = iv {
-        // SAFETY: `slot < SIFT_SHM_TID_LEASES`.
         unsafe {
             let old_home = (*idx.home_shard.add(slot)).swap(0, Ordering::AcqRel);
             if old_home > 0 {
@@ -455,7 +392,6 @@ fn tid_clear_overflow_locked(iv: Option<&CTidIdxView>, slot: usize) {
         }
     }
 }
-
 unsafe fn lease_claim(
     tv: &CTidTableView,
     iv: Option<&CTidIdxView>,
@@ -465,7 +401,6 @@ unsafe fn lease_claim(
     home_tag: u32,
     seq: *mut u64,
 ) -> bool {
-    // SAFETY: `at < SIFT_SHM_TID_LEASES`.
     unsafe {
         let l = tv.lease.add(at);
         if !slot_reserve(l, expected) {
@@ -481,11 +416,7 @@ unsafe fn lease_claim(
         true
     }
 }
-
-/// # Safety
-/// `locator` and `seq` must be valid.
 pub unsafe fn sift_shm_tid_lease_acquire(locator: *const RelFileLocator, seq: *mut u64) -> i32 {
-    // SAFETY: probes home shard inline slots, then dynamic DSA chunks, then cross-shard spill.
     unsafe {
         let Some(tv) = tid_table_view() else {
             return -1;
@@ -530,21 +461,17 @@ pub unsafe fn sift_shm_tid_lease_acquire(locator: *const RelFileLocator, seq: *m
         -1
     }
 }
-
 fn tid_lease_ptr(slot: i32) -> *mut CShmTidLease {
     if slot < 0 {
         return ptr::null_mut();
     }
     if (slot as usize) < SIFT_SHM_TID_LEASES {
-        // SAFETY: `slot < SIFT_SHM_TID_LEASES`.
         unsafe { tid_table_view().map_or(ptr::null_mut(), |tv| tv.lease.add(slot as usize)) }
     } else {
         sift_tid_dyn_slot(slot)
     }
 }
-
 pub(crate) fn sift_shm_tid_lease_set(slot: i32, lo: u64) {
-    // SAFETY: updates atomic `lo` on slot if valid.
     unsafe {
         let l = tid_lease_ptr(slot);
         if !l.is_null() {
@@ -552,9 +479,7 @@ pub(crate) fn sift_shm_tid_lease_set(slot: i32, lo: u64) {
         }
     }
 }
-
 pub(crate) fn sift_shm_tid_lease_idle(slot: i32) {
-    // SAFETY: marks owned slot idle.
     unsafe {
         let l = tid_lease_ptr(slot);
         if !l.is_null() {
@@ -563,9 +488,7 @@ pub(crate) fn sift_shm_tid_lease_idle(slot: i32) {
         }
     }
 }
-
 pub(crate) fn sift_shm_tid_lease_wake(slot: i32, seq: u64) -> bool {
-    // SAFETY: CAS wakes idle slot if `seq` still matches.
     unsafe {
         let l = tid_lease_ptr(slot);
         if l.is_null() || (*l).seq.load(Ordering::Relaxed) != seq {
@@ -578,9 +501,7 @@ pub(crate) fn sift_shm_tid_lease_wake(slot: i32, seq: u64) -> bool {
             .is_ok()
     }
 }
-
 pub fn sift_shm_tid_lease_release(slot: i32, seq: u64) {
-    // SAFETY: transitions owned active or idle slot to `CLAIMING` then retires it.
     unsafe {
         let l = tid_lease_ptr(slot);
         if l.is_null() || (*l).seq.load(Ordering::Relaxed) != seq {
@@ -616,16 +537,12 @@ pub fn sift_shm_tid_lease_release(slot: i32, seq: u64) {
         slot_retire(&mut *(l));
     }
 }
-
 unsafe fn unleased_slot(loc: *const RelFileLocator) -> usize {
-    // SAFETY: `loc` is valid.
     (unsafe { sift_shm_host_loc_hash(loc) } as usize) & (SIFT_UNLEASED_CAP - 1)
 }
-
 unsafe fn unleased_delete_at(entries: *mut CUnleasedEntry, mut empty: usize) {
     let mask = SIFT_UNLEASED_CAP - 1;
     let mut cur = (empty + 1) & mask;
-    // SAFETY: caller holds `unleased_lock` exclusively.
     unsafe {
         for _ in 0..mask {
             if (*entries.add(cur)).count == 0 {
@@ -642,14 +559,12 @@ unsafe fn unleased_delete_at(entries: *mut CUnleasedEntry, mut empty: usize) {
         *entries.add(empty) = CUnleasedEntry::default();
     }
 }
-
 unsafe fn unleased_probe(
     entries: *const CUnleasedEntry,
     loc: *const RelFileLocator,
     pos: &mut usize,
 ) -> bool {
     let mask = SIFT_UNLEASED_CAP - 1;
-    // SAFETY: caller holds `unleased_lock`.
     unsafe {
         let target = *loc;
         let mut p = unleased_slot(loc);
@@ -665,11 +580,7 @@ unsafe fn unleased_probe(
         false
     }
 }
-
-/// # Safety
-/// `locator` must point to a valid `RelFileLocator`.
 pub(crate) fn sift_shm_tid_unleased(locator: &RelFileLocator, delta: i32) -> bool {
-    // SAFETY: updates exact per-relation unleased counter under `unleased_lock`.
     unsafe {
         let Some(tv) = tid_table_view() else {
             return false;
@@ -714,9 +625,7 @@ pub(crate) fn sift_shm_tid_unleased(locator: &RelFileLocator, delta: i32) -> boo
         true
     }
 }
-
 unsafe fn unleased_has_exact(iv: &CTidIdxView, locator: *const RelFileLocator) -> bool {
-    // SAFETY: checks fast atomic counters then probes under shared `unleased_lock`.
     unsafe {
         if (*iv.unleased_total).load(Ordering::Relaxed) == 0 {
             return false;
@@ -731,7 +640,6 @@ unsafe fn unleased_has_exact(iv: &CTidIdxView, locator: *const RelFileLocator) -
         hit
     }
 }
-
 fn tid_floor_scan_slot(
     tv: &CTidTableView,
     iv: Option<&CTidIdxView>,
@@ -740,7 +648,6 @@ fn tid_floor_scan_slot(
     floor: &mut u64,
     interrupted: &mut bool,
 ) {
-    // SAFETY: `i < SIFT_SHM_TID_LEASES`.
     unsafe {
         let l = tv.lease.add(i);
         let mut spins = 0u32;
@@ -766,16 +673,12 @@ fn tid_floor_scan_slot(
         }
     }
 }
-
-/// # Safety
-/// `locator`, `floor`, and `interrupted_out` must be valid.
 pub unsafe extern "C" fn sift_rs_shm_tid_lease_floor(
     locator: *const RelFileLocator,
     next_vblock: u64,
     floor: *mut u64,
     interrupted_out: *mut bool,
 ) -> bool {
-    // SAFETY: scans home shard, spilled inline slots, and dynamic DSA chunks for `locator`.
     unsafe {
         *interrupted_out = false;
         let Some(tv) = tid_table_view() else {
@@ -840,15 +743,11 @@ pub unsafe extern "C" fn sift_rs_shm_tid_lease_floor(
         true
     }
 }
-
-/// # Safety
-/// `locator` must point to a valid `RelFileLocator`.
 pub unsafe fn sift_shm_tid_vm_changes(
     locator: *const RelFileLocator,
     stripe: u32,
     record: bool,
 ) -> u64 {
-    // SAFETY: reads or increments per-stripe VM change counter.
     unsafe {
         let Some(tv) = tid_table_view() else {
             return u64::MAX;

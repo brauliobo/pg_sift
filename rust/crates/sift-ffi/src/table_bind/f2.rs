@@ -1,5 +1,4 @@
 use sift_pg_table::host::F2Host;
-
 pub(super) static TABLE: F2Host = F2Host {
     #[cfg(feature = "host-pg")]
     #[allow(non_snake_case)]

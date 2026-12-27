@@ -1,9 +1,4 @@
 use super::*;
-
-/// C-ABI export for `sift_scope_fold_repair`.
-///
-/// # Safety
-/// `repair`, `src`, `all`, `loss`, and `seen` must be valid.
 pub unsafe fn sift_scope_fold_repair(
     repair: *mut SiftScopeCubeAccC,
     src: *mut SiftScopeCubeAccC,
@@ -11,7 +6,6 @@ pub unsafe fn sift_scope_fold_repair(
     loss: *const SiftScopeSubLossC,
     seen: &mut SiftMeasMaskC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (rr, sr, ar, lr, seen_r) = (&mut *repair, &mut *src, &mut *all, &*loss, &mut *seen);
         let nmeas = u32::from(ar.shape.nmeas);
@@ -44,10 +38,7 @@ pub unsafe fn sift_scope_fold_repair(
                 let sd = &*repair_dim(sr, d);
                 let dd = repair_dim(rr, d);
                 let dd_nk = u32::from((*dd).nk);
-                let sd_nk = u32::from(sd.nk);
-                let ash = ar.shape;
-                let ssh = sr.shape;
-                let rsh = rr.shape;
+                let (sd_nk, ash, ssh, rsh) = (u32::from(sd.nk), ar.shape, sr.shape, rr.shape);
                 for j in 0..sd.ngroups {
                     let from = dim_rec(&ssh, sd, j);
                     let to = sift_sdim_group_for(&rsh, dd, from.cast::<i64>());
@@ -89,18 +80,12 @@ pub unsafe fn sift_scope_fold_repair(
         }
     }
 }
-
-/// C-ABI export for `sift_scope_apply_repair`.
-///
-/// # Safety
-/// `all`, `repair`, and `loss` must be valid.
 pub unsafe fn sift_scope_apply_repair(
     all: &mut SiftScopeCubeAccC,
     repair: *mut SiftScopeCubeAccC,
     loss: *const SiftScopeSubLossC,
     seen: SiftMeasMaskC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ar, rr, lr) = (&mut *all, &mut *repair, &*loss);
         let nmeas = u32::from(ar.shape.nmeas);
@@ -119,8 +104,7 @@ pub unsafe fn sift_scope_apply_repair(
         }
         if mm_any(mm_or(lr.groups, lr.float_groups)) {
             let total_d = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
-            let ash = ar.shape;
-            let rsh = rr.shape;
+            let (ash, rsh) = (ar.shape, rr.shape);
             for d in 0..total_d {
                 let sd = repair_dim(rr, d);
                 let dd = repair_dim(ar, d);
@@ -160,11 +144,6 @@ pub unsafe fn sift_scope_apply_repair(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_sub_state_init`.
-///
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn sift_rs_f2a_scope_sub_state_init(
     st: *mut SiftKeySubStateC,
     shape: SiftScopeShapeC,
@@ -173,7 +152,6 @@ pub unsafe fn sift_rs_f2a_scope_sub_state_init(
     null_filt: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = {
             ptr::write_bytes(st, 0, 1);
@@ -185,59 +163,41 @@ pub unsafe fn sift_rs_f2a_scope_sub_state_init(
         s.dual_excl = dual_excl;
         s.null_filt = null_filt;
         crate::try_status!(scube_init_inner(&mut s.all, shape, err));
-
         sift_smonth_init(&mut s.months);
         sift_sday_init(&mut s.days);
-
         SiftStatus::Ok
     }
 }
-
-/// C-ABI export for `sift_scope_sub_state_free`.
-///
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn sift_scope_sub_state_free(st: *mut SiftKeySubStateC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *st;
-
         sift_scube_free(&mut s.all);
         sift_smonth_free(&mut s.months);
         sift_sday_free(&mut s.days);
         key_excl_free(&mut s.excl);
     }
 }
-
-/// FFI entrypoint for `sift_scope_sub_state_ensure_excl`.
-///
-/// # Safety
-/// `st` must be valid.
 pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(
     st: *mut SiftKeySubStateC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *st;
         if s.excl.is_null() {
             let ex = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
             s.excl = ex;
             crate::try_status!(scube_init_inner(&mut (*ex).all, s.shape, err));
-
             sift_smonth_init(&mut (*ex).months);
             sift_sday_init(&mut (*ex).days);
         }
         SiftStatus::Ok
     }
 }
-
 pub(super) unsafe fn project_cube_to_shape(
     c: *mut SiftScopeCubeAccC,
     want: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if shape_equal_ref(&(*c).shape, &want) {
             return SiftStatus::Ok;
@@ -249,14 +209,11 @@ pub(super) unsafe fn project_cube_to_shape(
             sift_scube_free(proj.as_mut_ptr());
             return st;
         }
-
         sift_scube_free(c);
         *c = proj.assume_init();
-
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn load_node_months(
     blk: *const c_char,
@@ -267,7 +224,6 @@ pub(super) unsafe fn load_node_months(
     months: *mut SiftScopeMonthTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dir = blk.add(dir_off as usize);
         let mut ok = true;
@@ -276,14 +232,12 @@ pub(super) unsafe fn load_node_months(
                 break;
             }
             let mut cell = SiftScopeMonthCellC::default();
-
             ptr::copy_nonoverlapping(
                 dir.add((j as usize) * size_of::<SiftScopeMonthCellC>())
                     .cast::<u8>(),
                 ptr::from_mut(&mut cell).cast::<u8>(),
                 size_of::<SiftScopeMonthCellC>(),
             );
-
             let mut mc = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
             crate::check_status(sift_rs_f2a_scube_read_bytes(
                 blk.add((cell.cube_off - cbase) as usize),
@@ -317,11 +271,6 @@ pub(super) unsafe fn load_node_months(
         Ok(ok)
     }
 }
-
-/// FFI entrypoint for `sift_scope_load_l1_node_state`.
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
     old: *const SiftScopeMetaC,
@@ -335,7 +284,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (oldr, ndr) = (&*old, &*nd);
         let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
@@ -360,10 +308,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
             Ok(v) => v,
             Err(st) => return st,
         };
-
         sift_smonth_init(months);
         sift_sday_init(days);
-
         let mut ok = false;
         let mut status = sift_rs_f2a_scube_read_bytes(
             blk.add((ndr.all_cube_off - base) as usize),
@@ -435,11 +381,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_scope_load_l2_state`.
-///
-/// # Safety
-/// `old`, `r`, `l2`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     old: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
@@ -448,7 +389,6 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (oldr, rr) = {
             *ok_out = false;
@@ -471,13 +411,9 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
-
         if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
-            let mut ka = ptr::null_mut();
-            let mut km = ptr::null_mut();
-            let mut kd = ptr::null_mut();
-            let mut ke = ptr::null_mut();
-            let mut vok = false;
+            let (mut ka, mut km, mut kd) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            let (mut ke, mut vok) = (ptr::null_mut(), false);
             let shape = all.shape;
             let st = sift_rs_f2a_v3_load_cold(
                 old,
@@ -519,7 +455,6 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             *ok_out = true;
             return SiftStatus::Ok;
         }
-
         let st =
             sift_rs_f2a_scope_sub_state_init(l2, all.shape, has_time, dual_excl, null_filt, err);
         if !st.is_ok() {
@@ -550,8 +485,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
                 err,
             ));
             for cell in &cells {
-                let off = cbase + u64::from(cell.cube_off);
-                let len = u64::from(cell.cube_len);
+                let (off, len) = (cbase + u64::from(cell.cube_off), u64::from(cell.cube_len));
                 if off > oldr.l2.len || len > oldr.l2.len - off {
                     return SiftStatus::Ok;
                 }

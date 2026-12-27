@@ -1,35 +1,28 @@
-//! Window planner hooks & CustomScan executor (`sift_agg_window_upper_paths`,
-//! `sift_rs_pwt_win_*`) (replaces `src/host_pg/agg_exec_win_node.c`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-
-use sift_host::SiftError;
-
-use crate::abi::vec::{SVEC_DATUM, SVEC_I32, SVEC_I64};
-use crate::consts::INT4OID;
-use crate::unnest::leaf::{CSiftAggWindowSpec, CSiftAggWinx, sift_rs_win_decode_frame_bits};
-use crate::win::frame::sift_win_needs_frame_buf;
-use crate::win::partsort::{CSiftWinPsKey, sift_win_ps_type_ok};
-use crate::win::stream_abi::{
-    CSiftWinTopK, SIFT_WIN_NO_LIMIT, SWIN_DENSE_RANK, SWIN_MODE_WINDOW, SWIN_RANK, SWIN_ROW_NUMBER,
-};
-
 use crate::abi::par::PWT_TAG_CONST;
 use crate::abi::pg_leaves::{
     c_try, getBaseType, list_len, list_nth_i32, list_nth_ptr, node_fields, node_tag, p_u64,
     palloc0, plan_op,
 };
+use crate::abi::vec::{SVEC_DATUM, SVEC_I32, SVEC_I64};
 use crate::abi::win_topn::CSiftWinFrameSpec;
+use crate::consts::INT4OID;
 use crate::host::{
     sift_agg_input_add_text, sift_agg_input_add_value, sift_agg_input_add_var,
     sift_agg_window_alloc, sift_genkey_supported,
 };
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::unnest::leaf::{CSiftAggWindowSpec, CSiftAggWinx, sift_rs_win_decode_frame_bits};
+use crate::win::frame::sift_win_needs_frame_buf;
 use crate::win::func::sift_agg_win_func_spec;
+use crate::win::partsort::{CSiftWinPsKey, sift_win_ps_type_ok};
+use crate::win::stream_abi::{
+    CSiftWinTopK, SIFT_WIN_NO_LIMIT, SWIN_DENSE_RANK, SWIN_MODE_WINDOW, SWIN_RANK, SWIN_ROW_NUMBER,
+};
 use crate::win::winx_glue::{sift_agg_winx_spec, sift_agg_winx_wanted};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use sift_host::SiftError;
 const WIN_PRIV_INTS: i32 = 0;
 pub const PRIV_PART: i32 = 2;
 pub const PRIV_ORD: i32 = 3;
@@ -38,20 +31,16 @@ pub const PRIV_BOUND: i32 = 5;
 pub const PRIV_FRAME: i32 = 6;
 pub const WIN_PRIV_QUALS: i32 = 7;
 const PRIV_ROLLING: i32 = 8;
-
 pub const WIN_EXACT: i32 = 0;
 pub const WIN_PARTSORT: i32 = 1;
 pub const WIN_REGROUP: i32 = 2;
-
 #[inline]
 pub fn is_key_type(c: &CSiftAggInCol) -> bool {
     c.r#type == SVEC_I32 || c.r#type == SVEC_I64
 }
-
 #[inline]
 pub unsafe fn window_keep(spec: &CSiftAggWindowSpec) -> u64 {
     if spec.win.topk.active {
-        // SAFETY: `spec.win.topk.func` is a valid index into `spec.win.funcs`.
         let k = unsafe { (*spec.win.funcs.add(spec.win.topk.func as usize)).kind };
         if k == SWIN_ROW_NUMBER {
             return spec.win.topk.k as u64;
@@ -59,13 +48,11 @@ pub unsafe fn window_keep(spec: &CSiftAggWindowSpec) -> u64 {
     }
     0
 }
-
 unsafe fn key_slot(
     inp: *mut CSiftAggInput,
     v: *const c_void,
     partsort: bool,
 ) -> Result<i32, SiftError> {
-    // SAFETY: delegates to `sift_agg_input_add_*` under `c_try`.
     unsafe {
         if partsort {
             let text = c_try(|| sift_agg_input_add_text(inp, v))?;
@@ -78,7 +65,6 @@ unsafe fn key_slot(
         }
     }
 }
-
 unsafe fn add_keys(
     inp: *mut CSiftAggInput,
     vars: *const sift_abi::PgList,
@@ -88,7 +74,6 @@ unsafe fn add_keys(
     partsort: bool,
     regroup_part: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: adds all `Var` keys to `inp` and records slot/collid arrays.
     unsafe {
         *n = 0;
         let len = list_len(vars);
@@ -124,7 +109,6 @@ unsafe fn add_keys(
         Ok(true)
     }
 }
-
 unsafe fn cond_value(
     n: *const c_void,
     strict: bool,
@@ -151,7 +135,6 @@ unsafe fn cond_value(
     }
     Ok(k.max(0) - i64::from(strict))
 }
-
 unsafe fn bound_value(bound: *const c_void, params: *mut c_void) -> Result<i64, SiftError> {
     let mut k = i64::MAX;
     let len = list_len(bound.cast());
@@ -160,15 +143,12 @@ unsafe fn bound_value(bound: *const c_void, params: *mut c_void) -> Result<i64, 
         let cnode = list_nth_ptr(bound.cast(), i);
         let snode = list_nth_ptr(bound.cast(), i + 1);
         let sf = node_fields(1, snode)?;
-        // SAFETY: evaluates bound node under `cond_value`.
         k = k.min(unsafe { cond_value(cnode, (sf[2] as i64) != 0, params)? });
         i += 2;
     }
     Ok(k)
 }
-
 unsafe fn ps_order(ints: *const sift_abi::PgList, out: &mut CSiftAggWindowSpec) {
-    // SAFETY: populates `out->ps.ord` from `ints[8 + j]`.
     unsafe {
         if !out.partsort {
             return;
@@ -186,14 +166,12 @@ unsafe fn ps_order(ints: *const sift_abi::PgList, out: &mut CSiftAggWindowSpec) 
         }
     }
 }
-
 pub unsafe fn build_window_spec(
     priv_: *const sift_abi::PgList,
     inp: *mut CSiftAggInput,
     params: *mut c_void,
     out: *mut CSiftAggWindowSpec,
 ) -> Result<bool, SiftError> {
-    // SAFETY: decodes private plan list into `out`.
     unsafe {
         let ints = list_nth_ptr(priv_, WIN_PRIV_INTS);
         let funcs = list_nth_ptr(priv_, PRIV_FUNCS);

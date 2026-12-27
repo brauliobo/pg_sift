@@ -1,17 +1,3 @@
-//! Live C-ABI cutover for `src/table/f2/lock/ovf.c` (stripe & sweep operations),
-//! backed by `#![forbid(unsafe_code)]` `sift_table_am::lock_ovf`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
-use core::ptr;
-
-use sift_table_am::lock_ovf::{
-    OVF_ROOT_DIR_PAGES, OVF_ROOT_HASH_PAGES, OVF_ROOT_MAGIC, root_can_drop_dir, root_chunk_cap,
-    root_max_entries, root_needs_dir_spare, root_needs_hash_spare, root_needs_rehash,
-    root_should_shrink_hash,
-};
-use sift_table_f2::lock::{RowLockEntry, RowLockKey, SIFT_ROWLOCK_COMMITTED_UPD};
-
 use crate::lock::ovf_hash::{
     COvfRoot, CStripeView, IsTransactionState, OVF_AREA, OVF_EMPTIED, OVF_OWNER, OVF_SPARE,
     dsa_addr, dsa_free, ensure_area, find_tagged_slice, in_table_ptr, is_root, ovf_hash_delete_key,
@@ -24,31 +10,26 @@ use crate::lock::ovf_hash::{
 pub use crate::lock::ovf_hash::{
     CSiftRowLockChunk, CSiftRowLockCount, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_CHUNK_ENTRIES,
 };
-
-/// Maps the shared overflow DSA area if it exists and we are in a transaction.
-///
-/// # Safety
-/// `t` must be a valid `SiftRowLockTable *`.
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
+use core::ptr;
+use sift_table_am::lock_ovf::{
+    OVF_ROOT_DIR_PAGES, OVF_ROOT_HASH_PAGES, OVF_ROOT_MAGIC, root_can_drop_dir, root_chunk_cap,
+    root_max_entries, root_needs_dir_spare, root_needs_hash_spare, root_needs_rehash,
+    root_should_shrink_hash,
+};
+use sift_table_f2::lock::{RowLockEntry, RowLockKey, SIFT_ROWLOCK_COMMITTED_UPD};
 pub unsafe fn sift_rowlock_area_map(t: *mut c_void) {
-    // SAFETY: reads atomic handle of `t` and PG transaction state.
     let has_handle = OVF_AREA.get().is_null()
         && unsafe { sift_r3_ovf_handle_of(t) != 0 && IsTransactionState() };
     if has_handle {
         let _ = ensure_area(t, true);
     }
 }
-
-/// Reports whether this backend has mapped the overflow DSA area.
 pub fn sift_rowlock_area_mapped() -> bool {
     !OVF_AREA.get().is_null()
 }
-
-/// Acquires stripe `si` lock in `mode`, ensuring overflow DSA area is mapped if needed.
-///
-/// # Safety
-/// `t` must be a valid `SiftRowLockTable *`.
 pub unsafe fn sift_rowlock_stripe_acquire(t: *mut c_void, si: c_int, mode: c_int) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let need_map = {
             sift_r3_ovf_stripe_lwlock(t, si, mode, true);
@@ -62,11 +43,6 @@ pub unsafe fn sift_rowlock_stripe_acquire(t: *mut c_void, si: c_int, mode: c_int
         }
     }
 }
-
-/// Finds key `k` in stripe `si`, optionally storing its tag byte pointer.
-///
-/// # Safety
-/// `t` must be a valid `SiftRowLockTable *` with stripe `si` locked; `k` must be valid.
 pub unsafe fn sift_rowlock_find_tagged(
     t: *mut c_void,
     si: c_int,
@@ -74,7 +50,6 @@ pub unsafe fn sift_rowlock_find_tagged(
     tag_out: *mut *mut u8,
 ) -> *mut RowLockEntry {
     let area = OVF_AREA.get();
-    // SAFETY: stripe `si` is locked; all inline and overflow DSA pointers are valid under lock.
     unsafe {
         let v = read_stripe_view(t, si);
         let key = &*k;
@@ -114,37 +89,23 @@ pub unsafe fn sift_rowlock_find_tagged(
         ovf_hash_find(area, r, key, None, None, None, tag_out)
     }
 }
-
-/// Finds key `k` in stripe `si`.
-///
-/// # Safety
-/// `t` must be a valid `SiftRowLockTable *` with stripe `si` locked; `k` must be valid.
 pub unsafe fn sift_rowlock_find(
     t: *mut c_void,
     si: c_int,
     k: *const RowLockKey,
 ) -> *mut RowLockEntry {
-    // SAFETY: forwards to `sift_rowlock_find_tagged`.
     unsafe { sift_rowlock_find_tagged(t, si, k, ptr::null_mut()) }
 }
-
 unsafe fn root_at_cap(area: *mut c_void, r: &COvfRoot) -> bool {
     let need_chunk = if r.nchunks > 0 {
-        // SAFETY: `r.nchunks - 1 < r.nchunks` under stripe lock.
         unsafe { (*root_chunk(area, r, r.nchunks - 1)).n >= SIFT_ROWLOCK_CHUNK_ENTRIES as u32 }
     } else {
         true
     };
     r.nentries >= root_max_entries() || (need_chunk && r.nchunks >= root_chunk_cap(r.ndir_pages))
 }
-
-/// Checks whether stripe `si` has room without consuming a spare chunk.
-///
-/// # Safety
-/// `t` must be a valid `SiftRowLockTable *` with stripe `si` locked.
 pub unsafe fn sift_rowlock_has_room(t: *mut c_void, si: c_int) -> bool {
     let area = OVF_AREA.get();
-    // SAFETY: reads stripe view and overflow structures under stripe lock.
     unsafe {
         let v = read_stripe_view(t, si);
         if usize::from(*v.table_n) < SIFT_ROWLOCK_BUCKETS {
@@ -170,14 +131,8 @@ pub unsafe fn sift_rowlock_has_room(t: *mut c_void, si: c_int) -> bool {
             && !root_needs_hash_spare(r.nentries, r.nhash_pages, r.nalloc_hash)
     }
 }
-
-/// Checks whether stripe `si` reached its overflow capacity limit.
-///
-/// # Safety
-/// `t` must be a valid `SiftRowLockTable *` with stripe `si` locked.
 pub unsafe fn sift_rowlock_stripe_at_cap(t: *mut c_void, si: c_int) -> bool {
     let area = OVF_AREA.get();
-    // SAFETY: reads stripe view and checks root capacity under stripe lock.
     unsafe {
         let v = read_stripe_view(t, si);
         let (tn, ovf) = (usize::from(*v.table_n), *v.overflow);
@@ -188,16 +143,10 @@ pub unsafe fn sift_rowlock_stripe_at_cap(t: *mut c_void, si: c_int) -> bool {
         is_root(p) && root_at_cap(area, &*p.cast::<COvfRoot>())
     }
 }
-
-/// Allocates a spare chunk outside stripe locks.
-///
-/// # Safety
-/// `t` must be a valid `SiftRowLockTable *`.
 pub unsafe fn sift_rowlock_spare_take(t: *mut c_void) -> bool {
     if OVF_SPARE.get() == 0 {
         let a = ensure_area(t, true);
         if !a.is_null() {
-            // SAFETY: allocates 8 KB chunk from DSA with `DSA_ALLOC_NO_OOM` and increments `chunks_out`.
             unsafe {
                 let dp = sift_r3_ovf_dsa_alloc_chunk(a);
                 if dp != 0 {
@@ -207,39 +156,29 @@ pub unsafe fn sift_rowlock_spare_take(t: *mut c_void) -> bool {
             }
         }
     }
-    // SAFETY: injection point macro.
     sift_r3_ovf_point_spare_taken();
     OVF_SPARE.get() != 0
 }
-
-/// Returns whether this backend holds a spare chunk.
 pub fn sift_rowlock_has_spare() -> bool {
     OVF_SPARE.get() != 0
 }
-
 fn give_back(dp: u64) {
     let area = OVF_AREA.get();
     let owner = OVF_OWNER.get();
-    // SAFETY: frees block to mapped DSA and decrements `chunks_out`.
     unsafe {
         dsa_free(area.cast(), dp);
         sift_r3_ovf_chunks_out_add(owner, -1);
     }
 }
-
-/// Frees any chunks emptied while holding stripe locks.
 pub fn sift_rowlock_free_emptied() {
     let area = OVF_AREA.get();
     while OVF_EMPTIED.get() != 0 {
         let p = OVF_EMPTIED.get();
-        // SAFETY: reads `next` link at offset 0 of emptied block.
         let next = unsafe { *dsa_addr::<u64>(area.cast(), p) };
         OVF_EMPTIED.set(next);
         give_back(p);
     }
 }
-
-/// Frees both emptied chunks and any unused spare chunk.
 pub fn sift_rowlock_chunks_release() {
     sift_rowlock_free_emptied();
     let sp = OVF_SPARE.get();
@@ -248,7 +187,6 @@ pub fn sift_rowlock_chunks_release() {
         OVF_SPARE.set(0);
     }
 }
-
 unsafe fn find_entry_in_chunks(
     area: *mut c_void,
     r: &COvfRoot,
@@ -256,7 +194,6 @@ unsafe fn find_entry_in_chunks(
 ) -> Option<(u32, u32, *mut u8)> {
     let ep = e as usize;
     let span = SIFT_ROWLOCK_CHUNK_ENTRIES * size_of::<RowLockEntry>();
-    // SAFETY: scans valid chunks `0..r.nchunks` under stripe lock.
     unsafe {
         for cid in 0..r.nchunks {
             let c = root_chunk(area, r, cid);
@@ -269,9 +206,7 @@ unsafe fn find_entry_in_chunks(
     }
     None
 }
-
 unsafe fn tag_of(v: &CStripeView, area: *mut c_void, e: *const RowLockEntry) -> *mut u8 {
-    // SAFETY: `e` belongs to `v`'s inline table or overflow structure under stripe lock.
     unsafe {
         if in_table_ptr(v, e) {
             let idx = e.offset_from(v.entries) as usize;
@@ -294,11 +229,6 @@ unsafe fn tag_of(v: &CStripeView, area: *mut c_void, e: *const RowLockEntry) -> 
         find_entry_in_chunks(area, r, e).map_or(ptr::null_mut(), |(_, _, ptr_tg)| ptr_tg)
     }
 }
-
-/// Resets an existing slot `e` in stripe `si` to hold key `k`.
-///
-/// # Safety
-/// `t` must be locked at `si`; `e` and `k` must be valid.
 pub unsafe fn sift_rowlock_reset(
     t: *mut c_void,
     si: c_int,
@@ -306,7 +236,6 @@ pub unsafe fn sift_rowlock_reset(
     k: *const RowLockKey,
 ) {
     let area = OVF_AREA.get();
-    // SAFETY: stripe `si` is exclusively locked; `e` and `k` are valid.
     unsafe {
         let v = read_stripe_view(t, si);
         let key = &*k;
@@ -335,9 +264,7 @@ pub unsafe fn sift_rowlock_reset(
         reset_tagged(e, tg, key);
     }
 }
-
 unsafe fn root_add(area: *mut c_void, r: &mut COvfRoot, k: &RowLockKey) -> *mut RowLockEntry {
-    // SAFETY: exclusive stripe lock held; spare chunk available whenever required by `has_room`.
     unsafe {
         if root_at_cap(area, r) {
             return ptr::null_mut();
@@ -391,18 +318,12 @@ unsafe fn root_add(area: *mut c_void, r: &mut COvfRoot, k: &RowLockKey) -> *mut 
         e
     }
 }
-
-/// Adds a new zeroed slot for key `k` in stripe `si`.
-///
-/// # Safety
-/// `t` must be exclusively locked at `si`; `k` must be valid.
 pub unsafe fn sift_rowlock_add(
     t: *mut c_void,
     si: c_int,
     k: *const RowLockKey,
 ) -> *mut RowLockEntry {
     let area = OVF_AREA.get();
-    // SAFETY: exclusive stripe lock held; modifies inline table or overflow DSA structures.
     unsafe {
         let v = read_stripe_view(t, si);
         let key = &*k;
@@ -452,7 +373,6 @@ pub unsafe fn sift_rowlock_add(
         e
     }
 }
-
 unsafe fn remove_from_root(
     t: *mut c_void,
     si: c_int,
@@ -464,7 +384,6 @@ unsafe fn remove_from_root(
 ) {
     let e_in_tbl = in_table_ptr(v, e);
     let last_cid = r.nchunks - 1;
-    // SAFETY: exclusive stripe lock held; compacts tail entry into `e` and shrinks/rehashes `r`.
     unsafe {
         let head = root_chunk(area, r, last_cid);
         let hn = (*head).n;
@@ -532,11 +451,6 @@ unsafe fn remove_from_root(
         }
     }
 }
-
-/// Removes entry `e` from stripe `si` given its tag byte pointer.
-///
-/// # Safety
-/// `t` must be exclusively locked at `si`; `e` and `tag` must match.
 pub unsafe fn sift_rowlock_remove_tagged(
     t: *mut c_void,
     si: c_int,
@@ -544,7 +458,6 @@ pub unsafe fn sift_rowlock_remove_tagged(
     tag: *mut u8,
 ) {
     let area = OVF_AREA.get();
-    // SAFETY: exclusive stripe lock held; removes `e` from root, single chunk, or inline table.
     unsafe {
         let v = read_stripe_view(t, si);
         let head = if !area.is_null() { *v.overflow } else { 0 };
@@ -580,13 +493,7 @@ pub unsafe fn sift_rowlock_remove_tagged(
         }
     }
 }
-
-/// Records the oldest committed update kept in a chunked stripe.
-///
-/// # Safety
-/// `t` must be locked at `si`.
 pub unsafe fn sift_rowlock_keep(t: *mut c_void, si: c_int, updater: u64) {
-    // SAFETY: reads stripe view and updates `kept[si]` under lock.
     unsafe {
         let v = read_stripe_view(t, si);
         let kept = sift_r3_ovf_kept_read(t, si);
@@ -595,13 +502,7 @@ pub unsafe fn sift_rowlock_keep(t: *mut c_void, si: c_int, updater: u64) {
         }
     }
 }
-
-/// Returns kept fxid if transaction end may reclaim entries in stripe `si`.
-///
-/// # Safety
-/// `t` must be a valid `SiftRowLockTable *`.
 pub unsafe fn sift_rowlock_kept_at_end(t: *mut c_void, si: c_int, touched: bool, xmin: u32) -> u64 {
-    // SAFETY: atomic read of `kept[si]` and wrap-around XID comparison.
     unsafe {
         let kept = sift_r3_ovf_kept_read(t, si);
         if kept != 0 && (touched || sift_pg_xid_precedes_or_equals(xmin, kept as u32)) {
@@ -611,7 +512,6 @@ pub unsafe fn sift_rowlock_kept_at_end(t: *mut c_void, si: c_int, touched: bool,
         }
     }
 }
-
 #[inline]
 fn note_kept(e: &RowLockEntry, oldest: &mut u64) {
     if (e.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0
@@ -622,11 +522,6 @@ fn note_kept(e: &RowLockEntry, oldest: &mut u64) {
         *oldest = e.updater_fxid;
     }
 }
-
-/// Sweeps every entry in stripe `si`, removing entries for which `drop_fn` returns true.
-///
-/// # Safety
-/// `t` must be exclusively locked at `si`; `drop_fn` must be a valid non-throwing C callback.
 pub unsafe fn sift_rowlock_sweep(
     t: *mut c_void,
     si: c_int,
@@ -635,7 +530,6 @@ pub unsafe fn sift_rowlock_sweep(
 ) {
     let area = OVF_AREA.get();
     let mut oldest = 0u64;
-    // SAFETY: exclusive stripe lock held; walks inline table and overflow chunks while calling non-throwing `drop_fn`.
     unsafe {
         let v = read_stripe_view(t, si);
         let mut i = 0usize;
@@ -702,14 +596,8 @@ pub unsafe fn sift_rowlock_sweep(
         }
     }
 }
-
-/// Counts entries in stripe `si` (table, overflow chunks, chunk count).
-///
-/// # Safety
-/// `t` must be locked at `si`.
 pub unsafe fn sift_rowlock_count(t: *mut c_void, si: c_int) -> CSiftRowLockCount {
     let area = OVF_AREA.get();
-    // SAFETY: reads stripe view and overflow entry counts under stripe lock.
     unsafe {
         let v = read_stripe_view(t, si);
         let mut n = CSiftRowLockCount {
@@ -733,18 +621,12 @@ pub unsafe fn sift_rowlock_count(t: *mut c_void, si: c_int) -> CSiftRowLockCount
         n
     }
 }
-
-/// Aggregates tier-1 rowlock counts across all 256 stripes (replaces `lock/test.c`).
-///
-/// # Safety
-/// Output pointers must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
     out_table: *mut i64,
     out_chunks: *mut i64,
     out_chunks_out: *mut i64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rows = crate::lock::esc::sift_lock_shm_attach();
         let mut in_table = 0i64;
@@ -760,20 +642,16 @@ pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
             }
             chunks_out = i64::from(sift_r3_ovf_chunks_out_read(rows));
         }
-
         *out_table = in_table;
         *out_chunks = in_chunks;
         *out_chunks_out = chunks_out;
     }
 }
-
 struct FlagCount {
     flag: u16,
     n: i64,
 }
-
 unsafe extern "C" fn count_flag_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    // SAFETY: `e` is locked entry and `arg` is `&mut FlagCount`.
     unsafe {
         let c = &mut *(arg.cast::<FlagCount>());
         if ((*e).flags & c.flag) != 0 {
@@ -782,8 +660,6 @@ unsafe extern "C" fn count_flag_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bo
     }
     false
 }
-
-/// Counts tier-1 rowlock entries with `flag` set across all 256 stripes (replaces `lock/test.c`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_test_rowlock_flag_count(flag: u16) -> i64 {
     let rows = crate::lock::esc::sift_lock_shm_attach();
@@ -792,7 +668,6 @@ pub extern "C" fn sift_tbl_test_rowlock_flag_count(flag: u16) -> i64 {
     }
     let mut fc = FlagCount { flag, n: 0 };
     for si in 0..256 {
-        // SAFETY: acquires/releases stripe lock in LW_EXCLUSIVE (0) and sweeps entries.
         unsafe {
             sift_rowlock_stripe_acquire(rows, si, 0);
             sift_rowlock_sweep(rows, si, count_flag_cb, (&raw mut fc).cast());

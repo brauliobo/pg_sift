@@ -1,16 +1,3 @@
-//! Rust port of `src/host_pg/agg_plan_unnest_plan.c`.
-//!
-//! Unnest scan compilation, WHERE ordering safety, cost estimation, native-map
-//! comparison, relation row narrowing, and upper-path registration.
-
-use crate::plan::unnest::host::requests;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_NONE, SVEC_NUM64};
-use sift_abi::pg::{BPCHAROID, FLOAT8OID, NUMERICOID};
-use sift_host::SiftError;
-
 use crate::hooks::{
     sift_rs_un_col_pred, sift_rs_un_computes_only_months, sift_rs_un_match_type,
     sift_rs_un_matches_native, sift_rs_un_rows_from_heap,
@@ -26,6 +13,7 @@ use crate::plan::expr::lower::sift_agg_vec_type;
 use crate::plan::node::pipe::exports::sift_agg_vec_col;
 use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_make_singleton, expr_type, get_base_type, lappend,
     list_free, list_insert_nth, list_len, list_make2, list_nth, make_null_const, mcxt_current,
@@ -33,13 +21,17 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, pgexpr_item, safety_flag, xdim_key_col};
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
+pub use crate::plan::unnest::plan_cost::unnest_read_share_inner;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_NONE, SVEC_NUM64};
+use sift_abi::pg::{BPCHAROID, FLOAT8OID, NUMERICOID};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{SIFT_AGG_RESID_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-
-pub use crate::plan::unnest::plan_cost::unnest_read_share_inner;
 pub const UNNEST_FLOOR_ROWS: f64 = 100.0;
 pub use crate::plan::consts::SIFT_COL_ARRLEN_LANES_BYTE as SIFT_COL_ARRLEN_LANES;
-
 pub fn join_kind(
     root: *mut sift_abi::HostPlannerInfo,
     elem_rti: i32,
@@ -58,7 +50,6 @@ pub fn join_kind(
     }
     Ok((true, left))
 }
-
 pub fn quals_in_order_inner(
     root: *mut sift_abi::HostPlannerInfo,
     infos: *mut c_void,
@@ -87,11 +78,6 @@ pub fn quals_in_order_inner(
     }
     Ok(ordered)
 }
-
-/// Exported C-ABI replacement for `sift_agg_quals_in_order`.
-///
-/// # Safety
-/// `root` and `infos` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_quals_in_order(
     root: *mut sift_abi::HostPlannerInfo,
@@ -99,15 +85,11 @@ pub unsafe extern "C" fn sift_agg_quals_in_order(
 ) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || quals_in_order_inner(root, infos))
 }
-
 fn table_datum(c: &CSiftAggCol) -> bool {
-    // SAFETY: `c` is valid.
     unsafe { sift_rs_un_col_pred(0, c, col_class(c), false) }
 }
-
 unsafe fn table_rows_ok(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.spec` is valid.
     unsafe {
         let s = &*pv.spec;
         if s.nbins > 0 && !pv.jb_exact_values() {
@@ -127,14 +109,12 @@ unsafe fn table_rows_ok(p: *mut c_void) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-
 unsafe fn any_col(
     p: *mut c_void,
     test: fn(&crate::plan::unnest::host_plan::AggPlanView, &CSiftAggCol) -> bool,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
     let read_passes = |c: &CSiftAggCol| c.derive == 0 && test(&pv, c);
-    // SAFETY: `pv.spec` is valid.
     unsafe {
         let s = &*pv.spec;
         for i in 0..s.nkeys as usize {
@@ -229,13 +209,10 @@ unsafe fn any_col(
         Ok(false)
     }
 }
-
 fn is_type_tag(pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
     let ex = pv.jb_unnest_keys() && pv.jb_exact_values();
-    // SAFETY: `c` is valid.
     unsafe { sift_rs_un_col_pred(1, c, 0, ex) }
 }
-
 fn is_untyped(pv: &crate::plan::unnest::host_plan::AggPlanView, col: &CSiftAggCol) -> bool {
     if col.src != SAGG_SRC_ATTR || col.derive != 0 || col_is_flag(col) {
         return false;
@@ -246,33 +223,24 @@ fn is_untyped(pv: &crate::plan::unnest::host_plan::AggPlanView, col: &CSiftAggCo
         *col
     };
     let ex = pv.jb_unnest_keys() && pv.jb_exact_values();
-    // SAFETY: `&c` is valid.
     unsafe { sift_rs_un_col_pred(2, &c, col_class(&c), ex) }
 }
-
 fn is_non_native(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
-    // SAFETY: `c` is valid.
     unsafe { sift_rs_un_col_pred(3, c, 0, false) }
 }
-
 fn is_non_native_qual(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
-    // SAFETY: `c` is valid.
     unsafe { sift_rs_un_col_pred(4, c, 0, false) }
 }
-
 unsafe fn store_reads_cols(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `p` is valid.
     unsafe {
         Ok(pv.has_jsonb()
             && !any_col(p, is_non_native)?
             && (pv.jb_exact_values() || !any_col(p, is_untyped)?))
     }
 }
-
 unsafe fn agg_refuse_where(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.why` is valid.
     unsafe {
         if *pv.why == AGG_REFUSE_NONE {
             *pv.why = AGG_REFUSE_WHERE;
@@ -285,7 +253,6 @@ unsafe fn agg_refuse_where(p: *mut c_void) -> Result<bool, SiftError> {
         Ok(false)
     }
 }
-
 pub unsafe fn where_order_unsafe_inner(
     p: *mut c_void,
     rinfos: *mut c_void,
@@ -295,7 +262,6 @@ pub unsafe fn where_order_unsafe_inner(
     let mut where_test = false;
     let mut nontest_raises = false;
     let mut late_nontest = false;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         if !(*pv.tests).is_null() {
             let ordered = quals_in_order_inner(*pv.root, rinfos)?;
@@ -327,24 +293,14 @@ pub unsafe fn where_order_unsafe_inner(
             nontest_raises
         })
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_where_order_unsafe`.
-///
-/// # Safety
-/// `p` and `rinfos` must be valid.
 pub unsafe extern "C" fn sift_agg_unnest_where_order_unsafe(
     p: *mut c_void,
     rinfos: *mut c_void,
 ) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: valid pointers.
-        unsafe { where_order_unsafe_inner(p, rinfos) }
-    })
+    pg_call_ret(false, || unsafe { where_order_unsafe_inner(p, rinfos) })
 }
-
 pub unsafe fn unnest_where_inner(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         let spec = &mut *pv.spec;
         if *pv.heap_rows {
@@ -400,10 +356,8 @@ pub unsafe fn unnest_where_inner(p: *mut c_void) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-
 unsafe fn vquals_native(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.spec` is valid.
     unsafe {
         let vars = pull_var_clause((*pv.spec).vqual, PVC_RECURSE_PLACEHOLDERS)?;
         let mut ok = true;
@@ -442,17 +396,13 @@ unsafe fn vquals_native(p: *mut c_void) -> Result<bool, SiftError> {
         Ok(ok)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_match_type`.
 pub unsafe extern "C" fn sift_agg_unnest_match_type(typid: u32) -> bool {
     pg_call_ret(false, || {
         Ok(sift_rs_un_match_type(typid, get_base_type(typid)?))
     })
 }
-
 pub unsafe fn unnest_matches_native_inner(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv.spec` is valid.
     unsafe {
         let x = &*(*pv.spec).ext;
         let mut br = [0u32; SIFT_AGG_RESID_COLS];
@@ -472,10 +422,8 @@ pub unsafe fn unnest_matches_native_inner(p: *mut c_void) -> Result<bool, SiftEr
         Ok(sift_rs_un_matches_native(x, br.as_ptr(), bd.as_ptr()))
     }
 }
-
 unsafe fn unnest_computes(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
-    // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         Ok((!*pv.is_table || table_rows_ok(p)?)
             && sift_rs_un_computes_only_months(pv.spec)
@@ -484,7 +432,6 @@ unsafe fn unnest_computes(p: *mut c_void) -> Result<bool, SiftError> {
             && vquals_native(p)?)
     }
 }
-
 pub unsafe fn unnest_compile_inner(
     p: *mut c_void,
     extra: *mut c_void,
@@ -494,12 +441,9 @@ pub unsafe fn unnest_compile_inner(
     r.arg0 = p;
     r.arg1 = extra;
     r.arg2 = group_exprs;
-    // SAFETY: `p` is valid.
     Ok(r.execute(18)?.u64s[0] != 0 && unsafe { unnest_computes(p)? })
 }
-
 pub unsafe fn unnest_ready_inner(p: *mut c_void) -> Result<bool, SiftError> {
-    // SAFETY: `p` is valid.
     unsafe {
         Ok(unnest_computes(p)?
             && !any_col(p, is_type_tag)?
@@ -508,29 +452,15 @@ pub unsafe fn unnest_ready_inner(p: *mut c_void) -> Result<bool, SiftError> {
             && unnest_matches_native_inner(p)?)
     }
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_ready`.
-///
-/// # Safety
-/// `p` must be valid.
 pub unsafe extern "C" fn sift_agg_unnest_ready(p: *mut c_void) -> bool {
-    pg_call_ret(false, || {
-        // SAFETY: `p` is valid.
-        unsafe { unnest_ready_inner(p) }
-    })
+    pg_call_ret(false, || unsafe { unnest_ready_inner(p) })
 }
-
-/// Exported C-ABI replacement for `sift_agg_unnest_filter_as_case`.
-///
-/// # Safety
-/// `p` and `a` must be valid.
 pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
     p: *const c_void,
     a: *mut c_void,
 ) -> *mut c_void {
     pg_call_ret(a, || {
         let pv = agg_plan_view(p.cast_mut())?;
-        // SAFETY: `pv` points to valid `AggPlan` fields.
         unsafe {
             if (*pv.elem_rel).is_null()
                 || (!(*pv.xseed).is_null() && (*(*pv.xseed)).elem.r#fn >= SAGG_E_EACH)

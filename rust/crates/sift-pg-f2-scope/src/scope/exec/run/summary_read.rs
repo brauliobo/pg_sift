@@ -1,10 +1,26 @@
-//! List-cube execution (`list_cube_run`) and summary read dispatch (`read_summary`)
-//! split from `exec_bridge.rs` (<= 1000 LOC).
-
+use super::abi::{
+    CSiftScopeListCubeGroup, CSiftScopeListCubeHdr, CSiftScopeListCubeKeyEntry,
+    SIFT_SLC_MAX_GROUPS, SIFT_SMETA_DUAL_EXCL, spec_has_agg_kind, spec_has_member_lookup,
+    spec_is_scalar, to_f2b_span,
+};
+use super::dim_fetch::read_cube;
+use super::time_member::read_member;
+use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
+use crate::f2::scope::common::{Datum, Oid, check_interrupts};
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::scope::exec::run::core::{
+    bucket_datum, bucket_ok, scope_group_kr, scope_key_datum, switch_cx,
+};
+use crate::scope::exec::run::exec::{add_row, dim_push_row};
+use crate::scope::exec::run::pg::{
+    cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, list_str, pg_mcxt_create, pg_mcxt_delete,
+    pg_mcxt_reset, pg_pfree, scope_l2_find, scope_need, scope_root_at, scope_view, scube_free,
+    scube_none, state_tail,
+};
+use crate::shared::{SCOPE_LAYOUT_LC_STR, SiftScopeCubeAccC};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -16,77 +32,28 @@ use sift_f2_agg::scope::exec_ext::{ScopeSpanC, window_to_span};
 use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_KEY, SCOPE_COL_MONTH, scope_col_decode};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_first};
-
-use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
-use crate::f2::scope::common::{Datum, Oid, check_interrupts};
-use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::shared::SCOPE_LAYOUT_LC_STR;
-use crate::shared::SiftScopeCubeAccC;
-
-use super::abi::{
-    CSiftScopeListCubeGroup, CSiftScopeListCubeHdr, CSiftScopeListCubeKeyEntry,
-    SIFT_SLC_MAX_GROUPS, SIFT_SMETA_DUAL_EXCL, spec_has_agg_kind, spec_has_member_lookup,
-    spec_is_scalar, to_f2b_span,
-};
-use super::dim_fetch::read_cube;
-use super::time_member::read_member;
-use crate::scope::exec::run::core::bucket_datum;
-use crate::scope::exec::run::core::bucket_ok;
-use crate::scope::exec::run::core::scope_group_kr;
-use crate::scope::exec::run::core::scope_key_datum;
-use crate::scope::exec::run::core::switch_cx;
-use crate::scope::exec::run::exec::add_row;
-use crate::scope::exec::run::exec::dim_push_row;
-use crate::scope::exec::run::pg::cstring_to_text;
-use crate::scope::exec::run::pg::f2s_pg_datum_op;
-use crate::scope::exec::run::pg::f2s_pg_entity_op;
-use crate::scope::exec::run::pg::list_str;
-use crate::scope::exec::run::pg::pg_mcxt_create;
-use crate::scope::exec::run::pg::pg_mcxt_delete;
-use crate::scope::exec::run::pg::pg_mcxt_reset;
-use crate::scope::exec::run::pg::pg_pfree;
-use crate::scope::exec::run::pg::scope_l2_find;
-use crate::scope::exec::run::pg::scope_need;
-use crate::scope::exec::run::pg::scope_root_at;
-use crate::scope::exec::run::pg::scope_view;
-use crate::scope::exec::run::pg::scube_free;
-use crate::scope::exec::run::pg::scube_none;
-use crate::scope::exec::run::pg::state_tail;
-
 const SCOPE_COL_LC_STR: i32 = 7;
-
 unsafe fn lc_float_to_datum(
     val: f64,
     restype: Oid,
     err: *mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
-    match restype {
-        FLOAT8OID => Ok(val.to_bits() as Datum),
-        FLOAT4OID => {
-            let mut out = 0usize;
-            let st = unsafe { f2s_pg_datum_op(1, val, 0, 0, 0, 0, 0, ptr::null(), &mut out, err) };
-            if st != SiftStatus::Ok {
-                Err(st)
-            } else {
-                Ok(out)
+    unsafe {
+        match restype {
+            FLOAT8OID => Ok(val.to_bits() as Datum),
+            INT8OID => Ok((val.round_ties_even() as i64) as Datum),
+            INT4OID => Ok((val.round_ties_even() as i32 as u32) as Datum),
+            INT2OID => Ok((val.round_ties_even() as i16 as u16) as Datum),
+            FLOAT4OID | NUMERICOID => {
+                let op = if restype == FLOAT4OID { 1 } else { 2 };
+                let mut out = 0usize;
+                let st = f2s_pg_datum_op(op, val, 0, 0, 0, 0, 0, ptr::null(), &mut out, err);
+                if st.is_ok() { Ok(out) } else { Err(st) }
             }
+            _ => Ok(val.to_bits() as Datum),
         }
-        INT8OID => Ok((val.round_ties_even() as i64) as Datum),
-        INT4OID => Ok((val.round_ties_even() as i32 as u32) as Datum),
-        INT2OID => Ok((val.round_ties_even() as i16 as u16) as Datum),
-        NUMERICOID => {
-            let mut out = 0usize;
-            let st = unsafe { f2s_pg_datum_op(2, val, 0, 0, 0, 0, 0, ptr::null(), &mut out, err) };
-            if st != SiftStatus::Ok {
-                Err(st)
-            } else {
-                Ok(out)
-            }
-        }
-        _ => Ok(val.to_bits() as Datum),
     }
 }
-
 unsafe fn lc_emit_group(
     st_ptr: *mut sift_abi::PgCustomScanState,
     gk: &LcGroupKeyC,
@@ -95,89 +62,88 @@ unsafe fn lc_emit_group(
     dict_data: *const u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let sp = unsafe { &*st.spec };
-    let old = unsafe { switch_cx(st.row_cx) };
-    let ncols = sp.ncols.max(0) as usize;
-    let mut v = vec![0usize; ncols.max(1)];
-    let mut n = vec![false; ncols.max(1)];
-    let mut res = Ok(());
-    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
-        .iter()
-        .enumerate()
-    {
-        if c == SCOPE_COL_KEY {
-            match unsafe { scope_key_datum(sp.key_type, st.km, gk.scope_key, err) } {
-                Ok(d) => v[i] = d,
-                Err(s) => {
-                    res = Err(s);
-                    break;
-                }
-            }
-        } else if c == SCOPE_COL_MONTH {
-            match unsafe { bucket_datum(sp, st.time_grain, gk.bucket, err) } {
-                Ok(d) => v[i] = d,
-                Err(s) => {
-                    res = Err(s);
-                    break;
-                }
-            }
-        } else if let Some((SCOPE_COL_LC_STR, lcs)) = scope_col_decode(c) {
-            let sid = gk.str_id[lcs];
-            if sid < 0 {
-                n[i] = true;
-            } else {
-                let s0 = dict_offs[sid as usize] as usize;
-                let s1 = dict_offs[sid as usize + 1] as usize;
-                match unsafe { cstring_to_text(dict_data.add(s0).cast(), (s1 - s0) as i32, err) } {
+    unsafe {
+        let st = state_tail(st_ptr);
+        let sp = &*st.spec;
+        let old = switch_cx(st.row_cx);
+        let ncols = sp.ncols.max(0) as usize;
+        let mut v = vec![0usize; ncols.max(1)];
+        let mut n = vec![false; ncols.max(1)];
+        let mut res = Ok(());
+        for (i, &c) in sift_pg_base::guard::opt_slice(sp.col, ncols)
+            .iter()
+            .enumerate()
+        {
+            if c == SCOPE_COL_KEY {
+                match scope_key_datum(sp.key_type, st.km, gk.scope_key, err) {
                     Ok(d) => v[i] = d,
                     Err(s) => {
                         res = Err(s);
                         break;
                     }
                 }
-            }
-        } else if c >= 0 && c < sp.naggs {
-            let a = unsafe { &*sp.agg.add(c as usize) };
-            let acc = &aggs[c as usize];
-            if a.kind == SAGG_COUNT_STAR || a.kind == SAGG_COUNT {
-                v[i] = acc.cnt as Datum;
-            } else if acc.cnt == 0 {
-                n[i] = true;
-            } else {
-                let val = match a.kind {
-                    SAGG_SUM => Some(acc.sum + acc.comp),
-                    SAGG_AVG => Some((acc.sum + acc.comp) / (acc.cnt as f64)),
-                    SAGG_MIN => Some(acc.mn),
-                    SAGG_MAX => Some(acc.mx),
-                    _ => None,
-                };
-                if let Some(fv) = val {
-                    match unsafe { lc_float_to_datum(fv, a.restype, err) } {
+            } else if c == SCOPE_COL_MONTH {
+                match bucket_datum(sp, st.time_grain, gk.bucket, err) {
+                    Ok(d) => v[i] = d,
+                    Err(s) => {
+                        res = Err(s);
+                        break;
+                    }
+                }
+            } else if let Some((SCOPE_COL_LC_STR, lcs)) = scope_col_decode(c) {
+                let sid = gk.str_id[lcs];
+                if sid < 0 {
+                    n[i] = true;
+                } else {
+                    let s0 = dict_offs[sid as usize] as usize;
+                    let s1 = dict_offs[sid as usize + 1] as usize;
+                    match cstring_to_text(dict_data.add(s0).cast(), (s1 - s0) as i32, err) {
                         Ok(d) => v[i] = d,
                         Err(s) => {
                             res = Err(s);
                             break;
                         }
                     }
-                } else {
-                    n[i] = true;
                 }
+            } else if c >= 0 && c < sp.naggs {
+                let a = &*sp.agg.add(c as usize);
+                let acc = &aggs[c as usize];
+                if a.kind == SAGG_COUNT_STAR || a.kind == SAGG_COUNT {
+                    v[i] = acc.cnt as Datum;
+                } else if acc.cnt == 0 {
+                    n[i] = true;
+                } else {
+                    let val = match a.kind {
+                        SAGG_SUM => Some(acc.sum + acc.comp),
+                        SAGG_AVG => Some((acc.sum + acc.comp) / (acc.cnt as f64)),
+                        SAGG_MIN => Some(acc.mn),
+                        SAGG_MAX => Some(acc.mx),
+                        _ => None,
+                    };
+                    if let Some(fv) = val {
+                        match lc_float_to_datum(fv, a.restype, err) {
+                            Ok(d) => v[i] = d,
+                            Err(s) => {
+                                res = Err(s);
+                                break;
+                            }
+                        }
+                    } else {
+                        n[i] = true;
+                    }
+                }
+            } else {
+                n[i] = true;
             }
-        } else {
-            n[i] = true;
         }
-    }
-    if res.is_ok() {
-        res = unsafe { dim_push_row(st_ptr, &mut v, &mut n, err) };
-    }
-    unsafe {
+        if res.is_ok() {
+            res = dim_push_row(st_ptr, &mut v, &mut n, err);
+        }
         switch_cx(old.cast());
         pg_mcxt_reset(st.row_cx);
+        res
     }
-    res
 }
-
 pub unsafe fn list_cube_run(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sc: *mut sift_abi::HostScope,
@@ -185,7 +151,6 @@ pub unsafe fn list_cube_run(
     keys: &[i64],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
@@ -390,16 +355,11 @@ pub unsafe fn list_cube_run(
             }
             Ok(true)
         })();
-
         switch_cx(old_cx.cast());
         pg_mcxt_delete(work_cx);
-
         res
     }
 }
-
-// ---- Scope Summary Read Dispatch (`read_summary`) ----
-
 unsafe fn read_key(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sc: *mut sift_abi::HostScope,
@@ -409,25 +369,25 @@ unsafe fn read_key(
     w: &ScopeMonthWindowC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    st.keys_read += 1;
-    let mut cube = SiftScopeCubeAccC::default();
-    if unsafe { read_cube(sc, root, key, *q, w, &mut cube, &mut st.inexact, err)? } {
-        let res = unsafe { add_row(st_ptr, &cube, key, 0, err) };
-        unsafe { scube_free(&mut cube) };
-        res
-    } else if unsafe { spec_is_scalar(st.spec) } {
-        unsafe { add_row(st_ptr, &*scube_none(), 0, 0, err) }
-    } else {
-        Ok(())
+    unsafe {
+        let st = state_tail(st_ptr);
+        st.keys_read += 1;
+        let mut cube = SiftScopeCubeAccC::default();
+        if read_cube(sc, root, key, *q, w, &mut cube, &mut st.inexact, err)? {
+            let res = add_row(st_ptr, &cube, key, 0, err);
+            scube_free(&mut cube);
+            res
+        } else if spec_is_scalar(st.spec) {
+            add_row(st_ptr, &*scube_none(), 0, 0, err)
+        } else {
+            Ok(())
+        }
     }
 }
-
 enum ScopeReadOp {
     Months(*const SiftScopeL2RootC, i64),
     Merged(*const i64, u32),
 }
-
 unsafe fn read_scope_op(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sc: *mut sift_abi::HostScope,
@@ -436,62 +396,61 @@ unsafe fn read_scope_op(
     op: ScopeReadOp,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let st = unsafe { state_tail(st_ptr) };
-    let sp_p = st.spec.cast();
-    let q_p = core::ptr::from_ref(q).cast();
-    let mut ok = false;
-    let mut inexact = false;
-    let mut fallback = ptr::null();
-    let status = match op {
-        ScopeReadOp::Months(root, key) => unsafe {
-            crate::f2::scope::exec::read::sift_rs_scope_read_months(
-                sc,
-                sp_p,
-                st.time_grain,
-                !st.merge.is_null(),
-                root.cast(),
-                key,
-                q_p,
-                w,
-                ptr::null(),
-                st_ptr,
-                &mut st.keys_read,
-                &mut inexact,
-                &mut fallback,
-                &mut ok,
-                err,
-            )
-        },
-        ScopeReadOp::Merged(keys_ptr, nkeys) => unsafe {
-            crate::f2::scope::exec::read::sift_rs_scope_read_merged(
-                sc,
-                sp_p,
-                keys_ptr,
-                nkeys,
-                q_p,
-                w,
-                ptr::null(),
-                st_ptr,
-                &mut st.keys_read,
-                &mut st.merged_keys,
-                &mut inexact,
-                &mut ok,
-                err,
-            )
-        },
-    };
-    if status != SiftStatus::Ok {
-        Err(status)
-    } else {
-        let st = unsafe { state_tail(st_ptr) };
-        st.inexact |= inexact;
-        if !fallback.is_null() {
-            st.fallback = fallback;
+    unsafe {
+        let st = state_tail(st_ptr);
+        let sp_p = st.spec.cast();
+        let q_p = core::ptr::from_ref(q).cast();
+        let (mut ok, mut inexact, mut fallback) = (false, false, ptr::null());
+        let status = match op {
+            ScopeReadOp::Months(root, key) => {
+                crate::f2::scope::exec::read::sift_rs_scope_read_months(
+                    sc,
+                    sp_p,
+                    st.time_grain,
+                    !st.merge.is_null(),
+                    root.cast(),
+                    key,
+                    q_p,
+                    w,
+                    ptr::null(),
+                    st_ptr,
+                    &mut st.keys_read,
+                    &mut inexact,
+                    &mut fallback,
+                    &mut ok,
+                    err,
+                )
+            }
+            ScopeReadOp::Merged(keys_ptr, nkeys) => {
+                crate::f2::scope::exec::read::sift_rs_scope_read_merged(
+                    sc,
+                    sp_p,
+                    keys_ptr,
+                    nkeys,
+                    q_p,
+                    w,
+                    ptr::null(),
+                    st_ptr,
+                    &mut st.keys_read,
+                    &mut st.merged_keys,
+                    &mut inexact,
+                    &mut ok,
+                    err,
+                )
+            }
+        };
+        if status != SiftStatus::Ok {
+            Err(status)
+        } else {
+            let st = state_tail(st_ptr);
+            st.inexact |= inexact;
+            if !fallback.is_null() {
+                st.fallback = fallback;
+            }
+            Ok(ok && !st.inexact)
         }
-        Ok(ok && !st.inexact)
     }
 }
-
 #[inline]
 unsafe fn read_months_for(
     st_ptr: *mut sift_abi::PgCustomScanState,
@@ -504,7 +463,6 @@ unsafe fn read_months_for(
 ) -> Result<bool, SiftStatus> {
     unsafe { read_scope_op(st_ptr, sc, q, w, ScopeReadOp::Months(root, key), err) }
 }
-
 #[inline]
 unsafe fn read_merged_call(
     st_ptr: *mut sift_abi::PgCustomScanState,
@@ -517,7 +475,6 @@ unsafe fn read_merged_call(
 ) -> Result<bool, SiftStatus> {
     unsafe { read_scope_op(st_ptr, sc, q, w, ScopeReadOp::Merged(keys_ptr, nkeys), err) }
 }
-
 pub unsafe fn read_summary(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sc: *mut sift_abi::HostScope,
@@ -525,7 +482,6 @@ pub unsafe fn read_summary(
     keys: &[i64],
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
@@ -598,7 +554,6 @@ pub unsafe fn read_summary(
                 let mut cb = |c: &SiftScopeCubeAccC, k: i64, mo: i32, eb: *mut SiftErrBuf| {
                     add_row(st_ptr, c, k, mo, eb)
                 };
-
                 read_member(
                     sc,
                     sp,
@@ -728,7 +683,6 @@ pub unsafe fn read_summary(
                             Ok(p) => p,
                             Err(s) => {
                                 st.merge = saved;
-
                                 crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast());
                                 return Err(s);
                             }
@@ -737,7 +691,6 @@ pub unsafe fn read_summary(
                             Ok(o) => ok = o,
                             Err(s) => {
                                 st.merge = saved;
-
                                 crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast());
                                 return Err(s);
                             }

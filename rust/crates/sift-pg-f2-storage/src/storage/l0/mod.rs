@@ -1,5 +1,3 @@
-//! Format 2 L0 wire codecs, delete vectors, granule/row buffers, uniqueness, and ops.
-
 pub mod batch_codec;
 pub mod del;
 pub mod delvec;

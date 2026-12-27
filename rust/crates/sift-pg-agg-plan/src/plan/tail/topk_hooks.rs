@@ -1,20 +1,5 @@
-//! Rust implementation of the top-k / limit / ordered-prefix / invert /
-//! distinct-key-presence shims from `agg_plan_pl_pg_hooks.c`.
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::c_void;
-
-use sift_abi::pg::{BOOLOID, INT8OID};
-use sift_cost::plan_cost::{topk_limit_plus_offset, topk_path_force_skip};
-use sift_cost::plan_tail::run_plan_tail_entry;
-use sift_host::SiftError;
-
 use crate::hooks::sift_agg_forced;
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
-
 use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::safety_pred::agg_query_aggs_may_raise;
 use crate::ile::unique_key::sift_agg_unique_key;
@@ -27,39 +12,28 @@ use crate::plan::abi::rewrite::{
     TAG_SUBQ_PATH,
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, make_query_impl};
-use crate::plan::bridge::pg::bms_is_member;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::lcons;
-use crate::plan::bridge::pg::list_copy_head;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make1_oid;
-use crate::plan::bridge::pg::list_make2;
-use crate::plan::bridge::pg::list_make3;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_ands_explicit;
-use crate::plan::bridge::pg::make_int4_const;
-use crate::plan::bridge::pg::make_int8_const;
-use crate::plan::bridge::pg::make_null_test;
-use crate::plan::bridge::pg::make_opclause;
-use crate::plan::bridge::pg::make_tlist_entry;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::{
+    bms_is_member, copy_object, expr_kids, expr_type_mod_coll, lappend, lcons, list_copy_head,
+    list_len, list_make1, list_make1_oid, list_make2, list_make3, list_nth, list_to_vec,
+    make_ands_explicit, make_int4_const, make_int8_const, make_null_test, make_opclause,
+    make_tlist_entry, pg_equal, run_pg, tag_of,
+};
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::F_COUNT_ANY;
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::node::datum::sift_agg_key_generic;
 use crate::plan::tail::order_paths::free_spec_pub;
-
+use core::ffi::c_void;
+use sift_abi::pg::{BOOLOID, INT8OID};
+use sift_cost::plan_cost::{topk_limit_plus_offset, topk_path_force_skip};
+use sift_cost::plan_tail::run_plan_tail_entry;
+use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 fn limit_plus_offset(q: u64, max_k: i64, with_ties: bool) -> Result<u32, SiftError> {
     let f = node_get(1, q, 0)[0];
     let q2 = node_get(1, q, 2);
@@ -83,7 +57,6 @@ fn limit_plus_offset(q: u64, max_k: i64, with_ties: bool) -> Result<u32, SiftErr
     }
     Ok(topk_limit_plus_offset(limit, offset, max_k))
 }
-
 fn not_given_walk(n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
@@ -102,7 +75,6 @@ fn not_given_walk(n: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn given_count(n: u64) -> Result<bool, SiftError> {
     Ok(
         n == 0
@@ -110,7 +82,6 @@ fn given_count(n: u64) -> Result<bool, SiftError> {
             || (!not_given_walk(n)? && pg_try(55, &[n, 0, 0])?[0] == 0),
     )
 }
-
 pub fn rows_count_of_impl(q: u64) -> Result<u64, SiftError> {
     let f = node_get(1, q, 0)[0];
     let q2 = node_get(1, q, 2);
@@ -127,7 +98,6 @@ pub fn rows_count_of_impl(q: u64) -> Result<u64, SiftError> {
     }
     Ok(pair)
 }
-
 pub fn topk_of_impl(q: u64) -> Result<u32, SiftError> {
     let f = node_get(1, q, 0)[0];
     if ((f >> 13) & 1) == 0 || ((f >> 3) & 1) != 0 {
@@ -141,7 +111,6 @@ pub fn topk_of_impl(q: u64) -> Result<u32, SiftError> {
         k
     })
 }
-
 pub fn rows_k_of_impl(q: u64) -> Result<u32, SiftError> {
     let f = node_get(1, q, 0)[0];
     let k = if ((f >> 13) & 1) == 0 {
@@ -155,7 +124,6 @@ pub fn rows_k_of_impl(q: u64) -> Result<u32, SiftError> {
         k
     })
 }
-
 pub fn limit_of_impl(q: u64) -> Result<u32, SiftError> {
     let f = node_get(1, q, 0)[0];
     let b = |bit: u32| ((f >> bit) & 1) != 0;
@@ -174,149 +142,146 @@ pub fn limit_of_impl(q: u64) -> Result<u32, SiftError> {
     let lim = node_get(55, 0, 3)[1] as i64;
     limit_plus_offset(q, lim, false)
 }
-
 pub fn order_items_impl(
     q: u64,
     clauses: u64,
     scan_tlist: u64,
     s: *mut CSiftAggSpec,
 ) -> Result<bool, SiftError> {
-    let max_items = node_get(55, 0, 2)[3] as i32;
-    if list_len(clauses) > max_items {
-        return Ok(false);
-    }
-    let tl = node_get(1, q, 0)[3];
-    let stl = list_to_vec(scan_tlist)?;
-    // SAFETY: `s` is valid.
-    let sp = unsafe { &mut *s };
-    for sgc in list_to_vec(clauses)? {
-        let e = pg_try(57, &[sgc, tl, 0, 0])?[0];
-        let et = tag_of(e);
-        let arg = if et == TAG_COLLATE_EXPR {
-            node_get(35, e, 0)[0]
-        } else if et == TAG_RELABEL {
-            node_get(32, e, 0)[0]
-        } else {
-            0
-        };
-        let ce = if arg != 0 && expr_type_mod_coll(arg)?.0 == expr_type_mod_coll(e)?.0 {
-            arg
-        } else {
-            e
-        };
-        let mut pos = -1i32;
-        for (i, &te) in stl.iter().enumerate() {
-            if pg_equal(node_get(28, te, 0)[0], ce)? {
-                pos = i as i32;
-                break;
-            }
-        }
-        let sg = node_get(29, sgc, 0);
-        let sortop = sg[2] as u32;
-        if pos < 0 || sortop == 0 {
+    unsafe {
+        let max_items = node_get(55, 0, 2)[3] as i32;
+        if list_len(clauses) > max_items {
             return Ok(false);
         }
-        if pos < sp.nkeys {
-            // SAFETY: `pos < sp.nkeys`.
-            let kp = unsafe { sp.key.add(pos as usize) };
-            if invoke::call!(sift_agg_key_generic, bool_ptr_ptr, p2u(s), p2u(kp))? != 0 {
+        let tl = node_get(1, q, 0)[3];
+        let stl = list_to_vec(scan_tlist)?;
+        let sp = &mut *s;
+        for sgc in list_to_vec(clauses)? {
+            let e = pg_try(57, &[sgc, tl, 0, 0])?[0];
+            let et = tag_of(e);
+            let arg = if et == TAG_COLLATE_EXPR {
+                node_get(35, e, 0)[0]
+            } else if et == TAG_RELABEL {
+                node_get(32, e, 0)[0]
+            } else {
+                0
+            };
+            let ce = if arg != 0 && expr_type_mod_coll(arg)?.0 == expr_type_mod_coll(e)?.0 {
+                arg
+            } else {
+                e
+            };
+            let mut pos = -1i32;
+            for (i, &te) in stl.iter().enumerate() {
+                if pg_equal(node_get(28, te, 0)[0], ce)? {
+                    pos = i as i32;
+                    break;
+                }
+            }
+            let sg = node_get(29, sgc, 0);
+            let sortop = sg[2] as u32;
+            if pos < 0 || sortop == 0 {
                 return Ok(false);
             }
+            if pos < sp.nkeys {
+                let kp = sp.key.add(pos as usize);
+                if invoke::call!(sift_agg_key_generic, bool_ptr_ptr, p2u(s), p2u(kp))? != 0 {
+                    return Ok(false);
+                }
+            }
+            let idx = sp.ntopk as usize;
+            sp.topk_item[idx] = CSiftAggTopKItem {
+                pos,
+                sortop,
+                collid: expr_type_mod_coll(e)?.2,
+                nulls_first: (sg[3] & 1) != 0,
+            };
+            sp.ntopk += 1;
         }
-        let idx = sp.ntopk as usize;
-        sp.topk_item[idx] = CSiftAggTopKItem {
-            pos,
-            sortop,
-            collid: expr_type_mod_coll(e)?.2,
-            nulls_first: (sg[3] & 1) != 0,
-        };
-        sp.ntopk += 1;
+        Ok(true)
     }
-    Ok(true)
 }
-
 pub fn topk_paths_impl(root: u64, input_rel: u64, output_rel: u64) -> Result<(), SiftError> {
-    let parse = node_get(47, root, 0)[0];
-    let k = topk_of_impl(parse)?;
-    let target = node_get(47, root, 100 + node_get(55, 0, 6)[2])[0];
-    let kind = ((node_get(48, input_rel, 0)[0] >> 16) & 0xFF) as u32;
-    if k == 0 || target == 0 || kind != RELOPT_UPPER_REL {
-        return Ok(());
-    }
-    let force = node_get(55, 0, 1)[1] != 0;
-    let group_methods = node_get(55, 0, 4)[0];
-    let paths = list_to_vec(node_get(48, input_rel, 1)[2])?;
-    let mut cheapest = f64::MAX;
-    if force {
-        for &p in &paths {
-            if tag_of(p) == TAG_CUSTOM_PATH {
-                let tc = f64::from_bits(node_get(51, p, 1)[2]);
-                if tc < cheapest {
-                    cheapest = tc;
+    unsafe {
+        let parse = node_get(47, root, 0)[0];
+        let k = topk_of_impl(parse)?;
+        let target = node_get(47, root, 100 + node_get(55, 0, 6)[2])[0];
+        let kind = ((node_get(48, input_rel, 0)[0] >> 16) & 0xFF) as u32;
+        if k == 0 || target == 0 || kind != RELOPT_UPPER_REL {
+            return Ok(());
+        }
+        let force = node_get(55, 0, 1)[1] != 0;
+        let group_methods = node_get(55, 0, 4)[0];
+        let paths = list_to_vec(node_get(48, input_rel, 1)[2])?;
+        let mut cheapest = f64::MAX;
+        if force {
+            for &p in &paths {
+                if tag_of(p) == TAG_CUSTOM_PATH {
+                    let tc = f64::from_bits(node_get(51, p, 1)[2]);
+                    if tc < cheapest {
+                        cheapest = tc;
+                    }
                 }
             }
         }
+        let target_exprs = node_get(51, target, 3)[0];
+        let sort_clause = node_get(1, parse, 2)[1];
+        let sort_pks = node_get(47, root, 2)[1];
+        for &path in &paths {
+            if tag_of(path) != TAG_CUSTOM_PATH {
+                continue;
+            }
+            let p1 = node_get(51, path, 1);
+            let tc = f64::from_bits(p1[2]);
+            if topk_path_force_skip(force, tc, cheapest) {
+                continue;
+            }
+            let p0 = node_get(51, path, 0);
+            let p2 = node_get(51, path, 2);
+            let pt_exprs = node_get(51, p0[2], 3)[0];
+            if p2[1] != group_methods || !pg_equal(pt_exprs, target_exprs)? {
+                continue;
+            }
+            let s: *mut CSiftAggSpec = crate::ile::host_spec::spec_unpack_impl(
+                list_nth(p2[2], 0)? as *mut _,
+                core::ptr::null_mut(),
+            )?
+            .cast();
+            let sp = &mut *s;
+            let par_aware = ((p0[0] >> 16) & 1) != 0;
+            let (pavgs, hnum) = (sift_agg_spec_path_avgs(s), sift_agg_has_numeric_paths(s));
+            let mut top = 0u64;
+            if sp.nsets == 0
+                && sp.topk == 0
+                && sp.nord == 0
+                && sp.nparts == 0
+                && !par_aware
+                && pavgs == 0
+                && !hnum
+                && order_items_impl(parse, sort_clause, list_nth(p2[2], 1)?, s)?
+            {
+                sp.topk = k;
+                sp.topk_count = u2p(rows_count_of_impl(parse)?);
+                sp.having = list_nth(p2[2], 2)? != 0;
+                top = pg_try(126, &[path, 0, 0, 7])?[0];
+                node_set(23, top, 4, output_rel, target);
+                let rows_in = f64::from_bits(p1[0]);
+                let clamped = f64::from_bits(pg_try(103, &[rows_in.to_bits(), 0, 0, 3])?[0]);
+                node_set(23, top, 5, sort_pks, clamped.min(f64::from(k)).to_bits());
+                let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
+                node_set(23, top, 6, p1[1], new_tc.to_bits());
+                let pk = crate::ile::host_spec::spec_pack_impl(s)? as u64;
+                let priv_l = list_make3(pk, list_nth(p2[2], 1)?, list_nth(p2[2], 2)?)?;
+                node_set(23, top, 8, priv_l, 0);
+            }
+            free_spec_pub(s)?;
+            if top != 0 {
+                let _ = pg_try(103, &[output_rel, top, 0, 0])?;
+            }
+        }
+        Ok(())
     }
-    let target_exprs = node_get(51, target, 3)[0];
-    let sort_clause = node_get(1, parse, 2)[1];
-    let sort_pks = node_get(47, root, 2)[1];
-    for &path in &paths {
-        if tag_of(path) != TAG_CUSTOM_PATH {
-            continue;
-        }
-        let p1 = node_get(51, path, 1);
-        let tc = f64::from_bits(p1[2]);
-        if topk_path_force_skip(force, tc, cheapest) {
-            continue;
-        }
-        let p0 = node_get(51, path, 0);
-        let p2 = node_get(51, path, 2);
-        let pt_exprs = node_get(51, p0[2], 3)[0];
-        if p2[1] != group_methods || !pg_equal(pt_exprs, target_exprs)? {
-            continue;
-        }
-        let s: *mut CSiftAggSpec = crate::ile::host_spec::spec_unpack_impl(
-            list_nth(p2[2], 0)? as *mut _,
-            core::ptr::null_mut(),
-        )?
-        .cast();
-        // SAFETY: `s` was unpacked above.
-        let sp = unsafe { &mut *s };
-        let par_aware = ((p0[0] >> 16) & 1) != 0;
-        // SAFETY: the unpacked spec owns a live array of aggregate calls.
-        let (pavgs, hnum) = unsafe { (sift_agg_spec_path_avgs(s), sift_agg_has_numeric_paths(s)) };
-        let mut top = 0u64;
-        if sp.nsets == 0
-            && sp.topk == 0
-            && sp.nord == 0
-            && sp.nparts == 0
-            && !par_aware
-            && pavgs == 0
-            && !hnum
-            && order_items_impl(parse, sort_clause, list_nth(p2[2], 1)?, s)?
-        {
-            sp.topk = k;
-            sp.topk_count = u2p(rows_count_of_impl(parse)?);
-            sp.having = list_nth(p2[2], 2)? != 0;
-            top = pg_try(126, &[path, 0, 0, 7])?[0];
-            node_set(23, top, 4, output_rel, target);
-            let rows_in = f64::from_bits(p1[0]);
-            let clamped = f64::from_bits(pg_try(103, &[rows_in.to_bits(), 0, 0, 3])?[0]);
-            node_set(23, top, 5, sort_pks, clamped.min(f64::from(k)).to_bits());
-            let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
-            node_set(23, top, 6, p1[1], new_tc.to_bits());
-            let pk = crate::ile::host_spec::spec_pack_impl(s)? as u64;
-            let priv_l = list_make3(pk, list_nth(p2[2], 1)?, list_nth(p2[2], 2)?)?;
-            node_set(23, top, 8, priv_l, 0);
-        }
-        free_spec_pub(s)?;
-        if top != 0 {
-            let _ = pg_try(103, &[output_rel, top, 0, 0])?;
-        }
-    }
-    Ok(())
 }
-
 fn constant_for(rel: u64, pk: u64, rti: u32) -> Result<bool, SiftError> {
     let ec = node_get(46, pk, 3)[3];
     let members = pg_try(124, &[ec, u64::from(rti)])?[0];
@@ -343,7 +308,6 @@ fn constant_for(rel: u64, pk: u64, rti: u32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn make_zero_or_one(is_zero: u64, loc: i32) -> Result<u64, SiftError> {
     let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())? as u64;
     let ce = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())? as u64;
@@ -353,7 +317,6 @@ fn make_zero_or_one(is_zero: u64, loc: i32) -> Result<u64, SiftError> {
     node_set(22, ce, 3, 0, make_int8_const(1)?);
     Ok(ce)
 }
-
 fn pg_hooks_ext(
     _op: u32,
     a: u64,
@@ -524,36 +487,21 @@ fn pg_hooks_ext(
     }
     Ok(out)
 }
-
-// ---- Exported C-ABI entrypoints ----
-
 pub unsafe extern "C" fn sift_agg_rows_count_of(q: *const c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || rows_count_of_impl(p2u(q))) })
 }
-
 pub unsafe extern "C" fn sift_agg_topk_of(q: *const c_void) -> u32 {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(0, || topk_of_impl(p2u(q))) }
 }
-
-pub unsafe fn sift_agg_rows_k_of(q: *const c_void) -> u32 {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(0, || rows_k_of_impl(p2u(q))) }
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(0, || limit_of_impl(p2u(q))) }
 }
-
 pub unsafe extern "C" fn sift_agg_topk_items(
     q: *const c_void,
     scan_tlist: *const sift_abi::PgList,
     s: *mut CSiftAggSpec,
 ) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let sc = node_get(1, p2u(q), 2)[1];
@@ -561,20 +509,17 @@ pub unsafe extern "C" fn sift_agg_topk_items(
         })
     }
 }
-
 pub unsafe fn sift_agg_topk_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
             topk_paths_impl(p2u(root), p2u(input_rel), p2u(output_rel))
         })
     };
 }
-
 pub unsafe extern "C" fn sift_agg_subquery_ordered(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -585,7 +530,6 @@ pub unsafe extern "C" fn sift_agg_subquery_ordered(
     if qpks == 0 || subroot == 0 {
         return;
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
             let host = PtRestHost::new(&pg_hooks_ext);
@@ -601,9 +545,7 @@ pub unsafe extern "C" fn sift_agg_subquery_ordered(
         });
     }
 }
-
 pub unsafe extern "C" fn sift_agg_invert_parents(q: *mut c_void) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let host = PtRestHost::new(&pg_hooks_ext);
@@ -613,9 +555,7 @@ pub unsafe extern "C" fn sift_agg_invert_parents(q: *mut c_void) -> bool {
         })
     }
 }
-
 pub unsafe extern "C" fn sift_agg_distinct_key_presence(q: *mut c_void) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let host = PtRestHost::new(&pg_hooks_ext);

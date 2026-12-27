@@ -1,15 +1,9 @@
-//! C-ABI FFI export for Format 1 planner pre-aggregate spec projection
-//! (`src/col/f1/ffi.h`), replacing `src/col/f1/reader_preagg.c`.
-
-use core::ffi::c_int;
-
 use crate::pagg::types::{SIFT_COL_MAX_COLS, SiftCPaggSpecC};
-
+use core::ffi::c_int;
 const SIFT_SRC_MAX_DIMS: usize = 32;
 use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 const SIFT_SRC_MAX_ROLLUPS: usize = 8;
 use crate::consts::SIFT_SRC_CAL;
-
 /// C-ABI mirror of anonymous dim struct in `SiftSrcPreagg` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -21,7 +15,6 @@ pub struct SiftSrcPreaggDimC {
     pub ktab: bool,
     pub cal: bool,
 }
-
 /// C-ABI mirror of anonymous rollup struct in `SiftSrcPreagg` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -32,7 +25,6 @@ pub struct SiftSrcPreaggRollupC {
     pub nmeas: c_int,
     pub meas: [c_int; SIFT_SRC_MAX_MEAS],
 }
-
 /// C-ABI mirror of `SiftSrcPreagg` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -47,17 +39,10 @@ pub struct SiftSrcPreaggC {
     pub nrollups: c_int,
     pub rollup: [SiftSrcPreaggRollupC; SIFT_SRC_MAX_ROLLUPS],
 }
-
-/// Projects a Format 1 `SiftCPaggSpec` into planner-visible `SiftSrcPreagg`
-/// (`sift_src_preagg_spec`).
-///
-/// # Safety
-/// `spec` and `pa` must be valid pointers (`pa` pre-zeroed by caller as in C).
 pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrcPreaggC) {
     if spec.is_null() || pa.is_null() {
         return;
     }
-    // SAFETY: caller guarantees valid `spec` and `pa`.
     let (sp, out) = unsafe { (&*spec, &mut *pa) };
     out.aggs = true;
     if sp.off {
@@ -95,8 +80,7 @@ pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrc
         if ktn == 0 {
             continue;
         }
-        let mut d: isize = -1;
-        let mut cal = false;
+        let (mut d, mut cal) = (-1isize, false);
         for i in 0..(out.ndims as usize) {
             if out.dim[i].leaf == c as c_int {
                 cal |= out.dim[i].cal;

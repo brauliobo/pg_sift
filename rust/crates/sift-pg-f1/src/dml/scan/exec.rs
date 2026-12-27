@@ -1,16 +1,3 @@
-//! Pure Rust Format 1 table scans, parallel scans, index fetch, bitmap scan,
-//! TABLESAMPLE, ANALYZE, index delete, and index build — zero legacy `OP_F1_SCAN_*` / `Q_F1_SCAN_FIELDS`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use sift_maint::tomb::SNAPSHOT_MVCC;
-use std::cell::RefCell;
-
-use sift_abi::ffi::CItemPointerData;
-use sift_host::SiftError;
-
 use crate::abi::consts::SIFT_TBL_VER_NONE;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs};
 use crate::dml::c_prims::{
@@ -18,14 +5,10 @@ use crate::dml::c_prims::{
     mcxt_create_default, mcxt_create_small, mcxt_delete, mcxt_reg_cb, mcxt_reset, ptr_at, rd_at,
     rel_off, scan_off, wr_at,
 };
-use crate::dml::core::fetch_lazy_rs;
-use crate::dml::core::fetch_tuple_rs;
-use crate::dml::core::free_row_rs;
-use crate::dml::core::refresh_rs;
-use crate::dml::core::rowver_init;
-use crate::dml::core::rowver_tuple_rs;
-use crate::dml::core::slot_locate_rs;
-use crate::dml::core::store_tuple_free_rs;
+use crate::dml::core::{
+    fetch_lazy_rs, fetch_tuple_rs, free_row_rs, refresh_rs, rowver_init, rowver_tuple_rs,
+    slot_locate_rs, store_tuple_free_rs,
+};
 use crate::dml::core_orch::{
     sift_tbl_page_rec, sift_tbl_vers_build, sift_tbl_vers_page, sift_tbl_vers_rowver,
     sift_tbl_vers_sb, tbl_rel_impl, zero_row_ver,
@@ -42,8 +25,7 @@ use crate::dml::mvcc::{
     CSiftTblDel, CSiftTblRowVer, sift_tbl_chain_skip, sift_tbl_del_state, sift_tbl_deleted_by_self,
     sift_tbl_hot_next, sift_tbl_inserted_visible, sift_tbl_visible, sift_tbl_xid_removable,
 };
-use crate::dml::scan::reader::sift_rs_f1_offmask_andnot_count;
-use crate::dml::scan::reader::sift_rs_f1_offmask_popcount;
+use crate::dml::scan::reader::{sift_rs_f1_offmask_andnot_count, sift_rs_f1_offmask_popcount};
 use crate::dml::scan::{
     sift_rs_f1_scan_close_state, sift_rs_f1_scan_free, sift_rs_f1_scan_in_groups,
     sift_rs_f1_scan_new, sift_rs_f1_scan_next_ver, sift_rs_f1_scan_open_state,
@@ -58,23 +40,26 @@ use crate::table::common::{
 use crate::table::f2::leaf::{Q_REL_OID, pfree, tbl_q};
 use crate::tomb::entry::{sift_tomb_deleted_offsets, sift_tomb_sync, sift_tomb_sync_at};
 use crate::tomb::runtime::sift_tomb_has_hot;
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
+use sift_maint::tomb::SNAPSHOT_MVCC;
+use std::cell::RefCell;
 const SIFT_TBL_VER_ROWS: c_int = 2;
 const SIFT_TBL_DEL_DELETED: c_int = 3;
 const SIFT_TBL_DEL_UPDATED: c_int = 4;
 const SO_TEMP_SNAPSHOT: u32 = 1 << 9;
 use crate::abi::engine::PG_ELEVEL_DEBUG1 as PG_DEBUG1;
-
 unsafe extern "C" {
     static sift_tbl_f1_ops: c_void;
 }
-
 static PAR_HOOKED: AtomicBool = AtomicBool::new(false);
-
 thread_local! {
     static PAR_IMAGES: RefCell<Vec<(u32, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
 }
-
 #[repr(C)]
 pub(crate) struct F1FetchCtxRs {
     pub rel: *mut sift_abi::HostRel,
@@ -83,7 +68,6 @@ pub(crate) struct F1FetchCtxRs {
     pub slot: *mut sift_abi::HostSlot,
     pub sync: bool,
 }
-
 #[repr(C)]
 pub(crate) struct F1BuildCtxRs {
     pub rel: *mut sift_abi::HostRel,
@@ -94,7 +78,6 @@ pub(crate) struct F1BuildCtxRs {
     pub mvcc: bool,
     pub snap: *mut sift_abi::HostSnap,
 }
-
 #[repr(C)]
 struct F1FetchRs {
     rel: *mut sift_abi::HostRel,
@@ -106,28 +89,23 @@ struct F1FetchRs {
     vend: u32,
     fresh: bool,
 }
-
 #[repr(C)]
 struct F1ScanRsBox {
     rs: *mut c_void,
 }
-
 #[inline]
 fn maxalign(x: usize) -> usize {
     (x + 7) & !7
 }
-
 #[inline]
 fn dir_bytes_rs(dir: *const c_void) -> usize {
     let nsegs = unsafe { rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize };
     dir_off::SEGS + nsegs * size_of::<CSiftSegEntry>()
 }
-
 #[inline]
 fn par_segs_at(dir_len: usize) -> usize {
     maxalign(scan_off::par(scan_off::PAR_DATA) + dir_len)
 }
-
 #[inline]
 pub(crate) fn seg_map_rs<'a>(
     map: &'a mut CSiftTblSeg,
@@ -142,7 +120,6 @@ pub(crate) fn seg_map_rs<'a>(
     }
     map
 }
-
 fn snap_segs_rs(
     rel: *mut sift_abi::HostRel,
     st: *const sift_abi::HostTableState,
@@ -169,17 +146,14 @@ fn snap_segs_rs(
     }
     Ok(pages)
 }
-
 unsafe extern "C" fn par_xact_end_cb(_ev: c_int, _arg: *mut c_void) {
     PAR_IMAGES.with(|q| q.borrow_mut().clear());
 }
-
 unsafe extern "C" fn par_subxact_end_cb(ev: c_int, _m: u32, _p: u32, _arg: *mut c_void) {
     if ev == 2 {
         PAR_IMAGES.with(|q| q.borrow_mut().clear());
     }
 }
-
 unsafe extern "C" fn scan_rs_drop_cb(box_ptr: *mut c_void) {
     if !box_ptr.is_null() {
         let bx = unsafe { &mut *box_ptr.cast::<F1ScanRsBox>() };
@@ -189,9 +163,7 @@ unsafe extern "C" fn scan_rs_drop_cb(box_ptr: *mut c_void) {
         }
     }
 }
-
 /* ---- Parallel scan ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut sift_abi::HostRel) -> usize {
     unsafe {
@@ -248,7 +220,6 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut sift_abi::Host
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_parallelscan_initialize(
     rel: *mut sift_abi::HostRel,
@@ -282,7 +253,6 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_initialize(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_parallelscan_reinitialize(_rel: *mut c_void, pscan: *mut c_void) {
     unsafe {
@@ -290,9 +260,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_reinitialize(_rel: *mut c_void, p
         (*next_p).store(0, Ordering::Relaxed);
     }
 }
-
 /* ---- Scan lifecycle ---- */
-
 fn scan_open_state_rs(rel: *mut sift_abi::HostRel, s: *mut c_void) -> Result<(), SiftError> {
     let st: *mut sift_abi::HostTableState = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_ST)) };
     refresh_rs(rel, st)?;
@@ -347,7 +315,6 @@ fn scan_open_state_rs(rel: *mut sift_abi::HostRel, s: *mut c_void) -> Result<(),
     unsafe { sift_rs_f1_scan_open_state(rs, nseg, ndpages, !par.is_null(), nunits, nwbuf_par) };
     Ok(())
 }
-
 fn scan_close_state_rs(s: *mut c_void, rescan: bool) -> Result<(), SiftError> {
     let rs: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_RS)) };
     let mut rev = 0u64;
@@ -387,7 +354,6 @@ fn scan_close_state_rs(s: *mut c_void, rescan: bool) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_begin(
     rel: *mut sift_abi::HostRel,
@@ -446,7 +412,6 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_end(scan: *mut c_void) {
     unsafe {
@@ -474,7 +439,6 @@ pub unsafe extern "C" fn sift_tbl_scan_end(scan: *mut c_void) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_rescan(
     scan: *mut c_void,
@@ -493,7 +457,6 @@ pub unsafe extern "C" fn sift_tbl_scan_rescan(
         });
     }
 }
-
 pub(crate) fn ensure_scan_gscan_rs(
     s: *mut c_void,
     snap: *mut sift_abi::HostSnap,
@@ -516,7 +479,6 @@ pub(crate) fn ensure_scan_gscan_rs(
     unsafe { wr_at(s, scan_off::scan(scan_off::SCAN_G), g) };
     Ok(g)
 }
-
 fn scan_version_tuple_rs(
     rel: *mut sift_abi::HostRel,
     s: *mut c_void,
@@ -534,7 +496,6 @@ fn scan_version_tuple_rs(
     rowver_tuple_rs(rel, rv, rec, cur_gen, tid)?;
     Ok(rv.tuple)
 }
-
 pub(crate) fn scan_store_rs(
     rel: *mut sift_abi::HostRel,
     s: *mut c_void,
@@ -552,7 +513,6 @@ pub(crate) fn scan_store_rs(
         store_tuple_free_rs(slot, tup)
     }
 }
-
 pub(crate) fn scan_next_stored_rs(
     scan: *mut c_void,
     rv: &mut CSiftTblRowVer,
@@ -575,9 +535,7 @@ pub(crate) fn scan_next_stored_rs(
     res?;
     Ok(found)
 }
-
 /* ---- Index fetch, visibility filter, chains, tuple ops ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(rel: *mut sift_abi::HostRel) -> *mut c_void {
     unsafe {
@@ -603,7 +561,6 @@ pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(rel: *mut sift_abi::HostRe
         })
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_index_fetch_reset(data: *mut c_void) {
     let f = unsafe { &mut *data.cast::<F1FetchRs>() };
@@ -617,7 +574,6 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_reset(data: *mut c_void) {
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_index_fetch_end(data: *mut c_void) {
     let f = unsafe { &mut *data.cast::<F1FetchRs>() };
@@ -631,7 +587,6 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_end(data: *mut c_void) {
         });
     }
 }
-
 pub(crate) fn fetch_version_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -665,7 +620,6 @@ pub(crate) fn fetch_version_rs(
     store_tuple_free_rs(slot, rv.tuple)?;
     Ok((true, false))
 }
-
 pub(crate) fn fetch_visible_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -696,7 +650,6 @@ pub(crate) fn fetch_visible_rs(
     }?;
     Ok(found)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
     scan: *mut c_void,
@@ -731,7 +684,6 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
         })
     }
 }
-
 #[repr(C)]
 struct VblockTestRs {
     rel: *mut sift_abi::HostRel,
@@ -742,7 +694,6 @@ struct VblockTestRs {
     vp: CSiftTblVerPage,
     chain: bool,
 }
-
 fn chain_visible_rs(t: &VblockTestRs, mut key: u64) -> Result<bool, SiftError> {
     let tomb_ptr = unsafe { ptr_at(t.st.cast(), rel_off::TOMB) };
     let mut succ = 0u64;
@@ -763,7 +714,6 @@ fn chain_visible_rs(t: &VblockTestRs, mut key: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 unsafe extern "C" fn vblock_tid_visible_cb(arg: *mut c_void, tid: *mut CItemPointerData) -> bool {
     unsafe {
         let t = &*arg.cast::<VblockTestRs>();
@@ -788,7 +738,6 @@ unsafe extern "C" fn vblock_tid_visible_cb(arg: *mut c_void, tid: *mut CItemPoin
         })
     }
 }
-
 pub(crate) fn filter_page_vers_rs(
     rel: *mut sift_abi::HostRel,
     ss: *const CSiftTblScanState,
@@ -820,7 +769,6 @@ pub(crate) fn filter_page_vers_rs(
         chain,
     };
     if t.copy.is_null() {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
             let state = sift_tbl_vers_sb(rel, s.snapshot, s.vers, vblock / SIFT_SB_PAGES);
             if state == SIFT_TBL_VER_NONE {
@@ -861,7 +809,6 @@ pub(crate) fn filter_page_vers_rs(
     )?;
     Ok(a)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_filter_page(
     fetch: *mut c_void,
@@ -911,7 +858,6 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
         })
     }
 }
-
 pub unsafe fn sift_tbl_filter_page_vers(
     rel: *mut sift_abi::HostRel,
     ss: *const CSiftTblScanState,
@@ -921,7 +867,6 @@ pub unsafe fn sift_tbl_filter_page_vers(
 ) -> c_int {
     unsafe { tbl_pg_val(rel, || filter_page_vers_rs(rel, ss, vblock, offmask, chain)) }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_chains(rel: *mut sift_abi::HostRel) -> *const c_void {
     unsafe {

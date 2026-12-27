@@ -1,19 +1,10 @@
 //! Direct C-ABI entrypoints for wide-leaf memo and prefix union cache
-//! (split from `caches_api.rs`).
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use core::sync::atomic::AtomicBool;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::SiftTermInfo;
 use crate::caches_api::{
     ensure_cache_reg, eval_mtab_count, pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress,
     pg_cache_tick, pg_cache_unlock, pg_rel_locator, seg_sr_release,
 };
+use crate::consts::SIFT_PREFIX_KEY_MAX;
 use crate::dict_api::CSiftTermMatcher;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
 use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, rs_register_drop};
@@ -31,9 +22,12 @@ use crate::wmemo::{
     sift_rs_wmemo_evict_one, sift_rs_wmemo_find, sift_rs_wmemo_hint, sift_rs_wmemo_oldest,
     sift_rs_wmemo_store,
 };
-
-use crate::consts::SIFT_PREFIX_KEY_MAX;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use core::sync::atomic::AtomicBool;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct MemoPart {
@@ -41,16 +35,12 @@ struct MemoPart {
     live_ndocs: u64,
     header_blk: u64,
 }
-
 static WMEMO_REG: AtomicBool = AtomicBool::new(false);
 static PREFIX_REG: AtomicBool = AtomicBool::new(false);
-
 /* =========================================================================
  * 3. bm25/wmemo.h
  * ========================================================================= */
-
 unsafe fn memo_eligible(p: *const CSiftPlan, l: *const CEvalLeaf) -> bool {
-    // SAFETY: `p` and `l` are valid.
     unsafe {
         pg_cache_limit_bytes() > 0
             && (*l).deferred
@@ -59,7 +49,6 @@ unsafe fn memo_eligible(p: *const CSiftPlan, l: *const CEvalLeaf) -> bool {
             && ((*l).mtab.is_null() || eval_mtab_count((*l).mtab) == 0)
     }
 }
-
 unsafe fn memo_name_key(
     p: &CSiftPlan,
     key: *const c_char,
@@ -68,10 +57,8 @@ unsafe fn memo_name_key(
     out_buf: &mut *mut u8,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: builds composite cache key bytes for `(rel, ndocs, nsegs, segs[], key)`.
     unsafe {
-        let nsegs = p.nsegs as usize;
-        let klen = keylen as usize;
+        let (nsegs, klen) = (p.nsegs as usize, keylen as usize);
         let total = size_of::<CRelFileLocator>()
             + size_of::<f64>()
             + 2 * size_of::<i32>()
@@ -87,8 +74,7 @@ unsafe fn memo_name_key(
             eb
         ));
         let b = raw.cast::<u8>();
-        let mut w = b;
-        let seg0 = *p.seg;
+        let (mut w, seg0) = (b, *p.seg);
         let rel = *pg_rel_locator((*seg0).index);
         ptr::copy_nonoverlapping(
             (&raw const rel).cast::<u8>(),
@@ -107,8 +93,7 @@ unsafe fn memo_name_key(
         w = w.add(size_of::<i32>());
         for s in 0..nsegs {
             let seg = *p.seg.add(s);
-            let mut live_ndocs: u64 = 0;
-            let mut sum_dl: u64 = 0;
+            let (mut live_ndocs, mut sum_dl) = (0u64, 0u64);
             let lst = sift_rs_r3_seg_live_totals(seg, &mut live_ndocs, &mut sum_dl, eb);
             seg_sr_release(&raw mut (*seg).sr);
             if lst != SiftStatus::Ok {
@@ -129,18 +114,12 @@ unsafe fn memo_name_key(
         SiftStatus::Ok
     }
 }
-
-/// Checks whether a wide-leaf memo entry exists (`sift_wide_memo_check`).
-///
-/// # Safety
-/// `p` must be valid.
 pub(crate) unsafe fn sift_wide_memo_check(
     p: *const CSiftPlan,
     key: *const c_char,
     keylen: c_int,
     lim: c_int,
 ) -> bool {
-    // SAFETY: checks preconditions, builds name key, queries Rust wmemo.
     unsafe {
         if pg_cache_limit_bytes() == 0
             || key.is_null()
@@ -150,8 +129,7 @@ pub(crate) unsafe fn sift_wide_memo_check(
         {
             return false;
         }
-        let mut len: usize = 0;
-        let mut name = ptr::null_mut();
+        let (mut len, mut name) = (0usize, ptr::null_mut());
         let mut eb = SiftErrBuf::zeroed();
         let st = memo_name_key(&*(p), key, keylen, &mut len, &mut name, &mut eb);
         check_r3(st, &eb);
@@ -160,19 +138,16 @@ pub(crate) unsafe fn sift_wide_memo_check(
         hit
     }
 }
-
 unsafe fn with_memo_name(
     p: *const CSiftPlan,
     l: *const CEvalLeaf,
     f: impl FnOnce(*const u8, usize),
 ) {
-    // SAFETY: builds composite key if eligible, invokes `f`, frees key.
     unsafe {
         if !memo_eligible(p, l) {
             return;
         }
-        let mut len: usize = 0;
-        let mut name = ptr::null_mut();
+        let (mut len, mut name) = (0usize, ptr::null_mut());
         let mut eb = SiftErrBuf::zeroed();
         let st = memo_name_key(
             &*(p),
@@ -187,11 +162,6 @@ unsafe fn with_memo_name(
         pg_pfree(name);
     }
 }
-
-/// Stores wide-leaf memo stats (`sift_wide_memo_store`).
-///
-/// # Safety
-/// `p`, `l`, and `all_mb` must be valid.
 pub(crate) unsafe fn sift_wide_memo_store(
     p: *const CSiftPlan,
     l: *const CEvalLeaf,
@@ -199,7 +169,6 @@ pub(crate) unsafe fn sift_wide_memo_store(
     all_mb: *const u8,
     nterms: u64,
 ) {
-    // SAFETY: builds name key, registers cache kind lazily, stores in Rust wmemo.
     unsafe {
         with_memo_name(p, l, |name, len| {
             pg_cache_lock();
@@ -227,43 +196,29 @@ pub(crate) unsafe fn sift_wide_memo_store(
         });
     }
 }
-
-/// Updates theta hint in wide-leaf memo (`sift_wide_memo_hint`).
-///
-/// # Safety
-/// `p` and `l` must be valid.
 pub(crate) unsafe fn sift_wide_memo_hint(
     p: *const CSiftPlan,
     l: *const CEvalLeaf,
     k: i64,
     theta: f32,
 ) {
-    // SAFETY: builds name key and updates hint.
     unsafe { with_memo_name(p, l, |name, len| sift_rs_wmemo_hint(name, len, k, theta)) };
 }
-
-/// Warms a deferred wide leaf from wmemo (`sift_wide_memo_warm`).
-///
-/// # Safety
-/// `p`, `l`, and `df_blend` must be valid.
 pub(crate) unsafe fn sift_wide_memo_warm(
     p: *mut CSiftPlan,
     l: *mut CEvalLeaf,
     df_blend: *mut f64,
 ) -> bool {
-    // SAFETY: queries Rust wmemo and copies per-segment max bounds into `p->mcxt`.
     unsafe {
         if !memo_eligible(p, l) {
             return false;
         }
-        let nsegs = (*p).nsegs as usize;
-        let mut mb_raw = ptr::null_mut();
+        let (nsegs, mut mb_raw) = ((*p).nsegs as usize, ptr::null_mut());
         let mut eb = SiftErrBuf::zeroed();
         let st0 = pg_alloc(pg_mcxt_current(), nsegs, false, false, &mut mb_raw, &mut eb);
         check_r3(st0, &eb);
         let mb = mb_raw.cast::<u8>();
-        let mut len: usize = 0;
-        let mut name = ptr::null_mut();
+        let (mut len, mut name) = (0usize, ptr::null_mut());
         let st1 = memo_name_key(
             &*(p),
             (*l).wide_key,
@@ -280,8 +235,7 @@ pub(crate) unsafe fn sift_wide_memo_warm(
         let hit = sift_rs_wmemo_find(name, len, nsegs, &mut m, mb, pg_cache_tick())
             && m.theta > f32::NEG_INFINITY;
         if hit {
-            let mut t1 = ptr::null_mut();
-            let mut t2 = ptr::null_mut();
+            let (mut t1, mut t2) = (ptr::null_mut(), ptr::null_mut());
             let s1 = pg_alloc((*p).mcxt, nsegs, false, false, &mut t1, &mut eb);
             let s2 = if s1 == SiftStatus::Ok {
                 pg_alloc((*p).mcxt, nsegs, false, false, &mut t2, &mut eb)
@@ -307,22 +261,15 @@ pub(crate) unsafe fn sift_wide_memo_warm(
         hit
     }
 }
-
 /* =========================================================================
  * 4. bm25/prefix.h cache
  * ========================================================================= */
-
 unsafe extern "C" fn prefix_unpin_void(id_ptr: *mut c_void) {
     let id = id_ptr as usize as u64;
     if id != 0 {
         sift_rs_prefix_cache_unpin(id, pg_cache_tick());
     }
 }
-
-/// Checks whether prefix cache holds an entry for `(seg, key, ...)` (`sift_prefix_cache_has`).
-///
-/// # Safety
-/// `seg` must be valid.
 pub(crate) unsafe fn sift_prefix_cache_has(
     seg: *const CSiftSegment,
     key: *const c_char,
@@ -333,7 +280,6 @@ pub(crate) unsafe fn sift_prefix_cache_has(
     mut sb_hi: u32,
     lim: c_int,
 ) -> bool {
-    // SAFETY: checks bounds, reads live totals, probes Rust prefix cache.
     unsafe {
         if key.is_null()
             || keylen <= 0
@@ -348,7 +294,7 @@ pub(crate) unsafe fn sift_prefix_cache_has(
         if sb_lo > sb_hi {
             return false;
         }
-        let mut live_ndocs: u64 = 0;
+        let mut live_ndocs = 0u64;
         let mut eb = SiftErrBuf::zeroed();
         let st = seg_live_ndocs_status(seg.cast_mut(), &mut live_ndocs, &mut eb);
         check_r3(st, &eb);
@@ -365,7 +311,6 @@ pub(crate) unsafe fn sift_prefix_cache_has(
         sift_rs_prefix_cache_has(&probe, lim)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn make_prefix_probe(
     seg: &CSiftSegment,
@@ -377,7 +322,6 @@ unsafe fn make_prefix_probe(
     key: *const c_char,
     keylen: c_int,
 ) -> PrefixProbe {
-    // SAFETY: `seg` and `seg.hdr` are valid.
     unsafe {
         let h = seg.hdr;
         PrefixProbe {
@@ -396,17 +340,14 @@ unsafe fn make_prefix_probe(
         }
     }
 }
-
 unsafe fn seg_live_ndocs_status(
     seg: *mut CSiftSegment,
     out_ndocs: *mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut sum_dl: u64 = 0;
-    // SAFETY: reads segment live totals.
+    let mut sum_dl = 0u64;
     unsafe { sift_rs_r3_seg_live_totals(seg, out_ndocs, &mut sum_dl, eb) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn prefix_union_status(
     seg: *mut CSiftSegment,
@@ -425,7 +366,6 @@ pub(crate) unsafe fn prefix_union_status(
     out_blob: *mut *const u8,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: looks up/pins in prefix cache, or builds union directly in Rust and caches it.
     unsafe {
         let h = (*seg).hdr;
         let cached =
@@ -441,7 +381,7 @@ pub(crate) unsafe fn prefix_union_status(
             return SiftStatus::Ok;
         }
         if cached {
-            let mut live_ndocs: u64 = 0;
+            let mut live_ndocs = 0u64;
             crate::try_status!(seg_live_ndocs_status(seg, &mut live_ndocs, eb));
             let mut cached_blob = ptr::null();
             let probe = make_prefix_probe(
@@ -462,9 +402,7 @@ pub(crate) unsafe fn prefix_union_status(
                 return SiftStatus::Ok;
             }
         }
-        let mut left: u8 = 0;
-        let mut nterms: u64 = 0;
-        let mut blob = ptr::null();
+        let (mut left, mut nterms, mut blob) = (0u8, 0u64, ptr::null());
         crate::try_status!(sift_rs_r3_prefix_union_build(
             seg,
             m.cast(),
@@ -481,7 +419,7 @@ pub(crate) unsafe fn prefix_union_status(
             eb,
         ));
         if cached {
-            let mut live_ndocs: u64 = 0;
+            let mut live_ndocs = 0u64;
             crate::try_status!(seg_live_ndocs_status(seg, &mut live_ndocs, eb));
             pg_cache_lock();
             ensure_cache_reg(

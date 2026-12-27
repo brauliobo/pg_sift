@@ -1,13 +1,7 @@
-//! Pure-Rust L0 slab commit/append and href I/O + heap fetch PG leaf wrappers
-//! replacing `src/host_pg/f2_l0_pg_href.c` and `src/host_pg/f2_l0_pg_slab.c`.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_check_interrupts;
+use crate::f2::storage::abi::consts::{
+    SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED,
+};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl::{SiftF2BlReq, bl_fast, bl_op_res};
 use crate::f2::storage::build::du::unit_to_status;
@@ -22,14 +16,12 @@ use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{SiftF2StorReq, st_op_res, stor_rel_info};
 use crate::host::{CXidCache, sift_xid_cache_init, sift_xid_cache_status};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_core::sys::common::CFullTransactionId;
-
-use crate::f2::storage::abi::consts::{
-    SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED,
-};
-
 /* ---- `l0_ffi/href_fetch.rs` hooks ---- */
-
 struct RsCurState {
     index: *mut HostRel,
     cur: *mut c_void,
@@ -41,7 +33,6 @@ struct RsCurState {
     elem: Vec<*mut CCell>,
     rb: *mut CRowBuf,
 }
-
 unsafe fn rs_cur_project(
     st: &mut RsCurState,
     tid: &CItemPointerData,
@@ -99,7 +90,6 @@ unsafe fn rs_cur_project(
     unsafe { bl_op_res(5, &mut er)? };
     ar
 }
-
 unsafe fn open_cur_state(
     index: *mut HostRel,
     snap: *mut HostSnap,
@@ -152,18 +142,15 @@ unsafe fn open_cur_state(
         isnull: or.p[6].cast(),
         f,
         rowcxt: rowcxt.cast(),
-
         cells: vec![unsafe { core::mem::zeroed() }; ncols.max(1)],
         elem: vec![ptr::null_mut(); ncols.max(1)],
         rb: rb.cast(),
     })
 }
-
 fn close_cur_state(st: &RsCurState) {
     let mut cr = SiftF2BlReq::default().with_i32s([0, 1]).p(0, st.cur);
     let _ = unsafe { bl_op_res(5, &mut cr) };
 }
-
 pub unsafe fn sift_r3_l0h_href_stage_values_try(
     index: *mut HostRel,
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
@@ -172,7 +159,6 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
     budget: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let mut st = open_cur_state(
@@ -234,41 +220,41 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
         unit_to_status(res, err)
     }
 }
-
 struct RsVisCtx {
     xc: CXidCache,
     hc: crate::host::CXidHorizonCache,
     snapshot: bool,
     px: *const c_void,
 }
-
 unsafe extern "C" fn rs_vis_status_cb(ctx: *mut c_void, xid: u32) -> c_int {
-    let v = unsafe { &mut *ctx.cast::<RsVisCtx>() };
-    if v.snapshot {
-        unsafe { sift_xid_cache_status(&mut v.xc, xid) }
-    } else if unsafe { crate::host::sift_xid_horizon_status(&mut v.hc, xid) } == SIFT_H_ABORTED {
-        XACT_ABORTED
-    } else {
-        SIFT_XSTAT_COMMITTED
+    unsafe {
+        let v = &mut *ctx.cast::<RsVisCtx>();
+        if v.snapshot {
+            sift_xid_cache_status(&mut v.xc, xid)
+        } else if crate::host::sift_xid_horizon_status(&mut v.hc, xid) == SIFT_H_ABORTED {
+            XACT_ABORTED
+        } else {
+            SIFT_XSTAT_COMMITTED
+        }
     }
 }
-
 unsafe extern "C" fn rs_vis_pend_del_cb(ctx: *mut c_void, r: *const CL0HeapRef) -> bool {
-    let v = unsafe { &*ctx.cast::<RsVisCtx>() };
-    if v.px.is_null() {
-        return false;
+    unsafe {
+        let v = &*ctx.cast::<RsVisCtx>();
+        if v.px.is_null() {
+            return false;
+        }
+        let tid = &(*r).ctid;
+        let t64 =
+            ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
+        sift_f2d_pdel_idx_has(v.px, t64)
     }
-    let tid = unsafe { &(*r).ctid };
-    let t64 = ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
-    unsafe { sift_f2d_pdel_idx_has(v.px, t64) }
 }
-
 unsafe extern "C" fn rs_cur_fetch_cb(
     ctx: *mut c_void,
     href: *const CL0HeapRef,
     out: *mut CHrefTuple,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = &*ctx.cast::<RsCurState>();
         let mut fr = SiftF2BlReq::default().with_i32s([0, 2, 0]).p(0, st.cur);
@@ -283,36 +269,32 @@ unsafe extern "C" fn rs_cur_fetch_cb(
         if fr.i32s[3] != 0 {
             (*out).frozen = fr.i32s[4] != 0;
             (*out).cmin = fr.u32s[0];
-
             true
         } else {
             false
         }
     }
 }
-
 unsafe extern "C" fn rs_cur_is_current_cb(_ctx: *mut c_void, xid: u32) -> bool {
     let mut r = SiftF2StorReq::default().with_i32s([5, 0]).with_u32s([xid]);
     crate::f2::storage::root::stor::st_fast(1, &mut r);
     r.i32s[1] != 0
 }
-
 unsafe extern "C" fn rs_cur_hit_cb(
     ctx: *mut c_void,
     href: *const CL0HeapRef,
     xmin: u32,
     cmin: u32,
 ) {
-    let (st, tid) = unsafe { (&mut *ctx.cast::<RsCurState>(), (*href).ctid) };
-    if let Err(e) = unsafe { rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) } {
-        unsafe {
+    unsafe {
+        let (st, tid) = (&mut *ctx.cast::<RsCurState>(), (*href).ctid);
+        if let Err(e) = rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) {
             crate::f2::storage::common::pg_rs_call(st.index, |eb| {
                 unit_to_status(Err(e.clone()), eb)
             });
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0h_href_rows_try(
     index: *mut HostRel,
@@ -324,7 +306,6 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
     want_cols: *const bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let mvcc = if snap.is_null() {

@@ -1,30 +1,17 @@
-//! Live C-ABI FFI cutover for `src/col/f2/agg/scope/merge.c`.
-//!
-//! Owns the `SiftScopeMerge` buffer in Rust (`Vec<MergeRow>`), tracks work_mem budget,
-//! spills to PostgreSQL `tuplesort` through `SIFT_HOST_TRY`-guarded leaf hooks when over
-//! budget, and merges identical `(key, month)` cubes via `sift_scube_merge`.
-
-use core::cmp::Ordering;
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::merge_lookup::{ScopeAggPlanItem, plan_scope_merge_shape};
-use sift_f2_cube::shape::{SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
-
 use crate::f2::scope::common::{
     Datum, Oid, ScopeAggDesc, ScopeSpecInfo, pg_scope_phase_visit_merge_sort, read_agg_desc,
     read_spec_info,
 };
-use crate::shared::SiftScopeCubeAccC;
-use crate::shared::SiftScopeLeafAggC;
-use crate::shared::SiftScopeShapeC;
-
 use crate::f2::scope::common::{SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_SCOPE_LAYOUT_MEAS};
+use crate::shared::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
+use core::cmp::Ordering;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
-
-/// Payload header serialized into PG tuplesort bytea when spilling.
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::merge_lookup::{ScopeAggPlanItem, plan_scope_merge_shape};
+use sift_f2_cube::shape::{SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct ScopeCubePayHdr {
@@ -33,7 +20,6 @@ struct ScopeCubePayHdr {
     ndset: [u32; 2],
     dset_overflow: [bool; 2],
 }
-
 #[derive(Debug)]
 struct MergeRow {
     key: Datum,
@@ -44,8 +30,6 @@ struct MergeRow {
     dset_ids: [Vec<i64>; 2],
     leaf: Vec<SiftScopeLeafAggC>,
 }
-
-/// Rust-owned state behind opaque `SiftScopeMerge *`.
 #[derive(Debug)]
 pub struct ScopeMergeState {
     pg_ctx: *mut c_void,
@@ -60,9 +44,7 @@ pub struct ScopeMergeState {
     shape: SiftScopeShapeC,
     spilled: bool,
 }
-
 pub(crate) use crate::f2::scope::exec::run::execution::*;
-
 fn encode_payload(
     nmeas: usize,
     count: u64,
@@ -72,7 +54,6 @@ fn encode_payload(
     leaf: &[SiftScopeLeafAggC],
     buf: &mut Vec<u8>,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         buf.clear();
         let hdr = ScopeCubePayHdr {
@@ -101,43 +82,43 @@ fn encode_payload(
         }
     }
 }
-
 fn take_dset(
     cube: &SiftScopeCubeAccC,
     src_d: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(bool, Vec<i64>), SiftStatus> {
-    if src_d >= u32::from(cube.shape.ndsets) {
-        return Ok((true, Vec::new()));
+    unsafe {
+        if src_d >= u32::from(cube.shape.ndsets) {
+            return Ok((true, Vec::new()));
+        }
+        let ds_ptr = cube.dset[src_d as usize];
+        if ds_ptr.is_null() {
+            return Ok((false, Vec::new()));
+        }
+        let ds = &*ds_ptr;
+        if ds.overflow {
+            return Ok((true, Vec::new()));
+        }
+        let (n, ids_ptr) = if ds.sorted != ds.n {
+            let (mut n_out, mut ptr_out) = (0u32, ptr::null());
+            crate::check_status(pg_merge_scube_distinct(
+                cube,
+                src_d,
+                &mut n_out,
+                &mut ptr_out,
+                err,
+            ))?;
+            (n_out, ptr_out)
+        } else {
+            (ds.n, ds.ids as *const i64)
+        };
+        if n == 0 || ids_ptr.is_null() {
+            return Ok((false, Vec::new()));
+        }
+        let ids = (slice::from_raw_parts(ids_ptr, n as usize)).to_vec();
+        Ok((false, ids))
     }
-    let ds_ptr = cube.dset[src_d as usize];
-    if ds_ptr.is_null() {
-        return Ok((false, Vec::new()));
-    }
-    // SAFETY: `ds_ptr` is non-null and valid for the lifetime of `cube`.
-    let ds = unsafe { &*ds_ptr };
-    if ds.overflow {
-        return Ok((true, Vec::new()));
-    }
-    let (n, ids_ptr) = if ds.sorted != ds.n {
-        let mut n_out = 0u32;
-        let mut ptr_out = ptr::null();
-        // SAFETY: C helper calls `sift_scube_distinct` under `SIFT_HOST_TRY`.
-        crate::check_status(unsafe {
-            pg_merge_scube_distinct(cube, src_d, &mut n_out, &mut ptr_out, err)
-        })?;
-        (n_out, ptr_out)
-    } else {
-        (ds.n, ds.ids as *const i64)
-    };
-    if n == 0 || ids_ptr.is_null() {
-        return Ok((false, Vec::new()));
-    }
-    // SAFETY: `ids_ptr` holds `n` valid `i64`s.
-    let ids = unsafe { slice::from_raw_parts(ids_ptr, n as usize) }.to_vec();
-    Ok((false, ids))
 }
-
 fn fill_cube_dsets(
     dst: &mut SiftScopeCubeAccC,
     ndsets: u8,
@@ -145,50 +126,48 @@ fn fill_cube_dsets(
     ids: [&[i64]; 2],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    for d in 0..usize::from(ndsets).min(2) {
-        if overflow[d] {
-            // SAFETY: C helper appends overflow sentinel under `SIFT_HOST_TRY`.
-            crate::check_status(unsafe {
-                pg_merge_scube_dset_append(dst, d as u32, ptr::null(), 1, err)
-            })?;
-        } else if !ids[d].is_empty() {
-            // SAFETY: `ids[d]` is a valid slice of `i64`.
-            crate::check_status(unsafe {
-                pg_merge_scube_dset_append(dst, d as u32, ids[d].as_ptr(), ids[d].len() as u32, err)
-            })?;
+    unsafe {
+        for d in 0..usize::from(ndsets).min(2) {
+            if overflow[d] {
+                crate::check_status(pg_merge_scube_dset_append(
+                    dst,
+                    d as u32,
+                    ptr::null(),
+                    1,
+                    err,
+                ))?;
+            } else if !ids[d].is_empty() {
+                crate::check_status(pg_merge_scube_dset_append(
+                    dst,
+                    d as u32,
+                    ids[d].as_ptr(),
+                    ids[d].len() as u32,
+                    err,
+                ))?;
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
-
-/// Begins a `SiftScopeMerge` session (`sift_scope_merge_begin`).
-///
-/// # Safety
-/// `spec`, `out_merge`, and `err` must be valid pointers.
 pub(super) fn read_scope_agg_items(spec: *const c_void) -> (ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
-    let mut info = ScopeSpecInfo::default();
-    // SAFETY: `spec` is a valid `ScopeSpec *`.
-    unsafe { read_spec_info(spec, ptr::null(), &mut info) };
-    let naggs = info.naggs.max(0) as usize;
-    let mut aggs = Vec::with_capacity(naggs);
-    for i in 0..naggs {
-        let mut ad = ScopeAggDesc::default();
-        // SAFETY: `i < info.naggs`.
-        unsafe { read_agg_desc(spec.cast(), i as i32, &mut ad) };
-        aggs.push(ScopeAggPlanItem {
-            kind: ad.kind,
-            fclause: ad.fclause,
-            attno: ad.attno,
-            is_map: ad.is_map,
-        });
+    unsafe {
+        let mut info = ScopeSpecInfo::default();
+        read_spec_info(spec, ptr::null(), &mut info);
+        let naggs = info.naggs.max(0) as usize;
+        let mut aggs = Vec::with_capacity(naggs);
+        for i in 0..naggs {
+            let mut ad = ScopeAggDesc::default();
+            read_agg_desc(spec.cast(), i as i32, &mut ad);
+            aggs.push(ScopeAggPlanItem {
+                kind: ad.kind,
+                fclause: ad.fclause,
+                attno: ad.attno,
+                is_map: ad.is_map,
+            });
+        }
+        (info, aggs)
     }
-    (info, aggs)
 }
-
-/// Begins a streaming scope merge (`sift_scope_merge_begin`).
-///
-/// # Safety
-/// `spec`, `out_merge`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_scope_merge_begin(
     spec: *const c_void,
     out_merge: &mut *mut c_void,
@@ -204,11 +183,8 @@ pub unsafe fn sift_rs_scope_merge_begin(
     );
     let has_key = info.by_key || info.by_member;
     let key_type = if info.by_member { 20 } else { info.key_type }; // INT8OID = 20
-    let mut key_len = 0i16;
-    let mut key_byval = true;
-    let mut budget = 0usize;
+    let (mut key_len, mut key_byval, mut budget) = (0i16, true, 0usize);
     let mut pg_ctx = ptr::null_mut();
-    // SAFETY: C helper initializes PG contexts & type cache under `SIFT_HOST_TRY`.
     crate::try_status!(unsafe {
         pg_merge_ctx_new(
             has_key,
@@ -241,23 +217,12 @@ pub unsafe fn sift_rs_scope_merge_begin(
     *out_merge = Box::into_raw(state).cast::<c_void>();
     SiftStatus::Ok
 }
-
-/// Direct live export of `sift_scope_merge_dset1_meas`.
-///
-/// # Safety
-/// `merge` must be a valid `ScopeMergeState` pointer returned by `sift_rs_scope_merge_begin`.
 pub unsafe fn sift_scope_merge_dset1_meas(merge: *const ScopeMergeState) -> i32 {
     if merge.is_null() {
         return -1;
     }
-    // SAFETY: `merge` is a valid `ScopeMergeState`.
     unsafe { (*merge).dset1_meas }
 }
-
-/// Adds one cube slice to `merge` (`sift_scope_merge_add`).
-///
-/// # Safety
-/// `merge`, `spec`, `cube`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_scope_merge_add(
     merge: *mut ScopeMergeState,
     key: Datum,
@@ -267,7 +232,6 @@ pub unsafe fn sift_rs_scope_merge_add(
     cube: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if merge.is_null() || cube.is_null() {
             return SiftStatus::Ok;
@@ -278,7 +242,6 @@ pub unsafe fn sift_rs_scope_merge_add(
         }
         let mut info = ScopeSpecInfo::default();
         read_spec_info(spec, ptr::null(), &mut info);
-
         let mut dset_ovf = [false; 2];
         let mut dset_ids: [Vec<i64>; 2] = [Vec::new(), Vec::new()];
         if m.shape.ndsets > 0 {
@@ -321,7 +284,6 @@ pub unsafe fn sift_rs_scope_merge_add(
                 dset_ovf[1] = true;
             }
         }
-
         let nmeas = usize::from(m.shape.nmeas);
         let mut leaf = vec![SiftScopeLeafAggC::default(); nmeas.min(SIFT_SCOPE_LAYOUT_MEAS)];
         let naggs = info.naggs.max(0) as usize;
@@ -356,7 +318,6 @@ pub unsafe fn sift_rs_scope_merge_add(
                 }
             }
         }
-
         if m.spilled {
             let mut pay = Vec::new();
             encode_payload(
@@ -378,9 +339,7 @@ pub unsafe fn sift_rs_scope_merge_add(
                 err,
             );
         }
-
-        let mut copied_key = key;
-        let mut key_extra_bytes = 0usize;
+        let (mut copied_key, mut key_extra_bytes) = (key, 0usize);
         if m.has_key && !m.key_byval {
             crate::try_status!(pg_merge_copy_key(
                 m.pg_ctx,
@@ -406,7 +365,6 @@ pub unsafe fn sift_rs_scope_merge_add(
             dset_ids,
             leaf,
         });
-
         if m.used_bytes > m.budget {
             pg_scope_phase_visit_merge_sort();
             crate::try_status!(pg_merge_sort_begin(m.pg_ctx, m.has_key, m.key_type, err));
@@ -438,7 +396,6 @@ pub unsafe fn sift_rs_scope_merge_add(
         SiftStatus::Ok
     }
 }
-
 fn emit_spilled(
     m: &mut ScopeMergeState,
     emit_fn: *const c_void,
@@ -446,7 +403,6 @@ fn emit_spilled(
     nkeys_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         crate::try_status!(pg_merge_sort_perform(m.pg_ctx, err));
         let nmeas = usize::from(m.shape.nmeas);
@@ -456,7 +412,6 @@ fn emit_spilled(
         let mut cur_nkeys: i64 = 0;
         let mut have = false;
         let mut cube = SiftScopeCubeAccC::default();
-
         loop {
             let mut k: Datum = 0;
             let mut mo: i32 = 0;
@@ -484,13 +439,11 @@ fn emit_spilled(
             }
             let pay = slice::from_raw_parts(pay_ptr, pay_len);
             let mut hdr = ScopeCubePayHdr::default();
-
             ptr::copy_nonoverlapping(
                 pay.as_ptr(),
                 (&raw mut hdr).cast::<u8>(),
                 size_of::<ScopeCubePayHdr>(),
             );
-
             let mut row_cube = SiftScopeCubeAccC::default();
             let st = pg_merge_scube_init(&mut row_cube, m.shape, err);
             if st != SiftStatus::Ok {
@@ -519,18 +472,15 @@ fn emit_spilled(
                         if have {
                             crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                         }
-
                         return st;
                     }
                 } else if dlen > 0 {
                     let mut tmp = vec![0i64; dlen];
-
                     ptr::copy_nonoverlapping(
                         pay.as_ptr().add(doff),
                         tmp.as_mut_ptr().cast::<u8>(),
                         dbytes,
                     );
-
                     let st = pg_merge_scube_dset_append(
                         &mut row_cube,
                         d as u32,
@@ -543,13 +493,11 @@ fn emit_spilled(
                         if have {
                             crate::f2::scope::exec::run::pg::scube_free(&mut cube);
                         }
-
                         return st;
                     }
                 }
                 doff += dbytes;
             }
-
             let same = if have && cur_month == mo {
                 if !m.has_key {
                     true
@@ -559,7 +507,6 @@ fn emit_spilled(
                     if st != SiftStatus::Ok {
                         crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                         crate::f2::scope::exec::run::pg::scube_free(&mut cube);
-
                         return st;
                     }
                     cmp == 0
@@ -567,7 +514,6 @@ fn emit_spilled(
             } else {
                 false
             };
-
             if same {
                 cur_nkeys += hdr.nkeys;
                 let st = pg_merge_scube_merge(&mut cube, &row_cube, err);
@@ -582,9 +528,7 @@ fn emit_spilled(
                 let st = pg_merge_emit_cb(
                     emit_fn, arg, cur_key, cur_month, &mut cube, nkeys_out, cur_nkeys, err,
                 );
-
                 pg_merge_reset_grp(m.pg_ctx);
-
                 if st != SiftStatus::Ok {
                     crate::f2::scope::exec::run::pg::scube_free(&mut row_cube);
                     return st;
@@ -606,7 +550,6 @@ fn emit_spilled(
             cube = row_cube;
             have = true;
         }
-
         if have {
             let st = pg_merge_emit_cb(
                 emit_fn, arg, cur_key, cur_month, &mut cube, nkeys_out, cur_nkeys, err,
@@ -616,14 +559,12 @@ fn emit_spilled(
         SiftStatus::Ok
     }
 }
-
 fn build_row_cube(
     shape: SiftScopeShapeC,
     nmeas: usize,
     row: &MergeRow,
     err: *mut SiftErrBuf,
 ) -> Result<SiftScopeCubeAccC, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut cube = SiftScopeCubeAccC::default();
         let st = pg_merge_scube_init(&mut cube, shape, err);
@@ -647,7 +588,6 @@ fn build_row_cube(
         Ok(cube)
     }
 }
-
 fn emit_in_memory(
     m: &mut ScopeMergeState,
     emit_fn: *const c_void,
@@ -655,7 +595,6 @@ fn emit_in_memory(
     nkeys_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = m.rows.len();
         if n == 0 {
@@ -688,7 +627,6 @@ fn emit_in_memory(
         if let Some(st) = cmp_err {
             return st;
         }
-
         let nmeas = usize::from(m.shape.nmeas);
         let mut at = 0usize;
         while at < n {
@@ -699,7 +637,6 @@ fn emit_in_memory(
                 Err(st) => return st,
             };
             let mut nkeys = first.nkeys;
-
             while at < n {
                 let row = &rows[order[at]];
                 let same = if row.month != first.month {
@@ -749,11 +686,6 @@ fn emit_in_memory(
         SiftStatus::Ok
     }
 }
-
-/// Emits all merged cubes and consumes `merge` (`sift_scope_merge_emit_counted`).
-///
-/// # Safety
-/// `merge` must be a valid `ScopeMergeState` pointer (consumed on return).
 pub unsafe fn sift_rs_scope_merge_emit_counted(
     merge: *mut ScopeMergeState,
     emit_fn: *const c_void,
@@ -761,31 +693,26 @@ pub unsafe fn sift_rs_scope_merge_emit_counted(
     nkeys_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if merge.is_null() {
-        return SiftStatus::Ok;
+    unsafe {
+        if merge.is_null() {
+            return SiftStatus::Ok;
+        }
+        let mut state = Box::from_raw(merge);
+        let st = if state.spilled {
+            emit_spilled(&mut state, emit_fn, arg, nkeys_out, err)
+        } else {
+            emit_in_memory(&mut state, emit_fn, arg, nkeys_out, err)
+        };
+        pg_merge_ctx_free(state.pg_ctx);
+        st
     }
-    // SAFETY: takes ownership of `ScopeMergeState` allocated in `sift_rs_scope_merge_begin`.
-    let mut state = unsafe { Box::from_raw(merge) };
-    let st = if state.spilled {
-        emit_spilled(&mut state, emit_fn, arg, nkeys_out, err)
-    } else {
-        emit_in_memory(&mut state, emit_fn, arg, nkeys_out, err)
-    };
-    // SAFETY: frees PG tuplesort/contexts cleanly regardless of status.
-    unsafe { pg_merge_ctx_free(state.pg_ctx) };
-    st
 }
-
-/// Direct live export of `sift_scope_merge_free`.
-///
-/// # Safety
-/// `merge` must be null or a valid `ScopeMergeState` pointer.
 pub unsafe fn sift_scope_merge_free(merge: *mut ScopeMergeState) {
-    if merge.is_null() {
-        return;
+    unsafe {
+        if merge.is_null() {
+            return;
+        }
+        let state = Box::from_raw(merge);
+        pg_merge_ctx_free(state.pg_ctx);
     }
-    // SAFETY: takes ownership and frees PG context + Rust `ScopeMergeState`.
-    let state = unsafe { Box::from_raw(merge) };
-    // SAFETY: frees PG context cleanly (non-throwing cleanup).
-    unsafe { pg_merge_ctx_free(state.pg_ctx) };
 }

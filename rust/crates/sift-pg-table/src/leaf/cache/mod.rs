@@ -1,23 +1,6 @@
-//! Direct Rust replacement for `src/host_pg/table_f2_cache_pg.c`.
-
 use crate::common::SyncCacheKind;
 use crate::host::sift_part_appends;
 mod gcache;
-pub use crate::leaf::cache::gcache::*;
-
-use core::cell::{Cell, RefCell};
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftPartitionEntry;
-use sift_host::SiftError;
-use sift_shm::RelFileLocator;
-
 use crate::cd::api_io::CSiftColDeltaDiskReader;
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::watch::{
@@ -37,18 +20,12 @@ use crate::f2::gcache::{
     sift_rs_gc_f_unkept_gone, sift_rs_gc_g_evict_one, sift_rs_gc_g_oldest,
     sift_rs_gc_invalidate_all,
 };
-use crate::f2::pend_probe::sift_rs_f2_rowix_free;
-use crate::f2::pend_probe::sift_rs_f2_rowix_new;
-use crate::f2::pend_probe::sift_rs_f2_rowix_newest;
-use crate::f2::pend_probe::sift_rs_f2_rowix_prev;
-use crate::f2::pend_probe::sift_rs_f2_rowix_push;
-use crate::f2::pend_probe::sift_rs_pend_probe_free;
-use crate::f2::pend_probe::sift_rs_pend_probe_load;
-use crate::f2::pend_probe::sift_rs_pend_probe_new;
-use crate::f2::pend_probe::sift_rs_pend_probe_page;
-use crate::f2::pend_probe::sift_rs_pend_probe_seal;
-use crate::f2::pend_probe::sift_rs_pend_probe_start;
-use crate::f2::pend_probe::sift_rs_pend_probe_step;
+use crate::f2::pend_probe::{
+    sift_rs_f2_rowix_free, sift_rs_f2_rowix_new, sift_rs_f2_rowix_newest, sift_rs_f2_rowix_prev,
+    sift_rs_f2_rowix_push, sift_rs_pend_probe_free, sift_rs_pend_probe_load,
+    sift_rs_pend_probe_new, sift_rs_pend_probe_page, sift_rs_pend_probe_seal,
+    sift_rs_pend_probe_start, sift_rs_pend_probe_step,
+};
 use crate::host::{
     locate_checked_packed_res, part_tail_read_captured_inner, part_tail_read_inner,
     partentry_disk_tail_blk, pg_mcxt_delete, sift_cache_adopt_in_raw, sift_cache_free,
@@ -60,22 +37,29 @@ use crate::host::{
     sift_rs_col_delta_page_summary, sift_rs_granule_frame_f8, sift_rs_granule_frame_ref,
     sift_rs_granule_frame_str, sift_rs_r3_cache_create_context,
 };
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::SIFT_PD_TID_SUCC;
-use crate::leaf::cd_op;
-use crate::leaf::sift_f2_pg_gate;
-use crate::leaf::sift_f2_pg_pd_lock_page_try;
-use crate::leaf::sift_f2_pg_point;
-use crate::leaf::sift_f2_pg_rel_info;
-use crate::leaf::sift_f2_pg_top_xact_cx;
+pub use crate::leaf::cache::gcache::*;
+use crate::leaf::{
+    CSiftF2PgIo, SIFT_PD_TID_SUCC, cd_op, sift_f2_pg_gate, sift_f2_pg_pd_lock_page_try,
+    sift_f2_pg_point, sift_f2_pg_rel_info, sift_f2_pg_top_xact_cx,
+};
 use crate::row::orch::row_pack_read_block_rs;
 use crate::types::{
     CCacheKind, CPendDelRec, CSiftColDeltaRecs, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin,
     CSiftPartTailView, CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, SIFT_PD_CHAIN_ALL,
     sift_host_mcxt_register_cb,
 };
-use sift_pg_base::c::sift_host_alloc;
-use sift_pg_base::c::sift_host_free;
+use core::cell::{Cell, RefCell};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::wire::SiftPartitionEntry;
+use sift_host::SiftError;
+use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_shm::RelFileLocator;
 const SIFT_F2_GATE_CD_LOG: c_int = 38;
 const PD_PROBE_LOAD: c_int = -2;
 use crate::common::SIFT_PAGE_HDR_SIZE;
@@ -85,33 +69,28 @@ const SIFT_PAGE_CRC_OFF: usize = 8;
 const SIFT_FRAME_ROWS: usize = 256;
 const SIFT_PAGE_OPAQUE_SIZE: usize = 32;
 use sift_pg_base::abi::consts::BUFFER_LOCK_SHARE;
-
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static mut sift_pend_del_reads: u64;
 }
-
 static CHAIN_CACHE_PAGES: AtomicU64 = AtomicU64::new(0);
-
 pub fn bump_chain_cache_pages() {
     CHAIN_CACHE_PAGES.fetch_add(1, Ordering::Relaxed);
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_chain_cache_pages() -> i64 {
     CHAIN_CACHE_PAGES.load(Ordering::Relaxed) as i64
 }
-
+use crate::common::sift_f2_invalidator_register;
 use crate::leaf::cd_disk::sift_col_delta_safe_cddir_entries;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
-use crate::leaf::cd_fold::cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try;
-use crate::leaf::cd_fold::cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try;
-use crate::leaf::cd_fold::cd_watch_read_page_try as sift_pg_cd_watch_read_page_try;
-use crate::leaf::cd_fold::cd_watch_visit_try as sift_pg_cd_watch_visit_try;
-
-use crate::common::sift_f2_invalidator_register;
-
+use crate::leaf::cd_fold::{
+    cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try,
+    cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try,
+    cd_watch_read_page_try as sift_pg_cd_watch_read_page_try,
+    cd_watch_visit_try as sift_pg_cd_watch_visit_try,
+};
 #[repr(C)]
 struct PendDelPageHdr {
     magic: u32,
@@ -123,7 +102,6 @@ struct PendDelPageHdr {
     max_xid: u64,
 }
 const _: () = assert!(size_of::<PendDelPageHdr>() == 32);
-
 #[repr(C)]
 struct SiftPageOpaquePrefix {
     page_gen: u64,
@@ -131,34 +109,31 @@ struct SiftPageOpaquePrefix {
     page_type: u8,
     flags: u8,
 }
-
 #[inline]
 unsafe fn page_used(page: *const u8) -> u16 {
     let pd_lower = unsafe { *page.add(12).cast::<u16>() };
     pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16)
 }
-
 #[inline]
 unsafe fn stamp_of_page(page: *const u8, blk: u32) -> CPageStamp {
-    let (lsn_hi, lsn_lo) = unsafe { (*page.cast::<u32>(), *page.add(4).cast::<u32>()) };
-    let lsn = (u64::from(lsn_hi) << 32) | u64::from(lsn_lo);
-    let pd_special = unsafe { *page.add(16).cast::<u16>() } as usize;
-    let opaque = unsafe { &*page.add(pd_special).cast::<SiftPageOpaquePrefix>() };
-    let used = unsafe { page_used(page) };
-    let crc = unsafe {
-        *page
+    unsafe {
+        let (lsn_hi, lsn_lo) = (*page.cast::<u32>(), *page.add(4).cast::<u32>());
+        let lsn = (u64::from(lsn_hi) << 32) | u64::from(lsn_lo);
+        let pd_special = (*page.add(16).cast::<u16>()) as usize;
+        let opaque = &*page.add(pd_special).cast::<SiftPageOpaquePrefix>();
+        let used = page_used(page);
+        let crc = *page
             .add(SIFT_PAGE_HDR_SIZE + SIFT_PAGE_CRC_OFF)
-            .cast::<u32>()
-    };
-    CPageStamp {
-        blk,
-        page_gen: opaque.page_gen,
-        lsn,
-        used,
-        crc,
+            .cast::<u32>();
+        CPageStamp {
+            blk,
+            page_gen: opaque.page_gen,
+            lsn,
+            used,
+            crc,
+        }
     }
 }
-
 struct PendingProbe {
     rel: *mut HostRel,
     part_id: u32,
@@ -166,7 +141,6 @@ struct PendingProbe {
     nresult: c_int,
     pair: [CPendDelRec; 2],
 }
-
 impl Drop for PendingProbe {
     fn drop(&mut self) {
         if !self.rs.is_null() {
@@ -175,14 +149,12 @@ impl Drop for PendingProbe {
         }
     }
 }
-
 struct PendDelLogRs {
     probe: Option<Box<PendingProbe>>,
     n: c_int,
     ix_rs: *mut c_void,
     deletes: Vec<CPendDelRec>,
 }
-
 impl Drop for PendDelLogRs {
     fn drop(&mut self) {
         if !self.ix_rs.is_null() {
@@ -191,7 +163,6 @@ impl Drop for PendDelLogRs {
         }
     }
 }
-
 struct ColDeltaLogRs {
     watch: CSiftColDeltaWatch,
     n: c_int,
@@ -199,7 +170,6 @@ struct ColDeltaLogRs {
     headers: Vec<CSiftColDeltaEntryHdr>,
     err: Option<SiftError>,
 }
-
 impl Drop for ColDeltaLogRs {
     fn drop(&mut self) {
         if !self.ix_rs.is_null() {
@@ -208,21 +178,17 @@ impl Drop for ColDeltaLogRs {
         }
     }
 }
-
 unsafe extern "C" fn drop_pd_log_cb(arg: *mut c_void) {
     if !arg.is_null() {
         unsafe { drop(Box::from_raw(arg.cast::<PendDelLogRs>())) };
     }
 }
-
 unsafe extern "C" fn drop_cd_log_cb(arg: *mut c_void) {
     if !arg.is_null() {
         unsafe { drop(Box::from_raw(arg.cast::<ColDeltaLogRs>())) };
     }
 }
-
 /* ---- Direct C-ABI exports called by table_row_bridge.c (outside our slice) ---- */
-
 fn report_chain_corruption(
     rel: *mut HostRel,
     message: &core::ffi::CStr,
@@ -237,9 +203,7 @@ fn report_chain_corruption(
         },
     )
 }
-
 fn pd_next_impl(p: &mut PendingProbe) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _ = cd_op(
             2,
@@ -249,8 +213,7 @@ fn pd_next_impl(p: &mut PendingProbe) -> c_int {
                 ..Default::default()
             },
         );
-        let mut blk = 0u32;
-        let mut held = 0usize;
+        let (mut blk, mut held) = (0u32, 0usize);
         loop {
             let step = sift_rs_pend_probe_step(
                 p.rs.cast(),
@@ -273,30 +236,30 @@ fn pd_next_impl(p: &mut PendingProbe) -> c_int {
             let recs = page
                 .add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>())
                 .cast::<CPendDelRec>();
-
             sift_rs_pend_probe_load(p.rs.cast(), recs.cast(), held);
             sift_f2_pg_buf_unlock_release(buf);
         }
     }
 }
-
 pub unsafe extern "C" fn sift_pend_del_log_newest(l: *const c_void, tid: u64) -> c_int {
-    let log = unsafe { &mut *l.cast_mut().cast::<PendDelLogRs>() };
-    if let Some(p) = log.probe.as_mut() {
-        unsafe { sift_rs_pend_probe_start(p.rs.cast(), tid) };
-        return pd_next_impl(p);
+    unsafe {
+        let log = &mut *l.cast_mut().cast::<PendDelLogRs>();
+        if let Some(p) = log.probe.as_mut() {
+            sift_rs_pend_probe_start(p.rs.cast(), tid);
+            return pd_next_impl(p);
+        }
+        sift_rs_f2_rowix_newest(log.ix_rs, tid & SIFT_PD_TID_MASK)
     }
-    unsafe { sift_rs_f2_rowix_newest(log.ix_rs, tid & SIFT_PD_TID_MASK) }
 }
-
 pub unsafe extern "C" fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c_int {
-    let log = unsafe { &mut *l.cast_mut().cast::<PendDelLogRs>() };
-    if let Some(p) = log.probe.as_mut() {
-        return pd_next_impl(p);
+    unsafe {
+        let log = &mut *l.cast_mut().cast::<PendDelLogRs>();
+        if let Some(p) = log.probe.as_mut() {
+            return pd_next_impl(p);
+        }
+        sift_rs_f2_rowix_prev(log.ix_rs, i)
     }
-    unsafe { sift_rs_f2_rowix_prev(log.ix_rs, i) }
 }
-
 pub unsafe extern "C" fn sift_pend_del_log_count(l: *const c_void) -> c_int {
     let log = unsafe { &*l.cast::<PendDelLogRs>() };
     if let Some(p) = log.probe.as_ref() {
@@ -304,39 +267,41 @@ pub unsafe extern "C" fn sift_pend_del_log_count(l: *const c_void) -> c_int {
     }
     log.n
 }
-
 pub unsafe extern "C" fn sift_pend_del_log_rec(l: *const c_void, i: c_int) -> *const CPendDelRec {
-    let log = unsafe { &*l.cast::<PendDelLogRs>() };
-    if let Some(p) = log.probe.as_ref() {
-        return unsafe { p.pair.as_ptr().add(i as usize) };
+    unsafe {
+        let log = &*l.cast::<PendDelLogRs>();
+        if let Some(p) = log.probe.as_ref() {
+            return p.pair.as_ptr().add(i as usize);
+        }
+        log.deletes.as_ptr().add(i as usize)
     }
-    unsafe { log.deletes.as_ptr().add(i as usize) }
 }
-
 pub unsafe extern "C" fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -> c_int {
-    let log = unsafe { &*l.cast::<ColDeltaLogRs>() };
-    if log.n == 0 {
-        -1
-    } else {
-        unsafe { sift_rs_f2_rowix_newest(log.ix_rs, tid) }
+    unsafe {
+        let log = &*l.cast::<ColDeltaLogRs>();
+        if log.n == 0 {
+            -1
+        } else {
+            sift_rs_f2_rowix_newest(log.ix_rs, tid)
+        }
     }
 }
-
 pub unsafe extern "C" fn sift_col_delta_log_prev(l: *const c_void, i: c_int) -> c_int {
-    let log = unsafe { &*l.cast::<ColDeltaLogRs>() };
-    unsafe { sift_rs_f2_rowix_prev(log.ix_rs, i) }
+    unsafe {
+        let log = &*l.cast::<ColDeltaLogRs>();
+        sift_rs_f2_rowix_prev(log.ix_rs, i)
+    }
 }
-
 pub unsafe extern "C" fn sift_col_delta_log_hdr(
     l: *const c_void,
     i: c_int,
 ) -> *const CSiftColDeltaEntryHdr {
-    let log = unsafe { &*l.cast::<ColDeltaLogRs>() };
-    unsafe { log.headers.as_ptr().add(i as usize) }
+    unsafe {
+        let log = &*l.cast::<ColDeltaLogRs>();
+        log.headers.as_ptr().add(i as usize)
+    }
 }
-
 /* ---- Chain Cache host hooks ---- */
-
 static CC_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     name: c"table_f2_chain_cache".as_ptr(),
     oldest: Some(sift_rs_cc_oldest),
@@ -346,7 +311,6 @@ static CC_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     bytes: None,
     ctx: ptr::null_mut(),
 });
-
 static GC_G_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     name: c"table_f2_point_cache".as_ptr(),
     oldest: Some(sift_rs_gc_g_oldest),
@@ -356,7 +320,6 @@ static GC_G_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     bytes: None,
     ctx: ptr::null_mut(),
 });
-
 static GC_F_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     name: c"table_f2_frame_cache".as_ptr(),
     oldest: Some(sift_rs_gc_f_oldest),
@@ -366,7 +329,6 @@ static GC_F_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     bytes: None,
     ctx: ptr::null_mut(),
 });
-
 static GC_B_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     name: c"table_f2_row_pack_cache".as_ptr(),
     oldest: Some(sift_rs_gc_b_oldest),
@@ -376,7 +338,6 @@ static GC_B_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     bytes: None,
     ctx: ptr::null_mut(),
 });
-
 #[derive(Copy, Clone)]
 struct CacheCxState {
     cc_cx: *mut HostMemCtx,
@@ -388,7 +349,6 @@ struct CacheCxState {
     gc_bu_cx: *mut HostMemCtx,
     gc_bu_blk: *mut c_void,
 }
-
 thread_local! {
 static CACHE_CX: Cell<CacheCxState> = const {
 Cell::new(CacheCxState {
@@ -403,7 +363,6 @@ gc_bu_blk: ptr::null_mut(),
 })
 };
 }
-
 unsafe extern "C" fn cc_uc_pd_gone(_arg: *mut c_void) {
     sift_rs_cc_uncached_gone(false);
 }
@@ -422,7 +381,6 @@ unsafe extern "C" fn gc_bu_gone(_arg: *mut c_void) {
     s.gc_bu_cx = ptr::null_mut();
     CACHE_CX.set(s);
 }
-
 fn ensure_gc_inval() {
     let mut s = CACHE_CX.get();
     if !s.gc_inval_reg {
@@ -431,18 +389,18 @@ fn ensure_gc_inval() {
         CACHE_CX.set(s);
     }
 }
-
 fn init_cache_kind(name: &core::ffi::CStr, kind: &CCacheKind, with_inval: bool) -> *mut c_void {
-    let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { sift_rs_r3_cache_create_context(name.as_ptr(), &mut cx, &mut eb) };
-    unsafe { sift_cache_register(kind) };
-    if with_inval {
-        ensure_gc_inval();
+    unsafe {
+        let mut cx = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let _ = sift_rs_r3_cache_create_context(name.as_ptr(), &mut cx, &mut eb);
+        sift_cache_register(kind);
+        if with_inval {
+            ensure_gc_inval();
+        }
+        cx.cast()
     }
-    cx.cast()
 }
-
 unsafe fn make_unkept_cx(
     name: &core::ffi::CStr,
     cb: unsafe extern "C" fn(*mut c_void),
@@ -457,25 +415,25 @@ unsafe fn make_unkept_cx(
     }?;
     Ok(cx)
 }
-
 unsafe fn pin_key_base(
     rel: *mut HostRel,
     pin: *mut c_void,
     uc: *mut bool,
     rh: *mut u32,
 ) -> (RelFileLocator, u64, u32) {
-    let mut cloc = CRelFileLocator::default();
-    unsafe { sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh, ptr::null_mut()) };
-    let p = unsafe { &*pin.cast::<CSiftF2PartPin>() };
-    unsafe { *uc = p.uncached };
-    let loc = RelFileLocator {
-        spc_oid: cloc.spc_oid,
-        db_oid: cloc.db_oid,
-        rel_number: cloc.rel_number,
-    };
-    (loc, p.part_gen, p.desc.header_blk)
+    unsafe {
+        let mut cloc = CRelFileLocator::default();
+        sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh, ptr::null_mut());
+        let p = &*pin.cast::<CSiftF2PartPin>();
+        *uc = p.uncached;
+        let loc = RelFileLocator {
+            spc_oid: cloc.spc_oid,
+            db_oid: cloc.db_oid,
+            rel_number: cloc.rel_number,
+        };
+        (loc, p.part_gen, p.desc.header_blk)
+    }
 }
-
 pub unsafe fn cc_init_host() {
     let cx = init_cache_kind(c"sift cache f2 table chains", &CC_KIND.0, false);
     let mut s = CACHE_CX.get();
@@ -483,14 +441,15 @@ pub unsafe fn cc_init_host() {
     CACHE_CX.set(s);
     unsafe { sift_f2_invalidator_register(sift_rs_cc_invalidate) };
 }
-
 pub unsafe fn cc_adopt_uncached(cx: *mut HostMemCtx, is_cd: bool) {
-    let mut eb = SiftErrBuf::zeroed();
-    let cb: unsafe extern "C" fn(*mut c_void) = if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
-    let _ = unsafe { sift_host_mcxt_register_cb(cx, cb, ptr::null_mut(), &mut eb) };
-    unsafe { sift_cache_adopt_in_raw(cx, sift_f2_pg_top_xact_cx().cast()) };
+    unsafe {
+        let mut eb = SiftErrBuf::zeroed();
+        let cb: unsafe extern "C" fn(*mut c_void) =
+            if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
+        let _ = sift_host_mcxt_register_cb(cx, cb, ptr::null_mut(), &mut eb);
+        sift_cache_adopt_in_raw(cx, sift_f2_pg_top_xact_cx().cast());
+    }
 }
-
 pub unsafe fn cc_adopt_cached(cx: *mut HostMemCtx) {
     let parent = CACHE_CX.get().cc_cx;
     unsafe {
@@ -498,7 +457,6 @@ pub unsafe fn cc_adopt_cached(cx: *mut HostMemCtx) {
         sift_cache_resync_context(cx);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cc_rel_info(
     rel: *mut HostRel,
@@ -512,13 +470,12 @@ pub unsafe fn cc_rel_info(
     blk_out: &mut u32,
     app_out: &mut u64,
 ) {
-    let mut cloc = CRelFileLocator::default();
-    let mut flags = 0u8;
-    unsafe { sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh_out, &mut flags) };
-    let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-    let rec = (flags & (1 << 1)) != 0;
-    let tb = (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
     unsafe {
+        let (mut cloc, mut flags) = (CRelFileLocator::default(), 0u8);
+        sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh_out, &mut flags);
+        let e = &*entry.cast::<CSiftPartitionEntry>();
+        let rec = (flags & (1 << 1)) != 0;
+        let tb = (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
         *loc_out = RelFileLocator {
             spc_oid: cloc.spc_oid,
             db_oid: cloc.db_oid,
@@ -540,47 +497,44 @@ pub unsafe fn cc_rel_info(
         };
     }
 }
-
 pub unsafe fn cc_read_pd_head_try(
     rel: *mut HostRel,
     entry: *const c_void,
     ver: u64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut tv: CSiftPartTailView = unsafe { zeroed() };
-    let ent = unsafe { &*entry.cast::<SiftPartitionEntry>() };
-    if ver != 0 {
-        part_tail_read_captured_inner(rel, ent, ver, unsafe { &mut *ptr::from_mut(&mut tv) })?;
-    } else {
-        part_tail_read_inner(rel, ent, unsafe { &mut *ptr::from_mut(&mut tv) })?;
+    unsafe {
+        let mut tv: CSiftPartTailView = zeroed();
+        let ent = &*entry.cast::<SiftPartitionEntry>();
+        if ver != 0 {
+            part_tail_read_captured_inner(rel, ent, ver, &mut *ptr::from_mut(&mut tv))?;
+        } else {
+            part_tail_read_inner(rel, ent, &mut *ptr::from_mut(&mut tv))?;
+        }
+        *out = tv.pd_head;
+        Ok(())
     }
-    *out = tv.pd_head;
-    Ok(())
 }
-
 pub unsafe fn cc_stamp_read_try(
     rel: *mut HostRel,
     blk: u32,
     out: &mut CPageStamp,
 ) -> Result<(), sift_host::SiftError> {
-    let mut buf = 0i32;
-    let mut page = ptr::null_mut();
-    unsafe { sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page) }?;
-    let stamp = unsafe { stamp_of_page(page, blk) };
     unsafe {
+        let (mut buf, mut page) = (0i32, ptr::null_mut());
+        (sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
+        let stamp = stamp_of_page(page, blk);
         sift_f2_pg_buf_unlock_release(buf);
         *out = stamp;
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn cc_pd_set_probe_rel(log: *mut c_void, rel: *mut HostRel) {
     let l = unsafe { &mut *log.cast::<PendDelLogRs>() };
     if let Some(p) = l.probe.as_mut() {
         p.rel = rel;
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cc_pd_load_try(
     rel: *mut HostRel,
@@ -592,7 +546,6 @@ pub unsafe fn cc_pd_load_try(
     is_probe_out: &mut bool,
     stable_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let e = &*entry.cast::<CSiftPartitionEntry>();
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -672,10 +625,8 @@ pub unsafe fn cc_pd_load_try(
                     }
                     blk = next;
                 }
-
                 sift_rs_pend_probe_seal(probe.rs.cast(), reverse);
                 sift_f2_pg_point(c"sift-pend-del-loaded".as_ptr());
-
                 log.probe = Some(probe);
                 stable = true;
             } else {
@@ -686,7 +637,6 @@ pub unsafe fn cc_pd_load_try(
                     let mut pgs = ptr::null_mut();
                     let mut np: c_int = 0;
                     let mut recs = ptr::null_mut();
-
                     sift_r3_pend_del_read_chain(
                         rel,
                         e.part_id,
@@ -711,7 +661,6 @@ pub unsafe fn cc_pd_load_try(
                     }
                     let mut buf = 0i32;
                     let mut page = ptr::null_mut();
-
                     sift_f2_pg_blk_read_try(rel, last_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
                     stamp = stamp_of_page(page, last_blk);
                     sift_f2_pg_buf_unlock_release(buf);
@@ -735,7 +684,6 @@ pub unsafe fn cc_pd_load_try(
                 log.ix_rs = sift_rs_f2_rowix_new();
                 for (i, rec) in log.deletes.iter().enumerate() {
                     let sk = (rec.tid & SIFT_PD_TID_SUCC) != 0;
-
                     sift_rs_f2_rowix_push(log.ix_rs, rec.tid & SIFT_PD_TID_MASK, i as c_int, sk);
                 }
                 stable = is_stable;
@@ -760,17 +708,14 @@ pub unsafe fn cc_pd_load_try(
         }
     }
 }
-
 pub unsafe fn cc_tv_info(tv: *const c_void, seq_out: &mut u64) {
     unsafe { *seq_out = (*tv.cast::<CSiftPartTailView>()).tail_seq };
 }
-
 pub unsafe fn cc_cd_watch_matches(
     log: *const c_void,
     entry: *const c_void,
     tv: *const c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (l, e, t) = (
             &*log.cast::<ColDeltaLogRs>(),
@@ -792,14 +737,12 @@ pub unsafe fn cc_cd_watch_matches(
         m
     }
 }
-
 unsafe extern "C" fn cc_cd_idx_pg_cb(
     arg: *mut c_void,
     _blk: u32,
     page: *const c_char,
     from: u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = &mut *arg.cast::<ColDeltaLogRs>();
         let p_bytes = page.cast::<u8>();
@@ -834,7 +777,6 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(
         true
     }
 }
-
 pub unsafe fn cc_cd_follow_try(
     rel: *mut HostRel,
     entry: *const c_void,
@@ -843,7 +785,6 @@ pub unsafe fn cc_cd_follow_try(
     log: *mut c_void,
     ext_out: &mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (l, e, t) = (
             &mut *log.cast::<ColDeltaLogRs>(),

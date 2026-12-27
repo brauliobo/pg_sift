@@ -1,86 +1,47 @@
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_f2_part::store::cover::PreaggPartRows;
-use sift_f2_part::store::cover::PreaggQuery;
-use sift_f2_part::store::cover::preagg_answered;
-use sift_f2_part::store::ops::RowAggCheckItem;
-use sift_f2_part::store::ops::cube_granule_coverage_ratio;
-use sift_f2_part::store::ops::cube_matches_row_spec;
-use sift_f2_part::store::ops::scale_preagg_stored_read_pages;
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart, CSiftPartDesc};
 use crate::f2::storage::build::scan::types::CSiftF2GranOffer;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
-use crate::host::sift_agg_preagg_find_cal_dim;
-use crate::host::sift_agg_preagg_find_dim_kind;
-use crate::host::sift_agg_preagg_row_dim;
+use crate::host::{
+    sift_agg_preagg_find_cal_dim, sift_agg_preagg_find_dim_kind, sift_agg_preagg_row_dim,
+};
 use crate::host::{
     sift_agg_preagg_find_dim, sift_agg_preagg_find_dist, sift_agg_preagg_find_meas,
     sift_agg_preagg_fn_map,
 };
-
-use crate::storage::store::pg::pg_close_rel;
-use crate::storage::store::pg::pg_open_rel;
-use crate::storage::store::pg::pg_part_open_desc;
+use crate::storage::store::pg::{pg_close_rel, pg_open_rel, pg_part_open_desc};
 use crate::storage::store::scan::store_part_phys_impl;
 use crate::storage::store::store_from_oid_impl;
-use crate::storage::store::types::CPlanSnapshot;
-use crate::storage::store::types::CQualInfo;
-use crate::storage::store::types::CSiftPreaggPart;
-use crate::storage::store::types::CSpecColInfo;
-use crate::storage::store::types::CSpecPreaggInfo;
-use crate::storage::store::types::JOIN_INNER_EQUI;
-use crate::storage::store::types::JOIN_SEMI_EQUI;
-use crate::storage::store::types::PG_INVALID_BLOCK;
-use crate::storage::store::types::PG_NUMERICOID;
-use crate::storage::store::types::SAGG_AVG;
-use crate::storage::store::types::SAGG_BOOL_AND;
-use crate::storage::store::types::SAGG_BOOL_OR;
-use crate::storage::store::types::SAGG_C_F64;
-use crate::storage::store::types::SAGG_C_TEXT;
-use crate::storage::store::types::SAGG_COUNT;
-use crate::storage::store::types::SAGG_COUNT_DISTINCT;
-use crate::storage::store::types::SAGG_COUNT_ROWS;
-use crate::storage::store::types::SAGG_COUNT_STAR;
-use crate::storage::store::types::SAGG_GROUPING;
-use crate::storage::store::types::SAGG_J_RANGE_SMALL;
-use crate::storage::store::types::SAGG_SUM;
-use crate::storage::store::types::SIFT_COLS_INT;
-use crate::storage::store::types::SIFT_COLT_TEXT;
-use crate::storage::store::types::SIFT_PART_EXT_PREAGG;
-use crate::storage::store::types::SIFT_PCUBE_ELEMENTS;
-use crate::storage::store::types::SIFT_PCUBE_KIND;
-use crate::storage::store::types::SIFT_PDIM_DICT32;
-use crate::storage::store::types::SIFT_PDIM_INT64;
-use crate::storage::store::types::SIFT_PDIM_NULLFLAG;
-use crate::storage::store::types::SIFT_PMEAS_F4;
-use crate::storage::store::types::SIFT_PREAGG_MAX_CUBES;
-use crate::storage::store::types::SIFT_PREAGG_MAX_DIMS;
-use crate::storage::store::types::SIFT_PREAGG_MAX_MEAS;
-use crate::storage::store::types::SOURCE_ATTRIBUTE;
-use crate::storage::store::types::SOURCE_ELEMENT;
-use crate::storage::store::types::StoreMcxtGuard;
-use crate::storage::store::types::run_store;
-
+use crate::storage::store::types::{
+    CPlanSnapshot, CQualInfo, CSiftPreaggPart, CSpecColInfo, CSpecPreaggInfo, JOIN_INNER_EQUI,
+    JOIN_SEMI_EQUI, PG_INVALID_BLOCK, PG_NUMERICOID, SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR,
+    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR,
+    SAGG_GROUPING, SAGG_J_RANGE_SMALL, SAGG_SUM, SIFT_COLS_INT, SIFT_COLT_TEXT,
+    SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
+    SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS,
+    SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE, SOURCE_ELEMENT, StoreMcxtGuard, run_store,
+};
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_f2_part::store::cover::{PreaggPartRows, PreaggQuery, preagg_answered};
+use sift_f2_part::store::ops::{
+    RowAggCheckItem, cube_granule_coverage_ratio, cube_matches_row_spec,
+    scale_preagg_stored_read_pages,
+};
+use sift_host::SiftError;
 fn agg_class(typid: u32) -> Result<c_int, SiftError> {
     let op_class = crate::storage::store::op_dispatch::agg_class(typid);
     Ok(op_class)
 }
-
 fn phys_leaf(st: &CSiftF2Store, phys: *const i16, leaf: c_int) -> c_int {
     if leaf < 0 || leaf >= st.ncols {
         -1
     } else if !phys.is_null() {
-        // SAFETY: `phys` holds `st.ncols` entries.
         c_int::from(unsafe { *phys.add(leaf as usize) })
     } else {
         leaf
     }
 }
-
 fn heap_att_leaf(
     rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
@@ -95,10 +56,8 @@ fn heap_att_leaf(
     if idx_att < 1 || idx_att > st.natts {
         return Ok(-1);
     }
-    // SAFETY: `st.att_first` holds `st.natts + 1` entries.
     Ok(unsafe { *st.att_first.add(idx_att as usize) })
 }
-
 fn is_sort_key_leaf(st: &CSiftF2Store, leaf: c_int) -> bool {
     for i in 0..st.nkey.max(0) as usize {
         if c_int::from(st.key_cols[i]) == leaf {
@@ -107,20 +66,17 @@ fn is_sort_key_leaf(st: &CSiftF2Store, leaf: c_int) -> bool {
     }
     false
 }
-
 fn spec_col_leaf(st: &CSiftF2Store, c: &CSpecColInfo) -> c_int {
     if c.jleaf > 0 {
         return c_int::from(c.jleaf) - 1;
     }
     let att = c_int::from(c.attno);
     if att >= 1 && att <= st.natts {
-        // SAFETY: `st.att_first` holds `st.natts + 1` entries.
         unsafe { *st.att_first.add(att as usize) }
     } else {
         -1
     }
 }
-
 fn quals_match_cube(
     rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
@@ -148,7 +104,6 @@ fn quals_match_cube(
         if leaf < 0 {
             return Ok(false);
         }
-        // SAFETY: `st.schema.cols` covers `raw_leaf`.
         let d = unsafe { (*st.schema).cols.add(raw_leaf as usize) };
         let dref = unsafe { &*d };
         let has_path = !dref.path.is_null() && unsafe { *dref.path != 0 };
@@ -162,7 +117,6 @@ fn quals_match_cube(
         if has_path || !row_dim || !type_ok {
             return Ok(false);
         }
-        // SAFETY: `sift_agg_preagg_find_dim` is pure.
         let dim = unsafe { sift_agg_preagg_find_dim(cd as *const SiftPreaggCubeDesc, leaf) };
         if q.is_nulltest {
             if q.argisrow {
@@ -187,7 +141,6 @@ fn quals_match_cube(
     }
     Ok(true)
 }
-
 fn cube_matches_unnest(
     rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
@@ -198,7 +151,6 @@ fn cube_matches_unnest(
     fonly: u64,
     quals: *mut c_void,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let want_kind = if sift_agg_preagg_fn_map(u32::from(sp.elem_fn)) {
             SIFT_PCUBE_ELEMENTS
@@ -353,7 +305,6 @@ fn cube_matches_unnest(
         quals_match_cube(rel, st, phys, cd, quals, true)
     }
 }
-
 fn collect_leaf_text(
     st: &CSiftF2Store,
     phys: *const i16,
@@ -368,7 +319,6 @@ fn collect_leaf_text(
     }
     Ok(out)
 }
-
 fn cube_matches_row(
     rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
@@ -424,7 +374,6 @@ fn cube_matches_row(
     }
     quals_match_cube(rel, st, phys, cd, quals, false)
 }
-
 fn cube_matches_any(
     rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
@@ -441,7 +390,6 @@ fn cube_matches_any(
         cube_matches_row(rel, st, phys, cd, sp, quals)
     }
 }
-
 fn cube_granule_coverage(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
@@ -464,7 +412,6 @@ fn cube_granule_coverage(
     }
     Ok(cube_granule_coverage_ratio(&dir, pp.ngranules))
 }
-
 fn part_preagg_cov(
     rel: *mut sift_abi::HostRel,
     st: &CSiftF2Store,
@@ -508,7 +455,6 @@ fn part_preagg_cov(
         let mut cov_buf = [0.0f64; SIFT_PREAGG_MAX_CUBES];
         let mut cov_loaded = 0u64;
         for k in 0..ncubes {
-            // SAFETY: `pp` is non-null and `k < ncubes`.
             let pp_ref = unsafe { &*pp };
             let cd = unsafe { &*(&raw const pp_ref.cube[k]) };
             let ok = cube_matches_any(rel, st, phys, cd, sp, elem_dims, fonly, quals)?;
@@ -579,7 +525,6 @@ fn part_preagg_cov(
     }
     Ok(cov)
 }
-
 fn preagg_part_open(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
@@ -590,7 +535,6 @@ fn preagg_part_open(
     let po_preagg = crate::storage::store::op_dispatch_meta::open_preagg(rel, part.cast_mut())?;
     Ok(po_preagg.cast())
 }
-
 fn synopsis_has_preagg(
     rel: *mut sift_abi::HostRel,
     plan: *const CPlanSnapshot,
@@ -599,14 +543,11 @@ fn synopsis_has_preagg(
         crate::storage::store::op_dispatch_meta::has_preagg(rel, plan.cast_mut().cast())?;
     Ok(op_found || !op_has_info)
 }
-
 fn extract_spec(spec: *const c_void) -> Result<CSpecPreaggInfo, SiftError> {
     let mut info = MaybeUninit::<CSpecPreaggInfo>::zeroed();
     crate::storage::store::op_spec::extract_spec_info(spec.cast_mut(), info.as_mut_ptr().cast());
-    // SAFETY: extract_spec_info fully initialized `info`.
     Ok(unsafe { info.assume_init() })
 }
-
 fn preagg_uses_scope_summary(spec: *const c_void, sp: &CSpecPreaggInfo) -> Result<bool, SiftError> {
     if !sp.has_route || !sp.route_has_keys || sp.route_summary_oid == 0 || !sp.has_ext || !sp.unnest
     {
@@ -614,14 +555,12 @@ fn preagg_uses_scope_summary(spec: *const c_void, sp: &CSpecPreaggInfo) -> Resul
     }
     crate::storage::store::op_dispatch_meta::scope_eligible(spec.cast_mut())
 }
-
 fn preagg_answered_impl(
     relid: u32,
     is_table: bool,
     spec: *const c_void,
     quals: *mut c_void,
 ) -> Result<f64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let sp = extract_spec(spec)?;
         let st_ptr = store_from_oid_impl(relid)?;
@@ -718,15 +657,9 @@ fn preagg_answered_impl(
         res
     }
 }
-
-// ---- Vtable callbacks exported to `f2_store_pg.c` ----
-
-/// # Safety
-/// `SiftOrderOps.lead_att`.
 pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> c_int {
     run_store(ptr::null_mut(), 0, || {
         let st = store_from_oid_impl(relid)?;
-        // SAFETY: `st` and `st.schema.cols` are valid.
         unsafe {
             if (*st).nkey >= 1 {
                 Ok(c_int::from(
@@ -738,19 +671,12 @@ pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> 
         }
     })
 }
-
-/// # Safety
-/// `SiftPreaggOps.keeps_cubes`.
 pub unsafe extern "C" fn sift_rs_preagg_keeps_cubes(relid: u32, _is_table: bool) -> bool {
     run_store(ptr::null_mut(), false, || {
         let st = store_from_oid_impl(relid)?;
-        // SAFETY: `st` is valid.
         Ok(unsafe { (*st).spec.preagg })
     })
 }
-
-/// # Safety
-/// `SiftPreaggOps.answered`.
 pub unsafe extern "C" fn sift_rs_preagg_answered(
     relid: u32,
     is_table: bool,
@@ -761,9 +687,6 @@ pub unsafe extern "C" fn sift_rs_preagg_answered(
         preagg_answered_impl(relid, is_table, spec, quals)
     })
 }
-
-/// # Safety
-/// `SiftPreaggOps.stored_share`.
 pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const c_void) -> f64 {
     run_store(ptr::null_mut(), 0.0, || {
         let sp = extract_spec(spec)?;
@@ -818,9 +741,6 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const c_void) -> f64
         res
     })
 }
-
-/// # Safety
-/// `SiftPreaggOps.stored_read_cost`.
 pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
     spec: *const c_void,
     rows: f64,
@@ -829,7 +749,6 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
 ) -> f64 {
     run_store(ptr::null_mut(), 0.0, || {
         if !summary_oid_out.is_null() {
-            // SAFETY: caller provides writable `summary_oid_out`.
             unsafe { summary_oid_out.write(0) };
         }
         let sp = extract_spec(spec)?;
@@ -874,7 +793,6 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
             (sp.key_runs > 0).then_some(sp.key_share),
         );
         if !summary_oid_out.is_null() {
-            // SAFETY: caller provides writable `summary_oid_out`.
             unsafe { summary_oid_out.write(summary_oid) };
         }
         let wk_cost = (pages * crate::storage::store::op_dispatch::SIFT_PREAGG_PAGE_READ_WORK

@@ -1,28 +1,10 @@
-//! Grouped-batch key slot resolution, chunking, update-slice, and presizing for `group::driver`.
-
 use super::GroupDriverOp;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_agg_vexpr::agg_root::group_pack_oid_width;
-use sift_agg_vexpr::group::plan_code_epoch;
-use sift_agg_vexpr::group::plan_wide_chunk;
-use sift_agg_vexpr::group::presize_target;
-use sift_agg_vexpr::group::wide_slice_cap;
-use sift_host::SiftError;
-use sift_simd::agg::hash1;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::hooks::aggk;
-use crate::hooks::group_dist_tiers;
-use crate::hooks::group_filter_use;
-use crate::hooks::sift_rs_group_dist_fused_group;
-use crate::hooks::sift_rs_group_dist_group_rows;
-use crate::hooks::sift_rs_group_rows_split;
-use crate::hooks::sift_tlht_bytes;
-use crate::hooks::vec_int_at;
+use super::fold::{plain_batch_inner, vec_valid_at};
+use super::{CGrpArgs, SIFT_PACK_MAX_KEYS, host_op};
+use crate::hooks::{
+    aggk, group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group,
+    sift_rs_group_dist_group_rows, sift_rs_group_rows_split, sift_tlht_bytes, vec_int_at,
+};
 use crate::hooks::{
     group_batch_chunk_cap as sift_rs_group_batch_chunk_cap,
     group_presize_room as sift_rs_group_presize_room, sift_rs_group_rows_if_over,
@@ -30,8 +12,14 @@ use crate::hooks::{
 };
 use crate::hooks::{sift_lock_compact, sift_lock_set_build, sift_lock_set_rows};
 use crate::hooks::{sift_pack_batch, sift_pack_plan};
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
+use sift_agg_vexpr::agg_root::group_pack_oid_width;
+use sift_agg_vexpr::group::{plan_code_epoch, plan_wide_chunk, presize_target, wide_slice_cap};
+use sift_host::SiftError;
 use sift_pg_agg_abi::acc_group_fast::CSiftInlineKey16;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
@@ -39,19 +27,16 @@ use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftTwoLevelHT};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
-use super::fold::{plain_batch_inner, vec_valid_at};
-use super::{CGrpArgs, SIFT_PACK_MAX_KEYS, host_op};
-
+use sift_pg_base::host_result;
+use sift_simd::agg::hash1;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 fn set_locked(set: &CAggSet) -> bool {
     set.ht.lock_at != 0 && !set.frozen && set.ht.count >= set.ht.lock_at
 }
-
 #[inline]
 fn set_ht_bytes(set: &CAggSet) -> u64 {
     if !set.tlht.is_null() {
-        // SAFETY: `set.tlht` is a live `CSiftTwoLevelHT`.
         unsafe { sift_tlht_bytes(set.tlht.cast::<CSiftTwoLevelHT>()) }
     } else {
         u64::from(set.ht.capacity) * (size_of::<CSiftAggSlot64>() as u64 + 1)
@@ -59,7 +44,6 @@ fn set_ht_bytes(set: &CAggSet) -> u64 {
             + set.ht.arena_cap
     }
 }
-
 #[inline]
 fn set_needs_check(
     g: &CSiftAggGroup,
@@ -73,14 +57,12 @@ fn set_needs_check(
         && u64::from(set.ht.count) + u64::from(chunk_cap) > u64::from(set.ht.grow_at);
     set_ht_bytes(set) != ht_bytes || (!was_near && near) || (g.spilled && near)
 }
-
 unsafe fn code_slots_inner(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     kv: &CSiftVec,
     n: u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (grp, d) = (&mut *g, &*kv.dict.cast::<CSiftGranuleDict>());
         let ncodes = d.n + 1;
@@ -136,14 +118,12 @@ unsafe fn code_slots_inner(
         Ok(())
     }
 }
-
 pub unsafe fn grouped_slots_inner(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     n: u16,
     keyvec: *const *mut CSiftVec,
 ) -> Result<*const u64, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (grp, st) = (&mut *g, &mut *set);
         let k0_ptr = *keyvec.add(st.kidx[0] as usize);
@@ -158,7 +138,6 @@ pub unsafe fn grouped_slots_inner(
             for (i, slot) in kvs.iter_mut().enumerate().take(nk) {
                 *slot = *keyvec.add(st.kidx[i] as usize);
             }
-
             sift_pack_batch(
                 (&raw const st.pack),
                 kvs.as_ptr(),
@@ -167,7 +146,6 @@ pub unsafe fn grouped_slots_inner(
                 grp.hash.as_mut_ptr(),
                 grp.ikey.as_mut_ptr(),
             );
-
             let mut ua = CGrpArgs {
                 g,
                 set,
@@ -218,7 +196,6 @@ pub unsafe fn grouped_slots_inner(
         Ok(grp.hash.as_ptr())
     }
 }
-
 unsafe fn grouped_slice_inner(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -227,7 +204,6 @@ unsafe fn grouped_slice_inner(
     raw_keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (grp, st) = (&mut *g, &mut *set);
         let hash = if st.frozen && st.ht.count == 0 {
@@ -277,14 +253,12 @@ unsafe fn grouped_slice_inner(
         host_op(GroupDriverOp::GidFoldSlice as u32, &mut ga)
     }
 }
-
 unsafe fn batch_rows_inner(
     g: &mut CSiftAggGroup,
     set: &mut CAggSet,
     bs: &CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
 ) -> u16 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let k0_ptr = *keyvec.add(set.kidx[0] as usize);
         let k0 = &*k0_ptr;
@@ -304,7 +278,6 @@ unsafe fn batch_rows_inner(
             return (aggk().mask_to_sel16)(g.sel.as_mut_ptr(), bs.mask.as_ptr(), bs.n_raw);
         }
         let mut hit = [0u64; VEC_WORDS];
-
         sift_lock_set_rows(
             &set.lock,
             k0_ptr,
@@ -315,7 +288,6 @@ unsafe fn batch_rows_inner(
         (aggk().mask_to_sel16)(g.sel.as_mut_ptr(), hit.as_ptr(), bs.n_raw)
     }
 }
-
 fn wide_row_bytes_at(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -323,22 +295,18 @@ fn wide_row_bytes_at(
     argvec: *const *mut CSiftVec,
     row: u16,
 ) -> Result<u64, SiftError> {
-    sift_pg_base::guard::host_out(0u64, |output, eb| {
-        // SAFETY: delegates directly to `sift_rs_group_wide_row_bytes`.
-        unsafe {
-            sift_rs_group_wide_row_bytes(
-                g.cast(),
-                set.cast(),
-                keyvec.cast(),
-                argvec.cast(),
-                row,
-                output,
-                eb,
-            )
-        }
+    sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
+        sift_rs_group_wide_row_bytes(
+            g.cast(),
+            set.cast(),
+            keyvec.cast(),
+            argvec.cast(),
+            row,
+            output,
+            eb,
+        )
     })
 }
-
 unsafe fn grouped_batch_inner(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -347,7 +315,6 @@ unsafe fn grouped_batch_inner(
     raw_keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (grp, st, bsel) = (&mut *g, &mut *set, &*bs);
         let row_cap = if !st.frozen && !set_locked(st) {
@@ -439,7 +406,6 @@ unsafe fn grouped_batch_inner(
         Ok(())
     }
 }
-
 pub unsafe fn update_slice_inner(
     g: *mut CSiftAggGroup,
     mut only: c_int,
@@ -447,7 +413,6 @@ pub unsafe fn update_slice_inner(
     mut keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let grp = &mut *g;
         let arena_cap = grp.tx.cap;
@@ -513,29 +478,25 @@ pub unsafe fn update_slice_inner(
         res
     }
 }
-
 pub fn pack_plan_set(spec: &CSiftAggSpec, set: &mut CAggSet) -> bool {
-    let nk = set.nk.max(0) as usize;
-    if nk > SIFT_PACK_MAX_KEYS {
-        return false;
+    unsafe {
+        let nk = set.nk.max(0) as usize;
+        if nk > SIFT_PACK_MAX_KEYS {
+            return false;
+        }
+        let mut width = [0u8; SIFT_AGG_MAX_KEYS];
+        let mut sign = [false; SIFT_AGG_MAX_KEYS];
+        for i in 0..nk {
+            let typid = (*spec.key.add(set.kidx[i] as usize)).typid;
+            let (w, s) = group_pack_oid_width(typid);
+            width[i] = w;
+            sign[i] = s;
+        }
+        sift_pack_plan(width.as_ptr(), sign.as_ptr(), set.nk, (&raw mut set.pack))
     }
-    let mut width = [0u8; SIFT_AGG_MAX_KEYS];
-    let mut sign = [false; SIFT_AGG_MAX_KEYS];
-    for i in 0..nk {
-        // SAFETY: `set.kidx[i]` is within `0..spec.nkeys`.
-        let typid = unsafe { (*spec.key.add(set.kidx[i] as usize)).typid };
-        let (w, s) = group_pack_oid_width(typid);
-        width[i] = w;
-        sign[i] = s;
-    }
-    // SAFETY: `sift_pack_plan` reads `nk` items from `width`/`sign` and writes `set.pack`.
-    unsafe { sift_pack_plan(width.as_ptr(), sign.as_ptr(), set.nk, (&raw mut set.pack)) }
 }
-
 pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Result<(), SiftError> {
-    // SAFETY: `g`, `set`, and `spec` are valid.
     let (grp, st) = unsafe { (&*g, &mut *set) };
-    // SAFETY: caller upholds C-ABI pointer and bounds invariants.
     let spec = unsafe { &*grp.spec };
     let filtered = !spec.indexqual.is_null() || !spec.vqual.is_null() || !spec.jsonqual.is_null();
     let max_presize = if filtered {
@@ -543,7 +504,6 @@ pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Res
     } else {
         sift_agg_vexpr::group::SET_PRESIZE_MAX
     };
-    // SAFETY: `sift_rs_group_presize_room` is a pure read of `g` and `set`.
     let room = unsafe { sift_rs_group_presize_room(g.cast(), set.cast(), max_presize) };
     let target = presize_target(spec.groups_est, grp.nsets, filtered, room, st.nk);
     if target > 0 {

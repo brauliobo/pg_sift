@@ -1,26 +1,17 @@
-//! FFI bridge for `sift-f2-compact::{vac_orch,vac_maint_exec}` backing
-//! `src/col/f2/vacuum/maint.c` via a single-switch `SIFT_HOST_TRY` dispatcher.
-
-use crate::f2::storage::common::compact_visit;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_f2_compact::visit::CompactVisit;
-
-use sift_f2_compact::vac::maint_exec::MaintStepCtx;
-use sift_f2_compact::vac::maint_exec::MaintStepHost;
-use sift_f2_compact::vac::maint_exec::run_maint_step;
-use sift_f2_compact::vac::maint_exec::run_note_flushes;
-use sift_f2_compact::vac::orch::CompactWalkHost;
-use sift_f2_compact::vac::orch::VacMaintCursor;
-use sift_f2_compact::vac::orch::VacPartInfo;
-use sift_f2_compact::vac::orch::maint_job_of;
-use sift_f2_compact::vac::orch::resolve_compact_policy;
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::common::compact_visit;
 use crate::f2::storage::common::invalid_err;
 use crate::guard::opt_slice;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_f2_compact::vac::maint_exec::{
+    MaintStepCtx, MaintStepHost, run_maint_step, run_note_flushes,
+};
+use sift_f2_compact::vac::orch::{
+    CompactWalkHost, VacMaintCursor, VacPartInfo, maint_job_of, resolve_compact_policy,
+};
+use sift_f2_compact::visit::CompactVisit;
+use sift_host::SiftError;
 /// Uniform 64-byte op message for single-switch PG host dispatchers (`vacuum/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -39,7 +30,6 @@ pub struct CW14VacOp {
     pub cp0: *const c_void,
     pub p0: *mut c_void,
 }
-
 impl Default for CW14VacOp {
     fn default() -> Self {
         Self {
@@ -59,7 +49,6 @@ impl Default for CW14VacOp {
         }
     }
 }
-
 /// C-ABI mirror of `SiftMaintCursor` (`src/core/maint/ffi.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -72,8 +61,6 @@ pub struct CSiftMaintCursor {
     pub _pad: u8,
     pub compact_part: u64,
 }
-
-/// C-ABI context for `sift_rs_vac_maint_step`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CW14MaintStepIn {
@@ -93,12 +80,9 @@ pub struct CW14MaintStepIn {
     pub worker_paced: bool,
     pub _pad: [u8; 3],
 }
-
 const _: () = assert!(core::mem::size_of::<CW14VacOp>() == 64);
 const _: () = assert!(core::mem::size_of::<CSiftMaintCursor>() == 56);
-
 use crate::f2::storage::compact::runner::vac::maint_api::vac_maint_op_try;
-
 #[inline]
 pub(crate) fn entry_to_info(e: &CSiftPartitionEntry) -> VacPartInfo {
     VacPartInfo {
@@ -114,7 +98,6 @@ pub(crate) fn entry_to_info(e: &CSiftPartitionEntry) -> VacPartInfo {
         pend_del_blk: e.pend_del_blk,
     }
 }
-
 #[inline]
 fn cur_to_c(c: &VacMaintCursor) -> CSiftMaintCursor {
     CSiftMaintCursor {
@@ -127,7 +110,6 @@ fn cur_to_c(c: &VacMaintCursor) -> CSiftMaintCursor {
         compact_part: c.compact_part,
     }
 }
-
 #[inline]
 fn cur_from_c(c: &CSiftMaintCursor) -> VacMaintCursor {
     VacMaintCursor {
@@ -139,19 +121,15 @@ fn cur_from_c(c: &CSiftMaintCursor) -> VacMaintCursor {
         compact_part: c.compact_part,
     }
 }
-
 fn call_maint(ctx: *mut c_void, op: c_int, mut m: CW14VacOp) -> Result<CW14VacOp, SiftError> {
-    // SAFETY: dispatches directly to Rust `vac_maint_op_try`.
     unsafe { vac_maint_op_try(ctx, op, &mut m)? };
     Ok(m)
 }
-
 struct PgMaintHost {
     ctx: *mut c_void,
     last_raw: Vec<CSiftPartitionEntry>,
     fresh_raw: CSiftPartitionEntry,
 }
-
 impl PgMaintHost {
     fn raw_for(&self, e: &VacPartInfo) -> CSiftPartitionEntry {
         if self.fresh_raw.part_id == e.part_id && self.fresh_raw.key_lo == e.key_lo {
@@ -163,7 +141,6 @@ impl PgMaintHost {
             .copied()
             .unwrap_or(self.fresh_raw)
     }
-
     fn read_entries_op(
         &mut self,
         whole: bool,
@@ -178,7 +155,6 @@ impl PgMaintHost {
                 ..Default::default()
             },
         )?;
-        // SAFETY: `r.p0` holds `r.i0` entries allocated by C dispatcher.
         let slice = unsafe { opt_slice(r.p0.cast::<CSiftPartitionEntry>(), r.i0.max(0) as usize) };
         self.last_raw = slice.to_vec();
         let infos = self.last_raw.iter().map(entry_to_info).collect();
@@ -192,7 +168,6 @@ impl PgMaintHost {
         )?;
         Ok(infos)
     }
-
     fn check_part(&mut self, e: &VacPartInfo, kind: c_int) -> Result<CW14VacOp, SiftError> {
         let raw = self.raw_for(e);
         call_maint(
@@ -206,12 +181,10 @@ impl PgMaintHost {
         )
     }
 }
-
 impl CompactWalkHost for PgMaintHost {
     fn visit(&mut self, visit: CompactVisit) {
         compact_visit(visit);
     }
-
     fn read_batch(
         &mut self,
         whole: bool,
@@ -224,7 +197,6 @@ impl CompactWalkHost for PgMaintHost {
         part_id: u64,
         key_lo: &[u8; 40],
     ) -> Result<Option<VacPartInfo>, SiftError> {
-        // SAFETY: zero-init C struct.
         let mut fresh: CSiftPartitionEntry = unsafe { core::mem::zeroed() };
         let r = call_maint(
             self.ctx,
@@ -348,7 +320,6 @@ impl CompactWalkHost for PgMaintHost {
         .b0)
     }
 }
-
 impl MaintStepHost for PgMaintHost {
     fn read_claim_entries(&mut self) -> Result<Vec<VacPartInfo>, SiftError> {
         self.read_entries_op(false, ptr::null())
@@ -595,11 +566,6 @@ impl MaintStepHost for PgMaintHost {
         res
     }
 }
-
-/// Runs the complete `sift_f2_maint_step` state machine (`maint.c`).
-///
-/// # Safety
-/// Input/output pointers must be valid.
 pub(crate) unsafe fn sift_rs_vac_maint_step(
     host_ctx: *mut c_void,
     in_ctx: *const CW14MaintStepIn,
@@ -608,48 +574,41 @@ pub(crate) unsafe fn sift_rs_vac_maint_step(
     standby_out: *mut bool,
     note_ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: `in_ctx` validated non-null.
-    let c = unsafe { in_ctx.as_ref() }.ok_or_else(|| invalid_err("null in_ctx"))?;
-    if step_out.is_null() || job_out.is_null() || standby_out.is_null() || note_ok_out.is_null() {
-        return Err(invalid_err("null maint_step out"));
-    }
-    let ctx = MaintStepCtx {
-        kind: c.kind,
-        tier: c.tier,
-        db: c.db,
-        part_id: c.part_id,
-        enqueued_at: c.enqueued_at,
-        cursor: cur_from_c(&c.cursor),
-        is_index: c.is_index,
-        indisvalid: c.indisvalid,
-        keep_dead: c.keep_dead,
-        vacuum_truncate: c.vacuum_truncate,
-        worker_paced: c.worker_paced,
-        l0_threshold: c.l0_threshold,
-        budget: c.budget,
-        started_bytes: c.started_bytes,
-    };
-    let mut host = PgMaintHost {
-        ctx: host_ctx,
-        last_raw: Vec::new(),
-        // SAFETY: zero-init placeholder.
-        fresh_raw: unsafe { core::mem::zeroed() },
-    };
-    let out = run_maint_step(&mut host, &ctx)?;
-    // SAFETY: output pointers non-null.
     unsafe {
+        let c = in_ctx.as_ref().ok_or_else(|| invalid_err("null in_ctx"))?;
+        if step_out.is_null() || job_out.is_null() || standby_out.is_null() || note_ok_out.is_null()
+        {
+            return Err(invalid_err("null maint_step out"));
+        }
+        let ctx = MaintStepCtx {
+            kind: c.kind,
+            tier: c.tier,
+            db: c.db,
+            part_id: c.part_id,
+            enqueued_at: c.enqueued_at,
+            cursor: cur_from_c(&c.cursor),
+            is_index: c.is_index,
+            indisvalid: c.indisvalid,
+            keep_dead: c.keep_dead,
+            vacuum_truncate: c.vacuum_truncate,
+            worker_paced: c.worker_paced,
+            l0_threshold: c.l0_threshold,
+            budget: c.budget,
+            started_bytes: c.started_bytes,
+        };
+        let mut host = PgMaintHost {
+            ctx: host_ctx,
+            last_raw: Vec::new(),
+            fresh_raw: core::mem::zeroed(),
+        };
+        let out = run_maint_step(&mut host, &ctx)?;
         *step_out = out.step;
         *job_out = out.job_kind;
         *standby_out = out.standby_skipped;
         *note_ok_out = out.note_ok;
+        Ok(())
     }
-    Ok(())
 }
-
-/// Runs `sift_f2_maint_note_flushes` over `entries[0..n)` (`maint.c`).
-///
-/// # Safety
-/// `entries` holds `n` entries; `waits_out` writable.
 pub(crate) unsafe fn sift_rs_vac_note_flushes(
     host_ctx: *mut c_void,
     entries: *const CSiftPartitionEntry,
@@ -658,88 +617,83 @@ pub(crate) unsafe fn sift_rs_vac_note_flushes(
     settle_min: u32,
     waits_out: *mut bool,
 ) -> Result<(), SiftError> {
-    if waits_out.is_null() {
-        return Err(invalid_err("null waits_out"));
+    unsafe {
+        if waits_out.is_null() {
+            return Err(invalid_err("null waits_out"));
+        }
+        let es = opt_slice(entries, n.max(0) as usize);
+        let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
+        let waits = run_note_flushes(
+            &infos,
+            l0_threshold,
+            settle_min,
+            |i| {
+                call_maint(
+                    host_ctx,
+                    40,
+                    CW14VacOp {
+                        i0: i as i32,
+                        ..Default::default()
+                    },
+                )?;
+                Ok(())
+            },
+            |i| {
+                Ok(call_maint(
+                    host_ctx,
+                    41,
+                    CW14VacOp {
+                        i0: i as i32,
+                        ..Default::default()
+                    },
+                )?
+                .b0)
+            },
+            |i| {
+                let r = call_maint(
+                    host_ctx,
+                    42,
+                    CW14VacOp {
+                        i0: i as i32,
+                        ..Default::default()
+                    },
+                )?;
+                Ok(r.b0.then_some((r.i0, r.u0)))
+            },
+            |i, kind, tier, urg, hor| {
+                call_maint(
+                    host_ctx,
+                    43,
+                    CW14VacOp {
+                        i0: i as i32,
+                        i1: kind,
+                        u32_0: urg,
+                        u0: hor,
+                        i64_0: i64::from(tier),
+                        b0: true,
+                        ..Default::default()
+                    },
+                )?;
+                Ok(())
+            },
+            |i, kind| {
+                call_maint(
+                    host_ctx,
+                    43,
+                    CW14VacOp {
+                        i0: i as i32,
+                        i1: kind,
+                        b0: false,
+                        ..Default::default()
+                    },
+                )?;
+                Ok(())
+            },
+        )?;
+        *waits_out = waits;
+        Ok(())
     }
-    // SAFETY: `entries` holds `n` entries.
-    let es = unsafe { opt_slice(entries, n.max(0) as usize) };
-    let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
-    let waits = run_note_flushes(
-        &infos,
-        l0_threshold,
-        settle_min,
-        |i| {
-            call_maint(
-                host_ctx,
-                40,
-                CW14VacOp {
-                    i0: i as i32,
-                    ..Default::default()
-                },
-            )?;
-            Ok(())
-        },
-        |i| {
-            Ok(call_maint(
-                host_ctx,
-                41,
-                CW14VacOp {
-                    i0: i as i32,
-                    ..Default::default()
-                },
-            )?
-            .b0)
-        },
-        |i| {
-            let r = call_maint(
-                host_ctx,
-                42,
-                CW14VacOp {
-                    i0: i as i32,
-                    ..Default::default()
-                },
-            )?;
-            Ok(r.b0.then_some((r.i0, r.u0)))
-        },
-        |i, kind, tier, urg, hor| {
-            call_maint(
-                host_ctx,
-                43,
-                CW14VacOp {
-                    i0: i as i32,
-                    i1: kind,
-                    u32_0: urg,
-                    u0: hor,
-                    i64_0: i64::from(tier),
-                    b0: true,
-                    ..Default::default()
-                },
-            )?;
-            Ok(())
-        },
-        |i, kind| {
-            call_maint(
-                host_ctx,
-                43,
-                CW14VacOp {
-                    i0: i as i32,
-                    i1: kind,
-                    b0: false,
-                    ..Default::default()
-                },
-            )?;
-            Ok(())
-        },
-    )?;
-    // SAFETY: `waits_out` is non-null.
-    unsafe { *waits_out = waits };
-    Ok(())
 }
-
-/// Resolves compact policy (`sift_f2_compact_policy`) or job kind (`job_of`).
-///
-/// # Safety
-/// Output pointers checked non-null before write.
 pub(crate) unsafe fn sift_rs_vac_policy_and_job(
     raw_l0_threshold: c_int,
     raw_dead_scale: f64,
@@ -750,7 +704,6 @@ pub(crate) unsafe fn sift_rs_vac_policy_and_job(
     job_out: *mut c_int,
 ) -> Result<(), SiftError> {
     let (thr, sc) = resolve_compact_policy(raw_l0_threshold, raw_dead_scale, pct, 10);
-    // SAFETY: output pointers checked non-null.
     unsafe {
         sift_pg_base::guard::write_opt(l0_out, thr);
         sift_pg_base::guard::write_opt(scale_out, sc);

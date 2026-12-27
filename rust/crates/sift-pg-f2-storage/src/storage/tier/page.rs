@@ -1,12 +1,5 @@
-//! C-ABI FFI exports for Format 2 tier directory page formatting & validation
-//! (`src/core/f2/tier.c`), backed by `sift_f2_wire`.
-
 use core::ffi::c_int;
 use core::{ptr, slice};
-
-// "TRDR"
-// SizeOfPageHeaderData
-
 /// Exact 96-byte C-ABI mirror of `SiftTierPartRef` in `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -24,24 +17,19 @@ pub struct CTierPartRef {
     pub expires_at: i64,
     pub tail: [u8; 24],
 }
-
-/// Binary-searches `refs[0..n)` sorted by `part_gen` (`sift_tier_refs_find`).
-///
-/// # Safety
-/// `refs` holds `n` readable `CTierPartRef` entries when `n > 0`.
 pub(crate) unsafe fn sift_tier_refs_find(
     refs: *const CTierPartRef,
     n: c_int,
     part_gen: u64,
 ) -> *const CTierPartRef {
-    if n <= 0 || refs.is_null() {
-        return ptr::null();
-    }
-    // SAFETY: caller guarantees `refs` holds `n` readable entries.
-    let s = unsafe { slice::from_raw_parts(refs, n as usize) };
-    match s.binary_search_by_key(&part_gen, |r| r.part_gen) {
-        // SAFETY: `idx < n`.
-        Ok(idx) => unsafe { refs.add(idx) },
-        Err(_) => ptr::null(),
+    unsafe {
+        if n <= 0 || refs.is_null() {
+            return ptr::null();
+        }
+        let s = slice::from_raw_parts(refs, n as usize);
+        match s.binary_search_by_key(&part_gen, |r| r.part_gen) {
+            Ok(idx) => refs.add(idx),
+            Err(_) => ptr::null(),
+        }
     }
 }

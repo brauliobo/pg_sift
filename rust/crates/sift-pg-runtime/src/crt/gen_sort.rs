@@ -1,15 +1,10 @@
-//! Full Rust `AggGenSort` (`RustGenSort`) implementation replacing `agg_plan_gen_sort.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift_col_am::gen_sort` and flat PG C-API leaves.
-
+use crate::crt::host_cb::pg_op;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_agg_group::osa::tdigest::TDigest;
 use sift_col_am::gen_sort::{GenSortHost, GenSortState, PctF8Rec, assign_vcols};
 use sift_host::SiftError;
-
-use crate::crt::host_cb::pg_op;
 use sift_pg_agg_exec::compat::execution_kernels::pct::{
     sift_agg_pct_disc_pos, sift_agg_pct_interpolate, sift_agg_pct_positions,
 };
@@ -18,12 +13,9 @@ use sift_pg_agg_exec::s1_gen::{
     CAggAcc, CAggGen, CAggGenAggHead, gen_advance, gen_final, gen_keep_result,
 };
 use sift_pg_agg_plan::plan::s1::host::{s1_ast_q, s1_exec_6, s1_exec_q};
-
 const INT4_LESS_OPERATOR: u32 = 97;
 const SIFT_CUT_RANK_INT: i32 = sift_pg_base::abi::consts::SIFT_CUT_RANK as i32;
 const SIFT_CUT_DENSE: i32 = 3;
-
-/// Full Rust owner of `AggGenSort` (returned as opaque `AggGenSort *` to C callers).
 pub(crate) struct RustGenSort {
     ga: u64,
     weighted: bool,
@@ -55,7 +47,6 @@ pub(crate) struct RustGenSort {
     state: GenSortState,
     tds: Vec<Option<TDigest>>,
 }
-
 struct SortRunHost<'a> {
     ag: u64,
     s: &'a mut RustGenSort,
@@ -66,26 +57,21 @@ struct SortRunHost<'a> {
     args: Vec<u64>,
     nulls: Vec<bool>,
 }
-
 impl SortRunHost<'_> {
     fn acc_ptr(&self, sid: u32) -> *mut CAggAcc {
-        // SAFETY: caller guarantees `sid < self.nsid`.
         unsafe { *self.accs.add(sid as usize) }
     }
-
     fn raw_file_io(&self, ptr: u64, count: usize, subop: i64) -> Result<(), SiftError> {
         let bytes = (count * size_of::<PctF8Rec>()) as u64;
         let _ = s1_exec_q(4, self.s.raw_file, ptr, bytes, 0, subop)?;
         Ok(())
     }
-
     fn fetch_dcol(&self, i: usize) -> Result<(u64, bool), SiftError> {
         let att = (self.s.base + 1 + self.s.dcol[i]) as u64;
         let out = s1_exec_q(2, self.s.get, att, 0, 0, 8)?;
         Ok((out[0], out[1] != 0))
     }
 }
-
 impl GenSortHost for SortRunHost<'_> {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         let _ = s1_exec_q(1, 0, 0, 0, 0, 5)?;
@@ -178,7 +164,6 @@ impl GenSortHost for SortRunHost<'_> {
         if out[0] == 0 {
             return Ok(None);
         }
-        // SAFETY: `out[1]` points to a readable 16-byte `PctF8Rec` in bsort buffer.
         let rec = unsafe { core::ptr::read_unaligned(out[1] as usize as *const PctF8Rec) };
         Ok(Some(rec))
     }
@@ -191,7 +176,6 @@ impl GenSortHost for SortRunHost<'_> {
             return Ok(None);
         }
         let p = self.acc_ptr(sid);
-        // SAFETY: non-null entry points to a valid `CAggAcc`.
         Ok(unsafe { p.as_ref() }.map(|a| a.aux))
     }
     fn pct_disc_pos(&mut self, frac: f64, n: i64) -> Result<i64, SiftError> {
@@ -199,7 +183,6 @@ impl GenSortHost for SortRunHost<'_> {
     }
     fn pct_positions(&mut self, frac: f64, n: i64) -> Result<(i64, i64), SiftError> {
         let (mut lo, mut hi) = (0i64, 0i64);
-        // SAFETY: valid writable stack pointers.
         unsafe { sift_agg_pct_positions(frac, n, &mut lo, &mut hi) };
         Ok((lo, hi))
     }
@@ -276,7 +259,6 @@ impl GenSortHost for SortRunHost<'_> {
     }
     fn finish_group(&mut self, sid: u32) -> Result<(), SiftError> {
         gen_final(self.ag, self.s.ga, self.acc_ptr(sid))?;
-        // SAFETY: `self.s.ga` is a valid `CAggGenAggHead`.
         let ga_cx = unsafe { (*(self.s.ga as usize as *const CAggGenAggHead)).cx } as usize as u64;
         let _ = s1_exec_q(3, ga_cx, 0, 0, 0, 2)?;
         Ok(())
@@ -343,7 +325,6 @@ impl GenSortHost for SortRunHost<'_> {
             self.args.as_ptr(),
             self.nulls.as_ptr(),
         )?;
-        // SAFETY: `self.ag` is a valid `CAggGen`.
         let tmp = unsafe { (*(self.ag as usize as *const CAggGen)).tmp } as usize as u64;
         let _ = s1_exec_q(3, tmp, 0, 0, 0, 1)?;
         Ok(())
@@ -378,20 +359,12 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(())
     }
 }
-
-/// Drop callback passed to `sift_rs_own`.
-///
-/// # Safety
-/// `ptr` must be null or returned by `Box::into_raw(Box::new(RustGenSort))`, freed once.
 unsafe extern "C" fn rust_gensort_drop(ptr: *mut c_void) {
     if !ptr.is_null() {
-        // SAFETY: created by `Box::into_raw` in `gensort_begin`.
         let _ = unsafe { Box::from_raw(ptr.cast::<RustGenSort>()) };
     }
 }
-
 pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let scx = s1_exec_q(1, cx, c"sift agg sort".as_ptr() as usize as u64, 0, 0, 6)?[0];
         let old = s1_exec_q(1, scx, 0, 0, 0, 7)?[0];
@@ -403,8 +376,7 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
         let sl = info[3];
         let f4 = s1_exec_6(7, [ga, 0, 0, 0, 0, 0], 4, 0)?[1];
         let gah = &*(ga as usize as *const CAggGenAggHead);
-        let nargs = gah.nargs as usize;
-        let ntrans = gah.ntrans as usize;
+        let (nargs, ntrans) = (gah.nargs as usize, gah.ntrans as usize);
         let rbyval = (f4 & 1) != 0;
         let rlen = ((f4 >> 16) & 0xffff) as u16 as i16;
         let aref = gah.r#ref as usize as u64;
@@ -606,7 +578,6 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
         Ok(raw)
     }
 }
-
 pub fn gensort_put_weighted(
     s_u64: u64,
     sid: u32,
@@ -614,7 +585,6 @@ pub fn gensort_put_weighted(
     nulls: *const bool,
     count: i64,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let s = &mut *(s_u64 as usize as *mut RustGenSort);
         if s.raw_f8 {
@@ -660,7 +630,6 @@ pub fn gensort_put_weighted(
         Ok(())
     }
 }
-
 pub fn gensort_drain(
     ag: u64,
     ga: u64,
@@ -668,42 +637,40 @@ pub fn gensort_drain(
     accs: *const *mut CAggAcc,
     nsid: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: `s_u64` is a valid `RustGenSort` pointer.
-    let s = unsafe { &mut *(s_u64 as usize as *mut RustGenSort) };
-    let mut init_args = vec![0u64; s.nargs.max(1)];
-    let mut init_nulls = vec![false; s.nargs.max(1)];
-    // SAFETY: `ga` is a valid `CAggGenAggHead`.
-    let gah = unsafe { &*(ga as usize as *const CAggGenAggHead) };
-    for (k, a) in unsafe { sift_pg_base::guard::opt_slice(gah.arg, s.nargs) }
-        .iter()
-        .enumerate()
-    {
-        init_args[k] = a.k;
-        init_nulls[k] = a.knull;
+    unsafe {
+        let s = &mut *(s_u64 as usize as *mut RustGenSort);
+        let mut init_args = vec![0u64; s.nargs.max(1)];
+        let mut init_nulls = vec![false; s.nargs.max(1)];
+        let gah = &*(ga as usize as *const CAggGenAggHead);
+        for (k, a) in sift_pg_base::guard::opt_slice(gah.arg, s.nargs)
+            .iter()
+            .enumerate()
+        {
+            init_args[k] = a.k;
+            init_nulls[k] = a.knull;
+        }
+        let mut st = core::mem::replace(
+            &mut s.state,
+            GenSortState::new(
+                false, false, false, false, false, false, false, 0.0, 0, 0, 0,
+            ),
+        );
+        let mut host = SortRunHost {
+            ag,
+            s,
+            each_fn: 0,
+            each_arg: 0,
+            accs,
+            nsid,
+            args: init_args,
+            nulls: init_nulls,
+        };
+        let res = st.drain(&mut host, nsid);
+        host.s.state = st;
+        res
     }
-    let mut st = core::mem::replace(
-        &mut s.state,
-        GenSortState::new(
-            false, false, false, false, false, false, false, 0.0, 0, 0, 0,
-        ),
-    );
-    let mut host = SortRunHost {
-        ag,
-        s,
-        each_fn: 0,
-        each_arg: 0,
-        accs,
-        nsid,
-        args: init_args,
-        nulls: init_nulls,
-    };
-    let res = st.drain(&mut host, nsid);
-    host.s.state = st;
-    res
 }
-
 pub fn gensort_each(s_u64: u64, each_fn: u64, each_arg: u64) -> Result<(), SiftError> {
-    // SAFETY: `s_u64` is a valid `RustGenSort` pointer.
     let s = unsafe { &mut *(s_u64 as usize as *mut RustGenSort) };
     let mut st = core::mem::replace(
         &mut s.state,
@@ -725,31 +692,30 @@ pub fn gensort_each(s_u64: u64, each_fn: u64, each_arg: u64) -> Result<(), SiftE
     host.s.state = st;
     res
 }
-
 pub fn gensort_end(s_u64: u64) -> Result<(), SiftError> {
-    if s_u64 == 0 {
-        return Ok(());
+    unsafe {
+        if s_u64 == 0 {
+            return Ok(());
+        }
+        let s = &mut *(s_u64 as usize as *mut RustGenSort);
+        let (rf, own, ts, put, get, cx) = (s.raw_file, s.own, s.ts, s.put, s.get, s.cx);
+        if rf != 0 {
+            let _ = s1_exec_q(4, rf, 0, 0, 0, 1)?;
+        }
+        if own != 0 {
+            let _ = s1_exec_q(6, own, 0, 0, 0, 11)?;
+        }
+        rust_gensort_drop(s_u64 as usize as *mut c_void);
+        if ts != 0 {
+            let _ = s1_exec_q(6, ts, 0, 0, 0, 8)?;
+        }
+        if put != 0 {
+            let _ = s1_exec_q(2, put, 0, 0, 0, 5)?;
+        }
+        if get != 0 {
+            let _ = s1_exec_q(2, get, 0, 0, 0, 5)?;
+        }
+        let _ = s1_exec_q(1, cx, 0, 0, 0, 3)?;
+        Ok(())
     }
-    // SAFETY: `s_u64` is owned by `s->own` (which we detach before dropping).
-    let s = unsafe { &mut *(s_u64 as usize as *mut RustGenSort) };
-    let (rf, own, ts, put, get, cx) = (s.raw_file, s.own, s.ts, s.put, s.get, s.cx);
-    if rf != 0 {
-        let _ = s1_exec_q(4, rf, 0, 0, 0, 1)?;
-    }
-    if own != 0 {
-        let _ = s1_exec_q(6, own, 0, 0, 0, 11)?;
-    }
-    // SAFETY: detached from `s->own`, dropping once.
-    unsafe { rust_gensort_drop(s_u64 as usize as *mut c_void) };
-    if ts != 0 {
-        let _ = s1_exec_q(6, ts, 0, 0, 0, 8)?;
-    }
-    if put != 0 {
-        let _ = s1_exec_q(2, put, 0, 0, 0, 5)?;
-    }
-    if get != 0 {
-        let _ = s1_exec_q(2, get, 0, 0, 0, 5)?;
-    }
-    let _ = s1_exec_q(1, cx, 0, 0, 0, 3)?;
-    Ok(())
 }

@@ -1,5 +1,3 @@
-//! Format 2 aggregation PostgreSQL leaf ops, bridges, and trampolines.
-
 pub mod ops;
 pub mod pg_context;
 pub use pg_context as pg_bridge_a;

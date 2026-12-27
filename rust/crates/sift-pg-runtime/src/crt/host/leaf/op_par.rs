@@ -1,104 +1,44 @@
-//! runtime, IO, writer, stream-reader, parbuild, and init orchestration in Rust.
-
+use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
+use crate::crt::host::CastPtrExt;
+use crate::crt::host::cb_sql::{
+    PREV_GUARD_START, PREV_OA_HOOK, cache_assign_cb, cache_reclaim_cb, cache_xact_cb, entry_finish,
+    entry_start, forget_del_files, forget_sub_files, guard_exec_start, index_retire_begin,
+    index_retire_xact, object_access, per_node, per_plan, subxact_entry, xact_entry,
+};
 use crate::crt::host::pg;
+use crate::crt::host::pg_syms::{
+    ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, CParCommonHead, CSiftParLeader, CSiftParWorker,
+    DefineCustomBoolVariable, DefineCustomIntVariable, DefineCustomStringVariable,
+    ExecutorFinish_hook, ExecutorRun_hook, ExecutorStart_hook, GUC_DISALLOW_IN_AUTO_FILE,
+    GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE,
+    GUC_UNIT_KB, GUC_UNIT_MS, IsTransactionState, MAX_KILOBYTES, PGC_S_OVERRIDE, PGC_SIGHUP,
+    PGC_SUSET, PGC_USERSET, ProcessUtility_hook, ROW_EXCLUSIVE_LOCK, RegisterSubXactCallback,
+    RegisterXactCallback, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_MAINT_MAX_WORKERS,
+    SetConfigOption, create_upper_paths_hook, object_access_hook, on_proc_exit, planner_hook,
+    set_join_pathlist_hook, set_rel_pathlist_hook, sift_backend_cache_kb, sift_col_track_init,
+    sift_library_build, sift_log_min_duration, sift_maint_assign_max_workers,
+    sift_maint_aux_workers, sift_max_maint_workers_val, sift_max_server_memory_usage,
+    sift_r3_before_hooks, sift_r3_pg_explain_init, sift_r3_pg_rel_info_hook_sync,
+    sift_r3_session_build_val, sift_r3_sift_hooks, sift_shared_cache_kb, table_close,
+};
+use crate::f1::ks::rel::sift_keystore_init;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
 use sift_abi::{HostParallelLeader, SiftErrBuf, SiftStatus};
-
-use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
-use crate::crt::host::cb_sql::PREV_GUARD_START;
-use crate::crt::host::cb_sql::PREV_OA_HOOK;
-use crate::crt::host::cb_sql::cache_assign_cb;
-use crate::crt::host::cb_sql::cache_reclaim_cb;
-use crate::crt::host::cb_sql::cache_xact_cb;
-use crate::crt::host::cb_sql::entry_finish;
-use crate::crt::host::cb_sql::entry_start;
-use crate::crt::host::cb_sql::forget_del_files;
-use crate::crt::host::cb_sql::forget_sub_files;
-use crate::crt::host::cb_sql::guard_exec_start;
-use crate::crt::host::cb_sql::index_retire_begin;
-use crate::crt::host::cb_sql::index_retire_xact;
-use crate::crt::host::cb_sql::object_access;
-use crate::crt::host::cb_sql::per_node;
-use crate::crt::host::cb_sql::per_plan;
-use crate::crt::host::cb_sql::subxact_entry;
-use crate::crt::host::cb_sql::xact_entry;
-use crate::crt::host::pg_syms::ACCESS_EXCLUSIVE_LOCK;
-use crate::crt::host::pg_syms::ACCESS_SHARE_LOCK;
-use crate::crt::host::pg_syms::CParCommonHead;
-use crate::crt::host::pg_syms::CSiftParLeader;
-use crate::crt::host::pg_syms::CSiftParWorker;
-use crate::crt::host::pg_syms::DefineCustomBoolVariable;
-use crate::crt::host::pg_syms::DefineCustomIntVariable;
-use crate::crt::host::pg_syms::DefineCustomStringVariable;
-use crate::crt::host::pg_syms::ExecutorFinish_hook;
-use crate::crt::host::pg_syms::ExecutorRun_hook;
-use crate::crt::host::pg_syms::ExecutorStart_hook;
-use crate::crt::host::pg_syms::GUC_DISALLOW_IN_AUTO_FILE;
-use crate::crt::host::pg_syms::GUC_DISALLOW_IN_FILE;
-use crate::crt::host::pg_syms::GUC_NO_RESET;
-use crate::crt::host::pg_syms::GUC_NO_RESET_ALL;
-use crate::crt::host::pg_syms::GUC_NO_SHOW_ALL;
-use crate::crt::host::pg_syms::GUC_NOT_IN_SAMPLE;
-use crate::crt::host::pg_syms::GUC_UNIT_KB;
-use crate::crt::host::pg_syms::GUC_UNIT_MS;
-use crate::crt::host::pg_syms::IsTransactionState;
-use crate::crt::host::pg_syms::MAX_KILOBYTES;
-use crate::crt::host::pg_syms::PGC_S_OVERRIDE;
-use crate::crt::host::pg_syms::PGC_SIGHUP;
-use crate::crt::host::pg_syms::PGC_SUSET;
-use crate::crt::host::pg_syms::PGC_USERSET;
-use crate::crt::host::pg_syms::ProcessUtility_hook;
-use crate::crt::host::pg_syms::ROW_EXCLUSIVE_LOCK;
-use crate::crt::host::pg_syms::RegisterSubXactCallback;
-use crate::crt::host::pg_syms::RegisterXactCallback;
-use crate::crt::host::pg_syms::SHARE_LOCK;
-use crate::crt::host::pg_syms::SHARE_UPDATE_EXCLUSIVE_LOCK;
-use crate::crt::host::pg_syms::SIFT_MAINT_MAX_WORKERS;
-use crate::crt::host::pg_syms::SetConfigOption;
-use crate::crt::host::pg_syms::create_upper_paths_hook;
-use crate::crt::host::pg_syms::object_access_hook;
-use crate::crt::host::pg_syms::on_proc_exit;
-use crate::crt::host::pg_syms::planner_hook;
-use crate::crt::host::pg_syms::set_join_pathlist_hook;
-use crate::crt::host::pg_syms::set_rel_pathlist_hook;
-use crate::crt::host::pg_syms::sift_backend_cache_kb;
-use crate::crt::host::pg_syms::sift_col_track_init;
-use crate::crt::host::pg_syms::sift_library_build;
-use crate::crt::host::pg_syms::sift_log_min_duration;
-use crate::crt::host::pg_syms::sift_maint_assign_max_workers;
-use crate::crt::host::pg_syms::sift_maint_aux_workers;
-use crate::crt::host::pg_syms::sift_max_maint_workers_val;
-use crate::crt::host::pg_syms::sift_max_server_memory_usage;
-use crate::crt::host::pg_syms::sift_r3_before_hooks;
-use crate::crt::host::pg_syms::sift_r3_pg_explain_init;
-use crate::crt::host::pg_syms::sift_r3_pg_rel_info_hook_sync;
-use crate::crt::host::pg_syms::sift_r3_session_build_val;
-use crate::crt::host::pg_syms::sift_r3_sift_hooks;
-use crate::crt::host::pg_syms::sift_shared_cache_kb;
-use crate::crt::host::pg_syms::table_close;
-use crate::f1::ks::rel::sift_keystore_init;
-
-use crate::crt::host::CastPtrExt;
-
 const SIFT_PAR_KEY_SHARED: u64 = 1;
 const SIFT_PAR_KEY_PARTS: u64 = 2;
 const SIFT_PAR_KEY_SNAPSHOT: u64 = 3;
 const SIFT_PAR_KEY_WALUSAGE: u64 = 4;
 const SIFT_PAR_KEY_BUFFERUSAGE: u64 = 5;
 const SIFT_PAR_KEY_PROGRESS: u64 = 6;
-
 #[repr(C)]
 struct CR3ParLeader {
     pub_ldr: CSiftParLeader,
     pushed_active: bool,
 }
-
 unsafe extern "C" fn plain_rel_inval(_arg: usize, _cacheid: i32, _hashvalue: u32) {
     crate::crt::dispatch::sift_dispatch_invalidate();
 }
-
 pub(crate) unsafe fn wrk_reg_bgw(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -137,7 +77,6 @@ pub(crate) unsafe fn wrk_reg_bgw(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn wrk_subject(
     a_p0: *mut c_void,
     out_ret: &mut u64,
@@ -145,7 +84,6 @@ pub(crate) unsafe fn wrk_subject(
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_quote_ident(a_p0, out_ret, err) }
 }
-
 pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let db =
@@ -161,13 +99,10 @@ pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: *mut SiftErrBuf) -> 
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let concurrent = a_u0 != 0;
         let mut pa_ret: u64 = 0;
-        // palloc0
-
         st_try!(pg::sift_crt_pg_alloc_zero(
             core::ptr::null_mut(),
             core::mem::size_of::<CR3ParLeader>() as u64,
@@ -176,12 +111,9 @@ pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: *mut SiftErrBu
         ));
         let rl = &mut *pa_ret.cast_ptr::<CR3ParLeader>();
         let mut sa_ret: u64 = 0;
-        // if (!ActiveSnapshotSet()) PushActiveSnapshot(...)
         st_try!(pg::sift_crt_pg_push_snapshot(&mut sa_ret, err));
         rl.pushed_active = sa_ret != 0;
         let mut sn_ret: u64 = 0;
-        // concurrent ? RegisterSnapshot(GetTransactionSnapshot()) : SnapshotAny
-
         st_try!(pg::sift_crt_pg_worker_snapshot(
             u64::from(concurrent),
             &mut sn_ret,
@@ -193,7 +125,6 @@ pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: *mut SiftErrBu
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn par_setup(
     a_p0: *mut HostParallelLeader,
     a_p1: *mut c_void,
@@ -214,7 +145,6 @@ pub(crate) unsafe fn par_setup(
         let mut ca_u0: u64 = 0;
         let mut ca_u1: u64 = 0;
         let mut ca_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_parallel_create(
             worker,
             i64::from(nworkers),
@@ -229,7 +159,6 @@ pub(crate) unsafe fn par_setup(
         let mut snap_sz = 0usize;
         if !snapshot.is_null() {
             let mut es_ret: u64 = 0;
-
             st_try!(pg::sift_crt_pg_snapshot_space(snapshot, &mut es_ret, err));
             snap_sz = es_ret as usize;
         }
@@ -260,7 +189,6 @@ pub(crate) unsafe fn par_setup(
         nchunks += 1;
         nkeys += 1;
         let mut da_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_parallel_init(
             ldr.pcxt,
             szs.as_mut_ptr().cast(),
@@ -307,7 +235,6 @@ pub(crate) unsafe fn par_setup(
                 Ok(p) => p,
                 Err(st) => return st,
             };
-
             st_try!(pg::sift_crt_pg_serialize_snapshot(
                 snapshot, sp, &mut 0, err
             ));
@@ -324,7 +251,6 @@ pub(crate) unsafe fn par_setup(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn par_launch_wrk(
     a_p0: *mut HostParallelLeader,
     out_ret: &mut u64,
@@ -336,7 +262,6 @@ pub(crate) unsafe fn par_launch_wrk(
         ldr.paced =
             crate::crt::host::pg_syms::sift_f2_pace_capture(common.pace.as_mut_ptr().cast());
         let mut la_ret: u64 = 0;
-
         st_try!(pg::sift_crt_pg_parallel_launch(ldr.pcxt, &mut la_ret, err));
         let n = la_ret as c_int;
         crate::crt::progress_ops::sift_progress_launched(n);
@@ -350,7 +275,6 @@ pub(crate) unsafe fn par_launch_wrk(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn par_launch_core(
     a_p0: *mut HostParallelLeader,
     what: *const core::ffi::c_char,
@@ -366,13 +290,11 @@ pub(crate) unsafe fn par_launch_core(
             return SiftStatus::Ok;
         }
         let ldr = &*a_p0.cast::<CSiftParLeader>();
-
         st_try!(pg::sift_crt_pg_parallel_attach(ldr.pcxt, what, index, err));
         *out_ret = 1;
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();
@@ -385,7 +307,6 @@ pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: *mut SiftErrBu
             let mut worker_wal = 0u64;
             for i in 0..nw {
                 let mut ac_ret: u64 = 0;
-
                 let st = pg::sift_crt_pg_instr_accum(
                     ldr.bufferusage,
                     ldr.walusage,
@@ -407,7 +328,6 @@ pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: *mut SiftErrBu
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn par_end(a_p0: *mut HostParallelLeader, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rl = &mut *a_p0.cast::<CR3ParLeader>();
@@ -425,8 +345,6 @@ pub(crate) unsafe fn par_end(a_p0: *mut HostParallelLeader, err: *mut SiftErrBuf
         }
         let _ = pg::sift_crt_pg_exit_parallel(&mut 0, err);
         if !s.is_null() {
-            // if (IsMVCCSnapshot(s)) UnregisterSnapshot(s)
-
             let _ = pg::sift_crt_pg_drop_snapshot(s.cast(), &mut 0, err);
         }
         if pushed {
@@ -435,7 +353,6 @@ pub(crate) unsafe fn par_end(a_p0: *mut HostParallelLeader, err: *mut SiftErrBuf
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn par_wrk_begin(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
@@ -522,7 +439,6 @@ pub(crate) unsafe fn par_wrk_begin(
                     Err(st) => return st,
                 };
                 let mut bi_ret: u64 = 0;
-
                 st_try!(pg::sift_crt_pg_build_info(
                     w.index.cast(),
                     u64::from(c.isconcurrent),
@@ -535,7 +451,6 @@ pub(crate) unsafe fn par_wrk_begin(
         w.restored = !snap_raw.is_null();
         if !snap_raw.is_null() {
             let mut rs_ret: u64 = 0;
-
             st_try!(pg::sift_crt_pg_register_snapshot(
                 snap_raw,
                 &mut rs_ret,
@@ -544,7 +459,6 @@ pub(crate) unsafe fn par_wrk_begin(
             w.snapshot = rs_ret as usize as *mut sift_abi::HostSnap;
         } else {
             let mut sn_ret: u64 = 0;
-
             st_try!(pg::sift_crt_pg_worker_snapshot(0, &mut sn_ret, err));
             w.snapshot = sn_ret as usize as *mut sift_abi::HostSnap;
         }
@@ -562,7 +476,6 @@ pub(crate) unsafe fn par_wrk_begin(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn par_wrk_end(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let w = &mut *a_p0.cast::<CSiftParWorker>();
@@ -597,10 +510,8 @@ pub(crate) unsafe fn par_wrk_end(a_p0: *mut c_void, err: *mut SiftErrBuf) -> Sif
         SiftStatus::Ok
     }
 }
-
 pub(crate) fn init_cache() {
     unsafe {
-        // `sift_cache_budget_define_gucs`
         sift_xact_callback(Some(cache_xact_cb), ptr::null_mut());
         crate::crt::host::shm_budget::sift_shm_register_cache_reclaim(Some(cache_reclaim_cb));
         let chk = pg::sift_crt_pg_cache_check() as usize as *mut c_void;
@@ -620,17 +531,13 @@ pub(crate) fn init_cache() {
                 );
     }
 }
-
 pub(crate) fn init_explain() {
     unsafe {
-        // `sift_explain_init` (PG 18+, no-op on PG 17 via C leaf)
         sift_r3_pg_explain_init(per_plan, per_node);
     }
 }
-
 pub(crate) fn init_build_guard() {
     unsafe {
-        // `sift_build_guard_init`
         let chk = pg::sift_crt_pg_session_check() as usize as *mut c_void;
         DefineCustomStringVariable(
                     c"sift.session_build".as_ptr(),
@@ -659,9 +566,7 @@ pub(crate) fn init_build_guard() {
         ExecutorStart_hook = Some(guard_exec_start);
     }
 }
-
 pub(crate) fn init_census() {
-    // `sift_memcensus_init` (testing)
     #[cfg(feature = "testing")]
     unsafe {
         DefineCustomIntVariable(
@@ -686,9 +591,7 @@ pub(crate) fn init_census() {
         on_proc_exit(crate::crt::host::cb_sql::census_exit_cb, 0);
     }
 }
-
 pub(crate) fn init_limits() {
-    // `sift_limits_init` (testing)
     #[cfg(feature = "testing")]
     unsafe {
         let defs = pg::sift_crt_pg_defaults() as usize as *const i64;
@@ -712,10 +615,8 @@ pub(crate) fn init_limits() {
         );
     }
 }
-
 pub(crate) fn init_workers() {
     unsafe {
-        // `sift_worker_init`
         DefineCustomIntVariable(
                     c"sift.max_maint_workers".as_ptr(),
                     c"The most background workers of sift (promotion, merge, tracking, rollup, table and quarantine workers) that run at once in the server.".as_ptr(),
@@ -732,10 +633,8 @@ pub(crate) fn init_workers() {
                 );
     }
 }
-
 pub(crate) fn init_begin_dispatch() {
     unsafe {
-        // `sift_dispatch_begin`
         sift_r3_before_hooks.planner = planner_hook.cast();
         sift_r3_pg_rel_info_hook_sync(false);
         sift_r3_before_hooks.rel_paths = set_rel_pathlist_hook;
@@ -748,10 +647,8 @@ pub(crate) fn init_begin_dispatch() {
         RegisterSubXactCallback(subxact_entry, ptr::null_mut());
     }
 }
-
 pub(crate) fn init_end_dispatch() {
     unsafe {
-        // `sift_dispatch_end`
         let take_ptr =
             |hook: *mut *mut c_void, before: *mut c_void, dst: *mut *mut c_void, entry: u64| {
                 *dst = *hook;
@@ -825,10 +722,8 @@ pub(crate) fn init_end_dispatch() {
         );
     }
 }
-
 pub(crate) fn init_ops() {
     unsafe {
-        // `sift_ops_init`
         DefineCustomIntVariable(
                     c"sift.log_min_duration".as_ptr(),
                     c"Logs the promotions, merges and maintenance worker runs of an index that take at least this long (ms), -1 to log none.".as_ptr(),
@@ -855,10 +750,8 @@ pub(crate) fn init_ops() {
         sift_keystore_init();
     }
 }
-
 pub(crate) fn init_shm_budget() {
     unsafe {
-        // `sift_shm_budget_define_gucs`
         DefineCustomIntVariable(
                     c"sift.shared_cache_kb".as_ptr(),
                     c"Deprecated no-op (kept for configuration compatibility; pg_sift uses PostgreSQL shared_buffers and backend-local caches).".as_ptr(),

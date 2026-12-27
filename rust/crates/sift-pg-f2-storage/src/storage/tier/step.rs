@@ -1,17 +1,5 @@
-//! Format 2 object-storage tiering and TTL maintenance orchestration
-//! (replaces `src/host_pg/f2_tier_pg_maint.c`), driving `#![forbid(unsafe_code)]`
-//! `sift_f2_tier::step::{ttl_step, tier_out, sweep_listing}` directly in Rust.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use std::collections::HashMap;
-
-use sift_f2_tier::fc_shm::{SecRangeSpec, build_object_ranges, strip_object_image_extents};
-use sift_f2_tier::step::{TierMove, TierPartitions, TtlPartitions, ttl_step};
-use sift_host::SiftError;
-
 use crate::c::sift_host_free;
+use crate::f2::storage::abi::INVALID_BLOCK_NUMBER;
 use crate::f2::storage::abi::base::{
     CExtent, CPartHeaderData, SEC_VARIANT_EXC, SIFT_PART_FLAG_INLINE_STREAM,
 };
@@ -34,17 +22,20 @@ use crate::f2::storage::tier::policy::{
 use crate::f2::storage::tier::prefetch::CRemoteRange;
 use crate::f2::storage::tier::remote_api::sift_tier_upload_opts;
 use crate::f2::storage::tier::sweep::sift_tier_part_eligible;
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
 use sift_abi::format::{
     SIFT_F2_FMT_2_4 as ABI_F2_FMT_2_4, SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE,
 };
-
-use crate::f2::storage::abi::INVALID_BLOCK_NUMBER;
+use sift_f2_tier::fc_shm::{SecRangeSpec, build_object_ranges, strip_object_image_extents};
+use sift_f2_tier::step::{TierMove, TierPartitions, TtlPartitions, ttl_step};
+use sift_host::SiftError;
+use std::collections::HashMap;
 const SIFT_PART_DESC_F21_WIDE: u32 = 512;
 use crate::f2::storage::abi::consts::{SIFT_PART_F21_WIDE, SIFT_PARTHDR_VERSION_2_1};
 const FMT_2_4: c_int = ABI_F2_FMT_2_4 as c_int;
 pub use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1};
-
 #[repr(C)]
 struct CTierPartSrc {
     part_gen: u64,
@@ -60,9 +51,7 @@ struct CTierPartSrc {
     nranges: u32,
     _pad2: u32,
 }
-
 const _: () = assert!(size_of::<CTierPartSrc>() == 72);
-
 #[derive(Copy, Clone)]
 pub(crate) struct Step {
     pub(crate) rel: *mut sift_abi::HostRel,
@@ -71,37 +60,31 @@ pub(crate) struct Step {
     pub(crate) now: i64,
     pub(crate) keep_dead: bool,
 }
-
 pub(crate) struct TierRun {
     pub(crate) pol: CSiftTierPolicy,
     pub(crate) be: *mut CTierBackend,
     pub(crate) slot: c_int,
     pub(crate) cutoff: i64,
 }
-
 pub(crate) fn warn_store(what: &str, err: &SiftTierErrC) {
     let msg = unsafe { CStr::from_ptr(err.msg.as_ptr()) }.to_string_lossy();
     let _ = pg_ereport(PG_WARNING, 0, &format!("sift: {what}: {msg}"), None);
 }
-
 pub(crate) fn my_db_oid() -> u32 {
     let mut gi = CTierPgOp::default();
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
     gi.u0 as u32
 }
-
 pub(crate) fn current_ts() -> i64 {
     let mut gi = CTierPgOp::default();
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
     gi.i0
 }
-
 fn format_version() -> c_int {
     let mut gi = CTierPgOp::default();
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
     gi.n0
 }
-
 pub(crate) fn crash_or_gate(kind: c_int) {
     let mut op = CTierPgOp {
         n0: kind,
@@ -109,33 +92,30 @@ pub(crate) fn crash_or_gate(kind: c_int) {
     };
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(4, &mut op) };
 }
-
 pub(crate) fn unlock_op(rel: *mut sift_abi::HostRel, kind: c_int, part_id: u64) {
-    if kind == 1 {
-        unsafe { crate::f2::storage::tier::build_anchor::sift_tier_unlock_part(rel, part_id) };
-        return;
-    }
-    if kind == 2 {
-        unsafe {
-            crate::f2::storage::tier::build_anchor::sift_tier_unlock_compaction(rel, part_id);
+    unsafe {
+        if kind == 1 {
+            crate::f2::storage::tier::build_anchor::sift_tier_unlock_part(rel, part_id);
+            return;
         }
-        return;
+        if kind == 2 {
+            crate::f2::storage::tier::build_anchor::sift_tier_unlock_compaction(rel, part_id);
+            return;
+        }
+        let mut op = CTierPgOp {
+            rel,
+            n0: kind,
+            u0: part_id,
+            ..Default::default()
+        };
+        crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op);
     }
-    let mut op = CTierPgOp {
-        rel,
-        n0: kind,
-        u0: part_id,
-        ..Default::default()
-    };
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
-
 pub(crate) struct TierManifestWalk {
     pub(crate) all: CSiftManifestRead,
     cx: *mut sift_abi::HostMemCtx,
     old: *mut sift_abi::HostMemCtx,
 }
-
 impl TierManifestWalk {
     pub(crate) fn begin(rel: *mut sift_abi::HostRel) -> Result<Self, SiftError> {
         let all = unsafe { mf_read_range(rel, ptr::null(), ptr::null())? };
@@ -153,14 +133,12 @@ impl TierManifestWalk {
         }
         Ok(Self { all, cx, old })
     }
-
     fn enter(&self, i: usize) -> *const CSiftPartitionEntry {
         unsafe {
             sift_cd_pg_mcxt_op(2, self.cx);
             self.all.entries.add(i)
         }
     }
-
     fn leave(&self) -> Result<(), SiftError> {
         unsafe {
             sift_cd_pg_mcxt_op(2, self.old);
@@ -169,7 +147,6 @@ impl TierManifestWalk {
         check_interrupts()
     }
 }
-
 impl Drop for TierManifestWalk {
     fn drop(&mut self) {
         unsafe {
@@ -181,24 +158,24 @@ impl Drop for TierManifestWalk {
         }
     }
 }
-
 fn entry_locked(
     rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
-    let mr = unsafe { mf_read_range(rel, e.key_lo.as_ptr(), ptr::null())? };
-    let found = if mr.n > 0 {
-        let e0 = unsafe { *mr.entries };
-        (e0.part_id == e.part_id).then_some(e0)
-    } else {
-        None
-    };
-    if !mr.entries.is_null() {
-        unsafe { sift_host_free(mr.entries) };
+    unsafe {
+        let mr = mf_read_range(rel, e.key_lo.as_ptr(), ptr::null())?;
+        let found = if mr.n > 0 {
+            let e0 = *mr.entries;
+            (e0.part_id == e.part_id).then_some(e0)
+        } else {
+            None
+        };
+        if !mr.entries.is_null() {
+            sift_host_free(mr.entries);
+        }
+        Ok(found)
     }
-    Ok(found)
 }
-
 fn time_dirty(
     rel: *mut sift_abi::HostRel,
     e: &CSiftPartitionEntry,
@@ -213,28 +190,24 @@ fn time_dirty(
     tier_op(12, &mut op)?;
     Ok(op.b0)
 }
-
 pub(crate) struct TierPartLockGuard(pub(crate) *mut c_void, pub(crate) u64);
 impl Drop for TierPartLockGuard {
     fn drop(&mut self) {
         unlock_op(self.0.cast(), 1, self.1);
     }
 }
-
 struct CompLockGuard(*mut c_void, u64);
 impl Drop for CompLockGuard {
     fn drop(&mut self) {
         unlock_op(self.0.cast(), 2, self.1);
     }
 }
-
 fn ttl_commit(
     s: &Step,
     slot: c_int,
     cutoff: i64,
     e: &CSiftPartitionEntry,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (parts_raw, np) = mf_read_parts(s.rel, e)?;
         let parts = crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np.max(0) as usize);
@@ -346,70 +319,67 @@ fn ttl_commit(
         Ok(())
     }
 }
-
 pub(crate) fn ttl_cut(
     s: &Step,
     slot: c_int,
     cutoff: i64,
     listed: &CSiftPartitionEntry,
 ) -> Result<(), SiftError> {
-    let mut gens = Vec::new();
-    let entry_opt = {
-        let mut lop = CTierPgOp {
-            rel: s.rel,
-            n0: 0,
-            u0: listed.part_id,
-            ..Default::default()
-        };
-        tier_op(11, &mut lop)?;
-        let _plg = TierPartLockGuard(s.rel.cast(), listed.part_id);
-        let eopt = entry_locked(s.rel, listed)?;
-        if let Some(ref e) = eopt
-            && !time_dirty(s.rel, e, slot)?
-        {
-            let (parts_raw, np) = unsafe { mf_read_parts(s.rel, e)? };
-            gens.resize(np.max(1) as usize, 0u64);
-            let ncut = unsafe {
-                sift_ttl_cut_gens(
+    unsafe {
+        let mut gens = Vec::new();
+        let entry_opt = {
+            let mut lop = CTierPgOp {
+                rel: s.rel,
+                n0: 0,
+                u0: listed.part_id,
+                ..Default::default()
+            };
+            tier_op(11, &mut lop)?;
+            let _plg = TierPartLockGuard(s.rel.cast(), listed.part_id);
+            let eopt = entry_locked(s.rel, listed)?;
+            if let Some(ref e) = eopt
+                && !time_dirty(s.rel, e, slot)?
+            {
+                let (parts_raw, np) = mf_read_parts(s.rel, e)?;
+                gens.resize(np.max(1) as usize, 0u64);
+                let ncut = sift_ttl_cut_gens(
                     parts_raw.cast(),
                     np,
                     slot,
                     cutoff,
                     s.horizon,
                     gens.as_mut_ptr(),
-                )
-            };
-            gens.truncate(ncut.max(0) as usize);
-        }
-        eopt
-    };
-    if !gens.is_empty()
-        && let Some(e) = entry_opt
-    {
-        let mut cop = CTierPgOp {
-            rel: s.rel,
-            store: s.store,
-            e: &e,
-            p0: gens.as_ptr().cast_mut().cast(),
-            n0: gens.len() as c_int,
-            n1: slot,
-            i0: cutoff,
-            u0: s.horizon,
-            b0: s.keep_dead,
-            ..Default::default()
+                );
+                gens.truncate(ncut.max(0) as usize);
+            }
+            eopt
         };
-        tier_op(16, &mut cop)?;
+        if !gens.is_empty()
+            && let Some(e) = entry_opt
+        {
+            let mut cop = CTierPgOp {
+                rel: s.rel,
+                store: s.store,
+                e: &e,
+                p0: gens.as_ptr().cast_mut().cast(),
+                n0: gens.len() as c_int,
+                n1: slot,
+                i0: cutoff,
+                u0: s.horizon,
+                b0: s.keep_dead,
+                ..Default::default()
+            };
+            tier_op(16, &mut cop)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 pub(crate) struct TtlRunner {
     pub(crate) s: Step,
     pub(crate) slot: c_int,
     pub(crate) cutoff: i64,
     pub(crate) walk: TierManifestWalk,
 }
-
 impl TtlPartitions for TtlRunner {
     fn count(&mut self) -> Result<usize, SiftError> {
         Ok(self.walk.all.n.max(0) as usize)
@@ -453,7 +423,6 @@ impl TtlPartitions for TtlRunner {
         self.walk.leave()
     }
 }
-
 pub(crate) fn ttl_unmark_all_impl(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     let s = Step {
         rel,
@@ -470,103 +439,102 @@ pub(crate) fn ttl_unmark_all_impl(rel: *mut sift_abi::HostRel) -> Result<(), Sif
     };
     ttl_step(&mut runner)
 }
-
 fn commit_tiered(
     s: &Step,
     listed: &CSiftPartitionEntry,
     uploaded: &[CSiftPartDesc],
     refs: &mut [SiftTierPartRefC],
 ) -> Result<(), SiftError> {
-    if uploaded.is_empty() {
-        return Ok(());
-    }
-    let mut lop = CTierPgOp {
-        rel: s.rel,
-        n0: 1,
-        u0: listed.part_id,
-        ..Default::default()
-    };
-    tier_op(11, &mut lop)?;
-    if !lop.b0 {
-        return Ok(());
-    }
-    let _clg = CompLockGuard(s.rel.cast(), listed.part_id);
-    let mut plop = CTierPgOp {
-        rel: s.rel,
-        n0: 0,
-        u0: listed.part_id,
-        ..Default::default()
-    };
-    tier_op(11, &mut plop)?;
-    let _plg = TierPartLockGuard(s.rel.cast(), listed.part_id);
-    let Some(e) = (unsafe { mf_find_entry(s.rel, listed.part_id, listed.key_lo.as_ptr())? }) else {
-        return Ok(());
-    };
-    let mut cdop = CTierPgOp {
-        rel: s.rel,
-        e: &e,
-        ..Default::default()
-    };
-    tier_op(19, &mut cdop)?;
-    if cdop.b0 {
-        return Ok(());
-    }
-    let (parts_raw, np) = unsafe { mf_read_parts(s.rel, &e)? };
-    let parts =
-        unsafe { crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np.max(0) as usize) };
-    let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
-    let mut remote = Vec::with_capacity(uploaded.len());
-    let mut gens = Vec::with_capacity(uploaded.len());
-    let mut kept_refs = Vec::with_capacity(uploaded.len());
-    for (i, up) in uploaded.iter().enumerate() {
-        let Some(&now) = by_gen.get(&refs[i].part_gen) else {
-            continue;
-        };
-        if now.header_blk != up.header_blk
-            || (now.ext_flags & (SIFT_PART_EXT_REMOTE | SIFT_PART_EXT_EXPIRED)) != 0
-        {
-            continue;
+    unsafe {
+        if uploaded.is_empty() {
+            return Ok(());
         }
-        gens.push(now.part_gen);
-        let mut r = *now;
-        r.ext_flags |= SIFT_PART_EXT_REMOTE;
-        r.section_flags &= !SIFT_PART_DESC_F21_WIDE;
-        r.header_blk = INVALID_BLOCK_NUMBER;
-        remote.push(r);
-        kept_refs.push(refs[i]);
-    }
-    if !remote.is_empty() {
-        let mut rop = CTierPgOp {
+        let mut lop = CTierPgOp {
             rel: s.rel,
-            store: s.store,
+            n0: 1,
+            u0: listed.part_id,
+            ..Default::default()
+        };
+        tier_op(11, &mut lop)?;
+        if !lop.b0 {
+            return Ok(());
+        }
+        let _clg = CompLockGuard(s.rel.cast(), listed.part_id);
+        let mut plop = CTierPgOp {
+            rel: s.rel,
+            n0: 0,
+            u0: listed.part_id,
+            ..Default::default()
+        };
+        tier_op(11, &mut plop)?;
+        let _plg = TierPartLockGuard(s.rel.cast(), listed.part_id);
+        let Some(e) = mf_find_entry(s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
+            return Ok(());
+        };
+        let mut cdop = CTierPgOp {
+            rel: s.rel,
             e: &e,
-            p0: parts_raw.cast(),
-            n0: np,
-            p1: gens.as_ptr().cast_mut().cast(),
-            n1: gens.len() as c_int,
-            b0: false,
             ..Default::default()
         };
-        tier_op(13, &mut rop)?;
-        let mut cop = CTierPgOp {
-            rel: s.rel,
-            u0: e.part_id,
-            p0: e.key_lo.as_ptr().cast_mut().cast(),
-            p2: remote.as_ptr().cast_mut().cast(),
-            n1: remote.len() as c_int,
-            b0: true,
-            p3: kept_refs.as_ptr().cast_mut().cast(),
-            n2: kept_refs.len() as c_int,
-            s0: rop.p2.cast(),
-            i0: i64::from(rop.n2),
-            ..Default::default()
-        };
-        tier_op(15, &mut cop)?;
-        crash_or_gate(2);
+        tier_op(19, &mut cdop)?;
+        if cdop.b0 {
+            return Ok(());
+        }
+        let (parts_raw, np) = mf_read_parts(s.rel, &e)?;
+        let parts = crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np.max(0) as usize);
+        let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
+        let mut remote = Vec::with_capacity(uploaded.len());
+        let mut gens = Vec::with_capacity(uploaded.len());
+        let mut kept_refs = Vec::with_capacity(uploaded.len());
+        for (i, up) in uploaded.iter().enumerate() {
+            let Some(&now) = by_gen.get(&refs[i].part_gen) else {
+                continue;
+            };
+            if now.header_blk != up.header_blk
+                || (now.ext_flags & (SIFT_PART_EXT_REMOTE | SIFT_PART_EXT_EXPIRED)) != 0
+            {
+                continue;
+            }
+            gens.push(now.part_gen);
+            let mut r = *now;
+            r.ext_flags |= SIFT_PART_EXT_REMOTE;
+            r.section_flags &= !SIFT_PART_DESC_F21_WIDE;
+            r.header_blk = INVALID_BLOCK_NUMBER;
+            remote.push(r);
+            kept_refs.push(refs[i]);
+        }
+        if !remote.is_empty() {
+            let mut rop = CTierPgOp {
+                rel: s.rel,
+                store: s.store,
+                e: &e,
+                p0: parts_raw.cast(),
+                n0: np,
+                p1: gens.as_ptr().cast_mut().cast(),
+                n1: gens.len() as c_int,
+                b0: false,
+                ..Default::default()
+            };
+            tier_op(13, &mut rop)?;
+            let mut cop = CTierPgOp {
+                rel: s.rel,
+                u0: e.part_id,
+                p0: e.key_lo.as_ptr().cast_mut().cast(),
+                p2: remote.as_ptr().cast_mut().cast(),
+                n1: remote.len() as c_int,
+                b0: true,
+                p3: kept_refs.as_ptr().cast_mut().cast(),
+                n2: kept_refs.len() as c_int,
+                s0: rop.p2.cast(),
+                i0: i64::from(rop.n2),
+                ..Default::default()
+            };
+            tier_op(15, &mut cop)?;
+            crash_or_gate(2);
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 fn move_part(
     s: &Step,
     t: &TierRun,
@@ -574,7 +542,6 @@ fn move_part(
     d: &CSiftPartDesc,
     rref: &mut SiftTierPartRefC,
 ) -> Result<TierMove, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut pop = CTierPgOp {
             rel: s.rel,
@@ -623,7 +590,6 @@ fn move_part(
         h.ninline_extents = 0;
         h.extlist_blk = INVALID_BLOCK_NUMBER;
         h.fmt21_flags &= !SIFT_PART_F21_WIDE;
-
         let sec_sl = crate::guard::opt_slice(part.secdir, usize::from(part.hdr.nsec));
         let specs: Vec<SecRangeSpec> = sec_sl
             .iter()
@@ -672,7 +638,6 @@ fn move_part(
         crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri);
         let rel_num = ri.u1 as u32;
         let mut key: [c_char; 160] = [0; 160];
-
         sift_tier_object_key_ver(
             key.as_mut_ptr(),
             key.len(),
@@ -703,7 +668,6 @@ fn move_part(
         Ok(TierMove::Uploaded)
     }
 }
-
 pub(crate) struct TierOutRunner<'a> {
     pub(crate) s: Step,
     pub(crate) t: &'a TierRun,
@@ -713,13 +677,11 @@ pub(crate) struct TierOutRunner<'a> {
     pub(crate) uploaded: Vec<CSiftPartDesc>,
     pub(crate) refs: Vec<SiftTierPartRefC>,
 }
-
 impl TierPartitions for TierOutRunner<'_> {
     fn count(&mut self) -> Result<usize, SiftError> {
         Ok(self.walk.all.n.max(0) as usize)
     }
     fn enter(&mut self, partition: usize, budget: usize) -> Result<Option<usize>, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let listed = *self.walk.enter(partition);
             self.uploaded.clear();

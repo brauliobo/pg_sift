@@ -1,9 +1,15 @@
-//! Rust-backed algorithmic and SQL test suites (`#[cfg(feature = "testing")]`).
-
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::abi::vec::CSiftSaltedHT;
+use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
+use crate::hash::table::sift_ht_destroy;
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::test::pg::{
+    SiftTestPgArgs, TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_oid, fc_string,
+    form_tuple, init_srf, pg_check_interrupts, pg_op, pg_palloc_aligned, pg_raise, read_i32_arr,
+    read_i64_arr, read_text_arr, srf_put, str_to_text_datum,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use std::collections::{BTreeMap, HashSet};
-
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I32, SVEC_I64};
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_abi::{HostCallInfo, SiftErrBuf};
@@ -13,46 +19,17 @@ use sift_ht::{
     CTRL_EMPTY, DistinctSet, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig,
     InlineKey16, SaltedHt, UpsertOutcome, du64_pair_hash, hash_bytes, hash1,
 };
-use sift_simd::agg::ht_match16;
-
-use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::abi::vec::CSiftSaltedHT;
-use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
-use crate::hash::table::sift_ht_destroy;
-use crate::shared::exec_abi_vec::CSiftVec;
 use sift_pg_core::sys::crt::misc::CAdaptivePipeline;
 use sift_pg_core::sys::crt::misc::{
     sift_apipe_add, sift_apipe_granule_done, sift_apipe_init, sift_apipe_order, sift_apipe_record,
     sift_apipe_start,
 };
-
-use crate::test::pg::SiftTestPgArgs;
-use crate::test::pg::TestResult;
-use crate::test::pg::fc_arg;
-use crate::test::pg::fc_bool;
-use crate::test::pg::fc_f64;
-use crate::test::pg::fc_i32;
-use crate::test::pg::fc_i64;
-use crate::test::pg::fc_oid;
-use crate::test::pg::fc_string;
-use crate::test::pg::form_tuple;
-use crate::test::pg::init_srf;
-use crate::test::pg::pg_check_interrupts;
-use crate::test::pg::pg_op;
-use crate::test::pg::pg_palloc_aligned;
-use crate::test::pg::pg_raise;
-use crate::test::pg::read_i32_arr;
-use crate::test::pg::read_i64_arr;
-use crate::test::pg::read_text_arr;
-use crate::test::pg::srf_put;
-use crate::test::pg::str_to_text_datum;
-
+use sift_simd::agg::ht_match16;
+use std::collections::{BTreeMap, HashSet};
 const ERRCODE_DIVISION_BY_ZERO: i32 = 0x0200_0812;
+use crate::abi::cost::SiftCostInputs;
 use crate::abi::vec::SIFT_HT_NO_EXT;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-
-use crate::abi::cost::SiftCostInputs;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CSiftDuStats {
@@ -73,9 +50,7 @@ struct CSiftDuStats {
     sorted: u64,
     emitted: u64,
 }
-
 use crate::vexpr::host::sift_ht_init_str;
-
 #[inline]
 unsafe fn sift_ht_upsert_str(
     ht: *mut CSiftSaltedHT,
@@ -84,17 +59,14 @@ unsafe fn sift_ht_upsert_str(
 ) -> *mut c_void {
     unsafe { crate::vexpr::host::sift_ht_upsert_str(ht, v, found) }.cast()
 }
-
 #[inline]
 unsafe fn sift_agg_group_finish(g: *mut c_void) {
     unsafe { crate::host::sift_agg_group_finish(g.cast()) }
 }
-
 #[inline]
 unsafe fn sift_agg_group_next(g: *mut c_void, values: *mut u64, isnull: *mut bool) -> bool {
     unsafe { crate::host::sift_agg_group_next(g.cast(), values.cast(), isnull) }
 }
-
 #[inline]
 unsafe fn sift_agg_group_update_dist_cells(
     g: *mut c_void,
@@ -115,18 +87,14 @@ unsafe fn sift_agg_group_update_dist_cells(
         );
     }
 }
-
 unsafe extern "C" {
     static mut sift_du_stats: CSiftDuStats;
 }
-
 struct AggSuiteRng(u64);
-
 impl AggSuiteRng {
     fn new(seed: u64) -> Self {
         Self(seed.wrapping_add(0x9E37_79B9_7F4A_7C15))
     }
-
     fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
@@ -135,12 +103,10 @@ impl AggSuiteRng {
         z ^ (z >> 31)
     }
 }
-
 #[inline]
 fn key16(n: u64) -> InlineKey16 {
     InlineKey16::new(n, n.wrapping_mul(7).wrapping_add(1))
 }
-
 #[inline]
 fn expected_cap(n: usize) -> usize {
     let mut cap = 64usize;
@@ -149,7 +115,6 @@ fn expected_cap(n: usize) -> usize {
     }
     cap
 }
-
 pub fn run_ht_grow() -> TestResult<(u64, bool)> {
     let mut bad = 0i64;
     let mut ht = SaltedHt::new(1);
@@ -194,7 +159,6 @@ pub fn run_ht_grow() -> TestResult<(u64, bool)> {
     }
     Ok((bad as u64, false))
 }
-
 pub fn run_ht_ext(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
@@ -260,7 +224,6 @@ pub fn run_ht_ext(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult
     }
     Ok((bad as u64, false))
 }
-
 pub fn run_dist_set(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
@@ -304,12 +267,10 @@ pub fn run_dist_set(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResu
     }
     Ok((bad as u64, false))
 }
-
 pub fn run_ht_text_groups(
     fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (strs, _) = read_text_arr(fcinfo, 0, err)?;
         let collid = fc_oid(fcinfo, 1, err)?;
@@ -336,7 +297,6 @@ pub fn run_ht_text_groups(
         Ok((groups, false))
     }
 }
-
 pub fn run_salted_ht(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
@@ -411,7 +371,6 @@ pub fn run_salted_ht(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRes
     }
     Ok((bad as u64, false))
 }
-
 pub fn run_agg_cost(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let g_eff = fc_f64(fcinfo, 0, err)?;
     let b_dec = fc_f64(fcinfo, 1, err)?;
@@ -446,7 +405,6 @@ pub fn run_agg_cost(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResu
     let nulls = [false; 3];
     Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
 }
-
 pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
@@ -498,18 +456,14 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestR
     }
     Ok((bad as u64, false))
 }
-
 pub fn run_apipe(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut p: CAdaptivePipeline = core::mem::zeroed();
-
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, 0);
         sift_apipe_add(&mut p, 2, 2, 1, 1);
         sift_apipe_start(&mut p);
-
         let mut n = 0u16;
         for _ in 0..40 {
             sift_apipe_record(&mut p, 0, 1000, 900, 100.0, 0.0);
@@ -534,78 +488,72 @@ pub fn run_apipe(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<
         Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
     }
 }
-
 pub fn run_apipe_filter(
     fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    let (ad, _) = read_i64_arr(fcinfo, 0, err)?;
-    let (bd, _) = read_i64_arr(fcinfo, 1, err)?;
-    let barrier = fc_bool(fcinfo, 2, err)?;
-    let na = ad.len();
-    // SAFETY: zero-initialized `CAdaptivePipeline` is initialized by `sift_apipe_init`.
-    let mut p: CAdaptivePipeline = unsafe { core::mem::zeroed() };
-    // SAFETY: valid `p` pointer.
     unsafe {
+        let (ad, _) = read_i64_arr(fcinfo, 0, err)?;
+        let (bd, _) = read_i64_arr(fcinfo, 1, err)?;
+        let barrier = fc_bool(fcinfo, 2, err)?;
+        let na = ad.len();
+        let mut p: CAdaptivePipeline = core::mem::zeroed();
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, u8::from(barrier));
         sift_apipe_start(&mut p);
-    }
-    let mut matched = 0i64;
-    let mut div_first = false;
-    let mut from = 0usize;
-    while from < na {
-        let rows = (na - from).min(64);
-        let mut live = vec![true; rows];
-        let mut n = 0u16;
-        // SAFETY: `ord_ptr` points to `n` valid stage indices.
-        let order: Vec<u16> = unsafe {
-            let ord_ptr = sift_apipe_order(&p, &mut n);
-            core::slice::from_raw_parts(ord_ptr, n as usize).to_vec()
-        };
-        if !order.is_empty() && order[0] == 1 && from >= 64 * 5 {
-            div_first = true;
-        }
-        for &stage in &order {
-            let mut cin = 0u32;
-            let mut cout = 0u32;
-            for r in 0..rows {
-                if !live[r] {
-                    continue;
-                }
-                cin += 1;
-                if stage == 0 {
-                    live[r] = ad[from + r] == 1;
-                } else {
-                    let bv = bd[from + r];
-                    if bv == 0 {
-                        return Err(pg_raise(ERRCODE_DIVISION_BY_ZERO, "division by zero", err));
-                    }
-                    live[r] = 1000 / bv > 5;
-                }
-                if live[r] {
-                    cout += 1;
-                }
-            }
-            let cost = if stage == 0 {
-                100.0 * f64::from(cin)
-            } else {
-                5.0 * f64::from(cin)
+        let (mut matched, mut div_first, mut from) = (0i64, false, 0usize);
+        while from < na {
+            let rows = (na - from).min(64);
+            let mut live = vec![true; rows];
+            let mut n = 0u16;
+            let order: Vec<u16> = {
+                let ord_ptr = sift_apipe_order(&p, &mut n);
+                core::slice::from_raw_parts(ord_ptr, n as usize).to_vec()
             };
-            // SAFETY: valid `p` pointer.
-            unsafe { sift_apipe_record(&mut p, stage, cin, cout, cost, 0.0) };
+            if !order.is_empty() && order[0] == 1 && from >= 64 * 5 {
+                div_first = true;
+            }
+            for &stage in &order {
+                let (mut cin, mut cout) = (0u32, 0u32);
+                for r in 0..rows {
+                    if !live[r] {
+                        continue;
+                    }
+                    cin += 1;
+                    if stage == 0 {
+                        live[r] = ad[from + r] == 1;
+                    } else {
+                        let bv = bd[from + r];
+                        if bv == 0 {
+                            return Err(pg_raise(
+                                ERRCODE_DIVISION_BY_ZERO,
+                                "division by zero",
+                                err,
+                            ));
+                        }
+                        live[r] = 1000 / bv > 5;
+                    }
+                    if live[r] {
+                        cout += 1;
+                    }
+                }
+                let cost = if stage == 0 {
+                    100.0 * f64::from(cin)
+                } else {
+                    5.0 * f64::from(cin)
+                };
+                sift_apipe_record(&mut p, stage, cin, cout, cost, 0.0);
+            }
+            matched += live.iter().filter(|&&b| b).count() as i64;
+            sift_apipe_granule_done(&mut p, true);
+            from += 64;
         }
-        matched += live.iter().filter(|&&b| b).count() as i64;
-        // SAFETY: valid `p` pointer.
-        unsafe { sift_apipe_granule_done(&mut p, true) };
-        from += 64;
+        let vals = [matched as u64, p.reorders as u64, u64::from(div_first)];
+        let nulls = [false; 3];
+        Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
     }
-    let vals = [matched as u64, p.reorders as u64, u64::from(div_first)];
-    let nulls = [false; 3];
-    Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
 }
-
 pub fn run_sip_adapt(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let n1 = fc_i32(fcinfo, 0, err)?.max(0) as u64;
     let n2 = fc_i32(fcinfo, 2, err)?.max(0) as u64;
@@ -614,7 +562,6 @@ pub fn run_sip_adapt(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRes
     let nulls = [false; 8];
     Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
 }
-
 pub fn run_sip(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
@@ -647,7 +594,6 @@ pub fn run_sip(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u
     }
     Ok((bad as u64, false))
 }
-
 pub fn run_sip_filter(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let rsi = init_srf(fcinfo, err)?;
     let (fact, fnl) = read_i64_arr(fcinfo, 0, err)?;
@@ -676,15 +622,12 @@ pub fn run_sip_filter(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
     }
     Ok((0, false))
 }
-
 pub fn run_du_bucket(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let k = fc_i64(fcinfo, 0, err)? as u64;
     let v = fc_i32(fcinfo, 1, err)? as u32;
     Ok(((du64_pair_hash(k, v) >> 58) as i32 as u64, false))
 }
-
 pub fn run_du_stats(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    // SAFETY: single-threaded PG backend reads and resets `sift_du_stats`.
     let st = unsafe {
         let s = sift_du_stats;
         sift_du_stats = CSiftDuStats::default();
@@ -711,7 +654,6 @@ pub fn run_du_stats(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResu
     let nulls = [false; 16];
     Ok((form_tuple(fcinfo, &vals, &nulls, err)?, false))
 }
-
 pub fn run_sorts(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let kind = fc_string(fcinfo, 0, err)?;
     let n = fc_i64(fcinfo, 1, err)?.max(0) as u64;
@@ -742,8 +684,7 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<
     }
     let limit = crate::common::host_limit(c"dist_final_scratch", i64::from(u32::MAX)) as u64;
     set.prepare_groups(limit, None, || pg_check_interrupts(err))?;
-    let mut cursor = 0;
-    let mut counted = 0;
+    let (mut cursor, mut counted) = (0, 0);
     while let Some((_, count)) = set.groups_next(&mut cursor) {
         counted += count;
     }
@@ -756,9 +697,7 @@ pub fn run_sorts(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<
     }
     Ok((took, false))
 }
-
 pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (vals, vnull) = read_i64_arr(fcinfo, 0, err)?;
         let (_, k_isnull, _) = fc_arg(fcinfo, 1, err)?;
@@ -770,7 +709,6 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         let batch = (fc_i32(fcinfo, 2, err)? as usize).min(SIFT_VEC_LEN).max(1);
         let fused = fc_bool(fcinfo, 3, err)?;
         let keyed = !k_isnull;
-
         let mut spec: CSiftAggSpec = core::mem::zeroed();
         let mut key_col =
             [core::mem::zeroed::<crate::shared::exec_vexpr_expr_str::CSiftAggCol>(); 1];
@@ -788,7 +726,6 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         spec.key = key_col.as_mut_ptr();
         spec.naggs = naggs as i32;
         spec.agg = aggs.as_mut_ptr();
-
         let mut a = SiftTestPgArgs {
             p0: (&raw mut spec).cast(),
             n0: 1,
@@ -796,7 +733,6 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         };
         pg_op(11, &mut a, err)?;
         let g = a.p1;
-
         let kdata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
         let adata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true, err)?;
         let mut kvalid = [0u64; SIFT_VEC_WORDS];
@@ -845,20 +781,16 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
             anan.fill(0);
             for r in 0..m {
                 bs.mask[r >> 6] |= 1u64 << (r & 63);
-
                 *kdata.cast::<i32>().add(r) = if keyed { keys[at + r] } else { 0 };
                 *adata.cast::<i64>().add(r) = if vnull[at + r] { 0 } else { vals[at + r] };
-
                 if vnull[at + r] {
                     anan[r >> 6] |= 1u64 << (r & 63);
                 } else {
                     avalid[r >> 6] |= 1u64 << (r & 63);
                 }
             }
-
             (*keyvec[0]).len = m as u16;
             (*argvec[0]).len = m as u16;
-
             for j in 0..naggs {
                 sift_agg_group_update_dist_cells(
                     g,
@@ -888,7 +820,6 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         Ok((0, true))
     }
 }
-
 pub fn run_aggkern_equiv(
     fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
@@ -916,7 +847,6 @@ pub fn run_aggkern_equiv(
     }
     Ok((bad as u64, false))
 }
-
 pub fn run_aggkern_level(
     _fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,

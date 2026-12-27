@@ -1,9 +1,16 @@
-//! Pure-Rust manifest builder/transaction state and RAII guards (split from `mf_io.rs`).
+use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc};
+use crate::manifest::CSiftExtent;
+use crate::manifest::core_io::sift_page_sum_ok;
+use crate::manifest::fsm::rt_release::{
+    alloc_meta_page_top_inner, release_unpublished_inner, sift_fsm_release_unpublished_blocks_quiet,
+};
+use crate::manifest::mf::io::*;
+use crate::manifest::pg_io::{
+    BUFFER_LOCK_SHARE, CSiftRetire, PgBuf, sift_f2_pg_page_expect_try, sift_f2_pg_rel_name,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_base::host_result;
-
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::owners_ops::OwnerEditSet;
@@ -11,29 +18,14 @@ use sift_f2_manifest::tree_tail::PartDirTreeState;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftOwnerRoot, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
-
-use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc};
-use crate::manifest::CSiftExtent;
-use crate::manifest::core_io::sift_page_sum_ok;
-use crate::manifest::fsm::rt_release::alloc_meta_page_top_inner;
-use crate::manifest::fsm::rt_release::release_unpublished_inner;
-use crate::manifest::fsm::rt_release::sift_fsm_release_unpublished_blocks_quiet;
-use crate::manifest::mf::io::*;
-use crate::manifest::pg_io::BUFFER_LOCK_SHARE;
-use crate::manifest::pg_io::CSiftRetire;
-use crate::manifest::pg_io::PgBuf;
-use crate::manifest::pg_io::sift_f2_pg_page_expect_try;
-use crate::manifest::pg_io::sift_f2_pg_rel_name;
-
+use sift_pg_base::host_result;
 /* ---- Pure-Rust internal state replacing C `BlkVec`, `Tree`, `Change` ---- */
-
 #[derive(Default, Debug)]
 pub(crate) struct MfCreated {
     pub blks: Vec<u32>,
     pub staged: *mut c_void,
     pub pending: u32,
 }
-
 impl MfCreated {
     pub fn new() -> Self {
         Self {
@@ -42,7 +34,6 @@ impl MfCreated {
             pending: 0,
         }
     }
-
     pub fn alloc_page(&mut self, rel: *mut HostRel) -> Result<u32, SiftError> {
         let mut blk = INVALID_BLOCK_NUMBER;
         let mut ok = false;
@@ -53,9 +44,7 @@ impl MfCreated {
         self.blks.push(blk);
         Ok(blk)
     }
-
     pub fn stage_block(&mut self, rel: *mut HostRel, preferred: bool) -> Result<u32, SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let (mut p0, mut w0) = (0u64, 0u64);
             sift_mf_pg_usage(&mut p0, &mut w0);
@@ -77,13 +66,10 @@ impl MfCreated {
                 blk = alloc_meta_page_top_inner(rel)?;
             }
             let (mut p1, mut w1) = (0u64, 0u64);
-
             sift_mf_pg_usage(&mut p1, &mut w1);
             sift_owner_stats.alloc_pages += p1.saturating_sub(p0);
             sift_owner_stats.alloc_wal += w1.saturating_sub(w0);
-
             self.pending = blk;
-
             host_result!(sift_mf_pg_spool_op_try(
                 1,
                 &mut self.staged,
@@ -95,7 +81,6 @@ impl MfCreated {
             Ok(blk)
         }
     }
-
     pub fn commit_staged(&mut self) {
         if !self.staged.is_null() {
             let mut sp = self.staged;
@@ -113,7 +98,6 @@ impl MfCreated {
             }
         }
     }
-
     pub fn discard_staged(&mut self, rel: *mut HostRel) {
         sift_mf_pg_phase_visit(4);
         if self.staged.is_null() || self.pending == INVALID_BLOCK_NUMBER {
@@ -153,7 +137,6 @@ impl MfCreated {
         }
         self.commit_staged();
     }
-
     pub fn free_created(&mut self, rel: *mut HostRel, quiet: bool) {
         if !self.blks.is_empty() {
             let mut n = self.blks.len() as c_int;
@@ -174,18 +157,15 @@ impl MfCreated {
         }
         self.discard_staged(rel);
     }
-
     pub fn mark_published(&mut self) {
         self.blks.clear();
         self.pending = INVALID_BLOCK_NUMBER;
     }
 }
-
 pub(crate) struct MfTree {
     pub meta: SiftColMetaPageData,
     pub state: PartDirTreeState,
 }
-
 pub(crate) struct MfChange {
     pub batch: *mut c_void,
     pub conflict: bool,
@@ -227,7 +207,6 @@ pub(crate) struct MfChange {
     pub key_least_gen: u64,
     pub committed: *mut bool,
 }
-
 impl Default for MfChange {
     fn default() -> Self {
         Self {
@@ -273,14 +252,12 @@ impl Default for MfChange {
         }
     }
 }
-
 impl MfChange {
     pub fn note_tail_bump(&mut self, part_id: u64) {
         if !self.tail_bump_parts.contains(&part_id) {
             self.tail_bump_parts.push(part_id);
         }
     }
-
     pub fn note_key_sig(&mut self, sig: u32) {
         if sig == 0 {
             return;
@@ -290,7 +267,6 @@ impl MfChange {
         }
         self.key_sig = sig;
     }
-
     pub fn note_list(&mut self, least_gen: u64) {
         if self.key_lists == 0 {
             self.key_least_gen = least_gen;
@@ -299,40 +275,34 @@ impl MfChange {
         }
         self.key_lists += 1;
     }
-
     pub fn account(&mut self, before: &SiftPartitionEntry, after: &SiftPartitionEntry) {
         self.d_rows += (after.total_rows as i64).wrapping_sub(before.total_rows as i64);
         self.d_dead += (after.total_dead as i64).wrapping_sub(before.total_dead as i64);
         self.d_bytes += (after.total_bytes as i64).wrapping_sub(before.total_bytes as i64);
         self.d_l0 += i64::from(after.l0_count) - i64::from(before.l0_count);
     }
-
     pub fn ensure_owners(&mut self) -> &mut OwnerEditSet {
         self.owners.get_or_insert_with(OwnerEditSet::new)
     }
 }
-
 /* ---- Helpers ---- */
-
 #[inline]
 pub fn rel_name_str(rel: *mut HostRel) -> String {
-    if rel.is_null() {
-        return String::new();
+    unsafe {
+        if rel.is_null() {
+            return String::new();
+        }
+        let p = sift_f2_pg_rel_name(rel);
+        if p.is_null() {
+            return String::new();
+        }
+        core::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
     }
-    let p = unsafe { sift_f2_pg_rel_name(rel) };
-    if p.is_null() {
-        return String::new();
-    }
-    unsafe { core::ffi::CStr::from_ptr(p) }
-        .to_string_lossy()
-        .into_owned()
 }
-
 #[inline]
 pub const fn is_tail_backed(e: &SiftPartitionEntry) -> bool {
     (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0
 }
-
 #[inline]
 pub const fn disk_tail_blk(e: &SiftPartitionEntry) -> u32 {
     if is_tail_backed(e) {
@@ -341,14 +311,12 @@ pub const fn disk_tail_blk(e: &SiftPartitionEntry) -> u32 {
         INVALID_BLOCK_NUMBER
     }
 }
-
 #[inline]
 pub fn encode_tail(e: &mut SiftPartitionEntry, tail_blk: u32) {
     e.flags |= SIFT_PARTENTRY_TAIL_BACKED;
     e.l0_slab_blk = INVALID_BLOCK_NUMBER;
     e.pend_del_blk = tail_blk;
 }
-
 #[inline]
 pub fn older_active(a: u64, xid: u64) -> u64 {
     if xid >= 3 && (a == 0 || xid < a) {
@@ -357,7 +325,6 @@ pub fn older_active(a: u64, xid: u64) -> u64 {
         a
     }
 }
-
 #[inline]
 pub fn entry_pack_count(e: &SiftPartitionEntry) -> u32 {
     let count = (e.flags & SIFT_PARTENTRY_PACK_MASK) >> SIFT_PARTENTRY_PACK_SHIFT;
@@ -369,7 +336,6 @@ pub fn entry_pack_count(e: &SiftPartitionEntry) -> u32 {
             .min(SIFT_PACKED_MIN_BATCH as u32)
     }
 }
-
 pub fn read_image_inner(
     rel: *mut HostRel,
     blk: u32,
@@ -379,31 +345,33 @@ pub fn read_image_inner(
     part_id: u32,
     copy: &mut [u8; BLCKSZ],
 ) -> Result<(), SiftError> {
-    sift_mf_pg_phase_visit(1);
-    {
-        let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
-        copy.copy_from_slice(unsafe { buf.bytes() });
+    unsafe {
+        sift_mf_pg_phase_visit(1);
+        {
+            let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
+            copy.copy_from_slice(buf.bytes());
+        }
+        sift_f2_pg_page_expect_try(rel, copy.as_ptr(), blk, ptype, generation, part_id)?;
+        let got_magic = u32::from_ne_bytes([
+            copy[SIFT_PAGE_DATA_OFFSET],
+            copy[SIFT_PAGE_DATA_OFFSET + 1],
+            copy[SIFT_PAGE_DATA_OFFSET + 2],
+            copy[SIFT_PAGE_DATA_OFFSET + 3],
+        ]);
+        if got_magic != magic || !sift_page_sum_ok(copy.as_ptr()) {
+            return Err(SiftError::CorruptIndex {
+                msg: format!(
+                    "Block {blk}: the magic or the checksum of the manifest page is wrong."
+                ),
+                detail: String::new(),
+            });
+        }
+        Ok(())
     }
-    unsafe { sift_f2_pg_page_expect_try(rel, copy.as_ptr(), blk, ptype, generation, part_id) }?;
-    let got_magic = u32::from_ne_bytes([
-        copy[SIFT_PAGE_DATA_OFFSET],
-        copy[SIFT_PAGE_DATA_OFFSET + 1],
-        copy[SIFT_PAGE_DATA_OFFSET + 2],
-        copy[SIFT_PAGE_DATA_OFFSET + 3],
-    ]);
-    if got_magic != magic || !unsafe { sift_page_sum_ok(copy.as_ptr()) } {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {blk}: the magic or the checksum of the manifest page is wrong."),
-            detail: String::new(),
-        });
-    }
-    Ok(())
 }
-
 pub fn write_image_inner(rel: *mut HostRel, blk: u32, img: &[u8; BLCKSZ]) -> Result<(), SiftError> {
     unsafe { host_result!(sift_mf_pg_write_image_try(rel, blk, img.as_ptr())) }
 }
-
 pub fn write_pages_inner(rel: *mut HostRel, blks: &[u32], imgs: &[u8]) -> Result<(), SiftError> {
     if blks.is_empty() {
         return Ok(());
@@ -417,15 +385,14 @@ pub fn write_pages_inner(rel: *mut HostRel, blks: &[u32], imgs: &[u8]) -> Result
         ))
     }
 }
-
 pub unsafe fn palloc_copy<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, SiftError> {
-    let bytes = items.len().max(1) * size_of::<T>();
-    let p: *mut T = unsafe { try_alloc(sift_r3_current_mcxt(), bytes, false, huge)?.cast() };
-    unsafe { sift_pg_base::guard::write_slice(p, items.as_ref()) };
-    Ok(p)
+    unsafe {
+        let bytes = items.len().max(1) * size_of::<T>();
+        let p: *mut T = try_alloc(sift_r3_current_mcxt(), bytes, false, huge)?.cast();
+        sift_pg_base::guard::write_slice(p, items.as_ref());
+        Ok(p)
+    }
 }
-
-/// RAII guard for `SiftManifestPublish` lock.
 #[derive(Debug)]
 pub(crate) struct PublishGuard(pub CSiftManifestPublish);
 impl PublishGuard {
@@ -451,8 +418,6 @@ impl Drop for PublishGuard {
         self.unlock();
     }
 }
-
-/// RAII guard for a scratch PG `MemoryContext`.
 #[derive(Debug)]
 pub(crate) struct ScratchMcxtGuard {
     pub old: *mut HostMemCtx,
@@ -465,7 +430,6 @@ impl ScratchMcxtGuard {
         unsafe { sift_mf_pg_mcxt_enter_try(name.as_ptr(), &mut old, &mut cx) }?;
         Ok(Self { old, cx })
     }
-    /// A scratch context the caller stays out of, for leaves that open in `cx`, copy out, then reset it.
     pub fn aside(name: &core::ffi::CStr) -> Result<Self, SiftError> {
         let scratch = Self::enter(name)?;
         unsafe { crate::manifest::mf::io::sift_mf_pg_mcxt_switch(scratch.old) };
@@ -480,13 +444,11 @@ impl Drop for ScratchMcxtGuard {
         unsafe { sift_mf_pg_mcxt_leave(self.old, self.cx) };
     }
 }
-
 pub unsafe fn free_opt<T>(p: *mut T) {
     if !p.is_null() {
         unsafe { sift_r3_pfree(p) };
     }
 }
-
 #[inline]
 pub unsafe fn owner_root_ref(page: *const u8) -> &'static SiftOwnerRoot {
     unsafe {
@@ -495,7 +457,6 @@ pub unsafe fn owner_root_ref(page: *const u8) -> &'static SiftOwnerRoot {
             .cast::<SiftOwnerRoot>()
     }
 }
-
 #[inline]
 pub unsafe fn owner_root_mut<'a>(page: *mut u8) -> &'a mut SiftOwnerRoot {
     unsafe {
@@ -504,5 +465,4 @@ pub unsafe fn owner_root_mut<'a>(page: *mut u8) -> &'a mut SiftOwnerRoot {
             .cast::<SiftOwnerRoot>()
     }
 }
-
 pub const INVALID_BUF: i32 = INVALID_BUFFER;

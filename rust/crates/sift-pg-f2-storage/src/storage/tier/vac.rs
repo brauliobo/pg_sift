@@ -1,21 +1,13 @@
-//! Thin C-ABI shims bridging `src/col/f2/tier/{curl.c, cache.c, cache_io.c}` and
-//! `src/col/f2/vacuum/{plan.c, seal.c, run.c}` to `#![forbid(unsafe_code)]`
-//! `sift-f2-tier` and `sift-f2-compact::vacuum`.
-
+pub use crate::f2::storage::abi::CTierReadReq;
+use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
-
 use sift_f2_compact::vacuum::{
     VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total,
     vac_index_fold_due, vac_rewrite_output_budget,
 };
 use sift_f2_tier::cache::{fc_key_hash, fc_shard_and_home};
 use sift_f2_tier::policy::validate_tier_cache_dir;
-
-use crate::guard::opt_slice;
-
-pub use crate::f2::storage::abi::CTierReadReq;
-
 /// C-ABI mirror of `SiftVacSealable` (`src/col/granule/filter.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -24,17 +16,9 @@ pub struct CVacSealable {
     pub header_blk: u32,
     pub _pad: u32,
 }
-
 const _: () = assert!(size_of::<CVacSealable>() == 16);
-
 /* ---- Tier curl / cache shims ---- */
-
 /* ---- Vacuum plan / seal / run shims ---- */
-
-/// Evaluates paced L2 tiered deferral heuristic (`sift_f2_vac_plan_partition` in `vacuum/plan.c`).
-///
-/// # Safety
-/// `defer_out` must be valid.
 pub(crate) unsafe fn sift_rs_vac_defer_l2_tiered(
     total_bytes: u64,
     total_rows: u64,
@@ -44,30 +28,18 @@ pub(crate) unsafe fn sift_rs_vac_defer_l2_tiered(
     defer_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let defer = vac_defer_l2_tiered(total_bytes, total_rows, total_dead, now_us, built_us);
-    // SAFETY: `defer_out` is writable.
     unsafe { defer_out.write(defer) };
     Ok(())
 }
-
-/// Computes remaining rewrite output byte budget (`rewrite_output_budget` in `vacuum/run.c`).
-///
-/// # Safety
-/// `out_bytes` must be valid.
 pub(crate) unsafe fn sift_rs_vac_rewrite_output_budget(
     budget: u64,
     spent: u64,
     page_cost: u64,
     out_bytes: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `out_bytes` is writable.
     unsafe { out_bytes.write(vac_rewrite_output_budget(budget, spent, page_cost)) };
     Ok(())
 }
-
-/// Evaluates index column-delta fold eligibility (`sift_f2_fold_due` in `vacuum/run.c`).
-///
-/// # Safety
-/// `due_out` must be valid.
 pub(crate) unsafe fn sift_rs_vac_index_fold_due(
     npages: u32,
     anchor_flags: u16,
@@ -76,7 +48,6 @@ pub(crate) unsafe fn sift_rs_vac_index_fold_due(
     min_pages: u32,
     due_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `due_out` is writable.
     unsafe {
         due_out.write(vac_index_fold_due(
             npages,
@@ -88,46 +59,34 @@ pub(crate) unsafe fn sift_rs_vac_index_fold_due(
     }
     Ok(())
 }
-
-/// Sums reusable FSM blocks across size classes (`fsm_reusable_from_stats` in `vacuum/run.c`).
-///
-/// # Safety
-/// `class_blocks` holds `nclasses` valid `u64`s; `total_out` is valid.
 pub(crate) unsafe fn sift_rs_vac_fsm_reusable(
     class_blocks: *const u64,
     nclasses: c_int,
     total_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `class_blocks` holds `nclasses` readable elements.
-    let s = unsafe { opt_slice(class_blocks, nclasses.max(0) as usize) };
-    // SAFETY: `total_out` is writable.
-    unsafe { total_out.write(vac_fsm_reusable_total(s)) };
-    Ok(())
+    unsafe {
+        let s = opt_slice(class_blocks, nclasses.max(0) as usize);
+        total_out.write(vac_fsm_reusable_total(s));
+        Ok(())
+    }
 }
-
-/// Validates `sift.tier_cache_dir` (`check_tier_cache_dir`).
-/// Returns null if valid, or a static NUL-terminated error detail string.
-///
-/// # Safety
-/// `dir` and `data_dir` are nullable NUL-terminated C strings.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
     dir: *const c_char,
     data_dir: *const c_char,
 ) -> *const c_char {
-    let d = if dir.is_null() {
-        ""
-    } else {
-        // SAFETY: `dir` is a valid C string.
-        unsafe { CStr::from_ptr(dir) }.to_str().unwrap_or("")
-    };
-    let dd = if data_dir.is_null() {
-        None
-    } else {
-        // SAFETY: `data_dir` is a valid C string.
-        unsafe { CStr::from_ptr(data_dir) }.to_str().ok()
-    };
-    match validate_tier_cache_dir(d, dd) {
+    unsafe {
+        let d = if dir.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(dir).to_str().unwrap_or("")
+        };
+        let dd = if data_dir.is_null() {
+            None
+        } else {
+            CStr::from_ptr(data_dir).to_str().ok()
+        };
+        match validate_tier_cache_dir(d, dd) {
         Ok(()) => core::ptr::null(),
         Err(e) if e.msg.contains("..") => {
             c"sift.tier_cache_dir must not contain \"..\" path components.".as_ptr()
@@ -140,12 +99,8 @@ pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
                 .as_ptr()
         }
     }
+    }
 }
-
-/// Computes SHM FileCache key hash, shard index, and home slot (`filecache.c`).
-///
-/// # Safety
-/// Out pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_key_route(
     dir_hash: u64,
@@ -158,7 +113,6 @@ pub(crate) unsafe fn sift_rs_fc_key_route(
 ) -> Result<(), sift_host::SiftError> {
     let h = fc_key_hash(dir_hash, hi, lo, idx);
     let (sh, home) = fc_shard_and_home(h);
-    // SAFETY: out pointers are writable.
     unsafe {
         if !hash_out.is_null() {
             hash_out.write(h);
@@ -172,12 +126,6 @@ pub(crate) unsafe fn sift_rs_fc_key_route(
     }
     Ok(())
 }
-
-/// Classifies a partition compaction maintenance request (`sift_f2_vac_request_compact`).
-/// `class_out`: 0 = none, 1 = L0 P0, 2 = L0 P1, 3 = dead/cd P1, 4 = L2 P2.
-///
-/// # Safety
-/// `class_out`, `urgency_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_classify_compact_req(
     l0_count: u32,
@@ -207,7 +155,6 @@ pub(crate) unsafe fn sift_rs_vac_classify_compact_req(
         VacCompactReqClass::DeadOrCdP1 => (3, 0),
         VacCompactReqClass::L2P2 => (4, 0),
     };
-    // SAFETY: out pointers are writable.
     unsafe {
         class_out.write(cls);
         urgency_out.write(urg);

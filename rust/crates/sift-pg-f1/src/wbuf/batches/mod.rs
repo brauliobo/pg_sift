@@ -1,26 +1,13 @@
-//! Live C-ABI cutover for `src/col/f1/wbuf/batches.c`.
-
-use crate::common::host_out;
-use crate::wbuf::core_wbuf::corrupt_index;
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
-use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_host::SiftError;
-
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
-use crate::common::err_from_buf;
-use crate::common::pg_alloc_aligned as pg_alloc;
+use crate::common::host_out;
+use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
 use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
 use crate::table::col::api::SiftColSchema;
+use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::read::{
     wbuf_decode_row_impl, wbuf_keys_plan_impl, wbuf_load_heads_impl, wbuf_open_impl,
     wbuf_open_lazy_impl, wbuf_page_dead_list_impl, wbuf_read_lane_impl, wbuf_reader_keys,
@@ -34,15 +21,20 @@ use crate::wbuf::{
     read_wbuf_page_try, rel_locator, rel_needs_wal, wbuf_xst_of, xid_advance, xid_follows,
     xid_follows_or_eq,
 };
-
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
+use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const SET_XOPEN: usize = 16;
 const BATCH_SETS: usize = 4;
 const KEY_READS: usize = 4;
 const WRITTEN_SLOTS: usize = 4;
-
 #[cfg(feature = "host-pg")]
 use crate::leaf::write_buffer_hooks::written_ring_slot;
-
 #[derive(Copy, Clone)]
 struct Held {
     key: u64,
@@ -53,13 +45,11 @@ struct Held {
     xst: u8,
     payload: *const u8,
 }
-
 struct Fresh {
     arena: *mut HostMemCtx,
     bytes: usize,
     held: Vec<Held>,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct PageStampC {
@@ -69,7 +59,6 @@ struct PageStampC {
     dead: u32,
     dpos: *mut u32,
 }
-
 #[repr(C)]
 struct StampListC {
     index: *mut HostRel,
@@ -80,7 +69,6 @@ struct StampListC {
     cap: c_int,
     stale: bool,
 }
-
 #[repr(C)]
 struct BatchSetC {
     cx: *mut HostMemCtx,
@@ -108,7 +96,6 @@ struct BatchSetC {
     nopen: c_int,
     xbad: bool,
 }
-
 #[derive(Copy, Clone, Default)]
 struct KeyReads {
     db: u32,
@@ -119,21 +106,18 @@ struct KeyReads {
     recs: u64,
     used: u64,
 }
-
 #[derive(Copy, Clone, Default, Eq, PartialEq)]
 struct WrittenEntry {
     db: u32,
     rel: u32,
     seg_gen: u64,
 }
-
 #[derive(Copy, Clone, Default)]
 struct KeyRead {
     page_recs: u64,
     read_recs: u64,
     decoded: u64,
 }
-
 struct BatchesCache {
     sets_cxt: *mut HostMemCtx,
     sets: [*mut BatchSetC; BATCH_SETS],
@@ -145,7 +129,6 @@ struct BatchesCache {
     #[cfg_attr(feature = "host-pg", allow(dead_code))]
     written_ring: usize,
 }
-
 impl Default for BatchesCache {
     fn default() -> Self {
         Self {
@@ -160,22 +143,13 @@ impl Default for BatchesCache {
         }
     }
 }
-
 thread_local! {
     static BCACHE: RefCell<BatchesCache> = RefCell::new(BatchesCache::default());
 }
-
-/// Direct infallible C-ABI export of `sift_cwbuf_last_set` (testing builds).
-///
-/// # Safety
-/// `out` must be a valid writable `SiftWbufSetStats*`.
 pub unsafe extern "C" fn sift_cwbuf_last_set(out: *mut SiftWbufSetStatsC) {
     let val = BCACHE.with(|c| c.borrow().last_set);
-    // SAFETY: `out` is valid.
     unsafe { *out = val };
 }
-
-/// Direct infallible C-ABI export of `sift_cwbuf_key_reads_reset` (testing builds).
 pub extern "C" fn sift_cwbuf_key_reads_reset() {
     BCACHE.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -183,9 +157,7 @@ pub extern "C" fn sift_cwbuf_key_reads_reset() {
         c.written = [WrittenEntry::default(); WRITTEN_SLOTS];
     });
 }
-
 pub(crate) unsafe fn wbuf_note_written_impl(index: *mut HostRel, seg_gen: u64) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
@@ -211,14 +183,12 @@ pub(crate) unsafe fn wbuf_note_written_impl(index: *mut HostRel, seg_gen: u64) {
         });
     }
 }
-
 unsafe fn stamp_same(
     index: *mut HostRel,
     hs: usize,
     page: *mut u8,
     st: &PageStampC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if page_lsn(page) == st.lsn && rel_needs_wal(index.cast()) {
             return Ok(true);
@@ -236,7 +206,6 @@ unsafe fn stamp_same(
         Ok(dead == st.dead)
     }
 }
-
 unsafe fn stamp_dead(
     sl: &StampListC,
     st: &mut PageStampC,
@@ -244,7 +213,6 @@ unsafe fn stamp_dead(
     from: usize,
     upto: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = wbuf_page_dead_list_impl(
             sl.index,
@@ -267,7 +235,6 @@ unsafe fn stamp_dead(
             pg_realloc(st.dpos.cast(), bytes)?.cast()
         };
         let mut keys = vec![0u64; n as usize];
-
         let _ = wbuf_page_dead_list_impl(
             sl.index,
             sl.hs,
@@ -278,14 +245,11 @@ unsafe fn stamp_dead(
             keys.as_mut_ptr(),
             n,
         )?;
-
         st.dead += n;
         Ok(())
     }
 }
-
 unsafe extern "C" fn stamp_page_cb(arg: *mut c_void, blk: u32, page: *mut u8, used: usize) {
-    // SAFETY: `arg` is a valid `StampListC*`.
     unsafe {
         let sl = &mut *(arg as *mut StampListC);
         let lsn = page_lsn(page);
@@ -330,13 +294,11 @@ unsafe extern "C" fn stamp_page_cb(arg: *mut c_void, blk: u32, page: *mut u8, us
         }
     }
 }
-
 fn fresh_read(
     r: &mut SiftCWbufReaderC,
     lane: &mut [WbufLaneC; SIFT_LANES],
     stamp: Option<&mut [StampListC; SIFT_LANES]>,
 ) -> Result<Fresh, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::core::misc_state::wbuf_xst_forget();
         let arena = gen_context_create_try(c"sift col write buffer records".as_ptr())?;
@@ -360,18 +322,15 @@ fn fresh_read(
             }
             if !stamp_ptr.is_null() {
                 let sl = stamp_ptr.add(l);
-
                 (*sl).index = r.cur.index;
                 (*sl).hs = r.hs;
                 (*sl).stale = false;
-
                 r.pagefn = Some(stamp_page_cb);
                 r.pagearg = sl.cast();
             } else {
                 r.pagefn = None;
                 r.pagearg = ptr::null_mut();
             }
-
             wbuf_read_lane_impl(r, head, lane_st, |_rr, rec| {
                 let xst = wbuf_xst_of(rec.xmin);
                 if xst == XST_ABORTED {
@@ -402,9 +361,7 @@ fn fresh_read(
         Ok(f)
     }
 }
-
 fn set_find(s: &BatchSetC, sb: u32) -> (usize, bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = s.n as usize;
         if n > 0 {
@@ -414,8 +371,7 @@ fn set_find(s: &BatchSetC, sb: u32) -> (usize, bool) {
                 return (lo, last_sb == sb);
             }
         }
-        let mut lo = 0usize;
-        let mut hi = n;
+        let (mut lo, mut hi) = (0usize, n);
         while lo < hi {
             let m = lo + (hi - lo) / 2;
             if (**s.b.add(m)).sb < sb {
@@ -428,7 +384,6 @@ fn set_find(s: &BatchSetC, sb: u32) -> (usize, bool) {
         (lo, found)
     }
 }
-
 fn set_note(s: &mut BatchSetC, h: &Held) {
     if s.xbad {
         return;
@@ -460,13 +415,11 @@ fn set_note(s: &mut BatchSetC, h: &Held) {
         s.xbad = true;
     }
 }
-
 fn set_stamp(s: &mut BatchSetC) -> u32 {
     crate::core::misc_state::wbuf_xst_forget();
     let i = 0usize;
     while i < (s.nopen as usize) && !s.xbad {
         let x = s.xopen[i];
-        // SAFETY: queries xid status.
         let st = unsafe { wbuf_xst_of(x) };
         if st == XST_COMMITTED {
             if s.xtop == INVALID_XID || xid_follows(x, s.xtop) {
@@ -485,12 +438,10 @@ fn set_stamp(s: &mut BatchSetC) -> u32 {
     }
     xid_advance(s.xtop)
 }
-
 fn batch_drop_image(b: &mut SiftColBatchC) {
     if b.image.is_null() {
         return;
     }
-    // SAFETY: frees image buffers owned by `b`.
     unsafe {
         let img = &*b.image;
         pg_free(img.buf);
@@ -499,9 +450,7 @@ fn batch_drop_image(b: &mut SiftColBatchC) {
     }
     b.image = ptr::null_mut();
 }
-
 fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         s.recbytes += f.bytes;
         let mut row: SiftColRowC = core::mem::zeroed();
@@ -561,30 +510,24 @@ fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bo
         Ok(true)
     }
 }
-
 fn fresh_stamp(f: &Fresh, w: &mut SiftXWaitC) {
-    // SAFETY: zero-init `SiftXWaitC`.
-    *w = unsafe { core::mem::zeroed() };
-    w.top = INVALID_XID;
-    for h in &f.held {
-        // SAFETY: `w` is valid.
-        let bad = (h.xst != XST_COMMITTED && h.xst != XST_OPEN)
-            || (h.xst == XST_OPEN
-                && !unsafe { crate::core::xstamp::sift_xwait_note(w as *mut SiftXWaitC, h.xmin) });
-        if bad {
-            w.top = INVALID_XID;
-            return;
-        }
-        if w.top == INVALID_XID || xid_follows(h.xmin, w.top) {
-            w.top = h.xmin;
+    unsafe {
+        *w = core::mem::zeroed();
+        w.top = INVALID_XID;
+        for h in &f.held {
+            let bad = (h.xst != XST_COMMITTED && h.xst != XST_OPEN)
+                || (h.xst == XST_OPEN
+                    && !(crate::core::xstamp::sift_xwait_note(w as *mut SiftXWaitC, h.xmin)));
+            if bad {
+                w.top = INVALID_XID;
+                return;
+            }
+            if w.top == INVALID_XID || xid_follows(h.xmin, w.top) {
+                w.top = h.xmin;
+            }
         }
     }
 }
-
-/// C-ABI FFI entrypoint for `sift_cwbuf_inserted_since`.
-///
-/// # Safety
-/// Caller must pass valid pointers.
 pub unsafe fn sift_rs_cwbuf_inserted_since(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
@@ -592,7 +535,6 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
     x: u32,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tmp =
             crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer inserters")?;
@@ -604,7 +546,7 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
                 pos: 0,
             }; SIFT_LANES];
             let f = fresh_read(&mut *r, &mut lane, None)?;
-            let mut since: u64 = 0;
+            let mut since = 0u64;
             for h in &f.held {
                 if h.xst == XST_NONE || h.xmin == INVALID_XID || xid_follows_or_eq(h.xmin, x) {
                     since += 1;
@@ -612,16 +554,13 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
             }
             Ok(since)
         })();
-
         sift_r3_mcxt_switch(old);
         sift_r3_mcxt_delete(tmp);
-
         let since = res?;
         *out = since;
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn batches_read(
     index: *mut HostRel,
@@ -634,7 +573,6 @@ unsafe fn batches_read(
     scan_stamp: *mut u32,
     kr: &mut KeyRead,
 ) -> Result<*mut *mut SiftColBatchC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tmp =
             crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
@@ -664,24 +602,19 @@ unsafe fn batches_read(
             if !scan_stamp.is_null() {
                 *scan_stamp = set_stamp(&mut s);
             }
-
             *kr = KeyRead {
                 page_recs: (*r).page_recs,
                 read_recs: (*r).read_recs,
                 decoded: f.held.len() as u64,
             };
-
             Ok((s.b, s.n))
         })();
-
         sift_r3_mcxt_switch(old);
         sift_r3_mcxt_delete(tmp);
-
         let (b, n) = res?;
         *n_out = n;
         Ok(b)
     }
 }
-
 pub(crate) mod cache;
 pub use cache::*;

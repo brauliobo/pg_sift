@@ -1,21 +1,3 @@
-//! Live C-ABI cutover for `src/col/f2/gpu/plan.c` (`sift_gpu_f2_*`).
-//!
-//! All part admission orchestration, zone/IN-list granule pruning, dead-row
-//! mask combination, zone range folding, width estimation, descriptor-table
-//! signature folding (`SiftVkTabKey`), granule chunk loading/unloading, and
-//! plan lifecycle live in Rust; PG pin/part/VM/col-delta/lazy-granule calls
-//! go through `SIFT_HOST_TRY`-guarded hooks.
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_ZONE_NONE};
-
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_gpu::SIFT_VK_MAXCOLS;
-use sift_host::SiftError;
-
 use crate::c::sift_host_alloc;
 use crate::f2::prefetch::CGranuleDesc;
 use crate::host::agg::sift_gpu_dead_count;
@@ -26,11 +8,17 @@ use crate::{
     f2::gpu_chunk::sift_gpu_granule_eligible, f2::gpu_chunk::sift_gpu_leaf_ok,
     f2::gpu_chunk::sift_gpu_part_eligible,
 };
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_ZONE_NONE};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_gpu::SIFT_VK_MAXCOLS;
+use sift_host::SiftError;
 const ZONE_IN_SORT_MIN: u32 = 8;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_VIS_PER_ROW;
-
 /// C-ABI mirror of `SiftVkGranule` in `src/agg/vk/vk.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,7 +28,6 @@ pub struct CSiftVkGranule {
     pub dead: *const u32,
     pub col: [*const CSiftVkChunk; SIFT_VK_MAXCOLS],
 }
-
 /// C-ABI mirror of `SiftGpuDictView` in `src/core/store/ops.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -49,7 +36,6 @@ pub struct CSiftGpuDictView {
     pub off: *const u32,
     pub bytes: *const c_char,
 }
-
 /// C-ABI mirror of `SiftGpuIn` in `src/agg/ext.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -59,7 +45,6 @@ pub struct CSiftGpuIn {
     pub n: u32,
     pub vals: *const i64,
 }
-
 /// C-ABI mirror of `SiftGpuZoneCmp` in `src/agg/ext.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -68,7 +53,6 @@ pub struct CSiftGpuZoneCmp {
     pub op: c_int,
     pub val: i64,
 }
-
 /// C-ABI mirror of `SiftGpuPlan` in `src/agg/ext.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -93,8 +77,6 @@ pub struct CSiftGpuPlan {
     pub ops: *const c_void,
     pub priv_: *mut c_void,
 }
-
-/// Extracted `SiftGpuQuery` fields handed from `gpu_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CR3GpuQueryView {
@@ -113,8 +95,6 @@ pub struct CR3GpuQueryView {
     pub zone: [CSiftGpuZoneCmp; 8],
     pub ops: *const c_void,
 }
-
-/// Output of admitting one part in C (`sift_r3_gpu_admit_part_pg`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CR3AdmittedPart {
@@ -132,11 +112,9 @@ pub struct CR3AdmittedPart {
     pub dict: [CSiftGpuDictView; SIFT_VK_MAXCOLS],
     pub pend: *mut *mut u64,
 }
-
 const _: () = assert!(core::mem::size_of::<CSiftVkGranule>() == 144);
 const _: () = assert!(core::mem::size_of::<CSiftGpuDictView>() == 24);
 const _: () = assert!(core::mem::size_of::<CSiftGpuPlan>() == 480);
-
 #[derive(Debug)]
 pub struct PlanPart {
     pub pin: *mut c_void,
@@ -156,7 +134,6 @@ pub struct PlanPart {
     pub pend: *mut *mut u64,
     pub spans: Vec<[u32; 2]>,
 }
-
 #[derive(Debug)]
 pub struct GpuPlanPriv {
     pub rel: *mut HostRel,
@@ -177,7 +154,6 @@ pub struct GpuPlanPriv {
     pub loaded_hi: u32,
     pub released: bool,
 }
-
 #[inline]
 pub fn pg_hash_combine64(a: u64, b: u64) -> u64 {
     a ^ b
@@ -185,24 +161,20 @@ pub fn pg_hash_combine64(a: u64, b: u64) -> u64 {
         .wrapping_add(a << 54)
         .wrapping_add(a >> 7)
 }
-
 #[inline]
 fn dict_leaf_ok(kind: c_int, hint: u8) -> bool {
     kind as u32 == SIFT_CELL_STR && hint == SIFT_CHINT_AUTO
 }
-
 #[inline]
 fn copy_why(dst: &mut [u8; 96], msg: *const c_char) {
     dst.fill(0);
     if msg.is_null() {
         return;
     }
-    // SAFETY: `msg` is a NUL-terminated C string.
     let bytes = unsafe { CStr::from_ptr(msg) }.to_bytes();
     let n = bytes.len().min(dst.len() - 1);
     dst[..n].copy_from_slice(&bytes[..n]);
 }
-
 #[inline]
 fn copy_why_str(dst: &mut [u8; 96], s: &str) {
     dst.fill(0);
@@ -210,7 +182,6 @@ fn copy_why_str(dst: &mut [u8; 96], s: &str) {
     let n = bytes.len().min(dst.len() - 1);
     dst[..n].copy_from_slice(&bytes[..n]);
 }
-
 #[inline]
 fn width_of(z: &CZone, kind: c_int) -> u32 {
     if kind as u32 == SIFT_CELL_F8 {
@@ -235,7 +206,6 @@ fn width_of(z: &CZone, kind: c_int) -> u32 {
         8
     }
 }
-
 fn fold_zone(
     p: &mut CSiftGpuPlan,
     c: usize,
@@ -266,24 +236,20 @@ fn fold_zone(
         seen[c] = true;
     }
 }
-
 fn set_meets_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
     let pos = sorted.partition_point(|&v| v < lo);
     pos < sorted.len() && sorted[pos] <= hi
 }
-
 fn in_spans(spans: &[[u32; 2]], gl: u32) -> bool {
     let idx = spans.partition_point(|s| s[1] <= gl);
     idx < spans.len() && gl >= spans[idx][0]
 }
-
 fn zone_rules_out(
     qv: &CR3GpuQueryView,
     in_sorted: &[Option<Vec<i64>>],
     pp: &PlanPart,
     gl: usize,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for i in 0..qv.nzone.max(0) as usize {
             let t = &qv.zone[i];
@@ -325,12 +291,10 @@ fn zone_rules_out(
         false
     }
 }
-
+pub use crate::host::f2_part::sift_r3_gpu_load_granule_view;
 pub use crate::{
     f2::gpu_plan_ops::sift_r3_gpu_dv_mask, f2::gpu_plan_ops::sift_r3_gpu_stage_has_pending,
 };
-
-pub use crate::host::f2_part::sift_r3_gpu_load_granule_view;
 use crate::{
     host::f2_store::sift_r3_gpu_admit_part_pg, host::f2_store::sift_r3_gpu_key_prune_begin,
     host::f2_store::sift_r3_gpu_needs_heap_vet, host::f2_store::sift_r3_gpu_part_spans,
@@ -339,7 +303,6 @@ use crate::{
     host::f2_store::sift_r3_gpu_plan_part_end, host::f2_store::sift_r3_gpu_plan_walk_end,
     host::f2_store::sift_r3_gpu_query_view, host::f2_store::sift_r3_gpu_release_pin,
 };
-
 pub fn release_pins(pv: &mut GpuPlanPriv) {
     if pv.released {
         return;
@@ -347,12 +310,10 @@ pub fn release_pins(pv: &mut GpuPlanPriv) {
     pv.released = true;
     for pp in &pv.parts {
         if !pp.pin_slot.is_null() {
-            // SAFETY: detaches pin slot and decrements external hold once.
             unsafe { sift_r3_gpu_release_pin(pp.pin_slot) };
         }
     }
 }
-
 fn fold_signature(pv: &mut GpuPlanPriv) {
     let mut sig = 0u64;
     for c in 0..pv.ncols {
@@ -374,14 +335,12 @@ fn fold_signature(pv: &mut GpuPlanPriv) {
     }
     pv.sig = sig;
 }
-
 unsafe fn alloc_in(
     cx: *mut HostMemCtx,
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: allocates in `cx` under `SIFT_HOST_TRY`.
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
         return Err(SiftError::from_err_buf(
@@ -391,15 +350,11 @@ unsafe fn alloc_in(
     }
     Ok(p)
 }
-
-/// # Safety
-/// `q` valid `SiftGpuQuery *`; `mcxt` valid `MemoryContext`; `out` writable.
 pub unsafe fn sift_rs_gpu_f2_plan(
     q: *const c_void,
     mcxt: *mut HostMemCtx,
     out: *mut *mut CSiftGpuPlan,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut qv = CR3GpuQueryView {
             rel: ptr::null_mut(),
@@ -427,7 +382,6 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         };
         sift_r3_gpu_query_view(q, &mut qv);
         let ncols = qv.ncols.max(0) as usize;
-
         let p_ptr =
             alloc_in(mcxt, core::mem::size_of::<CSiftGpuPlan>(), true)?.cast::<CSiftGpuPlan>();
         let pv_box = Box::new(GpuPlanPriv {
@@ -450,8 +404,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             released: false,
         });
         let pv_raw = Box::into_raw(pv_box);
-        let mut plan_cx = ptr::null_mut();
-        let mut load_cx = ptr::null_mut();
+        let (mut plan_cx, mut load_cx) = (ptr::null_mut(), ptr::null_mut());
         let mut eb = SiftErrBuf::zeroed();
         let st =
             sift_r3_gpu_plan_cx_create(mcxt, pv_raw.cast(), &mut plan_cx, &mut load_cx, &mut eb);
@@ -468,7 +421,6 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         for c in 0..ncols {
             p.zrange[c] = true;
         }
-
         let mut in_sorted: Vec<Option<Vec<i64>>> = Vec::with_capacity(qv.nin.max(0) as usize);
         for inv in sift_pg_base::guard::opt_slice(qv.in_arr, qv.nin.max(0) as usize) {
             if inv.n >= ZONE_IN_SORT_MIN {
@@ -479,12 +431,8 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 in_sorted.push(None);
             }
         }
-
-        let mut kp = ptr::null_mut();
-        let mut kp_possible = false;
-        let mut kp_has_in = false;
+        let (mut kp, mut kp_possible, mut kp_has_in) = (ptr::null_mut(), false, false);
         let mut kp_nkey = 0;
-
         sift_r3_gpu_key_prune_begin(
             q,
             plan_cx,
@@ -493,7 +441,6 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             &mut kp_has_in,
             &mut kp_nkey,
         )?;
-
         let mut has_staged = false;
         sift_r3_gpu_stage_has_pending(qv.rel, &mut has_staged);
         if has_staged {
@@ -507,11 +454,8 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             if vet && qv.heap.is_null() {
                 copy_why_str(&mut p.why, "the heap of the index is not at hand");
             } else {
-                let mut walk = ptr::null_mut();
-                let mut manifest_ver = 0u64;
-                let mut npartitions = 0;
+                let (mut walk, mut manifest_ver, mut npartitions) = (ptr::null_mut(), 0u64, 0);
                 let mut xmin = 0u64;
-
                 sift_r3_gpu_plan_begin_walk(
                     q,
                     mcxt,
@@ -525,17 +469,12 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 pv.manifest = manifest_ver;
                 let walk_res = (|| -> Result<(), SiftError> {
                     for pi in 0..npartitions {
-                        let mut np = 0;
-                        let mut has_l0 = false;
-                        let mut has_cd = false;
-
+                        let (mut np, mut has_l0, mut has_cd) = (0, false, false);
                         sift_r3_gpu_plan_part_begin(walk, pi, &mut np, &mut has_l0, &mut has_cd)?;
                         p.cpu_rest |= has_l0;
                         let part_res = (|| -> Result<(), SiftError> {
                             for j in 0..np {
-                                let mut desc = ptr::null();
-                                let mut skip = false;
-
+                                let (mut desc, mut skip) = (ptr::null(), false);
                                 sift_r3_gpu_plan_desc_at(
                                     walk, pi, j, kp, kp_has_in, has_cd, &mut desc, &mut skip,
                                 )?;
@@ -543,14 +482,12 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                                 if skip {
                                     continue;
                                 }
-                                let mut cls = 0;
-                                let mut why = ptr::null();
+                                let (mut cls, mut why) = (0, ptr::null());
                                 if !sift_gpu_part_eligible(desc, xmin, &mut cls, &mut why) {
                                     copy_why(&mut p.why, why);
                                     p.cpu_rest = true;
                                     continue;
                                 }
-                                // Check leaf kinds before opening pin
                                 let mut leaf_ok = true;
                                 for c in 0..ncols {
                                     if !dict_leaf_ok(qv.kinds[c], qv.hints[c])
@@ -580,7 +517,6 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                                     pend: ptr::null_mut(),
                                 };
                                 let mut ok = false;
-
                                 sift_r3_gpu_admit_part_pg(
                                     walk, pi, desc, cls, xmin, plan_cx, &mut adm, &mut why, &mut ok,
                                 )?;
@@ -647,7 +583,6 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 p.ndevice = pv.parts.len() as u32;
             }
         }
-
         let total_ng: usize = pv.parts.iter().map(|pp| pp.ng as usize).sum();
         let alloc_ng = total_ng.max(1);
         p.gran = alloc_in(
@@ -666,7 +601,6 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         pv.part_of = vec![0u32; alloc_ng];
         pv.local = vec![0u32; alloc_ng];
         pv.gens = Vec::with_capacity(pv.parts.len());
-
         let mut seen = [false; SIFT_VK_MAXCOLS];
         for pi in 0..pv.parts.len() {
             let part_gen = pv.parts[pi].part_gen;
@@ -696,7 +630,6 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     pv.parts[pi].spans = slice::from_raw_parts(sp_ptr, nsp as usize).to_vec();
                 }
             }
-
             for gl in 0..ng {
                 if !in_spans(&pv.parts[pi].spans, gl)
                     || zone_rules_out(&qv, &in_sorted, &pv.parts[pi], gl as usize)
@@ -739,9 +672,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                             false,
                         )?
                         .cast::<u64>();
-
                         ptr::copy_nonoverlapping(mask_buf.as_ptr(), dst, SIFT_DV_MASK_WORDS);
-
                         dead_ptr = dst.cast();
                     }
                 }
@@ -780,7 +711,6 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             pv.parts[pi].nsel = p.ngran - pv.parts[pi].g0;
         }
         pv.gens.sort_unstable();
-        // Text column ranges from max part dictionary size
         for c in 0..ncols {
             if !dict_leaf_ok(qv.kinds[c], qv.hints[c]) {
                 continue;

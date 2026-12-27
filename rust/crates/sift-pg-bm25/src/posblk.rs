@@ -1,20 +1,14 @@
-//! C-ABI FFI exports for Format 4+ position blocks (`src/bm25/posblk.c`),
-//! backed by `sift_bm25::posting::posblk`.
-
+use crate::{SiftPosBlk, SiftPosBytes};
 use core::slice;
 use sift_abi::varint::put_varint;
-
-use crate::{SiftPosBlk, SiftPosBytes};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::posblk::{SIFT_POS_EVERY, br_get, br_load64, br_unary, posblk_put};
 use sift_bm25::varint::get_varint_u32;
 use sift_host::SiftError;
-
 const BLK_WIDTH_MASK: u8 = 0x3F;
 const BLK_MULTI: u8 = 0x40;
 use crate::consts::BLK_RAW;
 const RICE_BITS: usize = 4;
-
 #[inline]
 fn leb_unchecked(p: &mut usize, src: &[u8]) -> u32 {
     if let Some((v, used)) = get_varint_u32(&src[*p..]) {
@@ -25,24 +19,12 @@ fn leb_unchecked(p: &mut usize, src: &[u8]) -> u32 {
         0
     }
 }
-
-/// Opens a Format 4+ position block of `k` postings into `bk` (`sift_posblk_open`).
-/// Returns `false` if the block is malformed.
-///
-/// # Safety
-/// `bk` must be a valid writable `SiftPosBlk`; when `len > 0`, `b` must point to `len`
-/// readable bytes (with 8 trailing readable padding bytes when non-raw, as required by
-/// `src/bm25/posblk.c`).
 pub unsafe fn sift_posblk_open(bk: *mut SiftPosBlk, b: *const u8, len: u32, k: u32) -> bool {
     if bk.is_null() || b.is_null() || len < 1 || k == 0 || (k as usize) > SIFT_POS_EVERY {
         return false;
     }
-    let ku = k as usize;
-    let nbits = u64::from(len) * 8;
-    // SAFETY: caller guarantees `b` has `len` readable bytes.
-    // SAFETY: caller guarantees `bk` is a valid writable `SiftPosBlk`.
+    let (ku, nbits) = (k as usize, u64::from(len) * 8);
     let (bytes, out) = unsafe { (slice::from_raw_parts(b, len as usize), &mut *bk) };
-
     if (bytes[0] & BLK_RAW) != 0 {
         if bytes[0] != BLK_RAW {
             return false;
@@ -83,7 +65,6 @@ pub unsafe fn sift_posblk_open(bk: *mut SiftPosBlk, b: *const u8, len: u32, k: u
         out.end_bp = nbits;
         return q == bytes.len();
     }
-
     let wf = u32::from(bytes[0] & BLK_WIDTH_MASK);
     if wf > 32 {
         return false;
@@ -152,7 +133,6 @@ pub unsafe fn sift_posblk_open(bk: *mut SiftPosBlk, b: *const u8, len: u32, k: u
     }
     true
 }
-
 fn unary_seek_in_place(bk: &mut SiftPosBlk, bytes: &[u8], g: u64) -> bool {
     if g < bk.ug {
         bk.upos = bk.ub;
@@ -173,7 +153,6 @@ fn unary_seek_in_place(bk: &mut SiftPosBlk, bytes: &[u8], g: u64) -> bool {
         }
         let sh = bk.upos & 7;
         let mut x = br_load64(bytes, (bk.upos >> 3) as usize) >> sh;
-        // SWAR popcount (no POPCNT instruction on x86-64 baseline).
         let c = u64::from(swar_popcount64(x));
         if c < skip {
             skip -= c;
@@ -189,14 +168,12 @@ fn unary_seek_in_place(bk: &mut SiftPosBlk, bytes: &[u8], g: u64) -> bool {
     }
     bk.upos <= bk.nbits
 }
-
 #[inline]
 const fn swar_popcount64(mut x: u64) -> u32 {
     x -= (x >> 1) & 0x5555_5555_5555_5555;
     x = (x & 0x3333_3333_3333_3333) + ((x >> 2) & 0x3333_3333_3333_3333);
     (((x + (x >> 4)) & 0x0F0F_0F0F_0F0F_0F0F).wrapping_mul(0x0101_0101_0101_0101) >> 56) as u32
 }
-
 #[inline]
 fn next_gap_in_place(bk: &mut SiftPosBlk, bytes: &[u8], rbp: &mut u64) -> Option<u32> {
     let x = br_load64(bytes, (bk.upos >> 3) as usize) >> (bk.upos & 7);
@@ -215,13 +192,7 @@ fn next_gap_in_place(bk: &mut SiftPosBlk, bytes: &[u8], rbp: &mut u64) -> Option
         None
     }
 }
-
-/// Decodes posting `i`'s sorted occurrences into `v[0..bk.cnt[i]]` (`sift_posblk_get`).
-///
-/// # Safety
-/// `bk` must have been initialized by `sift_posblk_open`; `v` must have room for `bk.cnt[i]` `u32`s.
 pub unsafe extern "C" fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if bk.is_null() || v.is_null() {
             return false;
@@ -235,7 +206,6 @@ pub unsafe extern "C" fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u3
         let bytes = slice::from_raw_parts(bk.b, byte_len);
         let n = bk.cnt[idx] as usize;
         let out = slice::from_raw_parts_mut(v, n);
-
         if (bytes[0] & BLK_RAW) != 0 {
             let mut q = bk.gofs[idx] as usize;
             let mut pos = leb_unchecked(&mut q, bytes) >> 1;
@@ -249,7 +219,6 @@ pub unsafe extern "C" fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u3
             }
             return true;
         }
-
         let mut pos = br_get(
             bytes,
             bk.first_bp + u64::from(i) * u64::from(bk.wf),
@@ -280,13 +249,6 @@ pub unsafe extern "C" fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u3
         true
     }
 }
-
-/// Encodes `k` LEB128 position records from `p[0..len]` into a freshly allocated buffer
-/// via `sift_bm25::posting::posblk::posblk_put`, returning `(out_ptr, out_len)` via callback
-/// buffer `dst_out`. Caller (`rs_bridge.c`) grows `SiftPosBytes` safely in C before copying.
-///
-/// # Safety
-/// `p` must point to `len` readable bytes; `out_buf` and `out_len` must be valid writable pointers.
 pub unsafe extern "C" fn sift_rs_posblk_encode(
     p: *const u8,
     len: usize,
@@ -296,47 +258,33 @@ pub unsafe extern "C" fn sift_rs_posblk_encode(
     out_cap: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _f = || {
-        if p.is_null() || out_vec.is_null() || out_len.is_null() || out_cap.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_posblk_encode: null pointer".to_owned(),
-            });
-        }
-        // SAFETY: caller guarantees `p` holds `len` readable bytes.
-        let raw = unsafe { slice::from_raw_parts(p, len) };
-        let mut buf = Vec::with_capacity(len.min(4096) + 16);
-        posblk_put(raw, k as usize, &mut buf)?;
-        let blen = buf.len();
-        let bcap = buf.capacity();
-        let bptr = buf.as_mut_ptr();
-        core::mem::forget(buf);
-        // SAFETY: caller guarantees valid output pointers.
-        unsafe {
+    unsafe {
+        let _f = || {
+            if p.is_null() || out_vec.is_null() || out_len.is_null() || out_cap.is_null() {
+                return Err(SiftError::InvalidParam {
+                    msg: "sift_rs_posblk_encode: null pointer".to_owned(),
+                });
+            }
+            let raw = slice::from_raw_parts(p, len);
+            let mut buf = Vec::with_capacity(len.min(4096) + 16);
+            posblk_put(raw, k as usize, &mut buf)?;
+            let blen = buf.len();
+            let bcap = buf.capacity();
+            let bptr = buf.as_mut_ptr();
+            core::mem::forget(buf);
             *out_vec = bptr;
             *out_len = blen;
             *out_cap = bcap;
-        }
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
 }
-
-/// Frees a Rust `Vec<u8>` buffer returned by `sift_rs_posblk_encode` or `sift_rs_posblk_record_vec`.
-///
-/// # Safety
-/// `(ptr, len, cap)` must have been produced by `sift_rs_posblk_encode` or `sift_rs_posblk_record_vec`.
 pub unsafe extern "C" fn sift_rs_vec_u8_free(ptr: *mut u8, len: usize, cap: usize) {
     if !ptr.is_null() {
-        // SAFETY: reconstructs the `Vec<u8>` forgotten by our encoder.
         let _ = unsafe { Vec::from_raw_parts(ptr, len, cap) };
     }
 }
-
-/// Decodes posting `i` of `bk` back to an LEB128 record into a temporary Rust `Vec<u8>`.
-/// Returns `true` on valid block, `false` on malformed block.
-///
-/// # Safety
-/// `bk` must be initialized by `sift_posblk_open`; output pointers must be writable.
 pub unsafe extern "C" fn sift_rs_posblk_record_vec(
     bk: *mut SiftPosBlk,
     i: u32,
@@ -344,7 +292,6 @@ pub unsafe extern "C" fn sift_rs_posblk_record_vec(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if bk.is_null() || out_vec.is_null() || out_len.is_null() || out_cap.is_null() {
             return false;
@@ -357,7 +304,6 @@ pub unsafe extern "C" fn sift_rs_posblk_record_vec(
         let byte_len = (bk.nbits / 8) as usize;
         let bytes = slice::from_raw_parts(bk.b, byte_len);
         let mut rec = Vec::new();
-
         if (bytes[0] & BLK_RAW) != 0 {
             let start = bk.gofs[idx] as usize;
             let end = bk.gofs[idx + 1] as usize;
@@ -401,21 +347,16 @@ pub unsafe extern "C" fn sift_rs_posblk_record_vec(
                 }
             }
         }
-
         let rlen = rec.len();
         let rcap = rec.capacity();
         let rptr = rec.as_mut_ptr();
         core::mem::forget(rec);
-
         *out_vec = rptr;
         *out_len = rlen;
         *out_cap = rcap;
-
         true
     }
 }
-
-/// Validates `SiftPosBytes` layout compatibility at compile time.
 const _: () = {
     assert!(core::mem::size_of::<SiftPosBytes>() == 4 * core::mem::size_of::<usize>());
 };

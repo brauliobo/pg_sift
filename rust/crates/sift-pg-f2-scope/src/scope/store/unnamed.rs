@@ -1,38 +1,27 @@
-//! Live Rust FFI implementations replacing:
-//! - `src/col/f2/scope/unnamed.c`
-//! - `src/col/f2/scope/xstats.c`
-//! - `src/col/f2/scope/par_build.c`
-
+use crate::scope::store::CRelFileLocator;
 use core::ffi::{CStr, c_char, c_void};
 use core::fmt::Write as _;
 use core::ptr;
 use sift_pg_base::host_result;
 use std::cell::RefCell;
-
-use crate::scope::store::CRelFileLocator;
-
 /* ---- unnamed.c ---- */
-
 const UNNAMED_MAX: usize = 8;
-
 #[derive(Copy, Clone, Debug)]
 struct UnnamedEntry {
     loc: CRelFileLocator,
     subid: u32,
 }
-
 thread_local! {
     static UNNAMED: RefCell<Vec<UnnamedEntry>> = const { RefCell::new(Vec::new()) };
     static UNNAMED_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
 }
-
-use crate::scope::store::dj_rt::sift_f2b_hook_unnamed_invariant;
-use crate::scope::store::dj_rt::sift_pg_unnamed_note_orphans as sift_f2b_hook_unnamed_note_orphans;
-use crate::scope::store::dj_rt::sift_pg_unnamed_register as sift_f2b_hook_unnamed_register;
-use crate::scope::store::dj_rt::sift_pg_unnamed_rel_info as sift_f2b_hook_unnamed_rel_info;
-use crate::scope::store::dj_rt::sift_pg_unnamed_xact_touch as sift_f2b_hook_unnamed_xact_touch;
-
-/// Called from the PG XactCallback registered by `sift_f2b_hook_unnamed_register`.
+use crate::scope::store::dj_rt::{
+    sift_f2b_hook_unnamed_invariant,
+    sift_pg_unnamed_note_orphans as sift_f2b_hook_unnamed_note_orphans,
+    sift_pg_unnamed_register as sift_f2b_hook_unnamed_register,
+    sift_pg_unnamed_rel_info as sift_f2b_hook_unnamed_rel_info,
+    sift_pg_unnamed_xact_touch as sift_f2b_hook_unnamed_xact_touch,
+};
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_unnamed_xact_end(is_abort: bool) {
     crate::ffi_catch_or!((), {
@@ -44,14 +33,11 @@ pub extern "C" fn sift_rs_f2b_unnamed_xact_end(is_abort: bool) {
         });
         if is_abort {
             for e in old {
-                // SAFETY: passes valid pointer to `RelFileLocator` with `UNNAMED` unborrowed.
                 unsafe { sift_f2b_hook_unnamed_note_orphans(&raw const e.loc) };
             }
         }
     });
 }
-
-/// Called from the PG SubXactCallback registered by `sift_f2b_hook_unnamed_register`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
     is_abort_sub: bool,
@@ -90,20 +76,13 @@ pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
             orphans
         });
         for loc in orphans {
-            // SAFETY: passes valid pointer to `RelFileLocator` with `UNNAMED` unborrowed.
             unsafe { sift_f2b_hook_unnamed_note_orphans(&raw const loc) };
         }
     });
 }
-
-/// Replaces `sift_f2s_unnamed_written` (`src/col/f2/scope/unnamed.c`).
-///
-/// # Safety
-/// `rel` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
     rel: *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let need_reg = UNNAMED_REGISTERED.with(|reg| {
             let mut r = reg.borrow_mut();
@@ -118,8 +97,7 @@ pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
             sift_f2b_hook_unnamed_register();
         }
         sift_f2b_hook_unnamed_xact_touch();
-        let mut loc = CRelFileLocator::default();
-        let mut subid = 0u32;
+        let (mut loc, mut subid) = (CRelFileLocator::default(), 0u32);
         sift_f2b_hook_unnamed_rel_info(rel, &mut loc, &mut subid);
         let overflow = UNNAMED.with(|cell| {
             let mut list = cell.borrow_mut();
@@ -138,15 +116,8 @@ pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
         Ok(())
     }
 }
-
-/// Replaces `sift_f2s_unnamed_named` (`src/col/f2/scope/unnamed.c`).
-///
-/// # Safety
-/// `rel` must be a valid `Relation`.
 pub unsafe fn sift_f2s_unnamed_named(rel: *mut sift_abi::HostRel) {
-    let mut loc = CRelFileLocator::default();
-    let mut subid = 0u32;
-    // SAFETY: reads `rel->rd_locator` and `GetCurrentSubTransactionId()`.
+    let (mut loc, mut subid) = (CRelFileLocator::default(), 0u32);
     unsafe { sift_f2b_hook_unnamed_rel_info(rel, &mut loc, &mut subid) };
     UNNAMED.with(|cell| {
         let mut list = cell.borrow_mut();
@@ -155,16 +126,13 @@ pub unsafe fn sift_f2s_unnamed_named(rel: *mut sift_abi::HostRel) {
         }
     });
 }
-
 /* ---- xstats.c ---- */
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftXsCache {
     pub hit: u64,
     pub miss: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeExecStats {
@@ -194,7 +162,6 @@ pub struct CSiftScopeExecStats {
     pub live_cube: CSiftXsCache,
     pub bypass: *const c_char,
 }
-
 impl CSiftScopeExecStats {
     pub const fn zeroed() -> Self {
         Self {
@@ -226,95 +193,75 @@ impl CSiftScopeExecStats {
         }
     }
 }
-
-/// Exported global replacing `bool sift_scope_xs_on` (`src/col/f2/scope/xstats.c`).
 #[unsafe(no_mangle)]
 pub static sift_scope_xs_on: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
-
-/// Exported global replacing `SiftScopeExecStats sift_scope_xs` (`src/col/f2/scope/xstats.c`).
 #[unsafe(no_mangle)]
 pub static sift_scope_xs: crate::scope::store::CStaticCell<CSiftScopeExecStats> =
     crate::scope::store::CStaticCell::new(CSiftScopeExecStats::zeroed());
-
 #[inline]
 pub(crate) fn xs_on() -> bool {
     sift_scope_xs_on.load(core::sync::atomic::Ordering::Relaxed)
 }
-
-use crate::scope::store::dj_rt::sift_pg_delta_stats_merge as sift_f2b_hook_delta_stats_merge;
-use crate::scope::store::dj_rt::sift_pg_xs_explain_info as sift_f2b_hook_xs_explain_info;
-use crate::scope::store::dj_rt::sift_pg_xs_group as sift_f2b_hook_xs_group;
-use crate::scope::store::dj_rt::sift_pg_xs_prop_text as sift_f2b_hook_xs_prop_text;
-use crate::scope::store::dj_rt::sift_pg_xs_prop_u64 as sift_f2b_hook_xs_prop_u64;
-
-/// Accumulates `x` into `into` (called by the C `PG_TRY`/`PG_FINALLY` wrapper
-/// for `sift_scope_xs_count`).
-///
-/// # Safety
-/// `into` and `x` must be valid `SiftScopeExecStats` pointers.
+use crate::scope::store::dj_rt::{
+    sift_pg_delta_stats_merge as sift_f2b_hook_delta_stats_merge,
+    sift_pg_xs_explain_info as sift_f2b_hook_xs_explain_info,
+    sift_pg_xs_group as sift_f2b_hook_xs_group, sift_pg_xs_prop_text as sift_f2b_hook_xs_prop_text,
+    sift_pg_xs_prop_u64 as sift_f2b_hook_xs_prop_u64,
+};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_xs_add(
     into: *mut CSiftScopeExecStats,
     x: *const CSiftScopeExecStats,
 ) {
-    // SAFETY: `into` and `x` are non-null valid structs.
-    let (dst, src) = unsafe { (&mut *into, &*x) };
-    // SAFETY: `sift_delta_stats_merge` is a pure struct field merge.
     unsafe {
+        let (dst, src) = (&mut *into, &*x);
         sift_f2b_hook_delta_stats_merge(
             dst.delta.as_mut_ptr().cast::<c_void>(),
             src.delta.as_ptr().cast::<c_void>(),
         );
-    }
-    dst.years += src.years;
-    dst.months += src.months;
-    dst.dayblocks += src.dayblocks;
-    dst.slice_fallbacks += src.slice_fallbacks;
-    if dst.slice_why.is_null() {
-        dst.slice_why = src.slice_why;
-    }
-    dst.l1_mask_scans += src.l1_mask_scans;
-    dst.l1_mask_granules += src.l1_mask_granules;
-    dst.pd_memo += src.pd_memo;
-    dst.pd_hash += src.pd_hash;
-    dst.pd_granule += src.pd_granule;
-    dst.added_rows += src.added_rows;
-    dst.added_parts += src.added_parts;
-    dst.added_slabs += src.added_slabs;
-    dst.gone_rows += src.gone_rows;
-    dst.gone_grans += src.gone_grans;
-    dst.dv_rows_decoded += src.dv_rows_decoded;
-    for (d, s) in [
-        (&mut dst.dv_delta, &src.dv_delta),
-        (&mut dst.slab, &src.slab),
-        (&mut dst.gone, &src.gone),
-        (&mut dst.hot_sub, &src.hot_sub),
-        (&mut dst.live_cube, &src.live_cube),
-    ] {
-        d.hit += s.hit;
-        d.miss += s.miss;
-    }
-    if dst.bypass.is_null() {
-        dst.bypass = src.bypass;
+        dst.years += src.years;
+        dst.months += src.months;
+        dst.dayblocks += src.dayblocks;
+        dst.slice_fallbacks += src.slice_fallbacks;
+        if dst.slice_why.is_null() {
+            dst.slice_why = src.slice_why;
+        }
+        dst.l1_mask_scans += src.l1_mask_scans;
+        dst.l1_mask_granules += src.l1_mask_granules;
+        dst.pd_memo += src.pd_memo;
+        dst.pd_hash += src.pd_hash;
+        dst.pd_granule += src.pd_granule;
+        dst.added_rows += src.added_rows;
+        dst.added_parts += src.added_parts;
+        dst.added_slabs += src.added_slabs;
+        dst.gone_rows += src.gone_rows;
+        dst.gone_grans += src.gone_grans;
+        dst.dv_rows_decoded += src.dv_rows_decoded;
+        for (d, s) in [
+            (&mut dst.dv_delta, &src.dv_delta),
+            (&mut dst.slab, &src.slab),
+            (&mut dst.gone, &src.gone),
+            (&mut dst.hot_sub, &src.hot_sub),
+            (&mut dst.live_cube, &src.live_cube),
+        ] {
+            d.hit += s.hit;
+            d.miss += s.miss;
+        }
+        if dst.bypass.is_null() {
+            dst.bypass = src.bypass;
+        }
     }
 }
-
 fn emit_u64(es: *mut c_void, name: &CStr, val: u64) -> Result<(), sift_host::SiftError> {
-    // SAFETY: guarded `ExplainPropertyUInteger` inside `SIFT_HOST_TRY`.
     unsafe { host_result!(sift_f2b_hook_xs_prop_u64(es, name.as_ptr(), val)) }
 }
-
 fn emit_text(es: *mut c_void, name: &CStr, val: *const c_char) -> Result<(), sift_host::SiftError> {
-    // SAFETY: guarded `ExplainPropertyText` inside `SIFT_HOST_TRY`.
     unsafe { host_result!(sift_f2b_hook_xs_prop_text(es, name.as_ptr(), val)) }
 }
-
 fn emit_group(es: *mut c_void, name: &CStr, open: bool) -> Result<(), sift_host::SiftError> {
-    // SAFETY: guarded `ExplainOpenGroup`/`ExplainCloseGroup` inside `SIFT_HOST_TRY`.
     unsafe { host_result!(sift_f2b_hook_xs_group(es, name.as_ptr(), open)) }
 }
-
 fn emit_cache_structured(
     es: *mut c_void,
     name: &CStr,
@@ -325,22 +272,14 @@ fn emit_cache_structured(
     emit_u64(es, c"Misses", c.miss)?;
     emit_group(es, name, false)
 }
-
-/// Replaces `sift_scope_xs_explain` (`src/col/f2/scope/xstats.c`).
-///
-/// # Safety
-/// `x`, `es` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_xs_explain(
     x: *const CSiftScopeExecStats,
     es: *mut sift_abi::PgExplainState,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let xs = &*x;
-        let mut details = false;
-        let mut is_text = true;
+        let (mut details, mut is_text) = (false, true);
         sift_f2b_hook_xs_explain_info(es, &mut details, &mut is_text);
-        // SiftDeltaStats offsets: updates=32 (idx 4), peak=64 (idx 8), partitions=72 (idx 9), pages=80 (idx 10).
         let delta_updates = xs.delta[4];
         let delta_peak = xs.delta[8];
         let delta_partitions = xs.delta[9];
@@ -392,7 +331,6 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
             emit_group(es.cast(), c"Scope Caches", false)?;
             return Ok(());
         }
-
         let mut work = String::with_capacity(256);
         let _ = write!(
             work,
@@ -422,7 +360,6 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
             c"Scope Summary Work",
             work.as_ptr().cast::<c_char>(),
         )?;
-
         let mut caches = String::with_capacity(160);
         let _ = write!(
             caches,
@@ -446,9 +383,7 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
         emit_text(es.cast(), c"Scope Caches", caches.as_ptr().cast::<c_char>())
     }
 }
-
 /* ---- par_build.c ---- */
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CParBgPolicyEnv {
@@ -462,20 +397,15 @@ pub struct CParBgPolicyEnv {
     pub diag_configured_max: i32,
     pub diag_effective_max: i32,
 }
-
-use crate::scope::store::dj_rt::sift_pg_par_bg_env as sift_f2b_hook_par_bg_env;
-use crate::scope::store::dj_rt::sift_pg_par_maint_ok as sift_f2b_hook_par_maint_ok;
-
-/// Replaces `sift_f2s_par_bg_workers` (`src/col/f2/scope/par_build.c`).
-///
-/// # Safety
-/// `storage` and `heap` must be valid pointers.
+use crate::scope::store::dj_rt::{
+    sift_pg_par_bg_env as sift_f2b_hook_par_bg_env,
+    sift_pg_par_maint_ok as sift_f2b_hook_par_maint_ok,
+};
 pub(crate) unsafe fn sift_f2s_par_bg_workers(
     storage: *const c_void,
     heap: *mut sift_abi::HostRel,
 ) -> i32 {
     let mut env = CParBgPolicyEnv::default();
-    // SAFETY: pure PG global/lock/relation flag inspection (infallible).
     unsafe { sift_f2b_hook_par_bg_env(storage, heap, &mut env) };
     if env.blocked || (!env.standalone && env.paced) {
         return 0;
@@ -492,17 +422,11 @@ pub(crate) unsafe fn sift_f2s_par_bg_workers(
     }
     workers.max(0)
 }
-
-/// Replaces `sift_f2s_par_defer_ok` (`src/col/f2/scope/par_build.c`).
-///
-/// # Safety
-/// `storage` and `heap` must be valid pointers.
 pub(crate) unsafe fn sift_f2s_par_defer_ok(
     storage: *const c_void,
     heap: *mut sift_abi::HostRel,
     nmap_meas: i32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut env = CParBgPolicyEnv::default();
         sift_f2b_hook_par_bg_env(storage, heap, &mut env);

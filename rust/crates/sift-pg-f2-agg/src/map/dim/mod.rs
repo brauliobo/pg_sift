@@ -1,28 +1,12 @@
-//! Direct Rust cutover for `src/col/f2/agg/map_preagg_dim.c`
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::{fold_cover, kmap}`.
-
 pub(crate) mod init;
 pub(crate) mod jexpr;
-pub(crate) use init::*;
-pub use jexpr::sift_rs_map_dim_open_rcol_expr;
-
-use crate::guard::run_ffi;
-use core::ffi::c_int;
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_f2_agg::map_preagg::fold_cover::{
-    dim_add_req_leaf, ldim_hash_probe, select_best_int_in_pred,
-};
-use sift_f2_agg::map_preagg::kmap::{i64_zone_slice, in_zone_bounds};
-use sift_f2_agg::preagg::core_bind::{SIFT_COLT_INT2, SIFT_COLT_INT8};
-use sift_f2_agg::preagg_pred::SIFT_COL_CMP_IN;
-use sift_vec::VEC_LEN;
-
 use crate::common::{finish_out, host_alloc_in};
+use crate::consts::SIFT_DATEBIN_MONTH;
+use crate::guard::run_ffi;
 use crate::map::abi::{
     CMapBind, CMapDimBind, CMapDimCtx, CMapPreagg, CMapReqBind, CMapStoredPartCache, MAP_REQ_CAP,
 };
+use crate::map::contract::pag_bins_size;
 use crate::map::fold::sift_agg_map_cell_passes;
 use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::dist::bind::{sift_agg_preagg_cal_value, sift_agg_preagg_find_cal_dim};
@@ -34,10 +18,21 @@ use crate::preagg::live::CLiveGran;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::preagg::soa::sift_agg_preagg_tighten_bound;
 use crate::two::star_read::CSiftPreaggReadSpec;
+use core::ffi::c_int;
+use core::ptr;
+pub(crate) use init::*;
+pub use jexpr::sift_rs_map_dim_open_rcol_expr;
+use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_abi::pg::DATEOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::map_preagg::fold_cover::{
+    dim_add_req_leaf, ldim_hash_probe, select_best_int_in_pred,
+};
+use sift_f2_agg::map_preagg::kmap::{i64_zone_slice, in_zone_bounds};
+use sift_f2_agg::preagg::core_bind::{SIFT_COLT_INT2, SIFT_COLT_INT8};
+use sift_f2_agg::preagg_pred::SIFT_COL_CMP_IN;
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_month_unit_stride, sift_agg_shift_date,
@@ -46,18 +41,13 @@ use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-
-use crate::consts::SIFT_DATEBIN_MONTH;
-
-use crate::map::contract::pag_bins_size;
-
+use sift_vec::VEC_LEN;
 #[inline]
 pub(crate) const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
     let a = if (cd.flags & (1 << 4)) != 0 { 48 } else { 0 };
     let b = if (cd.flags & (1 << 5)) != 0 { 16 } else { 0 };
     a + b
 }
-
 #[inline]
 const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     if (cd.flags & (1 << 3)) != 0 {
@@ -66,12 +56,10 @@ const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
         0
     }
 }
-
 #[inline]
 pub(crate) const fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
     (cd.ndistinct as usize) * if cd.bin_meas != 0 { 6 } else { 1 }
 }
-
 #[inline]
 const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
     144 + (cd.nmeasures as usize) * 48
@@ -80,11 +68,8 @@ const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
         + pag_cell_ndist(cd) * 8
         + (cd.nsketches as usize) * 8
 }
-
 use crate::map::cover::combine::zone_has_int_range;
-
 fn ldim_lookup_impl(d: &CSiftStarDim, key: i64) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.nrows == 0 {
             return 0;
@@ -101,11 +86,6 @@ fn ldim_lookup_impl(d: &CSiftStarDim, key: i64) -> u32 {
         })
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_bind_notnull`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe fn sift_agg_map_bind_notnull(
     m: *const CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -115,7 +95,6 @@ pub(crate) unsafe fn sift_agg_map_bind_notnull(
     if m.is_null() || o.is_null() || cd.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let mr = &*m;
         let pbr = &mut *pb;
@@ -131,11 +110,6 @@ pub(crate) unsafe fn sift_agg_map_bind_notnull(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_cell_notnull`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe fn sift_agg_map_cell_notnull(
     pb: &CMapBind,
     _cd: *const CSiftPreaggCubeDesc,
@@ -144,7 +118,6 @@ pub(crate) unsafe fn sift_agg_map_cell_notnull(
     if grp.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let pbr = &*pb;
         if pbr.nn_dim >= 0 {
@@ -159,11 +132,6 @@ pub(crate) unsafe fn sift_agg_map_cell_notnull(
         (*pm).count_nonnull != 0
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_budget_note_reject`.
-///
-/// # Safety
-/// `ce` may be null or a valid `MapStoredPartCache *`.
 pub(crate) unsafe fn sift_agg_map_budget_note_reject(
     ce: *mut CMapStoredPartCache,
     part_nbytes: u64,
@@ -176,7 +144,6 @@ pub(crate) unsafe fn sift_agg_map_budget_note_reject(
     if ce.is_null() || wlen == 0 || work <= 0.0 {
         return;
     }
-    // SAFETY: `ce` checked non-null.
     unsafe {
         let c = &mut *ce;
         c.has_budget_rej = true;
@@ -188,11 +155,6 @@ pub(crate) unsafe fn sift_agg_map_budget_note_reject(
         c.rej_has_dist = has_dist;
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_in_zone_bounds`.
-///
-/// # Safety
-/// `p`, `z`, `lo_out`, `hi_out` must be valid.
 pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
     p: *const SiftColPred,
     z: *const SiftZone,
@@ -204,7 +166,6 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
         if p.is_null() || z.is_null() {
             return Ok(());
         }
-        // SAFETY: `p` and `z` checked non-null; `p.vals` covers `p.nvals`.
         unsafe {
             let pr = &*p;
             if pr.op != SIFT_COL_CMP_IN {
@@ -221,22 +182,15 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
     })();
     ok
 }
-
-/// Pure Rust equivalent of `sift_agg_map_mem_exact_keys`.
-///
-/// # Safety
-/// `m` and `n_out` must be valid.
 pub(crate) unsafe fn sift_agg_map_mem_exact_keys(
     m: *const CMapPreagg,
     n_out: *mut u32,
 ) -> *const i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             sift_pg_base::guard::write_opt(n_out, 0);
             return ptr::null();
         }
-
         let mr = &*m;
         if mr.dim_ctx.ldim >= 0 {
             let ldim = (*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
@@ -255,11 +209,6 @@ pub(crate) unsafe fn sift_agg_map_mem_exact_keys(
         ptr::null()
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_i64_zone_slice`.
-///
-/// # Safety
-/// `vals` covers `nvals`; out pointers are writable when non-null.
 pub(crate) unsafe fn sift_agg_map_i64_zone_slice(
     vals: *const i64,
     nvals: u32,
@@ -268,17 +217,11 @@ pub(crate) unsafe fn sift_agg_map_i64_zone_slice(
     first_out: &mut u32,
     count_out: &mut u32,
 ) -> bool {
-    // SAFETY: `vals` covers `nvals`.
     let (first, cnt) = i64_zone_slice(unsafe { opt_slice(vals, nvals as usize) }, zlo, zhi);
     *first_out = first;
     *count_out = cnt;
     cnt > 0
 }
-
-/// Pure Rust equivalent of `sift_agg_map_apply_exact_spans`.
-///
-/// # Safety
-/// `spec`, `vals` (`nvals`), and optional `z` must be valid.
 pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
     spec: *mut CSiftPreaggReadSpec,
     d: c_int,
@@ -289,9 +232,7 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
     if spec.is_null() || vals.is_null() || nvals == 0 {
         return;
     }
-    let mut first = 0u32;
-    let mut cnt = nvals;
-    // SAFETY: `z`, `vals`, `spec` match caller's bounds.
+    let (mut first, mut cnt) = (0u32, nvals);
     unsafe {
         if !z.is_null()
             && !sift_agg_map_i64_zone_slice(
@@ -317,16 +258,10 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
         }
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dim_part_init`.
-///
-/// # Safety
-/// `m` and `db` must be valid.
 pub(crate) unsafe fn sift_agg_map_dim_part_init(m: *const CMapPreagg, db: &mut CMapDimBind) {
     if m.is_null() {
         return;
     }
-    // SAFETY: allocates in CurrentMemoryContext via `host_alloc_in` (no longjmp).
     unsafe {
         let n = (*m).dim_ctx.nreq.max(1) as usize;
         db.req_zones =
@@ -334,11 +269,6 @@ pub(crate) unsafe fn sift_agg_map_dim_part_init(m: *const CMapPreagg, db: &mut C
         db.req_zones_done = host_alloc_in(ptr::null_mut::<HostMemCtx>(), n, 1, true).cast::<bool>();
     }
 }
-
-/// Adds `raw_leaf` to `dc.req[]`, deduplicating.
-///
-/// # Safety
-/// `dc` must be a valid mutable `CMapDimCtx`.
 pub(crate) unsafe fn map_add_req_leaf_rs(
     dc: *mut CMapDimCtx,
     raw_leaf: c_int,
@@ -348,7 +278,6 @@ pub(crate) unsafe fn map_add_req_leaf_rs(
     if dc.is_null() {
         return -1;
     }
-    // SAFETY: `dc` checked non-null.
     unsafe {
         let dcr = &mut *dc;
         let mut rls = [0i32; MAP_REQ_CAP];
@@ -374,11 +303,6 @@ pub(crate) unsafe fn map_add_req_leaf_rs(
         idx
     }
 }
-
-/// Selects the most selective integer `IN` predicate for `map_dim_init_rs`.
-///
-/// # Safety
-/// `m` and `schema_cols` (covering `ncols`) must be valid.
 pub(crate) unsafe fn map_select_in_pred_rs(
     m: *mut CMapPreagg,
     schema_cols: *const SiftColDef,
@@ -389,7 +313,6 @@ pub(crate) unsafe fn map_select_in_pred_rs(
         if m.is_null() || schema_cols.is_null() || ncols <= 0 {
             return Ok(());
         }
-        // SAFETY: `m`, `schema_cols`, and `m.u.ps.pred` are valid.
         unsafe {
             let mr = &mut *m;
             let npred = (*mr.u).ps.npred.max(0) as usize;
@@ -439,11 +362,6 @@ pub(crate) unsafe fn map_select_in_pred_rs(
     })();
     picked
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dim_bind_cube`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
     m: *const CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -455,7 +373,6 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
     if m.is_null() || o.is_null() || cd.is_null() || db.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let dc = &(*m).dim_ctx;
         let or = &*o;
@@ -508,11 +425,6 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
         true
     }
 }
-
-/// Rust implementation of `sift_agg_map_dim_gran_ok`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_dim_gran_ok_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -520,80 +432,77 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ok = false;
-    let _ = {
-        let _f = || {
-            if m.is_null() || o.is_null() {
-                return Ok(());
-            }
-            // SAFETY: pointers checked non-null.
-            unsafe {
-                let mr = &mut *m;
-                let or = &*o;
-                let nreq = mr.dim_ctx.nreq.max(0) as usize;
-                let exc = mr.pb.pbind.exc;
-                let nexc = mr.pb.pbind.nexc;
-                for i in 0..nreq {
-                    mr.req_const_null[i] = false;
-                    mr.req_const_val[i] = 0;
-                    if mr.pb.db.req[i].dim >= 0 {
-                        continue;
+    unsafe {
+        let mut ok = false;
+        let _ = {
+            let _f = || {
+                if m.is_null() || o.is_null() {
+                    return Ok(());
+                }
+                {
+                    let mr = &mut *m;
+                    let or = &*o;
+                    let nreq = mr.dim_ctx.nreq.max(0) as usize;
+                    let (exc, nexc) = (mr.pb.pbind.exc, mr.pb.pbind.nexc);
+                    for i in 0..nreq {
+                        mr.req_const_null[i] = false;
+                        mr.req_const_val[i] = 0;
+                        if mr.pb.db.req[i].dim >= 0 {
+                            continue;
+                        }
+                        if or.gd.is_null() {
+                            return Ok(());
+                        }
+                        let phys = mr.pb.db.req[i].phys_leaf;
+                        if !*mr.pb.db.req_zones_done.add(i) {
+                            let zs =
+                                crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.bcx, phys);
+                            return_on_error!(err, Ok(()));
+                            *mr.pb.db.req_zones.add(i) = zs;
+                            *mr.pb.db.req_zones_done.add(i) = true;
+                        }
+                        let zp = *mr.pb.db.req_zones.add(i);
+                        if zp.is_null() || sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
+                            return Ok(());
+                        }
+                        let z = &*zp.add(or.g as usize);
+                        let gd_nrows = u32::from((*or.gd).nrows);
+                        if z.nnull == gd_nrows {
+                            if i as c_int == mr.dim_ctx.ldim_req {
+                                *pruned = true;
+                                ok = true;
+                                return Ok(());
+                            }
+                            mr.req_const_null[i] = true;
+                        } else if z.nnull == 0
+                            && zone_has_int_range(z)
+                            && (z.min_bits as i64) == (z.max_bits as i64)
+                        {
+                            mr.req_const_val[i] = z.min_bits as i64;
+                        } else {
+                            return Ok(());
+                        }
                     }
-                    if or.gd.is_null() {
-                        return Ok(());
-                    }
-                    let phys = mr.pb.db.req[i].phys_leaf;
-                    if !*mr.pb.db.req_zones_done.add(i) {
-                        let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.bcx, phys);
-                        return_on_error!(err, Ok(()));
-                        *mr.pb.db.req_zones.add(i) = zs;
-                        *mr.pb.db.req_zones_done.add(i) = true;
-                    }
-                    let zp = *mr.pb.db.req_zones.add(i);
-                    if zp.is_null() || sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
-                        return Ok(());
-                    }
-                    let z = &*zp.add(or.g as usize);
-                    let gd_nrows = u32::from((*or.gd).nrows);
-                    if z.nnull == gd_nrows {
-                        if i as c_int == mr.dim_ctx.ldim_req {
+                    if mr.dim_ctx.ldim >= 0 && mr.pb.db.req[mr.dim_ctx.ldim_req as usize].dim < 0 {
+                        let dim =
+                            &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
+                        if ldim_lookup_impl(dim, mr.req_const_val[mr.dim_ctx.ldim_req as usize])
+                            == 0
+                        {
                             *pruned = true;
                             ok = true;
                             return Ok(());
                         }
-                        mr.req_const_null[i] = true;
-                    } else if z.nnull == 0
-                        && zone_has_int_range(z)
-                        && (z.min_bits as i64) == (z.max_bits as i64)
-                    {
-                        mr.req_const_val[i] = z.min_bits as i64;
-                    } else {
-                        return Ok(());
                     }
+                    ok = true;
                 }
-                if mr.dim_ctx.ldim >= 0 && mr.pb.db.req[mr.dim_ctx.ldim_req as usize].dim < 0 {
-                    let dim =
-                        &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
-                    if ldim_lookup_impl(dim, mr.req_const_val[mr.dim_ctx.ldim_req as usize]) == 0 {
-                        *pruned = true;
-                        ok = true;
-                        return Ok(());
-                    }
-                }
-                ok = true;
-            }
-            Ok(())
+                Ok(())
+            };
+            run_ffi(err, _f)
         };
-        unsafe { run_ffi(err, _f) }
-    };
-    // SAFETY: caller provides a valid writable `out` pointer (or null).
-    unsafe { finish_out(out, err, ok) }
+        finish_out(out, err, ok)
+    }
 }
-
-/// Direct C-ABI export of `sift_agg_map_month_start_of_cell` (called by `f2as_qual_hooks.c`).
-///
-/// # Safety
-/// All pointers match `sift_agg_map_month_start_of_cell`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_map_month_start_of_cell(
     m: *const CMapPreagg,
@@ -605,7 +514,6 @@ pub unsafe extern "C" fn sift_agg_map_month_start_of_cell(
     if m.is_null() || cd.is_null() || grp.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let mr = &*m;
         sift_pg_base::guard::write_opt(ok_out, true);
@@ -627,11 +535,6 @@ pub unsafe extern "C" fn sift_agg_map_month_start_of_cell(
         ok
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_cell_month_matches`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_agg_map_cell_month_matches(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
@@ -641,7 +544,6 @@ pub(crate) unsafe fn sift_agg_map_cell_month_matches(
     if m.is_null() || cd.is_null() || grp.is_null() || cmatch.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let mr = &mut *m;
         let rmd = mr.pb.eb.range_month_dim;
@@ -667,11 +569,6 @@ pub(crate) unsafe fn sift_agg_map_cell_month_matches(
         ) && *cmatch > 0
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dim_verify_shift`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn map_dim_verify_shift_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -682,7 +579,6 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
     if m.is_null() || cd.is_null() || gran.is_null() {
         return false;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let mr = &mut *m;
         if !mr.dim_ctx.month_shifted {
@@ -718,8 +614,7 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
             if mr.dim_ctx.ldim >= 0 && sift_agg_map_dim_ldim_first(m, grp) == 0 {
                 continue;
             }
-            let mut d0 = 0i32;
-            let mut mok = true;
+            let (mut d0, mut mok) = (0i32, true);
             if !sift_agg_map_month_start_of_cell(m, cd, grp, &mut d0, &mut mok) {
                 if !mok {
                     return false;
@@ -749,11 +644,6 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dim_ldim_first`.
-///
-/// # Safety
-/// `m` and `grp` must be valid.
 pub(crate) unsafe fn sift_agg_map_dim_ldim_first(
     m: *const CMapPreagg,
     grp: *const CSiftPreaggGroupHdr,
@@ -761,7 +651,6 @@ pub(crate) unsafe fn sift_agg_map_dim_ldim_first(
     if m.is_null() || grp.is_null() {
         return 0;
     }
-    // SAFETY: pointers checked non-null.
     unsafe {
         let mr = &*m;
         let lreq = mr.dim_ctx.ldim_req as usize;
@@ -780,16 +669,10 @@ pub(crate) unsafe fn sift_agg_map_dim_ldim_first(
         ldim_lookup_impl(dim, (*grp).keys[rb.dim as usize])
     }
 }
-
-/// Pure Rust equivalent of `sift_agg_map_dim_ldim_next`.
-///
-/// # Safety
-/// `m` must be valid and `dr >= 1`.
 pub(crate) unsafe fn sift_agg_map_dim_ldim_next(m: *const CMapPreagg, dr: u32) -> u32 {
     if m.is_null() || dr == 0 {
         return 0;
     }
-    // SAFETY: `m` checked non-null and `dr >= 1`.
     unsafe {
         let dim = &*(*(*(*m).u).pipe).dim[(*m).dim_ctx.ldim as usize].cast::<CSiftStarDim>();
         if dim.dense {
@@ -799,5 +682,4 @@ pub(crate) unsafe fn sift_agg_map_dim_ldim_next(m: *const CMapPreagg, dr: u32) -
         }
     }
 }
-
 pub(crate) use crate::leaf::ops::sift_pg_map_list_nth;

@@ -1,46 +1,26 @@
-//! Live C-ABI FFI exports replacing `src/col/f2/preagg/sketch.c`,
-//! backed directly by `sift-ffi::{hll_ffi, kll, kll_wire}` (zero `longjmp`).
-
+use super::soa_pack::SiftPreaggSketchSpec;
+use crate::c::sift_host_alloc;
+use crate::f2::consts::SIFT_PSK_KLL;
+use crate::kll::{SiftKll, sift_kll_free, sift_kll_merge};
+use crate::kll_wire::sift_kll_decode;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{HostMemCtx, SiftErrBuf};
-
-use crate::c::sift_host_alloc;
-use crate::kll::{SiftKll, sift_kll_free, sift_kll_merge};
-use crate::kll_wire::sift_kll_decode;
-use sift_pg_core::sys::hll::SiftHll;
-use sift_pg_core::sys::hll::sift_hll_check;
-use sift_pg_core::sys::hll::sift_hll_init;
-use sift_pg_core::sys::hll::sift_hll_merge_blob;
-
-use super::soa_pack::SiftPreaggSketchSpec;
-
-use crate::f2::consts::SIFT_PSK_KLL;
-
+use sift_pg_core::sys::hll::{SiftHll, sift_hll_check, sift_hll_init, sift_hll_merge_blob};
 /// C-ABI mirror of `SiftPreaggSketch` union in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggSketch {
     pub state: *mut c_void,
 }
-
 pub use sift_pg_f2_storage::host::SiftPreaggSketchRef;
-
 const _: () = assert!(size_of::<SiftPreaggSketchRef>() == 8);
-
 #[inline]
 unsafe fn alloc_in_cx(cx: *mut HostMemCtx, bytes: usize) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_host_alloc` wraps PG `MemoryContextAlloc` in `SIFT_HOST_TRY` (never longjmps).
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, false, &mut eb) }
 }
-
-/// Merges a serialized HLL or KLL sketch blob into `sk`.
-///
-/// # Safety
-/// `sk`, `spec`, `cx` must be valid; `blob` must hold `len` readable bytes when `len > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_sketch_merge(
     sk: *mut SiftPreaggSketch,
@@ -52,7 +32,6 @@ pub unsafe extern "C" fn sift_preagg_sketch_merge(
     if len == 0 {
         return true;
     }
-    // SAFETY: `sk`, `spec`, `blob[..len]`, and `cx` are valid per caller contract.
     unsafe {
         let acc = &mut *sk;
         let sp = &*spec;

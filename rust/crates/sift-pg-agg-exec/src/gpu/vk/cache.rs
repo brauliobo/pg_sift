@@ -1,8 +1,3 @@
-//! Vulkan VRAM slab chunk cache and descriptor-table cache
-//! replacing `src/agg/vk/{cache,tab}.c`.
-
-use core::ptr;
-
 use crate::gpu::vk::abi::{
     Buf, Ent, K_DEVICE, MIN_SLABS, SIFT_VK_CACHE_MIN, SIFT_VK_DC_ALL_NULL, SIFT_VK_VRAM_FIXED,
     SLAB_BYTES, SLAB_WORDS, SiftVk, SiftVkJob, SiftVkKey, Slab, TAB_BYTES_MAX, TAB_MAX, UP_CAP,
@@ -15,13 +10,12 @@ use crate::gpu::vk::mem::{
 };
 use crate::gpu::vk::pipe::{bind_buffers, slots_alloc, slots_release};
 use crate::gpu::vk::run::{copy_buffer, settle_all};
-
+use core::ptr;
 const ENT_PER_SLAB: u64 = 1024;
 const ENT_START_SLAB: u64 = 128;
 const ARENA_USAGE: u32 = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
     | VK_BUFFER_USAGE_TRANSFER_DST_BIT
     | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-
 fn key_hash(k: &SiftVkKey) -> u64 {
     let words = [
         u64::from(k.spc) | (u64::from(k.db) << 32),
@@ -41,7 +35,6 @@ fn key_hash(k: &SiftVkKey) -> u64 {
     }
     h
 }
-
 fn cache_slabs(vk: &SiftVk, bytes: u64) -> u32 {
     let limit = u64::from(vk.props.max_storage_buffer_range()).min((4u64 << 30) - SLAB_BYTES);
     let room = if vk.envelope > SIFT_VK_VRAM_FIXED {
@@ -51,7 +44,6 @@ fn cache_slabs(vk: &SiftVk, bytes: u64) -> u32 {
     };
     (bytes.min(limit).min(room) / SLAB_BYTES) as u32
 }
-
 pub fn release_cache(vk: &mut SiftVk) {
     let slab_bytes = (vk.slab.len() * core::mem::size_of::<Slab>()) as i64;
     let ent_bytes = (vk.ent.len() * core::mem::size_of::<Ent>()) as i64;
@@ -66,7 +58,6 @@ pub fn release_cache(vk: &mut SiftVk) {
     vk.cur = -1;
     vk.caps.cache_bytes = 0;
 }
-
 pub fn make_cache(vk: &mut SiftVk, bytes: u64) -> bool {
     let budget = (heap_budget_free(vk) / 4) * 3;
     let mut n = cache_slabs(vk, bytes.min(budget));
@@ -84,15 +75,12 @@ pub fn make_cache(vk: &mut SiftVk, bytes: u64) -> bool {
         n /= 2;
     }
     if n < MIN_SLABS {
-        let name = cstr_to_str(
-            // SAFETY: `device_name` is a 256-byte ASCII name array.
-            unsafe {
-                core::slice::from_raw_parts(
-                    vk.props.device_name().as_ptr().cast::<core::ffi::c_char>(),
-                    100,
-                )
-            },
-        )
+        let name = cstr_to_str(unsafe {
+            core::slice::from_raw_parts(
+                vk.props.device_name().as_ptr().cast::<core::ffi::c_char>(),
+                100,
+            )
+        })
         .to_owned();
         write_cstr(
             &mut vk.err,
@@ -103,7 +91,6 @@ pub fn make_cache(vk: &mut SiftVk, bytes: u64) -> bool {
     vk.arena = arena;
     vk.nslab = n;
     vk.slab = vec![Slab::default(); n as usize];
-
     let mut nent_max = 4096u32;
     while u64::from(nent_max) < u64::from(n) * ENT_PER_SLAB * 2 {
         nent_max <<= 1;
@@ -123,7 +110,6 @@ pub fn make_cache(vk: &mut SiftVk, bytes: u64) -> bool {
     vk.caps.cache_bytes = u64::from(n) * SLAB_BYTES;
     true
 }
-
 pub fn cache_find_idx(vk: &SiftVk, k: &SiftVkKey) -> Option<usize> {
     if vk.ent.is_empty() {
         return None;
@@ -142,14 +128,12 @@ pub fn cache_find_idx(vk: &SiftVk, k: &SiftVkKey) -> Option<usize> {
         i = (i + 1) & mask;
     }
 }
-
 pub fn cache_touch(vk: &mut SiftVk, idx: usize) {
     let si = vk.ent[idx].slab as usize;
     vk.clock += 1;
     vk.slab[si].stamp = vk.clock;
     vk.slab[si].pin = vk.batch;
 }
-
 fn slab_link(vk: &mut SiftVk, idx: u32) {
     let si = vk.ent[idx as usize].slab as usize;
     let head = vk.slab[si].ent_head;
@@ -161,7 +145,6 @@ fn slab_link(vk: &mut SiftVk, idx: u32) {
     vk.slab[si].ent_head = idx;
     vk.slab[si].ent_count += 1;
 }
-
 fn slab_unlink(vk: &mut SiftVk, idx: u32) {
     let e = vk.ent[idx as usize];
     let si = e.slab as usize;
@@ -175,7 +158,6 @@ fn slab_unlink(vk: &mut SiftVk, idx: u32) {
     }
     vk.slab[si].ent_count = vk.slab[si].ent_count.saturating_sub(1);
 }
-
 fn slab_moved(vk: &mut SiftVk, to: u32) {
     let e = vk.ent[to as usize];
     if e.slab_prev != VK_ENT_NONE {
@@ -187,7 +169,6 @@ fn slab_moved(vk: &mut SiftVk, to: u32) {
         vk.ent[e.slab_next as usize].slab_prev = to;
     }
 }
-
 fn cache_delete_slot(vk: &mut SiftVk, mut hole: u32) {
     let mask = (vk.ent.len() as u32) - 1;
     let mut cur = hole;
@@ -207,13 +188,11 @@ fn cache_delete_slot(vk: &mut SiftVk, mut hole: u32) {
     }
     vk.ent[hole as usize].used = 0;
 }
-
 pub fn cache_remove_key(vk: &mut SiftVk, k: &SiftVkKey) {
     if let Some(idx) = cache_find_idx(vk, k) {
         cache_delete_slot(vk, idx as u32);
     }
 }
-
 fn slab_evict(vk: &mut SiftVk, si: usize) {
     while vk.slab[si].ent_head != VK_ENT_NONE {
         let head = vk.slab[si].ent_head;
@@ -223,7 +202,6 @@ fn slab_evict(vk: &mut SiftVk, si: usize) {
     vk.slab[si].slab_gen += 1;
     vk.evict_gen += 1;
 }
-
 fn slab_lru(vk: &SiftVk) -> Option<usize> {
     let mut best: Option<usize> = None;
     for i in 0..vk.nslab as usize {
@@ -238,7 +216,6 @@ fn slab_lru(vk: &SiftVk) -> Option<usize> {
     }
     best
 }
-
 fn slab_for(vk: &mut SiftVk, words: u32) -> Option<usize> {
     if vk.cur >= 0 {
         let c = vk.cur as usize;
@@ -271,7 +248,6 @@ fn slab_for(vk: &mut SiftVk, words: u32) -> Option<usize> {
     }
     None
 }
-
 fn ent_grow(vk: &mut SiftVk) -> bool {
     let old_n = vk.ent.len();
     let n = old_n * 2;
@@ -295,7 +271,6 @@ fn ent_grow(vk: &mut SiftVk) -> bool {
     account(vk, ((n - old_n) * core::mem::size_of::<Ent>()) as i64);
     true
 }
-
 pub fn cache_insert(vk: &mut SiftVk, k: &SiftVkKey, words: u32, woff: &mut u32) -> Option<usize> {
     while u64::from(vk.used) * 4 >= (vk.ent.len() as u64) * 3 {
         if (vk.ent.len() as u32) < vk.nent_max && ent_grow(vk) {
@@ -330,42 +305,34 @@ pub fn cache_insert(vk: &mut SiftVk, k: &SiftVkKey, words: u32, woff: &mut u32) 
     slab_link(vk, i);
     Some(i as usize)
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn job_resident(vk: &mut SiftVk, job: &SiftVkJob) -> bool {
-    for gr in unsafe { sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize) } {
-        for c in 0..job.ncols as usize {
-            let ch = gr.col[c];
-            if ch.is_null() {
-                continue;
+    unsafe {
+        for gr in sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize) {
+            for c in 0..job.ncols as usize {
+                let ch = gr.col[c];
+                if ch.is_null() {
+                    continue;
+                }
+                let chunk = &*ch;
+                if !chunk.bytes.is_null() {
+                    continue;
+                }
+                let Some(idx) = cache_find_idx(vk, &chunk.key) else {
+                    job_release(vk);
+                    return false;
+                };
+                let si = vk.ent[idx].slab as usize;
+                vk.slab[si].held = true;
             }
-            // SAFETY: non-null chunk pointer.
-            let chunk = unsafe { &*ch };
-            if !chunk.bytes.is_null() {
-                continue;
-            }
-            let Some(idx) = cache_find_idx(vk, &chunk.key) else {
-                job_release(vk);
-                return false;
-            };
-            let si = vk.ent[idx].slab as usize;
-            vk.slab[si].held = true;
         }
+        true
     }
-    true
 }
-
 pub fn job_release(vk: &mut SiftVk) {
     for s in &mut vk.slab[..vk.nslab as usize] {
         s.held = false;
     }
 }
-
-/// Computes fraction of `keys[..n]` currently resident in VRAM cache (`sift_vk_resident_share`).
-///
-/// # Safety
-/// `vk` and `keys[..n]` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_resident_share(
     vk: *mut SiftVk,
@@ -376,29 +343,21 @@ pub unsafe extern "C" fn sift_vk_resident_share(
         return 0.0;
     }
     let mut res = [0u8; 256];
-    let mut hit = 0u32;
-    let mut base = 0u32;
+    let (mut hit, mut base) = (0u32, 0u32);
     while base < n {
         let take = (n - base).min(res.len() as u32);
-        // SAFETY: `keys.add(base)` has `take` elements.
         hit +=
             unsafe { sift_vk_resident_batch(vk, keys.add(base as usize), take, res.as_mut_ptr()) };
         base += take;
     }
     f64::from(hit) / f64::from(n)
 }
-
-/// Checks cache residency for `keys[..n]`, writing 0/1 to `resident[..n]` (`sift_vk_resident_batch`).
-///
-/// # Safety
-/// `vk`, `keys[..n]`, and `resident[..n]` must be valid.
 pub unsafe fn sift_vk_resident_batch(
     vk: *mut SiftVk,
     keys: *const SiftVkKey,
     n: u32,
     resident: *mut u8,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = &*vk;
         if v.released {
@@ -419,7 +378,6 @@ pub unsafe fn sift_vk_resident_batch(
         hit
     }
 }
-
 fn resize_cache(vk: &mut SiftVk, n: u32) -> bool {
     if n == vk.nslab {
         return true;
@@ -459,7 +417,6 @@ fn resize_cache(vk: &mut SiftVk, n: u32) -> bool {
         if vk.inflight
             && let Some(wait_idle) = vk.fns.dev_wait_idle
         {
-            // SAFETY: waits for device idle before freeing temp arena.
             unsafe { wait_idle(vk.dev) };
         }
         buf_free(vk, &mut arena);
@@ -481,14 +438,8 @@ fn resize_cache(vk: &mut SiftVk, n: u32) -> bool {
     buf_free(vk, &mut prev);
     bind_buffers(vk)
 }
-
-/// Resizes VRAM chunk cache (`sift_vk_set_cache`).
-///
-/// # Safety
-/// `vk` must be a valid non-null pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_set_cache(vk: *mut SiftVk, bytes: u64) -> bool {
-    // SAFETY: caller guarantees valid `vk`.
     let v = unsafe { &mut *vk };
     let n = cache_slabs(v, bytes);
     if !v.released && !resize_cache(v, n) {
@@ -498,14 +449,8 @@ pub unsafe extern "C" fn sift_vk_set_cache(vk: *mut SiftVk, bytes: u64) -> bool 
     v.caps.cache_bytes = u64::from(n) * SLAB_BYTES;
     true
 }
-
-/// Shrinks or restores VRAM cache to leave room for `tables` (`sift_vk_fit_cache`).
-///
-/// # Safety
-/// `vk` must be a valid non-null pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vk_fit_cache(vk: *mut SiftVk, tables: u64) -> bool {
-    // SAFETY: caller guarantees valid `vk`.
     let v = unsafe { &mut *vk };
     let ceiling = v.caps.cache_bytes;
     let room = if tables < v.caps.table_bytes {
@@ -516,13 +461,7 @@ pub unsafe extern "C" fn sift_vk_fit_cache(vk: *mut SiftVk, tables: u64) -> bool
     let n = (ceiling.min(room) / SLAB_BYTES) as u32;
     v.envelope == 0 || v.released || resize_cache(v, n)
 }
-
-/// Releases idle slot buffers and optionally VRAM chunk cache (`sift_vk_release`).
-///
-/// # Safety
-/// `vk` must be null or a valid `SiftVk` pointer.
 pub unsafe extern "C" fn sift_vk_release(vk: *mut SiftVk, cache: bool) -> bool {
-    // SAFETY: checked non-null.
     let Some(v) = (unsafe { vk.as_mut() }) else {
         return true;
     };
@@ -538,7 +477,6 @@ pub unsafe extern "C" fn sift_vk_release(vk: *mut SiftVk, cache: bool) -> bool {
     }
     true
 }
-
 pub fn revive(vk: &mut SiftVk) -> bool {
     if vk.released && !make_cache(vk, vk.cache_want) {
         return false;
@@ -553,13 +491,9 @@ pub fn revive(vk: &mut SiftVk) -> bool {
     vk.trimmed = false;
     true
 }
-
-// ---- Descriptor table cache (`agg/vk/tab.c`) ----
-
 fn tab_bytes(ngran: u32, ncols: u32) -> u64 {
     u64::from(ngran) * u64::from(ncols) * 32
 }
-
 fn tab_valid(vk: &SiftVk, idx: usize) -> bool {
     let t = &vk.tab[idx];
     for (&si, &g) in t.slabs.iter().zip(t.sgen.iter()) {
@@ -569,7 +503,6 @@ fn tab_valid(vk: &SiftVk, idx: usize) -> bool {
     }
     true
 }
-
 pub fn tab_find(vk: &mut SiftVk, job: &SiftVkJob) -> Option<usize> {
     if job.tab.rel == 0 {
         return None;
@@ -588,7 +521,6 @@ pub fn tab_find(vk: &mut SiftVk, job: &SiftVkJob) -> Option<usize> {
     }
     None
 }
-
 pub fn tab_touch(vk: &mut SiftVk, idx: usize) {
     let n = vk.tab[idx].slabs.len();
     for k in 0..n {
@@ -598,7 +530,6 @@ pub fn tab_touch(vk: &mut SiftVk, idx: usize) {
         vk.slab[si].pin = vk.batch;
     }
 }
-
 fn tab_free(vk: &mut SiftVk, idx: usize) {
     let mut b = core::mem::take(&mut vk.tab[idx].buf);
     buf_free(vk, &mut b);
@@ -608,7 +539,6 @@ fn tab_free(vk: &mut SiftVk, idx: usize) {
     }
     vk.tab[idx] = crate::gpu::vk::abi::Tab::default();
 }
-
 pub fn reap_tabs(vk: &mut SiftVk) {
     for i in 0..TAB_MAX {
         if !vk.tab[i].buf.b.is_null() && !tab_valid(vk, i) {
@@ -616,13 +546,11 @@ pub fn reap_tabs(vk: &mut SiftVk) {
         }
     }
 }
-
 pub fn free_tabs(vk: &mut SiftVk) {
     for i in 0..TAB_MAX {
         tab_free(vk, i);
     }
 }
-
 fn tab_older(vk: &SiftVk, a: usize, b: usize) -> bool {
     let sa = !tab_valid(vk, a);
     let sb = !tab_valid(vk, b);
@@ -632,7 +560,6 @@ fn tab_older(vk: &SiftVk, a: usize, b: usize) -> bool {
         vk.tab[a].used < vk.tab[b].used
     }
 }
-
 fn tab_slot(vk: &mut SiftVk, bytes: u64) -> usize {
     loop {
         let mut none: Option<usize> = None;
@@ -660,21 +587,18 @@ fn tab_slot(vk: &mut SiftVk, bytes: u64) -> usize {
         }
     }
 }
-
 fn tab_upload(
     vk: &mut SiftVk,
     dst_buf: crate::gpu::vk::abi::VkHandle,
     host: &[u32],
     bytes: u64,
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         ptr::copy_nonoverlapping(
             host.as_ptr().cast::<u8>(),
             vk.slot[0].stage.map.cast::<u8>(),
             bytes as usize,
         );
-
         let stage_b = vk.slot[0].stage.b;
         let cp = VkBufferCopy {
             src_offset: 0,
@@ -688,7 +612,6 @@ fn tab_upload(
         })
     }
 }
-
 pub fn tab_store(vk: &mut SiftVk, job: &SiftVkJob, host: &[u32], slab_gen: u64) -> bool {
     let bytes = tab_bytes(job.ngran, job.ncols);
     if bytes > UP_CAP || bytes > TAB_BYTES_MAX {
@@ -712,8 +635,7 @@ pub fn tab_store(vk: &mut SiftVk, job: &SiftVkJob, host: &[u32], slab_gen: u64) 
     }
     let nrows = u64::from(job.ngran) * u64::from(job.ncols);
     let mut seen = vec![false; vk.nslab as usize];
-    let mut slabs = Vec::new();
-    let mut sgen = Vec::new();
+    let (mut slabs, mut sgen) = (Vec::new(), Vec::new());
     for r in 0..nrows as usize {
         let slab = host[r * 8] / SLAB_WORDS;
         if host[r * 8 + 5] != 0 && (slab as usize) < seen.len() && !seen[slab as usize] {
@@ -746,39 +668,37 @@ pub fn tab_store(vk: &mut SiftVk, job: &SiftVkJob, host: &[u32], slab_gen: u64) 
     };
     true
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn tab_verify(vk: &mut SiftVk, job: &SiftVkJob, idx: usize) -> bool {
-    if vk.tab[idx].host.is_empty() {
-        return true;
-    }
-    for (g, gr) in unsafe { sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize) }
-        .iter()
-        .enumerate()
-    {
-        for c in 0..job.ncols as usize {
-            let ch = gr.col[c];
-            let mut want = [0u32, SIFT_VK_DC_ALL_NULL, 0, 0, 0, 0, 0, 0];
-            if !ch.is_null() {
-                // SAFETY: non-null chunk pointer.
-                let chunk = unsafe { &*ch };
-                let Some(eidx) = cache_find_idx(vk, &chunk.key) else {
+    unsafe {
+        if vk.tab[idx].host.is_empty() {
+            return true;
+        }
+        for (g, gr) in (sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize))
+            .iter()
+            .enumerate()
+        {
+            for c in 0..job.ncols as usize {
+                let ch = gr.col[c];
+                let mut want = [0u32, SIFT_VK_DC_ALL_NULL, 0, 0, 0, 0, 0, 0];
+                if !ch.is_null() {
+                    let chunk = &*ch;
+                    let Some(eidx) = cache_find_idx(vk, &chunk.key) else {
+                        return false;
+                    };
+                    want = vk.ent[eidx].desc;
+                }
+                let base = (g * job.ncols as usize + c) * 8;
+                if vk.tab[idx].host[base..base + 8] != want {
+                    write_cstr(
+                        &mut vk.err,
+                        &format!(
+                            "the descriptor table differs from the chunks at granule {g}, column {c}"
+                        ),
+                    );
                     return false;
-                };
-                want = vk.ent[eidx].desc;
-            }
-            let base = (g * job.ncols as usize + c) * 8;
-            if vk.tab[idx].host[base..base + 8] != want {
-                write_cstr(
-                    &mut vk.err,
-                    &format!(
-                        "the descriptor table differs from the chunks at granule {g}, column {c}"
-                    ),
-                );
-                return false;
+                }
             }
         }
+        true
     }
-    true
 }

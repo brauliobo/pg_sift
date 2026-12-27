@@ -1,48 +1,28 @@
-//! Rust orchestration replacing the loops and multi-step sequences from
-//! `f2_scope_pg_abs_leaf.c`, `f2_scope_pg_gran.c`, `f2_scope_pg_cfg_leaf.c`
-//! (granule/skip/keyset), and `f2_scope_pg_w5a_leaf.c` (preagg/href/rowbuf).
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::format::SIFT_GRANULE_ROWS;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeLeafAggC, SiftScopeShapeC};
-use crate::shared::CColPred;
-use crate::shared::CColView;
-use crate::shared::CTidHashHdr;
-
-use crate::scope::store::cfg::structs::CChunkRef;
-use crate::scope::store::cfg::structs::CF2Store;
-use crate::scope::store::cfg::structs::CGranuleView;
-use crate::scope::store::cfg::structs::CRowBuf;
+use crate::scope::store::cfg::structs::{CChunkRef, CF2Store, CGranuleView, CRowBuf};
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::members_scan_rt::CColVal;
 use crate::scope::store::over::core::CSiftF2ScopeCell;
-use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::part_manifest::sift_pg_granule_f8;
-use crate::scope::store::pg::part_manifest::sift_pg_granule_ints;
-use crate::scope::store::pg::part_manifest::sift_pg_granule_strs;
-use crate::scope::store::pg::part_manifest::sift_pg_w4_granule_open_part;
-use crate::scope::store::pg::part_manifest::sift_pg_w4_granule_tags;
-use crate::scope::store::pg::part_manifest::sift_pg_w4_preagg_gran_read;
-use crate::scope::store::pg::part_manifest::sift_pg_w5a_rowbuf_new;
-use crate::scope::store::pg::phase_stats::sift_pg_f2_delta_attnum;
-use crate::scope::store::pg::phase_stats::sift_pg_mcxt_switch;
-use crate::scope::store::pg::phase_stats::sift_pg_rowbuf_is_group;
-use crate::scope::store::pg::phase_stats::sift_pg_store_is_table;
-use crate::scope::store::structs::CScopeParts;
-use crate::scope::store::structs::CScopeSlot;
-use crate::scope::store::types::CSiftPart;
-use crate::scope::store::unnamed::sift_scope_xs;
-use crate::scope::store::unnamed::xs_on;
-
 use crate::scope::store::pg::abs::*;
-
+use crate::scope::store::pg::host_try_copy;
+use crate::scope::store::pg::part_manifest::{
+    sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_w4_granule_open_part,
+    sift_pg_w4_granule_tags, sift_pg_w4_preagg_gran_read, sift_pg_w5a_rowbuf_new,
+};
+use crate::scope::store::pg::phase_stats::{
+    sift_pg_f2_delta_attnum, sift_pg_mcxt_switch, sift_pg_rowbuf_is_group, sift_pg_store_is_table,
+};
+use crate::scope::store::structs::{CScopeParts, CScopeSlot};
+use crate::scope::store::types::CSiftPart;
+use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use crate::shared::{CColPred, CColView, CTidHashHdr};
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sift_pg_replace_patch_rb(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
@@ -55,7 +35,6 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
     rb_out: &mut *mut CRowBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *rb_out = ptr::null_mut();
         let mut v: CGranuleView = core::mem::zeroed();
@@ -86,7 +65,6 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
         };
         rb.n = i32::from((*gd).nrows);
         rb.tid = tid;
-
         crate::try_status!(crate::scope::store::pg::storage::sift_f2s_pg_granule_tids(
             (&raw const v).cast_mut().cast(),
             tid.cast(),
@@ -141,7 +119,6 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             }
             let idx = (sift_pg_f2_delta_attnum((*p).store, c as i32) - 1) as usize;
             let vw = &*views.add(idx);
-
             *rb.i.add(c) = vw.i.cast_mut();
             *rb.f.add(c) = vw.f.cast_mut();
             *rb.s.add(c) = vw.s.cast_mut();
@@ -173,9 +150,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
         SiftStatus::Ok
     }
 }
-
 /* ---- TID Hash / RowBuf Copy / Preagg Granule / Granule Open & Tags / Keyset & Skip ---- */
-
 pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -187,7 +162,6 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ht_out = ptr::null_mut();
         *hg_out = ptr::null_mut();
@@ -195,7 +169,6 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         if xs_on() {
             (*sift_scope_xs.as_ptr()).pd_hash += u64::from(nmiss);
         }
-
         let mut ht = Vec::<u64>::with_capacity(nmiss as usize + 16);
         let mut hg = Vec::<u32>::with_capacity(nmiss as usize + 16);
         let mut hdr = CTidHashHdr::default();
@@ -221,7 +194,6 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         crate::scope::store::pg::pg_alloc_pair_copy(&ht, &hg, ht_out, hg_out, n_out, err)
     }
 }
-
 pub(crate) unsafe fn sift_pg_rowbuf_copy_cells(
     rb: *const c_void,
     row: i32,
@@ -243,7 +215,6 @@ pub(crate) unsafe fn sift_pg_rowbuf_copy_cells(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_w5a_rowbuf_copy_cells(
     rb: *const CRowBuf,
     row: i32,
@@ -253,13 +224,13 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_copy_cells(
     out: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let old = unsafe { sift_pg_mcxt_switch(out) };
-    let st =
-        unsafe { sift_pg_rowbuf_copy_cells(rb.cast(), row, leaves, nleaves, cells.cast(), err) };
-    let _ = unsafe { sift_pg_mcxt_switch(old) };
-    st
+    unsafe {
+        let old = sift_pg_mcxt_switch(out);
+        let st = sift_pg_rowbuf_copy_cells(rb.cast(), row, leaves, nleaves, cells.cast(), err);
+        let _ = sift_pg_mcxt_switch(old);
+        st
+    }
 }
-
 pub(crate) unsafe fn sift_pg_preagg_gran_step(
     rel: *mut HostRel,
     pp: *const c_void,
@@ -271,27 +242,30 @@ pub(crate) unsafe fn sift_pg_preagg_gran_step(
     has_cells: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut gran: crate::shared::CPreaggGran = unsafe { core::mem::zeroed() };
-    crate::try_status!(unsafe { sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut gran, err) });
-    unsafe { *has_cells = gran.ncells != 0 };
-    for i in 0..gran.ncells {
-        let (key0, _, rc, mask) =
-            match unsafe { read_group(cube, pp.cast_mut(), gran.cells, u64::from(i), err) } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-        if rc > 0 && mask == 0 && key0 >= 0 && (key0 as u32) < dict_n {
-            unsafe { *counts.add(key0 as usize) += rc };
-        } else if rc > 0 {
-            unsafe { *inexact = true };
+    unsafe {
+        let mut gran: crate::shared::CPreaggGran = core::mem::zeroed();
+        crate::try_status!(sift_pg_w4_preagg_gran_read(
+            rel, pp, cube, g, &mut gran, err
+        ));
+        *has_cells = gran.ncells != 0;
+        for i in 0..gran.ncells {
+            let (key0, _, rc, mask) =
+                match read_group(cube, pp.cast_mut(), gran.cells, u64::from(i), err) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+            if rc > 0 && mask == 0 && key0 >= 0 && (key0 as u32) < dict_n {
+                *counts.add(key0 as usize) += rc;
+            } else if rc > 0 {
+                *inexact = true;
+            }
         }
+        if !gran.cells.is_null() {
+            sift_host_free(gran.cells);
+        }
+        SiftStatus::Ok
     }
-    if !gran.cells.is_null() {
-        unsafe { sift_host_free(gran.cells) };
-    }
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     rel: *mut HostRel,
     pp: *const P,
@@ -305,7 +279,6 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *ok_out = false;
         let mut pg: crate::shared::CPreaggGran = core::mem::zeroed();
@@ -332,7 +305,6 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
                     }
                     return st3;
                 }
-                // SIFT_PM_SUM_OVERFLOW | SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF = 0x0F
                 if (ma_u1 & 0x0F) != 0 {
                     ok = false;
                     break;
@@ -365,7 +337,6 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_pg_granule_read_open(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -391,7 +362,6 @@ pub(crate) unsafe fn sift_pg_granule_read_open(
     let data_len = unsafe { (*gd_out).data_len };
     unsafe { sift_pg_w4_granule_open_part(rel, part, rec, data_len, gd_out, gv_out, err) }
 }
-
 pub(crate) unsafe fn sift_pg_granule_open_cols(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -402,24 +372,23 @@ pub(crate) unsafe fn sift_pg_granule_open_cols(
     v_buf: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ncols = unsafe { (*(part.cast::<CSiftPart>())).hdr.ncols } as usize;
-    let mut want = vec![false; ncols.max(1)];
-    for j in 0..nleaves.max(0) as usize {
-        let lf = unsafe { *leaves.add(j) } as usize;
-        if lf < want.len() {
-            want[lf] = true;
+    unsafe {
+        let ncols = ((*(part.cast::<CSiftPart>())).hdr.ncols) as usize;
+        let mut want = vec![false; ncols.max(1)];
+        for j in 0..nleaves.max(0) as usize {
+            let lf = (*leaves.add(j)) as usize;
+            if lf < want.len() {
+                want[lf] = true;
+            }
         }
+        let mut gd = CSiftGranuleDesc::default();
+        let st = sift_pg_granule_read_open(rel, part, g, want.as_ptr(), &mut gd, v_buf.cast(), err);
+        if st == SiftStatus::Ok {
+            *nrows_out = i32::from(gd.nrows);
+        }
+        st
     }
-    let mut gd = CSiftGranuleDesc::default();
-    let st = unsafe {
-        sift_pg_granule_read_open(rel, part, g, want.as_ptr(), &mut gd, v_buf.cast(), err)
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *nrows_out = i32::from(gd.nrows) };
-    }
-    st
 }
-
 pub(crate) unsafe fn sift_pg_granule_decode_col(
     v_buf: *const c_void,
     leaf: i32,
@@ -430,17 +399,18 @@ pub(crate) unsafe fn sift_pg_granule_decode_col(
     tag: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = if !iv.is_null() {
-        unsafe { sift_pg_granule_ints(v_buf.cast(), leaf, iv, nl, err) }
-    } else if !fv.is_null() {
-        unsafe { sift_pg_granule_f8(v_buf.cast(), leaf, fv, nl, err) }
-    } else {
-        unsafe { sift_pg_granule_strs(v_buf.cast(), leaf, sv, err) }
-    };
-    sift_pg_base::try_status!(st);
-    unsafe { sift_pg_w4_granule_tags(v_buf.cast(), leaf, tag, err) }
+    unsafe {
+        let st = if !iv.is_null() {
+            sift_pg_granule_ints(v_buf.cast(), leaf, iv, nl, err)
+        } else if !fv.is_null() {
+            sift_pg_granule_f8(v_buf.cast(), leaf, fv, nl, err)
+        } else {
+            sift_pg_granule_strs(v_buf.cast(), leaf, sv, err)
+        };
+        sift_pg_base::try_status!(st);
+        sift_pg_w4_granule_tags(v_buf.cast(), leaf, tag, err)
+    }
 }
-
 pub(crate) unsafe fn sift_pg_granule_tags_exact(
     v: *const CGranuleView,
     ph: i32,
@@ -453,7 +423,6 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
         let chunks = (*v).hdr.add(1).cast::<CChunkRef>();
         (*chunks.add((ph + 1) as usize)).flags
     };
-    // SIFT_CHUNK_HAS_OVERFLOW = 16, SIFT_CHUNK_HAS_KINDS = 4
     if (flags & (sift_pg_base::abi::consts_shared::SIFT_CHUNK_HAS_OVERFLOW | 4)) == 0 {
         return SiftStatus::Ok;
     }
@@ -469,7 +438,6 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_w5a_href_rows(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -478,28 +446,28 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
     rb: *mut CRowBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut refs = vec![
-        L0HeapRef {
-            ctid_hi: 0,
-            ctid_lo: 0,
-            ctid_pos: 0,
-            _pad: 0,
-            xmin: 0,
-        };
-        (count as usize).max(1)
-    ];
-    for (q, &tid) in unsafe { sift_pg_base::guard::opt_slice(want_tids, count as usize) }
-        .iter()
-        .enumerate()
-    {
-        let blk = (tid >> 16) as u32;
-        refs[q].ctid_hi = (blk >> 16) as u16;
-        refs[q].ctid_lo = blk as u16;
-        refs[q].ctid_pos = (tid & 0xFFFF) as u16;
-    }
-    let refs_ptr = refs.as_mut_ptr();
-    let st = unsafe {
-        host_try_copy(err, || {
+    unsafe {
+        let mut refs = vec![
+            L0HeapRef {
+                ctid_hi: 0,
+                ctid_lo: 0,
+                ctid_pos: 0,
+                _pad: 0,
+                xmin: 0,
+            };
+            (count as usize).max(1)
+        ];
+        for (q, &tid) in (sift_pg_base::guard::opt_slice(want_tids, count as usize))
+            .iter()
+            .enumerate()
+        {
+            let blk = (tid >> 16) as u32;
+            refs[q].ctid_hi = (blk >> 16) as u16;
+            refs[q].ctid_lo = blk as u16;
+            refs[q].ctid_pos = (tid & 0xFFFF) as u16;
+        }
+        let refs_ptr = refs.as_mut_ptr();
+        let st = host_try_copy(err, || {
             crate::host::sift_href_rows(
                 rel,
                 snap,
@@ -509,12 +477,11 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
                 rb.cast(),
                 ptr::null_mut(),
             );
-        })
-    };
-    drop(refs);
-    st
+        });
+        drop(refs);
+        st
+    }
 }
-
 pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     rel: *mut HostRel,
     f: *const c_void,
@@ -554,7 +521,6 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
         })
     }
 }
-
 unsafe fn key_set_in_pred(col: i32, vals: *const CColVal, nvals: u32) -> CColPred {
     let mut pr: CColPred = unsafe { core::mem::zeroed() };
     pr.col = col;
@@ -563,7 +529,6 @@ unsafe fn key_set_in_pred(col: i32, vals: *const CColVal, nvals: u32) -> CColPre
     pr.vals = vals.cast();
     pr
 }
-
 pub(crate) unsafe fn sift_pg_f2_key_set_in(
     rel: *mut HostRel,
     f: *const c_void,
@@ -574,15 +539,14 @@ pub(crate) unsafe fn sift_pg_f2_key_set_in(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
-    let pr = unsafe { key_set_in_pred(col, vals, nvals) };
     unsafe {
+        *ok_out = false;
+        let pr = key_set_in_pred(col, vals, nvals);
         host_try_copy(err, || {
             *ok_out = crate::host::sift_f2_key_set(rel, f, &pr, 1, ks.cast())
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_mc_key_plan(
     rel: *mut HostRel,
     store: *const CF2Store,
@@ -617,7 +581,6 @@ pub(crate) unsafe fn sift_pg_mc_key_plan(
         })
     }
 }
-
 unsafe fn read_group(
     cube: i32,
     pp: *mut c_void,

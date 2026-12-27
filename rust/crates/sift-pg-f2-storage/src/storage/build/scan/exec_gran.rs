@@ -1,12 +1,3 @@
-//! Granule-window pruning, span scanning, and part opening for Format 2 scans.
-
-use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
-use core::ptr;
-
-use sift_f2_l0::scan_algo::{eq_pass_selectivity, expand_point_cand_spans, price_filter_prior};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
@@ -38,9 +29,12 @@ use crate::f2::storage::part::point_dir::candidates::{
 };
 use crate::host::sift_f2_pending_granule;
 use crate::host::{sift_f2_scan_bridge_granule_miss, sift_f2_scan_tid_granule_miss};
-
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
-
+use sift_f2_l0::scan_algo::{eq_pass_selectivity, expand_point_cand_spans, price_filter_prior};
+use sift_host::SiftError;
 pub(crate) unsafe fn scan_sparse_rows_impl(
     rel: *mut sift_abi::HostRel,
     s: *const sift_abi::HostF2Scan,
@@ -86,7 +80,6 @@ pub(crate) unsafe fn scan_sparse_rows_impl(
     }
     Ok(-1)
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn probe_skips(
     rel: *mut sift_abi::HostRel,
@@ -100,30 +93,30 @@ unsafe fn probe_skips(
     exceptions: &[bool],
     decided: &mut [bool],
 ) -> Result<bool, SiftError> {
-    if pp.sq.is_null() {
-        return Ok(true);
+    unsafe {
+        if pp.sq.is_null() {
+            return Ok(true);
+        }
+        for (k, &sqk) in (sift_pg_base::guard::opt_slice(pp.sq, info.npreds.max(0) as usize))
+            .iter()
+            .enumerate()
+        {
+            if sqk.is_null() || decided[k] || exceptions[k] {
+                continue;
+            }
+            sift_scan_pg_stat(STAT_SKIP_PROBED, 1);
+            let no_nulls = !zones[k].is_null() && (*zones[k].add((g - g0) as usize)).nnull == 0;
+            let sv = skip_probe_one(rel, s, part, pp.skip, sqk, g, no_nulls)?;
+            if sv == SIFT_SKIP_PRUNE {
+                return Ok(false);
+            }
+            if sv == SIFT_SKIP_ALL_MATCH {
+                decided[k] = true;
+            }
+        }
+        Ok(true)
     }
-    for (k, &sqk) in unsafe { sift_pg_base::guard::opt_slice(pp.sq, info.npreds.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        if sqk.is_null() || decided[k] || exceptions[k] {
-            continue;
-        }
-        sift_scan_pg_stat(STAT_SKIP_PROBED, 1);
-        let no_nulls =
-            !zones[k].is_null() && unsafe { (*zones[k].add((g - g0) as usize)).nnull } == 0;
-        let sv = unsafe { skip_probe_one(rel, s, part, pp.skip, sqk, g, no_nulls)? };
-        if sv == SIFT_SKIP_PRUNE {
-            return Ok(false);
-        }
-        if sv == SIFT_SKIP_ALL_MATCH {
-            decided[k] = true;
-        }
-    }
-    Ok(true)
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn granule_ruled_out(
     rel: *mut sift_abi::HostRel,
@@ -142,7 +135,6 @@ unsafe fn granule_ruled_out(
     decided: &mut [bool],
     exceptions: &mut [bool],
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let part = (*pin).part;
         let bridge_miss = sift_f2_scan_bridge_granule_miss(s, pp.cd_map, g, tix.cast());
@@ -230,7 +222,6 @@ unsafe fn granule_ruled_out(
         if zone_skip {
             sift_scan_pg_stat(STAT_ZONE_SKIPPED, 1);
             sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
-
             return Ok(true);
         }
         if sift_f2_scan_tid_granule_miss(s, pp.cd_map, g, tix.cast()) {
@@ -255,7 +246,6 @@ unsafe fn granule_ruled_out(
             if dop.n == SIFT_STORE_PRUNE_ZONE {
                 sift_scan_pg_stat(STAT_ZONE_SKIPPED, 1);
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
-
                 return Ok(true);
             }
             if dop.n == SIFT_STORE_PRUNE_SKIP {
@@ -266,7 +256,6 @@ unsafe fn granule_ruled_out(
         Ok(false)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_granules(
     rel: *mut sift_abi::HostRel,
@@ -279,7 +268,6 @@ unsafe fn scan_granules(
     px: *const sift_abi::HostPendingIndex,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (part, dir, ppr) = ((*pin).part, (*pin).gdir, &*pp);
         let info = CScanPgInfo::load(s);
@@ -345,7 +333,6 @@ unsafe fn scan_granules(
         let mut offer_zones = vec![ptr::null::<SiftZone>(); np];
         let mut offer_exc = vec![false; np];
         let mut cand = [0u16; SIFT_GRANULE_ROWS / (SIFT_NULL_SPARSE_MAX_DIV as usize) + 1];
-
         for g in g0..g1 {
             check_interrupts()?;
             let tix_g = if tix.is_null() {
@@ -539,7 +526,6 @@ unsafe fn scan_granules(
                     } else {
                         dir.add(g as usize)
                     };
-
                     scan_sparse_rows_impl(
                         rel,
                         s,
@@ -569,7 +555,6 @@ unsafe fn scan_granules(
                     pg_op(10, &mut lop)?;
                     sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, u64::from(lg.prefix_len));
                 }
-
                 scan_run_granule_impl(
                     rel,
                     s,
@@ -597,7 +582,6 @@ unsafe fn scan_granules(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_span_impl(
     rel: *mut sift_abi::HostRel,
@@ -610,21 +594,19 @@ pub(crate) unsafe fn scan_span_impl(
     px: *const sift_abi::HostPendingIndex,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    let info = unsafe { CScanPgInfo::load(s) };
-    if info.cands.is_null() {
-        return unsafe { scan_granules(rel, s, schema, pin, pp, lo, hi, px, snap) };
+    unsafe {
+        let info = CScanPgInfo::load(s);
+        if info.cands.is_null() {
+            return scan_granules(rel, s, schema, pin, pp, lo, hi, px, snap);
+        }
+        let spans =
+            expand_point_cand_spans(lo, hi, |at| sift_point_cands_next(info.cands.cast(), at));
+        for (a, b) in spans {
+            scan_granules(rel, s, schema, pin, pp, a, b, px, snap)?;
+        }
+        Ok(())
     }
-    let spans = expand_point_cand_spans(lo, hi, |at| unsafe {
-        sift_point_cands_next(info.cands.cast(), at)
-    });
-    for (a, b) in spans {
-        unsafe { scan_granules(rel, s, schema, pin, pp, a, b, px, snap)? };
-    }
-    Ok(())
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `scan_span`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_span(
@@ -638,12 +620,10 @@ pub unsafe extern "C" fn scan_span(
     px: *const sift_abi::HostPendingIndex,
     snap: *mut sift_abi::HostSnap,
 ) {
-    run_pg(rel, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { scan_span_impl(rel, s, schema, pin, pp, lo, hi, px, snap) }
+    run_pg(rel, || unsafe {
+        scan_span_impl(rel, s, schema, pin, pp, lo, hi, px, snap)
     });
 }
-
 unsafe fn price_filter(
     rel: *mut sift_abi::HostRel,
     s: *mut sift_abi::HostF2Scan,
@@ -718,7 +698,6 @@ unsafe fn price_filter(
     };
     pg_op(20, &mut set_op)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn part_open_slot_impl(
     rel: *mut sift_abi::HostRel,
@@ -733,30 +712,30 @@ pub(crate) unsafe fn part_open_slot_impl(
     only_g: u32,
     cx: *mut CPartCx,
 ) -> Result<bool, SiftError> {
-    let patched = !tv.is_null() && unsafe { (*tv).has_col_delta };
-    let cxr = unsafe { &mut *cx };
-    cxr.pin = pin;
     unsafe {
-        let mut cd_map = ptr::null();
-        cxr.pp.exc = sift_cdi_pin_exceptions(
-            s,
-            slot,
-            rel,
-            schema,
-            e,
-            tv,
-            ver,
-            pin,
-            snap,
-            only_g,
-            &raw mut cxr.pp.nexc,
-            &mut cd_map,
-        );
-        cxr.pp.cd_map = cd_map.cast();
-        cxr.pp.patch = sift_cdi_part_patches(s, cd_map, schema, &raw mut cxr.pp.npatch);
-    }
-    if !unsafe {
-        scan_part_preds_impl(
+        let patched = !tv.is_null() && (*tv).has_col_delta;
+        let cxr = &mut *cx;
+        cxr.pin = pin;
+        {
+            let mut cd_map = ptr::null();
+            cxr.pp.exc = sift_cdi_pin_exceptions(
+                s,
+                slot,
+                rel,
+                schema,
+                e,
+                tv,
+                ver,
+                pin,
+                snap,
+                only_g,
+                &raw mut cxr.pp.nexc,
+                &mut cd_map,
+            );
+            cxr.pp.cd_map = cd_map.cast();
+            cxr.pp.patch = sift_cdi_part_patches(s, cd_map, schema, &raw mut cxr.pp.npatch);
+        }
+        if !(scan_part_preds_impl(
             rel,
             s,
             schema,
@@ -764,48 +743,45 @@ pub(crate) unsafe fn part_open_slot_impl(
             cxr.pp.exc,
             cxr.pp.nexc,
             &raw mut cxr.pp,
-        )?
-    } {
-        sift_scan_pg_stat(STAT_PART_PRUNED, 1);
-        return Ok(false);
-    }
-    let mut sop = CScanOp {
-        rel,
-        s,
-        pin,
-        pp: &raw mut cxr.pp,
-        ..Default::default()
-    };
-    pg_op(21, &mut sop)?;
-    let info = unsafe { CScanPgInfo::load(s) };
-    unsafe { price_filter(rel, s, &info, pin, &cxr.pp, &*(schema))? };
-    if info.npreds > 0 && info.flag(FLG_HAS_PART_SINK) {
-        let mut psop = CScanOp {
+        )?) {
+            sift_scan_pg_stat(STAT_PART_PRUNED, 1);
+            return Ok(false);
+        }
+        let mut sop = CScanOp {
+            rel,
             s,
-            desc: info.part,
-            b1: false,
+            pin,
+            pp: &raw mut cxr.pp,
             ..Default::default()
         };
-        pg_op(22, &mut psop)?;
+        pg_op(21, &mut sop)?;
+        let info = CScanPgInfo::load(s);
+        price_filter(rel, s, &info, pin, &cxr.pp, &*(schema))?;
+        if info.npreds > 0 && info.flag(FLG_HAS_PART_SINK) {
+            let mut psop = CScanOp {
+                s,
+                desc: info.part,
+                b1: false,
+                ..Default::default()
+            };
+            pg_op(22, &mut psop)?;
+        }
+        let info2 = CScanPgInfo::load(s);
+        sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED) && !patched));
+        let mut ptop = CScanOp {
+            rel,
+            s,
+            schema,
+            pin,
+            b0: patched,
+            p1: (&raw mut cxr.pc).cast(),
+            ..Default::default()
+        };
+        pg_op(23, &mut ptop)?;
+        sift_scan_pg_set(s, 3, ptop.p0 as usize);
+        Ok(true)
     }
-    let info2 = unsafe { CScanPgInfo::load(s) };
-    unsafe { sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED) && !patched)) };
-    let mut ptop = CScanOp {
-        rel,
-        s,
-        schema,
-        pin,
-        b0: patched,
-        p1: (&raw mut cxr.pc).cast(),
-        ..Default::default()
-    };
-    pg_op(23, &mut ptop)?;
-    unsafe { sift_scan_pg_set(s, 3, ptop.p0 as usize) };
-    Ok(true)
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `part_open_slot`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn part_open_slot(
@@ -821,14 +797,10 @@ pub unsafe extern "C" fn part_open_slot(
     only_g: u32,
     cx: *mut CPartCx,
 ) -> bool {
-    run_pg_out(rel, false, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { part_open_slot_impl(rel, s, slot, schema, e, tv, ver, pin, snap, only_g, cx) }
+    run_pg_out(rel, false, || unsafe {
+        part_open_slot_impl(rel, s, slot, schema, e, tv, ver, pin, snap, only_g, cx)
     })
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `part_open`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn part_open(
@@ -843,7 +815,6 @@ pub unsafe extern "C" fn part_open(
     only_g: u32,
     cx: *mut CPartCx,
 ) -> bool {
-    // SAFETY: forwards to `part_open_slot` with null slot.
     unsafe {
         part_open_slot(
             rel,

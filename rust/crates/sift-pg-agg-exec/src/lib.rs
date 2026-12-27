@@ -1,13 +1,7 @@
 //! `sift-pg-agg-exec`: vectorized aggregate execution, one module per domain.
 //!
 //! Calls into the rest of the extension go through [`host`], a table `sift-ffi` registers at load.
-
-pub use sift_pg_base::c;
-pub use sift_pg_base::ffi_catch_or;
-pub use sift_pg_base::ffi_guard;
-pub use sift_pg_base::guard;
-pub use sift_pg_base::try_status;
-
+pub use sift_pg_base::{c, ffi_catch_or, ffi_guard, guard, try_status};
 pub mod abi;
 #[cfg(feature = "host-pg")]
 pub mod batch;
@@ -36,6 +30,7 @@ pub mod pg;
 pub mod pipe;
 #[cfg(feature = "host-pg")]
 pub mod scan;
+pub mod shared;
 #[cfg(feature = "host-pg")]
 pub mod spill;
 #[cfg(feature = "host-pg")]
@@ -49,9 +44,6 @@ pub mod two;
 pub mod unnest;
 pub mod vexpr;
 pub mod win;
-
-pub mod shared;
-
 #[cfg(feature = "host-pg")]
 pub use crate::abi::misc;
 #[cfg(feature = "host-pg")]
@@ -64,18 +56,16 @@ pub use crate::distinct::key as distinct_key;
 pub use crate::f2::bridge_stream as f2_bridge_stream;
 #[cfg(feature = "host-pg")]
 pub use crate::f2::prefetch as f2_prefetch;
-pub use crate::f2::proj as f2_proj;
-pub use crate::f2::proj_pred as f2_proj_pred;
+pub use crate::f2::{proj as f2_proj, proj_pred as f2_proj_pred};
 #[cfg(feature = "host-pg")]
 pub use crate::filter::eval as filter_eval;
 #[cfg(feature = "host-pg")]
 pub use crate::filter::inset;
 #[cfg(feature = "host-pg")]
 pub use crate::filter::periodic;
-pub use crate::filter::pivot as filter_pivot;
-pub use crate::filter::sip;
 #[cfg(feature = "host-pg")]
 pub use crate::filter::sip_pg;
+pub use crate::filter::{pivot as filter_pivot, sip};
 #[cfg(feature = "host-pg")]
 pub use crate::generic::exports as gen_exports;
 #[cfg(feature = "host-pg")]
@@ -114,11 +104,9 @@ pub use crate::vexpr::agg_kern as kern;
 pub use crate::vexpr::compile as vexpr_compile;
 #[cfg(feature = "host-pg")]
 pub use crate::vexpr::eval as vexpr_eval;
-pub use crate::vexpr::expr_str;
-pub use crate::vexpr::kern as vexpr_kern;
 #[cfg(feature = "host-pg")]
 pub use crate::vexpr::text;
+pub use crate::vexpr::{expr_str, kern as vexpr_kern};
 pub use crate::win::tseries as tseries_win;
 pub use abi::vec::*;
-
 pub use ffi_exports as compat;

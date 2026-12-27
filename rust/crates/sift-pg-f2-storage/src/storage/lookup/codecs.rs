@@ -1,46 +1,18 @@
-//! Direct Rust orchestration replacing `src/col/f2/lookup/raw_cube.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift-f2-part::{lookup_codecs, lookup_raw_cube, lookup_dict}`.
-//!
-//! Eliminates all 4 `sift_rs_lookup_raw_*` micro-FFI exports.
-
-use crate::host::pg_memctx_switch;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
-use sift_abi::col::SIFT_COLTAG_JNULL;
-use sift_abi::format::SIFT_F2_FMT_2_4;
-use sift_f2_part::lookup::codecs::RawCubeDecodeErr;
-use sift_f2_part::lookup::codecs::lookup_raw_decode_validate;
-use sift_f2_part::lookup::codecs::order_copied_dims_cells;
-use sift_f2_part::lookup::dict::LookupDictBuilder;
-use sift_f2_part::lookup::dict::extract_bypass_column;
-use sift_f2_part::lookup::raw_cube::assemble_raw_cube_section;
-use sift_f2_part::lookup::raw_cube::deduplicate_raw_cubes;
-use sift_f2_part::lookup::{RawCubeShape, SIFT_DERIVED_LEAF_BASE};
-use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
-
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::abi::{
+    DERIVED_DICT_BYTES, PgMcxtCallback, SEC_LOOKUP_RAW_CUBE, SIFT_DICT_KIND_STR,
+    SIFT_PAG_BUDGET_SLACK, mcxt_register_cb as MemoryContextRegisterResetCallback,
+    mcxt_reset_raw as MemoryContextReset,
+};
 use crate::f2::storage::common::host_alloc_bytes;
-use crate::f2::storage::part::base::read::sift_part_section;
-use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::SiftDerivedListPart;
-use crate::host::SiftDictEnc;
-use crate::host::SiftPartDictC;
-use crate::host::sift_derived_list_raw_cube;
-use crate::host::sift_format_version;
-#[cfg(feature = "testing")]
-use crate::host::sift_preagg_refresh_stats;
-use crate::host::{SiftColIn, SiftPreaggPlan};
-
+use crate::f2::storage::common::part_read_section;
 use crate::f2::storage::lookup::raw_map::{
     CDerivedListHdr, CRawCubeMap, sift_raw_cube_map_build, sift_raw_cube_source_view,
 };
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::f2::storage::preagg::v2_add::{
     sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow, sift_rs_preagg_v2_remap_images,
     sift_rs_preagg_v2_skip_granule,
@@ -50,19 +22,30 @@ use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, sift_preagg_v2_rank_leaves, sift_rs_preagg_v2_finish_ng,
 };
 use crate::f2::storage::preagg::v2_wire::{CPreaggPart, sift_rs_preagg_part_open_embedded};
-
-use crate::f2::storage::abi::{
-    DERIVED_DICT_BYTES, PgMcxtCallback, SEC_LOOKUP_RAW_CUBE, SIFT_DICT_KIND_STR,
-    SIFT_PAG_BUDGET_SLACK, mcxt_register_cb as MemoryContextRegisterResetCallback,
-    mcxt_reset_raw as MemoryContextReset,
-};
-use crate::f2::storage::common::part_read_section;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::host::pg_memctx_switch;
 use crate::host::sift_mem_allocset_create;
-
-/// Shared helper: copies header `H` and populates `dict[0..n]` from decoded descriptors.
-///
-/// # Safety
-/// `sec`, `h`, and `out[0..n]` must be valid.
+#[cfg(feature = "testing")]
+use crate::host::sift_preagg_refresh_stats;
+use crate::host::{SiftColIn, SiftPreaggPlan};
+use crate::host::{
+    SiftDerivedListPart, SiftDictEnc, SiftPartDictC, sift_derived_list_raw_cube,
+    sift_format_version,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
+use sift_abi::col::SIFT_COLTAG_JNULL;
+use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_f2_part::lookup::codecs::{
+    RawCubeDecodeErr, lookup_raw_decode_validate, order_copied_dims_cells,
+};
+use sift_f2_part::lookup::dict::{LookupDictBuilder, extract_bypass_column};
+use sift_f2_part::lookup::raw_cube::{assemble_raw_cube_section, deduplicate_raw_cubes};
+use sift_f2_part::lookup::{RawCubeShape, SIFT_DERIVED_LEAF_BASE};
+use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
+use sift_pg_base::pg::frame::pg_result;
 pub unsafe fn copy_hdr_and_dicts<H, T>(
     sec: *const c_void,
     h: *mut H,
@@ -71,13 +54,11 @@ pub unsafe fn copy_hdr_and_dicts<H, T>(
     extract: fn(&T) -> (u32, usize, usize),
     out: *mut SiftPartDictC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let base = sec.cast::<u8>();
         ptr::copy_nonoverlapping(base, h.cast::<u8>(), size_of::<H>());
         for (i, d) in dicts.iter().enumerate().take(n) {
             let (dn, off_pos, bytes_pos) = extract(d);
-
             out.add(i).write(SiftPartDictC {
                 col: SIFT_DERIVED_LEAF_BASE + (i as u16),
                 kind: SIFT_DICT_KIND_STR as u8,
@@ -91,31 +72,19 @@ pub unsafe fn copy_hdr_and_dicts<H, T>(
         }
     }
 }
-
-/// Shared helper: returns combined `used_bytes()` for up to two `LookupDictBuilder`s.
-///
-/// # Safety
-/// Each non-null pointer in `dicts` must be a live `LookupDictBuilder`.
 pub(crate) unsafe fn lookup_dicts_used_bytes(dicts: &[*mut LookupDictBuilder; 2]) -> u64 {
     let mut sum = 0u64;
     for &p in dicts {
         if !p.is_null() {
-            // SAFETY: `p` is a live `LookupDictBuilder`.
             sum += unsafe { (*p).used_bytes() };
         }
     }
     sum
 }
-
-/// Shared helper: serializes `n` lookup dictionaries into PG-allocated wire & rank buffers.
-///
-/// # Safety
-/// `dicts[0..n]` must be live `LookupDictBuilder`s.
 pub(crate) unsafe fn finish_lookup_dicts(
     dicts: &[*mut LookupDictBuilder; 2],
     n: usize,
 ) -> ([*mut u8; 2], [u64; 2], [*mut u32; 2], [u32; 2]) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut dwire = [ptr::null_mut::<u8>(); 2];
         let mut dlen = [0u64; 2];
@@ -139,7 +108,6 @@ pub(crate) unsafe fn finish_lookup_dicts(
         (dwire, dlen, rank, nrank)
     }
 }
-
 /// C-ABI mirror of `SiftLookupDictKey` (`src/col/f2/journal.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -148,7 +116,6 @@ pub struct CSiftLookupDictKey {
     pub len: u32,
     pub hash: u32,
 }
-
 /// C-ABI mirror of `SiftLookupDictEntry` (`src/col/f2/journal.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -157,12 +124,9 @@ pub struct CSiftLookupDictEntry {
     pub code: u32,
     pub _pad: u32,
 }
-
 const _: () = assert!(size_of::<CSiftLookupDictEntry>() == 24);
-
 pub use sift_abi::ffi::CSiftLookupDepsSlot;
 const _: () = assert!(size_of::<CSiftLookupDepsSlot>() == 64);
-
 /// C-ABI mirror of `SiftLookupRawHdr` (`src/col/f2/journal.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -178,9 +142,7 @@ pub struct CLookupRawHdr {
     pub preagg_off: u32,
     pub preagg_len: u32,
 }
-
 const _: () = assert!(size_of::<CLookupRawHdr>() == 40);
-
 /// C-ABI mirror of `SiftLookupRawCubePart` (`src/col/f2/journal.h`, 144 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -191,10 +153,7 @@ pub struct CLookupRawCubePart {
     pub pa_sec: *const c_char,
     pub pa_len: u64,
 }
-
 const _: () = assert!(size_of::<CLookupRawCubePart>() == 144);
-
-/// Opaque PG-context-owned builder replacing `struct SiftLookupRawCubeBuild`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftLookupRawCubeBuild {
@@ -213,9 +172,7 @@ pub struct SiftLookupRawCubeBuild {
     source_view: CPreaggPart,
     skip: bool,
 }
-
 use crate::host::sift_preagg_v2_begin;
-
 #[inline]
 unsafe fn sift_part_read_section(
     rel: *mut sift_abi::HostRel,
@@ -223,25 +180,20 @@ unsafe fn sift_part_read_section(
     tag: u16,
     len: *mut u64,
 ) -> *mut c_char {
-    // SAFETY: delegates to shared `part_read_section`.
     unsafe { part_read_section(rel, part, tag, len) }
 }
-
 unsafe extern "C" fn raw_dicts_reset_cb(arg: *mut c_void) {
     if arg.is_null() {
         return;
     }
-    // SAFETY: `arg` is a `SiftLookupRawCubeBuild` registered in `sift_lookup_raw_begin`.
     let rc = unsafe { &mut *arg.cast::<SiftLookupRawCubeBuild>() };
     for slot in &mut rc.dict {
         if !slot.is_null() {
-            // SAFETY: created via `Box::into_raw`.
             unsafe { drop(Box::from_raw(*slot)) };
             *slot = ptr::null_mut();
         }
     }
 }
-
 unsafe fn raw_dict_intern(
     rc: *mut SiftLookupRawCubeBuild,
     i: usize,
@@ -249,7 +201,6 @@ unsafe fn raw_dict_intern(
     len: u32,
     code_out: &mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (dict, bytes) = (&mut *(*rc).dict[i], opt_slice(p.cast::<u8>(), len as usize));
         match dict.intern(bytes) {
@@ -264,17 +215,11 @@ unsafe fn raw_dict_intern(
         }
     }
 }
-
-/// Checks whether a plan + lookup header are eligible for `SEC_LOOKUP_RAW_CUBE`.
-///
-/// # Safety
-/// `plan` and `h` must be null or valid.
 pub(crate) unsafe fn sift_lookup_raw_eligible(
     plan: *const SiftPreaggPlan,
     h: *const CDerivedListHdr,
     force_f24: bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if plan.is_null() || h.is_null() {
             return false;
@@ -304,11 +249,6 @@ pub(crate) unsafe fn sift_lookup_raw_eligible(
         true
     }
 }
-
-/// Starts building `SEC_LOOKUP_RAW_CUBE` (`sift_lookup_raw_begin`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_lookup_raw_begin(
     cx: *mut sift_abi::HostMemCtx,
     out_plan: *const SiftPreaggPlan,
@@ -317,11 +257,9 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
     cap: u64,
     force_f24: bool,
 ) -> *mut SiftLookupRawCubeBuild {
-    // SAFETY: checks eligibility with zero live `Drop` locals.
     if !unsafe { sift_lookup_raw_eligible(out_plan, h, force_f24) } {
         return ptr::null_mut();
     }
-    // SAFETY: zero live `Drop` locals while calling PG allocation / context switch.
     unsafe {
         let hr = &*h;
         let opr = &*out_plan;
@@ -339,7 +277,6 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
         (*rc).raw_plan.ncols = opr.ncols + n_raw;
         (*rc).raw_plan.ncubes = 0;
         (*rc).raw_plan.exempt = 0;
-
         let mut cands = MaybeUninit::<[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES]>::zeroed();
         let cands_ptr = cands.as_mut_ptr().cast::<SiftPreaggCubeDesc>();
         let nc = opr.ncubes as usize;
@@ -352,7 +289,6 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
                 &raw mut (*rc).map[k],
             );
         }
-        // Pure Rust deduplication; `Vec`s dropped before any subsequent PG call.
         {
             let cslice = opt_slice(cands_ptr, nc);
             let shapes: Vec<(RawCubeShape, u32, bool)> = cslice
@@ -409,11 +345,6 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
         rc
     }
 }
-
-/// Extracts element `e`'s string pointer and length from a `SiftColIn` + optional `SiftDictEnc`.
-///
-/// # Safety
-/// `c`, `p`, and `len` must be valid; `dict` valid when `c.dcode` is non-null.
 pub(crate) unsafe fn sift_lookup_elem_str(
     c: *const SiftColIn,
     dict: *const SiftDictEnc,
@@ -421,7 +352,6 @@ pub(crate) unsafe fn sift_lookup_elem_str(
     p: *mut *const c_char,
     len: *mut u32,
 ) -> bool {
-    // SAFETY: caller guarantees valid pointers and index `e`.
     unsafe {
         let cr = &*c;
         let idx = e as usize;
@@ -444,11 +374,6 @@ pub(crate) unsafe fn sift_lookup_elem_str(
         true
     }
 }
-
-/// Adds one granule to a `SiftLookupRawCubeBuild` (`sift_lookup_raw_add`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_lookup_raw_add(
     rc: *mut SiftLookupRawCubeBuild,
     g: u32,
@@ -461,7 +386,6 @@ pub(crate) unsafe fn sift_lookup_raw_add(
     if rc.is_null() {
         return false;
     }
-    // SAFETY: zero live `Drop` locals across PG allocations / context switches.
     unsafe {
         if (*rc).skip {
             return false;
@@ -580,16 +504,10 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         ok
     }
 }
-
-/// Skips granule `g` in a `SiftLookupRawCubeBuild`.
-///
-/// # Safety
-/// `rc` must be null or valid.
 pub(crate) unsafe fn sift_lookup_raw_skip_granule(rc: *mut SiftLookupRawCubeBuild, g: u32) {
     if rc.is_null() {
         return;
     }
-    // SAFETY: `rc` is valid.
     unsafe {
         if !(*rc).skip && !(*rc).pa.is_null() {
             let pa = (*rc).pa;
@@ -597,27 +515,15 @@ pub(crate) unsafe fn sift_lookup_raw_skip_granule(rc: *mut SiftLookupRawCubeBuil
         }
     }
 }
-
-/// Marks a `SiftLookupRawCubeBuild` skipped.
-///
-/// # Safety
-/// `rc` must be null or valid.
 pub(crate) unsafe fn sift_lookup_raw_abort(rc: *mut SiftLookupRawCubeBuild) {
     if !rc.is_null() {
-        // SAFETY: `rc` is valid.
         unsafe { (*rc).skip = true };
     }
 }
-
-/// Returns total bytes used by a `SiftLookupRawCubeBuild`.
-///
-/// # Safety
-/// `rc` must be null or valid.
 pub(crate) unsafe fn sift_lookup_raw_used(rc: *const SiftLookupRawCubeBuild) -> u64 {
     if rc.is_null() {
         return 0;
     }
-    // SAFETY: `rc` is valid.
     unsafe {
         if (*rc).skip {
             return 0;
@@ -628,15 +534,12 @@ pub(crate) unsafe fn sift_lookup_raw_used(rc: *const SiftLookupRawCubeBuild) -> 
             + lookup_dicts_used_bytes(&(*rc).dict)
     }
 }
-
 #[repr(C)]
 struct RawCopyCtx {
     dst: *mut SiftLookupRawCubeBuild,
     src: *const CLookupRawCubePart,
 }
-
 unsafe extern "C" fn raw_copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
-    // SAFETY: `arg` points to stack `RawCopyCtx`, `key` is writable.
     unsafe {
         let c = &*arg.cast::<RawCopyCtx>();
         if leaf < c_int::from(SIFT_DERIVED_LEAF_BASE) {
@@ -667,11 +570,6 @@ unsafe extern "C" fn raw_copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) 
         true
     }
 }
-
-/// Copies one granule from `src`'s raw cube into `rc` (`sift_lookup_raw_copy_granule`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_lookup_raw_copy_granule(
     rc: *mut SiftLookupRawCubeBuild,
     src: *const SiftDerivedListPart,
@@ -683,7 +581,6 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
     if rc.is_null() {
         return false;
     }
-    // SAFETY: zero live `Drop` locals across PG/FFI calls.
     unsafe {
         if (*rc).skip {
             return false;
@@ -729,7 +626,6 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
             (*rc).skip = true;
             return false;
         }
-        // Reorder copied dims in place.
         let nc = (*pa).plan.ncubes as usize;
         for k in 0..nc {
             let cd = &(*pa).plan.cube[k];
@@ -743,23 +639,16 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
         true
     }
 }
-
-/// Finalizes and serializes `SEC_LOOKUP_RAW_CUBE` (`sift_lookup_raw_finish`).
-///
-/// # Safety
-/// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_lookup_raw_finish(
     rc: *mut SiftLookupRawCubeBuild,
     ng: u32,
     images: *const *const SiftDictEnc,
     len_out: *mut u64,
 ) -> *mut c_void {
-    // SAFETY: `len_out` is writable.
     unsafe { len_out.write(0) };
     if rc.is_null() || ng == 0 {
         return ptr::null_mut();
     }
-    // SAFETY: zero live `Drop` locals across PG/FFI calls.
     unsafe {
         if (*rc).skip || (*rc).pa.is_null() {
             return ptr::null_mut();
@@ -819,11 +708,6 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
         sec_ptr.cast()
     }
 }
-
-/// Validates and decodes `SEC_LOOKUP_RAW_CUBE` header & dictionaries (called via C wrapper `sift_lookup_raw_decode`).
-///
-/// # Safety
-/// `sec[..len]`, `h`, and `dict[..2]` must be valid.
 pub unsafe fn sift_rs_lookup_raw_decode_api(
     sec: *const c_void,
     len: u64,
@@ -831,7 +715,6 @@ pub unsafe fn sift_rs_lookup_raw_decode_api(
     h: *mut CLookupRawHdr,
     dict: *mut SiftPartDictC,
 ) -> *const c_char {
-    // SAFETY: `sec` covers `len` readable bytes.
     let bytes = unsafe { opt_slice(sec.cast::<u8>(), len as usize) };
     let dec = match lookup_raw_decode_validate(bytes) {
         Ok(d) => d,
@@ -848,7 +731,6 @@ pub unsafe fn sift_rs_lookup_raw_decode_api(
             return c"a lookup raw cube dictionary is invalid".as_ptr();
         }
     };
-    // SAFETY: `sec` has at least `size_of::<CLookupRawHdr>()` bytes and `h`/`dict` are writable.
     unsafe {
         copy_hdr_and_dicts(
             sec,
@@ -861,17 +743,11 @@ pub unsafe fn sift_rs_lookup_raw_decode_api(
     }
     ptr::null()
 }
-
-/// Opens `SEC_LOOKUP_RAW_CUBE` for a part (`sift_lookup_raw_open`).
-///
-/// # Safety
-/// `rel`, `part`, and `cx` must be valid.
 pub unsafe fn sift_lookup_raw_open(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *mut CLookupRawCubePart {
-    // SAFETY: zero live `Drop` locals across PG/FFI calls.
     unsafe {
         let sec = sift_part_section(part, SEC_LOOKUP_RAW_CUBE);
         if sec.is_null() {

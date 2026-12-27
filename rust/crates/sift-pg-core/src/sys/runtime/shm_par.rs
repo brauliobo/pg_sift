@@ -1,32 +1,16 @@
-//! C-ABI FFI exports for portable parallel runtime primitives (`sift-shm`):
-//! - Top-K binary heap, multi-heap merge, and monotonic `SiftAtomicBound`
-//!   (replacing `src/core/par/topk.c`).
-//! - Software write-combining 64-partition radix output streams
-//!   (replacing `src/core/par/radix.c`).
-//! - Lock-free `SiftErrLatch` and `SiftErr` formatting (from `src/core/par/arena.c`).
-
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
+use core::{ptr, slice};
 use sift_abi::SIFT_SIMD_SCALAR;
 use sift_shm::morsel::atomic_raise_u64;
-
 const ARENA_ALIGN: usize = 64;
 const RADIX_PARTS: usize = 64;
 const RADIX_LINE: usize = 64;
 const RADIX_BLOCK_FIRST: u32 = 4096;
 const RADIX_BLOCK_MAX: u32 = 65536;
-
 const LATCH_IDLE: u32 = 0;
 const LATCH_WRITING: u32 = 1;
 const LATCH_SET: u32 = 2;
-
-// ============================================================================
-// 1. Arena & Error Latch (`src/core/sift.h`)
-// ============================================================================
-
 /// C-ABI mirror of `SiftArena` in `src/core/sift.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -36,10 +20,8 @@ pub struct CShmArena {
     pub used: usize,
     pub high_water: usize,
 }
-
 #[inline]
 unsafe fn arena_init_raw(a: &mut CShmArena, slab: *mut u8, cap: usize) {
-    // SAFETY: caller passes a valid writable `CShmArena` pointer.
     {
         a.base = slab;
         a.cap = cap;
@@ -47,10 +29,8 @@ unsafe fn arena_init_raw(a: &mut CShmArena, slab: *mut u8, cap: usize) {
         a.high_water = 0;
     }
 }
-
 #[inline]
 pub(crate) unsafe fn arena_alloc_raw(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    // SAFETY: caller passes a valid writable `CShmArena` pointer.
     let arena = unsafe { &mut *a };
     let pad = (arena.base as usize)
         .wrapping_add(arena.used)
@@ -63,21 +43,16 @@ pub(crate) unsafe fn arena_alloc_raw(a: *mut CShmArena, n: usize, align: usize) 
     let off = arena.used + pad;
     arena.used += need;
     arena.high_water = arena.high_water.max(arena.used);
-    // SAFETY: `off + n <= arena.cap` within the caller-owned arena slab.
     unsafe { arena.base.add(off) }
 }
-
 #[inline]
 pub(crate) unsafe fn arena_alloc0_raw(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
-    // SAFETY: forwarded to `arena_alloc_raw`.
     let p = unsafe { arena_alloc_raw(a, n, align) };
     if !p.is_null() && n > 0 {
-        // SAFETY: `p` points to `n` newly reserved writable bytes in the arena.
         unsafe { ptr::write_bytes(p, 0, n) };
     }
     p
 }
-
 /// C-ABI mirror of `SiftErr` in `src/core/sift.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -88,7 +63,6 @@ pub struct CShmErr {
     pub hint: *const c_char,
     pub msg: [u8; 96],
 }
-
 /// C-ABI mirror of `SiftErrLatch` in `src/core/sift.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -96,26 +70,18 @@ pub struct CShmErrLatch {
     pub state: AtomicU32,
     pub first: CShmErr,
 }
-
-/// # Safety
-/// `latch` must point to a valid writable `SiftErrLatch`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errlatch_init(latch: *mut CShmErrLatch) {
     if latch.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `latch` is valid and properly aligned.
     unsafe { (*latch).state.store(LATCH_IDLE, Ordering::Relaxed) };
 }
-
-/// # Safety
-/// `latch` and `err` must point to valid `SiftErrLatch` and `SiftErr`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errlatch_post(latch: *mut CShmErrLatch, err: *const CShmErr) -> bool {
     if latch.is_null() || err.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `latch` and `err` are valid.
     unsafe {
         if (*latch)
             .state
@@ -134,26 +100,18 @@ pub unsafe extern "C" fn sift_errlatch_post(latch: *mut CShmErrLatch, err: *cons
         true
     }
 }
-
-/// # Safety
-/// `latch` must point to a valid `SiftErrLatch`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errlatch_peek(latch: *const CShmErrLatch) -> bool {
     if latch.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `latch` is valid.
     unsafe { (*latch).state.load(Ordering::Relaxed) != LATCH_IDLE }
 }
-
-/// # Safety
-/// `latch` and `err` must point to valid `SiftErrLatch` and writable `SiftErr`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_errlatch_get(latch: *const CShmErrLatch, err: *mut CShmErr) -> bool {
     if latch.is_null() || err.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees `latch` and `err` are valid; `Acquire` pairs with `Release` in `post`.
     unsafe {
         if (*latch).state.load(Ordering::Acquire) != LATCH_SET {
             return false;
@@ -162,9 +120,6 @@ pub unsafe extern "C" fn sift_errlatch_get(latch: *const CShmErrLatch, err: *mut
         true
     }
 }
-
-/// # Safety
-/// `err` must point to a valid writable `SiftErr`; `msg` must be a valid NUL-terminated C string or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_err_fill(
     err: *mut CShmErr,
@@ -176,7 +131,6 @@ pub unsafe extern "C" fn sift_err_fill(
     if err.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `err` is valid and `msg` is either null or NUL-terminated.
     unsafe {
         ptr::write_bytes(err, 0, 1);
         (*err).code = code;
@@ -197,14 +151,8 @@ pub unsafe extern "C" fn sift_err_fill(
         }
     }
 }
-
-// ============================================================================
-// 2. Parallel Top-K Heap & Atomic Bound (`src/core/sift.h`)
-// ============================================================================
-
 pub type TopKBetterFn = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void) -> bool;
 pub type TopKStoreFn = unsafe extern "C" fn(*mut c_void, *const c_void, *mut CParTopK) -> bool;
-
 /// C-ABI mirror of `SiftParTopK` in `src/core/sift.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -218,22 +166,17 @@ pub struct CParTopK {
     pub store: Option<TopKStoreFn>,
     pub ctx: *const c_void,
 }
-
 /// C-ABI mirror of `SiftAtomicBound` in `src/core/sift.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CAtomicBound {
     pub key: AtomicU64,
 }
-
 #[inline]
 unsafe fn topk_elem(tk: &CParTopK, i: u32) -> *mut u8 {
-    // SAFETY: caller ensures `i < tk.k` and `tk.slot` holds `k * elem_size` bytes.
     unsafe { tk.slot.add((i as usize) * tk.elem_size) }
 }
-
 unsafe fn topk_swap(tk: *const CParTopK, i: u32, j: u32) {
-    // SAFETY: `i != j`, both in bounds within `tk.slot`, non-overlapping `elem_size` regions.
     unsafe {
         let a = topk_elem(&*(tk), i);
         let b = topk_elem(&*(tk), j);
@@ -241,13 +184,10 @@ unsafe fn topk_swap(tk: *const CParTopK, i: u32, j: u32) {
         ptr::swap_nonoverlapping(a, b, sz);
     }
 }
-
 unsafe fn topk_sift_up(tk: *const CParTopK, mut i: u32) {
-    // SAFETY: `tk.better` is a non-null comparator set by `sift_par_topk_init`.
     let Some(better) = (unsafe { (*tk).better }) else {
         return;
     };
-    // SAFETY: parent and child indices remain in `0..tk.n`.
     unsafe {
         let ctx = (*tk).ctx;
         while i > 0 {
@@ -264,13 +204,10 @@ unsafe fn topk_sift_up(tk: *const CParTopK, mut i: u32) {
         }
     }
 }
-
 unsafe fn topk_sift_down(tk: *const CParTopK, mut i: u32) {
-    // SAFETY: `tk.better` is a non-null comparator set by `sift_par_topk_init`.
     let Some(better) = (unsafe { (*tk).better }) else {
         return;
     };
-    // SAFETY: indices remain in `0..tk.n`.
     unsafe {
         let n = (*tk).n;
         let ctx = (*tk).ctx;
@@ -304,9 +241,7 @@ unsafe fn topk_sift_down(tk: *const CParTopK, mut i: u32) {
         }
     }
 }
-
 unsafe fn topk_store_into(tk: *mut CParTopK, i: u32, cand: *const c_void) -> bool {
-    // SAFETY: `i < tk.k` and `cand` points to a readable candidate element.
     unsafe {
         if let Some(store_fn) = (*tk).store {
             return store_fn(topk_elem(&*(tk), i).cast(), cand, tk);
@@ -315,9 +250,6 @@ unsafe fn topk_store_into(tk: *mut CParTopK, i: u32, cand: *const c_void) -> boo
         true
     }
 }
-
-/// # Safety
-/// `tk` and `a` must be valid writable pointers; `better` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_topk_init(
     tk: *mut CParTopK,
@@ -335,7 +267,6 @@ pub unsafe extern "C" fn sift_par_topk_init(
     let Some(total_bytes) = elem_size.checked_mul(k as usize) else {
         return false;
     };
-    // SAFETY: `tk` and `a` are valid pointers per contract.
     unsafe {
         *tk = CParTopK {
             slot: ptr::null_mut(),
@@ -368,15 +299,11 @@ pub unsafe extern "C" fn sift_par_topk_init(
         true
     }
 }
-
-/// # Safety
-/// `tk` must be initialized by `sift_par_topk_init`; `cand` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_topk_offer(tk: *mut CParTopK, cand: *const c_void) -> bool {
     if tk.is_null() || cand.is_null() {
         return false;
     }
-    // SAFETY: `tk` is valid and initialized.
     unsafe {
         if (*tk).n < (*tk).k {
             let idx = (*tk).n;
@@ -400,9 +327,6 @@ pub unsafe extern "C" fn sift_par_topk_offer(tk: *mut CParTopK, cand: *const c_v
         true
     }
 }
-
-/// # Safety
-/// `heap` must point to `nw >= 1` valid `CParTopK` pointers; `out`, `sorted`, `n_out` valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_topk_merge(
     heap: *const *mut CParTopK,
@@ -415,7 +339,6 @@ pub unsafe extern "C" fn sift_par_topk_merge(
         return false;
     }
     let nw_usize = nw as usize;
-    // SAFETY: caller guarantees `heap` has `nw` valid non-null `CParTopK` pointers.
     unsafe {
         let heaps = slice::from_raw_parts(heap, nw_usize);
         let first = heaps[0];
@@ -492,51 +415,36 @@ pub unsafe extern "C" fn sift_par_topk_merge(
         true
     }
 }
-
-/// # Safety
-/// `b` must point to a valid `SiftAtomicBound`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_init(b: *mut CAtomicBound, key: u64) {
     if !b.is_null() {
-        // SAFETY: caller guarantees `b` is valid and aligned.
         unsafe { (*b).key.store(key, Ordering::Relaxed) };
     }
 }
-
-/// # Safety
-/// `b` must point to a valid `SiftAtomicBound`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_load(b: *const CAtomicBound) -> u64 {
     if b.is_null() {
         return 0;
     }
-    // SAFETY: caller guarantees `b` is valid and aligned.
     unsafe { (*b).key.load(Ordering::Relaxed) }
 }
-
-/// # Safety
-/// `b` must point to a valid `SiftAtomicBound`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bound_raise(b: *mut CAtomicBound, key: u64) {
     if b.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `b` is valid and aligned.
     let atom = unsafe { &(*b).key };
     let _ = atomic_raise_u64(atom, key);
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_bound_key_i64(v: i64, desc: bool) -> u64 {
     let up = (v as u64) ^ (1u64 << 63);
     if desc { up } else { !up }
 }
-
 pub extern "C" fn sift_bound_i64(key: u64, desc: bool) -> i64 {
     let up = if desc { key } else { !key };
     (up ^ (1u64 << 63)) as i64
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_bound_key_f32(v: f32) -> u64 {
     let u = v.to_bits();
@@ -547,7 +455,6 @@ pub extern "C" fn sift_bound_key_f32(v: f32) -> u64 {
     };
     u64::from(k)
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_bound_f32(key: u64) -> f32 {
     let u = key as u32;
@@ -558,11 +465,6 @@ pub extern "C" fn sift_bound_f32(key: u64) -> f32 {
     };
     f32::from_bits(bits)
 }
-
-// ============================================================================
-// 3. 64-Partition Software Write-Combining Radix Streams (`src/core/sift.h`)
-// ============================================================================
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRadixBlock {
@@ -570,7 +472,6 @@ pub struct CRadixBlock {
     pub used: u32,
     pub cap: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRadixStream {
@@ -578,11 +479,9 @@ pub struct CRadixStream {
     pub tail: *mut CRadixBlock,
     pub nrec: u64,
 }
-
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
 pub struct CRadixLine(pub [u8; RADIX_LINE]);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRadixOut {
@@ -592,7 +491,6 @@ pub struct CRadixOut {
     pub fill: [u8; RADIX_PARTS],
     pub line: [CRadixLine; RADIX_PARTS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRadixMark {
@@ -603,16 +501,13 @@ pub struct CRadixMark {
     pub fill: [u8; RADIX_PARTS],
     pub line: [[u8; RADIX_LINE]; RADIX_PARTS],
 }
-
 pub type RadixChunkFn = unsafe extern "C" fn(*mut c_void, *const u8, u32) -> bool;
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[target_feature(enable = "avx2")]
 #[inline(never)]
 unsafe fn sift_rs_radix_line_copy_avx2(dst: *mut u8, src: *const u8) {
     use core::arch::x86_64::{__m256i, _mm256_loadu_si256, _mm256_stream_si256};
     if (dst as usize) & 31 == 0 {
-        // SAFETY: `dst` is 32-byte aligned and valid for 64 bytes; `src` is valid for 64 bytes.
         unsafe {
             let d = dst.cast::<__m256i>();
             let s = src.cast::<__m256i>();
@@ -621,16 +516,13 @@ unsafe fn sift_rs_radix_line_copy_avx2(dst: *mut u8, src: *const u8) {
         }
         return;
     }
-    // SAFETY: `dst` and `src` are valid 64-byte non-overlapping regions.
     unsafe { radix_line_copy_sse2(dst, src) };
 }
-
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline]
 unsafe fn radix_line_copy_sse2(dst: *mut u8, src: *const u8) {
     use core::arch::x86_64::{__m128i, _mm_loadu_si128, _mm_stream_si128};
     if (dst as usize) & 15 == 0 {
-        // SAFETY: `dst` is 16-byte aligned and valid for 64 bytes; `src` is valid for 64 bytes.
         unsafe {
             let d = dst.cast::<__m128i>();
             let s = src.cast::<__m128i>();
@@ -640,10 +532,8 @@ unsafe fn radix_line_copy_sse2(dst: *mut u8, src: *const u8) {
         }
         return;
     }
-    // SAFETY: `dst` and `src` are valid 64-byte non-overlapping regions.
     unsafe { ptr::copy_nonoverlapping(src, dst, RADIX_LINE) };
 }
-
 #[inline]
 unsafe fn radix_line_copy(dst: *mut u8, src: *const u8) {
     #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -651,11 +541,9 @@ unsafe fn radix_line_copy(dst: *mut u8, src: *const u8) {
         let cpu = sift_simd::cpu_state();
         if cpu.active_level() > SIFT_SIMD_SCALAR {
             if cpu.use_avx2() {
-                // SAFETY: `cpu.use_avx2()` verified AVX2 availability at runtime.
                 unsafe { sift_rs_radix_line_copy_avx2(dst, src) };
                 return;
             }
-            // SAFETY: SSE2 is part of x86-64 baseline.
             unsafe { radix_line_copy_sse2(dst, src) };
             return;
         }
@@ -664,34 +552,24 @@ unsafe fn radix_line_copy(dst: *mut u8, src: *const u8) {
     {
         let _ = SIFT_SIMD_SCALAR;
     }
-    // SAFETY: `dst` and `src` are valid 64-byte non-overlapping regions.
     unsafe { ptr::copy_nonoverlapping(src, dst, RADIX_LINE) };
 }
-
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_radix_simd_init() {
-    // Dispatch reads `sift_simd::cpu_state()`, kept up to date by `sift_rs_init`/`sift_rs_cpu_rebind`.
-}
-
+pub extern "C" fn sift_radix_simd_init() {}
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_radix_publish() {
     #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
     {
         if sift_simd::cpu_state().active_level() > SIFT_SIMD_SCALAR {
-            // SAFETY: `_mm_sfence` is baseline SSE/x86-64 and orders prior non-temporal stores.
             unsafe { core::arch::x86_64::_mm_sfence() };
         }
     }
 }
-
-/// # Safety
-/// `o` and `a` must be valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_init(o: *mut CRadixOut, a: *mut CShmArena) {
     if o.is_null() || a.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `o` and `a` are valid.
     unsafe {
         ptr::write_bytes(o, 0, 1);
         (*o).arena = a;
@@ -702,9 +580,7 @@ pub unsafe extern "C" fn sift_radix_init(o: *mut CRadixOut, a: *mut CShmArena) {
         (*o).block_max = clamped as u32;
     }
 }
-
 unsafe fn radix_stream_reserve(o: *mut CRadixOut, p: usize, len: u32) -> *mut u8 {
-    // SAFETY: `o` is valid and `p < RADIX_PARTS`.
     unsafe {
         let st = &mut (*o).st[p];
         let mut b = st.tail;
@@ -737,9 +613,6 @@ unsafe fn radix_stream_reserve(o: *mut CRadixOut, p: usize, len: u32) -> *mut u8
         b.add(1).cast::<u8>().add(off as usize)
     }
 }
-
-/// # Safety
-/// `o` must be initialized by `sift_radix_init` and `p < 64`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_reserve_flush(
     o: *mut CRadixOut,
@@ -750,7 +623,6 @@ pub unsafe extern "C" fn sift_radix_reserve_flush(
     if o.is_null() || pi >= RADIX_PARTS {
         return ptr::null_mut();
     }
-    // SAFETY: `o` is valid and `pi < RADIX_PARTS`.
     unsafe {
         let fill = u32::from((*o).fill[pi]);
         if fill > 0 {
@@ -778,9 +650,6 @@ pub unsafe extern "C" fn sift_radix_reserve_flush(
         (*o).line[pi].0.as_mut_ptr().cast()
     }
 }
-
-/// # Safety
-/// `o` must be initialized; `fn_cb` must not longjmp.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_radix_scan(
     o: *const CRadixOut,
@@ -795,7 +664,6 @@ pub unsafe extern "C" fn sift_radix_scan(
     if o.is_null() || pi >= RADIX_PARTS {
         return false;
     }
-    // SAFETY: `o` is valid and `pi < RADIX_PARTS`; block list nodes belong to `o.arena`.
     unsafe {
         let mut b = (*o).st[pi].head;
         while !b.is_null() {
@@ -808,14 +676,10 @@ pub unsafe extern "C" fn sift_radix_scan(
         fill == 0 || cb(arg, (*o).line[pi].0.as_ptr(), u32::from(fill))
     }
 }
-
-/// # Safety
-/// `o` and `m` must be valid pointers.
 pub unsafe extern "C" fn sift_radix_mark(o: *const CRadixOut, m: *mut CRadixMark) {
     if o.is_null() || m.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `o` and `m` are valid.
     unsafe {
         (*m).arena = (*(*o).arena).used;
         for p in 0..RADIX_PARTS {
@@ -828,14 +692,10 @@ pub unsafe extern "C" fn sift_radix_mark(o: *const CRadixOut, m: *mut CRadixMark
         }
     }
 }
-
-/// # Safety
-/// `o` and `m` must be valid pointers.
 pub unsafe extern "C" fn sift_radix_rewind(o: *mut CRadixOut, m: *const CRadixMark) {
     if o.is_null() || m.is_null() {
         return;
     }
-    // SAFETY: caller guarantees `o` and `m` are valid.
     unsafe {
         for p in 0..RADIX_PARTS {
             let tail = (*m).tail[p];

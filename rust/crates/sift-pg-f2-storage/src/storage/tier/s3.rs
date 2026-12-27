@@ -1,33 +1,25 @@
-//! Live C-ABI cutover replacing `src/col/f2/tier/s3.c` (except multipart in
-//! `tier_s3_multi.rs`), backed by `sift-f2-tier::{sigv4, s3, crypto}`.
-
+use crate::f2::storage::abi::{
+    SIFT_TIER_ETAG_LEN, SIFT_TIER_FETCH_BATCH, sift_r3_tier_single_put_max,
+};
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::tier::core::{
+    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NOT_FOUND,
+    SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
+};
+use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, CTierRangeGet};
+use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-use std::ffi::CString;
-use std::fs::File;
-use std::io::{BufRead, BufReader};
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::s3::{S3Config, S3RequestBuilder, retryable_http_status, validate_range_fields};
 use sift_f2_tier::sigv4::{SigHeader, SigV4Input, sigv4_sign, uri_encode};
 use sift_f2_tier::wire::key_ok;
 use sift_host::SiftError;
-
-use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NOT_FOUND,
-    SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
-};
-
-use crate::f2::storage::common::err_from_buf;
-use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, CTierRangeGet};
-use crate::f2::storage::tier::upload::cstr_str;
-
-use crate::f2::storage::abi::{
-    SIFT_TIER_ETAG_LEN, SIFT_TIER_FETCH_BATCH, sift_r3_tier_single_put_max,
-};
-
+use std::ffi::CString;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 /// C-ABI mirror of `SiftCurlReq` in `src/col/f2/tier/ffi.h` (200 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,9 +47,7 @@ pub struct CCurlReq {
     pub cr_total: u64,
     pub etag: [c_char; SIFT_TIER_ETAG_LEN],
 }
-
 const _: () = assert!(size_of::<CCurlReq>() == 200);
-
 impl Default for CCurlReq {
     fn default() -> Self {
         Self {
@@ -86,10 +76,7 @@ impl Default for CCurlReq {
         }
     }
 }
-
 pub type GetenvFn = unsafe extern "C" fn(name: *const c_char) -> *const c_char;
-
-/// Rust-backed S3/R2 backend layout starting with `CTierBackend` (16 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CS3Be {
@@ -106,14 +93,12 @@ pub struct CS3Be {
     pub secret: String,
     pub token: String,
 }
-
 pub(crate) struct PreparedReq {
     _method: CString,
     _url: CString,
     _hdr_cstrs: Vec<CString>,
     hdr_ptrs: Vec<*const c_char>,
 }
-
 impl PreparedReq {
     pub(crate) fn apply_to(&self, r: &mut CCurlReq) {
         r.method = self._method.as_ptr();
@@ -122,33 +107,26 @@ impl PreparedReq {
         r.nheaders = self.hdr_ptrs.len() as c_int;
     }
 }
-
-use crate::f2::storage::tier::remote_api::{curl_perform_batch_status, curl_perform_status};
-
 use crate::f2::storage::tier::policy::op_dispatch::sift_r3_tier_src_len;
-
+use crate::f2::storage::tier::remote_api::{curl_perform_batch_status, curl_perform_status};
 pub(crate) fn env_value(getenv_fn: Option<GetenvFn>, name: &str) -> Option<String> {
     if let Some(f) = getenv_fn {
         let cname = CString::new(name).ok()?;
-        // SAFETY: `f` is caller-provided getenv callback.
         let p = unsafe { f(cname.as_ptr()) };
         if p.is_null() {
             return None;
         }
-        // SAFETY: `p` is NUL-terminated.
         let s = unsafe { CStr::from_ptr(p) }.to_str().ok()?;
         return (!s.is_empty()).then(|| s.to_owned());
     }
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
-
 fn load_credential(
     getenv_fn: Option<GetenvFn>,
     name: &str,
     cap: usize,
     err: *mut SiftTierErrC,
 ) -> Result<Option<String>, ()> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if let Some(v) = env_value(getenv_fn, name) {
             if v.len() >= cap {
@@ -209,15 +187,12 @@ fn load_credential(
         Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
     }
 }
-
 pub(crate) fn load_credentials_into(
     getenv_fn: Option<GetenvFn>,
     err: *mut SiftTierErrC,
 ) -> Option<(String, String, String)> {
     let Ok(Some(access)) = load_credential(getenv_fn, "AWS_ACCESS_KEY_ID", 128, err) else {
-        // SAFETY: `err` is valid and non-null per caller contract.
         if !err.is_null() && unsafe { (*err).code } == SIFT_TIER_OK {
-            // SAFETY: `err` is writable.
             unsafe {
                 let _ = write_tier_err(
                     err,
@@ -229,9 +204,7 @@ pub(crate) fn load_credentials_into(
         return None;
     };
     let Ok(Some(secret)) = load_credential(getenv_fn, "AWS_SECRET_ACCESS_KEY", 128, err) else {
-        // SAFETY: `err` is valid and non-null per caller contract.
         if !err.is_null() && unsafe { (*err).code } == SIFT_TIER_OK {
-            // SAFETY: `err` is writable.
             unsafe {
                 let _ = write_tier_err(
                     err,
@@ -247,15 +220,12 @@ pub(crate) fn load_credentials_into(
     };
     Some((access, secret, tok_opt.unwrap_or_default()))
 }
-
 pub(crate) fn parse_endpoint(ep: &str) -> Option<(String, String)> {
     S3Config::parse_endpoint(ep).ok()
 }
-
 fn amz_now() -> String {
     S3RequestBuilder::current_amz_date()
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn s3_prepare(
     b: &CS3Be,
@@ -283,7 +253,6 @@ pub(crate) fn s3_prepare(
     let raw_path = if raw.is_empty() { "/" } else { raw.as_str() };
     let uri = uri_encode(raw_path, true);
     if raw_path.len() >= 1100 || uri.len() >= 1400 {
-        // SAFETY: `err` is null or writable.
         return Err(unsafe { write_tier_err(err, SIFT_TIER_E_ARG, "the object name is too long") });
     }
     let date = amz_now();
@@ -333,7 +302,6 @@ pub(crate) fn s3_prepare(
     let sig = match sigv4_sign(&sig_in) {
         Ok(s) => s,
         Err(e) => {
-            // SAFETY: `err` is null or writable.
             return Err(unsafe { write_tier_err(err, map_tier_status(e.status), &e.msg) });
         }
     };
@@ -360,7 +328,6 @@ pub(crate) fn s3_prepare(
         hdr_ptrs,
     })
 }
-
 pub(crate) fn reload_credentials(b: &mut CS3Be) -> bool {
     let mut ignored = SiftTierErrC::default();
     let Some((a, s, t)) = load_credentials_into(b.getenv_fn, &mut ignored) else {
@@ -375,7 +342,6 @@ pub(crate) fn reload_credentials(b: &mut CS3Be) -> bool {
         false
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn s3_send(
     b: &CS3Be,
@@ -395,7 +361,6 @@ fn s3_send(
     prep.apply_to(r);
     let mut rc = SIFT_TIER_OK;
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: runs `curl_perform_status` without longjmp across Rust frames.
     let st = unsafe {
         curl_perform_status(
             b.curl.cast(),
@@ -413,7 +378,6 @@ fn s3_send(
     }
     Ok(rc)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn s3_request(
     b: &mut CS3Be,
@@ -432,14 +396,12 @@ pub(crate) fn s3_request(
     }
     Ok(rc)
 }
-
 pub(crate) fn http_fail(r: &CCurlReq, err: *mut SiftTierErrC, what: &str, key: &str) -> c_int {
     let code = if r.status == 404 {
         SIFT_TIER_E_NOT_FOUND
     } else {
         SIFT_TIER_E_IO
     };
-    // SAFETY: `err` is null or writable.
     unsafe {
         write_tier_err(
             err,
@@ -451,7 +413,6 @@ pub(crate) fn http_fail(r: &CCurlReq, err: *mut SiftTierErrC, what: &str, key: &
         )
     }
 }
-
 pub(crate) fn validate_range_response(
     r: &CCurlReq,
     key: &str,
@@ -472,13 +433,9 @@ pub(crate) fn validate_range_response(
         len,
     ) {
         Ok(()) => SIFT_TIER_OK,
-        Err(e) => {
-            // SAFETY: `err` is null or writable.
-            unsafe { write_tier_err(err, map_tier_status(e.status), &e.msg) }
-        }
+        Err(e) => unsafe { write_tier_err(err, map_tier_status(e.status), &e.msg) },
     }
 }
-
 pub(crate) fn s3_get_impl(
     b: &mut CS3Be,
     key: &str,
@@ -491,7 +448,6 @@ pub(crate) fn s3_get_impl(
         return Ok(SIFT_TIER_OK);
     }
     if !key_ok(key) {
-        // SAFETY: `tier_err` is null or writable.
         return Ok(unsafe {
             write_tier_err(
                 tier_err,
@@ -521,11 +477,7 @@ pub(crate) fn s3_get_impl(
     }
     Ok(validate_range_response(&r, key, off, len, tier_err))
 }
-
 /* ---- S3 Backend Vtable Entrypoints ---- */
-
-/// # Safety
-/// Caller upholds the pointer contract of `s3_ops.put`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_s3_put(
     be: *mut CTierBackend,
@@ -536,7 +488,6 @@ pub(crate) unsafe fn sift_rs_s3_put(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = &mut *be.cast::<CS3Be>();
         let ks = cstr_str(key);
@@ -547,7 +498,6 @@ pub(crate) unsafe fn sift_rs_s3_put(
                 SIFT_TIER_E_ARG,
                 &format!("{ks} is not an object name or its digest is not SHA-256"),
             ));
-
             return Ok(());
         }
         let (slen, max_put) = (sift_r3_tier_src_len(src), sift_r3_tier_single_put_max());
@@ -557,7 +507,6 @@ pub(crate) unsafe fn sift_rs_s3_put(
                 SIFT_TIER_E_TOO_LARGE,
                 "the object is larger than one PUT",
             ));
-
             return Ok(());
         }
         let mut r = CCurlReq {
@@ -576,7 +525,6 @@ pub(crate) unsafe fn sift_rs_s3_put(
         Ok(())
     }
 }
-
 fn s3_simple_key_op<'a>(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -584,7 +532,6 @@ fn s3_simple_key_op<'a>(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<Option<(c_int, CCurlReq, &'a str)>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let b = &mut *be.cast::<CS3Be>();
         let ks = cstr_str(key);
@@ -594,7 +541,6 @@ fn s3_simple_key_op<'a>(
                 SIFT_TIER_E_ARG,
                 &format!("{ks} is not an object name"),
             ));
-
             return Ok(None);
         }
         let mut r = CCurlReq::default();
@@ -612,11 +558,6 @@ fn s3_simple_key_op<'a>(
         Ok(Some((rc, r, ks)))
     }
 }
-
-/// S3 backend HEAD.
-///
-/// # Safety
-/// Pointers must be valid per `SiftTierBackendOps.head`.
 pub(crate) unsafe fn sift_rs_s3_head(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -624,7 +565,6 @@ pub(crate) unsafe fn sift_rs_s3_head(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some((mut rc, r, ks)) = s3_simple_key_op(be, key, "HEAD", tier_err, rc_out)? else {
             return Ok(());
@@ -640,9 +580,6 @@ pub(crate) unsafe fn sift_rs_s3_head(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `s3_ops.get`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_s3_get(
     be: *mut CTierBackend,
@@ -653,16 +590,11 @@ pub(crate) unsafe fn sift_rs_s3_get(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `be` points to a `CS3Be`.
     let b = unsafe { &mut *be.cast::<CS3Be>() };
     let rc = s3_get_impl(b, cstr_str(key), off, len, dst, tier_err)?;
-    // SAFETY: `rc_out` is writable.
     unsafe { rc_out.write(rc) };
     Ok(())
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `s3_ops.get_batch`.
 pub(crate) unsafe fn sift_rs_s3_get_batch(
     be: *mut CTierBackend,
     gets: *const CTierRangeGet,
@@ -670,7 +602,6 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = &mut *be.cast::<CS3Be>();
         if n < 0 || (n as usize) > SIFT_TIER_FETCH_BATCH {
@@ -679,7 +610,6 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
                 SIFT_TIER_E_ARG,
                 &format!("{n} ranges in one batch, at most {SIFT_TIER_FETCH_BATCH}"),
             ));
-
             return Ok(());
         }
         let nu = n as usize;
@@ -698,7 +628,6 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
                     SIFT_TIER_E_ARG,
                     &format!("{ks} is not an object name"),
                 ));
-
                 return Ok(());
             }
             if g.len == 0 {
@@ -707,7 +636,6 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
                     SIFT_TIER_E_ARG,
                     &format!("an empty range of {ks}"),
                 ));
-
                 return Ok(());
             }
             reqs[i].dst = g.dst.cast::<c_char>();
@@ -775,9 +703,6 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `s3_ops.del`.
 pub(crate) unsafe fn sift_rs_s3_del(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -790,7 +715,6 @@ pub(crate) unsafe fn sift_rs_s3_del(
     if rc == SIFT_TIER_OK && r.status / 100 != 2 && r.status != 404 {
         rc = http_fail(&r, tier_err, "the DELETE", ks);
     }
-    // SAFETY: `rc_out` writable.
     unsafe { rc_out.write(rc) };
     Ok(())
 }

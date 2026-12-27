@@ -1,49 +1,20 @@
-//! Live Rust FFI entrypoints replacing `src/col/f2/scope/chunk_part.c`.
-
+use crate::scope::store::chunk::part_plan::{
+    CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry, KeyBin, L2_ROOT_SIZE, PlanItem, SecPlan,
+    SlotTarget, ceil_div_u64, emit_byte_split, emit_footer_split, emit_key_bin, footer_rec_size,
+    le_i64, le_u32, le_u64, plan_stream_items, raw_read, read_footer_meta_inner,
+    sift_f2b_hook_preserve_check,
+};
+use crate::scope::store::{
+    CSiftScopeSection, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2,
+    SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_SCOPE_SECTIONS_CAP,
+};
 use core::ffi::c_void;
 use core::slice;
-
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CHUNK_MAX_RAW, SIFT_SCOPE_CTREE_MAX_CHUNKS,
 };
 use sift_host::SiftError;
-
-use crate::scope::store::CSiftScopeSection;
-use crate::scope::store::SEC_SCOPE_DAYBLOCKS;
-use crate::scope::store::SEC_SCOPE_EXCL;
-use crate::scope::store::SEC_SCOPE_L1;
-use crate::scope::store::SEC_SCOPE_L2;
-use crate::scope::store::SEC_SCOPE_L2_YEAR;
-use crate::scope::store::SEC_SCOPE_MONTHMAP;
-use crate::scope::store::SEC_SCOPE_TOPK;
-use crate::scope::store::SIFT_SCOPE_SECTIONS_CAP;
-use crate::scope::store::chunk::part_plan::CScopeKeyLayout;
-use crate::scope::store::chunk::part_plan::CScopeStreamSeg;
-use crate::scope::store::chunk::part_plan::CSiftScopeSecEntry;
-use crate::scope::store::chunk::part_plan::KeyBin;
-use crate::scope::store::chunk::part_plan::L2_ROOT_SIZE;
-use crate::scope::store::chunk::part_plan::PlanItem;
-use crate::scope::store::chunk::part_plan::SecPlan;
-use crate::scope::store::chunk::part_plan::SlotTarget;
-use crate::scope::store::chunk::part_plan::ceil_div_u64;
-use crate::scope::store::chunk::part_plan::emit_byte_split;
-use crate::scope::store::chunk::part_plan::emit_footer_split;
-use crate::scope::store::chunk::part_plan::emit_key_bin;
-use crate::scope::store::chunk::part_plan::footer_rec_size;
-use crate::scope::store::chunk::part_plan::le_i64;
-use crate::scope::store::chunk::part_plan::le_u32;
-use crate::scope::store::chunk::part_plan::le_u64;
-use crate::scope::store::chunk::part_plan::plan_stream_items;
-use crate::scope::store::chunk::part_plan::raw_read;
-use crate::scope::store::chunk::part_plan::read_footer_meta_inner;
-use crate::scope::store::chunk::part_plan::sift_f2b_hook_preserve_check;
-
 const EXCL_FOOTER_SIZE: u64 = 48;
-
-/// Replaces `sift_scope_read_footer_meta` (`src/col/f2/scope/chunk_part.c`).
-///
-/// # Safety
-/// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
     obj: *const CSiftScopeSection,
     e: *const CSiftScopeSecEntry,
@@ -54,7 +25,6 @@ pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
     off64: *mut bool,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ent = *e;
         match read_footer_meta_inner(obj, ent, rec_size)? {
@@ -72,12 +42,6 @@ pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
         Ok(())
     }
 }
-
-/// Replaces `sift_scope_partition_stream_ex` (`src/col/f2/scope/chunk_part.c`).
-///
-/// # Safety
-/// `kl`, `dir` (`nsec` items), `segs` (`SIFT_SCOPE_CTREE_MAX_CHUNKS` items), `nsegs_out`
-/// must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
     kl_ptr: *const CScopeKeyLayout,
     dir_ptr: *const CSiftScopeSecEntry,
@@ -91,7 +55,6 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
     segs_ptr: *mut CScopeStreamSeg,
     nsegs_out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if stream_end <= stream_start {
             *nsegs_out = 0;
@@ -104,9 +67,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
             slice::from_raw_parts(dir_ptr, nsec as usize)
         };
         let segs = slice::from_raw_parts_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS);
-
-        let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
-        let stream_len = stream_end - stream_start;
+        let (chunk_b, stream_len) = (SIFT_SCOPE_CHUNK_BYTES as u64, stream_end - stream_start);
         let cap_limit = (u64::from(u32::MAX) - (16u64 << 20)) & !(chunk_b - 1);
         let mut eff_max = if max_raw > 0 {
             max_raw
@@ -145,7 +106,6 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
             *nsegs_out = 1;
             return Ok(());
         }
-
         let mut sp: Vec<SecPlan> = Vec::with_capacity(SIFT_SCOPE_SECTIONS_CAP);
         for &e in dir {
             if sp.len() >= SIFT_SCOPE_SECTIONS_CAP {
@@ -215,7 +175,6 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                 stream_end
             };
         }
-
         let have_l2 = kl.nkeys > 0 && kl.l2_roots_base > 0;
         for plan in &mut sp {
             match plan.sec.tag {
@@ -287,7 +246,6 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                 };
             }
         }
-
         let mut all_bins: Vec<KeyBin> = Vec::new();
         let mut items: Vec<PlanItem> = Vec::new();
         let nfixed = match plan_stream_items(
@@ -331,7 +289,6 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                 }
             }
         };
-
         let budget = (SIFT_SCOPE_CTREE_MAX_CHUNKS as u32).min(u32::from(target).max(nfixed));
         let mut rem = budget.saturating_sub(nfixed);
         while rem > 0 {
@@ -362,7 +319,6 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
             }
             rem -= 1;
         }
-
         let mut nsegs = 0u16;
         for plan in &sp {
             if plan.key_split {
@@ -405,11 +361,6 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
         Ok(())
     }
 }
-
-/// Replaces `sift_scope_preserve_stream` (`src/col/f2/scope/chunk_part.c`).
-///
-/// # Safety
-/// `obj`, `old`, `segs` (`SIFT_SCOPE_CTREE_MAX_CHUNKS` cap), `nsegs_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
     obj: *const CSiftScopeSection,
     old: *const c_void,
@@ -418,7 +369,6 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
     nsegs: u16,
     nsegs_out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if nsegs == 0 || !sift_f2b_hook_preserve_check(obj, old, hot) {
             *nsegs_out = nsegs;
@@ -434,7 +384,6 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
         let mut n = 0usize;
         let mut next = 0usize;
         let nsegs_usize = usize::from(nsegs);
-
         loop {
             let mut k = 0u16;
             let mut len = 0u64;
@@ -530,21 +479,14 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
         Ok(())
     }
 }
-
-/// Replaces `sift_scope_chunk_key_bound` (`src/col/f2/scope/chunk_part.c`).
-///
-/// # Safety
-/// `kl_ptr`, `bound_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_chunk_key_bound(
     kl_ptr: *const CScopeKeyLayout,
     key: i64,
     upper: bool,
     bound_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `kl_ptr` is valid.
     let kl = unsafe { *kl_ptr };
-    let mut lo = 0u32;
-    let mut hi = kl.nkeys;
+    let (mut lo, mut hi) = (0u32, kl.nkeys);
     let mut r = [0u8; 8];
     while lo < hi {
         let mid = lo + (hi - lo) / 2;

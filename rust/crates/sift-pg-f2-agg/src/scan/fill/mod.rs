@@ -1,21 +1,27 @@
-//! Direct C-ABI FFI cutover for `src/col/f2/agg/{scan_fill,scan_filter,member,scan}.c`
-//! (`col/f2/agg/scan_int.h`) backed by `#![forbid(unsafe_code)]` `sift_f2_agg::scan`.
-
 mod abi;
 pub mod member;
 mod member_map;
 pub(crate) mod pg_scan;
 mod prepare;
 pub(crate) mod scan;
-
+use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::consts::SAGG_JX_RAISES;
+use crate::map::abi::make_str_view;
+use crate::preagg::core::sift_agg_dict_gen;
+use crate::preagg::scope::CSiftKeyDict;
+use crate::scan::fill::pg_scan::{
+    set_inv_err, sift_f2e_pg_varlena_bytes, sift_pg_sf_batch_op, sift_pg_sf_bind_gates,
+    sift_pg_sf_json_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
+};
 pub use crate::scan::fill::scan::morsel::*;
+use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
+use crate::source::pred::CColView;
 pub use abi::*;
-pub use prepare::*;
-
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
+use member::{fill_member_impl, member_raise_impl};
+pub use prepare::*;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I64, SAGG_C_TEXT, SIFT_CELL_INT, SVEC_DICT32,
@@ -33,33 +39,13 @@ use sift_f2_agg::scan::fill_engine::{
 use sift_f2_agg::scan::fill_vec::{
     fill_key_presence_i64, pack_valid_and_nan_bits, widen_scores_f32_to_f64,
 };
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
-use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::map::abi::make_str_view;
-use crate::preagg::core::sift_agg_dict_gen;
-use crate::preagg::scope::CSiftKeyDict;
-use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
-use crate::source::pred::CColView;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_f2_storage::storage::common::pg_rs_call;
-
-use crate::scan::fill::pg_scan::set_inv_err;
-use crate::scan::fill::pg_scan::sift_f2e_pg_varlena_bytes;
-use crate::scan::fill::pg_scan::sift_pg_sf_batch_op;
-use crate::scan::fill::pg_scan::sift_pg_sf_bind_gates;
-use crate::scan::fill::pg_scan::sift_pg_sf_json_op;
-use crate::scan::fill::pg_scan::sift_pg_sf_quals_read;
-use crate::scan::fill::pg_scan::sift_pg_sf_stat_op;
-use member::{fill_member_impl, member_raise_impl};
-
-use crate::consts::SAGG_JX_RAISES;
 use sift_pg_f2_storage::consts::SAGG_JX_VALUE;
-
+use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const TRUE_BYTES: &[u8] = b"true";
 const FALSE_BYTES: &[u8] = b"false";
-
 #[inline]
 unsafe fn fill_typed_vec<T: Copy>(
     s: *mut CAggScan,
@@ -70,7 +56,6 @@ unsafe fn fill_typed_vec<T: Copy>(
     can_borrow: bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `c` is valid; `src` covers `n` elements.
     unsafe {
         (*c).vec.r#type = vtype;
         if can_borrow {
@@ -84,10 +69,8 @@ unsafe fn fill_typed_vec<T: Copy>(
         true
     }
 }
-
 #[inline]
 pub(crate) fn text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrView {
-    // SAFETY: `row` is within the granule view bounds.
     unsafe {
         if *cv.isnull.add(row) {
             return CSiftStrView::empty();
@@ -107,11 +90,6 @@ pub(crate) fn text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrVi
         make_str_view((*cv.s.add(row)).cast::<u8>(), *cv.slen.add(row))
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_text_view` (also called by `f2as_datum_hooks.c`).
-///
-/// # Safety
-/// `cv` must be a valid `ColView` covering `row`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_text_view(
     cv: *const CColView,
@@ -121,20 +99,13 @@ pub unsafe extern "C" fn sift_f2_agg_text_view(
     if cv.is_null() || row < 0 {
         return CSiftStrView::empty();
     }
-    // SAFETY: `cv` is valid and `row >= 0`.
     unsafe { text_view_at(&*cv, row as usize, table) }
 }
-
-/// Returns per-column dictionary-decoding flags (`sift_f2_agg_dict_leaves`, called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// `s` must be a valid `AggScan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_dict_leaves(s: *const CAggScan) -> *mut bool {
     if s.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `s.cols` covers `s.ncols`.
     unsafe {
         let nc = (*s).ncols.max(0) as usize;
         let out = host_alloc_in(ptr::null_mut(), nc.max(1), 1, false).cast::<bool>();
@@ -148,17 +119,14 @@ pub unsafe extern "C" fn sift_f2_agg_dict_leaves(s: *const CAggScan) -> *mut boo
         out
     }
 }
-
 #[inline]
 fn is_exception(cv: &CColView, r: usize) -> bool {
-    // SAFETY: `r` is within `cv` bounds.
     unsafe {
         *cv.isnull.add(r)
             && !cv.tag.is_null()
             && (*cv.tag.add(r) >= SIFT_COLTAG_STRING && *cv.tag.add(r) <= SIFT_COLTAG_ARRAY)
     }
 }
-
 unsafe fn fill_exceptions_impl(
     s: *mut CAggScan,
     c: *mut CAggCol,
@@ -171,7 +139,6 @@ unsafe fn fill_exceptions_impl(
     if cv.xpay.is_null() {
         return ptr::null_mut();
     }
-    // SAFETY: `s`, `c`, `cv`, `mask` satisfy scan invariants.
     unsafe {
         let cr = &mut *c;
         if cr.cls == SAGG_C_I64 && !cr.jint {
@@ -211,8 +178,7 @@ unsafe fn fill_exceptions_impl(
                 continue;
             }
             (*s).read_again[i >> 6] |= 1u64 << (i & 63);
-            let mut iv = 0i64;
-            let mut fv = 0.0f64;
+            let (mut iv, mut fv) = (0i64, 0.0f64);
             let mut sv = CSiftStrView::empty();
             let res = sift_pg_sf_json_op(
                 1,
@@ -247,7 +213,6 @@ unsafe fn fill_exceptions_impl(
         raises
     }
 }
-
 pub(crate) unsafe fn raise_row_impl(
     s: *mut CAggScan,
     c: *const CAggCol,
@@ -256,7 +221,6 @@ pub(crate) unsafe fn raise_row_impl(
     r: c_int,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s`, `c`, `views` are valid for row `r`.
     unsafe {
         if (*c).jmember > 0 {
             member_raise_impl(s, c, views, tid, r, err);
@@ -280,7 +244,6 @@ pub(crate) unsafe fn raise_row_impl(
         );
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn fill_col_impl(
     s: *mut CAggScan,
@@ -293,7 +256,6 @@ unsafe fn fill_col_impl(
     can_borrow: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `c` is a valid mutable `AggCol`; `cv` arrays cover `off..off+n`.
     unsafe {
         let cr = &mut *c;
         let numeric = cr.typid == NUMERICOID && !cv.tag.is_null();
@@ -392,9 +354,7 @@ unsafe fn fill_col_impl(
         cr.vec.sel = ptr::null_mut();
     }
 }
-
 fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
-    // SAFETY: `c.vec.data` is allocated and `cv` slices cover `off..off+n`.
     unsafe {
         if c.cls == SAGG_C_BOOL {
             let keyp = if cv.keyp.is_null() {
@@ -451,17 +411,14 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
         c.vec.sel = ptr::null_mut();
     }
 }
-
 #[inline]
 fn cast_rows_ptr(s: &CAggScan, c: &CAggCol, r: &CAggRaises) -> *const u64 {
-    // SAFETY: `s` and `c` are valid.
     if s.bq.is_null() || unsafe { sift_pg_sf_quals_read(s, c) } {
         r.uncast.mask.as_ptr()
     } else {
         r.kept.mask.as_ptr()
     }
 }
-
 pub(crate) unsafe fn col_raises_impl(
     s: *const CAggScan,
     r: *const CAggRaises,
@@ -471,10 +428,8 @@ pub(crate) unsafe fn col_raises_impl(
     if s.is_null() || r.is_null() || k < 0 || i < 0 {
         return false;
     }
-    // SAFETY: caller guarantees valid `s`, `r`, `k`, `i`.
     unsafe {
-        let sr = &*s;
-        let rr = &*r;
+        let (sr, rr) = (&*s, &*r);
         let col_mask = *rr.cols.add(k as usize);
         if col_mask.is_null() {
             return false;
@@ -485,7 +440,6 @@ pub(crate) unsafe fn col_raises_impl(
         (((*col_mask.add(w) & cm) >> ((i as usize) & 63)) & 1) != 0
     }
 }
-
 pub(crate) unsafe fn raise_at_impl(
     s: *mut CAggScan,
     views: *const CColView,
@@ -495,7 +449,6 @@ pub(crate) unsafe fn raise_at_impl(
     i: c_int,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || r.is_null() || i < 0 {
             return;
@@ -511,12 +464,10 @@ pub(crate) unsafe fn raise_at_impl(
         }
     }
 }
-
 unsafe fn promote_vec_stage(s: &mut CAggScan, v: *const CSiftVec, stage: u8) {
     if v.is_null() {
         return;
     }
-    // SAFETY: `s.cols` covers `s.ncols` and `s.derived` covers `s.nderived`.
     unsafe {
         for k in 0..(s.ncols.max(0) as usize) {
             let col = &mut *s.cols.add(k);
@@ -549,12 +500,10 @@ unsafe fn promote_vec_stage(s: &mut CAggScan, v: *const CSiftVec, stage: u8) {
         }
     }
 }
-
 pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
     if s.is_null() {
         return;
     }
-    // SAFETY: `s` and `s.spec` are live scan state.
     unsafe {
         let sr = &mut *s;
         let spec = &*sr.spec;
@@ -566,8 +515,7 @@ pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
             promote_vec_stage(sr, *sr.argvec.add(fvec + i), SAGG_STAGE_GROUP_FILTER);
         }
         promote_vec_stage(sr, sr.scope_member, SAGG_STAGE_GROUP_FILTER);
-        let mut any_only = false;
-        let mut any_gated = false;
+        let (mut any_only, mut any_gated) = (false, false);
         for k in 0..(sr.ncols.max(0) as usize) {
             let prev_stage = if k > 0 {
                 (*sr.cols.add(k - 1)).stage
@@ -593,7 +541,6 @@ pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
         }
     }
 }
-
 pub(crate) unsafe fn ensure_col_leaves_impl(
     s: *mut CAggScan,
     i: c_int,
@@ -604,7 +551,6 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
     if s.is_null() || i < 0 {
         return;
     }
-    // SAFETY: `s` and `s.cur_batch` are live.
     unsafe {
         let sr = &*s;
         if sr.cur_batch.is_null() || (*sr.cur_batch).load_leaves.is_none() {
@@ -616,8 +562,7 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
             return;
         }
         let mut lane_leaves = [0i32; 16];
-        let mut nlanes = 0usize;
-        let mut j = (i as usize) + 1;
+        let (mut nlanes, mut j) = (0usize, (i as usize) + 1);
         while j < (sr.ncols.max(0) as usize) && (*sr.cols.add(j)).lane && nlanes < lane_leaves.len()
         {
             lane_leaves[nlanes] = (*sr.cols.add(j)).leaf;
@@ -665,11 +610,6 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
         }
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_ensure_col_leaves` (called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// `s` must be a valid `AggScan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_ensure_col_leaves(
     s: *mut CAggScan,
@@ -677,7 +617,6 @@ pub unsafe extern "C" fn sift_f2_agg_ensure_col_leaves(
     mask: *const u64,
     count_payload: bool,
 ) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             ensure_col_leaves_impl(s, i, mask, count_payload, eb);
@@ -685,7 +624,6 @@ pub unsafe extern "C" fn sift_f2_agg_ensure_col_leaves(
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fill_one_col_impl(
     s: *mut CAggScan,
@@ -704,7 +642,6 @@ pub(crate) unsafe fn fill_one_col_impl(
     if s.is_null() || i < 0 || n < 0 {
         return;
     }
-    // SAFETY: `s`, `views`, `c` satisfy scan invariants.
     unsafe {
         let sr = &mut *s;
         let c = sr.cols.add(i as usize);
@@ -712,8 +649,7 @@ pub(crate) unsafe fn fill_one_col_impl(
         if cr.stage == SAGG_STAGE_ARG {
             sift_pg_sf_stat_op(0, SIFT_EL_PAYLOAD_COL_FILLS, 1, 0);
         }
-        let nu = n as usize;
-        let offu = off as usize;
+        let (nu, offu) = (n as usize, off as usize);
         if cr.attno == SIFT_AGG_SCORE_ATTNO {
             let buf = ensure_col_buf(s, c, err);
             return_on_error!(err);
@@ -783,11 +719,6 @@ pub(crate) unsafe fn fill_one_col_impl(
         }
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_fill_one_col` (called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_fill_one_col` in `col/f2/agg/scan_int.h`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
@@ -803,7 +734,6 @@ pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
     active: c_int,
     raises: *mut *mut *mut u64,
 ) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             fill_one_col_impl(

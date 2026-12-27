@@ -1,52 +1,36 @@
-//! Direct Rust implementations of Sift Streaming Aggregate execution
-//! (`sift_stream_{begin,next,end,rescan,explain}_rs`, `sift_stream_feed_next_rs`,
-//! `sift_stream_emit_rs`), owning `StreamStateRs` and `FeedRs` in Rust.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_agg_vexpr::ast::PgAstHost;
-use sift_agg_vexpr::stream::StreamDatumPlan;
-use sift_agg_vexpr::stream::StreamKeyWidth;
-use sift_agg_vexpr::stream::fill_stream_batch_sel;
-use sift_agg_vexpr::stream::plan_stream_datum;
-use sift_agg_vexpr::stream::stream_key_width;
-use sift_host::SiftError;
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
+use crate::abi::core_args::{SiftCoreBArgs, cb_sql_stream};
 use crate::abi::pg_leaves::check_interrupts;
 use crate::abi::vec::CSiftBatchSel;
+use crate::common::{pg_alloc_in, pg_run_void};
 use crate::guard::opt_slice;
-use crate::host::sift_agg_input_bind;
-use crate::host::sift_col_nan_numeric;
-use crate::host::sift_rs_stream_build_spec;
+use crate::host::{sift_agg_input_bind, sift_col_nan_numeric, sift_rs_stream_build_spec};
+use crate::pg::externs::sift_host_pg_mcxt_delete;
+use crate::pipe::stream_plan::StreamPlanCxRs;
 use crate::pipe::stream_step::{
     CSiftStreamBatch, CSiftStreamExec, CSiftStreamGroup, sift_stream_free,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::bridge_ast::PgAstBridge;
 use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::shared::plan::node_stream::CStreamAggSpec;
-use crate::shared::plan::node_stream::CStreamBinSpec;
-use crate::shared::plan::node_stream::CStreamValSpec;
+use crate::shared::plan::node_stream::{CStreamAggSpec, CStreamBinSpec, CStreamValSpec};
 use crate::win::datebin::{CSiftNumAvg, sift_datebin_batch, sift_numavg_exact};
 use crate::win::partsort::CSiftAggBatch;
 use crate::win::tseries::CSiftDateBin;
-
-use crate::abi::core_args::{SiftCoreBArgs, cb_sql_stream};
-use crate::common::{pg_alloc_in, pg_run_void};
-use crate::pg::externs::sift_host_pg_mcxt_delete;
-use crate::pipe::stream_plan::StreamPlanCxRs;
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_agg_vexpr::ast::PgAstHost;
+use sift_agg_vexpr::stream::{
+    StreamDatumPlan, StreamKeyWidth, fill_stream_batch_sel, plan_stream_datum, stream_key_width,
+};
+use sift_host::SiftError;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const PRIV_INTS: usize = 0;
 pub const PRIV_TLIST: usize = 1;
 pub const PRIV_KEYS: usize = 2;
 pub const PRIV_AGGS: usize = 3;
 pub const PRIV_QUALS: usize = 5;
-
 const VEC_ALIGN: usize = 64;
 use crate::consts::VEC_PAD;
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum StreamExecOp {
@@ -56,7 +40,6 @@ pub enum StreamExecOp {
     FeedNextFilter = 62,
     EmitAndDatum = 63,
 }
-
 /// C-ABI mirror of `SiftAggStreamSpec` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -75,7 +58,6 @@ pub struct CSiftAggStreamSpec {
     pub naggs: c_int,
     pub agg: *mut CStreamAggSpec,
 }
-
 /// C-ABI mirror of `SiftAggFifo` (`src/agg/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -83,7 +65,6 @@ pub struct CSiftAggFifo {
     pub row_cx: *mut sift_abi::HostMemCtx,
     pub store: *mut c_void,
 }
-
 #[repr(C)]
 struct FeedRs {
     src: *mut c_void,
@@ -100,14 +81,11 @@ struct FeedRs {
     valvec: *mut *const CSiftVec,
     valfilter: *mut *const u64,
 }
-
 #[repr(C)]
 struct StreamRunRs {
     fd: *mut FeedRs,
     se: CSiftStreamExec,
 }
-
-/// Rust-managed state stored in `StreamState.rs` (allocated in PG `es_query_cxt`, POD).
 #[repr(C)]
 struct StreamStateRs {
     node: *mut c_void,
@@ -125,7 +103,6 @@ struct StreamStateRs {
     started: bool,
     done: bool,
 }
-
 fn get_stream_rs(node: *mut c_void) -> Result<*mut StreamStateRs, SiftError> {
     let mut a = SiftCoreBArgs {
         p0: node,
@@ -135,7 +112,6 @@ fn get_stream_rs(node: *mut c_void) -> Result<*mut StreamStateRs, SiftError> {
     cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut a)?;
     Ok(a.p1.cast::<StreamStateRs>())
 }
-
 pub unsafe extern "C" fn sift_stream_feed_next_rs(
     p: *mut c_void,
     out: *mut CSiftStreamBatch,
@@ -169,7 +145,6 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
         fd.bs.n_active = active;
         fd.bs.all_active = all;
         fd.bs.has_sel = false;
-
         let nbins = sp.nbins.max(0) as usize;
         for k in 0..nbins {
             let key_i = (*sp.bin.add(k)).key as usize;
@@ -236,7 +211,6 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
     });
     got
 }
-
 fn stream_agg_datum_rs(
     sp: &CSiftAggStreamSpec,
     j: usize,
@@ -350,7 +324,6 @@ fn stream_agg_datum_rs(
         }
     }
 }
-
 pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftStreamGroup) {
     pg_run_void(|| unsafe {
         let st = &mut *arg.cast::<StreamStateRs>();
@@ -411,7 +384,6 @@ pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftSt
         Ok(())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_begin_rs(
     node: *mut c_void,
@@ -426,7 +398,6 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
             ..SiftCoreBArgs::default()
         };
         cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut info)?;
-        // p0 = query_cxt, p1 = custom_private
         let qcx = info.p0;
         let priv_list = info.p1;
         let st = pg_alloc_in::<StreamStateRs>(qcx, 1, 0, true)?;
@@ -452,7 +423,6 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
             ..SiftCoreBArgs::default()
         };
         cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut set)?;
-
         let nkeys = ast.list_len(keys)?;
         let naggs = ast.list_len(aggs)?;
         for i in 0..nt {
@@ -481,7 +451,6 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
         Ok(())
     });
 }
-
 fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     let mut ast = PgAstBridge;
     let priv_u = st.priv_list as usize as u64;
@@ -489,7 +458,6 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     let oid = ast.list_nth_int(ints, 0)? as u32;
     let is_tbl = ast.list_nth_int(ints, 2)? != 0;
     let where_list = ast.list_nth(priv_u, PRIV_QUALS)? as usize as *mut c_void;
-
     let mut in_data: CSiftAggInput = unsafe { core::mem::zeroed() };
     let mut op_a = SiftCoreBArgs {
         p0: st.node,
@@ -500,7 +468,6 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         ..SiftCoreBArgs::default()
     };
     cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut op_a)?;
-    // p0 = cx, p1 = estate, p2 = old_mcxt (switched to cx)
     st.cx = op_a.p0;
     let estate = op_a.p1;
     let old_mcxt = op_a.p2;
@@ -538,10 +505,8 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         ..SiftCoreBArgs::default()
     };
     cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut fin)?;
-    // p0 = src, p1 = filters (CurrentMemoryContext is now st.cx)
     st.src = fin.p0;
     let filters = fin.p1;
-
     unsafe {
         let r = pg_alloc_in::<StreamRunRs>(st.cx, 1, core::mem::align_of::<StreamRunRs>(), true)?;
         let fd = pg_alloc_in::<FeedRs>(st.cx, 1, core::mem::align_of::<FeedRs>(), true)?;
@@ -594,7 +559,6 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut c_void) -> *mut c_void {
     let mut out = ptr::null_mut();
@@ -627,7 +591,6 @@ pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut c_void) -> *mut c_void {
     });
     out
 }
-
 unsafe fn stream_release_rs(node: *mut c_void, kind: u64) -> Result<(), SiftError> {
     let st_ptr = get_stream_rs(node)?;
     if st_ptr.is_null() {
@@ -664,17 +627,14 @@ unsafe fn stream_release_rs(node: *mut c_void, kind: u64) -> Result<(), SiftErro
     };
     cb_sql_stream(StreamExecOp::ExecEndRescanExplain as u32, &mut a2)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_end_rs(node: *mut c_void) {
     pg_run_void(|| unsafe { stream_release_rs(node, 2) });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_rescan_rs(node: *mut c_void) {
     pg_run_void(|| unsafe { stream_release_rs(node, 3) });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_explain_rs(
     node: *mut c_void,

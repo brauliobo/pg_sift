@@ -1,12 +1,3 @@
-//! Live C-ABI cutover replacing `src/col/granule/part/read_tids.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
@@ -21,15 +12,17 @@ use crate::f2::storage::granule::part::{
 };
 use crate::f2::storage::l0::del::delete::sift_r3_del_part_section;
 use crate::f2::storage::l0::gbuf::CByteRange;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 const TID_VISIT_BATCH_GRANULES: u32 = 1024;
 const TID_VISIT_BATCH_BYTES: usize = 16 << 20;
-
 #[inline]
 fn align8(n: u32) -> usize {
     ((n as usize) + 7) & !7
 }
-
 fn tid_span(
     part: *const sift_pg_col::host::types::CSiftPart,
     gs: *const c_void,
@@ -37,7 +30,6 @@ fn tid_span(
     g: u32,
     end: u32,
 ) -> Result<u32, SiftError> {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if !unsafe { sift_part_granule_fits(part, gs, gd) } {
         return Err(corrupt_err(format!(
             "Granule {g} of the part is outside its section."
@@ -50,7 +42,6 @@ fn tid_span(
     }
     Ok(end)
 }
-
 fn tid_view(
     part: *const sift_pg_col::host::types::CSiftPart,
     gd: *const CGranuleDesc,
@@ -58,7 +49,6 @@ fn tid_view(
     rec: *mut c_char,
     end: u32,
 ) -> Result<CGranuleView, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !sift_part_granule_head_ok(part, rec, gd) {
             return Err(corrupt_err(format!(
@@ -82,9 +72,6 @@ fn tid_view(
         Ok(v)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_tids(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -93,7 +80,6 @@ pub unsafe fn sift_r3_part_read_tids(
     out: *mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let gs = sift_r3_del_part_section(part, SEC_GRANULES);
@@ -101,7 +87,6 @@ pub unsafe fn sift_r3_part_read_tids(
             let gd = dir.add(g as usize);
             let end = tid_span(part, gs, gd, g, *ends.add(g as usize))?;
             let mut rec = vec![0u8; end as usize];
-
             sift_r3_gp_part_read_bytes_try(
                 rel,
                 part,
@@ -119,9 +104,6 @@ pub unsafe fn sift_r3_part_read_tids(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_visit_tids(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -132,7 +114,6 @@ pub unsafe fn sift_r3_part_visit_tids(
     visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if n == 0 {
             return Ok(());
@@ -167,7 +148,6 @@ pub unsafe fn sift_r3_part_visit_tids(
                 });
                 off_acc += align8(end);
             }
-
             host_result!(sift_r3_gp_visit_read_ranges_try(
                 rel,
                 part.cast(),
@@ -186,7 +166,6 @@ pub unsafe fn sift_r3_part_visit_tids(
                 let v = tid_view(part, gd, g, rec, end)?;
                 let nr = gd_nrows(gd);
                 sift_rs_granule_tids_head(&v, nr as c_int, tids.as_mut_ptr())?;
-
                 sift_pg_base::host_result!(sift_r3_gp_visit_tids_cb_try(
                     visit,
                     arg,

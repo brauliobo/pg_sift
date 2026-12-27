@@ -1,5 +1,4 @@
 use crate::leaf::scan::*;
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sc_begin_try(
     rel: *mut sift_abi::HostRel,
@@ -120,43 +119,43 @@ pub unsafe fn sc_begin_try(
     }
     Ok(sh_io.p1)
 }
-
 pub unsafe fn sc_end_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
-    let mut io = CSiftF2PgIo {
-        p1: sc.cast(),
-        a: 0,
-        ..Default::default()
-    };
-    d_op(14, &mut io)?;
-    let mut s = unsafe { Box::from_raw(io.p2.cast::<ScanStateRs>()) };
-    if s.window.is_some() {
-        LAST_SCAN_WORK.set(s.work);
-    }
-    if s.fg_sampled {
-        let mut t = CSiftF2PgIo::default();
-        let _ = d_op(17, &mut t);
-        let _ = d_op(
-            21,
+    unsafe {
+        let mut io = CSiftF2PgIo {
+            p1: sc.cast(),
+            a: 0,
+            ..Default::default()
+        };
+        d_op(14, &mut io)?;
+        let mut s = Box::from_raw(io.p2.cast::<ScanStateRs>());
+        if s.window.is_some() {
+            LAST_SCAN_WORK.set(s.work);
+        }
+        if s.fg_sampled {
+            let mut t = CSiftF2PgIo::default();
+            let _ = d_op(17, &mut t);
+            let _ = d_op(
+                21,
+                &mut CSiftF2PgIo {
+                    a: 1,
+                    i0: t.i0 - s.fg_t0,
+                    ..Default::default()
+                },
+            );
+        }
+        sc_release(&mut s);
+        d_op(
+            14,
             &mut CSiftF2PgIo {
-                a: 1,
-                i0: t.i0 - s.fg_t0,
+                p1: sc.cast(),
+                a: 2,
                 ..Default::default()
             },
-        );
+        )?;
+        pg_mcxt_delete(s.cx);
+        Ok(())
     }
-    sc_release(&mut s);
-    d_op(
-        14,
-        &mut CSiftF2PgIo {
-            p1: sc.cast(),
-            a: 2,
-            ..Default::default()
-        },
-    )?;
-    unsafe { pg_mcxt_delete(s.cx) };
-    Ok(())
 }
-
 pub unsafe fn sc_rescan_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
     sc_release(s);
@@ -189,7 +188,6 @@ pub unsafe fn sc_rescan_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host
         },
     )
 }
-
 pub unsafe fn sc_next_try(
     sc: *mut sift_abi::HostScan,
     dir: c_int,
@@ -359,7 +357,6 @@ pub unsafe fn sc_next_try(
         return Ok(true);
     }
 }
-
 pub unsafe fn sc_set_tidrange_try(
     sc: *mut sift_abi::HostScan,
     mn: u64,
@@ -378,7 +375,6 @@ pub unsafe fn sc_set_tidrange_try(
     }
     Ok(())
 }
-
 pub unsafe fn sc_analyze_next_block_try(
     sc: *mut sift_abi::HostScan,
     rs: *mut c_void,
@@ -406,7 +402,6 @@ pub unsafe fn sc_analyze_next_block_try(
     }
     Ok(false)
 }
-
 pub unsafe fn sc_analyze_next_tuple_try(
     sc: *mut sift_abi::HostScan,
     lv: *mut f64,

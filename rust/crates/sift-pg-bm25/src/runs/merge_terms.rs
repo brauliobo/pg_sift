@@ -1,21 +1,15 @@
-//! K-way term/posting merge and combined reader-merge C-ABI entrypoints.
-
+use super::io::{batch_pos_limit, io_put_rs, io_varint_rs};
+use super::merge_docs::{batch_flush_rs, batch_put_rs, put_run_posting_rs, runs_merge_docs_rs};
+use super::reader::{post_next_rs, post_read_rs, reader_next_term_rs, run_sample_rs};
+use super::*;
+use crate::host::{check_interrupts, pg_pfree};
 use crate::status::status_ok;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_abi::pg::BLCKSZ;
-use std::collections::BinaryHeap;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::host::{check_interrupts, pg_pfree};
-
-use super::io::{batch_pos_limit, io_put_rs, io_varint_rs};
-use super::merge_docs::{batch_flush_rs, batch_put_rs, put_run_posting_rs, runs_merge_docs_rs};
-use super::reader::{post_next_rs, post_read_rs, reader_next_term_rs, run_sample_rs};
-use super::*;
-
+use std::collections::BinaryHeap;
 unsafe fn out_begin_term_rs(
     mo: &mut CMergeOut,
     bt: &mut CBatch,
@@ -25,7 +19,6 @@ unsafe fn out_begin_term_rs(
 ) -> Result<(), SiftStatus> {
     bt.n = 0;
     bt.termpos = 0;
-    // SAFETY: `mo.sw` or `mo.io` is valid.
     unsafe {
         if !mo.sw.is_null() {
             let mut pw = ptr::null_mut();
@@ -49,9 +42,7 @@ unsafe fn out_begin_term_rs(
     }
     Ok(())
 }
-
 unsafe fn act_down(act: &mut [*mut CRunReader], n: usize, mut i: usize) {
-    // SAFETY: `act[0..n]` holds valid `CRunReader` pointers.
     unsafe {
         let x = act[i];
         let xk = (*x).pkey;
@@ -72,9 +63,7 @@ unsafe fn act_down(act: &mut [*mut CRunReader], n: usize, mut i: usize) {
         act[i] = x;
     }
 }
-
 unsafe fn act_up(act: &mut [*mut CRunReader], mut i: usize) {
-    // SAFETY: `act[0..=i]` holds valid `CRunReader` pointers.
     unsafe {
         let x = act[i];
         let xk = (*x).pkey;
@@ -89,14 +78,12 @@ unsafe fn act_up(act: &mut [*mut CRunReader], mut i: usize) {
         act[i] = x;
     }
 }
-
 unsafe fn merge_posting_rs(
     bt: &mut CBatch,
     r: &mut CRunReader,
     buf: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `bt` and `r` are valid.
     unsafe {
         if !r.sc.is_null() || !bt.haspos {
             return batch_put_rs(bt, r.pkey, r.ptf, r.pdl, r.prec, r.prlen, err);
@@ -132,7 +119,6 @@ unsafe fn merge_posting_rs(
     }
     Ok(())
 }
-
 unsafe fn merge_postings_rs(
     mo: &mut CMergeOut,
     bt: &mut CBatch,
@@ -142,13 +128,9 @@ unsafe fn merge_postings_rs(
     df: u64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut wrote = false;
-    let mut live = 0usize;
-    let mut next = 0usize;
+    let (mut wrote, mut live, mut next) = (false, 0usize, 0usize);
     let mut pos = [0u8; BLCKSZ];
     let n = cur.len();
-
-    // SAFETY: `cur[0..n]` holds valid `CRunReader` pointers.
     unsafe {
         cur.sort_by_key(|&p| (*p).klo);
         loop {
@@ -199,33 +181,27 @@ unsafe fn merge_postings_rs(
         }
     }
 }
-
 #[derive(Copy, Clone)]
 struct TermHeapItem {
     rd: *mut CRunReader,
 }
-
 impl TermHeapItem {
     fn term_bytes(&self) -> &[u8] {
-        // SAFETY: `self.rd` is valid and `len <= SIFT_MAX_TERM_BYTES`.
         unsafe {
             let r = &*self.rd;
             &r.term[..(r.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)]
         }
     }
     fn idx(&self) -> c_int {
-        // SAFETY: `self.rd` is valid.
         unsafe { (*self.rd).idx }
     }
 }
-
 impl PartialEq for TermHeapItem {
     fn eq(&self, other: &Self) -> bool {
         self.term_bytes() == other.term_bytes() && self.idx() == other.idx()
     }
 }
 impl Eq for TermHeapItem {}
-
 impl Ord for TermHeapItem {
     fn cmp(&self, other: &Self) -> Ordering {
         other
@@ -234,13 +210,11 @@ impl Ord for TermHeapItem {
             .then_with(|| other.idx().cmp(&self.idx()))
     }
 }
-
 impl PartialOrd for TermHeapItem {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
-
 unsafe fn runs_merge_terms_rs(
     rd: *mut CRunReader,
     nruns: c_int,
@@ -250,35 +224,30 @@ unsafe fn runs_merge_terms_rs(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let nr = nruns.max(0) as usize;
-    // SAFETY: `rd[0..nr]`, `mo`, and optional `hi` are valid.
     unsafe {
         let mut cur: Vec<*mut CRunReader> = Vec::with_capacity(nr);
         let mut act: Vec<*mut CRunReader> = vec![ptr::null_mut(); nr];
         let mut heap: BinaryHeap<TermHeapItem> = BinaryHeap::with_capacity(nr);
         let mut bt = Box::new(core::mem::zeroed::<CBatch>());
         let mut nterms = 0u32;
-
         bt.run = if mo.sw.is_null() {
             &raw mut mo.io
         } else {
             ptr::null_mut()
         };
         bt.pos_limit = batch_pos_limit(mo.budget);
-
         let hi_slice: Option<&[u8]> = if hi.is_null() {
             None
         } else {
             let h = &*hi;
             Some(&h.term[..(h.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)])
         };
-
         for i in 0..nr {
             let r = rd.add(i);
             if (*r).len > 0 {
                 heap.push(TermHeapItem { rd: r });
             }
         }
-
         let res: Result<(), SiftStatus> = (|| {
             while let Some(first) = heap.peek().copied() {
                 let first_slice = first.term_bytes();
@@ -286,7 +255,6 @@ unsafe fn runs_merge_terms_rs(
                 let tlen = first_slice.len();
                 term_buf[..tlen].copy_from_slice(first_slice);
                 let term = &term_buf[..tlen];
-
                 if let Some(hi_bytes) = hi_slice
                     && term >= hi_bytes
                 {
@@ -300,7 +268,6 @@ unsafe fn runs_merge_terms_rs(
                     heap.pop();
                     cur.push(top.rd);
                 }
-
                 bt.haspos = positions;
                 let mut df = 0u64;
                 for &r in &cur {
@@ -338,7 +305,6 @@ unsafe fn runs_merge_terms_rs(
             }
             Ok(())
         })();
-
         if !bt.pos.is_null() {
             pg_pfree(bt.pos);
         }
@@ -346,9 +312,6 @@ unsafe fn runs_merge_terms_rs(
         res
     }
 }
-
-/// # Safety
-/// `rd[0..nruns]` and `mo` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_runs_merge_terms(
     rd: *mut CRunReader,
     nruns: c_int,
@@ -357,7 +320,6 @@ pub unsafe extern "C" fn sift_rs_r3_runs_merge_terms(
     hi: *const CSiftTermCut,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         match runs_merge_terms_rs(rd, nruns, positions, &mut *mo, hi, err) {
             Ok(()) => SiftStatus::Ok,
@@ -365,9 +327,6 @@ pub unsafe extern "C" fn sift_rs_r3_runs_merge_terms(
         }
     }
 }
-
-/// # Safety
-/// `rd[0..nruns]` and `mo` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_runs_merge_readers(
     rd: *mut CRunReader,
     nruns: c_int,
@@ -375,7 +334,6 @@ pub unsafe extern "C" fn sift_rs_r3_runs_merge_readers(
     mo: *mut CMergeOut,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         if let Err(st) = runs_merge_docs_rs(&mut *mo, rd, nruns, err) {
             return st;

@@ -1,5 +1,3 @@
-//! Live C-ABI cutover for `src/col/f2/compact/{wide,dead,ranges,inputs,outputs,neighbours,join}.c`.
-
 pub mod adopt_api;
 pub mod batch_api;
 pub mod compact_api;
@@ -19,17 +17,6 @@ pub mod write;
 pub mod xform_lineage_api;
 pub mod xform_log_api;
 pub mod xform_rcache_api;
-use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
-use sift_abi::format::{
-    SIFT_BOUND_BYTES, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_FLAG_PACKED_SLOT,
-    SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNKEYED,
-};
-use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CDvGran, CExtent, CGranuleDesc, CPartHeaderData, INVALID_BLOCK_NUMBER,
@@ -41,7 +28,14 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
-
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::format::{
+    SIFT_BOUND_BYTES, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_FLAG_PACKED_SLOT,
+    SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNKEYED,
+};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const PART_DESC_SIZE: usize = 312;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
 const COMPACT_IN_SIZE: usize = 416;
@@ -51,7 +45,6 @@ use crate::f2::storage::abi::consts::{
 };
 const SIFT_JOIN_MICRO_GRAN_DIV: u64 = 8;
 use crate::f2::consts::{SEC_DERIVED_LIST, SEC_KLL, SEC_PREAGG};
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCompactDead {
@@ -63,9 +56,7 @@ pub struct CCompactDead {
     pub unsettled: bool,
     pub _pad: [u8; 3],
 }
-
 const _: () = assert!(core::mem::size_of::<CCompactDead>() == 40);
-
 use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_adopt_dicts_try, sift_f2d_compact_dv_walk_bits_try,
     sift_f2d_compact_open_input_raw_try, sift_f2d_compact_output_row_cap,
@@ -82,17 +73,12 @@ use crate::f2::storage::build::metadata_hooks::sift_f2d_xid_horizon_next;
 use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_compact_release_part_try, sift_f2d_dv_release_try, sift_f2d_mf_find_key_try,
 };
-
 use crate::f2::storage::root::stor::{
     sift_f2d_compact_drop_cols_wide_try, sift_f2d_compact_drop_row_wide_try,
     sift_f2d_compact_merge_neighbours_try, sift_f2d_compact_read_one_input_try,
     sift_f2d_spool_read_desc_try,
 };
-
 /* ---- 1. compact/wide.c ---- */
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_compact_drop_row_wide`.
 pub unsafe fn sift_compact_drop_row_wide(
     rel: *mut HostRel,
     rb: *const c_void,
@@ -101,23 +87,16 @@ pub unsafe fn sift_compact_drop_row_wide(
 ) {
     unsafe { pg_result(rel, || sift_rs_compact_drop_row_wide(rel, rb, r, ev)) };
 }
-
 pub unsafe fn sift_rs_compact_drop_row_wide(
     rel: *mut HostRel,
     rb: *const c_void,
     r: c_int,
     ev: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: releases wide refs of row `r` under SIFT_HOST_TRY.
     unsafe { sift_f2d_compact_drop_row_wide_try(rel, rb, r, ev) }?;
     Ok(())
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_compact_drop_cols_wide`.
 #[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_compact_drop_cols_wide`.
 pub unsafe fn sift_compact_drop_cols_wide(
     p_0: *mut HostRel,
     p_1: *const c_void,
@@ -127,14 +106,12 @@ pub unsafe fn sift_compact_drop_cols_wide(
     p_5: *mut *mut CExtent,
     p_6: *mut c_int,
 ) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(p_0, || {
             sift_rs_compact_drop_cols_wide(p_0, p_1, p_2, p_3, p_4, p_5, p_6)
         })
     };
 }
-
 pub unsafe fn sift_rs_compact_drop_cols_wide(
     rel: *mut HostRel,
     v: *const c_void,
@@ -144,15 +121,10 @@ pub unsafe fn sift_rs_compact_drop_cols_wide(
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: releases dropped columns' wide refs under SIFT_HOST_TRY.
     unsafe { sift_f2d_compact_drop_cols_wide_try(rel, v, remap, r0, r1, rel_ext, nrel) }?;
     Ok(())
 }
-
 /* ---- 2. compact/dead.c ---- */
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_compact_bits_of`.
 pub unsafe fn sift_compact_bits_of(
     rel: *mut HostRel,
     d: *const c_void,
@@ -166,7 +138,6 @@ pub unsafe fn sift_compact_bits_of(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_compact_bits_of(
     rel: *mut HostRel,
@@ -176,15 +147,13 @@ pub unsafe fn sift_rs_compact_bits_of(
     hc: *mut c_void,
     dead_out: *mut CCompactDead,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *dead_out = CCompactDead::default();
         let dr = &*d.cast::<CSiftPartDesc>();
         if dr.dv_blk == INVALID_BLOCK_NUMBER {
             return Ok(());
         }
-        let flags = dr.flags;
-        let dv_max_xid = dr.dv_max_xid;
+        let (flags, dv_max_xid) = (dr.flags, dr.dv_max_xid);
         let horizon = sift_f2d_xid_horizon_value(hc);
         let sealed = (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 && dv_max_xid < horizon;
         let ng = ngranules.max(1) as usize;
@@ -203,14 +172,12 @@ pub unsafe fn sift_rs_compact_bits_of(
             }
             (s, c)
         };
-
         (*dead_out).all = all;
         (*dead_out).settled = settled;
         (*dead_out).committed = committed;
         if sealed {
             (*dead_out).stripped = dv_max_xid;
         }
-
         sift_pg_base::host_result!(sift_f2d_compact_dv_walk_bits_try(
             rel, d, ngranules, grows, hc, sealed, dead_out
         ))?;
@@ -226,13 +193,7 @@ pub unsafe fn sift_rs_compact_bits_of(
         Ok(())
     }
 }
-
 /* ---- 3. compact/ranges.c ---- */
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_compact_ranges_begin`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_compact_ranges_begin`.
 pub unsafe fn sift_compact_ranges_begin(
     p_0: *mut HostRel,
     p_1: u32,
@@ -240,14 +201,12 @@ pub unsafe fn sift_compact_ranges_begin(
     p_3: *const c_void,
     p_4: c_int,
 ) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_compact_ranges_begin(p_0, p_1, p_2, p_3, p_4, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_compact_ranges_begin(
     rel: *mut HostRel,
     part_id: u32,
@@ -257,23 +216,17 @@ pub unsafe fn sift_rs_compact_ranges_begin(
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        // SAFETY: creates key range cache under SIFT_HOST_TRY.
         sift_pg_base::host_result!(sift_f2d_compact_ranges_begin_try(
             rel, part_id, spec, parts, n, out_ptr
         ))
     }?;
     Ok(())
 }
-
-/// # Safety
-/// `ranges` is null or created by `sift_compact_ranges_begin`.
 pub unsafe fn sift_compact_ranges_end(ranges: *mut c_void) {
     if !ranges.is_null() {
-        // SAFETY: releases range cache memory.
         unsafe { sift_f2d_compact_ranges_end(ranges) };
     }
 }
-
 pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     ranges: *mut c_void,
     a: *const c_void,
@@ -282,7 +235,6 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     out_ov: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: checks key-mark overlap under SIFT_HOST_TRY.
     let st = unsafe { sift_f2d_compact_ranges_overlap_try(ranges, a, b, pruning, out_ov, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
@@ -290,14 +242,8 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     let _ = SIFT_PART_EXT_KEY_MARKS;
     Ok(())
 }
-
 /* ---- 4. compact/inputs.c ---- */
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_compact_read_inputs`.
 #[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_compact_read_inputs`.
 pub unsafe fn sift_compact_read_inputs(
     p_0: *mut HostRel,
     p_1: u64,
@@ -308,14 +254,12 @@ pub unsafe fn sift_compact_read_inputs(
     p_6: *mut c_void,
     p_7: *mut c_void,
 ) -> *mut u8 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_compact_read_inputs(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_compact_read_inputs(
     rel: *mut HostRel,
     part_id: u64,
@@ -327,7 +271,6 @@ pub unsafe fn sift_rs_compact_read_inputs(
     source: *mut c_void,
     out_ptr: *mut *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ngens < 1 {
             return Err(invalid_err(format!(
@@ -375,13 +318,9 @@ pub unsafe fn sift_rs_compact_read_inputs(
         Ok(())
     }
 }
-
-/// # Safety
-/// `ins` holds `ngens` 416-byte `SiftCompactIn` entries.
 pub unsafe fn sift_compact_any_packed_slot(ins: *const u8, ngens: c_int) -> bool {
     let ins_p = ins.cast::<CSiftCompactIn>();
     for i in 0..(ngens.max(0) as usize) {
-        // SAFETY: `i < ngens`.
         let fl = unsafe { (*ins_p.add(i)).d.flags };
         if (fl & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
             return true;
@@ -389,6 +328,5 @@ pub unsafe fn sift_compact_any_packed_slot(ins: *const u8, ngens: c_int) -> bool
     }
     false
 }
-
 pub mod part_io;
 pub use crate::storage::compact::runner::part_io::*;

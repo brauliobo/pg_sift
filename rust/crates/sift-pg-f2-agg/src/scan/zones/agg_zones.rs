@@ -1,65 +1,49 @@
-//! Rust migration of `src/col/f2/agg/zones.c` (part 1):
-//! OR / range / network / star-join / time-bound zone tests (`sift_f2_agg_zone_tests`).
-
+use super::CSiftColPrune;
+use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::consts::F2_MAX_SCAN_BOUNDS;
+use crate::preagg::core::host::sift_host_current_mcxt;
+use crate::scan::batch::bound_preds_rust;
+pub(crate) use crate::scan::batch::bridge::CSiftColRelPrefix;
+use crate::scan::fill::pg_scan::{
+    CF2ScanRelMeta, pg_list_len, pg_list_nth, sift_pg_scan_rel_meta, sift_pg_zones_eval_op,
+    sift_pg_zones_or_and_ranges,
+};
+use crate::source::qual_dim::{sift_r3_rs_agg_range_test, sift_r3_rs_agg_time_bound_zones};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::col::{
     SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COLD_NET, SIFT_COLD_SHAPE,
     SIFT_COLS_INT, SIFT_COLS_VAR,
 };
 use sift_abi::{HostRel, SiftErrBuf};
-
-use super::CSiftColPrune;
-use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::preagg::core::host::sift_host_current_mcxt;
-use crate::scan::batch::bound_preds_rust;
-use crate::scan::fill::pg_scan::CF2ScanRelMeta;
-use crate::scan::fill::pg_scan::pg_list_len;
-use crate::scan::fill::pg_scan::pg_list_nth;
-use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
-use crate::scan::fill::pg_scan::sift_pg_zones_eval_op;
-use crate::scan::fill::pg_scan::sift_pg_zones_or_and_ranges;
-use crate::source::qual_dim::{sift_r3_rs_agg_range_test, sift_r3_rs_agg_time_bound_zones};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+/// C-ABI mirror of `SiftAggRange` (`src/agg/vexpr.h`, 264 bytes).
+use sift_pg_agg_exec::periodic::CSiftAggRange;
+/// C-ABI mirror of `SiftAggRangeSet` (`src/agg/vexpr.h`, 24 bytes).
+use sift_pg_agg_exec::periodic::CSiftAggRangeSet;
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
+use sift_pg_base::abi::consts::{SSP_EXACT, SSP_RANGE_LIST};
+use sift_pg_base::abi::consts_shared::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
 use sift_pg_core::sys::root::col::abi::SiftColWTest;
+use sift_pg_f2_storage::consts::SIFT_AGG_MAX_SETS;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue,
 };
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::preds::sift_col_shape_op;
-
-use crate::consts::F2_MAX_SCAN_BOUNDS;
-
-use sift_pg_base::abi::consts::{SSP_EXACT, SSP_RANGE_LIST};
-use sift_pg_base::abi::consts_shared::SIFT_COL_SHAPE_INET;
-use sift_pg_base::abi::consts_shared::SIFT_COL_SHAPE_RANGE;
-use sift_pg_f2_storage::consts::SIFT_AGG_MAX_SETS;
-
-/// C-ABI mirror of `SiftAggRange` (`src/agg/vexpr.h`, 264 bytes).
-use sift_pg_agg_exec::periodic::CSiftAggRange;
-
-/// C-ABI mirror of `SiftAggRangeSet` (`src/agg/vexpr.h`, 24 bytes).
-use sift_pg_agg_exec::periodic::CSiftAggRangeSet;
-
-pub(crate) use crate::scan::batch::bridge::CSiftColRelPrefix;
-
 const _: () = {
     assert!(size_of::<CSiftAggRange>() == 264);
     assert!(size_of::<CSiftAggRangeSet>() == 24);
     assert!(core::mem::offset_of!(CSiftColRelPrefix, schema) == 8);
     assert!(core::mem::offset_of!(CSiftColRelPrefix, first) == 704);
 };
-
 #[inline]
 pub(crate) const fn col_def_is_wide(d: &SiftColDef) -> bool {
     d.store == SIFT_COLS_VAR
 }
-
 #[inline]
 const fn col_def_shape(d: &SiftColDef) -> u32 {
     if (d.flags & SIFT_COLD_SHAPE) == 0 {
@@ -72,13 +56,10 @@ const fn col_def_shape(d: &SiftColDef) -> u32 {
         0
     }
 }
-
 #[inline]
 pub(crate) fn zero_prune() -> CSiftColPrune {
-    // SAFETY: `CSiftColPrune` is a C POD struct of pointers, ints, and bools.
     unsafe { core::mem::zeroed() }
 }
-
 #[inline]
 pub(crate) fn index_col(in_r: &CSiftAggInput, att: i16) -> c_int {
     for i in 0..(in_r.nkeys.max(0) as usize) {
@@ -88,10 +69,8 @@ pub(crate) fn index_col(in_r: &CSiftAggInput, att: i16) -> c_int {
     }
     -1
 }
-
 #[inline]
 fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> *mut SiftColPred {
-    // SAFETY: allocates 2 `SiftColPred` and 2 `SiftColValue` in `CurrentMemoryContext`.
     unsafe {
         let preds = host_alloc_in(ptr::null_mut(), 2 * size_of::<SiftColPred>(), 8, false)
             .cast::<SiftColPred>();
@@ -118,14 +97,12 @@ fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> *mut SiftColPred {
         preds
     }
 }
-
 unsafe fn range_test(
     in_r: &CSiftAggInput,
     first: *const c_int,
     r: &CSiftAggRange,
     out: &mut CSiftColPrune,
 ) -> bool {
-    // SAFETY: `in_r`, `first`, `out` are valid; allocates in `CurrentMemoryContext`.
     unsafe {
         let nb = r.nbounds.max(0) as usize;
         let preds = host_alloc_in(ptr::null_mut(), 3 * nb * size_of::<SiftColPred>(), 8, false)
@@ -145,7 +122,6 @@ unsafe fn range_test(
         n > 0
     }
 }
-
 unsafe fn net_ways(
     index: *mut HostRel,
     cr: &CSiftColRelPrefix,
@@ -154,7 +130,6 @@ unsafe fn net_ways(
     ways: &mut Vec<CSiftColPrune>,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `index`, `cr`, `q` are valid PG objects.
     unsafe {
         let mut is_or = false;
         let mut args_or_vals: *mut c_void = ptr::null_mut();
@@ -243,7 +218,6 @@ unsafe fn net_ways(
         true
     }
 }
-
 unsafe fn net_test(
     index: *mut HostRel,
     cr: &CSiftColRelPrefix,
@@ -252,34 +226,29 @@ unsafe fn net_test(
     out: &mut CSiftColPrune,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut ways = Vec::new();
-    // SAFETY: `index`, `cr`, `q` are valid.
-    if !unsafe { net_ways(index, cr, in_r, q, &mut ways, err) } || ways.is_empty() {
-        return false;
-    }
-    // SAFETY: allocates `kids` in `CurrentMemoryContext` and copies `ways`.
     unsafe {
-        let kids = host_alloc_in(
-            ptr::null_mut(),
-            ways.len() * size_of::<CSiftColPrune>(),
-            8,
-            false,
-        )
-        .cast::<CSiftColPrune>();
-        sift_pg_base::guard::write_slice(kids, ways.as_ref());
-        let mut z = zero_prune();
-        z.any = true;
-        z.nkids = ways.len() as c_int;
-        z.kids = kids;
-        *out = z;
+        let mut ways = Vec::new();
+        if !(net_ways(index, cr, in_r, q, &mut ways, err)) || ways.is_empty() {
+            return false;
+        }
+        {
+            let kids = host_alloc_in(
+                ptr::null_mut(),
+                ways.len() * size_of::<CSiftColPrune>(),
+                8,
+                false,
+            )
+            .cast::<CSiftColPrune>();
+            sift_pg_base::guard::write_slice(kids, ways.as_ref());
+            let mut z = zero_prune();
+            z.any = true;
+            z.nkids = ways.len() as c_int;
+            z.kids = kids;
+            *out = z;
+        }
+        true
     }
-    true
 }
-
-/// Appends star-join dimension push zone tests (`sift_f2_agg_star_zone_tests`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn star_zone_tests_impl(
     star: *const c_void,
     schema: *const SiftColSchema,
@@ -289,7 +258,6 @@ pub(crate) unsafe fn star_zone_tests_impl(
     n: *mut c_int,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if star.is_null() {
             return;
@@ -301,7 +269,6 @@ pub(crate) unsafe fn star_zone_tests_impl(
         let mut dim = [ptr::null::<c_void>(); MAX_PUSHED_KEYS];
         let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] = core::mem::zeroed();
         let mut np: c_int = 0;
-
         let _ = sift_pg_zones_eval_op(
             10,
             star,
@@ -387,11 +354,6 @@ pub(crate) unsafe fn star_zone_tests_impl(
         }
     }
 }
-
-/// Builds zone-pruning trees for `spec->vqual`, time bounds, and star dimensions (`sift_f2_agg_zone_tests`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn zone_tests_impl(
     spec: *const CSiftAggSpec,
     host: *mut c_void,
@@ -400,7 +362,6 @@ pub(crate) unsafe fn zone_tests_impl(
     stats: *mut CSiftAggScanStats,
     err: *mut SiftErrBuf,
 ) -> *const CSiftColPrune {
-    // SAFETY: `spec`, `host`, `n`, `stats` are valid.
     unsafe {
         let cap = SIFT_AGG_MAX_SETS + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
         let zones = host_alloc_in(ptr::null_mut(), cap * size_of::<CSiftColPrune>(), 8, true)
@@ -557,11 +518,6 @@ pub(crate) unsafe fn zone_tests_impl(
         zones
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_zone_tests` (called by `f2as_arms_hooks.c`, `unnest/pg_run.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_zone_tests` in `col/f2/agg/scan_int.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_zone_tests(
     spec: *const CSiftAggSpec,
@@ -571,7 +527,6 @@ pub unsafe extern "C" fn sift_f2_agg_zone_tests(
     stats: *mut CSiftAggScanStats,
 ) -> *const CSiftColPrune {
     let mut out = ptr::null();
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             out = zone_tests_impl(spec, host, star, n, stats, eb);

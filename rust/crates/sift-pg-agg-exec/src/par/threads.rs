@@ -1,21 +1,12 @@
-//! Thin FFI bridges for `src/agg/par/threads_pg.c` and `src/agg/par/threads_pg_ext.c`
-//! backed by `#![forbid(unsafe_code)]` `sift_agg_exec::par::threads_pack`.
-
+use crate::common::opt_slice;
+use crate::group::rec::{CSiftAggAccIn, CSiftAggStrIn};
+pub use crate::par::derive::CSiftStrRef;
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_agg_exec::par::threads_pack::{
     UnpackedAcc, decode_dist_keys, grp_agg_words, par_add_leaf_slot, par_distinct_why_code,
     unpack_dist_accs, unpack_grp_accs, unpack_grp_keys, unpack_pin_fold_accs, unpack_pin_word_keys,
 };
-
-use crate::common::opt_slice;
-use crate::group::rec::{CSiftAggAccIn, CSiftAggStrIn};
-
-pub use crate::par::derive::CSiftStrRef;
-
-/// Computes `grp_agg_words` for one aggregate call.
 pub fn sift_rs_par_grp_agg_words(
     kind: u32,
     typid: u32,
@@ -26,7 +17,6 @@ pub fn sift_rs_par_grp_agg_words(
 ) -> c_int {
     grp_agg_words(kind, typid, has_fclause, nxcols, has_derive, exact_float)
 }
-
 #[inline]
 fn copy_str_keys(
     nku: usize,
@@ -46,11 +36,6 @@ fn copy_str_keys(
     }
     slens
 }
-
-/// Unpacks one `SiftParGroupRow` into `(key_out, str_out, acc_out)` and returns `nulls_mask`.
-///
-/// # Safety
-/// All arrays must cover `nk` / `naggs` / `nsum` elements.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_unpack_grp_emit(
     nk: c_int,
@@ -72,7 +57,6 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
     let nku = nk.max(0) as usize;
     let nau = naggs.max(0) as usize;
     let nsu = nsum.max(0) as usize;
-    // SAFETY: caller guarantees slice bounds.
     let (rk, rs, ak, rsum, ko, so, ao) = unsafe {
         (
             opt_slice(row_keys, nku + usize::from(has_knulls)),
@@ -103,11 +87,6 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
     }
     nl
 }
-
-/// Decodes distinct keys for `dist_emit` / `dist_val` (`decode_dkeys`).
-///
-/// # Safety
-/// `ktext[..nk]`, `rk[..ds_kw]`, `key_out[..nk]`, and `str_out[..nk]` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_par_decode_dkeys(
     nk: c_int,
@@ -122,7 +101,6 @@ pub unsafe extern "C" fn sift_rs_par_decode_dkeys(
 ) -> u64 {
     let nku = nk.max(0) as usize;
     let kwu = ds_kw.max(0) as usize;
-    // SAFETY: caller guarantees slice bounds.
     let (kt, rks, ko, so) = unsafe {
         (
             opt_slice(ktext, nku),
@@ -144,11 +122,6 @@ pub unsafe extern "C" fn sift_rs_par_decode_dkeys(
     }
     nl
 }
-
-/// Unpacks aggregate accumulators for `dist_emit`.
-///
-/// # Safety
-/// All arrays must cover `naggs` / `nsum` / `nmm` elements.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_par_unpack_dist_accs(
     naggs: c_int,
@@ -164,7 +137,6 @@ pub unsafe extern "C" fn sift_rs_par_unpack_dist_accs(
     let nau = naggs.max(0) as usize;
     let nsu = nsum.max(0) as usize;
     let nmu = nmm.max(0) as usize;
-    // SAFETY: caller guarantees slice bounds.
     let (ak, rsum, rmm, ao) = unsafe {
         (
             opt_slice(agg_kinds, nau),
@@ -195,12 +167,6 @@ pub unsafe extern "C" fn sift_rs_par_unpack_dist_accs(
         };
     }
 }
-
-/// Inserts or deduplicates `leaf` in `leaves[..*nleaves]` (`par_add_leaf`).
-/// Returns leaf index or `-1` on invalid/overflow.
-///
-/// # Safety
-/// `leaves[..cap]`, `codes[..cap]`, and `nleaves` must be valid when `leaves` is non-null.
 pub unsafe fn sift_rs_par_add_leaf(
     leaves: *mut c_int,
     codes: *mut bool,
@@ -216,7 +182,6 @@ pub unsafe fn sift_rs_par_add_leaf(
         return 0;
     }
     let cap_u = cap.max(0) as usize;
-    // SAFETY: caller guarantees `leaves`/`codes` cover `cap_u` and `nleaves` is writable.
     let (ls, cs, nl_ref) = unsafe {
         (
             slice::from_raw_parts_mut(leaves, cap_u),
@@ -231,11 +196,6 @@ pub unsafe fn sift_rs_par_add_leaf(
     *nl_ref = n as c_int;
     idx as c_int
 }
-
-/// Unpacks `sift_agg_pin_fold_row` accumulators (`src/agg/par/pin_pg.c`).
-///
-/// # Safety
-/// All non-null slices must cover their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_pin_fold_accs(
     naggs: c_int,
@@ -249,7 +209,6 @@ pub unsafe fn sift_rs_par_pin_fold_accs(
 ) {
     let nau = naggs.max(0) as usize;
     let nsu = nsum.max(0) as usize;
-    // SAFETY: caller guarantees slice bounds.
     let (ak, ns, vs, rs, ao) = unsafe {
         (
             opt_slice(agg_kinds, nau),
@@ -275,11 +234,6 @@ pub unsafe fn sift_rs_par_pin_fold_accs(
         };
     }
 }
-
-/// Unpacks keys & strings for `sift_agg_pin_fold_words` (`src/agg/par/pin_pg.c`).
-///
-/// # Safety
-/// `row_keys[..nk]`, `row_strs[..nk]`, `key_out[..nk]`, and `str_out[..nk]` must be valid.
 pub unsafe fn sift_rs_par_pin_fold_word_keys(
     nk: c_int,
     strs_mask: u32,
@@ -289,7 +243,6 @@ pub unsafe fn sift_rs_par_pin_fold_word_keys(
     str_out: *mut CSiftAggStrIn,
 ) -> u64 {
     let nku = nk.max(0) as usize;
-    // SAFETY: caller guarantees slice bounds.
     let (rk, rs, ko, so) = unsafe {
         (
             opt_slice(row_keys, nku),
@@ -301,8 +254,6 @@ pub unsafe fn sift_rs_par_pin_fold_word_keys(
     let slens = copy_str_keys(nku, strs_mask, rs, so);
     unpack_pin_word_keys(nku, strs_mask, rk, &slens[..nku], ko)
 }
-
-/// Evaluates `sift_agg_par_distinct_why` (`src/agg/par/path_pg.c`).
 pub fn sift_rs_par_distinct_why(
     ndist: u32,
     has_tail: bool,

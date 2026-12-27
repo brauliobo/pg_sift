@@ -20,7 +20,6 @@ pub use sift_scope_plan::agg2_keys::{
     keymap_same_kind as sift_keymap_same_kind, keymap_type as sift_keymap_type,
     scope_word_type as sift_scope_word_type,
 };
-
 host_group! { agg: AggHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_pf_batch(

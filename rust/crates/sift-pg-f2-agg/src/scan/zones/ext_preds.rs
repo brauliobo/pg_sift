@@ -1,10 +1,15 @@
-//! Rust migration of `src/col/f2/agg/zones.c` (part 2):
-//! extended (`lower(col)`, text/numeric, shredded JSONB leaf) predicate extraction.
-
+use super::agg_zones::{col_def_is_wide, index_col};
+use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::consts::BT_EQUAL_STRATEGY;
+use crate::scan::bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
+use crate::scan::fill::pg_scan::{
+    CF2ScanRelMeta, CF2ZoneClauseInfo, pg_list_nth, sift_f2e_pg_collate_is_c,
+    sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_collation_deterministic, sift_pg_scan_rel_meta,
+    sift_pg_zones_eval_op, sift_pg_zones_unpack_clause, sift_r3_pred_key_value_try,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL,
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
@@ -13,63 +18,36 @@ use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID,
 };
 use sift_abi::{HostRel, SiftErrBuf};
-
-use super::agg_zones::{col_def_is_wide, index_col};
-use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
-use crate::scan::fill::pg_scan::CF2ScanRelMeta;
-use crate::scan::fill::pg_scan::CF2ZoneClauseInfo;
-use crate::scan::fill::pg_scan::pg_list_nth;
-use crate::scan::fill::pg_scan::sift_f2e_pg_collate_is_c;
-use crate::scan::fill::pg_scan::sift_f2e_pg_collation_ascii_lower;
-use crate::scan::fill::pg_scan::sift_f2e_pg_collation_deterministic;
-use crate::scan::fill::pg_scan::sift_pg_scan_rel_meta;
-use crate::scan::fill::pg_scan::sift_pg_zones_eval_op;
-use crate::scan::fill::pg_scan::sift_pg_zones_unpack_clause;
-use crate::scan::fill::pg_scan::sift_r3_pred_key_value_try;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
+use sift_pg_base::abi::SIFT_AGG_BQ_RELID;
+use sift_pg_base::abi::consts::{BT_GREATER_STRATEGY, BT_LESS_STRATEGY, TEXT_EQUAL_OPERATOR};
+use sift_pg_base::abi::consts::{
+    SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT,
+    SIFT_AGG_JTEXT_VATT,
+};
+use sift_pg_f2_storage::consts::SK_SEARCHARRAY;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue,
 };
 use sift_pg_table::col::api::SiftColSchema;
-
-use crate::consts::BT_EQUAL_STRATEGY;
-use sift_pg_base::abi::SIFT_AGG_BQ_RELID;
-use sift_pg_base::abi::consts::{BT_GREATER_STRATEGY, BT_LESS_STRATEGY, TEXT_EQUAL_OPERATOR};
-use sift_pg_f2_storage::consts::SK_SEARCHARRAY;
-
-use sift_pg_base::abi::consts::{
-    SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT,
-    SIFT_AGG_JTEXT_VATT,
-};
-
 #[inline]
 const fn is_text_type(t: u32) -> bool {
     t == TEXTOID || t == VARCHAROID
 }
-
 #[inline]
 const fn is_int_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID)
 }
-
-use crate::preagg::core::pred::vatt_is_json;
-
-use crate::preagg::core::pred::vatt_is_member;
-
-use crate::preagg::core::pred::vatt_leaf;
-
+use crate::preagg::core::pred::{vatt_is_json, vatt_is_member, vatt_leaf};
 #[inline]
 unsafe fn eval_const_pg(
     spec: *const CSiftAggSpec,
     node: *const c_void,
     err: *mut SiftErrBuf,
 ) -> Option<(u64, bool)> {
-    let mut d = 0u64;
-    let mut isnull = false;
-    // SAFETY: guarded PG op 0 evaluates const or runtime param.
+    let (mut d, mut isnull) = (0u64, false);
     let ok = unsafe {
         sift_pg_zones_eval_op(
             0,
@@ -92,7 +70,6 @@ unsafe fn eval_const_pg(
         None
     }
 }
-
 #[inline]
 unsafe fn deconstruct_arr_pg(
     d: u64,
@@ -102,7 +79,6 @@ unsafe fn deconstruct_arr_pg(
     let mut el: *mut u64 = ptr::null_mut();
     let mut nulls: *mut bool = ptr::null_mut();
     let mut n: c_int = 0;
-    // SAFETY: guarded PG op 2 deconstructs an array datum.
     let ok = unsafe {
         sift_pg_zones_eval_op(
             2,
@@ -125,7 +101,6 @@ unsafe fn deconstruct_arr_pg(
         None
     }
 }
-
 #[inline]
 unsafe fn text_datum_pg(
     d: u64,
@@ -134,7 +109,6 @@ unsafe fn text_datum_pg(
 ) -> Option<(*const c_char, u32)> {
     let mut sptr: *const c_char = ptr::null();
     let mut slen = 0u32;
-    // SAFETY: guarded PG op 3 unpacks a text datum.
     unsafe {
         let _ = sift_pg_zones_eval_op(
             3,
@@ -157,10 +131,8 @@ unsafe fn text_datum_pg(
         Some((sptr, slen))
     }
 }
-
 #[inline]
 unsafe fn collation_eq_ok(collid: u32, err: *mut SiftErrBuf) -> bool {
-    // SAFETY: guarded PG op 4 checks equality collation safety.
     unsafe {
         sift_pg_zones_eval_op(
             4,
@@ -178,7 +150,6 @@ unsafe fn collation_eq_ok(collid: u32, err: *mut SiftErrBuf) -> bool {
         ) && !err_failed(err)
     }
 }
-
 #[inline]
 unsafe fn lookup_btree_op(
     typid: u32,
@@ -187,9 +158,7 @@ unsafe fn lookup_btree_op(
     err: *mut SiftErrBuf,
 ) -> Option<(c_int, u32, u32)> {
     let mut strategy: c_int = 0;
-    let mut lt = 0u32;
-    let mut rt = 0u32;
-    // SAFETY: guarded PG op 1 looks up btree opclass strategy & operand types.
+    let (mut lt, mut rt) = (0u32, 0u32);
     let ok = unsafe {
         sift_pg_zones_eval_op(
             1,
@@ -212,7 +181,6 @@ unsafe fn lookup_btree_op(
         None
     }
 }
-
 #[inline]
 unsafe fn rel_att(
     in_p: *const CSiftAggInput,
@@ -235,17 +203,14 @@ unsafe fn rel_att(
             0
         };
     }
-    // SAFETY: `in_p` is valid.
     let col = index_col(unsafe { &*in_p }, varattno);
     if col < 0 { 0 } else { col + 1 }
 }
-
 #[inline]
 unsafe fn scalar_att_leaf(schema: &SiftColSchema, first: *const c_int, att: c_int) -> c_int {
     if att <= 0 {
         return -1;
     }
-    // SAFETY: `att` indexes `first` and `leaf` indexes `schema.cols`.
     unsafe {
         let leaf = *first.add(att as usize);
         if leaf < 0 || leaf >= schema.ncols {
@@ -260,11 +225,9 @@ unsafe fn scalar_att_leaf(schema: &SiftColSchema, first: *const c_int, att: c_in
         }
     }
 }
-
 #[inline]
 fn str_has_upper_or_high(bytes: &[u8]) -> (bool, bool) {
-    let mut up = false;
-    let mut hi = false;
+    let (mut up, mut hi) = (false, false);
     for &b in bytes {
         if b >= 0x80 {
             hi = true;
@@ -274,7 +237,6 @@ fn str_has_upper_or_high(bytes: &[u8]) -> (bool, bool) {
     }
     (up, hi)
 }
-
 #[inline]
 fn json_leaf_def(schema: &SiftColSchema, attno: i16, leaf_out: &mut c_int) -> *const SiftColDef {
     let lf = vatt_leaf(c_int::from(attno));
@@ -282,7 +244,6 @@ fn json_leaf_def(schema: &SiftColSchema, attno: i16, leaf_out: &mut c_int) -> *c
     if lf < 0 || lf >= schema.ncols {
         return ptr::null();
     }
-    // SAFETY: `lf` is in bounds of `schema.cols`.
     let d = unsafe { &*schema.cols.add(lf as usize) };
     if d.parent >= 0 || d.lane != 0 || col_def_is_wide(d) {
         ptr::null()
@@ -290,7 +251,6 @@ fn json_leaf_def(schema: &SiftColSchema, attno: i16, leaf_out: &mut c_int) -> *c
         d
     }
 }
-
 unsafe fn extract_arr_pred<F>(
     d: u64,
     leaf: c_int,
@@ -304,7 +264,6 @@ unsafe fn extract_arr_pred<F>(
 where
     F: FnMut(u32, u64, *mut SiftColValue, *mut SiftErrBuf) -> Option<bool>,
 {
-    // SAFETY: deconstructs array datum and allocates matching `SiftColValue` slots.
     unsafe {
         let Some((et, el, nulls, n)) = deconstruct_arr_pg(d, err) else {
             return false;
@@ -338,7 +297,6 @@ where
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn extract_iin_pred(
     spec: *const CSiftAggSpec,
@@ -357,7 +315,6 @@ unsafe fn extract_iin_pred(
     if !ci.v_is[0] || !is_text_type(ci.v_ty[0]) {
         return false;
     }
-    // SAFETY: `schema`, `first` are valid.
     unsafe {
         let att = rel_att(in_p, natts, ci.v_no[0], ci.v_att[0], ci.v_sup[0]);
         let leaf = scalar_att_leaf(schema, first, att);
@@ -469,7 +426,6 @@ unsafe fn extract_iin_pred(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn extract_column_pred(
     spec: *const CSiftAggSpec,
@@ -504,7 +460,6 @@ unsafe fn extract_column_pred(
     if opno == 0 {
         return false;
     }
-    // SAFETY: `schema`, `first`, `desc` are valid.
     unsafe {
         let att = rel_att(
             in_p,
@@ -575,7 +530,6 @@ unsafe fn extract_column_pred(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn json_leaf_value(
     d: &SiftColDef,
@@ -589,7 +543,6 @@ unsafe fn json_leaf_value(
     out: *mut SiftColValue,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `out` is writable.
     unsafe {
         if base == SIFT_AGG_JTEXT_VATT && vartype == TEXTOID && d.store == SIFT_COLS_STR {
             if ctype != TEXTOID || strategy != BT_EQUAL_STRATEGY || !collation_eq_ok(collid, err) {
@@ -632,7 +585,6 @@ unsafe fn json_leaf_value(
         false
     }
 }
-
 unsafe fn extract_json_leaf_pred(
     spec: *const CSiftAggSpec,
     schema: &SiftColSchema,
@@ -648,7 +600,6 @@ unsafe fn extract_json_leaf_pred(
             && vatt_is_json(c_int::from(ci.v_att[idx]))
             && !vatt_is_member(c_int::from(ci.v_att[idx]))
     };
-    // SAFETY: `schema` and `pred` are valid.
     unsafe {
         if (ci.kind == 4 || ci.kind == 5) && is_jvar(0) {
             let neg = ci.kind == 4;
@@ -783,7 +734,6 @@ unsafe fn extract_json_leaf_pred(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn agg_ext_preds(
     spec: *const CSiftAggSpec,
@@ -795,7 +745,6 @@ unsafe fn agg_ext_preds(
     nout: &mut c_int,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `spec`, `schema`, `desc`, `out`, `nout` are valid.
     unsafe {
         *out = ptr::null_mut();
         *nout = 0;
@@ -803,7 +752,6 @@ unsafe fn agg_ext_preds(
         if prune_n <= 0 {
             return;
         }
-        // `TupleDescData.natts` is at offset 0 of `TupleDescData`.
         let natts = *desc.cast::<c_int>();
         let preds = host_alloc_in(
             ptr::null_mut(),
@@ -835,11 +783,6 @@ unsafe fn agg_ext_preds(
         *nout = n;
     }
 }
-
-/// Direct C-ABI export of `sift_f2_agg_ext_preds` (called by `f2as_arms_hooks.c`).
-///
-/// # Safety
-/// All pointers must match `sift_f2_agg_ext_preds` in `col/f2/agg/scan_int.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_ext_preds(
     spec: *const CSiftAggSpec,
@@ -849,7 +792,6 @@ pub unsafe extern "C" fn sift_f2_agg_ext_preds(
     out: *mut *mut SiftColPred,
     nout: *mut c_int,
 ) {
-    // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut is_index = false;
@@ -880,14 +822,12 @@ pub unsafe extern "C" fn sift_f2_agg_ext_preds(
         });
     }
 }
-
 pub(crate) unsafe fn scan_set_ext_impl(
     scan: *mut c_void,
     spec: *const CSiftAggSpec,
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `scan`, `spec`, `index` are valid.
     unsafe {
         let mut in_b: Box<CSiftAggInput> = Box::new(core::mem::zeroed());
         let _ = sift_pg_zones_eval_op(

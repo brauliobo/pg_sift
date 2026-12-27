@@ -1,7 +1,8 @@
-//! C-ABI exports backing `src/col/f2/derived/refresh.c` (`sift-f2-derived::orchestrate`).
-
+use crate::guard::opt_slice;
+use crate::preagg::derived::abi::{
+    SiftDerivedLedger, SiftDerivedResumeCursor, SiftDerivedSourcePart,
+};
 use core::ffi::c_int;
-
 use sift_f2_derived::dir_codec::compute_refresh_resume;
 use sift_f2_derived::ledger::SIFT_DERIVED_DIAG_HAS_DIRTY;
 use sift_f2_derived::orchestrate::{
@@ -12,12 +13,6 @@ use sift_f2_derived::orchestrate::{
     should_retry_reclaim_unfiltered, should_run_ops_finish,
 };
 use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor as WireResume;
-
-use crate::guard::opt_slice;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedResumeCursor;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-
 /// C-ABI mirror of `SiftDerivedPreReclaim` in `src/col/f2/derived/derived.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -26,7 +21,6 @@ pub struct SiftDerivedPreReclaim {
     pub bloated: bool,
     pub quarantined_bloat: bool,
 }
-
 const fn reclaim(p: SiftDerivedPreReclaim) -> Reclaim {
     Reclaim {
         clean: p.clean,
@@ -34,7 +28,6 @@ const fn reclaim(p: SiftDerivedPreReclaim) -> Reclaim {
         quarantined_bloat: p.quarantined_bloat,
     }
 }
-
 const fn facts(l: &SiftDerivedLedger) -> LedgerFacts {
     LedgerFacts {
         v3: l.v3,
@@ -49,7 +42,6 @@ const fn facts(l: &SiftDerivedLedger) -> LedgerFacts {
         keyed: l.keyed,
     }
 }
-
 const fn to_wire(c: SiftDerivedResumeCursor) -> WireResume {
     WireResume {
         src_gen: c.src_gen,
@@ -57,16 +49,12 @@ const fn to_wire(c: SiftDerivedResumeCursor) -> WireResume {
         flags: c.flags,
     }
 }
-
 pub(crate) extern "C" fn sift_derived_refresh_trigger(
     current: c_int,
     rebuild_reasons: u16,
 ) -> c_int {
     refresh_trigger(current as u32, rebuild_reasons) as c_int
 }
-
-/// # Safety
-/// `parts` covers `n` source parts.
 pub(crate) unsafe fn sift_derived_parallel_admission(
     parts: *const SiftDerivedSourcePart,
     n: c_int,
@@ -74,19 +62,12 @@ pub(crate) unsafe fn sift_derived_parallel_admission(
     cap: u64,
     workers: c_int,
 ) -> c_int {
-    // SAFETY: `parts` covers `n` entries per the caller contract.
     let parts = unsafe { opt_slice(parts, n.max(0) as usize) };
     parallel_admission(parts.iter().map(|p| p.part.nbytes), full, cap, workers)
 }
-
 pub(crate) fn sift_derived_run_carried(run: &mut SiftDerivedRun, disp: u8, outside_window: bool) {
     run.carried(disp, outside_window);
 }
-
-/// Stores where the next step resumes and the dirtiness status reports meanwhile.
-///
-/// # Safety
-/// `run`, `cursor`, `next` are readable and `ledger` is writable.
 pub(crate) unsafe fn sift_derived_run_resume(
     run: &SiftDerivedRun,
     budget_deferred: bool,
@@ -98,7 +79,6 @@ pub(crate) unsafe fn sift_derived_run_resume(
     granules_read: u64,
     ledger: *mut SiftDerivedLedger,
 ) {
-    // SAFETY: all pointers are valid per the caller contract.
     let (run, cursor, next, ledger) = unsafe { (&*run, *cursor, *next, &mut *ledger) };
     let found = compute_refresh_resume(
         run.more,
@@ -123,66 +103,42 @@ pub(crate) unsafe fn sift_derived_run_resume(
         ledger.diag_flags |= SIFT_DERIVED_DIAG_HAS_DIRTY;
     }
 }
-
-/// # Safety
-/// `ledger` is readable.
 pub(crate) unsafe fn sift_derived_epochs_checkable(
     ledger: *const SiftDerivedLedger,
     links: u32,
 ) -> bool {
-    // SAFETY: `ledger` is readable per the caller contract.
     facts(unsafe { &*ledger }).epochs_checkable(links)
 }
-
-/// # Safety
-/// `ledger` is readable.
 pub(crate) unsafe fn sift_derived_epochs_at(
     ledger: *const SiftDerivedLedger,
     manifest_version: u64,
 ) -> bool {
-    // SAFETY: `ledger` is readable per the caller contract.
     facts(unsafe { &*ledger }).epochs_at(manifest_version)
 }
-
-/// # Safety
-/// `ledger` is readable.
 pub(crate) unsafe fn sift_derived_can_skip_unchanged(ledger: *const SiftDerivedLedger) -> bool {
-    // SAFETY: `ledger` is readable per the caller contract.
     facts(unsafe { &*ledger }).can_skip_unchanged()
 }
-
-/// # Safety
-/// `ledger` is readable.
 pub(crate) unsafe fn sift_derived_defers_to_backpressure(ledger: *const SiftDerivedLedger) -> bool {
-    // SAFETY: `ledger` is readable per the caller contract.
     facts(unsafe { &*ledger }).defers_to_backpressure()
 }
-
-/// Whether the published watermark no longer matches the freshly captured epochs.
-///
-/// # Safety
-/// Both ledgers are readable and their `epochs` cover `validated.count` entries.
 pub(crate) unsafe fn sift_derived_watermark_stale(
     previous: *const SiftDerivedLedger,
     fresh: &SiftDerivedLedger,
 ) -> bool {
-    // SAFETY: both ledgers are readable per the caller contract.
-    let (previous, fresh) = unsafe { (&*previous, &*fresh) };
-    let n = previous.validated.count as usize;
-    let same = fresh.validated.count == previous.validated.count && {
-        // SAFETY: both epoch arrays cover the shared validated count.
-        let (a, b) = unsafe { (opt_slice(previous.epochs, n), opt_slice(fresh.epochs, n)) };
-        a.len() == b.len()
-            && a.iter().zip(b).all(|(a, b)| {
-                (a.src_gen, a.dv_gen, a.ndead, a.part_id, a.settled)
-                    == (b.src_gen, b.dv_gen, b.ndead, b.part_id, b.settled)
-            })
-    };
-    facts(previous).watermark_stale(fresh.validated.count, same)
+    unsafe {
+        let (previous, fresh) = (&*previous, &*fresh);
+        let n = previous.validated.count as usize;
+        let same = fresh.validated.count == previous.validated.count && {
+            let (a, b) = (opt_slice(previous.epochs, n), opt_slice(fresh.epochs, n));
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(a, b)| {
+                    (a.src_gen, a.dv_gen, a.ndead, a.part_id, a.settled)
+                        == (b.src_gen, b.dv_gen, b.ndead, b.part_id, b.settled)
+                })
+        };
+        facts(previous).watermark_stale(fresh.validated.count, same)
+    }
 }
-
-/// # Safety
-/// `previous` is readable.
 pub(crate) unsafe fn sift_derived_schedule_due(
     populate: bool,
     current: bool,
@@ -190,7 +146,6 @@ pub(crate) unsafe fn sift_derived_schedule_due(
     link_mode: u8,
     previous: *const SiftDerivedLedger,
 ) -> bool {
-    // SAFETY: `previous` is readable per the caller contract.
     let previous = facts(unsafe { &*previous });
     let granule = LedgerFacts {
         link_mode,
@@ -199,8 +154,6 @@ pub(crate) unsafe fn sift_derived_schedule_due(
     .granule_links();
     schedule_due(populate, current, creating, granule, &previous)
 }
-
-/// -1 when the base must be looked at, else whether a refresh is owed.
 pub(crate) extern "C" fn sift_derived_needs_by_state(
     state: u8,
     async_build: bool,
@@ -209,11 +162,6 @@ pub(crate) extern "C" fn sift_derived_needs_by_state(
 ) -> c_int {
     needs_refresh_by_state(state, async_build, async_mode, check_mode).map_or(-1, c_int::from)
 }
-
-/// Whether the built ledger differs from the published one in a way worth writing.
-///
-/// # Safety
-/// Both ledgers are readable.
 pub(crate) unsafe fn sift_derived_publish_needed(
     next: &SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
@@ -221,7 +169,6 @@ pub(crate) unsafe fn sift_derived_publish_needed(
     cert_changed: bool,
     full_rebuild: bool,
 ) -> bool {
-    // SAFETY: both ledgers are readable per the caller contract.
     let (next, previous) = unsafe { (&*next, &*previous) };
     let totals_changed = next.links_base_rows != previous.links_base_rows
         || next.scope_absorbed != previous.scope_absorbed
@@ -238,29 +185,20 @@ pub(crate) unsafe fn sift_derived_publish_needed(
     };
     publish_needed(diff, &facts(previous))
 }
-
-/// # Safety
-/// `pre` is readable.
 pub(crate) unsafe fn sift_derived_reclaim_owed(
     pre: *const SiftDerivedPreReclaim,
     changed: bool,
     preagg: bool,
 ) -> bool {
-    // SAFETY: `pre` is readable per the caller contract.
     reclaim_owed(reclaim(unsafe { *pre }), changed, preagg)
 }
-
-/// # Safety
-/// `pre` is readable.
 pub(crate) unsafe fn sift_derived_reclaim_floor(
     pre: *const SiftDerivedPreReclaim,
     changed: bool,
     pass_floor: u64,
 ) -> u64 {
-    // SAFETY: `pre` is readable per the caller contract.
     reclaim_floor(reclaim(unsafe { *pre }), changed, pass_floor)
 }
-
 pub(crate) fn sift_derived_should_run_finish(
     has_finish: bool,
     more: bool,
@@ -269,7 +207,6 @@ pub(crate) fn sift_derived_should_run_finish(
 ) -> bool {
     should_run_ops_finish(has_finish, more, building, is_global_preagg)
 }
-
 pub(crate) extern "C" fn sift_derived_should_certify_lookup(
     has_lookup_view: bool,
     more: bool,
@@ -277,7 +214,6 @@ pub(crate) extern "C" fn sift_derived_should_certify_lookup(
 ) -> bool {
     should_certify_lookup(has_lookup_view, more, prev_certified)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) extern "C" fn sift_derived_needs_refresh_step(
     has_output: bool,
@@ -304,7 +240,6 @@ pub(crate) extern "C" fn sift_derived_needs_refresh_step(
         ops_refresh_needed,
     )
 }
-
 pub(crate) extern "C" fn sift_derived_payload_unchanged(
     changed: bool,
     written_bytes: u64,
@@ -324,15 +259,9 @@ pub(crate) extern "C" fn sift_derived_payload_unchanged(
         next_bytes,
     )
 }
-
 pub(crate) fn sift_derived_effective_trigger(step_active: bool, trigger: c_int) -> c_int {
     effective_refresh_trigger(step_active, trigger as u32) as c_int
 }
-
-/// Evaluates `derived_step` post-refresh tail/floor decisions (`refresh.c`).
-///
-/// # Safety
-/// `pre` is readable; output bool pointers are writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_derived_step_post_refresh(
     has_res: bool,
@@ -345,7 +274,6 @@ pub(crate) unsafe fn sift_derived_step_post_refresh(
     carry_tail_out: &mut bool,
     check_fresh_out: &mut bool,
 ) {
-    // SAFETY: `pre` is readable and outputs are writable.
     let res = eval_step_post_refresh(
         has_res,
         is_preagg,
@@ -358,7 +286,6 @@ pub(crate) unsafe fn sift_derived_step_post_refresh(
     *carry_tail_out = res.carry_tail;
     *check_fresh_out = res.check_fresh_tail;
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) extern "C" fn sift_derived_reclaim_retry_unfiltered(
     step_done: bool,
@@ -379,7 +306,6 @@ pub(crate) extern "C" fn sift_derived_reclaim_retry_unfiltered(
         reclaim_due,
     )
 }
-
 pub(crate) fn sift_derived_should_note_ok(
     changed: bool,
     step_busy: bool,

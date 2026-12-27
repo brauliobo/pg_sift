@@ -1,7 +1,4 @@
-//! Split submodule of `build_cube`.
-
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn rollup_partials_into(
     index: *mut sift_abi::HostRel,
@@ -14,7 +11,6 @@ unsafe fn rollup_partials_into(
     partials: &mut CSecInput,
     sec: &mut CSecInput,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         sec.data = sift_preagg_rollup_partials(
             index,
@@ -32,11 +28,6 @@ unsafe fn rollup_partials_into(
         }
     }
 }
-
-/// Core preagg cube build loop over `[first, end)` (`build_cube` in original `build_index.c`).
-///
-/// # Safety
-/// All pointers must be valid for the duration of the PG call.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_build_cube_exec(
     heap: *mut sift_abi::HostRel,
@@ -51,7 +42,6 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
     build: *mut SiftDerivedBuildPrefix,
     sink: *const CPreaggRangeSink,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls; all allocations live in PG memory contexts.
     unsafe {
         let base_rel = (*base).rel;
         let part = sift_part_open_desc(base_rel, desc, part_id).cast::<CPart>();
@@ -107,7 +97,6 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             _pad1: 0,
         };
         let mut prior_dv: *const CDv = ptr::null();
-
         input.cd_map = sift_preagg_cd_load_part(
             base_rel.cast(),
             (*build).plan,
@@ -210,11 +199,9 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         if repack_sliced && slice_partials {
             repack_set.all = true;
         }
-
         let mut g = first;
         while g < end {
-            let start = g;
-            let mut batch_record = record;
+            let (start, mut batch_record) = (g, record);
             let mut sec = CSecInput {
                 tag: sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
                 ..CSecInput::default()
@@ -241,11 +228,8 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             };
             let mut images: *mut c_void = ptr::null_mut();
             let mut stop = end;
-            let mut rows = 0u64;
-            let mut decoded_rows = 0u64;
-            let mut copied_rows = 0u64;
+            let (mut rows, mut decoded_rows, mut copied_rows) = (0u64, 0u64, 0u64);
             let mut complete = true;
-
             MemoryContextSwitchTo(batch_cx.cast());
             if sink.is_null()
                 && !old.is_null()
@@ -266,7 +250,6 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     let r_stop = end.min(r_end);
                     let repack_rec =
                         repack_sliced && repack_contains(&repack_set, range.payload_id);
-
                     if !repack_rec
                         && range.payload_id != 0
                         && start == range.logical_start

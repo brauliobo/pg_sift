@@ -1,51 +1,34 @@
-//! Direct Rust implementations of Sift Streaming Aggregate planning
-//! (`sift_agg_stream_upper_paths`, `stream_host_rs`, `stream_try_source_rs`,
-//! `stream_bin_of_rs`, `sift_agg_stream_plan_path_rs`).
-
-use crate::host::agg_index_col;
-use crate::host::sift_agg_base_rel_ok;
-use crate::host::sift_agg_rel_card_view;
-use crate::host::sift_agg_rel_ordered;
-use crate::host::sift_agg_rel_owned;
-use crate::host::sift_agg_rel_sorted_by;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::sys::pg_layout;
-
-use sift_abi::agg::SAGG_COUNT_STAR;
-use sift_agg_vexpr::ast::EK_FUNC;
-use sift_agg_vexpr::ast::EK_VAR;
-use sift_agg_vexpr::ast::PgAstHost;
-use sift_agg_vexpr::lateral_keys::LateralKeysHost;
-use sift_agg_vexpr::stream::StreamAggSpec;
-use sift_agg_vexpr::stream::StreamValSpec;
-use sift_agg_vexpr::stream::classify_stream_agg;
-use sift_agg_vexpr::stream::compute_stream_costs;
-use sift_agg_vexpr::stream::date_trunc_fixed_bin;
-use sift_agg_vexpr::stream::stream_is_parallel_safe;
-use sift_host::SiftError;
-
-use crate::abi::misc::sift_agg_forced;
-use crate::guard::opt_slice;
-use crate::host::sift_shape_datebin;
-use crate::host::{sift_rs_stream_build_spec, sift_rs_stream_upper_paths};
-use crate::shared::plan::bridge_ast::PgAstBridge;
-use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::shared::plan::ir_shape_refuse::SiftDateBin;
-use crate::shared::plan::ir_shape_refuse::SiftDateBinShape;
-use crate::shared::plan::ir_shape_refuse::SiftInterval16;
-use crate::shared::plan::node_stream::CStreamAggSpec;
-use crate::shared::plan::node_stream::CStreamArgs;
-use crate::shared::plan::node_stream::CStreamBinSpec;
-use crate::shared::plan::node_stream::CStreamValSpec;
-use sift_pg_base::guard::cstr_or_empty;
-
 use crate::abi::core_args::{SiftCoreBArgs, cb_sql_stream};
+use crate::abi::misc::sift_agg_forced;
 use crate::common::{pg_alloc_in, pg_list_len, pg_list_nth, pg_run_void};
+use crate::guard::opt_slice;
 use crate::host::sift_agg_source_usable;
+use crate::host::sift_shape_datebin;
+use crate::host::{
+    agg_index_col, sift_agg_base_rel_ok, sift_agg_rel_card_view, sift_agg_rel_ordered,
+    sift_agg_rel_owned, sift_agg_rel_sorted_by,
+};
+use crate::host::{sift_rs_stream_build_spec, sift_rs_stream_upper_paths};
 use crate::pipe::stream_exec::{CSiftAggStreamSpec, PRIV_AGGS, PRIV_INTS, PRIV_KEYS};
 use crate::shared::ile_keys_src::CSiftAggRelSource;
-
+use crate::shared::plan::bridge_ast::PgAstBridge;
+use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::shared::plan::ir_shape_refuse::{SiftDateBin, SiftDateBinShape, SiftInterval16};
+use crate::shared::plan::node_stream::{
+    CStreamAggSpec, CStreamArgs, CStreamBinSpec, CStreamValSpec,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::agg::SAGG_COUNT_STAR;
+use sift_agg_vexpr::ast::{EK_FUNC, EK_VAR, PgAstHost};
+use sift_agg_vexpr::lateral_keys::LateralKeysHost;
+use sift_agg_vexpr::stream::{
+    StreamAggSpec, StreamValSpec, classify_stream_agg, compute_stream_costs, date_trunc_fixed_bin,
+    stream_is_parallel_safe,
+};
+use sift_host::SiftError;
+use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::sys::pg_layout;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum StreamPlanOp {
@@ -57,8 +40,6 @@ pub enum StreamPlanOp {
     TrySrcAddPath = 57,
     PlanPath = 58,
 }
-
-/// Rust-managed planning context passed through `sift_rs_stream_upper_paths` / `build_spec`.
 #[derive(Debug)]
 pub struct StreamPlanCxRs {
     pub root: *mut sift_abi::HostPlannerInfo,
@@ -72,7 +53,6 @@ pub struct StreamPlanCxRs {
     pub in_data: *mut CSiftAggInput,
     pub spec: *mut CSiftAggStreamSpec,
 }
-
 fn sgc_expr(
     root: *mut sift_abi::HostPlannerInfo,
     sgc: *mut c_void,
@@ -84,10 +64,8 @@ fn sgc_expr(
         ..SiftCoreBArgs::default()
     };
     cb_sql_stream(StreamPlanOp::PlanLeaf as u32, &mut a)?;
-    // p0=expr, u0=eqop, b0=desc, b1=nulls_first
     Ok((a.p0 as usize as u64, a.u0 as u32, a.b0, a.b1))
 }
-
 unsafe fn stream_bin_of_rs(
     in_data: *mut CSiftAggInput,
     expr: *const sift_abi::PgNode,
@@ -128,8 +106,6 @@ unsafe fn stream_bin_of_rs(
         _ => Ok(None),
     }
 }
-
-/// Checks base eligibility common to `sift_agg_stream_upper_paths` and `SOP_PLAN_ELIGIBLE`.
 unsafe fn stream_query_eligible(
     root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
@@ -145,18 +121,10 @@ unsafe fn stream_query_eligible(
         ..SiftCoreBArgs::default()
     };
     cb_sql_stream(StreamPlanOp::PlanLeaf as u32, &mut a)?;
-    // b0 = enable_agg && !hasTargetSRFs && groupingSets==NIL && processed_groupClause!=NIL && hasAggs
-    // p0 = processed_groupClause
     let ok = a.b0 && unsafe { sift_agg_base_rel_ok(root, rel) };
     Ok((ok, a.p0 as usize as u64))
 }
-
-/// Direct Rust handler replacing C `sift_agg_stream_host` for `stream_ffi::StreamBridge`.
-///
-/// # Safety
-/// `a` and `a.ctx` must be a valid `StreamPlanCxRs *`.
 pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cx = &mut *a.ctx.cast::<StreamPlanCxRs>();
         let mut ast = PgAstBridge;
@@ -202,11 +170,9 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
                 let ints = ast.list_nth(priv_p, PRIV_INTS)?;
                 let indexoid = ast.list_nth_int(ints, 0)? as u32;
                 let rti = ast.list_nth_int(ints, 1)? as u32;
-
                 *cx.spec = core::mem::zeroed();
                 (*cx.spec).indexoid = indexoid;
                 (*cx.spec).rti = rti;
-
                 let keys_l = ast.list_nth(priv_p, PRIV_KEYS)?;
                 let aggs_l = ast.list_nth(priv_p, PRIV_AGGS)?;
                 a.i32_a = ast.list_len(keys_l)? as i32;
@@ -341,7 +307,6 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
         }
     }
 }
-
 fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftError> {
     let mut ast = PgAstBridge;
     let src = unsafe { &*p.srcs.add(idx as usize) };
@@ -357,7 +322,6 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     for i in 0..ngc {
         let sgc = ast.list_nth(group_clause, i)? as usize as *mut c_void;
         let (e, eqop, desc, nulls_first) = sgc_expr(p.root, sgc)?;
-        // Check Var or FuncExpr via expr_kind / var_info
         let kind = ast.expr_kind(e)?;
         let is_var = kind == EK_VAR;
         let is_func = kind == EK_FUNC;
@@ -399,8 +363,6 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     {
         return Ok(());
     }
-
-    // Build scan_tlist, aggs, quals, priv via compact leaf + PgAstBridge
     let mut tq = SiftCoreBArgs {
         p0: p.rel.cast(),
         p1: p.out,
@@ -417,7 +379,6 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     let priv_list = tq.p0;
     let quals = tq.p1;
     let scan_tlist = tq.p2;
-
     let mut in_data = src.input;
     let mut spec: CSiftAggStreamSpec = unsafe { core::mem::zeroed() };
     let mut spec_cx = StreamPlanCxRs {
@@ -498,7 +459,6 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     };
     cb_sql_stream(StreamPlanOp::TrySrcAddPath as u32, &mut add)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_stream_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -526,7 +486,6 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
                     ..SiftCoreBArgs::default()
                 };
                 cb_sql_stream(StreamPlanOp::PlanLeaf as u32, &mut chk)?;
-                // b0 = has_col_idx
                 if !chk.b0 {
                     if !sift_agg_rel_ordered(rte_info.relid, true) {
                         return Ok(());
@@ -580,7 +539,6 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
         sift_rs_stream_upper_paths((&raw mut cx).cast::<c_void>())
     });
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_stream_plan_path_rs(
     root: *mut sift_abi::HostPlannerInfo,

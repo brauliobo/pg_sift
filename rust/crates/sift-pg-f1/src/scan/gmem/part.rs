@@ -1,6 +1,5 @@
 use super::*;
 use sift_abi::ffi::CRelFileLocator;
-
 unsafe fn gkept_current(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -9,7 +8,6 @@ unsafe fn gkept_current(
     collid: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut GOrdKept, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         let k = gkept_find(src, leaf, gleaf, gval, collid);
         if k.is_null() {
@@ -34,9 +32,7 @@ unsafe fn gkept_current(
         Ok(ptr::null_mut())
     }
 }
-
 unsafe fn gkept_keep(k: *mut GOrdKept, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `k` is valid.
     unsafe {
         let parent = gkept_context(err)?;
         crate::leaf::write_buffer_hooks::MemoryContextSetParent((*k).cx, parent);
@@ -75,7 +71,6 @@ unsafe fn gkept_keep(k: *mut GOrdKept, err: *mut SiftErrBuf) -> Result<(), SiftS
         Ok(())
     }
 }
-
 unsafe fn gkept_new(
     src: *const crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
@@ -86,12 +81,10 @@ unsafe fn gkept_new(
     collid: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut GOrdKept, SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         let mut kp = ptr::null_mut();
         check_status(alloc_zero_in_try(cx, size_of::<GOrdKept>(), &mut kp, err))?;
-        let k = kp as *mut GOrdKept;
-        let mut loc = CRelFileLocator::default();
+        let (k, mut loc) = (kp as *mut GOrdKept, CRelFileLocator::default());
         rel_locator_from_src(src, &mut loc);
         (*k).cx = cx;
         (*k).db = loc.db_oid;
@@ -105,7 +98,6 @@ unsafe fn gkept_new(
         Ok(k)
     }
 }
-
 unsafe fn gkept_store(
     src: *mut crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
@@ -116,7 +108,6 @@ unsafe fn gkept_store(
     v: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `src` and `cx` are valid.
     unsafe {
         if !gkept_named(src) || mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
             return Ok(());
@@ -134,7 +125,6 @@ unsafe fn gkept_store(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn gkept_find_free_impl(
     src: *const crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -143,7 +133,6 @@ pub(crate) unsafe fn gkept_find_free_impl(
     tok: *const GFreeTokC,
     n: c_int,
 ) -> *mut GOrdKept {
-    // SAFETY: `src` and `tok` are valid.
     unsafe {
         if !src_field::<*const c_void>(src, CS_OFF_DVOV).is_null() {
             return ptr::null_mut();
@@ -168,7 +157,6 @@ pub(crate) unsafe fn gkept_find_free_impl(
         ptr::null_mut()
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gkept_store_free_impl(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -182,7 +170,6 @@ pub(crate) unsafe fn gkept_store_free_impl(
     v: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: Pointers are valid.
     unsafe {
         let gfmem = src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GFMEM);
         if mcxt_mem_allocated(cx) as usize > GKEPT_BYTES
@@ -207,10 +194,8 @@ pub(crate) unsafe fn gkept_store_free_impl(
         Ok(())
     }
 }
-
 #[inline]
 unsafe fn gdirect_tok(src: *const crate::abi::src::SiftColSourceC) -> u64 {
-    // SAFETY: `src` is valid.
     unsafe {
         let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
         let wtok: *const SiftCWbufTokenC = src_field(src, CS_OFF_WTOK);
@@ -221,14 +206,12 @@ unsafe fn gdirect_tok(src: *const crate::abi::src::SiftColSourceC) -> u64 {
         )
     }
 }
-
 unsafe fn gdirect_same(
     src: *const crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
 ) -> bool {
     let mut loc = CRelFileLocator::default();
-    // SAFETY: `src` and `loc` are valid pointers.
     let tok = unsafe {
         rel_locator_from_src(src, &mut loc);
         gdirect_tok(src)
@@ -240,37 +223,34 @@ unsafe fn gdirect_same(
         && gd.gleaf == gleaf
         && gd.tok == tok
 }
-
 unsafe fn gdirect_count(src: *const crate::abi::src::SiftColSourceC, leaf: c_int, gleaf: c_int) {
-    // SAFETY: `src` is a valid `SiftColSource` pointer.
-    if !unsafe { gdirect_same(src, leaf, gleaf) } {
-        let mut loc = CRelFileLocator::default();
-        // SAFETY: `src` and `loc` are valid pointers.
-        let tok = unsafe {
-            rel_locator_from_src(src, &mut loc);
-            gdirect_tok(src)
-        };
-        GDIRECT.with(|g| {
-            g.set(GDirect {
-                db: loc.db_oid,
-                rel: loc.rel_number,
-                leaf,
-                gleaf,
-                tok,
-                n: 0,
+    unsafe {
+        if !gdirect_same(src, leaf, gleaf) {
+            let mut loc = CRelFileLocator::default();
+            let tok = {
+                rel_locator_from_src(src, &mut loc);
+                gdirect_tok(src)
+            };
+            GDIRECT.with(|g| {
+                g.set(GDirect {
+                    db: loc.db_oid,
+                    rel: loc.rel_number,
+                    leaf,
+                    gleaf,
+                    tok,
+                    n: 0,
+                });
             });
+        }
+        GDIRECT.with(|g| {
+            let mut cur = g.get();
+            cur.n += 1;
+            g.set(cur);
         });
     }
-    GDIRECT.with(|g| {
-        let mut cur = g.get();
-        cur.n += 1;
-        g.set(cur);
-    });
 }
-
 #[inline]
 unsafe fn gpart_slot(p: *const GOrdPart, val: i64) -> usize {
-    // SAFETY: `p` is valid.
     unsafe {
         let mut i = (((val as u64).wrapping_mul(11_400_714_819_323_198_485u64) >> 32) as u32
             & (*p).mask) as usize;
@@ -280,20 +260,16 @@ unsafe fn gpart_slot(p: *const GOrdPart, val: i64) -> usize {
         i
     }
 }
-
 #[inline]
 fn gpart_isnull(v: &SiftCValsC, r: u32) -> bool {
-    // SAFETY: `v` is valid.
     unsafe { bit_test(v.nulls, r) }
 }
-
 unsafe fn gpart_build(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut GOrdPart, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         let n = gord_mem_rows_impl(src) as usize;
         let mut cx = ptr::null_mut();
@@ -329,8 +305,7 @@ unsafe fn gpart_build(
             (*p).gid = crate::common::alloc_zero_in_typed::<u32>(cx, slots as usize, err)?;
             let nmem: c_int = src_field(src, CS_OFF_NMEM);
             let mem: *const ColMemC = src_field(src, CS_OFF_MEM);
-            let mut ng = 0u32;
-            let mut at = 0usize;
+            let (mut ng, mut at) = (0u32, 0usize);
             for i in 0..nmem as usize {
                 let b = &*(*mem.add(i)).b;
                 let v = b.col.add(leaf as usize);
@@ -371,8 +346,7 @@ unsafe fn gpart_build(
             }
             (*p).vs = crate::common::alloc_in_typed::<u32>(cx, ng as usize + 1, err)?;
             (*p).ns = crate::common::alloc_in_typed::<u32>(cx, ng as usize + 1, err)?;
-            let mut fv = 0u32;
-            let mut fn_ = 0u32;
+            let (mut fv, mut fn_) = (0u32, 0u32);
             for g in 0..ng as usize {
                 *(*p).vs.add(g) = fv;
                 *(*p).ns.add(g) = fn_;
@@ -439,14 +413,12 @@ unsafe fn gpart_build(
         }
     }
 }
-
 unsafe fn gpart_get(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut GOrdPart, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         if !gkept_named(src) {
             return Ok(ptr::null_mut());
@@ -488,7 +460,6 @@ unsafe fn gpart_get(
         Ok(np)
     }
 }
-
 unsafe fn gord_mem_part(
     src: *mut crate::abi::src::SiftColSourceC,
     p: *const GOrdPart,
@@ -499,12 +470,9 @@ unsafe fn gord_mem_part(
     mc: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `src` and `p` are valid.
     unsafe {
         let s = gpart_slot(p, gval);
-        let mut nv = 0u32;
-        let mut nn = 0u32;
-        let mut g = 0usize;
+        let (mut nv, mut nn, mut g) = (0u32, 0u32, 0usize);
         if *(*p).gid.add(s) != 0 {
             g = (*(*p).gid.add(s) - 1) as usize;
             nv = *(*p).vs.add(g + 1) - *(*p).vs.add(g);
@@ -524,7 +492,6 @@ unsafe fn gord_mem_part(
         Ok(())
     }
 }
-
 pub(crate) unsafe fn gord_mem_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -535,7 +502,6 @@ pub(crate) unsafe fn gord_mem_impl(
     collid: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `src` is valid.
     unsafe {
         let vi = v as usize;
         let gmem = src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM);

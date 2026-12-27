@@ -1,5 +1,12 @@
-//! Rust cutover of `src/core/memtrack.c`.
-
+use super::{
+    PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit,
+    sift_r3_host_xact_touch,
+};
+use crate::abi::consts::SIFT_BUDGET_HASH_MEM;
+use crate::abi::consts::{
+    MAX_ALLOC_SIZE, SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_MAINT_MEM,
+    SIFT_MEM_MIN_MAINT_BYTES, SIFT_MEM_MIN_QUERY_BYTES,
+};
 pub(crate) use crate::crt::host::cache_prog::{
     sift_r3_host_mcxt_delete, sift_r3_host_mcxt_register_cb,
 };
@@ -11,31 +18,18 @@ pub(crate) use crate::crt::host::memory_transactions::{
     sift_r3_host_mcxt_alloc_nooom, sift_r3_host_mcxt_reset, sift_r3_host_memtrack_begin,
     sift_r3_host_memtrack_note,
 };
-pub(crate) use crate::crt::host::shm_budget::sift_shm_mem_admit;
-pub(crate) use crate::crt::host::shm_budget::sift_shm_mem_pressure;
-pub(crate) use crate::crt::host::shm_budget::sift_shm_mem_release;
+pub(crate) use crate::crt::host::shm_budget::{
+    sift_shm_mem_admit, sift_shm_mem_pressure, sift_shm_mem_release,
+};
 use crate::crt::worker::sift_worker_paced;
+use crate::pg::externs::{sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated};
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use sift_abi::pg::USECS_PER_SEC;
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use super::{
-    PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit,
-    sift_r3_host_xact_touch,
-};
-use crate::abi::consts::{
-    MAX_ALLOC_SIZE, SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_MAINT_MEM,
-    SIFT_MEM_MIN_MAINT_BYTES, SIFT_MEM_MIN_QUERY_BYTES,
-};
-use crate::pg::externs::{sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated};
-
-use crate::abi::consts::SIFT_BUDGET_HASH_MEM;
-
 const SIFT_MEM_OK: i32 = 0;
 use crate::abi::consts::SIFT_MEM_HARD;
 const SIFT_MEM_SOFT: i32 = 1;
-
 const SIFT_MEM_MIN_SORT_KB: i32 = 64;
 use crate::abi::consts::SIFT_MEM_EXACT_BLOCK;
 const SIFT_MEM_SOFT_PCT_SIZE: usize = sift_pg_base::abi::consts::SIFT_MEM_SOFT_PCT as usize;
@@ -43,7 +37,6 @@ const SIFT_MEM_HARD_PCT: usize = 95;
 const SIFT_MEM_ADMIT_STEP: usize = 64 * 1024;
 const TRIM_PEAK_BYTES: usize = 1024 * 1024;
 const TRIM_ACCUM_BYTES: usize = 2 * 1024 * 1024;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CMemContextCallback {
@@ -51,16 +44,13 @@ pub struct CMemContextCallback {
     pub arg: *mut c_void,
     pub next: *mut CMemContextCallback,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CMemGrant {
     pub cleanup: CMemContextCallback,
     pub held: usize,
 }
-
 pub use sift_pg_base::abi::engine::CMemTracker;
-
 thread_local! {
     static TRIM_ACCUM: Cell<usize> = const { Cell::new(0) };
     static IDLE_FREED: Cell<usize> = const { Cell::new(0) };
@@ -68,23 +58,18 @@ thread_local! {
     static MAINT_SLICE_KB: Cell<i32> = const { Cell::new(0) };
     static TRIM_FREE_FLOOR: Cell<usize> = const { Cell::new(0) };
 }
-
 #[inline]
 const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
-
 #[inline]
 const fn mem_fits(limit: usize, held: usize, extra: usize) -> bool {
     held <= limit && extra <= limit - held
 }
-
 #[inline]
 fn share(raw: usize, participants: i32, operators: i32) -> usize {
     raw / (participants.max(1) as usize) / (operators.max(1) as usize)
 }
-
-/// Replaces `sift_mem_note_freed` from `src/core/memtrack.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_note_freed(freed: usize) {
     let total = IDLE_FREED.with(|c| {
@@ -96,13 +81,10 @@ pub extern "C" fn sift_mem_note_freed(freed: usize) {
         sift_r3_host_xact_touch();
     }
 }
-
-/// Replaces `sift_mem_idle_trim_due` from `src/core/memtrack.c`.
 pub(crate) extern "C" fn sift_mem_idle_trim_due() -> bool {
     if IDLE_FREED.with(Cell::get) < TRIM_ACCUM_BYTES {
         return false;
     }
-    // SAFETY: `GetCurrentTimestamp` is infallible.
     let now = unsafe { sift_r3_host_now_us() };
     let at = IDLE_TRIM_AT.with(|c| {
         if c.get() == 0 {
@@ -117,8 +99,6 @@ pub(crate) extern "C" fn sift_mem_idle_trim_due() -> bool {
     IDLE_FREED.with(|c| c.set(0));
     true
 }
-
-/// Replaces `sift_maint_set_slice_kb` from `src/core/memtrack.c`.
 pub fn sift_maint_set_slice_kb(kb: i32) -> i32 {
     MAINT_SLICE_KB.with(|c| {
         let prev = c.get();
@@ -126,15 +106,12 @@ pub fn sift_maint_set_slice_kb(kb: i32) -> i32 {
         prev
     })
 }
-
-/// Replaces `sift_mem_maint_kb` from `src/core/memtrack.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_maint_kb() -> i32 {
     let slice = MAINT_SLICE_KB.with(Cell::get);
     if slice > 0 {
         return slice;
     }
-    // SAFETY: reading PG GUCs and worker pace state is infallible.
     unsafe {
         let sift_mwm = sift_r3_host_guc_sift_maint_work_mem();
         if sift_mwm > 0 && sift_worker_paced() {
@@ -147,11 +124,8 @@ pub extern "C" fn sift_mem_maint_kb() -> i32 {
         }
     }
 }
-
-/// Replaces `sift_mem_raw_bytes` from `src/core/memtrack.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_raw_bytes(cls: i32) -> usize {
-    // SAFETY: reading PG GUCs / `get_hash_memory_limit` is infallible.
     unsafe {
         match cls {
             SIFT_BUDGET_HASH_MEM => sift_r3_host_hash_mem_limit(),
@@ -160,15 +134,11 @@ pub extern "C" fn sift_mem_raw_bytes(cls: i32) -> usize {
         }
     }
 }
-
-/// Replaces `sift_mem_par_budget` from `src/core/memtrack.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_par_budget(cls: i32, nparticipants: i32, noperators: i32) -> usize {
     let raw = sift_mem_raw_bytes(cls);
     share(raw, nparticipants, noperators).max(raw.min(SIFT_MEM_EXACT_BLOCK))
 }
-
-/// Replaces `sift_mem_budget_bytes` from `src/core/memtrack.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize {
     let raw = sift_mem_raw_bytes(cls);
@@ -179,11 +149,6 @@ pub extern "C" fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators
     };
     share(raw, nparticipants, noperators).max(raw.min(floor))
 }
-
-/// Replaces `sift_mem_init_slice` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_init_slice(
     t: *mut CMemTracker,
@@ -193,7 +158,6 @@ pub unsafe extern "C" fn sift_mem_init_slice(
     cls: i32,
     budget: usize,
 ) {
-    // SAFETY: caller passes valid writable `SiftMemTracker`.
     unsafe {
         *t = CMemTracker {
             name,
@@ -216,11 +180,6 @@ pub unsafe extern "C" fn sift_mem_init_slice(
         sift_r3_host_memtrack_begin(t);
     }
 }
-
-/// Fallible Rust core of `sift_mem_init`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_mem_init(
     t: *mut CMemTracker,
     name: *const c_char,
@@ -231,13 +190,11 @@ pub unsafe extern "C" fn sift_rs_r3_mem_init(
     noperators: i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let budget = share(sift_mem_raw_bytes(cls), nparticipants, noperators);
         let max_srv = sift_r3_host_guc_max_server_mem_kb();
         let charge = create_child && max_srv > 0;
         let name_str = cstr_or_empty(name);
-
         if create_child && budget < SIFT_MEM_EXACT_BLOCK {
             let msg = format!("{name_str} cannot fit its memory context in {budget} bytes");
             let detail = format!("The first block needs {SIFT_MEM_EXACT_BLOCK} bytes.");
@@ -259,20 +216,13 @@ pub unsafe extern "C" fn sift_rs_r3_mem_init(
                 return st;
             }
         }
-
         sift_mem_init_slice(t, name, cx, create_child, cls, budget);
         if charge {
             (*t).admitted_bytes = SIFT_MEM_EXACT_BLOCK;
         }
-
         SiftStatus::Ok
     }
 }
-
-/// Replaces `sift_mem_init_sub` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_init_sub(
     t: *mut CMemTracker,
@@ -281,12 +231,9 @@ pub unsafe extern "C" fn sift_mem_init_sub(
     owns_cx: bool,
     slice_bytes: usize,
 ) {
-    // SAFETY: forwards to `sift_mem_init_slice`.
     unsafe { sift_mem_init_slice(t, name, cx, owns_cx, SIFT_BUDGET_MAINT_MEM, slice_bytes) };
 }
-
 unsafe extern "C" fn release_grant_cb(arg: *mut c_void) {
-    // SAFETY: phase visit + `arg` points to `CMemGrant`.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ReleaseGrant as i32);
         let grant = &mut *arg.cast::<CMemGrant>();
@@ -294,18 +241,12 @@ unsafe extern "C" fn release_grant_cb(arg: *mut c_void) {
         grant.held = 0;
     }
 }
-
-/// Fallible Rust core of `sift_mem_commit`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_mem_commit(
     grant: *mut CMemGrant,
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let max_srv = sift_r3_host_guc_max_server_mem_kb();
         if max_srv == 0 {
@@ -332,9 +273,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mem_commit(
         SiftStatus::Ok
     }
 }
-
 fn mem_sync_admit(t: &mut CMemTracker, used: usize) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if sift_r3_host_guc_max_server_mem_kb() <= 0 || !t.parent.is_null() {
             return;
@@ -355,14 +294,8 @@ fn mem_sync_admit(t: &mut CMemTracker, used: usize) {
         }
     }
 }
-
-/// Replaces `sift_mem_used` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_used(t: *mut CMemTracker) -> usize {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tr = &mut *t;
         let raw = sift_r3_host_mcxt_allocated(tr.root_cx, true);
@@ -375,14 +308,8 @@ pub unsafe extern "C" fn sift_mem_used(t: *mut CMemTracker) -> usize {
         used
     }
 }
-
-/// Replaces `sift_mem_shared_pressure` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_shared_pressure(t: *const CMemTracker) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if (*t).admit_denied {
             return SIFT_MEM_HARD;
@@ -399,14 +326,8 @@ pub unsafe extern "C" fn sift_mem_shared_pressure(t: *const CMemTracker) -> i32 
         SIFT_MEM_OK
     }
 }
-
-/// Replaces `sift_mem_pressure` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_pressure(t: *mut CMemTracker, exact: bool) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tr = &mut *t;
         let cnt = tr.sample_cnt;
@@ -426,26 +347,18 @@ pub unsafe extern "C" fn sift_mem_pressure(t: *mut CMemTracker, exact: bool) -> 
         local.max(sift_mem_shared_pressure(t))
     }
 }
-
 #[inline]
 fn server_denies(extra: usize) -> bool {
     sift_r3_host_guc_max_server_mem_kb() > 0 && sift_shm_mem_pressure(extra) == SIFT_ADMIT_DENY
 }
-
-/// Replaces `sift_mem_would_exceed` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_would_exceed(t: *mut CMemTracker, extra: usize) -> bool {
-    // SAFETY: `t` is valid.
-    let used = unsafe { sift_mem_used(t) };
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hard = unsafe { (*t).hard_limit };
-    !mem_fits(hard, used, extra) || server_denies(extra)
+    unsafe {
+        let used = sift_mem_used(t);
+        let hard = (*t).hard_limit;
+        !mem_fits(hard, used, extra) || server_denies(extra)
+    }
 }
-
-/// Replaces `sift_mem_sort_kb` from `src/core/memtrack.c`.
 pub fn sift_mem_sort_kb(want_kb: i32) -> i32 {
     if server_denies((want_kb.max(0) as usize) * 1024) {
         SIFT_MEM_MIN_SORT_KB
@@ -453,11 +366,6 @@ pub fn sift_mem_sort_kb(want_kb: i32) -> i32 {
         want_kb.max(SIFT_MEM_MIN_SORT_KB)
     }
 }
-
-/// Fallible Rust core of `sift_mem_alloc`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_mem_alloc(
     t: *mut CMemTracker,
     cx: *mut c_void,
@@ -465,7 +373,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mem_alloc(
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tr = &mut *t;
         let max_srv = sift_r3_host_guc_max_server_mem_kb();
@@ -478,7 +385,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mem_alloc(
         };
         let name_str = cstr_or_empty(tr.name);
         let mut credit = 0usize;
-
         if !tr.owns_cx {
             if bytes > MAX_ALLOC_SIZE || bytes > tr.budget {
                 let msg = format!(
@@ -529,7 +435,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mem_alloc(
                 }
             }
         }
-
         let ptr = sift_r3_host_mcxt_alloc_nooom(cx.cast(), bytes);
         if ptr.is_null() {
             sift_shm_mem_release(credit);
@@ -547,24 +452,12 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mem_alloc(
         SiftStatus::Ok
     }
 }
-
-/// Replaces `sift_mem_rebase` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_rebase(t: *mut CMemTracker) {
-    // SAFETY: `t` is valid; `MemoryContextMemAllocated` is infallible.
     unsafe { (*t).base = sift_r3_host_mcxt_allocated((*t).root_cx, true) };
 }
-
-/// Replaces `sift_mem_end` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_end(t: *mut CMemTracker) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tr = &mut *t;
         let mut freed = 0usize;
@@ -582,8 +475,6 @@ pub unsafe extern "C" fn sift_mem_end(t: *mut CMemTracker) {
         sift_mem_release_os(freed);
     }
 }
-
-/// Replaces `sift_mem_trim_os` from `src/core/memtrack.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_trim_os() {
     {
@@ -597,8 +488,6 @@ pub extern "C" fn sift_mem_trim_os() {
         TRIM_FREE_FLOOR.with(|c| c.set(floor));
     }
 }
-
-/// Replaces `sift_mem_trim_if_free` from `src/core/memtrack.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_trim_if_free(min_free_bytes: usize) {
     if !sift_r3_host_have_mallinfo2() {
@@ -614,14 +503,8 @@ pub extern "C" fn sift_mem_trim_if_free(min_free_bytes: usize) {
         sift_mem_trim_os();
     }
 }
-
-/// Replaces `sift_mem_reset_release` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_reset_release(cx: *mut sift_abi::HostMemCtx) {
-    // SAFETY: `cx` is a valid `MemoryContext`.
     let freed = unsafe {
         let f = sift_r3_host_mcxt_allocated(cx, true);
         sift_r3_host_mcxt_reset(cx);
@@ -629,14 +512,8 @@ pub unsafe extern "C" fn sift_mem_reset_release(cx: *mut sift_abi::HostMemCtx) {
     };
     sift_mem_release_os(freed);
 }
-
-/// Replaces `sift_mem_delete_release` from `src/core/memtrack.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_delete_release(cx: *mut sift_abi::HostMemCtx) {
-    // SAFETY: `cx` is a valid `MemoryContext`.
     let freed = unsafe {
         let f = sift_r3_host_mcxt_allocated(cx, true);
         sift_r3_host_mcxt_delete(cx);
@@ -644,8 +521,6 @@ pub unsafe extern "C" fn sift_mem_delete_release(cx: *mut sift_abi::HostMemCtx) 
     };
     sift_mem_release_os(freed);
 }
-
-/// Replaces `sift_mem_release_os` from `src/core/memtrack.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_release_os(freed_bytes: usize) {
     if freed_bytes == 0 {
@@ -679,8 +554,6 @@ pub extern "C" fn sift_mem_release_os(freed_bytes: usize) {
         }
     }
 }
-
-/// Replaces `sift_mem_rss_anon_bytes` from `src/core/memtrack.c`.
 pub fn sift_mem_rss_anon_bytes() -> u64 {
     #[cfg(target_os = "linux")]
     {
@@ -708,8 +581,6 @@ pub fn sift_mem_rss_anon_bytes() -> u64 {
         0
     }
 }
-
-/// Replaces `sift_mem_heap_free_bytes` from `src/core/memtrack.c`.
 pub fn sift_mem_heap_free_bytes() -> usize {
     sift_r3_host_heap_free_bytes()
 }

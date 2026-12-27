@@ -1,17 +1,3 @@
-//! Element cube live subtraction FFI cutover (`preagg_live.c:sift_preagg_elem_live_subtract`).
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf};
-use sift_f2_agg::preagg::live_engine::{
-    SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_PDIM_DICT32,
-    SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PDIM_NULLFLAG, live_dim_transform, pag_bin_f8,
-    pag_bin_i64,
-};
-use sift_f2_agg::preagg::plan_live::{collect_live_delta_masks, find_dict_str_code};
-use sift_f2_preagg::{DimKind, trunc_stride};
-
 use super::{
     ASRC_DIST, CLiveDistRef, CLiveGran, CLiveGranMap, CLivePatch, CLivePreagg, CLiveReads,
     CLiveStored, CLiveStrCell, CellDicts, SIFT_CD_ATT_TID_REMAP, SIFT_DERIVED_LEAF_BASE,
@@ -22,6 +8,7 @@ use super::{
     sift_col_delta_patches_all,
 };
 use crate::common::host_alloc_in;
+use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::core::abi::{
     CSiftDerivedLeafInput, CSiftPreaggStored, SIFT_COV_CORRECT, SIFT_DERIVED_BATCH_CD,
@@ -39,21 +26,28 @@ use crate::preagg::live_elem::{
     sift_r3_rs_preagg_elem_live_replay_row, sift_r3_rs_preagg_elem_patch_matches_group,
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_f2_agg::preagg::live_engine::{
+    SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_PDIM_DICT32,
+    SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PDIM_NULLFLAG, live_dim_transform, pag_bin_f8,
+    pag_bin_i64,
+};
+use sift_f2_agg::preagg::plan_live::{collect_live_delta_masks, find_dict_str_code};
+use sift_f2_preagg::{DimKind, trunc_stride};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
+use sift_pg_f2_storage::consts::{SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_PINF};
 use sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append;
 use sift_pg_f2_storage::storage::granule::codes::sift_rs_granule_point_strs;
 use sift_pg_f2_storage::storage::granule::core::{
     sift_rs_granule_point_f8, sift_rs_granule_point_ints,
 };
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
-
-use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
-use sift_pg_f2_storage::consts::{SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_PINF};
 const SIFT_PM_IS_FLOAT: u32 = 1 << 4;
 use sift_pg_f2_storage::consts::SIFT_PM_HAS_NONNAN;
 const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn elem_cd_check(
     stored: *mut CSiftPreaggStored,
@@ -69,11 +63,8 @@ unsafe fn elem_cd_check(
     early_return: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers valid per contract.
     unsafe {
-        let sr = &*stored;
-        let or = &*o;
-        let cdr = &*cd;
+        let (sr, or, cdr) = (&*stored, &*o, &*cd);
         let eff_bloom = if !rel_inputs.is_null() {
             rel_att_bloom
         } else {
@@ -164,11 +155,6 @@ unsafe fn elem_cd_check(
         ok && !has_err(err)
     }
 }
-
-/// Non-throwing inner implementation of `sift_preagg_elem_live_subtract`.
-///
-/// # Safety
-/// All pointers match `sift_preagg_elem_live_subtract`; `err` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn elem_live_subtract_inner(
     stored: *mut CLiveStored,
@@ -185,18 +171,15 @@ pub(crate) unsafe fn elem_live_subtract_inner(
     if o.is_null() || cd.is_null() || reads_in.is_null() || gran.is_null() {
         return false;
     }
-    // SAFETY: pointers validated above.
     unsafe {
-        let or = &*o;
-        let cdr = &*cd;
+        let (or, cdr) = (&*o, &*cd);
         let gr = &mut *gran;
         let mut prior = [0u64; SIFT_DV_MASK_WORDS];
         let mut dead = [0u64; SIFT_DV_MASK_WORDS];
         let mut patched = [0u64; SIFT_DV_MASK_WORDS];
         let mut has_applied_cd = false;
         if !stored.is_null() {
-            let mut gran_fb_ok = false;
-            let mut early = false;
+            let (mut gran_fb_ok, mut early) = (false, false);
             let cont = elem_cd_check(
                 stored.cast(),
                 record,
@@ -238,8 +221,7 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         ) else {
             return false;
         };
-        let mut n = n0 as u16;
-        let mut nappend = nappend0 as u16;
+        let (mut n, mut nappend) = (n0 as u16, nappend0 as u16);
         if n == 0 {
             return true;
         }
@@ -361,11 +343,6 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         true
     }
 }
-
-/// Direct C-ABI export of `sift_preagg_elem_live_subtract` (`src/col/f2/agg/preagg_live.c`).
-///
-/// # Safety
-/// All pointers match `sift_preagg_elem_live_subtract`.
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
@@ -379,7 +356,6 @@ pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
     rel_inputs: *const c_void,
     gran: *mut CLiveGran,
 ) -> bool {
-    // SAFETY: runs inside PG FFI frame with zero live `Drop` locals.
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
             elem_live_subtract_inner(
@@ -397,7 +373,6 @@ pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
         })
     }
 }
-
 #[inline]
 unsafe fn decode_patch_val<T: Copy>(
     p: *const CLivePatch,
@@ -407,7 +382,6 @@ unsafe fn decode_patch_val<T: Copy>(
     is_null: &mut bool,
     read_val: unsafe fn(&CLivePatch) -> T,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &*p;
         *is_null = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
@@ -418,7 +392,6 @@ unsafe fn decode_patch_val<T: Copy>(
         true
     }
 }
-
 #[inline]
 unsafe fn live_value_scalar<T: Copy>(
     o: &CSiftF2GranOffer,
@@ -441,7 +414,6 @@ unsafe fn live_value_scalar<T: Copy>(
     ),
     extract: unsafe fn(&CLivePatch) -> T,
 ) -> bool {
-    // SAFETY: guarded point read or col-delta patch decode.
     unsafe {
         let p =
             sift_col_delta_find_row(o.patch.cast(), (leaf + 1) as i16, row).cast::<CLivePatch>();
@@ -453,7 +425,6 @@ unsafe fn live_value_scalar<T: Copy>(
         decode_patch_val(p, cell_kind, zero, val, is_null, extract)
     }
 }
-
 #[inline]
 unsafe fn live_value_i64(
     o: &CSiftF2GranOffer,
@@ -484,7 +455,6 @@ unsafe fn live_value_i64(
         )
     }
 }
-
 unsafe fn live_dict_code(
     o: &CSiftF2GranOffer,
     v: *const c_void,
@@ -495,7 +465,6 @@ unsafe fn live_dict_code(
     is_null: &mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if kd.d.off.is_null() || kd.d.bytes.is_null() {
             return false;
@@ -509,7 +478,6 @@ unsafe fn live_dict_code(
                 isnull: false,
             };
             let r = row;
-
             crate::guard::run_ffi(err, || {
                 sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())
             });
@@ -549,10 +517,8 @@ unsafe fn live_dict_code(
         }
     }
 }
-
 #[inline]
 unsafe fn add_single_i64(pm: *mut CSiftPreaggMeasure, x: i64) {
-    // SAFETY: `pm` is zero-initialized fresh cell measure.
     unsafe {
         let a = &mut *pm;
         a.count_nonnull = 1;
@@ -563,10 +529,8 @@ unsafe fn add_single_i64(pm: *mut CSiftPreaggMeasure, x: i64) {
         a.u.i.max_i = x;
     }
 }
-
 #[inline]
 unsafe fn add_single_f8(pm: *mut CSiftPreaggMeasure, v: f64) {
-    // SAFETY: `pm` is zero-initialized fresh cell measure.
     unsafe {
         let a = &mut *pm;
         let neg_zero = v == 0.0 && v.is_sign_negative();
@@ -597,7 +561,6 @@ unsafe fn add_single_f8(pm: *mut CSiftPreaggMeasure, v: f64) {
         a.flags |= SIFT_PM_HAS_NONNAN | (1u32 << 8) | (1u32 << 20);
     }
 }
-
 pub(super) unsafe fn append_live_row(
     pa: &CLivePreagg,
     o: &CSiftF2GranOffer,
@@ -608,7 +571,6 @@ pub(super) unsafe fn append_live_row(
     row: u16,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `gran.cells` has capacity for `gran.ncells + 1` cells of size `pag_cell_size(cd)`.
     unsafe {
         sift_pg_pp_note_stat(101);
         let csize = pag_cell_size(cd);
@@ -618,11 +580,9 @@ pub(super) unsafe fn append_live_row(
         let grp = &mut *base.cast::<CSiftPreaggGroupHdr>();
         grp.row_count = 1;
         let mut bin = SIFT_PAG_NBINS;
-
         for d in 0..(cd.ndims as usize) {
             let dk = cd.dim_kind[d];
-            let mut x = 0i64;
-            let mut is_null = false;
+            let (mut x, mut is_null) = (0i64, false);
             if dk == SIFT_PDIM_DICT32 {
                 if !live_dict_code(
                     o,
@@ -749,8 +709,7 @@ pub(super) unsafe fn append_live_row(
                 }
             }
             let dleaf = c_int::from(cd.dist_leaf[d]);
-            let mut x = 0i64;
-            let mut is_null = false;
+            let (mut x, mut is_null) = (0i64, false);
             let is_dict_dist = agg_j >= 0 && {
                 let dk = (*pa.pb.agg.add(agg_j as usize)).dist_kind;
                 dk == SIFT_PDIM_DICT32 || dk == 19

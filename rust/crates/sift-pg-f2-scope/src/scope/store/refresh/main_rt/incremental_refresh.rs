@@ -1,6 +1,5 @@
 use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn refresh_incremental(
     storage: &CScopeStorageFull,
@@ -20,7 +19,6 @@ pub(crate) unsafe fn refresh_incremental(
     summary: *mut SiftPartDesc,
     fallback_reason_out: *mut *const c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rel = storage.base;
         let owner = sift_scope_am_owner(storage);
@@ -37,10 +35,8 @@ pub(crate) unsafe fn refresh_incremental(
         let mut handed_off: SiftScopeMetaC = core::mem::zeroed();
         let mut pair_fallback: *const c_char = ptr::null();
         let mut old: *mut SiftScopeMetaC = old_in;
-
         let cur = sift_host_current_mcxt();
         sift_f2s_refresh_budget_prepare((&raw mut rbudget).cast(), cur, sift_f2s_build_mem(&cfg));
-
         let member_cap = sift_f2s_refresh_member_cap((&raw const rbudget).cast());
         {
             let hash_eq = (*old).hdr.schema_hash == u64::from((*(*store).schema).hash);
@@ -78,7 +74,6 @@ pub(crate) unsafe fn refresh_incremental(
             sift_f2s_diff_parts(rel.cast(), old, mr.cast(), (&raw mut diff).cast());
         } else {
             diff.no_v3_skip = true;
-
             sift_f2s_diff_parts_with_mode(
                 rel.cast(),
                 old,
@@ -87,7 +82,6 @@ pub(crate) unsafe fn refresh_incremental(
                 (&raw mut diff).cast(),
             );
         }
-
         sift_f2s_diff_deltas(
             rel.cast(),
             store.cast(),
@@ -143,12 +137,10 @@ pub(crate) unsafe fn refresh_incremental(
                         c"journal_unavailable".as_ptr()
                     },
                 );
-
                 return false;
             }
             if !ranged {
                 let mut why = 0i32;
-
                 pg_rs_call(owner.cast(), |eb| {
                     sift_pg_w6a_scope_take(
                         owner.cast(),
@@ -167,11 +159,9 @@ pub(crate) unsafe fn refresh_incremental(
             free_pair_maps(ptr::null_mut(), edits);
             sift_conn_keys_free((&raw mut changed).cast::<SiftConnKeysC>());
             note_fallback_reason(fallback_reason_out, c"journal_unavailable".as_ptr());
-
             return false;
         } else if changed.n == 0 && journal_lagged && !ranged {
             let mut why = 0i32;
-
             pg_rs_call(owner.cast(), |eb| {
                 sift_pg_w6a_scope_take(
                     owner.cast(),
@@ -288,7 +278,6 @@ pub(crate) unsafe fn refresh_incremental(
         ) {
             free_pair_maps(pairs, edits);
             sift_pg_w6b_scope_note(c"overlay_skipped".as_ptr(), false);
-
             return true;
         }
         if pairs.is_null() && !edits.is_null() && changed.n > 0 {
@@ -322,7 +311,6 @@ pub(crate) unsafe fn refresh_incremental(
             free_pair_maps(pairs, ptr::null_mut());
             handoff_cleanup(composed, &mut hplan, &mut handed_off);
             note_fallback_reason(fallback_reason_out, c"no_kept_rows".as_ptr());
-
             return false;
         }
         let total_added = diff.nadded;
@@ -331,7 +319,6 @@ pub(crate) unsafe fn refresh_incremental(
                 free_pair_maps(pairs, ptr::null_mut());
                 handoff_cleanup(composed, &mut hplan, &mut handed_off);
                 note_fallback_reason(fallback_reason_out, c"rebuild_cost".as_ptr());
-
                 return false;
             }
             sift_pg_base::guard::write_opt(partial_out, true);
@@ -358,7 +345,6 @@ pub(crate) unsafe fn refresh_incremental(
         ) {
             handoff_cleanup(composed, &mut hplan, &mut handed_off);
             note_fallback_reason(fallback_reason_out, c"write_fallback".as_ptr());
-
             return false;
         }
         if ((*out_ref).flags & SIFT_SCOPEREF_ACTIVE) != 0 {
@@ -384,7 +370,6 @@ pub(crate) unsafe fn refresh_incremental(
         true
     }
 }
-
 pub(crate) fn cap_maint_reader_lru(m: &mut SiftScopeMetaC) {
     if !m.chunk_reader.is_null() {
         let cr = unsafe { &mut *m.chunk_reader.cast::<CScopeChunkReader>() };
@@ -395,8 +380,6 @@ pub(crate) fn cap_maint_reader_lru(m: &mut SiftScopeMetaC) {
         );
     }
 }
-
-/// Replaces `sift_scope_storage_refresh` (`src/col/f2/scope/refresh.c`).
 pub(crate) unsafe fn sift_scope_storage_refresh(
     storage: &CScopeStorageFull,
     heap: *mut sift_abi::HostRel,
@@ -409,7 +392,6 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
     building: bool,
     frontier: u64,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cx, parent) = mcxt_create_switch(
             storage.summaries.cast(),
@@ -435,7 +417,6 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
         } else {
             SCOPE_REFRESH_FORCED
         };
-
         sift_pg_w6b_mem_init_maint(&mut mem, c"scope_refresh".as_ptr(), cx.cast());
         sift_f2_scope_open_ref(
             storage.summaries.cast(),
@@ -444,7 +425,6 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
             SIFT_SMETA_OPEN_NO_CACHE_PUT | SIFT_SMETA_OPEN_LAZY_TOPK,
         );
         cap_maint_reader_lru(&mut old);
-
         let patched = !sift_pg_w6a_maint_step_lock_waiter()
             && refresh_incremental(
                 storage,
@@ -464,13 +444,11 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
                 summary,
                 &mut fallback_reason,
             );
-
         sift_scope_meta_close(&mut old);
         let _ = sift_pg_w6b_mem_used(&mut mem);
         sift_pg_w6b_mem_end(&mut mem);
         let _ = sift_pg_mcxt_switch(parent);
         sift_pg_w6b_mem_delete_release(cx.cast());
-
         let res = sift_rs_f2b_storage_refresh_classify(
             sift_pg_w6a_maint_step_lock_waiter(),
             patched,
@@ -484,7 +462,6 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
         res
     }
 }
-
 pub(crate) unsafe fn refresh_one(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
@@ -494,7 +471,6 @@ pub(crate) unsafe fn refresh_one(
     snap: *mut sift_abi::HostSnap,
     mode: i32,
 ) -> CSiftManifestScopeRef {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let storage = CScopeStorageFull {
             base: rel.cast(),
@@ -553,7 +529,6 @@ pub(crate) unsafe fn refresh_one(
         }
     }
 }
-
 unsafe extern "C" fn refresh_due(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
@@ -585,9 +560,7 @@ unsafe extern "C" fn refresh_stale_for_test(
 ) -> CSiftManifestScopeRef {
     unsafe { refresh_one(heap, rel, store, cfg, mr, snap, SCOPE_REFRESH_FORCED) }
 }
-
 pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBuilderFn) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut store = ptr::null_mut();
         pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb));
@@ -599,7 +572,6 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             rel
         } else {
             let mut h = ptr::null_mut();
-
             pg_rs_call(rel, |eb| {
                 sift_pg_w6b_table_open_fact_nowait(rel, &mut h, eb)
             });
@@ -623,10 +595,8 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             let mut stale = 0i32;
             let mut no_snap = false;
             let mut snap: *mut sift_abi::HostSnap = ptr::null_mut();
-
             pg_rs_call(rel, |eb| sift_host_check_interrupts(eb));
             pg_rs_call(rel, |eb| sift_pg_w6b_fsm_reclaim(rel, eb));
-
             let bridge_pin = sift_f2s_bridge_build_begin(rel);
             pg_rs_call(rel, |eb| sift_pg_w4_horizon_begin(rel, eb));
             for s in 0..nscope {
@@ -667,11 +637,9 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                             continue;
                         }
                         let mut sc: CScopeCfgFull = core::mem::zeroed();
-
                         sift_pg_w6b_maint_stage(SCOPE_REFRESH_PHASE, s, nscope);
                         pg_rs_call(rel, |eb| sift_pg_w6b_vacuum_delay_point(eb));
                         sift_f2s_cfg(rel, store, s, (&raw mut sc).cast());
-
                         let built =
                             sift_f2s_build_scratch(build, heap, rel, store.cast(), &sc, &mr, snap);
                         pg_rs_call(rel, |eb| sift_pg_w6b_pace_pay(eb));
@@ -701,7 +669,6 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                     sift_host_free(mr.entries.cast_mut());
                 }
                 pg_rs_call(rel, |eb| sift_pg_w6b_maint_request_refresh(rel, eb));
-
                 break;
             }
             #[cfg(feature = "testing")]
@@ -720,12 +687,10 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                     expect.as_ptr(),
                     n_built as i32,
                 );
-
             sift_f2s_bridge_build_end(bridge_pin, false);
             if !mr.entries.is_null() {
                 sift_host_free(mr.entries.cast_mut());
             }
-
             if applied {
                 nnews = n_built as i32;
                 break;
@@ -743,18 +708,12 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
         nnews
     }
 }
-
-/// Replaces `sift_f2_scope_refresh` (`src/col/f2/scope/refresh.c`).
 pub unsafe fn sift_f2_scope_refresh(rel: *mut sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel, refresh_due) }
 }
-
-/// Replaces `sift_f2_scope_refresh_merged` (`src/col/f2/scope/refresh.c`).
 pub unsafe extern "C" fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel, refresh_merged) }
 }
-
-/// Replaces `sift_f2_scope_refresh_stale` (`src/col/f2/scope/refresh.c`).
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_f2_scope_refresh_stale(rel: *mut sift_abi::HostRel) -> i32 {
     unsafe { refresh_scopes(rel, refresh_stale_for_test) }

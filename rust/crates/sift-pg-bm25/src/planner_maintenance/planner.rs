@@ -1,10 +1,3 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::sys::pg_layout;
-
-use sift_host::SiftError;
-
 use crate::entry::misc_api::sift_estimate_cached_src;
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
 use crate::index_access::host::system::bm25a_ereport_try;
@@ -18,13 +11,14 @@ use crate::planner_maintenance::pg_syms::{
     palloc0, pg_detoast_datum_packed, pg_try, pull_varnos, restriction_is_securely_promotable,
     sift_attr_datum, sift_relid_is_sift_table, tlist_member,
 };
-use crate::planner_maintenance::plan::ast::BTEQUAL_STRAT;
-use crate::planner_maintenance::plan::ast::BTREE_AM_OID;
-use crate::planner_maintenance::plan::ast::NT_CONST;
-use crate::planner_maintenance::plan::ast::list_len;
-use crate::planner_maintenance::plan::ast::list_nth;
-use crate::planner_maintenance::plan::ast::node_inspect;
-
+use crate::planner_maintenance::plan::ast::{
+    BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, list_len, list_nth, node_inspect,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_base::sys::pg_layout;
 #[derive(Default)]
 pub(super) struct Strategy {
     pub valid: bool,
@@ -52,7 +46,6 @@ pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftErr
 }
 pg_function!(element_type(oid: u64) -> u64 => u64::from(get_element_type(oid as u32)));
 pg_function!(attr_value(oid: u64, datum: u64) -> i64 => sift_attr_datum(oid as u32, datum as usize));
-
 pub(super) struct AttrSet {
     pub has_null: bool,
     pub count: i64,
@@ -60,8 +53,7 @@ pub(super) struct AttrSet {
 }
 pub(super) fn attr_set(datum: u64) -> Result<AttrSet, SiftError> {
     pg_try(|| unsafe {
-        let mut set = ptr::null_mut();
-        let mut any_null = false;
+        let (mut set, mut any_null) = (ptr::null_mut(), false);
         AttrSet {
             count: i64::from(crate::index_access::doc::sift_attr_array_set(
                 datum,
@@ -97,7 +89,6 @@ pg_function!(unsafe_clause(node: *mut sift_abi::PgNode) -> bool =>
 pg_function!(varnos(root: *mut sift_abi::HostPlannerInfo, node: *mut sift_abi::PgNode) -> *mut sift_abi::PgBitmapset => pull_varnos(root, node));
 pg_function!(volatile_or_subplan(node: *mut sift_abi::PgNode) -> bool =>
     contain_volatile_functions(node) || contain_subplans(node));
-
 #[derive(Default)]
 pub(super) struct EstimateSrc {
     pub valid: bool,
@@ -114,7 +105,6 @@ pub(super) fn estimate_src(
     tablespace: u64,
 ) -> Result<EstimateSrc, SiftError> {
     let mut result: EstimateSrc = Default::default();
-
     let nq = list_len(queries);
     let idx_oid = index as u32;
     let spc_oid = tablespace as u32;
@@ -180,7 +170,6 @@ pub(super) fn estimate_src(
             sift_estimate_cached_src(idx, srcs, nq as c_int, &mut est);
             index_close(idx, ACCESS_SHARE_LOCK);
             get_tablespace_page_costs(spc_oid, &mut rc, &mut sc);
-
             result.seq_cost = (sc * 1e6) as u64;
             result.docs = (est.docs * 1e6) as u64;
             result.terms = est.terms;
@@ -192,7 +181,6 @@ pub(super) fn estimate_src(
     }
     Ok(result)
 }
-
 pub(super) fn any_array(queries: *mut sift_abi::PgList) -> Result<bool, SiftError> {
     let n = list_len(queries);
     let mut any = false;
@@ -206,7 +194,6 @@ pub(super) fn any_array(queries: *mut sift_abi::PgList) -> Result<bool, SiftErro
     }
     Ok(any)
 }
-
 pub(super) struct CorpusStats {
     pub valid: bool,
     pub docs: u64,
@@ -227,11 +214,9 @@ pub(super) fn corpus_stats(oid: u64) -> Result<CorpusStats, SiftError> {
         }
     })
 }
-
 pub(super) fn divisor(workers: i64) -> Result<f64, SiftError> {
     pg_try(|| crate::bm25::sift_par_divisor(workers as c_int))
 }
-
 pub(super) fn add_plan(
     rel: *mut sift_abi::HostRelOptInfo,
     path: *mut sift_abi::PgNode,
@@ -249,14 +234,12 @@ pg_function!(groups(root: *mut sift_abi::HostPlannerInfo, exprs: *mut sift_abi::
     clamp_row_est(estimate_num_groups(root.cast(), exprs.cast(), rows, ptr::null_mut(), ptr::null_mut())));
 pg_function!(actual_clauses(clauses: *mut sift_abi::PgList) -> *mut sift_abi::PgNode => extract_actual_clauses(clauses, false));
 pg_function!(sift_table(oid: u64) -> bool => sift_relid_is_sift_table(oid as u32));
-
 pub(super) fn append_target(
     targets: *mut sift_abi::PgList,
     expr: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
     pg_try(|| unsafe {
         let len = list_len(targets);
-
         if tlist_member(expr, targets).is_null() {
             lappend(
                 list_copy(targets),
@@ -267,7 +250,6 @@ pub(super) fn append_target(
         }
     })
 }
-
 pub(super) fn score_error(relid: u64, kind: i64) -> Result<(), SiftError> {
     if kind == 0 {
         return host_status!(bm25a_ereport_try, 1, c"sift.score() is not available in the RETURNING of MERGE".as_ptr(), ptr::null(), c"Select the score in a subquery or a WITH query of the statement, and change the rows it returns by key.".as_ptr());
@@ -296,7 +278,6 @@ pub(super) fn score_error(relid: u64, kind: i64) -> Result<(), SiftError> {
         c"Use sift.score(), which is that of a row the role may see.".as_ptr()
     )
 }
-
 pub(super) fn touches_sift(root: *mut sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
     pg_try(|| crate::bm25::sift_query_touches_sift(root))
 }

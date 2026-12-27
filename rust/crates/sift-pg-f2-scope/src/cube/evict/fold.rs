@@ -1,6 +1,5 @@
 use super::unspill::{ensure_l1_excl, fold_months_leaves};
 use super::*;
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn merge_gran_tables(
     dst_all: *mut SiftScopeCubeAccC,
@@ -12,7 +11,6 @@ unsafe fn merge_gran_tables(
     gcr: &SiftScopeGranCubeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::try_status!(sift_rs_f2a_scube_merge(dst_all, gcr.all, gcr.map, err));
         if ht && !gcr.days.is_null() {
@@ -26,11 +24,6 @@ unsafe fn merge_gran_tables(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_fold_gran_l1_meas`.
-///
-/// # Safety
-/// `b`, `k`, and `gc` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
     b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -38,7 +31,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
     all_excl: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp, gcr) = {
             let v = bld_view(b.cast_mut());
@@ -50,7 +42,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
         let ht = sp.time_leaf >= 0;
         let (l1_all, l1_mo, l1_dy, l2_all, l2_mo) = if all_excl {
             crate::try_status!(sift_rs_f2a_sbld_ensure_excl(b, k, err));
-
             let l1e = (*k).l1_excl;
             let l2e = (*k).excl;
             (
@@ -96,11 +87,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_fold_gran_cube`.
-///
-/// # Safety
-/// `b`, `k`, and `gc` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
     b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -108,7 +94,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
     all_excl: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads view, spec, `gc`, and `k`.
     let (v, sp, gcr) = unsafe {
         let v = bld_view(b.cast_mut());
         let sp = bld_spec(&v);
@@ -118,20 +103,14 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
     let ht = sp.time_leaf >= 0;
     let l1_meas = sbld_l1_meas_only(&sp);
     let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-
     if l1_meas {
         if all_excl {
-            // SAFETY: ensures `k.l1_excl`.
             crate::try_status!(unsafe { ensure_l1_excl(&v, &sp, k, err) });
         }
-        // SAFETY: folds into L1-meas + L2.
         crate::try_status!(unsafe { sift_rs_f2a_sbld_fold_gran_l1_meas(b, k, gc, all_excl, err) });
     } else if all_excl {
-        // SAFETY: ensures `k.l1_excl` and merges excluded cube/months/days.
         crate::try_status!(unsafe { ensure_l1_excl(&v, &sp, k, err) });
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let l1e = unsafe { (*k).l1_excl };
-        // SAFETY: merges excluded cube/days/months into `l1e`.
         crate::try_status!(unsafe {
             merge_gran_tables(
                 &mut (*l1e).all,
@@ -145,7 +124,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
             )
         });
     } else {
-        // SAFETY: merges included cube/days/months into open L1 node.
         crate::try_status!(unsafe {
             merge_gran_tables(
                 &mut (*k).l1_all,
@@ -160,15 +138,12 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
         });
         if ht && !gcr.months.is_null() {
             if !rdm {
-                // Already merged by `merge_gran_tables`.
             } else if !gcr.all.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let allr = unsafe { &*gcr.all };
                 if allr.has_time
                     && (!sift_day_time_ok(allr.time_min) || !sift_day_time_ok(allr.time_max))
                 {
                     let min_mo = sift_scope_month_of(i64::MIN);
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     let ms_tab = unsafe { &*gcr.months };
                     for entry in
                         unsafe { sift_pg_base::guard::opt_slice(ms_tab.e, ms_tab.n as usize) }
@@ -180,7 +155,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
                             sift_scope_month_start(mo)
                         };
                         if !sift_day_time_ok(ms) {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                             crate::try_status!(unsafe {
                                 sift_rs_f2a_smonth_merge_cube(
                                     &mut (*k).l1_months,
@@ -197,34 +171,22 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
             }
         }
     }
-
     if ht && !gcr.months.is_null() {
-        // SAFETY: records month-map entries from `gc.months`.
         let (ms_tab, arr) = unsafe { (&*gcr.months, (*k).narrivals) };
         for i in 0..(ms_tab.n as usize) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let mo = unsafe { (*ms_tab.e.add(i)).month_id };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             crate::try_status!(unsafe { sift_rs_f2a_mmap_add(&mut (*k).mmap, mo, arr, err) });
         }
     } else if ht && !gcr.days.is_null() {
-        // SAFETY: records month-map entries from `gc.days`.
         let (ds_tab, arr) = unsafe { (&*gcr.days, (*k).narrivals) };
         for i in 0..(ds_tab.n as usize) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let day_id = unsafe { (*ds_tab.e.add(i)).day_id };
             let mo = sift_scope_month_of(sift_scope_day_start(day_id));
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             crate::try_status!(unsafe { sift_rs_f2a_mmap_add(&mut (*k).mmap, mo, arr, err) });
         }
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_sbld_fold_members`.
-///
-/// # Safety
-/// `b`, `rows`, `runs`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_fold_members(
     b: *mut crate::cube::abi::RustScopeBuild,
     rows: *const SiftScopeRowsC,
@@ -235,7 +197,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
     out: &mut *mut SiftMemberFoldC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp, rr) = {
             let v = bld_view(b);
@@ -246,7 +207,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
         let ht = sp.time_leaf >= 0;
         let l1_meas = sbld_l1_meas_only(&sp);
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-
         let mut fold_cx = *v.fold_cx_ptr;
         if fold_cx.is_null() {
             crate::try_status!(sift_f2a_allocset_create(
@@ -259,7 +219,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
         } else {
             sift_f2a_mcxt_reset(fold_cx);
         }
-
         let old_cx = sift_f2a_mcxt_switch(fold_cx);
         let folds = palloc_in(
             fold_cx,
@@ -267,7 +226,6 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
             true,
         )
         .cast::<SiftMemberFoldC>();
-
         let mut status = SiftStatus::Ok;
         for rn in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
             let mf = &mut *folds.add(rn.uid as usize);
@@ -341,13 +299,11 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                 break;
             }
         }
-
         if status.is_ok() {
             let mut add = 0u64;
             for mf in sift_pg_base::guard::opt_slice(folds, nuniq as usize) {
                 add += u64::from(mf.has_inc) + u64::from(mf.has_excl);
             }
-
             sift_f2a_bld_testing_fanout_folds(add);
             *out = folds;
         }
@@ -355,13 +311,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
         status
     }
 }
-
-/// FFI entrypoint for `sift_sbld_free_member_folds`.
-///
-/// # Safety
-/// `b` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: *mut crate::cube::abi::RustScopeBuild) {
-    // SAFETY: resets `b.fold_cx` if allocated.
     unsafe {
         let v = bld_view(b);
         let fold_cx = *v.fold_cx_ptr;
@@ -370,11 +320,6 @@ pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: *mut crate::cube::abi::RustS
         }
     }
 }
-
-/// FFI entrypoint for `sift_sbld_cut_excl_rows`.
-///
-/// # Safety
-/// `b`, `k`, and `rows` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
     b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -384,7 +329,6 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp, rr) = {
             let v = bld_view(b.cast_mut());
@@ -457,11 +401,6 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_sbld_cut_excl_l1_meas`.
-///
-/// # Safety
-/// `b`, `k`, `rows`, and `sel` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
     b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -471,7 +410,6 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (sp, rr) = {
             let v = bld_view(b.cast_mut());
@@ -542,7 +480,6 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
         SiftStatus::Ok
     }
 }
-
 #[inline]
 fn meas_mask_from_ne_bytes(b: [u8; size_of::<SiftMeasMaskC>()]) -> SiftMeasMaskC {
     let mut lo = [0u8; 8];
@@ -553,17 +490,11 @@ fn meas_mask_from_ne_bytes(b: [u8; size_of::<SiftMeasMaskC>()]) -> SiftMeasMaskC
         w: [u64::from_ne_bytes(lo), u64::from_ne_bytes(hi)],
     }
 }
-
-/// FFI entrypoint for `sift_sbld_l1_materialize`.
-///
-/// # Safety
-/// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (v, sp, kr) = {
             let v = bld_view(b);
@@ -578,7 +509,6 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
         let l1_meas = sbld_l1_meas_only(&sp);
         let ht = sp.time_leaf >= 0;
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-
         let buf =
             core::slice::from_raw_parts(kr.l1_rows.data.cast::<u8>(), kr.l1_rows.len as usize);
         let mut c = WireSlice::new(buf);
@@ -588,7 +518,6 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
         let mut dset_v = [0i64; SIFT_SCOPE_DSETS_CAP];
         let zero_v = 0i64;
         let one_null = 1u8;
-
         while c.pos < c.data.len() && !c.bad {
             let mut vm_bytes = [0u8; size_of::<SiftMeasMaskC>()];
             let mut sm_bytes = [0u8; size_of::<SiftMeasMaskC>()];
@@ -602,7 +531,6 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
             let dim_mask = (hdr_word & 0xFFFF) as u16;
             let hdr_flags = (hdr_word >> 16) as u16;
             let has_t = (hdr_flags & 1) != 0;
-
             let mut sr = MaybeUninit::<SiftScopeRowsC>::zeroed();
             let sr = sr.assume_init_mut();
             if has_t {
@@ -703,7 +631,6 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
                 ));
             }
         }
-
         let budget = *v.budget;
         let keep_cap = if budget < 2 * SIFT_L1_ROWBUF_FOLD_SMALL {
             BLCKSZ.max(budget / 16)

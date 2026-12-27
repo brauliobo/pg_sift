@@ -1,31 +1,4 @@
-//! C-ABI FFI cutover for:
-//! - `src/col/f2/scan/am.c`
-//! - `src/col/f2/scan/fetch.c` (15 zero-hook direct setters + bitmap/tuple/sink/endscan)
-//! - `src/col/f2/scan/part_answer.c`
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
 use crate::common::{err_failed, err_status, finish_out};
-use crate::leaf::pg::pdel_may_hit;
-use crate::leaf::pg::sift_f2_pred_nleaves;
-use crate::leaf::pg::sift_f2as_pg_pa_call_zone_sink;
-use crate::leaf::pg::sift_f2as_pg_pin_aux;
-use crate::scan::am_exec::{
-    pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl,
-    pa_prefetch_window_impl, pa_zones_check_impl, scan_ambeginscan_impl, scan_amendscan_impl,
-    scan_amgetbitmap_impl, scan_amrescan_impl, scan_sink_run_impl,
-};
-use crate::scan::bridge::CSiftTidIndexEntry;
-use crate::scan::frontier::CSiftF2Bound;
-use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_part::prune::SIFT_ZONE_NONE;
-use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
-use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
-use sift_pg_table::col::api::SiftColSchema;
-
-// Verified byte offsets in `IndexScanDescData` and `F2Scan` (`col/f2/scan/int.h`).
 use crate::consts::{
     OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_BRIDGE, OFF_S_GRAN_ARG, OFF_S_GRAN_SINK, OFF_S_GRANS,
     OFF_S_NPRED, OFF_S_NRET, OFF_S_NSINK_LEAVES, OFF_S_NSKIP_GENS, OFF_S_PART_DICT_SINK,
@@ -33,145 +6,114 @@ use crate::consts::{
     OFF_S_ROW_MASK, OFF_S_SINK, OFF_S_SINK_DICT, OFF_S_SINK_LEAVES, OFF_S_TID_RANGE,
     OFF_S_ZONE_SINK, OFF_SCAN_OPAQUE,
 };
+use crate::leaf::pg::{
+    pdel_may_hit, sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux,
+};
+use crate::scan::am_exec::{
+    pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl,
+    pa_prefetch_window_impl, pa_zones_check_impl, scan_ambeginscan_impl, scan_amendscan_impl,
+    scan_amgetbitmap_impl, scan_amrescan_impl, scan_sink_run_impl,
+};
+use crate::scan::bridge::CSiftTidIndexEntry;
+use crate::scan::frontier::CSiftF2Bound;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_part::prune::SIFT_ZONE_NONE;
+use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
+use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
+use sift_pg_table::col::api::SiftColSchema;
 const OFF_S_SINK_DEFERRED: usize = 117;
 const OFF_S_BRIDGE_SEEN: usize = 3960;
 const OFF_S_BRIDGE_SKIPPED: usize = 3968;
 const OFF_S_TID_LO: usize = 3992;
 const OFF_S_TID_HI: usize = 4000;
 const OFF_S_SKIP_GENS: usize = 4056;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2PartZone {
     pub min: i64,
     pub max: i64,
 }
-
 #[inline]
 unsafe fn scan_opaque(scan: *const c_void) -> *mut u8 {
-    // SAFETY: `IndexScanDescData.opaque` sits at verified offset `OFF_SCAN_OPAQUE`.
     unsafe { ptr::read(scan.byte_add(OFF_SCAN_OPAQUE).cast::<*mut u8>()) }
 }
-
 #[inline]
 unsafe fn set_at<T>(base: *mut u8, off: usize, v: T) {
-    // SAFETY: caller ensures `base` is a live `F2Scan *` and `off` matches C layout.
     unsafe { ptr::write(base.add(off).cast::<T>(), v) };
 }
-
 #[inline]
 unsafe fn get_at<T: Copy>(base: *const u8, off: usize) -> T {
-    // SAFETY: caller ensures `base` is a live `F2Scan *` and `off` matches C layout.
     unsafe { ptr::read(base.add(off).cast::<T>()) }
 }
-
 use crate::scan::bridge::sift_cdi_map_remaps;
-
 /* ---- 15 zero-hook direct F2Scan setter exports (`fetch.c`) ---- */
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_part_sink(
     scan: *mut c_void,
     part_sink: *const c_void,
 ) {
-    // SAFETY: writes `s->part_sink`.
     unsafe { set_at(scan_opaque(scan), OFF_S_PART_SINK, part_sink) };
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_part_dict_sink(
     scan: *mut c_void,
     sink: *const c_void,
 ) {
-    // SAFETY: writes `s->part_dict_sink`.
     unsafe { set_at(scan_opaque(scan), OFF_S_PART_DICT_SINK, sink) };
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_zone_sink(
     scan: *mut c_void,
     zone_sink: *const c_void,
 ) {
-    // SAFETY: writes `s->zone_sink`.
     unsafe { set_at(scan_opaque(scan), OFF_S_ZONE_SINK, zone_sink) };
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe fn sift_f2_scan_set_bound(
     scan: *mut c_void,
     sink_leaf: c_int,
     bound: *const CSiftF2Bound,
 ) {
-    // SAFETY: writes `s->bound` and `s->bound_sink_leaf`.
     unsafe {
         let s = scan_opaque(scan);
         set_at(s, OFF_S_BOUND, bound);
         set_at(s, OFF_S_BOUND_SINK_LEAF, sink_leaf);
     }
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_gran_sink(
     scan: *mut c_void,
     gran_sink: *const c_void,
     gran_arg: *mut c_void,
 ) {
-    // SAFETY: writes `s->gran_sink` and `s->gran_arg`.
     unsafe {
         let s = scan_opaque(scan);
         set_at(s, OFF_S_GRAN_SINK, gran_sink);
         set_at(s, OFF_S_GRAN_ARG, gran_arg);
     }
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_count_granules(
     scan: *mut c_void,
     counts: *mut c_void,
 ) {
-    // SAFETY: writes `s->grans`.
     unsafe { set_at(scan_opaque(scan), OFF_S_GRANS, counts) };
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_pin_win(scan: *mut c_void, win: *mut c_void) {
-    // SAFETY: writes `s->pinwin`.
     unsafe { set_at(scan_opaque(scan), OFF_S_PINWIN, win) };
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_dict_leaves(
     scan: *mut c_void,
     dict_leaf: *const bool,
 ) {
-    // SAFETY: writes `s->sink_dict`.
     unsafe { set_at(scan_opaque(scan), OFF_S_SINK_DICT, dict_leaf) };
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_deferred(scan: *mut c_void, deferred: bool) {
-    // SAFETY: writes `s->sink_deferred`.
     unsafe { set_at(scan_opaque(scan), OFF_S_SINK_DEFERRED, deferred) };
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub unsafe extern "C" fn sift_f2_scan_set_bridge(
     scan: *mut c_void,
     bridge: *const c_void,
     seen: *mut u64,
     skipped: *mut u64,
 ) {
-    // SAFETY: writes bridge fields on `F2Scan`.
     unsafe {
         let s = scan_opaque(scan);
         set_at(s, OFF_S_BRIDGE, bridge);
@@ -179,11 +121,7 @@ pub unsafe extern "C" fn sift_f2_scan_set_bridge(
         set_at(s, OFF_S_BRIDGE_SKIPPED, skipped);
     }
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_tid_range(scan: *mut c_void, lo: u64, hi: u64) {
-    // SAFETY: writes TID range fields on `F2Scan`.
     unsafe {
         let s = scan_opaque(scan);
         set_at(s, OFF_S_TID_RANGE, true);
@@ -191,51 +129,29 @@ pub(crate) unsafe extern "C" fn sift_f2_scan_set_tid_range(scan: *mut c_void, lo
         set_at(s, OFF_S_TID_HI, hi);
     }
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router: *const c_void) {
-    // SAFETY: writes `s->router`.
     unsafe { set_at(scan_opaque(scan), OFF_S_ROUTER, router) };
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_f2_scan_set_row_mask(scan: *mut c_void, mask: *const c_void) {
-    // SAFETY: writes `s->row_mask`.
     unsafe { set_at(scan_opaque(scan), OFF_S_ROW_MASK, mask) };
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 pub unsafe extern "C" fn sift_f2_scan_skip_parts(
     scan: *mut c_void,
     gens: *const u64,
     ngens: c_int,
 ) {
-    // SAFETY: writes `s->skip_gens` and `s->nskip_gens`.
     unsafe {
         let s = scan_opaque(scan);
         set_at(s, OFF_S_SKIP_GENS, gens);
         set_at(s, OFF_S_NSKIP_GENS, ngens);
     }
 }
-
-/// # Safety
-/// `scan` must be a valid `IndexScanDesc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_set_plan(scan: *mut c_void, plan: *const c_void) {
-    // SAFETY: writes `s->pinned_plan`.
     unsafe { set_at(scan_opaque(scan), OFF_S_PINNED_PLAN, plan) };
 }
-
 /* ---- Direct exports from `part_answer.c` ---- */
-
-/// Direct export of `sift_f2_pending_granule` (`part_answer.c`).
-///
-/// # Safety
-/// Pointers must be null or valid.
 pub unsafe fn sift_f2_pending_granule(
     cd_map: *const c_void,
     g: u32,
@@ -248,21 +164,14 @@ pub unsafe fn sift_f2_pending_granule(
     if tix.is_null() {
         return true;
     }
-    // SAFETY: pure non-throwing checks.
     unsafe { sift_cdi_map_remaps(cd_map, g) || pdel_may_hit(px, tix) }
 }
-
-/// Direct export of `sift_f2_scan_used_cols` (`part_answer.c`).
-///
-/// # Safety
-/// `s`, `schema`, `used`, and `all_used` must be valid pointers.
 pub unsafe fn sift_f2_scan_used_cols(
     s: *const HostF2Scan,
     schema: *const SiftColSchema,
     used: *mut bool,
     all_used: *mut bool,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || schema.is_null() || used.is_null() || all_used.is_null() {
             return 0;
@@ -277,9 +186,7 @@ pub unsafe fn sift_f2_scan_used_cols(
             get_at::<c_int>(base, OFF_S_NSINK_LEAVES),
         );
         let (ret_leaf, sch) = (base.add(OFF_S_RET_LEAF).cast::<c_int>(), &*schema);
-        let cols = sch.cols;
-        let mut n = 0i32;
-
+        let (cols, mut n) = (sch.cols, 0i32);
         for k in 0..npreds.max(0) as usize {
             let pred = preds.add(k);
             let col = (*pred).col;
@@ -326,11 +233,7 @@ pub unsafe fn sift_f2_scan_used_cols(
         n
     }
 }
-
 /* ---- Guarded Rust workers for `am.c`, `fetch.c`, `part_answer.c` ---- */
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_ambeginscan(
     index: *mut HostRel,
     nkeys: c_int,
@@ -338,12 +241,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_ambeginscan(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res = unsafe { scan_ambeginscan_impl(index, nkeys, norderbys, err) };
-    unsafe { finish_out(out, err, _res) }
+    unsafe {
+        let _res = scan_ambeginscan_impl(index, nkeys, norderbys, err);
+        finish_out(out, err, _res)
+    }
 }
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_amrescan(
     scan: *mut c_void,
     scankey: *mut c_void,
@@ -355,9 +257,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_amrescan(
     unsafe { scan_amrescan_impl(scan, scankey, nscankeys, orderbys, norderbys, err) };
     err_status(err)
 }
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_sink_run(
     scan: *mut HostF2Scan,
     sink: *const c_void,
@@ -370,21 +269,17 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_sink_run(
     unsafe { scan_sink_run_impl(scan, sink, arg, leaves, nleaves, maybe, err) };
     err_status(err)
 }
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_amgetbitmap(
     scan: *mut HostF2Scan,
     tbm: *mut c_void,
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res = unsafe { scan_amgetbitmap_impl(scan, tbm, err) };
-    unsafe { finish_out(out, err, _res) }
+    unsafe {
+        let _res = scan_amgetbitmap_impl(scan, tbm, err);
+        finish_out(out, err, _res)
+    }
 }
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_amendscan(
     scan: *mut c_void,
     err: *mut SiftErrBuf,
@@ -392,9 +287,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_amendscan(
     unsafe { scan_amendscan_impl(scan, err) };
     err_status(err)
 }
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_leaf_zone(
     ctx: *mut c_void,
     leaf: c_int,
@@ -403,12 +295,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_leaf_zone(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res = unsafe { pa_deferred_leaf_zone_impl(ctx, leaf, zone_out, nrows_out, err) };
-    unsafe { finish_out(out, err, _res) }
+    unsafe {
+        let _res = pa_deferred_leaf_zone_impl(ctx, leaf, zone_out, nrows_out, err);
+        finish_out(out, err, _res)
+    }
 }
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_load_elems(
     ctx: *mut c_void,
     leaf: c_int,
@@ -419,9 +310,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_load_elems(
     unsafe { pa_deferred_load_elems_impl(ctx, leaf, elems, nelems, err) };
     err_status(err)
 }
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_prefetch_window(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
@@ -462,9 +350,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_prefetch_window(
     }
     err_status(err)
 }
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_part_dicts_answer(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
@@ -474,12 +359,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_part_dicts_answer(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _res = unsafe { pa_part_dicts_answer_impl(rel, s, has_col_delta, pin, px, err) };
-    unsafe { finish_out(out, err, _res) }
+    unsafe {
+        let _res = pa_part_dicts_answer_impl(rel, s, has_col_delta, pin, px, err);
+        finish_out(out, err, _res)
+    }
 }
-
-/// # Safety
-/// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
     rel: *mut HostRel,
     s: *mut HostF2Scan,
@@ -490,7 +374,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = 'body: {
             let mut ng = 0u32;

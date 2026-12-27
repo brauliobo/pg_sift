@@ -1,11 +1,3 @@
-use crate::crt::host::pg;
-use core::cell::Cell;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
-
-use sift_abi::ffi::CRelFileLocator;
-
 use crate::abi::consts::{
     SIFT_DHASH_SHARDS, SIFT_LEASE_CLAIM_SHARDS, SIFT_LEASE_SLOTS, SIFT_RETIRED_SHARDS,
     SIFT_SHM_MANIFEST_SLOTS, SIFT_SHM_TID_LEASES, SIFT_SHM_TID_UNLEASED, SIFT_TID_DYN_MAX_CHUNKS,
@@ -13,56 +5,41 @@ use crate::abi::consts::{
 };
 use crate::abi::sift_types::CAdmitLedger;
 use crate::crt::dispatch::{sift_xact_callback, sift_xact_touch};
-use crate::crt::host::cb_sql::comb_lead_exit_cb;
-use crate::crt::host::cb_sql::lease_fill_exit_cb;
-use crate::crt::host::cb_sql::shm_budget_xact_cb;
-use crate::crt::host::pg_syms::LWLockConditionalAcquire;
-use crate::crt::host::pg_syms::LWLockInitialize;
-use crate::crt::host::pg_syms::MemoryContextDelete;
-use crate::crt::host::pg_syms::MyProcNumber;
-use crate::crt::host::pg_syms::before_shmem_exit;
-use crate::crt::host::pg_syms::dsa_detach;
-use crate::crt::host::pg_syms::dsa_get_total_size;
-use crate::crt::host::pg_syms::hash_bytes;
-use crate::crt::host::pg_syms::shm_layouts;
-use crate::crt::host::pg_syms::sift_dsm_try;
-use crate::crt::host::pg_syms::sift_pg_tranche_new;
-use crate::crt::host::pg_syms::sift_pg_tranche_register;
-use crate::crt::host::sift_shm_host_lwlock_acq;
-use crate::crt::host::sift_shm_host_lwlock_rel;
+use crate::crt::host::cb_sql::{comb_lead_exit_cb, lease_fill_exit_cb, shm_budget_xact_cb};
+use crate::crt::host::pg;
+use crate::crt::host::pg_syms::{
+    LWLockConditionalAcquire, LWLockInitialize, MemoryContextDelete, MyProcNumber,
+    before_shmem_exit, dsa_detach, dsa_get_total_size, hash_bytes, shm_layouts, sift_dsm_try,
+    sift_pg_tranche_new, sift_pg_tranche_register,
+};
+use crate::crt::host::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 use crate::csys::dsmreg_entry::sift_dsm_try_warm;
 use crate::csys::shm_dsmreg::sift_dsm_note_mapped_bytes;
-use crate::shm::dhash::CDHashCtrlView;
-use crate::shm::dhash::CDHashShardView;
-use crate::shm::lease::CLeaseSlotView;
-use crate::shm::lease::sift_lease_slot_count;
+use crate::shm::dhash::{CDHashCtrlView, CDHashShardView};
+use crate::shm::lease::{CLeaseSlotView, sift_lease_slot_count};
 use crate::shm::manifest_epoch::CBackendReaderView;
 use crate::shm::retired::CRetiredPoolsView;
-use crate::shm::tid::CShmTidLease;
-use crate::shm::tid::CTidDynShardView;
-use crate::shm::tid::CTidIdxView;
-use crate::shm::tid::CTidTableView;
-
+use crate::shm::tid::{CShmTidLease, CTidDynShardView, CTidIdxView, CTidTableView};
+use core::cell::Cell;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use sift_abi::ffi::CRelFileLocator;
 #[inline]
 pub(crate) fn type_align(align: usize, ptr: *mut c_void) -> *mut c_void {
     let a = align.max(1);
     (((ptr as usize) + (a - 1)) & !(a - 1)) as *mut c_void
 }
-
-// ---- Private DSM structs owned exclusively by Rust (`shm_host.c` & `par_host.c` replacements) ----
-
 #[repr(C, align(128))]
 struct CVmChanges {
     n: AtomicU64,
 }
-
 #[repr(C)]
 struct CTidTable {
     vm_changes: [CVmChanges; SIFT_SHM_MANIFEST_SLOTS],
     unleased: [AtomicU32; SIFT_SHM_TID_UNLEASED],
     lease: [CShmTidLease; SIFT_SHM_TID_LEASES],
 }
-
 #[repr(C, align(128))]
 struct CBackendReaders {
     lock: u8,
@@ -73,12 +50,10 @@ struct CBackendReaders {
     wide_epoch: u64,
     slots: [crate::shm::manifest_epoch::CStructReader; 8],
 }
-
 #[repr(C, align(128))]
 struct CStructEpochs {
     clock: AtomicU64,
 }
-
 #[repr(C, align(128))]
 struct CDsaCtrl {
     handle: u32,
@@ -87,7 +62,6 @@ struct CDsaCtrl {
     _pad: [u8; 3],
     users: u32,
 }
-
 #[repr(C, align(128))]
 struct CTidDynShard {
     grow_lock: [u8; 16], // LWLock
@@ -95,53 +69,40 @@ struct CTidDynShard {
     _pad: u32,
     chunk_dp: [AtomicU64; SIFT_TID_DYN_MAX_CHUNKS],
 }
-
 #[repr(C)]
 struct CTidDynCtrl {
     tranche: c_int,
     dsa: CDsaCtrl,
     shard: [CTidDynShard; SIFT_TID_DYN_SHARDS],
 }
-
 static PENDING_LEASE_NSLOTS: AtomicU32 = AtomicU32::new(SIFT_LEASE_SLOTS as u32);
 static EPOCH_LISTENER_ID: AtomicI32 = AtomicI32::new(-1);
-
 std::thread_local! {
     static TID_TABLE: Cell<*mut CTidTable> = const { Cell::new(ptr::null_mut()) };
     static TID_TRIED: Cell<bool> = const { Cell::new(false) };
-
     static EPOCHS_TBL: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static EPOCHS_ATTACHED: Cell<bool> = const { Cell::new(false) };
-
     static LEASE_TBL: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static LEASE_TRIED: Cell<bool> = const { Cell::new(false) };
-
     static DYN_CTRL: Cell<*mut CTidDynCtrl> = const { Cell::new(ptr::null_mut()) };
     static DYN_TRIED: Cell<bool> = const { Cell::new(false) };
     static DYN_AREA: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static DYN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static DYN_EXIT_REG: Cell<bool> = const { Cell::new(false) };
-
     static ADMIT_LEDGER: Cell<*mut CAdmitLedger> = const { Cell::new(ptr::null_mut()) };
     static ADMIT_TRIED: Cell<bool> = const { Cell::new(false) };
-
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
-
     static COMB_EXIT_REG: Cell<bool> = const { Cell::new(false) };
     static LEASE_FILL_REG: Cell<bool> = const { Cell::new(false) };
     static BUDGET_XACT_REG: Cell<bool> = const { Cell::new(false) };
 }
-
 unsafe extern "C" fn tid_table_init(ptr: *mut c_void, _arg: *mut c_void) {
-    // SAFETY: zeroes aligned `CTidTable`.
     unsafe {
         let t = type_align(128, ptr).cast::<CTidTable>();
         ptr::write_bytes(t, 0, 1);
     }
 }
-
 unsafe extern "C" fn epochs_init(ptr: *mut c_void, _arg: *mut c_void) {
-    // SAFETY: initializes `clock = 1` and all `MaxBackends` reader spinlocks.
     unsafe {
         let base = type_align(128, ptr);
         (*base.cast::<CStructEpochs>())
@@ -158,19 +119,15 @@ unsafe extern "C" fn epochs_init(ptr: *mut c_void, _arg: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn epoch_exit_cb(_code: c_int, _arg: usize) {
     crate::crt::host::shm::sift_crt_struct_epoch_clear();
 }
-
 unsafe extern "C" fn epoch_xact_cb(ev: c_int, _arg: *mut c_void) {
     if matches!(ev, 0 | 1 | 2 | 3) {
         crate::crt::host::shm::sift_crt_struct_epoch_clear();
     }
 }
-
 unsafe extern "C" fn lease_table_init(ptr: *mut c_void, _arg: *mut c_void) {
-    // SAFETY: initializes `SiftMetaLeaseTable` using exact C layout offsets from `shm_layouts()`.
     unsafe {
         let l = shm_layouts();
         let nslots = PENDING_LEASE_NSLOTS.load(Ordering::Relaxed) as usize;
@@ -180,7 +137,6 @@ unsafe extern "C" fn lease_table_init(ptr: *mut c_void, _arg: *mut c_void) {
         let tranche = sift_pg_tranche_new(c"sift_shm_lease".as_ptr());
         *base.cast::<c_int>() = tranche;
         *base.add(4).cast::<u32>() = nslots as u32;
-        // `claim_lock` sits at offset 8
         LWLockInitialize(base.add(8).cast(), tranche);
         for i in 0..SIFT_LEASE_CLAIM_SHARDS {
             LWLockInitialize(
@@ -193,9 +149,7 @@ unsafe extern "C" fn lease_table_init(ptr: *mut c_void, _arg: *mut c_void) {
                 .cast(),
             tranche,
         );
-        // Retired pools
         init_retired_pools(base.add(l.lease_retired_off).cast(), tranche);
-        // Slots (`slot[0..512]` and `extra[0..nslots-512]`)
         for i in 0..nslots {
             let sp = if i < SIFT_LEASE_SLOTS {
                 base.add(l.lease_slot_off + i * l.lease_slot_sz)
@@ -208,17 +162,12 @@ unsafe extern "C" fn lease_table_init(ptr: *mut c_void, _arg: *mut c_void) {
         }
     }
 }
-
 unsafe fn init_dhash_ctrl(ctrl: *mut c_void, tranche: c_int, key_sz: u32, val_sz: u32) {
-    // SAFETY: initializes `SiftShmDHashCtrl` header, DSA lock, and 64 shard locks using exact layout offsets.
     unsafe {
         let l = shm_layouts();
         ptr::write_bytes(ctrl.cast::<u8>(), 0, l.dhash_ctrl_sz);
-        // `key_size`, `val_size`, `tranche` are at the start of `SiftShmDHashCtrl`? Let's verify via view!
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_dhash_fields(ctrl, o.as_mut_ptr().cast());
-        // `o[1]` is `&ctrl->dsa.lock`! And `ctrl->tranche`, `ctrl->key_size`, `ctrl->val_size` are fields before `dsa`.
-        // Wait: `SiftShmDHashCtrl` has `{ int tranche; uint32 key_size; uint32 val_size; ... }` -> verify!
         *ctrl.cast::<c_int>() = tranche;
         *ctrl.byte_add(4).cast::<u32>() = key_sz;
         *ctrl.byte_add(8).cast::<u32>() = val_sz;
@@ -231,9 +180,7 @@ unsafe fn init_dhash_ctrl(ctrl: *mut c_void, tranche: c_int, key_sz: u32, val_sz
         }
     }
 }
-
 unsafe fn init_retired_pools(pools: *mut c_void, tranche: c_int) {
-    // SAFETY: initializes `SiftRetiredPools` shards, overflow dhash, and marks all 1024 slots empty (`n = -1`).
     unsafe {
         let l = shm_layouts();
         let base = pools.cast::<u8>();
@@ -241,7 +188,6 @@ unsafe fn init_retired_pools(pools: *mut c_void, tranche: c_int) {
         for s in 0..SIFT_RETIRED_SHARDS {
             LWLockInitialize(base.add(s * l.retired_shard_sz).cast(), tranche);
         }
-        // `RetiredOverflowVal` is 4 + 4 + 32*4 = 136 bytes (`int n; uint32 stamp; BlockNumber pages[32]`).
         init_dhash_ctrl(base.add(l.retired_ovf_off).cast(), tranche, 12, 136);
         let slots = base.add(l.retired_slot_off);
         let slot_sz = 12 + 4 + 4 + 32 * 4; // `RelFileLocator(12) + int n(4) + uint32 stamp(4) + BlockNumber[32](128)` = 148
@@ -250,9 +196,7 @@ unsafe fn init_retired_pools(pools: *mut c_void, tranche: c_int) {
         }
     }
 }
-
 unsafe extern "C" fn dyn_init(ptr: *mut c_void, _arg: *mut c_void) {
-    // SAFETY: initializes `CTidDynCtrl` DSM header and 64 shard locks.
     unsafe {
         let c = type_align(128, ptr).cast::<CTidDynCtrl>();
         ptr::write_bytes(c, 0, 1);
@@ -263,17 +207,13 @@ unsafe extern "C" fn dyn_init(ptr: *mut c_void, _arg: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn admit_ledger_init(ptr: *mut c_void, _arg: *mut c_void) {
-    // SAFETY: zeroes `CAdmitLedger`.
     unsafe {
         let l = type_align(128, ptr).cast::<CAdmitLedger>();
         ptr::write_bytes(l, 0, 1);
     }
 }
-
 fn dyn_ctrl_get() -> *mut CTidDynCtrl {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !DYN_TRIED.with(Cell::get) {
             DYN_TRIED.with(|c| c.set(true));
@@ -291,7 +231,6 @@ fn dyn_ctrl_get() -> *mut CTidDynCtrl {
         DYN_CTRL.with(Cell::get)
     }
 }
-
 pub(crate) fn tid_dyn_on_exit() {
     let area = DYN_AREA.with(Cell::get);
     let cx = DYN_CX.with(Cell::get);
@@ -299,7 +238,6 @@ pub(crate) fn tid_dyn_on_exit() {
     if area.is_null() || c.is_null() {
         return;
     }
-    // SAFETY: mirrors `dyn_leave` in `6.0:src/core/shm/tid_dyn.c`.
     unsafe {
         sift_shm_host_lwlock_acq((&raw mut (*c).dsa.lock).cast(), true);
         if (*c).dsa.users > 1 || (*c).dsa.pinned {
@@ -314,7 +252,6 @@ pub(crate) fn tid_dyn_on_exit() {
             return;
         }
         sift_shm_host_lwlock_rel((&raw mut (*c).dsa.lock).cast());
-
         for s in 0..SIFT_TID_DYN_SHARDS {
             sift_shm_host_lwlock_acq((&raw mut (*c).shard[s].grow_lock).cast(), true);
         }
@@ -352,11 +289,8 @@ pub(crate) fn tid_dyn_on_exit() {
         }
     }
 }
-
-/// Looks up `pg_class.relam` for `relid` without throwing (`0` if missing).
 pub(crate) fn relid_relam(relid: u32) -> u32 {
     let mut o = [0u64; 5];
-
     unsafe {
         if pg::sift_crt_pg_rel_info(relid, o.as_mut_ptr()) == 0 {
             return 0;
@@ -367,47 +301,34 @@ pub(crate) fn relid_relam(relid: u32) -> u32 {
         am
     }
 }
-
-///
-/// # Safety
-/// Caller must pass pointers and arguments valid for `op`.
 #[inline]
-
 unsafe extern "C" fn shm_exit_trampoline(code: c_int, arg: usize) {
     crate::crt::host::shm_budget::sift_crt_shm_before_exit_dispatch(code, arg as c_int);
 }
-
 unsafe extern "C" fn dhash_exit_cb(_code: c_int, arg: usize) {
-    // SAFETY: detaches dhash local attachment on backend exit.
     unsafe { crate::shm::dhash::sift_shm_dhash_detach(arg as *mut _) };
 }
-
 unsafe extern "C" fn dyn_exit_cb(_code: c_int, _arg: usize) {
     tid_dyn_on_exit();
 }
-
 pub(crate) unsafe fn shm_loc_hash(p0: *const c_void) -> u64 {
     unsafe { u64::from(hash_bytes(p0.cast(), 12)) }
 }
-
 pub(crate) unsafe fn shm_xact_track(p0: *const c_void) -> u64 {
     unsafe {
         crate::crt::ops_inspect::sift_xact_track_file(p0.cast());
         0
     }
 }
-
 pub(crate) unsafe fn shm_lwlock_try(p0: *const c_void) -> u64 {
     unsafe { u64::from(LWLockConditionalAcquire(p0.cast_mut(), 0)) }
 }
-
 pub(crate) unsafe fn shm_dsa_detach(p0: *const c_void) -> u64 {
     unsafe {
         dsa_detach(p0.cast_mut().cast());
         0
     }
 }
-
 pub(crate) fn shm_tid_reg() -> u64 {
     unsafe {
         if !TID_TRIED.with(Cell::get) {
@@ -424,7 +345,6 @@ pub(crate) fn shm_tid_reg() -> u64 {
         TID_TABLE.with(Cell::get) as usize as u64
     }
 }
-
 pub(crate) fn shm_ledger_get() -> u64 {
     unsafe {
         if !ADMIT_TRIED.with(Cell::get) {
@@ -442,7 +362,6 @@ pub(crate) fn shm_ledger_get() -> u64 {
         ADMIT_LEDGER.with(Cell::get) as usize as u64
     }
 }
-
 pub(crate) fn shm_epoch_attach() -> u64 {
     unsafe {
         if !EPOCHS_ATTACHED.with(Cell::get) {
@@ -462,7 +381,6 @@ pub(crate) fn shm_epoch_attach() -> u64 {
         u64::from(!EPOCHS_TBL.with(Cell::get).is_null())
     }
 }
-
 pub(crate) unsafe fn shm_epoch_info(p0: *const c_void) -> u64 {
     unsafe {
         let out = &mut *p0.cast_mut().cast::<crate::crt::host::shm::CEpochInfo>();
@@ -484,7 +402,6 @@ pub(crate) unsafe fn shm_epoch_info(p0: *const c_void) -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn shm_epoch_view(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let readers = p0.cast::<u8>().add(core::mem::size_of::<CStructEpochs>());
@@ -502,12 +419,10 @@ pub(crate) unsafe fn shm_epoch_view(p0: *const c_void, p1: *const c_void, i0: i6
         0
     }
 }
-
 pub(crate) fn shm_epoch_xact_touch() -> u64 {
     sift_xact_touch();
     0
 }
-
 pub(crate) unsafe fn shm_epoch_rel_loc(p0: *const c_void, p1: *const c_void) -> u64 {
     unsafe {
         let mut o = [0u32; 5];
@@ -519,7 +434,6 @@ pub(crate) unsafe fn shm_epoch_rel_loc(p0: *const c_void, p1: *const c_void) -> 
         0
     }
 }
-
 pub(crate) unsafe fn shm_dhash_ctrl_v(p0: *const c_void, p1: *const c_void) -> u64 {
     unsafe {
         let mut o = [ptr::null_mut::<c_void>(); 6];
@@ -536,7 +450,6 @@ pub(crate) unsafe fn shm_dhash_ctrl_v(p0: *const c_void, p1: *const c_void) -> u
         0
     }
 }
-
 pub(crate) unsafe fn shm_dhash_sh_v(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let l = shm_layouts();
@@ -552,7 +465,6 @@ pub(crate) unsafe fn shm_dhash_sh_v(p0: *const c_void, p1: *const c_void, i0: i6
         0
     }
 }
-
 pub(crate) unsafe fn shm_dhash_ctrl_init(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let packed = *p1.cast::<u64>();
@@ -565,7 +477,6 @@ pub(crate) unsafe fn shm_dhash_ctrl_init(p0: *const c_void, p1: *const c_void, i
         0
     }
 }
-
 pub(crate) unsafe fn shm_dhash_attach(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let pair = core::slice::from_raw_parts(p1.cast::<*mut c_void>(), 2);
@@ -604,7 +515,6 @@ pub(crate) unsafe fn shm_dhash_attach(p0: *const c_void, p1: *const c_void, i0: 
         1
     }
 }
-
 pub(crate) unsafe fn shm_comb_qview(p0: *const c_void, p1: *const c_void) -> u64 {
     unsafe {
         let mut o = [ptr::null_mut::<c_void>(); 6];
@@ -618,7 +528,6 @@ pub(crate) unsafe fn shm_comb_qview(p0: *const c_void, p1: *const c_void) -> u64
         0
     }
 }
-
 pub(crate) unsafe fn shm_comb_qinit(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         ptr::write_bytes(p0.cast_mut().cast::<u8>(), 0, 128);
@@ -629,7 +538,6 @@ pub(crate) unsafe fn shm_comb_qinit(p0: *const c_void, i0: i64) -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn shm_comb_gather(
     _arena: *const crate::shm::combiner::CCombArena,
     p1: *const c_void,
@@ -685,7 +593,6 @@ pub(crate) unsafe fn shm_comb_gather(
         0
     }
 }
-
 pub(crate) fn shm_comb_reg_exit() -> u64 {
     unsafe {
         if !COMB_EXIT_REG.with(Cell::get) {
@@ -695,7 +602,6 @@ pub(crate) fn shm_comb_reg_exit() -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn shm_ret_view(p0: *const c_void, p1: *const c_void) -> u64 {
     unsafe {
         let l = shm_layouts();
@@ -708,7 +614,6 @@ pub(crate) unsafe fn shm_ret_view(p0: *const c_void, p1: *const c_void) -> u64 {
         0
     }
 }
-
 pub(crate) unsafe fn shm_ret_shard(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let l = shm_layouts();
@@ -722,7 +627,6 @@ pub(crate) unsafe fn shm_ret_shard(p0: *const c_void, p1: *const c_void, i0: i64
         0
     }
 }
-
 pub(crate) unsafe fn shm_ret_ovf_attach(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let l = shm_layouts();
@@ -754,7 +658,6 @@ pub(crate) unsafe fn shm_ret_ovf_attach(p0: *const c_void, i0: i64) -> u64 {
         }
     }
 }
-
 pub(crate) fn shm_lease_reg() -> u64 {
     unsafe {
         if LEASE_TBL.with(Cell::get).is_null() && !LEASE_TRIED.with(Cell::get) {
@@ -777,11 +680,9 @@ pub(crate) fn shm_lease_reg() -> u64 {
         LEASE_TBL.with(Cell::get) as usize as u64
     }
 }
-
 pub(crate) unsafe fn shm_lease_nslots(p0: *const c_void) -> u64 {
     unsafe { u64::from(*p0.cast::<u8>().add(4).cast::<u32>()) }
 }
-
 pub(crate) unsafe fn shm_lease_slot_at(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let l = shm_layouts();
@@ -795,7 +696,6 @@ pub(crate) unsafe fn shm_lease_slot_at(p0: *const c_void, i0: i64) -> u64 {
         sp as usize as u64
     }
 }
-
 pub(crate) unsafe fn shm_lease_slot_v(p0: *const c_void, p1: *const c_void) -> u64 {
     unsafe {
         let mut v = [ptr::null_mut::<c_void>(); 13];
@@ -817,7 +717,6 @@ pub(crate) unsafe fn shm_lease_slot_v(p0: *const c_void, p1: *const c_void) -> u
         0
     }
 }
-
 pub(crate) unsafe fn shm_lease_claim_lk(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let l = shm_layouts();
@@ -826,14 +725,12 @@ pub(crate) unsafe fn shm_lease_claim_lk(p0: *const c_void, i0: i64) -> u64 {
             .add(l.lease_claim_off + (i0 as usize) * l.claim_shard_sz) as usize as u64
     }
 }
-
 pub(crate) unsafe fn shm_lease_ret_ptr(p0: *const c_void) -> u64 {
     unsafe {
         let l = shm_layouts();
         p0.cast_mut().cast::<u8>().add(l.lease_retired_off) as usize as u64
     }
 }
-
 pub(crate) fn shm_lease_fill_exit() -> u64 {
     unsafe {
         if !LEASE_FILL_REG.with(Cell::get) {
@@ -843,11 +740,9 @@ pub(crate) fn shm_lease_fill_exit() -> u64 {
         0
     }
 }
-
 pub(crate) fn shm_lease_ret_pause() -> u64 {
     0
 }
-
 pub(crate) unsafe fn shm_tid_tbl_v(p0: *const c_void) -> u64 {
     unsafe {
         let t = crate::crt::host::leaf::queries::shm_tid_reg() as usize as *mut CTidTable;
@@ -862,7 +757,6 @@ pub(crate) unsafe fn shm_tid_tbl_v(p0: *const c_void) -> u64 {
         1
     }
 }
-
 pub(crate) unsafe fn shm_tid_idx_v(p0: *const c_void) -> u64 {
     unsafe {
         let lt = crate::crt::host::leaf::queries::shm_lease_reg() as usize as *mut u8;
@@ -882,11 +776,9 @@ pub(crate) unsafe fn shm_tid_idx_v(p0: *const c_void) -> u64 {
         1
     }
 }
-
 pub(crate) fn shm_tid_dyn_ready() -> u64 {
     u64::from(!dyn_ctrl_get().is_null())
 }
-
 pub(crate) fn shm_tid_dyn_area(i0: i64) -> u64 {
     unsafe {
         let cur = DYN_AREA.with(Cell::get);
@@ -921,7 +813,6 @@ pub(crate) fn shm_tid_dyn_area(i0: i64) -> u64 {
         a as usize as u64
     }
 }
-
 pub(crate) unsafe fn shm_tid_dyn_sh_v(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let c = dyn_ctrl_get();
@@ -936,7 +827,6 @@ pub(crate) unsafe fn shm_tid_dyn_sh_v(p0: *const c_void, i0: i64) -> u64 {
         1
     }
 }
-
 pub(crate) unsafe fn shm_tid_dyn_note(p0: *const c_void) -> u64 {
     unsafe {
         sift_dsm_note_mapped_bytes(
@@ -946,21 +836,18 @@ pub(crate) unsafe fn shm_tid_dyn_note(p0: *const c_void) -> u64 {
         0
     }
 }
-
 pub(crate) fn shm_ensure_exit(i0: i64) -> u64 {
     unsafe {
         before_shmem_exit(shm_exit_trampoline, i0 as usize);
         0
     }
 }
-
 pub(crate) fn shm_exit_after_conn(i0: i64) -> u64 {
     unsafe {
         before_shmem_exit(shm_exit_trampoline, i0 as usize);
         0
     }
 }
-
 pub(crate) fn shm_budget_reg_xact() -> u64 {
     if !BUDGET_XACT_REG.with(Cell::get) {
         BUDGET_XACT_REG.with(|c| c.set(true));

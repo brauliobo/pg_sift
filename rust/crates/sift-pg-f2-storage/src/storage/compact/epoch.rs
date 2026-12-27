@@ -1,10 +1,11 @@
-//! C-ABI FFI exports replacing `src/col/f2/compact/epoch.c`, backed by
-//! `sift-f2-compact::epoch`.
-
+use crate::c::{sift_host_alloc, sift_host_free};
+pub use crate::f2::storage::abi::SiftZone;
+use crate::f2::storage::abi::{PG_MAX_ALLOC_SIZE, SiftPartDesc};
+use crate::f2::storage::compact::core::SiftCompactCut;
+use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_copy_row;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_ZONE_NONE;
-
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_compact::epoch::{
     CompactCut, EpochKind, SIFT_EPOCH_JOIN_MAX, SIFT_EPOCH_NULL, bounds_hold, epoch_of,
@@ -13,28 +14,15 @@ use sift_f2_compact::epoch::{
 use sift_f2_wire::tags::{
     SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_TIME_HOT,
 };
-
-use crate::c::{sift_host_alloc, sift_host_free};
-use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_copy_row;
-
-pub use crate::f2::storage::abi::SiftZone;
-use crate::f2::storage::abi::{PG_MAX_ALLOC_SIZE, SiftPartDesc};
-use crate::f2::storage::compact::core::SiftCompactCut;
-
 const SIFT_PREAGG_SHARE_SIZE: usize = 13_544;
 const SIFT_PREAGG_SHARE_SLACK_OFF: usize = 13_528;
-
-/// Minimal view of `SiftPartSpec` exposing `time_cols` at offset 92.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPartSpecView {
     pub _pad0: [u8; 92],
     pub time_cols: [i16; 2],
 }
-
 const _: () = assert!(core::mem::offset_of!(SiftPartSpecView, time_cols) == 92);
-
-/// Minimal view of `SiftRowBuf` exposing `n`, `xmin`, `cmin`, `i`, `isnull`, `mem_bytes`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRowBufView {
@@ -50,14 +38,12 @@ pub struct SiftRowBufView {
     pub _pad4: [u8; 96],
     pub mem_bytes: usize,
 }
-
 const _: () = assert!(core::mem::offset_of!(SiftRowBufView, n) == 16);
 const _: () = assert!(core::mem::offset_of!(SiftRowBufView, xmin) == 32);
 const _: () = assert!(core::mem::offset_of!(SiftRowBufView, cmin) == 40);
 const _: () = assert!(core::mem::offset_of!(SiftRowBufView, i) == 64);
 const _: () = assert!(core::mem::offset_of!(SiftRowBufView, isnull) == 96);
 const _: () = assert!(core::mem::offset_of!(SiftRowBufView, mem_bytes) == 200);
-
 /// C-ABI mirror of `SiftEpochSinkSlot` in `src/col/f2/f2.h` (104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -69,9 +55,7 @@ pub struct SiftEpochSinkSlot {
     pub join_count: c_int,
     pub join_bytes: u64,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftEpochSinkSlot>() == 104);
-
 /// C-ABI mirror of `SiftEpochSink` in `src/col/f2/f2.h` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -84,9 +68,7 @@ pub struct SiftEpochSink {
     pub ht: *mut c_int,
     pub ht_cap: c_int,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftEpochSink>() == 48);
-
 /// C-ABI mirror of `SiftHybEpochInfo` in `src/col/f2/f2.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -97,9 +79,7 @@ pub struct SiftHybEpochInfo {
     pub has_rew: bool,
     pub cross_granule: bool,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftHybEpochInfo>() == 24);
-
 /// C-ABI mirror of `SiftHybEpochs` in `src/col/f2/f2.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -110,12 +90,9 @@ pub struct SiftHybEpochs {
     pub ht: *mut c_int,
     pub ht_cap: c_int,
 }
-
 const _: () = assert!(core::mem::size_of::<SiftHybEpochs>() == 32);
-
 pub type SiftEpochNewRbFn =
     unsafe extern "C" fn(ctx: *mut c_void, spec: *const SiftPartSpecView) -> *mut SiftRowBufView;
-
 #[inline]
 const fn u32_to_epoch_kind(v: u32) -> EpochKind {
     match v {
@@ -127,7 +104,6 @@ const fn u32_to_epoch_kind(v: u32) -> EpochKind {
         _ => EpochKind::None,
     }
 }
-
 #[inline]
 const fn epoch_kind_to_u32(k: EpochKind) -> u32 {
     match k {
@@ -139,7 +115,6 @@ const fn epoch_kind_to_u32(k: EpochKind) -> u32 {
         EpochKind::Year => 5,
     }
 }
-
 #[inline]
 fn to_rust_cut(c: &SiftCompactCut) -> CompactCut {
     CompactCut {
@@ -151,7 +126,6 @@ fn to_rust_cut(c: &SiftCompactCut) -> CompactCut {
         time_unit: c.time_unit,
     }
 }
-
 #[inline]
 const fn hash_i64(v: i64) -> u32 {
     let mut x = v as u64;
@@ -162,20 +136,15 @@ const fn hash_i64(v: i64) -> u32 {
     x ^= x >> 33;
     x as u32
 }
-
-/// # Safety
-/// `spec` is null or a NUL-terminated C string; `kind` and `mult` are null or valid writable pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_parse(
     spec: *const c_char,
     kind: *mut u32,
     mult: *mut u32,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_pg_base::guard::write_opt(kind, 0);
         sift_pg_base::guard::write_opt(mult, 1);
-
         if spec.is_null() {
             return ptr::null();
         }
@@ -188,7 +157,6 @@ pub unsafe extern "C" fn sift_epoch_parse(
                     *kind = epoch_kind_to_u32(k);
                 }
                 sift_pg_base::guard::write_opt(mult, m);
-
                 ptr::null()
             }
             Err(err) => {
@@ -204,38 +172,29 @@ pub unsafe extern "C" fn sift_epoch_parse(
         }
     }
 }
-
-/// # Safety
-/// `cut` is null or valid; `spec` is valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_cut_splits(
     cut: *const SiftCompactCut,
     spec: *const SiftPartSpecView,
 ) -> bool {
-    // SAFETY: caller passes valid pointers (or null for `cut`).
-    let (Some(cr), Some(sr)) = (unsafe { cut.as_ref() }, unsafe { spec.as_ref() }) else {
-        return false;
-    };
-    let s = cr.slot as usize;
-    if s >= sr.time_cols.len() || sr.time_cols[s] <= 0 {
-        return false;
+    unsafe {
+        let (Some(cr), Some(sr)) = (cut.as_ref(), spec.as_ref()) else {
+            return false;
+        };
+        let s = cr.slot as usize;
+        if s >= sr.time_cols.len() || sr.time_cols[s] <= 0 {
+            return false;
+        }
+        cr.epoch_kind != 0 || cr.at != i64::MIN
     }
-    cr.epoch_kind != 0 || cr.at != i64::MIN
 }
-
-/// # Safety
-/// `cut` must point to a valid `SiftCompactCut`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_of(cut: *const SiftCompactCut, val: i64) -> i64 {
-    // SAFETY: caller passes a valid `SiftCompactCut`.
     let Some(cr) = (unsafe { cut.as_ref() }) else {
         return 0;
     };
     epoch_of(&to_rust_cut(cr), val)
 }
-
-/// # Safety
-/// `cut`, `spec`, and `rb` must be valid; `0 <= r < rb.n`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_of_row(
     cut: *const SiftCompactCut,
@@ -243,7 +202,6 @@ pub unsafe extern "C" fn sift_epoch_of_row(
     rb: *const SiftRowBufView,
     r: c_int,
 ) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(cr), Some(sr), Some(rbr)) = (cut.as_ref(), spec.as_ref(), rb.as_ref()) else {
             return 0;
@@ -256,8 +214,7 @@ pub unsafe extern "C" fn sift_epoch_of_row(
         if c < 0 || r < 0 || rbr.isnull.is_null() || rbr.i.is_null() {
             return 0;
         }
-        let ci = c as usize;
-        let ri = r as usize;
+        let (ci, ri) = (c as usize, r as usize);
         let is_null = *(*rbr.isnull.add(ci)).add(ri);
         if cr.epoch_kind == 0 {
             if cr.at == i64::MIN || is_null {
@@ -273,9 +230,6 @@ pub unsafe extern "C" fn sift_epoch_of_row(
         epoch_of(&to_rust_cut(cr), v)
     }
 }
-
-/// # Safety
-/// `cut`, `z`, and `ok` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_of_granule(
     cut: *const SiftCompactCut,
@@ -283,7 +237,6 @@ pub unsafe extern "C" fn sift_epoch_of_granule(
     nrows: u16,
     ok: *mut bool,
 ) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ok.is_null() {
             return 0;
@@ -328,9 +281,6 @@ pub unsafe extern "C" fn sift_epoch_of_granule(
         }
     }
 }
-
-/// # Safety
-/// `p`, `cut`, and `epoch_out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_of_part(
     p: *const SiftPartDesc,
@@ -338,7 +288,6 @@ pub unsafe extern "C" fn sift_epoch_of_part(
     bounds_hold_flag: bool,
     epoch_out: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(pr), Some(cr), Some(eout)) = (p.as_ref(), cut.as_ref(), epoch_out.as_mut())
         else {
@@ -385,70 +334,57 @@ pub unsafe extern "C" fn sift_epoch_of_part(
         true
     }
 }
-
-/// # Safety
-/// `p` is valid; `cut` is null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_part_aged(
     p: *const SiftPartDesc,
     cut: *const SiftCompactCut,
     bounds_hold_flag: bool,
 ) -> bool {
-    // SAFETY: caller passes valid pointers (or null for `cut`).
-    let (Some(pr), Some(cr)) = (unsafe { p.as_ref() }, unsafe { cut.as_ref() }) else {
-        return false;
-    };
-    let s = cr.slot as usize;
-    let has = if s == 0 {
-        SIFT_PART_FLAG_HAS_TIME0
-    } else {
-        SIFT_PART_FLAG_HAS_TIME1
-    };
-    if !cr.tier
-        || cr.at == i64::MIN
-        || !bounds_hold_flag
-        || (u32::from(pr.flags) & SIFT_PART_FLAG_TIME_HOT) == 0
-        || (u32::from(pr.flags) & has) == 0
-    {
-        return false;
+    unsafe {
+        let (Some(pr), Some(cr)) = (p.as_ref(), cut.as_ref()) else {
+            return false;
+        };
+        let s = cr.slot as usize;
+        let has = if s == 0 {
+            SIFT_PART_FLAG_HAS_TIME0
+        } else {
+            SIFT_PART_FLAG_HAS_TIME1
+        };
+        if !cr.tier
+            || cr.at == i64::MIN
+            || !bounds_hold_flag
+            || (u32::from(pr.flags) & SIFT_PART_FLAG_TIME_HOT) == 0
+            || (u32::from(pr.flags) & has) == 0
+        {
+            return false;
+        }
+        if pr.time_min[s] > pr.time_max[s] {
+            return cr.epoch_kind != 0;
+        }
+        if cr.epoch_kind == 0 {
+            return pr.time_max[s] < cr.at;
+        }
+        let rc = to_rust_cut(cr);
+        epoch_of(&rc, pr.time_max[s]) < epoch_of(&rc, cr.at)
     }
-    if pr.time_min[s] > pr.time_max[s] {
-        return cr.epoch_kind != 0;
-    }
-    if cr.epoch_kind == 0 {
-        return pr.time_max[s] < cr.at;
-    }
-    let rc = to_rust_cut(cr);
-    epoch_of(&rc, pr.time_max[s]) < epoch_of(&rc, cr.at)
 }
-
-/// # Safety
-/// `cut` is null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_bounds_hold(
     cut: *const SiftCompactCut,
     dirty_time: u16,
 ) -> bool {
-    // SAFETY: caller passes null or valid `cut`.
     let Some(cr) = (unsafe { cut.as_ref() }) else {
         return true;
     };
     bounds_hold(Some(&to_rust_cut(cr)), dirty_time)
 }
-
-/// # Safety
-/// `cut` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_part_flag(cut: *const SiftCompactCut, epoch_id: i64) -> u32 {
-    // SAFETY: caller passes valid `cut`.
     let Some(cr) = (unsafe { cut.as_ref() }) else {
         return 0;
     };
     u32::from(part_flag(&to_rust_cut(cr), epoch_id))
 }
-
-// ---- open-addressed int64 -> index hash table matching `epoch.c` ----
-
 unsafe fn ht_rebuild(
     ht_p: &mut *mut c_int,
     ht_cap_p: &mut c_int,
@@ -457,7 +393,6 @@ unsafe fn ht_rebuild(
     n: usize,
     cx: *mut HostMemCtx,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut ncap = 64usize;
         while ncap < n * 2 {
@@ -494,7 +429,6 @@ unsafe fn ht_rebuild(
         *ht_cap_p = ncap as c_int;
     }
 }
-
 unsafe fn ht_append(
     ht: &mut *mut c_int,
     cap: &mut c_int,
@@ -503,7 +437,6 @@ unsafe fn ht_append(
     n: usize,
     cx: *mut HostMemCtx,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ht.is_null() && n <= 16 {
             return;
@@ -522,7 +455,6 @@ unsafe fn ht_append(
         table[pos] = (n - 1) as c_int;
     }
 }
-
 unsafe fn ht_lookup(
     ht: *const c_int,
     ht_cap: c_int,
@@ -531,7 +463,6 @@ unsafe fn ht_lookup(
     n: usize,
     key: i64,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ht.is_null() {
             for i in 0..n {
@@ -556,7 +487,6 @@ unsafe fn ht_lookup(
         -1
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn epoch_ensure_raw(
     ht: &mut *mut c_int,
@@ -568,7 +498,6 @@ unsafe fn epoch_ensure_raw(
     cx: *mut HostMemCtx,
     epoch_id: i64,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = (*nbuckets).max(0) as usize;
         let idx = ht_lookup(*ht, *ht_cap, *items, elem_sz, n, epoch_id);
@@ -605,9 +534,6 @@ unsafe fn epoch_ensure_raw(
         out_idx
     }
 }
-
-/// # Safety
-/// `es` must point to a valid `SiftEpochSink`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_sink_init(
     es: *mut SiftEpochSink,
@@ -617,7 +543,6 @@ pub unsafe extern "C" fn sift_epoch_sink_init(
     if es.is_null() {
         return;
     }
-    // SAFETY: `es` is valid.
     unsafe {
         *es = SiftEpochSink {
             items: ptr::null_mut(),
@@ -630,11 +555,7 @@ pub unsafe extern "C" fn sift_epoch_sink_init(
         };
     }
 }
-
-/// # Safety
-/// `es` must point to a valid `SiftEpochSink`.
 pub unsafe fn sift_epoch_sink_ensure(es: *mut SiftEpochSink, epoch_id: i64) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(esr) = es.as_mut() else {
             return -1;
@@ -654,14 +575,10 @@ pub unsafe fn sift_epoch_sink_ensure(es: *mut SiftEpochSink, epoch_id: i64) -> c
         idx
     }
 }
-
-/// # Safety
-/// `es` and `slot` must be valid.
 pub(crate) unsafe fn sift_epoch_sink_preagg(
     es: *mut SiftEpochSink,
     slot: *mut SiftEpochSinkSlot,
 ) -> *mut c_void {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(esr), Some(sr)) = (es.as_mut(), slot.as_mut()) else {
             return ptr::null_mut();
@@ -679,20 +596,15 @@ pub(crate) unsafe fn sift_epoch_sink_preagg(
             if p.is_null() {
                 return ptr::null_mut();
             }
-
             ptr::write(
                 p.byte_add(SIFT_PREAGG_SHARE_SLACK_OFF).cast::<u64>(),
                 esr.slack,
             );
-
             sr.preagg = p;
         }
         sr.preagg
     }
 }
-
-/// # Safety
-/// All pointers and callback must satisfy `sift_epoch_split_rb` in `col/f2/compact/epoch.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_split_rb(
     cut: *const SiftCompactCut,
@@ -703,7 +615,6 @@ pub unsafe extern "C" fn sift_epoch_split_rb(
     rb_ctx: *mut c_void,
     single_ep: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (Some(src_r), Some(es_r), Some(sep)) = (src.as_ref(), es.as_mut(), single_ep.as_mut())
         else {
@@ -741,28 +652,19 @@ pub unsafe extern "C" fn sift_epoch_split_rb(
         true
     }
 }
-
-/// # Safety
-/// `he` must point to a valid `SiftHybEpochs`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hyb_epochs_init(he: *mut SiftHybEpochs) {
     if !he.is_null() {
-        // SAFETY: `he` is valid; zero-init clears all pointers and counters.
         unsafe { ptr::write_bytes(he, 0, 1) };
     }
 }
-
-/// # Safety
-/// `he` must point to a valid `SiftHybEpochs`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hyb_epochs_find(he: *const SiftHybEpochs, epoch_id: i64) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(her) = he.as_ref() else {
             return -1;
         };
         let n = her.nbuckets.max(0) as usize;
-
         ht_lookup(
             her.ht,
             her.ht_cap,
@@ -773,12 +675,8 @@ pub unsafe extern "C" fn sift_hyb_epochs_find(he: *const SiftHybEpochs, epoch_id
         )
     }
 }
-
-/// # Safety
-/// `he` must point to a valid `SiftHybEpochs`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hyb_epochs_ensure(he: *mut SiftHybEpochs, epoch_id: i64) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(her) = he.as_mut() else {
             return -1;

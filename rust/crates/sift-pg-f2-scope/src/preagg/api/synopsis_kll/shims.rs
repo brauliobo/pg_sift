@@ -1,7 +1,4 @@
-//! Inline self-FFI cast adapters for `synopsis_kll`.
-
 use super::*;
-
 pub(super) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_derived_identity(
@@ -32,13 +29,8 @@ pub(super) unsafe fn sift_host_preagg_kll_open(
         )
     }
 }
-
+pub(super) use crate::f2::preagg::api::am::{sift_part_open_desc, sift_part_read_section_bytes};
 pub(super) use crate::f2::preagg::api::engine_v2::sift_part_section_length;
-
-pub(super) use crate::f2::preagg::api::am::sift_part_read_section_bytes;
-
-pub(super) use crate::f2::preagg::api::am::sift_part_open_desc;
-
 #[inline]
 pub(super) unsafe fn sift_col_meta_read_tail(
     rel: *mut sift_abi::HostRel,
@@ -55,7 +47,6 @@ pub(super) unsafe fn sift_col_meta_read_tail(
         ))
     }
 }
-
 #[inline]
 pub(super) unsafe fn sift_plan_cache_get(
     rel: *mut sift_abi::HostRel,
@@ -63,7 +54,6 @@ pub(super) unsafe fn sift_plan_cache_get(
 ) -> *const c_void {
     unsafe { (crate::host::sift_plan_cache_get(rel, mcxt)).cast() }
 }
-
 #[inline]
 pub(super) unsafe fn sift_plan_ensure_hydrated(
     rel: *mut sift_abi::HostRel,
@@ -72,7 +62,6 @@ pub(super) unsafe fn sift_plan_ensure_hydrated(
 ) {
     unsafe { crate::host::sift_plan_ensure_hydrated(rel, plan_p, mcxt) }
 }
-
 #[inline]
 pub(super) unsafe fn sift_plan_has_l0(
     rel: *mut sift_abi::HostRel,
@@ -81,7 +70,6 @@ pub(super) unsafe fn sift_plan_has_l0(
 ) -> bool {
     unsafe { crate::host::sift_plan_has_l0(rel, plan_p, mcxt) }
 }
-
 #[inline]
 pub(super) unsafe fn sift_agg_preagg_visible_parts(
     heap: *mut sift_abi::HostRel,

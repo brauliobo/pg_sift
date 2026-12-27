@@ -1,21 +1,14 @@
-//! Live C-ABI exports for `src/agg/par/{winrun,winspill}.c` pure math, cell packing, and budget sizing.
-
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
-use sift_vec::VEC_WORDS;
-
 use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
 use sift_pg_agg_abi::vector::CSiftVec;
-
-use sift_pg_agg_exec::win::partsort::SIFT_CELL_STATE_NAN;
-use sift_pg_agg_exec::win::partsort::SIFT_CELL_STATE_NULL;
-use sift_pg_agg_exec::win::partsort::SIFT_CELL_STATE_VALUE;
+use sift_pg_agg_exec::win::partsort::{
+    SIFT_CELL_STATE_NAN, SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE,
+};
+use sift_vec::VEC_WORDS;
 const ITEM_ROWS_MAX: u64 = 16_384;
 const ITEM_ROWS_MIN: u64 = 128;
-
-/// Element byte size for window spill column types (`sift_rs_par_win_elem_size`).
 pub fn sift_rs_par_win_elem_size(t: u32) -> usize {
     match t {
         SVEC_I32 => 4,
@@ -23,8 +16,6 @@ pub fn sift_rs_par_win_elem_size(t: u32) -> usize {
         _ => 16,
     }
 }
-
-/// Normalizes spill column type (`sift_rs_par_win_col_type`).
 pub fn sift_rs_par_win_col_type(t: u32) -> u32 {
     if t == SVEC_I32 || t == SVEC_F64 {
         t
@@ -32,18 +23,12 @@ pub fn sift_rs_par_win_col_type(t: u32) -> u32 {
         SVEC_I64
     }
 }
-
-/// Packs one cell from `(type, v, is_null)` into `*cell_out` and returns cell state.
-///
-/// # Safety
-/// `cell_out` must be writable.
 pub unsafe fn sift_rs_par_win_cell_of(
     col_type: u32,
     v: i64,
     is_null: bool,
     cell_out: *mut i64,
 ) -> u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *cell_out = 0;
         if is_null {
@@ -51,7 +36,6 @@ pub unsafe fn sift_rs_par_win_cell_of(
         }
         if col_type == SVEC_I32 {
             let narrow = v as i32;
-
             ptr::copy_nonoverlapping((&raw const narrow).cast::<u8>(), cell_out.cast::<u8>(), 4);
         } else {
             *cell_out = v;
@@ -59,23 +43,15 @@ pub unsafe fn sift_rs_par_win_cell_of(
         SIFT_CELL_STATE_VALUE
     }
 }
-
-/// Seals validity/NaN bitmaps from cell states `state[0..m]` (`sift_rs_par_win_seal_col`).
-/// Returns `true` if any cell is NaN.
-///
-/// # Safety
-/// `state` has `m` entries; `valid` and `nan` each have `VEC_WORDS` entries.
 pub unsafe fn sift_rs_par_win_seal_col(
     state: *const u8,
     m: u16,
     valid: *mut u64,
     nan: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(valid, 0, VEC_WORDS);
         ptr::write_bytes(nan, 0, VEC_WORDS);
-
         let mut has_nan = false;
         for (i, &st) in sift_pg_base::guard::opt_slice(state, m as usize)
             .iter()
@@ -93,13 +69,7 @@ pub unsafe fn sift_rs_par_win_seal_col(
         has_nan
     }
 }
-
-/// Reads an integer/float-bits cell at row `r` from `SiftVec` (`sift_rs_par_win_vec_cell`).
-///
-/// # Safety
-/// `v` and `null_out` must be valid for row `r`.
 pub unsafe fn sift_rs_par_win_vec_cell(v: *const CSiftVec, r: u32, null_out: *mut u8) -> i64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let vec = &*v;
         let is_null = !vec.valid_at(r as usize);
@@ -114,11 +84,6 @@ pub unsafe fn sift_rs_par_win_vec_cell(v: *const CSiftVec, r: u32, null_out: *mu
         }
     }
 }
-
-/// Computes `ParWin` budget, row-byte estimates, and target item row count (`sift_rs_par_win_budget`).
-///
-/// # Safety
-/// All output pointers must be writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_par_win_budget(
     work_mem_kb: u64,
@@ -143,7 +108,6 @@ pub unsafe fn sift_rs_par_win_budget(
     let budget = work_mem_kb * 1024 / 2;
     let target =
         (budget / (u64::from(nslots) * row_bytes)).clamp(ITEM_ROWS_MIN, ITEM_ROWS_MAX) as u32;
-    // SAFETY: output pointers are valid.
     unsafe {
         *serial_row_out = serial_row;
         *max_part_out = max_part;
@@ -152,6 +116,4 @@ pub unsafe fn sift_rs_par_win_budget(
         *target_out = target;
     }
 }
-
-/// Unused-import guard for `c_void`.
 pub const _PAR_WIN_READY: usize = size_of::<*mut c_void>();

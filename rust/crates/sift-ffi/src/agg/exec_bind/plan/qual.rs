@@ -1,7 +1,4 @@
-//! plan targets of the aggregate executor's host table.
-
 use sift_pg_agg_exec::host::PlanQualHooks;
-
 pub const PLAN_QUAL: PlanQualHooks = PlanQualHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_bq_filter: crate::agg::plan::qual::exports::sift_agg_bq_filter,

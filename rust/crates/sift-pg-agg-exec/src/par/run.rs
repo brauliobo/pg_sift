@@ -1,51 +1,36 @@
-//! Direct C-ABI exports and worker-thread runners for `src/agg/par/threads_pg.c` and
-//! `src/agg/par/threads_pg_ext.c`, backed by `#![forbid(unsafe_code)]`
-//! `sift_agg_exec::par::{exec_helpers, threads_pack}`.
-
 use crate::abi::misc::sift_agg_exact_float;
-use crate::host::{par_arena_full, par_rows_array, par_serial};
-use crate::par::derive::SVD_URL_HOST;
-use crate::par::distinct::SIFT_PAR_DISTINCT_MM_MAX;
-use crate::par::group::SIFT_ARENA_ALIGN;
-use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
-use crate::par::pin_workers::SIFT_PIN_ACTIVE_WORDS;
-use crate::par::pin_workers::SIFT_PIN_POINT_ROWS_MAX;
-use crate::par::rows::SIFT_PAR_ROWS_MAX_KEYS;
-use crate::par::wordsink::SAGG_SRC_ATTR;
-use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::agg::SAGG_AVG_DISTINCT;
-use sift_abi::agg::SAGG_COUNT_DISTINCT;
-use sift_abi::agg::SAGG_STDDEV_POP;
-use sift_abi::agg::SAGG_SUM_DISTINCT;
-use sift_abi::agg::SAGG_VAR_SAMP;
-
-use sift_agg_exec::par::exec::extract_active_u16;
-use sift_agg_exec::par::threads_pack::{grp_agg_words, is_par_plain_col, pack_nonnull_flags};
-
+use crate::abi::par::SIFT_AGG_IXPR_VATT;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::c::sift_host_limit_get;
-use crate::common::agg_class_of_oid;
-use crate::common::opt_slice;
+use crate::common::{agg_class_of_oid, opt_slice};
+use crate::consts::SVD_CASE_STR;
 use crate::consts::{
     FLOAT8OID, INT2OID, INT4OID, INT8OID, SAGG_AVG, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64,
     SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use crate::group::cmp::CSiftArena;
+use crate::host::{par_arena_full, par_rows_array, par_serial};
+use crate::par::derive::SVD_URL_HOST;
 use crate::par::derive::{CColView, CParLoad, CParSrc, par_fill_int_src};
 use crate::par::distinct::CSiftParDistinctSpec;
+use crate::par::distinct::SIFT_PAR_DISTINCT_MM_MAX;
+use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_PAR_GROUP_MAX_KEYS};
 use crate::par::group_key::CSiftParGroupSpec;
+use crate::par::pin_workers::{SIFT_PIN_ACTIVE_WORDS, SIFT_PIN_POINT_ROWS_MAX};
 use crate::par::pin_workers::{arena_alloc, colview_align};
 use crate::par::rows::CSiftParRowsSpec;
+use crate::par::rows::SIFT_PAR_ROWS_MAX_KEYS;
 use crate::par::tseries::CSiftErr;
+use crate::par::wordsink::{SAGG_SRC_ATTR, SIFT_PAR_GROUP_MAX_SUM};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-
-use crate::abi::par::SIFT_AGG_IXPR_VATT;
-use crate::consts::SVD_CASE_STR;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::agg::{
+    SAGG_AVG_DISTINCT, SAGG_COUNT_DISTINCT, SAGG_STDDEV_POP, SAGG_SUM_DISTINCT, SAGG_VAR_SAMP,
+};
+use sift_agg_exec::par::exec::extract_active_u16;
+use sift_agg_exec::par::threads_pack::{grp_agg_words, is_par_plain_col, pack_nonnull_flags};
 /// C-ABI mirror of `ParShape` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -71,28 +56,23 @@ pub struct CParShape {
     pub rs: CSiftParRowsSpec,
     pub rkey_at: [c_int; SIFT_PAR_ROWS_MAX_KEYS],
 }
-
 use crate::host::{
     sift_pin_memo_new, sift_pin_slot_filter_a, sift_pin_slot_nrows, sift_pin_slot_view_a,
 };
 use crate::par::pin::par_quals_apply;
 use crate::par::threads_run::par_add_leaf;
-
 #[inline]
 unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
     unsafe { crate::host::sift_agg_key_generic(spec, c) }
 }
-
 #[inline]
 unsafe fn par_leaf_of(first: *const c_int, c: &CSiftAggCol) -> c_int {
     if first.is_null() {
         0
     } else {
-        // SAFETY: `first` covers `c.attno`.
         unsafe { *first.add(c.attno as usize) }
     }
 }
-
 #[inline]
 fn agg_folds_overflow(a: &CSiftAggCall) -> bool {
     let base = match a.kind {
@@ -103,18 +83,11 @@ fn agg_folds_overflow(a: &CSiftAggCall) -> bool {
     (base == SAGG_SUM || base == SAGG_AVG || (a.kind >= SAGG_STDDEV_POP && a.kind <= SAGG_VAR_SAMP))
         && agg_class_of_oid(a.arg.typid) == SAGG_C_F64
 }
-
 /* ---- 1. Direct exports for threads_pg.c shared helpers (0 C lines!) ---- */
-
-/// Direct C-ABI export of `par_plain_col` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `c` must point to a valid `SiftAggCol`.
 pub unsafe fn par_plain_col(c: *const CSiftAggCol) -> bool {
     if c.is_null() {
         return false;
     }
-    // SAFETY: `c` is valid.
     let col = unsafe { &*c };
     is_par_plain_col(
         col.src,
@@ -126,11 +99,6 @@ pub unsafe fn par_plain_col(c: *const CSiftAggCol) -> bool {
         col.typid,
     )
 }
-
-/// Direct C-ABI export of `par_src_of` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `sh`, `sp`, `c`, `s` must be valid; `first` may be null.
 pub unsafe fn par_src_of(
     sh: *mut CParShape,
     sp: *const CSiftAggSpec,
@@ -138,10 +106,8 @@ pub unsafe fn par_src_of(
     c: *const CSiftAggCol,
     s: *mut CParSrc,
 ) -> bool {
-    // SAFETY: `sh`, `sp`, `c`, and `s` are valid pointers.
     unsafe {
-        let col = &*c;
-        let spec = &*sp;
+        let (col, spec) = (&*c, &*sp);
         let text = agg_class_of_oid(col.typid) == SAGG_C_TEXT;
         let d = if col.derive > 0 {
             spec.derive.as_ptr().add((col.derive - 1) as usize)
@@ -185,17 +151,11 @@ pub unsafe fn par_src_of(
         true
     }
 }
-
-/// Direct C-ABI export of `par_keys_of` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `sp` and `sh` must be valid; `first` may be null.
 pub unsafe fn par_keys_of(
     sp: *const CSiftAggSpec,
     first: *const c_int,
     sh: *mut CParShape,
 ) -> bool {
-    // SAFETY: `sp` and `sh` are valid.
     unsafe {
         let spec = &*sp;
         let shape = &mut *sh;
@@ -220,18 +180,12 @@ pub unsafe fn par_keys_of(
         true
     }
 }
-
-/// Direct C-ABI export of `par_nonnull_flags` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `ld`, `cv`, `sc`, `err` must be valid.
 pub unsafe fn par_nonnull_flags(
     ld: *const CParLoad,
     cv: *const CColView,
     sc: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> *mut u64 {
-    // SAFETY: worker-thread bump allocation + bitset pack.
     unsafe {
         let l = &*ld;
         let fl = par_rows_array(sc, l.nact, 8, err).cast::<u64>();
@@ -245,11 +199,6 @@ pub unsafe fn par_nonnull_flags(
         fl
     }
 }
-
-/// Direct C-ABI export of `par_load` (`src/agg/par/ffi.h`).
-///
-/// # Safety
-/// `sh`, `sl`, `sc`, `err`, `ld` must be valid.
 pub unsafe extern "C" fn par_load(
     sh: *const CParShape,
     sl: *const c_void,
@@ -257,7 +206,6 @@ pub unsafe extern "C" fn par_load(
     err: *mut CSiftErr,
     ld: *mut CParLoad,
 ) -> bool {
-    // SAFETY: worker-thread granule filter & decode into bump arena `sc`.
     unsafe {
         let shape = &*sh;
         let l = &mut *ld;
@@ -312,11 +260,6 @@ pub unsafe extern "C" fn par_load(
         par_quals_apply(sh, ld, sc, err)
     }
 }
-
-/// Direct C-ABI export of `par_fill_count_arg` (`src/agg/par/threads_pg.c`).
-///
-/// # Safety
-/// `src`, `ld`, `sc`, `out`, `err` must be valid.
 pub unsafe extern "C" fn par_fill_count_arg(
     src: *const CParSrc,
     ld: *const CParLoad,
@@ -324,7 +267,6 @@ pub unsafe extern "C" fn par_fill_count_arg(
     out: *mut *const u64,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: `src`, `ld`, `sc`, `out`, `err` are valid.
     unsafe {
         let cnt = par_nonnull_flags(ld, (*ld).cv.add((*src).at as usize), sc, err);
         if cnt.is_null() {
@@ -334,11 +276,6 @@ pub unsafe extern "C" fn par_fill_count_arg(
         true
     }
 }
-
-/// Direct C-ABI export of `par_fill_sum_pair` (`src/agg/par/threads_pg.c`).
-///
-/// # Safety
-/// `src`, `ld`, `sc`, `sm_out`, `ct_out`, `err_msg`, `err` must be valid.
 pub unsafe extern "C" fn par_fill_sum_pair(
     src: *const CParSrc,
     ld: *const CParLoad,
@@ -348,7 +285,6 @@ pub unsafe extern "C" fn par_fill_sum_pair(
     err_msg: *const c_char,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: worker-thread bump alloc + `par_fill_int_src`.
     unsafe {
         let nact = (*ld).nact;
         let sm = par_rows_array(sc, nact, 8, err).cast::<u64>();
@@ -373,9 +309,7 @@ pub unsafe extern "C" fn par_fill_sum_pair(
         true
     }
 }
-
 /* ---- 2. Group shape & fill (`threads_pg.c`) ---- */
-
 #[inline]
 fn par_spec_base_ok(spec: &CSiftAggSpec) -> bool {
     !spec.rows
@@ -385,7 +319,6 @@ fn par_spec_base_ok(spec: &CSiftAggSpec) -> bool {
         && spec.nfilters == 0
         && spec.lock_k == 0
 }
-
 #[inline]
 unsafe fn add_plain_sum_src(
     sh: *mut CParShape,
@@ -393,7 +326,6 @@ unsafe fn add_plain_sum_src(
     arg: &CSiftAggCol,
     slot_idx: usize,
 ) -> bool {
-    // SAFETY: `sh`, `first`, and `arg` are valid.
     unsafe {
         if !par_plain_col(arg) {
             return false;
@@ -411,18 +343,12 @@ unsafe fn add_plain_sum_src(
         true
     }
 }
-
-/// Validates keys and aggregates for `grp_shape` (before PG top-K ordering check).
-///
-/// # Safety
-/// `sp`, `sh`, and `has_ovf_out` must be valid; `first` may be null.
 pub unsafe fn sift_rs_par_grp_shape_core(
     sp: *const CSiftAggSpec,
     first: *const c_int,
     sh: *mut CParShape,
     has_ovf_out: *mut bool,
 ) -> bool {
-    // SAFETY: `sp` and `sh` are valid; `sift_agg_exact_float` is a C GUC.
     unsafe {
         let spec = &*sp;
         let shape = &mut *sh;
@@ -433,8 +359,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
         {
             return false;
         }
-        let mut has_int = false;
-        let mut has_ovf = false;
+        let (mut has_int, mut has_ovf) = (false, false);
         for i in 0..(shape.nk.max(0) as usize) {
             shape.gs.strs |= u32::from(shape.ktext[i]) << i;
             has_int |= !shape.ktext[i];
@@ -507,19 +432,12 @@ pub unsafe fn sift_rs_par_grp_shape_core(
         true
     }
 }
-
 /* ---- 3. Distinct shape (`threads_pg_ext.c`) ---- */
-
-/// Validates and populates `dist_shape` (`src/agg/par/threads_pg_ext.c`).
-///
-/// # Safety
-/// `sp` and `sh` must be valid; `first` may be null.
 pub unsafe extern "C" fn sift_rs_par_dist_shape(
     sp: *const CSiftAggSpec,
     first: *const c_int,
     sh: *mut CParShape,
 ) -> bool {
-    // SAFETY: `sp` and `sh` are valid.
     unsafe {
         let spec = &*sp;
         let shape = &mut *sh;

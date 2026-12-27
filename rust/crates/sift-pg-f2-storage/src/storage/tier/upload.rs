@@ -1,34 +1,26 @@
-//! Tier upload and object verification (`sift_tier_upload_opts`, `sift_tier_check_object`)
-//! and shared remote-reader C-ABI structs split from `tier_remote.rs`.
-
+use crate::c::sift_host_check_interrupts;
+use crate::f2::storage::abi::{SIFT_TIER_CHUNK, sift_r3_tier_single_put_max};
+use crate::f2::storage::common::err_from_buf;
+pub(crate) use crate::f2::storage::tier::core::{
+    SIFT_TIER_E_ARG, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
+};
+use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, sift_tier_key_ok};
+pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
 pub(crate) use crate::f2::storage::tier::obj::{
     sift_tier_obj_build, sift_tier_obj_build_v2, sift_tier_obj_free,
 };
 pub(crate) use crate::f2::storage::tier::obj_parse::{
     sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_obj_parse_v2_root,
 };
+use crate::f2::storage::tier::prefetch::{CRemoteRange, RustTierPrefetch};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_base::host_result;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend, hex_encode};
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_OBJ_V2, SIFT_TIER_REMOTE_ONLY};
 use sift_host::SiftError;
-
-use crate::c::sift_host_check_interrupts;
-pub(crate) use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
-};
-pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
-
-use crate::f2::storage::common::err_from_buf;
-use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, sift_tier_key_ok};
-use crate::f2::storage::tier::prefetch::{CRemoteRange, RustTierPrefetch};
-
-use crate::f2::storage::abi::{SIFT_TIER_CHUNK, sift_r3_tier_single_put_max};
-
+use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CRemoteIdxEntry {
@@ -38,9 +30,7 @@ pub struct CRemoteIdxEntry {
     pub blk_len: u32,
     pub blk_crc32c: u32,
 }
-
 const _: () = assert!(size_of::<CRemoteIdxEntry>() == 32);
-
 /// C-ABI mirror of `SiftRemoteRootMeta` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -53,9 +43,7 @@ pub struct CRemoteRootMeta {
     pub idx_off: u64,
     pub idx_len: u64,
 }
-
 const _: () = assert!(size_of::<CRemoteRootMeta>() == 32);
-
 /// C-ABI mirror of `SiftTierIdxLeafCache` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -66,9 +54,7 @@ pub struct CTierIdxLeafCache {
     pub ranges: *mut CRemoteRange,
     pub used: u64,
 }
-
 const _: () = assert!(size_of::<CTierIdxLeafCache>() == 32);
-
 /// C-ABI mirror of `SiftTierRemote` (504 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -87,9 +73,7 @@ pub struct CTierRemote {
     pub leaf_clock: u64,
     pub pf: *mut RustTierPrefetch,
 }
-
 const _: () = assert!(size_of::<CTierRemote>() == 504);
-
 /// C-ABI mirror of `SiftTierReadStage` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -99,14 +83,10 @@ pub struct CTierReadStage {
     pub had_miss: bool,
     pub _pad: [u8; 7],
 }
-
 const _: () = assert!(size_of::<CTierReadStage>() == 24);
-
 pub use sift_abi::ffi::CByteRange;
 const _: () = assert!(size_of::<CByteRange>() == 16);
-
 pub use crate::f2::storage::abi::CTierReadReq;
-
 /// C-ABI mirror of `SiftTierObj` (168 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -130,16 +110,12 @@ pub struct CTierObj {
     pub root_crc32c: u32,
     pub root_digest: u64,
 }
-
 const _: () = assert!(size_of::<CTierObj>() == 168);
-
+pub(crate) use crate::f2::storage::store::jsonb::cstr_str;
 use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_be_get_try, sift_r3_be_head_try, sift_r3_be_upload_try, sift_r3_tier_obj_digest_try,
     sift_r3_tier_src_read_try,
 };
-
-pub(crate) use crate::f2::storage::store::jsonb::cstr_str;
-
 #[inline]
 pub(crate) fn stream_base(r: &CTierRemote) -> u64 {
     if (r.ref_data.flags & SIFT_TIER_OBJ_V2) != 0 {
@@ -148,15 +124,12 @@ pub(crate) fn stream_base(r: &CTierRemote) -> u64 {
         (size_of::<SiftRemotePartHeaderC>() as u64) + u64::from(r.hdr.header_len)
     }
 }
-
 #[inline]
 fn ref_hash(sha: &[u8; SHA256_LEN]) -> [u64; 2] {
     let mut out = [0u64; 2];
-    // SAFETY: `sha` has 32 bytes; copy first 16 bytes into native `[u64; 2]`.
     unsafe { ptr::copy_nonoverlapping(sha.as_ptr(), out.as_mut_ptr().cast::<u8>(), 16) };
     out
 }
-
 pub(crate) fn header_names_ref(
     hdr: &SiftRemotePartHeaderC,
     rref: &SiftTierPartRefC,
@@ -168,7 +141,6 @@ pub(crate) fn header_names_ref(
         || hdr.part_gen != rref.part_gen
         || hdr.part_id != rref.part_id
     {
-        // SAFETY: `err` is null or writable.
         return unsafe {
             write_tier_err(
                 err,
@@ -182,7 +154,6 @@ pub(crate) fn header_names_ref(
     }
     SIFT_TIER_OK
 }
-
 fn same_bytes(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -191,11 +162,9 @@ fn same_bytes(
     n: u64,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut want = vec![0u8; n as usize];
         let mut got = vec![0u8; n as usize];
-
         sift_pg_base::host_result!(sift_r3_tier_src_read_try(
             src,
             off,
@@ -224,7 +193,6 @@ fn same_bytes(
         Ok(rc)
     }
 }
-
 fn digest_stored(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -233,12 +201,10 @@ fn digest_stored(
     sha_out: &mut [u8; SHA256_LEN],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(len.max(1)) as usize];
         let mut hasher = Sha256::new();
-        let mut crc = 0u32;
-        let mut off = 0u64;
+        let (mut crc, mut off) = (0u32, 0u64);
         let mut rc = SIFT_TIER_OK;
         while off < len && rc == SIFT_TIER_OK {
             let n = SIFT_TIER_CHUNK.min(len - off);
@@ -247,7 +213,6 @@ fn digest_stored(
             if ist != SiftStatus::Ok {
                 return Err(err_from_buf(ist, &eb));
             }
-
             host_result!(sift_r3_be_get_try(
                 be,
                 key,
@@ -270,7 +235,6 @@ fn digest_stored(
         Ok(rc)
     }
 }
-
 fn check_stored(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -280,7 +244,6 @@ fn check_stored(
     sha: &[u8; SHA256_LEN],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (rc, info) = head_tier_obj(be, key, tier_err)?;
         if rc != SIFT_TIER_OK {
@@ -360,7 +323,6 @@ fn check_stored(
         Ok(SIFT_TIER_OK)
     }
 }
-
 fn head_tier_obj(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -370,20 +332,17 @@ fn head_tier_obj(
         len: 0,
         etag: [0; 64],
     };
-    let rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-        // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb) }
+    let rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| unsafe {
+        sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb)
     })?;
     Ok((rc, info))
 }
-
 fn verify_object(
     be: *mut CTierBackend,
     key: *const c_char,
     rref: &SiftTierPartRefC,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (rc, info) = head_tier_obj(be, key, tier_err)?;
         if rc != SIFT_TIER_OK {
@@ -419,9 +378,6 @@ fn verify_object(
         Ok(SIFT_TIER_OK)
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_tier_upload_opts`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_upload_opts(
     be: *mut CTierBackend,
@@ -434,17 +390,14 @@ pub unsafe fn sift_rs_tier_upload_opts(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sift_tier_key_ok(key) {
             let ks = cstr_str(key);
-
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_ARG,
                 &format!("{ks} is not an object name"),
             ));
-
             return Ok(());
         }
         let mut obj: CTierObj = core::mem::zeroed();
@@ -460,12 +413,10 @@ pub unsafe fn sift_rs_tier_upload_opts(
         struct ObjGuard(*mut CTierObj);
         impl Drop for ObjGuard {
             fn drop(&mut self) {
-                // SAFETY: frees `obj` on every exit path.
                 unsafe { sift_tier_obj_free(self.0.cast()) };
             }
         }
         let _guard = ObjGuard(&raw mut obj);
-
         let mut info = CTierObjInfo {
             len: 0,
             etag: [0; 64],
@@ -523,7 +474,6 @@ pub unsafe fn sift_rs_tier_upload_opts(
                 let n = es.len().min(24);
                 tail[..n].copy_from_slice(&es[..n]);
             }
-
             rref.write(SiftTierPartRefC {
                 part_gen,
                 part_id,
@@ -543,8 +493,6 @@ pub unsafe fn sift_rs_tier_upload_opts(
         Ok(())
     }
 }
-/// # Safety
-/// Caller upholds the pointer contract of `sift_tier_check_object`.
 pub unsafe fn sift_rs_tier_check_object(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -552,7 +500,6 @@ pub unsafe fn sift_rs_tier_check_object(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &*rref;
         let ks = cstr_str(key);
@@ -580,11 +527,9 @@ pub unsafe fn sift_rs_tier_check_object(
                     SIFT_TIER_E_MISMATCH,
                     &format!("v2 object {ks} has invalid size or root locator"),
                 ));
-
                 return Ok(());
             }
             let mut root = vec![0u8; root_len as usize];
-
             host_result!(sift_r3_be_get_try(
                 be,
                 key,
@@ -594,8 +539,7 @@ pub unsafe fn sift_rs_tier_check_object(
                 tier_err,
                 &mut rc
             ))?;
-            let mut image = ptr::null_mut();
-            let mut rmeta = CRemoteRootMeta::default();
+            let (mut image, mut rmeta) = (ptr::null_mut(), CRemoteRootMeta::default());
             let mut iranges: *mut CRemoteRange = ptr::null_mut();
             let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();
             if rc == SIFT_TIER_OK {
@@ -631,11 +575,9 @@ pub unsafe fn sift_rs_tier_check_object(
                         info.len
                     ),
                 ));
-
                 return Ok(());
             }
             let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
-
             host_result!(sift_r3_be_get_try(
                 be,
                 key,

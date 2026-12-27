@@ -1,63 +1,45 @@
-//! Rust replacement for `plan_agg2_qual_shells.c`:
-//! Inverse time-bound extraction (`sift_agg_time_bound_of`) and unnest planner rules
-//! (`sift_agg_two_const_double`, `sift_agg_cells_vqual_dict_var`,
-//! `sift_agg_cells_month_key_ok`, `sift_agg_table_elems_seed`).
-
-use core::ffi::{c_char, c_int, c_void};
-
-use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TEXTOID,
-    TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY,
-};
-use sift_host::SiftError;
-use sift_plan_ir::agg2_time_bounds::{END_TIMESTAMP, MIN_TIMESTAMP, TimeInterval};
-
 use crate::c::sift_host_free;
 use crate::hooks::{sift_datebin_init, sift_datebin_one};
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
+use crate::plan::bridge::support::{
+    leaf_q, list_len, list_nth, node_kind, pg_str_eq_ci, sift_agg_param_value, sift_f4_datum_wide,
+    strip_relabel_node,
+};
+use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::time_bounds::{
     sift_rs_tb_extract_year_plan, sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric,
     sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect, sift_rs_tb_trunc_margin_hi,
     sift_rs_tb_trunc_unit,
 };
+use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftInterval16;
+use sift_abi::pg::{
+    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INTERVALOID, NUMERICOID, TEXTOID,
+    TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY,
+};
+use sift_host::SiftError;
 use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
-
-use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
-use crate::plan::bridge::support::leaf_q;
-use crate::plan::bridge::support::list_len;
-use crate::plan::bridge::support::list_nth;
-use crate::plan::bridge::support::node_kind;
-use crate::plan::bridge::support::pg_str_eq_ci;
-use crate::plan::bridge::support::sift_agg_param_value;
-use crate::plan::bridge::support::sift_f4_datum_wide;
-use crate::plan::bridge::support::strip_relabel_node;
-use crate::plan::pb::exports::join::sift_agg_utc_zone;
-
+use sift_plan_ir::agg2_time_bounds::{END_TIMESTAMP, MIN_TIMESTAMP, TimeInterval};
 pub const SIFT_TB_DATE_MIN: i64 = -2_451_545; // DATETIME_MIN_JULIAN (0) - POSTGRES_EPOCH_JDATE (2451545)
 pub const SIFT_TB_DATE_TS_MAX: i64 = 109_203_528 - 2_451_545 - 1; // TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1
 pub const SIFT_TB_MAX_DEPTH: usize = 6;
-pub use crate::plan::consts::SAGG_E_OBJECT_KEYS;
-pub use crate::plan::consts::SDB_OK;
+pub use crate::plan::consts::{
+    F_DATE_MII, F_DATE_PLI, F_TIMESTAMPTZ_MI_INTERVAL, F_TIMESTAMPTZ_PL_INTERVAL,
+};
 pub use crate::plan::consts::{
     F_DATE_PART_TEXT_DATE, F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ,
     F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
     F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT, F_EXTRACT_TEXT_DATE,
     F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE,
 };
-
-pub use crate::plan::consts::F_DATE_MII;
-pub use crate::plan::consts::F_DATE_PLI;
-pub use crate::plan::consts::F_TIMESTAMPTZ_MI_INTERVAL;
-pub use crate::plan::consts::F_TIMESTAMPTZ_PL_INTERVAL;
+pub use crate::plan::consts::{SAGG_E_OBJECT_KEYS, SDB_OK};
 pub const F_TIMESTAMP_PL_INTERVAL: u32 = 2032;
 pub const F_TIMESTAMP_MI_INTERVAL: u32 = 2033;
 pub const F_INTERVAL_PL_TIMESTAMP: u32 = 2548;
-pub use crate::plan::consts::F_INTEGER_PL_DATE;
-pub use crate::plan::consts::F_INTERVAL_PL_TIMESTAMPTZ;
+pub use crate::plan::consts::{F_INTEGER_PL_DATE, F_INTERVAL_PL_TIMESTAMPTZ};
 pub const F_DATE_BIN_INTERVAL_TIMESTAMP_TIMESTAMP: u32 = 6177;
 pub const F_DATE_BIN_INTERVAL_TIMESTAMPTZ_TIMESTAMPTZ: u32 = 6178;
-
 pub fn tb_not_finite(t: u32, v: i64) -> bool {
     if t == DATEOID {
         v == i64::from(i32::MIN) || v == i64::from(i32::MAX)
@@ -65,7 +47,6 @@ pub fn tb_not_finite(t: u32, v: i64) -> bool {
         v == i64::MIN || v == i64::MAX
     }
 }
-
 pub fn tb_eval_const(n: *const c_void, params: *const c_void) -> Option<(u32, usize)> {
     let n = strip_relabel_node(n);
     if n.is_null() {
@@ -81,9 +62,7 @@ pub fn tb_eval_const(n: *const c_void, params: *const c_void) -> Option<(u32, us
         return Some((c[1] as u32, c[2] as usize));
     }
     if k == 6 {
-        let mut val = 0usize;
-        let mut isnull = false;
-        // SAFETY: `params` and `n` (Param) are valid.
+        let (mut val, mut isnull) = (0usize, false);
         if unsafe { sift_agg_param_value(params, n, &mut val, &mut isnull) } && !isnull {
             let mut p = [0u64; 3];
             let _ = leaf_q(2, n, p.as_mut_ptr().cast(), 4);
@@ -92,21 +71,17 @@ pub fn tb_eval_const(n: *const c_void, params: *const c_void) -> Option<(u32, us
     }
     None
 }
-
 pub fn tb_date_to_tz_exact(d: i32) -> Result<Option<i64>, SiftError> {
     let mut a = planner::DateToTs::default();
     a.number0 = i64::from(d);
     a.value0 = 3;
-
     a.execute()?;
     Ok((a.value0 != 0).then_some(a.number1))
 }
-
 pub fn tb_year_to_bound(typ: u32, year: i64, tz_dep: &mut bool) -> Result<Option<i64>, SiftError> {
     let mut a = planner::DateToTs::default();
     a.number0 = year;
     a.value0 = 0;
-
     a.execute()?;
     let day = a.number1 as i32;
     if typ == DATEOID {
@@ -116,7 +91,6 @@ pub fn tb_year_to_bound(typ: u32, year: i64, tz_dep: &mut bool) -> Result<Option
         let mut b = planner::DateToTs::default();
         b.number0 = i64::from(day);
         b.value0 = 1;
-
         b.execute()?;
         return Ok((b.number2 == 0).then_some(b.number1));
     }
@@ -128,9 +102,7 @@ pub fn tb_year_to_bound(typ: u32, year: i64, tz_dep: &mut bool) -> Result<Option
     }
     Ok(None)
 }
-
 pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if typid == INT2OID {
             return Ok(Some((i64::from(val as i16), false)));
@@ -152,7 +124,6 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
         }
         if typid == NUMERICOID {
             let mut a = planner::DatumGetCstring::default();
-
             a.value0 = val as u64;
             a.execute()?;
             let s = a.value0 as usize as *mut c_char;
@@ -164,7 +135,6 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
         Ok(None)
     }
 }
-
 pub fn tb_text_const_cstring(
     node: *const c_void,
 ) -> Result<Option<(usize, *mut c_char)>, SiftError> {
@@ -173,12 +143,10 @@ pub fn tb_text_const_cstring(
         return Ok(None);
     };
     let mut a = planner::TextDatumGetCstring::default();
-
     a.value0 = datum;
     a.execute()?;
     Ok(Some((datum as usize, a.value0 as usize as *mut c_char)))
 }
-
 pub fn tb_extract_year_init(
     funcid: u32,
     args: *const c_void,
@@ -199,7 +167,6 @@ pub fn tb_extract_year_init(
         return Ok(None);
     };
     let is_yr = pg_str_eq_ci(uname, "year") || pg_str_eq_ci(uname, "years");
-    // SAFETY: `uname` was palloc'd by `TextDatumGetCString`.
     unsafe { sift_host_free(uname) };
     if !is_yr {
         return Ok(None);
@@ -256,7 +223,6 @@ pub fn tb_extract_year_init(
     }
     Ok(Some((inner, ti)))
 }
-
 pub fn tb_call_trunc(funcid: u32, unit_d: usize, tz_d: usize, v: i64) -> Result<i64, SiftError> {
     let mut a = planner::DatumGetTimestamp::default();
     a.number0 = v;
@@ -264,11 +230,9 @@ pub fn tb_call_trunc(funcid: u32, unit_d: usize, tz_d: usize, v: i64) -> Result<
     a.value1 = unit_d as u64;
     a.value2 = tz_d as u64;
     a.value3 = 0;
-
     a.execute()?;
     Ok(a.number1)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub fn tb_trunc_bucket(
     funcid: u32,
@@ -294,7 +258,6 @@ pub fn tb_trunc_bucket(
     a.value0 = u64::from(funcid);
     a.value1 = tz_d as u64;
     a.value3 = 1;
-
     a.number1 = i64::from(step.0);
     a.number2 = i64::from(step.1);
     a.number3 = step.2;
@@ -312,92 +275,86 @@ pub fn tb_trunc_bucket(
     }
     Ok(Some((fl, nxt)))
 }
-
 pub fn tb_peel_trunc(
     funcid: u32,
     args: *const c_void,
     ti: &mut TimeInterval,
 ) -> Result<Option<*const c_void>, SiftError> {
-    let mut tz_d = 0usize;
-    let nargs = list_len(args);
-    let next = if funcid == F_DATE_TRUNC_TEXT_TIMESTAMP && ti.typ == TIMESTAMPOID && nargs == 2 {
-        list_nth(args, 1)
-    } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ && ti.typ == TIMESTAMPTZOID && nargs == 2 {
-        ti.tz_dependent = true;
-        list_nth(args, 1)
-    } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT && ti.typ == TIMESTAMPTZOID && nargs == 3
-    {
-        let tzc = strip_relabel_node(list_nth(args, 2));
-        if tzc.is_null() || node_kind(tzc) != 2 {
-            return Ok(None);
-        }
-        let mut c = [0u64; 4];
-        let _ = leaf_q(2, tzc, c.as_mut_ptr().cast(), 0);
-        // SAFETY: `tzc` is a valid PG Const node.
-        if c[0] != 0 || (c[1] as u32) != TEXTOID || !unsafe { sift_agg_utc_zone(tzc.cast_mut()) } {
-            return Ok(None);
-        }
-        tz_d = c[2] as usize;
-        list_nth(args, 1)
-    } else {
-        return Ok(None);
-    };
-    let Some((unit_d, us)) = tb_text_const_cstring(list_nth(args, 0))? else {
-        return Ok(None);
-    };
-    let (mut month, mut day, mut time, mut margin_lo) = (0i32, 0i32, 0i64, 0i64);
-    // SAFETY: `us` is a valid C string.
-    let ok = unsafe { sift_rs_tb_trunc_unit(us, &mut month, &mut day, &mut time, &mut margin_lo) };
-    // SAFETY: `us` was palloc'd.
-    unsafe { sift_host_free(us) };
-    if !ok {
-        return Ok(None);
-    }
-    let is_tz = funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
-    let margin_hi = sift_rs_tb_trunc_margin_hi(is_tz, month, day, time);
-    // SAFETY: `ti` is valid.
     unsafe {
+        let mut tz_d = 0usize;
+        let nargs = list_len(args);
+        let next = if funcid == F_DATE_TRUNC_TEXT_TIMESTAMP && ti.typ == TIMESTAMPOID && nargs == 2
+        {
+            list_nth(args, 1)
+        } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ && ti.typ == TIMESTAMPTZOID && nargs == 2
+        {
+            ti.tz_dependent = true;
+            list_nth(args, 1)
+        } else if funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT
+            && ti.typ == TIMESTAMPTZOID
+            && nargs == 3
+        {
+            let tzc = strip_relabel_node(list_nth(args, 2));
+            if tzc.is_null() || node_kind(tzc) != 2 {
+                return Ok(None);
+            }
+            let mut c = [0u64; 4];
+            let _ = leaf_q(2, tzc, c.as_mut_ptr().cast(), 0);
+            if c[0] != 0 || (c[1] as u32) != TEXTOID || !sift_agg_utc_zone(tzc.cast_mut()) {
+                return Ok(None);
+            }
+            tz_d = c[2] as usize;
+            list_nth(args, 1)
+        } else {
+            return Ok(None);
+        };
+        let Some((unit_d, us)) = tb_text_const_cstring(list_nth(args, 0))? else {
+            return Ok(None);
+        };
+        let (mut month, mut day, mut time, mut margin_lo) = (0i32, 0i32, 0i64, 0i64);
+        let ok = sift_rs_tb_trunc_unit(us, &mut month, &mut day, &mut time, &mut margin_lo);
+        sift_host_free(us);
+        if !ok {
+            return Ok(None);
+        }
+        let is_tz = funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
+        let margin_hi = sift_rs_tb_trunc_margin_hi(is_tz, month, day, time);
         sift_rs_tb_safe_intersect(
             ti,
             MIN_TIMESTAMP + margin_lo,
             END_TIMESTAMP - 1 - if is_tz { USECS_PER_DAY } else { 0 },
             true,
         );
-    }
-    if ti.empty {
-        return Ok(Some(next));
-    }
-    let align = |v: &mut i64| -> Result<bool, SiftError> {
-        let Some((fl, nxt)) = tb_trunc_bucket(
-            funcid,
-            unit_d,
-            tz_d,
-            (month, day, time),
-            margin_lo,
-            margin_hi,
-            *v,
-        )?
-        else {
-            return Ok(false);
+        if ti.empty {
+            return Ok(Some(next));
+        }
+        let align = |v: &mut i64| -> Result<bool, SiftError> {
+            let Some((fl, nxt)) = tb_trunc_bucket(
+                funcid,
+                unit_d,
+                tz_d,
+                (month, day, time),
+                margin_lo,
+                margin_hi,
+                *v,
+            )?
+            else {
+                return Ok(false);
+            };
+            *v = if fl == *v { fl } else { nxt };
+            Ok(true)
         };
-        *v = if fl == *v { fl } else { nxt };
-        Ok(true)
-    };
-    if ti.has_lo && !align(&mut ti.lo)? {
-        return Ok(None);
+        if (ti.has_lo && !align(&mut ti.lo)?) || (ti.has_hi && !align(&mut ti.hi)?) {
+            return Ok(None);
+        }
+        if ti.has_lo && ti.has_hi && ti.lo >= ti.hi {
+            ti.empty = true;
+        }
+        Ok(Some(next))
     }
-    if ti.has_hi && !align(&mut ti.hi)? {
-        return Ok(None);
-    }
-    if ti.has_lo && ti.has_hi && ti.lo >= ti.hi {
-        ti.empty = true;
-    }
-    Ok(Some(next))
 }
-
 pub fn tb_ceil_datebin(db: &CSiftDateBin, bound: &mut i64) -> bool {
     let mut fl = 0i64;
-    // SAFETY: `db` and `&mut fl` are valid.
     if unsafe { sift_datebin_one(db, *bound, &mut fl) } != SDB_OK {
         return false;
     }
@@ -410,14 +367,12 @@ pub fn tb_ceil_datebin(db: &CSiftDateBin, bound: &mut i64) -> bool {
     *bound = if fl == *bound { fl } else { nxt };
     true
 }
-
 pub fn tb_peel_datebin(
     funcid: u32,
     args: *const c_void,
     params: *const c_void,
     ti: &mut TimeInterval,
 ) -> Result<Option<*const c_void>, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if list_len(args) != 3 {
             return Ok(None);
@@ -437,7 +392,6 @@ pub fn tb_peel_datebin(
             return Ok(None);
         }
         let mut a = planner::DatumGetIntervalP::default();
-
         a.value0 = st_v as u64;
         a.execute()?;
         if a.value1 == 0 {
@@ -478,7 +432,6 @@ pub fn tb_peel_datebin(
         Ok(Some(next))
     }
 }
-
 fn date_bounds(
     ti: &mut TimeInterval,
     lower: i64,
@@ -503,7 +456,6 @@ fn date_bounds(
     ti.safe_hi = hi.number1 - 1;
     Ok(true)
 }
-
 pub fn tb_peel_cast(
     funcid: u32,
     args: *const c_void,
@@ -528,7 +480,6 @@ pub fn tb_peel_cast(
                 let mut a = planner::DateToTs::default();
                 a.number0 = ti.lo;
                 a.value0 = 1;
-
                 a.execute()?;
                 if a.number2 != 0 {
                     return Ok(None);
@@ -539,7 +490,6 @@ pub fn tb_peel_cast(
                 let mut a = planner::DateToTs::default();
                 a.number0 = ti.hi;
                 a.value0 = 1;
-
                 a.execute()?;
                 if a.number2 != 0 {
                     return Ok(None);
@@ -582,11 +532,9 @@ pub fn tb_peel_cast(
         return Ok(Some(next));
     }
     if funcid == F_TIMESTAMP_DATE && ti.typ == TIMESTAMPOID {
-        // SAFETY: `ti` is valid.
         unsafe { sift_rs_tb_peel_cast_ts_date(ti) };
         return Ok(Some(next));
     }
     Ok(None)
 }
-
 pub use crate::plan::qual::scan_bounds::*;

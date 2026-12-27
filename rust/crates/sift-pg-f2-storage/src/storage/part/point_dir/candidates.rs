@@ -1,30 +1,22 @@
 use super::*;
 use sift_pg_base::pg::frame::pg_result_out;
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_point_dir_open`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_point_dir_open`.
 pub unsafe fn sift_point_dir_open(
     p_0: *mut sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *mut HostMemCtx,
 ) -> *mut CPointDir {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
             sift_rs_point_dir_open(p_0, p_1, p_2, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_point_dir_open(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut CPointDir,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_ptr = ptr::null_mut();
         let se = sift_f2d_part_section(part, SEC_POINT);
@@ -79,13 +71,11 @@ pub unsafe fn sift_rs_point_dir_open(
         let pdr = &mut *pd;
         pdr.sec = ser;
         pdr.hdr = hdr;
-
         ptr::copy_nonoverlapping(
             head.as_ptr().add(8),
             pdr.cols.as_mut_ptr().cast::<u8>(),
             ncols * core::mem::size_of::<CPointCol>(),
         );
-
         for c in &pdr.cols[..ncols] {
             if c.nleaves == 0
                 || usize::from(c.nleaves) > SIFT_POINT_MAX_COMP
@@ -104,9 +94,7 @@ pub unsafe fn sift_rs_point_dir_open(
         Ok(())
     }
 }
-
 fn leaf_pred(schema: &CSiftColSchema, leaf: usize, preds: &[CColPred]) -> Option<*const CColPred> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let dr = &*schema.cols.add(leaf);
         let d = ptr::from_ref(dr).cast::<c_void>();
@@ -139,15 +127,13 @@ fn leaf_pred(schema: &CSiftColSchema, leaf: usize, preds: &[CColPred]) -> Option
         None
     }
 }
-
 unsafe fn key_preds(
     schema: &CSiftColSchema,
     col: &CPointCol,
     preds: &[CColPred],
     out: &mut [*const CColPred; SIFT_POINT_MAX_COMP],
 ) -> usize {
-    let ncols = schema.ncols as usize;
-    let mut lookups = 1usize;
+    let (ncols, mut lookups) = (schema.ncols as usize, 1usize);
     for (i, slot) in out.iter_mut().enumerate().take(usize::from(col.nleaves)) {
         let leaf = usize::from(col.leaves[i]);
         let Some(p) = (if leaf < ncols {
@@ -158,7 +144,6 @@ unsafe fn key_preds(
             return 0;
         };
         *slot = p;
-        // SAFETY: `p` is valid.
         let nv = unsafe { (*p).nvals }.max(1) as usize;
         if nv > SIFT_POINT_MAX_VALUES / lookups {
             return 0;
@@ -167,10 +152,8 @@ unsafe fn key_preds(
     }
     lookups
 }
-
 fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
     if is_str {
-        // SAFETY: compares byte strings via `sift_f2_str_cmp`.
         let c = unsafe {
             sift_f2d_str_cmp(
                 a.v_bits as usize as *const c_char,
@@ -184,12 +167,7 @@ fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
         a.i64_val().cmp(&b.i64_val())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_point_dir_cands`.
 #[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_point_dir_cands`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_point_dir_cands(
     p_0: *mut sift_abi::HostRel,
@@ -201,14 +179,12 @@ pub unsafe extern "C" fn sift_point_dir_cands(
     p_6: *mut HostMemCtx,
     p_7: *mut CPointCands,
 ) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, false, |out| {
             sift_rs_point_dir_cands(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_point_dir_cands(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -220,7 +196,6 @@ pub unsafe fn sift_rs_point_dir_cands(
     pc: *mut CPointCands,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *found_out = false;
         let pdr = &*pd;
@@ -256,13 +231,11 @@ pub unsafe fn sift_rs_point_dir_cands(
             }
         }
         vals_vec.sort_by(|a, b| cmp_col_val(a, b, is_str));
-
         let mut buckets: Vec<u32> = Vec::with_capacity(best_lookups);
         let mut digit = [0usize; SIFT_POINT_MAX_COMP];
         let nleaves = usize::from(col.nleaves);
         for _ in 0..best_lookups {
-            let mut h = 0u64;
-            let mut ok = true;
+            let (mut h, mut ok) = (0u64, true);
             for i in 0..nleaves {
                 let pr = &*best_preds[i];
                 if pr.nvals <= 0 {
@@ -301,7 +274,6 @@ pub unsafe fn sift_rs_point_dir_cands(
         }
         buckets.sort_unstable();
         buckets.dedup();
-
         let max_refs = PG_MAX_ALLOC_SIZE / 4;
         let mut refs_vec: Vec<u32> = Vec::new();
         for b in buckets {
@@ -350,7 +322,6 @@ pub unsafe fn sift_rs_point_dir_cands(
         }
         refs_vec.sort_unstable();
         refs_vec.dedup();
-
         let vals_buf = pg_alloc(
             cx,
             vals_vec.len().max(1) * core::mem::size_of::<CColValue>(),
@@ -371,7 +342,6 @@ pub unsafe fn sift_rs_point_dir_cands(
             sift_pg_base::guard::write_slice(buf, refs_vec.as_ref());
             buf
         };
-
         *pc = CPointCands {
             n: refs_vec.len() as u32,
             _pad0: 0,
@@ -384,24 +354,18 @@ pub unsafe fn sift_rs_point_dir_cands(
             _pad1: [0; 7],
         };
         *found_out = true;
-
         Ok(())
     }
 }
-
 fn first_at(refs: &[u32], g: u32) -> usize {
     refs.partition_point(|&r| (r >> SIFT_POINT_ROW_BITS) < g)
 }
-
-/// # Safety
-/// `pc` is readable; `rows` holds `cap` writable u16s.
 pub unsafe fn sift_point_cands_rows(
     pc: *const CPointCands,
     g: u32,
     rows: *mut u16,
     cap: c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pcr = &*pc;
         let refs = if pcr.n == 0 || pcr.rref.is_null() {
@@ -423,44 +387,34 @@ pub unsafe fn sift_point_cands_rows(
         n
     }
 }
-
-/// # Safety
-/// `pc` is readable.
 pub unsafe fn sift_point_cands_next(pc: *const CPointCands, g: u32) -> u32 {
-    // SAFETY: `pc` is readable.
-    let pcr = unsafe { &*pc };
-    let refs = if pcr.n == 0 || pcr.rref.is_null() {
-        &[]
-    } else {
-        // SAFETY: `pcr.rref` holds `pcr.n` u32s.
-        unsafe { slice::from_raw_parts(pcr.rref, pcr.n as usize) }
-    };
-    let i = first_at(refs, g);
-    if i < refs.len() {
-        refs[i] >> SIFT_POINT_ROW_BITS
-    } else {
-        u32::MAX
+    unsafe {
+        let pcr = &*pc;
+        let refs = if pcr.n == 0 || pcr.rref.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(pcr.rref, pcr.n as usize)
+        };
+        let i = first_at(refs, g);
+        if i < refs.len() {
+            refs[i] >> SIFT_POINT_ROW_BITS
+        } else {
+            u32::MAX
+        }
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_point_cands_verify`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_point_cands_verify`.
 pub unsafe fn sift_point_cands_verify(
     p_0: *const CPointCands,
     p_1: *const c_void,
     p_2: *mut u16,
     p_3: c_int,
 ) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(core::ptr::null_mut(), 0, |out| {
             sift_rs_point_cands_verify(p_0, p_1, p_2, p_3, out)
         })
     }
 }
-
 pub unsafe fn sift_rs_point_cands_verify(
     pc: *const CPointCands,
     v: *const c_void,
@@ -468,7 +422,6 @@ pub unsafe fn sift_rs_point_cands_verify(
     n: c_int,
     kept_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pcr = &*pc;
         let n_us = n.max(0) as usize;

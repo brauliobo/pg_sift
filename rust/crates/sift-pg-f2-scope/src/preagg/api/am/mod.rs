@@ -1,5 +1,3 @@
-//! Direct Rust orchestration replacing non-PG parts of `src/col/f2/preagg/{am.c, pg_bridge.c}`.
-
 use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
 use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_corrupt, sift_host_derived_seg_corrupt,
@@ -9,7 +7,6 @@ use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_is_parallel_worker, sift_preagg_family_predicate_hash,
     sift_preagg_index_granularity,
 };
-
 #[inline]
 pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
     crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx()
@@ -112,11 +109,10 @@ unsafe fn sift_host_preagg_stamp_part(
         )
     }
 }
-use crate::host::sift_col_meta_upgrade_minor;
-use crate::host::sift_f2_journal_flush;
-use crate::host::sift_part_read_section;
-use crate::host::sift_vacuum_maint_snap;
-
+use crate::host::{
+    sift_col_meta_upgrade_minor, sift_f2_journal_flush, sift_part_read_section,
+    sift_vacuum_maint_snap,
+};
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
     rel: *mut HostRel,
@@ -135,6 +131,17 @@ unsafe fn sift_part_read_section_prefix(
 ) {
     unsafe { crate::host::sift_part_read_section_prefix(rel, part, sec, len, dst) }
 }
+use crate::c::sift_host_free;
+use crate::f2::consts::{
+    SIFT_CFAM_DICT_BASE_REF, SIFT_CFAM_DICT_IMAGE32, SIFT_CFAM_DICT_OWN,
+    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_PAG_COND_MAGIC,
+    SIFT_PARTHDR_VERSION_2_4, SIFT_PREAGG_GLOBAL,
+};
+use crate::f2::consts::{SIFT_PREAGG_COND_MAX_STREAMS, SIFT_PREAGG_MAGIC};
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_LIST_BYPASS_ONLY, SIFT_DERIVED_LIST_REFS,
+    SIFT_DERIVED_SRC_PATCHED, SIFT_PAG_COND_VERSION, SIFT_PREAGG_GRANULE, SIFT_SEC_FLAG_COMPRESSED,
+};
 use crate::f2::preagg::lookup::orch::{
     sift_derived_list_mvcc_bypass, sift_derived_list_mvcc_ok, sift_derived_list_unlock,
 };
@@ -145,103 +152,62 @@ use crate::f2::preagg::part::{
     sift_f2d_f24_ext_write_allowed as f24_cell_counts_write_allowed,
 };
 pub(crate) use crate::host::sift_part_read_section_bytes;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
-
-use crate::shared::SiftPreaggCubeDesc;
-use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel};
-use sift_f2_derived::record::is_synthetic_gen;
-use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
-
-use crate::c::sift_host_free;
-use crate::host::host_alloc_bytes;
-use crate::host::sift_lookup_plan_part;
-use crate::host::sift_part_section;
-use crate::shared::CDerivedListBuildView;
-use crate::shared::CLookupPartImpact;
-use crate::shared::CLookupPlanCtx;
-use crate::shared::CSecInput;
-use crate::shared::SiftPartBuf;
-use crate::shared::SiftPartDesc;
-
-use crate::host::sift_preagg_sec_gran_cells;
-use crate::preagg::api::build_read::sift_preagg_physical_columns;
-use crate::preagg::api::build_read::sift_preagg_read_granule;
-use crate::preagg::cond_io::SiftPreaggCondEntry;
-use crate::preagg::cond_io::SiftPreaggCondPart;
-use crate::preagg::cond_io::SiftPreaggCondSecHdr;
-use crate::preagg::cond_io::SiftPreaggCondStreamDesc;
-use crate::preagg::cond_io::sift_preagg_cond_build_add_granule;
-use crate::preagg::cond_io::sift_preagg_cond_build_begin;
-use crate::preagg::cond_io::sift_preagg_cond_build_finish;
-use crate::preagg::derived::abi::SiftConnStamp;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedLinkHeader;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
+use crate::host::{
+    host_alloc_bytes, sift_lookup_plan_part, sift_part_section, sift_preagg_sec_gran_cells,
+};
+use crate::preagg::api::build_read::{sift_preagg_physical_columns, sift_preagg_read_granule};
+use crate::preagg::cond_io::{
+    SiftPreaggCondEntry, SiftPreaggCondPart, SiftPreaggCondSecHdr, SiftPreaggCondStreamDesc,
+    sift_preagg_cond_build_add_granule, sift_preagg_cond_build_begin,
+    sift_preagg_cond_build_finish,
+};
+use crate::preagg::derived::abi::{
+    SiftConnStamp, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
+    SiftDerivedSourcePart,
+};
 use crate::preagg::derived_ledger_api::dir::sift_derived_ledger_first;
-use crate::preagg::derived_ledger_api::record_granule_span;
-use crate::preagg::derived_ledger_api::record_is_slice;
-use crate::preagg::derived_ledger_api::record_slice_offset;
-use crate::preagg::derived_ledger_api::sift_derived_get;
-use crate::preagg::distinct::SiftDictEnc;
-use crate::preagg::distinct::sift_preagg_dist_decode;
-use crate::preagg::fresh::sift_rs_preagg_packed_dv_check;
-use crate::preagg::fresh::sift_rs_preagg_record_reusable;
+use crate::preagg::derived_ledger_api::{
+    record_granule_span, record_is_slice, record_slice_offset, sift_derived_get,
+};
+use crate::preagg::distinct::{SiftDictEnc, sift_preagg_dist_decode};
+use crate::preagg::fresh::{sift_rs_preagg_packed_dv_check, sift_rs_preagg_record_reusable};
 use crate::preagg::lookup::deps::SiftDerivedListPart;
-use crate::preagg::lookup::read_api::sift_derived_list_close;
-use crate::preagg::lookup::read_api::sift_derived_list_open;
-use crate::preagg::meta::SiftPreaggFamilyMeta;
-use crate::preagg::meta::sift_preagg_cell_counts_serialize;
-use crate::preagg::meta::sift_preagg_cell_counts_validate;
-use crate::preagg::meta::sift_preagg_family_meta_decode;
-use crate::preagg::meta::sift_preagg_family_meta_serialize;
+use crate::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
+use crate::preagg::meta::{
+    SiftPreaggFamilyMeta, sift_preagg_cell_counts_serialize, sift_preagg_cell_counts_validate,
+    sift_preagg_family_meta_decode, sift_preagg_family_meta_serialize,
+};
 use crate::preagg::plan::SiftColIn;
 #[cfg(feature = "testing")]
 use crate::preagg::sift_preagg_refresh_stats;
 use crate::preagg::soa_pack::SiftPreaggSecHdr;
 use crate::shared::CDerivedListHdr;
-
-use crate::f2::consts::{
-    SIFT_CFAM_DICT_BASE_REF, SIFT_CFAM_DICT_IMAGE32, SIFT_CFAM_DICT_OWN,
-    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_PAG_COND_MAGIC,
-    SIFT_PARTHDR_VERSION_2_4, SIFT_PREAGG_GLOBAL,
+use crate::shared::SiftPreaggCubeDesc;
+use crate::shared::{
+    CDerivedListBuildView, CLookupPartImpact, CLookupPlanCtx, CSecInput, SiftPartBuf, SiftPartDesc,
 };
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_LIST_BYPASS_ONLY, SIFT_DERIVED_LIST_REFS,
-    SIFT_DERIVED_SRC_PATCHED, SIFT_PAG_COND_VERSION, SIFT_PREAGG_GRANULE, SIFT_SEC_FLAG_COMPRESSED,
-};
-
-use crate::f2::consts::{SIFT_PREAGG_COND_MAX_STREAMS, SIFT_PREAGG_MAGIC};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_f2_derived::record::is_synthetic_gen;
+use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 unsafe extern "C" {
     static sift_format_write_ceiling: c_int;
     static sift_format_version: c_int;
-
 }
-
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, bms_next_member};
-
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-
 #[inline]
 pub(crate) unsafe fn sift_col_meta_read(
     rel: *mut HostRel,
 ) -> crate::preagg::api::abi::CColMetaPageData {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_col_meta_read(rel)) }
 }
-
 /* ---- 1. AM freshness & DV helpers (formerly col/f2/preagg/am.c) ---- */
-
-/// Checks whether a prior derived record is reusable for `source` (`sift_preagg_reuse_part`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_preagg_reuse_part(
     index: *mut HostRel,
     source: *const SiftDerivedSourcePart,
@@ -251,7 +217,6 @@ pub unsafe extern "C" fn sift_preagg_reuse_part(
         return false;
     }
     let mut reusable = false;
-    // SAFETY: `source` and `old` are valid.
     unsafe {
         let part = &(*source).part;
         crate::pg_result(ptr::null_mut(), || {
@@ -271,11 +236,6 @@ pub unsafe extern "C" fn sift_preagg_reuse_part(
     }
     reusable
 }
-
-/// Loads and validates a packed deletion vector on a derived preagg part (`sift_preagg_packed_dv`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_packed_dv(
     index: *mut HostRel,
@@ -285,7 +245,6 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
     rows: u64,
     dir: *const CSiftGranuleDesc,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut len = 0u64;
         let hdr = sift_part_read_section(
@@ -335,11 +294,6 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
         dv
     }
 }
-
-/// Slices a `SiftDv` to `[start, start + ng)` (`sift_preagg_dv_slice`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_dv_slice(
     dv: *const c_void,
     start: u32,
@@ -347,7 +301,6 @@ pub(crate) unsafe fn sift_preagg_dv_slice(
     out: *mut c_void,
     grans_out: &mut *mut c_void,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG alloc.
     unsafe {
         if dv.is_null() {
             return false;
@@ -388,14 +341,12 @@ pub(crate) unsafe fn sift_preagg_dv_slice(
         true
     }
 }
-
 unsafe fn read_list_hdr(
     index: *mut HostRel,
     desc: &SiftPartDesc,
     hdr: *mut CDerivedListHdr,
     part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> *mut c_char {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let part = sift_part_open_desc(index, desc, sift_derived_part_id(index));
         let sec = sift_part_section(
@@ -433,17 +384,11 @@ unsafe fn read_list_hdr(
         where_str
     }
 }
-
-/// Checks ledger-wide certified lookup freshness (`sift_preagg_certified_lookup_current`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_certified_lookup_current(
     index: *mut HostRel,
     meta: *const c_void,
     ledger: *const SiftDerivedLedger,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if !sift_host_preagg_index_has_lookup(index) {
             return true;
@@ -507,11 +452,6 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         current
     }
 }
-
-/// Checks whether a single derived preagg source record's lookup stamps are current (`sift_preagg_index_source_current`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_source_current(
     index: *mut HostRel,
@@ -520,7 +460,6 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
     verdict: *mut c_void,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_IN_SOURCE_CURRENT);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if !sift_host_preagg_index_has_lookup(index) {
             return true;
@@ -631,11 +570,6 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         current
     }
 }
-
-/// Validates lookup freshness for a source part (`sift_preagg_validate_lookup`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_preagg_validate_lookup(
     index: *mut HostRel,
@@ -652,7 +586,6 @@ pub(crate) unsafe fn sift_preagg_validate_lookup(
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PREAGG_VALIDATE_LOOKUP);
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_VALIDATE_PART_RECORDS);
-    // SAFETY: delegates directly to `sift_lookup_plan_part`.
     unsafe {
         sift_lookup_plan_part(
             index,
@@ -670,13 +603,7 @@ pub(crate) unsafe fn sift_preagg_validate_lookup(
         )
     }
 }
-
 /* ---- 2. Bridge section helpers (formerly col/f2/preagg/pg_bridge.c) ---- */
-
-/// Decodes distinct values or raises corrupt error (`sift_preagg_dist_values`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_dist_values(
     dref: *const crate::shared::SiftPreaggDistRef,
@@ -684,7 +611,6 @@ pub unsafe extern "C" fn sift_preagg_dist_values(
     out: *mut i64,
     cap: u32,
 ) -> u32 {
-    // SAFETY: delegates to `sift_preagg_dist_decode`.
     unsafe {
         let n = sift_preagg_dist_decode(dref, bytes, out, cap);
         if n == u32::MAX {
@@ -695,18 +621,12 @@ pub unsafe extern "C" fn sift_preagg_dist_values(
         n
     }
 }
-
-/// Appends optional `(sift_f2_wire::tags::SiftSectionTag::SecPreaggCellCounts as u16)` section (`sift_preagg_cell_counts_build_sec`).
-///
-/// # Safety
-/// `secs` and `nsec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cell_counts_build_sec(
     hdr_ver: u16,
     secs: *mut CSecInput,
     nsec: *mut c_int,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if hdr_ver < SIFT_PARTHDR_VERSION_2_4 || !f24_cell_counts_write_allowed() {
             return;
@@ -745,15 +665,12 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_build_sec(
         *nsec = n + 1;
     }
 }
-
-/// Reads and validates `(sift_f2_wire::tags::SiftSectionTag::SecPreaggCellCounts as u16)` (`sift_preagg_cell_counts_read`).
 pub(super) unsafe fn read_optional_sec(
     rel: *mut HostRel,
     part: *const c_void,
     tag: u16,
     len_out: &mut u64,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if part.is_null() || sift_part_section(part.cast(), tag).is_null() {
             *len_out = 0;
@@ -762,17 +679,11 @@ pub(super) unsafe fn read_optional_sec(
         sift_part_read_section(rel, part.cast(), tag, len_out)
     }
 }
-
-/// Validates and returns raw cell-counts section (`sift_preagg_cell_counts_read`).
-///
-/// # Safety
-/// `rel` and `part` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cell_counts_read(
     rel: *mut HostRel,
     part: *const c_void,
 ) -> *mut c_void {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut len = 0u64;
         let raw = read_optional_sec(
@@ -791,18 +702,12 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_read(
         raw
     }
 }
-
-/// Reads and decodes `(sift_f2_wire::tags::SiftSectionTag::SecPreaggFamilyMeta as u16)` (`sift_preagg_family_meta_read`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_family_meta_read(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut SiftPreaggFamilyMeta,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         ptr::write_bytes(out, 0, 1);
         if part.is_null()
@@ -829,14 +734,8 @@ pub unsafe extern "C" fn sift_preagg_family_meta_read(
         ok
     }
 }
-
-/// Ensures index metapage has F2.4 family meta compat flag (`sift_preagg_family_meta_ensure_compat`).
-///
-/// # Safety
-/// `index` must be valid.
 pub(crate) unsafe fn sift_preagg_family_meta_ensure_compat(index: *mut HostRel) {
     use sift_f2_wire::caps::SIFT_F24_CUBE_FAMILY_META;
-    // SAFETY: delegates metapage check/upgrade to PG leaf.
     unsafe {
         let meta = sift_col_meta_read(index);
         if meta.format_minor < SIFT_F2_FMT_2_4
@@ -846,6 +745,5 @@ pub(crate) unsafe fn sift_preagg_family_meta_ensure_compat(index: *mut HostRel) 
         }
     };
 }
-
 mod cond;
 pub use crate::preagg::api::am::cond::*;

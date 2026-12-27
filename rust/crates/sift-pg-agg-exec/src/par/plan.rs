@@ -1,22 +1,13 @@
-//! Live C-ABI export for `src/agg/gen/gen.h` (`sift_agg_par_choose_strategy`), replacing
-//! `src/agg/par/plan.c` (52 LOC).
-
+use crate::abi::par::SIFT_PAR_TWO_STAGE_MAX_GROUPS;
+use crate::consts::SIFT_RADIX_MAX_WORKERS;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-
-use crate::abi::par::SIFT_PAR_TWO_STAGE_MAX_GROUPS;
-use crate::consts::SIFT_RADIX_MAX_WORKERS;
 const SIFT_PAR_TWO_STAGE_MERGE_RATIO: f64 = 0.05;
-
-use crate::abi::par::SAGG_P_RADIX_GROUPED;
-use crate::abi::par::SAGG_P_RADIX_UNGROUPED_DIST;
-use crate::abi::par::SAGG_P_SERIAL;
-use crate::abi::par::SAGG_P_TWO_STAGE;
-
-/// Callback type for `SiftAggParInput.cost_workers`.
+use crate::abi::par::{
+    SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_SERIAL, SAGG_P_TWO_STAGE,
+};
 pub type CostWorkersFn = unsafe extern "C" fn(arg: *mut c_void, max_w: c_int) -> c_int;
-
 /// C-ABI mirror of `SiftAggParInput` (`src/agg/gen/gen.h`, size 96).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,7 +31,6 @@ pub struct CSiftAggParInput {
     pub cost_workers: Option<CostWorkersFn>,
     pub cost_arg: *mut c_void,
 }
-
 #[inline]
 const fn two_stage_cap(workers: u32) -> u32 {
     let per = 262_144u32 / workers;
@@ -50,23 +40,15 @@ const fn two_stage_cap(workers: u32) -> u32 {
         SIFT_PAR_TWO_STAGE_MAX_GROUPS
     }
 }
-
-/// Chooses the parallel aggregation strategy (`sift_agg_par_choose_strategy`).
-///
-/// # Safety
-/// `input`, `nworkers`, and `why` must be valid pointers.
 pub unsafe fn sift_agg_par_choose_strategy(
     input: *const CSiftAggParInput,
     nworkers: *mut c_int,
     why: *mut *const c_char,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let inp = &*input;
-
         *nworkers = 0;
         *why = ptr::null();
-
         if inp.max_workers <= 0 {
             return SAGG_P_SERIAL;
         }
@@ -127,7 +109,6 @@ pub unsafe fn sift_agg_par_choose_strategy(
         SAGG_P_RADIX_GROUPED
     }
 }
-
 const _: () = {
     assert!(size_of::<CSiftAggParInput>() == 96);
     assert!(offset_of!(CSiftAggParInput, est_rows) == 40);

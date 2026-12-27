@@ -1,5 +1,4 @@
 use super::*;
-
 pub(super) unsafe fn dir_push<T>(
     dir_mcxt: *mut HostMemCtx,
     arr: *mut *mut T,
@@ -9,7 +8,6 @@ pub(super) unsafe fn dir_push<T>(
     val: T,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arr`, `n`, `cap` are valid caller pointers.
     unsafe {
         if *n == *cap {
             match dir_grow_huge(dir_mcxt, *arr, &mut *cap, init_cap, err) {
@@ -22,7 +20,6 @@ pub(super) unsafe fn dir_push<T>(
     }
     SiftStatus::Ok
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn copy_excl_from_meta(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -46,11 +43,8 @@ unsafe fn copy_excl_from_meta(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut l2_year = ptr::null();
-        let mut dayblocks = ptr::null();
-        let mut excl = ptr::null();
+        let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
         sift_f2a_meta_dayblock_emit_secs(m, &mut l2_year, &mut dayblocks, &mut excl);
         let Some((slen, ft)) =
             (match crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl, err) {
@@ -91,7 +85,6 @@ unsafe fn copy_excl_from_meta(
             Err(st) => return st,
         };
         ek.all_off = at;
-
         let ctx = ExclCopyCtx {
             m,
             excl,
@@ -125,7 +118,6 @@ unsafe fn copy_excl_from_meta(
         crate::try_status!(st);
         ek.month_dir_off = m_base;
         ek.key_ord = new_ord;
-
         crate::try_status!(copy_dayblock_run(
             excl,
             ft.dayblocks_off,
@@ -143,7 +135,6 @@ unsafe fn copy_excl_from_meta(
         dir_push(dir_mcxt, keys, nk, ck, 32, ek, err)
     }
 }
-
 struct ExclCopyCtx {
     m: *const crate::cube::abi::SiftScopeMetaC,
     excl: *const crate::cube::abi::SiftScopeSectionC,
@@ -153,7 +144,6 @@ struct ExclCopyCtx {
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 }
-
 impl ExclCopyCtx {
     unsafe fn copy_cells<T: Default>(
         &self,
@@ -164,17 +154,14 @@ impl ExclCopyCtx {
     ) -> SiftStatus {
         let sz = size_of::<T>() as u64;
         for j in 0..u32::from(count) {
-            // SAFETY: reads cell `j` from `self.excl`.
             let mut cell: T = match unsafe {
                 crate::f2::cube::read_pod(self.excl, dir_off + u64::from(first + j) * sz, self.err)
             } {
                 Ok(v) => v,
                 Err(st) => return st,
             };
-            // SAFETY: reads write offset.
             let at = unsafe { sift_f2a_write_len(self.out) } - self.base;
             let (off, len) = get_cube(&cell);
-            // SAFETY: copies or rebinds cell cube.
             let new_len = match unsafe {
                 copy_or_rebind_cube(self.out, self.m, self.excl, off, len, self.opt, self.err)
             } {
@@ -182,7 +169,6 @@ impl ExclCopyCtx {
                 Err(st) => return st,
             };
             set_cube(&mut cell, at, new_len);
-            // SAFETY: appends to `cells`.
             crate::try_status!(unsafe {
                 dir_push(self.dir_mcxt, cells, n, cap, init_cap, cell, self.err)
             });
@@ -190,7 +176,6 @@ impl ExclCopyCtx {
         SiftStatus::Ok
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn emit_year_table_cells(
     key_ord: u32,
@@ -205,25 +190,24 @@ pub(super) unsafe fn emit_year_table_cells(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    for ye in unsafe { sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) } {
-        // SAFETY: streams year cube at current offset.
-        let (at, clen) = match unsafe { stream_cube_at(out, base, &ye.cube, opt, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let cell = SiftScopeYearCellC {
-            key_ord,
-            year: ye.year,
-            cube_off: at,
-            cube_len: clen,
-            pad: 0,
-        };
-        // SAFETY: appends year cell.
-        crate::try_status!(unsafe { dir_push(dir_mcxt, cells, nc, cap, init_cap, cell, err) });
+    unsafe {
+        for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
+            let (at, clen) = match stream_cube_at(out, base, &ye.cube, opt, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
+            let cell = SiftScopeYearCellC {
+                key_ord,
+                year: ye.year,
+                cube_off: at,
+                cube_len: clen,
+                pad: 0,
+            };
+            crate::try_status!(dir_push(dir_mcxt, cells, nc, cap, init_cap, cell, err));
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 unsafe fn stream_cube_at(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
@@ -231,15 +215,12 @@ unsafe fn stream_cube_at(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> Result<(u64, u32), SiftStatus> {
-    // SAFETY: reads write offset.
-    let at = unsafe { sift_f2a_write_len(out) } - base;
-    // SAFETY: streams cube.
-    let clen = unsafe { stream_cube(out, cube, opt, err) }?;
-    Ok((at, clen))
+    unsafe {
+        let at = sift_f2a_write_len(out) - base;
+        let clen = stream_cube(out, cube, opt, err)?;
+        Ok((at, clen))
+    }
 }
-///
-/// # Safety
-/// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_emit_excl_key(
     key_ord: u32,
@@ -262,7 +243,6 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rr = &*r;
         if rr.excl.is_null() && !rr.from.is_null() {
@@ -360,25 +340,17 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         dir_push(dir_mcxt, keys, nk, ck, 32, ek, err)
     }
 }
-
-/// FFI entrypoint for `sift_emit_excl`.
-///
-/// # Safety
-/// `out` and `recs` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     recs: *mut SiftKeyRecC,
     nrecs: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let base = sift_f2a_write_len(out);
         let mcxt = sift_host_current_mcxt();
-        let mut keys = ptr::null_mut();
-        let mut years = ptr::null_mut();
-        let mut months = ptr::null_mut();
-        let mut dbs = ptr::null_mut();
+        let (mut keys, mut years) = (ptr::null_mut(), ptr::null_mut());
+        let (mut months, mut dbs) = (ptr::null_mut(), ptr::null_mut());
         let (mut nk, mut ck) = (0u32, 0u32);
         let (mut ny, mut cy) = (0u32, 0u32);
         let (mut nm, mut cm) = (0u32, 0u32);
@@ -453,12 +425,10 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
                 st = crate::f2::cube::write_pod_st(out, &ft, err);
             }
         }
-
         pfree(keys);
         pfree(years);
         pfree(months);
         pfree(dbs);
-
         st
     }
 }

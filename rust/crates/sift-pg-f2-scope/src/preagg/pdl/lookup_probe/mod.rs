@@ -1,28 +1,19 @@
-//! Pure-Rust port of `src/host_pg/f2_lookup_pg_probe.c`:
-//! btree/heap lookup scan, ScanKey matching, ExecQual, and SecurityContext probing.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use crate::f2::preagg::lookup::cache::{
     sift_rs_lookup_cache_key_insert, sift_rs_lookup_find_entry,
 };
 use crate::f2::preagg::lookup::orch::CDerivedListCache;
 use crate::preagg::pdl::lookup::derived_str_intern_datum_rs;
-use crate::preagg::pdl::lookup_ddl::list_lookup_open_index_rs;
-use crate::preagg::pdl::lookup_ddl::list_lookup_prepare_error_rs;
+use crate::preagg::pdl::lookup_ddl::{list_lookup_open_index_rs, list_lookup_prepare_error_rs};
 use crate::preagg::pdl::*;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_host::SiftError;
 mod btree;
 pub use crate::preagg::pdl::lookup_probe::btree::*;
-
 pub(super) const DERIVED_LOOKUP_MAX_KEYS: usize = 8;
 pub(super) use crate::f2::preagg::common::{DERIVED_DICT_BYTES, DERIVED_LOOKUP_HEAP_PAGES};
 pub(super) use crate::f2::preagg::pdl::lookup::ExecFields;
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(super) struct LookupProbeKey {
@@ -34,7 +25,6 @@ pub(super) struct LookupProbeKey {
     proc: u32,
 }
 const _: () = assert!(size_of::<LookupProbeKey>() == 16);
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct LookupProbeHdr {
@@ -44,7 +34,6 @@ pub(crate) struct LookupProbeHdr {
     keys: [LookupProbeKey; DERIVED_LOOKUP_MAX_KEYS],
 }
 const _: () = assert!(size_of::<LookupProbeHdr>() == 140);
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct BtreeCand {
@@ -57,7 +46,6 @@ pub(super) struct BtreeCand {
     const_len: [i16; DERIVED_LOOKUP_MAX_KEYS],
     const_byval: [bool; DERIVED_LOOKUP_MAX_KEYS],
 }
-
 impl Default for BtreeCand {
     fn default() -> Self {
         Self {
@@ -72,22 +60,18 @@ impl Default for BtreeCand {
         }
     }
 }
-
 #[repr(C)]
 pub(super) struct BtreeFields {
     btree: *mut c_void,
     btree_mask: u32,
     nprobe: c_int,
 }
-
 pub(super) use crate::f2::preagg::pdl::lookup::cache_ptrs;
-
 pub(super) fn func_is_builtin_internal(fid: u32) -> bool {
     sift_pdl_pg_builtin_internal(u64::from(fid))
         .map(|a| a != 0)
         .unwrap_or(false)
 }
-
 pub(crate) fn walk_qual_needs_sec(node: *mut c_void, _arg: *mut c_void) -> bool {
     if node.is_null() {
         return false;
@@ -107,11 +91,9 @@ pub(crate) fn walk_qual_needs_sec(node: *mut c_void, _arg: *mut c_void) -> bool 
         .map(|a| a != 0)
         .unwrap_or(true)
 }
-
 pub(crate) fn derived_qual_direct_rs(qual: *mut c_void) -> bool {
     qual.is_null() || !walk_qual_needs_sec(qual, ptr::null_mut())
 }
-
 pub(super) fn lookup_qual_fits(
     c: *const CDerivedListCache,
     slot: *mut c_void,
@@ -133,7 +115,6 @@ pub(super) fn lookup_qual_fits(
     }
     Ok(true)
 }
-
 pub(super) fn lookup_qual_exec(ef: &ExecFields) -> Result<bool, SiftError> {
     if ef.qual.is_null() {
         return Ok(true);
@@ -141,7 +122,6 @@ pub(super) fn lookup_qual_exec(ef: &ExecFields) -> Result<bool, SiftError> {
     let eq = sift_pdl_pg_get_per_tuple_expr_context(ef.estate.cast(), ef.slot.cast(), ef.qual)?;
     Ok(eq != 0)
 }
-
 pub(super) fn slot_col_matches(
     slot: *mut sift_abi::HostSlot,
     att: i16,
@@ -167,33 +147,33 @@ pub(super) fn slot_col_matches(
     }
     Ok(eq)
 }
-
 pub(super) fn lookup_add(
     c: *mut CDerivedListCache,
     slot: *mut c_void,
     e: &mut CPdlLookupEntry,
 ) -> Result<(), SiftError> {
-    if e.found {
-        e.invalid = true;
-        return Ok(());
-    }
-    e.found = true;
-    let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
-    let n_out = unsafe { (*(&raw const (*c).h).cast::<CPdlDerivedListHdr>()).n_out } as usize;
-    for i in 0..n_out {
-        let ga = sift_pdl_pg_slot_getattr(i64::from(r.out[i]), slot)?;
-        if ga.1 != 0 {
-            continue;
-        }
-        e.out[i] = derived_str_intern_datum_rs(c.cast(), ga.0, unsafe { (*c).scratch_cx }, 0)?;
-        if e.out[i].is_null() {
+    unsafe {
+        if e.found {
             e.invalid = true;
             return Ok(());
         }
+        e.found = true;
+        let r = &*(&raw const (*c).r).cast::<CPdlListLookupResolved>();
+        let n_out = ((*(&raw const (*c).h).cast::<CPdlDerivedListHdr>()).n_out) as usize;
+        for i in 0..n_out {
+            let ga = sift_pdl_pg_slot_getattr(i64::from(r.out[i]), slot)?;
+            if ga.1 != 0 {
+                continue;
+            }
+            e.out[i] = derived_str_intern_datum_rs(c.cast(), ga.0, (*c).scratch_cx, 0)?;
+            if e.out[i].is_null() {
+                e.invalid = true;
+                return Ok(());
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 #[repr(C)]
 pub(super) struct ScanLookupArg {
     kind: i32,
@@ -201,67 +181,66 @@ pub(super) struct ScanLookupArg {
     c: *mut CDerivedListCache,
     scan: *mut c_void,
 }
-
 pub(crate) fn owner_scan_lookup_cb(raw: *mut c_void) {
-    pg_call(|| {
-        let arg = unsafe { &mut *raw.cast::<ScanLookupArg>() };
-        let c = arg.c;
-        let ptrs = cache_ptrs(c.cast());
-        let ef = unsafe { &*ptrs[9].cast::<ExecFields>() };
-        let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
-        let atts = [r.lk_attr, r.key[0], r.key[1]];
-        let nk = if r.key[1] != 0 { 3 } else { 2 };
-        let mut skip = false;
-        while !skip {
-            let nx = sift_pdl_pg_table_scan_getnextslot(arg.scan, ef.slot.cast())?;
-            if nx == 0 {
-                break;
-            }
-            mcxt_reset(unsafe { (*c).scratch_cx })?;
-            let mut key = CPdlLookupKey::default();
-            let mut nulls = [false; 3];
-            let mut vals = [0u64; 3];
-            for i in 0..nk {
-                let ga = sift_pdl_pg_slot_getattr(i64::from(atts[i]), ef.slot.cast())?;
-                vals[i] = ga.0;
-                nulls[i] = ga.1 != 0;
-            }
-            if nulls[0] || nulls[1] || nulls[2] {
-                continue;
-            }
-            let mut need = (size_of::<CPdlLookupEntry>() + 7) & !7;
-            for i in 0..nk {
-                let sz = sift_pdl_pg_toast_raw_datum_size(vals[i])?;
-                key.len[i] = (sz as u32).saturating_sub(4);
-                need += (key.len[i] as usize) + 1;
-            }
-            if need > DERIVED_DICT_BYTES || !lookup_qual_fits(c, ef.slot.cast())? {
-                skip = true;
-                break;
-            }
-            if !lookup_qual_exec(ef)? {
-                continue;
-            }
-            if sift_pdl_cache_room(unsafe { (*c).lookup_cx.cast() }, need) == 0 {
-                skip = true;
-                break;
-            }
-            let mut texts = [ptr::null_mut(); 3];
-            let mut copied = [false; 3];
-            for i in 0..nk {
-                let dt = sift_pdl_pg_datum_get_text_pp(vals[i])?;
-                texts[i] = dt.0;
-                key.p[i] = dt.1.cast();
-                copied[i] = dt.3 != 0;
-            }
-            let e = unsafe { sift_rs_lookup_find_entry(c.cast(), (&raw const key).cast()) };
-            if !e.is_null() {
-                unsafe { (*e).invalid = true };
-            } else {
-                let mut value = CPdlLookupEntry::default();
-                lookup_add(c, ef.slot.cast(), &mut value)?;
-                skip = value.invalid
-                    || unsafe {
+    unsafe {
+        pg_call(|| {
+            let arg = &mut *raw.cast::<ScanLookupArg>();
+            let c = arg.c;
+            let ptrs = cache_ptrs(c.cast());
+            let ef = &*ptrs[9].cast::<ExecFields>();
+            let r = &*(&raw const (*c).r).cast::<CPdlListLookupResolved>();
+            let atts = [r.lk_attr, r.key[0], r.key[1]];
+            let nk = if r.key[1] != 0 { 3 } else { 2 };
+            let mut skip = false;
+            while !skip {
+                let nx = sift_pdl_pg_table_scan_getnextslot(arg.scan, ef.slot.cast())?;
+                if nx == 0 {
+                    break;
+                }
+                mcxt_reset((*c).scratch_cx)?;
+                let mut key = CPdlLookupKey::default();
+                let mut nulls = [false; 3];
+                let mut vals = [0u64; 3];
+                for i in 0..nk {
+                    let ga = sift_pdl_pg_slot_getattr(i64::from(atts[i]), ef.slot.cast())?;
+                    vals[i] = ga.0;
+                    nulls[i] = ga.1 != 0;
+                }
+                if nulls[0] || nulls[1] || nulls[2] {
+                    continue;
+                }
+                let mut need = (size_of::<CPdlLookupEntry>() + 7) & !7;
+                for i in 0..nk {
+                    let sz = sift_pdl_pg_toast_raw_datum_size(vals[i])?;
+                    key.len[i] = (sz as u32).saturating_sub(4);
+                    need += (key.len[i] as usize) + 1;
+                }
+                if need > DERIVED_DICT_BYTES || !lookup_qual_fits(c, ef.slot.cast())? {
+                    skip = true;
+                    break;
+                }
+                if !lookup_qual_exec(ef)? {
+                    continue;
+                }
+                if sift_pdl_cache_room((*c).lookup_cx.cast(), need) == 0 {
+                    skip = true;
+                    break;
+                }
+                let mut texts = [ptr::null_mut(); 3];
+                let mut copied = [false; 3];
+                for i in 0..nk {
+                    let dt = sift_pdl_pg_datum_get_text_pp(vals[i])?;
+                    texts[i] = dt.0;
+                    key.p[i] = dt.1.cast();
+                    copied[i] = dt.3 != 0;
+                }
+                let e = sift_rs_lookup_find_entry(c.cast(), (&raw const key).cast());
+                if !e.is_null() {
+                    (*e).invalid = true;
+                } else {
+                    let mut value = CPdlLookupEntry::default();
+                    lookup_add(c, ef.slot.cast(), &mut value)?;
+                    skip = value.invalid || {
                         sift_rs_lookup_cache_key_insert(
                             c.cast(),
                             (&raw const key).cast(),
@@ -269,60 +248,60 @@ pub(crate) fn owner_scan_lookup_cb(raw: *mut c_void) {
                         )
                     }
                     .is_null();
-            }
-            for i in 0..nk {
-                if copied[i] {
-                    pfree_pg(texts[i])?;
+                }
+                for i in 0..nk {
+                    if copied[i] {
+                        pfree_pg(texts[i])?;
+                    }
                 }
             }
-        }
-        arg.ok = !skip;
-        Ok(())
-    });
+            arg.ok = !skip;
+            Ok(())
+        });
+    }
 }
-
 pub(super) fn run_in_owner_ctx(
     c: *mut CDerivedListCache,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    let ptrs = cache_ptrs(c.cast());
-    let ef = unsafe { &*ptrs[9].cast::<ExecFields>() };
-    if ef.qual_direct || ef.qual.is_null() {
-        unsafe { sift_rs_pdl_owner_cb(arg) };
-        return Ok(());
+    unsafe {
+        let ptrs = cache_ptrs(c.cast());
+        let ef = &*ptrs[9].cast::<ExecFields>();
+        if ef.qual_direct || ef.qual.is_null() {
+            sift_rs_pdl_owner_cb(arg);
+            return Ok(());
+        }
+        let owner = *ptrs[10].cast::<u32>();
+        sift_pdl_pg_eval_qual((*c).snap.cast(), arg, u64::from(owner))
     }
-    let owner = unsafe { *ptrs[10].cast::<u32>() };
-
-    sift_pdl_pg_eval_qual(unsafe { (*c).snap.cast() }, arg, u64::from(owner))
 }
-
 pub(crate) fn derived_scan_lookup_rs(c: *mut CDerivedListCache) -> Result<bool, SiftError> {
-    let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
-    let ptrs = cache_ptrs(c.cast());
-    let ef = unsafe { &*ptrs[9].cast::<ExecFields>() };
-    let bs = sift_pdl_pg_table_beginscan(r.heap[1], unsafe { (*c).snap.cast() })?;
-    let scan = bs;
-    let mut arg = ScanLookupArg {
-        kind: 0,
-        ok: false,
-        c,
-        scan,
-    };
-    let old = mcxt_switch(unsafe { (*c).scratch_cx })?;
-    let res = run_in_owner_ctx(c, (&raw mut arg).cast());
-    let _ = sift_pdl_pg_exec_clear_tuple(ef.slot.cast());
-    let _ = sift_pdl_pg_table_endscan(scan);
-    let _ = mcxt_switch(old);
-    let _ = mcxt_reset(unsafe { (*c).scratch_cx });
-    res?;
-    Ok(arg.ok)
+    unsafe {
+        let r = &*(&raw const (*c).r).cast::<CPdlListLookupResolved>();
+        let ptrs = cache_ptrs(c.cast());
+        let ef = &*ptrs[9].cast::<ExecFields>();
+        let bs = sift_pdl_pg_table_beginscan(r.heap[1], (*c).snap.cast())?;
+        let scan = bs;
+        let mut arg = ScanLookupArg {
+            kind: 0,
+            ok: false,
+            c,
+            scan,
+        };
+        let old = mcxt_switch((*c).scratch_cx)?;
+        let res = run_in_owner_ctx(c, (&raw mut arg).cast());
+        let _ = sift_pdl_pg_exec_clear_tuple(ef.slot.cast());
+        let _ = sift_pdl_pg_table_endscan(scan);
+        let _ = mcxt_switch(old);
+        let _ = mcxt_reset((*c).scratch_cx);
+        res?;
+        Ok(arg.ok)
+    }
 }
-
 pub(super) fn strip_relabel(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let a = sift_pdl_pg_strip_relabel(n.cast());
     Ok(a as *mut sift_abi::PgNode)
 }
-
 pub(super) fn index_col_matches(
     arg: *mut c_void,
     att: i16,
@@ -348,7 +327,6 @@ pub(super) fn index_col_matches(
     let eq2 = sift_pdl_pg_equal(a.cast(), se.cast())?;
     Ok(eq2 != 0)
 }
-
 pub(super) fn match_const_scankey(
     idx: *mut sift_abi::HostRel,
     col: usize,
@@ -378,8 +356,7 @@ pub(super) fn match_const_scankey(
             }
             let lhs = list_nth_ptr(args.cast(), 0);
             let rhs = list_nth_ptr(args.cast(), 1);
-            let mut con = ptr::null_mut();
-            let mut use_op = 0u32;
+            let (mut con, mut use_op) = (ptr::null_mut(), 0u32);
             if index_col_matches(lhs, att, expr)? && sift_pdl_node_tag(rhs) == 2 {
                 con = rhs;
                 use_op = oo[0] as u32;

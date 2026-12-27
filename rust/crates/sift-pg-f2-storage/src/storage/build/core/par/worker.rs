@@ -1,21 +1,16 @@
-//! Split submodule of `par`.
-
 use super::*;
 use sift_pg_base::host_result;
-
 const EMPTY_MEMBER: CParMember = CParMember {
     b: ptr::null_mut(),
     pcxt: ptr::null_mut(),
     joined: false,
     next: ptr::null_mut(),
 };
-
 pub(super) unsafe fn check_unique(
     leader: *mut sift_abi::HostF2Build,
     sort: &mut CSortCoordinateData,
     nparticipants: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `leader` is valid.
     unsafe {
         if sort.sharedsort.is_null() {
             return Ok(());
@@ -34,7 +29,6 @@ pub(super) unsafe fn check_unique(
         sift_r3_bld_unique_end_try(u, false)
     }
 }
-
 pub(super) unsafe fn leader_end(
     ldr: *mut CParLeader,
     phase: &mut CParMember,
@@ -45,7 +39,6 @@ pub(super) unsafe fn leader_end(
     dsa: *mut sift_abi::PgDsaArea,
     unwind: bool,
 ) {
-    // SAFETY: called during normal completion or error unwind of `sift_r3_f2_build_par`.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         if live {
@@ -71,18 +64,14 @@ pub(super) unsafe fn leader_end(
         }
     }
 }
-
 pub unsafe fn sift_r3_f2_build_workers(
     heap: *mut sift_abi::HostRel,
     info: *mut c_void,
     out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
-        let mut req = 0;
-        let mut blocks = 0u32;
-        let mut tuples = 0.0f64;
+        let (mut req, mut blocks, mut tuples) = (0, 0u32, 0.0f64);
         sift_r3_par_workers_info_try(heap, info, &mut req, &mut blocks, &mut tuples)?;
         if req < 1 || blocks == 0 {
             *out = 0;
@@ -93,7 +82,6 @@ pub unsafe fn sift_r3_f2_build_workers(
         Ok(())
     })
 }
-
 pub unsafe fn sift_r3_f2_build_par(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -103,7 +91,6 @@ pub unsafe fn sift_r3_f2_build_par(
     out_ran: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let mut is_uniq = false;
         let mut is_conc = false;
@@ -131,7 +118,6 @@ pub unsafe fn sift_r3_f2_build_par(
         let mut dsa: *mut sift_abi::PgDsaArea = ptr::null_mut();
         let mut live = false;
         let mut entered = true;
-
         let body = (|| -> Result<(), SiftError> {
             let lay = compute_layout(staged, leader, (*ldr).snapshot, nworkers)?;
             let drv = b.derived_ptr().cast::<u8>();
@@ -223,7 +209,6 @@ pub unsafe fn sift_r3_f2_build_par(
                     sort_arg,
                     &mut reltuples
                 ))?;
-
                 if ranged {
                     sift_r3_par_barrier_lead_try(&mut phase)?;
                     if stage_check_unique_step(sh, leader)? {
@@ -296,7 +281,6 @@ pub unsafe fn sift_r3_f2_build_par(
             }
             Ok(())
         })();
-
         if let Err(e) = body {
             leader_end(ldr, &mut phase, leader, live, entered, staged, dsa, true);
             return Err(e);
@@ -306,12 +290,10 @@ pub unsafe fn sift_r3_f2_build_par(
         Ok(())
     })
 }
-
 unsafe fn stage_check_unique_step(
     sh: &mut CF2BuildShared,
     bs: *mut sift_abi::HostF2Build,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `bs` and `sh` are valid per caller contract.
     unsafe {
         let b = CBuildPtr(bs.cast());
         let mut uchecked = false;
@@ -324,12 +306,10 @@ unsafe fn stage_check_unique_step(
         Ok(uchecked)
     }
 }
-
 unsafe fn stage_merge_and_note_tiny(
     sh: &mut CF2BuildShared,
     bs: *mut sift_abi::HostF2Build,
 ) -> Result<(), SiftError> {
-    // SAFETY: `bs` and `sh` are valid per caller contract.
     unsafe {
         sift_pg_base::host_result!(sift_r3_f2_build_stage_merge(
             bs,
@@ -343,13 +323,11 @@ unsafe fn stage_merge_and_note_tiny(
         Ok(())
     }
 }
-
 pub(super) unsafe fn worker_stage_ready(
     sh: &mut CF2BuildShared,
     bs: *mut sift_abi::HostF2Build,
     phase: &mut CParMember,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `sh`, `bs`, `phase` are valid.
     unsafe {
         let mut ok = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_r3_par_barrier_arrive_try(phase, output, eb)
@@ -367,7 +345,6 @@ pub(super) unsafe fn worker_stage_ready(
         Ok(ok)
     }
 }
-
 pub(super) unsafe fn worker_end(
     w: &mut CParWorker,
     phase: &mut CParMember,
@@ -377,7 +354,6 @@ pub(super) unsafe fn worker_end(
     outer_bulk: u32,
     unwind: bool,
 ) {
-    // SAFETY: called during normal completion or error unwind of `sift_r3_f2_build_worker`.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         sift_r3_par_cv_cancel_sleep();
@@ -392,25 +368,19 @@ pub(super) unsafe fn worker_end(
         sift_r3_par_worker_end(w);
     }
 }
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_rs_f2_build_worker`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_build_worker(p_0: *mut c_void, p_1: *mut c_void) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_f2_build_worker(p_0, p_1, eb)
         })
     };
 }
-
 pub unsafe fn sift_r3_f2_build_worker(
     seg: *mut c_void,
     toc: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let cx = sift_r3_mcxt_current();
         let mut w: CParWorker =
@@ -420,8 +390,7 @@ pub unsafe fn sift_r3_f2_build_worker(
         let sh_ptr = w.shared.cast::<CF2BuildShared>();
         let sh = &mut *sh_ptr;
         let ranged = sh.staged;
-        let mut outer_b = 0u32;
-        let mut outer_bulk = 0u32;
+        let (mut outer_b, mut outer_bulk) = (0u32, 0u32);
         sift_r3_par_worker_enter_globals(w.index, sh.file_private, &mut outer_b, &mut outer_bulk);
         let bs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants, output, eb)
@@ -436,16 +405,13 @@ pub unsafe fn sift_r3_f2_build_worker(
             }
             *drv.add(256).cast::<*mut c_void>() = cx.cast();
         }
-
         let mut sort = CSortCoordinateData {
             is_worker: true,
             _pad: [0; 3],
             n_participants: -1,
             sharedsort: ptr::null_mut(),
         };
-        let mut dsa = ptr::null_mut();
-        let mut phase = EMPTY_MEMBER;
-
+        let (mut dsa, mut phase) = (ptr::null_mut(), EMPTY_MEMBER);
         let body = (|| -> Result<(), SiftError> {
             if ranged {
                 let splits = sh_ptr.byte_add(sh.range_offset).cast::<CBuildRange>();
@@ -519,7 +485,6 @@ pub unsafe fn sift_r3_f2_build_worker(
             );
             Ok(())
         })();
-
         if let Err(e) = body {
             worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, true);
             return Err(e);

@@ -1,57 +1,29 @@
-//! Live Rust FFI implementations replacing `src/col/f2/scope/{over_cache.c,probe_cache.c}`.
-
+use crate::c::sift_host_alloc;
+use crate::host::{
+    mcxt_register_cb, sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop_all,
+    sift_pin_cache_evict_one, sift_pin_cache_fill, sift_pin_cache_oldest, sift_pin_cache_touch,
+    sift_snap_vis_bytes, sift_snap_vis_copy, sift_snap_vis_equal,
+};
+use crate::scope::store::caches::{
+    CGonePartsKey, CProbeEnv, CSiftScopeSpan, CacheCounts, CacheKind, GONE_SLOTS,
+    PROBE_CACHE_SLOTS, sift_cache_adopt, sift_cache_adopt_in, sift_cache_delete_context,
+    sift_cache_limit_bytes, sift_cache_register, sift_cache_room,
+    sift_f2b_hook_cache_create_cx_in_current, sift_f2b_hook_gone_parts_key,
+    sift_f2b_hook_probe_env, sift_f2b_hook_probe_register_syscache, sift_f2b_hook_scube_bytes,
+    sift_f2b_hook_scube_copy_in_cx,
+};
+use crate::scope::store::hot_cache::CSiftScopeNeedMask;
+use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use crate::scope::store::{CRelFileLocator, host_palloc};
+use crate::shared::{PgMemCtxCallback, SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::engine::SiftSnapVisKey;
 use std::cell::RefCell;
 use std::collections::HashMap;
-
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-
-use crate::c::sift_host_alloc;
-use crate::host::sift_pin_cache_bytes;
-use crate::host::sift_pin_cache_claim;
-use crate::host::sift_pin_cache_drop_all;
-use crate::host::sift_pin_cache_evict_one;
-use crate::host::sift_pin_cache_fill;
-use crate::host::sift_pin_cache_oldest;
-use crate::host::sift_pin_cache_touch;
-use crate::host::sift_snap_vis_bytes;
-use crate::host::sift_snap_vis_copy;
-use crate::host::sift_snap_vis_equal;
-use crate::scope::store::CRelFileLocator;
-use crate::scope::store::caches::CGonePartsKey;
-use crate::scope::store::caches::CProbeEnv;
-use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::caches::CacheCounts;
-use crate::scope::store::caches::CacheKind;
-use crate::scope::store::caches::GONE_SLOTS;
-use crate::scope::store::caches::PROBE_CACHE_SLOTS;
-use crate::scope::store::caches::sift_cache_adopt;
-use crate::scope::store::caches::sift_cache_adopt_in;
-use crate::scope::store::caches::sift_cache_delete_context;
-use crate::scope::store::caches::sift_cache_limit_bytes;
-use crate::scope::store::caches::sift_cache_register;
-use crate::scope::store::caches::sift_cache_room;
-use crate::scope::store::caches::sift_f2b_hook_cache_create_cx_in_current;
-use crate::scope::store::caches::sift_f2b_hook_gone_parts_key;
-use crate::scope::store::caches::sift_f2b_hook_probe_env;
-use crate::scope::store::caches::sift_f2b_hook_probe_register_syscache;
-use crate::scope::store::caches::sift_f2b_hook_scube_bytes;
-use crate::scope::store::caches::sift_f2b_hook_scube_copy_in_cx;
-use crate::scope::store::host_palloc;
-use crate::scope::store::hot_cache::CSiftScopeNeedMask;
-use crate::scope::store::unnamed::sift_scope_xs;
-use crate::scope::store::unnamed::xs_on;
-use crate::shared::PgMemCtxCallback;
-use crate::shared::SiftCacheSlot;
-use crate::shared::SiftPinCache;
-use sift_pg_base::abi::engine::SiftSnapVisKey;
-
-use crate::host::mcxt_register_cb;
-
 /* ---- 2. over_cache.c ---- */
-
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
 struct GoneKey {
     key: i64,
@@ -60,7 +32,6 @@ struct GoneKey {
     all: bool,
     hi_open: bool,
 }
-
 impl GoneKey {
     fn from_span(key: i64, span: CSiftScopeSpan) -> Self {
         if span.all {
@@ -82,12 +53,10 @@ impl GoneKey {
         }
     }
 }
-
 struct GoneEntry {
     cx: *mut HostMemCtx,
     cube: *mut c_void,
 }
-
 #[repr(C)]
 struct GoneCacheSlot {
     slot: SiftCacheSlot,
@@ -102,16 +71,13 @@ struct GoneCacheSlot {
     need: CSiftScopeNeedMask,
     cubes: *mut HashMap<GoneKey, GoneEntry>,
 }
-
 struct GoneProbeCacheState {
     registered: bool,
     counts: CacheCounts,
     slots: Box<[GoneCacheSlot; GONE_SLOTS]>,
     pool: Box<SiftPinCache>,
 }
-
 unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::ffi_catch_or!((), {
             if s.is_null() {
@@ -123,7 +89,6 @@ unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
                 g.cubes = ptr::null_mut();
             }
             let cx = g.slot.cx;
-            // which returns early after calling a custom `release` hook).
             ptr::write_bytes(s.cast::<u8>(), 0, size_of::<GoneCacheSlot>());
             if !cx.is_null() {
                 sift_cache_delete_context(cx);
@@ -131,19 +96,16 @@ unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
         });
     }
 }
-
 impl Drop for GoneProbeCacheState {
     fn drop(&mut self) {
         for s in self.slots.iter_mut() {
             if !s.cubes.is_null() {
-                // SAFETY: `s.cubes` was created by `Box::into_raw` and has not been freed yet.
                 let _ = unsafe { Box::from_raw(s.cubes) };
                 s.cubes = ptr::null_mut();
             }
         }
     }
 }
-
 unsafe extern "C" fn gone_mcxt_drop_cubes(arg: *mut c_void) {
     crate::ffi_catch_or!((), {
         if arg.is_null() {
@@ -159,7 +121,6 @@ unsafe extern "C" fn gone_mcxt_drop_cubes(arg: *mut c_void) {
             };
             for s in st.slots.iter_mut() {
                 if s.slot.cx == target_cx && !s.cubes.is_null() {
-                    // SAFETY: drops the `Box<HashMap>` owned by this slot when `cx` is deleted.
                     let _ = unsafe { Box::from_raw(s.cubes) };
                     s.cubes = ptr::null_mut();
                 }
@@ -167,12 +128,9 @@ unsafe extern "C" fn gone_mcxt_drop_cubes(arg: *mut c_void) {
         });
     });
 }
-
 impl GoneProbeCacheState {
     fn new() -> Self {
-        // SAFETY: zero-initializing `#[repr(C)]` slot array and `SiftPinCache`.
         let mut slots: Box<[GoneCacheSlot; GONE_SLOTS]> = unsafe { Box::new(core::mem::zeroed()) };
-        // SAFETY: zero-initializing `SiftPinCache`.
         let mut pool: Box<SiftPinCache> = unsafe { Box::new(core::mem::zeroed()) };
         pool.slots = slots.as_mut_ptr().cast();
         pool.stride = size_of::<GoneCacheSlot>();
@@ -186,11 +144,9 @@ impl GoneProbeCacheState {
         }
     }
 }
-
 thread_local! {
     static GONE: RefCell<Option<Box<GoneProbeCacheState>>> = const { RefCell::new(None) };
 }
-
 fn with_gone<R>(f: impl FnOnce(&mut GoneProbeCacheState) -> R) -> R {
     GONE.with(|cell| {
         let mut g = cell.borrow_mut();
@@ -198,7 +154,6 @@ fn with_gone<R>(f: impl FnOnce(&mut GoneProbeCacheState) -> R) -> R {
         f(st)
     })
 }
-
 fn try_with_gone<R>(f: impl FnOnce(&mut GoneProbeCacheState) -> R) -> Option<R> {
     GONE.with(|cell| {
         let Ok(mut g) = cell.try_borrow_mut() else {
@@ -208,46 +163,30 @@ fn try_with_gone<R>(f: impl FnOnce(&mut GoneProbeCacheState) -> R) -> Option<R> 
         Some(f(st))
     })
 }
-
 unsafe extern "C" fn gone_oldest_cb(_ctx: *mut c_void) -> u64 {
     crate::ffi_catch_or!(u64::MAX, {
-        try_with_gone(|st| {
-            // SAFETY: `st.pool` is valid.
-            unsafe { sift_pin_cache_oldest((&raw mut *st.pool).cast()) }
-        })
-        .unwrap_or(u64::MAX)
+        try_with_gone(|st| unsafe { sift_pin_cache_oldest((&raw mut *st.pool).cast()) })
+            .unwrap_or(u64::MAX)
     })
 }
-
 unsafe extern "C" fn gone_evict_one_cb(_ctx: *mut c_void) -> bool {
     crate::ffi_catch_or!(false, {
-        try_with_gone(|st| {
-            // SAFETY: `st.pool` is valid.
-            unsafe { sift_pin_cache_evict_one((&raw mut *st.pool).cast()) }
-        })
-        .unwrap_or(false)
+        try_with_gone(|st| unsafe { sift_pin_cache_evict_one((&raw mut *st.pool).cast()) })
+            .unwrap_or(false)
     })
 }
-
 unsafe extern "C" fn gone_evict_all_cb(_ctx: *mut c_void) {
     crate::ffi_catch_or!((), {
         let _ = try_with_gone(|st| {
-            // SAFETY: `st.pool` is valid.
             unsafe { sift_pin_cache_drop_all((&raw mut *st.pool).cast()) };
         });
     });
 }
-
 unsafe extern "C" fn gone_bytes_cb(_ctx: *mut c_void) -> usize {
     crate::ffi_catch_or!(0, {
-        try_with_gone(|st| {
-            // SAFETY: `st.pool` is valid.
-            unsafe { sift_pin_cache_bytes((&raw mut *st.pool).cast()) }
-        })
-        .unwrap_or(0)
+        try_with_gone(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.pool).cast()) }).unwrap_or(0)
     })
 }
-
 fn gone_ensure_registered() {
     let counts = with_gone(|st| {
         (!st.registered).then(|| {
@@ -265,7 +204,6 @@ fn gone_ensure_registered() {
         None,
     );
 }
-
 fn gone_need_covers(have: &CSiftScopeNeedMask, want: &CSiftScopeNeedMask) -> bool {
     (have.meas_mask[0] & want.meas_mask[0]) == want.meas_mask[0]
         && (have.meas_mask[1] & want.meas_mask[1]) == want.meas_mask[1]
@@ -274,14 +212,12 @@ fn gone_need_covers(have: &CSiftScopeNeedMask, want: &CSiftScopeNeedMask) -> boo
         && (have.map_mask[1] & want.map_mask[1]) == want.map_mask[1]
         && (have.rollup_mask & want.rollup_mask) == want.rollup_mask
 }
-
 fn gone_need_eq(a: &CSiftScopeNeedMask, b: &CSiftScopeNeedMask) -> bool {
     a.meas_mask == b.meas_mask
         && a.dim_mask == b.dim_mask
         && a.map_mask == b.map_mask
         && a.rollup_mask == b.rollup_mask
 }
-
 fn gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) -> bool {
     if !c.slot.in_use
         || c.slot.stale
@@ -300,21 +236,14 @@ fn gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) ->
     } else {
         gone_need_covers(&c.need, &pk.need)
     };
-    // SAFETY: `sift_snap_vis_equal` validates `pk.snap`.
     need_ok && unsafe { sift_snap_vis_equal(&raw const c.vis, pk.snap) }
 }
-
-/// Replaces `sift_f2s_gone_cache_put` (`src/col/f2/scope/over_cache.c`).
-///
-/// # Safety
-/// `p` must be valid; `cube` may be null.
 pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
     p: *const crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
     cube: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pk = CGonePartsKey::default();
         sift_f2b_hook_gone_parts_key(p, &mut pk);
@@ -359,7 +288,6 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             } else {
                 ptr::null_mut()
             };
-            // deletion also frees `(*c).cubes`.
             let drop_cb = sift_host_alloc(
                 cx,
                 ptr::null_mut(),
@@ -373,9 +301,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 sift_cache_delete_context(cx);
                 return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
             }
-
             mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast::<c_void>());
-
             let vis = sift_snap_vis_copy(pk.snap, xids);
             sift_cache_adopt(cx);
             let claimed = with_gone(|st| {
@@ -384,7 +310,6 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 if c.is_null() {
                     return None;
                 }
-
                 sift_pin_cache_fill(pool, &raw mut (*c).slot, cx);
                 (*c).locator = pk.locator;
                 (*c).summary = pk.summary;
@@ -396,7 +321,6 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 (*c).path_meas = pk.path_meas;
                 (*c).need = pk.need;
                 (*c).cubes = Box::into_raw(Box::new(HashMap::new()));
-
                 Some((c, cx))
             });
             let Some(pair) = claimed else {
@@ -457,17 +381,11 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         Ok(())
     }
 }
-
-/// Replaces `sift_f2s_gone_cache_has` (`src/col/f2/scope/over_cache.c`).
-///
-/// # Safety
-/// `p` must be a valid `const SiftF2ScopeParts *`.
 pub(crate) unsafe fn sift_f2s_gone_cache_has(
     p: *const crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pk = CGonePartsKey::default();
         sift_f2b_hook_gone_parts_key(p, &mut pk);
@@ -479,7 +397,6 @@ pub(crate) unsafe fn sift_f2s_gone_cache_has(
                     if (*c.cubes).contains_key(&gk) {
                         st.counts.hits += 1;
                         sift_pin_cache_touch(pool, &raw mut c.slot);
-
                         return true;
                     }
                 }
@@ -489,11 +406,6 @@ pub(crate) unsafe fn sift_f2s_gone_cache_has(
         })
     }
 }
-
-/// Replaces `sift_f2s_gone_cache_get` (`src/col/f2/scope/over_cache.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
     p: *const crate::scope::store::structs::CScopeParts,
     key: i64,
@@ -502,7 +414,6 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
     result_out: &mut i32,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pk = CGonePartsKey::default();
         sift_f2b_hook_gone_parts_key(p, &mut pk);
@@ -513,13 +424,11 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
                 if gone_slot_matches(c, &pk, false) && !c.cubes.is_null() {
                     if let Some(ent) = (*c.cubes).get(&gk) {
                         let cb = ent.cube;
-
                         st.counts.hits += 1;
                         if xs_on() {
                             (*sift_scope_xs.as_ptr()).gone.hit += 1;
                         }
                         sift_pin_cache_touch(pool, &raw mut c.slot);
-
                         return Some(cb);
                     }
                 }
@@ -534,7 +443,6 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
             *found_out = false;
             return Ok(());
         };
-        // SIFT_GONE_NONE = 0, SIFT_GONE_ROWS = 1
         *result_out = if cb.is_null() { 0 } else { 1 };
         if !cb.is_null() {
             crate::cube::cube::sift_scube_copy(out.cast(), cb.cast());
@@ -543,9 +451,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
         Ok(())
     }
 }
-
 /* ---- 3. probe_cache.c ---- */
-
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
 struct ProbeKey {
     relid: u32,
@@ -554,7 +460,6 @@ struct ProbeKey {
     b_att: i16,
     key: i64,
 }
-
 struct OverlayProbeEntry {
     rel_loc: CRelFileLocator,
     ix_loc: CRelFileLocator,
@@ -570,13 +475,11 @@ struct OverlayProbeEntry {
     members: Vec<i64>,
     used: u64,
 }
-
 struct ProbeState {
     registered: bool,
     clock: u64,
     map: HashMap<ProbeKey, OverlayProbeEntry>,
 }
-
 thread_local! {
     static PROBE: RefCell<ProbeState> = RefCell::new(ProbeState {
         registered: false,
@@ -584,7 +487,6 @@ thread_local! {
         map: HashMap::new(),
     });
 }
-
 unsafe extern "C" fn probe_oldest_cb(_ctx: *mut c_void) -> u64 {
     crate::ffi_catch_or!(u64::MAX, {
         PROBE.with(|c| {
@@ -595,7 +497,6 @@ unsafe extern "C" fn probe_oldest_cb(_ctx: *mut c_void) -> u64 {
         })
     })
 }
-
 unsafe extern "C" fn probe_evict_one_cb(_ctx: *mut c_void) -> bool {
     crate::ffi_catch_or!(false, {
         PROBE.with(|c| {
@@ -612,7 +513,6 @@ unsafe extern "C" fn probe_evict_one_cb(_ctx: *mut c_void) -> bool {
         })
     })
 }
-
 unsafe extern "C" fn probe_evict_all_cb(_ctx: *mut c_void) {
     crate::ffi_catch_or!((), {
         PROBE.with(|c| {
@@ -622,8 +522,6 @@ unsafe extern "C" fn probe_evict_all_cb(_ctx: *mut c_void) {
         });
     });
 }
-
-/// Called from PG syscache RELOID invalidation hook in `f2b_pg_hooks5.c`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_probe_cache_inval(hash: u32) {
     crate::ffi_catch_or!((), {
@@ -635,11 +533,6 @@ pub extern "C" fn sift_rs_f2b_probe_cache_inval(hash: u32) {
         });
     });
 }
-
-/// Replaces `sift_f2s_probe_cache_get` (`src/col/f2/scope/probe_cache.c`).
-///
-/// # Safety
-/// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
     rel: *mut HostRel,
     ix: *mut c_void,
@@ -652,7 +545,6 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
     pin_out: *mut *mut c_void,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sift_cache_limit_bytes() == 0 {
             *hit_out = false;
@@ -699,20 +591,13 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
         };
         let buf = host_palloc(members.len().max(1) * size_of::<i64>(), false)?.cast::<i64>();
         sift_pg_base::guard::write_slice(buf, members.as_ref());
-
         *vals_out = buf;
         *n_out = members.len() as u32;
         *pin_out = ptr::null_mut();
         *hit_out = true;
-
         Ok(())
     }
 }
-
-/// Replaces `sift_f2s_probe_cache_put` (`src/col/f2/scope/probe_cache.c`).
-///
-/// # Safety
-/// `rel`, `ix`, `snap`, and `vals` (`n` entries) must be valid.
 pub(crate) unsafe fn sift_f2s_probe_cache_put(
     rel: *mut HostRel,
     ix: *mut c_void,
@@ -723,7 +608,6 @@ pub(crate) unsafe fn sift_f2s_probe_cache_put(
     vals: *const i64,
     n: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut env = CProbeEnv::default();
         sift_f2b_hook_probe_env(rel, ix, snap, &mut env);
@@ -768,8 +652,6 @@ pub(crate) unsafe fn sift_f2s_probe_cache_put(
                 bytes: None,
                 ctx: ptr::null_mut(),
             }));
-            // with `PROBE` unborrowed.
-
             sift_cache_register(kind);
             sift_f2b_hook_probe_register_syscache();
         }

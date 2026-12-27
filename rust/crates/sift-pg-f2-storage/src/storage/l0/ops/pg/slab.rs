@@ -1,15 +1,5 @@
-//! Pure-Rust L0 slab commit/append and href I/O + heap fetch PG leaf wrappers
-//! replacing `src/host_pg/f2_l0_pg_href.c` and `src/host_pg/f2_l0_pg_slab.c`.
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_free;
+use crate::f2::consts::RELKIND_INDEX;
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::core_f2::sift_vm_rmgr_active;
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
@@ -17,6 +7,7 @@ use crate::f2::manifest::mf::rt_parts::part_tail_commit_heads_inner;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::consts::SIFT_L0_SLAB_ROOM;
 use crate::f2::storage::build::bl::{SiftF2BlReq, bl_op, bl_op_res, l0_batch_rows};
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::common::corrupt_err;
@@ -37,16 +28,17 @@ use crate::f2::storage::part::base::format_abi::{
     sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
 };
 use crate::f2::storage::root::stor::stor_rel_info;
-
-use crate::f2::storage::abi::consts::SIFT_L0_SLAB_ROOM;
-
-use crate::f2::consts::RELKIND_INDEX;
-
 pub use crate::storage::l0::ops::pg::href::*;
 pub use crate::storage::l0::ops::pg::href_append::*;
 pub use crate::storage::l0::ops::pg::href_io::*;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 /* ---- `l0_ffi/slab/{mod,hooks}.rs` hooks ---- */
-
 pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(
     rel: *mut HostRel,
     err: &mut SiftErrBuf,
@@ -54,7 +46,6 @@ pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(
     let mut r = SiftF2BlReq::default().with_i32s([1, 0]).p(0, rel);
     unsafe { bl_op(5, &mut r, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0c_manifest_publish_try(
     rel: *mut HostRel,
@@ -71,22 +62,21 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
     unsafe {
         *committed_out = false;
         *is_table_out = stor_rel_info(rel, ptr::null_mut()).i32s[2] != RELKIND_INDEX;
+        let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+        edit.part_id = part_id;
+        edit.key_lo = key_lo;
+        edit.set_l0_slab = true;
+        edit.new_l0_slab_blk = INVALID_BLOCK_NUMBER;
+        edit.add_parts = d.cast();
+        edit.nadd = i32::from(!d.is_null());
+        edit.key_sig = key_sig;
+        edit.committed = committed_out;
+        edit.release = release;
+        edit.nrelease = nrelease;
+        let res = manifest_commit_inner(rel, &edit).map(|_| ());
+        unit_to_status(res, err)
     }
-    let mut edit = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
-    edit.part_id = part_id;
-    edit.key_lo = key_lo;
-    edit.set_l0_slab = true;
-    edit.new_l0_slab_blk = INVALID_BLOCK_NUMBER;
-    edit.add_parts = d.cast();
-    edit.nadd = i32::from(!d.is_null());
-    edit.key_sig = key_sig;
-    edit.committed = committed_out;
-    edit.release = release;
-    edit.nrelease = nrelease;
-    let res = manifest_commit_inner(rel, &edit).map(|_| ());
-    unsafe { unit_to_status(res, err) }
 }
-
 unsafe fn slab_init_page(pg: *mut c_char, gen_num: u64, pid: u32, next: u32) {
     unsafe {
         sift_r3_pf_page_init_part(pg, SIFT_PT_L0_SLAB, gen_num, pid);
@@ -97,7 +87,6 @@ unsafe fn slab_init_page(pg: *mut c_char, gen_num: u64, pid: u32, next: u32) {
         *sl.add(32).cast::<u64>() = 0;
     }
 }
-
 unsafe fn slab_place_batch(pg: *mut c_char, rec: *const c_char, pages: c_int, nrows: u32) {
     let b_nrows = unsafe { u32::from(l0_batch_rows(rec)) };
     let b_bytes = unsafe { *rec.byte_add(4).cast::<u32>() };
@@ -118,7 +107,6 @@ unsafe fn slab_place_batch(pg: *mut c_char, rec: *const c_char, pages: c_int, nr
         );
     }
 }
-
 unsafe fn lock_slab_buf(
     rel: *mut HostRel,
     blk: u32,
@@ -148,7 +136,6 @@ unsafe fn lock_slab_buf(
     }
     Ok((buf, pg))
 }
-
 struct SlabChain {
     tail: u32,
     pages: c_int,
@@ -157,7 +144,6 @@ struct SlabChain {
     reverse: bool,
     live: bool,
 }
-
 unsafe fn slab_add_page(
     x: *mut u8,
     guard: *mut u8,
@@ -167,7 +153,6 @@ unsafe fn slab_add_page(
     rec: *const c_char,
     committed: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m = crate::f2::storage::l0::del::pg::meta_new_inner(rel, guard.cast())?;
         let blk = m.blk;
@@ -202,7 +187,6 @@ unsafe fn slab_add_page(
         crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 0, 0, false)?;
         let (new_buf, _) = crate::f2::storage::build::bl::bl_blk_open(rel, blk, 0, false, 0, 0)?;
         let pg = crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, new_buf, true)?;
-
         slab_init_page(
             pg,
             pgen,
@@ -221,7 +205,6 @@ unsafe fn slab_add_page(
         sift_r3_pf_page_set_used(pg, SIZEOF_L0_SLAB_HDR);
         sift_r3_pf_page_seal(pg);
         slab_place_batch(pg, rec, c.pages + 1, c.rows);
-
         if !c.reverse {
             let (pb, _) = lock_slab_buf(rel, c.tail, pid as u32, true)?;
             let prev = crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, pb, false)?;
@@ -244,7 +227,6 @@ unsafe fn slab_add_page(
         Ok(())
     }
 }
-
 unsafe fn slab_place_or_add(
     x: *mut u8,
     guard: *mut u8,
@@ -255,7 +237,6 @@ unsafe fn slab_place_or_add(
     anchor: u32,
     committed: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b_nrows = u32::from(l0_batch_rows(rec));
         let b_bytes = *rec.byte_add(4).cast::<u32>();
@@ -294,7 +275,6 @@ unsafe fn slab_place_or_add(
                 xr?;
             } else {
                 let pg = crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, buf, false)?;
-
                 slab_place_batch(pg, rec, c.pages, c.rows);
                 crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 2, 0, false)?;
             }
@@ -305,7 +285,6 @@ unsafe fn slab_place_or_add(
             if buf != 0 {
                 bl_unlock_rel_buf(buf);
             }
-
             crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 5, 0, false)?;
             slab_add_page(x, guard, rel, pid, c, rec, committed)?;
         }
@@ -313,7 +292,6 @@ unsafe fn slab_place_or_add(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
     rel: *mut HostRel,
@@ -333,7 +311,6 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
     committed: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let mut c = SlabChain {
@@ -385,98 +362,93 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
                     edit.new_l0_pages = c.pages as u32;
                     edit.new_l0_rows = u64::from(c.rows);
                     edit.committed = &mut published;
-
                     crate::storage::l0::ops::pg::href_append::edit_set_l0_bounds(
                         &mut edit,
                         !first,
                         Some(tv),
                         bounds,
                     );
-
                     part_tail_commit_heads_inner(rel, entry, tv, &edit)?;
                 }
                 Ok(())
             })();
             slab_guard_teardown(guard, x, ho, published, committed, run.is_err());
             run?;
-
             *tail_io = c.tail;
             *pages_io = c.pages;
             *rows_io = c.rows;
             *sealed_io = c.sealed;
-
             Ok(())
         })();
         unit_to_status(res, err)
     }
 }
-
 unsafe fn slab_chain_to_append(
     rel: *mut HostRel,
     pid: u64,
     head: u32,
 ) -> Result<SlabChain, SiftError> {
-    if head == INVALID_BLOCK_NUMBER {
-        return Ok(SlabChain {
+    unsafe {
+        if head == INVALID_BLOCK_NUMBER {
+            return Ok(SlabChain {
+                tail: INVALID_BLOCK_NUMBER,
+                pages: 0,
+                rows: 0,
+                sealed: false,
+                reverse: true,
+                live: false,
+            });
+        }
+        let mut is_dir = false;
+        (sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir))?;
+        let mut is_href = false;
+        if !is_dir {
+            (host_result!(sift_r3_l0h_slab_is_href_try(rel, head, &mut is_href)))?;
+        }
+        if is_dir || is_href {
+            return Ok(SlabChain {
+                tail: INVALID_BLOCK_NUMBER,
+                pages: 0,
+                rows: 0,
+                sealed: false,
+                reverse: false,
+                live: true,
+            });
+        }
+        let mut c = SlabChain {
             tail: INVALID_BLOCK_NUMBER,
             pages: 0,
             rows: 0,
             sealed: false,
             reverse: true,
             live: false,
-        });
-    }
-    let mut is_dir = false;
-    unsafe { sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir) }?;
-    let mut is_href = false;
-    if !is_dir {
-        unsafe { host_result!(sift_r3_l0h_slab_is_href_try(rel, head, &mut is_href)) }?;
-    }
-    if is_dir || is_href {
-        return Ok(SlabChain {
-            tail: INVALID_BLOCK_NUMBER,
-            pages: 0,
-            rows: 0,
-            sealed: false,
-            reverse: false,
-            live: true,
-        });
-    }
-    let mut c = SlabChain {
-        tail: INVALID_BLOCK_NUMBER,
-        pages: 0,
-        rows: 0,
-        sealed: false,
-        reverse: true,
-        live: false,
-    };
-    let mut blk = head;
-    let mut steps: u32 = 0;
-    while blk != INVALID_BLOCK_NUMBER {
-        steps += 1;
-        if steps > 1_000_000 {
-            return Err(corrupt_err("the L0 slab chain loops".to_owned()));
-        }
-        let (buf, pg) = unsafe { lock_slab_buf(rel, blk, pid as u32, false)? };
-        let sl = unsafe { pg.cast::<u8>().add(24) };
-        let flags = unsafe { *sl.add(4).cast::<u16>() };
-        c.tail = blk;
-        c.reverse = (flags & SIFT_L0_SLAB_REV) != 0;
-        c.sealed = (flags & SIFT_L0_SLAB_SEALED) != 0;
-        if c.reverse {
-            c.pages = c_int::from(unsafe { *sl.add(18).cast::<u16>() });
-            c.rows = unsafe { *sl.add(20).cast::<u32>() };
+        };
+        let (mut blk, mut steps) = (head, 0u32);
+        while blk != INVALID_BLOCK_NUMBER {
+            steps += 1;
+            if steps > 1_000_000 {
+                return Err(corrupt_err("the L0 slab chain loops".to_owned()));
+            }
+            let (buf, pg) = lock_slab_buf(rel, blk, pid as u32, false)?;
+            let sl = pg.cast::<u8>().add(24);
+            let flags = *sl.add(4).cast::<u16>();
+            c.tail = blk;
+            c.reverse = (flags & SIFT_L0_SLAB_REV) != 0;
+            c.sealed = (flags & SIFT_L0_SLAB_SEALED) != 0;
+            if c.reverse {
+                c.pages = c_int::from(*sl.add(18).cast::<u16>());
+                c.rows = *sl.add(20).cast::<u32>();
+                bl_unlock_rel_buf(buf);
+                break;
+            }
+            c.pages += 1;
+            c.rows += u32::from(*sl.add(16).cast::<u16>());
+            blk = *sl.add(12).cast::<u32>();
             bl_unlock_rel_buf(buf);
-            break;
         }
-        c.pages += 1;
-        c.rows += u32::from(unsafe { *sl.add(16).cast::<u16>() });
-        blk = unsafe { *sl.add(12).cast::<u32>() };
-        bl_unlock_rel_buf(buf);
+        Ok(c)
     }
-    Ok(c)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0c_slab_append_del_try(
     rel: *mut HostRel,
@@ -490,7 +462,6 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
     committed: *mut bool,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         (|| -> Result<(), SiftError> {
             let rb = &*rows.cast::<CRowBuf>();
@@ -522,7 +493,6 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                             crate::storage::l0::ops::pg::href_append::slab_widen_bounds_if_head(
                                 rel, &e, &tv, bounds,
                             )?;
-
                             let (guard, x, ho) = slab_guard_setup(rel)?;
                             let mut published = false;
                             let mut fused = false;
@@ -552,7 +522,6 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                     let pg = crate::f2::storage::build::bl::bl_xlog_cmd(
                                         rel, x, 1, nb, true,
                                     )?;
-
                                     slab_init_page(
                                         pg,
                                         sp.gen_id,
@@ -565,16 +534,13 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                     sift_r3_pf_page_set_used(pg, SIZEOF_L0_SLAB_HDR);
                                     sift_r3_pf_page_seal(pg);
                                     slab_place_batch(pg, rec0, 1, 0);
-
                                     edit.set_l0_slab = true;
                                     edit.new_l0_slab_blk = sp.blk;
                                     edit.new_l0_pages = 1;
                                     edit.new_l0_rows = u64::from(b_nrows);
-
                                     crate::storage::l0::ops::pg::href_append::edit_set_l0_bounds(
                                         &mut edit, false, None, bounds,
                                     );
-
                                     fused = true;
                                 } else {
                                     let (buf, pg) =
@@ -611,7 +577,6 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                 }
                                 Ok(())
                             })();
-
                             slab_guard_teardown(guard, x, ho, published, committed, inner.is_err());
                             inner?;
                             if fused && ndel > 0 {

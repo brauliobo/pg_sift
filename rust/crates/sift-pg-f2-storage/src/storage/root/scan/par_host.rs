@@ -1,14 +1,5 @@
-//! Rust-owned parallel scan streaming, plan building, and morsel orchestration
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
-use sift_host::SiftError;
-
+use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
+use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::mf::io::{CSiftSourceCursor, CSiftSourcePage, CSiftStructRead, free_opt};
 use crate::f2::manifest::mf::rt_parts::{sift_source_begin, sift_source_close, source_next_inner};
@@ -17,6 +8,7 @@ use crate::f2::manifest::mf::rt_read::{
 };
 use crate::f2::manifest::mf::rt_tail::part_tail_read_captured_inner;
 use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::consts::{SIFT_PAR_VIEW_MAGIC, SIFT_PARTENTRY_HAS_COL_DELTA};
 use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::cube::scope::sift_scope_router_wants;
 use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_units;
@@ -29,20 +21,21 @@ use crate::f2::storage::part::prune::time_bounds::{
 };
 use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 use crate::f2::storage::part::vis::sift_vis_part_inserts_settled;
-
 use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
 };
 use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
 use crate::guard::run_ffi;
 use crate::host::sift_f2_entry_meets_keys;
-
-use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
-use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
-use crate::f2::storage::abi::consts::{SIFT_PAR_VIEW_MAGIC, SIFT_PARTENTRY_HAS_COL_DELTA};
-
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
+use sift_host::SiftError;
 pub use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
-
+use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParPartRef {
@@ -62,12 +55,9 @@ pub struct CSiftParPartRef {
     pub key_lo: [u8; 40],
     pub cd_view_off: u32,
 }
-
 const _: () = assert!(size_of::<CSiftParPartHdr>() == 16);
 const _: () = assert!(size_of::<CSiftParPartRef>() == 456);
-
 pub use sift_pg_agg_exec::abi::par::CSiftParPlan;
-
 #[repr(C)]
 struct CPlanStream {
     emit: *const c_void,
@@ -79,18 +69,15 @@ struct CPlanStream {
     cd_view_off: u32,
     cdview_len: u32,
 }
-
 const PAR_STREAM_FIXED: usize = size_of::<CPlanStream>()
     + size_of::<CSiftSourceCursor>()
     + size_of::<CSiftSourcePage>()
     + size_of::<CSiftParPartRef>()
     + 64
     + size_of::<SiftPartDesc>();
-
 pub(super) fn par_stream_fixed_rs() -> usize {
     PAR_STREAM_FIXED
 }
-
 fn par_charge_rs(s: &mut CPlanStream, alloc: usize) -> Result<(), SiftError> {
     s.peak = s.peak.max(alloc + PAR_STREAM_FIXED);
     if s.peak > s.bytes {
@@ -101,25 +88,22 @@ fn par_charge_rs(s: &mut CPlanStream, alloc: usize) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError> {
-    let old = unsafe { sift_f2s3_chk_mcxt_switch(s.caller) };
-    let res = (|| {
-        let alloc = unsafe { sift_f2s3_tail_mcxt_bytes(s.cx, true) };
-        par_charge_rs(s, alloc)?;
-
-        unsafe {
+    unsafe {
+        let old = sift_f2s3_chk_mcxt_switch(s.caller);
+        let res = (|| {
+            let alloc = sift_f2s3_tail_mcxt_bytes(s.cx, true);
+            par_charge_rs(s, alloc)?;
             host_result!(f2e_stream_emit(
                 s.emit.cast_mut(),
                 s.arg,
                 ptr::from_ref(page).cast_mut().cast()
             ))
-        }
-    })();
-    unsafe { sift_f2s3_chk_mcxt_switch(old) };
-    res
+        })();
+        sift_f2s3_chk_mcxt_switch(old);
+        res
+    }
 }
-
 pub(super) unsafe fn par_stream_ref_rs(
     #[allow(dead_code)] stream: *mut c_void,
     r: *const c_void,
@@ -139,12 +123,10 @@ pub(super) unsafe fn par_stream_ref_rs(
         par_emit_rs(&mut *stream.cast::<CPlanStream>(), &page)
     }
 }
-
 struct ParMcxtGuard {
     caller: *mut sift_abi::HostMemCtx,
     scx: *mut sift_abi::HostMemCtx,
 }
-
 impl Drop for ParMcxtGuard {
     fn drop(&mut self) {
         unsafe {
@@ -157,28 +139,24 @@ impl Drop for ParMcxtGuard {
         }
     }
 }
-
 struct ParStructGuard(CSiftStructRead);
 impl Drop for ParStructGuard {
     fn drop(&mut self) {
         struct_read_end_inner(&self.0);
     }
 }
-
 struct WalkInlDrop(*mut SiftPartitionEntry);
 impl Drop for WalkInlDrop {
     fn drop(&mut self) {
         unsafe { free_opt(self.0) };
     }
 }
-
 struct SourceCurGuard(CSiftSourceCursor);
 impl Drop for SourceCurGuard {
     fn drop(&mut self) {
         unsafe { sift_source_close(&mut self.0) };
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn stream_parts_inner<FM, FV>(
     rel: *mut HostRel,
@@ -201,7 +179,6 @@ where
         Option<&SiftPartDesc>,
     ) -> Result<(), SiftError>,
 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if bytes < min_bytes {
             return Err(SiftError::limit(
@@ -213,19 +190,16 @@ where
         let mut scx = ptr::null_mut();
         let mut part_out = ptr::null_mut();
         let mut recovery_out = false;
-
         sift_pg_base::host_result!(f2e_stream_begin(
             caller,
             &mut scx,
             &mut part_out,
             &mut recovery_out
         ))?;
-
         let part_cx = part_out;
         let in_rec = recovery_out;
         let _mg = ParMcxtGuard { caller, scx };
         sift_f2s3_chk_mcxt_switch(scx);
-
         let mut stream = CPlanStream {
             emit,
             arg,
@@ -239,7 +213,6 @@ where
         if !in_rec && sift_stage_has_pending(rel) {
             sift_r3_stage_flush(rel)?;
         }
-
         sift_r3_stage_stream_dead(rel, snap, |ids| {
             let page = CSiftParPlan {
                 refs: ptr::null_mut(),
@@ -254,7 +227,6 @@ where
             };
             par_emit_rs(&mut stream, &page)
         })?;
-
         let mut rd: CSiftStructRead = zeroed();
         struct_read_push_inner(rel, &mut rd, false)?;
         let sr = ParStructGuard(rd);
@@ -267,14 +239,11 @@ where
             }
             let mut tv = CSiftPartTailView::none(false);
             part_tail_read_captured_inner(rel, e, ver, &mut tv)?;
-
             f2e_stream_note((&raw const tv).cast_mut().cast(), has_match);
-
             stream.cd_view_off = 0;
             if tv.has_col_delta && (tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
                 let mut data_out = ptr::null_mut();
                 let mut clen = 0;
-
                 host_result!(f2e_stream_delta(
                     rel,
                     (&raw const tv).cast_mut().cast(),
@@ -283,7 +252,6 @@ where
                     &mut data_out,
                     &mut clen
                 ))?;
-
                 let cdata = data_out;
                 if clen > 0 && !cdata.is_null() {
                     stream.cd_view_off = stream.cdview_len;
@@ -313,20 +281,16 @@ where
                 for i in 0..(spage.n as usize) {
                     let prev = sift_f2s3_chk_mcxt_switch(part_cx.cast());
                     let r = visit_cb(&mut stream, e, &tv, ver, Some(&spage.parts[i]));
-
                     sift_f2s3_chk_mcxt_switch(prev);
                     pg_mcxt_reset(part_cx.cast());
-
                     r?;
                 }
             }
             if tv.l0_head != INVALID_BLOCK_NUMBER {
                 let prev = sift_f2s3_chk_mcxt_switch(part_cx.cast());
                 let r = visit_cb(&mut stream, e, &tv, ver, None);
-
                 sift_f2s3_chk_mcxt_switch(prev);
                 pg_mcxt_reset(part_cx.cast());
-
                 r?;
             }
             Ok(false)
@@ -336,7 +300,6 @@ where
         Ok(stream.peak)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn par_stream_parts_rs(
     rel: *mut HostRel,
@@ -389,7 +352,6 @@ pub(super) unsafe fn par_stream_parts_rs(
         })
     }
 }
-
 fn par_est_work(d: &SiftPartDesc, ng: u32) -> u64 {
     let denom = u64::from(if d.ngranules > 0 {
         d.ngranules
@@ -401,7 +363,6 @@ fn par_est_work(d: &SiftPartDesc, ng: u32) -> u64 {
     let bytes = (d.nbytes / denom) * n + (d.nbytes % denom) * n / denom;
     n.max(rows + bytes / 64)
 }
-
 fn par_ref_from_entry(
     e: &SiftPartitionEntry,
     tv: Option<&CSiftPartTailView>,
@@ -430,7 +391,6 @@ fn par_ref_from_entry(
     r.col_delta = tv.map_or(SiftColDeltaAnchor::default(), |t| t.col_delta);
     r
 }
-
 struct ParPlanAcc {
     refs: Vec<CSiftParPartRef>,
     stream: *mut CPlanStream,
@@ -444,14 +404,12 @@ struct ParPlanAcc {
     union_keys: bool,
     router: *const c_void,
 }
-
 impl PreparedScan {
     unsafe fn prepare(scan: *mut c_void) -> Result<Self, SiftError> {
         sift_pg_base::guard::host_out(Self::default(), |out, eb| unsafe {
             f2e_parallel_prepare(scan, out, eb)
         })
     }
-
     fn accumulator(&self, shared_si: *mut c_void, capacity: usize) -> ParPlanAcc {
         ParPlanAcc {
             refs: Vec::with_capacity(capacity),
@@ -468,7 +426,6 @@ impl PreparedScan {
         }
     }
 }
-
 impl ParPlanAcc {
     unsafe fn add(&mut self, r: &CSiftParPartRef) -> Result<(), SiftError> {
         if !self.stream.is_null() {
@@ -488,7 +445,6 @@ impl ParPlanAcc {
         self.refs.push(*r);
         Ok(())
     }
-
     unsafe fn add_span(
         &mut self,
         r: &mut CSiftParPartRef,
@@ -519,7 +475,6 @@ impl ParPlanAcc {
         }
         Ok(())
     }
-
     unsafe fn plan_unit(
         &mut self,
         rel: *mut HostRel,
@@ -528,7 +483,6 @@ impl ParPlanAcc {
         ver: u64,
         d: Option<&SiftPartDesc>,
     ) -> Result<(), SiftError> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut r = par_ref_from_entry(e, Some(tv), ver);
             if !self.stream.is_null() && (*self.stream).cd_view_off != 0 {
@@ -537,7 +491,6 @@ impl ParPlanAcc {
                 if self.last_cd_off == 0 || self.last_cd_part_id != e.part_id {
                     self.last_cd_part_id = e.part_id;
                     let mut offset_out = 0;
-
                     host_result!(f2e_parallel_append(
                         self.shared_si,
                         ptr::from_ref(tv).cast_mut().cast(),
@@ -554,7 +507,6 @@ impl ParPlanAcc {
                 unsafe extern "C" fn push_head(ctx: *mut c_void, h: u32) {
                     unsafe { (*ctx.cast::<Vec<u32>>()).push(h) };
                 }
-
                 sift_r3_l0_slab_units(
                     rel,
                     e.part_id,
@@ -582,7 +534,6 @@ impl ParPlanAcc {
             }
             let mut count_out = 0;
             let mut items_out = ptr::null_mut();
-
             host_result!(f2e_parallel_spans(
                 rel,
                 self.scan_s,
@@ -607,16 +558,13 @@ impl ParPlanAcc {
         }
     }
 }
-
 struct CollectedUnit {
     e: SiftPartitionEntry,
     d: Option<SiftPartDesc>,
     tv: CSiftPartTailView,
     ver: u64,
 }
-
 use crate::f2::storage::build::scan::types::CF2Unit;
-
 unsafe extern "C" fn collect_unit_cb(
     _s: *mut c_void,
     _rel: *mut c_void,
@@ -637,7 +585,6 @@ unsafe extern "C" fn collect_unit_cb(
         });
     }
 }
-
 pub(super) unsafe fn par_plan_build_rs(
     scan: *mut c_void,
     out_raw: *mut c_void,
@@ -667,7 +614,6 @@ pub(super) unsafe fn par_plan_build_rs(
         if !possible {
             return Ok(());
         }
-
         if !recovery && sift_stage_has_pending(irel.cast()) {
             sift_r3_stage_flush(irel.cast())?;
         }
@@ -691,7 +637,6 @@ pub(super) unsafe fn par_plan_build_rs(
             pg_free(staged);
         }
         wr?;
-
         let mut acc = prepared.accumulator(shared_si, units.len().max(16));
         for u in &units {
             acc.plan_unit(irel.cast(), &u.e, &u.tv, u.ver, u.d.as_ref())?;
@@ -713,7 +658,6 @@ pub(super) unsafe fn par_plan_build_rs(
         Ok(())
     }
 }
-
 pub(super) unsafe fn par_plan_stream_rs(
     scan: *mut c_void,
     bytes: usize,
@@ -737,7 +681,6 @@ pub(super) unsafe fn par_plan_stream_rs(
             *peak_out = 0;
             return Ok(());
         }
-
         let mut acc = prepared.accumulator(ptr::null_mut(), 0);
         let min_bytes = super::par::sift_f2_plan_window();
         let peak = stream_parts_inner(
@@ -797,5 +740,4 @@ pub(super) unsafe fn par_plan_stream_rs(
         Ok(())
     }
 }
-
 use crate::storage::root::scan::parallel::*;

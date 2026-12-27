@@ -1,13 +1,3 @@
-//! Live Rust replacement for `src/col/f2/cube/kept.c`.
-//!
-//! Kept-table spooling, loading, and cleanup for scope refresh plans.
-
-use core::ffi::{c_char, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_mem_budget_bytes;
 use crate::f2::cube::abi::{
     SiftCubeKeyPlanC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeMonthTableC,
@@ -23,40 +13,29 @@ use crate::f2::cube::dayblock::{sift_sday_free, sift_sday_init};
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
-
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 const KEPT_TIME: u8 = 1;
 const KEPT_EXCL: u8 = 2;
-
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-
-/// C-ABI export for `sift_refresh_pool_inline`.
-///
-/// # Safety
-/// `spec` must be a valid `SiftScopeBuildSpec` pointer.
 pub unsafe fn sift_refresh_pool_inline(spec: *const crate::cube::abi::SiftScopeBuildSpecC) -> u64 {
     let mut pool_limit = 0u64;
     let mut pool_budget = ptr::null_mut();
-    // SAFETY: reads `pool_limit` and `pool_budget` from `spec`.
     unsafe { sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget) };
     if pool_limit != 0 {
         pool_limit
     } else {
-        // SAFETY: queries host budget bytes and inline pool cap.
         let bytes = unsafe { sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 8, 1) } as u64;
         sift_f2a_scope_inline_pool_cap(bytes)
     }
 }
-
-/// FFI entrypoint for `sift_refresh_kept_init`.
-///
-/// # Safety
-/// `job` and `spec` must be valid.
 pub unsafe fn sift_rs_f2a_refresh_kept_init(
     job: *mut crate::cube::abi::RustRefreshJob,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut pool_limit = 0u64;
         let mut pool_budget = ptr::null_mut();
@@ -70,34 +49,20 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
         SiftStatus::Ok
     }
 }
-
-/// Frees inner resources of a PG-allocated object `p` via `free_inner` and frees `p` itself.
-///
-/// # Safety
-/// `p` must be null or a valid PG-allocated pointer compatible with `free_inner`.
 pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe extern "C" fn(*mut T)) {
     if !p.is_null() {
-        // SAFETY: frees inner resources and PG-allocated container.
         unsafe {
             free_inner(p);
             pfree(p);
         }
     }
 }
-
-/// C-ABI export for `sift_plan_free_kept`.
-///
-/// # Safety
-/// `p` must be a valid `SiftCubeKeyPlanC` pointer.
 pub unsafe fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &mut *p;
-
         free_pg_table(pr.kept_cube, sift_scube_free);
         free_pg_table(pr.kept_months, sift_smonth_free);
         free_pg_table(pr.kept_days, sift_sday_free);
-
         if !pr.kept_excl.is_null() {
             let ex = &mut *pr.kept_excl;
             sift_scube_free(&mut ex.all);
@@ -111,17 +76,11 @@ pub unsafe fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
         pr.kept_excl = ptr::null_mut();
     }
 }
-
-/// FFI entrypoint for `sift_refresh_kept_spool`.
-///
-/// # Safety
-/// `job` and `p` must be valid.
 pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     job: *mut crate::cube::abi::RustRefreshJob,
     p: *mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pr = &mut *p;
         if pr.kept_cube.is_null() {
@@ -143,18 +102,13 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         } else {
             0
         });
-
         let mut no_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
         let mut no_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
-
         sift_smonth_init(no_months.as_mut_ptr());
         sift_sday_init(no_days.as_mut_ptr());
-
         let no_months = no_months.assume_init();
         let no_days = no_days.assume_init();
-
         let mut buf = crate::f2::cube::stringinfo_new(1024);
-
         let st = si_append(ptr::from_mut(&mut buf).cast::<c_void>(), &[flags], err);
         if !st.is_ok() {
             pfree(buf.data);
@@ -185,7 +139,6 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
                 return st;
             }
         }
-
         let job = job;
         let kept_pool = (&raw mut (*job).kept).cast::<c_void>();
         pr.kept_off = sift_f2a_scpool_len(kept_pool.cast());
@@ -202,27 +155,19 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_refresh_kept_load`.
-///
-/// # Safety
-/// `job` and `p` must be valid.
 pub unsafe fn sift_rs_f2a_refresh_kept_load(
     job: *const crate::cube::abi::RustRefreshJob,
     pr: &mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pr.kept_len == 0 {
             return SiftStatus::Ok;
         }
         sift_f2a_phase_visit_kept_load();
-
         let job = job;
         let kept_pool = (&raw const (*job).kept).cast_mut().cast::<c_void>();
         let shape = (*job).spec.shape;
-
         let klen = pr.kept_len as usize;
         let buf = palloc(klen, false).cast::<c_char>();
         let st = sift_f2a_scpool_read(
@@ -237,14 +182,12 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             return st;
         }
         let flags = *buf.cast::<u8>();
-
         pr.kept_cube = palloc(size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
         let st = scube_init_inner(pr.kept_cube, shape, err);
         if !st.is_ok() {
             pfree(buf);
             return st;
         }
-
         let mut no_months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
         let mut no_days = MaybeUninit::<SiftScopeDayTableC>::zeroed();
         if (flags & KEPT_TIME) != 0 {
@@ -263,10 +206,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         } else {
             no_days.as_mut_ptr()
         };
-
         sift_smonth_init(mp);
         sift_sday_init(dp);
-
         let end = buf.add(klen);
         let mut at = ptr::null();
         let st =
@@ -275,7 +216,6 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             pfree(buf);
             return st;
         }
-
         if (flags & KEPT_EXCL) != 0 {
             pr.kept_excl = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
             let st = {
@@ -311,7 +251,6 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             }
             at = at2;
         }
-
         pfree(buf);
         if at != end {
             return set_err(
@@ -323,16 +262,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         SiftStatus::Ok
     }
 }
-
-/// FFI entrypoint for `sift_refresh_free_plans`.
-///
-/// # Safety
-/// `job` must be valid.
 pub unsafe fn sift_rs_f2a_refresh_free_plans(
     job: *mut crate::cube::abi::RustRefreshJob,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let job = job;
         let kept_pool = (&raw mut (*job).kept).cast::<c_void>();

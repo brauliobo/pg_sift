@@ -1,23 +1,14 @@
-//! Shared thin wrappers over `f2s_pg_*` host leaf primitives (split from `cube_ops.rs`
-//! so every call site stays concise and `<= 1000 LOC` with zero duplicated boilerplate).
-
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::{HostRel, HostScope, HostSnap, PgCustomScanState, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::exec_ext::ScopeSpanC;
-
+use super::abi::CSiftScopeStorage;
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::store::hot_cache::CSiftScopeNeedMask;
+use crate::scope::exec::run::pg::{
+    f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_rel_op, f2s_pg_state_op, f2s_pg_two_op,
+};
 use crate::shared::SiftMeasMaskC;
-
-use super::abi::CSiftScopeStorage;
-use crate::scope::exec::run::pg::f2s_pg_btree_op;
-use crate::scope::exec::run::pg::f2s_pg_entity_op;
-use crate::scope::exec::run::pg::f2s_pg_rel_op;
-use crate::scope::exec::run::pg::f2s_pg_state_op;
-use crate::scope::exec::run::pg::f2s_pg_two_op;
-
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostRel, HostScope, HostSnap, PgCustomScanState, SiftErrBuf, SiftStatus};
+use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 #[inline]
 pub unsafe fn rel_open(
     oid: u32,
@@ -51,7 +42,6 @@ pub unsafe fn rel_open(
         Ok(out.cast())
     }
 }
-
 #[inline]
 pub unsafe fn rel_close(rel: *mut HostRel, is_table: bool, unlock: bool) {
     if !rel.is_null() {
@@ -77,7 +67,6 @@ pub unsafe fn rel_close(rel: *mut HostRel, is_table: bool, unlock: bool) {
         };
     }
 }
-
 #[inline]
 pub unsafe fn rel_info(rel: *mut HostRel) -> (bool, u32) {
     let (mut oid_d, mut is_tbl) = (0usize, 0i64);
@@ -103,7 +92,6 @@ pub unsafe fn rel_info(rel: *mut HostRel) -> (bool, u32) {
     };
     (is_tbl != 0, oid_d as u32)
 }
-
 #[inline]
 pub unsafe fn deconstruct_array_raw(
     arr: Datum,
@@ -119,7 +107,6 @@ pub unsafe fn deconstruct_array_raw(
         array.s[0] as usize,
     ))
 }
-
 #[inline]
 pub unsafe fn plan_arm_att_typid(
     arm_desc: *mut c_void,
@@ -134,7 +121,6 @@ pub unsafe fn plan_arm_att_typid(
     crate::check_status(status)?;
     Ok(attr.w[0])
 }
-
 #[inline]
 pub unsafe fn scan_col_typid(
     st_ptr: *mut PgCustomScanState,
@@ -158,7 +144,6 @@ pub unsafe fn scan_col_typid(
     };
     typid
 }
-
 #[inline]
 pub unsafe fn push_row_raw(
     st_ptr: *mut PgCustomScanState,
@@ -186,7 +171,6 @@ pub unsafe fn push_row_raw(
         Ok(())
     }
 }
-
 #[inline]
 pub unsafe fn btree_open(
     oid: u32,
@@ -218,7 +202,6 @@ pub unsafe fn btree_open(
         Ok((bctx, ktype, ok))
     }
 }
-
 #[inline]
 pub unsafe fn btree_eq_col(
     bctx: &mut *mut c_void,
@@ -250,7 +233,6 @@ pub unsafe fn btree_eq_col(
         Ok(eq)
     }
 }
-
 #[inline]
 pub unsafe fn btree_probe(
     bctx: &mut *mut c_void,
@@ -280,7 +262,6 @@ pub unsafe fn btree_probe(
         Ok((slot, hit))
     }
 }
-
 #[inline]
 pub unsafe fn btree_eval(
     bctx: &mut *mut c_void,
@@ -312,7 +293,6 @@ pub unsafe fn btree_eval(
         Ok((val, isnull))
     }
 }
-
 #[inline]
 pub unsafe fn btree_close(bctx: &mut *mut c_void) {
     if !bctx.is_null() {
@@ -335,7 +315,6 @@ pub unsafe fn btree_close(bctx: &mut *mut c_void) {
         };
     }
 }
-
 #[inline]
 unsafe fn two_op_ptr(
     op: i32,
@@ -366,7 +345,6 @@ unsafe fn two_op_ptr(
         Ok(out)
     }
 }
-
 #[inline]
 pub unsafe fn two_slot_op(
     slot: *mut sift_abi::HostSlot,
@@ -397,7 +375,6 @@ pub unsafe fn two_slot_op(
         Ok(())
     }
 }
-
 #[inline]
 pub unsafe fn two_ecxt_op(
     a: *mut c_void,
@@ -406,7 +383,6 @@ pub unsafe fn two_ecxt_op(
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe { two_op_ptr(14, a, i0, err) }
 }
-
 #[inline]
 pub unsafe fn two_store_of(
     index: *mut HostRel,
@@ -414,7 +390,6 @@ pub unsafe fn two_store_of(
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe { two_op_ptr(0, index.cast(), 0, err) }
 }
-
 #[inline]
 pub unsafe fn two_star_dim(
     star: *mut c_void,
@@ -423,7 +398,6 @@ pub unsafe fn two_star_dim(
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe { two_op_ptr(6, star, d, err) }
 }
-
 #[inline]
 pub unsafe fn two_spine_next(
     spine_hash: *mut c_void,
@@ -431,7 +405,6 @@ pub unsafe fn two_spine_next(
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe { two_op_ptr(16, spine_hash, 1, err) }
 }
-
 #[inline]
 pub unsafe fn two_base_type_ex(
     oid: u32,
@@ -461,12 +434,10 @@ pub unsafe fn two_base_type_ex(
         Ok(base_i as u32)
     }
 }
-
 #[inline]
 pub unsafe fn two_base_type(oid: u32, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
     unsafe { two_base_type_ex(oid, 0, err) }
 }
-
 #[inline]
 pub unsafe fn two_cfg_meta_op(
     cfg: *mut c_void,
@@ -498,7 +469,6 @@ pub unsafe fn two_cfg_meta_op(
         Ok(ok)
     }
 }
-
 #[inline]
 pub unsafe fn two_const_unpack(
     expr: *const c_void,
@@ -528,7 +498,6 @@ pub unsafe fn two_const_unpack(
         Ok((is_c, c_type as u32, c_val, c_null))
     }
 }
-
 #[inline]
 pub unsafe fn scope_need(sc: *mut HostScope) -> CSiftScopeNeedMask {
     let mut mask = CSiftScopeNeedMask::default();
@@ -550,7 +519,6 @@ pub unsafe fn scope_need(sc: *mut HostScope) -> CSiftScopeNeedMask {
     }
     mask
 }
-
 #[inline]
 pub unsafe fn scope_close(sc: *mut HostScope) {
     if !sc.is_null() {
@@ -572,7 +540,6 @@ pub unsafe fn scope_close(sc: *mut HostScope) {
         }
     }
 }
-
 #[inline]
 unsafe fn scope_open_entity_op(
     op: i32,
@@ -605,7 +572,6 @@ unsafe fn scope_open_entity_op(
         Ok(out_sc.cast())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_open_plan(
     rel: *mut HostRel,
@@ -631,7 +597,6 @@ pub unsafe fn scope_open_plan(
     let flags = i64::from(need_dist) | (i64::from(want_dim_bins) << 1);
     unsafe { scope_open_entity_op(17, flags, nkeys, span, &mut args, keys, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_open_storage(
     storage: *const CSiftScopeStorage,
@@ -659,7 +624,6 @@ pub unsafe fn scope_open_storage(
         | (i64::from(need_bins) << 1);
     unsafe { scope_open_entity_op(18, packed, nkeys, ScopeSpanC::ALL, &mut args, keys, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_open_summary(
     rel: *mut HostRel,
@@ -671,24 +635,24 @@ pub unsafe fn scope_open_summary(
     nkeys: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut HostScope, SiftStatus> {
-    let (info, aggs) = crate::f2::scope::exec::merge::read_scope_agg_items(sp);
-    let nmap = if info.map_each {
-        (info.nmap_active.max(1) as usize).min(info.map_slots.len())
-    } else {
-        0
-    };
-    let (measures, want_dim_bins) = sift_f2_agg::scope::merge_lookup::plan_scope_open_measures(
-        info.map_each,
-        &info.map_slots[..nmap],
-        info.nbin_bands,
-        info.bin_band_meas,
-        info.has_dim_usage,
-        &aggs,
-    );
-    let need_dist = unsafe { super::abi::spec_has_agg_kind(sp.cast(), true) }
-        || info.by_member
-        || info.has_member_lookup;
     unsafe {
+        let (info, aggs) = crate::f2::scope::exec::merge::read_scope_agg_items(sp);
+        let nmap = if info.map_each {
+            (info.nmap_active.max(1) as usize).min(info.map_slots.len())
+        } else {
+            0
+        };
+        let (measures, want_dim_bins) = sift_f2_agg::scope::merge_lookup::plan_scope_open_measures(
+            info.map_each,
+            &info.map_slots[..nmap],
+            info.nbin_bands,
+            info.bin_band_meas,
+            info.has_dim_usage,
+            &aggs,
+        );
+        let need_dist = super::abi::spec_has_agg_kind(sp.cast(), true)
+            || info.by_member
+            || info.has_member_lookup;
         scope_open_plan(
             rel,
             sp,

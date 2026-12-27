@@ -1,12 +1,3 @@
-//! FFI declarations and RAII guards for bulk-delete orchestration.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
@@ -17,7 +8,11 @@ use crate::f2::storage::l0::del::pend::sift_r3_pend_release_until_quiet;
 use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
 use crate::f2::storage::l0::ops::sift_r3_l0_part_lock_release;
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) struct CDelCommitEdit {
     pub part_id: u64,
     pub key_lo: *const u8,
@@ -30,7 +25,6 @@ pub(crate) struct CDelCommitEdit {
     pub new_pend_del_pages: u32,
     pub new_pend_del_recs: u64,
 }
-
 pub(super) use crate::f2::storage::l0::del::pg::{
     sift_r3_del_cdi_remap_free, sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try,
     sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_guard_finish,
@@ -40,7 +34,6 @@ pub(super) use crate::f2::storage::l0::del::pg::{
     sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try,
     sift_r3_del_rel_is_index_appends,
 };
-
 #[inline]
 pub(super) fn tv_tail_blk(tv: &CPartTailViewBuf) -> u32 {
     u32::from_ne_bytes(tv.0[0..4].try_into().unwrap_or([0; 4]))
@@ -76,7 +69,6 @@ pub(super) fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError>
         Ok(())
     }
 }
-
 pub(super) struct CxScopeGuard {
     pub old: *mut sift_abi::HostMemCtx,
     pub cx: *mut sift_abi::HostMemCtx,
@@ -105,7 +97,6 @@ impl Drop for CxScopeGuard {
         }
     }
 }
-
 pub(super) struct MemGuard {
     pub old: *mut sift_abi::HostMemCtx,
     pub mem: *mut c_void,
@@ -118,7 +109,6 @@ impl Drop for MemGuard {
         }
     }
 }
-
 pub(super) struct UncommittedGuard {
     pub ptr: *mut c_void,
     pub committed: bool,
@@ -148,7 +138,6 @@ impl Drop for UncommittedGuard {
         }
     }
 }
-
 pub(super) struct RemapGuard(pub *mut CSiftCdRemapMap);
 impl Drop for RemapGuard {
     fn drop(&mut self) {
@@ -158,7 +147,6 @@ impl Drop for RemapGuard {
         }
     }
 }
-
 pub(super) struct PartLockRelease {
     pub rel: *mut HostRel,
     pub part_id: u64,
@@ -179,7 +167,6 @@ impl Drop for PartLockRelease {
         }
     }
 }
-
 pub(super) struct PendRollbackGuard {
     pub rel: *mut HostRel,
     pub part_id: u64,

@@ -1,39 +1,24 @@
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::node_view;
-
-use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf, SiftStatus};
-
 use crate::common::sift_host_pg_mcxt_reset;
+use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_MEM_MAX_BLOCK};
 use crate::map::cohort_kmap::{bounds_date_range, sift_rs_two_whole_month_days};
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::two::core::abi::{
     CSiftAggBound, CSiftAggPgIn, CSiftAggPgItem, CSiftDerivedListBindCtx, CTwoPreaggCtx,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
-use sift_pg_f2_storage::storage::leaf::A_REL_OPEN_CLOSE;
-use sift_pg_f2_storage::storage::leaf::F2AggLeafArgs;
-use sift_pg_f2_storage::storage::leaf::call_a;
-use sift_pg_f2_storage::storage::leaf::pg_list_free;
-use sift_pg_f2_storage::storage::leaf::pg_list_len;
-use sift_pg_f2_storage::storage::leaf::pg_list_nth;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
-use sift_pg_f2_storage::storage::leaf::pg_mcxt_switch;
-use sift_pg_f2_storage::storage::leaf::pg_pfree;
-
-use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_MEM_MAX_BLOCK};
-
-// PG NodeTag constants (verified in PG 17/18/19 `nodes/nodetags.h`? NEVER guess NodeTag values!
-// Instead use a tiny tag helper OR match via `leaf_c`!).
-// Wait: let's check `two_ps_inspect` — PG NodeTag numbers change across PG 17/18/19!
-// So let's return small stable kind ints in `leaf_c` op 202 w=1 (`s[2]`: 1=Append/MergeAppend, 2=NestLoop, 3=Hash/MergeJoin, 4=Subquery/CteScan, 5=CustomScan, 6=IndexOnlyScan, 7=IndexScan, 8=BitmapHeapScan)!
-// That is 100% PG-version-independent!
-
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::node_view;
+use sift_pg_f2_storage::storage::leaf::{
+    A_REL_OPEN_CLOSE, F2AggLeafArgs, call_a, pg_list_free, pg_list_len, pg_list_nth,
+    pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+};
 unsafe fn hist_span_days(heap_oid: u32, attno: i16, err: *mut SiftErrBuf) -> f64 {
     let mut a = leaf::primitives::SearchSysCache3::new(heap_oid, i32::from(attno));
     if unsafe { a.call(err) } != SiftStatus::Ok {
@@ -41,7 +26,6 @@ unsafe fn hist_span_days(heap_oid: u32, attno: i16, err: *mut SiftErrBuf) -> f64
     }
     a.cost0
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
     root: *mut c_void,
@@ -56,12 +40,10 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
     sd: *mut f64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *fd = 0.0;
         *wd = 0.0;
         *sd = 0.0;
-
         let mut hrm = leaf::primitives::RelationGetDescr::new(heap.cast());
         hrm.call(err);
         let heap_oid = hrm.oid0;
@@ -79,11 +61,9 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
             if a.call(err) != SiftStatus::Ok || !a.flag0 {
                 return false;
             }
-
             *wd = a.cost0;
             *fd = a.cost1;
             *sd = hist_span_days(heap_oid, att, err);
-
             return true;
         }
         if quals.is_null() {
@@ -134,7 +114,6 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
                         bounds_date_range(&inp, &rng.bound[..rng.nbounds as usize])
                     {
                         att = attr;
-
                         *wd += hi - lo + 1.0;
                         *fd += sift_rs_two_whole_month_days(lo, hi);
                     }
@@ -146,7 +125,6 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         }
         if let Some((lo, hi, attr)) = bounds_date_range(&inp, &bounds[..nb as usize]) {
             att = attr;
-
             *wd = hi - lo + 1.0;
             *fd = sift_rs_two_whole_month_days(lo, hi);
         }
@@ -159,7 +137,6 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_derived_meta(
     drel: *mut c_void,
@@ -195,7 +172,6 @@ pub(crate) unsafe fn sift_f2pg_two_derived_meta(
         return;
     }
     let meta = unsafe { &*meta_out.cast::<sift_pg_f2_scope::preagg::api::abi::CColMetaPageData>() };
-    // `meta_slab_end` (`u32`) sits immediately after `high_water` (offset 76 + 4 = 80).
     let meta_slab_end = unsafe { ptr::read_unaligned(meta_out.byte_add(80).cast::<u32>()) };
     unsafe {
         *total_blocks_out = rm.value0 as f64;
@@ -203,7 +179,6 @@ pub(crate) unsafe fn sift_f2pg_two_derived_meta(
         sift_pg_base::guard::write_opt(compat_flags_out, meta.compat_flags);
     }
 }
-
 pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
     lctx: *mut CSiftDerivedListBindCtx,
     index: *mut HostRel,
@@ -274,7 +249,6 @@ pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
     let _cl = unsafe { leaf::primitives::TableClose::new(lookup).query() };
     matched
 }
-
 pub(crate) unsafe fn sift_f2pg_two_validation_open(
     index: *mut HostRel,
     o: *const CSiftF2GranOffer,
@@ -311,7 +285,6 @@ pub(crate) unsafe fn sift_f2pg_two_validation_open(
         dc.arg0
     }
 }
-
 pub(crate) unsafe fn sift_f2pg_two_rdep_check(
     lookup: *mut SiftDerivedListPart,
     slot: u32,
@@ -320,10 +293,8 @@ pub(crate) unsafe fn sift_f2pg_two_rdep_check(
 ) -> bool {
     let mut a = leaf::custom_scan::DerivedListMatchesView::new(slot, lookup.cast(), cache);
     let ok = unsafe { a.call(err) == SiftStatus::Ok && a.flag0 };
-    // Reset `cache->scratch_cx` — done cleanly in C or via `cache`!
     ok
 }
-
 pub(crate) unsafe fn sift_f2pg_two_open_eev(
     kept: *mut PgList,
     mapped: *mut c_void,
@@ -346,7 +317,6 @@ pub(crate) unsafe fn sift_f2pg_two_open_eev(
     unsafe { *cols_out = super::two_level_storage::sift_f2pg_two_eev_cols(res) };
     res
 }
-
 pub(crate) unsafe fn sift_f2pg_two_drop_slot_cx(
     slot: *mut sift_abi::HostSlot,
     cx: *mut sift_abi::PgExprContext,
@@ -365,7 +335,6 @@ pub(crate) unsafe fn sift_f2pg_two_drop_slot_cx(
         let _ = unsafe { leaf::custom_scan::FreeExprContext::new(cx.cast()).with_status(err) };
     }
 }
-
 #[inline]
 fn two_exec_ps(ispec: &CSiftAggSpec) -> *mut c_void {
     if ispec.exec.is_null() {
@@ -374,7 +343,6 @@ fn two_exec_ps(ispec: &CSiftAggSpec) -> *mut c_void {
         unsafe { *ispec.exec.cast::<*mut c_void>() }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     ctx: *const CTwoPreaggCtx,
@@ -444,7 +412,6 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     }
     !(ex.flag0 && (ps.is_null() || !has_item))
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
     ctx: *const CTwoPreaggCtx,
@@ -497,7 +464,6 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
                 unsafe { et.call(err) };
                 let mut bt = leaf::primitives::GetBaseType::new(et.oid0);
                 unsafe { bt.call(err) };
-                // `pg->restype`: set via `CSiftAggPgExpr` mirror
                 let pg = op
                     .arg0
                     .cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
@@ -539,7 +505,6 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
     }
     of.arg0
 }
-
 pub(crate) unsafe fn sift_f2pg_two_bind_filter_clause(
     ctx: *mut CTwoPreaggCtx,
     j: c_int,
@@ -560,7 +525,6 @@ pub(crate) unsafe fn sift_f2pg_two_bind_filter_clause(
     cr.sp.filter_int[ju] = if is_str { 0 } else { pi.i[0] };
     true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_eval_expr(
     ctx: *mut CTwoPreaggCtx,
@@ -576,7 +540,6 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
     put_typid: u32,
     err: *mut SiftErrBuf,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = if !cx.is_null() {
             pg_mcxt_switch(cx)
@@ -643,7 +606,6 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
         d
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2pg_two_slot_op(
     ctx: *mut CTwoPreaggCtx,
@@ -660,7 +622,6 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
     let slot = cr.sp.probe_slot;
     match op {
         0 => {
-            // `spine_cx->ecxt_per_tuple_memory` (offset 40 of ExprContext: tag:4,pad:4,scan:8,inner:8,outer:8,per_query:8,per_tuple:8 -> index 5!).
             let per_tup: *mut HostMemCtx =
                 unsafe { *cr.sp.spine_cx.cast::<*mut HostMemCtx>().add(5) };
             unsafe { *cx_io = pg_mcxt_switch(per_tup) };

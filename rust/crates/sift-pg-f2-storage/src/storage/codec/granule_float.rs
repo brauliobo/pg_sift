@@ -1,15 +1,9 @@
-//! C-ABI FFI exports for granule float codecs (`enc_alp.c`, `dec_alp.c`, `dec_alprd.c`),
-//! backed by `sift-codec::float` + `CAbiHost`.
-
-use core::ffi::c_int;
-use core::{ptr, slice};
-
-use sift_codec::{AlpChunk, AlpRd, est_alp, f8_from_key};
-
 use crate::c::CAbiHost;
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
-
+use core::ffi::c_int;
+use core::{ptr, slice};
+use sift_codec::{AlpChunk, AlpRd, est_alp, f8_from_key};
 /// C-ABI mirror of `SiftAlpRd` in `src/col/granule/filter.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -26,23 +20,15 @@ pub struct CSiftAlpRd {
     pub tz: c_int,
     pub dict: [u16; 8],
 }
-
 #[inline]
 fn alp_patched(v: f64, key: i64) -> bool {
     v.is_nan() && v.to_bits() != f8_from_key(key).to_bits()
 }
-
-/// Counts NaNs whose payload differs from the canonical key NaN (`sift_alp_npatch`).
-///
-/// # Safety
-/// `vals` and `keys` must hold `nn` readable entries when `nn > 0`.
 pub unsafe fn sift_alp_npatch(vals: *const f64, keys: *const i64, nn: c_int) -> u32 {
     if nn <= 0 || vals.is_null() || keys.is_null() {
         return 0;
     }
     let n = nn as usize;
-    // SAFETY: caller guarantees `vals` and `keys` hold `n` readable elements.
-    // SAFETY: caller guarantees `keys` holds `n` readable elements.
     let (vs, ks) = unsafe {
         (
             slice::from_raw_parts(vals, n),
@@ -57,25 +43,13 @@ pub unsafe fn sift_alp_npatch(vals: *const f64, keys: *const i64, nn: c_int) -> 
     }
     count
 }
-
-/// Estimates encoded ALP chunk bytes from a sample (`sift_f8_est_alp`).
-///
-/// # Safety
-/// `samp` must hold `sn` readable f64s when `sn > 0`.
 pub unsafe fn sift_f8_est_alp(samp: *const f64, sn: u32, nn: u32, is_f4: bool) -> u64 {
     if sn == 0 || samp.is_null() {
         return u64::MAX;
     }
-    // SAFETY: caller guarantees `samp` holds `sn` readable f64s.
     let s = unsafe { slice::from_raw_parts(samp, sn as usize) };
     est_alp(s, nn, is_f4)
 }
-
-/// Builds the `[u32 blob_len, u32 npatch, blob, pad8, patch_pos..., pad8, patch_bits...]`
-/// body for `sift_alp_put`.
-///
-/// # Safety
-/// `blob` holds `blob_len` bytes; `vals` and `keys` hold `nn` entries; `out_*` are writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_alp_put_bytes(
     blob: *const u8,
@@ -88,7 +62,6 @@ pub(crate) unsafe fn sift_rs_alp_put_bytes(
     out_len: &mut usize,
     out_cap: &mut usize,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut out = Vec::with_capacity(8 + blob_len + 8 + (npatch as usize) * 12);
         out.extend_from_slice(&(blob_len as u32).to_le_bytes());
@@ -122,11 +95,6 @@ pub(crate) unsafe fn sift_rs_alp_put_bytes(
         export_vec_buf(out, out_ptr, out_len, out_cap);
     }
 }
-
-/// Decodes contiguous range `[k0, k0 + n)` of an ALP chunk (`sift_alp_f8`).
-///
-/// # Safety
-/// `body` holds `body_len` readable bytes; `out` holds `n` writable f64s.
 pub(crate) unsafe fn sift_rs_alp_f8(
     body: *const u8,
     body_len: u32,
@@ -135,7 +103,6 @@ pub(crate) unsafe fn sift_rs_alp_f8(
     n: u32,
     out: *mut f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `body` holds `body_len` bytes and `out` holds `n` writable f64s.
     unsafe {
         with_alp_decode(body, body_len, nnonnull, n, out, |alp, dst| {
             if n == nnonnull && k0 == 0 {
@@ -146,7 +113,6 @@ pub(crate) unsafe fn sift_rs_alp_f8(
         })
     }
 }
-
 unsafe fn with_alp_decode(
     body: *const u8,
     body_len: u32,
@@ -155,24 +121,19 @@ unsafe fn with_alp_decode(
     out: *mut f64,
     decode: impl FnOnce(&AlpChunk<'_>, &mut [f64]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    if body.is_null() {
-        return Err(corrupt_data("null ALP chunk body"));
+    unsafe {
+        if body.is_null() {
+            return Err(corrupt_data("null ALP chunk body"));
+        }
+        let raw = slice::from_raw_parts(body, body_len as usize);
+        let alp = AlpChunk::open(raw, nnonnull, false, &CAbiHost)?;
+        if count == 0 {
+            return Ok(());
+        }
+        let dst = slice::from_raw_parts_mut(out, count as usize);
+        decode(&alp, dst)
     }
-    // SAFETY: caller guarantees `body` holds `body_len` readable bytes.
-    let raw = unsafe { slice::from_raw_parts(body, body_len as usize) };
-    let alp = AlpChunk::open(raw, nnonnull, false, &CAbiHost)?;
-    if count == 0 {
-        return Ok(());
-    }
-    // SAFETY: caller guarantees `out` holds `count` writable f64s.
-    let dst = unsafe { slice::from_raw_parts_mut(out, count as usize) };
-    decode(&alp, dst)
 }
-
-/// Decodes selected rows `idx[0..m)` of an ALP chunk (`sift_alp_f8_sel`).
-///
-/// # Safety
-/// `body` holds `body_len` bytes; `idx` and `out` hold `m` entries.
 pub(crate) unsafe fn sift_rs_alp_f8_sel(
     body: *const u8,
     body_len: u32,
@@ -181,7 +142,6 @@ pub(crate) unsafe fn sift_rs_alp_f8_sel(
     m: u32,
     out: *mut f64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `body`, `idx`, and `out` satisfy their lengths.
     unsafe {
         with_alp_decode(body, body_len, nnonnull, m, out, |alp, dst| {
             let idxs = slice::from_raw_parts(idx, m as usize);
@@ -189,18 +149,12 @@ pub(crate) unsafe fn sift_rs_alp_f8_sel(
         })
     }
 }
-
-/// Validates and opens an ALP-RD chunk header into `CSiftAlpRd` (`sift_alp_rd_open`).
-///
-/// # Safety
-/// `body` holds `body_len` readable bytes; `rd` is writable.
 pub(crate) unsafe fn sift_rs_alp_rd_open(
     body: *const u8,
     body_len: u32,
     nnonnull: u32,
     rd: *mut CSiftAlpRd,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if body.is_null() || rd.is_null() {
             return Err(corrupt_data("null ALP-RD chunk body or output"));
@@ -223,7 +177,6 @@ pub(crate) unsafe fn sift_rs_alp_rd_open(
         let codes = body.add(head);
         let rights = codes.add(clen as usize);
         let exc = rights.add(rlen as usize);
-
         ptr::write(
             rd,
             CSiftAlpRd {
@@ -240,11 +193,9 @@ pub(crate) unsafe fn sift_rs_alp_rd_open(
                 dict,
             },
         );
-
         Ok(())
     }
 }
-
 fn alprd_reconstruct<'a>(rd: &'a CSiftAlpRd) -> Result<AlpRd<'a>, SiftError> {
     if rd.codes.is_null() {
         return Err(corrupt_data("null ALP-RD codes pointer"));
@@ -256,33 +207,26 @@ fn alprd_reconstruct<'a>(rd: &'a CSiftAlpRd) -> Result<AlpRd<'a>, SiftError> {
         .and_then(|v| v.checked_add(rd.rlen))
         .and_then(|v| v.checked_add(elen))
         .ok_or_else(|| corrupt_data("ALP-RD length overflow"))? as usize;
-    // SAFETY: `rd.codes` was computed as `body + 24` in `sift_rs_alp_rd_open`.
     let body = unsafe { slice::from_raw_parts(rd.codes.sub(head), total) };
     AlpRd::open(body, rd.nn)
 }
-
 use sift_host::SiftError;
-
-/// Decodes contiguous range `[k0, k1)` of an opened `CSiftAlpRd` (`sift_alp_rd_f8`).
-///
-/// # Safety
-/// `rd` was initialized by `sift_rs_alp_rd_open`; `out` holds `k1 - k0` writable f64s.
 pub(crate) unsafe fn sift_rs_alp_rd_f8(
     rd: *const CSiftAlpRd,
     k0: c_int,
     k1: c_int,
     out: *mut f64,
 ) -> Result<(), SiftError> {
-    if k1 <= k0 {
-        return Ok(());
+    unsafe {
+        if k1 <= k0 {
+            return Ok(());
+        }
+        if rd.is_null() {
+            return Err(corrupt_data("null ALP-RD handle"));
+        }
+        let opened = alprd_reconstruct(&*rd)?;
+        let count = (k1 - k0) as usize;
+        let dst = slice::from_raw_parts_mut(out, count);
+        opened.decode_range(k0 as u32, dst)
     }
-    if rd.is_null() {
-        return Err(corrupt_data("null ALP-RD handle"));
-    }
-    // SAFETY: caller passes an initialized `CSiftAlpRd`.
-    let opened = unsafe { alprd_reconstruct(&*rd)? };
-    let count = (k1 - k0) as usize;
-    // SAFETY: caller guarantees `out` holds `count` writable f64s.
-    let dst = unsafe { slice::from_raw_parts_mut(out, count) };
-    opened.decode_range(k0 as u32, dst)
 }

@@ -1,31 +1,23 @@
-//! Format 2 `key_order = 'auto'` sampling and resolution
-//! (replaces `src/host_pg/f2_root_pg_order.c`).
-
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use std::collections::HashSet;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::source_root::{
     F2RsAutoCandSummaryC, sift_f2rs_auto_order_pick, sift_f2rs_ends_in_id,
     sift_f2rs_sample_range_blocks,
 };
 use crate::guard::run_ffi;
-
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use std::collections::HashSet;
 const F2_AUTO_SAMPLE: u32 = 4096;
 const F2_AUTO_MIN_SAMPLE: u32 = 64;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_AUTO_PENDING;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColSampleRow {
     pub tuple: *mut c_void,
     pub range: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColSample {
@@ -37,7 +29,6 @@ pub struct CSiftColSample {
     pub nrows: c_int,
     pub rows: *mut CSiftColSampleRow,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CAutoCandInfo {
@@ -47,7 +38,6 @@ pub(super) struct CAutoCandInfo {
     is_unique: bool,
     name: [u8; 68],
 }
-
 impl Default for CAutoCandInfo {
     fn default() -> Self {
         Self {
@@ -59,17 +49,12 @@ impl Default for CAutoCandInfo {
         }
     }
 }
-
 pub type SampleVisitFn = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> bool;
-
 use super::prims::{
     sift_f2s3_order_auto_prelude_try, sift_f2s3_order_cands_try, sift_f2s3_order_collect_try,
     sift_f2s3_order_sample_vals_try, sift_f2s3_order_scan_ctx_try, sift_f2s3_order_set_picked_try,
     sift_f2s3_order_visit_range_try, sift_f2s3_order_visit_stored_try,
 };
-
-/// # Safety
-/// `heap`, `sample`, and `visit` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sample_visit(
     heap: *mut HostRel,
@@ -77,7 +62,6 @@ pub unsafe extern "C" fn sift_col_sample_visit(
     visit: SampleVisitFn,
     arg: *mut c_void,
 ) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(heap, |eb| {
             run_ffi(eb, || {
@@ -90,8 +74,7 @@ pub unsafe extern "C" fn sift_col_sample_visit(
                     }
                     return Ok(());
                 }
-                let mut snap = ptr::null_mut();
-                let mut slot = ptr::null_mut();
+                let (mut snap, mut slot) = (ptr::null_mut(), ptr::null_mut());
                 let st = sift_f2s3_order_scan_ctx_try(heap, true, &mut snap, &mut slot, &mut ceb);
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &ceb));
@@ -108,8 +91,7 @@ pub unsafe extern "C" fn sift_col_sample_visit(
                         if seen >= s.capacity {
                             break;
                         }
-                        let mut start = 0u32;
-                        let mut len = 0u32;
+                        let (mut start, mut len) = (0u32, 0u32);
                         sift_f2rs_sample_range_blocks(
                             i as u32,
                             ranges as u32,
@@ -146,38 +128,29 @@ pub unsafe extern "C" fn sift_col_sample_visit(
         });
     }
 }
-
-/// # Safety
-/// `heap` and `sample` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sample_collect(
     heap: *mut HostRel,
     sample: *mut CSiftColSample,
     budget: usize,
 ) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(heap, |eb| {
             sift_f2s3_order_collect_try(heap, sample, budget, eb)
         });
     }
 }
-
-/// # Safety
-/// `heap`, `index`, and `sample` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_resolve_auto(
     heap: *mut HostRel,
     index: *mut HostRel,
     sample: *const CSiftColSample,
 ) -> u32 {
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(index, 0u32, |out, eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::zeroed();
-                let mut need_sample = false;
-                let mut paths_pending = false;
+                let (mut need_sample, mut paths_pending) = (false, false);
                 let st = sift_f2s3_order_auto_prelude_try(
                     heap,
                     index,
@@ -265,8 +238,7 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
                         }
                     }
                     let catalog_only = rows < F2_AUTO_MIN_SAMPLE;
-                    let mut ent = -1i32;
-                    let mut tm = -1i32;
+                    let (mut ent, mut tm) = (-1i32, -1i32);
                     sift_f2rs_auto_order_pick(&sum, rows, catalog_only, &mut ent, &mut tm);
                     if catalog_only && (ent < 0 || tm < 0) {
                         deferred = true;

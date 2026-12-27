@@ -1,23 +1,4 @@
-//! Safe Rust adapter for `sift-plan-ir::cte_hoist_driver`, backed by
-//! Rust-owned `DeferredFenceRs`, `pl_cte_leaf`, `pl_cte_tree`, and direct Rust calls
-//! (zero C hoist dispatcher).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::cte;
-use crate::plan::host::pg;
-use sift_abi::pg::INT8OID;
-use sift_host::SiftError;
-use sift_plan_ir::cte::hoist::deferred_fence_hit_index;
-use sift_plan_ir::cte::hoist_driver::CteHoistHost;
-use sift_plan_ir::cte::hoist_driver::DeferredScanHit;
-use sift_plan_ir::cte::hoist_driver::run_hoistable_cte_ref;
-use sift_plan_ir::cte::hoist_driver::run_parents_top_first;
-use sift_plan_ir::cte::props_driver::run_rel_unnullable_in_from;
-use sift_plan_ir::cte::read_eval::is_jsonb_srf_oid;
-use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
-use sift_plan_ir::pg_ast::PgPtr;
-
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
@@ -38,12 +19,22 @@ use crate::plan::cte::tree::{
     PlanWalkAct, WalkCtrl, make_int_const, make_tle, make_var, stmt_walk, walk_expr, walk_query,
 };
 use crate::plan::host::client::read;
-
+use crate::plan::host::cte;
+use crate::plan::host::pg;
+use sift_abi::pg::INT8OID;
+use sift_host::SiftError;
+use sift_plan_ir::cte::hoist::deferred_fence_hit_index;
+use sift_plan_ir::cte::hoist_driver::{
+    CteHoistHost, DeferredScanHit, run_hoistable_cte_ref, run_parents_top_first,
+};
+use sift_plan_ir::cte::props_driver::run_rel_unnullable_in_from;
+use sift_plan_ir::cte::read_eval::is_jsonb_srf_oid;
+use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
+use sift_plan_ir::pg_ast::PgPtr;
 pub fn is_jsonb_srf_oid_rs(fid: u32) -> Result<bool, SiftError> {
     let want = (cte::procedure_flags(u64::from(fid))? & 16) != 0;
     Ok(is_jsonb_srf_oid(fid, want))
 }
-
 fn outer_ref_walk(
     host: &mut PgCteHost,
     node: u64,
@@ -75,7 +66,6 @@ fn outer_ref_walk(
         Ok(WalkCtrl::Recurse)
     })
 }
-
 pub fn wrap_rte_offset_zero_rs(rte: u64) -> Result<(), SiftError> {
     if rte == 0 || fd_get(rte, FD_RTE_SEC_QUALS) != 0 {
         return Ok(());
@@ -112,10 +102,6 @@ pub fn wrap_rte_offset_zero_rs(rte: u64) -> Result<(), SiftError> {
     let mut tlist = 0u64;
     for i in 0..n {
         let nm_node = p_list_nth(colnames, i);
-        // PG String node has sval right after NodeTag, or read via make_tle with strVal?
-        // Actually `String` struct is `{ NodeTag type; char *sval; }` -> sval is at offset 8 on 64-bit!
-        // Safer: use `pred(130, ...)`? Wait: `strVal` is just `((String *) n)->sval`, let's read `sval` safely via `arr_get(nm_node, 8, 1, false)`?
-        // Wait: `NodeTag` is 4 bytes + 4 bytes pad = offset 8! On 64-bit Linux `sizeof(NodeTag)==4`, alignof(char*)==8, so `sval` is ALWAYS at offset 8!
         let sval_ptr = crate::plan::cte::leaf::arr_get(nm_node, 8, 1, false);
         let v = make_var(
             1,
@@ -140,7 +126,6 @@ pub fn wrap_rte_offset_zero_rs(rte: u64) -> Result<(), SiftError> {
     fd_set(rte, FD_RTE_COLCOLLS, 0)?;
     Ok(())
 }
-
 pub fn hit_deferred_fences_rs(stmt: u64, n_fences: i32) -> Result<u64, SiftError> {
     if stmt == 0 || n_fences <= 0 {
         return Ok(0);
@@ -166,7 +151,6 @@ pub fn hit_deferred_fences_rs(stmt: u64, n_fences: i32) -> Result<u64, SiftError
     })?;
     Ok(hits)
 }
-
 impl CteHoistHost for PgCteHost {
     fn collect_sublinks_in_query(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let mut out = Vec::new();
@@ -197,7 +181,6 @@ impl CteHoistHost for PgCteHost {
         )?;
         Ok(out)
     }
-
     fn sublink_info(&self, sl: PgPtr) -> (bool, PgPtr, PgPtr) {
         if sl.is_null() || node_tags(sl.0).1 != NK_SUBLINK {
             return (false, PgPtr::default(), PgPtr::default());
@@ -208,11 +191,9 @@ impl CteHoistHost for PgCteHost {
             PgPtr(fd_get(sl.0, FD_SL_TESTEXPR)),
         )
     }
-
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
         run_cte_inlined(self, cte)
     }
-
     fn outer_ref_check(
         &mut self,
         sub: PgPtr,
@@ -221,11 +202,9 @@ impl CteHoistHost for PgCteHost {
     ) -> Result<bool, SiftError> {
         outer_ref_walk(self, sub.0, owner, target, -1)
     }
-
     fn rel_unnullable_in_from(&mut self, jt: PgPtr, rti: u32) -> Result<bool, SiftError> {
         Ok(run_rel_unnullable_in_from(self, jt, rti))
     }
-
     fn dep_may_raise_except(
         &mut self,
         ctequery: PgPtr,
@@ -233,7 +212,6 @@ impl CteHoistHost for PgCteHost {
     ) -> Result<bool, SiftError> {
         Ok(pred(16, ctequery.0, safe_queries.0, 0)? != 0)
     }
-
     fn check_inlined_dep_raises(
         &mut self,
         ancestors: PgPtr,
@@ -267,7 +245,6 @@ impl CteHoistHost for PgCteHost {
         }
         Ok((b1, b2))
     }
-
     fn body_quals_implicit(&mut self, body: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let jt = fd_get(body.0, FD_Q_JOINTREE);
         if jt == 0 {
@@ -276,11 +253,9 @@ impl CteHoistHost for PgCteHost {
         let lp = pred(102, fd_get(jt, FD_FROM_QUALS), 0, 0)?;
         Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
     }
-
     fn resolve_values_rtes(&mut self, body: PgPtr, ancestors: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(PgPtr(resolve_values_rtes_rs(body.0, ancestors.0)?))
     }
-
     fn body_expr_may_raise_stack(
         &mut self,
         parents_tf: PgPtr,
@@ -290,7 +265,6 @@ impl CteHoistHost for PgCteHost {
     ) -> Result<bool, SiftError> {
         Ok(pred_full(17, &[parents_tf.0, chk_body.0, expr.0, safe_queries.0, 0])?[0] != 0)
     }
-
     fn check_body_keep_raises(
         &mut self,
         parents_tf: PgPtr,
@@ -313,11 +287,9 @@ impl CteHoistHost for PgCteHost {
         pg::free(chk as *mut _)?;
         Ok(r)
     }
-
     fn drop_restated_sublink(&mut self, sl: PgPtr, owner_ctes: PgPtr) -> Result<bool, SiftError> {
         Ok(pred(35, sl.0, owner_ctes.0, 0)? != 0)
     }
-
     fn make_hoisted_cte(&mut self, sl: PgPtr, id: i32) -> Result<PgPtr, SiftError> {
         let cte = pred(121, 0, 0, 0)?;
         let sub = fd_get(sl.0, FD_SL_SUBSELECT);
@@ -372,7 +344,6 @@ impl CteHoistHost for PgCteHost {
         fd_set(sl.0, FD_SL_SUBSELECT, wrap)?;
         Ok(PgPtr(cte))
     }
-
     fn insert_ctes_before(
         &mut self,
         owner: PgPtr,
@@ -390,11 +361,9 @@ impl CteHoistHost for PgCteHost {
         }
         fd_set(owner.0, FD_Q_CTES, out)
     }
-
     fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), SiftError> {
         wrap_rte_offset_zero_rs(rte.0)
     }
-
     fn rtf_jsonb_funcexpr(&mut self, rtf: PgPtr) -> Result<Option<(PgPtr, i32)>, SiftError> {
         let fe = fd_get(rtf.0, FD_RTF_EXPR);
         if node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(fe) as u32)? {
@@ -402,7 +371,6 @@ impl CteHoistHost for PgCteHost {
         }
         Ok(None)
     }
-
     fn make_deferred_fence(
         &mut self,
         fence_rtes: &[PgPtr],
@@ -419,23 +387,19 @@ impl CteHoistHost for PgCteHost {
         }
         deferred_fence_new(PgPtr(rl), PgPtr(fl), PgPtr(ll))
     }
-
     fn deferred_fence_parts(&self, df: PgPtr) -> (PgPtr, PgPtr, PgPtr) {
         deferred_fence_ref(df).map_or(
             (PgPtr::default(), PgPtr::default(), PgPtr::default()),
             |d| (d.fence_rtes, d.func_exprs, d.orig_locs),
         )
     }
-
     fn set_funcexpr_loc(&mut self, fe: PgPtr, loc: i32) {
         let _ = fd_set(fe.0, FD_FE_LOC, loc as i64 as u64);
     }
-
     fn planner_info_rtable(&self, root: PgPtr) -> PgPtr {
         let parse = fd_get(root.0, FD_PINFO_PARSE);
         PgPtr(read::query_rtable(parse))
     }
-
     fn collect_stmt_fn_scans(&mut self, _stmt: PgPtr) -> Result<Vec<DeferredScanHit>, SiftError> {
         Ok(Vec::new())
     }

@@ -1,21 +1,10 @@
-//! Live Rust replacement for `src/col/f2/cube/dayblock.c`.
-//!
-//! Daily summary buckets (`SiftScopeDayTable`), yearly rollups
-//! (`SiftScopeYearTable`), packed per-(key, month) DayBlocks, and per-L1-node
-//! day/excluded blobs.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_MEAS_ASIDE, SIFT_SCOPE_MEAS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT,
     SIFT_SLA_SKIP, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayEntryC,
     SiftScopeDayTableC, SiftScopeDictMapC, SiftScopeLeafAggC, SiftScopeMonthTableC, SiftScopeRowsC,
     SiftScopeShapeC, SiftScopeYearEntryC, SiftScopeYearTableC, sift_f2a_write_len,
 };
+pub use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
 use crate::f2::cube::cube::{
     scope_month_of, scube_init_inner, scube_merge_inner, sift_rs_f2a_smonth_merge_cube,
     sift_scope_month_first, sift_scope_shape_compatible, sift_scube_free, sift_scube_free_tables,
@@ -35,32 +24,27 @@ use crate::f2::cube::wire::{
     scope_inner_lz4, si_append, wire_unzig, wire_zig,
 };
 use crate::f2::cube::{pfree, repalloc_or_alloc, set_err};
-use crate::host::sift_scube_align_leaves;
-use crate::host::sift_sday_null_leaves;
-use crate::host::sift_sday_widen;
-
-pub use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
+use crate::host::{sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen};
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub const SIFT_DAYBLOCK_KEY_PACK_MAX_RAW: usize = 4096;
 pub const DAYBLOCK_LZ4_MAX_RATIO: u64 = 255;
 const SDAY_SORTED_MAX: u32 = 16;
-
 pub const SIFT_DAYBLOCK_LZ4: u8 = 1 << 0;
 pub const SIFT_DAYBLOCK_SPARSE: u8 = 1 << 1;
 pub use crate::f2::consts::SIFT_DAYBLOCK_KEY_PACK;
 pub const SIFT_DAYBLOCK_KNOWN: u8 =
     SIFT_DAYBLOCK_LZ4 | SIFT_DAYBLOCK_SPARSE | SIFT_DAYBLOCK_KEY_PACK;
-
 #[unsafe(no_mangle)]
 pub static sift_test_scope_force_dense: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
-
 use crate::f2::cube::cube::floor_div as floor_div64;
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_scope_day_of(ts: i64) -> i32 {
     floor_div64(ts, SIFT_AGG_USECS_PER_DAY) as i32
 }
-
 pub(crate) extern "C" fn sift_scope_day_start(day_id: i32) -> i64 {
     if day_id <= sift_scope_day_of(i64::MIN) {
         return i64::MIN;
@@ -70,7 +54,6 @@ pub(crate) extern "C" fn sift_scope_day_start(day_id: i32) -> i64 {
     }
     i64::from(day_id) * SIFT_AGG_USECS_PER_DAY
 }
-
 pub(crate) extern "C" fn sift_scope_day_end(day_id: i32) -> i64 {
     if day_id < sift_scope_day_of(i64::MIN) {
         return i64::MIN;
@@ -80,20 +63,16 @@ pub(crate) extern "C" fn sift_scope_day_end(day_id: i32) -> i64 {
     }
     (i64::from(day_id) + 1) * SIFT_AGG_USECS_PER_DAY
 }
-
 #[inline]
 const fn day_time_in_range(ts: i64) -> bool {
     ts >= i64::MIN + 40 * SIFT_AGG_USECS_PER_DAY && ts <= i64::MAX - 40 * SIFT_AGG_USECS_PER_DAY
 }
-
 pub fn sift_day_time_ok(ts: i64) -> bool {
     day_time_in_range(ts)
 }
-
 pub(crate) extern "C" fn sift_scope_year_of(month_id: i32) -> i32 {
     2000 + floor_div64(i64::from(month_id), 12) as i32
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_scope_month_start(month_id: i32) -> i64 {
     if month_id >= scope_month_of(i64::MAX) {
@@ -102,7 +81,6 @@ pub extern "C" fn sift_scope_month_start(month_id: i32) -> i64 {
         sift_scope_month_first(month_id)
     }
 }
-
 pub fn sift_scope_month_end(month_id: i32) -> i64 {
     if month_id >= scope_month_of(i64::MAX) {
         i64::MAX
@@ -110,21 +88,13 @@ pub fn sift_scope_month_end(month_id: i32) -> i64 {
         sift_scope_month_first(month_id + 1)
     }
 }
-
-/// # Safety
-/// `t` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sday_init(t: *mut SiftScopeDayTableC) {
     if !t.is_null() {
-        // SAFETY: zeroes `*t`.
         unsafe { ptr::write_bytes(t, 0, 1) };
     }
 }
-
-/// # Safety
-/// `t` must be valid.
 pub(crate) unsafe fn sift_sday_clear(t: *mut SiftScopeDayTableC) {
-    // SAFETY: `t` is valid.
     let tr = unsafe { &mut *t };
     tr.n = 0;
     tr.last = 0;
@@ -133,12 +103,8 @@ pub(crate) unsafe fn sift_sday_clear(t: *mut SiftScopeDayTableC) {
         * (size_of::<SiftScopeDayEntryC>()
             + usize::from(tr.shape.nmeas) * size_of::<SiftScopeLeafAggC>());
 }
-
-/// # Safety
-/// `t` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sday_free(t: *mut SiftScopeDayTableC) {
-    // SAFETY: clears and frees all backing arrays.
     unsafe {
         sift_sday_clear(t);
         pfree((*t).e);
@@ -147,26 +113,19 @@ pub unsafe extern "C" fn sift_sday_free(t: *mut SiftScopeDayTableC) {
         ptr::write_bytes(t, 0, 1);
     }
 }
-
-/// # Safety
-/// `ct` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sday_sort(ct: *const SiftScopeDayTableC) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let t = &mut *ct.cast_mut();
-
         crate::f2::cube::sort_lazy_table(t.e, t.n, &mut t.unsorted, &mut t.last, |e| e.day_id);
     }
 }
-
 unsafe fn sday_slot(
     t: *mut SiftScopeDayTableC,
     day_id: i32,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut SiftScopeDayEntryC, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tr = &mut *t;
         if tr.cap > 0 && shape.nmeas > tr.shape.nmeas {
@@ -223,13 +182,11 @@ unsafe fn sday_slot(
         )?;
         tr.n += 1;
         let de = tr.e.add(at as usize);
-
         *de = SiftScopeDayEntryC {
             day_id,
             slot,
             ..SiftScopeDayEntryC::default()
         };
-
         if tr.shape.nmeas > 0 {
             let nm = usize::from(tr.shape.nmeas);
             let leaf = tr.meas.add((slot as usize) * nm);
@@ -256,7 +213,6 @@ unsafe fn sday_slot(
         Ok(de)
     }
 }
-
 unsafe fn sday_add_leaf_row(
     t: &SiftScopeDayTableC,
     de: &mut SiftScopeDayEntryC,
@@ -264,7 +220,6 @@ unsafe fn sday_add_leaf_row(
     row: u32,
     bin_cut: *const [f64; 2],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nm = usize::from(t.shape.nmeas);
         let leaf = if nm > 0 {
@@ -288,8 +243,7 @@ unsafe fn sday_add_leaf_row(
             let v = *r.meas[m].add(row as usize);
             leaf_add_val(&t.shape, bin_cut, l, m as u32, de.row_count == l.nnull, v);
         }
-        let mut tnn = u64::from(de.time_nn);
-        let mut tlo = u64::from(de.time_min_cnt);
+        let (mut tnn, mut tlo) = (u64::from(de.time_nn), u64::from(de.time_min_cnt));
         let mut thi = u64::from(de.time_max_cnt);
         let ts = *r.time.add(row as usize);
         time_add_one(
@@ -319,11 +273,6 @@ unsafe fn sday_add_leaf_row(
         de.row_count += 1;
     }
 }
-
-/// FFI entrypoint for `sift_sday_add_rows`.
-///
-/// # Safety
-/// `t` and `r` must be valid; `sel`, `map`, and `bin_cut` may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_sday_add_rows(
     t: *mut SiftScopeDayTableC,
@@ -335,10 +284,8 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
     bin_cut: *const [f64; 2],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rr = &*r;
-
         crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
             if !day_time_in_range(ts) {
                 return SiftStatus::Ok;
@@ -352,7 +299,6 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn sday_merge_leaves(
     t: &SiftScopeDayTableC,
@@ -367,7 +313,6 @@ unsafe fn sday_merge_leaves(
     mut src_leaf: *const SiftScopeLeafAggC,
     src_nmeas: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nm = usize::from(t.shape.nmeas);
         let leaf = if nm > 0 {
@@ -388,8 +333,7 @@ unsafe fn sday_merge_leaves(
             leaf_merge(&t.shape, m as u32, dl, de.row_count, sl, src_rows);
         }
         if src_has_time {
-            let mut tnn = u64::from(de.time_nn);
-            let mut tlo = u64::from(de.time_min_cnt);
+            let (mut tnn, mut tlo) = (u64::from(de.time_nn), u64::from(de.time_min_cnt));
             let mut thi = u64::from(de.time_max_cnt);
             time_merge(
                 &mut de.has_time,
@@ -424,7 +368,6 @@ unsafe fn sday_merge_leaves(
         de.row_count += src_rows;
     }
 }
-
 pub(crate) unsafe fn sday_merge_cube_inner(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
@@ -437,12 +380,10 @@ pub(crate) unsafe fn sday_merge_cube_inner(
     } else {
         shape
     };
-    // SAFETY: finds or creates day slot.
     let de = match unsafe { sday_slot(t, day_id, pick_sh, err) } {
         Ok(p) => p,
         Err(st) => return st,
     };
-    // SAFETY: `t` and `de` are valid.
     unsafe {
         sday_merge_leaves(
             &*t,
@@ -460,11 +401,6 @@ pub(crate) unsafe fn sday_merge_cube_inner(
     }
     SiftStatus::Ok
 }
-
-/// FFI entrypoint for `sift_sday_merge_cube`.
-///
-/// # Safety
-/// `t` and `src` must be valid.
 pub unsafe fn sift_rs_f2a_sday_merge_cube(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
@@ -473,14 +409,8 @@ pub unsafe fn sift_rs_f2a_sday_merge_cube(
     _map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `src` is valid.
     unsafe { sday_merge_cube_inner(t, shape, day_id, &*src, err) }
 }
-
-/// FFI entrypoint for `sift_sday_merge`.
-///
-/// # Safety
-/// `dst` and `src` must be valid.
 pub unsafe fn sift_rs_f2a_sday_merge(
     dst: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
@@ -488,7 +418,6 @@ pub unsafe fn sift_rs_f2a_sday_merge(
     _map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*src;
         let snm = usize::from(sr.shape.nmeas);
@@ -507,7 +436,6 @@ pub unsafe fn sift_rs_f2a_sday_merge(
             } else {
                 ptr::null()
             };
-
             sday_merge_leaves(
                 &*dst,
                 &mut *de,
@@ -525,19 +453,15 @@ pub unsafe fn sift_rs_f2a_sday_merge(
         SiftStatus::Ok
     }
 }
-
 pub fn sift_sday_bytes(t: &SiftScopeDayTableC) -> usize {
     let tr = &*t;
     tr.bytes + (tr.ht_cap as usize) * size_of::<u32>()
 }
-
 pub(crate) mod pack;
 pub(crate) mod unpack;
-
 pub use pack::*;
-pub use unpack::*;
-
 pub(crate) use pack::{
     dayblock_pack_month_vec, dayblock_put_inner, dayblock_raw_inner, sday_write_cube_vec,
 };
 pub(crate) use unpack::l1_excl_fold_inner;
+pub use unpack::*;

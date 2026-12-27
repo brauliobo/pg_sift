@@ -1,52 +1,37 @@
-//! `SIFT_HOST_TRY`-guarded catalog, cost, card-view & XDim helpers for `scope_pg_ap`.
 #![cfg(feature = "host-pg")]
-
-use crate::hooks::sift_col_plan_cache_memo;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{p2u, u2p};
+use crate::hooks::sift_col_plan_cache_memo;
+use crate::hooks::{
+    sift_agg_par_shareable, sift_agg_part_prune_pack, sift_agg_part_prune_packed,
+    sift_agg_part_prune_plan, sift_agg_part_prune_start_share, sift_col_rel,
+};
+use crate::ile::keys_src::{sift_agg_source_enter, sift_agg_table_spec_cost};
+use crate::ile::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
+use crate::plan::cost::model::sift_card_scope_rows;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, struct_size,
 };
+use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
-
-use crate::hooks::sift_agg_par_shareable;
-use crate::hooks::sift_agg_part_prune_pack;
-use crate::hooks::sift_agg_part_prune_packed;
-use crate::hooks::sift_agg_part_prune_plan;
-use crate::hooks::sift_agg_part_prune_start_share;
-use crate::ile::keys_src::sift_agg_source_enter;
-use crate::ile::keys_src::sift_agg_table_spec_cost;
-use crate::ile::util::sift_agg_rel_card_leaf;
-use crate::ile::util::sift_agg_rel_card_view;
-use crate::plan::cost::model::sift_card_scope_rows;
+use crate::plan::host::{invoke, pg};
 use crate::plan::pb::core::sift_agg_cold_share;
-use crate::plan::pb::exports::card::sift_agg_aggs_row_cost;
-use crate::plan::pb::exports::card::sift_agg_index_parts;
-use crate::plan::pb::exports::card::sift_agg_parts_open_cost;
-use crate::plan::pb::exports::card::sift_agg_scan_price;
+use crate::plan::pb::exports::card::{
+    sift_agg_aggs_row_cost, sift_agg_index_parts, sift_agg_parts_open_cost, sift_agg_scan_price,
+};
 use crate::plan::pb::exports::sift_agg_group_spill_cost;
 use crate::plan::rewrites::path_build::sift_agg_spec_collect_params;
 use crate::plan::s1::exports::sift_agg_spec_serial_why;
 use crate::plan::star::run_exports::sift_agg_star_dim_try;
-
-use crate::hooks::sift_col_rel;
-use crate::plan::host::externs::CreateStandaloneExprContext;
-use sift_pg_agg_abi::externs::FreeExprContext;
-use sift_pg_agg_abi::externs::RelationGetNumberOfBlocksInFork;
-use sift_pg_agg_abi::externs::compute_parallel_worker;
-use sift_pg_agg_abi::externs::try_index_open;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_agg_abi::externs::{
+    FreeExprContext, RelationGetNumberOfBlocksInFork, compute_parallel_worker, try_index_open,
+};
 use sift_pg_col::am::connection_api::sift_col_plan_memo;
-
 unsafe extern "C" {
     fn RelationGetFKeyList(rel: *mut c_void) -> *mut c_void;
 }
-
 pub fn eval_const(p0: u64, p1: u64) -> Result<u64, SiftError> {
     let et = pg::expression_info(u2p(p1))?;
     let (ty, tm, col) = (et.ty, et.typmod, et.collation);
@@ -71,7 +56,6 @@ pub fn eval_const(p0: u64, p1: u64) -> Result<u64, SiftError> {
         u64::from(bv),
     )?))
 }
-
 pub fn rel_misc(kind: u32, a: u64, g0: u64, g1: u64) -> Result<[u64; 4], SiftError> {
     match kind {
         2 => Ok([
@@ -120,7 +104,6 @@ pub fn rel_misc(kind: u32, a: u64, g0: u64, g1: u64) -> Result<[u64; 4], SiftErr
         }
     }
 }
-
 pub fn schema_col(sp: u64, v1: u64, idx: i64) -> Result<[u64; 4], SiftError> {
     let [ix, irel, ops, relid] = fd_batch(
         u2p(sp),
@@ -173,7 +156,6 @@ pub fn schema_col(sp: u64, v1: u64, idx: i64) -> Result<[u64; 4], SiftError> {
     }
     Ok(out)
 }
-
 pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
     if b == 5 {
@@ -349,7 +331,6 @@ pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
     let cs = invoke::call!(sift_agg_cold_share, f64_f64, (g(1) as f64).to_bits())?;
     Ok([oc, cs, u64::from(ps) | (pw << 1), u64::from(ser_ok)])
 }
-
 pub fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
     match b {
@@ -433,7 +414,6 @@ pub fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                                 FD_SIFTCOLCARDSTATS_NDV_EST,
                             ],
                         );
-                        // SIFT_CSTAT_HAS_NDV == 2
                         out[3] = if g(1) == 0 {
                             ov
                         } else if (fl & 2) != 0 && f64::from_bits(ndv) > 0.0 {
@@ -451,7 +431,6 @@ pub fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
         }
     }
 }
-
 pub fn xdim_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
     match b {

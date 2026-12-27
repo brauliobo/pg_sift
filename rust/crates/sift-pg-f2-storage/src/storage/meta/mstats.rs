@@ -1,9 +1,5 @@
-//! C-ABI FFI exports for `SEC_MERGEABLE_STATS` (`src/col/f2/portable.h`) reader,
-//! hash/HLL primitives, and histogram merger, part 1 of 2 (with `mstats_build.rs`).
-
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
-
 pub const SIFT_MSTATS_MAGIC: u32 = 0x3254_534D; // "MST2"
 pub const SIFT_MSTATS_VERSION: u16 = 1;
 pub(crate) use sift_pg_col::host::types::mix64;
@@ -11,14 +7,12 @@ pub use sift_pg_col::host::types::{SIFT_MSTATS_NDV_REGS, SiftMStatsNdv};
 pub const SIFT_MSTATS_MCV_MAX: usize = 16;
 pub const SIFT_MSTATS_HIST_BINS: usize = 16;
 pub use crate::f2::storage::abi::consts::SIFT_MSTATS_JOINT_MAX;
-
 pub const SIFT_MCOL_HAS_NDV: u16 = 1 << 0;
 pub const SIFT_MCOL_HAS_MCV: u16 = 1 << 1;
 pub const SIFT_MCOL_HAS_HIST: u16 = 1 << 2;
 pub const SIFT_MCOL_IS_HASH: u16 = 1 << 3;
 pub const SIFT_MCOL_NDV_EXACT: u16 = 1 << 4;
 pub const SIFT_MCOL_HIST_REST: u16 = 1 << 5;
-
 /// C-ABI mirror of `SiftMStatsHdr` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -31,7 +25,6 @@ pub struct SiftMStatsHdr {
     pub flags: u16,
     pub total_rows: u64,
 }
-
 /// C-ABI mirror of `SiftMStatsCol` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -46,7 +39,6 @@ pub struct SiftMStatsCol {
     pub hist_off: u32,
     pub pad: u32,
 }
-
 /// C-ABI mirror of `SiftMStatsMcv` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -54,7 +46,6 @@ pub struct SiftMStatsMcv {
     pub val_or_hash: u64,
     pub count: u64,
 }
-
 /// C-ABI mirror of `SiftMStatsJoint` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -65,7 +56,6 @@ pub struct SiftMStatsJoint {
     pub ndv_off: u32,
     pub pad: u32,
 }
-
 /// C-ABI mirror of `SiftMStats` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -76,7 +66,6 @@ pub struct SiftMStatsC {
     pub cols: *const u8,
     pub joints: *const u8,
 }
-
 impl SiftMStatsC {
     pub fn zeroed() -> Self {
         Self {
@@ -88,7 +77,6 @@ impl SiftMStatsC {
         }
     }
 }
-
 /// C-ABI mirror of `SiftMStatsHistSrc` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -101,7 +89,6 @@ pub struct SiftMStatsHistSrc {
     pub mcvs: *const SiftMStatsMcv,
     pub n_mcv: i32,
 }
-
 #[inline]
 fn hist_below(f: &[i64], nb: usize, t: f64) -> f64 {
     let mut a = f[0] as f64;
@@ -117,23 +104,17 @@ fn hist_below(f: &[i64], nb: usize, t: f64) -> f64 {
     }
     1.0
 }
-
 #[inline]
 fn hist_range(f: &[i64], nb: usize, lo: i64, hi: i64) -> f64 {
     (hist_below(f, nb, (hi as f64) + 1.0) - hist_below(f, nb, lo as f64)).max(0.0)
 }
-
 pub fn sift_mstats_hash_i64(v: i64) -> u64 {
     mix64(v as u64)
 }
-
-/// # Safety
-/// `p` must be readable for `len` bytes when `len > 0`.
 pub unsafe extern "C" fn sift_mstats_hash_bytes(p: *const c_void, len: u32) -> u64 {
     let bytes = if len == 0 || p.is_null() {
         &[][..]
     } else {
-        // SAFETY: `p` is readable for `len` bytes.
         unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) }
     };
     let mut h = 0xCBF2_9CE4_8422_2325u64;
@@ -142,7 +123,6 @@ pub unsafe extern "C" fn sift_mstats_hash_bytes(p: *const c_void, len: u32) -> u
     }
     mix64(h ^ u64::from(len))
 }
-
 pub(crate) fn sift_mstats_ndv_add_hash(sr: &mut SiftMStatsNdv, h: u64) {
     let idx = (h >> 56) as usize;
     let rank = (((h << 8) | (1u64 << 7)).leading_zeros() + 1) as u8;
@@ -150,7 +130,6 @@ pub(crate) fn sift_mstats_ndv_add_hash(sr: &mut SiftMStatsNdv, h: u64) {
         sr.reg[idx] = rank;
     }
 }
-
 pub fn sift_mstats_ndv_merge(dst: &mut SiftMStatsNdv, src: &SiftMStatsNdv) {
     let (d, s) = (&mut *dst, &*src);
     for i in 0..SIFT_MSTATS_NDV_REGS {
@@ -159,11 +138,9 @@ pub fn sift_mstats_ndv_merge(dst: &mut SiftMStatsNdv, src: &SiftMStatsNdv) {
         }
     }
 }
-
 pub fn sift_mstats_ndv_estimate(sr: &SiftMStatsNdv) -> u64 {
     let m = SIFT_MSTATS_NDV_REGS as f64;
-    let mut sum = 0.0f64;
-    let mut zeros = 0i32;
+    let (mut sum, mut zeros) = (0.0f64, 0i32);
     for &r in &sr.reg {
         sum += f64::from_bits(((1023i64 - i64::from(r)) as u64) << 52);
         if r == 0 {
@@ -179,14 +156,10 @@ pub fn sift_mstats_ndv_estimate(sr: &SiftMStatsNdv) -> u64 {
     }
     (e + 0.5) as u64
 }
-
 #[inline]
 const fn range_ok(off: u64, sz: u64, total: u64) -> bool {
     off <= total && sz <= total - off
 }
-
-/// # Safety
-/// `blob` must be readable for `len` bytes; `ms` must be valid writable storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_open(
     blob: *const c_void,
@@ -195,7 +168,6 @@ pub unsafe extern "C" fn sift_mstats_open(
     ngranules: u32,
     ms: *mut SiftMStatsC,
 ) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if blob.is_null() || (len as usize) < core::mem::size_of::<SiftMStatsHdr>() {
             return c"the mergeable statistics are shorter than their header".as_ptr();
@@ -280,15 +252,11 @@ pub unsafe extern "C" fn sift_mstats_open(
         ptr::null()
     }
 }
-
-/// # Safety
-/// `ms` must be opened; `0 <= c < ms.hdr.ncols`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_col_get(ms: *const SiftMStatsC, c: i32) -> SiftMStatsCol {
     if ms.is_null() || c < 0 {
         return SiftMStatsCol::default();
     }
-    // SAFETY: `ms.cols` holds `ncols` records.
     unsafe {
         ptr::read_unaligned(
             (*ms)
@@ -298,31 +266,23 @@ pub unsafe extern "C" fn sift_mstats_col_get(ms: *const SiftMStatsC, c: i32) -> 
         )
     }
 }
-
-/// # Safety
-/// `ms` must be opened; `out` must be writable.
 pub unsafe fn sift_mstats_col_ndv(ms: *const SiftMStatsC, c: i32, out: &mut SiftMStatsNdv) -> bool {
-    if ms.is_null() {
-        return false;
-    }
-    // SAFETY: `ms` is valid.
-    let mc = unsafe { sift_mstats_col_get(ms, c) };
-    if (mc.flags & SIFT_MCOL_HAS_NDV) == 0 || mc.ndv_off == 0 {
-        return false;
-    }
-    // SAFETY: `ndv_off` validated by `sift_mstats_open`.
     unsafe {
+        if ms.is_null() {
+            return false;
+        }
+        let mc = sift_mstats_col_get(ms, c);
+        if (mc.flags & SIFT_MCOL_HAS_NDV) == 0 || mc.ndv_off == 0 {
+            return false;
+        }
         ptr::copy_nonoverlapping(
             (*ms).base.add(mc.ndv_off as usize),
             out.reg.as_mut_ptr(),
             SIFT_MSTATS_NDV_REGS,
         );
+        true
     }
-    true
 }
-
-/// # Safety
-/// `ms` must be opened; `out` must hold `max_out` entries when `max_out > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_col_mcvs(
     ms: *const SiftMStatsC,
@@ -330,7 +290,6 @@ pub unsafe extern "C" fn sift_mstats_col_mcvs(
     out: *mut SiftMStatsMcv,
     max_out: i32,
 ) -> i32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if ms.is_null() || out.is_null() || max_out <= 0 {
             return 0;
@@ -349,42 +308,33 @@ pub unsafe extern "C" fn sift_mstats_col_mcvs(
         n
     }
 }
-
-/// # Safety
-/// `ms` must be opened; `fences_out` must hold `SIFT_MSTATS_HIST_BINS + 1` i64s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_col_hist(
     ms: *const SiftMStatsC,
     c: i32,
     fences_out: *mut i64,
 ) -> i32 {
-    if ms.is_null() || fences_out.is_null() {
-        return 0;
-    }
-    // SAFETY: `ms` is valid.
-    let mc = unsafe { sift_mstats_col_get(ms, c) };
-    if (mc.flags & SIFT_MCOL_HAS_HIST) == 0 || mc.n_hist == 0 {
-        return 0;
-    }
-    let nf = usize::from(mc.n_hist) + 1;
-    // SAFETY: `hist_off` validated by `sift_mstats_open`; `fences_out` holds `nf` i64s.
     unsafe {
+        if ms.is_null() || fences_out.is_null() {
+            return 0;
+        }
+        let mc = sift_mstats_col_get(ms, c);
+        if (mc.flags & SIFT_MCOL_HAS_HIST) == 0 || mc.n_hist == 0 {
+            return 0;
+        }
+        let nf = usize::from(mc.n_hist) + 1;
         ptr::copy_nonoverlapping(
             (*ms).base.add(mc.hist_off as usize),
             fences_out.cast::<u8>(),
             nf * 8,
         );
+        i32::from(mc.n_hist)
     }
-    i32::from(mc.n_hist)
 }
-
-/// # Safety
-/// `ms` must be opened; `0 <= j < ms.hdr.njoints`.
 pub unsafe fn sift_mstats_joint_get(ms: *const SiftMStatsC, j: i32) -> SiftMStatsJoint {
     if ms.is_null() || j < 0 {
         return SiftMStatsJoint::default();
     }
-    // SAFETY: `ms.joints` holds `njoints` entries.
     unsafe {
         ptr::read_unaligned(
             (*ms)
@@ -394,35 +344,27 @@ pub unsafe fn sift_mstats_joint_get(ms: *const SiftMStatsC, j: i32) -> SiftMStat
         )
     }
 }
-
-/// # Safety
-/// `ms` must be opened; `out` must be writable.
 pub unsafe fn sift_mstats_joint_ndv(
     ms: *const SiftMStatsC,
     j: i32,
     out: &mut SiftMStatsNdv,
 ) -> bool {
-    if ms.is_null() {
-        return false;
-    }
-    // SAFETY: `ms` is valid.
-    let mj = unsafe { sift_mstats_joint_get(ms, j) };
-    if mj.ndv_off == 0 {
-        return false;
-    }
-    // SAFETY: `ndv_off` validated by `sift_mstats_open`.
     unsafe {
+        if ms.is_null() {
+            return false;
+        }
+        let mj = sift_mstats_joint_get(ms, j);
+        if mj.ndv_off == 0 {
+            return false;
+        }
         ptr::copy_nonoverlapping(
             (*ms).base.add(mj.ndv_off as usize),
             out.reg.as_mut_ptr(),
             SIFT_MSTATS_NDV_REGS,
         );
+        true
     }
-    true
 }
-
-/// # Safety
-/// `mc` must be valid; `mcvs` must hold `n_mcv` entries when `rest` is true and `n_mcv > 0`.
 pub unsafe fn sift_mstats_hist_src(
     m: &SiftMStatsCol,
     fences: *const i64,
@@ -435,7 +377,6 @@ pub unsafe fn sift_mstats_hist_src(
     let mut rows = m.nonnull_rows as f64;
     if rest && !mcvs.is_null() && n_mcv > 0 {
         for i in 0..(n_mcv as usize) {
-            // SAFETY: `mcvs` holds `n_mcv` entries.
             rows -= unsafe { (*mcvs.add(i)).count } as f64;
         }
     }
@@ -449,33 +390,28 @@ pub unsafe fn sift_mstats_hist_src(
         n_mcv,
     }
 }
-
 fn hist_point(s: &SiftMStatsHistSrc, val_or_hash: u64, rest: bool, kept: &[u64]) -> bool {
     s.rest && !(rest && kept.contains(&val_or_hash))
 }
-
 fn merged_rows_le(srcs: &[SiftMStatsHistSrc], rest: bool, kept: &[u64], x: i64) -> f64 {
-    let mut r = 0.0f64;
-    for s in srcs {
-        let nb = usize::from(s.nb);
-        // SAFETY: `s.fences` holds `nb + 1` readable i64s.
-        let fences = unsafe { slice::from_raw_parts(s.fences, nb + 1) };
-        r += s.weight * s.rows * hist_range(fences, nb, i64::MIN, x);
-        if !s.mcvs.is_null() && s.n_mcv > 0 {
-            // SAFETY: `s.mcvs` holds `s.n_mcv` entries.
-            let mcvs = unsafe { slice::from_raw_parts(s.mcvs, s.n_mcv as usize) };
-            for m in mcvs {
-                if (m.val_or_hash as i64) <= x && hist_point(s, m.val_or_hash, rest, kept) {
-                    r += s.weight * (m.count as f64);
+    unsafe {
+        let mut r = 0.0f64;
+        for s in srcs {
+            let nb = usize::from(s.nb);
+            let fences = slice::from_raw_parts(s.fences, nb + 1);
+            r += s.weight * s.rows * hist_range(fences, nb, i64::MIN, x);
+            if !s.mcvs.is_null() && s.n_mcv > 0 {
+                let mcvs = slice::from_raw_parts(s.mcvs, s.n_mcv as usize);
+                for m in mcvs {
+                    if (m.val_or_hash as i64) <= x && hist_point(s, m.val_or_hash, rest, kept) {
+                        r += s.weight * (m.count as f64);
+                    }
                 }
             }
         }
+        r
     }
-    r
 }
-
-/// # Safety
-/// `src` holds `n` entries; `kept` holds `n_kept` entries; `out_fences` holds `17` i64s; `rest` is valid.
 pub unsafe fn sift_mstats_merge_hists(
     src: *const SiftMStatsHistSrc,
     n: i32,
@@ -484,7 +420,6 @@ pub unsafe fn sift_mstats_merge_hists(
     out_fences: *mut i64,
     rest: &mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out_fences.is_null() {
             return false;
@@ -501,7 +436,6 @@ pub unsafe fn sift_mstats_merge_hists(
         };
         let all_rest = srcs.iter().all(|s| s.rest);
         *rest = all_rest;
-
         let mut lo = i64::MAX;
         let mut hi = i64::MIN;
         let mut total = 0.0f64;
@@ -531,8 +465,7 @@ pub unsafe fn sift_mstats_merge_hists(
         out[SIFT_MSTATS_HIST_BINS] = hi;
         for b in 1..SIFT_MSTATS_HIST_BINS {
             let target = total * (b as f64) / (SIFT_MSTATS_HIST_BINS as f64);
-            let mut a = lo;
-            let mut c = hi;
+            let (mut a, mut c) = (lo, hi);
             while a < c {
                 let mid = a.wrapping_add(((c as u64).wrapping_sub(a as u64) / 2) as i64);
                 if merged_rows_le(srcs, all_rest, kept_slice, mid) < target {

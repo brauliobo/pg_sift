@@ -233,7 +233,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 pg_call!(delete_policy(in_str: *mut c_void, in_str2: *mut c_void, in_oid: u32) => sift_table_pg_delete_policy);
 pg_call!(read_policies(
     in_str: *mut c_void,

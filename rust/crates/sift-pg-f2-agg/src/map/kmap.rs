@@ -1,24 +1,23 @@
-//! Direct C-ABI exports replacing `src/col/f2/agg/map_preagg_kmap.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::kmap`.
-
+use crate::common::finish_out;
+use crate::consts::{
+    MJ_SRC_ELEM0, MJ_SRC_KDIM, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_COLS,
+    SVD_PG_EXPR,
+};
+use crate::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS};
+use crate::map::dim::sift_agg_map_dim_ldim_first;
+pub use crate::preagg::core::abi::CSiftAggPgItem;
+use crate::preagg::elem::range::sift_agg_preagg_cell_range_matches;
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
+use crate::preagg::live::CLiveGran;
+use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::ffi::c_int;
-
+use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::key_buf::KeyPart;
 use sift_f2_agg::map_preagg::kmap::{
     KmapInjectiveSet, StarChainDistinct, canonical_f64_distinct_bits, kdim_attr_type_ok,
     star_hash_bytes64, star_mix64,
 };
-use sift_vec::VEC_LEN;
-
-use crate::common::finish_out;
-use crate::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS};
-use crate::map::dim::sift_agg_map_dim_ldim_first;
-use crate::preagg::elem::range::sift_agg_preagg_cell_range_matches;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
-use crate::preagg::live::CLiveGran;
-use crate::preagg::scope::CSiftPreaggGroupHdr;
-use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, CSiftAggDerive};
@@ -27,38 +26,25 @@ use sift_pg_agg_plan::plan::abi::star::{
     CSiftStarDim, SIFT_STAR_MAX_PAY, SSC_F64, SSC_INT, SSC_STR,
 };
 use sift_pg_base::guard::opt_slice;
-
-use crate::consts::{
-    MJ_SRC_ELEM0, MJ_SRC_KDIM, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_COLS,
-    SVD_PG_EXPR,
-};
-
-pub use crate::preagg::core::abi::CSiftAggPgItem;
-
+use sift_vec::VEC_LEN;
 #[inline]
 pub unsafe fn sift_agg_pgexpr_item(
     s: *const CSiftAggSpec,
     d: *const CSiftAggDerive,
     out: *mut CSiftAggPgItem,
 ) {
-    // SAFETY: forwards to `s1_exports::sift_agg_pgexpr_item`.
     unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_item(s.cast(), d, out.cast()) };
 }
-
 #[inline]
 unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
     unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec, c) }
 }
-
 #[inline]
 unsafe fn sift_granule_dict_code(v: i64, d: *const CSiftGranuleDict) -> u32 {
     unsafe { sift_pg_col::gran::tramps_b::sift_granule_dict_code(v, d.cast()) }
 }
-
 use crate::map::contract::pag_bins_size;
-
 use crate::map::dim::pag_enum_size;
-
 #[inline]
 const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     if (cd.flags & (1 << 3)) != 0 {
@@ -67,9 +53,7 @@ const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
         0
     }
 }
-
 use crate::map::dim::pag_cell_ndist;
-
 #[inline]
 const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
     144 + (cd.nmeasures as usize) * 48
@@ -78,10 +62,8 @@ const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
         + pag_cell_ndist(cd) * 8
         + (cd.nsketches as usize) * 8
 }
-
 #[inline]
 fn star_pay_null(d: &CSiftStarDim, pay: usize, i: usize) -> bool {
-    // SAFETY: `d` arrays are initialized for `i < d.nrows`.
     unsafe {
         if d.dense {
             ((*d.dnull[pay].add(i >> 6) >> (i & 63)) & 1) != 0
@@ -90,10 +72,8 @@ fn star_pay_null(d: &CSiftStarDim, pay: usize, i: usize) -> bool {
         }
     }
 }
-
 #[inline]
 fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: usize) -> u64 {
-    // SAFETY: `d` arrays are initialized for `i < d.nrows`.
     unsafe {
         if d.dense {
             let width = if d.shape.pcls[pay] == SSC_INT && d.shape.pwidth[pay] != 0 {
@@ -112,10 +92,8 @@ fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: usize) -> u64 {
         }
     }
 }
-
 #[inline]
 fn star_pay_len(d: &CSiftStarDim, pay: usize, i: usize) -> u32 {
-    // SAFETY: `d` arrays are initialized for `i < d.nrows`.
     unsafe {
         if d.dense {
             *d.dlen[pay].add(i)
@@ -124,7 +102,6 @@ fn star_pay_len(d: &CSiftStarDim, pay: usize, i: usize) -> u32 {
         }
     }
 }
-
 #[inline]
 fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
     if d.dense {
@@ -132,19 +109,16 @@ fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
     }
     let nk = d.shape.nkeys.max(0) as usize;
     for k in 0..nk {
-        // SAFETY: `d.null[k]` covers `d.nrows`.
         if ((d.shape.null_safe >> k) & 1) == 0 && unsafe { *d.null[k].add(i) != 0 } {
             return true;
         }
     }
     false
 }
-
 #[inline]
 fn star_rows_equal(d: &CSiftStarDim, a: usize, b: usize) -> bool {
     let nk = d.shape.nkeys.max(0) as usize;
     for k in 0..nk {
-        // SAFETY: `d.null[k]`, `d.col[k]`, `d.len[k]`, `d.arena` cover rows `a`, `b`.
         unsafe {
             let na = *d.null[k].add(a) != 0;
             let nb = *d.null[k].add(b) != 0;
@@ -180,9 +154,7 @@ fn star_rows_equal(d: &CSiftStarDim, a: usize, b: usize) -> bool {
     }
     true
 }
-
 fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut set = StarChainDistinct::with_capacity(len as usize);
         let mut parts: [KeyPart<'_>; SIFT_STAR_MAX_PAY] = [KeyPart::Null; SIFT_STAR_MAX_PAY];
@@ -215,24 +187,16 @@ fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bo
         true
     }
 }
-
 pub(crate) fn kdim_attr_type_ok_rs(base_typid: u32) -> bool {
     kdim_attr_type_ok(base_typid)
 }
-
-/// Pure Rust equivalent of `sift_agg_map_ldim_distinct_ok`.
-///
-/// # Safety
-/// `m` must point to a valid `SiftAggMapPreagg`.
 pub(crate) unsafe fn sift_agg_map_ldim_distinct_ok(m: *const CMapPreagg) -> bool {
     if m.is_null() {
         return false;
     }
-    // SAFETY: `m`, `m.spec`, `m.u`, `m.u.pipe`, and `dim` are valid.
     unsafe {
         let mr = &*m;
-        let spec = &*mr.spec;
-        let dc = &mr.dim_ctx;
+        let (spec, dc) = (&*mr.spec, &mr.dim_ctx);
         let dim = &*(*(*mr.u).pipe).dim[dc.ldim as usize].cast::<CSiftStarDim>();
         if !mr.has_count_rows || sift_agg_ldim_keys_unique(dim) {
             return true;
@@ -275,8 +239,7 @@ pub(crate) unsafe fn sift_agg_map_ldim_distinct_ok(m: *const CMapPreagg) -> bool
             if h == 0 || *dim.next.add((h - 1) as usize) == 0 {
                 continue;
             }
-            let mut len = 0u32;
-            let mut r = h;
+            let (mut len, mut r) = (0u32, h);
             while r != 0 {
                 len += 1;
                 r = *dim.next.add((r - 1) as usize);
@@ -288,16 +251,10 @@ pub(crate) unsafe fn sift_agg_map_ldim_distinct_ok(m: *const CMapPreagg) -> bool
         true
     }
 }
-
-/// Direct C-ABI export of `sift_agg_kmap_dim_keys_unique`.
-///
-/// # Safety
-/// `dim` must point to a valid `SiftStarDim`.
 pub(crate) unsafe fn sift_agg_kmap_dim_keys_unique(dim: *const CSiftStarDim) -> bool {
     if dim.is_null() {
         return true;
     }
-    // SAFETY: `dim` is a valid `SiftStarDim`.
     unsafe {
         let d = &*dim;
         if d.unique_keys {
@@ -327,10 +284,8 @@ pub(crate) unsafe fn sift_agg_kmap_dim_keys_unique(dim: *const CSiftStarDim) -> 
         true
     }
 }
-
 #[inline]
 fn star_dim_str_eq(dim: &CSiftStarDim, c: usize, r0: usize, want: &[u8]) -> bool {
-    // SAFETY: `dim.len[c]`, `dim.col[c]`, and `dim.arena` cover row `r0`.
     unsafe {
         let dl = *dim.len[c].add(r0) as usize;
         dl == want.len()
@@ -341,11 +296,6 @@ fn star_dim_str_eq(dim: &CSiftStarDim, c: usize, r0: usize, want: &[u8]) -> bool
                 ) == want)
     }
 }
-
-/// Direct C-ABI export of `sift_agg_map_dim_kdim_first`.
-///
-/// # Safety
-/// `m` and `grp` must be valid pointers.
 pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
     m: *const CMapPreagg,
     grp: *const CSiftPreaggGroupHdr,
@@ -353,12 +303,9 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
     if m.is_null() || grp.is_null() {
         return 0;
     }
-    // SAFETY: `m`, `grp`, `dim`, and `pb.dict` are valid.
     unsafe {
-        let mr = &*m;
-        let grp = &*grp;
-        let dc = &mr.dim_ctx;
-        let pb = &mr.pb;
+        let (mr, grp) = (&*m, &*grp);
+        let (dc, pb) = (&mr.dim_ctx, &mr.pb);
         let dim = &*(*(*mr.u).pipe).dim[dc.kdim as usize].cast::<CSiftStarDim>();
         let kd = pb.key_dim;
         if dim.nrows == 0 || kd < 0 || ((grp.dim_null_mask >> (kd as u32)) & 1) != 0 {
@@ -374,9 +321,7 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
         } else {
             core::slice::from_raw_parts(dict.bytes.cast::<u8>().add(eoff0), elen as usize)
         };
-
-        let mut attr_str = false;
-        let mut attr_i = 0i64;
+        let (mut attr_str, mut attr_i) = (false, 0i64);
         let mut ap: &[u8] = &[];
         if dc.kdim_attr_key >= 0 {
             let kr = dc.kdim_req as usize;
@@ -454,28 +399,19 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
         0
     }
 }
-
-/// Direct C-ABI export of `sift_agg_map_dim_kdim_next`.
-///
-/// # Safety
-/// `m` must point to a valid `SiftAggMapPreagg`.
 pub(crate) unsafe fn sift_agg_map_dim_kdim_next(m: *const CMapPreagg, dr: u32) -> u32 {
     if m.is_null() || dr == 0 {
         return 0;
     }
-    // SAFETY: `m`, `m.u.pipe.dim[kdim]`, and `dim.next` are valid.
     unsafe {
         let mr = &*m;
         let dim = &*(*(*mr.u).pipe).dim[mr.dim_ctx.kdim as usize].cast::<CSiftStarDim>();
         *dim.next.add((dr - 1) as usize)
     }
 }
-
 fn kmap_col_depends(mr: &CMapPreagg, c: &CSiftAggCol) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let spec = &*mr.spec;
-        let dc = &mr.dim_ctx;
+        let (spec, dc) = (&*mr.spec, &mr.dim_ctx);
         if c.derive > 0 {
             let d = &spec.derive[(c.derive - 1) as usize];
             if d.kind != SVD_PG_EXPR {
@@ -517,9 +453,7 @@ fn kmap_col_depends(mr: &CMapPreagg, c: &CSiftAggCol) -> bool {
         false
     }
 }
-
 fn collect_kmap_keys(mr: &CMapPreagg, kidx: &mut [usize; SIFT_AGG_MAX_KEYS]) -> Option<usize> {
-    // SAFETY: `mr.spec` is valid.
     unsafe {
         let spec = &*mr.spec;
         let mut common_mask = !0u32;
@@ -543,34 +477,26 @@ fn collect_kmap_keys(mr: &CMapPreagg, kidx: &mut [usize; SIFT_AGG_MAX_KEYS]) -> 
         Some(nk)
     }
 }
-
-/// Direct C-ABI export of `sift_agg_map_dim_kmap_keys_ok`.
-///
-/// # Safety
-/// `m` must point to a valid `SiftAggMapPreagg`.
 pub(crate) unsafe fn sift_agg_map_dim_kmap_keys_ok(m: *const CMapPreagg) -> bool {
     if m.is_null() {
         return false;
     }
     let mut kidx = [0usize; SIFT_AGG_MAX_KEYS];
-    // SAFETY: `m` is valid.
     unsafe { collect_kmap_keys(&*m, &mut kidx).is_some() }
 }
-
 #[inline]
 fn strview_bytes(s: &CSiftStrView) -> &[u8] {
-    let len = s.len as usize;
-    if len == 0 {
-        &[]
-    } else if len <= 12 {
-        // SAFETY: inline string bytes occupy 12 bytes starting at `s.prefix`.
-        unsafe { core::slice::from_raw_parts(s.prefix.as_ptr(), len) }
-    } else {
-        // SAFETY: out-of-line string pointer `s.u.ptr` covers `len` bytes.
-        unsafe { core::slice::from_raw_parts(s.u.ptr.cast::<u8>(), len) }
+    unsafe {
+        let len = s.len as usize;
+        if len == 0 {
+            &[]
+        } else if len <= 12 {
+            core::slice::from_raw_parts(s.prefix.as_ptr(), len)
+        } else {
+            core::slice::from_raw_parts(s.u.ptr.cast::<u8>(), len)
+        }
     }
 }
-
 fn inj_check_cell(
     inj: &mut KmapInjectiveSet,
     mr: &CMapPreagg,
@@ -582,7 +508,6 @@ fn inj_check_cell(
 ) -> bool {
     let mut parts: [KeyPart<'_>; SIFT_AGG_MAX_KEYS] = [KeyPart::Null; SIFT_AGG_MAX_KEYS];
     for (i, &ki) in kidx.iter().enumerate() {
-        // SAFETY: `mr.keyvec[ki]` is a valid `CSiftVec` covering row `r`.
         parts[i] = unsafe {
             let v: &CSiftVec = &*(*mr.keyvec.add(ki));
             let ok = v.all_valid || ((*v.valid.add(r >> 6) >> (r & 63)) & 1) != 0;
@@ -609,12 +534,6 @@ fn inj_check_cell(
         grp.keys[key_dim],
     )
 }
-
-/// Rust implementation of `sift_agg_map_dim_kmap_gran_injective` with PG-safe
-/// callback trampolines (`*err` carries any caught PG error).
-///
-/// # Safety
-/// Pointers must be valid; `err` must point to a writable `SiftErrBuf`.
 pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -624,17 +543,13 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _res: bool = (|| -> bool {
             if m.is_null() || o.is_null() || cd.is_null() || gran.is_null() {
                 return false;
             }
-
             let mr = &mut *m;
-            let cdr = &*cd;
-            let gr = &*gran;
-            let key_dim = mr.pb.key_dim;
+            let (cdr, gr, key_dim) = (&*cd, &*gran, mr.pb.key_dim);
             let mut kidx = [0usize; SIFT_AGG_MAX_KEYS];
             if key_dim < 0 || cdr.dim_kind[key_dim as usize] != SIFT_PDIM_DICT32 {
                 return false;
@@ -644,10 +559,8 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
             };
             let mut inj = KmapInjectiveSet::with_capacity(gr.ncells as usize);
             let mut cell_idx = [0u32; VEC_LEN];
-            let mut n = 0u32;
-            let mut ok = true;
+            let (mut n, mut ok) = (0u32, true);
             let stride = pag_cell_size(cdr);
-
             mr.has_period_row = false;
             if mr.range_dim >= 0 && !mr.match_rows.is_null() && nmatch > 0 {
                 mr.period_row = *mr.match_rows;
@@ -662,8 +575,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                         .cells
                         .add((c as usize) * stride)
                         .cast::<CSiftPreaggGroupHdr>();
-                    let grpr = &*grp;
-                    let mut cmatch = 1u32;
+                    let (grpr, mut cmatch) = (&*grp, 1u32);
                     if grpr.row_count == 0 {
                         continue;
                     }

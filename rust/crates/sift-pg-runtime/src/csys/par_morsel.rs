@@ -1,33 +1,10 @@
-//! Live C-ABI cutover for `src/core/par/morsel.c` (deleted).
-//!
-//! Implements the unified parallel operator driver (`sift_rs_par_run`) covering
-//! RANGE mode (guided morsel queue), RING mode (lock-free SPSC/MPMC work ring
-//! with ordered leader settlement and backend replay), phase 2 parallel
-//! partition execution, and clean error/overflow teardown with zero `siglongjmp`
-//! across Rust stack frames.
-
-pub(crate) use crate::crt::host::par::sift_par_host_alloc_morsel_queue;
-pub(crate) use crate::crt::host::par::sift_par_host_call_fallback;
-pub(crate) use crate::crt::host::par::sift_par_host_call_feed;
-pub(crate) use crate::crt::host::par::sift_par_host_call_finish;
-pub(crate) use crate::crt::host::par::sift_par_host_call_may_feed;
-pub(crate) use crate::crt::host::par::sift_par_host_call_overflow_drain;
-pub(crate) use crate::crt::host::par::sift_par_host_call_release;
-pub(crate) use crate::crt::host::par::sift_par_host_call_seal;
-pub(crate) use crate::crt::host::par::sift_par_host_check_interrupts;
-pub(crate) use crate::crt::host::par::sift_par_host_interrupt_pending;
-use crate::try_status;
-use core::ffi::{c_int, c_void};
-use core::mem::offset_of;
-use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex};
-use std::time::Duration;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_shm::morsel::MORSEL_LANES;
-
 use crate::abi::consts::SIFT_ERR_ARENA_FULL;
+pub(crate) use crate::crt::host::par::{
+    sift_par_host_alloc_morsel_queue, sift_par_host_call_fallback, sift_par_host_call_feed,
+    sift_par_host_call_finish, sift_par_host_call_may_feed, sift_par_host_call_overflow_drain,
+    sift_par_host_call_release, sift_par_host_call_seal, sift_par_host_check_interrupts,
+    sift_par_host_interrupt_pending,
+};
 use crate::csys::par_pool::{
     SIFT_PAR_MAX_THREADS, sift_par_pool_busy, sift_par_pool_drain, sift_par_pool_start,
     sift_rs_par_pool_wait,
@@ -40,47 +17,34 @@ use crate::runtime::shm_par::{
     CShmArena, CShmErr, CShmErrLatch, sift_errlatch_get, sift_errlatch_init, sift_errlatch_peek,
     sift_errlatch_post,
 };
-
+use crate::try_status;
+use core::ffi::{c_int, c_void};
+use core::mem::offset_of;
+use core::ptr;
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_shm::morsel::MORSEL_LANES;
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 pub const SIFT_PAR_RING_MAX: usize = 512;
 const _: () = assert!(SIFT_PAR_RING_MAX == 2 * SIFT_PAR_MAX_THREADS);
 pub const SIFT_PAR_MODE_RING: u32 = 1;
-
 use crate::abi::consts::SIFT_ERR_SERIAL;
 use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
-
 const RING_POLL_MS: u64 = 50;
 const RING_RUN: u8 = 0;
 const RING_DONE: u8 = 1;
 const RING_REPLAY: u8 = 2;
 const RING_FAILED: u8 = 3;
-
-pub use sift_pg_f2_scope::shared::CParThreadArenas;
-
-pub use sift_pg_f2_scope::shared::CParArenas;
-
-pub use sift_pg_f2_scope::shared::CParRange;
-
-pub use sift_pg_f2_scope::shared::CParCfg;
-
-pub(crate) use sift_pg_f2_scope::shared::FallbackItemFn;
-pub(crate) use sift_pg_f2_scope::shared::FeedSlotFn;
-pub(crate) use sift_pg_f2_scope::shared::MayFeedFn;
-pub(crate) use sift_pg_f2_scope::shared::ReleaseSlotFn;
-
-pub(crate) use sift_pg_f2_scope::shared::SealFn;
-
-pub(crate) use sift_pg_f2_scope::shared::FinishFn;
-pub(crate) use sift_pg_f2_scope::shared::OverflowDrainFn;
-
-pub use sift_pg_f2_scope::shared::CParOps;
-
-/// Exact size of a `SiftMorselQueue` for `n_parts` parts.
+pub use sift_pg_f2_scope::shared::{CParArenas, CParCfg, CParOps, CParRange, CParThreadArenas};
+pub(crate) use sift_pg_f2_scope::shared::{
+    FallbackItemFn, FeedSlotFn, FinishFn, MayFeedFn, OverflowDrainFn, ReleaseSlotFn, SealFn,
+};
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_morsel_size(n_parts: u32) -> usize {
     offset_of!(CMorselQueue, part_start)
         .saturating_add(((n_parts as usize) + 1).saturating_mul(core::mem::size_of::<u32>()))
 }
-
 struct MorselRing {
     mu: Mutex<()>,
     cv_work: Condvar,
@@ -94,7 +58,6 @@ struct MorselRing {
     leader_waiting: AtomicBool,
     state: [AtomicU8; SIFT_PAR_RING_MAX],
 }
-
 impl MorselRing {
     fn new(slots: u32) -> Self {
         Self {
@@ -111,7 +74,6 @@ impl MorselRing {
             state: core::array::from_fn(|_| AtomicU8::new(RING_RUN)),
         }
     }
-
     #[inline]
     fn try_claim(&self) -> Option<u32> {
         let mut c = self.claimed.load(Ordering::Relaxed);
@@ -130,7 +92,6 @@ impl MorselRing {
         }
     }
 }
-
 struct ParRun {
     ops: CParOps,
     ctx: *mut c_void,
@@ -148,19 +109,15 @@ struct ParRun {
     err_buf: *mut SiftErrBuf,
     leader_status: AtomicU32,
 }
-
 impl ParRun {
     #[inline]
     fn leader_err(&self) -> SiftStatus {
         SiftStatus::from_u32(self.leader_status.load(Ordering::Relaxed))
     }
-
     #[inline]
     fn halted(&self) -> bool {
-        // SAFETY: `self.lt` is initialized before any thread accesses it.
         self.halt.load(Ordering::Relaxed) || unsafe { sift_errlatch_peek(&self.lt) }
     }
-
     fn run_halt(&self) {
         self.halt.store(true, Ordering::Relaxed);
         if self.mode == SIFT_PAR_MODE_RING
@@ -172,13 +129,10 @@ impl ParRun {
             g.cv_reclaim.notify_one();
         }
     }
-
     fn fail(&self, err: &CShmErr) {
-        // SAFETY: `self.lt` is valid for the duration of the run.
         unsafe { sift_errlatch_post(&self.lt as *const CShmErrLatch as *mut CShmErrLatch, err) };
         self.run_halt();
     }
-
     #[inline]
     fn record_leader_err(&self, st: SiftStatus) -> bool {
         if st != SiftStatus::Ok {
@@ -188,28 +142,20 @@ impl ParRun {
         }
         false
     }
-
     #[inline]
     fn check_leader_interrupts(&self) -> bool {
-        // SAFETY: `sift_par_host_check_interrupts` wraps `CHECK_FOR_INTERRUPTS` in `SIFT_HOST_TRY`.
         let st = unsafe { sift_par_host_check_interrupts(self.err_buf) };
         self.record_leader_err(st)
     }
-
     #[inline]
     fn scratch_arena(&self, t: i32) -> *mut CShmArena {
-        // SAFETY: `t` is in `0..self.nthreads <= ar.n`.
         unsafe { &mut (*self.ar).w[t as usize].scratch as *mut CShmArena }
     }
-
     #[inline]
     fn work_arena(&self, t: i32) -> *mut CShmArena {
-        // SAFETY: `t` is in `0..self.nthreads <= ar.n`.
         unsafe { &mut (*self.ar).w[t as usize].work as *mut CShmArena }
     }
-
     fn phase1_loop(&self, t: i32) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let scratch = self.scratch_arena(t);
             let Some(phase1) = self.ops.phase1 else {
@@ -247,7 +193,6 @@ impl ParRun {
             }
         }
     }
-
     fn ring_item(&self, t: i32, item: u32) -> u8 {
         let scratch = self.scratch_arena(t);
         let Some(phase1) = self.ops.phase1 else {
@@ -255,9 +200,7 @@ impl ParRun {
         };
         let mut err = zero_shm_err();
         let mut done = 0u32;
-        // SAFETY: thread `t` exclusively owns its scratch arena.
         unsafe { (*scratch).used = 0 };
-        // SAFETY: operator `phase1` is thread-safe and never calls PG.
         if unsafe { phase1(self.ctx, t, item, item + 1, scratch, &mut done, &mut err) } {
             return RING_DONE;
         }
@@ -267,17 +210,14 @@ impl ParRun {
         self.fail(&err);
         RING_FAILED
     }
-
     fn ring_settle_item(&self, item: u32, replay: bool) -> bool {
         if replay && let Some(fb) = self.ops.fallback_item {
-            // SAFETY: host callback wraps `fallback_item` in `SIFT_HOST_TRY`.
             let st = unsafe { sift_par_host_call_fallback(fb, self.ctx, item, self.err_buf) };
             if self.record_leader_err(st) {
                 return false;
             }
         }
         if let Some(rel) = self.ops.release_slot {
-            // SAFETY: host callback wraps `release_slot` in `SIFT_HOST_TRY`.
             let st = unsafe { sift_par_host_call_release(rel, self.ctx, item, self.err_buf) };
             if self.record_leader_err(st) {
                 return false;
@@ -285,7 +225,6 @@ impl ParRun {
         }
         true
     }
-
     fn ring_helper(&self, t: i32) {
         let Some(ref g) = self.ring else {
             return;
@@ -316,7 +255,6 @@ impl ParRun {
             drop(guard);
         }
     }
-
     fn ring_reclaim(&self) -> bool {
         let (mut rel, pub_n, slots) = {
             let Some(ref g) = self.ring else {
@@ -348,20 +286,17 @@ impl ParRun {
         }
         true
     }
-
     fn ring_may_feed(&self) -> Option<bool> {
         let Some(mf) = self.ops.may_feed else {
             return Some(true);
         };
         let mut out = false;
-        // SAFETY: host callback wraps `may_feed` in `SIFT_HOST_TRY`.
         let st = unsafe { sift_par_host_call_may_feed(mf, self.ctx, &mut out, self.err_buf) };
         if self.record_leader_err(st) {
             return None;
         }
         Some(out)
     }
-
     fn ring_wait(&self) -> bool {
         if let Some(ref g) = self.ring {
             let guard = g.mu.lock().unwrap_or_else(|e| e.into_inner());
@@ -384,7 +319,6 @@ impl ParRun {
         }
         true
     }
-
     fn ring_leader(&self) {
         let Some(feed_fn) = self.ops.feed_slot else {
             return;
@@ -412,13 +346,11 @@ impl ParRun {
             } else {
                 false
             };
-
             if can_feed {
                 if self.check_leader_interrupts() {
                     return;
                 }
                 let mut made = false;
-                // SAFETY: host callback wraps `feed_slot` in `SIFT_HOST_TRY`.
                 let st = unsafe {
                     sift_par_host_call_feed(feed_fn, self.ctx, pub_n, &mut made, self.err_buf)
                 };
@@ -451,7 +383,6 @@ impl ParRun {
             }
         }
     }
-
     fn ring_inline(&self) {
         let Some(feed_fn) = self.ops.feed_slot else {
             return;
@@ -462,7 +393,6 @@ impl ParRun {
                 return;
             }
             let mut made = false;
-            // SAFETY: host callback wraps `feed_slot` in `SIFT_HOST_TRY`.
             let st = unsafe {
                 sift_par_host_call_feed(feed_fn, self.ctx, item, &mut made, self.err_buf)
             };
@@ -486,9 +416,7 @@ impl ParRun {
             item = item.wrapping_add(1);
         }
     }
-
     fn ring_close(&self, replay: bool) {
-        // SAFETY: `self.lt` is initialized.
         let latch_set = unsafe { sift_errlatch_peek(&self.lt) };
         if self.ops.release_emits && (!self.completed || latch_set) {
             return;
@@ -519,9 +447,7 @@ impl ParRun {
             g.released.store(rel, Ordering::Relaxed);
         }
     }
-
     fn phase2_loop(&self, t: i32) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let work = self.work_arena(t);
             let Some(phase2) = self.ops.phase2 else {
@@ -546,7 +472,6 @@ impl ParRun {
             }
         }
     }
-
     fn job_prepare(&self) {
         let Some(prepare) = self.ops.prepare else {
             return;
@@ -557,13 +482,11 @@ impl ParRun {
                 return;
             }
             let mut err = zero_shm_err();
-            // SAFETY: operator `prepare` is thread-safe and never calls PG.
             if !unsafe { prepare(self.ctx, t as c_int, &mut err) } {
                 self.fail(&err);
             }
         }
     }
-
     fn leftover(&self, out: &mut [CParRange; SIFT_PAR_MAX_THREADS + MORSEL_LANES]) -> u32 {
         if self.mode == SIFT_PAR_MODE_RING {
             return 0;
@@ -579,7 +502,6 @@ impl ParRun {
             }
         }
         if !self.q.is_null() {
-            // SAFETY: all workers are joined; `self.q` is valid.
             let q = unsafe { &*self.q };
             let n_lanes = (q.n_lanes as usize).min(MORSEL_LANES);
             for l in 0..n_lanes {
@@ -595,15 +517,12 @@ impl ParRun {
         }
         n as u32
     }
-
     fn overflowed(&self) -> bool {
         let mut err = zero_shm_err();
-        // SAFETY: `self.lt` is initialized and workers are drained.
         let got = unsafe { sift_errlatch_get(&self.lt, &mut err) };
         got && err.code == SIFT_ERR_WORK_MEM && self.ops.overflow_drain.is_some()
     }
 }
-
 #[inline]
 const fn zero_shm_err() -> CShmErr {
     CShmErr {
@@ -614,9 +533,7 @@ const fn zero_shm_err() -> CShmErr {
         msg: [0u8; 96],
     }
 }
-
 unsafe extern "C" fn tramp_phase1(worker: c_int, arg: *mut c_void) {
-    // SAFETY: `arg` points to stack-owned `ParRun` alive until pool wait/drain completes.
     let r = unsafe { &*(arg as *const ParRun) };
     if r.mode == SIFT_PAR_MODE_RING {
         r.ring_helper(worker);
@@ -624,51 +541,43 @@ unsafe extern "C" fn tramp_phase1(worker: c_int, arg: *mut c_void) {
         r.phase1_loop(worker);
     }
 }
-
 unsafe extern "C" fn tramp_prepare(_worker: c_int, arg: *mut c_void) {
-    // SAFETY: `arg` points to live `ParRun`.
     let r = unsafe { &*(arg as *const ParRun) };
     r.job_prepare();
 }
-
 unsafe extern "C" fn tramp_phase2(worker: c_int, arg: *mut c_void) {
-    // SAFETY: `arg` points to live `ParRun`.
     let r = unsafe { &*(arg as *const ParRun) };
     r.phase2_loop(worker);
 }
-
 unsafe extern "C" fn tramp_stop(arg: *mut c_void) {
-    // SAFETY: `arg` points to live `ParRun`.
     let r = unsafe { &*(arg as *const ParRun) };
     r.run_halt();
 }
-
 fn run_phase_with_pool(
     r: &ParRun,
     helper_job: unsafe extern "C" fn(c_int, *mut c_void),
     leader_fn: fn(&ParRun),
 ) -> bool {
-    let raw = (r as *const ParRun) as *mut c_void;
-    if r.nthreads > 1 {
-        // SAFETY: `r` outlives the pool wait/drain at the end of `run_phase_with_pool` and `sift_rs_par_run`.
-        unsafe { sift_par_pool_start(r.nthreads, helper_job, tramp_stop, raw) };
-    }
-    leader_fn(r);
-    if r.nthreads > 1 {
-        if r.leader_err() != SiftStatus::Ok {
-            r.run_halt();
-            sift_par_pool_drain();
-            return false;
+    unsafe {
+        let raw = (r as *const ParRun) as *mut c_void;
+        if r.nthreads > 1 {
+            sift_par_pool_start(r.nthreads, helper_job, tramp_stop, raw);
         }
-        // SAFETY: checks interrupts via `SIFT_HOST_TRY` after joining helpers.
-        let st = unsafe { sift_rs_par_pool_wait(r.err_buf) };
-        if r.record_leader_err(st) {
-            return false;
+        leader_fn(r);
+        if r.nthreads > 1 {
+            if r.leader_err() != SiftStatus::Ok {
+                r.run_halt();
+                sift_par_pool_drain();
+                return false;
+            }
+            let st = sift_rs_par_pool_wait(r.err_buf);
+            if r.record_leader_err(st) {
+                return false;
+            }
         }
+        r.leader_err() == SiftStatus::Ok
     }
-    r.leader_err() == SiftStatus::Ok
 }
-
 fn leader_phase1(r: &ParRun) {
     if r.mode == SIFT_PAR_MODE_RING {
         if r.nthreads == 1 {
@@ -680,24 +589,12 @@ fn leader_phase1(r: &ParRun) {
         r.phase1_loop(0);
     }
 }
-
 fn leader_prepare(r: &ParRun) {
     r.job_prepare();
 }
-
 fn leader_phase2(r: &ParRun) {
     r.phase2_loop(0);
 }
-
-/// Runs a parallel operator across `cfg.nthreads` threads.
-///
-/// On return:
-/// - `*out_rethrow_worker = true`: C shim must call `sift_err_rethrow(rel, out_worker_err)`.
-/// - `*out_ok`: the boolean return value of `sift_par_run` (`true` = finished, `false` = overflow drained).
-/// - Return `SiftStatus != Ok`: a host callback raised a PG error; C `SIFT_RS_CALL` rethrows it.
-///
-/// # Safety
-/// All pointer arguments must be valid for the duration of the call.
 pub unsafe extern "C" fn sift_rs_par_run(
     cfg: *const CParCfg,
     ops: *const CParOps,
@@ -708,13 +605,10 @@ pub unsafe extern "C" fn sift_rs_par_run(
     out_worker_err: *mut CShmErr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cfg_ref, ops_val) = (&*cfg, *ops);
-
         *out_ok = true;
         *out_rethrow_worker = false;
-
         let mut run = ParRun {
             ops: ops_val,
             ctx,
@@ -736,7 +630,6 @@ pub unsafe extern "C" fn sift_rs_par_run(
             leader_status: AtomicU32::new(0),
         };
         sift_errlatch_init(&mut run.lt);
-
         if cfg_ref.mode == SIFT_PAR_MODE_RING {
             let slots = if cfg_ref.ring_slots > 0 {
                 cfg_ref.ring_slots
@@ -755,8 +648,6 @@ pub unsafe extern "C" fn sift_rs_par_run(
             let items = cfg_ref.items;
             let _ = sift_rs_morsel_init_weighted(run.q, 1, &items, ptr::null(), cfg_ref.nthreads);
         }
-
-        // Run phases with guaranteed pool drain & ring cleanup on any error.
         let mut phases_ok = run_phase_with_pool(&run, tramp_phase1, leader_phase1);
         if phases_ok
             && !run.halted()
@@ -788,8 +679,6 @@ pub unsafe extern "C" fn sift_rs_par_run(
         if phases_ok {
             run.completed = true;
         }
-
-        // Equivalent of PG_FINALLY: drain any busy helpers, close ring unless completed+overflowed.
         if run.nthreads > 1 && sift_par_pool_busy() {
             run.run_halt();
             sift_par_pool_drain();
@@ -797,24 +686,20 @@ pub unsafe extern "C" fn sift_rs_par_run(
         if run.mode == SIFT_PAR_MODE_RING && !(run.completed && run.overflowed()) {
             run.ring_close(false);
         }
-
         if run.leader_err() != SiftStatus::Ok {
             if !run.q.is_null() {
                 sift_par_host_pfree(run.q as *mut c_void);
             }
             return run.leader_err();
         }
-
         let mut werr = zero_shm_err();
         if sift_errlatch_get(&run.lt, &mut werr) {
             if werr.code != SIFT_ERR_WORK_MEM || run.ops.overflow_drain.is_none() {
                 if !run.q.is_null() {
                     sift_par_host_pfree(run.q as *mut c_void);
                 }
-
                 *out_worker_err = werr;
                 *out_rethrow_worker = true;
-
                 return SiftStatus::Ok;
             }
             if run.mode == SIFT_PAR_MODE_RING {
@@ -842,7 +727,6 @@ pub unsafe extern "C" fn sift_rs_par_run(
             }
             return finish_morsel_q(run.q.cast(), &mut *(out_ok), false);
         }
-
         if let Some(finish_fn) = run.ops.finish {
             let st = sift_par_host_call_finish(finish_fn, run.ctx, run.err_buf);
             if st != SiftStatus::Ok {
@@ -852,19 +736,15 @@ pub unsafe extern "C" fn sift_rs_par_run(
         finish_morsel_q(run.q.cast(), &mut *(out_ok), true)
     }
 }
-
 #[inline]
 fn free_q_and_status(q: *mut c_void, st: SiftStatus) -> SiftStatus {
     if !q.is_null() {
-        // SAFETY: frees `q` allocated in PG context.
         unsafe { sift_par_host_pfree(q) };
     }
     st
 }
-
 #[inline]
 fn finish_morsel_q(q: *mut c_void, out_ok: &mut bool, ok: bool) -> SiftStatus {
-    // SAFETY: caller provided writable `out_ok`.
     *out_ok = ok;
     free_q_and_status(q, SiftStatus::Ok)
 }

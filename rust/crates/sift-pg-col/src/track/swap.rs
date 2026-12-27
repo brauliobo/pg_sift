@@ -1,11 +1,3 @@
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::pg::INVALID_OID;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_free;
 use crate::{
     track::hear::ACCESS_EXCLUSIVE_LOCK, track::hear::CHearPlan, track::hear::CSiftSwapOrigin,
@@ -27,9 +19,12 @@ use crate::{
     track::hear::sift_r3_th_track_function, track::hear::sift_r3_th_unregister_swap_xact,
     track::hear::track_ctid, track::hear::tracks_addresses,
 };
-
-/// # Safety
-/// `heap`, `index`, `plan` valid; `out` and `err` writable.
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::pg::INVALID_OID;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub unsafe extern "C" fn sift_rs_col_hear_apply(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -37,7 +32,6 @@ pub unsafe extern "C" fn sift_rs_col_hear_apply(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -69,7 +63,6 @@ pub unsafe extern "C" fn sift_rs_col_hear_apply(
                 }
                 for &tp in &enables {
                     let t = &*tp;
-
                     sift_pg_base::host_result!(sift_r3_th_enable_trigger(
                         heap,
                         t.relid,
@@ -84,16 +77,12 @@ pub unsafe extern "C" fn sift_rs_col_hear_apply(
         }
     }
 }
-
-/// # Safety
-/// `heap`, `index` valid; `out` and `err` writable.
 pub unsafe fn sift_rs_col_hear_may_make(
     heap: *mut HostRel,
     index: *mut HostRel,
     concurrent: bool,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !lock_all_other(heap, index)? {
             *out = false;
@@ -106,11 +95,7 @@ pub unsafe fn sift_rs_col_hear_may_make(
         Ok(())
     }
 }
-
-/// # Safety
-/// `index` valid; `err` writable.
 pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tlist = find_trigs_list(index, false)?;
         let trigs = extract_trigs(tlist)?;
@@ -145,11 +130,7 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
         crate::track::hear::drop_triggers_and_cci(index, &trigs)
     }
 }
-
-/// # Safety
-/// `copy` valid; `err` writable.
 pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let tlist = find_trigs_list(copy.cast(), false)?;
         let trigs = extract_trigs(tlist)?;
@@ -176,11 +157,6 @@ pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Res
         Ok(())
     }
 }
-
-/// Invoked from PG `XactCallback` in `col_pg.c` on PRE_COMMIT / ABORT.
-///
-/// # Safety
-/// `err` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
     is_pre_commit: bool,
@@ -188,7 +164,6 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
     has_xid: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -196,8 +171,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
                     let mut eb = SiftErrBuf::zeroed();
                     host_result!(sift_r3_th_cci())?;
                     let pending = HEAR_SWAPS.with(|s| core::mem::take(&mut *s.borrow_mut()));
-                    let mut keep = Vec::new();
-                    let mut idx = 0usize;
+                    let (mut keep, mut idx) = (Vec::new(), 0usize);
                     while idx < pending.len() {
                         let sw = &pending[idx];
                         let mut done = false;
@@ -242,32 +216,23 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
         }
     }
 }
-
-/// # Safety
-/// `out` and `err` writable.
 pub unsafe fn sift_rs_col_track_function(
     missing_ok: bool,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: looks up `sift.col_track_old_rows()` in `pg_proc`.
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_th_track_function(missing_ok, out, eb)) }
 }
-
-/// # Safety
-/// `heap` valid; `out` and `err` writable.
 pub unsafe fn sift_rs_col_track_deaf(
     heap: *mut HostRel,
     out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let funcoid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
             sift_r3_th_track_function(true, output, eb)
         })?;
         if funcoid == INVALID_OID {
             *out = c"the extension is not updated to the release that has sift.col_track_old_rows(): run ALTER EXTENSION pg_sift UPDATE".as_ptr();
-
             return Ok(());
         }
         let heap_oid = sift_r3_th_rel_oid(heap);
@@ -278,7 +243,6 @@ pub unsafe fn sift_rs_col_track_deaf(
             })?;
             if sub {
                 *out = c"the table is the target of a logical replication subscription, or its parent is, and the apply worker fires no statement trigger".as_ptr();
-
                 return Ok(());
             }
         }
@@ -286,11 +250,7 @@ pub unsafe fn sift_rs_col_track_deaf(
         Ok(())
     }
 }
-
-/// # Safety
-/// `out` writable.
 pub unsafe fn sift_rs_col_track_awaits_update(out: *mut bool) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !sift_r3_th_is_binary_upgrade() {
             *out = false;
@@ -303,26 +263,18 @@ pub unsafe fn sift_rs_col_track_awaits_update(out: *mut bool) -> Result<(), Sift
         Ok(())
     }
 }
-
-/// # Safety
-/// `out` and `err` writable.
 pub unsafe fn sift_rs_col_track_legacy_trigger_index(
     trigger: u32,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: scans legacy AUTO dependency edges.
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_th_depend_index(trigger, true, out, eb)) }
 }
-
-/// # Safety
-/// `out` and `err` writable.
 pub unsafe fn sift_rs_col_track_trigger_index(
     trigger: u32,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -339,14 +291,10 @@ pub unsafe fn sift_rs_col_track_trigger_index(
         }
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_ric_clear() {
     REINDEX_PAIRS.with(|p| p.borrow_mut().clear());
 }
-
-/// # Safety
-/// `err` writable.
 pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError> {
     let (seen, need_cb) = REINDEX_PAIRS.with(|cell| {
         let v = cell.borrow();
@@ -355,35 +303,26 @@ pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError
             v.is_empty(),
         )
     });
-    let origin = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
-        // SAFETY: scans `pg_index` for locked source index and registers portal cleanup if `need_cb`.
-        unsafe {
-            sift_r3_th_ric_find_origin(
-                copy,
-                am,
-                seen.as_ptr(),
-                seen.len() as c_int,
-                output,
-                need_cb,
-                eb,
-            )
-        }
+    let origin = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| unsafe {
+        sift_r3_th_ric_find_origin(
+            copy,
+            am,
+            seen.as_ptr(),
+            seen.len() as c_int,
+            output,
+            need_cb,
+            eb,
+        )
     })?;
     if origin != INVALID_OID {
         REINDEX_PAIRS.with(|cell| cell.borrow_mut().push(ReindexPair { copy, origin }));
     }
     Ok(())
 }
-
-/// # Safety
-/// `index` is a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ric_origin(index: *mut HostRel) -> u32 {
     ric_origin_oid(index)
 }
-
-/// # Safety
-/// `heap`, `index`, `out`, `ok_out`, `err` valid.
 pub unsafe fn sift_rs_col_swap_origin_evidence(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -391,7 +330,6 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
     out: *mut CSiftSwapOrigin,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(out, 0, 1);
         let ric = ric_origin_oid(index);
@@ -455,9 +393,6 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
         Ok(())
     }
 }
-
-/// # Safety
-/// `heap`, `index`, `out`, `err` valid.
 pub unsafe fn sift_rs_col_swap_origin(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -465,7 +400,6 @@ pub unsafe fn sift_rs_col_swap_origin(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {

@@ -1,7 +1,4 @@
-//! The engine services `sift-pg-f1` calls, bound to their implementations in this crate.
-
 use sift_pg_f1::host::{F1Host, register_host};
-
 macro_rules! pg_services {
     ($($($module:ident)::+ => [$($name:ident),+ $(,)?]),+ $(,)?) => {
         $(
@@ -23,7 +20,6 @@ macro_rules! pg_services {
         };
     };
 }
-
 pg_services! {
     crate::agg::plan::bridge::support => [sift_agg_class],
     sift_pg_col::am::orchestration => [sift_rs_col_is_scope_journal],
@@ -114,11 +110,9 @@ pg_services! {
         sift_col_numeric_scale, sift_col_type_of_oid,
     ],
 }
-
 pub fn register() {
     register_host(&TABLE);
 }
-
 #[cfg(feature = "host-pg")]
 const _: () = {
     use crate::agg::plan::{abi::unnest, consts};

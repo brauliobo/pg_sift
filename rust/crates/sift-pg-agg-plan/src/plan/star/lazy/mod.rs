@@ -1,49 +1,29 @@
-//! Full Rust implementation of `src/agg/star/ffi.h`, replacing `agg_plan_star_lazy.c`
-//! (852 LOC) and backed by safe `sift_cost::star_lazy`.
-
 #[cfg(feature = "host-pg")]
 pub mod exec;
-
-use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-
-use sift_cost::star::dim_cost::STAR_MAX_KEYS;
-use sift_cost::star::dim_cost::STAR_MAX_PAY;
-use sift_cost::star::lazy::LazyChainNode;
-use sift_cost::star::lazy::LazySpecIr;
-use sift_cost::star::lazy::classify_probed_chain;
-use sift_cost::star::lazy::classify_unprobed_chain;
-use sift_cost::star::lazy::cols_match_keys;
-use sift_cost::star::lazy::index_matches_tiebreak;
-use sift_cost::star::lazy::lazy_col_to_key_and_range_ok;
-use sift_cost::star::lazy::lazy_fact_ratio_ok;
-use sift_cost::star::lazy::lazy_heap_size_ok;
-use sift_cost::star::lazy::lazy_key_type_ok;
-use sift_cost::star::lazy::lazy_pick_fallback_decision;
-use sift_cost::star::lazy::lazy_same_pay;
-use sift_cost::star::lazy::lazy_shared_init_meta;
-use sift_cost::star::lazy::lazy_shared_merge_pay;
-use sift_cost::star::lazy::lazy_spec_equal;
-use sift_cost::star::lazy::lazy_try_eligible;
-use sift_host::SiftError;
-
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{pg_bool, pg_op};
+use crate::plan::consts::{PARAM_EXEC_WORD as PARAM_EXEC, TAG_OPEXPR};
+use crate::plan::consts::{TAG_PARAM, TAG_VAR};
 use crate::plan::s1::host::{
     S1Io, pg_list_op, s1_ast_6, s1_exec_6, s1_exec_q, s1_pg_call, s1_special_vars,
 };
 use crate::plan::star::exec::sift_star_dim_init;
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use sift_cost::star::dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
+use sift_cost::star::lazy::{
+    LazyChainNode, LazySpecIr, classify_probed_chain, classify_unprobed_chain, cols_match_keys,
+    index_matches_tiebreak, lazy_col_to_key_and_range_ok, lazy_fact_ratio_ok, lazy_heap_size_ok,
+    lazy_key_type_ok, lazy_pick_fallback_decision, lazy_same_pay, lazy_shared_init_meta,
+    lazy_shared_merge_pay, lazy_spec_equal, lazy_try_eligible,
+};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
-
-use crate::plan::consts::{PARAM_EXEC_WORD as PARAM_EXEC, TAG_OPEXPR};
-use crate::plan::consts::{TAG_PARAM, TAG_VAR};
 const BT_GE_STRATEGY: u64 = 4;
 const BT_LE_STRATEGY: u64 = 2;
-use crate::plan::consts::FORWARD_SCAN_INT as FORWARD_SCAN;
-use crate::plan::consts::SKEY_BYTES;
-
+use crate::plan::consts::{FORWARD_SCAN_INT as FORWARD_SCAN, SKEY_BYTES};
 /// C-ABI mirror of `LazySpec` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -64,7 +44,6 @@ pub struct SiftRsLazySpecPrefix {
     pub tb_nulls_first: [bool; STAR_MAX_KEYS],
     pub qual_nodes: *mut c_void,
 }
-
 impl From<SiftRsLazySpecPrefix> for LazySpecIr {
     fn from(s: SiftRsLazySpecPrefix) -> Self {
         Self {
@@ -85,7 +64,6 @@ impl From<SiftRsLazySpecPrefix> for LazySpecIr {
         }
     }
 }
-
 /// C-ABI mirror of `LazyShared` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -105,26 +83,18 @@ pub struct CLazyShared {
     pub arena_cap: u64,
     pub budget: u64,
 }
-
 thread_local! {
     static LAZY_SHARED_REGS: RefCell<Vec<(usize, Vec<usize>)>> = const { RefCell::new(Vec::new()) };
 }
-
-/// MemoryContextResetCallback invoked by PG when an `EState->es_query_cxt` resets.
-///
-/// # Safety
-/// `arg` is the `EState *` key registered in `lazy_shared_bind`.
 unsafe extern "C" fn lazy_shared_reg_gone(arg: *mut c_void) {
     let key = arg as usize;
     LAZY_SHARED_REGS.with(|cell| cell.borrow_mut().retain(|(k, _)| *k != key));
 }
-
 fn lazy_spec_eq(
     a: *const SiftRsLazySpecPrefix,
     b: *const SiftRsLazySpecPrefix,
     check_kcls: bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `a` and `b` are valid `SiftRsLazySpecPrefix` pointers.
     let (sa, sb) = unsafe { (*a, *b) };
     let qeq = pg_bool(
         3,
@@ -134,10 +104,8 @@ fn lazy_spec_eq(
     )?;
     Ok(lazy_spec_equal(&sa.into(), &sb.into(), check_kcls, qeq))
 }
-
 fn collect_chain(mut ps: u64, probed: bool) -> Result<(Vec<u64>, Vec<LazyChainNode>), SiftError> {
-    let mut pss = Vec::new();
-    let mut nodes = Vec::new();
+    let (mut pss, mut nodes) = (Vec::new(), Vec::new());
     while ps != 0 && pss.len() < 32 {
         let info = s1_exec_q(22, ps, 0, 0, 0, 0)?;
         let tag = (info[0] & 0xff) as u8;
@@ -157,7 +125,6 @@ fn collect_chain(mut ps: u64, probed: bool) -> Result<(Vec<u64>, Vec<LazyChainNo
     }
     Ok((pss, nodes))
 }
-
 fn trace_var(mut ps: u64, stop: u64, mut resno: i16) -> Result<u64, SiftError> {
     let (inner_v, outer_v, _) = s1_special_vars()?;
     let (inner16, outer16) = (inner_v & 0xffff, outer_v & 0xffff);
@@ -198,7 +165,6 @@ fn trace_var(mut ps: u64, stop: u64, mut resno: i16) -> Result<u64, SiftError> {
         resno = vatt;
     }
 }
-
 fn match_ix(
     ix: u64,
     nk: i32,
@@ -252,7 +218,6 @@ fn match_ix(
     if sq == 0 {
         return Ok(false);
     }
-    // SAFETY: `indkey.values` covers `nka`.
     let indkey = unsafe { opt_slice(hdr[1] as usize as *const i16, nka as usize) };
     let (mut ixe, mut eidx, mut le) = (0u64, 0i64, false);
     let mut c = 0i32;
@@ -288,7 +253,6 @@ fn match_ix(
     }
     Ok(false)
 }
-
 fn tb_dir(ix: u64, nconst: i32, spec: &SiftRsLazySpecPrefix) -> Result<i32, SiftError> {
     let hdr = s1_exec_6(22, [ix, 0, 0, 0, 0, 0], 2, 0)?;
     let nka = (hdr[0] & 0xffff_ffff) as i32;
@@ -302,7 +266,6 @@ fn tb_dir(ix: u64, nconst: i32, spec: &SiftRsLazySpecPrefix) -> Result<i32, Sift
     for i in 0..n {
         st[i] = s1_exec_q(22, u64::from(spec.tb_op[i]), ix, (off + i) as u64, 0, 12)?[0] as i32;
     }
-    // SAFETY: index arrays cover `nka >= off + n`.
     let (ik, io_s, ic) = unsafe {
         (
             opt_slice((hdr[1] as usize as *const i16).add(off), n),
@@ -324,7 +287,6 @@ fn tb_dir(ix: u64, nconst: i32, spec: &SiftRsLazySpecPrefix) -> Result<i32, Sift
         &spec.tb_nulls_first[..n],
     ))
 }
-
 fn extract_tb(
     lz: u64,
     spec: &mut SiftRsLazySpecPrefix,
@@ -340,7 +302,6 @@ fn extract_tb(
         return Ok(false);
     }
     let nf_p = s1_exec_6(22, [sp, 0, 0, 0, 0, 0], 1, 5)?[0] as usize as *const bool;
-    // SAFETY: `Sort` arrays cover `num_cols`.
     let (cols, ops, colls, nfs) = unsafe {
         (
             opt_slice(si[1] as usize as *const i16, num_cols as usize),
@@ -382,7 +343,6 @@ fn extract_tb(
     }
     Ok(true)
 }
-
 fn cols_match(
     spec: &SiftRsLazySpecPrefix,
     top: u64,
@@ -392,7 +352,6 @@ fn cols_match(
     nk: i32,
 ) -> Result<bool, SiftError> {
     let mut atts = [0i16; STAR_MAX_KEYS];
-    // SAFETY: `cols_ptr` covers `nk`.
     let cols = unsafe { opt_slice(cols_ptr as usize as *const i16, nk as usize) };
     for i in 0..(nk as usize) {
         let tv = trace_var(top, scp, cols[i])?;
@@ -411,7 +370,6 @@ fn cols_match(
         &atts[..(nk as usize)],
     ))
 }
-
 fn pick_ix(
     lz: u64,
     spec: &mut SiftRsLazySpecPrefix,
@@ -445,7 +403,6 @@ fn pick_ix(
             arrs[3] as usize as *mut u8,
         )?
     {
-        // SAFETY: `idx_col`/`key_eq_proc` hold `STAR_MAX_KEYS`.
         unsafe {
             opt_slice_mut(arrs[1] as usize as *mut i16, STAR_MAX_KEYS).copy_from_slice(&ic);
             opt_slice_mut(arrs[2] as usize as *mut u32, STAR_MAX_KEYS).copy_from_slice(&eq);
@@ -555,7 +512,6 @@ fn pick_ix(
     let _ = s1_exec_6(22, [lz, qn, qst, 0, 0, 0], 3, 7)?;
     Ok(true)
 }
-
 pub use crate::plan::star::lazy::exec::{
     sift_star_lazy_close, sift_star_lazy_same, sift_star_lazy_same_pay,
 };

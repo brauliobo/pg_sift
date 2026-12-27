@@ -1,19 +1,5 @@
-//! Split from `pb/read.rs`: equivalent plan cost comparison, CTE scan row
-//! estimation, and read-cost call dispatcher.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_cost::{
-    PlanCostSummary, plan_cached_probe_cost_exact as plan_cached_probe_cost, plan_equiv_cost,
-    plan_no_costlier, plan_no_costlier_plain,
-};
-use sift_host::SiftError;
-use sift_plan_ir::PathCost;
-
 use super::misc_plan::has_agg_spec_rs;
 use super::read::{
     clamp_row_est, dim_price, native_read_cost_rs, pg_cost_params, probe_run_cost_rs,
@@ -30,18 +16,21 @@ use super::{
     TAG_CTE_SCAN, TAG_FUNCTION_SCAN, TAG_HASHJOIN, TAG_MEMOIZE, TAG_MERGEJOIN, TAG_RESULT,
     bms_is_empty, list_len, list_nth, node_tag, pg_mcxt_delete, pg_mcxt_switch,
 };
-use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
-
 use crate::plan::consts::{
     BTREE_AM_OID, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH,
     F_JSONB_EACH_TEXT, F_JSONB_TO_RECORDSET, INNER_VAR, JOIN_INNER, JOIN_SEMI, OUTER_VAR,
     RTE_FUNCTION, SIFT_SUBSELECT_RUN_OPS,
 };
-
-// ============================================================================
-// Equivalent Plan Cost Comparison (`sift_agg_plan_equiv_cost`, `no_costlier*`)
-// ============================================================================
-
+use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
+use crate::plan::host::pg;
+use core::ffi::c_void;
+use core::ptr;
+use sift_cost::{
+    PlanCostSummary, plan_cached_probe_cost_exact as plan_cached_probe_cost, plan_equiv_cost,
+    plan_no_costlier, plan_no_costlier_plain,
+};
+use sift_host::SiftError;
+use sift_plan_ir::PathCost;
 fn rel_class_info(relid: u32) -> Result<Option<(u32, f64, f64, u32)>, SiftError> {
     if relid == 0 {
         return Ok(None);
@@ -54,7 +43,6 @@ fn rel_class_info(relid: u32) -> Result<Option<(u32, f64, f64, u32)>, SiftError>
         class.tablespace as u32,
     )))
 }
-
 fn plan_under_wrappers(mut p: *const c_void) -> *const c_void {
     for _ in 0..32 {
         if p.is_null() {
@@ -73,7 +61,6 @@ fn plan_under_wrappers(mut p: *const c_void) -> *const c_void {
     }
     p
 }
-
 fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Result<f64, SiftError> {
     let params = pg_cost_params();
     let scan = plan_under_wrappers(inner);
@@ -86,7 +73,6 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
     let scan_qual = pi.qual;
     let scan_rows = pi.rows;
     let scan_total = pi.total;
-
     let indexid = if tag == TAG_BITMAP_HEAP_SCAN
         && !lefttree.is_null()
         && node_tag(lefttree) == TAG_BITMAP_INDEX_SCAN
@@ -105,7 +91,6 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
     let spe = query::tail::plan_extra(scan.cast_mut());
     let scanrelid = spe.relid as u32;
     let indexqual = spe.children;
-
     let Some((idx_am, _, _, _)) = rel_class_info(indexid)? else {
         return Ok(-1.0);
     };
@@ -132,7 +117,6 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
     let Some((_, pages, reltuples, tblspc)) = rel_class_info(relid)? else {
         return Ok(-1.0);
     };
-
     let mut fetch_rows = scan_rows;
     let mut per_row_qual = 0.0;
     if !scan_qual.is_null() {
@@ -180,11 +164,9 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
         &params,
     ))
 }
-
 fn is_lateral_jsonb_unnest(stmt: *const c_void, fs: *const c_void) -> bool {
     let pe = query::tail::plan_extra(fs.cast_mut());
-    let mut funcs = pe.children;
-    let scanrelid = pe.relid as i32;
+    let (mut funcs, scanrelid) = (pe.children, pe.relid as i32);
     if funcs.is_null() && scanrelid > 0 {
         let psi = query::tail::pstmt_info(stmt.cast_mut());
         let rtable = psi.rtable;
@@ -213,7 +195,6 @@ fn is_lateral_jsonb_unnest(stmt: *const c_void, fs: *const c_void) -> bool {
             | F_JSONB_TO_RECORDSET
     )
 }
-
 fn rewritten_unnest_fanout(plan: *const c_void) -> Result<f64, SiftError> {
     if plan.is_null() {
         return Ok(-1.0);
@@ -263,7 +244,6 @@ fn rewritten_unnest_fanout(plan: *const c_void) -> Result<f64, SiftError> {
         Ok(-1.0)
     }
 }
-
 fn cte_scan_source_att(node: *const c_void, attno: i16, depth: i32) -> Option<(i32, i16)> {
     if node.is_null() || depth >= 16 || attno <= 0 {
         return None;
@@ -293,7 +273,6 @@ fn cte_scan_source_att(node: *const c_void, attno: i16, depth: i32) -> Option<(i
     }
     None
 }
-
 fn same_cte_self_join(node: *const c_void) -> bool {
     let tag = node_tag(node);
     if tag != TAG_HASHJOIN && tag != TAG_MERGEJOIN {
@@ -304,9 +283,7 @@ fn same_cte_self_join(node: *const c_void) -> bool {
         return false;
     }
     let pe = query::tail::plan_extra(node.cast_mut());
-    let jtype = pe.index_or_join;
-    let joinqual = pe.join_qual;
-    let clauses = pe.children;
+    let (jtype, joinqual, clauses) = (pe.index_or_join, pe.join_qual, pe.children);
     if (jtype != JOIN_INNER && jtype != JOIN_SEMI) || !joinqual.is_null() || clauses.is_null() {
         return false;
     }
@@ -349,7 +326,6 @@ fn same_cte_self_join(node: *const c_void) -> bool {
     }
     cte_id >= 0
 }
-
 fn plan_cte_scan_est_rows(stmt: *const c_void, node: *const c_void) -> f64 {
     if stmt.is_null() || node.is_null() || node_tag(node) != TAG_CTE_SCAN {
         return 0.0;
@@ -369,8 +345,7 @@ fn plan_cte_scan_est_rows(stmt: *const c_void, node: *const c_void) -> f64 {
     }
     let mut est = node_rows;
     let spi = query::tail::plan_info(sub);
-    let left = spi.left;
-    let mut inner = spi.right;
+    let (left, mut inner) = (spi.left, spi.right);
     if !inner.is_null() && !left.is_null() {
         let stag = node_tag(sub);
         let is_semi = (stag == TAG_MERGEJOIN || stag == TAG_HASHJOIN || stag == TAG_NESTLOOP) && {
@@ -408,7 +383,6 @@ fn plan_cte_scan_est_rows(stmt: *const c_void, node: *const c_void) -> f64 {
     }
     est
 }
-
 fn plan_equiv_walk(
     stmt: *const c_void,
     node: *const c_void,
@@ -418,12 +392,8 @@ fn plan_equiv_walk(
         return Ok((0.0, 1.0, 0.0, false));
     }
     let pi = query::tail::plan_info(node.cast_mut());
-    let lefttree = pi.left;
-    let righttree = pi.right;
-    let node_rows = pi.rows;
-    let node_total = pi.total;
+    let (lefttree, righttree, node_rows, node_total) = (pi.left, pi.right, pi.rows, pi.total);
     let tag = node_tag(node);
-
     if tag == TAG_CTE_SCAN {
         let eff = plan_cte_scan_est_rows(stmt, node);
         let rs = if node_rows > 0.0 {
@@ -440,7 +410,6 @@ fn plan_equiv_walk(
         let r_ext_param = rpi.ext_param;
         let gc = query::guc_costs();
         let cpu_tup = gc.tuple_cost;
-
         if !nest_params.is_null() || !bms_is_empty(r_ext_param.cast()) {
             let run = plan_cached_probe_run_cost(stmt, righttree)?;
             if run >= 0.0 {
@@ -544,7 +513,6 @@ fn plan_equiv_walk(
         lp || rp,
     ))
 }
-
 pub fn plan_equiv_cost_rs(
     plain: *const c_void,
     rewritten: *const c_void,
@@ -565,7 +533,6 @@ pub fn plan_equiv_cost_rs(
     let (cost, _, _, _) = plan_equiv_walk(plain, ppsi.plan, fanout)?;
     Ok(cost)
 }
-
 pub fn plan_no_costlier_rs(
     a: *const c_void,
     b: *const c_void,
@@ -586,7 +553,6 @@ pub fn plan_no_costlier_rs(
         fuzz,
     ))
 }
-
 pub fn plan_no_costlier_plain_rs(
     rewritten: *const c_void,
     plain: *const c_void,
@@ -636,22 +602,18 @@ pub fn plan_no_costlier_plain_rs(
     }
     Ok(ok)
 }
-
 pub(super) fn export_rel_read_cost(l: *mut sift_abi::HostRelOptInfo) -> Result<f64, SiftError> {
     Ok(rel_read_cost_rs(l)?)
 }
-
 pub(super) fn export_native_read_cost(
     r: *mut c_void,
     l: *mut sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
     Ok(native_read_cost_rs(r.cast(), l)?)
 }
-
 pub(super) fn export_probe_run_cost(i: *mut c_void) -> Result<f64, SiftError> {
     Ok(probe_run_cost_rs(i)?)
 }
-
 pub(super) fn export_dim_cost(
     r: *mut c_void,
     c: *mut c_void,
@@ -659,7 +621,6 @@ pub(super) fn export_dim_cost(
 ) -> Result<f64, SiftError> {
     Ok(dim_price(r.cast(), c, false, 0, f)?)
 }
-
 pub(super) fn export_read_cost(
     r: *mut c_void,
     c: *mut c_void,
@@ -667,7 +628,6 @@ pub(super) fn export_read_cost(
 ) -> Result<f64, SiftError> {
     Ok(dim_price(r.cast(), c, true, 0, f)?)
 }
-
 pub(super) fn export_scope_join_cost(c: *mut c_void, f: u32) -> Result<f64, SiftError> {
     Ok(dim_price(ptr::null(), c, true, f, ptr::null())?)
 }

@@ -1,8 +1,4 @@
-//! Live C-ABI cutover for `src/col/keystore/rel.c` (deleted), backed by `sift-keystore`.
-//!
-//! Owns `sift_drop_stats`, the bounded external-merge `DropSet` spill/sort engine,
-//! subtransaction/transaction lifecycle state, and store catalog orchestration.
-
+use crate::common::err_from_buf;
 use crate::common::host_out;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
@@ -10,14 +6,10 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_OID;
-use sift_pg_base::host_result;
-
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::SIFT_KEYSTORE_META_FLAG;
-
-use crate::common::err_from_buf;
+use sift_pg_base::host_result;
 const SIFT_PURGE_PAGE_EVENTS: usize = 1024;
-
 /// C-ABI `SiftDropStats` matching `src/col/ffi.h` (80 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -33,10 +25,7 @@ pub struct KeystoreDropStats {
     pub queued: AtomicU64,
     pub peak_bytes: AtomicU64,
 }
-
 const _: () = assert!(size_of::<KeystoreDropStats>() == 80);
-
-/// Global backend drop statistics (`extern SiftDropStats sift_drop_stats;` in `keystore.h`).
 #[unsafe(no_mangle)]
 pub static sift_drop_stats: KeystoreDropStats = KeystoreDropStats {
     events: AtomicU64::new(0),
@@ -50,16 +39,12 @@ pub static sift_drop_stats: KeystoreDropStats = KeystoreDropStats {
     queued: AtomicU64::new(0),
     peak_bytes: AtomicU64::new(0),
 };
-
 const REL_VISIT_WRITE_PAGE: i32 = 10;
 const REL_VISIT_READ_PAGE: i32 = 11;
 const REL_VISIT_MERGE_PAIR: i32 = 12;
 const REL_VISIT_MERGE_DROPS: i32 = 13;
 const REL_VISIT_CLEAN_HEAPS: i32 = 14;
 const REL_VISIT_NEW_DROPS: i32 = 15;
-
-pub use sift_pg_col::host::types::CKeystoreNeed;
-
 use crate::col::ks::{
     sift_ks_check_interrupts_try, sift_ks_collect_all_drop_heaps_try, sift_ks_current_subxid,
     sift_ks_drop_file_close, sift_ks_drop_file_open_try, sift_ks_drop_file_read_try,
@@ -70,7 +55,7 @@ use crate::col::ks::{
     sift_ks_recovery_in_progress, sift_ks_register_callbacks, sift_ks_rel_finish_layout_try,
     sift_ks_visit, sift_ks_xact_is_end, sift_ks_xact_is_pre_end,
 };
-
+pub use sift_pg_col::host::types::CKeystoreNeed;
 struct DropSet {
     keys: Vec<u64>,
     n: usize,
@@ -78,10 +63,8 @@ struct DropSet {
     file: i32,
     written: u64,
 }
-
 impl DropSet {
     fn new() -> Self {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             sift_ks_visit(REL_VISIT_NEW_DROPS);
             let width = (sift_ks_drop_page_events() as usize).clamp(1, SIFT_PURGE_PAGE_EVENTS);
@@ -98,13 +81,10 @@ impl DropSet {
             }
         }
     }
-
     fn write_page(&mut self) -> Result<(), sift_host::SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             sift_ks_visit(REL_VISIT_WRITE_PAGE);
             let bytes = (self.n * size_of::<u64>()) as u64;
-
             sift_pg_base::host_result!(sift_ks_drop_file_write_try(
                 self.file,
                 self.keys.as_ptr(),
@@ -119,10 +99,8 @@ impl DropSet {
             Ok(())
         }
     }
-
     fn spill_page(&mut self) -> Result<(), sift_host::SiftError> {
         if self.file < 0 {
-            // SAFETY: opens PG temp file under SIFT_HOST_TRY.
             let fd = host_out(-1i32, |output, eb| unsafe {
                 sift_ks_drop_file_open_try(output, eb)
             })?;
@@ -133,7 +111,6 @@ impl DropSet {
         sift_drop_stats.runs.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
-
     fn add_drop(&mut self, heap: u32, xid: u32) -> Result<(), sift_host::SiftError> {
         if self.n == self.width {
             self.spill_page()?;
@@ -142,16 +119,13 @@ impl DropSet {
         self.n += 1;
         Ok(())
     }
-
     fn close_file(&mut self) {
         if self.file >= 0 {
-            // SAFETY: closes PG temp file.
             unsafe { sift_ks_drop_file_close(self.file) };
             self.file = -1;
         }
     }
 }
-
 fn read_page(
     file: i32,
     dst: &mut [u64],
@@ -159,17 +133,16 @@ fn read_page(
     end: u64,
     width: usize,
 ) -> Result<usize, sift_host::SiftError> {
-    // SAFETY: increments backend visit counter.
-    unsafe { sift_ks_visit(REL_VISIT_READ_PAGE) };
-    let n = ((end - start) as usize).min(width);
-    // SAFETY: reads `n` u64s from PG temp file under SIFT_HOST_TRY.
-    unsafe { host_result!(sift_ks_drop_file_read_try(file, dst.as_mut_ptr(), n, start)) }?;
-    sift_drop_stats
-        .temp_read
-        .fetch_add((n * size_of::<u64>()) as u64, Ordering::Relaxed);
-    Ok(n)
+    unsafe {
+        sift_ks_visit(REL_VISIT_READ_PAGE);
+        let n = ((end - start) as usize).min(width);
+        host_result!(sift_ks_drop_file_read_try(file, dst.as_mut_ptr(), n, start))?;
+        sift_drop_stats
+            .temp_read
+            .fetch_add((n * size_of::<u64>()) as u64, Ordering::Relaxed);
+        Ok(n)
+    }
 }
-
 struct DropRun {
     base_off: usize,
     pos: u64,
@@ -177,7 +150,6 @@ struct DropRun {
     at: usize,
     n: usize,
 }
-
 impl DropRun {
     fn ready(
         &mut self,
@@ -201,7 +173,6 @@ impl DropRun {
         Ok(true)
     }
 }
-
 fn merge_pair(
     set: &mut DropSet,
     src: i32,
@@ -209,60 +180,56 @@ fn merge_pair(
     mid: u64,
     end: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: increments backend visit counter.
-    unsafe { sift_ks_visit(REL_VISIT_MERGE_PAIR) };
-    let width = (set.width / 3).max(1);
-    let mut left = DropRun {
-        base_off: width,
-        pos: start,
-        end: mid,
-        at: 0,
-        n: 0,
-    };
-    let mut right = DropRun {
-        base_off: 2 * width,
-        pos: mid,
-        end,
-        at: 0,
-        n: 0,
-    };
-    while left.pos < mid || right.pos < end {
-        let have_left = left.ready(&mut set.keys, src, width)?;
-        let have_right = right.ready(&mut set.keys, src, width)?;
-        let take_left = !have_right
-            || (have_left
-                && set.keys[left.base_off + left.at] <= set.keys[right.base_off + right.at]);
-        if set.n == width {
-            // SAFETY: checks PG interrupts under SIFT_HOST_TRY.
-            unsafe { host_result!(sift_ks_check_interrupts_try()) }?;
-            set.write_page()?;
-        }
-        let val = if take_left {
-            let v = set.keys[left.base_off + left.at];
-            left.at += 1;
-            left.pos += 1;
-            v
-        } else {
-            let v = set.keys[right.base_off + right.at];
-            right.at += 1;
-            right.pos += 1;
-            v
+    unsafe {
+        sift_ks_visit(REL_VISIT_MERGE_PAIR);
+        let width = (set.width / 3).max(1);
+        let mut left = DropRun {
+            base_off: width,
+            pos: start,
+            end: mid,
+            at: 0,
+            n: 0,
         };
-        set.keys[set.n] = val;
-        set.n += 1;
+        let mut right = DropRun {
+            base_off: 2 * width,
+            pos: mid,
+            end,
+            at: 0,
+            n: 0,
+        };
+        while left.pos < mid || right.pos < end {
+            let have_left = left.ready(&mut set.keys, src, width)?;
+            let have_right = right.ready(&mut set.keys, src, width)?;
+            let take_left = !have_right
+                || (have_left
+                    && set.keys[left.base_off + left.at] <= set.keys[right.base_off + right.at]);
+            if set.n == width {
+                host_result!(sift_ks_check_interrupts_try())?;
+                set.write_page()?;
+            }
+            let val = if take_left {
+                let v = set.keys[left.base_off + left.at];
+                left.at += 1;
+                left.pos += 1;
+                v
+            } else {
+                let v = set.keys[right.base_off + right.at];
+                right.at += 1;
+                right.pos += 1;
+                v
+            };
+            set.keys[set.n] = val;
+            set.n += 1;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 fn merge_drops(set: &mut DropSet) -> Result<(), sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_ks_visit(REL_VISIT_MERGE_DROPS);
-        let count = set.written;
-        let mut run = set.width as u64;
+        let (count, mut run) = (set.written, set.width as u64);
         while run < count {
-            let src = set.file;
-            let mut new_fd = -1i32;
+            let (src, mut new_fd) = (set.file, -1i32);
             let mut eb = SiftErrBuf::zeroed();
             let st = sift_ks_drop_file_open_try(&mut new_fd, &mut eb);
             if st != SiftStatus::Ok {
@@ -296,9 +263,7 @@ fn merge_drops(set: &mut DropSet) -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-
 fn clean_heaps(set: &mut DropSet) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         sift_ks_visit(REL_VISIT_CLEAN_HEAPS);
         let mut last: u32 = INVALID_OID;
@@ -343,21 +308,16 @@ fn clean_heaps(set: &mut DropSet) -> Result<bool, sift_host::SiftError> {
         Ok(last != INVALID_OID)
     }
 }
-
 #[derive(Default)]
 struct RelBackendState {
     drops: Option<DropSet>,
     first_drop: u32,
     pending_layout: Vec<u32>,
 }
-
 thread_local! {
     static REL_STATE: RefCell<RelBackendState> = RefCell::new(RelBackendState::default());
 }
-
 use crate::abi::consts::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
-
-/// Subtransaction callback for `sift_keystore_init` (`drop_subxact`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
     REL_STATE.with(|cell| {
@@ -375,14 +335,8 @@ pub extern "C" fn sift_rs_ks_drop_subxact(event: i32, sub: u32, parent: u32) {
         }
     });
 }
-
-/// Transaction callback for `sift_keystore_init` (`layout_xact`).
-///
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline from PG's XactCallback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -409,40 +363,25 @@ pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf
         }
     }
 }
-
-/// Registers xact and subxact callbacks (`sift_keystore_init`).
 pub fn sift_keystore_init() {
-    // SAFETY: registers PG xact and subxact callbacks.
     unsafe { sift_ks_register_callbacks() };
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_find`.
 pub unsafe fn sift_rs_ks_find(
     heapoid: u32,
     attno: i16,
     out_oid: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: queries pg_depend and pg_attribute under SIFT_HOST_TRY.
     unsafe { host_result!(sift_ks_find_try(heapoid, attno, out_oid)) }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_finish_layout`.
 pub unsafe fn sift_rs_ks_finish_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    // SAFETY: writes empty keystore metapage/directory under SIFT_HOST_TRY.
     unsafe { host_result!(sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG)) }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_ensure_all`.
 pub unsafe extern "C" fn sift_rs_ks_ensure_all(
     needs: *const CKeystoreNeed,
     nneeds: usize,
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -472,11 +411,7 @@ pub unsafe extern "C" fn sift_rs_ks_ensure_all(
         }
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_note_drop`.
 pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let xid = host_out(0u32, |output, eb| sift_ks_note_drop_xid_try(output, eb))?;
         REL_STATE.with(|cell| {
@@ -494,11 +429,7 @@ pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftEr
         Ok(())
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_finish_drops`.
 pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let has_drops = REL_STATE.with(|cell| cell.borrow().drops.is_some());
         if !has_drops {
@@ -517,12 +448,8 @@ pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift
         Ok(())
     }
 }
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_col_value_store_drop_unused`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {
@@ -546,20 +473,10 @@ pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftSta
         }
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_follow_owner`.
 pub unsafe fn sift_rs_ks_follow_owner(heapoid: u32) -> Result<(), sift_host::SiftError> {
-    // SAFETY: updates owner of all keystores of `heapoid` under SIFT_HOST_TRY.
     unsafe { host_result!(sift_ks_follow_owner_try(heapoid)) }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_keystore_follow_names`.
 pub unsafe fn sift_rs_ks_follow_names(heapoid: u32) -> Result<(), sift_host::SiftError> {
-    // SAFETY: updates names/namespaces of all keystores of `heapoid` under SIFT_HOST_TRY.
     unsafe { host_result!(sift_ks_follow_names_try(heapoid)) }
 }
-
-/// Suppresses unused import warning for `c_char`/`c_int` if needed.
 const _: Option<(c_char, c_int)> = None;

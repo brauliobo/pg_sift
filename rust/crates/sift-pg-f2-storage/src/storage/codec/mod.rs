@@ -1,5 +1,3 @@
-//! Format 2 column codecs, column filters, JSON shredders, granules, and skip indices.
-
 pub mod blob;
 pub mod cfilt;
 pub mod core;

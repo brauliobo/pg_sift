@@ -1,7 +1,4 @@
-//! `sift-ffi` targets of the aggregate planner's host table: sys shm agg.
-
 use sift_pg_agg_plan::hooks::SysShmAggHooks;
-
 pub const SYS_SHM_AGG: SysShmAggHooks = SysShmAggHooks {
     call_join: crate::sys::shm::agg_join::call_join,
     invoke_ext: crate::sys::shm::agg_join::invoke_ext,

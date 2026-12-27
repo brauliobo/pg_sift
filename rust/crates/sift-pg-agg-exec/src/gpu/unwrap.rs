@@ -1,18 +1,9 @@
-//! Live C-ABI export for `src/col/f2/ffi.h` (`sift_gpu_blob_unwrap`), replacing
-//! `src/col/f2/gpu/unwrap.c` (301 LOC).
-//!
-//! Thin FFI boundary delegating to `#![forbid(unsafe_code)]` `sift_gpu::unwrap::unwrap_codec_blob`,
-//! with zstd decompression and `StringInfo` append routed through `SIFT_HOST_TRY` shims.
-
+use crate::c::{sift_host_colz_available, sift_host_stringinfo_append, sift_host_zstd_decompress};
 use core::ffi::{CStr, c_char, c_void};
 use core::slice;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
-
 use sift_abi::SiftErrBuf;
+use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_gpu::unwrap::{BlobUnwrapOutcome, unwrap_codec_blob};
-
-use crate::c::{sift_host_colz_available, sift_host_stringinfo_append, sift_host_zstd_decompress};
-
 #[inline]
 const fn unwrap_err_cstr(msg: &str) -> &'static CStr {
     match msg.as_bytes() {
@@ -62,11 +53,6 @@ const fn unwrap_err_cstr(msg: &str) -> &'static CStr {
         _ => c"invalid GPU chunk blob",
     }
 }
-
-/// Unwraps zstd/DELTA_BYTE/BSS nodes in a codec blob for Vulkan GPU decode (`sift_gpu_blob_unwrap`).
-///
-/// # Safety
-/// `blob` (for `blen` bytes), `out` (`StringInfo`), and `why` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gpu_blob_unwrap(
     blob: *const u8,
@@ -74,7 +60,6 @@ pub unsafe extern "C" fn sift_gpu_blob_unwrap(
     out: *mut c_void,
     why: *mut *const c_char,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let bytes = if blen == 0 || blob.is_null() {
             &[]

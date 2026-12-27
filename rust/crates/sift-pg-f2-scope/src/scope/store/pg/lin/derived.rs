@@ -1,31 +1,20 @@
-//! Rust orchestration replacing the loops and multi-step PG sequences from
-//! `f2_scope_pg_lin_leaf.c`, `f2_scope_pg_rel.c`, `f2_scope_pg_w4_leaf.c`,
-//! and `f2_scope_pg_w6a_leaf.c`.
-
+use crate::c::sift_host_mem_budget_bytes;
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
+use crate::scope::store::abi::CScopeStorageFull;
+use crate::scope::store::impact_members::{CScopeMemberArrays, sift_rs_f2b_member_finish};
+use crate::scope::store::pg::lin::*;
+use crate::scope::store::pg::part_manifest::sift_pg_f2_store_open;
+use crate::scope::store::pg::phase_stats::{
+    sift_pg_mcxt_create_exact, sift_pg_mcxt_switch, sift_pg_snap_unregister,
+    sift_pg_w4_table_close_nolock,
+};
+use crate::scope::store::pg::{host_try_copy, sift_col_meta_read};
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
-
-use crate::c::sift_host_mem_budget_bytes;
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
-
-use crate::scope::store::abi::CScopeStorageFull;
-use crate::scope::store::impact_members::CScopeMemberArrays;
-use crate::scope::store::impact_members::sift_rs_f2b_member_finish;
-use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::part_manifest::sift_pg_f2_store_open;
-use crate::scope::store::pg::phase_stats::sift_pg_mcxt_create_exact;
-use crate::scope::store::pg::phase_stats::sift_pg_mcxt_switch;
-use crate::scope::store::pg::phase_stats::sift_pg_snap_unregister;
-use crate::scope::store::pg::phase_stats::sift_pg_w4_table_close_nolock;
-use crate::scope::store::pg::sift_col_meta_read;
-use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-
-use crate::scope::store::pg::lin::*;
-
 pub(crate) unsafe fn sift_pg_collect_derived_list(
     rel: *mut HostRel,
     preagg: bool,
@@ -50,7 +39,6 @@ pub(crate) unsafe fn sift_pg_collect_derived_list(
     unsafe { *out = list };
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_pg_collect_derived_oids(
     rel: *mut HostRel,
     preagg: bool,
@@ -73,19 +61,14 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
     }
     st
 }
-
-/// Subxact callback for `sift_pg_visit_derived_summary`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let c = &mut *arg.cast::<LinVisitCtx>();
         let mut ix = ptr::null_mut();
-
         sift_pg_base::pg::frame::pg_rs_call(c.base.cast(), |eb| {
             crate::scope::store::pg::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
         });
-
         if ix.is_null() {
             return;
         }
@@ -93,11 +76,9 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
             crate::scope::store::pg::phase_stats::sift_pg_w6b_index_close_share(ix);
             return;
         }
-
         sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
             crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(ix, eb)
         });
-
         let mut eb = SiftErrBuf::zeroed();
         let st = host_try_copy(&mut eb, || {
             let stg = CScopeStorageFull {
@@ -121,10 +102,8 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
             }
             c.ok = true;
         });
-
         let _ = crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end(ix.cast());
         crate::scope::store::pg::phase_stats::sift_pg_w6b_index_close_share(ix);
-
         if st != SiftStatus::Ok {
             sift_pg_base::pg::frame::pg_rs_call(ix, |out| {
                 *out = eb;
@@ -133,7 +112,6 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
         }
     }
 }
-
 pub(crate) unsafe fn sift_pg_visit_derived_summary(
     base: *mut c_void,
     oid: u32,
@@ -156,8 +134,6 @@ pub(crate) unsafe fn sift_pg_visit_derived_summary(
     }
     st
 }
-
-/// Subxact callback for `sift_pg_probe_preagg_floor`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<PreaggFloorCtx>() };
@@ -203,7 +179,6 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
                     );
                 })
             });
-
             let _ = crate::scope::store::pg::reads::sift_f2s_pg_horizon_read_unguard(
                 ix.cast(),
                 u64::from(g),
@@ -211,13 +186,11 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
         }
         c.sv = l.header.synced_base_manifest_version;
         c.ack = l.corr_ack_seq;
-        // SIFT_F24_LOGICAL_LINEAGE = 1 << 9 (0x200) -> check actual value from sift_f2_wire!
         c.hl = (im.common.compat_flags & sift_f2_wire::caps::SIFT_F24_LOGICAL_LINEAGE) != 0;
         c.ok = true;
     }
     unsafe { crate::scope::store::pg::phase_stats::sift_pg_w6b_index_close_share(ix) };
 }
-
 pub(crate) unsafe fn sift_pg_probe_preagg_floor(
     base: *mut c_void,
     oid: u32,
@@ -257,9 +230,7 @@ pub(crate) unsafe fn sift_pg_probe_preagg_floor(
     }
     st
 }
-
 /* ---- Members / Cur / W4 / W6A Orchestration ---- */
-
 pub(crate) unsafe fn sift_pg_key_members_run(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -274,7 +245,6 @@ pub(crate) unsafe fn sift_pg_key_members_run(
     out: *mut CScopeMemberArrays,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut store = ptr::null_mut();
         crate::try_status!(sift_pg_f2_store_open(index, &mut store, err));
@@ -305,7 +275,6 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         r.by_key = by_key;
         r.limit =
             (share / (size_of::<usize>() + size_of::<u32>())).min((u32::MAX - 1) as usize) as u32;
-
         let st3 = crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
             (&raw mut r.mem).cast(),
             c"agg_scope_dedup".as_ptr().cast_mut().cast(),
@@ -369,7 +338,6 @@ pub(crate) unsafe fn sift_pg_key_members_run(
                 );
             });
             let _ = sift_pg_mcxt_switch(cx);
-
             let _ =
                 crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scratch, err);
             if st7 != SiftStatus::Ok {
@@ -386,15 +354,12 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             &raw mut ua_u1,
             err,
         );
-
         let _ = crate::scope::store::pg::access::sift_f2s_pg_spool_close(r.rows, err);
-
         let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_end((&raw mut r.mem).cast(), err);
         let _ = sift_pg_mcxt_switch(old);
         st8
     }
 }
-
 pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
     base: *mut c_void,
     index: *mut HostRel,
@@ -441,7 +406,6 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
         })
     }
 }
-
 pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     base: *mut c_void,
     meta: *const c_void,
@@ -452,7 +416,6 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     nextra_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (mut ok, mut hplan) = (false, core::mem::zeroed::<HandoffPlanPrefix>());
         (*ok_out, *extra_gens_out, *nextra_out) = (false, ptr::null_mut(), 0);
@@ -491,7 +454,6 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
     index: *mut HostRel,
     meta: *const c_void,
@@ -504,7 +466,6 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
     edits_out: &mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *busy_out = false;
         *have_snap_out = false;
@@ -560,18 +521,14 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
                     crate::host::sift_conn_keys_free((&raw mut changed).cast());
                     sift_pg_snap_unregister(snap);
                     crate::scope::store::pg::probe::sift_pg_w5b_scope_tables_unlock(locks);
-
                     return SiftStatus::ErrOom;
                 }
-
                 ptr::copy_nonoverlapping(changed.keys, kp, changed.n as usize);
                 *keys_out = kp;
                 *nkeys_out = changed.n;
             }
-
             crate::host::sift_conn_keys_free((&raw mut changed).cast());
             sift_pg_snap_unregister(snap);
-
             if st3 != SiftStatus::Ok {
                 crate::scope::store::pg::probe::sift_pg_w5b_scope_tables_unlock(locks);
                 return st3;
@@ -581,14 +538,12 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
     rel: *mut HostRel,
     ord: i32,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let spec = crate::scope::store::pg::phase_stats::sift_pg_scope_spec_at(rel, ord);
         let mut pairs = ptr::null_mut();
@@ -624,7 +579,6 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
         SiftStatus::Ok
     }
 }
-
 unsafe fn run_lineage_subxact(
     ctx: *mut c_void,
     base: *mut c_void,

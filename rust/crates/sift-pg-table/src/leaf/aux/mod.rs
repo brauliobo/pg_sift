@@ -1,26 +1,12 @@
-//! Direct Rust replacement for `src/host_pg/table_f2_aux_pg.c`.
-
 use crate::common::{CSiftF2ColMap, sift_tbl_f2_pg_log};
 use sift_pg_base::pg::externs::sift_r3_host_now_us;
 mod paths;
-pub use crate::leaf::aux::paths::*;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use std::ffi::CString;
-
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_UNKEYED};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::am::ops_upgrade::{CR3MetaPeek, CR3RowState};
 use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::common::{
     INVALID_BLOCK_NUMBER, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
 };
+use crate::common::{SIFT_DEFAULTS_OK, SIFT_PAGE_HDR_SIZE};
 use crate::f2::ddl::sift_rs_tbl_f2_build_col_map;
 use crate::f2::defaults_paths::{CR3PathDefMeta, sift_rs_tbl_f2_paths_distinct};
 use crate::f2::vac_dml_scan::{
@@ -37,27 +23,26 @@ use crate::host::{
     sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum,
     sift_r3_stage_note_uncommitted_layout, store_open_impl,
 };
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::c_op;
-use crate::leaf::cd_op;
-use crate::leaf::d_op;
-use crate::leaf::sift_f2_pg_def_pth_op_try;
-use crate::leaf::sift_f2_pg_module_version;
-use crate::leaf::sift_f2_pg_upg_op_try;
-use crate::leaf::tbl_extra;
+pub use crate::leaf::aux::paths::*;
+use crate::leaf::{
+    CSiftF2PgIo, c_op, cd_op, d_op, sift_f2_pg_def_pth_op_try, sift_f2_pg_module_version,
+    sift_f2_pg_upg_op_try, tbl_extra,
+};
 use crate::row::orch::read_row_state_inner;
+#[allow(unused_imports)]
+use crate::types::CSiftColRemap;
 use crate::types::{
     CDefaultVal as CSiftDefaultVal, CSchemaDefaults as CSiftSchemaDefaults, CSiftF2Store,
     CSiftPartTailView, CSiftPartitionEntry, sift_host_mcxt_register_cb,
 };
-use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
-use sift_pg_base::c::sift_host_alloc;
-use sift_pg_base::c::sift_host_free;
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-use sift_pg_col::compress::{sift_colz_available, sift_colz_decompress};
-use sift_pg_core::sys::root::extent::sift_ext_vec_add;
-
-use crate::common::{SIFT_DEFAULTS_OK, SIFT_PAGE_HDR_SIZE};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
+use sift_abi::col::SIFT_COLK_GROUP;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_UNKEYED};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::BUFFER_LOCK_SHARE;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SEC_SCHEMA_DEFAULTS;
@@ -68,15 +53,16 @@ use sift_pg_base::abi::consts_shared::SIFT_DEFAULT_INT;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_DEFAULT_STR;
 use sift_pg_base::abi::consts_shared::SIFT_PT_DATA;
-
-#[allow(unused_imports)]
-use crate::types::CSiftColRemap;
-
+use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
+use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::pg::externs::sift_r3_host_rel_name;
+use sift_pg_col::compress::{sift_colz_available, sift_colz_decompress};
+use sift_pg_core::sys::root::extent::sift_ext_vec_add;
+use std::ffi::CString;
 #[inline]
 pub unsafe fn scan_rel(sc: *mut sift_abi::HostScan) -> *mut c_void {
     unsafe { *sc.cast::<*mut c_void>() }
 }
-
 unsafe extern "C" fn ops_unkeyed_cb(
     _rel: *mut c_void,
     _e: *const CSiftPartitionEntry,
@@ -85,16 +71,17 @@ unsafe extern "C" fn ops_unkeyed_cb(
     n: c_int,
     arg: *mut c_void,
 ) -> bool {
-    let u = unsafe { &mut *arg.cast::<bool>() };
-    for i in 0..n.max(0) as usize {
-        if (u32::from(unsafe { (*p.add(i)).flags }) & SIFT_PART_FLAG_UNKEYED) != 0 {
-            *u = true;
-            break;
+    unsafe {
+        let u = &mut *arg.cast::<bool>();
+        for i in 0..n.max(0) as usize {
+            if (u32::from((*p.add(i)).flags) & SIFT_PART_FLAG_UNKEYED) != 0 {
+                *u = true;
+                break;
+            }
         }
+        !*u
     }
-    !*u
 }
-
 pub unsafe fn ops_store_open_try(
     rel: *mut HostRel,
     nk: &mut c_int,
@@ -108,7 +95,6 @@ pub unsafe fn ops_store_open_try(
     *so = s;
     Ok(())
 }
-
 pub unsafe fn ops_has_unkeyed_part_try(
     rel: *mut HostRel,
     out: &mut bool,
@@ -127,7 +113,6 @@ pub unsafe fn ops_has_unkeyed_part_try(
     *out = u;
     Ok(())
 }
-
 pub unsafe fn ops_row_state_read_try(
     rel: *mut HostRel,
     tid: u64,
@@ -143,24 +128,22 @@ pub unsafe fn ops_row_state_read_try(
     };
     Ok(())
 }
-
 pub unsafe fn ops_key_leaf_info(
     st: *const c_void,
     att: c_int,
     first: &mut c_int,
     ncols: &mut c_int,
 ) -> bool {
-    let s = unsafe { &*st.cast::<CSiftF2Store>() };
-    if att < 1 || att > s.natts || s.path_first.is_null() {
-        return false;
-    }
     unsafe {
+        let s = &*st.cast::<CSiftF2Store>();
+        if att < 1 || att > s.natts || s.path_first.is_null() {
+            return false;
+        }
         *first = *s.path_first.add(att as usize);
         *ncols = s.ncols;
+        true
     }
-    true
 }
-
 pub unsafe fn ops_leaf_top_key(
     st: *const c_void,
     leaf: c_int,
@@ -168,15 +151,13 @@ pub unsafe fn ops_leaf_top_key(
     k: &mut *const c_char,
     kl: &mut c_int,
 ) -> bool {
-    let s = unsafe { &*st.cast::<CSiftF2Store>() };
     unsafe {
+        let s = &*st.cast::<CSiftF2Store>();
         *att = c_int::from(*s.leaf_attno.add(leaf as usize));
         sift_f2_def_top_key(s.path_def.add(leaf as usize).cast(), k, kl)
     }
 }
-
 /* ---- Upgrade host hooks ---- */
-
 pub unsafe fn upg_open_try(relid: u32, ro: *mut *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_f2_pg_upg_op_try(
@@ -190,11 +171,9 @@ pub unsafe fn upg_open_try(relid: u32, ro: *mut *mut HostRel, err: *mut SiftErrB
         )
     }
 }
-
 pub unsafe fn upg_module_version() -> *const c_char {
     unsafe { sift_f2_pg_module_version() }
 }
-
 pub unsafe fn upg_peek_try(
     rel: *mut HostRel,
     out: &mut CR3MetaPeek,
@@ -208,7 +187,6 @@ pub unsafe fn upg_peek_try(
     };
     Ok(())
 }
-
 pub unsafe fn upg_resolve_major_try(
     rel: *mut HostRel,
     out: &mut u16,
@@ -219,7 +197,6 @@ pub unsafe fn upg_resolve_major_try(
     *out = maj as u16;
     Ok(())
 }
-
 pub unsafe fn upg_corrupt_try(
     rel: *mut HostRel,
     msg: *const c_char,
@@ -240,7 +217,6 @@ pub unsafe fn upg_corrupt_try(
         })
     }
 }
-
 fn fmt_size_pretty(bytes: u64) -> String {
     let limit = 10 * 1024u64;
     if bytes < limit {
@@ -260,27 +236,26 @@ fn fmt_size_pretty(bytes: u64) -> String {
     }
     format!("{} TB", (gb + 512) / 1024)
 }
-
 use crate::host::sift_r3_host_pstrdup_in_cur;
-
 pub unsafe fn upg_left_as_is_try(
     rel: *mut HostRel,
     why: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let (rname, w) = unsafe { (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(why)) };
-    if let Ok(msg) = CString::new(format!("sift_table \"{rname}\" {w}")) {
-        unsafe { sift_tbl_f2_pg_log(18, msg.as_ptr()) };
+    unsafe {
+        let (rname, w) = (cstr_str(sift_r3_host_rel_name(rel)), cstr_str(why));
+        if let Ok(msg) = CString::new(format!("sift_table \"{rname}\" {w}")) {
+            sift_tbl_f2_pg_log(18, msg.as_ptr());
+        }
+        c_op(
+            35,
+            &mut CSiftF2PgIo {
+                p1: rel.cast(),
+                b0: true,
+                ..Default::default()
+            },
+        )
     }
-    c_op(
-        35,
-        &mut CSiftF2PgIo {
-            p1: rel.cast(),
-            b0: true,
-            ..Default::default()
-        },
-    )
 }
-
 pub unsafe fn upg_execute_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     let oid = crate::leaf::rel_id(rel);
     let name = unsafe { cstr_str(sift_r3_host_rel_name(rel)) }.to_owned();
@@ -325,12 +300,10 @@ pub unsafe fn upg_execute_try(rel: *mut HostRel) -> Result<(), sift_host::SiftEr
     }
     Ok(())
 }
-
 pub(crate) fn damage_other(message: &str) -> SiftError {
     let msg = std::ffi::CString::new(message).unwrap_or_default();
     unsafe { aux_damage_other_try(msg.as_ptr()) }.expect_err("SIFT_DAMAGE_OTHER_DATA raises ERROR")
 }
-
 unsafe fn aux_damage_other_try(msg: *const c_char) -> Result<(), sift_host::SiftError> {
     cd_op(
         2,
@@ -342,9 +315,7 @@ unsafe fn aux_damage_other_try(msg: *const c_char) -> Result<(), sift_host::Sift
         },
     )
 }
-
 /* ---- Defaults & Paths host hooks ---- */
-
 fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {
     let n = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
         sift_f2_pg_def_pth_op_try(
@@ -363,36 +334,34 @@ fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {
     })?;
     Ok(n as c_int)
 }
-
 pub unsafe fn def_natts(rel: *mut HostRel) -> c_int {
     rel_natts(rel).unwrap_or(0)
 }
-
 fn leaf_is_path(s: &CSiftF2Store, leaf: c_int) -> bool {
     !s.path_def.is_null() && !unsafe { (*s.path_def.add(leaf as usize)).path }.is_null()
 }
-
 fn plain_varlena(s: *const u8, len: u32) -> bool {
-    if s.is_null() || len < 1 {
-        return false;
-    }
-    let b0 = unsafe { *s };
-    if (b0 & 0x01) != 0 {
-        if b0 == 0x01 {
+    unsafe {
+        if s.is_null() || len < 1 {
             return false;
         }
-        return ((b0 >> 1) as u32) == len;
+        let b0 = *s;
+        if (b0 & 0x01) != 0 {
+            if b0 == 0x01 {
+                return false;
+            }
+            return ((b0 >> 1) as u32) == len;
+        }
+        if len < 4 {
+            return false;
+        }
+        let hdr = *s.cast::<u32>();
+        if (hdr & 0x03) == 0x02 {
+            return false;
+        }
+        (hdr >> 2) == len
     }
-    if len < 4 {
-        return false;
-    }
-    let hdr = unsafe { *s.cast::<u32>() };
-    if (hdr & 0x03) == 0x02 {
-        return false;
-    }
-    (hdr >> 2) == len
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn def_attach_scan_try(
     rel: *mut HostRel,
@@ -402,7 +371,6 @@ pub unsafe fn def_attach_scan_try(
     bad_txt: &mut *const c_char,
     enc_fail: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let store = &mut *store_p;
         let old = sift_r3_mcxt_switch(store.cx);
@@ -498,7 +466,6 @@ pub unsafe fn def_attach_scan_try(
         res
     }
 }
-
 pub unsafe fn def_build_col_remap_try(
     store_p: *const crate::types::CSiftF2Store,
     rel: *mut HostRel,
@@ -506,7 +473,6 @@ pub unsafe fn def_build_col_remap_try(
     cx: *mut sift_abi::HostMemCtx,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let m_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_rs_tbl_f2_build_col_map(store_p, rel, part, cx, output, eb)
@@ -517,8 +483,7 @@ pub unsafe fn def_build_col_remap_try(
         }
         let store = &*store_p;
         let m = &*m_raw.cast::<CSiftF2ColMap>();
-        let mut slen = 0u64;
-        let mut bytes = ptr::null_mut();
+        let (mut slen, mut bytes) = (0u64, ptr::null_mut());
         sift_r3_part_read_section(rel, part, SEC_SCHEMA_DEFAULTS, &mut slen, &mut bytes)?;
         if !bytes.is_null() {
             let mut pd = ptr::null_mut();
@@ -558,7 +523,6 @@ pub unsafe fn def_build_col_remap_try(
                     sift_r3_rs_num64_datum(e.i, sc, &mut num_d)?;
                 } else {
                     let cur_cx = sift_r3_mcxt_current();
-
                     sift_pg_base::host_result!(sift_r3_rs_num64_exc_datum(
                         e.s.cast(),
                         e.slen,
@@ -615,7 +579,7 @@ pub unsafe fn def_build_col_remap_try(
             }
             let none: CSiftSchemaDefaults = zeroed();
             let cat = (*tbl_extra(store_p)).defaults.cast::<CSiftSchemaDefaults>();
-            let mut bad: i16 = 0;
+            let mut bad = 0i16;
             let chk = sift_defaults_check(pd, if cat.is_null() { &none } else { cat }, &mut bad);
             sift_defaults_free(pd);
             if chk != SIFT_DEFAULTS_OK {
@@ -665,7 +629,6 @@ pub unsafe fn def_build_col_remap_try(
                 break;
             }
         }
-
         *rp.cast::<CSiftColRemap>() = CSiftColRemap {
             ncols: c_int::from(m.cur_ncols),
             _pad0: 0,
@@ -676,7 +639,6 @@ pub unsafe fn def_build_col_remap_try(
             _pad1: [0; 7],
         };
         *out = rp;
-
         Ok(())
     }
 }

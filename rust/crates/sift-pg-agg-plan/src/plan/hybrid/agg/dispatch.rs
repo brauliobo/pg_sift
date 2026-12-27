@@ -1,9 +1,5 @@
-//! Split implementation submodule for `hybrid_agg`.
-
 use super::*;
-
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match entry {
             260 => {
@@ -141,7 +137,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let ncols = fio_out[2] as usize;
                     let fcols = opt_slice(cols_p as usize as *const CSiftAggFoldCol, ncols);
                     let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
-
                     (*ptr).gcx = gcx;
                     (*ptr).batch_cx = batch_cx;
                     (*ptr).ran = true;
@@ -149,7 +144,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     (*ptr).fold = fold;
                     (*ptr).scored = reads_score;
                     (*ptr).leaves = leaves;
-
                     if hybrid_bind(sh)? {
                         fold_rows(sh, ptr, cols_p, ncols)?;
                     }
@@ -480,19 +474,15 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             fio_out[2] as usize,
                         );
                         let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
-
                         (*ptr).fold = fold;
                         (*ptr).leaves = leaves;
-
                         let _ = s1_exec_q(1, es_query_cxt, 0, 0, 0, 7)?;
                         if !hybrid_bind(sh)? {
                             let _ = s1_exec_6(50, [sh, ops, 1, fold, 0, 0], 22, 0)?;
                             let _ = s1_exec_q(1, gcx, 0, 0, 0, 2)?;
                             let _ = s1_exec_q(1, old_cx, 0, 0, 0, 7)?;
-
                             (*ptr).par_empty = true;
                             (*ptr).fold = 0;
-
                             return Ok(());
                         }
                         hybrid_open_visibility(sh)?;
@@ -522,7 +512,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             13,
                             0,
                         )?[0];
-
                         (*ptr).recheck_all = recheck_all;
                         (*ptr).run = run;
                     } else if par_empty {
@@ -546,10 +535,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let _ = s1_exec_6(50, [sh, run, 3, 2, 0, 0], 15, 0)?;
                     let _ = s1_exec_6(50, [sh, 15, it, 0, 0, 0], 29, 0)?;
                     let _ = s1_exec_6(50, [sh, ops, 1, fold, 0, 0], 22, 0)?;
-
                     (*ptr).agg_it = 0;
                     (*ptr).fold = 0;
-
                     let _ = s1_exec_q(1, gcx, 0, 0, 0, 2)?;
                     let _ = s1_exec_q(1, old_cx, 0, 0, 0, 7)?;
                 }
@@ -570,7 +557,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     if let Some((lo, hi)) = res {
                         *(r.a[1] as usize as *mut u32) = lo;
                         *(r.a[2] as usize as *mut u32) = hi;
-
                         r.out[0] = 1;
                     }
                 }
@@ -595,7 +581,6 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             r.a[2] as usize as *mut u64,
                             SIFT_OFFMASK_WORDS,
                         );
-
                         r.out[0] = 1;
                     }
                 }

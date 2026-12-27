@@ -1,12 +1,3 @@
-//! Live C-ABI cutover for OSA `mode()` and parallel OSA ship (`src/agg/osa/{mode,ship}.h`).
-
-use crate::plan::node::ca::{self, Request};
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_log};
 use crate::hooks::sift_cache_cx_bytes;
 use crate::hooks::{
@@ -15,20 +6,21 @@ use crate::hooks::{
     osa_ship_new_inner, osa_ship_note_pair_inner, osa_ship_pos_get_inner, osa_ship_pos_set_inner,
     osa_ship_take_hdr_inner,
 };
-use sift_pg_agg_abi::acc::{CAggAcc, CSiftHugeBytes};
-use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
-
+use crate::plan::node::ca::{self, Request};
 use crate::plan::node::{
     FLOAT8OID, OwnedSlot, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_out,
     rs_void,
 };
 use crate::plan::spill::ht::buffile_tell;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_agg_abi::acc::{CAggAcc, CSiftHugeBytes};
+use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
 const F_MODE: u32 = 3984;
 const OSA_RECORD_BYTES: usize = 64 * 1024;
-
 /* ---- 7. OSA mode & ship (agg/osa/{mode,ship}.h) ---- */
-
 #[derive(Debug)]
 pub struct RsAggMode {
     cx: *mut HostMemCtx,
@@ -39,22 +31,18 @@ pub struct RsAggMode {
     tbl: *mut c_void,
     own: *mut OwnedSlot,
 }
-
 unsafe extern "C" fn drop_osa_mode_cb(p: *mut c_void) {
     unsafe { osa_mode_drop_inner(p) };
 }
-
 unsafe extern "C" fn drop_osa_ship_cb(p: *mut c_void) {
     unsafe { osa_ship_drop_inner(p) };
 }
-
 struct ModeCbCtx {
     m: *mut RsAggMode,
     agen: *mut c_void,
     ga: *mut c_void,
     accs: *mut *mut CAggAcc,
 }
-
 #[inline]
 fn mode_canonical(m: &RsAggMode, v: usize) -> usize {
     if m.typid != FLOAT8OID {
@@ -62,7 +50,6 @@ fn mode_canonical(m: &RsAggMode, v: usize) -> usize {
     }
     osa_mode_canonical_f8(v as u64) as usize
 }
-
 unsafe extern "C" fn mode_cb(
     arg: *mut c_void,
     op: u32,
@@ -74,10 +61,8 @@ unsafe extern "C" fn mode_cb(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            // SAFETY: `arg` points to stack `ModeCbCtx`.
             let ctx = &*arg.cast::<ModeCbCtx>();
-            let m = &*ctx.m;
-            let mut res = 0u64;
+            let (m, mut res) = (&*ctx.m, 0u64);
             match op {
                 1 => {
                     let mut ca = ca::ImageHash::default();
@@ -148,7 +133,6 @@ unsafe extern "C" fn mode_cb(
         })
     }
 }
-
 fn ga_mode_info(ga: *mut c_void) -> Result<ca::GenInfo, SiftError> {
     let a = ca::GenInfo {
         oid0: 8,
@@ -159,7 +143,6 @@ fn ga_mode_info(ga: *mut c_void) -> Result<ca::GenInfo, SiftError> {
     .run()?;
     Ok(a)
 }
-
 pub unsafe extern "C" fn agg_mode_new(
     ga: *mut c_void,
     cx: *mut HostMemCtx,
@@ -167,14 +150,10 @@ pub unsafe extern "C" fn agg_mode_new(
 ) -> *mut RsAggMode {
     rs_out(|| {
         let info = ga_mode_info(ga)?;
-        // info.oid1=aggfnoid, info.index1=nargs, info.flag0=arg0_varies, info.oid2=arg0_typid,
-        // info.oid3=inputcollid, info.oid4=sortop
         if info.oid1 != F_MODE || info.index1 != 1 || !info.flag0 {
             return Ok(ptr::null_mut());
         }
-        let typid = info.oid2;
-        let collid = info.oid3;
-        let sortop = info.oid4;
+        let (typid, collid, sortop) = (info.oid2, info.oid3, info.oid4);
         let tc = ca::Type {
             oid0: typid,
             ..Default::default()
@@ -211,65 +190,54 @@ pub unsafe extern "C" fn agg_mode_new(
         Ok(m)
     })
 }
-
 fn mode_free_res(m: *mut RsAggMode) {
-    if m.is_null() {
-        return;
-    }
-    let (own, cx) = unsafe { ((*m).own, (*m).cx) };
     unsafe {
+        if m.is_null() {
+            return;
+        }
+        let (own, cx) = ((*m).own, (*m).cx);
         owned_drop(own);
         sift_r3_mcxt_delete(cx);
+        pg_free(m.cast());
     }
-    pg_free(m.cast());
 }
-
 pub unsafe extern "C" fn agg_mode_free(m: *mut RsAggMode) {
     mode_free_res(m);
 }
-
-fn mode_spill_res(ga: *mut c_void) -> Result<(), SiftError> {
-    let info = ga_mode_info(ga)?;
-    let m = info.arg1.cast::<RsAggMode>();
-    let mut ctx = ModeCbCtx {
-        m,
+fn mode_context(ga: *mut c_void) -> Result<ModeCbCtx, SiftError> {
+    Ok(ModeCbCtx {
+        m: ga_mode_info(ga)?.arg1.cast(),
         agen: ptr::null_mut(),
         ga,
         accs: ptr::null_mut(),
-    };
-    let tbl = unsafe { (*m).tbl };
-    unsafe { osa_mode_spill_run(tbl, (&raw mut ctx).cast(), mode_cb) }?;
-    mode_free_res(m);
-    let mut clr = ca::GenInfo::default();
-    clr.oid0 = 8;
-    clr.index0 = 2;
-    clr.arg0 = ga;
-    clr.arg1 = ptr::null_mut();
-    clr.execute()
+    })
 }
-
-pub unsafe fn agg_mode_spill(ga: *mut c_void) {
-    rs_void(|| mode_spill_res(ga));
+fn mode_spill_res(ga: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        let mut ctx = mode_context(ga)?;
+        let m = ctx.m;
+        let tbl = (*m).tbl;
+        (osa_mode_spill_run(tbl, (&raw mut ctx).cast(), mode_cb))?;
+        mode_free_res(m);
+        let mut clr = ca::GenInfo::default();
+        clr.oid0 = 8;
+        clr.index0 = 2;
+        clr.arg0 = ga;
+        clr.arg1 = ptr::null_mut();
+        clr.execute()
+    }
 }
-
 fn mode_take_count_res(
     ga: *mut c_void,
     sid: u32,
     value: usize,
     count: i64,
 ) -> Result<bool, SiftError> {
-    let info = ga_mode_info(ga)?;
-    let m = info.arg1.cast::<RsAggMode>();
-    let mut ctx = ModeCbCtx {
-        m,
-        agen: ptr::null_mut(),
-        ga,
-        accs: ptr::null_mut(),
-    };
-    let tbl = unsafe { (*m).tbl };
-    let mut kept = false;
     unsafe {
-        osa_mode_count_run(
+        let mut ctx = mode_context(ga)?;
+        let m = ctx.m;
+        let (tbl, mut kept) = ((*m).tbl, false);
+        (osa_mode_count_run(
             tbl,
             (&raw mut ctx).cast(),
             mode_cb,
@@ -277,42 +245,36 @@ fn mode_take_count_res(
             value as u64,
             count,
             &mut kept,
-        )
-    }?;
-    if kept {
-        return Ok(true);
+        ))?;
+        if kept {
+            return Ok(true);
+        }
+        let msg = b"sift: mode() moved to a tuplesort";
+        sift_host_log(0, msg.as_ptr(), msg.len());
+        mode_spill_res(ga)?;
+        Ok(false)
     }
-    let msg = b"sift: mode() moved to a tuplesort";
-    unsafe { sift_host_log(0, msg.as_ptr(), msg.len()) };
-    mode_spill_res(ga)?;
-    Ok(false)
 }
-
-pub unsafe fn agg_mode_take_count(ga: *mut c_void, sid: u32, value: usize, count: i64) -> bool {
-    rs_out(|| mode_take_count_res(ga, sid, value, count))
-}
-
 pub unsafe extern "C" fn agg_mode_take(ga: *mut c_void, sid: u32, value: usize) -> bool {
     rs_out(|| mode_take_count_res(ga, sid, value, 1))
 }
-
 pub unsafe extern "C" fn agg_mode_finish(
     agen: *mut c_void,
     ga: *mut c_void,
     accs: *mut *mut CAggAcc,
     nsid: u32,
 ) {
-    rs_void(|| {
-        let info = ga_mode_info(ga)?;
-        let m = info.arg1.cast::<RsAggMode>();
-        let mut ctx = ModeCbCtx { m, agen, ga, accs };
-        let tbl = unsafe { (*m).tbl };
-        unsafe { osa_mode_finish_run(tbl, (&raw mut ctx).cast(), mode_cb, nsid) }
-    });
+    unsafe {
+        rs_void(|| {
+            let info = ga_mode_info(ga)?;
+            let m = info.arg1.cast::<RsAggMode>();
+            let mut ctx = ModeCbCtx { m, agen, ga, accs };
+            let tbl = (*m).tbl;
+            osa_mode_finish_run(tbl, (&raw mut ctx).cast(), mode_cb, nsid)
+        });
+    }
 }
-
 /* ---- OSA ship ---- */
-
 struct RsOsaHeld {
     cx: *mut HostMemCtx,
     pairs: *mut HostBufFile,
@@ -321,7 +283,6 @@ struct RsOsaHeld {
     rs: *mut c_void,
     own: *mut OwnedSlot,
 }
-
 pub unsafe extern "C" fn sift_agg_osa_shippable(a: *const c_void) -> bool {
     rs_out(|| {
         let ca = ca::Eval {
@@ -333,7 +294,6 @@ pub unsafe extern "C" fn sift_agg_osa_shippable(a: *const c_void) -> bool {
         Ok(ca.flag0)
     })
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_osa_hold_pair(
     arg: *mut c_void,
@@ -341,7 +301,6 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
     value: usize,
     count: i64,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         rs_void(|| {
             let h = &mut *arg.cast::<RsOsaHeld>();
@@ -363,7 +322,6 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
             let len = sa.oid0;
             let write_res: Result<(), SiftError> = (|| {
                 sift_pg_base::c::buffile_write(h.pairs, (&raw const count).cast::<u8>(), 8)?;
-
                 sift_pg_base::c::buffile_write(h.pairs, (&raw const len).cast::<u8>(), 4)?;
                 sift_pg_base::c::buffile_write(h.pairs, buf, len as usize)
             })();
@@ -372,38 +330,37 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
-    rs_void(|| {
-        let info = ga_mode_info(ga)?;
-        let nsid = info.oid5;
-        if nsid == 0 {
-            return Ok(());
-        }
-        let ginfo = ca::GenInfo {
-            oid0: 8,
-            arg0: agen,
-            flag1: true,
-            ..Default::default()
-        }
-        .run()?;
-        let cx = pg_mcxt_create(0, ginfo.arg1.cast(), c"sift agg ordered-set inputs held")?;
-        let old = unsafe { sift_r3_mcxt_switch(cx) };
-        let res: Result<(), SiftError> = (|| {
-            let h = pg_alloc_cx(cx, size_of::<RsOsaHeld>(), align_of::<RsOsaHeld>(), true)?
-                .cast::<RsOsaHeld>();
-            let pairs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_host_buffile_create_temp(false, output, eb)
-            })?;
-            let rs = osa_ship_new_inner(nsid);
-            let own = own_in_cx(cx, rs, drop_osa_ship_cb)?;
-            let tc = ca::Type {
-                oid0: info.oid2,
+    unsafe {
+        rs_void(|| {
+            let info = ga_mode_info(ga)?;
+            let nsid = info.oid5;
+            if nsid == 0 {
+                return Ok(());
+            }
+            let ginfo = ca::GenInfo {
+                oid0: 8,
+                arg0: agen,
+                flag1: true,
                 ..Default::default()
             }
             .run()?;
-            unsafe {
+            let cx = pg_mcxt_create(0, ginfo.arg1.cast(), c"sift agg ordered-set inputs held")?;
+            let old = sift_r3_mcxt_switch(cx);
+            let res: Result<(), SiftError> = (|| {
+                let h = pg_alloc_cx(cx, size_of::<RsOsaHeld>(), align_of::<RsOsaHeld>(), true)?
+                    .cast::<RsOsaHeld>();
+                let pairs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    sift_host_buffile_create_temp(false, output, eb)
+                })?;
+                let rs = osa_ship_new_inner(nsid);
+                let own = own_in_cx(cx, rs, drop_osa_ship_cb)?;
+                let tc = ca::Type {
+                    oid0: info.oid2,
+                    ..Default::default()
+                }
+                .run()?;
                 *h = RsOsaHeld {
                     cx,
                     pairs,
@@ -412,21 +369,20 @@ pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
                     rs,
                     own,
                 };
-            }
-            crate::plan::node::snapshot::hold_pairs(ga, h.cast())?;
-            if !info.arg1.is_null() {
-                mode_spill_res(ga)?;
-            }
-            let mut ea = ca::Each::default();
-            ea.arg0 = ga;
-            ea.arg1 = h.cast();
-            ea.execute()
-        })();
-        unsafe { sift_r3_mcxt_switch(old) };
-        res
-    });
+                crate::plan::node::snapshot::hold_pairs(ga, h.cast())?;
+                if !info.arg1.is_null() {
+                    mode_spill_res(ga)?;
+                }
+                let mut ea = ca::Each::default();
+                ea.arg0 = ga;
+                ea.arg1 = h.cast();
+                ea.execute()
+            })();
+            sift_r3_mcxt_switch(old);
+            res
+        });
+    }
 }
-
 pub unsafe extern "C" fn agg_osa_put(
     ga: *mut c_void,
     sid: u32,
@@ -497,105 +453,98 @@ pub unsafe extern "C" fn agg_osa_put(
         Ok(left > 0)
     })
 }
-
 pub unsafe extern "C" fn agg_osa_take(
     agen: *mut c_void,
     ga: *mut c_void,
     dst: *mut CAggAcc,
     mut tail: *const c_char,
 ) -> *const c_char {
-    rs_out(|| {
-        let info = ga_mode_info(ga)?;
-        let ginfo = ca::GenInfo {
-            oid0: 8,
-            arg0: agen,
-            flag1: true,
-            ..Default::default()
-        }
-        .run()?;
-        let tmp_ec = ginfo.arg2;
-        let tmp_ptm = ginfo.arg3;
-
-        let mut v1 = unsafe { (*dst).v1 } as u64;
-        let mut nsid = info.oid5;
-        let mut sid = 0u32;
-        let npairs =
-            unsafe { osa_ship_take_hdr_inner(tail.cast::<u8>(), &mut v1, &mut nsid, &mut sid) };
-        unsafe { (*dst).v1 = v1 as i64 };
-        let mut sn = ca::GenInfo::default();
-        sn.oid0 = 8;
-        sn.index0 = 4;
-        sn.arg0 = ga;
-        sn.oid5 = nsid;
-        sn.execute()?;
-        tail = unsafe { tail.add(4) };
-        for _ in 0..npairs {
-            sift_pg_base::pg::check_interrupts()?;
-            let old = unsafe { sift_r3_mcxt_switch(tmp_ptm.cast::<HostMemCtx>()) };
-            let step: Result<(), SiftError> = (|| {
-                let mut count = 0i64;
-                let mut len = 0u32;
-                unsafe {
+    unsafe {
+        rs_out(|| {
+            let info = ga_mode_info(ga)?;
+            let ginfo = ca::GenInfo {
+                oid0: 8,
+                arg0: agen,
+                flag1: true,
+                ..Default::default()
+            }
+            .run()?;
+            let (tmp_ec, tmp_ptm) = (ginfo.arg2, ginfo.arg3);
+            let mut v1 = ((*dst).v1) as u64;
+            let (mut nsid, mut sid) = (info.oid5, 0u32);
+            let npairs = osa_ship_take_hdr_inner(tail.cast::<u8>(), &mut v1, &mut nsid, &mut sid);
+            (*dst).v1 = v1 as i64;
+            let mut sn = ca::GenInfo::default();
+            sn.oid0 = 8;
+            sn.index0 = 4;
+            sn.arg0 = ga;
+            sn.oid5 = nsid;
+            sn.execute()?;
+            tail = tail.add(4);
+            for _ in 0..npairs {
+                sift_pg_base::pg::check_interrupts()?;
+                let old = sift_r3_mcxt_switch(tmp_ptm.cast::<HostMemCtx>());
+                let step: Result<(), SiftError> = (|| {
+                    let (mut count, mut len) = (0i64, 0u32);
                     ptr::copy_nonoverlapping(tail.cast::<u8>(), (&raw mut count).cast::<u8>(), 8);
                     ptr::copy_nonoverlapping(
                         tail.cast::<u8>().add(8),
                         (&raw mut len).cast::<u8>(),
                         4,
                     );
-                }
-                let ra = ca::Serialize {
-                    oid0: 1,
-                    arg0: unsafe { tail.add(12) }.cast_mut().cast(),
-                    ..Default::default()
-                }
-                .run()?;
-                let value = ra.value0 as usize;
-                unsafe { (*dst).aux += count };
-                let cur_mode = ga_mode_info(ga)?.arg1;
-                let taken = if !cur_mode.is_null() {
-                    mode_take_count_res(ga, sid, value, count)?
-                } else {
-                    false
-                };
-                if !taken {
-                    let mut pa = ca::Weighted::default();
-                    pa.arg0 = ga;
-                    pa.oid1 = sid;
-                    pa.value0 = value as u64;
-                    pa.flag0 = false;
-                    pa.number0 = count;
-                    pa.execute()?;
-                }
-                tail = unsafe { tail.add(12 + (len as usize)) };
-                Ok(())
-            })();
-            unsafe { sift_r3_mcxt_switch(old) };
-            crate::plan::node::reset_expr(tmp_ec)?;
-            step?;
-        }
-        Ok(tail)
-    })
+                    let ra = ca::Serialize {
+                        oid0: 1,
+                        arg0: tail.add(12).cast_mut().cast(),
+                        ..Default::default()
+                    }
+                    .run()?;
+                    let value = ra.value0 as usize;
+                    (*dst).aux += count;
+                    let cur_mode = ga_mode_info(ga)?.arg1;
+                    let taken = if !cur_mode.is_null() {
+                        mode_take_count_res(ga, sid, value, count)?
+                    } else {
+                        false
+                    };
+                    if !taken {
+                        let mut pa = ca::Weighted::default();
+                        pa.arg0 = ga;
+                        pa.oid1 = sid;
+                        pa.value0 = value as u64;
+                        pa.flag0 = false;
+                        pa.number0 = count;
+                        pa.execute()?;
+                    }
+                    tail = tail.add(12 + (len as usize));
+                    Ok(())
+                })();
+                sift_r3_mcxt_switch(old);
+                crate::plan::node::reset_expr(tmp_ec)?;
+                step?;
+            }
+            Ok(tail)
+        })
+    }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_release(ga: *mut c_void) {
-    rs_void(|| {
-        let info = ga_mode_info(ga)?;
-        if info.arg2.is_null() {
-            return Ok(());
-        }
-        let h = unsafe { &*info.arg2.cast::<RsOsaHeld>() };
-        let (own, pairs, cx) = (h.own, h.pairs, h.cx);
-        unsafe {
+    unsafe {
+        rs_void(|| {
+            let info = ga_mode_info(ga)?;
+            if info.arg2.is_null() {
+                return Ok(());
+            }
+            let h = &*info.arg2.cast::<RsOsaHeld>();
+            let (own, pairs, cx) = (h.own, h.pairs, h.cx);
             owned_drop(own);
             sift_host_buffile_close(pairs);
             sift_r3_mcxt_delete(cx);
-        }
-        let mut sh = ca::GenInfo::default();
-        sh.oid0 = 8;
-        sh.index0 = 3;
-        sh.arg0 = ga;
-        sh.arg1 = ptr::null_mut();
-        sh.execute()
-    });
+            let mut sh = ca::GenInfo::default();
+            sh.oid0 = 8;
+            sh.index0 = 3;
+            sh.arg0 = ga;
+            sh.arg1 = ptr::null_mut();
+            sh.execute()
+        });
+    }
 }

@@ -1,15 +1,4 @@
-//! Format 1 column segment core reader (`src/col/f1/seg/seg.c` part 1:
-//! `seg_read`, `sift_cseg_open/close`, unit directory/read/view/plan, directory helpers, liveness).
-
-use crate::common::host_out;
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_host::SiftError;
-
+pub use crate::abi::bm::SIFT_COL_FORMAT_CONN;
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_SCOPE,
     SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_TWOHOP, SIFT_COL_FORMAT_VERS, SIFT_COL_FORMAT_WIDE,
@@ -18,7 +7,9 @@ use crate::abi::bm::{
     SIFT_SEG_SCOPE, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSegHeaderDataC, VersHeaderC,
     VersUnitC, ZoneArraysC, sift_r3_mcxt_create, sift_r3_mcxt_switch,
 };
+pub use crate::abi::consts_shared::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ};
 use crate::bm25::SiftSegEntry;
+use crate::common::host_out;
 use crate::common::{align8, align8_u64};
 use crate::core::unit::sift_cunit_head_need;
 use crate::core::unit_read::sift_cunit_parse_head;
@@ -33,13 +24,15 @@ use crate::seg::{
 };
 use crate::table::col::dict::SiftCDictC;
 use crate::table::host_helpers::host_alloc;
-
-pub use crate::abi::bm::SIFT_COL_FORMAT_CONN;
-pub use crate::abi::consts_shared::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ};
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub const SIFT_COL_UNIT_HEAD: u64 = 2048;
 pub use crate::consts::SIFT_CUNIT_UNKNOWN;
 use crate::consts::{SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC};
-
 /// C-ABI mirror of `SiftSrRange` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -47,16 +40,13 @@ pub struct SiftSrRangeC {
     pub off: u64,
     pub len: u64,
 }
-
 use crate::table::col::api::{sift_cschema_nconn, sift_cschema_nscope, sift_cschema_parse};
-
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_test_seg_flip_at: u64;
     #[cfg(feature = "testing")]
     static mut sift_test_seg_flip_mask: u8;
 }
-
 pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_dir_copy, sift_r3_dir_read, sift_r3_dir_segs, sift_r3_dir_set_nsegs,
     sift_r3_live_dirty_scan, sift_r3_live_ndead, sift_r3_sr_read_ranges,
@@ -66,27 +56,22 @@ use crate::leaf::segment_callbacks::{
     sift_r3_live_init_check, sift_r3_release_live_pin, sift_r3_seg_read_header_used,
     sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,
 };
-
 #[inline]
 fn seg_is_keyed(e: &SiftSegEntry) -> bool {
     (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED
 }
-
 #[inline]
 pub(crate) fn seg_is_scope(e: &SiftSegEntry) -> bool {
     (e.flags & SIFT_SEG_SCOPE) != 0
 }
-
 pub(crate) unsafe fn seg_read_stream_impl(
     seg: *mut SiftColSegmentC,
     off: u64,
     len: usize,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: reads `len` bytes in chunks via `sift_sr_get` and unlocks stream reader.
     unsafe { host_result!(sift_r3_sr_get_copy(seg, off, len, dst)) }?;
     #[cfg(feature = "testing")]
-    // SAFETY: testing flip hook.
     unsafe {
         let corrupt_at = sift_test_seg_flip_at;
         if corrupt_at != u64::MAX && corrupt_at >= off && (corrupt_at - off) < (len as u64) {
@@ -95,7 +80,6 @@ pub(crate) unsafe fn seg_read_stream_impl(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn seg_read_impl(
     seg: *mut SiftColSegmentC,
     off: u64,
@@ -104,16 +88,13 @@ pub(crate) unsafe fn seg_read_impl(
 ) -> Result<(), SiftError> {
     if head_cached() {
         let mut copied = false;
-        // SAFETY: checks header mirror cache first.
         unsafe { sift_rs_seg_mirror_copy(seg, off, len, dst.cast(), &mut copied) }?;
         if copied {
             return Ok(());
         }
     }
-    // SAFETY: reads from stream.
     unsafe { seg_read_stream_impl(seg, off, len, dst) }
 }
-
 fn read_tail_u32_pair(
     schema: &[u8],
     end: &mut usize,
@@ -128,14 +109,12 @@ fn read_tail_u32_pair(
     let t1 = u32::from_ne_bytes([schema[e + 4], schema[e + 5], schema[e + 6], schema[e + 7]]);
     Ok((t0, t1))
 }
-
 fn head_stamps(
     seg: &SiftColSegmentC,
     hd: &mut SegHeadC,
     schema: &[u8],
     mut end: usize,
 ) -> Result<usize, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nconn = sift_cschema_nconn(hd.schema) as usize;
         let nscope = sift_cschema_nscope(hd.schema) as usize;
@@ -191,25 +170,21 @@ fn head_stamps(
                 hd.conn.as_mut_ptr().cast::<u8>(),
                 nconn * stamp_sz,
             );
-
             end += nconn * stamp_sz;
         }
         for (s, &cnt) in counts.iter().enumerate().take(nscope) {
             let c = cnt as usize;
-
             ptr::copy_nonoverlapping(
                 schema.as_ptr().add(end),
                 hd.scope[s].as_mut_ptr().cast::<u8>(),
                 c * stamp_sz,
             );
-
             hd.scope_journals[s] = c as c_int;
             end += c * stamp_sz;
         }
         Ok(start)
     }
 }
-
 fn head_cut(hd: &mut SegHeadC, schema: &[u8], mut end: usize) -> Result<(), SiftError> {
     let (tail0, tail1) = read_tail_u32_pair(
         schema,
@@ -227,7 +202,6 @@ fn head_cut(hd: &mut SegHeadC, schema: &[u8], mut end: usize) -> Result<(), Sift
     }
     end -= (tail0 as usize) * 2;
     hd.ncut = tail0 as c_int;
-    // SAFETY: `hd.schema` is valid.
     let ncols = unsafe { (*hd.schema).ncols };
     for i in 0..(tail0 as usize) {
         let o = end + i * 2;
@@ -241,12 +215,10 @@ fn head_cut(hd: &mut SegHeadC, schema: &[u8], mut end: usize) -> Result<(), Sift
     }
     Ok(())
 }
-
 unsafe fn head_read(
     seg: *mut SiftColSegmentC,
     cx: *mut HostMemCtx,
 ) -> Result<*mut SegHeadC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let sr = &*seg;
         let h = &*sr.hdr;
@@ -259,7 +231,6 @@ unsafe fn head_read(
         let hdr_ref = &mut *hd;
         hdr_ref.hdrlen = hdrlen;
         hdr_ref.hdr = hcopy;
-
         let slen = h.dictroot_off as usize;
         let mut schema_buf = vec![0u8; slen];
         seg_read_impl(seg, docmap.off, slen, schema_buf.as_mut_ptr())?;
@@ -310,11 +281,9 @@ unsafe fn head_read(
             head_cut(hdr_ref, &schema_buf, rem_slen)?;
         }
         drop(schema_buf);
-
         let nsb = h.dictroot_n as usize;
         let dir_bytes = nsb * size_of::<SiftColSBRefC>();
         let dir: *mut SiftColSBRefC = host_alloc(cx, dir_bytes.max(1), 8, false).cast();
-
         seg_read_impl(
             seg,
             docmap.off + align8_u64(h.dictroot_off),
@@ -356,13 +325,11 @@ unsafe fn head_read(
         Ok(hd)
     }
 }
-
 pub(crate) unsafe fn cseg_open_impl(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,
 ) -> Result<*mut SiftColSegmentC, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let er = *entry;
         if er.kind != SIFT_SEG_IMMUTABLE {
@@ -383,7 +350,6 @@ pub(crate) unsafe fn cseg_open_impl(
             sr.entry = er;
             sr.mcxt = mcxt;
             sr.priv_ptr = pv;
-
             let mut used = 0u32;
             let hdr: *mut SiftSegHeaderDataC = host_out(ptr::null_mut(), |output, err| {
                 sift_r3_seg_read_header_used(index, entry, &mut used, output, err)
@@ -424,7 +390,6 @@ pub(crate) unsafe fn cseg_open_impl(
                 )));
             }
             sift_rs_seg_mirror_attach(seg, used as usize)?;
-
             let mut head: *const SegHeadC = if head_cached() {
                 sift_cseg_head_find(index.cast(), entry.cast(), hdr.cast(), mcxt).cast()
             } else {
@@ -482,22 +447,18 @@ pub(crate) unsafe fn cseg_open_impl(
             }
             sift_r3_live_init_check(seg)?;
             let nterms = h.nterms as usize;
-
             pvr.dict = host_alloc(mcxt, nterms * size_of::<*mut SiftCDictC>(), 8, true).cast();
             pvr.stream_cx = host_alloc(mcxt, nterms * size_of::<*mut HostMemCtx>(), 8, true).cast();
             pvr.look = host_alloc(mcxt, nterms * size_of::<*mut DictLookC>(), 8, true).cast();
             pvr.look_checked = host_alloc(mcxt, nterms * size_of::<bool>(), 1, true).cast();
             pvr.zones = host_alloc(mcxt, nterms * size_of::<*mut ZoneArraysC>(), 8, true).cast();
-
             Ok(seg)
         })();
         sift_r3_mcxt_switch(old);
         res
     }
 }
-
 pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_release_live_pin(seg)?;
         cseg_dict_release_impl(seg)?;
@@ -507,19 +468,12 @@ pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), Si
         }
     }
 }
-
-/// Pure C-ABI export for `sift_cseg_unit_lower_bound`.
-///
-/// # Safety
-/// `seg` and `seg.sbdir` must be valid.
 pub unsafe fn sift_cseg_unit_lower_bound(seg: *const SiftColSegmentC, sb: u32) -> u32 {
-    // SAFETY: `seg` and `seg.sbdir` are valid.
     let s = unsafe { &*seg };
     let nsb = s.nsb;
     if nsb == 0 {
         return 0;
     }
-    // SAFETY: `s.sbdir` is valid and readable for the slice length.
     let dir = unsafe { core::slice::from_raw_parts(s.sbdir, nsb as usize) };
     let id0 = dir[0].id;
     let id_last = dir[(nsb - 1) as usize].id;
@@ -557,11 +511,7 @@ pub unsafe fn sift_cseg_unit_lower_bound(seg: *const SiftColSegmentC, sb: u32) -
     }
     lo
 }
-
-/// # Safety
-/// `seg` and `seg.sbdir` must be valid.
 pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         if seg_is_keyed(&s.entry) {
@@ -575,28 +525,16 @@ pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 
         }
     }
 }
-
-/// Pure C-ABI export for `sift_cseg_units_len`.
-///
-/// # Safety
-/// `seg` and `seg.hdr` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cseg_units_len(seg: *const SiftColSegmentC) -> u64 {
-    // SAFETY: `seg.hdr` is valid.
     unsafe { seg_sec_ref(&*seg, SIFT_SEC_POSTINGS).len }
 }
-
-/// Pure C-ABI export for `sift_cseg_unit_head_span`.
-///
-/// # Safety
-/// `seg`, `off`, and `len` must be valid.
 pub unsafe extern "C" fn sift_cseg_unit_head_span(
     seg: *const SiftColSegmentC,
     u: u32,
     off: *mut u64,
     len: *mut u64,
 ) {
-    // SAFETY: `seg`, `off`, `len` are valid.
     unsafe {
         let s = &*seg;
         let r = &*s.sbdir.add(u as usize);
@@ -604,20 +542,17 @@ pub unsafe extern "C" fn sift_cseg_unit_head_span(
         *len = u64::from(r.len).min(SIFT_COL_UNIT_HEAD);
     }
 }
-
 pub(crate) unsafe fn cseg_unit_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = s.priv_ptr;
         let r = &*s.sbdir.add(u as usize);
         cseg_unit_room_impl(seg, pv, r.len)?;
         let off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off;
-
         let buf = (*pv).unitbuf;
         seg_read_impl(seg, off, r.len as usize, buf)?;
         ptr::write_bytes(buf.add(r.len as usize), 0, SIFT_COL_PAD);
@@ -625,33 +560,27 @@ pub(crate) unsafe fn cseg_unit_impl(
         Ok(buf)
     }
 }
-
 pub(crate) unsafe fn cseg_unit_fill_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     off: u32,
     len: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let (pv, r) = (&*s.priv_ptr, &*s.sbdir.add(u as usize));
         let stream_off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off + u64::from(off);
-
         seg_read_impl(seg, stream_off, len as usize, pv.unitbuf.add(off as usize))?;
         ptr::write_bytes(pv.unitbuf.add(r.len as usize), 0, SIFT_COL_PAD);
-
         Ok(())
     }
 }
-
 pub(crate) unsafe fn cseg_unit_head_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     len_out: *mut u32,
     avail_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let pv = s.priv_ptr;
@@ -675,20 +604,16 @@ pub(crate) unsafe fn cseg_unit_head_impl(
         if avail == r.len {
             ptr::write_bytes(buf.add(r.len as usize), 0, SIFT_COL_PAD);
         }
-
         *len_out = r.len;
         *avail_out = avail;
-
         Ok(buf)
     }
 }
-
 pub(crate) unsafe fn cseg_unit_view_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     v: *mut SiftCUnitViewC,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut len = 0u32;
         let mut avail = 0u32;
@@ -701,12 +626,10 @@ pub(crate) unsafe fn cseg_unit_view_impl(
         Ok(true)
     }
 }
-
 pub(crate) unsafe fn unit_stored_dirty(
     seg: *mut SiftColSegmentC,
     u: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         let sb_lo = (*s.hdr).sb_lo;
@@ -728,22 +651,17 @@ pub(crate) unsafe fn unit_stored_dirty(
         Ok(((b >> (idx % 8)) & 1) != 0)
     }
 }
-
 pub(crate) unsafe fn unit_dirty_impl(seg: *mut SiftColSegmentC, u: u32) -> Result<bool, SiftError> {
-    // SAFETY: checks DV unit overlay first.
     if !unsafe { sift_r3_dv_bits(seg, u) }.is_null() {
         return Ok(true);
     }
-    // SAFETY: checks stored dirty bit.
     unsafe { unit_stored_dirty(seg, u) }
 }
-
 pub(crate) unsafe fn cseg_live_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*seg;
         if u >= s.nsb {

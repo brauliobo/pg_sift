@@ -1,5 +1,3 @@
-//! Format 2 storage tiering, object parsing, local/NVMe cache, S3/curl I/O, policy, and sweep.
-
 #[cfg(feature = "host-pg")]
 pub mod build_anchor;
 #[cfg(feature = "host-pg")]

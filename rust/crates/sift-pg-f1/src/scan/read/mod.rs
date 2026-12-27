@@ -1,17 +1,11 @@
-//! `src/col/f1/scan/read.c` live Rust implementation.
-
-use crate::scan::source::src_field;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
-use sift_abi::ffi::CItemPointerData;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::abi::ws::{SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC};
+use crate::consts::{
+    SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_IDXPAD, SIFT_COL_PAD, SIFT_COLL_CODE, SIFT_COLL_F64,
+    SIFT_COLL_I32, SIFT_COLL_I64,
+};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::reader::unit::col_f8_from_key;
+use crate::scan::source::src_field;
 use crate::scan::unit::{
     col_nwords, dict_id_impl, unit_chunk_impl, unit_chunk_raw_impl, unit_chunk_sel_impl,
     unit_dict_impl, unit_inline_impl,
@@ -26,17 +20,15 @@ use crate::scan::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
-
-use crate::consts::{
-    SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_IDXPAD, SIFT_COL_PAD, SIFT_COLL_CODE, SIFT_COLL_F64,
-    SIFT_COLL_I32, SIFT_COLL_I64,
-};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
 use sift_abi::col::SIFT_COL_CMP_EQ;
-
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 static EMPTY_CSTR: [u8; 1] = [0];
-
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try, sb_append_try};
-
 #[inline]
 fn key_to_tid(k: u64, tid: &mut CItemPointerData) {
     let blk = (k >> 16) as u32;
@@ -45,7 +37,6 @@ fn key_to_tid(k: u64, tid: &mut CItemPointerData) {
     tid.bi_lo = (blk & 0xFFFF) as u16;
     tid.ip_posid = off;
 }
-
 unsafe fn gather_bits(
     cx: *mut HostMemCtx,
     src: *const u64,
@@ -53,7 +44,6 @@ unsafe fn gather_bits(
     m: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut u64, SiftStatus> {
-    // SAFETY: `src` and `idx` cover `m` entries.
     unsafe {
         let mut p = ptr::null_mut();
         check_status(alloc_zero_in_try(
@@ -62,8 +52,7 @@ unsafe fn gather_bits(
             &mut p,
             err,
         ))?;
-        let out = p as *mut u64;
-        let mut any = false;
+        let (out, mut any) = (p as *mut u64, false);
         for k in 0..m {
             if bit_test(src, *idx.add(k as usize)) {
                 bit_set(out, k);
@@ -73,7 +62,6 @@ unsafe fn gather_bits(
         Ok(if any { out } else { ptr::null_mut() })
     }
 }
-
 unsafe fn read_strs(
     arena: *mut HostMemCtx,
     c: *const SiftCChunkC,
@@ -82,7 +70,6 @@ unsafe fn read_strs(
     vec: &mut SiftColVecC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `vec` is valid.
     unsafe {
         let mut vo_p = ptr::null_mut();
         check_status(alloc_zero_in_try(
@@ -97,8 +84,7 @@ unsafe fn read_strs(
         if c.is_null() {
             return Ok(());
         }
-        let mut off = ptr::null_mut();
-        let mut bytes = ptr::null_mut();
+        let (mut off, mut bytes) = (ptr::null_mut(), ptr::null_mut());
         check_status(crate::core::chunk::sift_rs_cchunk_strs(
             c, arena, &mut off, &mut bytes, err,
         ))?;
@@ -138,7 +124,6 @@ unsafe fn read_strs(
         Ok(())
     }
 }
-
 unsafe fn read_positions(
     cu: *mut ColUnitC,
     col: c_int,
@@ -150,7 +135,6 @@ unsafe fn read_positions(
     vec: *mut SiftColVecC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `cu` and `vec` are valid.
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
         let def = &*(*schema).cols.add(col as usize);
@@ -262,13 +246,11 @@ unsafe fn read_positions(
         Ok(())
     }
 }
-
 unsafe fn sel_positions(
     cu: *mut ColUnitC,
     sel: &SiftColSelC,
     err: *mut SiftErrBuf,
 ) -> Result<*const u32, SiftStatus> {
-    // SAFETY: `cu` and `sel` are valid.
     unsafe {
         let sc = &mut (*cu).selc;
         let same = !sc.idx.is_null()
@@ -299,7 +281,6 @@ unsafe fn sel_positions(
         Ok(sc.idx)
     }
 }
-
 unsafe fn group_expand(
     arena: *mut HostMemCtx,
     g: &ColGroupC,
@@ -310,7 +291,6 @@ unsafe fn group_expand(
     nelems: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `g` and `idx` are valid.
     unsafe {
         let mut ne = 0u32;
         for k in 0..m as usize {
@@ -334,13 +314,11 @@ unsafe fn group_expand(
         Ok(())
     }
 }
-
 unsafe fn ensure_group(
     cu: *mut ColUnitC,
     group: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut ColGroupC, SiftStatus> {
-    // SAFETY: `cu` is valid.
     unsafe {
         let g = (*cu).grp.add(group as usize);
         if !(*g).ready {
@@ -349,7 +327,6 @@ unsafe fn ensure_group(
         Ok(g)
     }
 }
-
 unsafe fn read_idx_impl(
     cu: *mut ColUnitC,
     col: c_int,
@@ -360,7 +337,6 @@ unsafe fn read_idx_impl(
     vec: *mut SiftColVecC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `cu` and `vec` are valid.
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
         let parent = (*(*schema).cols.add(col as usize)).parent as c_int;
@@ -391,7 +367,6 @@ unsafe fn read_idx_impl(
         Ok(())
     }
 }
-
 unsafe fn read_sel_impl(
     cu: *mut ColUnitC,
     col: c_int,
@@ -401,7 +376,6 @@ unsafe fn read_sel_impl(
     vec: *mut SiftColVecC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `cu` and `vec` are valid.
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
         let parent = (*(*schema).cols.add(col as usize)).parent as c_int;
@@ -449,9 +423,7 @@ unsafe fn read_sel_impl(
         read_idx_impl(cu, col, idx, m, arena, codes_only, vec, err)
     }
 }
-
 unsafe fn unit_keys_impl(cu: *mut ColUnitC, err: *mut SiftErrBuf) -> Result<*mut u64, SiftStatus> {
-    // SAFETY: `cu` is valid.
     unsafe {
         if (*cu).keys.is_null() {
             let mut p = ptr::null_mut();
@@ -467,7 +439,6 @@ unsafe fn unit_keys_impl(cu: *mut ColUnitC, err: *mut SiftErrBuf) -> Result<*mut
         Ok((*cu).keys)
     }
 }
-
 unsafe fn read_strs_inplace(
     cu: *mut ColUnitC,
     col: c_int,
@@ -477,7 +448,6 @@ unsafe fn read_strs_inplace(
     vec: *mut SiftColVecC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `cu`, `idx`, `vec` are valid.
     unsafe {
         let mut ord_p = ptr::null_mut();
         check_status(palloc_try(
@@ -488,8 +458,7 @@ unsafe fn read_strs_inplace(
         let order = ord_p as *mut u64;
         let body = (|| -> Result<(), SiftStatus> {
             read_idx_impl(cu, col, idx, m, cx, true, vec, err)?;
-            let codes = (*vec).codes as *mut u32;
-            let mut n = 0usize;
+            let (codes, mut n) = ((*vec).codes as *mut u32, 0usize);
             for k in 0..m {
                 if !(!(*vec).nulls.is_null() && bit_test((*vec).nulls, k)) {
                     *order.add(n) = ((*codes.add(k as usize) as u64) << 32) | (k as u64);
@@ -505,16 +474,13 @@ unsafe fn read_strs_inplace(
                 err,
             ))?;
             let off = off_p as *mut u32;
-            let mut sb_buf = ptr::null_mut();
-            let mut sb_len = 0usize;
-            let mut sb_cap = 0usize;
-            let mut d = 0u32;
+            let (mut sb_buf, mut sb_len, mut sb_cap, mut d) =
+                (ptr::null_mut(), 0usize, 0usize, 0u32);
             let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY as usize];
             for i in 0..n {
                 let cur = *order.add(i);
                 if i == 0 || (cur >> 32) != (*order.add(i - 1) >> 32) {
-                    let mut slen = 0u32;
-                    let mut s = ptr::null();
+                    let (mut slen, mut s) = (0u32, ptr::null());
                     check_status(cseg_dict_get_try(
                         (*cu).seg,
                         col,
@@ -554,6 +520,5 @@ unsafe fn read_strs_inplace(
         body
     }
 }
-
 pub mod ops;
 pub use ops::*;

@@ -1,18 +1,4 @@
-//! Live Rust engine for `src/agg/star/ffi.h`, replacing `src/agg/star/radix.c` (410 LOC).
-//!
-//! Row serialization, dense/hash dimension draining, partition loading, and repartitioning run in
-//! Rust using `SIFT_HOST_TRY`-wrapped spill I/O; `sift_star_radix_stream_nulls` is driven by a
-//! thin C loop in `plan_agg2_spill_shells.c` so `emit` never `siglongjmp`s across Rust frames.
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::c::{sift_host_check_interrupts, sift_host_free, sift_host_interrupt_pending};
-use sift_pg_agg_abi::vector::CSiftBytes;
-
 use crate::plan::abi::star::{
     CSiftStarRow, SSC_F64, SSC_STR, star_dense_bits, star_dense_has, star_period,
 };
@@ -27,8 +13,11 @@ use crate::plan::star::exec::{
     sift_star_dim_add_key, sift_star_dim_init, sift_star_table_est,
 };
 use crate::plan::star::probe::{sift_star_dim_splits, sift_star_row_part};
+use core::ffi::{c_char, c_void};
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
-
+use sift_pg_agg_abi::vector::CSiftBytes;
 /// C-ABI mirror of `SiftStarRadix` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -47,7 +36,6 @@ pub struct CSiftStarRadix {
     pub pend_row: CSiftStarRow,
     pub pend_cx: *mut HostMemCtx,
 }
-
 #[inline]
 fn encode_cells(
     buf: &mut Vec<u8>,
@@ -67,7 +55,6 @@ fn encode_cells(
         if cls[i] == SSC_STR {
             buf.extend_from_slice(&len[i].to_ne_bytes());
             if len[i] > 0 {
-                // SAFETY: `str_p[i]` holds `len[i]` readable bytes.
                 buf.extend_from_slice(unsafe {
                     slice::from_raw_parts(str_p[i].cast::<u8>(), len[i] as usize)
                 });
@@ -77,7 +64,6 @@ fn encode_cells(
         }
     }
 }
-
 fn encode_row(buf: &mut Vec<u8>, sh: &CSiftStarShape, row: &CSiftStarRow) {
     buf.clear();
     encode_cells(
@@ -105,7 +91,6 @@ fn encode_row(buf: &mut Vec<u8>, sh: &CSiftStarShape, row: &CSiftStarRow) {
         &row.pay_i,
     );
 }
-
 #[inline]
 unsafe fn decode_cells(
     mut p: *const u8,
@@ -116,7 +101,6 @@ unsafe fn decode_cells(
     str_p: &mut [*const c_char],
     ival: &mut [i64],
 ) -> *const u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for i in 0..n {
             let isnull = *p != 0;
@@ -127,29 +111,23 @@ unsafe fn decode_cells(
             }
             if cls[i] == SSC_STR {
                 let mut lb = [0u8; 4];
-
                 ptr::copy_nonoverlapping(p, lb.as_mut_ptr(), 4);
                 p = p.add(4);
-
                 let l = u32::from_ne_bytes(lb);
                 len[i] = l;
                 str_p[i] = p.cast();
                 p = p.add(l as usize);
             } else {
                 let mut vb = [0u8; 8];
-
                 ptr::copy_nonoverlapping(p, vb.as_mut_ptr(), 8);
                 p = p.add(8);
-
                 ival[i] = i64::from_ne_bytes(vb);
             }
         }
         p
     }
 }
-
 unsafe fn decode_row(mut p: *const u8, sh: &CSiftStarShape, row: &mut CSiftStarRow) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         ptr::write_bytes(row, 0, 1);
         p = decode_cells(
@@ -172,7 +150,6 @@ unsafe fn decode_row(mut p: *const u8, sh: &CSiftStarShape, row: &mut CSiftStarR
             row.hi = i64::from_ne_bytes(hib);
             p = p.add(18);
         }
-
         decode_cells(
             p,
             sh.npay as usize,
@@ -184,11 +161,6 @@ unsafe fn decode_row(mut p: *const u8, sh: &CSiftStarShape, row: &mut CSiftStarR
         );
     }
 }
-
-/// Serializes one row into `rx.parts` or `rx.nulls`.
-///
-/// # Safety
-/// `rx_ptr`, `sh_ptr`, `row_ptr`, and `err` must be valid.
 pub unsafe fn sift_rs_star_radix_put(
     rx_ptr: *mut CSiftStarRadix,
     sh_ptr: *const CSiftStarShape,
@@ -196,7 +168,6 @@ pub unsafe fn sift_rs_star_radix_put(
     is_null: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (rx, sh, row) = (&mut *rx_ptr, &*sh_ptr, &*row_ptr);
         let mut buf = Vec::new();
@@ -231,22 +202,15 @@ pub unsafe fn sift_rs_star_radix_put(
         st
     }
 }
-
-/// Drains all rows currently in `dim` into `rx.parts` (`nparts` partitions).
-///
-/// # Safety
-/// `rx_ptr`, `dim_ptr`, and `err` must be valid.
 pub unsafe fn sift_rs_star_radix_spill_dim(
     rx_ptr: *mut CSiftStarRadix,
     dim_ptr: *const CSiftStarDim,
     nparts: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (rx, dim) = (&mut *rx_ptr, &*dim_ptr);
         let sh = &dim.shape;
-
         rx.nparts = nparts.max(1);
         crate::try_status!(sift_agg2_spill_create(
             rx.cx,
@@ -256,7 +220,6 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
         ));
         rx.nrows = 0;
         rx.bytes = 0;
-
         let mut row = core::mem::MaybeUninit::<CSiftStarRow>::zeroed();
         if dim.dense {
             for s in 0..dim.dcap {
@@ -286,7 +249,6 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
             }
             return SiftStatus::Ok;
         }
-
         let load_slots = |base_col: usize,
                           n: usize,
                           idx: usize,
@@ -308,7 +270,6 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
                 );
             }
         };
-
         for i in 0..dim.nrows {
             let idx = i as usize;
             ptr::write_bytes(row.as_mut_ptr(), 0, 1);
@@ -345,11 +306,6 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
         SiftStatus::Ok
     }
 }
-
-/// Reads the next row from spill partition `(set, part)` into `row_out`.
-///
-/// # Safety
-/// `rx_ptr`, `sh_ptr`, `row_out`, `got_out`, and `err` must be valid.
 pub unsafe fn sift_rs_star_radix_get(
     rx_ptr: *mut CSiftStarRadix,
     set: *mut c_void,
@@ -359,37 +315,33 @@ pub unsafe fn sift_rs_star_radix_get(
     got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    *got_out = false;
-    if set.is_null() {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `rx_ptr`, `sh_ptr`, and `row_out` are valid.
-    // SAFETY: `sh_ptr` is valid.
-    let (rx, sh) = unsafe { (&mut *rx_ptr, &*sh_ptr) };
-    // SAFETY: PG_TRY-wrapped spill get.
-    let got = match unsafe {
-        crate::plan::join::grace::spill_get_next(set, part, &mut rx.scan_buf, &mut rx.scan_cap, err)
-    } {
-        Ok(Some(_)) => true,
-        Ok(None) => false,
-        Err(st) => return st,
-    };
-    if !got {
-        return SiftStatus::Ok;
-    }
-    // SAFETY: `rx.scan_buf` holds encoded row bytes; `row_out` is writable.
     unsafe {
+        *got_out = false;
+        if set.is_null() {
+            return SiftStatus::Ok;
+        }
+        let (rx, sh) = (&mut *rx_ptr, &*sh_ptr);
+        let got = match crate::plan::join::grace::spill_get_next(
+            set,
+            part,
+            &mut rx.scan_buf,
+            &mut rx.scan_cap,
+            err,
+        ) {
+            Ok(Some(_)) => true,
+            Ok(None) => false,
+            Err(st) => return st,
+        };
+        if !got {
+            return SiftStatus::Ok;
+        }
         decode_row(rx.scan_buf, sh, &mut *row_out);
         *got_out = true;
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 fn save_pending_row(rx: &mut CSiftStarRadix, sh: &CSiftStarShape, row: &CSiftStarRow) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // Free any previously copied pending strings stored in `rx.pend_cx` (we store a simple host
-        // allocation buffer inside `rx.cx` and track/free on next save or `free` via `rx.pend_row`).
         free_pending_strings(rx, sh);
         rx.pend_row = *row;
         for k in 0..(sh.nkeys as usize) {
@@ -411,32 +363,26 @@ fn save_pending_row(rx: &mut CSiftStarRadix, sh: &CSiftStarShape, row: &CSiftSta
         rx.has_pending = true;
     }
 }
-
 fn free_pending_strings(rx: &mut CSiftStarRadix, sh: &CSiftStarShape) {
-    if !rx.has_pending {
-        return;
-    }
-    for k in 0..(sh.nkeys as usize) {
-        if sh.kcls[k] == SSC_STR && !rx.pend_row.key_null[k] && rx.pend_row.key_len[k] > 0 {
-            // SAFETY: frees copy allocated by `save_pending_row`.
-            unsafe { sift_host_free(rx.pend_row.key_p[k].cast_mut()) };
-            rx.pend_row.key_p[k] = ptr::null();
+    unsafe {
+        if !rx.has_pending {
+            return;
         }
-    }
-    for c in 0..(sh.npay as usize) {
-        if sh.pcls[c] == SSC_STR && !rx.pend_row.pay_null[c] && rx.pend_row.pay_len[c] > 0 {
-            // SAFETY: frees copy allocated by `save_pending_row`.
-            unsafe { sift_host_free(rx.pend_row.pay_p[c].cast_mut()) };
-            rx.pend_row.pay_p[c] = ptr::null();
+        for k in 0..(sh.nkeys as usize) {
+            if sh.kcls[k] == SSC_STR && !rx.pend_row.key_null[k] && rx.pend_row.key_len[k] > 0 {
+                sift_host_free(rx.pend_row.key_p[k].cast_mut());
+                rx.pend_row.key_p[k] = ptr::null();
+            }
         }
+        for c in 0..(sh.npay as usize) {
+            if sh.pcls[c] == SSC_STR && !rx.pend_row.pay_null[c] && rx.pend_row.pay_len[c] > 0 {
+                sift_host_free(rx.pend_row.pay_p[c].cast_mut());
+                rx.pend_row.pay_p[c] = ptr::null();
+            }
+        }
+        rx.has_pending = false;
     }
-    rx.has_pending = false;
 }
-
-/// Loads partition `part` (full, distinct-keys, or streamed chunk) into `dim`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_star_radix_load(
     rx_ptr: *mut CSiftStarRadix,
     part: u32,
@@ -449,16 +395,13 @@ pub unsafe fn sift_rs_star_radix_load(
     fits_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (rx, sh, dim) = (&mut *rx_ptr, &*sh_ptr, &mut *dim_ptr);
-
         if rewind {
             crate::try_status!(sift_agg2_spill_rewind(rx.parts, part, err));
             free_pending_strings(rx, sh);
         }
         sift_star_dim_init(dim, sh);
-
         let mut row = core::mem::MaybeUninit::<CSiftStarRow>::zeroed();
         if chunked {
             if rx.has_pending {
@@ -474,9 +417,7 @@ pub unsafe fn sift_rs_star_radix_load(
                     return SiftStatus::ErrLimit;
                 }
             }
-
             *chunk_more = false;
-
             while let Some(r) = match next_radix_row_checked(rx, part, sh, &mut row, err) {
                 Ok(v) => v,
                 Err(st) => return st,
@@ -490,10 +431,8 @@ pub unsafe fn sift_rs_star_radix_load(
                         );
                         return SiftStatus::ErrLimit;
                     }
-
                     save_pending_row(rx, sh, r);
                     *chunk_more = true;
-
                     break;
                 }
             }
@@ -502,7 +441,6 @@ pub unsafe fn sift_rs_star_radix_load(
             *fits_out = true;
             return SiftStatus::Ok;
         }
-
         let mut fits = true;
         while fits {
             let Some(r) = (match next_radix_row_checked(rx, part, sh, &mut row, err) {
@@ -525,18 +463,14 @@ pub unsafe fn sift_rs_star_radix_load(
         SiftStatus::Ok
     }
 }
-
 unsafe fn radix_repart(
     rx: &mut CSiftStarRadix,
     sh: &CSiftStarShape,
     new_nparts: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let old_parts = rx.parts;
-        let old_nparts = rx.nparts;
-        let mut new_parts = ptr::null_mut();
+        let (old_parts, old_nparts, mut new_parts) = (rx.parts, rx.nparts, ptr::null_mut());
         let eff = new_nparts.max(1);
         crate::try_status!(sift_agg2_spill_create(
             rx.cx,
@@ -549,7 +483,6 @@ unsafe fn radix_repart(
         rx.nrows = 0;
         rx.bytes = 0;
         free_pending_strings(rx, sh);
-
         let mut row = core::mem::MaybeUninit::<CSiftStarRow>::zeroed();
         for p in 0..old_nparts {
             let st = sift_agg2_spill_rewind(old_parts, p, err);
@@ -586,11 +519,6 @@ unsafe fn radix_repart(
         SiftStatus::Ok
     }
 }
-
-/// Loads partition `part`, repartitioning locally when needed (`sift_rs_star_radix_fit`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_star_radix_fit(
     rx_ptr: *mut CSiftStarRadix,
     part: u32,
@@ -603,12 +531,10 @@ pub unsafe fn sift_rs_star_radix_fit(
     fits_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (rx, sh, dim) = (&mut *rx_ptr, &*sh_ptr, &mut *dim_ptr);
         let splits = !star_period(sh.mode) && sh.nkeys > 0;
         let mut nparts = *nparts_io;
-
         if can_repart && nparts < max_parts && splits {
             let avg_str = if rx.nrows > 0 {
                 (rx.bytes as f64) / (rx.nrows as f64)
@@ -626,11 +552,9 @@ pub unsafe fn sift_rs_star_radix_fit(
             if want > nparts {
                 crate::try_status!(radix_repart(rx, sh, want, err));
                 nparts = want;
-
                 *nparts_io = nparts;
             }
         }
-
         loop {
             let mut fits = false;
             crate::try_status!(sift_rs_star_radix_load(
@@ -647,14 +571,11 @@ pub unsafe fn sift_rs_star_radix_fit(
             }
             sift_rs_star_dim_free_buffers(dim);
             nparts *= 2;
-
             *nparts_io = nparts;
-
             crate::try_status!(radix_repart(rx, sh, nparts, err));
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn load_dim_slot(
     dim: &CSiftStarDim,
@@ -666,7 +587,6 @@ unsafe fn load_dim_slot(
     out_len: &mut u32,
     out_i: &mut i64,
 ) {
-    // SAFETY: caller guarantees `dim` columns cover `idx`.
     unsafe {
         *out_null = *dim.null[col].add(idx) != 0;
         if *out_null {
@@ -680,7 +600,6 @@ unsafe fn load_dim_slot(
         }
     }
 }
-
 unsafe fn next_radix_row_checked(
     rx: *mut CSiftStarRadix,
     part: u32,
@@ -688,7 +607,6 @@ unsafe fn next_radix_row_checked(
     row: &mut core::mem::MaybeUninit<CSiftStarRow>,
     err: *mut SiftErrBuf,
 ) -> Result<Option<&CSiftStarRow>, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut got = false;
         let st = sift_rs_star_radix_get(rx, (*rx).parts, part, sh, row.as_mut_ptr(), &mut got, err);

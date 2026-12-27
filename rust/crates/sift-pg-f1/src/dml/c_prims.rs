@@ -1,44 +1,35 @@
-//! Format 1 PostgreSQL primitives.
-use crate::common::host_out;
-use crate::pg::mcxt::host_mcxt_delete;
-use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::HostMemCtx;
-use sift_abi::ffi::CItemPointerData;
-use sift_host::SiftError;
-
 pub(crate) use crate::abi::sift_types::{CSiftColVerSum, CSiftTblScanState};
+use crate::common::host_out;
 pub use crate::pg::externs::UnlockReleaseBuffer;
 pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, sift_host_pg_mcxt_create_small};
 pub(crate) use crate::pg::mcxt::mcxt_switch as MemoryContextSwitchTo;
+use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 pub(crate) use crate::store::abi::sift_dir_version;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
-
 unsafe extern "C" {
     static XactIsoLevel: c_int;
     pub(crate) fn sift_f1_pg_off() -> *const usize;
 }
-
 #[inline]
 pub(crate) fn pg_off(idx: usize) -> usize {
     unsafe { *sift_f1_pg_off().add(idx) }
 }
-
 #[inline]
 #[allow(non_snake_case)]
 pub(crate) fn IsolationIsSerializable() -> bool {
     unsafe { XactIsoLevel == 3 }
 }
-
 #[inline]
 #[allow(non_snake_case)]
 pub unsafe fn IsolationUsesXactSnapshot() -> bool {
     unsafe { XactIsoLevel >= 2 }
 }
-
 #[inline]
 pub unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8 {
     unsafe {
@@ -48,23 +39,19 @@ pub unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8 {
             .cast_mut()
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_col_bit_test(bits: *const u64, i: u32) -> bool {
     unsafe { ((*bits.add((i >> 6) as usize) >> (i & 63)) & 1) != 0 }
 }
-
 #[inline]
 pub unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
     let t = unsafe { *tid };
     (u64::from(t.block()) << 16) | u64::from(t.ip_posid)
 }
-
 #[inline]
 pub unsafe extern "C" fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
     unsafe { *tid = CItemPointerData::new((key >> 16) as u32, key as u16) };
 }
-
 #[inline]
 pub(crate) fn mcxt_create_small(
     parent: *mut HostMemCtx,
@@ -75,22 +62,18 @@ pub(crate) fn mcxt_create_small(
     })?;
     Ok(out)
 }
-
 #[inline]
 pub(crate) fn mcxt_create_default(parent: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
     Ok(crate::table::f2::pg::alloc_context(parent.cast(), true)?.cast())
 }
-
 #[inline]
 pub(crate) fn mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe { host_mcxt_reset(cx) }
 }
-
 #[inline]
 pub fn mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe { host_mcxt_delete(cx) }
 }
-
 #[inline]
 pub(crate) fn mcxt_reg_cb(
     cx: *mut HostMemCtx,
@@ -99,25 +82,19 @@ pub(crate) fn mcxt_reg_cb(
 ) -> Result<(), SiftError> {
     unsafe { host_result!(sift_host_mcxt_register_cb(cx, func, arg)) }
 }
-
-/// Registers a heap-allocated Rust `Box<T>` on a PostgreSQL `MemoryContext` so
-/// `MemoryContextDelete(cx)` drops it cleanly without leaks.
 pub(crate) fn box_in_mcxt<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, SiftError> {
     unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
         if !p.is_null() {
-            // SAFETY: `p` came from `Box::into_raw` and is dropped at most once.
             unsafe { drop(Box::from_raw(p.cast::<T>())) };
         }
     }
     let raw = Box::into_raw(Box::new(val));
     if let Err(e) = mcxt_reg_cb(cx, drop_boxed::<T>, raw.cast()) {
-        // SAFETY: callback registration failed, so drop immediately.
         unsafe { drop(Box::from_raw(raw)) };
         return Err(e);
     }
     Ok(raw)
 }
-
 #[inline]
 pub fn emit_pg_msg(
     elevel: i64,
@@ -142,20 +119,12 @@ pub fn emit_pg_msg(
     )?;
     Ok(())
 }
-
 /* ---- Verified raw offset accessors for C-ABI F1 structs ---- */
-
-pub(crate) use sift_pg_table::types::rd_at;
-
-pub(crate) use sift_pg_table::types::wr_at;
-
+pub(crate) use sift_pg_table::types::{rd_at, wr_at};
 #[inline]
 pub unsafe fn ptr_at(base: *mut c_void, off: usize) -> *mut c_void {
-    // SAFETY: caller guarantees `base + off` is within the C struct.
     unsafe { base.byte_add(off) }
 }
-
-/// Verified offsets of `SiftTblRel` (`src/table/f1/ffi.h`, size 544).
 pub mod rel_off {
     pub use sift_pg_table::types::CXT;
     pub use sift_pg_table::types::RELID;
@@ -177,8 +146,6 @@ pub mod rel_off {
     pub const SETTLE_HORIZON: usize = 528;
     pub use sift_pg_table::types::OPTS;
 }
-
-/// Verified offsets of `SiftDirSnapshot` & `SiftMetaPageData` (`src/core/f1/page.h`).
 pub mod dir_off {
     pub const META: usize = 0;
     pub const META_NDOCS: usize = 32;
@@ -189,8 +156,6 @@ pub mod dir_off {
     pub use sift_pg_table::types::VERSION;
     pub const SEGS: usize = 736;
 }
-
-/// Verified offsets of columnar F1 structs (`SiftCol*`).
 pub(crate) mod col_off {
     pub const COLUMN_VECTOR_DICT_OFFSET: usize = 32;
     pub const VEC_VOFF: usize = 40;
@@ -231,8 +196,6 @@ pub(crate) mod col_off {
     pub const VAL_TAG: usize = 44;
     pub const LEAF_STATS_SIZE: usize = 264;
 }
-
-/// Verified offsets of `SiftSrc*` structs.
 pub(crate) mod src_off {
     pub const LAYOUT_SIZE: usize = 48;
     pub const LAYOUT_HEAPOID: usize = 0;
@@ -268,7 +231,6 @@ pub(crate) mod src_off {
     pub const UNIT_NROW: usize = 4;
     pub const UNIT_NSU: usize = 8;
     pub const UNIT_PRIV: usize = 16;
-
     pub const DICT_SIZE: usize = 72;
     pub const DICT_ID: usize = 0;
     pub const DICT_N: usize = 8;
@@ -288,8 +250,6 @@ pub(crate) mod src_off {
     pub const CONST_V: usize = 8;
     pub const ZONES_SIZE: usize = 2088;
 }
-
-/// Verified offsets of `SiftTblScan`, `SiftTblParallel`, `TupleTableSlot`, `HeapTupleData`.
 pub mod scan_off {
     pub const BASE_RS_RD: usize = 0;
     pub const BASE_RS_SNAPSHOT: usize = 8;
@@ -337,7 +297,6 @@ pub mod scan_off {
     pub const SLOT_ISNULL: usize = 32;
     pub use sift_pg_table::types::HTUP_SELF;
     pub use sift_pg_table::types::HTUP_TABLE_OID;
-
     #[inline]
     pub fn base_rs_flags() -> usize {
         super::pg_off(0)
@@ -375,7 +334,6 @@ pub mod scan_off {
         super::pg_off(8)
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CSiftColVisibility {
@@ -385,7 +343,6 @@ pub(crate) struct CSiftColVisibility {
     pub arg: *mut c_void,
     pub stream: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CSiftColUnitRaw {
@@ -396,7 +353,6 @@ pub(crate) struct CSiftColUnitRaw {
     pub nsu: u32,
     pub _tail: [u8; 16],
 }
-
 impl Default for CSiftColUnitRaw {
     fn default() -> Self {
         Self {
@@ -409,7 +365,6 @@ impl Default for CSiftColUnitRaw {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CSiftColVecRaw {
@@ -417,7 +372,6 @@ pub(crate) struct CSiftColVecRaw {
     pub n: u32,
     pub _rest: [u8; 80],
 }
-
 impl Default for CSiftColVecRaw {
     fn default() -> Self {
         Self {
@@ -427,7 +381,6 @@ impl Default for CSiftColVecRaw {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct CSiftColSelRaw {

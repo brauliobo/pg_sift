@@ -1,74 +1,59 @@
-//! Column setup, teardown, JSON exception columns, member extraction, and path recheck in Rust.
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::scope::unnest::dict_map::dict_close_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::rows::xtest_close_inner;
-use crate::host::sift_agg_vec_col;
-use crate::host::sift_f2_pull_stats;
-use crate::host::sift_rs_pipe_finish;
-use crate::host::sift_rs_un_path_recheck_rows;
+use crate::host::{
+    sift_agg_vec_col, sift_f2_pull_stats, sift_rs_pipe_finish, sift_rs_un_path_recheck_rows,
+};
 use crate::scope::store::dims::rt::col_def_is_present;
-use crate::shared::CColDef;
-use crate::shared::CSiftF2ElemStream;
-use crate::shared::CSiftF2ExtBatch;
-use sift_abi::agg::SVEC_F64;
-use sift_abi::agg::SVEC_I64;
-
+use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SVEC_F64, SVEC_I64};
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 pub(crate) fn nan_col(c: &CUnCol) -> bool {
     c.typid == UN_OID_NUMERIC && !c.json && !c.member && c.mask == 0 && !c.month
 }
-
 #[inline]
 fn col_def_arrlen_lane(d: &CColDef) -> bool {
     d.lane == 1 && d.r#type == UN_COLT_INT4
 }
-
 #[inline]
 fn vec_takes_nan(spec: &crate::shared::CSiftAggSpec, v: c_int) -> bool {
-    let mut fvec = 2 * spec.naggs;
-    for i in 0..(spec.naggs.max(0) as usize) {
-        // SAFETY: `i < spec.naggs`.
-        fvec += unsafe { (*spec.agg.add(i)).nxcols };
-    }
-    let f = v - fvec;
-    if f >= 0 && f < spec.nfcols {
-        return spec.fcol[f as usize].typid == UN_OID_NUMERIC && spec.fcol[f as usize].derive == 0;
-    }
-    if v >= 2 * spec.naggs {
-        return true;
-    }
-    if v >= 0 && v < spec.naggs {
-        // SAFETY: `v < spec.naggs`.
-        let a = unsafe { &*spec.agg.add(v as usize) };
-        let k = a.kind;
-        if k != sift_abi::agg::SAGG_COUNT_STAR && k != sift_abi::agg::SAGG_GROUPING {
-            let takes = k == sift_abi::agg::SAGG_COUNT
-                || k == sift_abi::agg::SAGG_SUM
-                || k == sift_abi::agg::SAGG_AVG
-                || k == sift_abi::agg::SAGG_MIN
-                || k == sift_abi::agg::SAGG_MAX
-                || k == sift_abi::agg::SAGG_SUM_DISTINCT
-                || k == sift_abi::agg::SAGG_AVG_DISTINCT
-                || (k == sift_abi::agg::SAGG_COUNT_DISTINCT && a.nxcols == 0);
-            if takes || a.nxcols > 0 {
-                return true;
+    unsafe {
+        let mut fvec = 2 * spec.naggs;
+        for i in 0..(spec.naggs.max(0) as usize) {
+            fvec += (*spec.agg.add(i)).nxcols;
+        }
+        let f = v - fvec;
+        if f >= 0 && f < spec.nfcols {
+            return spec.fcol[f as usize].typid == UN_OID_NUMERIC
+                && spec.fcol[f as usize].derive == 0;
+        }
+        if v >= 2 * spec.naggs {
+            return true;
+        }
+        if v >= 0 && v < spec.naggs {
+            let a = &*spec.agg.add(v as usize);
+            let k = a.kind;
+            if k != sift_abi::agg::SAGG_COUNT_STAR && k != sift_abi::agg::SAGG_GROUPING {
+                let takes = k == sift_abi::agg::SAGG_COUNT
+                    || k == sift_abi::agg::SAGG_SUM
+                    || k == sift_abi::agg::SAGG_AVG
+                    || k == sift_abi::agg::SAGG_MIN
+                    || k == sift_abi::agg::SAGG_MAX
+                    || k == sift_abi::agg::SAGG_SUM_DISTINCT
+                    || k == sift_abi::agg::SAGG_AVG_DISTINCT
+                    || (k == sift_abi::agg::SAGG_COUNT_DISTINCT && a.nxcols == 0);
+                if takes || a.nxcols > 0 {
+                    return true;
+                }
             }
         }
+        sift_agg_vec_of_gen(spec, v)
     }
-    // SAFETY: `spec` is valid.
-    unsafe { sift_agg_vec_of_gen(spec, v) }
 }
-
-/// # Safety
-/// `u` and `b` must be valid.
 pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if u.path_bounds.is_null() {
             return;
@@ -99,11 +84,7 @@ pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
         }
     }
 }
-
-/// # Safety
-/// `u` and `b` must be valid.
 pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mask_idx = ((*u.cols.add(i)).mask - 1) as usize;
         let (bits, dst) = (
@@ -124,22 +105,16 @@ pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
         }
     }
 }
-
 pub(crate) use super::member::{
     grow_pg_array, json_column, json_raise_col, member_col, member_column, member_heap_col,
 };
-
-/// # Safety
-/// `u` and `err` must be valid.
 pub(crate) unsafe fn grow_cols(u: &mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
     if u.ncols < u.cols_cap {
         return SiftStatus::Ok;
     }
     unsafe { grow_pg_array(&mut u.cols, &mut u.cols_cap, 16, err) }
 }
-
 fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if vatt_is_json(c.attno) {
             return vatt_leaf(c.attno);
@@ -149,8 +124,7 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
         }
         let first = *r.first.add(c.attno as usize);
         if c.typid == UN_OID_JSONB {
-            let sch = &*r.schema;
-            let mut i = first;
+            let (sch, mut i) = (&*r.schema, first);
             while i < sch.ncols {
                 let d = &*sch.cols.add(i as usize);
                 if d.attno as c_int != c.attno {
@@ -165,9 +139,6 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
         first
     }
 }
-
-/// # Safety
-/// `u`, `r`, `c`, and `err` must be valid.
 pub(crate) unsafe fn col_index(
     u: &mut CUnRun,
     r: &CUnLeaves,
@@ -176,7 +147,6 @@ pub(crate) unsafe fn col_index(
     out_idx: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.jmember > 0 {
             return member_col(u, r, c, out_idx, err);
@@ -271,8 +241,7 @@ pub(crate) unsafe fn col_index(
             uc.typid = c.typid;
             uc.jint = jint;
             uc.read = true;
-            let mut key = ptr::null();
-            let mut klen = 0i32;
+            let (mut key, mut klen) = (ptr::null(), 0i32);
             if *r.key_leaf.add(leaf as usize) && sift_f2_def_top_key(d, &mut key, &mut klen) {
                 uc.json = true;
                 uc.key = key;
@@ -285,16 +254,13 @@ pub(crate) unsafe fn col_index(
         SiftStatus::Ok
     }
 }
-
 struct ColsCbArg<'a> {
     u: *mut CUnRun,
     r: &'a CUnLeaves,
     err: *mut SiftErrBuf,
     st: SiftStatus,
 }
-
 unsafe extern "C" fn test_col_cb(arg: *mut c_void, c: *const CSiftAggCol) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ca = &mut *arg.cast::<ColsCbArg<'_>>();
         if ca.st != SiftStatus::Ok {
@@ -308,7 +274,6 @@ unsafe extern "C" fn test_col_cb(arg: *mut c_void, c: *const CSiftAggCol) -> c_i
         idx
     }
 }
-
 unsafe fn add_col(
     u: &mut CUnRun,
     r: &CUnLeaves,
@@ -317,17 +282,14 @@ unsafe fn add_col(
     takes_nan: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut idx = 0i32;
-    crate::try_status!(unsafe { col_index(u, r, c, month, &mut idx, err) });
-    // SAFETY: `idx < u.ncols`.
-    unsafe { (*u.cols.add(idx as usize)).nan_refused |= !takes_nan };
-    SiftStatus::Ok
+    unsafe {
+        let mut idx = 0i32;
+        crate::try_status!(col_index(u, r, c, month, &mut idx, err));
+        (*u.cols.add(idx as usize)).nan_refused |= !takes_nan;
+        SiftStatus::Ok
+    }
 }
-
-/// # Safety
-/// `u`, `r`, and `err` must be valid.
 pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (spec, x) = (&*u.spec, &*u.x);
         for (i, k) in sift_pg_base::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize)
@@ -435,8 +397,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
                 dc.attno = 1;
                 dc.typid = UN_OID_BOOL;
                 dc.jleaf = xt.doc_leaf + 1;
-                let before = u.ncols;
-                let mut idx = 0i32;
+                let (before, mut idx) = (u.ncols, 0i32);
                 crate::try_status!(col_index(u, r, &dc, false, &mut idx, err));
                 if u.ncols > before {
                     (*u.cols.add(idx as usize)).read = false;
@@ -449,12 +410,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
         SiftStatus::Ok
     }
 }
-
-/// # Safety
-/// `u` and `since` must be valid (`u.pull` non-null).
 pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
-    // SAFETY: `u.pull` and `u.stats` are valid.
-    // SAFETY: `u.stats` is valid.
     let (now, st) = unsafe {
         (
             &*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>(),
@@ -482,23 +438,15 @@ pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
         st.cache.misses[i] += now.cache[4 + i] - since.cache[4 + i];
     }
 }
-
-/// Direct live C-ABI export of `sift_f2_unnest_close` (`src/col/f2/agg/unnest/int.h`).
-///
-/// # Safety
-/// `u` must point to an opened `UnRun`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut c_void) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if u_ptr.is_null() {
             return;
         }
         let u = &mut *u_ptr.cast::<CUnRun>();
-
         xtest_close_inner(u);
         dict_close_inner(u);
-
         if !u.pipe.is_null() {
             (*u.stats).dim_probes += (*u.pipe).dim_probes;
         }
@@ -508,7 +456,6 @@ pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut c_void) {
             let mut eb = SiftErrBuf::uninit_header();
             let _ = sift_rs_pipe_finish(u.pipe, eb.as_mut_ptr());
         }
-
         sift_agg_vet_end((&raw mut u.vet).cast());
         crate::host::sift_agg_vis_free(u.vis.as_mut_ptr().cast());
         if !u.estate.is_null() {

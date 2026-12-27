@@ -1,69 +1,42 @@
-//! Optional-stream reader and top-level `sift_ctree_read` (`src/col/f2/scope/chunk_tree.c`).
-
+use crate::c::{sift_host_lz4_decompress, sift_host_zstd_decompress};
+use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
+use crate::scope::store::chunk::tree_read::{
+    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, cx_alloc, hot_put, packed_read, part_gen_of, read_em_ranges,
+    reader_cached, reader_compact_read, reader_hot_hdr_read, reader_sub_read, scope_sub_is_reused,
+    seg_corrupt, sift_f2b_hook_colz_require,
+};
+use crate::scope::store::chunk::tree_types::{
+    CScopeChunkReader, CScopeOptCache, CScopeOptSubSlot, CScopePackedRange,
+    SIFT_SCOPE_OPT_INLINE_ENTS, SIFT_SCOPE_OPT_LRU_SLOTS, SIFT_SCOPE_OPT_MAX_CACHED_ENTS,
+    SIFT_SCOPE_STREAM_COLD_BASE, SIFT_SCOPE_STREAM_DICT, SIFT_SCOPE_STREAM_DSET,
+    SIFT_SCOPE_STREAM_EM, SIFT_SCOPE_STREAM_HOT_BASE, SIFT_SCOPE_STREAM_LAZY_GROUPS,
+    SIFT_SCOPE_STREAM_MONTHMAP, SIFT_SCOPE_STREAM_OPT_DIR, SIFT_SCOPE_STREAM_ROUTE,
+    compute_sub_key, range_within,
+};
+use crate::scope::store::{
+    CScopeEmSpan, CSiftScopeEntityMonthEntry, MAX_ALLOC_SIZE, SIFT_SCOPE_EXTENT_BIT, host_palloc,
+    host_pfree,
+};
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_pg_base::host_result;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_DIR_BLK, SIFT_SCOPE_OPT_RAW_BIT, SIFT_SCOPE_OPT_VAR_BIT,
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-
-use crate::c::{sift_host_lz4_decompress, sift_host_zstd_decompress};
-use crate::scope::store::CScopeEmSpan;
-use crate::scope::store::CSiftScopeEntityMonthEntry;
-use crate::scope::store::MAX_ALLOC_SIZE;
-use crate::scope::store::SIFT_SCOPE_EXTENT_BIT;
-use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
-use crate::scope::store::chunk::tree_read::SIFT_CC_ALG_LZ4;
-use crate::scope::store::chunk::tree_read::SIFT_CC_ALG_ZSTD;
-use crate::scope::store::chunk::tree_read::cx_alloc;
-use crate::scope::store::chunk::tree_read::hot_put;
-use crate::scope::store::chunk::tree_read::packed_read;
-use crate::scope::store::chunk::tree_read::part_gen_of;
-use crate::scope::store::chunk::tree_read::read_em_ranges;
-use crate::scope::store::chunk::tree_read::reader_cached;
-use crate::scope::store::chunk::tree_read::reader_compact_read;
-use crate::scope::store::chunk::tree_read::reader_hot_hdr_read;
-use crate::scope::store::chunk::tree_read::reader_sub_read;
-use crate::scope::store::chunk::tree_read::scope_sub_is_reused;
-use crate::scope::store::chunk::tree_read::seg_corrupt;
-use crate::scope::store::chunk::tree_read::sift_f2b_hook_colz_require;
-use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::chunk::tree_types::CScopeOptCache;
-use crate::scope::store::chunk::tree_types::CScopeOptSubSlot;
-use crate::scope::store::chunk::tree_types::CScopePackedRange;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_OPT_INLINE_ENTS;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_OPT_LRU_SLOTS;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_OPT_MAX_CACHED_ENTS;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_COLD_BASE;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_DICT;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_DSET;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_EM;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_HOT_BASE;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_LAZY_GROUPS;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_MONTHMAP;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_OPT_DIR;
-use crate::scope::store::chunk::tree_types::SIFT_SCOPE_STREAM_ROUTE;
-use crate::scope::store::chunk::tree_types::compute_sub_key;
-use crate::scope::store::chunk::tree_types::range_within;
-use crate::scope::store::host_palloc;
-use crate::scope::store::host_pfree;
+use sift_pg_base::host_result;
 #[inline]
 fn opt_blob_has(b: CScopePackedRange, off: u64) -> bool {
     b.raw_len > 0 && off >= b.raw_off && off < b.raw_off + b.raw_len
 }
-
 fn opt_index_read(
     r: &mut CScopeChunkReader,
     sid: u32,
     b: CScopePackedRange,
     slot: usize,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let key = compute_sub_key(r, part_gen_of(r), b.blob_off, b.blob_len, sid, u32::MAX);
         if !r.verify {
@@ -85,7 +58,6 @@ fn opt_index_read(
                         });
                     }
                     oc.cnt = bytes / (size_of::<CScopeOptSubEntry>() as u32);
-
                     ptr::copy_nonoverlapping(
                         cached,
                         oc.entries.as_mut_ptr().cast::<u8>(),
@@ -130,13 +102,11 @@ fn opt_index_read(
             cached_bytes = (cnt as usize) * size_of::<CScopeOptSubEntry>();
             let mut tmp = vec![0u8; cached_bytes];
             packed_read(r, idx_off, &mut tmp)?;
-
             ptr::copy_nonoverlapping(
                 tmp.as_ptr(),
                 r.opt_cache[slot].entries.as_mut_ptr().cast::<u8>(),
                 cached_bytes,
             );
-
             r.opt_cache[slot].has_entries = true;
         }
         if !r.verify && !r.no_put {
@@ -153,7 +123,6 @@ fn opt_index_read(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn opt_lru_read_sub(
     r: &mut CScopeChunkReader,
@@ -171,7 +140,6 @@ fn opt_lru_read_sub(
     n: u32,
     out: *mut u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut victim_idx = 0usize;
         if !r.verify {
@@ -187,13 +155,11 @@ fn opt_lru_read_sub(
                         oc.lru_clock += 1;
                         oc.lru[s].used = oc.lru_clock;
                     }
-
                     ptr::copy_nonoverlapping(
                         oc.lru[s].sub_bytes.add(in_off as usize),
                         out,
                         n as usize,
                     );
-
                     return Ok(());
                 }
                 if sl.used < oc.lru[victim_idx].used {
@@ -234,7 +200,6 @@ fn opt_lru_read_sub(
             let mut eb = SiftErrBuf::zeroed();
             host_result!(sift_f2b_hook_colz_require(alg, what.as_ptr()))?;
             crate::try_status!(if alg == i32::from(SIFT_CC_ALG_ZSTD) {
-
                 sift_host_zstd_decompress(
                     cbuf.as_ptr(),
                     clen as usize,
@@ -242,9 +207,7 @@ fn opt_lru_read_sub(
                     e.raw_len as usize,
                     &mut eb,
                 )
-
         } else {
-
                 sift_host_lz4_decompress(
                     cbuf.as_ptr(),
                     clen as usize,
@@ -252,7 +215,6 @@ fn opt_lru_read_sub(
                     e.raw_len as usize,
                     &mut eb,
                 )
-
         } => seg_corrupt(r, c"Damaged scope opt sub-chunk."));
             #[cfg(feature = "testing")]
             if count_stats {
@@ -279,33 +241,33 @@ fn opt_lru_read_sub(
         Ok(())
     }
 }
-
 fn read_opt_entry(
     r: &mut CScopeChunkReader,
     slot: usize,
     idx: u32,
 ) -> Result<CScopeOptSubEntry, SiftError> {
-    let oc: &CScopeOptCache = &r.opt_cache[slot];
-    if oc.has_entries {
-        let ptr = if !oc.ext_entries.is_null() {
-            oc.ext_entries
-        } else {
-            oc.entries.as_ptr()
-        };
-        // SAFETY: `idx < oc.cnt`.
-        return Ok(unsafe { *ptr.add(idx as usize) });
+    unsafe {
+        let oc: &CScopeOptCache = &r.opt_cache[slot];
+        if oc.has_entries {
+            let ptr = if !oc.ext_entries.is_null() {
+                oc.ext_entries
+            } else {
+                oc.entries.as_ptr()
+            };
+            return Ok(*ptr.add(idx as usize));
+        }
+        let idx_off = oc.idx_off;
+        let mut raw = [0u8; size_of::<CScopeOptSubEntry>()];
+        packed_read(
+            r,
+            idx_off + u64::from(idx) * (size_of::<CScopeOptSubEntry>() as u64),
+            &mut raw,
+        )?;
+        Ok(ptr::read_unaligned(
+            raw.as_ptr().cast::<CScopeOptSubEntry>(),
+        ))
     }
-    let idx_off = oc.idx_off;
-    let mut raw = [0u8; size_of::<CScopeOptSubEntry>()];
-    packed_read(
-        r,
-        idx_off + u64::from(idx) * (size_of::<CScopeOptSubEntry>() as u64),
-        &mut raw,
-    )?;
-    // SAFETY: `CScopeOptSubEntry` is `#[repr(C)]` plain data.
-    Ok(unsafe { ptr::read_unaligned(raw.as_ptr().cast::<CScopeOptSubEntry>()) })
 }
-
 fn opt_blob_read(
     r: &mut CScopeChunkReader,
     sid: u32,
@@ -343,8 +305,7 @@ fn opt_blob_read(
         return Ok(take);
     }
     let mut pos = off - b.raw_off;
-    let mut rem = take;
-    let mut out = dst;
+    let (mut rem, mut out) = (take, dst);
     while rem > 0 {
         let mut lo = 0u32;
         let mut hi = r.opt_cache[slot].cnt;
@@ -386,13 +347,11 @@ fn opt_blob_read(
             out,
         )?;
         pos += u64::from(n);
-        // SAFETY: advancing within caller output buffer.
         out = unsafe { out.add(n as usize) };
         rem -= u64::from(n);
     }
     Ok(take)
 }
-
 fn opt_dir_read(
     r: &mut CScopeChunkReader,
     b: CScopePackedRange,
@@ -412,10 +371,8 @@ fn opt_dir_read(
         }
         r.opt_cache[slot].checked = true;
     }
-    let blk_u64 = SIFT_SCOPE_OPT_DIR_BLK as u64;
-    let mut pos = off - b.raw_off;
-    let mut rem = take;
-    let mut out = dst;
+    let (blk_u64, mut pos) = (SIFT_SCOPE_OPT_DIR_BLK as u64, off - b.raw_off);
+    let (mut rem, mut out) = (take, dst);
     while rem > 0 {
         let idx = (pos / blk_u64) as u32;
         let in_off = (pos % blk_u64) as u32;
@@ -444,47 +401,40 @@ fn opt_dir_read(
             out,
         )?;
         pos += u64::from(n);
-        // SAFETY: advancing within caller output buffer.
         out = unsafe { out.add(n as usize) };
         rem -= u64::from(n);
     }
     Ok(take)
 }
-
-/// Replaces `sift_scope_ctree_opt_blob_valid` (`src/col/f2/scope/chunk_tree.c`).
-///
-/// # Safety
-/// `r` and `b` must be valid pointers.
 pub(crate) unsafe fn sift_scope_ctree_opt_blob_valid(
     r_ptr: *const CScopeChunkReader,
     b_ptr: &CScopePackedRange,
     raw_lim: u64,
     packed_len: u64,
 ) -> bool {
-    if r_ptr.is_null() {
-        return false;
-    }
-    // SAFETY: `r_ptr` and `b_ptr` are valid.
-    let (r, b) = unsafe { (&*r_ptr, *b_ptr) };
-    if b.raw_len == 0 {
-        return true;
-    }
-    if !range_within(b.raw_off, b.raw_len, raw_lim) {
-        return false;
-    }
-    if (b.blob_off & SIFT_SCOPE_EXTENT_BIT) != 0 {
-        let slot = ((b.blob_off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
-        let local = u64::from(b.blob_off as u32);
-        if slot >= r.nextents || r.extents.is_null() {
+    unsafe {
+        if r_ptr.is_null() {
             return false;
         }
-        // SAFETY: `slot < r.nextents`.
-        let ext = unsafe { *r.extents.add(slot as usize) };
-        return ext.len > 0 && range_within(local, b.blob_len, ext.len);
+        let (r, b) = (&*r_ptr, *b_ptr);
+        if b.raw_len == 0 {
+            return true;
+        }
+        if !range_within(b.raw_off, b.raw_len, raw_lim) {
+            return false;
+        }
+        if (b.blob_off & SIFT_SCOPE_EXTENT_BIT) != 0 {
+            let slot = ((b.blob_off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
+            let local = u64::from(b.blob_off as u32);
+            if slot >= r.nextents || r.extents.is_null() {
+                return false;
+            }
+            let ext = *r.extents.add(slot as usize);
+            return ext.len > 0 && range_within(local, b.blob_len, ext.len);
+        }
+        range_within(b.blob_off, b.blob_len, packed_len)
     }
-    range_within(b.blob_off, b.blob_len, packed_len)
 }
-
 fn em_span_ok(s: CScopeEmSpan, cubes: u64, packed: u64) -> bool {
     if s.raw_off != cubes
         || s.blob_off != packed
@@ -503,7 +453,6 @@ fn em_span_ok(s: CScopeEmSpan, cubes: u64, packed: u64) -> bool {
         s.raw_len == s.encoded_len
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn read_plain_aux(
     r: &mut CScopeChunkReader,
@@ -519,18 +468,12 @@ fn read_plain_aux(
         r, stream_id, blob_off, blob_len, raw_len, 0, false, loc, take, dst,
     )
 }
-
-/// Replaces `sift_scope_ctree_read_em_directory` (`src/col/f2/scope/chunk_tree.c`).
-///
-/// # Safety
-/// `r_ptr`, `ok_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
     r_ptr: *mut CScopeChunkReader,
     packed_len: u64,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let r = &mut *r_ptr;
@@ -552,8 +495,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
             let raw_slice = slice::from_raw_parts_mut(spans_ptr.cast::<u8>(), size as usize);
             packed_read(r, r.em_off + r.em_len - 4 - size, raw_slice)?;
             let spans = slice::from_raw_parts(spans_ptr, n as usize);
-            let mut cubes = 0u64;
-            let mut packed = 0u64;
+            let (mut cubes, mut packed) = (0u64, 0u64);
             for s in spans {
                 if !em_span_ok(*s, cubes, packed) {
                     return Ok(());
@@ -568,18 +510,12 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Replaces `sift_ctree_read` (`src/col/f2/scope/chunk_tree.c`).
-///
-/// # Safety
-/// `r_ptr`, `out` (`len` bytes) must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_ctree_read(
     r_ptr: *mut CScopeChunkReader,
     mut off: u64,
     mut len: u64,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *r_ptr;
         if !range_within(off, len, r.rawlen) {
@@ -681,8 +617,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read(
                 take = t;
                 reader_compact_read(r, off, take, dst)?;
             } else if off >= r.cold_end {
-                let rel_off = off - r.cold_end;
-                let nchunks = usize::from(r.hdr.nchunks);
+                let (rel_off, nchunks) = (off - r.cold_end, usize::from(r.hdr.nchunks));
                 let hstarts = slice::from_raw_parts(r.hot_start, nchunks + 1);
                 let c = hstarts[1..].partition_point(|&v| v <= rel_off);
                 let s0 = hstarts[c];

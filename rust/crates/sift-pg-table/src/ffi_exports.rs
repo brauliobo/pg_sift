@@ -1,5 +1,4 @@
 pub use crate as table_core;
-
 pub mod am_table {
     pub use crate::col::api as col_api;
     pub use crate::col::dict as f1_dict;
@@ -14,7 +13,6 @@ pub mod am_table {
     #[cfg(feature = "host-pg")]
     pub use crate::row::{cost_opts as table_cost_opts, state as table_row_state};
 }
-
 #[cfg(feature = "host-pg")]
 pub mod f2 {
     pub use crate::am::col_opts as col_am_opts;

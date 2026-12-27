@@ -1,17 +1,3 @@
-//! Pure-Rust L0 core, xlog, hot-partition, and shard_dir PG leaf wrappers
-//! replacing `src/host_pg/f2_l0_pg.c`, `f2_l0_pg_slab.c` hot helpers, and `f2_l0_pg_stage.c` shard_dir leaves.
-
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{Ordering, fence};
-use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::pg_result;
-
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
@@ -19,6 +5,7 @@ use crate::f2::manifest::mf::rt_parts::part_tail_commit_heads_inner;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::abi::consts::SIFT_L0_GC_SHARD_MASK;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl::{SiftF2BlReq, bl_dsm_fail, bl_fast, bl_op_res};
 use crate::f2::storage::build::core::CManifestEdit;
@@ -33,6 +20,8 @@ use crate::f2::storage::l0::ops::href::{
     sift_r3_l0h_spare_fill_try, sift_r3_l0h_spare_release_try,
 };
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
+pub(crate) use crate::f2::storage::l0::ops::pg::l0::{DirFlushStamp, HotFlushCtx};
+use crate::f2::storage::l0::ops::pg::l0::{L0GcReq, L0ShardCtx};
 use crate::f2::storage::l0::ops::pg::slab::CHrefIo;
 use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_maint_here_available;
 use crate::f2::storage::l0::ops::shard_dir::{
@@ -55,28 +44,24 @@ use crate::f2::storage::root::stor::{
     SiftF2StorReq, st_op_res, stor_globals, stor_rel_info, stor_store_info,
 };
 use crate::f2::storage::store::store_open_impl;
-
-use crate::f2::storage::abi::consts::SIFT_L0_GC_SHARD_MASK;
-
-pub(crate) use crate::f2::storage::l0::ops::pg::l0::DirFlushStamp;
-
-pub(crate) use crate::f2::storage::l0::ops::pg::l0::HotFlushCtx;
-
-use crate::f2::storage::l0::ops::pg::l0::L0ShardCtx;
-
-use crate::f2::storage::l0::ops::pg::l0::L0GcReq;
-
-use crate::storage::l0::ops::pg::l0::sift_r3_l0_hot_scan_dir_try;
-use crate::storage::l0::ops::pg::l0::sift_r3_l0_hot_table_try_c;
-use crate::storage::l0::ops::pg::l0::sift_r3_l0_part_lock_acquire_try;
+use crate::storage::l0::ops::pg::l0::{
+    sift_r3_l0_hot_scan_dir_try, sift_r3_l0_hot_table_try_c, sift_r3_l0_part_lock_acquire_try,
+};
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{Ordering, fence};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::pg_result;
 /* ---- Pure-Rust Hot settle / write / flush orchestration ---- */
-
 pub(crate) fn hot_xid_floor() -> u64 {
     let mut r = SiftF2BlReq::default().with_i32s([0, 5]);
     unsafe { bl_fast(2, &mut r) };
     r.u64s[0]
 }
-
 unsafe fn hot_commit_anchor(
     rel: *mut HostRel,
     entry: &sift_f2_manifest::SiftPartitionEntry,
@@ -87,40 +72,34 @@ unsafe fn hot_commit_anchor(
     bounds: Option<&CL0Bounds>,
     committed: *mut bool,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `committed` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(committed, false) };
-    let mut edit = unsafe { core::mem::zeroed::<CManifestEdit>() };
-    edit.part_id = entry.part_id;
-    edit.key_lo = key_lo;
-    // Set l0_slab fields in `CManifestEdit` (verified C offsets via mf_rt_commit).
-    // Call `part_tail_commit_heads_inner`!
-    let ep = (&raw mut edit).cast::<u8>();
-    {
-        // Check `SiftManifestEdit` exact layout via `set_l0_slab` helper below?
-        // Reuse `sift_f2_manifest::SiftManifestEdit`? Better: construct via `du_pg::CManifestEditFull`!
-        let _ = (ep, anchor, totals, bounds);
-    }
-    let mut full = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
-    full.part_id = entry.part_id;
-    full.key_lo = key_lo;
-    full.set_l0_slab = true;
-    full.new_l0_slab_blk = anchor;
-    full.new_l0_pages = totals.pages;
-    full.new_l0_rows = totals.rows;
-    full.committed = committed;
-    if let Some(b) = bounds {
-        full.set_l0_bounds = true;
-        unsafe {
+    unsafe {
+        sift_pg_base::guard::write_opt(committed, false);
+        let mut edit = core::mem::zeroed::<CManifestEdit>();
+        edit.part_id = entry.part_id;
+        edit.key_lo = key_lo;
+        let ep = (&raw mut edit).cast::<u8>();
+        {
+            let _ = (ep, anchor, totals, bounds);
+        }
+        let mut full = core::mem::zeroed::<CSiftManifestEdit>();
+        full.part_id = entry.part_id;
+        full.key_lo = key_lo;
+        full.set_l0_slab = true;
+        full.new_l0_slab_blk = anchor;
+        full.new_l0_pages = totals.pages;
+        full.new_l0_rows = totals.rows;
+        full.committed = committed;
+        if let Some(b) = bounds {
+            full.set_l0_bounds = true;
             ptr::copy_nonoverlapping(
                 (b as *const CL0Bounds).cast::<u8>(),
                 (&raw mut full.new_l0_bounds).cast::<u8>(),
                 size_of::<CL0Bounds>(),
             );
         }
+        part_tail_commit_heads_inner(rel, entry, tv, &full)
     }
-    unsafe { part_tail_commit_heads_inner(rel, entry, tv, &full) }
 }
-
 pub(crate) unsafe fn hot_shm_load_sync(
     t: *mut c_void,
     io: &CL0PageIO,
@@ -153,7 +132,6 @@ pub(crate) unsafe fn hot_shm_load_sync(
         unsafe { sift_r3_l0_shm_load(io, shm, dir_blk) }
     }
 }
-
 pub(crate) unsafe fn requeue_draining_flush(
     rel: *mut HostRel,
     part_id: u64,
@@ -184,71 +162,68 @@ pub(crate) unsafe fn requeue_draining_flush(
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true, &mut eb) };
 }
-
 unsafe fn flush_if_wanted(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     shm: *mut CL0ShardShm,
 ) -> Result<(), SiftError> {
-    let sh = unsafe { &*shm };
-    let dir = sh.dir_blk.load(Ordering::Relaxed);
-    fence(Ordering::Acquire);
-    let want = sh.flush_wanted.load(Ordering::Relaxed);
-    if want == SIFT_L0_FLUSH_ASYNC
-        && sh
-            .flush_wanted
-            .compare_exchange(
-                want,
-                SIFT_L0_FLUSH_QUEUED,
-                Ordering::SeqCst,
-                Ordering::Relaxed,
-            )
-            .is_ok()
-    {
-        unsafe { host_result!(sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true)) }?;
-    } else if want == SIFT_L0_FLUSH_NOW
-        && dir != INVALID_BLOCK_NUMBER
-        && sh
-            .flush_wanted
-            .compare_exchange(
-                want,
-                SIFT_L0_FLUSH_RUNNING,
-                Ordering::SeqCst,
-                Ordering::Relaxed,
-            )
-            .is_ok()
-    {
-        let store = store_open_impl(rel)?;
-        let spec = unsafe { stor_store_info(store, 1).p[3] };
-        let mut flushed = false;
-        let res = unsafe {
-            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec.cast(), dir, &mut flushed)
-        };
-        if !flushed {
-            let _ = sh.flush_wanted.compare_exchange(
-                SIFT_L0_FLUSH_RUNNING,
-                SIFT_L0_FLUSH_NOW,
-                Ordering::SeqCst,
-                Ordering::Relaxed,
-            );
+    unsafe {
+        let sh = &*shm;
+        let dir = sh.dir_blk.load(Ordering::Relaxed);
+        fence(Ordering::Acquire);
+        let want = sh.flush_wanted.load(Ordering::Relaxed);
+        if want == SIFT_L0_FLUSH_ASYNC
+            && sh
+                .flush_wanted
+                .compare_exchange(
+                    want,
+                    SIFT_L0_FLUSH_QUEUED,
+                    Ordering::SeqCst,
+                    Ordering::Relaxed,
+                )
+                .is_ok()
+        {
+            host_result!(sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true))?;
+        } else if want == SIFT_L0_FLUSH_NOW
+            && dir != INVALID_BLOCK_NUMBER
+            && sh
+                .flush_wanted
+                .compare_exchange(
+                    want,
+                    SIFT_L0_FLUSH_RUNNING,
+                    Ordering::SeqCst,
+                    Ordering::Relaxed,
+                )
+                .is_ok()
+        {
+            let store = store_open_impl(rel)?;
+            let spec = stor_store_info(store, 1).p[3];
+            let mut flushed = false;
+            let res =
+                sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec.cast(), dir, &mut flushed);
+            if !flushed {
+                let _ = sh.flush_wanted.compare_exchange(
+                    SIFT_L0_FLUSH_RUNNING,
+                    SIFT_L0_FLUSH_NOW,
+                    Ordering::SeqCst,
+                    Ordering::Relaxed,
+                );
+            }
+            res?;
+        } else {
+            let mut nr =
+                SiftF2BlReq::default().with_i32s([2, 13, i32::from(want == SIFT_L0_FLUSH_RUNNING)]);
+            bl_fast(2, &mut nr);
         }
-        res?;
-    } else {
-        let mut nr =
-            SiftF2BlReq::default().with_i32s([2, 13, i32::from(want == SIFT_L0_FLUSH_RUNNING)]);
-        unsafe { bl_fast(2, &mut nr) };
+        Ok(())
     }
-    Ok(())
 }
-
 pub(crate) use crate::f2::storage::l0::ops::pg::href_append::part_change_unlock_l0 as hot_part_lock_release;
-
 pub(crate) fn hot_gate(which: i32) -> Result<(), SiftError> {
     let mut r = SiftF2BlReq::default().with_i32s([2, 7, which]);
     unsafe { bl_op_res(4, &mut r) }
 }
-
 pub(crate) unsafe extern "C" fn rs_add_flush_stamp(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
     let st = unsafe { &mut *ctx.cast::<DirFlushStamp>() };
     let p = pg.cast::<u8>();
@@ -268,9 +243,7 @@ pub(crate) unsafe extern "C" fn rs_add_flush_stamp(ctx: *mut c_void, _blk: u32, 
         st.dels += u64::from(nr);
     }
 }
-
 pub(crate) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, totals: CL0Totals) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hf = &mut *ctx.cast::<HotFlushCtx>();
         let res = (|| -> Result<(), SiftError> {
@@ -280,7 +253,6 @@ pub(crate) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
             if found {
                 let mut tv = core::mem::zeroed::<CSiftPartTailView>();
                 part_tail_read_inner(hf.rel, &cur, &mut tv)?;
-
                 hot_commit_anchor(
                     hf.rel,
                     &cur,
@@ -312,7 +284,6 @@ pub(crate) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
         }
     }
 }
-
 pub(crate) unsafe extern "C" fn rs_flush_publish(ctx: *mut c_void, anchor: u32, totals: CL0Totals) {
     let hf = unsafe { &mut *ctx.cast::<HotFlushCtx>() };
     let mut edit = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
@@ -335,13 +306,11 @@ pub(crate) unsafe extern "C" fn rs_flush_publish(ctx: *mut c_void, anchor: u32, 
         }
     }
 }
-
 pub(crate) unsafe extern "C" fn rs_admit_hot_part(
     rel: *mut HostRel,
     bytes: u64,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let hf = &mut *arg.cast::<HotFlushCtx>();
         let f = &mut *hf.shards;
@@ -367,7 +336,6 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(
                     matches = false;
                 } else {
                     let mut now = DirFlushStamp::default();
-
                     sift_r3_l0_hot_scan_dir_try(
                         rel,
                         hf.part_id,
@@ -417,7 +385,6 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_hot_settle_body_try(
     rel: *mut HostRel,
@@ -432,7 +399,6 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
     tv_buf: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let mut h = CHrefIo::zeroed();
@@ -453,9 +419,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                         )
                     })?;
                     let flags = *pg.byte_add(24 + 4).cast::<u16>();
-
                     crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, anchor);
-
                     let open_refs = (flags
                         & (SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_SEALED | SIFT_L0_SLAB_SHARD_DIR))
                         == SIFT_L0_SLAB_HEAPREF;
@@ -463,7 +427,6 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                         let store = store_open_impl(rel)?;
                         let spec = stor_store_info(store, 1).p[3];
                         let mut flushed = false;
-
                         sift_r3_l0_slab_flush_cold(
                             rel,
                             part_id,
@@ -512,13 +475,11 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                     sift_l0_bounds_empty_known(spec.cast())
                 } else {
                     let mut b = core::mem::zeroed::<CL0Bounds>();
-
                     ptr::copy_nonoverlapping(
                         (&raw const cur_tv.l0_bounds).cast::<u8>(),
                         (&raw mut b).cast::<u8>(),
                         size_of::<CL0Bounds>(),
                     );
-
                     b
                 };
                 let b_opt = if anchor == INVALID_BLOCK_NUMBER {
@@ -526,7 +487,6 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 } else {
                     None
                 };
-
                 hot_commit_anchor(
                     rel,
                     &cur,
@@ -544,7 +504,6 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 (*sh)
                     .flush_wanted
                     .store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
-
                 sift_r3_l0_shm_load(&h.io, sh, dir)?;
                 let mut sr = SiftF2BlReq::default();
                 sr.i32s[0] = 2;
@@ -561,7 +520,6 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
         unit_to_status(res, err)
     }
 }
-
 pub unsafe fn sift_r3_l0_hot_peek_head_try(
     rel: *mut HostRel,
     entry: *const c_void,
@@ -575,42 +533,38 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
     unsafe {
         *is_dir_out = false;
         *other_kind_out = false;
-    }
-    (|| -> Result<(), SiftError> {
-        let tv = unsafe { &mut *tv_buf.cast::<CSiftPartTailView>() };
-        part_tail_read_inner(
-            rel,
-            unsafe { &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>() },
-            tv,
-        )?;
-        unsafe { *l0_head_out = tv.l0_head };
-        if tv.l0_head != INVALID_BLOCK_NUMBER {
-            let mut h = CHrefIo::zeroed();
-            unsafe { sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32) };
-            let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-                crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
-                    &h.io,
-                    tv.l0_head,
-                    SIFT_PT_L0_SLAB,
-                    output,
-                    eb,
-                )
-            })?;
-            let is_d = unsafe { sift_l0_page_is_dir(pg) };
-            let dflags = unsafe {
-                *pg.byte_add(24 + crate::f2::storage::l0::ops::SIZEOF_L0_SLAB_HDR as usize + 6)
-                    .cast::<u16>()
-            };
-            unsafe {
+        (|| -> Result<(), SiftError> {
+            let tv = &mut *tv_buf.cast::<CSiftPartTailView>();
+            part_tail_read_inner(
+                rel,
+                &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>(),
+                tv,
+            )?;
+            *l0_head_out = tv.l0_head;
+            if tv.l0_head != INVALID_BLOCK_NUMBER {
+                let mut h = CHrefIo::zeroed();
+                sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
+                let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                    crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
+                        &h.io,
+                        tv.l0_head,
+                        SIFT_PT_L0_SLAB,
+                        output,
+                        eb,
+                    )
+                })?;
+                let is_d = sift_l0_page_is_dir(pg);
+                let dflags = *pg
+                    .byte_add(24 + crate::f2::storage::l0::ops::SIZEOF_L0_SLAB_HDR as usize + 6)
+                    .cast::<u16>();
                 crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, tv.l0_head);
                 *is_dir_out = is_d;
                 *other_kind_out = is_d && (((dflags & SIFT_L0_DIR_HEAPREF) != 0) != href);
             }
-        }
-        Ok(())
-    })()
+            Ok(())
+        })()
+    }
 }
-
 unsafe fn hot_write_common<F>(
     rel: *mut HostRel,
     part_id: u64,
@@ -667,7 +621,6 @@ where
     })();
     unsafe { unit_to_status(res, err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_hot_write_refs_try(
     t: *mut c_void,
@@ -695,8 +648,7 @@ pub unsafe fn sift_r3_l0_hot_write_refs_try(
             |h, c, loc| {
                 let mut result: u32 = SIFT_L0_GC_APPLIED;
                 loop {
-                    let done = *applied;
-                    let mut part: u32 = 0;
+                    let (done, mut part) = (*applied, 0u32);
                     sift_r3_l0_href_submit(
                         t,
                         (c as *mut L0ShardCtx).cast(),
@@ -720,7 +672,6 @@ pub unsafe fn sift_r3_l0_hot_write_refs_try(
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0_hot_write_batches_try(
     t: *mut c_void,
@@ -800,7 +751,6 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
         )
     }
 }
-
 unsafe extern "C" fn sift_l0_shard_apply_cb(ctx: *mut c_void, items: *const *mut c_void, n: u32) {
     unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(ctx, items, n)) };
 }

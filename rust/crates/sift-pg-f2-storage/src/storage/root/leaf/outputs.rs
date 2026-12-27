@@ -1,5 +1,4 @@
 use core::ffi::c_void;
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootCacheEnv {
@@ -13,7 +12,6 @@ pub struct RootCacheEnv {
     pub is_unique: bool,
     pub stress: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootScopeMapKey {
@@ -21,7 +19,6 @@ pub struct RootScopeMapKey {
     pub ord: u16,
     pub meta_gen: u64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootReadScopeMap {
@@ -29,7 +26,6 @@ pub struct RootReadScopeMap {
     pub has_bins: bool,
     pub schema_hash: u32,
 }
-
 #[cfg(feature = "testing")]
 #[repr(C)]
 #[derive(Default)]
@@ -37,7 +33,6 @@ pub struct RootTestInitHash {
     pub idx: *mut c_void,
     pub hash: u32,
 }
-
 #[cfg(feature = "testing")]
 #[repr(C)]
 #[derive(Default)]
@@ -46,7 +41,6 @@ pub struct RootTestTrackXid {
     pub heap: *mut sift_abi::HostRel,
     pub snap: *mut sift_abi::HostSnap,
 }
-
 #[cfg(feature = "testing")]
 #[repr(C)]
 #[derive(Default)]
@@ -57,7 +51,6 @@ pub struct RootTestSeal {
     pub allow_rearm: bool,
     pub ts: i64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootSealOpen {
@@ -68,14 +61,12 @@ pub struct RootSealOpen {
     pub idx: *mut c_void,
     pub top_xid: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootUpgradeInfo {
     pub eligible: bool,
     pub minor: u16,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootRelLocator {
@@ -84,14 +75,12 @@ pub struct RootRelLocator {
     pub rel_number: u32,
     pub temporary: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootTryMetaLock {
     pub locked: bool,
     pub buf: i32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootNewFormat {
@@ -99,14 +88,12 @@ pub struct RootNewFormat {
     pub block_size: usize,
     pub modern: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootErrorNote {
     pub sqlstate: u32,
     pub ts: i64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootRefreshInfo {
@@ -114,49 +101,42 @@ pub struct RootRefreshInfo {
     pub recovery: bool,
     pub derived: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootHookRelops {
     pub relid: u32,
     pub subid: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootRelIds {
     pub relid: u32,
     pub subid: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootPhysicalIndex {
     pub physical: bool,
     pub oid: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootRenameHash {
     pub renamed: u32,
     pub original: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootSchemaHash {
     pub holds_rows: bool,
     pub hash: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootBuildRel {
     pub defs: *mut c_void,
     pub is_json: *mut bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootRelSizes {
@@ -164,14 +144,12 @@ pub struct RootRelSizes {
     pub kll: usize,
     pub identity: usize,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootJsonKey {
     pub doc: *mut c_void,
     pub found: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootMakeRow {
@@ -183,7 +161,6 @@ pub struct RootMakeRow {
     pub det: u64,
     pub no_roots: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootBoundsSpec {
@@ -193,14 +170,12 @@ pub struct RootBoundsSpec {
     pub second_time: i32,
     pub key_sig: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootTimeValue {
     pub found: bool,
     pub expression: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootStageRow {
@@ -210,14 +185,12 @@ pub struct RootStageRow {
     pub source: i32,
     pub tid: u64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootIndexSize {
     pub ncols: i32,
     pub blocks: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootOpenParent {
@@ -225,7 +198,6 @@ pub struct RootOpenParent {
     pub idx: *mut c_void,
     pub tracking: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootJournalInfo {
@@ -234,14 +206,12 @@ pub struct RootJournalInfo {
     pub tracking: bool,
     pub has_origin: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootNativeOrder {
     pub nkeys: i32,
     pub eligible: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootDefFields {
@@ -251,21 +221,18 @@ pub struct RootDefFields {
     pub flags: u16,
     pub path_empty: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootScanOpen {
     pub snap: *mut sift_abi::HostSnap,
     pub slot: *mut sift_abi::HostSlot,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootAutoPaths {
     pub pending: bool,
     pub paths_pending: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootPlannerIndexes {
@@ -273,7 +240,6 @@ pub struct RootPlannerIndexes {
     pub glob: *mut c_void,
     pub count: i32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootOrderedPaths {
@@ -282,7 +248,6 @@ pub struct RootOrderedPaths {
     pub npaths: i32,
     pub nrestrictions: i32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootCompareShape {
@@ -290,7 +255,6 @@ pub struct RootCompareShape {
     pub nkeys: i32,
     pub present: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootCompareTypes {
@@ -298,7 +262,6 @@ pub struct RootCompareTypes {
     pub right_type: u32,
     pub matches: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootCostInputs {
@@ -326,7 +289,6 @@ pub struct RootCostInputs {
     pub f_mark: f64,
     pub rel_tuples: f64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootColumnClauses {
@@ -336,7 +298,6 @@ pub struct RootColumnClauses {
     pub family: u32,
     pub selectivity: f64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootFilterClause {
@@ -349,7 +310,6 @@ pub struct RootFilterClause {
     pub array: *mut c_void,
     pub length: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootCardRange {
@@ -357,7 +317,6 @@ pub struct RootCardRange {
     pub min_value: i64,
     pub max_value: i64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootArrayValues {
@@ -365,7 +324,6 @@ pub struct RootArrayValues {
     pub fits: bool,
     pub count: i32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootPointClause {
@@ -375,7 +333,6 @@ pub struct RootPointClause {
     pub expr_type: u32,
     pub values: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootNoteTid {
@@ -388,7 +345,6 @@ pub struct RootNoteTid {
     pub work_mem_kb: i32,
     pub tracking: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootTakeTid {
@@ -398,7 +354,6 @@ pub struct RootTakeTid {
     pub tid: u64,
     pub cid: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootBeginMemo {
@@ -406,7 +361,6 @@ pub struct RootBeginMemo {
     pub index_oid: u32,
     pub generation: u64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootTrigger {
@@ -427,7 +381,6 @@ pub struct RootTrigger {
     pub epoch: u64,
     pub tgoid: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootTrackTarget {
@@ -438,7 +391,6 @@ pub struct RootTrackTarget {
     pub plain: bool,
     pub journal_att: i16,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootPrepareTrack {
@@ -447,14 +399,12 @@ pub struct RootPrepareTrack {
     pub slot: *mut c_void,
     pub pred: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootExtractKey {
     pub held: bool,
     pub has_bounds: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootRecursiveTrack {
@@ -462,7 +412,6 @@ pub struct RootRecursiveTrack {
     pub cx: *mut c_void,
     pub hot: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootLiveTarget {
@@ -470,7 +419,6 @@ pub struct RootLiveTarget {
     pub idx: *mut c_void,
     pub ready: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootCopyTarget {
@@ -478,7 +426,6 @@ pub struct RootCopyTarget {
     pub copy: bool,
     pub skip: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootChainTid {
@@ -487,7 +434,6 @@ pub struct RootChainTid {
     pub offset: u16,
     pub lo: u16,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootStageOpen {
@@ -498,14 +444,12 @@ pub struct RootStageOpen {
     pub next_id: u64,
     pub cmax: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootFlushDelete {
     pub xid: u32,
     pub subid: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootHearInfo {
@@ -515,7 +459,6 @@ pub struct RootHearInfo {
     pub witness: u32,
     pub xmin: u32,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootOriginEvidence {
@@ -528,7 +471,6 @@ pub struct RootOriginEvidence {
     pub trigger: u32,
     pub whole_address: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootHearState {
@@ -536,7 +478,6 @@ pub struct RootHearState {
     pub track_on: bool,
     pub has_hear: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootSealState {
@@ -547,14 +488,12 @@ pub struct RootSealState {
     pub now: i64,
     pub heap: *mut sift_abi::HostRel,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootXidBounds {
     pub oldest: u32,
     pub next: u64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootSnapshotInfo {
@@ -562,7 +501,6 @@ pub struct RootSnapshotInfo {
     pub mvcc: bool,
     pub inline_seal: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootSealEligibility {
@@ -571,14 +509,12 @@ pub struct RootSealEligibility {
     pub now: i64,
     pub nap_us: i64,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootOpenHeap {
     pub heap: *mut sift_abi::HostRel,
     pub valid: bool,
 }
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RootReadiness {

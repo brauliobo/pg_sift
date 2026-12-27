@@ -1,68 +1,51 @@
-//! `s1_ast` op 40 (`s1_star_plan_leaf_op`) over `ap_host`.
-
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use crate::plan::host::inlines::{pack, read_fields};
-use crate::plan::host::inspect;
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
-use core::ptr;
-
-use sift_host::SiftError;
-
 use super::{op_d, p2u, u2p};
+use crate::hooks::{
+    sift_agg_dim_dense_bytes, sift_agg_dim_rel_readable_lim, sift_agg_ec_equates,
+    sift_agg_in_target, sift_agg_join_add_result, sift_agg_join_charge_and_lift,
+    sift_agg_join_dim_guards, sift_agg_join_first_quals, sift_agg_join_key_op,
+    sift_agg_join_key_prune_one, sift_agg_key_type_ok, sift_agg_key_types_agree,
+    sift_agg_pair_expr, sift_agg_std_ec_ops, sift_store_ops_for_oid,
+};
+use crate::ile::dim_keys::sift_agg_dim_path;
+use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
+use crate::ile::safety_pred::agg_planned_virtual_expr_may_raise;
+use crate::ile::unique_key::sift_agg_rel_unique_on;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, read,
     struct_size,
 };
 use crate::plan::host::fields::*;
-use crate::plan::s1::host::S1Io;
-
-use crate::hooks::sift_agg_dim_dense_bytes;
-use crate::hooks::sift_agg_dim_rel_readable_lim;
-use crate::hooks::sift_agg_ec_equates;
-use crate::hooks::sift_agg_in_target;
-use crate::hooks::sift_agg_join_add_result;
-use crate::hooks::sift_agg_join_charge_and_lift;
-use crate::hooks::sift_agg_join_dim_guards;
-use crate::hooks::sift_agg_join_first_quals;
-use crate::hooks::sift_agg_join_key_op;
-use crate::hooks::sift_agg_join_key_prune_one;
-use crate::hooks::sift_agg_key_type_ok;
-use crate::hooks::sift_agg_key_types_agree;
-use crate::hooks::sift_agg_pair_expr;
-use crate::hooks::sift_agg_std_ec_ops;
-use crate::hooks::sift_store_ops_for_oid;
-use crate::ile::dim_keys::sift_agg_dim_path;
-use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
-use crate::ile::safety_pred::agg_planned_virtual_expr_may_raise;
-use crate::ile::unique_key::sift_agg_rel_unique_on;
+use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::join::lookup_found::sift_agg_found_planned;
 use crate::plan::node::datum::type_generic;
-use crate::plan::pb::core::sift_freg_count;
-use crate::plan::pb::core::sift_freg_truncate;
-use crate::plan::pb::exports::card::sift_agg_dim_cost;
-use crate::plan::pb::exports::card::sift_agg_join_dim_quals_raise;
-use crate::plan::pb::exports::card::sift_agg_lookups_guess;
-use crate::plan::pb::exports::card::sift_agg_series_column;
-use crate::plan::pb::exports::sift_agg_arm_refused_by;
-use crate::plan::pb::exports::sift_agg_plan_base_relids;
-use crate::plan::pb::exports::sift_agg_plan_query_ok;
+use crate::plan::pb::core::{sift_freg_count, sift_freg_truncate};
+use crate::plan::pb::exports::card::{
+    sift_agg_dim_cost, sift_agg_join_dim_quals_raise, sift_agg_lookups_guess,
+    sift_agg_series_column,
+};
+use crate::plan::pb::exports::{
+    sift_agg_arm_refused_by, sift_agg_plan_base_relids, sift_agg_plan_query_ok,
+};
 use crate::plan::pb::rules::sift_agg_path_is_agg;
 use crate::plan::rewrites::partition::sift_agg_join_fact_ok;
 use crate::plan::s1::exports::sift_agg_pgexpr_plan_ok;
-use crate::plan::scope::route_plan::plan::sift_agg_scope_route_attach;
-use crate::plan::scope::route_plan::plan::sift_agg_scope_route_price;
+use crate::plan::s1::host::S1Io;
+use crate::plan::scope::route_plan::plan::{
+    sift_agg_scope_route_attach, sift_agg_scope_route_price,
+};
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::tail::rows_out::sift_agg_placeholder_above_join;
 use crate::plan::tail::topn_rows::sift_agg_rows_compile;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_compile;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_cost;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
+use crate::plan::unnest::exists::plan::{
+    sift_agg_unnest_exists_compile, sift_agg_unnest_exists_cost, sift_agg_unnest_exists_seed,
+};
 use crate::plan::unnest::plan::sift_agg_unnest_ready;
-
+use core::ptr;
+use sift_host::SiftError;
 pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let sub = io.i[0];
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -356,7 +339,6 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     (FD_SIFTAGGEXT_DIM_EMPTY_NONE, a5 >> 32),
                 ],
             );
-            // SAGG_EMPTY_FIRST == 1
             let fq = if er == 1 {
                 invoke::call!(sift_agg_join_first_quals, ptr_ptr_ptr, root, rel)?
             } else {
@@ -514,7 +496,6 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         _ => return tail::star_plan_leaf_part(io),
     }
 }
-
 const STAR_REL_SIZE_FIELDS: [u16; 4] = [
     FD_RELOPTINFO_RELID,
     FD_RELOPTINFO_RELIDS,

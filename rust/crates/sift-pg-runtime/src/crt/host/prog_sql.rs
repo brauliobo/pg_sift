@@ -1,5 +1,3 @@
-//! Progress SQL SRF and Explain orchestration (part 1: bounds, identity, reading types).
-
 use super::cache_prog::{
     CSiftPhase, CSiftResource, sift_r3_host_phase_visit, sift_r3_host_prog_phase_count,
     sift_r3_host_prog_resource_count,
@@ -16,21 +14,16 @@ const IO_LOCAL_BLKS_WRITTEN: usize = 7;
 const IO_TEMP_BLKS_READ: usize = 8;
 use super::cache_prog::sift_r3_host_my_db;
 use crate::crt::{PhaseVisit, cstr_or_empty};
-
-// ---- Progress SQL SRF & Explain orchestration (moved completely from `core_cache_prog.c`) ----
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct CResLabels {
     reduction: *const c_char,
     role: *const c_char,
 }
-
 pub(super) const SIFT_BOUND_HARD: c_int = 0;
 pub(super) const SIFT_BOUND_OBSERVED: c_int = 2;
 pub(super) const SIFT_BOUND_UNBOUNDED: c_int = 3;
 pub(super) const SIFT_REDUCE_GAUGE: c_int = 1;
-
 pub(super) const PROG_STATES: [&CStr; 6] = [
     c"starting",
     c"running",
@@ -39,7 +32,6 @@ pub(super) const PROG_STATES: [&CStr; 6] = [
     c"complete",
     c"failed",
 ];
-
 pub(super) const PROG_LOSSES: [Option<&CStr>; 7] = [
     None,
     Some(c"saturated"),
@@ -49,7 +41,6 @@ pub(super) const PROG_LOSSES: [Option<&CStr>; 7] = [
     Some(c"missing worker"),
     Some(c"partial checkpoint"),
 ];
-
 pub(super) const IO_NAMES: [&CStr; IO_COUNT] = [
     c"shared_blks_hit",
     c"shared_blks_read",
@@ -68,7 +59,6 @@ pub(super) const IO_NAMES: [&CStr; IO_COUNT] = [
     c"pages.delivered",
     c"cache.hits",
 ];
-
 #[inline]
 pub(super) fn io_byte_name(i: usize) -> Option<&'static CStr> {
     match i {
@@ -81,43 +71,35 @@ pub(super) fn io_byte_name(i: usize) -> Option<&'static CStr> {
         _ => None,
     }
 }
-
 #[inline]
 pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
-    // SAFETY: C owns static `sift_phases[SIFT_PHASE_COUNT]`.
     unsafe {
         let ptr = (pg::sift_crt_pg_phases() as usize as *mut c_void).cast::<CSiftPhase>();
         let len = sift_r3_host_prog_phase_count() as usize;
         core::slice::from_raw_parts(ptr, len)
     }
 }
-
 #[inline]
 pub(crate) fn resources_slice() -> &'static [CSiftResource] {
-    // SAFETY: C owns static `sift_resources[SIFT_RESOURCE_COUNT]`.
     unsafe {
         let ptr = (pg::sift_crt_pg_resources() as usize as *mut c_void).cast::<CSiftResource>();
         let len = sift_r3_host_prog_resource_count() as usize;
         core::slice::from_raw_parts(ptr, len)
     }
 }
-
 #[inline]
 fn res_labels_slice() -> &'static [CResLabels] {
-    // SAFETY: C owns static `res_labels[SIFT_RESOURCE_COUNT]`.
     unsafe {
         let ptr = (pg::sift_crt_pg_labels() as usize as *mut c_void).cast::<CResLabels>();
         let len = sift_r3_host_prog_resource_count() as usize;
         core::slice::from_raw_parts(ptr, len)
     }
 }
-
 pub(super) unsafe fn datum_cstr(
     s: *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
     let mut d = 0u64;
-    // SAFETY: converts C string to PG `text` datum under `SIFT_HOST_TRY`.
     let st = unsafe {
         super::return_value(&mut d, |result| {
             pg::sift_crt_pg_cstring_text(s.cast_mut().cast(), result, err)
@@ -129,10 +111,8 @@ pub(super) unsafe fn datum_cstr(
         Err(st)
     }
 }
-
 pub(super) unsafe fn datum_num(v: u64, err: *mut SiftErrBuf) -> Result<usize, SiftStatus> {
     let mut d = 0u64;
-    // SAFETY: converts u64 to PG `numeric` datum under `SIFT_HOST_TRY`.
     let st = unsafe {
         super::return_value(&mut d, |result| {
             pg::sift_crt_pg_numeric_uint(v, result, err)
@@ -144,13 +124,11 @@ pub(super) unsafe fn datum_num(v: u64, err: *mut SiftErrBuf) -> Result<usize, Si
         Err(st)
     }
 }
-
 pub(super) unsafe fn datum_lim_ids(
     r: &CSiftResource,
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
     let mut d = 0u64;
-    // SAFETY: splits CSV limits string into PG text array under `SIFT_HOST_TRY`.
     let st = unsafe {
         super::return_value(&mut d, |result| {
             pg::sift_crt_pg_text_csv(r.limits.cast_mut().cast(), result, err)
@@ -162,19 +140,16 @@ pub(super) unsafe fn datum_lim_ids(
         Err(st)
     }
 }
-
 pub(super) unsafe fn explain_text(
     es: *mut PgExplainState,
     k: &CStr,
     v: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ExplainPropertyText` under `SIFT_HOST_TRY`.
     unsafe {
         pg::sift_crt_pg_explain_text(es, k.as_ptr().cast_mut().cast(), v.cast_mut().cast(), err)
     }
 }
-
 pub(super) unsafe fn explain_int(
     es: *mut PgExplainState,
     k: &CStr,
@@ -182,7 +157,6 @@ pub(super) unsafe fn explain_int(
     v: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ExplainPropertyInteger` under `SIFT_HOST_TRY`.
     unsafe {
         pg::sift_crt_pg_explain_int(
             es,
@@ -193,7 +167,6 @@ pub(super) unsafe fn explain_int(
         )
     }
 }
-
 pub(super) unsafe fn explain_uint(
     es: *mut PgExplainState,
     k: &CStr,
@@ -201,7 +174,6 @@ pub(super) unsafe fn explain_uint(
     v: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ExplainPropertyUInteger` under `SIFT_HOST_TRY`.
     unsafe {
         pg::sift_crt_pg_explain_uint(
             es,
@@ -212,7 +184,6 @@ pub(super) unsafe fn explain_uint(
         )
     }
 }
-
 pub(super) unsafe fn explain_open(
     es: *mut PgExplainState,
     gtype: &CStr,
@@ -221,7 +192,6 @@ pub(super) unsafe fn explain_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let lp = label.map_or(ptr::null_mut(), |l| l.as_ptr().cast_mut().cast());
-    // SAFETY: `ExplainOpenGroup` under `SIFT_HOST_TRY`.
     unsafe {
         pg::sift_crt_pg_open_group(
             es,
@@ -232,7 +202,6 @@ pub(super) unsafe fn explain_open(
         )
     }
 }
-
 pub(super) unsafe fn explain_close(
     es: *mut PgExplainState,
     gtype: &CStr,
@@ -241,7 +210,6 @@ pub(super) unsafe fn explain_close(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let lp = label.map_or(ptr::null_mut(), |l| l.as_ptr().cast_mut().cast());
-    // SAFETY: `ExplainCloseGroup` under `SIFT_HOST_TRY`.
     unsafe {
         pg::sift_crt_pg_close_group(
             es,
@@ -252,19 +220,16 @@ pub(super) unsafe fn explain_close(
         )
     }
 }
-
 pub(crate) unsafe fn explain_resource_inner(
     es: *mut PgExplainState,
     id: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let res = &resources_slice()[id as usize];
         let ph = &phases_slice()[res.phase as usize];
         let ver = pg::sift_crt_pg_bounds_version() as i64;
         let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>();
-
         st_try!(explain_int(es, c"Schema Version", ptr::null(), ver, err));
         st_try!(explain_text(es, c"Schema Digest", dig, err));
         st_try!(explain_text(es, c"Operation ID", ph.operation, err));
@@ -274,42 +239,36 @@ pub(crate) unsafe fn explain_resource_inner(
         explain_text(es, c"Kind", res.kind_name, err)
     }
 }
-
 pub(crate) unsafe fn resource_identity_inner(
     id: c_int,
     schema: *mut usize,
     identity: *mut usize,
     err: *mut SiftErrBuf,
 ) -> Result<*const CSiftPhase, SiftStatus> {
-    let res = &resources_slice()[id as usize];
-    let ph = &phases_slice()[res.phase as usize];
-    let ver = unsafe { pg::sift_crt_pg_bounds_version() as usize };
-    let dig = unsafe { (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>() };
-    // SAFETY: populates caller datum arrays.
     unsafe {
+        let res = &resources_slice()[id as usize];
+        let ph = &phases_slice()[res.phase as usize];
+        let ver = pg::sift_crt_pg_bounds_version() as usize;
+        let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>();
         *schema.add(0) = ver;
         *schema.add(1) = datum_cstr(dig, err)?;
         *identity.add(0) = datum_cstr(ph.id, err)?;
         *identity.add(1) = datum_cstr(res.id, err)?;
         *identity.add(2) = datum_cstr(res.unit_name, err)?;
         *identity.add(3) = datum_cstr(res.kind_name, err)?;
+        Ok(ph as *const CSiftPhase)
     }
-    Ok(ph as *const CSiftPhase)
 }
-
 pub(crate) unsafe fn sift_crt_resource_bounds(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceBounds as i32);
         let mut rsi = ptr::null_mut();
         st_try!(super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         }));
-
-        // Opaque stack storage for `SiftPhaseInputs` (evaluated in C via generated `bounds_eval.h`).
         let mut inputs = [0u64; 128];
         let mut defaults = [0u64; 128];
         st_try!(crate::crt::host::leaf::op::prog_phase_inputs(
@@ -317,7 +276,6 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
             defaults.as_mut_ptr().cast(),
             err,
         ));
-
         let resources = resources_slice();
         let labels = res_labels_slice();
         for (i, r) in resources.iter().enumerate() {
@@ -386,7 +344,6 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
         SiftStatus::Ok
     }
 }
-
 pub(super) struct Reading {
     pub(super) id: *const c_char,
     pub(super) unit: *const c_char,
@@ -401,7 +358,6 @@ pub(super) struct Reading {
     pub(super) exceeded: bool,
     pub(super) res_idx: Option<usize>,
 }
-
 impl Reading {
     pub(super) fn obs(id: *const c_char, unit: *const c_char, v: u64) -> Self {
         Self {
@@ -419,7 +375,6 @@ impl Reading {
             res_idx: None,
         }
     }
-
     pub(super) unsafe fn has_rem(&self) -> bool {
         let Some(ri) = self.res_idx else {
             return false;
@@ -428,7 +383,6 @@ impl Reading {
         r.kind == SIFT_BOUND_HARD && self.bound.known && self.value.known
     }
 }
-
 pub(super) struct ReportCtx {
     pub(super) rsi: *mut c_void,
     pub(super) es: *mut PgExplainState,
@@ -440,12 +394,10 @@ pub(super) struct ReportCtx {
     pub(super) err: *mut SiftErrBuf,
     pub(super) status: SiftStatus,
 }
-
 pub(super) struct Fields {
     pub(super) v: [usize; 50],
     pub(super) nulls: [bool; 50],
 }
-
 impl Fields {
     pub(super) fn new() -> Self {
         Self {
@@ -466,7 +418,6 @@ impl Fields {
         if s.is_null() {
             return SiftStatus::Ok;
         }
-        // SAFETY: converts C string to PG datum.
         match unsafe { datum_cstr(s, err) } {
             Ok(d) => {
                 self.put(i, d);
@@ -484,7 +435,6 @@ impl Fields {
         if !v.known {
             return SiftStatus::Ok;
         }
-        // SAFETY: converts u64 to PG numeric datum.
         match unsafe { datum_num(v.value, err) } {
             Ok(d) => {
                 self.put(i, d);
@@ -499,7 +449,6 @@ impl Fields {
         src: &CStr,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             self.nulls = [true; 50];
             let ver = pg::sift_crt_pg_bounds_version() as usize;

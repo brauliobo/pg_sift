@@ -1,22 +1,5 @@
-//! Replaces `src/host_pg/plan_bridge_read.c`:
-//! cached dimension read pricing, native probe costing, and equivalent-plan
-//! cost comparison backed by `sift-cost` and `sift-planner`.
-
 use super::backend;
 use super::backend::query;
-use crate::plan::host::pg;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_cost::{
-    cached_probe_cost_exact as cached_probe_cost, collate_ops_exact as collate_ops,
-    dim_seq_cost_exact as dim_seq_cost, dim_size_exceeds_fact, fetch_cost_exact as fetch_cost,
-    native_btree_read_cost_exact as native_btree_read_cost, rel_read_cost_exact as rel_read_cost,
-    scale_discount_exact as scale_discount,
-};
-use sift_host::SiftError;
-use sift_plan_ir::PgCostParams;
-
 use super::misc_plan::is_agg_path_rs;
 use super::{
     PB_TAG_AGG_PATH as TAG_AGG_PATH, PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH,
@@ -29,26 +12,31 @@ use super::{
     PB_TAG_SORT_PATH as TAG_SORT_PATH, TAG_GATHER_PATH, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH,
     bms_is_empty, list_len, list_nth, node_tag, pg_lappend, pg_list_free,
 };
-use crate::plan::pb::core::snapshot_cost_params;
-
 use crate::plan::consts::{
     BTREE_AM_OID, RTE_RELATION_WORD as RTE_RELATION, SIFT_SUBSELECT_RUN_OPS,
 };
-
+use crate::plan::host::pg;
+use crate::plan::pb::core::snapshot_cost_params;
+use core::ffi::c_void;
+use core::ptr;
+use sift_cost::{
+    cached_probe_cost_exact as cached_probe_cost, collate_ops_exact as collate_ops,
+    dim_seq_cost_exact as dim_seq_cost, dim_size_exceeds_fact, fetch_cost_exact as fetch_cost,
+    native_btree_read_cost_exact as native_btree_read_cost, rel_read_cost_exact as rel_read_cost,
+    scale_discount_exact as scale_discount,
+};
+use sift_host::SiftError;
+use sift_plan_ir::PgCostParams;
 pub fn pg_cost_params() -> PgCostParams {
     PgCostParams::from(snapshot_cost_params())
 }
-
 pub fn clamp_row_est(nrows: f64) -> f64 {
     if nrows <= 1.0 { 1.0 } else { nrows.round() }
 }
-
-/// Direct C-ABI replacement for `sift_agg_fetch_cost`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_fetch_cost(is_table: bool) -> f64 {
     fetch_cost(is_table, &pg_cost_params())
 }
-
 pub fn rel_read_cost_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<f64, SiftError> {
     let p = pg_cost_params();
     let ri = query::rel_info(rel.cast_mut().cast());
@@ -57,7 +45,6 @@ pub fn rel_read_cost_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<f64, Sif
     let tuples = ri.tuples;
     let restrict_startup = ri.startup_cost;
     let restrict_per_tuple = ri.tuple_cost;
-
     let tc = pg::page_costs(tblspc)?;
     let spc_seq = tc.sequential;
     Ok(rel_read_cost(
@@ -69,7 +56,6 @@ pub fn rel_read_cost_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<f64, Sif
         &p,
     ))
 }
-
 fn index_qual_path(scan: *const c_void) -> *const c_void {
     if node_tag(scan) == TAG_BITMAP_HEAP_PATH {
         let pe = query::tail::path_extra(scan.cast_mut());
@@ -78,14 +64,12 @@ fn index_qual_path(scan: *const c_void) -> *const c_void {
         scan
     }
 }
-
 fn scan_collate_ops(scan: *const c_void) -> Result<f64, SiftError> {
     let q = index_qual_path(scan);
     let pi = query::tail::path_info(scan.cast_mut());
     let parent = pi.parent;
     let ri = query::rel_info(parent.cast());
     let tuples = ri.tuples;
-
     let coll = if node_tag(q) == TAG_INDEX_PATH {
         let pe = query::tail::path_extra(q.cast_mut());
         let ii = query::index_info(pe.outer);
@@ -101,12 +85,10 @@ fn scan_collate_ops(scan: *const c_void) -> Result<f64, SiftError> {
     };
     Ok(collate_ops(non_c, tuples))
 }
-
 fn cached_index_cost(scan: *const c_void, rows: f64, descents: f64) -> Result<f64, SiftError> {
     let p = pg_cost_params();
     let pi = query::tail::path_info(scan.cast_mut());
-    let parent = pi.parent;
-    let scan_total = pi.total;
+    let (parent, scan_total) = (pi.parent, pi.total);
     let q = index_qual_path(scan);
     if node_tag(q) == TAG_INDEX_PATH {
         let pe = query::tail::path_extra(q.cast_mut());
@@ -118,14 +100,12 @@ fn cached_index_cost(scan: *const c_void, rows: f64, descents: f64) -> Result<f6
         }
     }
     let ri = query::rel_info(parent.cast());
-    let pages = ri.pages as f64;
-    let per_tuple = ri.tuple_cost;
+    let (pages, per_tuple) = (ri.pages as f64, ri.tuple_cost);
     let extra = scan_collate_ops(scan)?;
     Ok(cached_probe_cost(
         pages, rows, descents, scan_total, extra, per_tuple, &p,
     ))
 }
-
 fn under_wrappers(mut p: *const c_void) -> *const c_void {
     for _ in 0..32 {
         match node_tag(p) {
@@ -139,7 +119,6 @@ fn under_wrappers(mut p: *const c_void) -> *const c_void {
     }
     p
 }
-
 fn btree_scan_of(p: *const c_void) -> *const c_void {
     let q = index_qual_path(p);
     if node_tag(q) != TAG_INDEX_PATH {
@@ -153,7 +132,6 @@ fn btree_scan_of(p: *const c_void) -> *const c_void {
         ptr::null()
     }
 }
-
 pub fn native_read_cost_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
@@ -179,7 +157,6 @@ pub fn native_read_cost_rs(
         let indexclauses = pe.inner;
         let ii = query::index_info(indexinfo);
         let ix_pages = ii.pages as f64;
-
         let mut clauses: *mut sift_abi::PgList = ptr::null_mut();
         for i in 0..list_len(indexclauses) {
             let ic = list_nth(indexclauses, i);
@@ -196,10 +173,8 @@ pub fn native_read_cost_rs(
         let sel = sa;
         pg_list_free(clauses)?;
         let rows = clamp_row_est(sel * tuples);
-
         let ipf = pg::pages_fetched(rows, rel_pages, ix_pages, root.cast())?;
         let pages = ipf;
-
         let tc = pg::page_costs(tblspc)?;
         let spc_random = tc.random;
         let extra = scan_collate_ops(p)?;
@@ -209,7 +184,6 @@ pub fn native_read_cost_rs(
     }
     Ok(best)
 }
-
 fn param_keyed(scan: *const c_void) -> Result<bool, SiftError> {
     let q = index_qual_path(scan);
     let pi = query::tail::path_info(scan.cast_mut());
@@ -231,7 +205,6 @@ fn param_keyed(scan: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-
 fn in_list_keys(ip: *const c_void) -> Result<f64, SiftError> {
     let mut keys = 1.0f64;
     let pe = query::tail::path_extra(ip.cast_mut());
@@ -248,7 +221,6 @@ fn in_list_keys(ip: *const c_void) -> Result<f64, SiftError> {
     }
     Ok(keys)
 }
-
 pub fn probe_run_cost_rs(inner: *const c_void) -> Result<f64, SiftError> {
     let scan = under_wrappers(inner);
     let ipi = query::tail::path_info(inner.cast_mut());
@@ -262,9 +234,7 @@ pub fn probe_run_cost_rs(inner: *const c_void) -> Result<f64, SiftError> {
     let spi = query::tail::path_info(scan.cast_mut());
     let descents = in_list_keys(ip)?;
     let gc = query::guc_costs();
-    let cpu_op = gc.operator_cost;
-    let cpu_tup = gc.tuple_cost;
-    let cpu_idx = gc.index_cost;
+    let (cpu_op, cpu_tup, cpu_idx) = (gc.operator_cost, gc.tuple_cost, gc.index_cost);
     let base = cached_index_cost(scan, ipi.rows.min(spi.rows), descents)?;
     Ok(base
         + if descents > 1.0 {
@@ -278,7 +248,6 @@ pub fn probe_run_cost_rs(inner: *const c_void) -> Result<f64, SiftError> {
             0.0
         })
 }
-
 fn passed_on(child: *const c_void) -> *const c_void {
     match node_tag(child) {
         TAG_PROJ_PATH
@@ -294,7 +263,6 @@ fn passed_on(child: *const c_void) -> *const c_void {
         _ => ptr::null(),
     }
 }
-
 fn whole_index_only(ip: *const c_void) -> bool {
     let pi = query::tail::path_info(ip.cast_mut());
     if pi.tag != TAG_INDEX_ONLY_SCAN {
@@ -310,7 +278,6 @@ fn whole_index_only(ip: *const c_void) -> bool {
     }
     true
 }
-
 fn rel_scannable(
     root: *const sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
@@ -337,7 +304,6 @@ fn rel_scannable(
     }
     Ok(false)
 }
-
 pub fn dim_price(
     root: *const sift_abi::HostPlannerInfo,
     child: *const c_void,
@@ -353,7 +319,6 @@ pub fn dim_price(
     let child_rows = pi.rows;
     let child_startup = pi.startup;
     let child_total = pi.total;
-
     let sub = passed_on(child);
     if !sub.is_null() {
         let sc = dim_price(root, sub, keyed, fact_relid, fact)?;
@@ -365,7 +330,6 @@ pub fn dim_price(
             (sub_total - sc).max(0.0),
         ));
     }
-
     let tag = node_tag(child);
     if tag == TAG_NEST_PATH || (fact_relid == 0 && (tag == TAG_MERGE_PATH || tag == TAG_HASH_PATH))
     {
@@ -396,7 +360,6 @@ pub fn dim_price(
             (opi.total - oc).max(0.0) + (ipi.total - ic).max(0.0),
         ));
     }
-
     let ri = query::rel_info(rel.cast());
     let rel_id = ri.relid as u32;
     if (fact_relid != 0 && rel_id == fact_relid)
@@ -407,7 +370,6 @@ pub fn dim_price(
     {
         return Ok(child_total);
     }
-
     if tag == TAG_CUSTOM_PATH {
         let own = if is_agg_path_rs(child) {
             let ua = backend::sift_range::unforced_cost(child_total)?;
@@ -429,7 +391,6 @@ pub fn dim_price(
         }
         return Ok(own);
     }
-
     let ip = if param_info.is_null() {
         btree_scan_of(child)
     } else {
@@ -449,7 +410,6 @@ pub fn dim_price(
             return cached_index_cost(child, child_rows, 1.0);
         }
     }
-
     let owned_ios =
         pathtype == TAG_INDEX_ONLY_SCAN && param_info.is_null() && tag == TAG_INDEX_PATH && {
             let pe = query::tail::path_extra(child.cast_mut());

@@ -1,30 +1,22 @@
-//! Live C-ABI cutover for `src/table/f2/col_delta/mapcache.c`.
-
+use crate::cd::xlog::CSiftColDeltaAnchor;
 pub use crate::common::sift_col_delta_part_map_unref;
+use crate::common::{
+    SNAPSHOT_MVCC, SUBXACT_EVENT_ABORT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
+    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PREPARE,
+};
 pub(super) use crate::common::{sift_f2_inval_hits, sift_pg_xid_follows, sift_pg_xid_precedes};
 pub use crate::host::sift_cache_room;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 pub(super) use sift_abi::pg::BLCKSZ;
-use std::collections::{HashMap, HashSet, VecDeque};
-
 use sift_shm::RelFileLocator;
-
-use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::common::{
-    SNAPSHOT_MVCC, SUBXACT_EVENT_ABORT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
-    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PREPARE,
-};
-
+use std::collections::{HashMap, HashSet, VecDeque};
 pub(super) const ALL_ATTRS: u64 = u64::MAX;
 pub(super) const PG_UINT32_MAX: u32 = u32::MAX;
-use crate::common::SIFT_XSTAT_COMMITTED;
-
 pub use crate::col_delta_abi::CSiftColDeltaWatch;
-
+use crate::common::SIFT_XSTAT_COMMITTED;
 pub(super) use sift_pg_col::host::types::MapKey;
-
 #[derive(Clone, Debug, Default)]
 pub(super) struct MapWriters {
     pub(super) settled_through: u32,
@@ -32,19 +24,16 @@ pub(super) struct MapWriters {
     pub(super) max_recent: u32,
     pub(super) recent: HashSet<u32>,
 }
-
 impl MapWriters {
     pub(super) fn clear_recent(&mut self) {
         let _ = core::mem::take(&mut self.recent);
         self.min_recent = 0;
         self.max_recent = 0;
     }
-
     pub(super) fn clear(&mut self) {
         self.clear_recent();
         self.settled_through = 0;
     }
-
     pub(super) fn add(&mut self, xid: u32) {
         if self.recent.insert(xid) {
             if self.min_recent == 0 || xid_precedes(xid, self.min_recent) {
@@ -55,7 +44,6 @@ impl MapWriters {
             }
         }
     }
-
     pub(super) fn prune(&mut self, xmin: u32) {
         if self.max_recent == 0 || !xid_precedes(self.min_recent, xmin) {
             return;
@@ -91,7 +79,6 @@ impl MapWriters {
         }
     }
 }
-
 #[derive(Clone, Debug)]
 pub(super) struct MapSlot {
     pub(super) key: MapKey,
@@ -114,7 +101,6 @@ pub(super) struct MapSlot {
     pub(super) doomed: bool,
     pub(super) tick: u64,
 }
-
 impl MapSlot {
     pub(super) fn map_bytes(&self) -> usize {
         if self.key.part_gen == 0 {
@@ -123,11 +109,9 @@ impl MapSlot {
             self.map_bytes
         }
     }
-
     pub(super) fn is_point(&self) -> bool {
         !self.key.mvcc && self.key.granule != PG_UINT32_MAX
     }
-
     pub(super) fn get_map(&self, part_gen: u64) -> *mut c_void {
         if self.key.part_gen != 0 {
             self.map
@@ -137,30 +121,25 @@ impl MapSlot {
                 .map_or(ptr::null_mut(), |&(m, _)| m)
         }
     }
-
     pub(super) fn clear_maps(&mut self) {
         let old_map = core::mem::replace(&mut self.map, ptr::null_mut());
         self.map_bytes = 0;
         let old_parts = core::mem::take(&mut self.part_maps);
         self.part_maps_bytes = 0;
         if !old_map.is_null() {
-            // SAFETY: releases reference held by cache slot.
             unsafe { sift_col_delta_part_map_unref(old_map) };
         }
         for (_, (m, _)) in old_parts {
             if !m.is_null() {
-                // SAFETY: releases reference held by cache slot.
                 unsafe { sift_col_delta_part_map_unref(m) };
             }
         }
     }
-
     pub(super) fn set_map(&mut self, part_gen: u64, map: *mut c_void, bytes: usize) {
         if self.key.part_gen != 0 {
             let old = core::mem::replace(&mut self.map, map);
             self.map_bytes = bytes;
             if !old.is_null() {
-                // SAFETY: releases old map reference.
                 unsafe { sift_col_delta_part_map_unref(old) };
             }
             return;
@@ -173,11 +152,9 @@ impl MapSlot {
         if let Some((old, _)) = prev
             && !old.is_null()
         {
-            // SAFETY: releases old map reference.
             unsafe { sift_col_delta_part_map_unref(old) };
         }
     }
-
     pub(super) fn widen(&mut self, want: u64) {
         if (want & self.skipped_bloom) == 0 {
             self.built_bloom |= want;
@@ -193,14 +170,12 @@ impl MapSlot {
         self.counted = false;
     }
 }
-
 #[derive(Debug, Default)]
 pub(super) struct MapCacheState {
     pub(super) initialized: bool,
     pub(super) slots: HashMap<MapKey, MapSlot>,
     pub(super) lru: VecDeque<MapKey>,
 }
-
 impl MapCacheState {
     pub(super) fn drop_slot(&mut self, key: &MapKey) {
         if let Some(mut s) = self.slots.remove(key) {
@@ -209,7 +184,6 @@ impl MapCacheState {
         }
         self.lru.retain(|k| k != key);
     }
-
     pub(super) fn retire_slot(&mut self, key: &MapKey) {
         if let Some(s) = self.slots.get_mut(key)
             && s.building
@@ -219,7 +193,6 @@ impl MapCacheState {
         }
         self.drop_slot(key);
     }
-
     pub(super) fn touch(&mut self, key: &MapKey) {
         let tick = crate::host::sift_cache_tick();
         if let Some(s) = self.slots.get_mut(key) {
@@ -230,7 +203,6 @@ impl MapCacheState {
             self.lru.push_back(*key);
         }
     }
-
     pub(super) fn cap_evict(&mut self, keep: Option<&MapKey>, point_only: bool, cap: usize) {
         let mut total: usize = self
             .slots
@@ -260,11 +232,9 @@ impl MapCacheState {
         }
     }
 }
-
 thread_local! {
     pub(super) static MC: RefCell<MapCacheState> = RefCell::new(MapCacheState::default());
 }
-
 #[derive(Copy, Clone, Debug)]
 pub struct CMapCacheReqInfo {
     pub loc: RelFileLocator,
@@ -288,7 +258,6 @@ pub struct CMapCacheReqInfo {
     pub cache_limit: usize,
     pub scan_bytes: usize,
 }
-
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMapTailInfo {
     pub has_col_delta: bool,
@@ -297,7 +266,6 @@ pub struct CMapTailInfo {
     pub tail_blk: u32,
     pub tail_seq: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMapGenResult {
@@ -305,39 +273,28 @@ pub struct CMapGenResult {
     pub map: *mut c_void,
     pub map_bytes: usize,
 }
-
 pub(super) use crate::cd::delta_events::sift_col_delta_watch_matches;
-
-pub(super) use crate::leaf::cd_maint::mc_cache_commit as sift_r3_mc_cache_commit;
-pub(super) use crate::leaf::cd_maint::mc_map_ref as sift_r3_mc_map_ref;
-pub(super) use crate::leaf::cd_maint::mc_map_ref_checked as sift_r3_mc_map_ref_checked;
-pub(super) use crate::leaf::cd_maint::mc_register_hooks as sift_r3_mc_register_hooks;
-pub(super) use crate::leaf::cd_maint::mc_req_info_try as sift_r3_mc_req_info_try;
-pub(super) use crate::leaf::cd_maint::mc_tail_info_try as sift_r3_mc_tail_info_try;
-pub(super) use crate::leaf::cd_maint::mc_xid_in_snap;
-pub(super) use crate::leaf::cd_maint::mc_xid_settled_status;
-
+pub(super) use crate::leaf::cd_maint::{
+    mc_cache_commit as sift_r3_mc_cache_commit, mc_map_ref as sift_r3_mc_map_ref,
+    mc_map_ref_checked as sift_r3_mc_map_ref_checked,
+    mc_register_hooks as sift_r3_mc_register_hooks, mc_req_info_try as sift_r3_mc_req_info_try,
+    mc_tail_info_try as sift_r3_mc_tail_info_try, mc_xid_in_snap, mc_xid_settled_status,
+};
 #[inline]
 pub(super) fn xid_precedes(a: u32, b: u32) -> bool {
-    // SAFETY: pure wrap-around XID comparison via PG C wrapper.
     unsafe { sift_pg_xid_precedes(a, b) }
 }
-
 #[inline]
 pub(super) fn xid_follows(a: u32, b: u32) -> bool {
-    // SAFETY: pure wrap-around XID comparison via PG C wrapper.
     unsafe { sift_pg_xid_follows(a, b) }
 }
-
 #[inline]
 pub(super) fn advance_max(dst: &mut u32, xid: u32) {
     if *dst == 0 || xid_follows(xid, *dst) {
         *dst = xid;
     }
 }
-
 pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c_void) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if info.snap_type != SNAPSHOT_MVCC {
             return true;
@@ -375,7 +332,6 @@ pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c
         true
     }
 }
-
 pub(super) fn slot_hit(
     s: &MapSlot,
     entry: *const c_void,
@@ -388,14 +344,12 @@ pub(super) fn slot_hit(
     if let Some(t) = tail {
         return s.tail_blk == t.tail_blk
             && s.tail_seq == t.tail_seq
-            // SAFETY: compares watch with entry and anchor.
             && unsafe { sift_col_delta_watch_matches(&s.watch, entry, &t.anchor) };
     }
     s.tail_blk == info.disk_tail_blk
         && s.watch.manifest_blk == info.manifest_blk
         && s.watch.manifest_gen == info.manifest_gen
 }
-
 pub(super) struct SettledCtx<'a> {
     pub(super) vis: *mut c_void,
     pub(super) snap_type: c_int,
@@ -408,21 +362,15 @@ pub(super) struct SettledCtx<'a> {
     pub(super) last_settled: bool,
     pub(super) own: bool,
 }
-
 pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> bool {
-    if xmin < 3 {
-        return true;
-    }
-    // SAFETY: `ctx` is `&mut SettledCtx`.
-    let s = unsafe { &mut *ctx.cast::<SettledCtx<'_>>() };
-    if xmin != s.last {
-        s.last = xmin;
-        let mut is_cur = false;
-        let mut in_prog = false;
-        let mut xstat = 0;
-        let mut aborted = false;
-        // SAFETY: queries transaction status via PG/xid_cache.
-        unsafe {
+    unsafe {
+        if xmin < 3 {
+            return true;
+        }
+        let s = &mut *ctx.cast::<SettledCtx<'_>>();
+        if xmin != s.last {
+            s.last = xmin;
+            let (mut is_cur, mut in_prog, mut xstat, mut aborted) = (false, false, 0, false);
             mc_xid_settled_status(
                 s.vis,
                 xmin,
@@ -431,33 +379,31 @@ pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> 
                 &mut xstat,
                 &mut aborted,
             );
-        }
-        s.last_is_cur = is_cur;
-        s.last_settled = if s.snap_type != SNAPSHOT_MVCC {
-            is_cur || !in_prog
-        } else if xid_precedes(xmin, s.snap_xmin) {
-            true
-        } else if xstat != SIFT_XSTAT_COMMITTED {
-            aborted
-        } else if s.base_recent.contains(&xmin) || s.added.contains(&xmin) {
-            true
-        } else {
-            let used = (s.base_recent.len() + s.added.len()) * 16;
-            if s.scan_bytes == 0 || used >= s.scan_bytes {
-                false
-            } else {
-                s.added.insert(xmin);
+            s.last_is_cur = is_cur;
+            s.last_settled = if s.snap_type != SNAPSHOT_MVCC {
+                is_cur || !in_prog
+            } else if xid_precedes(xmin, s.snap_xmin) {
                 true
-            }
-        };
+            } else if xstat != SIFT_XSTAT_COMMITTED {
+                aborted
+            } else if s.base_recent.contains(&xmin) || s.added.contains(&xmin) {
+                true
+            } else {
+                let used = (s.base_recent.len() + s.added.len()) * 16;
+                if s.scan_bytes == 0 || used >= s.scan_bytes {
+                    false
+                } else {
+                    s.added.insert(xmin);
+                    true
+                }
+            };
+        }
+        if s.last_settled && !s.own && s.snap_type != SNAPSHOT_MVCC && s.last_is_cur {
+            s.own = true;
+        }
+        s.last_settled
     }
-    if s.last_settled && !s.own && s.snap_type != SNAPSHOT_MVCC && s.last_is_cur {
-        s.own = true;
-    }
-    s.last_settled
 }
-
-/// Cache eviction callback: returns oldest evictable tick.
 pub extern "C" fn sift_rs_mc_oldest(_ctx: *mut c_void) -> u64 {
     MC.with(|c| {
         let st = c.borrow();
@@ -468,8 +414,6 @@ pub extern "C" fn sift_rs_mc_oldest(_ctx: *mut c_void) -> u64 {
             .map_or(u64::MAX, |s| s.tick)
     })
 }
-
-/// Cache eviction callback: evicts one oldest unpinned slot.
 pub extern "C" fn sift_rs_mc_evict_one(_ctx: *mut c_void) -> bool {
     MC.with(|c| {
         let mut st = c.borrow_mut();
@@ -486,8 +430,6 @@ pub extern "C" fn sift_rs_mc_evict_one(_ctx: *mut c_void) -> bool {
         }
     })
 }
-
-/// Cache eviction callback: retires all slots.
 pub extern "C" fn sift_rs_mc_evict_all(_ctx: *mut c_void) {
     MC.with(|c| {
         let mut st = c.borrow_mut();
@@ -497,22 +439,17 @@ pub extern "C" fn sift_rs_mc_evict_all(_ctx: *mut c_void) {
         }
     });
 }
-
-/// Relcache invalidation callback for mapcache.
 pub extern "C" fn sift_rs_mc_invalidate(hashvalue: u32) {
     MC.with(|c| {
         let mut st = c.borrow_mut();
-        let victims = crate::common::matching_keys(st.slots.iter(), |s| {
-            // SAFETY: pure hash comparison.
-            unsafe { sift_f2_inval_hits(s.relhash, hashvalue) }
+        let victims = crate::common::matching_keys(st.slots.iter(), |s| unsafe {
+            sift_f2_inval_hits(s.relhash, hashvalue)
         });
         for k in victims {
             st.retire_slot(&k);
         }
     });
 }
-
-/// Xact / subxact callback for mapcache.
 pub extern "C" fn sift_rs_mc_xact_event(event: c_int, is_subxact: bool) {
     let commit = if is_subxact {
         if event != SUBXACT_EVENT_ABORT_SUB {

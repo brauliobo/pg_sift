@@ -1,21 +1,5 @@
-//! Rust implementations of `PlanTailHost`, `plan_bridge_dispatch`, and shared
-//! PG AST/Query/Plan helpers (replacing `agg_plan_pl_pg_hooks.c`,
-//! `agg_plan_pl_path_build.c` builder dispatch, `agg_plan_pl_tail_{b,c}.c`
-//! inspection dispatchers, and `agg_plan_pl_rewrite.c` bridge).
-
 #![cfg(feature = "host-pg")]
-
-use crate::plan::host::invoke;
-use core::ffi::{CStr, c_char};
-
-use sift_abi::pg::{BOOLOID, INT8OID};
-use sift_host::SiftError;
-use sift_planner::plan_tail::pt_date_op_kind;
-use sift_planner::plan_tail::pt_func_name_code;
-use sift_planner::plan_tail::pt_is_plain_count_agg;
-
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
-
 use crate::hooks::sift_default_btree_opclass;
 use crate::plan::abi::rewrite::{
     F_INT8_NUMERIC, PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS,
@@ -27,65 +11,43 @@ use crate::plan::abi::rewrite::{
     TAG_COERCE_IO, TAG_TARGET_ENTRY, TYPECACHE_EQ_OPR, TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
     agg_class,
 };
-use crate::plan::bridge::pg::bms_make_singleton;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::cstr_eq;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make2;
-use crate::plan::bridge::pg::list_nth_oid;
-use crate::plan::bridge::pg::make_and_qual;
-use crate::plan::bridge::pg::make_ands_explicit;
-use crate::plan::bridge::pg::make_ands_implicit;
-use crate::plan::bridge::pg::make_arg_list;
-use crate::plan::bridge::pg::make_bool_const;
-use crate::plan::bridge::pg::make_int4_const;
-use crate::plan::bridge::pg::make_int8_const;
-use crate::plan::bridge::pg::make_null_const;
-use crate::plan::bridge::pg::make_null_test;
-use crate::plan::bridge::pg::make_opclause;
-use crate::plan::bridge::pg::make_orclause;
-use crate::plan::bridge::pg::make_tlist_entry;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::pfree;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::pstrdup_bytes;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::rewrite::p2u;
-use crate::plan::bridge::rewrite::u2p;
+use crate::plan::bridge::pg::{
+    bms_make_singleton, copy_object, cstr_eq, expr_replace_kids, expr_type_mod_coll, lappend,
+    list_make1, list_make2, list_nth_oid, make_and_qual, make_ands_explicit, make_ands_implicit,
+    make_arg_list, make_bool_const, make_int4_const, make_int8_const, make_null_const,
+    make_null_test, make_opclause, make_orclause, make_tlist_entry, make_var, pfree, pg_equal,
+    pstrdup_bytes, tag_of,
+};
+use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::{F_COUNT_ANY, PG_CATALOG_NAMESPACE};
 use crate::plan::cte::exports::sift_agg_window_isolates_key;
 use crate::plan::host::client::node_tags;
+use crate::plan::host::invoke;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::nodes::get_query_rte;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
-
-/// Concrete callback signature for [`PlanRestHost`] extension ops.
+use core::ffi::{CStr, c_char};
+use sift_abi::pg::{BOOLOID, INT8OID};
+use sift_host::SiftError;
+use sift_planner::plan_tail::{pt_date_op_kind, pt_func_name_code, pt_is_plain_count_agg};
 pub type PlanExtFn<'a> =
     &'a dyn Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>;
-
-/// Safe Rust `PlanHost` calling `pg_cb_rs` + `plan_bridge_dispatch` + dynamic `ext_fn`.
 pub struct PlanRestHost<'a> {
     pub(crate) ext_fn: PlanExtFn<'a>,
 }
-
 impl core::fmt::Debug for PlanRestHost<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("PlanRestHost").finish_non_exhaustive()
     }
 }
-
 impl<'a> PlanRestHost<'a> {
     #[inline]
     pub fn new(ext_fn: PlanExtFn<'a>) -> Self {
         Self { ext_fn }
     }
-
     #[inline]
     pub fn bind<F>(f: F) -> F
     where
@@ -93,7 +55,6 @@ impl<'a> PlanRestHost<'a> {
     {
         f
     }
-
     pub fn run_query_entry(entry: u32, ext_fn: PlanExtFn<'a>, q: u64) -> Result<bool, SiftError> {
         let host = Self::new(ext_fn);
         let mut out = [0u64; 1];
@@ -101,29 +62,21 @@ impl<'a> PlanRestHost<'a> {
         Ok(out[0] != 0)
     }
 }
-
-/// Concrete callback signature for [`PtRestHost`] extension ops.
 pub type PtExtFn<'a> =
     &'a dyn Fn(u32, u64, u64, u64, i32, &[u64], &[i32]) -> Result<[u64; 4], SiftError>;
-
-/// Safe Rust `PlanTailHost` backed by a concrete borrowed callback so
-/// `sift_cost::plan_tail` monomorphizes once instead of once per closure.
 pub struct PtRestHost<'a> {
     ext_fn: PtExtFn<'a>,
 }
-
 impl core::fmt::Debug for PtRestHost<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("PtRestHost").finish_non_exhaustive()
     }
 }
-
 impl<'a> PtRestHost<'a> {
     #[inline]
     pub fn new(ext_fn: PtExtFn<'a>) -> Self {
         Self { ext_fn }
     }
-
     #[inline]
     pub fn bind<F>(f: F) -> F
     where
@@ -132,22 +85,17 @@ impl<'a> PtRestHost<'a> {
         f
     }
 }
-
 mod tail;
 pub use crate::plan::bridge::ast_helpers::*;
-
 fn put_cstr(io: &mut [u8], ptr: u64) {
     if ptr == 0 || io.len() <= 1 {
         return;
     }
-    // SAFETY: `ptr` is a valid NUL-terminated C string from PG.
     let bytes = unsafe { CStr::from_ptr(u2p::<c_char>(ptr)) }.to_bytes();
     let nl = bytes.len().min(io.len() - 1).min(255);
     io[0] = nl as u8;
     io[1..1 + nl].copy_from_slice(&bytes[..nl]);
 }
-
-/// Core implementation of `plan_bridge_dispatch` (`sift_planner::plan_rewrites`).
 #[allow(clippy::too_many_arguments)]
 pub fn plan_bridge_dispatch(
     op: u32,
@@ -371,7 +319,6 @@ pub fn plan_bridge_dispatch(
                     out[0] = 1;
                     out[1] = len as u64;
                     if len > 0 && len <= io_u8.len() && tx[0] != 0 {
-                        // SAFETY: `DatumGetTextPP` returned `len` valid bytes.
                         let src = unsafe { core::slice::from_raw_parts(u2p::<u8>(tx[0]), len) };
                         io_u8[..len].copy_from_slice(src);
                     }

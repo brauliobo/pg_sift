@@ -1,5 +1,3 @@
-//! `cat` dispatcher for `agg::plan::scope::pg`.
-
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::cat_ops;
@@ -11,12 +9,10 @@ use super::{p2u, u2p};
 use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, host_op, new_node};
-use crate::plan::host::operations;
-use crate::plan::host::pg;
+use crate::plan::host::{operations, pg};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
 pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let mut ap = SiftApArgs::default();
@@ -197,7 +193,6 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 let mut rcx = ReadsRelCtx { rel: b as u32 };
                 let mut st = SiftStatus::Ok;
                 let mut eb = SiftErrBuf::default();
-                // SAFETY: the callback receives live node, context and error pointers.
                 let hit = unsafe { reads_rel_cb(u2p(a), (&raw mut rcx).cast(), &mut st, &mut eb) };
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));
@@ -211,7 +206,6 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 };
                 let mut st = SiftStatus::Ok;
                 let mut eb = SiftErrBuf::default();
-                // SAFETY: the callback receives live node, context and error pointers.
                 let hit = unsafe { sublink_id_cb(u2p(a), (&raw mut scx).cast(), &mut st, &mut eb) };
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));
@@ -247,7 +241,6 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 };
                 let mut st = SiftStatus::Ok;
                 let mut eb = SiftErrBuf::default();
-                // SAFETY: the callback receives live node, context and error pointers.
                 let res = unsafe { var_mut_cb(u2p(a), (&raw mut mcx).cast(), &mut st, &mut eb) };
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));

@@ -1,5 +1,3 @@
-//! Format 2 index build, projection scans, staging slices, and storage hooks.
-
 pub mod bl;
 pub mod compact_hooks;
 pub mod core;
@@ -14,5 +12,4 @@ pub mod pruning_hooks;
 pub mod scan;
 pub mod stage_slice;
 pub mod stream;
-
 pub use metadata_hooks as hooks_c;

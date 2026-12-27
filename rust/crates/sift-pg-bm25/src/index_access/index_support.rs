@@ -1,30 +1,16 @@
-//! Index support functions, document conversion and parallel worker setup.
-
-use crate::index_access::guarded_call;
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf, SiftStatus};
-
-use crate::bm25::sift_par_end;
-use crate::bm25::sift_par_enter;
-use crate::bm25::sift_par_launch;
-use crate::bm25::sift_par_setup;
+use crate::bm25::{sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup};
 use crate::entry::build_plan::SiftBuildParLayoutC;
 use crate::entry::misc_api::sift_estimate_cached;
 use crate::host::pg_mcxt_reset;
+use crate::index_access::guarded_call;
 use crate::index_access::guarded_status;
-use crate::index_access::host::build::bm25a_leaf_build;
-use crate::index_access::host::build::bm25a_leaf_ranges;
+use crate::index_access::host::build::{bm25a_leaf_build, bm25a_leaf_ranges};
 use crate::index_access::host::doc::bm25a_leaf_doc;
 use crate::index_access::host::funcs::bm25a_leaf_funcs;
-use crate::index_access::host::system::Bm25aCall;
-use crate::index_access::host::system::Bm25aIndexInfo;
-use crate::index_access::host::system::bm25a_check_interrupts_try;
-use crate::index_access::host::system::bm25a_ereport_try;
-use crate::index_access::host::system::bm25a_index_info;
-use crate::index_access::host::system::bm25a_leaf_sys;
+use crate::index_access::host::system::{
+    Bm25aCall, Bm25aIndexInfo, bm25a_check_interrupts_try, bm25a_ereport_try, bm25a_index_info,
+    bm25a_leaf_sys,
+};
 use crate::index_access::ranges_exec::check_st;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ChangeVarNodes, ExecDropSingleTupleTableSlot, FreeExecutorState,
@@ -36,10 +22,11 @@ use crate::planner_maintenance::pg_syms::{
     shm_mq_set_sender, sift_spool_arena_init, table_close, table_open, table_slot_create,
     try_index_open, tuplestore_putvalues,
 };
-use crate::planner_maintenance::plan::ast::list_len;
-use crate::planner_maintenance::plan::ast::list_nth;
-use crate::planner_maintenance::plan::ast::node_inspect;
-
+use crate::planner_maintenance::plan::ast::{list_len, list_nth, node_inspect};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) unsafe fn type_outfn_setup_rs(
     typid: u32,
     mcxt: *mut HostMemCtx,
@@ -55,7 +42,6 @@ pub(crate) unsafe fn type_outfn_setup_rs(
         })
     }
 }
-
 pub(crate) unsafe fn outfn_call_rs(
     finfo: *mut c_void,
     val: u64,
@@ -63,7 +49,6 @@ pub(crate) unsafe fn outfn_call_rs(
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out_cstr = OutputFunctionCall(finfo.cast(), val as usize) })
 }
-
 pub(crate) unsafe fn match_selectivity_rs(
     root: *mut c_void,
     stats: &crate::index_access::host::funcs::MatchStats,
@@ -116,30 +101,29 @@ pub(crate) unsafe fn match_selectivity_rs(
     }
     Ok(sel.clamp(0.0, 1.0))
 }
-
 pub(crate) unsafe fn build_info_srf_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::new((fcinfo,));
-    crate::try_status!(unsafe { bm25a_leaf_funcs(21, &mut a, err) });
-    let (res, desc, ver, pg, lz4, zstd, asserts) = (
-        a.p[1],
-        a.p[2],
-        a.p[3].cast::<c_char>(),
-        a.p[4].cast::<c_char>(),
-        a.p[5].cast::<c_char>(),
-        a.p[6].cast::<c_char>(),
-        a.p[7].cast::<c_char>(),
-    );
-    let rows: [(&CStr, *const c_char); 5] = [
-        (c"version", ver),
-        (c"postgres", pg),
-        (c"lz4", lz4),
-        (c"zstd", zstd),
-        (c"assertions", asserts),
-    ];
     unsafe {
+        let mut a = Bm25aCall::new((fcinfo,));
+        crate::try_status!(bm25a_leaf_funcs(21, &mut a, err));
+        let (res, desc, ver, pg, lz4, zstd, asserts) = (
+            a.p[1],
+            a.p[2],
+            a.p[3].cast::<c_char>(),
+            a.p[4].cast::<c_char>(),
+            a.p[5].cast::<c_char>(),
+            a.p[6].cast::<c_char>(),
+            a.p[7].cast::<c_char>(),
+        );
+        let rows: [(&CStr, *const c_char); 5] = [
+            (c"version", ver),
+            (c"postgres", pg),
+            (c"lz4", lz4),
+            (c"zstd", zstd),
+            (c"assertions", asserts),
+        ];
         guarded_status(err, || {
             for (k, v) in rows {
                 let mut vs = [
@@ -152,21 +136,20 @@ pub(crate) unsafe fn build_info_srf_rs(
         })
     }
 }
-
 pub(crate) unsafe fn doctext_wcx_reset_rs(dt: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = Bm25aCall::new((dt,));
-    let st = unsafe { bm25a_leaf_doc(21, &mut a, err) };
-    if st == SiftStatus::Ok && !a.p[2].is_null() {
-        unsafe { pg_mcxt_reset(a.p[2].cast()) };
+    unsafe {
+        let mut a = Bm25aCall::new((dt,));
+        let st = bm25a_leaf_doc(21, &mut a, err);
+        if st == SiftStatus::Ok && !a.p[2].is_null() {
+            pg_mcxt_reset(a.p[2].cast());
+        }
+        st
     }
-    st
 }
-
 pub(super) enum QueueEndpoint {
     Receiver { context: *mut c_void, worker: c_int },
     Sender { segment: *mut c_void },
 }
-
 pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) -> *mut c_void {
     let mut args = match endpoint {
         QueueEndpoint::Receiver { context, worker } => {
@@ -192,7 +175,6 @@ pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) 
         shm_mq_attach(mq, segment, handle)
     }
 }
-
 fn queue_error(message: &CStr) {
     let mut err = SiftErrBuf::zeroed();
     unsafe {
@@ -202,17 +184,14 @@ fn queue_error(message: &CStr) {
         )
     };
 }
-
 pub(super) unsafe fn send_range(queue: *mut c_void, bytes: &[u8]) {
     if unsafe { shm_mq_send(queue, bytes.len(), bytes.as_ptr().cast(), false, true) } != 0 {
         queue_error(c"posting range receiver detached");
     }
 }
-
 pub(super) unsafe fn receive_range(queue: *mut c_void) -> (*const u8, usize) {
     let mut err = SiftErrBuf::zeroed();
-    let mut len = 0;
-    let mut data = ptr::null_mut();
+    let (mut len, mut data) = (0, ptr::null_mut());
     unsafe {
         check_st(bm25a_check_interrupts_try(&mut err), &err);
         if shm_mq_receive(queue, &mut len, &mut data, false) != 0 {
@@ -221,7 +200,6 @@ pub(super) unsafe fn receive_range(queue: *mut c_void) -> (*const u8, usize) {
     }
     (data.cast(), len)
 }
-
 pub(crate) unsafe fn build_wt_begin_rs(
     index: *mut HostRel,
     init_only: bool,
@@ -245,7 +223,6 @@ pub(crate) unsafe fn build_wt_begin_rs(
         })
     }
 }
-
 pub(crate) unsafe fn build_mem_tracker_rs(
     op: c_int,
     arg1: *mut c_void,
@@ -279,7 +256,6 @@ pub(crate) unsafe fn build_mem_tracker_rs(
         })
     }
 }
-
 pub(crate) unsafe fn am_bitmap_open_rs(
     scan: *mut c_void,
     cxt: *mut HostMemCtx,
@@ -308,7 +284,6 @@ pub(crate) unsafe fn am_bitmap_open_rs(
         })
     }
 }
-
 pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -327,7 +302,6 @@ pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> 
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn attr_src_alloc_rs(
     wt: *mut HostWriteTarget,
@@ -366,7 +340,6 @@ pub(crate) unsafe fn attr_src_alloc_rs(
         })
     }
 }
-
 pub(crate) unsafe fn support_make_match_idx_rs(
     req: *mut c_void,
     analyzer_oid: u32,
@@ -384,7 +357,6 @@ pub(crate) unsafe fn support_make_match_idx_rs(
         })
     }
 }
-
 pub(crate) unsafe fn support_make_index_cond_rs(
     req: *mut c_void,
     out_node: &mut *mut c_void,
@@ -407,7 +379,6 @@ pub(crate) unsafe fn support_make_index_cond_rs(
         })
     }
 }
-
 pub(crate) unsafe fn keyed_indexes_rs(
     root: *mut c_void,
     expr: *mut PgNode,
@@ -464,60 +435,60 @@ pub(crate) unsafe fn keyed_indexes_rs(
         })
     }
 }
-
 unsafe fn conjunct_matches_rs(
     n: *mut PgNode,
     varno: i64,
     match_fn: u64,
     match_idx_fn: u64,
 ) -> bool {
-    if n.is_null() {
-        return false;
-    }
-    let mut a = Bm25aCall::new((n,));
-    let mut eb = SiftErrBuf::zeroed();
-    unsafe { check_st(bm25a_leaf_funcs(24, &mut a, &mut eb), &eb) };
-    match a.i[0] {
-        1 => {
-            let list = a.p[1];
-            let len = list_len(list.cast());
-            for i in 0..len {
-                let elem = list_nth(list.cast(), i);
-                if unsafe { conjunct_matches_rs(elem, varno, match_fn, match_idx_fn) } {
-                    return true;
-                }
-            }
-            false
+    unsafe {
+        if n.is_null() {
+            return false;
         }
-        2 => {
-            if a.i[1] == 1 {
-                unsafe { set_opfuncid(n) };
-                let mut b = Bm25aCall::new((n,));
-                unsafe { check_st(bm25a_leaf_funcs(24, &mut b, &mut eb), &eb) };
-                a.u[0] = b.u[0];
+        let mut a = Bm25aCall::new((n,));
+        let mut eb = SiftErrBuf::zeroed();
+        check_st(bm25a_leaf_funcs(24, &mut a, &mut eb), &eb);
+        match a.i[0] {
+            1 => {
+                let list = a.p[1];
+                let len = list_len(list.cast());
+                for i in 0..len {
+                    let elem = list_nth(list.cast(), i);
+                    if conjunct_matches_rs(elem, varno, match_fn, match_idx_fn) {
+                        return true;
+                    }
+                }
+                false
             }
-            let fid = a.u[0];
-            if fid != match_fn && fid != match_idx_fn {
-                return false;
-            }
-            let arg0 = list_nth(a.p[1].cast(), 0);
-            let vars = unsafe { pull_vars_of_level(arg0, 0) };
-            let nv = list_len(vars);
-            if nv == 0 {
-                return false;
-            }
-            for i in 0..nv {
-                let v = list_nth(vars, i);
-                if node_inspect(v).kind != varno {
+            2 => {
+                if a.i[1] == 1 {
+                    set_opfuncid(n);
+                    let mut b = Bm25aCall::new((n,));
+                    check_st(bm25a_leaf_funcs(24, &mut b, &mut eb), &eb);
+                    a.u[0] = b.u[0];
+                }
+                let fid = a.u[0];
+                if fid != match_fn && fid != match_idx_fn {
                     return false;
                 }
+                let arg0 = list_nth(a.p[1].cast(), 0);
+                let vars = pull_vars_of_level(arg0, 0);
+                let nv = list_len(vars);
+                if nv == 0 {
+                    return false;
+                }
+                for i in 0..nv {
+                    let v = list_nth(vars, i);
+                    if node_inspect(v).kind != varno {
+                        return false;
+                    }
+                }
+                true
             }
-            true
+            _ => false,
         }
-        _ => false,
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn call_quiet_check_rs(
     fid: u32,
@@ -570,7 +541,6 @@ pub(crate) unsafe fn call_quiet_check_rs(
         })
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_par_enter_setup_rs(
     heap: *mut HostRel,
@@ -621,7 +591,6 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
         })
     }
 }
-
 pub(crate) unsafe fn extract_key_outfn_rs(
     keys: *mut c_void,
     col: c_int,
@@ -657,7 +626,6 @@ pub(crate) unsafe fn extract_key_outfn_rs(
         })
     }
 }
-
 pub(crate) unsafe fn doc_key_to_text_rs(
     keys: *mut c_void,
     col: c_int,
@@ -679,7 +647,6 @@ pub(crate) unsafe fn doc_key_to_text_rs(
         })
     }
 }
-
 pub(crate) unsafe fn doctext_open_rs(
     index: *mut HostRel,
     cfg: &crate::SiftAnalyzerConfig,
@@ -708,7 +675,6 @@ pub(crate) unsafe fn doctext_open_rs(
         })
     }
 }
-
 pub(crate) unsafe fn build_par_scan_end_rs(
     heap: *mut HostRel,
     concurrent: bool,

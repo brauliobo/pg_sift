@@ -1,21 +1,8 @@
-//! Direct C-ABI entrypoints replacing `src/col/f2/compact/compact.c` (848 C LOC):
-//! `sift_compact_write_slice`, `sift_compact_batch_write`, and `sift_partition_compact_opts`.
-
-use crate::host::sift_derived_request_for_base;
-use crate::host::sift_maint_worker_budget_bytes;
-pub use crate::host::sift_part_lock_acquire;
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostRel};
-use sift_f2_compact::sink::SettledRows;
-use sift_f2_compact::write_outputs::{OnlinePlan, WriteMode, compact_online, write_outputs};
-
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_switch,
     sift_f2d_rel_locator,
 };
+use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::runner::part_io::{
@@ -27,61 +14,48 @@ use crate::f2::storage::compact::sink::{
 };
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::l0::delvec::api::sift_dv_extents_push;
-use crate::host::CSiftLineageFoldBuf;
-use crate::host::sift_col_plan_synopsis_refresh;
-use crate::host::sift_part_lock_release;
+pub use crate::host::sift_part_lock_acquire;
+use crate::host::{CSiftLineageFoldBuf, sift_col_plan_synopsis_refresh, sift_part_lock_release};
 use crate::host::{CXidHorizonCache, sift_xid_horizon_init};
+use crate::host::{sift_derived_request_for_base, sift_maint_worker_budget_bytes};
 use crate::host::{sift_mem_end, sift_mem_init_sub, sift_mem_used};
+use crate::storage::compact::runner::batch_api::sift_compact_batch_record_xform;
+use crate::storage::compact::runner::pg_try::{
+    CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, CSiftCompactSlice, PG_EXCLUSIVE_LOCK,
+    SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT,
+    pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit, sift_f2c_holdoff_count,
+    sift_f2c_interrupts_hold, sift_f2c_page_unlock, sift_maint_par_commit_unlock,
+};
+use crate::storage::compact::runner::xform_lineage_api::sift_transform_inline_ok;
+use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_f2_compact::sink::SettledRows;
+use sift_f2_compact::write_outputs::{OnlinePlan, WriteMode, compact_online, write_outputs};
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_add};
-
-use crate::storage::compact::runner::batch_api::sift_compact_batch_record_xform;
-use crate::storage::compact::runner::pg_try::CSiftCompactBatch;
-use crate::storage::compact::runner::pg_try::CSiftCompactChunk;
-use crate::storage::compact::runner::pg_try::CSiftCompactIn;
-use crate::storage::compact::runner::pg_try::CSiftCompactSlice;
-use crate::storage::compact::runner::pg_try::PG_EXCLUSIVE_LOCK;
-use crate::storage::compact::runner::pg_try::SIFT_F2_LINEAGE_LOCK_BLKNO;
-use crate::storage::compact::runner::pg_try::SIFT_F2_SPLIT_LOCK_BLKNO;
-use crate::storage::compact::runner::pg_try::SIFT_PART_CHANGE;
-use crate::storage::compact::runner::pg_try::SIFT_PART_COMPACT;
-use crate::storage::compact::runner::pg_try::pg_try;
-use crate::storage::compact::runner::pg_try::pg_try_void;
-use crate::storage::compact::runner::pg_try::run_pg_call_out;
-use crate::storage::compact::runner::pg_try::sift_f2c_compact_visit;
-use crate::storage::compact::runner::pg_try::sift_f2c_holdoff_count;
-use crate::storage::compact::runner::pg_try::sift_f2c_interrupts_hold;
-use crate::storage::compact::runner::pg_try::sift_f2c_page_unlock;
-use crate::storage::compact::runner::pg_try::sift_maint_par_commit_unlock;
-use crate::storage::compact::runner::xform_lineage_api::sift_transform_inline_ok;
-use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
-
-use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
 const SIFT_COMPACT_PURGE_DEAD: c_int = 2;
 const SIFT_COMPACT_FAIL_NONE: c_int = 0;
 const SIFT_COMPACT_FAIL_LOCK_BUSY: c_int = 1;
 use crate::f2::storage::abi::consts::{
     SIFT_COMPACT_PAR_DONE, SIFT_COMPACT_PAR_OFF, SIFT_COMPACT_PAR_UNSETTLED, SIFT_PAG_BUDGET_SLACK,
 };
-
 #[inline]
 fn sift_host_pin_heap() {
     unsafe { crate::f2::storage::compact::runner::batch_api::sift_host_pin_heap() };
 }
-
 use crate::f2::storage::compact::runner::batch_api::sift_f2s_bridge_needed;
-
 #[inline]
 fn sift_f2s_bridge_finish(slot: c_int, committed: bool) {
     unsafe { crate::host::sift_f2s_bridge_finish(slot, committed) };
 }
-
 #[inline]
 pub unsafe fn sift_f2s_lineage_abort(rel: *mut HostRel, lineage: *mut c_void) {
     unsafe { crate::host::sift_f2s_lineage_abort(rel, lineage) };
 }
-
 #[inline]
 unsafe fn sift_derived_list_prepare(
     rel: *mut HostRel,
@@ -91,34 +65,26 @@ unsafe fn sift_derived_list_prepare(
         unsafe { core::ptr::read((&raw const _r).cast()) }
     }
 }
-
 use crate::f2::storage::compact::runner::batch_api::sift_derived_list_view_end;
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_compact_note, sift_f2c_rel_is_table, sift_transform_has_preagg,
 };
-
-use crate::storage::compact::runner::rust_deps::sift_fsm_note_orphans;
-use crate::storage::compact::runner::rust_deps::sift_manifest_batch_expect;
-use crate::storage::compact::runner::rust_deps::sift_manifest_batch_put;
-use crate::storage::compact::runner::rust_deps::sift_manifest_batch_retire;
-
+use crate::storage::compact::runner::rust_deps::{
+    sift_fsm_note_orphans, sift_manifest_batch_expect, sift_manifest_batch_put,
+    sift_manifest_batch_retire,
+};
 struct MemTrackerGuard {
     old: *mut HostMemCtx,
     mem: *mut CMemTracker,
 }
-
 impl Drop for MemTrackerGuard {
     fn drop(&mut self) {
-        // SAFETY: restores caller MemoryContext and ends `SiftMemTracker`.
         unsafe {
             sift_f2d_mcxt_switch(self.old);
             sift_mem_end(self.mem);
         }
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_write_slice`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_write_slice(
     rel: *mut HostRel,
@@ -136,7 +102,6 @@ pub unsafe fn sift_compact_write_slice(
     out_cap: c_int,
     nout: *mut c_int,
 ) -> c_int {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call_out(rel, SIFT_COMPACT_PAR_OFF, || {
             sift_f2c_compact_visit(38);
@@ -230,8 +195,7 @@ pub unsafe fn sift_compact_write_slice(
                 SIFT_COMPACT_PAR_UNSETTLED
             };
             if *nout > out_cap {
-                let wr = written;
-                let no = *nout;
+                let (wr, no) = (written, *nout);
                 pg_try_void(move || sift_compact_release_outputs(rel, part_id, wr.cast(), no))?;
                 *nout = 0;
                 result = SIFT_COMPACT_PAR_OFF;
@@ -249,9 +213,6 @@ pub unsafe fn sift_compact_write_slice(
         })
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_batch_write`.
 pub unsafe fn sift_compact_batch_write(
     b: *mut CSiftCompactBatch,
     source: *mut c_void,
@@ -260,7 +221,6 @@ pub unsafe fn sift_compact_batch_write(
     run: *mut CSiftCompactChunk,
     res: *mut CSiftCompactResult,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         let rel = (*b).rel;
         run_pg_call_out(rel, false, || {
@@ -354,8 +314,7 @@ pub unsafe fn sift_compact_batch_write(
             );
             let mut host = PgCompact::for_job(&mut job);
             let rep = write_outputs(&mut host, WriteMode::default(), &mut SettledRows::default())?;
-            let done = rep.written;
-            let gp = rep.granules_preserved;
+            let (done, gp) = (rep.written, rep.granules_preserved);
             let draft_ptr = &raw mut draft;
             let fbuf_ptr = &raw const fbuf;
             let ext_ptr = &raw mut ext;
@@ -396,15 +355,12 @@ pub unsafe fn sift_compact_batch_write(
         })
     }
 }
-
 struct OnlineLocksGuard {
     run: *mut CompactOnlineState,
     root: *mut HostMemCtx,
 }
-
 impl Drop for OnlineLocksGuard {
     fn drop(&mut self) {
-        // SAFETY: mirrors `PG_FINALLY(_locks)` in `sift_partition_compact_opts`.
         unsafe {
             let run = &mut *self.run;
             let rel = run.job.rel;
@@ -431,9 +387,6 @@ impl Drop for OnlineLocksGuard {
         }
     }
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_partition_compact_opts`.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_partition_compact_opts(
@@ -451,7 +404,6 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
     scoped: bool,
     res: *mut CSiftCompactResult,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         run_pg_call_out(rel, false, || {
             let old = sift_f2d_current_mcxt();
@@ -473,7 +425,6 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                 rcx
             })?;
             let _outer_mem = MemTrackerGuard { old, mem: mem_ptr };
-
             let cut_local = cut;
             let mut run = Box::new(CompactOnlineState {
                 job: CompactJobState::new(
@@ -534,7 +485,6 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
             (*run_ptr).job.nout = &raw mut (*run_ptr).nout;
             (*run_ptr).job.rel_ext = &raw mut (*run_ptr).rel_ext;
             (*run_ptr).job.nrel = &raw mut (*run_ptr).nrel;
-
             let body_res: Result<bool, sift_host::SiftError> = (|| {
                 let got_compact = pg_try(move || {
                     sift_part_lock_acquire(
@@ -577,7 +527,6 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                 }
                 Ok(done)
             })();
-
             match body_res {
                 Ok(done) => {
                     sift_f2c_compact_note(res, action == SIFT_COMPACT_JOIN_ONLY, done);
@@ -612,5 +561,4 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
         })
     }
 }
-
 pub(crate) use crate::f2::storage::compact::runner::batch_api::sift_mem_allocset_exact_create;

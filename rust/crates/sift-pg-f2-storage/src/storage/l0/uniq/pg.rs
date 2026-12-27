@@ -1,20 +1,9 @@
-//! Pure-Rust host leaf wrappers and unique-index orchestration,
-//! replacing `src/host_pg/f2_uniq_pg.c`.
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-pub(super) use sift_abi::agg::SIFT_CELL_INT;
-pub(super) use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR};
-use sift_abi::pg::INVALID_OID;
-pub(super) use sift_abi::pg::NUMERICOID;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
+pub(super) use crate::abi::SIFT_BUDGET_MAINT_MEM;
+pub(super) use crate::abi::consts::SNAPSHOT_DIRTY;
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::consts::SK_SEARCHNULL;
+pub(super) use crate::f2::storage::abi::consts::{BTEQUAL_STRATEGY, INDEX_MAX_KEYS, SK_ISNULL};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::du::{
     SiftF2DuReq, du_fast, du_op, du_op_res, res_to_status, reset_mcxt,
@@ -33,17 +22,20 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_stage_flush_try, sift_r3_uniq_xid_is_current, uniq_bloom_tag,
 };
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
-
-pub(super) use crate::abi::SIFT_BUDGET_MAINT_MEM;
-pub(super) use crate::abi::consts::SNAPSHOT_DIRTY;
-use crate::f2::storage::abi::consts::SK_SEARCHNULL;
-pub(super) use crate::f2::storage::abi::consts::{BTEQUAL_STRATEGY, INDEX_MAX_KEYS, SK_ISNULL};
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+pub(super) use sift_abi::agg::SIFT_CELL_INT;
+pub(super) use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR};
+use sift_abi::pg::INVALID_OID;
+pub(super) use sift_abi::pg::NUMERICOID;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(super) unsafe fn du_drop_fetch_slot(fetch: *mut c_void, slot: *mut sift_abi::HostSlot) {
     let mut er = SiftF2DuReq::default().with_i32s([2]).ptrs((fetch, slot));
     let _ = du_op_res(13, &mut er);
 }
-
 #[repr(C)]
 pub(super) struct UniqueKey {
     pub(super) n: c_int,
@@ -56,7 +48,6 @@ pub(super) struct UniqueKey {
     pub(super) typbyval: [bool; INDEX_MAX_KEYS],
     pub(super) fmgr_buf: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct Row {
@@ -64,14 +55,12 @@ pub(super) struct Row {
     pub(super) info: *mut c_void,
     pub(super) estate: *mut sift_abi::PgExecutorState,
 }
-
 #[repr(C)]
 pub(super) struct UniqueInsert {
     pub(super) k: UniqueKey,
     pub(super) row: Row,
     pub(super) probe_cx: *mut sift_abi::HostMemCtx,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct PublishedProbe {
@@ -80,9 +69,7 @@ pub(super) struct PublishedProbe {
     pub(super) version: u64,
     pub(super) scope_gen: u64,
 }
-
 const _: () = assert!(size_of::<PublishedProbe>() <= 24 * size_of::<u64>());
-
 #[repr(C)]
 pub(super) struct UniqueBuild {
     pub(super) heap: *mut HostRel,
@@ -92,25 +79,21 @@ pub(super) struct UniqueBuild {
     pub(super) sort: *mut c_void,
     pub(super) put: *mut c_void,
 }
-
 struct UniqueSlabKey {
     k: *mut UniqueKey,
     row: *const Row,
     err: *mut SiftErrBuf,
     status: SiftStatus,
 }
-
 struct PartTags {
     tag: *mut u32,
     n: u32,
     cap: u32,
 }
-
 #[inline]
 pub(super) fn item_ptr_eq(a: CItemPointerData, b: CItemPointerData) -> bool {
     a.bi_hi == b.bi_hi && a.bi_lo == b.bi_lo && a.ip_posid == b.ip_posid
 }
-
 #[inline]
 fn tid_set(dst: &mut CItemPointerData, tid64: u64) {
     let blk = (tid64 >> 16) as u32;
@@ -118,40 +101,38 @@ fn tid_set(dst: &mut CItemPointerData, tid64: u64) {
     dst.bi_lo = (blk & 0xFFFF) as u16;
     dst.ip_posid = (tid64 & 0xFFFF) as u16;
 }
-
 #[inline]
 fn xid_valid(xid: u32) -> bool {
     xid != 0
 }
-
 pub(super) unsafe fn index_meta(index: *mut HostRel, k: i32) -> SiftF2DuReq {
     let mut r = SiftF2DuReq::default().p(0, index).with_i32s([k]);
     du_fast(5, &mut r);
     r
 }
-
 pub(super) unsafe fn key_init(k: &mut UniqueKey, index: *mut HostRel) -> Result<(), SiftError> {
-    let m0 = unsafe { index_meta(index, -1) };
-    let n = m0.i32s[1];
-    k.n = n;
-    k.nulls_not_distinct = m0.i32s[2] != 0;
-    for i in 0..n as usize {
-        let mi = unsafe { index_meta(index, i as i32) };
-        k.collation[i] = mi.u32s[1];
-        k.typbyval[i] = mi.i32s[5] != 0;
+    unsafe {
+        let m0 = index_meta(index, -1);
+        let n = m0.i32s[1];
+        k.n = n;
+        k.nulls_not_distinct = m0.i32s[2] != 0;
+        for i in 0..n as usize {
+            let mi = index_meta(index, i as i32);
+            k.collation[i] = mi.u32s[1];
+            k.typbyval[i] = mi.i32s[5] != 0;
+        }
+        let mut r = SiftF2DuReq::default().with_i32s([0, n]).ptrs((
+            index,
+            k.subtype.as_mut_ptr(),
+            k.lt.as_mut_ptr(),
+            k.eq_fn_oid.as_mut_ptr(),
+            k.typlen.as_mut_ptr(),
+        ));
+        du_op_res(11, &mut r)?;
+        k.fmgr_buf = r.p[5];
+        Ok(())
     }
-    let mut r = SiftF2DuReq::default().with_i32s([0, n]).ptrs((
-        index,
-        k.subtype.as_mut_ptr(),
-        k.lt.as_mut_ptr(),
-        k.eq_fn_oid.as_mut_ptr(),
-        k.typlen.as_mut_ptr(),
-    ));
-    du_op_res(11, &mut r)?;
-    k.fmgr_buf = r.p[5];
-    Ok(())
 }
-
 pub(super) unsafe fn key_has_null(k: &UniqueKey, isnull: *const bool) -> bool {
     for i in 0..k.n as usize {
         if unsafe { *isnull.add(i) } {
@@ -160,7 +141,6 @@ pub(super) unsafe fn key_has_null(k: &UniqueKey, isnull: *const bool) -> bool {
     }
     false
 }
-
 pub(super) unsafe fn key_equal(
     k: &UniqueKey,
     a: *const usize,
@@ -168,52 +148,53 @@ pub(super) unsafe fn key_equal(
     b: *const usize,
     bn: *const bool,
 ) -> Result<bool, SiftError> {
-    for (i, &ai) in unsafe { sift_pg_base::guard::opt_slice(an, k.n as usize) }
-        .iter()
-        .enumerate()
-    {
-        let bi = unsafe { *bn.add(i) };
-        if ai || bi {
-            if ai != bi {
+    unsafe {
+        for (i, &ai) in (sift_pg_base::guard::opt_slice(an, k.n as usize))
+            .iter()
+            .enumerate()
+        {
+            let bi = *bn.add(i);
+            if ai || bi {
+                if ai != bi {
+                    return Ok(false);
+                }
+                continue;
+            }
+            let mut r = SiftF2DuReq::default()
+                .with_i32s([1, i as i32])
+                .p(0, k.fmgr_buf)
+                .with_u32s([k.collation[i]])
+                .with_u64s([(*a.add(i)) as u64, (*b.add(i)) as u64]);
+            du_op_res(11, &mut r)?;
+            if r.u64s[2] == 0 {
                 return Ok(false);
             }
-            continue;
         }
-        let mut r = SiftF2DuReq::default()
-            .with_i32s([1, i as i32])
-            .p(0, k.fmgr_buf)
-            .with_u32s([k.collation[i]])
-            .with_u64s([unsafe { *a.add(i) } as u64, unsafe { *b.add(i) } as u64]);
-        du_op_res(11, &mut r)?;
-        if r.u64s[2] == 0 {
-            return Ok(false);
-        }
+        Ok(true)
     }
-    Ok(true)
 }
-
 pub(super) unsafe fn key_hash(
     k: &UniqueKey,
     values: *const usize,
     isnull: *const bool,
 ) -> Result<u32, SiftError> {
-    let mut h: u32 = 0;
-    let n = k.n as usize;
-    for i in 0..n {
-        if !unsafe { *isnull.add(i) } {
-            let mut r = SiftF2DuReq::default()
-                .with_i32s([2, (n + i) as i32])
-                .p(0, k.fmgr_buf)
-                .with_u32s([k.collation[i]]);
-            r.u32s[2] = h;
-            r.u64s[0] = unsafe { *values.add(i) } as u64;
-            du_op_res(11, &mut r)?;
-            h = r.u32s[2];
+    unsafe {
+        let (mut h, n) = (0u32, k.n as usize);
+        for i in 0..n {
+            if !(*isnull.add(i)) {
+                let mut r = SiftF2DuReq::default()
+                    .with_i32s([2, (n + i) as i32])
+                    .p(0, k.fmgr_buf)
+                    .with_u32s([k.collation[i]]);
+                r.u32s[2] = h;
+                r.u64s[0] = (*values.add(i)) as u64;
+                du_op_res(11, &mut r)?;
+                h = r.u32s[2];
+            }
         }
+        Ok(h)
     }
-    Ok(h)
 }
-
 pub(super) unsafe fn registry_key(
     k: &UniqueKey,
     index: *mut HostRel,
@@ -222,7 +203,6 @@ pub(super) unsafe fn registry_key(
     isnull: *const bool,
     rk: *mut CUniqKey,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let loc = sift_r3_uniq_rel_locator(index);
         sift_uniq_key_begin(rk, &loc, hash, k.n);
@@ -245,7 +225,6 @@ pub(super) unsafe fn registry_key(
         Ok(())
     }
 }
-
 unsafe fn row_key(
     row: &Row,
     slot: *mut c_void,
@@ -257,7 +236,6 @@ unsafe fn row_key(
         .ptrs((row.index, row.info, slot, row.estate, values, isnull));
     du_op_res(12, &mut r)
 }
-
 unsafe fn reset_estate(estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
     if estate.is_null() {
         return Ok(());
@@ -265,7 +243,6 @@ unsafe fn reset_estate(estate: *mut sift_abi::PgExecutorState) -> Result<(), Sif
     let mut r = SiftF2DuReq::default().with_i32s([2]).p(0, estate);
     du_op_res(12, &mut r)
 }
-
 pub(super) unsafe fn row_has_key(
     k: &UniqueKey,
     row: &Row,
@@ -273,56 +250,55 @@ pub(super) unsafe fn row_has_key(
     values: *const usize,
     isnull: *const bool,
 ) -> Result<bool, SiftError> {
-    let mut have = [0usize; INDEX_MAX_KEYS];
-    let mut have_null = [false; INDEX_MAX_KEYS];
-    unsafe { row_key(row, slot, have.as_mut_ptr(), have_null.as_mut_ptr())? };
-    let eq = unsafe { key_equal(k, have.as_ptr(), have_null.as_ptr(), values, isnull)? };
-    unsafe { reset_estate(row.estate)? };
-    Ok(eq)
-}
-
-unsafe extern "C" fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 {
-    let s = unsafe { &mut *arg.cast::<UniqueSlabKey>() };
-    if s.status != SiftStatus::Ok {
-        return 0;
+    unsafe {
+        let mut have = [0usize; INDEX_MAX_KEYS];
+        let mut have_null = [false; INDEX_MAX_KEYS];
+        row_key(row, slot, have.as_mut_ptr(), have_null.as_mut_ptr())?;
+        let eq = key_equal(k, have.as_ptr(), have_null.as_ptr(), values, isnull)?;
+        reset_estate(row.estate)?;
+        Ok(eq)
     }
-    let mut values = [0usize; INDEX_MAX_KEYS];
-    let mut isnull = [false; INDEX_MAX_KEYS];
-    let mut rk = CUniqKey::default();
-    let res = (|| -> Result<u64, SiftError> {
-        let (k, row) = unsafe { (&*s.k, &*s.row) };
-        unsafe {
+}
+unsafe extern "C" fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 {
+    unsafe {
+        let s = &mut *arg.cast::<UniqueSlabKey>();
+        if s.status != SiftStatus::Ok {
+            return 0;
+        }
+        let mut values = [0usize; INDEX_MAX_KEYS];
+        let mut isnull = [false; INDEX_MAX_KEYS];
+        let mut rk = CUniqKey::default();
+        let res = (|| -> Result<u64, SiftError> {
+            let (k, row) = (&*s.k, &*s.row);
             row_key(row, slot, values.as_mut_ptr(), isnull.as_mut_ptr())?;
             registry_key(k, row.index, 0, values.as_ptr(), isnull.as_ptr(), &mut rk)?;
             reset_estate(row.estate)?;
-        }
-        Ok(
-            if unsafe { key_has_null(k, isnull.as_ptr()) } && !k.nulls_not_distinct {
+            Ok(
+                if key_has_null(k, isnull.as_ptr()) && !k.nulls_not_distinct {
+                    0
+                } else {
+                    rk.fp64
+                },
+            )
+        })();
+        match res {
+            Ok(fp) => fp,
+            Err(e) => {
+                if let Some(eb) = s.err.as_mut() {
+                    e.write_to_buf(eb);
+                }
+                s.status = e.status();
                 0
-            } else {
-                rk.fp64
-            },
-        )
-    })();
-    match res {
-        Ok(fp) => fp,
-        Err(e) => {
-            if let Some(eb) = unsafe { s.err.as_mut() } {
-                e.write_to_buf(eb);
             }
-            s.status = e.status();
-            0
         }
     }
 }
-
 pub(super) unsafe fn eq_keys(
     k: &UniqueKey,
     values: *const usize,
     isnull: *const bool,
     keys_buf: *mut u8,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for (i, &nl) in sift_pg_base::guard::opt_slice(isnull, k.n as usize)
             .iter()
@@ -346,7 +322,6 @@ pub(super) unsafe fn eq_keys(
         Ok(())
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn warm_probe(
     k: &mut UniqueKey,
@@ -414,7 +389,6 @@ pub(super) unsafe fn warm_probe(
         scope_gen: snap.scope_dir_gen,
     })
 }
-
 pub(super) unsafe fn published_plan(
     k: &mut UniqueKey,
     row: &Row,
@@ -460,30 +434,30 @@ pub(super) unsafe fn published_plan(
     }
     Ok(out)
 }
-
 pub(super) unsafe fn probe_staged(
     index: *mut HostRel,
     rk: *const CUniqKey,
     hits: &mut CUniqHits,
 ) -> Result<(), SiftError> {
-    unsafe { sift_r3_uniq_shm_probe(rk, hits) }?;
-    let mut own: c_int = 0;
-    let h = &*hits;
-    for i in 0..h.n as usize {
-        if unsafe { sift_r3_uniq_xid_is_current((*h.hit.add(i)).xid) } {
-            own += 1;
+    unsafe {
+        sift_r3_uniq_shm_probe(rk, hits)?;
+        let mut own: c_int = 0;
+        let h = &*hits;
+        for i in 0..h.n as usize {
+            if sift_r3_uniq_xid_is_current((*h.hit.add(i)).xid) {
+                own += 1;
+            }
         }
+        if own > SIFT_UNIQ_HITS {
+            sift_host_free(h.hit);
+            host_result!(sift_r3_uniq_stage_flush_try(index))?;
+            let loc = sift_r3_uniq_rel_locator(index);
+            sift_uniq_shm_release(&loc);
+            sift_r3_uniq_shm_probe(rk, hits)?;
+        }
+        Ok(())
     }
-    if own > SIFT_UNIQ_HITS {
-        unsafe { sift_host_free(h.hit) };
-        unsafe { host_result!(sift_r3_uniq_stage_flush_try(index)) }?;
-        let loc = unsafe { sift_r3_uniq_rel_locator(index) };
-        unsafe { sift_uniq_shm_release(&loc) };
-        unsafe { sift_r3_uniq_shm_probe(rk, hits) }?;
-    }
-    Ok(())
 }
-
 pub(super) unsafe fn judge(
     c: &mut CUniqConflict,
     dirty_buf: *mut c_void,
@@ -503,14 +477,11 @@ pub(super) unsafe fn judge(
     c.in_stage = in_stage;
     c.found = if xid_valid(xwait) { 2 } else { 1 };
 }
-
 /* ---- Public hook replacements for `uniq_ffi/mod.rs` ---- */
-
 pub unsafe fn sift_r3_uniq_register_shm_cbs_try() -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default().with_i32s([0]);
     crate::storage::build::du::du_op_res(10, &mut r)
 }
-
 pub unsafe fn sift_r3_uniq_lru_find(
     is_parts: bool,
     loc: *const CRelFileLocator,
@@ -518,25 +489,26 @@ pub unsafe fn sift_r3_uniq_lru_find(
     entry_out: *mut *mut c_void,
     used_out: *mut u64,
 ) -> *mut c_void {
-    let mut r = SiftF2DuReq::default()
-        .with_i32s([9, i32::from(is_parts)])
-        .p(0, loc.cast_mut())
-        .with_u64s([part_id]);
-    let mut eb = SiftErrBuf::zeroed();
-    if unsafe { du_op(10, &mut r, &mut eb) } != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
-    if !r.p[1].is_null() {
-        if !entry_out.is_null() {
-            unsafe { *entry_out = r.p[2] };
+    unsafe {
+        let mut r = SiftF2DuReq::default()
+            .with_i32s([9, i32::from(is_parts)])
+            .p(0, loc.cast_mut())
+            .with_u64s([part_id]);
+        let mut eb = SiftErrBuf::zeroed();
+        if du_op(10, &mut r, &mut eb) != SiftStatus::Ok {
+            return ptr::null_mut();
         }
-        if !used_out.is_null() {
-            unsafe { *used_out = r.u64s[1] };
+        if !r.p[1].is_null() {
+            if !entry_out.is_null() {
+                *entry_out = r.p[2];
+            }
+            if !used_out.is_null() {
+                *used_out = r.u64s[1];
+            }
         }
+        r.p[1]
     }
-    r.p[1]
 }
-
 pub unsafe fn sift_r3_uniq_lru_enter_try(
     is_parts: bool,
     loc: *const CRelFileLocator,
@@ -546,34 +518,33 @@ pub unsafe fn sift_r3_uniq_lru_enter_try(
     used_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default()
-        .with_i32s([8, i32::from(is_parts)])
-        .ptrs((loc.cast_mut(), filter))
-        .with_u64s([part_id]);
-    let st = unsafe { du_op(10, &mut r, err) };
-    if st == SiftStatus::Ok {
-        if !entry_out.is_null() {
-            unsafe { *entry_out = r.p[2] };
+    unsafe {
+        let mut r = SiftF2DuReq::default()
+            .with_i32s([8, i32::from(is_parts)])
+            .ptrs((loc.cast_mut(), filter))
+            .with_u64s([part_id]);
+        let st = du_op(10, &mut r, err);
+        if st == SiftStatus::Ok {
+            if !entry_out.is_null() {
+                *entry_out = r.p[2];
+            }
+            if !used_out.is_null() {
+                *used_out = r.u64s[1];
+            }
         }
-        if !used_out.is_null() {
-            unsafe { *used_out = r.u64s[1] };
-        }
+        st
     }
-    st
 }
-
 pub unsafe fn sift_r3_uniq_lru_forget(is_parts: bool, loc: *const CRelFileLocator) {
     let mut r = SiftF2DuReq::default()
         .with_i32s([7, i32::from(is_parts)])
         .p(0, loc.cast_mut());
     du_fast(4, &mut r);
 }
-
 pub unsafe fn sift_r3_uniq_parts_lru_set_filter(entry: *mut c_void, filter: *mut c_void) {
     let mut r = SiftF2DuReq::default().with_i32s([8]).ptrs((entry, filter));
     du_fast(4, &mut r);
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_fold_tids_try(
     heap: *mut HostRel,
@@ -586,43 +557,44 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<bool, SiftError> {
-        let mut br = SiftF2DuReq::default().with_i32s([0]).p(0, heap);
-        du_op_res(13, &mut br)?;
-        let fetch = br.p[1];
-        let slot = br.p[2];
-        let mut room = true;
-        let step = (|| -> Result<(), SiftError> {
-            for i in 0..n as usize {
-                if !room {
-                    break;
+    unsafe {
+        let res = (|| -> Result<bool, SiftError> {
+            let mut br = SiftF2DuReq::default().with_i32s([0]).p(0, heap);
+            du_op_res(13, &mut br)?;
+            let fetch = br.p[1];
+            let slot = br.p[2];
+            let mut room = true;
+            let step = (|| -> Result<(), SiftError> {
+                for i in 0..n as usize {
+                    if !room {
+                        break;
+                    }
+                    let mut tid = *tids.add(i);
+                    let mut fr = SiftF2DuReq::default().with_i32s([1]).ptrs((
+                        fetch,
+                        &raw mut tid,
+                        ptr::null_mut::<c_void>(),
+                        slot,
+                    ));
+                    du_op_res(13, &mut fr)?;
+                    if fr.i32s[1] != 0 {
+                        let fp = key_fp(arg, slot);
+                        room = fp == 0 || { put(put_arg, fp) };
+                    }
                 }
-                let mut tid = unsafe { *tids.add(i) };
-                let mut fr = SiftF2DuReq::default().with_i32s([1]).ptrs((
-                    fetch,
-                    &raw mut tid,
-                    ptr::null_mut::<c_void>(),
-                    slot,
-                ));
-                du_op_res(13, &mut fr)?;
-                if fr.i32s[1] != 0 {
-                    let fp = unsafe { key_fp(arg, slot) };
-                    room = fp == 0 || unsafe { put(put_arg, fp) };
-                }
-            }
-            Ok(())
+                Ok(())
+            })();
+            du_drop_fetch_slot(fetch, slot.cast());
+            step?;
+            Ok(room)
         })();
-        unsafe { du_drop_fetch_slot(fetch, slot.cast()) };
-        step?;
-        Ok(room)
-    })();
-    let (v, st) = unsafe { res_to_status(res, err) };
-    if let Some(ok) = v {
-        *out = ok;
+        let (v, st) = res_to_status(res, err);
+        if let Some(ok) = v {
+            *out = ok;
+        }
+        st
     }
-    st
 }
-
 pub unsafe fn sift_r3_uniq_rel_spec_snap_try(
     index: *mut HostRel,
     need_snap: bool,
@@ -630,19 +602,20 @@ pub unsafe fn sift_r3_uniq_rel_spec_snap_try(
     snap_out: &mut *mut sift_abi::HostSnap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default().with_i32s([7]).p(0, index);
-    let st = unsafe { du_op(10, &mut r, err) };
-    sift_pg_base::try_status!(st);
-    *spec_out = r.p[1].cast();
-    if need_snap {
-        let mut sr = SiftF2DuReq::default().with_i32s([3]);
-        let st2 = unsafe { du_op(10, &mut sr, err) };
-        sift_pg_base::try_status!(st2);
-        *snap_out = sr.p[1].cast();
+    unsafe {
+        let mut r = SiftF2DuReq::default().with_i32s([7]).p(0, index);
+        let st = du_op(10, &mut r, err);
+        sift_pg_base::try_status!(st);
+        *spec_out = r.p[1].cast();
+        if need_snap {
+            let mut sr = SiftF2DuReq::default().with_i32s([3]);
+            let st2 = du_op(10, &mut sr, err);
+            sift_pg_base::try_status!(st2);
+            *snap_out = sr.p[1].cast();
+        }
+        SiftStatus::Ok
     }
-    SiftStatus::Ok
 }
-
 pub unsafe fn sift_r3_uniq_plan_hydrated_get_try(
     index: *mut HostRel,
     cx: *mut sift_abi::HostMemCtx,
@@ -656,17 +629,17 @@ pub unsafe fn sift_r3_uniq_plan_hydrated_get_try(
     }
     st
 }
-
 unsafe extern "C" fn part_tag_put_cb(arg: *mut c_void, fp: u64) -> bool {
-    let t = unsafe { &mut *arg.cast::<PartTags>() };
-    if t.n == t.cap {
-        return false;
+    unsafe {
+        let t = &mut *arg.cast::<PartTags>();
+        if t.n == t.cap {
+            return false;
+        }
+        *t.tag.add(t.n as usize) = uniq_bloom_tag(fp);
+        t.n += 1;
+        true
     }
-    unsafe { *t.tag.add(t.n as usize) = uniq_bloom_tag(fp) };
-    t.n += 1;
-    true
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_uniq_read_part_tags_try(
     index: *mut HostRel,
@@ -759,7 +732,6 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
     }
     st
 }
-
 pub unsafe fn sift_r3_uniq_read_part_sec_try(
     index: *mut HostRel,
     partition_id: u64,
@@ -768,29 +740,30 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
     raw_out: &mut *mut sift_abi::HostSnap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(u64, *mut sift_abi::HostSnap), SiftError> {
-        let mut pr = SiftF2DuReq::default()
-            .with_i32s([8])
-            .ptrs((index, d.cast_mut()))
-            .with_u32s([partition_id as u32]);
-        du_op_res(13, &mut pr)?;
-        let pin = pr.p[2];
-        let pp = CPinPtr(pin.cast());
-        let mut sr = SiftF2DuReq::default()
-            .with_i32s([11])
-            .ptrs((index, unsafe { pp.part() }));
-        let sres = du_op_res(13, &mut sr);
-        let mut ur = SiftF2DuReq::default().with_i32s([9]).p(0, pin);
-        let _ = du_op_res(13, &mut ur);
-        sres?;
-        Ok((sr.u64s[0], sr.p[2].cast()))
-    })();
-    let (v, st) = unsafe { res_to_status(res, err) };
-    if let Some((len, raw)) = v {
-        *len_out = len;
-        *raw_out = raw;
+    unsafe {
+        let res = (|| -> Result<(u64, *mut sift_abi::HostSnap), SiftError> {
+            let mut pr = SiftF2DuReq::default()
+                .with_i32s([8])
+                .ptrs((index, d.cast_mut()))
+                .with_u32s([partition_id as u32]);
+            du_op_res(13, &mut pr)?;
+            let pin = pr.p[2];
+            let pp = CPinPtr(pin.cast());
+            let mut sr = SiftF2DuReq::default()
+                .with_i32s([11])
+                .ptrs((index, pp.part()));
+            let sres = du_op_res(13, &mut sr);
+            let mut ur = SiftF2DuReq::default().with_i32s([9]).p(0, pin);
+            let _ = du_op_res(13, &mut ur);
+            sres?;
+            Ok((sr.u64s[0], sr.p[2].cast()))
+        })();
+        let (v, st) = res_to_status(res, err);
+        if let Some((len, raw)) = v {
+            *len_out = len;
+            *raw_out = raw;
+        }
+        st
     }
-    st
 }
-
 pub use crate::storage::l0::uniq::pg_ops::*;

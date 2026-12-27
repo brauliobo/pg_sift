@@ -1,23 +1,16 @@
-//! `#[repr(C)]` segment ABI structures for `bm25`.
-
-use core::ffi::{c_int, c_void};
-use sift_abi::ffi::{CSiftExtent, CSiftSectionRef};
-
-use crate::{SiftSegEntry, SiftTermInfo};
-use sift_pg_core::bm25::simd::SiftGrp;
-
 use super::{
     SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_DIRTY_WINDOW, SIFT_MAX_BM25_FIELDS, SIFT_MAX_FIELDS,
     SIFT_NSECTIONS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SR_PINS,
 };
-
+use crate::{SiftSegEntry, SiftTermInfo};
+use core::ffi::{c_int, c_void};
+use sift_abi::ffi::{CSiftExtent, CSiftSectionRef};
+use sift_pg_core::bm25::simd::SiftGrp;
 #[cfg(feature = "host-embed")]
 pub type CBuffer = *mut c_void;
 #[cfg(not(feature = "host-embed"))]
 pub type CBuffer = i32;
-
 pub use sift_abi::ffi::CItemPointerData;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftSegHeaderData {
@@ -35,7 +28,6 @@ pub struct CSiftSegHeaderData {
     pub sections: [CSiftSectionRef; SIFT_NSECTIONS],
     pub nextents: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScoreRef {
@@ -44,9 +36,7 @@ pub struct CSiftScoreRef {
     pub avgdl: f32,
     pub avgdl_ref: [f32; SIFT_MAX_FIELDS],
 }
-
 pub use sift_pg_base::abi::engine::CSiftSpoolPool;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDocSBRef {
@@ -54,7 +44,6 @@ pub struct CSiftDocSBRef {
     pub ndocs: u32,
     pub off: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAttrRef {
@@ -62,7 +51,6 @@ pub struct CSiftAttrRef {
     pub len: u32,
     pub reserved: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAttrColHdr {
@@ -73,14 +61,12 @@ pub struct CSiftAttrColHdr {
     pub flags: u8,
     pub pad: u16,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAttrDirEntry {
     pub rf: CSiftAttrRef,
     pub zone: CSiftAttrColHdr,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftFieldDlRef {
@@ -89,7 +75,6 @@ pub struct CSiftFieldDlRef {
     pub dlcode: u8,
     pub pad: [u8; 3],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftFieldDlTrailer {
@@ -99,7 +84,6 @@ pub struct CSiftFieldDlTrailer {
     pub sum_dl: [u64; SIFT_MAX_BM25_FIELDS],
     pub ndocs_nz: [u64; SIFT_MAX_BM25_FIELDS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAttrSrc {
@@ -109,7 +93,6 @@ pub struct CSiftAttrSrc {
     pub arg: *mut c_void,
     pub close: Option<unsafe extern "C" fn(*mut c_void)>,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAttrTest {
@@ -119,7 +102,6 @@ pub struct CSiftAttrTest {
     pub set: *const i64,
     pub nset: c_int,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAttrBlock {
@@ -130,7 +112,6 @@ pub struct CSiftAttrBlock {
     pub row: [*const u8; SIFT_BLK_PAGES],
     pub nslots: [c_int; SIFT_BLK_PAGES],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStreamReader {
@@ -162,7 +143,6 @@ pub struct CSiftStreamReader {
     pub miss_page: i64,
     pub bas: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSegment {
@@ -179,7 +159,6 @@ pub struct CSiftSegment {
     pub fmt: u8,
     pub uncached: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDocChunk {
@@ -189,7 +168,6 @@ pub struct CSiftDocChunk {
     pub rank_base: u64,
     pub dirty: bool,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDocIndex {
@@ -199,7 +177,6 @@ pub struct CDocIndex {
     pub rowlen: [u16; SIFT_SB_PAGES],
     pub xoff: [u32; SIFT_SB_PAGES],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDocMap {
@@ -255,7 +232,6 @@ pub struct CDocMap {
     pub live_om_ok: bool,
     pub live_om: *mut u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLive2HeaderData {
@@ -268,7 +244,6 @@ pub struct CSiftLive2HeaderData {
     pub rows_off: u64,
     pub tbl_off: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLive2RegionData {
@@ -276,14 +251,12 @@ pub struct CSiftLive2RegionData {
     pub np: u32,
     pub pages: [u64; SIFT_PAGEMASK_WORDS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLive2RegionRef {
     pub after: u32,
     pub end: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLive {
@@ -294,14 +267,12 @@ pub struct CSiftLive {
     pub nsb: u32,
     pub nbits: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLive2Dead {
     pub dl: u64,
     pub fdl: [u64; SIFT_MAX_FIELDS],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLive2 {
@@ -316,14 +287,12 @@ pub struct CLive2 {
     pub nbounds: u32,
     pub bounds: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSBDocSlots {
     pub base: [u32; SIFT_PAGEMASK_WORDS + 1],
     pub start: [u16; SIFT_SB_PAGES + 1],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSBDocs {
@@ -335,7 +304,6 @@ pub struct CSBDocs {
     pub bits: u8,
     pub slots: CSBDocSlots,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDocSet {
@@ -346,7 +314,6 @@ pub struct CDocSet {
     pub buckets: *mut *mut CSBDocs,
     pub nbuckets: usize,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDocCache {
@@ -356,7 +323,6 @@ pub struct CDocCache {
     pub set: *mut CDocSet,
     pub spare: *mut CSBDocs,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSegSink {

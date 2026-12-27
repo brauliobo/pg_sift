@@ -1,19 +1,3 @@
-//! Pure-Rust tail-shrink relocation (preserving commit `53bbca638c`) and
-//! build-scan / storage / commit / readiness runtime orchestration
-//! (replaces 100% of `src/host_pg/f2_scope_pg_tail.c` and
-//! `src/host_pg/f2_scope_pg_storage.c`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-use std::collections::HashSet;
-
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
-use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-
 use super::INVALID_BLOCK_NUMBER;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::{
@@ -21,49 +5,39 @@ use super::pg_leaf::{
     sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_section,
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cow_dir_any_moved;
-use crate::scope::store::cfg::hooks::sift_rs_f2b_cow_dir_patch_headers;
-use crate::scope::store::chunk::cow::CScopeCowDir;
-use crate::scope::store::chunk::cow::CScopeCowSpan;
-use crate::scope::store::chunk::cow::sift_rs_f2b_cow_encode;
-use crate::scope::store::chunk::cow::sift_rs_f2b_cow_open;
-use crate::scope::store::types::CSecInput;
-use crate::scope::store::types::CSiftExtent;
-use crate::scope::store::types::CSiftPartMove;
-use crate::scope::store::types::sift_pg_col_meta_high_water;
-use crate::scope::store::types::sift_pg_derived_get;
-use crate::scope::store::types::sift_pg_derived_ledger_account_part;
-use crate::scope::store::types::sift_pg_derived_ledger_write_below;
-use crate::scope::store::types::sift_pg_derived_move_idle_tail;
-use crate::scope::store::types::sift_pg_derived_part_hi_block;
-use crate::scope::store::types::sift_pg_derived_part_touches_tail;
-use crate::scope::store::types::sift_pg_derived_tail_cut;
-use crate::scope::store::types::sift_pg_derived_tail_take_extents;
-use crate::scope::store::types::sift_pg_fsm_alloc_below;
-use crate::scope::store::types::sift_pg_fsm_meta_move_set;
-use crate::scope::store::types::sift_pg_fsm_move_meta_below;
-use crate::scope::store::types::sift_pg_fsm_release;
-use crate::scope::store::types::sift_pg_part_move_tail_guarded;
-use crate::scope::store::types::sift_pg_read_next_fxid;
-use crate::scope::store::types::sift_pg_tail_blocks_from;
-use crate::scope::store::types::sift_pg_tail_write_below_cut;
-use crate::scope::store::types::sift_pg_uncommitted_abort_quiet;
-use crate::scope::store::types::sift_pg_uncommitted_track_extents;
-use crate::scope::store::types::sift_pg_uncommitted_track_part_guard;
-
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_HDR};
-
 use crate::f2::consts::{SIFT_FSM_META_SLAB, SIFT_TAIL_MAX_PIECES, SIFT_TAIL_SHRINK_MIN_BLOCKS};
-
+use crate::f2::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::scope::store::cfg::hooks::{
+    sift_rs_f2b_cow_dir_any_moved, sift_rs_f2b_cow_dir_patch_headers,
+};
+use crate::scope::store::chunk::cow::{
+    CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode, sift_rs_f2b_cow_open,
+};
+use crate::scope::store::types::{
+    CSecInput, CSiftExtent, CSiftPartMove, sift_pg_col_meta_high_water, sift_pg_derived_get,
+    sift_pg_derived_ledger_account_part, sift_pg_derived_ledger_write_below,
+    sift_pg_derived_move_idle_tail, sift_pg_derived_part_hi_block,
+    sift_pg_derived_part_touches_tail, sift_pg_derived_tail_cut, sift_pg_derived_tail_take_extents,
+    sift_pg_fsm_alloc_below, sift_pg_fsm_meta_move_set, sift_pg_fsm_move_meta_below,
+    sift_pg_fsm_release, sift_pg_part_move_tail_guarded, sift_pg_read_next_fxid,
+    sift_pg_tail_blocks_from, sift_pg_tail_write_below_cut, sift_pg_uncommitted_abort_quiet,
+    sift_pg_uncommitted_track_extents, sift_pg_uncommitted_track_part_guard,
+};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use std::collections::HashSet;
 /* ---- 1. Tail relocation (replaces f2_scope_pg_tail.c, preserves 53bbca638c!) ---- */
-
 struct CMove {
     gen_id: u64,
     nh: u32,
     p: *const sift_pg_col::host::types::CSiftPart,
     mv: CSiftPartMove,
 }
-
 #[repr(C)]
 struct RWrArg {
     ix: *mut c_void,
@@ -73,7 +47,6 @@ struct RWrArg {
     nr: u32,
     nd: *mut CSiftPartDesc,
 }
-
 unsafe extern "C" fn rw_cb(a: *mut c_void) {
     let w = unsafe { &*a.cast::<RWrArg>() };
     let mut rf = CSiftManifestScopeRef::default();
@@ -93,7 +66,6 @@ unsafe extern "C" fn rw_cb(a: *mut c_void) {
         });
     }
 }
-
 fn raise_cut(p: *const sift_pg_col::host::types::CSiftPart, hw: u32, cut: &mut u32) -> bool {
     let hi = unsafe { sift_pg_derived_part_hi_block(p) };
     if hi > *cut {
@@ -104,7 +76,6 @@ fn raise_cut(p: *const sift_pg_col::host::types::CSiftPart, hw: u32, cut: &mut u
     }
     true
 }
-
 fn collect_chunk(
     p_ptr: *const sift_pg_col::host::types::CSiftPart,
     sg: u64,
@@ -126,7 +97,6 @@ fn collect_chunk(
     }
     true
 }
-
 pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     ix: *mut c_void,
     prev_ptr: *const c_void,
@@ -173,7 +143,6 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     }
     st
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn relocate_tail_in_cx(
     ix: *mut c_void,
@@ -245,7 +214,6 @@ unsafe fn relocate_tail_in_cx(
     if !(ok_cut && cut < hw && hw - cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS as u32) {
         return SiftStatus::Ok;
     }
-    // Commit 53bbca638c: ALWAYS check prev->blocks[i] >= cut unconditionally (not gated on sg == 0).
     let mut any = false;
     if prev.nblocks > 0 && !prev.blocks.is_null() {
         let blks = unsafe { slice::from_raw_parts(prev.blocks, prev.nblocks as usize) };
@@ -263,12 +231,10 @@ unsafe fn relocate_tail_in_cx(
     let _ = unsafe { sift_fsm_meta_move_set_wrap(pm.cast()) };
     res
 }
-
 #[inline]
 unsafe fn sift_fsm_meta_move_set_wrap(rel: *mut HostRel) -> *mut c_void {
     unsafe { sift_pg_fsm_meta_move_set(rel) }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn relocate_tail_exec(
     ix: *mut c_void,
@@ -426,12 +392,9 @@ unsafe fn relocate_tail_exec(
             )
         };
         let mut rt_ptr = ptr::null_mut();
-        let st = unsafe {
+        sift_pg_base::try_status!(unsafe {
             sift_pg_part_open_desc(ix.cast(), (&raw const r.part).cast(), 0, &mut rt_ptr, err)
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         if unsafe { sift_pg_part_section(rt_ptr, SEC_SCOPE_COW_DIR) }.is_null() {
             continue;
         }

@@ -1,7 +1,4 @@
-//! C-ABI data shared by the aggregate planner and `sift-ffi` (plan hybrid sel).
-
 use sift_cost::SIFT_GSEL_SPARSE_MAX;
-
 /// Layout-compatible `SiftGranuleSel` matching `src/agg/planning.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

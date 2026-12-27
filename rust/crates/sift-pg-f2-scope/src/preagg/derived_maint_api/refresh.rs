@@ -1,10 +1,7 @@
-//! Direct Rust orchestration replacing `src/col/f2/derived/refresh.c`.
-
+pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts;
 use sift_pg_base::pg::frame::pg_result;
-
-pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 #[inline]
 pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c_void {
     unsafe { (crate::f2::preagg::pdl::derived_am::sift_derived_ops(index)).cast() }
@@ -51,11 +48,10 @@ pub(crate) unsafe fn sift_derived_parallel_build(
         )
     }
 }
-pub(crate) use crate::host::sift_fsm_reclaim_maintenance;
-pub(crate) use crate::host::sift_maint_step_active;
-pub(crate) use crate::host::sift_maint_step_cap_yield;
-pub(crate) use crate::host::sift_maint_step_lock_waiter;
-
+pub(crate) use crate::host::{
+    sift_fsm_reclaim_maintenance, sift_maint_step_active, sift_maint_step_cap_yield,
+    sift_maint_step_lock_waiter,
+};
 #[inline]
 pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
     crate::host::sift_maint_stage(phase as _, done, total)
@@ -64,6 +60,24 @@ pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
 pub(crate) fn sift_maint_set_phase(phase: c_int) {
     crate::host::sift_maint_set_phase(phase as _)
 }
+use super::super::derived_ledger_api::dir::derived_epochs_current;
+use super::super::derived_ledger_api::{
+    CDerivedOutput, derived_copy_granule_prefix, derived_epoch_of, derived_finish_source,
+    derived_note_prev_tail, derived_retain_superseded, sift_derived_get,
+};
+use super::super::derived_plan_api::{
+    CDerivedDirtyPlan, derived_epochs_sufficient, derived_parallel_refresh,
+    derived_plan_from_sorted, derived_report_telemetry, sift_derived_dirty_plan_free,
+};
+use super::inspect::derived_ledger_gens;
+pub(super) use crate::f2::consts::{SIFT_MSTEP_BUSY, SIFT_PREAGG_GLOBAL};
+pub(super) use crate::f2::preagg::common::{
+    SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_AM_SCOPE, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER,
+    SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY,
+    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_READY, SIFT_DPART_LINEAGE,
+    SIFT_DPART_REBUILD, SIFT_DREBUILD_LINEAGE, SIFT_MSTEP_DEFERRED,
+};
+pub(super) use crate::f2::preagg::common::{SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_capture_epochs_pg, sift_host_derived_collect_sorted_sources,
     sift_host_derived_l1_parts_current_pg, sift_host_derived_plan_has_col_delta,
@@ -84,59 +98,28 @@ pub(super) use crate::f2::preagg::derived_run::{
 };
 pub(super) use crate::f2::preagg::lookup::orch::sift_derived_list_view_end;
 pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use core::sync::atomic::AtomicBool;
-
-use sift_f2_derived::orchestrate::SiftDerivedRun;
-use sift_f2_derived::record::is_synthetic_gen;
-
-use crate::host::host_alloc_bytes;
-use crate::host::sift_rs_derived_apply_carried_disp;
-use crate::shared::CDerivedListBuildView;
-
-use super::super::derived_ledger_api::dir::derived_epochs_current;
-use super::super::derived_ledger_api::{
-    CDerivedOutput, derived_copy_granule_prefix, derived_epoch_of, derived_finish_source,
-    derived_note_prev_tail, derived_retain_superseded, sift_derived_get,
+use crate::host::{host_alloc_bytes, sift_rs_derived_apply_carried_disp};
+use crate::preagg::derived::abi::{
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
+    SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
-use super::super::derived_plan_api::{
-    CDerivedDirtyPlan, derived_epochs_sufficient, derived_parallel_refresh,
-    derived_plan_from_sorted, derived_report_telemetry, sift_derived_dirty_plan_free,
-};
-use super::inspect::derived_ledger_gens;
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedLinkHeader;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedResumeCursor;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-use crate::preagg::derived::budget::sift_derived_budget_hit;
-use crate::preagg::derived::budget::sift_derived_progress_decoded;
+use crate::preagg::derived::budget::{sift_derived_budget_hit, sift_derived_progress_decoded};
 use crate::preagg::derived::dirty::sift_derived_range_has_dirty;
 use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use crate::preagg::derived::ops::sift_rs_derived_unchanged_sources;
 use crate::preagg::derived::par::sift_derived_part_disp;
-use crate::preagg::derived::refresh::sift_derived_can_skip_unchanged;
-use crate::preagg::derived::refresh::sift_derived_epochs_at;
-use crate::preagg::derived::refresh::sift_derived_epochs_checkable;
-use crate::preagg::derived::refresh::sift_derived_parallel_admission;
-use crate::preagg::derived::refresh::sift_derived_refresh_trigger;
-use crate::preagg::derived::refresh::sift_derived_run_carried;
-use crate::preagg::derived::refresh::sift_derived_run_resume;
-use crate::preagg::derived::refresh::sift_derived_should_certify_lookup;
-use crate::preagg::derived::refresh::sift_derived_should_run_finish;
-
-pub(super) use crate::f2::preagg::common::{SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
-
-pub(super) use crate::f2::consts::{SIFT_MSTEP_BUSY, SIFT_PREAGG_GLOBAL};
-pub(super) use crate::f2::preagg::common::{
-    SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_AM_SCOPE, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER,
-    SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY,
-    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_READY, SIFT_DPART_LINEAGE,
-    SIFT_DPART_REBUILD, SIFT_DREBUILD_LINEAGE, SIFT_MSTEP_DEFERRED,
+use crate::preagg::derived::refresh::{
+    sift_derived_can_skip_unchanged, sift_derived_epochs_at, sift_derived_epochs_checkable,
+    sift_derived_parallel_admission, sift_derived_refresh_trigger, sift_derived_run_carried,
+    sift_derived_run_resume, sift_derived_should_certify_lookup, sift_derived_should_run_finish,
 };
+use crate::shared::CDerivedListBuildView;
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use core::sync::atomic::AtomicBool;
+use sift_f2_derived::orchestrate::SiftDerivedRun;
+use sift_f2_derived::record::is_synthetic_gen;
 pub(super) const SIFT_PHASE_PLAN: c_int = 13;
 pub(super) use crate::f2::consts::SIFT_PHASE_PREAGG;
 pub(super) const SIFT_PHASE_PROJ_REFRESH: c_int = 9;
@@ -144,17 +127,12 @@ pub(super) use crate::f2::consts::SCOPE_REFRESH_PHASE;
 pub(super) const SIFT_PHASE_FINISH: c_int = 14;
 pub(super) const SIFT_PHASE_PUBLISH: c_int = 15;
 pub(super) use crate::f2::preagg::common::{SIFT_LOOKUP_BUSY, SIFT_LOOKUP_SNAPSHOT};
-
 pub(super) static LAST_REFRESH_PAYLOAD_UNCHANGED: AtomicBool = AtomicBool::new(false);
-
-pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
-
 pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
-
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_budget;
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_close;
-pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_rewind;
-
+pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
+pub(super) use sift_pg_core::sys::runtime::spool::{
+    sift_spool_budget, sift_spool_close, sift_spool_rewind,
+};
 unsafe fn source_record(
     ledger: *const SiftDerivedLedger,
     pgen: u64,
@@ -167,7 +145,6 @@ unsafe fn source_record(
     if ledger.is_null() {
         return ptr::null();
     }
-    // SAFETY: `ledger`, `pos`, `item` are valid.
     unsafe {
         while *pos < (*ledger).n {
             let r = sift_derived_get(ledger, *pos, item);
@@ -187,7 +164,6 @@ unsafe fn source_record(
         ptr::null()
     }
 }
-
 pub(super) unsafe extern "C" fn build_parts_cb(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -200,7 +176,6 @@ pub(super) unsafe extern "C" fn build_parts_cb(
     building: bool,
 ) -> c_int {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_BUILD_PARTS);
-    // SAFETY: zero live `Drop` locals across PG/ops calls.
     unsafe {
         let ops = sift_derived_ops(index);
         let spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base);
@@ -278,7 +253,6 @@ pub(super) unsafe extern "C" fn build_parts_cb(
             n,
             dplan.candidate_rows,
         );
-
         let par_allowed = sift_host_derived_ops_parallel_ok(ops.cast(), spec);
         let mut parts: *mut SiftDerivedSourcePart = ptr::null_mut();
         let mut parallel_n: c_int = 0;
@@ -323,7 +297,6 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         {
             sift_fsm_reclaim_maintenance(index);
         }
-
         let mut run = SiftDerivedRun::default();
         let mut next_cursor = SiftDerivedResumeCursor::default();
         let mut pos: c_int = 0;
@@ -408,8 +381,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
                 c"sift derived base part".as_ptr(),
             );
             let mut pending: *mut c_void = ptr::null_mut();
-            let mut yielded = false;
-            let mut dirty_done = 0u64;
+            let (mut yielded, mut dirty_done) = (false, 0u64);
             for i in 0..n {
                 let pp = dplan.parts.add(i as usize);
                 let s = &raw const (*pp).source;
@@ -651,7 +623,6 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         }
     }
 }
-
 pub(super) unsafe extern "C" fn checked_epochs_cb(
     index: *mut sift_abi::HostRel,
     base_rel: *mut c_void,
@@ -661,14 +632,11 @@ pub(super) unsafe extern "C" fn checked_epochs_cb(
     nlinks: u32,
     check: *mut SiftDerivedLedger,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if !sift_derived_epochs_checkable(previous, nlinks) {
             return false;
         }
-        let mut nparts = 0;
-        let mut cd_parts = ptr::null_mut();
-        let mut ncd = 0;
+        let (mut nparts, mut cd_parts, mut ncd) = (0, ptr::null_mut(), 0);
         if sift_host_derived_plan_has_col_delta(
             ops,
             plan.cast(),
@@ -693,7 +661,6 @@ pub(super) unsafe extern "C" fn checked_epochs_cb(
         derived_epochs_current(index, previous, check)
     }
 }
-
 pub(super) unsafe extern "C" fn unchanged_sources_cb(
     index: *mut sift_abi::HostRel,
     ops: *const c_void,
@@ -702,7 +669,6 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
     fresh: *const SiftDerivedLedger,
 ) -> *mut c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_UNCHANGED_SOURCES);
-    // SAFETY: zero live `Drop` locals across PG allocations.
     unsafe {
         if !sift_derived_can_skip_unchanged(previous)
             || (*previous).epochs.is_null()
@@ -711,9 +677,7 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
         {
             return ptr::null_mut();
         }
-        let mut nparts = 0;
-        let mut cd_parts = ptr::null_mut();
-        let mut ncd = 0;
+        let (mut nparts, mut cd_parts, mut ncd) = (0, ptr::null_mut(), 0);
         let _ = sift_host_derived_plan_has_col_delta(
             ops,
             plan.cast(),
@@ -749,7 +713,6 @@ pub(super) unsafe extern "C" fn unchanged_sources_cb(
         set
     }
 }
-
 pub(super) unsafe extern "C" fn l1_parts_current_cb(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -760,7 +723,6 @@ pub(super) unsafe extern "C" fn l1_parts_current_cb(
     sync_stamps: bool,
     unchanged: *const c_void,
 ) -> bool {
-    // SAFETY: `ledger` is valid.
     unsafe {
         if (*ledger).header.derived_state != SIFT_DERIVED_READY {
             return false;

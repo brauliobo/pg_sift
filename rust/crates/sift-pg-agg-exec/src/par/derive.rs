@@ -1,29 +1,18 @@
-//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/derive.c` (185 LOC).
-//!
-//! Thin FFI boundary delegating integer/timestamp derivation loops and varlena decoding
-//! to `#![forbid(unsafe_code)]` `sift_agg_exec::par::derive` and `sift_agg_exec::win::carry`.
-
+use crate::abi::agg::{CSiftAggDerive, SIFT_AGG_MAX_CASE};
+use crate::abi::vec::CSiftGranuleDict;
+use crate::consts::SVD_STRLEN;
+pub use crate::consts::SVD_URL_HOST;
 use crate::vexpr::expr_str::{sift_vx_url_host, sift_vx_utf8_len};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
-
 use sift_agg_exec::par::derive::{
     extract_active_ts, fill_active_int_extract, fill_active_int_plain, for_each_active_bit,
     gather_active_i64,
 };
 use sift_agg_exec::win::carry::pg_varlena_header;
-
-use crate::abi::vec::CSiftGranuleDict;
-
-use crate::abi::agg::{CSiftAggDerive, SIFT_AGG_MAX_CASE};
-
-use crate::consts::SVD_STRLEN;
-pub use crate::consts::SVD_URL_HOST;
-
 /// C-ABI mirror of `ParSrc` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -33,9 +22,7 @@ pub struct CParSrc {
     pub cond: [i32; SIFT_AGG_MAX_CASE],
     pub _pad0: u32,
 }
-
 pub use ParColView as CColView;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ParColView {
@@ -50,7 +37,6 @@ pub struct ParColView {
     pub dcode: *const u32,
     pub dict: *const CSiftGranuleDict,
 }
-
 /// C-ABI mirror of `ParLoad` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -62,17 +48,14 @@ pub struct CParLoad {
     pub active: *mut u64,
     pub cv: *mut CColView,
 }
-
 #[inline]
 unsafe fn vx_strlen(d: &CSiftAggDerive, p: *const u8, len: u32) -> u32 {
     if d.utf8 {
-        // SAFETY: `p` covers `len` bytes.
         unsafe { sift_vx_utf8_len(p, len) }
     } else {
         len
     }
 }
-
 /// C-ABI mirror of `SiftStrRef` (`src/agg/par/ffi.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -80,10 +63,8 @@ pub struct CSiftStrRef {
     pub p: *const u8,
     pub len: u32,
 }
-
 #[inline]
 pub unsafe fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef {
-    // SAFETY: reads dict entry or string pointer and unwraps inline varlena when tagged.
     unsafe {
         let (p, len) = if !cv.dcode.is_null() {
             let dict = &*cv.dict;
@@ -109,11 +90,6 @@ pub unsafe fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef 
         CSiftStrRef { p, len }
     }
 }
-
-/// Computes derived integer values for active rows (`par_src_ints`).
-///
-/// # Safety
-/// `s_raw`, `ld_raw`, and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn par_src_ints(
     s_raw: *const c_void,
@@ -121,7 +97,6 @@ pub unsafe extern "C" fn par_src_ints(
     xor_mask: u64,
     out: *mut u64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, ld, cv, active, out_s) = {
             let s = &*s_raw.cast::<CParSrc>();
@@ -152,11 +127,9 @@ pub unsafe extern "C" fn par_src_ints(
         extract_active_ts(active, src, d.aux, xor_mask, out_s)
     }
 }
-
 #[inline]
 fn case_holds(s: &CParSrc, d: &CSiftAggDerive, ld: &CParLoad, r: usize, check_null: bool) -> bool {
     let ncond = d.ncond as usize;
-    // SAFETY: `ld.cv` covers `s.cond[0..ncond]` and each column covers `r`.
     unsafe {
         for i in 0..ncond {
             let ccv = &*ld.cv.add(s.cond[i] as usize);
@@ -167,9 +140,7 @@ fn case_holds(s: &CParSrc, d: &CSiftAggDerive, ld: &CParLoad, r: usize, check_nu
     }
     true
 }
-
 unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null_aware: bool) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let n = ld.n as usize;
         let words = n.div_ceil(64);
@@ -188,7 +159,6 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
             p: ptr::null(),
             len: SIFT_STR_NULL,
         };
-
         if s.d.is_null() {
             for_each_active_bit(active, |i, r| {
                 out_s[i] = if null_aware && isnull_s[r] != 0 {
@@ -199,7 +169,6 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
             });
             return;
         }
-
         let d = &*s.d;
         if d.kind == SVD_URL_HOST {
             for_each_active_bit(active, |i, r| {
@@ -212,7 +181,6 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
             });
             return;
         }
-
         let other = CSiftStrRef {
             p: d.else_bytes.as_ptr(),
             len: d.else_len as u32,
@@ -231,18 +199,12 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
         });
     }
 }
-
-/// Computes derived strings for active non-NULL rows (`par_src_strs`).
-///
-/// # Safety
-/// `s_raw`, `ld_raw`, and `out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn par_src_strs(
     s_raw: *const c_void,
     ld_raw: *const c_void,
     out: *mut CSiftStrRef,
 ) {
-    // SAFETY: caller guarantees `s_raw` and `ld_raw` point to valid structs.
     unsafe {
         fill_strs_impl(
             &*s_raw.cast::<CParSrc>(),
@@ -252,17 +214,11 @@ pub unsafe extern "C" fn par_src_strs(
         );
     }
 }
-
-/// NULL-aware derived string fill (`par_fill_str_src`).
-///
-/// # Safety
-/// `s_raw`, `ld_raw`, and `out` must be valid pointers.
 pub unsafe extern "C" fn par_fill_str_src(
     s_raw: *const c_void,
     ld_raw: *const c_void,
     out: *mut CSiftStrRef,
 ) {
-    // SAFETY: caller guarantees `s_raw` and `ld_raw` point to valid structs.
     unsafe {
         fill_strs_impl(
             &*s_raw.cast::<CParSrc>(),
@@ -272,11 +228,6 @@ pub unsafe extern "C" fn par_fill_str_src(
         );
     }
 }
-
-/// NULL-aware derived integer fill (`par_fill_int_src`).
-///
-/// # Safety
-/// All non-null pointers must cover active rows.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn par_fill_int_src(
     s_raw: *const c_void,
@@ -288,14 +239,12 @@ pub unsafe extern "C" fn par_fill_int_src(
     nonnull_cnt: *mut u64,
     saw_null: *mut bool,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (s, ld, cv, active, isnull_s, out_s, mut kn_s, mut nc_s) = {
             let s = &*s_raw.cast::<CParSrc>();
             let ld = &*ld_raw.cast::<CParLoad>();
             let cv = &*ld.cv.add(s.at as usize);
-            let n = ld.n as usize;
-            let nact = ld.nact as usize;
+            let (n, nact) = (ld.n as usize, ld.nact as usize);
             let active = slice::from_raw_parts(ld.active, n.div_ceil(64));
             let isnull_s = slice::from_raw_parts(cv.isnull, n);
             let out_s = slice::from_raw_parts_mut(out, nact);
@@ -368,13 +317,11 @@ pub unsafe extern "C" fn par_fill_int_src(
         all_ok
     }
 }
-
 const _: () = {
     assert!(size_of::<CParSrc>() == 32);
     assert!(offset_of!(CParSrc, d) == 0);
     assert!(offset_of!(CParSrc, at) == 8);
     assert!(offset_of!(CParSrc, cond) == 12);
-
     assert!(size_of::<CColView>() == 96);
     assert!(offset_of!(CColView, i) == 8);
     assert!(offset_of!(CColView, s) == 24);
@@ -383,7 +330,6 @@ const _: () = {
     assert!(offset_of!(CColView, tag) == 48);
     assert!(offset_of!(CColView, dcode) == 80);
     assert!(offset_of!(CColView, dict) == 88);
-
     assert!(size_of::<CParLoad>() == 32);
     assert!(offset_of!(CParLoad, n) == 0);
     assert!(offset_of!(CParLoad, nact) == 4);

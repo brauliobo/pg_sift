@@ -1,6 +1,4 @@
-//! Live C-ABI cutover for `src/table/f2/chain_cache.c`,
-//! backed by `#![forbid(unsafe_code)]` `sift_table_am::chain_cache`.
-
+use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::sift_f2_inval_hits;
 pub use crate::host::{sift_cache_commit, sift_cache_room};
 use crate::host::{
@@ -9,17 +7,13 @@ use crate::host::{
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
-use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
-
 use sift_abi::HostRel;
+use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
 use sift_shm::RelFileLocator;
 use sift_table_am::chain_cache::{
     CHAIN_INVALID_BLOCK, CacheRelLocator, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp,
     ChainSlot, FitsMemo, PdHeadMemo, eval_chain_fits_fast, eval_chain_fits_rows,
 };
-
-use crate::cd::xlog::CSiftColDeltaAnchor;
-
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CPageStamp {
     pub blk: u32,
@@ -28,7 +22,6 @@ pub struct CPageStamp {
     pub used: u16,
     pub crc: u32,
 }
-
 impl From<CPageStamp> for ChainPageStamp {
     fn from(s: CPageStamp) -> Self {
         Self {
@@ -40,7 +33,6 @@ impl From<CPageStamp> for ChainPageStamp {
         }
     }
 }
-
 #[inline]
 fn to_cache_loc(loc: RelFileLocator) -> CacheRelLocator {
     CacheRelLocator {
@@ -49,81 +41,54 @@ fn to_cache_loc(loc: RelFileLocator) -> CacheRelLocator {
         rel_number: loc.rel_number,
     }
 }
-
 type HostSlot = ChainSlot<*mut c_void, *mut c_void>;
 type HostCache = ChainCacheCore<*mut c_void, *mut c_void>;
-
 thread_local! {
     static CC: RefCell<HostCache> = RefCell::new(HostCache::new());
 }
-
-use crate::leaf::cache::cc_adopt_cached;
-use crate::leaf::cache::cc_adopt_uncached;
-use crate::leaf::cache::cc_cd_create_try;
-use crate::leaf::cache::cc_cd_fits_read_try;
-use crate::leaf::cache::cc_cd_follow_try;
-use crate::leaf::cache::cc_cd_watch_matches;
-use crate::leaf::cache::cc_init_host;
-use crate::leaf::cache::cc_pd_load_try;
-use crate::leaf::cache::cc_pd_set_probe_rel;
-use crate::leaf::cache::cc_read_pd_head_try;
-use crate::leaf::cache::cc_rel_info;
-use crate::leaf::cache::cc_stamp_read_try;
-use crate::leaf::cache::cc_tv_info;
-
+use crate::leaf::cache::{
+    cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try, cc_cd_follow_try,
+    cc_cd_watch_matches, cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try,
+    cc_rel_info, cc_stamp_read_try, cc_tv_info,
+};
 #[inline]
 fn delete_slot_cx(slot: Option<HostSlot>) {
     if let Some(s) = slot
         && !s.cx.is_null()
     {
-        // SAFETY: deletes PG cache memory context owned by this evicted/dropped slot.
         unsafe { sift_cache_delete_context(s.cx.cast()) };
     }
 }
-
 fn install_uncached(is_cd: bool, slot: HostSlot) -> *const c_void {
     let prev = CC.with(|c| c.borrow_mut().take_uncached(is_cd));
     delete_slot_cx(prev);
     let log_ptr = slot.log;
-    // SAFETY: adopts `slot.cx` into `TopTransactionContext` with reset callback.
     unsafe { cc_adopt_uncached(slot.cx.cast(), is_cd) };
     let old = CC.with(|c| c.borrow_mut().replace_uncached(is_cd, slot));
     delete_slot_cx(old);
     log_ptr
 }
-
 fn touch_key(key: &ChainKey) {
     let tick = sift_cache_tick();
     CC.with(|c| c.borrow_mut().touch(key, tick));
 }
-
-/// Callback invoked when uncached PG context resets/deletes.
 pub extern "C" fn sift_rs_cc_uncached_gone(is_cd: bool) {
     CC.with(|c| {
         let _ = c.borrow_mut().take_uncached(is_cd);
     });
 }
-
-/// Cache eviction callback: oldest tick.
 pub extern "C" fn sift_rs_cc_oldest(_ctx: *mut c_void) -> u64 {
     CC.with(|c| {
-        // SAFETY: `sift_cache_used_in_xact` is a pure non-throwing tick comparison.
         c.borrow()
             .oldest_evictable_tick(|t| sift_cache_used_in_xact(t))
     })
 }
-
-/// Cache eviction callback: evict one.
 pub extern "C" fn sift_rs_cc_evict_one(_ctx: *mut c_void) -> bool {
-    let victim = CC.with(|c| {
-        // SAFETY: `sift_cache_used_in_xact` is a pure non-throwing tick comparison.
-        c.borrow_mut().evict_one(|t| sift_cache_used_in_xact(t))
-    });
+    let victim = CC.with(|c| c.borrow_mut().evict_one(|t| sift_cache_used_in_xact(t)));
     let had = victim.is_some();
     delete_slot_cx(victim);
     had
 }
-
 struct CcRelInfo {
     loc: CacheRelLocator,
     relhash: u32,
@@ -134,7 +99,6 @@ struct CcRelInfo {
     tail_or_pd: u32,
     appends: u64,
 }
-
 unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const c_void) -> CcRelInfo {
     let mut raw_loc = RelFileLocator::default();
     let mut info = CcRelInfo {
@@ -147,7 +111,6 @@ unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const c_void) -> CcRelInfo
         tail_or_pd: CHAIN_INVALID_BLOCK,
         appends: 0,
     };
-    // SAFETY: reads relation & partition entry metadata.
     unsafe {
         cc_rel_info(
             rel,
@@ -165,7 +128,6 @@ unsafe fn read_cc_rel_info(rel: *mut HostRel, entry: *const c_void) -> CcRelInfo
     info.loc = to_cache_loc(raw_loc);
     info
 }
-
 fn find_ready_chain_slot(
     key: &ChainKey,
     is_cd: bool,
@@ -175,11 +137,8 @@ fn find_ready_chain_slot(
     delete_slot_cx(lookup.dropped_unready);
     lookup.found
 }
-
-/// Relcache invalidation callback.
 pub extern "C" fn sift_rs_cc_invalidate(hashvalue: u32) {
     let removed = CC.with(|c| {
-        // SAFETY: `sift_f2_inval_hits` is a pure hash predicate.
         c.borrow_mut()
             .invalidate_matching(|rh| unsafe { sift_f2_inval_hits(rh, hashvalue) })
     });
@@ -187,11 +146,6 @@ pub extern "C" fn sift_rs_cc_invalidate(hashvalue: u32) {
         delete_slot_cx(Some(s));
     }
 }
-
-/// Entrypoint for `sift_pend_del_log`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_pend_del_log(
     rel: *mut HostRel,
     entry: *const c_void,
@@ -199,7 +153,6 @@ pub unsafe fn sift_rs_pend_del_log(
     epoch: u64,
     out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let info = read_cc_rel_info(rel, entry);
         let pd_head = if !info.tail_backed || info.tail_or_pd == CHAIN_INVALID_BLOCK {
@@ -240,18 +193,15 @@ pub unsafe fn sift_rs_pend_del_log(
                 h
             }
         };
-
         if pd_head == CHAIN_INVALID_BLOCK {
             *out = ptr::null();
             return Ok(());
         }
-
         let key = ChainKey {
             part_id: info.part_id,
             loc: info.loc,
             head: pd_head,
         };
-
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, false, Some(info.mgen)) {
             if found.is_probe {
                 cc_pd_set_probe_rel(found.log, rel);
@@ -293,13 +243,9 @@ pub unsafe fn sift_rs_pend_del_log(
             });
             delete_slot_cx(dropped);
         }
-
-        let mut cx = ptr::null_mut();
-        let mut log_ptr = ptr::null_mut();
+        let (mut cx, mut log_ptr) = (ptr::null_mut(), ptr::null_mut());
         let mut stamp = CPageStamp::default();
-        let mut is_probe = false;
-        let mut stable = false;
-
+        let (mut is_probe, mut stable) = (false, false);
         cc_pd_load_try(
             rel,
             entry,
@@ -333,72 +279,61 @@ pub unsafe fn sift_rs_pend_del_log(
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_col_delta_log_fits`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_log_fits(
     rel: *mut HostRel,
     entry: *const c_void,
     anchor: *const CSiftColDeltaAnchor,
     fits_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `anchor` is non-null.
-    let (a, budget) = (unsafe { *anchor }, (sift_cache_limit_bytes() as u64) / 4);
-    let fits = match eval_chain_fits_fast(a.npages, a.flags, budget) {
-        ChainFitsFast::TooLarge => false,
-        ChainFitsFast::Fits => true,
-        ChainFitsFast::NeedRowCount => {
-            // SAFETY: reads relation/entry metadata.
-            let info = unsafe { read_cc_rel_info(rel, entry) };
-            let hit = if !info.recovery {
-                CC.with(|c| {
-                    c.borrow().fits_memo_lookup(
-                        info.loc,
-                        info.part_id,
-                        a.delta_head_blkno,
-                        u32::from(a.npages),
-                        info.appends,
-                        budget,
-                    )
-                })
-            } else {
-                None
-            };
-            if let Some(f) = hit {
-                f
-            } else {
-                let mut rows = 0u64;
-                let mut ok = false;
-                unsafe { cc_cd_fits_read_try(rel, entry, anchor, &mut rows, &mut ok) }?;
-                let res = ok && eval_chain_fits_rows(a.npages, rows, budget);
-                if ok && !info.recovery {
+    unsafe {
+        let (a, budget) = (*anchor, (sift_cache_limit_bytes() as u64) / 4);
+        let fits = match eval_chain_fits_fast(a.npages, a.flags, budget) {
+            ChainFitsFast::TooLarge => false,
+            ChainFitsFast::Fits => true,
+            ChainFitsFast::NeedRowCount => {
+                let info = read_cc_rel_info(rel, entry);
+                let hit = if !info.recovery {
                     CC.with(|c| {
-                        c.borrow_mut().fits_memo_store(FitsMemo {
-                            loc: info.loc,
-                            part_id: info.part_id,
-                            head_blk: a.delta_head_blkno,
-                            npages: u32::from(a.npages),
-                            appends: info.appends,
+                        c.borrow().fits_memo_lookup(
+                            info.loc,
+                            info.part_id,
+                            a.delta_head_blkno,
+                            u32::from(a.npages),
+                            info.appends,
                             budget,
-                            fits: res,
-                            valid: true,
+                        )
+                    })
+                } else {
+                    None
+                };
+                if let Some(f) = hit {
+                    f
+                } else {
+                    let (mut rows, mut ok) = (0u64, false);
+                    (cc_cd_fits_read_try(rel, entry, anchor, &mut rows, &mut ok))?;
+                    let res = ok && eval_chain_fits_rows(a.npages, rows, budget);
+                    if ok && !info.recovery {
+                        CC.with(|c| {
+                            c.borrow_mut().fits_memo_store(FitsMemo {
+                                loc: info.loc,
+                                part_id: info.part_id,
+                                head_blk: a.delta_head_blkno,
+                                npages: u32::from(a.npages),
+                                appends: info.appends,
+                                budget,
+                                fits: res,
+                                valid: true,
+                            });
                         });
-                    });
+                    }
+                    res
                 }
-                res
             }
-        }
-    };
-    *fits_out = fits;
-    Ok(())
+        };
+        *fits_out = fits;
+        Ok(())
+    }
 }
-
-/// Entrypoint for `sift_col_delta_log`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_log(
     rel: *mut HostRel,
     entry: *const c_void,
@@ -406,7 +341,6 @@ pub unsafe fn sift_rs_col_delta_log(
     appends: u64,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (info, tail_seq) = {
             let mut ts = 0u64;
@@ -419,7 +353,6 @@ pub unsafe fn sift_rs_col_delta_log(
             loc: info.loc,
             head: CHAIN_INVALID_BLOCK,
         };
-
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, true, None) {
             if found.tail_seq == tail_seq
                 && found.appends == appends
@@ -489,11 +422,9 @@ pub unsafe fn sift_rs_col_delta_log(
             });
             delete_slot_cx(dropped);
         }
-
         let prev_u = CC.with(|c| c.borrow_mut().take_uncached(true));
         delete_slot_cx(prev_u);
-        let mut cx = ptr::null_mut();
-        let mut log_ptr = ptr::null_mut();
+        let (mut cx, mut log_ptr) = (ptr::null_mut(), ptr::null_mut());
         cc_cd_create_try(rel, entry, tv, &mut cx, &mut log_ptr)?;
         let slot = HostSlot {
             key,
@@ -514,11 +445,7 @@ pub unsafe fn sift_rs_col_delta_log(
         Ok(())
     }
 }
-
-/// Inserts `s` into `CC` and commits cache budget with `CC` unborrowed so eviction
-/// callbacks (`sift_rs_cc_oldest` / `sift_rs_cc_evict_one`) never re-borrow `CC`.
 fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> *const c_void {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let fits_budget = {
             let limit = sift_cache_limit_bytes();
@@ -534,8 +461,7 @@ fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> *const c_void {
                 cc_adopt_cached(s.cx.cast());
                 sift_cache_tick()
             };
-            let key = s.key;
-            let log_ptr = s.log;
+            let (key, log_ptr) = (s.key, s.log);
             let displaced = CC.with(|c| c.borrow_mut().insert_slot(s));
             delete_slot_cx(displaced);
             if sift_cache_commit() {

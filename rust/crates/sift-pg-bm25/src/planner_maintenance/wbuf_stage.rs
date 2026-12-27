@@ -1,16 +1,3 @@
-//! Statement-level write-buffer staging and `sift_aminsert`.
-
-use super::hook_dispatch;
-use super::host;
-use crate::planner_maintenance::write_buffer;
-use core::ffi::c_void;
-use core::ptr;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_bm25::wbuf_codec::{wbuf_fit_piece, wbuf_terms_pos_inlineable};
-use sift_bm25::wbuf_read::{SIFT_WBUF_WIDE_WORDS, wbuf_stage_take};
-use sift_host::SiftError;
-
 use super::wbuf::{
     BLCKSZ, SELF_PROMOTE_MIN_DOCS, SELF_PROMOTE_SEALED, SIFT_PAGE_PAYLOAD, SIFT_WBUF_FORMAT_WIDE,
     STAGE_BYTES, STAGE_HDR, STAGE_SLOTS, STAGES, StageFill, StagePageBuf, WbufPageHdr,
@@ -19,21 +6,25 @@ use super::wbuf::{
 };
 use super::wbuf_open::wbuf_open_add;
 use super::wread::hdr_size;
+use super::{hook_dispatch, host};
 use crate::SiftTermFreq;
 use crate::guard::opt_slice;
-
+use crate::planner_maintenance::write_buffer;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_bm25::wbuf_codec::{wbuf_fit_piece, wbuf_terms_pos_inlineable};
+use sift_bm25::wbuf_read::{SIFT_WBUF_WIDE_WORDS, wbuf_stage_take};
+use sift_host::SiftError;
 /* ---- Statement-level page staging ---- */
-
 fn stage_info(page: &mut StagePageBuf) -> Result<(usize, *mut u8), SiftError> {
     let r = host::page_view(page.0.as_mut_ptr().cast());
     Ok((r.used as usize, r.data.cast()))
 }
-
 fn stage_clear(page: &mut StagePageBuf) -> Result<(), SiftError> {
     write_buffer::init_page(page.0.as_mut_ptr().cast(), STAGE_HDR as u64)?;
     Ok(())
 }
-
 fn flush_stage_slot(
     index: *mut sift_abi::HostRel,
     s: &mut WbufStageSlot,
@@ -136,7 +127,6 @@ fn flush_stage_slot(
     }
     Ok(crossed)
 }
-
 fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
     let slot = STAGES.with(|st| {
         let mut st = st.borrow_mut();
@@ -167,7 +157,6 @@ fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
     }
     result
 }
-
 fn flush_relation(s: &mut WbufStageSlot) -> Result<(), SiftError> {
     let open = write_buffer::open_relation(u64::from(s.relid))?;
     if open.is_null() {
@@ -182,7 +171,6 @@ fn flush_relation(s: &mut WbufStageSlot) -> Result<(), SiftError> {
     let close = write_buffer::close_relation(open);
     result.and(close)
 }
-
 pub(crate) fn flush_all_stages() -> Result<(), SiftError> {
     let n = STAGES.with(|st| st.borrow().slots.len());
     for i in 0..n {
@@ -190,15 +178,12 @@ pub(crate) fn flush_all_stages() -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 pub(crate) fn staged_any() -> bool {
     STAGES.with(|st| st.borrow().slots.iter().any(|s| s.relid != 0))
 }
-
 pub(crate) fn free_stages() {
     STAGES.with(|st| st.borrow_mut().slots.clear());
 }
-
 pub(crate) fn stage_subxact(is_abort: bool, is_commit: bool, mine: u32, parent: u32) {
     STAGES.with(|st| {
         for s in &mut st.borrow_mut().slots {
@@ -212,7 +197,6 @@ pub(crate) fn stage_subxact(is_abort: bool, is_commit: bool, mine: u32, parent: 
         }
     });
 }
-
 #[allow(clippy::too_many_arguments)]
 fn stage_append(
     index: *mut sift_abi::HostRel,
@@ -353,7 +337,6 @@ fn stage_append(
     }
     wbuf_append(index, tid, terms, dl, fdl)
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn aminsert(
     index: *mut sift_abi::HostRel,

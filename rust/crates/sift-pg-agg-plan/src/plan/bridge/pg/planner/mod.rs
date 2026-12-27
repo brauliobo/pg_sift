@@ -7,7 +7,6 @@ mod scope;
 use crate::plan::bridge::pg::planner::catalog::*;
 use crate::plan::bridge::pg::planner::hybrid::*;
 use crate::plan::bridge::pg::planner::scope::*;
-
 pub(crate) trait Request {
     unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus;
     fn execute(&mut self) -> Result<(), SiftError> {
@@ -23,7 +22,6 @@ macro_rules! request {
     let $a=self;
     unsafe { $call }
    }
-
   }
  };
 }

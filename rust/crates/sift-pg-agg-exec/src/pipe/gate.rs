@@ -1,14 +1,6 @@
-//! Live C-ABI replacement for `src/agg/pipe_gate.c` (95 LOC).
-//!
-//! Pure gate inspection and pre-aggregate cell vector wiring live in Rust;
-//! `PG_TRY`/`PG_FINALLY` and group-table cell entrypoints stay in `aex_shells.c`.
-
+use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeGate};
 use crate::common::spec_nvec;
 use crate::shared::exec_abi_vec::CSiftVec;
-
-use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeGate};
-
-/// Returns whether `SiftAggPipeGate` has any active read/raise gate configured.
 pub fn sift_agg_gate_reads(g: &CSiftAggPipeGate) -> bool {
     let g = &*g;
     let mut reads = g.raise_groups
@@ -23,19 +15,12 @@ pub fn sift_agg_gate_reads(g: &CSiftAggPipeGate) -> bool {
     }
     reads
 }
-
-/// Validates pipe cell invariants and populates `p->keyvec` and `p->argvec` from `fact`.
-/// Returns `true` when invariants hold, `false` otherwise.
-///
-/// # Safety
-/// `p` and `fact` must be valid pointers.
 pub unsafe fn sift_rs_pipe_bind_cells(
     p: *mut CSiftAggPipe,
     fact: *const *mut CSiftVec,
     dist_agg: i32,
     dist_arg: *mut CSiftVec,
 ) -> bool {
-    // SAFETY: `p` points to a valid `SiftAggPipe` and `fact` covers all referenced slots.
     unsafe {
         let p = &mut *p;
         if p.njoined != 0 || !p.sink.is_null() || !p.rows.is_null() {

@@ -1,15 +1,5 @@
-//! Live Rust engine for `src/agg/expr/pg.h` (part 2: spilled partitions, recursive
-//! resplitting, chunked nested-loop passes, and `sift_rs_gjoin_next_step`).
-
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_free;
 use crate::hooks::sift_host_alloc_huge;
-
 use crate::plan::bridge::shells::{
     gj_bits_get as sift_agg2_gj_bits_get, gj_bits_open as sift_agg2_gj_bits_open,
     spill_create as sift_agg2_spill_create, spill_drop as sift_agg2_spill_drop,
@@ -25,10 +15,12 @@ use crate::plan::spill::host::{
     next_pow2_u64, set_err, sift_spill_nparts_of, sift_spill_part_bytes, sift_spill_part_records,
     sift_spill_total_bytes, spill_part_of,
 };
-
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 impl GraceJoin {
     pub unsafe fn evict(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut old = core::mem::take(&mut self.tab);
             if !old.head.is_null() {
@@ -57,7 +49,6 @@ impl GraceJoin {
             let nparts = sift_spill_nparts_of(self.bset);
             self.st.max_level = self.st.max_level.max(1);
             self.tab.init(self.budget);
-
             if keep != GJ_NO_PART {
                 let mut kept = 0u32;
                 let mut kept_bytes = 0u64;
@@ -87,7 +78,6 @@ impl GraceJoin {
                     }
                 }
             }
-
             for i in 0..old.nrows {
                 if (i & 1023) == 0 {
                     let st = check_interrupt(err);
@@ -115,7 +105,6 @@ impl GraceJoin {
             SiftStatus::Ok
         }
     }
-
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn cursor_start(
         &mut self,
@@ -129,7 +118,6 @@ impl GraceJoin {
         ord: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut next = 0u32;
             if !tab.is_null() {
@@ -165,17 +153,12 @@ impl GraceJoin {
             SiftStatus::Ok
         }
     }
-
     unsafe fn est_bytes(s: *const c_void, part: u32) -> u64 {
-        // SAFETY: pure getters on `SiftSpillSet`.
         let n = unsafe { sift_spill_part_records(s, part) };
-        // SAFETY: pure getter.
         let b = unsafe { sift_spill_part_bytes(s, part) };
         b + n * (size_of::<GjRow>() as u64) + next_pow2_u64(n.max(64)) * 4
     }
-
     fn push_frame(&mut self, level: u32, bset: *mut c_void, pset: *mut c_void) {
-        // SAFETY: `bset` is valid.
         let nparts = unsafe { sift_spill_nparts_of(bset) };
         self.frames.push(GjFrame {
             level,
@@ -186,10 +169,8 @@ impl GraceJoin {
             ..GjFrame::default()
         });
     }
-
     unsafe fn pop_frame(&mut self) {
         if let Some(mut f) = self.frames.pop() {
-            // SAFETY: frees partition buffers and spill sets.
             unsafe {
                 f.free_part();
                 sift_agg2_spill_free(f.bset);
@@ -201,9 +182,7 @@ impl GraceJoin {
             }
         }
     }
-
     unsafe fn unmatched_build(t: &GjTab, bord: &mut u32, pair_out: *mut CSiftJoinPair) -> bool {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             while *bord < t.nrows {
                 let r = &*t.rows.add(*bord as usize);
@@ -215,14 +194,12 @@ impl GraceJoin {
                         build: r.data.add(r.klen as usize),
                         blen: r.plen,
                     };
-
                     return true;
                 }
             }
             false
         }
     }
-
     unsafe fn resplit_stream(
         &mut self,
         src: *mut c_void,
@@ -233,7 +210,6 @@ impl GraceJoin {
         sc: &mut GjScan,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             crate::try_status!(sift_agg2_spill_rewind(src, part, err));
             loop {
@@ -255,16 +231,12 @@ impl GraceJoin {
                     Err(st) => return st,
                 }
             }
-
             sc.free();
             sift_agg2_spill_drop(src, part);
-
             SiftStatus::Ok
         }
     }
-
     unsafe fn resplit_top(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let Some(f_idx) = self.frames.len().checked_sub(1) else {
                 return SiftStatus::Ok;
@@ -289,7 +261,6 @@ impl GraceJoin {
                 bsc.free();
                 sift_agg2_spill_free(bsub);
                 sift_agg2_spill_free(psub);
-
                 return st;
             }
             let mut psc = core::mem::take(&mut self.frames[f_idx].psc);
@@ -298,7 +269,6 @@ impl GraceJoin {
                 psc.free();
                 sift_agg2_spill_free(bsub);
                 sift_agg2_spill_free(psub);
-
                 return st;
             }
             self.st.spilled_bytes += sift_spill_total_bytes(bsub) + sift_spill_total_bytes(psub);
@@ -306,9 +276,7 @@ impl GraceJoin {
             SiftStatus::Ok
         }
     }
-
     unsafe fn load_top(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let f_idx = self.frames.len() - 1;
             let (bset, pset, part) = (
@@ -348,24 +316,20 @@ impl GraceJoin {
             SiftStatus::Ok
         }
     }
-
     unsafe fn chunk_begin_top(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         let f_idx = self.frames.len() - 1;
         let f = &mut self.frames[f_idx];
-        // SAFETY: rewinds build partition.
         crate::try_status!(unsafe { sift_agg2_spill_rewind(f.bset, f.part, err) });
         f.pending = false;
         f.beof = false;
         if self.jtype == SGJ_INNER || self.jtype == SGJ_RIGHT {
             f.bits = ptr::null_mut();
         } else {
-            // SAFETY: PG_TRY-wrapped bitset open.
             crate::try_status!(unsafe { sift_agg2_gj_bits_open(self.cx, &mut f.bits, err) });
         }
         f.step = GjStep::ChunkLoad;
         SiftStatus::Ok
     }
-
     unsafe fn chunk_load_top(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         let budget = self.budget;
         let cx = self.cx;
@@ -374,7 +338,6 @@ impl GraceJoin {
         f.t.init(budget);
         loop {
             if !f.pending {
-                // SAFETY: reads next build record.
                 match unsafe { Self::next_rec(f.bset, f.part, &mut f.bsc, err) } {
                     Ok(Some((hash, h, key, pay))) => {
                         f.bhash = hash;
@@ -393,22 +356,18 @@ impl GraceJoin {
             if f.t.nrows > 0 && gj_tab_bytes(&f.t) + f.t.row_cost(f.bh.klen, f.bh.plen) > budget {
                 break;
             }
-            // SAFETY: inserts pending build record into chunk table.
             crate::try_status!(unsafe {
                 f.t.insert(cx, f.bhash, f.bkey, f.bh.klen, f.bpay, f.bh.plen, err)
             });
             f.pending = false;
         }
         self.st.chunk_passes += 1;
-        // SAFETY: rewinds probe partition.
         crate::try_status!(unsafe { sift_agg2_spill_rewind(f.pset, f.part, err) });
         f.ord = 0;
         f.step = GjStep::ChunkProbe;
         SiftStatus::Ok
     }
-
     unsafe fn chunk_probed_top(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let jtype = self.jtype;
             let f_idx = self.frames.len() - 1;
@@ -427,9 +386,7 @@ impl GraceJoin {
             SiftStatus::Ok
         }
     }
-
     unsafe fn enter_part_top(&mut self, part: u32, err: *mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let f_idx = self.frames.len() - 1;
             self.frames[f_idx].part = part;
@@ -458,29 +415,20 @@ impl GraceJoin {
             }
         }
     }
-
     unsafe fn start_spilled_frames(&mut self) {
-        // SAFETY: frees resident table.
         unsafe { self.tab.free_all() };
         if !self.bset.is_null() {
-            // SAFETY: pure spill getters.
             self.st.spilled_bytes =
                 unsafe { sift_spill_total_bytes(self.bset) + sift_spill_total_bytes(self.pset) };
             self.push_frame(0, self.bset, self.pset);
         }
     }
 }
-
-/// Advances the spilled-partition / unmatched-build join state machine one step.
-///
-/// # Safety
-/// `h`, `pair_out`, and `err` must be valid.
 pub unsafe fn sift_rs_gjoin_next_step(
     h: *mut GraceJoinHandle,
     pair_out: *mut CSiftJoinPair,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let j = &mut *(*h).inner;
         if !j.probing {
@@ -506,7 +454,6 @@ pub unsafe fn sift_rs_gjoin_next_step(
             j.res_tail_done = true;
             j.start_spilled_frames();
         }
-
         while !j.frames.is_empty() {
             let act = j.probe_step(pair_out, err);
             if act != GJ_ACT_NONE {
@@ -631,7 +578,6 @@ pub unsafe fn sift_rs_gjoin_next_step(
                 },
             }
         }
-
         if !j.null_bset.is_null() {
             if !j.null_tail_started {
                 if sift_agg2_spill_rewind(j.null_bset, 0, err) != SiftStatus::Ok {
@@ -646,66 +592,45 @@ pub unsafe fn sift_rs_gjoin_next_step(
                 Ok(None) => {
                     j.null_sc.free();
                     sift_agg2_spill_free(j.null_bset);
-
                     j.null_bset = ptr::null_mut();
                 }
                 Err(_) => return GJ_ACT_ERR,
             }
         }
-
         GJ_ACT_NONE
     }
 }
-
-/// Steps current probe cursor (`GJ_ACT_*`).
-///
-/// # Safety
-/// `h`, `pair_out`, and `err` must be valid.
 pub unsafe fn sift_rs_gjoin_probe_step(
     h: *mut GraceJoinHandle,
     pair_out: *mut CSiftJoinPair,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    // SAFETY: `h` is valid.
-    let j = unsafe { &mut *(*h).inner };
-    // SAFETY: advances cursor.
-    unsafe { j.probe_step(pair_out, err) }
+    unsafe {
+        let j = &mut *(*h).inner;
+        j.probe_step(pair_out, err)
+    }
 }
-
-/// Delivers C `match_fn` verdict for the last `GJ_ACT_EVAL_MATCH` candidate.
-///
-/// # Safety
-/// `h`, `pair_out`, and `err` must be valid.
 pub unsafe fn sift_rs_gjoin_probe_confirm(
     h: *mut GraceJoinHandle,
     matched: bool,
     pair_out: *mut CSiftJoinPair,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    // SAFETY: `h` is valid.
-    let j = unsafe { &mut *(*h).inner };
-    let r_ptr = j.cursor.pending_row;
-    let cand = j.cursor.pending_cand;
-    j.cursor.pending_row = ptr::null_mut();
-    if matched && !r_ptr.is_null() {
-        // SAFETY: `r_ptr` is the candidate row returned by `probe_step`.
-        return unsafe { j.record_match(r_ptr, cand, pair_out, err) };
+    unsafe {
+        let j = &mut *(*h).inner;
+        let (r_ptr, cand) = (j.cursor.pending_row, j.cursor.pending_cand);
+        j.cursor.pending_row = ptr::null_mut();
+        if matched && !r_ptr.is_null() {
+            return j.record_match(r_ptr, cand, pair_out, err);
+        }
+        GJ_ACT_NONE
     }
-    GJ_ACT_NONE
 }
-
-/// Returns pointer to `CSiftGraceStats` inside `h`.
-///
-/// # Safety
-/// `h` must be valid.
 pub unsafe fn sift_rs_gjoin_stats(h: *const GraceJoinHandle) -> *const CSiftGraceStats {
-    // SAFETY: `h` is valid.
     unsafe { ptr::addr_of!((*h).inner.st) }
 }
-
 #[inline]
 fn emit_build_only(pair_out: &mut CSiftJoinPair, pay: *const u8, blen: u32) -> c_int {
-    // SAFETY: `pair_out` is writable.
     {
         *pair_out = CSiftJoinPair {
             probe: ptr::null(),
@@ -716,7 +641,6 @@ fn emit_build_only(pair_out: &mut CSiftJoinPair, pay: *const u8, blen: u32) -> c
     }
     GJ_ACT_EMIT
 }
-
 #[allow(clippy::type_complexity)]
 unsafe fn next_frame_probe(
     frame: &mut GjFrame,
@@ -733,7 +657,6 @@ unsafe fn next_frame_probe(
     SiftStatus,
 > {
     let (pset, part, bits, ord) = (frame.pset, frame.part, frame.bits, frame.ord);
-    // SAFETY: reads next probe row from `pset`.
     match unsafe { GraceJoin::next_rec(pset, part, &mut frame.psc, err) }? {
         Some((hash, hdr, key, pay)) => {
             frame.ord += 1;

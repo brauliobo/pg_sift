@@ -1,24 +1,15 @@
-//! Live C-ABI replacement for `src/agg/first/first.c` (485 LOC).
-//!
-//! Hash-based `DISTINCT ON` first-row executor with recursive 16-way tuplestore
-//! partitioning and bounded last-level `SiftBlockSort` fallback.
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::c::{sift_host_check_interrupts, sift_host_free};
 use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
-
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 const FIRST_PARTS: usize = 16;
 const FIRST_MAX_LEVEL: i32 = 4;
 const FIRST_MIN_CAP: u32 = 64;
 const FIRST_PART_KB: u64 = 8;
 const SIFT_AGG_FIRST_MAX_COLS: usize = 32;
-
 /// C-ABI mirror of `SiftAggFirstKeys` (size 1196).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -40,14 +31,11 @@ pub struct CSiftAggFirstKeys {
     pub sort_coll: [u32; SIFT_AGG_FIRST_MAX_COLS],
     pub sort_nulls_first: [bool; SIFT_AGG_FIRST_MAX_COLS],
 }
-
 impl Default for CSiftAggFirstKeys {
     fn default() -> Self {
-        // SAFETY: all fields are zero-valid integers/booleans.
         unsafe { core::mem::zeroed() }
     }
 }
-
 /// C-ABI mirror of `SiftAggFirstStats` (size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -57,14 +45,12 @@ pub struct CSiftAggFirstStats {
     pub spilled_rows: u64,
     pub passes: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct FirstEntry {
     hash: u32,
     tup: *mut c_void,
 }
-
 #[repr(C)]
 struct FirstPass {
     cx: *mut HostMemCtx,
@@ -79,15 +65,12 @@ struct FirstPass {
     seq: i64,
     last: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct FirstSpill {
     rows: *mut c_void,
     level: i32,
 }
-
-/// Opaque PG-context-allocated `SiftAggFirst`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggFirst {
@@ -103,7 +86,6 @@ pub struct CSiftAggFirst {
     started: bool,
     st: CSiftAggFirstStats,
 }
-
 use crate::leaf::{
     sift_r3_first_copy_min_tup, sift_r3_first_free_pg, sift_r3_first_init_pg,
     sift_r3_first_over_budget, sift_r3_first_pass_free_pg, sift_r3_first_pass_new_pg,
@@ -112,14 +94,12 @@ use crate::leaf::{
     sift_r3_first_spill_put, sift_r3_first_store_tup, sift_r3_first_tstore_end,
     sift_r3_first_tstore_get,
 };
-
 unsafe fn pass_new(
     f: &mut CSiftAggFirst,
     level: i32,
     out: &mut *mut FirstPass,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates `FirstPass` in `f.cx` and initializes pass context / optional sort.
     unsafe {
         let p_ptr = alloc_pg_bytes(f.cx, size_of::<FirstPass>(), 8, true, err).cast::<FirstPass>();
         if p_ptr.is_null() {
@@ -146,20 +126,16 @@ unsafe fn pass_new(
     }
     SiftStatus::Ok
 }
-
 unsafe fn pass_free(p: *mut FirstPass) {
-    // SAFETY: destroys pass sort/context and frees `p`.
     unsafe {
         sift_r3_first_pass_free_pg((*p).cx, (*p).sort);
         sift_host_free(p);
     }
 }
-
 #[inline]
 unsafe fn tab_insert(tab: *mut FirstEntry, cap: u32, e: FirstEntry) {
     let mask = cap - 1;
     let mut i = e.hash & mask;
-    // SAFETY: load factor < 0.7 guarantees an empty slot.
     unsafe {
         while !(*tab.add(i as usize)).tup.is_null() {
             i = (i + 1) & mask;
@@ -167,10 +143,8 @@ unsafe fn tab_insert(tab: *mut FirstEntry, cap: u32, e: FirstEntry) {
         *tab.add(i as usize) = e;
     }
 }
-
 unsafe fn tab_grow(p: &mut FirstPass, err: *mut SiftErrBuf) -> SiftStatus {
     let ncap = (p.cap * 2).max(FIRST_MIN_CAP);
-    // SAFETY: allocates doubled table in `p.cx`, rehashes entries, frees old table.
     unsafe {
         let n = alloc_pg_bytes(
             p.cx,
@@ -196,14 +170,12 @@ unsafe fn tab_grow(p: &mut FirstPass, err: *mut SiftErrBuf) -> SiftStatus {
     }
     SiftStatus::Ok
 }
-
 unsafe fn hash_offer(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
     slot: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut hash = 0u32;
         crate::try_status!(sift_r3_first_row_hash(
@@ -269,14 +241,12 @@ unsafe fn hash_offer(
         SiftStatus::Ok
     }
 }
-
 unsafe fn pass_offer(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
     slot: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let st = if !p.sort.is_null() {
             let seq = p.seq;
@@ -289,13 +259,11 @@ unsafe fn pass_offer(
         st
     }
 }
-
 unsafe fn pass_park_partitions(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         for i in 0..FIRST_PARTS {
             if p.part[i].is_null() {
@@ -314,23 +282,16 @@ unsafe fn pass_park_partitions(
                 f.pending = ptr.cast();
                 f.pending_cap = ncap;
             }
-
             *f.pending.add(f.npending) = FirstSpill {
                 rows: p.part[i],
                 level: p.level + 1,
             };
-
             f.npending += 1;
             p.part[i] = ptr::null_mut();
         }
         SiftStatus::Ok
     }
 }
-
-/// Rust entrypoint for `sift_agg_first_new`.
-///
-/// # Safety
-/// `tupdesc`, `keys`, `out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_first_new(
     cx: *mut HostMemCtx,
     tupdesc: *mut sift_abi::PgTupleDesc,
@@ -339,7 +300,6 @@ pub unsafe fn sift_rs_agg_first_new(
     out: *mut *mut CSiftAggFirst,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: allocates and initializes `CSiftAggFirst` in `cx`.
     unsafe {
         let f_ptr =
             alloc_pg_bytes(cx, size_of::<CSiftAggFirst>(), 8, true, err).cast::<CSiftAggFirst>();
@@ -362,17 +322,11 @@ pub unsafe fn sift_rs_agg_first_new(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_agg_first_offer`.
-///
-/// # Safety
-/// `f_ptr`, `slot`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_first_offer(
     f_ptr: *mut CSiftAggFirst,
     slot: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: lazily creates pass 0 and offers `slot`.
     unsafe {
         let f = &mut *f_ptr;
         if f.cur.is_null() {
@@ -385,18 +339,12 @@ pub unsafe fn sift_rs_agg_first_offer(
         pass_offer(f, &mut *cur, slot, err)
     }
 }
-
-/// Rust entrypoint for `sift_agg_first_next`.
-///
-/// # Safety
-/// `f_ptr`, `slot`, `got_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_first_next(
     f_ptr: *mut CSiftAggFirst,
     slot: *mut c_void,
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: emits surviving distinct groups across current and pending spill passes.
     unsafe {
         let f = &mut *f_ptr;
         if !f.started {
@@ -457,8 +405,7 @@ pub unsafe fn sift_rs_agg_first_next(
                     return st;
                 }
                 loop {
-                    let mut sp_slot = ptr::null_mut();
-                    let mut got = false;
+                    let (mut sp_slot, mut got) = (ptr::null_mut(), false);
                     let st =
                         sift_r3_first_tstore_get(f.pg_state, sp.rows, &mut sp_slot, &mut got, err);
                     if !st.is_ok() {
@@ -495,22 +442,10 @@ pub unsafe fn sift_rs_agg_first_next(
     }
     SiftStatus::Ok
 }
-
-/// Returns a pointer to `SiftAggFirst`'s stats block.
-///
-/// # Safety
-/// `f` must be valid.
 pub unsafe fn sift_agg_first_stats(f: *const CSiftAggFirst) -> *const CSiftAggFirstStats {
-    // SAFETY: `f` is valid.
     unsafe { &(*f).st }
 }
-
-/// Frees `SiftAggFirst` and all open passes/tuplestores/slots.
-///
-/// # Safety
-/// `f_ptr` must be a live `CSiftAggFirst`.
 pub unsafe fn sift_agg_first_free(f_ptr: *mut CSiftAggFirst) {
-    // SAFETY: releases active pass, pending tuplestores, and PG helper slots.
     unsafe {
         let f = &mut *f_ptr;
         if !f.cur.is_null() {

@@ -1,24 +1,17 @@
-//! Buffered and LZ4-framed sorted run I/O, varint/zigzag codecs, and fan-in sizing.
-
+use super::*;
+use crate::host::{
+    pg_alloc, pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_read,
+    pg_spool_seek, pg_spool_write, set_err,
+};
 use crate::status::status_ok;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::zigzag;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::host::{
-    pg_alloc, pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_read,
-    pg_spool_seek, pg_spool_write, set_err,
-};
-
-use super::*;
-
 #[inline]
 pub(super) fn put_varint(mut dst: *mut u8, mut v: u64) -> *mut u8 {
-    // SAFETY: caller guarantees at least 10 writable bytes at `dst`.
     unsafe {
         while v >= 0x80 {
             *dst = (v as u8) | 0x80;
@@ -29,25 +22,20 @@ pub(super) fn put_varint(mut dst: *mut u8, mut v: u64) -> *mut u8 {
         dst.add(1)
     }
 }
-
 #[inline]
 pub(super) const fn attr_cols(layout: u16) -> usize {
     (layout & 0xff) as usize
 }
-
 #[inline]
 pub(super) const fn attr_intlike(layout: u16) -> u8 {
     (layout >> 8) as u8
 }
-
 #[inline]
 pub(crate) const fn batch_pos_limit(budget: usize) -> usize {
     let eighth = budget / 8;
     let lo = if eighth > BLCKSZ { eighth } else { BLCKSZ };
     if lo < 256 * 1024 { lo } else { 256 * 1024 }
 }
-
-/// Exported directly as `sift_merge_fanin`.
 pub fn sift_merge_fanin(budget: usize) -> c_int {
     let mut available = budget / 2;
     let mut reader = size_of::<CRunReader>() + BLCKSZ;
@@ -65,19 +53,15 @@ pub fn sift_merge_fanin(budget: usize) -> c_int {
         chosen.max(2) as c_int
     }
 }
-
-/// Exported directly as `sift_runs_reader_mem`.
 pub fn sift_runs_reader_mem(nruns: c_int) -> usize {
     (nruns.max(0) as usize) * (size_of::<CRunReader>() + IO_BUF) + 2 * IO_BUF
 }
-
 pub(super) fn reader_buf(budget: usize, nruns: c_int) -> c_int {
     let n = nruns.max(1) as usize;
     let share = ((budget / 2) / n).min(i32::MAX as usize) as i64;
     let net = share - (BLCKSZ as i64) - (size_of::<CRunReader>() as i64);
     net.clamp(BLCKSZ as i64, IO_BUF as i64) as c_int
 }
-
 pub(super) unsafe fn io_write_rs(
     io: &mut CRunIO,
     src: *const u8,
@@ -87,37 +71,33 @@ pub(super) unsafe fn io_write_rs(
     if bytes == 0 {
         return Ok(());
     }
-    // SAFETY: `io.spool` is a valid `SiftSpool`; `src` has `bytes` readable bytes.
     status_ok(unsafe { pg_spool_write(io.spool, src.cast(), bytes, err) })?;
     io.phys_off += bytes as u64;
     Ok(())
 }
-
 pub(super) unsafe fn io_read_rs(
     io: &mut CRunIO,
     dst: *mut u8,
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
-    // SAFETY: `io.spool` is valid.
-    let total = unsafe { sift_pg_core::sys::runtime::spool::sift_spool_len(io.spool) };
-    let rem = total.saturating_sub(io.phys_off) as usize;
-    let got = bytes.min(rem);
-    if got > 0 {
-        // SAFETY: `dst` has at least `got` writable bytes.
-        status_ok(unsafe { pg_spool_read(io.spool, dst.cast(), got, err) })?;
-        io.phys_off += got as u64;
+    unsafe {
+        let total = sift_pg_core::sys::runtime::spool::sift_spool_len(io.spool);
+        let rem = total.saturating_sub(io.phys_off) as usize;
+        let got = bytes.min(rem);
+        if got > 0 {
+            status_ok(pg_spool_read(io.spool, dst.cast(), got, err))?;
+            io.phys_off += got as u64;
+        }
+        Ok(got)
     }
-    Ok(got)
 }
-
 pub(super) unsafe fn io_read_exact_rs(
     io: &mut CRunIO,
     dst: *mut u8,
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: forwarded from caller.
     let got = unsafe { io_read_rs(io, dst, bytes, err)? };
     if got != bytes {
         return Err(set_err(
@@ -128,13 +108,11 @@ pub(super) unsafe fn io_read_exact_rs(
     }
     Ok(())
 }
-
 pub(super) unsafe fn io_flush_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     if io.len == 0 {
         return Ok(());
     }
     let raw_len = io.len as usize;
-    // SAFETY: `io.buf` holds `raw_len` bytes; `io.cbuf` holds `lz4_bound(io.cap)` when `io.lz4`.
     unsafe {
         if io.lz4 && pg_lz4_supported() {
             let bound = pg_lz4_bound(io.cap);
@@ -158,14 +136,12 @@ pub(super) unsafe fn io_flush_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Resul
     io.len = 0;
     Ok(())
 }
-
 pub(crate) unsafe fn io_put_rs(
     io: &mut CRunIO,
     mut src: *const u8,
     mut n: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: caller guarantees `src` has `n` readable bytes and `io.buf` has `io.cap` bytes.
     unsafe {
         while n > 0 {
             if io.len == io.cap {
@@ -185,13 +161,11 @@ pub(crate) unsafe fn io_put_rs(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn io_varint_rs(
     io: &mut CRunIO,
     v: u64,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `io.buf` has `io.cap >= 10` bytes.
     unsafe {
         if io.len > io.cap - 10 {
             io_flush_rs(io, err)?;
@@ -201,7 +175,6 @@ pub(crate) unsafe fn io_varint_rs(
     }
     Ok(())
 }
-
 pub(crate) unsafe fn io_put_attrs_rs(
     io: &mut CRunIO,
     layout: u16,
@@ -209,7 +182,6 @@ pub(crate) unsafe fn io_put_attrs_rs(
     nulls: u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `values` holds `attr_cols(layout)` i64s.
     unsafe {
         io_varint_rs(io, u64::from(nulls), err)?;
         let mut present = attr_intlike(layout) & !nulls;
@@ -221,22 +193,18 @@ pub(crate) unsafe fn io_put_attrs_rs(
     }
     Ok(())
 }
-
 pub(super) unsafe fn io_seek_phys_rs(
     io: &mut CRunIO,
     phys_off: u64,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `io.spool` is valid.
     status_ok(unsafe { pg_spool_seek(io.spool, phys_off, err) })?;
     io.pos = 0;
     io.len = 0;
     io.phys_off = phys_off;
     Ok(())
 }
-
 pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Result<u8, SiftStatus> {
-    // SAFETY: `io.buf` and `io.cbuf` are valid per `io.cap` and `io.lz4`.
     unsafe {
         if io.lz4 && pg_lz4_supported() {
             let mut hdr = [0u32; 2];
@@ -293,30 +261,24 @@ pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Resu
         Ok(b)
     }
 }
-
 #[inline]
 pub(super) unsafe fn io_byte_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Result<u8, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if io.pos == io.len {
             return io_refill_rs(io, err);
         }
-
         let b = *io.buf.add(io.pos as usize);
         io.pos += 1;
         Ok(b)
     }
 }
-
 #[inline]
 pub(super) unsafe fn io_get_varint_rs(
     io: &mut CRunIO,
     err: *mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
-    let mut x = 0u64;
-    let mut s = 0u32;
+    let (mut x, mut s) = (0u64, 0u32);
     loop {
-        // SAFETY: forwarded from caller.
         let c = unsafe { io_byte_rs(io, err)? };
         x |= u64::from(c & 0x7f) << s;
         if (c & 0x80) == 0 {
@@ -325,16 +287,12 @@ pub(super) unsafe fn io_get_varint_rs(
         s += 7;
     }
 }
-
-/// # Safety
-/// `io` and `run` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_io_init_write(
     io: *mut CRunIO,
     run: *mut CSiftRun,
     budget: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `io` and `run`.
     unsafe {
         ptr::write_bytes(io, 0, 1);
         let io_ref = &mut *io;
@@ -376,16 +334,12 @@ pub unsafe extern "C" fn sift_rs_r3_io_init_write(
     }
     SiftStatus::Ok
 }
-
-/// # Safety
-/// `io` and `src` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_io_write(
     io: *mut CRunIO,
     src: *const u8,
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         match io_write_rs(&mut *io, src, bytes, err) {
             Ok(()) => SiftStatus::Ok,
@@ -393,11 +347,7 @@ pub unsafe extern "C" fn sift_rs_r3_io_write(
         }
     }
 }
-
-/// # Safety
-/// `io` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_io_flush(io: *mut CRunIO, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller provides valid `io`.
     unsafe {
         match io_flush_rs(&mut *io, err) {
             Ok(()) => SiftStatus::Ok,
@@ -405,15 +355,11 @@ pub unsafe extern "C" fn sift_rs_r3_io_flush(io: *mut CRunIO, err: *mut SiftErrB
         }
     }
 }
-
-/// # Safety
-/// `io` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_io_seek_phys(
     io: *mut CRunIO,
     phys_off: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `io`.
     unsafe {
         match io_seek_phys_rs(&mut *io, phys_off, err) {
             Ok(()) => SiftStatus::Ok,
@@ -421,15 +367,11 @@ pub unsafe extern "C" fn sift_rs_r3_io_seek_phys(
         }
     }
 }
-
-/// # Safety
-/// `io` and `out_byte` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_io_refill(
     io: *mut CRunIO,
     out_byte: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         match io_refill_rs(&mut *io, err) {
             Ok(b) => {

@@ -1,25 +1,19 @@
-//! Sorted run sampling, trailer emission, and streaming doc/term/posting readers.
-
+use super::io::{
+    attr_intlike, io_byte_rs, io_flush_rs, io_get_varint_rs, io_read_exact_rs, io_read_rs,
+    io_seek_phys_rs, io_varint_rs, io_write_rs, put_varint, reader_buf,
+};
+use super::*;
+use crate::host::{
+    check_interrupts, pg_alloc, pg_lz4_bound, pg_lz4_supported, pg_mcxt_current, pg_repalloc,
+    pg_spool_budget, pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write, set_err,
+};
 use crate::status::status_ok;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::unzigzag;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::host::{
-    check_interrupts, pg_alloc, pg_lz4_bound, pg_lz4_supported, pg_mcxt_current, pg_repalloc,
-    pg_spool_budget, pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write, set_err,
-};
-
-use super::io::{
-    attr_intlike, io_byte_rs, io_flush_rs, io_get_varint_rs, io_read_exact_rs, io_read_rs,
-    io_seek_phys_rs, io_varint_rs, io_write_rs, put_varint, reader_buf,
-};
-use super::*;
-
 pub(super) unsafe fn run_sample_rs(
     io: &mut CRunIO,
     term: *const u8,
@@ -27,7 +21,6 @@ pub(super) unsafe fn run_sample_rs(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let at = io.off + (io.len as u64);
-    // SAFETY: knob lookup and buffer manipulation within fixed stack array.
     unsafe {
         let sample_bytes = runs_test_sample_bytes();
         if io.nsmp > 0 && at.saturating_sub(io.smp_at) < sample_bytes {
@@ -59,16 +52,12 @@ pub(super) unsafe fn run_sample_rs(
     }
     Ok(())
 }
-
-/// # Safety
-/// `io` and `term` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_run_sample(
     io: *mut CRunIO,
     term: *const u8,
     len: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         match run_sample_rs(&mut *io, term, len, err) {
             Ok(()) => SiftStatus::Ok,
@@ -76,15 +65,11 @@ pub unsafe extern "C" fn sift_rs_r3_run_sample(
         }
     }
 }
-
-/// # Safety
-/// `run` and `io` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_run_finish(
     run: *mut CSiftRun,
     io: *mut CRunIO,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `run` and `io`.
     unsafe {
         runs_visit_finish();
         let io_ref = &mut *io;
@@ -137,19 +122,16 @@ pub unsafe extern "C" fn sift_rs_r3_run_finish(
     }
     SiftStatus::Ok
 }
-
 pub(super) unsafe fn reader_next_term_rs(
     rd: &mut CRunReader,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    // SAFETY: `rd` is a valid initialized `RunReader`.
     unsafe {
         if !rd.sc.is_null() {
             let mut term = ptr::null();
             let mut len: c_int = 0;
-            let mut df: u64 = 0;
-            let mut haspos = false;
-            let mut ok = false;
+            let mut df = 0u64;
+            let (mut haspos, mut ok) = (false, false);
             status_ok(runs_seg_cursor_term(
                 rd.sc,
                 &raw mut term,
@@ -196,14 +178,10 @@ pub(super) unsafe fn reader_next_term_rs(
     }
     Ok(())
 }
-
-/// # Safety
-/// `rd` must be valid.
 pub unsafe fn sift_rs_r3_runs_reader_next_term(
     rd: *mut CRunReader,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid `rd`.
     unsafe {
         match reader_next_term_rs(&mut *rd, err) {
             Ok(()) => SiftStatus::Ok,
@@ -211,16 +189,13 @@ pub unsafe fn sift_rs_r3_runs_reader_next_term(
         }
     }
 }
-
 pub(super) unsafe fn reader_next_doc_rs(
     rd: &mut CRunReader,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `rd` is valid.
     unsafe {
         if !rd.sc.is_null() {
-            let mut fdl = ptr::null();
-            let mut ok = false;
+            let (mut fdl, mut ok) = (ptr::null(), false);
             status_ok(crate::livestream::sift_rs_r3_seg_cursor_doc(
                 rd.sc.cast(),
                 &raw mut rd.dkey,
@@ -258,15 +233,11 @@ pub(super) unsafe fn reader_next_doc_rs(
     }
     Ok(true)
 }
-
-/// # Safety
-/// `rd` and `out_ok` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_runs_reader_next_doc(
     rd: *mut CRunReader,
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         match reader_next_doc_rs(&mut *rd, err) {
             Ok(ok) => {
@@ -277,7 +248,6 @@ pub unsafe extern "C" fn sift_rs_r3_runs_reader_next_doc(
         }
     }
 }
-
 pub(super) unsafe fn post_read_rs(
     rd: &mut CRunReader,
     dst: *mut u8,
@@ -285,7 +255,6 @@ pub(super) unsafe fn post_read_rs(
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
     let mut n = 0usize;
-    // SAFETY: `rd.io` is valid; `dst` is either null or has `cap` writable bytes.
     unsafe {
         while rd.pos_left != 0 && n < cap {
             let c = io_byte_rs(&mut rd.io, err)?;
@@ -322,9 +291,6 @@ pub(super) unsafe fn post_read_rs(
     }
     Ok(n)
 }
-
-/// # Safety
-/// `rd` and `out_n` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_runs_post_read(
     rd: *mut CRunReader,
     dst: *mut u8,
@@ -332,7 +298,6 @@ pub unsafe extern "C" fn sift_rs_r3_runs_post_read(
     out_n: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         match post_read_rs(&mut *rd, dst, cap, err) {
             Ok(n) => {
@@ -343,16 +308,13 @@ pub unsafe extern "C" fn sift_rs_r3_runs_post_read(
         }
     }
 }
-
 pub(super) unsafe fn post_next_rs(
     rd: &mut CRunReader,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: `rd` is valid.
     unsafe {
         if !rd.sc.is_null() {
-            let mut rec = ptr::null();
-            let mut ok = false;
+            let (mut rec, mut ok) = (ptr::null(), false);
             status_ok(crate::livestream::sift_rs_r3_seg_cursor_posting(
                 rd.sc.cast(),
                 &raw mut rd.pkey,
@@ -391,15 +353,11 @@ pub(super) unsafe fn post_next_rs(
     }
     Ok(true)
 }
-
-/// # Safety
-/// `rd` and `out_ok` must be valid.
 pub unsafe extern "C" fn sift_rs_r3_runs_post_next(
     rd: *mut CRunReader,
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller provides valid pointers.
     unsafe {
         match post_next_rs(&mut *rd, err) {
             Ok(ok) => {
@@ -410,9 +368,6 @@ pub unsafe extern "C" fn sift_rs_r3_runs_post_next(
         }
     }
 }
-
-/// # Safety
-/// `runs` must hold `nruns` valid `CSiftRun` pointers; outputs must be writable.
 pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
@@ -422,7 +377,6 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
     out_rd: *mut *mut CRunReader,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees valid `runs[0..nruns]` and output pointers.
     unsafe {
         let nr = nruns.max(0) as usize;
         let mut raw_rd = ptr::null_mut();
@@ -440,7 +394,6 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
         let lz4_ok = pg_lz4_supported();
         *positions = true;
         *ndocs = 0;
-
         for i in 0..nr {
             let r = &mut *rd.add(i);
             r.idx = i as c_int;

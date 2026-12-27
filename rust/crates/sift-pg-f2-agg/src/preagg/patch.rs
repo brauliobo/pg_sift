@@ -1,19 +1,12 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/preagg_patch.c` (`col/f2/agg/preagg_internal.h`):
-//! Column-delta patch eligibility and measure cell repatching for SEC_PREAGG v2 granules.
-
+use crate::consts::{ASRC_MEAS, ASRC_RESIDUAL, SIFT_PMEAS_INT64};
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_patch_agg_at, sift_f2e_pg_patch_check_view, sift_f2e_pg_patch_collect_int_meas,
     sift_f2e_pg_repatch_apply, sift_f2e_pg_repatch_view,
 };
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use sift_abi::SiftErrBuf;
-
-use crate::consts::{ASRC_MEAS, ASRC_RESIDUAL, SIFT_PMEAS_INT64};
-
-/// Extracted patch-check inputs for `sift_agg_preagg_patch_answerable`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPatchCheckView {
@@ -30,7 +23,6 @@ pub struct CPatchCheckView {
     pub fcol_leaves_n: c_int,
     pub fcol_leaves: [c_int; 64],
 }
-
 impl Default for CPatchCheckView {
     fn default() -> Self {
         Self {
@@ -49,8 +41,6 @@ impl Default for CPatchCheckView {
         }
     }
 }
-
-/// Extracted inputs for `sift_agg_preagg_repatch_cells`.
 #[derive(Copy, Clone, Debug)]
 pub struct CRepatchView {
     pub cd: *const CSiftPreaggCubeDesc,
@@ -61,7 +51,6 @@ pub struct CRepatchView {
     pub patch_attnum_bloom: u64,
     pub patch_attno: *const i16,
 }
-
 impl Default for CRepatchView {
     fn default() -> Self {
         Self {
@@ -75,11 +64,8 @@ impl Default for CRepatchView {
         }
     }
 }
-
 use crate::preagg::core::pred::sift_agg_preagg_quals_patched;
-
 use crate::preagg::filter::sift_cd_att_bit;
-
 #[inline]
 unsafe fn leaf_patched(bloom: u64, patch_attno: *const i16, leaf: c_int) -> bool {
     if leaf < 0 {
@@ -88,21 +74,14 @@ unsafe fn leaf_patched(bloom: u64, patch_attno: *const i16, leaf: c_int) -> bool
     if patch_attno.is_null() {
         return true;
     }
-    // SAFETY: `leaf` is a valid scan leaf index.
     let att = unsafe { *patch_attno.add(leaf as usize) };
     (bloom & sift_cd_att_bit(att)) != 0
 }
-
-/// Return true when a column-delta-patched granule can still be answered by the cube.
-///
-/// # Safety
-/// `pa`, `pb`, and `o` must be valid pointers.
 pub unsafe fn sift_agg_preagg_patch_answerable(
     pa: *const c_void,
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let oref = &*o;
         if oref.patch.is_null() {
@@ -113,7 +92,6 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
         }
         let mut v = CPatchCheckView::default();
         sift_f2e_pg_patch_check_view(pa, pb, o, &mut v);
-
         for i in 0..v.nkeys {
             let patched = {
                 let kl = *v.key_leaf.add(i as usize);
@@ -168,11 +146,6 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
         true
     }
 }
-
-/// Repatch integer measure sums/counts for column-delta-modified rows of a granule.
-///
-/// # Safety
-/// `pa`, `pb`, `o`, `gran`, and `dead` (when `ndead > 0`) must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
     pa: *const c_void,
     pb: *const c_void,
@@ -181,18 +154,15 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
     dead: *const u16,
     ndead: c_int,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut v = CRepatchView::default();
         sift_f2e_pg_repatch_view(pa, pb, o, &mut v);
-        let cd = &*v.cd;
-        let nrows = v.nrows as usize;
+        let (cd, nrows) = (&*v.cd, v.nrows as usize);
         let mut rows = vec![0u16; nrows.max(1)];
         let mut values = vec![0i64; nrows.max(1)];
         let mut isnull = vec![false; nrows.max(1)];
         let mut want = vec![false; (v.part_ncols as usize).max(1)];
-        let mut done: u32 = 0;
-
+        let mut done = 0u32;
         for j in 0..v.naggs {
             let mut _src = 0u32;
             let mut m: c_int = 0;
@@ -208,7 +178,7 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
             }
             done |= 1u32 << (m as u32);
             let attno = *v.patch_attno.add(leaf as usize);
-            let mut n: u16 = 0;
+            let mut n = 0u16;
             let ok = sift_f2e_pg_patch_collect_int_meas(
                 o,
                 attno,

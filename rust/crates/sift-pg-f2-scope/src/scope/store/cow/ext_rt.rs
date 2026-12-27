@@ -1,13 +1,5 @@
-//! Pure-Rust COW object pool, extent open/read/move, and part-blocks runtime
-//! helpers (split from `cow_root_rt.rs`).
-
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::c::sift_host_free;
+use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS};
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
@@ -15,70 +7,49 @@ use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_read,
     sift_scpool_close,
 };
-
-use crate::scope::store::SIFT_SCOPE_EXTENT_BIT;
-use crate::scope::store::chunk::tree_types::CScopeChunkReader;
-use crate::scope::store::chunk::tree_types::CScopeChunkTreeHdr;
-use crate::scope::store::cow::packed_rt::RootHdr;
-use crate::scope::store::cow::packed_rt::part_cost;
-use crate::scope::store::cow::packed_rt::read_root_hdr;
-use crate::scope::store::cow::root::CScopeChunkExtent;
-use crate::scope::store::cow::root::sift_rs_f2b_cow_root_crc;
-use crate::scope::store::cow::root::sift_rs_f2b_scope_extent_open;
-use crate::scope::store::cow::root::sift_rs_f2b_scope_root_read;
-use crate::scope::store::cow::root::sift_rs_f2b_write_object;
-use crate::scope::store::cow::root::sift_rs_f2b_write_root_header;
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
-use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_unretained_extents;
-use crate::scope::store::io_api::sift_f2s_unnamed_written;
-use crate::scope::store::pack_open::CSiftManifestScopeRef;
-use crate::scope::store::pack_open::sift_rs_f2b_scope_open_part;
-use crate::scope::store::pg_leaf::sift_f2b_hook_ctree_packed_read;
-use crate::scope::store::pg_leaf::sift_host_current_mcxt;
-use crate::scope::store::pg_leaf::sift_host_pg_mcxt_delete;
-use crate::scope::store::pg_leaf::sift_pg_manifest_new_gen;
-use crate::scope::store::pg_leaf::sift_pg_mcxt_create;
-use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
-use crate::scope::store::pg_leaf::sift_pg_part_open;
-use crate::scope::store::pg_leaf::sift_pg_part_read_sec_bytes;
-use crate::scope::store::pg_leaf::sift_pg_part_section;
-use crate::scope::store::pg_leaf::sift_pg_seg_corrupt;
-use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
-use crate::scope::store::types::CScopeObjectOutput;
-use crate::scope::store::types::CScopeStorageFull;
-use crate::scope::store::types::CSecInput;
-use crate::scope::store::types::CSiftExtent;
-use crate::scope::store::types::CSiftPartMove;
-use crate::scope::store::types::sift_pg_fsm_release;
-use crate::scope::store::types::sift_pg_horizon_vac_end;
-use crate::scope::store::types::sift_pg_maint_step_active;
-use crate::scope::store::types::sift_pg_maint_step_can_reserve_since;
-use crate::scope::store::types::sift_pg_maint_step_lock_waiter;
-use crate::scope::store::types::sift_pg_manifest_commit_scopes;
-use crate::scope::store::types::sift_pg_manifest_read_scopes;
-use crate::scope::store::types::sift_pg_mem_budget_maint;
-use crate::scope::store::types::sift_pg_part_blocks;
-use crate::scope::store::types::sift_pg_part_move_tail;
-use crate::scope::store::types::sift_pg_tail_write_preferred;
-use crate::scope::store::types::sift_pg_transform_part_blocks;
-use crate::scope::store::unnamed::sift_f2s_unnamed_named;
-
-use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS};
 use crate::f2::scope::common::{
     SEC_SCOPE_CHUNK, SIFT_SCOPEREF_ACTIVE, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_OPEN_LAZY_TOPK,
 };
-
+use crate::scope::store::SIFT_SCOPE_EXTENT_BIT;
+use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
+use crate::scope::store::cow::packed_rt::{RootHdr, part_cost, read_root_hdr};
+use crate::scope::store::cow::root::{
+    CScopeChunkExtent, sift_rs_f2b_cow_root_crc, sift_rs_f2b_scope_extent_open,
+    sift_rs_f2b_scope_root_read, sift_rs_f2b_write_object, sift_rs_f2b_write_root_header,
+};
+use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
+use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_unretained_extents;
+use crate::scope::store::io_api::sift_f2s_unnamed_written;
+use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part};
+use crate::scope::store::pg_leaf::{
+    sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
+    sift_pg_manifest_new_gen, sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_part_open,
+    sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_seg_corrupt,
+};
+use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
+use crate::scope::store::types::{
+    CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, CSiftPartMove,
+    sift_pg_fsm_release, sift_pg_horizon_vac_end, sift_pg_maint_step_active,
+    sift_pg_maint_step_can_reserve_since, sift_pg_maint_step_lock_waiter,
+    sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_mem_budget_maint,
+    sift_pg_part_blocks, sift_pg_part_move_tail, sift_pg_tail_write_preferred,
+    sift_pg_transform_part_blocks,
+};
+use crate::scope::store::unnamed::sift_f2s_unnamed_named;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 /* ---- Direct Rust implementations of cow_root_ffi hooks ---- */
-
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_init(
     obj: *mut CScopeObjectOutput,
     limit: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let o = unsafe { &mut *obj };
-    o.limit = limit;
-    let cx = sift_host_current_mcxt();
     unsafe {
+        let o = &mut *obj;
+        o.limit = limit;
+        let cx = sift_host_current_mcxt();
         sift_rs_f2a_scpool_init_blk(
             &mut o.pool,
             cx,
@@ -89,26 +60,27 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_init(
         )
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_close(
     obj: *mut CScopeObjectOutput,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let o = unsafe { &mut *obj };
-    unsafe { sift_scpool_close(&mut o.pool) };
-    SiftStatus::Ok
+    unsafe {
+        let o = &mut *obj;
+        sift_scpool_close(&mut o.pool);
+        SiftStatus::Ok
+    }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_append(
     arg: *mut CScopeObjectOutput,
     bytes: *const c_void,
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let o = unsafe { &mut *arg };
-    unsafe { sift_rs_f2a_scpool_append(&mut o.pool, bytes, len, err) }
+    unsafe {
+        let o = &mut *arg;
+        sift_rs_f2a_scpool_append(&mut o.pool, bytes, len, err)
+    }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_read(
     arg: *mut CScopeObjectOutput,
     off: u64,
@@ -116,33 +88,33 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_read(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let o = unsafe { &mut *arg };
-    unsafe { sift_rs_f2a_scpool_read(&raw mut o.pool, off, len, dst, err) }
+    unsafe {
+        let o = &mut *arg;
+        sift_rs_f2a_scpool_read(&raw mut o.pool, off, len, dst, err)
+    }
 }
-
 pub(crate) fn sift_f2b_hook_cow_obj_limit() -> u64 {
     sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_budget_maint(8, 1))
 }
-
 pub(crate) unsafe fn sift_f2b_hook_cow_reserve_pub(
     st_ptr: *const CScopeStorageFull,
     started: u64,
     ok: &mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let st = unsafe { &*st_ptr };
-    let res = !sift_pg_maint_step_active()
-        || unsafe {
+    unsafe {
+        let st = &*st_ptr;
+        let res = !sift_pg_maint_step_active() || {
             sift_pg_maint_step_can_reserve_since(
                 part_cost(st.summaries.cast(), 1, true) + st.publication_cost,
                 true,
                 started,
             )
         };
-    *ok = res;
-    SiftStatus::Ok
+        *ok = res;
+        SiftStatus::Ok
+    }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
     st_ptr: *const c_void,
@@ -157,7 +129,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
     wr: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = &*old_ptr;
         let cr = old.chunk_reader.cast::<CScopeChunkReader>();
@@ -170,7 +141,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
             sift_scpool_close(&mut (*out.cast::<CScopeObjectOutput>()).pool);
             *sref = CSiftManifestScopeRef::default();
             *wr = false;
-
             return SiftStatus::Ok;
         }
         let cd_ptr = cd_vec.as_ref().map_or(ptr::null(), Vec::as_ptr);
@@ -195,7 +165,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
         st
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
     rel: *mut HostRel,
     pt: *const sift_pg_col::host::types::CSiftPart,
@@ -205,46 +174,48 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
     bo: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { read_root_hdr(rel, pt, sec.cast(), out, err) } {
-        Ok(h) => {
-            unsafe {
+    unsafe {
+        match read_root_hdr(rel, pt, sec.cast(), out, err) {
+            Ok(h) => {
                 *cnt = h.nextents;
                 *bo = (size_of::<RootHdr>() as u32)
                     + h.nextents * (size_of::<CScopeChunkExtent>() as u32);
+                SiftStatus::Ok
             }
-            SiftStatus::Ok
+            Err(st) => st,
         }
-        Err(st) => st,
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
     rel: *mut HostRel,
     ex_ptr: *const CScopeChunkExtent,
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ex = unsafe { &*ex_ptr };
-    let mut p_ptr = ptr::null_mut();
-    crate::try_status!(unsafe {
-        sift_pg_part_open(rel, ex.header_blk, ex.chunk_gen, 0, &mut p_ptr, err)
-    });
-    let s = unsafe { sift_pg_part_section(p_ptr, SEC_SCOPE_CHUNK) };
-    let p = unsafe { &*p_ptr };
-    if s.is_null() || unsafe { (*s).len } != ex.len || p.hdr.total_extents != ex.extent_count {
-        return unsafe {
-            sift_pg_seg_corrupt(
+    unsafe {
+        let (ex, mut p_ptr) = (&*ex_ptr, ptr::null_mut());
+        crate::try_status!(sift_pg_part_open(
+            rel,
+            ex.header_blk,
+            ex.chunk_gen,
+            0,
+            &mut p_ptr,
+            err
+        ));
+        let s = sift_pg_part_section(p_ptr, SEC_SCOPE_CHUNK);
+        let p = &*p_ptr;
+        if s.is_null() || { (*s).len } != ex.len || p.hdr.total_extents != ex.extent_count {
+            return sift_pg_seg_corrupt(
                 rel,
                 ex.chunk_gen,
                 c"Invalid scope chunk extent.".as_ptr(),
                 err,
-            )
-        };
+            );
+        }
+        *out = p_ptr;
+        SiftStatus::Ok
     }
-    unsafe { *out = p_ptr };
-    SiftStatus::Ok
 }
-
 pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
     r_ptr: *mut CScopeChunkReader,
     off: u64,
@@ -252,12 +223,10 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let r = &mut *r_ptr;
         let sl = ((off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
-        let lc = off as u32;
-        let part_gen = (*r.part).hdr.part_gen;
+        let (lc, part_gen) = (off as u32, (*r.part).hdr.part_gen);
         if sl >= r.nextents {
             return sift_pg_seg_corrupt(
                 r.rel,
@@ -306,7 +275,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
         sift_pg_part_read_sec_bytes(r.rel, rd.part, sec, u64::from(lc), len, dst, err)
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
     rel: *mut HostRel,
@@ -319,7 +287,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
     out: *mut CSiftManifestScopeRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (old, tr_r) = (&*old_ptr, &*tr);
         let pfx_len = (old.root_prefix as usize) + (old.hdr.hot_hdr_off as usize);
@@ -334,10 +301,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
             err,
         ));
         let mut h = RootHdr::default();
-
         ptr::copy_nonoverlapping(im.as_ptr(), (&raw mut h).cast::<u8>(), size_of::<RootHdr>());
         h.crc = sift_rs_f2b_cow_root_crc(h.owner_gen, h.first_gen, old.extents, h.nextents);
-
         ptr::copy_nonoverlapping(
             (&raw const h).cast::<u8>(),
             im.as_mut_ptr(),
@@ -356,7 +321,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
         if tr_r.hot_hdr_len > 0 {
             ptr::copy_nonoverlapping(hot, im.as_mut_ptr().add(pfx_len), tr_r.hot_hdr_len as usize);
         }
-
         let sec = CSecInput {
             tag: SEC_SCOPE_ROOT,
             flags: SIFT_SEC_FLAG_REQUIRED,
@@ -368,7 +332,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
             fill: None,
             fill_arg: ptr::null_mut(),
         };
-
         sift_rs_f2b_write_sections(
             rel,
             ord,
@@ -382,7 +345,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
         )
     }
 }
-
 #[repr(C)]
 struct RhwArg {
     rel: *mut HostRel,
@@ -394,10 +356,9 @@ struct RhwArg {
     nr: u32,
     upd: CSiftManifestScopeRef,
 }
-
 unsafe extern "C" fn rhw_cb(a: *mut c_void) {
-    let w = unsafe { &mut *a.cast::<RhwArg>() };
     unsafe {
+        let w = &mut *a.cast::<RhwArg>();
         crate::pg_status(w.rel, |eb| {
             sift_rs_f2b_write_root_header(
                 w.rel,
@@ -413,7 +374,6 @@ unsafe extern "C" fn rhw_cb(a: *mut c_void) {
         });
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
     rel: *mut HostRel,
@@ -429,7 +389,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
     app_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (cx, old) = match crate::scope::store::types::enter_temp_mcxt_vac(
             rel,
@@ -607,7 +566,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     rel: *mut HostRel,
     part_ptr: *const sift_pg_col::host::types::CSiftPart,
@@ -617,12 +575,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     ext_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !oo {
-            let mut xe = ptr::null_mut();
-            let mut xn = 0i32;
-            let mut handled = false;
+            let (mut xe, mut xn, mut handled) = (ptr::null_mut(), 0i32, false);
             crate::try_status!(sift_pg_transform_part_blocks(
                 rel,
                 part_ptr,
@@ -635,19 +590,16 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             if handled {
                 *n_out = xn;
                 *ext_out = xe.cast();
-
                 return SiftStatus::Ok;
             }
         }
-        let mut blks = ptr::null_mut();
-        let mut nb = 0i32;
+        let (mut blks, mut nb) = (ptr::null_mut(), 0i32);
         let st = sift_pg_part_blocks(part_ptr, &mut nb, &mut blks, err);
         sift_pg_base::try_status!(st);
         let sec = sift_pg_part_section(part_ptr, SEC_SCOPE_ROOT);
         if sec.is_null() {
             *n_out = nb;
             *ext_out = blks.cast();
-
             return SiftStatus::Ok;
         }
         let ns = if keep.is_null() {
@@ -660,8 +612,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut kp = ptr::null_mut();
-        let mut nk = 0u32;
+        let (mut kp, mut nk) = (ptr::null_mut(), 0u32);
         if !ns.is_null() {
             let mut bo = 0u32;
             let st =
@@ -672,8 +623,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             }
         }
         let part_gen = (*part_ptr).hdr.part_gen;
-        let mut drop_idx = ptr::null_mut();
-        let mut ndrop = 0u32;
+        let (mut drop_idx, mut ndrop) = (ptr::null_mut(), 0u32);
         let st = crate::guard::run_ffi(err, || {
             sift_rs_f2b_cow_unretained_extents(
                 ex,
@@ -691,7 +641,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
         if st != SiftStatus::Ok {
             sift_host_free(ex);
             sift_pg_base::guard::free_opt(kp);
-
             return st;
         }
         let mut all = Vec::with_capacity(nb.max(0) as usize);
@@ -711,9 +660,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             for k in 0..(ndrop as usize) {
                 let idx = (*drop_idx.add(k)) as usize;
                 let pv = sift_pg_mcxt_switch(cx);
-                let mut ep = ptr::null_mut();
-                let mut dt = ptr::null_mut();
-                let mut dnb = 0i32;
+                let (mut ep, mut dt, mut dnb) = (ptr::null_mut(), ptr::null_mut(), 0i32);
                 status = sift_rs_f2b_scope_extent_open(rel, ex.add(idx), &mut ep, err);
                 if status == SiftStatus::Ok {
                     status = sift_pg_part_blocks(ep, &mut dnb, &mut dt, err);
@@ -732,11 +679,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             }
             let _ = sift_host_pg_mcxt_delete(cx, err);
         }
-
         sift_pg_base::guard::free_opt(drop_idx);
         sift_host_free(ex);
         sift_pg_base::guard::free_opt(kp);
-
         if status != SiftStatus::Ok {
             return status;
         }
@@ -747,11 +692,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             return SiftStatus::ErrOom;
         }
         sift_pg_base::guard::write_slice(out_ptr, all.as_ref());
-
         sift_host_free(blks);
         *n_out = all.len() as i32;
         *ext_out = out_ptr.cast();
-
         SiftStatus::Ok
     }
 }

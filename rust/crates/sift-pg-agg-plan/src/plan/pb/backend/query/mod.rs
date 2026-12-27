@@ -2,22 +2,16 @@
 pub mod node_fields;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-
-use crate::plan::host::inlines::read_fields;
-use crate::plan::host::inspect;
-use core::ffi::c_void;
-
 use super::{p2u, u2p};
 use crate::hooks::sift_cache_used_in_xact;
-
 use crate::plan::cost::model::SiftRsPbCostParams;
-
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
-
-/// Maps `ap_ast_tags`/`ap_plan_tags`/`ap_path_tags` to `plan_bridge_pg.c`'s `pb_tag_map` IDs.
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::inspect;
+use core::ffi::c_void;
 pub fn map_pb_tag(p: *const c_void) -> u64 {
     if p.is_null() {
         return 0;
@@ -107,7 +101,6 @@ pub fn map_pb_tag(p: *const c_void) -> u64 {
         _ => 0,
     }
 }
-
 pub fn guc_snapshot(p0: *mut c_void) {
     let g0 = crate::plan::host::snapshot::planner_settings();
     let g6 = crate::plan::host::snapshot::path_settings();
@@ -129,7 +122,6 @@ pub fn guc_snapshot(p0: *mut c_void) {
         max_parallel_workers: g0.max_workers as i32,
         granule_rows: g6.granule_rows as u32,
     };
-    // SAFETY: `p0` is valid writable `*mut SiftRsPbCostParams`.
     unsafe { *p0.cast::<SiftRsPbCostParams>() = params };
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -145,8 +137,7 @@ pub fn guc_flags() -> GucFlags {
     let g6 = crate::plan::host::snapshot::path_settings();
     let g7 = crate::plan::host::snapshot::store_settings();
     let g8 = crate::plan::host::snapshot::scan_settings();
-    let f0 = g0.flags;
-    let f8 = g8.flags;
+    let (f0, f8) = (g0.flags, g8.flags);
     let flags = (f0 & 1) // sift_enable_agg
                 | (((f0 >> 6) & 1) << 1) // sift_planning_without_sift_agg
                 | (((g6.flags >> 5) & 1) << 2) // sift_enable_scan
@@ -186,11 +177,9 @@ pub fn guc_costs() -> GucCosts {
         seq_cost: g0.seq_cost,
     }
 }
-
 macro_rules! planner_setting {
     ($name:ident, $set:ident) => {
         pub fn $name(value: bool) {
-            // SAFETY: these settings are local to the current backend.
             unsafe { crate::plan::host::snapshot::$set(value) }
         }
     };
@@ -563,7 +552,6 @@ pub fn const_info(p0: *mut c_void) -> ConstInfo {
         float: dv,
     }
 }
-
 const PLANNER_ROOT_FIELDS: [u16; 8] = [
     FD_PLANNERINFO_PARSE,
     FD_PLANNERINFO_ALL_BASERELS,

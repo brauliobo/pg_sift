@@ -1,10 +1,3 @@
-//! C-ABI FFI exports for Format 1 chunk decoding (`sift_cchunk_decode*`).
-
-use core::slice;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_codec::{CcChunk, f8_from_key};
-
 use crate::c::CAbiHost;
 use crate::core::chunk::{
     corrupt_data, decode_chunk_i64_inner, decode_for_sel_i64, decode_strs_inner, unpack_lsb_at,
@@ -13,40 +6,33 @@ use crate::core::{
     SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS,
     SiftCChunkC, bit_test,
 };
-/// Rust backend for `sift_cchunk_decode` (zero `longjmp` through Rust frames).
-///
-/// # Safety
-/// `c` must be valid; `dst` must hold `c.n` writable `i64` elements; `err` must be null or writable.
+use core::slice;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_codec::{CcChunk, f8_from_key};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_decode(
     c: *const SiftCChunkC,
     dst: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            if c.is_null() || dst.is_null() {
-                return Ok(());
-            }
-            // SAFETY: caller guarantees valid `c`.
-            let cr = unsafe { &*c };
-            // SAFETY: caller guarantees `dst` has `cr.n` writable i64s.
-            let out = unsafe { slice::from_raw_parts_mut(dst, cr.n as usize) };
-            decode_chunk_i64_inner(cr, out)
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+    unsafe {
+        {
+            let _f = || {
+                if c.is_null() || dst.is_null() {
+                    return Ok(());
+                }
+                let cr = &*c;
+                let out = slice::from_raw_parts_mut(dst, cr.n as usize);
+                decode_chunk_i64_inner(cr, out)
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
     }
 }
-
-/// Rust backend for `sift_cchunk_decode_u32` (zero `longjmp` through Rust frames).
-///
-/// # Safety
-/// `c` must be valid; `dst` must hold `c.n` writable `u32` elements; `err` must be null or writable.
 pub unsafe fn sift_rs_cchunk_decode_u32(
     c: *const SiftCChunkC,
     dst: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() || dst.is_null() {
             return Ok(());
@@ -69,11 +55,6 @@ pub unsafe fn sift_rs_cchunk_decode_u32(
         Ok(())
     }
 }
-
-/// Rust backend for `sift_cchunk_decode_codes` (zero `longjmp` through Rust frames).
-///
-/// # Safety
-/// `c` must be valid; `dst` must hold `c.n` writable `u32` elements; `err` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
     c: *const SiftCChunkC,
@@ -81,7 +62,6 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
     dst: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         crate::try_status!(sift_pg_base::guard::run_ffi(err, || {
             sift_rs_cchunk_decode_u32(c, dst)
@@ -107,16 +87,10 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
         }
     }
 }
-
-/// Rust backend for `sift_cchunk_decode_f8` (zero `longjmp` through Rust frames).
-///
-/// # Safety
-/// `c` must be valid; `dst` must hold `c.n` writable `f64` elements; `err` must be null or writable.
 pub unsafe fn sift_rs_cchunk_decode_f8(
     c: *const SiftCChunkC,
     dst: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if c.is_null() || dst.is_null() {
             return Ok(());
@@ -138,11 +112,6 @@ pub unsafe fn sift_rs_cchunk_decode_f8(
         Ok(())
     }
 }
-
-/// Rust backend for `sift_cchunk_decode_sel` (zero `longjmp` through Rust frames).
-///
-/// # Safety
-/// `c` must be valid; `idx` and `dst` must hold `m` elements; `err` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cchunk_decode_sel(
     c: *const SiftCChunkC,
@@ -151,7 +120,6 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_sel(
     dst: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         {
             let _f = || {

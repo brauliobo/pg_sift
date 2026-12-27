@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: sys crt.
-
 crate::agg_plan_hooks! {
     sys_crt: SysCrtHooks;
     [extern "C" ] safe fn cachebudget_evict_sift_cache_limit_bytes() -> usize;

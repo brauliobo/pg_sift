@@ -1,28 +1,7 @@
-//! `SiftAggGenKeys` generic key interning cutover (`src/agg/ffi.h`).
-
-use crate::plan::node::ca::{self, Request};
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-
-use sift_agg_vexpr::agg_root::{genkeys_presize_target, genkeys_raw_probe_step};
-use sift_agg_vexpr::datum::agg_type_is_generic;
-use sift_agg_vexpr::datum::next_dict_epoch;
-use sift_host::SiftError;
-use sift_ht::hash::hash_bytes;
-use sift_plan_ir::rawkey::RawKeysCore;
-
 use crate::plan::group::generic_keys::{
     sift_genkey_bytes, sift_genkey_code_hash, sift_genkey_datum, sift_genkey_presize,
 };
-use sift_pg_agg_abi::acc::CSiftHugeBytes;
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::externs::{
-    sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
-};
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
+use crate::plan::node::ca::{self, Request};
 use crate::plan::node::datum::{
     CSiftBatchIter, datum_numeric_nan_res, native_datum_res, toast_raw_size, vec_cell_size,
     vec_nan_at,
@@ -33,18 +12,27 @@ use crate::plan::node::{
     SVEC_NUM256, SVEC_STRVIEW, agg_class, base_type, own_in_cx, owned_drop, pg_free,
     pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
 };
-use crate::plan::spill::ht::genkey_equal_res;
-use crate::plan::spill::ht::genkey_find_res;
-use crate::plan::spill::ht::genkey_free_res;
-use crate::plan::spill::ht::genkey_intern_res;
-use crate::plan::spill::ht::genkey_new_res;
-use crate::plan::spill::ht::genkey_reset_res;
-use crate::plan::spill::ht::genkey_value_hash_res;
-
+use crate::plan::spill::ht::{
+    genkey_equal_res, genkey_find_res, genkey_free_res, genkey_intern_res, genkey_new_res,
+    genkey_reset_res, genkey_value_hash_res,
+};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_agg_vexpr::agg_root::{genkeys_presize_target, genkeys_raw_probe_step};
+use sift_agg_vexpr::datum::{agg_type_is_generic, next_dict_epoch};
+use sift_host::SiftError;
+use sift_ht::hash::hash_bytes;
+use sift_pg_agg_abi::acc::CSiftHugeBytes;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_agg_abi::externs::{
+    sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
+};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
+use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_plan_ir::rawkey::RawKeysCore;
 /* ---- SiftAggGenKeys (opaque to C) ---- */
-
 const N_VEC_TYPES: usize = (SVEC_NUM256 as usize) + 1;
-
 pub struct RsAggGenKeys {
     spec: CSiftAggSpec,
     key_cols: [CSiftAggCol; SIFT_AGG_MAX_KEYS],
@@ -72,7 +60,6 @@ pub struct RsAggGenKeys {
     vec: [CSiftVec; SIFT_AGG_MAX_KEYS],
     out: [*const CSiftVec; SIFT_AGG_MAX_KEYS],
 }
-
 impl core::fmt::Debug for RsAggGenKeys {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("RsAggGenKeys")
@@ -80,21 +67,17 @@ impl core::fmt::Debug for RsAggGenKeys {
             .finish()
     }
 }
-
 unsafe extern "C" fn drop_rs_genkeys(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: `p` was allocated by `Box::into_raw` in `genkeys_new_res`.
         drop(unsafe { Box::from_raw(p.cast::<RsAggGenKeys>()) });
     }
 }
-
 #[inline]
 unsafe fn key_datum_image(
     g: &RsAggGenKeys,
     k: usize,
     d_ptr: *const usize,
 ) -> Option<(*const u8, u32)> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if g.typbyval[k] {
             return Some((d_ptr.cast::<u8>(), size_of::<usize>() as u32));
@@ -107,7 +90,6 @@ unsafe fn key_datum_image(
             let len = CStr::from_ptr(p.cast::<c_char>()).to_bytes().len();
             return Some((p, len as u32));
         }
-        // Little-endian PG varlena header check (matches VARATT_IS_EXTENDED / VARATT_IS_SHORT).
         let b0 = *p;
         let is_1b = (b0 & 0x01) != 0;
         let is_1b_e = b0 == 0x01;
@@ -119,16 +101,13 @@ unsafe fn key_datum_image(
             let sz = usize::from(b0 >> 1);
             return Some((p.add(1), (sz - 1) as u32));
         }
-        // 4-byte uncompressed varlena.
         let hdr = ptr::read_unaligned(p.cast::<u32>());
         let sz = (hdr >> 2) as usize;
         Some((p.add(4), (sz - 4) as u32))
     }
 }
-
 #[inline]
 fn key_raw_bytes(g: &RsAggGenKeys, k: usize, v: &CSiftVec, r: u16) -> Option<(*const u8, u32)> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = usize::from(r);
         if v.r#type == SVEC_DATUM {
@@ -149,7 +128,6 @@ fn key_raw_bytes(g: &RsAggGenKeys, k: usize, v: &CSiftVec, r: u16) -> Option<(*c
         Some((v.data.cast::<u8>().add(idx * (sz as usize)), sz))
     }
 }
-
 fn key_native_code(
     g: &mut RsAggGenKeys,
     k: usize,
@@ -157,7 +135,6 @@ fn key_native_code(
     r: u16,
     insert: bool,
 ) -> Result<u32, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let scale = if g.scale[k] == i32::from(SIFT_AGG_SCALE_DATUM) {
             i32::from(v.scale)
@@ -232,7 +209,6 @@ fn key_native_code(
         Ok(code)
     }
 }
-
 fn key_row_code(
     g: &mut RsAggGenKeys,
     k: usize,
@@ -240,32 +216,30 @@ fn key_row_code(
     r: u16,
     insert: bool,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `v` covers row `r`.
-    if unsafe { vec_nan_at(v, usize::from(r)) } {
-        if insert && g.nan_code[k] == 0 {
-            let nan = datum_numeric_nan_res()?;
-            g.nan_code[k] = genkey_intern_res(g.agen[k], nan)?;
+    unsafe {
+        if vec_nan_at(v, usize::from(r)) {
+            if insert && g.nan_code[k] == 0 {
+                let nan = datum_numeric_nan_res()?;
+                g.nan_code[k] = genkey_intern_res(g.agen[k], nan)?;
+            }
+            return Ok(g.nan_code[k]);
         }
-        return Ok(g.nan_code[k]);
-    }
-    if v.r#type == SVEC_DICT32 {
-        // SAFETY: `v.data` holds `u32` codes.
-        let c = unsafe { *v.data.cast::<u32>().add(usize::from(r)) } as usize;
-        if g.dict_seen[c] != g.epoch {
-            g.dict_code[c] = key_native_code(g, k, v, r, insert)?;
-            g.dict_seen[c] = g.epoch;
+        if v.r#type == SVEC_DICT32 {
+            let c = (*v.data.cast::<u32>().add(usize::from(r))) as usize;
+            if g.dict_seen[c] != g.epoch {
+                g.dict_code[c] = key_native_code(g, k, v, r, insert)?;
+                g.dict_seen[c] = g.epoch;
+            }
+            return Ok(g.dict_code[c]);
         }
-        return Ok(g.dict_code[c]);
+        key_native_code(g, k, v, r, insert)
     }
-    key_native_code(g, k, v, r, insert)
 }
-
 pub fn genkeys_new_res(
     cx: *mut sift_abi::HostMemCtx,
     spec_ptr: *const CSiftAggSpec,
     code_text: bool,
 ) -> Result<*mut RsAggGenKeys, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let spec = &*spec_ptr;
         let nkeys = spec.nkeys.max(0) as usize;
@@ -348,11 +322,6 @@ pub fn genkeys_new_res(
         Ok(raw)
     }
 }
-
-/// Allocates `SiftAggGenKeys` when any group key is generic (`sift_agg_genkeys_new`).
-///
-/// # Safety
-/// `cx` and `spec` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_new(
     cx: *mut sift_abi::HostMemCtx,
@@ -361,56 +330,42 @@ pub unsafe extern "C" fn sift_agg_genkeys_new(
 ) -> *mut RsAggGenKeys {
     rs_out(|| genkeys_new_res(cx, spec, code_text))
 }
-
-/// Returns the rewritten `SiftAggSpec` (`sift_agg_genkeys_spec`).
-///
-/// # Safety
-/// `g` must be a valid `SiftAggGenKeys` pointer.
 pub unsafe fn sift_agg_genkeys_spec(g: *const RsAggGenKeys) -> *const CSiftAggSpec {
-    // SAFETY: caller guarantees `g` is valid.
     unsafe { &raw const (*g).spec }
 }
-
 pub fn genkeys_presize_res(g_ptr: *mut RsAggGenKeys, est: u64, budget: u64) {
-    if g_ptr.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `g_ptr` is valid.
-    let g = unsafe { &mut *g_ptr };
-    let mut ng = 0i32;
-    for i in 0..g.nkeys {
-        if !g.agen[i].is_null() {
-            ng += 1;
+    unsafe {
+        if g_ptr.is_null() {
+            return;
         }
-    }
-    let target = genkeys_presize_target(est, budget, ng);
-    if target == 0 {
-        return;
-    }
-    g.raw_presize = target;
-    for i in 0..g.nkeys {
-        if !g.agen[i].is_null() {
-            // SAFETY: `g.agen[i]` is a valid `SiftGenKey`.
-            unsafe { sift_genkey_presize(g.agen[i], target) };
+        let g = &mut *g_ptr;
+        let mut ng = 0i32;
+        for i in 0..g.nkeys {
+            if !g.agen[i].is_null() {
+                ng += 1;
+            }
+        }
+        let target = genkeys_presize_target(est, budget, ng);
+        if target == 0 {
+            return;
+        }
+        g.raw_presize = target;
+        for i in 0..g.nkeys {
+            if !g.agen[i].is_null() {
+                sift_genkey_presize(g.agen[i], target);
+            }
         }
     }
 }
-
-/// Presizes generic key interners (`sift_agg_genkeys_presize`).
-///
-/// # Safety
-/// `g` must be null or a valid `SiftAggGenKeys` pointer.
 pub unsafe fn sift_agg_genkeys_presize(g: *mut RsAggGenKeys, est: u64, budget: u64) {
     genkeys_presize_res(g, est, budget);
 }
-
 pub fn genkeys_apply_res(
     g_ptr: *mut RsAggGenKeys,
     bs_ptr: *const CSiftBatchSel,
     keyvec: *const *const CSiftVec,
     insert: bool,
 ) -> Result<*const *const CSiftVec, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (g, bs) = (&mut *g_ptr, &*bs_ptr);
         let nwords = usize::from(bs.n_raw).div_ceil(64);
@@ -479,11 +434,6 @@ pub fn genkeys_apply_res(
         Ok(g.out.as_ptr())
     }
 }
-
-/// Replaces generic key vectors with dense `int8` code vectors (`sift_agg_genkeys_apply`).
-///
-/// # Safety
-/// `g`, `bs`, and `keyvec` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_apply(
     g: *mut RsAggGenKeys,
@@ -493,23 +443,16 @@ pub unsafe extern "C" fn sift_agg_genkeys_apply(
 ) -> *const *const CSiftVec {
     rs_out(|| genkeys_apply_res(g, bs, keyvec, insert))
 }
-
-/// Computes value hash of row `r` of raw key vector `v` (`sift_agg_genkeys_vec_hash`).
-///
-/// # Safety
-/// `g` and `v` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
     g_ptr: *mut RsAggGenKeys,
     k: c_int,
     v_ptr: *const CSiftVec,
     r: u16,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         rs_out(|| {
             let (g, v) = (&mut *g_ptr, &*v_ptr);
-            let ki = k as usize;
-            let idx = usize::from(r);
+            let (ki, idx) = (k as usize, usize::from(r));
             if vec_nan_at(v, idx) {
                 if g.nan_code[ki] != 0 {
                     return Ok(sift_genkey_code_hash(g.agen[ki], g.nan_code[ki]));
@@ -517,10 +460,8 @@ pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
                 let old = sift_r3_mcxt_switch(g.scratch);
                 let res =
                     datum_numeric_nan_res().and_then(|d| genkey_value_hash_res(g.agen[ki], d));
-
                 sift_r3_mcxt_switch(old);
                 sift_r3_mcxt_reset(g.scratch);
-
                 return res;
             }
             let code = *g.codes[ki].add(idx);
@@ -535,59 +476,39 @@ pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
             let old = sift_r3_mcxt_switch(g.scratch);
             let res = native_datum_res(v, r, g.typid[ki], scale)
                 .and_then(|d| genkey_value_hash_res(g.agen[ki], d));
-
             sift_r3_mcxt_switch(old);
             sift_r3_mcxt_reset(g.scratch);
-
             res
         })
     }
 }
-
-/// Resolves interned code to Datum (`sift_agg_genkeys_datum`).
-///
-/// # Safety
-/// `g` must be valid and `k` a generic key index.
 pub unsafe fn sift_agg_genkeys_datum(g: *const RsAggGenKeys, k: c_int, code: i64) -> usize {
-    // SAFETY: caller guarantees `g` and `g.agen[k]` are valid.
     unsafe { sift_genkey_datum((*g).agen[k as usize], code as u32) }
 }
-
-/// Interns Datum `d` for generic key `k` (`sift_agg_genkeys_intern`).
-///
-/// # Safety
-/// `g` must be valid and `k` a generic key index.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_intern(g: *mut RsAggGenKeys, k: c_int, d: usize) -> i64 {
     rs_out(|| {
-        // SAFETY: caller guarantees `g` and `g.agen[k]` are valid.
         let agen = unsafe { (*g).agen[k as usize] };
         Ok(i64::from(genkey_intern_res(agen, d)?))
     })
 }
-
-/// Replaces interned codes in `values` with their PG Datums (`sift_agg_genkeys_resolve`).
-///
-/// # Safety
-/// `g`, `values`, and `isnull` must be valid for `g.nkeys` elements.
 pub unsafe extern "C" fn sift_agg_genkeys_resolve(
     g_ptr: *const RsAggGenKeys,
     values: *mut usize,
     isnull: *const bool,
     want: u32,
 ) {
-    // SAFETY: caller guarantees valid pointers for `nkeys` elements.
-    let g = unsafe { &*g_ptr };
-    for i in 0..g.nkeys {
-        if !g.agen[i].is_null() && ((want >> i) & 1) != 0 && !unsafe { *isnull.add(i) } {
-            let code = unsafe { *values.add(i) } as i64;
-            unsafe { *values.add(i) = sift_genkey_datum(g.agen[i], code as u32) };
+    unsafe {
+        let g = &*g_ptr;
+        for i in 0..g.nkeys {
+            if !g.agen[i].is_null() && ((want >> i) & 1) != 0 && !(*isnull.add(i)) {
+                let code = (*values.add(i)) as i64;
+                *values.add(i) = sift_genkey_datum(g.agen[i], code as u32);
+            }
         }
     }
 }
-
 fn batch_iter_next(it: &mut CSiftBatchIter) -> Option<u32> {
-    // SAFETY: `it.bs` is a valid `CSiftBatchSel`.
     let bs = unsafe { &*it.bs };
     if bs.has_sel {
         if it.i >= u32::from(bs.n_active) {
@@ -617,7 +538,6 @@ fn batch_iter_next(it: &mut CSiftBatchIter) -> Option<u32> {
     it.bits &= it.bits - 1;
     Some(r)
 }
-
 pub fn genkeys_slice_res(
     g_ptr: *const RsAggGenKeys,
     bs_ptr: *const CSiftBatchSel,
@@ -626,7 +546,6 @@ pub fn genkeys_slice_res(
     it_ptr: *mut CSiftBatchIter,
     out_ptr: *mut CSiftBatchSel,
 ) -> Result<bool, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (g, bs, it, out) = (&*g_ptr, &*bs_ptr, &mut *it_ptr, &mut *out_ptr);
         out.mask.fill(0);
@@ -669,11 +588,6 @@ pub fn genkeys_slice_res(
         Ok(out.n_active > 0)
     }
 }
-
-/// Slices a batch into chunks whose generic keys fit in `cap` bytes (`sift_agg_genkeys_slice`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_slice(
     g: *const RsAggGenKeys,
@@ -685,16 +599,9 @@ pub unsafe extern "C" fn sift_agg_genkeys_slice(
 ) -> bool {
     rs_out(|| genkeys_slice_res(g, bs, keyvec, cap, it, out))
 }
-
-/// Returns resident bytes held by `SiftAggGenKeys` (`sift_agg_genkeys_bytes`).
-///
-/// # Safety
-/// `g` must be a valid `SiftAggGenKeys` pointer.
 pub unsafe extern "C" fn sift_agg_genkeys_bytes(g_ptr: *const RsAggGenKeys) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let g = &*g_ptr;
-        let mut bytes = 0u64;
+        let (g, mut bytes) = (&*g_ptr, 0u64);
         for i in 0..g.nkeys {
             if !g.agen[i].is_null() {
                 bytes += sift_genkey_bytes(g.agen[i]) + (SIFT_VEC_LEN * size_of::<i64>()) as u64;
@@ -708,136 +615,95 @@ pub unsafe extern "C" fn sift_agg_genkeys_bytes(g_ptr: *const RsAggGenKeys) -> u
         bytes + u64::from(g.dict_cap) * 2 * (size_of::<u32>() as u64)
     }
 }
-
-/// Returns whether key `k` is generic (`sift_agg_genkeys_is`).
-///
-/// # Safety
-/// `g` must be valid and `k < g.nkeys`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_is(g: *const RsAggGenKeys, k: c_int) -> bool {
-    // SAFETY: caller guarantees `g` is valid.
     unsafe { !(*g).agen[k as usize].is_null() }
 }
-
-/// Returns base type OID of generic key `k` (`sift_agg_genkeys_typid`).
-///
-/// # Safety
-/// `g` must be valid and `k < g.nkeys`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_typid(g: *const RsAggGenKeys, k: c_int) -> u32 {
-    // SAFETY: caller guarantees `g` is valid.
     unsafe { (*g).typid[k as usize] }
 }
-
-/// Returns value hash of interned code `code` for key `k` (`sift_agg_genkeys_hash`).
-///
-/// # Safety
-/// `g` must be valid and `k` a generic key.
 pub unsafe extern "C" fn sift_agg_genkeys_hash(g: *const RsAggGenKeys, k: c_int, code: i64) -> u32 {
-    // SAFETY: caller guarantees `g` and `g.agen[k]` are valid.
     unsafe { sift_genkey_code_hash((*g).agen[k as usize], code as u32) }
 }
-
-/// Serializes generic key `k` code into `out` (`sift_agg_genkeys_put`).
-///
-/// # Safety
-/// `g` and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_genkeys_put(
     g_ptr: *const RsAggGenKeys,
     k: c_int,
     code: i64,
     out: *mut CSiftHugeBytes,
 ) {
-    rs_void(|| {
-        // SAFETY: caller guarantees valid `g_ptr` and `out`.
-        let g = unsafe { &*g_ptr };
-        let ki = k as usize;
-        let d = unsafe { sift_genkey_datum(g.agen[ki], code as u32) };
-        let mut a = ca::Serialize::default();
-        a.oid0 = 0;
-        a.arg0 = out.cast();
-        a.value0 = d as u64;
-        a.flag0 = g.typbyval[ki];
-        a.index0 = i32::from(g.typlen[ki]);
-        a.execute()
-    });
+    unsafe {
+        rs_void(|| {
+            let (g, ki) = (&*g_ptr, k as usize);
+            let d = sift_genkey_datum(g.agen[ki], code as u32);
+            let mut a = ca::Serialize::default();
+            a.oid0 = 0;
+            a.arg0 = out.cast();
+            a.value0 = d as u64;
+            a.flag0 = g.typbyval[ki];
+            a.index0 = i32::from(g.typlen[ki]);
+            a.execute()
+        });
+    }
 }
-
-/// Deserializes and interns generic key `k` from `*p` (`sift_agg_genkeys_get`).
-///
-/// # Safety
-/// `g` and `p` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_genkeys_get(
     g_ptr: *mut RsAggGenKeys,
     k: c_int,
     p: *mut *const c_char,
 ) -> i64 {
-    rs_out(|| {
-        // SAFETY: caller guarantees valid `g_ptr` and `p`.
-        let g = unsafe { &mut *g_ptr };
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
-        let res = (|| {
-            let a = ca::Serialize {
-                oid0: 1,
-                arg0: unsafe { *p }.cast_mut().cast(),
-                ..Default::default()
-            }
-            .run()?;
-            let code = genkey_intern_res(g.agen[k as usize], a.value0 as usize)?;
-            unsafe { *p = a.arg0.cast::<c_char>() };
-            Ok(i64::from(code))
-        })();
-        unsafe {
+    unsafe {
+        rs_out(|| {
+            let g = &mut *g_ptr;
+            let old = sift_r3_mcxt_switch(g.scratch);
+            let res = (|| {
+                let a = ca::Serialize {
+                    oid0: 1,
+                    arg0: (*p).cast_mut().cast(),
+                    ..Default::default()
+                }
+                .run()?;
+                let code = genkey_intern_res(g.agen[k as usize], a.value0 as usize)?;
+                *p = a.arg0.cast::<c_char>();
+                Ok(i64::from(code))
+            })();
             sift_r3_mcxt_switch(old);
             sift_r3_mcxt_reset(g.scratch);
-        }
-        res
-    })
+            res
+        })
+    }
 }
-
-/// Compares two serialized generic key values (`sift_agg_genkeys_equal`).
-///
-/// # Safety
-/// `g`, `a_ptr`, and `b_ptr` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_genkeys_equal(
     g_ptr: *mut RsAggGenKeys,
     k: c_int,
     a_ptr: *mut *const c_char,
     b_ptr: *mut *const c_char,
 ) -> bool {
-    rs_out(|| {
-        // SAFETY: caller guarantees valid pointers.
-        let g = unsafe { &mut *g_ptr };
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
-        let res = (|| {
-            let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
-                let r = ca::Serialize {
-                    oid0: 1,
-                    arg0: unsafe { *pp }.cast_mut().cast(),
-                    ..Default::default()
-                }
-                .run()?;
-                unsafe { *pp = r.arg0.cast::<c_char>() };
-                Ok(r.value0 as usize)
-            };
-            let da = read_key(a_ptr)?;
-            let db = read_key(b_ptr)?;
-            genkey_equal_res(g.agen[k as usize], da, db)
-        })();
-        unsafe {
+    unsafe {
+        rs_out(|| {
+            let g = &mut *g_ptr;
+            let old = sift_r3_mcxt_switch(g.scratch);
+            let res = (|| {
+                let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
+                    let r = ca::Serialize {
+                        oid0: 1,
+                        arg0: (*pp).cast_mut().cast(),
+                        ..Default::default()
+                    }
+                    .run()?;
+                    *pp = r.arg0.cast::<c_char>();
+                    Ok(r.value0 as usize)
+                };
+                let da = read_key(a_ptr)?;
+                let db = read_key(b_ptr)?;
+                genkey_equal_res(g.agen[k as usize], da, db)
+            })();
             sift_r3_mcxt_switch(old);
             sift_r3_mcxt_reset(g.scratch);
-        }
-        res
-    })
+            res
+        })
+    }
 }
-
-/// Empties all generic key interners (`sift_agg_genkeys_reset`).
-///
-/// # Safety
-/// `g` must be a valid `SiftAggGenKeys` pointer.
 pub unsafe extern "C" fn sift_agg_genkeys_reset(g_ptr: *mut RsAggGenKeys) {
-    // SAFETY: caller guarantees `g_ptr` is valid.
     let g = unsafe { &mut *g_ptr };
     g.raw_presize = 0;
     g.raw_probes = [[0; N_VEC_TYPES]; SIFT_AGG_MAX_KEYS];
@@ -855,9 +721,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_reset(g_ptr: *mut RsAggGenKeys) {
         }
     }
 }
-
 pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if g_ptr.is_null() {
             return;
@@ -876,15 +740,6 @@ pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
         owned_drop(owned);
     }
 }
-
-/// Frees `SiftAggGenKeys` and all owned interners (`sift_agg_genkeys_free`).
-///
-/// # Safety
-/// `g` must be a valid `SiftAggGenKeys` pointer not yet freed.
-pub unsafe fn sift_agg_genkeys_free(g: *mut RsAggGenKeys) {
-    genkeys_free_res(g);
-}
-
 pub(crate) const EMPTY_KEY_VECTOR: CSiftVec = CSiftVec {
     data: ptr::null_mut(),
     valid: ptr::null_mut(),

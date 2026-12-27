@@ -1,63 +1,37 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-
+use super::pg_io::{CSiftXlog, SiftF2BlockEmitFn};
+use super::{CSiftExtent, core_f2_dsm_rt};
+use crate::f2::manifest::common::SIFT_BLK_SCOPE;
+use crate::host::sift_mem_maint_kb;
+use crate::host::{sift_progress_page, sift_progress_requests};
 use crate::manifest::core_f2::Cf2AlignedBlocks;
-use crate::manifest::core_f2::Cf2AllocateBlock;
-use crate::manifest::core_f2::Cf2Blocks;
-use crate::manifest::core_f2::Cf2BulkFinish;
-use crate::manifest::core_f2::Cf2BulkStart;
-use crate::manifest::core_f2::Cf2BulkWrite;
-use crate::manifest::core_f2::Cf2ChainPage;
-use crate::manifest::core_f2::Cf2DeltaExtents;
-use crate::manifest::core_f2::Cf2DiskFull;
-use crate::manifest::core_f2::Cf2DvExtents;
-use crate::manifest::core_f2::Cf2EmitBlock;
-use crate::manifest::core_f2::Cf2Extend;
-use crate::manifest::core_f2::Cf2FillChain;
-use crate::manifest::core_f2::Cf2FillPages;
-use crate::manifest::core_f2::Cf2Ledger;
-use crate::manifest::core_f2::Cf2LogPages;
-use crate::manifest::core_f2::Cf2Prepare;
-use crate::manifest::core_f2::Cf2Smgr;
-use crate::manifest::core_f2::Cf2StoreContext;
-use crate::manifest::core_f2::Cf2StoreExtents;
-use crate::manifest::core_f2::Cf2StoreOpen;
-use crate::manifest::core_f2::Cf2StreamBegin;
-use crate::manifest::core_f2::Cf2StreamNext;
-use crate::manifest::core_f2::Cf2TestPoint;
-use crate::manifest::core_f2::Cf2VacuumDelay;
+use crate::manifest::core_f2::*;
+use crate::manifest::core_f2::{
+    Cf2AllocateBlock, Cf2Blocks, Cf2BulkFinish, Cf2BulkStart, Cf2BulkWrite, Cf2ChainPage,
+    Cf2DeltaExtents, Cf2DiskFull, Cf2DvExtents, Cf2EmitBlock, Cf2Extend, Cf2FillChain,
+    Cf2FillPages, Cf2Ledger, Cf2LogPages, Cf2Prepare, Cf2Smgr, Cf2StoreContext, Cf2StoreExtents,
+    Cf2StoreOpen, Cf2StreamBegin, Cf2StreamNext, Cf2TestPoint, Cf2VacuumDelay,
+};
+use crate::manifest::core_f2_wrap::*;
+use crate::manifest::rt::bulk::{
+    SiftBlkAllocFn, SiftChainFillFn, SiftChainPageFn, SiftPagesFillFn,
+};
+use crate::manifest::rt::io_meta::CSiftIoBufMeta;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_base::pg_leaf;
-use std::collections::HashSet;
-
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc};
-
-use super::pg_io::{CSiftXlog, SiftF2BlockEmitFn};
-use super::{CSiftExtent, core_f2_dsm_rt};
-use crate::host::sift_mem_maint_kb;
-use crate::host::{sift_progress_page, sift_progress_requests};
-use crate::manifest::core_f2::*;
-use crate::manifest::core_f2_wrap::*;
-use crate::manifest::rt::bulk::SiftBlkAllocFn;
-use crate::manifest::rt::bulk::SiftChainFillFn;
-use crate::manifest::rt::bulk::SiftChainPageFn;
-use crate::manifest::rt::bulk::SiftPagesFillFn;
-use crate::manifest::rt::io_meta::CSiftIoBufMeta;
-
-use crate::f2::manifest::common::SIFT_BLK_SCOPE;
+use sift_pg_base::pg_leaf;
+use std::collections::HashSet;
 const SIFT_BLK_PROJ_DIR: u32 = 12;
 const SIFT_BLK_PROJ: u32 = 13;
 use crate::abi::consts::SIFT_PT_L0_SLAB;
-use crate::f2::manifest::common::SIFT_L0_SLAB_MAGIC;
-
 use crate::f2::consts::SIFT_BULK_PAGES;
+use crate::f2::manifest::common::SIFT_L0_SLAB_MAGIC;
 const XLR_NORMAL_MAX_BLOCK_ID: c_int = 4;
-
 /* ---- `f2_rt_walk`, `f2_rt_bulk`, `f2_rt_io_meta` wrappers (`sift_f2r_pg_*`) ---- */
-
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_emit_try(
     emit: SiftF2BlockEmitFn,
@@ -77,7 +51,6 @@ pub(crate) unsafe fn sift_f2r_pg_emit_try(
     };
     unsafe { a.try_call() }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try(
     rel: *mut HostRel,
@@ -109,7 +82,6 @@ pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try(
         st
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_walk_part_wide_try(
     rel: *mut HostRel,
@@ -125,7 +97,6 @@ pub(crate) unsafe fn sift_f2r_pg_walk_part_wide_try(
         write_extents(status, out_ext, &mut *(out_n), a.p3.cast(), a.i0 as c_int)
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_walk_delta_try(
     rel: *mut HostRel,
@@ -141,15 +112,12 @@ pub(crate) unsafe fn sift_f2r_pg_walk_delta_try(
         *out_n = 0;
         *out_bad = false;
         a.try_call()?;
-
         *out_bad = a.b0;
         *out_ext = a.p2.cast();
         *out_n = a.i0 as c_int;
-
         Ok(())
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_walk_dv_try(
     rel: *mut HostRel,
@@ -163,7 +131,6 @@ pub(crate) unsafe fn sift_f2r_pg_walk_dv_try(
         write_extents(status, out_ext, &mut *(out_n), a.p2.cast(), a.i0 as c_int)
     }
 }
-
 pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
     rel: *mut HostRel,
     open_cx: *mut HostMemCtx,
@@ -182,8 +149,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
         *out_bad = false;
         *out_wide = ptr::null_mut();
         *out_nwide = 0;
-        let mut buf = INVALID_BUFFER;
-        let mut page = ptr::null_mut();
+        let (mut buf, mut page) = (INVALID_BUFFER, ptr::null_mut());
         sift_pg_base::try_status!(sift_f2_pg_blk_read_try(
             rel, l0_head, 1, &mut buf, &mut page, err
         ));
@@ -221,7 +187,6 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
         st2
     }
 }
-
 pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
@@ -238,14 +203,12 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
         let nblocks = a.i0.max(0) as usize;
         let records = a.p3.cast::<SiftPartDesc>();
         let nrec = a.i1.max(0) as usize;
-        let part_id = a.n0;
-        let link_gen = (*meta).derived_link_gen;
+        let (part_id, link_gen) = (a.n0, (*meta).derived_link_gen);
         for i in 0..nblocks {
             on_emit(emit_ctx, SIFT_BLK_PROJ_DIR, link_gen, *blocks.add(i), 1);
         }
         let mut seen = HashSet::with_capacity(nrec.max(1));
         let mut res = SiftStatus::Ok;
-        // Verified via GCC probe: sizeof(*ledger.records) == 384, offsetof(..., part) == 32.
         for i in 0..nrec {
             let part = &*records.byte_add(i * 384 + 32);
             if part.part_gen != 0 && seen.insert(part.part_gen) {
@@ -254,10 +217,8 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
                 } else {
                     SIFT_BLK_PROJ
                 };
-                let mut is_packed = false;
-                let mut packed_blk = INVALID_BLOCK_NUMBER;
-                let mut ext = ptr::null_mut();
-                let mut next = 0;
+                let (mut is_packed, mut packed_blk) = (false, INVALID_BLOCK_NUMBER);
+                let (mut ext, mut next) = (ptr::null_mut(), 0);
                 res = sift_f2r_pg_walk_open_part_try(
                     rel,
                     open_cx,
@@ -294,7 +255,6 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
         res
     }
 }
-
 #[inline]
 pub(crate) fn sift_f2r_pg_am_is_derived(am_kind: u16) -> bool {
     (5..=7).contains(&am_kind)
@@ -309,12 +269,12 @@ pub(crate) unsafe fn sift_f2r_pg_extend_zeroed_release_try(
     rel: *mut HostRel,
     end: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2Extend; p0: rel, n0: end);
-    unsafe { a.try_call() }?;
-
-    unsafe { UnlockReleaseBuffer(a.i0 as i32) };
-
-    Ok(())
+    unsafe {
+        let mut a = pg_leaf!(Cf2Extend; p0: rel, n0: end);
+        a.try_call()?;
+        UnlockReleaseBuffer(a.i0 as i32);
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_bulk_limit() -> c_int {
@@ -347,18 +307,20 @@ pub(crate) unsafe fn sift_f2r_pg_log_pages_try(
     page_base: *mut u8,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let nu = (n.max(0) as usize).min(SIFT_BULK_PAGES as usize);
-    let mut pages = [ptr::null_mut::<u8>(); SIFT_BULK_PAGES as usize];
-    for (i, slot) in pages.iter_mut().enumerate().take(nu) {
-        *slot = unsafe { page_base.add(i * SIFT_RS_BLCKSZ) };
+    unsafe {
+        let nu = (n.max(0) as usize).min(SIFT_BULK_PAGES as usize);
+        let mut pages = [ptr::null_mut::<u8>(); SIFT_BULK_PAGES as usize];
+        for (i, slot) in pages.iter_mut().enumerate().take(nu) {
+            *slot = page_base.add(i * SIFT_RS_BLCKSZ);
+        }
+        let mut a = Cf2LogPages {
+            p2: pages.as_mut_ptr().cast(),
+            p1: bufs.cast_mut().cast(),
+            p0: rel.cast(),
+            i0: i64::from(n),
+        };
+        a.try_call()
     }
-    let mut a = Cf2LogPages {
-        p2: pages.as_mut_ptr().cast(),
-        p1: bufs.cast_mut().cast(),
-        p0: rel.cast(),
-        i0: i64::from(n),
-    };
-    unsafe { a.try_call() }
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_bulk_note_written(n: c_int) {
@@ -435,7 +397,6 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_start_try(
     unsafe { a.try_call() }?;
     Ok(a.p1)
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_get_buf_try(
     state: *mut c_void,
@@ -728,18 +689,18 @@ pub(crate) unsafe fn sift_f2r_pg_blk_extend_logged_try(
     rel: *mut HostRel,
     nblocks: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2Extend; p0: rel, n0: nblocks);
-    let st = unsafe { a.try_call() };
-    if st.is_ok() {
-        let last = a.i0 as i32;
-        unsafe {
+    unsafe {
+        let mut a = pg_leaf!(Cf2Extend; p0: rel, n0: nblocks);
+        let st = a.try_call();
+        if st.is_ok() {
+            let last = a.i0 as i32;
             if (cf2_rel_flags(rel).n0 & 2) != 0 {
                 sift_cf2_rt_xlog_crit(0, rel, last, ptr::null(), 0, ptr::null(), 0, 0, 0, 8);
             }
             UnlockReleaseBuffer(last);
         }
+        st
     }
-    st
 }
 pub(crate) unsafe fn sift_f2r_pg_meta_version_now_try(
     rel: *mut HostRel,
@@ -821,7 +782,6 @@ pub(crate) unsafe fn sift_f2r_pg_xlog_catch_rel(x: *mut CSiftXlog, holdoff: u32,
         }
     }
 }
-
 unsafe fn write_extents(
     status: Result<(), sift_host::SiftError>,
     out_ext: *mut *mut CSiftExtent,

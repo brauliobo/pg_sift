@@ -1,9 +1,4 @@
-//! C-ABI data shared by aggregate execution and `sift-ffi` (plan scope route cache).
-
-use core::ffi::c_char;
-use core::ffi::c_int;
-use core::ffi::c_void;
-
+use core::ffi::{c_char, c_int, c_void};
 /// C-ABI mirror of `SiftAggScopeRoute` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

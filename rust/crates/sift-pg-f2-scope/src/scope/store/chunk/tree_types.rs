@@ -1,24 +1,16 @@
-//! Exact C ABI struct definitions for `ScopeChunkReader` and chunk-packing types
-//! matching `src/col/skip/skip.h` (verified via `StaticAssertDecl`).
-
-use core::ffi::c_void;
-
-use crate::scope::store::CRelFileLocator;
-use crate::scope::store::CScopeEmSpan;
-use crate::scope::store::CScopePlaneSpan;
-use crate::scope::store::SIFT_SCOPE_SECTIONS_CAP;
-use crate::scope::store::chunk::cow::CScopeCowDir;
-use crate::scope::store::chunk::cow::CScopeHotSubKey;
+pub use crate::f2::consts::SIFT_SCOPE_SUB_LRU_SLOTS;
+use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeHotSubKey};
 use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
-
-pub use crate::f2::consts::SIFT_SCOPE_SUB_LRU_SLOTS;
+use crate::scope::store::{
+    CRelFileLocator, CScopeEmSpan, CScopePlaneSpan, SIFT_SCOPE_SECTIONS_CAP,
+};
+use core::ffi::c_void;
 pub const SIFT_SCOPE_IDX_WIN_SLOTS: usize = 8;
 pub const SIFT_SCOPE_IDX_WIN_LEN: usize = 64;
 pub const SIFT_SCOPE_OPT_INLINE_ENTS: usize = 128;
 pub const SIFT_SCOPE_OPT_MAX_CACHED_ENTS: u32 = 65536;
 pub const SIFT_SCOPE_OPT_LRU_SLOTS: usize = 4;
-
 pub const SIFT_SCOPE_STREAM_HOT_BASE: u32 = 0;
 pub const SIFT_SCOPE_STREAM_COLD_BASE: u32 = 1024;
 pub const SIFT_SCOPE_STREAM_DICT: u32 = 2048;
@@ -31,9 +23,7 @@ pub const SIFT_SCOPE_STREAM_DSET: u32 = 2054;
 pub const SIFT_SCOPE_STREAM_LAZY_GROUPS: u32 = 2055;
 pub const SIFT_SCOPE_STREAM_OPT_DIR: u32 = 2056;
 pub const SIFT_SCOPE_STREAM_EM_RANGE: u32 = 2057;
-
 pub use crate::f2::scope::store::common::CScopeChunkExtent;
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeSubChunk {
@@ -41,7 +31,6 @@ pub struct CScopeSubChunk {
     pub len: u32,
     pub crc: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeChunkTreeHdr {
@@ -57,7 +46,6 @@ pub struct CScopeChunkTreeHdr {
     pub chunks_off: u64,
     pub reserved: [u64; 2],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopePackedRange {
@@ -66,7 +54,6 @@ pub struct CScopePackedRange {
     pub blob_off: u64,
     pub blob_len: u64,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeSubIndexPatch {
@@ -75,7 +62,6 @@ pub struct CScopeSubIndexPatch {
     pub pad: u32,
     pub index: *mut CScopeSubChunk,
 }
-
 impl Default for CScopeSubIndexPatch {
     fn default() -> Self {
         Self {
@@ -86,7 +72,6 @@ impl Default for CScopeSubIndexPatch {
         }
     }
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeSubLruSlot {
@@ -97,7 +82,6 @@ pub struct CScopeSubLruSlot {
     pub used: u64,
     pub bytes: *mut u8,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeSubIdxWin {
@@ -108,7 +92,6 @@ pub struct CScopeSubIdxWin {
     pub used: u64,
     pub entries: [CScopeSubChunk; SIFT_SCOPE_IDX_WIN_LEN],
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeExtentReader {
@@ -117,7 +100,6 @@ pub struct CScopeExtentReader {
     pub slot: u32,
     pub pad: u32,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeOptSubSlot {
@@ -129,7 +111,6 @@ pub struct CScopeOptSubSlot {
     pub used: u64,
     pub sub_bytes: *mut u8,
 }
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeOptCache {
@@ -144,8 +125,6 @@ pub struct CScopeOptCache {
     pub entries: [CScopeOptSubEntry; SIFT_SCOPE_OPT_INLINE_ENTS],
     pub lru: [CScopeOptSubSlot; SIFT_SCOPE_OPT_LRU_SLOTS],
 }
-
-/// Exact C ABI layout of `ScopeChunkReader` (31,368 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CScopeChunkReader {
@@ -206,8 +185,6 @@ pub struct CScopeChunkReader {
     pub idx_win: [CScopeSubIdxWin; SIFT_SCOPE_IDX_WIN_SLOTS],
     pub opt_cache: [CScopeOptCache; 5],
 }
-
-/// Exact C ABI layout of `ScopeStreamChunkPlan` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeStreamChunkPlan {
@@ -222,7 +199,6 @@ pub struct CScopeStreamChunkPlan {
     pub job_idx: u32,
     pub crc: u32,
 }
-
 const _: () = {
     use core::mem::size_of;
     assert!(size_of::<CScopeChunkExtent>() == 24);
@@ -238,8 +214,6 @@ const _: () = {
     assert!(size_of::<CScopeStreamChunkPlan>() == 48);
     assert!(size_of::<CSiftScopeChunkStats>() == 232);
 };
-
-/// Exact C ABI layout of `SiftScopeChunkStats` (232 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeChunkStats {
@@ -273,7 +247,6 @@ pub struct CSiftScopeChunkStats {
     pub packed_temp_bytes: i64,
     pub cow_bytes_written: i64,
 }
-
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_f2_scope_chunk_stats: crate::scope::store::CStaticCell<CSiftScopeChunkStats> =
@@ -308,10 +281,7 @@ pub static sift_f2_scope_chunk_stats: crate::scope::store::CStaticCell<CSiftScop
         packed_temp_bytes: 0,
         cow_bytes_written: 0,
     });
-
 pub(crate) use crate::f2::scope::store::chunk::cow::range_within;
-
-/// Computes `ScopeHotSubKey` matching `sift_scope_sub_key` in `chunk_tree.h`.
 pub(crate) fn compute_sub_key(
     r: &CScopeChunkReader,
     part_gen: u64,
@@ -330,12 +300,10 @@ pub(crate) fn compute_sub_key(
     if (off & crate::scope::store::SIFT_SCOPE_EXTENT_BIT) != 0 {
         let slot = ((off & !crate::scope::store::SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
         if slot < r.nextents && !r.extents.is_null() {
-            // SAFETY: `slot < r.nextents`.
             let ext = unsafe { *r.extents.add(slot as usize) };
             key.chunk_gen = ext.chunk_gen;
         }
     } else if !r.cow.is_null() {
-        // SAFETY: `r.cow` is a valid `ScopeCowDir *`.
         unsafe { crate::scope::store::chunk::cow::sift_scope_cow_key(r.cow, off, len, &mut key) };
     }
     key

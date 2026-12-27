@@ -1,42 +1,30 @@
-//! Live C-ABI replacement for `src/agg/topn/topk_run.c` (387 LOC).
-//!
-//! Streams finalized groups from `SiftAggGroup` (salted HT, compact table, or
-//! spilled/frozen paths) into `SiftGTopK` with lazy key/agg materialization and
-//! leading `COUNT` pruning.
-
-use crate::abi::vec::allocate;
-use crate::common::{ht_next_occupied, status};
-use crate::group::compact_emit::{group_compact_acc, group_compact_count};
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_host::SiftError;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
 use crate::abi::agg::CAggAcc;
 use crate::abi::pg_leaves::{c_try, check_interrupts};
+use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftAggSlot64;
+use crate::abi::vec::allocate;
 use crate::c::sift_host_free;
 use crate::common::acc_count;
+use crate::common::{ht_next_occupied, status};
 use crate::consts::{SAGG_COUNT, SAGG_COUNT_STAR};
-use crate::group::compact_emit::sift_rs_compact_next_slot;
-use crate::group::topk::wants_candidate;
-use crate::leaf::grp_rec_out::agg_datum;
-
-use crate::abi::spec::CSiftAggSpec;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
+use crate::group::compact_emit::sift_rs_compact_next_slot;
+use crate::group::compact_emit::{group_compact_acc, group_compact_count};
+use crate::group::topk::wants_candidate;
 use crate::group::topk::{
     CSiftGTopK, sift_gtopk_count, sift_gtopk_end, sift_gtopk_worst, sift_rs_gtopk_finish,
     sift_rs_gtopk_new, sift_rs_gtopk_next, sift_rs_gtopk_put, sift_rs_gtopk_wants,
     sift_rs_gtopk_wants_compare,
 };
-
+use crate::leaf::grp_rec_out::agg_datum;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const INT8_LT_OPERATOR: u32 = 412;
 const INT8_GT_OPERATOR: u32 = 413;
 const TOPK_RUN: usize = 32;
-
-/// Opaque PG-context-allocated `SiftAggTopKRun`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggTopKRun {
@@ -54,13 +42,11 @@ pub struct CSiftAggTopKRun {
     refused: u64,
     put: u64,
 }
-
 #[derive(Copy, Clone, Default)]
 struct CountBar {
     set: bool,
     worst: i64,
 }
-
 struct Cand {
     g: *const CSiftAggGroup,
     set: *const CAggSet,
@@ -72,20 +58,15 @@ struct Cand {
     keys_done: u32,
     aggs_done: u64,
 }
-
 type TopKValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64;
 type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
-
-use crate::group::dist_tiered::sift_ht_ext_ptr;
-
 use crate::common::sift_r3_mcxt_reset;
+use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::leaf::{
     sift_r3_topk_cand_keys, sift_r3_topk_having, sift_r3_topk_run_init_pg, sift_r3_topk_tmp_release,
 };
-
 impl Cand {
     unsafe fn keys(&mut self, want: u32) -> Result<(), SiftError> {
-        // SAFETY: The candidate's slot and output buffers belong to the same group.
         unsafe {
             sift_r3_topk_cand_keys(
                 self.g,
@@ -100,9 +81,7 @@ impl Cand {
         self.keys_done |= want;
         Ok(())
     }
-
     unsafe fn value(&mut self, pos: usize) -> Result<(u64, bool), SiftError> {
-        // SAFETY: The sort item indexes the candidate's key or aggregate columns.
         unsafe {
             let spec = &*(*self.g).spec;
             let nk = spec.nkeys as usize;
@@ -125,9 +104,7 @@ impl Cand {
             Ok((*self.values.add(pos), *self.isnull.add(pos)))
         }
     }
-
     unsafe fn materialize(&mut self) -> Result<(), SiftError> {
-        // SAFETY: The buffers hold every column of the candidate tuple.
         unsafe {
             self.keys(!self.keys_done)?;
             let spec = &*(*self.g).spec;
@@ -138,12 +115,9 @@ impl Cand {
         Ok(())
     }
 }
-
 #[inline]
 fn refresh_count_bar(r: &CSiftAggTopKRun, bar: &mut CountBar) {
-    let mut worst = 0u64;
-    let mut worst_null = false;
-    // SAFETY: queries heap worst item 0.
+    let (mut worst, mut worst_null) = (0u64, false);
     bar.set = r.count_agg >= 0
         && unsafe { sift_gtopk_worst(r.heap, 0, &mut worst, &mut worst_null) }
         && !worst_null;
@@ -151,10 +125,8 @@ fn refresh_count_bar(r: &CSiftAggTopKRun, bar: &mut CountBar) {
         bar.worst = worst as i64;
     }
 }
-
 #[inline]
 fn count_loses_n(r: &CSiftAggTopKRun, bar: &CountBar, n: i64) -> bool {
-    // SAFETY: reads `ntopk` and `topk_ties` from `r.spec`.
     let only = unsafe {
         let spec = &*r.spec;
         spec.ntopk == 1 && !spec.topk_ties
@@ -167,7 +139,6 @@ fn count_loses_n(r: &CSiftAggTopKRun, bar: &CountBar, n: i64) -> bool {
         n > bar.worst
     }
 }
-
 struct GroupOffer {
     g: *mut CSiftAggGroup,
     qual: *mut c_void,
@@ -175,10 +146,8 @@ struct GroupOffer {
     slot: *mut c_void,
     bar: CountBar,
 }
-
 impl GroupOffer {
     unsafe fn whole(&self, r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
-        // SAFETY: The caller has materialized a full tuple into the run buffers.
         unsafe {
             if !self.qual.is_null()
                 && !sift_r3_topk_having(self.qual, self.ec, self.slot, r.natts, r.values, r.isnull)?
@@ -194,7 +163,6 @@ impl GroupOffer {
         }
         Ok(())
     }
-
     unsafe fn group(
         &mut self,
         r: &mut CSiftAggTopKRun,
@@ -202,7 +170,6 @@ impl GroupOffer {
         cslot: *const u64,
         acc: *const CAggAcc,
     ) -> Result<(), SiftError> {
-        // SAFETY: The caller supplies one live slot and the corresponding accumulator array.
         unsafe {
             if self.bar.set {
                 let i = r.count_agg as usize;
@@ -241,13 +208,11 @@ impl GroupOffer {
         }
         Ok(())
     }
-
     unsafe fn compact(
         &mut self,
         r: &mut CSiftAggTopKRun,
         acc: *mut CAggAcc,
     ) -> Result<(), SiftError> {
-        // SAFETY: Each compact slot is live through decoding and insertion.
         unsafe {
             let set = (*self.g).set;
             let mut at = 0;
@@ -269,9 +234,7 @@ impl GroupOffer {
             }
         }
     }
-
     unsafe fn run(&mut self, r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
-        // SAFETY: The input group lives until all offers have completed.
         unsafe {
             refresh_count_bar(r, &mut self.bar);
             let set = (*self.g).set;
@@ -309,17 +272,11 @@ impl GroupOffer {
         Ok(())
     }
 }
-
-/// Rust entrypoint for `sift_agg_topk_run_new`.
-///
-/// # Safety
-/// `spec`, `desc`, `out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_topk_run_new(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
     desc: *mut c_void,
 ) -> Result<*mut CSiftAggTopKRun, SiftError> {
-    // SAFETY: The run, heap and tuple buffers share the caller's context.
     unsafe {
         let r_ptr = allocate(cx, size_of::<CSiftAggTopKRun>(), 8, true)?.cast::<CSiftAggTopKRun>();
         let r = &mut *r_ptr;
@@ -328,8 +285,7 @@ pub unsafe fn sift_rs_topk_run_new(
         r.desc = desc;
         (r.natts, r.tmp) = sift_r3_topk_run_init_pg(cx, desc)?;
         r.count_agg = -1;
-        let ntopk = spec_ref.ntopk;
-        let nkeys = spec_ref.nkeys;
+        let (ntopk, nkeys) = (spec_ref.ntopk, spec_ref.nkeys);
         let tk0 = spec_ref.topk_item[0];
         if ntopk > 0
             && tk0.pos >= nkeys
@@ -357,11 +313,6 @@ pub unsafe fn sift_rs_topk_run_new(
         Ok(r_ptr)
     }
 }
-
-/// Rust entrypoint for `sift_agg_topk_run_offer_groups`.
-///
-/// # Safety
-/// `r_ptr`, `g`, `err` must be valid pointers.
 pub unsafe fn sift_rs_topk_run_offer_groups(
     r_ptr: *mut CSiftAggTopKRun,
     g: *mut CSiftAggGroup,
@@ -369,7 +320,6 @@ pub unsafe fn sift_rs_topk_run_offer_groups(
     ec: *mut c_void,
     slot: *mut c_void,
 ) -> Result<(), SiftError> {
-    // SAFETY: The run owns its temporary context, restored on success and error.
     unsafe {
         let r = &mut *r_ptr;
         let old = crate::shared::externs::sift_cpg_mcxt_switch(r.tmp);
@@ -386,31 +336,19 @@ pub unsafe fn sift_rs_topk_run_offer_groups(
         result
     }
 }
-
-/// Returns the sort column `item` of the worst held group.
-///
-/// # Safety
-/// `r`, `value`, `isnull` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_topk_run_worst(
     r: *const CSiftAggTopKRun,
     item: i32,
     value: *mut u64,
     isnull: *mut bool,
 ) -> bool {
-    // SAFETY: `r` is valid.
     unsafe { sift_gtopk_worst((*r).heap, item, value, isnull) }
 }
-
-/// Rust entrypoint for `sift_agg_topk_run_next`.
-///
-/// # Safety
-/// `r_ptr`, `values`, `isnull`, `got_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_topk_run_next(
     r_ptr: *mut CSiftAggTopKRun,
     values: *mut u64,
     isnull: *mut bool,
 ) -> Result<bool, SiftError> {
-    // SAFETY: Both caller arrays hold natts columns and are disjoint from the heap.
     unsafe {
         let r = &*r_ptr;
         let Some((v, n)) = sift_rs_gtopk_next(r.heap)? else {
@@ -421,13 +359,11 @@ pub unsafe fn sift_rs_topk_run_next(
         Ok(true)
     }
 }
-
 unsafe fn run_wants_with(
     r_ptr: *mut CSiftAggTopKRun,
     wants_out: *mut bool,
     check: impl FnOnce(*mut CSiftGTopK, *mut bool) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: caller guarantees `r_ptr` and `wants_out` are valid.
     unsafe {
         let r = &mut *r_ptr;
         let mut wants = false;
@@ -439,11 +375,6 @@ unsafe fn run_wants_with(
     }
     SiftStatus::Ok
 }
-
-/// Rust entrypoint for `sift_agg_topk_run_wants`.
-///
-/// # Safety
-/// `r_ptr`, `wants_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_topk_run_wants(
     r_ptr: *mut CSiftAggTopKRun,
     value: TopKValueFn,
@@ -451,18 +382,12 @@ pub unsafe fn sift_rs_topk_run_wants(
     wants_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_gtopk_wants` and updates refused count.
     unsafe {
         run_wants_with(r_ptr, wants_out, |h, w| {
             sift_rs_gtopk_wants(h, value, ctx, w, err)
         })
     }
 }
-
-/// Rust entrypoint for `sift_agg_topk_run_wants_compare`.
-///
-/// # Safety
-/// `r_ptr`, `wants_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_topk_run_wants_compare(
     r_ptr: *mut CSiftAggTopKRun,
     compare: TopKCompareFn,
@@ -470,25 +395,18 @@ pub unsafe fn sift_rs_topk_run_wants_compare(
     wants_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `sift_rs_gtopk_wants_compare` and updates refused count.
     unsafe {
         run_wants_with(r_ptr, wants_out, |h, w| {
             sift_rs_gtopk_wants_compare(h, compare, ctx, w, err)
         })
     }
 }
-
-/// Rust entrypoint for `sift_agg_topk_run_put`.
-///
-/// # Safety
-/// `r_ptr`, `values`, `isnull`, `err` must be valid pointers.
 pub unsafe fn sift_rs_topk_run_put(
     r_ptr: *mut CSiftAggTopKRun,
     values: *const u64,
     isnull: *const bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: inserts tuple into heap and increments `put`.
     unsafe {
         let r = &mut *r_ptr;
         let st = status(sift_rs_gtopk_put(r.heap, values, isnull), err);
@@ -498,33 +416,15 @@ pub unsafe fn sift_rs_topk_run_put(
         st
     }
 }
-
-/// Returns total groups dropped by top-N heap filtering.
-///
-/// # Safety
-/// `r` must be valid.
 pub unsafe fn sift_agg_topk_run_dropped(r: *const CSiftAggTopKRun) -> u64 {
-    // SAFETY: `r` is valid.
     unsafe {
         let rr = &*r;
         rr.refused + rr.put - u64::from(sift_gtopk_count(rr.heap))
     }
 }
-
-/// Rust entrypoint for `sift_agg_topk_run_finish`.
-///
-/// # Safety
-/// `r_ptr`, `err` must be valid pointers.
 pub unsafe fn sift_rs_topk_run_finish(r_ptr: *mut CSiftAggTopKRun) -> Result<(), SiftError> {
-    // SAFETY: The run owns a live heap.
     unsafe { sift_rs_gtopk_finish((*r_ptr).heap) }
 }
-
-/// Ends the top-K run and frees any spilled tuplesort.
-///
-/// # Safety
-/// `r_ptr` must be valid.
 pub unsafe fn sift_agg_topk_run_end(r_ptr: *mut CSiftAggTopKRun) {
-    // SAFETY: `r_ptr` is valid.
     unsafe { sift_gtopk_end((*r_ptr).heap) }
 }

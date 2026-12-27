@@ -1,5 +1,4 @@
 use super::*;
-
 impl IleLatHost {
     pub(super) fn pack_side(
         &self,
@@ -64,9 +63,7 @@ impl IleLatHost {
             probe,
         ))
     }
-
     pub(super) fn used_dim(&self, probed: bool) -> &CSiftAggLateralDim {
-        // SAFETY: `ld` and `kld` point to live stack structs.
         unsafe { &*(if probed { self.kld } else { self.ld }) }
     }
 }

@@ -1,24 +1,19 @@
-use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
-use sift_host::SiftError;
-
 use super::super::{
     SIFT_FIB64, page_get_used, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree,
     sift_tid_block_bit, try_alloc,
 };
 use super::*;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
-use crate::manifest::col_delta::CSiftColDeltaChain;
-use crate::manifest::col_delta::CSiftColDeltaPageData;
-
+use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaPageData};
+use core::cmp::Ordering;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+use sift_host::SiftError;
 /* ---- remap map ---- */
-
 #[inline]
 fn slot_cmp(a: &CSiftCdRemap, b: &CSiftCdRemap) -> Ordering {
     a.part_gen
@@ -26,12 +21,10 @@ fn slot_cmp(a: &CSiftCdRemap, b: &CSiftCdRemap) -> Ordering {
         .then_with(|| a.granule_id.cmp(&b.granule_id))
         .then_with(|| a.row.cmp(&b.row))
 }
-
 #[inline]
 fn new_cmp(a: &CSiftCdRemap, b: &CSiftCdRemap) -> Ordering {
     a.new_tid.cmp(&b.new_tid).then_with(|| a.seq.cmp(&b.seq))
 }
-
 #[inline]
 fn slot_home(ht_mask: u32, part_gen: u64, granule_id: u32, row: u16) -> u32 {
     let key = part_gen
@@ -39,12 +32,10 @@ fn slot_home(ht_mask: u32, part_gen: u64, granule_id: u32, row: u16) -> u32 {
         .wrapping_add((u64::from(granule_id) << 16) | u64::from(row));
     (sift_fmix64(key) as u32) & ht_mask
 }
-
 #[inline]
 const fn new_home(ht_mask: u32, tid: u64) -> u32 {
     (sift_fmix64(tid) as u32) & ht_mask
 }
-
 #[inline]
 fn summary_add(s: &mut CSiftCdSummary, r: &CSiftCdRemap, at: c_int) {
     let blk = (r.new_tid >> 16) as u32;
@@ -64,83 +55,76 @@ fn summary_add(s: &mut CSiftCdSummary, r: &CSiftCdRemap, at: c_int) {
     s.blk_bloom |= sift_tid_block_bit(r.new_tid);
     s.n += 1;
 }
-
 fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
-    let n = m.n as usize;
-    // SAFETY: allocates `parts` and `grans` summary arrays in CurrentMemoryContext and reads `m.slot[0..n]`.
-    let (slots, parts, grans) = unsafe {
-        let cx = sift_r3_current_mcxt();
-        m.parts = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
-        m.grans = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
-        (
-            slice::from_raw_parts(m.slot, n),
-            slice::from_raw_parts_mut(m.parts, n),
-            slice::from_raw_parts_mut(m.grans, n),
-        )
-    };
-    for (i, r) in slots.iter().enumerate() {
-        if m.nparts == 0 || parts[(m.nparts - 1) as usize].part_gen != r.part_gen {
-            parts[m.nparts as usize] = CSiftCdSummary::default();
-            m.nparts += 1;
+    unsafe {
+        let n = m.n as usize;
+        let (slots, parts, grans) = {
+            let cx = sift_r3_current_mcxt();
+            m.parts = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
+            m.grans = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
+            (
+                slice::from_raw_parts(m.slot, n),
+                slice::from_raw_parts_mut(m.parts, n),
+                slice::from_raw_parts_mut(m.grans, n),
+            )
+        };
+        for (i, r) in slots.iter().enumerate() {
+            if m.nparts == 0 || parts[(m.nparts - 1) as usize].part_gen != r.part_gen {
+                parts[m.nparts as usize] = CSiftCdSummary::default();
+                m.nparts += 1;
+            }
+            if m.ngrans == 0
+                || grans[(m.ngrans - 1) as usize].part_gen != r.part_gen
+                || grans[(m.ngrans - 1) as usize].granule_id != r.granule_id
+            {
+                grans[m.ngrans as usize] = CSiftCdSummary {
+                    granule_id: r.granule_id,
+                    ..CSiftCdSummary::default()
+                };
+                m.ngrans += 1;
+            }
+            summary_add(&mut parts[(m.nparts - 1) as usize], r, i as c_int);
+            summary_add(&mut grans[(m.ngrans - 1) as usize], r, i as c_int);
         }
-        if m.ngrans == 0
-            || grans[(m.ngrans - 1) as usize].part_gen != r.part_gen
-            || grans[(m.ngrans - 1) as usize].granule_id != r.granule_id
-        {
-            grans[m.ngrans as usize] = CSiftCdSummary {
-                granule_id: r.granule_id,
-                ..CSiftCdSummary::default()
-            };
-            m.ngrans += 1;
+        if m.n <= SIFT_CD_REMAP_HASH_MIN {
+            return Ok(());
         }
-        summary_add(&mut parts[(m.nparts - 1) as usize], r, i as c_int);
-        summary_add(&mut grans[(m.ngrans - 1) as usize], r, i as c_int);
-    }
-    if m.n <= SIFT_CD_REMAP_HASH_MIN {
-        return Ok(());
-    }
-    let mut cap = 64u32;
-    while cap < 2 * (m.n as u32) {
-        cap *= 2;
-    }
-    m.ht_mask = cap - 1;
-    // SAFETY: allocates zeroed hash tables and reads `m.by_new[0..n]`.
-    let (slot_ht, new_ht, by_new) = unsafe {
-        let cx = sift_r3_current_mcxt();
-        m.slot_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
-        m.new_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
-        (
-            slice::from_raw_parts_mut(m.slot_ht, cap as usize),
-            slice::from_raw_parts_mut(m.new_ht, cap as usize),
-            slice::from_raw_parts(m.by_new, n),
-        )
-    };
-    for (i, (sr, nr)) in slots.iter().zip(by_new).enumerate() {
-        let mut h = slot_home(m.ht_mask, sr.part_gen, sr.granule_id, sr.row);
-        while slot_ht[h as usize] != 0 {
-            h = (h + 1) & m.ht_mask;
+        let mut cap = 64u32;
+        while cap < 2 * (m.n as u32) {
+            cap *= 2;
         }
-        slot_ht[h as usize] = (i + 1) as u32;
-        let mut h2 = new_home(m.ht_mask, nr.new_tid);
-        while new_ht[h2 as usize] != 0 {
-            h2 = (h2 + 1) & m.ht_mask;
+        m.ht_mask = cap - 1;
+        let (slot_ht, new_ht, by_new) = {
+            let cx = sift_r3_current_mcxt();
+            m.slot_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
+            m.new_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
+            (
+                slice::from_raw_parts_mut(m.slot_ht, cap as usize),
+                slice::from_raw_parts_mut(m.new_ht, cap as usize),
+                slice::from_raw_parts(m.by_new, n),
+            )
+        };
+        for (i, (sr, nr)) in slots.iter().zip(by_new).enumerate() {
+            let mut h = slot_home(m.ht_mask, sr.part_gen, sr.granule_id, sr.row);
+            while slot_ht[h as usize] != 0 {
+                h = (h + 1) & m.ht_mask;
+            }
+            slot_ht[h as usize] = (i + 1) as u32;
+            let mut h2 = new_home(m.ht_mask, nr.new_tid);
+            while new_ht[h2 as usize] != 0 {
+                h2 = (h2 + 1) & m.ht_mask;
+            }
+            new_ht[h2 as usize] = (i + 1) as u32;
         }
-        new_ht[h2 as usize] = (i + 1) as u32;
+        Ok(())
     }
-    Ok(())
 }
-
-/// FFI entrypoint for `sift_cd_remap_build`.
-///
-/// # Safety
-/// `chain`, `ops`, `out` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_cd_remap_build(
     ch: &CSiftColDeltaChain,
     ops: *const c_void,
     out: &mut *mut CSiftCdRemapMap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let _f = || {
             let mut v: Vec<CSiftCdRemap> = Vec::new();
@@ -157,8 +141,7 @@ pub unsafe fn sift_rs_cd_remap_build(
                     .add(SIFT_PAGE_DATA_OFFSET + page_get_used(buf) as usize);
                 sift_col_delta_recs_init_hdrs(recs.as_mut_ptr(), first, end);
                 let recs_ref = recs.assume_init_mut();
-                let mut rec = ptr::null();
-                let mut h = SiftColDeltaEntryHdr::default();
+                let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
                 while sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) {
                     let mut mv = CSiftColDeltaMove::default();
                     if sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv) {
@@ -197,30 +180,21 @@ pub unsafe fn sift_rs_cd_remap_build(
             }
             map.n = m as c_int;
             map.by_new = try_alloc(cx, m * size_of::<CSiftCdRemap>(), false, false)?.cast();
-
             ptr::copy_nonoverlapping(map.slot, map.by_new, m);
             slice::from_raw_parts_mut(map.by_new, m).sort_unstable_by(new_cmp);
             remap_index(map)?;
             *out = map_ptr;
-
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
 }
-
-/// Direct C-ABI export replacing `sift_cd_remap_free`.
-///
-/// # Safety
-/// `m` must be null or a valid `CSiftCdRemapMap`.
 pub(crate) unsafe fn sift_cd_remap_free(m: *mut CSiftCdRemapMap) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if m.is_null() {
             return;
         }
         let map = &*m;
-
         sift_r3_pfree(map.slot);
         sift_r3_pfree(map.by_new);
         sift_r3_pfree(map.parts);
@@ -232,16 +206,10 @@ pub(crate) unsafe fn sift_cd_remap_free(m: *mut CSiftCdRemapMap) {
         sift_r3_pfree(m);
     }
 }
-
-/// Direct C-ABI export replacing `sift_cd_remap_by_new`.
-///
-/// # Safety
-/// `m` must be null or valid.
 pub(crate) unsafe fn sift_cd_remap_by_new(
     m: *const CSiftCdRemapMap,
     tid: u64,
 ) -> *const CSiftCdRemap {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(map) = m.as_ref() else {
             return ptr::null();
@@ -272,18 +240,12 @@ pub(crate) unsafe fn sift_cd_remap_by_new(
         latest
     }
 }
-
-/// Direct C-ABI export replacing `sift_cd_remap_new_tid`.
-///
-/// # Safety
-/// `m` must be null or valid.
 pub(crate) unsafe fn sift_cd_remap_new_tid(
     m: *const CSiftCdRemapMap,
     part_gen: u64,
     granule_id: u32,
     row: u16,
 ) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(map) = m.as_ref() else {
             return 0;
@@ -319,11 +281,6 @@ pub(crate) unsafe fn sift_cd_remap_new_tid(
         }
     }
 }
-
-/// Direct C-ABI export replacing `sift_cd_remap_supersedes`.
-///
-/// # Safety
-/// `m` must be null or valid.
 pub(crate) unsafe fn sift_cd_remap_supersedes(
     m: *const CSiftCdRemapMap,
     part_gen: u64,
@@ -331,11 +288,9 @@ pub(crate) unsafe fn sift_cd_remap_supersedes(
     row: u16,
     raw_tid: u64,
 ) -> bool {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let now = unsafe { sift_cd_remap_new_tid(m, part_gen, granule_id, row) };
     now != 0 && now != raw_tid
 }
-
 fn summary_find_slice(
     summaries: &[CSiftCdSummary],
     part_gen: u64,
@@ -348,7 +303,6 @@ fn summary_find_slice(
         .get(a)
         .filter(|s| s.part_gen == part_gen && s.granule_id == granule_id)
 }
-
 unsafe fn summed_in_dirty(
     m: &CSiftCdRemapMap,
     s: Option<&CSiftCdSummary>,
@@ -357,7 +311,6 @@ unsafe fn summed_in_dirty(
     let Some(sr) = s else {
         return false;
     };
-    // SAFETY: `m.slot` holds `m.n` valid entries and `ds` is a valid dirty-set pointer.
     unsafe {
         if !sift_vm_dirty_overlaps_bloom(ds.cast(), sr.blk_min, sr.blk_max, sr.blk_bloom) {
             return false;
@@ -371,17 +324,11 @@ unsafe fn summed_in_dirty(
             })
     }
 }
-
-/// Direct C-ABI export replacing `sift_cd_remap_part_in_dirty`.
-///
-/// # Safety
-/// `m` must be null or valid; `ds` valid when `m` is non-null.
 pub(crate) unsafe fn sift_cd_remap_part_in_dirty(
     m: *const CSiftCdRemapMap,
     part_gen: u64,
     ds: *const c_void,
 ) -> bool {
-    // SAFETY: caller passes null or a valid `CSiftCdRemapMap` and valid `ds`.
     unsafe {
         let Some(map) = m.as_ref() else {
             return false;
@@ -390,18 +337,12 @@ pub(crate) unsafe fn sift_cd_remap_part_in_dirty(
         summed_in_dirty(map, summary_find_slice(parts, part_gen, 0), ds)
     }
 }
-
-/// Direct C-ABI export replacing `sift_cd_remap_granule_in_dirty`.
-///
-/// # Safety
-/// `m` must be null or valid; `ds` valid when `m` is non-null.
 pub(crate) unsafe fn sift_cd_remap_granule_in_dirty(
     m: *const CSiftCdRemapMap,
     part_gen: u64,
     granule_id: u32,
     ds: *const c_void,
 ) -> bool {
-    // SAFETY: caller passes null or a valid `CSiftCdRemapMap` and valid `ds`.
     unsafe {
         let Some(map) = m.as_ref() else {
             return false;
@@ -410,18 +351,12 @@ pub(crate) unsafe fn sift_cd_remap_granule_in_dirty(
         summed_in_dirty(map, summary_find_slice(grans, part_gen, granule_id), ds)
     }
 }
-
-/// Direct C-ABI export replacing `sift_cd_remap_cursor_init`.
-///
-/// # Safety
-/// `cur` must be writable; `rm` null or valid.
 pub(crate) unsafe fn sift_cd_remap_cursor_init(
     cur: &mut CSiftCdRemapCursor,
     rm: *const CSiftCdRemapMap,
     part_gen: u64,
     granule_id: u32,
 ) {
-    // SAFETY: caller passes writable `cur` and null or valid `rm`.
     unsafe {
         let (pos, end) = rm
             .as_ref()
@@ -433,17 +368,11 @@ pub(crate) unsafe fn sift_cd_remap_cursor_init(
         *cur = CSiftCdRemapCursor { rm, pos, end };
     }
 }
-
-/// Direct C-ABI export replacing `sift_cd_remap_part_cursor_init`.
-///
-/// # Safety
-/// `cur` must be writable; `rm` null or valid.
 pub(crate) unsafe fn sift_cd_remap_part_cursor_init(
     cur: &mut CSiftCdRemapCursor,
     rm: *const CSiftCdRemapMap,
     part_gen: u64,
 ) {
-    // SAFETY: caller passes writable `cur` and null or valid `rm`.
     unsafe {
         let (pos, end) = rm
             .as_ref()
@@ -455,13 +384,7 @@ pub(crate) unsafe fn sift_cd_remap_part_cursor_init(
         *cur = CSiftCdRemapCursor { rm, pos, end };
     }
 }
-
-/// Direct C-ABI export replacing `sift_cd_remap_cursor_new_tid`.
-///
-/// # Safety
-/// `cur` must be valid.
 pub(crate) fn sift_cd_remap_cursor_new_tid(cur: &mut CSiftCdRemapCursor, row: u16) -> u64 {
-    // SAFETY: `cur` is valid and when `pos < end`, `cur.rm` points to a valid map with `slot[0..n]`.
     let (c, slots) = unsafe {
         let c = &mut *cur;
         if c.pos >= c.end || c.rm.is_null() {

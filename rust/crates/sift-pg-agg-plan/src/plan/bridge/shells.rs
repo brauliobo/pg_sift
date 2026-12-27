@@ -1,20 +1,11 @@
-//! Rust replacements for `plan_agg2_shells.c` and `plan_agg2_spill_shells.c`:
-//! Hybrid B-agg drivers, ASOF join stream driver, Star dim/probe/intersect shells,
-//! Grace hash join shells, Star radix shells, and Unnest `jsonb_array_elements_text`
-//! / array-length AST rewrites.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_free;
 use crate::hooks::pg_alloc_in;
 use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE,
 };
+use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::pg::planner::Request;
+use crate::plan::bridge::support::err_internal;
 use crate::plan::join::asof::{
     CSiftAsofHit, CSiftAsofSpec, CSiftAsofStream, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
     SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_RETAIN, sift_rs_asof_probe_begin,
@@ -27,15 +18,15 @@ use crate::plan::star::intersect::{
     sift_rs_star_intersect_pushes,
 };
 use crate::plan::star::probe_batch::sift_rs_star_probe;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::frame::pg_rs_call;
-
-use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::pg::planner::Request;
-use crate::plan::bridge::support::err_internal;
-
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
 #[allow(unused_imports)]
@@ -44,11 +35,8 @@ pub use crate::abi::consts::INDEX_MAX_KEYS;
 pub use crate::abi::consts::SAGG_E_ELEMS_TEXT;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_AGG_JHELD_VATT;
-pub use crate::plan::consts::SAGG_E_UNNEST;
-pub use crate::plan::consts::SIFT_AGG_JVIRT_SPAN;
-
+pub use crate::plan::consts::{SAGG_E_UNNEST, SIFT_AGG_JVIRT_SPAN};
 pub use crate::plan::star::run::CSiftStarIntersectIn;
-
 /// Mirror of private `SiftGraceJoin` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -58,15 +46,10 @@ pub struct CSiftGraceJoin {
     pub match_fn: *const c_void,
     pub match_ctx: *mut c_void,
 }
-
-pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
-
 pub use crate::plan::abi::join::CSiftAggElemRte;
-
 pub use sift_pg_agg_exec::abi::spec::CSiftAggXElem;
-
+pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 /* ---- Direct Rust spill / gj_bits / numeric-wire leaf helpers (replaces host_spill externs) ---- */
-
 pub unsafe fn spill_create(
     cx: *mut HostMemCtx,
     nparts: u32,
@@ -79,7 +62,6 @@ pub unsafe fn spill_create(
     };
     a.arg0 = cx.cast();
     let st = unsafe { a.call(err) };
-    // SAFETY: caller guarantees `out` is null or writable.
     if let Some(slot) = unsafe { out.as_mut() } {
         *slot = if st.is_ok() {
             a.value0 as usize as *mut c_void
@@ -89,7 +71,6 @@ pub unsafe fn spill_create(
     }
     st
 }
-
 pub unsafe fn spill_put(
     s: *mut c_void,
     part: u32,
@@ -99,7 +80,6 @@ pub unsafe fn spill_put(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = planner::SpillPut::default();
-
     a.arg0 = s;
     a.arg1 = bytes.cast_mut().cast();
     a.value0 = u64::from(part);
@@ -107,15 +87,12 @@ pub unsafe fn spill_put(
     a.value2 = u64::from(len);
     unsafe { a.call(err) }
 }
-
 pub unsafe fn spill_rewind(s: *mut c_void, part: u32, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = planner::SpillRewind::default();
-
     a.arg0 = s;
     a.value0 = u64::from(part);
     unsafe { a.call(err) }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn spill_get(
     s: *mut c_void,
@@ -138,40 +115,30 @@ pub unsafe fn spill_get(
     };
     let st = unsafe { a.call(err) };
     if !got.is_null() {
-        // SAFETY: `got` is writable.
         unsafe { *got = st.is_ok() && a.value0 != 0 };
     }
     st
 }
-
 pub unsafe fn spill_drop(s: *mut c_void, part: u32) {
     let mut a = planner::SpillDrop::default();
     let mut eb = SiftErrBuf::zeroed();
-
     a.arg0 = s;
     a.value0 = u64::from(part);
-    // SAFETY: best-effort cleanup inside `SIFT_HOST_TRY`.
     let _ = unsafe { a.call(&mut eb) };
 }
-
 pub unsafe fn spill_free(s: *mut c_void) {
     let mut a = planner::SpillFree::default();
     let mut eb = SiftErrBuf::zeroed();
-
     a.arg0 = s;
-    // SAFETY: best-effort cleanup inside `SIFT_HOST_TRY`.
     let _ = unsafe { a.call(&mut eb) };
 }
-
 pub unsafe fn gj_bits_open(
     cx: *mut HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut a = planner::GjBitsOpen::default();
-
         a.arg0 = cx.cast();
         let st = a.call(err);
         if !out.is_null() {
@@ -184,7 +151,6 @@ pub unsafe fn gj_bits_open(
         st
     }
 }
-
 pub unsafe fn gj_bits_get(
     b: *mut c_void,
     ord: u64,
@@ -192,34 +158,26 @@ pub unsafe fn gj_bits_get(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = planner::GjBitsGet::default();
-
     a.arg0 = b;
     a.value0 = ord;
     let st = unsafe { a.call(err) };
     if !val.is_null() {
-        // SAFETY: `val` is writable.
         unsafe { *val = st.is_ok() && a.value0 != 0 };
     }
     st
 }
-
 pub unsafe fn gj_bits_set(b: *mut c_void, ord: u64, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = planner::GjBitsSet::default();
-
     a.arg0 = b;
     a.value0 = ord;
     unsafe { a.call(err) }
 }
-
 pub unsafe fn gj_bits_close(b: *mut c_void) {
     let mut a = planner::GjBitsClose::default();
     let mut eb = SiftErrBuf::zeroed();
-
     a.arg0 = b;
-    // SAFETY: best-effort cleanup inside `SIFT_HOST_TRY`.
     let _ = unsafe { a.call(&mut eb) };
 }
-
 pub unsafe fn probe_numeric_wire(
     v: *const c_void,
     r: u32,
@@ -234,7 +192,6 @@ pub unsafe fn probe_numeric_wire(
     a.value0 = u64::from(r);
     a.value1 = u64::from(is_nan);
     let ok = unsafe { a.call(&mut eb) }.is_ok();
-    // SAFETY: caller provides writable out pointers.
     unsafe {
         *wire_out = if ok { a.arg1 } else { ptr::null_mut() };
         *p_out = if ok { a.arg2.cast() } else { ptr::null() };
@@ -242,9 +199,7 @@ pub unsafe fn probe_numeric_wire(
     }
     ok
 }
-
 /* ---- Hybrid B-Agg drivers ---- */
-
 pub fn hybrid_b_loop(
     run: *mut c_void,
     chunk_sub: i64,
@@ -267,7 +222,6 @@ pub fn hybrid_b_loop(
             break;
         }
         let mut e = planner::HybridBEmit::default();
-
         e.arg0 = run;
         e.arg1 = fold.cast_mut();
         e.arg2 = fold_arg;
@@ -276,7 +230,6 @@ pub fn hybrid_b_loop(
     }
     Ok(chunks)
 }
-
 pub unsafe extern "C" fn sift_hybrid_agg_b(
     run: *mut c_void,
     hits: *const c_void,
@@ -292,7 +245,6 @@ pub unsafe extern "C" fn sift_hybrid_agg_b(
     });
     out
 }
-
 pub unsafe extern "C" fn sift_hybrid_agg_b_pages(
     run: *mut c_void,
     pages: *const c_void,
@@ -307,9 +259,7 @@ pub unsafe extern "C" fn sift_hybrid_agg_b_pages(
     });
     out
 }
-
 /* ---- ASOF join stream driver ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_asof_open(
     cx: *mut c_void,
@@ -322,7 +272,6 @@ pub unsafe extern "C" fn sift_asof_open(
     crate::plan::bridge::support::pg_call(|| {
         let s =
             pg_alloc_in(cx.cast(), size_of::<CSiftAsofStream>(), true)?.cast::<CSiftAsofStream>();
-        // SAFETY: `s` is freshly zero-allocated in `cx`.
         unsafe {
             (*s).spec = spec;
             (*s).next = next;
@@ -334,7 +283,6 @@ pub unsafe extern "C" fn sift_asof_open(
     });
     out
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_asof_probe(
     s: *mut CSiftAsofStream,
@@ -343,7 +291,6 @@ pub unsafe extern "C" fn sift_asof_probe(
     ts: i64,
     ts_null: bool,
 ) -> CSiftAsofHit {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut hit = CSiftAsofHit::default();
         crate::plan::bridge::support::pg_call(|| {
@@ -369,22 +316,17 @@ pub unsafe extern "C" fn sift_asof_probe(
                 }
                 if step == SIFT_ASOF_ACT_NEED_RETAIN {
                     let mut a = planner::SiftAsofRetain::default();
-
                     a.arg0 = (*s).retain.cast_mut();
                     a.arg1 = (*s).ctx;
-
                     a.value0 = retain_tag;
                     a.execute()?;
                     continue;
                 }
                 let mut a = planner::SiftAsofNext::default();
-
                 a.arg0 = (*s).next.cast_mut();
                 a.arg1 = (*s).ctx;
                 a.arg2 = (&raw mut (*s).b).cast();
-
                 a.execute()?;
-
                 if a.value0 == 0 {
                     (*s).eof = true;
                     (*s).b.n = 0;
@@ -395,29 +337,21 @@ pub unsafe extern "C" fn sift_asof_probe(
         hit
     }
 }
-
 pub unsafe extern "C" fn sift_asof_close(s: *mut CSiftAsofStream) {
-    // SAFETY: `s` was allocated in PG MemoryContext.
     unsafe { sift_host_free(s) };
 }
-
 /* ---- Star join engine shells ---- */
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
-    // SAFETY: `pg_rs_call` catches non-Ok status and raises in PG.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_star_dim_finish(d, eb)) };
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lazy = (*d).lazy;
         if !lazy.is_null() {
             pg_rs_call(ptr::null_mut(), |eb| {
                 let mut a = planner::StarLazyClose::default();
-
                 a.arg0 = lazy;
                 a.call(eb)
             });
@@ -426,21 +360,17 @@ pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
         sift_rs_star_dim_free_buffers(d);
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_probe(
     d: *const CSiftStarDim,
     p: *const CSiftStarProbe,
     match_out: *mut u32,
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !(*d).lazy.is_null() {
             let mut n = 0u32;
-
             pg_rs_call(ptr::null_mut(), |eb| {
                 let mut a = planner::StarLazyProbe::default();
-
                 a.arg0 = d.cast_mut().cast();
                 a.arg1 = p.cast_mut().cast();
                 a.arg2 = match_out.cast();
@@ -450,41 +380,38 @@ pub unsafe extern "C" fn sift_star_probe(
                 }
                 st
             });
-
             return n;
         }
         sift_rs_star_probe(d, p, match_out)
     }
 }
-
 pub unsafe fn extract_xdim_meta(
     in_p: *const CSiftStarIntersectIn,
     meta: &mut [CSiftStarXDimMeta; SIFT_STAR_MAX_DIMS],
     has_found: &mut [bool; SIFT_STAR_MAX_DIMS],
 ) -> c_int {
-    // SAFETY: `in_p` and `(*in_p).x` are valid.
-    let (x, found) = unsafe { (&*(*in_p).x, (*in_p).found) };
-    let ndims = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
-    for d in 0..ndims {
-        let xd = &x.dim[d];
-        // SAFETY: `found` has `ndims` entries.
-        has_found[d] = !unsafe { *found.add(d) }.is_null();
-        meta[d].mode = xd.mode;
-        meta[d].nkeys = xd.nkeys;
-        let nk = (xd.nkeys as usize).min(SIFT_STAR_MAX_KEYS);
-        for k in 0..nk {
-            meta[d].kx[k] = xd.kx[k];
-            meta[d].fsrc[k] = xd.fsrc[k];
-            meta[d].fatt[k] = xd.fatt[k];
-            meta[d].fdim[k] = xd.fdim[k];
-            meta[d].fslot[k] = xd.fslot[k];
-            meta[d].ftype[k] = xd.ftype[k];
-            meta[d].ktype[k] = xd.ktype[k];
+    unsafe {
+        let (x, found) = (&*(*in_p).x, (*in_p).found);
+        let ndims = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
+        for d in 0..ndims {
+            let xd = &x.dim[d];
+            has_found[d] = !(*found.add(d)).is_null();
+            meta[d].mode = xd.mode;
+            meta[d].nkeys = xd.nkeys;
+            let nk = (xd.nkeys as usize).min(SIFT_STAR_MAX_KEYS);
+            for k in 0..nk {
+                meta[d].kx[k] = xd.kx[k];
+                meta[d].fsrc[k] = xd.fsrc[k];
+                meta[d].fatt[k] = xd.fatt[k];
+                meta[d].fdim[k] = xd.fdim[k];
+                meta[d].fslot[k] = xd.fslot[k];
+                meta[d].ftype[k] = xd.ftype[k];
+                meta[d].ktype[k] = xd.ktype[k];
+            }
         }
+        ndims as c_int
     }
-    ndims as c_int
 }
-
 pub unsafe fn collect_xdim_meta(
     in_p: *const CSiftStarIntersectIn,
 ) -> (
@@ -504,16 +431,12 @@ pub unsafe fn collect_xdim_meta(
         ktype: [0; SIFT_STAR_MAX_KEYS],
     }; SIFT_STAR_MAX_DIMS];
     let mut has_found = [false; SIFT_STAR_MAX_DIMS];
-    // SAFETY: `in_p` is valid.
     let ndims = unsafe { extract_xdim_meta(in_p, &mut meta, &mut has_found) };
     (ndims, meta, has_found)
 }
-
 pub unsafe extern "C" fn sift_star_intersect_empty(in_p: *const CSiftStarIntersectIn) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (ndims, meta, has_found) = collect_xdim_meta(in_p);
-
         let inp = &*in_p;
         sift_rs_star_intersect_empty(
             ndims,
@@ -526,7 +449,6 @@ pub unsafe extern "C" fn sift_star_intersect_empty(in_p: *const CSiftStarInterse
         )
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_intersect_pushes(
     in_p: *const CSiftStarIntersectIn,
@@ -538,7 +460,6 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
     key: *mut c_int,
     push: *mut CSiftStarPush,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut count = 0;
         crate::plan::bridge::support::pg_call(|| {
@@ -584,7 +505,6 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 } else if out_p.kind == SSP_NONE {
                     continue;
                 }
-
                 *slot.add(n) = if src == SAGG_SRC_ATTR {
                     xd.fatt[k]
                 } else {
@@ -596,7 +516,6 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 *dim.add(n) = dm;
                 *key.add(n) = item.key_idx;
                 *push.add(n) = out_p;
-
                 n += 1;
             }
             count = n as c_int;
@@ -605,5 +524,4 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
         count
     }
 }
-
 pub use crate::plan::bridge::shells_spill::*;

@@ -1,13 +1,4 @@
-//! Live Rust replacement for `src/col/f2/cube/evict_l1.c`.
-//!
-//! Buffers incoming impure level-1 rows for a summary build key in compact form
-//! and triggers materialization at the fold threshold.
-
-use core::ffi::{c_char, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-
+use crate::f2::consts::SIFT_SCOPE_L1_MIN;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DSETS_CAP, SiftScopeDictMapC, SiftScopeRowsC,
     SiftScopeShapeC, sift_f2a_sbld_evict_l1_info, sift_f2a_sbld_l1_materialize,
@@ -17,15 +8,11 @@ use crate::f2::cube::dirty::{mm_set, mm_test, mm_zero};
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::wire::{put_pod, put_var, si_append, wire_zig};
 use crate::f2::cube::{palloc, set_err};
-
-use crate::f2::consts::SIFT_SCOPE_L1_MIN;
+use core::ffi::{c_char, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_L1_ROWBUF_FOLD: usize = 256 * 1024;
 use crate::f2::cube::common::SIFT_L1_ROWBUF_FOLD_SMALL;
-
-/// FFI entrypoint for `sift_sbld_l1_push_rows`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
@@ -35,14 +22,11 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     map: *const SiftScopeDictMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let mut sh = SiftScopeShapeC::default();
-        let mut time_leaf = -1i16;
+        let (mut sh, mut time_leaf) = (SiftScopeShapeC::default(), -1i16);
         sift_f2a_sbld_evict_l1_info(b, &mut sh, &mut time_leaf);
         let ht = time_leaf >= 0;
         let (kr, rr) = (&mut *k, &*rows);
-
         if kr.l1_rows.data.is_null() {
             kr.l1_rows.data = palloc(1024, false).cast::<c_char>();
             kr.l1_rows.len = 0;
@@ -52,13 +36,11 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 *kr.l1_rows.data = 0;
             }
         }
-
         let sel_s = if nsel > 0 && !sel.is_null() {
             core::slice::from_raw_parts(sel, nsel as usize)
         } else {
             &[]
         };
-
         let mut skip_mask = mm_zero();
         for m in 0..u32::from(sh.nmeas) {
             let mi = m as usize;
@@ -80,7 +62,6 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 dim_mask |= 1u16 << d;
             }
         }
-
         let mut tmp = Vec::with_capacity(nsel as usize * 32 + 64);
         for &r in sel_s {
             let ri = r as usize;
@@ -171,7 +152,6 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 }
             }
         }
-
         if !tmp.is_empty() {
             crate::try_status!(si_append(
                 ptr::from_mut(&mut kr.l1_rows).cast::<c_void>(),

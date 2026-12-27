@@ -1,67 +1,37 @@
-//! Thin `ffi_guard`-backed C-ABI bridges for stateful C helpers moved into `#![forbid(unsafe_code)]`
-//! crates (`sift-agg-exec` and `sift-agg-two`):
-//! - `src/agg/unnest/month_shift.c`
-//! - `src/agg/win/{func,frame_plan,spill}.c`
-//! - `src/agg/topn/win_batch.c`
-//! - `src/agg/two/exec_cohort.c`
-//! - `src/agg/par/threads_pg_ext.c`
-
+use crate::common::opt_slice;
 use crate::guard::opt_slice_mut;
+use crate::guard::run_ffi;
+use crate::win::frame::with_win_func_flags;
+use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
 use core::ffi::{CStr, c_char, c_int};
 use core::slice;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::unnest::plan::WinOrdItem;
-use sift_agg_exec::unnest::plan::par_distinct_direct_slots;
-use sift_agg_exec::unnest::plan::sort_win_ord;
+use sift_agg_exec::unnest::plan::{WinOrdItem, par_distinct_direct_slots, sort_win_ord};
 use sift_agg_exec::win::frame_math::{
     FrameDesc, spill_compare_fixed_rows, spill_state_code, validate_rolling_frame,
     win_func_arg_type_ok, win_func_kind_by_name, win_func_result_oid, win_spec_order_free,
 };
 use sift_agg_two::cohort::{remap_coverage_masks, xdim_keys_match};
-
-use crate::guard::run_ffi;
-
-use crate::common::opt_slice;
-use crate::win::frame::with_win_func_flags;
-use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
-
-// ---- win/{func,frame_plan,spill}.c ----
-
-/// Maps a `pg_catalog` window function name to `SiftWinFuncKind`.
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated string; `kind_out` must be writable when non-null.
 pub unsafe fn sift_rs_win_func_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
-    if name.is_null() {
-        return false;
+    unsafe {
+        if name.is_null() {
+            return false;
+        }
+        let bytes = CStr::from_ptr(name).to_bytes();
+        let Some(k) = win_func_kind_by_name(bytes) else {
+            return false;
+        };
+        sift_pg_base::guard::write_opt(kind_out, k);
+        true
     }
-    // SAFETY: caller passes a valid NUL-terminated C string.
-    let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
-    let Some(k) = win_func_kind_by_name(bytes) else {
-        return false;
-    };
-    // SAFETY: caller guarantees `kind_out` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(kind_out, k) };
-    true
 }
-
-/// Returns PostgreSQL result type OID for a window function kind over `arg_oid`.
 pub fn sift_rs_win_func_result_oid(kind: u32, arg_oid: u32) -> u32 {
     win_func_result_oid(kind, arg_oid)
 }
-
-/// Validates PostgreSQL argument type OID for a window function kind.
 pub fn sift_rs_win_func_arg_type_ok(kind: u32, typid: u32) -> bool {
     win_func_arg_type_ok(kind, typid)
 }
-
-/// Checks whether a `SiftWindowSpec` is invariant to intra-peer row order.
-///
-/// # Safety
-/// `spec` must point to a valid `CSiftWindowSpec` with `spec.funcs` covering `n_funcs`.
 pub unsafe fn sift_rs_win_order_free(spec: *const CSiftWindowSpec) -> bool {
-    // SAFETY: `spec` and `spec.funcs` are valid per caller contract.
     unsafe {
         with_win_func_flags(
             spec,
@@ -81,18 +51,12 @@ pub unsafe fn sift_rs_win_order_free(spec: *const CSiftWindowSpec) -> bool {
     }
     .unwrap_or(false)
 }
-
-/// Validates a custom `ROWS` frame for rolling execution and writes signed `(start, end)` offsets.
-///
-/// # Safety
-/// `fr`, `start_out`, and `end_out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_win_validate_rolling_frame(
     fr: *const CSiftWinFrame,
     limit: i32,
     start_out: *mut i32,
     end_out: *mut i32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if fr.is_null() {
             return false;
@@ -114,16 +78,9 @@ pub unsafe extern "C" fn sift_rs_win_validate_rolling_frame(
         true
     }
 }
-
-/// Computes the spill sort state code for `SiftWinSpill`.
 pub fn sift_rs_win_spill_state_code(desc: bool, nulls_first: bool, state: u8) -> i16 {
     spill_state_code(desc, nulls_first, state)
 }
-
-/// Compares two fixed-key spilled window rows (`compare_fixed_row` in `src/agg/win/spill.c`).
-///
-/// # Safety
-/// `a`/`b` must cover `alen`/`blen` bytes; `is_float`/`desc` must cover `n_ord` entries.
 pub unsafe extern "C" fn sift_rs_win_spill_cmp_fixed(
     a: *const u8,
     alen: u32,
@@ -139,7 +96,6 @@ pub unsafe extern "C" fn sift_rs_win_spill_cmp_fixed(
         return i32::from(ak0 > bk0) - i32::from(ak0 < bk0);
     }
     let n = n_ord as usize;
-    // SAFETY: caller guarantees slice bounds match `alen`, `blen`, and `n_ord`.
     let (sa, sb, sf, sd) = unsafe {
         (
             slice::from_raw_parts(a, alen as usize),
@@ -150,15 +106,7 @@ pub unsafe extern "C" fn sift_rs_win_spill_cmp_fixed(
     };
     spill_compare_fixed_rows(sa, ak0, sb, bk0, sf, sd)
 }
-
-// ---- topn/win_batch.c ----
-
-/// Sorts Top-N winner fetch descriptors by `(src, tid, pos)` in place.
-///
-/// # Safety
-/// `items` must point to `n` writable `WinOrdItem` entries.
 pub unsafe fn sift_rs_topn_sort_win_ord(items: *mut WinOrdItem, n: c_int) -> SiftStatus {
-    // SAFETY: `run_ffi` guards panic boundary.
     unsafe {
         run_ffi(core::ptr::null_mut::<SiftErrBuf>(), || {
             sort_win_ord(opt_slice_mut(items, usize::try_from(n).unwrap_or(0)));
@@ -166,7 +114,6 @@ pub unsafe fn sift_rs_topn_sort_win_ord(items: *mut WinOrdItem, n: c_int) -> Sif
         })
     }
 }
-
 /// C-ABI mirror of `SiftTwoGranCov` (`src/agg/two/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -179,17 +126,9 @@ pub struct CSiftTwoGranCov {
     pub day_lo: *mut i32,
     pub day_hi: *mut i32,
 }
-
 const _: () = {
     assert!(core::mem::size_of::<CSiftTwoGranCov>() == 40);
 };
-
-// ---- two/exec_cohort.c ----
-
-/// Checks whether two star-join dimension key descriptors match for shared cohort execution.
-///
-/// # Safety
-/// Array pointers must cover `nkeys` entries when `nkeys > 0`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_two_xdim_keys_match(
     x_mode: u32,
@@ -227,7 +166,6 @@ pub unsafe extern "C" fn sift_rs_two_xdim_keys_match(
     {
         return false;
     }
-    // SAFETY: caller guarantees `n` readable elements in each key array.
     unsafe {
         xdim_keys_match(
             x_mode,
@@ -247,11 +185,6 @@ pub unsafe extern "C" fn sift_rs_two_xdim_keys_match(
         )
     }
 }
-
-/// Remaps cohort coverage arm masks from cohort indices to stream indices.
-///
-/// # Safety
-/// `entries` must cover `nentries`; `stream_pos` must cover `ncohort`; outputs must be writable.
 pub unsafe extern "C" fn sift_rs_two_remap_cov_masks(
     entries: *mut CSiftTwoGranCov,
     nentries: c_int,
@@ -261,7 +194,6 @@ pub unsafe extern "C" fn sift_rs_two_remap_cov_masks(
     all_mask_out: *mut u32,
     partial_out: *mut bool,
 ) -> SiftStatus {
-    // SAFETY: `run_ffi` guards panic boundary.
     unsafe {
         run_ffi(core::ptr::null_mut::<SiftErrBuf>(), || {
             if nstream <= 0 || nstream > 32 || stream_pos.is_null() || ncohort <= 0 {
@@ -284,13 +216,6 @@ pub unsafe extern "C" fn sift_rs_two_remap_cov_masks(
         })
     }
 }
-
-// ---- par/threads_pg_ext.c ----
-
-/// Checks direct-indexed table eligibility for single-int-key parallel `COUNT(DISTINCT)`.
-///
-/// # Safety
-/// `direct_n_out` must be null or writable.
 pub unsafe extern "C" fn sift_rs_par_distinct_direct_slots(
     lo: i64,
     hi: i64,
@@ -305,7 +230,6 @@ pub unsafe extern "C" fn sift_rs_par_distinct_direct_slots(
     else {
         return false;
     };
-    // SAFETY: caller guarantees `direct_n_out` is writable when non-null.
     unsafe { sift_pg_base::guard::write_opt(direct_n_out, n) };
     true
 }

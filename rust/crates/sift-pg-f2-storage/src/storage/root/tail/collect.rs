@@ -1,32 +1,3 @@
-//! Format 2 tail holder collection, relist, and manifest rehoming
-//! (replaces `src/host_pg/f2_tail_pg_collect.c`).
-
-use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::SIFT_PARTLIST_CAP;
-use sift_f2_wire::tail_pass::admit::{self, List as AdmitList, Window as AdmitWindow};
-use sift_f2_wire::tail_pass::collect::{
-    admit_holder_step, dv_extents_hi, movable_part_meta_hi, rehome_list_action, summarize_extents,
-};
-use sift_f2_wire::tail_plan::{Extent, Span};
-use sift_host::SiftError;
-
-use crate::f2::storage::abi::base::{CExtent, pg_free};
-use crate::f2::storage::abi::structs::{
-    CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
-};
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
-use crate::f2::storage::l0::delvec::sift_r3_dv_extents;
-use crate::f2::storage::part::base::read::sift_r3_part_blocks;
-use crate::f2::storage::part::base::sift_r3_part_open;
-use crate::f2::storage::root::pg_prims::meta_manifest_version;
-use crate::guard::opt_slice;
-
 use super::prims::{
     CTail, CTailItem, CTailList, CTailPart, CTailResume, SIFT_FSM_REHOME_SLACK,
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MOVE_HOLDERS,
@@ -38,31 +9,50 @@ use super::prims::{
     sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try,
     sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
 };
-
+use crate::f2::storage::abi::base::{CExtent, pg_free};
+use crate::f2::storage::abi::structs::{
+    CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
+};
+use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::l0::delvec::sift_r3_dv_extents;
+use crate::f2::storage::part::base::read::sift_r3_part_blocks;
+use crate::f2::storage::part::base::sift_r3_part_open;
 pub(super) use crate::f2::storage::root::maint::pack::sample_tail_peak as sample_tail;
-
+use crate::f2::storage::root::pg_prims::meta_manifest_version;
+use crate::guard::opt_slice;
+use core::ffi::c_int;
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::SIFT_PARTLIST_CAP;
+use sift_f2_wire::tail_pass::admit::{self, List as AdmitList, Window as AdmitWindow};
+use sift_f2_wire::tail_pass::collect::{
+    admit_holder_step, dv_extents_hi, movable_part_meta_hi, rehome_list_action, summarize_extents,
+};
+use sift_f2_wire::tail_plan::{Extent, Span};
+use sift_host::SiftError;
 pub(super) unsafe fn slab_run_start(rel: *mut HostRel, high_water: u32) -> Result<u32, SiftError> {
-    // SAFETY: testing phase counter.
-    unsafe { sift_f2s3_tail_visit(1) };
-    let mut lo = high_water;
-    let mut eb = SiftErrBuf::zeroed();
-    while lo > 0 {
-        let mut is_meta = false;
-        // SAFETY: `sift_f2s3_tail_fsm_is_meta_try` uses `SIFT_HOST_TRY`.
-        let st = unsafe { sift_f2s3_tail_fsm_is_meta_try(rel, lo - 1, &mut is_meta, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+    unsafe {
+        sift_f2s3_tail_visit(1);
+        let mut lo = high_water;
+        let mut eb = SiftErrBuf::zeroed();
+        while lo > 0 {
+            let mut is_meta = false;
+            let st = sift_f2s3_tail_fsm_is_meta_try(rel, lo - 1, &mut is_meta, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
+            }
+            if !is_meta {
+                break;
+            }
+            lo -= 1;
         }
-        if !is_meta {
-            break;
-        }
-        lo -= 1;
+        Ok(lo)
     }
-    Ok(lo)
 }
-
 use crate::f2::storage::root::rel::rel::alloc_in;
-
 pub(super) unsafe fn tail_add(
     rel: *mut HostRel,
     t: &mut CTail,
@@ -72,7 +62,6 @@ pub(super) unsafe fn tail_add(
     n: usize,
     mut part: CTailPart,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut eb = SiftErrBuf::zeroed();
         let mut is_meta = Vec::with_capacity(n);
@@ -112,79 +101,70 @@ pub(super) unsafe fn tail_add(
             part.stream = dst;
         }
         let idx = t.n as usize;
-
         *t.span.add(idx) = span;
         *t.part.add(idx) = part;
         *t.item.add(idx) = it;
-
         t.n += 1;
         sample_tail(t);
         Ok(())
     }
 }
-
 pub(super) unsafe fn movable_part(t: &CTail, p: *const CSiftPart) -> CTailPart {
-    let mut m = CTailPart::default();
-    if p.is_null() {
-        return m;
+    unsafe {
+        let mut m = CTailPart::default();
+        if p.is_null() {
+            return m;
+        }
+        let pr = &*p;
+        if pr.is_packed {
+            return m;
+        }
+        if t.resume.is_null() {
+            m.stream = pr.extents.cast::<Extent>();
+            m.nstream = pr.hdr.total_extents as c_int;
+        }
+        let np = usize::try_from(pr.nextlist_pages).unwrap_or(0);
+        let pages = opt_slice(pr.extlist_pages, np);
+        m.meta_hi = movable_part_meta_hi(t.slab_lo, t.high_water, pr.header_blk, pages);
+        m
     }
-    // SAFETY: `p` is a valid opened `SiftPart`.
-    let pr = unsafe { &*p };
-    if pr.is_packed {
-        return m;
-    }
-    if t.resume.is_null() {
-        m.stream = pr.extents.cast::<Extent>();
-        m.nstream = pr.hdr.total_extents as c_int;
-    }
-    let np = usize::try_from(pr.nextlist_pages).unwrap_or(0);
-    // SAFETY: `pr.extlist_pages` holds `np` block numbers.
-    let pages = unsafe { opt_slice(pr.extlist_pages, np) };
-    m.meta_hi = movable_part_meta_hi(t.slab_lo, t.high_water, pr.header_blk, pages);
-    m
 }
-
 pub(super) unsafe fn admit_holder(t: &mut CTail, part: *const CSiftPart, extra: u64) -> bool {
-    if t.resume.is_null() {
-        return true;
+    unsafe {
+        if t.resume.is_null() {
+            return true;
+        }
+        let r = &mut *t.resume;
+        let nextlist = if part.is_null() {
+            0u64
+        } else {
+            u64::try_from((*part).nextlist_pages).unwrap_or(0)
+        };
+        let a = admit_holder_step(t.n, r.limit, r.blocks, nextlist, extra);
+        if !a.admitted {
+            r.incomplete = a.incomplete;
+        }
+        r.blocks = a.next_blocks;
+        a.admitted
     }
-    // SAFETY: `t.resume` is live.
-    let r = unsafe { &mut *t.resume };
-    let nextlist = if part.is_null() {
-        0u64
-    } else {
-        // SAFETY: `part` is valid.
-        u64::try_from(unsafe { (*part).nextlist_pages }).unwrap_or(0)
-    };
-    let a = admit_holder_step(t.n, r.limit, r.blocks, nextlist, extra);
-    if !a.admitted {
-        r.incomplete = a.incomplete;
-    }
-    r.blocks = a.next_blocks;
-    a.admitted
 }
-
 pub(super) unsafe fn part_blocks_try(
     part: *const CSiftPart,
 ) -> Result<(*mut Extent, usize), SiftError> {
     let mut ext = ptr::null_mut();
     let mut n: c_int = 0;
-    // SAFETY: `sift_r3_part_blocks` returns `SiftStatus` without longjmping.
     unsafe { sift_r3_part_blocks(part, &mut n, &mut ext) }?;
     Ok((ext.cast::<Extent>(), usize::try_from(n).unwrap_or(0)))
 }
-
 unsafe fn dv_extents_try(
     rel: *mut HostRel,
     d: *const CSiftPartDesc,
 ) -> Result<(*mut Extent, usize), SiftError> {
     let mut ext = ptr::null_mut();
     let mut n: c_int = 0;
-    // SAFETY: `sift_r3_dv_extents` returns `SiftStatus` without longjmping.
     unsafe { sift_r3_dv_extents(rel, d.cast(), &mut ext, &mut n) }?;
     Ok((ext.cast::<Extent>(), usize::try_from(n).unwrap_or(0)))
 }
-
 pub(super) unsafe fn part_open_try(
     rel: *mut HostRel,
     header_blk: u32,
@@ -193,27 +173,23 @@ pub(super) unsafe fn part_open_try(
 ) -> Result<*mut CSiftPart, SiftError> {
     let mut out = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_part_open` returns `SiftStatus` without longjmping.
     let st = unsafe { sift_r3_part_open(rel, header_blk, part_gen, part_id, &mut out, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
     Ok(out)
 }
-
 #[inline]
 pub(super) fn inline_extents_of(p: &CSiftPart) -> u32 {
     let used = (p.hdr.extents_off as usize) + (p.hdr.inline_meta_len as usize);
     (SIFT_PAGE_PAYLOAD.saturating_sub(used) / size_of::<CExtent>()) as u32
 }
-
 unsafe fn add_part(
     rel: *mut HostRel,
     t: &mut CTail,
     e: *const CSiftPartitionEntry,
     d: &CSiftPartDesc,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let old = sift_f2s3_chk_mcxt_switch(t.scan);
         let res = (|| -> Result<(*mut CSiftPart, Vec<Extent>, CTailPart), SiftError> {
@@ -263,9 +239,7 @@ unsafe fn add_part(
         Ok(true)
     }
 }
-
 use super::collect_scopes::add_scopes;
-
 unsafe fn fsm_action_u64(rel: *mut HostRel, action: c_int, a: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;
     let mut eb = SiftErrBuf::zeroed();
@@ -275,10 +249,8 @@ unsafe fn fsm_action_u64(rel: *mut HostRel, action: c_int, a: u64) -> Result<u64
     crate::f2::storage::common::check_eb(st, &eb)?;
     Ok(out)
 }
-
 fn list_shape(list: &CTailList) -> AdmitList {
     let head = if !list.parts.is_null() && list.nparts > 0 {
-        // SAFETY: `list.parts` has at least one element.
         Some(unsafe { &*list.parts })
     } else {
         None
@@ -293,8 +265,6 @@ fn list_shape(list: &CTailList) -> AdmitList {
         page_parts: SIFT_PARTLIST_CAP as u32,
     }
 }
-
-/// Collects a bounded window of tail holders from the manifest directory and scopes.
 pub(super) unsafe fn tail_collect(
     rel: *mut HostRel,
     high_water: u32,
@@ -303,7 +273,6 @@ pub(super) unsafe fn tail_collect(
     key: &mut [u8; SIFT_BOUND_BYTES],
     resume: *mut CTailResume,
 ) -> Result<CTail, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2s3_tail_visit(2);
         let mut eb = SiftErrBuf::zeroed();
@@ -329,7 +298,6 @@ pub(super) unsafe fn tail_collect(
             n: 0,
             cap: 0,
         };
-
         let res = (|| -> Result<(), SiftError> {
             let resuming = !resume.is_null();
             let limit = if resuming {
@@ -347,7 +315,6 @@ pub(super) unsafe fn tail_collect(
             let mut holders = limit as c_int;
             let mut all_lists = true;
             let first = key[0] == 0;
-
             while !resuming || !(*resume).directory_done {
                 let mut leaf: CSiftManifestRead = zeroed();
                 let mut path_hi = 0u32;
@@ -373,7 +340,6 @@ pub(super) unsafe fn tail_collect(
                         let start = if resuming { (*resume).offset } else { 0 };
                         let (pages, streamed) = if resuming {
                             let mut reads: c_int = 0;
-
                             sift_f2s3_tail_mf_stream_partlist_try(
                                 rel,
                                 e,
@@ -388,7 +354,6 @@ pub(super) unsafe fn tail_collect(
                             (reads, true)
                         } else {
                             let mut avail = left;
-
                             sift_f2s3_tail_mf_parts_bounded_try(
                                 rel,
                                 e,
@@ -425,7 +390,6 @@ pub(super) unsafe fn tail_collect(
                                 maint_api::SIFT_MK_COMPACT_PART,
                                 req_plan_api::sift_f2_maint_request,
                             };
-
                             sift_f2_maint_request(
                                 rel,
                                 SIFT_MK_COMPACT_PART,
@@ -520,32 +484,29 @@ pub(super) unsafe fn tail_collect(
             sample_tail(&t);
             Ok(())
         })();
-
         pg_mcxt_delete(t.scan);
         t.scan = ptr::null_mut();
         res?;
         Ok(t)
     }
 }
-
 pub(super) unsafe fn tail_relist(
     rel: *mut HostRel,
     e: &CSiftPartitionEntry,
     version: u64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: testing phase counter.
-    unsafe { sift_f2s3_tail_visit(4) };
-    let mut committed = false;
-    unsafe { sift_f2s3_tail_mf_relist_try(rel, e, version, &mut committed) }?;
-    Ok(committed)
+    unsafe {
+        sift_f2s3_tail_visit(4);
+        let mut committed = false;
+        (sift_f2s3_tail_mf_relist_try(rel, e, version, &mut committed))?;
+        Ok(committed)
+    }
 }
-
 pub(super) unsafe fn tail_rehome_manifest(
     rel: *mut HostRel,
     lo: u32,
     t: &CTail,
 ) -> Result<bool, SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         sift_f2s3_tail_visit(5);
         let mut eb = SiftErrBuf::zeroed();
@@ -586,7 +547,6 @@ pub(super) unsafe fn tail_rehome_manifest(
                     false,
                 )?;
             }
-            // action 3 = `sift_fsm_reclaim_exclusive(rel, true)`.
             let st = sift_f2s3_tail_fsm_action_try(
                 rel,
                 3,
@@ -608,7 +568,6 @@ pub(super) unsafe fn tail_rehome_manifest(
             }
             if has_sdir {
                 let e = &lists[0].entry;
-
                 sift_f2s3_tail_mf_commit_flag_try(rel, e.part_id, e.key_lo.as_ptr(), false, true)?;
                 let st = sift_f2s3_tail_fsm_action_try(
                     rel,

@@ -2,7 +2,6 @@ use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
-
 unsafe extern "C" {
     fn sift_pdl_pg_hash_create(
         n: i64,
@@ -23,10 +22,8 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn sift_pdl_pg_hash_get_num_entries(table: *mut c_void) -> u64;
 }
-
 #[derive(Clone, Copy, Default)]
 pub(crate) struct PgHash(*mut c_void);
-
 impl PgHash {
     pub(crate) const fn null() -> Self {
         Self(ptr::null_mut())

@@ -1,8 +1,7 @@
-//! Thin C-ABI FFI adapter for list-measure discovery, binding, bucket checks,
-//! inference, want-masking, and slot lookup (`src/col/f2/scope/list_meas.c`).
-
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::store::state::CSiftScopeListMeasure;
+use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::list_meas::{
@@ -12,12 +11,6 @@ use sift_f2_scope_store::list_meas::{
     lists_possible, plan_decode_enum_leaves, validate_bind_lists,
 };
 use sift_host::SiftError;
-
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::scope::store::state::CSiftScopeListMeasure;
-use crate::shared::SiftMeasMaskC;
-
-/// C ABI summary of one column schema entry for list-measure decisions.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ListColMetaFfi {
     pub parent: i32,
@@ -32,8 +25,6 @@ pub struct ListColMetaFfi {
     pub pad0: u8,
     pub bin_cut: [f64; 2],
 }
-
-/// C ABI summary of one P1 column dictionary for `sift_rs_f2b_lists_from_p1`.
 #[derive(Copy, Clone, Debug)]
 pub struct ListP1ColFfi {
     pub dict_overflow: bool,
@@ -44,9 +35,7 @@ pub struct ListP1ColFfi {
     pub dict_str: *const *const core::ffi::c_char,
     pub dict_len: *const u32,
 }
-
 pub use sift_pg_f2_storage::host::CSiftScopeListMeasures;
-
 pub type ListScanPartCb = unsafe extern "C" fn(
     ctx: *mut c_void,
     part_idx: u32,
@@ -60,7 +49,6 @@ pub type ListScanPartCb = unsafe extern "C" fn(
     add_fn: unsafe extern "C" fn(*mut c_void, u32, *const core::ffi::c_char, u32),
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-
 fn to_col_metas(raw: &[ListColMetaFfi]) -> Vec<ListColMeta> {
     raw.iter()
         .map(|c| ListColMeta {
@@ -77,7 +65,6 @@ fn to_col_metas(raw: &[ListColMetaFfi]) -> Vec<ListColMeta> {
         })
         .collect()
 }
-
 fn to_measure_metas(raw: &CSiftScopeListMeasures) -> Vec<ListMeasureMeta> {
     let n = usize::from(raw.n).min(LIST_MAX);
     let mut out = Vec::with_capacity(n);
@@ -97,7 +84,6 @@ fn to_measure_metas(raw: &CSiftScopeListMeasures) -> Vec<ListMeasureMeta> {
     }
     out
 }
-
 fn write_inferred_lists(dst: &mut CSiftScopeListMeasures, items: &[InferredListMeasure]) {
     dst.n = items.len().min(LIST_MAX) as u16;
     for (i, item) in items.iter().take(LIST_MAX).enumerate() {
@@ -132,11 +118,6 @@ fn write_inferred_lists(dst: &mut CSiftScopeListMeasures, items: &[InferredListM
         }
     }
 }
-
-/// Checks `sift_f2s_list_value_leaf` in safe Rust.
-///
-/// # Safety
-/// `cols` covers `ncols` entries.
 pub(crate) unsafe fn sift_rs_f2b_list_value_leaf(
     cols: *const ListColMetaFfi,
     ncols: u32,
@@ -145,30 +126,18 @@ pub(crate) unsafe fn sift_rs_f2b_list_value_leaf(
     if leaf < 0 {
         return false;
     }
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
     list_value_leaf(&cs, leaf as usize)
 }
-
-/// Checks `sift_f2s_lists_possible` in safe Rust.
-///
-/// # Safety
-/// `cols` covers `ncols` entries.
 pub(crate) unsafe fn sift_rs_f2b_lists_possible(
     has_parent: bool,
     cur_nmeas: u16,
     cols: *const ListColMetaFfi,
     ncols: u32,
 ) -> bool {
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
     lists_possible(has_parent, usize::from(cur_nmeas), &cs)
 }
-
-/// Checks `sift_f2s_list_reads` in safe Rust.
-///
-/// # Safety
-/// `cols` covers `ncols` entries.
 pub(crate) unsafe fn sift_rs_f2b_list_reads(
     has_parent: bool,
     cols: *const ListColMetaFfi,
@@ -178,42 +147,31 @@ pub(crate) unsafe fn sift_rs_f2b_list_reads(
     if leaf < 0 {
         return false;
     }
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
     list_reads(has_parent, &cs, leaf as usize)
 }
-
-/// Checks `sift_f2s_bind_lists` validation in safe Rust.
-///
-/// # Safety
-/// `cols` covers `ncols` entries; `lists` is valid when non-null.
 pub(crate) unsafe fn sift_rs_f2b_lists_validate_bind(
     cols: *const ListColMetaFfi,
     ncols: u32,
     base_nmeas: u16,
     lists: *const CSiftScopeListMeasures,
 ) -> bool {
-    if lists.is_null() {
-        return true;
+    unsafe {
+        if lists.is_null() {
+            return true;
+        }
+        let l = &*lists;
+        if l.n == 0 {
+            return true;
+        }
+        if usize::from(l.n) > LIST_MAX {
+            return false;
+        }
+        let cs = to_col_metas(opt_slice(cols, ncols as usize));
+        let ms = to_measure_metas(l);
+        validate_bind_lists(&cs, base_nmeas, &ms)
     }
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let l = unsafe { &*lists };
-    if l.n == 0 {
-        return true;
-    }
-    if usize::from(l.n) > LIST_MAX {
-        return false;
-    }
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
-    let ms = to_measure_metas(l);
-    validate_bind_lists(&cs, base_nmeas, &ms)
 }
-
-/// Checks `sift_f2s_lists_buckets_match` in safe Rust.
-///
-/// # Safety
-/// `cols` covers `ncols` entries; `lists` is valid.
 pub(crate) unsafe fn sift_rs_f2b_lists_buckets_match(
     has_parent: bool,
     cols: *const ListColMetaFfi,
@@ -222,27 +180,22 @@ pub(crate) unsafe fn sift_rs_f2b_lists_buckets_match(
     map_n: u16,
     lists: *const CSiftScopeListMeasures,
 ) -> bool {
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
-    let ms = if lists.is_null() {
-        Vec::new()
-    } else {
-        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        to_measure_metas(unsafe { &*lists })
-    };
-    lists_buckets_match(
-        has_parent,
-        &cs,
-        usize::from(base_nmeas),
-        usize::from(map_n),
-        &ms,
-    )
+    unsafe {
+        let cs = to_col_metas(opt_slice(cols, ncols as usize));
+        let ms = if lists.is_null() {
+            Vec::new()
+        } else {
+            to_measure_metas(&*lists)
+        };
+        lists_buckets_match(
+            has_parent,
+            &cs,
+            usize::from(base_nmeas),
+            usize::from(map_n),
+            &ms,
+        )
+    }
 }
-
-/// Executes `sift_f2s_lists_from_p1` in safe Rust.
-///
-/// # Safety
-/// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     has_parent: bool,
@@ -254,7 +207,6 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
     lists_out: *mut CSiftScopeListMeasures,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cs = to_col_metas(opt_slice(cols, ncols as usize));
         let raw_p1 = opt_slice(p1_cols, np1 as usize);
@@ -295,30 +247,26 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
         Ok(())
     }
 }
-
 unsafe extern "C" fn add_enum_val_trampoline(
     ctx: *mut c_void,
     cand_idx: u32,
     s: *const core::ffi::c_char,
     len: u32,
 ) {
-    // SAFETY: `ctx` points to a valid `&mut [EnumCandSet]` passed by `PgListInferHost`.
-    let cands = unsafe { &mut *ctx.cast::<&mut [EnumCandSet]>() };
-    if let Some(ec) = cands.get_mut(cand_idx as usize) {
-        // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-        let bytes = unsafe { opt_slice(s.cast::<u8>(), len as usize) };
-        ec.add(bytes);
+    unsafe {
+        let cands = &mut *ctx.cast::<&mut [EnumCandSet]>();
+        if let Some(ec) = cands.get_mut(cand_idx as usize) {
+            let bytes = opt_slice(s.cast::<u8>(), len as usize);
+            ec.add(bytes);
+        }
     }
 }
-
 struct PgListInferHost {
     ctx: *mut c_void,
     scan_cb: ListScanPartCb,
 }
-
 impl ListInferHost for PgListInferHost {
     type Error = SiftError;
-
     fn scan_part_enums(
         &mut self,
         part_idx: u32,
@@ -331,7 +279,6 @@ impl ListInferHost for PgListInferHost {
         let mut exact: Vec<bool> = cands.iter().map(|c| c.exact).collect();
         let mut slice_ref: &mut [EnumCandSet] = cands;
         unsafe {
-            // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
             sift_pg_base::host_result!((self.scan_cb)(
                 self.ctx,
                 part_idx,
@@ -352,11 +299,6 @@ impl ListInferHost for PgListInferHost {
         Ok(())
     }
 }
-
-/// Executes `sift_f2s_lists_infer` in safe Rust using a per-part C callback.
-///
-/// # Safety
-/// All non-null pointers must be valid for their declared lengths.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lists_infer(
     has_parent: bool,
@@ -368,25 +310,20 @@ pub(crate) unsafe fn sift_rs_f2b_lists_infer(
     scan_cb: ListScanPartCb,
     lists_out: *mut CSiftScopeListMeasures,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
-    let mut host = PgListInferHost {
-        ctx: scan_ctx,
-        scan_cb,
-    };
-    let items =
-        infer_lists_from_parts(&mut host, has_parent, usize::from(base_nmeas), nparts, &cs)?;
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
-    let dst = unsafe { &mut *lists_out };
-    dst.n = 0;
-    write_inferred_lists(dst, &items);
-    Ok(())
+    unsafe {
+        let cs = to_col_metas(opt_slice(cols, ncols as usize));
+        let mut host = PgListInferHost {
+            ctx: scan_ctx,
+            scan_cb,
+        };
+        let items =
+            infer_lists_from_parts(&mut host, has_parent, usize::from(base_nmeas), nparts, &cs)?;
+        let dst = &mut *lists_out;
+        dst.n = 0;
+        write_inferred_lists(dst, &items);
+        Ok(())
+    }
 }
-
-/// Computes `list_entry_mask` and deduped enum leaves for `decode_one_list`.
-///
-/// # Safety
-/// `m`, `unique_out`, `el_of_enum_out`, and `nel_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
     m: *const CSiftScopeListMeasure,
     list_mask: SiftMeasMaskC,
@@ -394,7 +331,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
     el_of_enum_out: *mut i32,
     nel_out: &mut i32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let lm = &*m;
         let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);
@@ -409,11 +345,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
         *nel_out = uniq.len() as i32;
     }
 }
-
-/// Locates the list-measure entry and kind (`0=avg, 1=cnt, 2=enum`) for measure slot `slot`.
-///
-/// # Safety
-/// `lists`, `entry_idx_out`, `kind_out`, `enum_idx_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_list_find_slot(
     lists: *const CSiftScopeListMeasures,
     slot: u16,
@@ -424,7 +355,6 @@ pub(crate) unsafe fn sift_rs_f2b_list_find_slot(
     if lists.is_null() {
         return false;
     }
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let ms = to_measure_metas(unsafe { &*lists });
     let Some((ei, kind, en)) = find_list_slot_owner(&ms, slot) else {
         return false;
@@ -434,13 +364,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_find_slot(
     *enum_idx_out = en;
     true
 }
-
-/// Returns the slot mask of one `SiftScopeListMeasure`.
-///
-/// # Safety
-/// `m` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_list_entry_mask(m: *const CSiftScopeListMeasure) -> SiftMeasMaskC {
-    // SAFETY: caller guarantees valid FFI pointers for their declared lengths.
     let lm = unsafe { &*m };
     let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);
     let slots: Vec<u16> = lm.enums[..ne].iter().map(|e| e.slot).collect();

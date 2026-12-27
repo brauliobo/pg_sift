@@ -1,22 +1,4 @@
-//! Top-N planner hooks, costing, offset pushdown, and spec pack/unpack
-//! (replaces Part 1 of `src/host_pg/agg_exec_topn_plan.c`).
-
-use crate::shared::plan::expr_lower::CSiftAggInput;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_vec::VEC_LEN;
-
 use crate::abi::misc::sift_agg_forced;
-use crate::abi::spec::CSiftAggSpec;
-use crate::consts::INT8OID;
-use crate::group::topk::CSiftAggTopKItem;
-use crate::guard::run_ffi;
-use crate::host::sift_agg_input_attno;
-
 use crate::abi::par::{
     AGG_REFUSE_COST, AGG_REFUSE_NO_SOURCE, PG_COERCE_EXPLICIT_CALL, PG_F_INT8SMALLER,
     PG_UPPERREL_FINAL, PG_UPPERREL_ORDERED, PWT_TAG_CONST, PWT_TAG_CUSTOMPATH, PWT_TAG_LIMITPATH,
@@ -29,8 +11,13 @@ use crate::abi::pg_leaves::{
     makeString, methods_ptr, node_fields, node_tag, p_u64, palloc0, plan_op, pwt_pg_entry,
     sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg_arm_used, sift_agg_refuse, u64_p,
 };
+use crate::abi::spec::CSiftAggSpec;
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
+use crate::consts::INT8OID;
 use crate::gpu::query_api::sift_agg_gpu_topn_forced;
+use crate::group::topk::CSiftAggTopKItem;
+use crate::guard::run_ffi;
+use crate::host::sift_agg_input_attno;
 use crate::host::{
     agg_node_alone, agg_node_has_param, sift_agg_add_path, sift_agg_base_lead_att,
     sift_agg_base_rel_ok, sift_agg_clause_prune, sift_agg_fetch_cost, sift_agg_group_methods,
@@ -41,13 +28,17 @@ use crate::host::{
 };
 use crate::par::path::sift_agg_par_rows_serial_why;
 use crate::pg::externs::work_mem;
-use crate::vexpr::host::sift_agg_col_order_ok;
-
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::topn::plan::*;
-
+use crate::vexpr::host::sift_agg_col_order_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_vec::VEC_LEN;
 fn leading_key_clustered(p: &TopNPlan) -> Result<f64, SiftError> {
     let att = i32::from(p.spec.key[0].attno);
-    // SAFETY: checks sorted_by or falls back to `sift_agg_var_clustered`.
     unsafe {
         if c_try(|| sift_agg_col_order_ok(p.spec.key[0].typid, p.spec.collation[0], true))?
             && c_try(|| {
@@ -59,20 +50,16 @@ fn leading_key_clustered(p: &TopNPlan) -> Result<f64, SiftError> {
         c_try(|| sift_agg_var_clustered(p.root.cast(), p.lead, 0))
     }
 }
-
 fn keyexprs(spec: &CSiftAggTopNSpec) -> Result<*mut c_void, SiftError> {
     let mut l: *mut c_void = ptr::null_mut();
     for k in 0..(spec.nkeys as usize) {
         if !spec.keyexpr[k].is_null() {
-            // SAFETY: `lappend` runs under `c_try`.
             l = unsafe { c_try(|| lappend(l.cast(), spec.keyexpr[k]))?.cast() };
         }
     }
     Ok(l)
 }
-
 fn index_walk_rows(p: &TopNPlan, k: f64, allow_quals: bool) -> Result<f64, SiftError> {
-    // SAFETY: queries `order->walk_rows` if available.
     unsafe {
         let order = if p.spec.is_table {
             ptr::null()
@@ -113,9 +100,7 @@ fn index_walk_rows(p: &TopNPlan, k: f64, allow_quals: bool) -> Result<f64, SiftE
         c_try(|| wf(&raw const walk, sel))
     }
 }
-
 fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
-    // SAFETY: computes tournament path cost matching `index_total`.
     unsafe {
         let rf = node_fields(17, p.rel)?;
         let rel_rows = f64::from_bits(rf[5]);
@@ -188,9 +173,7 @@ fn index_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
             + off_cost)
     }
 }
-
 fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
-    // SAFETY: computes blocksort fallback Top-N path cost.
     unsafe {
         let rf = node_fields(17, p.rel)?;
         let rel_rows = f64::from_bits(rf[5]);
@@ -215,8 +198,7 @@ fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
         }
         let kexprs = keyexprs(&p.spec)?;
         let keys_pt = f64::from_bits(plan_op(4, &[p_u64(kexprs), p_u64(p.root)])?[0]);
-        let mut open = 0.0f64;
-        let mut scan = 0.0f64;
+        let (mut open, mut scan) = (0.0f64, 0.0f64);
         c_try(|| {
             sift_agg_source_scan_price(p.root, p.rel, p.src, 0, &raw mut open, &raw mut scan)
         })?;
@@ -244,9 +226,7 @@ fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> {
             + (cpu_tuple_cost + if payload { fetch } else { 0.0 }) * page)
     }
 }
-
 unsafe fn topn_spec_pack(s: *const CSiftAggTopNSpec) -> Result<*mut PgList, SiftError> {
-    // SAFETY: packs `SiftAggTopNSpec` into 2-element PG `List`.
     unsafe {
         let sp = &*s;
         let mut l: *mut c_void = ptr::null_mut();
@@ -296,9 +276,7 @@ unsafe fn topn_spec_pack(s: *const CSiftAggTopNSpec) -> Result<*mut PgList, Sift
         c_try(|| lappend(lappend(ptr::null_mut(), l), rest))
     }
 }
-
 pub unsafe fn sift_agg_topn_spec_unpack(l: *const PgList) -> *mut CSiftAggTopNSpec {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let ints = list_nth_ptr(l, 0);
@@ -338,9 +316,7 @@ pub unsafe fn sift_agg_topn_spec_unpack(l: *const PgList) -> *mut CSiftAggTopNSp
         })
     }
 }
-
 fn topn_add_path(p: &mut TopNPlan) -> Result<(), SiftError> {
-    // SAFETY: prices and registers Sift Top-N CustomPath.
     unsafe {
         let rf = node_fields(17, p.rel)?;
         let rel_rows = f64::from_bits(rf[5]);
@@ -393,7 +369,6 @@ fn topn_add_path(p: &mut TopNPlan) -> Result<(), SiftError> {
         })
     }
 }
-
 unsafe fn topn_under(mut p: *mut c_void) -> Result<*mut c_void, SiftError> {
     if node_tag(p.cast()) == PWT_TAG_PROJECTIONPATH {
         p = u64_p(node_fields(16, p)?[3]);
@@ -402,7 +377,6 @@ unsafe fn topn_under(mut p: *mut c_void) -> Result<*mut c_void, SiftError> {
         return Ok(ptr::null_mut());
     }
     let mth: *const c_void = u64_p(node_fields(16, p)?[3]);
-    // SAFETY: `sift_agg_group_methods` is infallible.
     let grp_mth = unsafe { sift_agg_group_methods() };
     Ok(if ptr::eq(mth, methods_ptr(2)) || ptr::eq(mth, grp_mth) {
         p
@@ -410,12 +384,10 @@ unsafe fn topn_under(mut p: *mut c_void) -> Result<*mut c_void, SiftError> {
         ptr::null_mut()
     })
 }
-
 unsafe fn offset_spec(cp: *const c_void, offset: *mut c_void) -> Result<*mut PgList, SiftError> {
     let pe = node_fields(16, cp)?;
     let mth: *const c_void = u64_p(pe[3]);
     let priv_: *const PgList = u64_p(pe[5]);
-    // SAFETY: unpacks and updates `skips_offset` or `rows->skip`.
     unsafe {
         if ptr::eq(mth, methods_ptr(2)) {
             let topn = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0).cast()))?;
@@ -435,11 +407,9 @@ unsafe fn offset_spec(cp: *const c_void, offset: *mut c_void) -> Result<*mut PgL
         }
     }
 }
-
 unsafe fn push_offsets(final_rel: *mut c_void) -> Result<(), SiftError> {
     let plist: *const c_void = u64_p(node_fields(18, final_rel)?[2]);
     let n = list_len(plist.cast());
-    // SAFETY: pushes standalone OFFSET into underlying Top-N CustomPath.
     unsafe {
         for i in 0..n {
             let path = list_nth_ptr(plist.cast(), i);
@@ -490,7 +460,6 @@ unsafe fn push_offsets(final_rel: *mut c_void) -> Result<(), SiftError> {
     }
     Ok(())
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topn_upper_paths(
     root: *mut HostPlannerInfo,
@@ -499,7 +468,6 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
     output_rel: *mut HostRelOptInfo,
     _extra: *mut c_void,
 ) {
-    // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             if stage == PG_UPPERREL_FINAL {
@@ -577,7 +545,6 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
         });
     }
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_plan_path(
     root: *mut HostPlannerInfo,
@@ -589,7 +556,6 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_plan_path(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: runs inside `run_ffi`.
     unsafe {
         run_ffi(err, || {
             let priv_: *const PgList = u64_p(node_fields(16, best)?[5]);

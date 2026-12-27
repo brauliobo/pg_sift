@@ -16,7 +16,6 @@ pub const UNNEST_GROUPS: u32 = 2;
 pub const NO_GATHER: u32 = u32::MAX;
 pub const INNER_VARNO: u32 = u32::MAX;
 pub const DEFAULT_COLLATION: u32 = 100;
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct HybridScan {
@@ -36,7 +35,6 @@ pub struct HybridScan {
     pub heap_decide: bool,
     pub quals: *const c_void,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct ScanArm {
@@ -46,7 +44,6 @@ pub struct ScanArm {
     pub gate: *const c_void,
     pub star: *mut c_void,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct PathBound {
@@ -54,7 +51,6 @@ pub struct PathBound {
     pub slot: c_int,
     pub value: f64,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct UnnestColumn {
@@ -62,7 +58,6 @@ pub struct UnnestColumn {
     pub month: bool,
     pub nan_refused: bool,
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct UnnestLayout {

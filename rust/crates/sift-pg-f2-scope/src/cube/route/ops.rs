@@ -1,30 +1,18 @@
 use super::*;
-
-/// FFI callback helper for `route_member`.
-///
-/// # Safety
-/// `arg` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_route_member(
     arg: *mut SiftRouteViewC,
     at: u32,
     out: *mut SiftScopeMemberSpanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `arg` is `SiftRouteViewC`.
     unsafe { route_member_inner(&*(arg), at, &mut *out, err) }
 }
-
-/// FFI callback helper for `route_ordinal`.
-///
-/// # Safety
-/// `arg` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_route_ordinal(
     arg: *mut SiftRouteViewC,
     pos: u64,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = &*(arg);
         let k = match get_u32(v.s, pos * 4, 0, err) {
@@ -42,18 +30,12 @@ pub unsafe fn sift_rs_f2a_route_ordinal(
         SiftStatus::Ok
     }
 }
-
-/// FFI callback helper for `route_key`.
-///
-/// # Safety
-/// `arg` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_route_key(
     arg: *mut SiftRouteViewC,
     pos: u32,
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = &*(arg);
         match get_i64(v.s, v.keys, pos, err) {
@@ -65,7 +47,6 @@ pub unsafe fn sift_rs_f2a_route_key(
         }
     }
 }
-
 pub(crate) unsafe fn ent_route_view_homes_inner(
     v: &SiftRouteViewC,
     at: u32,
@@ -74,7 +55,6 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
     count_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut span = SiftScopeMemberSpanC::default();
         crate::try_status!(route_member_inner(v, at, &mut span, err));
@@ -101,7 +81,6 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
         SiftStatus::Ok
     }
 }
-
 pub(crate) unsafe fn ent_route_lookup_inner(
     section: *const SiftScopeSectionC,
     entity_id: i64,
@@ -110,7 +89,6 @@ pub(crate) unsafe fn ent_route_lookup_inner(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = 0;
         let mut v = SiftRouteViewC::default();
@@ -121,8 +99,7 @@ pub(crate) unsafe fn ent_route_lookup_inner(
         if !ok || v.h.nentities == 0 {
             return SiftStatus::Ok;
         }
-        let mut lo = 0u32;
-        let mut hi = v.h.nfences;
+        let (mut lo, mut hi) = (0u32, v.h.nfences);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let fv = match get_i64(v.s, v.fences, mid, err) {
@@ -158,7 +135,6 @@ pub(crate) unsafe fn ent_route_lookup_inner(
         SiftStatus::Ok
     }
 }
-
 unsafe fn meta_route_info(
     m: *const c_void,
 ) -> (
@@ -169,7 +145,6 @@ unsafe fn meta_route_info(
 ) {
     let (mut ent_route, mut member_keys, mut pair_ckpt_v2, mut flags) =
         (ptr::null(), ptr::null(), ptr::null(), 0u32);
-    // SAFETY: queries route sections from `SiftScopeMeta`.
     unsafe {
         sift_f2a_meta_route_info(
             m.cast(),
@@ -181,11 +156,6 @@ unsafe fn meta_route_info(
     }
     (ent_route, member_keys, pair_ckpt_v2, flags)
 }
-
-/// FFI entrypoint for `sift_scope_ent_route`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_ent_route(
     m: *const c_void,
     entity_id: i64,
@@ -195,28 +165,23 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
     kind_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: queries route sections.
-    let (ent_route, _, _, _) = unsafe { meta_route_info(m) };
-    let mut n = 0u32;
-    // SAFETY: looks up entity in `ent_route`.
-    let st = unsafe { ent_route_lookup_inner(ent_route, entity_id, homes, max, &mut n, err) };
-    if st.is_ok() {
-        *nhomes = n;
-        *kind_out = if n == 0 {
-            0
-        } else if n == 1 {
-            1
-        } else {
-            2
-        };
+    unsafe {
+        let (ent_route, _, _, _) = meta_route_info(m);
+        let mut n = 0u32;
+        let st = ent_route_lookup_inner(ent_route, entity_id, homes, max, &mut n, err);
+        if st.is_ok() {
+            *nhomes = n;
+            *kind_out = if n == 0 {
+                0
+            } else if n == 1 {
+                1
+            } else {
+                2
+            };
+        }
+        st
     }
-    st
 }
-
-/// FFI entrypoint for `sift_scope_member_keys`.
-///
-/// # Safety
-/// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_member_keys(
     m: *const c_void,
     member: i64,
@@ -225,29 +190,26 @@ pub unsafe fn sift_rs_f2a_scope_member_keys(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: queries route sections.
-    let (_, member_keys, pair_ckpt_v2, _) = unsafe { meta_route_info(m) };
-    // SAFETY: `pair_ckpt_v2` is valid.
-    if unsafe { (*pair_ckpt_v2).len } > 0 {
-        // SAFETY: delegates to `sift_pck2_lookup` via `SIFT_HOST_TRY`.
-        return unsafe {
-            sift_f2a_pck2_lookup(pair_ckpt_v2.cast::<c_void>(), member, keys, max, out, err)
-        };
+    unsafe {
+        let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m);
+        if (*pair_ckpt_v2).len > 0 {
+            return sift_f2a_pck2_lookup(
+                pair_ckpt_v2.cast::<c_void>(),
+                member,
+                keys,
+                max,
+                out,
+                err,
+            );
+        }
+        ent_route_lookup_inner(member_keys, member, keys, max, &mut *out, err)
     }
-    // SAFETY: looks up in `member_keys`.
-    unsafe { ent_route_lookup_inner(member_keys, member, keys, max, &mut *out, err) }
 }
-
-/// FFI entrypoint for `sift_scope_member_keys_exact`.
-///
-/// # Safety
-/// `m` and `exact_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
     m: *const c_void,
     exact_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (_, member_keys, pair_ckpt_v2, flags) = meta_route_info(m);
         if (*pair_ckpt_v2).len > 0 {
@@ -258,7 +220,6 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
             Ok(true) => {
                 *exact_out =
                     (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || (flags & SIFT_SMETA_MULTISET) == 0;
-
                 SiftStatus::Ok
             }
             Ok(false) => {
@@ -269,45 +230,34 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
         }
     }
 }
-
-/// FFI entrypoint for `sift_scope_ent_route_gen`.
-///
-/// # Safety
-/// `m`, `max_part_gen`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
     m: *const c_void,
     max_part_gen: &mut u64,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: queries route sections.
-    let (ent_route, _, _, _) = unsafe { meta_route_info(m) };
-    let mut v = SiftRouteViewC::default();
-    // SAFETY: opens `ent_route` view.
-    match unsafe { ent_route_view_open_inner(ent_route, &mut v, err) } {
-        Ok(true) => {
-            *max_part_gen = v.h.max_part_gen;
-            *ok_out = true;
-            SiftStatus::Ok
+    unsafe {
+        let (ent_route, _, _, _) = meta_route_info(m);
+        let mut v = SiftRouteViewC::default();
+        match ent_route_view_open_inner(ent_route, &mut v, err) {
+            Ok(true) => {
+                *max_part_gen = v.h.max_part_gen;
+                *ok_out = true;
+                SiftStatus::Ok
+            }
+            Ok(false) => {
+                *ok_out = false;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Ok(false) => {
-            *ok_out = false;
-            SiftStatus::Ok
-        }
-        Err(st) => st,
     }
 }
-
-/// FFI entrypoint for `sift_scope_member_pairmap`.
-///
-/// # Safety
-/// `m` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_member_pairmap(
     m: *const c_void,
     out: *mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out = ptr::null_mut();
         let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m);
@@ -320,10 +270,8 @@ pub unsafe fn sift_rs_f2a_scope_member_pairmap(
             Ok(false) => return SiftStatus::Ok,
             Err(st) => return st,
         }
-        let mut npairs = u64::from(v.h.nentities);
-        let mut nsingle = v.h.nentities;
-        let mut has_multi = false;
-        let mut first_multi = 0i64;
+        let (mut npairs, mut nsingle) = (u64::from(v.h.nentities), v.h.nentities);
+        let (mut has_multi, mut first_multi) = (false, 0i64);
         if v.h.noverflow > 0 {
             for i in 0..v.h.nentities {
                 let mut span = SiftScopeMemberSpanC::default();
@@ -340,7 +288,6 @@ pub unsafe fn sift_rs_f2a_scope_member_pairmap(
                 }
             }
         }
-
         sift_f2a_route_init_probe(
             &v,
             npairs,

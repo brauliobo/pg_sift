@@ -1,13 +1,9 @@
-//! Thin C-ABI FFI adapter for impact estimation (`f2b_pg_hooks2.c`) and the input slice budget (`f2b_pg_hooks7.c`).
-
+use super::impact_members::CSiftScopeImpactPlan;
+use crate::guard::opt_slice;
 use sift_f2_scope_store::hooks_exec::{
     ImpactPartInfo, InputSliceSummary, apply_pair_impact, compute_base_impact,
     input_slice_accum_part, plan_input_slice_take,
 };
-
-use super::impact_members::CSiftScopeImpactPlan;
-use crate::guard::opt_slice;
-
 /// FFI mirror of `ImpactPartInfo`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -21,7 +17,6 @@ pub struct ImpactPartInfoC {
     pub has_col_delta: bool,
     pub pad: [u8; 7],
 }
-
 /// FFI mirror of `InputSliceSummary`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -36,11 +31,6 @@ pub struct InputSliceAccC {
     pub multi_part_ids: bool,
     pub pad: [u8; 7],
 }
-
-/// Computes base-part impact metrics into `out` (`f2b_plan_base_impact`).
-///
-/// # Safety
-/// Slices cover declared lengths; `out` is writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_impact_base(
     all_added: *const u64,
@@ -57,7 +47,6 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
     ledger_first_nbytes: u64,
     out: *mut CSiftScopeImpactPlan,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (all_sl, dirty_sl, p_sl) = (
             opt_slice(all_added, nall as usize),
@@ -100,7 +89,6 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
             meta_hdr_bytes,
             ledger_first_nbytes,
         );
-
         let o = &mut *out;
         o.dirty_parts += res.dirty_parts;
         o.dirty_granules += res.dirty_granules;
@@ -109,11 +97,6 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
         o.metadata_only_handoff |= res.metadata_only_handoff;
     }
 }
-
-/// Applies pair-edit impact onto `out` (`sift_f2b_hook_impact_plan_run`).
-///
-/// # Safety
-/// `out` must be writable.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_impact_pair(
     out: *mut CSiftScopeImpactPlan,
@@ -127,7 +110,6 @@ pub(crate) unsafe fn sift_rs_f2b_impact_pair(
     total_linked_rows: u64,
     total_derived_bytes: u64,
 ) {
-    // SAFETY: `out` is valid and writable.
     unsafe {
         let o = &mut *out;
         o.pairs_dirty = true;
@@ -158,11 +140,6 @@ pub(crate) unsafe fn sift_rs_f2b_impact_pair(
         o.est_rewrite_bytes = eb;
     }
 }
-
-/// Computes budget slice take count and byte total (`sift_f2b_hook_input_slice_budget_run`).
-///
-/// # Safety
-/// `nbytes` covers `nparts`; `bytes_out` is writable.
 pub(crate) unsafe fn sift_rs_f2b_input_slice_take(
     nbytes: *const u64,
     nparts: u32,
@@ -170,15 +147,11 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_take(
     cap: u64,
     bytes_out: &mut u64,
 ) -> u32 {
-    // SAFETY: `nbytes` covers `nparts`.
     let sl = unsafe { opt_slice(nbytes, nparts as usize) };
     let (take, bytes) = plan_input_slice_take(sl, blcksz, cap);
     *bytes_out = bytes;
     take
 }
-
-/// Accumulates one sliced input part into `acc` and returns its base granule offset.
-///
 pub(crate) fn sift_rs_f2b_input_slice_accum(
     a: &mut InputSliceAccC,
     part_gen: u64,

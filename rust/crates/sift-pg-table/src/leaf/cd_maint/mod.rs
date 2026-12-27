@@ -1,21 +1,6 @@
-//! Direct Rust replacement for `src/host_pg/table_f2_cd_maint_pg.c` (col_delta
-//! mapcache host hooks, flush/relocate/fallback, and delta writer ops).
-
 use crate::common::{SyncCacheKind, sift_f2_invalidator_register};
 use crate::host::{sift_f2_gbuf_unhold, sift_horizon, sift_part_appends};
 mod flush;
-pub use crate::leaf::cd_maint::flush::*;
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftPartitionEntry;
-use sift_host::SiftError;
-
 use crate::cd::api::{sift_col_delta_disk_append_in_place, sift_col_delta_sorted_gens};
 use crate::cd::api_io::sift_col_delta_stage_event;
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
@@ -34,6 +19,7 @@ use crate::cd::mapcache::{
 use crate::cd::watch::CSiftColDeltaWatchRead;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::SNAPSHOT_MVCC;
+use crate::common::{SIFT_PAGE_HDR_SIZE, SIFT_XSTAT_COMMITTED};
 use crate::f2::api_dml_scan::sift_tbl_f2_publish_staged;
 use crate::f2::api_slot_vac::sift_tbl_f2_store_locked_row;
 use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
@@ -56,41 +42,36 @@ use crate::host::{
     sift_stage_delete_sub, sift_stage_has_pending, sift_stage_host_dropped, sift_stage_host_staged,
     sift_subxact_callback, sift_xact_callback, sift_xid_cache_status, store_open_impl,
 };
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::cd_disk::CSiftColDeltaPatch;
-use crate::leaf::cd_disk::DiskChainRs;
-use crate::leaf::cd_disk::cd_anchor_has_chain;
-use crate::leaf::cd_disk::cd_anchor_sane;
-use crate::leaf::cd_disk::cd_disk_release_and_free;
-use crate::leaf::cd_disk::sift_col_delta_disk_writer;
-use crate::leaf::cd_disk::sift_col_delta_watch_read_safe;
-use crate::leaf::cd_exec::CSiftColDeltaOps;
-use crate::leaf::cd_exec::sift_col_delta_ops_init;
-use crate::leaf::cd_exec::sift_col_delta_ops_make;
-use crate::leaf::cd_op;
-use crate::leaf::d_op;
+use crate::leaf::cd_disk::{
+    CSiftColDeltaPatch, DiskChainRs, cd_anchor_has_chain, cd_anchor_sane, cd_disk_release_and_free,
+    sift_col_delta_disk_writer, sift_col_delta_watch_read_safe,
+};
+use crate::leaf::cd_exec::{CSiftColDeltaOps, sift_col_delta_ops_init, sift_col_delta_ops_make};
+pub use crate::leaf::cd_maint::flush::*;
 use crate::leaf::dml::dml_rel_ctx;
-use crate::leaf::hold_gbuf_try;
-use crate::leaf::lock_op;
-use crate::leaf::sift_f2_pg_gate;
-use crate::leaf::sift_f2_pg_rel_info;
-use crate::leaf::sift_f2_pg_snap_info;
-use crate::leaf::sift_f2_pg_top_xact_cx;
-use crate::leaf::sift_f2_pg_xid_flags;
+use crate::leaf::{
+    CSiftF2PgIo, cd_op, d_op, hold_gbuf_try, lock_op, sift_f2_pg_gate, sift_f2_pg_rel_info,
+    sift_f2_pg_snap_info, sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
+};
 use crate::lock::row::sift_tbl_f2_record_update;
 use crate::row::orch::row_state_at_inner;
 use crate::types::{
     CCacheKind, CSiftColDeltaStage, CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView,
     CSiftPartitionEntry, CSiftStageColDelta, CSiftTblVis, CStageBy, StructReadGuard,
 };
-use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
-use sift_pg_base::c::sift_host_alloc;
-use sift_pg_base::c::sift_host_free;
-use sift_pg_core::sys::common::CFullTransactionId;
-
-use crate::common::{SIFT_PAGE_HDR_SIZE, SIFT_XSTAT_COMMITTED};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
+use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::wire::SiftPartitionEntry;
+use sift_host::SiftError;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAX_PAGES;
+use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
+use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_core::sys::common::CFullTransactionId;
 const SIFT_COL_DELTA_FOLD_MAX_PAGES: u16 = 16;
 const SIFT_F2_GATE_COL_DELTA: c_int = 14;
 const SIFT_F2_GATE_COL_DELTA_RUN: c_int = 16;
@@ -103,7 +84,6 @@ use sift_pg_base::abi::consts::{
 use sift_pg_base::abi::consts_shared::SIFT_MK_COMPACT_L2;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_RETRY_TRIES;
-
 #[repr(C)]
 struct McNewsPrefix {
     vis: *mut CSiftTblVis,
@@ -111,9 +91,7 @@ struct McNewsPrefix {
     _sk_fn: *mut c_void,
     settled_through: u32,
 }
-
 use sift_table_f2::col_delta::chain::index_max_pages;
-
 static MC_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     name: c"table_f2_col_delta_map_cache".as_ptr(),
     oldest: Some(sift_rs_mc_oldest),
@@ -123,17 +101,13 @@ static MC_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     bytes: None,
     ctx: ptr::null_mut(),
 });
-
 unsafe extern "C" fn mc_xact_cb(ev: c_int, _arg: *mut c_void) {
     sift_rs_mc_xact_event(ev, false);
 }
-
 unsafe extern "C" fn mc_subxact_cb(ev: c_int, _s: u32, _p: u32, _arg: *mut c_void) {
     sift_rs_mc_xact_event(ev, true);
 }
-
 /* ---- Mapcache hooks (`cd_mapcache.rs`, `cd_maint_orch.rs`) ---- */
-
 pub unsafe fn mc_register_hooks() {
     unsafe {
         sift_cache_register(&MC_KIND.0);
@@ -142,11 +116,9 @@ pub unsafe fn mc_register_hooks() {
         sift_subxact_callback(Some(mc_subxact_cb), ptr::null_mut());
     }
 }
-
 pub fn mc_cache_commit() -> bool {
     unsafe { sift_cache_commit() }
 }
-
 pub unsafe fn mc_xid_in_snap(x: u32, v_p: *mut c_void) -> bool {
     let v = unsafe { &*v_p.cast::<CSiftTblVis>() };
     let mut io = CSiftF2PgIo {
@@ -158,7 +130,6 @@ pub unsafe fn mc_xid_in_snap(x: u32, v_p: *mut c_void) -> bool {
     let _ = cd_op(8, &mut io);
     io.b0
 }
-
 pub unsafe fn mc_xid_settled_status(
     v_p: *mut c_void,
     x: u32,
@@ -167,33 +138,34 @@ pub unsafe fn mc_xid_settled_status(
     xs: &mut c_int,
     ab: &mut bool,
 ) {
-    let v = unsafe { &mut *v_p.cast::<CSiftTblVis>() };
-    let fl = unsafe { sift_f2_pg_xid_flags(x) };
-    let is_cur = (fl & 1) != 0;
-    *cur = is_cur;
-    if v.xc.is_mvcc {
-        let st = unsafe { sift_xid_cache_status(ptr::from_mut(&mut v.xc), x) };
-        let did_abort = if st != SIFT_XSTAT_COMMITTED {
-            let mut aio = CSiftF2PgIo {
-                a: 2,
-                b: x,
-                ..Default::default()
+    unsafe {
+        let v = &mut *v_p.cast::<CSiftTblVis>();
+        let fl = sift_f2_pg_xid_flags(x);
+        let is_cur = (fl & 1) != 0;
+        *cur = is_cur;
+        if v.xc.is_mvcc {
+            let st = sift_xid_cache_status(ptr::from_mut(&mut v.xc), x);
+            let did_abort = if st != SIFT_XSTAT_COMMITTED {
+                let mut aio = CSiftF2PgIo {
+                    a: 2,
+                    b: x,
+                    ..Default::default()
+                };
+                let _ = cd_op(8, &mut aio);
+                aio.b0
+            } else {
+                false
             };
-            let _ = cd_op(8, &mut aio);
-            aio.b0
+            *ip = false;
+            *xs = st;
+            *ab = did_abort;
         } else {
-            false
-        };
-        *ip = false;
-        *xs = st;
-        *ab = did_abort;
-    } else {
-        *ip = if is_cur { false } else { (fl & 2) != 0 };
-        *xs = 0;
-        *ab = false;
+            *ip = if is_cur { false } else { (fl & 2) != 0 };
+            *xs = 0;
+            *ab = false;
+        }
     }
 }
-
 pub unsafe fn mc_map_ref_checked(pm: *mut c_void, ng: u32, o: *mut *mut c_void) -> bool {
     if !pm.is_null() {
         let mut p_ng = 0u32;
@@ -206,25 +178,23 @@ pub unsafe fn mc_map_ref_checked(pm: *mut c_void, ng: u32, o: *mut *mut c_void) 
     unsafe { *o = crate::leaf::col_delta_part_map_ref(pm) };
     true
 }
-
 pub unsafe fn mc_map_ref(pm: *mut c_void) -> *mut c_void {
     unsafe { crate::leaf::col_delta_part_map_ref(pm) }
 }
-
 pub unsafe fn mc_req_info_try(
     rel: *mut HostRel,
     e_p: *const c_void,
     v_p: *mut c_void,
     o_p: *mut CMapCacheReqInfo,
 ) -> Result<(), sift_host::SiftError> {
-    let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
-    let v = unsafe { &*v_p.cast::<CSiftTblVis>() };
-    let mut loc = CRelFileLocator::default();
-    let (mut rh, mut rfl) = (0u32, 0u8);
-    unsafe { sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), &mut rh, &mut rfl) };
-    let mut snap_ty = 0i32;
-    let (mut xmin, mut xmax) = (0u32, 0u32);
     unsafe {
+        let e = &*e_p.cast::<CSiftPartitionEntry>();
+        let v = &*v_p.cast::<CSiftTblVis>();
+        let mut loc = CRelFileLocator::default();
+        let (mut rh, mut rfl) = (0u32, 0u8);
+        sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), &mut rh, &mut rfl);
+        let mut snap_ty = 0i32;
+        let (mut xmin, mut xmax) = (0u32, 0u32);
         sift_f2_pg_snap_info(
             v.snap.cast(),
             &mut snap_ty,
@@ -232,16 +202,14 @@ pub unsafe fn mc_req_info_try(
             &mut xmin,
             &mut xmax,
             ptr::null_mut(),
-        )
-    };
-    let is_mvcc = snap_ty == SNAPSHOT_MVCC;
-    let mut sio = CSiftF2PgIo {
-        a: 0,
-        p1: v.snap.cast(),
-        ..Default::default()
-    };
-    cd_op(8, &mut sio)?;
-    unsafe {
+        );
+        let is_mvcc = snap_ty == SNAPSHOT_MVCC;
+        let mut sio = CSiftF2PgIo {
+            a: 0,
+            p1: v.snap.cast(),
+            ..Default::default()
+        };
+        cd_op(8, &mut sio)?;
         *o_p = CMapCacheReqInfo {
             loc: sift_shm::RelFileLocator {
                 spc_oid: loc.spc_oid,
@@ -268,27 +236,28 @@ pub unsafe fn mc_req_info_try(
             cache_limit: sift_cache_limit_bytes(),
             scan_bytes: sift_cache_scan_bytes(),
         };
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn mc_tail_info_try(
     rel: *mut HostRel,
     e_p: *const c_void,
     vt_p: *const c_void,
     o_p: *mut CMapTailInfo,
 ) -> Result<(), sift_host::SiftError> {
-    let mut tv: CSiftPartTailView = unsafe { zeroed() };
-    if !vt_p.is_null() {
-        tv = unsafe { *vt_p.cast::<CSiftPartTailView>() };
-    } else {
-        part_tail_read_inner(rel, unsafe { &*e_p.cast::<SiftPartitionEntry>() }, unsafe {
-            &mut *ptr::from_mut(&mut tv)
-        })?;
-    }
-    let anc: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
-    let ok = cd_anchor_sane(&anc) && cd_anchor_has_chain(&anc);
     unsafe {
+        let mut tv: CSiftPartTailView = zeroed();
+        if !vt_p.is_null() {
+            tv = *vt_p.cast::<CSiftPartTailView>();
+        } else {
+            part_tail_read_inner(
+                rel,
+                &*e_p.cast::<SiftPartitionEntry>(),
+                &mut *ptr::from_mut(&mut tv),
+            )?;
+        }
+        let anc: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&tv.col_delta).cast());
+        let ok = cd_anchor_sane(&anc) && cd_anchor_has_chain(&anc);
         *o_p = CMapTailInfo {
             has_col_delta: tv.has_col_delta,
             anchor_ok: ok,
@@ -296,28 +265,23 @@ pub unsafe fn mc_tail_info_try(
             tail_blk: tv.tail_blk,
             tail_seq: tv.tail_seq,
         };
+        Ok(())
     }
-    Ok(())
 }
-
 pub fn cd_is_serializable() -> bool {
     let mut env = crate::leaf::CSiftF2PgIo::default();
     let _ = cd_op(1, &mut env);
     env.b0
 }
-
 pub fn cd_mem_trim(b: usize) {
     sift_mem_trim_if_free(b);
 }
-
 pub fn cd_mem_release_os(b: usize) {
     sift_mem_release_os(b);
 }
-
 pub fn cd_collector_new() -> *mut c_void {
     sift_col_delta_collector_new().cast()
 }
-
 pub unsafe fn cd_mc_map_with_try(
     base: *mut c_void,
     goes: bool,
@@ -340,16 +304,14 @@ pub unsafe fn cd_mc_map_with_try(
     }
     Ok(())
 }
-
 unsafe extern "C" fn mc_s_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> bool {
-    let n = unsafe { &mut *ctx.cast::<McNewsPrefix>() };
-    if !unsafe { sift_rs_tbl_f2_delta_visible(n.vis.cast(), x, cid) } {
-        return false;
-    }
-    if x >= 3 {
-        let mut snap_ty = 0i32;
-        let mut xmin = 0u32;
-        unsafe {
+    unsafe {
+        let n = &mut *ctx.cast::<McNewsPrefix>();
+        if !sift_rs_tbl_f2_delta_visible(n.vis.cast(), x, cid) {
+            return false;
+        }
+        if x >= 3 {
+            let (mut snap_ty, mut xmin) = (0i32, 0u32);
             sift_f2_pg_snap_info(
                 (*n.vis).snap.cast(),
                 &mut snap_ty,
@@ -358,16 +320,15 @@ unsafe extern "C" fn mc_s_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> bool {
                 ptr::null_mut(),
                 ptr::null_mut(),
             );
-        }
-        if snap_ty != SNAPSHOT_MVCC || (x.wrapping_sub(xmin) as i32) < 0 {
-            if n.settled_through == 0 || (x.wrapping_sub(n.settled_through) as i32) > 0 {
-                n.settled_through = x;
+            if snap_ty != SNAPSHOT_MVCC || (x.wrapping_sub(xmin) as i32) < 0 {
+                if n.settled_through == 0 || (x.wrapping_sub(n.settled_through) as i32) > 0 {
+                    n.settled_through = x;
+                }
             }
         }
+        true
     }
-    true
 }
-
 pub unsafe fn cd_mc_vis_init(
     ops: *mut c_void,
     tail_ops: *mut c_void,
@@ -379,7 +340,6 @@ pub unsafe fn cd_mc_vis_init(
         sift_col_delta_ops_init(tail_ops.cast::<CSiftColDeltaOps>(), vis);
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_mc_watch_read_try(
     rel: *mut HostRel,
@@ -394,24 +354,22 @@ pub unsafe fn cd_mc_watch_read_try(
     r: *mut CSiftColDeltaWatchRead,
     out_adv: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let use_direct = !vt.is_null()
-        && (ver == 0 || !unsafe { (*vt.cast::<CSiftPartTailView>()).cd_entries }.is_null());
-    let adv = if use_direct {
-        let ents = unsafe { (*vt.cast::<CSiftPartTailView>()).cd_entries };
-        unsafe {
+    unsafe {
+        let use_direct = !vt.is_null()
+            && (ver == 0 || !((*vt.cast::<CSiftPartTailView>()).cd_entries).is_null());
+        let adv = if use_direct {
+            let ents = (*vt.cast::<CSiftPartTailView>()).cd_entries;
             sift_col_delta_watch_read(rel, e, a, ents.cast(), ver, w, pr, v as *mut c_void, arg, r)
-        }
-    } else {
-        unsafe { sift_col_delta_watch_read_safe(rel, e.cast(), a, w, pr, v as *mut c_void, arg, r) }
-    };
-    unsafe { *out_adv = adv };
-    Ok(())
+        } else {
+            sift_col_delta_watch_read_safe(rel, e.cast(), a, w, pr, v as *mut c_void, arg, r)
+        };
+        *out_adv = adv;
+        Ok(())
+    }
 }
-
 pub unsafe fn cd_page_chain_pages(pg: *const c_char) -> c_int {
     c_int::from(unsafe { *pg.byte_add(SIFT_PAGE_HDR_SIZE + 18).cast::<u16>() })
 }
-
 pub unsafe fn cd_pm_info(pm: *const c_void, ng: &mut u32, bytes: &mut usize) {
     let mut io = CSiftF2PgIo {
         a: 14,
@@ -422,7 +380,6 @@ pub unsafe fn cd_pm_info(pm: *const c_void, ng: &mut u32, bytes: &mut usize) {
     *ng = io.b;
     *bytes = io.u1 as usize;
 }
-
 pub unsafe fn cd_vt_entries(vt: *const c_void) -> *const CSiftColDeltaDirEntry {
     if vt.is_null() {
         ptr::null()
@@ -430,7 +387,6 @@ pub unsafe fn cd_vt_entries(vt: *const c_void) -> *const CSiftColDeltaDirEntry {
         unsafe { (*vt.cast::<CSiftPartTailView>()).cd_entries.cast() }
     }
 }
-
 pub unsafe fn cdf_stage_rs(
     txn: *mut sift_abi::HostTransactionStage,
     p: u64,
@@ -494,7 +450,6 @@ pub unsafe fn cdf_stage_rs(
     unsafe { sift_stage_host_staged(txn, bytes) };
     Ok(())
 }
-
 pub unsafe fn cdf_subxact_rs(
     txn: *mut sift_abi::HostTransactionStage,
     sub: u32,
@@ -523,7 +478,6 @@ pub unsafe fn cdf_subxact_rs(
     }
     Ok(())
 }
-
 pub unsafe fn cdf_finish_rs(txn: *mut sift_abi::HostTransactionStage) -> Result<(), SiftError> {
     let mut sio = CSiftF2PgIo {
         a: 15,
@@ -545,7 +499,6 @@ pub unsafe fn cdf_finish_rs(txn: *mut sift_abi::HostTransactionStage) -> Result<
     sift_mem_trim_if_free(128 * 1024);
     Ok(())
 }
-
 pub unsafe fn cdf_flush_rs(
     rel: *mut HostRel,
     txn: *mut sift_abi::HostTransactionStage,
@@ -603,7 +556,6 @@ pub unsafe fn cdf_flush_rs(
     unsafe { sift_stage_host_dropped(txn, cd.bytes) };
     Ok(())
 }
-
 pub unsafe fn cdf_stage_event_try(
     rel: *mut HostRel,
     st: *mut sift_abi::HostTransactionStage,
@@ -611,16 +563,16 @@ pub unsafe fn cdf_stage_event_try(
     sub: u32,
     par: u32,
 ) -> Result<(), sift_host::SiftError> {
-    match ev {
-        0 | 1 | 2 => unsafe { cdf_flush_rs(rel, st, ev == 0, ev == 2) },
-        3 | 4 => unsafe { cdf_subxact_rs(st, sub, par, ev == 4) },
-        5 => unsafe { cdf_finish_rs(st) },
-        _ => Ok(()),
+    unsafe {
+        match ev {
+            0 | 1 | 2 => cdf_flush_rs(rel, st, ev == 0, ev == 2),
+            3 | 4 => cdf_subxact_rs(st, sub, par, ev == 4),
+            5 => cdf_finish_rs(st),
+            _ => Ok(()),
+        }
     }
 }
-
 /* ---- C-ABI trampolines for `sift_delta_writer` ops table ---- */
-
 pub unsafe extern "C" fn sift_rs_cdf_stage_cb(
     txn: *mut sift_abi::HostTransactionStage,
     p: u64,
@@ -631,7 +583,6 @@ pub unsafe extern "C" fn sift_rs_cdf_stage_cb(
 ) {
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_stage_rs(txn, p, k, mg, r, a)) };
 }
-
 pub unsafe extern "C" fn sift_rs_cdf_flush_cb(
     rel: *mut HostRel,
     txn: *mut sift_abi::HostTransactionStage,
@@ -640,7 +591,6 @@ pub unsafe extern "C" fn sift_rs_cdf_flush_cb(
 ) {
     unsafe { crate::common::tbl_pg_void(rel, || cdf_flush_rs(rel, txn, pr, at_end)) };
 }
-
 pub unsafe extern "C" fn sift_rs_cdf_subxact_cb(
     txn: *mut sift_abi::HostTransactionStage,
     sub: u32,
@@ -651,11 +601,9 @@ pub unsafe extern "C" fn sift_rs_cdf_subxact_cb(
         crate::common::tbl_pg_void(ptr::null_mut(), || cdf_subxact_rs(txn, sub, par, commit))
     };
 }
-
 pub unsafe extern "C" fn sift_rs_cdf_finish_cb(txn: *mut sift_abi::HostTransactionStage) {
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_finish_rs(txn)) };
 }
-
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDeltaWriterOps {
@@ -665,7 +613,6 @@ pub struct CSiftDeltaWriterOps {
     finish: *const c_void,
 }
 unsafe impl Sync for CSiftDeltaWriterOps {}
-
 #[unsafe(no_mangle)]
 pub static sift_delta_writer: CSiftDeltaWriterOps = CSiftDeltaWriterOps {
     stage: sift_rs_cdf_stage_cb as *const c_void,

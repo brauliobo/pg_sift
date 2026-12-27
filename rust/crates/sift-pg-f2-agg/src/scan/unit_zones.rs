@@ -1,28 +1,17 @@
-//! C-ABI FFI cutover for `src/col/f2/agg/unit_zones.c` (`col/f2/agg/scan_int.h`):
-//! - `sift_agg_scan_zones` (per-unit zone computation with col_delta patch widening)
-
 pub(crate) use crate::leaf::ops::sift_f2e_pg_unit_zones_run;
 use core::ffi::c_void;
-pub use sift_pg_agg_exec::shared::f2::scan_unit_zones::CSiftUnitZone;
-
-use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;
+use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
+pub use sift_pg_agg_exec::shared::f2::scan_unit_zones::CSiftUnitZone;
 use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
 use sift_pg_f2_storage::consts::SIFT_CDCOL_KEY_ABSENT;
-
-/// Builds a `SiftUnitZone` from a granule's `SiftZone` (`sift_rs_unit_zone_from_granule`).
-///
-/// # Safety
-/// `z` may be null or a valid `SiftZone`.
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 pub(crate) unsafe fn sift_rs_unit_zone_from_granule(
     z: *const SiftZone,
     rows: u32,
     exc: bool,
 ) -> CSiftUnitZone {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nnull = if z.is_null() { 0 } else { (*z).nnull.min(rows) };
         let has_int_range = if z.is_null() {
@@ -50,16 +39,10 @@ pub(crate) unsafe fn sift_rs_unit_zone_from_granule(
         }
     }
 }
-
-/// Widens a `SiftUnitZone` by one col_delta patch (`sift_rs_unit_zone_apply_patch`).
-///
-/// # Safety
-/// `u` must be a valid writable `CSiftUnitZone` pointer.
 pub(crate) unsafe fn sift_rs_unit_zone_apply_patch(u: *mut CSiftUnitZone, flags: u8, val_i: i64) {
     if u.is_null() {
         return;
     }
-    // SAFETY: `u` is non-null.
     let ur = unsafe { &mut *u };
     if !ur.exact {
         return;
@@ -83,11 +66,6 @@ pub(crate) unsafe fn sift_rs_unit_zone_apply_patch(u: *mut CSiftUnitZone, flags:
     ur.loose = (ur.loose + 1).min(ur.rows);
     ur.nnull = ur.nnull.min(ur.rows.saturating_sub(ur.loose));
 }
-
-/// Computes `SiftUnitZone` per unit of a parallel plan (`sift_agg_scan_zones`).
-///
-/// # Safety
-/// `s`, `plan`, and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_scan_zones(
     s: *mut c_void,
     plan: *const sift_pg_agg_exec::abi::par::CSiftParPlan,
@@ -97,7 +75,6 @@ pub unsafe extern "C" fn sift_agg_scan_zones(
     if s.is_null() || plan.is_null() || out.is_null() {
         return false;
     }
-    // SAFETY: PG_TRY-guarded C driver pins parts and invokes `sift_rs_unit_zone_*`.
     unsafe {
         sift_f2e_pg_unit_zones_run(
             s,

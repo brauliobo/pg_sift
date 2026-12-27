@@ -1,39 +1,32 @@
-//! Remote tiered part reader (`sift_tier_remote_{open,close,read}`), backed by `sift-f2-tier`.
-
+use crate::c::sift_host_free;
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::preagg::v2_wire::range_within;
 pub(crate) use crate::f2::storage::tier::cache_api::{
     sift_tier_cache_slot_gen, sift_tier_cache_stage_abort, sift_tier_cache_stage_commit,
 };
-pub(crate) use crate::f2::storage::tier::obj_parse::{
-    sift_tier_obj_parse_v2_idx_block, sift_tier_ranges_cover,
-};
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::{ptr, slice};
-
-use sift_f2_tier::crypto::crc32c_extend;
-use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2};
-use sift_host::SiftError;
-
-use crate::c::sift_host_free;
 pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC,
     write_tier_err,
 };
-pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
-
-use crate::f2::storage::common::pg_alloc_cur;
-use crate::f2::storage::preagg::v2_wire::range_within;
 use crate::f2::storage::tier::io::sift_tier_key_ok;
+pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
+pub(crate) use crate::f2::storage::tier::obj_parse::{
+    sift_tier_obj_parse_v2_idx_block, sift_tier_ranges_cover,
+};
+use crate::f2::storage::tier::policy::op_dispatch::sift_r3_cache_read_staged_try;
+pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_pf_read_try;
 use crate::f2::storage::tier::prefetch::{CRemoteRange, CTierVia, sift_tier_pf_close};
 use crate::f2::storage::tier::upload::{
     CRemoteIdxEntry, CRemoteRootMeta, CTierIdxLeafCache, CTierReadStage, CTierRemote, cstr_str,
     header_names_ref, sift_tier_obj_parse_header, sift_tier_obj_parse_tail,
     sift_tier_obj_parse_v2_root, stream_base,
 };
-
-use crate::f2::storage::tier::policy::op_dispatch::sift_r3_cache_read_staged_try;
-pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_pf_read_try;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_f2_tier::crypto::crc32c_extend;
+use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2};
+use sift_host::SiftError;
 fn cache_read_staged(
     via: &CTierVia,
     r: &CTierRemote,
@@ -43,32 +36,27 @@ fn cache_read_staged(
     stage: &mut CTierReadStage,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
-        // SAFETY: wraps `sift_tier_cache_read_staged` in `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_cache_read_staged_try(
-                via.cache,
-                via.be,
-                r.key.as_ptr(),
-                &r.ref_data,
-                off,
-                len,
-                dst.cast(),
-                stage,
-                tier_err,
-                output,
-                eb,
-            )
-        }
+    sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| unsafe {
+        sift_r3_cache_read_staged_try(
+            via.cache,
+            via.be,
+            r.key.as_ptr(),
+            &r.ref_data,
+            off,
+            len,
+            dst.cast(),
+            stage,
+            tier_err,
+            output,
+            eb,
+        )
     })
 }
-
 fn remote_load_v2(
     via: &CTierVia,
     r: &mut CTierRemote,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let root_off = u64::from_le_bytes(r.ref_data.tail[0..8].try_into().unwrap_or([0; 8]));
         let root_len = u32::from_le_bytes(r.ref_data.tail[8..12].try_into().unwrap_or([0; 4]));
@@ -130,13 +118,11 @@ fn remote_load_v2(
         Ok(rc)
     }
 }
-
 fn remote_load(
     via: &CTierVia,
     r: &mut CTierRemote,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if (r.ref_data.flags & SIFT_TIER_OBJ_V2) != 0 {
             return remote_load_v2(via, r, tier_err);
@@ -171,7 +157,6 @@ fn remote_load(
             return Ok(rc);
         }
         sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage);
-
         let img_len = u64::from(r.hdr.header_len);
         r.image = pg_alloc_cur(img_len as usize, false)?;
         stage = CTierReadStage::default();
@@ -198,7 +183,6 @@ fn remote_load(
             return Ok(rc);
         }
         sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage);
-
         let tail_len = r.hdr.total_len - r.hdr.footer_off;
         let mut tail = vec![0u8; tail_len as usize];
         stage = CTierReadStage::default();
@@ -236,9 +220,7 @@ fn remote_load(
         Ok(rc)
     }
 }
-
 pub(crate) fn range_verified_resident(via: &CTierVia, r: &CTierRemote, i: u32) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if r.verified_gen.is_null() {
             return false;
@@ -257,7 +239,6 @@ pub(crate) fn range_verified_resident(via: &CTierVia, r: &CTierRemote, i: u32) -
         cur != 0 && cur == vg
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn verify_run_ranges(
     via: &CTierVia,
@@ -271,7 +252,6 @@ fn verify_run_ranges(
     dst: *mut u8,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (r_first, r_last) = (*ranges.add(first as usize), *ranges.add(last as usize));
         let start = r_first.off;
@@ -338,19 +318,15 @@ fn verify_run_ranges(
         Ok(rc)
     }
 }
-
 fn v2_find_leaf(
     via: &CTierVia,
     r: &mut CTierRemote,
     off: u64,
     tier_err: *mut SiftTierErrC,
 ) -> Result<(c_int, *const CRemoteRange, u32), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let mut ents = r.root_entries as *const CRemoteIdxEntry;
-        let mut nents = r.root_nentries;
+        let (mut ents, mut nents) = (r.root_entries as *const CRemoteIdxEntry, r.root_nentries);
         let mut owned: *mut CRemoteIdxEntry = ptr::null_mut();
-
         for lvl in (1..=r.index_levels).rev() {
             let es = slice::from_raw_parts(ents, nents as usize);
             let idx = es.partition_point(|e| e.last_end <= off);
@@ -386,8 +362,7 @@ fn v2_find_leaf(
                 &mut stage,
                 tier_err,
             )?;
-            let mut nitems = 0u32;
-            let mut items = ptr::null_mut();
+            let (mut nitems, mut items) = (0u32, ptr::null_mut());
             if rc == SIFT_TIER_OK {
                 rc = sift_tier_obj_parse_v2_idx_block(
                     buf.as_ptr().cast(),
@@ -443,7 +418,6 @@ fn v2_find_leaf(
         Ok((rc, ptr::null(), 0))
     }
 }
-
 pub(crate) fn remote_read_impl(
     via: &CTierVia,
     r: &mut CTierRemote,
@@ -452,7 +426,6 @@ pub(crate) fn remote_read_impl(
     dst: *mut u8,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !range_within(off, len, r.hdr.stream_len) {
             return Ok(write_tier_err(
@@ -508,8 +481,7 @@ pub(crate) fn remote_read_impl(
                     if ri.off > at {
                         break;
                     }
-                    let mut last = i;
-                    let mut end = ri.off + u64::from(ri.len);
+                    let (mut last, mut end) = (i, ri.off + u64::from(ri.len));
                     while last + 1 < first + n {
                         let rn = *leaf.add((last + 1) as usize);
                         if rn.off != end
@@ -542,18 +514,15 @@ pub(crate) fn remote_read_impl(
             }
             return Ok(SIFT_TIER_OK);
         }
-
         let mut first = 0u32;
         let n = sift_tier_ranges_cover(r.ranges.cast(), r.hdr.nranges, off, len, &mut first);
-        let mut at = off;
-        let mut i = first;
+        let (mut at, mut i) = (off, first);
         while i < first + n && at < off + len {
             let ri = *r.ranges.add(i as usize);
             if ri.off > at {
                 break;
             }
-            let mut last = i;
-            let mut end = ri.off + u64::from(ri.len);
+            let (mut last, mut end) = (i, ri.off + u64::from(ri.len));
             let verified = range_verified_resident(via, r, i);
             while last + 1 < first + n {
                 let rn = *r.ranges.add((last + 1) as usize);
@@ -584,7 +553,6 @@ pub(crate) fn remote_read_impl(
                     for k in i..=last {
                         r.verified_gen.add(k as usize).write(0);
                     }
-
                     rc_v = verify_run_ranges(
                         via, r, r.ranges, i, last, true, at, to, out_p, tier_err,
                     )?;
@@ -621,13 +589,7 @@ pub(crate) fn remote_read_impl(
         Ok(SIFT_TIER_OK)
     }
 }
-
-/// Closes a `SiftTierRemote` and frees all owned buffers.
-///
-/// # Safety
-/// `r` must be a valid `CTierRemote` opened by `sift_tier_remote_open`.
 pub(crate) unsafe fn sift_tier_remote_close(r: *mut CTierRemote) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rem = &mut *r;
         if !rem.pf.is_null() {
@@ -649,9 +611,6 @@ pub(crate) unsafe fn sift_tier_remote_close(r: *mut CTierRemote) {
         sift_host_free(r);
     }
 }
-
-/// # Safety
-/// Caller upholds the pointer contract of `sift_tier_remote_open`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_remote_open(
     via: *const CTierVia,
@@ -661,18 +620,15 @@ pub unsafe fn sift_rs_tier_remote_open(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         out_r.write(ptr::null_mut());
         if !sift_tier_key_ok(key) {
             let ks = cstr_str(key);
-
             rc_out.write(write_tier_err(
                 tier_err,
                 SIFT_TIER_E_ARG,
                 &format!("{ks} is not an object name"),
             ));
-
             return Ok(());
         }
         let raw = pg_alloc_cur(size_of::<CTierRemote>(), true)?.cast::<CTierRemote>();
@@ -699,8 +655,6 @@ pub unsafe fn sift_rs_tier_remote_open(
         Ok(())
     }
 }
-/// # Safety
-/// Caller upholds the pointer contract of `sift_tier_remote_read`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_remote_read(
     via: *const CTierVia,
@@ -711,7 +665,6 @@ pub unsafe fn sift_rs_tier_remote_read(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rc = remote_read_impl(&*via, &mut *r, off, len, dst.cast(), tier_err)?;
         rc_out.write(rc);

@@ -1,5 +1,4 @@
 use sift_pg_table::host::SysHost;
-
 pub(super) static TABLE: SysHost = SysHost {
     #[cfg(feature = "host-pg")]
     dsm_host_code_id: crate::sys::crt::vis_dsm::dsm_host_code_id,
@@ -34,19 +33,16 @@ pub(super) static TABLE: SysHost = SysHost {
     #[cfg(feature = "host-pg")]
     sift_cache_used_in_xact: crate::sys::crt::cachebudget_evict::sift_cache_used_in_xact,
     #[cfg(feature = "host-pg")]
-    sift_col_shred_leaf: |a, attno, i, def| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::sys::root::col::jsonb::sift_col_shred_leaf(a.cast(), attno, i, def) }
+    sift_col_shred_leaf: |a, attno, i, def| unsafe {
+        crate::sys::root::col::jsonb::sift_col_shred_leaf(a.cast(), attno, i, def)
     },
     #[cfg(feature = "host-pg")]
-    sift_col_shred_nleaves: |a, attno| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::sys::root::col::jsonb::sift_col_shred_nleaves(a.cast(), attno) }
+    sift_col_shred_nleaves: |a, attno| unsafe {
+        crate::sys::root::col::jsonb::sift_col_shred_nleaves(a.cast(), attno)
     },
     #[cfg(feature = "host-pg")]
-    sift_col_shred_reset_keys: |a| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::sys::root::col::jsonb::sift_col_shred_reset_keys(a.cast()) }
+    sift_col_shred_reset_keys: |a| unsafe {
+        crate::sys::root::col::jsonb::sift_col_shred_reset_keys(a.cast())
     },
     #[cfg(feature = "host-pg")]
     sift_dsm_why: crate::sys::csys::shm_dsmreg::sift_dsm_why,
@@ -126,10 +122,7 @@ pub(super) static TABLE: SysHost = SysHost {
     #[cfg(feature = "host-pg")]
     sift_mem_delete_release: crate::sys::crt::memtrack::sift_mem_delete_release,
     #[cfg(feature = "host-pg")]
-    sift_mem_end: |t| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::sys::crt::memtrack::sift_mem_end(t.cast()) }
-    },
+    sift_mem_end: |t| unsafe { crate::sys::crt::memtrack::sift_mem_end(t.cast()) },
     #[cfg(feature = "host-pg")]
     sift_mem_maint_kb: crate::sys::crt::memtrack::sift_mem_maint_kb,
     #[cfg(feature = "host-pg")]
@@ -139,10 +132,7 @@ pub(super) static TABLE: SysHost = SysHost {
     #[cfg(feature = "host-pg")]
     sift_mem_trim_os: crate::sys::crt::memtrack::sift_mem_trim_os,
     #[cfg(feature = "host-pg")]
-    sift_mem_used: |t| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::sys::crt::memtrack::sift_mem_used(t.cast()) }
-    },
+    sift_mem_used: |t| unsafe { crate::sys::crt::memtrack::sift_mem_used(t.cast()) },
     #[cfg(feature = "host-pg")]
     sift_names_option_names_column:
         crate::sys::root::col::names_text::sift_names_option_names_column,
@@ -195,19 +185,16 @@ pub(super) static TABLE: SysHost = SysHost {
     #[cfg(feature = "host-pg")]
     sift_rs_r3_horizon_read_guard: crate::sys::crt::horizon::sift_rs_r3_horizon_read_guard,
     #[cfg(feature = "host-pg")]
-    sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::sys::crt::memtrack::sift_rs_r3_mem_init(
-                t.cast(),
-                name,
-                parent_cx,
-                create_child,
-                cls,
-                nparticipants,
-                noperators,
-                err,
-            )
-        }
+    sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {
+        crate::sys::crt::memtrack::sift_rs_r3_mem_init(
+            t.cast(),
+            name,
+            parent_cx,
+            create_child,
+            cls,
+            nparticipants,
+            noperators,
+            err,
+        )
     },
 };

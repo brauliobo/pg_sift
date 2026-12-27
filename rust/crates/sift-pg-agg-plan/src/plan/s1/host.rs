@@ -1,23 +1,11 @@
-//! Shared PG C-API leaf bridge and central entrypoint dispatcher (`sift_rs_s1_dispatch`)
-//! for Rust-driven subsystems (`filter`, `expr`, `gen`, `qual`, `star`, `hybrid`).
-
+use crate::guard::run_ffi;
 use core::ffi::c_void;
 use core::ptr;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::guard::run_ffi;
-
-/// Rust equivalent of `SIFT_RS_CALL` for directly-exported C symbols.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend/test thread with valid `SiftFfiFrame` support.
 #[inline]
 pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = default;
-    // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and only diverges via
-    // `sift_pg_raise_status` after `run_ffi` has returned and dropped all Rust locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             run_ffi(eb, || {
@@ -28,31 +16,18 @@ pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>
     }
     out
 }
-
-/// Calls `s1_pg_call` returning `*mut c_void` (null default on unreachable error path).
-///
-/// # Safety
-/// Same as [`s1_pg_call`].
 #[inline]
 pub unsafe fn s1_pg_ptr(f: impl FnOnce() -> Result<u64, SiftError>) -> *mut c_void {
-    // SAFETY: caller upholds `s1_pg_call` contract.
     unsafe { s1_pg_call(0u64, f) as usize as *mut c_void }
 }
-
-/// Generic PG `expression_tree_mutator` callback trampoline (`op 105`).
 #[inline]
 pub fn s1_tree_mut(node: u64, entry: u32, arg: u64, mode: i64) -> Result<u64, SiftError> {
     Ok(s1_ast_6(105, [node, u64::from(entry), arg, 0, 0, 0], mode, 0)?[0])
 }
-
-/// Generic PG `Bitmapset` / `List` / var-extraction leaf (`op 106`).
 #[inline]
 pub fn s1_bms(sub: i64, a0: u64, a1: u64, i1: i64) -> Result<u64, SiftError> {
     Ok(s1_ast_6(106, [a0, a1, 0, 0, 0, 0], sub, i1)?[0])
 }
-
-/// Returns PG-version-portable `(INNER_VAR, OUTER_VAR, INDEX_VAR)` as `u32`s
-/// (65000/65001/65002 on PG 17; -2/-1/-3 as `u32` on PG 18+).
 #[inline]
 pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     static VARS: std::sync::OnceLock<(u32, u32, u32)> = std::sync::OnceLock::new();
@@ -68,10 +43,7 @@ pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     let _ = VARS.set(v);
     Ok(v)
 }
-
 pub use sift_pg_agg_exec::shared::plan::s1::S1Io;
-
-/// Calls a flat PG AST/Catalog/Planner leaf primitive through unified `ap_host`.
 #[inline]
 pub fn s1_ast(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
     #[cfg(feature = "host-pg")]
@@ -84,8 +56,6 @@ pub fn s1_ast(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-
-/// Convenience helper invoking `s1_ast` with 6 `u64` args and 2 `i64` args.
 #[inline]
 pub fn s1_ast_6(op: u32, a: [u64; 6], i0: i64, i1: i64) -> Result<[u64; 4], SiftError> {
     let mut io = S1Io {
@@ -97,8 +67,6 @@ pub fn s1_ast_6(op: u32, a: [u64; 6], i0: i64, i1: i64) -> Result<[u64; 4], Sift
     let _ = s1_ast(op, &mut io)?;
     Ok(io.out)
 }
-
-/// Convenience helper invoking `s1_ast` with up to 4 `u64` args and 1 `i64` arg.
 #[inline]
 pub fn s1_ast_q(
     op: u32,
@@ -110,8 +78,6 @@ pub fn s1_ast_q(
 ) -> Result<[u64; 4], SiftError> {
     s1_ast_6(op, [a0, a1, a2, a3, 0, 0], i0, 0)
 }
-
-/// Calls a flat PG Executor/Slot/Relation/DSM leaf primitive through unified `ap_host`.
 #[inline]
 pub fn s1_exec(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
     #[cfg(feature = "host-pg")]
@@ -124,8 +90,6 @@ pub fn s1_exec(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-
-/// Convenience helper invoking `s1_exec` with 6 `u64` args and 2 `i64` args.
 #[inline]
 pub fn s1_exec_6(op: u32, a: [u64; 6], i0: i64, i1: i64) -> Result<[u64; 4], SiftError> {
     let mut io = S1Io {
@@ -137,8 +101,6 @@ pub fn s1_exec_6(op: u32, a: [u64; 6], i0: i64, i1: i64) -> Result<[u64; 4], Sif
     let _ = s1_exec(op, &mut io)?;
     Ok(io.out)
 }
-
-/// Convenience helper invoking `s1_exec` with up to 4 `u64` args and 1 `i64` arg.
 #[inline]
 pub fn s1_exec_q(
     op: u32,
@@ -150,8 +112,6 @@ pub fn s1_exec_q(
 ) -> Result<[u64; 4], SiftError> {
     s1_exec_6(op, [a0, a1, a2, a3, 0, 0], i0, 0)
 }
-
-/// Composable PG AST constructors backed by `sift_s1_ast_leaf(100..=104)`.
 pub fn pg_make_const(
     ty: u32,
     val: u64,
@@ -176,19 +136,15 @@ pub fn pg_make_const(
         i64::from(len),
     )?[0])
 }
-
 pub fn pg_make_null_const(ty: u32, typmod: i32, collid: u32) -> Result<u64, SiftError> {
     pg_make_const(ty, 0, typmod, -1, true, false, collid, false)
 }
-
 pub fn pg_make_i64_const(v: i64) -> Result<u64, SiftError> {
     pg_make_const(20, v as u64, -1, 8, false, true, 0, false)
 }
-
 pub fn pg_make_i32_const(v: i32) -> Result<u64, SiftError> {
     pg_make_const(23, v as u32 as u64, -1, 4, false, true, 0, false)
 }
-
 pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
     if ty == 20 {
         pg_make_i64_const(0)
@@ -196,7 +152,6 @@ pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
         pg_make_const(1700, 0, -1, -1, false, false, 0, true)
     }
 }
-
 pub fn pg_make_op(
     opno: u32,
     restype: u32,
@@ -222,22 +177,18 @@ pub fn pg_make_op(
         i64::from(rt),
     )?[0])
 }
-
 pub fn pg_make_node(kind: i64, a: [u64; 6], i1: i64) -> Result<u64, SiftError> {
     Ok(s1_ast_6(103, a, kind, i1)?[0])
 }
-
 pub fn pg_list_op(kind: i64, a: [u64; 6]) -> Result<u64, SiftError> {
     Ok(s1_ast_6(104, a, kind, 0)?[0])
 }
-
 fn run_s1(
     entry: u32,
     io: *mut S1Io,
     err: *mut SiftErrBuf,
     f: impl FnOnce(u32, &mut S1Io) -> Result<(), SiftError>,
 ) -> SiftStatus {
-    // SAFETY: caller upholds `err` contract for `run_ffi` and `io` is valid.
     unsafe {
         run_ffi(err, || {
             let r = io.as_mut().ok_or_else(|| SiftError::InvalidParam {
@@ -247,11 +198,6 @@ fn run_s1(
         })
     }
 }
-
-/// Single unified C->Rust dispatcher (`SIFT_RS_CALL`-guarded on the C side).
-///
-/// # Safety
-/// `io` must be a valid writable `S1Io` pointer; `err` null or valid writable `SiftErrBuf`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_s1_call(
     entry: u32,

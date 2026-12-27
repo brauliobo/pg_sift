@@ -1,17 +1,12 @@
-//! Rust batch-qual, source-qual, and private/optional scan-key helpers.
-
 use core::ffi::{c_int, c_void};
 use core::slice;
-
+use sift_abi::agg::SVEC_DICT32;
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 pub use sift_plan_ir::scan_quals::{
     bq_apply_bool_mask, bq_clause_stage, bq_input_pos, bq_plan_stage, bq_propagate_step_mask,
     qual_eval_null_test, qual_like_exact_check, qual_narrow_i64_to_i32, qual_private_strategy,
     qual_promote_op_ok, qual_promote_saop_ok, source_take_rows_mask,
 };
-
-use sift_abi::agg::SVEC_DICT32;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
-
 pub fn sift_rs_qual_promote_op_ok(
     strat: c_int,
     coltype: u32,
@@ -20,7 +15,6 @@ pub fn sift_rs_qual_promote_op_ok(
 ) -> bool {
     qual_promote_op_ok(strat, coltype, agg_class, text_bytes_eq)
 }
-
 pub fn sift_rs_qual_promote_saop_ok(
     use_or: bool,
     amsearcharray: bool,
@@ -40,21 +34,17 @@ pub fn sift_rs_qual_promote_saop_ok(
         text_bytes_eq,
     )
 }
-
 use crate::plan::pb::misc::sift_text_qual_holds;
 pub use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
-
 #[inline]
 pub fn finish_batch_sel(sel: &mut CSiftBatchSel, left: u16) {
     sel.n_active = left;
     sel.all_active = left == sel.n_raw;
     sel.has_sel = false;
 }
-
 pub fn qual_like_exact_bytes(pat: &[u8]) -> bool {
     let mut lit = vec![0u8; pat.len() + 1];
     let mut litlen = 0u32;
-    // SAFETY: `sift_like_parse` is pure Rust and never throws.
     let shape = unsafe {
         crate::hooks::sift_like_parse(
             pat.as_ptr(),
@@ -65,9 +55,6 @@ pub fn qual_like_exact_bytes(pat: &[u8]) -> bool {
     } as u32;
     qual_like_exact_check(shape, litlen)
 }
-
-/// # Safety
-/// `sel` must be valid; `isnull` and `vals` must cover `sel.n_raw`.
 pub unsafe fn apply_pgqual_bool_mask(
     sel: &mut CSiftBatchSel,
     isnull: *const bool,
@@ -77,8 +64,6 @@ pub unsafe fn apply_pgqual_bool_mask(
     let left = if n == 0 {
         0
     } else {
-        // SAFETY: caller ensures `isnull` and `vals` cover `n`.
-        // SAFETY: caller ensures `vals` covers `n`.
         let (nul_s, val_s) = unsafe {
             (
                 slice::from_raw_parts(isnull, n),
@@ -89,11 +74,7 @@ pub unsafe fn apply_pgqual_bool_mask(
     };
     finish_batch_sel(sel, left);
 }
-
-/// # Safety
-/// `q` must point to a valid `SiftTextQual`; `vec_r` and `sel` must be valid for this batch.
 pub unsafe fn apply_bq_text_qual(q: *const c_void, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let words = usize::from(sel.n_raw).div_ceil(64);
         let is_dict = vec_r.r#type == SVEC_DICT32;

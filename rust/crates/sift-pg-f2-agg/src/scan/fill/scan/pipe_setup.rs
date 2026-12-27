@@ -1,52 +1,30 @@
-//! Rust migration of the setup half of `src/col/f2/agg/scan.c` (part 2):
-//! `setup_derived`, `setup_pipe`, and `planned_col_slots`.
-
+use crate::common::{err_failed, host_alloc_in};
+use crate::scan::fill::pg_scan::sift_pg_scan_setup_op;
+use crate::scan::fill::scan::setup::{
+    NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256, SVD_NUM_EXPR,
+    SVD_PG_EXPR, col_for, col_slots, sift_agg_derive_vec_type, sift_agg_key_takes_nan,
+    sift_agg_spec_pg_inputs, sift_agg_xdim_key_col, slot_of, spec_nvec, vec_takes_nan,
+};
+use crate::scan::fill::{CAggDerived, CAggScan, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_I64;
-use sift_f2_agg::scan::plan::AGG_DCAP_BLOCK;
-use sift_f2_agg::scan::plan::AGG_DCAP_FILTER;
-use sift_vec::VEC_LEN;
-
-use crate::common::{err_failed, host_alloc_in};
-use crate::scan::fill::CAggDerived;
-use crate::scan::fill::CAggScan;
-use crate::scan::fill::SIFT_VEC_ALIGN;
-use crate::scan::fill::SIFT_VEC_PAD;
-use crate::scan::fill::pg_scan::sift_pg_scan_setup_op;
-use crate::scan::fill::scan::setup::NO_VEC;
-use crate::scan::fill::scan::setup::SAGG_SRC_ATTR;
-use crate::scan::fill::scan::setup::SIFT_AGG_MAX_COLS;
-use crate::scan::fill::scan::setup::SIFT_COL_MAX_LANES;
-use crate::scan::fill::scan::setup::SIZEOF_SIFT_I256;
-use crate::scan::fill::scan::setup::SVD_NUM_EXPR;
-use crate::scan::fill::scan::setup::SVD_PG_EXPR;
-use crate::scan::fill::scan::setup::col_for;
-use crate::scan::fill::scan::setup::col_slots;
-use crate::scan::fill::scan::setup::sift_agg_derive_vec_type;
-use crate::scan::fill::scan::setup::sift_agg_key_takes_nan;
-use crate::scan::fill::scan::setup::sift_agg_spec_pg_inputs;
-use crate::scan::fill::scan::setup::sift_agg_xdim_key_col;
-use crate::scan::fill::scan::setup::slot_of;
-use crate::scan::fill::scan::setup::spec_nvec;
-use crate::scan::fill::scan::setup::vec_takes_nan;
+use sift_f2_agg::scan::plan::{AGG_DCAP_BLOCK, AGG_DCAP_FILTER};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe;
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, sift_vx_out_init_sized};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::expr::numeric::sift_vn_prefix_of;
 use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_take_emit, sift_agg_vec_col};
-
+use sift_vec::VEC_LEN;
 pub(crate) unsafe fn setup_derived(
     s: *mut CAggScan,
     first: *const c_int,
     headerless: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s` and `s.spec` are valid.
     unsafe {
         let spec = &*(*s).spec;
         let nd = spec.nderive.max(0) as usize;
@@ -145,7 +123,6 @@ pub(crate) unsafe fn setup_derived(
         }
     }
 }
-
 pub(crate) unsafe fn setup_pipe(
     s: *mut CAggScan,
     first: *const c_int,
@@ -153,7 +130,6 @@ pub(crate) unsafe fn setup_pipe(
     headerless: bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `s`, `s.spec`, `s.spec.ext` are valid.
     unsafe {
         let spec = &*(*s).spec;
         let x = &*spec.ext;
@@ -263,13 +239,11 @@ pub(crate) unsafe fn setup_pipe(
         }
     }
 }
-
 pub(crate) unsafe fn planned_col_slots(
     s: &CAggScan,
     first: *const c_int,
     err: *mut SiftErrBuf,
 ) -> c_int {
-    // SAFETY: `s` and `s.spec` are valid.
     unsafe {
         let spec = &*s.spec;
         let x = spec.ext;

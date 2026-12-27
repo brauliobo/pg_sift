@@ -1,20 +1,12 @@
-//! Live C-ABI exports for `src/agg/ffi.h`, replacing `src/agg/gather.c`.
-
-use core::ffi::c_void;
-use core::ptr;
-use core::slice;
-
-use sift_vec::VEC_WORDS;
-
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_INTERVAL, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW,
     SVEC_UUID,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
-
+use core::ffi::c_void;
+use core::{ptr, slice};
 use sift_pg_base::abi::consts::SIFT_GATHER_NONE;
-
-/// Byte width of one element of `SiftVecType` (`sift_gather_width`).
+use sift_vec::VEC_WORDS;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_gather_width(t: u32) -> usize {
     match t {
@@ -25,11 +17,6 @@ pub extern "C" fn sift_gather_width(t: u32) -> usize {
         _ => 8,
     }
 }
-
-/// Gathers `n` rows from `src` by `idx` into `out_data` and `out_valid` (`sift_vec_gather`).
-///
-/// # Safety
-/// `out`, `out_valid`, `out_data`, `src`, and `idx` (when `n > 0`) must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vec_gather(
     out: *mut CSiftVec,
@@ -39,7 +26,6 @@ pub unsafe extern "C" fn sift_vec_gather(
     idx: *const u32,
     n: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() || out_valid.is_null() || src.is_null() {
             return;
@@ -49,7 +35,6 @@ pub unsafe extern "C" fn sift_vec_gather(
         let n_usize = n as usize;
         let valid_out = slice::from_raw_parts_mut(out_valid, VEC_WORDS);
         valid_out[n_usize.div_ceil(64)..].fill(0);
-
         if n_usize > 0 && !idx.is_null() && !out_data.is_null() {
             {
                 let indices = slice::from_raw_parts(idx, n_usize);
@@ -64,7 +49,6 @@ pub unsafe extern "C" fn sift_vec_gather(
         } else {
             valid_out[..n_usize.div_ceil(64)].fill(0);
         }
-
         *out = CSiftVec {
             data: out_data,
             valid: out_valid,
@@ -82,40 +66,34 @@ pub unsafe extern "C" fn sift_vec_gather(
         };
     }
 }
-
 unsafe fn gather<const W: usize>(
     s: &CSiftVec,
     indices: &[u32],
     dst: *mut c_void,
     valid: &mut [u64],
 ) {
-    let from = s.data.cast::<[u8; W]>();
-    let mut dst = dst.cast::<[u8; W]>();
-    for (word, rows) in valid.iter_mut().zip(indices.chunks(64)) {
-        let mut bits = 0;
-        for (i, &r) in rows.iter().enumerate() {
-            // SAFETY: non-sentinel indices address source rows. The output has one lane per index.
-            unsafe {
-                let ok = r != SIFT_GATHER_NONE && s.valid_at(r as usize);
-                let lane = dst.add(i);
-                if ok && !from.is_null() {
-                    ptr::copy_nonoverlapping(from.add(r as usize), lane, 1);
-                } else {
-                    lane.write([0; W]);
+    unsafe {
+        let from = s.data.cast::<[u8; W]>();
+        let mut dst = dst.cast::<[u8; W]>();
+        for (word, rows) in valid.iter_mut().zip(indices.chunks(64)) {
+            let mut bits = 0;
+            for (i, &r) in rows.iter().enumerate() {
+                {
+                    let ok = r != SIFT_GATHER_NONE && s.valid_at(r as usize);
+                    let lane = dst.add(i);
+                    if ok && !from.is_null() {
+                        ptr::copy_nonoverlapping(from.add(r as usize), lane, 1);
+                    } else {
+                        lane.write([0; W]);
+                    }
+                    bits |= u64::from(ok) << i;
                 }
-                bits |= u64::from(ok) << i;
             }
+            *word = bits;
+            dst = dst.add(rows.len());
         }
-        *word = bits;
-        // SAFETY: advance by the number of rows written, at most to the end of the buffer.
-        dst = unsafe { dst.add(rows.len()) };
     }
 }
-
-/// Gathers NaN bitmap for `n` rows from `src` by `idx` into `out_nan` (`sift_vec_gather_nan`).
-///
-/// # Safety
-/// `out`, `out_nan`, `src`, and `idx` (when `n > 0`) must be valid pointers.
 pub unsafe fn sift_vec_gather_nan(
     out: *mut CSiftVec,
     out_nan: *mut u64,
@@ -123,7 +101,6 @@ pub unsafe fn sift_vec_gather_nan(
     idx: *const u32,
     n: u32,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if out.is_null() || src.is_null() {
             return;

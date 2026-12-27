@@ -1,31 +1,14 @@
-//! C-ABI FFI exports for Format 2 projection IN-seek, row predicate evaluation,
-//! key-range seek planning, and leading-key partition bounds, replacing:
-//! - `src/col/f2/agg/proj/in_seek.c`
-//! - `src/col/f2/agg/proj/pred.c`
-//! - `src/col/f2/agg/proj/seek.c`
-//! - `src/col/f2/agg/lead.c`
-
+use crate::abi::vec::host_alloc_in;
+use crate::f2::proj::*;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_uint};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_vec::f8_cmp;
 use sift_vec::par_compute::decode_lead_int_range;
-
-use crate::abi::vec::host_alloc_in;
-use crate::f2::proj::*;
-
-// ============================================================================
-// 1. `in_seek.c` (`src/col/f2/agg/proj/in_seek.h`)
-// ============================================================================
-
 #[inline]
 fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering {
     if kind == SIFT_CELL_STR {
-        // SAFETY: caller guarantees `a.s`/`b.s` hold `a.len`/`b.len` readable bytes when non-null.
-        // SAFETY: caller guarantees `b.s` holds `b.len` readable bytes when non-null.
         let (sa, sb) = unsafe {
             (
                 crate::guard::opt_slice(a.s.cast::<u8>(), a.len as usize),
@@ -43,16 +26,10 @@ fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering
     }
     a.i.cmp(&b.i)
 }
-
-/// Copies sorted distinct values of `in_pred` into `out`; returns distinct count.
-///
-/// # Safety
-/// `in_pred` must be valid; `out` must have room for `in_pred.nvals` `CSiftProjConst`s.
 pub unsafe extern "C" fn sift_agg_in_seek_values(
     in_pred: *const CSiftProjPred,
     out: *mut CSiftProjConst,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if in_pred.is_null() || out.is_null() {
             return 0;
@@ -79,11 +56,6 @@ pub unsafe extern "C" fn sift_agg_in_seek_values(
         n as c_int
     }
 }
-
-/// Copies `preds[0..n]` to `out[0..n]` and rewrites `out[in_idx]` to `SPO_EQ` against `val`.
-///
-/// # Safety
-/// `preds` and `out` must hold `n` valid `CSiftProjPred`s; `0 <= in_idx < n`.
 pub unsafe extern "C" fn sift_agg_in_seek_preds(
     preds: *const CSiftProjPred,
     n: c_int,
@@ -95,8 +67,6 @@ pub unsafe extern "C" fn sift_agg_in_seek_preds(
         return;
     }
     let len = n as usize;
-    // SAFETY: `preds` and `out` hold `len` entries.
-    // SAFETY: `out` holds `len` writable entries.
     let (src, dst) = unsafe {
         (
             slice::from_raw_parts(preds, len),
@@ -111,18 +81,12 @@ pub unsafe extern "C" fn sift_agg_in_seek_preds(
         dst[idx].vals = val;
     }
 }
-
-/// Returns index of the `SPO_IN` predicate matching `order.key[use.in_key_idx].leaf`, or `-1`.
-///
-/// # Safety
-/// `order`, `use_info`, and `preds` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_in_seek_pred_index(
     order: *const CSiftProjSpec,
     use_info: *const CSiftAggSortUse,
     preds: *const CSiftProjPred,
     n: c_int,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if order.is_null() || use_info.is_null() || preds.is_null() || n <= 0 {
             return -1;
@@ -143,11 +107,6 @@ pub unsafe extern "C" fn sift_agg_in_seek_pred_index(
         -1
     }
 }
-
-/// Builds a `SiftProjSpec` containing `q.order[0..q.norder]`.
-///
-/// # Safety
-/// `q` must be a valid readable pointer.
 pub unsafe extern "C" fn sift_agg_in_seek_order(q: *const CSiftAggProjQuery) -> CSiftProjSpec {
     let mut s = CSiftProjSpec {
         nkeys: 0,
@@ -159,18 +118,12 @@ pub unsafe extern "C" fn sift_agg_in_seek_order(q: *const CSiftAggProjQuery) -> 
     if q.is_null() {
         return s;
     }
-    // SAFETY: caller guarantees valid `q`.
     let qr = unsafe { &*q };
     let n = qr.norder.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
     s.nkeys = n as c_int;
     s.key[..n].copy_from_slice(&qr.order[..n]);
     s
 }
-
-// ============================================================================
-// 2. `pred.c` (`src/col/f2/agg/proj/ffi.h`)
-// ============================================================================
-
 #[inline]
 fn compare_cell(p: &CSiftProjPred, c: &CSiftCell, k: &CSiftProjConst) -> i32 {
     if p.kind == SIFT_CELL_INT {
@@ -179,8 +132,6 @@ fn compare_cell(p: &CSiftProjPred, c: &CSiftCell, k: &CSiftProjConst) -> i32 {
     if p.kind == SIFT_CELL_F8 {
         return f8_cmp(c.f, k.f);
     }
-    // SAFETY: cell `c` holds `c.slen` readable bytes when non-null.
-    // SAFETY: constant `k` holds `k.len` readable bytes when non-null.
     let (sc, sk) = unsafe {
         (
             crate::guard::opt_slice(c.s.cast::<u8>(), c.slen as usize),
@@ -193,7 +144,6 @@ fn compare_cell(p: &CSiftProjPred, c: &CSiftCell, k: &CSiftProjConst) -> i32 {
         Ordering::Greater => 1,
     }
 }
-
 #[inline]
 const fn op_holds(op: u8, cmp: i32) -> bool {
     match op {
@@ -206,16 +156,10 @@ const fn op_holds(op: u8, cmp: i32) -> bool {
         _ => cmp != 0,
     }
 }
-
-/// Evaluates a single projection predicate on `row` (`sift_proj_pred_pass`).
-///
-/// # Safety
-/// `p` and `row` must be valid pointers with `row[p.leaf]` in bounds.
 pub unsafe extern "C" fn sift_proj_pred_pass(
     p: *const CSiftProjPred,
     row: *const CSiftCell,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if p.is_null() || row.is_null() {
             return false;
@@ -237,11 +181,6 @@ pub unsafe extern "C" fn sift_proj_pred_pass(
         false
     }
 }
-
-/// Evaluates all `n` predicates on `row` (`sift_proj_preds_pass`).
-///
-/// # Safety
-/// `p` must hold `n` valid predicates and `row` must cover every referenced leaf.
 pub unsafe fn sift_proj_preds_pass(
     p: *const CSiftProjPred,
     n: c_int,
@@ -254,48 +193,40 @@ pub unsafe fn sift_proj_preds_pass(
         return false;
     }
     for i in 0..n as usize {
-        // SAFETY: `i < n` within `p`.
         if !unsafe { sift_proj_pred_pass(p.add(i), row) } {
             return false;
         }
     }
     true
 }
-
-/// Returns `false` if any predicate references a cell carrying an exception tag.
-///
-/// # Safety
-/// `p` must hold `n` valid predicates and `row` must cover every referenced leaf.
 pub unsafe extern "C" fn sift_proj_preds_decidable(
     p: *const CSiftProjPred,
     n: c_int,
     row: *const CSiftCell,
 ) -> bool {
-    if n <= 0 {
-        return true;
-    }
-    if p.is_null() || row.is_null() {
-        return false;
-    }
-    // SAFETY: `p` holds `n` readable predicates.
-    let ps = unsafe { slice::from_raw_parts(p, n as usize) };
-    for pred in ps {
-        // SAFETY: `pred.leaf` is a valid column index in `row`.
-        let cell = unsafe { &*row.offset(isize::from(pred.leaf)) };
-        if cell.tag != 0 {
+    unsafe {
+        if n <= 0 {
+            return true;
+        }
+        if p.is_null() || row.is_null() {
             return false;
         }
+        let ps = slice::from_raw_parts(p, n as usize);
+        for pred in ps {
+            let cell = &*row.offset(isize::from(pred.leaf));
+            if cell.tag != 0 {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
-
 unsafe fn pred_past_end(
     first: &CSiftProjKey,
     p: *const CSiftProjPred,
     n: c_int,
     row: *const CSiftCell,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if first.desc || first.nulls_first || n <= 0 || p.is_null() {
             return false;
@@ -330,35 +261,25 @@ unsafe fn pred_past_end(
         false
     }
 }
-
-/// Returns `SRV_TAKE`, `SRV_SKIP`, or `SRV_END` for a row of a sorted projection stream.
-///
-/// # Safety
-/// `first`, `p` (for `n > 0`), and `row` must be valid pointers.
 pub unsafe extern "C" fn sift_proj_row_verdict(
     first: *const CSiftProjKey,
     p: *const CSiftProjPred,
     n: c_int,
     row: *const CSiftCell,
 ) -> u32 {
-    if !first.is_null() && !row.is_null() {
-        // SAFETY: caller guarantees valid `first`, `p`, and `row`.
-        if unsafe { pred_past_end(&*first, p, n, row) } {
-            return SRV_END;
+    unsafe {
+        if !first.is_null() && !row.is_null() {
+            if pred_past_end(&*first, p, n, row) {
+                return SRV_END;
+            }
+        }
+        if sift_proj_preds_pass(p, n, row) || !sift_proj_preds_decidable(p, n, row) {
+            SRV_TAKE
+        } else {
+            SRV_SKIP
         }
     }
-    // SAFETY: forwards valid pointers.
-    if unsafe { sift_proj_preds_pass(p, n, row) || !sift_proj_preds_decidable(p, n, row) } {
-        SRV_TAKE
-    } else {
-        SRV_SKIP
-    }
 }
-
-// ============================================================================
-// 4. `seek.c` (`src/col/f2/agg/proj/ffi.h`)
-// ============================================================================
-
 #[inline]
 const fn seek_key_kind(kind: u32, hint: u8) -> u8 {
     if kind == SIFT_CELL_INT {
@@ -371,7 +292,6 @@ const fn seek_key_kind(kind: u32, hint: u8) -> u8 {
         SIFT_KK_TEXT
     }
 }
-
 #[inline]
 const fn seek_key_op(op: u8, nvals: c_int) -> Option<u8> {
     match op {
@@ -384,7 +304,6 @@ const fn seek_key_op(op: u8, nvals: c_int) -> Option<u8> {
         _ => None,
     }
 }
-
 fn seek_key_col(spec: &CSiftProjSpec, ks: &CSiftKeySpec, p: &CSiftProjPred) -> Option<u8> {
     let ncols = usize::from(ks.ncols).min(SIFT_KEY_COLS_MAX);
     for k in 0..ncols {
@@ -398,12 +317,6 @@ fn seek_key_col(spec: &CSiftProjSpec, ks: &CSiftKeySpec, p: &CSiftProjPred) -> O
     }
     None
 }
-
-/// Builds `SiftKeySpec` and host-allocated `SiftKeyPred[]` for `sift_agg_proj_seek_plan`.
-/// Returns `nkp` (number of key predicates; `0` means no sort column is bound).
-///
-/// # Safety
-/// `pps`, `spec`, `p` (for `n > 0`), `ks_out`, and `kp_out` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
     pps: *const CSiftProjPartSpec,
@@ -413,7 +326,6 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
     ks_out: *mut CSiftKeySpec,
     kp_out: *mut *mut CSiftKeyPred,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pps.is_null() || spec.is_null() || ks_out.is_null() || kp_out.is_null() {
             return 0;
@@ -492,7 +404,6 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
                     };
                 }
             }
-
             *kp.add(nkp) = CSiftKeyPred {
                 col,
                 op,
@@ -500,23 +411,12 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
                 nvals: pred.nvals,
                 vals,
             };
-
             nkp += 1;
         }
         *kp_out = kp;
         nkp as c_int
     }
 }
-
-// ============================================================================
-// 5. `lead.c` (`src/col/f2/agg/ffi.h`)
-// ============================================================================
-
-/// Extracts the leading integer key range `[min, max]` from packed partition bounds
-/// (`sift_f2_agg_lead_range` in `src/col/f2/agg/ffi.h`).
-///
-/// # Safety
-/// `lo` and `hi` must point to at least `40` readable bytes; `min` and `max` must be valid.
 pub unsafe extern "C" fn sift_f2_agg_lead_range(
     lo: *const u8,
     hi: *const u8,
@@ -524,7 +424,6 @@ pub unsafe extern "C" fn sift_f2_agg_lead_range(
     min: *mut i64,
     max: *mut i64,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if lo.is_null() || hi.is_null() || min.is_null() || max.is_null() {
             return false;
@@ -536,10 +435,8 @@ pub unsafe extern "C" fn sift_f2_agg_lead_range(
         let Some((lo_v, hi_v)) = decode_lead_int_range(lo_arr, hi_arr, flags) else {
             return false;
         };
-
         *min = lo_v;
         *max = hi_v;
-
         true
     }
 }

@@ -1,5 +1,3 @@
-//! Split companion module for `core_f1_space_ops.rs`.
-
 use crate::store::host::{InspectRuntime, StoreBitmap, StoreCatalog, StoreColumn};
 use crate::store::inspect_maint::{
     insp_fill_f1_rs, insp_long_words_rs, insp_maint_dir_rs, insp_maint_tbl_rs, insp_prog_rs,
@@ -13,14 +11,12 @@ use crate::store::space_relocation::{
     SIFT_CHECK_WHOLE, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF, SegmentPartRow, StoreStatusRow,
 };
 use sift_pg_base::pg_leaf;
-
 pub(crate) unsafe fn f1s_orphan_sweep_rs(
     index: *mut sift_abi::HostRel,
     freed_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut seen = ptr::null_mut();
-    let mut cand = ptr::null_mut();
+    let (mut seen, mut cand) = (ptr::null_mut(), ptr::null_mut());
     crate::try_status!(unsafe { sift_rs_r3_store_orphans(index, &mut seen, &mut cand, err) });
     let mut ea = pg_leaf!(StoreBitmap; n0: 0, p0: cand);
     crate::try_status!(unsafe { ea.call(err) });
@@ -83,10 +79,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         }
         return st;
     }
-    let cand2 = da.p2;
-    let nmem = da.i0;
-    let mut n = 0i32;
-    let mut ext = ptr::null_mut();
+    let (cand2, nmem, mut n, mut ext) = (da.p2, da.i0, 0i32, ptr::null_mut());
     let st = unsafe { sift_rs_r3_store_block_extents(cand2, &mut n, &mut ext, err) };
     let st = if st.is_ok() && n > 0 {
         let mut chg = CSiftDirChange::default();
@@ -111,7 +104,6 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     }
     st
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1i_verify_run_rs(
     ck: *mut c_void,
@@ -130,8 +122,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
     let old_cx = current_mcxt();
     let mut sa = pg_leaf!(StoreBitmap; n0: 2, p0: ops.cxt_name.cast_mut());
     crate::try_status!(unsafe { sa.call(err) });
-    let snapshot = sa.p2;
-    let cxt = sa.p3;
+    let (snapshot, cxt) = (sa.p2, sa.p3);
     unsafe {
         *cxt_out = cxt;
         *snap_out = snapshot.cast();
@@ -149,7 +140,6 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         );
         sift_errctx_push_diagnostic(errctx.cast(), rel_info(index).oid);
     }
-
     let check_step =
         |tag: u64, fn_p: *const c_void, eb: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
             let mut a = pg_leaf!(StoreBitmap; n0: 3, p0: ck, p1: fn_p.cast_mut(), p2: ctx, u0: tag);
@@ -160,7 +150,6 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         let mut a = pg_leaf!(StoreBitmap; n0: 9, p0: mt_p);
         unsafe { a.call(eb) }
     };
-
     let run_res: Result<(), SiftStatus> = (|| {
         let listed = check_step(SIFT_CHECK_WHOLE, ops.step_store, err)?;
         let mut sound = listed;
@@ -230,7 +219,6 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         }
         Ok(())
     })();
-
     unsafe {
         UnregisterSnapshot(snapshot.cast());
         switch_mcxt(old_cx);
@@ -241,14 +229,11 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         Err(st) => st,
     }
 }
-
 /* ---- Inspect ops (`sift_directory_inspect_ops`, `sift_f1_table_inspect_ops`) ---- */
-
 pub(crate) fn part_set(row: &mut SegmentPartRow, col: usize, d: u64) {
     row.v[col] = d;
     row.nulls[col] = false;
 }
-
 pub(crate) fn part_begin(
     row: &mut SegmentPartRow,
     kind: &CStr,
@@ -263,12 +248,10 @@ pub(crate) fn part_begin(
     }
     st
 }
-
 pub(crate) fn part_emit(row: &mut SegmentPartRow, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = pg_leaf!(StoreColumn; n0: 1, p0: ptr::from_mut(row));
     unsafe { a.call(err) }
 }
-
 pub(crate) fn insp_seg_f1_rs(row: &mut SegmentPartRow, e: &CSiftSegEntry, seg: *mut c_void) {
     let dead = e.ndocs.saturating_sub(unsafe { sift_cseg_live_rows(seg) });
     let mut qa = pg_leaf!(InspectRuntime; n0: 15, p0: seg);
@@ -283,12 +266,10 @@ pub(crate) fn insp_seg_f1_rs(row: &mut SegmentPartRow, e: &CSiftSegEntry, seg: *
     part_set(row, PC_HAS_DV, u64::from(dead > 0));
     part_set(row, PC_PREAGG_BYTES, unsafe { sift_cseg_preagg_bytes(seg) });
 }
-
 pub(crate) fn status_put(row: &mut StoreStatusRow, col: usize, d: u64) {
     row.v[col] = d;
     row.nulls[col] = false;
 }
-
 pub(crate) unsafe fn insp_cb_dispatch(
     id: u32,
     p0: *mut c_void,
@@ -321,7 +302,6 @@ pub(crate) unsafe fn insp_cb_dispatch(
     }
     ret
 }
-
 pub(crate) unsafe fn insp_space_dir_rs(
     r: *const InspectRelation,
     s_ptr: *mut CApiSpace,
@@ -384,7 +364,6 @@ pub(crate) unsafe fn insp_space_dir_rs(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn insp_space_tbl_rs(
     r: *const InspectRelation,
     s_ptr: *mut CApiSpace,
@@ -428,7 +407,6 @@ pub(crate) unsafe fn insp_space_tbl_rs(
     let sb = u16::from_ne_bytes(dir.meta[698..700].try_into().unwrap_or([0; 2]));
     s.shrink_blocked_by = sift_api_shrink_blocked_by(sb);
     s.has_vblocks = true;
-    // `SIFT_TBL_NEXT_VBLOCK(&meta)` == `meta.sum_dl` (offset 40)
     let next_vb = dir.meta_u64(40);
     s.vblocks_left = i64::from(0xFFFF_FFFEu32) - next_vb as i64;
     let mut ba = pg_leaf!(InspectRuntime; n0: 7, p0: rel);
@@ -438,7 +416,6 @@ pub(crate) unsafe fn insp_space_tbl_rs(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn insp_parts_col_rs(
     row_p: *mut SegmentPartRow,
     rel: *mut sift_abi::HostRel,
@@ -485,7 +462,6 @@ pub(crate) unsafe fn insp_parts_col_rs(
     }
     SiftStatus::Ok
 }
-
 pub(crate) unsafe fn insp_parts_tbl_rs(
     row_p: *mut SegmentPartRow,
     rel: *mut sift_abi::HostRel,
@@ -515,8 +491,7 @@ pub(crate) unsafe fn insp_parts_tbl_rs(
             insp_seg_f1_rs(row, e, seg);
             part_set(row, PC_UNFROZEN, u64::from(unf));
             if unf {
-                let mut lo = 0u32;
-                let mut hi = 0u32;
+                let (mut lo, mut hi) = (0u32, 0u32);
                 unsafe { sift_cseg_ver_range(seg, &mut lo, &mut hi) };
                 part_set(row, PC_MIN_XID, u64::from(lo));
                 part_set(row, PC_MAX_XID, u64::from(hi));

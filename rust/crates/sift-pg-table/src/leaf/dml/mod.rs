@@ -1,24 +1,7 @@
-//! Direct Rust replacement for `src/host_pg/table_f2_dml_pg.c`.
-
 use crate::common::CSiftTblF2Bulk;
 use crate::host::{sift_f2_gbuf_unhold, sift_shm_register_before_exit};
 use sift_pg_base::host_result;
 mod ops;
-pub use crate::leaf::dml::ops::*;
-
-use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
-use core::ptr;
-use core::sync::atomic::Ordering;
-
-use sift_abi::agg::SIFT_CELL_STR;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_PART_EXT_SLAB};
-use sift_abi::pg::FROZEN_XID;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_shm::RelFileLocator;
-
 use crate::am::vm_clear_orphan::{
     sift_tbl_vm_clear, sift_tbl_vm_clear_ranges, sift_tbl_vm_orphan_note,
 };
@@ -47,16 +30,11 @@ use crate::host::{
     sift_tbl_vm_lease_open, sift_tbl_vm_lease_set, sift_tbl_vm_lease_wake, sift_xact_callback,
     store_open_impl,
 };
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::CSiftTblTidPool;
-use crate::leaf::SIFT_TBL_ROWS_PER_VBLOCK;
-use crate::leaf::c_op;
-use crate::leaf::d_op;
-use crate::leaf::hold_gbuf_try;
-use crate::leaf::sift_f2_pg_gate;
-use crate::leaf::sift_f2_pg_rel_info;
-use crate::leaf::sift_f2_pg_slot_tid;
-use crate::leaf::tbl_extra;
+pub use crate::leaf::dml::ops::*;
+use crate::leaf::{
+    CSiftF2PgIo, CSiftTblTidPool, SIFT_TBL_ROWS_PER_VBLOCK, c_op, d_op, hold_gbuf_try,
+    sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_slot_tid, tbl_extra,
+};
 use crate::lock::api::{
     sift_tbl_rowlock_spec_done, sift_tbl_rowlock_staged_flushed, sift_tbl_rowlock_staged_written,
 };
@@ -68,9 +46,19 @@ use crate::lock::tier1::{
     sift_tbl_rowlock_set_staged_range,
 };
 use crate::types::{CSiftF2Loc, CSiftF2Store, CStageBy, sift_tbl_vm_idle_leases};
+use core::ffi::{c_int, c_void};
+use core::mem::{size_of, zeroed};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::agg::SIFT_CELL_STR;
+use sift_abi::ffi::CItemPointerData;
+use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_PART_EXT_SLAB};
+use sift_abi::pg::FROZEN_XID;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::c::sift_host_alloc;
-
+use sift_shm::RelFileLocator;
 const SIFT_BULK_PACK_ROWS: usize = 64;
 const SIFT_TBL_VBLOCK_FIRST_RESERVE: u32 = 1;
 const SIFT_TBL_VBLOCK_RESERVE: u32 = 1024;
@@ -92,9 +80,7 @@ pub const TU_ALL: c_int = 1;
 const TU_SUMMARIZING: c_int = 2;
 const FIRST_LOW_INVALID_ATT: c_int = -7;
 const SIFT_MOVED_PARTITIONS_TID: u64 = 0xFFFF_FFFF_FFFD;
-
 use crate::leaf::slot_fetch::sift_f2_slot_mark_written;
-
 #[repr(C)]
 struct CSiftTblBulkState {
     cells: *mut CSiftCell,
@@ -104,9 +90,7 @@ struct CSiftTblBulkState {
     batch_cx: *mut sift_abi::HostMemCtx,
     row_bytes: u64,
 }
-
 use crate::leaf::cd_exec::CSiftColDeltaPlan;
-
 pub unsafe fn dml_rel_ctx(
     rel: *mut HostRel,
     relid: &mut u32,
@@ -122,7 +106,6 @@ pub unsafe fn dml_rel_ctx(
     *is_temp = (flags & 1) != 0;
     *vm_rmgr = (flags & (1 << 5)) != 0;
 }
-
 unsafe extern "C" fn dml_xact_cb(ev: c_int, _a: *mut c_void) {
     sift_rs_dml_tid_xact_end(ev);
 }
@@ -132,7 +115,6 @@ extern "C" fn dml_exit_cb(_c: c_int, _a: usize) {
 unsafe extern "C" fn dml_sub_cb(ev: c_int, m: u32, p: u32, _a: *mut c_void) {
     sift_rs_dml_tid_subxact_end(ev, m, p);
 }
-
 pub unsafe fn dml_register_tid_cbs() {
     unsafe {
         sift_xact_callback(Some(dml_xact_cb), ptr::null_mut());
@@ -140,11 +122,9 @@ pub unsafe fn dml_register_tid_cbs() {
         sift_shm_register_before_exit(dml_exit_cb, 0);
     }
 }
-
 pub unsafe fn sift_tbl_f2_tid_reset(s: *mut c_void) {
     unsafe { (*tbl_extra(s.cast())).pool = zeroed() };
 }
-
 fn bi_rbytes(s: &CSiftF2Store) -> u64 {
     let mut ns = 0i32;
     for c in 0..s.ncols.max(0) as usize {
@@ -154,7 +134,6 @@ fn bi_rbytes(s: &CSiftF2Store) -> u64 {
     }
     sift_batch_row_bytes(s.ncols, ns, 24)
 }
-
 fn cur_xid_sub(rel: *mut HostRel) -> Result<(u32, u32, bool), SiftError> {
     let mut io = CSiftF2PgIo {
         p0: rel.cast(),
@@ -163,7 +142,6 @@ fn cur_xid_sub(rel: *mut HostRel) -> Result<(u32, u32, bool), SiftError> {
     d_op(3, &mut io)?;
     Ok((io.a, io.b, io.b0))
 }
-
 fn stage_by(xid: u32, cid: u32) -> Result<CStageBy, SiftError> {
     let (_, sub, _) = cur_xid_sub(ptr::null_mut())?;
     Ok(CStageBy {
@@ -176,7 +154,6 @@ fn stage_by(xid: u32, cid: u32) -> Result<CStageBy, SiftError> {
         row_bounds: ptr::null(),
     })
 }
-
 fn alloc_cx(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
@@ -189,24 +166,21 @@ fn alloc_cx(
     }
     Ok(p)
 }
-
 pub unsafe fn bi_stage_bulk_try(
     rel: *mut HostRel,
     store_p: *mut crate::types::CSiftF2Store,
     out: &mut *mut sift_abi::HostTransactionStage,
 ) -> Result<(), sift_host::SiftError> {
-    let s = unsafe { &*store_p };
-    let mut ts = ptr::null_mut();
-    unsafe { sift_r3_stage_get(rel, ptr::from_ref(&s.spec).cast(), &mut ts) }?;
-    let b = unsafe { sift_stage_bulk_budget() };
-    let rows = sift_batch_flush_rows(b, bi_rbytes(s));
     unsafe {
+        let (s, mut ts) = (&*store_p, ptr::null_mut());
+        (sift_r3_stage_get(rel, ptr::from_ref(&s.spec).cast(), &mut ts))?;
+        let b = sift_stage_bulk_budget();
+        let rows = sift_batch_flush_rows(b, bi_rbytes(s));
         sift_stage_set_bulk(ts, rows, b);
         *out = ts;
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn bi_bulk_insert_try(
     rel: *mut HostRel,
     store_p: *mut crate::types::CSiftF2Store,
@@ -215,7 +189,6 @@ pub unsafe fn bi_bulk_insert_try(
     cid: u32,
     fr: bool,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &mut *store_p;
         let x = &mut *tbl_extra(store_p);
@@ -278,7 +251,6 @@ pub unsafe fn bi_bulk_insert_try(
                     d_op(1, &mut sa)?;
                     let (packed, tid) =
                         crate::leaf::tid_next_packed(rel, rid, sub, is_temp, vm_rmgr, store_p)?;
-
                     sift_f2_store_pack_row(
                         rel,
                         store_p,
@@ -296,7 +268,6 @@ pub unsafe fn bi_bulk_insert_try(
                         (*b.keys.add(i)).as_mut_ptr(),
                     );
                     *b.tids.add(i) = packed;
-
                     d_op(
                         2,
                         &mut CSiftF2PgIo {
@@ -307,7 +278,6 @@ pub unsafe fn bi_bulk_insert_try(
                         },
                     )?;
                 }
-
                 host_result!(sift_r3_stage_add_batch(
                     rel,
                     ts,
@@ -318,10 +288,8 @@ pub unsafe fn bi_bulk_insert_try(
                     b.cells.cast(),
                     b.elem.cast()
                 ))?;
-
                 pg_mcxt_reset(b.batch_cx);
                 sift_f2_pg_gate(SIFT_F2_GATE_BULK_INSERT);
-
                 crate::leaf::check_interrupts()?;
                 from += cnt;
             }
@@ -331,7 +299,6 @@ pub unsafe fn bi_bulk_insert_try(
         run_res
     }
 }
-
 fn dml_tid_refill(
     rel: *mut HostRel,
     p: &mut CSiftTblTidPool,
@@ -382,7 +349,6 @@ fn dml_tid_refill(
     unsafe { sift_tbl_vm_lease_set(rel, p.next_vblock) };
     Ok(false)
 }
-
 pub unsafe fn dml_tid_next_try(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
@@ -390,47 +356,46 @@ pub unsafe fn dml_tid_next_try(
     ep: u64,
     exh: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let p = unsafe { &mut (*tbl_extra(store)).pool };
-    *exh = false;
-    if sift_tbl_vm_idle_leases.load(Ordering::Relaxed) > 0 {
-        unsafe { sift_tbl_vm_lease_wake(rel, store) };
-    }
-    if p.next_vblock >= p.end_vblock {
-        unsafe { sift_tbl_vm_lease_open(rel) };
-        let exhausted = if p.ensure_nrows > 0 && p.ensure_epoch == ep {
-            let nd = sift_batch_vblocks(p.ensure_nrows, 1);
-            p.ensure_nrows = 0;
-            dml_tid_refill(rel, p, nd.max(SIFT_TBL_VBLOCK_BULK_RESERVE.min(nd * 2)), nd)?
-        } else {
-            p.ensure_nrows = 0;
-            p.refill_vblocks = (p.refill_vblocks.saturating_mul(4))
-                .max(SIFT_TBL_VBLOCK_FIRST_RESERVE)
-                .min(SIFT_TBL_VBLOCK_RESERVE);
-            dml_tid_refill(rel, p, u64::from(p.refill_vblocks), 1)?
-        };
-        *exh = exhausted;
-    }
-    if !*exh {
-        if p.ensure_nrows > 0 {
-            p.ensure_nrows -= 1;
+    unsafe {
+        let p = &mut (*tbl_extra(store)).pool;
+        *exh = false;
+        if sift_tbl_vm_idle_leases.load(Ordering::Relaxed) > 0 {
+            sift_tbl_vm_lease_wake(rel, store);
         }
-        let blk = p.next_vblock as u32;
-        unsafe {
+        if p.next_vblock >= p.end_vblock {
+            sift_tbl_vm_lease_open(rel);
+            let exhausted = if p.ensure_nrows > 0 && p.ensure_epoch == ep {
+                let nd = sift_batch_vblocks(p.ensure_nrows, 1);
+                p.ensure_nrows = 0;
+                dml_tid_refill(rel, p, nd.max(SIFT_TBL_VBLOCK_BULK_RESERVE.min(nd * 2)), nd)?
+            } else {
+                p.ensure_nrows = 0;
+                p.refill_vblocks = (p.refill_vblocks.saturating_mul(4))
+                    .max(SIFT_TBL_VBLOCK_FIRST_RESERVE)
+                    .min(SIFT_TBL_VBLOCK_RESERVE);
+                dml_tid_refill(rel, p, u64::from(p.refill_vblocks), 1)?
+            };
+            *exh = exhausted;
+        }
+        if !*exh {
+            if p.ensure_nrows > 0 {
+                p.ensure_nrows -= 1;
+            }
+            let blk = p.next_vblock as u32;
             *tid_p.cast::<CItemPointerData>() = CItemPointerData {
                 bi_hi: (blk >> 16) as u16,
                 bi_lo: blk as u16,
                 ip_posid: p.next_off,
             };
+            p.next_off += 1;
+            if u32::from(p.next_off) > SIFT_TBL_ROWS_PER_VBLOCK {
+                p.next_vblock += 1;
+                p.next_off = 1;
+            }
         }
-        p.next_off += 1;
-        if u32::from(p.next_off) > SIFT_TBL_ROWS_PER_VBLOCK {
-            p.next_vblock += 1;
-            p.next_off = 1;
-        }
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn dml_tid_ensure_try(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
@@ -438,30 +403,31 @@ pub unsafe fn dml_tid_ensure_try(
     ep: u64,
     exh: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let p = unsafe { &mut (*tbl_extra(store)).pool };
-    *exh = false;
-    if sift_tbl_vm_idle_leases.load(Ordering::Relaxed) > 0 {
-        unsafe { sift_tbl_vm_lease_wake(rel, store) };
+    unsafe {
+        let p = &mut (*tbl_extra(store)).pool;
+        *exh = false;
+        if sift_tbl_vm_idle_leases.load(Ordering::Relaxed) > 0 {
+            sift_tbl_vm_lease_wake(rel, store);
+        }
+        let left = if p.end_vblock > p.next_vblock {
+            (p.end_vblock - p.next_vblock) * u64::from(SIFT_TBL_ROWS_PER_VBLOCK)
+                - u64::from(p.next_off.saturating_sub(1))
+        } else {
+            0
+        };
+        p.ensure_nrows = 0;
+        if left == 0 && nr > 0 {
+            let nd = sift_batch_vblocks(nr, 1);
+            sift_tbl_vm_lease_open(rel);
+            let ex = dml_tid_refill(rel, p, nd.max(SIFT_TBL_VBLOCK_BULK_RESERVE.min(nd * 2)), nd)?;
+            *exh = ex;
+        } else if left < nr {
+            p.ensure_nrows = nr;
+            p.ensure_epoch = ep;
+        }
+        Ok(())
     }
-    let left = if p.end_vblock > p.next_vblock {
-        (p.end_vblock - p.next_vblock) * u64::from(SIFT_TBL_ROWS_PER_VBLOCK)
-            - u64::from(p.next_off.saturating_sub(1))
-    } else {
-        0
-    };
-    p.ensure_nrows = 0;
-    if left == 0 && nr > 0 {
-        let nd = sift_batch_vblocks(nr, 1);
-        unsafe { sift_tbl_vm_lease_open(rel) };
-        let ex = dml_tid_refill(rel, p, nd.max(SIFT_TBL_VBLOCK_BULK_RESERVE.min(nd * 2)), nd)?;
-        *exh = ex;
-    } else if left < nr {
-        p.ensure_nrows = nr;
-        p.ensure_epoch = ep;
-    }
-    Ok(())
 }
-
 pub unsafe fn dml_publish_staged_try(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
@@ -469,30 +435,32 @@ pub unsafe fn dml_publish_staged_try(
     by_p: *const c_void,
     tok: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let (x, by) = unsafe { (&*tbl_extra(store), &*by_p.cast::<CStageBy>()) };
-    let ok = if tok != 0 {
-        unsafe { sift_tbl_rowlock_set_staged(rel, tid, tok) }
-    } else if x.has_unique {
-        unsafe { sift_tbl_rowlock_set_staged_range(rel, tid, tid, by.xid, by.sub) }
-    } else {
-        true
-    };
-    if !ok || x.has_exclusion {
-        unsafe { sift_r3_stage_flush(rel) }?;
+    unsafe {
+        let (x, by) = (&*tbl_extra(store), &*by_p.cast::<CStageBy>());
+        let ok = if tok != 0 {
+            sift_tbl_rowlock_set_staged(rel, tid, tok)
+        } else if x.has_unique {
+            sift_tbl_rowlock_set_staged_range(rel, tid, tid, by.xid, by.sub)
+        } else {
+            true
+        };
+        if !ok || x.has_exclusion {
+            sift_r3_stage_flush(rel)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn dml_finish_bulk_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
-    unsafe { sift_r3_stage_discard(rel) }?;
-    let s = store_open_impl(rel)?;
-    if unsafe { (*tbl_extra(s)).has_unique } {
-        unsafe { sift_tbl_rowlock_staged_written(rel) };
+    unsafe {
+        sift_r3_stage_flush_with_deletes(rel)?;
+        sift_r3_stage_discard(rel)?;
+        let s = store_open_impl(rel)?;
+        if (*tbl_extra(s)).has_unique {
+            sift_tbl_rowlock_staged_written(rel);
+        }
+        Ok(())
     }
-    Ok(())
 }
-
 pub unsafe fn dml_bulk_begin_try(
     b_p: *mut c_void,
     rel: *mut HostRel,
@@ -510,14 +478,14 @@ pub unsafe fn dml_bulk_begin_try(
     }
     Ok(())
 }
-
 pub unsafe fn dml_bulk_end_try(b_p: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let rel = unsafe { (*b_p.cast::<CSiftTblF2Bulk>()).rel };
-    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
-    unsafe { sift_r3_stage_discard(rel) }?;
-    Ok(())
+    unsafe {
+        let rel = (*b_p.cast::<CSiftTblF2Bulk>()).rel;
+        sift_r3_stage_flush_with_deletes(rel)?;
+        sift_r3_stage_discard(rel)?;
+        Ok(())
+    }
 }
-
 fn dml_stage_ver(
     rel: *mut HostRel,
     store_p: *mut crate::types::CSiftF2Store,
@@ -576,7 +544,6 @@ fn dml_stage_ver(
     crate::leaf::set_slot_tid_for_rel(sl, rel, pk)?;
     Ok(pk)
 }
-
 fn dml_key_slot(
     store_p: *const crate::types::CSiftF2Store,
     sl: *mut sift_abi::HostSlot,
@@ -610,39 +577,38 @@ fn dml_key_slot(
     let sp = ptr::from_ref(&s.spec).cast();
     unsafe { sift_r3_row_key(sp, cells.as_ptr().cast(), tid, true, key.as_mut_ptr()) }
 }
-
 fn dml_cc_fails(rel: *mut HostRel, tid: *mut c_void, cc: *mut c_void) -> Result<bool, SiftError> {
-    let mut mv = CSiftF2PgIo {
-        p1: cc,
-        ..Default::default()
-    };
-    d_op(12, &mut mv)?;
-    if !mv.b0 {
-        return Ok(false);
-    }
-    let mut sl_io = CSiftF2PgIo {
-        p0: rel.cast(),
-        b0: false,
-        ..Default::default()
-    };
-    d_op(7, &mut sl_io)?;
-    let ip = unsafe { *tid.cast::<CItemPointerData>() };
-    let pk = ((u64::from(ip.bi_hi) << 16 | u64::from(ip.bi_lo)) << 16) | u64::from(ip.ip_posid);
-    let mut ok = false;
-    let r = unsafe {
-        sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, cc.cast(), sl_io.p1.cast(), &mut ok)
-    };
-    let _ = c_op(
-        11,
-        &mut CSiftF2PgIo {
-            p1: sl_io.p1,
+    unsafe {
+        let mut mv = CSiftF2PgIo {
+            p1: cc,
             ..Default::default()
-        },
-    );
-    r?;
-    Ok(!ok)
+        };
+        d_op(12, &mut mv)?;
+        if !mv.b0 {
+            return Ok(false);
+        }
+        let mut sl_io = CSiftF2PgIo {
+            p0: rel.cast(),
+            b0: false,
+            ..Default::default()
+        };
+        d_op(7, &mut sl_io)?;
+        let ip = *tid.cast::<CItemPointerData>();
+        let pk = ((u64::from(ip.bi_hi) << 16 | u64::from(ip.bi_lo)) << 16) | u64::from(ip.ip_posid);
+        let mut ok = false;
+        let r =
+            sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, cc.cast(), sl_io.p1.cast(), &mut ok);
+        let _ = c_op(
+            11,
+            &mut CSiftF2PgIo {
+                p1: sl_io.p1,
+                ..Default::default()
+            },
+        );
+        r?;
+        Ok(!ok)
+    }
 }
-
 struct RowScopeGuard {
     caller: *mut sift_abi::HostMemCtx,
     cx: *mut sift_abi::HostMemCtx,
@@ -666,7 +632,6 @@ impl Drop for RowScopeGuard {
         }
     }
 }
-
 pub unsafe fn dml_tuple_insert_try(
     rel: *mut HostRel,
     sl: *mut sift_abi::HostSlot,
@@ -710,7 +675,6 @@ pub unsafe fn dml_tuple_insert_try(
     )?;
     Ok(())
 }
-
 pub unsafe fn dml_multi_insert_try(
     rel: *mut HostRel,
     sl: *mut *mut sift_abi::HostSlot,

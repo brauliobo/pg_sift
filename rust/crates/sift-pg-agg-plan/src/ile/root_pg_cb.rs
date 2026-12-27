@@ -1,38 +1,26 @@
+use super::lat_keys::*;
 use super::native;
+use super::safety::{node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
+use crate::abi::consts::RTE_CTE;
+use crate::guard::cstr_or_empty;
+use crate::hooks::pg_op;
 use crate::ile::leaf;
 use crate::ile::pg::remap_var;
+use crate::ile::pg::{
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_QUERY, copy_object, list_len, list_nth, node_tag,
+    pg_free, ptr_u64, u64_ptr,
+};
+use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::host::client;
 use crate::plan::host::client::{bitmap, fd_get, fd_set};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_JOINALIASVARS};
 use crate::plan::host::pg;
 use crate::plan::host::pg::bms_free;
 use core::ffi::{c_char, c_void};
-use sift_pg_agg_exec::shared::fields;
-
 use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_host::SiftError;
-
-use crate::guard::cstr_or_empty;
-use crate::hooks::pg_op;
-use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
-
-use super::safety::{node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_FUNCEXPR;
-use crate::ile::pg::TAG_OPEXPR;
-use crate::ile::pg::TAG_QUERY;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::pg_free;
-use crate::ile::pg::ptr_u64;
-use crate::ile::pg::u64_ptr;
-
-use super::lat_keys::*;
-use crate::abi::consts::RTE_CTE;
+use sift_pg_agg_exec::shared::fields;
 pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut out = [0u64; 8];
         match op {

@@ -1,29 +1,19 @@
-//! Thin C-ABI shim for `SiftTidBridge` finalize, pack, and probe operations,
-//! delegating core algorithms to `sift_col_am::tidbridge_ops`.
-
-use core::cmp::Ordering;
-use core::ffi::c_int;
-use core::mem::{align_of, size_of};
-use core::ptr;
-
-use sift_abi::HostMemCtx;
-use sift_col_am::tidbridge::TidProbeState;
-use sift_col_am::tidbridge::extract_block_mask;
-use sift_col_am::tidbridge::find_sb;
-use sift_col_am::tidbridge::granule_may_match;
-use sift_col_am::tidbridge::index_superblocks;
-use sift_col_am::tidbridge::locate_tid;
-use sift_col_am::tidbridge::probe_vec_slices;
-
-use crate::guard::{opt_slice, opt_slice_mut};
-
 use super::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_SHIFT, host_alloc_in, host_free_ptr};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::sys::root::tidbridge::{
     SIDE_FLAGS, SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SIFT_TIDB_MAX_OFFSET, SIFT_TIDP_ARRAY,
     SIFT_TIDP_LOSSY, SiftTidBridge, SiftTidBridgePage, SiftTidBridgeSB, SiftTidProbe,
     SiftTidRowLoc, clear_build, map_free, row_count, sift_tidbridge_add_tid, sift_tidbridge_create,
 };
-
+use core::cmp::Ordering;
+use core::ffi::c_int;
+use core::mem::{align_of, size_of};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_col_am::tidbridge::{
+    TidProbeState, extract_block_mask, find_sb, granule_may_match, index_superblocks, locate_tid,
+    probe_vec_slices,
+};
 #[inline]
 const fn to_c_probe(st: TidProbeState) -> SiftTidProbe {
     match st {
@@ -32,16 +22,13 @@ const fn to_c_probe(st: TidProbeState) -> SiftTidProbe {
         TidProbeState::Lossy => SiftTidProbe::Lossy,
     }
 }
-
 type BridgeSlices<'a> = (
     &'a [SiftTidBridgeSB],
     &'a [SiftTidBridgePage],
     &'a [u16],
     &'a [[u64; SIFT_OFFMASK_WORDS]],
 );
-
 fn bridge_slices(br: &SiftTidBridge) -> BridgeSlices<'_> {
-    // SAFETY: finalized `br` owns valid slices matching its length fields.
     unsafe {
         (
             opt_slice(br.sbs, br.nsbs as usize),
@@ -51,17 +38,13 @@ fn bridge_slices(br: &SiftTidBridge) -> BridgeSlices<'_> {
         )
     }
 }
-
 unsafe fn alloc_opt<T>(mcxt: *mut HostMemCtx, count: u32) -> *mut T {
     if count == 0 {
         return ptr::null_mut();
     }
-    // SAFETY: caller guarantees `mcxt` is a valid host memory context.
     unsafe { crate::sys::root::filter::host_alloc_typed::<T>(mcxt, count as usize, false) }
 }
-
 fn pack_pages(br: &mut SiftTidBridge) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let npages = br.npages as usize;
         let (old_pages, old_pblk, old_arr, old_bm) = (
@@ -71,8 +54,7 @@ fn pack_pages(br: &mut SiftTidBridge) {
             opt_slice(br.bm_pool, br.bm_len as usize),
         );
         let mut order = Vec::with_capacity(npages);
-        let mut narray = 0u32;
-        let mut nbm = 0u32;
+        let (mut narray, mut nbm) = (0u32, 0u32);
         for (i, (p, &blk)) in old_pages.iter().zip(old_pblk.iter()).enumerate() {
             if p.kind == SIFT_TIDP_LOSSY {
                 continue;
@@ -86,7 +68,6 @@ fn pack_pages(br: &mut SiftTidBridge) {
         }
         order.sort_unstable();
         let nexact = order.len() as u32;
-
         let (pages_ptr, arr_ptr, bm_ptr) = (
             alloc_opt::<SiftTidBridgePage>(br.mcxt, nexact),
             alloc_opt::<u16>(br.mcxt, narray),
@@ -97,16 +78,12 @@ fn pack_pages(br: &mut SiftTidBridge) {
             opt_slice_mut(arr_ptr, narray as usize),
             opt_slice_mut(bm_ptr, nbm as usize),
         );
-
-        let mut cur_arr = 0usize;
-        let mut cur_bm = 0usize;
-        let mut side = 0u32;
+        let (mut cur_arr, mut cur_bm, mut side) = (0usize, 0usize, 0u32);
         for (j, &packed) in order.iter().enumerate() {
             let old_i = (packed & 0xFFFF_FFFF) as usize;
             let mut p = old_pages[old_i];
             if p.kind == SIFT_TIDP_ARRAY {
-                let n = p.n as usize;
-                let src_off = p.payload_off as usize;
+                let (n, src_off) = (p.n as usize, p.payload_off as usize);
                 dst_arr[cur_arr..cur_arr + n].copy_from_slice(&old_arr[src_off..src_off + n]);
                 p.payload_off = cur_arr as u32;
                 cur_arr += n;
@@ -123,11 +100,9 @@ fn pack_pages(br: &mut SiftTidBridge) {
             };
             dst_pages[j] = p;
         }
-
         host_free_ptr(br.pages.cast());
         host_free_ptr(br.array_pool.cast());
         host_free_ptr(br.bm_pool.cast());
-
         br.pages = pages_ptr;
         br.array_pool = arr_ptr;
         br.bm_pool = bm_ptr;
@@ -139,9 +114,7 @@ fn pack_pages(br: &mut SiftTidBridge) {
         br.bm_cap = cur_bm as u32;
     }
 }
-
 fn place_side(br: &mut SiftTidBridge) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let side = br.ntids as usize;
         if (br.flags & SIFT_TBR_HAS_SCORES) != 0 {
@@ -198,36 +171,25 @@ fn place_side(br: &mut SiftTidBridge) {
         }
     }
 }
-
-/// Binary-searches `br` for superblock `sb`.
-///
-/// # Safety
-/// `br` must be a valid finalized `SiftTidBridge`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_probe_sb(
     br: *const SiftTidBridge,
     sb: u32,
 ) -> *const SiftTidBridgeSB {
-    // SAFETY: caller guarantees `br` is valid.
-    let Some(br) = (unsafe { br.as_ref() }) else {
-        return ptr::null();
-    };
-    // SAFETY: `br.sbs` holds `br.nsbs` readable entries sorted by `.sb`.
-    let sbs = unsafe { opt_slice(br.sbs, br.nsbs as usize) };
-    find_sb(sbs, sb).map_or(ptr::null(), |idx| &raw const sbs[idx])
+    unsafe {
+        let Some(br) = br.as_ref() else {
+            return ptr::null();
+        };
+        let sbs = opt_slice(br.sbs, br.nsbs as usize);
+        find_sb(sbs, sb).map_or(ptr::null(), |idx| &raw const sbs[idx])
+    }
 }
-
-/// Probes `br` for `key`, optionally writing its score to `score`.
-///
-/// # Safety
-/// `br` must be a valid finalized `SiftTidBridge`; `score` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_probe_tid(
     br: *const SiftTidBridge,
     key: u64,
     score: *mut f32,
 ) -> SiftTidProbe {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(br) = br.as_ref() else {
             return SiftTidProbe::No;
@@ -240,38 +202,28 @@ pub unsafe extern "C" fn sift_tidbridge_probe_tid(
         to_c_probe(st)
     }
 }
-
-/// Looks up the row locator of an exact TID.
-///
-/// # Safety
-/// `br` must be a valid finalized `SiftTidBridge` and `out` must be writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_rowloc(
     br: *const SiftTidBridge,
     key: u64,
     out: *mut SiftTidRowLoc,
 ) -> bool {
-    // SAFETY: caller guarantees `br` is valid.
-    let Some(br) = (unsafe { br.as_ref() }) else {
-        return false;
-    };
-    if br.rowlocs.is_null() || out.is_null() {
-        return false;
+    unsafe {
+        let Some(br) = br.as_ref() else {
+            return false;
+        };
+        if br.rowlocs.is_null() || out.is_null() {
+            return false;
+        }
+        let (sbs, pages, arr, bm) = bridge_slices(br);
+        let (st, pg_idx, rank) = locate_tid(sbs, pages, arr, bm, SIFT_SB_SHIFT, key);
+        if st != TidProbeState::Exact {
+            return false;
+        }
+        *out = *br.rowlocs.add((pages[pg_idx].side_off + rank) as usize);
+        true
     }
-    let (sbs, pages, arr, bm) = bridge_slices(br);
-    let (st, pg_idx, rank) = locate_tid(sbs, pages, arr, bm, SIFT_SB_SHIFT, key);
-    if st != TidProbeState::Exact {
-        return false;
-    }
-    // SAFETY: `side_off + rank < br.ntids` and `out` is writable.
-    unsafe { *out = *br.rowlocs.add((pages[pg_idx].side_off + rank) as usize) };
-    true
 }
-
-/// Extracts scoring block `b` offset masks from `bsb` into `out[0..SIFT_BLK_PAGES]`.
-///
-/// # Safety
-/// `br`, `bsb`, and `out` must be valid non-null pointers; `out_lossy_pages` may be null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_block_mask(
     br: *const SiftTidBridge,
@@ -280,32 +232,28 @@ pub unsafe extern "C" fn sift_tidbridge_block_mask(
     out: *mut [u64; SIFT_OFFMASK_WORDS],
     out_lossy_pages: *mut u64,
 ) -> u64 {
-    // SAFETY: caller guarantees `br`, `bsb`, and `out` are valid.
-    let (Some(br), Some(s), out_sl) = (unsafe { br.as_ref() }, unsafe { bsb.as_ref() }, unsafe {
-        opt_slice_mut(out, SIFT_BLK_PAGES)
-    }) else {
-        return 0;
-    };
-    if out_sl.is_empty() {
-        return 0;
+    unsafe {
+        let (Some(br), Some(s), out_sl) = (
+            br.as_ref(),
+            bsb.as_ref(),
+            opt_slice_mut(out, SIFT_BLK_PAGES),
+        ) else {
+            return 0;
+        };
+        if out_sl.is_empty() {
+            return 0;
+        }
+        let (_, pages, arr, bm) = bridge_slices(br);
+        let (active, lossy) =
+            extract_block_mask(s, pages, arr, bm, SIFT_BLK_PAGES, b as usize, out_sl);
+        if let Some(ol) = out_lossy_pages.as_mut() {
+            *ol = lossy;
+        }
+        active
     }
-    let (_, pages, arr, bm) = bridge_slices(br);
-    let (active, lossy) = extract_block_mask(s, pages, arr, bm, SIFT_BLK_PAGES, b as usize, out_sl);
-    // SAFETY: caller guarantees `out_lossy_pages` is null or writable.
-    if let Some(ol) = unsafe { out_lossy_pages.as_mut() } {
-        *ol = lossy;
-    }
-    active
 }
-
-/// Finalizes `br` for probing: sorts superblocks/pages, packs payloads, builds blooms,
-/// and places pending side payloads.
-///
-/// # Safety
-/// `br` must be a valid unfinalized `SiftTidBridge`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_finalize(br: *mut SiftTidBridge) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let Some(br) = br.as_mut() else {
             return;
@@ -328,7 +276,6 @@ pub unsafe extern "C" fn sift_tidbridge_finalize(br: *mut SiftTidBridge) {
         if (br.flags & SIDE_FLAGS) != 0 {
             place_side(br);
         }
-
         host_free_ptr(br.pending.cast());
         br.pending = ptr::null_mut();
         br.pending_cap = 0;
@@ -336,15 +283,9 @@ pub unsafe extern "C" fn sift_tidbridge_finalize(br: *mut SiftTidBridge) {
         br.pblk = ptr::null_mut();
         map_free(&mut br.sb_map);
         map_free(&mut br.page_map);
-
         clear_build(br);
     }
 }
-
-/// Builds a finalized bridge from `n` host document IDs (`dpp` docs per page).
-///
-/// # Safety
-/// `mcxt` must be null or a valid host `MemoryContext`; when `n > 0`, `docids` must hold `n` `u64`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_from_docids(
     mcxt: *mut HostMemCtx,
@@ -352,7 +293,6 @@ pub unsafe extern "C" fn sift_tidbridge_from_docids(
     n: i64,
     dpp: u32,
 ) -> *mut SiftTidBridge {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let br = sift_tidbridge_create(mcxt, usize::MAX, 0);
         if br.is_null() {
@@ -370,11 +310,6 @@ pub unsafe extern "C" fn sift_tidbridge_from_docids(
         br
     }
 }
-
-/// Returns whether a granule `[tid_min, tid_max]` with block bloom `blk_bloom` may match `br`.
-///
-/// # Safety
-/// `br` must be a valid finalized `SiftTidBridge`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_granule_may_match(
     br: *const SiftTidBridge,
@@ -382,31 +317,23 @@ pub unsafe extern "C" fn sift_tidbridge_granule_may_match(
     tid_max: u64,
     blk_bloom: u64,
 ) -> bool {
-    // SAFETY: caller guarantees `br` is valid.
-    let Some(br) = (unsafe { br.as_ref() }) else {
-        return false;
-    };
-    // SAFETY: `br.sbs` holds `br.nsbs` readable entries sorted by `.sb`.
-    let sbs = unsafe { opt_slice(br.sbs, br.nsbs as usize) };
-    granule_may_match(
-        sbs,
-        SIFT_SB_SHIFT,
-        br.min_tid,
-        br.max_tid,
-        br.blk_bloom_union,
-        tid_min,
-        tid_max,
-        blk_bloom,
-    )
+    unsafe {
+        let Some(br) = br.as_ref() else {
+            return false;
+        };
+        let sbs = opt_slice(br.sbs, br.nsbs as usize);
+        granule_may_match(
+            sbs,
+            SIFT_SB_SHIFT,
+            br.min_tid,
+            br.max_tid,
+            br.blk_bloom_union,
+            tid_min,
+            tid_max,
+            blk_bloom,
+        )
+    }
 }
-
-/// Filters a batch of `n` TIDs against exact bridge `br`, writing surviving mask to `live_out`
-/// and optional scores to `score_out`.
-///
-/// # Safety
-/// `br` must be a valid finalized exact `SiftTidBridge`; `tid` must hold `n` elements;
-/// `live` (if non-null) and `live_out` must hold `(n + 63) / 64` words; `score_out` must hold
-/// `n` floats when `br.scores` is non-null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tidbridge_probe_vec(
     br: *const SiftTidBridge,
@@ -416,7 +343,6 @@ pub unsafe extern "C" fn sift_tidbridge_probe_vec(
     live_out: *mut u64,
     score_out: *mut f32,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if tid.is_null() || live_out.is_null() || n <= 0 {
             return 0;

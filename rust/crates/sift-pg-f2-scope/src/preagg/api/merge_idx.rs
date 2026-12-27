@@ -1,13 +1,8 @@
-//! Direct Rust orchestration replacing `src/col/f2/preagg/merge_index.c`.
-
+use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit,
 };
-
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::host::sift_granule_state_read;
-
-use crate::f2::preagg::api::am::sift_part_open_desc;
 #[inline]
 unsafe fn sift_part_decoded_size(
     rel: *mut sift_abi::HostRel,
@@ -48,21 +43,6 @@ unsafe fn sift_transform_read_preagg_corrs(
 unsafe fn sift_transform_preagg_corrs_free(corrs: *mut CTransformPreaggCorrs) {
     unsafe { crate::host::sift_transform_preagg_corrs_free(corrs.cast()) }
 }
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
-use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-
-use crate::f2::preagg::common::{
-    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
-};
-use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-
-use crate::host::host_alloc_bytes;
-use crate::host::sift_part_section;
-use crate::shared::CSiftCompactLineageView;
-use crate::shared::SiftPartDesc;
-
 use super::super::corr::SiftPreaggCorrFilterC;
 use super::super::derived_ledger_api::{
     sift_derived_append, sift_derived_get, sift_derived_record,
@@ -76,38 +56,36 @@ use super::merge_relink::relink_or_lookup_merge;
 use super::merge_runs::{
     sift_merge_sources_sliced, sift_merge_try_col_lineage_carry, sift_preagg_read_run,
 };
-use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::abi::SiftDerivedSourcePart;
-use crate::preagg::derived::budget::sift_derived_progress_copied;
-
 use crate::f2::consts::{
     SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_WHOLE_PARTS, SIFT_F24_LOGICAL_LINEAGE, SIFT_PREAGG_GLOBAL,
     SIFT_PSTREAM_EXTREMA,
 };
+use crate::f2::preagg::api::am::sift_col_meta_read;
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 use crate::f2::preagg::common::{
     SIFT_CLNG_GRANULE_CONCAT, SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GLOBAL_MEMBER,
     SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID, SIFT_DERIVED_SRC_PATCHED,
     SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, SIFT_SEC_FLAG_BLOCKED,
     SIFT_SEC_FLAG_COMPRESSED,
 };
-
-use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
-
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
+};
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-
-use crate::f2::preagg::api::am::sift_col_meta_read;
-
-use sift_pg_core::sys::runtime::spool::sift_spool_budget;
-use sift_pg_core::sys::runtime::spool::sift_spool_close;
-use sift_pg_core::sys::runtime::spool::sift_spool_len;
-use sift_pg_core::sys::runtime::spool::sift_spool_rewind;
-
-/// Attempts lineage-based compaction merge for a preagg index (`sift_preagg_index_merge`).
-///
-/// # Safety
-/// All pointers must be valid.
+use crate::host::{host_alloc_bytes, sift_part_section};
+use crate::preagg::derived::abi::{
+    SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
+};
+use crate::preagg::derived::budget::sift_derived_progress_copied;
+use crate::shared::{CSiftCompactLineageView, SiftPartDesc};
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_pg_core::sys::runtime::spool::{
+    sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_rewind,
+};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_index_merge(
     heap: *mut sift_abi::HostRel,
@@ -119,7 +97,6 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PREAGG_INDEX_MERGE);
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let desc = &(*src).part;
         if (*src).patched
@@ -161,7 +138,6 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
             && sift_transform_read_preagg_corrs(base_rel, part.cast(), previous, &mut corrs_buf);
         let corrs_complete = have_corrs && corrs_buf.complete;
         let corrs_max_seq = if have_corrs { corrs_buf.max_seq } else { 0 };
-
         let use_relink = by_granule
             || !(*spec).lookup.decl.is_null()
             || ((*spec).granularity == SIFT_PREAGG_PART as i32
@@ -197,7 +173,6 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
             sift_transform_preagg_corrs_free(&mut corrs_buf);
             return false;
         }
-
         let n = lin.hdr.nsources as usize;
         let src_parts = host_alloc_bytes(n.max(1) * size_of::<*const c_void>(), false)
             .cast::<*const sift_pg_col::host::types::CSiftPart>();
@@ -205,15 +180,11 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let filters = host_alloc_bytes(n.max(1) * size_of::<SiftPreaggCorrFilterC>(), true)
             .cast::<SiftPreaggCorrFilterC>();
         let rollup_tags = host_alloc_bytes(n.max(1) * size_of::<u16>(), false).cast::<u16>();
-        let mut any_corr = false;
-        let mut all_base_ref = true;
-        let mut any_base_ref = false;
+        let (mut any_corr, mut all_base_ref, mut any_base_ref) = (false, true, false);
         let mut all_global_members = (*spec).granularity == SIFT_PREAGG_GLOBAL;
         let mut any_part_partials = false;
         let mut can_rollup = (lin.hdr.flags & SIFT_CLNG_GRANULE_CONCAT as u32) != 0;
-        let mut slot_base = 0u32;
-        let mut rows = 0u64;
-
+        let (mut slot_base, mut rows) = (0u32, 0u64);
         for (i, s) in sift_pg_base::guard::opt_slice(lin.sources, n)
             .iter()
             .enumerate()
@@ -303,7 +274,6 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let mut record = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
         record.link.src_gen = desc.part_gen;
         record.part.level = desc.level;
-
         if rows != desc.nrows
             || (any_base_ref && !all_base_ref)
             || (want_pp && keeps_facts && !keep_pp)
@@ -342,11 +312,6 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         true
     }
 }
-
-/// Multi-pass bounded-fan-in global rollup merge (`sift_preagg_global_merge`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_preagg_global_merge(
     index: *mut sift_abi::HostRel,
@@ -358,7 +323,6 @@ pub unsafe fn sift_preagg_global_merge(
     mut largest: u64,
     record: &mut SiftDerivedRecord,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         const RUN_CAP: c_int = 16;
         let cspec = spec;
@@ -368,7 +332,6 @@ pub unsafe fn sift_preagg_global_merge(
         let mut runs: *mut c_void = ptr::null_mut();
         let mut cursor: c_int = 0;
         let mut ok = true;
-
         loop {
             let limit = (*build).budget / 8;
             let fixed = 32u64

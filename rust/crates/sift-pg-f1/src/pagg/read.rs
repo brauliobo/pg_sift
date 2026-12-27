@@ -1,13 +1,3 @@
-//! C-ABI FFI exports for Format 1 pre-aggregate cube decoding, census, and mirror
-//! (`src/col/f1/portable.h`), replacing `src/col/f1/preagg_read/preagg_read.c`.
-
-use core::ffi::c_int;
-use core::mem::size_of;
-use core::{ptr, slice};
-use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
-
-use sift_abi::HostMemCtx;
-
 use crate::core::wide::SiftW128C;
 use crate::pagg::types::{
     PAGG_MAX_TUPLES, PAGG_MEASLEN, PAGG_MINMAX, PAGG_NULLGROUP, Rd, SIFT_CAL_YEAR, SIFT_PAGG_CAL,
@@ -17,8 +7,11 @@ use crate::pagg::types::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::host_alloc;
-
-/// Owned decoded measure for Rust-internal consumers (`pagg_super.rs`, `pagg_rollup_read.rs`).
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::HostMemCtx;
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 pub(crate) struct OwnedMeas {
     pub(crate) leaf: i16,
     pub(crate) is_float: bool,
@@ -27,8 +20,6 @@ pub(crate) struct OwnedMeas {
     pub(crate) min_i: Vec<i64>,
     pub(crate) max_i: Vec<i64>,
 }
-
-/// Owned decoded cube dimension for Rust-internal consumers (`pagg_super.rs`, `pagg_rollup_read.rs`).
 pub(crate) struct OwnedHistDim {
     pub(crate) leaf: i32,
     pub(crate) has_null: bool,
@@ -37,13 +28,11 @@ pub(crate) struct OwnedHistDim {
     pub(crate) count: Vec<u32>,
     pub(crate) meas: Vec<OwnedMeas>,
 }
-
 #[inline]
 pub(crate) fn need_meas_idx(need: Option<&SiftCRollupNeedC>, leaf: i16) -> Option<usize> {
     let n = need?;
     (0..(n.nmeas as usize)).find(|&i| n.meas[i].leaf == leaf)
 }
-
 #[inline]
 fn is_cal_dim(s: &SiftColSchema, l: u64) -> bool {
     let cal = SIFT_PAGG_CAL as u64;
@@ -52,9 +41,7 @@ fn is_cal_dim(s: &SiftColSchema, l: u64) -> bool {
         && (l % cal) < (s.ncols as u64)
         && cal_type_inner(s, (l % cal) as usize)
 }
-
 pub(crate) type DirEntries<'a> = (Vec<(i32, usize)>, &'a [u8]);
-
 pub(crate) fn read_dir<'a>(
     s: &SiftColSchema,
     blob: &'a [u8],
@@ -85,7 +72,6 @@ pub(crate) fn read_dir<'a>(
     }
     Some((entries, &blob[r.pos..]))
 }
-
 fn decode_dim_into(
     s: &SiftColSchema,
     body: &[u8],
@@ -94,7 +80,6 @@ fn decode_dim_into(
     need: Option<&SiftCRollupNeedC>,
     hd: *mut SiftCHistDimC,
 ) -> bool {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         ptr::write_bytes(hd, 0, 1);
         let hr = &mut *hd;
@@ -204,7 +189,6 @@ fn decode_dim_into(
                     return false;
                 }
                 hr.sumf[m] = sf_ptr;
-
                 ptr::copy_nonoverlapping(r.data.as_ptr().add(r.pos), sf_ptr.cast::<u8>(), ng * 8);
                 r.pos += ng * 8;
                 continue;
@@ -256,136 +240,129 @@ fn decode_dim_into(
         !r.bad && r.pos == body.len()
     }
 }
-
 pub(crate) fn decode_cube_owned(s: &SiftColSchema, blob: &[u8]) -> Option<Vec<OwnedHistDim>> {
-    let (entries, mut p) = read_dir(s, blob, SIFT_PAGG_MAX_DIMS, true)?;
-    let mut dims = Vec::with_capacity(entries.len());
-    for (leaf, blen) in entries {
-        let body = &p[..blen];
-        p = &p[blen..];
-        let mut r = Rd::new(body);
-        if r.rem() < 2 {
-            return None;
-        }
-        let nm = usize::from(r.get_byte()?);
-        let ng = r.get_u() as usize;
-        let fl = r.get_byte()?;
-        if nm > SIFT_PAGG_MAX_MEAS
-            || ng == 0
-            || ng > (SIFT_PAGG_CUBE_GROUPS as usize)
-            || (fl & !(PAGG_NULLGROUP | PAGG_MINMAX)) != 0
-        {
-            return None;
-        }
-        let has_null = (fl & PAGG_NULLGROUP) != 0;
-        let minmax = (fl & PAGG_MINMAX) != 0;
-        let mut mleaves = Vec::with_capacity(nm);
-        for _ in 0..nm {
-            let ml = r.get_u();
-            if r.bad || ml >= (s.ncols as u64) {
+    unsafe {
+        let (entries, mut p) = read_dir(s, blob, SIFT_PAGG_MAX_DIMS, true)?;
+        let mut dims = Vec::with_capacity(entries.len());
+        for (leaf, blen) in entries {
+            let body = &p[..blen];
+            p = &p[blen..];
+            let mut r = Rd::new(body);
+            if r.rem() < 2 {
                 return None;
             }
-            mleaves.push(ml as i16);
-        }
-        let mut key = vec![0i64; ng];
-        let nk = ng - usize::from(has_null);
-        for i in 0..nk {
-            key[i] = if i == 0 {
-                r.get_zz()
-            } else {
-                (key[i - 1] as u64).wrapping_add(r.get_u()) as i64
-            };
-        }
-        if leaf >= SIFT_PAGG_CAL {
-            // SAFETY: `leaf % SIFT_PAGG_CAL < s.ncols`.
-            let ct = i32::from(unsafe { (*s.cols.add((leaf % SIFT_PAGG_CAL) as usize)).col_type });
-            let gr = leaf / SIFT_PAGG_CAL;
+            let nm = usize::from(r.get_byte()?);
+            let ng = r.get_u() as usize;
+            let fl = r.get_byte()?;
+            if nm > SIFT_PAGG_MAX_MEAS
+                || ng == 0
+                || ng > (SIFT_PAGG_CUBE_GROUPS as usize)
+                || (fl & !(PAGG_NULLGROUP | PAGG_MINMAX)) != 0
+            {
+                return None;
+            }
+            let has_null = (fl & PAGG_NULLGROUP) != 0;
+            let minmax = (fl & PAGG_MINMAX) != 0;
+            let mut mleaves = Vec::with_capacity(nm);
+            for _ in 0..nm {
+                let ml = r.get_u();
+                if r.bad || ml >= (s.ncols as u64) {
+                    return None;
+                }
+                mleaves.push(ml as i16);
+            }
+            let mut key = vec![0i64; ng];
+            let nk = ng - usize::from(has_null);
             for i in 0..nk {
-                if !sift_cpagg_cal_key_ok(ct, gr, key[i]) || (i > 0 && key[i] <= key[i - 1]) {
-                    return None;
+                key[i] = if i == 0 {
+                    r.get_zz()
+                } else {
+                    (key[i - 1] as u64).wrapping_add(r.get_u()) as i64
+                };
+            }
+            if leaf >= SIFT_PAGG_CAL {
+                let ct = i32::from((*s.cols.add((leaf % SIFT_PAGG_CAL) as usize)).col_type);
+                let gr = leaf / SIFT_PAGG_CAL;
+                for i in 0..nk {
+                    if !sift_cpagg_cal_key_ok(ct, gr, key[i]) || (i > 0 && key[i] <= key[i - 1]) {
+                        return None;
+                    }
                 }
             }
-        }
-        let mut count = Vec::with_capacity(ng);
-        for _ in 0..ng {
-            count.push(r.get_u() as u32);
-        }
-        let mut meas = Vec::with_capacity(nm);
-        for ml in mleaves {
-            // SAFETY: `ml < s.ncols`.
-            let store = unsafe { (*s.cols.add(ml as usize)).store };
-            let is_float = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
-            let mut nn = Vec::with_capacity(ng);
+            let mut count = Vec::with_capacity(ng);
             for _ in 0..ng {
-                nn.push(r.get_u() as u32);
+                count.push(r.get_u() as u32);
             }
-            if is_float {
-                if !r.skip_f8(ng) {
-                    return None;
-                }
-                meas.push(OwnedMeas {
-                    leaf: ml,
-                    is_float: true,
-                    nn,
-                    sum_i: Vec::new(),
-                    min_i: Vec::new(),
-                    max_i: Vec::new(),
-                });
-            } else {
-                let mut sum_i = Vec::with_capacity(ng);
+            let mut meas = Vec::with_capacity(nm);
+            for ml in mleaves {
+                let store = (*s.cols.add(ml as usize)).store;
+                let is_float = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
+                let mut nn = Vec::with_capacity(ng);
                 for _ in 0..ng {
-                    sum_i.push(r.get_zz128());
+                    nn.push(r.get_u() as u32);
                 }
-                let mut min_i = Vec::new();
-                let mut max_i = Vec::new();
-                if minmax {
-                    min_i.resize(ng, 0);
-                    max_i.resize(ng, 0);
-                    for i in 0..ng {
-                        if nn[i] > 0 {
-                            min_i[i] = r.get_zz();
+                if is_float {
+                    if !r.skip_f8(ng) {
+                        return None;
+                    }
+                    meas.push(OwnedMeas {
+                        leaf: ml,
+                        is_float: true,
+                        nn,
+                        sum_i: Vec::new(),
+                        min_i: Vec::new(),
+                        max_i: Vec::new(),
+                    });
+                } else {
+                    let mut sum_i = Vec::with_capacity(ng);
+                    for _ in 0..ng {
+                        sum_i.push(r.get_zz128());
+                    }
+                    let (mut min_i, mut max_i) = (Vec::new(), Vec::new());
+                    if minmax {
+                        min_i.resize(ng, 0);
+                        max_i.resize(ng, 0);
+                        for i in 0..ng {
+                            if nn[i] > 0 {
+                                min_i[i] = r.get_zz();
+                            }
+                        }
+                        for i in 0..ng {
+                            if nn[i] > 0 {
+                                max_i[i] = r.get_zz();
+                            }
+                        }
+                        for i in 0..ng {
+                            if min_i[i] > max_i[i] {
+                                return None;
+                            }
                         }
                     }
-                    for i in 0..ng {
-                        if nn[i] > 0 {
-                            max_i[i] = r.get_zz();
-                        }
-                    }
-                    for i in 0..ng {
-                        if min_i[i] > max_i[i] {
-                            return None;
-                        }
-                    }
+                    meas.push(OwnedMeas {
+                        leaf: ml,
+                        is_float: false,
+                        nn,
+                        sum_i,
+                        min_i,
+                        max_i,
+                    });
                 }
-                meas.push(OwnedMeas {
-                    leaf: ml,
-                    is_float: false,
-                    nn,
-                    sum_i,
-                    min_i,
-                    max_i,
-                });
             }
+            if r.bad || r.pos != body.len() {
+                return None;
+            }
+            dims.push(OwnedHistDim {
+                leaf,
+                has_null,
+                minmax,
+                key,
+                count,
+                meas,
+            });
         }
-        if r.bad || r.pos != body.len() {
-            return None;
-        }
-        dims.push(OwnedHistDim {
-            leaf,
-            has_null,
-            minmax,
-            key,
-            count,
-            meas,
-        });
+        Some(dims)
     }
-    Some(dims)
 }
-
-/// Decodes a complete cube blob into `h` with arrays allocated in `mcxt` (`sift_cpagg_decode`).
-///
-/// # Safety
-/// `s`, `blob[0..len]`, `mcxt`, and `h` must be valid.
 pub unsafe fn sift_cpagg_decode(
     s: *const SiftColSchema,
     blob: *const u8,
@@ -393,7 +370,6 @@ pub unsafe fn sift_cpagg_decode(
     mcxt: *mut HostMemCtx,
     h: *mut SiftCHistC,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || h.is_null() {
             return false;
@@ -417,11 +393,6 @@ pub unsafe fn sift_cpagg_decode(
         true
     }
 }
-
-/// Decodes one dimension `leaf` from a cube blob (`sift_cpagg_decode_dim`).
-///
-/// # Safety
-/// `s`, `blob[0..len]`, `mcxt`, optional `need`, and `out` must be valid.
 pub unsafe fn sift_cpagg_decode_dim(
     s: *const SiftColSchema,
     blob: *const u8,
@@ -431,7 +402,6 @@ pub unsafe fn sift_cpagg_decode_dim(
     need: *const SiftCRollupNeedC,
     out: *mut SiftCHistDimC,
 ) -> c_int {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || blob.is_null() || len == 0 || out.is_null() {
             return -1;
@@ -458,11 +428,6 @@ pub unsafe fn sift_cpagg_decode_dim(
         0
     }
 }
-
-/// Locates rollup for `group` inside element blob `eblob` (`sift_cpagg_elem_cube`).
-///
-/// # Safety
-/// `s`, `eblob[0..elen]`, and `len_out` must be valid.
 pub unsafe fn sift_cpagg_elem_cube(
     s: *const SiftColSchema,
     eblob: *const u8,
@@ -470,7 +435,6 @@ pub unsafe fn sift_cpagg_elem_cube(
     group: c_int,
     len_out: *mut u32,
 ) -> *const u8 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if len_out.is_null() {
             return ptr::null();
@@ -495,7 +459,6 @@ pub unsafe fn sift_cpagg_elem_cube(
         ptr::null()
     }
 }
-
 fn peek_dim(s: &SiftColSchema, p: &[u8]) -> Option<(u8, Vec<i16>)> {
     if p.len() < 3 {
         return None;
@@ -517,7 +480,6 @@ fn peek_dim(s: &SiftColSchema, p: &[u8]) -> Option<(u8, Vec<i16>)> {
     }
     Some((fl, meas))
 }
-
 fn peek_rollup(s: &SiftColSchema, p: &[u8]) -> Option<(Vec<i16>, Vec<i16>)> {
     if p.len() < 3 {
         return None;
@@ -549,7 +511,6 @@ fn peek_rollup(s: &SiftColSchema, p: &[u8]) -> Option<(Vec<i16>, Vec<i16>)> {
     }
     Some((dims, meas))
 }
-
 pub(crate) fn mirror_inner(
     s: &SiftColSchema,
     spec: &SiftCPaggSpecC,
@@ -622,18 +583,12 @@ pub(crate) fn mirror_inner(
     }
     Some(out)
 }
-
 fn leaves_within(have: &[i16], spec: &[i16], exact: bool) -> bool {
     if exact && have.len() != spec.len() {
         return false;
     }
     have.iter().all(|h| spec.contains(h))
 }
-
-/// Accumulates census counts for one unit's stored preagg blobs (`sift_cpagg_census`).
-///
-/// # Safety
-/// `s`, `spec`, `c`, and byte slices must be valid.
 pub unsafe fn sift_cpagg_census(
     s: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
@@ -644,7 +599,6 @@ pub unsafe fn sift_cpagg_census(
     elen: u32,
     c: *mut SiftCPaggCensusC,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if s.is_null() || spec.is_null() || c.is_null() {
             return;
@@ -718,9 +672,6 @@ pub unsafe fn sift_cpagg_census(
         }
     }
 }
-
-/// Returns measure slot index for leaf `m` in `d`, or `-1` (`sift_cpagg_meas_slot`).
-///
 pub fn sift_cpagg_meas_slot(dr: &SiftCHistDimC, m: c_int) -> c_int {
     for i in 0..(dr.nmeas as usize) {
         if i32::from(dr.meas[i]) == m {

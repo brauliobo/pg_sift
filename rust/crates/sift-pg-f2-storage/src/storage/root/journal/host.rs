@@ -1,25 +1,18 @@
-//! Rust-owned host orchestration for `f2_journal_ffi`: shared-memory seqlock
-//! summary cache, catalog dependency/identity scans, and tuple map hashing.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering, fence};
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_wire::key_journal::dirty::JournalMapSpec;
-use sift_f2_wire::key_journal::read::Cache as JrnlShmCache;
-
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::root::journal::prims::{sift_f2s3_jrnl_test_add, sift_f2s3_jrnl_visit};
 use crate::guard::run_ffi;
 use crate::host::{sift_lookup_spec_sig, sift_map_key_hash};
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering, fence};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_wire::key_journal::dirty::JournalMapSpec;
+use sift_f2_wire::key_journal::read::Cache as JrnlShmCache;
 const SIFT_KJ_SHM_SLOTS: usize = 256;
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
 use sift_pg_base::abi::consts::DEPENDENCY_NORMAL;
-
 #[repr(C, align(128))]
 struct SiftJrnlShmSlot {
     seq: AtomicU64,
@@ -29,18 +22,14 @@ struct SiftJrnlShmSlot {
     max_trim: u32,
     attrs: u64,
 }
-
 #[repr(C)]
 struct SiftJrnlShmTable {
     slots: [SiftJrnlShmSlot; SIFT_KJ_SHM_SLOTS],
 }
-
 use crate::abi::pg_types::CDependEdge;
-
 static JL_TEST_HEAP_FETCHES: AtomicU64 = AtomicU64::new(0);
 static JL_TEST_MAP_HASHES: AtomicU64 = AtomicU64::new(0);
 static JRNL_TEST_SLOT_PROBES: AtomicU64 = AtomicU64::new(0);
-
 pub(crate) fn jrnl_test_add_rs(tag: c_int, delta: u64) {
     match tag {
         0 => {
@@ -55,7 +44,6 @@ pub(crate) fn jrnl_test_add_rs(tag: c_int, delta: u64) {
         _ => {}
     }
 }
-
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2s3_jrnl_test_read_rs(which: c_int, reset: bool) -> i64 {
     let val = match which {
@@ -85,17 +73,14 @@ pub extern "C" fn sift_f2s3_jrnl_test_read_rs(which: c_int, reset: bool) -> i64 
     };
     val as i64
 }
-
 static JRNL_SHM: AtomicPtr<SiftJrnlShmTable> = AtomicPtr::new(ptr::null_mut());
 static JRNL_SHM_TRIED: AtomicBool = AtomicBool::new(false);
-
 #[inline]
 fn align_up_64(p: *mut c_void) -> *mut SiftJrnlShmTable {
     let a = p as usize;
     let aligned = (a + (PG_CACHE_LINE_SIZE - 1)) & !(PG_CACHE_LINE_SIZE - 1);
     aligned as *mut SiftJrnlShmTable
 }
-
 #[inline]
 fn hash_locator(loc: &CRelFileLocator) -> usize {
     let mut h = u64::from(loc.spc_oid).wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -106,47 +91,45 @@ fn hash_locator(loc: &CRelFileLocator) -> usize {
     h ^= h >> 27;
     (h as usize) & (SIFT_KJ_SHM_SLOTS - 1)
 }
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_shm_init_rs(ptr: *mut c_void) {
-    // SAFETY: DSM allocator provided `sizeof(SiftJrnlShmTable) + 64` bytes.
     unsafe {
         sift_f2s3_jrnl_visit(24, 1);
         let t = align_up_64(ptr);
         ptr::write_bytes(t.cast::<u8>(), 0, size_of::<SiftJrnlShmTable>());
     }
 }
-
 fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
-    if !JRNL_SHM_TRIED.load(Ordering::Acquire) {
-        let mut raw = ptr::null_mut();
-        let bytes = size_of::<SiftJrnlShmTable>() + PG_CACHE_LINE_SIZE;
-        if unsafe { sift_jrnl_shm(bytes, &mut raw) } {
-            JRNL_SHM_TRIED.store(true, Ordering::Release);
-            if !raw.is_null() {
-                JRNL_SHM.store(align_up_64(raw), Ordering::Release);
+    unsafe {
+        if !JRNL_SHM_TRIED.load(Ordering::Acquire) {
+            let mut raw = ptr::null_mut();
+            let bytes = size_of::<SiftJrnlShmTable>() + PG_CACHE_LINE_SIZE;
+            if sift_jrnl_shm(bytes, &mut raw) {
+                JRNL_SHM_TRIED.store(true, Ordering::Release);
+                if !raw.is_null() {
+                    JRNL_SHM.store(align_up_64(raw), Ordering::Release);
+                }
             }
         }
+        let tbl = JRNL_SHM.load(Ordering::Acquire);
+        if tbl.is_null() {
+            return ptr::null_mut();
+        }
+        let idx = hash_locator(loc);
+        (&raw mut (*tbl).slots[idx])
     }
-    let tbl = JRNL_SHM.load(Ordering::Acquire);
-    if tbl.is_null() {
-        return ptr::null_mut();
-    }
-    let idx = hash_locator(loc);
-    // SAFETY: `idx < SIFT_KJ_SHM_SLOTS`.
-    unsafe { (&raw mut (*tbl).slots[idx]) }
 }
-
 unsafe fn rel_locator(index: *mut HostRel, in_rec_out: *mut bool) -> CRelFileLocator {
-    if !in_rec_out.is_null() {
-        unsafe { *in_rec_out = crate::pg::externs::sift_r3_host_recovery_in_progress() };
-    }
     unsafe {
-        let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(index);
-        core::ptr::read(loc)
+        if !in_rec_out.is_null() {
+            *in_rec_out = crate::pg::externs::sift_r3_host_recovery_in_progress();
+        }
+        {
+            let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(index);
+            core::ptr::read(loc)
+        }
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_shm_lookup(
     index: *mut HostRel,
     lineage: u64,
@@ -196,7 +179,6 @@ pub unsafe fn sift_f2s3_jrnl_shm_lookup(
         false
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_shm_publish(
     index: *mut HostRel,
     lineage: u64,
@@ -230,7 +212,6 @@ pub unsafe fn sift_f2s3_jrnl_shm_publish(
         (*slot).seq.store(seq0 + 2, Ordering::Release);
     }
 }
-
 pub(crate) unsafe fn sift_f2s3_jrnl_shm_inval_rs(loc: *const CRelFileLocator) {
     unsafe {
         sift_f2s3_jrnl_visit(25, 1);
@@ -259,15 +240,13 @@ pub(crate) unsafe fn sift_f2s3_jrnl_shm_inval_rs(loc: *const CRelFileLocator) {
         (*slot).seq.store(seq + 2, Ordering::Release);
     }
 }
-
 unsafe fn collect_depend_edges(
     objid: u32,
     dependents: bool,
     consumer_heap: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut CDependEdge, usize), SiftStatus> {
-    let mut edges = ptr::null_mut();
-    let mut count = 0;
+    let (mut edges, mut count) = (ptr::null_mut(), 0);
     let st = unsafe {
         sift_jrnl_edges(
             objid,
@@ -283,26 +262,22 @@ unsafe fn collect_depend_edges(
     }
     Ok((edges, count))
 }
-
 pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host::SiftError> {
     sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_jrnl_has_consumer(origin, heap_oid, output, eb)
     })
 }
-
 unsafe fn collect_index_oids(
     heap: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut u32, usize), SiftStatus> {
-    let mut oids = ptr::null_mut();
-    let mut count = 0;
+    let (mut oids, mut count) = (ptr::null_mut(), 0);
     let st = unsafe { sift_jrnl_index_oids(heap, &mut oids, &mut count, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
     Ok((oids, count))
 }
-
 pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
     heap: *mut HostRel,
     atts_out: &mut *mut i16,
@@ -337,7 +312,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
                 }
             };
         }
-        let mut nc: usize = 0;
+        let mut nc = 0usize;
         for i in 0..nmax {
             let ioid = *raw_oids.add(i);
             let mut att = 0;
@@ -363,7 +338,6 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
     journal_oid: u32,
     heap: *mut HostRel,
@@ -377,8 +351,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let mut found: i16 = 0;
-        let mut conflict = false;
+        let (mut found, mut conflict) = (0i16, false);
         for i in 0..ne {
             let e = *edges.add(i);
             let (cedges, nce) = match collect_depend_edges(e.rel, false, 0, err) {
@@ -435,7 +408,6 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
         SiftStatus::Ok
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
     heap_oid: u32,
     att: i16,
@@ -492,7 +464,6 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
         }
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
     heap: *mut HostRel,
     index_oid: u32,
@@ -547,7 +518,6 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
         SiftStatus::Ok
     }
 }
-
 unsafe fn tuple_map_hash_one(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -559,7 +529,6 @@ unsafe fn tuple_map_hash_one(
     hash_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let atts = [spec.lk_attr, spec.key[0], spec.key[1]];
         let mut ptrs = [ptr::null::<c_char>(); 3];
@@ -611,7 +580,6 @@ unsafe fn tuple_map_hash_one(
         Ok(ok)
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -645,7 +613,6 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
         }
     }
 }
-
 pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
     heap: *mut HostRel,
     heap_tid: *const c_void,
@@ -702,7 +669,6 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
         out_st
     }
 }
-
 unsafe extern "C" {
     fn sift_jrnl_shm(bytes: usize, out: *mut *mut c_void) -> bool;
     fn sift_jrnl_edges(

@@ -1,44 +1,24 @@
-//! Rust-backed SQL test harnesses for `sift._test_vexpr*` (`#[cfg(feature = "testing")]`).
-
+use crate::abi::vec::CSiftI128;
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::test::pg::{
+    SiftTestPgArgs, TestResult, fc_arg, fc_string, init_srf, pg_datum_fmt, pg_jsonb_exists,
+    pg_numeric_is_nan, pg_op, pg_palloc_aligned, pg_raise, pg_read_jsonb_arr, pg_read_numeric_arr,
+    read_bool_arr, read_f64_arr, read_i32_arr, read_i64_arr, read_raw_arr, srf_put,
+    str_to_text_datum,
+};
+use crate::test::win::fmt_scaled_i128;
+use crate::vexpr::compile::sift_vexpr_compile;
+use crate::vexpr::eval::{CSiftVexprIn, CSiftVexprMaskIn, CSiftVexprOut};
+use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_ARGS};
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
-
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL,
     SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
 };
 use sift_abi::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID};
-
-use crate::abi::vec::CSiftI128;
-use crate::shared::exec_abi_vec::CSiftVec;
-use crate::vexpr::compile::sift_vexpr_compile;
-use crate::vexpr::eval::{CSiftVexprIn, CSiftVexprMaskIn, CSiftVexprOut};
-use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_ARGS};
-
-use crate::test::pg::SiftTestPgArgs;
-use crate::test::pg::TestResult;
-use crate::test::pg::fc_arg;
-use crate::test::pg::fc_string;
-use crate::test::pg::init_srf;
-use crate::test::pg::pg_datum_fmt;
-use crate::test::pg::pg_jsonb_exists;
-use crate::test::pg::pg_numeric_is_nan;
-use crate::test::pg::pg_op;
-use crate::test::pg::pg_palloc_aligned;
-use crate::test::pg::pg_raise;
-use crate::test::pg::pg_read_jsonb_arr;
-use crate::test::pg::pg_read_numeric_arr;
-use crate::test::pg::read_bool_arr;
-use crate::test::pg::read_f64_arr;
-use crate::test::pg::read_i32_arr;
-use crate::test::pg::read_i64_arr;
-use crate::test::pg::read_raw_arr;
-use crate::test::pg::srf_put;
-use crate::test::pg::str_to_text_datum;
-use crate::test::win::fmt_scaled_i128;
-
 const ERRCODE_SYNTAX_ERROR: i32 = 0x0100_0212;
 use crate::consts::{
     SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL,
@@ -47,23 +27,18 @@ use crate::consts::{
 };
 use sift_pg_base::abi::consts::ERRCODE_FEATURE_NOT_SUPPORTED;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-
-// ---- 2. Vexpr prefix-expression parser & runner ----
-
 struct VxParser<'a> {
     bytes: &'a [u8],
     pos: usize,
     pool: Vec<Box<CSiftVexprNode>>,
     zone: *mut c_void,
 }
-
 impl<'a> VxParser<'a> {
     fn skip_ws(&mut self) {
         while self.pos < self.bytes.len() && matches!(self.bytes[self.pos], b' ' | b'\n' | b'\t') {
             self.pos += 1;
         }
     }
-
     fn alloc(
         &mut self,
         kind: u32,
@@ -77,7 +52,6 @@ impl<'a> VxParser<'a> {
                 err,
             ));
         }
-        // SAFETY: zeroed `CSiftVexprNode` is valid.
         let mut node: Box<CSiftVexprNode> =
             Box::new(unsafe { MaybeUninit::zeroed().assume_init() });
         node.kind = kind;
@@ -86,7 +60,6 @@ impl<'a> VxParser<'a> {
         self.pool.push(node);
         Ok(ptr)
     }
-
     fn read_word(&mut self) -> String {
         self.skip_ws();
         let start = self.pos;
@@ -98,7 +71,6 @@ impl<'a> VxParser<'a> {
         }
         String::from_utf8_lossy(&self.bytes[start..self.pos]).into_owned()
     }
-
     fn parse_expr(&mut self, err: *mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
         self.skip_ws();
         if self.pos < self.bytes.len() && self.bytes[self.pos] == b'(' {
@@ -109,7 +81,6 @@ impl<'a> VxParser<'a> {
             self.parse_atom(&atom, err)
         }
     }
-
     fn alloc_col(
         &mut self,
         ty: u32,
@@ -119,7 +90,6 @@ impl<'a> VxParser<'a> {
         err: *mut SiftErrBuf,
     ) -> TestResult<*mut CSiftVexprNode> {
         let n = self.alloc(SVX_COL, ty, err)?;
-        // SAFETY: `n` was just allocated.
         unsafe {
             (*n).aux = aux;
             (*n).scale = scale;
@@ -127,7 +97,6 @@ impl<'a> VxParser<'a> {
         }
         Ok(n)
     }
-
     fn parse_atom(&mut self, a: &str, err: *mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
         match a {
             "i" => self.alloc_col(SVEC_I64, 0, 0, 0, err),
@@ -197,7 +166,6 @@ impl<'a> VxParser<'a> {
             )),
         }
     }
-
     fn expect_close(&mut self, msg: &str, err: *mut SiftErrBuf) -> TestResult<()> {
         self.skip_ws();
         if self.pos < self.bytes.len() && self.bytes[self.pos] == b')' {
@@ -207,7 +175,6 @@ impl<'a> VxParser<'a> {
             Err(pg_raise(ERRCODE_SYNTAX_ERROR, msg, err))
         }
     }
-
     fn parse_list(&mut self, err: *mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
         let op = self.read_word();
         if op == "when" || op == "else" {
@@ -378,13 +345,11 @@ impl<'a> VxParser<'a> {
         Ok(n)
     }
 }
-
 fn compile_vx_text(
     text: &str,
     prog: &mut CSiftVexprProg,
     err: *mut SiftErrBuf,
 ) -> TestResult<(bool, i32)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let mut za = SiftTestPgArgs {
             n0: 7,
@@ -407,26 +372,22 @@ fn compile_vx_text(
         Ok((ok, ts_kind))
     }
 }
-
 pub fn run_vexpr_compiles(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
     let text = fc_string(fcinfo, 0, err)?;
-    // SAFETY: zero-initialized `CSiftVexprProg` is valid.
     let mut prog: CSiftVexprProg = unsafe { MaybeUninit::zeroed().assume_init() };
     let (ok, _) = compile_vx_text(&text, &mut prog, err)?;
     Ok((u64::from(ok), false))
 }
-
 fn fmt_vx_i128(lo: u64, hi: i64, scale: i16) -> String {
     let raw = ((hi as i128) << 64) | (lo as u128 as i128);
     fmt_scaled_i128(raw, scale.max(0) as usize)
 }
-
 fn parse_vx_i128(s: &str) -> (u64, i64) {
     let neg = s.starts_with('-');
-    let mut acc: i128 = 0;
+    let mut acc = 0i128;
     for b in s.bytes() {
         if b.is_ascii_digit() {
             acc = acc * 10 + i128::from(b - b'0');
@@ -437,12 +398,10 @@ fn parse_vx_i128(s: &str) -> (u64, i64) {
     }
     (acc as u64, (acc >> 64) as i64)
 }
-
 pub fn run_vexpr(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> TestResult<(u64, bool)> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let rsi = init_srf(fcinfo, err)?;
         let text = fc_string(fcinfo, 0, err)?;
@@ -495,7 +454,6 @@ pub fn run_vexpr(
         let c6 = opt_read(10, pg_read_numeric_arr)?;
         let c7 = opt_read(11, |fc, i, e| read_raw_arr(fc, i, TIMESTAMPOID, e))?;
         let c8 = opt_read(12, |fc, i, e| read_raw_arr(fc, i, DATEOID, e))?;
-
         let mut valid = [[0u64; SIFT_VEC_WORDS]; 9];
         let mut nan = [[0u64; SIFT_VEC_WORDS]; 9];
         let mut vecs: [CSiftVec; 9] = MaybeUninit::zeroed().assume_init();

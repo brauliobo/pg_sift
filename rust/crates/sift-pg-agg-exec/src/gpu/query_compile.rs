@@ -1,15 +1,4 @@
-//! GPU predicate/expression AST compiler (`GpuQueryBox`), split from `gpu_scan_api.rs`.
-
-use crate::shared::pg::VexprHostOp;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_BOOL, SVEC_I64};
-use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_gpu::vk_types::{SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS};
-
+use crate::consts::{SVX_AND, SVX_CAST, SVX_CMP, SVX_COL, SVX_CONST, SVX_IS_NOT_NULL, SVX_IS_NULL};
 use crate::gpu::scan_api::{
     CSiftGpuDictCmp, CSiftGpuDictQual, CSiftGpuQueryFull, SIFT_GPU_DICT_CMPS, SIFT_GPU_ZONE_TESTS,
     pg_alloc_cx,
@@ -22,18 +11,17 @@ use crate::host::{
 use crate::shared::col_f2_gpu_plan::{CSiftGpuIn, CSiftGpuZoneCmp};
 use crate::shared::externs::vector_leaf;
 use crate::shared::pg::CTgvIo;
+use crate::shared::pg::VexprHostOp;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::vexpr::compile::sift_vexpr_compile;
 use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg};
-
-use crate::consts::SVX_AND;
-use crate::consts::SVX_CAST;
-use crate::consts::SVX_CMP;
-use crate::consts::SVX_COL;
-use crate::consts::SVX_CONST;
-use crate::consts::SVX_IS_NOT_NULL;
-use crate::consts::SVX_IS_NULL;
-
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_BOOL, SVEC_I64};
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_gpu::vk_types::{SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS};
 #[repr(C)]
 #[derive(Debug)]
 pub struct GpuQueryBox {
@@ -50,12 +38,8 @@ pub struct GpuQueryBox {
     pub index: *mut HostRel,
     pub tin: *mut CSiftAggInput,
 }
-
-// ---- Query Compilation (`src/agg/gpu.c`) ----
-
 impl GpuQueryBox {
     pub unsafe fn slot_of_attno(&mut self, attno: c_int) -> c_int {
-        // SAFETY: `attno` indexes `self.q.sch.att_first`.
         let leaf = unsafe { *self.q.sch.att_first.add(attno as usize) };
         unsafe {
             sift_rs_gpu_slot_of_leaf(
@@ -66,7 +50,6 @@ impl GpuQueryBox {
             )
         }
     }
-
     pub unsafe fn node_new(
         &self,
         kind: u32,
@@ -77,7 +60,6 @@ impl GpuQueryBox {
     ) -> Result<*mut CSiftVexprNode, SiftStatus> {
         let n = unsafe { pg_alloc_cx(self.cx, size_of::<CSiftVexprNode>(), true, eb) }?
             .cast::<CSiftVexprNode>();
-        // SAFETY: `n` was freshly allocated.
         unsafe {
             (*n).kind = kind;
             (*n).r#type = ty;
@@ -92,7 +74,6 @@ impl GpuQueryBox {
         }
         Ok(n)
     }
-
     pub unsafe fn node_const(
         &self,
         typid: u32,
@@ -101,11 +82,9 @@ impl GpuQueryBox {
         eb: *mut SiftErrBuf,
     ) -> Result<*mut CSiftVexprNode, SiftStatus> {
         let n = unsafe { self.node_new(SVX_CONST, ty, ptr::null(), ptr::null(), eb) }?;
-        // SAFETY: sets constant value in `n`.
         unsafe { sift_vexpr_const_set(n, typid, d) };
         Ok(n)
     }
-
     pub unsafe fn node_column(
         &mut self,
         attno: c_int,
@@ -119,7 +98,6 @@ impl GpuQueryBox {
         }
         let vt = sift_rs_gpu_vec_type(typid);
         let c = unsafe { self.node_new(SVX_COL, vt, ptr::null(), ptr::null(), eb) }?;
-        // SAFETY: `c` is freshly allocated.
         unsafe { (*c).aux = slot };
         if vt == as_ty {
             Ok(c.cast_const())
@@ -130,14 +108,12 @@ impl GpuQueryBox {
             )
         }
     }
-
     unsafe fn cmp_op_of(
         &self,
         opno: u32,
         attno: c_int,
         eb: *mut SiftErrBuf,
     ) -> Result<c_int, SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let opf = if !self.index.is_null() {
                 let mut io = CTgvIo::default()
@@ -171,7 +147,6 @@ impl GpuQueryBox {
             ))
         }
     }
-
     #[inline]
     fn element_value(elemtype: u32, d: u64) -> i64 {
         if elemtype == INT2OID {
@@ -182,27 +157,22 @@ impl GpuQueryBox {
             d as i64
         }
     }
-
     unsafe fn qual_attno(&mut self, var_node: *const c_void, varattno: i16) -> c_int {
         if self.tin.is_null() {
             return c_int::from(varattno);
         }
-        // SAFETY: adds variable to `self.tin`.
         let slot = unsafe { sift_agg_input_add_var(self.tin, var_node) };
         if slot < 0 {
             0
         } else {
-            // SAFETY: `slot` is valid in `self.tin`.
             unsafe { c_int::from((*self.tin).col[slot as usize].attno) }
         }
     }
-
     unsafe fn inspect_var_const(
         &mut self,
         kind: i64,
         node: *const c_void,
     ) -> Result<Option<(c_int, CTgvIo)>, SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut vc = CTgvIo::default().integers(&[kind]).ptrs((node.cast_mut(),));
             let st = crate::shared::externs::sift_gpu_pg_predicate(
@@ -235,13 +205,11 @@ impl GpuQueryBox {
             Ok(Some((attno, vc)))
         }
     }
-
     unsafe fn compile_compare(
         &mut self,
         op_node: *const c_void,
         eb: *mut SiftErrBuf,
     ) -> Result<*const CSiftVexprNode, SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let Some((attno, vc)) = self.inspect_var_const(0, op_node)? else {
                 return Ok(ptr::null());
@@ -336,13 +304,11 @@ impl GpuQueryBox {
             Ok(n.cast_const())
         }
     }
-
     unsafe fn add_in_list(
         &mut self,
         sa_node: *const c_void,
         eb: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let Some((attno, vc)) = self.inspect_var_const(1, sa_node)? else {
                 return Ok(false);
@@ -397,7 +363,6 @@ impl GpuQueryBox {
             Ok(true)
         }
     }
-
     pub unsafe fn compile_conj(
         &mut self,
         quals: *const sift_abi::PgList,
@@ -406,7 +371,6 @@ impl GpuQueryBox {
         has: &mut bool,
         eb: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let mut root: *const CSiftVexprNode = ptr::null();
             self.zones = scan;
@@ -438,7 +402,6 @@ impl GpuQueryBox {
                 } else if tag == 3 {
                     let (mut valid, mut var, mut att, mut typid, mut is_null) =
                         (false, ptr::null_mut(), 0, 0, false);
-
                     crate::shared::externs::sift_gpu_pg_null_test(
                         qual,
                         &mut valid,

@@ -1,14 +1,5 @@
-//! Payload-bind callback and range month/day stitching (`map_preagg_cover.c`).
-
-pub(crate) use crate::leaf::ops::{sift_pg_map_pull_only_granule, sift_pg_map_stored_elem_record};
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-
-use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::{HostMemCtx, SiftErrBuf};
-
 use crate::common::{err_failed, host_alloc_in};
+pub(crate) use crate::leaf::ops::{sift_pg_map_pull_only_granule, sift_pg_map_stored_elem_record};
 use crate::map::abi::{
     CMapCombineSpan, CMapLazyStored, CMapPreagg, CMapPreaggPart, CMapPreaggStored,
 };
@@ -37,52 +28,47 @@ use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggMonthDaySplit, sift_agg_preagg_cube_is_day_for_leaf,
     sift_agg_preagg_cube_is_month_for_leaf, sift_agg_preagg_find_date_span,
 };
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::col::SIFT_COLT_DATE;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };
-
 const MAP_RANGE_MD_TREE: usize = MAP_RANGE_MD_BOUNDARY * 2;
 use sift_pg_f2_storage::consts::SLUG_COST_EXCEEDS;
-
 #[inline]
 pub(super) unsafe fn sift_preagg_stored_scan(stored: *mut c_void) {
-    // SAFETY: forwards to `preagg_core_ffi::source_live::sift_preagg_stored_scan`.
     unsafe { crate::preagg::core::source_live::sift_preagg_stored_scan(stored.cast()) };
 }
-
 #[inline]
 pub(crate) const fn zone_has_int_range(z: &SiftZone) -> bool {
     (z.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
 }
-
 pub(super) unsafe fn stored_is_month_for_leaf_rs(stored: *const c_void, date_leaf: c_int) -> bool {
     if stored.is_null() {
         return false;
     }
-    // SAFETY: `stored` checked non-null.
     unsafe {
         let st = &*stored.cast::<CMapPreaggStored>();
         st.plan_layout.ncubes > 0
             && sift_agg_preagg_cube_is_month_for_leaf(&st.plan_layout.cube[0], date_leaf)
     }
 }
-
 pub(super) unsafe fn stored_is_day_for_leaf_rs(stored: *const c_void, date_leaf: c_int) -> bool {
     if stored.is_null() {
         return false;
     }
-    // SAFETY: `stored` checked non-null.
     unsafe {
         let st = &*stored.cast::<CMapPreaggStored>();
         st.plan_layout.ncubes > 0
             && sift_agg_preagg_cube_is_day_for_leaf(&st.plan_layout.cube[0], date_leaf)
     }
 }
-
 unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg, stored: *const c_void) {
-    // SAFETY: `m` valid.
     unsafe {
         let n = sift_pg_map_list_len(m.stored.cast());
         for idx in 0..n {
@@ -95,11 +81,6 @@ unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg, stored: *const c_void) {
         }
     }
 }
-
-/// Pure Rust equivalent of `bind_payload_cb` (`map_preagg_cover.c`).
-///
-/// # Safety
-/// All pointers must be valid (optional `incompat` may be null).
 pub(super) unsafe fn bind_payload_cb_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -109,7 +90,6 @@ pub(super) unsafe fn bind_payload_cb_rs(
     incompat: *mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers validated by caller.
     unsafe {
         if !map_bind_payload_rs(m, o, stored, stored_idx, rec, incompat, err) || err_failed(err) {
             return false;
@@ -117,8 +97,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
         let mr = &mut *m;
         let pp = &*mr.pb.pp.cast::<CMapPreaggPart>();
         let cd = ptr::addr_of!(pp.cube[mr.pb.cube as usize]);
-        let preds = (*mr.u).ps.pred;
-        let npred = (*mr.u).ps.npred;
+        let (preds, npred) = ((*mr.u).ps.pred, (*mr.u).ps.npred);
         if !sift_agg_preagg_preds_pass_dims(
             o,
             mr.bcx,
@@ -154,8 +133,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
         ) {
             return false;
         }
-        let mut pruned = false;
-        let mut dim_ok = false;
+        let (mut pruned, mut dim_ok) = (false, false);
         let _ = map_dim_gran_ok_rs(m, o, &mut pruned, &mut dim_ok, err);
         return_on_error!(err, false);
         if !dim_ok {
@@ -208,14 +186,12 @@ pub(super) unsafe fn bind_payload_cb_rs(
         true
     }
 }
-
 unsafe fn lazy_open_stored_rs(
     m: &mut CMapPreagg,
     cand: &mut CMapLazyStored,
     idx_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    // SAFETY: `m` and `cand` valid.
     unsafe {
         cand.opened = true;
         let st = host_alloc_in(
@@ -247,11 +223,6 @@ unsafe fn lazy_open_stored_rs(
         st
     }
 }
-
-/// Pure Rust equivalent of `map_fold_raw_span` (`map_preagg_cover.c`).
-///
-/// # Safety
-/// `m`, `o`, and `err` must be valid pointers.
 pub(super) unsafe fn fold_raw_span_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -261,7 +232,6 @@ pub(super) unsafe fn fold_raw_span_rs(
     hi: i32,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: `m` and `o` valid.
     unsafe {
         let u = (*m).u;
         let npred = (*u).ps.npred.max(0) as usize;
@@ -278,14 +248,12 @@ pub(super) unsafe fn fold_raw_span_rs(
         sift_pg_map_pull_only_granule(u, o, sub_preds.as_ptr(), err);
     }
 }
-
 unsafe fn load_range_zone_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     z_out: &mut SiftZone,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `m`, `o`, `z_out` valid.
     unsafe {
         let mr = &mut *m;
         let phys = if mr.range_leaf >= 0 {
@@ -299,8 +267,7 @@ unsafe fn load_range_zone_rs(
         map_ensure_part_exc(m, o, err);
         return_on_error!(err, false);
         let mut part_z = SiftZone::default();
-        let mut z = ptr::null();
-        let mut empty = false;
+        let (mut z, mut empty) = (ptr::null(), false);
         if !sift_agg_preagg_load_range_zone(
             o,
             mr.pcx.cast(),
@@ -319,11 +286,6 @@ unsafe fn load_range_zone_rs(
         true
     }
 }
-
-/// Pure Rust equivalent of `map_open_month_day_recs` (`map_preagg_cover.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn open_month_day_recs_rs(
     m: *mut CMapPreagg,
@@ -339,12 +301,10 @@ pub(super) unsafe fn open_month_day_recs_rs(
     miss_fixable: *mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: pointers validated by caller.
     unsafe {
         let mut ms: *mut c_void = ptr::null_mut();
         let mut ds: *mut c_void = ptr::null_mut();
-        let mut mi = -1;
-        let mut di = -1;
+        let (mut mi, mut di) = (-1, -1);
         let nstored = sift_pg_map_list_len((*m).stored.cast());
         for cur in 0..nstored {
             let st = sift_pg_map_list_nth((*m).stored.cast(), cur);
@@ -368,8 +328,7 @@ pub(super) unsafe fn open_month_day_recs_rs(
                     continue;
                 }
                 let cd = &(*cand).plan_layout.cube[0];
-                let mut has_month = false;
-                let mut has_day = false;
+                let (mut has_month, mut has_day) = (false, false);
                 for d in 0..(cd.ndims as usize) {
                     if c_int::from(cd.dim_leaf[d]) != date_leaf {
                         continue;
@@ -425,7 +384,6 @@ pub(super) unsafe fn open_month_day_recs_rs(
         true
     }
 }
-
 unsafe fn try_combine_range_month_day_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -435,15 +393,10 @@ unsafe fn try_combine_range_month_day_rs(
     miss_fixable: *mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
-    // SAFETY: `m` and `o` valid.
     unsafe {
         let mr = &mut *m;
-        let mut month_st = ptr::null_mut();
-        let mut day_st = ptr::null_mut();
-        let mut month_idx = -1;
-        let mut day_idx = -1;
-        let mut month_rec = ptr::null();
-        let mut day_rec = ptr::null();
+        let (mut month_st, mut day_st, mut month_idx) = (ptr::null_mut(), ptr::null_mut(), -1);
+        let (mut day_idx, mut month_rec, mut day_rec) = (-1, ptr::null(), ptr::null());
         if !open_month_day_recs_rs(
             m,
             o,
@@ -463,8 +416,7 @@ unsafe fn try_combine_range_month_day_rs(
         }
         let mut int_spans = [CMapRangeSubSpan::default(); MAP_RANGE_MD_PERIODS];
         let mut bnd_spans = [CMapRangeSubSpan::default(); MAP_RANGE_MD_BOUNDARY];
-        let mut nint = 0usize;
-        let mut nbnd = 0usize;
+        let (mut nint, mut nbnd) = (0usize, 0usize);
         for i in 0..(rsplit.ninterior.clamp(0, MAP_RANGE_MD_PERIODS as c_int) as usize) {
             let sp = rsplit.interior[i];
             if rz.is_none_or(|z| {
@@ -531,10 +483,8 @@ unsafe fn try_combine_range_month_day_rs(
             &mut d_max,
         );
         sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
-        let orig_vq = mr.use_vq_cells;
-        let orig_mc = mr.use_month_cells;
-        let orig_hcm = mr.has_const_month;
-        let orig_cm = mr.const_month;
+        let (orig_vq, orig_mc) = (mr.use_vq_cells, mr.use_month_cells);
+        let (orig_hcm, orig_cm) = (mr.has_const_month, mr.const_month);
         let mut saved: [CMapCombineSpan; 2] = core::mem::zeroed();
         let mut sub_o = *o;
         let preds = (*mr.u).ps.pred.cast_mut();
@@ -620,7 +570,6 @@ unsafe fn try_combine_range_month_day_rs(
         }
         (*(*mr.u).pipe).dim[mr.range_dim as usize] = orig_rdim;
         mr.preds_checked = false;
-
         let _ = map_apply_bound_rs(m, o, &mut saved[0], err);
         return_on_error!(err, false);
         if !saved[0].pb.stored.is_null() {
@@ -647,11 +596,6 @@ unsafe fn try_combine_range_month_day_rs(
         true
     }
 }
-
-/// Pure Rust equivalent of `sift_pg_mc_date_classify` (`map_preagg_cover.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn date_classify_rs(
     m: *mut CMapPreagg,
@@ -664,13 +608,10 @@ pub(super) unsafe fn date_classify_rs(
     miss_fixable: *mut bool,
     err: *mut SiftErrBuf,
 ) {
-    // SAFETY: pointers validated by caller.
     unsafe {
         let mr = &mut *m;
         let or = &*o;
-        let mut span_lo = -1;
-        let mut span_hi = -1;
-        let mut span_leaf = -1;
+        let (mut span_lo, mut span_hi, mut span_leaf) = (-1, -1, -1);
         let mut span_split = CSiftPreaggMonthDaySplit::default();
         let total_stored =
             sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
@@ -687,14 +628,9 @@ pub(super) unsafe fn date_classify_rs(
         } else {
             false
         };
-        let mut skip_month = unaligned;
-        let mut prefer_month = false;
-        let mut try_combine = unaligned;
-        let mut range_md = false;
-        let mut has_range_zone = false;
-        let mut rsplit = CMapRangeMonthDaySplit::default();
-        let mut rz = SiftZone::default();
-
+        let (mut skip_month, mut prefer_month, mut try_combine) = (unaligned, false, unaligned);
+        let (mut range_md, mut has_range_zone) = (false, false);
+        let (mut rsplit, mut rz) = (CMapRangeMonthDaySplit::default(), SiftZone::default());
         if mr.range_dim >= 0
             && total_stored >= 2
             && mr.range_leaf >= 0

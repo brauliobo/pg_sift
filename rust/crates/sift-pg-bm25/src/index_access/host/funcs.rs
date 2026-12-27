@@ -1,17 +1,11 @@
-//! SQL funcs leaf wrappers over `bm25a_leaf_funcs` in `host_pg/bm25_pg_query.c`.
-
+use crate::SiftQuery;
+use crate::entry::highlight::SiftTokenC;
 use crate::index_access::guarded_call;
+use crate::index_access::host::system::{Bm25aCall, Bm25aFuncArgs, Bm25aSupportInfo};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::SiftQuery;
-use crate::entry::highlight::SiftTokenC;
-use crate::index_access::host::system::Bm25aCall;
-use crate::index_access::host::system::Bm25aFuncArgs;
-use crate::index_access::host::system::Bm25aSupportInfo;
-
 unsafe extern "C" {
     pub(crate) fn bm25a_leaf_funcs(
         op: c_int,
@@ -25,7 +19,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-
 pub(crate) unsafe fn bm25a_fcinfo_inspect(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut Bm25aFuncArgs,
@@ -120,7 +113,6 @@ pub(crate) struct MatchStats {
     pub query: *mut c_void,
     pub vardata: *mut c_void,
 }
-
 pub(crate) unsafe fn bm25a_matchsel_extract_try(
     root: *mut c_void,
     args: *mut c_void,

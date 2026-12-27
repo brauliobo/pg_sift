@@ -1,23 +1,11 @@
-//! Thin C-ABI FFI shims for `proj/sort_plan.c` and
-//! `unnest/{pg_dict_spine,pg_dict_map,pg_where}.c`, backed by `#![forbid(unsafe_code)]`
-//! `sift_f2_agg::{scan::scan_plan, unnest::dict_pair}`.
-
 use core::ffi::c_void;
-
 use sift_f2_agg::unnest::dict_pair::{
     DictPairSlot, SVEC_BOOL, SVEC_I32, UDM_PAIR_HT_CAP, compute_dict_map_needs,
     compute_dict_use_budget, dict_pair_finish_batch, dict_pair_lookup_batch,
     gather_1key_dim_matches, gather_u32_indexed,
 };
-
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
-// ---- proj/sort_plan.c ----
-
-// ---- unnest/pg_dict_spine.c ----
-
 pub use sift_pg_f2_scope::shared::CUnDictPairSlot;
-
 fn pair_ht_from_c(ht_c: &[CUnDictPairSlot]) -> Vec<DictPairSlot> {
     ht_c.iter()
         .map(|e| DictPairSlot {
@@ -29,7 +17,6 @@ fn pair_ht_from_c(ht_c: &[CUnDictPairSlot]) -> Vec<DictPairSlot> {
         })
         .collect()
 }
-
 fn pair_ht_to_c(ht_c: &mut [CUnDictPairSlot], ht_rs: &[DictPairSlot]) {
     for (dst, src) in ht_c.iter_mut().zip(ht_rs.iter()) {
         dst.attr_val = src.attr_val;
@@ -39,9 +26,7 @@ fn pair_ht_to_c(ht_c: &mut [CUnDictPairSlot], ht_rs: &[DictPairSlot]) {
         dst.used = src.used;
     }
 }
-
 unsafe fn unpack_attr_i64(attr_type: u32, attr_data: *const c_void, alen: usize) -> Vec<i64> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if attr_data.is_null() || alen == 0 {
             return vec![0i64; alen];
@@ -59,9 +44,6 @@ unsafe fn unpack_attr_i64(attr_type: u32, attr_data: *const c_void, alen: usize)
         }
     }
 }
-
-/// # Safety
-/// All array pointers must match their declared lengths and `pair_ht` must cover `UDM_PAIR_HT_CAP`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2rs_unnest_dict_pair_lookup(
     pidx: *const u32,
@@ -86,15 +68,13 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_lookup(
     nuniq_out: *mut u32,
     nmiss_out: *mut u32,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut has_multi = false;
         let _: Result<(), sift_host::SiftError> = (|| {
             if pair_ht.is_null() || pair_used.is_null() {
                 return Ok(());
             }
-            let mu = m as usize;
-            let alen = attr_len as usize;
+            let (mu, alen) = (m as usize, attr_len as usize);
             let kwords = (dict_n as usize + 1).div_ceil(64) + 1;
             let (p_sl, c_sl, kv_sl, av_sl, ht_c, m_out, ua, uc, us, mr, mu_sl) = (
                 opt_slice(pidx, mu),
@@ -135,20 +115,15 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_lookup(
                 mu_sl,
             );
             pair_ht_to_c(ht_c, &ht_rs);
-
             *pair_used = pu;
             sift_pg_base::guard::write_opt(nuniq_out, res.nuniq);
             sift_pg_base::guard::write_opt(nmiss_out, res.nmiss);
-
             has_multi = res.has_multi;
             Ok(())
         })();
         has_multi
     }
 }
-
-/// # Safety
-/// All array pointers must match their declared lengths and `pair_ht` must cover `UDM_PAIR_HT_CAP`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2rs_unnest_dict_pair_finish(
     mmatch: *const u32,
@@ -164,10 +139,7 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_finish(
     match_out: *mut u32,
     m: u32,
 ) -> bool {
-    let nu = nuniq as usize;
-    let nm = nmiss as usize;
-    let mu = m as usize;
-    // SAFETY: caller guarantees valid slices.
+    let (nu, nm, mu) = (nuniq as usize, nmiss as usize, m as usize);
     let (mm, dn, us, mr, muid, ht_c, mout) = unsafe {
         (
             opt_slice(mmatch, nu),
@@ -184,9 +156,6 @@ pub unsafe fn sift_f2rs_unnest_dict_pair_finish(
     pair_ht_to_c(ht_c, &ht_rs);
     has_multi
 }
-
-/// # Safety
-/// `src` covers `src_len`; `pidx` and `dst` cover `m`.
 pub unsafe fn sift_f2rs_unnest_gather_u32(
     src: *const u32,
     src_len: u32,
@@ -194,7 +163,6 @@ pub unsafe fn sift_f2rs_unnest_gather_u32(
     m: u32,
     dst: *mut u32,
 ) {
-    // SAFETY: caller guarantees valid slices.
     unsafe {
         gather_u32_indexed(
             opt_slice(src, src_len as usize),
@@ -203,9 +171,6 @@ pub unsafe fn sift_f2rs_unnest_gather_u32(
         );
     }
 }
-
-/// # Safety
-/// `dim_row` and `dim_multi` cover `dict_cap`; `codes_out` and `match_out` cover `m`.
 pub unsafe fn sift_f2rs_unnest_gather_1key(
     dim_row: *const u32,
     dim_multi: *const u8,
@@ -214,9 +179,7 @@ pub unsafe fn sift_f2rs_unnest_gather_1key(
     m: u32,
     match_out: *mut u32,
 ) -> bool {
-    let dc = dict_cap as usize;
-    let mu = m as usize;
-    // SAFETY: caller guarantees valid slices.
+    let (dc, mu) = (dict_cap as usize, m as usize);
     unsafe {
         gather_1key_dim_matches(
             opt_slice(dim_row, dc),
@@ -226,11 +189,6 @@ pub unsafe fn sift_f2rs_unnest_gather_1key(
         )
     }
 }
-
-// ---- unnest/pg_dict_map.c & pg_where.c ----
-
-/// # Safety
-/// All non-null slices must cover their declared counts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2rs_unnest_dict_map_needs(
     ncols: i32,
@@ -249,7 +207,6 @@ pub unsafe fn sift_f2rs_unnest_dict_map_needs(
     fact_need_out: *mut bool,
 ) -> bool {
     let nc = ncols.max(0) as usize;
-    // SAFETY: caller guarantees valid slices.
     unsafe {
         compute_dict_map_needs(
             nc,
@@ -265,9 +222,6 @@ pub unsafe fn sift_f2rs_unnest_dict_map_needs(
         )
     }
 }
-
-/// # Safety
-/// `drv_widths` covers `ndrv`; `dim_kexpr_widths` and `dim_1key_flags` cover `ndims`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2rs_unnest_dict_use_budget(
     dict_n: u32,
@@ -281,7 +235,6 @@ pub unsafe fn sift_f2rs_unnest_dict_use_budget(
     ndims: i32,
 ) -> u64 {
     let nd = ndims.max(0) as usize;
-    // SAFETY: caller guarantees valid slices.
     unsafe {
         compute_dict_use_budget(
             dict_n,

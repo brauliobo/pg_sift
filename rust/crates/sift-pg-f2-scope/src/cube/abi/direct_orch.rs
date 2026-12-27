@@ -1,17 +1,3 @@
-//! Rust orchestration functions migrated out of `host_pg/f2_cube_pg*.c`.
-//!
-//! Replaces C orchestration loops (`sift_f2a_em_close_parts`,
-//! `sift_f2a_merge_job_em_metas`, `sift_f2a_sbld_preagg_*`,
-//! `sift_f2a_pcw_pools_close`, `sift_f2a_rjob_subbuild`,
-//! `sift_f2a_refresh_compact_rebuild`, `sift_f2a_mpost_build_rdep`) with direct
-//! Rust calls, keeping only irreducible PG struct/API leaf primitives in C.
-
-use core::ffi::{c_char, c_void};
-use core::mem::MaybeUninit;
-use core::ptr;
-
-use sift_abi::{HostMemCtx, HostScopeBuildStats, SiftErrBuf, SiftStatus};
-
 use super::{
     SIFT_MPOST_PART_COARSE, SiftBuildViewC, SiftEntityMonthAccC, SiftMpostWriterC,
     SiftRefreshJobSnapC, SiftScopeCubeAccC, SiftScopeGranHeadC, SiftScopeGranMaskC,
@@ -23,8 +9,10 @@ use super::{
 };
 use crate::f2::cube::wire::WireCurC;
 use crate::f2::cube::{palloc, pfree, set_err};
-
-/// Minimal C-ABI descriptor for remapped granule sources.
+use core::ffi::{c_char, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostScopeBuildStats, SiftErrBuf, SiftStatus};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2aRemapRunC {
@@ -32,20 +20,17 @@ pub struct F2aRemapRunC {
     pub old_base: u32,
     pub ngranules: u32,
 }
-
 #[repr(C)]
 struct F2aRemapSrcC {
     inner: *const super::SiftScopeGranSourceC,
     runs: *const F2aRemapRunC,
     nruns: u32,
 }
-
 #[repr(C)]
 pub(crate) struct F2aCompactRsrcHolderC {
     rsrc: super::SiftScopeGranSourceC,
     rs: F2aRemapSrcC,
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2a_bld_source_active_part_id(
     b: *const crate::cube::abi::RustScopeBuild,
@@ -58,7 +43,6 @@ pub(crate) unsafe fn sift_f2a_bld_source_active_part_id(
         if has_wo { (*src).active_part_id } else { 0 }
     }
 }
-
 pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
     job_v: *mut crate::cube::abi::RustRefreshJob,
     slice_base: u32,
@@ -95,14 +79,12 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild_spec_init(
         *out_write_ptr = bs.output;
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2a_rjob_add_sub_granules(stats: *mut HostScopeBuildStats, add: u64) {
     if !stats.is_null() {
         unsafe { (*stats.cast::<super::SiftScopeBuildStatsBaseC>()).core[0] += add };
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2a_compact_check_defer(
     spec_v: *const crate::cube::abi::SiftScopeBuildSpecC,
@@ -125,7 +107,6 @@ pub(crate) unsafe fn sift_f2a_compact_check_defer(
         true
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_compact_setup_spec(
     old: *const SiftScopeMetaC,
@@ -142,8 +123,7 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sp = &*spec_v;
-        let src = &*src_v;
+        let (sp, src) = (&*spec_v, &*src_v);
         let bs = &mut *bs_buf.cast::<super::SiftScopeBuildSpecC>();
         let h = &mut *rsrc_buf;
         *bs = *sp;
@@ -199,7 +179,6 @@ pub(crate) unsafe fn sift_f2a_compact_setup_spec(
         st
     }
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2a_compact_note_rebuild(
     stats: *mut HostScopeBuildStats,
@@ -208,7 +187,6 @@ pub(crate) unsafe fn sift_f2a_compact_note_rebuild(
     let mut a = super::SiftF2aPgArgs::new(&[9], &[stats.cast(), reason.cast_mut().cast()]);
     super::f2a_q(6, &mut a);
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2a_rdep_begin(
     max_bytes: u64,
@@ -226,7 +204,6 @@ pub(crate) unsafe fn sift_f2a_rdep_begin(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2a_rdep_add(
     handle: *mut c_void,
@@ -248,7 +225,6 @@ pub(crate) unsafe fn sift_f2a_rdep_add(
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn sift_f2a_rdep_finish(
     handle: *mut c_void,
@@ -277,14 +253,11 @@ pub(crate) unsafe fn sift_f2a_rdep_finish(
     }
     SiftStatus::Ok
 }
-
-/// Closes all entity-month part and pending files using `close_file_fn`.
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_close_parts(
     a: *mut SiftEntityMonthAccC,
     close_file_fn: *const c_void,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let unwind = close_file_fn == sift_f2a_buffile_close_unwind_slot as *const c_void;
         let close_slot = |fp: *mut *mut c_void| {
@@ -310,8 +283,6 @@ pub(crate) unsafe fn sift_f2a_em_close_parts(
         ar.npend = 0;
     }
 }
-
-/// Extracts the array of `SiftScopeMetaC` pointers from a merge job in Rust.
 #[inline]
 pub(crate) unsafe fn sift_f2a_merge_job_em_metas(
     job: *const SiftScopeMergeJobC,
@@ -319,7 +290,6 @@ pub(crate) unsafe fn sift_f2a_merge_job_em_metas(
     metas_out: *mut *const *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let jr = &*job;
         let n = jr.nsrc as usize;
@@ -331,22 +301,17 @@ pub(crate) unsafe fn sift_f2a_merge_job_em_metas(
         for i in 0..n {
             *arr.add(i) = (*jr.src.add(i)).meta;
         }
-
         *nsrc = jr.nsrc;
         *metas_out = arr.cast_const();
-
         SiftStatus::Ok
     }
 }
-
-/// Closes a `SiftPcwPools` pair (`blob_pool` and `entry_sort`) directly in Rust.
 #[inline]
 pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
     let mut blob_pool: *mut c_void = ptr::null_mut();
     let mut dir_pool: *mut c_void = ptr::null_mut();
     let mut entry_sort: *mut c_void = ptr::null_mut();
     let mut sort_budget: *mut c_void = ptr::null_mut();
-    // SAFETY: projects pool/sort pointers from `SiftPcwPools`.
     unsafe {
         sift_f2a_pcw_pools_fields(
             p.cast(),
@@ -360,25 +325,20 @@ pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void, _err: *mut SiftErr
     }
     SiftStatus::Ok
 }
-
 #[inline]
 pub(crate) unsafe fn get_bld_view(b: *mut crate::cube::abi::RustScopeBuild) -> SiftBuildViewC {
     let mut v = MaybeUninit::<SiftBuildViewC>::zeroed();
-    // SAFETY: fills `SiftBuildViewC` from `SiftScopeBuild`.
     unsafe {
         sift_f2a_bld_view(b, v.as_mut_ptr());
         v.assume_init()
     }
 }
-
-/// Prepares build state for preagg part ingestion directly in Rust.
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
     b: *mut crate::cube::abi::RustScopeBuild,
     caller_cx: *mut HostMemCtx,
     base_gidx: u32,
 ) {
-    // SAFETY: accesses build fields via `SiftBuildViewC`.
     unsafe {
         let v = get_bld_view(b);
         *v.caller_ptr = caller_cx;
@@ -404,8 +364,6 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_prepare_part(
         crate::f2::cube::ent_month::run_writer::sift_em_set_part(*v.em_ptr, cur_pid);
     }
 }
-
-/// Adds a preagg cube into `b->em` directly in Rust.
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -414,7 +372,6 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
     cube: &SiftScopeCubeAccC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads `b->em` via `SiftBuildViewC` and calls `sift_rs_f2a_em_add_cube`.
     unsafe {
         let v = get_bld_view(b);
         crate::f2::cube::ent_month::finish::sift_rs_f2a_em_add_cube(
@@ -422,8 +379,6 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_em_add(
         )
     }
 }
-
-/// Notes member postings for a preagg granule directly in Rust.
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -431,7 +386,6 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
     head: *const SiftScopeGranHeadC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: reads build fields and head zone via `SiftBuildViewC`.
     unsafe {
         let v = get_bld_view(b);
         let mp = v.mpost;
@@ -442,8 +396,7 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
         if !mask.is_null() && (gidx < (*mask).all_lo || gidx >= (*mask).all_hi) {
             return SiftStatus::Ok;
         }
-        let h = &*head;
-        let pid = *v.cur_part_id;
+        let (h, pid) = (&*head, *v.cur_part_id);
         if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
             crate::f2::cube::mpost::sift_rs_f2a_mpost_note_granule(
                 mp,
@@ -466,8 +419,6 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_mpost_note(
         }
     }
 }
-
-/// Commits preagg part stats and enforces build budget directly in Rust.
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -475,7 +426,6 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
     commit_stats: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: updates `SiftScopeBuild` stats via `SiftBuildViewC` and enforces budget.
     unsafe {
         let v = get_bld_view(b);
         if commit_stats {
@@ -491,8 +441,6 @@ pub(crate) unsafe fn sift_f2a_sbld_preagg_finish_part(
         }
     }
 }
-
-/// Orchestrates `sift_f2a_rjob_subbuild` directly in Rust.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     job: *mut crate::cube::abi::RustRefreshJob,
@@ -505,7 +453,6 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     rebuilt_out: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
         let j = {
@@ -514,9 +461,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         };
         let mut bs_buf = [0u64; 512];
         let mut scratch_out = crate::f2::cube::empty_write();
-        let mut use_scratch = false;
-        let mut out_write = ptr::null_mut();
-
+        let (mut use_scratch, mut out_write) = (false, ptr::null_mut());
         sift_f2a_rjob_subbuild_spec_init(
             job,
             slice_base,
@@ -526,7 +471,6 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
             &mut use_scratch,
             &mut out_write,
         );
-
         if use_scratch {
             crate::try_status!(crate::f2::cube::pool::sift_rs_f2a_scpool_init(
                 scratch_pool,
@@ -576,7 +520,6 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
                 );
             }
         }
-
         crate::f2::cube::build::sift_rs_f2a_scope_build_set_mask(b, mask);
         crate::try_status!(
             crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass_list(
@@ -599,12 +542,9 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         sec.read = (*out_write).read;
         sec.arg = (*out_write).arg;
         *rebuilt_out = sec;
-
         SiftStatus::Ok
     }
 }
-
-/// Orchestrates `sift_f2a_refresh_compact_rebuild` directly in Rust.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     old: *const SiftScopeMetaC,
@@ -620,7 +560,6 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     reason: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if sift_f2a_compact_check_defer(spec, stats, reason) {
             return SiftStatus::Ok;
@@ -707,31 +646,27 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         st
     }
 }
-
 #[inline]
 fn wire_get_var(cur: &mut WireCurC) -> u64 {
-    let mut val = 0u64;
-    let mut shift = 0u32;
-    while cur.p < cur.end {
-        // SAFETY: `cur.p < cur.end`.
-        let b = unsafe { *cur.p } as u8;
-        // SAFETY: advances within `[cur.p, cur.end]`.
-        cur.p = unsafe { cur.p.add(1) };
-        val |= u64::from(b & 0x7f) << shift;
-        if (b & 0x80) == 0 {
-            return val;
+    unsafe {
+        let (mut val, mut shift) = (0u64, 0u32);
+        while cur.p < cur.end {
+            let b = (*cur.p) as u8;
+            cur.p = cur.p.add(1);
+            val |= u64::from(b & 0x7f) << shift;
+            if (b & 0x80) == 0 {
+                return val;
+            }
+            shift += 7;
+            if shift >= 64 {
+                cur.bad = true;
+                return 0;
+            }
         }
-        shift += 7;
-        if shift >= 64 {
-            cur.bad = true;
-            return 0;
-        }
+        cur.bad = true;
+        0
     }
-    cur.bad = true;
-    0
 }
-
-/// Builds the member-postings reverse-dependency filter directly in Rust.
 pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
     w: *mut SiftMpostWriterC,
     dsec: *const SiftScopeSectionC,
@@ -739,11 +674,9 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
     out_len: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         *out_buf = ptr::null_mut();
         *out_len = 0;
-
         let (wr, dlen) = (&*w, (*dsec).len);
         let max_bytes = (dlen
             .saturating_mul(4)
@@ -765,8 +698,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                     break;
                 }
                 let blk = &*wr.blocks.add((p.block_first + b) as usize);
-                let mut owned = ptr::null_mut();
-                let mut raw = ptr::null();
+                let (mut owned, mut raw) = (ptr::null_mut(), ptr::null());
                 let st_v = sift_f2a_bytes_view(
                     dsec,
                     blk.data_off,
@@ -776,8 +708,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                     err,
                 );
                 if st_v != SiftStatus::Ok {
-                    let mut tmp_p = ptr::null_mut();
-                    let mut tmp_l = 0u64;
+                    let (mut tmp_p, mut tmp_l) = (ptr::null_mut(), 0u64);
                     let mut ig = SiftErrBuf::zeroed();
                     let _ = sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig);
                     return st_v;
@@ -798,8 +729,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
                     let st_a = sift_f2a_rdep_add(rdep_h, cur_mem, pi, &mut overflow, err);
                     if st_a != SiftStatus::Ok {
                         pfree(owned);
-                        let mut tmp_p = ptr::null_mut();
-                        let mut tmp_l = 0u64;
+                        let (mut tmp_p, mut tmp_l) = (ptr::null_mut(), 0u64);
                         let mut ig = SiftErrBuf::zeroed();
                         let _ = sift_f2a_rdep_finish(rdep_h, 0, &mut tmp_p, &mut tmp_l, &mut ig);
                         return st_a;
@@ -816,7 +746,6 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
         sift_f2a_rdep_finish(rdep_h, wr.nparts, out_buf, out_len, err)
     }
 }
-
 unsafe fn add_part_owned_at(
     b: *mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
@@ -826,14 +755,12 @@ unsafe fn add_part_owned_at(
     base_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let pid = if part_ids.is_null() {
             0
         } else {
             *part_ids.add(idx)
         };
-
         crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
             b, part_gen, ngranules, pid, base_out, err,
         )

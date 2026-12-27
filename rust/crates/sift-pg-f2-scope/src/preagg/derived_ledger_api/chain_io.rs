@@ -1,11 +1,7 @@
-//! Legacy F2.0 derived link chain read/write and atomic ledger publish
-//! orchestration, replacing ~310 LOC previously in `src/host_pg/f2_derived_pg.c`.
-
 use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_kind, sift_host_derived_ledger_crash_and_phase,
     sift_host_derived_read_link_page_raw,
 };
-
 #[inline]
 unsafe fn sift_host_derived_run_with_try_post(
     body: unsafe extern "C" fn(*mut c_void),
@@ -36,11 +32,9 @@ unsafe fn sift_host_derived_meta_xlog_begin(
         )
     }
 }
-use crate::host::sift_f2_track_metadata;
-use crate::host::sift_fsm_meta_pool_drain;
-use crate::host::sift_maint_step_active;
-use crate::host::sift_page_seal;
-
+use crate::host::{
+    sift_f2_track_metadata, sift_fsm_meta_pool_drain, sift_maint_step_active, sift_page_seal,
+};
 #[inline]
 unsafe fn sift_f2_chain_read(rel: *mut sift_abi::HostRel, head: u32, spec: *const CChainReadSpec) {
     unsafe { crate::host::sift_f2_chain_read(rel, head, spec.cast()) }
@@ -92,28 +86,6 @@ unsafe fn sift_scope_plan_synopsis_apply(
 unsafe fn sift_xlog_done(x: *mut CXlogBuf) {
     unsafe { crate::host::sift_xlog_done(x.cast()) }
 }
-use crate::f2::preagg::part::{
-    preagg_cost_synopsis_may_carry as sift_preagg_cost_synopsis_may_carry,
-    sift_f2d_f24_ext_write_allowed as sift_f24_ext_write_allowed,
-    sift_host_f25_write_allowed as sift_f25_write_allowed,
-};
-use crate::f2::scope::store::plan_synopsis::sift_scope_plan_synopsis_decode;
-use crate::host::sift_bsort_end;
-use crate::host::sift_meta_memo_inval;
-use crate::host::sift_uncommitted_guard_disarm;
-use crate::host::sift_uncommitted_guard_finish;
-use crate::host::sift_uncommitted_guard_init;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
-use core::ptr;
-
-use sift_abi::format::SIFT_F2_FMT_2_4;
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
-use sift_f2_derived::record::is_synthetic_gen;
-
-use crate::c::sift_host_free;
-use crate::host::host_alloc_bytes;
-
 use super::super::api::abi::CColMetaPageData;
 use super::super::api::synopsis_kll::{
     sift_preagg_cost_synopsis_apply, sift_preagg_cost_synopsis_build,
@@ -128,19 +100,34 @@ use super::epochs::{
     sift_derived_dir_write, sift_rs_derived_retire_records, sift_rs_derived_retirement_diff_build,
 };
 use super::{CDerivedOutput, sift_derived_record_cmp};
-use crate::preagg::derived::abi::SiftDerivedLedger;
-use crate::preagg::derived::abi::SiftDerivedLinkHeader;
-use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::preagg::derived::ledger::sift_rs_derived_check_legacy_link_header;
-use crate::preagg::derived::ledger::sift_rs_derived_ledger_publish_meta;
-use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
-
 use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
+use crate::c::sift_host_free;
+use crate::f2::preagg::part::{
+    preagg_cost_synopsis_may_carry as sift_preagg_cost_synopsis_may_carry,
+    sift_f2d_f24_ext_write_allowed as sift_f24_ext_write_allowed,
+    sift_host_f25_write_allowed as sift_f25_write_allowed,
+};
+use crate::f2::scope::store::plan_synopsis::sift_scope_plan_synopsis_decode;
+use crate::host::host_alloc_bytes;
+use crate::host::{
+    sift_bsort_end, sift_meta_memo_inval, sift_uncommitted_guard_disarm,
+    sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
+};
+use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
+use crate::preagg::derived::ledger::{
+    sift_rs_derived_check_legacy_link_header, sift_rs_derived_ledger_publish_meta,
+};
+use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::{MaybeUninit, offset_of, size_of};
+use core::ptr;
+use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
+use sift_f2_derived::record::is_synthetic_gen;
 const SIFT_PT_DERIVED_LINK: u16 = 50;
 const SIFT_DERIVED_LINK_MAGIC: u32 = 0x444c_4e4b;
 const LINK_HEADER_SIZE: usize = 64;
 const LEGACY_RECORD_BYTES: usize = 344;
-
 use crate::f2::consts::LINK_CAP;
 const SIFT_DERIVED_PART_1TO1: u8 = 1;
 use crate::f2::consts::{
@@ -153,7 +140,6 @@ use crate::f2::preagg::common::{
 };
 const GUARD_CX_OFF: usize = 8;
 use crate::f2::preagg::common::GUARD_ARMED_OFF;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CDerivedLinkPageHdr {
@@ -165,7 +151,6 @@ struct CDerivedLinkPageHdr {
     header: SiftDerivedLinkHeader,
 }
 const _: () = assert!(size_of::<CDerivedLinkPageHdr>() == LINK_HEADER_SIZE);
-
 #[repr(C)]
 struct CChainReadSpec {
     what: *const c_char,
@@ -181,7 +166,6 @@ struct CChainReadSpec {
 }
 const _: () = assert!(size_of::<CChainReadSpec>() == 56);
 const _: () = assert!(offset_of!(CChainReadSpec, on_page) == 40);
-
 #[repr(C)]
 struct CChainSpec {
     n: c_int,
@@ -193,44 +177,33 @@ struct CChainSpec {
 }
 const _: () = assert!(size_of::<CChainSpec>() == 40);
 const _: () = assert!(offset_of!(CChainSpec, fill) == 24);
-
 use crate::host::sift_manifest_publish_unlock;
 use crate::shared::CSiftManifestPublish as CManifestPublish;
-
 #[repr(C)]
 struct CXlogBuf {
     _raw: [u64; 10],
 }
 const _: () = assert!(size_of::<CXlogBuf>() == 80);
-
 #[repr(C)]
 struct CScopePlanSynopsisBuf {
     _raw: [u64; 254],
 }
 const _: () = assert!(size_of::<CScopePlanSynopsisBuf>() == 2032);
-
 #[allow(clashing_extern_declarations)]
 unsafe extern "C" {
-
     fn sift_manifest_publish_lock(index: *mut sift_abi::HostRel, mode: c_int) -> CManifestPublish;
-
     static sift_format_write_ceiling: c_int;
     static sift_format_version: c_int;
     #[cfg(feature = "testing")]
     static mut sift_test_full_ledger_walks: u64;
 }
-
 use crate::f2::preagg::common::sift_manifest_new_gen;
-
 #[inline]
 unsafe fn page_used(page: *const u8) -> u32 {
-    // SAFETY: `PageHeaderData.pd_lower` is `u16` at byte offset 12.
     let lower = unsafe { ptr::read_unaligned(page.add(12).cast::<u16>()) };
     u32::from(lower).saturating_sub(SIFT_PAGE_DATA_OFFSET as u32)
 }
-
 use crate::host::page_set_used;
-
 #[inline]
 fn col_meta_base_size(m: &CColMetaPageData) -> usize {
     let base = size_of::<CColMetaPageData>()
@@ -241,14 +214,11 @@ fn col_meta_base_size(m: &CColMetaPageData) -> usize {
         };
     base + usize::from(m.inline_len)
 }
-
-/// Extracts compact metadata from `SiftColMetaPageData` (`sift_host_derived_meta_info`).
 pub(super) unsafe fn sift_host_derived_meta_info(
     index: *mut sift_abi::HostRel,
     meta: *const CColMetaPageData,
     out: &mut CDerivedMetaInfo,
 ) {
-    // SAFETY: `meta` and `out` are valid.
     unsafe {
         let m = &*meta;
         let kind = sift_host_derived_check_kind(index);
@@ -267,19 +237,16 @@ pub(super) unsafe fn sift_host_derived_meta_info(
         };
     }
 }
-
 unsafe fn check_legacy_header(
     rel: *mut sift_abi::HostRel,
     page: *const u8,
     blk: u32,
 ) -> *const CDerivedLinkPageHdr {
-    // SAFETY: `page` is an 8 KiB page buffer.
     unsafe {
         let p = page
             .add(SIFT_PAGE_DATA_OFFSET)
             .cast::<CDerivedLinkPageHdr>();
-        let hdr = &*p;
-        let mut ok = false;
+        let (hdr, mut ok) = (&*p, false);
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_check_legacy_link_header(
                 page_used(page) as usize,
@@ -302,20 +269,17 @@ unsafe fn check_legacy_header(
         p
     }
 }
-
-/// Reads the header and optional first record from a legacy F2.0 chain page.
 pub(super) unsafe fn sift_host_derived_chain_read_first(
     index: *mut sift_abi::HostRel,
     meta: *const CColMetaPageData,
     header: *mut SiftDerivedLinkHeader,
     first: *mut SiftDerivedRecord,
 ) -> bool {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let m = &*meta;
         let blk = m.derived_link_blk;
         let mut page_buf = [0u8; 8192];
-        let mut used: u32 = 0;
+        let mut used = 0u32;
         sift_host_derived_read_link_page_raw(
             index,
             blk,
@@ -344,7 +308,6 @@ pub(super) unsafe fn sift_host_derived_chain_read_first(
         found
     }
 }
-
 #[repr(C)]
 struct LegacyLedgerRead {
     ledger: *mut SiftDerivedLedger,
@@ -352,14 +315,12 @@ struct LegacyLedgerRead {
     _pad: u32,
     last: SiftDerivedRecord,
 }
-
 unsafe extern "C" fn legacy_read_page(
     index: *mut sift_abi::HostRel,
     blk: u32,
     page: *mut u8,
     arg: *mut c_void,
 ) -> u32 {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let r = &mut *arg.cast::<LegacyLedgerRead>();
         let l = &mut *r.ledger;
@@ -434,15 +395,12 @@ unsafe extern "C" fn legacy_read_page(
         ph.next
     }
 }
-
-/// Reads an entire legacy F2.0 derived link chain into `ledger`.
 pub(super) unsafe fn sift_host_derived_chain_read_full(
     index: *mut sift_abi::HostRel,
     meta: *const CColMetaPageData,
     ledger: *mut SiftDerivedLedger,
     stream: bool,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let m = &*meta;
         let n = m.nderived_links;
@@ -495,22 +453,18 @@ pub(super) unsafe fn sift_host_derived_chain_read_full(
         }
     }
 }
-
 #[repr(C)]
 struct LegacyLedgerWrite {
     ledger: *const SiftDerivedLedger,
     pgen: u64,
     guard: *mut c_void,
 }
-
 unsafe extern "C" fn legacy_alloc_page(index: *mut sift_abi::HostRel, arg: *mut c_void) -> u32 {
-    // SAFETY: `arg` is `LegacyLedgerWrite`.
     unsafe {
         let w = &*arg.cast::<LegacyLedgerWrite>();
         sift_uncommitted_guard_alloc_meta(w.guard, index)
     }
 }
-
 unsafe extern "C" fn legacy_fill_page(
     img: *mut u8,
     from: c_int,
@@ -518,7 +472,6 @@ unsafe extern "C" fn legacy_fill_page(
     next: u32,
     arg: *mut c_void,
 ) {
-    // SAFETY: `img` is an 8 KiB page image; `arg` is `LegacyLedgerWrite`.
     unsafe {
         let w = &*arg.cast::<LegacyLedgerWrite>();
         let l = &*w.ledger;
@@ -543,10 +496,8 @@ unsafe extern "C" fn legacy_fill_page(
         sift_page_seal(img);
     }
 }
-
 #[inline]
 unsafe fn ledger_has_flag(ledger: *const SiftDerivedLedger, flag: u32) -> bool {
-    // SAFETY: `ledger` is valid.
     unsafe {
         let l = &*ledger;
         if !l.output.is_null() {
@@ -567,7 +518,6 @@ unsafe fn ledger_has_flag(ledger: *const SiftDerivedLedger, flag: u32) -> bool {
         false
     }
 }
-
 #[repr(C)]
 struct LedgerWriteCtx {
     index: *mut sift_abi::HostRel,
@@ -581,15 +531,11 @@ struct LedgerWriteCtx {
     publish: CManifestPublish,
     diff: *mut c_void,
 }
-
 unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let c = &mut *arg.cast::<LedgerWriteCtx>();
-        let index = c.index;
-        let ledger = c.ledger;
-        let l = &*ledger;
-        let previous = c.previous;
+        let (index, ledger) = (c.index, c.ledger);
+        let (l, previous) = (&*ledger, c.previous);
         let pgen = sift_manifest_new_gen(index, 1);
         let mut blocks: *mut u32 = ptr::null_mut();
         let mut nblocks: c_int = 0;
@@ -650,8 +596,7 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
             !c.reuse_syn && !is_scope && sift_preagg_cost_synopsis_may_carry(ledger, previous);
         let mut synopsis = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
         let mut scope_syn = MaybeUninit::<CScopePlanSynopsisBuf>::zeroed().assume_init();
-        let mut has_synopsis = false;
-        let mut has_scope_syn = false;
+        let (mut has_synopsis, mut has_scope_syn) = (false, false);
         if !c.reuse_syn && !carry_syn {
             if is_scope {
                 has_scope_syn = sift_scope_plan_synopsis_build(index, ledger, &mut scope_syn);
@@ -682,7 +627,7 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
         sift_host_derived_ledger_crash_and_phase(0, c.below != INVALID_BLOCK_NUMBER);
         c.publish = sift_manifest_publish_lock(index, 0);
         let mut xlog = MaybeUninit::<CXlogBuf>::zeroed().assume_init();
-        let mut horizon: u64 = 0;
+        let mut horizon = 0u64;
         let page = sift_host_derived_meta_xlog_begin(index, &mut xlog, &mut horizon);
         let meta = &mut *page.add(SIFT_PAGE_DATA_OFFSET).cast::<CColMetaPageData>();
         if c.reuse_syn || carry_syn {
@@ -764,9 +709,7 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
         }
     }
 }
-
 unsafe extern "C" fn ledger_write_catch_pre(arg: *mut c_void) {
-    // SAFETY: runs inside PG_CATCH before CopyErrorData/FlushErrorState.
     unsafe {
         let c = &mut *arg.cast::<LedgerWriteCtx>();
         sift_manifest_publish_unlock(c.publish);
@@ -775,9 +718,7 @@ unsafe extern "C" fn ledger_write_catch_pre(arg: *mut c_void) {
         let _ = MemoryContextSwitchTo(guard_cx.cast());
     }
 }
-
 unsafe extern "C" fn ledger_write_catch_post(arg: *mut c_void) {
-    // SAFETY: runs inside PG_CATCH after FlushErrorState, before rethrow.
     unsafe {
         let c = &mut *arg.cast::<LedgerWriteCtx>();
         if !c.diff.is_null() {
@@ -788,8 +729,6 @@ unsafe extern "C" fn ledger_write_catch_post(arg: *mut c_void) {
         sift_uncommitted_guard_finish(c.guard.cast(), !armed);
     }
 }
-
-/// Atomically writes and publishes a derived ledger (`sift_host_derived_ledger_write_below_pg`).
 pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
@@ -798,7 +737,6 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
     below: u32,
     reuse_syn: bool,
 ) {
-    // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let guard = host_alloc_bytes(UNCOMMITTED_GUARD_BYTES, true).cast::<c_void>();
         let track =

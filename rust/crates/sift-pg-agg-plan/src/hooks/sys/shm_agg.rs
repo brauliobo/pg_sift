@@ -1,5 +1,3 @@
-//! Hooks into `sift-ffi`: sys shm agg.
-
 crate::agg_plan_hooks! {
     sys_shm_agg: SysShmAggHooks;
     [] safe fn call_join(entry: u32, args: &[u64]) -> Result<u64, sift_host::SiftError>;

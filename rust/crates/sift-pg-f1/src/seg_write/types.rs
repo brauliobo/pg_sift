@@ -1,10 +1,3 @@
-//! Core types for the Format 1 column segment writer (`ColSegWriter`, `PointAcc`,
-//! `SetAcc`, `CountAcc`, `OrdBlock`, `MirrorPiece`).
-
-use core::ffi::{c_int, c_void};
-
-use sift_abi::HostMemCtx;
-
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SiftColFillC, SiftColFirstUnitFn, SiftColSBRefC, SiftMemTrackerC, VersUnitC,
 };
@@ -19,7 +12,8 @@ use crate::table::col::dict_ser::SiftCcPolicyC;
 use crate::table::col::gorder::{SiftBlobC, StringInfoDataC};
 use crate::table::col::ktab::SiftCKtab;
 use crate::table::col::point::SiftCPackParC;
-
+use core::ffi::{c_int, c_void};
+use sift_abi::HostMemCtx;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub(crate) enum MirrorPrio {
@@ -31,7 +25,6 @@ pub(crate) enum MirrorPrio {
     Head = 6,
     ZoneArr = 7,
 }
-
 #[derive(Copy, Clone)]
 pub(crate) struct MirrorPiece {
     pub off: u64,
@@ -39,14 +32,12 @@ pub(crate) struct MirrorPiece {
     pub at: u32,
     pub prio: MirrorPrio,
 }
-
 pub(crate) struct OrdBlock {
     pub nch: u32,
     pub nent: u32,
     pub nvals: u32,
     pub tab: SiftBlobC,
 }
-
 pub(crate) struct PointAcc {
     pub key: *mut i64,
     pub row: *mut u32,
@@ -81,21 +72,17 @@ pub(crate) struct PointAcc {
     pub words: u32,
     pub tab: StringInfoDataC,
 }
-
 pub(crate) struct CountAcc {
     pub rows: *mut u32,
     pub cap: u32,
     pub bad: bool,
 }
-
 pub(crate) struct SetAcc {
     pub blobs: StringInfoDataC,
     pub off: *mut u64,
     pub any: bool,
     pub kinds: u32,
 }
-
-/// Rust-owned state behind the opaque C handle `SiftColSegWriter *`.
 #[allow(missing_debug_implementations)]
 pub struct ColSegWriter {
     pub tracker: SiftMemTrackerC,
@@ -186,84 +173,42 @@ pub struct ColSegWriter {
     pub(crate) vmin: u32,
     pub(crate) vmax: u32,
 }
-
-/// Direct pure C-ABI export for `sift_colw_rows`.
-///
-/// # Safety
-/// `w` must be a valid `ColSegWriter` pointer.
 pub unsafe fn sift_colw_rows(w: *const ColSegWriter) -> u64 {
-    // SAFETY: caller guarantees valid `w`.
     unsafe { (*w).rows }
 }
-
-/// Direct pure C-ABI export for `sift_colw_set_index_rows`.
-///
-/// # Safety
-/// `w` must be a valid `ColSegWriter` pointer.
 pub unsafe fn sift_colw_set_index_rows(w: *mut ColSegWriter, rows: u64) {
-    // SAFETY: caller guarantees valid `w`.
     unsafe { (*w).index_rows = rows };
 }
-
-/// Direct pure C-ABI export for `sift_colw_bytes`.
-///
-/// # Safety
-/// `w` must be a valid `ColSegWriter` pointer.
 pub unsafe fn sift_colw_bytes(w: *const ColSegWriter) -> u64 {
-    // SAFETY: caller guarantees valid `w` and `w.sw`.
     unsafe { crate::abi::bm::sift_sw_tell((*w).sw) }
 }
-
-/// Direct pure C-ABI export for `sift_colw_held`.
-///
-/// # Safety
-/// `w` must be a valid `ColSegWriter` pointer.
 pub unsafe fn sift_colw_held(w: *mut ColSegWriter) -> usize {
-    // SAFETY: caller guarantees valid `w`.
     unsafe { crate::abi::bm::sift_mem_used(&mut (*w).tracker) }
 }
-
-/// Direct pure C-ABI export for `sift_colw_full`.
-///
-/// # Safety
-/// `w` must be a valid `ColSegWriter` pointer.
 pub unsafe fn sift_colw_full(w: *mut ColSegWriter) -> bool {
-    // SAFETY: caller guarantees valid `w`.
-    let w = unsafe { &mut *w };
-    // SAFETY: `w.tracker` is initialized.
-    let pressure = unsafe { crate::abi::bm::sift_r3_mem_pressure(&mut w.tracker, true) };
-    pressure >= crate::abi::bm::SOFT_MEMORY_PRESSURE
-        || w.rows >= crate::abi::bm::SIFT_CPOINT_BUILD_ROWS
+    unsafe {
+        let w = &mut *w;
+        let pressure = crate::abi::bm::sift_r3_mem_pressure(&mut w.tracker, true);
+        pressure >= crate::abi::bm::SOFT_MEMORY_PRESSURE
+            || w.rows >= crate::abi::bm::SIFT_CPOINT_BUILD_ROWS
+    }
 }
-
-/// Direct pure C-ABI export for `sift_colw_on_first_unit`.
-///
-/// # Safety
-/// `w` must be a valid `ColSegWriter` pointer.
 pub unsafe fn sift_colw_on_first_unit(
     w: *mut ColSegWriter,
     fn_ptr: SiftColFirstUnitFn,
     arg: *mut c_void,
 ) {
-    // SAFETY: caller guarantees valid `w`.
     let w = unsafe { &mut *w };
     w.first_fn = fn_ptr;
     w.first_arg = arg;
 }
-
-/// Direct pure C-ABI export for `sift_colw_entry_leaves`.
-///
-/// # Safety
-/// `spec` and `ords` must be valid pointers.
 pub unsafe fn sift_colw_entry_leaves(
     spec: *const SiftCPaggSpecC,
     ncols: c_int,
     ords: &mut c_int,
 ) -> c_int {
-    // SAFETY: caller guarantees valid `spec` and `ords`.
     let spec = unsafe { &*spec };
-    let mut leaves = 0i32;
-    let mut nords = 0i32;
+    let (mut leaves, mut nords) = (0i32, 0i32);
     for c in 0..(ncols.max(0) as usize) {
         if spec.point_tid[c] || spec.gorder[c] {
             leaves += 1;

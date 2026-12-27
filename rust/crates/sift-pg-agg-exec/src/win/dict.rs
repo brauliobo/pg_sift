@@ -1,23 +1,13 @@
-//! Live C-ABI exports for `src/agg/win/dict.h`, replacing `src/agg/win/dict.c` (228 LOC).
-//!
-//! Thin FFI boundary backed by `#![forbid(unsafe_code)]` `sift_agg_exec::win::carry`
-//! (`win_dict_probe`, `win_dict_rehash`, `win_dict_insert_slot`, `pg_varlena_header`).
-
+use crate::c::{sift_host_buffile_write, sift_host_free};
+use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::pg::VARHDRSZ;
-
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_exec::win::carry::{
     pg_varlena_header, win_dict_insert_slot, win_dict_probe, win_dict_rehash,
 };
 use sift_ht::hash::hash_bytes;
-
-use crate::c::{sift_host_buffile_write, sift_host_free};
-
-use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
-
 /// C-ABI mirror of `SiftWinDict` (`src/agg/win/dict.h`, size 72).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -34,28 +24,20 @@ pub struct CSiftWinDict {
     pub hits: u64,
     pub entries: u64,
 }
-
 pub use crate::win::frame::CSiftWinVarLoc;
-
 #[inline]
 unsafe fn varlena_meta(t: *const u8) -> (usize, usize) {
-    // SAFETY: PG varlena is at least 1 byte (or 4 bytes if 4-byte header).
-    let b0 = unsafe { *t };
-    if (b0 & 1) != 0 {
-        pg_varlena_header([b0, 0, 0, 0])
-    } else {
-        // SAFETY: 4-byte varlena header is readable.
-        let hdr = unsafe { *(t.cast::<[u8; 4]>()) };
-        pg_varlena_header(hdr)
+    unsafe {
+        let b0 = *t;
+        if (b0 & 1) != 0 {
+            pg_varlena_header([b0, 0, 0, 0])
+        } else {
+            let hdr = *(t.cast::<[u8; 4]>());
+            pg_varlena_header(hdr)
+        }
     }
 }
-
-/// Resets `SiftWinDict` metadata (`sift_win_dict_reset`).
-///
-/// # Safety
-/// `d` must be a valid `CSiftWinDict *`.
 pub unsafe extern "C" fn sift_win_dict_reset(d: *mut CSiftWinDict) {
-    // SAFETY: `d` is valid.
     let dict = unsafe { &mut *d };
     dict.vals = ptr::null_mut();
     dict.len = ptr::null_mut();
@@ -66,9 +48,7 @@ pub unsafe extern "C" fn sift_win_dict_reset(d: *mut CSiftWinDict) {
     dict.ht_cap = 0;
     dict.bytes = 0;
 }
-
 fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if d.ht_cap == 0 || d.ht.is_null() {
             return None;
@@ -89,38 +69,27 @@ fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
         })
     }
 }
-
-/// Estimates bytes added if `(p, len)` were interned (`sift_win_dict_extra_bytes`).
-///
-/// # Safety
-/// `d` and `p` (when `len > 0`) must be valid pointers.
 pub unsafe extern "C" fn sift_win_dict_extra_bytes(
     d: *const CSiftWinDict,
     p: *const u8,
     len: u32,
 ) -> u64 {
-    let bytes = if len > 0 {
-        // SAFETY: `p` covers `len`.
-        unsafe { slice::from_raw_parts(p, len as usize) }
-    } else {
-        &[]
-    };
-    let h = hash_bytes(bytes);
-    // SAFETY: `d` is valid.
-    if unsafe { dict_find(&*d, bytes, h) }.is_some() {
-        0
-    } else {
-        (VARHDRSZ as u64)
-            + u64::from(len)
-            + (size_of::<usize>() + size_of::<u32>() + size_of::<u64>()) as u64
+    unsafe {
+        let bytes = if len > 0 {
+            slice::from_raw_parts(p, len as usize)
+        } else {
+            &[]
+        };
+        let h = hash_bytes(bytes);
+        if (dict_find(&*d, bytes, h)).is_some() {
+            0
+        } else {
+            (VARHDRSZ as u64)
+                + u64::from(len)
+                + (size_of::<usize>() + size_of::<u32>() + size_of::<u64>()) as u64
+        }
     }
 }
-
-/// Looks up `(p, len)` in `d`, or prepares a new code slot (growing arrays + rehashing)
-/// (`sift_rs_win_dict_intern_prep`).
-///
-/// # Safety
-/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
     d_ptr: *mut CSiftWinDict,
@@ -132,7 +101,6 @@ pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (d, bytes) = {
             let bytes = if len > 0 {
@@ -145,14 +113,11 @@ pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
         let h = hash_bytes(bytes);
         if let Some(code) = dict_find(d, bytes, h) {
             d.hits += 1;
-
             *code_out = code;
             *added_out = 0;
             *found_out = true;
-
             return SiftStatus::Ok;
         }
-
         let mut inc = 0u64;
         if d.n == d.cap {
             let ncap = if d.cap != 0 { d.cap * 2 } else { 32 };
@@ -189,7 +154,6 @@ pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
             inc += (u64::from(ncap) - u64::from(d.cap)) * elem;
             d.cap = ncap;
         }
-
         if u64::from(d.n + 1) * 10 >= u64::from(d.ht_cap) * 7 {
             let nht_cap = if d.ht_cap != 0 { d.ht_cap * 2 } else { 64 };
             let ok = {
@@ -216,10 +180,8 @@ pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
             inc += u64::from(nht_cap - d.ht_cap) * 4;
             d.ht_cap = nht_cap;
         }
-
         let code = d.n;
         d.n += 1;
-
         *d.len.add(code as usize) = len;
         *d.hashes.add(code as usize) = h;
         win_dict_insert_slot(slice::from_raw_parts_mut(d.ht, d.ht_cap as usize), h, code);
@@ -229,15 +191,9 @@ pub unsafe extern "C" fn sift_rs_win_dict_intern_prep(
         *code_out = code;
         *added_out = inc;
         *found_out = false;
-
         SiftStatus::Ok
     }
 }
-
-/// Spills all dictionary `text *` values to `var_spill` (`sift_rs_win_dict_spill`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_win_dict_spill(
     d_ptr: *const CSiftWinDict,
     cx: *mut HostMemCtx,
@@ -246,7 +202,6 @@ pub unsafe extern "C" fn sift_rs_win_dict_spill(
     locs_out: *mut *mut CSiftWinVarLoc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (n, vals, locs_ptr, locs, mut off) = {
             let d = &*d_ptr;
@@ -283,10 +238,8 @@ pub unsafe extern "C" fn sift_rs_win_dict_spill(
             };
             off += sz as i64;
         }
-
         *var_off = off;
         *locs_out = locs_ptr;
-
         SiftStatus::Ok
     }
 }

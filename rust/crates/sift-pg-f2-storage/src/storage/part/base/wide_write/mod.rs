@@ -1,15 +1,6 @@
-//! Live C-ABI cutover replacing `src/col/f2/part/wide_write.c`.
-
 mod emit;
 pub use self::emit::sift_r3_wide_write;
 pub(crate) use self::emit::wide_write_impl;
-
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -29,33 +20,30 @@ use crate::f2::storage::part::base::{
     SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR, SIFT_WIDE_STREAM_MAGIC,
     sift_r3_part_crc32c,
 };
-
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 struct WideSpool {
     file: *mut sift_abi::HostBufFile,
     mem: Vec<u8>,
     mem_limit: usize,
 }
-
 impl WideSpool {
     fn write_file(&self, bytes: &[u8]) -> Result<(c_int, i64), SiftError> {
-        let (fileno, off) = sift_pg_base::guard::host_out((0, 0i64), |(fileno, off), eb| {
-            // SAFETY: writes `bytes` to `self.file` inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_pf_buffile_write_try(
-                    self.file,
-                    bytes.as_ptr().cast(),
-                    bytes.len(),
-                    fileno,
-                    off,
-                    eb,
-                )
-            }
+        let (fileno, off) = sift_pg_base::guard::host_out((0, 0i64), |(fileno, off), eb| unsafe {
+            sift_r3_pf_buffile_write_try(
+                self.file,
+                bytes.as_ptr().cast(),
+                bytes.len(),
+                fileno,
+                off,
+                eb,
+            )
         })?;
         Ok((fileno, off))
     }
-
     fn write(&mut self, src: &[u8]) -> Result<(c_int, i64), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if !self.file.is_null() {
                 return self.write_file(src);
@@ -82,11 +70,9 @@ impl WideSpool {
             Ok((0, off))
         }
     }
-
     fn read(&self, fileno: c_int, off: i64, dst: &mut [u8]) -> Result<(), SiftError> {
         if !self.file.is_null() {
             let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `sift_host_buffile_seek` and `sift_host_buffile_read_exact` run under `SIFT_HOST_TRY`.
             let rc = unsafe {
                 let s = crate::c::sift_host_buffile_seek(self.file, fileno, off, 0, &mut eb);
                 if s == SiftStatus::Ok {
@@ -110,13 +96,11 @@ impl WideSpool {
         Ok(())
     }
 }
-
 struct WideTmpBlock {
     fileno: c_int,
     tmp_off: i64,
     bd: CWideBlockDesc,
 }
-
 struct WideStreamWriter {
     stream_id: u32,
     raw_bytes: u64,
@@ -126,7 +110,6 @@ struct WideStreamWriter {
     compress_block: bool,
     blocks: Vec<WideTmpBlock>,
 }
-
 impl WideStreamWriter {
     fn new(stream_id: u32) -> Self {
         Self {
@@ -139,9 +122,7 @@ impl WideStreamWriter {
             blocks: Vec::new(),
         }
     }
-
     fn flush_block(&mut self, tmp: &mut WideSpool, comp_buf: &mut [u8]) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if self.raw_buf.is_empty() {
                 return Ok(());
@@ -190,7 +171,6 @@ impl WideStreamWriter {
             Ok(())
         }
     }
-
     fn append(
         &mut self,
         tmp: &mut WideSpool,
@@ -210,13 +190,11 @@ impl WideStreamWriter {
         }
         Ok(())
     }
-
     fn finalize(
         &mut self,
         tmp: &mut WideSpool,
         comp_buf: &mut [u8],
     ) -> Result<(u64, CWideStreamHdr), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             self.flush_block(tmp, comp_buf)?;
             self.raw_buf = Vec::new();
@@ -258,7 +236,6 @@ impl WideStreamWriter {
         }
     }
 }
-
 struct WidePageEmitter {
     part_gen: u64,
     part_id: u32,
@@ -271,10 +248,8 @@ struct WidePageEmitter {
     buf: [u8; SIFT_PAGE_PAYLOAD],
     used: usize,
 }
-
 impl WidePageEmitter {
     fn flush_page(&mut self) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if self.used == 0 {
                 return Ok(());
@@ -299,7 +274,6 @@ impl WidePageEmitter {
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-
             sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, self.part_gen, self.part_id);
             let pdata = sift_r3_pf_page_data(pg).cast::<u8>();
             ptr::copy_nonoverlapping(self.buf.as_ptr(), pdata, self.used);
@@ -307,7 +281,6 @@ impl WidePageEmitter {
                 ptr::write_bytes(pdata.add(self.used), 0, SIFT_PAGE_PAYLOAD - self.used);
             }
             sift_r3_pf_page_set_used(pg, self.used as u32);
-
             if fresh {
                 let rc = sift_r3_pf_bulk_run_write_try(self.run, blk, pg, &mut eb);
                 if rc != SiftStatus::Ok {
@@ -318,7 +291,6 @@ impl WidePageEmitter {
             Ok(())
         }
     }
-
     fn write(&mut self, mut data: &[u8]) -> Result<(), SiftError> {
         while !data.is_empty() {
             let take = data.len().min(SIFT_PAGE_PAYLOAD - self.used);
@@ -331,7 +303,6 @@ impl WidePageEmitter {
         }
         Ok(())
     }
-
     fn emit_stream(
         &mut self,
         tmp: &WideSpool,
@@ -339,7 +310,6 @@ impl WidePageEmitter {
         hdr: &CWideStreamHdr,
         io_buf: &mut [u8],
     ) -> Result<(), SiftError> {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if w.disk_bytes == 0 {
                 return Ok(());
@@ -368,7 +338,6 @@ impl WidePageEmitter {
         }
     }
 }
-
 fn find_sec_in(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<(usize, CSecInput)> {
     for (i, &s) in unsafe { sift_pg_base::guard::opt_slice(secs, nsec as usize) }
         .iter()
@@ -380,7 +349,6 @@ fn find_sec_in(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<(usize, 
     }
     None
 }
-
 fn insert_wide_sec(
     secs: *mut CSecInput,
     dir: *mut CSecDirEntry,
@@ -388,7 +356,6 @@ fn insert_wide_sec(
     inline_bytes: &mut u32,
     meta: *const CWideMeta,
 ) {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let n = *nsec as usize;
         let mut pos = n;
@@ -427,9 +394,6 @@ fn insert_wide_sec(
         *nsec = (n + 1) as c_int;
     }
 }
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_wide_should_write(
     _rel: *mut c_void,
     pin_ptr: *const CPartIn,
@@ -439,7 +403,6 @@ pub unsafe fn sift_wide_should_write(
     inline_stream: bool,
     stream_bytes: u64,
 ) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let pin = unsafe { &*pin_ptr };
     if hdr_ver < SIFT_PARTHDR_VERSION_2_1 || inline_stream || stream_bytes == 0 {
         return false;
@@ -447,7 +410,6 @@ pub unsafe fn sift_wide_should_write(
     if (pin.flags & SIFT_PART_FLAG_SCOPE) != 0 || pin.ngranules == 0 || pin.ncols == 0 {
         return false;
     }
-    // SAFETY: reads `wide_part_min_cols` limit via `sift_host_limit_get`.
     let min_cols =
         unsafe { crate::c::sift_host_limit_get(c"wide_part_min_cols".as_ptr(), 32) } as c_int;
     if (pin.fmt21_flags & SIFT_PART_F21_WIDE) == 0

@@ -1,43 +1,29 @@
-//! Live C-ABI cutover for `src/table/f2/ddl.c`.
-
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::common::{
     TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
 };
-
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_SCHEMA_EXT_ATTNUM;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_SCHEMA_EXT_PROMO;
-
+use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COL_PROMO_SIZE: usize = 8;
 const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;
-
-use crate::leaf::ddl::ddl_before_try;
-use crate::leaf::ddl::ddl_build_col_map_try as sift_r3_ddl_build_col_map_try;
-use crate::leaf::ddl::ddl_define_leaves_try;
-
+use crate::leaf::ddl::{
+    ddl_before_try, ddl_build_col_map_try as sift_r3_ddl_build_col_map_try, ddl_define_leaves_try,
+};
 #[inline]
 const fn align8(n: usize) -> usize {
     (n + 7) & !7
 }
-
-/// Entrypoint for `sift_tbl_f2_schema_identities`.
-///
-/// # Safety
-/// `schema` must cover `len` readable bytes; `n_out` and `out` must be writable.
 pub unsafe fn sift_rs_tbl_f2_schema_identities(
     schema: *const c_char,
     len: u64,
     n_out: *mut c_int,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let len_us = len as usize;
         if schema.is_null() || len_us < 4 {
@@ -70,31 +56,18 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
                 "the schema section of a part of a sift_table is shorter than its columns",
             ));
         }
-
         *n_out = c_int::from(ncols);
         *out = schema.add(off).cast();
-
         Ok(())
     }
 }
-
-/// Entrypoint for `sift_tbl_f2_define_leaves`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_define_leaves(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: defines leaves from catalog or rewrite source inside `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_ffi(err, || ddl_define_leaves_try(rel, store)) }
 }
-
-/// Entrypoint for `sift_tbl_f2_build_col_map`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_build_col_map(
     store: *const crate::types::CSiftF2Store,
     rel: *mut HostRel,
@@ -103,31 +76,20 @@ pub unsafe fn sift_rs_tbl_f2_build_col_map(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: builds `SiftF2ColMap` inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_r3_ddl_build_col_map_try(store.cast(), rel, part, cx, out)
         })
     }
 }
-
-/// Entrypoint for `sift_tbl_f2_ddl_before`.
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_ddl_before(
     rel: *mut HostRel,
     stmt: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut err_kind: c_int = 0;
-        let mut col_p = ptr::null();
-        let mut opt_or_what_p = ptr::null();
-        let mut type_p = ptr::null();
-        let mut qcol_p = ptr::null();
-        let mut is_str = false;
-
+        let (mut col_p, mut opt_or_what_p, mut type_p) = (ptr::null(), ptr::null(), ptr::null());
+        let (mut qcol_p, mut is_str) = (ptr::null(), false);
         ddl_before_try(
             rel,
             stmt,

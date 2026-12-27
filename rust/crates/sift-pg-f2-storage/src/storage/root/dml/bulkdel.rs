@@ -1,23 +1,15 @@
-//! Rust-owned `ambulkdelete` orchestration and CIC validation lifecycle
-//! (split from `write_host.rs`).
-use core::ffi::c_void;
-use core::mem::size_of;
-use core::ptr;
-use sift_pg_base::host_result;
-
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_swap_witness_try;
 use crate::f2::storage::root::dml::write::sift_f2s3_write_set_cic_scope_rs;
-
 use crate::f2::storage::root::journal::prims::{
     CJrnlXactInfo, sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_xid_info_try,
 };
 use crate::f2::storage::root::rel::meta_api::set_probed_inner;
-
-use crate::storage::root::dml::write_host::CIndexBulkDeleteResult;
-use crate::storage::root::dml::write_host::wr_probe_index_parts_rs;
-
+use crate::storage::root::dml::write_host::{CIndexBulkDeleteResult, wr_probe_index_parts_rs};
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::host_result;
 struct BulkDelGuard {
     irel: *mut c_void,
     heaprel: *mut HostRel,
@@ -29,17 +21,14 @@ struct BulkDelGuard {
     horizon_active: bool,
     active: bool,
 }
-
 impl Drop for BulkDelGuard {
     fn drop(&mut self) {
         if self.horizon_active {
             self.horizon_active = false;
-
             unsafe { f2e_bulk_release(self.irel.cast(), &mut SiftErrBuf::zeroed()) };
         }
         if self.active {
             self.active = false;
-
             unsafe {
                 f2e_bulk_end(
                     self.irel.cast(),
@@ -56,7 +45,6 @@ impl Drop for BulkDelGuard {
         }
     }
 }
-
 pub(super) unsafe fn wr_ambulkdelete_rs(
     info: *mut c_void,
     stats_in: *mut c_void,
@@ -86,14 +74,12 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 eb,
             )
         })?;
-
         let stats = if !stats_in.is_null() {
             stats_in
         } else {
             crate::f2::storage::common::pg_alloc_cur(size_of::<CIndexBulkDeleteResult>(), true)?
                 .cast()
         };
-
         let mut guard = BulkDelGuard {
             irel,
             heaprel: heaprel.cast(),
@@ -106,7 +92,6 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             active: true,
         };
         { crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush(irel.cast()) }?;
-
         let mut witness = 0u32;
         let mut own_trig = 0u32;
         let mut seal = false;
@@ -146,7 +131,6 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 seal = cs;
             }
         }
-
         wr_probe_index_parts_rs(
             irel.cast(),
             heaprel.cast(),
@@ -156,7 +140,6 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             report_progress,
             false,
         )?;
-
         if report_progress {
             let mut replaced = false;
             let mut def = false;
@@ -217,12 +200,9 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 }
             }
         }
-
         guard.horizon_active = false;
-
         host_result!(f2e_bulk_release(irel.cast()))?;
         guard.active = false;
-
         host_result!(f2e_bulk_end(
             irel.cast(),
             heaprel.cast(),
@@ -237,7 +217,6 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
         Ok(())
     }
 }
-
 unsafe extern "C" {
     fn f2e_bulk_end(
         rel: *mut sift_abi::HostRel,

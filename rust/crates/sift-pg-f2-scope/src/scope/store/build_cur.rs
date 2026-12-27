@@ -1,11 +1,8 @@
-//! Thin FFI shims bridging `build.c`, `build_par.c`, `scope.c`, `cur.c`,
-//! `bridge.c`, `am.c`, and `col/scope/decl.c` algorithms to `#![forbid(unsafe_code)]`
-//! `sift-f2-scope-store::{build_scope_alg, cur_bridge_alg}`.
-
+use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::state::{alloc_copy_host, opt_slice};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::slice;
-
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::SiftMeasMask as MeasMask;
 use sift_f2_scope_store::build_scope_alg::{
@@ -17,17 +14,10 @@ use sift_f2_scope_store::cur_bridge_alg::{
     diff_superseded_cow_spans, extents_overlap_range, find_duplicate_hop, part_dv_signature,
     propagate_bridge_named, select_pair_btree, snapshot_fields_equal, stored_share_ratio,
 };
-
-use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::state::alloc_copy_host;
-use crate::scope::store::state::opt_slice;
-
 #[inline]
 const fn to_mm(c: CSiftMeasMask) -> MeasMask {
     MeasMask::new(c.w[0], c.w[1])
 }
-
-/// FFI descriptor for `detect_dual_excl_leaf` (`build.c`).
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CDualExclCand {
     pub leaf: i16,
@@ -36,13 +26,7 @@ pub struct CDualExclCand {
     pub nrows: u64,
     pub nnull: u64,
 }
-
-/// Picks the sparsest >= 90%-NULL exclusion column (`detect_dual_excl_leaf`).
-///
-/// # Safety
-/// `cands` must span `n` when non-null.
 pub(crate) unsafe fn sift_rs_f2b_select_dual_excl(cands: *const CDualExclCand, n: u32) -> i16 {
-    // SAFETY: `cands` spans `n`.
     let cs: Vec<DualExclCand> = unsafe { opt_slice(cands, n as usize) }
         .iter()
         .map(|c| DualExclCand {
@@ -54,17 +38,9 @@ pub(crate) unsafe fn sift_rs_f2b_select_dual_excl(cands: *const CDualExclCand, n
         .collect();
     select_dual_excl_leaf(&cs)
 }
-
-/// Counts distinct `i64` values (`distinct_homes` in `build.c`).
-///
-/// # Safety
-/// `vals` spans `n` when non-null.
 pub(crate) unsafe fn sift_rs_f2b_distinct_i64_count(vals: *const i64, n: u32) -> u32 {
-    // SAFETY: `vals` spans `n`.
     count_distinct_i64(unsafe { opt_slice(vals, n as usize) })
 }
-
-/// FFI descriptor for `sift_f2s_parts_rows` (`build.c`).
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPartRunSlot {
     pub part_gen: u64,
@@ -73,11 +49,6 @@ pub struct CPartRunSlot {
     pub ng: u32,
     pub pad: u32,
 }
-
-/// Sums deduplicated granule rows across part runs (`sift_f2s_parts_rows` in `build.c`).
-///
-/// # Safety
-/// `slots` spans `n`; callbacks wrap any PG calls in `SIFT_HOST_TRY`.
 pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
     slots: *const CPartRunSlot,
     n: u32,
@@ -92,7 +63,6 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
     cb_arg: *mut c_void,
     rows_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let list: Vec<PartRunSlot> = opt_slice(slots, n as usize)
             .iter()
@@ -140,13 +110,9 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
         Ok(())
     }
 }
-
-/// Computes page progress increment for granule `g` of `ng` (`sift_f2s_granule_done`).
 pub(crate) extern "C" fn sift_rs_f2b_apportion_pages(pages: u64, g: u32, ng: u32) -> u64 {
     apportion_granule_pages(pages, g, ng)
 }
-
-/// FFI output for `sift_f2s_par_begin` solver (`build_par.c`).
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CParBudgetOut {
     pub found: bool,
@@ -157,9 +123,6 @@ pub struct CParBudgetOut {
     pub share: usize,
     pub merge_share: usize,
 }
-
-/// Solves worker count and memory shares for `sift_f2s_par_begin` (`build_par.c`).
-///
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f2b_solve_par_budget(
     max_np: u32,
@@ -203,11 +166,6 @@ pub(crate) fn sift_rs_f2b_solve_par_budget(
         None => CParBudgetOut::default(),
     };
 }
-
-/// Checks base-bin equality (`sift_f2s_base_bins_match` in `scope.c`).
-///
-/// # Safety
-/// `meta_cuts` and `base_cuts` must span `nmeas` `[f64; 2]` entries.
 pub(crate) unsafe fn sift_rs_f2b_base_bins_match(
     has_meta_bins: bool,
     meta_mask: CSiftMeasMask,
@@ -216,7 +174,6 @@ pub(crate) unsafe fn sift_rs_f2b_base_bins_match(
     base_cuts: *const [f64; 2],
     nmeas: u32,
 ) -> bool {
-    // SAFETY: cuts arrays span `nmeas`.
     unsafe {
         base_bins_match(
             has_meta_bins,
@@ -228,8 +185,6 @@ pub(crate) unsafe fn sift_rs_f2b_base_bins_match(
         )
     }
 }
-
-/// Computes `part_dv_sig` (`bridge.c`).
 pub(crate) fn sift_rs_f2b_part_dv_sig(
     part_gen: u64,
     dv_blk: u32,
@@ -239,29 +194,18 @@ pub(crate) fn sift_rs_f2b_part_dv_sig(
 ) -> u64 {
     part_dv_signature(part_gen, dv_blk, stream_len, dv_gen, ndead)
 }
-
-/// Checks if `[start, start + nblocks)` overlaps any `SiftExtent` (`sift_f2s_bridge_fence`).
-///
-/// # Safety
-/// `ext_starts` and `ext_nblocks` (interleaved `(u32, u32)`) must span `n`.
 pub(crate) unsafe fn sift_rs_f2b_extents_overlap(
     extents_pairs: *const [u32; 2],
     n: u32,
     start: u32,
     nblocks: u32,
 ) -> bool {
-    // SAFETY: `SiftExtent` is `{ BlockNumber start; uint32 nblocks; }` = `[u32; 2]`.
     let pairs: Vec<(u32, u32)> = unsafe { opt_slice(extents_pairs, n as usize) }
         .iter()
         .map(|p| (p[0], p[1]))
         .collect();
     extents_overlap_range(&pairs, start, nblocks)
 }
-
-/// Propagates `named` flags across bridge hops (`sift_f2s_bridge_prune`).
-///
-/// # Safety
-/// Arrays span `n`; each pointer in `old_ptrs`/`new_ptrs` spans `old_lens[i]`/`new_lens[i]`.
 pub(crate) unsafe fn sift_rs_f2b_bridge_propagate_named(
     old_ptrs: *const *const u64,
     old_lens: *const u32,
@@ -275,7 +219,6 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_propagate_named(
     if nu == 0 {
         return;
     }
-    // SAFETY: caller provides valid descriptor arrays of length `n`.
     unsafe {
         let ops = slice::from_raw_parts(old_ptrs, nu);
         let ols = slice::from_raw_parts(old_lens, nu);
@@ -291,54 +234,33 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_propagate_named(
         propagate_bridge_named(&old_slices, &new_slices, named_s, max_hops as usize);
     }
 }
-
 type BtreeMemoKey = (u32, u32, i16, i16);
 type BtreeMemoVal = (u32, u32, u32);
-
 thread_local! {
     static BRIDGE_HOLDS: RefCell<BridgeHoldStack> = RefCell::new(BridgeHoldStack::new(64));
     static BTREE_MEMO: RefCell<RingMemo<BtreeMemoKey, BtreeMemoVal, 8>> =
         RefCell::new(RingMemo::new());
 }
-
-/// Checks if the bridge-build hold stack has room.
 pub(crate) fn sift_rs_f2b_bhold_has_room() -> bool {
     BRIDGE_HOLDS.with(|h| h.borrow().has_room())
 }
-
-/// Pushes a bridge-build slot onto the hold stack.
 pub(crate) extern "C" fn sift_rs_f2b_bhold_push(slot: i32) {
     BRIDGE_HOLDS.with(|h| h.borrow_mut().push(slot));
 }
-
-/// Marks a held slot deferred to `subxid`.
 pub(crate) extern "C" fn sift_rs_f2b_bhold_defer(slot: i32, subxid: u32) {
     BRIDGE_HOLDS.with(|h| h.borrow_mut().defer(slot, subxid));
 }
-
-/// Removes a held slot.
 pub(crate) extern "C" fn sift_rs_f2b_bhold_remove(slot: i32) {
     BRIDGE_HOLDS.with(|h| h.borrow_mut().remove(slot));
 }
-
-/// Drains all held slots into `out` (capacity `cap`) and returns count.
-///
-/// # Safety
-/// `out` spans `cap`.
 pub(crate) unsafe fn sift_rs_f2b_bhold_drain(out: *mut i32, cap: u32) -> u32 {
     let drained = BRIDGE_HOLDS.with(|h| h.borrow_mut().drain_all());
     let take = drained.len().min(cap as usize);
     if take > 0 {
-        // SAFETY: `out` spans `cap >= take`.
         unsafe { slice::from_raw_parts_mut(out, take).copy_from_slice(&drained[..take]) };
     }
     take as u32
 }
-
-/// Handles subtransaction commit/abort on held bridge slots (`bridge_build_subxact_cb`).
-///
-/// # Safety
-/// `released_out` spans `cap`.
 pub(crate) unsafe fn sift_rs_f2b_bhold_subxact(
     is_abort: bool,
     my_subid: u32,
@@ -349,18 +271,13 @@ pub(crate) unsafe fn sift_rs_f2b_bhold_subxact(
     let rel = BRIDGE_HOLDS.with(|h| h.borrow_mut().on_subxact(is_abort, my_subid, parent_subid));
     let take = rel.len().min(cap as usize);
     if take > 0 {
-        // SAFETY: `released_out` spans `cap >= take`.
         unsafe { slice::from_raw_parts_mut(released_out, take).copy_from_slice(&rel[..take]) };
     }
     take as u32
 }
-
-/// Computes `sift_scope_am_stored_share` (`am.c`).
 pub(crate) fn sift_rs_f2b_stored_share(ready: bool, covered_raw: u64, base_total_rows: u64) -> f64 {
     stored_share_ratio(ready, covered_raw, base_total_rows)
 }
-
-/// FFI `(header_blk, part_gen)` pair for superseded COW block diffing (`am.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CCowBlockRef {
@@ -368,11 +285,6 @@ pub struct CCowBlockRef {
     pub pad: u32,
     pub part_gen: u64,
 }
-
-/// Computes obsolete COW blocks in `old_spans` not in `new_blks` (`sift_scope_am_release_superseded`).
-///
-/// # Safety
-/// `old_spans` spans `nold`; `new_blks` spans `nnew`; outputs are valid.
 pub(crate) unsafe fn sift_rs_f2b_diff_cow_superseded(
     old_spans: *const CCowBlockRef,
     nold: u32,
@@ -382,7 +294,6 @@ pub(crate) unsafe fn sift_rs_f2b_diff_cow_superseded(
     out_refs: &mut *mut CCowBlockRef,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: slices valid for declared counts.
     let (os, nb) = unsafe {
         (
             opt_slice(old_spans, nold as usize),
@@ -403,8 +314,6 @@ pub(crate) unsafe fn sift_rs_f2b_diff_cow_superseded(
     *n_out = diff.len() as u32;
     Ok(())
 }
-
-/// Looks up `btree_memo` cache (`col/scope/decl.c`).
 pub extern "C" fn sift_rs_f2b_btree_memo_get(
     index_oid: u32,
     rel_oid: u32,
@@ -417,8 +326,6 @@ pub extern "C" fn sift_rs_f2b_btree_memo_get(
             .map_or(0, |(_, _, btree)| btree)
     })
 }
-
-/// Inserts into `btree_memo` cache (`col/scope/decl.c`).
 pub fn sift_rs_f2b_btree_memo_put(
     slot: u32,
     index_oid: u32,
@@ -437,8 +344,6 @@ pub fn sift_rs_f2b_btree_memo_put(
         );
     });
 }
-
-/// Invalidates `btree_memo` entries on `RELOID` syscache inval (`col/scope/decl.c`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2b_btree_memo_inval(hashvalue: u32) {
     BTREE_MEMO.with(|m| {
@@ -446,47 +351,37 @@ pub extern "C" fn sift_rs_f2b_btree_memo_inval(hashvalue: u32) {
             .invalidate(|_, &(ih, bh, _)| hashvalue == 0 || ih == hashvalue || bh == hashvalue);
     });
 }
-
 pub use sift_pg_col::host::types::CPairBtreeCand;
-
-/// Ranks pair btree candidates (`pair_index` in `col/scope/decl.c`).
-/// Returns status code: 0=Selected (`*oid_out`), 1=NamedNotValid, 2=NamedNotFound,
-/// 3=TwoPartialUnique, 4=TwoPartialNonUnique, 5=NoneFound.
-///
-/// # Safety
-/// `cands` spans `n`; `oid_out` is valid.
 pub unsafe fn sift_rs_f2b_select_pair_btree(
     cands: *const CPairBtreeCand,
     n: u32,
     want_named: bool,
     oid_out: *mut u32,
 ) -> i32 {
-    // SAFETY: `cands` spans `n`.
-    let list: Vec<PairBtreeCand> = unsafe { opt_slice(cands, n as usize) }
-        .iter()
-        .map(|c| PairBtreeCand {
-            oid: c.oid,
-            ok: c.ok,
-            named: c.named,
-            has_pred: c.has_pred,
-            is_unique: c.is_unique,
-        })
-        .collect();
-    match select_pair_btree(&list, want_named) {
-        PairBtreeChoice::Selected(oid) => {
-            // SAFETY: `oid_out` is valid.
-            unsafe { *oid_out = oid };
-            0
+    unsafe {
+        let list: Vec<PairBtreeCand> = (opt_slice(cands, n as usize))
+            .iter()
+            .map(|c| PairBtreeCand {
+                oid: c.oid,
+                ok: c.ok,
+                named: c.named,
+                has_pred: c.has_pred,
+                is_unique: c.is_unique,
+            })
+            .collect();
+        match select_pair_btree(&list, want_named) {
+            PairBtreeChoice::Selected(oid) => {
+                *oid_out = oid;
+                0
+            }
+            PairBtreeChoice::NamedNotValid => 1,
+            PairBtreeChoice::NamedNotFound => 2,
+            PairBtreeChoice::TwoPartialUnique => 3,
+            PairBtreeChoice::TwoPartialNonUnique => 4,
+            PairBtreeChoice::NoneFound => 5,
         }
-        PairBtreeChoice::NamedNotValid => 1,
-        PairBtreeChoice::NamedNotFound => 2,
-        PairBtreeChoice::TwoPartialUnique => 3,
-        PairBtreeChoice::TwoPartialNonUnique => 4,
-        PairBtreeChoice::NoneFound => 5,
     }
 }
-
-/// Checks 3-hop uniqueness (`check_hops` in `col/scope/decl.c`). Returns `-1` or duplicate hop index.
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_rs_f2b_find_dup_hop(
     r0: u32,
@@ -501,11 +396,6 @@ pub extern "C" fn sift_rs_f2b_find_dup_hop(
 ) -> i32 {
     find_duplicate_hop([(r0, a0, b0), (r1, a1, b1), (r2, a2, b2)]).map_or(-1, |i| i as i32)
 }
-
-/// Checks `PairDelta` snapshot equality (`snapshot_same` in `cur.c`).
-///
-/// # Safety
-/// `a_xip`/`b_xip` span `a_xcnt`/`b_xcnt`; `a_subxip`/`b_subxip` span `a_subxcnt`/`b_subxcnt`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_snapshot_same(
     a_xmin: u32,
@@ -529,7 +419,6 @@ pub(crate) unsafe fn sift_rs_f2b_snapshot_same(
         return false;
     }
     let sx = a_subxcnt.max(0) as usize;
-    // SAFETY: slices valid for their positive counts.
     unsafe {
         snapshot_fields_equal(
             a_xmin,
@@ -547,8 +436,6 @@ pub(crate) unsafe fn sift_rs_f2b_snapshot_same(
         )
     }
 }
-
-/// Checks whether a parked journal answers a read with `cap` (`delta_journal` in `cur.c`).
 pub(crate) fn sift_rs_f2b_delta_journal_answers(
     why_ok: bool,
     why_overflow: bool,

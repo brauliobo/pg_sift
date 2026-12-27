@@ -1,10 +1,8 @@
-use core::ffi::c_void;
-use core::mem::MaybeUninit;
-use core::{ptr, slice};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-
-use sift_vec::{VEC_LEN, VEC_WORDS};
-
+use super::*;
+use crate::preagg::cells::{
+    CCellsAggInfo, CSiftPreaggMeasI, CSiftPreaggMeasure, CSiftPreaggMeasureU,
+    sift_agg_preagg_try_meas_acc, sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_line_acc,
+};
 use crate::preagg::dist::sift_agg_preagg_month_pred_verdict;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
@@ -13,23 +11,21 @@ use crate::preagg::elem_month::{
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::time::CSiftPreaggQual;
 use crate::source::pred::{CSiftPredSet, sift_f2_in_i64, sift_f2_str_pred_in};
-use sift_pg_agg_exec::{
-    CSiftGranuleDict, CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_DICT32, SVEC_STRVIEW,
-    SVEC_UUID,
-};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
-
-use super::*;
-use crate::preagg::cells::{
-    CCellsAggInfo, CSiftPreaggMeasI, CSiftPreaggMeasure, CSiftPreaggMeasureU,
-    sift_agg_preagg_try_meas_acc, sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_line_acc,
-};
+use core::ffi::c_void;
+use core::mem::MaybeUninit;
+use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::pg::NUMERICOID;
-
+use sift_pg_agg_exec::{
+    CSiftGranuleDict, CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_DICT32, SVEC_STRVIEW,
+    SVEC_UUID,
+};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
+use sift_vec::{VEC_LEN, VEC_WORDS};
 const SOA_ASRC_ROWS: u32 = 0;
 const SOA_ASRC_MEAS: u32 = 1;
 const SOA_ASRC_DIM: u32 = 2;
@@ -38,7 +34,6 @@ const SOA_PM_HAS_NAN: u32 = 1 << 0;
 const SOA_PM_HAS_PINF: u32 = 1 << 1;
 const SOA_PM_HAS_NINF: u32 = 1 << 2;
 const SOA_PM_IS_NUM64: u32 = 1 << 3;
-
 unsafe fn soa_cell_acc_rs(
     pb: *const sift_abi::HostPreaggBlock,
     cd: &CSiftPreaggCubeDesc,
@@ -47,7 +42,6 @@ unsafe fn soa_cell_acc_rs(
     r: usize,
     out: &mut [MaybeUninit<CAggAcc>],
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nm = if !soa.dim_null_mask.is_null() {
             *soa.dim_null_mask.add(r)
@@ -129,7 +123,6 @@ unsafe fn soa_cell_acc_rs(
         true
     }
 }
-
 #[inline]
 const fn soa_bit_tail(n: usize, w: usize) -> u64 {
     let rem = n - (w << 6);
@@ -139,14 +132,12 @@ const fn soa_bit_tail(n: usize, w: usize) -> u64 {
         (1u64 << rem) - 1
     }
 }
-
 unsafe fn soa_eval_int_pred_vec(
     vals: &[i64],
     p: *const SiftColPred,
     ps: *mut CSiftPredSet,
     out_bits: &mut [u64; VEC_WORDS],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let chunk = vals.len();
         let nwords = chunk.div_ceil(64);
@@ -182,7 +173,6 @@ unsafe fn soa_eval_int_pred_vec(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 unsafe fn soa_eval_dim_pred(
     cd: &CSiftPreaggCubeDesc,
@@ -195,12 +185,10 @@ unsafe fn soa_eval_dim_pred(
     ps: *mut CSiftPredSet,
     out_bits: &mut [u64; VEC_WORDS],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let kind = cd.dim_kind[d];
         let nwords = chunk.div_ceil(64);
         let pr = &*p;
-
         if kind == SIFT_PDIM_NULLFLAG {
             out_bits[..nwords].fill(0);
             if pr.op == SIFT_COL_CMP_ISNULL || pr.op == SIFT_COL_CMP_NOTNULL {
@@ -214,7 +202,6 @@ unsafe fn soa_eval_dim_pred(
             }
             return;
         }
-
         let mut null_bits = [0u64; VEC_WORDS];
         if !soa.dim_null_mask.is_null() {
             let nm = slice::from_raw_parts(soa.dim_null_mask.add(base), chunk);
@@ -224,7 +211,6 @@ unsafe fn soa_eval_dim_pred(
                 }
             }
         }
-
         if pr.op == SIFT_COL_CMP_ISNULL {
             if soa.dim_null_mask.is_null() {
                 out_bits[..nwords].fill(0);
@@ -245,7 +231,6 @@ unsafe fn soa_eval_dim_pred(
             }
             return;
         }
-
         if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
             let vals = slice::from_raw_parts(soa.dim_i64[d].add(base), chunk);
             soa_eval_int_pred_vec(vals, p, ps, out_bits);
@@ -312,7 +297,6 @@ unsafe fn soa_eval_dim_pred(
         } else {
             out_bits[..nwords].fill(0);
         }
-
         if !soa.dim_null_mask.is_null() {
             if pr.op == SIFT_COL_CMP_NOTIN && pr.nvals == 0 {
                 for w in 0..nwords {
@@ -326,7 +310,6 @@ unsafe fn soa_eval_dim_pred(
         }
     }
 }
-
 #[allow(clippy::too_many_arguments)]
 fn soa_eval_qual(
     fv: &CSoaFoldView,
@@ -337,12 +320,10 @@ fn soa_eval_qual(
     q: &CSiftPreaggQual,
     out_bits: &mut [u64; VEC_WORDS],
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nwords = chunk.div_ceil(64);
         if q.kind == PQ_PRED {
             let d = (*fv.qual_dim.add(q.leaf_id as usize)) as usize;
-
             soa_eval_dim_pred(
                 cd,
                 fv.dict,
@@ -354,7 +335,6 @@ fn soa_eval_qual(
                 ptr::null_mut(),
                 out_bits,
             );
-
             return;
         }
         if q.kind == PQ_AND {
@@ -385,7 +365,6 @@ fn soa_eval_qual(
         }
     }
 }
-
 fn soa_eval_chunk_mask(
     fv: &CSoaFoldView,
     cd: &CSiftPreaggCubeDesc,
@@ -396,7 +375,6 @@ fn soa_eval_chunk_mask(
     has_preds: bool,
     mask: &mut [u64; VEC_WORDS],
 ) -> u16 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let nwords = chunk.div_ceil(64);
         mask[..nwords].fill(0);
@@ -411,7 +389,6 @@ fn soa_eval_chunk_mask(
         if !has_preds || active == 0 {
             return active as u16;
         }
-
         let mut pred_bits = [0u64; VEC_WORDS];
         for (k, &d) in opt_slice(fv.pred_dim, o.npreds.max(0) as usize)
             .iter()
@@ -426,7 +403,6 @@ fn soa_eval_chunk_mask(
                 continue;
             }
             let psk = crate::preagg::source_preds::offer_pred_set(o, k);
-
             soa_eval_dim_pred(
                 cd,
                 fv.dict,
@@ -438,7 +414,6 @@ fn soa_eval_chunk_mask(
                 psk,
                 &mut pred_bits,
             );
-
             let mut any = 0u64;
             for w in 0..nwords {
                 mask[w] &= pred_bits[w];
@@ -448,7 +423,6 @@ fn soa_eval_chunk_mask(
                 return 0;
             }
         }
-
         for k in 0..fv.nquals.max(0) as usize {
             soa_eval_qual(fv, cd, soa, base, chunk, &*fv.quals.add(k), &mut pred_bits);
             let mut any = 0u64;
@@ -460,7 +434,6 @@ fn soa_eval_chunk_mask(
                 return 0;
             }
         }
-
         let mut cnt = 0u32;
         for &w in &mask[..nwords] {
             cnt += w.count_ones();
@@ -468,10 +441,8 @@ fn soa_eval_chunk_mask(
         cnt as u16
     }
 }
-
 #[inline]
 fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, row: usize) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if raw_code >= dict.n || dict.off.is_null() || dict.bytes.is_null() {
             return;
@@ -512,19 +483,12 @@ fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, row: usiz
         }
     }
 }
-
-/// Vectorized SoA cell folding with zero-copy `SVEC_DICT32` key vectors
-/// (`sift_agg_preagg_fold_soa`).
-///
-/// # Safety
-/// `pa`, `pb`, `o`, and `soa` must be valid pointers.
 pub unsafe fn sift_agg_preagg_fold_soa(
     pa: *mut c_void,
     pb: *const sift_abi::HostPreaggBlock,
     o: *const CSiftF2GranOffer,
     soa: *const CSiftPreaggSoaGran,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pa.is_null() || pb.is_null() || o.is_null() || soa.is_null() {
             return false;
@@ -533,7 +497,6 @@ pub unsafe fn sift_agg_preagg_fold_soa(
         if soar.ncells == 0 {
             return true;
         }
-
         let mut fv = CSoaFoldView {
             cd: ptr::null(),
             naggs: 0,
@@ -577,9 +540,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             }
             &agg_info_vec
         };
-
-        let mut base = 0usize;
-        let total = soar.ncells as usize;
+        let (mut base, total) = (0usize, soar.ncells as usize);
         while base < total {
             let chunk = (total - base).min(VEC_LEN);
             let mut eb = sift_abi::SiftErrBuf::zeroed();
@@ -622,7 +583,6 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             }
             let all_pass = nout == chunk;
             let mut used_dict32 = false;
-
             let (dims, types, scales, data) = (
                 opt_slice(fv.key_dim, nkeys),
                 opt_slice(fv.key_type, nkeys),
@@ -721,7 +681,6 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     ptr::null_mut()
                 };
             }
-
             sift_f2e_pg_soa_finish_batch(
                 pa,
                 pb,
@@ -731,7 +690,6 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 used_dict32,
                 SiftErrBuf::uninit_header().as_mut_ptr(),
             );
-
             base += VEC_LEN;
         }
         true

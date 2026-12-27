@@ -1,28 +1,20 @@
-//! Live C-ABI cutover replacing `src/col/f2/tier/prefetch.c`, backed by
-//! `sift-f2-tier::prefetch`, `sift-f2-tier::obj`, and `sift-f2-tier::crypto`.
-
+use crate::f2::storage::abi::base::{CGranuleDesc, SEC_GRANULES, sift_f2d_part_section};
 use crate::f2::storage::tier::cache_api::{sift_tier_cache_has_range, sift_tier_cache_slot_gen};
+use crate::f2::storage::tier::core::{
+    SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
+};
+use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
 use crate::f2::storage::tier::obj_parse::sift_tier_ranges_cover;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_pg_base::host_result;
-
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{
     PrefetchConfig, PrefetchPlan, RawRange, SIFT_TIER_PF_MAX_CONCURRENT,
     SIFT_TIER_PF_MAX_OUTSTANDING, SIFT_TIER_PF_WINDOW_GRANULES,
 };
 use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2};
-
-use crate::f2::storage::abi::base::{CGranuleDesc, SEC_GRANULES, sift_f2d_part_section};
-use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
-};
-
-use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
-
-// Verified offsets in `SiftTierRemote` (504 bytes):
+use sift_pg_base::host_result;
 const OFF_REMOTE_KEY: usize = 0;
 const OFF_REMOTE_REF: usize = 160;
 const OFF_REMOTE_HDR: usize = 256;
@@ -30,21 +22,14 @@ const OFF_REMOTE_RANGES: usize = 328;
 const OFF_REMOTE_VERIFIED_GEN: usize = 336;
 const OFF_REMOTE_INDEX_LEVELS: usize = 344;
 const OFF_REMOTE_PF: usize = 496;
-
-// Verified offsets in `SiftTierPartRef` (96 bytes):
 const OFF_REF_FLAGS: usize = 12;
-
-// Verified offsets in `SiftRemotePartHeader` (64 bytes):
 const OFF_HDR_HEADER_LEN: usize = 12;
 const OFF_HDR_NRANGES: usize = 28;
 const OFF_HDR_STREAM_LEN: usize = 32;
-
-// Verified offsets in `SiftF2PartPin` and `SiftPart`:
 const OFF_PIN_PART: usize = 160;
 const OFF_PIN_GDIR: usize = 480;
 use crate::f2::storage::abi::OFF_PART_HDR_NGRANULES;
 use crate::f2::storage::abi::consts::OFF_PART_REMOTE;
-
 /// C-ABI mirror of `SiftTierVia` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -52,9 +37,7 @@ pub struct CTierVia {
     pub be: *mut CTierBackend,
     pub cache: *mut c_void,
 }
-
 const _: () = assert!(size_of::<CTierVia>() == 16);
-
 /// C-ABI mirror of `SiftRemoteRange` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -65,9 +48,7 @@ pub struct CRemoteRange {
     pub len: u32,
     pub crc32c: u32,
 }
-
 const _: () = assert!(size_of::<CRemoteRange>() == 24);
-
 /// C-ABI mirror of `SiftTierRawRange` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -75,9 +56,7 @@ pub struct CTierRawRange {
     pub off: u64,
     pub len: u64,
 }
-
 const _: () = assert!(size_of::<CTierRawRange>() == 16);
-
 /// C-ABI mirror of `SiftTierAsyncDone` (240 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -86,9 +65,7 @@ pub struct CTierAsyncDone {
     pub status: c_int,
     pub err: SiftTierErrC,
 }
-
 const _: () = assert!(size_of::<CTierAsyncDone>() == 240);
-
 type AsyncSubmitFn = unsafe extern "C" fn(
     be: *mut CTierBackend,
     owner: *mut c_void,
@@ -110,7 +87,6 @@ type AsyncPopFn = unsafe extern "C" fn(
     done: *mut CTierAsyncDone,
 ) -> bool;
 type AsyncCancelFn = unsafe extern "C" fn(be: *mut CTierBackend, req: *mut c_void);
-
 #[repr(C)]
 struct CTierBackendOpsPartial {
     _head: [*const c_void; 8],
@@ -119,17 +95,14 @@ struct CTierBackendOpsPartial {
     async_pop: Option<AsyncPopFn>,
     async_cancel: Option<AsyncCancelFn>,
 }
-
 use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_tier_host_pf_open_try, sift_r3_tier_pf_register_cb,
 };
-
 #[derive(Debug)]
 struct PfBuf {
     stream_off: u64,
     data: Vec<u8>,
 }
-
 #[derive(Debug)]
 struct PfSlot {
     active: bool,
@@ -140,7 +113,6 @@ struct PfSlot {
     last_range: u32,
     buf: Vec<u8>,
 }
-
 impl Default for PfSlot {
     fn default() -> Self {
         Self {
@@ -154,7 +126,6 @@ impl Default for PfSlot {
         }
     }
 }
-
 #[derive(Debug)]
 struct PfQueued {
     stream_off: u64,
@@ -162,8 +133,6 @@ struct PfQueued {
     first_range: u32,
     last_range: u32,
 }
-
-/// Rust-owned async prefetch pipeline handle (opaque `SiftTierPrefetch` to C).
 #[derive(Debug)]
 pub struct RustTierPrefetch {
     via: CTierVia,
@@ -182,10 +151,8 @@ pub struct RustTierPrefetch {
     err_status: c_int,
     err_detail: SiftTierErrC,
 }
-
 #[inline]
 unsafe fn remote_stream_base(r: *const c_void) -> u64 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let flags = r
             .byte_add(OFF_REMOTE_REF + OFF_REF_FLAGS)
@@ -202,49 +169,38 @@ unsafe fn remote_stream_base(r: *const c_void) -> u64 {
         }
     }
 }
-
 #[inline]
 unsafe fn remote_nranges(r: *const c_void) -> u32 {
-    // SAFETY: `r` points to a valid `SiftTierRemote`.
     unsafe {
         r.byte_add(OFF_REMOTE_HDR + OFF_HDR_NRANGES)
             .cast::<u32>()
             .read()
     }
 }
-
 #[inline]
 unsafe fn remote_stream_len(r: *const c_void) -> u64 {
-    // SAFETY: `r` points to a valid `SiftTierRemote`.
     unsafe {
         r.byte_add(OFF_REMOTE_HDR + OFF_HDR_STREAM_LEN)
             .cast::<u64>()
             .read()
     }
 }
-
 #[inline]
 unsafe fn remote_ranges(r: *const c_void) -> *const CRemoteRange {
-    // SAFETY: `r` points to a valid `SiftTierRemote`.
     unsafe {
         r.byte_add(OFF_REMOTE_RANGES)
             .cast::<*const CRemoteRange>()
             .read()
     }
 }
-
 #[inline]
 unsafe fn remote_key_ptr(r: *const c_void) -> *const c_char {
-    // SAFETY: `r` points to a valid `SiftTierRemote`.
     unsafe { r.byte_add(OFF_REMOTE_KEY).cast::<c_char>() }
 }
-
 #[inline]
 unsafe fn remote_ref_ptr(r: *const c_void) -> *const c_void {
-    // SAFETY: `r` points to a valid `SiftTierRemote`.
     unsafe { r.byte_add(OFF_REMOTE_REF) }
 }
-
 impl RustTierPrefetch {
     fn evict_behind(&mut self, min_off: u64) {
         let mut removed_bytes = 0u64;
@@ -258,9 +214,7 @@ impl RustTierPrefetch {
         });
         self.ready_bytes = self.ready_bytes.saturating_sub(removed_bytes);
     }
-
     fn range_covered(&self, off: u64, len: u64) -> bool {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let end = off + len;
             if self
@@ -297,7 +251,6 @@ impl RustTierPrefetch {
             false
         }
     }
-
     fn record_err(&mut self, off: u64, len: u64, st: c_int, err: &SiftTierErrC) {
         if !self.has_err {
             self.has_err = true;
@@ -307,21 +260,16 @@ impl RustTierPrefetch {
             self.err_detail = *err;
         }
     }
-
     fn ops(&self) -> &CTierBackendOpsPartial {
-        // SAFETY: `self.via.be` and `ops` are valid per open check.
         unsafe { &*(*self.via.be).ops.cast::<CTierBackendOpsPartial>() }
     }
-
     fn dispatch(&mut self, owner_ptr: *mut c_void) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let Some(submit_fn) = self.ops().async_submit else {
                 return;
             };
             let base = remote_stream_base(self.remote);
             let key_ptr = remote_key_ptr(self.remote);
-
             while self.qhead < self.queue.len() && self.ninflight < SIFT_TIER_PF_MAX_CONCURRENT {
                 let q = &self.queue[self.qhead];
                 if self.inflight_bytes + q.len > SIFT_TIER_PF_MAX_OUTSTANDING {
@@ -334,7 +282,6 @@ impl RustTierPrefetch {
                 let q_len = q.len;
                 let q_first = q.first_range;
                 let q_last = q.last_range;
-
                 let slot = &mut self.slots[slot_idx];
                 slot.buf = vec![0u8; q_len as usize];
                 slot.stream_off = q_off;
@@ -370,9 +317,7 @@ impl RustTierPrefetch {
             }
         }
     }
-
     fn verify_and_publish(&mut self, slot_idx: usize, st: c_int, err: &SiftTierErrC) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             if slot_idx >= SIFT_TIER_PF_MAX_CONCURRENT {
                 return;
@@ -387,12 +332,10 @@ impl RustTierPrefetch {
             let first_r = slot.first_range;
             let last_r = slot.last_range;
             let data = core::mem::take(&mut slot.buf);
-
             if st != SIFT_TIER_OK {
                 self.record_err(s_off, s_len, st, err);
                 return;
             }
-
             let nranges = remote_nranges(self.remote);
             let ranges = slice::from_raw_parts(remote_ranges(self.remote), nranges as usize);
             for (j, g) in ranges
@@ -411,13 +354,11 @@ impl RustTierPrefetch {
                         .to_str()
                         .unwrap_or("");
                     let mut cerr = SiftTierErrC::default();
-
                     let _ = write_tier_err(
                         &mut cerr,
                         SIFT_TIER_E_CORRUPT,
                         &format!("range {j} of object {ks} has the wrong checksum"),
                     );
-
                     self.record_err(s_off, s_len, SIFT_TIER_E_CORRUPT, &cerr);
                     return;
                 }
@@ -455,9 +396,7 @@ impl RustTierPrefetch {
             });
         }
     }
-
     fn poll(&mut self, owner_ptr: *mut c_void, wait_ms: c_int) {
-        // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             let step_fn = self.ops().async_step;
             let pop_fn = self.ops().async_pop;
@@ -466,7 +405,6 @@ impl RustTierPrefetch {
             {
                 let mut inflight: c_int = 0;
                 let mut err = SiftTierErrC::default();
-
                 let _ = step(self.via.be, owner_ptr, wait_ms, &mut inflight, &mut err);
             }
             if let Some(pop) = pop_fn {
@@ -483,7 +421,6 @@ impl RustTierPrefetch {
             self.dispatch(owner_ptr);
         }
     }
-
     fn pending_covers(&self, at: u64) -> bool {
         self.slots
             .iter()
@@ -493,17 +430,11 @@ impl RustTierPrefetch {
                 .any(|q| q.stream_off <= at && at < q.stream_off + q.len)
     }
 }
-
-/// Opens a per-scan async prefetch pipeline attached to `r`.
-///
-/// # Safety
-/// `via` and `r` may be null or valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pf_open(
     via: *const CTierVia,
     r: *mut c_void,
 ) -> *mut RustTierPrefetch {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if via.is_null() || r.is_null() {
             return ptr::null_mut();
@@ -544,22 +475,14 @@ pub unsafe extern "C" fn sift_tier_pf_open(
             err_status: SIFT_TIER_OK,
             err_detail: SiftTierErrC::default(),
         }));
-
         r.byte_add(OFF_REMOTE_PF)
             .cast::<*mut RustTierPrefetch>()
             .write(pf);
-
         pf
     }
 }
-
-/// Cancels any in-flight speculative transfers and frees `pf`.
-///
-/// # Safety
-/// `pf` must be null or returned by `sift_tier_pf_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pf.is_null() {
             return;
@@ -586,18 +509,12 @@ pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
         }
     }
 }
-
-/// Enqueues desired stream ranges, coalesces them via `PrefetchPlan`, and dispatches GETs.
-///
-/// # Safety
-/// `pf` is null or valid; `raw` holds `nraw` entries when `nraw > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pf_enqueue(
     pf: *mut RustTierPrefetch,
     raw: *const CTierRawRange,
     nraw: c_int,
 ) {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pf.is_null() || nraw <= 0 || raw.is_null() {
             return;
@@ -612,7 +529,6 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
             slice::from_raw_parts(ranges_ptr, nranges as usize),
             slice::from_raw_parts(raw, nraw as usize),
         );
-
         let mut desired: Vec<RawRange> = Vec::new();
         for item in raw_s {
             if item.len == 0 || item.off.saturating_add(item.len) > stream_len {
@@ -653,18 +569,12 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
         state.dispatch(owner);
     }
 }
-
-/// Advances the read cursor, evicting consumed buffers strictly behind `cursor_off`.
-///
-/// # Safety
-/// `pf` is null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_pf_advance(pf: *mut RustTierPrefetch, cursor_off: u64) {
     if pf.is_null() {
         return;
     }
     let owner = pf.cast::<c_void>();
-    // SAFETY: `pf` is valid.
     let state = unsafe { &mut *pf };
     if cursor_off > state.cursor_off {
         state.cursor_off = cursor_off;
@@ -672,11 +582,6 @@ pub unsafe extern "C" fn sift_tier_pf_advance(pf: *mut RustTierPrefetch, cursor_
     }
     state.poll(owner, 0);
 }
-
-/// Serves `[off, off + len)` from prefetched buffers (via `SIFT_RS_CALL` for interrupt checks).
-///
-/// # Safety
-/// Pointers must satisfy `sift_tier_pf_read` contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_pf_read(
     pf: *mut RustTierPrefetch,
@@ -687,19 +592,16 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         handled.write(false);
         rc_out.write(SIFT_TIER_OK);
-
         if pf.is_null() || len == 0 {
             return Ok(());
         }
         let owner = pf.cast::<c_void>();
         let state = &mut *pf;
         state.poll(owner, 0);
-        let mut at = off;
-        let end = off + len;
+        let (mut at, end) = (off, off + len);
         while at < end {
             if let Some(b) = state
                 .ready
@@ -709,13 +611,11 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
                 let take = (end - at).min(b.stream_off + (b.data.len() as u64) - at);
                 let src_off = (at - b.stream_off) as usize;
                 let dst_off = (at - off) as usize;
-
                 ptr::copy_nonoverlapping(
                     b.data.as_ptr().add(src_off),
                     dst.cast::<u8>().add(dst_off),
                     take as usize,
                 );
-
                 at += take;
                 continue;
             }
@@ -725,7 +625,6 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
                     tier_err.write(state.err_detail);
                 }
                 rc_out.write(state.err_status);
-
                 return Ok(());
             }
             if !state.pending_covers(at) {
@@ -739,11 +638,6 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
         Ok(())
     }
 }
-
-/// TableAM sequential-scan prefetch driver (called via `SIFT_RS_CALL`).
-///
-/// # Safety
-/// Pointers must satisfy `sift_tier_pf_table_step` contract.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     rel: *mut sift_abi::HostRel,
@@ -756,7 +650,6 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
     wanted_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if pin.is_null() {
             return Ok(());
